@@ -136,7 +136,7 @@ function withoutComments(source: string): string {
     if (char === "'") {
       const charLiteral = source
         .slice(index, index + 12)
-        .match(/^'(?:\\(?:x[0-9a-fA-F]{2}|u\{[0-9a-fA-F]{1,6}\}|.)|[^\\'])'/);
+        .match(/^'(?:\\(?:x[0-9a-fA-F]{2}|u\{[0-9a-fA-F]{1,6}\}|.)|[^\\'])'/u);
       if (charLiteral) {
         emit(charLiteral[0]);
         index += charLiteral[0].length;
@@ -171,6 +171,40 @@ function withoutNegations(predicate: string): string {
   return kept;
 }
 
+/** Split a comma-separated attribute body at its top-level commas. */
+function splitTopLevel(body: string): string[] {
+  const parts: string[] = [];
+  let depth = 0;
+  let start = 0;
+  for (let index = 0; index < body.length; index += 1) {
+    const char = body[index];
+    if (char === "(") depth += 1;
+    if (char === ")") depth -= 1;
+    if (char === "," && depth === 0) {
+      parts.push(body.slice(start, index));
+      start = index + 1;
+    }
+  }
+  parts.push(body.slice(start));
+  return parts.map((part) => part.trim());
+}
+
+/**
+ * The attributes a `cfg_attr` applies, without its predicate, so `cfg(test)`
+ * in either position is not mistaken for the `test` attribute itself.
+ */
+function appliedAttributes(attribute: string): string[] {
+  const inner = attribute.match(/^#!?\[cfg_attr\s*\(([\s\S]*)\)\s*\]$/)?.[1];
+  if (inner === undefined) return [];
+  const parts = splitTopLevel(inner);
+  return parts.slice(1);
+}
+
+/** The leading name of an applied attribute, ignoring any arguments. */
+function attributeName(applied: string): string {
+  return applied.match(/^(\w+)/)?.[1] ?? "";
+}
+
 /**
  * True when an attribute compiles its item only with the feature enabled, or
  * a `cfg_attr` applies `ignore` or `test` under the feature either way round:
@@ -182,22 +216,12 @@ function requiresFeature(attribute: string): boolean {
   if (cfg !== null) return withoutNegations(cfg[1]).includes(FEATURE);
   const cfgAttr = attribute.match(/^#!?\[cfg_attr\s*\(([\s\S]*)\)\s*\]$/);
   if (cfgAttr !== null) {
-    let depth = 0;
-    let split = cfgAttr[1].length;
-    for (let index = 0; index < cfgAttr[1].length; index += 1) {
-      const char = cfgAttr[1][index];
-      if (char === "(") depth += 1;
-      if (char === ")") depth -= 1;
-      if (char === "," && depth === 0) {
-        split = index;
-        break;
-      }
-    }
-    const predicate = cfgAttr[1].slice(0, split);
-    const applied = cfgAttr[1].slice(split + 1);
+    const predicate = splitTopLevel(cfgAttr[1])[0];
     return (
       predicate.includes(FEATURE) &&
-      /(?:^|,|\()\s*(?:ignore|test)\b/.test(applied)
+      appliedAttributes(attribute).some((applied) =>
+        ["ignore", "test"].includes(attributeName(applied)),
+      )
     );
   }
   return false;
@@ -222,8 +246,9 @@ function gatedTestFunctions(source: string): string[] {
         list.some(
           (attribute) =>
             /^#\[(?:\w+::)*test\b/.test(attribute) ||
-            (attribute.startsWith("#[cfg_attr") &&
-              /(?:^|,|\()\s*test\b/.test(attribute)),
+            appliedAttributes(attribute).some(
+              (applied) => attributeName(applied) === "test",
+            ),
         )
       );
     })
@@ -299,6 +324,8 @@ describe("automation-smoke module tests in CI", () => {
       '#[cfg(feature = "automation-smoke")] mod after_raw;',
       "const CH: char = '/';",
       '#[cfg(feature = "automation-smoke")] mod after_char;',
+      "const CHARS: [char; 2] = ['🦀','\"'];",
+      '#[cfg(feature = "automation-smoke")] mod after_unicode_char;',
     ].join("\n");
     expect(gatedModules(source)).toEqual([
       "with_url_string",
@@ -306,6 +333,7 @@ describe("automation-smoke module tests in CI", () => {
       "after_nested",
       "after_raw",
       "after_char",
+      "after_unicode_char",
     ]);
   });
 
@@ -322,6 +350,12 @@ describe("automation-smoke module tests in CI", () => {
       '#[cfg_attr(not(feature = "other"), ignore)]',
       "#[test]",
       "fn other_feature() {}",
+      '#[cfg_attr(feature = "automation-smoke", cfg(test))]',
+      "#[test]",
+      "fn cfg_test_argument_is_not_a_gate() {}",
+      '#[cfg(feature = "automation-smoke")]',
+      "#[cfg_attr(not(test), allow(dead_code))]",
+      "fn predicate_test_is_not_a_test() {}",
     ].join("\n");
     expect(gatedTestFunctions(source)).toEqual([
       "ignored_without_feature",
