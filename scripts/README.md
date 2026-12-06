@@ -154,6 +154,17 @@ repository-wide duplication limits.
 - **Run:** `node scripts/check-duplication.mjs` or `pnpm check:duplication`
 - **Contract tests:** `tests/ci/check-duplication.test.ts`
 
+## `check-conventions.mjs`
+
+Enforces repo conventions mechanically: no legacy agent-instruction files or
+leftover plan directories, no bundled models in `tauri.conf.json` or committed
+`.onnx` files, generated docs referenced here, no raw `unsafe { &* }` pointer
+derefs in Rust, error locale keys present, and canonical domain terminology in
+UI copy.
+
+- **Run:** `node scripts/check-conventions.mjs` (also part of `mise run conventions`)
+- **Contract tests:** `tests/check-conventions.test.ts`
+
 ## `generate-db-schema.mjs`
 
 Regenerates `docs/references/generated/db-schema.md` from

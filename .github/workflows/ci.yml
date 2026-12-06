@@ -54,7 +54,6 @@ jobs:
       expected-jobs: ${{ steps.classify.outputs.expected-jobs }}
       unknown: ${{ steps.classify.outputs.unknown }}
       light-only: ${{ steps.classify.outputs.light-only }}
-      run_standards-reference: ${{ steps.classify.outputs.run_standards-reference }}
       run_js-quality: ${{ steps.classify.outputs.run_js-quality }}
       run_app-frontend: ${{ steps.classify.outputs.run_app-frontend }}
       run_website: ${{ steps.classify.outputs.run_website }}
@@ -289,32 +288,6 @@ jobs:
         uses: amannn/action-semantic-pull-request@c5e23b7e584519ee15caa684cf60d056aa9f035f # v6.1.3
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-
-  # ── Standards reference ─────────────────────────────────────────────
-  # Validates the mandatory AGENTS.md → index → profile route without
-  # running a full application build for a documentation-only change.
-  standards-reference:
-    name: Standards reference
-    needs: triage
-    if: |
-      !cancelled() &&
-      needs.triage.outputs.run_standards-reference == 'true'
-    runs-on: ubuntu-slim
-    timeout-minutes: 5
-
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Setup Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: lts/*
-
-      - name: Verify standards route
-        run: node --run check:standards
 
   # ── JS quality ───────────────────────────────────────────────────────
   # Format, lint, i18n, knip, schema drift, and dependency audit.
@@ -1319,7 +1292,6 @@ jobs:
     needs:
       - triage
       - conventional-commits
-      - standards-reference
       - js-quality
       - app-frontend
       - website
@@ -1354,7 +1326,6 @@ jobs:
           EXPECTED_JOBS: ${{ needs.triage.outputs.expected-jobs }}
           TRIAGE: ${{ needs.triage.result }}
           CONVENTIONAL_COMMITS: ${{ needs.conventional-commits.result }}
-          STANDARDS_REFERENCE: ${{ needs.standards-reference.result }}
           JS_QUALITY: ${{ needs.js-quality.result }}
           APP_FRONTEND: ${{ needs.app-frontend.result }}
           WEBSITE: ${{ needs.website.result }}
@@ -1377,7 +1348,6 @@ jobs:
           JOBS=(
             "triage:$TRIAGE"
             "conventional-commits:$CONVENTIONAL_COMMITS"
-            "standards-reference:$STANDARDS_REFERENCE"
             "js-quality:$JS_QUALITY"
             "app-frontend:$APP_FRONTEND"
             "website:$WEBSITE"

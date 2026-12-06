@@ -373,7 +373,6 @@ describe("PR fixtures", () => {
     expect(result.unknownFiles).toEqual([]);
     expect(result.expectedJobs).toContain("app-frontend");
     expect(result.expectedJobs).toContain("js-quality");
-    expect(result.expectedJobs).toContain("standards-reference");
     for (const job of [...FULL_CI_HEAVY, ...DEFERRED_PR_HEAVY]) {
       expect(result.expectedJobs).not.toContain(job);
     }
@@ -532,7 +531,6 @@ describe("synthetic fixtures", () => {
     expect(result.expectedJobs).toEqual([
       "triage",
       "conventional-commits",
-      "standards-reference",
       "ci-gate",
       "js-quality",
       "workflow-lint",
@@ -546,7 +544,6 @@ describe("synthetic fixtures", () => {
     expect(result.expectedJobs).toEqual([
       "triage",
       "conventional-commits",
-      "standards-reference",
       "ci-gate",
       "js-quality",
       "workflow-lint",
@@ -626,7 +623,6 @@ describe("event type behavior", () => {
     const result = classifyChanges(["docs/guide.md"], "push");
     expect(result.expectedJobs).toContain("triage");
     expect(result.expectedJobs).toContain("ci-gate");
-    expect(result.expectedJobs).toContain("standards-reference");
     for (const job of [...FULL_CI_HEAVY, ...DEFERRED_PR_HEAVY]) {
       expect(result.expectedJobs).not.toContain(job);
     }
@@ -747,7 +743,6 @@ describe("label inputs", () => {
       "AGENTS.md",
       "docs/CI_LAYERS.md",
       "docs/RELEASING.md",
-      "docs/agents/engineering.md",
       "docs/runbooks/README.md",
       "docs/runbooks/ci-and-nightly-incidents.md",
       "docs/runbooks/release-and-post-deploy.md",

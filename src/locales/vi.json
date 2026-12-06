@@ -972,6 +972,7 @@
       "connectHintWindow": "Complete sign-in in the source window.",
       "connectHintRights": "Không thể nhập bài hát không có quyền phát hoặc chỉ có đoạn nghe thử.",
       "signInFailed": "Đăng nhập thất bại: {{message}}",
+      "songCount_one": "{{count}} bài hát",
       "songCount_other": "{{count}} bài hát",
       "statusQueued": "Đang chờ",
       "statusDownloading": "Đang tải {{percent}}%",

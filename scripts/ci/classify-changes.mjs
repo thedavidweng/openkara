@@ -136,7 +136,6 @@ const CATEGORY_PATTERNS = {
     ".github/workflows/**",
     ".github/labeler.yml",
     "scripts/ci/**/*.mjs",
-    "scripts/check-standards.mjs",
     "tests/ci/**",
     "scripts/check-patch-coverage.mjs",
   ],
@@ -265,8 +264,6 @@ function hasRustImpact(cats) {
 const JOB_RULES = {
   triage: () => true,
   "conventional-commits": (_cats, event) => event === "pull_request",
-  "standards-reference": (cats) =>
-    cats.has("docs") || cats.has("ci_workflow") || cats.has("unknown"),
   "ci-gate": () => true,
 
   "js-quality": (cats) =>

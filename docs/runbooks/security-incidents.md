@@ -46,5 +46,4 @@ Run each command from the repository root:
    gh api --paginate repos/thedavidweng/OpenKara/code-scanning/alerts \
      --jq '.[] | select(.state=="open") | {number, rule: .rule.id, path: .most_recent_instance.location.path}'
    ```
-2. Check `.agents/skills/ci-notes/SKILL.md` for known CodeQL patterns (for example, format `reqwest::Error` with `error.without_url()` so OAuth query tokens never reach logs).
-3. Fix real data-flow findings in code rather than suppressing rules globally.
+2. Fix real data-flow findings in code rather than suppressing rules globally.

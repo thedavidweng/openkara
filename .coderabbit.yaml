@@ -103,17 +103,5 @@ knowledge_base:
   code_guidelines:
     enabled: true
     filePatterns:
-      - files: GLOSSARY.md
-        applyTo: "**/*"
       - files: AGENTS.md
         applyTo: "**/*"
-      - files: docs/agents/engineering.md
-        applyTo: "**/*"
-      - files: docs/agents/domain.md
-        applyTo: "**/*"
-      - files: docs/references/product-standards.md
-        applyTo: "**/*.ts,**/*.tsx,**/*.rs,**/*.md"
-      - files: .agents/skills/verify/SKILL.md
-        applyTo: "src/**,src-tauri/**,tests/**,scripts/**"
-      - files: .agents/skills/ci-notes/SKILL.md
-        applyTo: ".github/workflows/**"

@@ -584,9 +584,11 @@ fn collect_publish_ip_candidates() -> Result<Vec<PublishIpCandidate>> {
 
             if family == libc::AF_INET && is_up && is_running && !is_loopback && !is_point_to_point
             {
+                let socket_addr = ptr::NonNull::new(addr as *mut libc::sockaddr_in)
+                    .context("getifaddrs returned a null AF_INET address")?;
                 // SAFETY: reached only when `sa_family == AF_INET`, which is
                 // exactly the tag that makes this sockaddr a sockaddr_in.
-                let socket_addr = unsafe { &*(addr as *const libc::sockaddr_in) };
+                let socket_addr = unsafe { socket_addr.as_ref() };
                 let ip = Ipv4Addr::from(u32::from_be(socket_addr.sin_addr.s_addr));
 
                 if is_eligible_publish_ip(&name, ip) {

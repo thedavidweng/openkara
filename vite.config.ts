@@ -56,6 +56,7 @@ export default defineConfig(async () => ({
       "react/immutability": "off",
       "jsx-a11y/prefer-tag-over-role": "off",
       "typescript/ban-ts-comment": "error",
+      "typescript/no-explicit-any": "error",
       "eslint/no-warning-comments": [
         "error",
         { terms: ["todo", "fixme", "xxx"], location: "start" },
@@ -80,6 +81,7 @@ export default defineConfig(async () => ({
         rules: {
           "eslint/max-lines": "off",
           "eslint/complexity": "off",
+          "typescript/no-explicit-any": "off",
         },
       },
       {

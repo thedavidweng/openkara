@@ -389,9 +389,11 @@ mod platform {
             );
         }
 
+        let credential_ptr = std::ptr::NonNull::new(credential_ptr)
+            .context("CredReadW succeeded but returned a null credential pointer")?;
         // SAFETY: CredReadW returned success, so it wrote a valid pointer that
         // stays alive until the CredFree below.
-        let credential = unsafe { &*credential_ptr };
+        let credential = unsafe { credential_ptr.as_ref() };
         // SAFETY: the blob pointer and its length come from the same struct the
         // API just filled in, and the borrow ends before CredFree.
         let bytes = unsafe {
@@ -405,7 +407,7 @@ mod platform {
         });
         // SAFETY: frees the allocation CredReadW handed us, once. `bytes` was
         // already copied into an owned Vec, so nothing borrows it here.
-        unsafe { CredFree(credential_ptr.cast()) };
+        unsafe { CredFree(credential_ptr.as_ptr().cast()) };
         let value = value?;
         Ok(Some(value))
     }

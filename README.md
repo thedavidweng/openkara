@@ -369,7 +369,6 @@ pnpm tauri build             # production build with platform-specific bundle
 - [Changelog](./CHANGELOG.md): Shipped changes and version notes
 - [IPC Contracts](./docs/references/contracts/): Stable backend-facing interfaces
 - [Product Specs](./docs/references/product/): User-facing behavior specs
-- [Product Standards](./docs/references/product-standards.md): Change-specific quality constraints
 
 ## Contributing
 
