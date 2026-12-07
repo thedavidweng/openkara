@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { open } from "@tauri-apps/plugin-dialog";
 import {
   type LucideIcon,
   Cloud,
@@ -16,6 +15,7 @@ import {
 } from "lucide-react";
 import { getErrorMessage } from "@/lib/errors";
 import { useBackend } from "@/lib/backend";
+import { usePlatform } from "@/platform";
 import { createLibrarySession } from "@/lib/library-session";
 import i18next, { SUPPORTED_LANGUAGES, resolveAppLanguage } from "@/lib/i18n";
 import { useSettingsStore } from "@/stores/settings-store";
@@ -146,6 +146,7 @@ function languageBadge(code: string): string {
 
 export function LibrarySetup({ onComplete }: LibrarySetupProps) {
   const backend = useBackend();
+  const { dialogs } = usePlatform();
   const { remoteRepository, settings } = backend;
   const librarySession = useMemo(
     () => createLibrarySession({ backend }),
@@ -219,7 +220,7 @@ export function LibrarySetup({ onComplete }: LibrarySetupProps) {
   };
 
   const handleCreate = async () => {
-    const selected = await open({
+    const selected = await dialogs?.open({
       directory: true,
       title: t("setup.dialogTitleCreate"),
     });
@@ -241,7 +242,7 @@ export function LibrarySetup({ onComplete }: LibrarySetupProps) {
   };
 
   const handleOpen = async () => {
-    const selected = await open({
+    const selected = await dialogs?.open({
       directory: true,
       title: t("setup.dialogTitleOpen"),
     });

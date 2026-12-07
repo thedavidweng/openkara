@@ -1,17 +1,12 @@
 // @vitest-environment jsdom
-import {
-  cleanup,
-  fireEvent,
-  render,
-  screen,
-  waitFor,
-} from "@testing-library/react";
+import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vite-plus/test";
 import { createMockBackend } from "@/lib/backend/mock-backend";
+import { createTestPlatform, renderWithPlatform } from "@/test-utils/platform";
 import type { LibraryRegistrySnapshot, RegisteredLibrary } from "@/types/ipc";
 import { MissingLibraryRecovery } from "./MissingLibraryRecovery";
 
-const mockOpen = vi.hoisted(() => vi.fn());
+const mockOpen = vi.fn();
 const session = vi.hoisted(() => ({
   switchLibrary: vi.fn(),
   openLocalLibrary: vi.fn(),
@@ -22,7 +17,6 @@ vi.mock("react-i18next", async (importOriginal) => ({
   ...(await importOriginal<typeof import("react-i18next")>()),
   useTranslation: () => ({ t: (key: string) => key }),
 }));
-vi.mock("@tauri-apps/plugin-dialog", () => ({ open: mockOpen }));
 vi.mock("@/lib/library-session", () => ({
   createLibrarySession: () => session,
 }));
@@ -54,10 +48,19 @@ const registry: LibraryRegistrySnapshot = {
   },
 };
 
+const platform = createTestPlatform({
+  dialogs: {
+    open: mockOpen,
+    confirm: vi.fn(async () => true),
+    getAudioDir: vi.fn(async () => null),
+  },
+});
+
 const onResolved = vi.fn();
 const show = (snapshot = registry) =>
-  render(
+  renderWithPlatform(
     <MissingLibraryRecovery registry={snapshot} onResolved={onResolved} />,
+    platform,
   );
 const click = (name: string) =>
   fireEvent.click(screen.getByRole("button", { name: new RegExp(name) }));

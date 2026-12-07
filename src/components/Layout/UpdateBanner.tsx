@@ -1,10 +1,7 @@
 import { Download, Loader2, RotateCw, X } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { invoke, isTauri } from "@tauri-apps/api/core";
-import { listen } from "@tauri-apps/api/event";
-import { check, type Update } from "@tauri-apps/plugin-updater";
-import { relaunch } from "@tauri-apps/plugin-process";
+import { usePlatform, type PlatformUpdateHandle } from "@/platform";
 
 type Phase =
   | "hidden"
@@ -21,24 +18,32 @@ export function UpdateBanner() {
   const [version, setVersion] = useState<string | null>(null);
   const [percent, setPercent] = useState(0);
   const [catalogUpgradeRequired, setCatalogUpgradeRequired] = useState(false);
-  const updateRef = useRef<Update | null>(null);
+  const updater = usePlatform().updater;
+  const updateRef = useRef<PlatformUpdateHandle | null>(null);
+
+  const checkForUpdate = useCallback(async () => {
+    if (!updater || !(await updater.isSelfUpdateSupported())) return null;
+    return updater.check();
+  }, [updater]);
 
   useEffect(() => {
+    if (!updater) return;
     let cancelled = false;
     let unlisten: (() => void) | undefined;
-    if (isTauri()) {
-      void listen<string>("catalog-upgrade-required", () => {
-        setCatalogUpgradeRequired(true);
-        setPhase(updateRef.current ? "available" : "required");
-      }).then((stop) => {
-        if (cancelled) stop();
-        else unlisten = stop;
-      });
+    if (updater.isDesktopRuntime()) {
+      void updater
+        .listenCheckForUpdates(() => {
+          setCatalogUpgradeRequired(true);
+          setPhase(updateRef.current ? "available" : "required");
+        })
+        .then((stop) => {
+          if (cancelled) stop();
+          else unlisten = stop;
+        });
     }
     void (async () => {
       try {
-        if (!(await invoke<boolean>("self_update_supported"))) return;
-        const update = await check();
+        const update = await checkForUpdate();
         if (cancelled || !update) return;
         updateRef.current = update;
         setVersion(update.version);
@@ -49,9 +54,9 @@ export function UpdateBanner() {
       cancelled = true;
       unlisten?.();
     };
-  }, []);
+  }, [updater, checkForUpdate]);
 
-  if (phase === "hidden") return null;
+  if (!updater || phase === "hidden") return null;
 
   const dismiss = () => setPhase("hidden");
 
@@ -128,7 +133,7 @@ export function UpdateBanner() {
           <button
             type="button"
             onClick={() => {
-              void relaunch();
+              void updater.relaunch();
             }}
             className={primaryButtonClass}
           >
@@ -186,8 +191,7 @@ export function UpdateBanner() {
         <button
           type="button"
           onClick={() => {
-            void invoke<boolean>("self_update_supported")
-              .then((supported) => (supported ? check() : null))
+            void checkForUpdate()
               .then((update) => {
                 if (!update) {
                   setPhase("failed");

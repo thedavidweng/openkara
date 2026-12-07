@@ -1,41 +1,11 @@
 import { describe, expect, it, vi } from "vite-plus/test";
+import { getDefaultPlatform, setDefaultPlatform } from "@/platform";
 import {
   createRecordingRuntimeEventSource,
   eventSubscription,
-  tauriRuntimeEventSource,
 } from "@/runtime/event-source";
 
-const { mockListen } = vi.hoisted(() => ({
-  mockListen: vi.fn(),
-}));
-
-vi.mock("@tauri-apps/api/event", () => ({
-  listen: mockListen,
-}));
-
 describe("runtime event source", () => {
-  it("unwraps Tauri event payloads and returns its unlistener", async () => {
-    const unlisten = vi.fn();
-    const handler = vi.fn();
-    mockListen.mockResolvedValue(unlisten);
-
-    const returnedUnlisten = await tauriRuntimeEventSource.listen(
-      "playback-ended",
-      handler,
-    );
-    const callback = mockListen.mock.calls[0]?.[1] as
-      | ((event: { payload: { song_id: string } }) => void)
-      | undefined;
-    callback?.({ payload: { song_id: "song-1" } });
-
-    expect(mockListen).toHaveBeenCalledWith(
-      "playback-ended",
-      expect.any(Function),
-    );
-    expect(handler).toHaveBeenCalledWith({ song_id: "song-1" });
-    expect(returnedUnlisten).toBe(unlisten);
-  });
-
   it("removes a handler without affecting later listeners", async () => {
     const source = createRecordingRuntimeEventSource();
     const received: string[] = [];
@@ -72,5 +42,21 @@ describe("runtime event source", () => {
     source.emit("playback-ended", { song_id: "song-1" });
 
     expect(received).toEqual([]);
+  });
+
+  it("uses the default platform events when no source is injected", async () => {
+    const original = getDefaultPlatform();
+    const source = createRecordingRuntimeEventSource();
+    const handler = vi.fn();
+    setDefaultPlatform({ ...original, events: source });
+    try {
+      const subscription = eventSubscription("playback-ended", handler);
+      await subscription.subscribe();
+      source.emit("playback-ended", { song_id: "song-1" });
+
+      expect(handler).toHaveBeenCalledWith({ song_id: "song-1" });
+    } finally {
+      setDefaultPlatform(original);
+    }
   });
 });

@@ -3,6 +3,8 @@ import ReactDOM from "react-dom/client";
 import "@/lib/i18n";
 import App from "./App";
 import { BackendProvider, tauriBackend } from "@/lib/backend";
+import { PlatformProvider, setDefaultPlatform } from "@/platform";
+import { tauriPlatform } from "@/platform/tauri";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { TooltipProvider } from "@/components/Overlay/Tooltip";
 import { FullscreenPlayerView } from "@/components/Player/FullscreenPlayerView";
@@ -14,15 +16,18 @@ const isFullscreenPlayer =
   "fullscreen-player";
 
 applyShellDocumentMarker();
+setDefaultPlatform(tauriPlatform);
 
 ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
   <React.StrictMode>
-    <BackendProvider backend={tauriBackend}>
-      <ErrorBoundary>
-        <TooltipProvider>
-          {isFullscreenPlayer ? <FullscreenPlayerView /> : <App />}
-        </TooltipProvider>
-      </ErrorBoundary>
-    </BackendProvider>
+    <PlatformProvider platform={tauriPlatform}>
+      <BackendProvider backend={tauriBackend}>
+        <ErrorBoundary>
+          <TooltipProvider>
+            {isFullscreenPlayer ? <FullscreenPlayerView /> : <App />}
+          </TooltipProvider>
+        </ErrorBoundary>
+      </BackendProvider>
+    </PlatformProvider>
   </React.StrictMode>,
 );

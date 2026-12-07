@@ -7,8 +7,18 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
-import { afterEach, describe, expect, test, vi } from "vite-plus/test";
+import {
+  afterAll,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  test,
+  vi,
+} from "vite-plus/test";
 import { StreamingImportBar } from "@/components/Catalog/StreamingImportBar";
+import { getDefaultPlatform, setDefaultPlatform } from "@/platform";
+import { tauriRuntimeEventSource } from "@/platform/tauri/event-source";
 import { LibraryDecisionDialog } from "@/components/Library/LibraryDecisionDialog";
 import { useCatalogStore } from "@/stores/catalog-store";
 import { useSettingsStore } from "@/stores/settings-store";
@@ -50,6 +60,19 @@ vi.mock("react-i18next", () => ({
   initReactI18next: { type: "3rdParty", init: () => {} },
   useTranslation: () => ({ t: (key: string) => key }),
 }));
+
+const originalPlatform = getDefaultPlatform();
+
+beforeEach(() => {
+  setDefaultPlatform({
+    ...originalPlatform,
+    events: tauriRuntimeEventSource,
+  });
+});
+
+afterAll(() => {
+  setDefaultPlatform(originalPlatform);
+});
 
 afterEach(() => {
   cleanup();

@@ -1,14 +1,14 @@
+import { getDefaultPlatform } from "@/platform";
 import { useEventSubscriptions } from "@/hooks/use-event-subscription";
 import { useRemotePlaybackStore } from "@/stores/remote-playback-store";
 import {
   eventSubscription,
-  tauriRuntimeEventSource,
   type RuntimeEventSource,
 } from "@/runtime/event-source";
 
 export function useRemotePlaybackEvents(
   enabled: boolean,
-  source: RuntimeEventSource = tauriRuntimeEventSource,
+  source: RuntimeEventSource = getDefaultPlatform().events,
 ) {
   const applyReconnectEvent = useRemotePlaybackStore(
     (state) => state.applyReconnectEvent,

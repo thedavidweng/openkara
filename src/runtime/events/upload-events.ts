@@ -1,3 +1,4 @@
+import { getDefaultPlatform } from "@/platform";
 import { useEffect, useRef } from "react";
 import { useEventSubscriptions } from "@/hooks/use-event-subscription";
 import { useLibraryStore } from "@/stores/library-store";
@@ -10,13 +11,12 @@ import {
 } from "@/runtime/event-reducers";
 import {
   eventSubscription,
-  tauriRuntimeEventSource,
   type RuntimeEventSource,
 } from "@/runtime/event-source";
 
 export function useUploadEvents(
   enabled: boolean,
-  source: RuntimeEventSource = tauriRuntimeEventSource,
+  source: RuntimeEventSource = getDefaultPlatform().events,
 ) {
   const updateUploadStatus = useLibraryStore(
     (state) => state.updateUploadStatus,

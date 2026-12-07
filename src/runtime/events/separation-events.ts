@@ -1,3 +1,4 @@
+import { getDefaultPlatform } from "@/platform";
 import { useEffect, useRef } from "react";
 import { useEventSubscriptions } from "@/hooks/use-event-subscription";
 import { useLibraryStore } from "@/stores/library-store";
@@ -14,7 +15,6 @@ import {
 } from "@/runtime/event-reducers";
 import {
   eventSubscription,
-  tauriRuntimeEventSource,
   type RuntimeEventSource,
 } from "@/runtime/event-source";
 
@@ -30,7 +30,7 @@ function batchInProgress(): boolean {
 
 export function useSeparationEvents(
   enabled: boolean,
-  source: RuntimeEventSource = tauriRuntimeEventSource,
+  source: RuntimeEventSource = getDefaultPlatform().events,
 ) {
   const updateSeparationStatus = useLibraryStore(
     (state) => state.updateSeparationStatus,
@@ -105,7 +105,7 @@ export function useSeparationEvents(
 
 export function useBatchSeparationEvents(
   enabled: boolean,
-  source: RuntimeEventSource = tauriRuntimeEventSource,
+  source: RuntimeEventSource = getDefaultPlatform().events,
 ) {
   const updateBatchProgress = useLibraryStore(
     (state) => state.updateBatchProgress,

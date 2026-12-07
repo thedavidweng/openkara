@@ -1,15 +1,15 @@
+import { getDefaultPlatform } from "@/platform";
 import { useEventSubscriptions } from "@/hooks/use-event-subscription";
 import { useBootstrapStore } from "@/stores/bootstrap-store";
 import { useRuntimeBootstrapStore } from "@/stores/runtime-bootstrap-store";
 import {
   eventSubscription,
-  tauriRuntimeEventSource,
   type RuntimeEventSource,
 } from "@/runtime/event-source";
 
 export function useBootstrapEvents(
   enabled: boolean,
-  source: RuntimeEventSource = tauriRuntimeEventSource,
+  source: RuntimeEventSource = getDefaultPlatform().events,
 ) {
   const updateBootstrapStatus = useBootstrapStore(
     (state) => state.updateStatus,

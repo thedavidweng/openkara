@@ -1,9 +1,9 @@
+import { getDefaultPlatform } from "@/platform";
 import { useEventSubscriptions } from "@/hooks/use-event-subscription";
 import { usePlayerStore } from "@/stores/player-store";
 import { notifyError } from "@/lib/errors";
 import {
   eventSubscription,
-  tauriRuntimeEventSource,
   type RuntimeEventSource,
 } from "@/runtime/event-source";
 import type { PlaybackPositionEvent } from "@/types/ipc";
@@ -11,7 +11,7 @@ import type { PlaybackPositionEvent } from "@/types/ipc";
 export function usePlaybackPositionSubscription(
   enabled: boolean,
   onPosition: (event: PlaybackPositionEvent) => void,
-  source: RuntimeEventSource = tauriRuntimeEventSource,
+  source: RuntimeEventSource = getDefaultPlatform().events,
 ) {
   useEventSubscriptions(
     [eventSubscription("playback-position", onPosition, source)],
@@ -23,7 +23,7 @@ export function usePlaybackPositionSubscription(
 
 export function usePlaybackEvents(
   enabled: boolean,
-  source: RuntimeEventSource = tauriRuntimeEventSource,
+  source: RuntimeEventSource = getDefaultPlatform().events,
 ) {
   const applyPlaybackPositionEvent = usePlayerStore(
     (state) => state.applyPlaybackPositionEvent,
