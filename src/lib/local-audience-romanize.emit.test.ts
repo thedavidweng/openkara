@@ -1,13 +1,10 @@
 import { beforeEach, describe, expect, test, vi } from "vite-plus/test";
+import { setDefaultPlatform } from "@/platform";
+import { createTestPlatform } from "@/test-utils/platform";
 
 const { mockEmit, mockEmitTo } = vi.hoisted(() => ({
   mockEmit: vi.fn(),
   mockEmitTo: vi.fn(),
-}));
-
-vi.mock("@tauri-apps/api/event", () => ({
-  emit: mockEmit,
-  emitTo: mockEmitTo,
 }));
 
 import {
@@ -23,6 +20,15 @@ import {
 
 describe("local-audience-romanize emit helpers", () => {
   beforeEach(() => {
+    setDefaultPlatform(
+      createTestPlatform({
+        windowEvents: {
+          listen: vi.fn(),
+          emit: mockEmit,
+          emitTo: mockEmitTo,
+        },
+      }),
+    );
     mockEmit.mockReset();
     mockEmitTo.mockReset();
     mockEmit.mockResolvedValue(undefined);

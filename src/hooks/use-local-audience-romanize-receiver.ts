@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react";
-import { listen } from "@tauri-apps/api/event";
+import { getDefaultPlatform } from "@/platform";
 import { useLyricsStore } from "@/stores/lyrics-store";
 import {
   LOCAL_AUDIENCE_ROMANIZE_STATE_EVENT,
@@ -56,24 +56,24 @@ export function useLocalAudienceRomanizeReceiver(): void {
     let unlisten: (() => void) | null = null;
 
     const setup = async () => {
-      unlisten = await listen<LocalAudienceRomanizeState>(
-        LOCAL_AUDIENCE_ROMANIZE_STATE_EVENT,
-        (event) => {
-          if (cancelled) return;
-          const payload = event.payload;
-          if (payload.revision <= lastRevisionRef.current) {
-            return;
-          }
-          lastRevisionRef.current = payload.revision;
+      unlisten =
+        await getDefaultPlatform().windowEvents.listen<LocalAudienceRomanizeState>(
+          LOCAL_AUDIENCE_ROMANIZE_STATE_EVENT,
+          (payload) => {
+            if (cancelled) return;
+            if (payload.revision <= lastRevisionRef.current) {
+              return;
+            }
+            lastRevisionRef.current = payload.revision;
 
-          const result = tryApply(payload);
-          if (result === "applied" || result === "dropped") {
-            pendingRef.current = null;
-          } else {
-            pendingRef.current = payload;
-          }
-        },
-      );
+            const result = tryApply(payload);
+            if (result === "applied" || result === "dropped") {
+              pendingRef.current = null;
+            } else {
+              pendingRef.current = payload;
+            }
+          },
+        );
 
       if (cancelled) {
         unlisten();

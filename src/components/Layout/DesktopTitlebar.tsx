@@ -16,7 +16,6 @@ import { AirPlayRouteButton } from "@/components/Player/AirPlayRouteButton";
 import { MonitorPicker } from "@/components/Player/MonitorPicker";
 import { APP_SHORTCUTS, getShortcutDisplay } from "@/lib/app-shortcuts";
 import {
-  createCurrentDesktopWindowController,
   createDesktopWindowActions,
   createNoopDesktopWindowController,
   syncWindowMaximizedState,
@@ -24,12 +23,10 @@ import {
   type ResizeDirection,
 } from "@/lib/window-chrome";
 import {
-  createDesktopTitlebarMenus,
-  destroyDesktopTitlebarMenus,
-  getDesktopMenuPopupPosition,
-  type DesktopMenuKey,
-  type DesktopMenuResources,
-} from "@/runtime/window-shell-runtime";
+  usePlatform,
+  type DesktopWindowMenuKey,
+  type PlatformWindowMenu,
+} from "@/platform";
 
 interface DesktopTitlebarProps {
   onImportMenuAction?: () => void | Promise<void>;
@@ -42,7 +39,12 @@ interface DesktopTitlebarProps {
   windowController?: DesktopWindowController;
 }
 
-const DESKTOP_MENU_KEYS: DesktopMenuKey[] = ["file", "edit", "window", "help"];
+const DESKTOP_MENU_KEYS: DesktopWindowMenuKey[] = [
+  "file",
+  "edit",
+  "window",
+  "help",
+];
 
 const RESIZE_HANDLES: Array<{
   className: string;
@@ -121,19 +123,17 @@ export function DesktopTitlebar({
   const { t } = useTranslation();
   const [monitorPickerOpen, setMonitorPickerOpen] = useState(false);
   const [isMaximized, setIsMaximized] = useState(initialIsMaximized);
-  const [menus, setMenus] = useState<DesktopMenuResources | null>(null);
+  const [menus, setMenus] = useState<PlatformWindowMenu | null>(null);
   const monitorBtnRef = useRef<HTMLButtonElement>(null);
   const menuHandlersRef = useRef({
     onImportMenuAction,
     onOpenSettingsMenuAction,
   });
-  const controller = useMemo(
+  const platformWindow = usePlatform().window;
+  const controller = useMemo<DesktopWindowController>(
     () =>
-      windowController ??
-      (typeof window === "undefined"
-        ? createNoopDesktopWindowController()
-        : createCurrentDesktopWindowController()),
-    [windowController],
+      windowController ?? platformWindow ?? createNoopDesktopWindowController(),
+    [platformWindow, windowController],
   );
   const desktopWindowActions = useMemo(
     () => createDesktopWindowActions(controller),
@@ -149,16 +149,42 @@ export function DesktopTitlebar({
 
   useEffect(() => {
     let cancelled = false;
-    let nextMenus: DesktopMenuResources | null = null;
+    let nextMenus: PlatformWindowMenu | null = null;
 
-    void createDesktopTitlebarMenus({
-      onImportFiles: () => menuHandlersRef.current.onImportMenuAction(),
-      onOpenSettings: () => menuHandlersRef.current.onOpenSettingsMenuAction(),
-      t,
-    })
+    if (!platformWindow) {
+      setMenus(null);
+      return;
+    }
+
+    void platformWindow
+      .createWindowMenu({
+        actions: {
+          importFiles: () => menuHandlersRef.current.onImportMenuAction(),
+          openSettings: () =>
+            menuHandlersRef.current.onOpenSettingsMenuAction(),
+        },
+        labels: {
+          about: t("windowChrome.about"),
+          closeWindow: t("windowChrome.closeWindow"),
+          copy: t("windowChrome.copy"),
+          cut: t("windowChrome.cut"),
+          edit: t("windowChrome.edit"),
+          file: t("windowChrome.file"),
+          help: t("windowChrome.help"),
+          import: t("windowChrome.import"),
+          maximize: t("windowChrome.maximize"),
+          minimize: t("windowChrome.minimize"),
+          paste: t("windowChrome.paste"),
+          redo: t("windowChrome.redo"),
+          selectAll: t("windowChrome.selectAll"),
+          settings: t("windowChrome.settings"),
+          undo: t("windowChrome.undo"),
+          window: t("windowChrome.window"),
+        },
+      })
       .then((createdMenus) => {
         if (cancelled) {
-          void destroyDesktopTitlebarMenus(createdMenus);
+          void createdMenus.destroy();
           return;
         }
 
@@ -172,9 +198,9 @@ export function DesktopTitlebar({
     return () => {
       cancelled = true;
       setMenus(null);
-      void destroyDesktopTitlebarMenus(nextMenus);
+      void nextMenus?.destroy();
     };
-  }, [t]);
+  }, [platformWindow, t]);
 
   useEffect(() => {
     let disposed = false;
@@ -204,13 +230,13 @@ export function DesktopTitlebar({
     };
   }, [controller]);
 
-  const handleOpenMenu = (key: DesktopMenuKey, target: HTMLElement) => {
-    const menu = menus?.[key];
-    if (!menu) {
+  const handleOpenMenu = (key: DesktopWindowMenuKey, target: HTMLElement) => {
+    if (!menus) {
       return;
     }
 
-    void menu.popup(getDesktopMenuPopupPosition(target));
+    const rect = target.getBoundingClientRect();
+    void menus.open(key, { x: rect.left, y: rect.bottom });
   };
 
   const maximizeLabel = isMaximized

@@ -1,4 +1,4 @@
-import { listen } from "@tauri-apps/api/event";
+import { getDefaultPlatform } from "@/platform";
 import {
   useEffect,
   useLayoutEffect,
@@ -152,28 +152,27 @@ export function useAudiencePlainTextPaging({
     let unlisten: (() => void) | null = null;
 
     const setup = async () => {
-      unlisten = await listen<{ direction: PlainTextPageDirection }>(
-        LOCAL_AUDIENCE_PLAIN_TEXT_PAGE_EVENT,
-        (event) => {
-          if (cancelled) {
-            return;
-          }
+      unlisten = await getDefaultPlatform().windowEvents.listen<{
+        direction: PlainTextPageDirection;
+      }>(LOCAL_AUDIENCE_PLAIN_TEXT_PAGE_EVENT, (payload) => {
+        if (cancelled) {
+          return;
+        }
 
-          const delta = event.payload.direction === "prev" ? -1 : 1;
-          setPageState((current) => {
-            const activeIndex =
-              current.identity === pageIdentity ? current.index : 0;
+        const delta = payload.direction === "prev" ? -1 : 1;
+        setPageState((current) => {
+          const activeIndex =
+            current.identity === pageIdentity ? current.index : 0;
 
-            return {
-              identity: pageIdentity,
-              index: Math.max(
-                0,
-                Math.min(activeIndex + delta, pageStartIndices.length - 1),
-              ),
-            };
-          });
-        },
-      );
+          return {
+            identity: pageIdentity,
+            index: Math.max(
+              0,
+              Math.min(activeIndex + delta, pageStartIndices.length - 1),
+            ),
+          };
+        });
+      });
       if (cancelled) {
         unlisten();
         return;

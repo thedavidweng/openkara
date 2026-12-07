@@ -18,7 +18,7 @@ import {
 } from "vite-plus/test";
 import { StreamingImportBar } from "@/components/Catalog/StreamingImportBar";
 import { getDefaultPlatform, setDefaultPlatform } from "@/platform";
-import { tauriRuntimeEventSource } from "@/platform/tauri/event-source";
+import { createRecordingRuntimeEventSource } from "@/runtime/event-source";
 import { LibraryDecisionDialog } from "@/components/Library/LibraryDecisionDialog";
 import { useCatalogStore } from "@/stores/catalog-store";
 import { useSettingsStore } from "@/stores/settings-store";
@@ -31,23 +31,13 @@ import {
   useStreamingRuntime,
 } from "./streaming-runtime";
 
-const { handlers, pendingLinks, invoked, support } = vi.hoisted(() => ({
-  handlers: new Map<string, (event: { payload: unknown }) => void>(),
+const { pendingLinks, invoked, support } = vi.hoisted(() => ({
   pendingLinks: [] as SourceRegistryLink[],
   invoked: [] as string[],
   support: { supported: true },
 }));
-vi.mock("@tauri-apps/api/event", () => ({
-  listen: async (
-    name: string,
-    handler: (event: { payload: unknown }) => void,
-  ) => {
-    handlers.set(name, handler);
-    return () => handlers.delete(name);
-  },
-}));
-vi.mock("@tauri-apps/api/core", () => ({
-  invoke: async (command: string) => {
+vi.mock("@/lib/tauri/invoke", () => ({
+  tauriInvoke: async (command: string) => {
     invoked.push(command);
     if (command === "streaming_sources_supported") return support.supported;
     if (command === "get_streaming_import_status") return null;
@@ -62,11 +52,20 @@ vi.mock("react-i18next", () => ({
 }));
 
 const originalPlatform = getDefaultPlatform();
+let eventSource = createRecordingRuntimeEventSource();
+let listeningEvents = new Set<string>();
 
 beforeEach(() => {
+  eventSource = createRecordingRuntimeEventSource();
+  listeningEvents = new Set();
   setDefaultPlatform({
     ...originalPlatform,
-    events: tauriRuntimeEventSource,
+    events: {
+      listen: (event, handler) => {
+        listeningEvents.add(event);
+        return eventSource.listen(event, handler);
+      },
+    },
   });
 });
 
@@ -76,7 +75,6 @@ afterAll(() => {
 
 afterEach(() => {
   cleanup();
-  handlers.clear();
   pendingLinks.splice(0);
   invoked.splice(0);
   support.supported = true;
@@ -139,7 +137,7 @@ describe("global streaming import completion", () => {
         );
         expect(screen.getByRole("dialog")).toBeTruthy();
         await waitFor(() =>
-          expect(handlers.has("streaming-import-complete")).toBe(true),
+          expect(listeningEvents.has("streaming-import-complete")).toBe(true),
         );
         const event: StreamingImportCompleteEvent = {
           source_id: "alpha",
@@ -162,17 +160,17 @@ describe("global streaming import completion", () => {
           },
         };
         act(() => {
-          handlers.get("streaming-import-complete")?.({
-            payload: { ...event, source_id: "beta" },
+          eventSource.emit("streaming-import-complete", {
+            ...event,
+            source_id: "beta",
           });
-          handlers.get("streaming-import-complete")?.({
-            payload: { ...event, job_id: "other-job" },
+          eventSource.emit("streaming-import-complete", {
+            ...event,
+            job_id: "other-job",
           });
         });
         expect(screen.getByRole("dialog")).toBeTruthy();
-        act(() =>
-          handlers.get("streaming-import-complete")?.({ payload: event }),
-        );
+        act(() => eventSource.emit("streaming-import-complete", event));
         expect(screen.queryByRole("dialog")).toBeNull();
         expect(screen.getByText("catalog.streaming.importDone")).toBeTruthy();
         expect(
@@ -218,7 +216,7 @@ describe("source registry links", () => {
     const stop = startStreamingRuntime();
     try {
       await waitFor(() =>
-        expect(handlers.has("source-registry-link")).toBe(true),
+        expect(listeningEvents.has("source-registry-link")).toBe(true),
       );
       expect(useSettingsStore.getState().isOpen).toBe(false);
       const invalid: SourceRegistryLink = {
@@ -226,7 +224,7 @@ describe("source registry links", () => {
         link: "openkara://add-registry",
       };
       pendingLinks.push(invalid, link);
-      act(() => handlers.get("source-registry-link")?.({ payload: null }));
+      act(() => eventSource.emit("source-registry-link", null));
       await waitFor(() =>
         expect(useSettingsStore.getState().isOpen).toBe(true),
       );
@@ -242,7 +240,7 @@ describe("streaming runtime availability", () => {
     const { unmount } = renderHook(() => useStreamingRuntime(true));
     try {
       await waitFor(() =>
-        expect(handlers.has("streaming-source-status")).toBe(true),
+        expect(listeningEvents.has("streaming-source-status")).toBe(true),
       );
       expect(invoked).toContain("list_streaming_sources");
       expect(useCatalogStore.getState().sourcesSupported).toBe(true);
@@ -264,7 +262,7 @@ describe("streaming runtime availability", () => {
       );
       await act(async () => {});
       expect(invoked).toEqual(["streaming_sources_supported"]);
-      expect(handlers.size).toBe(0);
+      expect(listeningEvents.size).toBe(0);
       expect(useSettingsStore.getState().isOpen).toBe(false);
     } finally {
       unmount();

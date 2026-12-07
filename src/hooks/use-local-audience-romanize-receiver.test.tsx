@@ -7,7 +7,9 @@ import {
   MAIN_WINDOW_LABEL,
   LOCAL_AUDIENCE_ROMANIZE_SYNC_REQUEST_EVENT,
 } from "@/lib/local-audience-romanize";
+import { setDefaultPlatform } from "@/platform";
 import { useLyricsStore } from "@/stores/lyrics-store";
+import { createTestPlatform } from "@/test-utils/platform";
 import { useLocalAudienceRomanizeReceiver } from "./use-local-audience-romanize-receiver";
 
 const { mockListen, mockEmit, mockEmitTo, mockRomanizeLyricsLines } =
@@ -17,12 +19,6 @@ const { mockListen, mockEmit, mockEmitTo, mockRomanizeLyricsLines } =
     mockEmitTo: vi.fn(),
     mockRomanizeLyricsLines: vi.fn(),
   }));
-
-vi.mock("@tauri-apps/api/event", () => ({
-  listen: mockListen,
-  emit: mockEmit,
-  emitTo: mockEmitTo,
-}));
 
 vi.mock("@/lib/lyrics-romanizer", () => ({
   romanizeLyricsLines: mockRomanizeLyricsLines,
@@ -65,20 +61,26 @@ function identity(lines: { time_ms: number; text: string }[]): string {
 describe("useLocalAudienceRomanizeReceiver", () => {
   let container: HTMLDivElement;
   let root: ReturnType<typeof createRoot>;
-  let stateListener:
-    | ((event: {
-        payload: {
-          revision: number;
-          songId: string | null;
-          lyricsIdentity: string | null;
-          showRomanized: boolean;
-          isRomanizing: boolean;
-          romanizedLines: string[];
-        };
-      }) => void)
-    | null = null;
+  type RomanizePayload = {
+    revision: number;
+    songId: string | null;
+    lyricsIdentity: string | null;
+    showRomanized: boolean;
+    isRomanizing: boolean;
+    romanizedLines: string[];
+  };
+  let stateListener: ((payload: RomanizePayload) => void) | null = null;
 
   beforeEach(() => {
+    setDefaultPlatform(
+      createTestPlatform({
+        windowEvents: {
+          listen: mockListen,
+          emit: mockEmit,
+          emitTo: mockEmitTo,
+        },
+      }),
+    );
     mockListen.mockReset();
     mockEmit.mockReset();
     mockEmitTo.mockReset();
@@ -102,12 +104,10 @@ describe("useLocalAudienceRomanizeReceiver", () => {
     });
   }
 
-  function emitState(
-    payload: Parameters<NonNullable<typeof stateListener>>[0]["payload"],
-  ) {
+  function emitState(payload: RomanizePayload) {
     if (!stateListener) throw new Error("listener not registered");
     act(() => {
-      stateListener!({ payload });
+      stateListener!(payload);
     });
   }
 

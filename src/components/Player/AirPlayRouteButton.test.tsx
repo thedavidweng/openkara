@@ -10,13 +10,11 @@ import { AirPlayRouteButton } from "./AirPlayRouteButton";
 const {
   mockSyncAirPlayRoutePicker,
   mockGetShortcutPlatform,
-  mockListen,
   mockResizeObserverObserve,
   mockResizeObserverDisconnect,
 } = vi.hoisted(() => ({
   mockSyncAirPlayRoutePicker: vi.fn(),
   mockGetShortcutPlatform: vi.fn<() => ShortcutPlatform>(() => "mac"),
-  mockListen: vi.fn(),
   mockResizeObserverObserve: vi.fn(),
   mockResizeObserverDisconnect: vi.fn(),
 }));
@@ -59,10 +57,6 @@ const backend = createMockBackend({
   },
 });
 
-vi.mock("@tauri-apps/api/event", () => ({
-  listen: mockListen,
-}));
-
 async function flushEffects() {
   await act(async () => {
     await Promise.resolve();
@@ -75,8 +69,6 @@ describe("AirPlayRouteButton", () => {
     mockGetShortcutPlatform.mockReset();
     mockGetShortcutPlatform.mockReturnValue("mac");
     mockSyncAirPlayRoutePicker.mockResolvedValue(undefined);
-    mockListen.mockReset();
-    mockListen.mockResolvedValue(() => {});
 
     (
       globalThis as typeof globalThis & {

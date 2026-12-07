@@ -8,6 +8,7 @@ import {
   browserPlatform,
   PlatformProvider,
   type PlatformHost,
+  type PlatformWindow,
 } from "@/platform";
 
 export function createTestPlatform(
@@ -28,4 +29,32 @@ export function renderWithPlatform(
   options?: Omit<RenderOptions, "wrapper">,
 ): RenderResult {
   return render(ui, { ...options, wrapper: withPlatform(platform) });
+}
+
+export function createTestPlatformWindow(
+  overrides: Partial<PlatformWindow> = {},
+): PlatformWindow {
+  return {
+    getLabel: () => "main",
+    setTheme: async () => {},
+    isFullscreen: async () => false,
+    setFullscreen: async () => {},
+    onDragDropEvent: async () => () => {},
+    hasFullscreenPlayerWindow: async () => false,
+    openFullscreenPlayer: async () => {},
+    closeFullscreenPlayer: async () => {},
+    getMonitors: async () => [],
+    startDragging: async () => {},
+    startResizeDragging: async () => {},
+    minimize: async () => {},
+    toggleMaximize: async () => {},
+    close: async () => {},
+    isMaximized: async () => false,
+    onResized: async () => () => {},
+    createWindowMenu: async () => ({
+      open: async () => {},
+      destroy: async () => {},
+    }),
+    ...overrides,
+  };
 }

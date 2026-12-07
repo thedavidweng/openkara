@@ -1,24 +1,21 @@
 import { useEffect } from "react";
-import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
+import { getDefaultPlatform } from "@/platform";
 import { useLibraryStore } from "@/stores/library-store";
 
 export function useFileDrop(enabled = true): void {
   useEffect(() => {
-    if (!enabled) {
+    const platformWindow = getDefaultPlatform().window;
+    if (!enabled || !platformWindow) {
       return;
     }
 
     let cancelled = false;
 
     const setupListener = async () => {
-      const webview = getCurrentWebviewWindow();
-      const unlisten = await webview.onDragDropEvent((event) => {
+      const unlisten = await platformWindow.onDragDropEvent((payload) => {
         if (cancelled) return;
-        if (event.payload.type === "drop") {
-          const paths = event.payload.paths;
-          if (paths.length > 0) {
-            useLibraryStore.getState().importFiles(paths);
-          }
+        if (payload.type === "drop" && payload.paths.length > 0) {
+          useLibraryStore.getState().importFiles(payload.paths);
         }
       });
 

@@ -1,16 +1,8 @@
-import { getCurrentWindow } from "@tauri-apps/api/window";
+import type { WindowResizeDirection } from "@/platform/types";
 import type { ShortcutPlatform } from "@/lib/app-shortcuts";
 
 type WindowChromeVariant = "mac" | "desktop";
-export type ResizeDirection =
-  | "East"
-  | "North"
-  | "NorthEast"
-  | "NorthWest"
-  | "South"
-  | "SouthEast"
-  | "SouthWest"
-  | "West";
+export type ResizeDirection = WindowResizeDirection;
 
 interface DragRegionPointerLike {
   buttons: number;
@@ -31,20 +23,6 @@ export function getWindowChromeVariant(
   platform: ShortcutPlatform,
 ): WindowChromeVariant {
   return platform === "mac" ? "mac" : "desktop";
-}
-
-export function createCurrentDesktopWindowController(): DesktopWindowController {
-  const window = getCurrentWindow();
-
-  return {
-    close: () => window.close(),
-    isMaximized: () => window.isMaximized(),
-    minimize: () => window.minimize(),
-    onResized: (handler) => window.onResized(() => handler()),
-    startDragging: () => window.startDragging(),
-    startResizeDragging: (direction) => window.startResizeDragging(direction),
-    toggleMaximize: () => window.toggleMaximize(),
-  };
 }
 
 export function createNoopDesktopWindowController(): DesktopWindowController {
