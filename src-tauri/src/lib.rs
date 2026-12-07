@@ -4,6 +4,8 @@ pub mod airplay_stream;
 pub mod app_events;
 mod app_menu;
 mod app_runtime;
+#[cfg(feature = "streaming-sources")]
+pub(crate) mod async_util;
 pub mod audio;
 #[cfg(feature = "automation-smoke")]
 pub mod automation_driver;
@@ -356,7 +358,12 @@ pub fn run() {
         .expect("error while building tauri application")
         .run(|app_handle, event| {
             if matches!(event, tauri::RunEvent::Exit) {
-                remote::startup::shutdown_durable_operation_executor(app_handle);
+                use tauri::Manager;
+                if let Some(executor) =
+                    app_handle.try_state::<remote::startup::DurableOperationExecutor>()
+                {
+                    executor.shutdown();
+                }
             }
         });
 }

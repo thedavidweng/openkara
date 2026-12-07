@@ -2,13 +2,13 @@ use super::artwork::ArtworkRegistry;
 use super::credentials;
 use super::streaming::{ResolveProgress, StreamingSource};
 use super::types::*;
+use crate::async_util::block_on_tokio;
 use crate::source_host::{Cancellation, HostError, ResourceDescriptor, SourceHost};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::collections::{HashMap, VecDeque};
-use std::future::Future;
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex};
 
 const METADATA_CAPACITY: usize = 20_000;
 #[derive(Default)]
@@ -61,34 +61,6 @@ fn decode<T: serde::de::DeserializeOwned>(value: Value) -> Result<T, CatalogErro
         .map_err(|_| CatalogError::Internal("source returned invalid domain data".into()))
 }
 
-fn source_runtime() -> &'static tokio::runtime::Runtime {
-    static RUNTIME: OnceLock<tokio::runtime::Runtime> = OnceLock::new();
-    RUNTIME.get_or_init(|| {
-        tokio::runtime::Builder::new_multi_thread()
-            .enable_all()
-            .build()
-            .expect("source runtime should build")
-    })
-}
-
-fn block_on_source<F>(future: F) -> F::Output
-where
-    F: Future + Send,
-    F::Output: Send,
-{
-    if let Ok(handle) = tokio::runtime::Handle::try_current() {
-        if handle.runtime_flavor() == tokio::runtime::RuntimeFlavor::MultiThread {
-            return tokio::task::block_in_place(|| handle.block_on(future));
-        }
-        return std::thread::scope(|scope| {
-            scope
-                .spawn(|| source_runtime().block_on(future))
-                .join()
-                .expect("source runtime thread should not panic")
-        });
-    }
-    source_runtime().block_on(future)
-}
 #[derive(Deserialize)]
 struct ProtocolSession {
     state: String,
@@ -252,7 +224,7 @@ impl PluginStreamingSource {
         self.request_raw(method, params)
     }
     fn request_raw(&self, method: &str, params: Value) -> Result<Value, CatalogError> {
-        block_on_source(async {
+        block_on_tokio(async {
             let request = self
                 .host
                 .start_request(&self.source_id, method, params)
@@ -549,7 +521,7 @@ impl StreamingSource for PluginStreamingSource {
             .cache
             .get(&self.source_id, remote_track_id)?
             .cover_url?;
-        block_on_source(super::artwork::load(
+        block_on_tokio(super::artwork::load(
             &self.artwork,
             &self.host,
             &self.data_root,
@@ -688,7 +660,7 @@ impl StreamingSource for PluginStreamingSource {
                         .as_nanos()
                 ));
                 progress.downloading(None);
-                block_on_source(async {
+                block_on_tokio(async {
                     let cancellation = self.cancellation.clone();
                     let download = self.host.download_media(
                         &self.source_id,
@@ -737,25 +709,5 @@ impl StreamingSource for PluginStreamingSource {
                 track.as_ref().map(|t| t.artist.as_str()).unwrap_or(""),
             )?)),
         }
-    }
-}
-
-#[cfg(test)]
-mod block_on_source_tests {
-    use super::block_on_source;
-
-    #[test]
-    fn runs_outside_a_runtime() {
-        assert_eq!(block_on_source(async { 1 }), 1);
-    }
-
-    #[tokio::test]
-    async fn runs_inside_a_current_thread_runtime() {
-        assert_eq!(block_on_source(async { 2 }), 2);
-    }
-
-    #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
-    async fn runs_inside_a_multi_thread_runtime() {
-        assert_eq!(block_on_source(async { 3 }), 3);
     }
 }

@@ -1,3 +1,4 @@
+use crate::app_events::EventEmitter;
 use crate::{
     cache,
     commands::error::{database_error, internal_error, CommandError, CommandResult},
@@ -7,7 +8,6 @@ use crate::{
     AppState,
 };
 use std::collections::HashMap;
-use tauri::AppHandle;
 
 use super::super::provider::create_repository_storage;
 use super::super::types::{load_app_config, load_remote_root, persist_app_config};
@@ -26,23 +26,23 @@ pub(crate) fn remote_delete_relative_path(
     provider.delete_path(relative_path)
 }
 
-pub(crate) fn sync_bound_remote_for_active_local_library<R: tauri::Runtime>(
+pub(crate) fn sync_bound_remote_for_active_local_library(
     state: &AppState,
-    app_handle: &AppHandle<R>,
+    events: &EventEmitter,
 ) -> CommandResult<()> {
     let config = load_app_config(&state.shell.app_data_dir)?;
     let Some(remote_library) = resolve_active_remote(&config) else {
         return Ok(());
     };
-    sync_bound_remote(state, app_handle, &remote_library)
+    sync_bound_remote(state, events, &remote_library)
 }
 
 /// Core mirror sync logic. Takes the remote library directly so callers don't
 /// need to mutate `active_library_id` in the config — avoiding a crash-window
 /// where the config is left pointing at the remote library.
-fn sync_bound_remote<R: tauri::Runtime>(
+fn sync_bound_remote(
     state: &AppState,
-    app_handle: &AppHandle<R>,
+    events: &EventEmitter,
     remote_library: &RegisteredLibrary,
 ) -> CommandResult<()> {
     let remote_library = {
@@ -175,13 +175,13 @@ fn sync_bound_remote<R: tauri::Runtime>(
         .collect();
     let remote_library =
         load_registered_remote_library(&state.shell.app_data_dir, remote_library.id())?;
-    commit_mirror_via_executor(state, app_handle, &remote_library, &desired_song_ids)?;
+    commit_mirror_via_executor(state, events, &remote_library, &desired_song_ids)?;
     Ok(())
 }
 
-fn commit_mirror_via_executor<R: tauri::Runtime>(
+fn commit_mirror_via_executor(
     state: &AppState,
-    app_handle: &AppHandle<R>,
+    events: &EventEmitter,
     remote_library: &RegisteredLibrary,
     desired_song_ids: &[String],
 ) -> CommandResult<()> {
@@ -300,12 +300,12 @@ fn commit_mirror_via_executor<R: tauri::Runtime>(
     }
 
     let _ = (writer_id, repository_id);
-    publish_operation_internal(state, app_handle, Some(&operation_id), desired_song_ids).map(|_| ())
+    publish_operation_internal(state, events, Some(&operation_id), desired_song_ids).map(|_| ())
 }
 
-pub fn mirror_local_library_to_remote<R: tauri::Runtime>(
+pub fn mirror_local_library_to_remote(
     state: &AppState,
-    app_handle: &AppHandle<R>,
+    events: &EventEmitter,
     local_library_id: &str,
     remote_library_id: &str,
 ) -> CommandResult<()> {
@@ -347,7 +347,7 @@ pub fn mirror_local_library_to_remote<R: tauri::Runtime>(
     config.pending_mirror_restore_active_library_id = original_active_library_id.clone();
     persist_app_config(&state.shell.app_data_dir, &config)?;
 
-    let sync_result = sync_bound_remote_for_active_local_library(state, app_handle);
+    let sync_result = sync_bound_remote_for_active_local_library(state, events);
 
     let mut restore_config = load_app_config(&state.shell.app_data_dir)?;
     restore_config.active_library_id = original_active_library_id;

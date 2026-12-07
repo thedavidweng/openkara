@@ -10,6 +10,7 @@ use super::{
     request::StalenessGuard,
     source, LoadContext,
 };
+use crate::app_events::EventEmitter;
 use crate::{
     audio::{
         coordinator::PlaybackCommand,
@@ -27,7 +28,6 @@ use crate::{
 };
 use openkara_remote::CacheLease;
 use std::{ops::ControlFlow, sync::mpsc, sync::Arc, time::Duration};
-use tauri::{AppHandle, Emitter, Runtime};
 
 pub(super) const INITIAL_FETCH: &str = "remote fetch";
 const RECONNECTED_FETCH: &str = "remote fetch (reconnect)";
@@ -41,8 +41,8 @@ const RECONNECTED_FETCH: &str = "remote fetch (reconnect)";
 /// full-file fallback replaces streaming entirely, and a superseded request
 /// never reinstalls this source. Exiting drops the cache pin and the
 /// receiver, so exactly one listener is live per installed source.
-pub(super) fn spawn_fetch_event_listener<R: Runtime>(
-    ctx: LoadContext<R>,
+pub(super) fn spawn_fetch_event_listener(
+    ctx: LoadContext,
     cache_lease: Option<CacheLease>,
     fetch_event_rx: mpsc::Receiver<FetchEvent>,
     label: &'static str,
@@ -82,7 +82,7 @@ pub(super) fn spawn_fetch_event_listener<R: Runtime>(
 
 /// Fully decodes from the provider-backed cached full-file path (or an
 /// equivalent non-range route) and installs it.
-fn fallback_to_full_file<R: Runtime>(ctx: &LoadContext<R>) -> Result<(), PlaybackError> {
+fn fallback_to_full_file(ctx: &LoadContext) -> Result<(), PlaybackError> {
     let connection = ctx.open_database()?;
     let song = cache::get_song_by_hash(&connection, &ctx.song_id)
         .map_err(|e| PlaybackError::Internal(e.to_string()))?
@@ -97,7 +97,7 @@ fn fallback_to_full_file<R: Runtime>(ctx: &LoadContext<R>) -> Result<(), Playbac
 /// Returns `Break` when the calling listener's source is out of service — the
 /// swap installed a new source (whose listener was spawned here) or the
 /// request is stale — and `Continue` when the old source stays installed.
-fn attempt_reconnect<R: Runtime>(ctx: &LoadContext<R>, failure: ReconnectError) -> ControlFlow<()> {
+fn attempt_reconnect(ctx: &LoadContext, failure: ReconnectError) -> ControlFlow<()> {
     let song_id = ctx.song_id.clone();
     eprintln!("remote playback reconnect triggered for {song_id} (cause: {failure:?})");
 
@@ -123,7 +123,7 @@ fn attempt_reconnect<R: Runtime>(ctx: &LoadContext<R>, failure: ReconnectError) 
     let cache = Arc::clone(cache_catalog);
 
     let sink = IpcReconnectSink {
-        app_handle: ctx.app_handle.clone(),
+        events: ctx.events.clone(),
     };
     let config = ReconnectConfig::default();
     let guard = ctx.guard();
@@ -203,7 +203,7 @@ fn attempt_reconnect<R: Runtime>(ctx: &LoadContext<R>, failure: ReconnectError) 
         Err(ReconnectError::Stale) => ControlFlow::Break(()),
         Err(error) => {
             eprintln!("remote playback reconnect failed for {song_id}: {error:?}");
-            let _ = ctx.app_handle.emit(
+            ctx.events.emit(
                 PLAYBACK_ERROR_EVENT,
                 PlaybackErrorEvent {
                     song_id,
@@ -254,11 +254,11 @@ impl ReconnectError {
 }
 
 /// Forwards reconnect events to the frontend IPC surface.
-struct IpcReconnectSink<R: Runtime> {
-    app_handle: AppHandle<R>,
+struct IpcReconnectSink {
+    events: EventEmitter,
 }
 
-impl<R: Runtime> EventSink for IpcReconnectSink<R> {
+impl EventSink for IpcReconnectSink {
     fn emit(&self, event: ReconnectEvent) {
         match event {
             ReconnectEvent::Reconnecting {
@@ -268,7 +268,7 @@ impl<R: Runtime> EventSink for IpcReconnectSink<R> {
                 max_attempts,
                 reason,
             } => {
-                let _ = self.app_handle.emit(
+                self.events.emit(
                     REMOTE_PLAYBACK_RECONNECT_EVENT,
                     crate::audio::playback::RemotePlaybackReconnectEvent {
                         song_id,
@@ -284,7 +284,7 @@ impl<R: Runtime> EventSink for IpcReconnectSink<R> {
                 requested_position_ms,
                 actual_position_ms,
             } => {
-                let _ = self.app_handle.emit(
+                self.events.emit(
                     REMOTE_PLAYBACK_RESYNC_EVENT,
                     crate::audio::playback::RemotePlaybackResyncEvent {
                         song_id,
@@ -298,7 +298,7 @@ impl<R: Runtime> EventSink for IpcReconnectSink<R> {
                 request_id,
                 reason,
             } => {
-                let _ = self.app_handle.emit(
+                self.events.emit(
                     REMOTE_PLAYBACK_FAILED_EVENT,
                     crate::audio::playback::RemotePlaybackFailedEvent {
                         song_id,

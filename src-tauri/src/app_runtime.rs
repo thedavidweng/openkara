@@ -325,7 +325,8 @@ pub fn setup_app<R: Runtime>(app: &mut tauri::App<R>) -> Result<(), Box<dyn std:
         lrcapi_client: crate::lyrics::lrcapi::LrcApiClient::new_default(),
     };
 
-    crate::remote::startup::prepare_control_plane(&app_state, app.handle());
+    let (_startup_report, durable_operation_executor) =
+        crate::remote::startup::prepare_control_plane(&app_state, &event_emitter(app.handle()));
 
     let coordinator_runtime = CoordinatorRuntime {
         event_sink: event_emitter(app.handle()),
@@ -340,6 +341,7 @@ pub fn setup_app<R: Runtime>(app: &mut tauri::App<R>) -> Result<(), Box<dyn std:
         output_format: Arc::clone(&playback_state.output_format),
     };
 
+    app.manage(durable_operation_executor);
     app.manage(playback_state);
     app.manage(airplay_state);
     app.manage(separation_state);

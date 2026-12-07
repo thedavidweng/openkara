@@ -28,7 +28,6 @@ use std::{
     thread::JoinHandle,
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
-use tauri::test::{mock_app, MockRuntime};
 
 static TEMP_PATH_COUNTER: AtomicU64 = AtomicU64::new(0);
 
@@ -135,7 +134,6 @@ pub fn install_verified_model_bytes(
 /// The output thread is marked started because CI machines have no audio
 /// device; everything else is the production wiring.
 pub struct PlaybackHarness {
-    app: tauri::App<MockRuntime>,
     state: AppState,
     coordinator: Option<JoinHandle<()>>,
     app_data_dir: PathBuf,
@@ -143,7 +141,6 @@ pub struct PlaybackHarness {
 
 impl PlaybackHarness {
     pub fn new(library: &LibraryRoot) -> Self {
-        let app = mock_app();
         let controller = Arc::new(Mutex::new(PlaybackController::default()));
         let (playback_state, command_rx) = PlaybackState::new(Arc::clone(&controller));
         playback_state
@@ -179,7 +176,6 @@ impl PlaybackHarness {
         );
 
         Self {
-            app,
             state,
             coordinator: Some(coordinator),
             app_data_dir,
@@ -189,8 +185,8 @@ impl PlaybackHarness {
     /// Start the real load path and block until the coordinator has installed
     /// the track.
     pub fn play(&self, song_id: &str) -> Result<PlaybackStateSnapshot> {
-        let app_handle = self.app.handle().clone();
-        let loading = openkara_lib::services::track_load::start(&self.state, &app_handle, song_id)?;
+        let events = openkara_lib::app_events::EventEmitter::noop();
+        let loading = openkara_lib::services::track_load::start(&self.state, &events, song_id)?;
         if loading.state != "loading" {
             bail!("expected a loading snapshot, got {}", loading.state);
         }

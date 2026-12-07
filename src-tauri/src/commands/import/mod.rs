@@ -34,7 +34,8 @@ pub fn import_songs(
     paths: Vec<String>,
     options: Option<ImportSongsOptions>,
 ) -> CommandResult<ImportSongsResult> {
-    let publication = remote::PublishChanges::new(&state, &app_handle);
+    let publication =
+        remote::PublishChanges::new(&state, crate::app_runtime::event_emitter(&app_handle));
     let applied = publication.apply(remote::Change::new(
         remote::ChangeScope::None,
         |connection: &rusqlite::Connection, library: &LibraryRoot| {
@@ -424,7 +425,8 @@ pub fn extract_embedded_cover_art(
     app_handle: AppHandle,
     song_ids: Vec<String>,
 ) -> CommandResult<ExtractEmbeddedCoverArtResult> {
-    let publication = remote::PublishChanges::new(&state, &app_handle);
+    let publication =
+        remote::PublishChanges::new(&state, crate::app_runtime::event_emitter(&app_handle));
     let applied = publication.apply(remote::Change::new(
         remote::ChangeScope::Songs(song_ids.clone()),
         |connection: &rusqlite::Connection, library: &LibraryRoot| {
@@ -451,7 +453,8 @@ pub fn update_song_metadata(
     title: Option<String>,
     artist: Option<String>,
 ) -> CommandResult<Song> {
-    let publication = remote::PublishChanges::new(&state, &app_handle);
+    let publication =
+        remote::PublishChanges::new(&state, crate::app_runtime::event_emitter(&app_handle));
     let applied = publication.apply(remote::Change::new(
         remote::ChangeScope::Songs(vec![hash.clone()]),
         |connection: &rusqlite::Connection, _library: &LibraryRoot| {
@@ -481,7 +484,8 @@ pub fn set_songs_instrumental(
     song_ids: Vec<String>,
     instrumental: bool,
 ) -> CommandResult<Vec<Song>> {
-    let publication = remote::PublishChanges::new(&state, &app_handle);
+    let publication =
+        remote::PublishChanges::new(&state, crate::app_runtime::event_emitter(&app_handle));
     let applied = publication.apply(remote::Change::new(
         remote::ChangeScope::Songs(song_ids.clone()),
         |connection: &rusqlite::Connection, _library: &LibraryRoot| {
@@ -503,7 +507,8 @@ pub fn set_songs_language(
     song_ids: Vec<String>,
     language: Option<String>,
 ) -> CommandResult<Vec<Song>> {
-    let publication = remote::PublishChanges::new(&state, &app_handle);
+    let publication =
+        remote::PublishChanges::new(&state, crate::app_runtime::event_emitter(&app_handle));
     let applied = publication.apply(remote::Change::new(
         remote::ChangeScope::Songs(song_ids.clone()),
         |connection: &rusqlite::Connection, _library: &LibraryRoot| {

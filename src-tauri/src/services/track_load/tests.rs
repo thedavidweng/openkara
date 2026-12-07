@@ -17,7 +17,6 @@ use std::{
     thread::JoinHandle,
     time::{Duration, Instant},
 };
-use tauri::test::{mock_app, MockRuntime};
 use tempfile::TempDir;
 
 type SnapshotReply = tokio::sync::oneshot::Sender<Result<PlaybackStateSnapshot, PlaybackError>>;
@@ -64,7 +63,7 @@ struct Fixture {
     library: LibraryRoot,
     state: AppState,
     commands: mpsc::Receiver<PlaybackCommand>,
-    app: tauri::App<MockRuntime>,
+    events: crate::app_events::EventEmitter,
     coordinator: Option<(mpsc::Sender<PlaybackCommand>, JoinHandle<()>)>,
 }
 
@@ -94,7 +93,7 @@ impl Fixture {
             library,
             state,
             commands,
-            app: mock_app(),
+            events: crate::app_events::EventEmitter::noop(),
             coordinator: None,
         }
     }
@@ -165,9 +164,9 @@ impl Fixture {
 
     fn spawn_start(&self, song_id: &str) -> JoinHandle<StartResult> {
         let state = self.state.clone();
-        let app_handle = self.app.handle().clone();
+        let events = self.events.clone();
         let song_id = song_id.to_owned();
-        std::thread::spawn(move || super::start(&state, &app_handle, &song_id))
+        std::thread::spawn(move || super::start(&state, &events, &song_id))
     }
 
     fn next_command(&self) -> PlaybackCommand {
@@ -480,7 +479,7 @@ fn a_fetch_event_listener_for_a_superseded_request_stops_draining() {
     let request = PlaybackRequest::begin(&fixture.state.playback).expect("request");
     let ctx = LoadContext {
         state: fixture.state.clone(),
-        app_handle: fixture.app.handle().clone(),
+        events: fixture.events.clone(),
         app_data_dir: fixture.state.shell.app_data_dir.clone(),
         library_root: fixture.library.clone(),
         song_id: "song-superseded".to_owned(),
