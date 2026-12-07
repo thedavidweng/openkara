@@ -6,7 +6,7 @@ use crate::{
 };
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
 use rand::distr::{Alphanumeric, SampleString};
-use reqwest::{Method, StatusCode, Url};
+use reqwest::Url;
 use sha2::Digest;
 use std::{
     collections::HashMap,
@@ -108,32 +108,27 @@ fn start_provider_auth_session(
         }
         RemoteLibraryProvider::WebDav => {
             let webdav_session = webdav::parse_webdav_payload(payload)?;
-            let client = webdav::webdav_client()?;
-            let response = webdav::webdav_send(
-                &client,
-                Method::HEAD,
+            let status = openkara_remote::webdav::probe_server(
                 &webdav_session.server_url,
                 &webdav_session.username,
                 &webdav_session.password,
-                None,
-                None,
-            )?;
-            match response.status() {
-                StatusCode::OK
-                | StatusCode::NO_CONTENT
-                | StatusCode::METHOD_NOT_ALLOWED
-                | StatusCode::FOUND
-                | StatusCode::MOVED_PERMANENTLY => {}
-                StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN => {
+            )
+            .map_err(CommandError::from)?;
+            match status {
+                reqwest::StatusCode::OK
+                | reqwest::StatusCode::NO_CONTENT
+                | reqwest::StatusCode::METHOD_NOT_ALLOWED
+                | reqwest::StatusCode::FOUND
+                | reqwest::StatusCode::MOVED_PERMANENTLY => {}
+                reqwest::StatusCode::UNAUTHORIZED | reqwest::StatusCode::FORBIDDEN => {
                     return Err(CommandError::from(LibraryError::Internal(
-                        "WebDAV authentication failed. Double-check the server URL, username, and password."
-                            .to_owned(),
+                        "WebDAV authentication failed. Double-check the server URL, username, and password.".to_owned(),
                     )));
                 }
                 status => {
                     return Err(CommandError::from(LibraryError::Internal(format!(
                         "WebDAV server check failed with status {status}"
-                    ))));
+                    ))))
                 }
             }
             let account_id = format!(

@@ -93,6 +93,26 @@ impl WebDavStorage {
         validate_object_path(path)?;
         join_url(&self.root_url, path)
     }
+
+    /// Ensure the collection (directory) chain from the server root down to
+    /// `path` exists, creating missing collections with MKCOL. An empty `path`
+    /// materializes the repository root itself.
+    pub fn ensure_collection(&self, path: &str) -> RemoteResult<()> {
+        let trimmed = path.trim_matches('/');
+        let target = if trimmed.is_empty() {
+            self.root_url.clone()
+        } else {
+            validate_object_path(trimmed)?;
+            join_url(&self.root_url, &format!("{trimmed}/"))?
+        };
+        ensure_webdav_collection_chain(
+            &self.client,
+            &self.server_url,
+            &target,
+            &self.username,
+            &self.password,
+        )
+    }
 }
 
 impl RepositoryStorage for WebDavStorage {
@@ -462,6 +482,16 @@ pub fn webdav_send(
     request
         .send()
         .map_err(|error| RemoteError::new(classify_reqwest_error(&error), error.to_string()))
+}
+
+pub fn probe_server(
+    server_url: &str,
+    username: &str,
+    password: &str,
+) -> RemoteResult<StatusCode> {
+    let client = webdav_client()?;
+    let response = webdav_send(&client, Method::HEAD, server_url, username, password, None, None)?;
+    Ok(response.status())
 }
 
 pub fn webdav_exists(
