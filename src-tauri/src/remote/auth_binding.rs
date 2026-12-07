@@ -16,6 +16,26 @@ use crate::{
 };
 use std::path::Path;
 
+fn join_webdav_root_url(server_url: &str, root_path: &str) -> CommandResult<String> {
+    // `root_path` is absolute (leading slash) and may either be relative to
+    // the WebDAV server root or already include the server URL's path prefix
+    // (e.g. `/dav/karaoke` against server `https://host/dav/`). Strip one copy
+    // of the server path before joining so both forms resolve to the same
+    // folder instead of doubling the prefix.
+    let server_path = reqwest::Url::parse(server_url)
+        .map(|url| url.path().trim_matches('/').to_owned())
+        .unwrap_or_default();
+    let trimmed = root_path.trim_matches('/');
+    let relative = if !server_path.is_empty()
+        && (trimmed == server_path || trimmed.starts_with(&format!("{server_path}/")))
+    {
+        trimmed[server_path.len()..].trim_start_matches('/')
+    } else {
+        trimmed
+    };
+    join_url(server_url, &format!("{relative}/"))
+}
+
 impl ProviderSessionData {
     pub(crate) fn create_remote_root(&mut self, display_name: &str) -> CommandResult<String> {
         match self {
@@ -48,7 +68,7 @@ impl ProviderSessionData {
             Self::WebDav(webdav) => {
                 let root_path =
                     normalize_webdav_root_path(webdav.root_path.as_deref(), display_name);
-                join_url(&webdav.server_url, &format!("{root_path}/"))
+                join_webdav_root_url(&webdav.server_url, &root_path)
             }
         }
     }
@@ -71,7 +91,7 @@ impl ProviderSessionData {
             Self::WebDav(webdav) => {
                 let root_path =
                     normalize_webdav_root_path(webdav.root_path.as_deref(), display_name);
-                join_url(&webdav.server_url, &format!("{root_path}/"))
+                join_webdav_root_url(&webdav.server_url, &root_path)
             }
         }
     }
@@ -169,4 +189,27 @@ impl ProviderSessionData {
 pub(crate) enum BindContext {
     Register,
     Reauthorize,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::join_webdav_root_url;
+
+    #[test]
+    fn join_webdav_root_resolves_relative_path_inside_server_root() {
+        let result = join_webdav_root_url("https://host/dav/", "/karaoke").unwrap();
+        assert_eq!(result, "https://host/dav/karaoke/");
+    }
+
+    #[test]
+    fn join_webdav_root_does_not_double_server_path_prefix() {
+        let result = join_webdav_root_url("https://host/dav/", "/dav/karaoke").unwrap();
+        assert_eq!(result, "https://host/dav/karaoke/");
+    }
+
+    #[test]
+    fn join_webdav_root_ignores_unrelated_absolute_prefix() {
+        let result = join_webdav_root_url("https://host/dav/", "/other/karaoke").unwrap();
+        assert_eq!(result, "https://host/dav/other/karaoke/");
+    }
 }
