@@ -108,7 +108,11 @@ impl WebDavStorage {
             None,
         )?;
         let status = response.status();
-        if status.is_success() || status == StatusCode::NOT_FOUND {
+        // 207 Multi-Status reports per-member failures in its body, so it is
+        // not a complete deletion even though it is a 2xx status.
+        if (status.is_success() && status != StatusCode::MULTI_STATUS)
+            || status == StatusCode::NOT_FOUND
+        {
             Ok(())
         } else {
             Err(error_from_response(&response, "WebDAV DELETE"))
@@ -392,7 +396,11 @@ impl RepositoryStorage for WebDavStorage {
             None,
         )?;
         let status = response.status();
-        if status.is_success() || status == StatusCode::NOT_FOUND {
+        // 207 Multi-Status reports per-member failures in its body, so it is
+        // not a complete deletion even though it is a 2xx status.
+        if (status.is_success() && status != StatusCode::MULTI_STATUS)
+            || status == StatusCode::NOT_FOUND
+        {
             Ok(())
         } else {
             Err(error_from_response(&response, "WebDAV DELETE"))
