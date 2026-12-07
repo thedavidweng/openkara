@@ -283,6 +283,10 @@ pub(crate) fn delete_relative_path_from_remote(
     relative_path: &str,
 ) -> CommandResult<()> {
     let storage = webdav_storage(secret)?;
+    if relative_path.is_empty() {
+        // Library deletion passes an empty path to mean the repository root.
+        return storage.delete_root().map_err(CommandError::from);
+    }
     storage.delete(relative_path).map_err(CommandError::from)
 }
 
