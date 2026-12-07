@@ -16,5 +16,10 @@ pub fn get_reveal_targets(
 
 #[tauri::command]
 pub fn reveal_in_folder(path: String) -> CommandResult<()> {
-    catalog::reveal_path(&path).map_err(Into::into)
+    let path =
+        catalog::validate_reveal_path(&path).map_err(crate::commands::error::CommandError::from)?;
+    tauri_plugin_opener::reveal_item_in_dir(&path).map_err(|error| {
+        catalog::CatalogError::Internal(format!("could not reveal {}: {error}", path.display()))
+            .into()
+    })
 }

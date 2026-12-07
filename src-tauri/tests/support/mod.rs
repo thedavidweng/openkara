@@ -164,7 +164,7 @@ impl PlaybackHarness {
 
         let coordinator = spawn_coordinator(
             CoordinatorRuntime {
-                app_handle: app.handle().clone(),
+                event_sink: openkara_lib::app_events::EventEmitter::noop(),
                 playback: controller,
                 cdg_state: Arc::clone(&state.playback.cdg_state),
                 latest_request_id: Arc::clone(&state.playback.playback_request_id),

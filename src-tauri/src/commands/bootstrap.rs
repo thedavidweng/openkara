@@ -412,7 +412,10 @@ pub async fn check_model_updates(
     let report =
         tauri::async_runtime::spawn_blocking(move || -> CommandResult<ModelUpdateReport> {
             let catalog = separator::catalog::fetch_stable_catalog().map_err(|error| {
-                separator::catalog::notify_unsupported_catalog(&app_handle, &error);
+                separator::catalog::notify_unsupported_catalog(
+                    &crate::app_runtime::event_emitter(&app_handle),
+                    &error,
+                );
                 model_bootstrap_error(format!("update check failed: {error}"))
             })?;
 

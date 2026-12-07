@@ -1,6 +1,7 @@
 #![allow(clippy::too_many_arguments, clippy::type_complexity)]
 
 pub mod airplay_stream;
+pub mod app_events;
 mod app_menu;
 mod app_runtime;
 pub mod audio;

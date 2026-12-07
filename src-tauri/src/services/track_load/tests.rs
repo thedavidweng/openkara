@@ -214,7 +214,7 @@ impl Fixture {
         let (tx, rx) = mpsc::channel();
         let handle = spawn_coordinator(
             CoordinatorRuntime {
-                app_handle: self.app.handle().clone(),
+                event_sink: crate::app_events::EventEmitter::noop(),
                 playback: Arc::clone(&self.state.playback.playback),
                 cdg_state: Arc::clone(&self.state.playback.cdg_state),
                 latest_request_id: Arc::clone(&self.state.playback.playback_request_id),

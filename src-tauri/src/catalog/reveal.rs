@@ -2,7 +2,7 @@ use super::types::{CatalogError, RevealTarget, RevealTargets};
 use crate::cache;
 use crate::library_root::LibraryRoot;
 use rusqlite::Connection;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 pub fn get_reveal_targets(
     connection: &Connection,
@@ -50,7 +50,7 @@ pub fn get_reveal_targets(
     Ok(RevealTargets { song_file, stems })
 }
 
-pub fn reveal_path(path: &str) -> Result<(), CatalogError> {
+pub fn validate_reveal_path(path: &str) -> Result<PathBuf, CatalogError> {
     let path = Path::new(path);
     if !path.exists() {
         return Err(CatalogError::Internal(format!(
@@ -58,9 +58,7 @@ pub fn reveal_path(path: &str) -> Result<(), CatalogError> {
             path.display()
         )));
     }
-    tauri_plugin_opener::reveal_item_in_dir(path).map_err(|error| {
-        CatalogError::Internal(format!("could not reveal {}: {error}", path.display()))
-    })
+    Ok(path.to_path_buf())
 }
 
 #[cfg(test)]

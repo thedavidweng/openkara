@@ -83,7 +83,7 @@ impl Fixture {
         let p = &state.playback;
         let coordinator = spawn_coordinator(
             CoordinatorRuntime {
-                app_handle: app.handle().clone(),
+                event_sink: crate::app_events::EventEmitter::noop(),
                 playback: p.playback.clone(),
                 cdg_state: p.cdg_state.clone(),
                 latest_request_id: p.playback_request_id.clone(),
