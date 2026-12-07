@@ -1379,9 +1379,9 @@
   },
   {
     "type": "file",
-    "url": "https://registry.npmjs.org/@vitest/coverage-v8/-/coverage-v8-5.1.1.tgz",
-    "sha512": "c4be0d91b571fd4aaa0c769748ecaf07caac4a82d0f9d54d191f47d8187fe20810b6668f14d3d40bd81943029978f2ce43a583720c175673ee9455bd7821edd3",
-    "dest-filename": "@vitest__coverage-v8-5.1.1.tgz",
+    "url": "https://registry.npmjs.org/@vitest/coverage-v8/-/coverage-v8-5.1.2.tgz",
+    "sha512": "546d092efd13e24af57d1e9001f7bc3d3a2ef85adce2dd2ee23fa82a00c7ddd8c9a456b0cc17c6c97d78ff3e7a357a024cd7a6dce12987308985ce03904eb6c5",
+    "dest-filename": "@vitest__coverage-v8-5.1.2.tgz",
     "dest": "flatpak-node/pnpm-tarballs"
   },
   {
@@ -1407,6 +1407,13 @@
   },
   {
     "type": "file",
+    "url": "https://registry.npmjs.org/@vitest/mocker/-/mocker-5.1.2.tgz",
+    "sha512": "50673def0508cb4262dbef46c731c42623a18b091aba4804ed561c50d9e3a57dec5a7c10f17a2098d5d7e16c8eba4c5880a6fc361d9715aeca21dd198e999585",
+    "dest-filename": "@vitest__mocker-5.1.2.tgz",
+    "dest": "flatpak-node/pnpm-tarballs"
+  },
+  {
+    "type": "file",
     "url": "https://registry.npmjs.org/@vitest/pretty-format/-/pretty-format-5.1.1.tgz",
     "sha512": "db956b3426b67f137246fed54ed6018c99c2ee14240330cbb925896fc9072404df08f7bee583df7ab3cf0eb48eee97318a4e3e701a382174b61fbadfe0e39782",
     "dest-filename": "@vitest__pretty-format-5.1.1.tgz",
@@ -1424,6 +1431,13 @@
     "url": "https://registry.npmjs.org/@vitest/spy/-/spy-5.1.1.tgz",
     "sha512": "e8af02e9a9501b5fd873cfd9236da2252ec912cc4f755ceab6a0eafbfc4ce19d26195ca47a63158cb86a332feaebf207606de4283f21292c117a7fd977223dbd",
     "dest-filename": "@vitest__spy-5.1.1.tgz",
+    "dest": "flatpak-node/pnpm-tarballs"
+  },
+  {
+    "type": "file",
+    "url": "https://registry.npmjs.org/@vitest/spy/-/spy-5.1.2.tgz",
+    "sha512": "3d0974ff7fa9f46698ef5f8c1f2c0dea8c877cb8550c3e6471b9bba0d465740d85d04c4c5374bc450767a6d789f6014074ae4fe8a0a013a2ea0a9520cb9ecacc",
+    "dest-filename": "@vitest__spy-5.1.2.tgz",
     "dest": "flatpak-node/pnpm-tarballs"
   },
   {
@@ -2030,9 +2044,9 @@
   },
   {
     "type": "file",
-    "url": "https://registry.npmjs.org/lucide-react/-/lucide-react-1.88.0.tgz",
-    "sha512": "91762da16e96acea29ab231da8ea20c946f52e04d0a764645edbeadcec90cf6a305fcf797e4c5a57040efde4badd3a010aaad46bf057c9de17338eddccb56ce5",
-    "dest-filename": "lucide-react-1.88.0.tgz",
+    "url": "https://registry.npmjs.org/lucide-react/-/lucide-react-1.87.0.tgz",
+    "sha512": "4a49c2661ef3de432b12580fa9c71e8c44ee4bc190c26ebd528212bbd5f27b25d9217755526ac1ba4bdb7c0b32f35270aeba23a22c999a7611a3fbb300122917",
+    "dest-filename": "lucide-react-1.87.0.tgz",
     "dest": "flatpak-node/pnpm-tarballs"
   },
   {
@@ -2492,9 +2506,9 @@
   },
   {
     "type": "file",
-    "url": "https://registry.npmjs.org/vitest/-/vitest-5.1.1.tgz",
-    "sha512": "b6b566cd414e4ab68265c237b9920c0f916a061e1ab45902fd7b893ff214eeab7241acb4142b3721afb4422436249c06c961bfc6b701a0935e976f8eee4119d2",
-    "dest-filename": "vitest-5.1.1.tgz",
+    "url": "https://registry.npmjs.org/vitest/-/vitest-5.1.2.tgz",
+    "sha512": "5486b6c17576d3c5ab69751bcc7f9d414ac6705a4fb9a89103c1e58574bc47afeccbd7329f0e8e32a1a3f1f980947d61a2dee1b930ad594135e3e15d5d4dde2f",
+    "dest-filename": "vitest-5.1.2.tgz",
     "dest": "flatpak-node/pnpm-tarballs"
   },
   {
