@@ -81,11 +81,24 @@ pub fn generate_artwork_derivatives(
     let thumb_rel = derivative_relative_path(ArtworkSize::Thumb, &digest);
     let preview_rel = derivative_relative_path(ArtworkSize::Preview, &digest);
 
+    // Derivatives are content-addressed, so a valid file already on disk is
+    // exactly what re-encoding would produce. Shared cover art across a batch
+    // (and any re-import) short-circuits here before the costly decode/encode.
+    if derivative_exists_valid(library, &thumb_rel, ArtworkSize::Thumb)
+        && derivative_exists_valid(library, &preview_rel, ArtworkSize::Preview)
+    {
+        return Ok(ArtworkDerivatives {
+            thumb_path: thumb_rel,
+            preview_path: preview_rel,
+        });
+    }
+
     let image = decode_with_limits(original)?;
     let rgba = image.to_rgba8();
+    let dynamic = image::DynamicImage::ImageRgba8(rgba);
 
-    write_derivative(library, &thumb_rel, &rgba, ArtworkSize::Thumb)?;
-    write_derivative(library, &preview_rel, &rgba, ArtworkSize::Preview)?;
+    write_derivative(library, &thumb_rel, &dynamic, ArtworkSize::Thumb)?;
+    write_derivative(library, &preview_rel, &dynamic, ArtworkSize::Preview)?;
 
     Ok(ArtworkDerivatives {
         thumb_path: thumb_rel,
@@ -136,8 +149,14 @@ fn decode_with_limits(original: &[u8]) -> Result<image::DynamicImage> {
     Ok(image)
 }
 
-fn encode_webp(rgba: &image::RgbaImage, size: u32) -> Result<Vec<u8>> {
-    let dynamic = image::DynamicImage::ImageRgba8(rgba.clone());
+fn derivative_exists_valid(library: &LibraryRoot, relative_path: &str, size: ArtworkSize) -> bool {
+    let Ok((abs, _)) = resolve_existing_artwork_path(library, relative_path) else {
+        return false;
+    };
+    fs::symlink_metadata(&abs).is_ok() && validate_derivative_file(&abs, size.expected_dimension())
+}
+
+fn encode_webp(dynamic: &image::DynamicImage, size: u32) -> Result<Vec<u8>> {
     let resized = dynamic.resize_to_fill(size, size, FilterType::Lanczos3);
     let resized_rgba = resized.to_rgba8();
     let mut buf = Vec::new();
@@ -151,7 +170,7 @@ fn encode_webp(rgba: &image::RgbaImage, size: u32) -> Result<Vec<u8>> {
 fn write_derivative(
     library: &LibraryRoot,
     relative_path: &str,
-    rgba: &image::RgbaImage,
+    dynamic: &image::DynamicImage,
     size: ArtworkSize,
 ) -> Result<()> {
     let (final_abs, path_size) = resolve_artwork_path(library, relative_path)?;
@@ -160,7 +179,7 @@ fn write_derivative(
     }
     let expected_size = size.expected_dimension();
 
-    let webp_bytes = encode_webp(rgba, expected_size)?;
+    let webp_bytes = encode_webp(dynamic, expected_size)?;
     write_derivative_bytes(&final_abs, &webp_bytes, expected_size)
 }
 

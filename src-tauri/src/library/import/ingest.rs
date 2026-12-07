@@ -45,13 +45,6 @@ pub(super) fn try_generate_artwork_derivatives(
     }
 }
 
-pub(super) fn try_generate_artwork_derivatives_for_song(
-    song: &Song,
-    library: &LibraryRoot,
-) -> (Option<String>, Option<String>) {
-    try_generate_artwork_derivatives(library, &song.cover_art)
-}
-
 pub(super) fn build_and_store_song(
     source: &Path,
     library: &LibraryRoot,
