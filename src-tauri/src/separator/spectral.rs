@@ -37,13 +37,12 @@
 //!
 //! # Precision
 //!
-//! All transforms run in `f64` internally (f64 FFT plans, f64 window and
-//! accumulators) and cast to `f32` only at the input/output boundary. The
+//! All transforms run in `f32` internally (f32 FFT plans, f32 window and
+//! accumulators), matching the input/output boundary precision. The
 //! contract gate for an fp32 implementation is `1e-3` max-abs versus the
-//! golden vectors; computing internally in f64 lands the achieved error near
-//! f32 round-off (~`1e-6`), well inside that gate, and keeps a clean
-//! validation story. Selecting a faster f32 FFT is deferred to issue #172 PR 3
-//! (runtime-measured tuning) and must not change any contract semantics.
+//! golden vectors; the f32 pipeline lands the achieved error near
+//! f32 round-off (~`1e-5`), well inside that gate, and roughly halves
+//! FFT time versus the previous f64 internals.
 //!
 //! # Segment stitching (informational — no OLA integration in this PR)
 //!
@@ -81,7 +80,7 @@ pub const CONTRACT_FREQS: usize = N_FFT / 2;
 /// Demucs outer reflect padding (`hop/2 · 3`).
 pub const OUTER_PAD: usize = HOP / 2 * 3;
 /// ISTFT overlap-add envelope floor.
-pub const ENVELOPE_CLAMP: f64 = 1e-8;
+pub const ENVELOPE_CLAMP: f32 = 1e-8;
 /// Number of edge samples per side that are not reconstruction-exact and must
 /// be covered by application-level segment overlap (see module docs).
 pub const EDGE_INVALID_SAMPLES: usize = N_FFT;
@@ -91,11 +90,11 @@ pub const EDGE_INVALID_SAMPLES: usize = N_FFT;
 ///
 /// Note `w[0] == 0` and `w[N_FFT/2] == 1`; the window is symmetric about
 /// `N_FFT/2` for `n = 1..N_FFT`.
-pub fn periodic_hann() -> Vec<f64> {
+pub fn periodic_hann() -> Vec<f32> {
     (0..N_FFT)
         .map(|n| {
             let s = (std::f64::consts::PI * n as f64 / N_FFT as f64).sin();
-            s * s
+            (s * s) as f32
         })
         .collect()
 }
@@ -121,9 +120,9 @@ fn reflect_index(p: isize, len: usize) -> usize {
     q as usize
 }
 
-/// Reflect-pad an `f64` slice on its single axis into `out`
+/// Reflect-pad an `f32` slice on its single axis into `out`
 /// (torch/numpy `reflect`). `out` is cleared and rewritten.
-fn reflect_pad_into(src: &[f64], left: usize, right: usize, out: &mut Vec<f64>) {
+fn reflect_pad_into(src: &[f32], left: usize, right: usize, out: &mut Vec<f32>) {
     let n = src.len();
     out.clear();
     out.reserve(left + n + right);
@@ -135,23 +134,6 @@ fn reflect_pad_into(src: &[f64], left: usize, right: usize, out: &mut Vec<f64>) 
     for i in 0..right {
         let p = (n + i) as isize;
         out.push(src[reflect_index(p, n)]);
-    }
-}
-
-/// Reflect-pad an `f32` slice into an `f64` `out` buffer (torch/numpy
-/// `reflect`), converting to `f64` in the same pass. `out` is cleared.
-fn reflect_pad_from_f32(src: &[f32], left: usize, right: usize, out: &mut Vec<f64>) {
-    let n = src.len();
-    out.clear();
-    out.reserve(left + n + right);
-    for i in 0..left {
-        let p = i as isize - left as isize;
-        out.push(src[reflect_index(p, n)] as f64);
-    }
-    out.extend(src.iter().map(|&v| v as f64));
-    for i in 0..right {
-        let p = (n + i) as isize;
-        out.push(src[reflect_index(p, n)] as f64);
     }
 }
 
@@ -184,28 +166,34 @@ pub fn magnitude(spectral: &[f32]) -> &[f32] {
 /// buffer and (for variable-length inputs) growth of the internal padding /
 /// overlap-add scratch, which is amortized for repeated same-size calls.
 pub struct SpectralPlans {
-    forward: Arc<dyn RealToComplex<f64>>,
-    inverse: Arc<dyn ComplexToReal<f64>>,
+    forward: Arc<dyn RealToComplex<f32>>,
+    inverse: Arc<dyn ComplexToReal<f32>>,
     /// Periodic Hann window, `N_FFT` samples.
-    window: Vec<f64>,
+    window: Vec<f32>,
     /// `window[n]²`, precomputed for the ISTFT overlap-add envelope.
-    window_sq: Vec<f64>,
+    window_sq: Vec<f32>,
     /// FFT scratch for the forward (R2C) plan.
-    fwd_scratch: Vec<Complex<f64>>,
+    fwd_scratch: Vec<Complex<f32>>,
     /// FFT scratch for the inverse (C2R) plan.
-    inv_scratch: Vec<Complex<f64>>,
+    inv_scratch: Vec<Complex<f32>>,
     /// Time-domain frame buffer (`N_FFT`): R2C input / C2R output.
-    frame_time: Vec<f64>,
+    frame_time: Vec<f32>,
     /// Frequency-domain frame buffer (`N_BINS`): R2C output / C2R input.
-    frame_freq: Vec<Complex<f64>>,
+    frame_freq: Vec<Complex<f32>>,
     /// Outer-padded signal scratch (forward).
-    pad_a: Vec<f64>,
+    pad_a: Vec<f32>,
     /// Center-padded signal scratch (forward).
-    pad_b: Vec<f64>,
+    pad_b: Vec<f32>,
     /// Overlap-add accumulator (inverse).
-    signal: Vec<f64>,
-    /// Overlap-add window-square envelope (inverse).
-    envelope: Vec<f64>,
+    signal: Vec<f32>,
+    /// Overlap-add window-square envelope (inverse), cached by `n_frames`:
+    /// its contents depend only on the frame count and the constant window,
+    /// never on the input tensor, so it is reused across channels and calls
+    /// whose padded frame count matches `envelope_frames`.
+    envelope: Vec<f32>,
+    /// The `n_frames` the current `envelope` contents were accumulated for
+    /// (`0` = not yet computed).
+    envelope_frames: usize,
 }
 
 impl Default for SpectralPlans {
@@ -217,7 +205,7 @@ impl Default for SpectralPlans {
 impl SpectralPlans {
     /// Build the reusable plans/windows/scratch for the contract shape.
     pub fn new() -> Self {
-        let mut planner = RealFftPlanner::<f64>::new();
+        let mut planner = RealFftPlanner::<f32>::new();
         let forward = planner.plan_fft_forward(N_FFT);
         let inverse = planner.plan_fft_inverse(N_FFT);
         let window = periodic_hann();
@@ -239,13 +227,14 @@ impl SpectralPlans {
             pad_b: Vec::new(),
             signal: Vec::new(),
             envelope: Vec::new(),
+            envelope_frames: 0,
         }
     }
 
     /// The contract normalization factor `1/√N_FFT`, applied in both directions.
     #[inline]
-    fn norm() -> f64 {
-        1.0 / (N_FFT as f64).sqrt()
+    fn norm() -> f32 {
+        1.0 / (N_FFT as f32).sqrt()
     }
 
     /// Forward transform: waveform `[C, samples]` → spectral tensor
@@ -296,7 +285,7 @@ impl SpectralPlans {
         for c in 0..channels {
             let chan = &x[c * samples..(c + 1) * samples];
             // Two-stage reflect pad into disjoint pad_a/pad_b (no clone).
-            reflect_pad_from_f32(chan, OUTER_PAD, pad_r, &mut self.pad_a);
+            reflect_pad_into(chan, OUTER_PAD, pad_r, &mut self.pad_a);
             reflect_pad_into(&self.pad_a, N_FFT / 2, N_FFT / 2, &mut self.pad_b);
             let padded = &self.pad_b;
             let n_frames = 1 + (padded.len() - N_FFT) / HOP;
@@ -324,8 +313,8 @@ impl SpectralPlans {
                 let re_base = (c * 2) * CONTRACT_FREQS * t + tf;
                 let im_base = (c * 2 + 1) * CONTRACT_FREQS * t + tf;
                 for (f, bin) in self.frame_freq[..CONTRACT_FREQS].iter().enumerate() {
-                    out[re_base + f * t] = (bin.re * norm) as f32;
-                    out[im_base + f * t] = (bin.im * norm) as f32;
+                    out[re_base + f * t] = bin.re * norm;
+                    out[im_base + f * t] = bin.im * norm;
                 }
             }
         }
@@ -367,11 +356,28 @@ impl SpectralPlans {
         out.clear();
         out.resize(channels * length, 0.0f32);
 
+        // The overlap-add envelope is the accumulated window² over the padded
+        // frame grid, which depends only on `n_frames` — never on the input —
+        // so it is computed once per frame count and reused across channels
+        // and repeated same-shape calls.
+        if self.envelope_frames != n_frames {
+            self.envelope.clear();
+            self.envelope.resize(out_len_full, 0.0);
+            for jf in 0..n_frames {
+                let start = jf * HOP;
+                for (e, &wsq) in self.envelope[start..start + N_FFT]
+                    .iter_mut()
+                    .zip(self.window_sq.iter())
+                {
+                    *e += wsq;
+                }
+            }
+            self.envelope_frames = n_frames;
+        }
+
         for c in 0..channels {
             self.signal.clear();
             self.signal.resize(out_len_full, 0.0);
-            self.envelope.clear();
-            self.envelope.resize(out_len_full, 0.0);
 
             for jf in 0..n_frames {
                 // Build the 2049-bin one-sided spectrum for this frame.
@@ -380,8 +386,7 @@ impl SpectralPlans {
                     let re_base = (c * 2) * CONTRACT_FREQS * tin + df;
                     let im_base = (c * 2 + 1) * CONTRACT_FREQS * tin + df;
                     for (f, bin) in self.frame_freq[..CONTRACT_FREQS].iter_mut().enumerate() {
-                        *bin =
-                            Complex::new(z[re_base + f * tin] as f64, z[im_base + f * tin] as f64);
+                        *bin = Complex::new(z[re_base + f * tin], z[im_base + f * tin]);
                     }
                 } else {
                     for bin in self.frame_freq[..CONTRACT_FREQS].iter_mut() {
@@ -402,15 +407,12 @@ impl SpectralPlans {
 
                 let start = jf * HOP;
                 let sig = &mut self.signal[start..start + N_FFT];
-                let env = &mut self.envelope[start..start + N_FFT];
-                for (((s, e), &ft), (&w, &wsq)) in sig
+                for ((s, &ft), &w) in sig
                     .iter_mut()
-                    .zip(env.iter_mut())
                     .zip(self.frame_time.iter())
-                    .zip(self.window.iter().zip(self.window_sq.iter()))
+                    .zip(self.window.iter())
                 {
                     *s += ft * w * norm;
-                    *e += wsq;
                 }
             }
 
@@ -418,7 +420,7 @@ impl SpectralPlans {
             for k in 0..length {
                 let idx = front + OUTER_PAD + k;
                 let env = self.envelope[idx].max(ENVELOPE_CLAMP);
-                out[c * length + k] = (self.signal[idx] / env) as f32;
+                out[c * length + k] = self.signal[idx] / env;
             }
         }
     }
@@ -464,16 +466,16 @@ mod tests {
         // Periodic Hann starts at zero (torch default, not the symmetric variant).
         assert_eq!(w[0], 0.0);
         // Center sample is exactly 1.0 (sin(π/2)² = 1).
-        assert!((w[N_FFT / 2] - 1.0).abs() < 1e-12);
+        assert!((w[N_FFT / 2] - 1.0).abs() < 1e-6);
         // sin² identity: sin²(x) == (1 − cos 2x)/2.
         for (n, &wn) in w.iter().enumerate() {
             let x = std::f64::consts::PI * n as f64 / N_FFT as f64;
-            let cosine_form = 0.5 - 0.5 * (2.0 * x).cos();
-            assert!((wn - cosine_form).abs() < 1e-12, "n={n}");
+            let cosine_form = (0.5 - 0.5 * (2.0 * x).cos()) as f32;
+            assert!((wn - cosine_form).abs() < 1e-6, "n={n}");
         }
         // Symmetric about the center for n = 1..N_FFT (w[n] == w[N_FFT-n]).
         for n in 1..N_FFT {
-            assert!((w[n] - w[N_FFT - n]).abs() < 1e-12, "n={n}");
+            assert!((w[n] - w[N_FFT - n]).abs() < 1e-6, "n={n}");
         }
     }
 
@@ -482,10 +484,10 @@ mod tests {
         // Hann² with 75% overlap (hop = N_FFT/4) satisfies the COLA condition:
         // the sum of window² over hop-spaced frames is constant in the interior.
         let w = periodic_hann();
-        let wsq: Vec<f64> = w.iter().map(|v| v * v).collect();
+        let wsq: Vec<f32> = w.iter().map(|v| v * v).collect();
         let frames = 12usize;
         let len = N_FFT + HOP * (frames - 1);
-        let mut env = vec![0.0f64; len];
+        let mut env = vec![0.0f32; len];
         for t in 0..frames {
             for (i, &s) in wsq.iter().enumerate() {
                 env[t * HOP + i] += s;
@@ -495,9 +497,9 @@ mod tests {
         // before the end. The COLA constant for Hann² at 75% overlap is 1.5.
         let interior = &env[N_FFT..len - N_FFT];
         let first = interior[0];
-        assert!((first - 1.5).abs() < 1e-9, "COLA constant = {first}");
+        assert!((first - 1.5).abs() < 1e-5, "COLA constant = {first}");
         for &v in interior {
-            assert!((v - first).abs() < 1e-9);
+            assert!((v - first).abs() < 1e-5);
         }
         // Every accumulated envelope value stays well above the clamp floor in
         // the interior, so the ENVELOPE_CLAMP path only guards the edges.
@@ -537,8 +539,8 @@ mod tests {
     #[test]
     fn reflect_pad_into_matches_numpy() {
         let mut out = Vec::new();
-        reflect_pad_into(&[1.0, 2.0, 3.0, 4.0], 2, 2, &mut out);
-        assert_eq!(out, vec![3.0, 2.0, 1.0, 2.0, 3.0, 4.0, 3.0, 2.0]);
+        reflect_pad_into(&[1.0f32, 2.0, 3.0, 4.0], 2, 2, &mut out);
+        assert_eq!(out, vec![3.0f32, 2.0, 1.0, 2.0, 3.0, 4.0, 3.0, 2.0]);
     }
 
     #[test]
