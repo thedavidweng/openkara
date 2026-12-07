@@ -1372,9 +1372,9 @@
   },
   {
     "type": "file",
-    "url": "https://registry.npmjs.org/@vitest/coverage-v8/-/coverage-v8-5.1.2.tgz",
-    "sha512": "546d092efd13e24af57d1e9001f7bc3d3a2ef85adce2dd2ee23fa82a00c7ddd8c9a456b0cc17c6c97d78ff3e7a357a024cd7a6dce12987308985ce03904eb6c5",
-    "dest-filename": "@vitest__coverage-v8-5.1.2.tgz",
+    "url": "https://registry.npmjs.org/@vitest/coverage-v8/-/coverage-v8-5.1.1.tgz",
+    "sha512": "c4be0d91b571fd4aaa0c769748ecaf07caac4a82d0f9d54d191f47d8187fe20810b6668f14d3d40bd81943029978f2ce43a583720c175673ee9455bd7821edd3",
+    "dest-filename": "@vitest__coverage-v8-5.1.1.tgz",
     "dest": "flatpak-node/pnpm-tarballs"
   },
   {
@@ -1400,13 +1400,6 @@
   },
   {
     "type": "file",
-    "url": "https://registry.npmjs.org/@vitest/mocker/-/mocker-5.1.2.tgz",
-    "sha512": "50673def0508cb4262dbef46c731c42623a18b091aba4804ed561c50d9e3a57dec5a7c10f17a2098d5d7e16c8eba4c5880a6fc361d9715aeca21dd198e999585",
-    "dest-filename": "@vitest__mocker-5.1.2.tgz",
-    "dest": "flatpak-node/pnpm-tarballs"
-  },
-  {
-    "type": "file",
     "url": "https://registry.npmjs.org/@vitest/pretty-format/-/pretty-format-5.1.1.tgz",
     "sha512": "db956b3426b67f137246fed54ed6018c99c2ee14240330cbb925896fc9072404df08f7bee583df7ab3cf0eb48eee97318a4e3e701a382174b61fbadfe0e39782",
     "dest-filename": "@vitest__pretty-format-5.1.1.tgz",
@@ -1428,13 +1421,6 @@
   },
   {
     "type": "file",
-    "url": "https://registry.npmjs.org/@vitest/spy/-/spy-5.1.2.tgz",
-    "sha512": "3d0974ff7fa9f46698ef5f8c1f2c0dea8c877cb8550c3e6471b9bba0d465740d85d04c4c5374bc450767a6d789f6014074ae4fe8a0a013a2ea0a9520cb9ecacc",
-    "dest-filename": "@vitest__spy-5.1.2.tgz",
-    "dest": "flatpak-node/pnpm-tarballs"
-  },
-  {
-    "type": "file",
     "url": "https://registry.npmjs.org/@vitest/ui/-/ui-5.1.1.tgz",
     "sha512": "aa937267d0802a10429d631949840c149cdc06fa6a6fbb2c0bd347254abc85a3599230b8ad231298a67332eec8611d5732a88a392200177e0598e42418fefb33",
     "dest-filename": "@vitest__ui-5.1.1.tgz",
@@ -1449,23 +1435,9 @@
   },
   {
     "type": "file",
-    "url": "https://registry.npmjs.org/@voidzero-dev/vite-plus-core/-/vite-plus-core-8.3.8000.tgz",
-    "sha512": "9163a823bbaddd413cde9f3b8c9c5cc7183dda96e2a660bf69a9029ba99f9b59e43f23e71199e035a46389544faefc64def4a0cb9e00e1f7654de6fef9d48a7e",
-    "dest-filename": "@voidzero-dev__vite-plus-core-8.3.8000.tgz",
-    "dest": "flatpak-node/pnpm-tarballs"
-  },
-  {
-    "type": "file",
     "url": "https://registry.npmjs.org/@voidzero-dev/vite-plus-core/-/vite-plus-core-8.3.8001.tgz",
     "sha512": "ece0de8992da6bd2e1572b0634091feea2d053ffe0edde90a4d63d2e3ae2cba076c2fee0ea2513f03621dc5eb0e83985d03c8f03e30589881f55757ef96dce03",
     "dest-filename": "@voidzero-dev__vite-plus-core-8.3.8001.tgz",
-    "dest": "flatpak-node/pnpm-tarballs"
-  },
-  {
-    "type": "file",
-    "url": "https://registry.npmjs.org/@voidzero-dev/vite-plus-darwin-arm64/-/vite-plus-darwin-arm64-1.7.0.tgz",
-    "sha512": "a3322fee53f31047c698d3af1e21ee6e5c2c2c7314919053b92ab4e45b8ebd2f72c3fe13658888b444850b463635c85aa2d7129f831e6adc5e81ab6381e45ebc",
-    "dest-filename": "@voidzero-dev__vite-plus-darwin-arm64-1.7.0.tgz",
     "dest": "flatpak-node/pnpm-tarballs"
   },
   {
@@ -1477,23 +1449,9 @@
   },
   {
     "type": "file",
-    "url": "https://registry.npmjs.org/@voidzero-dev/vite-plus-darwin-x64/-/vite-plus-darwin-x64-1.7.0.tgz",
-    "sha512": "498100bcc24dd0be153b76eb62a094eda5c4c55c1f2059cc8c32def416ae1de758c281bcdc1adecc1375c11be266df92bd9b35ae95bdb6d030387a109bb0681f",
-    "dest-filename": "@voidzero-dev__vite-plus-darwin-x64-1.7.0.tgz",
-    "dest": "flatpak-node/pnpm-tarballs"
-  },
-  {
-    "type": "file",
     "url": "https://registry.npmjs.org/@voidzero-dev/vite-plus-darwin-x64/-/vite-plus-darwin-x64-1.8.0.tgz",
     "sha512": "8fbddb9adca607aa1e39691a2cda8b520f361415ffc84b9d46fb72c59a79e54642700615176c0ddd3b5e0782c848db78eaeac4d07db16a3ae9ae718dc112e974",
     "dest-filename": "@voidzero-dev__vite-plus-darwin-x64-1.8.0.tgz",
-    "dest": "flatpak-node/pnpm-tarballs"
-  },
-  {
-    "type": "file",
-    "url": "https://registry.npmjs.org/@voidzero-dev/vite-plus-linux-arm64-gnu/-/vite-plus-linux-arm64-gnu-1.7.0.tgz",
-    "sha512": "d76ed474d457319fed422355617f87b32fd1b28740c082517521b6ade0ddada01bc4c58109c7532797f24531c2aa3525d5a12e23f4d4cae2b7e43d7ed31ee619",
-    "dest-filename": "@voidzero-dev__vite-plus-linux-arm64-gnu-1.7.0.tgz",
     "dest": "flatpak-node/pnpm-tarballs"
   },
   {
@@ -1505,23 +1463,9 @@
   },
   {
     "type": "file",
-    "url": "https://registry.npmjs.org/@voidzero-dev/vite-plus-linux-arm64-musl/-/vite-plus-linux-arm64-musl-1.7.0.tgz",
-    "sha512": "1f5a903360f8f5b07287908d0d3a35b09cfdf6c8a710675baa3ffbfc6fe9ad58557829cc437c436bb9a3f09afd39b305d548804611b39d7b9674177c4c1064c2",
-    "dest-filename": "@voidzero-dev__vite-plus-linux-arm64-musl-1.7.0.tgz",
-    "dest": "flatpak-node/pnpm-tarballs"
-  },
-  {
-    "type": "file",
     "url": "https://registry.npmjs.org/@voidzero-dev/vite-plus-linux-arm64-musl/-/vite-plus-linux-arm64-musl-1.8.0.tgz",
     "sha512": "9122f1b51b0e0911c601bab7b9628f423d9e96627065b4ba8f0e6a5145a99292b6e7968536c03c7b514a42d595bd882f10178ba4ba071f1b7d0b245ceef133b6",
     "dest-filename": "@voidzero-dev__vite-plus-linux-arm64-musl-1.8.0.tgz",
-    "dest": "flatpak-node/pnpm-tarballs"
-  },
-  {
-    "type": "file",
-    "url": "https://registry.npmjs.org/@voidzero-dev/vite-plus-linux-x64-gnu/-/vite-plus-linux-x64-gnu-1.7.0.tgz",
-    "sha512": "39679ee9595265b73449e9aba97cece5bdae9064c5347836f6d1008abaaa98460805fff239549a99750bd8be08ddf38c4c9b93d9db1719cfd0df4674c5db0d8e",
-    "dest-filename": "@voidzero-dev__vite-plus-linux-x64-gnu-1.7.0.tgz",
     "dest": "flatpak-node/pnpm-tarballs"
   },
   {
@@ -1533,13 +1477,6 @@
   },
   {
     "type": "file",
-    "url": "https://registry.npmjs.org/@voidzero-dev/vite-plus-linux-x64-musl/-/vite-plus-linux-x64-musl-1.7.0.tgz",
-    "sha512": "86dab4ae48da5ebef9e609ead0d2a1f09489b84fac8c89b345464670cb17df9c765f7d71ae51eeadbe7576efbf54cf18b65baf5ea6ad1831f09d009b7131b5e9",
-    "dest-filename": "@voidzero-dev__vite-plus-linux-x64-musl-1.7.0.tgz",
-    "dest": "flatpak-node/pnpm-tarballs"
-  },
-  {
-    "type": "file",
     "url": "https://registry.npmjs.org/@voidzero-dev/vite-plus-linux-x64-musl/-/vite-plus-linux-x64-musl-1.8.0.tgz",
     "sha512": "69b535b75131a919214f903abbe5698bf90772cab015a8440c09b8bb30584c7050d7feb1a9ab5f65fe14b65acbd02ebcc6b5dfb6d3eb19165c7e2b6fd9366a64",
     "dest-filename": "@voidzero-dev__vite-plus-linux-x64-musl-1.8.0.tgz",
@@ -1547,23 +1484,9 @@
   },
   {
     "type": "file",
-    "url": "https://registry.npmjs.org/@voidzero-dev/vite-plus-win32-arm64-msvc/-/vite-plus-win32-arm64-msvc-1.7.0.tgz",
-    "sha512": "08ededc4e5049f39677051515082b1a81c68107d45df8b0eb868697c18592e9c0b7bf06fbb2a5cadc932da69694f983df07fa1c3f8501cc66e932200ad89bb0a",
-    "dest-filename": "@voidzero-dev__vite-plus-win32-arm64-msvc-1.7.0.tgz",
-    "dest": "flatpak-node/pnpm-tarballs"
-  },
-  {
-    "type": "file",
     "url": "https://registry.npmjs.org/@voidzero-dev/vite-plus-win32-arm64-msvc/-/vite-plus-win32-arm64-msvc-1.8.0.tgz",
     "sha512": "6c3834ff8a2bae434eb062bad1aeb4097efcb765183c7d6884c779188afc44fec2275dfd4d0694b4562a96158a0a7f260ca30d6be38bfd66ae8c80b59ce18805",
     "dest-filename": "@voidzero-dev__vite-plus-win32-arm64-msvc-1.8.0.tgz",
-    "dest": "flatpak-node/pnpm-tarballs"
-  },
-  {
-    "type": "file",
-    "url": "https://registry.npmjs.org/@voidzero-dev/vite-plus-win32-x64-msvc/-/vite-plus-win32-x64-msvc-1.7.0.tgz",
-    "sha512": "780fcb83b7904cbc1388d84605abfd2e293aaa24d2bfc20f0044c8ce21a08cd8c4893be209c147345954c8338815363bb885ab68680c97c4c7637ccf9e292846",
-    "dest-filename": "@voidzero-dev__vite-plus-win32-x64-msvc-1.7.0.tgz",
     "dest": "flatpak-node/pnpm-tarballs"
   },
   {
@@ -2555,9 +2478,9 @@
   },
   {
     "type": "file",
-    "url": "https://registry.npmjs.org/vitest/-/vitest-5.1.2.tgz",
-    "sha512": "5486b6c17576d3c5ab69751bcc7f9d414ac6705a4fb9a89103c1e58574bc47afeccbd7329f0e8e32a1a3f1f980947d61a2dee1b930ad594135e3e15d5d4dde2f",
-    "dest-filename": "vitest-5.1.2.tgz",
+    "url": "https://registry.npmjs.org/vitest/-/vitest-5.1.1.tgz",
+    "sha512": "b6b566cd414e4ab68265c237b9920c0f916a061e1ab45902fd7b893ff214eeab7241acb4142b3721afb4422436249c06c961bfc6b701a0935e976f8eee4119d2",
+    "dest-filename": "vitest-5.1.1.tgz",
     "dest": "flatpak-node/pnpm-tarballs"
   },
   {
