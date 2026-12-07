@@ -148,6 +148,7 @@ mockito = "1.7.2"
 openkara-remote = { version = "0.1.0", path = "crates/openkara-remote", features = ["testing"] }
 tauri = { version = "2.12.5", features = ["test", "unstable"] }
 tempfile = "3.27.0"
+lofty = "0.25.4"
 tokio = { version = "1.54.1", features = ["sync", "rt", "macros"] }
 
 [profile.release]

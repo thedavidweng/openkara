@@ -336,3 +336,109 @@ fn imports_metadata_less_audio_using_filename_fallbacks() {
     assert_eq!(result.imported[0].artist, None);
     assert!(result.imported[0].duration_ms > 0);
 }
+
+/// Batch import performance regression: 20 tracks embedding byte-identical
+/// cover art must produce exactly one pair of content-addressed artwork
+/// derivatives (not 20), and a re-import must be near-instant because the
+/// derivatives short-circuit on disk.
+#[test]
+fn batch_import_deduplicates_shared_cover_artwork() {
+    let connection = Connection::open_in_memory().expect("in-memory database should open");
+    cache::apply_migrations(&connection).expect("migrations should succeed");
+    let (_tmp, library) = temp_library();
+    let import_dir = tempfile::tempdir().expect("temp dir should create");
+
+    let cover_png = fs::read(fixture_path("cover.png")).expect("cover fixture should read");
+    let mut paths = Vec::new();
+    for index in 0..20 {
+        let path = import_dir.path().join(format!("track-{index:02}.mp3"));
+        fs::copy(fixture_path("fixture.mp3"), &path).expect("fixture audio should copy");
+
+        let mut tag = lofty::tag::Tag::new(lofty::tag::TagType::Id3v2);
+        tag.push_picture(
+            lofty::picture::Picture::unchecked(cover_png.clone())
+                .pic_type(lofty::picture::PictureType::CoverFront)
+                .mime_type(lofty::picture::MimeType::Png)
+                .build(),
+        );
+        use lofty::tag::TagExt;
+        tag.save_to_path(&path, lofty::config::WriteOptions::default())
+            .expect("cover art should embed");
+
+        paths.push(path.display().to_string());
+    }
+
+    let start = std::time::Instant::now();
+    let result = import_songs_from_paths(&connection, &library, &paths);
+    let first_import_elapsed = start.elapsed();
+
+    assert!(
+        result.failed.is_empty(),
+        "unexpected failures: {:?}",
+        result.failed
+    );
+    assert_eq!(result.imported.len(), 20);
+    assert!(result.imported.iter().all(|song| song.has_cover_art));
+
+    let artwork_dir = library.resolve("artwork");
+    let mut artwork_files: Vec<_> = fs::read_dir(&artwork_dir)
+        .expect("artwork dir should read")
+        .filter_map(|entry| entry.ok())
+        .map(|entry| entry.file_name().to_string_lossy().into_owned())
+        .filter(|name| !name.starts_with('.'))
+        .collect();
+    artwork_files.sort();
+    assert_eq!(
+        artwork_files.len(),
+        2,
+        "shared cover art must produce one thumb/preview pair, found: {artwork_files:?}"
+    );
+    assert!(artwork_files.iter().any(|name| name.starts_with("thumb_")));
+    assert!(artwork_files
+        .iter()
+        .any(|name| name.starts_with("preview_")));
+
+    assert!(
+        result
+            .imported
+            .iter()
+            .all(|song| song.artwork_thumb_path.is_some() || song.has_cover_art),
+        "every song should keep its cover art"
+    );
+
+    // Re-import: derivatives already exist on disk and validate, so generation
+    // short-circuits. This must be fast and must not duplicate artwork files.
+    let reimport_dir = tempfile::tempdir().expect("temp dir should create");
+    let mut reimport_paths = Vec::new();
+    for index in 0..20 {
+        let path = reimport_dir.path().join(format!("re-{index:02}.mp3"));
+        fs::copy(
+            import_dir.path().join(format!("track-{index:02}.mp3")),
+            &path,
+        )
+        .expect("tagged audio should copy");
+        reimport_paths.push(path.display().to_string());
+    }
+
+    let start = std::time::Instant::now();
+    let second = import_songs_from_paths(&connection, &library, &reimport_paths);
+    let reimport_elapsed = start.elapsed();
+
+    assert_eq!(second.imported.len(), 20);
+    assert!(second.failed.is_empty());
+    let artwork_count_after = fs::read_dir(&artwork_dir)
+        .expect("artwork dir should read")
+        .filter_map(|entry| entry.ok())
+        .filter(|entry| !entry.file_name().to_string_lossy().starts_with('.'))
+        .count();
+    assert_eq!(
+        artwork_count_after, 2,
+        "re-import must not duplicate artwork"
+    );
+
+    eprintln!("batch import timing: first={first_import_elapsed:?} reimport={reimport_elapsed:?}");
+    assert!(
+        reimport_elapsed < std::time::Duration::from_secs(30),
+        "re-import with existing artwork should be fast, took {reimport_elapsed:?}"
+    );
+}
