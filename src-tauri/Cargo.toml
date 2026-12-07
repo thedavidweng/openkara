@@ -118,7 +118,7 @@ tracing = "0.1"
 vorbis_rs = "0.5.6"
 zip = { version = "9", default-features = false, features = ["deflate"] }
 quick-xml = "0.42"
-rquickjs = { version = "0.14.0", features = ["futures", "allocator"], optional = true }
+rquickjs = { version = "0.15.0", features = ["futures", "allocator"], optional = true }
 regex-lite = "0.1"
 unicode-normalization = "0.1"
 flate2 = "1.1.10"
@@ -170,7 +170,7 @@ inherits = "optimized"
 debug = "line-tables-only"
 
 [target.'cfg(windows)'.dependencies]
-windows = { version = "0.62.2", features = [
+windows = { version = "0.101.0", features = [
     "Win32_Foundation",
     "Win32_Graphics_Direct3D",
     "Win32_Graphics_Direct3D12",

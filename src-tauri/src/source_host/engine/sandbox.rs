@@ -156,6 +156,7 @@ impl Engine {
                 },
             )
             .await
+            .map_err(|_| failed())?
             .map_err(|_| failed())?;
         Ok(Self {
             exports,
@@ -170,10 +171,13 @@ impl Engine {
         if method == "auth.sign_out" {
             self.host.forget_cookies();
         }
+        // A queued job that throws cancels the call (rquickjs 0.15 reports it as a
+        // `JobError` instead of dropping the exception), so fail the request.
         let outcome = self
             .context
             .async_with(async |ctx| invoke(&ctx, exports, &method, params).await)
-            .await;
+            .await
+            .unwrap_or_else(|_| Outcome::Settled(Err(internal())));
         if let Outcome::Settled(Ok(result)) = &outcome {
             self.host.observe_credentials(result);
         }
