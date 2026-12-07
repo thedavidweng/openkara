@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import { tauriBackend, type Backend } from "@/lib/backend";
+import { defaultBackend, type Backend } from "@/lib/backend";
 import { notifyError } from "@/lib/errors";
 import {
   createPlaybackSession,
@@ -164,7 +164,7 @@ export function createPlayerStore(
   syncChannel: WebviewSyncChannel<PlayerSyncSnapshot> = createWebviewSyncChannel<PlayerSyncSnapshot>(
     "openkara.player",
   ),
-  backend: Backend = tauriBackend,
+  backend: Backend = defaultBackend,
 ) {
   const sessionTransport: PlaybackTransport = backend.playback;
 

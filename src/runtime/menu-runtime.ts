@@ -4,7 +4,7 @@ import { getDefaultPlatform, type PlatformDialogs } from "@/platform";
 import i18next from "@/lib/i18n";
 import { copyDebugInfo } from "@/lib/debug-info";
 import { notifyError } from "@/lib/errors";
-import { tauriBackend, useBackend } from "@/lib/backend";
+import { defaultBackend, useBackend } from "@/lib/backend";
 import { getShortcutPlatform } from "@/lib/app-shortcuts";
 import { useLibraryStore } from "@/stores/library-store";
 import { useLayoutStore } from "@/stores/layout-store";
@@ -85,8 +85,8 @@ export async function promptImportFiles({
   openDialog,
   getDefaultAudioDir,
   confirmImport,
-  expandImportPaths = tauriBackend.library.expandImportPaths,
-  pickImportPaths = tauriBackend.library.pickImportPaths,
+  expandImportPaths = defaultBackend.library.expandImportPaths,
+  pickImportPaths = defaultBackend.library.pickImportPaths,
 }: PromptImportFilesDependencies): Promise<void> {
   try {
     const platformDialogs = getDefaultPlatform().dialogs;

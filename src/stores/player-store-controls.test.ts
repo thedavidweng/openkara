@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test, vi } from "vite-plus/test";
 import { createMockBackend } from "@/lib/backend/mock-backend";
-import { createTauriBackend } from "@/lib/backend";
+import { createRpcBackend } from "@/lib/backend/rpc-backend";
 import { E2E_MOCK_DATA } from "@/mock/tauri-mock-data";
 import { createTauriMock } from "@/mock/tauri-mock-impl";
 import { createPlayerStore } from "./player-store";
@@ -33,7 +33,7 @@ async function setup() {
     sourceId: "demo-plugin",
     enabled: true,
   });
-  const { playback } = createTauriBackend(invoke);
+  const { playback } = createRpcBackend(invoke);
   const setStemVolume = vi.spyOn(playback, "setStemVolume");
   const backend = createMockBackend({ overrides: { playback } });
   const player = createPlayerStore(undefined, backend);

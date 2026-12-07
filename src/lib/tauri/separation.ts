@@ -1,6 +1,5 @@
-import type { SeparationBackend } from "@/lib/backend/types";
+import type { SeparationBackend, InvokeCommand } from "@/lib/backend/types";
 import type { SeparationStatusSnapshot } from "@/types/ipc";
-import type { InvokeCommand } from "./invoke";
 
 export function createSeparationCommands(
   invoke: InvokeCommand,

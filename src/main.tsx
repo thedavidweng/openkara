@@ -2,7 +2,8 @@ import React from "react";
 import ReactDOM from "react-dom/client";
 import "@/lib/i18n";
 import App from "./App";
-import { BackendProvider, tauriBackend } from "@/lib/backend";
+import { BackendProvider, setDefaultBackend } from "@/lib/backend";
+import { tauriBackend } from "@/lib/backend/tauri-backend";
 import { PlatformProvider, setDefaultPlatform } from "@/platform";
 import { tauriPlatform } from "@/platform/tauri";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
@@ -17,6 +18,7 @@ const isFullscreenPlayer =
 
 applyShellDocumentMarker();
 setDefaultPlatform(tauriPlatform);
+setDefaultBackend(tauriBackend);
 
 ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
   <React.StrictMode>

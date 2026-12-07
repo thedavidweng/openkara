@@ -1,5 +1,5 @@
+import type { InvokeCommand } from "@/lib/backend/types";
 import type { YoutubeWatchAction, YoutubeWatchMediaState } from "@/types/ipc";
-import type { InvokeCommand } from "./invoke";
 
 export function createYoutubeWatchCommands(invoke: InvokeCommand) {
   return {

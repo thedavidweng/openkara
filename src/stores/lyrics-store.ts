@@ -2,7 +2,7 @@ import {
   SONG_LANGUAGES,
   type SongLanguage,
 } from "@/components/Library/song-list-item-menu";
-import { tauriBackend } from "@/lib/backend";
+import { defaultBackend } from "@/lib/backend";
 import { notifyError } from "@/lib/errors";
 import {
   createLyricsSession,
@@ -38,7 +38,7 @@ const playbackClock: PlaybackClockPort = {
 };
 
 export const lyricsSession = createLyricsSession({
-  lyrics: tauriBackend.lyrics,
+  lyrics: defaultBackend.lyrics,
   romanization: { romanize: romanizeLyricsLines },
   songLanguage,
   clock: playbackClock,

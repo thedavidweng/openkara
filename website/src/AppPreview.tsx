@@ -1,6 +1,20 @@
 import { useEffect, useMemo, useRef } from "react";
 import App from "@/App";
 import { TooltipProvider } from "@/components/Overlay/Tooltip";
+import {
+  BackendProvider,
+  setDefaultBackend,
+  type Backend,
+  type PlaylistSong,
+} from "@/lib/backend";
+import { createRpcBackend } from "@/lib/backend/rpc-backend";
+import { createTauriMockEventSource } from "@/mock/tauri-mock-event-source";
+import {
+  createBrowserPlatform,
+  PlatformProvider,
+  setDefaultPlatform,
+  type PlatformHost,
+} from "@/platform";
 import i18next from "@/lib/i18n";
 import { MOCK_DATA } from "@/mock/tauri-mock-data";
 import { createTauriMock } from "@/mock/tauri-mock-impl";
@@ -8,16 +22,22 @@ import { PREVIEW_COVER_URLS } from "./preview-covers";
 import { useLayoutStore } from "@/stores/layout-store";
 import { usePlaylistStore } from "@/stores/playlist-store";
 import { useSettingsStore } from "@/stores/settings-store";
-import type { PlaylistSong } from "@/lib/backend";
 
 // Set up the mock Tauri IPC before the app renders so that `useAppStartupRuntime`
 // can call `invoke()` and populate stores through the real initialization path.
 // This is the same mock mechanism used by the E2E fixture — both source from
 // `src/mock/tauri-mock-impl.ts` so the website preview and E2E tests cannot
 // drift apart.
-function ensureTauriMock() {
-  if (!window.__TAURI_INTERNALS__) {
-    const { internals, eventPluginInternals } = createTauriMock({
+let previewHost: { backend: Backend; platform: PlatformHost } | null = null;
+
+function ensurePreviewHost() {
+  if (previewHost) {
+    return previewHost;
+  }
+
+  let internals = window.__TAURI_INTERNALS__;
+  if (!internals) {
+    const mock = createTauriMock({
       ...MOCK_DATA,
       songs: MOCK_DATA.songs.map((song) => ({ ...song, cover_art: null })),
       coverArtUrls: PREVIEW_COVER_URLS,
@@ -34,9 +54,20 @@ function ensureTauriMock() {
         stem_mode: "four_stem",
       },
     });
-    window.__TAURI_INTERNALS__ = internals;
-    window.__TAURI_EVENT_PLUGIN_INTERNALS__ = eventPluginInternals;
+    internals = mock.internals;
+    window.__TAURI_INTERNALS__ = mock.internals;
+    window.__TAURI_EVENT_PLUGIN_INTERNALS__ = mock.eventPluginInternals;
   }
+
+  const backend = createRpcBackend(internals.invoke);
+  const platform = {
+    ...createBrowserPlatform(),
+    events: createTauriMockEventSource(internals),
+  };
+  setDefaultBackend(backend);
+  setDefaultPlatform(platform);
+  previewHost = { backend, platform };
+  return previewHost;
 }
 
 export function AppPreview({
@@ -59,7 +90,7 @@ export function AppPreview({
   // Inject the mock IPC once before first render.  The real app initialization
   // (useAppStartupRuntime) will call invoke() to load settings, library,
   // playback state, etc. — the same code path as the real Tauri app.
-  ensureTauriMock();
+  const { backend, platform } = ensurePreviewHost();
 
   // The website preview starts with the library already registered so the
   // setup wizard is skipped.  The mock IPC's get_library_registry returns a
@@ -134,7 +165,11 @@ export function AppPreview({
       tabIndex={-1}
       aria-label="Interactive OpenKara preview"
     >
-      <TooltipProvider>{app}</TooltipProvider>
+      <PlatformProvider platform={platform}>
+        <BackendProvider backend={backend}>
+          <TooltipProvider>{app}</TooltipProvider>
+        </BackendProvider>
+      </PlatformProvider>
     </div>
   );
 }

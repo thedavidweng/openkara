@@ -17,6 +17,9 @@ import {
   vi,
 } from "vite-plus/test";
 import { StreamingImportBar } from "@/components/Catalog/StreamingImportBar";
+import { setDefaultBackend } from "@/lib/backend";
+import { createRpcBackend } from "@/lib/backend/rpc-backend";
+import type { InvokeCommand } from "@/lib/backend/types";
 import { getDefaultPlatform, setDefaultPlatform } from "@/platform";
 import { createRecordingRuntimeEventSource } from "@/runtime/event-source";
 import { LibraryDecisionDialog } from "@/components/Library/LibraryDecisionDialog";
@@ -36,16 +39,14 @@ const { pendingLinks, invoked, support } = vi.hoisted(() => ({
   invoked: [] as string[],
   support: { supported: true },
 }));
-vi.mock("@/lib/tauri/invoke", () => ({
-  tauriInvoke: async (command: string) => {
-    invoked.push(command);
-    if (command === "streaming_sources_supported") return support.supported;
-    if (command === "get_streaming_import_status") return null;
-    return command === "take_source_registry_links"
-      ? pendingLinks.splice(0)
-      : [];
-  },
-}));
+const invoke: InvokeCommand = async <T,>(command: string): Promise<T> => {
+  invoked.push(command);
+  if (command === "streaming_sources_supported") return support.supported as T;
+  if (command === "get_streaming_import_status") return null as T;
+  return (
+    command === "take_source_registry_links" ? pendingLinks.splice(0) : []
+  ) as T;
+};
 vi.mock("react-i18next", () => ({
   initReactI18next: { type: "3rdParty", init: () => {} },
   useTranslation: () => ({ t: (key: string) => key }),
@@ -56,6 +57,7 @@ let eventSource = createRecordingRuntimeEventSource();
 let listeningEvents = new Set<string>();
 
 beforeEach(() => {
+  setDefaultBackend(createRpcBackend(invoke));
   eventSource = createRecordingRuntimeEventSource();
   listeningEvents = new Set();
   setDefaultPlatform({

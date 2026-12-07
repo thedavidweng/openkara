@@ -1,5 +1,4 @@
-import type { CatalogBackend } from "@/lib/backend/types";
-import type { InvokeCommand } from "./invoke";
+import type { CatalogBackend, InvokeCommand } from "@/lib/backend/types";
 
 export function createCatalogCommands(invoke: InvokeCommand): CatalogBackend {
   return {

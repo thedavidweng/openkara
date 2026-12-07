@@ -1,4 +1,4 @@
-import type { InvokeCommand } from "@/lib/tauri/invoke";
+import type { InvokeCommand } from "@/lib/backend/types";
 import type {
   LyricLine,
   MarketPackage,

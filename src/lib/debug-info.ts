@@ -1,4 +1,4 @@
-import { tauriBackend } from "@/lib/backend";
+import { defaultBackend } from "@/lib/backend";
 import type { DebugInfo } from "@/types/ipc";
 import i18next from "@/lib/i18n";
 import type { TFunction } from "i18next";
@@ -51,7 +51,7 @@ interface CopyDebugInfoDependencies {
 }
 
 export async function copyDebugInfo({
-  fetchDebugInfo = tauriBackend.settings.getDebugInfo,
+  fetchDebugInfo = defaultBackend.settings.getDebugInfo,
   writeText = (text: string) => navigator.clipboard.writeText(text),
   translate = i18next.t.bind(i18next),
   error,

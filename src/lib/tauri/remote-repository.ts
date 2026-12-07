@@ -1,4 +1,7 @@
-import type { RemoteRepositoryBackend } from "@/lib/backend/types";
+import type {
+  RemoteRepositoryBackend,
+  InvokeCommand,
+} from "@/lib/backend/types";
 import type {
   CacheUsage,
   LibraryRegistrySnapshot,
@@ -8,7 +11,6 @@ import type {
   RemoteLibraryCandidate,
   UploadStatusSnapshot,
 } from "@/types/ipc";
-import type { InvokeCommand } from "./invoke";
 
 export function createRemoteRepositoryCommands(
   invoke: InvokeCommand,

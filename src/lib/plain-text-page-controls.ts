@@ -1,5 +1,5 @@
 import { getDefaultPlatform } from "@/platform";
-import { tauriBackend, type PlainTextPageDirection } from "@/lib/backend";
+import { defaultBackend, type PlainTextPageDirection } from "@/lib/backend";
 import { usePlayerStore } from "@/stores/player-store";
 import type { AirPlayOutputStateEvent } from "@/types/ipc";
 
@@ -43,7 +43,7 @@ export async function stepPlainTextRemotePage(
   },
   localAudienceOutputActive: boolean,
   direction: PlainTextPageDirection,
-  stepAirPlayPlainTextPage = tauriBackend.playback.stepAirPlayPlainTextPage,
+  stepAirPlayPlainTextPage = defaultBackend.playback.stepAirPlayPlainTextPage,
 ): Promise<boolean> {
   const target = resolvePlainTextRemoteTarget(
     airPlayOutput,
