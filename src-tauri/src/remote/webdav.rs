@@ -3,11 +3,7 @@ use crate::{
     config::RegisteredLibrary,
     library::error::LibraryError,
 };
-use reqwest::{
-    blocking::{Client, Response},
-    header::ETAG,
-    Method, StatusCode, Url,
-};
+use openkara_remote::{RepositoryStorage as CoreRepositoryStorage, WebDavStorage};
 use std::{fs, path::Path};
 
 use super::provider::RepositoryStorage;
@@ -18,16 +14,7 @@ use super::types::{
 };
 
 pub(crate) fn normalize_server_url(raw: &str) -> CommandResult<String> {
-    let mut url = Url::parse(raw).map_err(|error| {
-        CommandError::from(LibraryError::Internal(format!(
-            "invalid WebDAV server URL: {error}"
-        )))
-    })?;
-    if !raw.ends_with('/') {
-        let next_path = format!("{}/", url.path().trim_end_matches('/'));
-        url.set_path(&next_path);
-    }
-    Ok(url.to_string())
+    openkara_remote::webdav::normalize_server_url(raw).map_err(CommandError::from)
 }
 
 pub(crate) fn normalize_webdav_root_path(raw: Option<&str>, fallback_display_name: &str) -> String {
@@ -40,260 +27,20 @@ pub(crate) fn normalize_webdav_root_path(raw: Option<&str>, fallback_display_nam
 }
 
 pub(crate) fn join_url(base: &str, relative: &str) -> CommandResult<String> {
-    Url::parse(base)
-        .and_then(|url| url.join(relative))
-        .map(|url| url.to_string())
-        .map_err(|error| {
-            CommandError::from(LibraryError::Internal(format!(
-                "failed to join URL {base} + {relative}: {error}"
-            )))
-        })
+    openkara_remote::webdav::join_url(base, relative).map_err(CommandError::from)
 }
 
 pub(crate) fn remote_path_display_from_url(url: &str) -> String {
-    Url::parse(url)
-        .ok()
-        .map(|url| {
-            let host = url.host_str().unwrap_or("webdav");
-            let path = url.path().trim_end_matches('/');
-            format!("{host}{path}")
-        })
-        .unwrap_or_else(|| url.to_owned())
+    openkara_remote::webdav::remote_path_display_from_url(url)
 }
 
-pub(crate) fn webdav_client() -> CommandResult<Client> {
-    use crate::remote::net_policy::RetryPolicy;
-    let policy = RetryPolicy::default();
-    let request_timeout = policy.read_timeout.max(policy.attempt_deadline);
-    Client::builder()
-        .connect_timeout(policy.connect_timeout)
-        .timeout(request_timeout)
-        .redirect(reqwest::redirect::Policy::limited(10))
-        .build()
-        .map_err(|error| {
-            CommandError::from(LibraryError::Internal(format!(
-                "failed to create WebDAV client: {error}"
-            )))
-        })
-}
-
-pub(crate) fn webdav_send(
-    client: &Client,
-    method: Method,
-    url: &str,
-    username: &str,
-    password: &str,
-    if_match: Option<&str>,
-    body: Option<Vec<u8>>,
-) -> CommandResult<Response> {
-    let mut request = client
-        .request(method, url)
-        .basic_auth(username, Some(password));
-    if let Some(tag) = if_match {
-        request = request.header("If-Match", tag);
-    }
-    if let Some(bytes) = body {
-        request = request.body(bytes);
-    }
-    request.send().map_err(|_error| {
-        tracing::trace!("WebDAV request to {url} failed");
-        CommandError::from(LibraryError::Internal(
-            "WebDAV request failed. Check the server URL and try again.".to_owned(),
-        ))
-    })
-}
-
-pub(crate) fn webdav_exists(
-    client: &Client,
-    url: &str,
-    username: &str,
-    password: &str,
-) -> CommandResult<bool> {
-    Ok(
-        webdav_send(client, Method::HEAD, url, username, password, None, None)?.status()
-            != StatusCode::NOT_FOUND,
+pub(crate) fn webdav_storage(secret: &WebDavSecret) -> CommandResult<WebDavStorage> {
+    WebDavStorage::new(
+        &secret.root_url,
+        secret.username.clone(),
+        secret.password.clone(),
     )
-}
-
-pub(crate) fn webdav_get_etag(
-    client: &Client,
-    url: &str,
-    username: &str,
-    password: &str,
-) -> CommandResult<Option<String>> {
-    let response = webdav_send(client, Method::HEAD, url, username, password, None, None)?;
-    if response.status() == StatusCode::NOT_FOUND {
-        return Ok(None);
-    }
-    if !response.status().is_success() {
-        return Err(CommandError::from(LibraryError::Internal(format!(
-            "WebDAV HEAD {url} failed with status {}",
-            response.status()
-        ))));
-    }
-    Ok(response
-        .headers()
-        .get(ETAG)
-        .and_then(|value| value.to_str().ok())
-        .map(str::to_owned))
-}
-
-pub(crate) fn ensure_webdav_collection_chain(
-    client: &Client,
-    server_url: &str,
-    target_url: &str,
-    username: &str,
-    password: &str,
-) -> CommandResult<()> {
-    let server = Url::parse(server_url).map_err(|error| {
-        CommandError::from(LibraryError::Internal(format!(
-            "invalid WebDAV server URL: {error}"
-        )))
-    })?;
-    let target = Url::parse(target_url).map_err(|error| {
-        CommandError::from(LibraryError::Internal(format!(
-            "invalid WebDAV target URL: {error}"
-        )))
-    })?;
-
-    let server_segments = non_empty_path_segments(&server);
-    let target_segments = non_empty_path_segments(&target);
-    if !target_segments.starts_with(&server_segments) {
-        return Err(CommandError::from(LibraryError::Internal(format!(
-            "WebDAV target URL {target_url} is not inside server URL {server_url}"
-        ))));
-    }
-
-    let mut current_segments = server_segments;
-    for segment in target_segments.iter().skip(current_segments.len()) {
-        current_segments.push(segment.clone());
-        let next_path = format!("/{}/", current_segments.join("/"));
-        let mut current = server.clone();
-        current.set_path(&next_path);
-        let current_url = current.to_string();
-        if webdav_exists(client, &current_url, username, password)? {
-            continue;
-        }
-
-        let response = webdav_send(
-            client,
-            Method::from_bytes(b"MKCOL").expect("MKCOL should parse"),
-            &current_url,
-            username,
-            password,
-            None,
-            None,
-        )?;
-        match response.status() {
-            StatusCode::CREATED | StatusCode::METHOD_NOT_ALLOWED | StatusCode::CONFLICT => {}
-            status => {
-                return Err(CommandError::from(LibraryError::Internal(format!(
-                    "failed to create WebDAV collection {current_url}: {status}"
-                ))))
-            }
-        }
-    }
-    Ok(())
-}
-
-fn non_empty_path_segments(url: &Url) -> Vec<String> {
-    url.path_segments()
-        .map(|segments| {
-            segments
-                .filter(|segment| !segment.is_empty())
-                .map(str::to_owned)
-                .collect()
-        })
-        .unwrap_or_default()
-}
-
-pub(crate) fn download_webdav_file(
-    client: &Client,
-    url: &str,
-    destination: &Path,
-    username: &str,
-    password: &str,
-) -> CommandResult<Option<String>> {
-    let mut response = webdav_send(client, Method::GET, url, username, password, None, None)?;
-    if response.status() == StatusCode::NOT_FOUND {
-        return Ok(None);
-    }
-    if !response.status().is_success() {
-        return Err(CommandError::from(LibraryError::Internal(format!(
-            "failed to download {url}: {}",
-            response.status()
-        ))));
-    }
-    if let Some(parent) = destination.parent() {
-        fs::create_dir_all(parent).map_err(|error| {
-            CommandError::from(LibraryError::Internal(format!(
-                "failed to create {}: {error}",
-                parent.display()
-            )))
-        })?;
-    }
-    let etag = response
-        .headers()
-        .get(ETAG)
-        .and_then(|value| value.to_str().ok())
-        .map(str::to_owned);
-    let mut file = fs::File::create(destination).map_err(|error| {
-        CommandError::from(LibraryError::Internal(format!(
-            "failed to create {}: {error}",
-            destination.display()
-        )))
-    })?;
-    crate::remote::net_policy::stream_response_body(&mut response, &mut file).map_err(|error| {
-        CommandError::from(LibraryError::Internal(format!(
-            "failed to stream WebDAV response: {error}"
-        )))
-    })?;
-    Ok(etag)
-}
-
-pub(crate) fn upload_webdav_file(
-    client: &Client,
-    url: &str,
-    source: &Path,
-    username: &str,
-    password: &str,
-) -> CommandResult<Option<String>> {
-    let bytes = fs::read(source).map_err(|error| {
-        CommandError::from(LibraryError::Internal(format!(
-            "failed to read {}: {error}",
-            source.display()
-        )))
-    })?;
-    upload_webdav_bytes(client, url, bytes, username, password)
-}
-
-pub(crate) fn upload_webdav_bytes(
-    client: &Client,
-    url: &str,
-    bytes: Vec<u8>,
-    username: &str,
-    password: &str,
-) -> CommandResult<Option<String>> {
-    let response = webdav_send(
-        client,
-        Method::PUT,
-        url,
-        username,
-        password,
-        None,
-        Some(bytes),
-    )?;
-    if !response.status().is_success() {
-        return Err(CommandError::from(LibraryError::Internal(format!(
-            "failed to upload {url}: {}",
-            response.status()
-        ))));
-    }
-    Ok(response
-        .headers()
-        .get(ETAG)
-        .and_then(|value| value.to_str().ok())
-        .map(str::to_owned))
+    .map_err(CommandError::from)
 }
 
 pub(crate) fn parse_webdav_payload(
@@ -380,76 +127,53 @@ pub(crate) fn load_webdav_secret(
     )))
 }
 
-pub(crate) fn webdav_marker_url(root_url: &str) -> CommandResult<String> {
-    join_url(root_url, ".openkara-library")
+struct WebDavBootstrapStorage {
+    storage: WebDavStorage,
 }
 
-pub(crate) fn webdav_database_url(root_url: &str) -> CommandResult<String> {
-    join_url(root_url, "openkara.db")
-}
-
-struct WebDavBootstrapStorage<'a> {
-    library: &'a RegisteredLibrary,
-    secret: &'a WebDavSecret,
-    client: Client,
-}
-
-impl<'a> WebDavBootstrapStorage<'a> {
-    fn new(library: &'a RegisteredLibrary, secret: &'a WebDavSecret) -> CommandResult<Self> {
-        Ok(Self {
-            library,
-            secret,
-            client: webdav_client()?,
-        })
+impl WebDavBootstrapStorage {
+    fn new(library: &RegisteredLibrary, secret: &WebDavSecret) -> CommandResult<Self> {
+        let server_url = stored_webdav_server_url(library)?;
+        let storage = WebDavStorage::with_server_and_root(
+            &server_url,
+            &secret.root_url,
+            secret.username.clone(),
+            secret.password.clone(),
+        )
+        .map_err(CommandError::from)?;
+        Ok(Self { storage })
     }
 }
 
-impl super::bootstrap::RemoteBootstrapStorage for WebDavBootstrapStorage<'_> {
+impl super::bootstrap::RemoteBootstrapStorage for WebDavBootstrapStorage {
     fn location_label(&self) -> &'static str {
         "WebDAV path"
     }
 
     fn ensure_layout(&mut self) -> CommandResult<()> {
-        let server_url = stored_webdav_server_url(self.library)?;
-        ensure_webdav_collection_chain(
-            &self.client,
-            &server_url,
-            &self.secret.root_url,
-            &self.secret.username,
-            &self.secret.password,
-        )?;
+        self.storage
+            .ensure_collection("")
+            .map_err(CommandError::from)?;
         for directory in ["media", "media-g", "stems", "artwork"] {
-            let directory_url = join_url(&self.secret.root_url, &format!("{directory}/"))?;
-            ensure_webdav_collection_chain(
-                &self.client,
-                &server_url,
-                &directory_url,
-                &self.secret.username,
-                &self.secret.password,
-            )?;
+            self.storage
+                .ensure_collection(directory)
+                .map_err(CommandError::from)?;
         }
         Ok(())
     }
 
     fn marker_exists(&mut self) -> CommandResult<bool> {
-        let marker_url = webdav_marker_url(&self.secret.root_url)?;
-        webdav_exists(
-            &self.client,
-            &marker_url,
-            &self.secret.username,
-            &self.secret.password,
-        )
+        Ok(self
+            .storage
+            .stat(".openkara-library")
+            .map_err(CommandError::from)?
+            .is_some())
     }
 
     fn upload_marker(&mut self, marker_bytes: &[u8]) -> CommandResult<()> {
-        let marker_url = webdav_marker_url(&self.secret.root_url)?;
-        upload_webdav_bytes(
-            &self.client,
-            &marker_url,
-            marker_bytes.to_vec(),
-            &self.secret.username,
-            &self.secret.password,
-        )?;
+        self.storage
+            .write_new(".openkara-library", marker_bytes)
+            .map_err(CommandError::from)?;
         Ok(())
     }
 
@@ -457,76 +181,42 @@ impl super::bootstrap::RemoteBootstrapStorage for WebDavBootstrapStorage<'_> {
         &mut self,
     ) -> CommandResult<Option<super::bootstrap::CommittedDatabaseProbe>> {
         use super::bootstrap::CommittedDatabaseProbe;
-        use crate::remote::manifest::{RepositoryManifest, MANIFEST_PATH};
-
-        let manifest_url = join_url(&self.secret.root_url, MANIFEST_PATH)?;
-        if webdav_exists(
-            &self.client,
-            &manifest_url,
-            &self.secret.username,
-            &self.secret.password,
-        )? {
-            let temp_path = std::env::temp_dir().join(format!(
-                "openkara-manifest-probe-{}.json",
-                uuid::Uuid::new_v4()
-            ));
-            download_webdav_file(
-                &self.client,
-                &manifest_url,
-                &temp_path,
-                &self.secret.username,
-                &self.secret.password,
-            )?
-            .ok_or_else(|| {
-                CommandError::from(LibraryError::Internal(
-                    "WebDAV manifest download failed: file not found".to_owned(),
-                ))
-            })?;
-            let content = fs::read_to_string(&temp_path).map_err(|error| {
-                let _ = fs::remove_file(&temp_path);
-                CommandError::from(LibraryError::Internal(format!(
-                    "failed to read WebDAV manifest: {error}"
-                )))
-            })?;
-            let _ = fs::remove_file(&temp_path);
-            let manifest: RepositoryManifest = serde_json::from_str(&content).map_err(|error| {
-                CommandError::from(LibraryError::Internal(format!(
-                    "failed to parse WebDAV repository manifest: {error}"
-                )))
-            })?;
-            let etag = webdav_get_etag(
-                &self.client,
-                &manifest_url,
-                &self.secret.username,
-                &self.secret.password,
-            )?;
+        use super::manifest::{RepositoryManifest, MANIFEST_PATH};
+        let mut manifest_bytes = Vec::new();
+        if self
+            .storage
+            .stat(MANIFEST_PATH)
+            .map_err(CommandError::from)?
+            .is_some()
+        {
+            self.storage
+                .read(MANIFEST_PATH, &mut manifest_bytes)
+                .map_err(CommandError::from)?;
+            let manifest: RepositoryManifest =
+                serde_json::from_slice(&manifest_bytes).map_err(|error| {
+                    CommandError::from(LibraryError::Internal(format!(
+                        "failed to parse WebDAV repository manifest: {error}"
+                    )))
+                })?;
+            let revision = self
+                .storage
+                .stat(MANIFEST_PATH)
+                .map_err(CommandError::from)?
+                .and_then(|m| m.revision);
             return Ok(Some(CommittedDatabaseProbe {
-                revision: etag,
+                revision,
                 database_path: manifest.database_path,
                 generation: manifest.generation,
                 database_size_bytes: Some(manifest.database_size_bytes),
                 database_sha256: Some(manifest.database_sha256),
             }));
         }
-
-        // Legacy repositories without a manifest: root openkara.db.
-        let database_url = webdav_database_url(&self.secret.root_url)?;
-        if !webdav_exists(
-            &self.client,
-            &database_url,
-            &self.secret.username,
-            &self.secret.password,
-        )? {
-            return Ok(None);
-        }
-        let etag = webdav_get_etag(
-            &self.client,
-            &database_url,
-            &self.secret.username,
-            &self.secret.password,
-        )?;
-        Ok(Some(CommittedDatabaseProbe {
-            revision: etag,
+        let metadata = self
+            .storage
+            .stat("openkara.db")
+            .map_err(CommandError::from)?;
+        Ok(metadata.map(|m| CommittedDatabaseProbe {
+            revision: m.revision,
             database_path: "openkara.db".to_owned(),
             generation: 0,
             database_size_bytes: None,
@@ -535,32 +225,30 @@ impl super::bootstrap::RemoteBootstrapStorage for WebDavBootstrapStorage<'_> {
     }
 
     fn download_database(&mut self, database_path: &str, destination: &Path) -> CommandResult<()> {
-        let database_url = join_url(&self.secret.root_url, database_path)?;
-        download_webdav_file(
-            &self.client,
-            &database_url,
-            destination,
-            &self.secret.username,
-            &self.secret.password,
-        )?
-        .ok_or_else(|| {
+        let mut file = fs::File::create(destination).map_err(|error| {
             CommandError::from(LibraryError::Internal(format!(
-                "WebDAV database download failed for {database_path}: file not found"
+                "failed to create {}: {error}",
+                destination.display()
             )))
         })?;
+        self.storage
+            .read(database_path, &mut file)
+            .map_err(CommandError::from)?;
         Ok(())
     }
 
     fn upload_database(&mut self, source: &Path) -> CommandResult<Option<String>> {
-        // One-time empty-repository seed only.
-        let database_url = webdav_database_url(&self.secret.root_url)?;
-        upload_webdav_file(
-            &self.client,
-            &database_url,
-            source,
-            &self.secret.username,
-            &self.secret.password,
-        )
+        let bytes = fs::read(source).map_err(|error| {
+            CommandError::from(LibraryError::Internal(format!(
+                "failed to read {}: {error}",
+                source.display()
+            )))
+        })?;
+        let metadata = self
+            .storage
+            .write_new("openkara.db", &bytes)
+            .map_err(CommandError::from)?;
+        Ok(metadata.revision)
     }
 }
 
@@ -594,28 +282,12 @@ pub(crate) fn delete_relative_path_from_remote(
     secret: &WebDavSecret,
     relative_path: &str,
 ) -> CommandResult<()> {
-    let client = webdav_client()?;
-    let url = join_url(&secret.root_url, relative_path)?;
-    let response = webdav_send(
-        &client,
-        Method::DELETE,
-        &url,
-        &secret.username,
-        &secret.password,
-        None,
-        None,
-    )?;
-    match response.status() {
-        StatusCode::OK | StatusCode::NO_CONTENT | StatusCode::ACCEPTED | StatusCode::NOT_FOUND => {
-            Ok(())
-        }
-        status => {
-            tracing::trace!("WebDAV delete at {url} returned {status}");
-            Err(CommandError::from(LibraryError::Internal(
-                "WebDAV delete failed. Check permissions and try again.".to_owned(),
-            )))
-        }
+    let storage = webdav_storage(secret)?;
+    if relative_path.is_empty() {
+        // Library deletion passes an empty path to mean the repository root.
+        return storage.delete_root().map_err(CommandError::from);
     }
+    storage.delete(relative_path).map_err(CommandError::from)
 }
 
 /// The app-side WebDAV adapter keeps only Register Repository, the
@@ -737,22 +409,6 @@ mod tests {
     fn remote_path_display_falls_back_to_raw_string_on_parse_failure() {
         let display = remote_path_display_from_url("not-a-valid-url");
         assert_eq!(display, "not-a-valid-url");
-    }
-
-    #[test]
-    fn webdav_marker_url_produces_predicable_path() {
-        let result =
-            webdav_marker_url("https://server.com/dav/OpenKara/").expect("marker URL should build");
-        assert!(result.contains("/dav/OpenKara/"));
-        assert!(result.ends_with(".openkara-library") || result.ends_with("openkara.library"));
-    }
-
-    #[test]
-    fn webdav_database_url_produces_predicable_path() {
-        let result = webdav_database_url("https://server.com/dav/OpenKara/")
-            .expect("database URL should build");
-        assert!(result.contains("/dav/OpenKara/"));
-        assert!(result.ends_with(".db"));
     }
 
     /// The test server accepts any credentials, so each test uses a fresh one.
@@ -924,16 +580,12 @@ mod tests {
         )
         .unwrap();
 
-        let client = webdav_client().unwrap();
+        let storage = webdav_storage(&secret).unwrap();
         for relative_path in ["media/song-1.wav", "openkara.db"] {
-            upload_webdav_file(
-                &client,
-                &join_url(&root_url, relative_path).unwrap(),
-                &first_working_copy.path().join(relative_path),
-                &secret.username,
-                &secret.password,
-            )
-            .expect("working copy file should upload");
+            let bytes = fs::read(first_working_copy.path().join(relative_path)).unwrap();
+            storage
+                .write_new(relative_path, &bytes)
+                .expect("working copy file should upload");
         }
 
         assert!(server.directory_exists("/OpenKara/"));
@@ -982,27 +634,20 @@ mod tests {
     }
 
     #[test]
-    fn download_webdav_file_streams_full_body_to_disk() {
+    fn webdav_storage_read_streams_full_body_to_sink() {
         // Regression for issue #205: the full-file download now streams the
         let server = TestWebDavServer::start();
-        let client = webdav_client().unwrap();
-        let url = join_url(&server.base_url, "song.bin").unwrap();
+        let secret = WebDavSecret {
+            root_url: server.base_url.clone(),
+            username: "openkara".to_owned(),
+            password: test_password(),
+        };
+        let storage = webdav_storage(&secret).unwrap();
         let body: Vec<u8> = (0..200_000).map(|i| (i % 256) as u8).collect();
-        let password = test_password();
-        upload_webdav_bytes(&client, &url, body.clone(), "openkara", &password).unwrap();
+        storage.write_new("song.bin", &body).unwrap();
 
-        let dest_dir = tempdir().unwrap();
-        let dest_path = dest_dir.path().join("nested/out.bin");
-        let etag = download_webdav_file(&client, &url, &dest_path, "openkara", &password).unwrap();
-
-        assert!(
-            etag.is_some(),
-            "ETag surfaced from headers before streaming"
-        );
-        assert_eq!(
-            std::fs::read(&dest_path).unwrap(),
-            body,
-            "streamed file matches"
-        );
+        let mut sink = Vec::new();
+        storage.read("song.bin", &mut sink).unwrap();
+        assert_eq!(sink, body, "streamed file matches");
     }
 }

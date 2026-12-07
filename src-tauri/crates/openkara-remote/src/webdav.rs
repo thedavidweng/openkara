@@ -93,6 +93,51 @@ impl WebDavStorage {
         validate_object_path(path)?;
         join_url(&self.root_url, path)
     }
+
+    /// Delete the repository root collection itself, recursively. Object
+    /// deletion through the `RepositoryStorage` trait rejects empty paths, so
+    /// root removal is an explicit operation.
+    pub fn delete_root(&self) -> RemoteResult<()> {
+        let response = webdav_send(
+            &self.client,
+            Method::DELETE,
+            &self.root_url,
+            &self.username,
+            &self.password,
+            None,
+            None,
+        )?;
+        let status = response.status();
+        // 207 Multi-Status reports per-member failures in its body, so it is
+        // not a complete deletion even though it is a 2xx status.
+        if (status.is_success() && status != StatusCode::MULTI_STATUS)
+            || status == StatusCode::NOT_FOUND
+        {
+            Ok(())
+        } else {
+            Err(error_from_response(&response, "WebDAV DELETE"))
+        }
+    }
+
+    /// Ensure the collection (directory) chain from the server root down to
+    /// `path` exists, creating missing collections with MKCOL. An empty `path`
+    /// materializes the repository root itself.
+    pub fn ensure_collection(&self, path: &str) -> RemoteResult<()> {
+        let trimmed = path.trim_matches('/');
+        let target = if trimmed.is_empty() {
+            self.root_url.clone()
+        } else {
+            validate_object_path(trimmed)?;
+            join_url(&self.root_url, &format!("{trimmed}/"))?
+        };
+        ensure_webdav_collection_chain(
+            &self.client,
+            &self.server_url,
+            &target,
+            &self.username,
+            &self.password,
+        )
+    }
 }
 
 impl RepositoryStorage for WebDavStorage {
@@ -351,7 +396,11 @@ impl RepositoryStorage for WebDavStorage {
             None,
         )?;
         let status = response.status();
-        if status.is_success() || status == StatusCode::NOT_FOUND {
+        // 207 Multi-Status reports per-member failures in its body, so it is
+        // not a complete deletion even though it is a 2xx status.
+        if (status.is_success() && status != StatusCode::MULTI_STATUS)
+            || status == StatusCode::NOT_FOUND
+        {
             Ok(())
         } else {
             Err(error_from_response(&response, "WebDAV DELETE"))
@@ -464,6 +513,20 @@ pub fn webdav_send(
         .map_err(|error| RemoteError::new(classify_reqwest_error(&error), error.to_string()))
 }
 
+pub fn probe_server(server_url: &str, username: &str, password: &str) -> RemoteResult<StatusCode> {
+    let client = webdav_client()?;
+    let response = webdav_send(
+        &client,
+        Method::HEAD,
+        server_url,
+        username,
+        password,
+        None,
+        None,
+    )?;
+    Ok(response.status())
+}
+
 pub fn webdav_exists(
     client: &Client,
     url: &str,
@@ -473,6 +536,9 @@ pub fn webdav_exists(
     let response = webdav_send(client, Method::HEAD, url, username, password, None, None)?;
     match response.status() {
         StatusCode::OK | StatusCode::NO_CONTENT | StatusCode::MULTI_STATUS => Ok(true),
+        // Some servers reject HEAD on collections they otherwise serve: the
+        // resource is routed, so it exists.
+        StatusCode::METHOD_NOT_ALLOWED => Ok(true),
         StatusCode::NOT_FOUND => Ok(false),
         _ => Err(error_from_response(&response, "WebDAV HEAD")),
     }
