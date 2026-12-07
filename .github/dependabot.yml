@@ -43,6 +43,16 @@ updates:
       default-days: 7
   - package-ecosystem: "npm"
     directory: "/"
+    # Tauri's CLI refuses to build when the npm API/plugin packages and the
+    # Rust crates are on different minor releases. Cargo ignores "tauri*", so
+    # minor/major Tauri bumps land in one manual sync PR across Cargo and npm.
+    ignore:
+      - dependency-name: "@tauri-apps/api"
+        update-types:
+          ["version-update:semver-major", "version-update:semver-minor"]
+      - dependency-name: "@tauri-apps/plugin-*"
+        update-types:
+          ["version-update:semver-major", "version-update:semver-minor"]
     schedule:
       interval: "weekly"
       day: "monday"
