@@ -5,6 +5,20 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [0.22.1](https://github.com/thedavidweng/openkara/compare/v0.22.0...v0.22.1) (2026-12-07)
+
+
+### Performance
+
+* **import:** parallelize artwork generation, dedupe shared covers, batch DB writes ([#774](https://github.com/thedavidweng/openkara/issues/774)) ([8bafa4a](https://github.com/thedavidweng/openkara/commit/8bafa4a6e0d662b76237b627ca751842e2d34966))
+* **separator:** switch spectral STFT/ISTFT to f32 FFT with cached OLA envelope ([#775](https://github.com/thedavidweng/openkara/issues/775)) ([b1ed5ce](https://github.com/thedavidweng/openkara/commit/b1ed5ce915b54ce79e4551e19b7b4d5a695f8487))
+
+
+### Refactoring
+
+* decompose catalog store into domain slices ([#772](https://github.com/thedavidweng/openkara/issues/772)) ([2f4bec0](https://github.com/thedavidweng/openkara/commit/2f4bec07f42e26482cd7aad2ef086af7fa5c24f8))
+* **remote:** deduplicate app-side WebDAV HTTP client onto openkara-remote ([#773](https://github.com/thedavidweng/openkara/issues/773)) ([aac2e7d](https://github.com/thedavidweng/openkara/commit/aac2e7d7210ff32ca53d2baa9faa0c70cd23344d))
+
 ## [0.22.0](https://github.com/thedavidweng/openkara/compare/v0.21.1...v0.22.0) (2026-12-05)
 
 
