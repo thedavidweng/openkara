@@ -513,13 +513,17 @@ pub fn webdav_send(
         .map_err(|error| RemoteError::new(classify_reqwest_error(&error), error.to_string()))
 }
 
-pub fn probe_server(
-    server_url: &str,
-    username: &str,
-    password: &str,
-) -> RemoteResult<StatusCode> {
+pub fn probe_server(server_url: &str, username: &str, password: &str) -> RemoteResult<StatusCode> {
     let client = webdav_client()?;
-    let response = webdav_send(&client, Method::HEAD, server_url, username, password, None, None)?;
+    let response = webdav_send(
+        &client,
+        Method::HEAD,
+        server_url,
+        username,
+        password,
+        None,
+        None,
+    )?;
     Ok(response.status())
 }
 
