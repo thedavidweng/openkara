@@ -31,16 +31,52 @@ use rayon::prelude::*;
 /// distinct cover instead of once per track.
 type ArtworkPaths = (Option<String>, Option<String>);
 
+/// Batch-scoped memo for artwork derivative generation. `results` caches the
+/// paths per cover digest; `inflight` holds one mutex per digest so workers
+/// that arrive while the first cover is still being encoded wait for its
+/// result instead of duplicating the resize/encode.
+#[derive(Default)]
+struct ArtworkMemo {
+    results: std::sync::Mutex<std::collections::HashMap<String, ArtworkPaths>>,
+    inflight:
+        std::sync::Mutex<std::collections::HashMap<String, std::sync::Arc<std::sync::Mutex<()>>>>,
+}
+
 fn generate_artwork_memoized(
     library: &LibraryRoot,
     cover_art: &Option<Vec<u8>>,
-    memo: &std::sync::Mutex<std::collections::HashMap<String, ArtworkPaths>>,
+    memo: &ArtworkMemo,
 ) -> ArtworkPaths {
     let Some(bytes) = cover_art.as_deref() else {
         return (None, None);
     };
     let digest = artwork::cover_sha256(bytes);
     if let Some(paths) = memo
+        .results
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .get(&digest)
+    {
+        return paths.clone();
+    }
+    let digest_lock = {
+        let mut inflight = memo
+            .inflight
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        std::sync::Arc::clone(
+            inflight
+                .entry(digest.clone())
+                .or_insert_with(|| std::sync::Arc::new(std::sync::Mutex::new(()))),
+        )
+    };
+    let _guard = digest_lock
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    // Double-checked: a worker that waited on the digest lock must not
+    // regenerate what the first worker already produced.
+    if let Some(paths) = memo
+        .results
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner())
         .get(&digest)
@@ -48,7 +84,8 @@ fn generate_artwork_memoized(
         return paths.clone();
     }
     let paths = ingest::try_generate_artwork_derivatives(library, cover_art);
-    memo.lock()
+    memo.results
+        .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner())
         .insert(digest, paths.clone());
     paths
@@ -129,7 +166,7 @@ pub fn import_songs_from_paths_with_options(
     // Phase 2: Insert into database sequentially inside one transaction
     // (SQLite single-writer), with a savepoint per song so one failure never
     // aborts the rest of the batch.
-    let artwork_memo = std::sync::Mutex::new(std::collections::HashMap::new());
+    let artwork_memo = ArtworkMemo::default();
     let prepared: Vec<_> = classified
         .audio_paths
         .par_iter()
@@ -165,57 +202,10 @@ pub fn import_songs_from_paths_with_options(
         })
         .collect();
 
-    // One outer transaction turns the per-statement fsync/commit overhead of
-    // the batch into a single commit. When the caller already runs inside a
-    // transaction (or BEGIN fails), the import falls back to autocommit writes
-    // with identical per-song error isolation semantics.
-    let in_transaction =
-        connection.is_autocommit() && connection.execute_batch("BEGIN IMMEDIATE;").is_ok();
-
+    // Collect the successfully prepared songs; media-read failures are
+    // final and do not depend on the database phase.
     let mut consumed_cdg_paths = HashSet::new();
-
-    let persist_song = |song: &Song,
-                        source_path: &std::path::Path,
-                        artwork_paths: ArtworkPaths,
-                        imported: &mut Vec<Song>,
-                        failed: &mut Vec<ImportFailure>| {
-        if in_transaction {
-            let _ = connection.execute_batch("SAVEPOINT import_song;");
-        }
-        let outcome = match cache::upsert_song(connection, song) {
-            Ok(()) => {
-                persist_artwork_derivatives_after_upsert(
-                    connection,
-                    library,
-                    song,
-                    artwork_paths.0,
-                    artwork_paths.1,
-                );
-                try_extract_embedded_lyrics(connection, song, library);
-                Ok(())
-            }
-            Err(error) => Err(error),
-        };
-        match outcome {
-            Ok(()) => {
-                if in_transaction {
-                    let _ = connection.execute_batch("RELEASE SAVEPOINT import_song;");
-                }
-                imported.push(song.clone());
-            }
-            Err(error) => {
-                if in_transaction {
-                    let _ = connection.execute_batch(
-                        "ROLLBACK TO SAVEPOINT import_song; RELEASE SAVEPOINT import_song;",
-                    );
-                }
-                failed.push(ImportFailure {
-                    path: source_path.display().to_string(),
-                    error: database_error(error.to_string()),
-                });
-            }
-        }
-    };
+    let mut songs_to_persist: Vec<(Song, &std::path::Path, ArtworkPaths)> = Vec::new();
 
     for (audio_path, result, artwork_paths) in prepared {
         match result {
@@ -223,13 +213,7 @@ pub fn import_songs_from_paths_with_options(
                 if let Some(cdg_source) = build_result.consumed_cdg_source {
                     consumed_cdg_paths.insert(cdg_source);
                 }
-                persist_song(
-                    &build_result.song,
-                    audio_path,
-                    artwork_paths,
-                    &mut imported,
-                    &mut failed,
-                );
+                songs_to_persist.push((build_result.song, audio_path, artwork_paths));
             }
             Err(error) => failed.push(ImportFailure {
                 path: audio_path.display().to_string(),
@@ -240,7 +224,7 @@ pub fn import_songs_from_paths_with_options(
 
     for (zip_path, result, artwork_paths) in prepared_zips {
         match result {
-            Ok(song) => persist_song(&song, zip_path, artwork_paths, &mut imported, &mut failed),
+            Ok(song) => songs_to_persist.push((song, zip_path, artwork_paths)),
             Err(error) => failed.push(ImportFailure {
                 path: zip_path.display().to_string(),
                 error: CommandError::from(LibraryError::MediaReadFailed(error.to_string())),
@@ -248,11 +232,74 @@ pub fn import_songs_from_paths_with_options(
         }
     }
 
+    // One outer transaction turns the per-statement fsync/commit overhead of
+    // the batch into a single commit. When the caller already runs inside a
+    // transaction (or BEGIN fails), the import falls back to autocommit writes
+    // with identical per-song error isolation semantics.
+    let media_failure_count = failed.len();
+
+    let persist_pass =
+        |in_transaction: bool, imported: &mut Vec<Song>, failed: &mut Vec<ImportFailure>| {
+            for (song, source_path, artwork_paths) in &songs_to_persist {
+                if in_transaction {
+                    let _ = connection.execute_batch("SAVEPOINT import_song;");
+                }
+                let outcome = match cache::upsert_song(connection, song) {
+                    Ok(()) => {
+                        persist_artwork_derivatives_after_upsert(
+                            connection,
+                            library,
+                            song,
+                            artwork_paths.0.clone(),
+                            artwork_paths.1.clone(),
+                        );
+                        try_extract_embedded_lyrics(connection, song, library);
+                        Ok(())
+                    }
+                    Err(error) => Err(error),
+                };
+                match outcome {
+                    Ok(()) => {
+                        if in_transaction {
+                            let _ = connection.execute_batch("RELEASE SAVEPOINT import_song;");
+                        }
+                        imported.push(song.clone());
+                    }
+                    Err(error) => {
+                        if in_transaction {
+                            let _ = connection.execute_batch(
+                                "ROLLBACK TO SAVEPOINT import_song; RELEASE SAVEPOINT import_song;",
+                            );
+                        }
+                        failed.push(ImportFailure {
+                            path: source_path.display().to_string(),
+                            error: database_error(error.to_string()),
+                        });
+                    }
+                }
+            }
+        };
+
+    let in_transaction =
+        connection.is_autocommit() && connection.execute_batch("BEGIN IMMEDIATE;").is_ok();
+
     if in_transaction {
+        persist_pass(true, &mut imported, &mut failed);
         if let Err(error) = connection.execute_batch("COMMIT;") {
-            tracing::warn!("failed to commit import batch transaction: {error}");
+            // The commit failing rolls back every per-song write, so results
+            // recorded during the pass no longer match the database. Retry
+            // the whole batch in autocommit mode, where each statement
+            // commits independently and the results are accurate.
+            tracing::warn!(
+                "failed to commit import batch transaction, retrying without it: {error}"
+            );
             let _ = connection.execute_batch("ROLLBACK;");
+            imported.clear();
+            failed.truncate(media_failure_count);
+            persist_pass(false, &mut imported, &mut failed);
         }
+    } else {
+        persist_pass(false, &mut imported, &mut failed);
     }
 
     for cdg_path in &classified.cdg_paths {
