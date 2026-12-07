@@ -82,6 +82,7 @@
     "@vitest/coverage-v8": "catalog:",
     "jsdom": "31.0.1",
     "knip": "^6.49.0",
+    "oxc-parser": "0.160.0",
     "tailwindcss": "^4.3.5",
     "typescript": "^7.0.2",
     "vite": "catalog:",

@@ -141,6 +141,9 @@ importers:
       knip:
         specifier: ^6.49.0
         version: 6.49.0
+      oxc-parser:
+        specifier: 0.160.0
+        version: 0.160.0
       tailwindcss:
         specifier: ^4.3.5
         version: 4.3.5
