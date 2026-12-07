@@ -574,10 +574,10 @@ pub fn start_job(
         let result = tokio::task::spawn_blocking(move || -> CommandResult<_> {
             worker_trace.in_scope(|| {
                 let mut emit_runtime = |event, snapshot| {
-                    let _ = prerequisite_events.emit(event, snapshot);
+                    prerequisite_events.emit(event, snapshot);
                 };
                 let mut emit_model = |event, snapshot| {
-                    let _ = prerequisite_events.emit(event, snapshot);
+                    prerequisite_events.emit(event, snapshot);
                 };
                 let worker_model_path = ensure_runtime_and_model_blocking(
                     &prerequisite_app_data_dir,
@@ -879,7 +879,7 @@ pub fn start_batch_job(
                             &progress_song_id,
                             percent,
                         );
-                        let _ = batch_progress_events.emit(
+                        batch_progress_events.emit(
                             BATCH_SEPARATION_PROGRESS_EVENT,
                             BatchSeparationProgress {
                                 total: batch_total,
