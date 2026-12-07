@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import { tauriBackend, type Backend } from "@/lib/backend";
+import { defaultBackend, type Backend } from "@/lib/backend";
 import { createBrowseSlice } from "./browse-slice";
 import { createImportSlice } from "./import-slice";
 import { createMatchSlice } from "./match-slice";
@@ -12,7 +12,7 @@ import type {
 } from "./types";
 
 export function createCatalogStore(
-  backend: Backend = tauriBackend,
+  backend: Backend = defaultBackend,
 ): CatalogStore {
   let store!: CatalogStore;
   const handle: CatalogStoreHandle = {

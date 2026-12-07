@@ -1,4 +1,4 @@
-import { emit, emitTo } from "@tauri-apps/api/event";
+import { getDefaultPlatform } from "@/platform";
 import type { LyricLine } from "@/types/ipc";
 
 export const LOCAL_AUDIENCE_ROMANIZE_STATE_EVENT =
@@ -35,7 +35,7 @@ export function buildLyricsIdentity(lines: LyricLine[]): string | null {
 export async function emitLocalAudienceRomanizeState(
   state: LocalAudienceRomanizeState,
 ): Promise<void> {
-  await emitTo(
+  await getDefaultPlatform().windowEvents.emitTo(
     FULLSCREEN_PLAYER_WINDOW_LABEL,
     LOCAL_AUDIENCE_ROMANIZE_STATE_EVENT,
     state,
@@ -45,9 +45,16 @@ export async function emitLocalAudienceRomanizeState(
 export async function emitLocalAudienceRomanizeSetRequest(
   request: LocalAudienceRomanizeSetRequest,
 ): Promise<void> {
-  await emitTo(MAIN_WINDOW_LABEL, LOCAL_AUDIENCE_ROMANIZE_SET_EVENT, request);
+  await getDefaultPlatform().windowEvents.emitTo(
+    MAIN_WINDOW_LABEL,
+    LOCAL_AUDIENCE_ROMANIZE_SET_EVENT,
+    request,
+  );
 }
 
 export async function emitLocalAudienceRomanizeSyncRequest(): Promise<void> {
-  await emit(LOCAL_AUDIENCE_ROMANIZE_SYNC_REQUEST_EVENT, {});
+  await getDefaultPlatform().windowEvents.emit(
+    LOCAL_AUDIENCE_ROMANIZE_SYNC_REQUEST_EVENT,
+    {},
+  );
 }

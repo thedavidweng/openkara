@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import { tauriBackend, type Backend } from "@/lib/backend";
+import { defaultBackend, type Backend } from "@/lib/backend";
 import type { ModelBootstrapStatusSnapshot } from "@/types/ipc";
 import { mergeDownloadStatus } from "./merge-download-status";
 
@@ -9,7 +9,7 @@ interface BootstrapState {
   updateStatus: (status: ModelBootstrapStatusSnapshot) => void;
 }
 
-export function createBootstrapStore(backend: Backend = tauriBackend) {
+export function createBootstrapStore(backend: Backend = defaultBackend) {
   return create<BootstrapState>((set) => ({
     status: null,
 

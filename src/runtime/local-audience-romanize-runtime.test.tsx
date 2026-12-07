@@ -10,18 +10,15 @@ import {
   FULLSCREEN_PLAYER_WINDOW_LABEL,
   type LocalAudienceRomanizeSetRequest,
 } from "@/lib/local-audience-romanize";
+import { setDefaultPlatform } from "@/platform";
 import { useLyricsStore } from "@/stores/lyrics-store";
+import { createTestPlatform } from "@/test-utils/platform";
 import { usePlayerStore } from "@/stores/player-store";
 import { useLocalAudienceRomanizeRuntime } from "./local-audience-romanize-runtime";
 
 const { mockListen, mockEmitTo } = vi.hoisted(() => ({
   mockListen: vi.fn(),
   mockEmitTo: vi.fn(),
-}));
-
-vi.mock("@tauri-apps/api/event", () => ({
-  listen: mockListen,
-  emitTo: mockEmitTo,
 }));
 
 const line = (time_ms: number, text: string) => ({
@@ -38,10 +35,8 @@ function Harness({ enabled = true }: { enabled?: boolean }) {
   return null;
 }
 
-type SyncRequestListener = (event: { payload: Record<string, never> }) => void;
-type SetRequestListener = (event: {
-  payload: LocalAudienceRomanizeSetRequest;
-}) => void;
+type SyncRequestListener = () => void;
+type SetRequestListener = (request: LocalAudienceRomanizeSetRequest) => void;
 type ListenerCall =
   | [typeof LOCAL_AUDIENCE_ROMANIZE_SYNC_REQUEST_EVENT, SyncRequestListener]
   | [typeof LOCAL_AUDIENCE_ROMANIZE_SET_EVENT, SetRequestListener];
@@ -70,6 +65,15 @@ describe("useLocalAudienceRomanizeRuntime", () => {
   let root: ReturnType<typeof createRoot>;
 
   beforeEach(() => {
+    setDefaultPlatform(
+      createTestPlatform({
+        windowEvents: {
+          listen: mockListen,
+          emit: vi.fn(),
+          emitTo: mockEmitTo,
+        },
+      }),
+    );
     mockListen.mockReset();
     mockEmitTo.mockReset();
     mockEmitTo.mockResolvedValue(undefined);
@@ -159,7 +163,7 @@ describe("useLocalAudienceRomanizeRuntime", () => {
     expect(syncListener).not.toBeNull();
 
     await act(async () => {
-      syncListener!({ payload: {} });
+      syncListener!();
     });
 
     expect(mockEmitTo).toHaveBeenCalledWith(
@@ -252,7 +256,7 @@ describe("useLocalAudienceRomanizeRuntime", () => {
     expect(setListener).not.toBeNull();
 
     await act(async () => {
-      setListener!({ payload: { songId: "song-1", showRomanized: true } });
+      setListener!({ songId: "song-1", showRomanized: true });
     });
 
     expect(useLyricsStore.getState().showRomanized).toBe(true);
@@ -269,7 +273,7 @@ describe("useLocalAudienceRomanizeRuntime", () => {
 
     const setListener = getSetListener();
     await act(async () => {
-      setListener!({ payload: { songId: "song-2", showRomanized: true } });
+      setListener!({ songId: "song-2", showRomanized: true });
     });
 
     expect(useLyricsStore.getState().showRomanized).toBe(false);
@@ -288,7 +292,7 @@ describe("useLocalAudienceRomanizeRuntime", () => {
     const setListener = getSetListener();
     const before = mockEmitTo.mock.calls.length;
     await act(async () => {
-      setListener!({ payload: { songId: "song-1", showRomanized: true } });
+      setListener!({ songId: "song-1", showRomanized: true });
     });
     // No state change, no new emission.
     expect(mockEmitTo.mock.calls.length).toBe(before);

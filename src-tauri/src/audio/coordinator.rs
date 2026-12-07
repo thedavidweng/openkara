@@ -1,5 +1,6 @@
 use crate::{
     airplay_stream,
+    app_events::EventEmitter,
     audio::{
         decode::DecodedAudio,
         error::PlaybackError,
@@ -29,7 +30,6 @@ use std::sync::{
     mpsc, Arc, Mutex,
 };
 use std::thread::JoinHandle;
-use tauri::{Emitter, Runtime};
 
 pub enum ReadyTrack {
     Decoded {
@@ -148,8 +148,8 @@ type SnapshotReply = tokio::sync::oneshot::Sender<Result<PlaybackStateSnapshot, 
 type CrossfadeStateReply =
     tokio::sync::oneshot::Sender<Result<crate::audio::playback::CrossfadeState, PlaybackError>>;
 
-pub struct CoordinatorRuntime<R: Runtime> {
-    pub app_handle: tauri::AppHandle<R>,
+pub struct CoordinatorRuntime {
+    pub event_sink: EventEmitter,
     pub playback: Arc<Mutex<PlaybackController>>,
     pub cdg_state: Arc<Mutex<Option<CdgPlaybackSlot>>>,
     pub latest_request_id: Arc<AtomicU64>,
@@ -161,17 +161,14 @@ pub struct CoordinatorRuntime<R: Runtime> {
     pub output_format: OutputFormatState,
 }
 
-pub fn spawn_coordinator<R: Runtime + 'static>(
-    runtime: CoordinatorRuntime<R>,
+pub fn spawn_coordinator(
+    runtime: CoordinatorRuntime,
     receiver: mpsc::Receiver<PlaybackCommand>,
 ) -> JoinHandle<()> {
     std::thread::spawn(move || coordinator_loop(runtime, receiver))
 }
 
-fn coordinator_loop<R: Runtime>(
-    runtime: CoordinatorRuntime<R>,
-    receiver: mpsc::Receiver<PlaybackCommand>,
-) {
+fn coordinator_loop(runtime: CoordinatorRuntime, receiver: mpsc::Receiver<PlaybackCommand>) {
     while let Ok(command) = receiver.recv() {
         if runtime.shutdown.load(Ordering::Relaxed) {
             break;
@@ -180,7 +177,7 @@ fn coordinator_loop<R: Runtime>(
     }
 }
 
-fn handle_command<R: Runtime>(runtime: &CoordinatorRuntime<R>, command: PlaybackCommand) {
+fn handle_command(runtime: &CoordinatorRuntime, command: PlaybackCommand) {
     match command {
         PlaybackCommand::BeginLoad {
             request_id,
@@ -259,8 +256,8 @@ fn handle_command<R: Runtime>(runtime: &CoordinatorRuntime<R>, command: Playback
     }
 }
 
-fn handle_cancel_preview<R: Runtime>(
-    runtime: &CoordinatorRuntime<R>,
+fn handle_cancel_preview(
+    runtime: &CoordinatorRuntime,
     request_id: u64,
     song_id: &str,
     reply: SnapshotReply,
@@ -287,14 +284,14 @@ fn handle_cancel_preview<R: Runtime>(
         *cdg_state = None;
     }
     bump_airplay_epoch_and_generation(&runtime.airplay);
-    let _ = runtime
-        .app_handle
+    runtime
+        .event_sink
         .emit(PLAYBACK_POSITION_EVENT, playback_position_event(&snapshot));
     let _ = reply.send(Ok(snapshot));
 }
 
-fn handle_invalidate_deleted_songs<R: Runtime>(
-    runtime: &CoordinatorRuntime<R>,
+fn handle_invalidate_deleted_songs(
+    runtime: &CoordinatorRuntime,
     song_ids: Vec<String>,
     reply: SnapshotReply,
 ) {
@@ -340,8 +337,8 @@ fn handle_invalidate_deleted_songs<R: Runtime>(
             *cdg_state = None;
         }
         bump_airplay_epoch_and_generation(&runtime.airplay);
-        let _ = runtime
-            .app_handle
+        runtime
+            .event_sink
             .emit(PLAYBACK_POSITION_EVENT, playback_position_event(&snapshot));
     }
 
@@ -364,7 +361,7 @@ fn increment_airplay_refresh_token_if_audience_active(airplay: &AirPlayState) {
     }
 }
 
-fn ensure_output(runtime: &CoordinatorRuntime<impl Runtime>) -> Result<(), PlaybackError> {
+fn ensure_output(runtime: &CoordinatorRuntime) -> Result<(), PlaybackError> {
     output::ensure_output_thread(
         &runtime.output_started,
         &runtime.output_start_lock,
@@ -377,24 +374,14 @@ fn ensure_output(runtime: &CoordinatorRuntime<impl Runtime>) -> Result<(), Playb
     )
 }
 
-fn emit_position<R: Runtime>(
-    app_handle: &tauri::AppHandle<R>,
-    snapshot: &PlaybackStateSnapshot,
-) -> Result<(), PlaybackError> {
-    if snapshot.song_id.is_none() {
-        return Ok(());
+fn emit_position(event_sink: &EventEmitter, snapshot: &PlaybackStateSnapshot) {
+    if snapshot.song_id.is_some() {
+        event_sink.emit(PLAYBACK_POSITION_EVENT, playback_position_event(snapshot));
     }
-    app_handle
-        .emit(PLAYBACK_POSITION_EVENT, playback_position_event(snapshot))
-        .map_err(|e| PlaybackError::Internal(e.to_string()))
 }
 
-fn emit_playback_error<R: Runtime>(
-    app_handle: &tauri::AppHandle<R>,
-    song_id: &str,
-    error: PlaybackError,
-) {
-    let _ = app_handle.emit(
+fn emit_playback_error(event_sink: &EventEmitter, song_id: &str, error: PlaybackError) {
+    event_sink.emit(
         PLAYBACK_ERROR_EVENT,
         PlaybackErrorEvent {
             song_id: song_id.to_owned(),
@@ -403,13 +390,13 @@ fn emit_playback_error<R: Runtime>(
     );
 }
 
-fn is_latest_request(runtime: &CoordinatorRuntime<impl Runtime>, request_id: u64) -> bool {
+fn is_latest_request(runtime: &CoordinatorRuntime, request_id: u64) -> bool {
     runtime.latest_request_id.load(Ordering::SeqCst) == request_id
 }
 
 /// Fail after InstallReady: clear the installed track (loading guard would no-op).
-fn report_install_output_failure<R: Runtime>(
-    runtime: &CoordinatorRuntime<R>,
+fn report_install_output_failure(
+    runtime: &CoordinatorRuntime,
     song_id: &str,
     request_id: u64,
     error: PlaybackError,
@@ -429,12 +416,12 @@ fn report_install_output_failure<R: Runtime>(
         playback.snapshot()
     };
 
-    let _ = emit_position(&runtime.app_handle, &snapshot);
-    emit_playback_error(&runtime.app_handle, song_id, error);
+    emit_position(&runtime.event_sink, &snapshot);
+    emit_playback_error(&runtime.event_sink, song_id, error);
 }
 
-fn handle_begin_load<R: Runtime>(
-    runtime: &CoordinatorRuntime<R>,
+fn handle_begin_load(
+    runtime: &CoordinatorRuntime,
     request_id: u64,
     song_id: &str,
     reply: SnapshotReply,
@@ -467,16 +454,13 @@ fn handle_begin_load<R: Runtime>(
 
     bump_airplay_epoch_and_generation(&runtime.airplay);
 
-    if let Err(e) = emit_position(&runtime.app_handle, &snapshot) {
-        let _ = reply.send(Err(e));
-        return;
-    }
+    emit_position(&runtime.event_sink, &snapshot);
 
     let _ = reply.send(Ok(snapshot));
 }
 
-fn handle_install_ready<R: Runtime>(
-    runtime: &CoordinatorRuntime<R>,
+fn handle_install_ready(
+    runtime: &CoordinatorRuntime,
     request_id: u64,
     song_id: &str,
     ready: ReadyTrack,
@@ -565,11 +549,11 @@ fn handle_install_ready<R: Runtime>(
         return;
     }
 
-    let _ = emit_position(&runtime.app_handle, &snapshot);
+    emit_position(&runtime.event_sink, &snapshot);
 }
 
-fn handle_fail_load<R: Runtime>(
-    runtime: &CoordinatorRuntime<R>,
+fn handle_fail_load(
+    runtime: &CoordinatorRuntime,
     request_id: u64,
     song_id: &str,
     error: PlaybackError,
@@ -592,20 +576,20 @@ fn handle_fail_load<R: Runtime>(
     {
         let Ok(mut cdg_state) = runtime.cdg_state.lock() else {
             eprintln!("coordinator: CDG state lock poisoned in FailLoad");
-            let _ = emit_position(&runtime.app_handle, &snapshot);
-            emit_playback_error(&runtime.app_handle, song_id, error);
+            emit_position(&runtime.event_sink, &snapshot);
+            emit_playback_error(&runtime.event_sink, song_id, error);
             return;
         };
         clear_cdg_for_transport_change(&mut cdg_state);
     }
 
-    let _ = emit_position(&runtime.app_handle, &snapshot);
-    emit_playback_error(&runtime.app_handle, song_id, error);
+    emit_position(&runtime.event_sink, &snapshot);
+    emit_playback_error(&runtime.event_sink, song_id, error);
 }
 
 /// Swap streaming source under the playback mutex; stale request is a no-op.
-fn handle_replace_streaming_source<R: Runtime>(
-    runtime: &CoordinatorRuntime<R>,
+fn handle_replace_streaming_source(
+    runtime: &CoordinatorRuntime,
     request_id: u64,
     song_id: &str,
     position_ms: u64,
@@ -627,10 +611,10 @@ fn handle_replace_streaming_source<R: Runtime>(
             None => return,
         }
     };
-    let _ = emit_position(&runtime.app_handle, &snapshot);
+    emit_position(&runtime.event_sink, &snapshot);
 }
 
-fn handle_resume<R: Runtime>(runtime: &CoordinatorRuntime<R>, reply: SnapshotReply) {
+fn handle_resume(runtime: &CoordinatorRuntime, reply: SnapshotReply) {
     let snapshot = {
         let Ok(mut playback) = runtime.playback.lock() else {
             let _ = reply.send(Err(PlaybackError::Internal(
@@ -663,15 +647,12 @@ fn handle_resume<R: Runtime>(runtime: &CoordinatorRuntime<R>, reply: SnapshotRep
         return;
     }
 
-    if let Err(e) = emit_position(&runtime.app_handle, &snapshot) {
-        let _ = reply.send(Err(e));
-        return;
-    }
+    emit_position(&runtime.event_sink, &snapshot);
 
     let _ = reply.send(Ok(snapshot));
 }
 
-fn handle_pause<R: Runtime>(runtime: &CoordinatorRuntime<R>, reply: SnapshotReply) {
+fn handle_pause(runtime: &CoordinatorRuntime, reply: SnapshotReply) {
     let snapshot = {
         let Ok(mut playback) = runtime.playback.lock() else {
             let _ = reply.send(Err(PlaybackError::Internal(
@@ -699,15 +680,12 @@ fn handle_pause<R: Runtime>(runtime: &CoordinatorRuntime<R>, reply: SnapshotRepl
         update_cdg_transport_generation(&mut cdg_state, snapshot.transport_generation);
     }
 
-    if let Err(e) = emit_position(&runtime.app_handle, &snapshot) {
-        let _ = reply.send(Err(e));
-        return;
-    }
+    emit_position(&runtime.event_sink, &snapshot);
 
     let _ = reply.send(Ok(snapshot));
 }
 
-fn handle_seek<R: Runtime>(runtime: &CoordinatorRuntime<R>, target_ms: u64, reply: SnapshotReply) {
+fn handle_seek(runtime: &CoordinatorRuntime, target_ms: u64, reply: SnapshotReply) {
     let snapshot = {
         let Ok(mut playback) = runtime.playback.lock() else {
             let _ = reply.send(Err(PlaybackError::Internal(
@@ -735,19 +713,12 @@ fn handle_seek<R: Runtime>(runtime: &CoordinatorRuntime<R>, target_ms: u64, repl
         mark_cdg_seek(&mut cdg_state, snapshot.transport_generation);
     }
 
-    if let Err(e) = emit_position(&runtime.app_handle, &snapshot) {
-        let _ = reply.send(Err(e));
-        return;
-    }
+    emit_position(&runtime.event_sink, &snapshot);
 
     let _ = reply.send(Ok(snapshot));
 }
 
-fn handle_set_volume<R: Runtime>(
-    runtime: &CoordinatorRuntime<R>,
-    level: f32,
-    reply: SnapshotReply,
-) {
+fn handle_set_volume(runtime: &CoordinatorRuntime, level: f32, reply: SnapshotReply) {
     let snapshot = {
         let Ok(mut playback) = runtime.playback.lock() else {
             let _ = reply.send(Err(PlaybackError::Internal(
@@ -768,8 +739,8 @@ fn handle_set_volume<R: Runtime>(
     let _ = reply.send(Ok(snapshot));
 }
 
-fn handle_set_stem_volume<R: Runtime>(
-    runtime: &CoordinatorRuntime<R>,
+fn handle_set_stem_volume(
+    runtime: &CoordinatorRuntime,
     stem: StemName,
     level: f32,
     reply: SnapshotReply,
@@ -794,8 +765,8 @@ fn handle_set_stem_volume<R: Runtime>(
     let _ = reply.send(Ok(snapshot));
 }
 
-fn handle_set_preview_stem_state<R: Runtime>(
-    runtime: &CoordinatorRuntime<R>,
+fn handle_set_preview_stem_state(
+    runtime: &CoordinatorRuntime,
     stem_id: &str,
     volume: Option<f32>,
     muted: Option<bool>,
@@ -813,8 +784,8 @@ fn handle_set_preview_stem_state<R: Runtime>(
     let _ = reply.send(result);
 }
 
-fn handle_pitch_tempo<R: Runtime>(
-    runtime: &CoordinatorRuntime<R>,
+fn handle_pitch_tempo(
+    runtime: &CoordinatorRuntime,
     reply: SnapshotReply,
     update: impl FnOnce(&mut PlaybackController) -> PlaybackStateSnapshot,
 ) {
@@ -824,16 +795,16 @@ fn handle_pitch_tempo<R: Runtime>(
         .map(|mut playback| update(&mut playback))
         .map_err(|_| PlaybackError::Internal("playback controller lock was poisoned".to_owned()));
     if let Ok(snapshot) = &result {
-        let _ = runtime
-            .app_handle
+        runtime
+            .event_sink
             .emit(PLAYBACK_POSITION_EVENT, playback_position_event(snapshot));
         increment_airplay_refresh_token_if_audience_active(&runtime.airplay);
     }
     let _ = reply.send(result);
 }
 
-fn handle_attach_stems<R: Runtime>(
-    runtime: &CoordinatorRuntime<R>,
+fn handle_attach_stems(
+    runtime: &CoordinatorRuntime,
     request_id: u64,
     song_id: &str,
     stems: LoadedStems,
@@ -878,11 +849,7 @@ fn handle_attach_stems<R: Runtime>(
     let _ = reply.send(Ok(snapshot));
 }
 
-fn handle_set_eq_enabled<R: Runtime>(
-    runtime: &CoordinatorRuntime<R>,
-    enabled: bool,
-    reply: SnapshotReply,
-) {
+fn handle_set_eq_enabled(runtime: &CoordinatorRuntime, enabled: bool, reply: SnapshotReply) {
     let snapshot = {
         let Ok(mut playback) = runtime.playback.lock() else {
             let _ = reply.send(Err(PlaybackError::Internal(
@@ -895,11 +862,7 @@ fn handle_set_eq_enabled<R: Runtime>(
     let _ = reply.send(Ok(snapshot));
 }
 
-fn handle_set_eq_gains<R: Runtime>(
-    runtime: &CoordinatorRuntime<R>,
-    gains_db: [f32; 5],
-    reply: SnapshotReply,
-) {
+fn handle_set_eq_gains(runtime: &CoordinatorRuntime, gains_db: [f32; 5], reply: SnapshotReply) {
     let snapshot = {
         let Ok(mut playback) = runtime.playback.lock() else {
             let _ = reply.send(Err(PlaybackError::Internal(
@@ -912,8 +875,8 @@ fn handle_set_eq_gains<R: Runtime>(
     let _ = reply.send(Ok(snapshot));
 }
 
-fn handle_set_crossfade_enabled<R: Runtime>(
-    runtime: &CoordinatorRuntime<R>,
+fn handle_set_crossfade_enabled(
+    runtime: &CoordinatorRuntime,
     enabled: bool,
     reply: CrossfadeStateReply,
 ) {
@@ -929,8 +892,8 @@ fn handle_set_crossfade_enabled<R: Runtime>(
     let _ = reply.send(state);
 }
 
-fn handle_set_crossfade_duration<R: Runtime>(
-    runtime: &CoordinatorRuntime<R>,
+fn handle_set_crossfade_duration(
+    runtime: &CoordinatorRuntime,
     duration_ms: u32,
     reply: CrossfadeStateReply,
 ) {
@@ -946,7 +909,7 @@ fn handle_set_crossfade_duration<R: Runtime>(
     let _ = reply.send(state);
 }
 
-fn handle_prepare_next<R: Runtime>(runtime: &CoordinatorRuntime<R>, prepared: PreparedTrack) {
+fn handle_prepare_next(runtime: &CoordinatorRuntime, prepared: PreparedTrack) {
     let pre_lock_format = runtime.output_format.read().ok().and_then(|guard| *guard);
     if let Some(current) = pre_lock_format {
         if current.generation != prepared.output_format.generation
@@ -989,8 +952,8 @@ fn handle_prepare_next<R: Runtime>(runtime: &CoordinatorRuntime<R>, prepared: Pr
     }
 }
 
-fn handle_cancel_prepared_next<R: Runtime>(
-    runtime: &CoordinatorRuntime<R>,
+fn handle_cancel_prepared_next(
+    runtime: &CoordinatorRuntime,
     expected_generation: crate::audio::playback::PreloadRequestGeneration,
 ) {
     let Ok(mut playback) = runtime.playback.lock() else {
@@ -1009,18 +972,15 @@ mod tests {
     };
     use std::sync::atomic::Ordering;
     use std::sync::RwLock;
-    use tauri::test::{mock_app, MockRuntime};
 
     struct Harness {
-        runtime: Arc<CoordinatorRuntime<MockRuntime>>,
+        runtime: Arc<CoordinatorRuntime>,
         tx: mpsc::Sender<PlaybackCommand>,
         handle: Option<JoinHandle<()>>,
     }
 
     impl Harness {
         fn with_request_id(initial_request_id: u64) -> Self {
-            let app = mock_app();
-            let app_handle = app.handle().clone();
             let playback = Arc::new(Mutex::new(PlaybackController::default()));
             let cdg_state = Arc::new(Mutex::new(None));
             let latest_request_id = Arc::new(AtomicU64::new(initial_request_id));
@@ -1032,7 +992,7 @@ mod tests {
             let (tx, rx) = mpsc::channel();
             let output_format = Arc::new(RwLock::new(None));
             let runtime = Arc::new(CoordinatorRuntime {
-                app_handle,
+                event_sink: EventEmitter::noop(),
                 playback: Arc::clone(&playback),
                 cdg_state: Arc::clone(&cdg_state),
                 latest_request_id: Arc::clone(&latest_request_id),
@@ -1045,7 +1005,7 @@ mod tests {
             });
             let handle = spawn_coordinator(
                 CoordinatorRuntime {
-                    app_handle: runtime.app_handle.clone(),
+                    event_sink: runtime.event_sink.clone(),
                     playback: Arc::clone(&runtime.playback),
                     cdg_state: Arc::clone(&runtime.cdg_state),
                     latest_request_id: Arc::clone(&runtime.latest_request_id),

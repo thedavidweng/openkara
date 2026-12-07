@@ -221,7 +221,8 @@ fn fetch_lyrics_on_thread(
         | LyricsAcquisitionResult::Absent {
             cache_negative: true,
         }) => {
-            let publication = remote::PublishChanges::new(state, app_handle);
+            let publication =
+                remote::PublishChanges::new(state, crate::app_runtime::event_emitter(app_handle));
             let applied = publication.apply(remote::Change::new(
                 remote::ChangeScope::Songs(vec![song_id.to_owned()]),
                 move |connection: &Connection, _library: &LibraryRoot| {
@@ -264,7 +265,8 @@ fn set_lyrics_offset_on_thread(
     song_id: &str,
     ms: i64,
 ) -> CommandResult<()> {
-    let publication = remote::PublishChanges::new(state, app_handle);
+    let publication =
+        remote::PublishChanges::new(state, crate::app_runtime::event_emitter(app_handle));
     let applied = publication.apply(remote::Change::new(
         remote::ChangeScope::Songs(vec![song_id.to_owned()]),
         |connection: &Connection, _library: &LibraryRoot| {
@@ -364,7 +366,8 @@ fn save_manual_lyrics_on_thread(
     text: String,
 ) -> CommandResult<LyricsPayload> {
     let publish_song_id = song_id.to_owned();
-    let publication = remote::PublishChanges::new(state, app_handle);
+    let publication =
+        remote::PublishChanges::new(state, crate::app_runtime::event_emitter(app_handle));
     let applied = publication.apply(remote::Change::new(
         remote::ChangeScope::Songs(vec![song_id.to_owned()]),
         |connection: &Connection, _library: &LibraryRoot| {
@@ -462,7 +465,8 @@ fn import_lyrics_files_on_thread(
     app_handle: &AppHandle,
     paths: Vec<String>,
 ) -> CommandResult<ImportLyricsResult> {
-    let publication = remote::PublishChanges::new(state, app_handle);
+    let publication =
+        remote::PublishChanges::new(state, crate::app_runtime::event_emitter(app_handle));
     let applied = publication.apply(remote::Change::new(
         remote::ChangeScope::WholeRepository,
         |connection: &Connection, _library: &LibraryRoot| {
@@ -588,7 +592,8 @@ fn extract_embedded_lyrics_on_thread(
     song_id: &str,
 ) -> CommandResult<LyricsPayload> {
     let publish_song_id = song_id.to_owned();
-    let publication = remote::PublishChanges::new(state, app_handle);
+    let publication =
+        remote::PublishChanges::new(state, crate::app_runtime::event_emitter(app_handle));
     let applied = publication.apply(remote::Change::new(
         remote::ChangeScope::Songs(vec![song_id.to_owned()]),
         |connection: &Connection, library_root: &LibraryRoot| {
@@ -692,7 +697,8 @@ fn fetch_lyrics_online_on_thread(
     );
     let song_id_owned = song_id.to_owned();
 
-    let publication = remote::PublishChanges::new(state, app_handle);
+    let publication =
+        remote::PublishChanges::new(state, crate::app_runtime::event_emitter(app_handle));
     let applied = publication.apply(remote::Change::new(
         remote::ChangeScope::Songs(vec![song_id_owned.clone()]),
         move |connection: &Connection, _library: &LibraryRoot| {

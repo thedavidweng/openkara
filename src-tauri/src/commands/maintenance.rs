@@ -22,7 +22,8 @@ pub fn delete_all_stems(
     let freed_bytes = cache::stems::estimate_stems_disk_usage(&library_root)
         .map_err(|e| internal_error(format!("failed to estimate stems disk usage: {e}")))?;
 
-    let publication = remote::PublishChanges::new(&state, &app_handle);
+    let publication =
+        remote::PublishChanges::new(&state, crate::app_runtime::event_emitter(&app_handle));
     let applied = publication.apply(remote::Change::new(
         remote::ChangeScope::WholeRepository,
         |connection: &rusqlite::Connection, library: &crate::library_root::LibraryRoot| {
@@ -64,7 +65,8 @@ pub fn downgrade_all_to_two_stem(
     state: State<'_, AppState>,
     app_handle: AppHandle,
 ) -> CommandResult<DowngradeResult> {
-    let publication = remote::PublishChanges::new(&state, &app_handle);
+    let publication =
+        remote::PublishChanges::new(&state, crate::app_runtime::event_emitter(&app_handle));
     let applied = publication.apply(remote::Change::new(
         remote::ChangeScope::WholeRepository,
         |connection: &rusqlite::Connection, library: &crate::library_root::LibraryRoot| {
@@ -110,7 +112,8 @@ pub fn delete_all_cached_lyrics(
     state: State<'_, AppState>,
     app_handle: AppHandle,
 ) -> CommandResult<usize> {
-    let publication = remote::PublishChanges::new(&state, &app_handle);
+    let publication =
+        remote::PublishChanges::new(&state, crate::app_runtime::event_emitter(&app_handle));
     let applied = publication.apply(remote::Change::new(
         remote::ChangeScope::WholeRepository,
         |connection: &rusqlite::Connection, _library: &crate::library_root::LibraryRoot| {

@@ -1,12 +1,10 @@
 import { useEffect } from "react";
 import { useTranslation } from "react-i18next";
-import { listen, type UnlistenFn } from "@tauri-apps/api/event";
-import { audioDir } from "@tauri-apps/api/path";
-import { confirm, open } from "@tauri-apps/plugin-dialog";
+import { getDefaultPlatform, type PlatformDialogs } from "@/platform";
 import i18next from "@/lib/i18n";
 import { copyDebugInfo } from "@/lib/debug-info";
 import { notifyError } from "@/lib/errors";
-import { tauriBackend, useBackend } from "@/lib/backend";
+import { defaultBackend, useBackend } from "@/lib/backend";
 import { getShortcutPlatform } from "@/lib/app-shortcuts";
 import { useLibraryStore } from "@/stores/library-store";
 import { useLayoutStore } from "@/stores/layout-store";
@@ -28,9 +26,9 @@ export interface ExpandedImportPaths {
 
 interface PromptImportFilesDependencies {
   importFiles: (paths: string[]) => Promise<void>;
-  openDialog?: typeof open;
-  getDefaultAudioDir?: typeof audioDir;
-  confirmImport?: typeof confirm;
+  openDialog?: PlatformDialogs["open"];
+  getDefaultAudioDir?: PlatformDialogs["getAudioDir"];
+  confirmImport?: PlatformDialogs["confirm"];
   expandImportPaths?: (paths: string[]) => Promise<ExpandedImportPaths>;
   pickImportPaths?: (defaultPath?: string) => Promise<string[]>;
 }
@@ -84,23 +82,31 @@ function countImportableSongs(paths: string[]): number {
 
 export async function promptImportFiles({
   importFiles,
-  openDialog = open,
-  getDefaultAudioDir = audioDir,
-  confirmImport = confirm,
-  expandImportPaths = tauriBackend.library.expandImportPaths,
-  pickImportPaths = tauriBackend.library.pickImportPaths,
+  openDialog,
+  getDefaultAudioDir,
+  confirmImport,
+  expandImportPaths = defaultBackend.library.expandImportPaths,
+  pickImportPaths = defaultBackend.library.pickImportPaths,
 }: PromptImportFilesDependencies): Promise<void> {
   try {
+    const platformDialogs = getDefaultPlatform().dialogs;
+    const openPicker = openDialog ?? platformDialogs?.open;
+    const getAudioDir = getDefaultAudioDir ?? platformDialogs?.getAudioDir;
+    const confirmImportFn = confirmImport ?? platformDialogs?.confirm;
+    if (!openPicker || !getAudioDir || !confirmImportFn) {
+      throw new Error("native file dialogs are unavailable");
+    }
+
     let defaultPath: string | undefined;
 
     try {
-      defaultPath = await getDefaultAudioDir();
+      defaultPath = (await getAudioDir()) ?? undefined;
     } catch {}
     const selectedPaths =
       getShortcutPlatform() === "mac"
         ? await pickImportPaths(defaultPath)
         : await (async () => {
-            const selected = await openDialog({
+            const selected = await openPicker({
               multiple: true,
               defaultPath,
               filters: [
@@ -128,7 +134,7 @@ export async function promptImportFiles({
       return;
     }
 
-    const confirmed = await confirmImport(
+    const confirmed = await confirmImportFn(
       formatImportConfirmMessage(songCount),
       {
         title: i18next.t("library.importPrompt.confirmTitle"),
@@ -205,27 +211,29 @@ export function useAppMenuRuntime(enabled: boolean): void {
       return;
     }
 
-    let unlisten: UnlistenFn | undefined;
+    let unlisten: (() => void) | undefined;
     let cancelled = false;
 
-    listen<AppMenuAction>(APP_MENU_ACTION_EVENT, (event) => {
-      void handleAppMenuAction(event.payload, {
-        toggleSettings,
-        importFromDialog: () =>
-          promptImportFiles({
-            importFiles,
-            expandImportPaths: backend.library.expandImportPaths,
-            pickImportPaths: backend.library.pickImportPaths,
-          }),
-        toggleSidebar,
+    getDefaultPlatform()
+      .windowEvents.listen<AppMenuAction>(APP_MENU_ACTION_EVENT, (action) => {
+        void handleAppMenuAction(action, {
+          toggleSettings,
+          importFromDialog: () =>
+            promptImportFiles({
+              importFiles,
+              expandImportPaths: backend.library.expandImportPaths,
+              pickImportPaths: backend.library.pickImportPaths,
+            }),
+          toggleSidebar,
+        });
+      })
+      .then((dispose) => {
+        if (cancelled) {
+          dispose();
+        } else {
+          unlisten = dispose;
+        }
       });
-    }).then((dispose) => {
-      if (cancelled) {
-        dispose();
-      } else {
-        unlisten = dispose;
-      }
-    });
 
     return () => {
       cancelled = true;

@@ -11,6 +11,11 @@ import {
   test,
   vi,
 } from "vite-plus/test";
+import { PlatformProvider } from "@/platform";
+import {
+  createTestPlatform,
+  createTestPlatformWindow,
+} from "@/test-utils/platform";
 import { FullscreenControls } from "./FullscreenControls";
 
 const {
@@ -74,10 +79,6 @@ vi.mock("./PeakMeter", () => ({
   PeakMeter: () => <div>Peak meter</div>,
 }));
 
-vi.mock("@/lib/fullscreen-player", () => ({
-  closeFullscreenPlayer: mockCloseFullscreenPlayer,
-}));
-
 vi.mock("@/lib/local-audience-romanize", () => ({
   emitLocalAudienceRomanizeSetRequest: mockEmitLocalAudienceRomanizeSetRequest,
 }));
@@ -98,9 +99,23 @@ vi.mock("react-i18next", () => ({
   useTranslation: () => ({ t: mockT }),
 }));
 
+const platform = createTestPlatform({
+  window: createTestPlatformWindow({
+    closeFullscreenPlayer: mockCloseFullscreenPlayer,
+  }),
+});
+
+function FullscreenControlsWithPlatform() {
+  return (
+    <PlatformProvider platform={platform}>
+      <FullscreenControls />
+    </PlatformProvider>
+  );
+}
+
 describe("FullscreenControls", () => {
   test("renders the playback bar with controls", () => {
-    const markup = renderToStaticMarkup(<FullscreenControls />);
+    const markup = renderToStaticMarkup(<FullscreenControlsWithPlatform />);
 
     expect(markup).toContain("Play controls");
     expect(markup).toContain("Seek bar");
@@ -150,7 +165,7 @@ describe("FullscreenControls keyboard shortcuts", () => {
 
   test("Escape closes the fullscreen player", async () => {
     await act(async () => {
-      root.render(<FullscreenControls />);
+      root.render(<FullscreenControlsWithPlatform />);
     });
     dispatchKeyDown("Escape", "Escape");
     expect(mockCloseFullscreenPlayer).toHaveBeenCalledTimes(1);
@@ -163,7 +178,7 @@ describe("FullscreenControls keyboard shortcuts", () => {
       volume: 0.5,
     };
     await act(async () => {
-      root.render(<FullscreenControls />);
+      root.render(<FullscreenControlsWithPlatform />);
     });
     dispatchKeyDown("Space");
     expect(mockPlayerStore.pause).toHaveBeenCalledTimes(1);
@@ -177,7 +192,7 @@ describe("FullscreenControls keyboard shortcuts", () => {
       volume: 0.5,
     };
     await act(async () => {
-      root.render(<FullscreenControls />);
+      root.render(<FullscreenControlsWithPlatform />);
     });
     dispatchKeyDown("Space");
     expect(mockPlayerStore.resume).toHaveBeenCalledTimes(1);
@@ -187,7 +202,7 @@ describe("FullscreenControls keyboard shortcuts", () => {
   test("Space does nothing without a song", async () => {
     mockPlayerStore.snapshot = null;
     await act(async () => {
-      root.render(<FullscreenControls />);
+      root.render(<FullscreenControlsWithPlatform />);
     });
     dispatchKeyDown("Space");
     expect(mockPlayerStore.pause).not.toHaveBeenCalled();
@@ -196,7 +211,7 @@ describe("FullscreenControls keyboard shortcuts", () => {
 
   test("ArrowLeft seeks backward 5 seconds", async () => {
     await act(async () => {
-      root.render(<FullscreenControls />);
+      root.render(<FullscreenControlsWithPlatform />);
     });
     dispatchKeyDown("ArrowLeft");
     expect(mockPlayerStore.seek).toHaveBeenCalledWith(5000);
@@ -204,7 +219,7 @@ describe("FullscreenControls keyboard shortcuts", () => {
 
   test("ArrowRight seeks forward 5 seconds", async () => {
     await act(async () => {
-      root.render(<FullscreenControls />);
+      root.render(<FullscreenControlsWithPlatform />);
     });
     dispatchKeyDown("ArrowRight");
     expect(mockPlayerStore.seek).toHaveBeenCalledWith(15000);
@@ -212,7 +227,7 @@ describe("FullscreenControls keyboard shortcuts", () => {
 
   test("ArrowUp increases volume by 0.05", async () => {
     await act(async () => {
-      root.render(<FullscreenControls />);
+      root.render(<FullscreenControlsWithPlatform />);
     });
     dispatchKeyDown("ArrowUp");
     expect(mockPlayerStore.setVolume).toHaveBeenCalledWith(0.55);
@@ -220,7 +235,7 @@ describe("FullscreenControls keyboard shortcuts", () => {
 
   test("ArrowDown decreases volume by 0.05", async () => {
     await act(async () => {
-      root.render(<FullscreenControls />);
+      root.render(<FullscreenControlsWithPlatform />);
     });
     dispatchKeyDown("ArrowDown");
     expect(mockPlayerStore.setVolume).toHaveBeenCalledWith(0.45);
@@ -259,7 +274,7 @@ describe("FullscreenControls Romanize button", () => {
   test("reflects the authoritative selected state", async () => {
     mockLyricsStore.showRomanized = true;
     await act(async () => {
-      root.render(<FullscreenControls />);
+      root.render(<FullscreenControlsWithPlatform />);
     });
 
     const button = getRomanizeButton();
@@ -270,7 +285,7 @@ describe("FullscreenControls Romanize button", () => {
   test("reflects the authoritative loading state with a spinner and disabled attribute", async () => {
     mockLyricsStore.isRomanizing = true;
     await act(async () => {
-      root.render(<FullscreenControls />);
+      root.render(<FullscreenControlsWithPlatform />);
     });
 
     const button = getRomanizeButton();
@@ -282,7 +297,7 @@ describe("FullscreenControls Romanize button", () => {
     mockLyricsStore.lines = [];
     mockLyricsStore.songId = null;
     await act(async () => {
-      root.render(<FullscreenControls />);
+      root.render(<FullscreenControlsWithPlatform />);
     });
 
     expect(getRomanizeButton().disabled).toBe(true);
@@ -291,7 +306,7 @@ describe("FullscreenControls Romanize button", () => {
   test("clicking sends the explicit desired boolean to the main window", async () => {
     mockLyricsStore.showRomanized = false;
     await act(async () => {
-      root.render(<FullscreenControls />);
+      root.render(<FullscreenControlsWithPlatform />);
     });
 
     await act(async () => {
@@ -307,7 +322,7 @@ describe("FullscreenControls Romanize button", () => {
   test("clicking immediately updates the fullscreen projection", async () => {
     mockLyricsStore.showRomanized = false;
     await act(async () => {
-      root.render(<FullscreenControls />);
+      root.render(<FullscreenControlsWithPlatform />);
     });
 
     await act(async () => {
@@ -351,7 +366,7 @@ describe("FullscreenControls auto-hide", () => {
 
   test("hides once the pointer has been still for the idle window, and wakes on movement", () => {
     act(() => {
-      root.render(<FullscreenControls />);
+      root.render(<FullscreenControlsWithPlatform />);
     });
 
     const footer = getFooter();
@@ -379,7 +394,7 @@ describe("FullscreenControls auto-hide", () => {
 
   test("keeps the controls up while the pointer rests on them", () => {
     act(() => {
-      root.render(<FullscreenControls />);
+      root.render(<FullscreenControlsWithPlatform />);
     });
 
     const footer = getFooter();
@@ -411,7 +426,7 @@ describe("FullscreenControls auto-hide", () => {
     };
 
     act(() => {
-      root.render(<FullscreenControls />);
+      root.render(<FullscreenControlsWithPlatform />);
     });
 
     act(() => {
@@ -456,7 +471,7 @@ describe("FullscreenControls alignment button", () => {
 
   test("toggles lyrics alignment when lyrics are available", async () => {
     await act(async () => {
-      root.render(<FullscreenControls />);
+      root.render(<FullscreenControlsWithPlatform />);
     });
 
     await act(async () => {
@@ -471,7 +486,7 @@ describe("FullscreenControls alignment button", () => {
     mockLyricsStore.songId = null;
 
     await act(async () => {
-      root.render(<FullscreenControls />);
+      root.render(<FullscreenControlsWithPlatform />);
     });
 
     expect(getAlignmentButton().disabled).toBe(true);

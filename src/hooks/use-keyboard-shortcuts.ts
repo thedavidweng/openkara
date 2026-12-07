@@ -8,11 +8,7 @@ import { useSettingsStore } from "@/stores/settings-store";
 import { promptImportFiles } from "@/runtime/menu-runtime";
 import { songCanBeSeparated } from "@/lib/song-media";
 import { useBackend } from "@/lib/backend";
-import {
-  closeFullscreenPlayer,
-  openFullscreenPlayer,
-} from "@/lib/fullscreen-player";
-import { WebviewWindow } from "@tauri-apps/api/webviewWindow";
+import { getDefaultPlatform } from "@/platform";
 import {
   APP_SHORTCUTS,
   isEditableShortcutTarget,
@@ -214,12 +210,14 @@ export function useKeyboardShortcuts(enabled = true): void {
       const toggleFullscreen = () => {
         void (async () => {
           try {
-            const existing =
-              await WebviewWindow.getByLabel("fullscreen-player");
-            if (existing) {
-              await closeFullscreenPlayer();
+            const platformWindow = getDefaultPlatform().window;
+            if (!platformWindow) {
+              return;
+            }
+            if (await platformWindow.hasFullscreenPlayerWindow()) {
+              await platformWindow.closeFullscreenPlayer();
             } else {
-              await openFullscreenPlayer();
+              await platformWindow.openFullscreenPlayer();
             }
           } catch (err) {
             console.error("Failed to toggle fullscreen:", err);

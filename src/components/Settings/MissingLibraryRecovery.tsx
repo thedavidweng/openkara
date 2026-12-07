@@ -1,6 +1,5 @@
 import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { open } from "@tauri-apps/plugin-dialog";
 import {
   type LucideIcon,
   FolderSearch,
@@ -11,6 +10,7 @@ import {
 } from "lucide-react";
 import { getErrorMessage } from "@/lib/errors";
 import { useBackend } from "@/lib/backend";
+import { usePlatform } from "@/platform";
 import { createLibrarySession } from "@/lib/library-session";
 import type { LibraryRegistrySnapshot } from "@/types/ipc";
 
@@ -63,6 +63,7 @@ export function MissingLibraryRecovery({
   onResolved,
 }: MissingLibraryRecoveryProps) {
   const backend = useBackend();
+  const { dialogs } = usePlatform();
   const { t } = useTranslation();
   const librarySession = useMemo(
     () => createLibrarySession({ backend }),
@@ -93,7 +94,7 @@ export function MissingLibraryRecovery({
   };
 
   const pickDirectory = async (title: string) => {
-    const selected = await open({ directory: true, title });
+    const selected = await dialogs?.open({ directory: true, title });
     return typeof selected === "string" ? selected : (selected?.[0] ?? null);
   };
 

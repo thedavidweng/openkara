@@ -15,7 +15,7 @@ import { songCanBeSeparated } from "@/lib/song-media";
 import { batchSeparationInProgress } from "@/lib/task-progress";
 import { useBackend } from "@/lib/backend";
 import { notifyError } from "@/lib/errors";
-import { showNativeContextMenu } from "@/lib/native-context-menu";
+import { usePlatform } from "@/platform";
 import {
   createSongCommands,
   type SongCommandContext,
@@ -42,6 +42,7 @@ export function SongListItem({
   previewMode = false,
 }: SongListItemProps) {
   const backend = useBackend();
+  const contextMenu = usePlatform().contextMenu;
   const { t } = useTranslation();
   const isSelected = useLibraryStore((s) => s.selectedSongIds.has(song.hash));
   const selectSong = useLibraryStore((s) => s.selectSong);
@@ -227,11 +228,10 @@ export function SongListItem({
         orderedHashes,
       );
     }
-    void showNativeContextMenu(
-      songCommands.buildMenu(commandContext),
-      clientX,
-      clientY,
-    );
+    void contextMenu?.show(songCommands.buildMenu(commandContext), {
+      x: clientX,
+      y: clientY,
+    });
   };
 
   const handleContextMenu = (event: React.MouseEvent<HTMLButtonElement>) => {

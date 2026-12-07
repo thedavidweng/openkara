@@ -10,6 +10,7 @@ use super::{
     request::PlaybackRequest,
     streaming::playback_position_for_reconnect,
 };
+use crate::app_events::EventEmitter;
 use crate::{
     audio::{
         coordinator::{PlaybackCommand, ReadyTrack},
@@ -18,11 +19,11 @@ use crate::{
         remote_source::FetchEvent,
         streaming::{self, KeepParked, StreamMetadata, StreamingTrack},
     },
-    catalog::{streaming_preview_queue_id, ImportRefusalReason, StreamingPreviewOutcome},
-    commands::{
-        catalog::resolve_streaming_preview,
-        error::{CommandError, ErrorCode, FallbackAction},
+    catalog::{
+        streaming_preview_queue_id, ImportRefusalReason, PluginStreamingSource,
+        StreamingPreviewOutcome, StreamingSource,
     },
+    commands::error::{CommandError, ErrorCode, FallbackAction},
     remote::content::probe_remote_source,
     services::playback::PlaybackErrorEvent,
     source_host::{Cancellation, SourceHost, WorkKind, WorkLease},
@@ -34,7 +35,6 @@ use std::{
     sync::{mpsc, Arc},
     time::Duration,
 };
-use tauri::{AppHandle, Emitter, Manager, Runtime};
 
 #[path = "preview_multitrack.rs"]
 mod multitrack;
@@ -47,35 +47,37 @@ const PREVIEW_CACHE_DIR: &str = "preview-cache";
 /// Longest wait for the startup buffer before decoding starts anyway.
 const STARTUP_BUFFER_TIMEOUT: Duration = Duration::from_secs(20);
 
-struct PreviewContext<R: Runtime = tauri::Wry> {
+struct PreviewContext {
     state: AppState,
-    app_handle: AppHandle<R>,
+    events: EventEmitter,
     request: PlaybackRequest,
     song_id: String,
     source_id: String,
     host: SourceHost,
     work: Arc<WorkLease>,
     cancellation: Cancellation,
+    preview_source: PluginStreamingSource,
     remote_track_id: String,
 }
 
-impl<R: Runtime> Clone for PreviewContext<R> {
+impl Clone for PreviewContext {
     fn clone(&self) -> Self {
         Self {
             state: self.state.clone(),
-            app_handle: self.app_handle.clone(),
+            events: self.events.clone(),
             request: self.request.clone(),
             song_id: self.song_id.clone(),
             source_id: self.source_id.clone(),
             host: self.host.clone(),
             work: self.work.clone(),
             cancellation: self.cancellation.clone(),
+            preview_source: self.preview_source.clone(),
             remote_track_id: self.remote_track_id.clone(),
         }
     }
 }
 
-impl<R: Runtime> PreviewContext<R> {
+impl PreviewContext {
     fn is_active(&self) -> bool {
         self.request.guard().is_current() && !self.cancellation.is_cancelled()
     }
@@ -117,7 +119,7 @@ impl<R: Runtime> PreviewContext<R> {
     /// Failure after playback began: `FailLoad` only applies while loading,
     /// so tell the frontend directly.
     fn report_stream_failure(&self, message: String) {
-        let _ = self.app_handle.emit(
+        self.events.emit(
             PLAYBACK_ERROR_EVENT,
             PlaybackErrorEvent {
                 song_id: self.song_id.clone(),
@@ -135,20 +137,22 @@ impl<R: Runtime> PreviewContext<R> {
 /// Begin a source-bound preview without creating a library song.
 pub(crate) fn start(
     state: &AppState,
-    app_handle: &AppHandle,
+    events: &EventEmitter,
+    host: SourceHost,
+    preview_source: PluginStreamingSource,
     source_id: &str,
     remote_track_id: &str,
 ) -> Result<PlaybackStateSnapshot, PlaybackError> {
-    let host = app_handle.state::<SourceHost>().inner().clone();
     let work = Arc::new(
         host.acquire_work(source_id, WorkKind::Preview)
             .map_err(|error| PlaybackError::Internal(error.message))?,
     );
     let cancellation = work.cancellation();
+    let preview_source = preview_source.with_cancellation(cancellation.clone());
     let request = PlaybackRequest::begin(&state.playback)?;
     let ctx = PreviewContext {
         state: state.clone(),
-        app_handle: app_handle.clone(),
+        events: events.clone(),
         request,
         song_id: streaming_preview_queue_id(source_id, remote_track_id),
         remote_track_id: remote_track_id.to_owned(),
@@ -156,6 +160,7 @@ pub(crate) fn start(
         host,
         work,
         cancellation,
+        preview_source,
     };
 
     let (reply_tx, reply_rx) = tokio::sync::oneshot::channel();
@@ -181,7 +186,7 @@ pub(crate) fn start(
     Ok(snapshot)
 }
 
-fn run<R: Runtime>(ctx: &PreviewContext<R>) -> Result<(), PlaybackError> {
+fn run(ctx: &PreviewContext) -> Result<(), PlaybackError> {
     if !ctx.is_active() {
         return Ok(());
     }
@@ -242,7 +247,7 @@ fn run<R: Runtime>(ctx: &PreviewContext<R>) -> Result<(), PlaybackError> {
     Ok(())
 }
 
-fn supervise_preview<R: Runtime>(ctx: PreviewContext<R>) -> std::thread::JoinHandle<()> {
+fn supervise_preview(ctx: PreviewContext) -> std::thread::JoinHandle<()> {
     std::thread::spawn(move || loop {
         let (snapshot, reached_eof) = match ctx.state.playback.playback.lock() {
             Ok(mut playback) => (playback.snapshot(), playback.current_track_reached_eof()),
@@ -278,26 +283,18 @@ fn supervise_preview<R: Runtime>(ctx: PreviewContext<R>) -> std::thread::JoinHan
 }
 
 /// The current audio URL and container extension for the context's track.
-fn resolve_url<R: Runtime>(
-    ctx: &PreviewContext<R>,
-) -> Result<(PreviewMedia, String), PlaybackError> {
+fn resolve_url(ctx: &PreviewContext) -> Result<(PreviewMedia, String), PlaybackError> {
     stream_media(ctx, resolve_outcome(ctx)?)
 }
 
-fn resolve_outcome<R: Runtime>(
-    ctx: &PreviewContext<R>,
-) -> Result<StreamingPreviewOutcome, PlaybackError> {
-    resolve_streaming_preview(
-        &ctx.app_handle,
-        &ctx.source_id,
-        &ctx.remote_track_id,
-        ctx.cancellation.clone(),
-    )
-    .map_err(|error| PlaybackError::Internal(error.message))
+fn resolve_outcome(ctx: &PreviewContext) -> Result<StreamingPreviewOutcome, PlaybackError> {
+    ctx.preview_source
+        .preview(&ctx.remote_track_id)
+        .map_err(|error| PlaybackError::Internal(CommandError::from(error).message))
 }
 
-fn stream_media<R: Runtime>(
-    ctx: &PreviewContext<R>,
+fn stream_media(
+    ctx: &PreviewContext,
     outcome: StreamingPreviewOutcome,
 ) -> Result<(PreviewMedia, String), PlaybackError> {
     match outcome {
@@ -452,8 +449,8 @@ fn open_pipeline(
 /// Watches one preview's fetch thread. The first URL expiry or run of
 /// failures re-resolves the URL once and swaps the source in at the current
 /// position; any later problem is reported and ends the listener.
-fn spawn_fetch_listener<R: Runtime>(
-    ctx: PreviewContext<R>,
+fn spawn_fetch_listener(
+    ctx: PreviewContext,
     cache: Arc<ChunkedCache>,
     fetch_event_rx: mpsc::Receiver<FetchEvent>,
     mut refreshed: bool,
@@ -508,8 +505,8 @@ fn spawn_fetch_listener<R: Runtime>(
 
 /// Re-resolve the URL and replace the playing source. `None` means the
 /// request was superseded or the track is no longer the active one.
-fn swap_source<R: Runtime>(
-    ctx: &PreviewContext<R>,
+fn swap_source(
+    ctx: &PreviewContext,
     cache: &Arc<ChunkedCache>,
 ) -> Result<Option<mpsc::Receiver<FetchEvent>>, PlaybackError> {
     let position_ms = {

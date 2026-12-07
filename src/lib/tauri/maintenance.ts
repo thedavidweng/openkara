@@ -1,11 +1,10 @@
-import type { MaintenanceBackend } from "@/lib/backend/types";
+import type { MaintenanceBackend, InvokeCommand } from "@/lib/backend/types";
 import type {
   DeleteStemsResult,
   DowngradeResult,
   ExtractEmbeddedCoverArtResult,
   SeparationStatusSnapshot,
 } from "@/types/ipc";
-import type { InvokeCommand } from "./invoke";
 
 export function createMaintenanceCommands(
   invoke: InvokeCommand,

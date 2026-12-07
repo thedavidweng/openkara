@@ -46,7 +46,7 @@ pub use registry::{
     list_online_sources, require_enabled, set_online_source_enabled, OnlineSourceKind,
     OnlineSourceSnapshot, UnknownOnlineSource,
 };
-pub use reveal::{get_reveal_targets, reveal_path};
+pub use reveal::{get_reveal_targets, validate_reveal_path};
 #[cfg(feature = "streaming-sources")]
 pub use streaming::{
     FakeResolveSpec, FakeStreamingSource, FakeTrackSpec, GatedStreamingSource, NoResolveProgress,

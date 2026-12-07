@@ -1,3 +1,4 @@
+use crate::app_events::EventEmitter;
 use crate::config::RegisteredLibrary;
 use crate::library_root::LibraryRoot;
 use crate::remote::control_db::{
@@ -18,7 +19,6 @@ use std::path::{Path, PathBuf};
 use std::sync::{mpsc, Mutex};
 use std::thread::JoinHandle;
 use std::time::Duration;
-use tauri::{AppHandle, Manager, Runtime};
 
 const DURABLE_OPERATION_POLL_INTERVAL: Duration = Duration::from_secs(30);
 
@@ -42,13 +42,12 @@ pub struct StartupReport {
 /// Call once from app bootstrap, after `RemoteState` exists and before any
 /// caller may reach the control plane. Errors are logged rather than returned:
 /// startup recovery must never abort app start. The executor polls in the
-/// background until the managed [`DurableOperationExecutor`] is told to stop;
-/// the run loop's exit handler does that via
-/// [`shutdown_durable_operation_executor`].
-pub(crate) fn prepare_control_plane<R: Runtime>(
+/// background until the returned [`DurableOperationExecutor`] is told to stop;
+/// the outer shell owns that shutdown.
+pub(crate) fn prepare_control_plane(
     state: &AppState,
-    app_handle: &AppHandle<R>,
-) -> StartupReport {
+    events: &EventEmitter,
+) -> (StartupReport, DurableOperationExecutor) {
     let app_data_dir = &state.shell.app_data_dir;
     let libraries = registered_libraries(app_data_dir);
     let digest_resolver = working_copy_digest_resolver(libraries.clone());
@@ -62,10 +61,9 @@ pub(crate) fn prepare_control_plane<R: Runtime>(
         &clock,
     );
 
-    let executor = spawn_durable_operation_executor(state.clone(), app_handle.clone());
-    app_handle.manage(executor);
+    let executor = spawn_durable_operation_executor(state.clone(), events.clone());
 
-    report
+    (report, executor)
 }
 
 /// Recover the Remote Repository control plane with its seams injected.
@@ -391,7 +389,7 @@ pub(crate) struct DurableOperationExecutor {
 }
 
 impl DurableOperationExecutor {
-    fn shutdown(&self) {
+    pub(crate) fn shutdown(&self) {
         let _ = self.stop.try_send(());
         let thread = self.thread.lock().ok().and_then(|mut slot| slot.take());
         if let Some(thread) = thread {
@@ -406,21 +404,13 @@ impl Drop for DurableOperationExecutor {
     }
 }
 
-/// Stop the durable operation executor and wait for it to finish. Called by
-/// the run loop's exit handler; a no-op when the executor was never started.
-pub(crate) fn shutdown_durable_operation_executor<R: Runtime>(app_handle: &AppHandle<R>) {
-    if let Some(executor) = app_handle.try_state::<DurableOperationExecutor>() {
-        executor.shutdown();
-    }
-}
-
-fn spawn_durable_operation_executor<R: Runtime>(
+fn spawn_durable_operation_executor(
     state: AppState,
-    app_handle: AppHandle<R>,
+    events: EventEmitter,
 ) -> DurableOperationExecutor {
     let (stop, stop_rx) = mpsc::sync_channel(1);
     let thread = std::thread::spawn(move || {
-        let publish_changes = crate::remote::PublishChanges::new(&state, &app_handle);
+        let publish_changes = crate::remote::PublishChanges::new(&state, events);
         run_durable_operation_executor(&stop_rx, DURABLE_OPERATION_POLL_INTERVAL, || {
             if let Err(error) = publish_changes.recover_pending() {
                 tracing::warn!("durable operation executor pass failed: {:?}", error);
@@ -905,9 +895,8 @@ mod tests {
 
     #[test]
     fn a_spawned_executor_joins_on_shutdown() {
-        let app = tauri::test::mock_app();
         let executor =
-            spawn_durable_operation_executor(AppState::test_fixture(), app.handle().clone());
+            spawn_durable_operation_executor(AppState::test_fixture(), EventEmitter::noop());
 
         executor.shutdown();
 

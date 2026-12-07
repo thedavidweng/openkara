@@ -11,8 +11,10 @@ import {
   vi,
 } from "vite-plus/test";
 import { createMockBackend } from "@/lib/backend/mock-backend";
+import { PlatformProvider } from "@/platform";
+import { createTestPlatform } from "@/test-utils/platform";
 
-const mockOpen = vi.hoisted(() => vi.fn());
+const mockOpen = vi.fn();
 const mockCreateLocalLibrary = vi.hoisted(() => vi.fn());
 const mockRunRemoteLibraryRegistrationFlow = vi.hoisted(() => vi.fn());
 const mockSetLanguage = vi.hoisted(() => vi.fn());
@@ -36,10 +38,6 @@ vi.mock("react-i18next", () => ({
   }),
 }));
 
-vi.mock("@tauri-apps/plugin-dialog", () => ({
-  open: mockOpen,
-}));
-
 vi.mock("@/lib/backend", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/backend")>()),
   useBackend: () => backend,
@@ -59,6 +57,25 @@ const backend = createMockBackend({
     remoteRepository: { cancelRemoteAuth: vi.fn() },
   },
 });
+
+const platform = createTestPlatform({
+  dialogs: {
+    open: mockOpen,
+    confirm: vi.fn(async () => true),
+    getAudioDir: vi.fn(async () => null),
+  },
+});
+
+function renderLibrarySetup(
+  root: ReturnType<typeof createRoot>,
+  onComplete = vi.fn(),
+) {
+  root.render(
+    <PlatformProvider platform={platform}>
+      <LibrarySetup onComplete={onComplete} />
+    </PlatformProvider>,
+  );
+}
 
 vi.mock("@/stores/settings-store", () => ({
   useSettingsStore: Object.assign(
@@ -125,7 +142,7 @@ describe("LibrarySetup destructive error surfaces", () => {
 
   async function advanceToLibraryStep(root: ReturnType<typeof createRoot>) {
     await act(async () => {
-      root.render(<LibrarySetup onComplete={vi.fn()} />);
+      renderLibrarySetup(root);
     });
 
     const english = Array.from(container.querySelectorAll("button")).find(
@@ -232,7 +249,7 @@ describe("LibrarySetup destructive error surfaces", () => {
     const root = createRoot(container);
 
     await act(async () => {
-      root.render(<LibrarySetup onComplete={onComplete} />);
+      renderLibrarySetup(root, onComplete);
     });
 
     const clickButtonContaining = async (text: string) => {
@@ -274,7 +291,7 @@ describe("LibrarySetup destructive error surfaces", () => {
     const root = createRoot(container);
 
     await act(async () => {
-      root.render(<LibrarySetup onComplete={onComplete} />);
+      renderLibrarySetup(root, onComplete);
     });
 
     const clickButtonContaining = async (text: string) => {
@@ -310,7 +327,7 @@ describe("LibrarySetup destructive error surfaces", () => {
     const root = createRoot(container);
 
     await act(async () => {
-      root.render(<LibrarySetup onComplete={onComplete} />);
+      renderLibrarySetup(root, onComplete);
     });
 
     const clickButtonContaining = async (text: string) => {

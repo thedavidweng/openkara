@@ -68,7 +68,7 @@ impl PreviewMedia {
                 source_id,
                 descriptor,
                 cancellation,
-            } => tauri::async_runtime::block_on(async {
+            } => crate::async_util::block_on_tokio(async {
                 tokio::select! {
                     result = host.open_media(source_id, descriptor, Some((start, end)), cancellation.clone()) => result.map(MediaResponse::Host).map_err(|error| MediaOpenError {
                         expired: error.code == "media_expired", message: error.message,
@@ -129,7 +129,7 @@ impl MediaResponse {
 
     pub(super) fn chunk(&mut self, alive: &Alive) -> Result<Option<Vec<u8>>, String> {
         match self {
-            Self::Host(response) => tauri::async_runtime::block_on(async {
+            Self::Host(response) => crate::async_util::block_on_tokio(async {
                 tokio::select! {
                     result = response.chunk() => result.map_err(|error| error.message),
                     _ = wait_stopped(alive) => Err("preview stopped".to_owned()),

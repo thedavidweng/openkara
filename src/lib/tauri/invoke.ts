@@ -1,9 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
+import type { InvokeCommand } from "@/lib/backend/types";
 
-export type InvokeCommand = <T>(
-  command: string,
-  args?: Record<string, unknown>,
-) => Promise<T>;
+export type { InvokeCommand };
 
 export const tauriInvoke: InvokeCommand = <T>(
   command: string,

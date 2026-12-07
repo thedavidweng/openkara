@@ -5,7 +5,9 @@ describe("audience plain-text paging listener cleanup when unmount races listen(
     const { default: src } =
       await import("./use-audience-plain-text-paging.ts?raw");
 
-    const listenIdx = src.indexOf("unlisten = await listen");
+    const listenIdx = src.indexOf(
+      "unlisten = await getDefaultPlatform().windowEvents.listen",
+    );
     const setupIdx = src.indexOf("void setup()");
     expect(listenIdx).toBeGreaterThan(-1);
     expect(setupIdx).toBeGreaterThan(listenIdx);

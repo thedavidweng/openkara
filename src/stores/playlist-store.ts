@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import { tauriBackend, type Backend, type Playlist } from "@/lib/backend";
+import { defaultBackend, type Backend, type Playlist } from "@/lib/backend";
 import type { PlaylistSong } from "@/lib/backend";
 
 interface PlaylistState {
@@ -25,7 +25,7 @@ interface PlaylistState {
   setActivePlaylist: (playlistId: string | null) => void;
 }
 
-export function createPlaylistStore(backend: Backend = tauriBackend) {
+export function createPlaylistStore(backend: Backend = defaultBackend) {
   const api = backend.playlist;
 
   return create<PlaylistState>((set, get) => ({

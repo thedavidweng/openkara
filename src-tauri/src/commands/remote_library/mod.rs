@@ -84,7 +84,9 @@ pub fn cancel_remote_auth(state: State<'_, AppState>, session_id: String) -> Com
 
 #[tauri::command]
 pub fn open_external_url(url: String) -> CommandResult<()> {
-    remote::open_external_url(url)
+    remote::open_external_url(url, |url| {
+        tauri_plugin_opener::open_url(url, None::<&str>).map_err(|error| error.to_string())
+    })
 }
 
 #[tauri::command]
@@ -178,7 +180,7 @@ pub fn mirror_local_library_to_remote(
     trace.in_scope(|| {
         remote::mirror_local_library_to_remote(
             &state,
-            &app_handle,
+            &crate::app_runtime::event_emitter(&app_handle),
             &local_library_id,
             &remote_library_id,
         )
@@ -209,7 +211,13 @@ pub fn publish_song_to_remote(
     song_id: String,
 ) -> CommandResult<UploadStatusSnapshot> {
     let trace = crate::logging::RequestTrace::start("publish_song_to_remote");
-    trace.in_scope(|| remote::publish_song_to_remote(&state, &app_handle, song_id))
+    trace.in_scope(|| {
+        remote::publish_song_to_remote(
+            &state,
+            &crate::app_runtime::event_emitter(&app_handle),
+            song_id,
+        )
+    })
 }
 
 #[tauri::command]
@@ -219,7 +227,13 @@ pub fn publish_songs_to_remote(
     song_ids: Vec<String>,
 ) -> CommandResult<Vec<UploadStatusSnapshot>> {
     let trace = crate::logging::RequestTrace::start("publish_songs_to_remote");
-    trace.in_scope(|| remote::publish_songs_to_remote(&state, &app_handle, song_ids))
+    trace.in_scope(|| {
+        remote::publish_songs_to_remote(
+            &state,
+            &crate::app_runtime::event_emitter(&app_handle),
+            song_ids,
+        )
+    })
 }
 
 #[tauri::command]

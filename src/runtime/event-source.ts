@@ -1,4 +1,4 @@
-import { listen } from "@tauri-apps/api/event";
+import { getDefaultPlatform } from "@/platform";
 import type {
   BatchSeparationProgress,
   CommandError,
@@ -72,13 +72,6 @@ export interface RuntimeEventSource {
   ): Promise<() => void>;
 }
 
-export const tauriRuntimeEventSource: RuntimeEventSource = {
-  listen: (event, handler) =>
-    listen<RuntimeEventMap[typeof event]>(event, (received) =>
-      handler(received.payload),
-    ),
-};
-
 export interface RuntimeEventSubscription {
   subscribe(): Promise<() => void>;
 }
@@ -86,7 +79,7 @@ export interface RuntimeEventSubscription {
 export function eventSubscription<K extends RuntimeEventName>(
   event: K,
   handler: RuntimeEventHandler<K>,
-  source: RuntimeEventSource = tauriRuntimeEventSource,
+  source: RuntimeEventSource = getDefaultPlatform().events,
 ): RuntimeEventSubscription {
   return {
     subscribe: () => source.listen(event, handler),

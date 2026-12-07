@@ -1,10 +1,9 @@
-import type { LibrarySetupBackend } from "@/lib/backend/types";
+import type { LibrarySetupBackend, InvokeCommand } from "@/lib/backend/types";
 import type {
   DeleteLibraryResult,
   LibraryRegistrySnapshot,
   RegisteredLibrary,
 } from "@/types/ipc";
-import type { InvokeCommand } from "./invoke";
 
 export function createLibrarySetupCommands(
   invoke: InvokeCommand,

@@ -1,6 +1,6 @@
-import { open } from "@tauri-apps/plugin-dialog";
 import { useEffect, useMemo, useRef, type ReactNode } from "react";
 import { useBackend } from "@/lib/backend";
+import { usePlatform } from "@/platform";
 import { createLibrarySession } from "@/lib/library-session";
 import {
   createSettingsController,
@@ -8,33 +8,31 @@ import {
 } from "@/lib/settings-controller";
 import { SettingsControllerContext } from "./SettingsController.context";
 
-async function selectSingleDirectory(
-  dialogTitle: string,
-): Promise<string | null> {
-  const selected = await open({ directory: true, title: dialogTitle });
-
-  if (!selected) {
-    return null;
-  }
-
-  return typeof selected === "string" ? selected : (selected[0] ?? null);
-}
-
 export function SettingsControllerProvider({
   children,
 }: {
   children: ReactNode;
 }) {
   const backend = useBackend();
+  const { dialogs } = usePlatform();
   const controller = useMemo(
     () =>
       createSettingsController({
         backend,
         createLibrarySession: (views) =>
           createLibrarySession({ backend, views }),
-        selectDirectory: selectSingleDirectory,
+        selectDirectory: async (dialogTitle) => {
+          const selected = await dialogs?.open({
+            directory: true,
+            title: dialogTitle,
+          });
+          if (!selected) return null;
+          return typeof selected === "string"
+            ? selected
+            : (selected[0] ?? null);
+        },
       }),
-    [backend],
+    [backend, dialogs],
   );
   const initializedRef = useRef<SettingsController | null>(null);
 

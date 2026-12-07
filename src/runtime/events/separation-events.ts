@@ -1,9 +1,9 @@
+import { getDefaultPlatform } from "@/platform";
 import { useEffect, useRef } from "react";
 import { useEventSubscriptions } from "@/hooks/use-event-subscription";
 import { useLibraryStore } from "@/stores/library-store";
 import { usePlayerStore } from "@/stores/player-store";
 import { notifyError, notifySuccess } from "@/lib/errors";
-import { notifyWhenUnfocused } from "@/lib/notifications";
 import { songDisplayTitle } from "@/lib/song-display";
 import i18next from "@/lib/i18n";
 import {
@@ -14,7 +14,6 @@ import {
 } from "@/runtime/event-reducers";
 import {
   eventSubscription,
-  tauriRuntimeEventSource,
   type RuntimeEventSource,
 } from "@/runtime/event-source";
 
@@ -30,7 +29,7 @@ function batchInProgress(): boolean {
 
 export function useSeparationEvents(
   enabled: boolean,
-  source: RuntimeEventSource = tauriRuntimeEventSource,
+  source: RuntimeEventSource = getDefaultPlatform().events,
 ) {
   const updateSeparationStatus = useLibraryStore(
     (state) => state.updateSeparationStatus,
@@ -64,7 +63,7 @@ export function useSeparationEvents(
           if (payload.status.cache_hit) {
             notifySuccess(i18next.t("library.usingCachedSeparation"));
           } else if (!batchInProgress()) {
-            void notifyWhenUnfocused(
+            void getDefaultPlatform().notifications?.notifyWhenUnfocused(
               i18next.t("notifications.separationComplete"),
               songTitleFor(payload.song_id),
             );
@@ -81,7 +80,7 @@ export function useSeparationEvents(
           updateSeparationStatus(separationErrorStatus(payload));
           notifyError(payload.error);
           if (!batchInProgress()) {
-            void notifyWhenUnfocused(
+            void getDefaultPlatform().notifications?.notifyWhenUnfocused(
               i18next.t("notifications.separationFailed"),
               songTitleFor(payload.song_id),
             );
@@ -105,7 +104,7 @@ export function useSeparationEvents(
 
 export function useBatchSeparationEvents(
   enabled: boolean,
-  source: RuntimeEventSource = tauriRuntimeEventSource,
+  source: RuntimeEventSource = getDefaultPlatform().events,
 ) {
   const updateBatchProgress = useLibraryStore(
     (state) => state.updateBatchProgress,
@@ -137,7 +136,7 @@ export function useBatchSeparationEvents(
         (progress) => {
           updateBatchProgress(progress);
           clearSchedulerRef.current.scheduleAfterTerminalProgress();
-          void notifyWhenUnfocused(
+          void getDefaultPlatform().notifications?.notifyWhenUnfocused(
             i18next.t("notifications.batchSeparationComplete"),
             i18next.t("notifications.batchSeparationSummary", {
               done: progress.completed,

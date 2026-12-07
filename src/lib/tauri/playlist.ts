@@ -1,10 +1,10 @@
+import type { InvokeCommand } from "@/lib/backend/types";
 import type {
   Playlist,
   PlaylistBackend,
   PlaylistSong,
   RotationState,
 } from "@/lib/backend/types";
-import type { InvokeCommand } from "./invoke";
 
 export function createPlaylistCommands(invoke: InvokeCommand): PlaylistBackend {
   return {

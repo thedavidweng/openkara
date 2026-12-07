@@ -1,3 +1,4 @@
+use crate::app_events::{AppEventSink, EventEmitter};
 use crate::audio::coordinator::{spawn_coordinator, CoordinatorRuntime};
 use crate::library_root::LibraryRoot;
 use crate::state::{AirPlayState, AppShell, PlaybackState, RemoteState, SeparationState};
@@ -19,6 +20,18 @@ use std::{
     time::Duration,
 };
 use tauri::{Emitter, Manager, Runtime};
+
+pub(crate) struct TauriEventSink<R: Runtime>(tauri::AppHandle<R>);
+
+impl<R: Runtime> AppEventSink for TauriEventSink<R> {
+    fn emit_json(&self, event: &str, payload: serde_json::Value) {
+        let _ = self.0.emit(event, payload);
+    }
+}
+
+pub(crate) fn event_emitter<R: Runtime>(app_handle: &tauri::AppHandle<R>) -> EventEmitter {
+    EventEmitter::new(Arc::new(TauriEventSink(app_handle.clone())))
+}
 
 /// App data dir; `OPENKARA_APP_DATA_DIR` overrides under `automation-smoke`.
 fn resolve_app_data_dir<R: Runtime>(app: &tauri::App<R>) -> anyhow::Result<PathBuf> {
@@ -312,10 +325,11 @@ pub fn setup_app<R: Runtime>(app: &mut tauri::App<R>) -> Result<(), Box<dyn std:
         lrcapi_client: crate::lyrics::lrcapi::LrcApiClient::new_default(),
     };
 
-    crate::remote::startup::prepare_control_plane(&app_state, app.handle());
+    let (_startup_report, durable_operation_executor) =
+        crate::remote::startup::prepare_control_plane(&app_state, &event_emitter(app.handle()));
 
     let coordinator_runtime = CoordinatorRuntime {
-        app_handle: app.handle().clone(),
+        event_sink: event_emitter(app.handle()),
         playback: Arc::clone(&playback),
         cdg_state: Arc::clone(&playback_state.cdg_state),
         latest_request_id: Arc::clone(&playback_state.playback_request_id),
@@ -327,6 +341,7 @@ pub fn setup_app<R: Runtime>(app: &mut tauri::App<R>) -> Result<(), Box<dyn std:
         output_format: Arc::clone(&playback_state.output_format),
     };
 
+    app.manage(durable_operation_executor);
     app.manage(playback_state);
     app.manage(airplay_state);
     app.manage(separation_state);
@@ -469,7 +484,10 @@ fn spawn_runtime_update_check_worker<R: Runtime>(
             let catalog = match separator::catalog::fetch_stable_catalog() {
                 Ok(catalog) => catalog,
                 Err(error) => {
-                    separator::catalog::notify_unsupported_catalog(&app_handle, &error);
+                    separator::catalog::notify_unsupported_catalog(
+                        &event_emitter(&app_handle),
+                        &error,
+                    );
                     tracing::warn!("runtime update check skipped: {error:#}");
                     return;
                 }

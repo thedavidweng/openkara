@@ -68,6 +68,11 @@ import type {
   WindowShellStateSnapshot,
 } from "@/types/ipc";
 
+export type InvokeCommand = <T>(
+  command: string,
+  args?: Record<string, unknown>,
+) => Promise<T>;
+
 export interface NativeAppMenuLabels {
   file: string;
   edit: string;

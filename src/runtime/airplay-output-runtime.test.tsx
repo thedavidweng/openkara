@@ -4,6 +4,11 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { beforeEach, describe, expect, test, vi } from "vite-plus/test";
 import type { ShortcutPlatform } from "@/lib/app-shortcuts";
+import { setDefaultPlatform } from "@/platform";
+import {
+  createTestPlatform,
+  createTestPlatformWindow,
+} from "@/test-utils/platform";
 import { usePlayerStore } from "@/stores/player-store";
 import type { AirPlayOutputStateEvent } from "@/types/ipc";
 import {
@@ -17,14 +22,6 @@ const { mockListen, mockCloseFullscreenPlayer, mockGetShortcutPlatform } =
     mockCloseFullscreenPlayer: vi.fn(),
     mockGetShortcutPlatform: vi.fn<() => ShortcutPlatform>(() => "mac"),
   }));
-
-vi.mock("@tauri-apps/api/event", () => ({
-  listen: mockListen,
-}));
-
-vi.mock("@/lib/fullscreen-player", () => ({
-  closeFullscreenPlayer: mockCloseFullscreenPlayer,
-}));
 
 vi.mock("@/lib/app-shortcuts", async () => {
   const actual = await vi.importActual<typeof import("@/lib/app-shortcuts")>(
@@ -49,6 +46,14 @@ function LocalAudienceHookHarness() {
 
 describe("useAirPlayOutputState", () => {
   beforeEach(() => {
+    setDefaultPlatform(
+      createTestPlatform({
+        windowEvents: { listen: mockListen, emit: vi.fn(), emitTo: vi.fn() },
+        window: createTestPlatformWindow({
+          closeFullscreenPlayer: mockCloseFullscreenPlayer,
+        }),
+      }),
+    );
     mockListen.mockReset();
     mockCloseFullscreenPlayer.mockReset();
     mockGetShortcutPlatform.mockReset();
@@ -74,9 +79,7 @@ describe("useAirPlayOutputState", () => {
   });
 
   test("closes the local fullscreen audience window when AirPlay becomes active", async () => {
-    let listener:
-      | ((event: { payload: AirPlayOutputStateEvent }) => void)
-      | null = null;
+    let listener: ((payload: AirPlayOutputStateEvent) => void) | null = null;
     mockListen.mockImplementation(async (_eventName, nextListener) => {
       listener = nextListener;
       return vi.fn();
@@ -92,17 +95,15 @@ describe("useAirPlayOutputState", () => {
 
     await act(async () => {
       listener?.({
-        payload: {
-          active: false,
-          audioActive: false,
-          routeName: "Living Room TV",
-          mode: "lyrics",
-          phase: "buffering",
-          detail: "waiting_for_route",
-          displayedPositionMs: null,
-          streamGeneration: 2,
-          latencyMs: null,
-        },
+        active: false,
+        audioActive: false,
+        routeName: "Living Room TV",
+        mode: "lyrics",
+        phase: "buffering",
+        detail: "waiting_for_route",
+        displayedPositionMs: null,
+        streamGeneration: 2,
+        latencyMs: null,
       });
     });
 
@@ -115,17 +116,15 @@ describe("useAirPlayOutputState", () => {
 
     await act(async () => {
       listener?.({
-        payload: {
-          active: true,
-          audioActive: true,
-          routeName: "Living Room TV",
-          mode: "lyrics",
-          phase: "playing",
-          detail: null,
-          displayedPositionMs: 1250,
-          streamGeneration: 3,
-          latencyMs: 420,
-        },
+        active: true,
+        audioActive: true,
+        routeName: "Living Room TV",
+        mode: "lyrics",
+        phase: "playing",
+        detail: null,
+        displayedPositionMs: 1250,
+        streamGeneration: 3,
+        latencyMs: 420,
       });
     });
 
@@ -145,9 +144,7 @@ describe("useAirPlayOutputState", () => {
   });
 
   test("clears pending AirPlay plain-text paging feedback when the route becomes inactive", async () => {
-    let listener:
-      | ((event: { payload: AirPlayOutputStateEvent }) => void)
-      | null = null;
+    let listener: ((payload: AirPlayOutputStateEvent) => void) | null = null;
     mockListen.mockImplementation(async (_eventName, nextListener) => {
       listener = nextListener;
       return vi.fn();
@@ -167,17 +164,15 @@ describe("useAirPlayOutputState", () => {
 
     await act(async () => {
       listener?.({
-        payload: {
-          active: false,
-          audioActive: false,
-          routeName: null,
-          mode: "idle",
-          phase: "idle",
-          detail: null,
-          displayedPositionMs: null,
-          streamGeneration: 0,
-          latencyMs: null,
-        },
+        active: false,
+        audioActive: false,
+        routeName: null,
+        mode: "idle",
+        phase: "idle",
+        detail: null,
+        displayedPositionMs: null,
+        streamGeneration: 0,
+        latencyMs: null,
       });
     });
 
@@ -212,8 +207,7 @@ describe("useAirPlayOutputState", () => {
   });
 
   test("tracks whether the local audience window is open", async () => {
-    let listener: ((event: { payload: { active: boolean } }) => void) | null =
-      null;
+    let listener: ((payload: { active: boolean }) => void) | null = null;
     mockListen.mockImplementation(async (_eventName, nextListener) => {
       listener = nextListener;
       return vi.fn();
@@ -228,13 +222,13 @@ describe("useAirPlayOutputState", () => {
     });
 
     await act(async () => {
-      listener?.({ payload: { active: true } });
+      listener?.({ active: true });
     });
 
     expect(usePlayerStore.getState().localAudienceOutputActive).toBe(true);
 
     await act(async () => {
-      listener?.({ payload: { active: false } });
+      listener?.({ active: false });
     });
 
     expect(usePlayerStore.getState().localAudienceOutputActive).toBe(false);

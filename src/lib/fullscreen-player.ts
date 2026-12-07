@@ -9,6 +9,10 @@ export async function getMonitors() {
   return availableMonitors();
 }
 
+export async function hasFullscreenPlayerWindow() {
+  return (await WebviewWindow.getByLabel("fullscreen-player")) != null;
+}
+
 export async function openFullscreenPlayer(monitorIndex?: number) {
   const existing = await WebviewWindow.getByLabel("fullscreen-player");
   if (existing) {

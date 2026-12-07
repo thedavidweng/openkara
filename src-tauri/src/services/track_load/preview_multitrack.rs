@@ -42,10 +42,7 @@ pub(super) struct Fresh {
 
 pub(super) type Refresh = Box<dyn FnMut() -> Result<Fresh, String> + Send>;
 
-fn host_media<R: tauri::Runtime>(
-    ctx: &PreviewContext<R>,
-    resolved: &ResolvedMultitrack,
-) -> PreviewMedia {
+fn host_media(ctx: &PreviewContext, resolved: &ResolvedMultitrack) -> PreviewMedia {
     PreviewMedia::Host {
         host: ctx.host.clone(),
         source_id: ctx.source_id.clone(),
@@ -64,8 +61,8 @@ fn channel_role(role: PreviewStemRole) -> dynamic_stems::PreviewStemRole {
 
 /// Download, probe and install a multitrack preview. On error the caller
 /// reports the failed load; the preview is already cancelled.
-pub(super) fn start<R: tauri::Runtime>(
-    ctx: &PreviewContext<R>,
+pub(super) fn start(
+    ctx: &PreviewContext,
     resolved: ResolvedMultitrack,
 ) -> Result<(), PlaybackError> {
     let result = install(ctx, resolved);
@@ -75,10 +72,7 @@ pub(super) fn start<R: tauri::Runtime>(
     result
 }
 
-fn install<R: tauri::Runtime>(
-    ctx: &PreviewContext<R>,
-    resolved: ResolvedMultitrack,
-) -> Result<(), PlaybackError> {
+fn install(ctx: &PreviewContext, resolved: ResolvedMultitrack) -> Result<(), PlaybackError> {
     if !ctx.is_active() {
         return Ok(());
     }

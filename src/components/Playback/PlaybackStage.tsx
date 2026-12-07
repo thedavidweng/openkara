@@ -1,6 +1,4 @@
 import { useEffect, useState } from "react";
-import { emit } from "@tauri-apps/api/event";
-import { getCurrentWindow } from "@tauri-apps/api/window";
 import { LyricsPanel } from "@/components/Lyrics/LyricsPanel";
 import { CdgCanvas } from "@/components/Cdg/CdgCanvas";
 import { useCoverArtUrl } from "@/lib/cover-art";
@@ -17,6 +15,7 @@ import {
   YOUTUBE_WATCH_HOST_ELEMENT_ID,
   measureYoutubeWatchHostElement,
 } from "@/playback/youtube-watch-host";
+import { usePlatform } from "@/platform";
 import type { CoverArtBytes } from "@/types/ipc";
 
 interface PlaybackStageProps {
@@ -27,6 +26,7 @@ export function PlaybackStage({
   presentation = "standard",
 }: PlaybackStageProps) {
   const { library } = useBackend();
+  const { windowEvents, window: platformWindow } = usePlatform();
   const hasCdg = useCdgStore((s) => s.hasCdg);
   const songId = usePlayerStore((s) => s.snapshot?.song_id ?? null);
   const songs = useLibraryStore((s) => s.songs);
@@ -97,13 +97,14 @@ export function PlaybackStage({
       if (cancelled) {
         return;
       }
-      void Promise.resolve()
-        .then(() =>
-          emit(YOUTUBE_WATCH_BOUNDS_EVENT, {
-            windowLabel: getCurrentWindow().label,
-            bounds,
-          }),
-        )
+      if (!platformWindow) {
+        return;
+      }
+      void windowEvents
+        .emit(YOUTUBE_WATCH_BOUNDS_EVENT, {
+          windowLabel: platformWindow.getLabel(),
+          bounds,
+        })
         .catch(() => {});
     };
 
@@ -119,7 +120,7 @@ export function PlaybackStage({
       cancelled = true;
       observer.disconnect();
     };
-  }, [showYoutube, songId]);
+  }, [platformWindow, showYoutube, songId, windowEvents]);
 
   return (
     <div

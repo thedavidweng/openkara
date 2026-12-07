@@ -1,4 +1,5 @@
 use crate::{
+    app_events::EventEmitter,
     cache,
     commands::bootstrap::{self, ModelBootstrapStatusSnapshot},
     commands::error::{
@@ -24,7 +25,6 @@ use std::{
         Arc, Mutex,
     },
 };
-use tauri::{AppHandle, Emitter, Manager, Runtime};
 
 pub const SEPARATION_PROGRESS_EVENT: &str = "separation-progress";
 pub const SEPARATION_COMPLETE_EVENT: &str = "separation-complete";
@@ -278,13 +278,13 @@ pub fn request_cancel(cancels: &CancelRegistry, song_id: &str) -> bool {
 
 /// Emit `separation-cancelled` and reset the song's status to idle. Cancelled
 /// runs never surface a `separation-error` event or an error toast.
-pub fn emit_separation_cancelled<R: Runtime>(
-    app_handle: &AppHandle<R>,
+pub fn emit_separation_cancelled(
+    events: &EventEmitter,
     statuses: &Arc<Mutex<HashMap<String, SeparationStatusSnapshot>>>,
     song_id: &str,
 ) {
     store_status(statuses, song_id, idle_status(song_id));
-    let _ = app_handle.emit(
+    events.emit(
         SEPARATION_CANCELLED_EVENT,
         SeparationCancelledEvent {
             song_id: song_id.to_owned(),
@@ -346,9 +346,8 @@ where
 
 /// Seam: `emit_terminal_status` accepts a custom `publish` callback so tests
 /// can assert completion without remote I/O.
-pub fn publish_on_complete_default<R: Runtime>(app_handle: &AppHandle<R>, song_id: &str) {
-    let state = app_handle.state::<AppState>();
-    let _ = remote::PublishChanges::new(&state, app_handle)
+pub fn publish_on_complete_default(state: &AppState, events: &EventEmitter, song_id: &str) {
+    let _ = remote::PublishChanges::new(state, events.clone())
         .publish(&remote::ChangeScope::Songs(vec![song_id.to_owned()]));
 }
 
@@ -414,15 +413,15 @@ pub fn status_from_job_result(
     }
 }
 
-pub fn report_progress_to_status_and_events<R: Runtime>(
-    app_handle: &AppHandle<R>,
+pub fn report_progress_to_status_and_events(
+    events: &EventEmitter,
     statuses: &Arc<Mutex<HashMap<String, SeparationStatusSnapshot>>>,
     song_id: &str,
     percent: u8,
 ) {
     let snapshot = running_status(song_id, percent);
     store_status(statuses, song_id, snapshot);
-    let _ = app_handle.emit(
+    events.emit(
         SEPARATION_PROGRESS_EVENT,
         SeparationProgressEvent {
             song_id: song_id.to_owned(),
@@ -431,13 +430,12 @@ pub fn report_progress_to_status_and_events<R: Runtime>(
     );
 }
 
-pub fn emit_terminal_status<R, P>(
-    app_handle: &AppHandle<R>,
+pub fn emit_terminal_status<P>(
+    events: &EventEmitter,
     statuses: &Arc<Mutex<HashMap<String, SeparationStatusSnapshot>>>,
     status: SeparationStatusSnapshot,
     publish: P,
 ) where
-    R: Runtime,
     P: FnOnce(&str),
 {
     let song_id = status.song_id.clone();
@@ -447,7 +445,7 @@ pub fn emit_terminal_status<R, P>(
 
     match state {
         SeparationState::Completed => {
-            let _ = app_handle.emit(
+            events.emit(
                 SEPARATION_COMPLETE_EVENT,
                 SeparationCompleteEvent {
                     song_id: song_id.clone(),
@@ -458,7 +456,7 @@ pub fn emit_terminal_status<R, P>(
         }
         SeparationState::Failed => {
             if let Some(error) = error {
-                let _ = app_handle.emit(
+                events.emit(
                     SEPARATION_ERROR_EVENT,
                     SeparationErrorEvent { song_id, error },
                 );
@@ -534,8 +532,9 @@ pub fn run_job_blocking(
 
 /// Separation orchestration is concurrency-sensitive, so duplicated
 /// branches here are easy to drift and regress independently.
-pub fn start_job<R: Runtime>(
-    app_handle: AppHandle<R>,
+pub fn start_job(
+    state: AppState,
+    events: EventEmitter,
     execution_context: SeparationExecutionContext,
     song_id: String,
     stem_mode: StemMode,
@@ -555,30 +554,30 @@ pub fn start_job<R: Runtime>(
         batch_current_song: _,
     } = execution_context;
     let progress_song_id = song_id.clone();
-    let progress_app_handle = app_handle.clone();
+    let progress_events = events.clone();
     let progress_statuses = Arc::clone(&statuses);
 
     let trace = crate::logging::RequestTrace::start("separate_song");
     let cancel_flag = register_cancel_flag(&cancels, &song_id);
 
-    tauri::async_runtime::spawn(async move {
+    tokio::spawn(async move {
         let worker_trace = trace.clone();
         let worker_library_root = library_root.clone();
         let worker_song_id = song_id.clone();
         let worker_cancel = Arc::clone(&cancel_flag);
-        let prerequisite_app_handle = app_handle.clone();
+        let prerequisite_events = events.clone();
         let prerequisite_app_data_dir = app_data_dir.clone();
         let prerequisite_model_status = Arc::clone(&model_bootstrap_status);
         let prerequisite_runtime_status = Arc::clone(&runtime_bootstrap_status);
         let prerequisite_catalog_cache = Arc::clone(&catalog_cache);
 
-        let result = tauri::async_runtime::spawn_blocking(move || -> CommandResult<_> {
+        let result = tokio::task::spawn_blocking(move || -> CommandResult<_> {
             worker_trace.in_scope(|| {
                 let mut emit_runtime = |event, snapshot| {
-                    let _ = prerequisite_app_handle.emit(event, snapshot);
+                    prerequisite_events.emit(event, snapshot);
                 };
                 let mut emit_model = |event, snapshot| {
-                    let _ = prerequisite_app_handle.emit(event, snapshot);
+                    prerequisite_events.emit(event, snapshot);
                 };
                 let worker_model_path = ensure_runtime_and_model_blocking(
                     &prerequisite_app_data_dir,
@@ -600,7 +599,7 @@ pub fn start_job<R: Runtime>(
                     &worker_cancel,
                     |percent| {
                         report_progress_to_status_and_events(
-                            &progress_app_handle,
+                            &progress_events,
                             &progress_statuses,
                             &progress_song_id,
                             percent,
@@ -618,7 +617,7 @@ pub fn start_job<R: Runtime>(
             // A run that finished successfully completed before cancellation could
             // take effect, so only failures are reinterpreted as cancellations.
             if requested_cancel && !matches!(result, Ok(Ok(_))) {
-                emit_separation_cancelled(&app_handle, &statuses, &song_id);
+                emit_separation_cancelled(&events, &statuses, &song_id);
                 return;
             }
 
@@ -631,9 +630,9 @@ pub fn start_job<R: Runtime>(
                 ),
             };
 
-            let publish_handle = app_handle.clone();
-            emit_terminal_status(&app_handle, &statuses, final_status, |sid| {
-                publish_on_complete_default(&publish_handle, sid);
+            let publish_events = events.clone();
+            emit_terminal_status(&events, &statuses, final_status, |sid| {
+                publish_on_complete_default(&state, &publish_events, sid);
             });
         });
     });
@@ -698,8 +697,9 @@ pub fn plan_batch(
 }
 
 /// ONNX Runtime is memory-heavy, so jobs run sequentially.
-pub fn start_batch_job<R: Runtime>(
-    app_handle: AppHandle<R>,
+pub fn start_batch_job(
+    state: AppState,
+    events: EventEmitter,
     execution_context: SeparationExecutionContext,
     plan: BatchPlan,
     batch_running: Arc<AtomicBool>,
@@ -727,7 +727,7 @@ pub fn start_batch_job<R: Runtime>(
     batch_running.store(true, Ordering::Relaxed);
     batch_cancel.store(false, Ordering::Relaxed);
 
-    let _ = app_handle.emit(
+    events.emit(
         BATCH_SEPARATION_PROGRESS_EVENT,
         BatchSeparationProgress {
             total,
@@ -739,22 +739,22 @@ pub fn start_batch_job<R: Runtime>(
         },
     );
 
-    tauri::async_runtime::spawn(async move {
+    tokio::spawn(async move {
         let mut completed: usize = 0;
         let mut failed_count: usize = 0;
 
         let prerequisite_result = {
             let app_data_dir = app_data_dir.clone();
-            let app_handle = app_handle.clone();
+            let events = events.clone();
             let runtime_status = Arc::clone(&runtime_bootstrap_status);
             let catalog_cache = Arc::clone(&catalog_cache);
             let model_status = Arc::clone(&model_bootstrap_status);
-            tauri::async_runtime::spawn_blocking(move || {
+            tokio::task::spawn_blocking(move || {
                 let mut emit_runtime = |event, snapshot| {
-                    let _ = app_handle.emit(event, snapshot);
+                    events.emit(event, snapshot);
                 };
                 let mut emit_model = |event, snapshot| {
-                    let _ = app_handle.emit(event, snapshot);
+                    events.emit(event, snapshot);
                 };
                 ensure_runtime_and_model_blocking(
                     &app_data_dir,
@@ -772,7 +772,7 @@ pub fn start_batch_job<R: Runtime>(
             Ok(Ok(path)) => path,
             Ok(Err(error)) => {
                 // `total` is already plan.to_separate.len() (skipped excluded).
-                let _ = app_handle.emit(
+                events.emit(
                     BATCH_SEPARATION_COMPLETE_EVENT,
                     BatchSeparationProgress {
                         total,
@@ -788,7 +788,7 @@ pub fn start_batch_job<R: Runtime>(
                 return;
             }
             Err(error) => {
-                let _ = app_handle.emit(
+                events.emit(
                     BATCH_SEPARATION_COMPLETE_EVENT,
                     BatchSeparationProgress {
                         total,
@@ -807,7 +807,7 @@ pub fn start_batch_job<R: Runtime>(
 
         for song_id in &to_separate {
             if batch_cancel.load(Ordering::Relaxed) {
-                let _ = app_handle.emit(
+                events.emit(
                     BATCH_SEPARATION_CANCELLED_EVENT,
                     BatchSeparationProgress {
                         total,
@@ -835,7 +835,7 @@ pub fn start_batch_job<R: Runtime>(
                 *current = Some(song_id.clone());
             }
 
-            let _ = app_handle.emit(
+            events.emit(
                 BATCH_SEPARATION_PROGRESS_EVENT,
                 BatchSeparationProgress {
                     total,
@@ -854,15 +854,15 @@ pub fn start_batch_job<R: Runtime>(
             let worker_model_cache = Arc::clone(&model_cache);
             let worker_cancel = Arc::clone(&cancel_flag);
             let progress_song_id = song_id.clone();
-            let progress_app_handle = app_handle.clone();
-            let batch_progress_app_handle = app_handle.clone();
+            let progress_events = events.clone();
+            let batch_progress_events = events.clone();
             let batch_total = total;
             let batch_completed = completed;
             let batch_skipped = skipped;
             let batch_failed = failed_count;
 
             let worker_model_variant = model_variant.clone();
-            let result = tauri::async_runtime::spawn_blocking(move || {
+            let result = tokio::task::spawn_blocking(move || {
                 run_job_blocking(
                     &worker_library_root,
                     &worker_model_cache,
@@ -874,12 +874,12 @@ pub fn start_batch_job<R: Runtime>(
                     &worker_cancel,
                     |percent| {
                         report_progress_to_status_and_events(
-                            &progress_app_handle,
+                            &progress_events,
                             &worker_statuses,
                             &progress_song_id,
                             percent,
                         );
-                        let _ = batch_progress_app_handle.emit(
+                        batch_progress_events.emit(
                             BATCH_SEPARATION_PROGRESS_EVENT,
                             BatchSeparationProgress {
                                 total: batch_total,
@@ -904,36 +904,36 @@ pub fn start_batch_job<R: Runtime>(
             match result {
                 Ok(Ok(artifacts)) => {
                     let status = status_from_job_result(song_id, Ok(artifacts));
-                    let publish_handle = app_handle.clone();
-                    emit_terminal_status(&app_handle, &separation_statuses, status, |sid| {
-                        publish_on_complete_default(&publish_handle, sid);
+                    let publish_events = events.clone();
+                    emit_terminal_status(&events, &separation_statuses, status, |sid| {
+                        publish_on_complete_default(&state, &publish_events, sid);
                     });
                     completed += 1;
                 }
                 Ok(Err(error)) => {
                     if requested_cancel {
-                        emit_separation_cancelled(&app_handle, &separation_statuses, song_id);
+                        emit_separation_cancelled(&events, &separation_statuses, song_id);
                     } else {
                         let status = status_from_job_result(song_id, Err(error));
-                        emit_terminal_status(&app_handle, &separation_statuses, status, |_| {});
+                        emit_terminal_status(&events, &separation_statuses, status, |_| {});
                         failed_count += 1;
                     }
                 }
                 Err(error) => {
                     if requested_cancel {
-                        emit_separation_cancelled(&app_handle, &separation_statuses, song_id);
+                        emit_separation_cancelled(&events, &separation_statuses, song_id);
                     } else {
                         let cmd_error: CommandError =
                             SeparationError::Failed(error.to_string()).into();
                         let status = status_from_job_result(song_id, Err(cmd_error));
-                        emit_terminal_status(&app_handle, &separation_statuses, status, |_| {});
+                        emit_terminal_status(&events, &separation_statuses, status, |_| {});
                         failed_count += 1;
                     }
                 }
             }
         }
 
-        let _ = app_handle.emit(
+        events.emit(
             BATCH_SEPARATION_COMPLETE_EVENT,
             BatchSeparationProgress {
                 total,
@@ -1027,9 +1027,9 @@ pub fn try_completed_four_stem_status(
     Ok(None)
 }
 
-pub fn downgrade_to_two_stem_and_publish<R: Runtime>(
+pub fn downgrade_to_two_stem_and_publish(
     state: &AppState,
-    app_handle: &AppHandle<R>,
+    events: &EventEmitter,
     song_id: &str,
 ) -> CommandResult<SeparationStatusSnapshot> {
     let library_root = state.library_root()?;
@@ -1062,14 +1062,14 @@ pub fn downgrade_to_two_stem_and_publish<R: Runtime>(
         statuses.insert(song_id.to_owned(), completed.clone());
     }
 
-    let _ = app_handle.emit(
+    events.emit(
         SEPARATION_COMPLETE_EVENT,
         SeparationCompleteEvent {
             song_id: song_id.to_owned(),
             status: completed.clone(),
         },
     );
-    let publication = remote::PublishChanges::new(state, app_handle);
+    let publication = remote::PublishChanges::new(state, events.clone());
     publication.publish(&remote::ChangeScope::Songs(vec![song_id.to_owned()]))?;
 
     Ok(completed)

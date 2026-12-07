@@ -2,18 +2,7 @@
 
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import {
-  afterEach,
-  beforeEach,
-  describe,
-  expect,
-  test,
-  vi,
-} from "vite-plus/test";
-
-vi.mock("@tauri-apps/api/event", () => ({
-  listen: vi.fn(async () => vi.fn()),
-}));
+import { afterEach, beforeEach, describe, expect, test } from "vite-plus/test";
 
 import { useAudiencePlainTextPaging } from "./use-audience-plain-text-paging";
 

@@ -1,5 +1,4 @@
-import type { CdgBackend, CdgStatus } from "@/lib/backend/types";
-import type { InvokeCommand } from "./invoke";
+import type { CdgBackend, CdgStatus, InvokeCommand } from "@/lib/backend/types";
 
 export function createCdgCommands(invoke: InvokeCommand): CdgBackend {
   return {

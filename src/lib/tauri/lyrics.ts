@@ -1,6 +1,5 @@
-import type { LyricsBackend } from "@/lib/backend/types";
+import type { LyricsBackend, InvokeCommand } from "@/lib/backend/types";
 import type { ImportLyricsResult, LyricsPayload } from "@/types/ipc";
-import type { InvokeCommand } from "./invoke";
 
 export function createLyricsCommands(invoke: InvokeCommand): LyricsBackend {
   return {

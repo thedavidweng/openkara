@@ -11,7 +11,7 @@ pub use crate::services::separation::{
 };
 
 #[tauri::command]
-pub fn batch_separate(
+pub async fn batch_separate(
     state: State<'_, AppState>,
     app_handle: AppHandle,
     song_ids: Vec<String>,
@@ -37,7 +37,8 @@ pub fn batch_separate(
     drop(connection);
 
     separation::start_batch_job(
-        app_handle,
+        state.inner().clone(),
+        crate::app_runtime::event_emitter(&app_handle),
         execution_context,
         plan,
         Arc::clone(&state.separation.batch_running),

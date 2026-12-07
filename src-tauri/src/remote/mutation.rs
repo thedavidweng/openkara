@@ -1,3 +1,4 @@
+use crate::app_events::EventEmitter;
 use crate::{
     commands::error::{database_error, CommandResult},
     library::Song,
@@ -5,7 +6,6 @@ use crate::{
     AppState,
 };
 use rusqlite::Connection;
-use tauri::AppHandle;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum ChangeScope {
@@ -63,14 +63,14 @@ pub struct PreparedOperation {
 /// atomic outbox, control projection, publication, and recovery state behind
 /// this interface. Callers declare the affected scope and do not coordinate
 /// those steps themselves.
-pub(crate) struct PublishChanges<'a, R: tauri::Runtime> {
+pub(crate) struct PublishChanges<'a> {
     state: &'a AppState,
-    app_handle: &'a AppHandle<R>,
+    events: EventEmitter,
 }
 
-impl<'a, R: tauri::Runtime> PublishChanges<'a, R> {
-    pub(crate) fn new(state: &'a AppState, app_handle: &'a AppHandle<R>) -> Self {
-        Self { state, app_handle }
+impl<'a> PublishChanges<'a> {
+    pub(crate) fn new(state: &'a AppState, events: EventEmitter) -> Self {
+        Self { state, events }
     }
 
     pub(crate) fn apply<T, F, S>(&self, change: Change<T, F, S>) -> CommandResult<ChangeResult<T>>
@@ -98,9 +98,9 @@ impl<'a, R: tauri::Runtime> PublishChanges<'a, R> {
                 if song_ids.is_empty() {
                     return Ok(());
                 }
-                sync_backend::publish_songs(self.state, self.app_handle, song_ids, None)
+                sync_backend::publish_songs(self.state, &self.events, song_ids, None)
             }
-            ChangeScope::WholeRepository => sync_backend::mirror(self.state, self.app_handle),
+            ChangeScope::WholeRepository => sync_backend::mirror(self.state, &self.events),
         }
     }
 
@@ -112,6 +112,7 @@ impl<'a, R: tauri::Runtime> PublishChanges<'a, R> {
 mod sync_backend {
     use super::super::sync;
     use super::{ChangeScope, PreparedOperation};
+    use crate::app_events::EventEmitter;
     use crate::commands::error::{internal_error, CommandResult};
     use crate::remote::control_db::{
         self, bind_scope_mark_pending_and_dirty_tx, get_repository_state, upsert_operation,
@@ -119,7 +120,6 @@ mod sync_backend {
     };
     use crate::remote::sync::active_remote_library;
     use crate::AppState;
-    use tauri::AppHandle;
 
     pub fn active_remote_library_id(state: &AppState) -> CommandResult<Option<String>> {
         Ok(
@@ -148,21 +148,16 @@ mod sync_backend {
         prepare_for_library(state, &library_id)
     }
 
-    pub fn publish_songs<R: tauri::Runtime>(
+    pub fn publish_songs(
         state: &AppState,
-        app_handle: &AppHandle<R>,
+        events: &EventEmitter,
         song_ids: &[String],
         operation_id: Option<&str>,
     ) -> CommandResult<()> {
         let operation_id = operation_id
             .map(str::to_owned)
             .or(find_matching_pending_operation(state, song_ids)?);
-        sync::maybe_publish_songs_to_bound_remote(
-            state,
-            app_handle,
-            song_ids,
-            operation_id.as_deref(),
-        )
+        sync::maybe_publish_songs_to_bound_remote(state, events, song_ids, operation_id.as_deref())
     }
 
     fn find_matching_pending_operation(
@@ -198,11 +193,8 @@ mod sync_backend {
             .map(|operation| operation.operation_id))
     }
 
-    pub fn mirror<R: tauri::Runtime>(
-        state: &AppState,
-        app_handle: &AppHandle<R>,
-    ) -> CommandResult<()> {
-        sync::sync_bound_remote_for_active_local_library(state, app_handle)
+    pub fn mirror(state: &AppState, events: &EventEmitter) -> CommandResult<()> {
+        sync::sync_bound_remote_for_active_local_library(state, events)
     }
 
     // --- Durable outbox state recording ---
@@ -544,8 +536,8 @@ mod tests {
         }
     }
 
-    fn test_app_handle() -> AppHandle<impl tauri::Runtime> {
-        tauri::test::mock_app().handle().clone()
+    fn test_events() -> EventEmitter {
+        EventEmitter::noop()
     }
 
     fn song(hash: &str) -> Song {
@@ -572,9 +564,9 @@ mod tests {
     #[test]
     fn imported_songs_use_the_real_library_database() {
         let state = test_state();
-        let handle = test_app_handle();
+        let events = test_events();
 
-        let publication = PublishChanges::new(&state, &handle);
+        let publication = PublishChanges::new(&state, events);
         let applied = publication
             .apply(Change::new(
                 ChangeScope::None,
@@ -600,9 +592,9 @@ mod tests {
     #[test]
     fn apply_returns_business_value_and_scope() {
         let state = test_state();
-        let handle = test_app_handle();
+        let events = test_events();
 
-        let publication = PublishChanges::new(&state, &handle);
+        let publication = PublishChanges::new(&state, events);
         let applied = publication
             .apply(Change::new(
                 ChangeScope::Songs(vec!["x".to_owned(), "y".to_owned()]),
@@ -620,9 +612,9 @@ mod tests {
     #[test]
     fn publish_scope_is_a_noop_without_an_active_remote() {
         let state = test_state();
-        let handle = test_app_handle();
+        let events = test_events();
 
-        PublishChanges::new(&state, &handle)
+        PublishChanges::new(&state, events)
             .publish(&ChangeScope::Songs(vec!["song-42".to_owned()]))
             .expect("publish without a remote should be skipped");
     }
@@ -630,9 +622,9 @@ mod tests {
     #[test]
     fn apply_uses_the_real_database() {
         let state = test_state();
-        let handle = test_app_handle();
+        let events = test_events();
 
-        let applied = PublishChanges::new(&state, &handle)
+        let applied = PublishChanges::new(&state, events)
             .apply(Change::new(
                 ChangeScope::Songs(vec!["s1".to_owned()]),
                 |_: &Connection, _: &LibraryRoot| Ok("val"),
@@ -645,9 +637,9 @@ mod tests {
     #[test]
     fn apply_supports_none_scope() {
         let state = test_state();
-        let handle = test_app_handle();
+        let events = test_events();
 
-        let applied = PublishChanges::new(&state, &handle)
+        let applied = PublishChanges::new(&state, events)
             .apply(Change::new(
                 ChangeScope::None,
                 |_: &Connection, _: &LibraryRoot| Ok("out"),
@@ -661,9 +653,9 @@ mod tests {
     #[test]
     fn whole_repository_publish_is_a_noop_without_an_active_remote() {
         let state = test_state();
-        let handle = test_app_handle();
+        let events = test_events();
 
-        PublishChanges::new(&state, &handle)
+        PublishChanges::new(&state, events)
             .publish(&ChangeScope::WholeRepository)
             .expect("whole repository publish should be skipped");
     }
@@ -671,9 +663,9 @@ mod tests {
     #[test]
     fn mutation_requires_a_configured_library() {
         let state = AppState::test_fixture();
-        let handle = test_app_handle();
+        let events = test_events();
 
-        let err = PublishChanges::new(&state, &handle)
+        let err = PublishChanges::new(&state, events)
             .apply(Change::new(
                 ChangeScope::None,
                 |_: &Connection, _: &LibraryRoot| Ok(()),
@@ -691,9 +683,9 @@ mod tests {
     #[test]
     fn mutation_persists_changes_in_the_real_sqlite_database() {
         let state = test_state();
-        let handle = test_app_handle();
+        let events = test_events();
 
-        PublishChanges::new(&state, &handle)
+        PublishChanges::new(&state, events)
             .apply(Change::new(
                 ChangeScope::None,
                 |connection: &Connection, _: &LibraryRoot| {

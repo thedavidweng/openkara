@@ -1,11 +1,11 @@
-import type { InvokeCommand } from "@/lib/tauri/invoke";
+import type { InvokeCommand } from "@/lib/backend/types";
 import {
   createTauriMock,
   type MockData,
   type TauriMockHelpers,
 } from "@/mock/tauri-mock-impl";
 import type { AppSettings, PlaybackStateSnapshot } from "@/types/ipc";
-import { createTauriBackend } from "./tauri-backend";
+import { createRpcBackend } from "./rpc-backend";
 import type { Backend } from "./types";
 
 const DEFAULT_SETTINGS = {
@@ -120,7 +120,7 @@ export function createMockBackend({
 }: MockBackendOptions = {}): MockBackend {
   const mock = createTauriMock(data);
   const invoke: InvokeCommand = mock.internals.invoke;
-  const base = createTauriBackend(invoke);
+  const base = createRpcBackend(invoke);
 
   return {
     playback: { ...base.playback, ...overrides.playback },
