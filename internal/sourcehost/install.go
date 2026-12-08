@@ -246,6 +246,15 @@ func readManifest(packageDir string) (model.SourceManifest, error) {
 	return manifest, nil
 }
 
+func (h *Host) validateCandidateDescribe(ctx context.Context, manifest model.SourceManifest, packageDir, ownerBinding string) error {
+	candidate, err := newPluginRuntime(ctx, h, manifest.SourceID, packageDir, manifest, ownerBinding)
+	if err != nil {
+		return err
+	}
+	candidate.closeAndWait()
+	return nil
+}
+
 func (h *Host) InstallSource(ctx context.Context, registryID, packageID, version string, pinnedVersion *string) error {
 	h.mu.RLock()
 	_, pkg := h.findPackageLocked(registryID, packageID)
@@ -283,6 +292,10 @@ func (h *Host) InstallSource(ctx context.Context, registryID, packageID, version
 	if _, err := os.Stat(packageDir); err == nil {
 		manifest, err := readManifest(packageDir)
 		if err == nil && verifyPackageSeal(packageDir) == nil {
+			owner := "registry:" + registryID + "/" + packageID
+			if err := h.validateCandidateDescribe(ctx, manifest, packageDir, owner); err != nil {
+				return err
+			}
 			return h.activateInstalledSource(pkgCopy, *selected, manifest, packageDir, pinnedVersion)
 		}
 	}
@@ -308,6 +321,11 @@ func (h *Host) InstallSource(ctx context.Context, registryID, packageID, version
 	if manifest.PackageID != packageID || manifest.SourceID != pkgCopy.SourceID || manifest.Version != selected.Version {
 		_ = os.RemoveAll(packageDir)
 		return errors.New("package manifest does not match registry")
+	}
+	owner := "registry:" + registryID + "/" + packageID
+	if err := h.validateCandidateDescribe(ctx, manifest, packageDir, owner); err != nil {
+		_ = os.RemoveAll(packageDir)
+		return err
 	}
 	return h.activateInstalledSource(pkgCopy, *selected, manifest, packageDir, pinnedVersion)
 }
@@ -341,8 +359,9 @@ func (h *Host) activateInstalledSource(pkg registryPackage, version registryVers
 		enabled = existing.Enabled
 	}
 	h.state.Sources[pkg.SourceID] = storedSource{OwnerBinding: owner, Enabled: enabled, PinnedVersion: pinnedVersion, Active: &storedRelease{Manifest: manifest, ArchiveSHA256: filepath.Base(packageDir), PackageDir: packageDir}, RegistryID: registryID, PackageID: pkg.PackageID}
-	if _, isRuntime := h.runtimes[pkg.SourceID]; isRuntime {
+	if runtime := h.runtimes[pkg.SourceID]; runtime != nil {
 		delete(h.runtimes, pkg.SourceID)
+		runtime.abort()
 	}
 	return h.saveLocked()
 }
@@ -364,7 +383,10 @@ func (h *Host) RemoveSource(ctx context.Context, sourceID string) error {
 		return fmt.Errorf("source not installed: %s", sourceID)
 	}
 	delete(h.state.Sources, sourceID)
-	delete(h.runtimes, sourceID)
+	if runtime := h.runtimes[sourceID]; runtime != nil {
+		delete(h.runtimes, sourceID)
+		runtime.abort()
+	}
 	_ = h.credentials.Delete("openkara-streaming", sourceID)
 	return h.saveLocked()
 }
@@ -382,7 +404,10 @@ func (h *Host) SetSourceEnabled(ctx context.Context, sourceID string, enabled bo
 	stored.Enabled = enabled
 	h.state.Sources[sourceID] = stored
 	if !enabled {
-		delete(h.runtimes, sourceID)
+		if runtime := h.runtimes[sourceID]; runtime != nil {
+			delete(h.runtimes, sourceID)
+			runtime.abort()
+		}
 	}
 	return h.saveLocked()
 }
