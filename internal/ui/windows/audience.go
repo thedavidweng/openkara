@@ -234,7 +234,7 @@ func MonitorPickerButton(store *uistate.AppStore, mgr *MonitorManager) ui.Elemen
 		mgr.Refresh()
 		open.Set(!open.Peek())
 	})
-	button.Children(func() { uikit.Icon(uikit.IconMonitor, 16) })
+	button.Children(func() { uikit.SvgIcon(monitorToolbarSVG, 16) })
 	ui.Popover(button, open, func(panel ui.Element) {
 		panel.Style(
 			style.MinWidth(200), style.Padding(3.25), style.Background(theme.Sidebar.Alpha(0.94)), style.BorderColor(theme.Border), style.Radius(6.5),

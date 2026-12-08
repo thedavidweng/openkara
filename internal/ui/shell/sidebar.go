@@ -189,7 +189,7 @@ func playlistRows(store *uistate.AppStore, theme uikit.Theme, tracks *ui.Signal[
 		ui.Dynamic(func() {
 			playlists := store.Playlists.Get()
 			if len(playlists) == 0 {
-				ui.Text("This playlist is empty. Add songs from your library.").Style(style.FontSize(11), style.TextColor(theme.TextDim), style.Padding(3.25, 6.5, 3.25, 6.5))
+				ui.Text("No playlists").Style(style.FontSize(11), style.TextColor(theme.TextDim), style.Padding(3.25, 6.5, 3.25, 6.5))
 				return
 			}
 			for _, playlist := range playlists {
@@ -375,7 +375,7 @@ func songRow(store *uistate.AppStore, theme uikit.Theme, song model.Song, r ui.L
 
 			texts := ui.Column().Style(style.Grow(1), style.MinWidth(0.01), style.Justify(style.Center), style.Gap(1))
 			texts.Children(func() {
-				titleRow := ui.Row().Style(style.Align(style.Center), style.Gap(4.875), style.MinWidth(0.01), style.NoShrink(true))
+				titleRow := ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(4.875), style.MinWidth(0.01), style.NoShrink(true))
 				titleRow.Children(func() {
 					ui.Dynamic(func() {
 						playback := store.Playback.Get()
@@ -387,7 +387,7 @@ func songRow(store *uistate.AppStore, theme uikit.Theme, song model.Song, r ui.L
 							ui.Spinner().Style(style.Width(10), style.Height(10), style.TextColor(theme.TextDim), style.NoShrink(true))
 						}
 					})
-					ui.Text(displayTitle(song)).Style(style.FontSize(14), style.FontWeight(style.Semibold), style.TextColor(theme.Text), style.Ellipsis("…"), style.NoShrink(true))
+					ui.Text(displayTitle(song)).Style(style.FontSize(14), style.FontWeight(style.Semibold), style.TextColor(theme.Text), style.Grow(1), style.MinWidth(0.01), style.SingleLine(true), style.Ellipsis("…"))
 				})
 
 				ui.Dynamic(func() {
@@ -402,9 +402,9 @@ func songRow(store *uistate.AppStore, theme uikit.Theme, song model.Song, r ui.L
 					})
 				})
 
-				metaRow := ui.Row().Style(style.Align(style.Center), style.Gap(6.5), style.MinWidth(0.01), style.NoShrink(true))
+				metaRow := ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(6.5), style.MinWidth(0.01), style.NoShrink(true))
 				metaRow.Children(func() {
-					ui.Text(displayArtist(song)).Style(style.FontSize(12), style.TextColor(theme.TextDim), style.Grow(1), style.MinWidth(0.01), style.Ellipsis("…"))
+					ui.Text(displayArtist(song)).Style(style.FontSize(12), style.TextColor(theme.TextDim), style.Grow(1), style.MinWidth(0.01), style.SingleLine(true), style.Ellipsis("…"))
 					if badge := mediaGBadgeLabel(song); badge != "" {
 						media := ui.Row().Style(style.Height(14), style.NoShrink(true), style.Align(style.Center), style.Justify(style.Center), style.Padding(0, 4.875), style.Radius(3.25), style.Background(sidebarRowOverlay(theme)))
 						media.Children(func() {

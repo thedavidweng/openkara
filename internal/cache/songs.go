@@ -69,7 +69,8 @@ func scanSong(sc interface{ Scan(...any) error }, withBlob bool) (model.Song, er
 	var fp, cdg, mgc, lang, title, artist, album, ext, thumb sql.NullString
 	var kind string
 	var instrumental bool
-	var duration, imported int64
+	var duration sql.NullInt64
+	var imported int64
 	var blob []byte
 	var has bool
 	var err error
@@ -84,7 +85,10 @@ func scanSong(sc interface{ Scan(...any) error }, withBlob bool) (model.Song, er
 	s.FilePath, s.CdgPath, s.MediaGContainer = ps(fp), ps(cdg), pmg(mgc)
 	s.Language, s.Title, s.Artist, s.Album = ps(lang), ps(title), ps(artist), ps(album)
 	s.Instrumental, s.AudioSourceKind = instrumental, model.AudioSourceKind(kind)
-	s.DurationMS, s.ImportedAt, s.OriginalExt, s.ArtworkThumbPath = duration, imported, ps(ext), ps(thumb)
+	if duration.Valid {
+		s.DurationMS = duration.Int64
+	}
+	s.ImportedAt, s.OriginalExt, s.ArtworkThumbPath = imported, ps(ext), ps(thumb)
 	if withBlob {
 		s.CoverArt = blob
 		s.HasCoverArt = blob != nil

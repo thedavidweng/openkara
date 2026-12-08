@@ -84,12 +84,16 @@ func (h *Host) runtimeLocked(sourceID string) (*pluginRuntime, error) {
 		return nil, fmt.Errorf("source disabled: %s", sourceID)
 	}
 	manifest := stored.Active.Manifest
-	entry := filepath.Join(stored.Active.PackageDir, "package", filepath.FromSlash(manifest.Entry))
-	source, err := os.ReadFile(entry)
-	if err != nil {
-		entry = filepath.Join(stored.Active.PackageDir, filepath.FromSlash(manifest.Entry))
-		source, err = os.ReadFile(entry)
+	if _, err := os.Lstat(filepath.Join(stored.Active.PackageDir, ".verified-files.json")); err == nil {
+		if err := verifyPackageSeal(stored.Active.PackageDir); err != nil {
+			return nil, err
+		}
 	}
+	entry, err := manifestEntryPath(stored.Active.PackageDir, manifest.Entry)
+	if err != nil {
+		return nil, err
+	}
+	source, err := os.ReadFile(entry)
 	if err != nil {
 		return nil, err
 	}
