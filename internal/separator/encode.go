@@ -163,7 +163,7 @@ func nativeNames(base string) []string {
 }
 func dlopenAny(names []string) uintptr {
 	for _, n := range names {
-		if h, e := purego.Dlopen(n, purego.RTLD_NOW|purego.RTLD_GLOBAL); e == nil {
+		if h, e := openNativeLibrary(n); e == nil {
 			return h
 		}
 	}
@@ -180,7 +180,7 @@ func loadVorbisLibraries() *nativeLibs {
 	return l
 }
 func sym(h uintptr, n string) uintptr {
-	p, e := purego.Dlsym(h, n)
+	p, e := nativeLibrarySymbol(h, n)
 	if e != nil {
 		panic("missing vorbis symbol " + n)
 	}

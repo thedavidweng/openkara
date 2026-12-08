@@ -14,37 +14,29 @@ reviews:
     comments, or docstring coverage. Do not treat missing comments as a gap.
   path_filters:
     - "!pnpm-lock.yaml"
-    - "!src-tauri/Cargo.lock"
     - "!CHANGELOG.md"
     - "!**/generated/**"
-    - "!src-tauri/gen/**"
-    - "!src-tauri/models/**"
-    - "!public/dict/**"
-    - "!src/lib/han-pinyin-initials.ts"
     - "!packaging/flatpak/generated/**"
-    - "!src-tauri/icons/**"
     - "!docs/references/generated/**"
   path_instructions:
-    - path: "**/*.{ts,tsx}"
+    - path: "**/*.go"
+      instructions: |
+        Follow root AGENTS.md. Do not suggest routine comments or abstraction
+        for its own sake. Flag missing contract documentation when a public
+        protocol, payload, or event changes.
+    - path: "website/**/*.{ts,tsx}"
       instructions: |
         Follow root AGENTS.md. Do not suggest JSDoc, narrative comments, as any,
-        @ts-ignore, or @ts-expect-error. Prefer names and types. Flag missing
-        docs/references/contracts updates when a public IPC type changes.
-    - path: "src-tauri/src/**/*.rs"
-      instructions: |
-        Follow root AGENTS.md. Do not suggest routine comments. Flag missing
-        docs/references/contracts updates when a public command, payload, or
-        event changes. Never treat src-tauri/models/ as the production model
-        location.
+        @ts-ignore, or @ts-expect-error. Prefer names and types.
     - path: "docs/references/contracts/**/*.md"
       instructions: |
         Contracts must match the code in the same change. Flag drift between
-        this file and the TypeScript or Rust IPC types it names.
+        this file and the implementation it names.
     - path: "docs/**/*.md"
       instructions: |
         Technical English uses ASD-STE100 by intent. Do not rewrite README.md,
         README_CN.md, website/, CHANGELOG.md, or docs/references/generated/.
-    - path: "**/*.{test,spec}.{ts,tsx}"
+    - path: "**/*_test.go"
       instructions: |
         Tests must state the behavior they prove. A test that only mirrors an
         implementation detail is not enough.
@@ -66,12 +58,12 @@ reviews:
     issue_assessment:
       mode: "warning"
     custom_checks:
-      - name: IPC contract update
+      - name: Contract update
         mode: "warning"
         instructions: >
-          Pass if the diff does not change a public IPC command, payload, event,
+          Pass if the diff does not change a public protocol, payload, event,
           or source enum. Pass if it does change one and docs/references/contracts/
-          is updated in the same pull request. Fail if the IPC surface changed
+          is updated in the same pull request. Fail if the public surface changed
           and no matching contract file changed.
       - name: No type escapes
         mode: "warning"

@@ -25,13 +25,9 @@ Desktop.ini
 *.swo
 *~
 
-# Node
+# Node (website)
 node_modules/
 .pnpm-debug.log
-
-# Lock files (pnpm-lock.yaml is intentionally tracked)
-# package-lock.json
-# yarn.lock
 
 # Build output
 dist/
@@ -41,33 +37,11 @@ build/*
 !build/icon.ico
 out/
 output/
-!src-tauri/src/audio/output/
 coverage/
-test-audio/
-website/_site/
+coverage.out
 
-# Rust / Cargo
-target/
-
-# Tauri
-src-tauri/target/
-src-tauri/icons/black-icon.png
-
-# ONNX models (large binaries, downloaded via setup script)
-src-tauri/models/*.onnx
-# Sidecars the verified-manifest writer drops next to a downloaded model.
-src-tauri/models/*.verified.json
-src-tauri/generated/onnxruntime/
-src-tauri/generated/oauth/google-drive-client.json
-src-tauri/generated/oauth/dropbox-client.json
-
-# Kuromoji dictionary (copied from node_modules at build time)
-public/dict/
-
-# Playwright
-test-results/
-blob-report/
-playwright-report/
+# Go test binaries
+*.test
 
 # CommandCode / Taste (auto-managed by CommandCode)
 .commandcode/
@@ -100,14 +74,6 @@ playwright-report/
 .pnpm-store/
 .superpowers/
 .scratch/
-
-# Ephemeral macOS Liquid Glass icon compile staging (actool output)
-src-tauri/icons/.liquid-glass-staging/
-src-tauri/icons/OpenKara.icns
-
-# .NET build output
-tools/windows-accessibility/**/bin/
-tools/windows-accessibility/**/obj/
 
 .vitest/
 .vite-cache/

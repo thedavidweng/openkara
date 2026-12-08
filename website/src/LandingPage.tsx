@@ -1,11 +1,4 @@
-import {
-  lazy,
-  Suspense,
-  useEffect,
-  useLayoutEffect,
-  useRef,
-  useState,
-} from "react";
+import { useLayoutEffect, useState } from "react";
 import {
   Code,
   Download,
@@ -18,10 +11,6 @@ import {
   Sun,
 } from "lucide-react";
 import { documentHref, withBase, type SiteLanguage } from "./document-route";
-
-const AppPreview = lazy(() =>
-  import("./AppPreview").then((module) => ({ default: module.AppPreview })),
-);
 
 type Language = SiteLanguage;
 type Theme = "dark" | "light";
@@ -82,7 +71,6 @@ const COPY = {
     footerTerms: "Terms of Service",
     themeDark: "Switch to dark theme",
     themeLight: "Switch to light theme",
-    previewStart: "Open interactive preview",
   },
   "zh-CN": {
     nav: ["功能", "流程"],
@@ -127,7 +115,6 @@ const COPY = {
     footerTerms: "服务条款",
     themeDark: "切换到深色主题",
     themeLight: "切换到浅色主题",
-    previewStart: "打开交互预览",
   },
 } as const;
 
@@ -187,40 +174,6 @@ const BUILT_WITH_TOOLS = [
 const currentYear = new Date().getFullYear();
 
 export function LandingPage() {
-  const [previewReady, setPreviewReady] = useState(false);
-  // Set only by an explicit click, so the app focuses itself only then.
-  const [previewFocus, setPreviewFocus] = useState(false);
-  const previewStageRef = useRef<HTMLDivElement>(null);
-  // The interactive app is ~660 KB, so it stays out of the first load. Once
-  // the visitor starts scrolling toward it, it loads in the background; the
-  // poster remains until the app is ready. Clicking the button still works.
-  useEffect(() => {
-    if (previewReady) {
-      return;
-    }
-    const stage = previewStageRef.current;
-    if (!stage) {
-      return;
-    }
-    let observer: IntersectionObserver | undefined;
-    const arm = () => {
-      observer = new IntersectionObserver(
-        ([entry]) => {
-          if (entry?.isIntersecting) {
-            observer?.disconnect();
-            setPreviewReady(true);
-          }
-        },
-        { rootMargin: "600px 0px" },
-      );
-      observer.observe(stage);
-    };
-    window.addEventListener("scroll", arm, { once: true, passive: true });
-    return () => {
-      window.removeEventListener("scroll", arm);
-      observer?.disconnect();
-    };
-  }, [previewReady]);
   const [language, setLanguage] = useState<Language>(() => {
     const saved = localStorage.getItem("openkara-site-language");
     if (saved === "en" || saved === "zh-CN") {
@@ -242,7 +195,6 @@ export function LandingPage() {
       : "light";
   });
   const copy = COPY[language];
-  const appLanguage = language;
 
   // Apply the theme before paint so there is no dark→light flash when the
   // OS prefers light. The inline script in index.html covers the pre-JS
@@ -259,14 +211,12 @@ export function LandingPage() {
       ?.setAttribute("content", theme === "dark" ? "#08090a" : "#f7f7f5");
   }, [language, theme]);
 
-  const previewStart = (
-    <button
+  const previewLink = (
+    <a
       className="preview-start"
-      type="button"
-      onClick={() => {
-        setPreviewFocus(true);
-        setPreviewReady(true);
-      }}
+      href="https://youtu.be/OznVDmp9igk"
+      target="_blank"
+      rel="noreferrer"
     >
       <img
         src={withBase(`/img/preview/${language}-${theme}.webp`)}
@@ -276,9 +226,9 @@ export function LandingPage() {
       />
       <span>
         <Play size={13} fill="currentColor" />
-        {copy.previewStart}
+        {copy.secondary}
       </span>
-    </button>
+    </a>
   );
 
   return (
@@ -352,19 +302,7 @@ export function LandingPage() {
         </section>
 
         <section className="preview-section" aria-label="OpenKara preview">
-          <div className="preview-stage" ref={previewStageRef}>
-            {previewReady ? (
-              <Suspense fallback={previewStart}>
-                <AppPreview
-                  language={appLanguage}
-                  theme={theme}
-                  focusOnMount={previewFocus}
-                />
-              </Suspense>
-            ) : (
-              previewStart
-            )}
-          </div>
+          <div className="preview-stage">{previewLink}</div>
         </section>
         <section className="built-with-section" aria-label={copy.builtWith}>
           <div className="content-width">

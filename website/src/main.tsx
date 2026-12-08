@@ -1,6 +1,5 @@
 import React from "react";
 import ReactDOM from "react-dom/client";
-import "@/styles/globals.css";
 import { DocumentPage } from "./DocumentPage";
 import { getDocumentRoute } from "./document-route";
 import { LandingPage } from "./LandingPage";

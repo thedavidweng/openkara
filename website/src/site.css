@@ -401,7 +401,6 @@ a {
   filter: blur(14px);
 }
 
-.product-preview,
 .preview-start {
   position: relative;
   z-index: 1;
@@ -464,99 +463,6 @@ a {
   .preview-start span {
     transition: none;
   }
-}
-
-/* Desktop: let the embedded app fill the wide preview frame. Only enforce a
-   minimum so narrow frames don't collapse the layout below the design width.
-   Fixed 920px width + scale belongs to the mobile bleed rules below — applying
-   it here left a blank strip on the right of wide desktop frames. */
-.product-preview > * {
-  min-width: var(--preview-design-width);
-  height: 100%;
-}
-
-/* The global `button, a { font-family: inherit }` above only carries
-   font-family (not font-size), so Tailwind text-[10px] / text-[11px] utilities
-   on embedded app controls like the Separate button keep their own sizing.
-   No font-size reset is needed here. */
-
-.product-preview [data-preview-interaction-mode="playlist-only"] {
-  user-select: none;
-}
-
-.product-preview
-  [data-preview-interaction-mode="playlist-only"]
-  button:not([data-preview-playlist-switch="true"]):not(
-    [data-preview-lyrics-interactive="true"]
-  ):not([data-preview-sidebar-toggle="true"]):not(
-    [data-preview-play-toggle="true"]
-  ):not([data-preview-playback-interactive="true"]):not(
-    [data-preview-song-switch="true"]
-  ),
-.product-preview
-  [data-preview-interaction-mode="playlist-only"]
-  input:not([data-preview-playback-interactive="true"]),
-.product-preview
-  [data-preview-interaction-mode="playlist-only"]
-  [role="slider"]:not([data-preview-playback-interactive="true"]) {
-  pointer-events: none;
-  cursor: default;
-}
-
-.product-preview
-  [data-preview-interaction-mode="playlist-only"]
-  [data-preview-playlist-switch="true"],
-.product-preview
-  [data-preview-interaction-mode="playlist-only"]
-  [data-preview-sidebar-toggle="true"],
-.product-preview
-  [data-preview-interaction-mode="playlist-only"]
-  [data-preview-play-toggle="true"],
-.product-preview
-  [data-preview-interaction-mode="playlist-only"]
-  [data-preview-playback-interactive="true"],
-.product-preview
-  [data-preview-interaction-mode="playlist-only"]
-  [data-preview-song-switch="true"] {
-  cursor: pointer;
-}
-
-.product-preview
-  [data-preview-interaction-mode="playlist-only"]
-  [data-preview-playback-interactive="true"],
-.product-preview
-  [data-preview-interaction-mode="playlist-only"]
-  [data-preview-playback-interactive="true"]
-  button,
-.product-preview
-  [data-preview-interaction-mode="playlist-only"]
-  [data-preview-playback-interactive="true"]
-  input,
-.product-preview
-  [data-preview-interaction-mode="playlist-only"]
-  [data-preview-playback-interactive="true"]
-  [role="slider"] {
-  pointer-events: auto !important;
-  cursor: pointer !important;
-}
-
-/* Lyrics utility controls (font size, offset) are wrapped in containers
-   marked data-preview-lyrics-interactive so the playlist-only pointer-events
-   blocklist doesn't disable their buttons. Only re-enable when the controls
-   are actually visible (hover-revealed or pinned via data-visible).
-   !important is needed because the blocklist rule accumulates extra
-   specificity from its :not() pseudo-class exclusions. */
-.product-preview
-  [data-preview-interaction-mode="playlist-only"]
-  .group:hover
-  [data-preview-lyrics-interactive="true"]
-  button,
-.product-preview
-  [data-preview-interaction-mode="playlist-only"]
-  [data-preview-lyrics-interactive="true"][data-visible="true"]
-  button {
-  pointer-events: auto !important;
-  cursor: pointer !important;
 }
 
 .built-with-section {
@@ -1154,38 +1060,6 @@ a {
     opacity: 0.55;
     height: 12%;
     filter: blur(12px);
-  }
-
-  /* Same desktop mock, miniaturized. Left inset only; the window itself is
-     wider than the viewport so its right edge (and right half of the UI)
-     bleeds off-screen — clipped by .preview-stage, not by a padded frame. */
-  .product-preview {
-    --preview-left-inset: var(--landing-gutter);
-    --preview-visible-width: calc(100vw - var(--preview-left-inset));
-    --preview-scale: calc(
-      var(--preview-visible-width) * 2 / var(--preview-design-width)
-    );
-    width: calc(var(--preview-design-width) * var(--preview-scale));
-    max-width: none;
-    aspect-ratio: auto;
-    height: calc(var(--preview-design-width) * 9 / 16 * var(--preview-scale));
-    margin-inline: 0;
-    margin-left: var(--preview-left-inset);
-    border-radius: 14px;
-  }
-
-  .product-preview > * {
-    width: var(--preview-design-width);
-    min-width: var(--preview-design-width);
-    height: calc(var(--preview-design-width) * 9 / 16);
-    transform: scale(var(--preview-scale));
-    transform-origin: top left;
-    margin-right: calc(
-      var(--preview-design-width) * (var(--preview-scale) - 1)
-    );
-    margin-bottom: calc(
-      var(--preview-design-width) * 9 / 16 * (var(--preview-scale) - 1)
-    );
   }
 
   .feature-section {

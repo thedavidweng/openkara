@@ -1,8 +1,9 @@
 # OpenKara
 
-Cross-platform Tauri 2 karaoke app with React/TypeScript UI and local AI stem separation.
+Cross-platform karaoke app written in Go with a MyGo native UI and local AI stem separation.
 
-- Package manager: `pnpm`. Run `mise run gate` before push; never use `--no-verify` or `HK=0`.
+- Run `mise run gate` before push; never use `--no-verify` or `HK=0`. The gate checks `gofmt`, `go vet ./...`, and `go test -race -count=1 ./...`.
 - Implementation code is authoritative for behavior.
-- Dependency bumps: `vite-plus` pins its own `vite` core and `vitest`. When it changes, set the `vite` alias (`npm:@voidzero-dev/vite-plus-core@…`) and `vitest`/`@vitest/coverage-v8` in `pnpm-workspace.yaml` to the versions in `vite-plus`'s own `dependencies`, or `vp` refuses to start.
-- Tauri: npm `@tauri-apps/api` / `@tauri-apps/plugin-*` must stay on the same minor as the Rust `tauri*` crates. Dependabot ignores Tauri minor/major bumps on both sides; do them in one manual sync PR across Cargo and npm.
+- Build app artifacts with `go tool mygo build`; keep `mygo.config.ts`, `main.go`, and `package.json` versions in sync.
+- `website/` is the only remaining TypeScript UI. It shares the root `package.json`, `pnpm-lock.yaml`, and `pnpm-workspace.yaml`; keep the `docs:*` scripts working when changing website dependencies.
+- Dependency bumps: `vite-plus` pins its own `vite` core. When it changes, set the `vite` alias (`npm:@voidzero-dev/vite-plus-core@…`) in `pnpm-workspace.yaml` to the version in `vite-plus`'s own `dependencies`, or `vp` may refuse to start.
