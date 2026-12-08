@@ -49,8 +49,10 @@ jobs:
     timeout-minutes: 5
     permissions:
       contents: read
+      actions: read # find the previous successful scheduled run
       pull-requests: write # labeler needs this to add/remove labels
     outputs:
+      skip: ${{ steps.noop.outputs.skip }}
       expected-jobs: ${{ steps.classify.outputs.expected-jobs }}
       unknown: ${{ steps.classify.outputs.unknown }}
       light-only: ${{ steps.classify.outputs.light-only }}
@@ -68,9 +70,30 @@ jobs:
       run_tauri-build-smoke: ${{ steps.classify.outputs.run_tauri-build-smoke }}
       run_tauri-build: ${{ steps.classify.outputs.run_tauri-build }}
     steps:
+      - name: Check whether scheduled commit already ran
+        id: noop
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT_NAME: ${{ github.event_name }}
+          HEAD_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT_NAME" != "schedule" ]; then
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          last_sha="$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/ci.yml/runs?event=schedule&status=success&per_page=1" --jq '.workflow_runs[0].head_sha // empty')"
+          if [ "$last_sha" = "$HEAD_SHA" ]; then
+            echo "main already has a successful scheduled run at ${HEAD_SHA}; skipping."
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+          fi
+
       # paths-filter uses the GitHub API for PR events (no checkout needed);
       # for push events it diffs via git, so checkout is required.
       - name: Checkout
+        if: steps.noop.outputs.skip != 'true'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -81,6 +104,7 @@ jobs:
         # triage aid); path detection below is what gates jobs.
         uses: actions/labeler@bf12e9b00b37c5c0ca2b87b79b2daf7891dbda13 # v7.0.0
         if: >
+          steps.noop.outputs.skip != 'true' &&
           github.event_name == 'pull_request' &&
           github.event.pull_request.head.repo.full_name == github.repository
         with:
@@ -89,6 +113,7 @@ jobs:
 
       - name: Collect changed files
         id: collect
+        if: steps.noop.outputs.skip != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           EVENT_NAME: ${{ github.event_name }}
@@ -141,6 +166,7 @@ jobs:
 
       - name: Classify changes
         id: classify
+        if: steps.noop.outputs.skip != 'true'
         env:
           EVENT_NAME: ${{ inputs.pull_request != '' && 'release_dispatch' || github.event_name }}
           PR_LABELS: ${{ toJson(github.event.pull_request.labels.*.name) }}
@@ -507,6 +533,8 @@ jobs:
 
   workflow-lint:
     name: Workflow lint and security
+    needs: triage
+    if: needs.triage.outputs.skip != 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
 
@@ -1323,6 +1351,7 @@ jobs:
           RUN_ID: ${{ github.run_id }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           HEAD_SHA: ${{ github.sha }}
+          SKIP_CI: ${{ needs.triage.outputs.skip }}
           EXPECTED_JOBS: ${{ needs.triage.outputs.expected-jobs }}
           TRIAGE: ${{ needs.triage.result }}
           CONVENTIONAL_COMMITS: ${{ needs.conventional-commits.result }}
@@ -1343,6 +1372,10 @@ jobs:
           UNKNOWN_FLAG: ${{ needs.triage.outputs.unknown }}
         run: |
           set -euo pipefail
+          if [ "$SKIP_CI" = "true" ]; then
+            echo "Scheduled commit already passed CI; nothing to verify."
+            exit 0
+          fi
 
           # All checkable jobs and their result env vars.
           JOBS=(

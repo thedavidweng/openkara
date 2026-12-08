@@ -125,10 +125,10 @@ jobs:
       - name: Restore Rust cache
         uses: swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          shared-key: openkara-macos-release-${{ inputs.tauri_target }}
+          shared-key: openkara-macos-release-${{ inputs.tauri_target }}-${{ inputs.release_build && 'fat-lto' || 'thin-lto-o1' }}
           workspaces: ./src-tauri -> target
           cache-bin: false
-          key: ${{ github.sha }}
+          key: ${{ hashFiles('src-tauri/Cargo.lock') }}
 
       - name: Restore ONNX Runtime cache
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
