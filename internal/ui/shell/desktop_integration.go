@@ -1,0 +1,343 @@
+package shell
+
+import (
+	"context"
+	"encoding/base64"
+
+	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/ui"
+	"github.com/thedavidweng/openkara/internal/model"
+	"github.com/thedavidweng/openkara/internal/ui/uistate"
+)
+
+func stopPlayback(store *uistate.AppStore) {
+	if store.Services == nil || store.Services.Audio == nil {
+		playback := store.Playback.Peek()
+		playback.IsPlaying = false
+		playback.PositionMS = 0
+		store.Playback.Set(playback)
+		return
+	}
+	store.Run("Stop playback", func(ctx context.Context) error {
+		_, err := store.Services.Audio.Stop(ctx)
+		return err
+	})
+}
+
+func playNextQueuedSong(store *uistate.AppStore) {
+	queue := append([]model.QueueItem(nil), store.Queue.Peek()...)
+	if len(queue) == 0 {
+		return
+	}
+	next := queue[0]
+	store.Queue.Set(queue[1:])
+	store.QueueHistory.Set(append(store.QueueHistory.Peek(), next.SongID))
+	store.PlaySong(next.SongID)
+}
+
+func playPreviousSong(store *uistate.AppStore) {
+	history := append([]string(nil), store.QueueHistory.Peek()...)
+	if len(history) == 0 {
+		store.Seek(0)
+		return
+	}
+	previous := history[len(history)-1]
+	store.QueueHistory.Set(history[:len(history)-1])
+	store.PlaySong(previous)
+}
+
+func adjustPitch(store *uistate.AppStore, delta int8) {
+	semitones := store.PitchSemitones.Peek() + delta
+	if semitones < -12 {
+		semitones = -12
+	}
+	if semitones > 12 {
+		semitones = 12
+	}
+	store.PitchSemitones.Set(semitones)
+	if store.Services == nil || store.Services.Audio == nil {
+		return
+	}
+	store.Run("Set pitch", func(ctx context.Context) error {
+		_, err := store.Services.Audio.SetPitchSemitones(ctx, semitones)
+		return err
+	})
+}
+
+func adjustTempo(store *uistate.AppStore, delta float32) {
+	rate := store.TempoRatio.Peek() + delta
+	if rate < 0.5 {
+		rate = 0.5
+	}
+	if rate > 2 {
+		rate = 2
+	}
+	store.TempoRatio.Set(rate)
+	if store.Services == nil || store.Services.Audio == nil {
+		return
+	}
+	store.Run("Set tempo", func(ctx context.Context) error {
+		_, err := store.Services.Audio.SetTempoRate(ctx, rate)
+		return err
+	})
+}
+
+func toggleFullscreen(store *uistate.AppStore, win *mygo.Window) {
+	open := !store.FullscreenOpen.Peek()
+	store.FullscreenOpen.Set(open)
+	if win != nil {
+		win.SetFullScreen(open)
+	}
+}
+
+func seekBy(store *uistate.AppStore, delta int64) {
+	playback := store.Playback.Peek()
+	if playback.SongID == nil || *playback.SongID == "" {
+		return
+	}
+	position := int64(playback.PositionMS) + delta
+	if position < 0 {
+		position = 0
+	}
+	if playback.DurationMS != nil && uint64(position) > *playback.DurationMS {
+		position = int64(*playback.DurationMS)
+	}
+	store.Seek(uint64(position))
+}
+
+func handleEscape(store *uistate.AppStore, win *mygo.Window) bool {
+	if store.ActiveDialog.Peek().Kind != uistate.DialogNone {
+		store.CloseDialog()
+		return true
+	}
+	if store.SettingsOpen.Peek() {
+		store.SettingsOpen.Set(false)
+		return true
+	}
+	if store.QueueOpen.Peek() {
+		store.QueueOpen.Set(false)
+		return true
+	}
+	if store.FullscreenOpen.Peek() {
+		store.FullscreenOpen.Set(false)
+		if win != nil {
+			win.SetFullScreen(false)
+		}
+		return true
+	}
+	if store.SearchQuery.Peek() != "" {
+		store.SearchQuery.Set("")
+		return true
+	}
+	return false
+}
+
+func commandPressed(ev ui.KeyEvent) bool {
+	// Shift is allowed so Cmd/Ctrl+= and Cmd/Ctrl+Shift+= both increase the lyrics font.
+	return ev.Mods&ui.Cmd != 0 && ev.Mods&^(ui.Cmd|ui.Shift) == 0
+}
+
+// HandleKeyEvent routes OpenKara's application shortcuts. The optional
+// window is used only for fullscreen/window chrome side effects; passing no
+// window keeps the router fully testable.
+func HandleKeyEvent(store *uistate.AppStore, ev ui.KeyEvent, windows ...*mygo.Window) bool {
+	var win *mygo.Window
+	if len(windows) > 0 {
+		win = windows[0]
+	}
+	if commandPressed(ev) {
+		switch ev.Key {
+		case ui.KeyB:
+			store.SidebarOpen.Set(!store.SidebarOpen.Peek())
+			return true
+		case ui.KeyO:
+			promptImport(store)
+			return true
+		case ui.KeyComma:
+			store.SettingsOpen.Set(!store.SettingsOpen.Peek())
+			return true
+		case ui.KeyL:
+			if youtubeEnabled(store) {
+				openYouTubeLinkDialog(store)
+				return true
+			}
+			return false
+		case ui.KeyF:
+			store.SidebarOpen.Set(true)
+			requestSearchFocus()
+			return true
+		case ui.KeyPeriod:
+			stopPlayback(store)
+			return true
+		case ui.KeyS:
+			if id := store.Playback.Peek().SongID; id != nil && *id != "" {
+				separateSongs(store, []string{*id})
+			}
+			return true
+		case ui.KeyLeft:
+			seekBy(store, -int64(seekStepMS))
+			return true
+		case ui.KeyRight:
+			seekBy(store, int64(seekStepMS))
+			return true
+		case ui.KeyEqual:
+			adjustLyricsFont(store, 4)
+			return true
+		case ui.KeyMinus:
+			adjustLyricsFont(store, -4)
+			return true
+		case ui.Key0:
+			store.LyricsFontSize.Set(32)
+			return true
+		}
+		return false
+	}
+
+	if ev.Mods&(ui.Ctrl|ui.Alt|ui.Super) != 0 {
+		return false
+	}
+	switch ev.Key {
+	case ui.KeyPageUp:
+		pageLyrics(store, -1)
+		return true
+	case ui.KeyPageDown:
+		pageLyrics(store, 1)
+		return true
+	case ui.KeyQ:
+		store.QueueOpen.Set(!store.QueueOpen.Peek())
+		return true
+	case ui.KeyM:
+		toggleMute(store)
+		return true
+	case ui.KeyF:
+		toggleFullscreen(store, win)
+		return true
+	case ui.KeySpace:
+		store.TogglePlayback()
+		return true
+	case ui.KeyUp:
+		volume := store.Playback.Peek().Volume + 0.05
+		if volume > 1 {
+			volume = 1
+		}
+		store.SetVolume(volume)
+		return true
+	case ui.KeyDown:
+		volume := store.Playback.Peek().Volume - 0.05
+		if volume < 0 {
+			volume = 0
+		}
+		store.SetVolume(volume)
+		return true
+	case ui.KeyEscape:
+		return handleEscape(store, win)
+	}
+	return false
+}
+
+// BindShortcuts installs OpenKara's keyboard shortcuts in the current native
+// UI component. WindowChrome calls it; it is exported for tests and for an
+// app shell that renders chrome through another composition root.
+func BindShortcuts(store *uistate.AppStore, win *mygo.Window) {
+	bind := func(mods ui.Modifiers, key ui.Key) {
+		ui.Shortcut(mods, key, func() { HandleKeyEvent(store, ui.KeyEvent{Key: key, Mods: mods}, win) })
+	}
+	for _, key := range []ui.Key{ui.KeyB, ui.KeyO, ui.KeyComma, ui.KeyF, ui.KeyPeriod, ui.KeyS, ui.KeyLeft, ui.KeyRight, ui.KeyEqual, ui.KeyMinus, ui.Key0} {
+		bind(ui.Cmd, key)
+	}
+	if youtubeEnabled(store) {
+		bind(ui.Cmd, ui.KeyL)
+	}
+	for _, key := range []ui.Key{ui.KeyPageUp, ui.KeyPageDown, ui.KeyQ, ui.KeyM, ui.KeyF, ui.KeySpace, ui.KeyUp, ui.KeyDown, ui.KeyEscape} {
+		bind(0, key)
+	}
+}
+
+// BuildAppMenu builds the native application menu. The caller installs the
+// returned menu once the application is ready.
+func BuildAppMenu(store *uistate.AppStore, win *mygo.Window) *mygo.Menu {
+	click := func(fn func()) func(*mygo.MenuItem, *mygo.Window) {
+		return func(*mygo.MenuItem, *mygo.Window) { fn() }
+	}
+	return mygo.NewMenu([]*mygo.MenuItem{
+		{Role: mygo.RoleAppMenu},
+		{Label: "File", Submenu: []*mygo.MenuItem{
+			{Label: "Import Files…", Accelerator: "CmdOrCtrl+O", Click: click(func() { promptImport(store) })},
+			{Label: "Open Library Folder…", Click: click(func() {
+				paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{Title: "Open Library Folder", Directory: true, Parent: win})
+				if err == nil && len(paths) > 0 && store.Services != nil && store.Services.Library != nil {
+					store.Run("Open library", func(ctx context.Context) error {
+						_, err := store.Services.Library.AddLocalLibrary(ctx, paths[0])
+						return err
+					})
+				}
+			})},
+			mygo.Separator(),
+			{Label: "Settings…", Accelerator: "CmdOrCtrl+,", Click: click(func() { store.SettingsOpen.Set(true) })},
+			mygo.Separator(),
+			{Role: mygo.RoleClose},
+		}},
+		{Role: mygo.RoleEditMenu},
+		{Label: "Playback", Submenu: []*mygo.MenuItem{
+			{Label: "Play/Pause", Accelerator: "Space", Click: click(store.TogglePlayback)},
+			{Label: "Stop", Accelerator: "CmdOrCtrl+.", Click: click(func() { stopPlayback(store) })},
+			{Label: "Next", Click: click(func() { playNextQueuedSong(store) })},
+			{Label: "Previous", Click: click(func() { playPreviousSong(store) })},
+			mygo.Separator(),
+			{Label: "Mute", Accelerator: "M", Click: click(func() { toggleMute(store) })},
+			mygo.Separator(),
+			{Label: "Key Up", Click: click(func() { adjustPitch(store, 1) })},
+			{Label: "Key Down", Click: click(func() { adjustPitch(store, -1) })},
+			{Label: "Tempo Up", Click: click(func() { adjustTempo(store, 0.05) })},
+			{Label: "Tempo Down", Click: click(func() { adjustTempo(store, -0.05) })},
+		}},
+		{Label: "View", Submenu: []*mygo.MenuItem{
+			{Label: "Toggle Sidebar", Accelerator: "CmdOrCtrl+B", Click: click(func() { store.SidebarOpen.Set(!store.SidebarOpen.Peek()) })},
+			{Label: "Toggle Queue", Accelerator: "Q", Click: click(func() { store.QueueOpen.Set(!store.QueueOpen.Peek()) })},
+			{Label: "Fullscreen Player", Accelerator: "F", Click: click(func() { toggleFullscreen(store, win) })},
+			mygo.Separator(),
+			{Label: "Search", Accelerator: "CmdOrCtrl+F", Click: click(func() {
+				store.SidebarOpen.Set(true)
+				requestSearchFocus()
+			})},
+		}},
+		{Role: mygo.RoleWindowMenu},
+		{Role: mygo.RoleHelp},
+	})
+}
+
+var trayIconPNG, _ = base64.StdEncoding.DecodeString("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==")
+
+// SetupTray installs the system tray and returns it so the caller owns its
+// lifetime. Menu actions are the small playback/window control surface that
+// desktop users expect while the main window is hidden.
+func SetupTray(store *uistate.AppStore, win *mygo.Window) (*mygo.Tray, error) {
+	click := func(fn func()) func(*mygo.MenuItem, *mygo.Window) {
+		return func(*mygo.MenuItem, *mygo.Window) { fn() }
+	}
+	menu := mygo.NewMenu([]*mygo.MenuItem{
+		{Label: "Play/Pause", Click: click(store.TogglePlayback)},
+		{Label: "Next", Click: click(func() { playNextQueuedSong(store) })},
+		mygo.Separator(),
+		{Label: "Show OpenKara", Click: click(func() {
+			if win != nil {
+				win.Show()
+				win.Focus()
+			}
+		})},
+		mygo.Separator(),
+		{Role: mygo.RoleQuit},
+	})
+	return mygo.NewTray(mygo.TrayOptions{ID: "openkara", Icon: trayIconPNG, IconIsTemplate: true, ToolTip: "OpenKara", Menu: menu})
+}
+
+// BindFileDrop imports files and folders dropped anywhere on the window. The
+// returned function unbinds the handler.
+func BindFileDrop(win *mygo.Window, store *uistate.AppStore) func() {
+	if win == nil {
+		return func() {}
+	}
+	return win.OnFileDrop(func(e *mygo.FileDropEvent) {
+		importPaths(store, append([]string(nil), e.Paths...))
+	})
+}
