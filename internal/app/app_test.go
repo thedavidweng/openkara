@@ -190,8 +190,8 @@ func TestAppEndToEnd(t *testing.T) {
 	desktop.Store.SettingsOpen.Set(false)
 	frame(t, tester, poster)
 
-	if err := tester.Click("Toggle queue"); err != nil {
-		t.Fatalf("click queue toggle: %v", err)
+	if err := tester.Click("Queue"); err != nil {
+		t.Fatalf("click queue button: %v", err)
 	}
 	frame(t, tester, poster)
 	if !desktop.Store.QueueOpen.Peek() || !tester.HasText("Queue") {

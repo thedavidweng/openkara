@@ -1,6 +1,7 @@
 package shell
 
 import (
+	"runtime"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
@@ -42,8 +43,19 @@ func TestWindowChromeRendersAndToolbarActions(t *testing.T) {
 	}, 900, 90)
 	defer tester.Close()
 	tester.Frame()
-	if !tester.HasText("OpenKara") {
-		t.Fatalf("chrome did not render the title")
+	chrome, ok := tester.Find("Window chrome")
+	if !ok {
+		t.Fatalf("window chrome is missing")
+	}
+	if got, want := chrome.H, float32(35.75); got != want {
+		t.Fatalf("desktop chrome height = %v, want %v", got, want)
+	}
+	title, ok := tester.Find("OpenKara")
+	if !ok {
+		t.Fatalf("desktop chrome did not render the far-left title")
+	}
+	if title.X > 40 {
+		t.Fatalf("desktop title is not at the far left: rect %#v", title)
 	}
 	if airplay != 1 || monitor != 1 {
 		t.Fatalf("slots built airplay=%d monitor=%d", airplay, monitor)
@@ -58,17 +70,46 @@ func TestWindowChromeRendersAndToolbarActions(t *testing.T) {
 	if !store.SidebarOpen.Peek() {
 		t.Fatalf("installed Cmd/Ctrl+B shortcut did not reopen the sidebar")
 	}
-	if err := tester.Click("Toggle queue"); err != nil {
-		t.Fatalf("click queue toggle: %v", err)
-	}
-	if !store.QueueOpen.Peek() {
-		t.Fatalf("queue toggle did not open the queue")
+	if err := tester.Click("Toggle queue"); err == nil {
+		t.Fatalf("chrome still has a queue button not present in the real toolbar")
 	}
 	if err := tester.Click("Settings"); err != nil {
 		t.Fatalf("click settings: %v", err)
 	}
 	if !store.SettingsOpen.Peek() {
 		t.Fatalf("settings button did not open settings")
+	}
+}
+
+func TestWindowChromeMacHasEmptyCenterDragRegion(t *testing.T) {
+	if runtime.GOOS != "darwin" {
+		t.Skip("macOS chrome is only used on darwin")
+	}
+	store := testStore()
+	tester := ui.NewTester(func() { WindowChrome(store, ChromeSlots{}) }, 900, 90)
+	defer tester.Close()
+	tester.Frame()
+	chrome, ok := tester.Find("Window chrome")
+	if !ok {
+		t.Fatalf("window chrome is missing")
+	}
+	if got, want := chrome.H, float32(48); got != want {
+		t.Fatalf("mac chrome height = %v, want %v", got, want)
+	}
+	if tester.HasExactText("OpenKara") {
+		t.Fatalf("mac chrome renders centered title text")
+	}
+	toggle, ok := tester.Find("Toggle sidebar")
+	if !ok {
+		t.Fatalf("sidebar toggle is missing")
+	}
+	if got, want := toggle.X, float32(91); got < want-1 || got > want+1 {
+		t.Fatalf("sidebar toggle x = %v, want traffic-light safe inset %v", got, want)
+	}
+	for _, label := range []string{"Import", "Settings"} {
+		if err := tester.Click(label); err != nil {
+			t.Fatalf("mac chrome missing clickable %q: %v", label, err)
+		}
 	}
 }
 
@@ -99,8 +140,11 @@ func TestSidebarEmptyLibraryAndPlaylistNavigation(t *testing.T) {
 	tester := ui.NewTester(func() { Sidebar(store) }, 360, 720)
 	defer tester.Close()
 	tester.Frame()
-	if !tester.HasText("No music yet") || !tester.HasText("Import Files") {
+	if !tester.HasText("No tracks yet") || !tester.HasText("Import Music") {
 		t.Fatalf("empty library state is missing")
+	}
+	if tester.HasText("No music yet") || tester.HasText("Import Files") || tester.HasText("Separate All") {
+		t.Fatalf("empty library renders obsolete copy or the hidden batch footer")
 	}
 	if err := tester.Click("Favorites"); err != nil {
 		t.Fatalf("click playlist: %v", err)
@@ -112,11 +156,188 @@ func TestSidebarEmptyLibraryAndPlaylistNavigation(t *testing.T) {
 	if !tester.HasText("Favorites") {
 		t.Fatalf("active playlist header is missing")
 	}
+	if tester.HasText("LOCAL MUSIC") {
+		t.Fatalf("active playlist mode still renders the local-music sort header")
+	}
+	if !tester.HasText("PLAYLISTS") {
+		t.Fatalf("active playlist mode must keep the playlists section")
+	}
 	if err := tester.Click("Back to library"); err != nil {
 		t.Fatalf("click playlist back button: %v", err)
 	}
 	if store.ActivePlaylistID.Peek() != "" {
 		t.Fatalf("back did not clear the active playlist")
+	}
+}
+
+func TestSidebarBatchFooterVisibility(t *testing.T) {
+	store := testStore()
+	tester := ui.NewTester(func() { Sidebar(store) }, 720, 720)
+	defer tester.Close()
+	tester.Frame()
+	if tester.HasText("Separate All") || tester.HasText("Upgrade All to 4-stem") {
+		t.Fatalf("batch footer is visible with an empty library")
+	}
+	seedSongs(store)
+	tester.Frame()
+	if !tester.HasText("Separate All") {
+		t.Fatalf("batch footer is missing with separable songs")
+	}
+	store.HideBatchSeparate.Set(true)
+	tester.Frame()
+	if tester.HasText("Separate All") {
+		t.Fatalf("batch footer ignores hideBatchSeparate")
+	}
+}
+
+func TestAlphabetRailRenderConditions(t *testing.T) {
+	store := testStore()
+	seedSongs(store)
+	tester := ui.NewTester(func() { Sidebar(store) }, 720, 720)
+	defer tester.Close()
+	tester.Frame()
+	if tester.HasExactText("Z") {
+		t.Fatalf("alphabet rail rendered in non-alphabetical recent sort")
+	}
+	store.SortMode.Set(config.LibrarySortTitleAsc)
+	tester.Frame()
+	if !tester.HasExactText("Z") {
+		t.Fatalf("alphabet rail missing for alphabetical sort at desktop width")
+	}
+	alpha, ok := tester.Find("Alpha")
+	if !ok {
+		t.Fatalf("alpha row is missing")
+	}
+	beta, ok := tester.Find("Beta")
+	if !ok {
+		t.Fatalf("beta row is missing")
+	}
+	if alpha.H < 53.5 || alpha.H > 54.5 {
+		t.Fatalf("song row height = %v, want the measured 54px compact row", alpha.H)
+	}
+	if gap := beta.Y - (alpha.Y + alpha.H); gap < 3.5 || gap > 4.5 {
+		t.Fatalf("song row gap = %v, want 4px", gap)
+	}
+	rail, ok := tester.Find("Alphabet rail")
+	if !ok {
+		t.Fatalf("alphabet rail element is missing")
+	}
+	footer, ok := tester.Find("Separate All")
+	if !ok {
+		t.Fatalf("batch footer is missing")
+	}
+	if rail.Y+rail.H >= footer.Y {
+		t.Fatalf("alphabet rail escapes onto the batch footer: rail=%#v footer=%#v", rail, footer)
+	}
+	store.SearchQuery.Set("no matching song")
+	tester.Frame()
+	if tester.HasExactText("Z") || !tester.HasText("No tracks yet") {
+		t.Fatalf("alphabet rail rendered with zero filtered songs")
+	}
+	store.SearchQuery.Set("")
+	store.ActivePlaylistID.Set("p1")
+	tester.Frame()
+	if tester.HasExactText("Z") {
+		t.Fatalf("alphabet rail rendered in playlist mode")
+	}
+}
+
+func TestBatchFooterPlanMatchesMainRules(t *testing.T) {
+	song := model.Song{Hash: "song"}
+	drums := "drums.ogg"
+	statuses := map[string]model.SeparationStatus{}
+	plan := planBatchFooter([]model.Song{song}, statuses, false, false, model.StemModeFour, model.BatchSeparationStatus{})
+	if plan.Hide || plan.ShowUpgrade {
+		t.Fatalf("unseparated separable song should show Separate All: %#v", plan)
+	}
+	plan = planBatchFooter(nil, statuses, false, false, model.StemModeFour, model.BatchSeparationStatus{})
+	if !plan.Hide {
+		t.Fatalf("zero separable songs should hide the idle button")
+	}
+	statuses["song"] = model.SeparationStatus{SongID: "song", State: model.SeparationCompleted}
+	plan = planBatchFooter([]model.Song{song}, statuses, false, false, model.StemModeFour, model.BatchSeparationStatus{})
+	if plan.Hide || !plan.ShowUpgrade {
+		t.Fatalf("two-stem library in four-stem mode should offer upgrade: %#v", plan)
+	}
+	plan = planBatchFooter([]model.Song{song}, statuses, false, true, model.StemModeFour, model.BatchSeparationStatus{})
+	if !plan.Hide {
+		t.Fatalf("hideUpgradeAll should hide the upgrade button")
+	}
+	statuses["song"] = model.SeparationStatus{SongID: "song", State: model.SeparationCompleted, StemPaths: model.StemPaths{Drums: &drums}}
+	plan = planBatchFooter([]model.Song{song}, statuses, false, false, model.StemModeFour, model.BatchSeparationStatus{})
+	if !plan.Hide {
+		t.Fatalf("fully separated matching library should hide the idle button")
+	}
+}
+
+func TestSearchOfferAppearsOnlyForCapableSources(t *testing.T) {
+	store := testStore()
+	version := "1.0.0"
+	store.StreamingSources.Set([]model.StreamingSource{{
+		SourceID: "source", Name: "Source", Enabled: true, Loaded: true, State: model.SourceReady,
+		InstalledVersion: &version, Manifest: &model.SourceManifest{Capabilities: []string{"search"}},
+	}})
+	tester := ui.NewTester(func() { Sidebar(store) }, 720, 720)
+	defer tester.Close()
+	tester.Frame()
+	if tester.HasText("Search online sources") {
+		t.Fatalf("search-source offer rendered without a query")
+	}
+	store.SearchQuery.Set("alpha")
+	tester.Frame()
+	if !tester.HasText("Search online sources for “alpha”") {
+		t.Fatalf("search-source offer is missing")
+	}
+	if err := tester.Click("Search online sources"); err != nil {
+		t.Fatalf("click search-source offer: %v", err)
+	}
+	if store.ActiveView.Peek() != uistate.ViewGlobalSearch {
+		t.Fatalf("search-source offer opened %v, want global search", store.ActiveView.Peek())
+	}
+}
+
+func TestSidebarResizeKeyboardAndVisualHandle(t *testing.T) {
+	store := testStore()
+	tester := ui.NewTester(func() { Sidebar(store) }, 720, 720)
+	defer tester.Close()
+	tester.Frame()
+	handle, ok := tester.Find("Resize sidebar")
+	if !ok {
+		t.Fatalf("sidebar resize handle is missing")
+	}
+	if got, want := handle.W, float32(4.875); got != want {
+		t.Fatalf("resize handle width = %v, want %v", got, want)
+	}
+	if err := tester.Focus("Resize sidebar"); err != nil {
+		t.Fatalf("focus resize handle: %v", err)
+	}
+	tester.Key(0, ui.KeyLeft)
+	if got, want := store.SidebarWidth.Peek(), float32(244); got != want {
+		t.Fatalf("after ArrowLeft width = %v, want %v", got, want)
+	}
+	tester.Key(0, ui.KeyEnd)
+	if got, want := store.SidebarWidth.Peek(), float32(uistate.SidebarMaxWidth); got != want {
+		t.Fatalf("after End width = %v, want %v", got, want)
+	}
+}
+
+func TestAlphabetBucketAndBatchCompletionLabels(t *testing.T) {
+	if got := alphabetBucket("Émile"); got != "E" {
+		t.Fatalf("accented bucket = %q, want E", got)
+	}
+	if got := alphabetBucket("123"); got != "#" {
+		t.Fatalf("numeric bucket = %q, want #", got)
+	}
+	batch := model.BatchSeparationStatus{Total: 4, Completed: 2, Skipped: 1, Failed: 1}
+	if got, want := batchCompletionLabel(batch), "Separation complete: 2 done, 1 skipped, 1 failed"; got != want {
+		t.Fatalf("completion label = %q, want %q", got, want)
+	}
+	if batchSeparationInProgress(batch) {
+		t.Fatalf("batch with every song completed, skipped or failed still counts as running")
+	}
+	batch.Failed = 0
+	if got, want := batchCompletionLabel(batch), "Separation complete: 2 done, 1 skipped"; got != want {
+		t.Fatalf("completion label without failures = %q, want %q", got, want)
 	}
 }
 

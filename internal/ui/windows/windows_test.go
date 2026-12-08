@@ -64,18 +64,22 @@ func newTestStore(services *contracts.RuntimeServices) (*uistate.AppStore, *queu
 }
 
 type fakeCatalog struct {
-	browseListing model.StreamingTrackListing
-	searchListing model.StreamingTrackListing
-	browseCalled  chan struct{}
-	searchQueries chan string
+	browseListing   model.StreamingTrackListing
+	searchListing   model.StreamingTrackListing
+	playlistListing model.StreamingPlaylistListing
+	playlistDetail  model.StreamingPlaylistDetail
+	browseCalled    chan struct{}
+	searchQueries   chan string
 }
 
 func newFakeCatalog() *fakeCatalog {
 	return &fakeCatalog{
-		browseListing: model.StreamingTrackListing{Tracks: []model.StreamingTrack{{SourceID: "source", RemoteTrackID: "remote 1", Title: "Song One", Artist: "Artist One"}}},
-		searchListing: model.StreamingTrackListing{Tracks: []model.StreamingTrack{{SourceID: "source", RemoteTrackID: "remote 2", Title: "Streaming Hit", Artist: "Remote Artist"}}},
-		browseCalled:  make(chan struct{}, 4),
-		searchQueries: make(chan string, 8),
+		browseListing:   model.StreamingTrackListing{Tracks: []model.StreamingTrack{{SourceID: "source", RemoteTrackID: "remote 1", Title: "Song One", Artist: "Artist One"}}},
+		searchListing:   model.StreamingTrackListing{Tracks: []model.StreamingTrack{{SourceID: "source", RemoteTrackID: "remote 2", Title: "Streaming Hit", Artist: "Remote Artist"}}},
+		playlistListing: model.StreamingPlaylistListing{Items: []model.StreamingPlaylist{{SourceID: "source", RemoteID: "playlist", Name: "Karaoke Mix"}}},
+		playlistDetail:  model.StreamingPlaylistDetail{SourceID: "source", RemoteID: "playlist", Name: "Karaoke Mix", Tracks: []model.StreamingTrack{{SourceID: "source", RemoteTrackID: "remote 1", Title: "Song One", Artist: "Artist One"}}},
+		browseCalled:    make(chan struct{}, 4),
+		searchQueries:   make(chan string, 8),
 	}
 }
 
@@ -88,10 +92,10 @@ func (f *fakeCatalog) Search(_ context.Context, _ string, query string, _ *strin
 	return f.searchListing, nil
 }
 func (f *fakeCatalog) ListPlaylists(context.Context, string, *string) (model.StreamingPlaylistListing, error) {
-	return model.StreamingPlaylistListing{}, nil
+	return f.playlistListing, nil
 }
 func (f *fakeCatalog) Playlist(context.Context, string, string, *string) (model.StreamingPlaylistDetail, error) {
-	return model.StreamingPlaylistDetail{}, nil
+	return f.playlistDetail, nil
 }
 func (f *fakeCatalog) ResolveMatch(context.Context, string) (model.PlayableMatch, error) {
 	return model.PlayableMatch{}, nil
@@ -195,7 +199,7 @@ func TestMonitorPickerListsMonitorsAndDefaultPrefersSecondExternal(t *testing.T)
 	})
 	tester := ui.NewTester(func() { MonitorPickerButton(store, mgr) }, 500, 300)
 	tester.Frame()
-	if err := tester.Click("Audience"); err != nil {
+	if err := tester.Click("Choose audience display"); err != nil {
 		t.Fatalf("click audience button: %v", err)
 	}
 	tester.Frame()
@@ -226,7 +230,7 @@ func TestStreamingBrowserTabsTracksAndSelection(t *testing.T) {
 	waitForQueued(t, poster)
 	poster.drain()
 	tester.Frame()
-	for _, text := range []string{"Liked Tracks", "Playlists", "Song One", "Artist One"} {
+	for _, text := range []string{"Liked songs", "Playlists", "Song One", "Artist One"} {
 		if !tester.HasText(text) {
 			t.Fatalf("browser missing %q; texts: %q", text, tester.Texts())
 		}
@@ -241,6 +245,32 @@ func TestStreamingBrowserTabsTracksAndSelection(t *testing.T) {
 	tester.Frame()
 	if !tester.HasText("Import 1 selected") {
 		t.Fatalf("selection import action missing; texts: %q", tester.Texts())
+	}
+	if err := tester.Click("Done"); err != nil {
+		t.Fatalf("leave select mode: %v", err)
+	}
+	tester.Frame()
+	if err := tester.Click("Playlists"); err != nil {
+		t.Fatalf("open playlists tab: %v", err)
+	}
+	tester.Frame()
+	waitForQueued(t, poster)
+	poster.drain()
+	tester.Frame()
+	if !tester.HasText("Karaoke Mix") {
+		t.Fatalf("playlist grid missing playlist; texts: %q", tester.Texts())
+	}
+	if err := tester.Click("Karaoke Mix"); err != nil {
+		t.Fatalf("open playlist detail: %v", err)
+	}
+	tester.Frame()
+	waitForQueued(t, poster)
+	poster.drain()
+	tester.Frame()
+	for _, text := range []string{"Back", "Import playlist", "Song One"} {
+		if !tester.HasText(text) {
+			t.Fatalf("playlist detail missing %q; texts: %q", text, tester.Texts())
+		}
 	}
 	tester.Close()
 }
@@ -333,10 +363,10 @@ func TestAirPlayButtonTogglesService(t *testing.T) {
 	store, poster := newTestStore(&contracts.RuntimeServices{AirPlay: airplay})
 	tester := ui.NewTester(func() { AirPlayButton(store) }, 500, 200)
 	tester.Frame()
-	if !tester.HasText("AirPlay") {
-		t.Fatalf("AirPlay label missing: %q", tester.Texts())
+	if tester.HasText("AirPlay on") {
+		t.Fatalf("AirPlay text pill is still rendered: %q", tester.Texts())
 	}
-	if err := tester.Click("AirPlay"); err != nil {
+	if err := tester.Click("Toggle AirPlay audience output"); err != nil {
 		t.Fatalf("click AirPlay: %v", err)
 	}
 	select {

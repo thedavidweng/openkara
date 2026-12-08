@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/url"
 	"strings"
+	"time"
 
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -123,7 +124,7 @@ func streamingTabs(source *model.StreamingSource, hasQuery bool) []string {
 func streamingTabLabel(tab string) string {
 	switch tab {
 	case "liked":
-		return "Liked Tracks"
+		return "Liked songs"
 	case "playlists":
 		return "Playlists"
 	default:
@@ -172,11 +173,12 @@ type streamingPageResult struct {
 // StreamingBrowser is the capability-driven native streaming catalog browser.
 func StreamingBrowser(store *uistate.AppStore, signIn *SignInManager) ui.Element {
 	theme := streamingTheme(store)
-	root := ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Gap(10), style.Padding(12), style.Background(theme.Background))
+	root := ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(16.25, 19.5, 78, 19.5), style.Background(theme.Surface))
 	root.Label("Streaming browser")
 
 	requestedTab := ui.NewSignal("")
 	selectedPlaylist := ui.NewSignal("")
+	playlistDetail := ui.NewSignal[*model.StreamingPlaylistDetail](nil)
 	loading := ui.NewSignal(false)
 	errorText := ui.NewSignal("")
 	cursor := ui.NewSignal("")
@@ -291,6 +293,17 @@ func StreamingBrowser(store *uistate.AppStore, signIn *SignInManager) ui.Element
 			}
 			cursor.Set(result.cursor)
 			hasMore.Set(result.hasMore)
+			if result.playlist != nil {
+				detail := *result.playlist
+				if more {
+					if previous := playlistDetail.Peek(); previous != nil {
+						detail.Tracks = append(append([]model.StreamingTrack(nil), previous.Tracks...), result.tracks...)
+					}
+				}
+				playlistDetail.Set(&detail)
+			} else if operation != "playlist_tracks" {
+				playlistDetail.Set(nil)
+			}
 			if operation == "playlists" {
 				items := result.playlists
 				if more {
@@ -347,110 +360,194 @@ func StreamingBrowser(store *uistate.AppStore, signIn *SignInManager) ui.Element
 	}
 
 	root.Children(func() {
-		ui.Row().Style(style.Align(style.Center), style.Gap(8)).Children(func() {
-			ui.Text("Source").Style(style.TextColor(theme.TextMuted), style.FontSize(theme.Type.Small))
-			ui.For(store.StreamingSources, func(source model.StreamingSource) string { return source.SourceID }, func(source model.StreamingSource) {
-				variant := uikit.ButtonGhost
-				if source.SourceID == store.ActiveStreamingSourceID.Peek() || (store.ActiveStreamingSourceID.Peek() == "" && source.SourceID == store.StreamingSources.Peek()[0].SourceID) {
-					variant = uikit.ButtonSecondary
-				}
-				uikit.Button(theme, source.Name, uikit.ButtonOptions{Variant: variant, Size: uikit.ButtonSmall, OnClick: func() {
-					store.ActiveStreamingSourceID.Set(source.SourceID)
-					selectedPlaylist.Set("")
-					requestedTab.Set("")
-				}})
-			})
-			ui.Box().Style(style.Grow(1))
-			StreamingAccountMenu(store, signIn)
-		})
-
 		ui.Dynamic(func() {
 			source, session, tab, operation, playlistID := currentOperation()
-			if source == nil {
-				uikit.EmptyState(theme, uikit.IconMusic, "No streaming source", "Install or enable a streaming source to browse online karaoke.")
+			title := "Source unavailable"
+			if source != nil {
+				title = source.Name
+				if title == "" {
+					title = source.SourceID
+				}
+			} else if store.ActiveStreamingSourceID.Get() != "" {
+				title = store.ActiveStreamingSourceID.Get()
+			}
+			header := ui.Row().Style(style.Width(style.Fill), style.MinHeight(29.25), style.Align(style.Center), style.Gap(9.75), style.MarginBottom(16.25))
+			header.Children(func() {
+				ui.Text(title).Style(style.FontSize(19.5), style.FontWeight(style.Semibold), style.LetterSpacing(-0.4875), style.TextColor(theme.Text), style.MinWidth(0), style.Ellipsis("…"))
+				ui.Spacer()
+				signedIn := session != nil && session.SignedIn && !session.Expired
+				challengeActive := store.ActiveSignInChallenge.Get() != nil
+				available := sourceAllows(source, operation, session)
+				if signedIn {
+					StreamingAccountMenu(store, signIn)
+				} else if source != nil && streamingHasAuth(source.Manifest) && sourceReady(source) && available && !challengeActive {
+					streamingButton(theme, "Sign in", streamingButtonDefault, func() {
+						if signIn != nil {
+							signIn.Begin(source.SourceID)
+						}
+					})
+				}
+			})
+
+			if source == nil || !sourceReady(source) {
+				ui.Text("Source unavailable. Open Preferences to manage it.").Style(style.TextColor(theme.TextDim), style.FontSize(13))
 				return
 			}
 			tabs := streamingTabs(source, store.SearchQuery.Get() != "")
 			if len(tabs) == 0 {
-				uikit.EmptyState(theme, uikit.IconMusic, source.Name, "This source does not expose liked tracks, playlists or search.")
+				ui.Text("This source has no supported browsing operations.").Style(style.TextColor(theme.TextDim), style.FontSize(13))
 				return
 			}
 
-			ui.Row().Style(style.Align(style.Center), style.Gap(8)).Children(func() {
-				for _, item := range tabs {
-					tabName := item
-					variant := uikit.ButtonGhost
-					if tabName == tab {
-						variant = uikit.ButtonSecondary
-					}
-					uikit.Button(theme, streamingTabLabel(tabName), uikit.ButtonOptions{Variant: variant, Size: uikit.ButtonSmall, OnClick: func() {
-						requestedTab.Set(tabName)
-						selectedPlaylist.Set("")
-					}})
-				}
-				ui.Box().Style(style.Grow(1))
-				if manifestHas(source.Manifest, "search") {
-					uikit.TextField(theme, searchDraft, "Search this source").Style(style.Width(260)).OnKey(func(k ui.KeyEvent) bool {
-						if k.Key == ui.KeyEnter {
+			if store.ActiveSignInChallenge.Get() != nil && sourceAllows(source, operation, session) {
+				SignInChallengeView(store, signIn)
+			}
+
+			if manifestHas(source.Manifest, "search") {
+				searchSection := ui.Column().Style(style.Width(style.Fill), style.Gap(4.875), style.MarginBottom(13))
+				searchSection.Children(func() {
+					form := ui.Row().Style(style.Width(style.Fill), style.Gap(6.5), style.Align(style.Center))
+					form.Children(func() {
+						fieldWrap := ui.Box().Style(style.Position(style.Relative), style.Grow(1), style.MinWidth(0))
+						fieldWrap.Children(func() {
+							uikit.TextField(theme, searchDraft, "Search source songs").Style(
+								style.Width(style.Fill), style.Height(29.25), style.Radius(6.5), style.Padding(3.25, 29.25, 3.25, 26),
+								style.FontSize(13), style.Background(style.Transparent), style.BorderColor(theme.Border),
+								style.FocusVisible(style.BorderColor(theme.FocusRing), style.Shadow(style.BoxShadow{Spread: 3, Color: theme.FocusRing})),
+							).OnKey(func(k ui.KeyEvent) bool {
+								if k.Key == ui.KeyEnter {
+									store.SearchQuery.Set(strings.TrimSpace(searchDraft.Peek()))
+									requestedTab.Set("search")
+									return true
+								}
+								return false
+							})
+							uikit.Icon(uikit.IconSearch, 13).Style(style.Position(style.Absolute), style.Left(8.125), style.Top(8.125), style.TextColor(theme.TextDim)).IgnoreInput(true)
+							ui.Show(func() bool { return searchDraft.Get() != "" }, func() {
+								clear := streamingIconButton(theme, "Clear search", uikit.IconClose, func() {
+									searchDraft.Set("")
+									store.SearchQuery.Set("")
+								})
+								clear.Style(style.Position(style.Absolute), style.Right(1.625), style.Top(1.625))
+							})
+						})
+						search := streamingButton(theme, "Search", streamingButtonSecondary, func() {
 							store.SearchQuery.Set(strings.TrimSpace(searchDraft.Peek()))
 							requestedTab.Set("search")
-							return true
-						}
-						return false
+						})
+						search.Style(style.Height(29.25))
 					})
-					uikit.Button(theme, "", uikit.ButtonOptions{Variant: uikit.ButtonIcon, Icon: uikit.IconSearch, AriaLabel: "Search", OnClick: func() {
-						store.SearchQuery.Set(strings.TrimSpace(searchDraft.Peek()))
-						requestedTab.Set("search")
-					}})
-				}
-			})
-
-			if !sourceAllows(source, operation, session) {
-				if requiresAuthentication(source.Manifest, operation) {
-					SignInChallengeView(store, signIn)
-				} else {
-					uikit.EmptyState(theme, uikit.IconMusic, "Source unavailable", streamingSourceStateText(source))
-				}
-				return
-			}
-
-			ui.Row().Style(style.Align(style.Center), style.Gap(8)).Children(func() {
-				if playlistID != "" {
-					uikit.Button(theme, "Back to playlists", uikit.ButtonOptions{Variant: uikit.ButtonGhost, Size: uikit.ButtonSmall, OnClick: func() { selectedPlaylist.Set("") }})
-				}
-				uikit.Button(theme, func() string {
-					if selectMode.Get() {
-						return "Done selecting"
+					if !sourceAllows(source, "search", session) {
+						ui.Text("Sign in to search "+source.Name).Style(style.FontSize(12), style.TextColor(theme.TextDim))
 					}
-					return "Select"
-				}, uikit.ButtonOptions{Variant: uikit.ButtonSecondary, Size: uikit.ButtonSmall, OnClick: func() {
-					selectMode.Set(!selectMode.Peek())
-					if selectMode.Peek() {
-						for _, key := range selected.PeekKeys() {
-							selected.Set(key, false)
-						}
-					}
-				}})
-				ui.Show(func() bool { return selectMode.Get() && selected.Len() > 0 }, func() {
-					uikit.Button(theme, func() string { return fmt.Sprintf("Import %d selected", selected.Len()) }, uikit.ButtonOptions{Variant: uikit.ButtonPrimary, Size: uikit.ButtonSmall, OnClick: func() {
-						ids := selectedRemoteIDs(selected, store.StreamingTracks.Peek())
-						importTracks(source.SourceID, ids)
-					}})
 				})
-				ui.Show(loading, func() { uikit.Spinner(theme) })
-			})
-
-			ui.Show(func() bool { return errorText.Get() != "" }, func() {
-				uikit.Banner(theme, uikit.BannerOptions{Kind: uikit.BannerError, Title: "Streaming catalog", Message: errorText.Get()})
-			})
-
-			if tab == "playlists" && playlistID == "" {
-				streamingPlaylistList(store, selectedPlaylist)
-			} else {
-				streamingTrackList(store, selected, selectMode, importTracks)
 			}
-			ui.Show(func() bool { return hasMore.Get() }, func() {
-				uikit.Button(theme, "Load More", uikit.ButtonOptions{Variant: uikit.ButtonSecondary, OnClick: func() { loadPage(true) }, Disabled: loading}).Style(style.AlignSelf(style.Center))
+
+			streamingLineTabs(theme, tabs, tab, func(next string) {
+				requestedTab.Set(next)
+				selectedPlaylist.Set("")
+			})
+
+			content := ui.Column().Style(style.Width(style.Fill), style.Grow(1), style.MinHeight(0), style.MarginTop(13))
+			content.Children(func() {
+				isDetail := tab == "playlists" && playlistID != ""
+				if isDetail {
+					back := streamingButton(theme, "Back", streamingButtonGhost, func() { selectedPlaylist.Set("") })
+					back.Style(style.AlignSelf(style.Start), style.MarginLeft(-8.125), style.MarginBottom(9.75), style.TextColor(theme.TextDim))
+				}
+
+				available := sourceAllows(source, operation, session)
+				if !available {
+					if requiresAuthentication(source.Manifest, operation) {
+						SignInChallengeView(store, signIn)
+					} else {
+						ui.Text("Source unavailable. Open Preferences to manage it.").Style(style.TextColor(theme.TextDim), style.FontSize(13))
+					}
+					return
+				}
+
+				if isDetail {
+					streamingPlaylistDetailHeader(playlistDetail.Get(), theme)
+				}
+
+				ui.Show(func() bool { return errorText.Get() != "" }, func() {
+					uikit.Banner(theme, uikit.BannerOptions{Kind: uikit.BannerError, Title: "Couldn't load this list.", Message: errorText.Get()})
+				})
+
+				if tab == "playlists" && !isDetail {
+					streamingPlaylistList(store, selectedPlaylist)
+				} else {
+					canImport := sourceAllows(source, "import", session)
+					if canImport && len(store.StreamingTracks.Get()) > 0 {
+						actions := ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(6.5), style.MarginBottom(9.75))
+						actions.Children(func() {
+							ui.Show(selectMode, func() {
+								streamingButton(theme, func() string { return fmt.Sprintf("Import %d selected", selected.Len()) }, streamingButtonDefault, func() {
+									ids := selectedRemoteIDs(selected, store.StreamingTracks.Peek())
+									importTracks(source.SourceID, ids)
+								}).Disabled(func() bool { return selected.Len() == 0 })
+							}, func() {
+								if isDetail {
+									streamingButton(theme, "Import playlist", streamingButtonDefault, func() {
+										if store.Services != nil && store.Services.Catalog != nil {
+											store.Run("Import streaming playlist", func(ctx context.Context) error {
+												_, err := store.Services.Catalog.ImportPlaylist(ctx, source.SourceID, playlistID)
+												return err
+											})
+										}
+									})
+								}
+							})
+							label := "Select"
+							if selectMode.Get() {
+								label = "Done"
+							}
+							streamingButton(theme, label, streamingButtonOutline, func() {
+								selectMode.Set(!selectMode.Peek())
+								if selectMode.Peek() {
+									for _, key := range selected.PeekKeys() {
+										selected.Set(key, false)
+									}
+								}
+							})
+						})
+					}
+					streamingTrackList(store, selected, selectMode, importTracks)
+				}
+
+				ui.Show(loading, func() {
+					ui.Row().Style(style.Align(style.Center), style.Gap(6.5), style.Padding(19.5, 0)).Children(func() {
+						uikit.Spinner(theme)
+						ui.Text("Loading…").Style(style.TextColor(theme.TextDim), style.FontSize(13))
+					})
+				})
+				ui.Show(func() bool {
+					if loading.Get() {
+						return false
+					}
+					if tab == "playlists" && playlistID == "" {
+						return len(store.StreamingPlaylists.Get()) == 0
+					}
+					return len(store.StreamingTracks.Get()) == 0
+				}, func() {
+					message := "No results"
+					if isDetail {
+						message = "This playlist has no songs"
+					} else if tab == "liked" {
+						message = "No liked songs"
+					} else if tab == "playlists" {
+						message = "No playlists"
+					} else if store.SearchQuery.Get() != "" {
+						message = "No results for “" + store.SearchQuery.Get() + "”"
+					}
+					ui.Text(message).Style(style.Width(style.Fill), style.TextAlign(style.Center), style.TextColor(theme.TextDim), style.Padding(32.5, 0), style.FontSize(13))
+				})
+				ui.Show(func() bool { return hasMore.Get() }, func() {
+					row := ui.Row().Style(style.Width(style.Fill), style.Justify(style.Center), style.MarginTop(13))
+					row.Children(func() {
+						streamingButton(theme, "Load more", streamingButtonOutline, func() { loadPage(true) }).Disabled(loading)
+					})
+				})
 			})
 			StreamingImportBar(store)
 		})
@@ -484,117 +581,328 @@ func selectedRemoteIDs(selected *ui.Set[string], tracks []model.StreamingTrack) 
 	return ids
 }
 
-func streamingCover(url *string, size float32) ui.Element {
-	if url != nil && *url != "" {
-		return netimage.Image(*url, netimage.Options{MaxSide: int(size * 3)}).Style(style.Width(size), style.Height(size), style.Radius(6), style.NoShrink(true))
+type streamingButtonVariant int
+
+const (
+	streamingButtonDefault streamingButtonVariant = iota
+	streamingButtonSecondary
+	streamingButtonOutline
+	streamingButtonGhost
+)
+
+func streamingHasAuth(manifest *model.SourceManifest) bool {
+	if manifest == nil || manifest.Authentication == nil {
+		return false
 	}
-	return ui.Box().Style(style.Width(size), style.Height(size), style.Radius(6), style.Background(style.RGBA(255, 255, 255, 0.08)), style.NoShrink(true)).Children(func() {
-		uikit.Icon(uikit.IconMusic, size*0.48).Style(style.TextColor(style.RGBA(255, 255, 255, 0.35)))
+	flow, ok := manifest.Authentication["flow"].(string)
+	return ok && flow != "" && flow != "none"
+}
+
+func streamingButton(theme uikit.Theme, label any, variant streamingButtonVariant, onClick func()) ui.Element {
+	button := ui.ButtonBase()
+	if text, ok := label.(string); ok {
+		button.Label(text)
+	}
+	button.Style(
+		style.MinHeight(26), style.Padding(0, 8.125), style.Gap(4.875), style.Radius(6.5),
+		style.FontSize(13), style.FontWeight(style.Medium), style.BorderWidth(1), style.Align(style.Center), style.Justify(style.Center),
+		style.Cursor(style.CursorPointer), style.NoShrink(true),
+	)
+	switch variant {
+	case streamingButtonDefault:
+		button.Style(
+			style.Background(theme.ControlPrimary), style.TextColor(theme.ControlPrimaryFg), style.BorderColor(style.Transparent),
+			style.Hover(style.Background(theme.ControlPrimary.Alpha(0.8))), style.Pressed(style.Background(theme.ControlPrimary.Alpha(0.8))),
+		)
+	case streamingButtonSecondary:
+		button.Style(
+			style.Background(theme.Secondary), style.TextColor(theme.Text), style.BorderColor(style.Transparent),
+			style.Hover(style.Background(theme.Active)), style.Pressed(style.Background(theme.Active)),
+		)
+	case streamingButtonOutline:
+		button.Style(
+			style.Background(theme.Surface), style.TextColor(theme.Text), style.BorderColor(theme.Border),
+			style.Hover(style.Background(theme.SurfaceMuted)), style.Pressed(style.Background(theme.SurfaceMuted)),
+		)
+	case streamingButtonGhost:
+		button.Style(
+			style.Background(style.Transparent), style.TextColor(theme.TextDim), style.BorderColor(style.Transparent),
+			style.Hover(style.Background(theme.SurfaceMuted), style.TextColor(theme.Text)), style.Pressed(style.Background(theme.SurfaceMuted), style.TextColor(theme.Text)),
+		)
+	}
+	if onClick != nil {
+		button.OnClick(onClick)
+	}
+	button.Children(func() {
+		switch text := label.(type) {
+		case string:
+			ui.Text(text)
+		case func() string:
+			ui.Text(text)
+		}
+	})
+	return button
+}
+
+func streamingIconButton(theme uikit.Theme, label string, icon uikit.IconName, onClick func()) ui.Element {
+	button := ui.ButtonBase().Label(label).Style(
+		style.Width(26), style.MinWidth(26), style.Height(26), style.MinHeight(26), style.Padding(0), style.Radius(9999),
+		style.Background(style.Transparent), style.TextColor(theme.TextDim), style.BorderWidth(0),
+		style.Align(style.Center), style.Justify(style.Center), style.Cursor(style.CursorPointer),
+		style.Hover(style.Background(theme.GhostHover), style.TextColor(theme.Text)),
+	).OnClick(onClick)
+	button.Children(func() { uikit.Icon(icon, 13) })
+	return button
+}
+
+func streamingLineTabs(theme uikit.Theme, tabs []string, active string, onSelect func(string)) ui.Element {
+	row := ui.Row().Style(style.Align(style.Center), style.Gap(3.25), style.Background(style.Transparent)).Label("Source library sections")
+	row.Children(func() {
+		for _, item := range tabs {
+			name := item
+			button := ui.ButtonBase().Label(streamingTabLabel(name)).Style(
+				style.Height(26), style.Padding(1.625, 9.75), style.Background(style.Transparent), style.Radius(0),
+				style.BorderWidth(0, 0, 1.625, 0), style.FontSize(13), style.FontWeight(style.Medium), style.Cursor(style.CursorPointer),
+				style.Dynamic(func() style.Attr {
+					if name == active {
+						return style.Of(style.TextColor(theme.Text), style.BorderColor(theme.Text))
+					}
+					return style.Of(style.TextColor(theme.TextDim), style.BorderColor(style.Transparent))
+				}),
+				style.Hover(style.TextColor(theme.Text)),
+			).OnClick(func() { onSelect(name) })
+			button.Children(func() { ui.Text(streamingTabLabel(name)) })
+		}
+	})
+	return row
+}
+
+func streamingPlaylistDetailHeader(detail *model.StreamingPlaylistDetail, theme uikit.Theme) ui.Element {
+	root := ui.Box().Style(style.Width(style.Fill), style.MarginBottom(16.25))
+	if detail == nil {
+		return root
+	}
+	root.Children(func() {
+		row := ui.Row().Style(style.Width(style.Fill), style.Align(style.End), style.Gap(16.25))
+		row.Children(func() {
+			cover := ui.Box().Style(style.Width(104), style.Height(104), style.NoShrink(true), style.Position(style.Relative))
+			cover.Children(func() {
+				streamingCoverGlow(theme, detail.CoverURL)
+				streamingCoverRounded(theme, detail.CoverURL, 104, 9.75)
+			})
+			column := ui.Column().Style(style.Grow(1), style.MinWidth(0))
+			column.Children(func() {
+				ui.Text(detail.Name).Style(style.FontSize(19.5), style.FontWeight(style.Semibold), style.LetterSpacing(-0.4875), style.TextColor(theme.Text), style.Ellipsis("…"))
+				meta := make([]string, 0, 3)
+				if detail.Creator != nil && *detail.Creator != "" {
+					meta = append(meta, "by "+*detail.Creator)
+				}
+				if detail.TrackCount != nil {
+					meta = append(meta, streamingSongCount(*detail.TrackCount))
+				}
+				if detail.UpdatedAtMS != nil && *detail.UpdatedAtMS > 0 {
+					meta = append(meta, "updated "+time.UnixMilli(int64(*detail.UpdatedAtMS)).Format("Jan 2, 2006"))
+				}
+				if len(meta) > 0 {
+					ui.Text(strings.Join(meta, " · ")).Style(style.MarginTop(3.25), style.TextColor(theme.TextDim), style.FontSize(13), style.Ellipsis("…"))
+				}
+				if detail.Description != nil && *detail.Description != "" {
+					ui.Text(*detail.Description).Style(style.MarginTop(3.25), style.TextColor(theme.TextDim), style.FontSize(13), style.MaxLines(2))
+				}
+			})
+		})
+	})
+	return root
+}
+
+func streamingCoverGlow(theme uikit.Theme, url *string) {
+	if url == nil || *url == "" {
+		return
+	}
+	netimage.Image(*url, netimage.Options{MaxSide: 312}).Style(
+		style.Position(style.Absolute), style.Left(0), style.Top(9.75), style.Width(104), style.Height(104),
+		style.Radius(9.75), style.Opacity(0.6), style.Blur(16), style.ScaleX(0.92), style.ScaleY(0.96),
+		style.Background(theme.SurfaceMuted),
+	).IgnoreInput(true)
+}
+
+func streamingSongCount(count uint32) string {
+	if count == 1 {
+		return "1 song"
+	}
+	return fmt.Sprintf("%d songs", count)
+}
+
+func streamingCover(theme uikit.Theme, url *string, size float32) ui.Element {
+	return streamingCoverRounded(theme, url, size, 4.875)
+}
+
+func streamingCoverRounded(theme uikit.Theme, url *string, size, radius float32) ui.Element {
+	if url != nil && *url != "" {
+		return netimage.Image(*url, netimage.Options{MaxSide: int(size * 3)}).Style(
+			style.Width(size), style.Height(size), style.Radius(radius), style.NoShrink(true),
+			style.BorderWidth(1), style.BorderColor(theme.Border), style.Background(theme.SurfaceMuted),
+		)
+	}
+	return ui.Box().Style(
+		style.Width(size), style.Height(size), style.Radius(radius), style.Background(theme.SurfaceMuted),
+		style.BorderWidth(1), style.BorderColor(theme.Border), style.NoShrink(true), style.Justify(style.Center), style.Align(style.Center),
+	).Children(func() {
+		uikit.Icon(uikit.IconMusic, size*0.36).Style(style.TextColor(theme.TextDim))
 	})
 }
 
 func streamingTrackList(store *uistate.AppStore, selected *ui.Set[string], selectMode *ui.Signal[bool], importTracks func(string, []string)) {
 	theme := streamingTheme(store)
-	ui.Show(func() bool { return len(store.StreamingTracks.Get()) == 0 }, func() {
-		uikit.EmptyState(theme, uikit.IconMusic, "No tracks", "Tracks from this streaming source will appear here.")
-	})
 	list := ui.List(store.StreamingTracks, trackKey, func(track model.StreamingTrack, row ui.ListRow) {
 		_ = row
-		ui.Row().Style(style.Height(56), style.Align(style.Center), style.Gap(10), style.Padding(4, 8)).Children(func() {
+		key := trackKey(track)
+		playing := func() bool {
+			id := store.Playback.Get().SongID
+			return id != nil && *id == key
+		}
+		matchable := canFindPlayableMatch(store.StreamingSources.Peek(), track)
+		unavailable := track.Refusal != nil && track.LibrarySongID == nil && !matchable
+		rowEl := ui.Row().Style(
+			style.Height(56), style.Align(style.Center), style.Gap(11.375), style.Padding(0, 6.5), style.Radius(10),
+			style.Cursor(style.CursorPointer),
+			style.Dynamic(func() style.Attr {
+				if playing() {
+					return style.Of(style.Background(theme.GhostHover))
+				}
+				return style.Of(style.Background(style.Transparent))
+			}),
+			style.Hover(style.Background(theme.GhostHover)),
+		)
+		rowEl.Group()
+		rowEl.Label("Streaming track " + track.Title)
+		rowEl.OnPointer(func(ev ui.PointerEvent) {
+			if ev.Kind == ui.PointerPress && ev.Button == 0 && ev.Clicks == 2 {
+				store.PlaySong(key)
+			}
+		})
+		rowEl.Children(func() {
 			ui.Show(selectMode, func() {
-				key := trackKey(track)
 				checked := ui.NewSignal(selected.PeekHas(key)).OwnedWrite()
 				ui.Effect(func() { checked.Set(selected.Has(key)) })
 				box := ui.Checkbox(checked, "")
 				box.Label("Select " + track.Title)
-				box.OnChange(func() {
-					selected.Set(key, checked.Peek())
-				})
+				box.Style(style.Width(13), style.Height(13), style.NoShrink(true))
+				box.Disabled(track.Refusal != nil || track.LibrarySongID != nil)
+				box.OnChange(func() { selected.Set(key, checked.Peek()) })
 			})
-			streamingCover(track.CoverURL, 40)
-			ui.Column().Style(style.Grow(1), style.Gap(2), style.MinWidth(0)).Children(func() {
-				ui.Row().Style(style.Align(style.Center), style.Gap(6)).Children(func() {
-					ui.Text(track.Title).Style(style.TextColor(theme.Text), style.FontSize(theme.Type.Body), style.FontWeight(style.Medium), style.Ellipsis("…"))
-					if track.LibrarySongID != nil {
-						uikit.Badge(theme, "In library", uikit.BadgeSuccess)
-					} else if canFindPlayableMatch(store.StreamingSources.Peek(), track) {
-						uikit.Badge(theme, "Match", uikit.BadgeAccent)
-					} else if track.Refusal != nil {
-						uikit.Badge(theme, "Unavailable", uikit.BadgeWarning)
-					}
-				})
-				artist := track.Artist
-				if track.Album != nil && *track.Album != "" {
-					artist += " · " + *track.Album
-				}
-				ui.Text(artist).Style(style.TextColor(theme.TextMuted), style.FontSize(theme.Type.Small), style.Ellipsis("…"))
-			})
-			if track.DurationMS != nil {
-				ui.Text(formatMS(*track.DurationMS)).Style(style.TextColor(theme.TextMuted), style.FontSize(theme.Type.Small))
+			content := ui.Row().Style(style.Grow(1), style.MinWidth(0), style.Align(style.Center), style.Gap(11.375))
+			if unavailable {
+				content.Style(style.Opacity(0.3))
 			}
-			uikit.Button(theme, "", uikit.ButtonOptions{Variant: uikit.ButtonIcon, Icon: uikit.IconPlay, AriaLabel: "Preview " + track.Title, OnClick: func() {
-				store.PlaySong(trackKey(track))
-			}})
-			uikit.Button(theme, "", uikit.ButtonOptions{Variant: uikit.ButtonIcon, Icon: uikit.IconDownload, AriaLabel: "Import " + track.Title, OnClick: func() {
-				importTracks(track.SourceID, []string{track.RemoteTrackID})
-			}})
+			content.Children(func() {
+				streamingCover(theme, track.CoverURL, 32.5)
+				info := ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(1))
+				info.Children(func() {
+					ui.Text(track.Title).Style(
+						style.FontSize(15), style.FontWeight(style.Semibold), style.Ellipsis("…"),
+						style.Dynamic(func() style.Attr {
+							if playing() {
+								return style.Of(style.TextColor(theme.Accent))
+							}
+							return style.Of(style.TextColor(theme.Text))
+						}),
+					)
+					ui.Text(track.Artist).Style(style.FontSize(12), style.TextColor(theme.TextDim), style.Ellipsis("…"))
+				})
+				album := ""
+				if track.Album != nil {
+					album = *track.Album
+				}
+				ui.Text(album).Style(style.Grow(1), style.MinWidth(0), style.FontSize(13), style.TextColor(theme.TextDim), style.Ellipsis("…"))
+				duration := "—"
+				if track.DurationMS != nil {
+					duration = formatMS(*track.DurationMS)
+				}
+				ui.Text(duration).Style(style.Width(39), style.NoShrink(true), style.TextAlign(style.End), style.FontSize(13), style.FontFeatures("tnum"), style.TextColor(theme.TextDim))
+			})
+			actions := ui.Row().Style(style.Width(52), style.NoShrink(true), style.Align(style.Center), style.Justify(style.End))
+			actions.Children(func() {
+				if track.LibrarySongID != nil {
+					ui.Box().Style(style.Width(26), style.Height(26), style.Align(style.Center), style.Justify(style.Center)).Label("In library").Children(func() {
+						uikit.Icon(uikit.IconCheck, 16).Style(style.TextColor(theme.Success))
+					})
+				} else if track.Refusal == nil {
+					streamingIconButton(theme, "Import "+track.Title, uikit.IconDownload, func() {
+						importTracks(track.SourceID, []string{track.RemoteTrackID})
+					}).Style(style.Opacity(0), style.GroupHover(style.Opacity(1)), style.FocusVisible(style.Opacity(1)))
+				} else if matchable {
+					find := ui.Button("Find a playable version").Label("Find a playable version of "+track.Title).Style(
+						style.MinHeight(26), style.Padding(0, 9.75), style.Radius(9999), style.BorderWidth(1), style.BorderColor(theme.BorderLight),
+						style.Background(style.Transparent), style.TextColor(theme.Text), style.FontSize(12), style.Cursor(style.CursorPointer),
+						style.Hover(style.Background(theme.GhostHover)),
+					)
+					find.Children(func() { ui.Text("Find a playable version") })
+				}
+			})
 		})
-	}).RowHeight(56).EstimatedRowHeight(56).Overscan(8)
-	list.Style(style.Width(style.Fill), style.Grow(1), style.MinHeight(160))
+	}).RowHeight(56).EstimatedRowHeight(56).Overscan(10)
+	list.Style(style.Width(style.Fill), style.Grow(1), style.MinHeight(56)).Label("Songs")
 }
 
 func streamingPlaylistList(store *uistate.AppStore, selectedPlaylist *ui.Signal[string]) {
 	theme := streamingTheme(store)
-	ui.Show(func() bool { return len(store.StreamingPlaylists.Get()) == 0 }, func() {
-		uikit.EmptyState(theme, uikit.IconMusic, "No playlists", "Playlists from this streaming source will appear here.")
-	})
-	list := ui.List(store.StreamingPlaylists, func(p model.StreamingPlaylist) string { return p.SourceID + ":" + p.RemoteID }, func(playlist model.StreamingPlaylist, row ui.ListRow) {
-		_ = row
-		rowEl := ui.Row().Style(style.Height(64), style.Align(style.Center), style.Gap(10), style.Padding(5, 8))
-		rowEl.OnClick(func() { selectedPlaylist.Set(playlist.RemoteID) })
-		rowEl.Children(func() {
-			streamingCover(playlist.CoverURL, 44)
-			ui.Column().Style(style.Grow(1), style.Gap(2)).Children(func() {
-				ui.Text(playlist.Name).Style(style.TextColor(theme.Text), style.FontSize(theme.Type.Body), style.FontWeight(style.Medium))
-				count := "Playlist"
-				if playlist.TrackCount != nil {
-					count = fmt.Sprintf("%d tracks", *playlist.TrackCount)
-				}
-				ui.Text(count).Style(style.TextColor(theme.TextMuted), style.FontSize(theme.Type.Small))
+	grid := ui.Box().Style(style.Width(style.Fill), style.Grow(1), style.MinHeight(210), style.Gap(6.5), style.MarginX(-6.5)).Label("Playlists")
+	size := grid.Size()
+	grid.Style(style.Columns(func() style.TrackList {
+		width := size.Get().Width
+		columns := max(1, int((width+6.5)/156.5))
+		return style.Repeat(columns, style.Fr(1))
+	}))
+	grid.Children(func() {
+		ui.For(store.StreamingPlaylists, func(p model.StreamingPlaylist) string { return p.SourceID + ":" + p.RemoteID }, func(playlist model.StreamingPlaylist) {
+			card := ui.ButtonBase().Label(playlist.Name).Style(
+				style.Width(style.Fill), style.Padding(6.5), style.Radius(9.75), style.BorderWidth(0),
+				style.Background(style.Transparent), style.Align(style.Start), style.Justify(style.Start), style.Cursor(style.CursorPointer),
+				style.Hover(style.Background(theme.Hover)), style.Pressed(style.Background(theme.Hover)),
+			).OnClick(func() { selectedPlaylist.Set(playlist.RemoteID) })
+			card.Children(func() {
+				column := ui.Column().Style(style.Width(style.Fill), style.Align(style.Start))
+				column.Children(func() {
+					streamingPlaylistCover(playlist.CoverURL, theme)
+					ui.Text(playlist.Name).Style(style.Width(style.Fill), style.MarginTop(6.5), style.FontSize(13), style.FontWeight(style.Medium), style.TextColor(theme.Text), style.TextAlign(style.Start), style.Ellipsis("…"))
+					if playlist.TrackCount != nil {
+						ui.Text(streamingSongCount(*playlist.TrackCount)).Style(style.Width(style.Fill), style.FontSize(12), style.TextColor(theme.TextDim), style.TextAlign(style.Start), style.Ellipsis("…"))
+					}
+				})
 			})
-			uikit.Button(theme, "", uikit.ButtonOptions{Variant: uikit.ButtonIcon, Icon: uikit.IconDownload, AriaLabel: "Import " + playlist.Name, OnClick: func() {
-				if store.Services != nil && store.Services.Catalog != nil {
-					store.Run("Import streaming playlist", func(ctx context.Context) error {
-						_, err := store.Services.Catalog.ImportPlaylist(ctx, playlist.SourceID, playlist.RemoteID)
-						return err
-					})
-				}
-			}})
 		})
-	}).RowHeight(64).EstimatedRowHeight(64).Overscan(8).OnActivate(func(playlist model.StreamingPlaylist) {
-		selectedPlaylist.Set(playlist.RemoteID)
 	})
-	list.Style(style.Width(style.Fill), style.Grow(1), style.MinHeight(160))
 }
 
-// StreamingAccountMenu is the source account control: sign in, refresh or sign out.
+func streamingPlaylistCover(url *string, theme uikit.Theme) ui.Element {
+	if url != nil && *url != "" {
+		return netimage.Image(*url, netimage.Options{MaxSide: 480}).Style(style.Width(style.Fill), style.AspectRatio(1), style.Radius(6.5), style.NoShrink(true), style.BorderWidth(1), style.BorderColor(theme.Border), style.Background(theme.SurfaceMuted))
+	}
+	return ui.Box().Style(style.Width(style.Fill), style.AspectRatio(1), style.Radius(6.5), style.Background(theme.SurfaceMuted), style.BorderWidth(1), style.BorderColor(theme.Border), style.NoShrink(true), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
+		uikit.Icon(uikit.IconMusic, 54).Style(style.TextColor(theme.TextDim))
+	})
+}
+
+// StreamingAccountMenu is the signed-in source account menu.
 func StreamingAccountMenu(store *uistate.AppStore, signIn *SignInManager) ui.Element {
 	theme := streamingTheme(store)
 	open := ui.NewSignal(false)
-	label := func() string {
+	displayName := func() string {
 		source := activeStreamingSource(store)
 		if source == nil {
-			return "Account"
+			return ""
 		}
-		if session, ok := store.StreamingSessions.Get()[source.SourceID]; ok && session.SignedIn {
-			if session.DisplayName != nil && *session.DisplayName != "" {
-				return *session.DisplayName
-			}
-			return "Signed in"
+		if session, ok := store.StreamingSessions.Get()[source.SourceID]; ok && session.SignedIn && session.DisplayName != nil {
+			return strings.TrimSpace(*session.DisplayName)
 		}
-		return "Sign in"
+		return ""
 	}
-	button := uikit.Button(theme, label, uikit.ButtonOptions{Variant: uikit.ButtonSecondary, Size: uikit.ButtonSmall, Icon: uikit.IconGlobe, OnClick: func() {
+	button := ui.ButtonBase().Label("Account menu").Style(
+		style.Height(29.25), style.MaxWidth(208), style.Padding(0, 8.125, 0, 3.25), style.Gap(6.5), style.Radius(6.5),
+		style.Background(style.Transparent), style.BorderWidth(0), style.Align(style.Center), style.Cursor(style.CursorPointer), style.NoShrink(true),
+		style.Hover(style.Background(theme.SurfaceMuted)), style.Pressed(style.Background(theme.SurfaceMuted)),
+	).OnClick(func() {
 		source := activeStreamingSource(store)
 		if source == nil {
 			return
@@ -605,28 +913,30 @@ func StreamingAccountMenu(store *uistate.AppStore, signIn *SignInManager) ui.Ele
 		} else if signIn != nil {
 			signIn.Begin(source.SourceID)
 		}
-	}})
-	ui.Popover(button, open, func(panel ui.Element) {
-		panel.Style(style.MinWidth(180), style.Padding(8), style.Background(theme.SurfaceOverlay), style.BorderColor(theme.Border))
-		uikit.Button(theme, "Refresh account", uikit.ButtonOptions{Variant: uikit.ButtonGhost, Size: uikit.ButtonSmall, OnClick: func() {
-			open.Set(false)
-			source := activeStreamingSource(store)
-			if source != nil && store.Services != nil && store.Services.SourceHost != nil {
-				store.RunValue("Refresh streaming account", func(ctx context.Context) (any, error) {
-					return store.Services.SourceHost.Session(ctx, source.SourceID)
-				}, func(value any) {
-					if session, ok := value.(model.StreamingSession); ok {
-						sessions := make(map[string]model.StreamingSession, len(store.StreamingSessions.Peek())+1)
-						for id, item := range store.StreamingSessions.Peek() {
-							sessions[id] = item
-						}
-						sessions[session.SourceID] = session
-						store.StreamingSessions.Set(sessions)
-					}
-				})
+	})
+	button.Children(func() {
+		avatar := ui.Box().Style(style.Width(22.75), style.Height(22.75), style.Radius(9999), style.Background(theme.Secondary), style.Align(style.Center), style.Justify(style.Center), style.NoShrink(true))
+		avatar.Children(func() {
+			name := displayName()
+			if name == "" {
+				audienceLucideIcon(`<path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/>`, 13).Style(style.TextColor(theme.Text))
+			} else {
+				runes := []rune(name)
+				ui.Text(strings.ToUpper(string(runes[0]))).Style(style.FontSize(13), style.FontWeight(style.Semibold), style.TextColor(theme.Text))
 			}
-		}}).Style(style.Width(style.Fill))
-		uikit.Button(theme, "Sign out", uikit.ButtonOptions{Variant: uikit.ButtonDanger, Size: uikit.ButtonSmall, OnClick: func() {
+		})
+		ui.Show(func() bool { return displayName() != "" }, func() {
+			ui.Text(displayName).Style(style.FontSize(13), style.TextColor(theme.Text), style.MinWidth(0), style.Ellipsis("…"))
+		})
+		uikit.Icon(uikit.IconChevronDown, 13).Style(style.TextColor(theme.TextDim), style.NoShrink(true))
+	})
+	ui.Popover(button, open, func(panel ui.Element) {
+		panel.Style(style.MinWidth(130), style.Padding(3.25), style.Background(theme.SurfaceOverlay), style.BorderColor(theme.Border), style.Radius(6.5))
+		item := ui.ButtonBase().Label("Sign out").Style(
+			style.Width(style.Fill), style.MinHeight(26), style.Padding(3.25, 6.5), style.Gap(6.5), style.Radius(4.875),
+			style.Background(style.Transparent), style.BorderWidth(0), style.Align(style.Center), style.Justify(style.Start), style.FontSize(13), style.TextColor(theme.Text), style.Cursor(style.CursorPointer),
+			style.Hover(style.Background(theme.Hover)),
+		).OnClick(func() {
 			open.Set(false)
 			source := activeStreamingSource(store)
 			if source == nil || store.Services == nil || store.Services.SourceHost == nil {
@@ -645,7 +955,11 @@ func StreamingAccountMenu(store *uistate.AppStore, signIn *SignInManager) ui.Ele
 			} else {
 				doSignOut()
 			}
-		}}).Style(style.Width(style.Fill))
+		})
+		item.Children(func() {
+			audienceLucideIcon(`<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5"/><path d="M21 12H9"/>`, 13)
+			ui.Text("Sign out")
+		})
 	})
 	return button
 }
@@ -897,7 +1211,7 @@ func GlobalSearchView(store *uistate.AppStore) ui.Element {
 						track := track
 						row := ui.Row().Style(style.Align(style.Center), style.Gap(10), style.Padding(5, 8), style.Radius(theme.Radius.MD), style.Background(theme.Surface))
 						row.Children(func() {
-							streamingCover(track.CoverURL, 34)
+							streamingCover(theme, track.CoverURL, 34)
 							ui.Column().Style(style.Grow(1)).Children(func() {
 								ui.Text(track.Title).Style(style.TextColor(theme.Text), style.FontSize(theme.Type.Body), style.FontWeight(style.Medium))
 								ui.Text(track.Artist).Style(style.TextColor(theme.TextMuted), style.FontSize(theme.Type.Small))

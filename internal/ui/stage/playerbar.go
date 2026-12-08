@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"math"
+	"strings"
 
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -20,20 +21,20 @@ type audioNext interface {
 	Next(context.Context) error
 }
 
-// PlaybackBar is the bottom transport, waveform, metering and sound-control bar.
+// PlaybackBar is the bottom transport, seek and sound-control bar.
 func PlaybackBar(store *uistate.AppStore) ui.Element {
 	theme := themeFor(store)
 	stemOpen := ui.NewSignal(false)
 	keyOpen := ui.NewSignal(false)
 	root := ui.Box().Style(
-		style.Width(style.Fill), style.Position(style.Relative), style.Background(theme.Glass),
-		style.BorderWidth(1, 0, 0, 0), style.BorderColor(theme.Border), style.NoShrink(true),
+		style.Width(style.Fill), style.Height(86), style.MinHeight(86), style.Position(style.Relative),
+		style.Background(theme.Sidebar), style.Padding(0, 24), style.NoShrink(true),
 	).Label("Playback bar")
 	root.Children(func() {
-		row := ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(14), style.Padding(8, 12))
+		row := ui.Row().Style(style.Width(style.Fill), style.Height(style.Fill), style.Align(style.Center), style.Gap(16))
 		row.Children(func() {
 			NowPlayingInfo(store)
-			center := ui.Column().Style(style.Grow(1), style.Align(style.Center), style.Gap(3), style.MinWidth(260))
+			center := ui.Row().Style(style.Grow(1), style.MinWidth(316), style.Align(style.Center), style.Gap(16))
 			center.Children(func() {
 				PlayControls(store)
 				SeekBar(store)
@@ -76,107 +77,73 @@ func loadWaveformForPlayback(store *uistate.AppStore) {
 	})
 }
 
-// NowPlayingInfo shows the loaded song, its media/source state, and quick stem separation.
+// NowPlayingInfo shows the loaded song in the exact compact playback-bar form.
 func NowPlayingInfo(store *uistate.AppStore) ui.Element {
 	theme := themeFor(store)
-	root := ui.Row().Style(style.Width(292), style.NoShrink(true), style.Align(style.Center), style.Gap(10)).Label("Now playing")
+	root := ui.Row().Style(style.Width(180), style.MinWidth(112), style.NoShrink(true), style.Align(style.Center), style.Gap(9.75), style.Overflow(style.ClipX)).Label("Now playing")
 	root.Children(func() {
 		ui.DynamicOn(func() string {
 			if song := store.CurrentSong.Get(); song != nil {
 				return song.Hash
 			}
-			return ""
-		}, func(string) {
-			if bitmap := coverBitmap(store.CurrentSong.Peek()); bitmap != nil {
-				ui.Image(bitmap).Fit(ui.Cover).Style(style.Width(48), style.Height(48), style.Radius(theme.Radius.MD), style.NoShrink(true)).Label("Cover art")
-			} else {
-				box := ui.Box().Style(style.Width(48), style.Height(48), style.Radius(theme.Radius.MD), style.Background(theme.Secondary), style.Justify(style.Center), style.Align(style.Center), style.NoShrink(true))
-				box.Children(func() { uikit.Icon(uikit.IconMusic, 22).Style(style.TextColor(theme.TextSubtle)) })
+			if id := store.Playback.Get().SongID; id != nil {
+				return *id
 			}
-		})
-		column := ui.Column().Style(style.Grow(1), style.Gap(2), style.MinWidth(0))
-		column.Children(func() {
-			ui.Text(func() string {
-				if song := store.CurrentSong.Get(); song != nil {
-					return stringOr(song.Title, "Unknown title")
-				}
-				if snapshot := store.Playback.Get(); snapshot.SongID != nil {
-					return *snapshot.SongID
-				}
-				return "Nothing playing"
-			}).Style(style.FontSize(theme.Type.Body), style.FontWeight(style.Semibold), style.TextColor(theme.Text), style.MaxLines(1))
-			ui.Text(func() string {
-				if song := store.CurrentSong.Get(); song != nil {
-					return stringOr(song.Artist, "Unknown artist")
-				}
-				return "Select a song"
-			}).Style(style.FontSize(theme.Type.Small), style.TextColor(theme.TextMuted), style.MaxLines(1))
-			badges := ui.Row().Style(style.Gap(5), style.Align(style.Center), style.MarginTop(2))
-			badges.Children(func() {
-				ui.DynamicOn(func() string { return playbackBadgeLabel(store) }, func(label string) {
-					variant := uikit.BadgeNeutral
-					if label == "4 stems" || label == "2 stems" {
-						variant = uikit.BadgeSuccess
-					} else if label == "YouTube" || label == "CD+G" {
-						variant = uikit.BadgeAccent
+			return ""
+		}, func(songID string) {
+			if songID == "" {
+				ui.Text("OpenKara").Style(style.FontSize(12), style.FontWeight(style.Medium), style.TextColor(theme.TextDim), style.MaxLines(1))
+				return
+			}
+			if bitmap := coverBitmap(store.CurrentSong.Peek()); bitmap != nil {
+				frame := ui.Box().Style(
+					style.Width(39), style.Height(39), style.NoShrink(true), style.Radius(10), style.Overflow(style.Clip),
+					style.BorderWidth(1), style.BorderColor(theme.Border.Alpha(0.82)), style.Background(theme.SurfaceMuted),
+				)
+				frame.Children(func() {
+					ui.Image(bitmap).Fit(ui.Cover).Style(style.Width(style.Fill), style.Height(style.Fill)).Label("Cover art")
+				})
+			}
+			column := ui.Column().Style(style.Grow(1), style.Gap(1), style.MinWidth(0))
+			column.Children(func() {
+				ui.Text(func() string {
+					if song := store.CurrentSong.Get(); song != nil {
+						return stringOr(song.Title, "Unknown title")
 					}
-					uikit.Badge(theme, label, variant)
-				})
-				ui.Show(func() bool { return showRemoteReconnect(store) }, func() {
-					uikit.Badge(theme, "Remote reconnecting", uikit.BadgeWarning)
-				})
+					return "Unknown title"
+				}).Style(style.FontSize(14), style.FontWeight(style.Semibold), style.TextColor(theme.Text), style.MaxLines(1))
+				ui.Text(func() string {
+					if song := store.CurrentSong.Get(); song != nil {
+						return stringOr(song.Artist, "Unknown artist")
+					}
+					return "Unknown artist"
+				}).Style(style.FontSize(12), style.TextColor(theme.TextDim), style.MaxLines(1))
 			})
-		})
-		ui.Show(func() bool {
-			song := store.CurrentSong.Get()
-			return song != nil && song.IsSeparable() && !store.Playback.Get().HasStems && store.Services != nil && store.Services.Separator != nil
-		}, func() {
-			uikit.Button(theme, "Separate", uikit.ButtonOptions{Variant: uikit.ButtonSecondary, Size: uikit.ButtonSmall, Icon: uikit.IconSparkles, Tooltip: "Separate stems", OnClick: func() {
-				if song := store.CurrentSong.Peek(); song != nil {
-					songID := song.Hash
-					store.Run("Separate stems", func(ctx context.Context) error {
-						_, err := store.Services.Separator.Separate(ctx, songID)
-						return err
-					})
-				}
-			}})
 		})
 	})
 	return root
 }
 
-func playbackBadgeLabel(store *uistate.AppStore) string {
-	snapshot := store.Playback.Get()
-	if snapshot.SongID != nil && isYouTubeSongID(*snapshot.SongID) {
-		return "YouTube"
+func ghostTransportButton(theme uikit.Theme, label string, icon uikit.IconName, disabled bool, onClick func()) ui.Element {
+	button := ui.Button("").Label(label).Tooltip(label).Style(
+		style.Width(33), style.MinWidth(33), style.Height(33), style.Padding(0), style.Justify(style.Center), style.Align(style.Center),
+		style.Radius(theme.Radius.Circle), style.Background(style.Transparent), style.TextColor(theme.ControlPrimary), style.Opacity(0.8),
+		style.Hover(style.Background(theme.GhostHover), style.TextColor(theme.Text), style.Opacity(1)),
+	)
+	if disabled {
+		button.Disabled(true)
 	}
-	if song := store.CurrentSong.Get(); song != nil && song.IsMediaG() {
-		return "CD+G"
-	}
-	if snapshot.HasStems {
-		if snapshot.StemMode != nil && *snapshot.StemMode == model.StemModeFour {
-			return "4 stems"
-		}
-		return "2 stems"
-	}
-	if song := store.CurrentSong.Get(); song != nil && song.IsRemote() {
-		return "Remote"
-	}
-	return "Original"
+	button.OnClick(onClick)
+	button.Children(func() {
+		uikit.Icon(icon, 20).Style(style.TextColor(theme.ControlPrimary))
+	})
+	return button
 }
 
-// shortcut: reconnect state is inferred from buffering remote playback because
-// uistate does not yet mirror remote-playback-reconnect events; upgrade when it does.
-func showRemoteReconnect(store *uistate.AppStore) bool {
-	song := store.CurrentSong.Get()
-	state := store.Playback.Get().State
-	return song != nil && song.IsRemote() && (state == model.PlaybackBuffering || state == model.PlaybackLoading)
-}
-
-// PlayControls contains previous, play/pause, next and stop transport buttons.
+// PlayControls contains previous, play/pause and next transport buttons.
 func PlayControls(store *uistate.AppStore) ui.Element {
 	theme := themeFor(store)
-	row := ui.Row().Style(style.Align(style.Center), style.Justify(style.Center), style.Gap(7)).Label("Playback controls")
+	row := ui.Row().Style(style.Align(style.Center), style.Justify(style.Center), style.Gap(13), style.NoShrink(true)).Label("Playback controls")
 	row.Children(func() {
 		prevOK := false
 		nextOK := false
@@ -184,22 +151,41 @@ func PlayControls(store *uistate.AppStore) ui.Element {
 			_, prevOK = store.Services.Audio.(audioPrev)
 			_, nextOK = store.Services.Audio.(audioNext)
 		}
-		uikit.Button(theme, "", uikit.ButtonOptions{Variant: uikit.ButtonIcon, Icon: uikit.IconPrevious, AriaLabel: "Previous track", Disabled: !prevOK, OnClick: func() {
-			changeTrack(store, true)
-		}})
-		ui.Show(func() bool { return store.Playback.Get().IsPlaying }, func() {
-			uikit.Button(theme, "", uikit.ButtonOptions{Variant: uikit.ButtonPrimary, Size: uikit.ButtonLarge, Icon: uikit.IconPause, AriaLabel: "Pause", OnClick: store.TogglePlayback})
-		}, func() {
-			uikit.Button(theme, "", uikit.ButtonOptions{Variant: uikit.ButtonPrimary, Size: uikit.ButtonLarge, Icon: uikit.IconPlay, AriaLabel: "Play", OnClick: store.TogglePlayback})
-		})
-		uikit.Button(theme, "", uikit.ButtonOptions{Variant: uikit.ButtonIcon, Icon: uikit.IconNext, AriaLabel: "Next track", Disabled: !nextOK, OnClick: func() {
-			changeTrack(store, false)
-		}})
-		uikit.Button(theme, "Stop", uikit.ButtonOptions{Variant: uikit.ButtonGhost, Size: uikit.ButtonSmall, OnClick: func() {
-			if store.Services != nil && store.Services.Audio != nil {
-				updatePlayback(store, "Stop playback", store.Services.Audio.Stop)
+		ghostTransportButton(theme, "Previous track", uikit.IconPrevious, !prevOK, func() { changeTrack(store, true) })
+
+		play := ui.Button("").Tooltip(func() string {
+			if store.Playback.Get().IsPlaying {
+				return "Pause"
 			}
-		}})
+			return "Play"
+		}).Style(
+			style.Width(40), style.MinWidth(40), style.Height(40), style.MinHeight(40), style.Padding(0),
+			style.Justify(style.Center), style.Align(style.Center), style.Radius(theme.Radius.Circle),
+			style.Background(theme.ControlPrimary), style.TextColor(theme.ControlPrimaryFg),
+			style.Shadow(style.BoxShadow{Y: 10, Blur: 24, Color: style.RGBA(0, 0, 0, 0.22)}),
+			style.Hover(style.Background(theme.ControlPrimary.Mix(style.Hex("#ffffff"), 0.10)), style.Shadow(style.BoxShadow{Y: 14, Blur: 28, Color: style.RGBA(0, 0, 0, 0.28)})),
+		)
+		play.Label(func() string {
+			if store.Playback.Get().IsPlaying {
+				return "Pause"
+			}
+			return "Play"
+		})
+		play.Disabled(func() bool { return store.Playback.Get().State == model.PlaybackLoading })
+		play.OnClick(store.TogglePlayback)
+		play.Children(func() {
+			ui.Show(func() bool { return store.Playback.Get().State == model.PlaybackLoading }, func() {
+				uikit.Spinner(theme).Style(style.Width(16), style.Height(16), style.TextColor(theme.ControlPrimaryFg))
+			}, func() {
+				ui.Show(func() bool { return store.Playback.Get().IsPlaying }, func() {
+					uikit.Icon(uikit.IconPause, 16).Style(style.TextColor(theme.ControlPrimaryFg))
+				}, func() {
+					uikit.Icon(uikit.IconPlay, 16).Style(style.TextColor(theme.ControlPrimaryFg), style.Margin(0, 0, 0, 1))
+				})
+			})
+		})
+
+		ghostTransportButton(theme, "Next track", uikit.IconNext, !nextOK, func() { changeTrack(store, false) })
 	})
 	return row
 }
@@ -239,58 +225,126 @@ func changeTrack(store *uistate.AppStore, previous bool) {
 	})
 }
 
-// SeekBar renders normalized waveform peaks on a canvas and seeks on click or drag.
+// SeekBar renders the slim waveform rail with elapsed and duration labels inline.
 func SeekBar(store *uistate.AppStore) ui.Element {
 	theme := themeFor(store)
-	canvas := ui.NewCanvas(720, 44)
 	var bounds ui.Rect
 	dragging := false
-	root := ui.Column().Style(style.Width(style.Fill), style.Gap(0), style.Align(style.Center)).Label("Seek bar")
+	dragFraction := float64(0)
+	root := ui.Row().Style(style.Grow(1), style.MinWidth(180), style.Align(style.Center), style.Gap(9.75), style.FontSize(11), style.TextColor(theme.TextDim)).Label("Seek bar")
 	root.Children(func() {
-		bar := ui.Box().Style(style.Width(style.Fill), style.Height(38), style.MaxWidth(980), style.Radius(theme.Radius.SM)).Label("Seek waveform")
-		bar.Draw(func(p *ui.Painter, r ui.Rect) {
+		ui.Text(func() string { return formatMS(store.Playback.Get().PositionMS) }).Style(style.Width(42.25), style.NoShrink(true), style.TextAlign(style.Center), style.FontSize(11), style.TextColor(theme.TextDim))
+		rail := ui.Box().Style(
+			style.Grow(1), style.MinWidth(120), style.Height(4.875), style.Radius(theme.Radius.Pill), style.Background(theme.Border),
+			style.Position(style.Relative), style.Cursor(style.CursorPointer),
+		).Label("Seek waveform").Group().Focusable().Role(ui.RoleSlider)
+		rail.Draw(func(p *ui.Painter, r ui.Rect) {
 			bounds = r
-			canvas.Draw(p, func(cp *ui.Painter) {
-				drawWaveform(cp, store, theme, 720, 44)
-			})
-			p.Image(canvas.Bitmap(), r, ui.FillBox)
+			drawSeekRail(p, r, store, theme, dragging, dragFraction)
 		})
-		bar.OnPointer(func(ev ui.PointerEvent) {
-			if ev.Kind == ui.PointerPress && ev.Button == 0 {
+		rail.OnKey(func(k ui.KeyEvent) bool {
+			if k.Mods != 0 {
+				return false
+			}
+			snapshot := store.Playback.Peek()
+			if snapshot.DurationMS == nil {
+				return false
+			}
+			duration := int64(*snapshot.DurationMS)
+			position := int64(snapshot.PositionMS)
+			switch k.Key {
+			case ui.KeyLeft:
+				position -= 5000
+			case ui.KeyRight:
+				position += 5000
+			case ui.KeyPageDown:
+				position -= 30000
+			case ui.KeyPageUp:
+				position += 30000
+			case ui.KeyHome:
+				position = 0
+			case ui.KeyEnd:
+				position = duration
+			default:
+				return false
+			}
+			position = max(0, min(position, duration))
+			store.Seek(uint64(position))
+			return true
+		})
+		rail.OnPointer(func(ev ui.PointerEvent) {
+			fraction := clamp01(float64(ev.X / mathMax(bounds.W, 1)))
+			switch ev.Kind {
+			case ui.PointerPress:
+				if ev.Button != 0 {
+					return
+				}
 				dragging = true
+				dragFraction = fraction
+				rail.Repaint()
+			case ui.PointerMove:
+				if dragging {
+					dragFraction = fraction
+					rail.Repaint()
+				}
+			case ui.PointerRelease, ui.PointerCancel:
+				if dragging {
+					dragFraction = fraction
+					dragging = false
+					if ev.Kind == ui.PointerRelease {
+						seekToFraction(store, float32(dragFraction)*bounds.W, bounds.W)
+					}
+					rail.Repaint()
+				}
 			}
-			if ev.Kind == ui.PointerRelease || ev.Kind == ui.PointerCancel {
-				dragging = false
-			}
-			if !dragging && ev.Kind != ui.PointerPress {
-				return
-			}
-			seekToFraction(store, ev.X, bounds.W)
 		})
 		ui.Effect(func() {
 			store.Playback.Get()
 			store.Waveform.Get()
-			bar.Repaint()
+			rail.Repaint()
 		})
-		times := ui.Row().Style(style.Width(style.Fill), style.MaxWidth(980), style.Align(style.Center))
-		times.Children(func() {
-			ui.Text(func() string { return formatMS(store.Playback.Get().PositionMS) }).Style(style.FontSize(theme.Type.Caption), style.TextColor(theme.TextMuted))
-			ui.Spacer()
-			ui.Text(func() string {
-				snapshot := store.Playback.Get()
-				if snapshot.DurationMS == nil {
-					return "--:--"
-				}
-				duration := *snapshot.DurationMS
-				remaining := uint64(0)
-				if duration > snapshot.PositionMS {
-					remaining = duration - snapshot.PositionMS
-				}
-				return fmt.Sprintf("-%s / %s", formatMS(remaining), formatMS(duration))
-			}).Style(style.FontSize(theme.Type.Caption), style.TextColor(theme.TextMuted))
-		})
+		ui.Text(func() string {
+			if duration := store.Playback.Get().DurationMS; duration != nil {
+				return formatMS(*duration)
+			}
+			return "0:00"
+		}).Style(style.Width(42.25), style.NoShrink(true), style.TextAlign(style.Center), style.FontSize(11), style.TextColor(theme.TextDim))
 	})
 	return root
+}
+
+func drawSeekRail(p *ui.Painter, r ui.Rect, store *uistate.AppStore, theme uikit.Theme, dragging bool, dragFraction float64) {
+	snapshot := store.Playback.Peek()
+	progress := float64(0)
+	if snapshot.DurationMS != nil && *snapshot.DurationMS > 0 {
+		progress = clamp01(float64(snapshot.PositionMS) / float64(*snapshot.DurationMS))
+	}
+	if dragging {
+		progress = dragFraction
+	}
+	if waveform := store.Waveform.Peek(); waveform != nil && len(waveform.Peaks) > 0 {
+		peaks := waveform.Peaks
+		barWidth := r.W / float32(len(peaks))
+		midY := r.Y + r.H/2
+		maxBarHeight := r.H / 2
+		for i, peak := range peaks {
+			barHeight := mathMax(1, float32(clamp01(float64(peak)))*maxBarHeight)
+			x := r.X + float32(i)*barWidth
+			p.Fill(ui.Rect{X: x, Y: midY - barHeight, W: mathMax(1, barWidth-0.5), H: barHeight * 2}, style.RGBA(255, 255, 255, 0.25), 0)
+		}
+	}
+	fillColor := theme.TextDim
+	if dragging || p.Hovered() {
+		fillColor = theme.ControlPrimary
+	}
+	fillW := r.W * float32(progress)
+	if fillW > 0 {
+		p.Fill(ui.Rect{X: r.X, Y: r.Y, W: fillW, H: r.H}, fillColor, r.H/2)
+	}
+	if dragging || p.Hovered() {
+		x := r.X + fillW
+		p.Fill(ui.Rect{X: x - 4.875, Y: r.Y + r.H/2 - 4.875, W: 9.75, H: 9.75}, theme.ControlPrimary, 4.875)
+	}
 }
 
 func seekToFraction(store *uistate.AppStore, x, width float32) {
@@ -300,42 +354,6 @@ func seekToFraction(store *uistate.AppStore, x, width float32) {
 	}
 	fraction := math.Max(0, math.Min(1, float64(x/width)))
 	store.Seek(uint64(fraction * float64(*snapshot.DurationMS)))
-}
-
-func drawWaveform(p *ui.Painter, store *uistate.AppStore, theme uikit.Theme, width, height int) {
-	w, h := float32(width), float32(height)
-	p.Fill(ui.Rect{X: 0, Y: 0, W: w, H: h}, theme.SurfaceSunken.Alpha(0.62), 7)
-	snapshot := store.Playback.Peek()
-	progress := float64(0)
-	if snapshot.DurationMS != nil && *snapshot.DurationMS > 0 {
-		progress = clamp01(float64(snapshot.PositionMS) / float64(*snapshot.DurationMS))
-	}
-	peaks := []float32(nil)
-	if waveform := store.Waveform.Peek(); waveform != nil {
-		peaks = waveform.Peaks
-	}
-	if len(peaks) == 0 {
-		y := h/2 - 1
-		p.Fill(ui.Rect{X: 8, Y: y, W: w - 16, H: 2}, theme.Border, 1)
-	} else {
-		innerW := w - 16
-		barW := innerW / float32(len(peaks))
-		for i, peak := range peaks {
-			amp := math.Max(0.04, math.Min(1, float64(peak)))
-			barH := float32(amp) * (h - 12)
-			x := 8 + float32(i)*barW
-			y := (h - barH) / 2
-			color := theme.BorderStrong
-			if float64(i+1)/float64(len(peaks)) <= progress {
-				color = theme.Accent
-			}
-			p.Fill(ui.Rect{X: x, Y: y, W: mathMax(1, barW*0.72), H: barH}, color, mathMax(1, barW*0.25))
-		}
-	}
-	if progress > 0 {
-		x := 8 + (w-16)*float32(progress)
-		p.Fill(ui.Rect{X: x - 1, Y: 5, W: 2, H: h - 10}, theme.Karaoke.Active, 1)
-	}
 }
 
 func mathMax(a, b float32) float32 {
@@ -416,62 +434,372 @@ func drawPeakMeter(p *ui.Painter, store *uistate.AppStore, theme uikit.Theme, wi
 	}
 }
 
-// SoundControls contains volume, stems, key/tempo and queue controls.
+type playbackIcon struct {
+	svg   *ui.SVG
+	uikit uikit.IconName
+}
+
+func playbackActionButton(theme uikit.Theme, label string, icon playbackIcon, onClick func(), active func() bool, disabled func() bool, summary func() string) ui.Element {
+	if active == nil {
+		active = func() bool { return false }
+	}
+	if disabled == nil {
+		disabled = func() bool { return false }
+	}
+	if summary == nil {
+		summary = func() string { return "" }
+	}
+	fg := func() style.Color {
+		if disabled() {
+			return theme.TextDimmer
+		}
+		if summary() != "" {
+			return theme.Accent
+		}
+		if active() {
+			if label == "Queue" {
+				return theme.Accent
+			}
+			return theme.ControlPrimary
+		}
+		return theme.TextDim
+	}
+	button := ui.Button("").Label(label).Tooltip(label).Style(
+		style.Width(func() style.Length {
+			if summary() != "" {
+				return style.Auto
+			}
+			return 44
+		}),
+		style.MinWidth(44), style.Height(44), style.MinHeight(44), style.Padding(0, 10), style.Gap(6),
+		style.Justify(style.Center), style.Align(style.Center), style.Radius(14), style.BorderWidth(0),
+		style.Background(func() style.Color {
+			if summary() != "" {
+				return theme.Accent.Alpha(0.12)
+			}
+			if active() {
+				return theme.SelectedBg
+			}
+			return style.Transparent
+		}),
+		style.TextColor(fg),
+		style.Hover(style.Background(theme.GhostHover), style.TextColor(theme.Text)),
+	)
+	button.Disabled(disabled)
+	button.OnClick(onClick)
+	button.Children(func() {
+		if icon.svg != nil {
+			uikit.SvgIcon(icon.svg, 18).Style(style.TextColor(fg))
+		} else {
+			uikit.Icon(icon.uikit, 18).Style(style.TextColor(fg))
+		}
+		ui.Text(summary).Style(style.FontSize(12), style.FontWeight(style.Semibold), style.TextColor(fg))
+	})
+	return button
+}
+
+func queuePlaybackButton(store *uistate.AppStore, theme uikit.Theme) ui.Element {
+	button := playbackActionButton(theme, "Queue", playbackIcon{svg: lucideSVG(`<path d="M16 5H3"/><path d="M11 12H3"/><path d="M11 19H3"/><path d="M21 16V5"/><circle cx="18" cy="16" r="3"/>`)}, func() {
+		store.QueueOpen.Set(!store.QueueOpen.Peek())
+	}, store.QueueOpen.Get, nil, nil)
+	button.Style(style.Position(style.Relative))
+	button.Children(func() {
+		ui.Show(func() bool { return len(store.Queue.Get()) > 0 }, func() {
+			badge := ui.Row().Style(
+				style.Position(style.Absolute), style.Left(25), style.Top(8), style.Height(14), style.MinWidth(14),
+				style.Padding(0, 3), style.Justify(style.Center), style.Align(style.Center), style.Radius(theme.Radius.Pill),
+				style.Background(theme.BorderLight),
+			)
+			badge.Children(func() {
+				ui.Text(func() string {
+					count := len(store.Queue.Get())
+					if count > 99 {
+						return "99+"
+					}
+					return fmt.Sprintf("%d", count)
+				}).Style(style.FontSize(9), style.FontWeight(style.Semibold), style.LineHeight(1), style.TextColor(theme.Text))
+			})
+		})
+	})
+	return button
+}
+
+// SoundControls contains queue, key/tempo, stem and master-volume controls.
 func SoundControls(store *uistate.AppStore, stemOpen, keyOpen *ui.Signal[bool]) ui.Element {
 	theme := themeFor(store)
-	root := ui.Row().Style(style.NoShrink(true), style.Align(style.Center), style.Gap(7)).Label("Sound controls")
+	root := ui.Row().Style(style.NoShrink(true), style.Align(style.Center), style.Gap(8)).Label("Sound controls")
 	lastAudible := float32(1)
 	root.Children(func() {
-		PeakMeter(store)
-		toggleMute := func() {
-			volume := store.Playback.Peek().Volume
-			if volume > 0.001 {
-				lastAudible = volume
-				store.SetVolume(0)
+		queuePlaybackButton(store, theme)
+		keyTempoTrigger(store, theme, stemOpen, keyOpen)
+		stemVolumeControls(store, theme, stemOpen)
+
+		master := ui.Row().Style(style.Align(style.Center), style.Gap(8), style.NoShrink(true))
+		master.Children(func() {
+			toggleMute := func() {
+				volume := store.Playback.Peek().Volume
+				if volume > 0.001 {
+					lastAudible = volume
+					store.SetVolume(0)
+				} else {
+					if lastAudible <= 0 {
+						lastAudible = 1
+					}
+					store.SetVolume(lastAudible)
+				}
+			}
+			masterMuteButton(store, theme, toggleMute)
+			volume := ui.NewSignal(float64(store.Playback.Peek().Volume))
+			bindSliderToValue(volume, func() float32 { return store.Playback.Get().Volume }, func(v float32) { store.SetVolume(v) })
+			audioLevelSlider(theme, volume, "Master volume", 104, nil)
+		})
+	})
+	return root
+}
+
+func masterMuteButton(store *uistate.AppStore, theme uikit.Theme, toggleMute func()) {
+	muted := func() bool { return store.Playback.Get().Volume <= 0.001 }
+	fg := func() style.Color {
+		if muted() {
+			return theme.TextDimmer
+		}
+		return theme.ControlPrimary
+	}
+	button := ui.Button("").Label(func() string {
+		if muted() {
+			return "Unmute"
+		}
+		return "Mute"
+	}).Tooltip(func() string {
+		if muted() {
+			return "Unmute"
+		}
+		return "Mute"
+	}).Style(
+		style.Width(44), style.MinWidth(44), style.Height(44), style.MinHeight(44), style.Padding(0),
+		style.Justify(style.Center), style.Align(style.Center), style.Radius(14), style.BorderWidth(0),
+		style.Background(style.Transparent), style.TextColor(fg),
+		style.Hover(style.Background(theme.GhostHover), style.TextColor(theme.Text)),
+	)
+	button.OnClick(toggleMute)
+	button.Children(func() {
+		ui.Show(muted, func() {
+			uikit.Icon(uikit.IconMute, 18).Style(style.TextColor(fg))
+		}, func() {
+			uikit.Icon(uikit.IconVolume, 18).Style(style.TextColor(fg))
+		})
+	})
+}
+
+func keyTempoTrigger(store *uistate.AppStore, theme uikit.Theme, stemOpen, keyOpen *ui.Signal[bool]) {
+	playbackActionButton(theme, "Key and tempo", playbackIcon{svg: lucideKeyboardMusic}, func() {
+		next := !keyOpen.Peek()
+		keyOpen.Set(next)
+		if next {
+			stemOpen.Set(false)
+		}
+	}, keyOpen.Get, func() bool {
+		snapshot := store.Playback.Get()
+		return snapshot.SongID == nil || isYouTubeSongID(*snapshot.SongID)
+	}, func() string {
+		parts := []string(nil)
+		if pitch := store.PitchSemitones.Get(); pitch != 0 {
+			parts = append(parts, fmt.Sprintf("%+d", pitch))
+		}
+		if tempo := store.TempoRatio.Get(); math.Abs(float64(tempo-1)) > 0.004 {
+			parts = append(parts, fmt.Sprintf("%.2f×", tempo))
+		}
+		return strings.Join(parts, " · ")
+	})
+}
+
+func stemAvailable(store *uistate.AppStore) bool {
+	snapshot := store.Playback.Get()
+	return snapshot.HasStems && (snapshot.SongID == nil || !isYouTubeSongID(*snapshot.SongID))
+}
+
+func stemMuteButton(theme uikit.Theme, label string, icon *ui.SVG, audible func() bool, disabled func() bool, onClick func()) {
+	if disabled == nil {
+		disabled = func() bool { return false }
+	}
+	fg := func() style.Color {
+		if disabled() || !audible() {
+			return theme.TextDimmer
+		}
+		return theme.ControlPrimary
+	}
+	button := ui.Button("").Label(func() string {
+		if audible() {
+			return label + " mute"
+		}
+		return label + " unmute"
+	}).Tooltip(func() string {
+		if audible() {
+			return "Mute " + label
+		}
+		return "Unmute " + label
+	}).Style(
+		style.Width(44), style.MinWidth(44), style.Height(44), style.MinHeight(44), style.Padding(0),
+		style.Justify(style.Center), style.Align(style.Center), style.Radius(14), style.BorderWidth(0),
+		style.Background(style.Transparent), style.TextColor(fg),
+		style.Hover(style.Background(theme.GhostHover), style.TextColor(theme.Text)),
+	)
+	button.Disabled(disabled)
+	button.OnClick(onClick)
+	button.Children(func() {
+		uikit.SvgIcon(icon, 18).Style(style.TextColor(fg))
+	})
+}
+
+func stemVolumeControls(store *uistate.AppStore, theme uikit.Theme, stemOpen *ui.Signal[bool]) {
+	row := ui.Row().Style(style.Align(style.Center), style.Gap(16.25), style.NoShrink(true)).Label("Stem volume controls")
+	row.Children(func() {
+		stemSlider(store, theme, "Vocals", lucideMicVocal, func(l model.StemLevels) float32 { return l.Vocals }, func(l *model.StemLevels, v float32) { l.Vocals = v })
+		accompanimentStemSlider(store, theme)
+		ui.Show(func() bool {
+			mode := store.Playback.Get().StemMode
+			return stemAvailable(store) && mode != nil && *mode == model.StemModeFour
+		}, func() {
+			button := ui.Button("").Label("Expand stems").Tooltip("Expand stems").Style(
+				style.Width(24), style.Height(24), style.Padding(0), style.Justify(style.Center), style.Align(style.Center),
+				style.Radius(theme.Radius.Circle), style.Background(style.Transparent), style.TextColor(theme.TextDimmer),
+				style.Hover(style.Background(theme.GhostHover), style.TextColor(theme.ControlPrimary)),
+			)
+			button.OnClick(func() { stemOpen.Set(!stemOpen.Peek()) })
+			button.Children(func() {
+				uikit.Icon(uikit.IconChevronDown, 12).Style(style.TextColor(theme.TextDimmer), style.Rotate(func() float32 {
+					if stemOpen.Get() {
+						return 180
+					}
+					return 0
+				}))
+			})
+		})
+	})
+}
+
+func stemSlider(store *uistate.AppStore, theme uikit.Theme, label string, icon *ui.SVG, read func(model.StemLevels) float32, write func(*model.StemLevels, float32)) {
+	row := ui.Row().Style(style.Align(style.Center), style.Gap(6.5), style.NoShrink(true))
+	row.Children(func() {
+		lastAudible := float32(1)
+		stemMuteButton(theme, label, icon, func() bool { return read(store.StemLevels.Get()) > 0.001 }, func() bool { return !stemAvailable(store) }, func() {
+			levels := store.StemLevels.Peek()
+			if read(levels) > 0.001 {
+				lastAudible = read(levels)
+				write(&levels, 0)
 			} else {
 				if lastAudible <= 0 {
 					lastAudible = 1
 				}
-				store.SetVolume(lastAudible)
+				write(&levels, lastAudible)
 			}
-		}
-		ui.Show(func() bool { return store.Playback.Get().Volume > 0.001 }, func() {
-			uikit.Button(theme, "", uikit.ButtonOptions{Variant: uikit.ButtonIcon, Icon: uikit.IconVolume, AriaLabel: "Mute", OnClick: toggleMute})
-		}, func() {
-			uikit.Button(theme, "", uikit.ButtonOptions{Variant: uikit.ButtonIcon, Icon: uikit.IconMute, AriaLabel: "Unmute", OnClick: toggleMute})
+			setStemLevels(store, levels)
 		})
-		volume := ui.NewSignal(float64(store.Playback.Peek().Volume))
-		bindSliderToValue(volume, func() float32 { return store.Playback.Get().Volume }, func(v float32) { store.SetVolume(v) })
-		uikit.Slider(theme, volume, 0, 1, uikit.SliderOptions{Width: 86, Label: "Master volume"})
-		uikit.Button(theme, "Stems", uikit.ButtonOptions{Variant: uikit.ButtonSecondary, Size: uikit.ButtonSmall, Icon: uikit.IconSliders, OnClick: func() {
-			next := !stemOpen.Peek()
-			stemOpen.Set(next)
-			if next {
-				keyOpen.Set(false)
-			}
-		}})
-		uikit.Button(theme, func() string {
-			return fmt.Sprintf("%+d ♪  %.2fx", store.PitchSemitones.Get(), store.TempoRatio.Get())
-		}, uikit.ButtonOptions{Variant: uikit.ButtonSecondary, Size: uikit.ButtonSmall, AriaLabel: "Key and tempo controls", Disabled: func() bool {
-			snapshot := store.Playback.Get()
-			return snapshot.SongID != nil && isYouTubeSongID(*snapshot.SongID)
-		}, OnClick: func() {
-			next := !keyOpen.Peek()
-			keyOpen.Set(next)
-			if next {
-				stemOpen.Set(false)
-			}
-		}})
-		uikit.Button(theme, func() string {
-			if count := len(store.Queue.Get()); count > 0 {
-				return fmt.Sprintf("Queue %d", count)
-			}
-			return "Queue"
-		}, uikit.ButtonOptions{Variant: uikit.ButtonSecondary, Size: uikit.ButtonSmall, Icon: uikit.IconQueue, AriaLabel: "Toggle queue", OnClick: func() {
-			store.QueueOpen.Set(!store.QueueOpen.Peek())
-		}})
+		value := ui.NewSignal(float64(read(store.StemLevels.Peek())))
+		bindSliderToValue(value, func() float32 { return read(store.StemLevels.Get()) }, func(v float32) {
+			levels := store.StemLevels.Peek()
+			write(&levels, v)
+			setStemLevels(store, levels)
+		})
+		audioLevelSlider(theme, value, label, 88, func() bool { return !stemAvailable(store) })
 	})
-	return root
+}
+
+func accompanimentValue(levels model.StemLevels, mode model.StemMode) float32 {
+	if mode == model.StemModeTwo {
+		return levels.Accompaniment
+	}
+	return float32(math.Max(float64(levels.Drums), math.Max(float64(levels.Bass), float64(levels.Other))))
+}
+
+func setAccompanimentValue(levels *model.StemLevels, mode model.StemMode, value float32) {
+	if mode == model.StemModeTwo {
+		levels.Accompaniment = value
+		return
+	}
+	base := accompanimentValue(*levels, mode)
+	if base <= 0.001 {
+		levels.Drums, levels.Bass, levels.Other = value, value, value
+		return
+	}
+	factor := value / base
+	levels.Drums = float32(clamp01(float64(levels.Drums * factor)))
+	levels.Bass = float32(clamp01(float64(levels.Bass * factor)))
+	levels.Other = float32(clamp01(float64(levels.Other * factor)))
+}
+
+func currentStemMode(store *uistate.AppStore) model.StemMode {
+	if mode := store.Playback.Peek().StemMode; mode != nil {
+		return *mode
+	}
+	return model.StemModeTwo
+}
+
+func accompanimentStemSlider(store *uistate.AppStore, theme uikit.Theme) {
+	row := ui.Row().Style(style.Align(style.Center), style.Gap(6.5), style.NoShrink(true))
+	row.Children(func() {
+		previous := [3]float32{1, 1, 1}
+		stemMuteButton(theme, "Accompaniment", lucideMusic, func() bool {
+			return accompanimentValue(store.StemLevels.Get(), currentStemMode(store)) > 0.001
+		}, func() bool { return !stemAvailable(store) }, func() {
+			levels := store.StemLevels.Peek()
+			mode := currentStemMode(store)
+			current := accompanimentValue(levels, mode)
+			if current > 0.001 {
+				previous = [3]float32{levels.Drums, levels.Bass, levels.Other}
+				levels.Drums, levels.Bass, levels.Other = 0, 0, 0
+			} else {
+				levels.Drums, levels.Bass, levels.Other = previous[0], previous[1], previous[2]
+			}
+			setStemLevels(store, levels)
+		})
+		value := ui.NewSignal(float64(accompanimentValue(store.StemLevels.Peek(), currentStemMode(store))))
+		bindSliderToValue(value, func() float32 {
+			return accompanimentValue(store.StemLevels.Get(), currentStemMode(store))
+		}, func(v float32) {
+			levels := store.StemLevels.Peek()
+			setAccompanimentValue(&levels, currentStemMode(store), v)
+			setStemLevels(store, levels)
+		})
+		audioLevelSlider(theme, value, "Accompaniment", 88, func() bool { return !stemAvailable(store) })
+	})
+}
+
+func audioLevelSlider(theme uikit.Theme, value *ui.Signal[float64], label string, width float32, disabled func() bool) ui.Element {
+	el := ui.SliderBase(value, 0, 1).Style(style.Width(width), style.Height(20), style.NoShrink(true), style.Opacity(func() float32 {
+		if disabled != nil && disabled() {
+			return 0.5
+		}
+		return 1
+	})).Label(label)
+	if disabled != nil {
+		el.Disabled(disabled)
+	}
+	el.Tooltip(func() string { return fmt.Sprintf("%s %d%%", label, int(math.Round(value.Get()*100))) })
+	el.Draw(func(p *ui.Painter, r ui.Rect) {
+		fraction := float32(clamp01(value.Peek()))
+		trackH := float32(4)
+		x := r.X + 5
+		y := r.Y + r.H/2 - trackH/2
+		w := r.W - 10
+		trackColor := theme.Border
+		thumbColor := theme.ControlPrimary
+		if p.Hovered() || p.Pressed() {
+			trackColor = theme.ControlPrimary.Mix(theme.Border, 0.28)
+			thumbColor = theme.ControlPrimary.Mix(style.Hex("#ffffff"), 0.12)
+		}
+		p.Fill(ui.Rect{X: x, Y: y, W: w, H: trackH}, trackColor, trackH/2)
+		centerX := x + fraction*w
+		if p.Hovered() || p.Pressed() {
+			p.Fill(ui.Rect{X: centerX - 9, Y: r.Y + r.H/2 - 9, W: 18, H: 18}, style.RGBA(255, 255, 255, 0.08), 9)
+		}
+		p.Fill(ui.Rect{X: centerX - 5, Y: r.Y + r.H/2 - 5, W: 10, H: 10}, thumbColor, 5)
+	})
+	ui.Effect(func() {
+		value.Get()
+		el.Repaint()
+	})
+	return el
 }
 
 func bindSliderToValue(signal *ui.Signal[float64], read func() float32, apply func(float32)) {
@@ -489,57 +817,41 @@ func bindSliderToValue(signal *ui.Signal[float64], read func() float32, apply fu
 
 func stemMixerPopover(store *uistate.AppStore, theme uikit.Theme, open *ui.Signal[bool]) {
 	panel := ui.Column().Style(
-		style.Position(style.Absolute), style.Right(10), style.Bottom(62), style.Width(286),
-		style.Background(theme.SurfaceOverlay), style.BorderWidth(1), style.BorderColor(theme.Border),
-		style.Radius(theme.Radius.LG), style.Padding(14), style.Gap(10), style.Shadow(theme.Shadow),
+		style.Position(style.Absolute), style.Right(150), style.Bottom(66), style.Width(style.Auto),
+		style.Background(theme.Sidebar.Alpha(0.94)), style.BorderWidth(1), style.BorderColor(theme.Border.Alpha(0.85)),
+		style.Radius(theme.Radius.LG), style.Padding(13), style.Gap(6.5), style.Shadow(style.BoxShadow{Y: 20, Blur: 40, Color: style.RGBA(0, 0, 0, 0.32)}),
 	).Label("Stem mixer")
 	panel.Children(func() {
-		header := ui.Row().Style(style.Align(style.Center))
-		header.Children(func() {
-			ui.Text("Stem mixer").Style(style.FontSize(theme.Type.Title), style.FontWeight(style.Semibold), style.TextColor(theme.Text))
-			ui.Spacer()
-			uikit.Button(theme, "", uikit.ButtonOptions{Variant: uikit.ButtonIcon, Icon: uikit.IconClose, AriaLabel: "Close stem mixer", OnClick: func() { open.Set(false) }})
-		})
-		ui.DynamicOn(func() model.StemMode {
-			if mode := store.Playback.Get().StemMode; mode != nil {
-				return *mode
-			}
-			return model.StemModeTwo
-		}, func(mode model.StemMode) {
-			if mode == model.StemModeFour {
-				stemLevelRow(store, theme, "Vocals", theme.Stem.Vocals, func(l model.StemLevels) float32 { return l.Vocals }, func(l *model.StemLevels, v float32) { l.Vocals = v })
-				stemLevelRow(store, theme, "Drums", theme.Stem.Drums, func(l model.StemLevels) float32 { return l.Drums }, func(l *model.StemLevels, v float32) { l.Drums = v })
-				stemLevelRow(store, theme, "Bass", theme.Stem.Bass, func(l model.StemLevels) float32 { return l.Bass }, func(l *model.StemLevels, v float32) { l.Bass = v })
-				stemLevelRow(store, theme, "Other", theme.Stem.Instruments, func(l model.StemLevels) float32 { return l.Other }, func(l *model.StemLevels, v float32) { l.Other = v })
-			} else {
-				stemLevelRow(store, theme, "Vocals", theme.Stem.Vocals, func(l model.StemLevels) float32 { return l.Vocals }, func(l *model.StemLevels, v float32) { l.Vocals = v })
-				stemLevelRow(store, theme, "Accompaniment", theme.Stem.Instruments, func(l model.StemLevels) float32 { return l.Accompaniment }, func(l *model.StemLevels, v float32) { l.Accompaniment = v })
-			}
-		})
-		presets := ui.Row().Style(style.Gap(8), style.Justify(style.Center))
-		presets.Children(func() {
-			uikit.Button(theme, "Vocal only", uikit.ButtonOptions{Variant: uikit.ButtonSecondary, Size: uikit.ButtonSmall, OnClick: func() {
-				applyStemPreset(store, true)
-			}})
-			uikit.Button(theme, "Karaoke", uikit.ButtonOptions{Variant: uikit.ButtonPrimary, Size: uikit.ButtonSmall, OnClick: func() {
-				applyStemPreset(store, false)
-			}})
-		})
+		popupStemRow(store, theme, "Drums", lucideDrum, func(l model.StemLevels) float32 { return l.Drums }, func(l *model.StemLevels, v float32) { l.Drums = v })
+		popupStemRow(store, theme, "Bass", lucideGuitar, func(l model.StemLevels) float32 { return l.Bass }, func(l *model.StemLevels, v float32) { l.Bass = v })
+		popupStemRow(store, theme, "Other", lucideAudioWaveform, func(l model.StemLevels) float32 { return l.Other }, func(l *model.StemLevels, v float32) { l.Other = v })
 	})
 }
 
-func stemLevelRow(store *uistate.AppStore, theme uikit.Theme, label string, accent style.Color, read func(model.StemLevels) float32, write func(*model.StemLevels, float32)) {
-	row := ui.Row().Style(style.Align(style.Center), style.Gap(8))
+func popupStemRow(store *uistate.AppStore, theme uikit.Theme, label string, icon *ui.SVG, read func(model.StemLevels) float32, write func(*model.StemLevels, float32)) {
+	row := ui.Row().Style(style.Align(style.Center), style.Gap(6.5))
 	row.Children(func() {
-		ui.Text(label).Style(style.Width(92), style.FontSize(theme.Type.Small), style.TextColor(theme.Text))
+		lastAudible := float32(1)
+		stemMuteButton(theme, label, icon, func() bool { return read(store.StemLevels.Get()) > 0.001 }, nil, func() {
+			levels := store.StemLevels.Peek()
+			if read(levels) > 0.001 {
+				lastAudible = read(levels)
+				write(&levels, 0)
+			} else {
+				if lastAudible <= 0 {
+					lastAudible = 1
+				}
+				write(&levels, lastAudible)
+			}
+			setStemLevels(store, levels)
+		})
 		value := ui.NewSignal(float64(read(store.StemLevels.Peek())))
 		bindSliderToValue(value, func() float32 { return read(store.StemLevels.Get()) }, func(v float32) {
 			levels := store.StemLevels.Peek()
 			write(&levels, v)
 			setStemLevels(store, levels)
 		})
-		uikit.Slider(theme, value, 0, 1, uikit.SliderOptions{Width: 142, Accent: accent, Label: label})
-		ui.Text(func() string { return fmt.Sprintf("%.0f%%", value.Get()*100) }).Style(style.Width(34), style.FontSize(theme.Type.Caption), style.TextColor(theme.TextMuted))
+		audioLevelSlider(theme, value, label, 104, nil)
 	})
 }
 
@@ -570,64 +882,64 @@ func applyStemPreset(store *uistate.AppStore, vocalOnly bool) {
 
 func keyTempoPopover(store *uistate.AppStore, theme uikit.Theme, open *ui.Signal[bool]) {
 	panel := ui.Column().Style(
-		style.Position(style.Absolute), style.Right(10), style.Bottom(62), style.Width(310),
-		style.Background(theme.SurfaceOverlay), style.BorderWidth(1), style.BorderColor(theme.Border),
-		style.Radius(theme.Radius.LG), style.Padding(14), style.Gap(12), style.Shadow(theme.Shadow),
+		style.Position(style.Absolute), style.Right(170), style.Bottom(66), style.MinWidth(195), style.Width(style.Auto),
+		style.Background(theme.Sidebar.Alpha(0.94)), style.BorderWidth(1), style.BorderColor(theme.Border.Alpha(0.85)),
+		style.Radius(theme.Radius.XL), style.Padding(9.75), style.Gap(4.875), style.Shadow(theme.Shadow),
 	).Label("Key and tempo controls")
 	panel.Children(func() {
-		header := ui.Row().Style(style.Align(style.Center))
-		header.Children(func() {
-			ui.Text("Key & tempo").Style(style.FontSize(theme.Type.Title), style.FontWeight(style.Semibold), style.TextColor(theme.Text))
-			ui.Spacer()
-			uikit.Button(theme, "", uikit.ButtonOptions{Variant: uikit.ButtonIcon, Icon: uikit.IconClose, AriaLabel: "Close key and tempo controls", OnClick: func() { open.Set(false) }})
-		})
-		pitch := ui.NewSignal(float64(store.PitchSemitones.Peek()))
-		ui.Watch(func() int8 { return store.PitchSemitones.Get() }, func(v, _ int8) {
-			if float64(v) != pitch.Peek() {
-				pitch.Set(float64(v))
-			}
-		})
-		ui.Watch(func() float64 { return pitch.Get() }, func(v, _ float64) {
-			semitones := int8(math.Round(v))
-			if semitones != store.PitchSemitones.Peek() {
-				setPitch(store, semitones)
-			}
-		})
-		keyLabel := ui.Row().Style(style.Align(style.Center))
-		keyLabel.Children(func() {
-			ui.Text("Key").Style(style.FontSize(theme.Type.Small), style.TextColor(theme.TextMuted))
-			ui.Spacer()
-			ui.Text(func() string { return fmt.Sprintf("%+d semitones", store.PitchSemitones.Get()) }).Style(style.FontSize(theme.Type.Small), style.TextColor(theme.Text))
-		})
-		uikit.Slider(theme, pitch, -12, 12, uikit.SliderOptions{Width: 270, Step: 1, Label: "Pitch in semitones"})
-		tempo := ui.NewSignal(float64(store.TempoRatio.Peek()))
-		ui.Watch(func() float32 { return store.TempoRatio.Get() }, func(v, _ float32) {
-			if math.Abs(float64(v)-tempo.Peek()) > 0.004 {
-				tempo.Set(float64(v))
-			}
-		})
-		ui.Watch(func() float64 { return tempo.Get() }, func(v, _ float64) {
-			rate := float32(math.Round(v*100) / 100)
-			if math.Abs(float64(rate-store.TempoRatio.Peek())) > 0.004 {
-				setTempo(store, rate)
-			}
-		})
-		ui.Text("Tempo").Style(style.FontSize(theme.Type.Small), style.TextColor(theme.TextMuted))
-		uikit.Slider(theme, tempo, 0.5, 2, uikit.SliderOptions{Width: 270, Step: 0.05, Label: "Tempo ratio"})
-		footer := ui.Row().Style(style.Align(style.Center), style.Justify(style.End), style.Gap(8))
-		footer.Children(func() {
-			ui.Text(func() string {
-				return fmt.Sprintf("%+d semitones  %.2fx", store.PitchSemitones.Get(), store.TempoRatio.Get())
-			}).Style(style.FontSize(theme.Type.Small), style.TextColor(theme.TextMuted))
-			uikit.Button(theme, "Reset", uikit.ButtonOptions{Variant: uikit.ButtonSecondary, Size: uikit.ButtonSmall, OnClick: func() {
-				setPitch(store, 0)
-				setTempo(store, 1)
-			}})
+		keyStepperRow(store, theme, "Key", func() string { return fmt.Sprintf("%+d st", store.PitchSemitones.Get()) }, func() bool { return store.PitchSemitones.Get() != 0 },
+			func() bool { return store.PitchSemitones.Get() <= -6 }, func() { setPitch(store, store.PitchSemitones.Peek()-1) },
+			func() bool { return store.PitchSemitones.Get() >= 6 }, func() { setPitch(store, store.PitchSemitones.Peek()+1) },
+			func() bool { return store.PitchSemitones.Get() == 0 }, func() { setPitch(store, 0) })
+		keyStepperRow(store, theme, "Tempo", func() string { return fmt.Sprintf("%.2f×", store.TempoRatio.Get()) }, func() bool { return math.Abs(float64(store.TempoRatio.Get()-1)) > 0.004 },
+			func() bool { return store.TempoRatio.Get() <= 0.5 }, func() { setTempo(store, store.TempoRatio.Peek()-0.05) },
+			func() bool { return store.TempoRatio.Get() >= 1.5 }, func() { setTempo(store, store.TempoRatio.Peek()+0.05) },
+			func() bool { return math.Abs(float64(store.TempoRatio.Get()-1)) <= 0.004 }, func() { setTempo(store, 1) })
+	})
+}
+
+func keyStepperRow(store *uistate.AppStore, theme uikit.Theme, label string, value func() string, changed func() bool, decreaseDisabled func() bool, decrease func(), increaseDisabled func() bool, increase func(), resetDisabled func() bool, reset func()) {
+	row := ui.Row().Style(style.Height(26), style.Align(style.Center), style.Justify(style.SpaceBetween), style.Gap(13))
+	row.Children(func() {
+		ui.Text(label).Style(style.FontSize(11), style.TextColor(theme.TextDim))
+		controls := ui.Row().Style(style.Align(style.Center), style.Gap(4.875), style.NoShrink(true))
+		controls.Children(func() {
+			stepper := ui.Row().Style(style.Align(style.Center), style.Padding(1.625), style.Radius(10), style.Background(theme.GhostHover))
+			stepper.Children(func() {
+				keyStepButton(theme, "Decrease "+label, lucideMinus, decreaseDisabled, decrease)
+				ui.Text(value).Style(style.Width(55.25), style.TextAlign(style.Center), style.FontSize(13), style.FontWeight(style.Medium), style.TextColor(func() style.Color {
+					if changed() {
+						return theme.Accent
+					}
+					return theme.Text
+				}))
+				keyStepButton(theme, "Increase "+label, lucidePlus, increaseDisabled, increase)
+			})
+			keyStepButton(theme, "Reset "+label, lucideRotateCcw, resetDisabled, reset)
 		})
 	})
 }
 
+func keyStepButton(theme uikit.Theme, label string, icon *ui.SVG, disabled func() bool, onClick func()) ui.Element {
+	button := ui.Button("").Label(label).Tooltip(label).Style(
+		style.Width(22.75), style.Height(22.75), style.Padding(0), style.Justify(style.Center), style.Align(style.Center),
+		style.Radius(8), style.Background(style.Transparent), style.TextColor(theme.TextDim),
+		style.Hover(style.Background(theme.Hover), style.TextColor(theme.Text)),
+		style.Opacity(func() float32 {
+			if disabled() {
+				return 0.35
+			}
+			return 1
+		}),
+	)
+	button.Disabled(disabled)
+	button.OnClick(onClick)
+	button.Children(func() { uikit.SvgIcon(icon, 14).Style(style.TextColor(theme.TextDim)) })
+	return button
+}
+
 func setPitch(store *uistate.AppStore, semitones int8) {
+	semitones = int8(math.Max(-6, math.Min(6, float64(semitones))))
 	if store.Services == nil || store.Services.Audio == nil {
 		store.PitchSemitones.Set(semitones)
 		return
@@ -638,7 +950,8 @@ func setPitch(store *uistate.AppStore, semitones int8) {
 }
 
 func setTempo(store *uistate.AppStore, rate float32) {
-	rate = float32(math.Max(0.5, math.Min(2, float64(rate))))
+	rate = float32(math.Max(0.5, math.Min(1.5, float64(rate))))
+	rate = float32(math.Round(float64(rate)*100) / 100)
 	if store.Services == nil || store.Services.Audio == nil {
 		store.TempoRatio.Set(rate)
 		return

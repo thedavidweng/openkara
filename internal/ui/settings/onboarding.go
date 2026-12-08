@@ -24,11 +24,18 @@ func supportedLocales(store *uistate.AppStore) []onboardingLocale {
 		for _, item := range items {
 			out = append(out, onboardingLocale{code: item.Code, name: item.NativeName})
 		}
+		for i, item := range out {
+			if item.code == "en" && i != 0 {
+				copy(out[1:i+1], out[:i])
+				out[0] = item
+				break
+			}
+		}
 		return out
 	}
 	// shortcut: mirror of i18n native names for nil-service tests; drop if i18n exposes them statically.
 	return []onboardingLocale{
-		{"de", "Deutsch"}, {"en", "English"}, {"es", "Español"}, {"fr", "Français"},
+		{"en", "English"}, {"de", "Deutsch"}, {"es", "Español"}, {"fr", "Français"},
 		{"id", "Bahasa Indonesia"}, {"it", "Italiano"}, {"ja", "日本語"}, {"ko", "한국어"},
 		{"nl", "Nederlands"}, {"pl", "Polski"}, {"pt-BR", "Português (Brasil)"}, {"ru", ""},
 		{"th", "ไทย"}, {"tr", "Türkçe"}, {"vi", "Tiếng Việt"}, {"zh-CN", "简体中文"}, {"zh-TW", "繁體中文"},
@@ -63,6 +70,81 @@ func addLibraryAt(store *uistate.AppStore, path string, after func()) {
 	}
 }
 
+func wizardStepDots(theme uikit.Theme, step *ui.Signal[int]) {
+	ui.Row().Style(style.Justify(style.Center), style.Gap(6.5), style.Width(style.Fill)).Children(func() {
+		visualStep := step.Get()
+		if visualStep == 2 {
+			visualStep = 1
+		}
+		for i := 0; i < 3; i++ {
+			i := i
+			ui.Box().Style(
+				style.Width(4.875), style.Height(4.875), style.Radius(999),
+				style.Background(func() style.Color {
+					if i <= visualStep {
+						return theme.ControlPrimary
+					}
+					return theme.Border
+				}()),
+			)
+		}
+	})
+}
+
+func wizardHeader(store *uistate.AppStore, theme uikit.Theme, icon uikit.IconName, titleKey, descKey string) {
+	ui.Column().Style(style.Align(style.Center), style.Gap(13), style.Width(style.Fill)).Children(func() {
+		uikit.Icon(icon, 32).Style(style.TextColor(theme.ControlPrimary))
+		ui.Text(trd(store, titleKey)).Style(style.FontSize(19.5), style.FontWeight(style.Bold), style.TextColor(theme.Text), style.TextAlign(style.Center))
+		if descKey != "" {
+			ui.Text(trd(store, descKey)).Style(style.FontSize(14), style.TextColor(theme.TextDim), style.LineHeight(1.39), style.TextAlign(style.Center))
+		}
+	})
+}
+
+func wizardChoice(store *uistate.AppStore, theme uikit.Theme, icon uikit.IconName, titleKey, descKey, detailKey string, selected func() bool, onClick func()) ui.Element {
+	btn := ui.Button("").Style(
+		style.Width(style.Fill), style.Direction(style.Horizontal), style.Align(style.Start), style.Gap(9.75),
+		style.Padding(13, 16.25), style.Radius(settingsControlRad),
+		style.Background(theme.Sidebar), style.BorderWidth(1), style.BorderColor(theme.BorderLight),
+		style.Hover(style.Background(theme.Hover)),
+		style.Checked(style.Background(theme.SelectedBg), style.BorderColor(theme.SelectedBorder)),
+	).Label(tr(store, titleKey))
+	if selected != nil {
+		btn.Selected(selected)
+	}
+	btn.OnClick(onClick)
+	btn.Children(func() {
+		uikit.Icon(icon, 20).Style(style.TextColor(theme.ControlPrimary), style.MarginTop(1.5))
+		ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(1), style.Align(style.Start)).Children(func() {
+			ui.Text(trd(store, titleKey)).Style(style.FontSize(14), style.FontWeight(style.Medium), style.TextColor(theme.Text))
+			if descKey != "" {
+				ui.Text(trd(store, descKey)).Style(style.FontSize(12), style.TextColor(theme.TextDim), style.LineHeight(1.35))
+			}
+			if detailKey != "" {
+				ui.Text(trd(store, detailKey)).Style(style.FontSize(11), style.TextColor(theme.TextDimmer), style.LineHeight(1.32))
+			}
+		})
+		if selected != nil {
+			ui.Show(selected, func() {
+				uikit.Icon(uikit.IconCheck, 16).Style(style.TextColor(theme.ControlPrimary), style.MarginTop(1.5))
+			})
+		}
+	})
+	return btn
+}
+
+func wizardTextBack(store *uistate.AppStore, theme uikit.Theme, onClick func()) {
+	btn := ui.Button("").Style(
+		style.Background(style.Transparent), style.BorderWidth(0), style.Padding(3.25), style.FontSize(13), style.TextColor(theme.TextDim),
+		style.Hover(style.TextColor(theme.Text)), style.Align(style.Center), style.Justify(style.Center), style.Gap(3.25),
+	).Label(tr(store, "setup.back"))
+	btn.OnClick(onClick)
+	btn.Children(func() {
+		uikit.Icon(uikit.IconChevronLeft, 14)
+		ui.Text(trd(store, "setup.back"))
+	})
+}
+
 // LibrarySetupView is the multi-step first-run onboarding wizard: language,
 // library folder, optional remote provider, and default stem mode.
 func LibrarySetupView(store *uistate.AppStore) ui.Element {
@@ -76,12 +158,16 @@ func LibrarySetupView(store *uistate.AppStore) ui.Element {
 	locales := supportedLocales(store)
 
 	root := ui.Column().Style(
-		style.Width(style.Fill), style.Height(style.Fill), style.Background(theme.Background),
-		style.Align(style.Center), style.Justify(style.Center), style.Padding(theme.Spacing.XXL),
+		style.Width(style.Fill), style.Height(style.Fill), style.Background(theme.Surface),
+		style.Align(style.Center), style.Justify(style.Center),
 	)
 	root.Children(func() {
-		card := uikit.Card(theme).Style(style.Width(520), style.MaxHeight(640), style.Gap(theme.Spacing.LG))
-		card.Children(func() {
+		container := ui.Column().Style(
+			style.Width(style.Fill), style.MaxWidth(364), style.Margin(0, style.AutoMargin),
+			style.Padding(0, 19.5), style.Gap(26), style.Align(style.Center),
+		)
+		container.Children(func() {
+			wizardStepDots(theme, step)
 			ui.Dynamic(func() {
 				switch step.Get() {
 				case 0:
@@ -103,13 +189,13 @@ func wizardNav(theme uikit.Theme, store *uistate.AppStore, step *ui.Signal[int],
 	row := ui.Row().Style(style.Gap(theme.Spacing.SM), style.Align(style.Center))
 	row.Children(func() {
 		if back >= 0 {
-			uikit.Button(theme, trd(store, "setup.back"), uikit.ButtonOptions{
+			settingsWrappedButton(theme, trd(store, "setup.back"), uikit.ButtonOptions{
 				Variant: uikit.ButtonGhost, OnClick: func() { step.Set(back) },
 			})
 		}
 		ui.Spacer()
 		if next >= 0 {
-			uikit.Button(theme, nextLabel, uikit.ButtonOptions{
+			settingsWrappedButton(theme, nextLabel, uikit.ButtonOptions{
 				OnClick: func() { step.Set(next) },
 			})
 		}
@@ -118,154 +204,136 @@ func wizardNav(theme uikit.Theme, store *uistate.AppStore, step *ui.Signal[int],
 }
 
 func languageStep(store *uistate.AppStore, theme uikit.Theme, locales []onboardingLocale, search *ui.Signal[string], step *ui.Signal[int]) {
-	heading(theme, store, "setup.chooseLanguage")
-	field := uikit.TextField(theme, search, tr(store, "common.search"))
-	field.Style(style.Width(style.Fill))
-	scroll := ui.ScrollView().Style(style.Height(260), style.Width(style.Fill))
-	scroll.Children(func() {
-		list := ui.Column().Style(style.Gap(2), style.Width(style.Fill))
-		list.Children(func() {
-			ui.For(func() []onboardingLocale {
-				query := strings.ToLower(strings.TrimSpace(search.Get()))
-				if query == "" {
-					return locales
-				}
-				out := make([]onboardingLocale, 0, len(locales))
-				for _, locale := range locales {
-					if strings.Contains(strings.ToLower(locale.name), query) || strings.Contains(strings.ToLower(locale.code), query) {
-						out = append(out, locale)
+	wizardHeader(store, theme, uikit.IconGlobe, "setup.chooseLanguage", "")
+	ui.Column().Style(style.Width(style.Fill), style.Gap(9.75)).Children(func() {
+		field := settingsTextField(theme, search, tr(store, "common.search"))
+		field.Style(style.Width(style.Fill), style.FontSize(14), style.Padding(8.125, 9.75), style.Background(theme.Sidebar), style.Radius(settingsControlRad))
+		scroll := ui.ScrollView().Style(style.Height(420), style.Width(style.Fill))
+		scroll.Children(func() {
+			list := ui.Column().Style(style.Gap(9.75), style.Width(style.Fill))
+			list.Children(func() {
+				ui.For(func() []onboardingLocale {
+					query := strings.ToLower(strings.TrimSpace(search.Get()))
+					if query == "" {
+						return locales
 					}
-				}
-				return out
-			}, func(l onboardingLocale) string { return l.code }, func(l onboardingLocale) {
-				selected := func() bool { return store.Locale.Get() == l.code }
-				btn := uikit.Button(theme, func() string {
-					if selected() {
-						return "✓ " + l.name
+					out := make([]onboardingLocale, 0, len(locales))
+					for _, locale := range locales {
+						if strings.Contains(strings.ToLower(locale.name), query) || strings.Contains(strings.ToLower(locale.code), query) {
+							out = append(out, locale)
+						}
 					}
-					return l.name
-				}, uikit.ButtonOptions{
-					Variant: uikit.ButtonSecondary,
-					OnClick: func() { setLocale(store, l.code) },
+					return out
+				}, func(l onboardingLocale) string { return l.code }, func(l onboardingLocale) {
+					selected := func() bool { return store.Locale.Get() == l.code }
+					btn := ui.Button("").Style(
+						style.Width(style.Fill), style.Align(style.Center), style.Gap(9.75),
+						style.Padding(13, 16.25), style.Radius(settingsControlRad),
+						style.Background(theme.Sidebar), style.BorderWidth(1), style.BorderColor(theme.BorderLight),
+						style.Hover(style.Background(theme.Hover)),
+						style.Checked(style.Background(theme.SelectedBg), style.BorderColor(theme.SelectedBorder)),
+					).Label(l.name).Selected(selected)
+					btn.OnClick(func() {
+						setLocale(store, l.code)
+						step.Set(1)
+					})
+					btn.Children(func() {
+						badge := ui.Row().Style(style.Width(26), style.Height(26), style.Radius(999), style.Background(theme.Hover), style.Align(style.Center), style.Justify(style.Center), style.NoShrink(true))
+						badge.Children(func() {
+							text := strings.ToUpper(strings.Split(l.code, "-")[0])
+							if len(text) > 2 {
+								text = text[:2]
+							}
+							if l.code == "zh-CN" {
+								text = "简"
+							} else if l.code == "zh-TW" {
+								text = "繁"
+							}
+							ui.Text(text).Style(style.FontSize(13), style.FontWeight(style.Medium), style.TextColor(theme.Text))
+						})
+						ui.Text(l.name).Style(style.FontSize(14), style.FontWeight(style.Medium), style.TextColor(theme.Text), style.Grow(1))
+						ui.Show(selected, func() {
+							uikit.Icon(uikit.IconCheck, 16).Style(style.TextColor(theme.ControlPrimary))
+						})
+					})
 				})
-				btn.Style(style.Width(style.Fill), style.Justify(style.Start))
 			})
 		})
-	})
-	nextRow := ui.Row().Style(style.Justify(style.End))
-	nextRow.Children(func() {
-		uikit.Button(theme, trd(store, "common.confirm"), uikit.ButtonOptions{OnClick: func() { step.Set(1) }})
 	})
 }
 
 func folderStep(store *uistate.AppStore, theme uikit.Theme, step *ui.Signal[int]) {
-	heading(theme, store, "setup.welcome")
-	mutedText(theme, trd(store, "setup.description"))
-	choose := func(titleKey string, descKey string) {
-		row := uikit.Button(theme, trd(store, titleKey), uikit.ButtonOptions{
-			Variant: uikit.ButtonSecondary, Size: uikit.ButtonLarge, Icon: uikit.IconFolder,
-			OnClick: func() {
+	wizardHeader(store, theme, uikit.IconMusic, "setup.welcome", "setup.description")
+	ui.Column().Style(style.Width(style.Fill), style.Gap(9.75)).Children(func() {
+		chooseFolder := func(titleKey, descKey string) func() {
+			return func() {
 				pickFolder(store, tr(store, titleKey), func(path string) {
-					addLibraryAt(store, path, func() { step.Set(2) })
+					addLibraryAt(store, path, func() { step.Set(3) })
 				})
-			},
-		})
-		row.Style(style.Width(style.Fill), style.Justify(style.Start))
-		mutedText(theme, trd(store, descKey)).Style(style.MarginTop(-theme.Spacing.SM))
-	}
-	choose("setup.createNew", "setup.createNewDescription")
-	choose("setup.openExisting", "setup.openExistingDescription")
-	wizardNav(theme, store, step, 0, -1, "")
+			}
+		}
+		wizardChoice(store, theme, uikit.IconPlus, "setup.createNew", "setup.createNewDescription", "", nil, chooseFolder("setup.dialogTitleCreate", "setup.createNewDescription"))
+		wizardChoice(store, theme, uikit.IconFolder, "setup.openExisting", "setup.openExistingDescription", "", nil, chooseFolder("setup.dialogTitleOpen", "setup.openExistingDescription"))
+		wizardChoice(store, theme, uikit.IconGlobe, "setup.useRemoteRepository", "setup.openRemoteLibraryDescription", "", nil, func() { step.Set(2) })
+	})
+	wizardTextBack(store, theme, func() { step.Set(0) })
 }
 
 func remoteStep(store *uistate.AppStore, theme uikit.Theme, step *ui.Signal[int]) {
-	heading(theme, store, "setup.openRemoteLibrary")
-	mutedText(theme, trd(store, "setup.openRemoteLibraryDescription"))
-	providers := []struct {
-		provider model.RemoteProvider
-		titleKey string
-		descKey  string
-	}{
-		{model.RemoteProviderGoogleDrive, "setup.remoteProvider.googleDrive.title", "setup.remoteProvider.googleDrive.description"},
-		{model.RemoteProviderDropbox, "setup.remoteProvider.dropbox.title", "setup.remoteProvider.dropbox.description"},
-		{model.RemoteProviderWebDAV, "setup.remoteProvider.webdav.title", "setup.remoteProvider.webdav.description"},
-	}
-	for _, p := range providers {
-		provider := p.provider
-		uikit.Button(theme, trd(store, p.titleKey), uikit.ButtonOptions{
-			Variant: uikit.ButtonSecondary, Icon: uikit.IconCloud,
-			OnClick: func() {
+	wizardHeader(store, theme, uikit.IconCloud, "setup.openRemoteLibrary", "setup.openRemoteLibraryDescription")
+	ui.Column().Style(style.Width(style.Fill), style.Gap(9.75)).Children(func() {
+		providers := []struct {
+			provider model.RemoteProvider
+			titleKey string
+			descKey  string
+		}{
+			{model.RemoteProviderGoogleDrive, "setup.remoteProvider.googleDrive.title", "setup.remoteProvider.googleDrive.description"},
+			{model.RemoteProviderDropbox, "setup.remoteProvider.dropbox.title", "setup.remoteProvider.dropbox.description"},
+			{model.RemoteProviderWebDAV, "setup.remoteProvider.webdav.title", "setup.remoteProvider.webdav.description"},
+		}
+		for _, p := range providers {
+			provider := p.provider
+			wizardChoice(store, theme, uikit.IconCloud, p.titleKey, p.descKey, "", nil, func() {
 				store.ShowDialog(uistate.ActiveDialogState{
 					Kind:         uistate.DialogRemoteWizard,
 					RemoteWizard: &uistate.RemoteWizardDialog{Provider: provider},
 				})
 				step.Set(3)
-			},
-		}).Style(style.Width(style.Fill), style.Justify(style.Start))
-		mutedText(theme, trd(store, p.descKey)).Style(style.MarginTop(-theme.Spacing.SM))
-	}
-	row := ui.Row().Style(style.Align(style.Center), style.Gap(theme.Spacing.SM))
-	row.Children(func() {
-		uikit.Button(theme, trd(store, "setup.back"), uikit.ButtonOptions{
-			Variant: uikit.ButtonGhost, OnClick: func() { step.Set(1) },
-		})
-		ui.Spacer()
-		uikit.Button(theme, trd(store, "common.close"), uikit.ButtonOptions{
-			Variant: uikit.ButtonGhost, OnClick: func() { step.Set(3) },
-		})
-	})
-}
-
-func stemStep(store *uistate.AppStore, theme uikit.Theme, stemMode *ui.Signal[string], step *ui.Signal[int]) {
-	heading(theme, store, "setup.chooseStemMode")
-	mutedText(theme, trd(store, "setup.stemModeDescription"))
-	modes := []struct {
-		mode     model.StemMode
-		titleKey string
-		subKey   string
-		detail   string
-	}{
-		{model.StemModeTwo, "setup.twoStem", "setup.twoStemSubtitle", "setup.twoStemDetail"},
-		{model.StemModeFour, "setup.fourStem", "setup.fourStemSubtitle", "setup.fourStemDetail"},
-	}
-	row := ui.Row().Style(style.Gap(theme.Spacing.MD), style.Width(style.Fill))
-	row.Children(func() {
-		for _, m := range modes {
-			mode := m.mode
-			card := ui.Column().Style(
-				style.Grow(1), style.Padding(theme.Spacing.MD), style.Gap(4),
-				style.Background(theme.SurfaceRaised), style.Radius(theme.Radius.MD),
-				style.BorderWidth(1), style.BorderColor(theme.Border),
-			)
-			card.Children(func() {
-				ui.Text(func() string {
-					title := tr(store, m.titleKey)
-					if stemMode.Get() == string(mode) {
-						return "✓ " + title
-					}
-					return title
-				}).Style(style.FontWeight(style.Semibold), style.TextColor(theme.Text), style.FontSize(theme.Type.BodyLarge))
-				ui.Text(trd(store, m.subKey)).Style(style.FontSize(theme.Type.Small), style.TextColor(theme.TextMuted))
-				ui.Text(trd(store, m.detail)).Style(style.FontSize(theme.Type.Caption), style.TextColor(theme.TextSubtle))
-			})
-			card.OnClick(func() {
-				stemMode.Set(string(mode))
-				v := mode
-				persistConfig(store, "Save stem mode", func(c *config.AppConfig) { c.StemMode = &v })
 			})
 		}
 	})
-	mutedText(theme, trd(store, "setup.modelDownloadHint"))
-	row2 := ui.Row().Style(style.Align(style.Center), style.Gap(theme.Spacing.SM))
-	row2.Children(func() {
-		uikit.Button(theme, trd(store, "setup.back"), uikit.ButtonOptions{
-			Variant: uikit.ButtonGhost, OnClick: func() { step.Set(2) },
-		})
-		ui.Spacer()
-		uikit.Button(theme, trd(store, "setup.getStarted"), uikit.ButtonOptions{
-			OnClick: func() { finishOnboarding(store) },
-		})
+	wizardTextBack(store, theme, func() { step.Set(1) })
+}
+
+func stemStep(store *uistate.AppStore, theme uikit.Theme, stemMode *ui.Signal[string], step *ui.Signal[int]) {
+	wizardHeader(store, theme, uikit.IconSliders, "setup.chooseStemMode", "setup.stemModeDescription")
+	ui.Column().Style(style.Width(style.Fill), style.Gap(9.75)).Children(func() {
+		modes := []struct {
+			mode     model.StemMode
+			icon     uikit.IconName
+			titleKey string
+			subKey   string
+			detail   string
+		}{
+			{model.StemModeTwo, uikit.IconMic, "setup.twoStem", "setup.twoStemSubtitle", "setup.twoStemDetail"},
+			{model.StemModeFour, uikit.IconSliders, "setup.fourStem", "setup.fourStemSubtitle", "setup.fourStemDetail"},
+		}
+		for _, m := range modes {
+			mode := m.mode
+			wizardChoice(store, theme, m.icon, m.titleKey, m.subKey, m.detail,
+				func() bool { return stemMode.Get() == string(mode) },
+				func() {
+					stemMode.Set(string(mode))
+					v := mode
+					persistConfig(store, "Save stem mode", func(c *config.AppConfig) { c.StemMode = &v })
+				})
+		}
 	})
+	ui.Text(trd(store, "setup.modelDownloadHint")).Style(style.FontSize(12), style.TextColor(theme.TextDimmer), style.TextAlign(style.Center))
+	settingsButton(theme, trd(store, "setup.getStarted"), settingsButtonPrimary, func() { finishOnboarding(store) }).Style(
+		style.Width(style.Fill), style.MinHeight(39), style.Padding(9.75, 16.25), style.FontSize(14), style.FontWeight(style.Medium), style.Radius(settingsControlRad),
+	)
+	wizardTextBack(store, theme, func() { step.Set(1) })
 }
 
 // MissingLibraryRecoveryView is shown when the configured active library
@@ -274,31 +342,42 @@ func stemStep(store *uistate.AppStore, theme uikit.Theme, stemMode *ui.Signal[st
 func MissingLibraryRecoveryView(store *uistate.AppStore) ui.Element {
 	theme := themeOf(store)
 	root := ui.Column().Style(
-		style.Width(style.Fill), style.Height(style.Fill), style.Background(theme.Background),
-		style.Align(style.Center), style.Justify(style.Center), style.Padding(theme.Spacing.XXL),
+		style.Width(style.Fill), style.Height(style.Fill), style.Background(theme.Surface),
+		style.Align(style.Center), style.Justify(style.Center),
 	)
 	root.Children(func() {
-		card := uikit.Card(theme).Style(style.Width(520), style.Gap(theme.Spacing.MD))
-		card.Children(func() {
-			uikit.Icon(uikit.IconWarning, 36).Style(style.TextColor(theme.Warning))
-			heading(theme, store, "libraryRecovery.title")
-			ui.Text(func() string {
-				store.Locale.Get()
-				unavailable := store.LibraryStatus.Get().Registry.ActiveLibraryUnavailable
-				key := "libraryRecovery.descriptionNotFound"
-				if unavailable != nil && unavailable.Reason == "not_openable" {
-					key = "libraryRecovery.descriptionNotOpenable"
-				}
-				text := tr(store, key)
-				if unavailable != nil && unavailable.Path != "" {
-					return unavailable.Path + "\n" + text
-				}
-				return text
-			}).Style(style.FontSize(theme.Type.Body), style.TextColor(theme.TextMuted))
+		container := ui.Column().Style(
+			style.Width(style.Fill), style.MaxWidth(364), style.Margin(0, style.AutoMargin),
+			style.Padding(26, 19.5), style.Gap(19.5), style.Align(style.Center),
+		)
+		container.Children(func() {
+			ui.Column().Style(style.Align(style.Center), style.Gap(13), style.Width(style.Fill)).Children(func() {
+				uikit.Icon(uikit.IconWarning, 32).Style(style.TextColor(theme.ControlPrimary))
+				ui.Text(trd(store, "libraryRecovery.title")).Style(style.FontSize(19.5), style.FontWeight(style.Bold), style.TextColor(theme.Text), style.TextAlign(style.Center))
+				ui.Text(func() string {
+					store.LibraryStatus.Get()
+					unavailable := store.LibraryStatus.Get().Registry.ActiveLibraryUnavailable
+					if unavailable == nil {
+						return ""
+					}
+					return unavailable.Path
+				}).Style(
+					style.FontSize(12), style.TextColor(theme.Text), style.Background(theme.Sidebar),
+					style.Padding(6.5, 9.75), style.Radius(settingsControlRad), style.TextAlign(style.Center),
+				)
+				ui.Text(func() string {
+					store.Locale.Get()
+					unavailable := store.LibraryStatus.Get().Registry.ActiveLibraryUnavailable
+					key := "libraryRecovery.descriptionNotFound"
+					if unavailable != nil && unavailable.Reason == "not_openable" {
+						key = "libraryRecovery.descriptionNotOpenable"
+					}
+					return tr(store, key)
+				}).Style(style.FontSize(14), style.TextColor(theme.TextDim), style.LineHeight(1.39), style.TextAlign(style.Center))
+			})
 
-			uikit.Button(theme, trd(store, "libraryRecovery.retry"), uikit.ButtonOptions{
-				Icon: uikit.IconRefresh,
-				OnClick: func() {
+			ui.Column().Style(style.Width(style.Fill), style.Gap(9.75)).Children(func() {
+				wizardChoice(store, theme, uikit.IconRefresh, "libraryRecovery.retry", "libraryRecovery.retryDescription", "", nil, func() {
 					if store.Services == nil || store.Services.Library == nil {
 						store.RefreshLibrary()
 						return
@@ -310,19 +389,18 @@ func MissingLibraryRecoveryView(store *uistate.AppStore) ui.Element {
 						}
 						return err
 					})
-				},
-			}).Style(style.Width(style.Fill), style.Justify(style.Start))
-			mutedText(theme, trd(store, "libraryRecovery.retryDescription")).Style(style.MarginTop(-theme.Spacing.SM))
-
-			uikit.Button(theme, trd(store, "libraryRecovery.locate"), uikit.ButtonOptions{
-				Variant: uikit.ButtonSecondary, Icon: uikit.IconFolder,
-				OnClick: func() {
+				})
+				wizardChoice(store, theme, uikit.IconFolder, "libraryRecovery.locate", "libraryRecovery.locateDescription", "", nil, func() {
 					pickFolder(store, tr(store, "libraryRecovery.dialogTitleLocate"), func(path string) {
 						addLibraryAt(store, path, func() { store.RefreshLibrary() })
 					})
-				},
-			}).Style(style.Width(style.Fill), style.Justify(style.Start))
-			mutedText(theme, trd(store, "libraryRecovery.locateDescription")).Style(style.MarginTop(-theme.Spacing.SM))
+				})
+				wizardChoice(store, theme, uikit.IconPlus, "setup.createNew", "setup.createNewDescription", "", nil, func() {
+					pickFolder(store, tr(store, "setup.dialogTitleCreate"), func(path string) {
+						addLibraryAt(store, path, func() { store.RefreshLibrary() })
+					})
+				})
+			})
 
 			ui.Dynamic(func() {
 				libs := store.LibraryStatus.Get().Registry.Libraries
@@ -336,13 +414,12 @@ func MissingLibraryRecoveryView(store *uistate.AppStore) ui.Element {
 				if len(others) == 0 {
 					return
 				}
-				uikit.Divider(theme)
-				ui.Text(trd(store, "libraryRecovery.otherLibraries")).Style(
-					style.FontSize(theme.Type.Small), style.FontWeight(style.Semibold), style.TextColor(theme.TextMuted))
-				for _, lib := range others {
-					uikit.Button(theme, lib.DisplayName, uikit.ButtonOptions{
-						Variant: uikit.ButtonGhost, Icon: uikit.IconFolder,
-						OnClick: func() {
+				ui.Column().Style(style.Width(style.Fill), style.Gap(9.75)).Children(func() {
+					ui.Text(trd(store, "libraryRecovery.otherLibraries")).Style(
+						style.FontSize(12), style.FontWeight(style.Medium), style.TextColor(theme.TextDim), style.TextAlign(style.Center))
+					for _, lib := range others {
+						lib := lib
+						wizardChoice(store, theme, uikit.IconMusic, lib.DisplayName, "", "", nil, func() {
 							if store.Services == nil || store.Services.Library == nil {
 								return
 							}
@@ -353,9 +430,9 @@ func MissingLibraryRecoveryView(store *uistate.AppStore) ui.Element {
 								}
 								return err
 							})
-						},
-					}).Style(style.Width(style.Fill), style.Justify(style.Start))
-				}
+						})
+					}
+				})
 			})
 		})
 	})

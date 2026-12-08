@@ -452,71 +452,87 @@ func qrBitmap(content string) (*ui.Bitmap, error) {
 // SignInChallengeView renders QR/text sign-in instructions and starts native
 // web sign-in windows when the active challenge asks for one.
 func SignInChallengeView(store *uistate.AppStore, manager *SignInManager) ui.Element {
-	theme := uikit.DarkTheme()
-	box := ui.Column().Style(style.Gap(12), style.Padding(12))
+	theme := streamingTheme(store)
+	box := ui.Column().Style(style.Width(style.Fill), style.Align(style.Center))
 	box.Children(func() {
 		ui.Dynamic(func() {
 			challenge := store.ActiveSignInChallenge.Get()
-			if challenge == nil {
-				uikit.EmptyState(theme, uikit.IconMusic, "Not signed in", "Choose Sign in to connect this source.")
-				return
-			}
-			switch challenge.Kind {
-			case model.SignInChallengeWebview:
-				ui.Effect(func() {
-					if err := manager.OpenWebSignIn(*challenge); err != nil {
-						store.ReportError("Open sign-in", err)
-					}
-				})
-				ui.Text("Finish signing in in the secure window.").Style(style.TextColor(theme.Text), style.FontSize(14))
-			case model.SignInChallengeQR:
-				content := challenge.Content
-				if content == "" {
-					content = challenge.Text
-				}
-				bitmap, err := qrBitmap(content)
-				if err == nil && bitmap != nil {
-					ui.Image(bitmap).Fit(ui.Contain).Style(style.Width(220), style.Height(220), style.Background(style.Hex("#FFFFFF")), style.Padding(10), style.Radius(8))
-				}
-				if challenge.Text != "" {
-					ui.Text(challenge.Text).Style(style.TextColor(theme.Text), style.FontSize(14))
-				}
-				if content != "" && content != challenge.Text {
-					ui.Text(content).Style(style.TextColor(theme.TextMuted), style.FontSize(12), style.Wrap(true))
-				}
-				startSignInPolling(store, *challenge)
-			default:
-				text := challenge.Text
-				if text == "" {
-					text = challenge.Content
-				}
-				ui.Text(text).Style(style.TextColor(theme.Text), style.FontSize(14), style.Wrap(true))
-				if validHTTPSURL(challenge.Content) {
-					ui.Row().Style(style.Gap(8)).Children(func() {
-						uikit.Button(theme, "Copy link", uikit.ButtonOptions{Variant: uikit.ButtonSecondary, Size: uikit.ButtonSmall, OnClick: func() {
-							ui.Current().WriteClipboard(challenge.Content)
-						}})
-						uikit.Button(theme, "Open link", uikit.ButtonOptions{Variant: uikit.ButtonPrimary, Size: uikit.ButtonSmall, OnClick: func() {
-							ui.Current().OpenURL(challenge.Content)
-						}})
+			card := ui.Column().Style(
+				style.Width(style.Fill), style.MaxWidth(364), style.Margin(19.5, style.AutoMargin),
+				style.Padding(26), style.Gap(13), style.Radius(13), style.BorderWidth(1), style.BorderColor(theme.Border),
+				style.Background(theme.SurfaceMuted), style.Align(style.Center),
+			).Label("Connect your account")
+			card.Children(func() {
+				ui.Text("Connect your account").Style(style.FontSize(13), style.FontWeight(style.Semibold), style.TextColor(theme.Text), style.TextAlign(style.Center))
+				if challenge == nil {
+					signInPillButton(theme, "Sign in", func() {
+						if manager != nil {
+							if source := activeStreamingSource(store); source != nil {
+								manager.Begin(source.SourceID)
+							}
+						}
 					})
+					return
 				}
-				startSignInPolling(store, *challenge)
-			}
-			if challenge.Kind != model.SignInChallengeWebview {
-				uikit.Button(theme, "Cancel sign-in", uikit.ButtonOptions{Variant: uikit.ButtonGhost, Size: uikit.ButtonSmall, OnClick: func() {
-					if store.Services != nil && store.Services.SourceHost != nil {
-						ch := *challenge
-						store.Run("Cancel streaming sign-in", func(ctx context.Context) error {
-							return store.Services.SourceHost.CancelSignIn(ctx, ch.SourceID, ch.Challenge)
-						})
+				if challenge.Kind == model.SignInChallengeWebview {
+					ui.Effect(func() {
+						if err := manager.OpenWebSignIn(*challenge); err != nil {
+							store.ReportError("Open sign-in", err)
+						}
+					})
+					ui.Text("Complete sign-in in the source window.").Style(style.TextColor(theme.Text), style.FontSize(13), style.TextAlign(style.Center), style.Wrap(true))
+					return
+				}
+
+				challengeBody := ui.Column().Style(style.Align(style.Center), style.Gap(9.75))
+				challengeBody.Children(func() {
+					switch challenge.Kind {
+					case model.SignInChallengeQR:
+						content := challenge.Content
+						if content == "" {
+							content = challenge.Text
+						}
+						bitmap, err := qrBitmap(content)
+						if err == nil && bitmap != nil {
+							ui.Image(bitmap).Fit(ui.Contain).Style(style.Width(192), style.Height(192), style.NoShrink(true)).Label("Scan to sign in")
+						}
+						if challenge.Text != "" {
+							ui.Text(challenge.Text).Style(style.TextColor(theme.Text), style.FontSize(13), style.TextAlign(style.Center), style.Wrap(true))
+						}
+						startSignInPolling(store, *challenge)
+					default:
+						text := challenge.Text
+						if text == "" {
+							text = challenge.Content
+						}
+						ui.Text(text).Style(style.TextColor(theme.Text), style.FontSize(13), style.TextAlign(style.Center), style.Wrap(true))
+						startSignInPolling(store, *challenge)
 					}
-					store.ActiveSignInChallenge.Set(nil)
-				}})
-			}
+					signInPillButton(theme, "Cancel", func() {
+						if store.Services != nil && store.Services.SourceHost != nil {
+							ch := *challenge
+							store.Run("Cancel streaming sign-in", func(ctx context.Context) error {
+								return store.Services.SourceHost.CancelSignIn(ctx, ch.SourceID, ch.Challenge)
+							})
+						}
+						store.ActiveSignInChallenge.Set(nil)
+					})
+				})
+			})
 		})
 	})
 	return box
+}
+
+func signInPillButton(theme uikit.Theme, label string, onClick func()) ui.Element {
+	button := ui.ButtonBase().Label(label).Style(
+		style.MinHeight(29.25), style.Padding(0, 13), style.Radius(9999), style.BorderWidth(1), style.BorderColor(theme.Border),
+		style.Background(style.Transparent), style.TextColor(theme.Text), style.FontSize(13), style.FontWeight(style.Medium),
+		style.Align(style.Center), style.Justify(style.Center), style.Cursor(style.CursorPointer),
+		style.Hover(style.Background(theme.GhostHover)), style.Pressed(style.Background(theme.GhostHover)),
+	).OnClick(onClick)
+	button.Children(func() { ui.Text(label) })
+	return button
 }
 
 func startSignInPolling(store *uistate.AppStore, challenge model.SignInChallenge) {
