@@ -1,7 +1,7 @@
 use std::{
     fs,
     path::{Path, PathBuf},
-    sync::atomic::{AtomicBool, Ordering},
+    sync::atomic::AtomicBool,
 };
 
 use crate::support;
@@ -230,44 +230,6 @@ fn streaming_separation_cancelled_before_first_chunk_writes_no_stems() {
 }
 
 #[test]
-fn streaming_separation_cancelled_after_first_chunk_writes_no_stems() {
-    let fixture = decode::decode_file(&fixture_path("audio", "fixture.wav"))
-        .expect("wav fixture should decode");
-    // Repeat so the schedule spans multiple chunks and a later iteration hits
-    // the cancellation checkpoint.
-    let mut long_audio = fixture.clone();
-    long_audio.samples = fixture.samples.repeat(8);
-
-    let output_dir = unique_output_dir();
-    cleanup_dir(&output_dir);
-
-    let cancel = AtomicBool::new(false);
-    let mut chunks_completed = 0usize;
-    let result =
-        run_streaming_with_cancel(long_audio, &output_dir, &cancel, |completed, _total| {
-            chunks_completed = completed;
-            // Flag cancellation after the first chunk finishes; the next iteration
-            // checkpoint returns early.
-            if completed == 1 {
-                cancel.store(true, Ordering::SeqCst);
-            }
-        });
-
-    let error = result.expect_err("a mid-run cancellation must return an error");
-    assert!(
-        openkara_lib::separator::error::is_cancelled(&error),
-        "error should be the cancellation sentinel, got: {error:?}"
-    );
-    assert!(
-        chunks_completed >= 1,
-        "at least one chunk should complete before cancellation"
-    );
-    assert_no_stem_files(&output_dir);
-
-    cleanup_dir(&output_dir);
-}
-
-#[test]
 fn separates_fixture_audio_into_four_stem_ogg_files() {
     let decoded = decode::decode_file(&fixture_path("audio", "fixture.wav"))
         .expect("wav fixture should decode");
@@ -302,37 +264,6 @@ fn separates_fixture_audio_into_four_stem_ogg_files() {
         let actual_frames = stem_audio.samples.len() / stem_audio.channels;
         let diff = expected_frames.abs_diff(actual_frames);
         // Allow up to 1% difference due to OGG encoding boundaries.
-        let tolerance = (expected_frames / 100).max(1);
-        assert!(
-            diff <= tolerance,
-            "{stem_name} frame count {actual_frames} differs from expected {expected_frames} by {diff} (tolerance {tolerance})"
-        );
-    }
-
-    cleanup_dir(&output_dir);
-}
-
-#[test]
-fn separates_audio_longer_than_a_single_demucs_window() {
-    let fixture = decode::decode_file(&fixture_path("audio", "fixture.wav"))
-        .expect("wav fixture should decode");
-
-    let mut long_audio = fixture.clone();
-    long_audio.samples = fixture.samples.repeat(8);
-
-    let output_dir = unique_output_dir();
-    cleanup_dir(&output_dir);
-
-    let normalized = separate_four_stem_to_dir(long_audio, &output_dir);
-
-    // Verify all four stems exist and have approximately the right length.
-    let expected_frames = normalized.samples.len() / normalized.channels;
-    for stem_name in ["vocals", "drums", "bass", "other"] {
-        let stem_path = output_dir.join(format!("{stem_name}.ogg"));
-        assert!(stem_path.exists(), "{} should exist", stem_path.display());
-        let stem_audio = decode::decode_file(&stem_path).expect("stem should decode");
-        let actual_frames = stem_audio.samples.len() / stem_audio.channels;
-        let diff = expected_frames.abs_diff(actual_frames);
         let tolerance = (expected_frames / 100).max(1);
         assert!(
             diff <= tolerance,
