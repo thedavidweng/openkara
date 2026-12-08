@@ -188,7 +188,19 @@ func (a *stageAudioStub) PrepareNext(context.Context, *contracts.PlaybackPrepare
 }
 func (a *stageAudioStub) CancelPreparedNext(context.Context, uint64) error       { return nil }
 func (a *stageAudioStub) InvalidateDeletedSongs(context.Context, []string) error { return nil }
-func (a *stageAudioStub) PeakLevels(context.Context) (model.PeakLevels, error)   { return a.peaks, nil }
+func (a *stageAudioStub) Enqueue(context.Context, []string, string) ([]model.QueueItem, error) {
+	return nil, nil
+}
+func (a *stageAudioStub) PlayNext(context.Context, []string, string) ([]model.QueueItem, error) {
+	return nil, nil
+}
+func (a *stageAudioStub) RemoveFromQueue(context.Context, string) error            { return nil }
+func (a *stageAudioStub) ReorderQueue(context.Context, string, int) error          { return nil }
+func (a *stageAudioStub) SetQueueOrder(context.Context, []string) error            { return nil }
+func (a *stageAudioStub) ClearQueue(context.Context) error                         { return nil }
+func (a *stageAudioStub) AssignSinger(context.Context, string, string) error       { return nil }
+func (a *stageAudioStub) PlayStream(context.Context, model.StreamingPreview) error { return nil }
+func (a *stageAudioStub) PeakLevels(context.Context) (model.PeakLevels, error)     { return a.peaks, nil }
 func (a *stageAudioStub) Waveform(context.Context, string, int) (model.WaveformData, error) {
 	return a.waveform, nil
 }

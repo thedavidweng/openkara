@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/url"
 	"os"
@@ -113,6 +114,7 @@ func NewService(appDataDir string, configManager *config.Manager, bus *events.Bu
 	for _, option := range options {
 		option(service)
 	}
+	service.migrateWebDAVSecrets()
 	currentConfig := configManager.Config()
 	limit := currentConfig.EffectiveRemoteCacheBytesLimit()
 	service.cache = NewMediaCache(filepath.Join(appDataDir, config.RemoteCacheDirName), control, limit)
@@ -198,7 +200,7 @@ func (s *Service) BeginAuth(ctx context.Context, provider model.RemoteProvider, 
 			return model.RemoteAuthStart{}, err
 		}
 		username := connectionConfig.OAuthClientID
-		password := connectionConfig.AppKey
+		password := webdavConfigPassword(connectionConfig)
 		probe, err := NewWebDAVProvider(connectionConfig.ServerURL, username, password, s.httpClient)
 		if err != nil {
 			return model.RemoteAuthStart{}, err
@@ -731,19 +733,25 @@ func (s *Service) AddRemoteLibrary(ctx context.Context, candidate model.RemoteLi
 			}
 			connectionCopy.AppKey = session.clientID
 		case model.RemoteProviderWebDAV:
-			if err := saveWebDAVSecret(s.creds, libraryID, session.config.OAuthClientID, session.config.AppKey); err != nil {
+			if err := saveWebDAVSecret(s.creds, libraryID, session.config.OAuthClientID, webdavConfigPassword(session.config)); err != nil {
 				session.mu.Unlock()
 				return model.LibraryRegistrySnapshot{}, err
 			}
 			connectionCopy.ServerURL = session.config.ServerURL
+			connectionCopy.OAuthClientID = session.config.OAuthClientID
 		}
 		session.remoteRootLocator = locator
 		session.displayName = displayName
 		session.mu.Unlock()
 	} else if candidate.Provider == model.RemoteProviderWebDAV {
-		if err := saveWebDAVSecret(s.creds, libraryID, connectionConfig.OAuthClientID, connectionConfig.AppKey); err != nil {
+		if err := saveWebDAVSecret(s.creds, libraryID, connectionConfig.OAuthClientID, webdavConfigPassword(connectionConfig)); err != nil {
 			return model.LibraryRegistrySnapshot{}, err
 		}
+	}
+	if candidate.Provider == model.RemoteProviderWebDAV {
+		connectionCopy.CredentialKey = libraryID
+		connectionCopy.AppKey = ""
+		connectionCopy.WebDAVPassword = ""
 	}
 
 	cachedDB := filepath.Join(workingRoot, "openkara.db")
@@ -835,12 +843,19 @@ func (s *Service) providerFor(ctx context.Context, library model.RegisteredLibra
 	}
 	switch *library.Provider {
 	case model.RemoteProviderWebDAV:
-		secret, err := loadWebDAVSecret(s.creds, library.ID)
+		credentialKey := library.ID
+		if library.ConnectionConfig != nil && library.ConnectionConfig.CredentialKey != "" {
+			credentialKey = library.ConnectionConfig.CredentialKey
+		}
+		secret, err := loadWebDAVSecret(s.creds, credentialKey)
+		if err != nil && credentialKey != library.ID {
+			secret, err = loadWebDAVSecret(s.creds, library.ID)
+		}
 		username, password := "", ""
 		if err == nil {
 			username, password = secret.Username, secret.Password
 		} else if library.ConnectionConfig != nil {
-			username, password = library.ConnectionConfig.OAuthClientID, library.ConnectionConfig.AppKey
+			username, password = library.ConnectionConfig.OAuthClientID, webdavConfigPassword(*library.ConnectionConfig)
 		}
 		root := library.RemoteRootLocator
 		if root == "" && library.ConnectionConfig != nil {
@@ -1600,6 +1615,73 @@ func (s *Service) ResolveConflict(ctx context.Context, operationID string, resol
 	}
 }
 
+func webdavConfigPassword(config model.RemoteConnectionConfig) string {
+	if config.WebDAVPassword != "" {
+		return config.WebDAVPassword
+	}
+	return config.AppKey
+}
+
+func (s *Service) migrateWebDAVSecrets() {
+	cfg := s.config.Config()
+	needsUpdate := false
+	for _, library := range cfg.Libraries {
+		connection := library.ConnectionConfig
+		if connection == nil || library.Provider == nil || *library.Provider != model.RemoteProviderWebDAV {
+			continue
+		}
+		password := webdavConfigPassword(*connection)
+		if password != "" {
+			credentialKey := connection.CredentialKey
+			if credentialKey == "" {
+				credentialKey = library.ID
+			}
+			// Best-effort migration: even if the platform store is unavailable the
+			// config scrub below still prevents plaintext persistence.
+			_ = saveWebDAVSecret(s.creds, credentialKey, connection.OAuthClientID, password)
+		}
+		if password != "" || connection.CredentialKey == "" {
+			needsUpdate = true
+		}
+	}
+	if !needsUpdate {
+		return
+	}
+	_ = s.config.Update(func(cfg *config.AppConfig) {
+		for i := range cfg.Libraries {
+			library := &cfg.Libraries[i]
+			connection := library.ConnectionConfig
+			if connection == nil || library.Provider == nil || *library.Provider != model.RemoteProviderWebDAV {
+				continue
+			}
+			copy := *connection
+			if copy.CredentialKey == "" {
+				copy.CredentialKey = library.ID
+			}
+			copy.AppKey = ""
+			copy.WebDAVPassword = ""
+			library.ConnectionConfig = &copy
+		}
+	})
+}
+
+func (s *Service) IsPinned(ctx context.Context, songHash string) bool {
+	library, ok := s.activeRemoteLibrary()
+	if !ok || songHash == "" {
+		return false
+	}
+	songs, _, err := s.control.ListCachePins(ctx, library.ID)
+	if err != nil {
+		return false
+	}
+	for _, song := range songs {
+		if song == songHash {
+			return true
+		}
+	}
+	return false
+}
+
 func (s *Service) CacheStats(ctx context.Context) (model.RemoteCacheStats, error) {
 	return s.cache.Stats(ctx)
 }
@@ -1682,10 +1764,8 @@ func (s *Service) UnpinSong(ctx context.Context, songID string) error {
 	return nil
 }
 
-// OpenRangeReader returns a seekable range reader for direct streaming
-// playback. The caller is responsible for selecting the path referenced by the
-// song (original media or one stem); the service owns caching and ranges.
-func (s *Service) OpenRangeReader(ctx context.Context, libraryID, relativePath string) (*RangeReader, error) {
+// OpenRangeReaderPath returns a seekable range reader for a repository object.
+func (s *Service) OpenRangeReaderPath(ctx context.Context, libraryID, relativePath string) (*RangeReader, error) {
 	library, err := s.operationLibrary(libraryID)
 	if err != nil {
 		return nil, err
@@ -1699,6 +1779,38 @@ func (s *Service) OpenRangeReader(ctx context.Context, libraryID, relativePath s
 		return nil, err
 	}
 	return NewRangeReader(ctx, s.cache, provider, libraryID, relativePath, meta.Revision, meta.Size), nil
+}
+
+// OpenRangeReader returns a seekable reader for the primary media asset of a
+// song in the active remote repository.
+func (s *Service) OpenRangeReader(ctx context.Context, songHash string) (io.ReadSeekCloser, int64, error) {
+	library, ok := s.activeRemoteLibrary()
+	if !ok {
+		return nil, 0, errors.New("the active library is not a remote repository")
+	}
+	_, database, err := workingRootForLibrary(library)
+	if err != nil {
+		return nil, 0, err
+	}
+	paths, err := referencedAssetPaths(database, []string{songHash})
+	if err != nil {
+		return nil, 0, err
+	}
+	relativePath := ""
+	for _, path := range paths {
+		if strings.HasPrefix(path, "media/") {
+			relativePath = path
+			break
+		}
+	}
+	if relativePath == "" {
+		return nil, 0, fmt.Errorf("song %q has no primary remote media asset", songHash)
+	}
+	reader, err := s.OpenRangeReaderPath(ctx, library.ID, relativePath)
+	if err != nil {
+		return nil, 0, err
+	}
+	return reader, int64(reader.Size()), nil
 }
 
 // RecoverOperations performs startup reconciliation and then replays pending

@@ -241,3 +241,121 @@ func TestThemePreferenceInitializesDarkMode(t *testing.T) {
 		t.Fatal("explicit light should initialize light mode")
 	}
 }
+
+type autoLyricsFake struct {
+	mu        sync.Mutex
+	calls     []string
+	entered   chan string
+	cancelled chan string
+	completed chan string
+}
+
+func (f *autoLyricsFake) Lyrics(ctx context.Context, songID string, _ *uint64) (model.LyricsDocument, error) {
+	f.mu.Lock()
+	f.calls = append(f.calls, songID)
+	f.mu.Unlock()
+	if songID == "first" {
+		f.entered <- songID
+		<-ctx.Done()
+		f.cancelled <- songID
+		// A stale success must still be ignored after cancellation.
+		return model.LyricsDocument{SongID: songID, OffsetMS: 1}, nil
+	}
+	f.completed <- songID
+	return model.LyricsDocument{SongID: songID, OffsetMS: 2}, nil
+}
+func (f *autoLyricsFake) FetchOnline(context.Context, string) (model.LyricsFetchResult, error) {
+	return model.LyricsFetchResult{}, nil
+}
+func (f *autoLyricsFake) RetryWordTimed(context.Context, string) (model.LyricsFetchResult, error) {
+	return model.LyricsFetchResult{}, nil
+}
+func (f *autoLyricsFake) Save(context.Context, string, string) error             { return nil }
+func (f *autoLyricsFake) Import(context.Context, string, string) error           { return nil }
+func (f *autoLyricsFake) Delete(context.Context, string) error                   { return nil }
+func (f *autoLyricsFake) SetOffset(context.Context, string, int64) error         { return nil }
+func (f *autoLyricsFake) InvalidateDeletedSongs(context.Context, []string) error { return nil }
+
+func TestAutoLyricsLoadCancelsStaleSong(t *testing.T) {
+	lyrics := &autoLyricsFake{entered: make(chan string, 2), cancelled: make(chan string, 2), completed: make(chan string, 2)}
+	poster := &queuedPoster{}
+	store := NewAppStore(&contracts.RuntimeServices{Lyrics: lyrics}, poster.post)
+
+	first := "first"
+	store.Playback.Set(model.PlaybackSnapshot{SongID: &first, State: model.PlaybackPlaying, IsPlaying: true, TransportGeneration: 1})
+	select {
+	case <-lyrics.entered:
+	case <-time.After(2 * time.Second):
+		t.Fatal("first lyrics load did not start")
+	}
+
+	second := "second"
+	store.Playback.Set(model.PlaybackSnapshot{SongID: &second, State: model.PlaybackPlaying, IsPlaying: true, TransportGeneration: 2})
+	select {
+	case <-lyrics.cancelled:
+	case <-time.After(2 * time.Second):
+		t.Fatal("stale lyrics load was not cancelled")
+	}
+	select {
+	case <-lyrics.completed:
+	case <-time.After(2 * time.Second):
+		t.Fatal("second lyrics load did not complete")
+	}
+	waitForQueued(t, poster)
+	poster.drain()
+	if got := store.Lyrics.Get(); got == nil || got.SongID != second || got.OffsetMS != 2 {
+		t.Fatalf("stale lyrics response won: %+v", got)
+	}
+
+	store.Playback.Set(model.PlaybackSnapshot{State: model.PlaybackIdle, TransportGeneration: 3})
+	waitForQueued(t, poster)
+	poster.drain()
+	if got := store.Lyrics.Get(); got != nil {
+		t.Fatalf("lyrics not cleared when playback emptied: %+v", got)
+	}
+}
+
+type fakeCdgBridgeService struct {
+	mu    sync.Mutex
+	calls int
+	frame model.CdgFrame
+}
+
+func (f *fakeCdgBridgeService) Status(context.Context) (model.CdgStatus, error) {
+	return model.CdgStatus{}, nil
+}
+func (f *fakeCdgBridgeService) Frame(context.Context) (model.CdgFrame, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.calls++
+	return f.frame, nil
+}
+func (f *fakeCdgBridgeService) InvalidateDeletedSongs(context.Context, []string) error { return nil }
+
+func TestCdgFramePumpAndClear(t *testing.T) {
+	rgba := make([]byte, 288*192*4)
+	service := &fakeCdgBridgeService{frame: model.CdgFrame{TransportGeneration: 7, FrameVersion: 3, Width: 288, Height: 192, RGBA: rgba}}
+	poster := &queuedPoster{}
+	store := NewAppStore(&contracts.RuntimeServices{CDG: service}, poster.post)
+
+	songID := "cdg-song"
+	store.Playback.Set(model.PlaybackSnapshot{SongID: &songID, State: model.PlaybackPlaying, IsPlaying: true, PositionMS: 100, TransportGeneration: 7})
+	waitForQueued(t, poster)
+	poster.drain()
+	if got := store.CdgFrame.Get(); got == nil || got.FrameVersion != 3 || got.TransportGeneration != 7 {
+		t.Fatalf("cdg frame not pumped: %+v", got)
+	}
+	service.mu.Lock()
+	calls := service.calls
+	service.mu.Unlock()
+	if calls == 0 {
+		t.Fatal("cdg service frame was never requested")
+	}
+
+	store.Playback.Set(model.PlaybackSnapshot{State: model.PlaybackIdle, TransportGeneration: 8})
+	waitForQueued(t, poster)
+	poster.drain()
+	if got := store.CdgFrame.Get(); got != nil {
+		t.Fatalf("cdg frame not cleared at playback end: %+v", got)
+	}
+}

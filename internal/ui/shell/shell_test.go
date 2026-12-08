@@ -486,7 +486,7 @@ func TestKeyboardShortcutRouting(t *testing.T) {
 	if !key(0, ui.KeyQ) || !store.QueueOpen.Peek() {
 		t.Fatalf("Q did not toggle the queue")
 	}
-	if !key(0, ui.KeyF) || !store.FullscreenOpen.Peek() {
+	if !key(0, ui.KeyF) || !store.IsFullscreen.Peek() {
 		t.Fatalf("F did not toggle fullscreen")
 	}
 	if !key(ui.Cmd, ui.KeyEqual) || store.LyricsFontSize.Peek() != 36 {

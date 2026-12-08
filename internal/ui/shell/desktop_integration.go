@@ -83,8 +83,8 @@ func adjustTempo(store *uistate.AppStore, delta float32) {
 }
 
 func toggleFullscreen(store *uistate.AppStore, win *mygo.Window) {
-	open := !store.FullscreenOpen.Peek()
-	store.FullscreenOpen.Set(open)
+	open := !store.IsFullscreen.Peek()
+	store.IsFullscreen.Set(open)
 	if win != nil {
 		win.SetFullScreen(open)
 	}
@@ -118,8 +118,8 @@ func handleEscape(store *uistate.AppStore, win *mygo.Window) bool {
 		store.QueueOpen.Set(false)
 		return true
 	}
-	if store.FullscreenOpen.Peek() {
-		store.FullscreenOpen.Set(false)
+	if store.IsFullscreen.Peek() {
+		store.IsFullscreen.Set(false)
 		if win != nil {
 			win.SetFullScreen(false)
 		}

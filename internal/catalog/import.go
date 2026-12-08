@@ -41,18 +41,24 @@ type pausedImport struct {
 	prompt   model.ImportConflictPrompt
 }
 
+type resolvedMedia struct {
+	URL           string            `json:"url"`
+	Headers       map[string]string `json:"headers"`
+	ExpiresAt     *string           `json:"expires_at"`
+	ContentType   string            `json:"content_type"`
+	FileExtension string            `json:"file_extension"`
+	SizeBytes     *uint64           `json:"size_bytes"`
+	DurationMS    *uint64           `json:"duration_ms"`
+	BitRate       *uint32           `json:"bit_rate"`
+}
+
 type mediaResolution struct {
 	Kind    string `json:"kind"`
 	Refusal *struct {
 		Reason  string `json:"reason"`
 		Message string `json:"message"`
 	} `json:"refusal"`
-	Media *struct {
-		URL           string            `json:"url"`
-		Headers       map[string]string `json:"headers"`
-		ExpiresAt     *string           `json:"expires_at"`
-		FileExtension string            `json:"file_extension"`
-	} `json:"media"`
+	Media *resolvedMedia `json:"media"`
 }
 
 func stateKind(kind string) model.StreamingImportTrackState {
@@ -153,18 +159,17 @@ func (s *Service) newJob(sourceID string, items []model.StreamingTrack, playlist
 	return job
 }
 
-func (s *Service) resolveMedia(ctx context.Context, sourceID, remoteID string) (mediaResolution, error) {
+func (s *Service) resolveMediaPurpose(ctx context.Context, sourceID, remoteID, purpose string) (mediaResolution, error) {
 	var resolution mediaResolution
-	err := s.source.CallSource(ctx, sourceID, "media.resolve", map[string]any{"track_id": remoteID, "purpose": "import"}, &resolution)
+	err := s.source.CallSource(ctx, sourceID, "media.resolve", map[string]any{"track_id": remoteID, "purpose": purpose}, &resolution)
 	return resolution, err
 }
 
-func (s *Service) downloadMedia(ctx context.Context, job *importJob, track model.StreamingTrack, media struct {
-	URL           string            `json:"url"`
-	Headers       map[string]string `json:"headers"`
-	ExpiresAt     *string           `json:"expires_at"`
-	FileExtension string            `json:"file_extension"`
-}) (string, string, error) {
+func (s *Service) resolveMedia(ctx context.Context, sourceID, remoteID string) (mediaResolution, error) {
+	return s.resolveMediaPurpose(ctx, sourceID, remoteID, "import")
+}
+
+func (s *Service) downloadMedia(ctx context.Context, job *importJob, track model.StreamingTrack, media resolvedMedia) (string, string, error) {
 	if media.URL == "" {
 		return "", "", errors.New("source returned an empty media URL")
 	}

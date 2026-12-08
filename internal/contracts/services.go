@@ -3,6 +3,7 @@ package contracts
 
 import (
 	"context"
+	"io"
 
 	"github.com/thedavidweng/openkara/internal/config"
 	"github.com/thedavidweng/openkara/internal/credentials"
@@ -75,6 +76,14 @@ type AudioService interface {
 	PrepareNext(ctx context.Context, prepared *PlaybackPrepareOptions) error
 	CancelPreparedNext(ctx context.Context, expectedGeneration uint64) error
 	InvalidateDeletedSongs(ctx context.Context, songIDs []string) error
+	Enqueue(ctx context.Context, songIDs []string, singer string) ([]model.QueueItem, error)
+	PlayNext(ctx context.Context, songIDs []string, singer string) ([]model.QueueItem, error)
+	RemoveFromQueue(ctx context.Context, entryID string) error
+	ReorderQueue(ctx context.Context, entryID string, toIndex int) error
+	SetQueueOrder(ctx context.Context, entryIDs []string) error
+	ClearQueue(ctx context.Context) error
+	AssignSinger(ctx context.Context, entryID string, singer string) error
+	PlayStream(ctx context.Context, preview model.StreamingPreview) error
 	PeakLevels(ctx context.Context) (model.PeakLevels, error)
 	Waveform(ctx context.Context, songID string, buckets int) (model.WaveformData, error)
 }
@@ -103,6 +112,7 @@ type SeparatorService interface {
 	InstallModelUpdate(ctx context.Context, variant model.ModelVariant) error
 	RuntimeStatus(ctx context.Context) (model.RuntimeStatus, error)
 	PrepareRuntime(ctx context.Context) error
+	DeleteRuntime(ctx context.Context) error
 	RuntimeUpdateReport(ctx context.Context) (model.RuntimeUpdateReport, error)
 	InstallRuntimeUpdate(ctx context.Context) error
 }
@@ -142,6 +152,8 @@ type CatalogService interface {
 	ListPlaylists(ctx context.Context, sourceID string, cursor *string) (model.StreamingPlaylistListing, error)
 	Playlist(ctx context.Context, sourceID, playlistID string, cursor *string) (model.StreamingPlaylistDetail, error)
 	ResolveMatch(ctx context.Context, songID string) (model.PlayableMatch, error)
+	Preview(ctx context.Context, sourceID, remoteTrackID string) (model.StreamingPreview, error)
+	RememberPlayableMatch(ctx context.Context, sourceID, remoteTrackID, matchSourceID, matchRemoteTrackID string) error
 	ImportTracks(ctx context.Context, sourceID string, trackIDs []string) (model.StreamingImportProgress, error)
 	ImportPlaylist(ctx context.Context, sourceID, playlistID string) (model.StreamingImportProgress, error)
 	ImportJob(ctx context.Context, sourceID, jobID string) (model.StreamingImportJob, error)
@@ -166,6 +178,10 @@ type RemoteService interface {
 	CacheStats(ctx context.Context) (model.RemoteCacheStats, error)
 	SetCacheLimit(ctx context.Context, bytes uint64) error
 	ClearCache(ctx context.Context) error
+	PinSong(ctx context.Context, songHash string) error
+	UnpinSong(ctx context.Context, songHash string) error
+	IsPinned(ctx context.Context, songHash string) bool
+	OpenRangeReader(ctx context.Context, songHash string) (io.ReadSeekCloser, int64, error)
 }
 
 type AirPlayService interface {

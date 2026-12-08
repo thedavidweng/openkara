@@ -4,7 +4,9 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -59,6 +61,55 @@ func waitUploadComplete(t *testing.T, ch <-chan model.RemoteSyncStatus) model.Re
 	case <-time.After(2 * time.Second):
 		t.Fatal("timed out waiting for upload completion event")
 		return model.RemoteSyncStatus{}
+	}
+}
+
+func TestAddWebDAVLibraryDoesNotPersistPassword(t *testing.T) {
+	appData := t.TempDir()
+	cfg, err := config.Open(appData)
+	if err != nil {
+		t.Fatal(err)
+	}
+	provider := NewMemoryProvider()
+	creds := credentials.NewMemoryStore()
+	service, err := NewService(appData, cfg, events.NewBus(), creds, WithProviderFactory(func(context.Context, model.RegisteredLibrary) (StorageProvider, error) {
+		return provider, nil
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer service.Close()
+
+	password := "webdav plaintext must never be saved"
+	accountID := "user@example.test"
+	registry, err := service.AddRemoteLibrary(context.Background(), model.RemoteLibraryCandidate{
+		Provider: model.RemoteProviderWebDAV, DisplayName: "NAS", AccountID: &accountID, RemoteRootLocator: "memory://repo",
+	}, model.RemoteConnectionConfig{
+		Type: model.RemoteProviderWebDAV, ServerURL: "https://dav.example.test", OAuthClientID: "user", WebDAVPassword: password,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(filepath.Join(appData, config.ConfigFilename))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(data), password) {
+		t.Fatalf("config persisted WebDAV password: %s", data)
+	}
+	if len(registry.Libraries) != 1 || registry.Libraries[0].ConnectionConfig == nil {
+		t.Fatalf("registered webdav library missing: %+v", registry.Libraries)
+	}
+	connection := registry.Libraries[0].ConnectionConfig
+	if connection.CredentialKey != registry.Libraries[0].ID || connection.AppKey != "" || connection.WebDAVPassword != "" {
+		t.Fatalf("connection retained or missed credential reference: %+v", connection)
+	}
+	secret, err := loadWebDAVSecret(creds, registry.Libraries[0].ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if secret.Username != "user" || secret.Password != password {
+		t.Fatalf("credential store secret mismatch: %+v", secret)
 	}
 }
 
@@ -196,4 +247,46 @@ func openTestDBForService(t *testing.T, path string) *sql.DB {
 		t.Fatal(err)
 	}
 	return db
+}
+
+func TestWebDAVLegacyPasswordMigratesToCredentialStore(t *testing.T) {
+	appData := t.TempDir()
+	password := "legacy plaintext password"
+	libraryID := "library-webdav-legacy"
+	legacyJSON := `{"libraries":[{"kind":"remote","id":"` + libraryID + `","display_name":"Legacy","provider":"webdav","remote_root_locator":"memory://repo","connection_config":{"type":"webdav","oauth_client_id":"user","app_key":"` + password + `","server_url":"https://dav.example.test"}}],"active_library_id":"` + libraryID + `"}`
+	if err := os.WriteFile(filepath.Join(appData, config.ConfigFilename), []byte(legacyJSON), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := config.Open(appData)
+	if err != nil {
+		t.Fatal(err)
+	}
+	creds := credentials.NewMemoryStore()
+	service, err := NewService(appData, cfg, events.NewBus(), creds, WithProviderFactory(func(context.Context, model.RegisteredLibrary) (StorageProvider, error) {
+		return NewMemoryProvider(), nil
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer service.Close()
+	secret, err := loadWebDAVSecret(creds, libraryID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if secret.Username != "user" || secret.Password != password {
+		t.Fatalf("migrated secret mismatch: %+v", secret)
+	}
+	data := mustReadFile(t, filepath.Join(appData, config.ConfigFilename))
+	if strings.Contains(string(data), password) {
+		t.Fatalf("legacy password still persisted: %s", data)
+	}
+}
+
+func mustReadFile(t *testing.T, path string) []byte {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return data
 }

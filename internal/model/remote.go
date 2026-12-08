@@ -13,6 +13,10 @@ type RemoteConnectionConfig struct {
 	OAuthClientID string         `json:"oauth_client_id,omitempty"`
 	AppKey        string         `json:"app_key,omitempty"`
 	ServerURL     string         `json:"server_url,omitempty"`
+	// WebDAVPassword is transient input only. It is intentionally never
+	// serialized; the password lives in the platform credential store.
+	WebDAVPassword string `json:"-"`
+	CredentialKey  string `json:"credential_key,omitempty"`
 }
 
 type LibraryKind string

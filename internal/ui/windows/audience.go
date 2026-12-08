@@ -145,7 +145,7 @@ func (m *MonitorManager) OpenAudience(monitorID string) error {
 	content := ui.View(func() {
 		AudienceView(m.store)
 		ui.Effect(func() {
-			if !m.store.FullscreenOpen.Get() && win != nil {
+			if !m.store.AudienceOpen.Get() && win != nil {
 				win.Close()
 			}
 		})
@@ -175,7 +175,7 @@ func (m *MonitorManager) OpenAudience(monitorID string) error {
 		}
 		m.mu.Unlock()
 		if current {
-			m.store.FullscreenOpen.Set(false)
+			m.store.AudienceOpen.Set(false)
 		}
 	})
 	m.mu.Lock()
@@ -183,7 +183,7 @@ func (m *MonitorManager) OpenAudience(monitorID string) error {
 	m.mu.Unlock()
 	actualMonitorID := fmt.Sprintf("%d", display.ID)
 	m.store.ActiveMonitorID.Set(actualMonitorID)
-	m.store.FullscreenOpen.Set(true)
+	m.store.AudienceOpen.Set(true)
 	win.SetFullScreen(true)
 	win.Show()
 	return nil
@@ -197,7 +197,7 @@ func (m *MonitorManager) CloseAudience() {
 	if win != nil && !win.IsDestroyed() {
 		win.Close()
 	}
-	m.store.FullscreenOpen.Set(false)
+	m.store.AudienceOpen.Set(false)
 }
 
 func (m *MonitorManager) ToggleAudience(monitorID string) error {
@@ -260,7 +260,7 @@ func MonitorPickerButton(store *uistate.AppStore, mgr *MonitorManager) ui.Elemen
 				row.Style(style.Background(theme.AccentSoft))
 			}
 		})
-		ui.Show(store.FullscreenOpen, func() {
+		ui.Show(store.AudienceOpen, func() {
 			uikit.Button(theme, "Close audience window", uikit.ButtonOptions{Variant: uikit.ButtonDanger, Size: uikit.ButtonSmall, OnClick: func() {
 				open.Set(false)
 				mgr.CloseAudience()
@@ -361,7 +361,7 @@ func AudienceView(store *uistate.AppStore) ui.Element {
 		})
 	})
 
-	ui.Shortcut(0, ui.KeyEscape, func() { store.FullscreenOpen.Set(false) })
+	ui.Shortcut(0, ui.KeyEscape, func() { store.AudienceOpen.Set(false) })
 	ui.Shortcut(0, ui.KeySpace, store.TogglePlayback)
 	ui.Shortcut(0, ui.KeyLeft, func() {
 		pos := store.Playback.Peek().PositionMS

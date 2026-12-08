@@ -100,6 +100,12 @@ func (f *fakeCatalog) Playlist(context.Context, string, string, *string) (model.
 func (f *fakeCatalog) ResolveMatch(context.Context, string) (model.PlayableMatch, error) {
 	return model.PlayableMatch{}, nil
 }
+func (f *fakeCatalog) Preview(context.Context, string, string) (model.StreamingPreview, error) {
+	return model.StreamingPreview{}, errors.New("preview unavailable")
+}
+func (f *fakeCatalog) RememberPlayableMatch(context.Context, string, string, string, string) error {
+	return nil
+}
 func (f *fakeCatalog) ImportTracks(context.Context, string, []string) (model.StreamingImportProgress, error) {
 	return model.StreamingImportProgress{}, nil
 }
