@@ -107,26 +107,22 @@ func DialogHost(store *uistate.AppStore) ui.Element {
 
 func dialogFooter(store *uistate.AppStore, theme uikit.Theme, confirmLabel string, danger bool, onConfirm func()) func(ui.Element) {
 	return func(row ui.Element) {
-		uikit.Button(theme, trd(store, "common.cancel"), uikit.ButtonOptions{
-			Variant: uikit.ButtonGhost, OnClick: func() { store.CloseDialog() },
-		})
+		settingsButton(theme, trd(store, "common.cancel"), settingsButtonSecondary, func() { store.CloseDialog() }).Style(style.Padding(6.5, 13), style.MinHeight(29.25), style.FontSize(13))
 		if onConfirm != nil {
-			variant := uikit.ButtonPrimary
+			variant := settingsButtonPrimary
 			if danger {
-				variant = uikit.ButtonDanger
+				variant = settingsButtonDangerSolid
 			}
-			uikit.Button(theme, confirmLabel, uikit.ButtonOptions{
-				Variant: variant, OnClick: onConfirm,
-			})
+			settingsButton(theme, confirmLabel, variant, onConfirm)
 		}
 	}
 }
 
 func confirmationDialog(store *uistate.AppStore, d *uistate.ConfirmationDialog) {
 	theme := themeOf(store)
-	uikit.ModalShell(theme, dialogOpen(store), d.Title, func(panel ui.Element) {
+	settingsModalShellExact(theme, dialogOpen(store), d.Title, 312, settingsRadius, 0.6, 19.5, func(panel ui.Element) {
 		if d.Message != "" {
-			bodyText(theme, d.Message)
+			ui.Text(d.Message).Style(style.FontSize(13), style.TextColor(theme.TextDim), style.LineHeight(1.38))
 		}
 	}, dialogFooter(store, theme, strv(&d.ConfirmLabel, tr(store, "common.confirm")), d.Danger, func() {
 		store.CloseDialog()
@@ -139,11 +135,11 @@ func confirmationDialog(store *uistate.AppStore, d *uistate.ConfirmationDialog) 
 func inputDialog(store *uistate.AppStore, d *uistate.InputDialog) {
 	theme := themeOf(store)
 	value := ui.NewSignal(d.Value)
-	uikit.ModalShell(theme, dialogOpen(store), d.Title, func(panel ui.Element) {
+	settingsModalShellExact(theme, dialogOpen(store), d.Title, 364, 9.75, 0.6, 16.25, func(panel ui.Element) {
 		if d.Message != "" {
-			bodyText(theme, d.Message)
+			ui.Text(d.Message).Style(style.FontSize(13), style.TextColor(theme.TextDim), style.LineHeight(1.38))
 		}
-		field := uikit.TextField(theme, value, d.Placeholder)
+		field := settingsTextField(theme, value, d.Placeholder)
 		field.Style(style.Width(style.Fill))
 		field.OnSubmit(func() {
 			submitInputDialog(store, d, value.Peek())
@@ -166,17 +162,20 @@ func songEditDialog(store *uistate.AppStore, d *uistate.SongEditDialog) {
 	artist := ui.NewSignal(strv(d.Song.Artist, ""))
 	language := ui.NewSignal(strv(d.Song.Language, ""))
 	instrumental := ui.NewSignal(d.Song.Instrumental)
-	uikit.ModalShell(theme, dialogOpen(store), tr(store, "songEdit.title"), func(panel ui.Element) {
+	settingsModalShellExact(theme, dialogOpen(store), tr(store, "songEdit.title"), 312, settingsRadius, 0.5, 16.25, func(panel ui.Element) {
 		mutedText(theme, trd(store, "songEdit.titleLabel"))
-		uikit.TextField(theme, title, tr(store, "songEdit.titlePlaceholder")).Style(style.Width(style.Fill))
+		settingsTextField(theme, title, tr(store, "songEdit.titlePlaceholder")).Style(style.Width(style.Fill))
 		mutedText(theme, trd(store, "songEdit.artistLabel"))
-		uikit.TextField(theme, artist, tr(store, "songEdit.artistPlaceholder")).Style(style.Width(style.Fill))
+		settingsTextField(theme, artist, tr(store, "songEdit.artistPlaceholder")).Style(style.Width(style.Fill))
 		mutedText(theme, trd(store, "settings.language.label"))
-		uikit.TextField(theme, language, "").Style(style.Width(style.Fill))
+		settingsTextField(theme, language, "").Style(style.Width(style.Fill))
 		if album := strv(d.Song.Album, ""); album != "" {
 			kvRow(theme, "Album", album)
 		}
-		uikit.Toggle(theme, instrumental, tr(store, "songProperties.instrumental"))
+		ui.Row().Style(style.Align(style.Center), style.Gap(9.75)).Children(func() {
+			settingsSwitch(instrumental, tr(store, "songProperties.instrumental"), theme)
+			ui.Text(trd(store, "songProperties.instrumental")).Style(style.FontSize(13), style.TextColor(theme.Text))
+		})
 	}, dialogFooter(store, theme, tr(store, "common.save"), false, func() {
 		store.CloseDialog()
 		if store.Services == nil || store.Services.Library == nil {
@@ -227,7 +226,7 @@ func songPropertiesDialog(store *uistate.AppStore, d *uistate.SongPropertiesDial
 			song = &candidate
 		}
 	}
-	uikit.ModalShell(theme, dialogOpen(store), tr(store, "songProperties.title"), func(panel ui.Element) {
+	settingsModalShellExact(theme, dialogOpen(store), tr(store, "songProperties.title"), 312, settingsRadius, 0.5, 16.25, func(panel ui.Element) {
 		if song != nil {
 			kvRow(theme, tr(store, "songEdit.titleLabel"), strv(song.Title, tr(store, "common.unknownTitle")))
 			kvRow(theme, tr(store, "songEdit.artistLabel"), strv(song.Artist, tr(store, "common.unknownArtist")))
@@ -290,7 +289,7 @@ func songPropertiesDialog(store *uistate.AppStore, d *uistate.SongPropertiesDial
 			return tr(store, "songProperties.separation") + ": " + state
 		}).Style(style.FontSize(theme.Type.Small), style.TextColor(theme.TextMuted))
 	}, func(row ui.Element) {
-		uikit.Button(theme, trd(store, "library.revealSongFile"), uikit.ButtonOptions{
+		settingsWrappedButton(theme, trd(store, "library.revealSongFile"), uikit.ButtonOptions{
 			Variant: uikit.ButtonSecondary,
 			OnClick: func() {
 				if store.Services != nil && store.Services.Library != nil {
@@ -300,8 +299,8 @@ func songPropertiesDialog(store *uistate.AppStore, d *uistate.SongPropertiesDial
 				}
 			},
 		})
-		uikit.Button(theme, trd(store, "common.close"), uikit.ButtonOptions{
-			Variant: uikit.ButtonGhost, OnClick: func() { store.CloseDialog() },
+		settingsWrappedButton(theme, trd(store, "common.close"), uikit.ButtonOptions{
+			Variant: uikit.ButtonSecondary, OnClick: func() { store.CloseDialog() },
 		})
 	})
 }
@@ -318,7 +317,7 @@ func lyricsEditDialog(store *uistate.AppStore, d *uistate.LyricsEditDialog) {
 			}
 		})
 	}
-	uikit.ModalShell(theme, dialogOpen(store), tr(store, "lyrics.editLyrics"), func(panel ui.Element) {
+	settingsModalShellExact(theme, dialogOpen(store), tr(store, "lyrics.editLyrics"), 832, 9.75, 0.3, 19.5, func(panel ui.Element) {
 		mutedText(theme, trd(store, "lyrics.supportsFormats"))
 		area := ui.TextArea(text).Style(
 			style.Width(style.Fill), style.Height(240), style.Background(theme.SurfaceRaised),
@@ -327,7 +326,7 @@ func lyricsEditDialog(store *uistate.AppStore, d *uistate.LyricsEditDialog) {
 		)
 		area.Label(tr(store, "lyrics.pastePlaceholder"))
 		ui.Row().Style(style.Gap(theme.Spacing.SM)).Children(func() {
-			uikit.Button(theme, "Import .lrc file", uikit.ButtonOptions{
+			settingsWrappedButton(theme, "Import .lrc file", uikit.ButtonOptions{
 				Variant: uikit.ButtonGhost, Size: uikit.ButtonSmall, Icon: uikit.IconFolder,
 				OnClick: func() {
 					go func() {
@@ -342,7 +341,7 @@ func lyricsEditDialog(store *uistate.AppStore, d *uistate.LyricsEditDialog) {
 					}()
 				},
 			})
-			uikit.Button(theme, trd(store, "library.delete"), uikit.ButtonOptions{
+			settingsWrappedButton(theme, trd(store, "library.delete"), uikit.ButtonOptions{
 				Variant: uikit.ButtonGhost, Size: uikit.ButtonSmall, Icon: uikit.IconTrash,
 				OnClick: func() {
 					store.CloseDialog()
@@ -383,19 +382,19 @@ func cdgImportChoiceDialog(store *uistate.AppStore, d *uistate.CdgImportChoiceDi
 			return err
 		})
 	}
-	uikit.ModalShell(theme, dialogOpen(store), tr(store, "library.importCdgChoice.title"), func(panel ui.Element) {
+	settingsModalShellExact(theme, dialogOpen(store), tr(store, "library.importCdgChoice.title"), 416, 9.75, 0.6, 19.5, func(panel ui.Element) {
 		bodyText(theme, fmt.Sprintf("%d audio · %d CD+G", len(d.AudioPaths), len(d.CdgPaths)))
 	}, func(row ui.Element) {
-		uikit.Button(theme, trd(store, "common.cancel"), uikit.ButtonOptions{
-			Variant: uikit.ButtonGhost, OnClick: func() { store.CloseDialog() },
+		settingsWrappedButton(theme, trd(store, "common.cancel"), uikit.ButtonOptions{
+			Variant: uikit.ButtonSecondary, OnClick: func() { store.CloseDialog() },
 		})
-		uikit.Button(theme, trd(store, "library.importCdgChoice.skip"), uikit.ButtonOptions{
+		settingsWrappedButton(theme, trd(store, "library.importCdgChoice.skip"), uikit.ButtonOptions{
 			Variant: uikit.ButtonSecondary,
 			OnClick: func() {
 				importWith(model.ImportSongsOptions{SkipCdgForAudioPaths: d.AudioPaths})
 			},
 		})
-		uikit.Button(theme, "Pair matching files", uikit.ButtonOptions{
+		settingsWrappedButton(theme, "Pair matching files", uikit.ButtonOptions{
 			OnClick: func() {
 				explicit := map[string]string{}
 				cdgByBase := map[string]string{}
@@ -448,7 +447,7 @@ func libraryDecisionDialog(store *uistate.AppStore, d *uistate.LibraryDecisionDi
 			return err
 		})
 	}
-	uikit.ModalShell(theme, dialogOpen(store), tr(store, "library.decision.title"), func(panel ui.Element) {
+	settingsModalShellExact(theme, dialogOpen(store), tr(store, "library.decision.title"), 416, 9.75, 0.6, 19.5, func(panel ui.Element) {
 		bodyText(theme, trd(store, "library.decision.importConflict"))
 		ui.Column().Style(style.Gap(4), style.Padding(theme.Spacing.MD), style.Background(theme.SurfaceRaised), style.Radius(theme.Radius.MD)).Children(func() {
 			mutedText(theme, trd(store, "library.decision.librarySong"))
@@ -459,10 +458,10 @@ func libraryDecisionDialog(store *uistate.AppStore, d *uistate.LibraryDecisionDi
 			bodyText(theme, decisionMetaText(store, d.Conflict.Incoming))
 		})
 	}, func(row ui.Element) {
-		uikit.Button(theme, trd(store, "library.decision.keep"), uikit.ButtonOptions{
+		settingsWrappedButton(theme, trd(store, "library.decision.keep"), uikit.ButtonOptions{
 			Variant: uikit.ButtonSecondary, OnClick: func() { resolve(false) },
 		})
-		uikit.Button(theme, trd(store, "library.decision.replace"), uikit.ButtonOptions{
+		settingsWrappedButton(theme, trd(store, "library.decision.replace"), uikit.ButtonOptions{
 			Variant: uikit.ButtonDanger, OnClick: func() { resolve(true) },
 		})
 	})
@@ -471,7 +470,7 @@ func libraryDecisionDialog(store *uistate.AppStore, d *uistate.LibraryDecisionDi
 func playableMatchDialog(store *uistate.AppStore, d *uistate.PlayableMatchDialog) {
 	theme := themeOf(store)
 	selected := ui.NewSignal(-1)
-	uikit.ModalShell(theme, dialogOpen(store), tr(store, "catalog.streaming.playableMatch.title"), func(panel ui.Element) {
+	settingsModalShellExact(theme, dialogOpen(store), tr(store, "catalog.streaming.playableMatch.title"), 416, 9.75, 0.6, 19.5, func(panel ui.Element) {
 		if d.Match == nil || len(d.Match.Candidates) == 0 {
 			bodyText(theme, trd(store, "catalog.streaming.playableMatch.empty"))
 			return
@@ -499,10 +498,10 @@ func playableMatchDialog(store *uistate.AppStore, d *uistate.PlayableMatchDialog
 			row.OnClick(func() { selected.Set(index) })
 		}
 	}, func(row ui.Element) {
-		uikit.Button(theme, trd(store, "common.cancel"), uikit.ButtonOptions{
-			Variant: uikit.ButtonGhost, OnClick: func() { store.CloseDialog() },
+		settingsWrappedButton(theme, trd(store, "common.cancel"), uikit.ButtonOptions{
+			Variant: uikit.ButtonSecondary, OnClick: func() { store.CloseDialog() },
 		})
-		uikit.Button(theme, trd(store, "catalog.streaming.playableMatch.import"), uikit.ButtonOptions{
+		settingsWrappedButton(theme, trd(store, "catalog.streaming.playableMatch.import"), uikit.ButtonOptions{
 			Disabled: func() bool { return selected.Get() < 0 },
 			OnClick: func() {
 				// shortcut: the remember-match contract does not exist yet; importing the
@@ -537,15 +536,15 @@ func singerPickerDialog(store *uistate.AppStore, d *uistate.SingerPickerDialog) 
 			return store.Services.Library.AssignSingerToQueueEntry(ctx, d.QueueEntryID, singer)
 		})
 	}
-	uikit.ModalShell(theme, dialogOpen(store), tr(store, "rotation.singer"), func(panel ui.Element) {
-		field := uikit.TextField(theme, name, tr(store, "rotation.singerName"))
+	settingsModalShellExact(theme, dialogOpen(store), tr(store, "rotation.singer"), 260, settingsRadius, 0.6, 13, func(panel ui.Element) {
+		field := settingsTextField(theme, name, tr(store, "rotation.singerName"))
 		field.Style(style.Width(style.Fill))
 		ui.Show(func() bool { return len(store.Rotation.Get().SingerNames) > 0 }, func() {
 			mutedText(theme, trd(store, "rotation.singer"))
 			flow := ui.Row().Style(style.Gap(theme.Spacing.XS), style.Wrap(true))
 			flow.Children(func() {
 				ui.For(func() []string { return store.Rotation.Get().SingerNames }, func(s string) string { return s }, func(singer string) {
-					uikit.Button(theme, singer, uikit.ButtonOptions{
+					settingsWrappedButton(theme, singer, uikit.ButtonOptions{
 						Variant: uikit.ButtonSecondary, Size: uikit.ButtonSmall,
 						OnClick: func() { assign(&singer) },
 					})
@@ -553,14 +552,14 @@ func singerPickerDialog(store *uistate.AppStore, d *uistate.SingerPickerDialog) 
 			})
 		})
 	}, func(row ui.Element) {
-		uikit.Button(theme, trd(store, "common.cancel"), uikit.ButtonOptions{
-			Variant: uikit.ButtonGhost, OnClick: func() { store.CloseDialog() },
+		settingsWrappedButton(theme, trd(store, "common.cancel"), uikit.ButtonOptions{
+			Variant: uikit.ButtonSecondary, OnClick: func() { store.CloseDialog() },
 		})
-		uikit.Button(theme, trd(store, "common.close"), uikit.ButtonOptions{
+		settingsWrappedButton(theme, trd(store, "common.close"), uikit.ButtonOptions{
 			Variant: uikit.ButtonSecondary,
 			OnClick: func() { assign(nil) },
 		})
-		uikit.Button(theme, trd(store, "common.save"), uikit.ButtonOptions{
+		settingsWrappedButton(theme, trd(store, "common.save"), uikit.ButtonOptions{
 			OnClick: func() {
 				trimmed := strings.TrimSpace(name.Peek())
 				if trimmed == "" {
@@ -575,7 +574,7 @@ func singerPickerDialog(store *uistate.AppStore, d *uistate.SingerPickerDialog) 
 
 func integrityReportDialog(store *uistate.AppStore, d *uistate.IntegrityReportDialog) {
 	theme := themeOf(store)
-	uikit.ModalShell(theme, dialogOpen(store), tr(store, "settings.integrity.reportTitle"), func(panel ui.Element) {
+	settingsModalShellExact(theme, dialogOpen(store), tr(store, "settings.integrity.reportTitle"), 546, settingsRadius, 0.5, 16.25, func(panel ui.Element) {
 		report := d.Report
 		if report == nil {
 			report = store.IntegrityReport.Peek()
@@ -626,8 +625,8 @@ func integrityReportDialog(store *uistate.AppStore, d *uistate.IntegrityReportDi
 			}
 		}
 	}, func(row ui.Element) {
-		uikit.Button(theme, trd(store, "common.close"), uikit.ButtonOptions{
-			Variant: uikit.ButtonGhost, OnClick: func() { store.CloseDialog() },
+		settingsWrappedButton(theme, trd(store, "common.close"), uikit.ButtonOptions{
+			Variant: uikit.ButtonSecondary, OnClick: func() { store.CloseDialog() },
 		})
 		report := d.Report
 		if report == nil {
@@ -635,7 +634,7 @@ func integrityReportDialog(store *uistate.AppStore, d *uistate.IntegrityReportDi
 		}
 		if report != nil && len(report.MissingPrimaryMedia)+len(report.EmptyPrimaryMedia) > 0 {
 			count := len(report.MissingPrimaryMedia) + len(report.EmptyPrimaryMedia)
-			uikit.Button(theme, trd(store, "settings.integrity.removeSelected"), uikit.ButtonOptions{
+			settingsWrappedButton(theme, trd(store, "settings.integrity.removeSelected"), uikit.ButtonOptions{
 				Variant: uikit.ButtonDanger,
 				OnClick: func() {
 					store.CloseDialog()
@@ -666,7 +665,7 @@ func integrityIssueCount(report *model.IntegrityReport) int {
 
 func sourceActionDialog(store *uistate.AppStore, d *uistate.SourceActionDialog) {
 	theme := themeOf(store)
-	uikit.ModalShell(theme, dialogOpen(store), d.Title, func(panel ui.Element) {
+	settingsModalShell(theme, dialogOpen(store), d.Title, func(panel ui.Element) {
 		if d.Message != "" {
 			bodyText(theme, d.Message)
 		}
@@ -697,7 +696,7 @@ func sourceMarketDialog(store *uistate.AppStore, d *uistate.SourceMarketDialog) 
 	if entry == nil {
 		return
 	}
-	uikit.ModalShell(theme, dialogOpen(store), tr(store, "settings.streaming.market.installTitle", map[string]any{"name": entry.Name}), func(panel ui.Element) {
+	settingsModalShellExact(theme, dialogOpen(store), tr(store, "settings.streaming.market.installTitle", map[string]any{"name": entry.Name}), 416, 9.75, 0.5, 16.25, func(panel ui.Element) {
 		bodyText(theme, trd(store, "settings.streaming.market.installBody"))
 		kvRow(theme, tr(store, "settings.streaming.market.packageId"), entry.PackageID)
 		kvRow(theme, tr(store, "settings.streaming.market.registry"), entry.RegistryID)
@@ -743,8 +742,8 @@ func sourceMarketDialog(store *uistate.AppStore, d *uistate.SourceMarketDialog) 
 func youtubeLinkDialog(store *uistate.AppStore, d *uistate.YoutubeLinkDialog) {
 	theme := themeOf(store)
 	url := ui.NewSignal(d.URL)
-	uikit.ModalShell(theme, dialogOpen(store), tr(store, "sidebar.youtubeLink"), func(panel ui.Element) {
-		uikit.TextField(theme, url, "https://www.youtube.com/watch?v=…").Style(style.Width(style.Fill))
+	settingsModalShell(theme, dialogOpen(store), tr(store, "sidebar.youtubeLink"), func(panel ui.Element) {
+		settingsTextField(theme, url, "https://www.youtube.com/watch?v=…").Style(style.Width(style.Fill))
 	}, dialogFooter(store, theme, tr(store, "common.confirm"), false, func() {
 		store.CloseDialog()
 		if store.Services == nil || store.Services.Catalog == nil {
@@ -770,14 +769,14 @@ func registryConfirmDialog(store *uistate.AppStore, url string) {
 			store.PendingRegistryURL.Set("")
 		}
 	})
-	uikit.ModalShell(theme, open, tr(store, "settings.streaming.registries.addTitle"), func(panel ui.Element) {
+	settingsModalShell(theme, open, tr(store, "settings.streaming.registries.addTitle"), func(panel ui.Element) {
 		bodyText(theme, fmt.Sprintf(tr(store, "settings.streaming.registries.addBody"), url))
 		kvRow(theme, tr(store, "settings.streaming.registries.urlLabel"), url)
 	}, func(row ui.Element) {
-		uikit.Button(theme, trd(store, "common.cancel"), uikit.ButtonOptions{
-			Variant: uikit.ButtonGhost, OnClick: func() { store.PendingRegistryURL.Set("") },
+		settingsWrappedButton(theme, trd(store, "common.cancel"), uikit.ButtonOptions{
+			Variant: uikit.ButtonSecondary, OnClick: func() { store.PendingRegistryURL.Set("") },
 		})
-		uikit.Button(theme, trd(store, "settings.streaming.registries.addConfirm"), uikit.ButtonOptions{
+		settingsWrappedButton(theme, trd(store, "settings.streaming.registries.addConfirm"), uikit.ButtonOptions{
 			OnClick: func() {
 				url := store.PendingRegistryURL.Peek()
 				store.PendingRegistryURL.Set("")
@@ -877,7 +876,7 @@ func remoteWizardDialog(store *uistate.AppStore, d *uistate.RemoteWizardDialog) 
 		})
 	}
 
-	uikit.ModalShell(theme, dialogOpen(store), tr(store, "settings.library.addRemoteLibrary"), func(panel ui.Element) {
+	settingsModalShellExact(theme, dialogOpen(store), tr(store, "settings.library.addRemoteLibrary"), 468, 9.75, 0.6, 16.25, func(panel ui.Element) {
 		ui.Show(func() bool { return provider.Get() == "" }, func() {
 			providers := []struct {
 				p    model.RemoteProvider
@@ -889,7 +888,7 @@ func remoteWizardDialog(store *uistate.AppStore, d *uistate.RemoteWizardDialog) 
 			}
 			for _, item := range providers {
 				item := item
-				btn := uikit.Button(theme, item.name, uikit.ButtonOptions{
+				btn := settingsWrappedButton(theme, item.name, uikit.ButtonOptions{
 					Variant: uikit.ButtonSecondary, Icon: uikit.IconCloud,
 					OnClick: func() { provider.Set(string(item.p)) },
 				})
@@ -900,16 +899,16 @@ func remoteWizardDialog(store *uistate.AppStore, d *uistate.RemoteWizardDialog) 
 		ui.Show(func() bool { return provider.Get() != "" }, func() {
 			ui.Show(func() bool { return provider.Get() == string(model.RemoteProviderWebDAV) }, func() {
 				mutedText(theme, trd(store, "settings.library.webdavServerUrl"))
-				uikit.TextField(theme, serverURL, "https://").Style(style.Width(style.Fill))
+				settingsTextField(theme, serverURL, "https://").Style(style.Width(style.Fill))
 				mutedText(theme, trd(store, "settings.library.webdavUsername"))
-				uikit.TextField(theme, username, "").Style(style.Width(style.Fill))
+				settingsTextField(theme, username, "").Style(style.Width(style.Fill))
 				mutedText(theme, trd(store, "settings.library.webdavPassword"))
-				uikit.TextField(theme, password, "").Style(style.Width(style.Fill))
+				settingsTextField(theme, password, "").Style(style.Width(style.Fill))
 				mutedText(theme, trd(store, "settings.library.webdavLibraryPath"))
-				uikit.TextField(theme, displayName, tr(store, "settings.library.remoteLibraryDisplayName")).Style(style.Width(style.Fill))
+				settingsTextField(theme, displayName, tr(store, "settings.library.remoteLibraryDisplayName")).Style(style.Width(style.Fill))
 			}, func() {
 				mutedText(theme, trd(store, "settings.library.displayName"))
-				uikit.TextField(theme, displayName, tr(store, "settings.library.remoteLibraryDisplayName")).Style(style.Width(style.Fill))
+				settingsTextField(theme, displayName, tr(store, "settings.library.remoteLibraryDisplayName")).Style(style.Width(style.Fill))
 				ui.Text(func() string {
 					if provider.Get() == string(model.RemoteProviderGoogleDrive) {
 						return tr(store, "settings.library.googleDriveBundledDescription")
@@ -924,11 +923,11 @@ func remoteWizardDialog(store *uistate.AppStore, d *uistate.RemoteWizardDialog) 
 					string(model.RemoteProviderDropbox):     tr(store, "settings.library.connectDropbox"),
 					string(model.RemoteProviderWebDAV):      tr(store, "settings.library.connectWebdavLibrary"),
 				}
-				uikit.Button(theme, connectLabels[provider.Get()], uikit.ButtonOptions{
+				settingsWrappedButton(theme, connectLabels[provider.Get()], uikit.ButtonOptions{
 					Icon: uikit.IconCloud, Disabled: func() bool { return busy.Get() }, Loading: busy,
 					OnClick: connect,
 				})
-				uikit.Button(theme, trd(store, "setup.back"), uikit.ButtonOptions{
+				settingsWrappedButton(theme, trd(store, "setup.back"), uikit.ButtonOptions{
 					Variant: uikit.ButtonGhost, Size: uikit.ButtonSmall,
 					OnClick: func() { provider.Set("") },
 				})
@@ -944,7 +943,7 @@ func remoteWizardDialog(store *uistate.AppStore, d *uistate.RemoteWizardDialog) 
 						bodyText(theme, candidate.DisplayName)
 						mutedText(theme, candidate.RemotePathDisplay)
 					})
-					uikit.Button(theme, trd(store, "settings.library.openRemoteLibrary"), uikit.ButtonOptions{
+					settingsWrappedButton(theme, trd(store, "settings.library.openRemoteLibrary"), uikit.ButtonOptions{
 						Variant: uikit.ButtonSecondary, Size: uikit.ButtonSmall,
 						OnClick: func() { addCandidate(candidate) },
 					})
@@ -952,7 +951,7 @@ func remoteWizardDialog(store *uistate.AppStore, d *uistate.RemoteWizardDialog) 
 			})
 
 			ui.Show(func() bool { return len(candidates.Get()) > 0 || busy.Get() == false }, func() {
-				uikit.Button(theme, trd(store, "settings.library.createRemoteLibraryAndStartMirror"), uikit.ButtonOptions{
+				settingsWrappedButton(theme, trd(store, "settings.library.createRemoteLibraryAndStartMirror"), uikit.ButtonOptions{
 					Variant: uikit.ButtonGhost, Size: uikit.ButtonSmall, Icon: uikit.IconPlus,
 					OnClick: func() {
 						name := strings.TrimSpace(displayName.Peek())
@@ -968,8 +967,8 @@ func remoteWizardDialog(store *uistate.AppStore, d *uistate.RemoteWizardDialog) 
 			})
 		})
 	}, func(row ui.Element) {
-		uikit.Button(theme, trd(store, "common.cancel"), uikit.ButtonOptions{
-			Variant: uikit.ButtonGhost, OnClick: func() { store.CloseDialog() },
+		settingsWrappedButton(theme, trd(store, "common.cancel"), uikit.ButtonOptions{
+			Variant: uikit.ButtonSecondary, OnClick: func() { store.CloseDialog() },
 		})
 	})
 }
@@ -981,7 +980,7 @@ func remoteWizardDialog(store *uistate.AppStore, d *uistate.RemoteWizardDialog) 
 // then streaming sign-in failures.
 func BannerHost(store *uistate.AppStore) ui.Element {
 	theme := themeOf(store)
-	root := ui.Column().Style(style.Width(style.Fill), style.Padding(theme.Spacing.SM, theme.Spacing.MD, 0, theme.Spacing.MD))
+	root := ui.Column().Style(style.Width(style.Fill))
 	root.Children(func() {
 		ui.Dynamic(func() {
 			store.Banner.Get()
@@ -1000,7 +999,7 @@ func BannerHost(store *uistate.AppStore) ui.Element {
 					case uistate.BannerProgress:
 						kind = uikit.BannerProgress
 					}
-					uikit.Banner(theme, uikit.BannerOptions{
+					settingsBanner(theme, uikit.BannerOptions{
 						Kind:          kind,
 						Title:         banner.Title,
 						Message:       banner.Message,
@@ -1015,14 +1014,14 @@ func BannerHost(store *uistate.AppStore) ui.Element {
 				bootstrap := store.ModelBootstrap.Peek()
 				switch bootstrap.State {
 				case model.ModelBootstrapDownloading:
-					uikit.Banner(theme, uikit.BannerOptions{
+					settingsBanner(theme, uikit.BannerOptions{
 						Kind:     uikit.BannerProgress,
 						Title:    tr(store, "bootstrap.downloadingModel"),
 						Progress: bootstrapProgress(bootstrap),
 					})
 					return nil
 				case model.ModelBootstrapOutdated:
-					uikit.Banner(theme, uikit.BannerOptions{
+					settingsBanner(theme, uikit.BannerOptions{
 						Kind:        uikit.BannerWarning,
 						Title:       tr(store, "bootstrap.outdatedModel"),
 						Message:     tr(store, "bootstrap.outdatedModelHint"),
@@ -1038,7 +1037,7 @@ func BannerHost(store *uistate.AppStore) ui.Element {
 					if bootstrap.Error != nil {
 						message = bootstrap.Error.Message
 					}
-					uikit.Banner(theme, uikit.BannerOptions{
+					settingsBanner(theme, uikit.BannerOptions{
 						Kind:    uikit.BannerError,
 						Title:   tr(store, "bootstrap.downloadFailed", map[string]any{"error": message}),
 						Message: tr(store, "bootstrap.downloadFailedHint"),
@@ -1049,19 +1048,19 @@ func BannerHost(store *uistate.AppStore) ui.Element {
 				runtimeStatus := store.RuntimeStatus.Peek()
 				switch runtimeStatus.State {
 				case model.RuntimeCandidateReadyRestartRequired:
-					uikit.Banner(theme, uikit.BannerOptions{
+					settingsBanner(theme, uikit.BannerOptions{
 						Kind:  uikit.BannerInfo,
 						Title: tr(store, "settings.runtime.banner.updateReady"),
 					})
 					return nil
 				case model.RuntimeActivationFailedPreviousRestored:
-					uikit.Banner(theme, uikit.BannerOptions{
+					settingsBanner(theme, uikit.BannerOptions{
 						Kind:  uikit.BannerWarning,
 						Title: tr(store, "settings.runtime.banner.activationFailed"),
 					})
 					return nil
 				case model.RuntimeDownloading, model.RuntimeDownloadingCandidate:
-					uikit.Banner(theme, uikit.BannerOptions{
+					settingsBanner(theme, uikit.BannerOptions{
 						Kind:     uikit.BannerProgress,
 						Title:    tr(store, "settings.runtime.banner.downloadingRuntime"),
 						Progress: runtimeProgress(runtimeStatus),
@@ -1072,7 +1071,7 @@ func BannerHost(store *uistate.AppStore) ui.Element {
 					if runtimeStatus.Error != nil {
 						message = runtimeStatus.Error.Message
 					}
-					uikit.Banner(theme, uikit.BannerOptions{
+					settingsBanner(theme, uikit.BannerOptions{
 						Kind:        uikit.BannerError,
 						Title:       tr(store, "settings.runtime.banner.downloadFailed", map[string]any{"error": message}),
 						Message:     tr(store, "settings.runtime.banner.downloadFailedHint"),
@@ -1089,7 +1088,7 @@ func BannerHost(store *uistate.AppStore) ui.Element {
 				}
 
 				if update := store.UpdateAvailable.Peek(); update != nil {
-					uikit.Banner(theme, uikit.BannerOptions{
+					settingsBanner(theme, uikit.BannerOptions{
 						Kind:        uikit.BannerInfo,
 						Title:       tr(store, "updater.available", map[string]any{"version": update.Version}),
 						ActionLabel: tr(store, "updater.update"),
@@ -1100,7 +1099,7 @@ func BannerHost(store *uistate.AppStore) ui.Element {
 
 				for _, source := range store.StreamingSources.Peek() {
 					if source.LastError != nil && strings.Contains(strings.ToLower(source.LastError.Code), "auth") {
-						uikit.Banner(theme, uikit.BannerOptions{
+						settingsBanner(theme, uikit.BannerOptions{
 							Kind:    uikit.BannerError,
 							Title:   tr(store, "catalog.streaming.signInFailed", map[string]any{"message": source.LastError.Message}),
 							Message: source.Name,

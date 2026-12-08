@@ -3,6 +3,7 @@ package stage
 import (
 	"context"
 	"fmt"
+	"math/rand"
 	"strings"
 
 	"github.com/egoist/mygo/style"
@@ -27,39 +28,66 @@ type queueClearer interface {
 	Clear()
 }
 
-// QueuePanel is the collapsible right-side now-playing/up-next queue panel.
+// QueuePanel is the collapsible right-side up-next queue panel.
 func QueuePanel(store *uistate.AppStore) ui.Element {
 	theme := themeFor(store)
+	filterSinger := ui.NewSignal("")
 	root := ui.Box().Style(
-		style.Width(0), style.When(store.QueueOpen, style.Width(330), style.BorderWidth(0, 0, 0, 1)),
-		style.Height(style.Fill), style.NoShrink(true), style.Background(theme.Surface),
-		style.BorderWidth(0), style.BorderColor(theme.Border),
+		style.Width(0), style.When(store.QueueOpen, style.Width(280), style.BorderWidth(0, 0, 0, 1)),
+		style.Height(style.Fill), style.NoShrink(true), style.Background(theme.Toolbar.Alpha(0.94)),
+		style.BorderWidth(0), style.BorderColor(theme.Border.Alpha(0.86)), style.Overflow(style.ClipX),
 	).Label("Queue panel")
 	root.Children(func() {
 		ui.Show(store.QueueOpen, func() {
-			panel := ui.Column().Style(style.Width(330), style.Height(style.Fill), style.Gap(8), style.Padding(10))
+			panel := ui.Column().Style(style.Width(280), style.Height(style.Fill))
 			panel.Children(func() {
-				header := ui.Row().Style(style.Align(style.Center), style.Gap(8))
+				header := ui.Row().Style(
+					style.Width(style.Fill), style.Align(style.Center), style.Justify(style.SpaceBetween),
+					style.Padding(6.5, 13), style.BorderWidth(0, 0, 1, 0), style.BorderColor(theme.Border.Alpha(0.86)), style.NoShrink(true),
+				)
 				header.Children(func() {
-					ui.Text("Queue").Style(style.FontSize(theme.Type.Title), style.FontWeight(style.Semibold), style.TextColor(theme.Text))
-					uikit.Badge(theme, func() string { return fmt.Sprintf("%d", len(store.Queue.Get())) }, uikit.BadgeAccent)
-					ui.Spacer()
-					uikit.Button(theme, "", uikit.ButtonOptions{Variant: uikit.ButtonIcon, Icon: uikit.IconClose, AriaLabel: "Close queue", OnClick: func() { store.QueueOpen.Set(false) }})
+					title := ui.Row().Style(style.Align(style.Center), style.Gap(6.5))
+					title.Children(func() {
+						ui.Text("Up Next").Style(style.FontSize(13), style.FontWeight(style.Medium), style.TextColor(theme.ControlPrimary))
+						ui.Show(func() bool { return len(store.Queue.Get()) > 0 }, func() {
+							ui.Text(func() string {
+								total := len(store.Queue.Get())
+								if filter := filterSinger.Get(); filter != "" {
+									return fmt.Sprintf("(%d/%d)", len(filteredQueueItems(store.Queue.Peek(), filter)), total)
+								}
+								return fmt.Sprintf("(%d)", total)
+							}).Style(style.FontSize(13), style.TextColor(theme.TextDimmer))
+						})
+					})
+					ui.Show(func() bool { return len(store.Queue.Get()) > 0 }, func() {
+						button := ui.Button("Clear all").Style(
+							style.Padding(3.25, 4.875), style.Radius(3.25), style.Background(style.Transparent),
+							style.FontSize(11), style.TextColor(theme.TextDimmer),
+							style.Hover(style.Background(theme.GhostHover), style.TextColor(theme.ControlPrimary)),
+						)
+						button.OnClick(func() { clearQueue(store) })
+					})
 				})
-				RotationControls(store)
-				nowPlayingQueueRow(store, theme)
-				upNextHeader(store, theme)
-				scroll := ui.ScrollView().Style(style.Width(style.Fill), style.Grow(1))
+
+				RotationControls(store, filterSinger)
+
+				scroll := ui.ScrollView().Style(style.Width(style.Fill), style.Grow(1), style.Padding(3.25, 4.875))
 				scroll.Children(func() {
-					ui.DynamicOn(func() string { return queueRenderKey(store) }, func(string) {
-						items := store.Queue.Peek()
+					ui.DynamicOn(func() string { return queueRenderKey(store, filterSinger.Get()) }, func(string) {
+						items := filteredQueueItems(store.Queue.Peek(), filterSinger.Peek())
 						if len(items) == 0 {
-							uikit.EmptyState(theme, uikit.IconQueue, "Queue is empty", "Add songs from the library to build the rotation.")
+							empty := ui.Box().Style(style.Width(style.Fill), style.MinHeight(104), style.Justify(style.Center), style.Align(style.Center))
+							empty.Children(func() {
+								ui.Text("Queue is empty").Style(style.FontSize(13), style.TextColor(theme.TextDimmer))
+							})
 							return
 						}
-						for i, item := range items {
-							queueRow(store, theme, item, i, len(items))
-						}
+						list := ui.Column().Style(style.Width(style.Fill), style.Gap(3.25))
+						list.Children(func() {
+							for i, item := range items {
+								queueRow(store, theme, item, i, len(items))
+							}
+						})
 					})
 				})
 			})
@@ -68,9 +96,11 @@ func QueuePanel(store *uistate.AppStore) ui.Element {
 	return root
 }
 
-func queueRenderKey(store *uistate.AppStore) string {
-	items := store.Queue.Get()
+func queueRenderKey(store *uistate.AppStore, filter string) string {
+	items := filteredQueueItems(store.Queue.Get(), filter)
 	var b strings.Builder
+	b.WriteString(filter)
+	b.WriteByte('>')
 	for _, item := range items {
 		b.WriteString(item.ID)
 		b.WriteByte('|')
@@ -84,69 +114,276 @@ func queueRenderKey(store *uistate.AppStore) string {
 	return b.String()
 }
 
-// RotationControls is the queue header's singer-rotation control strip.
-func RotationControls(store *uistate.AppStore) ui.Element {
+func filteredQueueItems(items []model.QueueItem, singer string) []model.QueueItem {
+	if singer == "" {
+		return items
+	}
+	out := make([]model.QueueItem, 0, len(items))
+	for _, item := range items {
+		if item.Singer != nil && *item.Singer == singer {
+			out = append(out, item)
+		}
+	}
+	return out
+}
+
+// RotationControls is the queue header's compact singer filter and ordering section.
+func RotationControls(store *uistate.AppStore, filterSinger *ui.Signal[string]) ui.Element {
 	theme := themeFor(store)
-	root := ui.Column().Style(style.Width(style.Fill), style.Gap(7), style.Padding(8), style.Background(theme.SurfaceRaised), style.Radius(theme.Radius.MD)).Label("Rotation controls")
-	active := ui.NewSignal(store.Rotation.Peek().Active)
-	ui.Watch(func() bool { return store.Rotation.Get().Active }, func(v, _ bool) {
-		if v != active.Peek() {
-			active.Set(v)
-		}
-	})
-	ui.Watch(func() bool { return active.Get() }, func(v, _ bool) {
-		if v != store.Rotation.Peek().Active {
-			setRotationActive(store, v)
-		}
-	})
+	adding := ui.NewSignal(false)
+	newSinger := ui.NewSignal("")
+	root := ui.Column().Style(
+		style.Width(style.Fill), style.Gap(6.5), style.Padding(6.5, 9.75),
+		style.BorderWidth(0, 0, 1, 0), style.BorderColor(theme.Border.Alpha(0.86)), style.NoShrink(true),
+	).Label("Rotation controls")
 	root.Children(func() {
-		row := ui.Row().Style(style.Align(style.Center), style.Gap(8))
-		row.Children(func() {
-			uikit.Icon(uikit.IconMic, 17).Style(style.TextColor(theme.Accent))
-			ui.Text("Singer rotation").Style(style.FontSize(theme.Type.Body), style.FontWeight(style.Semibold), style.TextColor(theme.Text))
-			ui.Spacer()
-			uikit.Switch(theme, active, "Enable singer rotation")
-		})
-		row2 := ui.Row().Style(style.Align(style.Center), style.Gap(6))
-		row2.Children(func() {
-			uikit.Button(theme, func() string {
-				if store.Rotation.Get().Mode == model.RotationRoundRobin {
-					return "Round robin"
-				}
-				return "Single singer"
-			}, uikit.ButtonOptions{Variant: uikit.ButtonSecondary, Size: uikit.ButtonSmall, OnClick: func() {
-				mode := model.RotationRoundRobin
-				if store.Rotation.Peek().Mode == model.RotationRoundRobin {
-					mode = model.RotationSingle
-				}
-				setRotationMode(store, mode)
-			}})
-			ui.Show(func() bool {
-				rotation := store.Rotation.Get()
-				return rotation.Active && rotation.Mode == model.RotationRoundRobin
-			}, func() {
-				uikit.Badge(theme, "Auto-interleave", uikit.BadgeAccent)
+		header := ui.Row().Style(style.Align(style.Center), style.Justify(style.SpaceBetween))
+		header.Children(func() {
+			ui.Text("Singer").Style(style.FontSize(11), style.FontWeight(style.Semibold), style.TextColor(theme.TextDim))
+			shuffle := ui.Button("").Label("Shuffle queue").Style(
+				style.Padding(1.625, 6.5), style.Radius(3.25), style.Background(style.Transparent), style.Gap(3.25),
+				style.Align(style.Center), style.FontSize(11), style.TextColor(theme.TextDim),
+				style.Hover(style.Background(theme.GhostHover), style.TextColor(theme.ControlPrimary)),
+				style.Opacity(func() float32 {
+					if len(store.Queue.Get()) <= 1 {
+						return 0.3
+					}
+					return 1
+				}),
+			)
+			shuffle.Disabled(func() bool { return len(store.Queue.Get()) <= 1 })
+			shuffle.OnClick(func() { shuffleQueue(store) })
+			shuffle.Children(func() {
+				uikit.SvgIcon(lucideShuffle, 11).Style(style.TextColor(theme.TextDim))
+				ui.Text("Shuffle").Style(style.FontSize(11), style.TextColor(theme.TextDim))
 			})
 		})
-		ui.DynamicOn(func() string { return strings.Join(store.Rotation.Get().SingerNames, "|") }, func(string) {
-			names := store.Rotation.Peek().SingerNames
-			if len(names) == 0 {
-				ui.Text("No singers configured").Style(style.FontSize(theme.Type.Small), style.TextColor(theme.TextMuted))
-				return
-			}
-			flow := ui.Row().Style(style.Gap(5))
+
+		ui.DynamicOn(func() string {
+			return strings.Join(store.Rotation.Get().SingerNames, "|") + ">" + filterSinger.Get() + fmt.Sprint(adding.Get())
+		}, func(string) {
+			flow := ui.Row().Style(style.Wrap(true), style.Gap(3.25))
 			flow.Children(func() {
-				for i, name := range names {
-					variant := uikit.BadgeNeutral
-					if i == store.Rotation.Peek().CurrentIndex && store.Rotation.Peek().Active {
-						variant = uikit.BadgeAccent
-					}
-					uikit.Badge(theme, name, variant)
+				for _, name := range store.Rotation.Peek().SingerNames {
+					singerTag(store, theme, filterSinger, name)
+				}
+				if adding.Peek() {
+					field := uikit.TextField(theme, newSinger, "Singer name")
+					field.Style(
+						style.MinWidth(80), style.Width(80), style.Padding(1.625, 6.5), style.Radius(3.25),
+						style.Background(theme.Surface), style.BorderWidth(1), style.BorderColor(theme.Border), style.FontSize(11),
+					)
+					field.OnSubmit(func() {
+						addRotationSinger(store, newSinger.Peek())
+						newSinger.Set("")
+						adding.Set(false)
+					})
+					field.OnTextKey(func(k ui.TextKey) bool {
+						if k.Key != ui.KeyEscape {
+							return false
+						}
+						newSinger.Set("")
+						adding.Set(false)
+						return true
+					})
+					field.Focus()
+				} else {
+					add := ui.Button("+ Assign singer").Style(
+						style.MinHeight(24), style.Padding(1.625, 6.5), style.Radius(3.25), style.BorderWidth(1), style.BorderStyle(style.Dashed),
+						style.BorderColor(theme.Border), style.Background(style.Transparent), style.FontSize(11), style.TextColor(theme.TextDim),
+						style.Hover(style.BorderColor(theme.Accent), style.TextColor(theme.Accent)),
+					)
+					add.OnClick(func() { adding.Set(true) })
 				}
 			})
 		})
 	})
 	return root
+}
+
+func singerTag(store *uistate.AppStore, theme uikit.Theme, filterSinger *ui.Signal[string], name string) {
+	selected := filterSinger.Peek() == name
+	bg := theme.Hover
+	fg := theme.Text
+	weight := style.Regular
+	if selected {
+		bg = theme.Accent
+		fg = theme.OnAccent
+		weight = style.Medium
+	}
+	wrap := ui.Row().Style(style.Align(style.Center), style.Gap(3.25), style.NoShrink(true))
+	wrap.Children(func() {
+		tag := ui.Button(name).Label("Filter singer "+name).Style(
+			style.MinHeight(24), style.MinWidth(24), style.Padding(3.25, 8.125), style.Radius(theme.Radius.Pill),
+			style.Background(bg), style.FontSize(11), style.FontWeight(weight), style.TextColor(fg),
+		)
+		tag.OnClick(func() {
+			if filterSinger.Peek() == name {
+				filterSinger.Set("")
+			} else {
+				filterSinger.Set(name)
+			}
+		})
+		remove := ui.Button("").Label("Remove singer "+name).Style(
+			style.MinWidth(24), style.MinHeight(24), style.Width(24), style.Height(24), style.Padding(0),
+			style.Justify(style.Center), style.Align(style.Center), style.Radius(theme.Radius.Circle),
+			style.Background(theme.Hover), style.TextColor(theme.TextDim), style.Hover(style.TextColor(theme.Text)),
+		)
+		remove.OnClick(func() {
+			requestRemoveRotationSinger(store, name, func() {
+				if filterSinger.Peek() == name {
+					filterSinger.Set("")
+				}
+			})
+		})
+		remove.Children(func() { uikit.Icon(uikit.IconClose, 12).Style(style.TextColor(theme.TextDim)) })
+	})
+}
+
+func requestRemoveRotationSinger(store *uistate.AppStore, name string, clearFilter func()) {
+	assigned := make([]model.QueueItem, 0)
+	for _, item := range store.Queue.Peek() {
+		if item.Singer != nil && *item.Singer == name {
+			assigned = append(assigned, item)
+		}
+	}
+	remove := func() {
+		for _, item := range assigned {
+			removeQueueItem(store, item.ID)
+		}
+		removeRotationSinger(store, name)
+		if clearFilter != nil {
+			clearFilter()
+		}
+	}
+	if len(assigned) == 0 {
+		remove()
+		return
+	}
+	store.ShowDialog(uistate.ActiveDialogState{Kind: uistate.DialogConfirmation, Confirmation: &uistate.ConfirmationDialog{
+		Title:        "Remove singer?",
+		Message:      "Songs assigned to this singer will be removed from the queue.",
+		ConfirmLabel: "Remove singer",
+		CancelLabel:  "Cancel",
+		Danger:       true,
+		OnConfirm:    remove,
+	}})
+}
+
+func setRotationSingers(store *uistate.AppStore, singers []string) {
+	state := store.Rotation.Peek()
+	state.SingerNames = append([]string(nil), singers...)
+	if len(singers) == 0 {
+		state.CurrentIndex = 0
+	} else if state.CurrentIndex >= len(singers) {
+		state.CurrentIndex = len(singers) - 1
+	}
+	store.Rotation.Set(state)
+	if store.Services == nil || store.Services.Library == nil {
+		return
+	}
+	store.Run("Set rotation singers", func(ctx context.Context) error {
+		return store.Services.Library.SetRotationSingers(ctx, singers)
+	})
+}
+
+func addRotationSinger(store *uistate.AppStore, name string) {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return
+	}
+	singers := append([]string(nil), store.Rotation.Peek().SingerNames...)
+	for _, existing := range singers {
+		if existing == name {
+			return
+		}
+	}
+	singers = append(singers, name)
+	setRotationSingers(store, singers)
+}
+
+func removeRotationSinger(store *uistate.AppStore, name string) {
+	singers := store.Rotation.Peek().SingerNames
+	out := make([]string, 0, len(singers))
+	for _, singer := range singers {
+		if singer != name {
+			out = append(out, singer)
+		}
+	}
+	setRotationSingers(store, out)
+}
+
+func shuffleQueue(store *uistate.AppStore) {
+	items := append([]model.QueueItem(nil), store.Queue.Peek()...)
+	if len(items) <= 1 {
+		return
+	}
+	items = shuffledQueueItems(items)
+	if store.Services != nil && store.Services.Audio != nil {
+		if backend, ok := store.Services.Audio.(queueReorderer); ok {
+			for index, item := range items {
+				backend.Reorder(item.ID, index)
+			}
+		}
+	}
+	store.Queue.Set(items)
+}
+
+func shuffledQueueItems(items []model.QueueItem) []model.QueueItem {
+	shuffle := func(values []model.QueueItem) {
+		rand.Shuffle(len(values), func(i, j int) { values[i], values[j] = values[j], values[i] })
+	}
+	hasAssignments := false
+	groups := make(map[string][]model.QueueItem)
+	unassigned := make([]model.QueueItem, 0, len(items))
+	for _, item := range items {
+		singer := ""
+		if item.Singer != nil {
+			singer = *item.Singer
+		}
+		if singer == "" {
+			unassigned = append(unassigned, item)
+			continue
+		}
+		hasAssignments = true
+		groups[singer] = append(groups[singer], item)
+	}
+	if !hasAssignments {
+		shuffle(items)
+		return items
+	}
+	type singerGroup struct {
+		items []model.QueueItem
+	}
+	ordered := make([]singerGroup, 0, len(groups))
+	for _, group := range groups {
+		shuffle(group)
+		ordered = append(ordered, singerGroup{items: group})
+	}
+	shuffle(unassigned)
+	for i := 0; i < len(ordered); i++ {
+		for j := i + 1; j < len(ordered); j++ {
+			if len(ordered[j].items) > len(ordered[i].items) {
+				ordered[i], ordered[j] = ordered[j], ordered[i]
+			}
+		}
+	}
+	out := make([]model.QueueItem, 0, len(items))
+	for {
+		progressed := false
+		for i := range ordered {
+			if len(ordered[i].items) == 0 {
+				continue
+			}
+			out = append(out, ordered[i].items[0])
+			ordered[i].items = ordered[i].items[1:]
+			progressed = true
+		}
+		if !progressed {
+			break
+		}
+	}
+	return append(out, unassigned...)
 }
 
 func setRotationActive(store *uistate.AppStore, active bool) {
@@ -173,79 +410,95 @@ func setRotationMode(store *uistate.AppStore, mode model.RotationMode) {
 	})
 }
 
-func nowPlayingQueueRow(store *uistate.AppStore, theme uikit.Theme) {
-	uikit.SectionHeader(theme, "Now playing")
-	ui.DynamicOn(func() string {
-		snapshot := store.Playback.Get()
-		if snapshot.SongID == nil {
-			return ""
-		}
-		return *snapshot.SongID
-	}, func(songID string) {
-		if songID == "" {
-			ui.Text("Nothing playing").Style(style.FontSize(theme.Type.Small), style.TextColor(theme.TextMuted))
-			return
-		}
-		row := ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(8), style.Padding(7), style.Background(theme.AccentSoft), style.Radius(theme.Radius.MD))
-		row.Children(func() {
-			uikit.Icon(uikit.IconMusic, 18).Style(style.TextColor(theme.Accent))
-			ui.Column().Style(style.Grow(1), style.Gap(1)).Children(func() {
-				ui.Text(func() string {
-					if song := store.CurrentSong.Get(); song != nil {
-						return stringOr(song.Title, songID)
-					}
-					return songID
-				}).Style(style.FontSize(theme.Type.Body), style.FontWeight(style.Semibold), style.TextColor(theme.Text), style.MaxLines(1))
-				ui.Text(func() string {
-					if song := store.CurrentSong.Get(); song != nil {
-						return stringOr(song.Artist, "Unknown artist")
-					}
-					return ""
-				}).Style(style.FontSize(theme.Type.Small), style.TextColor(theme.TextMuted), style.MaxLines(1))
-			})
-		})
-	})
-}
-
-func upNextHeader(store *uistate.AppStore, theme uikit.Theme) {
-	row := ui.Row().Style(style.Align(style.Center), style.MinHeight(32))
-	row.Children(func() {
-		ui.Text("Up next").Style(style.FontSize(theme.Type.Title), style.FontWeight(style.Semibold), style.TextColor(theme.Text))
-		ui.Spacer()
-		uikit.Button(theme, "Clear", uikit.ButtonOptions{Variant: uikit.ButtonDanger, Size: uikit.ButtonSmall, Icon: uikit.IconTrash, Disabled: func() bool { return len(store.Queue.Get()) == 0 }, OnClick: func() {
-			clearQueue(store)
-		}})
-	})
-}
-
 func queueRow(store *uistate.AppStore, theme uikit.Theme, item model.QueueItem, index, count int) {
-	row := ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(7), style.Padding(6), style.Radius(theme.Radius.MD), style.Background(theme.SurfaceRaised), style.BorderWidth(1), style.BorderColor(theme.Border)).Label("Queue item " + stringOr(item.Title, item.SongID))
+	row := ui.Row().Style(
+		style.Width(style.Fill), style.Align(style.Center), style.Gap(4.875), style.Padding(4.875, 9.75),
+		style.Radius(theme.Radius.MD), style.Background(style.Transparent), style.BorderWidth(1), style.BorderColor(style.Transparent),
+		style.Hover(style.Background(theme.Hover.Alpha(0.76))),
+	).Label("Queue item " + stringOr(item.Title, item.SongID)).Group()
 	row.Children(func() {
-		ui.Textf("%d", index+1).Style(style.Width(20), style.FontSize(theme.Type.Small), style.TextColor(theme.TextSubtle), style.TextAlign(style.End))
-		ui.Column().Style(style.Grow(1), style.Gap(2), style.MinWidth(0)).Children(func() {
-			ui.Text(stringOr(item.Title, item.SongID)).Style(style.FontSize(theme.Type.Body), style.FontWeight(style.Medium), style.TextColor(theme.Text), style.MaxLines(1))
+		grip := ui.Button("").Label("Reorder queue item").Style(
+			style.Width(20), style.Height(24), style.Padding(0), style.Justify(style.Center), style.Align(style.Center),
+			style.Radius(4.875), style.Background(style.Transparent), style.TextColor(theme.TextDimmer),
+			style.Hover(style.Background(theme.GhostHover), style.TextColor(theme.ControlPrimary)), style.Cursor(style.CursorGrab),
+		)
+		grip.Children(func() { uikit.SvgIcon(lucideGripVertical, 12).Style(style.TextColor(theme.TextDimmer)) })
+
+		movers := ui.Column().Style(style.NoShrink(true), style.Gap(0))
+		movers.Children(func() {
+			fullIndex := queueIndexByID(store.Queue.Peek(), item.ID)
+			queueMoveButton(theme, "Move up", uikit.IconChevronUp, index == 0, func() { moveQueueItem(store, item.ID, fullIndex-1) })
+			queueMoveButton(theme, "Move down", uikit.IconChevronDown, index == count-1, func() { moveQueueItem(store, item.ID, fullIndex+1) })
+		})
+
+		column := ui.Column().Style(style.Grow(1), style.Gap(1), style.MinWidth(0))
+		column.Children(func() {
+			ui.Text(stringOr(item.Title, item.SongID)).Style(style.FontSize(12), style.FontWeight(style.Medium), style.TextColor(theme.ControlPrimary), style.MaxLines(1))
 			meta := stringOr(item.Artist, "Unknown artist")
 			if item.Source != nil && *item.Source != "" {
 				meta += " · " + *item.Source
 			}
-			ui.Text(meta).Style(style.FontSize(theme.Type.Caption), style.TextColor(theme.TextMuted), style.MaxLines(1))
+			ui.Text(meta).Style(style.FontSize(10), style.TextColor(theme.TextDimmer), style.MaxLines(1))
+		})
+
+		if store.Rotation.Peek().Active {
+			label := "Assign singer"
+			if item.Singer != nil && *item.Singer != "" {
+				label = *item.Singer
+			}
+			chip := ui.Button(label).Label("Assign singer").Style(
+				style.Padding(1.625, 6.5), style.Radius(4.875), style.BorderWidth(1), style.BorderColor(theme.Border),
+				style.Background(style.Transparent), style.FontSize(10), style.TextColor(theme.TextDim), style.NoShrink(true),
+				style.Hover(style.BorderColor(theme.Accent), style.TextColor(theme.Accent)),
+			)
+			chip.OnClick(func() {
+				store.ShowDialog(uistate.ActiveDialogState{Kind: uistate.DialogSingerPicker, SingerPicker: &uistate.SingerPickerDialog{QueueEntryID: item.ID, Singer: item.Singer}})
+			})
+		} else {
+			// Keep the action reachable when rotation is off without showing a chip on every row.
 			if item.Singer != nil && *item.Singer != "" {
 				uikit.Badge(theme, *item.Singer, uikit.BadgeAccent)
 			}
-		})
-		uikit.Button(theme, "", uikit.ButtonOptions{Variant: uikit.ButtonIcon, Icon: uikit.IconChevronUp, AriaLabel: "Move up", Disabled: index == 0, OnClick: func() {
-			moveQueueItem(store, item.ID, index-1)
-		}})
-		uikit.Button(theme, "", uikit.ButtonOptions{Variant: uikit.ButtonIcon, Icon: uikit.IconChevronDown, AriaLabel: "Move down", Disabled: index == count-1, OnClick: func() {
-			moveQueueItem(store, item.ID, index+1)
-		}})
-		uikit.Button(theme, "", uikit.ButtonOptions{Variant: uikit.ButtonIcon, Icon: uikit.IconMic, AriaLabel: "Assign singer", OnClick: func() {
-			store.ShowDialog(uistate.ActiveDialogState{Kind: uistate.DialogSingerPicker, SingerPicker: &uistate.SingerPickerDialog{QueueEntryID: item.ID, Singer: item.Singer}})
-		}})
-		uikit.Button(theme, "", uikit.ButtonOptions{Variant: uikit.ButtonIcon, Icon: uikit.IconTrash, AriaLabel: "Remove from queue", OnClick: func() {
-			removeQueueItem(store, item.ID)
-		}})
+		}
+
+		remove := ui.Button("").Label("Remove from queue").Style(
+			style.Width(20), style.Height(24), style.Padding(0), style.Justify(style.Center), style.Align(style.Center),
+			style.Radius(4.875), style.Background(style.Transparent), style.TextColor(theme.TextDimmer), style.Opacity(0),
+			style.GroupHover(style.Opacity(1)), style.GroupFocusWithin(style.Opacity(1)),
+			style.Hover(style.TextColor(theme.ControlPrimary)),
+		)
+		remove.OnClick(func() { removeQueueItem(store, item.ID) })
+		remove.Children(func() { uikit.Icon(uikit.IconClose, 12).Style(style.TextColor(theme.TextDimmer)) })
 	})
+}
+
+func queueMoveButton(theme uikit.Theme, label string, icon uikit.IconName, disabled bool, onClick func()) ui.Element {
+	button := ui.Button("").Label(label).Style(
+		style.Width(24), style.MinWidth(24), style.Height(24), style.MinHeight(24), style.Padding(0),
+		style.Justify(style.Center), style.Align(style.Center), style.Radius(3.25), style.Background(style.Transparent),
+		style.TextColor(theme.TextDimmer), style.Opacity(func() float32 {
+			if disabled {
+				return 0.2
+			}
+			return 1
+		}),
+		style.Hover(style.TextColor(theme.ControlPrimary)),
+	)
+	if disabled {
+		button.Disabled(true)
+	}
+	button.OnClick(onClick)
+	button.Children(func() { uikit.Icon(icon, 10).Style(style.TextColor(theme.TextDimmer)) })
+	return button
+}
+
+func queueIndexByID(items []model.QueueItem, id string) int {
+	for i, item := range items {
+		if item.ID == id {
+			return i
+		}
+	}
+	return -1
 }
 
 func queueItemsWithout(items []model.QueueItem, index int) []model.QueueItem {

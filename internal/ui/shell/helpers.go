@@ -3,13 +3,16 @@ package shell
 import (
 	"context"
 	"fmt"
+	"runtime"
 	"slices"
 	"strings"
+	"unicode"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/thedavidweng/openkara/internal/config"
 	"github.com/thedavidweng/openkara/internal/model"
 	"github.com/thedavidweng/openkara/internal/ui/uistate"
+	"golang.org/x/text/unicode/norm"
 )
 
 const seekStepMS uint64 = 5000
@@ -142,23 +145,21 @@ func filteredSortedSongs(songs []model.Song, query string, mode config.LibrarySo
 func sortModeOption(mode config.LibrarySortMode) string {
 	switch mode {
 	case config.LibrarySortTitleAsc:
-		return "title"
+		return "Title A–Z"
 	case config.LibrarySortArtistAsc:
-		return "artist"
-	case "duration", "duration_desc":
-		return "duration"
+		return "Artist A–Z"
 	default:
-		return "recent"
+		return "Recently imported"
 	}
 }
 
 func librarySortMode(option string) config.LibrarySortMode {
 	switch option {
-	case "title":
+	case "Title A–Z", "title":
 		return config.LibrarySortTitleAsc
-	case "artist":
+	case "Artist A–Z", "artist":
 		return config.LibrarySortArtistAsc
-	case "duration":
+	case "duration", "duration_desc":
 		return config.LibrarySortMode("duration")
 	default:
 		return config.LibrarySortRecentlyImported
@@ -351,19 +352,38 @@ func pageLyrics(store *uistate.AppStore, delta int) {
 	store.PlainTextPage.Set(state)
 }
 
+func firstRune(s string) (rune, bool) {
+	for _, r := range s {
+		return r, true
+	}
+	return 0, false
+}
+
+func primaryShortcutDisplay(key string) string {
+	if runtime.GOOS == "darwin" {
+		return "⌘" + key
+	}
+	return "Ctrl+" + key
+}
+
 func alphabetBucket(s string) string {
+	s = strings.TrimSpace(norm.NFC.String(s))
 	if s == "" {
 		return "#"
 	}
-	for _, r := range s {
+	first, _ := firstRune(s)
+	if first >= 0x4e00 && first <= 0x9fff {
+		return "#"
+	}
+	for _, r := range norm.NFD.String(string(first)) {
+		if unicode.Is(unicode.Mn, r) || unicode.Is(unicode.Mc, r) || unicode.Is(unicode.Me, r) {
+			continue
+		}
 		if r >= 'a' && r <= 'z' {
 			return string(r - 'a' + 'A')
 		}
 		if r >= 'A' && r <= 'Z' {
 			return string(r)
-		}
-		if r == ' ' || r == '\t' {
-			continue
 		}
 		break
 	}

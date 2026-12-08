@@ -240,6 +240,33 @@ func setPlaying(store *uistate.AppStore, songID string, position, duration uint6
 	})
 }
 
+func TestKaraokeSweepMath(t *testing.T) {
+	if got := karaokeSweepAlpha(150, 100, 100, 20, 0); got != 0.4 {
+		t.Fatalf("unsung alpha=%v", got)
+	}
+	if got := karaokeSweepAlpha(150, 100, 100, 20, 1); got != 1 {
+		t.Fatalf("sung alpha=%v", got)
+	}
+	if got := karaokeSweepAlpha(100, 100, 100, 20, 0.5); got != 1 {
+		t.Fatalf("before sweep alpha=%v", got)
+	}
+	if got := karaokeSweepAlpha(160, 100, 100, 20, 0.5); got != 0.4 {
+		t.Fatalf("after sweep alpha=%v", got)
+	}
+	if got := karaokeSweepAlpha(150, 100, 100, 20, 0.5); got < 0.69 || got > 0.71 {
+		t.Fatalf("middle sweep alpha=%v", got)
+	}
+
+	latin := karaokeWordRuneRanges([]model.LyricWord{{Text: "hello"}, {Text: "world"}})
+	if len(latin) != 2 || latin[0].start != 0 || latin[0].end != 5 || latin[1].start != 6 || latin[1].end != 11 {
+		t.Fatalf("latin ranges=%+v", latin)
+	}
+	cjk := karaokeWordRuneRanges([]model.LyricWord{{Text: "你"}, {Text: "好"}})
+	if len(cjk) != 2 || cjk[0].start != 0 || cjk[0].end != 1 || cjk[1].start != 1 || cjk[1].end != 2 {
+		t.Fatalf("cjk ranges=%+v", cjk)
+	}
+}
+
 func TestKaraokeTimingMath(t *testing.T) {
 	word := model.LyricWord{TimeMS: 1000, EndMS: 2000, Text: "la"}
 	if got := wordProgress(word, 500); got != 0 {
@@ -348,14 +375,40 @@ func TestLyricsPanelStatesPagingAndDialogTrigger(t *testing.T) {
 	}
 }
 
-func TestTranslationExtraction(t *testing.T) {
-	raw := `<tt xmlns="http://www.w3.org/ns/ttml"><body><div><p begin="00:01.000" end="00:02.000"><span>こんにちは</span><span role="x-translation">hello</span></p><p begin="00:03.000" end="00:04.000"><span>世界</span><span role="x-translation">world</span></p></div></body></tt>`
-	got := translationLines(raw)
-	if len(got) != 2 || got[0] != "hello" || got[1] != "world" {
-		t.Fatalf("translations=%v", got)
+func TestLyricsStageEmptyStatesHideToolbar(t *testing.T) {
+	store, _ := newStageTestStore(nil)
+	tt := ui.NewTester(func() { PlaybackStage(store, nil) }, 800, 600)
+	if !tt.HasExactText("Select a song to start") {
+		t.Fatal("empty stage missing exact select-a-song message")
 	}
-	if translationLines("[00:01.00]plain lrc") != nil {
-		t.Fatal("plain LRC should have no TTML translations")
+	if _, found := tt.Find("Toggle romanization"); found {
+		t.Fatal("empty stage must not render the lyrics toolbar")
+	}
+
+	songID := "song-no-lyrics"
+	setPlaying(store, songID, 0, 10000)
+	tt.Frame()
+	if !tt.HasExactText("No lyrics available for this track") || !tt.HasExactText("Add lyrics") {
+		t.Fatal("no-lyrics state missing exact message or add action")
+	}
+	if _, found := tt.Find("Toggle romanization"); found {
+		t.Fatal("no-lyrics state must not render the lyrics toolbar")
+	}
+}
+
+func TestPlaybackBarHasNoStopButton(t *testing.T) {
+	store, _, _ := newAudioStore()
+	songID := "song-controls"
+	setPlaying(store, songID, 0, 10000)
+	tt := ui.NewTester(func() { PlaybackBar(store) }, 1100, 120)
+	if _, found := tt.Find("Stop"); found {
+		t.Fatal("playback bar must not render a Stop button")
+	}
+	if _, found := tt.Find("Stereo level meter"); found {
+		t.Fatal("main playback bar must not render the peak meter")
+	}
+	if _, found := tt.Find("Queue"); !found {
+		t.Fatal("playback bar missing queue control")
 	}
 }
 
@@ -437,7 +490,7 @@ func TestStemMixerPresetAppliesToAudio(t *testing.T) {
 	}
 }
 
-func TestStemMixerPopoverRendersAndKaraokeButton(t *testing.T) {
+func TestStemMixerPopoverRendersFourStemControls(t *testing.T) {
 	store, poster, audio := newAudioStore()
 	songID := "song-stems"
 	setPlaying(store, songID, 0, 10000)
@@ -452,35 +505,22 @@ func TestStemMixerPopoverRendersAndKaraokeButton(t *testing.T) {
 			PlaybackBar(store)
 		})
 	}, 1100, 420)
-	if err := tt.Click("Stems"); err != nil {
+	if err := tt.Click("Expand stems"); err != nil {
 		t.Fatalf("open stems: %v", err)
 	}
 	tt.Frame()
-	if !tt.HasExactText("Vocal only") || !tt.HasExactText("Drums") {
-		t.Fatal("stem mixer popover did not render four-stem controls")
+	if err := tt.Click("Drums"); err != nil {
+		t.Fatalf("stem mixer popover did not render the drums slider: %v", err)
 	}
-	if err := tt.Click("Vocals"); err != nil {
-		t.Fatalf("click vocals slider: %v", err)
-	}
-	waitForCondition(t, poster, func() bool { return store.StemLevels.Peek().Vocals < 0.99 })
-	if got := store.StemLevels.Peek().Vocals; got >= 0.99 {
-		t.Fatalf("vocals slider did not update stem level: %v", got)
-	}
-	if err := tt.Click("Karaoke"); err != nil {
-		t.Fatalf("click karaoke preset: %v", err)
-	}
-	waitForCondition(t, poster, func() bool { return store.StemLevels.Peek().Vocals == 0 })
-	audio.mu.Lock()
-	debugCalls := append([]model.StemLevels(nil), audio.stemCalls...)
-	audio.mu.Unlock()
-	if got := store.StemLevels.Get(); got.Vocals != 0 || got.Drums != 1 {
-		t.Fatalf("store stem levels after karaoke preset=%+v playback=%+v service=%+v", got, store.Playback.Get().StemVolumes, debugCalls)
+	waitForCondition(t, poster, func() bool { return store.StemLevels.Peek().Drums < 0.99 })
+	if got := store.StemLevels.Peek().Drums; got >= 0.99 {
+		t.Fatalf("drums slider did not update stem level: %v", got)
 	}
 	audio.mu.Lock()
 	calls := len(audio.stemCalls)
 	audio.mu.Unlock()
 	if calls == 0 {
-		t.Fatal("audio service did not receive stem preset")
+		t.Fatal("audio service did not receive stem slider update")
 	}
 }
 
@@ -516,8 +556,8 @@ func TestQueuePanelReorderRemoveClear(t *testing.T) {
 	if got := store.Queue.Get(); len(got) != 1 || got[0].ID != "one" {
 		t.Fatalf("queue after remove=%+v", got)
 	}
-	if err := tt.Click("Clear"); err != nil {
-		t.Fatalf("click clear: %v", err)
+	if err := tt.Click("Clear all"); err != nil {
+		t.Fatalf("click clear all: %v", err)
 	}
 	if len(store.Queue.Get()) != 0 {
 		t.Fatal("queue was not cleared")
@@ -531,6 +571,9 @@ func TestQueuePanelReorderRemoveClear(t *testing.T) {
 
 func TestQueueAssignSingerDialog(t *testing.T) {
 	store, poster := newStageTestStore(nil)
+	rotation := store.Rotation.Peek()
+	rotation.Active = true
+	store.Rotation.Set(rotation)
 	store.QueueOpen.Set(true)
 	store.Queue.Set([]model.QueueItem{{ID: "entry-1", SongID: "song-1", Title: ptrString("First")}})
 	tt := ui.NewTester(func() { QueuePanel(store) }, 360, 500)

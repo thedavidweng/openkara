@@ -143,7 +143,7 @@ func PlaybackStage(store *uistate.AppStore, youtubeSlot func() ui.Element) ui.El
 	theme := themeFor(store)
 	root := ui.Box().Style(
 		style.Width(style.Fill), style.Height(style.Fill), style.Grow(1),
-		style.Background(theme.Background), style.Position(style.Relative),
+		style.Background(theme.Surface), style.Position(style.Relative),
 	).Label("Playback stage")
 	root.Children(func() {
 		ui.DynamicOn(func() stageKey { return currentStageKey(store) }, func(key stageKey) {
@@ -167,36 +167,68 @@ func PlaybackStage(store *uistate.AppStore, youtubeSlot func() ui.Element) ui.El
 	return root
 }
 
+type stageAmbienceKey struct {
+	songID   string
+	coverLen int
+	enabled  bool
+	cdg      bool
+	playing  bool
+}
+
+func currentStageSongID(store *uistate.AppStore) string {
+	if store == nil {
+		return ""
+	}
+	if id := store.Playback.Peek().SongID; id != nil {
+		return *id
+	}
+	if song := store.CurrentSong.Peek(); song != nil {
+		return song.Hash
+	}
+	return ""
+}
+
 func lyricsStage(store *uistate.AppStore, theme uikit.Theme) {
-	root := ui.Box().Style(style.Width(style.Fill), style.Height(style.Fill), style.Position(style.Relative), style.Background(theme.Background))
+	root := ui.Box().Style(
+		style.Width(style.Fill), style.Height(style.Fill), style.Position(style.Relative),
+		style.Background(theme.Surface), style.Overflow(style.Clip),
+	)
 	root.Children(func() {
-		ui.DynamicOn(func() string {
-			if song := store.CurrentSong.Get(); song != nil {
-				return song.Hash
+		ui.DynamicOn(func() stageAmbienceKey {
+			song := store.CurrentSong.Get()
+			key := stageAmbienceKey{enabled: store.CoverArtBackdrop.Get(), playing: store.Playback.Get().SongID != nil}
+			if song != nil {
+				key.songID = song.Hash
+				key.coverLen = len(song.CoverArt)
+				key.cdg = song.IsMediaG()
 			}
-			return ""
-		}, func(string) {
-			if bitmap := coverBitmap(store.CurrentSong.Peek()); bitmap != nil {
-				ui.Image(bitmap).Fit(ui.Cover).Style(
-					style.Position(style.Absolute), style.Left(0), style.Top(0), style.Right(0), style.Bottom(0),
-					style.Width(style.Fill), style.Height(style.Fill), style.Blur(30), style.Opacity(0.28),
-				)
-				ui.Box().Style(
-					style.Position(style.Absolute), style.Left(0), style.Top(0), style.Right(0), style.Bottom(0),
-					style.Background(theme.Ambience.Alpha(0.34)),
-				)
-			} else {
-				ui.Box().Style(
-					style.Position(style.Absolute), style.Left(0), style.Top(0), style.Right(0), style.Bottom(0),
-					style.Background(theme.Ambience.Alpha(0.20)),
-				)
+			if validCdgFrame(store.CdgFrame.Get()) {
+				key.cdg = true
 			}
+			return key
+		}, func(key stageAmbienceKey) {
+			song := store.CurrentSong.Peek()
+			bitmap := coverBitmap(song)
+			if !key.enabled || !key.playing || key.cdg || bitmap == nil {
+				return
+			}
+			opacity := float32(0.55)
+			scrim := style.RGBA(255, 255, 255, 0.5)
+			if theme.Name == "openkara-dark" {
+				opacity = 0.4
+				scrim = style.RGBA(0, 0, 0, 0.5)
+			}
+			ui.Image(bitmap).Fit(ui.Cover).Style(
+				style.Position(style.Absolute), style.Left(0), style.Top(0), style.Right(0), style.Bottom(0),
+				style.Width(style.Fill), style.Height(style.Fill), style.Scale(1.1872), style.Origin(0.5, 0.5),
+				style.Blur(40), style.Opacity(opacity),
+			)
+			ui.Box().Style(
+				style.Position(style.Absolute), style.Left(0), style.Top(0), style.Right(0), style.Bottom(0),
+				style.Background(scrim),
+			)
 		})
-		ui.Box().Style(
-			style.Position(style.Absolute), style.Left(0), style.Top(0), style.Right(0), style.Bottom(0),
-			style.Background(theme.Backdrop.Alpha(0.30)),
-		)
-		LyricsPanel(store).Style(style.Position(style.Relative), style.Width(style.Fill), style.Height(style.Fill))
+		LyricsPanel(store).Style(style.Position(style.Relative), style.Width(style.Fill), style.Height(style.Fill), style.ZIndex(10))
 	})
 }
 

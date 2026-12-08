@@ -55,14 +55,8 @@ func TestLibrarySetupViewLanguageSelectionAndAdvance(t *testing.T) {
 		t.Fatalf("locale = %q, want de", store.Locale.Peek())
 	}
 
-	// The language switch is live: the confirm button is already German.
-	if !tester.HasText("Bestätigen") {
-		t.Fatalf("locale switch should retranslate the UI live; texts: %v", tester.Texts())
-	}
-	if err := tester.Click("Bestätigen"); err != nil {
-		t.Fatalf("click confirm: %v", err)
-	}
-	frame(t, tester)
+	// The real setup flow advances immediately after choosing a language,
+	// with the library step already retranslated live.
 	if !tester.HasText("Neue Bibliothek erstellen") && !tester.HasText("Create new library") {
 		t.Fatalf("folder step missing after advance; texts: %v", tester.Texts())
 	}
@@ -171,6 +165,32 @@ func TestSettingsOverlaySwitchesAllTabs(t *testing.T) {
 		if !tester.HasText(tc.content) {
 			t.Fatalf("page %q content %q missing; texts: %v", tc.nav, tc.content, tester.Texts())
 		}
+	}
+}
+
+func TestSettingsOverlayNavTurnsHorizontalBelowContainerBreakpoint(t *testing.T) {
+	store := testStore(t)
+	tester := openSettings(t, store)
+
+	libraryWide, ok := tester.Find("Library")
+	if !ok {
+		t.Fatalf("library nav missing")
+	}
+	onlineWide, _ := tester.Find("Online Sources")
+	if onlineWide.Y <= libraryWide.Y {
+		t.Fatalf("wide layout should keep nav vertical: library=%v online=%v", libraryWide, onlineWide)
+	}
+
+	tester.Resize(600, 800)
+	frame(t, tester)
+	frame(t, tester)
+	libraryNarrow, _ := tester.Find("Library")
+	onlineNarrow, _ := tester.Find("Online Sources")
+	if onlineNarrow.X <= libraryNarrow.X {
+		t.Fatalf("narrow layout should put nav items side by side: library=%v online=%v", libraryNarrow, onlineNarrow)
+	}
+	if onlineNarrow.Y != libraryNarrow.Y {
+		t.Fatalf("horizontal nav items should share a row: library=%v online=%v", libraryNarrow, onlineNarrow)
 	}
 }
 
