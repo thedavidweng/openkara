@@ -4,6 +4,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"io"
 	"math"
 	"math/rand"
 	"os"
@@ -35,7 +36,11 @@ func StemOutputPath(dir, stem string, format StemFormat) string {
 type stemSink struct {
 	dir, stem string
 	format    StemFormat
-	pcm       []float32
+	file      *os.File
+	tmpPath   string
+	finalPath string
+	wavBytes  uint64
+	vorbis    *vorbisStream
 	closed    bool
 }
 
@@ -50,29 +55,150 @@ func resolveStemFormat(format StemFormat) StemFormat {
 }
 
 func newStemSink(dir, stem string, format StemFormat) *stemSink {
-	return &stemSink{dir: dir, stem: stem, format: resolveStemFormat(format)}
+	resolved := resolveStemFormat(format)
+	finalPath := StemOutputPath(dir, stem, resolved)
+	return &stemSink{dir: dir, stem: stem, format: resolved, finalPath: finalPath, tmpPath: finalPath + ".tmp"}
 }
+
+func (s *stemSink) open() error {
+	if s.file != nil {
+		return nil
+	}
+	if err := os.MkdirAll(s.dir, 0o755); err != nil {
+		return err
+	}
+	f, err := os.OpenFile(s.tmpPath, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o644)
+	if err != nil {
+		return err
+	}
+	s.file = f
+	if s.format == StemFormatOGG && VorbisAvailable() {
+		s.vorbis, err = newVorbisStream(f, SampleRate, Channels)
+		if err != nil {
+			_ = f.Close()
+			_ = os.Remove(s.tmpPath)
+			s.file = nil
+			return err
+		}
+		return nil
+	}
+	return writeWAVHeader(f, 0, SampleRate, Channels)
+}
+
 func (s *stemSink) Write(p []float32) error {
 	if s.closed {
 		return errors.New("stem writer closed")
 	}
-	s.pcm = append(s.pcm, p...)
+	if len(p) == 0 {
+		return nil
+	}
+	if len(p)%Channels != 0 {
+		return errors.New("stem PCM is not frame-aligned")
+	}
+	if err := s.open(); err != nil {
+		return err
+	}
+	if s.vorbis != nil {
+		return s.vorbis.Write(p)
+	}
+	buf := make([]byte, 2*8192)
+	pos := 0
+	for _, v := range p {
+		binary.LittleEndian.PutUint16(buf[pos:pos+2], uint16(clamp16(v)))
+		pos += 2
+		if pos == len(buf) {
+			if _, err := s.file.Write(buf); err != nil {
+				return err
+			}
+			pos = 0
+		}
+	}
+	if pos > 0 {
+		if _, err := s.file.Write(buf[:pos]); err != nil {
+			return err
+		}
+	}
+	s.wavBytes += uint64(len(p) * 2)
 	return nil
 }
+
 func (s *stemSink) Close() error {
 	if s.closed {
 		return nil
 	}
 	s.closed = true
-	if err := os.MkdirAll(s.dir, 0o755); err != nil {
+	if err := s.open(); err != nil {
 		return err
 	}
-	if s.format == StemFormatOGG && VorbisAvailable() {
-		return writeVorbisFile(StemOutputPath(s.dir, s.stem, s.format), s.pcm, SampleRate, Channels)
+	var err error
+	if s.vorbis != nil {
+		err = s.vorbis.Close()
+		s.vorbis = nil
+	} else {
+		if _, err = s.file.Seek(0, io.SeekStart); err == nil {
+			err = writeWAVHeader(s.file, uint32(s.wavBytes), SampleRate, Channels)
+		}
 	}
-	return WriteWAV(StemOutputPath(s.dir, s.stem, s.format), s.pcm, SampleRate, Channels)
+	syncErr := error(nil)
+	closeErr := error(nil)
+	if err == nil {
+		syncErr = s.file.Sync()
+	}
+	closeErr = s.file.Close()
+	s.file = nil
+	if err == nil {
+		err = firstErr(syncErr, closeErr)
+	}
+	if err != nil {
+		_ = os.Remove(s.tmpPath)
+		return err
+	}
+	if err = os.Rename(s.tmpPath, s.finalPath); err != nil {
+		_ = os.Remove(s.tmpPath)
+		return err
+	}
+	return nil
 }
-func (s *stemSink) Discard() { s.closed = true; s.pcm = nil }
+func (s *stemSink) Discard() {
+	s.closed = true
+	if s.vorbis != nil {
+		s.vorbis.Discard()
+		s.vorbis = nil
+	}
+	if s.file != nil {
+		_ = s.file.Close()
+		s.file = nil
+	}
+	_ = os.Remove(s.tmpPath)
+}
+
+func firstErr(errs ...error) error {
+	for _, err := range errs {
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func writeWAVHeader(w io.Writer, dataBytes uint32, sampleRate, channels int) error {
+	hdr := make([]byte, 44)
+	copy(hdr[0:4], "RIFF")
+	binary.LittleEndian.PutUint32(hdr[4:8], 36+dataBytes)
+	copy(hdr[8:12], "WAVE")
+	copy(hdr[12:16], "fmt ")
+	binary.LittleEndian.PutUint32(hdr[16:20], 16)
+	binary.LittleEndian.PutUint16(hdr[20:22], 1)
+	binary.LittleEndian.PutUint16(hdr[22:24], uint16(channels))
+	binary.LittleEndian.PutUint32(hdr[24:28], uint32(sampleRate))
+	binary.LittleEndian.PutUint32(hdr[28:32], uint32(sampleRate*channels*2))
+	binary.LittleEndian.PutUint16(hdr[32:34], uint16(channels*2))
+	binary.LittleEndian.PutUint16(hdr[34:36], 16)
+	copy(hdr[36:40], "data")
+	binary.LittleEndian.PutUint32(hdr[40:44], dataBytes)
+	_, err := w.Write(hdr)
+	return err
+}
 
 func clamp16(x float32) int16 {
 	if x > 1 {
@@ -102,20 +228,7 @@ func WriteWAV(path string, pcm []float32, sampleRate, channels int) error {
 		}
 	}()
 	dataBytes := uint32(len(pcm) * 2)
-	hdr := make([]byte, 44)
-	copy(hdr[0:4], "RIFF")
-	binary.LittleEndian.PutUint32(hdr[4:8], 36+dataBytes)
-	copy(hdr[8:12], "WAVEfmt ")
-	binary.LittleEndian.PutUint32(hdr[16:20], 16)
-	binary.LittleEndian.PutUint16(hdr[20:22], 1)
-	binary.LittleEndian.PutUint16(hdr[22:24], uint16(channels))
-	binary.LittleEndian.PutUint32(hdr[24:28], uint32(sampleRate))
-	binary.LittleEndian.PutUint32(hdr[28:32], uint32(sampleRate*channels*2))
-	binary.LittleEndian.PutUint16(hdr[32:34], uint16(channels*2))
-	binary.LittleEndian.PutUint16(hdr[34:36], 16)
-	copy(hdr[36:40], "data")
-	binary.LittleEndian.PutUint32(hdr[40:44], dataBytes)
-	if _, err = f.Write(hdr); err != nil {
+	if err = writeWAVHeader(f, dataBytes, sampleRate, channels); err != nil {
 		return err
 	}
 	buf := make([]byte, 2*8192)
@@ -215,6 +328,143 @@ type oggPage struct {
 	body      *byte
 	bodyLen   int64
 }
+
+type vorbisStream struct {
+	a        *vorbisABI
+	file     *os.File
+	info     uintptr
+	vd       uintptr
+	vb       uintptr
+	osptr    uintptr
+	comments []byte
+	channels int
+	cleaned  bool
+}
+
+func (v *vorbisStream) call(h uintptr, n string, args ...uintptr) uintptr {
+	r, _, _ := purego.SyscallN(sym(h, n), args...)
+	return r
+}
+
+func (v *vorbisStream) writePage(pg *oggPage) error {
+	h := unsafe.Slice(pg.header, pg.headerLen)
+	b := unsafe.Slice(pg.body, pg.bodyLen)
+	if _, err := v.file.Write(h); err != nil {
+		return err
+	}
+	_, err := v.file.Write(b)
+	return err
+}
+
+func (v *vorbisStream) packetIn(p *oggPacket) {
+	v.call(v.a.ogg, "ogg_stream_packetin", v.osptr, uintptr(unsafe.Pointer(p)))
+}
+
+func (v *vorbisStream) flushBlocks() error {
+	var page oggPage
+	for v.call(v.a.vorb, "vorbis_analysis_blockout", v.vd, v.vb) == 1 {
+		v.call(v.a.vorb, "vorbis_analysis", v.vb, v.vd)
+		v.call(v.a.vorb, "vorbis_bitrate_addblock", v.vb)
+		var op oggPacket
+		for v.call(v.a.vorb, "vorbis_bitrate_flushpacket", v.vd, uintptr(unsafe.Pointer(&op))) != 0 {
+			v.packetIn(&op)
+			for v.call(v.a.ogg, "ogg_stream_pageout", v.osptr, uintptr(unsafe.Pointer(&page))) != 0 {
+				if err := v.writePage(&page); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	return nil
+}
+
+func newVorbisStream(f *os.File, rate, channels int) (*vorbisStream, error) {
+	a := newVorbisABI()
+	if a == nil {
+		return nil, errors.New("vorbis encoder is unavailable")
+	}
+	v := &vorbisStream{a: a, file: f, channels: channels, comments: make([]byte, 2048)}
+	v.info = a.ptr(a.info)
+	v.vd = a.ptr(a.state)
+	v.vb = a.ptr(a.block)
+	v.osptr = a.ptr(a.stream)
+	v.call(a.vorb, "vorbis_info_init", v.info)
+	if int32(v.call(a.venc, "vorbis_encode_init", v.info, uintptr(channels), uintptr(rate), 0, uintptr(160000), 0)) != 0 {
+		return nil, errors.New("vorbis_encode_init failed")
+	}
+	if int32(v.call(a.vorb, "vorbis_analysis_init", v.vd, v.info)) != 0 {
+		return nil, errors.New("vorbis_analysis_init failed")
+	}
+	v.call(a.vorb, "vorbis_block_init", v.vd, v.vb)
+	serial := uint32(rand.New(rand.NewSource(time.Now().UnixNano())).Int31())
+	if int32(v.call(a.ogg, "ogg_stream_init", v.osptr, uintptr(serial))) != 0 {
+		return nil, errors.New("ogg_stream_init failed")
+	}
+	v.call(a.vorb, "vorbis_comment_init", uintptr(unsafe.Pointer(&v.comments[0])))
+	var hdr, hcomm, hcode oggPacket
+	v.call(a.vorb, "vorbis_analysis_headerout", v.vd, uintptr(unsafe.Pointer(&v.comments[0])), uintptr(unsafe.Pointer(&hdr)), uintptr(unsafe.Pointer(&hcomm)), uintptr(unsafe.Pointer(&hcode)))
+	v.packetIn(&hdr)
+	v.packetIn(&hcomm)
+	v.packetIn(&hcode)
+	var page oggPage
+	for v.call(a.ogg, "ogg_stream_flush", v.osptr, uintptr(unsafe.Pointer(&page))) != 0 {
+		if err := v.writePage(&page); err != nil {
+			v.Discard()
+			return nil, err
+		}
+	}
+	return v, nil
+}
+
+func (v *vorbisStream) Write(pcm []float32) error {
+	frames := len(pcm) / v.channels
+	for pos := 0; pos < frames; {
+		n := min(1024, frames-pos)
+		arrptr := v.call(v.a.vorb, "vorbis_analysis_buffer", v.vd, uintptr(n))
+		chans := unsafe.Slice((**float32)(ptrFromUintptr(arrptr)), v.channels)
+		for ch := 0; ch < v.channels; ch++ {
+			dst := unsafe.Slice(chans[ch], n)
+			for i := 0; i < n; i++ {
+				dst[i] = pcm[(pos+i)*v.channels+ch]
+			}
+		}
+		v.call(v.a.vorb, "vorbis_analysis_wrote", v.vd, uintptr(n))
+		if err := v.flushBlocks(); err != nil {
+			return err
+		}
+		pos += n
+	}
+	return nil
+}
+
+func (v *vorbisStream) cleanup() {
+	if v.cleaned {
+		return
+	}
+	v.cleaned = true
+	v.call(v.a.ogg, "ogg_stream_clear", v.osptr)
+	v.call(v.a.vorb, "vorbis_comment_clear", uintptr(unsafe.Pointer(&v.comments[0])))
+	v.call(v.a.vorb, "vorbis_block_clear", v.vb)
+	v.call(v.a.vorb, "vorbis_dsp_clear", v.vd)
+	v.call(v.a.vorb, "vorbis_info_clear", v.info)
+}
+
+func (v *vorbisStream) Close() error {
+	defer v.cleanup()
+	v.call(v.a.vorb, "vorbis_analysis_wrote", v.vd, 0)
+	if err := v.flushBlocks(); err != nil {
+		return err
+	}
+	var page oggPage
+	for v.call(v.a.ogg, "ogg_stream_flush", v.osptr, uintptr(unsafe.Pointer(&page))) != 0 {
+		if err := v.writePage(&page); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (v *vorbisStream) Discard() { v.cleanup() }
 
 func writeVorbisFile(path string, pcm []float32, rate, channels int) error {
 	a := newVorbisABI()

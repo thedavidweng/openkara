@@ -214,26 +214,11 @@ func queueSongs(store *uistate.AppStore, ids []string, next bool) {
 	if len(ids) == 0 {
 		return
 	}
-	byID := make(map[string]model.Song, len(store.Songs.Peek()))
-	for _, song := range store.Songs.Peek() {
-		byID[song.Hash] = song
-	}
-	items := make([]model.QueueItem, 0, len(ids))
-	for i, id := range ids {
-		item := model.QueueItem{ID: fmt.Sprintf("local-%s-%d", id, i), SongID: id}
-		if song, ok := byID[id]; ok {
-			item.Title = song.Title
-			item.Artist = song.Artist
-		}
-		items = append(items, item)
-	}
-	queue := append([]model.QueueItem(nil), store.Queue.Peek()...)
 	if next {
-		queue = append(items, queue...)
-	} else {
-		queue = append(queue, items...)
+		store.PlayNextSongs(ids, "")
+		return
 	}
-	store.Queue.Set(queue)
+	store.EnqueueSongs(ids, "")
 }
 
 func deleteSongs(store *uistate.AppStore, ids []string) {
@@ -250,9 +235,19 @@ func deleteSongs(store *uistate.AppStore, ids []string) {
 			store.CloseDialog()
 			store.Run("Delete songs", func(ctx context.Context) error {
 				_, err := store.Services.Library.DeleteSongs(ctx, ids)
-				if err == nil {
-					store.RefreshLibrary()
+				if err != nil {
+					return err
 				}
+				if store.Services.Audio != nil {
+					err = store.Services.Audio.InvalidateDeletedSongs(ctx, ids)
+				}
+				if err == nil && store.Services.CDG != nil {
+					err = store.Services.CDG.InvalidateDeletedSongs(ctx, ids)
+				}
+				if err == nil && store.Services.Lyrics != nil {
+					err = store.Services.Lyrics.InvalidateDeletedSongs(ctx, ids)
+				}
+				store.RefreshLibrary()
 				return err
 			})
 		},

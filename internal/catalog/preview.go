@@ -70,10 +70,8 @@ func (s *Service) Preview(ctx context.Context, sourceID, remoteTrackID string) (
 	} else if track.DurationMS != nil {
 		preview.DurationMs = int64(*track.DurationMS)
 	}
-	s.mu.Lock()
-	if identity, ok := s.identities[key(sourceID, remoteTrackID)]; ok {
-		preview.LibrarySongID = identity.SongID
+	if songID, ok := s.lookupImportedSongID(ctx, sourceID, remoteTrackID); ok {
+		preview.LibrarySongID = songID
 	}
-	s.mu.Unlock()
 	return preview, nil
 }

@@ -62,11 +62,11 @@ func (d *DB) UpsertSong(ctx context.Context, s *model.Song) error {
 
 const songColumns = `hash, file_path, cdg_path, media_g_container, instrumental, language,
 	audio_source_kind, title, artist, album, duration_ms, cover_art, imported_at,
-	original_ext, artwork_thumb_path`
+	original_ext, artwork_thumb_path, artwork_preview_path`
 
 func scanSong(sc interface{ Scan(...any) error }, withBlob bool) (model.Song, error) {
 	var s model.Song
-	var fp, cdg, mgc, lang, title, artist, album, ext, thumb sql.NullString
+	var fp, cdg, mgc, lang, title, artist, album, ext, thumb, preview sql.NullString
 	var kind string
 	var instrumental bool
 	var duration sql.NullInt64
@@ -75,9 +75,9 @@ func scanSong(sc interface{ Scan(...any) error }, withBlob bool) (model.Song, er
 	var has bool
 	var err error
 	if withBlob {
-		err = sc.Scan(&s.Hash, &fp, &cdg, &mgc, &instrumental, &lang, &kind, &title, &artist, &album, &duration, &blob, &imported, &ext, &thumb)
+		err = sc.Scan(&s.Hash, &fp, &cdg, &mgc, &instrumental, &lang, &kind, &title, &artist, &album, &duration, &blob, &imported, &ext, &thumb, &preview)
 	} else {
-		err = sc.Scan(&s.Hash, &fp, &cdg, &mgc, &instrumental, &lang, &kind, &title, &artist, &album, &duration, &has, &imported, &ext, &thumb)
+		err = sc.Scan(&s.Hash, &fp, &cdg, &mgc, &instrumental, &lang, &kind, &title, &artist, &album, &duration, &has, &imported, &ext, &thumb, &preview)
 	}
 	if err != nil {
 		return s, err
@@ -89,6 +89,9 @@ func scanSong(sc interface{ Scan(...any) error }, withBlob bool) (model.Song, er
 		s.DurationMS = duration.Int64
 	}
 	s.ImportedAt, s.OriginalExt, s.ArtworkThumbPath = imported, ps(ext), ps(thumb)
+	if preview.Valid {
+		s.ArtworkPreviewPath = preview.String
+	}
 	if withBlob {
 		s.CoverArt = blob
 		s.HasCoverArt = blob != nil
@@ -118,7 +121,7 @@ func (d *DB) querySongs(ctx context.Context, query string, withBlob bool, args .
 func (d *DB) ListSongs(ctx context.Context) ([]model.Song, error) {
 	return d.querySongs(ctx, `SELECT hash, file_path, cdg_path, media_g_container, instrumental,
 	language, audio_source_kind, title, artist, album, duration_ms,
-	CASE WHEN cover_art IS NOT NULL THEN 1 ELSE 0 END, imported_at, original_ext, artwork_thumb_path
+	CASE WHEN cover_art IS NOT NULL THEN 1 ELSE 0 END, imported_at, original_ext, artwork_thumb_path, artwork_preview_path
 	FROM songs ORDER BY imported_at DESC, title COLLATE NOCASE ASC, hash ASC`, false)
 }
 
@@ -132,7 +135,7 @@ func FTSQuery(query string) string {
 func (d *DB) SearchSongs(ctx context.Context, query string) ([]model.Song, error) {
 	selectCols := `s.hash, s.file_path, s.cdg_path, s.media_g_container, s.instrumental,
 	s.language, s.audio_source_kind, s.title, s.artist, s.album, s.duration_ms,
-	CASE WHEN s.cover_art IS NOT NULL THEN 1 ELSE 0 END, s.imported_at, s.original_ext, s.artwork_thumb_path`
+	CASE WHEN s.cover_art IS NOT NULL THEN 1 ELSE 0 END, s.imported_at, s.original_ext, s.artwork_thumb_path, s.artwork_preview_path`
 	if d.ftsAvailable {
 		songs, err := d.querySongs(ctx, `SELECT `+selectCols+` FROM songs s
 		INNER JOIN songs_fts fts ON fts.rowid = s.rowid WHERE songs_fts MATCH ?

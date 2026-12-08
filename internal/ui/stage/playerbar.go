@@ -66,10 +66,11 @@ func loadWaveformForPlayback(store *uistate.AppStore) {
 			return
 		}
 		loadingSong = songID
+		store.Waveform.Set(nil)
 		store.RunValue("Load waveform", func(ctx context.Context) (any, error) {
 			return store.Services.Audio.Waveform(ctx, songID, 180)
 		}, func(value any) {
-			if waveform, ok := value.(model.WaveformData); ok {
+			if waveform, ok := value.(model.WaveformData); ok && len(waveform.Peaks) != 0 {
 				copy := waveform
 				store.Waveform.Set(&copy)
 			}
@@ -83,8 +84,9 @@ func NowPlayingInfo(store *uistate.AppStore) ui.Element {
 	root := ui.Row().Style(style.Width(180), style.MinWidth(112), style.NoShrink(true), style.Align(style.Center), style.Gap(9.75), style.Overflow(style.ClipX)).Label("Now playing")
 	root.Children(func() {
 		ui.DynamicOn(func() string {
+			version := coverCacheVersion.Get()
 			if song := store.CurrentSong.Get(); song != nil {
-				return song.Hash
+				return song.Hash + fmt.Sprint(version)
 			}
 			if id := store.Playback.Get().SongID; id != nil {
 				return *id
@@ -95,7 +97,7 @@ func NowPlayingInfo(store *uistate.AppStore) ui.Element {
 				ui.Text("OpenKara").Style(style.FontSize(12), style.FontWeight(style.Medium), style.TextColor(theme.TextDim), style.MaxLines(1))
 				return
 			}
-			if bitmap := coverBitmap(store.CurrentSong.Peek()); bitmap != nil {
+			if bitmap := coverBitmap(store, store.CurrentSong.Peek(), model.CoverArtThumb); bitmap != nil {
 				frame := ui.Box().Style(
 					style.Width(39), style.Height(39), style.NoShrink(true), style.Radius(10), style.Overflow(style.Clip),
 					style.BorderWidth(1), style.BorderColor(theme.Border.Alpha(0.82)), style.Background(theme.SurfaceMuted),

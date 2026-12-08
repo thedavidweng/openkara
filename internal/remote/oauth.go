@@ -49,6 +49,8 @@ type webdavSecret struct {
 	Password string `json:"password"`
 }
 
+const dropboxRemoteLibraryScope = "files.metadata.read files.content.read files.content.write"
+
 func randomToken(bytesLen int) (string, error) {
 	buf := make([]byte, bytesLen)
 	if _, err := rand.Read(buf); err != nil {
@@ -460,6 +462,7 @@ func startLoopbackOAuthSession(ctx context.Context, provider model.RemoteProvide
 	}
 	if provider == model.RemoteProviderDropbox {
 		query.Set("token_access_type", "offline")
+		query.Set("scope", dropboxRemoteLibraryScope)
 	}
 	for key, values := range extraAuth {
 		for _, value := range values {

@@ -66,6 +66,9 @@ func fetchOnlineTimed(ctx context.Context, query LookupQuery, track TrackFetcher
 		} else if lyrics != nil {
 			raw := strings.TrimSpace(lyrics.LRC)
 			source := model.LyricsSourceLRCAPI
+			if raw != "" && LooksLikeTTML(raw) {
+				source = model.LyricsSourceLRCAPITTML
+			}
 			if raw == "" && lyrics.LRCTTML != nil {
 				raw = strings.TrimSpace(*lyrics.LRCTTML)
 				source = model.LyricsSourceLRCAPITTML

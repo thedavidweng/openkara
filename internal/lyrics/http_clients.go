@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -14,6 +15,7 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/google/uuid"
 	"golang.org/x/text/unicode/norm"
 )
 
@@ -28,12 +30,19 @@ type HTTPDoer interface {
 	Do(*http.Request) (*http.Response, error)
 }
 
+const openKaraVersion = "0.23.0"
+const lyricsUserAgent = "OpenKara/" + openKaraVersion
+
 func httpClient(client HTTPDoer) HTTPDoer {
 	if client != nil {
 		return client
 	}
-	return &http.Client{Timeout: 6 * time.Second}
+	transport := http.DefaultTransport.(*http.Transport).Clone()
+	transport.DialContext = (&net.Dialer{Timeout: 3 * time.Second}).DialContext
+	return &http.Client{Transport: transport, Timeout: 6 * time.Second}
 }
+
+func lyricsRequestID() string { return uuid.NewString() }
 
 func getJSON(ctx context.Context, client HTTPDoer, rawURL string, query url.Values, out any) (int, error) {
 	if len(query) > 0 {
@@ -47,7 +56,8 @@ func getJSON(ctx context.Context, client HTTPDoer, rawURL string, query url.Valu
 	if err != nil {
 		return 0, err
 	}
-	request.Header.Set("User-Agent", "OpenKara/0.18.1")
+	request.Header.Set("User-Agent", lyricsUserAgent)
+	request.Header.Set("x-request-id", lyricsRequestID())
 	response, err := httpClient(client).Do(request)
 	if err != nil {
 		return 0, err

@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/thedavidweng/openkara/internal/events"
 	"github.com/thedavidweng/openkara/internal/model"
 )
 
@@ -31,17 +32,31 @@ func (e *Engine) queueSnapshot() []model.QueueItem {
 	return items
 }
 
+func (e *Engine) queueItem(ctx context.Context, songID, singer string) (model.QueueItem, error) {
+	if songID == "" {
+		return model.QueueItem{}, errors.New("audio: queue song id is empty")
+	}
+	song, err := e.resolveSong(ctx, songID)
+	if err != nil {
+		return model.QueueItem{}, err
+	}
+	return model.QueueItem{SongID: songID, Singer: queueSinger(singer), Title: song.Title, Artist: song.Artist}, nil
+}
+
 func (e *Engine) Enqueue(ctx context.Context, songIDs []string, singer string) ([]model.QueueItem, error) {
 	if err := queueContextReady(ctx); err != nil {
 		return nil, err
 	}
+	items := make([]model.QueueItem, 0, len(songIDs))
 	for _, songID := range songIDs {
-		if songID == "" {
-			return nil, errors.New("audio: queue song id is empty")
+		item, err := e.queueItem(ctx, songID, singer)
+		if err != nil {
+			return nil, err
 		}
+		items = append(items, item)
 	}
-	for _, songID := range songIDs {
-		e.QueueCoordinator.Add(model.QueueItem{SongID: songID, Singer: queueSinger(singer)})
+	for _, item := range items {
+		e.QueueCoordinator.Add(item)
 	}
 	return e.queueSnapshot(), nil
 }
@@ -50,13 +65,16 @@ func (e *Engine) PlayNext(ctx context.Context, songIDs []string, singer string) 
 	if err := queueContextReady(ctx); err != nil {
 		return nil, err
 	}
+	items := make([]model.QueueItem, 0, len(songIDs))
 	for _, songID := range songIDs {
-		if songID == "" {
-			return nil, errors.New("audio: queue song id is empty")
+		item, err := e.queueItem(ctx, songID, singer)
+		if err != nil {
+			return nil, err
 		}
+		items = append(items, item)
 	}
-	for i := len(songIDs) - 1; i >= 0; i-- {
-		e.QueueCoordinator.PlayNext(model.QueueItem{SongID: songIDs[i], Singer: queueSinger(singer)})
+	for i := len(items) - 1; i >= 0; i-- {
+		e.QueueCoordinator.PlayNext(items[i])
 	}
 	return e.queueSnapshot(), nil
 }
@@ -109,6 +127,13 @@ func (e *Engine) AssignSinger(ctx context.Context, entryID string, singer string
 	return nil
 }
 
+func (e *Engine) nextStreamRequestID() uint64 {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.streamRequestSeq++
+	return e.streamRequestSeq
+}
+
 func (e *Engine) PlayStream(ctx context.Context, preview model.StreamingPreview) error {
 	if preview.StreamURL == "" {
 		return errors.New("audio: streaming preview has no stream URL")
@@ -116,11 +141,27 @@ func (e *Engine) PlayStream(ctx context.Context, preview model.StreamingPreview)
 	if preview.ExpiresAtMs > 0 && time.Now().UnixMilli() >= preview.ExpiresAtMs {
 		return errors.New("audio: streaming preview URL has expired")
 	}
+	songID := preview.LibrarySongID
+	if songID == "" {
+		songID = "stream:" + preview.SourceID + ":" + preview.RemoteTrackID
+	}
+	requestID := e.nextStreamRequestID()
 	headers := http.Header{}
 	for key, value := range preview.Headers {
 		headers.Set(key, value)
 	}
-	reader, err := NewHTTPRangeReader(ctx, preview.StreamURL, HTTPRangeOptions{Client: http.DefaultClient, Headers: headers})
+	options := HTTPRangeOptions{Client: http.DefaultClient, Headers: headers}
+	if e.bus != nil {
+		bus := e.bus
+		options.OnReconnecting = func(attempt, maxAttempts int, reason string) {
+			events.Publish(bus, events.RemotePlaybackReconnect, model.RemotePlaybackReconnectEvent{SongID: songID, RequestID: requestID, Attempt: attempt, MaxAttempts: maxAttempts, Reason: reason})
+		}
+		options.OnFailed = func(reason string) {
+			events.Publish(bus, events.RemotePlaybackFailed, model.RemotePlaybackFailedEvent{SongID: songID, RequestID: requestID, Reason: reason})
+			events.Publish(bus, events.PlaybackError, model.PlaybackErrorEvent{SongID: songID, Error: &model.CommandError{Code: model.ErrNetworkUnavailable, Message: "remote playback failed: " + reason, Retryable: true, Fallback: model.FallbackRetry}})
+		}
+	}
+	reader, err := NewHTTPRangeReader(ctx, preview.StreamURL, options)
 	if err != nil {
 		return err
 	}
@@ -129,10 +170,6 @@ func (e *Engine) PlayStream(ctx context.Context, preview model.StreamingPreview)
 		return fmt.Errorf("decode streaming preview: %w", err)
 	}
 	pcm = pcm.Stereo()
-	songID := preview.LibrarySongID
-	if songID == "" {
-		songID = "stream:" + preview.SourceID + ":" + preview.RemoteTrackID
-	}
 	title, artist, album := preview.Title, preview.Artist, preview.Album
 	song := model.Song{Hash: songID, FilePath: &preview.StreamURL, Title: &title, Artist: &artist, Album: &album, DurationMS: preview.DurationMs}
 	media := &loadedMedia{song: song, original: pcm, stemTracks: []StemTrack{{Role: StemRoleOriginal, Label: "Original", PCM: pcm, Volume: 1}}}

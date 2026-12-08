@@ -1,6 +1,8 @@
 package audio
 
 import (
+	"archive/zip"
+	"bytes"
 	"context"
 	"encoding/binary"
 	"math"
@@ -8,6 +10,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -48,7 +51,65 @@ func writeTestWAV(t *testing.T, path string, pcm PCM) {
 }
 
 func testSong(id, path string) model.Song {
-	return model.Song{Hash: id, FilePath: &path}
+	return model.Song{Hash: id, FilePath: &path, AudioSourceKind: model.AudioSourceOriginal}
+}
+
+func writeMediaGZip(t *testing.T, zipPath, audioPath string) {
+	t.Helper()
+	audioBytes, err := os.ReadFile(audioPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := os.Create(zipPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	zw := zip.NewWriter(out)
+	writeMember := func(name string, data []byte) {
+		writer, err := zw.Create(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := writer.Write(data); err != nil {
+			t.Fatal(err)
+		}
+	}
+	writeMember("nested/song.wav", audioBytes)
+	writeMember("nested/song.cdg", make([]byte, 24))
+	if err := zw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := out.Close(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestEngineLoadsMediaGZipAudioMember(t *testing.T) {
+	dir := t.TempDir()
+	wavPath := filepath.Join(dir, "song.wav")
+	writeTestWAV(t, wavPath, constantPCM(256, 0.2, 0.15))
+	zipPath := filepath.Join(dir, "song.zip")
+	writeMediaGZip(t, zipPath, wavPath)
+	kind := model.MediaGZip
+	resolver := MapSongResolver{"zip-song": {Hash: "zip-song", FilePath: &zipPath, MediaGContainer: &kind}}
+	factory, players := NewHeadlessPlayerFactory()
+	engine := NewEngine(resolver, nil, WithPlayerFactory(factory))
+	defer engine.Close()
+
+	snapshot, err := engine.Load(context.Background(), "zip-song", 0, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if snapshot.DurationMS == nil || *snapshot.DurationMS == 0 {
+		t.Fatalf("zip playback duration missing: %+v", snapshot)
+	}
+	if len(players()) != 1 {
+		t.Fatal("zip playback did not install a player")
+	}
+	written, _ := players()[0].Pump(64)
+	if written == 0 {
+		t.Fatal("zip playback produced no samples")
+	}
 }
 
 func engineFixture(t *testing.T, frames int) (MapSongResolver, PlayerFactory, func() []*HeadlessPlayer) {
@@ -166,6 +227,67 @@ func TestEngineQueueAutoAdvance(t *testing.T) {
 	t.Fatalf("did not auto-advance to song2, snapshot=%+v", snapshot)
 }
 
+func TestEngineQueueServiceOperationsDedupeAndEvents(t *testing.T) {
+	resolver, factory, _ := engineFixture(t, 64)
+	bus := events.NewBus()
+	defer bus.Close()
+	queueEvents := make(chan events.QueueUpdatedEvent, 32)
+	unsubscribe := events.Subscribe(bus, events.QueueUpdated, func(event events.QueueUpdatedEvent) { queueEvents <- event })
+	defer unsubscribe()
+	engine := NewEngine(resolver, bus, WithPlayerFactory(factory))
+	defer engine.Close()
+
+	items, err := engine.Enqueue(context.Background(), []string{"song1", "song2", "song1"}, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(items) != 2 || items[0].SongID != "song1" || items[1].SongID != "song2" {
+		t.Fatalf("enqueue did not dedupe in order: %+v", items)
+	}
+	items, err = engine.PlayNext(context.Background(), []string{"song1"}, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(items) != 2 || items[0].SongID != "song1" || items[1].SongID != "song2" {
+		t.Fatalf("play-next did not move existing song to head: %+v", items)
+	}
+	if err := engine.AssignSinger(context.Background(), items[0].ID, "Singer"); err != nil {
+		t.Fatal(err)
+	}
+	if err := engine.SetQueueOrder(context.Background(), []string{items[1].ID, items[0].ID}); err != nil {
+		t.Fatal(err)
+	}
+	items, _ = engine.QueueCoordinator.Snapshot()
+	if items[0].SongID != "song2" {
+		t.Fatalf("set-order failed: %+v", items)
+	}
+	if err := engine.ReorderQueue(context.Background(), items[0].ID, 1); err != nil {
+		t.Fatal(err)
+	}
+	if err := engine.RemoveFromQueue(context.Background(), items[0].ID); err != nil {
+		t.Fatal(err)
+	}
+	items, _ = engine.QueueCoordinator.Snapshot()
+	if len(items) != 1 || items[0].SongID != "song1" || items[0].Singer == nil || *items[0].Singer != "Singer" {
+		t.Fatalf("remove/singer state wrong: %+v", items)
+	}
+	if err := engine.ClearQueue(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(time.Second)
+	for time.Now().Before(deadline) {
+		select {
+		case event := <-queueEvents:
+			if len(event.Queue) == 0 {
+				return
+			}
+		default:
+			time.Sleep(5 * time.Millisecond)
+		}
+	}
+	t.Fatal("queue-updated events did not reach the cleared state")
+}
+
 func TestEnginePrepareCancelAndEvents(t *testing.T) {
 	resolver, factory, _ := engineFixture(t, 64)
 	bus := events.NewBus()
@@ -195,6 +317,28 @@ func TestEnginePrepareCancelAndEvents(t *testing.T) {
 	snapshot, _ := engine.Snapshot(context.Background())
 	if snapshot.SongID == nil || *snapshot.SongID != "song2" {
 		t.Fatalf("prepared next snapshot=%+v", snapshot)
+	}
+}
+
+func TestEnginePrepareNextFromQueueConsumesEntry(t *testing.T) {
+	resolver, factory, _ := engineFixture(t, 64)
+	engine := NewEngine(resolver, nil, WithPlayerFactory(factory))
+	defer engine.Close()
+	if _, err := engine.Enqueue(context.Background(), []string{"song2"}, ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := engine.Load(context.Background(), "song1", 0, false); err != nil {
+		t.Fatal(err)
+	}
+	if err := engine.PrepareNext(context.Background(), nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := engine.Next(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	queue, _ := engine.QueueCoordinator.Snapshot()
+	if len(queue) != 0 {
+		t.Fatalf("prepared queue entry was not consumed: %+v", queue)
 	}
 }
 
@@ -244,6 +388,262 @@ func TestEngineCrossfadeAutoAdvanceAndMeteringEvent(t *testing.T) {
 		}
 	case <-time.After(time.Second):
 		t.Fatal("metering event not emitted")
+	}
+}
+
+func TestEngineAutomaticPreloadFeedsCrossfadeAndConsumesQueueEntry(t *testing.T) {
+	resolver, factory, players := engineFixture(t, 48000)
+	engine := NewEngine(resolver, nil, WithPlayerFactory(factory))
+	defer engine.Close()
+	if err := engine.SetCrossfade(context.Background(), model.CrossfadeSettings{Enabled: true, DurationMS: 500}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := engine.Enqueue(context.Background(), []string{"song2"}, ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := engine.Load(context.Background(), "song1", 0, true); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(time.Second)
+	for time.Now().Before(deadline) {
+		engine.mu.Lock()
+		ready := engine.prepared != nil && engine.prepared.automatic && engine.prepared.requestSong == "song2"
+		engine.mu.Unlock()
+		if ready {
+			break
+		}
+		time.Sleep(2 * time.Millisecond)
+	}
+	engine.mu.Lock()
+	prepared := engine.prepared
+	engine.mu.Unlock()
+	if prepared == nil || !prepared.automatic || prepared.requestSong != "song2" {
+		t.Fatal("queue head was not preloaded automatically")
+	}
+
+	players()[0].Pump(24000)
+	deadline = time.Now().Add(time.Second)
+	for time.Now().Before(deadline) {
+		snapshot, _ := engine.Snapshot(context.Background())
+		if snapshot.SongID != nil && *snapshot.SongID == "song2" {
+			break
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	snapshot, _ := engine.Snapshot(context.Background())
+	if snapshot.SongID == nil || *snapshot.SongID != "song2" {
+		t.Fatalf("preloaded crossfade did not advance: %+v", snapshot)
+	}
+	queue, _ := engine.QueueCoordinator.Snapshot()
+	if len(queue) != 0 {
+		t.Fatalf("preloaded queue entry was not consumed: %+v", queue)
+	}
+	if len(players()) < 2 {
+		t.Fatal("crossfade did not overlap outgoing and incoming players")
+	}
+}
+
+func TestEnginePreviousKeepsHistoryOnFailureAndRequeuesInterruptedSong(t *testing.T) {
+	resolver, factory, _ := engineFixture(t, 128)
+	engine := NewEngine(resolver, nil, WithPlayerFactory(factory))
+	defer engine.Close()
+	if _, err := engine.Load(context.Background(), "song1", 0, true); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := engine.Enqueue(context.Background(), []string{"song2"}, ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := engine.Next(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	missing := filepath.Join(t.TempDir(), "missing.wav")
+	resolver["song1"] = testSong("song1", missing)
+	if err := engine.Prev(context.Background()); err == nil {
+		t.Fatal("previous unexpectedly succeeded with a missing file")
+	}
+	_, history := engine.QueueCoordinator.Snapshot()
+	if len(history) != 1 || history[0] != "song1" {
+		t.Fatalf("failed previous popped history: %+v", history)
+	}
+	snapshot, _ := engine.Snapshot(context.Background())
+	if snapshot.SongID == nil || *snapshot.SongID != "song2" {
+		t.Fatalf("failed previous replaced current song: %+v", snapshot)
+	}
+
+	goodPath := *resolver["song2"].FilePath
+	resolver["song1"] = testSong("song1", goodPath)
+	if err := engine.Prev(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	snapshot, _ = engine.Snapshot(context.Background())
+	if snapshot.SongID == nil || *snapshot.SongID != "song1" {
+		t.Fatalf("previous did not load song1: %+v", snapshot)
+	}
+	queue, history := engine.QueueCoordinator.Snapshot()
+	if len(history) != 0 {
+		t.Fatalf("successful previous left history: %+v", history)
+	}
+	if len(queue) == 0 || queue[0].SongID != "song2" {
+		t.Fatalf("interrupted song was not requeued at the head: %+v", queue)
+	}
+	if err := engine.Next(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	snapshot, _ = engine.Snapshot(context.Background())
+	if snapshot.SongID == nil || *snapshot.SongID != "song2" {
+		t.Fatalf("next after previous did not return to interrupted song: %+v", snapshot)
+	}
+}
+
+type waveformBlockingResolver struct {
+	base    MapSongResolver
+	count   atomic.Int32
+	started chan struct{}
+	release chan struct{}
+}
+
+func (r *waveformBlockingResolver) ResolveSong(ctx context.Context, songID string) (model.Song, error) {
+	if r.count.Add(1) == 1 {
+		close(r.started)
+		select {
+		case <-ctx.Done():
+			return model.Song{}, ctx.Err()
+		case <-r.release:
+		}
+	}
+	return r.base.ResolveSong(ctx, songID)
+}
+
+func TestEngineWaveformCacheAndSingleflightUseCompositeKeys(t *testing.T) {
+	base, factory, _ := engineFixture(t, 1024)
+	resolver := &waveformBlockingResolver{base: base, started: make(chan struct{}), release: make(chan struct{})}
+	loads := atomic.Int32{}
+	saves := atomic.Int32{}
+	cached := make(map[int]model.WaveformData)
+	engine := NewEngine(resolver, nil, WithPlayerFactory(factory), WithWaveformCache(
+		func(_ context.Context, _ string, buckets int) (model.WaveformData, bool, error) {
+			loads.Add(1)
+			data, ok := cached[buckets]
+			return data, ok, nil
+		},
+		func(_ context.Context, _ string, buckets int, waveform model.WaveformData) error {
+			saves.Add(1)
+			cached[buckets] = waveform
+			return nil
+		},
+	))
+	defer engine.Close()
+
+	const callers = 8
+	results := make(chan error, callers)
+	peaks := make(chan []float32, callers)
+	for i := 0; i < callers; i++ {
+		go func() {
+			data, err := engine.Waveform(context.Background(), "song1", 24)
+			peaks <- data.Peaks
+			results <- err
+		}()
+	}
+	select {
+	case <-resolver.started:
+	case <-time.After(time.Second):
+		t.Fatal("waveform resolver did not start")
+	}
+	time.Sleep(10 * time.Millisecond)
+	close(resolver.release)
+	for i := 0; i < callers; i++ {
+		if err := <-results; err != nil {
+			t.Fatal(err)
+		}
+		if len(<-peaks) != 24 {
+			t.Fatal("waveform returned wrong bucket count")
+		}
+	}
+	if got := resolver.count.Load(); got != 2 {
+		t.Fatalf("singleflight resolved/decode-resolved %d times, want 2", got)
+	}
+	if loads.Load() != 1 || saves.Load() != 1 {
+		t.Fatalf("cache load/save counts = %d/%d, want 1/1", loads.Load(), saves.Load())
+	}
+
+	path := *base["song1"].FilePath
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := engine.Waveform(context.Background(), "song1", 24); err != nil {
+		t.Fatalf("cached composite-key waveform did not hit after source removal: %v", err)
+	}
+	if _, err := engine.Waveform(context.Background(), "song1", 25); err == nil {
+		t.Fatal("different bucket count reused/resampled the cached waveform")
+	}
+}
+
+func TestEngineWaveformRefusesRemoteSongs(t *testing.T) {
+	resolver, factory, _ := engineFixture(t, 64)
+	song := resolver["song1"]
+	song.AudioSourceKind = model.AudioSourceOriginalRemote
+	resolver["remote"] = song
+	engine := NewEngine(resolver, nil, WithPlayerFactory(factory))
+	defer engine.Close()
+	if _, err := engine.Waveform(context.Background(), "remote", 24); err == nil {
+		t.Fatal("remote waveform unexpectedly decoded")
+	}
+}
+
+func TestPCMDownmixesMultichannelToStereo(t *testing.T) {
+	pcm := PCM{SampleRate: 48000, Channels: 6, Samples: []float32{0.1, 0.2, 0.3, 0.9, 0.4, 0.5}}
+	stereo := pcm.Stereo()
+	if stereo.Channels != 2 || len(stereo.Samples) != 2 {
+		t.Fatalf("bad stereo shape %+v", stereo)
+	}
+	gain := float32(0.70710678)
+	wantLeft := 0.1 + 0.3*gain + 0.4*gain
+	wantRight := 0.2 + 0.3*gain + 0.5*gain
+	if math.Abs(float64(stereo.Samples[0]-wantLeft)) > 0.0001 || math.Abs(float64(stereo.Samples[1]-wantRight)) > 0.0001 {
+		t.Fatalf("downmix = %v, want approximately %v/%v", stereo.Samples, wantLeft, wantRight)
+	}
+	lfeOnly := PCM{SampleRate: 48000, Channels: 6, Samples: []float32{0, 0, 0, 1, 0, 0}}.Stereo()
+	if lfeOnly.Samples[0] != 0 || lfeOnly.Samples[1] != 0 {
+		t.Fatalf("LFE leaked into stereo downmix: %v", lfeOnly.Samples)
+	}
+}
+
+func TestEnginePlayStreamPublishesReconnectEvent(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "stream.wav")
+	writeTestWAV(t, path, constantPCM(256, 0.2, 0.15))
+	payload, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var gets atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet && gets.Add(1) == 1 {
+			w.WriteHeader(http.StatusInternalServerError)
+			return
+		}
+		http.ServeContent(w, r, "stream.wav", time.Now(), bytes.NewReader(payload))
+	}))
+	defer server.Close()
+	bus := events.NewBus()
+	defer bus.Close()
+	reconnects := make(chan model.RemotePlaybackReconnectEvent, 4)
+	unsubscribe := events.Subscribe(bus, events.RemotePlaybackReconnect, func(event model.RemotePlaybackReconnectEvent) { reconnects <- event })
+	defer unsubscribe()
+	resolver, factory, _ := engineFixture(t, 64)
+	engine := NewEngine(resolver, bus, WithPlayerFactory(factory))
+	defer engine.Close()
+	err = engine.PlayStream(context.Background(), model.StreamingPreview{StreamURL: server.URL + "/stream.wav", SourceID: "fixture", RemoteTrackID: "track", DurationMs: 1000, ExpiresAtMs: time.Now().Add(time.Minute).UnixMilli()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case event := <-reconnects:
+		if event.Attempt != 1 || event.MaxAttempts != 3 || event.SongID != "stream:fixture:track" {
+			t.Fatalf("unexpected reconnect event %+v", event)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("reconnect event not published")
 	}
 }
 
@@ -352,8 +752,8 @@ func TestEngineAttachDetachStemsSwitchesTimeline(t *testing.T) {
 	if !snapshot.HasStems || snapshot.StemMode == nil || *snapshot.StemMode != model.StemModeTwo {
 		t.Fatalf("stems not attached: %+v", snapshot)
 	}
-	if engine.Mixer().SampleRate() != 44100 {
-		t.Fatalf("mixer did not switch to stem rate: %d", engine.Mixer().SampleRate())
+	if engine.Mixer().SampleRate() != 48000 {
+		t.Fatalf("mixer did not keep the original source rate: %d", engine.Mixer().SampleRate())
 	}
 	snapshot, err = engine.DetachStems(context.Background())
 	if err != nil {
@@ -361,6 +761,82 @@ func TestEngineAttachDetachStemsSwitchesTimeline(t *testing.T) {
 	}
 	if snapshot.HasStems || engine.Mixer().SampleRate() != 48000 {
 		t.Fatalf("detach did not restore original timeline: %+v rate=%d", snapshot, engine.Mixer().SampleRate())
+	}
+}
+
+func writeStemPair(t *testing.T, dir string, frames int, vocalsLevel, accompLevel float32) model.StemPaths {
+	t.Helper()
+	vocalsPath := filepath.Join(dir, "vocals.wav")
+	accompPath := filepath.Join(dir, "accomp.wav")
+	writeTestWAV(t, vocalsPath, constantPCM(frames, vocalsLevel, vocalsLevel))
+	writeTestWAV(t, accompPath, constantPCM(frames, accompLevel, accompLevel))
+	return model.StemPaths{Vocals: &vocalsPath, Accomp: &accompPath}
+}
+
+func TestEngineStemResolverAttachesCachedStemsOnLoad(t *testing.T) {
+	resolver, factory, players := engineFixture(t, 4800)
+	dir := t.TempDir()
+	stems := writeStemPair(t, dir, 4800, 0.4, 0.2)
+	stemResolver := StemResolverFunc(func(_ context.Context, songID string) (model.StemPaths, bool, error) {
+		if songID != "song1" {
+			return model.StemPaths{}, false, nil
+		}
+		return stems, true, nil
+	})
+	engine := NewEngine(resolver, nil, WithPlayerFactory(factory), WithStemResolver(stemResolver))
+	defer engine.Close()
+
+	snapshot, err := engine.Load(context.Background(), "song1", 0, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !snapshot.HasStems || snapshot.StemMode == nil || *snapshot.StemMode != model.StemModeTwo {
+		t.Fatalf("cached stems not attached on load: %+v", snapshot)
+	}
+	players()[0].Pump(512)
+	written := players()[0].Written()
+	if len(written) == 0 {
+		t.Fatal("load-time stem mix produced no samples")
+	}
+	if math.Abs(float64(written[len(written)-2]-0.6)) > 0.03 {
+		t.Fatalf("load-time stem mix wrong, last left sample=%v", written[len(written)-2])
+	}
+}
+
+func TestEngineLiveAttachStemsChangesOutputSamples(t *testing.T) {
+	resolver, factory, players := engineFixture(t, 4800)
+	engine := NewEngine(resolver, nil, WithPlayerFactory(factory))
+	defer engine.Close()
+	if _, err := engine.Load(context.Background(), "song1", 0, true); err != nil {
+		t.Fatal(err)
+	}
+	players()[0].Pump(512)
+	before := players()[0].Written()
+	if len(before) == 0 {
+		t.Fatal("original playback produced no samples")
+	}
+	if math.Abs(float64(before[len(before)-2]-0.2)) > 0.03 {
+		t.Fatalf("original mix before attach wrong, last left sample=%v", before[len(before)-2])
+	}
+
+	stems := writeStemPair(t, t.TempDir(), 4800, 0.4, 0.2)
+	snapshot, err := engine.AttachStems(context.Background(), "song1", stems)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !snapshot.HasStems {
+		t.Fatalf("stems not attached: %+v", snapshot)
+	}
+	players()[0].Pump(512)
+	written := players()[0].Written()
+	if len(written) == 0 {
+		t.Fatal("live stem mix produced no samples")
+	}
+	if math.Abs(float64(written[len(written)-2]-0.6)) > 0.03 {
+		t.Fatalf("live stem mix wrong, last left sample=%v", written[len(written)-2])
+	}
+	if snapshot.PositionMS == 0 {
+		t.Fatal("live stem attach reset playback position to zero")
 	}
 }
 

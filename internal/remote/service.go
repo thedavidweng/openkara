@@ -48,7 +48,16 @@ type Service struct {
 	authSessions map[string]*authSession
 
 	syncMu sync.Mutex
-	closed bool
+
+	triggerMu      sync.Mutex
+	syncRequests   chan struct{}
+	syncTimer      *time.Timer
+	syncStop       chan struct{}
+	syncStopOnce   sync.Once
+	syncWorkerDone chan struct{}
+	syncDebounce   time.Duration
+	libraryUnsub   func()
+	closed         bool
 }
 
 type ServiceOption func(*Service)
@@ -123,17 +132,90 @@ func NewService(appDataDir string, configManager *config.Manager, bus *events.Bu
 		_ = control.Close()
 		return nil, err
 	}
+	service.syncRequests = make(chan struct{}, 1)
+	service.syncStop = make(chan struct{})
+	service.syncWorkerDone = make(chan struct{})
+	service.syncDebounce = 150 * time.Millisecond
+	go service.backgroundSyncWorker()
+	service.libraryUnsub = events.Subscribe(service.bus, events.LibraryUpdated, func(events.LibraryUpdatedEvent) {
+		service.TriggerSync()
+	})
 	return service, nil
 }
 
+// TriggerSync schedules one serialized background synchronization. Repeated
+// mutations inside the debounce window coalesce into a single sync; mutations
+// that arrive while a sync is running queue exactly one follow-up pass.
+func (s *Service) TriggerSync() {
+	s.triggerMu.Lock()
+	defer s.triggerMu.Unlock()
+	if s.closed || s.syncRequests == nil {
+		return
+	}
+	if s.syncTimer != nil {
+		s.syncTimer.Stop()
+	}
+	s.syncTimer = time.AfterFunc(s.syncDebounce, func() {
+		select {
+		case s.syncRequests <- struct{}{}:
+		default:
+		case <-s.syncStop:
+		}
+	})
+}
+
+func (s *Service) backgroundSyncWorker() {
+	defer close(s.syncWorkerDone)
+	backoff := 500 * time.Millisecond
+	for {
+		select {
+		case <-s.syncStop:
+			return
+		case <-s.syncRequests:
+		}
+		err := s.Sync(context.Background())
+		if err == nil {
+			backoff = 500 * time.Millisecond
+			continue
+		}
+		if errors.Is(err, context.Canceled) {
+			continue
+		}
+		timer := time.NewTimer(backoff)
+		select {
+		case <-s.syncStop:
+			timer.Stop()
+			return
+		case <-timer.C:
+		}
+		if backoff < 8*time.Second {
+			backoff *= 2
+		}
+		// The failed attempt is retried even if no new mutation arrived.
+		select {
+		case s.syncRequests <- struct{}{}:
+		default:
+		}
+	}
+}
+
 func (s *Service) Close() error {
+	s.triggerMu.Lock()
+	s.closed = true
+	s.triggerMu.Unlock()
+	if s.libraryUnsub != nil {
+		s.libraryUnsub()
+	}
+	if s.syncStop != nil {
+		s.syncStopOnce.Do(func() { close(s.syncStop) })
+		<-s.syncWorkerDone
+	}
 	s.authMu.Lock()
 	for _, session := range s.authSessions {
 		session.close()
 	}
 	s.authSessions = make(map[string]*authSession)
 	s.authMu.Unlock()
-	s.closed = true
 	return s.control.Close()
 }
 
@@ -851,12 +933,10 @@ func (s *Service) providerFor(ctx context.Context, library model.RegisteredLibra
 		if err != nil && credentialKey != library.ID {
 			secret, err = loadWebDAVSecret(s.creds, library.ID)
 		}
-		username, password := "", ""
-		if err == nil {
-			username, password = secret.Username, secret.Password
-		} else if library.ConnectionConfig != nil {
-			username, password = library.ConnectionConfig.OAuthClientID, webdavConfigPassword(*library.ConnectionConfig)
+		if err != nil {
+			return nil, err
 		}
+		username, password := secret.Username, secret.Password
 		root := library.RemoteRootLocator
 		if root == "" && library.ConnectionConfig != nil {
 			root = library.ConnectionConfig.ServerURL
@@ -1419,6 +1499,13 @@ func (s *Service) Sync(ctx context.Context) error {
 	if !ok {
 		return nil
 	}
+	workingRoot, _, err := workingRootForLibrary(library)
+	if err != nil {
+		return err
+	}
+	if err := initializeRemoteLibraryRoot(workingRoot); err != nil {
+		return err
+	}
 	if err := s.ensureRepositoryState(ctx, library); err != nil {
 		return err
 	}
@@ -1670,16 +1757,30 @@ func (s *Service) IsPinned(ctx context.Context, songHash string) bool {
 	if !ok || songHash == "" {
 		return false
 	}
-	songs, _, err := s.control.ListCachePins(ctx, library.ID)
+	_, database, err := workingRootForLibrary(library)
 	if err != nil {
 		return false
 	}
-	for _, song := range songs {
-		if song == songHash {
-			return true
+	required, err := referencedAssetPaths(database, []string{songHash})
+	if err != nil || len(required) == 0 {
+		return false
+	}
+	songs, paths, err := s.control.ListCachePins(ctx, library.ID)
+	if err != nil {
+		return false
+	}
+	pinned := make(map[string]bool)
+	for i, song := range songs {
+		if song == songHash && i < len(paths) {
+			pinned[paths[i]] = true
 		}
 	}
-	return false
+	for _, path := range required {
+		if !pinned[path] {
+			return false
+		}
+	}
+	return true
 }
 
 func (s *Service) CacheStats(ctx context.Context) (model.RemoteCacheStats, error) {
@@ -1721,12 +1822,33 @@ func (s *Service) PinSong(ctx context.Context, songID string) error {
 	if err != nil {
 		return err
 	}
+	if len(paths) == 0 {
+		return fmt.Errorf("song %q has no remote assets", songID)
+	}
+	pinnedSongs, pinnedPaths, _ := s.control.ListCachePins(ctx, library.ID)
+	preexisting := make(map[string]bool)
+	for i, song := range pinnedSongs {
+		if song == songID && i < len(pinnedPaths) {
+			preexisting[pinnedPaths[i]] = true
+		}
+	}
+	completed := make([]string, 0, len(paths))
+	unpinPartial := func() {
+		for _, path := range completed {
+			_ = s.cache.Unpin(context.Background(), library.ID, songID, path)
+		}
+	}
 	for _, path := range paths {
 		if err := s.cache.Pin(ctx, library.ID, songID, path); err != nil {
+			unpinPartial()
 			return err
+		}
+		if !preexisting[path] {
+			completed = append(completed, path)
 		}
 		meta, err := statRemoteObject(ctx, provider, path)
 		if err != nil {
+			unpinPartial()
 			return err
 		}
 		for offset := uint64(0); offset < meta.Size; {
@@ -1735,6 +1857,7 @@ func (s *Service) PinSong(ctx context.Context, songID string) error {
 				length = meta.Size - offset
 			}
 			if _, err := s.cache.Read(ctx, provider, library.ID, path, meta.Revision, meta.Size, offset, length); err != nil {
+				unpinPartial()
 				return err
 			}
 			offset += length

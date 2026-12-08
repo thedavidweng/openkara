@@ -26,6 +26,18 @@ type SongResolver interface {
 	ResolveSong(ctx context.Context, songID string) (model.Song, error)
 }
 
+// RemoteRangeResolver opens the authoritative remote object for a song. The
+// returned reader stays owned by playback decode and is closed after decode.
+type RemoteRangeResolver interface {
+	OpenRangeReader(ctx context.Context, songID string) (io.ReadSeekCloser, int64, error)
+}
+
+type RemoteRangeResolverFunc func(ctx context.Context, songID string) (io.ReadSeekCloser, int64, error)
+
+func (f RemoteRangeResolverFunc) OpenRangeReader(ctx context.Context, songID string) (io.ReadSeekCloser, int64, error) {
+	return f(ctx, songID)
+}
+
 type SongResolverFunc func(ctx context.Context, songID string) (model.Song, error)
 
 func (f SongResolverFunc) ResolveSong(ctx context.Context, songID string) (model.Song, error) {
@@ -42,10 +54,24 @@ func (m MapSongResolver) ResolveSong(_ context.Context, songID string) (model.So
 	return song, nil
 }
 
+type WaveformCacheLoadFunc func(ctx context.Context, songID string, buckets int) (model.WaveformData, bool, error)
+type WaveformCacheSaveFunc func(ctx context.Context, songID string, buckets int, waveform model.WaveformData) error
+
 type EngineOption func(*Engine)
+
+func WithWaveformCache(load WaveformCacheLoadFunc, save WaveformCacheSaveFunc) EngineOption {
+	return func(engine *Engine) {
+		engine.waveformCacheLoad = load
+		engine.waveformCacheSave = save
+	}
+}
 
 func WithPlayerFactory(factory PlayerFactory) EngineOption {
 	return func(engine *Engine) { engine.playerFactory = factory }
+}
+
+func WithRemoteRangeResolver(resolver RemoteRangeResolver) EngineOption {
+	return func(engine *Engine) { engine.remoteRangeResolver = resolver }
 }
 
 func WithPCMTap(callback func(sampleRate uint32, channels uint16, samples []float32)) EngineOption {
@@ -61,11 +87,24 @@ type loadedMedia struct {
 }
 
 type preparedMedia struct {
-	media       *loadedMedia
-	startMS     uint64
-	autoplay    bool
-	generation  uint64
-	requestSong string
+	media        *loadedMedia
+	startMS      uint64
+	autoplay     bool
+	generation   uint64
+	requestSong  string
+	automatic    bool
+	queueEntryID string
+}
+
+type waveformKey struct {
+	songID  string
+	buckets int
+}
+
+type waveformFlight struct {
+	done chan struct{}
+	data model.WaveformData
+	err  error
 }
 
 // Engine is the playback and queue coordinator. Decode and control state are
@@ -73,34 +112,48 @@ type preparedMedia struct {
 type Engine struct {
 	*QueueCoordinator
 
-	mu               sync.Mutex
-	resolver         SongResolver
-	bus              *events.Bus
-	playerFactory    PlayerFactory
-	pcmTap           func(uint32, uint16, []float32)
-	player           PlayerHandle
-	mixer            *Mixer
-	media            *loadedMedia
-	songID           *string
-	isPlaying        bool
-	levels           model.StemLevels
-	pitchSemitones   int8
-	tempoRate        float32
-	eqEnabled        bool
-	eqGains          [5]float32
-	crossfade        model.CrossfadeSettings
-	generation       uint64
-	transitionSerial uint64
-	prepared         *preparedMedia
-	prepareSeq       uint64
-	monitorStop      chan struct{}
-	transitioning    bool
-	clockSourceMS    float64
-	clockOutputMS    float64
-	clockValid       bool
+	mu                  sync.Mutex
+	resolver            SongResolver
+	remoteRangeResolver RemoteRangeResolver
+	stemResolver        StemResolver
+	bus                 *events.Bus
+	playerFactory       PlayerFactory
+	pcmTap              func(uint32, uint16, []float32)
+	player              PlayerHandle
+	mixer               *Mixer
+	media               *loadedMedia
+	songID              *string
+	isPlaying           bool
+	levels              model.StemLevels
+	pitchSemitones      int8
+	tempoRate           float32
+	eqEnabled           bool
+	eqGains             [5]float32
+	crossfade           model.CrossfadeSettings
+	generation          uint64
+	transitionSerial    uint64
+	prepared            *preparedMedia
+	prepareSeq          uint64
+	monitorStop         chan struct{}
+	transitioning       bool
+	clockSourceMS       float64
+	clockOutputMS       float64
+	clockValid          bool
+
+	closeCtx            context.Context
+	closeCancel         context.CancelFunc
+	preloadToken        uint64
+	preloadPendingEntry string
+	preloadCancel       context.CancelFunc
+	streamRequestSeq    uint64
+	waveformCacheLoad   WaveformCacheLoadFunc
+	waveformCacheSave   WaveformCacheSaveFunc
+	waveformFlightMu    sync.Mutex
+	waveformFlights     map[waveformKey]*waveformFlight
 }
 
 func NewEngine(resolver SongResolver, bus *events.Bus, options ...EngineOption) *Engine {
+	closeCtx, closeCancel := context.WithCancel(context.Background())
 	engine := &Engine{
 		QueueCoordinator: NewQueueCoordinator(),
 		resolver:         resolver,
@@ -108,6 +161,8 @@ func NewEngine(resolver SongResolver, bus *events.Bus, options ...EngineOption) 
 		playerFactory:    MyGoPlayerFactory,
 		levels:           model.DefaultStemLevels(),
 		tempoRate:        1,
+		closeCtx:         closeCtx,
+		closeCancel:      closeCancel,
 	}
 	for _, option := range options {
 		option(engine)
@@ -116,13 +171,21 @@ func NewEngine(resolver SongResolver, bus *events.Bus, options ...EngineOption) 
 		if engine.bus != nil {
 			events.Publish(engine.bus, events.QueueUpdated, events.QueueUpdatedEvent{Queue: queue, History: history})
 		}
+		engine.kickPreload()
 	})
 	return engine
 }
 
 func (e *Engine) Close() {
+	if e.closeCancel != nil {
+		e.closeCancel()
+	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
+	if e.preloadCancel != nil {
+		e.preloadCancel()
+		e.preloadCancel = nil
+	}
 	e.stopMonitorLocked()
 	if e.player != nil {
 		e.player.Close()
@@ -136,7 +199,14 @@ func (e *Engine) resolveSong(ctx context.Context, songID string) (model.Song, er
 	return e.resolver.ResolveSong(ctx, songID)
 }
 
-func openSongReader(ctx context.Context, song model.Song) (io.ReadSeeker, io.Closer, error) {
+func (e *Engine) openSongReader(ctx context.Context, song model.Song) (io.ReadSeeker, io.Closer, error) {
+	if song.IsRemote() && e.remoteRangeResolver != nil {
+		reader, _, err := e.remoteRangeResolver.OpenRangeReader(ctx, song.Hash)
+		if err != nil {
+			return nil, nil, err
+		}
+		return reader, reader, nil
+	}
 	if song.FilePath == nil || *song.FilePath == "" {
 		return nil, nil, fmt.Errorf("song %s has no audio path", song.Hash)
 	}
@@ -160,12 +230,18 @@ func (e *Engine) decodeSong(ctx context.Context, songID string) (*loadedMedia, e
 	if err != nil {
 		return nil, err
 	}
-	reader, closer, err := openSongReader(ctx, song)
+	reader, closer, err := e.openSongReader(ctx, song)
 	if err != nil {
 		return nil, err
 	}
 	if closer != nil {
 		defer closer.Close()
+	}
+	if song.IsMediaGZip() {
+		reader, err = extractMediaGZipAudio(reader)
+		if err != nil {
+			return nil, fmt.Errorf("decode song %s: %w", songID, err)
+		}
 	}
 	select {
 	case <-ctx.Done():
@@ -177,11 +253,20 @@ func (e *Engine) decodeSong(ctx context.Context, songID string) (*loadedMedia, e
 		return nil, fmt.Errorf("decode song %s: %w", songID, err)
 	}
 	pcm = pcm.Stereo()
-	return &loadedMedia{
+	media := &loadedMedia{
 		song:       song,
 		original:   pcm,
 		stemTracks: []StemTrack{{Role: StemRoleOriginal, Label: "Original", PCM: pcm, Volume: 1}},
-	}, nil
+	}
+	if e.stemResolver != nil {
+		if stems, ok, resolveErr := e.stemResolver.ResolveStems(ctx, songID); resolveErr == nil && ok {
+			if tracks, mode, stemErr := loadStemTracksForOriginal(stems, pcm); stemErr == nil {
+				media.stemTracks = tracks
+				media.stemMode = &mode
+			}
+		}
+	}
+	return media, nil
 }
 
 func decodeStemFile(path string, role StemRole) (StemTrack, error) {
@@ -306,8 +391,10 @@ func (e *Engine) shouldCrossfadeLocked() bool {
 	if !e.crossfade.Enabled || e.transitioning || !e.isPlaying || e.mixer == nil || e.media == nil {
 		return false
 	}
-	if e.prepared == nil && e.QueueCoordinator.Peek() == nil {
-		return false
+	if e.prepared == nil {
+		if e.preloadPendingEntry != "" || e.QueueCoordinator.Peek() == nil {
+			return false
+		}
 	}
 	rate := uint32(e.mixer.SampleRate())
 	durationFrames := uint64(e.media.original.Frames())
@@ -447,6 +534,7 @@ func (e *Engine) Load(ctx context.Context, songID string, startMS uint64, autopl
 		return model.PlaybackSnapshot{}, err
 	}
 	e.publishState(snapshot)
+	e.kickPreload()
 	return snapshot, nil
 }
 
@@ -542,62 +630,50 @@ func (e *Engine) SetStemLevels(ctx context.Context, levels model.StemLevels) (mo
 }
 
 func (e *Engine) AttachStems(ctx context.Context, songID string, stems model.StemPaths) (model.PlaybackSnapshot, error) {
-	var tracks []StemTrack
-	var mode model.StemMode
-	if stems.Vocals != nil && stems.Accomp != nil && stems.Drums == nil && stems.Bass == nil && stems.Other == nil {
-		mode = model.StemModeTwo
-		vocals, err := decodeStemFile(*stems.Vocals, StemRoleVocals)
-		if err != nil {
-			return model.PlaybackSnapshot{}, err
-		}
-		accomp, err := decodeStemFile(*stems.Accomp, StemRoleAccompaniment)
-		if err != nil {
-			return model.PlaybackSnapshot{}, err
-		}
-		tracks = []StemTrack{vocals, accomp}
-	} else if stems.Vocals != nil && stems.Drums != nil && stems.Bass != nil && stems.Other != nil {
-		mode = model.StemModeFour
-		vocals, err := decodeStemFile(*stems.Vocals, StemRoleVocals)
-		if err != nil {
-			return model.PlaybackSnapshot{}, err
-		}
-		drums, err := decodeStemFile(*stems.Drums, StemRoleDrums)
-		if err != nil {
-			return model.PlaybackSnapshot{}, err
-		}
-		bass, err := decodeStemFile(*stems.Bass, StemRoleBass)
-		if err != nil {
-			return model.PlaybackSnapshot{}, err
-		}
-		other, err := decodeStemFile(*stems.Other, StemRoleOther)
-		if err != nil {
-			return model.PlaybackSnapshot{}, err
-		}
-		tracks = []StemTrack{vocals, drums, bass, other}
-	} else {
-		return model.PlaybackSnapshot{}, errors.New("audio: stems must be either vocals+accompaniment or vocals+drums+bass+other")
+	select {
+	case <-ctx.Done():
+		return model.PlaybackSnapshot{}, ctx.Err()
+	default:
 	}
-	if err := validateStemTracks(tracks); err != nil {
+	e.mu.Lock()
+	if e.media == nil || e.songID == nil || *e.songID != songID {
+		e.mu.Unlock()
+		return model.PlaybackSnapshot{}, errors.New("audio: stems do not belong to the loaded song")
+	}
+	original := e.media.original
+	e.mu.Unlock()
+
+	tracks, mode, err := decodeStemTracks(stems)
+	if err != nil {
 		return model.PlaybackSnapshot{}, err
 	}
+	tracks, err = alignStemTracksToOriginal(tracks, original)
+	if err != nil {
+		return model.PlaybackSnapshot{}, err
+	}
+
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	if e.media == nil || e.songID == nil || *e.songID != songID {
 		return model.PlaybackSnapshot{}, errors.New("audio: stems do not belong to the loaded song")
 	}
-	positionMS := e.positionMSLocked(nil)
-	if e.mixer != nil {
-		e.mixer.SetStemTracks(tracks)
-		if e.player != nil {
-			e.player.Seek(time.Duration(positionMS) * time.Millisecond)
-		} else {
-			_ = e.mixer.SetPosition(int64(positionMS) * int64(e.mixer.SampleRate()) / 1000)
-		}
-		e.mixer.SetStemLevels(e.levels)
+	if e.mixer == nil {
+		return model.PlaybackSnapshot{}, errors.New("audio: no track loaded")
 	}
+	positionMS := e.positionMSLocked(nil)
+	frame := int64(positionMS) * int64(e.mixer.SampleRate()) / 1000
+	if err := e.mixer.SetStemTracksAtFrame(tracks, frame); err != nil {
+		return model.PlaybackSnapshot{}, err
+	}
+	if e.player != nil {
+		e.player.Seek(time.Duration(positionMS) * time.Millisecond)
+	}
+	e.mixer.SetStemLevels(e.levels)
 	e.clockSourceMS = float64(positionMS)
 	if e.player != nil {
 		e.clockOutputMS = durationMilliseconds(e.player.Position())
+	} else {
+		e.clockOutputMS = float64(positionMS)
 	}
 	e.clockValid = true
 	e.media.stemTracks = tracks
@@ -613,21 +689,25 @@ func (e *Engine) DetachStems(ctx context.Context) (model.PlaybackSnapshot, error
 	if e.media == nil {
 		return model.PlaybackSnapshot{}, errors.New("audio: no track loaded")
 	}
-	e.media.stemTracks = []StemTrack{{Role: StemRoleOriginal, Label: "Original", PCM: e.media.original, Volume: 1}}
-	e.media.stemMode = nil
+	originalTracks := []StemTrack{{Role: StemRoleOriginal, Label: "Original", PCM: e.media.original, Volume: 1}}
 	positionMS := e.positionMSLocked(nil)
 	if e.mixer != nil {
-		e.mixer.SetStemTracks(e.media.stemTracks)
+		frame := int64(positionMS) * int64(e.mixer.SampleRate()) / 1000
+		if err := e.mixer.SetStemTracksAtFrame(originalTracks, frame); err != nil {
+			return model.PlaybackSnapshot{}, err
+		}
 		if e.player != nil {
 			e.player.Seek(time.Duration(positionMS) * time.Millisecond)
-		} else {
-			_ = e.mixer.SetPosition(int64(positionMS) * int64(e.mixer.SampleRate()) / 1000)
 		}
 		e.mixer.SetStemLevels(e.levels)
 	}
+	e.media.stemTracks = originalTracks
+	e.media.stemMode = nil
 	e.clockSourceMS = float64(positionMS)
 	if e.player != nil {
 		e.clockOutputMS = durationMilliseconds(e.player.Position())
+	} else {
+		e.clockOutputMS = float64(positionMS)
 	}
 	e.clockValid = true
 	snapshot := e.snapshotLocked()
@@ -701,23 +781,31 @@ func (e *Engine) PrepareNext(ctx context.Context, prepared *contracts.PlaybackPr
 	var songID string
 	var startMS uint64
 	var autoplay bool
+	queueEntryID := ""
 	if prepared != nil {
 		songID = prepared.SongID
 		startMS = prepared.StartMS
 		autoplay = prepared.Autoplay
+		if next := e.QueueCoordinator.Peek(); next != nil && next.SongID == songID {
+			queueEntryID = next.ID
+		}
 	} else if next := e.QueueCoordinator.Peek(); next != nil {
 		songID = next.SongID
 		autoplay = true
+		queueEntryID = next.ID
 	} else {
 		return errors.New("audio: no next track to prepare")
 	}
+	e.mu.Lock()
+	e.invalidatePreloadLocked()
+	e.mu.Unlock()
 	media, err := e.decodeSong(ctx, songID)
 	if err != nil {
 		return err
 	}
 	e.mu.Lock()
 	e.prepareSeq++
-	e.prepared = &preparedMedia{media: media, startMS: startMS, autoplay: autoplay, generation: e.prepareSeq, requestSong: songID}
+	e.prepared = &preparedMedia{media: media, startMS: startMS, autoplay: autoplay, generation: e.prepareSeq, requestSong: songID, queueEntryID: queueEntryID}
 	e.mu.Unlock()
 	return nil
 }
@@ -730,15 +818,17 @@ func (e *Engine) PreparedGeneration() uint64 {
 
 func (e *Engine) CancelPreparedNext(ctx context.Context, expectedGeneration uint64) error {
 	e.mu.Lock()
-	defer e.mu.Unlock()
 	if e.prepared != nil && e.prepared.generation == expectedGeneration {
 		e.prepared = nil
 	}
+	e.mu.Unlock()
+	e.kickPreload()
 	return nil
 }
 
 func (e *Engine) InvalidateDeletedSongs(ctx context.Context, songIDs []string) error {
 	e.mu.Lock()
+	e.invalidatePreloadLocked()
 	currentDeleted := false
 	if e.songID != nil {
 		for _, songID := range songIDs {
@@ -787,25 +877,7 @@ func (e *Engine) PeakLevels(ctx context.Context) (model.PeakLevels, error) {
 }
 
 func (e *Engine) Waveform(ctx context.Context, songID string, buckets int) (model.WaveformData, error) {
-	e.mu.Lock()
-	if e.media != nil && e.songID != nil && *e.songID == songID {
-		peaks, err := ComputeWaveformPeaks(e.media.original, buckets)
-		e.mu.Unlock()
-		if err != nil {
-			return model.WaveformData{}, err
-		}
-		return model.WaveformData{Peaks: peaks, Buckets: buckets}, nil
-	}
-	e.mu.Unlock()
-	media, err := e.decodeSong(ctx, songID)
-	if err != nil {
-		return model.WaveformData{}, err
-	}
-	peaks, err := ComputeWaveformPeaks(media.original, buckets)
-	if err != nil {
-		return model.WaveformData{}, err
-	}
-	return model.WaveformData{Peaks: peaks, Buckets: buckets}, nil
+	return e.waveformSingleflight(ctx, songID, buckets)
 }
 
 func (e *Engine) handlePlayerEnd(generation uint64) {
@@ -846,10 +918,15 @@ func (e *Engine) advanceTrack(ctx context.Context, automatic bool, crossfade boo
 		startMS = e.prepared.startMS
 		autoplay = e.prepared.autoplay
 		nextSong = e.prepared.requestSong
+		queueEntryID := e.prepared.queueEntryID
 		e.prepared = nil
+		if queueEntryID != "" {
+			e.QueueCoordinator.PopIfEntry(queueEntryID)
+		}
 	} else if next := e.QueueCoordinator.Pop(); next != nil {
 		nextSong = next.SongID
 	}
+	e.invalidatePreloadLocked()
 	e.mu.Unlock()
 
 	var err error
@@ -887,6 +964,7 @@ func (e *Engine) advanceTrack(ctx context.Context, automatic bool, crossfade boo
 		return installErr
 	}
 	e.publishState(snapshot)
+	e.kickPreload()
 	if automatic && e.bus != nil && fromSong != "" && snapshot.SongID != nil {
 		events.Publish(e.bus, events.TrackTransitioned, model.TrackTransitionedEvent{
 			TransitionSerial: transitionSerial,
@@ -903,7 +981,7 @@ func (e *Engine) Next(ctx context.Context) error {
 }
 
 func (e *Engine) Prev(ctx context.Context) error {
-	previous := e.QueueCoordinator.PopHistory()
+	previous := e.QueueCoordinator.PeekHistory()
 	if previous == nil {
 		return errors.New("audio: no previous track")
 	}
@@ -912,12 +990,30 @@ func (e *Engine) Prev(ctx context.Context) error {
 		return err
 	}
 	e.mu.Lock()
-	snapshot, err := e.installMediaLocked(media, 0, true, false)
-	e.mu.Unlock()
-	if err == nil {
-		e.publishState(snapshot)
+	currentSong := ""
+	var currentItem model.QueueItem
+	if e.songID != nil {
+		currentSong = *e.songID
+		currentItem.SongID = currentSong
+		if e.media != nil {
+			currentItem.Title = e.media.song.Title
+			currentItem.Artist = e.media.song.Artist
+		}
 	}
-	return err
+	e.invalidatePreloadLocked()
+	snapshot, installErr := e.installMediaLocked(media, 0, true, false)
+	if installErr == nil {
+		e.QueueCoordinator.PopHistory()
+		if currentSong != "" {
+			e.QueueCoordinator.pushFront(currentItem)
+		}
+	}
+	e.mu.Unlock()
+	if installErr == nil {
+		e.publishState(snapshot)
+		e.kickPreload()
+	}
+	return installErr
 }
 
 // Mixer returns the active decoder for tests and for the composition root's

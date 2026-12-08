@@ -223,3 +223,36 @@ func TestStartupRecoveryCompletesCommittedCASAndRequeuesInterruptedOperation(t *
 		t.Fatalf("resumed operations = %v", resumed)
 	}
 }
+
+func TestMediaCachePinBeforeFirstReadSurvivesEviction(t *testing.T) {
+	ctx := context.Background()
+	provider := NewMemoryProvider()
+	metaA := cacheObject(t, provider, "media/pinned.bin", bytes.Repeat([]byte("p"), 10))
+	metaB := cacheObject(t, provider, "media/other.bin", bytes.Repeat([]byte("o"), 10))
+	_, cache := newTestMediaCache(t, 15)
+	if err := cache.Pin(ctx, "lib", "song", "media/pinned.bin"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := cache.Read(ctx, provider, "lib", "media/pinned.bin", metaA.Revision, metaA.Size, 0, metaA.Size); err != nil {
+		t.Fatal(err)
+	}
+	if err := cache.Pin(ctx, "lib", "song", "media/pinned.bin"); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(2 * time.Millisecond)
+	if _, err := cache.Read(ctx, provider, "lib", "media/other.bin", metaB.Revision, metaB.Size, 0, metaB.Size); err != nil {
+		t.Fatal(err)
+	}
+	entries, err := cache.control.ListCacheEntries(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, entry := range entries {
+		if entry.RelativePath == "media/pinned.bin" && entry.PinnedCount != 1 {
+			t.Fatalf("pinned count = %d after duplicate pin", entry.PinnedCount)
+		}
+		if entry.RelativePath == "media/other.bin" {
+			t.Fatalf("unpinned entry evicted before pinned entry: %+v", entries)
+		}
+	}
+}

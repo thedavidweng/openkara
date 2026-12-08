@@ -3,6 +3,7 @@ package catalog
 import (
 	"context"
 	"crypto/sha256"
+	"database/sql"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -12,25 +13,29 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/thedavidweng/openkara/internal/events"
+	lyricslib "github.com/thedavidweng/openkara/internal/lyrics"
 	"github.com/thedavidweng/openkara/internal/model"
 )
 
 type importJob struct {
-	mu          sync.Mutex
-	sourceID    string
-	jobID       string
-	playlistID  *string
-	items       []model.StreamingTrack
-	states      map[string]model.StreamingImportTrackState
-	completed   uint32
-	phase       string
-	cancelled   bool
-	paused      *pausedImport
-	failures    []model.StreamingImportFailure
-	importedIDs []string
+	mu               sync.Mutex
+	sourceID         string
+	jobID            string
+	playlistID       *string
+	remotePlaylistID *string
+	playlistName     string
+	items            []model.StreamingTrack
+	states           map[string]model.StreamingImportTrackState
+	completed        uint32
+	phase            string
+	cancelled        bool
+	paused           *pausedImport
+	failures         []model.StreamingImportFailure
+	importedIDs      []string
 }
 
 type pausedImport struct {
@@ -126,7 +131,7 @@ func (s *Service) importTracksDetails(ctx context.Context, sourceID string, trac
 		if err := s.source.CallSource(ctx, sourceID, "tracks.get", map[string]any{"track_ids": missing}, &details); err != nil {
 			return nil, err
 		}
-		tracks, err := s.tracksFrom(sourceID, details.Items)
+		tracks, err := s.tracksFrom(ctx, sourceID, details.Items)
 		if err != nil {
 			return nil, err
 		}
@@ -148,8 +153,8 @@ func (s *Service) importTracksDetails(ctx context.Context, sourceID string, trac
 	return out, nil
 }
 
-func (s *Service) newJob(sourceID string, items []model.StreamingTrack, playlistID *string) *importJob {
-	job := &importJob{sourceID: sourceID, jobID: uuid.NewString(), playlistID: playlistID, items: items, states: map[string]model.StreamingImportTrackState{}, phase: "running"}
+func (s *Service) newJob(sourceID string, items []model.StreamingTrack, playlistID *string, playlistName string) *importJob {
+	job := &importJob{sourceID: sourceID, jobID: uuid.NewString(), remotePlaylistID: playlistID, playlistName: playlistName, items: items, states: map[string]model.StreamingImportTrackState{}, phase: "running"}
 	for _, item := range items {
 		job.states[item.RemoteTrackID] = stateKind("queued")
 	}
@@ -271,6 +276,320 @@ func (s *Service) importFile(ctx context.Context, job *importJob, track model.St
 	return result.Imported[0].Hash, nil
 }
 
+func identitySHA256(songID string, stored streamIdentity, ok bool) string {
+	if ok && stored.SHA256 != "" {
+		return stored.SHA256
+	}
+	return songID
+}
+
+func (s *Service) libraryDecisionMeta(ctx context.Context, songID string, incoming model.LibraryDecisionMeta) model.LibraryDecisionMeta {
+	if db, root, err := s.openLibraryDatabase(); err == nil {
+		var title, artist, album, ext, filePath sql.NullString
+		var duration sql.NullInt64
+		row := db.QueryRowContext(ctx, `SELECT title,artist,album,duration_ms,original_extension,file_path FROM songs WHERE hash=?`, songID)
+		if scanErr := row.Scan(&title, &artist, &album, &duration, &ext, &filePath); scanErr == nil {
+			meta := model.LibraryDecisionMeta{Format: ext.String, DurationMS: nil}
+			if title.Valid && title.String != "" {
+				meta.Title = &title.String
+			}
+			if artist.Valid && artist.String != "" {
+				meta.Artist = &artist.String
+			}
+			if album.Valid && album.String != "" {
+				value := album.String
+				meta.Album = &value
+			}
+			if duration.Valid {
+				value := uint64(duration.Int64)
+				meta.DurationMS = &value
+			}
+			if filePath.Valid {
+				if info, statErr := os.Stat(filepath.Join(root, filepath.FromSlash(filePath.String))); statErr == nil {
+					meta.FileSizeBytes = uint64(info.Size())
+				}
+			}
+			return meta
+		}
+	}
+	if song, err := s.findSong(ctx, songID); err == nil {
+		return model.LibraryDecisionMeta{Title: song.Title, Artist: song.Artist, Album: song.Album, DurationMS: durationPtr(song.DurationMS), Format: incoming.Format, FileSizeBytes: incoming.FileSizeBytes}
+	}
+	return incoming
+}
+
+func durationPtr(ms int64) *uint64 {
+	if ms <= 0 {
+		return nil
+	}
+	value := uint64(ms)
+	return &value
+}
+
+func (s *Service) songWithHash(ctx context.Context, sha string) (string, bool) {
+	if s.library == nil {
+		return "", false
+	}
+	songs, err := s.library.ListSongs(ctx)
+	if err != nil {
+		return "", false
+	}
+	for _, song := range songs {
+		if song.Hash == sha {
+			return sha, true
+		}
+	}
+	return "", false
+}
+
+func (s *Service) ensureImportPlaylist(ctx context.Context, job *importJob) string {
+	job.mu.Lock()
+	if job.playlistID != nil {
+		id := *job.playlistID
+		job.mu.Unlock()
+		return id
+	}
+	remote := ""
+	if job.remotePlaylistID != nil {
+		remote = *job.remotePlaylistID
+	}
+	name := job.playlistName
+	job.mu.Unlock()
+	if remote == "" {
+		return ""
+	}
+	db, _, err := s.openLibraryDatabase()
+	if err != nil {
+		return ""
+	}
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return ""
+	}
+	id, err := ensurePlaylistInTx(ctx, tx, job.sourceID, remote, name)
+	if err == nil {
+		err = tx.Commit()
+	} else {
+		_ = tx.Rollback()
+	}
+	if err != nil {
+		return ""
+	}
+	job.mu.Lock()
+	job.playlistID = &id
+	job.mu.Unlock()
+	return id
+}
+
+func (s *Service) addSongToImportPlaylist(ctx context.Context, job *importJob, songID string) {
+	playlistID := s.ensureImportPlaylist(ctx, job)
+	if playlistID == "" {
+		return
+	}
+	db, _, err := s.openLibraryDatabase()
+	if err != nil {
+		return
+	}
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return
+	}
+	if err = addSongToPlaylistTx(ctx, tx, playlistID, songID); err == nil {
+		err = tx.Commit()
+	} else {
+		_ = tx.Rollback()
+	}
+	if err == nil && s.bus != nil {
+		events.Publish(s.bus, events.LibraryUpdated, events.LibraryUpdatedEvent{Reason: "streaming-import-playlist"})
+	}
+}
+
+func (s *Service) applyImportedDetails(ctx context.Context, job *importJob, track model.StreamingTrack, songID string) {
+	db, _, err := s.openLibraryDatabase()
+	if err != nil {
+		// Narrow test doubles cannot describe albums/artwork, but still honor the
+		// public title/artist update operation when they implement it.
+		if updater, ok := s.library.(interface {
+			UpdateSongMetadata(context.Context, string, *string, *string) error
+		}); ok {
+			title, artist := track.Title, track.Artist
+			_ = updater.UpdateSongMetadata(ctx, songID, &title, &artist)
+		}
+		return
+	}
+	var title, artist, album sql.NullString
+	var cover any
+	_ = db.QueryRowContext(ctx, `SELECT title,artist,album,cover_art FROM songs WHERE hash=?`, songID).Scan(&title, &artist, &album, &cover)
+	sets := []string{}
+	args := []any{}
+	if (!title.Valid || title.String == "") && track.Title != "" {
+		sets = append(sets, "title=?")
+		args = append(args, track.Title)
+	}
+	if (!artist.Valid || artist.String == "") && track.Artist != "" {
+		sets = append(sets, "artist=?")
+		args = append(args, track.Artist)
+	}
+	if (!album.Valid || album.String == "") && track.Album != nil && *track.Album != "" {
+		sets = append(sets, "album=?")
+		args = append(args, *track.Album)
+	}
+	if len(sets) > 0 {
+		args = append(args, songID)
+		_, _ = db.ExecContext(ctx, `UPDATE songs SET `+strings.Join(sets, ",")+` WHERE hash=?`, args...)
+	}
+	if cover == nil && track.CoverURL != nil {
+		if data, _, artErr := s.artwork.Load(ctx, *track.CoverURL); artErr == nil && len(data) > 0 {
+			_, _ = db.ExecContext(ctx, `UPDATE songs SET cover_art=? WHERE hash=? AND cover_art IS NULL`, data, songID)
+		}
+	}
+	// Preserve manual/sidecar lyrics. Otherwise cache the source's timed lyrics
+	// so a streaming import does not silently lose singable text.
+	var protected int
+	_ = db.QueryRowContext(ctx, `SELECT COUNT(1) FROM lyrics WHERE song_hash=? AND (source IN ('manual','manual_ttml','manual_lys') OR source LIKE 'sidecar%')`, songID).Scan(&protected)
+	if protected == 0 {
+		if raw, lyricErr := s.Lyrics(ctx, job.sourceID, track.RemoteTrackID); lyricErr == nil && strings.TrimSpace(raw) != "" {
+			source := model.StreamingLyricsSource(job.sourceID)
+			if lyricslib.AcceptsAsTimed(source, raw) {
+				_, _ = db.ExecContext(ctx, `INSERT OR REPLACE INTO lyrics(song_hash,lrc,source,offset_ms,fetched_at,word_timed_checked_at) VALUES(?,?,?,?,?,NULL)`, songID, raw, string(source), lyricslib.OffsetMSForRaw(raw), timeNowUnix())
+			}
+		}
+	}
+}
+
+func timeNowUnix() int64 { return time.Now().Unix() }
+
+type oldSongLayout struct {
+	filePath sql.NullString
+}
+
+func (s *Service) replaceExistingSong(ctx context.Context, job *importJob, track model.StreamingTrack, existing streamIdentity, path, sha string) (string, error) {
+	oldID := existing.SongID
+	db, root, dbErr := s.openLibraryDatabase()
+	var old oldSongLayout
+	if dbErr == nil {
+		_ = db.QueryRowContext(ctx, `SELECT file_path FROM songs WHERE hash=?`, oldID).Scan(&old.filePath)
+	}
+	newID, err := s.importFile(ctx, job, track, path)
+	if err != nil {
+		if dbErr == nil {
+		}
+		return "", err
+	}
+	if newID == oldID {
+		if dbErr == nil {
+		}
+		return newID, nil
+	}
+	if dbErr == nil {
+		tx, err := db.BeginTx(ctx, nil)
+		if err == nil {
+			// Keep playlist membership and every lyric (manual lyrics included), then
+			// remove the old row and derived rows in the same transaction.
+			stmts := []struct {
+				query string
+				args  []any
+			}{
+				{`INSERT OR REPLACE INTO lyrics(song_hash,lrc,source,offset_ms,fetched_at,word_timed_checked_at) SELECT ?,lrc,source,offset_ms,fetched_at,word_timed_checked_at FROM lyrics WHERE song_hash=?`, []any{newID, oldID}},
+				{`UPDATE OR IGNORE playlist_songs SET song_hash=? WHERE song_hash=?`, []any{newID, oldID}},
+				{`DELETE FROM playlist_songs WHERE song_hash=?`, []any{oldID}},
+				{`DELETE FROM waveforms WHERE song_hash=?`, []any{oldID}},
+				{`DELETE FROM stems WHERE song_hash=?`, []any{oldID}},
+				{`DELETE FROM lyrics WHERE song_hash=?`, []any{oldID}},
+				{`DELETE FROM streaming_track_identities WHERE song_hash=?`, []any{oldID}},
+				{`DELETE FROM songs WHERE hash=?`, []any{oldID}},
+			}
+			for _, stmt := range stmts {
+				if _, err = tx.ExecContext(ctx, stmt.query, stmt.args...); err != nil {
+					break
+				}
+			}
+			if err == nil {
+				err = tx.Commit()
+			} else {
+				_ = tx.Rollback()
+			}
+		}
+		if err != nil {
+			return "", err
+		}
+		if root != "" {
+			if old.filePath.Valid && old.filePath.String != "" {
+				_ = os.Remove(filepath.Join(root, filepath.FromSlash(old.filePath.String)))
+			}
+			_ = os.RemoveAll(filepath.Join(root, "stems", oldID))
+		}
+		return newID, nil
+	}
+	if deleter, ok := s.library.(interface {
+		DeleteSongs(context.Context, []string) error
+	}); ok {
+		_ = deleter.DeleteSongs(ctx, []string{oldID})
+	}
+	return newID, nil
+}
+
+func (s *Service) finishImportedTrack(ctx context.Context, job *importJob, track model.StreamingTrack, songID, sha string) (bool, error) {
+	s.storeImportedSongID(ctx, job.sourceID, track.RemoteTrackID, songID, sha)
+	s.applyImportedDetails(ctx, job, track, songID)
+	s.addSongToImportPlaylist(ctx, job, songID)
+	s.report(job, track, model.StreamingImportTrackState{Kind: "imported", SongID: songID})
+	job.mu.Lock()
+	job.importedIDs = append(job.importedIDs, songID)
+	job.mu.Unlock()
+	return true, nil
+}
+
+func (s *Service) processDownloadedImport(ctx context.Context, job *importJob, track model.StreamingTrack, path, sha string, overwrite *bool) (bool, error) {
+	identityKey := key(job.sourceID, track.RemoteTrackID)
+	s.mu.Lock()
+	stored, memoryIdentity := s.identities[identityKey]
+	s.mu.Unlock()
+	existingID, hasExisting := s.lookupImportedSongID(ctx, job.sourceID, track.RemoteTrackID)
+	if !hasExisting {
+		if duplicate, ok := s.songWithHash(ctx, sha); ok {
+			_ = os.Remove(path)
+			return s.finishImportedTrack(ctx, job, track, duplicate, sha)
+		}
+	} else {
+		existingSHA := identitySHA256(existingID, stored, memoryIdentity)
+		if existingSHA == sha {
+			_ = os.Remove(path)
+			return s.finishImportedTrack(ctx, job, track, existingID, sha)
+		}
+		if overwrite == nil {
+			incoming := decisionMeta(track, path)
+			libraryMeta := s.libraryDecisionMeta(ctx, existingID, incoming)
+			prompt := model.ImportConflictPrompt{SourceID: job.sourceID, RemoteTrackID: track.RemoteTrackID, Library: libraryMeta, Incoming: incoming}
+			job.mu.Lock()
+			job.paused = &pausedImport{track: track, path: path, sha256: sha, existing: streamIdentity{SongID: existingID, SHA256: existingSHA}, prompt: prompt}
+			job.phase = "awaiting_decision"
+			job.mu.Unlock()
+			return false, nil
+		}
+		if !*overwrite {
+			_ = os.Remove(path)
+			return s.finishImportedTrack(ctx, job, track, existingID, sha)
+		}
+		songID, err := s.replaceExistingSong(ctx, job, track, streamIdentity{SongID: existingID, SHA256: existingSHA}, path, sha)
+		_ = os.Remove(path)
+		if err != nil {
+			reason := model.StreamingImportFailureImportFailed
+			s.report(job, track, model.StreamingImportTrackState{Kind: "failed", Reason: &reason})
+			return true, err
+		}
+		return s.finishImportedTrack(ctx, job, track, songID, sha)
+	}
+	songID, err := s.importFile(ctx, job, track, path)
+	_ = os.Remove(path)
+	if err != nil {
+		reason := model.StreamingImportFailureImportFailed
+		s.report(job, track, model.StreamingImportTrackState{Kind: "failed", Reason: &reason})
+		return true, err
+	}
+	return s.finishImportedTrack(ctx, job, track, songID, sha)
+}
+
 func (s *Service) processImportTrack(ctx context.Context, job *importJob, track model.StreamingTrack, overwrite *bool) (bool, error) {
 	job.mu.Lock()
 	if job.cancelled {
@@ -320,54 +639,13 @@ func (s *Service) processImportTrack(ctx context.Context, job *importJob, track 
 		s.report(job, track, model.StreamingImportTrackState{Kind: "failed", Reason: &reason})
 		return true, err
 	}
-	identityKey := key(job.sourceID, track.RemoteTrackID)
-	s.mu.Lock()
-	existing, hasExisting := s.identities[identityKey]
-	s.mu.Unlock()
-	if hasExisting && existing.SHA256 == sha {
-		_ = os.Remove(path)
-		s.report(job, track, model.StreamingImportTrackState{Kind: "imported", SongID: existing.SongID})
-		job.mu.Lock()
-		job.importedIDs = append(job.importedIDs, existing.SongID)
-		job.mu.Unlock()
-		return true, nil
-	}
-	if hasExisting && overwrite == nil {
-		incoming := decisionMeta(track, path)
-		libraryMeta := model.LibraryDecisionMeta{Title: &track.Title, Artist: &track.Artist, Album: track.Album, DurationMS: track.DurationMS, Format: incoming.Format, FileSizeBytes: incoming.FileSizeBytes}
-		prompt := model.ImportConflictPrompt{SourceID: job.sourceID, RemoteTrackID: track.RemoteTrackID, Library: libraryMeta, Incoming: incoming}
-		job.mu.Lock()
-		job.paused = &pausedImport{track: track, path: path, sha256: sha, existing: existing, prompt: prompt}
-		job.phase = "awaiting_decision"
-		job.mu.Unlock()
-		return false, nil
-	}
-	keepExisting := hasExisting && overwrite != nil && !*overwrite
-	var songID string
-	if keepExisting {
-		_ = os.Remove(path)
-		songID = existing.SongID
-	} else {
-		songID, err = s.importFile(ctx, job, track, path)
-		_ = os.Remove(path)
-		if err != nil {
-			reason := model.StreamingImportFailureImportFailed
-			s.report(job, track, model.StreamingImportTrackState{Kind: "failed", Reason: &reason})
-			return true, err
-		}
-	}
-	s.mu.Lock()
-	s.identities[identityKey] = streamIdentity{SongID: songID, SHA256: sha}
-	_ = s.saveJSONLocked("stream-identities.json", s.identities)
-	s.mu.Unlock()
-	s.report(job, track, model.StreamingImportTrackState{Kind: "imported", SongID: songID})
-	job.mu.Lock()
-	job.importedIDs = append(job.importedIDs, songID)
-	job.mu.Unlock()
-	return true, nil
+	return s.processDownloadedImport(ctx, job, track, path, sha, overwrite)
 }
 
 func (s *Service) runJob(ctx context.Context, job *importJob, start int, overwrite *bool) (model.StreamingImportProgress, error) {
+	if start == 0 {
+		_ = s.ensureImportPlaylist(ctx, job)
+	}
 	for i := start; i < len(job.items); i++ {
 		job.mu.Lock()
 		if job.cancelled {
@@ -413,18 +691,20 @@ func (s *Service) ImportTracks(ctx context.Context, sourceID string, trackIDs []
 	if err != nil {
 		return model.StreamingImportProgress{}, err
 	}
-	job := s.newJob(sourceID, items, nil)
+	job := s.newJob(sourceID, items, nil, "")
 	return s.runJob(ctx, job, 0, nil)
 }
 
 func (s *Service) ImportPlaylist(ctx context.Context, sourceID, playlistID string) (model.StreamingImportProgress, error) {
 	var ids []string
 	var cursor *string
+	playlistName := playlistID
 	for {
 		detail, err := s.Playlist(ctx, sourceID, playlistID, cursor)
 		if err != nil {
 			return model.StreamingImportProgress{}, err
 		}
+		playlistName = detail.Name
 		for _, track := range detail.Tracks {
 			ids = append(ids, track.RemoteTrackID)
 		}
@@ -437,7 +717,7 @@ func (s *Service) ImportPlaylist(ctx context.Context, sourceID, playlistID strin
 	if err != nil {
 		return model.StreamingImportProgress{}, err
 	}
-	job := s.newJob(sourceID, items, &playlistID)
+	job := s.newJob(sourceID, items, &playlistID, playlistName)
 	return s.runJob(ctx, job, 0, nil)
 }
 
@@ -484,7 +764,6 @@ func (s *Service) ResolveImportConflict(ctx context.Context, sourceID, jobID str
 	job.paused = nil
 	job.phase = "running"
 	job.mu.Unlock()
-	_ = os.Remove(paused.path)
 	index := 0
 	for i, item := range job.items {
 		if item.RemoteTrackID == paused.track.RemoteTrackID {
@@ -492,7 +771,7 @@ func (s *Service) ResolveImportConflict(ctx context.Context, sourceID, jobID str
 			break
 		}
 	}
-	cont, err := s.processImportTrack(ctx, job, paused.track, &overwrite)
+	cont, err := s.processDownloadedImport(ctx, job, paused.track, paused.path, paused.sha256, &overwrite)
 	if err != nil {
 		return s.progress(job, model.StreamingImportCompleted), err
 	}

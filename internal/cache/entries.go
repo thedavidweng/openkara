@@ -352,6 +352,22 @@ type RemotePublishOutboxEntry struct {
 	ProjectedAtMS      *int64
 }
 
+func NewRemotePublishOutboxEntry(songIDs []string, wholeRepository bool) (RemotePublishOutboxEntry, error) {
+	encoded, err := json.Marshal(songIDs)
+	if err != nil {
+		return RemotePublishOutboxEntry{}, err
+	}
+	return RemotePublishOutboxEntry{OperationID: uuid.NewString(), SongIDsJSON: string(encoded), WholeRepository: wholeRepository, CreatedAtMS: time.Now().UnixMilli()}, nil
+}
+
+func (d *DB) RecordRemotePublish(ctx context.Context, songIDs []string, wholeRepository bool) error {
+	entry, err := NewRemotePublishOutboxEntry(songIDs, wholeRepository)
+	if err != nil {
+		return err
+	}
+	return d.UpsertRemotePublishOutbox(ctx, entry)
+}
+
 func (d *DB) UpsertRemotePublishOutbox(ctx context.Context, e RemotePublishOutboxEntry) error {
 	var eg, sd, pa any
 	if e.ExpectedGeneration != nil {

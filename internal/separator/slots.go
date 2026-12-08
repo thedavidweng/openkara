@@ -346,7 +346,10 @@ func DeleteRuntime(appDataDir string) error {
 	if er := os.RemoveAll(RuntimesRoot(appDataDir)); er != nil {
 		return er
 	}
-	return os.RemoveAll(filepath.Join(appDataDir, "runtime"))
+	if er := os.RemoveAll(filepath.Join(appDataDir, "runtime")); er != nil {
+		return er
+	}
+	return os.RemoveAll(filepath.Join(appDataDir, "onnxruntime"))
 }
 
 func InstallRuntimeArtifact(ctx context.Context, client HTTPClient, appDataDir string, rt *CatalogRuntime, catalog *VerifiedCatalog, progress func(uint64, *uint64)) (string, error) {

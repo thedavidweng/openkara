@@ -291,8 +291,9 @@ func appendWebGPU(rt *ortRuntime, opts uintptr) error {
 	var chosen uintptr
 	for i := uintptr(0); i < count; i++ {
 		dev := *(*uintptr)(ptrAddUintptr(devices, i*unsafe.Sizeof(uintptr(0))))
-		var nameptr uintptr
-		if rt.api.call(ortSlotEPDeviceEPName, dev, uintptr(unsafe.Pointer(&nameptr))) == nil && cString(nameptr) == "WebGpuExecutionProvider" {
+		// EpDevice_EpName returns const char* directly rather than an OrtStatus.
+		nameptr, _, _ := purego.SyscallN(rt.api.slot(ortSlotEPDeviceEPName), dev)
+		if cString(nameptr) == "WebGpuExecutionProvider" {
 			chosen = dev
 			break
 		}

@@ -35,6 +35,11 @@ func commitORTRuntime(path string, provider model.ExecutionProvider) (*ortRuntim
 	if err != nil {
 		return nil, err
 	}
+	if provider == model.ExecutionProviderWebGPU {
+		if err := registerWebGPUPlugin(rt, path); err != nil {
+			return nil, err
+		}
+	}
 	ortProcessState.committedPath = path
 	ortProcessState.runtime = rt
 	ortProcessState.provider = provider
@@ -53,7 +58,20 @@ func defaultBackendFactory(appDataDir string) BackendFactory {
 		if err != nil {
 			return nil, err
 		}
-		b, err := newORTBackend(rt, modelPath, EffectiveProvider(provider))
+		effective := EffectiveProvider(provider)
+		b, err := newORTBackend(rt, modelPath, effective)
+		if err == nil && effective == model.ExecutionProviderWebGPU && !assignedWebGPU(b) {
+			_ = b.Close()
+			err = fmt.Errorf("WebGPU execution provider was not assigned to the model graph")
+		}
+		if err != nil && effective == model.ExecutionProviderWebGPU {
+			for _, fallback := range []model.ExecutionProvider{model.ExecutionProviderXNNPACK, model.ExecutionProviderCPU} {
+				b, err = newORTBackend(rt, modelPath, fallback)
+				if err == nil {
+					break
+				}
+			}
+		}
 		if err != nil {
 			return nil, err
 		}

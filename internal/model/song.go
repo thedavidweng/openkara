@@ -24,22 +24,23 @@ const (
 )
 
 type Song struct {
-	Hash             string           `json:"hash"`
-	FilePath         *string          `json:"file_path"`
-	AudioSourceKind  AudioSourceKind  `json:"audio_source_kind"`
-	CdgPath          *string          `json:"cdg_path"`
-	MediaGContainer  *MediaGContainer `json:"media_g_container"`
-	Instrumental     bool             `json:"instrumental"`
-	Language         *string          `json:"language"`
-	Title            *string          `json:"title"`
-	Artist           *string          `json:"artist"`
-	Album            *string          `json:"album"`
-	DurationMS       int64            `json:"duration_ms"`
-	CoverArt         []byte           `json:"cover_art"`
-	HasCoverArt      bool             `json:"has_cover_art"`
-	ArtworkThumbPath *string          `json:"artwork_thumb_path"`
-	ImportedAt       int64            `json:"imported_at"`
-	OriginalExt      *string          `json:"original_ext"`
+	Hash               string           `json:"hash"`
+	FilePath           *string          `json:"file_path"`
+	AudioSourceKind    AudioSourceKind  `json:"audio_source_kind"`
+	CdgPath            *string          `json:"cdg_path"`
+	MediaGContainer    *MediaGContainer `json:"media_g_container"`
+	Instrumental       bool             `json:"instrumental"`
+	Language           *string          `json:"language"`
+	Title              *string          `json:"title"`
+	Artist             *string          `json:"artist"`
+	Album              *string          `json:"album"`
+	DurationMS         int64            `json:"duration_ms"`
+	CoverArt           []byte           `json:"cover_art"`
+	HasCoverArt        bool             `json:"has_cover_art"`
+	ArtworkThumbPath   *string          `json:"artwork_thumb_path"`
+	ArtworkPreviewPath string           `json:"artwork_preview_path,omitempty"`
+	ImportedAt         int64            `json:"imported_at"`
+	OriginalExt        *string          `json:"original_ext"`
 }
 
 func (s *Song) IsMediaG() bool      { return s.MediaGContainer != nil || s.CdgPath != nil }

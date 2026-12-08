@@ -26,8 +26,15 @@ type MonitorManager struct {
 
 	mu             sync.Mutex
 	AudienceWindow *mygo.Window
+	mainWindow     *mygo.Window
 	displays       func() []mygo.Display
 	newWindow      func(mygo.WindowOptions) *mygo.Window
+}
+
+func (m *MonitorManager) SetMainWindow(win *mygo.Window) {
+	m.mu.Lock()
+	m.mainWindow = win
+	m.mu.Unlock()
 }
 
 func NewMonitorManager(store *uistate.AppStore) *MonitorManager {
@@ -167,6 +174,9 @@ func (m *MonitorManager) OpenAudience(monitorID string) error {
 		BackgroundColor: "#000000",
 		Content:         content,
 	})
+	if err := AttachYoutubeWindow(m.store, win); err != nil {
+		m.store.ReportError("Attach audience YouTube player", err)
+	}
 	win.OnClosed(func() {
 		m.mu.Lock()
 		current := m.AudienceWindow == win
@@ -176,6 +186,14 @@ func (m *MonitorManager) OpenAudience(monitorID string) error {
 		m.mu.Unlock()
 		if current {
 			m.store.AudienceOpen.Set(false)
+			m.mu.Lock()
+			main := m.mainWindow
+			m.mu.Unlock()
+			if main != nil && !main.IsDestroyed() {
+				if err := AttachYoutubeWindow(m.store, main); err != nil {
+					m.store.ReportError("Attach YouTube player", err)
+				}
+			}
 		}
 	})
 	m.mu.Lock()
@@ -332,6 +350,9 @@ func AudienceView(store *uistate.AppStore) ui.Element {
 			_ = store.LyricsRomanization.Get()
 			_ = store.PlainTextPage.Get()
 			stage.Repaint()
+		})
+		ui.Show(func() bool { return store.ActiveYoutubeURL.Get() != "" }, func() {
+			AudienceYoutubeStageView(store).Style(style.Position(style.Absolute), style.Left(0), style.Top(0), style.Right(0), style.Bottom(0))
 		})
 
 		bar := ui.Box().Style(
