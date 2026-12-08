@@ -1,6 +1,7 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { parseSync, Visitor } from "oxc-parser";
 import { describe, expect, test } from "vite-plus/test";
 
 const repoRoot = fileURLToPath(new URL("../..", import.meta.url));
@@ -25,8 +26,8 @@ function walkFiles(root: string, extensions: Set<string>): string[] {
   return files.sort();
 }
 
-function isTypeScriptTestFile(file: string): boolean {
-  return /\.(test|spec)\.tsx?$/.test(file);
+function isScriptTestFile(file: string): boolean {
+  return /\.(test|spec)\.[jt]sx?$/.test(file);
 }
 
 function isRustTestFile(file: string): boolean {
@@ -37,111 +38,79 @@ function isRustTestFile(file: string): boolean {
   );
 }
 
-function stripComments(source: string): string {
-  let stripped = "";
-  let mode: "code" | "line-comment" | "block-comment" | "string" = "code";
-  let quote = "";
-  let index = 0;
-
-  while (index < source.length) {
-    const char = source[index];
-    const next = source[index + 1];
-
-    if (mode === "line-comment") {
-      if (char === "\n") {
-        stripped += char;
-        mode = "code";
-      }
-      index++;
-      continue;
-    }
-
-    if (mode === "block-comment") {
-      if (char === "*" && next === "/") {
-        stripped += "  ";
-        index += 2;
-        mode = "code";
-      } else {
-        stripped += char === "\n" ? char : " ";
-        index++;
-      }
-      continue;
-    }
-
-    if (mode === "string") {
-      stripped += char;
-      if (char === "\\" && next !== undefined) {
-        stripped += next;
-        index += 2;
-        continue;
-      }
-      if (char === quote) {
-        mode = "code";
-      }
-      index++;
-      continue;
-    }
-
-    if (char === "/" && next === "/") {
-      mode = "line-comment";
-      index += 2;
-      continue;
-    }
-    if (char === "/" && next === "*") {
-      mode = "block-comment";
-      index += 2;
-      continue;
-    }
-    if (char === "'" || char === '"' || char === "`") {
-      mode = "string";
-      quote = char;
-    }
-    stripped += char;
-    index++;
+function parseModule(source: string, file: string) {
+  const parsed = parseSync(file, source);
+  if (parsed.errors.length > 0) {
+    throw new Error(
+      `${file}: ${parsed.errors.map((error) => error.message).join("; ")}`,
+    );
   }
-
-  return stripped;
+  return parsed.program;
 }
 
-const FROM_IMPORT_PATTERN =
-  /(?:^|[;\r\n])\s*(?:import|export)\s+(?:type\s+)?[^;]*?\sfrom\s*["']([^"']+)["']/g;
-const SIDE_EFFECT_IMPORT_PATTERN = /(?:^|[;\r\n])\s*import\s*["']([^"']+)["']/g;
-const DYNAMIC_IMPORT_PATTERN = /\bimport\s*\(\s*["']([^"']+)["']\s*\)/g;
-
-function specifiersIn(sourceWithoutComments: string): string[] {
-  return [
-    ...sourceWithoutComments.matchAll(FROM_IMPORT_PATTERN),
-    ...sourceWithoutComments.matchAll(SIDE_EFFECT_IMPORT_PATTERN),
-  ]
-    .sort((left, right) => left.index - right.index)
-    .map((match) => match[1]);
+function importSpecifiers(
+  source: string,
+  file: string,
+  includeDynamic = false,
+): string[] {
+  const values: string[] = [];
+  function record(value: string | null | undefined) {
+    if (typeof value === "string") values.push(value);
+  }
+  new Visitor({
+    ImportDeclaration(node) {
+      record(node.source.value);
+    },
+    ExportNamedDeclaration(node) {
+      record(node.source?.value);
+    },
+    ExportAllDeclaration(node) {
+      record(node.source.value);
+    },
+    ImportExpression({ source: request }) {
+      if (!includeDynamic) return;
+      if (request.type === "Literal" && typeof request.value === "string") {
+        record(request.value);
+      } else if (
+        request.type === "TemplateLiteral" &&
+        request.expressions.length === 0
+      ) {
+        record(request.quasis[0]?.value.cooked);
+      }
+    },
+    TSImportType(node) {
+      if (includeDynamic) record(node.source.value);
+    },
+  }).visit(parseModule(source, file));
+  return values;
 }
 
-function staticImportSpecifiers(source: string): string[] {
-  return specifiersIn(stripComments(source));
-}
-
-function directImportSpecifiers(source: string): string[] {
-  const withoutComments = stripComments(source);
-  return [
-    ...specifiersIn(withoutComments),
-    ...withoutComments.matchAll(DYNAMIC_IMPORT_PATTERN),
-  ].map((match) => match[1]);
+function mentionsTauriBackend(source: string, file: string): boolean {
+  let found = false;
+  new Visitor({
+    Identifier(node) {
+      if (node.name === "tauriBackend") found = true;
+    },
+  }).visit(parseModule(source, file));
+  return found;
 }
 
 function isTauriSpecifier(specifier: string): boolean {
   return specifier === "@tauri-apps" || specifier.startsWith("@tauri-apps/");
 }
 
-const typeScriptExtensions = new Set([".ts", ".tsx"]);
+const scriptExtensions = new Set([".ts", ".tsx", ".js", ".jsx"]);
 
-function typeScriptFilesUnder(root: string): string[] {
-  return walkFiles(root, typeScriptExtensions).filter(
-    (file) => !isTypeScriptTestFile(file),
+function scriptFilesUnder(root: string): string[] {
+  return walkFiles(root, scriptExtensions).filter(
+    (file) => !isScriptTestFile(file),
   );
 }
 
-const typeScriptFiles = typeScriptFilesUnder(srcRoot);
+const scriptFiles = [
+  ...scriptFilesUnder(srcRoot),
+  ...scriptFilesUnder(websiteSrcRoot),
+];
 const desktopTauriAllowlist = new Set([
   "src/lib/tauri/invoke.ts",
   "src/lib/fullscreen-player.ts",
@@ -157,6 +126,18 @@ function isDesktopTauriPath(file: string): boolean {
   );
 }
 
+function directTauriViolations(
+  readSource = (file: string) => readFileSync(file, "utf8"),
+): string[] {
+  return scriptFiles.flatMap((file) => {
+    const relative = repoPath(file);
+    if (isDesktopTauriPath(relative)) return [];
+    return importSpecifiers(readSource(file), file, true)
+      .filter(isTauriSpecifier)
+      .map((specifier) => `${relative} imports ${specifier}`);
+  });
+}
+
 function resolveLocalModule(
   specifier: string,
   fromFile: string,
@@ -170,7 +151,6 @@ function resolveLocalModule(
     return null;
   }
 
-  const scriptExtensions = new Set([".ts", ".tsx", ".js", ".jsx"]);
   const extension = path.extname(base);
   const hasScriptExtension = scriptExtensions.has(extension);
   if (extension && !hasScriptExtension && existsSync(base)) {
@@ -220,8 +200,9 @@ function findStaticTauriEdges(entryFile: string): string[] {
     }
     visited.add(file);
 
-    for (const specifier of staticImportSpecifiers(
+    for (const specifier of importSpecifiers(
       readFileSync(file, "utf8"),
+      file,
     )) {
       if (isTauriSpecifier(specifier)) {
         violations.push(`${repoPath(file)} statically imports ${specifier}`);
@@ -238,30 +219,40 @@ function findStaticTauriEdges(entryFile: string): string[] {
 }
 
 describe("Tauri isolation boundary", () => {
-  test("TypeScript imports @tauri-apps only in the desktop adapter allowlist", () => {
-    expect(directImportSpecifiers('await import("./dynamic");')).toEqual([
-      "./dynamic",
+  test("parses literal dynamic imports with options, not lookalike text", () => {
+    const source = [
+      'const ignored = "import(\\"@tauri-apps/ignored\\")";',
+      '// import("@tauri-apps/comment")',
+      'const view = <button onClick={() => import("@tauri-apps/api/core", {})} />;',
+      "import(`@tauri-apps/plugin-dialog`);",
+      "import(variable);",
+      'type NativeWindow = import("@tauri-apps/api/window").Window;',
+    ].join("\n");
+    expect(importSpecifiers(source, "fixture.tsx")).toEqual([]);
+    expect(importSpecifiers(source, "fixture.tsx", true)).toEqual([
+      "@tauri-apps/api/core",
+      "@tauri-apps/plugin-dialog",
+      "@tauri-apps/api/window",
     ]);
+  });
 
-    const violations = typeScriptFiles.flatMap((file) => {
-      const relative = repoPath(file);
-      if (isDesktopTauriPath(relative)) {
-        return [];
-      }
-      return directImportSpecifiers(readFileSync(file, "utf8"))
-        .filter(isTauriSpecifier)
-        .map((specifier) => `${relative} imports ${specifier}`);
-    });
+  test("checks website source while permitting explicit desktop adapters", () => {
+    const preview = path.join(websiteSrcRoot, "AppPreview.tsx");
+    const desktop = path.join(srcRoot, "lib/tauri/invoke.ts");
+    const injected = 'void import("@tauri-apps/api/core", {});';
+    expect(
+      directTauriViolations((file) =>
+        file === preview || file === desktop ? injected : "",
+      ),
+    ).toEqual(["website/src/AppPreview.tsx imports @tauri-apps/api/core"]);
+  });
 
-    expect(violations).toEqual([]);
+  test("JavaScript and TypeScript import @tauri-apps only in desktop adapters", () => {
+    expect(directTauriViolations()).toEqual([]);
   });
 
   test("tauriBackend is referenced only by desktop composition and its adapter", () => {
-    const files = [
-      ...typeScriptFilesUnder(srcRoot),
-      ...typeScriptFilesUnder(websiteSrcRoot),
-    ];
-    const violations = files.flatMap((file) => {
+    const violations = scriptFiles.flatMap((file) => {
       const relative = repoPath(file);
       const allowed =
         relative === "src/lib/backend/tauri-backend.ts" ||
@@ -270,7 +261,7 @@ describe("Tauri isolation boundary", () => {
       if (allowed) {
         return [];
       }
-      return stripComments(readFileSync(file, "utf8")).match(/\btauriBackend\b/)
+      return mentionsTauriBackend(readFileSync(file, "utf8"), file)
         ? [relative]
         : [];
     });
@@ -280,8 +271,9 @@ describe("Tauri isolation boundary", () => {
 
   test("shared app entrypoints have no static transitive edge to @tauri-apps", () => {
     expect(
-      staticImportSpecifiers(
+      importSpecifiers(
         'import {\n  value\n} from "./value";\nimport "./side-effect";\nexport * from "./reexport";',
+        "fixture.ts",
       ),
     ).toEqual(["./value", "./side-effect", "./reexport"]);
     expect(

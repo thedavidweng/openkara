@@ -24,112 +24,24 @@ composition and small desktop adapters. Do not build a second plugin system,
 a general dependency-injection framework, or one-to-one wrappers for every
 Tauri API.
 
-The TypeScript boundary is:
+Desktop startup explicitly supplies the Tauri backend and platform. Shared
+React code talks to the `Backend` and `PlatformHost` ports; selecting no host is
+not a reason to fall back to Tauri. The browser preview supplies its own RPC
+backend and explicitly leaves unsupported native capabilities absent. Its
+Tauri mock is a fixture, not a production browser transport.
 
-- `src/lib/backend/types.ts` defines the domain-facing `Backend` port.
-- `src/lib/backend/default-backend.ts` forwards to an explicitly configured
-  backend and fails when startup did not configure one.
-- `src/lib/backend/rpc-backend.ts` builds the backend from an `InvokeCommand`
-  function. It does not import Tauri.
-- `src/runtime/event-source.ts` defines typed runtime events.
-- `src/platform/types.ts` defines `PlatformHost` capabilities.
-- `src/main.tsx` is the desktop composition. It selects `tauriBackend` and
-  `tauriPlatform` explicitly.
-- `website/src/AppPreview.tsx` is the browser preview composition. It selects
-  a browser platform and an RPC backend explicitly. The preview uses the
-  existing Tauri mock internals as a test fixture. This is not production
-  browser support.
+Rust domain modules receive plain values, handles, streams and an event-sink
+port. The desktop shell owns Tauri lifecycle, IPC and the event implementation.
 
-The Rust boundary is:
+Native windows, notifications, updates and embedded WebViews are intentionally
+desktop-only. Keep deliberate lazy loading for native features such as the
+embedded YouTube WebView so the shared static entry graph stays portable.
+Transport-neutral RPC commands do not require a Tauri package even where the
+directory name is historical.
 
-- `src-tauri/src/app_events.rs` defines `AppEventSink` and `EventEmitter`.
-  Domain code receives this port and does not know the desktop event system.
-- `src-tauri/src/async_util.rs` owns the Tokio bridge needed by domain code.
-- `src-tauri/src/audio/`, `cache/`, `remote/`, `separator/`, `services/`,
-  `catalog/plugin.rs`, and `catalog/reveal.rs` are the enforced pure domain
-  set. They must not reference `tauri::` or `tauri_plugin_`.
-- `src-tauri/src/commands/`, `lib.rs`, `app_runtime.rs`, `app_menu.rs`,
-  `window_shell.rs`, `source_registry_link.rs`, and `catalog/artwork.rs` are
-  the outer Tauri shell.
-
-`tests/contract/tauri-isolation-boundary.test.ts` is the automated gate.
-It checks direct TypeScript imports, `tauriBackend` ownership, the static
-shared-entry import graph, and the pure Rust domain set.
-
-## Inventory & Platform Boundaries
-
-The paths in this inventory are code evidence. Direct Tauri use in these
-desktop modules is intentional. Each module supplies a capability that Tauri
-itself provides, or composes that capability for the desktop host.
-
-### TypeScript composition
-
-- `src/lib/backend/tauri-backend.ts` binds `tauriInvoke` to
-  `createRpcBackend`. It is the only owner of the exported `tauriBackend`.
-- `src/main.tsx` installs that backend and the Tauri platform. Shared startup
-  does not silently select Tauri.
-- `website/src/AppPreview.tsx` installs a browser platform and an independent
-  RPC backend. It proves UI reuse. It does not prove production Web App
-  readiness.
-- `src/platform/browser.ts` supplies explicit absent capabilities with `null`.
-  It does not fake native support.
-- `src/platform/context.tsx` uses the browser platform as the neutral default.
-  Desktop startup replaces it explicitly.
-
-### Intentional desktop-only TypeScript modules
-
-| Module                                 | Direct Tauri capability                                                                          |
-| -------------------------------------- | ------------------------------------------------------------------------------------------------ |
-| `src/platform/tauri/platform.ts`       | File URLs, dialogs, window state, drag-and-drop, fullscreen windows, monitors, menus, and events |
-| `src/platform/tauri/event-source.ts`   | Typed runtime events through Tauri `listen`                                                      |
-| `src/platform/tauri/updater.ts`        | Update check, download, install, relaunch, and update events                                     |
-| `src/lib/tauri/invoke.ts`              | The single typed IPC transport bridge                                                            |
-| `src/lib/fullscreen-player.ts`         | Monitor enumeration and the secondary fullscreen window                                          |
-| `src/lib/native-context-menu.ts`       | Native popup menus                                                                               |
-| `src/lib/notifications.ts`             | Native notification permission and delivery                                                      |
-| `src/playback/youtube-watch-native.ts` | Embedded WebView creation, placement, reparenting, and control                                   |
-| `src/runtime/window-shell-runtime.ts`  | Native titlebar menu resources                                                                   |
-
-`src/playback/youtube-transport.ts` loads `youtube-watch-native.ts` with a
-dynamic import. This keeps the native embedded-WebView implementation outside
-the shared static entry graph. The feature remains desktop-only.
-
-The command factories in `src/lib/tauri/*.ts` are transport-neutral RPC client
-code despite their directory name. Only `src/lib/tauri/invoke.ts` imports a
-Tauri package. `createRpcBackend` can use the same factories with another
-`InvokeCommand` transport.
-
-### Rust modules
-
-The pure domain set uses ordinary Rust inputs, domain errors, SQLite handles,
-paths, streams, or `EventEmitter`. It must not use command attributes,
-`AppHandle`, `State`, plugin types, or Tauri event emission. The automated
-gate covers:
-
-- `src-tauri/src/audio/`
-- `src-tauri/src/cache/`
-- `src-tauri/src/remote/`
-- `src-tauri/src/separator/`
-- `src-tauri/src/services/`
-- `src-tauri/src/app_events.rs`
-- `src-tauri/src/async_util.rs`
-- `src-tauri/src/catalog/plugin.rs`
-- `src-tauri/src/catalog/reveal.rs`
-
-The outer shell keeps direct Tauri use for these reasons:
-
-- `src-tauri/src/commands/` adapts IPC commands to domain operations.
-- `src-tauri/src/lib.rs` registers plugins, commands, URI schemes, updater,
-  single-instance behavior, window state, and deep links.
-- `src-tauri/src/app_runtime.rs` composes application state, paths, windows,
-  workers, and the Tauri implementation of `AppEventSink`.
-- `src-tauri/src/app_menu.rs` builds the native application menu.
-- `src-tauri/src/window_shell.rs` configures native window chrome, including
-  the macOS bridge.
-- `src-tauri/src/source_registry_link.rs` validates and receives
-  `openkara://` deep links.
-- `src-tauri/src/catalog/artwork.rs` serves source artwork through the
-  desktop `source-art` URI scheme.
+The [architecture contract test](../../tests/contract/tauri-isolation-boundary.test.ts)
+is the source of truth for the direct-import allowances, the shared entry
+graphs, `tauriBackend` ownership, and the enforced pure Rust scope.
 
 ## Browser vs Native/Server Capability Matrix
 
