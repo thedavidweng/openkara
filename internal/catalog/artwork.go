@@ -1,9 +1,11 @@
 package catalog
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"io"
 	"net"
@@ -11,8 +13,6 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
-	"sort"
-	"strings"
 	"sync"
 	"time"
 )
@@ -47,22 +47,16 @@ func NewArtworkCache(dir string, capacity int, client *http.Client) *ArtworkCach
 }
 
 func artworkKey(sourceID, rawurl string, headers map[string]string) string {
-	names := make([]string, 0, len(headers))
-	for name := range headers {
-		names = append(names, strings.ToLower(name))
+	if headers == nil {
+		headers = map[string]string{}
 	}
-	sort.Strings(names)
-	h := sha256.New()
-	h.Write([]byte(sourceID))
-	h.Write([]byte{0})
-	h.Write([]byte(rawurl))
-	for _, name := range names {
-		h.Write([]byte{0})
-		h.Write([]byte(name))
-		h.Write([]byte{0})
-		h.Write([]byte(headers[name]))
-	}
-	return hex.EncodeToString(h.Sum(nil))
+	var identity bytes.Buffer
+	encoder := json.NewEncoder(&identity)
+	encoder.SetEscapeHTML(false)
+	_ = encoder.Encode([]any{sourceID, rawurl, headers})
+	encoded := bytes.TrimSuffix(identity.Bytes(), []byte("\n"))
+	sum := sha256.Sum256(encoded)
+	return hex.EncodeToString(sum[:])
 }
 
 func (c *ArtworkCache) touchLocked(k string) {
@@ -89,13 +83,13 @@ func (c *ArtworkCache) Register(sourceID, rawurl string, headers map[string]stri
 	}
 	c.mu.Lock()
 	if _, ok := c.entries[k]; !ok {
-		c.entries[k] = &artworkEntry{SourceID: sourceID, URL: rawurl, Headers: copied, Path: filepath.Join(c.dir, k)}
+		c.entries[k] = &artworkEntry{SourceID: sourceID, URL: rawurl, Headers: copied, Path: filepath.Join(c.dir, k+".img")}
 		c.order = append(c.order, k)
 		for len(c.order) > c.capacity {
 			old := c.order[0]
 			c.order = c.order[1:]
 			delete(c.entries, old)
-			_ = os.Remove(filepath.Join(c.dir, old))
+			_ = os.Remove(filepath.Join(c.dir, old+".img"))
 		}
 	}
 	c.mu.Unlock()
@@ -155,7 +149,11 @@ func (c *ArtworkCache) Load(ctx context.Context, artworkURL string) ([]byte, str
 		return nil, "", errors.New("artwork descriptor not found")
 	}
 	if data, err := os.ReadFile(entry.Path); err == nil {
-		return data, entry.MIME, nil
+		mime := entry.MIME
+		if mime == "" {
+			mime = http.DetectContentType(data)
+		}
+		return data, mime, nil
 	}
 	u, err := url.Parse(entry.URL)
 	if err != nil || (u.Scheme != "https" && u.Scheme != "http") {

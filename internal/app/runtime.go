@@ -100,6 +100,7 @@ func NewRuntime(ctx context.Context, opts RuntimeOptions) (*Runtime, error) {
 			return nil, err
 		}
 	}
+	_ = librarySvc.OpenActive()
 
 	language := "en"
 	if configured := cfg.Config().Language; configured != nil && *configured != "" {
@@ -134,7 +135,7 @@ func NewRuntime(ctx context.Context, opts RuntimeOptions) (*Runtime, error) {
 	runtime.cdg = cdgSvc
 
 	tap := airplay.NewAudioTap(32)
-	hls, hlsErr := airplay.BindHLSServer(filepath.Join(appDataDir, "airplay"))
+	hls, hlsErr := airplay.BindHLSServer(filepath.Join(appDataDir, config.AirPlayDirName))
 	if hlsErr == nil {
 		runtime.hls = hls
 	}
@@ -163,7 +164,7 @@ func NewRuntime(ctx context.Context, opts RuntimeOptions) (*Runtime, error) {
 	runtime.lyrics = lyricsSvc
 
 	host, err := sourcehost.New(sourcehost.Options{
-		DataRoot:          filepath.Join(appDataDir, "sources"),
+		DataRoot:          filepath.Join(appDataDir, config.StreamingSourcesDirName),
 		Credentials:       store,
 		Events:            bus,
 		AllowLoopbackHTTP: opts.AllowLoopbackHTTP,
@@ -173,12 +174,13 @@ func NewRuntime(ctx context.Context, opts RuntimeOptions) (*Runtime, error) {
 		return nil, err
 	}
 	catalogSvc, err := catalog.New(catalog.Options{
-		DataRoot: filepath.Join(appDataDir, "catalog"),
-		Source:   host,
-		Host:     host,
-		Library:  librarySvc,
-		Config:   cfg,
-		Events:   bus,
+		DataRoot:    filepath.Join(appDataDir, "catalog"),
+		ArtworkRoot: filepath.Join(appDataDir, config.SourceArtworkDirName),
+		Source:      host,
+		Host:        host,
+		Library:     librarySvc,
+		Config:      cfg,
+		Events:      bus,
 	})
 	if err != nil {
 		_ = runtime.Close()

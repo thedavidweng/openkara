@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/thedavidweng/openkara/internal/config"
 	"github.com/thedavidweng/openkara/internal/contracts"
 	"github.com/thedavidweng/openkara/internal/events"
 	"github.com/thedavidweng/openkara/internal/model"
@@ -211,5 +212,32 @@ func TestToastCapAndSidebarClamp(t *testing.T) {
 	poster.drain()
 	if got := store.SidebarWidth.Get(); got != SidebarMinWidth {
 		t.Fatalf("sidebar width = %v", got)
+	}
+}
+
+func TestThemePreferenceInitializesDarkMode(t *testing.T) {
+	dir := t.TempDir()
+	manager, err := config.Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	theme := config.ThemeSystem
+	if err := manager.Update(func(c *config.AppConfig) { c.ThemePreference = &theme }); err != nil {
+		t.Fatal(err)
+	}
+	services := &contracts.RuntimeServices{Config: manager}
+	poster := func(fn func()) { fn() }
+	if got := NewAppStore(services, poster, func() bool { return true }).DarkMode.Peek(); !got {
+		t.Fatal("system dark should initialize dark mode")
+	}
+	if got := NewAppStore(services, poster, func() bool { return false }).DarkMode.Peek(); got {
+		t.Fatal("system light should initialize light mode")
+	}
+	light := config.ThemeLight
+	if err := manager.Update(func(c *config.AppConfig) { c.ThemePreference = &light }); err != nil {
+		t.Fatal(err)
+	}
+	if got := NewAppStore(services, poster, func() bool { return true }).DarkMode.Peek(); got {
+		t.Fatal("explicit light should initialize light mode")
 	}
 }

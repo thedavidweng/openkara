@@ -99,3 +99,27 @@ func TestLegacyRuntimePlan(t *testing.T) {
 		t.Fatalf("plan %#v", plan)
 	}
 }
+
+func TestLegacyRuntimePathFallsBackToRuntimeDirectory(t *testing.T) {
+	app := t.TempDir()
+	old := filepath.Join(app, "runtime", ORTRuntimeFilename())
+	if err := os.MkdirAll(filepath.Dir(old), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(old, []byte("runtime"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if got := LegacyRuntimePath(app); got != old {
+		t.Fatalf("legacy runtime path = %q, want %q", got, old)
+	}
+	preferred := filepath.Join(app, "onnxruntime", ORTRuntimeFilename())
+	if err := os.MkdirAll(filepath.Dir(preferred), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(preferred, []byte("runtime"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if got := LegacyRuntimePath(app); got != preferred {
+		t.Fatalf("preferred runtime path = %q, want %q", got, preferred)
+	}
+}

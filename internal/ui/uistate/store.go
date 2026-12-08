@@ -237,6 +237,12 @@ type AppStore struct {
 	SearchQuery             *ui.Signal[string]
 	SortMode                *ui.Signal[config.LibrarySortMode]
 	DarkMode                *ui.Signal[bool]
+	ThemePreference         *ui.Signal[config.ThemePreference]
+	CoverArtBackdrop        *ui.Signal[bool]
+	HideBatchSeparate       *ui.Signal[bool]
+	HideUpgradeAll          *ui.Signal[bool]
+	AudioOutputDevice       *ui.Signal[string]
+	IsFullscreen            *ui.Signal[bool]
 	Locale                  *ui.Signal[string]
 
 	Songs           *ui.Signal[[]model.Song]
@@ -307,7 +313,7 @@ type AppStore struct {
 func stateSignal[T comparable](v T) *ui.Signal[T] { return ui.NewSignal(v) }
 func dataSignal[T any](v T) *ui.Signal[T]         { return ui.NewSignalFunc(v, nil) }
 
-func NewAppStore(services *contracts.RuntimeServices, post MainThreadPoster) *AppStore {
+func NewAppStore(services *contracts.RuntimeServices, post MainThreadPoster, systemDark ...func() bool) *AppStore {
 	if post == nil {
 		panic("uistate: NewAppStore requires a UI-thread poster")
 	}
@@ -315,6 +321,16 @@ func NewAppStore(services *contracts.RuntimeServices, post MainThreadPoster) *Ap
 	if services != nil && services.Config != nil {
 		cfg = services.Config.Config()
 	}
+	themePreference := cfg.EffectiveThemePreference()
+	dark := themePreference != config.ThemeLight
+	if cfg.ThemePreference != nil && *cfg.ThemePreference == config.ThemeSystem && len(systemDark) != 0 && systemDark[0] != nil {
+		dark = systemDark[0]()
+	}
+	audioOutputDevice := ""
+	if cfg.OutputDeviceID != nil {
+		audioOutputDevice = *cfg.OutputDeviceID
+	}
+	isFullscreen := cfg.WindowState != nil && cfg.WindowState.FullScreen
 	eq := model.DefaultEqSettings()
 	eq.Enabled = cfg.EffectiveEqEnabled()
 	eq.Bands[0].GainDB = cfg.EffectiveEqGainsDB()[0]
@@ -341,7 +357,13 @@ func NewAppStore(services *contracts.RuntimeServices, post MainThreadPoster) *Ap
 		ActiveMonitorID:         stateSignal(""),
 		SearchQuery:             stateSignal(""),
 		SortMode:                stateSignal(cfg.EffectiveLibrarySortMode()),
-		DarkMode:                stateSignal(cfg.EffectiveThemePreference() != config.ThemeLight),
+		DarkMode:                stateSignal(dark),
+		ThemePreference:         stateSignal(themePreference),
+		CoverArtBackdrop:        stateSignal(cfg.EffectiveCoverArtBackdrop()),
+		HideBatchSeparate:       stateSignal(cfg.EffectiveHideBatchSeparate()),
+		HideUpgradeAll:          stateSignal(cfg.EffectiveHideUpgradeAll()),
+		AudioOutputDevice:       stateSignal(audioOutputDevice),
+		IsFullscreen:            stateSignal(isFullscreen),
 		Locale:                  stateSignal(locale),
 
 		Songs:           dataSignal[[]model.Song](nil),
@@ -418,6 +440,59 @@ func (s *AppStore) dispatch(fn func()) {
 	post := s.post
 	s.postMu.RUnlock()
 	post(fn)
+}
+
+func (s *AppStore) HydrateStartup() {
+	if s.Services == nil {
+		return
+	}
+	if library := s.Services.Library; library != nil {
+		ctx := context.Background()
+		registry, registryErr := library.RegistrySnapshot(ctx)
+		songs, songsErr := library.ListSongs(ctx)
+		playlists, playlistsErr := library.ListPlaylists(ctx)
+		rotation, rotationErr := library.RotationState(ctx)
+		if registryErr == nil {
+			s.RemoteLibraries.Set(remoteLibraries(registry.Libraries))
+		}
+		if songsErr == nil {
+			s.Songs.Set(songs)
+		}
+		if playlistsErr == nil {
+			s.Playlists.Set(playlists)
+		}
+		if rotationErr == nil {
+			s.Rotation.Set(rotation)
+		}
+		hydrateErr := registryErr
+		if hydrateErr == nil {
+			hydrateErr = songsErr
+		}
+		if hydrateErr == nil {
+			hydrateErr = playlistsErr
+		}
+		if hydrateErr == nil {
+			hydrateErr = rotationErr
+		}
+		if hydrateErr != nil {
+			s.LibraryStatus.Set(LibraryStatus{Error: commandError(hydrateErr)})
+		} else {
+			s.LibraryStatus.Set(LibraryStatus{Ready: true, Registry: registry})
+		}
+	}
+	if host := s.Services.SourceHost; host != nil {
+		ctx := context.Background()
+		if sources, err := host.ListSources(ctx); err == nil {
+			sessions := make(map[string]model.StreamingSession, len(sources))
+			for _, source := range sources {
+				if session, sessionErr := host.Session(ctx, source.SourceID); sessionErr == nil {
+					sessions[source.SourceID] = session
+				}
+			}
+			s.StreamingSources.Set(sources)
+			s.StreamingSessions.Set(sessions)
+		}
+	}
 }
 
 func (s *AppStore) SetSidebarWidth(width float32) {

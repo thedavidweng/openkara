@@ -203,6 +203,12 @@ func (s *Service) resetActive() {
 	s.db = nil
 	s.root = nil
 }
+
+func (s *Service) OpenActive() error {
+	_, _, err := s.active()
+	return err
+}
+
 func (s *Service) active() (root *Root, db *cache.DB, err error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()

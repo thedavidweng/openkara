@@ -1,6 +1,7 @@
 package config
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -190,6 +191,124 @@ func TestStandardDirs(t *testing.T) {
 		dir, err := fn()
 		if err != nil || dir == "" {
 			t.Fatalf("%s dir: %v %q", name, err, dir)
+		}
+	}
+}
+
+func TestAppDataDirUsesTauriBundleIdentifier(t *testing.T) {
+	dir, err := AppDataDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if filepath.Base(dir) != TauriBundleIdentifier {
+		t.Fatalf("app data dir = %q", dir)
+	}
+	if runtime.GOOS == "darwin" {
+		home, _ := os.UserHomeDir()
+		want := filepath.Join(home, "Library", "Application Support", TauriBundleIdentifier)
+		if dir != want {
+			t.Fatalf("macOS app data dir = %q, want %q", dir, want)
+		}
+	}
+}
+
+func TestLinuxAppDataDirPrefersTauriDataHomeWithConfigCompatibility(t *testing.T) {
+	home := t.TempDir()
+	dataHome := filepath.Join(home, "data")
+	configHome := filepath.Join(home, "config")
+	env := map[string]string{"XDG_DATA_HOME": dataHome, "XDG_CONFIG_HOME": configHome}
+	getenv := func(key string) string { return env[key] }
+	want := filepath.Join(dataHome, TauriBundleIdentifier)
+	if got := linuxAppDataDir(home, getenv); got != want {
+		t.Fatalf("fresh linux dir = %q, want %q", got, want)
+	}
+
+	legacy := filepath.Join(configHome, TauriBundleIdentifier)
+	if err := os.MkdirAll(legacy, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(legacy, ConfigFilename), []byte(`{}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := linuxAppDataDir(home, getenv); got != legacy {
+		t.Fatalf("compatible linux dir = %q, want %q", got, legacy)
+	}
+
+	canonical := filepath.Join(dataHome, TauriBundleIdentifier)
+	if err := os.MkdirAll(canonical, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(canonical, ConfigFilename), []byte(`{}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := linuxAppDataDir(home, getenv); got != canonical {
+		t.Fatalf("canonical linux dir = %q, want %q", got, canonical)
+	}
+}
+
+func TestTauriConfigSchemaRoundTrip(t *testing.T) {
+	dir := t.TempDir()
+	raw := `{
+	  "active_library_id":"library-local",
+	  "libraries":[{"kind":"local","id":"library-local","display_name":"Local","root_path":"/tmp/library"}],
+	  "stem_mode":"two_stem",
+	  "language":"zh-CN",
+	  "hide_batch_separate":true,
+	  "cover_art_backdrop":false,
+	  "lyrics_blur_inactive":true,
+	  "hide_upgrade_all":true,
+	  "model_variant":"htdemucs_ft",
+	  "lyrics_font_step":1,
+	  "execution_provider":"xnnpack",
+	  "eq_enabled":true,
+	  "eq_gains_db":[1,2,3,4,5],
+	  "crossfade_enabled":true,
+	  "crossfade_duration_ms":2500,
+	  "library_sort_mode":"title_asc",
+	  "theme_preference":"system",
+	  "update_policy":"auto_download",
+	  "youtube_source_enabled":true,
+	  "remote_cache_bytes_limit":12345,
+	  "pending_mirror_restore":true,
+	  "pending_mirror_restore_active_library_id":"library-local"
+	}`
+	if err := os.WriteFile(filepath.Join(dir, ConfigFilename), []byte(raw), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	manager, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := manager.Config()
+	if cfg.ActiveLibraryID == nil || *cfg.ActiveLibraryID != "library-local" || len(cfg.Libraries) != 1 {
+		t.Fatalf("registry not preserved: %+v", cfg)
+	}
+	if !cfg.EffectiveLyricsBlurInactive() || !cfg.EffectiveHideBatchSeparate() || !cfg.EffectiveHideUpgradeAll() || !cfg.EffectiveYoutubeSourceEnabled() {
+		t.Fatalf("boolean preferences not preserved: %+v", cfg)
+	}
+	if cfg.EffectiveLyricsFontStep() != 1 || cfg.EffectiveCrossfadeDurationMS() != 2500 || cfg.EffectiveLibrarySortMode() != LibrarySortTitleAsc || cfg.EffectiveThemePreference() != ThemeSystem {
+		t.Fatalf("scalar preferences not preserved: %+v", cfg)
+	}
+	if err := manager.Save(); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(filepath.Join(dir, ConfigFilename))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var saved map[string]any
+	if err := json.Unmarshal(data, &saved); err != nil {
+		t.Fatal(err)
+	}
+	for _, key := range []string{
+		"active_library_id", "libraries", "stem_mode", "language", "hide_batch_separate", "cover_art_backdrop",
+		"lyrics_blur_inactive", "hide_upgrade_all", "model_variant", "lyrics_font_step", "execution_provider",
+		"eq_enabled", "eq_gains_db", "crossfade_enabled", "crossfade_duration_ms", "library_sort_mode",
+		"theme_preference", "update_policy", "youtube_source_enabled", "remote_cache_bytes_limit",
+		"pending_mirror_restore", "pending_mirror_restore_active_library_id",
+	} {
+		if _, ok := saved[key]; !ok {
+			t.Errorf("saved config missing %s: %s", key, data)
 		}
 	}
 }

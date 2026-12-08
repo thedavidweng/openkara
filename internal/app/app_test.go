@@ -15,6 +15,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 	"github.com/thedavidweng/openkara/internal/audio"
+	"github.com/thedavidweng/openkara/internal/config"
 	"github.com/thedavidweng/openkara/internal/credentials"
 	"github.com/thedavidweng/openkara/internal/model"
 	"github.com/thedavidweng/openkara/internal/ui/uistate"
@@ -249,5 +250,104 @@ func TestAppEndToEnd(t *testing.T) {
 	}
 	if got := runtime.NumGoroutine(); got > goroutinesAtStart+1 {
 		t.Fatalf("goroutines leaked: before=%d after=%d", goroutinesAtStart, got)
+	}
+}
+
+func TestStartupHydratesTauriCompatibleState(t *testing.T) {
+	ctx := context.Background()
+	appDataDir := t.TempDir()
+	libraryRoot := t.TempDir()
+	sourceDir := t.TempDir()
+	factory, _ := audio.NewHeadlessPlayerFactory()
+
+	sourceState := filepath.Join(appDataDir, config.StreamingSourcesDirName)
+	if err := os.MkdirAll(sourceState, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	state := `{"generation":4,"sources":{"fixture":{"owner_binding":"","enabled":true,"registry_id":"registry","package_id":"package"}},"registries":[]}`
+	if err := os.WriteFile(filepath.Join(sourceState, "state.json"), []byte(state), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	rt, err := NewRuntime(ctx, RuntimeOptions{AppDataDir: appDataDir, LibraryRoot: libraryRoot, Credentials: credentials.NewMemoryStore(), PlayerFactory: factory, AllowLoopbackHTTP: true})
+	if err != nil {
+		t.Fatalf("NewRuntime: %v", err)
+	}
+	step := int8(1)
+	blur := true
+	cover := false
+	hideBatch := true
+	hideUpgrade := true
+	eqEnabled := true
+	gains := [5]float32{1, 2, 3, 4, 5}
+	crossfade := true
+	duration := uint32(2500)
+	sortMode := config.LibrarySortTitleAsc
+	theme := config.ThemeDark
+	device := "test-output"
+	if err := rt.Services.Config.Update(func(c *config.AppConfig) {
+		c.LyricsFontStep = &step
+		c.LyricsBlurInactive = &blur
+		c.CoverArtBackdrop = &cover
+		c.HideBatchSeparate = &hideBatch
+		c.HideUpgradeAll = &hideUpgrade
+		c.EqEnabled = &eqEnabled
+		c.EqGainsDB = &gains
+		c.CrossfadeEnabled = &crossfade
+		c.CrossfadeDurationMS = &duration
+		c.LibrarySortMode = &sortMode
+		c.ThemePreference = &theme
+		c.OutputDeviceID = &device
+		c.WindowState = &config.WindowState{FullScreen: true}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	wavPath := filepath.Join(sourceDir, "startup hydration.wav")
+	writeWAV(t, wavPath)
+	imported, err := rt.Services.Library.ImportSongs(ctx, []string{wavPath}, model.ImportSongsOptions{})
+	if err != nil || len(imported.Imported) != 1 {
+		t.Fatalf("ImportSongs: %+v %v", imported, err)
+	}
+	if _, err := rt.Services.Library.CreatePlaylist(ctx, "Startup playlist"); err != nil {
+		t.Fatal(err)
+	}
+	if err := rt.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	reopened, err := NewRuntime(ctx, RuntimeOptions{AppDataDir: appDataDir, Credentials: credentials.NewMemoryStore(), PlayerFactory: factory, AllowLoopbackHTTP: true})
+	if err != nil {
+		t.Fatalf("reopen runtime: %v", err)
+	}
+	poster := &queuedPoster{}
+	desktop := NewApp(reopened, poster.post)
+	defer func() { _ = desktop.Close() }()
+
+	if got := desktop.Store.Songs.Peek(); len(got) != 1 || got[0].Hash != imported.Imported[0].Hash {
+		t.Fatalf("songs not hydrated synchronously: %+v", got)
+	}
+	if got := desktop.Store.Playlists.Peek(); len(got) != 1 || got[0].Name != "Startup playlist" {
+		t.Fatalf("playlists not hydrated synchronously: %+v", got)
+	}
+	if got := desktop.Store.StreamingSources.Peek(); len(got) != 1 || got[0].SourceID != "fixture" {
+		t.Fatalf("streaming sources not hydrated synchronously: %+v", got)
+	}
+	if got := desktop.Store.LyricsFontSize.Peek(); got != 36 {
+		t.Fatalf("lyrics font size = %v", got)
+	}
+	if !desktop.Store.LyricsBlur.Peek() || desktop.Store.CoverArtBackdrop.Peek() || !desktop.Store.HideBatchSeparate.Peek() || !desktop.Store.HideUpgradeAll.Peek() {
+		t.Fatalf("display preferences not hydrated")
+	}
+	if eq := desktop.Store.EqSettings.Peek(); !eq.Enabled || eq.Bands[2].GainDB != 3 {
+		t.Fatalf("eq not hydrated: %+v", eq)
+	}
+	if cf := desktop.Store.CrossfadeSettings.Peek(); !cf.Enabled || cf.DurationMS != 2500 {
+		t.Fatalf("crossfade not hydrated: %+v", cf)
+	}
+	if desktop.Store.SortMode.Peek() != config.LibrarySortTitleAsc || !desktop.Store.DarkMode.Peek() || desktop.Store.AudioOutputDevice.Peek() != device || !desktop.Store.IsFullscreen.Peek() {
+		t.Fatalf("scalar preferences not hydrated")
+	}
+	if !desktop.Store.LibraryStatus.Peek().Ready {
+		t.Fatalf("library not ready at startup: %+v", desktop.Store.LibraryStatus.Peek())
 	}
 }
