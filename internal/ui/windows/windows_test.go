@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/url"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -70,6 +71,7 @@ type fakeCatalog struct {
 	playlistDetail  model.StreamingPlaylistDetail
 	browseCalled    chan struct{}
 	searchQueries   chan string
+	previewCalls    chan [2]string
 }
 
 func newFakeCatalog() *fakeCatalog {
@@ -80,6 +82,7 @@ func newFakeCatalog() *fakeCatalog {
 		playlistDetail:  model.StreamingPlaylistDetail{SourceID: "source", RemoteID: "playlist", Name: "Karaoke Mix", Tracks: []model.StreamingTrack{{SourceID: "source", RemoteTrackID: "remote 1", Title: "Song One", Artist: "Artist One"}}},
 		browseCalled:    make(chan struct{}, 4),
 		searchQueries:   make(chan string, 8),
+		previewCalls:    make(chan [2]string, 4),
 	}
 }
 
@@ -100,8 +103,9 @@ func (f *fakeCatalog) Playlist(context.Context, string, string, *string) (model.
 func (f *fakeCatalog) ResolveMatch(context.Context, string) (model.PlayableMatch, error) {
 	return model.PlayableMatch{}, nil
 }
-func (f *fakeCatalog) Preview(context.Context, string, string) (model.StreamingPreview, error) {
-	return model.StreamingPreview{}, errors.New("preview unavailable")
+func (f *fakeCatalog) Preview(_ context.Context, sourceID, remoteTrackID string) (model.StreamingPreview, error) {
+	f.previewCalls <- [2]string{sourceID, remoteTrackID}
+	return model.StreamingPreview{SourceID: sourceID, RemoteTrackID: remoteTrackID}, nil
 }
 func (f *fakeCatalog) RememberPlayableMatch(context.Context, string, string, string, string) error {
 	return nil
@@ -233,15 +237,77 @@ func TestMonitorPickerListsMonitorsAndDefaultPrefersSecondExternal(t *testing.T)
 	})
 	tester := ui.NewTester(func() { MonitorPickerButton(store, mgr) }, 500, 300)
 	tester.Frame()
+	if access, ok := tester.AccessByRole(ui.RoleButton, "Choose audience display"); !ok || access.Bounds.W != 28 || access.Bounds.H != 28 {
+		t.Fatalf("monitor toolbar button bounds = %#v, want 28x28", access.Bounds)
+	}
 	if err := tester.Click("Choose audience display"); err != nil {
 		t.Fatalf("click audience button: %v", err)
 	}
 	tester.Frame()
-	if !tester.HasText("Projector") || !tester.HasText("Built-in") {
-		t.Fatalf("monitor popover missing displays: %q", tester.Texts())
+	for _, text := range []string{"Select Monitor", "Local Display Output", "Projector", "Monitor 2", "1920x1080", "Built-in", "Monitor 1", "1512x982"} {
+		if !tester.HasText(text) {
+			t.Fatalf("monitor popover missing %q: %q", text, tester.Texts())
+		}
+	}
+	for _, unwanted := range []string{"Audience display", "Close audience window"} {
+		if tester.HasText(unwanted) {
+			t.Fatalf("monitor popover still has non-parity row %q: %q", unwanted, tester.Texts())
+		}
 	}
 	if got := defaultMonitorID(store.Monitors.Peek()); got != "2" {
 		t.Fatalf("default external monitor = %q, want 2", got)
+	}
+	tester.Close()
+}
+
+func TestStreamingTrackContextMenuPlaysPreviewAndImports(t *testing.T) {
+	catalog := newFakeCatalog()
+	store, _ := newTestStore(&contracts.RuntimeServices{Catalog: catalog})
+	track := model.StreamingTrack{SourceID: "source", RemoteTrackID: "remote 1", Title: "Song One", Artist: "Artist One"}
+	store.StreamingTracks.Set([]model.StreamingTrack{track})
+	selected := ui.NewSet[string]()
+	selectMode := ui.NewSignal(false)
+	importCalls := make(chan string, 1)
+	tester := ui.NewTester(func() {
+		streamingTrackList(store, selected, selectMode, func(sourceID string, remoteIDs []string) {
+			if len(remoteIDs) > 0 {
+				importCalls <- sourceID + ":" + remoteIDs[0]
+			}
+		})
+	}, 800, 300)
+	tester.Frame()
+
+	if err := tester.RightClick("Song One"); err != nil {
+		t.Fatalf("right-click streaming track: %v", err)
+	}
+	if got := tester.Menu(); !slices.Equal(got, []string{"Play Preview", "Import to Library"}) {
+		t.Fatalf("streaming track menu = %v", got)
+	}
+	if err := tester.ChooseMenuItem("Play Preview"); err != nil {
+		t.Fatalf("choose preview item: %v", err)
+	}
+	select {
+	case got := <-catalog.previewCalls:
+		if got != [2]string{"source", "remote 1"} {
+			t.Fatalf("preview call = %v", got)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("preview was not requested")
+	}
+
+	if err := tester.RightClick("Song One"); err != nil {
+		t.Fatalf("right-click streaming track again: %v", err)
+	}
+	if err := tester.ChooseMenuItem("Import to Library"); err != nil {
+		t.Fatalf("choose import item: %v", err)
+	}
+	select {
+	case got := <-importCalls:
+		if got != "source:remote 1" {
+			t.Fatalf("import call = %q", got)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("import was not requested")
 	}
 	tester.Close()
 }
@@ -397,6 +463,9 @@ func TestAirPlayButtonTogglesService(t *testing.T) {
 	store, poster := newTestStore(&contracts.RuntimeServices{AirPlay: airplay})
 	tester := ui.NewTester(func() { AirPlayButton(store) }, 500, 200)
 	tester.Frame()
+	if access, ok := tester.AccessByRole(ui.RoleButton, "Toggle AirPlay audience output"); !ok || access.Bounds.W != 28 || access.Bounds.H != 28 {
+		t.Fatalf("AirPlay toolbar button bounds = %#v, want 28x28", access.Bounds)
+	}
 	if tester.HasText("AirPlay on") {
 		t.Fatalf("AirPlay text pill is still rendered: %q", tester.Texts())
 	}

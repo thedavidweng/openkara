@@ -2,6 +2,7 @@ package shell
 
 import (
 	"context"
+	"runtime"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
@@ -268,80 +269,96 @@ func BindShortcuts(store *uistate.AppStore, win *mygo.Window) {
 	}
 }
 
-// BuildAppMenu builds the native application menu. The caller installs the
-// returned menu once the application is ready.
+// BuildAppMenu builds the native application menu. On macOS the caller
+// installs it with mygo.App.SetMenu; Window.SetMenu is a no-op there.
 func BuildAppMenu(store *uistate.AppStore, win *mygo.Window) *mygo.Menu {
 	click := func(fn func()) func(*mygo.MenuItem, *mygo.Window) {
 		return func(*mygo.MenuItem, *mygo.Window) { fn() }
 	}
-	return mygo.NewMenu([]*mygo.MenuItem{
-		{Role: mygo.RoleAppMenu},
-		{Label: "File", Submenu: []*mygo.MenuItem{
-			{Label: "Import Files…", Accelerator: "CmdOrCtrl+O", Click: click(func() { promptImport(store) })},
-			{Label: "Open Library Folder…", Click: click(func() {
-				paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{Title: "Open Library Folder", Directory: true, Parent: win})
-				if err == nil && len(paths) > 0 && store.Services != nil && store.Services.Library != nil {
-					store.Run("Open library", func(ctx context.Context) error {
-						_, err := store.Services.Library.AddLocalLibrary(ctx, paths[0])
-						return err
-					})
-				}
-			})},
+	_ = win
+	importItem := &mygo.MenuItem{Label: tr(store, "windowChrome.import"), Accelerator: "CmdOrCtrl+O", Click: click(func() { promptImport(store) })}
+	closeItem := func() *mygo.MenuItem { return &mygo.MenuItem{Role: mygo.RoleClose} }
+	editMenu := &mygo.MenuItem{Label: tr(store, "windowChrome.edit"), Submenu: []*mygo.MenuItem{
+		{Role: mygo.RoleUndo},
+		{Role: mygo.RoleRedo},
+		mygo.Separator(),
+		{Role: mygo.RoleCut},
+		{Role: mygo.RoleCopy},
+		{Role: mygo.RolePaste},
+		{Role: mygo.RoleSelectAll},
+	}}
+	windowMenu := &mygo.MenuItem{Label: tr(store, "windowChrome.window"), Submenu: []*mygo.MenuItem{
+		{Role: mygo.RoleMinimize},
+		{Role: mygo.RoleZoom},
+		mygo.Separator(),
+		closeItem(),
+	}}
+	helpMenu := &mygo.MenuItem{Label: tr(store, "windowChrome.help"), Submenu: []*mygo.MenuItem{
+		{Label: tr(store, "windowChrome.copyDebugInfo"), Click: click(func() { copyDebugInfo(store) })},
+		mygo.Separator(),
+	}}
+
+	items := []*mygo.MenuItem{}
+	if runtime.GOOS == "darwin" {
+		items = append(items, &mygo.MenuItem{Label: tr(store, "app.name"), Submenu: []*mygo.MenuItem{
+			{Role: mygo.RoleAbout},
 			mygo.Separator(),
-			{Label: "Settings…", Accelerator: "CmdOrCtrl+,", Click: click(func() { store.SettingsOpen.Set(true) })},
+			{Label: tr(store, "windowChrome.settings"), Accelerator: "CmdOrCtrl+,", Click: click(func() { store.SettingsOpen.Set(!store.SettingsOpen.Peek()) })},
+			{Label: tr(store, "windowChrome.switchLibrary"), Click: click(func() { store.SettingsOpen.Set(!store.SettingsOpen.Peek()) })},
 			mygo.Separator(),
-			{Role: mygo.RoleClose},
-		}},
-		{Role: mygo.RoleEditMenu},
-		{Label: "Playback", Submenu: []*mygo.MenuItem{
-			{Label: "Play/Pause", Accelerator: "Space", Click: click(store.TogglePlayback)},
-			{Label: "Stop", Accelerator: "CmdOrCtrl+.", Click: click(func() { stopPlayback(store) })},
-			{Label: "Next", Click: click(func() { playNextQueuedSong(store) })},
-			{Label: "Previous", Click: click(func() { playPreviousSong(store) })},
+			{Role: mygo.RoleServices},
 			mygo.Separator(),
-			{Label: "Mute", Accelerator: "M", Click: click(func() { toggleMute(store) })},
+			{Role: mygo.RoleHide},
+			{Role: mygo.RoleHideOthers},
 			mygo.Separator(),
-			{Label: "Key Up", Click: click(func() { adjustPitch(store, 1) })},
-			{Label: "Key Down", Click: click(func() { adjustPitch(store, -1) })},
-			{Label: "Tempo Up", Click: click(func() { adjustTempo(store, 0.05) })},
-			{Label: "Tempo Down", Click: click(func() { adjustTempo(store, -0.05) })},
-		}},
-		{Label: "View", Submenu: []*mygo.MenuItem{
-			{Label: "Toggle Sidebar", Accelerator: "CmdOrCtrl+B", Click: click(func() { store.SidebarOpen.Set(!store.SidebarOpen.Peek()) })},
-			{Label: "Toggle Queue", Accelerator: "Q", Click: click(func() { store.QueueOpen.Set(!store.QueueOpen.Peek()) })},
-			{Label: "Fullscreen Player", Accelerator: "F", Click: click(func() { toggleFullscreen(store, win) })},
+			{Role: mygo.RoleQuit},
+		}})
+	}
+	fileItems := []*mygo.MenuItem{importItem, mygo.Separator()}
+	if runtime.GOOS != "darwin" {
+		fileItems = append(fileItems,
+			&mygo.MenuItem{Label: tr(store, "windowChrome.switchLibrary"), Click: click(func() { store.SettingsOpen.Set(!store.SettingsOpen.Peek()) })},
 			mygo.Separator(),
-			{Label: "Search", Accelerator: "CmdOrCtrl+F", Click: click(func() {
-				store.SidebarOpen.Set(true)
-				requestSearchFocus()
-			})},
-		}},
-		{Role: mygo.RoleWindowMenu},
-		{Role: mygo.RoleHelp},
-	})
+		)
+	}
+	fileItems = append(fileItems, closeItem())
+	if runtime.GOOS != "darwin" {
+		fileItems = append(fileItems, &mygo.MenuItem{Role: mygo.RoleQuit})
+	}
+	items = append(items, &mygo.MenuItem{Label: tr(store, "windowChrome.file"), Submenu: fileItems}, editMenu)
+	if runtime.GOOS == "darwin" {
+		items = append(items, &mygo.MenuItem{Label: tr(store, "windowChrome.view"), Submenu: []*mygo.MenuItem{
+			{Label: trOr(store, "windowChrome.toggleSidebar", "Toggle Sidebar"), Accelerator: "CmdOrCtrl+B", Click: click(func() { store.SidebarOpen.Set(!store.SidebarOpen.Peek()) })},
+			mygo.Separator(),
+			{Role: mygo.RoleToggleFullScreen},
+		}})
+	}
+	items = append(items, windowMenu, helpMenu)
+	return mygo.NewMenu(items)
 }
 
-// SetupTray installs the system tray and returns it so the caller owns its
-// lifetime. Menu actions are the small playback/window control surface that
-// desktop users expect while the main window is hidden.
-func SetupTray(store *uistate.AppStore, win *mygo.Window) (*mygo.Tray, error) {
-	click := func(fn func()) func(*mygo.MenuItem, *mygo.Window) {
-		return func(*mygo.MenuItem, *mygo.Window) { fn() }
+func copyDebugInfo(store *uistate.AppStore) {
+	text := "OpenKara debug info"
+	write := func(extra string) {
+		if extra != "" {
+			text += "\n" + extra
+		}
+		go mygo.Clipboard.WriteText(text)
 	}
-	menu := mygo.NewMenu([]*mygo.MenuItem{
-		{Label: "Play/Pause", Click: click(store.TogglePlayback)},
-		{Label: "Next", Click: click(func() { playNextQueuedSong(store) })},
-		mygo.Separator(),
-		{Label: "Show OpenKara", Click: click(func() {
-			if win != nil {
-				win.Show()
-				win.Focus()
-			}
-		})},
-		mygo.Separator(),
-		{Role: mygo.RoleQuit},
+	if store == nil || store.Services == nil || store.Services.Library == nil {
+		write("")
+		return
+	}
+	store.RunValue("Copy debug info", func(ctx context.Context) (any, error) {
+		logs, err := store.Services.Library.CopyDebugLogs(ctx)
+		if err != nil {
+			return "", nil
+		}
+		return "Debug logs: " + logs, nil
+	}, func(value any) {
+		extra, _ := value.(string)
+		write(extra)
 	})
-	return mygo.NewTray(mygo.TrayOptions{ID: "openkara", Icon: openKaraAppIconPNG, IconIsTemplate: true, ToolTip: "OpenKara", Menu: menu})
 }
 
 // BindFileDrop imports files and folders dropped anywhere on the window. The

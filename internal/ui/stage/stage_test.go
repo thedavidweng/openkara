@@ -624,6 +624,62 @@ func TestQueueAssignSingerDialog(t *testing.T) {
 	}
 }
 
+func TestQueueRowContextMenu(t *testing.T) {
+	store, poster, audio := newAudioStore()
+	store.QueueOpen.Set(true)
+	store.Queue.Set([]model.QueueItem{{ID: "entry-1", SongID: "song-1", Title: ptrString("First")}})
+	tt := ui.NewTester(func() { QueuePanel(store) }, 360, 500)
+	defer tt.Close()
+	tt.Frame()
+	if err := tt.RightClick("Queue item First"); err != nil {
+		t.Fatalf("open queue item context menu: %v", err)
+	}
+	labels := tt.Menu()
+	if len(labels) == 0 {
+		labels = tt.Texts()
+	}
+	for _, want := range []string{"Play Now", "Assign Singer…", "Remove from Queue"} {
+		found := false
+		for _, label := range labels {
+			if label == want {
+				found = true
+			}
+		}
+		if !found {
+			t.Fatalf("queue context menu missing %q in %#v", want, labels)
+		}
+	}
+	if len(tt.Menu()) != 0 {
+		if err := tt.ChooseMenuItem("Assign Singer…"); err != nil {
+			t.Fatalf("choose Assign Singer: %v", err)
+		}
+	} else if err := tt.Click("Assign Singer…"); err != nil {
+		t.Fatalf("choose Assign Singer: %v", err)
+	}
+	poster.drain()
+	if got := store.ActiveDialog.Peek(); got.Kind != uistate.DialogSingerPicker || got.SingerPicker == nil || got.SingerPicker.QueueEntryID != "entry-1" {
+		t.Fatalf("assign singer dialog=%+v", got)
+	}
+	store.CloseDialog()
+
+	if err := tt.RightClick("Queue item First"); err != nil {
+		t.Fatalf("reopen queue item context menu: %v", err)
+	}
+	if len(tt.Menu()) != 0 {
+		if err := tt.ChooseMenuItem("Remove from Queue"); err != nil {
+			t.Fatalf("choose Remove from Queue: %v", err)
+		}
+	} else if err := tt.Click("Remove from Queue"); err != nil {
+		t.Fatalf("choose Remove from Queue: %v", err)
+	}
+	waitForCondition(t, poster, func() bool { return len(store.Queue.Peek()) == 0 })
+	audio.mu.Lock()
+	defer audio.mu.Unlock()
+	if len(audio.removeCalls) != 1 || audio.removeCalls[0] != "entry-1" {
+		t.Fatalf("remove calls=%v", audio.removeCalls)
+	}
+}
+
 func TestKeyTempoActions(t *testing.T) {
 	store, poster, audio := newAudioStore()
 	setPitch(store, 3)

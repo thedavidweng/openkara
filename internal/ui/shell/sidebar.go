@@ -172,6 +172,12 @@ func loadPlaylistTracks(store *uistate.AppStore, playlistID string, target *ui.S
 	})
 }
 
+func loadAllPlaylistTracks(store *uistate.AppStore, target *ui.Signal[map[string][]string]) {
+	for _, playlist := range store.Playlists.Peek() {
+		loadPlaylistTracks(store, playlist.ID, target)
+	}
+}
+
 func playlistRows(store *uistate.AppStore, theme uikit.Theme, tracks *ui.Signal[map[string][]string]) {
 	section := ui.Column().Style(style.NoShrink(true), style.Gap(1.625), style.Padding(0, 6.5), style.Margin(13, 0, 0, 0))
 	section.Children(func() {
@@ -206,55 +212,334 @@ func playlistRows(store *uistate.AppStore, theme uikit.Theme, tracks *ui.Signal[
 	})
 }
 
-func songContextMenu(store *uistate.AppStore, song model.Song) func(*ui.Menu) {
+type embeddedCoverExtractor interface {
+	ExtractEmbeddedCoverArt(context.Context, string) ([]model.Song, error)
+}
+
+type embeddedLyricsExtractor interface {
+	ExtractEmbeddedLyrics(context.Context, string) error
+}
+
+type stemDirectoryProvider interface {
+	StemDirectory(context.Context, string) (string, error)
+}
+
+var songLanguageIDs = []string{
+	"mandarin", "cantonese", "japanese", "korean", "cyrillic", "thai", "devanagari",
+	"gujarati", "gurmukhi", "telugu", "kannada", "odia", "tamil",
+}
+
+func songsForContext(store *uistate.AppStore, ids []string, fallback model.Song) []model.Song {
+	byID := make(map[string]model.Song, len(store.Songs.Peek())+1)
+	for _, song := range store.Songs.Peek() {
+		byID[song.Hash] = song
+	}
+	byID[fallback.Hash] = fallback
+	out := make([]model.Song, 0, len(ids))
+	for _, id := range ids {
+		if song, ok := byID[id]; ok {
+			out = append(out, song)
+		}
+	}
+	return out
+}
+
+func songSupportsInstrumentalFlag(song model.Song) bool { return !song.IsMediaG() }
+
+func instrumentalState(songs []model.Song) string {
+	supported := 0
+	instrumental := 0
+	for _, song := range songs {
+		if !songSupportsInstrumentalFlag(song) {
+			continue
+		}
+		supported++
+		if song.Instrumental {
+			instrumental++
+		}
+	}
+	switch {
+	case supported == 0 || instrumental == 0:
+		return "unchecked"
+	case instrumental == supported:
+		return "checked"
+	default:
+		return "mixed"
+	}
+}
+
+func sharedSongLanguage(songs []model.Song) *string {
+	if len(songs) == 0 {
+		return nil
+	}
+	first := songs[0].Language
+	for _, song := range songs[1:] {
+		if (song.Language == nil) != (first == nil) || (song.Language != nil && first != nil && *song.Language != *first) {
+			return nil
+		}
+	}
+	return first
+}
+
+func playlistMembership(ids []string, tracks map[string][]string, playlistID string) string {
+	if len(ids) == 0 {
+		return "unchecked"
+	}
+	set := make(map[string]bool, len(tracks[playlistID]))
+	for _, id := range tracks[playlistID] {
+		set[id] = true
+	}
+	matched := 0
+	for _, id := range ids {
+		if set[id] {
+			matched++
+		}
+	}
+	if matched == 0 {
+		return "unchecked"
+	}
+	if matched == len(ids) {
+		return "checked"
+	}
+	return "mixed"
+}
+
+func setSongsInstrumental(store *uistate.AppStore, ids []string, value bool) {
+	if len(ids) == 0 || store.Services == nil || store.Services.Library == nil {
+		return
+	}
+	store.Run("Set instrumental", func(ctx context.Context) error {
+		for _, id := range ids {
+			if err := store.Services.Library.SetSongInstrumental(ctx, id, value); err != nil {
+				return err
+			}
+		}
+		store.RefreshLibrary()
+		return nil
+	})
+}
+
+func setSongsLanguage(store *uistate.AppStore, ids []string, language *string) {
+	if len(ids) == 0 || store.Services == nil || store.Services.Library == nil {
+		return
+	}
+	store.Run("Set lyrics language", func(ctx context.Context) error {
+		for _, id := range ids {
+			if err := store.Services.Library.SetSongLanguage(ctx, id, language); err != nil {
+				return err
+			}
+		}
+		store.RefreshLibrary()
+		return nil
+	})
+}
+
+func extractEmbeddedCoverArt(store *uistate.AppStore, ids []string) {
+	if len(ids) == 0 || store.Services == nil || store.Services.Library == nil {
+		return
+	}
+	extractor, ok := store.Services.Library.(embeddedCoverExtractor)
+	if !ok {
+		return
+	}
+	store.Run("Extract embedded cover art", func(ctx context.Context) error {
+		for _, id := range ids {
+			if _, err := extractor.ExtractEmbeddedCoverArt(ctx, id); err != nil {
+				return err
+			}
+		}
+		store.RefreshLibrary()
+		return nil
+	})
+}
+
+func extractEmbeddedLyrics(store *uistate.AppStore, song model.Song) {
+	if store.Services == nil || store.Services.Lyrics == nil {
+		return
+	}
+	store.Run("Extract embedded lyrics", func(ctx context.Context) error {
+		if extractor, ok := store.Services.Lyrics.(embeddedLyricsExtractor); ok {
+			return extractor.ExtractEmbeddedLyrics(ctx, song.Hash)
+		}
+		// shortcut: without a force-extraction API, clear the cache and use the
+		// cold load path that imports embedded lyrics; upgrade when the contract exposes one.
+		if err := store.Services.Lyrics.Delete(ctx, song.Hash); err != nil {
+			return err
+		}
+		_, err := store.Services.Lyrics.Lyrics(ctx, song.Hash, nil)
+		return err
+	})
+}
+
+func fetchLyricsOnline(store *uistate.AppStore, song model.Song) {
+	if store.Services == nil || store.Services.Lyrics == nil {
+		return
+	}
+	store.RunValue("Fetch lyrics online", func(ctx context.Context) (any, error) {
+		return store.Services.Lyrics.FetchOnline(ctx, song.Hash)
+	}, func(value any) {
+		result, ok := value.(model.LyricsFetchResult)
+		if !ok {
+			return
+		}
+		if id := store.Playback.Peek().SongID; id != nil && *id == song.Hash {
+			doc := result.Document
+			store.Lyrics.Set(&doc)
+			store.LyricsOffsetMs.Set(doc.OffsetMS)
+		}
+	})
+}
+
+func changePlaylistSongs(store *uistate.AppStore, playlistID string, ids []string, remove bool, playlistTracks *ui.Signal[map[string][]string]) {
+	if playlistID == "" || len(ids) == 0 || store.Services == nil || store.Services.Library == nil {
+		return
+	}
+	action := "Add to playlist"
+	if remove {
+		action = "Remove from playlist"
+	}
+	store.Run(action, func(ctx context.Context) error {
+		if remove {
+			for _, id := range ids {
+				if err := store.Services.Library.RemoveSongFromPlaylist(ctx, playlistID, id); err != nil {
+					return err
+				}
+			}
+		} else if err := store.Services.Library.AddSongsToPlaylist(ctx, playlistID, ids); err != nil {
+			return err
+		}
+		store.RefreshLibrary()
+		loadAllPlaylistTracks(store, playlistTracks)
+		return nil
+	})
+}
+
+func revealStems(store *uistate.AppStore, song model.Song) {
+	if store.Services == nil || store.Services.Library == nil {
+		return
+	}
+	provider, ok := store.Services.Library.(stemDirectoryProvider)
+	if !ok {
+		return
+	}
+	store.Run("Reveal stems", func(ctx context.Context) error {
+		path, err := provider.StemDirectory(ctx, song.Hash)
+		if err != nil {
+			return err
+		}
+		return revealFolderPath(path)
+	})
+}
+
+func addToPlaylistMenu(store *uistate.AppStore, m *ui.Menu, ids []string, playlistTracks *ui.Signal[map[string][]string]) {
+	m.Submenu(tr(store, "playlist.addTo"), func(sub *ui.Menu) {
+		for _, playlist := range store.Playlists.Peek() {
+			playlist := playlist
+			membership := playlistMembership(ids, playlistTracks.Peek(), playlist.ID)
+			item := sub.Item(playlist.Name).Checked(membership == "checked")
+			item.OnClick(func() { changePlaylistSongs(store, playlist.ID, ids, membership == "checked", playlistTracks) })
+		}
+		sub.Item(tr(store, "playlist.newPlaylist")).OnClick(func() { createPlaylistDialog(store, ids) })
+	})
+}
+
+func lyricsLanguageMenu(store *uistate.AppStore, m *ui.Menu, ids []string, songs []model.Song) {
+	m.Submenu(tr(store, "library.language"), func(sub *ui.Menu) {
+		shared := sharedSongLanguage(songs)
+		sub.Item(tr(store, "library.languageAuto")).Checked(shared == nil).OnClick(func() { setSongsLanguage(store, ids, nil) })
+		for _, language := range songLanguageIDs {
+			language := language
+			checked := shared != nil && *shared == language
+			sub.Item(tr(store, "library.language_"+language)).Checked(checked).OnClick(func() {
+				value := language
+				setSongsLanguage(store, ids, &value)
+			})
+		}
+	})
+}
+
+func songContextMenu(store *uistate.AppStore, song model.Song, playlistTracks *ui.Signal[map[string][]string]) func(*ui.Menu) {
 	return func(m *ui.Menu) {
 		ids := selectedSongIDs(store)
 		if !slices.Contains(ids, song.Hash) {
 			ids = []string{song.Hash}
 		}
-		m.Item("Play").OnClick(func() { store.PlaySong(song.Hash) })
-		m.Item("Play Next").OnClick(func() { queueSongs(store, ids, true) })
-		m.Item("Add to Queue").OnClick(func() { queueSongs(store, ids, false) })
-		m.Submenu("Add to Playlist", func(sub *ui.Menu) {
-			playlists := store.Playlists.Peek()
-			if len(playlists) == 0 {
-				sub.Item("No playlists").Disabled(true)
+		ids = songIDsInLibraryOrder(store, ids)
+		songs := songsForContext(store, ids, song)
+		multi := len(ids) > 1 && slices.Contains(store.SelectedSongIDs.Peek(), song.Hash)
+		count := len(ids)
+		activePlaylistID := store.ActivePlaylistID.Peek()
+
+		if multi {
+			m.Item(tr(store, "library.queueAllSelected", map[string]any{"count": count})).OnClick(func() { queueSongs(store, ids, false) })
+			addToPlaylistMenu(store, m, ids, playlistTracks)
+			instrumentalIDs := make([]string, 0, len(songs))
+			for _, candidate := range songs {
+				if songSupportsInstrumentalFlag(candidate) {
+					instrumentalIDs = append(instrumentalIDs, candidate.Hash)
+				}
 			}
-			for _, playlist := range playlists {
-				playlist := playlist
-				sub.Item(playlist.Name).OnClick(func() {
-					if store.Services == nil || store.Services.Library == nil {
-						return
-					}
-					store.Run("Add to playlist", func(ctx context.Context) error {
-						if err := store.Services.Library.AddSongsToPlaylist(ctx, playlist.ID, ids); err != nil {
-							return err
-						}
-						store.RefreshLibrary()
-						return nil
-					})
+			if len(instrumentalIDs) != 0 {
+				state := instrumentalState(songs)
+				m.Item(tr(store, "library.markInstrumentalSelected", map[string]any{"count": count})).Checked(state == "checked").OnClick(func() {
+					setSongsInstrumental(store, instrumentalIDs, state != "checked")
 				})
 			}
-			sub.Separator()
-			sub.Item("New Playlist…").OnClick(func() { createPlaylistDialog(store, ids) })
-		})
-		m.Separator()
-		m.Item("Separate Stems").Disabled(!song.IsSeparable()).OnClick(func() { separateSongs(store, ids) })
-		m.Item("Edit Metadata…").OnClick(func() {
+			separable := false
+			for _, candidate := range songs {
+				if candidate.IsSeparable() {
+					separable = true
+					break
+				}
+			}
+			if separable {
+				m.Item(tr(store, "library.separateAllSelected", map[string]any{"count": count})).OnClick(func() { separateSongs(store, ids) })
+			}
+			lyricsLanguageMenu(store, m, ids, songs)
+			m.Item(tr(store, "library.extractEmbeddedCoverArtSelected", map[string]any{"count": count})).OnClick(func() { extractEmbeddedCoverArt(store, ids) })
+			if activePlaylistID != "" {
+				m.Item(tr(store, "playlist.removeFromPlaylist")).OnClick(func() { changePlaylistSongs(store, activePlaylistID, ids, true, playlistTracks) })
+			}
+			m.Item(tr(store, "library.deleteSelected", map[string]any{"count": count})).Danger().OnClick(func() { deleteSongs(store, ids) })
+			return
+		}
+
+		m.Item(tr(store, "library.playNow")).OnClick(func() { store.PlaySong(song.Hash) })
+		m.Item(tr(store, "library.playNext")).OnClick(func() { queueSongs(store, []string{song.Hash}, true) })
+		m.Item(tr(store, "library.addToQueue")).OnClick(func() { queueSongs(store, []string{song.Hash}, false) })
+		addToPlaylistMenu(store, m, []string{song.Hash}, playlistTracks)
+		if songSupportsInstrumentalFlag(song) {
+			label := trOr(store, "library.markInstrumental", "Mark as Instrumental")
+			if song.Instrumental {
+				label = trOr(store, "library.removeInstrumental", "Remove Instrumental")
+			}
+			m.Item(label).Checked(song.Instrumental).OnClick(func() { setSongsInstrumental(store, []string{song.Hash}, !song.Instrumental) })
+		}
+		m.Item(trOr(store, "library.separateStems", "Separate Stems")).Disabled(!song.IsSeparable()).OnClick(func() { separateSongs(store, []string{song.Hash}) })
+		m.Item(tr(store, "library.extractEmbeddedCoverArt")).OnClick(func() { extractEmbeddedCoverArt(store, []string{song.Hash}) })
+		if !song.IsMediaGZip() {
+			m.Item(tr(store, "library.extractEmbeddedLyrics")).OnClick(func() { extractEmbeddedLyrics(store, song) })
+		}
+		m.Item(tr(store, "library.fetchLyricsOnline")).OnClick(func() { fetchLyricsOnline(store, song) })
+		lyricsLanguageMenu(store, m, []string{song.Hash}, songs)
+		m.Item(tr(store, "library.editInfo")).OnClick(func() {
 			store.SelectedSongIDs.Set([]string{song.Hash})
 			store.ShowDialog(uistate.ActiveDialogState{Kind: uistate.DialogSongEdit, SongEdit: &uistate.SongEditDialog{Song: song}})
 		})
-		m.Item("Song Properties…").OnClick(func() {
+		m.Item(tr(store, "library.properties")).OnClick(func() {
 			store.ShowDialog(uistate.ActiveDialogState{Kind: uistate.DialogSongProperties, SongProperties: &uistate.SongPropertiesDialog{SongID: song.Hash}})
 		})
-		m.Item("Reveal in Finder").OnClick(func() {
+		m.Item(tr(store, "library.revealSongFile")).Disabled(song.FilePath == nil || *song.FilePath == "").OnClick(func() {
 			if store.Services == nil || store.Services.Library == nil {
 				return
 			}
-			store.Run("Reveal song", func(ctx context.Context) error { return store.Services.Library.RevealSong(ctx, song.Hash) })
+			store.Run("Reveal song file", func(ctx context.Context) error { return store.Services.Library.RevealSong(ctx, song.Hash) })
 		})
-		m.Separator()
-		m.Item("Delete…").Danger().OnClick(func() { deleteSongs(store, ids) })
+		m.Item(tr(store, "library.revealStems")).Disabled(!songSeparated(store, song)).OnClick(func() { revealStems(store, song) })
+		if activePlaylistID != "" {
+			m.Item(tr(store, "playlist.removeFromPlaylist")).OnClick(func() { changePlaylistSongs(store, activePlaylistID, []string{song.Hash}, true, playlistTracks) })
+		}
+		m.Item(tr(store, "library.delete")).Danger().OnClick(func() { deleteSongs(store, []string{song.Hash}) })
 	}
 }
 
@@ -338,10 +623,10 @@ func separateAllSongs(store *uistate.AppStore) {
 	separateSongs(store, ids)
 }
 
-func songRow(store *uistate.AppStore, theme uikit.Theme, song model.Song, r ui.ListRow) {
+func songRow(store *uistate.AppStore, theme uikit.Theme, song model.Song, r ui.ListRow, playlistTracks *ui.Signal[map[string][]string]) {
 	row := r.Element().Label(displayTitle(song)).Style(
 		style.Width(style.Percent(100)),
-		style.Padding(8.125, 6.5), style.Radius(14), style.Cursor(style.CursorPointer), style.BorderWidth(1),
+		style.Padding(6.5, 6.5), style.Radius(8), style.Cursor(style.CursorPointer), style.BorderWidth(1),
 		style.Dynamic(func() style.Attr {
 			selected := slices.Contains(store.SelectedSongIDs.Get(), song.Hash)
 			if selected {
@@ -356,18 +641,18 @@ func songRow(store *uistate.AppStore, theme uikit.Theme, song model.Song, r ui.L
 			)
 		}),
 	)
-	row.ContextMenu(songContextMenu(store, song))
+	attachContextMenu(row, songContextMenu(store, song, playlistTracks))
 	row.Children(func() {
 		content := ui.Row().Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Gap(8.125))
 		content.Children(func() {
 			cover := ui.Box().Style(
-				style.Width(35.75), style.Height(35.75), style.NoShrink(true), style.Radius(10),
+				style.Width(40), style.Height(40), style.NoShrink(true), style.Radius(6),
 				style.BorderWidth(1), style.BorderColor(theme.Border.Alpha(0.82)), style.Background(theme.SurfaceMuted),
 				style.Align(style.Center), style.Justify(style.Center), style.Overflow(style.Clip),
 			)
 			cover.Children(func() {
 				if bitmap := coverBitmap(song); bitmap != nil {
-					ui.Image(bitmap).Fit(ui.Cover).Style(style.Width(35.75), style.Height(35.75))
+					ui.Image(bitmap).Fit(ui.Cover).Style(style.Width(40), style.Height(40))
 				} else {
 					ui.Box().Style(style.Width(8.125), style.Height(8.125), style.Radius(9999), style.Background(theme.TextDimmer))
 				}
@@ -388,6 +673,37 @@ func songRow(store *uistate.AppStore, theme uikit.Theme, song model.Song, r ui.L
 						}
 					})
 					ui.Text(displayTitle(song)).Style(style.FontSize(14), style.FontWeight(style.Semibold), style.TextColor(theme.Text), style.Grow(1), style.MinWidth(0.01), style.SingleLine(true), style.Ellipsis("…"))
+					ui.Dynamic(func() {
+						status, hasStatus := songSeparationStatus(store, song)
+						if hasStatus && status.State == model.SeparationCompleted {
+							label, color := "2", theme.TextDim
+							if status.StemPaths.Drums != nil {
+								label, color = "4", theme.Accent
+							}
+							badge := ui.Row().Label(label+"-stem separated").Style(style.Width(16.25), style.Height(16.25), style.Radius(3.25), style.Background(sidebarRowOverlay(theme)), style.Align(style.Center), style.Justify(style.Center), style.NoShrink(true))
+							badge.Children(func() {
+								ui.Text(label).Style(style.FontSize(10), style.FontWeight(style.Semibold), style.LineHeight(1), style.TextColor(color))
+							})
+						}
+					})
+					ui.Dynamic(func() {
+						status, hasStatus := songSeparationStatus(store, song)
+						percent := -1
+						if hasStatus && status.State == model.SeparationRunning {
+							percent = int(status.Percent)
+						} else if upload, ok := store.RemoteSyncStatus.Get()[song.Hash]; ok && upload.State == model.UploadRunning {
+							percent = int(upload.Percent)
+						}
+						if percent >= 0 {
+							progress := ui.Row().Style(style.Align(style.Center), style.Gap(3.25), style.NoShrink(true))
+							progress.Children(func() {
+								ui.Spinner().Style(style.Width(10), style.Height(10), style.TextColor(theme.TextDim))
+								ui.Text(fmt.Sprintf("%d%%", percent)).Style(style.FontSize(11), style.TextColor(theme.TextDim), style.FontFeatures("tnum"))
+							})
+							return
+						}
+						ui.Text(formatDuration(song.DurationMS)).Style(style.FontSize(11), style.TextColor(theme.TextDim), style.FontFeatures("tnum"), style.NoShrink(true))
+					})
 				})
 
 				ui.Dynamic(func() {
@@ -411,24 +727,6 @@ func songRow(store *uistate.AppStore, theme uikit.Theme, song model.Song, r ui.L
 							ui.Text(badge).Style(style.FontSize(9), style.FontWeight(style.Semibold), style.LineHeight(1), style.LetterSpacing(0.72), style.TextColor(theme.TextDim))
 						})
 					}
-					ui.Dynamic(func() {
-						status, hasStatus := songSeparationStatus(store, song)
-						percent := -1
-						if hasStatus && status.State == model.SeparationRunning {
-							percent = int(status.Percent)
-						} else if upload, ok := store.RemoteSyncStatus.Get()[song.Hash]; ok && upload.State == model.UploadRunning {
-							percent = int(upload.Percent)
-						}
-						if percent >= 0 {
-							progress := ui.Row().Style(style.Align(style.Center), style.Gap(3.25), style.NoShrink(true))
-							progress.Children(func() {
-								ui.Spinner().Style(style.Width(10), style.Height(10), style.TextColor(theme.TextDim))
-								ui.Text(fmt.Sprintf("%d%%", percent)).Style(style.FontSize(11), style.TextColor(theme.TextDim), style.FontFeatures("tnum"))
-							})
-							return
-						}
-						ui.Text(formatDuration(song.DurationMS)).Style(style.FontSize(11), style.TextColor(theme.TextDim), style.FontFeatures("tnum"), style.NoShrink(true))
-					})
 				})
 			})
 
@@ -453,14 +751,6 @@ func songRow(store *uistate.AppStore, theme uikit.Theme, song model.Song, r ui.L
 							songActionButton(theme, closeSVG, "Cancel separation", theme.TextDim, false, func() { cancelSongSeparation(store, song) })
 						}
 					case model.SeparationCompleted:
-						label, color := "2", theme.TextDim
-						if status.StemPaths.Drums != nil {
-							label, color = "4", theme.Accent
-						}
-						badge := ui.Row().Label(label+"-stem separated").Style(style.Width(16.25), style.Height(16.25), style.Radius(3.25), style.Background(sidebarRowOverlay(theme)), style.Align(style.Center), style.Justify(style.Center), style.NoShrink(true))
-						badge.Children(func() {
-							ui.Text(label).Style(style.FontSize(10), style.FontWeight(style.Semibold), style.LineHeight(1), style.TextColor(color))
-						})
 					case model.SeparationFailed:
 						if canSeparate {
 							songActionButton(theme, retrySVG, "Retry separation", theme.Destructive, false, func() { separateOneSong(store, song) })
@@ -586,7 +876,7 @@ func songList(store *uistate.AppStore, theme uikit.Theme, playlistTracks *ui.Sig
 	wrap := ui.Row().Style(style.Grow(1), style.MinHeight(0.01), style.Width(style.Percent(100)), style.Position(style.Relative), style.Overflow(style.Clip))
 	wrap.Children(func() {
 		list := ui.List(visible, func(song model.Song) string { return song.Hash }, func(song model.Song, r ui.ListRow) {
-			songRow(store, theme, song, r)
+			songRow(store, theme, song, r, playlistTracks)
 		})
 		list.EstimatedRowHeight(68).Overscan(8).SelectMany(selected).OnActivate(func(song model.Song) { store.PlaySong(song.Hash) })
 		list.Style(
@@ -599,6 +889,7 @@ func songList(store *uistate.AppStore, theme uikit.Theme, playlistTracks *ui.Sig
 			}),
 		)
 
+		activeLetter := ui.NewSignal("")
 		rail := ui.Column().Label("Alphabet rail").Hidden(func() bool { return !showRail() }).Style(
 			style.Position(style.Absolute), style.Right(2), style.Top(6.5), style.Bottom(6.5), style.Width(22),
 			style.NoShrink(true), style.Align(style.Center), style.Overflow(style.Clip),
@@ -612,11 +903,18 @@ func songList(store *uistate.AppStore, theme uikit.Theme, playlistTracks *ui.Sig
 					style.Hover(style.TextColor(theme.Text), style.Background(style.Transparent)),
 				)
 				button.OnClick(func() {
+					activeLetter.Set(letter)
 					idx := alphabetIndex(visible.Peek(), store.SortMode.Peek())
 					if i, ok := resolveAlphabetIndex(idx, letter); ok {
 						list.ScrollTo(i, style.Start)
 					}
 				})
+				button.Style(style.Dynamic(func() style.Attr {
+					if activeLetter.Get() == letter {
+						return style.Of(style.Background(theme.AccentSoft), style.TextColor(theme.Accent), style.Radius(theme.Radius.Pill))
+					}
+					return style.Of()
+				}))
 			}
 		})
 
@@ -945,6 +1243,13 @@ func Sidebar(store *uistate.AppStore) ui.Element {
 	)
 
 	root.Children(func() {
+		ui.Watch(func() string {
+			ids := make([]string, 0, len(store.Playlists.Get()))
+			for _, playlist := range store.Playlists.Get() {
+				ids = append(ids, playlist.ID)
+			}
+			return strings.Join(ids, "|")
+		}, func(string, string) { loadAllPlaylistTracks(store, playlistTracks) })
 		content := ui.Column().Style(style.Grow(1), style.MinWidth(0.01), style.Height(style.Percent(100)))
 		content.Children(func() {
 			searchBox(store, theme)

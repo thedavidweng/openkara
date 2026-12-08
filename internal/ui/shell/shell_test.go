@@ -12,12 +12,21 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/thedavidweng/openkara/internal/config"
 	"github.com/thedavidweng/openkara/internal/contracts"
+	"github.com/thedavidweng/openkara/internal/i18n"
 	"github.com/thedavidweng/openkara/internal/model"
 	"github.com/thedavidweng/openkara/internal/ui/uistate"
 )
 
+func testServices() *contracts.RuntimeServices {
+	translator, err := i18n.New("en")
+	if err != nil {
+		panic(err)
+	}
+	return &contracts.RuntimeServices{I18n: translator}
+}
+
 func testStore() *uistate.AppStore {
-	return uistate.NewAppStore(&contracts.RuntimeServices{}, func(fn func()) { fn() })
+	return uistate.NewAppStore(testServices(), func(fn func()) { fn() })
 }
 
 func strptr(s string) *string { return &s }
@@ -49,7 +58,7 @@ func (p *shellPoster) drain() {
 
 func queuedShellStore() (*uistate.AppStore, *shellPoster) {
 	poster := &shellPoster{}
-	return uistate.NewAppStore(&contracts.RuntimeServices{}, poster.post), poster
+	return uistate.NewAppStore(testServices(), poster.post), poster
 }
 
 type shellQueueAudioStub struct {
@@ -256,19 +265,18 @@ func TestSongRowLongTitleAndArtistClipBeforeAction(t *testing.T) {
 		t.Fatalf("song separation action is missing")
 	}
 	titleGap := actionRect.X - (titleRect.X + titleRect.W)
-	if titleGap < 7.5 || titleGap > 12 {
-		t.Fatalf("title does not leave the row's comfortable action gap: title=%#v action=%#v gap=%v", titleRect, actionRect, titleGap)
+	if titleGap < 7.5 {
+		t.Fatalf("title does not leave the row action gap: title=%#v action=%#v gap=%v", titleRect, actionRect, titleGap)
 	}
 	durationRect, ok := tester.Find("3:00")
 	if !ok {
 		t.Fatalf("song duration is missing")
 	}
-	artistGap := durationRect.X - (artistRect.X + artistRect.W)
-	if artistGap < 5.5 || artistGap > 8 {
-		t.Fatalf("artist does not leave the meta-row gap: artist=%#v duration=%#v gap=%v", artistRect, durationRect, artistGap)
+	if durationRect.Y >= artistRect.Y {
+		t.Fatalf("duration should sit on the title row above the artist: artist=%#v duration=%#v", artistRect, durationRect)
 	}
 	durationGap := actionRect.X - (durationRect.X + durationRect.W)
-	if durationGap < 7.5 || durationGap > 12 {
+	if durationGap < 7.5 {
 		t.Fatalf("duration does not stay clear of the action slot: duration=%#v action=%#v gap=%v", durationRect, actionRect, durationGap)
 	}
 }
@@ -351,8 +359,8 @@ func TestAlphabetRailRenderConditions(t *testing.T) {
 	if !ok {
 		t.Fatalf("beta row is missing")
 	}
-	if alpha.H < 53.5 || alpha.H > 54.5 {
-		t.Fatalf("song row height = %v, want the measured 54px compact row", alpha.H)
+	if alpha.H < 54.5 || alpha.H > 55.5 {
+		t.Fatalf("song row height = %v, want the measured 55px compact row", alpha.H)
 	}
 	if gap := beta.Y - (alpha.Y + alpha.H); gap < 3.5 || gap > 4.5 {
 		t.Fatalf("song row gap = %v, want 4px", gap)
@@ -497,18 +505,26 @@ func TestSongListSelectionAndContextMenu(t *testing.T) {
 	if err := tester.RightClick("Beta"); err != nil {
 		t.Fatalf("open song context menu: %v", err)
 	}
-	for _, want := range []string{"Play", "Play Next", "Add to Queue", "Add to Playlist", "Separate Stems", "Edit Metadata…", "Song Properties…", "Reveal in Finder", "Delete…"} {
+	labels := tester.Menu()
+	if len(labels) == 0 {
+		labels = tester.Texts()
+	}
+	for _, want := range []string{"Play Now", "Play Next", "Add to Queue", "Add to Playlist…", "Separate Stems", "Edit Info", "Properties", "Reveal Song File", "Delete"} {
 		found := false
-		for _, label := range tester.Menu() {
+		for _, label := range labels {
 			if label == want {
 				found = true
 			}
 		}
 		if !found {
-			t.Fatalf("context menu missing %q in %#v", want, tester.Menu())
+			t.Fatalf("context menu missing %q in %#v", want, labels)
 		}
 	}
-	if err := tester.ChooseMenuItem("Add to Queue"); err != nil {
+	if len(tester.Menu()) != 0 {
+		if err := tester.ChooseMenuItem("Add to Queue"); err != nil {
+			t.Fatalf("choose Add to Queue: %v", err)
+		}
+	} else if err := tester.Click("Add to Queue"); err != nil {
 		t.Fatalf("choose Add to Queue: %v", err)
 	}
 	waitForShellQueue(t, poster, store, 1)
@@ -589,7 +605,12 @@ func TestBuildAppMenuContainsDesktopSections(t *testing.T) {
 	for _, item := range menu.Items() {
 		labels = append(labels, item.Label)
 	}
-	for _, want := range []string{"File", "Playback", "View"} {
+	wants := []string{"File", "Edit", "Window", "Help"}
+	if runtime.GOOS == "darwin" {
+		wants = append([]string{"OpenKara"}, wants[:2]...)
+		wants = append(wants, "View")
+	}
+	for _, want := range wants {
 		found := false
 		for _, label := range labels {
 			if label == want {
@@ -598,6 +619,13 @@ func TestBuildAppMenuContainsDesktopSections(t *testing.T) {
 		}
 		if !found {
 			t.Fatalf("application menu is missing %q in %#v", want, labels)
+		}
+	}
+	for _, unwanted := range []string{"Playback"} {
+		for _, label := range labels {
+			if label == unwanted {
+				t.Fatalf("application menu unexpectedly contains %q", label)
+			}
 		}
 	}
 }

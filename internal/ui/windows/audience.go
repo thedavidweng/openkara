@@ -79,7 +79,7 @@ func monitorInfos(displays []mygo.Display) []model.MonitorInfo {
 	for i, d := range displays {
 		label := strings.TrimSpace(d.Label)
 		if label == "" {
-			label = fmt.Sprintf("Display %d", i+1)
+			label = fmt.Sprintf("Unnamed monitor %d", i+1)
 		}
 		out = append(out, model.MonitorInfo{
 			ID:          fmt.Sprintf("%d", d.ID),
@@ -235,7 +235,7 @@ func MonitorPickerButton(store *uistate.AppStore, mgr *MonitorManager) ui.Elemen
 	open := ui.NewSignal(false)
 	button := ui.ButtonBase().Label("Choose audience display").Tooltip("Choose audience display").Style(
 		style.Width(28), style.MinWidth(28), style.Height(28), style.MinHeight(28),
-		style.Padding(0), style.Radius(6.5), style.BorderWidth(0), style.Background(style.Transparent),
+		style.Padding(0), style.Gap(0), style.Radius(9.75), style.BorderWidth(0), style.Background(style.Transparent),
 		style.Align(style.Center), style.Justify(style.Center), style.NoShrink(true), style.Cursor(style.CursorPointer),
 		style.Dynamic(func() style.Attr {
 			if open.Get() {
@@ -244,10 +244,12 @@ func MonitorPickerButton(store *uistate.AppStore, mgr *MonitorManager) ui.Elemen
 					style.Shadow(style.BoxShadow{Y: 10, Blur: 24, Color: style.RGBA(0, 0, 0, 0.16)}),
 				)
 			}
-			return style.Of(style.Background(style.Transparent), style.TextColor(theme.TextDim))
+			return style.Of(
+				style.Background(style.Transparent), style.TextColor(theme.TextDim),
+				style.Hover(style.Background(theme.GhostHover), style.TextColor(theme.Text)),
+				style.Pressed(style.Background(theme.GhostHover), style.TextColor(theme.Text)),
+			)
 		}),
-		style.Hover(style.Background(theme.GhostHover), style.TextColor(theme.Text)),
-		style.Pressed(style.Background(theme.GhostHover), style.TextColor(theme.Text)),
 	).OnClick(func() {
 		mgr.Refresh()
 		open.Set(!open.Peek())
@@ -255,36 +257,40 @@ func MonitorPickerButton(store *uistate.AppStore, mgr *MonitorManager) ui.Elemen
 	button.Children(func() { uikit.SvgIcon(monitorToolbarSVG, 16) })
 	ui.Popover(button, open, func(panel ui.Element) {
 		panel.Style(
-			style.MinWidth(200), style.Padding(3.25), style.Background(theme.Sidebar.Alpha(0.94)), style.BorderColor(theme.Border), style.Radius(6.5),
+			style.MinWidth(200), style.Padding(3.25), style.Gap(0), style.Background(theme.Sidebar.Alpha(0.94)), style.BorderColor(theme.Border), style.Radius(6.5),
 			style.Shadow(style.BoxShadow{Y: 20, Blur: 40, Color: style.RGBA(0, 0, 0, 0.32)}),
 		)
-		ui.Text("Audience display").Style(style.FontWeight(style.Semibold), style.TextColor(theme.Text), style.Padding(4, 6))
+		for _, heading := range []string{"Select Monitor", "Local Display Output"} {
+			ui.Text(heading).Style(style.Padding(3.25, 6.5), style.FontSize(11), style.FontWeight(style.Semibold), style.TextColor(theme.TextDim))
+		}
 		ui.Show(func() bool { return len(store.Monitors.Get()) == 0 }, func() {
-			ui.Text("No external display found").Style(style.TextColor(theme.TextMuted), style.FontSize(theme.Type.Small), style.Padding(4, 6))
+			ui.Text("No displays found yet.").Style(style.Padding(6.5, 6.5), style.FontSize(11), style.TextColor(theme.TextDim))
 		})
-		ui.For(store.Monitors, func(m model.MonitorInfo) string { return m.ID }, func(monitor model.MonitorInfo) {
-			label := fmt.Sprintf("%s · %d×%d", monitor.Label, monitor.Width, monitor.Height)
-			if monitor.Primary {
-				label += " · primary"
-			}
-			row := uikit.Button(theme, label, uikit.ButtonOptions{Variant: uikit.ButtonGhost, Size: uikit.ButtonSmall, OnClick: func() {
-				open.Set(false)
-				if err := mgr.OpenAudience(monitor.ID); err != nil {
-					store.ReportError("Open audience display", err)
-				}
-			}})
-			row.Style(style.Width(style.Fill), style.Justify(style.Start))
-			if monitor.ID == store.ActiveMonitorID.Peek() {
-				row.Style(style.Background(theme.AccentSoft))
-			}
+		options := ui.Box().Style(style.Width(style.Fill)).Role(ui.RoleListBox).Label("Local Display Output")
+		options.Children(func() {
+			ui.For(store.Monitors, func(m model.MonitorInfo) string { return m.ID }, func(monitor model.MonitorInfo) {
+				row := ui.ButtonBase().Label(monitor.Label).Role(ui.RoleOption).Style(
+					style.Width(style.Fill), style.Padding(4.875, 6.5), style.Gap(6.5), style.Radius(4.875), style.BorderWidth(0),
+					style.Background(style.Transparent), style.TextColor(theme.Text), style.FontSize(12), style.Justify(style.Start), style.Cursor(style.CursorPointer),
+					style.Hover(style.Background(theme.Hover), style.TextColor(theme.Text)),
+				).OnClick(func() {
+					open.Set(false)
+					if err := mgr.OpenAudience(monitor.ID); err != nil {
+						store.ReportError("Open audience display", err)
+					}
+				})
+				row.Children(func() {
+					uikit.SvgIcon(monitorToolbarSVG, 14).Style(style.TextColor(theme.TextDim))
+					name := ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Align(style.Start))
+					name.Children(func() {
+						ui.Text(monitor.Label).Style(style.FontSize(12), style.TextColor(theme.Text), style.Ellipsis("…"))
+						ui.Text(fmt.Sprintf("Monitor %d", monitor.Index+1)).Style(style.FontSize(10), style.TextColor(theme.TextDimmer), style.Ellipsis("…"))
+					})
+					ui.Text(fmt.Sprintf("%dx%d", monitor.Width, monitor.Height)).Style(style.FontSize(10), style.TextColor(theme.TextDimmer), style.NoShrink(true))
+				})
+			})
 		})
-		ui.Show(store.AudienceOpen, func() {
-			uikit.Button(theme, "Close audience window", uikit.ButtonOptions{Variant: uikit.ButtonDanger, Size: uikit.ButtonSmall, OnClick: func() {
-				open.Set(false)
-				mgr.CloseAudience()
-			}}).Style(style.Width(style.Fill))
-		})
-	})
+	}, ui.Placement{Side: ui.SideBottom, Align: style.End, Offset: 8, EdgeMargin: 12})
 	return button
 }
 

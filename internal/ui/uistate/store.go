@@ -364,6 +364,10 @@ func NewAppStore(services *contracts.RuntimeServices, post MainThreadPoster, sys
 	if cfg.Language != nil && *cfg.Language != "" {
 		locale = *cfg.Language
 	}
+	lyricsAlignment := cfg.EffectiveLyricsAlignment()
+	if cfg.LyricsAlignment == nil {
+		lyricsAlignment = config.LyricsAlignmentLeft
+	}
 	s := &AppStore{
 		Services: services,
 
@@ -414,7 +418,7 @@ func NewAppStore(services *contracts.RuntimeServices, post MainThreadPoster, sys
 		LyricsLoading:      stateSignal(false),
 		LyricsFontSize:     stateSignal(float32(32 + 4*cfg.EffectiveLyricsFontStep())),
 		LyricsOffsetMs:     stateSignal(int64(0)),
-		LyricsAlign:        stateSignal(cfg.EffectiveLyricsAlignment()),
+		LyricsAlign:        stateSignal(lyricsAlignment),
 		LyricsRomanization: stateSignal(cfg.EffectiveLyricsRomanizationEnabled()),
 		LyricsBlur:         stateSignal(cfg.EffectiveLyricsBlurInactive()),
 		PlainTextPage:      dataSignal(model.PlainTextPageState{ActiveLineIndex: -1}),

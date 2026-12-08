@@ -772,7 +772,12 @@ func streamingCoverRounded(theme uikit.Theme, url *string, size, radius float32)
 func streamingTrackList(store *uistate.AppStore, selected *ui.Set[string], selectMode *ui.Signal[bool], importTracks func(string, []string)) {
 	theme := streamingTheme(store)
 	list := ui.List(store.StreamingTracks, trackKey, func(track model.StreamingTrack, row ui.ListRow) {
-		_ = row
+		row.Element().ContextMenu(func(m *ui.Menu) {
+			m.Item("Play Preview").OnClick(func() { playStreamingTrack(store, track) })
+			m.Item("Import to Library").Disabled(track.Refusal != nil || track.LibrarySongID != nil).OnClick(func() {
+				importTracks(track.SourceID, []string{track.RemoteTrackID})
+			})
+		})
 		key := trackKey(track)
 		playing := func() bool {
 			id := store.Playback.Get().SongID

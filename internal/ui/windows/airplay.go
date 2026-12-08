@@ -17,7 +17,7 @@ func windowsToolbarSVG(body string) *ui.SVG {
 }
 
 var (
-	airPlayClassicSVG = windowsToolbarSVG(`<path d="M5 17H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-1"/><path d="m12 15 5 6H7Z" fill="currentColor" stroke="none"/>`)
+	airPlayClassicSVG = windowsToolbarSVG(`<path d="M5 17H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-1"/><path d="m12 15 5 6H7Z"/>`)
 	monitorToolbarSVG = windowsToolbarSVG(`<rect width="20" height="14" x="2" y="3" rx="2"/><path d="M8 21h8"/><path d="M12 17v4"/>`)
 )
 
@@ -65,16 +65,18 @@ func AirPlayButton(store *uistate.AppStore) ui.Element {
 	theme := uikit.DarkTheme()
 	button := ui.ButtonBase().Label("Toggle AirPlay audience output").Tooltip(func() string { return airPlayLabel(store.AirPlayState.Get()) }).Style(
 		style.Width(28), style.MinWidth(28), style.Height(28), style.MinHeight(28),
-		style.Padding(0), style.Radius(6.5), style.BorderWidth(0), style.Background(style.Transparent),
+		style.Padding(0), style.Gap(0), style.Radius(9.75), style.BorderWidth(0), style.Background(style.Transparent),
 		style.Align(style.Center), style.Justify(style.Center), style.NoShrink(true), style.Cursor(style.CursorPointer),
 		style.Dynamic(func() style.Attr {
 			if store.AirPlayState.Get().Active {
 				return style.Of(style.TextColor(theme.Accent))
 			}
-			return style.Of(style.TextColor(theme.TextDim))
+			return style.Of(
+				style.TextColor(theme.TextDim),
+				style.Hover(style.Background(theme.GhostHover), style.TextColor(theme.Text)),
+				style.Pressed(style.Background(theme.GhostHover), style.TextColor(theme.Text)),
+			)
 		}),
-		style.Hover(style.Background(theme.GhostHover)),
-		style.Pressed(style.Background(theme.GhostHover)),
 	).OnClick(func() {
 		if store.Services == nil || store.Services.AirPlay == nil {
 			store.ReportError("AirPlay", fmt.Errorf("AirPlay service is unavailable"))
