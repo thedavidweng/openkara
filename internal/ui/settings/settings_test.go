@@ -1,0 +1,570 @@
+package settings
+
+import (
+	"testing"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+	"github.com/thedavidweng/openkara/internal/contracts"
+	"github.com/thedavidweng/openkara/internal/events"
+	"github.com/thedavidweng/openkara/internal/i18n"
+	"github.com/thedavidweng/openkara/internal/model"
+	"github.com/thedavidweng/openkara/internal/ui/uistate"
+)
+
+func testStore(t *testing.T) *uistate.AppStore {
+	t.Helper()
+	store := uistate.NewAppStore(&contracts.RuntimeServices{
+		I18n: i18n.Must("en"),
+	}, func(fn func()) { fn() })
+	return store
+}
+
+func frame(t *testing.T, tester *ui.Tester) {
+	t.Helper()
+	tester.Advance(20 * time.Millisecond)
+}
+
+func TestLibrarySetupViewRendersLanguageStep(t *testing.T) {
+	store := testStore(t)
+	tester := ui.NewTester(func() { LibrarySetupView(store) }, 900, 700)
+	defer tester.Close()
+	frame(t, tester)
+
+	if !tester.HasText("Choose a language") {
+		t.Fatalf("language step title missing; texts: %v", tester.Texts())
+	}
+	for _, name := range []string{"English", "Deutsch", "日本語"} {
+		if !tester.HasText(name) {
+			t.Fatalf("locale %q missing from selector", name)
+		}
+	}
+}
+
+func TestLibrarySetupViewLanguageSelectionAndAdvance(t *testing.T) {
+	store := testStore(t)
+	tester := ui.NewTester(func() { LibrarySetupView(store) }, 900, 700)
+	defer tester.Close()
+	frame(t, tester)
+
+	if err := tester.Click("Deutsch"); err != nil {
+		t.Fatalf("click Deutsch: %v", err)
+	}
+	frame(t, tester)
+	if store.Locale.Peek() != "de" {
+		t.Fatalf("locale = %q, want de", store.Locale.Peek())
+	}
+
+	// The language switch is live: the confirm button is already German.
+	if !tester.HasText("Bestätigen") {
+		t.Fatalf("locale switch should retranslate the UI live; texts: %v", tester.Texts())
+	}
+	if err := tester.Click("Bestätigen"); err != nil {
+		t.Fatalf("click confirm: %v", err)
+	}
+	frame(t, tester)
+	if !tester.HasText("Neue Bibliothek erstellen") && !tester.HasText("Create new library") {
+		t.Fatalf("folder step missing after advance; texts: %v", tester.Texts())
+	}
+}
+
+func TestLibrarySetupViewLanguageSearchFilters(t *testing.T) {
+	store := testStore(t)
+	tester := ui.NewTester(func() { LibrarySetupView(store) }, 900, 700)
+	defer tester.Close()
+	frame(t, tester)
+
+	if err := tester.Focus("Search"); err == nil {
+		tester.Type("engl")
+		frame(t, tester)
+		if !tester.HasText("English") {
+			t.Fatalf("English should match the filter")
+		}
+		if tester.HasText("Deutsch") {
+			t.Fatalf("Deutsch should be filtered out")
+		}
+	} else {
+		t.Skipf("search field not focusable by label: %v", err)
+	}
+}
+
+func TestMissingLibraryRecoveryViewRenders(t *testing.T) {
+	store := testStore(t)
+	path := "/missing/library"
+	store.LibraryStatus.Set(uistate.LibraryStatus{
+		Ready: true,
+		Registry: model.LibraryRegistrySnapshot{
+			ActiveLibraryUnavailable: &model.ActiveLibraryUnavailable{Path: path, Reason: "not_found"},
+		},
+	})
+	tester := ui.NewTester(func() { MissingLibraryRecoveryView(store) }, 900, 700)
+	defer tester.Close()
+	frame(t, tester)
+
+	if !tester.HasText("Your library could not be found") {
+		t.Fatalf("recovery title missing; texts: %v", tester.Texts())
+	}
+	if !tester.HasText(path) {
+		t.Fatalf("missing path not displayed")
+	}
+	for _, action := range []string{"Try again", "Locate library…"} {
+		if !tester.HasText(action) {
+			t.Fatalf("recovery action %q missing", action)
+		}
+	}
+
+	// Retry with no services wired must not panic.
+	if err := tester.Click("Try again"); err != nil {
+		t.Fatalf("click retry: %v", err)
+	}
+	frame(t, tester)
+}
+
+func TestSettingsOverlayHiddenWhenClosed(t *testing.T) {
+	store := testStore(t)
+	tester := ui.NewTester(func() { SettingsOverlay(store) }, 1100, 800)
+	defer tester.Close()
+	frame(t, tester)
+	if tester.HasText("Preferences") {
+		t.Fatalf("overlay should be hidden while SettingsOpen is false")
+	}
+}
+
+func openSettings(t *testing.T, store *uistate.AppStore) *ui.Tester {
+	t.Helper()
+	store.SettingsOpen.Set(true)
+	tester := ui.NewTester(func() { SettingsOverlay(store) }, 1100, 800)
+	t.Cleanup(tester.Close)
+	frame(t, tester)
+	if !tester.HasText("Preferences") {
+		t.Fatalf("settings overlay did not open; texts: %v", tester.Texts())
+	}
+	return tester
+}
+
+func TestSettingsOverlaySwitchesAllTabs(t *testing.T) {
+	store := testStore(t)
+	tester := openSettings(t, store)
+
+	if !tester.HasText("Karaoke Library") {
+		t.Fatalf("library page should render by default; texts: %v", tester.Texts())
+	}
+
+	cases := []struct {
+		nav     string
+		tab     uistate.SettingsTab
+		content string
+	}{
+		{"Online Sources", uistate.SettingsTabOnlineSources, "Streaming Sources"},
+		{"Separation", uistate.SettingsTabSeparation, "Stem Separation Mode"},
+		{"Playback", uistate.SettingsTabPlayback, "Equalizer"},
+		{"General", uistate.SettingsTabGeneral, "Danger Zone"},
+	}
+	for _, tc := range cases {
+		if err := tester.Click(tc.nav); err != nil {
+			t.Fatalf("click nav %q: %v", tc.nav, err)
+		}
+		frame(t, tester)
+		if store.SettingsTab.Peek() != tc.tab {
+			t.Fatalf("tab = %q, want %q", store.SettingsTab.Peek(), tc.tab)
+		}
+		if !tester.HasText(tc.content) {
+			t.Fatalf("page %q content %q missing; texts: %v", tc.nav, tc.content, tester.Texts())
+		}
+	}
+}
+
+func TestSettingsOverlayKeyboardRoving(t *testing.T) {
+	store := testStore(t)
+	tester := openSettings(t, store)
+
+	if err := tester.Focus("Online Sources"); err != nil {
+		t.Skipf("nav button not focusable: %v", err)
+	}
+	tester.Key(0, ui.KeyDown)
+	frame(t, tester)
+	if store.SettingsTab.Peek() == uistate.SettingsTabLibrary {
+		t.Fatalf("arrow down should move the tab selection off the first tab")
+	}
+}
+
+func TestSettingsOverlayEscapeCloses(t *testing.T) {
+	store := testStore(t)
+	tester := openSettings(t, store)
+
+	tester.Key(0, ui.KeyEscape)
+	frame(t, tester)
+	if store.SettingsOpen.Peek() {
+		t.Fatalf("escape should close the settings overlay")
+	}
+	frame(t, tester)
+	if tester.HasText("Preferences") {
+		t.Fatalf("overlay should be hidden after escape")
+	}
+}
+
+func TestSettingsOverlayGeneralPageControls(t *testing.T) {
+	store := testStore(t)
+	tester := openSettings(t, store)
+
+	if err := tester.Click("General"); err != nil {
+		t.Fatalf("click general: %v", err)
+	}
+	frame(t, tester)
+	for _, content := range []string{"Language", "Appearance", "Output Device", "About", "Danger Zone"} {
+		if !tester.HasText(content) {
+			t.Fatalf("general page missing %q; texts: %v", content, tester.Texts())
+		}
+	}
+}
+
+func TestSettingsOverlaySeparationPageControls(t *testing.T) {
+	store := testStore(t)
+	tester := openSettings(t, store)
+
+	if err := tester.Click("Separation"); err != nil {
+		t.Fatalf("click separation: %v", err)
+	}
+	frame(t, tester)
+	for _, content := range []string{"Stem Separation Mode", "AI Model", "ONNX Runtime", "Hardware Acceleration"} {
+		if !tester.HasText(content) {
+			t.Fatalf("separation page missing %q; texts: %v", content, tester.Texts())
+		}
+	}
+}
+
+func renderDialog(t *testing.T, store *uistate.AppStore, dialog uistate.ActiveDialogState) *ui.Tester {
+	t.Helper()
+	tester := ui.NewTester(func() { DialogHost(store) }, 1100, 800)
+	t.Cleanup(tester.Close)
+	frame(t, tester)
+	store.ShowDialog(dialog)
+	frame(t, tester)
+	return tester
+}
+
+func TestDialogHostConfirmation(t *testing.T) {
+	store := testStore(t)
+	confirmed := false
+	tester := renderDialog(t, store, uistate.ActiveDialogState{
+		Kind: uistate.DialogConfirmation,
+		Confirmation: &uistate.ConfirmationDialog{
+			Title:        "Delete everything?",
+			Message:      "This cannot be undone.",
+			ConfirmLabel: "Delete",
+			Danger:       true,
+			OnConfirm:    func() { confirmed = true },
+		},
+	})
+	if !tester.HasText("Delete everything?") {
+		t.Fatalf("confirmation title missing; texts: %v", tester.Texts())
+	}
+	if err := tester.Click("Delete"); err != nil {
+		t.Fatalf("click delete: %v", err)
+	}
+	frame(t, tester)
+	if !confirmed {
+		t.Fatalf("confirm action did not run")
+	}
+	if store.ActiveDialog.Peek().Kind != uistate.DialogNone {
+		t.Fatalf("dialog should close after confirm")
+	}
+}
+
+func TestDialogHostInput(t *testing.T) {
+	store := testStore(t)
+	var submitted string
+	tester := renderDialog(t, store, uistate.ActiveDialogState{
+		Kind: uistate.DialogInput,
+		Input: &uistate.InputDialog{
+			Title:       "Rename playlist",
+			Value:       "Old name",
+			SubmitLabel: "Save",
+			OnSubmit:    func(v string) { submitted = v },
+		},
+	})
+	if !tester.HasText("Rename playlist") {
+		t.Fatalf("input dialog title missing; texts: %v", tester.Texts())
+	}
+	if err := tester.Click("Save"); err != nil {
+		t.Fatalf("click save: %v", err)
+	}
+	frame(t, tester)
+	if submitted != "Old name" {
+		t.Fatalf("submitted = %q, want the seeded value", submitted)
+	}
+}
+
+func TestDialogHostSongEdit(t *testing.T) {
+	store := testStore(t)
+	title, artist := "Test Song", "Test Artist"
+	tester := renderDialog(t, store, uistate.ActiveDialogState{
+		Kind: uistate.DialogSongEdit,
+		SongEdit: &uistate.SongEditDialog{
+			Song: model.Song{Hash: "hash-1", Title: &title, Artist: &artist},
+		},
+	})
+	if !tester.HasText("Edit Song Info") {
+		t.Fatalf("song edit title missing; texts: %v", tester.Texts())
+	}
+	// Save with nil services must close cleanly and not panic.
+	if err := tester.Click("Save"); err != nil {
+		t.Fatalf("click save: %v", err)
+	}
+	frame(t, tester)
+	if store.ActiveDialog.Peek().Kind != uistate.DialogNone {
+		t.Fatalf("song edit should close on save")
+	}
+}
+
+func TestDialogHostSongProperties(t *testing.T) {
+	store := testStore(t)
+	tester := renderDialog(t, store, uistate.ActiveDialogState{
+		Kind:           uistate.DialogSongProperties,
+		SongProperties: &uistate.SongPropertiesDialog{SongID: "hash-1"},
+	})
+	if !tester.HasText("Song Properties") {
+		t.Fatalf("properties title missing; texts: %v", tester.Texts())
+	}
+}
+
+func TestDialogHostLyricsEdit(t *testing.T) {
+	store := testStore(t)
+	tester := renderDialog(t, store, uistate.ActiveDialogState{
+		Kind:       uistate.DialogLyricsEdit,
+		LyricsEdit: &uistate.LyricsEditDialog{SongID: "hash-1", Text: "[00:01.00]hello"},
+	})
+	if !tester.HasText("Edit Lyrics") {
+		t.Fatalf("lyrics edit title missing; texts: %v", tester.Texts())
+	}
+}
+
+func TestDialogHostLibraryDecision(t *testing.T) {
+	store := testStore(t)
+	songTitle := "Lib Song"
+	tester := renderDialog(t, store, uistate.ActiveDialogState{
+		Kind: uistate.DialogLibraryDecision,
+		LibraryDecision: &uistate.LibraryDecisionDialog{
+			Conflict: model.ImportConflictPrompt{
+				SourceID: "src",
+				Library:  model.LibraryDecisionMeta{Title: &songTitle, Format: "mp3"},
+				Incoming: model.LibraryDecisionMeta{Title: &songTitle, Format: "flac"},
+			},
+		},
+	})
+	if !tester.HasText("Library Decision") {
+		t.Fatalf("decision title missing; texts: %v", tester.Texts())
+	}
+	if !tester.HasText("Keep Library Song") || !tester.HasText("Replace Library Song") {
+		t.Fatalf("decision actions missing; texts: %v", tester.Texts())
+	}
+}
+
+func TestDialogHostPlayableMatch(t *testing.T) {
+	store := testStore(t)
+	tester := renderDialog(t, store, uistate.ActiveDialogState{
+		Kind: uistate.DialogPlayableMatch,
+		PlayableMatch: &uistate.PlayableMatchDialog{
+			SongID: "hash-1",
+			Match: &model.PlayableMatch{
+				Candidates: []model.StreamingTrack{
+					{SourceID: "src", RemoteTrackID: "t1", Title: "Song", Artist: "Artist"},
+				},
+			},
+		},
+	})
+	if !tester.HasText("Choose a playable version") {
+		t.Fatalf("playable match title missing; texts: %v", tester.Texts())
+	}
+	if !tester.HasText("Artist") {
+		t.Fatalf("candidate row missing; texts: %v", tester.Texts())
+	}
+}
+
+func TestDialogHostSingerPicker(t *testing.T) {
+	store := testStore(t)
+	store.Rotation.Set(model.RotationState{SingerNames: []string{"Alice", "Bob"}})
+	tester := renderDialog(t, store, uistate.ActiveDialogState{
+		Kind:         uistate.DialogSingerPicker,
+		SingerPicker: &uistate.SingerPickerDialog{QueueEntryID: "q1"},
+	})
+	if !tester.HasText("Alice") || !tester.HasText("Bob") {
+		t.Fatalf("known singers missing; texts: %v", tester.Texts())
+	}
+}
+
+func TestDialogHostIntegrityReport(t *testing.T) {
+	store := testStore(t)
+	tester := renderDialog(t, store, uistate.ActiveDialogState{
+		Kind: uistate.DialogIntegrityReport,
+		IntegrityReport: &uistate.IntegrityReportDialog{
+			Report: &model.IntegrityReport{
+				CheckedLocalSongs:    12,
+				OrphanedManagedFiles: []string{"/tmp/orphan.mp3"},
+			},
+		},
+	})
+	if !tester.HasText("Library Integrity Report") {
+		t.Fatalf("integrity title missing; texts: %v", tester.Texts())
+	}
+	if !tester.HasText("/tmp/orphan.mp3") {
+		t.Fatalf("orphan path missing; texts: %v", tester.Texts())
+	}
+}
+
+func TestDialogHostSourceAction(t *testing.T) {
+	store := testStore(t)
+	tester := renderDialog(t, store, uistate.ActiveDialogState{
+		Kind: uistate.DialogSourceAction,
+		SourceAction: &uistate.SourceActionDialog{
+			SourceID:     "src",
+			Action:       "uninstall",
+			Title:        "Uninstall source",
+			Message:      "Tracks stay in your library.",
+			ConfirmLabel: "Uninstall",
+			Danger:       true,
+		},
+	})
+	if !tester.HasText("Uninstall source") {
+		t.Fatalf("source action title missing; texts: %v", tester.Texts())
+	}
+}
+
+func TestDialogHostSourceMarket(t *testing.T) {
+	store := testStore(t)
+	version := "1.2.3"
+	tester := renderDialog(t, store, uistate.ActiveDialogState{
+		Kind: uistate.DialogSourceMarket,
+		SourceMarket: &uistate.SourceMarketDialog{
+			Entry: &model.SourceMarketEntry{
+				RegistryID:         "official",
+				PackageID:          "example-source",
+				Name:               "Example Source",
+				License:            "MIT",
+				InstallableVersion: &version,
+				Versions:           []model.MarketVersion{{Version: version, Size: 1024}},
+			},
+		},
+	})
+	if !tester.HasText("Example Source") && !tester.HasText("Install Example Source") {
+		t.Fatalf("market dialog content missing; texts: %v", tester.Texts())
+	}
+}
+
+func TestDialogHostRemoteWizardProviderChoice(t *testing.T) {
+	store := testStore(t)
+	tester := renderDialog(t, store, uistate.ActiveDialogState{
+		Kind:         uistate.DialogRemoteWizard,
+		RemoteWizard: &uistate.RemoteWizardDialog{},
+	})
+	for _, provider := range []string{"Google Drive", "Dropbox", "WebDAV"} {
+		if !tester.HasText(provider) {
+			t.Fatalf("provider %q missing; texts: %v", provider, tester.Texts())
+		}
+	}
+}
+
+func TestDialogHostRemoteWizardWebDAVForm(t *testing.T) {
+	store := testStore(t)
+	tester := renderDialog(t, store, uistate.ActiveDialogState{
+		Kind:         uistate.DialogRemoteWizard,
+		RemoteWizard: &uistate.RemoteWizardDialog{Provider: model.RemoteProviderWebDAV},
+	})
+	if !tester.HasText("Server URL") {
+		t.Fatalf("webdav form missing; texts: %v", tester.Texts())
+	}
+}
+
+func TestDialogHostRegistryConfirm(t *testing.T) {
+	store := testStore(t)
+	tester := ui.NewTester(func() { DialogHost(store) }, 1100, 800)
+	defer tester.Close()
+	frame(t, tester)
+	store.PendingRegistryURL.Set("https://registry.example.com/registry.json")
+	frame(t, tester)
+	if !tester.HasText("https://registry.example.com/registry.json") {
+		t.Fatalf("registry url missing; texts: %v", tester.Texts())
+	}
+}
+
+func TestDialogHostCdgImportChoice(t *testing.T) {
+	store := testStore(t)
+	tester := renderDialog(t, store, uistate.ActiveDialogState{
+		Kind: uistate.DialogCdgImportChoice,
+		CdgImportChoice: &uistate.CdgImportChoiceDialog{
+			AudioPaths: []string{"/music/song.mp3"},
+			CdgPaths:   []string{"/music/song.cdg"},
+		},
+	})
+	if !tester.HasText("Skip CD+G pairing") {
+		t.Fatalf("cdg choice actions missing; texts: %v", tester.Texts())
+	}
+}
+
+func TestBannerHostExplicitBanner(t *testing.T) {
+	store := testStore(t)
+	tester := ui.NewTester(func() { BannerHost(store) }, 1100, 200)
+	defer tester.Close()
+	frame(t, tester)
+
+	store.ShowBanner(&uistate.BannerState{
+		Kind:    uistate.BannerWarning,
+		Title:   "Library missing",
+		Message: "Reconnect the drive.",
+	})
+	frame(t, tester)
+	if !tester.HasText("Library missing") {
+		t.Fatalf("explicit banner missing; texts: %v", tester.Texts())
+	}
+
+	store.ShowBanner(nil)
+	frame(t, tester)
+	if tester.HasText("Library missing") {
+		t.Fatalf("banner should clear")
+	}
+}
+
+func TestBannerHostModelBootstrapStates(t *testing.T) {
+	store := testStore(t)
+	tester := ui.NewTester(func() { BannerHost(store) }, 1100, 200)
+	defer tester.Close()
+	frame(t, tester)
+
+	store.ModelBootstrap.Set(model.ModelBootstrapStatus{State: model.ModelBootstrapOutdated})
+	frame(t, tester)
+	if !tester.HasText("The installed model file is from an older release and cannot be used.") {
+		t.Fatalf("outdated banner missing; texts: %v", tester.Texts())
+	}
+
+	store.ModelBootstrap.Set(model.ModelBootstrapStatus{State: model.ModelBootstrapReady})
+	frame(t, tester)
+	if tester.HasText("The installed model file is from an older release and cannot be used.") {
+		t.Fatalf("banner should clear once the model is ready")
+	}
+}
+
+func TestBannerHostUpdateAvailable(t *testing.T) {
+	store := testStore(t)
+	tester := ui.NewTester(func() { BannerHost(store) }, 1100, 200)
+	defer tester.Close()
+	frame(t, tester)
+
+	store.UpdateAvailable.Set(&events.UpdateAvailableEvent{Version: "9.9.9"})
+	frame(t, tester)
+	if !tester.HasText("9.9.9") {
+		t.Fatalf("update banner missing; texts: %v", tester.Texts())
+	}
+}
+
+func TestBannerHostRuntimeStates(t *testing.T) {
+	store := testStore(t)
+	tester := ui.NewTester(func() { BannerHost(store) }, 1100, 200)
+	defer tester.Close()
+	frame(t, tester)
+
+	store.RuntimeStatus.Set(model.RuntimeStatus{State: model.RuntimeCandidateReadyRestartRequired})
+	frame(t, tester)
+	if !tester.HasText("A runtime update is ready") {
+		t.Fatalf("runtime restart banner missing; texts: %v", tester.Texts())
+	}
+}

@@ -1,0 +1,561 @@
+package stage
+
+import (
+	"context"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+	"github.com/thedavidweng/openkara/internal/contracts"
+	"github.com/thedavidweng/openkara/internal/model"
+	"github.com/thedavidweng/openkara/internal/ui/uistate"
+)
+
+type queuedPoster struct {
+	mu    sync.Mutex
+	queue []func()
+}
+
+func (p *queuedPoster) post(fn func()) {
+	p.mu.Lock()
+	p.queue = append(p.queue, fn)
+	p.mu.Unlock()
+}
+
+func (p *queuedPoster) drain() {
+	for {
+		p.mu.Lock()
+		if len(p.queue) == 0 {
+			p.mu.Unlock()
+			return
+		}
+		fn := p.queue[0]
+		p.queue = p.queue[1:]
+		p.mu.Unlock()
+		fn()
+	}
+}
+
+func (p *queuedPoster) pending() bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return len(p.queue) != 0
+}
+
+func waitForPost(t *testing.T, poster *queuedPoster) {
+	t.Helper()
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		if poster.pending() {
+			poster.drain()
+			return
+		}
+		time.Sleep(time.Millisecond)
+	}
+	t.Fatal("timed out waiting for UI update")
+}
+
+func waitForCondition(t *testing.T, poster *queuedPoster, condition func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		poster.drain()
+		if condition() {
+			return
+		}
+		time.Sleep(time.Millisecond)
+	}
+	poster.drain()
+	if !condition() {
+		t.Fatal("timed out waiting for condition")
+	}
+}
+
+func newStageTestStore(services *contracts.RuntimeServices) (*uistate.AppStore, *queuedPoster) {
+	poster := &queuedPoster{}
+	if services == nil {
+		services = &contracts.RuntimeServices{}
+	}
+	return uistate.NewAppStore(services, poster.post), poster
+}
+
+type stageAudioStub struct {
+	mu       sync.Mutex
+	snapshot model.PlaybackSnapshot
+	peaks    model.PeakLevels
+	waveform model.WaveformData
+	queue    []model.QueueItem
+
+	seekCalls    []uint64
+	stemCalls    []model.StemLevels
+	pitchCalls   []int8
+	tempoCalls   []float32
+	volumeCalls  []float32
+	reorderCalls [][2]any
+	removeCalls  []string
+	clearCalls   int
+	nextCalls    int
+	prevCalls    int
+}
+
+func (a *stageAudioStub) Snapshot(context.Context) (model.PlaybackSnapshot, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.snapshot, nil
+}
+func (a *stageAudioStub) Load(_ context.Context, songID string, startMS uint64, autoplay bool) (model.PlaybackSnapshot, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.snapshot.SongID = &songID
+	a.snapshot.PositionMS = startMS
+	a.snapshot.IsPlaying = autoplay
+	return a.snapshot, nil
+}
+func (a *stageAudioStub) Play(context.Context) (model.PlaybackSnapshot, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.snapshot.IsPlaying = true
+	a.snapshot.State = model.PlaybackPlaying
+	return a.snapshot, nil
+}
+func (a *stageAudioStub) Pause(context.Context) (model.PlaybackSnapshot, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.snapshot.IsPlaying = false
+	return a.snapshot, nil
+}
+func (a *stageAudioStub) Stop(context.Context) (model.PlaybackSnapshot, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.snapshot.IsPlaying = false
+	a.snapshot.State = model.PlaybackIdle
+	return a.snapshot, nil
+}
+func (a *stageAudioStub) Seek(_ context.Context, positionMS uint64) (model.PlaybackSnapshot, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.snapshot.PositionMS = positionMS
+	a.seekCalls = append(a.seekCalls, positionMS)
+	return a.snapshot, nil
+}
+func (a *stageAudioStub) SetVolume(_ context.Context, volume float32) (model.PlaybackSnapshot, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.snapshot.Volume = volume
+	a.snapshot.StemVolumes.Master = volume
+	a.volumeCalls = append(a.volumeCalls, volume)
+	return a.snapshot, nil
+}
+func (a *stageAudioStub) SetStemLevels(_ context.Context, levels model.StemLevels) (model.PlaybackSnapshot, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.snapshot.StemVolumes = levels
+	a.snapshot.HasStems = true
+	a.stemCalls = append(a.stemCalls, levels)
+	return a.snapshot, nil
+}
+func (a *stageAudioStub) AttachStems(context.Context, string, model.StemPaths) (model.PlaybackSnapshot, error) {
+	return a.Snapshot(context.Background())
+}
+func (a *stageAudioStub) DetachStems(context.Context) (model.PlaybackSnapshot, error) {
+	return a.Snapshot(context.Background())
+}
+func (a *stageAudioStub) SetPitchSemitones(_ context.Context, semitones int8) (model.PlaybackSnapshot, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.snapshot.PitchSemitones = semitones
+	a.pitchCalls = append(a.pitchCalls, semitones)
+	return a.snapshot, nil
+}
+func (a *stageAudioStub) SetTempoRate(_ context.Context, rate float32) (model.PlaybackSnapshot, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.snapshot.TempoRate = rate
+	a.tempoCalls = append(a.tempoCalls, rate)
+	return a.snapshot, nil
+}
+func (a *stageAudioStub) SetEqEnabled(context.Context, bool) (model.PlaybackSnapshot, error) {
+	return a.Snapshot(context.Background())
+}
+func (a *stageAudioStub) SetEqGains(context.Context, [5]float32) (model.PlaybackSnapshot, error) {
+	return a.Snapshot(context.Background())
+}
+func (a *stageAudioStub) SetCrossfade(context.Context, model.CrossfadeSettings) error { return nil }
+func (a *stageAudioStub) PrepareNext(context.Context, *contracts.PlaybackPrepareOptions) error {
+	return nil
+}
+func (a *stageAudioStub) CancelPreparedNext(context.Context, uint64) error       { return nil }
+func (a *stageAudioStub) InvalidateDeletedSongs(context.Context, []string) error { return nil }
+func (a *stageAudioStub) PeakLevels(context.Context) (model.PeakLevels, error)   { return a.peaks, nil }
+func (a *stageAudioStub) Waveform(context.Context, string, int) (model.WaveformData, error) {
+	return a.waveform, nil
+}
+func (a *stageAudioStub) Next(context.Context) error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.nextCalls++
+	return nil
+}
+func (a *stageAudioStub) Prev(context.Context) error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.prevCalls++
+	return nil
+}
+func (a *stageAudioStub) Reorder(entryID string, newIndex int) bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.reorderCalls = append(a.reorderCalls, [2]any{entryID, newIndex})
+	return true
+}
+func (a *stageAudioStub) Remove(entryID string) bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.removeCalls = append(a.removeCalls, entryID)
+	return true
+}
+func (a *stageAudioStub) Clear() {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.clearCalls++
+}
+
+func testSong(id string) *model.Song {
+	title, artist := "Test Song", "Test Artist"
+	return &model.Song{Hash: id, Title: &title, Artist: &artist}
+}
+
+func setPlaying(store *uistate.AppStore, songID string, position, duration uint64) {
+	store.Playback.Set(model.PlaybackSnapshot{
+		SongID:      &songID,
+		State:       model.PlaybackPlaying,
+		IsPlaying:   true,
+		PositionMS:  position,
+		DurationMS:  &duration,
+		Volume:      1,
+		StemVolumes: model.DefaultStemLevels(),
+		TempoRate:   1,
+	})
+}
+
+func TestKaraokeTimingMath(t *testing.T) {
+	word := model.LyricWord{TimeMS: 1000, EndMS: 2000, Text: "la"}
+	if got := wordProgress(word, 500); got != 0 {
+		t.Fatalf("before word progress=%v", got)
+	}
+	if got := wordProgress(word, 1500); got < 0.49 || got > 0.51 {
+		t.Fatalf("mid word progress=%v", got)
+	}
+	if got := wordProgress(word, 2500); got != 1 {
+		t.Fatalf("after word progress=%v", got)
+	}
+	zero := model.LyricWord{TimeMS: 1000, EndMS: 1000}
+	if wordProgress(zero, 999) != 0 || wordProgress(zero, 1000) != 1 {
+		t.Fatal("zero-length word should switch at its start")
+	}
+	lines := []model.LyricLine{{TimeMS: 1000}, {TimeMS: 3000}, {TimeMS: 5000}}
+	if got := activeLyricLineIndex(lines, 999); got != -1 {
+		t.Fatalf("before first active=%d", got)
+	}
+	if got := activeLyricLineIndex(lines, 3500); got != 1 {
+		t.Fatalf("middle active=%d", got)
+	}
+	if got := activeLyricLineIndex(lines, 9000); got != 2 {
+		t.Fatalf("last active=%d", got)
+	}
+	if got := effectiveLyricsPosition(model.PlaybackSnapshot{PositionMS: 1000}, -250); got != 750 {
+		t.Fatalf("offset position=%d", got)
+	}
+	if got := wordTokenGap("hello", ptrString("world")); got != " " {
+		t.Fatalf("latin gap=%q", got)
+	}
+	if got := wordTokenGap("你", ptrString("好")); got != "" {
+		t.Fatalf("cjk gap=%q", got)
+	}
+}
+
+func ptrString(s string) *string { return &s }
+
+func TestPlaybackStageSwitching(t *testing.T) {
+	store, _ := newStageTestStore(nil)
+	songID := "song-1"
+	setPlaying(store, songID, 1500, 10000)
+	store.Lyrics.Set(&model.LyricsDocument{SongID: songID, Timing: model.LyricsTimingWord, Lines: []model.LyricLine{{
+		TimeMS: 1000,
+		Text:   "hello world",
+		Words:  []model.LyricWord{{TimeMS: 1000, EndMS: 2000, Text: "hello"}, {TimeMS: 2000, EndMS: 3000, Text: "world"}},
+	}}})
+	tt := ui.NewTester(func() {
+		PlaybackStage(store, func() ui.Element {
+			return ui.Text("youtube slot")
+		})
+	}, 800, 600)
+	if !tt.HasExactText("hello world") {
+		t.Fatal("lyrics mode did not render the lyric words")
+	}
+
+	rgba := make([]byte, 300*216*4)
+	for i := 0; i < len(rgba); i += 4 {
+		rgba[i], rgba[i+3] = 255, 255
+	}
+	store.CdgFrame.Set(&model.CdgFrame{Width: 300, Height: 216, FrameVersion: 1, RGBA: rgba})
+	tt.Frame()
+	pixel := tt.Image().RGBAAt(400, 300)
+	if pixel.R < 180 {
+		t.Fatalf("CD+G mode did not draw the red frame at center: %#v", pixel)
+	}
+
+	ytID := "yt:video"
+	setPlaying(store, ytID, 0, 10000)
+	tt.Frame()
+	if !tt.HasExactText("youtube slot") {
+		t.Fatal("YouTube song did not switch to the YouTube slot")
+	}
+}
+
+func TestLyricsPanelStatesPagingAndDialogTrigger(t *testing.T) {
+	store, poster := newStageTestStore(nil)
+	songID := "song-plain"
+	setPlaying(store, songID, 0, 10000)
+	lines := make([]model.LyricLine, 10)
+	for i := range lines {
+		lines[i] = model.LyricLine{TimeMS: uint64(i * 1000), Text: string(rune('a'+i)) + " line"}
+	}
+	store.Lyrics.Set(&model.LyricsDocument{SongID: songID, Timing: model.LyricsTimingPlain, Lines: lines})
+	tt := ui.NewTester(func() { LyricsPanel(store) }, 900, 520)
+	if !tt.HasExactText("Page 1 / 2") {
+		t.Fatal("plain lyrics pager missing initial page indicator")
+	}
+	if tt.HasExactText("i line") {
+		t.Fatal("plain lyrics first page shows a second-page line")
+	}
+	if err := tt.Click("Next page"); err != nil {
+		t.Fatalf("click next page: %v", err)
+	}
+	tt.Frame()
+	if !tt.HasExactText("Page 2 / 2") || !tt.HasExactText("i line") {
+		t.Fatal("plain lyrics pager did not advance")
+	}
+	if err := tt.Click("Edit lyrics"); err != nil {
+		t.Fatalf("click edit lyrics: %v", err)
+	}
+	poster.drain()
+	dialog := store.ActiveDialog.Get()
+	if dialog.Kind != uistate.DialogLyricsEdit || dialog.LyricsEdit == nil || dialog.LyricsEdit.SongID != songID {
+		t.Fatalf("lyrics edit dialog not opened: %+v", dialog)
+	}
+}
+
+func TestTranslationExtraction(t *testing.T) {
+	raw := `<tt xmlns="http://www.w3.org/ns/ttml"><body><div><p begin="00:01.000" end="00:02.000"><span>こんにちは</span><span role="x-translation">hello</span></p><p begin="00:03.000" end="00:04.000"><span>世界</span><span role="x-translation">world</span></p></div></body></tt>`
+	got := translationLines(raw)
+	if len(got) != 2 || got[0] != "hello" || got[1] != "world" {
+		t.Fatalf("translations=%v", got)
+	}
+	if translationLines("[00:01.00]plain lrc") != nil {
+		t.Fatal("plain LRC should have no TTML translations")
+	}
+}
+
+func newAudioStore() (*uistate.AppStore, *queuedPoster, *stageAudioStub) {
+	duration := uint64(10000)
+	audio := &stageAudioStub{
+		snapshot: model.PlaybackSnapshot{State: model.PlaybackPlaying, IsPlaying: true, DurationMS: &duration, Volume: 1, StemVolumes: model.DefaultStemLevels(), TempoRate: 1},
+		waveform: model.WaveformData{Buckets: 4, Peaks: []float32{0.2, 0.8, 0.4, 1}},
+	}
+	store, poster := newStageTestStore(&contracts.RuntimeServices{Audio: audio})
+	return store, poster, audio
+}
+
+func TestSeekBarCanvasAndClickSeek(t *testing.T) {
+	store, poster, audio := newAudioStore()
+	songID := "song-seek"
+	setPlaying(store, songID, 5000, 10000)
+	store.Waveform.Set(&model.WaveformData{Buckets: 4, Peaks: []float32{0.2, 0.8, 0.4, 1}})
+	tt := ui.NewTester(func() { SeekBar(store) }, 500, 80)
+	img := tt.Image()
+	progressPixel := img.RGBAAt(250, 20)
+	if progressPixel.R < 150 || progressPixel.G < 150 || progressPixel.B < 150 {
+		t.Fatalf("seek progress line not visible: %#v", progressPixel)
+	}
+	if err := tt.Click("Seek waveform"); err != nil {
+		t.Fatalf("click waveform: %v", err)
+	}
+	waitForPost(t, poster)
+	audio.mu.Lock()
+	calls := append([]uint64(nil), audio.seekCalls...)
+	audio.mu.Unlock()
+	if len(calls) == 0 {
+		t.Fatal("waveform click did not call audio seek")
+	}
+	if calls[0] < 3500 || calls[0] > 6500 {
+		t.Fatalf("seek position should be near the clicked center, got %d", calls[0])
+	}
+}
+
+func TestPeakMeterMathAndCanvas(t *testing.T) {
+	levels := model.PeakLevels{WriteIndex: 2, Peaks: [][2]float32{{0.2, 0.1}, {0.4, 0.3}, {0.9, 0.8}}}
+	peak, rms := latestPeaks(levels)
+	if peak[0] != 0.4 || peak[1] != 0.3 {
+		t.Fatalf("latest peak=%v", peak)
+	}
+	if rms[0] <= 0 || rms[0] > 0.9 {
+		t.Fatalf("implausible rms=%v", rms)
+	}
+	store, _ := newStageTestStore(nil)
+	store.Peaks.Set(levels)
+	tt := ui.NewTester(func() { PeakMeter(store) }, 130, 50)
+	foundTint := false
+	img := tt.Image()
+	for y := 0; y < 50; y++ {
+		for x := 0; x < 130; x++ {
+			c := img.RGBAAt(x, y)
+			if c.G > c.R && c.G > 70 {
+				foundTint = true
+			}
+		}
+	}
+	if !foundTint {
+		t.Fatal("peak meter canvas has no green meter fill")
+	}
+}
+
+func TestStemMixerPresetAppliesToAudio(t *testing.T) {
+	store, poster, audio := newAudioStore()
+	applyStemPreset(store, false)
+	waitForPost(t, poster)
+	audio.mu.Lock()
+	defer audio.mu.Unlock()
+	if len(audio.stemCalls) != 1 {
+		t.Fatalf("stem calls=%d", len(audio.stemCalls))
+	}
+	levels := audio.stemCalls[0]
+	if levels.Vocals != 0 || levels.Accompaniment != 1 || levels.Drums != 1 || levels.Bass != 1 || levels.Other != 1 {
+		t.Fatalf("karaoke preset=%+v", levels)
+	}
+}
+
+func TestStemMixerPopoverRendersAndKaraokeButton(t *testing.T) {
+	store, poster, audio := newAudioStore()
+	songID := "song-stems"
+	setPlaying(store, songID, 0, 10000)
+	mode := model.StemModeFour
+	snapshot := store.Playback.Peek()
+	snapshot.HasStems = true
+	snapshot.StemMode = &mode
+	store.Playback.Set(snapshot)
+	tt := ui.NewTester(func() {
+		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
+			ui.Spacer()
+			PlaybackBar(store)
+		})
+	}, 1100, 420)
+	if err := tt.Click("Stems"); err != nil {
+		t.Fatalf("open stems: %v", err)
+	}
+	tt.Frame()
+	if !tt.HasExactText("Vocal only") || !tt.HasExactText("Drums") {
+		t.Fatal("stem mixer popover did not render four-stem controls")
+	}
+	if err := tt.Click("Vocals"); err != nil {
+		t.Fatalf("click vocals slider: %v", err)
+	}
+	waitForCondition(t, poster, func() bool { return store.StemLevels.Peek().Vocals < 0.99 })
+	if got := store.StemLevels.Peek().Vocals; got >= 0.99 {
+		t.Fatalf("vocals slider did not update stem level: %v", got)
+	}
+	if err := tt.Click("Karaoke"); err != nil {
+		t.Fatalf("click karaoke preset: %v", err)
+	}
+	waitForCondition(t, poster, func() bool { return store.StemLevels.Peek().Vocals == 0 })
+	audio.mu.Lock()
+	debugCalls := append([]model.StemLevels(nil), audio.stemCalls...)
+	audio.mu.Unlock()
+	if got := store.StemLevels.Get(); got.Vocals != 0 || got.Drums != 1 {
+		t.Fatalf("store stem levels after karaoke preset=%+v playback=%+v service=%+v", got, store.Playback.Get().StemVolumes, debugCalls)
+	}
+	audio.mu.Lock()
+	calls := len(audio.stemCalls)
+	audio.mu.Unlock()
+	if calls == 0 {
+		t.Fatal("audio service did not receive stem preset")
+	}
+}
+
+func TestQueuePanelReorderRemoveClear(t *testing.T) {
+	store, _, audio := newAudioStore()
+	store.QueueOpen.Set(true)
+	singer := "Aiko"
+	store.Queue.Set([]model.QueueItem{
+		{ID: "one", SongID: "song-1", Title: ptrString("First"), Artist: ptrString("Artist"), Singer: &singer},
+		{ID: "two", SongID: "song-2", Title: ptrString("Second"), Artist: ptrString("Artist")},
+	})
+	audio.queue = append([]model.QueueItem(nil), store.Queue.Peek()...)
+	tt := ui.NewTester(func() { QueuePanel(store) }, 360, 600)
+	if !tt.HasExactText("First") || !tt.HasExactText("Second") || !tt.HasExactText("Aiko") {
+		t.Fatal("queue rows or singer badge missing")
+	}
+	if err := tt.Click("Move down"); err != nil {
+		t.Fatalf("click move down: %v", err)
+	}
+	tt.Frame()
+	if got := store.Queue.Get(); len(got) != 2 || got[0].ID != "two" || got[1].ID != "one" {
+		t.Fatalf("queue after move=%+v", got)
+	}
+	audio.mu.Lock()
+	if len(audio.reorderCalls) != 1 || audio.reorderCalls[0][0] != "one" || audio.reorderCalls[0][1] != 1 {
+		t.Fatalf("backend reorder calls=%v", audio.reorderCalls)
+	}
+	audio.mu.Unlock()
+	if err := tt.Click("Remove from queue"); err != nil {
+		t.Fatalf("click remove: %v", err)
+	}
+	tt.Frame()
+	if got := store.Queue.Get(); len(got) != 1 || got[0].ID != "one" {
+		t.Fatalf("queue after remove=%+v", got)
+	}
+	if err := tt.Click("Clear"); err != nil {
+		t.Fatalf("click clear: %v", err)
+	}
+	if len(store.Queue.Get()) != 0 {
+		t.Fatal("queue was not cleared")
+	}
+	audio.mu.Lock()
+	defer audio.mu.Unlock()
+	if len(audio.removeCalls) == 0 || audio.clearCalls == 0 {
+		t.Fatalf("backend remove/clear not called: removes=%v clears=%d", audio.removeCalls, audio.clearCalls)
+	}
+}
+
+func TestQueueAssignSingerDialog(t *testing.T) {
+	store, poster := newStageTestStore(nil)
+	store.QueueOpen.Set(true)
+	store.Queue.Set([]model.QueueItem{{ID: "entry-1", SongID: "song-1", Title: ptrString("First")}})
+	tt := ui.NewTester(func() { QueuePanel(store) }, 360, 500)
+	if err := tt.Click("Assign singer"); err != nil {
+		t.Fatalf("click assign singer: %v", err)
+	}
+	poster.drain()
+	dialog := store.ActiveDialog.Get()
+	if dialog.Kind != uistate.DialogSingerPicker || dialog.SingerPicker == nil || dialog.SingerPicker.QueueEntryID != "entry-1" {
+		t.Fatalf("singer picker dialog=%+v", dialog)
+	}
+}
+
+func TestKeyTempoActions(t *testing.T) {
+	store, poster, audio := newAudioStore()
+	setPitch(store, 3)
+	waitForPost(t, poster)
+	setTempo(store, 1.25)
+	waitForPost(t, poster)
+	audio.mu.Lock()
+	defer audio.mu.Unlock()
+	if len(audio.pitchCalls) != 1 || audio.pitchCalls[0] != 3 {
+		t.Fatalf("pitch calls=%v", audio.pitchCalls)
+	}
+	if len(audio.tempoCalls) != 1 || audio.tempoCalls[0] != 1.25 {
+		t.Fatalf("tempo calls=%v", audio.tempoCalls)
+	}
+}
