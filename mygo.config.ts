@@ -3,15 +3,14 @@ export default ({ command }: { command: string }) => ({
   identifier: "com.openkara.desktop",
   slug: "openkara",
   version: "0.23.0",
+  icon: "build/icon.png",
   urlSchemes: ["openkara"],
   macos: {
+    icon: "build/icon.icns",
     minimumSystemVersion: "14.0",
   },
   linux: {
     webview: true,
     categories: ["Audio", "Music", "AudioVideo"],
-  },
-  updates: {
-    github: "thedavidweng/OpenKara",
   },
 })

@@ -338,6 +338,6 @@ func BindFileDrop(win *mygo.Window, store *uistate.AppStore) func() {
 		return func() {}
 	}
 	return win.OnFileDrop(func(e *mygo.FileDropEvent) {
-		importPaths(store, append([]string(nil), e.Paths...))
+		ImportPaths(store, append([]string(nil), e.Paths...))
 	})
 }

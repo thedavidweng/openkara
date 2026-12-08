@@ -35,7 +35,10 @@ node_modules/
 
 # Build output
 dist/
-build/
+build/*
+!build/icon.png
+!build/icon.icns
+!build/icon.ico
 out/
 output/
 !src-tauri/src/audio/output/
