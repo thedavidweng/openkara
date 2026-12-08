@@ -114,6 +114,114 @@ func extractTarGz(data []byte, output string) error {
 	}
 }
 
+func packageInventory(directory string) (map[string]string, error) {
+	records := map[string]string{}
+	err := filepath.Walk(directory, func(path string, info os.FileInfo, err error) error {
+		if err != nil {
+			return err
+		}
+		if path == directory {
+			return nil
+		}
+		if info.Mode()&os.ModeSymlink != 0 {
+			return errors.New("package contains a symlink")
+		}
+		rel, err := filepath.Rel(directory, path)
+		if err != nil {
+			return err
+		}
+		rel = filepath.ToSlash(rel)
+		if info.IsDir() {
+			return nil
+		}
+		if !info.Mode().IsRegular() {
+			return errors.New("package contains a non-regular file")
+		}
+		if rel == ".verified-files.json" {
+			return nil
+		}
+		file, err := os.Open(path)
+		if err != nil {
+			return err
+		}
+		sum := sha256.New()
+		_, copyErr := io.Copy(sum, file)
+		closeErr := file.Close()
+		if copyErr != nil {
+			return copyErr
+		}
+		if closeErr != nil {
+			return closeErr
+		}
+		records[rel] = hex.EncodeToString(sum.Sum(nil))
+		return nil
+	})
+	return records, err
+}
+
+func sealPackage(directory string) error {
+	if info, err := os.Lstat(directory); err != nil || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
+		return errors.New("invalid package directory")
+	}
+	if _, err := os.Lstat(filepath.Join(directory, ".verified-files.json")); err == nil {
+		return errors.New("package is already sealed")
+	}
+	records, err := packageInventory(directory)
+	if err != nil {
+		return err
+	}
+	data, err := json.Marshal(records)
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(filepath.Join(directory, ".verified-files.json"), data, 0o644)
+}
+
+func verifyPackageSeal(directory string) error {
+	if info, err := os.Lstat(directory); err != nil || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
+		return errors.New("invalid package directory")
+	}
+	sealPath := filepath.Join(directory, ".verified-files.json")
+	if info, err := os.Lstat(sealPath); err != nil || !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 {
+		return errors.New("package seal is missing")
+	}
+	data, err := os.ReadFile(sealPath)
+	if err != nil {
+		return err
+	}
+	var expected map[string]string
+	if err := json.Unmarshal(data, &expected); err != nil {
+		return err
+	}
+	actual, err := packageInventory(directory)
+	if err != nil {
+		return err
+	}
+	if len(actual) != len(expected) {
+		return errors.New("package files do not match their seal")
+	}
+	for name, digest := range expected {
+		if actual[name] != digest {
+			return errors.New("package files do not match their seal")
+		}
+	}
+	return nil
+}
+
+func manifestEntryPath(packageDir, entry string) (string, error) {
+	rel, err := safeRelative(entry)
+	if err != nil || !strings.HasSuffix(rel, ".mjs") {
+		return "", errors.New("invalid source entry")
+	}
+	for _, base := range []string{packageDir, filepath.Join(packageDir, "package")} {
+		candidate := filepath.Join(base, rel)
+		if info, err := os.Stat(candidate); err == nil && info.Mode().IsRegular() {
+			return candidate, nil
+		}
+	}
+	return "", errors.New("source entry is missing")
+}
+
 func readManifest(packageDir string) (model.SourceManifest, error) {
 	var manifest model.SourceManifest
 	data, err := os.ReadFile(filepath.Join(packageDir, "package", "manifest.json"))
@@ -129,14 +237,11 @@ func readManifest(packageDir string) (model.SourceManifest, error) {
 	if manifest.ManifestVersion != 1 || manifest.SourceID == "" || manifest.PackageID == "" || manifest.Entry == "" || manifest.Version == "" {
 		return manifest, errors.New("invalid source manifest")
 	}
-	major := false
-	for _, candidate := range manifest.Protocol.Majors {
-		if candidate == protocolMajor {
-			major = true
-		}
-	}
-	if !major || manifest.Runtime.Kind != runtimeKind || manifest.Runtime.Major != runtimeMajor {
+	if !protocolSupported(manifest.Protocol.Majors) || manifest.Runtime.Kind != runtimeKind || manifest.Runtime.Major != runtimeMajor {
 		return manifest, errors.New("incompatible source runtime or protocol")
+	}
+	if _, err := manifestEntryPath(packageDir, manifest.Entry); err != nil {
+		return manifest, err
 	}
 	return manifest, nil
 }
@@ -177,7 +282,7 @@ func (h *Host) InstallSource(ctx context.Context, registryID, packageID, version
 	packageDir := filepath.Join(h.dataRoot, "packages", dirName)
 	if _, err := os.Stat(packageDir); err == nil {
 		manifest, err := readManifest(packageDir)
-		if err == nil {
+		if err == nil && verifyPackageSeal(packageDir) == nil {
 			return h.activateInstalledSource(pkgCopy, *selected, manifest, packageDir, pinnedVersion)
 		}
 	}
@@ -188,6 +293,10 @@ func (h *Host) InstallSource(ctx context.Context, registryID, packageID, version
 		return err
 	}
 	if err := extractTarGz(body, packageDir); err != nil {
+		_ = os.RemoveAll(packageDir)
+		return err
+	}
+	if err := sealPackage(packageDir); err != nil {
 		_ = os.RemoveAll(packageDir)
 		return err
 	}

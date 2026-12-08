@@ -29,6 +29,15 @@ var settingsPages = []settingsPage{
 	{uistate.SettingsTabGeneral, "settings.pages.general"},
 }
 
+func settingsSVG(body string) *ui.SVG {
+	return ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">` + body + `</svg>`))
+}
+
+var (
+	checkCircleSettingsSVG = settingsSVG(`<circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/>`)
+	shieldCheckSettingsSVG = settingsSVG(`<path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="m9 12 2 2 4-4"/>`)
+)
+
 // SettingsOverlay is the full preferences view: a full-pane in-place
 // overlay with roving tab navigation, five pages, Escape closes.
 func SettingsOverlay(store *uistate.AppStore) ui.Element {
@@ -301,11 +310,11 @@ func libraryList(store *uistate.AppStore, theme uikit.Theme) {
 					ui.Text(path).Style(style.FontSize(11), style.TextColor(theme.TextDim), style.MaxLines(1))
 				})
 				ui.Show(isActive, func() {
-					uikit.Icon(uikit.IconCheck, 14).Style(style.TextColor(theme.Accent))
+					uikit.SvgIcon(checkCircleSettingsSVG, 14).Style(style.TextColor(theme.Accent))
 				})
 				ui.Row().Style(style.Gap(3.25), style.NoShrink(true)).Children(func() {
 					if lib.Kind != model.LibraryKindRemote && isActive() {
-						settingsSmallIconAction(theme, uikit.IconCheck, tr(store, "settings.integrity.checkButton"), func() {
+						settingsSmallSVGIconAction(theme, shieldCheckSettingsSVG, tr(store, "settings.integrity.checkButton"), func() {
 							if store.Services == nil || store.Services.Library == nil {
 								return
 							}
@@ -1254,7 +1263,7 @@ func playbackPage(store *uistate.AppStore, theme uikit.Theme) {
 			ui.Row().Style(style.Width(style.Fill)).Children(func() {
 				ui.Text(trd(store, "settings.eq.minimumGain")).Style(style.FontSize(10), style.TextColor(theme.TextDim), style.Grow(1))
 				ui.Text(trd(store, "settings.eq.neutralGain")).Style(style.FontSize(10), style.TextColor(theme.TextDim), style.Grow(1), style.TextAlign(style.Center))
-				ui.Text(trd(store, "settings.eq.maximumGain")).Style(style.FontSize(10), style.TextColor(theme.TextDim), style.TextAlign(style.End))
+				ui.Text(trd(store, "settings.eq.maximumGain")).Style(style.FontSize(10), style.TextColor(theme.TextDim), style.Grow(1), style.TextAlign(style.End))
 			})
 			settingsButton(theme, trd(store, "settings.eq.reset"), settingsButtonGhost, func() { applyEqGains(store, [5]float32{}) }).Style(
 				style.MinHeight(0), style.Padding(0), style.BorderWidth(0), style.FontSize(11), style.Underline(true), style.AlignSelf(style.Start),

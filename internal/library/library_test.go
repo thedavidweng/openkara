@@ -423,3 +423,23 @@ func TestCoverArtDerivativeRepairFromDatabase(t *testing.T) {
 		t.Fatalf("original changed: %v", err)
 	}
 }
+
+func testMP4Box(kind string, payload []byte) []byte {
+	var out bytes.Buffer
+	_ = binary.Write(&out, binary.BigEndian, uint32(len(payload)+8))
+	out.WriteString(kind)
+	out.Write(payload)
+	return out.Bytes()
+}
+
+func TestMP4DurationProbeReadsMovieHeaderInFragmentedMP4(t *testing.T) {
+	mvhd := make([]byte, 100)
+	binary.BigEndian.PutUint32(mvhd[12:16], 1000)
+	binary.BigEndian.PutUint32(mvhd[16:20], 46487)
+	data := testMP4Box("ftyp", []byte("isom\x00\x00\x02\x00isomiso2mp41"))
+	data = append(data, testMP4Box("moov", testMP4Box("mvhd", mvhd))...)
+	data = append(data, testMP4Box("mvex", nil)...)
+	if got := mp4DurationProbe(bytes.NewReader(data)); got != 46487 {
+		t.Fatalf("fragmented mp4 duration %d", got)
+	}
+}

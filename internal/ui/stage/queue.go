@@ -141,7 +141,7 @@ func RotationControls(store *uistate.AppStore, filterSinger *ui.Signal[string]) 
 		header.Children(func() {
 			ui.Text("Singer").Style(style.FontSize(11), style.FontWeight(style.Semibold), style.TextColor(theme.TextDim))
 			shuffle := ui.Button("").Label("Shuffle queue").Style(
-				style.Padding(1.625, 6.5), style.Radius(3.25), style.Background(style.Transparent), style.Gap(3.25),
+				style.Padding(1.625, 6.5), style.Radius(3.25), style.BorderWidth(0), style.Background(style.Transparent), style.Gap(3.25),
 				style.Align(style.Center), style.FontSize(11), style.TextColor(theme.TextDim),
 				style.Hover(style.Background(theme.GhostHover), style.TextColor(theme.ControlPrimary)),
 				style.Opacity(func() float32 {
@@ -211,11 +211,12 @@ func singerTag(store *uistate.AppStore, theme uikit.Theme, filterSinger *ui.Sign
 		fg = theme.OnAccent
 		weight = style.Medium
 	}
-	wrap := ui.Row().Style(style.Align(style.Center), style.Gap(3.25), style.NoShrink(true))
+	wrap := ui.Row().Style(style.Align(style.Center), style.Gap(0), style.Padding(0, 1.625, 0, 0), style.Radius(theme.Radius.Pill), style.Background(bg), style.NoShrink(true))
 	wrap.Children(func() {
 		tag := ui.Button(name).Label("Filter singer "+name).Style(
-			style.MinHeight(24), style.MinWidth(24), style.Padding(3.25, 8.125), style.Radius(theme.Radius.Pill),
-			style.Background(bg), style.FontSize(11), style.FontWeight(weight), style.TextColor(fg),
+			style.MinHeight(24), style.MinWidth(0), style.Padding(3.25, 1.625, 3.25, 8.125), style.Radius(theme.Radius.Pill),
+			style.BorderWidth(0), style.Background(style.Transparent), style.FontSize(11), style.FontWeight(weight), style.TextColor(fg),
+			style.Hover(style.Background(style.Transparent), style.TextColor(fg)), style.Pressed(style.Background(style.Transparent), style.TextColor(fg)),
 		)
 		tag.OnClick(func() {
 			if filterSinger.Peek() == name {
@@ -225,9 +226,10 @@ func singerTag(store *uistate.AppStore, theme uikit.Theme, filterSinger *ui.Sign
 			}
 		})
 		remove := ui.Button("").Label("Remove singer "+name).Style(
-			style.MinWidth(24), style.MinHeight(24), style.Width(24), style.Height(24), style.Padding(0),
+			style.MinWidth(18), style.MinHeight(24), style.Width(18), style.Height(24), style.Padding(0),
 			style.Justify(style.Center), style.Align(style.Center), style.Radius(theme.Radius.Circle),
-			style.Background(theme.Hover), style.TextColor(theme.TextDim), style.Hover(style.TextColor(theme.Text)),
+			style.BorderWidth(0), style.Background(style.Transparent), style.TextColor(fg.Alpha(0.62)),
+			style.Hover(style.Background(style.Transparent), style.TextColor(fg)), style.Pressed(style.Background(style.Transparent), style.TextColor(fg)),
 		)
 		remove.OnClick(func() {
 			requestRemoveRotationSinger(store, name, func() {
@@ -236,7 +238,7 @@ func singerTag(store *uistate.AppStore, theme uikit.Theme, filterSinger *ui.Sign
 				}
 			})
 		})
-		remove.Children(func() { uikit.Icon(uikit.IconClose, 12).Style(style.TextColor(theme.TextDim)) })
+		remove.Children(func() { uikit.Icon(uikit.IconClose, 10) })
 	})
 }
 
@@ -419,10 +421,10 @@ func queueRow(store *uistate.AppStore, theme uikit.Theme, item model.QueueItem, 
 	row.Children(func() {
 		grip := ui.Button("").Label("Reorder queue item").Style(
 			style.Width(20), style.Height(24), style.Padding(0), style.Justify(style.Center), style.Align(style.Center),
-			style.Radius(4.875), style.Background(style.Transparent), style.TextColor(theme.TextDimmer),
+			style.Radius(4.875), style.BorderWidth(0), style.Background(style.Transparent), style.TextColor(theme.TextDimmer),
 			style.Hover(style.Background(theme.GhostHover), style.TextColor(theme.ControlPrimary)), style.Cursor(style.CursorGrab),
 		)
-		grip.Children(func() { uikit.SvgIcon(lucideGripVertical, 12).Style(style.TextColor(theme.TextDimmer)) })
+		grip.Children(func() { uikit.SvgIcon(lucideGripVertical, 12) })
 
 		movers := ui.Column().Style(style.NoShrink(true), style.Gap(0))
 		movers.Children(func() {
@@ -463,19 +465,19 @@ func queueRow(store *uistate.AppStore, theme uikit.Theme, item model.QueueItem, 
 
 		remove := ui.Button("").Label("Remove from queue").Style(
 			style.Width(20), style.Height(24), style.Padding(0), style.Justify(style.Center), style.Align(style.Center),
-			style.Radius(4.875), style.Background(style.Transparent), style.TextColor(theme.TextDimmer), style.Opacity(0),
+			style.Radius(4.875), style.BorderWidth(0), style.Background(style.Transparent), style.TextColor(theme.TextDimmer), style.Opacity(0),
 			style.GroupHover(style.Opacity(1)), style.GroupFocusWithin(style.Opacity(1)),
 			style.Hover(style.TextColor(theme.ControlPrimary)),
 		)
 		remove.OnClick(func() { removeQueueItem(store, item.ID) })
-		remove.Children(func() { uikit.Icon(uikit.IconClose, 12).Style(style.TextColor(theme.TextDimmer)) })
+		remove.Children(func() { uikit.Icon(uikit.IconClose, 12) })
 	})
 }
 
 func queueMoveButton(theme uikit.Theme, label string, icon uikit.IconName, disabled bool, onClick func()) ui.Element {
 	button := ui.Button("").Label(label).Style(
 		style.Width(24), style.MinWidth(24), style.Height(24), style.MinHeight(24), style.Padding(0),
-		style.Justify(style.Center), style.Align(style.Center), style.Radius(3.25), style.Background(style.Transparent),
+		style.Justify(style.Center), style.Align(style.Center), style.Radius(3.25), style.BorderWidth(0), style.Background(style.Transparent),
 		style.TextColor(theme.TextDimmer), style.Opacity(func() float32 {
 			if disabled {
 				return 0.2
@@ -488,7 +490,7 @@ func queueMoveButton(theme uikit.Theme, label string, icon uikit.IconName, disab
 		button.Disabled(true)
 	}
 	button.OnClick(onClick)
-	button.Children(func() { uikit.Icon(icon, 10).Style(style.TextColor(theme.TextDimmer)) })
+	button.Children(func() { uikit.Icon(icon, 10) })
 	return button
 }
 

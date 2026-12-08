@@ -229,3 +229,20 @@ func TestLegacySongsTableRebuild(t *testing.T) {
 		t.Fatalf("user_version gate introduced: %d", userVersion)
 	}
 }
+
+func TestListSongsHydratesNullDurationAsZero(t *testing.T) {
+	ctx := context.Background()
+	db := openTest(t)
+	_, err := db.ExecContext(ctx, `INSERT INTO songs (hash, file_path, title, duration_ms, imported_at, audio_source_kind)
+		VALUES ('null-duration', 'media/null-duration.mp3', 'Untitled', NULL, 1, 'original')`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	songs, err := db.ListSongs(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(songs) != 1 || songs[0].DurationMS != 0 {
+		t.Fatalf("null duration should hydrate as zero: %#v", songs)
+	}
+}

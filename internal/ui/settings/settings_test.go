@@ -168,6 +168,33 @@ func TestSettingsOverlaySwitchesAllTabs(t *testing.T) {
 	}
 }
 
+func TestSettingsPlaybackEQScaleMidpointIsCentered(t *testing.T) {
+	store := testStore(t)
+	tester := openSettings(t, store)
+	if err := tester.Click("Playback"); err != nil {
+		t.Fatalf("open playback settings: %v", err)
+	}
+	frame(t, tester)
+	minimum, ok := tester.Find("-12 dB")
+	if !ok {
+		t.Fatalf("minimum gain label missing")
+	}
+	neutral, ok := tester.Find("0")
+	if !ok {
+		t.Fatalf("neutral gain label missing")
+	}
+	maximum, ok := tester.Find("+12 dB")
+	if !ok {
+		t.Fatalf("maximum gain label missing")
+	}
+	center := func(r ui.Rect) float32 { return r.X + r.W/2 }
+	leftToMiddle := center(neutral) - center(minimum)
+	middleToRight := center(maximum) - center(neutral)
+	if diff := leftToMiddle - middleToRight; diff < -1 || diff > 1 {
+		t.Fatalf("EQ scale midpoint is off-center: minimum=%#v neutral=%#v maximum=%#v spacing=%v/%v", minimum, neutral, maximum, leftToMiddle, middleToRight)
+	}
+}
+
 func TestSettingsOverlayNavTurnsHorizontalBelowContainerBreakpoint(t *testing.T) {
 	store := testStore(t)
 	tester := openSettings(t, store)

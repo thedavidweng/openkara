@@ -569,6 +569,31 @@ func TestQueuePanelReorderRemoveClear(t *testing.T) {
 	}
 }
 
+func TestQueueSingerPillKeepsNameAndRemoveTogether(t *testing.T) {
+	store, _ := newStageTestStore(nil)
+	rotation := store.Rotation.Peek()
+	rotation.SingerNames = []string{"Maya"}
+	store.Rotation.Set(rotation)
+	store.QueueOpen.Set(true)
+	tt := ui.NewTester(func() { QueuePanel(store) }, 360, 500)
+	name, ok := tt.Find("Maya")
+	if !ok {
+		t.Fatal("singer name pill text is missing")
+	}
+	remove, ok := tt.Find("Remove singer Maya")
+	if !ok {
+		t.Fatal("singer remove control is missing")
+	}
+	if gap := remove.X - (name.X + name.W); gap < 0 || gap > 3 {
+		t.Fatalf("singer name and remove control are detached: name=%#v remove=%#v gap=%v", name, remove, gap)
+	}
+	nameCenter := name.Y + name.H/2
+	removeCenter := remove.Y + remove.H/2
+	if diff := nameCenter - removeCenter; diff < -1 || diff > 1 {
+		t.Fatalf("singer pill parts are not vertically aligned: name=%#v remove=%#v", name, remove)
+	}
+}
+
 func TestQueueAssignSingerDialog(t *testing.T) {
 	store, poster := newStageTestStore(nil)
 	rotation := store.Rotation.Peek()

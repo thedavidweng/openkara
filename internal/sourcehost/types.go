@@ -13,7 +13,7 @@ const (
 	protocolMajor       = 2
 	runtimeKind         = "openkara-js"
 	runtimeMajor        = 1
-	hostVersion         = "0.18.1"
+	hostVersion         = "0.23.0"
 	maxRegistryBytes    = 4 << 20
 	maxRegistryPackages = 1000
 	maxRegistryVersions = 200
@@ -98,4 +98,13 @@ func cloneJSON[T any](v T) T {
 	var out T
 	_ = json.Unmarshal(data, &out)
 	return out
+}
+
+func protocolSupported(majors []uint32) bool {
+	for _, candidate := range majors {
+		if candidate == protocolMajor {
+			return true
+		}
+	}
+	return false
 }

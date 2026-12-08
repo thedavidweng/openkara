@@ -584,6 +584,14 @@ func settingsPillButton[V ui.StringValue](theme uikit.Theme, label V, selected f
 }
 
 func settingsSmallIconAction(theme uikit.Theme, icon uikit.IconName, label string, onClick func()) ui.Element {
+	return settingsSmallIconActionContent(theme, label, onClick, func() { uikit.Icon(icon, 12) })
+}
+
+func settingsSmallSVGIconAction(theme uikit.Theme, icon *ui.SVG, label string, onClick func()) ui.Element {
+	return settingsSmallIconActionContent(theme, label, onClick, func() { uikit.SvgIcon(icon, 12) })
+}
+
+func settingsSmallIconActionContent(theme uikit.Theme, label string, onClick func(), content func()) ui.Element {
 	btn := ui.Button("").Style(
 		style.Width(22), style.Height(22), style.Align(style.Center), style.Justify(style.Center),
 		style.Background(theme.Surface), style.BorderWidth(1), style.BorderColor(theme.BorderLight), style.Radius(settingsButtonRad),
@@ -591,7 +599,7 @@ func settingsSmallIconAction(theme uikit.Theme, icon uikit.IconName, label strin
 		style.Hover(style.Background(theme.Hover), style.TextColor(theme.Text)),
 	).Label(label)
 	btn.OnClick(onClick)
-	btn.Children(func() { uikit.Icon(icon, 12) })
+	btn.Children(content)
 	return btn
 }
 

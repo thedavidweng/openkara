@@ -78,11 +78,13 @@ func (h *Host) statePath() string { return filepath.Join(h.dataRoot, "state.json
 
 func (h *Host) load() error {
 	h.state = hostState{Generation: 4, Sources: map[string]storedSource{}}
+	legacySlots := map[string][]string{}
 	data, err := os.ReadFile(h.statePath())
 	if err == nil {
 		if err := json.Unmarshal(data, &h.state); err != nil {
 			return fmt.Errorf("sourcehost state: %w", err)
 		}
+		legacySlots = h.adoptLegacyState(data)
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
@@ -100,6 +102,8 @@ func (h *Host) load() error {
 	if !foundOfficial {
 		h.state.Registries = append([]registryEntry{{URL: OfficialRegistryURL, RegistryID: OfficialRegistryID, Official: true}}, h.state.Registries...)
 	}
+	h.restoreRegistryCacheLocked()
+	h.repairInstalledPackagesLocked(legacySlots)
 	return h.saveLocked()
 }
 
@@ -556,6 +560,10 @@ func capabilitiesOf(manifest *model.SourceManifest) model.SourceCapabilities {
 	}
 }
 
+func manifestCompatible(manifest *model.SourceManifest) bool {
+	return manifest != nil && protocolSupported(manifest.Protocol.Majors) && manifest.Runtime.Kind == runtimeKind && manifest.Runtime.Major == runtimeMajor && compareVersions(hostVersion, manifest.MinimumHostVersion) >= 0
+}
+
 func (h *Host) streamingSourceLocked(sourceID string, stored storedSource) model.StreamingSource {
 	out := model.StreamingSource{SourceID: sourceID, OwnerBinding: stored.OwnerBinding, Enabled: stored.Enabled, PinnedVersion: stored.PinnedVersion, RegistryID: &stored.RegistryID, PackageID: &stored.PackageID, State: model.SourceNotInstalled}
 	if stored.Active != nil {
@@ -566,9 +574,15 @@ func (h *Host) streamingSourceLocked(sourceID string, stored storedSource) model
 		out.License = manifest.License
 		out.InstalledVersion = &manifest.Version
 		out.Capabilities = capabilitiesOf(&manifest)
+		compatible := manifestCompatible(&manifest)
+		_, entryErr := manifestEntryPath(stored.Active.PackageDir, manifest.Entry)
 		out.State = model.SourceReady
-		out.Loaded = h.runtimes[sourceID] != nil
-		out.Running = out.Loaded
+		out.Loaded = compatible && entryErr == nil
+		out.Running = compatible && h.runtimes[sourceID] != nil
+		if !compatible {
+			out.State = model.SourceUpdateRequired
+			out.Running = false
+		}
 	}
 	if !stored.Enabled {
 		out.State = model.SourceDisabled
@@ -639,13 +653,7 @@ func compareVersions(a, b string) int {
 }
 
 func versionSupported(version registryVersion) bool {
-	major := false
-	for _, candidate := range version.ProtocolMajors {
-		if candidate == protocolMajor {
-			major = true
-		}
-	}
-	return major && compareVersions(hostVersion, version.MinimumHostVersion) >= 0
+	return protocolSupported(version.ProtocolMajors) && compareVersions(hostVersion, version.MinimumHostVersion) >= 0
 }
 
 func selectVersion(pkg *registryPackage, wanted *string) *registryVersion {

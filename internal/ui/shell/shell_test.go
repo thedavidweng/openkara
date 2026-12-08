@@ -2,6 +2,7 @@ package shell
 
 import (
 	"runtime"
+	"strings"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
@@ -16,6 +17,15 @@ func testStore() *uistate.AppStore {
 }
 
 func strptr(s string) *string { return &s }
+
+func findAccessTextRect(tester *ui.Tester, label string) (ui.Rect, bool) {
+	for _, node := range tester.Access().Nodes {
+		if node.Role == ui.RoleText && node.Label == label {
+			return ui.Rect{X: float32(node.Bounds.X), Y: float32(node.Bounds.Y), W: float32(node.Bounds.W), H: float32(node.Bounds.H)}, true
+		}
+	}
+	return ui.Rect{}, false
+}
 
 func seedSongs(store *uistate.AppStore) {
 	store.Songs.Set([]model.Song{
@@ -59,6 +69,15 @@ func TestWindowChromeRendersAndToolbarActions(t *testing.T) {
 	}
 	if airplay != 1 || monitor != 1 {
 		t.Fatalf("slots built airplay=%d monitor=%d", airplay, monitor)
+	}
+	settingsRect, settingsOK := tester.Find("Settings")
+	airplayRect, airplayOK := tester.Find("AirPlay")
+	monitorRect, monitorOK := tester.Find("Monitors")
+	if !settingsOK || !airplayOK || !monitorOK {
+		t.Fatalf("top-right toolbar buttons are missing")
+	}
+	if !(settingsRect.X < airplayRect.X && airplayRect.X < monitorRect.X) {
+		t.Fatalf("toolbar order is settings=%#v airplay=%#v monitor=%#v, want Settings → AirPlay → Monitor", settingsRect, airplayRect, monitorRect)
 	}
 	if err := tester.Click("Toggle sidebar"); err != nil {
 		t.Fatalf("click sidebar toggle: %v", err)
@@ -131,6 +150,60 @@ func TestSidebarRendersLibraryAndFiltersSongs(t *testing.T) {
 	}
 	if tester.HasText("Beta") || tester.HasText("Gamma") {
 		t.Fatalf("filtered sidebar still shows non-matching songs")
+	}
+}
+
+func TestSidebarEmptyPlaylistsUsesCompactCopy(t *testing.T) {
+	store := testStore()
+	tester := ui.NewTester(func() { Sidebar(store) }, 360, 720)
+	defer tester.Close()
+	tester.Frame()
+	if !tester.HasExactText("No playlists") {
+		t.Fatalf("empty playlists section is missing compact copy: %q", tester.Texts())
+	}
+	if tester.HasText("This playlist is empty. Add songs from your library.") {
+		t.Fatalf("playlists section uses the playlist-detail empty copy")
+	}
+}
+
+func TestSongRowLongTitleAndArtistClipBeforeAction(t *testing.T) {
+	store := testStore()
+	title := strings.Repeat("M", 60)
+	artist := strings.Repeat("A", 60)
+	songID := "long"
+	store.Songs.Set([]model.Song{{Hash: songID, Title: &title, Artist: &artist, DurationMS: 180_000}})
+	store.Playback.Set(model.PlaybackSnapshot{SongID: &songID, IsPlaying: true})
+	tester := ui.NewTester(func() { Sidebar(store) }, 360, 720)
+	defer tester.Close()
+	tester.Frame()
+
+	titleRect, ok := findAccessTextRect(tester, title)
+	if !ok {
+		t.Fatalf("long title text is missing")
+	}
+	artistRect, ok := findAccessTextRect(tester, artist)
+	if !ok {
+		t.Fatalf("long artist text is missing")
+	}
+	actionRect, ok := tester.Find("Separate")
+	if !ok {
+		t.Fatalf("song separation action is missing")
+	}
+	titleGap := actionRect.X - (titleRect.X + titleRect.W)
+	if titleGap < 7.5 || titleGap > 12 {
+		t.Fatalf("title does not leave the row's comfortable action gap: title=%#v action=%#v gap=%v", titleRect, actionRect, titleGap)
+	}
+	durationRect, ok := tester.Find("3:00")
+	if !ok {
+		t.Fatalf("song duration is missing")
+	}
+	artistGap := durationRect.X - (artistRect.X + artistRect.W)
+	if artistGap < 5.5 || artistGap > 8 {
+		t.Fatalf("artist does not leave the meta-row gap: artist=%#v duration=%#v gap=%v", artistRect, durationRect, artistGap)
+	}
+	durationGap := actionRect.X - (durationRect.X + durationRect.W)
+	if durationGap < 7.5 || durationGap > 12 {
+		t.Fatalf("duration does not stay clear of the action slot: duration=%#v action=%#v gap=%v", durationRect, actionRect, durationGap)
 	}
 }
 
