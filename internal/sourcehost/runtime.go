@@ -196,6 +196,7 @@ type pluginFetchResponse struct {
 type pendingCall struct {
 	done chan struct{}
 	once sync.Once
+	ctx  context.Context
 	raw  []byte
 	err  error
 }
@@ -1744,7 +1745,11 @@ func (p *pluginRuntime) failAllPending(err error) {
 	}
 	p.pendingMu.Unlock()
 	for _, call := range pending {
-		call.finish(nil, err)
+		callErr := err
+		if call.ctx != nil && call.ctx.Err() != nil {
+			callErr = cancelledError()
+		}
+		call.finish(nil, callErr)
 	}
 }
 
@@ -1771,7 +1776,7 @@ func (p *pluginRuntime) idleExpired() {
 	p.touch()
 }
 
-func (p *pluginRuntime) registerCall(control bool, method string) (*pendingCall, error) {
+func (p *pluginRuntime) registerCall(ctx context.Context, control bool, method string) (*pendingCall, error) {
 	if method == "handshake" || method == "request.cancel" {
 		return nil, invalidRequestError()
 	}
@@ -1779,7 +1784,7 @@ func (p *pluginRuntime) registerCall(control bool, method string) (*pendingCall,
 	if !exempt && p.pendingCount.Load() >= maxConcurrentCalls {
 		return nil, busyError()
 	}
-	call := &pendingCall{done: make(chan struct{})}
+	call := &pendingCall{done: make(chan struct{}), ctx: ctx}
 	p.pendingMu.Lock()
 	if p.stopped.Load() {
 		p.pendingMu.Unlock()
@@ -1810,7 +1815,7 @@ func (p *pluginRuntime) call(ctx context.Context, method string, params any, con
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	call, err := p.registerCall(control, method)
+	call, err := p.registerCall(ctx, control, method)
 	if err != nil {
 		return nil, err
 	}

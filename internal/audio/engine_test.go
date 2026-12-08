@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/binary"
 	"math"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"testing"
@@ -359,5 +361,45 @@ func TestEngineAttachDetachStemsSwitchesTimeline(t *testing.T) {
 	}
 	if snapshot.HasStems || engine.Mixer().SampleRate() != 48000 {
 		t.Fatalf("detach did not restore original timeline: %+v rate=%d", snapshot, engine.Mixer().SampleRate())
+	}
+}
+
+func TestEnginePlayStreamUsesPreviewHeaders(t *testing.T) {
+	resolver, factory, players := engineFixture(t, 200)
+	engine := NewEngine(resolver, nil, WithPlayerFactory(factory))
+	defer engine.Close()
+	path := resolver["song1"].FilePath
+	if path == nil {
+		t.Fatal("fixture path missing")
+	}
+	headerSeen := make(chan string, 1)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case headerSeen <- r.Header.Get("X-Preview-Auth"):
+		default:
+		}
+		http.ServeFile(w, r, *path)
+	}))
+	defer server.Close()
+
+	err := engine.PlayStream(context.Background(), model.StreamingPreview{
+		SourceID: "source", RemoteTrackID: "track", Title: "Streamed", StreamURL: server.URL + "/media.wav",
+		Headers: map[string]string{"X-Preview-Auth": "token"}, DurationMs: 100,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := <-headerSeen; got != "token" {
+		t.Fatalf("preview header = %q", got)
+	}
+	snapshot, err := engine.Snapshot(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if snapshot.SongID == nil || *snapshot.SongID != "stream:source:track" || !snapshot.IsPlaying {
+		t.Fatalf("unexpected stream snapshot %+v", snapshot)
+	}
+	if len(players()) != 1 {
+		t.Fatalf("stream did not install a player")
 	}
 }

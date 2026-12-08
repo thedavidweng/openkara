@@ -161,6 +161,20 @@ type ImportRefusal struct {
 	Artist string              `json:"artist"`
 }
 
+type StreamingPreview struct {
+	SourceID      string            `json:"source_id"`
+	RemoteTrackID string            `json:"remote_track_id"`
+	Title         string            `json:"title"`
+	Artist        string            `json:"artist"`
+	Album         string            `json:"album"`
+	ArtworkURL    string            `json:"artwork_url"`
+	StreamURL     string            `json:"stream_url"`
+	Headers       map[string]string `json:"headers"`
+	DurationMs    int64             `json:"duration_ms"`
+	ExpiresAtMs   int64             `json:"expires_at_ms"`
+	LibrarySongID string            `json:"library_song_id"`
+}
+
 type StreamingTrack struct {
 	SourceID      string         `json:"source_id"`
 	RemoteTrackID string         `json:"remote_track_id"`

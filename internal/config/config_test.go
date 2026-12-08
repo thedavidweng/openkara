@@ -312,3 +312,52 @@ func TestTauriConfigSchemaRoundTrip(t *testing.T) {
 		}
 	}
 }
+
+func TestWebDAVPasswordNeverPersisted(t *testing.T) {
+	dir := t.TempDir()
+	manager, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	provider := model.RemoteProviderWebDAV
+	password := "ultra-secret-webdav-password"
+	libraryID := "library-webdav"
+	err = manager.Update(func(c *AppConfig) {
+		c.Libraries = []model.RegisteredLibrary{{
+			Kind: model.LibraryKindRemote, ID: libraryID, DisplayName: "WebDAV", Provider: &provider,
+			ConnectionConfig: &model.RemoteConnectionConfig{
+				Type: model.RemoteProviderWebDAV, ServerURL: "https://dav.example.test", OAuthClientID: "user",
+				AppKey: password, WebDAVPassword: password, CredentialKey: libraryID,
+			},
+		}}
+		c.ActiveLibraryID = &libraryID
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(filepath.Join(dir, ConfigFilename))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(data), password) {
+		t.Fatalf("config persists plaintext WebDAV password: %s", data)
+	}
+	var saved struct {
+		Libraries []struct {
+			ConnectionConfig map[string]any `json:"connection_config"`
+		} `json:"libraries"`
+	}
+	if err := json.Unmarshal(data, &saved); err != nil {
+		t.Fatal(err)
+	}
+	if len(saved.Libraries) != 1 {
+		t.Fatalf("saved libraries missing: %s", data)
+	}
+	connection := saved.Libraries[0].ConnectionConfig
+	if _, ok := connection["app_key"]; ok {
+		t.Fatalf("webdav app_key persisted: %s", data)
+	}
+	if got := connection["credential_key"]; got != libraryID {
+		t.Fatalf("credential_key = %#v in %s", got, data)
+	}
+}

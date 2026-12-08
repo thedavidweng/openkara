@@ -122,12 +122,28 @@ func (s *Service) ResolveMatch(ctx context.Context, songID string) (model.Playab
 	return result, nil
 }
 
-func (s *Service) RememberPlayableMatch(ctx context.Context, songID, sourceID, remoteTrackID string) error {
-	if sourceID == "" || remoteTrackID == "" {
-		return errors.New("source and remote track are required")
+func playableMatchKey(sourceID, remoteTrackID string) string {
+	if sourceID == "" || sourceID == "library" {
+		return remoteTrackID
+	}
+	return key(sourceID, remoteTrackID)
+}
+
+func (s *Service) RememberPlayableMatch(ctx context.Context, sourceID, remoteTrackID, matchSourceID, matchRemoteTrackID string) error {
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	default:
+	}
+	if remoteTrackID == "" || matchSourceID == "" || matchRemoteTrackID == "" {
+		return errors.New("match subject and target are required")
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.matches[songID] = model.PlayableMatchTarget{SourceID: sourceID, RemoteTrackID: remoteTrackID}
+	s.matches[playableMatchKey(sourceID, remoteTrackID)] = model.PlayableMatchTarget{SourceID: matchSourceID, RemoteTrackID: matchRemoteTrackID}
 	return s.saveJSONLocked("playable-matches.json", s.matches)
+}
+
+func (s *Service) RememberPlayableMatchForSong(ctx context.Context, songID, sourceID, remoteTrackID string) error {
+	return s.RememberPlayableMatch(ctx, "library", songID, sourceID, remoteTrackID)
 }

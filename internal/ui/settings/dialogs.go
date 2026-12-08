@@ -812,7 +812,7 @@ func remoteWizardDialog(store *uistate.AppStore, d *uistate.RemoteWizardDialog) 
 		}
 		if cfg.Type == model.RemoteProviderWebDAV {
 			cfg.OAuthClientID = strings.TrimSpace(username.Peek())
-			cfg.AppKey = password.Peek()
+			cfg.WebDAVPassword = password.Peek()
 		}
 		return cfg
 	}

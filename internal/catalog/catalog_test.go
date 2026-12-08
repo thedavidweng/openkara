@@ -246,11 +246,48 @@ func TestPlayableMatchRememberAndRank(t *testing.T) {
 	if len(match.Candidates) == 0 || match.Candidates[0].RemoteTrackID != "1" {
 		t.Fatalf("bad match %+v", match)
 	}
-	if err := service.RememberPlayableMatch(ctx, "song", "fixture", "1"); err != nil {
+	if err := service.RememberPlayableMatchForSong(ctx, "song", "fixture", "1"); err != nil {
 		t.Fatal(err)
 	}
 	match, err = service.ResolveMatch(ctx, "song")
 	if err != nil || match.Remembered == nil || match.Remembered.RemoteTrackID != "1" {
 		t.Fatalf("remembered missing %+v err=%v", match, err)
+	}
+}
+
+func TestPreviewResolvesStreamMetadata(t *testing.T) {
+	service, source, _, mediaServer := catalogFixture(t, mediaHandler())
+	defer mediaServer.Close()
+	purposes := make(chan string, 2)
+	source.handlers["media.resolve"] = func(params any) (any, error) {
+		if values, ok := params.(map[string]any); ok {
+			if purpose, ok := values["purpose"].(string); ok {
+				purposes <- purpose
+			}
+		}
+		return map[string]any{"kind": "media", "media": map[string]any{
+			"url": mediaServer.URL + "/media.bin", "headers": map[string]string{"Authorization": "Bearer token"},
+			"expires_at": "2030-01-02T03:04:05Z", "file_extension": "bin", "duration_ms": 1234,
+		}}, nil
+	}
+	ctx := context.Background()
+	if _, err := service.Browse(ctx, "fixture", nil); err != nil {
+		t.Fatal(err)
+	}
+	preview, err := service.Preview(ctx, "fixture", "1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := <-purposes; got != "preview" {
+		t.Fatalf("media.resolve purpose = %q", got)
+	}
+	if preview.SourceID != "fixture" || preview.RemoteTrackID != "1" || preview.Title != "Song One" || preview.Artist != "Artist" || preview.Album != "Album" {
+		t.Fatalf("bad preview metadata %+v", preview)
+	}
+	if preview.StreamURL != mediaServer.URL+"/media.bin" || preview.Headers["Authorization"] != "Bearer token" || preview.DurationMs != 1234 || preview.ExpiresAtMs == 0 {
+		t.Fatalf("bad preview stream %+v", preview)
+	}
+	if preview.ArtworkURL == "" {
+		t.Fatalf("preview artwork missing %+v", preview)
 	}
 }

@@ -533,6 +533,21 @@ func (s *Service) PrepareRuntime(ctx context.Context) error {
 	}
 	return nil
 }
+func (s *Service) DeleteRuntime(ctx context.Context) error {
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	default:
+	}
+	ortProcessState.Lock()
+	committed := ortProcessState.committedPath != ""
+	ortProcessState.Unlock()
+	if committed {
+		return fmt.Errorf("ONNX Runtime is process-committed; restart required before deleting the runtime")
+	}
+	return DeleteRuntime(s.opts.AppDataDir)
+}
+
 func (s *Service) RuntimeUpdateReport(ctx context.Context) (model.RuntimeUpdateReport, error) {
 	c, e := FetchStableCatalog(s.opts.HTTPClient)
 	if e != nil {

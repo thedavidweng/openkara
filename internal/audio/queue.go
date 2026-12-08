@@ -2,6 +2,7 @@ package audio
 
 import (
 	"fmt"
+	"sort"
 	"sync"
 
 	"github.com/thedavidweng/openkara/internal/model"
@@ -104,6 +105,34 @@ func (q *QueueCoordinator) Reorder(entryID string, newIndex int) bool {
 		newIndex = len(q.items)
 	}
 	q.items = append(q.items[:newIndex], append([]model.QueueItem{item}, q.items[newIndex:]...)...)
+	q.publishLocked()
+	return true
+}
+
+func (q *QueueCoordinator) SetOrder(entryIDs []string) bool {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	if len(entryIDs) != len(q.items) {
+		return false
+	}
+	rank := make(map[string]int, len(entryIDs))
+	for index, id := range entryIDs {
+		if id == "" {
+			return false
+		}
+		if _, duplicate := rank[id]; duplicate {
+			return false
+		}
+		rank[id] = index
+	}
+	for _, item := range q.items {
+		if _, ok := rank[item.ID]; !ok {
+			return false
+		}
+	}
+	ordered := append([]model.QueueItem(nil), q.items...)
+	sort.SliceStable(ordered, func(i, j int) bool { return rank[ordered[i].ID] < rank[ordered[j].ID] })
+	q.items = ordered
 	q.publishLocked()
 	return true
 }

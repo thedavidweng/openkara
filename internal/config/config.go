@@ -246,7 +246,29 @@ func (c *AppConfig) ActiveLibrary() *model.RegisteredLibrary {
 
 func cloneConfig(c AppConfig) AppConfig {
 	c.Libraries = append([]model.RegisteredLibrary(nil), c.Libraries...)
+	for i := range c.Libraries {
+		if c.Libraries[i].ConnectionConfig != nil {
+			connection := *c.Libraries[i].ConnectionConfig
+			c.Libraries[i].ConnectionConfig = &connection
+		}
+	}
 	return c
+}
+
+func scrubWebDAVSecrets(c *AppConfig) {
+	for i := range c.Libraries {
+		library := &c.Libraries[i]
+		connection := library.ConnectionConfig
+		if connection == nil {
+			continue
+		}
+		webdav := connection.Type == model.RemoteProviderWebDAV || (library.Provider != nil && *library.Provider == model.RemoteProviderWebDAV)
+		if !webdav {
+			continue
+		}
+		connection.WebDAVPassword = ""
+		connection.AppKey = ""
+	}
 }
 
 type Manager struct {
@@ -302,6 +324,7 @@ func Load(dir string) (AppConfig, error) {
 func saveLocked(dir string, cfg *AppConfig) error {
 	copy := cloneConfig(*cfg)
 	copy.NormalizeForSave()
+	scrubWebDAVSecrets(&copy)
 	data, err := json.MarshalIndent(copy, "", "  ")
 	if err != nil {
 		return err
