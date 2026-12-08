@@ -176,3 +176,172 @@ func TestBatchSeparationCompletes(t *testing.T) {
 		t.Fatal("expected empty batch error")
 	}
 }
+
+func TestStemSinkAtomicPromotionAndDiscard(t *testing.T) {
+	dir := t.TempDir()
+	sink := newStemSink(dir, "vocals", StemFormatWAV)
+	if err := sink.Write([]float32{0.1, -0.1, 0.2, -0.2}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(StemOutputPath(dir, "vocals", StemFormatWAV)); !os.IsNotExist(err) {
+		t.Fatal("final stem appeared before close")
+	}
+	if err := sink.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(StemOutputPath(dir, "vocals", StemFormatWAV)); err != nil {
+		t.Fatal("final stem missing after close", err)
+	}
+	if _, err := os.Stat(StemOutputPath(dir, "vocals", StemFormatWAV) + ".tmp"); !os.IsNotExist(err) {
+		t.Fatal("temporary stem remained after close")
+	}
+
+	discarded := newStemSink(dir, "drums", StemFormatWAV)
+	if err := discarded.Write([]float32{0.1, -0.1}); err != nil {
+		t.Fatal(err)
+	}
+	discarded.Discard()
+	if _, err := os.Stat(StemOutputPath(dir, "drums", StemFormatWAV)); !os.IsNotExist(err) {
+		t.Fatal("discarded stem promoted")
+	}
+	if _, err := os.Stat(StemOutputPath(dir, "drums", StemFormatWAV) + ".tmp"); !os.IsNotExist(err) {
+		t.Fatal("discarded temporary stem remained")
+	}
+}
+
+func TestDowngradeStemsMixesPadsNormalizesAndCleansFiles(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "stems", "song")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	write := func(stem string, samples []float32) {
+		t.Helper()
+		if err := WriteWAV(StemOutputPath(dir, stem, StemFormatWAV), samples, SampleRate, Channels); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("vocals", []float32{0.1, 0.1, 0.1, 0.1})
+	write("drums", []float32{0.2, 0.2, 0.2, 0.2})
+	write("bass", []float32{0.3, 0.3, 0.3, 0.3})
+	write("other", []float32{0.6, 0.6, 0.6, 0.6, 0.2, 0.2})
+	svc := NewService(ServiceOptions{AppDataDir: filepath.Dir(filepath.Dir(dir)), StemFormat: StemFormatWAV, BackendFactory: func(context.Context, string, model.ExecutionProvider) (InferenceBackend, error) {
+		return newFakeBackend(4096), nil
+	}})
+	st, err := svc.DowngradeStems(context.Background(), "song")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st.State != model.SeparationCompleted || st.StemPaths.Accomp == nil {
+		t.Fatalf("status %#v", st)
+	}
+	for _, stem := range []string{"drums", "bass", "other"} {
+		if _, err := os.Stat(StemOutputPath(dir, stem, StemFormatWAV)); !os.IsNotExist(err) {
+			t.Fatalf("%s was not removed", stem)
+		}
+	}
+	accomp, err := readWAVSamples(*st.StemPaths.Accomp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(accomp) != 6 {
+		t.Fatalf("mixed samples len %d", len(accomp))
+	}
+	// 0.2+0.3+0.6=1.1, so the first frame is normalized to 1.1/1.1=1;
+	// the zero-padded tail is 0.2/1.1.
+	if accomp[0] < 0.999 || accomp[4] < 0.17 || accomp[4] > 0.19 {
+		t.Fatalf("unexpected mix samples %v", accomp)
+	}
+}
+
+func readWAVSamples(path string) ([]float32, error) {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	if len(b) < 44 || string(b[:4]) != "RIFF" {
+		return nil, os.ErrInvalid
+	}
+	out := make([]float32, (len(b)-44)/2)
+	for i := range out {
+		v := int16(uint16(b[44+i*2]) | uint16(b[45+i*2])<<8)
+		out[i] = float32(v) / 32767
+	}
+	return out, nil
+}
+
+type recordingStemStore struct {
+	dir     string
+	records []StemCacheRecord
+	deleted []string
+}
+
+func (s *recordingStemStore) StemDirectory(context.Context, string) (string, error) {
+	return s.dir, nil
+}
+func (s *recordingStemStore) SaveStems(_ context.Context, r StemCacheRecord) error {
+	s.records = append(s.records, r)
+	return nil
+}
+func (s *recordingStemStore) DeleteStems(_ context.Context, id string) error {
+	s.deleted = append(s.deleted, id)
+	return nil
+}
+
+func TestSeparationPersistsStemsThroughStore(t *testing.T) {
+	dir := t.TempDir()
+	store := &recordingStemStore{dir: filepath.Join(dir, "library-stems")}
+	backend := newFakeBackend(4096)
+	svc := NewService(ServiceOptions{AppDataDir: dir, StemMode: model.StemModeTwo, StemStore: store, LoadPCM: func(context.Context, string) (PCM, error) { return testPCM(100), nil }, BackendFactory: func(context.Context, string, model.ExecutionProvider) (InferenceBackend, error) { return backend, nil }})
+	if _, err := svc.Separate(context.Background(), "song"); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, func() bool {
+		st, _ := svc.Status(context.Background(), "song")
+		return st.State == model.SeparationCompleted || st.State == model.SeparationFailed
+	})
+	st, _ := svc.Status(context.Background(), "song")
+	if st.State != model.SeparationCompleted {
+		t.Fatalf("state %#v", st)
+	}
+	if len(store.records) != 1 || store.records[0].SongID != "song" || store.records[0].Paths.Accomp == nil {
+		t.Fatalf("records %#v", store.records)
+	}
+	if _, err := os.Stat(filepath.Join(store.dir, "vocals.wav")); err != nil {
+		if _, err2 := os.Stat(filepath.Join(store.dir, "vocals.ogg")); err2 != nil {
+			t.Fatal("stem not written through store directory")
+		}
+	}
+}
+
+func TestDeleteRuntimeRefusesProcessCommitAndCleansLegacyRuntime(t *testing.T) {
+	app := t.TempDir()
+	legacy := filepath.Join(app, "onnxruntime", ORTRuntimeFilename())
+	if err := os.MkdirAll(filepath.Dir(legacy), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(legacy, []byte("not a runtime"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := DeleteRuntime(app); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(app, "onnxruntime")); !os.IsNotExist(err) {
+		t.Fatal("legacy onnxruntime directory remained")
+	}
+
+	ortProcessState.Lock()
+	oldPath, oldRuntime := ortProcessState.committedPath, ortProcessState.runtime
+	ortProcessState.committedPath, ortProcessState.runtime = "/tmp/committed", &ortRuntime{}
+	ortProcessState.Unlock()
+	defer func() {
+		ortProcessState.Lock()
+		ortProcessState.committedPath, ortProcessState.runtime = oldPath, oldRuntime
+		ortProcessState.Unlock()
+	}()
+	svc := NewService(ServiceOptions{AppDataDir: app, BackendFactory: func(context.Context, string, model.ExecutionProvider) (InferenceBackend, error) {
+		return newFakeBackend(4096), nil
+	}})
+	if err := svc.DeleteRuntime(context.Background()); err == nil {
+		t.Fatal("process-committed runtime deletion was accepted")
+	}
+}

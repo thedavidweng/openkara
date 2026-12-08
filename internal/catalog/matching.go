@@ -79,12 +79,10 @@ func (s *Service) ResolveMatch(ctx context.Context, songID string) (model.Playab
 		return model.PlayableMatch{}, err
 	}
 	result := model.PlayableMatch{Candidates: []model.StreamingTrack{}}
-	s.mu.Lock()
-	if remembered, ok := s.matches[songID]; ok {
+	if remembered, ok := s.lookupRememberedPlayableMatch(ctx, songID); ok {
 		copy := remembered
 		result.Remembered = &copy
 	}
-	s.mu.Unlock()
 	if s.host == nil {
 		return result, nil
 	}
@@ -129,6 +127,39 @@ func playableMatchKey(sourceID, remoteTrackID string) string {
 	return key(sourceID, remoteTrackID)
 }
 
+func matchSubjectParts(key string) (string, string) {
+	if strings.ContainsRune(key, '\x00') {
+		parts := strings.SplitN(key, "\x00", 2)
+		return parts[0], parts[1]
+	}
+	return "library", key
+}
+
+func (s *Service) lookupRememberedPlayableMatch(ctx context.Context, subjectKey string) (model.PlayableMatchTarget, bool) {
+	sourceID, remoteID := matchSubjectParts(subjectKey)
+	if db, _, err := s.openLibraryDatabase(); err == nil {
+		target, ok, lookupErr := lookupPlayableMatch(ctx, db, sourceID, remoteID)
+		if lookupErr == nil {
+			return target, ok
+		}
+	}
+	s.mu.Lock()
+	target, ok := s.matches[subjectKey]
+	s.mu.Unlock()
+	return target, ok
+}
+
+func (s *Service) storeRememberedPlayableMatch(ctx context.Context, subjectKey string, target model.PlayableMatchTarget) {
+	sourceID, remoteID := matchSubjectParts(subjectKey)
+	if db, _, err := s.openLibraryDatabase(); err == nil {
+		_ = storePlayableMatch(ctx, db, sourceID, remoteID, target)
+	}
+	s.mu.Lock()
+	s.matches[subjectKey] = target
+	_ = s.saveJSONLocked("playable-matches.json", s.matches)
+	s.mu.Unlock()
+}
+
 func (s *Service) RememberPlayableMatch(ctx context.Context, sourceID, remoteTrackID, matchSourceID, matchRemoteTrackID string) error {
 	select {
 	case <-ctx.Done():
@@ -138,10 +169,9 @@ func (s *Service) RememberPlayableMatch(ctx context.Context, sourceID, remoteTra
 	if remoteTrackID == "" || matchSourceID == "" || matchRemoteTrackID == "" {
 		return errors.New("match subject and target are required")
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.matches[playableMatchKey(sourceID, remoteTrackID)] = model.PlayableMatchTarget{SourceID: matchSourceID, RemoteTrackID: matchRemoteTrackID}
-	return s.saveJSONLocked("playable-matches.json", s.matches)
+	target := model.PlayableMatchTarget{SourceID: matchSourceID, RemoteTrackID: matchRemoteTrackID}
+	s.storeRememberedPlayableMatch(ctx, playableMatchKey(sourceID, remoteTrackID), target)
+	return nil
 }
 
 func (s *Service) RememberPlayableMatchForSong(ctx context.Context, songID, sourceID, remoteTrackID string) error {

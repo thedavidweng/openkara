@@ -18,6 +18,7 @@ import (
 	"github.com/thedavidweng/openkara/internal/config"
 	"github.com/thedavidweng/openkara/internal/credentials"
 	"github.com/thedavidweng/openkara/internal/model"
+	"github.com/thedavidweng/openkara/internal/separator"
 	"github.com/thedavidweng/openkara/internal/ui/uistate"
 )
 
@@ -229,8 +230,37 @@ func TestAppEndToEnd(t *testing.T) {
 	if len(players()) != 0 {
 		t.Fatalf("headless players before playback = %d", len(players()))
 	}
-	if _, err := rt.Services.Audio.Load(ctx, song.Hash, 0, true); err != nil {
+	stemDir, err := rt.library.StemDirectory(ctx, song.Hash)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(stemDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	vocalsPath := filepath.Join(stemDir, "vocals.wav")
+	accompPath := filepath.Join(stemDir, "accompaniment.wav")
+	writeWAV(t, vocalsPath)
+	writeWAV(t, accompPath)
+	if err := rt.library.SeparatorStemStore().SaveStems(ctx, separator.StemCacheRecord{
+		SongID: song.Hash, Mode: model.StemModeTwo, ModelVariant: model.ModelVariantHtdemucs,
+		Paths: model.StemPaths{Vocals: &vocalsPath, Accomp: &accompPath},
+	}); err != nil {
+		t.Fatalf("save stems: %v", err)
+	}
+	snapshot, err := rt.Services.Audio.Load(ctx, song.Hash, 0, true)
+	if err != nil {
 		t.Fatalf("audio load: %v", err)
+	}
+	if !snapshot.HasStems || snapshot.StemMode == nil || *snapshot.StemMode != model.StemModeTwo {
+		t.Fatalf("runtime did not resolve cached stems: %+v", snapshot)
+	}
+	waveform, err := rt.Services.Audio.Waveform(ctx, song.Hash, 24)
+	if err != nil || len(waveform.Peaks) != 24 {
+		t.Fatalf("waveform: %v %+v", err, waveform)
+	}
+	cachedPeaks, err := rt.library.GetWaveformCache(ctx, song.Hash, 24)
+	if err != nil || len(cachedPeaks) != 24 {
+		t.Fatalf("runtime did not save waveform cache: %v %d", err, len(cachedPeaks))
 	}
 	if len(players()) != 1 {
 		t.Fatalf("headless players after load = %d", len(players()))

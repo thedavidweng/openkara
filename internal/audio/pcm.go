@@ -35,8 +35,8 @@ func (p PCM) Validate() error {
 	if p.SampleRate <= 0 {
 		return errors.New("audio: sample rate must be positive")
 	}
-	if p.Channels != 1 && p.Channels != 2 {
-		return errors.New("audio: only mono and stereo PCM are supported")
+	if p.Channels <= 0 {
+		return errors.New("audio: channel count must be positive")
 	}
 	if len(p.Samples)%p.Channels != 0 {
 		return errors.New("audio: PCM samples are not frame-aligned")
@@ -49,10 +49,59 @@ func (p PCM) Stereo() PCM {
 		return p
 	}
 	out := PCM{SampleRate: p.SampleRate, Channels: 2, Samples: make([]float32, p.Frames()*2)}
+	if p.Channels == 1 {
+		for frame := 0; frame < p.Frames(); frame++ {
+			sample := p.Samples[frame]
+			out.Samples[frame*2] = sample
+			out.Samples[frame*2+1] = sample
+		}
+		return out
+	}
+	const surroundGain = float32(0.70710678)
 	for frame := 0; frame < p.Frames(); frame++ {
-		sample := p.Samples[frame]
-		out.Samples[frame*2] = sample
-		out.Samples[frame*2+1] = sample
+		base := frame * p.Channels
+		left := p.Samples[base]
+		right := p.Samples[base+1]
+		center := func(index int) {
+			if index < p.Channels {
+				left += p.Samples[base+index] * surroundGain
+				right += p.Samples[base+index] * surroundGain
+			}
+		}
+		addLeft := func(index int) {
+			if index < p.Channels {
+				left += p.Samples[base+index] * surroundGain
+			}
+		}
+		addRight := func(index int) {
+			if index < p.Channels {
+				right += p.Samples[base+index] * surroundGain
+			}
+		}
+		switch p.Channels {
+		case 3: // FL FR C
+			center(2)
+		case 4: // FL FR BL BR
+			addLeft(2)
+			addRight(3)
+		case 5: // FL FR C BL BR
+			center(2)
+			addLeft(3)
+			addRight(4)
+		default: // FL FR C LFE BL BR [SL SR ...]; LFE is intentionally omitted.
+			center(2)
+			addLeft(4)
+			addRight(5)
+			for channel := 6; channel < p.Channels; channel++ {
+				if channel%2 == 0 {
+					addLeft(channel)
+				} else {
+					addRight(channel)
+				}
+			}
+		}
+		out.Samples[frame*2] = left
+		out.Samples[frame*2+1] = right
 	}
 	return out
 }
@@ -88,9 +137,6 @@ func decodeMyGoDecoder(decoder mygoaudio.Decoder) (PCM, error) {
 	channels := decoder.Channels()
 	if channels < 1 {
 		return PCM{}, errors.New("audio: decoder exposes no channels")
-	}
-	if channels > 2 {
-		channels = 2
 	}
 	rate := decoder.SampleRate()
 	if rate <= 0 {

@@ -2,9 +2,11 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"log"
 	"os"
+	"path/filepath"
 	"runtime"
 	"sync"
 
@@ -12,9 +14,63 @@ import (
 	"github.com/egoist/mygo/plugins/updater"
 	"github.com/egoist/mygo/ui"
 	openkara "github.com/thedavidweng/openkara/internal/app"
+	"github.com/thedavidweng/openkara/internal/config"
 )
 
 var version = "0.23.0"
+
+type fileWindowStateStore struct {
+	path     string
+	fallback *mygo.WindowState
+}
+
+func (s fileWindowStateStore) LoadWindowStates() (map[string]mygo.WindowState, error) {
+	data, err := os.ReadFile(s.path)
+	if err != nil {
+		if os.IsNotExist(err) && s.fallback != nil {
+			return map[string]mygo.WindowState{"main": *s.fallback}, nil
+		}
+		if os.IsNotExist(err) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	states := map[string]mygo.WindowState{}
+	if err := json.Unmarshal(data, &states); err != nil {
+		return nil, err
+	}
+	return states, nil
+}
+
+func (s fileWindowStateStore) SaveWindowStates(states map[string]mygo.WindowState) error {
+	data, err := json.MarshalIndent(states, "", "  ")
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(s.path), 0o755); err != nil {
+		return err
+	}
+	tmp := s.path + ".tmp"
+	if err := os.WriteFile(tmp, append(data, '\n'), 0o600); err != nil {
+		return err
+	}
+	return os.Rename(tmp, s.path)
+}
+
+func installWindowStateStore(appDataDir string, cfgState *config.WindowState) {
+	var fallback *mygo.WindowState
+	if cfgState != nil {
+		state := mygo.WindowState{Width: cfgState.Width, Height: cfgState.Height, Maximized: cfgState.Maximized, FullScreen: cfgState.FullScreen}
+		if cfgState.X != nil {
+			state.X = *cfgState.X
+		}
+		if cfgState.Y != nil {
+			state.Y = *cfgState.Y
+		}
+		fallback = &state
+	}
+	mygo.App.SetWindowStateStore(fileWindowStateStore{path: filepath.Join(appDataDir, ".window-state.json"), fallback: fallback})
+}
 
 func main() {
 	for _, arg := range os.Args[1:] {
@@ -78,6 +134,7 @@ func main() {
 			mygo.App.Exit(1)
 			return
 		}
+		installWindowStateStore(rt.Services.Config.Dir(), rt.Services.Config.Config().WindowState)
 		desktop = openkara.NewApp(rt, mygo.RunOnMain)
 
 		opts := mygo.WindowOptions{
@@ -87,6 +144,7 @@ func main() {
 			MinWidth:  680,
 			MinHeight: 520,
 			Content:   ui.View(func() { desktop.RootView() }),
+			StateKey:  "main",
 		}
 		if runtime.GOOS == "darwin" {
 			opts.TitleBarStyle = mygo.TitleBarHiddenInset

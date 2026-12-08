@@ -15,6 +15,7 @@ import (
 
 	"github.com/thedavidweng/openkara/internal/airplay"
 	"github.com/thedavidweng/openkara/internal/audio"
+	"github.com/thedavidweng/openkara/internal/cache"
 	"github.com/thedavidweng/openkara/internal/catalog"
 	"github.com/thedavidweng/openkara/internal/cdg"
 	"github.com/thedavidweng/openkara/internal/config"
@@ -118,6 +119,17 @@ func NewRuntime(ctx context.Context, opts RuntimeOptions) (*Runtime, error) {
 		store = credentials.NewSystemStore()
 	}
 
+	remoteOptions := []remote.ServiceOption{}
+	if opts.RemoteProviderFactory != nil {
+		remoteOptions = append(remoteOptions, remote.WithProviderFactory(opts.RemoteProviderFactory))
+	}
+	remoteSvc, err := remote.NewService(appDataDir, cfg, bus, store, remoteOptions...)
+	if err != nil {
+		_ = runtime.Close()
+		return nil, err
+	}
+	runtime.remote = remoteSvc
+
 	resolver := &librarySongResolver{library: librarySvc, config: cfg}
 	cdgSvc := cdg.NewService(bus, cdg.WithResolver(cdg.ResolverFunc(func(ctx context.Context, songID string) (string, error) {
 		song, err := resolver.ResolveSong(ctx, songID)
@@ -146,11 +158,40 @@ func NewRuntime(ctx context.Context, opts RuntimeOptions) (*Runtime, error) {
 	if opts.PlayerFactory != nil {
 		playerOptions = append(playerOptions, audio.WithPlayerFactory(opts.PlayerFactory))
 	}
-	playerOptions = append(playerOptions, audio.WithPCMTap(tap.PushInterleaved))
+	playerOptions = append(playerOptions,
+		audio.WithPCMTap(tap.PushInterleaved),
+		audio.WithRemoteRangeResolver(remoteSvc),
+		audio.WithStemResolver(audio.StemResolverFunc(func(ctx context.Context, songID string) (model.StemPaths, bool, error) {
+			entry, err := librarySvc.GetStemsCache(ctx, songID)
+			if err != nil || entry == nil {
+				return model.StemPaths{}, false, err
+			}
+			paths := stemPathsFromCacheEntry(entry, activeLibraryRoot(cfg.Config()))
+			if !usableStemPaths(paths) {
+				return model.StemPaths{}, false, nil
+			}
+			return paths, true, nil
+		})),
+		audio.WithWaveformCache(
+			func(ctx context.Context, songID string, buckets int) (model.WaveformData, bool, error) {
+				peaks, err := librarySvc.GetWaveformCache(ctx, songID, buckets)
+				if err != nil || len(peaks) != buckets {
+					return model.WaveformData{}, false, err
+				}
+				return model.WaveformData{Peaks: peaks, Buckets: buckets}, true, nil
+			},
+			func(ctx context.Context, songID string, buckets int, waveform model.WaveformData) error {
+				return librarySvc.SaveWaveformCache(ctx, songID, buckets, waveform.Peaks)
+			},
+		),
+	)
 	audioEngine := audio.NewEngine(resolver, bus, playerOptions...)
 	runtime.audio = audioEngine
 
 	appCfg := cfg.Config()
+	_, _ = audioEngine.SetEqEnabled(runtimeCtx, appCfg.EffectiveEqEnabled())
+	_, _ = audioEngine.SetEqGains(runtimeCtx, appCfg.EffectiveEqGainsDB())
+	_ = audioEngine.SetCrossfade(runtimeCtx, model.CrossfadeSettings{Enabled: appCfg.EffectiveCrossfadeEnabled(), DurationMS: appCfg.EffectiveCrossfadeDurationMS()})
 	separatorSvc := separator.NewService(separator.ServiceOptions{
 		AppDataDir:        appDataDir,
 		Bus:               bus,
@@ -158,6 +199,7 @@ func NewRuntime(ctx context.Context, opts RuntimeOptions) (*Runtime, error) {
 		StemMode:          appCfg.EffectiveStemMode(),
 		ModelVariant:      appCfg.EffectiveModelVariant(),
 		ExecutionProvider: appCfg.EffectiveExecutionProvider(),
+		StemStore:         librarySvc.SeparatorStemStore(),
 	})
 
 	lyricsSvc := newDynamicLyricsService(cfg, bus)
@@ -187,16 +229,7 @@ func NewRuntime(ctx context.Context, opts RuntimeOptions) (*Runtime, error) {
 		return nil, err
 	}
 
-	remoteOptions := []remote.ServiceOption{}
-	if opts.RemoteProviderFactory != nil {
-		remoteOptions = append(remoteOptions, remote.WithProviderFactory(opts.RemoteProviderFactory))
-	}
-	remoteSvc, err := remote.NewService(appDataDir, cfg, bus, store, remoteOptions...)
-	if err != nil {
-		_ = runtime.Close()
-		return nil, err
-	}
-	runtime.remote = remoteSvc
+	remoteSvc.TriggerSync()
 	go func() {
 		// Recovery is deliberately off the startup path. Cancellation during
 		// shutdown is expected and is not an application error.
@@ -218,6 +251,18 @@ func NewRuntime(ctx context.Context, opts RuntimeOptions) (*Runtime, error) {
 		I18n:        translator,
 		Credentials: store,
 	}
+	events.Subscribe(bus, events.SeparationComplete, func(status model.SeparationStatus) {
+		if status.State != model.SeparationCompleted || !usableStemPaths(status.StemPaths) {
+			return
+		}
+		snapshot, err := audioEngine.Snapshot(runtimeCtx)
+		if err != nil || snapshot.SongID == nil || *snapshot.SongID != status.SongID {
+			return
+		}
+		go func() {
+			_, _ = audioEngine.AttachStems(runtimeCtx, status.SongID, status.StemPaths)
+		}()
+	})
 	return runtime, nil
 }
 
@@ -255,6 +300,51 @@ func (r *Runtime) Close() error {
 	return result
 }
 
+func cacheStemPath(root, path string) *string {
+	if path == "" {
+		return nil
+	}
+	if !filepath.IsAbs(path) {
+		if root == "" {
+			return nil
+		}
+		path = filepath.Join(root, filepath.FromSlash(path))
+	}
+	return &path
+}
+
+func stemPathsFromCacheEntry(entry *cache.StemCacheEntry, root string) model.StemPaths {
+	return model.StemPaths{
+		Vocals: cacheStemPath(root, entry.VocalsPath),
+		Accomp: cacheStemPath(root, entry.AccompPath),
+		Drums:  cacheStemPath(root, strv(entry.DrumsPath)),
+		Bass:   cacheStemPath(root, strv(entry.BassPath)),
+		Other:  cacheStemPath(root, strv(entry.OtherPath)),
+	}
+}
+
+func strv(v *string) string {
+	if v == nil {
+		return ""
+	}
+	return *v
+}
+
+func existingRegularFile(path *string) bool {
+	if path == nil || *path == "" {
+		return false
+	}
+	info, err := os.Stat(*path)
+	return err == nil && info.Mode().IsRegular() && info.Size() > 0
+}
+
+func usableStemPaths(paths model.StemPaths) bool {
+	if existingRegularFile(paths.Vocals) && existingRegularFile(paths.Accomp) {
+		return true
+	}
+	return existingRegularFile(paths.Vocals) && existingRegularFile(paths.Drums) && existingRegularFile(paths.Bass) && existingRegularFile(paths.Other)
+}
+
 type librarySongResolver struct {
 	library *library.Service
 	config  *config.Manager
@@ -269,7 +359,8 @@ func (r *librarySongResolver) ResolveSong(ctx context.Context, songID string) (m
 		if song.Hash != songID {
 			continue
 		}
-		root := activeLibraryRoot(r.config.Config())
+		cfg := r.config.Config()
+		root := activeLibraryRoot(cfg)
 		song.FilePath = absolutizeMediaPath(root, song.FilePath)
 		song.CdgPath = absolutizeMediaPath(root, song.CdgPath)
 		return song, nil

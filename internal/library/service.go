@@ -26,11 +26,12 @@ import (
 var _ contracts.LibraryService = (*Service)(nil)
 
 type Service struct {
-	cfg  *config.Manager
-	bus  *events.Bus
-	mu   sync.Mutex
-	root *Root
-	db   *cache.DB
+	cfg       *config.Manager
+	bus       *events.Bus
+	mu        sync.Mutex
+	root      *Root
+	db        *cache.DB
+	activeKey string
 }
 
 func NewService(cfg *config.Manager, bus *events.Bus) (*Service, error) {
@@ -202,6 +203,7 @@ func (s *Service) resetActive() {
 	}
 	s.db = nil
 	s.root = nil
+	s.activeKey = ""
 }
 
 func (s *Service) OpenActive() error {
@@ -212,30 +214,51 @@ func (s *Service) OpenActive() error {
 func (s *Service) active() (root *Root, db *cache.DB, err error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.db != nil && s.root != nil {
-		return s.root, s.db, nil
-	}
 	c := s.cfg.Config()
 	active := c.ActiveLibrary()
 	if active == nil {
+		if s.db != nil {
+			_ = s.db.Close()
+		}
+		s.root, s.db, s.activeKey = nil, nil, ""
 		return nil, nil, &model.CommandError{Code: model.ErrLibraryUnavailable, Message: "no active library", Retryable: false, Fallback: model.FallbackShowEmptyState}
 	}
-	if active.Kind != model.LibraryKindLocal {
-		return nil, nil, &model.CommandError{Code: model.ErrRemoteRepositoryUnavailable, Message: "active library is remote", Retryable: true, Fallback: model.FallbackShowEmptyState}
+	rootPath := active.RootPath
+	if active.Kind == model.LibraryKindRemote {
+		if active.CachedDBPath == nil || *active.CachedDBPath == "" {
+			if s.db != nil {
+				_ = s.db.Close()
+			}
+			s.root, s.db, s.activeKey = nil, nil, ""
+			return nil, nil, &model.CommandError{Code: model.ErrRemoteRepositoryUnavailable, Message: "remote repository is missing a cached working copy", Retryable: true, Fallback: model.FallbackShowEmptyState}
+		}
+		rootPath = filepath.Dir(*active.CachedDBPath)
 	}
-	root, err = OpenRoot(active.RootPath)
+	key := string(active.Kind) + "\x00" + rootPath
+	if s.db != nil && s.root != nil && s.activeKey == key {
+		return s.root, s.db, nil
+	}
+	if s.db != nil {
+		_ = s.db.Close()
+	}
+	s.root, s.db, s.activeKey = nil, nil, ""
+	root, err = OpenRoot(rootPath)
 	if err != nil {
-		return nil, nil, &model.CommandError{Code: model.ErrLibraryUnavailable, Message: err.Error(), Retryable: false, Fallback: model.FallbackShowEmptyState}
+		code := model.ErrLibraryUnavailable
+		if active.Kind == model.LibraryKindRemote {
+			code = model.ErrRemoteRepositoryUnavailable
+		}
+		return nil, nil, &model.CommandError{Code: code, Message: err.Error(), Retryable: active.Kind == model.LibraryKindRemote, Fallback: model.FallbackShowEmptyState}
 	}
 	db, err = cache.Open(root.DBPath())
 	if err != nil {
 		return nil, nil, &model.CommandError{Code: model.ErrDatabaseUnavailable, Message: err.Error(), Retryable: true, Fallback: model.FallbackRefreshLibrary}
 	}
-	s.root, s.db = root, db
+	s.root, s.db, s.activeKey = root, db, key
 	return root, db, nil
 }
 
-var supportedImportExtensions = map[string]bool{"mp3": true, "flac": true, "wav": true, "ogg": true, "m4a": true, "aac": true, "wma": true, "opus": true, "aiff": true, "aif": true, "cdg": true, "zip": true, "lrc": true}
+var supportedImportExtensions = map[string]bool{"mp3": true, "flac": true, "wav": true, "ogg": true, "m4a": true, "aac": true, "wma": true, "opus": true, "aiff": true, "aif": true, "cdg": true, "zip": true, "lrc": true, "ttml": true, "lys": true}
 
 func (s *Service) ExpandImportPaths(ctx context.Context, raw []string) (model.ExpandedImportPaths, error) {
 	seen := map[string]bool{}
@@ -316,7 +339,7 @@ func classify(paths []string) (audio, cdgs, zips []string) {
 			cdgs = append(cdgs, p)
 		case "zip":
 			zips = append(zips, p)
-		case "lrc":
+		case "lrc", "ttml", "lys":
 		default:
 			audio = append(audio, p)
 		}
@@ -463,6 +486,41 @@ func inspectMediaGZip(path string) (*zipAsset, error) {
 func commandFailure(path string, err error) model.ImportFailure {
 	return model.ImportFailure{Path: path, Error: &model.CommandError{Code: model.ErrMediaReadFailed, Message: err.Error(), Retryable: false, Fallback: model.FallbackReimportSong}}
 }
+
+func lyricsSidecarForAudio(audioPath string) (raw, source string, ok bool) {
+	stem := strings.TrimSuffix(audioPath, filepath.Ext(audioPath))
+	for _, candidate := range []struct{ ext, source string }{{"ttml", "sidecar_ttml"}, {"lys", "sidecar_lys"}, {"lrc", "sidecar"}} {
+		b, err := os.ReadFile(stem + "." + candidate.ext)
+		if err != nil {
+			continue
+		}
+		if text := strings.TrimSpace(string(b)); text != "" {
+			return text, candidate.source, true
+		}
+	}
+	return "", "", false
+}
+
+func absolutizeArtworkPath(root *Root, path *string) *string {
+	if path == nil || *path == "" || filepath.IsAbs(*path) {
+		return path
+	}
+	absolute := root.Resolve(*path)
+	return &absolute
+}
+
+func absolutizeSongArtwork(root *Root, song *model.Song) {
+	song.ArtworkThumbPath = absolutizeArtworkPath(root, song.ArtworkThumbPath)
+	if song.ArtworkPreviewPath != "" && !filepath.IsAbs(song.ArtworkPreviewPath) {
+		song.ArtworkPreviewPath = root.Resolve(song.ArtworkPreviewPath)
+	}
+}
+
+func absolutizeSongsArtwork(root *Root, songs []model.Song) {
+	for i := range songs {
+		absolutizeSongArtwork(root, &songs[i])
+	}
+}
 func (s *Service) ImportSongs(ctx context.Context, paths []string, options model.ImportSongsOptions) (model.ImportSongsResult, error) {
 	root, db, err := s.active()
 	if err != nil {
@@ -482,6 +540,7 @@ func (s *Service) ImportSongs(ctx context.Context, paths []string, options model
 		if song.CoverArt != nil {
 			if d, e := GenerateArtworkDerivatives(root, song.CoverArt); e == nil {
 				song.ArtworkThumbPath = &d.ThumbPath
+				song.ArtworkPreviewPath = d.PreviewPath
 				thumb, preview = &d.ThumbPath, &d.PreviewPath
 			}
 		}
@@ -491,7 +550,15 @@ func (s *Service) ImportSongs(ctx context.Context, paths []string, options model
 			if thumb != nil || preview != nil {
 				_ = db.UpdateArtworkDerivativePaths(ctx, song.Hash, thumb, preview)
 			}
-			res.Imported = append(res.Imported, *song)
+			if raw, sidecarSource, ok := lyricsSidecarForAudio(source); ok {
+				if existing, err := db.GetLyrics(ctx, song.Hash); err == nil && existing == nil {
+					_ = db.UpsertLyrics(ctx, cache.LyricsCacheEntry{SongHash: song.Hash, LRC: raw, Source: sidecarSource, FetchedAt: time.Now().Unix()})
+				}
+			}
+			_ = db.RecordRemotePublish(ctx, []string{song.Hash}, false)
+			returned := *song
+			absolutizeSongArtwork(root, &returned)
+			res.Imported = append(res.Imported, returned)
 			s.extractEmbeddedLyrics(ctx, root, db, song)
 		}
 	}
@@ -601,18 +668,22 @@ func (s *Service) extractEmbeddedLyrics(ctx context.Context, root *Root, db *cac
 }
 
 func (s *Service) ListSongs(ctx context.Context) ([]model.Song, error) {
-	_, db, e := s.active()
+	root, db, e := s.active()
 	if e != nil {
 		return nil, e
 	}
-	return db.ListSongs(ctx)
+	songs, err := db.ListSongs(ctx)
+	absolutizeSongsArtwork(root, songs)
+	return songs, err
 }
 func (s *Service) SearchLibrary(ctx context.Context, query string) ([]model.Song, error) {
-	_, db, e := s.active()
+	root, db, e := s.active()
 	if e != nil {
 		return nil, e
 	}
-	return db.SearchSongs(ctx, query)
+	songs, err := db.SearchSongs(ctx, query)
+	absolutizeSongsArtwork(root, songs)
+	return songs, err
 }
 func (s *Service) UpdateSongMetadata(ctx context.Context, id string, title, artist *string) error {
 	_, db, e := s.active()
@@ -620,6 +691,9 @@ func (s *Service) UpdateSongMetadata(ctx context.Context, id string, title, arti
 		return e
 	}
 	if err := db.UpdateSongTitleArtist(ctx, id, title, artist); err != nil {
+		return err
+	}
+	if err := db.RecordRemotePublish(ctx, []string{id}, false); err != nil {
 		return err
 	}
 	s.publish("metadata")
@@ -635,6 +709,9 @@ func (s *Service) SetSongInstrumental(ctx context.Context, id string, v bool) er
 		err = sql.ErrNoRows
 	}
 	if err == nil {
+		err = db.RecordRemotePublish(ctx, []string{id}, false)
+	}
+	if err == nil {
 		s.publish("metadata")
 	}
 	return err
@@ -647,6 +724,9 @@ func (s *Service) SetSongLanguage(ctx context.Context, id string, language *stri
 	n, err := db.UpdateSongLanguage(ctx, id, language)
 	if err == nil && n == 0 {
 		err = sql.ErrNoRows
+	}
+	if err == nil {
+		err = db.RecordRemotePublish(ctx, []string{id}, false)
 	}
 	if err == nil {
 		s.publish("metadata")
@@ -705,6 +785,8 @@ func (s *Service) CoverArt(ctx context.Context, id string, size model.CoverArtSi
 	}
 	if ok, _ := db.UpdateArtworkDerivativePathsIfCoverMatches(ctx, id, &d.ThumbPath, &d.PreviewPath, rec.CoverArt); !ok {
 		return rec.CoverArt, nil
+	} else {
+		_ = db.RecordRemotePublish(ctx, []string{id}, false)
 	}
 	if size == model.CoverArtThumb {
 		return os.ReadFile(root.Resolve(d.ThumbPath))
@@ -754,8 +836,11 @@ func (s *Service) ExtractEmbeddedCoverArt(ctx context.Context, id string) ([]mod
 			_ = DeleteArtworkIfUnreferenced(root, *p, n > 0)
 		}
 	}
+	_ = db.RecordRemotePublish(ctx, []string{id}, false)
 	s.publish("cover_art")
-	return db.ListSongs(ctx)
+	songs, err := db.ListSongs(ctx)
+	absolutizeSongsArtwork(root, songs)
+	return songs, err
 }
 func (s *Service) SongProperties(ctx context.Context, id string) (model.SongProperties, error) {
 	root, db, e := s.active()
@@ -854,6 +939,7 @@ func (s *Service) DeleteSongs(ctx context.Context, ids []string) (model.DeleteSo
 		res.DeletedSongIDs = append(res.DeletedSongIDs, id)
 	}
 	if len(res.DeletedSongIDs) > 0 {
+		_ = db.RecordRemotePublish(ctx, res.DeletedSongIDs, false)
 		s.publish("delete")
 	}
 	return res, nil
@@ -1035,6 +1121,9 @@ func (s *Service) CreatePlaylist(ctx context.Context, name string) (model.Playli
 		return model.Playlist{}, e
 	}
 	p, err := db.CreatePlaylist(ctx, name)
+	if err == nil {
+		err = db.RecordRemotePublish(ctx, nil, true)
+	}
 	return p, err
 }
 func (s *Service) RenamePlaylist(ctx context.Context, id, name string) error {
@@ -1042,28 +1131,40 @@ func (s *Service) RenamePlaylist(ctx context.Context, id, name string) error {
 	if e != nil {
 		return e
 	}
-	return db.RenamePlaylist(ctx, id, name)
+	if err := db.RenamePlaylist(ctx, id, name); err != nil {
+		return err
+	}
+	return db.RecordRemotePublish(ctx, nil, true)
 }
 func (s *Service) DeletePlaylist(ctx context.Context, id string) error {
 	_, db, e := s.active()
 	if e != nil {
 		return e
 	}
-	return db.DeletePlaylist(ctx, id)
+	if err := db.DeletePlaylist(ctx, id); err != nil {
+		return err
+	}
+	return db.RecordRemotePublish(ctx, nil, true)
 }
 func (s *Service) AddSongsToPlaylist(ctx context.Context, id string, ids []string) error {
 	_, db, e := s.active()
 	if e != nil {
 		return e
 	}
-	return db.AddSongsToPlaylist(ctx, id, ids)
+	if err := db.AddSongsToPlaylist(ctx, id, ids); err != nil {
+		return err
+	}
+	return db.RecordRemotePublish(ctx, ids, false)
 }
 func (s *Service) RemoveSongFromPlaylist(ctx context.Context, id, song string) error {
 	_, db, e := s.active()
 	if e != nil {
 		return e
 	}
-	return db.RemoveSongFromPlaylist(ctx, id, song)
+	if err := db.RemoveSongFromPlaylist(ctx, id, song); err != nil {
+		return err
+	}
+	return db.RecordRemotePublish(ctx, []string{song}, false)
 }
 func (s *Service) PlaylistSongs(ctx context.Context, id string) ([]model.PlaylistTrack, error) {
 	_, db, e := s.active()
@@ -1179,7 +1280,10 @@ func (s *Service) SaveLyricsCache(ctx context.Context, entry cache.LyricsCacheEn
 	if e != nil {
 		return e
 	}
-	return db.UpsertLyrics(ctx, entry)
+	if err := db.UpsertLyrics(ctx, entry); err != nil {
+		return err
+	}
+	return db.RecordRemotePublish(ctx, []string{entry.SongHash}, false)
 }
 func (s *Service) GetStemsCache(ctx context.Context, songID string) (*cache.StemCacheEntry, error) {
 	_, db, e := s.active()
@@ -1193,5 +1297,8 @@ func (s *Service) SaveStemsCache(ctx context.Context, entry cache.StemCacheEntry
 	if e != nil {
 		return e
 	}
-	return db.UpsertStems(ctx, entry)
+	if err := db.UpsertStems(ctx, entry); err != nil {
+		return err
+	}
+	return db.RecordRemotePublish(ctx, []string{entry.SongHash}, false)
 }

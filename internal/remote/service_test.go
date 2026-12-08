@@ -53,6 +53,21 @@ func newMemoryBackedService(t *testing.T) (*Service, *MemoryProvider, string, st
 	return service, provider, libraryID, root
 }
 
+func TestSyncReinitializesMissingActiveRemoteWorkingCopy(t *testing.T) {
+	service, _, _, root := newMemoryBackedService(t)
+	if err := os.RemoveAll(root); err != nil {
+		t.Fatal(err)
+	}
+	if err := service.Sync(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{filepath.Join(root, ".openkara-library"), filepath.Join(root, "openkara.db")} {
+		if info, err := os.Stat(path); err != nil || info.IsDir() {
+			t.Fatalf("remote working copy was not reinitialized at %s: %v", path, err)
+		}
+	}
+}
+
 func waitUploadComplete(t *testing.T, ch <-chan model.RemoteSyncStatus) model.RemoteSyncStatus {
 	t.Helper()
 	select {
@@ -289,4 +304,27 @@ func mustReadFile(t *testing.T, path string) []byte {
 		t.Fatal(err)
 	}
 	return data
+}
+
+func TestLibraryMutationTriggersBackgroundSync(t *testing.T) {
+	ctx := context.Background()
+	service, provider, _, root := newMemoryBackedService(t)
+	database := filepath.Join(root, "openkara.db")
+	insertTestSong(t, database, "song-sync", "Triggered", "Artist")
+	execSQL(t, database, `INSERT INTO remote_publish_outbox(operation_id,song_ids_json,whole_repository,expected_generation,created_at_ms) VALUES('triggered-op','["song-sync"]',0,0,1)`)
+	events.Publish(service.bus, events.LibraryUpdated, events.LibraryUpdatedEvent{Reason: "test"})
+	deadline := time.Now().Add(3 * time.Second)
+	for {
+		probe, err := readManifest(ctx, provider)
+		if err == nil && probe.Manifest != nil {
+			remoteSnapshot, _ := downloadManifestDatabase(t, provider)
+			if queryTestSongTitle(t, remoteSnapshot, "song-sync") == "Triggered" {
+				return
+			}
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("library mutation did not trigger background sync")
+		}
+		time.Sleep(25 * time.Millisecond)
+	}
 }

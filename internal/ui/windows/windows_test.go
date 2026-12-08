@@ -160,6 +160,34 @@ func streamingTestSource() model.StreamingSource {
 	}
 }
 
+func TestValidYoutubeInput(t *testing.T) {
+	valid := []string{
+		"https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+		"https://music.youtube.com/watch?v=dQw4w9WgXcQ&list=PL123",
+		"https://www.youtube-nocookie.com/watch?v=dQw4w9WgXcQ",
+		"https://www.youtube.com/shorts/dQw4w9WgXcQ",
+		"https://www.youtube.com/live/dQw4w9WgXcQ",
+		"https://youtu.be/dQw4w9WgXcQ?t=12",
+		"https://www.youtube.com/playlist?list=PL123",
+	}
+	for _, raw := range valid {
+		if !validYoutubeInput(raw) {
+			t.Fatalf("valid YouTube URL rejected: %s", raw)
+		}
+	}
+	invalid := []string{
+		"", "not a url", "https://example.com/watch?v=dQw4w9WgXcQ",
+		"https://www.youtube.com/", "https://www.youtube.com/watch",
+		"https://youtu.be/", "https://www.youtube.com/playlist",
+		"https://evil-youtube.com/watch?v=dQw4w9WgXcQ",
+	}
+	for _, raw := range invalid {
+		if validYoutubeInput(raw) {
+			t.Fatalf("invalid YouTube URL accepted: %s", raw)
+		}
+	}
+}
+
 func TestAudienceViewMountsAndFollowsSignals(t *testing.T) {
 	store, _ := newTestStore(nil)
 	songID := "song"

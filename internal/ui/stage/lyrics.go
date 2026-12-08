@@ -141,15 +141,16 @@ func LyricSingerBadge(theme uikit.Theme, agent *model.LyricAgent) ui.Element {
 }
 
 type lyricsViewKey struct {
-	doc      *model.LyricsDocument
-	loading  bool
-	songID   string
-	active   int
-	align    config.LyricsAlignment
-	roman    bool
-	blur     bool
-	fontStep int
-	page     int
+	doc         *model.LyricsDocument
+	loading     bool
+	songID      string
+	active      int
+	align       config.LyricsAlignment
+	roman       bool
+	blur        bool
+	fontStep    int
+	page        int
+	followNonce int
 }
 
 func lyricsFontStep(store *uistate.AppStore) int {
@@ -189,14 +190,25 @@ func currentLyricsKey(store *uistate.AppStore) lyricsViewKey {
 }
 
 // LyricsPanel is the scrolling karaoke lyrics surface.
+type lyricsFollowState struct {
+	enabled *ui.Signal[bool]
+	nonce   *ui.Signal[int]
+	scroll  *ui.ScrollState
+}
+
+func newLyricsFollowState() lyricsFollowState {
+	return lyricsFollowState{enabled: ui.NewSignal(true), nonce: ui.NewSignal(0), scroll: ui.NewScrollState()}
+}
+
 func LyricsPanel(store *uistate.AppStore) ui.Element {
 	theme := themeFor(store)
+	follow := newLyricsFollowState()
 	root := ui.Box().Style(
 		style.Width(style.Fill), style.Height(style.Fill), style.Grow(1),
 		style.Position(style.Relative), style.Overflow(style.Clip),
 	).Label("Lyrics panel").Group()
 	root.Children(func() {
-		ui.DynamicOn(func() lyricsViewKey { return currentLyricsKey(store) }, func(key lyricsViewKey) {
+		ui.DynamicOn(func() lyricsViewKey { key := currentLyricsKey(store); key.followNonce = follow.nonce.Get(); return key }, func(key lyricsViewKey) {
 			if key.songID == "" {
 				lyricsStatusMessage(theme, "Select a song to start", theme.TextDimmer)
 				return
@@ -210,7 +222,7 @@ func LyricsPanel(store *uistate.AppStore) ui.Element {
 				lyricsEmptyState(store, theme, key.songID)
 				return
 			}
-			renderLyricsSurface(store, theme, doc, key)
+			renderLyricsSurface(store, theme, doc, key, follow)
 		})
 	})
 	return root
@@ -238,11 +250,15 @@ func lyricsEmptyState(store *uistate.AppStore, theme uikit.Theme, songID string)
 	})
 }
 
-func renderLyricsSurface(store *uistate.AppStore, theme uikit.Theme, doc *model.LyricsDocument, key lyricsViewKey) {
-	scroll := ui.ScrollView().Style(
+func renderLyricsSurface(store *uistate.AppStore, theme uikit.Theme, doc *model.LyricsDocument, key lyricsViewKey, follow lyricsFollowState) {
+	scroll := ui.ScrollView().TrackScroll(follow.scroll).Style(
 		style.Width(style.Fill), style.Grow(1), style.Height(style.Fill),
 		style.Padding(32.5, 52, 78, 52),
 	)
+	scroll.OnScroll(func(ui.ScrollEvent) bool {
+		follow.enabled.Set(false)
+		return false
+	})
 	scroll.Children(func() {
 		if doc.Timing == model.LyricsTimingPlain {
 			renderPlainLyrics(store, theme, doc, key)
@@ -258,7 +274,7 @@ func renderLyricsSurface(store *uistate.AppStore, theme uikit.Theme, doc *model.
 			column := ui.Column().Style(style.Width(style.Fill), style.MaxWidth(728), style.Gap(gap))
 			column.Children(func() {
 				for i, line := range doc.Lines {
-					lyricLineView(store, theme, line, i, key.active, key)
+					lyricLineView(store, theme, line, i, key.active, key, follow)
 				}
 				if !centered {
 					ui.Spacer().Style(style.Height(180), style.NoShrink(true))
@@ -269,7 +285,7 @@ func renderLyricsSurface(store *uistate.AppStore, theme uikit.Theme, doc *model.
 
 	LyricsPanelToolbar(store).Style(style.Position(style.Absolute), style.Right(13), style.Top(13), style.ZIndex(10))
 	if doc.Timing != model.LyricsTimingPlain {
-		followPlayingButton(store, theme).Style(style.Position(style.Absolute), style.Left(13), style.Top(13), style.ZIndex(10))
+		followPlayingButton(store, theme, follow).Style(style.Position(style.Absolute), style.Left(13), style.Top(13), style.ZIndex(10))
 	}
 	lyricsBottomControls(store, theme).Style(style.Position(style.Absolute), style.Left(0), style.Right(0), style.Bottom(16.25), style.ZIndex(10))
 }
@@ -334,7 +350,7 @@ func centeredLyricsFontSize(step int) float32 {
 	return 32 * scale
 }
 
-func lyricLineView(store *uistate.AppStore, theme uikit.Theme, line model.LyricLine, index, active int, key lyricsViewKey) {
+func lyricLineView(store *uistate.AppStore, theme uikit.Theme, line model.LyricLine, index, active int, key lyricsViewKey, follow lyricsFollowState) {
 	state := lyricStateFor(index, active, false)
 	left := key.align == config.LyricsAlignmentLeft
 	fontSize := standardLyricsFontSize(key.fontStep)
@@ -384,7 +400,7 @@ func lyricLineView(store *uistate.AppStore, theme uikit.Theme, line model.LyricL
 	if !left {
 		row = ui.Row().Style(attrs...).Style(style.Justify(style.Center))
 	}
-	if state == lyricLineActive {
+	if state == lyricLineActive && follow.enabled.Peek() {
 		animation := ui.Smooth
 		row.ScrollIntoView(ui.ScrollIntoViewOptions{Align: style.Center, Animation: &animation})
 	}
@@ -825,16 +841,10 @@ func openLyricsEditor(store *uistate.AppStore) {
 	}
 }
 
-func followPlayingButton(store *uistate.AppStore, theme uikit.Theme) ui.Element {
+func followPlayingButton(store *uistate.AppStore, theme uikit.Theme, follow lyricsFollowState) ui.Element {
 	button := circularLyricsButton(theme, "Follow playing line", lucideLocateFixed, false, func() {
-		doc := store.Lyrics.Peek()
-		if doc == nil {
-			return
-		}
-		active := activeLyricLineIndex(doc.Lines, effectiveLyricsPosition(store.Playback.Peek(), store.LyricsOffsetMs.Peek()))
-		if active >= 0 && active < len(doc.Lines) {
-			store.Seek(doc.Lines[active].TimeMS)
-		}
+		follow.enabled.Set(true)
+		follow.nonce.Set(follow.nonce.Peek() + 1)
 	})
 	return button.Style(contextualRevealStyle(store))
 }

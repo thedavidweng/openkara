@@ -152,6 +152,25 @@ func (m *Mixer) SetStemTracks(tracks []StemTrack) {
 	m.setStemTracksLocked(tracks, 0)
 }
 
+// SetStemTracksAtFrame atomically replaces the stem set while keeping the
+// output callback out of frame zero. Tracks must already share the mixer's
+// source timeline; the engine aligns decoded stems before calling this.
+func (m *Mixer) SetStemTracksAtFrame(tracks []StemTrack, frame int64) error {
+	if err := validateStemTracks(tracks); err != nil {
+		return err
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if frame < 0 {
+		frame = 0
+	}
+	if frames := int64(normalizeStemTrack(tracks[0]).PCM.Frames()); frame > frames {
+		frame = frames
+	}
+	m.setStemTracksLocked(tracks, frame)
+	return nil
+}
+
 func (m *Mixer) setStemTracksLocked(tracks []StemTrack, preservePosition int64) {
 	m.stems = make([]mixerStem, len(tracks))
 	for i, track := range tracks {

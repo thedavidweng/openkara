@@ -388,9 +388,9 @@ func mp4DurationProbe(r io.ReadSeeker) int64 {
 			if ts > 0 {
 				return int64(dur) * 1000 / int64(ts)
 			}
-		} else if version == 1 && i+40 < len(b) {
-			ts := binary.BigEndian.Uint32(b[i+28:])
-			dur := binary.BigEndian.Uint64(b[i+32:])
+		} else if version == 1 && i+36 <= len(b) {
+			ts := binary.BigEndian.Uint32(b[i+24:])
+			dur := binary.BigEndian.Uint64(b[i+28:])
 			if ts > 0 {
 				return int64(dur * 1000 / uint64(ts))
 			}
@@ -404,15 +404,31 @@ func oggDurationProbe(r io.ReadSeeker, opus bool) int64 {
 		return 0
 	}
 	var granule uint64
-	for i := 0; i+27 <= len(b); i++ {
-		if string(b[i:i+4]) != "OggS" {
-			continue
+	for pos := 0; pos+27 <= len(b); {
+		rel := bytes.Index(b[pos:], []byte("OggS"))
+		if rel < 0 {
+			break
 		}
-		g := binary.LittleEndian.Uint64(b[i+6:])
-		if g != ^uint64(0) {
+		start := pos + rel
+		if start+27 > len(b) {
+			break
+		}
+		segments := int(b[start+26])
+		headerLen := 27 + segments
+		if start+headerLen > len(b) {
+			break
+		}
+		payloadLen := 0
+		for _, segment := range b[start+27 : start+headerLen] {
+			payloadLen += int(segment)
+		}
+		if start+headerLen+payloadLen > len(b) {
+			break
+		}
+		if g := binary.LittleEndian.Uint64(b[start+6:]); g != ^uint64(0) {
 			granule = g
 		}
-		i += 26 + int(b[i+26])
+		pos = start + headerLen + payloadLen
 	}
 	if granule == 0 {
 		return 0

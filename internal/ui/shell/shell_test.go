@@ -1,9 +1,13 @@
 package shell
 
 import (
+	"context"
+	"fmt"
 	"runtime"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/thedavidweng/openkara/internal/config"
@@ -17,6 +21,68 @@ func testStore() *uistate.AppStore {
 }
 
 func strptr(s string) *string { return &s }
+
+type shellPoster struct {
+	mu    sync.Mutex
+	queue []func()
+}
+
+func (p *shellPoster) post(fn func()) {
+	p.mu.Lock()
+	p.queue = append(p.queue, fn)
+	p.mu.Unlock()
+}
+
+func (p *shellPoster) drain() {
+	for {
+		p.mu.Lock()
+		if len(p.queue) == 0 {
+			p.mu.Unlock()
+			return
+		}
+		fn := p.queue[0]
+		p.queue = p.queue[1:]
+		p.mu.Unlock()
+		fn()
+	}
+}
+
+func queuedShellStore() (*uistate.AppStore, *shellPoster) {
+	poster := &shellPoster{}
+	return uistate.NewAppStore(&contracts.RuntimeServices{}, poster.post), poster
+}
+
+type shellQueueAudioStub struct {
+	contracts.AudioService
+	queue []model.QueueItem
+}
+
+func (a *shellQueueAudioStub) Enqueue(_ context.Context, songIDs []string, singer string) ([]model.QueueItem, error) {
+	for _, songID := range songIDs {
+		a.queue = append(a.queue, model.QueueItem{ID: fmt.Sprintf("entry-%s", songID), SongID: songID})
+	}
+	return append([]model.QueueItem(nil), a.queue...), nil
+}
+
+func (a *shellQueueAudioStub) PlayNext(_ context.Context, songIDs []string, singer string) ([]model.QueueItem, error) {
+	for i := len(songIDs) - 1; i >= 0; i-- {
+		a.queue = append([]model.QueueItem{{ID: fmt.Sprintf("entry-%s", songIDs[i]), SongID: songIDs[i]}}, a.queue...)
+	}
+	return append([]model.QueueItem(nil), a.queue...), nil
+}
+
+func waitForShellQueue(t *testing.T, poster *shellPoster, store *uistate.AppStore, n int) {
+	t.Helper()
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		poster.drain()
+		if len(store.Queue.Peek()) == n {
+			return
+		}
+		time.Sleep(time.Millisecond)
+	}
+	t.Fatalf("queue length never became %d: %#v", n, store.Queue.Peek())
+}
 
 func findAccessTextRect(tester *ui.Tester, label string) (ui.Rect, bool) {
 	for _, node := range tester.Access().Nodes {
@@ -415,7 +481,8 @@ func TestAlphabetBucketAndBatchCompletionLabels(t *testing.T) {
 }
 
 func TestSongListSelectionAndContextMenu(t *testing.T) {
-	store := testStore()
+	store, poster := queuedShellStore()
+	store.Services.Audio = &shellQueueAudioStub{}
 	seedSongs(store)
 	tester := ui.NewTester(func() { Sidebar(store) }, 360, 720)
 	defer tester.Close()
@@ -444,7 +511,8 @@ func TestSongListSelectionAndContextMenu(t *testing.T) {
 	if err := tester.ChooseMenuItem("Add to Queue"); err != nil {
 		t.Fatalf("choose Add to Queue: %v", err)
 	}
-	if got := store.Queue.Peek(); len(got) != 1 || got[0].SongID != "b" {
+	waitForShellQueue(t, poster, store, 1)
+	if got := store.Queue.Peek(); got[0].SongID != "b" {
 		t.Fatalf("queue after context command: %#v", got)
 	}
 }

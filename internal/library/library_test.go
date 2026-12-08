@@ -15,6 +15,7 @@ import (
 	"github.com/thedavidweng/openkara/internal/cache"
 	"github.com/thedavidweng/openkara/internal/config"
 	"github.com/thedavidweng/openkara/internal/model"
+	"github.com/thedavidweng/openkara/internal/separator"
 )
 
 func writeWAV(t *testing.T, path string, samples int) {
@@ -441,5 +442,236 @@ func TestMP4DurationProbeReadsMovieHeaderInFragmentedMP4(t *testing.T) {
 	data = append(data, testMP4Box("mvex", nil)...)
 	if got := mp4DurationProbe(bytes.NewReader(data)); got != 46487 {
 		t.Fatalf("fragmented mp4 duration %d", got)
+	}
+}
+
+func TestImportAttachesHighestPriorityLyricsSidecarAndOutbox(t *testing.T) {
+	ctx := context.Background()
+	s, _ := testService(t)
+	src := t.TempDir()
+	audio := filepath.Join(src, "song.wav")
+	writeWAV(t, audio, 8000)
+	if err := os.WriteFile(filepath.Join(src, "song.lrc"), []byte("[00:01.00] lrc\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	res, err := s.ImportSongs(ctx, []string{audio}, model.ImportSongsOptions{})
+	if err != nil || len(res.Imported) != 1 {
+		t.Fatalf("import: %v %#v", err, res)
+	}
+	_, db, err := s.active()
+	if err != nil {
+		t.Fatal(err)
+	}
+	entry, err := db.GetLyrics(ctx, res.Imported[0].Hash)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if entry == nil || entry.Source != "sidecar" || entry.LRC != "[00:01.00] lrc" {
+		t.Fatalf("lyrics %#v", entry)
+	}
+	var count int
+	if err := db.QueryRowContext(ctx, `SELECT COUNT(*) FROM remote_publish_outbox`).Scan(&count); err != nil {
+		t.Fatal(err)
+	}
+	if count == 0 {
+		t.Fatal("import did not write remote publish outbox")
+	}
+}
+
+func TestListSongsAbsolutizesArtworkWhileDatabaseStaysRelative(t *testing.T) {
+	ctx := context.Background()
+	s, libroot := testService(t)
+	src := t.TempDir()
+	audio := filepath.Join(src, "song.wav")
+	writeWAV(t, audio, 8000)
+	res, err := s.ImportSongs(ctx, []string{audio}, model.ImportSongsOptions{})
+	if err != nil || len(res.Imported) != 1 {
+		t.Fatalf("import: %v %#v", err, res)
+	}
+	thumbRel := "artwork/thumb.webp"
+	previewRel := "artwork/preview.jpg"
+	if err := os.MkdirAll(filepath.Join(libroot, "artwork"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	os.WriteFile(filepath.Join(libroot, filepath.FromSlash(thumbRel)), []byte("thumb"), 0o644)
+	os.WriteFile(filepath.Join(libroot, filepath.FromSlash(previewRel)), []byte("preview"), 0o644)
+	_, db, err := s.active()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.UpdateArtworkDerivativePaths(ctx, res.Imported[0].Hash, &thumbRel, &previewRel); err != nil {
+		t.Fatal(err)
+	}
+	songs, err := s.ListSongs(ctx)
+	if err != nil || len(songs) != 1 {
+		t.Fatalf("list: %v %#v", err, songs)
+	}
+	if songs[0].ArtworkThumbPath == nil || !filepath.IsAbs(*songs[0].ArtworkThumbPath) {
+		t.Fatalf("thumb not absolutized: %#v", songs[0].ArtworkThumbPath)
+	}
+	if songs[0].ArtworkPreviewPath == "" || !filepath.IsAbs(songs[0].ArtworkPreviewPath) {
+		t.Fatalf("preview not absolutized: %#v", songs[0].ArtworkPreviewPath)
+	}
+	var stored string
+	if err := db.QueryRowContext(ctx, `SELECT artwork_thumb_path FROM songs WHERE hash=?`, songs[0].Hash).Scan(&stored); err != nil {
+		t.Fatal(err)
+	}
+	if stored != thumbRel {
+		t.Fatalf("DB artwork path = %q", stored)
+	}
+	if err := db.QueryRowContext(ctx, `SELECT artwork_preview_path FROM songs WHERE hash=?`, songs[0].Hash).Scan(&stored); err != nil {
+		t.Fatal(err)
+	}
+	if stored != previewRel {
+		t.Fatalf("DB preview path = %q", stored)
+	}
+}
+
+func TestActiveRemoteLibraryOpensCachedWorkingCopy(t *testing.T) {
+	ctx := context.Background()
+	cfg, err := config.Open(filepath.Join(t.TempDir(), "config"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := NewService(cfg, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = s.Close() })
+	if _, err := s.AddLocalLibrary(ctx, filepath.Join(t.TempDir(), "local")); err != nil {
+		t.Fatal(err)
+	}
+
+	remoteRoot := filepath.Join(t.TempDir(), "remote")
+	if _, err := CreateRoot(remoteRoot); err != nil {
+		t.Fatal(err)
+	}
+	db, err := cache.Open(filepath.Join(remoteRoot, "openkara.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	title := "Remote song"
+	if err := db.UpsertSong(ctx, &model.Song{Hash: "remote-song", Title: &title, AudioSourceKind: model.AudioSourceOriginalRemote, ImportedAt: 1}); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	cachedDB := filepath.Join(remoteRoot, "openkara.db")
+	if err := cfg.Update(func(app *config.AppConfig) {
+		app.Libraries = append(app.Libraries, model.RegisteredLibrary{Kind: model.LibraryKindRemote, ID: "remote", DisplayName: "Remote", CachedDBPath: &cachedDB})
+		app.ActiveLibraryID = &app.Libraries[len(app.Libraries)-1].ID
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	songs, err := s.ListSongs(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(songs) != 1 || songs[0].Hash != "remote-song" {
+		t.Fatalf("remote songs %#v", songs)
+	}
+}
+
+func mvhdBox(version byte, timescale uint32, duration uint64) []byte {
+	body := append([]byte{version, 0, 0, 0}, make([]byte, 100)...)
+	if version == 1 {
+		binary.BigEndian.PutUint32(body[20:], timescale)
+		binary.BigEndian.PutUint64(body[24:], duration)
+	} else {
+		binary.BigEndian.PutUint32(body[12:], timescale)
+		binary.BigEndian.PutUint32(body[16:], uint32(duration))
+	}
+	box := make([]byte, 8+len(body))
+	binary.BigEndian.PutUint32(box[0:], uint32(len(box)))
+	copy(box[4:], "mvhd")
+	copy(box[8:], body)
+	return box
+}
+
+func TestMP4DurationProbeVersionOne(t *testing.T) {
+	payload := append([]byte("freejunk"), mvhdBox(1, 48000, 96000)...)
+	if got := mp4DurationProbe(bytes.NewReader(payload)); got != 2000 {
+		t.Fatalf("duration %d", got)
+	}
+}
+
+func oggPage(granule uint64, segments []byte, fill byte) []byte {
+	payloadLen := 0
+	for _, n := range segments {
+		payloadLen += int(n)
+	}
+	page := make([]byte, 27+len(segments)+payloadLen)
+	copy(page, "OggS")
+	binary.LittleEndian.PutUint64(page[6:], granule)
+	page[26] = byte(len(segments))
+	copy(page[27:], segments)
+	for i := 27 + len(segments); i < len(page); i++ {
+		page[i] = fill
+	}
+	return page
+}
+
+func TestOggDurationProbeParsesSegmentTables(t *testing.T) {
+	ident := make([]byte, 30)
+	copy(ident, "\x01vorbis")
+	binary.LittleEndian.PutUint32(ident[12:], 44100)
+	first := oggPage(0, []byte{30}, 0)
+	copy(first[27+1:], ident)
+	// A segment table with one empty segment ensures a bare OggS byte sequence in
+	// the payload is not mistaken for a page header.
+	second := oggPage(44100, []byte{4, 0}, 'x')
+	copy(second[27+2:], []byte("OggS"))
+	payload := append(first, second...)
+	if got := oggDurationProbe(bytes.NewReader(payload), false); got != 1000 {
+		t.Fatalf("duration %d", got)
+	}
+}
+
+func TestSeparatedStemStorePersistsPortableRowsAndOutbox(t *testing.T) {
+	ctx := context.Background()
+	s, libroot := testService(t)
+	src := filepath.Join(t.TempDir(), "source.wav")
+	writeWAV(t, src, 100)
+	imported, err := s.ImportSongs(ctx, []string{src}, model.ImportSongsOptions{})
+	if err != nil || len(imported.Imported) != 1 {
+		t.Fatalf("import: %v %#v", err, imported)
+	}
+	songID := imported.Imported[0].Hash
+	dir := filepath.Join(libroot, "stems", songID)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, stem := range []string{"vocals", "drums", "bass", "other"} {
+		if err := separator.WriteWAV(filepath.Join(dir, stem+".wav"), []float32{0.1, -0.1}, 44100, 2); err != nil {
+			t.Fatal(err)
+		}
+	}
+	pathString := func(stem string) *string {
+		p := filepath.Join(dir, stem+".wav")
+		return &p
+	}
+	record := separator.StemCacheRecord{SongID: songID, Mode: model.StemModeFour, ModelVariant: model.ModelVariantHtdemucs, Paths: model.StemPaths{Vocals: pathString("vocals"), Drums: pathString("drums"), Bass: pathString("bass"), Other: pathString("other")}}
+	if err := s.SaveSeparatedStems(ctx, record); err != nil {
+		t.Fatal(err)
+	}
+	entry, err := s.GetStemsCache(ctx, songID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if entry == nil || entry.VocalsPath != "stems/"+songID+"/vocals.wav" || entry.DrumsPath == nil || *entry.DrumsPath != "stems/"+songID+"/drums.wav" || entry.AccompPath != "" {
+		t.Fatalf("entry %#v", entry)
+	}
+	_, db, err := s.active()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var count int
+	if err := db.QueryRowContext(ctx, `SELECT COUNT(*) FROM remote_publish_outbox`).Scan(&count); err != nil {
+		t.Fatal(err)
+	}
+	if count == 0 {
+		t.Fatal("stem save did not write remote publish outbox")
 	}
 }

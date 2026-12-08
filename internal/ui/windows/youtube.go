@@ -129,8 +129,16 @@ func youtubeURLWithPosition(raw string, positionMS uint64) string {
 	return u.String()
 }
 
-// YoutubeStageView embeds the window-owned YouTube webview in a stage.
-func YoutubeStageView(store *uistate.AppStore) ui.Element {
+// YoutubeStageView embeds the window-owned YouTube webview in the main stage.
+func YoutubeStageView(store *uistate.AppStore) ui.Element { return youtubeStageView(store, false) }
+
+// AudienceYoutubeStageView embeds the same window-owned webview after ownership
+// moves to the audience window.
+func AudienceYoutubeStageView(store *uistate.AppStore) ui.Element {
+	return youtubeStageView(store, true)
+}
+
+func youtubeStageView(store *uistate.AppStore, audience bool) ui.Element {
 	theme := uikit.DarkTheme()
 	root := ui.Box().Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(style.Hex("#000000")))
 	root.Label("YouTube stage")
@@ -141,10 +149,14 @@ func YoutubeStageView(store *uistate.AppStore) ui.Element {
 			syncYouTubeRuntime(rawURL, position)
 		})
 		ui.Show(func() bool { return store.ActiveYoutubeURL.Get() != "" }, func() {
-			ui.Show(func() bool { return youtubeWebViews.Get() != nil }, func() {
+			ui.Show(func() bool { return store.AudienceOpen.Get() == audience && youtubeWebViews.Get() != nil }, func() {
 				ui.WebView(youtubeWebViews.Get()).Style(style.Width(style.Fill), style.Height(style.Fill), style.Grow(1))
 			}, func() {
-				uikit.EmptyState(theme, uikit.IconYouTube, "YouTube player unavailable", "Attach the YouTube player to this window before opening playback.")
+				if store.AudienceOpen.Get() != audience {
+					uikit.EmptyState(theme, uikit.IconYouTube, "YouTube on audience display", "The video is attached to the other playback window.")
+				} else {
+					uikit.EmptyState(theme, uikit.IconYouTube, "YouTube player unavailable", "Attach the YouTube player to this window before opening playback.")
+				}
 			})
 		}, func() {
 			uikit.EmptyState(theme, uikit.IconYouTube, "No YouTube video", "Paste a YouTube karaoke link to start playback.")
@@ -155,7 +167,30 @@ func YoutubeStageView(store *uistate.AppStore) ui.Element {
 
 func validYoutubeInput(raw string) bool {
 	u, err := url.Parse(strings.TrimSpace(raw))
-	return err == nil && (u.Scheme == "http" || u.Scheme == "https") && u.Host != ""
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") {
+		return false
+	}
+	host := strings.ToLower(u.Hostname())
+	switch host {
+	case "youtu.be":
+		return len(strings.Trim(strings.TrimPrefix(u.EscapedPath(), "/"), "/")) >= 6
+	case "youtube.com", "www.youtube.com", "m.youtube.com", "music.youtube.com", "youtube-nocookie.com", "www.youtube-nocookie.com":
+	default:
+		return false
+	}
+	path := strings.ToLower(u.Path)
+	if path == "/watch" {
+		return u.Query().Get("v") != ""
+	}
+	if path == "/playlist" {
+		return u.Query().Get("list") != ""
+	}
+	for _, prefix := range []string{"/shorts/", "/live/"} {
+		if strings.HasPrefix(path, prefix) {
+			return len(strings.Trim(strings.TrimPrefix(path, prefix), "/")) >= 6
+		}
+	}
+	return false
 }
 
 func queueYoutubeItems(store *uistate.AppStore, items []model.VideoQueueItem, playFirst bool) {
@@ -163,8 +198,14 @@ func queueYoutubeItems(store *uistate.AppStore, items []model.VideoQueueItem, pl
 		return
 	}
 	if playFirst {
-		store.PlaySong(items[0].ID)
+		if store.Services != nil && store.Services.Audio != nil {
+			store.Run("Pause local playback", func(ctx context.Context) error {
+				_, err := store.Services.Audio.Pause(ctx)
+				return err
+			})
+		}
 		store.ActiveYoutubeURL.Set(items[0].WatchURL)
+		store.ActiveView.Set(uistate.ViewYouTube)
 		items = items[1:]
 	}
 	queue := append([]model.QueueItem(nil), store.Queue.Peek()...)

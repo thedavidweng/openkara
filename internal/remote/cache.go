@@ -161,6 +161,9 @@ func (c *MediaCache) entry(ctx context.Context, libraryID, relativePath, revisio
 			DownloadedRangesJSON: "[]",
 			DataPath:             c.dataPath(key),
 		}
+		if count, countErr := c.control.CountCachePins(ctx, libraryID, relativePath); countErr == nil {
+			entry.PinnedCount = count
+		}
 	}
 	return entry, nil
 }

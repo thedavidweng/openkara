@@ -39,19 +39,39 @@ func (q *QueueCoordinator) publishLocked() {
 	}
 }
 
-func (q *QueueCoordinator) Add(item model.QueueItem) model.QueueItem {
-	q.mu.Lock()
+func (q *QueueCoordinator) prepareItemLocked(item model.QueueItem, useRotation bool) model.QueueItem {
 	q.nextID++
 	if item.ID == "" {
 		item.ID = fmt.Sprintf("queue-%d", q.nextID)
 	}
-	if item.Singer == nil && q.rotation.Active && len(q.rotation.SingerNames) > 0 {
+	if useRotation && item.Singer == nil && q.rotation.Active && len(q.rotation.SingerNames) > 0 {
 		singer := q.rotation.SingerNames[min(max(q.rotation.CurrentIndex, 0), len(q.rotation.SingerNames)-1)]
 		item.Singer = &singer
 		if q.rotation.Mode == model.RotationRoundRobin {
 			q.rotation.CurrentIndex = (q.rotation.CurrentIndex + 1) % len(q.rotation.SingerNames)
 		}
 	}
+	return item
+}
+
+func (q *QueueCoordinator) removeSongLocked(songID string) {
+	for i := 0; i < len(q.items); i++ {
+		if q.items[i].SongID == songID {
+			q.items = append(q.items[:i], q.items[i+1:]...)
+			i--
+		}
+	}
+}
+
+func (q *QueueCoordinator) Add(item model.QueueItem) model.QueueItem {
+	q.mu.Lock()
+	for _, existing := range q.items {
+		if existing.SongID == item.SongID {
+			q.mu.Unlock()
+			return existing
+		}
+	}
+	item = q.prepareItemLocked(item, true)
 	q.items = append(q.items, item)
 	q.publishLocked()
 	q.mu.Unlock()
@@ -60,10 +80,19 @@ func (q *QueueCoordinator) Add(item model.QueueItem) model.QueueItem {
 
 func (q *QueueCoordinator) PlayNext(item model.QueueItem) model.QueueItem {
 	q.mu.Lock()
-	q.nextID++
-	if item.ID == "" {
-		item.ID = fmt.Sprintf("queue-%d", q.nextID)
-	}
+	q.removeSongLocked(item.SongID)
+	item = q.prepareItemLocked(item, true)
+	q.items = append([]model.QueueItem{item}, q.items...)
+	q.publishLocked()
+	q.mu.Unlock()
+	return item
+}
+
+// pushFront reinserts an interrupted song without consuming a rotation turn.
+func (q *QueueCoordinator) pushFront(item model.QueueItem) model.QueueItem {
+	q.mu.Lock()
+	q.removeSongLocked(item.SongID)
+	item = q.prepareItemLocked(item, false)
 	q.items = append([]model.QueueItem{item}, q.items...)
 	q.publishLocked()
 	q.mu.Unlock()
@@ -172,11 +201,33 @@ func (q *QueueCoordinator) Pop() *model.QueueItem {
 	return &item
 }
 
+func (q *QueueCoordinator) PopIfEntry(entryID string) *model.QueueItem {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	if len(q.items) == 0 || q.items[0].ID != entryID {
+		return nil
+	}
+	item := q.items[0]
+	q.items = q.items[1:]
+	q.publishLocked()
+	return &item
+}
+
 func (q *QueueCoordinator) PushHistory(songID string) {
 	q.mu.Lock()
 	q.history = append(q.history, songID)
 	q.publishLocked()
 	q.mu.Unlock()
+}
+
+func (q *QueueCoordinator) PeekHistory() *string {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	if len(q.history) == 0 {
+		return nil
+	}
+	last := q.history[len(q.history)-1]
+	return &last
 }
 
 func (q *QueueCoordinator) PopHistory() *string {

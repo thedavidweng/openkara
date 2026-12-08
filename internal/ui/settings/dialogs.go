@@ -3,6 +3,7 @@ package settings
 import (
 	"context"
 	"fmt"
+	"net/url"
 	"path/filepath"
 	"strings"
 	"time"
@@ -87,10 +88,6 @@ func DialogHost(store *uistate.AppStore) ui.Element {
 				case uistate.DialogRemoteWizard:
 					if active.RemoteWizard != nil {
 						remoteWizardDialog(store, active.RemoteWizard)
-					}
-				case uistate.DialogYoutubeLink:
-					if active.YoutubeLink != nil {
-						youtubeLinkDialog(store, active.YoutubeLink)
 					}
 				}
 				return nil
@@ -467,6 +464,20 @@ func libraryDecisionDialog(store *uistate.AppStore, d *uistate.LibraryDecisionDi
 	})
 }
 
+func parseStreamTrackKey(key string) (sourceID, remoteTrackID string, ok bool) {
+	if !strings.HasPrefix(key, "stream:") {
+		return "", "", false
+	}
+	parts := strings.SplitN(strings.TrimPrefix(key, "stream:"), ":", 2)
+	if len(parts) != 2 || parts[0] == "" || parts[1] == "" {
+		return "", "", false
+	}
+	if unescaped, err := url.QueryUnescape(parts[1]); err == nil {
+		parts[1] = unescaped
+	}
+	return parts[0], parts[1], true
+}
+
 func playableMatchDialog(store *uistate.AppStore, d *uistate.PlayableMatchDialog) {
 	theme := themeOf(store)
 	selected := ui.NewSignal(-1)
@@ -504,8 +515,6 @@ func playableMatchDialog(store *uistate.AppStore, d *uistate.PlayableMatchDialog
 		settingsWrappedButton(theme, trd(store, "catalog.streaming.playableMatch.import"), uikit.ButtonOptions{
 			Disabled: func() bool { return selected.Get() < 0 },
 			OnClick: func() {
-				// shortcut: the remember-match contract does not exist yet; importing the
-				// chosen candidate is the actionable half. Upgrade when CatalogService grows it.
 				index := selected.Peek()
 				if d.Match == nil || index < 0 || index >= len(d.Match.Candidates) {
 					return
@@ -515,6 +524,11 @@ func playableMatchDialog(store *uistate.AppStore, d *uistate.PlayableMatchDialog
 				if store.Services == nil || store.Services.Catalog == nil {
 					return
 				}
+				sourceID, remoteTrackID := "library", d.SongID
+				if parsedSource, parsedRemote, ok := parseStreamTrackKey(d.SongID); ok {
+					sourceID, remoteTrackID = parsedSource, parsedRemote
+				}
+				store.RememberPlayableMatch(sourceID, remoteTrackID, candidate.SourceID, candidate.RemoteTrackID)
 				store.Run(tr(store, "catalog.streaming.playableMatch.import"), func(ctx context.Context) error {
 					_, err := store.Services.Catalog.ImportTracks(ctx, candidate.SourceID, []string{candidate.RemoteTrackID})
 					return err
@@ -735,28 +749,6 @@ func sourceMarketDialog(store *uistate.AppStore, d *uistate.SourceMarketDialog) 
 				store.RefreshStreaming()
 			}
 			return err
-		})
-	}))
-}
-
-func youtubeLinkDialog(store *uistate.AppStore, d *uistate.YoutubeLinkDialog) {
-	theme := themeOf(store)
-	url := ui.NewSignal(d.URL)
-	settingsModalShell(theme, dialogOpen(store), tr(store, "sidebar.youtubeLink"), func(panel ui.Element) {
-		settingsTextField(theme, url, "https://www.youtube.com/watch?v=…").Style(style.Width(style.Fill))
-	}, dialogFooter(store, theme, tr(store, "common.confirm"), false, func() {
-		store.CloseDialog()
-		if store.Services == nil || store.Services.Catalog == nil {
-			return
-		}
-		raw := strings.TrimSpace(url.Peek())
-		if raw == "" {
-			return
-		}
-		store.RunValue(tr(store, "sidebar.youtubeLink"), func(ctx context.Context) (any, error) {
-			return store.Services.Catalog.ResolveYouTube(ctx, raw)
-		}, func(v any) {
-			store.ActiveYoutubeURL.Set(raw)
 		})
 	}))
 }

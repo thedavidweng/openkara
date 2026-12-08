@@ -67,6 +67,9 @@ func (a *App) AttachWindow(win *mygo.Window) {
 		return
 	}
 	a.Window = win
+	if a.Monitor != nil {
+		a.Monitor.SetMainWindow(win)
+	}
 	win.SetMenu(shell.BuildAppMenu(a.Store, win))
 	if tray, err := shell.SetupTray(a.Store, win); err == nil {
 		a.tray = tray
@@ -210,14 +213,14 @@ func (a *App) Close() error {
 		if a.stopDisplayWatch != nil {
 			a.stopDisplayWatch()
 		}
+		if a.Monitor != nil {
+			a.Monitor.CloseAudience()
+		}
 		if a.Window != nil {
 			windows.DetachYoutubeWindow(a.Window)
 		}
 		if a.SignIn != nil {
 			a.SignIn.CancelActive()
-		}
-		if a.Monitor != nil {
-			a.Monitor.CloseAudience()
 		}
 		if a.tray != nil {
 			a.tray.Destroy()

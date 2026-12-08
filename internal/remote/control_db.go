@@ -622,9 +622,13 @@ func (c *ControlDB) DeleteCacheEntry(ctx context.Context, key string) error {
 }
 
 func (c *ControlDB) AddCachePin(ctx context.Context, libraryID, songID, relativePath string) error {
-	_, err := c.db.ExecContext(ctx, `INSERT OR IGNORE INTO remote_cache_pins (library_id, song_id, relative_path, pinned_at_ms) VALUES (?, ?, ?, ?)`, libraryID, songID, relativePath, nowMS())
+	result, err := c.db.ExecContext(ctx, `INSERT OR IGNORE INTO remote_cache_pins (library_id, song_id, relative_path, pinned_at_ms) VALUES (?, ?, ?, ?)`, libraryID, songID, relativePath, nowMS())
 	if err != nil {
 		return err
+	}
+	affected, _ := result.RowsAffected()
+	if affected == 0 {
+		return nil
 	}
 	_, err = c.db.ExecContext(ctx, `UPDATE remote_cache_entries SET pinned_count=pinned_count+1 WHERE library_id=? AND relative_path=?`, libraryID, relativePath)
 	return err
@@ -641,6 +645,12 @@ func (c *ControlDB) RemoveCachePin(ctx context.Context, libraryID, songID, relat
 	}
 	_, err = c.db.ExecContext(ctx, `UPDATE remote_cache_entries SET pinned_count=MAX(0,pinned_count-1) WHERE library_id=? AND relative_path=?`, libraryID, relativePath)
 	return err
+}
+
+func (c *ControlDB) CountCachePins(ctx context.Context, libraryID, relativePath string) (int64, error) {
+	var count int64
+	err := c.db.QueryRowContext(ctx, `SELECT COUNT(1) FROM remote_cache_pins WHERE library_id=? AND relative_path=?`, libraryID, relativePath).Scan(&count)
+	return count, err
 }
 
 func (c *ControlDB) ListCachePins(ctx context.Context, libraryID string) ([]string, []string, error) {

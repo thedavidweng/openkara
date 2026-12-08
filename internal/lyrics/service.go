@@ -141,6 +141,29 @@ func ipcSource(source string) model.LyricsSource {
 	return model.LyricsSource(source)
 }
 
+func isOnlineLineTimedSource(source model.LyricsSource) bool {
+	return source == model.LyricsSourceLRCLib || source == model.LyricsSourceLRCAPI || source == model.LyricsSourceLRCAPITTML || strings.HasPrefix(string(source), "streaming:")
+}
+
+func isProtectedLyricsSource(source model.LyricsSource) bool {
+	switch source {
+	case model.LyricsSourceManual, model.LyricsSourceManualTTML, model.LyricsSourceManualLYS,
+		model.LyricsSourceSidecar, model.LyricsSourceSidecarTTML, model.LyricsSourceSidecarLYS:
+		return true
+	default:
+		return false
+	}
+}
+
+func isWordTimedRaw(raw string) bool {
+	lines, err := ParseAuto(raw)
+	return err == nil && HasWordTokens(lines)
+}
+
+func wordTimedProbeFresh(entry *cachedLyrics) bool {
+	return entry != nil && entry.wordTimedCheckedAt != nil && unixNow()-*entry.wordTimedCheckedAt <= 7*24*60*60
+}
+
 func (s *Service) upsert(ctx context.Context, songID, raw string, source model.LyricsSource, offsetMS int64, probe *int64) error {
 	_, err := s.db.ExecContext(ctx, `INSERT INTO lyrics(song_hash,lrc,source,offset_ms,fetched_at,word_timed_checked_at) VALUES(?,?,?,?,?,?)
 		ON CONFLICT(song_hash) DO UPDATE SET lrc=excluded.lrc,source=excluded.source,offset_ms=excluded.offset_ms,fetched_at=excluded.fetched_at,word_timed_checked_at=excluded.word_timed_checked_at`, songID, raw, dbSource(source), offsetMS, unixNow(), probe)
@@ -176,7 +199,21 @@ func (s *Service) Lyrics(ctx context.Context, songID string, positionMS *uint64)
 	}
 	if entry != nil && entry.source != "absent" {
 		source := ipcSource(entry.source)
-		return documentFromRaw(songID, entry.raw, &source, entry.offsetMS)
+		doc, err := documentFromRaw(songID, entry.raw, &source, entry.offsetMS)
+		if err != nil {
+			return model.LyricsDocument{}, err
+		}
+		if isOnlineLineTimedSource(source) && !wordTimedProbeFresh(entry) {
+			if song, songErr := s.song(ctx, songID); songErr == nil {
+				if upgraded, upgradeErr := s.upgradeWordTimed(ctx, song, entry); upgradeErr == nil && upgraded != nil {
+					upgradedSource := ipcSource(upgraded.source)
+					if upgradedDoc, docErr := documentFromRaw(songID, upgraded.raw, &upgradedSource, upgraded.offsetMS); docErr == nil {
+						return upgradedDoc, nil
+					}
+				}
+			}
+		}
+		return doc, nil
 	}
 	if entry != nil && entry.source == "absent" && unixNow()-entry.fetchedAt < 7*24*60*60 {
 		return model.LyricsDocument{SongID: songID, Lines: []model.LyricLine{}, OffsetMS: 0, Timing: model.LyricsTimingPlain}, nil
@@ -320,15 +357,125 @@ func (s *Service) FetchOnline(ctx context.Context, songID string) (model.LyricsF
 	return model.LyricsFetchResult{Document: doc, WordTimedCheckedAt: result.wordTimedCheckedAt}, nil
 }
 
+func (s *Service) stampWordTimedProbe(ctx context.Context, songID string) (*int64, error) {
+	now := unixNow()
+	_, err := s.db.ExecContext(ctx, `UPDATE lyrics SET word_timed_checked_at=? WHERE song_hash=?`, now, songID)
+	if err != nil {
+		return nil, err
+	}
+	return &now, nil
+}
+
+func cachedDocument(songID string, entry *cachedLyrics) (model.LyricsDocument, error) {
+	if entry == nil || entry.source == "absent" {
+		return model.LyricsDocument{SongID: songID, Lines: []model.LyricLine{}, Timing: model.LyricsTimingPlain}, nil
+	}
+	source := ipcSource(entry.source)
+	return documentFromRaw(songID, entry.raw, &source, entry.offsetMS)
+}
+
+// fetchWordTimedUpgrade implements the automatic-upgrade chain: the track's own
+// streaming source first unless it supplied the current lyrics, then AMLL. Only
+// word-timed results may replace line-timed online lyrics.
+func (s *Service) fetchWordTimedUpgrade(ctx context.Context, query LookupQuery, current model.LyricsSource) (string, model.LyricsSource, bool, error) {
+	var trackErr error
+	if s.track != nil && !strings.HasPrefix(string(current), "streaming:") {
+		raw, ok, err := s.track.Fetch(ctx)
+		if err != nil {
+			trackErr = err
+		} else if ok && isWordTimedRaw(raw) {
+			return raw, model.StreamingLyricsSource(s.track.SourceID()), true, nil
+		}
+	}
+	if s.amll != nil {
+		raw, err := s.amll.FetchByTrack(ctx, query)
+		if err != nil {
+			return "", "", false, err
+		}
+		if raw != "" && isWordTimedRaw(raw) {
+			return raw, model.LyricsSourceAMLL, true, nil
+		}
+	}
+	if trackErr != nil {
+		return "", "", false, trackErr
+	}
+	return "", "", false, nil
+}
+
+func (s *Service) upgradeWordTimed(ctx context.Context, song songRow, entry *cachedLyrics) (*cachedLyrics, error) {
+	query, ok := lookupQuery(song)
+	if !ok {
+		return nil, nil
+	}
+	currentSource := ipcSource(entry.source)
+	raw, source, found, err := s.fetchWordTimedUpgrade(ctx, query, currentSource)
+	if err != nil {
+		return nil, err
+	}
+	if !found {
+		_, _ = s.stampWordTimedProbe(ctx, song.hash)
+		return nil, nil
+	}
+	// Re-read before replacing: a manual/sidecar save that won the race is never
+	// clobbered by an automatic probe.
+	current, err := s.cacheEntry(ctx, song.hash)
+	if err != nil {
+		return nil, err
+	}
+	if current != nil && isProtectedLyricsSource(ipcSource(current.source)) {
+		return current, nil
+	}
+	offset := OffsetMSForRaw(raw)
+	if err := s.upsert(ctx, song.hash, raw, source, offset, nil); err != nil {
+		return nil, err
+	}
+	upgraded := &cachedLyrics{raw: raw, source: dbSource(source), offsetMS: offset, fetchedAt: unixNow()}
+	if doc, err := documentFromRaw(song.hash, raw, &source, offset); err == nil {
+		s.publish(song.hash, &doc)
+	}
+	return upgraded, nil
+}
+
 func (s *Service) RetryWordTimed(ctx context.Context, songID string) (model.LyricsFetchResult, error) {
 	entry, err := s.cacheEntry(ctx, songID)
 	if err != nil {
 		return model.LyricsFetchResult{}, err
 	}
-	if entry != nil && entry.wordTimedCheckedAt != nil && unixNow()-*entry.wordTimedCheckedAt < 7*24*60*60 {
-		return model.LyricsFetchResult{}, errors.New("word-timed probe is still fresh")
+	if entry != nil {
+		source := ipcSource(entry.source)
+		if isProtectedLyricsSource(source) {
+			doc, err := cachedDocument(songID, entry)
+			return model.LyricsFetchResult{Document: doc, WordTimedCheckedAt: entry.wordTimedCheckedAt}, err
+		}
+		if isOnlineLineTimedSource(source) {
+			if wordTimedProbeFresh(entry) {
+				doc, err := cachedDocument(songID, entry)
+				return model.LyricsFetchResult{Document: doc, WordTimedCheckedAt: entry.wordTimedCheckedAt}, err
+			}
+			song, err := s.song(ctx, songID)
+			if err != nil {
+				return model.LyricsFetchResult{}, err
+			}
+			upgraded, err := s.upgradeWordTimed(ctx, song, entry)
+			if err != nil {
+				return model.LyricsFetchResult{}, err
+			}
+			if upgraded != nil {
+				doc, err := cachedDocument(songID, upgraded)
+				return model.LyricsFetchResult{Document: doc, WordTimedCheckedAt: upgraded.wordTimedCheckedAt}, err
+			}
+			probe, _ := s.stampWordTimedProbe(ctx, songID)
+			doc, docErr := cachedDocument(songID, entry)
+			return model.LyricsFetchResult{Document: doc, WordTimedCheckedAt: probe}, docErr
+		}
 	}
-	return s.FetchOnline(ctx, songID)
+	// Embedded, absent, and uncached songs use the full online chain. Persisting
+	// below is still automatic-upgrade-safe: protected manual/sidecar lyrics win.
+	result, err := s.FetchOnline(ctx, songID)
+	if err != nil {
+		return result, err
+	}
+	return result, nil
 }
 
 func (s *Service) Save(ctx context.Context, songID string, rawLRC string) error {

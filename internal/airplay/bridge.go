@@ -78,10 +78,7 @@ func (noopNativeBridge) CloseAudienceWindow() error                        { ret
 func (noopNativeBridge) StepPlainTextPage(int) bool                        { return true }
 func (noopNativeBridge) SupportsPlainTextPaging() bool                     { return true }
 func (noopNativeBridge) ListMonitors() []model.MonitorInfo {
-	return []model.MonitorInfo{{
-		ID: "primary", Label: "Primary Display", Index: 0,
-		Width: 1920, Height: 1080, ScaleFactor: 1, Primary: true, Internal: true,
-	}}
+	return []model.MonitorInfo{}
 }
 
 var nativeBridgeState = struct {

@@ -161,6 +161,23 @@ func canFindPlayableMatch(sources []model.StreamingSource, track model.Streaming
 	return false
 }
 
+func playStreamingTrack(store *uistate.AppStore, track model.StreamingTrack) {
+	if track.LibrarySongID != nil && *track.LibrarySongID != "" {
+		store.PlaySong(*track.LibrarySongID)
+		return
+	}
+	if store.Services == nil || store.Services.Catalog == nil {
+		return
+	}
+	store.RunValue("Play streaming preview", func(ctx context.Context) (any, error) {
+		return store.Services.Catalog.Preview(ctx, track.SourceID, track.RemoteTrackID)
+	}, func(value any) {
+		if preview, ok := value.(model.StreamingPreview); ok {
+			store.PlayStreamingPreview(preview)
+		}
+	})
+}
+
 type streamingPageResult struct {
 	tracks    []model.StreamingTrack
 	playlists []model.StreamingPlaylist
@@ -778,7 +795,7 @@ func streamingTrackList(store *uistate.AppStore, selected *ui.Set[string], selec
 		rowEl.Label("Streaming track " + track.Title)
 		rowEl.OnPointer(func(ev ui.PointerEvent) {
 			if ev.Kind == ui.PointerPress && ev.Button == 0 && ev.Clicks == 2 {
-				store.PlaySong(key)
+				playStreamingTrack(store, track)
 			}
 		})
 		rowEl.Children(func() {
@@ -968,6 +985,20 @@ func StreamingAccountMenu(store *uistate.AppStore, signIn *SignInManager) ui.Ele
 // completion/failure summary.
 func StreamingImportBar(store *uistate.AppStore) ui.Element {
 	theme := streamingTheme(store)
+	promptedConflict := ""
+	ui.Effect(func() {
+		state := store.StreamingImport.Get()
+		if state == nil || state.Result == nil || state.Result.Conflict == nil {
+			return
+		}
+		key := state.JobID + ":" + state.Result.Conflict.SourceID + ":" + state.Result.Conflict.RemoteTrackID
+		if promptedConflict == key {
+			return
+		}
+		promptedConflict = key
+		conflict := *state.Result.Conflict
+		store.ShowDialog(uistate.ActiveDialogState{Kind: uistate.DialogLibraryDecision, LibraryDecision: &uistate.LibraryDecisionDialog{Conflict: conflict}})
+	})
 	expanded := ui.NewSignal(false)
 	box := ui.Column().Style(style.Gap(6))
 	box.Children(func() {
@@ -1216,7 +1247,7 @@ func GlobalSearchView(store *uistate.AppStore) ui.Element {
 								ui.Text(track.Title).Style(style.TextColor(theme.Text), style.FontSize(theme.Type.Body), style.FontWeight(style.Medium))
 								ui.Text(track.Artist).Style(style.TextColor(theme.TextMuted), style.FontSize(theme.Type.Small))
 							})
-							uikit.Button(theme, "", uikit.ButtonOptions{Variant: uikit.ButtonIcon, Icon: uikit.IconPlay, AriaLabel: "Preview " + track.Title, OnClick: func() { store.PlaySong(trackKey(track)) }})
+							uikit.Button(theme, "", uikit.ButtonOptions{Variant: uikit.ButtonIcon, Icon: uikit.IconPlay, AriaLabel: "Preview " + track.Title, OnClick: func() { playStreamingTrack(store, track) }})
 						})
 					}
 					if more.Get()[source.SourceID] {

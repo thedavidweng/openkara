@@ -13,9 +13,8 @@ import (
 	"github.com/thedavidweng/openkara/internal/ui/uistate"
 )
 
-// Queue mutation methods are not in contracts.AudioService yet; the concrete
-// audio engine implements them through QueueCoordinator, so these small
-// structural interfaces use it when present and keep the UI responsive otherwise.
+// Queue movement still uses the coordinator compatibility methods for
+// per-item move/remove/clear; bulk ordering goes through AudioService.SetQueueOrder.
 type queueReorderer interface {
 	Reorder(entryID string, newIndex int) bool
 }
@@ -321,12 +320,13 @@ func shuffleQueue(store *uistate.AppStore) {
 		return
 	}
 	items = shuffledQueueItems(items)
+	entryIDs := make([]string, 0, len(items))
+	for _, item := range items {
+		entryIDs = append(entryIDs, item.ID)
+	}
 	if store.Services != nil && store.Services.Audio != nil {
-		if backend, ok := store.Services.Audio.(queueReorderer); ok {
-			for index, item := range items {
-				backend.Reorder(item.ID, index)
-			}
-		}
+		store.SetQueueOrder(entryIDs)
+		return
 	}
 	store.Queue.Set(items)
 }

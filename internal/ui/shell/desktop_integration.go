@@ -2,11 +2,9 @@ package shell
 
 import (
 	"context"
-	"encoding/base64"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
-	"github.com/thedavidweng/openkara/internal/model"
 	"github.com/thedavidweng/openkara/internal/ui/uistate"
 )
 
@@ -24,35 +22,52 @@ func stopPlayback(store *uistate.AppStore) {
 	})
 }
 
+type shellAudioNext interface {
+	Next(context.Context) error
+}
+
+type shellAudioPrevious interface {
+	Prev(context.Context) error
+}
+
 func playNextQueuedSong(store *uistate.AppStore) {
-	queue := append([]model.QueueItem(nil), store.Queue.Peek()...)
-	if len(queue) == 0 {
+	if store.Services == nil || store.Services.Audio == nil {
 		return
 	}
-	next := queue[0]
-	store.Queue.Set(queue[1:])
-	store.QueueHistory.Set(append(store.QueueHistory.Peek(), next.SongID))
-	store.PlaySong(next.SongID)
+	audio, ok := store.Services.Audio.(shellAudioNext)
+	if !ok {
+		return
+	}
+	store.Run("Next track", audio.Next)
 }
 
 func playPreviousSong(store *uistate.AppStore) {
-	history := append([]string(nil), store.QueueHistory.Peek()...)
-	if len(history) == 0 {
+	if store.Services == nil || store.Services.Audio == nil {
+		return
+	}
+	audio, ok := store.Services.Audio.(shellAudioPrevious)
+	if !ok {
 		store.Seek(0)
 		return
 	}
-	previous := history[len(history)-1]
-	store.QueueHistory.Set(history[:len(history)-1])
-	store.PlaySong(previous)
+	store.Run("Previous track", func(ctx context.Context) error {
+		if err := audio.Prev(ctx); err != nil {
+			if _, seekErr := store.Services.Audio.Seek(ctx, 0); seekErr == nil {
+				return nil
+			}
+			return err
+		}
+		return nil
+	})
 }
 
 func adjustPitch(store *uistate.AppStore, delta int8) {
 	semitones := store.PitchSemitones.Peek() + delta
-	if semitones < -12 {
-		semitones = -12
+	if semitones < -6 {
+		semitones = -6
 	}
-	if semitones > 12 {
-		semitones = 12
+	if semitones > 6 {
+		semitones = 6
 	}
 	store.PitchSemitones.Set(semitones)
 	if store.Services == nil || store.Services.Audio == nil {
@@ -69,8 +84,8 @@ func adjustTempo(store *uistate.AppStore, delta float32) {
 	if rate < 0.5 {
 		rate = 0.5
 	}
-	if rate > 2 {
-		rate = 2
+	if rate > 1.5 {
+		rate = 1.5
 	}
 	store.TempoRatio.Set(rate)
 	if store.Services == nil || store.Services.Audio == nil {
@@ -306,8 +321,6 @@ func BuildAppMenu(store *uistate.AppStore, win *mygo.Window) *mygo.Menu {
 	})
 }
 
-var trayIconPNG, _ = base64.StdEncoding.DecodeString("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==")
-
 // SetupTray installs the system tray and returns it so the caller owns its
 // lifetime. Menu actions are the small playback/window control surface that
 // desktop users expect while the main window is hidden.
@@ -328,7 +341,7 @@ func SetupTray(store *uistate.AppStore, win *mygo.Window) (*mygo.Tray, error) {
 		mygo.Separator(),
 		{Role: mygo.RoleQuit},
 	})
-	return mygo.NewTray(mygo.TrayOptions{ID: "openkara", Icon: trayIconPNG, IconIsTemplate: true, ToolTip: "OpenKara", Menu: menu})
+	return mygo.NewTray(mygo.TrayOptions{ID: "openkara", Icon: openKaraAppIconPNG, IconIsTemplate: true, ToolTip: "OpenKara", Menu: menu})
 }
 
 // BindFileDrop imports files and folders dropped anywhere on the window. The

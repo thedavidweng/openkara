@@ -19,6 +19,21 @@ type HTTPRangeOptions struct {
 	InitialBackoff time.Duration
 	MaxBackoff     time.Duration
 	Headers        http.Header
+	OnReconnecting func(attempt, maxAttempts int, reason string)
+	OnFailed       func(reason string)
+}
+
+type streamStatusError struct{ status int }
+
+func (e streamStatusError) Error() string { return fmt.Sprintf("audio: stream status %d", e.status) }
+
+func permanentStreamStatus(status int) bool {
+	switch status {
+	case http.StatusBadRequest, http.StatusUnauthorized, http.StatusForbidden, http.StatusNotFound, http.StatusGone:
+		return true
+	default:
+		return false
+	}
 }
 
 // HTTPRangeReader is a cancelable, buffered io.ReadSeeker for progressive
@@ -198,10 +213,14 @@ func (r *HTTPRangeReader) fillLocked(minimum int64) error {
 		length = min(length, remaining)
 	}
 	var lastErr error
+	permanent := false
 	backoff := r.options.InitialBackoff
 	for attempt := 0; attempt <= r.options.MaxRetries; attempt++ {
 		if attempt > 0 {
 			r.reconnects++
+			if r.options.OnReconnecting != nil {
+				r.options.OnReconnecting(attempt, r.options.MaxRetries, "transient fetch failure")
+			}
 			select {
 			case <-r.ctx.Done():
 				return r.ctx.Err()
@@ -221,9 +240,21 @@ func (r *HTTPRangeReader) fillLocked(minimum int64) error {
 		}
 		lastErr = err
 		r.lastError = err
+		var statusErr streamStatusError
+		if errors.As(err, &statusErr) && permanentStreamStatus(statusErr.status) {
+			permanent = true
+			break
+		}
 	}
 	if lastErr == nil {
 		lastErr = errors.New("audio: streaming fetch failed")
+	}
+	if r.options.OnFailed != nil {
+		reason := fmt.Sprintf("exhausted %d reconnect attempts", r.options.MaxRetries)
+		if permanent {
+			reason = "Permanent"
+		}
+		r.options.OnFailed(reason)
 	}
 	return lastErr
 }
@@ -245,10 +276,7 @@ func (r *HTTPRangeReader) fetchRange(offset, length int64) ([]byte, int64, error
 		return nil, -1, io.EOF
 	}
 	if response.StatusCode < 200 || response.StatusCode >= 300 {
-		return nil, -1, fmt.Errorf("audio: stream status %d", response.StatusCode)
-	}
-	if response.StatusCode == http.StatusOK && offset != 0 {
-		return nil, -1, errors.New("audio: server ignored range request")
+		return nil, -1, streamStatusError{status: response.StatusCode}
 	}
 	size := int64(-1)
 	if response.StatusCode == http.StatusPartialContent {
@@ -258,21 +286,26 @@ func (r *HTTPRangeReader) fetchRange(offset, length int64) ([]byte, int64, error
 	} else if response.ContentLength >= 0 {
 		size = response.ContentLength
 	}
-	readLimit := int64(-1)
-	if response.StatusCode == http.StatusOK {
-		// A plain 200 response is the whole entity, not the requested chunk.
-		// Keep the reader progressive by consuming only this window; closing the
-		// response body abandons the remainder instead of buffering the file.
-		readLimit = length
-		if response.ContentLength >= 0 && response.ContentLength < readLimit {
-			readLimit = response.ContentLength
+	if response.StatusCode == http.StatusOK && offset > 0 {
+		// Hosts without range support answer 200 from byte zero. Discard the
+		// prefix so the logical reader position still resumes exactly.
+		if _, err := io.CopyN(io.Discard, response.Body, offset); err != nil {
+			return nil, -1, err
 		}
+	}
+	readLimit := int64(-1)
+	if response.StatusCode == http.StatusOK && response.ContentLength >= 0 {
+		remaining := response.ContentLength - offset
+		readLimit = min(length, max(remaining, 0))
 	}
 	var body []byte
 	if readLimit >= 0 {
 		body, err = io.ReadAll(io.LimitReader(response.Body, readLimit))
 	} else {
 		body, err = io.ReadAll(response.Body)
+	}
+	if response.StatusCode == http.StatusOK && response.ContentLength < 0 {
+		size = offset + int64(len(body))
 	}
 	if err != nil {
 		return nil, -1, err

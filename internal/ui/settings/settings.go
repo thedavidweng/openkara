@@ -431,6 +431,43 @@ func remoteCacheSection(store *uistate.AppStore, theme uikit.Theme) {
 				}).Style(style.FontSize(12), style.TextColor(theme.Text))
 			})
 		})
+		cacheOptions := []struct {
+			label string
+			bytes uint64
+		}{
+			{"512 MB", 512 << 20}, {"1 GB", 1 << 30}, {"2 GB", 2 << 30}, {"4 GB", 4 << 30}, {"8 GB", 8 << 30},
+		}
+		selectedLimit := ui.NewSignal("2 GB")
+		if store.Services != nil && store.Services.Config != nil {
+			cfg := store.Services.Config.Config()
+			configured := (&cfg).EffectiveRemoteCacheBytesLimit()
+			for _, option := range cacheOptions {
+				if option.bytes == configured {
+					selectedLimit.Set(option.label)
+				}
+			}
+		}
+		labels := make([]string, 0, len(cacheOptions))
+		for _, option := range cacheOptions {
+			labels = append(labels, option.label)
+		}
+		ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(6.5)).Children(func() {
+			ui.Text("Cache size limit").Style(style.FontSize(12), style.TextColor(theme.TextDim), style.Grow(1))
+			selector := uikit.Select(theme, selectedLimit, labels).Style(settingsSelectStyle(theme), style.Width(112), style.FontSize(12))
+			selector.Label("Remote cache size limit")
+		})
+		ui.Watch(selectedLimit.Get, func(label, _ string) {
+			for _, option := range cacheOptions {
+				if option.label != label {
+					continue
+				}
+				if store.Services != nil && store.Services.Config != nil {
+					bytes := option.bytes
+					persistConfig(store, "Save remote cache limit", func(c *config.AppConfig) { c.RemoteCacheBytesLimit = &bytes })
+				}
+				store.SetRemoteCacheLimit(option.bytes)
+			}
+		})
 		settingsButton(theme, trd(store, "settings.remoteCache.clearButton"), settingsButtonDangerOutline, func() {
 			if store.Services == nil || store.Services.Remote == nil {
 				return
@@ -1516,7 +1553,10 @@ func dangerZoneSection(store *uistate.AppStore, theme uikit.Theme) {
 				if store.Services == nil || store.Services.Separator == nil {
 					return nil
 				}
-				statuses := store.SeparationProgress.Peek()
+				statuses, err := store.Services.Separator.AllStatuses(ctx)
+				if err != nil {
+					return err
+				}
 				for songID, status := range statuses {
 					if status.State == model.SeparationCompleted {
 						if err := store.Services.Separator.DeleteStems(ctx, songID); err != nil {
@@ -1533,7 +1573,10 @@ func dangerZoneSection(store *uistate.AppStore, theme uikit.Theme) {
 				if store.Services == nil || store.Services.Separator == nil {
 					return nil
 				}
-				statuses := store.SeparationProgress.Peek()
+				statuses, err := store.Services.Separator.AllStatuses(ctx)
+				if err != nil {
+					return err
+				}
 				for songID, status := range statuses {
 					if status.State == model.SeparationCompleted && status.StemPaths.Drums != nil {
 						if _, err := store.Services.Separator.DowngradeStems(ctx, songID); err != nil {
@@ -1560,9 +1603,8 @@ func dangerZoneSection(store *uistate.AppStore, theme uikit.Theme) {
 
 		danger("settings.dangerZone.deleteRuntime", "settings.dangerZone.deleteRuntimeDescription",
 			"settings.dangerZone.deleteRuntimeButton", "settings.confirmDeleteRuntime.title", "settings.confirmDeleteRuntime.message",
-			func(ctx context.Context) error {
-				// shortcut: no runtime-remove contract exists yet; PrepareRuntime reinstalls,
-				// so deletion is a no-op placeholder until SeparatorService grows RemoveRuntime.
+			func(context.Context) error {
+				store.DeleteRuntime()
 				return nil
 			})
 	})

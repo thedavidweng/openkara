@@ -47,6 +47,8 @@ type Options struct {
 
 type Service struct {
 	mu           sync.Mutex
+	libraryDBMu  sync.Mutex
+	libraryDBs   map[string]libraryDatabaseHandle
 	dataRoot     string
 	source       SourceCaller
 	host         SourceLister
@@ -84,7 +86,7 @@ func New(opts Options) (*Service, error) {
 	if artworkRoot == "" {
 		artworkRoot = filepath.Join(opts.DataRoot, "artwork")
 	}
-	s := &Service{dataRoot: opts.DataRoot, source: opts.Source, host: opts.Host, library: opts.Library, config: opts.Config, bus: opts.Events, http: opts.HTTP, youtubeFetch: opts.YouTubeFetch, tracks: newTrackCache(20000), matches: map[string]model.PlayableMatchTarget{}, identities: map[string]streamIdentity{}, jobs: map[string]*importJob{}}
+	s := &Service{dataRoot: opts.DataRoot, source: opts.Source, host: opts.Host, library: opts.Library, config: opts.Config, bus: opts.Events, http: opts.HTTP, youtubeFetch: opts.YouTubeFetch, tracks: newTrackCache(20000), libraryDBs: map[string]libraryDatabaseHandle{}, matches: map[string]model.PlayableMatchTarget{}, identities: map[string]streamIdentity{}, jobs: map[string]*importJob{}}
 	s.artwork = NewArtworkCache(artworkRoot, 20000, opts.HTTP)
 	_ = s.loadJSON("playable-matches.json", &s.matches)
 	_ = s.loadJSON("stream-identities.json", &s.identities)
@@ -137,6 +139,8 @@ type pluginPlaylist struct {
 	ID          string              `json:"id"`
 	Name        string              `json:"name"`
 	Description *string             `json:"description"`
+	Creator     *string             `json:"creator"`
+	UpdatedAtMS *uint64             `json:"updated_at_ms"`
 	Artwork     *resourceDescriptor `json:"artwork"`
 	TrackCount  *uint32             `json:"track_count"`
 }
@@ -159,7 +163,7 @@ func normalizeISRC(raw string) *string {
 	return &raw
 }
 
-func (s *Service) convertTrack(sourceID string, track pluginTrack) (model.StreamingTrack, error) {
+func (s *Service) convertTrack(ctx context.Context, sourceID string, track pluginTrack) (model.StreamingTrack, error) {
 	if track.ID == "" || track.Title == "" {
 		return model.StreamingTrack{}, errors.New("source returned empty track identity")
 	}
@@ -188,14 +192,17 @@ func (s *Service) convertTrack(sourceID string, track pluginTrack) (model.Stream
 		out.CoverURL = new(string)
 		*out.CoverURL = s.artwork.Register(sourceID, track.Artwork.URL, track.Artwork.Headers)
 	}
+	if songID, ok := s.lookupImportedSongID(ctx, sourceID, track.ID); ok {
+		out.LibrarySongID = &songID
+	}
 	s.tracks.Insert(out)
 	return out, nil
 }
 
-func (s *Service) tracksFrom(sourceID string, raw []pluginTrack) ([]model.StreamingTrack, error) {
+func (s *Service) tracksFrom(ctx context.Context, sourceID string, raw []pluginTrack) ([]model.StreamingTrack, error) {
 	out := make([]model.StreamingTrack, 0, len(raw))
 	for _, item := range raw {
-		track, err := s.convertTrack(sourceID, item)
+		track, err := s.convertTrack(ctx, sourceID, item)
 		if err != nil {
 			return nil, err
 		}
@@ -209,11 +216,34 @@ func (s *Service) trackPage(ctx context.Context, sourceID, method string, params
 	if err := s.source.CallSource(ctx, sourceID, method, params, &page); err != nil {
 		return model.StreamingTrackListing{}, err
 	}
-	tracks, err := s.tracksFrom(sourceID, page.Items)
+	tracks, err := s.tracksFrom(ctx, sourceID, page.Items)
 	if err != nil {
 		return model.StreamingTrackListing{}, err
 	}
 	return model.StreamingTrackListing{Tracks: tracks, NextCursor: page.NextCursor}, nil
+}
+
+func (s *Service) lookupImportedSongID(ctx context.Context, sourceID, remoteTrackID string) (string, bool) {
+	if db, _, err := s.openLibraryDatabase(); err == nil {
+		songID, ok, lookupErr := lookupIdentity(ctx, db, sourceID, remoteTrackID)
+		if lookupErr == nil {
+			return songID, ok
+		}
+	}
+	s.mu.Lock()
+	identity, ok := s.identities[key(sourceID, remoteTrackID)]
+	s.mu.Unlock()
+	return identity.SongID, ok
+}
+
+func (s *Service) storeImportedSongID(ctx context.Context, sourceID, remoteTrackID, songID, sha256 string) {
+	if db, _, err := s.openLibraryDatabase(); err == nil {
+		_ = storeIdentity(ctx, db, sourceID, remoteTrackID, songID)
+	}
+	s.mu.Lock()
+	s.identities[key(sourceID, remoteTrackID)] = streamIdentity{SongID: songID, SHA256: sha256}
+	_ = s.saveJSONLocked("stream-identities.json", s.identities)
+	s.mu.Unlock()
 }
 
 func (s *Service) Browse(ctx context.Context, sourceID string, cursor *string) (model.StreamingTrackListing, error) {
@@ -253,11 +283,11 @@ func (s *Service) Playlist(ctx context.Context, sourceID, playlistID string, cur
 	if page.Playlist.ID != playlistID {
 		return model.StreamingPlaylistDetail{}, errors.New("source returned another playlist")
 	}
-	tracks, err := s.tracksFrom(sourceID, page.Items)
+	tracks, err := s.tracksFrom(ctx, sourceID, page.Items)
 	if err != nil {
 		return model.StreamingPlaylistDetail{}, err
 	}
-	out := model.StreamingPlaylistDetail{SourceID: sourceID, RemoteID: page.Playlist.ID, Name: page.Playlist.Name, Tracks: tracks, Description: page.Playlist.Description, TrackCount: page.Playlist.TrackCount, NextCursor: page.NextCursor}
+	out := model.StreamingPlaylistDetail{SourceID: sourceID, RemoteID: page.Playlist.ID, Name: page.Playlist.Name, Tracks: tracks, Description: page.Playlist.Description, Creator: page.Playlist.Creator, UpdatedAtMS: page.Playlist.UpdatedAtMS, TrackCount: page.Playlist.TrackCount, NextCursor: page.NextCursor}
 	if page.Playlist.Artwork != nil && page.Playlist.Artwork.URL != "" {
 		out.CoverURL = new(string)
 		*out.CoverURL = s.artwork.Register(sourceID, page.Playlist.Artwork.URL, page.Playlist.Artwork.Headers)

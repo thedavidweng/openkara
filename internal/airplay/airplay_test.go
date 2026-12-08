@@ -197,6 +197,10 @@ func (b routeRecordingBridge) SyncRoutePicker(config RoutePickerConfig) error {
 	return nil
 }
 
+func (b routeRecordingBridge) ListMonitors() []model.MonitorInfo {
+	return []model.MonitorInfo{{ID: "test-monitor", Label: "Test Monitor", Width: 1280, Height: 720, ScaleFactor: 1, Primary: true}}
+}
+
 func TestSetModeSyncsRoutePickerWithHLSEndpoint(t *testing.T) {
 	root := t.TempDir()
 	server, err := BindHLSServerWithIP(root, net.ParseIP("127.0.0.1"))
@@ -257,7 +261,7 @@ func TestServiceContractStateAndEvents(t *testing.T) {
 		t.Fatal("audioActive was not set")
 	}
 	monitors, err := service.ListMonitors(context.Background())
-	if err != nil || len(monitors) == 0 {
-		t.Fatalf("monitors = %+v, %v", monitors, err)
+	if err != nil || len(monitors) != 0 {
+		t.Fatalf("no-op bridge monitors = %+v, %v", monitors, err)
 	}
 }
