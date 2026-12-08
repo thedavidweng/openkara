@@ -1,10 +1,11 @@
 // @vitest-environment jsdom
 
-import { screen } from "@testing-library/react";
+import { cleanup, screen } from "@testing-library/react";
 import type { ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import {
   afterAll,
+  afterEach,
   beforeEach,
   describe,
   expect,
@@ -32,6 +33,8 @@ afterAll(() => {
 beforeEach(() => {
   mockWindowReady.mockClear();
 });
+
+afterEach(cleanup);
 
 function Boom(): never {
   throw new Error("kaboom");
