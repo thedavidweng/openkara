@@ -1,0 +1,253 @@
+package app
+
+import (
+	"bytes"
+	"context"
+	"encoding/binary"
+	"math"
+	"net/url"
+	"os"
+	"path/filepath"
+	"runtime"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+	"github.com/thedavidweng/openkara/internal/audio"
+	"github.com/thedavidweng/openkara/internal/credentials"
+	"github.com/thedavidweng/openkara/internal/model"
+	"github.com/thedavidweng/openkara/internal/ui/uistate"
+)
+
+type queuedPoster struct {
+	mu    sync.Mutex
+	queue []func()
+}
+
+func (p *queuedPoster) post(fn func()) {
+	p.mu.Lock()
+	p.queue = append(p.queue, fn)
+	p.mu.Unlock()
+}
+
+func (p *queuedPoster) drain() {
+	for {
+		p.mu.Lock()
+		if len(p.queue) == 0 {
+			p.mu.Unlock()
+			return
+		}
+		fn := p.queue[0]
+		p.queue = p.queue[1:]
+		p.mu.Unlock()
+		fn()
+	}
+}
+
+func drainUntil(t *testing.T, poster *queuedPoster, condition func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		poster.drain()
+		if condition() {
+			return
+		}
+		time.Sleep(time.Millisecond)
+	}
+	poster.drain()
+	if !condition() {
+		t.Fatal("timed out waiting for UI state")
+	}
+}
+
+func frame(t *testing.T, tester *ui.Tester, poster *queuedPoster) {
+	t.Helper()
+	poster.drain()
+	tester.Advance(20 * time.Millisecond)
+	poster.drain()
+}
+
+func writeWAV(t *testing.T, path string) {
+	t.Helper()
+	const sampleRate = 8000
+	const samples = sampleRate / 4
+	data := make([]byte, samples*2)
+	for i := 0; i < samples; i++ {
+		sample := int16(math.Sin(2*math.Pi*440*float64(i)/sampleRate) * 12000)
+		binary.LittleEndian.PutUint16(data[i*2:], uint16(sample))
+	}
+	var buf bytes.Buffer
+	writeString := func(s string) { buf.WriteString(s) }
+	writeString("RIFF")
+	_ = binary.Write(&buf, binary.LittleEndian, uint32(36+len(data)))
+	writeString("WAVEfmt ")
+	_ = binary.Write(&buf, binary.LittleEndian, uint32(16))
+	_ = binary.Write(&buf, binary.LittleEndian, uint16(1))
+	_ = binary.Write(&buf, binary.LittleEndian, uint16(1))
+	_ = binary.Write(&buf, binary.LittleEndian, uint32(sampleRate))
+	_ = binary.Write(&buf, binary.LittleEndian, uint32(sampleRate*2))
+	_ = binary.Write(&buf, binary.LittleEndian, uint16(2))
+	_ = binary.Write(&buf, binary.LittleEndian, uint16(16))
+	writeString("data")
+	_ = binary.Write(&buf, binary.LittleEndian, uint32(len(data)))
+	buf.Write(data)
+	if err := os.WriteFile(path, buf.Bytes(), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestAppEndToEnd(t *testing.T) {
+	ctx := context.Background()
+	appDataDir := t.TempDir()
+	libraryRoot := t.TempDir()
+	sourceDir := t.TempDir()
+	factory, players := audio.NewHeadlessPlayerFactory()
+
+	rt, err := NewRuntime(ctx, RuntimeOptions{
+		AppDataDir:        appDataDir,
+		LibraryRoot:       libraryRoot,
+		Credentials:       credentials.NewMemoryStore(),
+		PlayerFactory:     factory,
+		AllowLoopbackHTTP: true,
+	})
+	if err != nil {
+		t.Fatalf("NewRuntime: %v", err)
+	}
+	poster := &queuedPoster{}
+	desktop := NewApp(rt, poster.post)
+	goroutinesAtStart := runtime.NumGoroutine()
+
+	wavPath := filepath.Join(sourceDir, "Phase Four E2E.wav")
+	writeWAV(t, wavPath)
+	imported, err := rt.Services.Library.ImportSongs(ctx, []string{wavPath}, model.ImportSongsOptions{})
+	if err != nil {
+		t.Fatalf("ImportSongs: %v", err)
+	}
+	if len(imported.Imported) != 1 || len(imported.Failed) != 0 {
+		t.Fatalf("import result: %+v", imported)
+	}
+	song := imported.Imported[0]
+	if song.Title == nil || *song.Title != "Phase Four E2E" {
+		t.Fatalf("imported title: %+v", song.Title)
+	}
+
+	desktop.Store.RefreshLibrary()
+	drainUntil(t, poster, func() bool {
+		for _, item := range desktop.Store.Songs.Peek() {
+			if item.Hash == song.Hash {
+				return true
+			}
+		}
+		return false
+	})
+
+	matches, err := rt.library.SearchLibrary(ctx, "Phase Four")
+	if err != nil {
+		t.Fatalf("SearchSongs: %v", err)
+	}
+	if len(matches) != 1 || matches[0].Hash != song.Hash {
+		t.Fatalf("FTS matches: %+v", matches)
+	}
+
+	if err := rt.Services.Lyrics.Save(ctx, song.Hash, "[00:00.10]hello integration"); err != nil {
+		t.Fatalf("lyrics save: %v", err)
+	}
+	lyricsDoc, err := rt.Services.Lyrics.Lyrics(ctx, song.Hash, nil)
+	if err != nil {
+		t.Fatalf("lyrics load: %v", err)
+	}
+	if lyricsDoc.Timing != model.LyricsTimingLine || lyricsDoc.Source == nil || *lyricsDoc.Source != model.LyricsSourceManual {
+		t.Fatalf("unexpected lyrics document: %+v", lyricsDoc)
+	}
+
+	tester := ui.NewTester(func() { desktop.RootView() }, 1280, 800)
+	frame(t, tester, poster)
+	for _, want := range []string{"OpenKara", "Phase Four E2E", "PLAYLISTS", "LOCAL MUSIC"} {
+		if !tester.HasText(want) {
+			t.Fatalf("root view missing %q; texts: %v", want, tester.Texts())
+		}
+	}
+
+	if err := tester.Click("Settings"); err != nil {
+		t.Fatalf("click Settings: %v", err)
+	}
+	frame(t, tester, poster)
+	if !desktop.Store.SettingsOpen.Peek() {
+		t.Fatal("settings did not open")
+	}
+	if err := tester.Click("Online Sources"); err != nil {
+		t.Fatalf("click Online Sources tab: %v", err)
+	}
+	frame(t, tester, poster)
+	if desktop.Store.SettingsTab.Peek() != uistate.SettingsTabOnlineSources {
+		t.Fatalf("settings tab = %q", desktop.Store.SettingsTab.Peek())
+	}
+	if !tester.HasText("Streaming Sources") {
+		t.Fatalf("online sources page did not render; texts: %v", tester.Texts())
+	}
+	desktop.Store.SettingsOpen.Set(false)
+	frame(t, tester, poster)
+
+	if err := tester.Click("Toggle queue"); err != nil {
+		t.Fatalf("click queue toggle: %v", err)
+	}
+	frame(t, tester, poster)
+	if !desktop.Store.QueueOpen.Peek() || !tester.HasText("Queue") {
+		t.Fatalf("queue panel did not open; open=%v texts=%v", desktop.Store.QueueOpen.Peek(), tester.Texts())
+	}
+
+	desktop.Store.ActiveView.Set(uistate.ViewOnboarding)
+	frame(t, tester, poster)
+	if !tester.HasText("Choose a language") {
+		t.Fatalf("onboarding did not render; texts: %v", tester.Texts())
+	}
+	missingPath := filepath.Join(sourceDir, "missing-library")
+	desktop.Store.LibraryStatus.Set(uistate.LibraryStatus{Ready: true, Registry: model.LibraryRegistrySnapshot{
+		ActiveLibraryUnavailable: &model.ActiveLibraryUnavailable{Path: missingPath, Reason: "not_found"},
+	}})
+	desktop.Store.ActiveView.Set(uistate.ViewMissingLibrary)
+	frame(t, tester, poster)
+	if !tester.HasText("Your library could not be found") || !tester.HasText(missingPath) {
+		t.Fatalf("missing-library recovery did not render; texts: %v", tester.Texts())
+	}
+	desktop.Store.ActiveView.Set(uistate.ViewLibrary)
+	frame(t, tester, poster)
+
+	registryURL := "https://registry.example.com/openkara.json"
+	deepLink := "openkara://add-registry?url=" + url.QueryEscape(registryURL)
+	if !desktop.HandleDeepLink(deepLink) {
+		t.Fatal("deep link was not recognized")
+	}
+	drainUntil(t, poster, func() bool { return desktop.Store.PendingRegistryURL.Peek() == registryURL })
+	frame(t, tester, poster)
+	if !tester.HasText(registryURL) {
+		t.Fatalf("registry confirmation did not render; texts: %v", tester.Texts())
+	}
+
+	if len(players()) != 0 {
+		t.Fatalf("headless players before playback = %d", len(players()))
+	}
+	if _, err := rt.Services.Audio.Load(ctx, song.Hash, 0, true); err != nil {
+		t.Fatalf("audio load: %v", err)
+	}
+	if len(players()) != 1 {
+		t.Fatalf("headless players after load = %d", len(players()))
+	}
+
+	tester.Close()
+	if err := desktop.Close(); err != nil {
+		t.Fatalf("close app: %v", err)
+	}
+	if err := desktop.Close(); err != nil {
+		t.Fatalf("second close: %v", err)
+	}
+
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) && runtime.NumGoroutine() > goroutinesAtStart+1 {
+		time.Sleep(5 * time.Millisecond)
+	}
+	if got := runtime.NumGoroutine(); got > goroutinesAtStart+1 {
+		t.Fatalf("goroutines leaked: before=%d after=%d", goroutinesAtStart, got)
+	}
+}

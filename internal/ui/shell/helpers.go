@@ -284,7 +284,7 @@ func createPlaylistDialog(store *uistate.AppStore, addSongIDs []string) {
 	}})
 }
 
-func importPaths(store *uistate.AppStore, paths []string) {
+func ImportPaths(store *uistate.AppStore, paths []string) {
 	if len(paths) == 0 || store.Services == nil || store.Services.Library == nil {
 		return
 	}

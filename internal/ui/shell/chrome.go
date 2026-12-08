@@ -42,7 +42,7 @@ func promptImport(store *uistate.AppStore) {
 	}
 	paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{Title: "Import karaoke files", Multiple: true})
 	if err == nil && len(paths) > 0 {
-		importPaths(store, paths)
+		ImportPaths(store, paths)
 	}
 }
 
