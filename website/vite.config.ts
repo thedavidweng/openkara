@@ -1,32 +1,6 @@
-import { defineConfig, type Plugin } from "vite-plus";
+import { defineConfig } from "vite-plus";
 import react from "@vitejs/plugin-react";
-import tailwindcss from "@tailwindcss/vite";
 import { fileURLToPath, URL } from "node:url";
-import {
-  PREVIEW_I18N_MODULE_PATTERN,
-  PREVIEW_ROMANIZER_MODULE_PATTERN,
-  UNUSED_PREVIEW_MODULES,
-  previewUnusedModulePattern,
-} from "./src/preview-aliases";
-import {
-  isPreviewCatalogModule,
-  slimPreviewCatalogSource,
-} from "./src/slim-preview-catalog";
-
-function slimPreviewCatalogPlugin(): Plugin {
-  return {
-    name: "slim-preview-catalog",
-    transform(code, id) {
-      if (!isPreviewCatalogModule(id)) {
-        return null;
-      }
-      return {
-        code: slimPreviewCatalogSource(code),
-        map: null,
-      };
-    },
-  };
-}
 
 export default defineConfig({
   root: fileURLToPath(new URL(".", import.meta.url)),
@@ -34,39 +8,10 @@ export default defineConfig({
   // project URL here. openkara.103279.xyz stays registered for Dropbox and
   // does not serve this site.
   base: "/",
-  plugins: [react(), tailwindcss(), slimPreviewCatalogPlugin()],
-  resolve: {
-    alias: [
-      {
-        find: PREVIEW_ROMANIZER_MODULE_PATTERN,
-        replacement: fileURLToPath(
-          new URL("./src/preview-romanizer.ts", import.meta.url),
-        ),
-      },
-      {
-        find: PREVIEW_I18N_MODULE_PATTERN,
-        replacement: fileURLToPath(
-          new URL("./src/preview-i18n.ts", import.meta.url),
-        ),
-      },
-      ...UNUSED_PREVIEW_MODULES.map((modulePath) => ({
-        find: previewUnusedModulePattern(modulePath),
-        replacement: fileURLToPath(
-          new URL("./src/preview-unused.ts", import.meta.url),
-        ),
-      })),
-      {
-        find: "@",
-        replacement: fileURLToPath(new URL("../src", import.meta.url)),
-      },
-    ],
-  },
+  plugins: [react()],
   server: {
     host: "0.0.0.0",
     allowedHosts: ["terminal.local"],
-    fs: {
-      allow: [fileURLToPath(new URL("..", import.meta.url))],
-    },
   },
   build: {
     outDir: "dist",
