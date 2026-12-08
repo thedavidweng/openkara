@@ -35,6 +35,7 @@ type TrackImporter interface {
 
 type Options struct {
 	DataRoot     string
+	ArtworkRoot  string
 	Source       SourceCaller
 	Host         SourceLister
 	Library      TrackImporter
@@ -79,8 +80,12 @@ func New(opts Options) (*Service, error) {
 	if err := os.MkdirAll(opts.DataRoot, 0o755); err != nil {
 		return nil, err
 	}
+	artworkRoot := opts.ArtworkRoot
+	if artworkRoot == "" {
+		artworkRoot = filepath.Join(opts.DataRoot, "artwork")
+	}
 	s := &Service{dataRoot: opts.DataRoot, source: opts.Source, host: opts.Host, library: opts.Library, config: opts.Config, bus: opts.Events, http: opts.HTTP, youtubeFetch: opts.YouTubeFetch, tracks: newTrackCache(20000), matches: map[string]model.PlayableMatchTarget{}, identities: map[string]streamIdentity{}, jobs: map[string]*importJob{}}
-	s.artwork = NewArtworkCache(filepath.Join(opts.DataRoot, "artwork"), 20000, opts.HTTP)
+	s.artwork = NewArtworkCache(artworkRoot, 20000, opts.HTTP)
 	_ = s.loadJSON("playable-matches.json", &s.matches)
 	_ = s.loadJSON("stream-identities.json", &s.identities)
 	return s, nil

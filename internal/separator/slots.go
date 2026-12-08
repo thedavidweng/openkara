@@ -35,7 +35,15 @@ func slotsPath(appDataDir string) string {
 	return filepath.Join(RuntimesRoot(appDataDir), "slots.json")
 }
 func LegacyRuntimePath(appDataDir string) string {
-	return filepath.Join(appDataDir, "runtime", ORTRuntimeFilename())
+	preferred := filepath.Join(appDataDir, "onnxruntime", ORTRuntimeFilename())
+	if _, err := os.Stat(preferred); err == nil {
+		return preferred
+	}
+	previous := filepath.Join(appDataDir, "runtime", ORTRuntimeFilename())
+	if _, err := os.Stat(previous); err == nil {
+		return previous
+	}
+	return preferred
 }
 
 type ActivationFailure struct {

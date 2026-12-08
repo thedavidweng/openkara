@@ -1,6 +1,8 @@
 package uikit
 
 import (
+	"runtime"
+
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
@@ -26,11 +28,14 @@ type SpacingScale struct {
 }
 
 type RadiusScale struct {
-	SM     float32
-	MD     float32
-	LG     float32
-	Pill   float32
-	Circle float32
+	SM          float32
+	MD          float32
+	LG          float32
+	XL          float32
+	Stage       float32
+	SidebarItem float32
+	Pill        float32
+	Circle      float32
 }
 
 type StemTheme struct {
@@ -42,6 +47,7 @@ type StemTheme struct {
 
 type KaraokeTheme struct {
 	Active   style.Color
+	Past     style.Color
 	Swept    style.Color
 	Upcoming style.Color
 }
@@ -51,6 +57,9 @@ type Theme struct {
 
 	Background       style.Color
 	Surface          style.Color
+	SurfaceMuted     style.Color
+	Sidebar          style.Color
+	Toolbar          style.Color
 	SurfaceRaised    style.Color
 	SurfaceOverlay   style.Color
 	SurfaceSunken    style.Color
@@ -58,19 +67,32 @@ type Theme struct {
 	Ambience         style.Color
 	Backdrop         style.Color
 	Text             style.Color
+	TextDim          style.Color
+	TextDimmer       style.Color
 	TextMuted        style.Color
 	TextSubtle       style.Color
+	ControlPrimary   style.Color
+	ControlPrimaryFg style.Color
 	TextOnAccent     style.Color
 	Accent           style.Color
 	AccentHover      style.Color
 	AccentPressed    style.Color
 	AccentSoft       style.Color
+	OnAccent         style.Color
 	Secondary        style.Color
 	SecondaryHover   style.Color
 	SecondaryPressed style.Color
 	Border           style.Color
+	BorderLight      style.Color
 	BorderStrong     style.Color
+	Hover            style.Color
+	Active           style.Color
+	GhostHover       style.Color
+	SelectedBg       style.Color
+	SelectedBorder   style.Color
 	FocusRing        style.Color
+	Destructive      style.Color
+	DestructiveFg    style.Color
 	Danger           style.Color
 	DangerHover      style.Color
 	DangerPressed    style.Color
@@ -81,122 +103,154 @@ type Theme struct {
 	SuccessSoft      style.Color
 	Info             style.Color
 	InfoSoft         style.Color
+	LyricsActive     style.Color
+	LyricsPast       style.Color
+	LyricsFuture     style.Color
 
 	Karaoke KaraokeTheme
 	Stem    StemTheme
 
-	Type     TypeScale
-	Spacing  SpacingScale
-	Radius   RadiusScale
-	Shadow   style.BoxShadow
-	ShadowSM style.BoxShadow
+	Type          TypeScale
+	Spacing       SpacingScale
+	Radius        RadiusScale
+	PanelBlur     float32
+	ToolbarHeight float32
+	SidebarWidth  float32
+	Shadow        style.BoxShadow
+	ShadowSM      style.BoxShadow
 }
 
 func DarkTheme() Theme {
+	if runtime.GOOS == "darwin" {
+		return DarkMacTheme()
+	}
+	return DarkDesktopTheme()
+}
+
+func DarkMacTheme() Theme {
+	return darkTheme(darkValues{
+		surface: "#161618", surfaceMuted: "#1a1a1d", sidebar: "#1d1d20", toolbar: "#202024",
+		border: "#2f2f34", borderLight: "#3d3d43", hover: "#2b2b30", active: "#36363d",
+		text: "#e6e6eb", textDim: "#a0a0a7", controlPrimary: "#f5f5f7", controlPrimaryFg: "#18181b",
+	}, 8, 10)
+}
+
+func DarkDesktopTheme() Theme {
+	return darkTheme(darkValues{
+		surface: "#151618", surfaceMuted: "#1a1c20", sidebar: "#1b1d20", toolbar: "#181a1d",
+		border: "#2f3339", borderLight: "#3c4148", hover: "#23272d", active: "#2b3037",
+		text: "#d9dde3", textDim: "#9ea6b0", controlPrimary: "#eef2f7", controlPrimaryFg: "#17191d",
+	}, 12, 6)
+}
+
+type darkValues struct {
+	surface, surfaceMuted, sidebar, toolbar         string
+	border, borderLight, hover, active              string
+	text, textDim, controlPrimary, controlPrimaryFg string
+}
+
+func darkTheme(v darkValues, panelBlur, sidebarRadius float32) Theme {
+	surface := style.Hex(v.surface)
+	surfaceMuted := style.Hex(v.surfaceMuted)
+	sidebar := style.Hex(v.sidebar)
+	toolbar := style.Hex(v.toolbar)
+	border := style.Hex(v.border)
+	borderLight := style.Hex(v.borderLight)
+	hover := style.Hex(v.hover)
+	active := style.Hex(v.active)
+	text := style.Hex(v.text)
+	textDim := style.Hex(v.textDim)
+	textDimmer := style.Hex("#a1a9b3")
+	controlPrimary := style.Hex(v.controlPrimary)
+	controlPrimaryFg := style.Hex(v.controlPrimaryFg)
+	accent := style.Hex("#3397ff")
+	accentHover := style.Hex("#4aa3ff")
+	onAccent := style.Hex("#151618")
+	destructive := style.Hex("#ff3b30")
+	destructiveFg := style.Hex("#f5f5f7")
+	success := style.Hex("#32d74b")
+	warning := style.Hex("#ffb340")
+	lyricsActive := style.Hex("#ffffff")
+	lyricsPast := style.RGBA(255, 255, 255, 0.45)
+	lyricsFuture := style.RGBA(255, 255, 255, 0.50)
+
 	return Theme{
-		Name:             "openkara-dark",
-		Background:       style.Hex("#090B12"),
-		Surface:          style.Hex("#10141F"),
-		SurfaceRaised:    style.Hex("#171D2B"),
-		SurfaceOverlay:   style.Hex("#202839"),
-		SurfaceSunken:    style.Hex("#070910"),
-		Glass:            style.RGBA(23, 29, 43, 0.78),
-		Ambience:         style.Hex("#243252"),
-		Backdrop:         style.RGBA(0, 0, 0, 0.58),
-		Text:             style.Hex("#F4F7FB"),
-		TextMuted:        style.Hex("#A8B3C5"),
-		TextSubtle:       style.Hex("#728096"),
-		TextOnAccent:     style.Hex("#FFFFFF"),
-		Accent:           style.Hex("#7C5CFF"),
-		AccentHover:      style.Hex("#8D71FF"),
-		AccentPressed:    style.Hex("#6547E8"),
-		AccentSoft:       style.RGBA(124, 92, 255, 0.16),
-		Secondary:        style.RGBA(255, 255, 255, 0.08),
-		SecondaryHover:   style.RGBA(255, 255, 255, 0.13),
-		SecondaryPressed: style.RGBA(255, 255, 255, 0.17),
-		Border:           style.RGBA(255, 255, 255, 0.10),
-		BorderStrong:     style.RGBA(255, 255, 255, 0.20),
-		FocusRing:        style.RGBA(124, 92, 255, 0.55),
-		Danger:           style.Hex("#F05265"),
-		DangerHover:      style.Hex("#FF6A7C"),
-		DangerPressed:    style.Hex("#D93D52"),
-		DangerSoft:       style.RGBA(240, 82, 101, 0.16),
-		Warning:          style.Hex("#F6B44B"),
-		WarningSoft:      style.RGBA(246, 180, 75, 0.16),
-		Success:          style.Hex("#35C989"),
-		SuccessSoft:      style.RGBA(53, 201, 137, 0.16),
-		Info:             style.Hex("#57A7FF"),
-		InfoSoft:         style.RGBA(87, 167, 255, 0.16),
-		Karaoke: KaraokeTheme{
-			Active:   style.Hex("#FFFFFF"),
-			Swept:    style.Hex("#8D71FF"),
-			Upcoming: style.Hex("#69758D"),
-		},
+		Name: "openkara-dark", Background: sidebar, Surface: surface, SurfaceMuted: surfaceMuted,
+		Sidebar: sidebar, Toolbar: toolbar, SurfaceRaised: surfaceMuted, SurfaceOverlay: sidebar,
+		SurfaceSunken: surface, Glass: style.RGBA(255, 255, 255, 0.09), Ambience: surfaceMuted,
+		Backdrop: style.RGBA(0, 0, 0, 0.5), Text: text, TextDim: textDim, TextDimmer: textDimmer,
+		TextMuted: textDim, TextSubtle: textDimmer, ControlPrimary: controlPrimary,
+		ControlPrimaryFg: controlPrimaryFg, TextOnAccent: onAccent, Accent: accent,
+		AccentHover: accentHover, AccentPressed: accentHover, AccentSoft: accent.Alpha(0.18), OnAccent: onAccent,
+		Secondary: hover, SecondaryHover: active, SecondaryPressed: active, Border: border,
+		BorderLight: borderLight, BorderStrong: borderLight, Hover: hover, Active: active,
+		GhostHover: style.RGBA(255, 255, 255, 0.06), SelectedBg: style.RGBA(255, 255, 255, 0.10),
+		SelectedBorder: style.RGBA(255, 255, 255, 0.16), FocusRing: style.RGBA(0, 122, 255, 0.55),
+		Destructive: destructive, DestructiveFg: destructiveFg, Danger: destructive,
+		DangerHover: destructive, DangerPressed: destructive, DangerSoft: destructive.Alpha(0.16),
+		Warning: warning, WarningSoft: warning.Alpha(0.16), Success: success, SuccessSoft: success.Alpha(0.16),
+		Info: accent, InfoSoft: accent.Alpha(0.16), LyricsActive: lyricsActive, LyricsPast: lyricsPast, LyricsFuture: lyricsFuture,
+		Karaoke: KaraokeTheme{Active: lyricsActive, Past: lyricsPast, Swept: lyricsActive, Upcoming: lyricsFuture},
 		Stem: StemTheme{
-			Vocals:      style.Hex("#FF6B9D"),
-			Drums:       style.Hex("#FFB35C"),
-			Bass:        style.Hex("#58D68D"),
-			Instruments: style.Hex("#58A6FF"),
+			Vocals: style.Hex("#ff6b9d"), Drums: style.Hex("#ffb35c"), Bass: style.Hex("#58d68d"), Instruments: style.Hex("#58a6ff"),
 		},
-		Type:     typeScale(),
-		Spacing:  spacingScale(),
-		Radius:   radiusScale(),
-		Shadow:   style.BoxShadow{Y: 14, Blur: 44, Color: style.RGBA(0, 0, 0, 0.42)},
-		ShadowSM: style.BoxShadow{Y: 4, Blur: 16, Color: style.RGBA(0, 0, 0, 0.30)},
+		Type: typeScale(), Spacing: spacingScale(), Radius: radiusScale(sidebarRadius), PanelBlur: panelBlur,
+		ToolbarHeight: 48.75, SidebarWidth: 260,
+		Shadow:   style.BoxShadow{Y: 16, Blur: 48, Color: style.RGBA(0, 0, 0, 0.60)},
+		ShadowSM: style.BoxShadow{Y: 8, Blur: 24, Color: style.RGBA(0, 0, 0, 0.50)},
 	}
 }
 
 func LightTheme() Theme {
+	surface := style.Hex("#ffffff")
+	surfaceMuted := style.Hex("#f8f8fa")
+	sidebar := style.Hex("#f6f7f9")
+	toolbar := style.Hex("#fbfbfd")
+	border := style.Hex("#dedfe5")
+	borderLight := style.Hex("#d0d2da")
+	hover := style.Hex("#eceef2")
+	active := style.Hex("#e2e5eb")
+	text := style.Hex("#1d1d1f")
+	textDim := style.Hex("#5f636b")
+	controlPrimary := style.Hex("#1d1d1f")
+	controlPrimaryFg := style.Hex("#ffffff")
+	accent := style.Hex("#0066cc")
+	accentHover := style.Hex("#005bb8")
+	onAccent := style.Hex("#ffffff")
+	destructive := style.Hex("#d70015")
+	success := style.Hex("#1a7f37")
+	warning := style.Hex("#9a5b00")
+	lyricsActive := style.Hex("#16171a")
+	lyricsPast := style.RGBA(29, 29, 31, 0.42)
+	lyricsFuture := style.RGBA(29, 29, 31, 0.48)
+	panelBlur, sidebarRadius := float32(12), float32(6)
+	if runtime.GOOS == "darwin" {
+		panelBlur, sidebarRadius = 8, 10
+	}
+
 	return Theme{
-		Name:             "openkara-light",
-		Background:       style.Hex("#F4F6FA"),
-		Surface:          style.Hex("#FFFFFF"),
-		SurfaceRaised:    style.Hex("#FFFFFF"),
-		SurfaceOverlay:   style.Hex("#F9FAFD"),
-		SurfaceSunken:    style.Hex("#E9EDF4"),
-		Glass:            style.RGBA(255, 255, 255, 0.82),
-		Ambience:         style.Hex("#DCE5F8"),
-		Backdrop:         style.RGBA(28, 35, 52, 0.36),
-		Text:             style.Hex("#151B29"),
-		TextMuted:        style.Hex("#536176"),
-		TextSubtle:       style.Hex("#7C899D"),
-		TextOnAccent:     style.Hex("#FFFFFF"),
-		Accent:           style.Hex("#684BEF"),
-		AccentHover:      style.Hex("#785DFF"),
-		AccentPressed:    style.Hex("#563BD7"),
-		AccentSoft:       style.RGBA(104, 75, 239, 0.12),
-		Secondary:        style.RGBA(21, 27, 41, 0.06),
-		SecondaryHover:   style.RGBA(21, 27, 41, 0.10),
-		SecondaryPressed: style.RGBA(21, 27, 41, 0.14),
-		Border:           style.RGBA(21, 27, 41, 0.12),
-		BorderStrong:     style.RGBA(21, 27, 41, 0.22),
-		FocusRing:        style.RGBA(104, 75, 239, 0.45),
-		Danger:           style.Hex("#D93650"),
-		DangerHover:      style.Hex("#E84D64"),
-		DangerPressed:    style.Hex("#BD2941"),
-		DangerSoft:       style.RGBA(217, 54, 80, 0.12),
-		Warning:          style.Hex("#A96800"),
-		WarningSoft:      style.RGBA(233, 157, 34, 0.18),
-		Success:          style.Hex("#128057"),
-		SuccessSoft:      style.RGBA(30, 164, 108, 0.14),
-		Info:             style.Hex("#1769C8"),
-		InfoSoft:         style.RGBA(43, 128, 224, 0.13),
-		Karaoke: KaraokeTheme{
-			Active:   style.Hex("#151B29"),
-			Swept:    style.Hex("#684BEF"),
-			Upcoming: style.Hex("#8D99AD"),
-		},
+		Name: "openkara-light", Background: sidebar, Surface: surface, SurfaceMuted: surfaceMuted,
+		Sidebar: sidebar, Toolbar: toolbar, SurfaceRaised: surfaceMuted, SurfaceOverlay: sidebar,
+		SurfaceSunken: surface, Glass: style.RGBA(255, 255, 255, 0.86), Ambience: surfaceMuted,
+		Backdrop: style.RGBA(255, 255, 255, 0.76), Text: text, TextDim: textDim, TextDimmer: textDim,
+		TextMuted: textDim, TextSubtle: textDim, ControlPrimary: controlPrimary,
+		ControlPrimaryFg: controlPrimaryFg, TextOnAccent: onAccent, Accent: accent,
+		AccentHover: accentHover, AccentPressed: accentHover, AccentSoft: accent.Alpha(0.12), OnAccent: onAccent,
+		Secondary: hover, SecondaryHover: active, SecondaryPressed: active, Border: border,
+		BorderLight: borderLight, BorderStrong: borderLight, Hover: hover, Active: active,
+		GhostHover: style.RGBA(0, 0, 0, 0.055), SelectedBg: style.Hex("#efefef"), SelectedBorder: style.Hex("#c3c4c9"),
+		FocusRing: style.RGBA(0, 122, 255, 0.5), Destructive: destructive, DestructiveFg: style.Hex("#ffffff"),
+		Danger: destructive, DangerHover: destructive, DangerPressed: destructive, DangerSoft: destructive.Alpha(0.12),
+		Warning: warning, WarningSoft: warning.Alpha(0.14), Success: success, SuccessSoft: success.Alpha(0.14),
+		Info: accent, InfoSoft: accent.Alpha(0.12), LyricsActive: lyricsActive, LyricsPast: lyricsPast, LyricsFuture: lyricsFuture,
+		Karaoke: KaraokeTheme{Active: lyricsActive, Past: lyricsPast, Swept: lyricsActive, Upcoming: lyricsFuture},
 		Stem: StemTheme{
-			Vocals:      style.Hex("#D93678"),
-			Drums:       style.Hex("#C36A08"),
-			Bass:        style.Hex("#168456"),
-			Instruments: style.Hex("#1769C8"),
+			Vocals: style.Hex("#d93678"), Drums: style.Hex("#c36a08"), Bass: style.Hex("#168456"), Instruments: style.Hex("#1769c8"),
 		},
-		Type:     typeScale(),
-		Spacing:  spacingScale(),
-		Radius:   radiusScale(),
-		Shadow:   style.BoxShadow{Y: 14, Blur: 42, Color: style.RGBA(35, 45, 70, 0.20)},
-		ShadowSM: style.BoxShadow{Y: 3, Blur: 14, Color: style.RGBA(35, 45, 70, 0.14)},
+		Type: typeScale(), Spacing: spacingScale(), Radius: radiusScale(sidebarRadius), PanelBlur: panelBlur,
+		ToolbarHeight: 48.75, SidebarWidth: 260,
+		Shadow:   style.BoxShadow{Y: 16, Blur: 48, Color: style.RGBA(0, 0, 0, 0.20)},
+		ShadowSM: style.BoxShadow{Y: 8, Blur: 24, Color: style.RGBA(0, 0, 0, 0.15)},
 	}
 }
 
@@ -223,12 +277,12 @@ func (t Theme) MyGo() *ui.Theme {
 	base.Accent = t.Accent
 	base.AccentHover = t.AccentHover
 	base.AccentPressed = t.AccentPressed
-	base.AccentText = t.TextOnAccent
+	base.AccentText = t.OnAccent
 	base.Danger = t.Danger
 	base.Warning = t.Warning
 	base.Success = t.Success
 	base.Focus = t.FocusRing
-	base.Selection = t.AccentSoft
+	base.Selection = t.SelectedBg
 	base.Inverse = t.SurfaceOverlay
 	base.InverseText = t.Text
 	base.Radius = t.Radius.MD
@@ -238,13 +292,13 @@ func (t Theme) MyGo() *ui.Theme {
 }
 
 func typeScale() TypeScale {
-	return TypeScale{Caption: 11, Small: 12, Body: 14, BodyLarge: 16, Title: 20, Headline: 28, Display: 40}
+	return TypeScale{Caption: 10, Small: 12, Body: 13, BodyLarge: 14, Title: 14, Headline: 16, Display: 28}
 }
 
 func spacingScale() SpacingScale {
-	return SpacingScale{XXS: 2, XS: 4, SM: 8, MD: 12, LG: 16, XL: 24, XXL: 32}
+	return SpacingScale{XXS: 1.625, XS: 3.25, SM: 6.5, MD: 9.75, LG: 13, XL: 19.5, XXL: 26}
 }
 
-func radiusScale() RadiusScale {
-	return RadiusScale{SM: 6, MD: 10, LG: 16, Pill: 999, Circle: 9999}
+func radiusScale(sidebarItem float32) RadiusScale {
+	return RadiusScale{SM: 4.875, MD: 6.5, LG: 10, XL: 12, Stage: 12, SidebarItem: sidebarItem, Pill: 9999, Circle: 9999}
 }

@@ -115,7 +115,7 @@ func NewService(appDataDir string, configManager *config.Manager, bus *events.Bu
 	}
 	currentConfig := configManager.Config()
 	limit := currentConfig.EffectiveRemoteCacheBytesLimit()
-	service.cache = NewMediaCache(filepath.Join(appDataDir, "remote-cache"), control, limit)
+	service.cache = NewMediaCache(filepath.Join(appDataDir, config.RemoteCacheDirName), control, limit)
 	service.executor = NewDurableExecutor(control, bus)
 	if err := service.cache.Reconcile(context.Background()); err != nil {
 		_ = control.Close()

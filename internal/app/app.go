@@ -43,7 +43,8 @@ func NewApp(runtime *Runtime, postMain func(func())) *App {
 		postMain = func(fn func()) { fn() }
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	store := uistate.NewAppStore(runtime.Services, postMain)
+	store := uistate.NewAppStore(runtime.Services, postMain, mygo.Theme.IsDark)
+	store.HydrateStartup()
 	app := &App{
 		Runtime: runtime,
 		Store:   store,

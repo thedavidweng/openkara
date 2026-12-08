@@ -13,6 +13,7 @@ const (
 	ButtonPrimary   ButtonVariant = "primary"
 	ButtonSecondary ButtonVariant = "secondary"
 	ButtonGhost     ButtonVariant = "ghost"
+	ButtonAccent    ButtonVariant = "accent"
 	ButtonDanger    ButtonVariant = "danger"
 	ButtonIcon      ButtonVariant = "icon"
 )
@@ -82,44 +83,51 @@ func Button[V ui.StringValue](theme Theme, label V, options ...ButtonOptions) ui
 }
 
 func buttonStyle(theme Theme, variant ButtonVariant, size ButtonSize) style.Attr {
-	padY, padX, height, fontSize := float32(5), float32(12), float32(30), theme.Type.Small
+	padY, padX, height, fontSize := theme.Spacing.XS, theme.Spacing.SM+1.625, float32(26), theme.Type.Small
 	switch size {
 	case ButtonSmall:
-		padY, padX, height, fontSize = 4, 10, 26, theme.Type.Small
+		padY, padX, height, fontSize = theme.Spacing.XS, theme.Spacing.SM, 24, theme.Type.Caption+1
 	case ButtonLarge:
-		padY, padX, height, fontSize = 8, 18, 42, theme.Type.BodyLarge
+		padY, padX, height, fontSize = theme.Spacing.SM, theme.Spacing.LG, 36, theme.Type.Body
 	}
 	attrs := []style.Attr{
-		style.MinHeight(height), style.Padding(padY, padX), style.Gap(6), style.Radius(theme.Radius.MD),
+		style.MinHeight(height), style.Padding(padY, padX), style.Gap(theme.Spacing.SM), style.Radius(theme.Radius.SM),
 		style.FontSize(fontSize), style.FontWeight(style.Medium), style.BorderWidth(1), style.BorderColor(style.Transparent),
 	}
 	switch variant {
 	case ButtonPrimary:
 		attrs = append(attrs,
-			style.Background(theme.Accent), style.TextColor(theme.TextOnAccent),
-			style.Hover(style.Background(theme.AccentHover)), style.Pressed(style.Background(theme.AccentPressed)),
+			style.Background(theme.ControlPrimary), style.TextColor(theme.ControlPrimaryFg),
+			style.Hover(style.Background(theme.ControlPrimary.Mix(style.Hex("#ffffff"), 0.12))),
+			style.Pressed(style.Background(theme.ControlPrimary.Mix(style.Hex("#ffffff"), 0.20))),
 		)
 	case ButtonSecondary:
 		attrs = append(attrs,
-			style.Background(theme.Secondary), style.TextColor(theme.Text), style.BorderColor(theme.Border),
-			style.Hover(style.Background(theme.SecondaryHover)), style.Pressed(style.Background(theme.SecondaryPressed)),
+			style.Background(theme.Hover), style.TextColor(theme.ControlPrimary), style.BorderColor(theme.BorderLight),
+			style.Hover(style.Background(theme.Active)), style.Pressed(style.Background(theme.Active)),
 		)
 	case ButtonGhost:
 		attrs = append(attrs,
-			style.Background(style.Transparent), style.TextColor(theme.Accent),
-			style.Hover(style.Background(theme.AccentSoft)), style.Pressed(style.Background(theme.AccentSoft)),
+			style.Background(style.Transparent), style.TextColor(theme.TextDim),
+			style.Hover(style.Background(theme.GhostHover), style.TextColor(theme.Text)),
+			style.Pressed(style.Background(theme.GhostHover), style.TextColor(theme.Text)),
+		)
+	case ButtonAccent:
+		attrs = append(attrs,
+			style.Background(theme.Accent), style.TextColor(theme.OnAccent),
+			style.Hover(style.Background(theme.AccentHover)), style.Pressed(style.Background(theme.AccentHover)),
 		)
 	case ButtonDanger:
 		attrs = append(attrs,
-			style.Background(theme.Danger), style.TextColor(theme.TextOnAccent),
+			style.Background(theme.Destructive), style.TextColor(theme.DestructiveFg),
 			style.Hover(style.Background(theme.DangerHover)), style.Pressed(style.Background(theme.DangerPressed)),
 		)
 	case ButtonIcon:
 		attrs = append(attrs,
 			style.Width(height), style.Padding(0), style.Justify(style.Center),
-			style.Background(style.Transparent), style.TextColor(theme.TextMuted),
-			style.Hover(style.Background(theme.SecondaryHover), style.TextColor(theme.Text)),
-			style.Pressed(style.Background(theme.SecondaryPressed)),
+			style.Background(style.Transparent), style.TextColor(theme.TextDim),
+			style.Hover(style.Background(theme.GhostHover), style.TextColor(theme.Text)),
+			style.Pressed(style.Background(theme.GhostHover), style.TextColor(theme.Text)),
 		)
 	}
 	return style.Of(attrs...)
@@ -127,12 +135,16 @@ func buttonStyle(theme Theme, variant ButtonVariant, size ButtonSize) style.Attr
 
 func buttonTextColor(theme Theme, variant ButtonVariant) style.Color {
 	switch variant {
-	case ButtonPrimary, ButtonDanger:
-		return theme.TextOnAccent
-	case ButtonGhost:
-		return theme.Accent
-	case ButtonIcon:
-		return theme.TextMuted
+	case ButtonPrimary:
+		return theme.ControlPrimaryFg
+	case ButtonAccent:
+		return theme.OnAccent
+	case ButtonDanger:
+		return theme.DestructiveFg
+	case ButtonGhost, ButtonIcon:
+		return theme.TextDim
+	case ButtonSecondary:
+		return theme.ControlPrimary
 	default:
 		return theme.Text
 	}

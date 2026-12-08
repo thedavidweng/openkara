@@ -525,7 +525,7 @@ func drawTimedLyrics(p *ui.Painter, r ui.Rect, doc *model.LyricsDocument, positi
 		inactiveColor = inactiveColor.Alpha(0.20)
 	}
 	activeColor := style.Hex("#FFFFFF")
-	sweptColor := style.Hex("#8D71FF")
+	sweptColor := style.RGBA(255, 255, 255, 0.45)
 	lineHeight := fontSize * 1.45
 	centerY := r.Y + r.H*0.48
 
@@ -610,7 +610,7 @@ func drawPlainLyrics(p *ui.Painter, r ui.Rect, doc *model.LyricsDocument, page m
 			color = style.Hex("#FFFFFF")
 			weight = style.Bold
 		} else if index < activeIndex {
-			color = style.Hex("#8D71FF").Alpha(0.72)
+			color = style.RGBA(255, 255, 255, 0.45)
 		}
 		layout := p.ShapeText(lines[index].Text, style.Of(style.FontSize(fontSize), style.FontWeight(weight)), r.W-96)
 		x := r.X + (r.W-layout.Width)/2

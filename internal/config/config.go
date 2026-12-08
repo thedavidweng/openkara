@@ -16,7 +16,17 @@ import (
 )
 
 const ConfigFilename = "config.json"
+const TauriBundleIdentifier = "com.openkara.desktop"
 const DefaultRemoteCacheBytesLimit uint64 = 2 * 1024 * 1024 * 1024
+
+const (
+	StreamingSourcesDirName = "streaming-sources"
+	ModelsDirName           = "models"
+	OnnxRuntimeDirName      = "onnxruntime"
+	RemoteCacheDirName      = "remote-cache"
+	SourceArtworkDirName    = "source-artwork"
+	AirPlayDirName          = "airplay"
+)
 
 type LibrarySortMode string
 
@@ -374,11 +384,40 @@ func sha256Sum(b []byte) [32]byte {
 }
 
 func AppDataDir() (string, error) {
-	base, err := os.UserConfigDir()
+	if runtime.GOOS != "linux" {
+		base, err := os.UserConfigDir()
+		if err != nil {
+			return "", err
+		}
+		return filepath.Join(base, TauriBundleIdentifier), nil
+	}
+	home, err := os.UserHomeDir()
 	if err != nil {
 		return "", err
 	}
-	return filepath.Join(base, "OpenKara"), nil
+	return linuxAppDataDir(home, os.Getenv), nil
+}
+
+func linuxAppDataDir(home string, getenv func(string) string) string {
+	dataHome := xdgBase(getenv("XDG_DATA_HOME"), home, ".local", "share")
+	canonical := filepath.Join(dataHome, TauriBundleIdentifier)
+	if _, err := os.Stat(filepath.Join(canonical, ConfigFilename)); err == nil {
+		return canonical
+	}
+	configHome := xdgBase(getenv("XDG_CONFIG_HOME"), home, ".config")
+	compatible := filepath.Join(configHome, TauriBundleIdentifier)
+	if _, err := os.Stat(filepath.Join(compatible, ConfigFilename)); err == nil {
+		return compatible
+	}
+	return canonical
+}
+
+func xdgBase(value, home string, fallback ...string) string {
+	if value != "" && filepath.IsAbs(value) {
+		return value
+	}
+	parts := append([]string{home}, fallback...)
+	return filepath.Join(parts...)
 }
 
 func CacheDir() (string, error) {
