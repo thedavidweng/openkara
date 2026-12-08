@@ -3,6 +3,8 @@ package shell
 import (
 	"context"
 	"fmt"
+	"os"
+	"os/exec"
 	"runtime"
 	"slices"
 	"strings"
@@ -16,6 +18,20 @@ import (
 )
 
 const seekStepMS uint64 = 5000
+
+func tr(store *uistate.AppStore, key string, vars ...map[string]any) string {
+	if store != nil && store.Services != nil && store.Services.I18n != nil {
+		return store.Services.I18n.T(key, vars...)
+	}
+	return key
+}
+
+func trOr(store *uistate.AppStore, key, fallback string, vars ...map[string]any) string {
+	if value := tr(store, key, vars...); value != key {
+		return value
+	}
+	return fallback
+}
 
 func displayTitle(song model.Song) string {
 	if song.Title != nil && strings.TrimSpace(*song.Title) != "" {
@@ -359,6 +375,31 @@ func primaryShortcutDisplay(key string) string {
 		return "⌘" + key
 	}
 	return "Ctrl+" + key
+}
+
+func revealFolderPath(path string) error {
+	if path == "" {
+		return os.ErrNotExist
+	}
+	var cmd *exec.Cmd
+	switch runtime.GOOS {
+	case "darwin":
+		cmd = exec.Command("open", path)
+	case "windows":
+		cmd = exec.Command("explorer", path)
+	default:
+		cmd = exec.Command("xdg-open", path)
+	}
+	return cmd.Start()
+}
+
+func attachContextMenu(el ui.Element, build func(*ui.Menu)) ui.Element {
+	if runtime.GOOS == "darwin" {
+		// shortcut: beta.6's system popup path is unreliable on macOS in the
+		// live app; use the in-window menu there until MyGo's popup is fixed.
+		return el.PopoverMenu(build)
+	}
+	return el.ContextMenu(build)
 }
 
 func alphabetBucket(s string) string {

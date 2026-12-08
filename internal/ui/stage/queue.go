@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"math/rand"
+	"runtime"
 	"strings"
 
 	"github.com/egoist/mygo/style"
@@ -412,12 +413,40 @@ func setRotationMode(store *uistate.AppStore, mode model.RotationMode) {
 	})
 }
 
+func queueMenuText(store *uistate.AppStore, key, fallback string) string {
+	if store != nil && store.Services != nil && store.Services.I18n != nil {
+		if value := store.Services.I18n.T(key); value != key {
+			return value
+		}
+	}
+	return fallback
+}
+
+func attachQueueContextMenu(row ui.Element, build func(*ui.Menu)) {
+	if runtime.GOOS == "darwin" {
+		row.PopoverMenu(build)
+		return
+	}
+	row.ContextMenu(build)
+}
+
+func playQueueItemNow(store *uistate.AppStore, item model.QueueItem) {
+	store.PlaySong(item.SongID)
+}
+
 func queueRow(store *uistate.AppStore, theme uikit.Theme, item model.QueueItem, index, count int) {
 	row := ui.Row().Style(
 		style.Width(style.Fill), style.Align(style.Center), style.Gap(4.875), style.Padding(4.875, 9.75),
 		style.Radius(theme.Radius.MD), style.Background(style.Transparent), style.BorderWidth(1), style.BorderColor(style.Transparent),
 		style.Hover(style.Background(theme.Hover.Alpha(0.76))),
 	).Label("Queue item " + stringOr(item.Title, item.SongID)).Group()
+	attachQueueContextMenu(row, func(m *ui.Menu) {
+		m.Item(queueMenuText(store, "queue.playNow", "Play Now")).OnClick(func() { playQueueItemNow(store, item) })
+		m.Item(queueMenuText(store, "queue.assignSinger", "Assign Singer…")).OnClick(func() {
+			store.ShowDialog(uistate.ActiveDialogState{Kind: uistate.DialogSingerPicker, SingerPicker: &uistate.SingerPickerDialog{QueueEntryID: item.ID, Singer: item.Singer}})
+		})
+		m.Item(queueMenuText(store, "queue.removeFromQueue", "Remove from Queue")).Danger().OnClick(func() { removeQueueItem(store, item.ID) })
+	})
 	row.Children(func() {
 		grip := ui.Button("").Label("Reorder queue item").Style(
 			style.Width(20), style.Height(24), style.Padding(0), style.Justify(style.Center), style.Align(style.Center),

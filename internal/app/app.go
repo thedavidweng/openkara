@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/url"
 	"os"
+	"runtime"
 	"strings"
 	"sync"
 
@@ -33,7 +34,6 @@ type App struct {
 	cancel    context.CancelFunc
 	closeOnce sync.Once
 
-	tray             *mygo.Tray
 	unbindDrop       func()
 	stopDisplayWatch func()
 }
@@ -70,9 +70,11 @@ func (a *App) AttachWindow(win *mygo.Window) {
 	if a.Monitor != nil {
 		a.Monitor.SetMainWindow(win)
 	}
-	win.SetMenu(shell.BuildAppMenu(a.Store, win))
-	if tray, err := shell.SetupTray(a.Store, win); err == nil {
-		a.tray = tray
+	menu := shell.BuildAppMenu(a.Store, win)
+	if runtime.GOOS == "darwin" {
+		mygo.App.SetMenu(menu)
+	} else {
+		win.SetMenu(menu)
 	}
 	a.unbindDrop = shell.BindFileDrop(win, a.Store)
 	a.stopDisplayWatch = a.Monitor.StartDisplayWatch()
@@ -87,6 +89,16 @@ func (a *App) AttachWindow(win *mygo.Window) {
 func (a *App) RootView() ui.Element {
 	store := a.Store
 	theme := uikit.ThemeForMode(store.DarkMode.Peek())
+	if runtime.GOOS == "darwin" {
+		ui.Current().SetMenuPresentation(ui.PopoverMenus)
+	}
+	ui.Watch(func() bool { return store.DarkMode.Get() }, func(dark, _ bool) {
+		if dark {
+			ui.Current().SetTheme(ui.DarkTheme())
+		} else {
+			ui.Current().SetTheme(ui.LightTheme())
+		}
+	})
 	uikit.ToastHost(theme)
 
 	root := ui.Box().Style(style.Width(style.Fill), style.Height(style.Fill), style.Position(style.Relative), style.Background(theme.Background))
@@ -110,17 +122,8 @@ func (a *App) RootView() ui.Element {
 					a.workspace()
 				}
 			})
-			ui.Show(func() bool {
-				view := store.ActiveView.Get()
-				return view != uistate.ViewOnboarding && view != uistate.ViewMissingLibrary
-			}, func() {
-				stage.PlaybackBar(store)
-			})
 		})
 
-		settings.SettingsOverlay(store).Style(
-			style.Position(style.Absolute), style.Left(0), style.Top(0), style.Right(0), style.Bottom(0),
-		)
 		settings.DialogHost(store)
 		windows.YoutubeLinkModal(store)
 	})
@@ -180,23 +183,39 @@ func registryDeepLinkTarget(raw string) string {
 
 func (a *App) workspace() ui.Element {
 	store := a.Store
-	row := ui.Row().Style(style.Width(style.Fill), style.Grow(1), style.MinHeight(0.01))
+	theme := uikit.ThemeForMode(store.DarkMode.Peek())
+	row := ui.Row().Style(style.Width(style.Fill), style.Grow(1), style.MinHeight(0.01), style.Background(theme.Sidebar))
 	row.Children(func() {
 		shell.Sidebar(store)
-		center := ui.Box().Style(style.Grow(1), style.MinWidth(0.01), style.Height(style.Fill))
-		center.Children(func() {
-			ui.Dynamic(func() {
-				switch store.ActiveView.Get() {
-				case uistate.ViewStreaming:
-					windows.StreamingBrowser(store, a.SignIn)
-				case uistate.ViewGlobalSearch:
-					windows.GlobalSearchView(store)
-				default:
-					stage.PlaybackStage(store, func() ui.Element { return windows.YoutubeStageView(store) })
-				}
+		main := ui.Column().Style(style.Grow(1), style.MinWidth(0.01), style.MinHeight(0.01), style.Height(style.Fill), style.Background(theme.Sidebar))
+		main.Label("Main content")
+		main.Children(func() {
+			pocket := ui.Row().Style(
+				style.Grow(1), style.MinHeight(0.01), style.Width(style.Fill), style.Position(style.Relative),
+				style.Radius(12), style.Overflow(style.Clip), style.Background(theme.Surface),
+			)
+			pocket.Label("Content pocket")
+			pocket.Children(func() {
+				center := ui.Box().Style(style.Grow(1), style.MinWidth(0.01), style.MinHeight(0.01), style.Height(style.Fill))
+				center.Children(func() {
+					ui.Dynamic(func() {
+						switch store.ActiveView.Get() {
+						case uistate.ViewStreaming:
+							windows.StreamingBrowser(store, a.SignIn)
+						case uistate.ViewGlobalSearch:
+							windows.GlobalSearchView(store)
+						default:
+							stage.PlaybackStage(store, func() ui.Element { return windows.YoutubeStageView(store) })
+						}
+					})
+				})
+				stage.QueuePanel(store)
+				settings.SettingsOverlay(store).Style(
+					style.Position(style.Absolute), style.Left(0), style.Top(0), style.Right(0), style.Bottom(0),
+				)
 			})
+			stage.PlaybackBar(store)
 		})
-		stage.QueuePanel(store)
 	})
 	return row
 }
@@ -221,9 +240,6 @@ func (a *App) Close() error {
 		}
 		if a.SignIn != nil {
 			a.SignIn.CancelActive()
-		}
-		if a.tray != nil {
-			a.tray.Destroy()
 		}
 		if a.Runtime != nil {
 			result = errors.Join(result, a.Runtime.Close())

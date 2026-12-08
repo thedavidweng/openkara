@@ -28,13 +28,13 @@ func PlaybackBar(store *uistate.AppStore) ui.Element {
 	keyOpen := ui.NewSignal(false)
 	root := ui.Box().Style(
 		style.Width(style.Fill), style.Height(86), style.MinHeight(86), style.Position(style.Relative),
-		style.Background(theme.Sidebar), style.Padding(0, 24), style.NoShrink(true),
+		style.Background(theme.Sidebar), style.Padding(0, 13), style.NoShrink(true),
 	).Label("Playback bar")
 	root.Children(func() {
 		row := ui.Row().Style(style.Width(style.Fill), style.Height(style.Fill), style.Align(style.Center), style.Gap(16))
 		row.Children(func() {
 			NowPlayingInfo(store)
-			center := ui.Row().Style(style.Grow(1), style.MinWidth(316), style.Align(style.Center), style.Gap(16))
+			center := ui.Row().Style(style.Grow(1), style.MinWidth(240), style.Align(style.Center), style.Gap(10))
 			center.Children(func() {
 				PlayControls(store)
 				SeekBar(store)
@@ -129,7 +129,7 @@ func NowPlayingInfo(store *uistate.AppStore) ui.Element {
 func ghostTransportButton(theme uikit.Theme, label string, icon uikit.IconName, disabled bool, onClick func()) ui.Element {
 	button := ui.Button("").Label(label).Tooltip(label).Style(
 		style.Width(33), style.MinWidth(33), style.Height(33), style.Padding(0), style.Justify(style.Center), style.Align(style.Center),
-		style.Radius(theme.Radius.Circle), style.Background(style.Transparent), style.TextColor(theme.ControlPrimary), style.Opacity(0.8),
+		style.Radius(theme.Radius.Circle), style.BorderWidth(0), style.Background(style.Transparent), style.TextColor(theme.ControlPrimary), style.Opacity(0.8),
 		style.Hover(style.Background(theme.GhostHover), style.TextColor(theme.Text), style.Opacity(1)),
 	)
 	if disabled {
@@ -161,7 +161,7 @@ func PlayControls(store *uistate.AppStore) ui.Element {
 			}
 			return "Play"
 		}).Style(
-			style.Width(40), style.MinWidth(40), style.Height(40), style.MinHeight(40), style.Padding(0),
+			style.Width(36), style.MinWidth(36), style.Height(36), style.MinHeight(36), style.Padding(0),
 			style.Justify(style.Center), style.Align(style.Center), style.Radius(theme.Radius.Circle),
 			style.Background(theme.ControlPrimary), style.TextColor(theme.ControlPrimaryFg),
 			style.Shadow(style.BoxShadow{Y: 10, Blur: 24, Color: style.RGBA(0, 0, 0, 0.22)}),
@@ -664,7 +664,7 @@ func stemVolumeControls(store *uistate.AppStore, theme uikit.Theme, stemOpen *ui
 		}, func() {
 			button := ui.Button("").Label("Expand stems").Tooltip("Expand stems").Style(
 				style.Width(24), style.Height(24), style.Padding(0), style.Justify(style.Center), style.Align(style.Center),
-				style.Radius(theme.Radius.Circle), style.Background(style.Transparent), style.TextColor(theme.TextDimmer),
+				style.Radius(theme.Radius.Circle), style.BorderWidth(0), style.Background(style.Transparent), style.TextColor(theme.TextDimmer),
 				style.Hover(style.Background(theme.GhostHover), style.TextColor(theme.ControlPrimary)),
 			)
 			button.OnClick(func() { stemOpen.Set(!stemOpen.Peek()) })
