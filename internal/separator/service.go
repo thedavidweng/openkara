@@ -1,0 +1,581 @@
+package separator
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"sync"
+	"time"
+
+	"github.com/thedavidweng/openkara/internal/contracts"
+	"github.com/thedavidweng/openkara/internal/events"
+	"github.com/thedavidweng/openkara/internal/model"
+)
+
+type LoadPCMFunc func(ctx context.Context, songID string) (PCM, error)
+type ServiceOptions struct {
+	AppDataDir        string
+	Bus               *events.Bus
+	LoadPCM           LoadPCMFunc
+	BackendFactory    BackendFactory
+	HTTPClient        HTTPClient
+	StemMode          model.StemMode
+	ModelVariant      model.ModelVariant
+	ExecutionProvider model.ExecutionProvider
+	StemFormat        StemFormat
+}
+
+type Service struct {
+	opts         ServiceOptions
+	mu           sync.Mutex
+	statuses     map[string]model.SeparationStatus
+	cancels      map[string]context.CancelFunc
+	batch        model.BatchSeparationStatus
+	batchRunning bool
+	batchCancel  context.CancelFunc
+}
+
+var _ contracts.SeparatorService = (*Service)(nil)
+
+func NewService(opts ServiceOptions) *Service {
+	if opts.StemMode == "" {
+		opts.StemMode = model.StemModeTwo
+	}
+	if opts.ModelVariant == "" {
+		opts.ModelVariant = model.ModelVariantHtdemucs
+	}
+	if opts.ExecutionProvider == "" {
+		opts.ExecutionProvider = model.ExecutionProviderCPU
+	}
+	if opts.BackendFactory == nil {
+		opts.BackendFactory = defaultBackendFactory(opts.AppDataDir)
+	}
+	return &Service{opts: opts, statuses: map[string]model.SeparationStatus{}, cancels: map[string]context.CancelFunc{}}
+}
+func (s *Service) bus() *events.Bus { return s.opts.Bus }
+func cmdErr(code model.ErrorCode, err error) *model.CommandError {
+	if err == nil {
+		return nil
+	}
+	return &model.CommandError{Code: code, Message: err.Error(), Retryable: true}
+}
+func ptr[T any](v T) *T { return &v }
+
+func (s *Service) stemFormat() StemFormat { return resolveStemFormat(s.opts.StemFormat) }
+func (s *Service) stemDir(songID string) string {
+	return filepath.Join(s.opts.AppDataDir, "stems", songID)
+}
+func stemPathsFor(dir string, mode model.StemMode, format StemFormat) model.StemPaths {
+	p := model.StemPaths{}
+	v := StemOutputPath(dir, "vocals", format)
+	p.Vocals = &v
+	if mode == model.StemModeTwo {
+		a := StemOutputPath(dir, "accompaniment", format)
+		p.Accomp = &a
+	} else {
+		d := StemOutputPath(dir, "drums", format)
+		b := StemOutputPath(dir, "bass", format)
+		o := StemOutputPath(dir, "other", format)
+		p.Drums = &d
+		p.Bass = &b
+		p.Other = &o
+	}
+	return p
+}
+func existingStemPaths(dir string, mode model.StemMode, format StemFormat) (model.StemPaths, bool) {
+	p := stemPathsFor(dir, mode, format)
+	vals := []*string{p.Vocals, p.Accomp, p.Drums, p.Bass, p.Other}
+	for _, x := range vals {
+		if x != nil {
+			if st, e := os.Stat(*x); e != nil || st.Size() == 0 {
+				return model.StemPaths{}, false
+			}
+		}
+	}
+	return p, true
+}
+
+func (s *Service) setStatus(st model.SeparationStatus) {
+	s.mu.Lock()
+	s.statuses[st.SongID] = st
+	s.mu.Unlock()
+}
+func (s *Service) Status(ctx context.Context, songID string) (model.SeparationStatus, error) {
+	s.mu.Lock()
+	st, ok := s.statuses[songID]
+	s.mu.Unlock()
+	if ok {
+		return st, nil
+	}
+	paths, hit := existingStemPaths(s.stemDir(songID), s.opts.StemMode, s.stemFormat())
+	state := model.SeparationIdle
+	if hit {
+		state = model.SeparationCompleted
+	}
+	v := string(s.opts.ModelVariant)
+	return model.SeparationStatus{SongID: songID, State: state, CacheHit: hit, StemPaths: paths, ModelVariant: &v}, nil
+}
+func (s *Service) AllStatuses(ctx context.Context) (map[string]model.SeparationStatus, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := make(map[string]model.SeparationStatus, len(s.statuses))
+	for k, v := range s.statuses {
+		out[k] = v
+	}
+	return out, nil
+}
+
+func (s *Service) Separate(ctx context.Context, songID string) (model.SeparationStatus, error) {
+	if songID == "" {
+		return model.SeparationStatus{}, errors.New("song id is empty")
+	}
+	s.mu.Lock()
+	if _, running := s.cancels[songID]; running {
+		st := s.statuses[songID]
+		s.mu.Unlock()
+		return st, nil
+	}
+	s.mu.Unlock()
+	if paths, hit := existingStemPaths(s.stemDir(songID), s.opts.StemMode, s.stemFormat()); hit {
+		v := string(s.opts.ModelVariant)
+		st := model.SeparationStatus{SongID: songID, State: model.SeparationCompleted, Percent: 100, CacheHit: true, StemPaths: paths, ModelVariant: &v}
+		s.setStatus(st)
+		return st, nil
+	}
+	runCtx, cancel := context.WithCancel(context.Background())
+	s.mu.Lock()
+	s.cancels[songID] = cancel
+	s.mu.Unlock()
+	v := string(s.opts.ModelVariant)
+	st := model.SeparationStatus{SongID: songID, State: model.SeparationRunning, StemPaths: stemPathsFor(s.stemDir(songID), s.opts.StemMode, s.stemFormat()), ModelVariant: &v}
+	s.setStatus(st)
+	go s.runSeparation(runCtx, songID)
+	return st, nil
+}
+func (s *Service) publish(st model.SeparationStatus) {
+	if s.bus() == nil {
+		return
+	}
+	switch st.State {
+	case model.SeparationCompleted:
+		events.Publish(s.bus(), events.SeparationComplete, st)
+	case model.SeparationFailed:
+		events.Publish(s.bus(), events.SeparationError, st)
+	case model.SeparationIdle:
+		events.Publish(s.bus(), events.SeparationCancelled, st)
+	}
+}
+
+func (s *Service) runSeparation(ctx context.Context, songID string) {
+	finish := func(st model.SeparationStatus) {
+		s.mu.Lock()
+		delete(s.cancels, songID)
+		s.mu.Unlock()
+		s.setStatus(st)
+		s.publish(st)
+	}
+	if s.opts.LoadPCM == nil {
+		finish(model.SeparationStatus{SongID: songID, State: model.SeparationFailed, Error: cmdErr(model.ErrSeparationFailed, errors.New("no PCM loader configured"))})
+		return
+	}
+	pcm, err := s.opts.LoadPCM(ctx, songID)
+	if err != nil {
+		finish(model.SeparationStatus{SongID: songID, State: model.SeparationFailed, Error: cmdErr(model.ErrSeparationFailed, err)})
+		return
+	}
+	d, e := DescriptorFor(s.opts.ModelVariant)
+	if e != nil {
+		finish(model.SeparationStatus{SongID: songID, State: model.SeparationFailed, Error: cmdErr(model.ErrModelUnavailable, e)})
+		return
+	}
+	modelPath := ManagedModelPathFor(s.opts.AppDataDir, d)
+	backend, err := s.opts.BackendFactory(ctx, modelPath, s.opts.ExecutionProvider)
+	if err != nil {
+		finish(model.SeparationStatus{SongID: songID, State: model.SeparationFailed, Error: cmdErr(model.ErrExecutionProviderUnavailable, err)})
+		return
+	}
+	defer backend.Close()
+	prog := func(f float32) {
+		pct := uint8(f * 100)
+		s.mu.Lock()
+		st := s.statuses[songID]
+		st.Percent = pct
+		s.statuses[songID] = st
+		s.mu.Unlock()
+		if s.bus() != nil {
+			events.Publish(s.bus(), events.SeparationProgress, model.SeparationProgress{SongID: songID, Percent: pct})
+		}
+	}
+	res, err := separatePCM(ctx, backend, pcm, s.opts.StemMode, s.stemDir(songID), s.stemFormat(), prog)
+	paths := stemPathsFor(s.stemDir(songID), s.opts.StemMode, s.stemFormat())
+	v := string(s.opts.ModelVariant)
+	if err != nil {
+		if errors.Is(err, context.Canceled) {
+			finish(model.SeparationStatus{SongID: songID, State: model.SeparationIdle, StemPaths: paths, ModelVariant: &v})
+		} else {
+			finish(model.SeparationStatus{SongID: songID, State: model.SeparationFailed, StemPaths: paths, ModelVariant: &v, Error: cmdErr(model.ErrSeparationFailed, err)})
+		}
+		return
+	}
+	_ = res
+	finish(model.SeparationStatus{SongID: songID, State: model.SeparationCompleted, Percent: 100, StemPaths: paths, ModelVariant: &v})
+}
+func (s *Service) Cancel(ctx context.Context, songID string) error {
+	s.mu.Lock()
+	c, ok := s.cancels[songID]
+	s.mu.Unlock()
+	if !ok {
+		return errors.New("separation is not running")
+	}
+	c()
+	return nil
+}
+func (s *Service) DeleteStems(ctx context.Context, songID string) error {
+	_ = s.Cancel(ctx, songID)
+	err := os.RemoveAll(s.stemDir(songID))
+	s.mu.Lock()
+	delete(s.statuses, songID)
+	s.mu.Unlock()
+	return err
+}
+func (s *Service) UpgradeStems(ctx context.Context, songID string, vocals bool) (model.SeparationStatus, error) {
+	if !vocals {
+		_ = os.Remove(StemOutputPath(s.stemDir(songID), "accompaniment", s.stemFormat()))
+	}
+	return s.Separate(ctx, songID)
+}
+func (s *Service) DowngradeStems(ctx context.Context, songID string) (model.SeparationStatus, error) {
+	return s.Separate(ctx, songID)
+}
+
+func (s *Service) StartBatch(ctx context.Context, songIDs []string) error {
+	s.mu.Lock()
+	if s.batchRunning {
+		s.mu.Unlock()
+		return errors.New("batch separation already running")
+	}
+	if len(songIDs) == 0 {
+		s.mu.Unlock()
+		return errors.New("batch song list is empty")
+	}
+	runCtx, cancel := context.WithCancel(context.Background())
+	s.batchCancel = cancel
+	s.batchRunning = true
+	s.batch = model.BatchSeparationStatus{Total: len(songIDs)}
+	s.mu.Unlock()
+	go s.runBatch(runCtx, songIDs)
+	if s.bus() != nil {
+		events.Publish(s.bus(), events.BatchSeparationProgress, s.batch)
+	}
+	return nil
+}
+func (s *Service) runBatch(ctx context.Context, ids []string) {
+	cancelled := false
+	for _, id := range ids {
+		if ctx.Err() != nil {
+			cancelled = true
+			break
+		}
+		s.mu.Lock()
+		s.batch.CurrentSongID = &id
+		s.batch.CurrentPercent = 0
+		s.mu.Unlock()
+		s.publishBatchProgress()
+		if paths, hit := existingStemPaths(s.stemDir(id), s.opts.StemMode, s.stemFormat()); hit {
+			_ = paths
+			s.mu.Lock()
+			s.batch.Skipped++
+			s.mu.Unlock()
+			continue
+		}
+		if _, err := s.Separate(ctx, id); err != nil {
+			s.mu.Lock()
+			s.batch.Failed++
+			s.mu.Unlock()
+			continue
+		}
+		for {
+			s.mu.Lock()
+			st := s.statuses[id]
+			s.mu.Unlock()
+			if st.State != model.SeparationRunning {
+				if st.State == model.SeparationCompleted {
+					s.mu.Lock()
+					s.batch.Completed++
+					s.mu.Unlock()
+				} else if st.State == model.SeparationFailed {
+					s.mu.Lock()
+					s.batch.Failed++
+					s.mu.Unlock()
+				}
+				break
+			}
+			s.mu.Lock()
+			s.batch.CurrentPercent = st.Percent
+			s.mu.Unlock()
+			s.publishBatchProgress()
+			select {
+			case <-ctx.Done():
+				cancelled = true
+				_ = s.Cancel(context.Background(), id)
+			case <-time.After(2 * time.Millisecond):
+			}
+			if cancelled {
+				break
+			}
+		}
+		if cancelled {
+			break
+		}
+	}
+	s.mu.Lock()
+	s.batch.CurrentSongID = nil
+	s.batch.CurrentPercent = 0
+	s.batchRunning = false
+	s.batchCancel = nil
+	final := s.batch
+	s.mu.Unlock()
+	if s.bus() != nil {
+		if cancelled {
+			events.Publish(s.bus(), events.BatchSeparationCancelled, final)
+		} else {
+			events.Publish(s.bus(), events.BatchSeparationComplete, final)
+		}
+	}
+}
+func (s *Service) publishBatchProgress() {
+	if s.bus() != nil {
+		s.mu.Lock()
+		b := s.batch
+		s.mu.Unlock()
+		events.Publish(s.bus(), events.BatchSeparationProgress, b)
+	}
+}
+func (s *Service) CancelBatch(ctx context.Context) error {
+	s.mu.Lock()
+	c := s.batchCancel
+	s.mu.Unlock()
+	if c == nil {
+		return errors.New("batch separation is not running")
+	}
+	c()
+	return nil
+}
+func (s *Service) BatchStatus(ctx context.Context) (model.BatchSeparationStatus, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.batch, nil
+}
+
+func (s *Service) ModelStatus(ctx context.Context, variant *model.ModelVariant) (model.ModelStatus, error) {
+	v := s.opts.ModelVariant
+	if variant != nil {
+		v = *variant
+	}
+	d, e := DescriptorFor(v)
+	if e != nil {
+		return model.ModelStatus{}, e
+	}
+	p := ManagedModelPathFor(s.opts.AppDataDir, d)
+	size := ModelFileSize(s.opts.AppDataDir, v)
+	ready, legacy, e := ResolveManagedModelInstallation(p, d.FileSHA256)
+	if e != nil {
+		return model.ModelStatus{}, e
+	}
+	var inst *string
+	if id := ReadInstalledIdentity(p); id != nil {
+		inst = &id.UpstreamVersion
+	}
+	return model.ModelStatus{Variant: string(v), Downloaded: ready, LegacyInstallPresent: legacy, FileSizeBytes: size, InstalledVersion: inst, PinnedVersion: d.ArtifactID}, nil
+}
+func (s *Service) EnsureModel(ctx context.Context, variant model.ModelVariant) error {
+	d, e := DescriptorFor(variant)
+	if e != nil {
+		return e
+	}
+	p := ManagedModelPathFor(s.opts.AppDataDir, d)
+	ready, _, e := ResolveManagedModelInstallation(p, d.FileSHA256)
+	if e != nil {
+		return e
+	}
+	if ready {
+		return nil
+	}
+	status := model.ModelBootstrapStatus{State: model.ModelBootstrapDownloading, ModelPath: p, TotalBytes: &d.DownloadSize}
+	if s.bus() != nil {
+		events.Publish(s.bus(), events.ModelBootstrapProgress, status)
+	}
+	progress := func(done uint64, total *uint64) {
+		status.DownloadedBytes = &done
+		status.TotalBytes = total
+		if s.bus() != nil {
+			events.Publish(s.bus(), events.ModelBootstrapProgress, status)
+		}
+	}
+	if err := DownloadAndInstallModel(ctx, s.opts.HTTPClient, p, d, progress); err != nil {
+		status.State = model.ModelBootstrapFailed
+		status.Error = cmdErr(model.ErrModelUnavailable, err)
+		if s.bus() != nil {
+			events.Publish(s.bus(), events.ModelBootstrapError, status)
+		}
+		return err
+	}
+	status.State = model.ModelBootstrapReady
+	if s.bus() != nil {
+		events.Publish(s.bus(), events.ModelBootstrapReady, status)
+	}
+	return nil
+}
+func (s *Service) RemoveModel(ctx context.Context, variant model.ModelVariant) error {
+	return DeleteModelFile(s.opts.AppDataDir, variant)
+}
+func (s *Service) ModelUpdateReport(ctx context.Context) (model.ModelUpdateReport, error) {
+	c, e := FetchStableCatalog(s.opts.HTTPClient)
+	if e != nil {
+		c, e = EmbeddedCatalog()
+		if e != nil {
+			return model.ModelUpdateReport{}, e
+		}
+	}
+	out := model.ModelUpdateReport{Generation: c.Generation, ReleaseID: c.ReleaseID}
+	for _, v := range []model.ModelVariant{model.ModelVariantHtdemucs, model.ModelVariantHtdemucsFT} {
+		d, e := DescriptorFromCatalog(c, v)
+		if e != nil {
+			continue
+		}
+		p := ManagedModelPathFor(s.opts.AppDataDir, d)
+		_, statErr := os.Stat(p)
+		fileExists := statErr == nil
+		id := ReadInstalledIdentity(p)
+		state, _, e := CompareInstalledArtifact(id, d.ArtifactID, d.DownloadSHA256, c, fileExists)
+		if e != nil {
+			return out, e
+		}
+		var inst *string
+		if id != nil {
+			inst = &id.UpstreamVersion
+		}
+		out.Models = append(out.Models, model.ModelUpdateCheck{Variant: string(v), State: state, InstalledVersion: inst, AvailableVersion: d.UpstreamTag, AvailableBytes: d.DownloadSize})
+	}
+	return out, nil
+}
+func (s *Service) InstallModelUpdate(ctx context.Context, variant model.ModelVariant) error {
+	_ = s.RemoveModel(ctx, variant)
+	return s.EnsureModel(ctx, variant)
+}
+
+func (s *Service) RuntimeStatus(ctx context.Context) (model.RuntimeStatus, error) {
+	inv := RuntimeInventoryFor(s.opts.AppDataDir)
+	triple := CurrentTargetTriple()
+	st := model.RuntimeStatus{State: model.RuntimeMissing, TargetTriple: triple}
+	if inv.Active != nil {
+		st.State = model.RuntimeReady
+		st.RuntimePath = inv.Active.LibraryPath
+		st.Version = inv.Active.Record.UpstreamVersion
+		st.ActiveArtifactID = &inv.Active.Record.ArtifactID
+	}
+	if inv.Candidate != nil {
+		st.State = model.RuntimeCandidateReadyRestartRequired
+		st.RestartRequired = true
+		v := inv.Candidate.Record.UpstreamVersion
+		st.CandidateVersion = &v
+	}
+	if inv.Active == nil && inv.LegacyPath != "" {
+		st.State = model.RuntimeReady
+		st.RuntimePath = inv.LegacyPath
+		st.Version = "legacy"
+	}
+	return st, nil
+}
+func (s *Service) PrepareRuntime(ctx context.Context) error {
+	c, e := FetchStableCatalog(s.opts.HTTPClient)
+	if e != nil {
+		c, e = EmbeddedCatalog()
+		if e != nil {
+			return e
+		}
+	}
+	rt, e := ResolveRuntime(&c.Manifest, CurrentTargetTriple(), s.opts.ExecutionProvider)
+	if e != nil {
+		return e
+	}
+	if FindInstalledRuntime(s.opts.AppDataDir, rt.ArtifactID, rt.ArchiveDigest) != nil {
+		return nil
+	}
+	st := model.RuntimeStatus{State: model.RuntimeDownloading, TargetTriple: CurrentTargetTriple(), TotalBytes: &rt.ByteSize, Version: rt.Runtime.Version}
+	if s.bus() != nil {
+		events.Publish(s.bus(), events.RuntimeBootstrapProgress, st)
+	}
+	progress := func(done uint64, total *uint64) {
+		st.DownloadedBytes = &done
+		st.TotalBytes = total
+		if s.bus() != nil {
+			events.Publish(s.bus(), events.RuntimeBootstrapProgress, st)
+		}
+	}
+	key, err := InstallRuntimeArtifact(ctx, s.opts.HTTPClient, s.opts.AppDataDir, rt, c, progress)
+	if err != nil {
+		st.State = model.RuntimeFailed
+		st.Error = cmdErr(model.ErrRuntimePostDownloadTimeout, err)
+		if s.bus() != nil {
+			events.Publish(s.bus(), events.RuntimeBootstrapError, st)
+		}
+		return err
+	}
+	if err := ActivateFirstInstall(s.opts.AppDataDir, key); err != nil {
+		return err
+	}
+	st.State = model.RuntimeReady
+	if s.bus() != nil {
+		events.Publish(s.bus(), events.RuntimeBootstrapReady, st)
+	}
+	return nil
+}
+func (s *Service) RuntimeUpdateReport(ctx context.Context) (model.RuntimeUpdateReport, error) {
+	c, e := FetchStableCatalog(s.opts.HTTPClient)
+	if e != nil {
+		c, e = EmbeddedCatalog()
+		if e != nil {
+			return model.RuntimeUpdateReport{}, e
+		}
+	}
+	rt, e := ResolveRuntime(&c.Manifest, CurrentTargetTriple(), s.opts.ExecutionProvider)
+	if e != nil {
+		return model.RuntimeUpdateReport{}, e
+	}
+	st, state, inst := model.RuntimeUpdateReport{Generation: c.Generation, ReleaseID: c.ReleaseID, TargetTriple: CurrentTargetTriple(), AvailableVersion: rt.Runtime.Version, AvailableBytes: rt.ByteSize}, model.ModelUpdateNotInstalled, (*string)(nil)
+	inv := RuntimeInventoryFor(s.opts.AppDataDir)
+	if inv.Active != nil {
+		inst = &inv.Active.Record.UpstreamVersion
+		state = model.ModelUpdateAvailable
+		if inv.Active.Record.ArtifactID == rt.ArtifactID {
+			state = model.ModelUpdateUpToDate
+		}
+	}
+	st.State = state
+	st.InstalledVersion = inst
+	st.RestartRequired = inv.Candidate != nil
+	return st, nil
+}
+func (s *Service) InstallRuntimeUpdate(ctx context.Context) error {
+	c, e := FetchStableCatalog(s.opts.HTTPClient)
+	if e != nil {
+		c, e = EmbeddedCatalog()
+		if e != nil {
+			return e
+		}
+	}
+	rt, e := ResolveRuntime(&c.Manifest, CurrentTargetTriple(), s.opts.ExecutionProvider)
+	if e != nil {
+		return e
+	}
+	key, e := InstallRuntimeArtifact(ctx, s.opts.HTTPClient, s.opts.AppDataDir, rt, c, nil)
+	if e != nil {
+		return e
+	}
+	return StageCandidate(s.opts.AppDataDir, key)
+}
+
+var _ = fmt.Sprintf

@@ -1,0 +1,231 @@
+package cache
+
+import (
+	"context"
+	"database/sql"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/thedavidweng/openkara/internal/model"
+)
+
+func openTest(t *testing.T) *DB {
+	t.Helper()
+	db, err := Open(filepath.Join(t.TempDir(), "openkara.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	return db
+}
+func song(hash, title string) *model.Song {
+	return &model.Song{Hash: hash, FilePath: sp("media/" + hash + ".mp3"), Title: sp(title), Artist: sp("Artist " + title), Album: sp("Album"), DurationMS: 1234, ImportedAt: time.Now().Unix(), OriginalExt: sp("mp3"), AudioSourceKind: model.AudioSourceOriginal}
+}
+
+func TestOpenMigrateIdempotentAndSongCRUD(t *testing.T) {
+	ctx := context.Background()
+	dir := t.TempDir()
+	path := filepath.Join(dir, "openkara.db")
+	db, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !db.FTSAvailable() {
+		t.Fatal("modernc sqlite should provide FTS5")
+	}
+	if err := db.Migrate(ctx); err != nil {
+		t.Fatalf("second migration: %v", err)
+	}
+	if err := db.UpsertSong(ctx, song("abc", "Hello World")); err != nil {
+		t.Fatal(err)
+	}
+	again := song("abc", "Hello Again")
+	if err := db.UpsertSong(ctx, again); err != nil {
+		t.Fatal(err)
+	}
+	got, err := db.GetSong(ctx, "abc")
+	if err != nil || got == nil {
+		t.Fatal(err)
+	}
+	if *got.Title != "Hello Again" {
+		t.Fatalf("upsert did not replace title: %+v", got)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	db, err = Open(path)
+	if err != nil {
+		t.Fatalf("reopen migrated database: %v", err)
+	}
+	defer db.Close()
+	songs, err := db.ListSongs(ctx)
+	if err != nil || len(songs) != 1 {
+		t.Fatalf("list: %v %#v", err, songs)
+	}
+}
+
+func TestFTSSearchAndFallback(t *testing.T) {
+	ctx := context.Background()
+	db := openTest(t)
+	for _, s := range []*model.Song{song("a1", "Never Gonna Give You Up"), song("b2", "Nevermind"), song("c3", "Blue Moon")} {
+		if err := db.UpsertSong(ctx, s); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := db.SearchSongs(ctx, "never")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 {
+		t.Fatalf("quoted FTS expected 1, got %d", len(got))
+	}
+	got, err = db.SearchSongs(ctx, "never*")
+	if err != nil || len(got) != 2 {
+		t.Fatalf("prefix FTS: %v %d", err, len(got))
+	}
+	db.ftsAvailable = false
+	got, err = db.SearchSongs(ctx, "moon")
+	if err != nil || len(got) != 1 {
+		t.Fatalf("LIKE fallback: %v %d", err, len(got))
+	}
+}
+
+func TestWaveformValidation(t *testing.T) {
+	ctx := context.Background()
+	db := openTest(t)
+	if err := db.UpsertSong(ctx, song("w", "Wave")); err != nil {
+		t.Fatal(err)
+	}
+	peaks := make([]float32, 24)
+	for i := range peaks {
+		peaks[i] = float32(i) / 23
+	}
+	if err := db.SaveWaveform(ctx, "w", 24, peaks); err != nil {
+		t.Fatal(err)
+	}
+	got, err := db.GetWaveform(ctx, "w", 24)
+	if err != nil || len(got) != 24 || got[23] != 1 {
+		t.Fatalf("get waveform: %v %#v", err, got)
+	}
+	if err := db.SaveWaveform(ctx, "w", 24, peaks[:23]); err == nil {
+		t.Fatal("mismatched peaks accepted")
+	}
+	if got, err := db.GetWaveform(ctx, "w", 23); err != nil || got != nil {
+		t.Fatal("invalid bucket count must miss cache")
+	}
+}
+
+func TestPlaylistAndRotation(t *testing.T) {
+	ctx := context.Background()
+	db := openTest(t)
+	if err := db.UpsertSong(ctx, song("p1", "One")); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.UpsertSong(ctx, song("p2", "Two")); err != nil {
+		t.Fatal(err)
+	}
+	p, err := db.CreatePlaylist(ctx, "Party")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.AddSongsToPlaylist(ctx, p.ID, []string{"p1", "p2", "p1"}); err != nil {
+		t.Fatal(err)
+	}
+	tracks, err := db.PlaylistSongs(ctx, p.ID)
+	if err != nil || len(tracks) != 2 {
+		t.Fatalf("tracks: %v %#v", err, tracks)
+	}
+	if tracks[0].SongHash != "p1" || tracks[1].SongHash != "p2" {
+		t.Fatalf("wrong ordering: %#v", tracks)
+	}
+	playlists, err := db.ListPlaylists(ctx)
+	if err != nil || len(playlists) != 1 || playlists[0].SongCount != 2 {
+		t.Fatalf("playlists: %v %#v", err, playlists)
+	}
+	name := "Singer"
+	if err := db.SetQueueEntrySinger(ctx, p.ID, "p1", &name); err != nil {
+		t.Fatal(err)
+	}
+	tracks, _ = db.PlaylistSongs(ctx, p.ID)
+	if tracks[0].Singer == nil || *tracks[0].Singer != name {
+		t.Fatalf("singer not assigned: %#v", tracks[0])
+	}
+	if err := db.SetRotationState(ctx, model.RotationState{SingerNames: []string{"a", "b"}, Mode: model.RotationRoundRobin, Active: true}); err != nil {
+		t.Fatal(err)
+	}
+	st, err := db.AdvanceRotation(ctx)
+	if err != nil || st.CurrentIndex != 1 {
+		t.Fatalf("advance: %v %#v", err, st)
+	}
+	st, err = db.AdvanceRotation(ctx)
+	if err != nil || st.CurrentIndex != 0 {
+		t.Fatalf("wrap: %v %#v", err, st)
+	}
+}
+
+func TestLyricsAndStems(t *testing.T) {
+	ctx := context.Background()
+	db := openTest(t)
+	if err := db.UpsertSong(ctx, song("l", "Lyrics")); err != nil {
+		t.Fatal(err)
+	}
+	checked := time.Now().Unix()
+	entry := LyricsCacheEntry{SongHash: "l", LRC: "[00:01.00]hi", Source: "embedded", FetchedAt: checked, WordTimedCheckedAt: &checked}
+	if err := db.UpsertLyrics(ctx, entry); err != nil {
+		t.Fatal(err)
+	}
+	got, err := db.GetLyrics(ctx, "l")
+	if err != nil || got == nil || got.LRC != entry.LRC || got.WordTimedCheckedAt == nil {
+		t.Fatalf("lyrics: %v %#v", err, got)
+	}
+	stem, err := db.RegisterStemCache(ctx, "l", model.StemModeFour, "")
+	if err != nil || !stem.HasIndividualStems() {
+		t.Fatalf("stems: %v %#v", err, stem)
+	}
+	gotStem, err := db.GetStems(ctx, "l")
+	if err != nil || gotStem == nil || gotStem.DrumsPath == nil {
+		t.Fatalf("get stems: %v %#v", err, gotStem)
+	}
+}
+
+func TestLegacySongsTableRebuild(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "legacy.db")
+	raw, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = raw.Exec(`CREATE TABLE songs(
+		hash TEXT PRIMARY KEY, file_path TEXT NOT NULL, title TEXT, artist TEXT,
+		album TEXT, duration_ms INTEGER, cover_art BLOB, imported_at INTEGER NOT NULL
+	); INSERT INTO songs VALUES('h','media/h.mp3','title',NULL,NULL,0,NULL,1);`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := raw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	db, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	var notNull int
+	if err := db.QueryRow(`SELECT "notnull" FROM pragma_table_info('songs') WHERE name='file_path'`).Scan(&notNull); err != nil {
+		t.Fatal(err)
+	}
+	if notNull != 0 {
+		t.Fatal("legacy NOT NULL constraint survived rebuild")
+	}
+	var title sql.NullString
+	if err := db.QueryRow(`SELECT title FROM songs WHERE hash='h'`).Scan(&title); err != nil || !title.Valid {
+		t.Fatalf("legacy row lost: %v %#v", err, title)
+	}
+	var userVersion int
+	if err := db.QueryRow(`PRAGMA user_version`).Scan(&userVersion); err != nil {
+		t.Fatal(err)
+	}
+	if userVersion != 0 {
+		t.Fatalf("user_version gate introduced: %d", userVersion)
+	}
+}
