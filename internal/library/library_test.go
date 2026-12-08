@@ -1,0 +1,425 @@
+package library
+
+import (
+	"archive/zip"
+	"bytes"
+	"context"
+	"encoding/binary"
+	"image"
+	"image/color"
+	"image/png"
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/thedavidweng/openkara/internal/cache"
+	"github.com/thedavidweng/openkara/internal/config"
+	"github.com/thedavidweng/openkara/internal/model"
+)
+
+func writeWAV(t *testing.T, path string, samples int) {
+	t.Helper()
+	var b bytes.Buffer
+	b.WriteString("RIFF")
+	binary.Write(&b, binary.LittleEndian, uint32(36+samples*2))
+	b.WriteString("WAVEfmt ")
+	binary.Write(&b, binary.LittleEndian, uint32(16))
+	binary.Write(&b, binary.LittleEndian, uint16(1))
+	binary.Write(&b, binary.LittleEndian, uint16(1))
+	binary.Write(&b, binary.LittleEndian, uint32(8000))
+	binary.Write(&b, binary.LittleEndian, uint32(16000))
+	binary.Write(&b, binary.LittleEndian, uint16(2))
+	binary.Write(&b, binary.LittleEndian, uint16(16))
+	b.WriteString("data")
+	binary.Write(&b, binary.LittleEndian, uint32(samples*2))
+	for i := 0; i < samples; i++ {
+		binary.Write(&b, binary.LittleEndian, int16(i%100))
+	}
+	if err := os.WriteFile(path, b.Bytes(), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+func pngBytes(t *testing.T) []byte {
+	img := image.NewNRGBA(image.Rect(0, 0, 100, 60))
+	for y := 0; y < 60; y++ {
+		for x := 0; x < 100; x++ {
+			img.SetNRGBA(x, y, color.NRGBA{R: uint8(x), G: uint8(y), B: 200, A: 255})
+		}
+	}
+	var b bytes.Buffer
+	if err := png.Encode(&b, img); err != nil {
+		t.Fatal(err)
+	}
+	return b.Bytes()
+}
+func testService(t *testing.T) (*Service, string) {
+	t.Helper()
+	cfg, err := config.Open(filepath.Join(t.TempDir(), "config"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := NewService(cfg, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = s.Close() })
+	root := filepath.Join(t.TempDir(), "Library")
+	if _, err := s.AddLocalLibrary(context.Background(), root); err != nil {
+		t.Fatal(err)
+	}
+	return s, root
+}
+
+func TestRootLifecycleAndPortablePaths(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "lib")
+	r, err := CreateRoot(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, sub := range []string{"media", "media-g", "stems", "artwork"} {
+		if st, err := os.Stat(filepath.Join(dir, sub)); err != nil || !st.IsDir() {
+			t.Fatalf("missing %s", sub)
+		}
+	}
+	if _, err := CreateRoot(dir); err == nil {
+		t.Fatal("second create accepted existing marker")
+	}
+	if _, err := OpenRoot(dir); err != nil {
+		t.Fatal(err)
+	}
+	if r.DBPath() != filepath.Join(dir, "openkara.db") {
+		t.Fatal(r.DBPath())
+	}
+	rel, err := r.ToRelative(filepath.Join(dir, "media", "x.mp3"))
+	if err != nil || rel != "media/x.mp3" {
+		t.Fatalf("relative %q %v", rel, err)
+	}
+	if _, err := r.ToRelative(filepath.Join(t.TempDir(), "outside.mp3")); err == nil {
+		t.Fatal("outside path accepted")
+	}
+}
+
+func TestExpandImportPathsDepthAndKinds(t *testing.T) {
+	s, _ := testService(t)
+	root := t.TempDir()
+	writeWAV(t, filepath.Join(root, "one.wav"), 100)
+	os.WriteFile(filepath.Join(root, "one.cdg"), []byte("cdg"), 0o644)
+	os.WriteFile(filepath.Join(root, "notes.lrc"), []byte("[00:00]x"), 0o644)
+	os.WriteFile(filepath.Join(root, "bad.txt"), []byte("x"), 0o644)
+	deep := filepath.Join(root, "a", "b", "c")
+	if err := os.MkdirAll(deep, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	writeWAV(t, filepath.Join(deep, "deep.wav"), 100)
+	tooDeep := filepath.Join(deep, "d")
+	os.MkdirAll(tooDeep, 0o755)
+	writeWAV(t, filepath.Join(tooDeep, "too.wav"), 100)
+	got, err := s.ExpandImportPaths(context.Background(), []string{root})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.SongCount != 2 || len(got.Paths) != 4 {
+		t.Fatalf("unexpected expansion: %#v", got)
+	}
+	for _, p := range got.Paths {
+		if filepath.Base(p) == "bad.txt" || filepath.Base(p) == "too.wav" {
+			t.Fatalf("unexpected file included %s", p)
+		}
+	}
+}
+
+func TestImportDedupPairedCDGAndZip(t *testing.T) {
+	ctx := context.Background()
+	s, libroot := testService(t)
+	src := t.TempDir()
+	audio := filepath.Join(src, "song.wav")
+	writeWAV(t, audio, 8000)
+	cdg := filepath.Join(src, "song.cdg")
+	os.WriteFile(cdg, []byte("cdg-data"), 0o644)
+	res, err := s.ImportSongs(ctx, []string{src}, model.ImportSongsOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Imported) != 1 || len(res.Failed) != 0 {
+		t.Fatalf("import: %#v", res)
+	}
+	song := res.Imported[0]
+	if song.MediaGContainer == nil || *song.MediaGContainer != model.MediaGPaired || song.CdgPath == nil {
+		t.Fatalf("not paired: %+v", song)
+	}
+	if song.DurationMS != 1000 {
+		t.Fatalf("wav duration %d", song.DurationMS)
+	}
+	if _, err := os.Stat(filepath.Join(libroot, "media-g", song.Hash+".wav")); err != nil {
+		t.Fatal("paired audio not copied")
+	}
+	if _, err := os.Stat(filepath.Join(libroot, "media-g", song.Hash+".cdg")); err != nil {
+		t.Fatal("cdg not copied")
+	}
+	res2, err := s.ImportSongs(ctx, []string{src}, model.ImportSongsOptions{})
+	if err != nil || len(res2.Imported) != 1 {
+		t.Fatalf("dedup reimport: %v %#v", err, res2)
+	}
+	songs, err := s.ListSongs(ctx)
+	if err != nil || len(songs) != 1 {
+		t.Fatalf("dedup rows: %v %#v", err, songs)
+	}
+
+	zipPath := filepath.Join(src, "packed.zip")
+	zf, err := os.Create(zipPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	zw := zip.NewWriter(zf)
+	aw, _ := zw.Create("track.wav")
+	wav, _ := os.ReadFile(audio)
+	aw.Write(wav)
+	cw, _ := zw.Create("track.cdg")
+	cw.Write([]byte("zip-cdg"))
+	if err := zw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	zf.Close()
+	res3, err := s.ImportSongs(ctx, []string{zipPath}, model.ImportSongsOptions{})
+	if err != nil || len(res3.Imported) != 1 {
+		t.Fatalf("zip import: %v %#v", err, res3)
+	}
+	if *res3.Imported[0].MediaGContainer != model.MediaGZip || *res3.Imported[0].OriginalExt != "wav" {
+		t.Fatalf("zip metadata: %+v", res3.Imported[0])
+	}
+}
+
+func TestMetadataFlagsSearchCoverAndProperties(t *testing.T) {
+	ctx := context.Background()
+	s, _ := testService(t)
+	src := filepath.Join(t.TempDir(), "meta.wav")
+	writeWAV(t, src, 4000)
+	res, err := s.ImportSongs(ctx, []string{src}, model.ImportSongsOptions{})
+	if err != nil || len(res.Imported) != 1 {
+		t.Fatalf("%v %#v", err, res)
+	}
+	id := res.Imported[0].Hash
+	title, artist := "Custom Title", "Custom Artist"
+	if err := s.UpdateSongMetadata(ctx, id, &title, &artist); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetSongInstrumental(ctx, id, true); err != nil {
+		t.Fatal(err)
+	}
+	lang := "en"
+	if err := s.SetSongLanguage(ctx, id, &lang); err != nil {
+		t.Fatal(err)
+	}
+	songs, err := s.SearchLibrary(ctx, "custom")
+	if err != nil || len(songs) != 1 || !songs[0].Instrumental || songs[0].Language == nil {
+		t.Fatalf("search: %v %#v", err, songs)
+	}
+	props, err := s.SongProperties(ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if props.Format != "wav" || props.DurationMS != 500 || props.SampleRateHz == nil || *props.SampleRateHz != 8000 {
+		t.Fatalf("properties: %+v", props)
+	}
+	if cover, err := s.CoverArt(ctx, id, model.CoverArtOriginal); err != nil || cover != nil {
+		t.Fatalf("cover absent should be nil: %v %d", err, len(cover))
+	}
+}
+
+func TestArtworkDerivativeEncoding(t *testing.T) {
+	r, err := CreateRoot(filepath.Join(t.TempDir(), "lib"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	d, err := GenerateArtworkDerivatives(r, pngBytes(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for size, rel := range map[int]string{ThumbSize: d.ThumbPath, PreviewSize: d.PreviewPath} {
+		data, err := os.ReadFile(r.Resolve(rel))
+		if err != nil {
+			t.Fatal(err)
+		}
+		cfg, format, err := image.DecodeConfig(bytes.NewReader(data))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if format != "webp" || cfg.Width != size || cfg.Height != size {
+			t.Fatalf("derivative %s: %s %#v", rel, format, cfg)
+		}
+		if _, _, err := image.Decode(bytes.NewReader(data)); err != nil {
+			t.Fatalf("decode derivative: %v", err)
+		}
+	}
+}
+
+func TestPlaylistsRotationIntegrityAndDelete(t *testing.T) {
+	ctx := context.Background()
+	s, libroot := testService(t)
+	src := filepath.Join(t.TempDir(), "song.wav")
+	writeWAV(t, src, 100)
+	res, err := s.ImportSongs(ctx, []string{src}, model.ImportSongsOptions{})
+	if err != nil || len(res.Imported) != 1 {
+		t.Fatal("import failed")
+	}
+	id := res.Imported[0].Hash
+	p, err := s.CreatePlaylist(ctx, "Queue")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.AddSongsToPlaylist(ctx, p.ID, []string{id}); err != nil {
+		t.Fatal(err)
+	}
+	tracks, err := s.PlaylistSongs(ctx, p.ID)
+	if err != nil || len(tracks) != 1 {
+		t.Fatalf("tracks %#v", tracks)
+	}
+	singer := "A"
+	if err := s.AssignSingerToQueueEntry(ctx, id, &singer); err != nil {
+		t.Fatal(err)
+	}
+	tracks, _ = s.PlaylistSongs(ctx, p.ID)
+	if tracks[0].Singer == nil || *tracks[0].Singer != singer {
+		t.Fatalf("singer %#v", tracks[0])
+	}
+	if err := s.SetRotationSingers(ctx, []string{"A", "B"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.AdvanceRotation(ctx); err != nil {
+		t.Fatal(err)
+	}
+	st, err := s.RotationState(ctx)
+	if err != nil || st.CurrentIndex != 1 {
+		t.Fatalf("rotation %#v", st)
+	}
+
+	report, err := s.CheckLibraryIntegrity(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if report.CheckedLocalSongs != 1 || len(report.MissingPrimaryMedia) != 0 {
+		t.Fatalf("integrity clean: %+v", report)
+	}
+	if err := os.Remove(filepath.Join(libroot, *res.Imported[0].FilePath)); err != nil {
+		t.Fatal(err)
+	}
+	report, err = s.CheckLibraryIntegrity(ctx)
+	if err != nil || len(report.MissingPrimaryMedia) != 1 {
+		t.Fatalf("integrity missing: %v %+v", err, report)
+	}
+	cleanup, err := s.RemoveMissingLibraryEntries(ctx)
+	if err != nil || len(cleanup.DeletedSongHashes) != 1 {
+		t.Fatalf("cleanup: %v %+v", err, cleanup)
+	}
+	songs, _ := s.ListSongs(ctx)
+	if len(songs) != 0 {
+		t.Fatalf("cleanup did not delete row: %#v", songs)
+	}
+}
+
+func TestRegistrySnapshotRenameAndSelect(t *testing.T) {
+	ctx := context.Background()
+	cfg, err := config.Open(filepath.Join(t.TempDir(), "config"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := NewService(cfg, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	rootA := filepath.Join(t.TempDir(), "A")
+	rootB := filepath.Join(t.TempDir(), "B")
+	snap, err := s.AddLocalLibrary(ctx, rootA)
+	if err != nil || len(snap.Libraries) != 1 || snap.ActiveLibraryID == nil {
+		t.Fatalf("add A: %v %#v", err, snap)
+	}
+	snap, err = s.AddLocalLibrary(ctx, rootB)
+	if err != nil || len(snap.Libraries) != 2 {
+		t.Fatalf("add B: %v %#v", err, snap)
+	}
+	if got := filepath.Base(rootB); snap.Libraries[1].DisplayName != got {
+		t.Fatalf("display name %q", snap.Libraries[1].DisplayName)
+	}
+	if _, err := s.RenameLibrary(ctx, snap.Libraries[1].ID, "Renamed"); err != nil {
+		t.Fatal(err)
+	}
+	idA := snap.Libraries[0].ID
+	snap, err = s.SelectLibrary(ctx, &idA)
+	if err != nil || snap.ActiveLibraryID == nil || *snap.ActiveLibraryID != idA {
+		t.Fatalf("select: %v %#v", err, snap)
+	}
+	res, err := s.DeleteLibrary(ctx, idA, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Registry.Libraries) != 1 || res.Registry.Libraries[0].DisplayName != "Renamed" {
+		t.Fatalf("delete result: %#v", res.Registry)
+	}
+	if _, err := os.Stat(rootA); err != nil {
+		t.Fatal("deleteFiles=false removed library files")
+	}
+}
+
+func TestCoverArtDerivativeRepairFromDatabase(t *testing.T) {
+	ctx := context.Background()
+	cfgDir := t.TempDir()
+	libroot := filepath.Join(t.TempDir(), "library")
+	r, err := CreateRoot(libroot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cover := pngBytes(t)
+	audio := filepath.Join(t.TempDir(), "cover.wav")
+	writeWAV(t, audio, 100)
+	hash, err := SHA256File(audio)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := copyAtomic(audio, r.MediaPath(hash, "wav")); err != nil {
+		t.Fatal(err)
+	}
+	cdb, err := cache.Open(r.DBPath())
+	if err != nil {
+		t.Fatal(err)
+	}
+	rel := "media/" + hash + ".wav"
+	ext := "wav"
+	err = cdb.UpsertSong(ctx, &model.Song{Hash: hash, FilePath: &rel, AudioSourceKind: model.AudioSourceOriginal, Title: &rel, DurationMS: 1, CoverArt: cover, ImportedAt: 1, OriginalExt: &ext})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cdb.Close()
+	cfg, err := config.Open(cfgDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := NewService(cfg, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	if _, err := s.AddLocalLibrary(ctx, libroot); err != nil {
+		t.Fatal(err)
+	}
+	thumb, err := s.CoverArt(ctx, hash, model.CoverArtThumb)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfgImg, format, err := image.DecodeConfig(bytes.NewReader(thumb))
+	if err != nil || format != "webp" || cfgImg.Width != ThumbSize {
+		t.Fatalf("thumb: %v %s %#v", err, format, cfgImg)
+	}
+	preview, err := s.CoverArt(ctx, hash, model.CoverArtPreview)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfgImg, _, err = image.DecodeConfig(bytes.NewReader(preview))
+	if err != nil || cfgImg.Width != PreviewSize {
+		t.Fatalf("preview: %v %#v", err, cfgImg)
+	}
+	original, err := s.CoverArt(ctx, hash, model.CoverArtOriginal)
+	if err != nil || !bytes.Equal(original, cover) {
+		t.Fatalf("original changed: %v", err)
+	}
+}

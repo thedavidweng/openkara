@@ -1,0 +1,294 @@
+package audio
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+)
+
+type HTTPRangeOptions struct {
+	Client         *http.Client
+	ChunkSize      int64
+	MaxRetries     int
+	InitialBackoff time.Duration
+	MaxBackoff     time.Duration
+	Headers        http.Header
+}
+
+// HTTPRangeReader is a cancelable, buffered io.ReadSeeker for progressive
+// remote media. Sequential reads share one range-filled window; seeks discard
+// the window and refill it at the target byte offset.
+type HTTPRangeReader struct {
+	ctx     context.Context
+	url     string
+	client  *http.Client
+	options HTTPRangeOptions
+
+	mu          sync.Mutex
+	position    int64
+	size        int64
+	cacheStart  int64
+	cache       []byte
+	reconnects  int
+	lastError   error
+	rangeUsable bool
+}
+
+func NewHTTPRangeReader(ctx context.Context, url string, options HTTPRangeOptions) (*HTTPRangeReader, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if url == "" {
+		return nil, errors.New("audio: empty streaming URL")
+	}
+	if options.ChunkSize <= 0 {
+		options.ChunkSize = 256 * 1024
+	}
+	if options.MaxRetries < 0 {
+		options.MaxRetries = 0
+	}
+	if options.MaxRetries == 0 {
+		options.MaxRetries = 3
+	}
+	if options.InitialBackoff <= 0 {
+		options.InitialBackoff = 100 * time.Millisecond
+	}
+	if options.MaxBackoff <= 0 {
+		options.MaxBackoff = 2 * time.Second
+	}
+	client := options.Client
+	if client == nil {
+		client = http.DefaultClient
+	}
+	reader := &HTTPRangeReader{ctx: ctx, url: url, client: client, options: options, size: -1, rangeUsable: true}
+	reader.probeSize()
+	return reader, nil
+}
+
+func (r *HTTPRangeReader) probeSize() {
+	request, err := http.NewRequestWithContext(r.ctx, http.MethodHead, r.url, nil)
+	if err != nil {
+		r.lastError = err
+		return
+	}
+	copyHeaders(request.Header, r.options.Headers)
+	response, err := r.client.Do(request)
+	if err != nil {
+		r.lastError = err
+		return
+	}
+	io.Copy(io.Discard, response.Body)
+	response.Body.Close()
+	if response.StatusCode >= 200 && response.StatusCode < 300 && response.ContentLength >= 0 {
+		r.size = response.ContentLength
+	}
+	if response.Header.Get("Accept-Ranges") == "none" {
+		r.rangeUsable = false
+	}
+}
+
+func copyHeaders(dst, src http.Header) {
+	for key, values := range src {
+		for _, value := range values {
+			dst.Add(key, value)
+		}
+	}
+}
+
+func (r *HTTPRangeReader) Size() int64 {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.size
+}
+
+func (r *HTTPRangeReader) Position() int64 {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.position
+}
+
+func (r *HTTPRangeReader) ReconnectCount() int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.reconnects
+}
+
+func (r *HTTPRangeReader) LastError() error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.lastError
+}
+
+func (r *HTTPRangeReader) Seek(offset int64, whence int) (int64, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	base := int64(0)
+	switch whence {
+	case io.SeekStart:
+		base = 0
+	case io.SeekCurrent:
+		base = r.position
+	case io.SeekEnd:
+		if r.size < 0 {
+			return 0, errors.New("audio: cannot seek from end of unknown-length stream")
+		}
+		base = r.size
+	default:
+		return 0, errors.New("audio: invalid seek whence")
+	}
+	next := base + offset
+	if next < 0 {
+		return 0, errors.New("audio: negative stream position")
+	}
+	r.position = next
+	return next, nil
+}
+
+func (r *HTTPRangeReader) Read(p []byte) (int, error) {
+	if len(p) == 0 {
+		return 0, nil
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.size >= 0 && r.position >= r.size {
+		return 0, io.EOF
+	}
+	total := 0
+	for total < len(p) {
+		if r.size >= 0 && r.position >= r.size {
+			break
+		}
+		cacheEnd := r.cacheStart + int64(len(r.cache))
+		if len(r.cache) > 0 && r.position >= r.cacheStart && r.position < cacheEnd {
+			start := int(r.position - r.cacheStart)
+			n := copy(p[total:], r.cache[start:])
+			r.position += int64(n)
+			total += n
+			continue
+		}
+		if err := r.fillLocked(int64(len(p) - total)); err != nil {
+			if total > 0 && errors.Is(err, io.EOF) {
+				break
+			}
+			return total, err
+		}
+		if len(r.cache) == 0 {
+			break
+		}
+	}
+	if total == 0 && r.size >= 0 && r.position >= r.size {
+		return 0, io.EOF
+	}
+	return total, nil
+}
+
+func (r *HTTPRangeReader) fillLocked(minimum int64) error {
+	length := max(r.options.ChunkSize, minimum)
+	if r.size >= 0 {
+		remaining := r.size - r.position
+		if remaining <= 0 {
+			return io.EOF
+		}
+		length = min(length, remaining)
+	}
+	var lastErr error
+	backoff := r.options.InitialBackoff
+	for attempt := 0; attempt <= r.options.MaxRetries; attempt++ {
+		if attempt > 0 {
+			r.reconnects++
+			select {
+			case <-r.ctx.Done():
+				return r.ctx.Err()
+			case <-time.After(backoff):
+			}
+			backoff = min(backoff*2, r.options.MaxBackoff)
+		}
+		body, size, err := r.fetchRange(r.position, length)
+		if err == nil {
+			r.cacheStart = r.position
+			r.cache = body
+			if size >= 0 {
+				r.size = size
+			}
+			r.lastError = nil
+			return nil
+		}
+		lastErr = err
+		r.lastError = err
+	}
+	if lastErr == nil {
+		lastErr = errors.New("audio: streaming fetch failed")
+	}
+	return lastErr
+}
+
+func (r *HTTPRangeReader) fetchRange(offset, length int64) ([]byte, int64, error) {
+	request, err := http.NewRequestWithContext(r.ctx, http.MethodGet, r.url, nil)
+	if err != nil {
+		return nil, -1, err
+	}
+	copyHeaders(request.Header, r.options.Headers)
+	end := offset + length - 1
+	request.Header.Set("Range", fmt.Sprintf("bytes=%d-%d", offset, end))
+	response, err := r.client.Do(request)
+	if err != nil {
+		return nil, -1, err
+	}
+	defer response.Body.Close()
+	if response.StatusCode == http.StatusRequestedRangeNotSatisfiable {
+		return nil, -1, io.EOF
+	}
+	if response.StatusCode < 200 || response.StatusCode >= 300 {
+		return nil, -1, fmt.Errorf("audio: stream status %d", response.StatusCode)
+	}
+	if response.StatusCode == http.StatusOK && offset != 0 {
+		return nil, -1, errors.New("audio: server ignored range request")
+	}
+	size := int64(-1)
+	if response.StatusCode == http.StatusPartialContent {
+		if total, ok := parseContentRangeTotal(response.Header.Get("Content-Range")); ok {
+			size = total
+		}
+	} else if response.ContentLength >= 0 {
+		size = response.ContentLength
+	}
+	readLimit := int64(-1)
+	if response.StatusCode == http.StatusOK {
+		// A plain 200 response is the whole entity, not the requested chunk.
+		// Keep the reader progressive by consuming only this window; closing the
+		// response body abandons the remainder instead of buffering the file.
+		readLimit = length
+		if response.ContentLength >= 0 && response.ContentLength < readLimit {
+			readLimit = response.ContentLength
+		}
+	}
+	var body []byte
+	if readLimit >= 0 {
+		body, err = io.ReadAll(io.LimitReader(response.Body, readLimit))
+	} else {
+		body, err = io.ReadAll(response.Body)
+	}
+	if err != nil {
+		return nil, -1, err
+	}
+	if len(body) == 0 {
+		return nil, size, io.EOF
+	}
+	return body, size, nil
+}
+
+func parseContentRangeTotal(value string) (int64, bool) {
+	// bytes 0-99/1234
+	parts := strings.Split(value, "/")
+	if len(parts) != 2 {
+		return 0, false
+	}
+	total, err := strconv.ParseInt(strings.TrimSpace(parts[1]), 10, 64)
+	return total, err == nil && total >= 0
+}
