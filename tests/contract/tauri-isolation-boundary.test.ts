@@ -78,6 +78,9 @@ function importSpecifiers(
         record(request.quasis[0]?.value.cooked);
       }
     },
+    TSImportType(node) {
+      if (includeDynamic) record(node.source.value);
+    },
   }).visit(parseModule(source, file));
   return values;
 }
@@ -223,11 +226,13 @@ describe("Tauri isolation boundary", () => {
       'const view = <button onClick={() => import("@tauri-apps/api/core", {})} />;',
       "import(`@tauri-apps/plugin-dialog`);",
       "import(variable);",
+      'type NativeWindow = import("@tauri-apps/api/window").Window;',
     ].join("\n");
     expect(importSpecifiers(source, "fixture.tsx")).toEqual([]);
     expect(importSpecifiers(source, "fixture.tsx", true)).toEqual([
       "@tauri-apps/api/core",
       "@tauri-apps/plugin-dialog",
+      "@tauri-apps/api/window",
     ]);
   });
 
