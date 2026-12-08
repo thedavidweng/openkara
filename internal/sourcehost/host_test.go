@@ -128,7 +128,7 @@ func installFixture(t *testing.T, h *Host, fixture *registryFixture) {
 
 const pluginSource = `
 export default {
-  describe(params) { return {protocol:{major:2,minor:0}, source_id:'fixture', session:{state:'signed_out', account:null}, storage_keys: openkara.storage.keys()}; },
+  describe(params) { return {protocol:{major:2,minor:0}, source_id:'fixture', package_id:'org.test.fixture', package_version:'1.0.0', session:{state:'signed_out', account:null}, storage_keys: openkara.storage.keys()}; },
   ping(params) { return {value: params.value + 1}; },
   async asyncTest() { await new Promise(resolve => setTimeout(resolve, 1)); return {ok:true}; },
   cryptoTest() { return {digest: openkara.encoding.hexEncode(openkara.crypto.digest('sha256','abc')), hmac: openkara.encoding.hexEncode(openkara.crypto.hmac('sha256','key','abc')), b64: openkara.encoding.base64Encode(openkara.encoding.utf8Encode('abc'))}; },
@@ -252,7 +252,7 @@ func TestRegistryMarketAndValidation(t *testing.T) {
 func TestPluginRejectsUndeclaredAndPrivateOrigins(t *testing.T) {
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { fmt.Fprint(w, `{"ok":true}`) }))
 	defer upstream.Close()
-	source := `export default { fetchTest(params) { return openkara.request({url: params.url, responseType:'json'}); }, describe(){return {session:{state:'signed_out'}}} }`
+	source := `export default { fetchTest(params) { return openkara.request({url: params.url, responseType:'json'}); }, describe(){return {protocol:{major:2,minor:0}, source_id:'fixture', package_id:'org.test.fixture', package_version:'1.0.0', session:{state:'signed_out'}}} }`
 	fixture := startRegistry(t, source, upstream)
 	h := newTestHost(t)
 	installFixture(t, h, fixture)
@@ -272,7 +272,7 @@ func TestPluginRejectsUndeclaredAndPrivateOrigins(t *testing.T) {
 }
 
 func TestInterruptsRunawayPlugin(t *testing.T) {
-	source := `export default { spin(){ for(;;){} }, describe(){return {session:{state:'signed_out'}}} }`
+	source := `export default { spin(){ for(;;){} }, describe(){return {protocol:{major:2,minor:0}, source_id:'fixture', package_id:'org.test.fixture', package_version:'1.0.0', session:{state:'signed_out'}}} }`
 	fixture := startRegistry(t, source, nil)
 	h := newTestHost(t)
 	installFixture(t, h, fixture)

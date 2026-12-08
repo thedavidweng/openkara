@@ -138,15 +138,18 @@ func (h *Host) CancelSignIn(ctx context.Context, sourceID, challengeID string) e
 }
 
 func (h *Host) SignOut(ctx context.Context, sourceID string) error {
-	if err := h.CallSource(ctx, sourceID, "auth.sign_out", map[string]any{}, nil); err != nil {
-		return err
+	callErr := h.CallSource(ctx, sourceID, "auth.sign_out", map[string]any{}, nil)
+	h.mu.RLock()
+	if runtime := h.runtimes[sourceID]; runtime != nil {
+		runtime.resetCookies()
 	}
+	h.mu.RUnlock()
 	if err := h.credentials.Delete("openkara-streaming", sourceID); err != nil {
 		return err
 	}
-	h.mu.Lock()
-	delete(h.runtimes, sourceID)
-	h.mu.Unlock()
+	if callErr != nil {
+		return callErr
+	}
 	if h.bus != nil {
 		events.Publish(h.bus, events.StreamingSignIn, model.StreamingSession{SourceID: sourceID})
 	}

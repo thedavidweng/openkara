@@ -14,6 +14,7 @@ import (
 	"crypto/sha512"
 	"crypto/x509"
 	"encoding/base64"
+	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
 	"encoding/pem"
@@ -21,16 +22,20 @@ import (
 	"fmt"
 	"hash"
 	"io"
+	"log"
+	"math"
 	"math/big"
 	"net"
 	"net/http"
 	"net/http/cookiejar"
+	"net/netip"
 	"net/url"
 	"os"
 	"path/filepath"
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/MoeForge/moejs"
@@ -39,137 +44,261 @@ import (
 	"github.com/thedavidweng/openkara/internal/model"
 )
 
+// ProtocolError is the sanitized protocol error a source call returns.
+type ProtocolError struct {
+	Code      string `json:"code"`
+	Message   string `json:"message"`
+	Retryable bool   `json:"retryable"`
+}
+
+func (e *ProtocolError) Error() string { return e.Message }
+
+func newProtocolError(code, message string) *ProtocolError {
+	return &ProtocolError{Code: code, Message: message, Retryable: code == "network" || code == "busy" || code == "source_unavailable"}
+}
+
+func protocolErrorForCode(code string) (*ProtocolError, bool) {
+	switch code {
+	case "invalid_request", "invalid_resource", "incompatible_plugin", "unsupported_operation", "authentication_required", "session_expired", "challenge_expired", "invalid_cursor", "not_found", "network", "rate_limited", "busy", "cancelled", "source_disabled", "source_unavailable", "internal":
+		return newProtocolError(code, "Source request failed ("+code+"). Retry, sign in, or update the source as appropriate."), true
+	}
+	return nil, false
+}
+
+func internalProtocolError() *ProtocolError {
+	return newProtocolError("internal", "Source request failed (internal). Retry, sign in, or update the source as appropriate.")
+}
+
+func sourceUnavailableError() *ProtocolError {
+	return newProtocolError("source_unavailable", "Source stopped. Retry or update the source.")
+}
+
+func stoppedAtLimitError() *ProtocolError {
+	return newProtocolError("source_unavailable", "Source stopped at its time or memory limit. Retry the operation.")
+}
+
+func unsupportedOperationError() *ProtocolError {
+	return newProtocolError("unsupported_operation", "This source operation is not supported.")
+}
+
+func busyError() *ProtocolError {
+	return newProtocolError("busy", "Source is busy. Wait for another request to finish.")
+}
+
+func cancelledError() *ProtocolError {
+	return newProtocolError("cancelled", "Source request cancelled.")
+}
+
+func invalidRequestError() *ProtocolError {
+	return newProtocolError("invalid_request", "Source request is invalid.")
+}
+
+func incompatiblePluginError() *ProtocolError {
+	return newProtocolError("incompatible_plugin", "Source description does not match the verified package. Install a compatible source update.")
+}
+
+const (
+	describeTimeout       = 10 * time.Second
+	operationTimeout      = 30 * time.Second
+	engineMemoryLimit     = 64 << 20
+	maxConcurrentCalls    = 16
+	maxInFlightRequests   = 8
+	maxResultBytes        = 1 << 20
+	maxRequestBodyBytes   = 1 << 20
+	maxResponseBodyBytes  = 8 << 20
+	maxRedirectHops       = 5
+	maxProtocolTimers     = 256
+	maxProtocolTimerDelay = 60_000.0
+	sourceIdleTimeout     = time.Minute
+)
+
+type fetchError struct {
+	code    string
+	message string
+}
+
+func (e *fetchError) Error() string { return e.message }
+
+func newFetchError(code, message string) *fetchError {
+	return &fetchError{code: code, message: message}
+}
+
+func invalidResourceFetchError() *fetchError {
+	return newFetchError("invalid_resource", "Source resource must use an approved public HTTPS origin and permitted headers.")
+}
+
+func networkFetchError() *fetchError {
+	return newFetchError("network", "Source request failed. Check the network, then retry.")
+}
+
+func cancelledFetchError() *fetchError {
+	return newFetchError("cancelled", "Source request cancelled.")
+}
+
 type pluginRuntime struct {
-	mu           sync.Mutex
-	rt           *moejs.Runtime
-	loop         *eventloop.Loop
-	mod          *moejs.Module
-	manifest     model.SourceManifest
-	sourceID     string
-	host         *Host
-	client       *http.Client
-	jar          http.CookieJar
+	rt       *moejs.Runtime
+	loop     *eventloop.Loop
+	mod      *moejs.Module
+	manifest model.SourceManifest
+	sourceID string
+	host     *Host
+	exports  moejs.Value
+
+	instanceCtx context.Context
+	cancelInst  context.CancelFunc
+	runRelease  func(func(*moejs.Runtime))
+	runFinished chan struct{}
+	stopped     atomic.Bool
+	stopOnce    sync.Once
+
+	pendingMu    sync.Mutex
+	pending      map[uint64]*pendingCall
+	nextCallID   uint64
+	pendingCount atomic.Int64
+
+	inFlightRequests atomic.Int64
+	transport        *http.Transport
+	clientMu         sync.RWMutex
+	client           *http.Client
+	origins          []string
+
 	storage      map[string]string
 	ownerBinding string
-	callContext  context.Context
+
+	timerSet   moejs.Value
+	timerClear moejs.Value
+	timers     map[uint32]moejs.Value
+	nextTimer  uint32
+	timerCount atomic.Int64
+
+	idleMu    sync.Mutex
+	idleTimer *time.Timer
+	lastUsed  atomic.Int64
+
+	redactor *sourceRedactor
 }
 
 type pluginFetchRequest struct {
 	URL          string            `json:"url"`
 	Method       string            `json:"method"`
 	Headers      map[string]string `json:"headers"`
-	Body         any               `json:"body"`
 	ResponseType string            `json:"responseType"`
-	TimeoutMS    uint32            `json:"timeout_ms"`
 }
 
 type pluginFetchResponse struct {
-	Status     int               `json:"status"`
-	Headers    map[string]string `json:"headers"`
-	Body       any               `json:"body"`
-	URL        string            `json:"url"`
-	SetCookies []string          `json:"setCookies"`
-	rawBody    []byte
+	Status     int
+	Headers    map[string]string
+	Body       []byte
+	URL        string
+	SetCookies []string
 }
 
-func (h *Host) runtimeLocked(sourceID string) (*pluginRuntime, error) {
-	if p := h.runtimes[sourceID]; p != nil {
-		return p, nil
+type pendingCall struct {
+	done chan struct{}
+	once sync.Once
+	raw  []byte
+	err  error
+}
+
+func (c *pendingCall) finish(raw []byte, err error) bool {
+	first := false
+	c.once.Do(func() {
+		c.raw, c.err = raw, err
+		close(c.done)
+		first = true
+	})
+	return first
+}
+
+func (c *pendingCall) finished() bool {
+	select {
+	case <-c.done:
+		return true
+	default:
+		return false
 	}
-	stored, ok := h.state.Sources[sourceID]
-	if !ok || stored.Active == nil {
-		return nil, fmt.Errorf("source not installed: %s", sourceID)
-	}
-	if !stored.Enabled {
-		return nil, fmt.Errorf("source disabled: %s", sourceID)
-	}
-	manifest := stored.Active.Manifest
-	if _, err := os.Lstat(filepath.Join(stored.Active.PackageDir, ".verified-files.json")); err == nil {
-		if err := verifyPackageSeal(stored.Active.PackageDir); err != nil {
-			return nil, err
-		}
-	}
-	entry, err := manifestEntryPath(stored.Active.PackageDir, manifest.Entry)
-	if err != nil {
-		return nil, err
-	}
-	source, err := os.ReadFile(entry)
-	if err != nil {
-		return nil, err
-	}
-	mod, err := moejs.Compile(manifest.Entry, string(source))
-	if err != nil {
-		return nil, err
-	}
-	jar, _ := cookiejar.New(nil)
-	p := &pluginRuntime{manifest: manifest, sourceID: sourceID, host: h, mod: mod, jar: jar, storage: map[string]string{}, ownerBinding: stored.OwnerBinding}
-	p.client = &http.Client{Jar: jar, Timeout: 15 * time.Second, CheckRedirect: func(req *http.Request, via []*http.Request) error {
-		if len(via) >= 5 {
-			return errors.New("too many redirects")
-		}
-		if len(via) > 0 && !sameOrigin(req.URL, via[len(via)-1].URL) {
-			req.Header.Del("Authorization")
-			req.Header.Del("Cookie")
-		}
-		if err := validatePluginURL(req.URL, h.loopback); err != nil {
-			return err
-		}
-		return nil
-	}}
-	if err := p.loadStorage(); err != nil {
-		return nil, err
-	}
-	p.rt = moejs.NewRuntime(moejs.Options{MemoryLimit: 64 << 20})
-	if err := p.installGlobals(); err != nil {
-		return nil, err
-	}
-	loop, err := eventloop.New(p.rt, eventloop.Options{})
-	if err != nil {
-		return nil, err
-	}
-	p.loop = loop
-	if err := p.rt.Load(mod); err != nil {
-		return nil, err
-	}
-	h.runtimes[sourceID] = p
-	return p, nil
 }
 
 func sameOrigin(a, b *url.URL) bool {
-	return strings.EqualFold(a.Scheme, b.Scheme) && strings.EqualFold(a.Host, b.Host)
+	return canonicalOrigin(a) == canonicalOrigin(b)
 }
 
-func privateIP(ip net.IP) bool {
-	return ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip.IsUnspecified() || ip.IsMulticast()
+func canonicalOrigin(u *url.URL) string {
+	if u == nil {
+		return ""
+	}
+	host := strings.ToLower(u.Hostname())
+	if strings.Contains(host, ":") && !strings.HasPrefix(host, "[") {
+		host = "[" + host + "]"
+	}
+	port := u.Port()
+	if port != "" && !((u.Scheme == "https" && port == "443") || (u.Scheme == "http" && port == "80")) {
+		host += ":" + port
+	}
+	return strings.ToLower(u.Scheme) + "://" + host
+}
+
+func publicIP(ip net.IP) bool {
+	if ip == nil {
+		return false
+	}
+	if v4 := ip.To4(); v4 != nil {
+		a, b, c := v4[0], v4[1], v4[2]
+		return !(ip.IsPrivate() || ip.IsLoopback() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip.IsUnspecified() || ip.IsMulticast() || a == 0 || a >= 240 || (a == 100 && b >= 64 && b <= 127) || (a == 192 && b == 0 && (c == 0 || c == 2)) || (a == 198 && (b == 18 || b == 19 || b == 51)) || (a == 203 && b == 0 && c == 113))
+	}
+	addr, err := netip.ParseAddr(ip.String())
+	if err != nil {
+		return false
+	}
+	if addr.Is4In6() {
+		return publicIP(net.IP(addr.Unmap().AsSlice()))
+	}
+	if !addr.Is6() {
+		return false
+	}
+	b := addr.As16()
+	seg0 := binary.BigEndian.Uint16(b[0:2])
+	seg1 := binary.BigEndian.Uint16(b[2:4])
+	return (seg0&0xe000) == 0x2000 && !(seg0 == 0x2001 && (seg1 == 0xdb8 || seg1 < 0x0200))
+}
+
+func privateIP(ip net.IP) bool { return !publicIP(ip) }
+
+func loopbackIPOrName(host string, ip net.IP) bool {
+	if ip != nil {
+		return ip.IsLoopback()
+	}
+	return strings.EqualFold(strings.TrimSuffix(host, "."), "localhost")
 }
 
 func validatePluginURL(u *url.URL, allowLoopback bool) error {
-	if u.Scheme != "https" && u.Scheme != "http" {
-		return errors.New("only HTTP(S) requests are allowed")
+	if u == nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" {
+		return errors.New("only HTTP(S) request URLs with a host are allowed")
 	}
-	if u.Scheme == "http" && !allowLoopback {
-		return errors.New("plain HTTP requests are not allowed")
+	if u.User != nil {
+		return errors.New("request URL userinfo is not allowed")
 	}
 	host := u.Hostname()
 	if host == "" {
 		return errors.New("request URL has no host")
 	}
-	if ip := net.ParseIP(host); ip != nil {
-		if privateIP(ip) && !(allowLoopback && ip.IsLoopback()) {
-			return errors.New("private network addresses are not allowed")
-		}
-		return nil
+	ip := net.ParseIP(host)
+	loopback := loopbackIPOrName(host, ip)
+	if u.Scheme == "http" && !(allowLoopback && loopback) {
+		return errors.New("plain HTTP requests are not allowed")
 	}
-	addresses, err := net.LookupIP(host)
-	if err != nil {
-		return err
-	}
-	for _, ip := range addresses {
-		if privateIP(ip) && !(allowLoopback && ip.IsLoopback()) {
-			return errors.New("private network addresses are not allowed")
-		}
+	if ip != nil && !publicIP(ip) && !(allowLoopback && ip.IsLoopback()) {
+		return errors.New("private network addresses are not allowed")
 	}
 	return nil
+}
+
+func canonicalOriginString(rawurl string) (string, error) {
+	u, err := url.Parse(rawurl)
+	if err != nil {
+		return "", err
+	}
+	return canonicalOrigin(u), nil
 }
 
 func originAllowed(rawurl string, origins []string) bool {
@@ -177,111 +306,231 @@ func originAllowed(rawurl string, origins []string) bool {
 	if err != nil {
 		return false
 	}
-	origin := u.Scheme + "://" + u.Host
+	origin := canonicalOrigin(u)
 	for _, allowed := range origins {
-		if strings.TrimSuffix(allowed, "/") == origin {
+		allowedOrigin, err := canonicalOriginString(strings.TrimSuffix(allowed, "/"))
+		if err == nil && allowedOrigin == origin {
 			return true
 		}
 	}
 	return false
 }
 
+func validHeaderName(name string) bool {
+	if name == "" {
+		return false
+	}
+	for _, r := range name {
+		if r > 127 || r < 33 {
+			return false
+		}
+		switch r {
+		case '(', ')', '<', '>', '@', ',', ';', ':', '\\', '"', '/', '[', ']', '?', '=', '{', '}', ' ', '\t':
+			return false
+		}
+	}
+	return true
+}
+
 func forbiddenHeader(name string) bool {
 	name = strings.ToLower(name)
 	switch name {
-	case "host", "connection", "keep-alive", "proxy-authenticate", "proxy-authorization", "te", "trailer", "transfer-encoding", "upgrade":
+	case "host", "content-length", "connection", "keep-alive", "expect", "te", "trailer", "transfer-encoding", "upgrade":
 		return true
 	}
 	return strings.HasPrefix(name, "sec-") || strings.HasPrefix(name, "proxy-")
 }
 
-func (p *pluginRuntime) performFetch(ctx context.Context, request pluginFetchRequest) (pluginFetchResponse, error) {
-	if request.Method == "" {
-		request.Method = http.MethodGet
+func validatePluginHeaders(headers map[string]string) error {
+	seen := map[string]bool{}
+	for name, value := range headers {
+		lower := strings.ToLower(name)
+		if !validHeaderName(name) || forbiddenHeader(lower) || seen[lower] || strings.ContainsAny(value, "\r\n\x00") {
+			return errors.New("request headers are invalid")
+		}
+		seen[lower] = true
+		if lower == "referer" || lower == "origin" {
+			u, err := url.Parse(value)
+			if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil {
+				return errors.New("Referer and Origin must be HTTPS URLs without userinfo")
+			}
+		}
 	}
+	return nil
+}
+
+func secureDialContext(allowLoopback bool) func(context.Context, string, string) (net.Conn, error) {
+	return func(ctx context.Context, network, address string) (net.Conn, error) {
+		host, port, err := net.SplitHostPort(address)
+		if err != nil {
+			return nil, err
+		}
+		host = strings.Trim(host, "[]")
+		var addresses []net.IP
+		if ip := net.ParseIP(host); ip != nil {
+			addresses = []net.IP{ip}
+		} else {
+			resolved, err := net.DefaultResolver.LookupIP(ctx, "ip", host)
+			if err != nil {
+				return nil, err
+			}
+			addresses = resolved
+		}
+		if len(addresses) == 0 {
+			return nil, errors.New("source host did not resolve")
+		}
+		for _, ip := range addresses {
+			if !publicIP(ip) && !(allowLoopback && ip.IsLoopback()) {
+				return nil, errors.New("source host resolves to a non-public address")
+			}
+		}
+		dialer := &net.Dialer{Timeout: 15 * time.Second}
+		var lastErr error
+		for _, ip := range addresses {
+			conn, err := dialer.DialContext(ctx, network, net.JoinHostPort(ip.String(), port))
+			if err == nil {
+				return conn, nil
+			}
+			lastErr = err
+		}
+		return nil, lastErr
+	}
+}
+
+func (p *pluginRuntime) checkRedirect(req *http.Request, via []*http.Request) error {
+	if len(via) > maxRedirectHops {
+		return newFetchError("network", "Source request exceeded the redirect limit.")
+	}
+	if err := validatePluginURL(req.URL, p.host.loopback); err != nil {
+		return invalidResourceFetchError()
+	}
+	if !originAllowed(req.URL.String(), p.origins) {
+		return invalidResourceFetchError()
+	}
+	if len(via) > 0 && !sameOrigin(req.URL, via[len(via)-1].URL) {
+		req.Header.Del("Authorization")
+		req.Header.Del("Cookie")
+	}
+	return nil
+}
+
+type observingRoundTripper struct {
+	base     http.RoundTripper
+	redactor *sourceRedactor
+}
+
+func (o observingRoundTripper) RoundTrip(request *http.Request) (*http.Response, error) {
+	response, err := o.base.RoundTrip(request)
+	if response != nil {
+		for _, value := range response.Header.Values("Set-Cookie") {
+			o.redactor.remember(cookieSecret(value))
+		}
+	}
+	return response, err
+}
+
+func (p *pluginRuntime) newClient(jar http.CookieJar) *http.Client {
+	return &http.Client{Transport: observingRoundTripper{base: p.transport, redactor: p.redactor}, Jar: jar, CheckRedirect: p.checkRedirect}
+}
+
+func (p *pluginRuntime) resetCookies() {
+	jar, _ := cookiejar.New(nil)
+	client := p.newClient(jar)
+	p.clientMu.Lock()
+	p.client = client
+	p.clientMu.Unlock()
+}
+
+func (p *pluginRuntime) currentClient() *http.Client {
+	p.clientMu.RLock()
+	defer p.clientMu.RUnlock()
+	return p.client
+}
+
+func (p *pluginRuntime) performFetch(ctx context.Context, request pluginFetchRequest, bodyBytes []byte) (pluginFetchResponse, error) {
 	method := strings.ToUpper(request.Method)
+	if method == "" {
+		method = http.MethodGet
+	}
 	switch method {
 	case http.MethodGet, http.MethodHead, http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete:
 	default:
-		return pluginFetchResponse{}, errors.New("unsupported request method")
+		return pluginFetchResponse{}, invalidResourceFetchError()
 	}
 	u, err := url.Parse(request.URL)
-	if err != nil {
-		return pluginFetchResponse{}, err
+	if err != nil || validatePluginURL(u, p.host.loopback) != nil {
+		return pluginFetchResponse{}, invalidResourceFetchError()
 	}
-	if !originAllowed(request.URL, append(append([]string(nil), p.manifest.ResourceOrigins...), p.manifest.MediaOrigins...)) {
-		return pluginFetchResponse{}, errors.New("request origin is not declared by the source")
+	if !originAllowed(request.URL, p.origins) {
+		return pluginFetchResponse{}, invalidResourceFetchError()
 	}
-	if err := validatePluginURL(u, p.host.loopback); err != nil {
-		return pluginFetchResponse{}, err
+	if err := validatePluginHeaders(request.Headers); err != nil {
+		return pluginFetchResponse{}, invalidResourceFetchError()
+	}
+	if len(bodyBytes) > maxRequestBodyBytes {
+		return pluginFetchResponse{}, invalidResourceFetchError()
 	}
 	var body io.Reader
-	if request.Body != nil {
-		var data []byte
-		switch value := request.Body.(type) {
-		case string:
-			data = []byte(value)
-		case []byte:
-			data = value
-		default:
-			encoded, _ := json.Marshal(value)
-			data = encoded
-		}
-		if len(data) > 1<<20 {
-			return pluginFetchResponse{}, errors.New("request body exceeds 1 MiB")
-		}
-		body = bytes.NewReader(data)
+	if bodyBytes != nil {
+		body = bytes.NewReader(bodyBytes)
 	}
-	timeout := 10 * time.Second
-	if request.TimeoutMS > 0 {
-		timeout = time.Duration(request.TimeoutMS) * time.Millisecond
-	}
-	reqCtx, cancel := context.WithTimeout(ctx, timeout)
+	reqCtx, cancel := context.WithTimeout(ctx, operationTimeout)
 	defer cancel()
 	req, err := http.NewRequestWithContext(reqCtx, method, request.URL, body)
 	if err != nil {
-		return pluginFetchResponse{}, err
+		return pluginFetchResponse{}, invalidResourceFetchError()
 	}
 	for name, value := range request.Headers {
-		if forbiddenHeader(name) {
-			return pluginFetchResponse{}, fmt.Errorf("forbidden request header %s", name)
-		}
 		req.Header.Set(name, value)
+		if strings.EqualFold(name, "cookie") || strings.EqualFold(name, "authorization") {
+			p.redactor.remember(value)
+		}
 	}
-	res, err := p.client.Do(req)
+	res, err := p.currentClient().Do(req)
 	if err != nil {
-		return pluginFetchResponse{}, err
+		var typed *fetchError
+		if errors.As(err, &typed) {
+			return pluginFetchResponse{}, typed
+		}
+		if errors.Is(err, context.Canceled) && errors.Is(ctx.Err(), context.Canceled) {
+			return pluginFetchResponse{}, cancelledFetchError()
+		}
+		return pluginFetchResponse{}, networkFetchError()
 	}
 	defer res.Body.Close()
-	data, err := io.ReadAll(io.LimitReader(res.Body, (8<<20)+1))
-	if err != nil {
-		return pluginFetchResponse{}, err
+	if res.ContentLength > maxResponseBodyBytes {
+		return pluginFetchResponse{}, invalidResourceFetchError()
 	}
-	if len(data) > 8<<20 {
-		return pluginFetchResponse{}, errors.New("response body exceeds 8 MiB")
+	data, err := io.ReadAll(io.LimitReader(res.Body, maxResponseBodyBytes+1))
+	if err != nil {
+		if errors.Is(err, context.Canceled) && errors.Is(ctx.Err(), context.Canceled) {
+			return pluginFetchResponse{}, cancelledFetchError()
+		}
+		return pluginFetchResponse{}, networkFetchError()
+	}
+	if len(data) > maxResponseBodyBytes {
+		return pluginFetchResponse{}, invalidResourceFetchError()
 	}
 	headers := map[string]string{}
 	setCookies := append([]string(nil), res.Header.Values("Set-Cookie")...)
+	for _, value := range setCookies {
+		p.redactor.remember(cookieSecret(value))
+	}
 	for name, values := range res.Header {
 		if strings.EqualFold(name, "set-cookie") {
 			continue
 		}
 		headers[strings.ToLower(name)] = strings.Join(values, ", ")
 	}
-	var decoded any = string(data)
-	switch strings.ToLower(request.ResponseType) {
-	case "", "text":
-		decoded = string(data)
-	case "json":
-		if len(data) == 0 {
-			decoded = nil
-		} else if err := json.Unmarshal(data, &decoded); err != nil {
-			return pluginFetchResponse{}, err
-		}
-	case "bytes":
-		decoded = nil
+	return pluginFetchResponse{Status: res.StatusCode, Headers: headers, Body: data, URL: res.Request.URL.String(), SetCookies: setCookies}, nil
+}
+
+func cookieSecret(setCookie string) string {
+	parts := strings.SplitN(setCookie, "=", 2)
+	if len(parts) != 2 {
+		return ""
 	}
-	return pluginFetchResponse{Status: res.StatusCode, Headers: headers, Body: decoded, URL: res.Request.URL.String(), SetCookies: setCookies, rawBody: append([]byte(nil), data...)}, nil
+	return strings.SplitN(parts[1], ";", 2)[0]
 }
 
 func strictString(r *moejs.Realm, value moejs.Value) (string, error) {
@@ -304,6 +553,298 @@ func storageSize(entries map[string]string) int {
 	return total
 }
 
+func callableValue(v moejs.Value) bool {
+	return v.IsObject() && v.AsObject().IsCallable()
+}
+
+func (p *pluginRuntime) acquireRequestSlot() bool {
+	for {
+		n := p.inFlightRequests.Load()
+		if n >= maxInFlightRequests {
+			return false
+		}
+		if p.inFlightRequests.CompareAndSwap(n, n+1) {
+			return true
+		}
+	}
+}
+
+func codedJSError(rt *moejs.Runtime, code, message string) error {
+	object := rt.Realm().NewError(engine.KindError, "%s", message)
+	if err := object.SetProp(rt.Realm(), rt.Realm().KeyFromGoString("code"), moejs.String(code)); err != nil {
+		return err
+	}
+	return rt.Realm().Throw(engine.ObjectValue(object))
+}
+
+func jsRejectionError(rt *moejs.Runtime, err error) error {
+	var typed *fetchError
+	if errors.As(err, &typed) {
+		return codedJSError(rt, typed.code, typed.message)
+	}
+	return err
+}
+
+func setObjectProperty(rt *moejs.Runtime, object *engine.Object, key string, value moejs.Value) error {
+	return object.SetProp(rt.Realm(), rt.Realm().KeyFromGoString(key), value)
+}
+
+func setObjectGoValue(rt *moejs.Runtime, object *engine.Object, key string, value any) error {
+	converted, err := rt.FromGo(value)
+	if err != nil {
+		return err
+	}
+	return setObjectProperty(rt, object, key, converted)
+}
+
+func fetchResponseValue(rt *moejs.Runtime, response pluginFetchResponse, responseType string) (moejs.Value, error) {
+	object := rt.Realm().NewObject()
+	if err := setObjectGoValue(rt, object, "status", response.Status); err != nil {
+		return moejs.Undefined(), err
+	}
+	if err := setObjectGoValue(rt, object, "url", response.URL); err != nil {
+		return moejs.Undefined(), err
+	}
+	if err := setObjectGoValue(rt, object, "headers", response.Headers); err != nil {
+		return moejs.Undefined(), err
+	}
+	if err := setObjectGoValue(rt, object, "setCookies", response.SetCookies); err != nil {
+		return moejs.Undefined(), err
+	}
+	var body moejs.Value
+	var err error
+	switch responseType {
+	case "bytes":
+		body, err = byteArrayValue(rt.Realm(), response.Body)
+	case "json":
+		body, err = rt.ParseJSON(response.Body)
+	default:
+		body = moejs.String(strings.ToValidUTF8(string(response.Body), "\uFFFD"))
+	}
+	if err != nil {
+		return moejs.Undefined(), err
+	}
+	if err := setObjectProperty(rt, object, "body", body); err != nil {
+		return moejs.Undefined(), err
+	}
+	return engine.ObjectValue(object), nil
+}
+
+func decodeFetchRequest(rt *moejs.Runtime, r *moejs.Realm, value moejs.Value) (pluginFetchRequest, []byte, error) {
+	var request pluginFetchRequest
+	if value.IsUndefined() || value.IsNull() {
+		return request, nil, r.TypeError("request options are required")
+	}
+	if err := rt.Unmarshal(value, &request); err != nil {
+		return request, nil, err
+	}
+	if request.Method == "" {
+		request.Method = http.MethodGet
+	}
+	if request.ResponseType == "" {
+		request.ResponseType = "text"
+	}
+	if request.ResponseType != "text" && request.ResponseType != "json" && request.ResponseType != "bytes" {
+		return request, nil, r.TypeError("responseType must be text, json or bytes")
+	}
+	bodyValue, err := rt.Get(value, "body")
+	if err != nil {
+		return request, nil, err
+	}
+	if bodyValue.IsUndefined() || bodyValue.IsNull() {
+		return request, nil, nil
+	}
+	body, err := bytesValue(r, bodyValue)
+	return request, body, err
+}
+
+type sourceRedactor struct {
+	mu      sync.Mutex
+	secrets map[string]bool
+	window  time.Time
+	count   int
+	warned  bool
+}
+
+func newSourceRedactor() *sourceRedactor {
+	return &sourceRedactor{secrets: map[string]bool{}, window: time.Now()}
+}
+
+func (r *sourceRedactor) remember(values ...string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, value := range values {
+		if len([]rune(value)) >= 4 && len(r.secrets) < 1024 {
+			r.secrets[value] = true
+		}
+	}
+}
+
+func collectStrings(value any, out *map[string]bool) {
+	switch typed := value.(type) {
+	case string:
+		if typed != "" {
+			(*out)[typed] = true
+		}
+	case []any:
+		for _, item := range typed {
+			collectStrings(item, out)
+		}
+	case map[string]any:
+		for _, item := range typed {
+			collectStrings(item, out)
+		}
+	}
+}
+
+func (r *sourceRedactor) rememberCredentials(value any) {
+	object, ok := value.(map[string]any)
+	if !ok {
+		return
+	}
+	credentials, ok := object["credentials"]
+	if !ok {
+		return
+	}
+	secrets := map[string]bool{}
+	collectStrings(credentials, &secrets)
+	list := make([]string, 0, len(secrets))
+	for secret := range secrets {
+		list = append(list, secret)
+	}
+	r.remember(list...)
+}
+
+func truncateLogText(value string, limit int) string {
+	runes := []rune(value)
+	if len(runes) <= limit {
+		return value
+	}
+	return string(runes[:limit]) + "…"
+}
+
+func redactURLs(text string) string {
+	var output strings.Builder
+	rest := text
+	for {
+		httpIndex := strings.Index(rest, "http://")
+		httpsIndex := strings.Index(rest, "https://")
+		start := -1
+		switch {
+		case httpsIndex >= 0 && (httpIndex < 0 || httpsIndex < httpIndex):
+			start = httpsIndex
+		case httpIndex >= 0:
+			start = httpIndex
+		}
+		if start < 0 {
+			output.WriteString(rest)
+			break
+		}
+		end := len(rest)
+		for index, char := range rest[start:] {
+			if char <= ' ' || strings.ContainsRune("\"'<>`", char) {
+				end = start + index
+				break
+			}
+		}
+		link := rest[start:end]
+		output.WriteString(rest[:start])
+		if cut := strings.IndexAny(link, "?#"); cut >= 0 {
+			output.WriteString(link[:cut])
+			output.WriteString("?[redacted]")
+		} else {
+			output.WriteString(link)
+		}
+		rest = rest[end:]
+	}
+	return output.String()
+}
+
+func sensitiveFieldName(name string) bool {
+	name = strings.ToLower(name)
+	for _, part := range []string{"authorization", "cookie", "credential", "csrf", "key", "pass", "secret", "session", "sign", "token"} {
+		if strings.Contains(name, part) {
+			return true
+		}
+	}
+	return false
+}
+
+func (r *sourceRedactor) redactString(value string) string {
+	r.mu.Lock()
+	secrets := make([]string, 0, len(r.secrets))
+	for secret := range r.secrets {
+		secrets = append(secrets, secret)
+	}
+	r.mu.Unlock()
+	for _, secret := range secrets {
+		value = strings.ReplaceAll(value, secret, "[redacted]")
+	}
+	return redactURLs(value)
+}
+
+func (r *sourceRedactor) sanitizeFields(value any) any {
+	switch typed := value.(type) {
+	case map[string]any:
+		out := make(map[string]any, len(typed))
+		for key, item := range typed {
+			if sensitiveFieldName(key) {
+				out[key] = "[redacted]"
+			} else {
+				out[key] = r.sanitizeFields(item)
+			}
+		}
+		return out
+	case []any:
+		out := make([]any, len(typed))
+		for i, item := range typed {
+			out[i] = r.sanitizeFields(item)
+		}
+		return out
+	case string:
+		return r.redactString(typed)
+	default:
+		return value
+	}
+}
+
+func (r *sourceRedactor) allow() (bool, bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	now := time.Now()
+	if now.Sub(r.window) >= time.Minute {
+		r.window, r.count, r.warned = now, 0, false
+	}
+	if r.count < 100 {
+		r.count++
+		return true, false
+	}
+	if !r.warned {
+		r.warned = true
+		return true, true
+	}
+	return false, false
+}
+
+func (r *sourceRedactor) record(sourceID, level, message string, fields any) {
+	allowed, warning := r.allow()
+	if !allowed {
+		return
+	}
+	if warning {
+		message = "Source log rate limit reached; later records in this minute are dropped."
+		fields = nil
+	}
+	message = truncateLogText(r.redactString(message), 1024)
+	fieldText := "{}"
+	if fields != nil {
+		if data, err := json.Marshal(r.sanitizeFields(fields)); err == nil {
+			fieldText = truncateLogText(string(data), 4096)
+		}
+	}
+	log.Printf("openkara::streaming_source source=%s level=%s message=%q fields=%s", sourceID, level, message, fieldText)
+}
+
 func (p *pluginRuntime) installGlobals() error {
 	storage := map[string]any{
 		"get": moejs.NativeFunc(func(r *moejs.Realm, this moejs.Value, args []moejs.Value) (moejs.Value, error) {
@@ -314,7 +855,7 @@ func (p *pluginRuntime) installGlobals() error {
 			if value, ok := p.storage[key]; ok {
 				return moejs.String(value), nil
 			}
-			return moejs.Null(), nil
+			return moejs.Undefined(), nil
 		}),
 		"set": moejs.NativeFunc(func(r *moejs.Realm, this moejs.Value, args []moejs.Value) (moejs.Value, error) {
 			key, err := strictString(r, moejs.Arg(args, 0))
@@ -360,55 +901,156 @@ func (p *pluginRuntime) installGlobals() error {
 			return r.FromGo(keys)
 		}),
 	}
-	log := map[string]any{}
+	logAPI := map[string]any{}
 	for _, level := range []string{"debug", "info", "warn", "error"} {
-		log[level] = moejs.NativeFunc(func(r *moejs.Realm, this moejs.Value, args []moejs.Value) (moejs.Value, error) {
+		level := level
+		logAPI[level] = moejs.NativeFunc(func(r *moejs.Realm, this moejs.Value, args []moejs.Value) (moejs.Value, error) {
+			messageValue := moejs.Arg(args, 0)
+			message := ""
+			if messageValue.IsString() {
+				message = messageValue.AsString().GoString()
+			} else if data, err := p.rt.AppendJSON(nil, messageValue); err == nil {
+				message = string(data)
+			}
+			var fields any
+			if len(args) > 1 && !args[1].IsUndefined() && !args[1].IsNull() {
+				fields, _ = p.rt.ToGo(args[1])
+			}
+			p.redactor.record(p.sourceID, level, message, fields)
 			return moejs.Undefined(), nil
 		})
 	}
 	openkara := map[string]any{
 		"request": moejs.NativeFunc(func(r *moejs.Realm, this moejs.Value, args []moejs.Value) (moejs.Value, error) {
-			var request pluginFetchRequest
-			if err := p.rt.Unmarshal(moejs.Arg(args, 0), &request); err != nil {
-				return moejs.Undefined(), err
-			}
-			bodyValue, err := p.rt.Get(moejs.Arg(args, 0), "body")
-			if err != nil {
-				return moejs.Undefined(), err
-			}
-			if !bodyValue.IsUndefined() && !bodyValue.IsNull() {
-				body, err := bytesValue(r, bodyValue)
-				if err != nil {
-					return moejs.Undefined(), err
-				}
-				request.Body = body
-			}
-			callCtx := p.callContext
-			if callCtx == nil {
-				callCtx = context.Background()
-			}
-			response, err := p.performFetch(callCtx, request)
-			if err != nil {
-				return moejs.Undefined(), err
-			}
-			var body moejs.Value
-			if strings.EqualFold(request.ResponseType, "bytes") {
-				body, err = byteArrayValue(r, response.rawBody)
-			} else {
-				body, err = r.FromGo(response.Body)
+			promise, settle := p.loop.NewPromise()
+			request, body, err := decodeFetchRequest(p.rt, r, moejs.Arg(args, 0))
+			if err == nil && !p.acquireRequestSlot() {
+				err = newFetchError("busy", "Too many source requests are in flight.")
 			}
 			if err != nil {
-				return moejs.Undefined(), err
+				settle(func(rt *moejs.Runtime) (moejs.Value, error) {
+					return moejs.Undefined(), jsRejectionError(rt, err)
+				})
+				return promise, nil
 			}
-			return r.FromGo(map[string]any{"status": response.Status, "url": response.URL, "headers": response.Headers, "setCookies": response.SetCookies, "body": body})
+			go func() {
+				defer p.inFlightRequests.Add(-1)
+				response, fetchErr := p.performFetch(p.instanceCtx, request, body)
+				settle(func(rt *moejs.Runtime) (moejs.Value, error) {
+					if fetchErr != nil {
+						return moejs.Undefined(), jsRejectionError(rt, fetchErr)
+					}
+					return fetchResponseValue(rt, response, request.ResponseType)
+				})
+			}()
+			return promise, nil
 		}),
 		"storage":  storage,
-		"log":      log,
+		"log":      logAPI,
 		"crypto":   p.cryptoAPI(),
 		"encoding": p.encodingAPI(),
 	}
 	if err := p.rt.SetGlobal("openkara", openkara); err != nil {
 		return err
+	}
+	return nil
+}
+
+func (p *pluginRuntime) installProtocolTimers() error {
+	global := engine.ObjectValue(p.rt.Realm().Global)
+	originalSet, err := p.rt.Get(global, "setTimeout")
+	if err != nil {
+		return err
+	}
+	originalClear, err := p.rt.Get(global, "clearTimeout")
+	if err != nil {
+		return err
+	}
+	if !callableValue(originalSet) || !callableValue(originalClear) {
+		return errors.New("event loop timers are unavailable")
+	}
+	p.timerSet, p.timerClear = originalSet, originalClear
+	p.timers = map[uint32]moejs.Value{}
+	setTimeout := p.rt.Function("setTimeout", 2, moejs.NativeFunc(func(r *moejs.Realm, this moejs.Value, args []moejs.Value) (moejs.Value, error) {
+		callback := moejs.Arg(args, 0)
+		if !callableValue(callback) {
+			return moejs.Undefined(), r.TypeError("setTimeout callback must be a function")
+		}
+		if len(p.timers) >= maxProtocolTimers {
+			return moejs.Undefined(), r.RangeError("too many pending timers")
+		}
+		delay := 0.0
+		if len(args) > 1 {
+			converted, err := r.ToNumber(args[1])
+			if err != nil {
+				return moejs.Undefined(), err
+			}
+			if !math.IsNaN(converted) && !math.IsInf(converted, 0) && converted > 0 {
+				delay = math.Min(converted, maxProtocolTimerDelay)
+			}
+		}
+		id := uint32(0)
+		for i := 0; i < maxProtocolTimers; i++ {
+			p.nextTimer++
+			if p.nextTimer == 0 {
+				p.nextTimer = 1
+			}
+			if _, exists := p.timers[p.nextTimer]; !exists {
+				id = p.nextTimer
+				break
+			}
+		}
+		if id == 0 {
+			return moejs.Undefined(), r.RangeError("too many pending timers")
+		}
+		wrapped := p.rt.Function("timer", 0, moejs.NativeFunc(func(r *moejs.Realm, this moejs.Value, args []moejs.Value) (moejs.Value, error) {
+			if _, exists := p.timers[id]; !exists {
+				return moejs.Undefined(), nil
+			}
+			delete(p.timers, id)
+			p.timerCount.Add(-1)
+			_, err := p.rt.CallFunction(callback, moejs.Undefined())
+			return moejs.Undefined(), err
+		}))
+		timeout, err := p.rt.CallFunction(p.timerSet, moejs.Undefined(), wrapped, moejs.Number(delay))
+		if err != nil {
+			return moejs.Undefined(), err
+		}
+		p.timers[id] = timeout
+		p.timerCount.Add(1)
+		return moejs.Number(float64(id)), nil
+	}))
+	clearTimeout := p.rt.Function("clearTimeout", 1, moejs.NativeFunc(func(r *moejs.Realm, this moejs.Value, args []moejs.Value) (moejs.Value, error) {
+		value := moejs.Arg(args, 0)
+		if !value.IsNumber() {
+			return moejs.Undefined(), nil
+		}
+		id := uint32(value.AsNumber())
+		timeout, exists := p.timers[id]
+		if !exists {
+			return moejs.Undefined(), nil
+		}
+		delete(p.timers, id)
+		p.timerCount.Add(-1)
+		_, err := p.rt.CallFunction(p.timerClear, moejs.Undefined(), timeout)
+		return moejs.Undefined(), err
+	}))
+	globalObject := p.rt.Realm().Global
+	for name, value := range map[string]moejs.Value{"setTimeout": setTimeout, "clearTimeout": clearTimeout} {
+		if err := globalObject.SetProp(p.rt.Realm(), p.rt.Realm().KeyFromGoString(name), value); err != nil {
+			return err
+		}
+	}
+	for _, name := range []string{"setInterval", "clearInterval", "setImmediate", "clearImmediate"} {
+		if err := globalObject.SetProp(p.rt.Realm(), p.rt.Realm().KeyFromGoString(name), moejs.Undefined()); err != nil {
+			return err
+		}
+	}
+	// Some moejs intrinsics are locked by the shared-intrinsics realm and cannot
+	// be removed. Delete what can be deleted; the protocol-facing timer surface
+	// above is always hidden or replaced.
+	for _, name := range []string{"queueMicrotask", "TextEncoder", "TextDecoder", "structuredClone", "atob", "btoa"} {
+		_ = globalObject.DeletePropertyOrThrow(p.rt.Realm(), p.rt.Realm().KeyFromGoString(name))
 	}
 	return nil
 }
@@ -940,62 +1582,442 @@ func (p *pluginRuntime) aesCrypto(r *moejs.Realm, args []moejs.Value, encrypt bo
 	return byteArrayValue(r, output)
 }
 
-func (h *Host) CallSource(ctx context.Context, sourceID, method string, params any, out any) error {
-	h.mu.Lock()
-	p, err := h.runtimeLocked(sourceID)
-	h.mu.Unlock()
-	if err != nil {
-		return err
-	}
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	hook, err := p.mod.Hook("default", method)
-	if err != nil {
-		return err
-	}
-	runCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
-	defer cancel()
-	p.callContext = runCtx
-	interrupted := make(chan struct{})
-	stop := context.AfterFunc(runCtx, func() {
-		p.loop.Interrupt(context.Cause(runCtx))
-		close(interrupted)
-	})
-	var result moejs.Value
-	runErr := p.loop.Run(func(rt *moejs.Runtime) error {
-		var args []moejs.Value
-		if params != nil {
-			value, err := rt.FromGo(params)
-			if err != nil {
-				return err
+var errSourceInstanceStopped = errors.New("source instance stopped")
+
+func combinedOrigins(manifest model.SourceManifest) []string {
+	origins := append([]string(nil), manifest.ResourceOrigins...)
+	for _, origin := range manifest.MediaOrigins {
+		found := false
+		for _, existing := range origins {
+			if existing == origin {
+				found = true
+				break
 			}
-			args = append(args, value)
 		}
-		value, err := rt.Call(hook, args...)
-		result = value
+		if !found {
+			origins = append(origins, origin)
+		}
+	}
+	return origins
+}
+
+func newPluginRuntime(ctx context.Context, h *Host, sourceID, packageDir string, manifest model.SourceManifest, ownerBinding string) (*pluginRuntime, error) {
+	if _, err := os.Lstat(filepath.Join(packageDir, ".verified-files.json")); err == nil {
+		if err := verifyPackageSeal(packageDir); err != nil {
+			return nil, err
+		}
+	}
+	entry, err := manifestEntryPath(packageDir, manifest.Entry)
+	if err != nil {
+		return nil, err
+	}
+	source, err := os.ReadFile(entry)
+	if err != nil {
+		return nil, err
+	}
+	mod, err := moejs.Compile(manifest.Entry, string(source))
+	if err != nil {
+		return nil, err
+	}
+	jar, _ := cookiejar.New(nil)
+	instanceCtx, cancelInst := context.WithCancel(context.Background())
+	p := &pluginRuntime{
+		mod:          mod,
+		manifest:     manifest,
+		sourceID:     sourceID,
+		host:         h,
+		instanceCtx:  instanceCtx,
+		cancelInst:   cancelInst,
+		runFinished:  make(chan struct{}),
+		pending:      map[uint64]*pendingCall{},
+		origins:      combinedOrigins(manifest),
+		storage:      map[string]string{},
+		ownerBinding: ownerBinding,
+		redactor:     newSourceRedactor(),
+	}
+	p.transport = &http.Transport{
+		Proxy:                 nil,
+		DialContext:           secureDialContext(h.loopback),
+		TLSHandshakeTimeout:   15 * time.Second,
+		ExpectContinueTimeout: 5 * time.Second,
+	}
+	p.client = p.newClient(jar)
+	if err := p.loadStorage(); err != nil {
+		cancelInst()
+		return nil, err
+	}
+	p.rt = moejs.NewRuntime(moejs.Options{MemoryLimit: engineMemoryLimit, DisableDynamicCode: true})
+	if err := p.installGlobals(); err != nil {
+		cancelInst()
+		return nil, err
+	}
+	loop, err := eventloop.New(p.rt, eventloop.Options{})
+	if err != nil {
+		cancelInst()
+		return nil, err
+	}
+	p.loop = loop
+	if err := p.installProtocolTimers(); err != nil {
+		cancelInst()
+		return nil, err
+	}
+	if err := p.rt.Load(mod); err != nil && !errors.Is(err, moejs.ErrModulePending) {
+		cancelInst()
+		return nil, err
+	}
+	exports, ok := p.rt.Export("default")
+	if !ok || !exports.IsObject() {
+		cancelInst()
+		return nil, errors.New("source default export is not an object")
+	}
+	p.exports = exports
+	p.lastUsed.Store(time.Now().UnixNano())
+	p.runRelease = p.loop.Hold()
+	go func() {
+		_ = p.loop.Run(nil)
+		close(p.runFinished)
+		if !p.stopped.Load() {
+			p.abort()
+		}
+	}()
+	offer := map[string]any{"protocol_majors": []uint32{protocolMajor}, "host_version": hostVersion}
+	raw, err := p.call(ctx, "describe", offer, true)
+	if err != nil {
+		p.closeAndWait()
+		return nil, err
+	}
+	var description struct {
+		Protocol struct {
+			Major uint32 `json:"major"`
+		} `json:"protocol"`
+		SourceID       string `json:"source_id"`
+		PackageID      string `json:"package_id"`
+		PackageVersion string `json:"package_version"`
+	}
+	if err := json.Unmarshal(raw, &description); err != nil {
+		p.closeAndWait()
+		return nil, incompatiblePluginError()
+	}
+	if description.Protocol.Major != protocolMajor || description.SourceID != manifest.SourceID || description.PackageID != manifest.PackageID || description.PackageVersion != manifest.Version {
+		p.closeAndWait()
+		return nil, incompatiblePluginError()
+	}
+	p.touch()
+	return p, nil
+}
+
+func (p *pluginRuntime) finishStop() {
+	p.loop.Interrupt(errSourceInstanceStopped)
+	<-p.runFinished
+	p.transport.CloseIdleConnections()
+	p.host.removeRuntime(p)
+	p.failAllPending(stoppedAtLimitError())
+}
+
+func (p *pluginRuntime) abort() {
+	if p.stopped.CompareAndSwap(false, true) {
+		p.cancelInst()
+		go p.stopOnce.Do(p.finishStop)
+	}
+}
+
+func (p *pluginRuntime) closeAndWait() {
+	if p.stopped.CompareAndSwap(false, true) {
+		p.cancelInst()
+	}
+	p.stopOnce.Do(p.finishStop)
+}
+
+func (h *Host) removeRuntime(p *pluginRuntime) {
+	h.mu.Lock()
+	if h.runtimes[p.sourceID] == p {
+		delete(h.runtimes, p.sourceID)
+	}
+	h.mu.Unlock()
+}
+
+func (p *pluginRuntime) failAllPending(err error) {
+	p.pendingMu.Lock()
+	pending := make([]*pendingCall, 0, len(p.pending))
+	for _, call := range p.pending {
+		pending = append(pending, call)
+	}
+	p.pendingMu.Unlock()
+	for _, call := range pending {
+		call.finish(nil, err)
+	}
+}
+
+func (p *pluginRuntime) touch() {
+	p.lastUsed.Store(time.Now().UnixNano())
+	p.idleMu.Lock()
+	if p.idleTimer == nil {
+		p.idleTimer = time.AfterFunc(sourceIdleTimeout, p.idleExpired)
+	} else {
+		p.idleTimer.Reset(sourceIdleTimeout)
+	}
+	p.idleMu.Unlock()
+}
+
+func (p *pluginRuntime) idleExpired() {
+	if p.pendingCount.Load() != 0 || p.inFlightRequests.Load() != 0 || p.timerCount.Load() != 0 {
+		p.touch()
+		return
+	}
+	if time.Since(time.Unix(0, p.lastUsed.Load())) >= sourceIdleTimeout {
+		p.abort()
+		return
+	}
+	p.touch()
+}
+
+func (p *pluginRuntime) registerCall(control bool, method string) (*pendingCall, error) {
+	if method == "handshake" || method == "request.cancel" {
+		return nil, invalidRequestError()
+	}
+	exempt := control || method == "auth.cancel" || method == "auth.sign_out"
+	if !exempt && p.pendingCount.Load() >= maxConcurrentCalls {
+		return nil, busyError()
+	}
+	call := &pendingCall{done: make(chan struct{})}
+	p.pendingMu.Lock()
+	if p.stopped.Load() {
+		p.pendingMu.Unlock()
+		return nil, sourceUnavailableError()
+	}
+	p.nextCallID++
+	p.pending[p.nextCallID] = call
+	p.pendingCount.Add(1)
+	p.pendingMu.Unlock()
+	p.touch()
+	return call, nil
+}
+
+func (p *pluginRuntime) unregisterCall(call *pendingCall) {
+	p.pendingMu.Lock()
+	for id, candidate := range p.pending {
+		if candidate == call {
+			delete(p.pending, id)
+			break
+		}
+	}
+	p.pendingMu.Unlock()
+	p.pendingCount.Add(-1)
+	p.touch()
+}
+
+func (p *pluginRuntime) call(ctx context.Context, method string, params any, control bool) ([]byte, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	call, err := p.registerCall(control, method)
+	if err != nil {
+		return nil, err
+	}
+	defer p.unregisterCall(call)
+	paramsRaw, err := json.Marshal(params)
+	if err != nil {
+		call.finish(nil, invalidRequestError())
+	} else {
+		p.redactor.rememberCredentials(params)
+		if method == "auth.sign_out" {
+			p.resetCookies()
+		}
+		deadline := operationTimeout
+		if method == "describe" {
+			deadline = describeTimeout
+		}
+		go func() {
+			timer := time.NewTimer(deadline)
+			defer timer.Stop()
+			select {
+			case <-call.done:
+			case <-ctx.Done():
+				if call.finish(nil, cancelledError()) {
+					p.abort()
+				}
+			case <-timer.C:
+				if call.finish(nil, stoppedAtLimitError()) {
+					p.abort()
+				}
+			}
+		}()
+		if !p.loop.RunOnLoop(func(rt *moejs.Runtime) {
+			p.invoke(rt, call, method, paramsRaw)
+		}) {
+			call.finish(nil, sourceUnavailableError())
+			p.abort()
+		}
+	}
+	<-call.done
+	return call.raw, call.err
+}
+
+func fatalRuntimeError(err error) bool {
+	var interrupted *moejs.InterruptedError
+	var internal *moejs.InternalError
+	return errors.As(err, &interrupted) || errors.As(err, &internal)
+}
+
+func (p *pluginRuntime) finishCallError(rt *moejs.Runtime, call *pendingCall, err error) {
+	if fatalRuntimeError(err) {
+		if call.finish(nil, stoppedAtLimitError()) {
+			p.abort()
+		}
+		return
+	}
+	var exception *moejs.Exception
+	if errors.As(err, &exception) {
+		call.finish(nil, p.errorFromThrown(rt, exception.Value))
+		return
+	}
+	call.finish(nil, internalProtocolError())
+}
+
+func (p *pluginRuntime) errorFromThrown(rt *moejs.Runtime, thrown moejs.Value) error {
+	if thrown.IsObject() {
+		codeValue, err := rt.Get(thrown, "code")
+		if err == nil && codeValue.IsString() {
+			if protocolErr, ok := protocolErrorForCode(codeValue.AsString().GoString()); ok {
+				return protocolErr
+			}
+		}
+	}
+	return internalProtocolError()
+}
+
+func (p *pluginRuntime) finishValue(rt *moejs.Runtime, call *pendingCall, value moejs.Value) {
+	if call.finished() {
+		return
+	}
+	raw, err := rt.AppendJSON(nil, value)
+	if err != nil {
+		p.finishCallError(rt, call, err)
+		return
+	}
+	if len(raw) > maxResultBytes {
+		call.finish(nil, newProtocolError("internal", "Source result exceeds the protocol size limit. Update the source."))
+		return
+	}
+	var decoded any
+	if err := json.Unmarshal(raw, &decoded); err == nil {
+		p.redactor.rememberCredentials(decoded)
+	}
+	call.finish(raw, nil)
+}
+
+func (p *pluginRuntime) attachThen(rt *moejs.Runtime, result moejs.Value, call *pendingCall) bool {
+	if !result.IsObject() {
+		return false
+	}
+	then, err := rt.Get(result, "then")
+	if err != nil {
+		p.finishCallError(rt, call, err)
+		return true
+	}
+	if !callableValue(then) {
+		return false
+	}
+	resolve := rt.Function("resolve", 1, moejs.NativeFunc(func(r *moejs.Realm, this moejs.Value, args []moejs.Value) (moejs.Value, error) {
+		p.finishValue(rt, call, moejs.Arg(args, 0))
+		return moejs.Undefined(), nil
+	}))
+	reject := rt.Function("reject", 1, moejs.NativeFunc(func(r *moejs.Realm, this moejs.Value, args []moejs.Value) (moejs.Value, error) {
+		call.finish(nil, p.errorFromThrown(rt, moejs.Arg(args, 0)))
+		return moejs.Undefined(), nil
+	}))
+	if _, err := rt.CallFunction(then, result, resolve, reject); err != nil {
+		p.finishCallError(rt, call, err)
+	}
+	return true
+}
+
+func (p *pluginRuntime) invoke(rt *moejs.Runtime, call *pendingCall, method string, paramsRaw []byte) {
+	if call.finished() {
+		return
+	}
+	fn, err := rt.Get(p.exports, method)
+	if err != nil {
+		p.finishCallError(rt, call, err)
+		return
+	}
+	if !callableValue(fn) {
+		call.finish(nil, unsupportedOperationError())
+		return
+	}
+	arg, err := rt.ParseJSON(paramsRaw)
+	if err != nil {
+		call.finish(nil, invalidRequestError())
+		return
+	}
+	result, err := rt.CallFunction(fn, p.exports, arg)
+	if err != nil {
+		p.finishCallError(rt, call, err)
+		return
+	}
+	if p.attachThen(rt, result, call) {
+		return
+	}
+	p.finishValue(rt, call, result)
+}
+
+func sameActiveRelease(a, b storedSource) bool {
+	if a.Active == nil || b.Active == nil {
+		return a.Active == b.Active
+	}
+	return a.Active.PackageDir == b.Active.PackageDir && a.Active.ArchiveSHA256 == b.Active.ArchiveSHA256 && a.Active.Manifest.Version == b.Active.Manifest.Version && a.Active.Manifest.PackageID == b.Active.Manifest.PackageID
+}
+
+func (h *Host) runtimeLocked(ctx context.Context, sourceID string) (*pluginRuntime, error) {
+	for {
+		h.mu.RLock()
+		if p := h.runtimes[sourceID]; p != nil && !p.stopped.Load() {
+			h.mu.RUnlock()
+			return p, nil
+		}
+		stored, ok := h.state.Sources[sourceID]
+		h.mu.RUnlock()
+		if !ok || stored.Active == nil {
+			return nil, fmt.Errorf("source not installed: %s", sourceID)
+		}
+		if !stored.Enabled {
+			return nil, newProtocolError("source_disabled", "Source is disabled.")
+		}
+		manifest := stored.Active.Manifest
+		p, err := newPluginRuntime(ctx, h, sourceID, stored.Active.PackageDir, manifest, stored.OwnerBinding)
+		if err != nil {
+			return nil, err
+		}
+		h.mu.Lock()
+		current := h.runtimes[sourceID]
+		latest, stillInstalled := h.state.Sources[sourceID]
+		if current != nil && !current.stopped.Load() {
+			h.mu.Unlock()
+			p.closeAndWait()
+			return current, nil
+		}
+		if !stillInstalled || !sameActiveRelease(stored, latest) || !latest.Enabled {
+			h.mu.Unlock()
+			p.closeAndWait()
+			continue
+		}
+		h.runtimes[sourceID] = p
+		h.mu.Unlock()
+		return p, nil
+	}
+}
+
+func (h *Host) CallSource(ctx context.Context, sourceID, method string, params any, out any) error {
+	p, err := h.runtimeLocked(ctx, sourceID)
+	if err != nil {
 		return err
-	})
-	if !stop() {
-		<-interrupted
 	}
-	p.rt.ClearInterrupt()
-	p.rt.ReleaseCallData()
-	p.callContext = nil
-	if runErr != nil {
-		return runErr
-	}
-	if state, promiseResult, ok := moejs.PromiseResult(result); ok {
-		switch state {
-		case moejs.PromiseFulfilled:
-			result = promiseResult
-		case moejs.PromiseRejected:
-			return fmt.Errorf("plugin promise rejected: %v", promiseResult)
-		default:
-			return errors.New("plugin promise did not settle")
-		}
+	raw, err := p.call(ctx, method, params, false)
+	if err != nil {
+		return err
 	}
 	if out == nil {
 		return nil
 	}
-	return p.rt.Unmarshal(result, out)
+	return json.Unmarshal(raw, out)
 }
