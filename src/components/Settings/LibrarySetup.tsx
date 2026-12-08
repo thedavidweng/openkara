@@ -547,11 +547,6 @@ export function LibrarySetup({ onComplete }: LibrarySetupProps) {
                       <div className="text-[12px] text-[var(--color-text-dim)]">
                         {t(choice.description)}
                       </div>
-                      <div className="mt-1 text-[11px] text-[var(--color-text-dimmer)]">
-                        {choice.availableNow
-                          ? t("setup.remoteProvider.availableNow")
-                          : t("setup.remoteProvider.plannedLater")}
-                      </div>
                     </div>
                     {isActive && (
                       <Check

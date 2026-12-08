@@ -53,18 +53,16 @@
     "remoteProvider": {
       "googleDrive": {
         "title": "Google Drive",
-        "description": "Hubungkan melalui Google OAuth dan simpan pustaka OpenKara di My Drive."
+        "description": "Simpan pustaka OpenKara Anda di Google Drive."
       },
       "dropbox": {
         "title": "Dropbox",
-        "description": "Hubungkan melalui Dropbox OAuth dan simpan pustaka OpenKara di Dropbox Anda."
+        "description": "Simpan pustaka OpenKara Anda di Dropbox."
       },
       "webdav": {
         "title": "WebDAV",
-        "description": "Hubungkan ke pustaka OpenKara yang di-host WebDAV sekarang juga."
-      },
-      "availableNow": "Tersedia di build ini",
-      "plannedLater": "Direncanakan pada fase penyedia berikutnya"
+        "description": "Simpan pustaka OpenKara Anda di server WebDAV."
+      }
     },
     "chooseStemMode": "Pilih Mode Pemisahan",
     "stemModeDescription": "Ini mengontrol bagaimana lagu dipisahkan untuk mode karaoke. Anda dapat mengubahnya nanti di pengaturan.",
@@ -374,7 +372,7 @@
       "registryRemoved": "Registri Sumber-nya telah dihapus. Sumber ini tetap berfungsi tetapi tidak dapat diperbarui.",
       "replacementNotice": {
         "title": "Sumber Streaming perlu diganti",
-        "body": "OpenKara tidak lagi menjalankan Sumber Streaming berbasis Node. {{names}} dan info masuk yang tersimpan telah dihapus. Lagu dan playlist di pustaka tetap ada. Untuk terus memakai sumber, pasang penggantinya di Pengaturan lalu masuk lagi.",
+        "body": "Versi OpenKara ini tidak dapat menjalankan Sumber Streaming lama, jadi {{names}} dan info masuk yang tersimpan telah dihapus. Lagu dan playlist di pustaka tetap ada. Untuk terus memakai sumber, pasang penggantinya di Pengaturan lalu masuk lagi.",
         "openSettings": "Buka Pengaturan",
         "dismiss": "Tutup"
       },
@@ -501,8 +499,8 @@
       "reauthorizeRemoteRepository": "Otorisasi ulang repositori jarak jauh",
       "reauthorizeRemoteRepositoryDescription": "Perbarui akses ke repositori jarak jauh ini. Jika repositori dipindahkan, OpenKara akan bertanya sebelum mengganti lokasi yang tersimpan.",
       "confirmRemoteRepositoryRelocation": "Lokasi repositori jarak jauh yang dipilih berubah. Ganti lokasi tersimpan OpenKara dengan {{nextLocation}}? Konten jarak jauh lama tidak akan dihapus.",
-      "googleDriveBundledDescription": "OpenKara menggunakan registrasi aplikasi Google Drive bawaannya dan akan membuat atau menggunakan kembali folder dengan nama tampilan ini di My Drive.",
-      "dropboxBundledDescription": "OpenKara menggunakan registrasi aplikasi Dropbox bawaannya dan akan membuat atau menggunakan kembali folder dengan nama tampilan ini di Dropbox.",
+      "googleDriveBundledDescription": "OpenKara membuat folder dengan nama ini di My Drive, atau memakainya jika sudah ada.",
+      "dropboxBundledDescription": "OpenKara membuat folder dengan nama ini di Dropbox, atau memakainya jika sudah ada.",
       "webdavServerUrl": "URL Server",
       "webdavLibraryPath": "Jalur pustaka",
       "webdavLibraryPathDescription": "Arahkan ini ke jalur repositori jarak jauh yang ada, atau masukkan nama folder baru dan OpenKara akan menginisialisasinya saat membuat repositori.",
@@ -526,7 +524,7 @@
       "dropboxSignInTimedOut": "Masuk Dropbox habis waktu sebelum OpenKara menerima callback.",
       "remoteSignInTimedOut": "Masuk jarak jauh habis waktu.",
       "remoteSignInFailedUnexpectedly": "Masuk jarak jauh gagal secara tak terduga.",
-      "remoteLibraryMissingId": "Repositori jarak jauh baru terdaftar tanpa ID.",
+      "remoteLibraryMissingId": "Tidak dapat menyelesaikan koneksi repositori jarak jauh. Coba lagi.",
       "remoteLibraryConnected": "Repositori jarak jauh terhubung.",
       "remoteLibraryCreatedAndMirroring": "Repositori jarak jauh dibuat dan kini mencerminkan {{displayName}}.",
       "createRemoteLibraryAndStartMirror": "Buat Repositori Jarak Jauh & Mulai Mencerminkan",
@@ -725,8 +723,8 @@
       "description": "Pilih bagaimana OpenKara menjalankan pemisahan stem AI di perangkat ini.",
       "cpu": "CPU",
       "cpuDescription": "Perangkat lunak saja — bekerja di semua perangkat, paling lambat",
-      "xnnpack": "XNNPACK",
-      "xnnpackDescription": "CPU dipercepat SIMD — lebih cepat di Apple Silicon dan x86 modern",
+      "xnnpack": "CPU Teroptimasi",
+      "xnnpackDescription": "Lebih cepat di Apple Silicon dan prosesor Intel serta AMD modern",
       "webgpuDescription": "Akselerasi WebGPU",
       "incompatible": "Tidak kompatibel",
       "incompatibleWarning": "Penyedia ini tidak kompatibel dengan perangkat ini. Ganti ke CPU di Pengaturan.",
@@ -747,7 +745,7 @@
       "emptyPath": "(tanpa jalur)",
       "removeSelected": "Hapus entri terpilih",
       "confirmCleanupTitle": "Hapus entri pustaka",
-      "confirmCleanupMessage": "{{count}} entri basis data akan dihapus. Berkas yatim di sistem berkas tidak akan tersentuh.",
+      "confirmCleanupMessage": "{{count}} entri akan dihapus dari pustaka. Berkas yatim tidak akan dihapus.",
       "confirmCleanupButton": "Hapus entri",
       "skippedNotice": "{{count}} entri dilewati karena statusnya berubah. Jalankan pemeriksaan lagi.",
       "assetTypePrimaryMedia": "Media utama",
@@ -762,7 +760,7 @@
     },
     "remoteCache": {
       "label": "Cache Streaming Jarak Jauh",
-      "description": "Unduhan rentang byte berkas media jarak jauh disimpan di cache untuk melanjutkan pemutaran.",
+      "description": "Sebagian lagu jarak jauh disimpan di perangkat ini agar pemutaran dapat dilanjutkan tanpa mengunduh ulang.",
       "used": "Terpakai",
       "entries": "Entri",
       "pinned": "disematkan",
@@ -860,7 +858,7 @@
     "createdAndAddedToast": "Membuat daftar putar dan menambahkan {{count}} lagu.",
     "removedFromPlaylistToast": "Menghapus {{count}} lagu dari daftar putar.",
     "section": "DAFTAR PUTAR",
-    "newPlaylist": "[+] Daftar Putar Baru…",
+    "newPlaylist": "Daftar Putar Baru…",
     "removeFromPlaylist": "Hapus dari Daftar Putar"
   },
   "rotation": {
@@ -903,7 +901,7 @@
     "lyrics_not_ready": "Lirik Tidak Tersedia",
     "network_unavailable": "Kesalahan Jaringan",
     "invalid_playback_state": "Kesalahan Pemutaran",
-    "execution_provider_unavailable": "Penyedia Eksekusi Tidak Tersedia",
+    "execution_provider_unavailable": "Akselerasi Tidak Tersedia",
     "executionProviderUnavailableMessage": "Penyedia yang dipilih tidak kompatibel dengan perangkat ini. Ganti ke CPU di Pengaturan.",
     "modelUnavailableMessage": "Model pemisahan atau ONNX Runtime belum siap. Tunggu hingga penyiapan selesai, lalu coba lagi.",
     "runtimePostDownloadTimeoutMessage": "Penyiapan runtime melebihi batas waktu setelah pengunduhan. Buka Pengaturan → Tentang, salin info debug, lalu coba lagi.",
@@ -914,6 +912,8 @@
     "remote_contention": "Repositori Jarak Jauh Sibuk",
     "remoteContentionMessage": "Repositori jarak jauh terus berubah saat OpenKara menerbitkan perubahan Anda. Perubahan Anda tetap ada di perangkat ini, dan OpenKara akan mencoba lagi secara otomatis.",
     "somethingWentWrong": "Terjadi kesalahan",
+    "crashMessage": "OpenKara mengalami masalah tak terduga dan perlu dimuat ulang.",
+    "crashDetails": "Detail kesalahan",
     "online_source_disabled": "Sumber daring ini nonaktif.",
     "streaming_auth_failed": "Gagal masuk",
     "streaming_session_expired": "Sesi sumber streaming berakhir. Masuk lagi.",

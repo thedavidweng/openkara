@@ -53,18 +53,16 @@
     "remoteProvider": {
       "googleDrive": {
         "title": "Google Drive",
-        "description": "Connectez-vous via Google OAuth et conservez une bibliothèque OpenKara dans Mon Drive."
+        "description": "Conservez votre bibliothèque OpenKara dans Google Drive."
       },
       "dropbox": {
         "title": "Dropbox",
-        "description": "Connectez-vous via Dropbox OAuth et conservez une bibliothèque OpenKara dans votre Dropbox."
+        "description": "Conservez votre bibliothèque OpenKara dans Dropbox."
       },
       "webdav": {
         "title": "WebDAV",
-        "description": "Connectez-vous dès maintenant à une bibliothèque OpenKara hébergée sur WebDAV."
-      },
-      "availableNow": "Disponible dans cette version",
-      "plannedLater": "Prévu pour la prochaine phase de fournisseurs"
+        "description": "Conservez votre bibliothèque OpenKara sur un serveur WebDAV."
+      }
     },
     "chooseStemMode": "Choisissez le mode de séparation",
     "stemModeDescription": "Cela détermine la manière dont les chansons sont séparées pour le mode karaoké. Vous pourrez le modifier plus tard dans les réglages.",
@@ -375,7 +373,7 @@
       "registryRemoved": "Son registre de sources a été supprimé. Cette source continue de fonctionner mais ne peut plus être mise à jour.",
       "replacementNotice": {
         "title": "Des sources de streaming doivent être remplacées",
-        "body": "OpenKara n’exécute plus les sources de streaming basées sur Node. {{names}} et la connexion enregistrée ont été supprimés. Les morceaux et playlists de votre bibliothèque sont conservés. Pour continuer à utiliser une source, installez son remplaçant dans les Réglages et reconnectez-vous.",
+        "body": "Cette version d’OpenKara ne peut pas exécuter les anciennes sources de streaming : {{names}} et la connexion enregistrée ont donc été supprimés. Les morceaux et playlists de votre bibliothèque sont conservés. Pour continuer à utiliser une source, installez son remplaçant dans les Réglages et reconnectez-vous.",
         "openSettings": "Ouvrir les Réglages",
         "dismiss": "Ignorer"
       },
@@ -502,8 +500,8 @@
       "reauthorizeRemoteRepository": "Réautoriser le dépôt distant",
       "reauthorizeRemoteRepositoryDescription": "Renouvelez l'accès à ce dépôt distant. Si le dépôt a été déplacé, OpenKara vous demandera confirmation avant de remplacer l'emplacement enregistré.",
       "confirmRemoteRepositoryRelocation": "L'emplacement du dépôt distant sélectionné a changé. Remplacer l'emplacement enregistré dans OpenKara par {{nextLocation}} ? Le contenu de l'ancien dépôt distant ne sera pas supprimé.",
-      "googleDriveBundledDescription": "OpenKara utilise son enregistrement d'application Google Drive intégré et créera ou réutilisera un dossier portant ce nom affiché dans Mon Drive.",
-      "dropboxBundledDescription": "OpenKara utilise son enregistrement d'application Dropbox intégré et créera ou réutilisera un dossier portant ce nom affiché dans Dropbox.",
+      "googleDriveBundledDescription": "OpenKara crée un dossier portant ce nom dans Mon Drive, ou l'utilise s'il existe déjà.",
+      "dropboxBundledDescription": "OpenKara crée un dossier portant ce nom dans Dropbox, ou l'utilise s'il existe déjà.",
       "webdavServerUrl": "URL du serveur",
       "webdavLibraryPath": "Chemin de la bibliothèque",
       "webdavLibraryPathDescription": "Indiquez le chemin d'un dépôt distant existant, ou saisissez un nouveau nom de dossier et OpenKara l'initialisera lors de la création d'un dépôt.",
@@ -527,7 +525,7 @@
       "dropboxSignInTimedOut": "La connexion Dropbox a expiré avant qu'OpenKara ne reçoive la réponse.",
       "remoteSignInTimedOut": "La connexion distante a expiré.",
       "remoteSignInFailedUnexpectedly": "La connexion distante a échoué de manière inattendue.",
-      "remoteLibraryMissingId": "Le nouveau dépôt distant a été enregistré sans identifiant.",
+      "remoteLibraryMissingId": "Impossible de finaliser la connexion au dépôt distant. Réessayez.",
       "remoteLibraryConnected": "Dépôt distant connecté.",
       "remoteLibraryCreatedAndMirroring": "Dépôt distant créé ; {{displayName}} est désormais mis en miroir.",
       "createRemoteLibraryAndStartMirror": "Créer le dépôt distant et démarrer la mise en miroir",
@@ -726,8 +724,8 @@
       "description": "Choisissez comment OpenKara exécute la séparation des pistes par IA sur cet appareil.",
       "cpu": "CPU",
       "cpuDescription": "Logiciel uniquement — fonctionne sur tous les appareils, le plus lent",
-      "xnnpack": "XNNPACK",
-      "xnnpackDescription": "CPU accéléré par SIMD — plus rapide sur Apple Silicon et x86 moderne",
+      "xnnpack": "CPU optimisé",
+      "xnnpackDescription": "Plus rapide sur Apple Silicon et les processeurs Intel et AMD récents",
       "webgpuDescription": "Accélération WebGPU",
       "incompatible": "Incompatible",
       "incompatibleWarning": "Ce fournisseur n’est pas compatible avec cet appareil. Passez au CPU dans les réglages.",
@@ -748,7 +746,7 @@
       "emptyPath": "(aucun chemin)",
       "removeSelected": "Supprimer les entrées sélectionnées",
       "confirmCleanupTitle": "Supprimer des entrées de la bibliothèque",
-      "confirmCleanupMessage": "{{count}} entrées de la base de données seront supprimées. Les fichiers orphelins ne seront pas touchés.",
+      "confirmCleanupMessage": "{{count}} entrées seront supprimées de la bibliothèque. Les fichiers orphelins ne seront pas supprimés.",
       "confirmCleanupButton": "Supprimer les entrées",
       "skippedNotice": "{{count}} entrées ont été ignorées car leur état a changé. Relancez la vérification.",
       "assetTypePrimaryMedia": "Média principal",
@@ -763,7 +761,7 @@
     },
     "remoteCache": {
       "label": "Cache de streaming distant",
-      "description": "Les téléchargements par plages d'octets des fichiers média distants sont mis en cache pour reprendre la lecture.",
+      "description": "Des parties des morceaux distants sont enregistrées sur cet appareil pour reprendre la lecture sans les retélécharger.",
       "used": "Utilisé",
       "entries": "Entrées",
       "pinned": "épinglées",
@@ -861,7 +859,7 @@
     "createdAndAddedToast": "Playlist créée et {{count}} chanson(s) ajoutée(s).",
     "removedFromPlaylistToast": "{{count}} chanson(s) retirée(s) de la playlist.",
     "section": "PLAYLISTS",
-    "newPlaylist": "[+] Nouvelle playlist…",
+    "newPlaylist": "Nouvelle playlist…",
     "removeFromPlaylist": "Retirer de la playlist"
   },
   "rotation": {
@@ -904,7 +902,7 @@
     "lyrics_not_ready": "Paroles indisponibles",
     "network_unavailable": "Erreur réseau",
     "invalid_playback_state": "Erreur de lecture",
-    "execution_provider_unavailable": "Fournisseur d’exécution indisponible",
+    "execution_provider_unavailable": "Accélération indisponible",
     "executionProviderUnavailableMessage": "Le fournisseur sélectionné n’est pas compatible avec cet appareil. Passez au CPU dans les réglages.",
     "modelUnavailableMessage": "Le modèle de séparation ou ONNX Runtime n'est pas prêt. Attendez la fin de la configuration, puis réessayez.",
     "runtimePostDownloadTimeoutMessage": "L’installation de l’environnement d’exécution a expiré après le téléchargement. Ouvrez Préférences → À propos, copiez les infos de débogage, puis réessayez.",
@@ -915,6 +913,8 @@
     "remote_contention": "Dépôt distant occupé",
     "remoteContentionMessage": "Le dépôt distant a continué de changer pendant qu’OpenKara publiait vos modifications. Vos modifications restent sur cet appareil et OpenKara réessaiera automatiquement.",
     "somethingWentWrong": "Une erreur s'est produite",
+    "crashMessage": "OpenKara a rencontré un problème inattendu et doit être rechargé.",
+    "crashDetails": "Détails de l’erreur",
     "online_source_disabled": "Cette source en ligne est désactivée.",
     "streaming_auth_failed": "Échec de la connexion",
     "streaming_session_expired": "La session de la source de streaming a expiré. Reconnectez-vous.",

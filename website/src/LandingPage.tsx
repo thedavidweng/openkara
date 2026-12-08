@@ -36,17 +36,12 @@ const COPY = {
     primary: "Download free",
     secondary: "Watch demo",
     platform: "For macOS, Windows, and Linux",
-    builtWith: "Built with",
-    builtWithDisclaimer:
-      "Tool names and logos are shown for identification only. No partnership, sponsorship, endorsement, or affiliation is implied.",
     sections: [
       {
-        eyebrow: "AI stem separation",
         title: "Turn every song into karaoke.",
         body: "Separate vocals, drums, bass, and other instruments on your computer. Use two stems for a quick backing track or four for complete control.",
       },
       {
-        eyebrow: "One complete library",
         title: "Import once. Sing anytime.",
         body: "OpenKara keeps metadata, stems, and lyrics together in a self-contained library that can live on your computer, NAS, USB drive, or in the cloud via Dropbox and Google Drive.",
       },
@@ -93,17 +88,12 @@ const COPY = {
     primary: "免费下载",
     secondary: "观看演示",
     platform: "支持 macOS、Windows 和 Linux",
-    builtWith: "构建工具",
-    builtWithDisclaimer:
-      "工具名称与图标仅用于识别，不代表任何合作、赞助、背书或关联关系。",
     sections: [
       {
-        eyebrow: "AI 人声分离",
         title: "每首歌都能唱。",
         body: "在本地分离人声、鼓、贝斯和其他乐器。双轨模式快速拿到伴奏，四轨模式逐轨控制。",
       },
       {
-        eyebrow: "一个完整曲库",
         title: "导入一次，随时开唱。",
         body: "OpenKara 把元数据、分轨和歌词集中在一个自包含曲库里，可以放在电脑、NAS、U 盘上，或通过 Dropbox、Google Drive 存到云端。",
       },
@@ -132,57 +122,6 @@ const COPY = {
 } as const;
 
 const featureIcons = [Sparkles, SlidersHorizontal, Languages, HardDrive];
-
-const BUILT_WITH_TOOLS = [
-  {
-    name: "Claude Code",
-    href: "https://www.anthropic.com/product/claude-code",
-    asset: "/img/built-with/claude-code.svg",
-    slug: "claude-code",
-  },
-  {
-    name: "Cursor",
-    href: "https://cursor.com/",
-    asset: "/img/built-with/cursor.svg",
-    slug: "cursor",
-  },
-  {
-    name: "Devin",
-    href: "https://devin.ai/",
-    asset: "/img/built-with/devin.png",
-    slug: "devin",
-  },
-  {
-    name: "Command Code",
-    href: "https://commandcode.ai/",
-    asset: "/img/built-with/command-code.svg",
-    slug: "command-code",
-  },
-  {
-    name: "Greptile",
-    href: "https://www.greptile.com/",
-    asset: "/img/built-with/greptile.svg",
-    slug: "greptile",
-  },
-  {
-    name: "GitHub Copilot",
-    href: "https://github.com/features/copilot",
-    asset: "/img/built-with/github-copilot.svg",
-    slug: "github-copilot",
-  },
-  {
-    name: "Kilo Code",
-    href: "https://kilo.ai/",
-    asset: "/img/built-with/kilo-code.svg",
-    slug: "kilo-code",
-  },
-  {
-    name: "Codex",
-    href: "https://openai.com/codex",
-    asset: "/img/built-with/codex.svg",
-    slug: "codex",
-  },
-] as const;
 
 const currentYear = new Date().getFullYear();
 
@@ -366,26 +305,6 @@ export function LandingPage() {
             )}
           </div>
         </section>
-        <section className="built-with-section" aria-label={copy.builtWith}>
-          <div className="content-width">
-            <p className="built-with-label">{copy.builtWith}</p>
-            <div className="built-with-logos">
-              {BUILT_WITH_TOOLS.map((tool) => (
-                <a
-                  className={`built-with-tool built-with-tool--${tool.slug}`}
-                  href={tool.href}
-                  key={tool.name}
-                  target="_blank"
-                  rel="noreferrer"
-                  aria-label={tool.name}
-                >
-                  <img src={withBase(tool.asset)} alt={tool.name} />
-                </a>
-              ))}
-            </div>
-            <p className="built-with-disclaimer">{copy.builtWithDisclaimer}</p>
-          </div>
-        </section>
 
         {copy.sections.map((section, sectionIndex) => {
           const sectionIds = ["features", "workflow"];
@@ -396,7 +315,6 @@ export function LandingPage() {
               key={section.title}
             >
               <div className="section-heading">
-                <span>{section.eyebrow}</span>
                 <h2>{section.title}</h2>
                 <p>{section.body}</p>
               </div>

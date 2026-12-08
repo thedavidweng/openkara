@@ -53,18 +53,16 @@
     "remoteProvider": {
       "googleDrive": {
         "title": "Google Drive",
-        "description": "通过 Google OAuth 连接，并将 OpenKara 资料库存放在 My Drive。"
+        "description": "将 OpenKara 资料库存放在 Google Drive。"
       },
       "dropbox": {
         "title": "Dropbox",
-        "description": "通过 Dropbox OAuth 连接，并将 OpenKara 资料库存放在你的 Dropbox。"
+        "description": "将 OpenKara 资料库存放在 Dropbox。"
       },
       "webdav": {
         "title": "WebDAV",
-        "description": "立即连接一个由 WebDAV 托管的 OpenKara 资料库。"
-      },
-      "availableNow": "此版本可用",
-      "plannedLater": "将在下一阶段提供"
+        "description": "将 OpenKara 资料库存放在 WebDAV 服务器上。"
+      }
     },
     "chooseStemMode": "选择分离模式",
     "stemModeDescription": "这控制歌曲在卡拉OK模式下的分离方式。你可以稍后在设置中更改。",
@@ -374,7 +372,7 @@
       "registryRemoved": "其源注册表已被移除。此源仍可使用，但无法更新。",
       "replacementNotice": {
         "title": "流媒体源需要替换",
-        "body": "OpenKara 不再运行基于 Node 的流媒体源。已移除 {{names}} 及其保存的登录信息。资料库中的歌曲和歌单会保留。如需继续使用，请在设置中安装替代版本并重新登录。",
+        "body": "此版本的 OpenKara 无法运行旧版流媒体源，因此已移除 {{names}} 及其保存的登录信息。资料库中的歌曲和歌单会保留。如需继续使用，请在设置中安装替代版本并重新登录。",
         "openSettings": "打开设置",
         "dismiss": "忽略"
       },
@@ -503,8 +501,8 @@
       "reauthorizeRemoteRepository": "重新授权远程资料库",
       "reauthorizeRemoteRepositoryDescription": "恢复 OpenKara 对这个远程资料库的访问权限。如果资料库位置发生变化，OpenKara 会先询问是否替换保存的位置。",
       "confirmRemoteRepositoryRelocation": "选中的远程资料库位置发生变化。是否将 OpenKara 保存的位置替换为 {{nextLocation}}？旧远端内容不会被删除。",
-      "googleDriveBundledDescription": "OpenKara 会使用内置的 Google Drive 应用注册，并在 My Drive 中创建或复用这个显示名称对应的文件夹。",
-      "dropboxBundledDescription": "OpenKara 会使用内置的 Dropbox 应用注册，并在 Dropbox 中创建或复用这个显示名称对应的文件夹。",
+      "googleDriveBundledDescription": "OpenKara 会在 My Drive 中创建同名文件夹；如果已存在，则直接使用。",
+      "dropboxBundledDescription": "OpenKara 会在 Dropbox 中创建同名文件夹；如果已存在，则直接使用。",
       "webdavServerUrl": "服务器 URL",
       "webdavLibraryPath": "资料库路径",
       "webdavLibraryPathDescription": "可以指向一个已有的远程资料库路径；创建资料库时也可以输入新的文件夹名，由 OpenKara 初始化。",
@@ -528,7 +526,7 @@
       "dropboxSignInTimedOut": "Dropbox 登录在 OpenKara 收到回调前超时了。",
       "remoteSignInTimedOut": "远端登录超时。",
       "remoteSignInFailedUnexpectedly": "远端登录意外失败。",
-      "remoteLibraryMissingId": "新远程资料库注册成功，但没有返回 ID。",
+      "remoteLibraryMissingId": "无法完成远程资料库的连接，请重试。",
       "remoteLibraryConnected": "远程资料库已连接。",
       "remoteLibraryCreatedAndMirroring": "远程资料库已创建，并正在镜像 {{displayName}}。",
       "createRemoteLibraryAndStartMirror": "创建远程资料库并开始镜像",
@@ -735,8 +733,8 @@
       "description": "选择 OpenKara 在当前设备上运行 AI 音轨分离的方式。",
       "cpu": "CPU",
       "cpuDescription": "纯软件处理 — 兼容所有设备，速度最慢",
-      "xnnpack": "XNNPACK",
-      "xnnpackDescription": "SIMD 加速 CPU — 在 Apple Silicon 和现代 x86 上更快",
+      "xnnpack": "优化的 CPU",
+      "xnnpackDescription": "在 Apple Silicon 和较新的 Intel、AMD 处理器上更快",
       "webgpuDescription": "WebGPU 加速",
       "incompatible": "不兼容",
       "incompatibleWarning": "所选提供程序与此设备不兼容。请在设置中切换到 CPU。",
@@ -757,7 +755,7 @@
       "emptyPath": "(无路径)",
       "removeSelected": "移除所选条目",
       "confirmCleanupTitle": "移除媒体库条目",
-      "confirmCleanupMessage": "将移除 {{count}} 个数据库条目。文件系统中的孤立文件将保持不变。",
+      "confirmCleanupMessage": "将从资料库中移除 {{count}} 个条目。孤立文件不会被删除。",
       "confirmCleanupButton": "移除条目",
       "skippedNotice": "{{count}} 个条目因状态更改而被跳过。请重新检查。",
       "assetTypePrimaryMedia": "主媒体",
@@ -772,7 +770,7 @@
     },
     "remoteCache": {
       "label": "远程流式缓存",
-      "description": "远程媒体文件的字节范围下载会被缓存以便恢复播放。",
+      "description": "远程歌曲的部分内容会保存在本设备上，以便无需重新下载即可继续播放。",
       "used": "已用",
       "entries": "条目数",
       "pinned": "已锁定",
@@ -860,7 +858,7 @@
     "createdAndAddedToast": "已创建播放列表并添加 {{count}} 首歌曲。",
     "removedFromPlaylistToast": "已从播放列表移除 {{count}} 首歌曲。",
     "section": "播放列表",
-    "newPlaylist": "[+] 新建播放列表…",
+    "newPlaylist": "新建播放列表…",
     "removeFromPlaylist": "从播放列表中移除"
   },
   "rotation": {
@@ -903,7 +901,7 @@
     "lyrics_not_ready": "歌词不可用",
     "network_unavailable": "网络错误",
     "invalid_playback_state": "播放错误",
-    "execution_provider_unavailable": "执行提供程序不可用",
+    "execution_provider_unavailable": "加速不可用",
     "executionProviderUnavailableMessage": "所选提供程序与此设备不兼容。请在设置中切换到 CPU。",
     "modelUnavailableMessage": "分离模型或 ONNX Runtime 尚未准备完成。请等待设置完成后重试。",
     "runtimePostDownloadTimeoutMessage": "运行时在下载后安装超时。请打开 设置 → 关于，复制调试信息后重试。",
@@ -914,6 +912,8 @@
     "remote_contention": "远程仓库繁忙",
     "remoteContentionMessage": "OpenKara 发布你的修改时，远程仓库一直在变化。你的修改仍保留在此设备上，OpenKara 会自动重试。",
     "somethingWentWrong": "出了点问题",
+    "crashMessage": "OpenKara 遇到意外问题，需要重新加载。",
+    "crashDetails": "错误详情",
     "online_source_disabled": "此在线来源已关闭。",
     "streaming_auth_failed": "登录失败",
     "streaming_session_expired": "流媒体源会话已过期，请重新登录。",

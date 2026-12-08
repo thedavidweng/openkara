@@ -559,105 +559,6 @@ a {
   cursor: pointer !important;
 }
 
-.built-with-section {
-  padding-block: clamp(38px, 4.5vw, 66px) clamp(42px, 5vw, 76px);
-  color: var(--landing-text);
-  background: var(--landing-bg);
-}
-
-.built-with-label {
-  margin: 0;
-  color: var(--landing-muted);
-  font-size: 11px;
-  font-weight: 650;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-}
-
-.built-with-logos {
-  /* Size tracks each logo's intrinsic width so square marks (Kilo / Codex)
-     don't sit in equal fr columns with oversized empty side padding. */
-  display: flex;
-  flex-wrap: nowrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: clamp(16px, 2vw, 40px);
-  margin-top: 24px;
-}
-
-.built-with-tool {
-  flex: 0 0 auto;
-  min-height: 34px;
-  display: grid;
-  place-items: center;
-  transition: transform 160ms ease;
-}
-
-.built-with-tool:hover,
-.built-with-tool:focus-visible {
-  transform: translateY(-1px);
-}
-
-.built-with-tool img {
-  display: block;
-  /* Explicit height so viewBox-only SVGs (Claude / Cursor) keep intrinsic
-     aspect width inside a flex row instead of collapsing to 0. */
-  width: auto;
-  height: 24px;
-  max-width: none;
-  object-fit: contain;
-}
-
-/* Brand logos are authored as white-on-transparent assets for the dark logo
-   wall. In light theme, invert luminance so they read as dark-on-light while
-   keeping the same shapes. Kilo Code is handled by its own filter rules below
-   because its SVG uses fill="currentColor" but is loaded via <img src>. */
-:root[data-theme="light"]
-  .built-with-tool:not(.built-with-tool--kilo-code)
-  img {
-  filter: invert(1);
-}
-
-.built-with-tool--claude-code img {
-  height: 20px;
-}
-
-.built-with-tool--devin img {
-  height: 29px;
-}
-
-.built-with-tool--github-copilot img {
-  height: 22px;
-}
-
-.built-with-tool--codex img {
-  width: 30px;
-  height: 30px;
-}
-
-.built-with-tool--kilo-code img {
-  width: 30px;
-  height: 30px;
-  /* Kilo Code SVG uses fill="currentColor" but is loaded via <img src>, so host
-     CSS color does not propagate and currentColor falls back to black — invisible
-     on the dark logo wall. Force white via a luminance filter (brightness(0)
-     kills all color → black, invert(1) → white), mirroring the white-on-transparent
-     authoring of the other logos. The light-theme override below makes it dark. */
-  filter: brightness(0) invert(1);
-}
-
-:root[data-theme="light"] .built-with-tool--kilo-code img {
-  filter: brightness(0);
-}
-
-.built-with-disclaimer {
-  max-width: 630px;
-  margin: 25px 0 0;
-  color: var(--landing-muted);
-  font-size: 11px;
-  line-height: 1.5;
-}
-
 .feature-section {
   padding-block: clamp(72px, 7vw, 104px);
   border-bottom: 1px solid var(--landing-soft-line);
@@ -677,16 +578,9 @@ a {
 
 .section-heading {
   display: grid;
-  grid-template-columns: 0.72fr 1.1fr 1fr;
+  grid-template-columns: 1.1fr 1fr;
   gap: 42px;
   align-items: start;
-}
-
-.section-heading > span {
-  color: var(--landing-muted);
-  font-size: 12px;
-  text-transform: uppercase;
-  letter-spacing: 0.12em;
 }
 
 .section-heading h2 {
@@ -1058,12 +952,6 @@ a {
     margin-top: 32px;
   }
 
-  .built-with-logos {
-    flex-wrap: wrap;
-    justify-content: center;
-    row-gap: 22px;
-  }
-
   .closing-section h2 {
     font-size: clamp(2rem, 7.4vw, 2.75rem);
     line-height: 1.04;
@@ -1219,14 +1107,6 @@ a {
     max-width: none;
     font-size: 13px;
     line-height: 1.55;
-  }
-
-  .built-with-section {
-    padding-block: 32px 40px;
-  }
-
-  .built-with-logos {
-    gap: 16px 24px;
   }
 
   .closing-section {

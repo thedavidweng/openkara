@@ -53,18 +53,16 @@
     "remoteProvider": {
       "googleDrive": {
         "title": "Google Drive",
-        "description": "Über Google OAuth verbinden und eine OpenKara-Bibliothek in „Meine Ablage“ behalten."
+        "description": "OpenKara-Bibliothek in Google Drive speichern."
       },
       "dropbox": {
         "title": "Dropbox",
-        "description": "Über Dropbox OAuth verbinden und eine OpenKara-Bibliothek in Ihrer Dropbox behalten."
+        "description": "OpenKara-Bibliothek in Dropbox speichern."
       },
       "webdav": {
         "title": "WebDAV",
-        "description": "Jetzt mit einer WebDAV-gehosteten OpenKara-Bibliothek verbinden."
-      },
-      "availableNow": "In diesem Build verfügbar",
-      "plannedLater": "Für die nächste Anbieter-Phase geplant"
+        "description": "OpenKara-Bibliothek auf einem WebDAV-Server speichern."
+      }
     },
     "chooseStemMode": "Trennungsmodus wählen",
     "stemModeDescription": "Legt fest, wie Songs für den Karaoke-Modus getrennt werden. Sie können dies später in den Einstellungen ändern.",
@@ -374,7 +372,7 @@
       "registryRemoved": "Die zugehörige Quellen-Registry wurde entfernt. Diese Quelle funktioniert weiter, kann aber nicht aktualisiert werden.",
       "replacementNotice": {
         "title": "Streaming-Quellen müssen ersetzt werden",
-        "body": "OpenKara führt keine Node-basierten Streaming-Quellen mehr aus. {{names}} und die gespeicherte Anmeldung wurden entfernt. Songs und Playlists in deiner Bibliothek bleiben erhalten. Um eine Quelle weiter zu nutzen, installiere ihren Ersatz in den Einstellungen und melde dich erneut an.",
+        "body": "Diese Version von OpenKara kann ältere Streaming-Quellen nicht ausführen. Daher wurden {{names}} und die gespeicherte Anmeldung entfernt. Songs und Playlists in deiner Bibliothek bleiben erhalten. Um eine Quelle weiter zu nutzen, installiere ihren Ersatz in den Einstellungen und melde dich erneut an.",
         "openSettings": "Einstellungen öffnen",
         "dismiss": "Schließen"
       },
@@ -501,8 +499,8 @@
       "reauthorizeRemoteRepository": "Remote-Repository neu autorisieren",
       "reauthorizeRemoteRepositoryDescription": "Erneuern Sie den Zugriff auf dieses Remote-Repository. Wenn das Repository verschoben wurde, fragt OpenKara nach, bevor der gespeicherte Speicherort ersetzt wird.",
       "confirmRemoteRepositoryRelocation": "Der ausgewählte Speicherort des Remote-Repositorys hat sich geändert. Soll OpenKaras gespeicherter Speicherort durch {{nextLocation}} ersetzt werden? Die alten Remote-Inhalte werden nicht gelöscht.",
-      "googleDriveBundledDescription": "OpenKara verwendet seine gebündelte Google-Drive-App-Registrierung und erstellt oder verwendet einen Ordner mit diesem Anzeigenamen in „Meine Ablage“.",
-      "dropboxBundledDescription": "OpenKara verwendet seine gebündelte Dropbox-App-Registrierung und erstellt oder verwendet einen Ordner mit diesem Anzeigenamen in Dropbox.",
+      "googleDriveBundledDescription": "OpenKara erstellt in „Meine Ablage“ einen Ordner mit diesem Namen oder verwendet ihn, falls er schon existiert.",
+      "dropboxBundledDescription": "OpenKara erstellt in Dropbox einen Ordner mit diesem Namen oder verwendet ihn, falls er schon existiert.",
       "webdavServerUrl": "Server-URL",
       "webdavLibraryPath": "Bibliothekspfad",
       "webdavLibraryPathDescription": "Verweisen Sie auf einen vorhandenen Remote-Repository-Pfad oder geben Sie einen neuen Ordnernamen ein; OpenKara initialisiert ihn beim Erstellen eines Repositorys.",
@@ -526,7 +524,7 @@
       "dropboxSignInTimedOut": "Die Dropbox-Anmeldung ist abgelaufen, bevor OpenKara den Rückruf erhalten hat.",
       "remoteSignInTimedOut": "Die Remote-Anmeldung ist abgelaufen.",
       "remoteSignInFailedUnexpectedly": "Die Remote-Anmeldung ist unerwartet fehlgeschlagen.",
-      "remoteLibraryMissingId": "Das neue Remote-Repository wurde ohne ID registriert.",
+      "remoteLibraryMissingId": "Die Verbindung zum Remote-Repository konnte nicht abgeschlossen werden. Bitte erneut versuchen.",
       "remoteLibraryConnected": "Remote-Repository verbunden.",
       "remoteLibraryCreatedAndMirroring": "Remote-Repository erstellt und spiegelt jetzt {{displayName}}.",
       "createRemoteLibraryAndStartMirror": "Remote-Repository erstellen und Spiegelung starten",
@@ -725,8 +723,8 @@
       "description": "Wählen Sie, wie OpenKara die KI-Stem-Trennung auf diesem Gerät ausführt.",
       "cpu": "CPU",
       "cpuDescription": "Nur Software — funktioniert auf allen Geräten, am langsamsten",
-      "xnnpack": "XNNPACK",
-      "xnnpackDescription": "SIMD-beschleunigte CPU — schneller auf Apple Silicon und modernem x86",
+      "xnnpack": "Optimierte CPU",
+      "xnnpackDescription": "Schneller auf Apple Silicon und modernen Intel- und AMD-Prozessoren",
       "webgpuDescription": "WebGPU-Beschleunigung",
       "incompatible": "Nicht kompatibel",
       "incompatibleWarning": "Dieser Anbieter ist mit diesem Gerät nicht kompatibel. Wechseln Sie in den Einstellungen zu CPU.",
@@ -747,7 +745,7 @@
       "emptyPath": "(kein Pfad)",
       "removeSelected": "Ausgewählte Einträge entfernen",
       "confirmCleanupTitle": "Bibliothekseinträge entfernen",
-      "confirmCleanupMessage": "{{count}} Datenbankeinträge werden entfernt. Verwaiste Dateien im Dateisystem bleiben unberührt.",
+      "confirmCleanupMessage": "{{count}} Einträge werden aus der Bibliothek entfernt. Verwaiste Dateien werden nicht gelöscht.",
       "confirmCleanupButton": "Einträge entfernen",
       "skippedNotice": "{{count}} Einträge wurden übersprungen, weil sich ihr Zustand geändert hat. Führen Sie die Prüfung erneut aus.",
       "assetTypePrimaryMedia": "Primäre Medien",
@@ -762,7 +760,7 @@
     },
     "remoteCache": {
       "label": "Remote-Streaming-Cache",
-      "description": "Byte-Range-Downloads von Remote-Mediendateien werden für die Wiedergabe-Fortsetzung zwischengespeichert.",
+      "description": "Teile von Remote-Songs werden auf diesem Gerät gespeichert, damit die Wiedergabe ohne erneuten Download fortgesetzt werden kann.",
       "used": "Belegt",
       "entries": "Einträge",
       "pinned": "angeheftet",
@@ -860,7 +858,7 @@
     "createdAndAddedToast": "Playlist erstellt und {{count}} Song(s) hinzugefügt.",
     "removedFromPlaylistToast": "{{count}} Song(s) aus der Playlist entfernt.",
     "section": "PLAYLISTS",
-    "newPlaylist": "[+] Neue Playlist…",
+    "newPlaylist": "Neue Playlist…",
     "removeFromPlaylist": "Aus Playlist entfernen"
   },
   "rotation": {
@@ -903,7 +901,7 @@
     "lyrics_not_ready": "Liedtexte nicht verfügbar",
     "network_unavailable": "Netzwerkfehler",
     "invalid_playback_state": "Wiedergabefehler",
-    "execution_provider_unavailable": "Ausführungsanbieter nicht verfügbar",
+    "execution_provider_unavailable": "Beschleunigung nicht verfügbar",
     "executionProviderUnavailableMessage": "Der ausgewählte Anbieter ist mit diesem Gerät nicht kompatibel. Wechseln Sie in den Einstellungen zu CPU.",
     "modelUnavailableMessage": "Das Trennungsmodell oder ONNX Runtime ist nicht bereit. Warten Sie, bis die Einrichtung abgeschlossen ist, und versuchen Sie es erneut.",
     "runtimePostDownloadTimeoutMessage": "Die Laufzeitinstallation wurde nach dem Download wegen einer Zeitüberschreitung beendet. Öffnen Sie Einstellungen → Info, kopieren Sie die Debug-Informationen und versuchen Sie es erneut.",
@@ -914,6 +912,8 @@
     "remote_contention": "Remote-Repository ausgelastet",
     "remoteContentionMessage": "Das Remote-Repository hat sich während der Veröffentlichung deiner Änderungen immer wieder geändert. Deine Änderungen bleiben auf diesem Gerät, und OpenKara versucht es automatisch erneut.",
     "somethingWentWrong": "Etwas ist schiefgelaufen",
+    "crashMessage": "In OpenKara ist ein unerwartetes Problem aufgetreten. Die App muss neu geladen werden.",
+    "crashDetails": "Fehlerdetails",
     "online_source_disabled": "Diese Online-Quelle ist aus.",
     "streaming_auth_failed": "Anmeldung fehlgeschlagen",
     "streaming_session_expired": "Die Streaming-Quelle-Sitzung ist abgelaufen. Melde dich erneut an.",

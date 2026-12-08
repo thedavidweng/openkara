@@ -191,18 +191,16 @@
     "remoteProvider": {
       "googleDrive": {
         "title": "Google Drive",
-        "description": "Connect through Google OAuth and keep an OpenKara library in My Drive."
+        "description": "Keep your OpenKara library in Google Drive."
       },
       "dropbox": {
         "title": "Dropbox",
-        "description": "Connect through Dropbox OAuth and keep an OpenKara library in your Dropbox."
+        "description": "Keep your OpenKara library in Dropbox."
       },
       "webdav": {
         "title": "WebDAV",
-        "description": "Connect to a WebDAV-hosted OpenKara library right now."
-      },
-      "availableNow": "Available in this build",
-      "plannedLater": "Planned in the next provider phase"
+        "description": "Keep your OpenKara library on a WebDAV server."
+      }
     },
     "chooseStemMode": "Choose Separation Mode",
     "stemModeDescription": "This controls how songs are separated for karaoke mode. You can change this later in settings.",
@@ -512,7 +510,7 @@
       "registryRemoved": "Its Source Registry was removed. This source keeps working but cannot update.",
       "replacementNotice": {
         "title": "Streaming Sources need replacement",
-        "body": "OpenKara no longer runs Node-based Streaming Sources. It removed {{names}} and the saved sign-in. Your library songs and playlists stay. To keep using a source, install its replacement in Settings and sign in again.",
+        "body": "This version of OpenKara can't run older Streaming Sources, so it removed {{names}} and the saved sign-in. Your library songs and playlists stay. To keep using a source, install its replacement in Settings and sign in again.",
         "openSettings": "Open Settings",
         "dismiss": "Dismiss"
       },
@@ -640,8 +638,8 @@
       "reauthorizeRemoteRepository": "Reauthorize remote repository",
       "reauthorizeRemoteRepositoryDescription": "Renew access to this remote repository. If the repository was moved, OpenKara will ask before replacing the saved location.",
       "confirmRemoteRepositoryRelocation": "The selected remote repository location changed. Replace OpenKara's saved location with {{nextLocation}}? The old remote contents will not be deleted.",
-      "googleDriveBundledDescription": "OpenKara uses its bundled Google Drive app registration and will create or reuse a folder with this display name in My Drive.",
-      "dropboxBundledDescription": "OpenKara uses its bundled Dropbox app registration and will create or reuse a folder with this display name in Dropbox.",
+      "googleDriveBundledDescription": "OpenKara creates a folder with this name in My Drive, or uses it if it already exists.",
+      "dropboxBundledDescription": "OpenKara creates a folder with this name in Dropbox, or uses it if it already exists.",
       "webdavServerUrl": "Server URL",
       "webdavLibraryPath": "Library path",
       "webdavLibraryPathDescription": "Point this at an existing remote repository path, or enter a new folder name and OpenKara will initialize it when creating a repository.",
@@ -665,7 +663,7 @@
       "dropboxSignInTimedOut": "Dropbox sign-in timed out before OpenKara received the callback.",
       "remoteSignInTimedOut": "Remote sign-in timed out.",
       "remoteSignInFailedUnexpectedly": "Remote sign-in failed unexpectedly.",
-      "remoteLibraryMissingId": "The new remote repository was registered without an ID.",
+      "remoteLibraryMissingId": "Couldn't finish connecting the remote repository. Try again.",
       "remoteLibraryConnected": "Remote repository connected.",
       "remoteLibraryCreatedAndMirroring": "Remote repository created and now mirroring {{displayName}}.",
       "createRemoteLibraryAndStartMirror": "Create Remote Repository And Start Mirror",
@@ -873,8 +871,8 @@
       "description": "Choose how OpenKara runs AI stem separation on this device.",
       "cpu": "CPU",
       "cpuDescription": "Software only — works on all devices, slowest",
-      "xnnpack": "XNNPACK",
-      "xnnpackDescription": "SIMD-accelerated CPU — faster on Apple Silicon and modern x86",
+      "xnnpack": "Optimized CPU",
+      "xnnpackDescription": "Faster on Apple Silicon and modern Intel and AMD processors",
       "webgpuDescription": "WebGPU acceleration",
       "incompatible": "Not compatible",
       "incompatibleWarning": "This provider is not compatible with this device. Switch to CPU in Settings.",
@@ -895,7 +893,7 @@
       "emptyPath": "(no path)",
       "removeSelected": "Remove selected entries",
       "confirmCleanupTitle": "Remove library entries",
-      "confirmCleanupMessage": "{{count}} database entries will be removed. Filesystem orphans will remain untouched.",
+      "confirmCleanupMessage": "{{count}} entries will be removed from the library. Orphaned files are not deleted.",
       "confirmCleanupButton": "Remove entries",
       "skippedNotice": "{{count}} entries were skipped because their state changed. Run check again.",
       "assetTypePrimaryMedia": "Primary media",
@@ -910,7 +908,7 @@
     },
     "remoteCache": {
       "label": "Remote Streaming Cache",
-      "description": "Byte-range downloads of remote media files are cached for playback resume.",
+      "description": "Parts of remote songs are saved on this device so playback can resume without downloading again.",
       "used": "Used",
       "entries": "Entries",
       "pinned": "pinned",
@@ -998,7 +996,7 @@
     "createdAndAddedToast": "Created playlist and added {{count}} song(s).",
     "removedFromPlaylistToast": "Removed {{count}} song(s) from playlist.",
     "section": "PLAYLISTS",
-    "newPlaylist": "[+] New Playlist…",
+    "newPlaylist": "New Playlist…",
     "removeFromPlaylist": "Remove from Playlist"
   },
   "rotation": {
@@ -1041,7 +1039,7 @@
     "lyrics_not_ready": "Lyrics Unavailable",
     "network_unavailable": "Network Error",
     "invalid_playback_state": "Playback Error",
-    "execution_provider_unavailable": "Execution Provider Unavailable",
+    "execution_provider_unavailable": "Acceleration Unavailable",
     "executionProviderUnavailableMessage": "The selected provider is not compatible with this device. Switch to CPU in Settings.",
     "modelUnavailableMessage": "The separation model or ONNX Runtime is not ready. Wait for setup to finish, then try again.",
     "runtimePostDownloadTimeoutMessage": "Runtime setup timed out after the download. Open Settings → About, copy the debug info, then try again.",
@@ -1052,6 +1050,8 @@
     "remote_contention": "Remote Repository Busy",
     "remoteContentionMessage": "The remote repository kept changing while OpenKara published your changes. Your changes stay on this device, and OpenKara will retry automatically.",
     "somethingWentWrong": "Something went wrong",
+    "crashMessage": "OpenKara ran into an unexpected problem and needs to reload.",
+    "crashDetails": "Error details",
     "online_source_disabled": "This Online Source is off.",
     "streaming_auth_failed": "Sign-in Failed",
     "streaming_session_expired": "The Streaming Source session expired. Sign in again.",

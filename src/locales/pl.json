@@ -53,18 +53,16 @@
     "remoteProvider": {
       "googleDrive": {
         "title": "Google Drive",
-        "description": "Połącz się przez Google OAuth i przechowuj bibliotekę OpenKara w sekcji Mój dysk."
+        "description": "Przechowuj bibliotekę OpenKara na Dysku Google."
       },
       "dropbox": {
         "title": "Dropbox",
-        "description": "Połącz się przez Dropbox OAuth i przechowuj bibliotekę OpenKara w swoim Dropboksie."
+        "description": "Przechowuj bibliotekę OpenKara w Dropboksie."
       },
       "webdav": {
         "title": "WebDAV",
-        "description": "Połącz się z biblioteką OpenKara hostowaną na WebDAV już teraz."
-      },
-      "availableNow": "Dostępne w tej wersji",
-      "plannedLater": "Planowane w kolejnym etapie dostawców"
+        "description": "Przechowuj bibliotekę OpenKara na serwerze WebDAV."
+      }
     },
     "chooseStemMode": "Wybierz tryb rozdzielania",
     "stemModeDescription": "To ustawienie określa, jak utwory są rozdzielane na potrzeby trybu karaoke. Możesz je później zmienić w ustawieniach.",
@@ -376,7 +374,7 @@
       "registryRemoved": "Jego rejestr źródeł został usunięty. To źródło nadal działa, ale nie może się aktualizować.",
       "replacementNotice": {
         "title": "Źródła strumieniowe wymagają zamiennika",
-        "body": "OpenKara nie uruchamia już źródeł strumieniowych opartych na Node. Usunięto {{names}} i zapisane logowanie. Utwory i playlisty w bibliotece pozostają. Aby dalej korzystać ze źródła, zainstaluj jego zamiennik w Ustawieniach i zaloguj się ponownie.",
+        "body": "Ta wersja OpenKara nie może uruchamiać starszych źródeł strumieniowych, dlatego usunięto {{names}} i zapisane logowanie. Utwory i playlisty w bibliotece pozostają. Aby dalej korzystać ze źródła, zainstaluj jego zamiennik w Ustawieniach i zaloguj się ponownie.",
         "openSettings": "Otwórz Ustawienia",
         "dismiss": "Zamknij"
       },
@@ -503,8 +501,8 @@
       "reauthorizeRemoteRepository": "Autoryzuj ponownie zdalne repozytorium",
       "reauthorizeRemoteRepositoryDescription": "Odnów dostęp do tego zdalnego repozytorium. Jeśli repozytorium zostało przeniesione, OpenKara zapyta przed zastąpieniem zapisanej lokalizacji.",
       "confirmRemoteRepositoryRelocation": "Lokalizacja wybranego zdalnego repozytorium uległa zmianie. Zastąpić zapisaną lokalizację OpenKara lokalizacją {{nextLocation}}? Stara zawartość zdalna nie zostanie usunięta.",
-      "googleDriveBundledDescription": "OpenKara używa wbudowanej rejestracji aplikacji Google Drive i utworzy lub ponownie użyje folderu o tej nazwie wyświetlanej w sekcji Mój dysk.",
-      "dropboxBundledDescription": "OpenKara używa wbudowanej rejestracji aplikacji Dropbox i utworzy lub ponownie użyje folderu o tej nazwie wyświetlanej w Dropboksie.",
+      "googleDriveBundledDescription": "OpenKara utworzy folder o tej nazwie w sekcji Mój dysk albo użyje istniejącego.",
+      "dropboxBundledDescription": "OpenKara utworzy folder o tej nazwie w Dropboksie albo użyje istniejącego.",
       "webdavServerUrl": "Adres URL serwera",
       "webdavLibraryPath": "Ścieżka biblioteki",
       "webdavLibraryPathDescription": "Wskaż ścieżkę do istniejącego zdalnego repozytorium albo wpisz nazwę nowego folderu, a OpenKara zainicjuje go podczas tworzenia repozytorium.",
@@ -528,7 +526,7 @@
       "dropboxSignInTimedOut": "Upłynął limit czasu logowania Dropbox, zanim OpenKara otrzymała odpowiedź zwrotną.",
       "remoteSignInTimedOut": "Upłynął limit czasu logowania zdalnego.",
       "remoteSignInFailedUnexpectedly": "Logowanie zdalne nieoczekiwanie nie powiodło się.",
-      "remoteLibraryMissingId": "Nowe zdalne repozytorium zostało zarejestrowane bez identyfikatora.",
+      "remoteLibraryMissingId": "Nie udało się dokończyć łączenia ze zdalnym repozytorium. Spróbuj ponownie.",
       "remoteLibraryConnected": "Połączono zdalne repozytorium.",
       "remoteLibraryCreatedAndMirroring": "Utworzono zdalne repozytorium; trwa tworzenie kopii lustrzanej {{displayName}}.",
       "createRemoteLibraryAndStartMirror": "Utwórz zdalne repozytorium i rozpocznij dublowanie",
@@ -727,8 +725,8 @@
       "description": "Wybierz, w jaki sposób OpenKara wykonuje rozdzielanie ścieżek przez AI na tym urządzeniu.",
       "cpu": "CPU",
       "cpuDescription": "Tylko programowo — działa na wszystkich urządzeniach, najwolniejsze",
-      "xnnpack": "XNNPACK",
-      "xnnpackDescription": "CPU z akceleracją SIMD — szybsze na Apple Silicon i nowoczesnych x86",
+      "xnnpack": "Zoptymalizowany CPU",
+      "xnnpackDescription": "Szybszy na Apple Silicon i nowoczesnych procesorach Intel i AMD",
       "webgpuDescription": "Akceleracja WebGPU",
       "incompatible": "Niezgodne",
       "incompatibleWarning": "Ten dostawca nie jest zgodny z tym urządzeniem. Przełącz na CPU w Ustawieniach.",
@@ -749,7 +747,7 @@
       "emptyPath": "(brak ścieżki)",
       "removeSelected": "Usuń zaznaczone wpisy",
       "confirmCleanupTitle": "Usuń wpisy z biblioteki",
-      "confirmCleanupMessage": "Zostanie usuniętych wpisów z bazy danych: {{count}}. Osierocone pliki w systemie plików pozostaną nienaruszone.",
+      "confirmCleanupMessage": "Z biblioteki zostanie usuniętych wpisów: {{count}}. Osierocone pliki nie zostaną usunięte.",
       "confirmCleanupButton": "Usuń wpisy",
       "skippedNotice": "Pominięto wpisów: {{count}}, ponieważ ich stan uległ zmianie. Uruchom sprawdzanie ponownie.",
       "assetTypePrimaryMedia": "Główny plik multimedialny",
@@ -764,7 +762,7 @@
     },
     "remoteCache": {
       "label": "Pamięć podręczna strumieniowania zdalnego",
-      "description": "Pobrane zakresy bajtów zdalnych plików multimedialnych są przechowywane w pamięci podręcznej na potrzeby wznawiania odtwarzania.",
+      "description": "Fragmenty zdalnych utworów są zapisywane na tym urządzeniu, aby można było wznowić odtwarzanie bez ponownego pobierania.",
       "used": "Wykorzystane",
       "entries": "Wpisy",
       "pinned": "przypięte",
@@ -862,7 +860,7 @@
     "createdAndAddedToast": "Utworzono playlistę i dodano utworów: {{count}}.",
     "removedFromPlaylistToast": "Usunięto z playlisty utworów: {{count}}.",
     "section": "PLAYLISTY",
-    "newPlaylist": "[+] Nowa playlista…",
+    "newPlaylist": "Nowa playlista…",
     "removeFromPlaylist": "Usuń z playlisty"
   },
   "rotation": {
@@ -905,7 +903,7 @@
     "lyrics_not_ready": "Tekst niedostępny",
     "network_unavailable": "Błąd sieci",
     "invalid_playback_state": "Błąd odtwarzania",
-    "execution_provider_unavailable": "Dostawca wykonania jest niedostępny",
+    "execution_provider_unavailable": "Przyspieszenie jest niedostępne",
     "executionProviderUnavailableMessage": "Wybrany dostawca nie jest zgodny z tym urządzeniem. Przełącz na CPU w Ustawieniach.",
     "modelUnavailableMessage": "Model rozdzielający lub ONNX Runtime nie jest gotowy. Poczekaj na zakończenie konfiguracji i spróbuj ponownie.",
     "runtimePostDownloadTimeoutMessage": "Konfiguracja środowiska uruchomieniowego przekroczyła limit czasu po pobraniu. Otwórz Ustawienia → Informacje, skopiuj dane diagnostyczne i spróbuj ponownie.",
@@ -916,6 +914,8 @@
     "remote_contention": "Zdalne repozytorium jest zajęte",
     "remoteContentionMessage": "Zdalne repozytorium ciągle się zmieniało podczas publikowania twoich zmian. Twoje zmiany zostają na tym urządzeniu, a OpenKara automatycznie ponowi próbę.",
     "somethingWentWrong": "Coś poszło nie tak",
+    "crashMessage": "W OpenKara wystąpił nieoczekiwany problem i aplikację trzeba ponownie załadować.",
+    "crashDetails": "Szczegóły błędu",
     "online_source_disabled": "To źródło online jest wyłączone.",
     "streaming_auth_failed": "Nie udało się zalogować",
     "streaming_session_expired": "Sesja źródła streamingowego wygasła. Zaloguj się ponownie.",

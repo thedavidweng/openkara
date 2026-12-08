@@ -59,9 +59,18 @@ export class ErrorBoundary extends Component<
             {i18next.t("errors.somethingWentWrong")}
           </h1>
           <p className="max-w-md text-[13px] text-[var(--color-text-dim)]">
-            {this.state.error?.message ||
-              i18next.t("errors.somethingWentWrong")}
+            {i18next.t("errors.crashMessage")}
           </p>
+          {this.state.error?.message && (
+            <details className="max-w-md text-[12px] text-[var(--color-text-dimmer)]">
+              <summary className="cursor-pointer">
+                {i18next.t("errors.crashDetails")}
+              </summary>
+              <p className="mt-2 font-mono break-words select-text">
+                {this.state.error.message}
+              </p>
+            </details>
+          )}
           <button
             type="button"
             onClick={this.handleReload}

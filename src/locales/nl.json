@@ -53,18 +53,16 @@
     "remoteProvider": {
       "googleDrive": {
         "title": "Google Drive",
-        "description": "Verbind via Google OAuth en bewaar een OpenKara-bibliotheek in My Drive."
+        "description": "Bewaar je OpenKara-bibliotheek in Google Drive."
       },
       "dropbox": {
         "title": "Dropbox",
-        "description": "Verbind via Dropbox OAuth en bewaar een OpenKara-bibliotheek in je Dropbox."
+        "description": "Bewaar je OpenKara-bibliotheek in Dropbox."
       },
       "webdav": {
         "title": "WebDAV",
-        "description": "Verbind nu met een OpenKara-bibliotheek op een WebDAV-server."
-      },
-      "availableNow": "Beschikbaar in deze build",
-      "plannedLater": "Gepland voor de volgende providerfase"
+        "description": "Bewaar je OpenKara-bibliotheek op een WebDAV-server."
+      }
     },
     "chooseStemMode": "Kies scheidingsmodus",
     "stemModeDescription": "Dit bepaalt hoe nummers worden gescheiden voor de karaokemodus. Je kunt dit later wijzigen in de instellingen.",
@@ -374,7 +372,7 @@
       "registryRemoved": "Het bronnenregister is verwijderd. Deze bron blijft werken, maar kan niet worden bijgewerkt.",
       "replacementNotice": {
         "title": "Streamingbronnen moeten worden vervangen",
-        "body": "OpenKara voert geen op Node gebaseerde streamingbronnen meer uit. {{names}} en de opgeslagen aanmelding zijn verwijderd. Nummers en afspeellijsten in je bibliotheek blijven bestaan. Installeer de vervanger in Instellingen en meld je opnieuw aan om een bron te blijven gebruiken.",
+        "body": "Deze versie van OpenKara kan oudere streamingbronnen niet uitvoeren. Daarom zijn {{names}} en de opgeslagen aanmelding verwijderd. Nummers en afspeellijsten in je bibliotheek blijven bestaan. Installeer de vervanger in Instellingen en meld je opnieuw aan om een bron te blijven gebruiken.",
         "openSettings": "Instellingen openen",
         "dismiss": "Sluiten"
       },
@@ -501,8 +499,8 @@
       "reauthorizeRemoteRepository": "Externe opslag opnieuw autoriseren",
       "reauthorizeRemoteRepositoryDescription": "Vernieuw de toegang tot deze externe opslag. Als de opslag is verplaatst, vraagt OpenKara eerst voordat de opgeslagen locatie wordt vervangen.",
       "confirmRemoteRepositoryRelocation": "De locatie van de geselecteerde externe opslag is gewijzigd. De opgeslagen locatie van OpenKara vervangen door {{nextLocation}}? De oude externe inhoud wordt niet verwijderd.",
-      "googleDriveBundledDescription": "OpenKara gebruikt de meegeleverde Google Drive-appregistratie en maakt of hergebruikt een map met deze weergavenaam in My Drive.",
-      "dropboxBundledDescription": "OpenKara gebruikt de meegeleverde Dropbox-appregistratie en maakt of hergebruikt een map met deze weergavenaam in Dropbox.",
+      "googleDriveBundledDescription": "OpenKara maakt een map met deze naam in My Drive, of gebruikt die als hij al bestaat.",
+      "dropboxBundledDescription": "OpenKara maakt een map met deze naam in Dropbox, of gebruikt die als hij al bestaat.",
       "webdavServerUrl": "Server-URL",
       "webdavLibraryPath": "Bibliotheekpad",
       "webdavLibraryPathDescription": "Wijs dit naar het pad van een bestaande externe opslag, of voer een nieuwe mapnaam in; OpenKara initialiseert die bij het aanmaken van een opslag.",
@@ -526,7 +524,7 @@
       "dropboxSignInTimedOut": "De Dropbox-aanmelding verliep voordat OpenKara de callback ontving.",
       "remoteSignInTimedOut": "Externe aanmelding verlopen.",
       "remoteSignInFailedUnexpectedly": "Externe aanmelding is onverwacht mislukt.",
-      "remoteLibraryMissingId": "De nieuwe externe opslag is geregistreerd zonder ID.",
+      "remoteLibraryMissingId": "Kan het verbinden met de externe opslag niet voltooien. Probeer het opnieuw.",
       "remoteLibraryConnected": "Externe opslag verbonden.",
       "remoteLibraryCreatedAndMirroring": "Externe opslag aangemaakt en spiegelt nu {{displayName}}.",
       "createRemoteLibraryAndStartMirror": "Externe opslag maken en spiegelen starten",
@@ -725,8 +723,8 @@
       "description": "Kies hoe OpenKara AI-sporenscheiding op dit apparaat uitvoert.",
       "cpu": "CPU",
       "cpuDescription": "Alleen software — werkt op alle apparaten, langzaamst",
-      "xnnpack": "XNNPACK",
-      "xnnpackDescription": "SIMD-versnelde CPU — sneller op Apple Silicon en moderne x86",
+      "xnnpack": "Geoptimaliseerde CPU",
+      "xnnpackDescription": "Sneller op Apple Silicon en moderne Intel- en AMD-processors",
       "webgpuDescription": "WebGPU-versnelling",
       "incompatible": "Niet compatibel",
       "incompatibleWarning": "Deze provider is niet compatibel met dit apparaat. Schakel in Instellingen over naar CPU.",
@@ -747,7 +745,7 @@
       "emptyPath": "(geen pad)",
       "removeSelected": "Geselecteerde items verwijderen",
       "confirmCleanupTitle": "Bibliotheekitems verwijderen",
-      "confirmCleanupMessage": "{{count}} database-items worden verwijderd. Verweesde bestanden op de schijf blijven onaangeroerd.",
+      "confirmCleanupMessage": "{{count}} items worden uit de bibliotheek verwijderd. Verweesde bestanden worden niet verwijderd.",
       "confirmCleanupButton": "Items verwijderen",
       "skippedNotice": "{{count}} items zijn overgeslagen omdat hun status is gewijzigd. Voer de controle opnieuw uit.",
       "assetTypePrimaryMedia": "Primaire media",
@@ -762,7 +760,7 @@
     },
     "remoteCache": {
       "label": "Externe streamingcache",
-      "description": "Byte-range-downloads van externe mediabestanden worden gecachet om het afspelen te hervatten.",
+      "description": "Delen van externe nummers worden op dit apparaat bewaard, zodat het afspelen kan worden hervat zonder opnieuw te downloaden.",
       "used": "Gebruikt",
       "entries": "Items",
       "pinned": "vastgezet",
@@ -860,7 +858,7 @@
     "createdAndAddedToast": "Afspeellijst gemaakt en {{count}} nummer(s) toegevoegd.",
     "removedFromPlaylistToast": "{{count}} nummer(s) uit afspeellijst verwijderd.",
     "section": "AFSPEELLIJSTEN",
-    "newPlaylist": "[+] Nieuwe afspeellijst…",
+    "newPlaylist": "Nieuwe afspeellijst…",
     "removeFromPlaylist": "Uit afspeellijst verwijderen"
   },
   "rotation": {
@@ -903,7 +901,7 @@
     "lyrics_not_ready": "Songtekst niet beschikbaar",
     "network_unavailable": "Netwerkfout",
     "invalid_playback_state": "Afspeelfout",
-    "execution_provider_unavailable": "Uitvoeringsprovider niet beschikbaar",
+    "execution_provider_unavailable": "Versnelling niet beschikbaar",
     "executionProviderUnavailableMessage": "De geselecteerde provider is niet compatibel met dit apparaat. Schakel in Instellingen over naar CPU.",
     "modelUnavailableMessage": "Het scheidingsmodel of ONNX Runtime is niet gereed. Wacht tot de installatie is voltooid en probeer het opnieuw.",
     "runtimePostDownloadTimeoutMessage": "De runtime-installatie duurde te lang na het downloaden. Open Instellingen → Info, kopieer de debug-informatie en probeer het opnieuw.",
@@ -914,6 +912,8 @@
     "remote_contention": "Externe opslagplaats bezet",
     "remoteContentionMessage": "De externe opslagplaats bleef veranderen terwijl OpenKara je wijzigingen publiceerde. Je wijzigingen blijven op dit apparaat en OpenKara probeert het automatisch opnieuw.",
     "somethingWentWrong": "Er is iets misgegaan",
+    "crashMessage": "OpenKara heeft een onverwacht probleem en moet opnieuw worden geladen.",
+    "crashDetails": "Foutdetails",
     "online_source_disabled": "Deze online bron is uit.",
     "streaming_auth_failed": "Aanmelden mislukt",
     "streaming_session_expired": "De sessie van de streamingbron is verlopen. Meld je opnieuw aan.",

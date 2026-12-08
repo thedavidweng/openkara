@@ -53,18 +53,16 @@
     "remoteProvider": {
       "googleDrive": {
         "title": "Google Drive",
-        "description": "Google OAuth로 연결하고 내 드라이브에 OpenKara 라이브러리를 보관해요."
+        "description": "OpenKara 라이브러리를 Google Drive에 보관해요."
       },
       "dropbox": {
         "title": "Dropbox",
-        "description": "Dropbox OAuth로 연결하고 Dropbox에 OpenKara 라이브러리를 보관해요."
+        "description": "OpenKara 라이브러리를 Dropbox에 보관해요."
       },
       "webdav": {
         "title": "WebDAV",
-        "description": "WebDAV에 호스팅된 OpenKara 라이브러리에 지금 연결해요."
-      },
-      "availableNow": "이 빌드에서 사용 가능",
-      "plannedLater": "다음 제공자 단계에서 제공 예정"
+        "description": "OpenKara 라이브러리를 WebDAV 서버에 보관해요."
+      }
     },
     "chooseStemMode": "분리 모드 선택",
     "stemModeDescription": "노래방 모드를 위해 노래를 어떻게 분리할지 정하는 설정이에요. 나중에 설정에서 바꿀 수 있어요.",
@@ -374,7 +372,7 @@
       "registryRemoved": "소스 레지스트리가 제거되었습니다. 이 소스는 계속 작동하지만 업데이트할 수 없습니다.",
       "replacementNotice": {
         "title": "스트리밍 소스를 교체해야 합니다",
-        "body": "OpenKara는 더 이상 Node 기반 스트리밍 소스를 실행하지 않습니다. {{names}}와 저장된 로그인 정보를 삭제했습니다. 보관함의 노래와 재생목록은 그대로 유지됩니다. 계속 사용하려면 설정에서 대체 버전을 설치하고 다시 로그인하세요.",
+        "body": "이 버전의 OpenKara는 이전 스트리밍 소스를 실행할 수 없어 {{names}}와 저장된 로그인 정보를 삭제했습니다. 보관함의 노래와 재생목록은 그대로 유지됩니다. 계속 사용하려면 설정에서 대체 버전을 설치하고 다시 로그인하세요.",
         "openSettings": "설정 열기",
         "dismiss": "닫기"
       },
@@ -501,8 +499,8 @@
       "reauthorizeRemoteRepository": "원격 저장소 재승인",
       "reauthorizeRemoteRepositoryDescription": "이 원격 저장소에 대한 접근 권한을 갱신해요. 저장소가 이동된 경우 OpenKara가 저장된 위치를 바꾸기 전에 확인해요.",
       "confirmRemoteRepositoryRelocation": "선택한 원격 저장소 위치가 바뀌었어요. OpenKara에 저장된 위치를 {{nextLocation}}(으)로 바꿀까요? 기존 원격 콘텐츠는 삭제되지 않아요.",
-      "googleDriveBundledDescription": "OpenKara는 내장된 Google Drive 앱 등록을 사용하며, 내 드라이브에 이 표시 이름의 폴더를 만들거나 재사용해요.",
-      "dropboxBundledDescription": "OpenKara는 내장된 Dropbox 앱 등록을 사용하며, Dropbox에 이 표시 이름의 폴더를 만들거나 재사용해요.",
+      "googleDriveBundledDescription": "OpenKara가 내 드라이브에 이 이름의 폴더를 만들어요. 이미 있으면 그 폴더를 사용해요.",
+      "dropboxBundledDescription": "OpenKara가 Dropbox에 이 이름의 폴더를 만들어요. 이미 있으면 그 폴더를 사용해요.",
       "webdavServerUrl": "서버 URL",
       "webdavLibraryPath": "라이브러리 경로",
       "webdavLibraryPathDescription": "기존 원격 저장소 경로를 지정하거나, 새 폴더 이름을 입력하면 저장소를 만들 때 OpenKara가 초기화해요.",
@@ -526,7 +524,7 @@
       "dropboxSignInTimedOut": "OpenKara가 콜백을 받기 전에 Dropbox 로그인 시간이 초과됐어요.",
       "remoteSignInTimedOut": "원격 로그인 시간이 초과됐어요.",
       "remoteSignInFailedUnexpectedly": "원격 로그인이 예기치 않게 실패했어요.",
-      "remoteLibraryMissingId": "새 원격 저장소가 ID 없이 등록됐어요.",
+      "remoteLibraryMissingId": "원격 저장소 연결을 완료하지 못했어요. 다시 시도해 주세요.",
       "remoteLibraryConnected": "원격 저장소를 연결했어요.",
       "remoteLibraryCreatedAndMirroring": "원격 저장소를 만들었고 이제 {{displayName}}을(를) 미러링해요.",
       "createRemoteLibraryAndStartMirror": "원격 저장소 만들고 미러링 시작",
@@ -725,8 +723,8 @@
       "description": "OpenKara가 이 기기에서 AI 스템 분리를 어떻게 실행할지 선택하세요.",
       "cpu": "CPU",
       "cpuDescription": "소프트웨어 전용 — 모든 기기에서 작동, 가장 느림",
-      "xnnpack": "XNNPACK",
-      "xnnpackDescription": "SIMD 가속 CPU — Apple Silicon과 최신 x86에서 더 빠름",
+      "xnnpack": "최적화된 CPU",
+      "xnnpackDescription": "Apple Silicon과 최신 Intel·AMD 프로세서에서 더 빠름",
       "webgpuDescription": "WebGPU 가속",
       "incompatible": "호환되지 않음",
       "incompatibleWarning": "이 제공자는 이 기기와 호환되지 않습니다. 설정에서 CPU로 전환하세요.",
@@ -747,7 +745,7 @@
       "emptyPath": "(경로 없음)",
       "removeSelected": "선택한 항목 제거",
       "confirmCleanupTitle": "라이브러리 항목 제거",
-      "confirmCleanupMessage": "데이터베이스 항목 {{count}}개를 제거해요. 파일 시스템의 고아 파일은 그대로 유지돼요.",
+      "confirmCleanupMessage": "라이브러리에서 항목 {{count}}개를 제거해요. 고아 파일은 삭제되지 않아요.",
       "confirmCleanupButton": "항목 제거",
       "skippedNotice": "상태가 바뀌어 항목 {{count}}개를 건너뛰었어요. 다시 검사하세요.",
       "assetTypePrimaryMedia": "기본 미디어",
@@ -762,7 +760,7 @@
     },
     "remoteCache": {
       "label": "원격 스트리밍 캐시",
-      "description": "원격 미디어 파일의 바이트 범위 다운로드를 캐시해 재생을 이어서 할 수 있어요.",
+      "description": "원격 노래의 일부를 이 기기에 저장해 다시 다운로드하지 않고 재생을 이어갈 수 있어요.",
       "used": "사용량",
       "entries": "항목 수",
       "pinned": "고정됨",
@@ -860,7 +858,7 @@
     "createdAndAddedToast": "재생목록을 만들고 노래 {{count}}곡을 추가했어요.",
     "removedFromPlaylistToast": "재생목록에서 노래 {{count}}곡을 제거했어요.",
     "section": "재생목록",
-    "newPlaylist": "[+] 새 재생목록…",
+    "newPlaylist": "새 재생목록…",
     "removeFromPlaylist": "재생목록에서 제거"
   },
   "rotation": {
@@ -903,7 +901,7 @@
     "lyrics_not_ready": "가사 사용 불가",
     "network_unavailable": "네트워크 오류",
     "invalid_playback_state": "재생 오류",
-    "execution_provider_unavailable": "실행 제공자를 사용할 수 없음",
+    "execution_provider_unavailable": "가속을 사용할 수 없음",
     "executionProviderUnavailableMessage": "선택한 제공자는 이 기기와 호환되지 않습니다. 설정에서 CPU로 전환하세요.",
     "modelUnavailableMessage": "분리 모델 또는 ONNX Runtime이 준비되지 않았습니다. 설정이 완료될 때까지 기다린 후 다시 시도하세요.",
     "runtimePostDownloadTimeoutMessage": "다운로드 후 런타임 설정 시간이 초과되었습니다. 설정 → 정보에서 디버그 정보를 복사한 뒤 다시 시도하세요.",
@@ -914,6 +912,8 @@
     "remote_contention": "원격 저장소 사용 중",
     "remoteContentionMessage": "OpenKara가 변경을 게시하는 동안 원격 저장소가 계속 바뀌었습니다. 변경 내용은 이 기기에 남아 있으며 OpenKara가 자동으로 다시 시도합니다.",
     "somethingWentWrong": "문제가 발생했어요",
+    "crashMessage": "OpenKara에 예기치 않은 문제가 발생해 다시 불러와야 해요.",
+    "crashDetails": "오류 세부 정보",
     "online_source_disabled": "이 온라인 소스가 꺼져 있습니다.",
     "streaming_auth_failed": "로그인 실패",
     "streaming_session_expired": "스트리밍 소스 세션이 만료되었습니다. 다시 로그인하세요.",

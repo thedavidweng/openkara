@@ -80,6 +80,22 @@ describe("ErrorBoundary", () => {
     expect(mockWindowReady).toHaveBeenCalledTimes(1);
   });
 
+  test("shows a plain message and keeps the raw error under details", () => {
+    const { container } = render(
+      <ErrorBoundary>
+        <Boom />
+      </ErrorBoundary>,
+    );
+
+    expect(
+      screen.getByText(
+        "OpenKara ran into an unexpected problem and needs to reload.",
+      ),
+    ).toBeTruthy();
+    expect(screen.getByText("Error details")).toBeTruthy();
+    expect(container.querySelector("details")?.textContent).toContain("kaboom");
+  });
+
   test("does not touch the window on a healthy render", () => {
     render(
       <ErrorBoundary>

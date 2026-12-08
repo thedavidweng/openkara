@@ -53,18 +53,16 @@
     "remoteProvider": {
       "googleDrive": {
         "title": "Google Drive",
-        "description": "Google OAuth ile bağlanın ve My Drive içinde bir OpenKara kitaplığı tutun."
+        "description": "OpenKara kitaplığınızı Google Drive'da tutun."
       },
       "dropbox": {
         "title": "Dropbox",
-        "description": "Dropbox OAuth ile bağlanın ve Dropbox'ınızda bir OpenKara kitaplığı tutun."
+        "description": "OpenKara kitaplığınızı Dropbox'ta tutun."
       },
       "webdav": {
         "title": "WebDAV",
-        "description": "WebDAV'da barındırılan bir OpenKara kitaplığına hemen bağlanın."
-      },
-      "availableNow": "Bu sürümde mevcut",
-      "plannedLater": "Sonraki sağlayıcı aşamasında planlanıyor"
+        "description": "OpenKara kitaplığınızı bir WebDAV sunucusunda tutun."
+      }
     },
     "chooseStemMode": "Ayırma Modunu Seçin",
     "stemModeDescription": "Bu, şarkıların karaoke modu için nasıl ayrılacağını denetler. Bunu daha sonra ayarlardan değiştirebilirsiniz.",
@@ -374,7 +372,7 @@
       "registryRemoved": "Kaynak Dizini kaldırıldı. Bu kaynak çalışmaya devam eder ama güncellenemez.",
       "replacementNotice": {
         "title": "Akış Kaynaklarının değiştirilmesi gerekiyor",
-        "body": "OpenKara artık Node tabanlı akış kaynaklarını çalıştırmıyor. {{names}} ve kayıtlı oturum kaldırıldı. Kitaplığındaki şarkılar ve çalma listeleri kalır. Bir kaynağı kullanmaya devam etmek için Ayarlar'da yerine geçen sürümü yükle ve yeniden oturum aç.",
+        "body": "OpenKara'nın bu sürümü eski akış kaynaklarını çalıştıramıyor, bu yüzden {{names}} ve kayıtlı oturum kaldırıldı. Kitaplığındaki şarkılar ve çalma listeleri kalır. Bir kaynağı kullanmaya devam etmek için Ayarlar'da yerine geçen sürümü yükle ve yeniden oturum aç.",
         "openSettings": "Ayarları aç",
         "dismiss": "Kapat"
       },
@@ -501,8 +499,8 @@
       "reauthorizeRemoteRepository": "Uzak depoyu yeniden yetkilendir",
       "reauthorizeRemoteRepositoryDescription": "Bu uzak depoya erişimi yenileyin. Depo taşındıysa, OpenKara kayıtlı konumu değiştirmeden önce sorar.",
       "confirmRemoteRepositoryRelocation": "Seçilen uzak depo konumu değişti. OpenKara'nın kayıtlı konumu {{nextLocation}} ile değiştirilsin mi? Eski uzak içerik silinmez.",
-      "googleDriveBundledDescription": "OpenKara, paketlenmiş Google Drive uygulama kaydını kullanır ve My Drive içinde bu görünen ada sahip bir klasör oluşturur ya da yeniden kullanır.",
-      "dropboxBundledDescription": "OpenKara, paketlenmiş Dropbox uygulama kaydını kullanır ve Dropbox içinde bu görünen ada sahip bir klasör oluşturur ya da yeniden kullanır.",
+      "googleDriveBundledDescription": "OpenKara, My Drive içinde bu adla bir klasör oluşturur; klasör zaten varsa onu kullanır.",
+      "dropboxBundledDescription": "OpenKara, Dropbox içinde bu adla bir klasör oluşturur; klasör zaten varsa onu kullanır.",
       "webdavServerUrl": "Sunucu URL'si",
       "webdavLibraryPath": "Kitaplık yolu",
       "webdavLibraryPathDescription": "Bunu mevcut bir uzak depo yoluna yönlendirin veya yeni bir klasör adı girin; OpenKara, bir depo oluştururken onu başlatacaktır.",
@@ -526,7 +524,7 @@
       "dropboxSignInTimedOut": "Dropbox oturum açma, OpenKara geri çağrıyı almadan zaman aşımına uğradı.",
       "remoteSignInTimedOut": "Uzak oturum açma zaman aşımına uğradı.",
       "remoteSignInFailedUnexpectedly": "Uzak oturum açma beklenmedik şekilde başarısız oldu.",
-      "remoteLibraryMissingId": "Yeni uzak depo bir kimlik olmadan kaydedildi.",
+      "remoteLibraryMissingId": "Uzak depo bağlantısı tamamlanamadı. Yeniden deneyin.",
       "remoteLibraryConnected": "Uzak depo bağlandı.",
       "remoteLibraryCreatedAndMirroring": "Uzak depo oluşturuldu ve artık {{displayName}} yansıtılıyor.",
       "createRemoteLibraryAndStartMirror": "Uzak Depo Oluştur ve Yansıtmayı Başlat",
@@ -725,8 +723,8 @@
       "description": "OpenKara'nın bu aygıtta yapay zeka katman ayırmayı nasıl çalıştıracağını seçin.",
       "cpu": "CPU",
       "cpuDescription": "Yalnızca yazılım — tüm aygıtlarda çalışır, en yavaş",
-      "xnnpack": "XNNPACK",
-      "xnnpackDescription": "SIMD hızlandırmalı CPU — Apple Silicon ve modern x86'da daha hızlı",
+      "xnnpack": "Optimize edilmiş CPU",
+      "xnnpackDescription": "Apple Silicon ve modern Intel ile AMD işlemcilerde daha hızlı",
       "webgpuDescription": "WebGPU hızlandırma",
       "incompatible": "Uyumlu değil",
       "incompatibleWarning": "Bu sağlayıcı bu cihazla uyumlu değil. Ayarlar'dan CPU'ya geçin.",
@@ -747,7 +745,7 @@
       "emptyPath": "(yol yok)",
       "removeSelected": "Seçili girdileri kaldır",
       "confirmCleanupTitle": "Kitaplık girdilerini kaldır",
-      "confirmCleanupMessage": "{{count}} veritabanı girdisi kaldırılacak. Dosya sistemindeki artık dosyalara dokunulmaz.",
+      "confirmCleanupMessage": "Kitaplıktan {{count}} girdi kaldırılacak. Sahipsiz dosyalar silinmez.",
       "confirmCleanupButton": "Girdileri kaldır",
       "skippedNotice": "{{count}} girdi, durumları değiştiği için atlandı. Denetimi yeniden çalıştırın.",
       "assetTypePrimaryMedia": "Birincil medya",
@@ -762,7 +760,7 @@
     },
     "remoteCache": {
       "label": "Uzak Akış Önbelleği",
-      "description": "Uzak medya dosyalarının bayt aralığı indirmeleri, oynatmayı sürdürmek için önbelleğe alınır.",
+      "description": "Uzak şarkıların parçaları bu cihaza kaydedilir, böylece oynatma yeniden indirmeden sürdürülebilir.",
       "used": "Kullanılan",
       "entries": "Girdiler",
       "pinned": "sabitlenmiş",
@@ -860,7 +858,7 @@
     "createdAndAddedToast": "Çalma listesi oluşturuldu ve {{count}} şarkı eklendi.",
     "removedFromPlaylistToast": "Çalma listesinden {{count}} şarkı kaldırıldı.",
     "section": "ÇALMA LİSTELERİ",
-    "newPlaylist": "[+] Yeni Çalma Listesi…",
+    "newPlaylist": "Yeni Çalma Listesi…",
     "removeFromPlaylist": "Çalma Listesinden Kaldır"
   },
   "rotation": {
@@ -903,7 +901,7 @@
     "lyrics_not_ready": "Sözler Kullanılamıyor",
     "network_unavailable": "Ağ Hatası",
     "invalid_playback_state": "Oynatma Hatası",
-    "execution_provider_unavailable": "Yürütme sağlayıcısı kullanılamıyor",
+    "execution_provider_unavailable": "Hızlandırma kullanılamıyor",
     "executionProviderUnavailableMessage": "Seçilen sağlayıcı bu cihazla uyumlu değil. Ayarlar'dan CPU'ya geçin.",
     "modelUnavailableMessage": "Ayırma modeli veya ONNX Runtime hazır değil. Kurulum bitene kadar bekleyin, sonra tekrar deneyin.",
     "runtimePostDownloadTimeoutMessage": "Çalışma zamanı kurulumu indirme sonrasında zaman aşımına uğradı. Ayarlar → Hakkında bölümünden hata ayıklama bilgisini kopyalayıp tekrar deneyin.",
@@ -914,6 +912,8 @@
     "remote_contention": "Uzak depo meşgul",
     "remoteContentionMessage": "OpenKara değişikliklerinizi yayımlarken uzak depo sürekli değişti. Değişiklikleriniz bu cihazda kalır ve OpenKara otomatik olarak yeniden dener.",
     "somethingWentWrong": "Bir şeyler ters gitti",
+    "crashMessage": "OpenKara beklenmeyen bir sorunla karşılaştı ve yeniden yüklenmesi gerekiyor.",
+    "crashDetails": "Hata ayrıntıları",
     "online_source_disabled": "Bu çevrimiçi kaynak kapalı.",
     "streaming_auth_failed": "Oturum açılamadı",
     "streaming_session_expired": "Yayın kaynağı oturumunun süresi doldu. Yeniden oturum açın.",

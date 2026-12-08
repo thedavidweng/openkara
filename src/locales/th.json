@@ -53,18 +53,16 @@
     "remoteProvider": {
       "googleDrive": {
         "title": "Google Drive",
-        "description": "เชื่อมต่อผ่าน Google OAuth และเก็บคลังเพลง OpenKara ไว้ใน My Drive"
+        "description": "เก็บคลังเพลง OpenKara ไว้ใน Google Drive"
       },
       "dropbox": {
         "title": "Dropbox",
-        "description": "เชื่อมต่อผ่าน Dropbox OAuth และเก็บคลังเพลง OpenKara ไว้ใน Dropbox ของคุณ"
+        "description": "เก็บคลังเพลง OpenKara ไว้ใน Dropbox"
       },
       "webdav": {
         "title": "WebDAV",
-        "description": "เชื่อมต่อกับคลังเพลง OpenKara ที่โฮสต์บน WebDAV ได้ทันที"
-      },
-      "availableNow": "ใช้ได้ในเวอร์ชันนี้",
-      "plannedLater": "วางแผนไว้ในเฟสผู้ให้บริการถัดไป"
+        "description": "เก็บคลังเพลง OpenKara ไว้บนเซิร์ฟเวอร์ WebDAV"
+      }
     },
     "chooseStemMode": "เลือกโหมดการแยกเสียง",
     "stemModeDescription": "ตัวเลือกนี้ควบคุมวิธีแยกเพลงสำหรับโหมดคาราโอเกะ คุณสามารถเปลี่ยนได้ภายหลังในการตั้งค่า",
@@ -374,7 +372,7 @@
       "registryRemoved": "ลบรีจิสทรีแหล่งที่มาของแหล่งนี้แล้ว แหล่งนี้ยังใช้งานได้แต่อัปเดตไม่ได้",
       "replacementNotice": {
         "title": "ต้องเปลี่ยนแหล่งสตรีม",
-        "body": "OpenKara ไม่รันแหล่งสตรีมมิงแบบ Node อีกต่อไป ได้ลบ {{names}} และข้อมูลลงชื่อเข้าใช้ที่บันทึกไว้แล้ว เพลงและเพลย์ลิสต์ในคลังยังอยู่ครบ หากต้องการใช้ต่อ ให้ติดตั้งเวอร์ชันทดแทนในการตั้งค่าแล้วลงชื่อเข้าใช้อีกครั้ง",
+        "body": "OpenKara เวอร์ชันนี้รันแหล่งสตรีมมิงรุ่นเก่าไม่ได้ จึงได้ลบ {{names}} และข้อมูลลงชื่อเข้าใช้ที่บันทึกไว้แล้ว เพลงและเพลย์ลิสต์ในคลังยังอยู่ครบ หากต้องการใช้ต่อ ให้ติดตั้งเวอร์ชันทดแทนในการตั้งค่าแล้วลงชื่อเข้าใช้อีกครั้ง",
         "openSettings": "เปิดการตั้งค่า",
         "dismiss": "ปิด"
       },
@@ -501,8 +499,8 @@
       "reauthorizeRemoteRepository": "อนุญาตสิทธิ์ที่เก็บระยะไกลอีกครั้ง",
       "reauthorizeRemoteRepositoryDescription": "ต่ออายุการเข้าถึงที่เก็บระยะไกลนี้ หากที่เก็บถูกย้าย OpenKara จะถามก่อนแทนที่ตำแหน่งที่บันทึกไว้",
       "confirmRemoteRepositoryRelocation": "ตำแหน่งของที่เก็บระยะไกลที่เลือกมีการเปลี่ยนแปลง แทนที่ตำแหน่งที่ OpenKara บันทึกไว้ด้วย {{nextLocation}} หรือไม่? เนื้อหาในที่เก็บระยะไกลเดิมจะไม่ถูกลบ",
-      "googleDriveBundledDescription": "OpenKara ใช้การลงทะเบียนแอป Google Drive ที่มาพร้อมกัน และจะสร้างหรือใช้โฟลเดอร์ที่มีชื่อที่แสดงนี้ซ้ำใน My Drive",
-      "dropboxBundledDescription": "OpenKara ใช้การลงทะเบียนแอป Dropbox ที่มาพร้อมกัน และจะสร้างหรือใช้โฟลเดอร์ที่มีชื่อที่แสดงนี้ซ้ำใน Dropbox",
+      "googleDriveBundledDescription": "OpenKara จะสร้างโฟลเดอร์ชื่อนี้ใน My Drive หรือใช้โฟลเดอร์เดิมถ้ามีอยู่แล้ว",
+      "dropboxBundledDescription": "OpenKara จะสร้างโฟลเดอร์ชื่อนี้ใน Dropbox หรือใช้โฟลเดอร์เดิมถ้ามีอยู่แล้ว",
       "webdavServerUrl": "URL เซิร์ฟเวอร์",
       "webdavLibraryPath": "พาธคลังเพลง",
       "webdavLibraryPathDescription": "ชี้ไปยังพาธที่เก็บระยะไกลที่มีอยู่ หรือป้อนชื่อโฟลเดอร์ใหม่แล้ว OpenKara จะเริ่มต้นสร้างให้เมื่อสร้างที่เก็บ",
@@ -526,7 +524,7 @@
       "dropboxSignInTimedOut": "การลงชื่อเข้าใช้ Dropbox หมดเวลาก่อนที่ OpenKara จะได้รับการเรียกกลับ",
       "remoteSignInTimedOut": "การลงชื่อเข้าใช้ระยะไกลหมดเวลา",
       "remoteSignInFailedUnexpectedly": "การลงชื่อเข้าใช้ระยะไกลล้มเหลวโดยไม่คาดคิด",
-      "remoteLibraryMissingId": "ที่เก็บระยะไกลใหม่ถูกลงทะเบียนโดยไม่มี ID",
+      "remoteLibraryMissingId": "เชื่อมต่อที่เก็บระยะไกลให้เสร็จไม่ได้ ลองอีกครั้ง",
       "remoteLibraryConnected": "เชื่อมต่อที่เก็บระยะไกลแล้ว",
       "remoteLibraryCreatedAndMirroring": "สร้างที่เก็บระยะไกลแล้ว และกำลังมิเรอร์ {{displayName}} อยู่",
       "createRemoteLibraryAndStartMirror": "สร้างที่เก็บระยะไกลและเริ่มมิเรอร์",
@@ -725,8 +723,8 @@
       "description": "เลือกวิธีที่ OpenKara รันการแยกสเต็มด้วย AI บนอุปกรณ์นี้",
       "cpu": "CPU",
       "cpuDescription": "ซอฟต์แวร์เท่านั้น — ใช้ได้กับทุกอุปกรณ์ ช้าที่สุด",
-      "xnnpack": "XNNPACK",
-      "xnnpackDescription": "CPU ที่เร่งด้วย SIMD — เร็วกว่าบน Apple Silicon และ x86 รุ่นใหม่",
+      "xnnpack": "CPU ที่ปรับให้เหมาะสม",
+      "xnnpackDescription": "เร็วกว่าบน Apple Silicon และโปรเซสเซอร์ Intel และ AMD รุ่นใหม่",
       "webgpuDescription": "การเร่งด้วย WebGPU",
       "incompatible": "ไม่รองรับ",
       "incompatibleWarning": "ตัวประมวลผลนี้ไม่รองรับอุปกรณ์นี้ โปรดเปลี่ยนเป็น CPU ในการตั้งค่า",
@@ -747,7 +745,7 @@
       "emptyPath": "(ไม่มีพาธ)",
       "removeSelected": "ลบรายการที่เลือก",
       "confirmCleanupTitle": "ลบรายการในคลังเพลง",
-      "confirmCleanupMessage": "จะลบรายการในฐานข้อมูล {{count}} รายการ ไฟล์กำพร้าในระบบไฟล์จะไม่ถูกแตะต้อง",
+      "confirmCleanupMessage": "จะลบ {{count}} รายการออกจากคลังเพลง ไฟล์ที่ไม่มีการอ้างอิงจะไม่ถูกลบ",
       "confirmCleanupButton": "ลบรายการ",
       "skippedNotice": "ข้าม {{count}} รายการเพราะสถานะเปลี่ยนไป ตรวจสอบอีกครั้ง",
       "assetTypePrimaryMedia": "สื่อหลัก",
@@ -762,7 +760,7 @@
     },
     "remoteCache": {
       "label": "แคชการสตรีมระยะไกล",
-      "description": "การดาวน์โหลดช่วงไบต์ของไฟล์สื่อระยะไกลจะถูกแคชไว้เพื่อเล่นต่อได้",
+      "description": "บางส่วนของเพลงระยะไกลจะถูกบันทึกไว้ในอุปกรณ์นี้ เพื่อให้เล่นต่อได้โดยไม่ต้องดาวน์โหลดใหม่",
       "used": "ใช้ไป",
       "entries": "รายการ",
       "pinned": "ปักหมุดแล้ว",
@@ -860,7 +858,7 @@
     "createdAndAddedToast": "สร้างเพลย์ลิสต์และเพิ่ม {{count}} เพลงแล้ว",
     "removedFromPlaylistToast": "นำ {{count}} เพลงออกจากเพลย์ลิสต์แล้ว",
     "section": "เพลย์ลิสต์",
-    "newPlaylist": "[+] เพลย์ลิสต์ใหม่…",
+    "newPlaylist": "เพลย์ลิสต์ใหม่…",
     "removeFromPlaylist": "นำออกจากเพลย์ลิสต์"
   },
   "rotation": {
@@ -903,7 +901,7 @@
     "lyrics_not_ready": "เนื้อเพลงไม่พร้อมใช้งาน",
     "network_unavailable": "ข้อผิดพลาดเครือข่าย",
     "invalid_playback_state": "ข้อผิดพลาดการเล่น",
-    "execution_provider_unavailable": "ไม่พบตัวประมวลผลการทำงาน",
+    "execution_provider_unavailable": "ไม่สามารถใช้การเร่งความเร็วได้",
     "executionProviderUnavailableMessage": "ตัวประมวลผลที่เลือกไม่รองรับอุปกรณ์นี้ โปรดเปลี่ยนเป็น CPU ในการตั้งค่า",
     "modelUnavailableMessage": "โมเดลแยกเสียงหรือ ONNX Runtime ยังไม่พร้อม โปรดรอให้การตั้งค่าเสร็จสิ้น แล้วลองอีกครั้ง",
     "runtimePostDownloadTimeoutMessage": "การตั้งค่า runtime หมดเวลาหลังจากดาวน์โหลด เปิดการตั้งค่า → เกี่ยวกับ คัดลอกข้อมูลดีบัก แล้วลองอีกครั้ง",
@@ -914,6 +912,8 @@
     "remote_contention": "ที่เก็บข้อมูลระยะไกลไม่ว่าง",
     "remoteContentionMessage": "ที่เก็บข้อมูลระยะไกลเปลี่ยนแปลงอยู่ตลอดขณะที่ OpenKara เผยแพร่การแก้ไขของคุณ การแก้ไขของคุณยังอยู่ในอุปกรณ์นี้ และ OpenKara จะลองใหม่โดยอัตโนมัติ",
     "somethingWentWrong": "เกิดข้อผิดพลาดบางอย่าง",
+    "crashMessage": "OpenKara พบปัญหาที่ไม่คาดคิดและต้องโหลดใหม่",
+    "crashDetails": "รายละเอียดข้อผิดพลาด",
     "online_source_disabled": "แหล่งออนไลน์นี้ปิดอยู่",
     "streaming_auth_failed": "การลงชื่อเข้าใช้ล้มเหลว",
     "streaming_session_expired": "เซสชันแหล่งสตรีมมิงหมดอายุ ลงชื่อเข้าใช้อีกครั้ง",

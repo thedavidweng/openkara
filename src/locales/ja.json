@@ -53,18 +53,16 @@
     "remoteProvider": {
       "googleDrive": {
         "title": "Google ドライブ",
-        "description": "Google OAuth で接続し、マイドライブに OpenKara ライブラリを保存します。"
+        "description": "OpenKara ライブラリを Google ドライブに保存します。"
       },
       "dropbox": {
         "title": "Dropbox",
-        "description": "Dropbox OAuth で接続し、Dropbox に OpenKara ライブラリを保存します。"
+        "description": "OpenKara ライブラリを Dropbox に保存します。"
       },
       "webdav": {
         "title": "WebDAV",
-        "description": "WebDAV でホストされている OpenKara ライブラリに今すぐ接続します。"
-      },
-      "availableNow": "このビルドで利用可能",
-      "plannedLater": "次のプロバイダーフェーズで対応予定"
+        "description": "OpenKara ライブラリを WebDAV サーバーに保存します。"
+      }
     },
     "chooseStemMode": "分離モードを選択",
     "stemModeDescription": "カラオケモードで楽曲をどう分離するかを設定します。これは後から設定で変更できます。",
@@ -374,7 +372,7 @@
       "registryRemoved": "このソースレジストリは削除されました。ソースは引き続き使えますが、更新はできません。",
       "replacementNotice": {
         "title": "ストリーミングソースの置き換えが必要です",
-        "body": "OpenKara は Node ベースのストリーミングソースを実行しなくなりました。{{names}} と保存済みのサインイン情報を削除しました。ライブラリの曲とプレイリストは残ります。引き続き使うには、設定で代替版をインストールして再度サインインしてください。",
+        "body": "このバージョンの OpenKara では古いストリーミングソースを実行できないため、{{names}} と保存済みのサインイン情報を削除しました。ライブラリの曲とプレイリストは残ります。引き続き使うには、設定で代替版をインストールして再度サインインしてください。",
         "openSettings": "設定を開く",
         "dismiss": "閉じる"
       },
@@ -501,8 +499,8 @@
       "reauthorizeRemoteRepository": "リモートリポジトリを再認証",
       "reauthorizeRemoteRepositoryDescription": "このリモートリポジトリへのアクセスを更新します。リポジトリが移動されている場合、OpenKara は保存された場所を置き換える前に確認します。",
       "confirmRemoteRepositoryRelocation": "選択したリモートリポジトリの場所が変更されました。OpenKara の保存された場所を {{nextLocation}} に置き換えますか？古いリモートの内容は削除されません。",
-      "googleDriveBundledDescription": "OpenKara は同梱の Google ドライブアプリ登録を使用し、マイドライブにこの表示名のフォルダを作成または再利用します。",
-      "dropboxBundledDescription": "OpenKara は同梱の Dropbox アプリ登録を使用し、Dropbox にこの表示名のフォルダを作成または再利用します。",
+      "googleDriveBundledDescription": "OpenKara はマイドライブにこの名前のフォルダを作成します。すでにある場合はそのフォルダを使います。",
+      "dropboxBundledDescription": "OpenKara は Dropbox にこの名前のフォルダを作成します。すでにある場合はそのフォルダを使います。",
       "webdavServerUrl": "サーバー URL",
       "webdavLibraryPath": "ライブラリのパス",
       "webdavLibraryPathDescription": "既存のリモートリポジトリのパスを指定するか、新しいフォルダ名を入力してください。リポジトリの作成時に OpenKara が初期化します。",
@@ -526,7 +524,7 @@
       "dropboxSignInTimedOut": "OpenKara がコールバックを受け取る前に Dropbox サインインがタイムアウトしました。",
       "remoteSignInTimedOut": "リモートサインインがタイムアウトしました。",
       "remoteSignInFailedUnexpectedly": "リモートサインインが予期せず失敗しました。",
-      "remoteLibraryMissingId": "新しいリモートリポジトリが ID なしで登録されました。",
+      "remoteLibraryMissingId": "リモートリポジトリへの接続を完了できませんでした。もう一度お試しください。",
       "remoteLibraryConnected": "リモートリポジトリに接続しました。",
       "remoteLibraryCreatedAndMirroring": "リモートリポジトリを作成し、{{displayName}} のミラーを開始しました。",
       "createRemoteLibraryAndStartMirror": "リモートリポジトリを作成してミラーを開始",
@@ -725,8 +723,8 @@
       "description": "このデバイスで OpenKara が AI ステム分離をどのように実行するかを選びます。",
       "cpu": "CPU",
       "cpuDescription": "ソフトウェアのみ — すべてのデバイスで動作、最も低速",
-      "xnnpack": "XNNPACK",
-      "xnnpackDescription": "SIMD で高速化された CPU — Apple Silicon や最新の x86 で高速",
+      "xnnpack": "最適化された CPU",
+      "xnnpackDescription": "Apple Silicon や最新の Intel / AMD プロセッサで高速",
       "webgpuDescription": "WebGPU アクセラレーション",
       "incompatible": "互換性なし",
       "incompatibleWarning": "このプロバイダーはこのデバイスと互換性がありません。設定で CPU に切り替えてください。",
@@ -747,7 +745,7 @@
       "emptyPath": "(パスなし)",
       "removeSelected": "選択したエントリを削除",
       "confirmCleanupTitle": "ライブラリエントリを削除",
-      "confirmCleanupMessage": "{{count}} 件のデータベースエントリが削除されます。ファイルシステム上の孤立ファイルはそのまま残ります。",
+      "confirmCleanupMessage": "{{count}} 件のエントリをライブラリから削除します。孤立ファイルは削除されません。",
       "confirmCleanupButton": "エントリを削除",
       "skippedNotice": "{{count}} 件のエントリは状態が変わったためスキップされました。もう一度確認を実行してください。",
       "assetTypePrimaryMedia": "主要メディア",
@@ -762,7 +760,7 @@
     },
     "remoteCache": {
       "label": "リモートストリーミングキャッシュ",
-      "description": "リモートメディアファイルのバイト範囲ダウンロードは、再生の再開のためにキャッシュされます。",
+      "description": "リモートの曲の一部をこのデバイスに保存し、再ダウンロードせずに再生を再開できるようにします。",
       "used": "使用中",
       "entries": "エントリ",
       "pinned": "固定済み",
@@ -860,7 +858,7 @@
     "createdAndAddedToast": "プレイリストを作成し、{{count}} 曲を追加しました。",
     "removedFromPlaylistToast": "{{count}} 曲をプレイリストから削除しました。",
     "section": "プレイリスト",
-    "newPlaylist": "[+] 新しいプレイリスト…",
+    "newPlaylist": "新しいプレイリスト…",
     "removeFromPlaylist": "プレイリストから削除"
   },
   "rotation": {
@@ -903,7 +901,7 @@
     "lyrics_not_ready": "歌詞を利用できません",
     "network_unavailable": "ネットワークエラー",
     "invalid_playback_state": "再生エラー",
-    "execution_provider_unavailable": "実行プロバイダーを利用できません",
+    "execution_provider_unavailable": "アクセラレーションを利用できません",
     "executionProviderUnavailableMessage": "選択したプロバイダーはこのデバイスと互換性がありません。設定で CPU に切り替えてください。",
     "modelUnavailableMessage": "分離モデルまたは ONNX Runtime の準備ができていません。セットアップが完了するまで待ってから、もう一度お試しください。",
     "runtimePostDownloadTimeoutMessage": "ダウンロード後のランタイム設定がタイムアウトしました。設定 → 情報 でデバッグ情報をコピーしてから、もう一度お試しください。",
@@ -914,6 +912,8 @@
     "remote_contention": "リモートリポジトリが混雑しています",
     "remoteContentionMessage": "OpenKara が変更を公開している間に、リモートリポジトリが何度も更新されました。変更はこのデバイスに残っています。OpenKara が自動で再試行します。",
     "somethingWentWrong": "問題が発生しました",
+    "crashMessage": "OpenKara で予期しない問題が発生しました。再読み込みが必要です。",
+    "crashDetails": "エラーの詳細",
     "online_source_disabled": "このオンラインソースはオフです。",
     "streaming_auth_failed": "サインインに失敗しました",
     "streaming_session_expired": "配信ソースのセッションが期限切れです。もう一度サインインしてください。",
