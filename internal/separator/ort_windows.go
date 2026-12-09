@@ -3,6 +3,7 @@
 package separator
 
 import (
+	"runtime"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -23,3 +24,5 @@ func ortPathPointer(path string) (unsafe.Pointer, any) {
 	}
 	return unsafe.Pointer(&u[0]), u
 }
+
+func ortIntraOpThreads() int { return max(1, min(8, runtime.NumCPU())) }

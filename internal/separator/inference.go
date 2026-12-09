@@ -3,12 +3,11 @@ package separator
 import (
 	"context"
 	"fmt"
+	"sync"
 
 	"github.com/thedavidweng/openkara/internal/model"
 )
 
-var SpectralInputNames = []string{"spectral", "mix"}
-var SpectralOutputNames = []string{"spectral_out", "time_out"}
 var SpectralSourceOrder = []string{"drums", "bass", "other", "vocals"}
 
 func VerifySpectralInterface(inputs, outputs []TensorSpec) (segmentFrames, spectralFrames int, err error) {
@@ -42,14 +41,19 @@ func VerifySpectralInterface(inputs, outputs []TensorSpec) (segmentFrames, spect
 	return segmentFrames, sf, nil
 }
 
-func planarToInterleaved(planar []float32, segment, channels, frames int) []float32 {
-	out := make([]float32, frames*channels)
+func planarToInterleavedInto(dst, planar []float32, segment, channels, frames int) []float32 {
+	need := frames * channels
+	if cap(dst) < need {
+		dst = make([]float32, need)
+	} else {
+		dst = dst[:need]
+	}
 	for f := 0; f < frames; f++ {
 		for c := 0; c < channels; c++ {
-			out[f*channels+c] = planar[c*segment+f]
+			dst[f*channels+c] = planar[c*segment+f]
 		}
 	}
-	return out
+	return dst
 }
 
 type separationResult struct {
@@ -73,7 +77,6 @@ func separatePCM(ctx context.Context, backend InferenceBackend, input PCM, mode 
 	total := pcm.Frames()
 	hop, chunks := ChunkSchedule(total, segment)
 	window := OLAHannWindow(segment)
-	plans := NewSpectralPlans()
 	stemNames := []string{"drums", "bass", "other", "vocals"}
 	if mode == model.StemModeTwo {
 		stemNames = []string{"vocals", "accompaniment"}
@@ -92,21 +95,37 @@ func separatePCM(ctx context.Context, backend InferenceBackend, input PCM, mode 
 			}
 		}
 	}()
-	planar := make([]float32, Channels*segment)
 	spectralStride := Channels * 2 * ContractFreqs * ForwardFrames(segment)
 	timeStride := Channels * segment
+	mixBuf := make([]float32, timeStride)
+	specBuf := make([]float32, spectralStride)
+	waveBuf := make([][]float32, 4)
+	interBuf := make([][]float32, 4)
+	stemPlans := make([]*SpectralPlans, 4)
+	for i := 0; i < 4; i++ {
+		waveBuf[i] = make([]float32, timeStride)
+		interBuf[i] = make([]float32, timeStride)
+		stemPlans[i] = NewSpectralPlans()
+	}
+	specPlan := NewSpectralPlans()
+	premixS := make([]float32, spectralStride)
+	premixT := make([]float32, timeStride)
+	inputs := map[string][]float32{"spectral": specBuf, "mix": mixBuf}
+	errs := make([]error, 4)
+
 	for chunkIndex := 0; chunkIndex < chunks; chunkIndex++ {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
 		start := chunkIndex * hop
 		frames := min(segment, total-start)
-		planarWindow(planar, pcm.Samples, Channels, segment, start, frames)
-		spec, err := plans.Spec(planar, Channels, segment)
+		planarWindow(mixBuf, pcm.Samples, Channels, segment, start, frames)
+		var err error
+		specBuf, err = specPlan.SpecInto(specBuf, mixBuf, Channels, segment)
 		if err != nil {
 			return nil, err
 		}
-		outputs, err := backend.Run(ctx, map[string][]float32{"spectral": spec, "mix": append([]float32(nil), planar...)})
+		outputs, err := backend.Run(ctx, inputs)
 		if err != nil {
 			return nil, err
 		}
@@ -114,36 +133,56 @@ func separatePCM(ctx context.Context, backend InferenceBackend, input PCM, mode 
 		if len(sout) != len(SpectralSourceOrder)*spectralStride || len(tout) != len(SpectralSourceOrder)*timeStride {
 			return nil, fmt.Errorf("backend output sizes do not match verified spectral-core interface")
 		}
-		if mode == model.StemModeFour {
-			for s := 0; s < 4; s++ {
-				wave, err := plans.ISpec(sout[s*spectralStride:(s+1)*spectralStride], Channels, segment)
-				if err != nil {
-					return nil, err
+
+		reconstruct := func(s int, spectral, timed []float32) {
+			wave, err := stemPlans[s].ISpecInto(waveBuf[s], spectral, Channels, segment)
+			if err != nil {
+				errs[s] = err
+				return
+			}
+			waveBuf[s] = wave
+			for i := range wave {
+				wave[i] += timed[i]
+			}
+			interBuf[s] = planarToInterleavedInto(interBuf[s], wave, segment, Channels, frames)
+		}
+		flush := func(order []int) error {
+			for _, s := range order {
+				if errs[s] != nil {
+					return errs[s]
 				}
-				for i := range wave {
-					wave[i] += tout[s*timeStride+i]
-				}
-				inter := planarToInterleaved(wave, segment, Channels, frames)
-				if err := rings[s].AddChunk(start, frames, inter, window, writers[s].Write); err != nil {
-					return nil, err
+			}
+			for _, s := range order {
+				if err := rings[s].AddChunk(start, frames, interBuf[s], window, writers[s].Write); err != nil {
+					return err
 				}
 				if err := rings[s].FlushFinalized(start, writers[s].Write); err != nil {
-					return nil, err
+					return err
 				}
+			}
+			return nil
+		}
+
+		if mode == model.StemModeFour {
+			var wg sync.WaitGroup
+			for s := 1; s < 4; s++ {
+				wg.Add(1)
+				go func(s int) {
+					defer wg.Done()
+					reconstruct(s, sout[s*spectralStride:(s+1)*spectralStride], tout[s*timeStride:(s+1)*timeStride])
+				}(s)
+			}
+			reconstruct(0, sout[:spectralStride], tout[:timeStride])
+			wg.Wait()
+			if err := flush([]int{0, 1, 2, 3}); err != nil {
+				return nil, err
 			}
 		} else {
 			// Source order is drums,bass,other,vocals. Vocals compose directly;
 			// accompaniment sums the other three in both linear domains before
 			// one inverse transform.
-			vocalWave, err := plans.ISpec(sout[3*spectralStride:4*spectralStride], Channels, segment)
-			if err != nil {
-				return nil, err
-			}
-			for i := range vocalWave {
-				vocalWave[i] += tout[3*timeStride+i]
-			}
-			premixS := make([]float32, spectralStride)
-			premixT := make([]float32, timeStride)
+			clear(premixS)
+			clear(premixT)
 			for s := 0; s < 3; s++ {
 				for i, v := range sout[s*spectralStride : (s+1)*spectralStride] {
 					premixS[i] += v
@@ -152,25 +191,15 @@ func separatePCM(ctx context.Context, backend InferenceBackend, input PCM, mode 
 					premixT[i] += v
 				}
 			}
-			accWave, err := plans.ISpec(premixS, Channels, segment)
-			if err != nil {
-				return nil, err
-			}
-			for i := range accWave {
-				accWave[i] += premixT[i]
-			}
-			vocalI := planarToInterleaved(vocalWave, segment, Channels, frames)
-			accI := planarToInterleaved(accWave, segment, Channels, frames)
-			if err := rings[0].AddChunk(start, frames, vocalI, window, writers[0].Write); err != nil {
-				return nil, err
-			}
-			if err := rings[0].FlushFinalized(start, writers[0].Write); err != nil {
-				return nil, err
-			}
-			if err := rings[1].AddChunk(start, frames, accI, window, writers[1].Write); err != nil {
-				return nil, err
-			}
-			if err := rings[1].FlushFinalized(start, writers[1].Write); err != nil {
+			var wg sync.WaitGroup
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				reconstruct(0, sout[3*spectralStride:4*spectralStride], tout[3*timeStride:4*timeStride])
+			}()
+			reconstruct(1, premixS, premixT)
+			wg.Wait()
+			if err := flush([]int{0, 1}); err != nil {
 				return nil, err
 			}
 		}

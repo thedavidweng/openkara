@@ -3,19 +3,15 @@
 package separator
 
 import (
-	"unsafe"
-
-	"github.com/ebitengine/purego"
+	"runtime"
+	"syscall"
 )
 
-func openNativeLibrary(path string) (uintptr, error) {
-	return purego.Dlopen(path, purego.RTLD_NOW|purego.RTLD_GLOBAL)
-}
-func nativeLibrarySymbol(handle uintptr, name string) (uintptr, error) {
-	return purego.Dlsym(handle, name)
-}
-func closeNativeLibrary(handle uintptr) error { return purego.Dlclose(handle) }
-func ortPathPointer(path string) (unsafe.Pointer, any) {
-	b := append([]byte(path), 0)
-	return unsafe.Pointer(&b[0]), b
+func ortIntraOpThreads() int {
+	if runtime.GOARCH == "arm64" {
+		if n, err := syscall.SysctlUint32("hw.perflevel0.physicalcpu"); err == nil && n > 0 {
+			return int(n)
+		}
+	}
+	return max(1, min(4, runtime.NumCPU()))
 }

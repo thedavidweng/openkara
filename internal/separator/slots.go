@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -91,12 +90,6 @@ func WriteSlots(appDataDir string, s *RuntimeSlots) error {
 func RuntimeInstallKey(artifactID, digest string) string {
 	n := min(12, len(digest))
 	return artifactID + "+" + digest[:n]
-}
-func ArtifactIDOfInstallKey(key string) string {
-	if i := strings.LastIndexByte(key, '+'); i > 0 && len(key)-i-1 == 12 {
-		return key[:i]
-	}
-	return key
 }
 func installKeyMatchesRecord(key string, r *InstalledArtifactRecord) bool {
 	return key == r.ArtifactID || key == RuntimeInstallKey(r.ArtifactID, r.ArchiveSHA256)
@@ -379,15 +372,11 @@ func InstallRuntimeArtifact(ctx context.Context, client HTTPClient, appDataDir s
 	if er != nil {
 		return "", er
 	}
-	if _, er = VerifyExtractedFiles(staging, rt.ExtractedFileDigests, extracted); er != nil {
-		return "", er
-	}
 	rec := RecordFromCatalogRuntime(rt, catalog)
-	files, er := VerifyExtractedFiles(staging, rt.ExtractedFileDigests, extracted)
+	rec.Files, er = VerifyExtractedFiles(staging, rt.ExtractedFileDigests, extracted)
 	if er != nil {
 		return "", er
 	}
-	rec.Files = files
 	if er = WriteArtifactRecord(filepath.Join(staging, RuntimeRecordFilename), rec); er != nil {
 		return "", er
 	}
@@ -400,4 +389,3 @@ func InstallRuntimeArtifact(ctx context.Context, client HTTPClient, appDataDir s
 
 var errNoRuntime = errors.New("ONNX Runtime is not installed")
 var ErrNoRuntime = errNoRuntime
-var _ = fmt.Sprintf
