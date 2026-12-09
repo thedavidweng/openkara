@@ -19,7 +19,7 @@ type libraryMarker struct {
 	Identifier string `json:"identifier"`
 }
 
-type Root struct{ path string }
+type Root struct{ path, dbPath string }
 
 func CreateRoot(path string) (*Root, error) {
 	marker := filepath.Join(path, markerFilename)
@@ -60,8 +60,13 @@ func OpenRoot(path string) (*Root, error) {
 	}
 	return &Root{path: filepath.Clean(path)}, nil
 }
-func (r *Root) Path() string   { return r.path }
-func (r *Root) DBPath() string { return filepath.Join(r.path, "openkara.db") }
+func (r *Root) Path() string { return r.path }
+func (r *Root) DBPath() string {
+	if r.dbPath != "" {
+		return r.dbPath
+	}
+	return filepath.Join(r.path, "openkara.db")
+}
 func (r *Root) MediaPath(hash, ext string) string {
 	return filepath.Join(r.path, "media", hash+"."+ext)
 }

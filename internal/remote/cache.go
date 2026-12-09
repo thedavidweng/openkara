@@ -129,9 +129,18 @@ func (c *MediaCache) ensureFile(entry *cacheEntry) (*os.File, error) {
 	return file, nil
 }
 
+func readStoreRange(ctx context.Context, store Store, path string, off, n int64) ([]byte, error) {
+	r, err := store.ReadRange(ctx, path, off, n)
+	if err != nil {
+		return nil, err
+	}
+	defer r.Close()
+	return io.ReadAll(r)
+}
+
 // Read returns cached bytes when they fully cover the request, otherwise it
 // fetches and durably caches the missing window.
-func (c *MediaCache) Read(ctx context.Context, provider StorageProvider, libraryID, relativePath, revision string, expectedSize uint64, offset, length uint64) ([]byte, error) {
+func (c *MediaCache) Read(ctx context.Context, provider Store, libraryID, relativePath, revision string, expectedSize uint64, offset, length uint64) ([]byte, error) {
 	if length == 0 {
 		return []byte{}, nil
 	}
@@ -161,7 +170,7 @@ func (c *MediaCache) Read(ctx context.Context, provider StorageProvider, library
 		return nil, err
 	}
 	c.mu.Unlock()
-	chunk, meta, err := provider.GetRange(ctx, relativePath, offset, length)
+	chunk, err := readStoreRange(ctx, provider, relativePath, int64(offset), int64(length))
 	if err != nil {
 		return nil, err
 	}
@@ -169,7 +178,7 @@ func (c *MediaCache) Read(ctx context.Context, provider StorageProvider, library
 		return nil, fmt.Errorf("%w: provider returned too many range bytes", ErrIntegrity)
 	}
 	if expectedSize == 0 {
-		expectedSize = max(meta.Size, offset+uint64(len(chunk)))
+		expectedSize = offset + uint64(len(chunk))
 		key = cacheKey(libraryID, relativePath, revision, expectedSize)
 	}
 	c.mu.Lock()
@@ -325,27 +334,27 @@ func (c *MediaCache) Reconcile(ctx context.Context) error {
 	}
 	return errors.Join(readErr, c.saveLocked())
 }
-func (c *MediaCache) OpenRangeReader(ctx context.Context, provider StorageProvider, libraryID, relPath string, expectedSize uint64) (io.ReadSeekCloser, error) {
-	meta, err := statRemoteObject(ctx, provider, relPath)
+func (c *MediaCache) OpenRangeReader(ctx context.Context, provider Store, libraryID, relPath string, expectedSize uint64) (io.ReadSeekCloser, error) {
+	rev, size, err := provider.Stat(ctx, relPath)
 	if err != nil {
 		return nil, err
 	}
-	if expectedSize != 0 && meta.Size != expectedSize {
+	if expectedSize != 0 && uint64(size) != expectedSize {
 		return nil, fmt.Errorf("%w: remote object size changed", ErrIntegrity)
 	}
-	return NewRangeReader(ctx, c, provider, libraryID, relPath, meta.Revision, meta.Size), nil
+	return NewRangeReader(ctx, c, provider, libraryID, relPath, rev, uint64(size)), nil
 }
 
 // RangeReader adapts cached ranged reads to ReaderAt/ReadSeekCloser.
 type RangeReader struct {
 	ctx                               context.Context
 	cache                             *MediaCache
-	provider                          StorageProvider
+	provider                          Store
 	libraryID, relativePath, revision string
 	size, offset                      uint64
 }
 
-func NewRangeReader(ctx context.Context, cache *MediaCache, provider StorageProvider, libraryID, relativePath, revision string, size uint64) *RangeReader {
+func NewRangeReader(ctx context.Context, cache *MediaCache, provider Store, libraryID, relativePath, revision string, size uint64) *RangeReader {
 	return &RangeReader{ctx: ctx, cache: cache, provider: provider, libraryID: libraryID, relativePath: relativePath, revision: revision, size: size}
 }
 func (r *RangeReader) Size() uint64 { return r.size }

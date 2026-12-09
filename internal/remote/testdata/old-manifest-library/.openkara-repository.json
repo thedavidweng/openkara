@@ -1,0 +1,11 @@
+{
+  "schema_version": 1,
+  "repository_id": "repository-test",
+  "generation": 1,
+  "database_path": ".openkara/databases/1.sqlite",
+  "database_size_bytes": 122880,
+  "database_sha256": "2d2247c2c8ebfd32524054b6b6d6049170513cc286a0b09a6c686189552eb00f",
+  "committed_at_ms": 1796860000459,
+  "writer_id": "writer-test",
+  "operation_id": "fixture-op"
+}

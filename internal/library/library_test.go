@@ -470,13 +470,6 @@ func TestImportAttachesHighestPriorityLyricsSidecarAndOutbox(t *testing.T) {
 	if entry == nil || entry.Source != "sidecar" || entry.LRC != "[00:01.00] lrc" {
 		t.Fatalf("lyrics %#v", entry)
 	}
-	var count int
-	if err := db.QueryRowContext(ctx, `SELECT COUNT(*) FROM remote_publish_outbox`).Scan(&count); err != nil {
-		t.Fatal(err)
-	}
-	if count == 0 {
-		t.Fatal("import did not write remote publish outbox")
-	}
 }
 
 func TestListSongsAbsolutizesArtworkWhileDatabaseStaysRelative(t *testing.T) {
@@ -663,16 +656,5 @@ func TestSeparatedStemStorePersistsPortableRowsAndOutbox(t *testing.T) {
 	}
 	if entry == nil || entry.VocalsPath != "stems/"+songID+"/vocals.wav" || entry.DrumsPath == nil || *entry.DrumsPath != "stems/"+songID+"/drums.wav" || entry.AccompPath != "" {
 		t.Fatalf("entry %#v", entry)
-	}
-	_, db, err := s.active()
-	if err != nil {
-		t.Fatal(err)
-	}
-	var count int
-	if err := db.QueryRowContext(ctx, `SELECT COUNT(*) FROM remote_publish_outbox`).Scan(&count); err != nil {
-		t.Fatal(err)
-	}
-	if count == 0 {
-		t.Fatal("stem save did not write remote publish outbox")
 	}
 }

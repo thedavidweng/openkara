@@ -1,7 +1,6 @@
 package remote
 
 import (
-	"bytes"
 	"context"
 	"encoding/xml"
 	"errors"
@@ -15,8 +14,6 @@ import (
 	"time"
 )
 
-// WebDAVProvider stores repository objects below one WebDAV collection. ETags
-// are revisions and manifest replacement uses If-Match/If-None-Match.
 type WebDAVProvider struct {
 	RootURL, Username, Password, Bearer string
 	Client                              *http.Client
@@ -45,13 +42,9 @@ func (p *WebDAVProvider) objectURL(objectPath string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	basePath, err := url.PathUnescape(strings.TrimSuffix(base.EscapedPath(), "/"))
-	if err != nil {
-		basePath = strings.TrimSuffix(base.Path, "/")
-	}
-	joined := basePath
+	joined := strings.TrimSuffix(base.Path, "/")
 	if objectPath != "" {
-		joined = path.Join(basePath, objectPath)
+		joined = path.Join(joined, objectPath)
 	}
 	if strings.HasSuffix(objectPath, "/") && !strings.HasSuffix(joined, "/") {
 		joined += "/"
@@ -102,14 +95,6 @@ type davProp struct {
 }
 
 func (p davProp) collection() bool { return p.ResourceType.Collection != nil }
-func parseDAVTime(value string) int64 {
-	for _, layout := range []string{time.RFC1123, time.RFC1123Z, time.RFC3339, http.TimeFormat} {
-		if parsed, err := time.Parse(layout, value); err == nil {
-			return parsed.UnixMilli()
-		}
-	}
-	return 0
-}
 func normalizeETag(value string) string {
 	return strings.Trim(strings.TrimPrefix(strings.TrimSpace(value), "W/"), "\"")
 }
@@ -133,183 +118,53 @@ func (p *WebDAVProvider) propfind(ctx context.Context, objectPath, depth string)
 	}
 	return multistatus.Responses, nil
 }
-func davMeta(prop davProp) ObjectMeta {
-	size, _ := strconv.ParseUint(strings.TrimSpace(prop.ContentLength), 10, 64)
-	etag := normalizeETag(prop.ETag)
-	return ObjectMeta{Size: size, Revision: etag, ETag: etag, ModifiedAtMS: parseDAVTime(prop.LastModified)}
-}
 func firstProp(response davResponse) davProp {
 	if len(response.Propstat) == 0 {
 		return davProp{}
 	}
 	return response.Propstat[0].Prop
 }
-func (p *WebDAVProvider) stat(ctx context.Context, objectPath string) (ObjectMeta, error) {
+func davRevSize(prop davProp) (string, int64) {
+	size, _ := strconv.ParseInt(strings.TrimSpace(prop.ContentLength), 10, 64)
+	return normalizeETag(prop.ETag), size
+}
+func (p *WebDAVProvider) Stat(ctx context.Context, objectPath string) (string, int64, error) {
 	responses, err := p.propfind(ctx, objectPath, "0")
 	if err != nil {
-		return ObjectMeta{}, err
+		return "", 0, err
 	}
 	if len(responses) == 0 {
-		return ObjectMeta{}, ErrNotFound
+		return "", 0, ErrNotFound
 	}
 	prop := firstProp(responses[0])
 	if prop.collection() {
-		return ObjectMeta{}, fmt.Errorf("%w: %s is a collection", ErrIntegrity, objectPath)
+		return "", 0, ErrNotFound
 	}
-	return davMeta(prop), nil
+	rev, size := davRevSize(prop)
+	return rev, size, nil
 }
-func hrefRelativeToRoot(rootURL, href string) (string, bool) {
-	root, err := url.Parse(rootURL)
-	if err != nil {
-		return "", false
-	}
-	parsed, err := url.Parse(href)
-	if err != nil || (parsed.Host != "" && !strings.EqualFold(parsed.Host, root.Host)) {
-		return "", false
-	}
-	rootEscaped := root.EscapedPath()
-	if !strings.HasSuffix(rootEscaped, "/") {
-		rootEscaped += "/"
-	}
-	if !strings.HasPrefix(parsed.EscapedPath(), rootEscaped) {
-		return "", false
-	}
-	relative, err := url.PathUnescape(strings.TrimPrefix(parsed.EscapedPath(), rootEscaped))
-	return strings.TrimSuffix(relative, "/"), err == nil
-}
-func (p *WebDAVProvider) List(ctx context.Context, prefix string) ([]ListedObject, error) {
-	if err := validatePrefix(prefix); err != nil {
-		return nil, err
-	}
-	out := make([]ListedObject, 0)
-	var walk func(string) error
-	walk = func(dir string) error {
-		responses, err := p.propfind(ctx, dir, "1")
-		if errors.Is(err, ErrNotFound) {
-			return nil
-		}
-		if err != nil {
-			return err
-		}
-		for _, response := range responses {
-			relative, ok := hrefRelativeToRoot(p.RootURL, response.Href)
-			if !ok || relative == strings.TrimSuffix(dir, "/") {
-				continue
-			}
-			prop := firstProp(response)
-			if prop.collection() {
-				if err := walk(relative); err != nil {
-					return err
-				}
-			} else {
-				out = append(out, ListedObject{Path: relative, Meta: davMeta(prop)})
-			}
-		}
-		return nil
-	}
-	if err := walk(prefix); err != nil {
-		return nil, err
-	}
-	return out, nil
-}
-func (p *WebDAVProvider) Get(ctx context.Context, objectPath string) ([]byte, ObjectMeta, error) {
-	return p.GetRange(ctx, objectPath, 0, ^uint64(0))
-}
-func (p *WebDAVProvider) GetRange(ctx context.Context, objectPath string, offset, length uint64) ([]byte, ObjectMeta, error) {
+func (p *WebDAVProvider) ReadRange(ctx context.Context, objectPath string, off, n int64) (io.ReadCloser, error) {
 	if err := ValidateObjectPath(objectPath); err != nil {
-		return nil, ObjectMeta{}, err
-	}
-	if length == 0 {
-		meta, err := p.stat(ctx, objectPath)
-		return []byte{}, meta, err
+		return nil, err
 	}
 	headers := map[string]string{}
-	if length != ^uint64(0) {
-		headers["Range"] = fmt.Sprintf("bytes=%d-%d", offset, offset+length-1)
-	} else if offset != 0 {
-		headers["Range"] = fmt.Sprintf("bytes=%d-", offset)
+	if n >= 0 {
+		if n == 0 {
+			return io.NopCloser(strings.NewReader("")), nil
+		}
+		headers["Range"] = fmt.Sprintf("bytes=%d-%d", off, off+n-1)
+	} else if off != 0 {
+		headers["Range"] = fmt.Sprintf("bytes=%d-", off)
 	}
 	resp, err := p.request(ctx, http.MethodGet, objectPath, nil, headers)
 	if err != nil {
-		return nil, ObjectMeta{}, err
+		return nil, err
 	}
-	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusPartialContent {
-		return nil, ObjectMeta{}, mapHTTPStatusError(resp, "WebDAV")
+		defer resp.Body.Close()
+		return nil, mapHTTPStatusError(resp, "WebDAV")
 	}
-	data, err := readRangeResponse(resp, offset, length)
-	if err != nil {
-		return nil, ObjectMeta{}, err
-	}
-	meta := ObjectMeta{Size: uint64(len(data))}
-	meta.Revision, meta.ETag = normalizeETag(resp.Header.Get("ETag")), normalizeETag(resp.Header.Get("ETag"))
-	if parsed, err := strconv.ParseUint(resp.Header.Get("Content-Length"), 10, 64); err == nil {
-		meta.Size = parsed
-	}
-	if resp.StatusCode == http.StatusPartialContent {
-		if slash := strings.LastIndex(resp.Header.Get("Content-Range"), "/"); slash >= 0 {
-			if total, err := strconv.ParseUint(strings.TrimSpace(resp.Header.Get("Content-Range")[slash+1:]), 10, 64); err == nil {
-				meta.Size = total
-			}
-		}
-	}
-	return data, meta, nil
-}
-func (p *WebDAVProvider) put(ctx context.Context, objectPath string, data []byte, headers map[string]string) (ObjectMeta, error) {
-	if err := ValidateObjectPath(objectPath); err != nil {
-		return ObjectMeta{}, err
-	}
-	if dir := path.Dir(objectPath); dir != "." && dir != "/" {
-		if err := p.EnsureDir(ctx, dir); err != nil {
-			return ObjectMeta{}, err
-		}
-	}
-	resp, err := p.request(ctx, http.MethodPut, objectPath, bytes.NewReader(data), headers)
-	if err != nil {
-		return ObjectMeta{}, err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return ObjectMeta{}, mapHTTPStatusError(resp, "WebDAV")
-	}
-	etag := normalizeETag(resp.Header.Get("ETag"))
-	if etag == "" {
-		if meta, err := p.stat(ctx, objectPath); err == nil {
-			return meta, nil
-		}
-	}
-	return ObjectMeta{Size: uint64(len(data)), Revision: etag, ETag: etag, ModifiedAtMS: time.Now().UnixMilli()}, nil
-}
-func (p *WebDAVProvider) PutImmutable(ctx context.Context, objectPath string, data []byte) (ObjectMeta, error) {
-	return p.put(ctx, objectPath, data, map[string]string{"If-None-Match": "*"})
-}
-func (p *WebDAVProvider) PutCAS(ctx context.Context, objectPath string, data []byte, expectedRevision *string) (ObjectMeta, error) {
-	headers := map[string]string{"If-None-Match": "*"}
-	if expectedRevision != nil {
-		revision := *expectedRevision
-		if !strings.HasPrefix(revision, "\"") && !strings.HasPrefix(revision, "W/") {
-			revision = "\"" + revision + "\""
-		}
-		headers = map[string]string{"If-Match": revision}
-	}
-	return p.put(ctx, objectPath, data, headers)
-}
-func (p *WebDAVProvider) Delete(ctx context.Context, objectPath string) error {
-	if err := ValidateObjectPath(objectPath); err != nil {
-		return err
-	}
-	resp, err := p.request(ctx, http.MethodDelete, objectPath, nil, nil)
-	if err != nil {
-		return err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode == http.StatusNotFound {
-		return nil
-	}
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return mapHTTPStatusError(resp, "WebDAV")
-	}
-	return nil
+	return resp.Body, nil
 }
 func (p *WebDAVProvider) EnsureDir(ctx context.Context, dir string) error {
 	if dir == "" || dir == "." || dir == "/" {
@@ -340,6 +195,101 @@ func (p *WebDAVProvider) EnsureDir(ctx context.Context, dir string) error {
 	}
 	return nil
 }
+func (p *WebDAVProvider) Put(ctx context.Context, objectPath string, r io.Reader, size int64, ifRev string) (string, error) {
+	if err := ValidateObjectPath(objectPath); err != nil {
+		return "", err
+	}
+	if dir := path.Dir(objectPath); dir != "." && dir != "/" {
+		if err := p.EnsureDir(ctx, dir); err != nil {
+			return "", err
+		}
+	}
+	headers := map[string]string{"If-None-Match": "*"}
+	if ifRev != "" {
+		revision := ifRev
+		if !strings.HasPrefix(revision, "\"") && !strings.HasPrefix(revision, "W/") {
+			revision = "\"" + revision + "\""
+		}
+		headers = map[string]string{"If-Match": revision}
+	}
+	resp, err := p.request(ctx, http.MethodPut, objectPath, r, headers)
+	if err != nil {
+		return "", err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return "", mapHTTPStatusError(resp, "WebDAV")
+	}
+	etag := normalizeETag(resp.Header.Get("ETag"))
+	if etag == "" {
+		etag, _, _ = p.Stat(ctx, objectPath)
+	}
+	return etag, nil
+}
+func (p *WebDAVProvider) Delete(ctx context.Context, objectPath string) error {
+	if err := ValidateObjectPath(objectPath); err != nil {
+		return err
+	}
+	resp, err := p.request(ctx, http.MethodDelete, objectPath, nil, nil)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusNotFound {
+		return nil
+	}
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return mapHTTPStatusError(resp, "WebDAV")
+	}
+	return nil
+}
+func hrefRelativeToRoot(rootURL, href string) (string, bool) {
+	root, err := url.Parse(rootURL)
+	if err != nil {
+		return "", false
+	}
+	parsed, err := url.Parse(href)
+	if err != nil || (parsed.Host != "" && !strings.EqualFold(parsed.Host, root.Host)) {
+		return "", false
+	}
+	rootEscaped := root.EscapedPath()
+	if !strings.HasSuffix(rootEscaped, "/") {
+		rootEscaped += "/"
+	}
+	if !strings.HasPrefix(parsed.EscapedPath(), rootEscaped) {
+		return "", false
+	}
+	relative, err := url.PathUnescape(strings.TrimPrefix(parsed.EscapedPath(), rootEscaped))
+	return strings.TrimSuffix(relative, "/"), err == nil
+}
+func (p *WebDAVProvider) ListDirs(ctx context.Context, objectPath string) ([]Dir, error) {
+	if err := validatePrefix(objectPath); err != nil {
+		return nil, err
+	}
+	responses, err := p.propfind(ctx, objectPath, "1")
+	if errors.Is(err, ErrNotFound) {
+		return []Dir{}, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	out := []Dir{}
+	self := strings.TrimSuffix(objectPath, "/")
+	for _, response := range responses {
+		relative, ok := hrefRelativeToRoot(p.RootURL, response.Href)
+		if !ok || relative == self {
+			continue
+		}
+		if prop := firstProp(response); prop.collection() {
+			name := prop.DisplayName
+			if name == "" {
+				name = path.Base(relative)
+			}
+			out = append(out, Dir{Name: name, Path: relative})
+		}
+	}
+	return out, nil
+}
 func (p *WebDAVProvider) TestConnection(ctx context.Context) error {
 	_, err := p.propfind(ctx, "", "0")
 	if errors.Is(err, ErrNotFound) {
@@ -347,9 +297,15 @@ func (p *WebDAVProvider) TestConnection(ctx context.Context) error {
 	}
 	return err
 }
+func parseDAVTime(value string) int64 {
+	for _, layout := range []string{time.RFC1123, time.RFC1123Z, time.RFC3339, http.TimeFormat} {
+		if parsed, err := time.Parse(layout, value); err == nil {
+			return parsed.UnixMilli()
+		}
+	}
+	return 0
+}
 
-// JoinWebDAVRootURL joins serverURL and rootPath without doubling a server
-// path prefix already present in rootPath.
 func JoinWebDAVRootURL(serverURL, rootPath string) (string, error) {
 	parsed, err := url.Parse(serverURL)
 	if err != nil {

@@ -197,6 +197,15 @@ func (s *Service) clearActiveLocked() {
 	}
 	s.root, s.db, s.activeKey = nil, nil, ""
 }
+func (s *Service) ResetActive() { s.resetActive() }
+func (s *Service) CloseActive() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.db != nil {
+		_ = s.db.Close()
+		s.db = nil
+	}
+}
 func (s *Service) resetActive() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -218,22 +227,29 @@ func (s *Service) active() (root *Root, db *cache.DB, err error) {
 		return nil, nil, &model.CommandError{Code: model.ErrLibraryUnavailable, Message: "no active library", Retryable: false, Fallback: model.FallbackShowEmptyState}
 	}
 	rootPath := active.RootPath
-	if active.Kind == model.LibraryKindRemote {
+	dbPath := ""
+	if active.Kind == model.LibraryKindRemote || active.Kind == model.LibraryKindSyncedFolder {
 		if active.CachedDBPath == nil || *active.CachedDBPath == "" {
 			s.clearActiveLocked()
 			return nil, nil, &model.CommandError{Code: model.ErrRemoteRepositoryUnavailable, Message: "remote repository is missing a cached working copy", Retryable: true, Fallback: model.FallbackShowEmptyState}
 		}
-		rootPath = filepath.Dir(*active.CachedDBPath)
+		dbPath = *active.CachedDBPath
+		if active.Kind == model.LibraryKindRemote {
+			rootPath = filepath.Dir(dbPath)
+		}
 	}
-	key := string(active.Kind) + "\x00" + rootPath
+	key := string(active.Kind) + "\x00" + rootPath + "\x00" + dbPath
 	if s.db != nil && s.root != nil && s.activeKey == key {
 		return s.root, s.db, nil
 	}
 	s.clearActiveLocked()
 	root, err = OpenRoot(rootPath)
+	if err == nil && dbPath != "" {
+		root.dbPath = dbPath
+	}
 	if err != nil {
 		code := model.ErrLibraryUnavailable
-		if active.Kind == model.LibraryKindRemote {
+		if active.Kind == model.LibraryKindRemote || active.Kind == model.LibraryKindSyncedFolder {
 			code = model.ErrRemoteRepositoryUnavailable
 		}
 		return nil, nil, &model.CommandError{Code: code, Message: err.Error(), Retryable: active.Kind == model.LibraryKindRemote, Fallback: model.FallbackShowEmptyState}

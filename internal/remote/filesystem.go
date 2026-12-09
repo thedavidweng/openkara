@@ -1,0 +1,170 @@
+package remote
+
+import (
+	"context"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+)
+
+type FileStore struct{ Root string }
+
+func NewFileStore(root string) *FileStore { return &FileStore{Root: root} }
+func (s *FileStore) path(objectPath string) (string, error) {
+	if err := ValidateObjectPath(strings.TrimSuffix(objectPath, "/")); objectPath != "" && err != nil {
+		return "", err
+	}
+	return filepath.Join(s.Root, filepath.FromSlash(objectPath)), nil
+}
+func fileRev(size, nano int64) string { return fmt.Sprintf("%x:%x", size, nano) }
+func (s *FileStore) Stat(ctx context.Context, objectPath string) (string, int64, error) {
+	if err := ctx.Err(); err != nil {
+		return "", 0, err
+	}
+	p, err := s.path(objectPath)
+	if err != nil {
+		return "", 0, err
+	}
+	st, err := os.Stat(p)
+	if os.IsNotExist(err) {
+		return "", 0, ErrNotFound
+	}
+	if err != nil {
+		return "", 0, err
+	}
+	if st.IsDir() {
+		return "", 0, fmt.Errorf("%w: %s is a directory", ErrIntegrity, objectPath)
+	}
+	return fileRev(st.Size(), st.ModTime().UnixNano()), st.Size(), nil
+}
+func (s *FileStore) ReadRange(ctx context.Context, objectPath string, off, n int64) (io.ReadCloser, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	p, err := s.path(objectPath)
+	if err != nil {
+		return nil, err
+	}
+	f, err := os.Open(p)
+	if os.IsNotExist(err) {
+		return nil, ErrNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	if _, err = f.Seek(off, io.SeekStart); err != nil {
+		_ = f.Close()
+		return nil, err
+	}
+	if n < 0 {
+		return f, nil
+	}
+	return structCloseReader{io.LimitReader(f, n), f}, nil
+}
+
+type structCloseReader struct {
+	io.Reader
+	io.Closer
+}
+
+func (s *FileStore) Put(ctx context.Context, objectPath string, r io.Reader, size int64, ifRev string) (string, error) {
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
+	p, err := s.path(objectPath)
+	if err != nil {
+		return "", err
+	}
+	rev, _, statErr := s.Stat(ctx, objectPath)
+	exists := statErr == nil
+	if statErr != nil && statErr != ErrNotFound {
+		return "", statErr
+	}
+	if (ifRev == "" && exists) || (ifRev != "" && (!exists || rev != ifRev)) {
+		return "", ErrConflict
+	}
+	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+		return "", err
+	}
+	tmp, err := os.CreateTemp(filepath.Dir(p), ".openkara-*")
+	if err != nil {
+		return "", err
+	}
+	tmpName := tmp.Name()
+	defer os.Remove(tmpName)
+	n, copyErr := io.Copy(tmp, r)
+	syncErr := tmp.Sync()
+	closeErr := tmp.Close()
+	if err := firstError(copyErr, syncErr, closeErr); err != nil {
+		return "", err
+	}
+	if size >= 0 && n != size {
+		return "", fmt.Errorf("%w: short object write", ErrIntegrity)
+	}
+	// check-then-rename has the same small race as Drive: a writer arriving after Stat is not atomically excluded.
+	if ifRev != "" {
+		nowRev, _, err := s.Stat(ctx, objectPath)
+		if err != nil || nowRev != ifRev {
+			return "", ErrConflict
+		}
+	} else if exists {
+		return "", ErrConflict
+	}
+	if err := os.Rename(tmpName, p); err != nil {
+		return "", err
+	}
+	st, err := os.Stat(p)
+	if err != nil {
+		return "", err
+	}
+	return fileRev(st.Size(), st.ModTime().UnixNano()), nil
+}
+func firstError(errs ...error) error {
+	for _, err := range errs {
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+func (s *FileStore) Delete(ctx context.Context, objectPath string) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	p, err := s.path(objectPath)
+	if err != nil {
+		return err
+	}
+	if err := os.Remove(p); err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	return nil
+}
+func (s *FileStore) ListDirs(ctx context.Context, objectPath string) ([]Dir, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	p, err := s.path(objectPath)
+	if err != nil {
+		return nil, err
+	}
+	entries, err := os.ReadDir(p)
+	if os.IsNotExist(err) {
+		return []Dir{}, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	out := []Dir{}
+	for _, entry := range entries {
+		if entry.IsDir() && !strings.HasPrefix(entry.Name(), ".") {
+			out = append(out, Dir{Name: entry.Name(), Path: strings.Trim(strings.TrimSuffix(objectPath, "/")+"/"+entry.Name(), "/")})
+		}
+	}
+	return out, nil
+}
+
+var _ = time.Now

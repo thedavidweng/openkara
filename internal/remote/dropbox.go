@@ -19,7 +19,7 @@ type dropboxMetadata struct {
 	PathLower      string `json:"path_lower"`
 	PathDisplay    string `json:"path_display"`
 	Rev            string `json:"rev"`
-	Size           uint64 `json:"size"`
+	Size           int64  `json:"size"`
 	ServerModified string `json:"server_modified"`
 }
 type dropboxListResponse struct {
@@ -28,7 +28,6 @@ type dropboxListResponse struct {
 	HasMore bool              `json:"has_more"`
 }
 
-// DropboxProvider implements repository storage against Dropbox API v2.
 type DropboxProvider struct {
 	RootPath             string
 	Tokens               tokenProvider
@@ -89,28 +88,10 @@ func (p *DropboxProvider) contentRequest(ctx context.Context, endpoint string, a
 	}
 	return doAuthorized(ctx, p.Client, p.Tokens, http.MethodPost, strings.TrimRight(p.ContentBase, "/")+endpoint, body, all)
 }
-func dropboxModifiedMS(meta dropboxMetadata) int64 {
-	if parsed, err := time.Parse(time.RFC3339, meta.ServerModified); err == nil {
-		return parsed.UnixMilli()
-	}
-	return 0
-}
-func dropboxMeta(meta dropboxMetadata) ObjectMeta {
-	return ObjectMeta{Size: meta.Size, Revision: meta.Rev, ETag: meta.Rev, ModifiedAtMS: dropboxModifiedMS(meta)}
-}
-func decodeDropboxMetadata(reader io.Reader) (dropboxMetadata, error) {
-	var meta dropboxMetadata
-	data, err := io.ReadAll(io.LimitReader(reader, 2<<20))
-	if err == nil {
-		err = json.Unmarshal(data, &meta)
-	}
-	return meta, err
-}
-func dropboxError(resp *http.Response) error { return mapHTTPStatusError(resp, "Dropbox") }
 func dropboxResponse[T any](resp *http.Response, out *T) error {
 	defer resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return dropboxError(resp)
+		return mapHTTPStatusError(resp, "Dropbox")
 	}
 	return json.NewDecoder(resp.Body).Decode(out)
 }
@@ -126,93 +107,47 @@ func (p *DropboxProvider) metadata(ctx context.Context, objectPath string) (drop
 	var meta dropboxMetadata
 	return meta, dropboxResponse(resp, &meta)
 }
-func dropboxRelative(root, remotePath string) (string, bool) {
-	root, remotePath = strings.TrimSuffix(root, "/"), strings.TrimSuffix(remotePath, "/")
-	if remotePath == root {
-		return "", true
+func (p *DropboxProvider) Stat(ctx context.Context, objectPath string) (string, int64, error) {
+	meta, err := p.metadata(ctx, objectPath)
+	if err != nil || meta.Tag == "folder" {
+		if err == nil {
+			err = ErrNotFound
+		}
+		return "", 0, err
 	}
-	if !strings.HasPrefix(remotePath, root+"/") {
-		return "", false
-	}
-	return strings.TrimPrefix(remotePath, root+"/"), true
+	return meta.Rev, meta.Size, nil
 }
-func (p *DropboxProvider) List(ctx context.Context, prefix string) ([]ListedObject, error) {
-	if err := validatePrefix(prefix); err != nil {
-		return nil, err
-	}
-	full, err := p.fullPath(prefix)
-	if err != nil {
-		return nil, err
-	}
-	out := make([]ListedObject, 0)
-	endpoint := "/2/files/list_folder"
-	arg := map[string]any{"path": full, "recursive": true, "include_deleted": false, "include_has_explicit_shared_members": false, "include_mounted_folders": true}
-	for {
-		resp, err := p.rpc(ctx, endpoint, arg)
-		if err != nil {
-			return nil, err
-		}
-		var decoded dropboxListResponse
-		err = dropboxResponse(resp, &decoded)
-		if err != nil {
-			if err == ErrNotFound {
-				return []ListedObject{}, nil
-			}
-			return nil, err
-		}
-		for _, entry := range decoded.Entries {
-			remotePath := entry.PathLower
-			if remotePath == "" {
-				remotePath = entry.PathDisplay
-			}
-			relative, ok := dropboxRelative(p.RootPath, remotePath)
-			if entry.Tag == "file" && ok && relative != "" && pathUnderPrefix(relative, prefix) {
-				out = append(out, ListedObject{Path: relative, Meta: dropboxMeta(entry)})
-			}
-		}
-		if !decoded.HasMore {
-			return out, nil
-		}
-		endpoint, arg = "/2/files/list_folder/continue", map[string]any{"cursor": decoded.Cursor}
-	}
-}
-func (p *DropboxProvider) Get(ctx context.Context, objectPath string) ([]byte, ObjectMeta, error) {
-	return p.GetRange(ctx, objectPath, 0, ^uint64(0))
-}
-func (p *DropboxProvider) GetRange(ctx context.Context, objectPath string, offset, length uint64) ([]byte, ObjectMeta, error) {
+func (p *DropboxProvider) ReadRange(ctx context.Context, objectPath string, off, n int64) (io.ReadCloser, error) {
 	full, err := p.fullPath(objectPath)
 	if err != nil {
-		return nil, ObjectMeta{}, err
-	}
-	if length == 0 {
-		meta, err := p.metadata(ctx, objectPath)
-		return []byte{}, dropboxMeta(meta), err
+		return nil, err
 	}
 	headers := map[string]string{}
-	if length != ^uint64(0) {
-		headers["Range"] = fmt.Sprintf("bytes=%d-%d", offset, offset+length-1)
-	} else if offset != 0 {
-		headers["Range"] = fmt.Sprintf("bytes=%d-", offset)
+	if n >= 0 {
+		if n == 0 {
+			return io.NopCloser(bytes.NewReader(nil)), nil
+		}
+		headers["Range"] = fmt.Sprintf("bytes=%d-%d", off, off+n-1)
+	} else if off != 0 {
+		headers["Range"] = fmt.Sprintf("bytes=%d-", off)
 	}
 	resp, err := p.contentRequest(ctx, "/2/files/download", map[string]any{"path": full}, nil, headers)
 	if err != nil {
-		return nil, ObjectMeta{}, err
+		return nil, err
 	}
-	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusPartialContent {
-		return nil, ObjectMeta{}, dropboxError(resp)
+		defer resp.Body.Close()
+		return nil, mapHTTPStatusError(resp, "Dropbox")
 	}
-	meta, metaErr := decodeDropboxMetadata(strings.NewReader(resp.Header.Get("Dropbox-API-Result")))
-	if metaErr != nil || meta.Rev == "" {
-		if stat, err := p.metadata(ctx, objectPath); err == nil {
-			meta = stat
-		}
+	return resp.Body, nil
+}
+func decodeDropboxMetadata(reader io.Reader) (dropboxMetadata, error) {
+	var meta dropboxMetadata
+	data, err := io.ReadAll(io.LimitReader(reader, 2<<20))
+	if err == nil {
+		err = json.Unmarshal(data, &meta)
 	}
-	data, err := readRangeResponse(resp, offset, length)
-	if err != nil {
-		return nil, ObjectMeta{}, err
-	}
-	return data, dropboxMeta(meta), nil
+	return meta, err
 }
 func (p *DropboxProvider) uploadSession(ctx context.Context, objectPath string, data []byte, mode any) (dropboxMetadata, error) {
 	const chunkSize = 8 << 20
@@ -231,9 +166,6 @@ func (p *DropboxProvider) uploadSession(ctx context.Context, objectPath string, 
 	if err := dropboxResponse(resp, &started); err != nil {
 		return dropboxMetadata{}, err
 	}
-	if started.SessionID == "" {
-		return dropboxMetadata{}, fmt.Errorf("%w: Dropbox upload session response had no session id", ErrIntegrity)
-	}
 	for offset := firstLen; offset < len(data); {
 		end := min(offset+chunkSize, len(data))
 		arg := map[string]any{"cursor": map[string]any{"session_id": started.SessionID, "offset": offset}, "close": end == len(data)}
@@ -242,7 +174,7 @@ func (p *DropboxProvider) uploadSession(ctx context.Context, objectPath string, 
 			return dropboxMetadata{}, err
 		}
 		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-			err := dropboxError(resp)
+			err := mapHTTPStatusError(resp, "Dropbox")
 			_ = resp.Body.Close()
 			return dropboxMetadata{}, err
 		}
@@ -257,7 +189,7 @@ func (p *DropboxProvider) uploadSession(ctx context.Context, objectPath string, 
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return dropboxMetadata{}, dropboxError(resp)
+		return dropboxMetadata{}, mapHTTPStatusError(resp, "Dropbox")
 	}
 	return decodeDropboxMetadata(resp.Body)
 }
@@ -272,55 +204,6 @@ func parentDirs(objectPath string) []string {
 		out = append(out, strings.Join(parts[:i+1], "/"))
 	}
 	return out
-}
-func (p *DropboxProvider) ensureParents(ctx context.Context, objectPath string) error {
-	for _, dir := range parentDirs(objectPath) {
-		if err := p.EnsureDir(ctx, dir); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-func (p *DropboxProvider) PutImmutable(ctx context.Context, objectPath string, data []byte) (ObjectMeta, error) {
-	if err := ValidateObjectPath(objectPath); err != nil {
-		return ObjectMeta{}, err
-	}
-	if err := p.ensureParents(ctx, objectPath); err != nil {
-		return ObjectMeta{}, err
-	}
-	meta, err := p.uploadSession(ctx, objectPath, data, map[string]any{".tag": "add"})
-	return dropboxMeta(meta), err
-}
-func (p *DropboxProvider) PutCAS(ctx context.Context, objectPath string, data []byte, expectedRevision *string) (ObjectMeta, error) {
-	if expectedRevision == nil {
-		return p.PutImmutable(ctx, objectPath, data)
-	}
-	if err := ValidateObjectPath(objectPath); err != nil {
-		return ObjectMeta{}, err
-	}
-	if err := p.ensureParents(ctx, objectPath); err != nil {
-		return ObjectMeta{}, err
-	}
-	meta, err := p.uploadSession(ctx, objectPath, data, map[string]any{".tag": "update", "update": *expectedRevision})
-	return dropboxMeta(meta), err
-}
-func (p *DropboxProvider) Delete(ctx context.Context, objectPath string) error {
-	full, err := p.fullPath(objectPath)
-	if err != nil {
-		return err
-	}
-	resp, err := p.rpc(ctx, "/2/files/delete_v2", map[string]any{"path": full})
-	if err != nil {
-		return err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		if err := dropboxError(resp); err != ErrNotFound {
-			return err
-		}
-	}
-	_, _ = io.Copy(io.Discard, resp.Body)
-	return nil
 }
 func (p *DropboxProvider) EnsureDir(ctx context.Context, dir string) error {
 	if dir != "" {
@@ -338,12 +221,91 @@ func (p *DropboxProvider) EnsureDir(ctx context.Context, dir string) error {
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		if err := dropboxError(resp); err != ErrConflict {
+		if err := mapHTTPStatusError(resp, "Dropbox"); err != ErrConflict {
 			return err
 		}
 	}
 	_, _ = io.Copy(io.Discard, resp.Body)
 	return nil
+}
+func (p *DropboxProvider) ensureParents(ctx context.Context, objectPath string) error {
+	for _, dir := range parentDirs(objectPath) {
+		if err := p.EnsureDir(ctx, dir); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+func (p *DropboxProvider) Put(ctx context.Context, objectPath string, r io.Reader, size int64, ifRev string) (string, error) {
+	if err := ValidateObjectPath(objectPath); err != nil {
+		return "", err
+	}
+	data, err := readAllStore(r, size)
+	if err != nil {
+		return "", err
+	}
+	if err := p.ensureParents(ctx, objectPath); err != nil {
+		return "", err
+	}
+	mode := any(map[string]any{".tag": "add"})
+	if ifRev != "" {
+		mode = map[string]any{".tag": "update", "update": ifRev}
+	}
+	meta, err := p.uploadSession(ctx, objectPath, data, mode)
+	return meta.Rev, err
+}
+func (p *DropboxProvider) Delete(ctx context.Context, objectPath string) error {
+	full, err := p.fullPath(objectPath)
+	if err != nil {
+		return err
+	}
+	resp, err := p.rpc(ctx, "/2/files/delete_v2", map[string]any{"path": full})
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		if err := mapHTTPStatusError(resp, "Dropbox"); err != ErrNotFound {
+			return err
+		}
+	}
+	_, _ = io.Copy(io.Discard, resp.Body)
+	return nil
+}
+func (p *DropboxProvider) ListDirs(ctx context.Context, objectPath string) ([]Dir, error) {
+	if err := validatePrefix(objectPath); err != nil {
+		return nil, err
+	}
+	full, err := p.fullPath(objectPath)
+	if err != nil {
+		return nil, err
+	}
+	out := []Dir{}
+	endpoint := "/2/files/list_folder"
+	arg := map[string]any{"path": full, "recursive": false, "include_deleted": false, "include_mounted_folders": true}
+	for {
+		resp, err := p.rpc(ctx, endpoint, arg)
+		if err != nil {
+			return nil, err
+		}
+		var decoded dropboxListResponse
+		if err = dropboxResponse(resp, &decoded); err != nil {
+			if err == ErrNotFound {
+				return out, nil
+			}
+			return nil, err
+		}
+		for _, entry := range decoded.Entries {
+			if entry.Tag == "folder" {
+				name := entry.Name
+				out = append(out, Dir{Name: name, Path: strings.Trim(strings.TrimSuffix(objectPath, "/")+"/"+name, "/")})
+			}
+		}
+		if !decoded.HasMore {
+			return out, nil
+		}
+		endpoint, arg = "/2/files/list_folder/continue", map[string]any{"cursor": decoded.Cursor}
+	}
 }
 func (p *DropboxProvider) TestConnection(ctx context.Context) error {
 	resp, err := p.rpc(ctx, "/2/users/get_current_account", nil)
@@ -352,7 +314,7 @@ func (p *DropboxProvider) TestConnection(ctx context.Context) error {
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return dropboxError(resp)
+		return mapHTTPStatusError(resp, "Dropbox")
 	}
 	_, _ = io.Copy(io.Discard, resp.Body)
 	return nil
@@ -375,4 +337,9 @@ func dropboxAccountID(ctx context.Context, client *http.Client, token string) (s
 	}
 	return decoded.Email, nil
 }
-func dropboxStatusError(resp *http.Response) error { return dropboxError(resp) }
+func dropboxModifiedMS(meta dropboxMetadata) int64 {
+	if parsed, err := time.Parse(time.RFC3339, meta.ServerModified); err == nil {
+		return parsed.UnixMilli()
+	}
+	return 0
+}
