@@ -74,6 +74,11 @@ func NewService(opts ServiceOptions) *Service {
 	return &Service{opts: opts, statuses: map[string]model.SeparationStatus{}, cancels: map[string]context.CancelFunc{}, bootstrap: !customBackend}
 }
 func (s *Service) bus() *events.Bus { return s.opts.Bus }
+func publishEvent[T any](bus *events.Bus, topic events.Topic[T], event T) {
+	if bus != nil {
+		events.Publish(bus, topic, event)
+	}
+}
 func cmdErr(code model.ErrorCode, err error) *model.CommandError {
 	if err == nil {
 		return nil
@@ -92,19 +97,13 @@ func (s *Service) stemDir(ctx context.Context, songID string) string {
 	return filepath.Join(s.opts.AppDataDir, "stems", songID)
 }
 func stemPathsFor(dir string, mode model.StemMode, format StemFormat) model.StemPaths {
-	p := model.StemPaths{}
-	v := StemOutputPath(dir, "vocals", format)
-	p.Vocals = &v
+	p := model.StemPaths{Vocals: ptr(StemOutputPath(dir, "vocals", format))}
 	if mode == model.StemModeTwo {
-		a := StemOutputPath(dir, "accompaniment", format)
-		p.Accomp = &a
+		p.Accomp = ptr(StemOutputPath(dir, "accompaniment", format))
 	} else {
-		d := StemOutputPath(dir, "drums", format)
-		b := StemOutputPath(dir, "bass", format)
-		o := StemOutputPath(dir, "other", format)
-		p.Drums = &d
-		p.Bass = &b
-		p.Other = &o
+		p.Drums = ptr(StemOutputPath(dir, "drums", format))
+		p.Bass = ptr(StemOutputPath(dir, "bass", format))
+		p.Other = ptr(StemOutputPath(dir, "other", format))
 	}
 	return p
 }
@@ -113,7 +112,8 @@ func existingStemPaths(dir string, mode model.StemMode, format StemFormat) (mode
 	vals := []*string{p.Vocals, p.Accomp, p.Drums, p.Bass, p.Other}
 	for _, x := range vals {
 		if x != nil {
-			if st, e := os.Stat(*x); e != nil || st.Size() == 0 {
+			st, e := os.Stat(*x)
+			if e != nil || st.Size() == 0 {
 				return model.StemPaths{}, false
 			}
 		}
@@ -138,8 +138,9 @@ func (s *Service) Status(ctx context.Context, songID string) (model.SeparationSt
 	if hit {
 		state = model.SeparationCompleted
 	}
-	v := string(s.opts.ModelVariant)
-	return model.SeparationStatus{SongID: songID, State: state, CacheHit: hit, StemPaths: paths, ModelVariant: &v}, nil
+	st = s.separationStatus(songID, state, paths)
+	st.CacheHit = hit
+	return st, nil
 }
 func (s *Service) AllStatuses(ctx context.Context) (map[string]model.SeparationStatus, error) {
 	s.mu.Lock()
@@ -163,8 +164,8 @@ func (s *Service) Separate(ctx context.Context, songID string) (model.Separation
 	}
 	s.mu.Unlock()
 	if paths, hit := existingStemPaths(s.stemDir(ctx, songID), s.opts.StemMode, s.stemFormat()); hit {
-		v := string(s.opts.ModelVariant)
-		st := model.SeparationStatus{SongID: songID, State: model.SeparationCompleted, Percent: 100, CacheHit: true, StemPaths: paths, ModelVariant: &v}
+		st := s.separationStatus(songID, model.SeparationCompleted, paths)
+		st.Percent, st.CacheHit = 100, true
 		s.setStatus(st)
 		return st, nil
 	}
@@ -172,8 +173,7 @@ func (s *Service) Separate(ctx context.Context, songID string) (model.Separation
 	s.mu.Lock()
 	s.cancels[songID] = cancel
 	s.mu.Unlock()
-	v := string(s.opts.ModelVariant)
-	st := model.SeparationStatus{SongID: songID, State: model.SeparationRunning, StemPaths: stemPathsFor(s.stemDir(ctx, songID), s.opts.StemMode, s.stemFormat()), ModelVariant: &v}
+	st := s.separationStatus(songID, model.SeparationRunning, stemPathsFor(s.stemDir(ctx, songID), s.opts.StemMode, s.stemFormat()))
 	s.setStatus(st)
 	go s.runSeparation(runCtx, songID)
 	return st, nil
@@ -190,6 +190,10 @@ func (s *Service) publish(st model.SeparationStatus) {
 	case model.SeparationIdle:
 		events.Publish(s.bus(), events.SeparationCancelled, st)
 	}
+}
+
+func (s *Service) separationStatus(songID string, state model.SeparationState, paths model.StemPaths) model.SeparationStatus {
+	return model.SeparationStatus{SongID: songID, State: state, StemPaths: paths, ModelVariant: ptr(string(s.opts.ModelVariant))}
 }
 
 func (s *Service) runSeparation(ctx context.Context, songID string) {
@@ -238,11 +242,9 @@ func (s *Service) runSeparation(ctx context.Context, songID string) {
 		st.Percent = pct
 		s.statuses[songID] = st
 		s.mu.Unlock()
-		if s.bus() != nil {
-			events.Publish(s.bus(), events.SeparationProgress, model.SeparationProgress{SongID: songID, Percent: pct})
-		}
+		publishEvent(s.bus(), events.SeparationProgress, model.SeparationProgress{SongID: songID, Percent: pct})
 	}
-	res, err := separatePCM(ctx, backend, pcm, s.opts.StemMode, s.stemDir(ctx, songID), s.stemFormat(), prog)
+	_, err = separatePCM(ctx, backend, pcm, s.opts.StemMode, s.stemDir(ctx, songID), s.stemFormat(), prog)
 	paths := stemPathsFor(s.stemDir(ctx, songID), s.opts.StemMode, s.stemFormat())
 	v := string(s.opts.ModelVariant)
 	if err != nil {
@@ -253,7 +255,6 @@ func (s *Service) runSeparation(ctx context.Context, songID string) {
 		}
 		return
 	}
-	_ = res
 	st := model.SeparationStatus{SongID: songID, State: model.SeparationCompleted, Percent: 100, StemPaths: paths, ModelVariant: &v}
 	if s.opts.StemStore != nil {
 		if err := s.opts.StemStore.SaveStems(ctx, StemCacheRecord{SongID: songID, Mode: s.opts.StemMode, ModelVariant: s.opts.ModelVariant, Paths: paths}); err != nil {
@@ -365,14 +366,10 @@ func mixDowngradedAccompaniment(drums, bass, other PCM) ([]float32, error) {
 	mixed := make([]float32, length)
 	var peak float32
 	for i := range mixed {
-		if i < len(drums.Samples) {
-			mixed[i] += drums.Samples[i]
-		}
-		if i < len(bass.Samples) {
-			mixed[i] += bass.Samples[i]
-		}
-		if i < len(other.Samples) {
-			mixed[i] += other.Samples[i]
+		for _, pcm := range []PCM{drums, bass, other} {
+			if i < len(pcm.Samples) {
+				mixed[i] += pcm.Samples[i]
+			}
 		}
 		if v := float32(math.Abs(float64(mixed[i]))); v > peak {
 			peak = v
@@ -467,9 +464,7 @@ func (s *Service) StartBatch(ctx context.Context, songIDs []string) error {
 	initial := s.batch
 	s.mu.Unlock()
 	go s.runBatch(runCtx, songIDs)
-	if s.bus() != nil {
-		events.Publish(s.bus(), events.BatchSeparationProgress, initial)
-	}
+	publishEvent(s.bus(), events.BatchSeparationProgress, initial)
 	return nil
 }
 func (s *Service) runBatch(ctx context.Context, ids []string) {
@@ -484,8 +479,7 @@ func (s *Service) runBatch(ctx context.Context, ids []string) {
 		s.batch.CurrentPercent = 0
 		s.mu.Unlock()
 		s.publishBatchProgress()
-		if paths, hit := existingStemPaths(s.stemDir(ctx, id), s.opts.StemMode, s.stemFormat()); hit {
-			_ = paths
+		if _, hit := existingStemPaths(s.stemDir(ctx, id), s.opts.StemMode, s.stemFormat()); hit {
 			s.mu.Lock()
 			s.batch.Skipped++
 			s.mu.Unlock()
@@ -538,12 +532,10 @@ func (s *Service) runBatch(ctx context.Context, ids []string) {
 	s.batchCancel = nil
 	final := s.batch
 	s.mu.Unlock()
-	if s.bus() != nil {
-		if cancelled {
-			events.Publish(s.bus(), events.BatchSeparationCancelled, final)
-		} else {
-			events.Publish(s.bus(), events.BatchSeparationComplete, final)
-		}
+	if cancelled {
+		publishEvent(s.bus(), events.BatchSeparationCancelled, final)
+	} else {
+		publishEvent(s.bus(), events.BatchSeparationComplete, final)
 	}
 }
 func (s *Service) publishBatchProgress() {
@@ -605,9 +597,7 @@ func (s *Service) EnsureModel(ctx context.Context, variant model.ModelVariant) e
 		return nil
 	}
 	status := model.ModelBootstrapStatus{State: model.ModelBootstrapDownloading, ModelPath: p, TotalBytes: &d.DownloadSize}
-	if s.bus() != nil {
-		events.Publish(s.bus(), events.ModelBootstrapProgress, status)
-	}
+	publishEvent(s.bus(), events.ModelBootstrapProgress, status)
 	progress := func(done uint64, total *uint64) {
 		status.DownloadedBytes = &done
 		status.TotalBytes = total
@@ -624,21 +614,24 @@ func (s *Service) EnsureModel(ctx context.Context, variant model.ModelVariant) e
 		return err
 	}
 	status.State = model.ModelBootstrapReady
-	if s.bus() != nil {
-		events.Publish(s.bus(), events.ModelBootstrapReady, status)
-	}
+	publishEvent(s.bus(), events.ModelBootstrapReady, status)
 	return nil
 }
 func (s *Service) RemoveModel(ctx context.Context, variant model.ModelVariant) error {
 	return DeleteModelFile(s.opts.AppDataDir, variant)
 }
+func (s *Service) stableCatalog() (*VerifiedCatalog, error) {
+	c, err := FetchStableCatalog(s.opts.HTTPClient)
+	if err == nil {
+		return c, nil
+	}
+	return EmbeddedCatalog()
+}
+
 func (s *Service) ModelUpdateReport(ctx context.Context) (model.ModelUpdateReport, error) {
-	c, e := FetchStableCatalog(s.opts.HTTPClient)
+	c, e := s.stableCatalog()
 	if e != nil {
-		c, e = EmbeddedCatalog()
-		if e != nil {
-			return model.ModelUpdateReport{}, e
-		}
+		return model.ModelUpdateReport{}, e
 	}
 	out := model.ModelUpdateReport{Generation: c.Generation, ReleaseID: c.ReleaseID}
 	for _, v := range []model.ModelVariant{model.ModelVariantHtdemucs, model.ModelVariantHtdemucsFT} {
@@ -691,12 +684,9 @@ func (s *Service) RuntimeStatus(ctx context.Context) (model.RuntimeStatus, error
 	return st, nil
 }
 func (s *Service) PrepareRuntime(ctx context.Context) error {
-	c, e := FetchStableCatalog(s.opts.HTTPClient)
+	c, e := s.stableCatalog()
 	if e != nil {
-		c, e = EmbeddedCatalog()
-		if e != nil {
-			return e
-		}
+		return e
 	}
 	rt, e := ResolveRuntime(&c.Manifest, CurrentTargetTriple(), s.opts.ExecutionProvider)
 	if e != nil {
@@ -709,9 +699,7 @@ func (s *Service) PrepareRuntime(ctx context.Context) error {
 		return nil
 	}
 	st := model.RuntimeStatus{State: model.RuntimeDownloading, TargetTriple: CurrentTargetTriple(), TotalBytes: &rt.ByteSize, Version: rt.Runtime.Version}
-	if s.bus() != nil {
-		events.Publish(s.bus(), events.RuntimeBootstrapProgress, st)
-	}
+	publishEvent(s.bus(), events.RuntimeBootstrapProgress, st)
 	progress := func(done uint64, total *uint64) {
 		st.DownloadedBytes = &done
 		st.TotalBytes = total
@@ -735,9 +723,7 @@ func (s *Service) PrepareRuntime(ctx context.Context) error {
 		return err
 	}
 	st.State = model.RuntimeReady
-	if s.bus() != nil {
-		events.Publish(s.bus(), events.RuntimeBootstrapReady, st)
-	}
+	publishEvent(s.bus(), events.RuntimeBootstrapReady, st)
 	return nil
 }
 func (s *Service) DeleteRuntime(ctx context.Context) error {
@@ -756,12 +742,9 @@ func (s *Service) DeleteRuntime(ctx context.Context) error {
 }
 
 func (s *Service) RuntimeUpdateReport(ctx context.Context) (model.RuntimeUpdateReport, error) {
-	c, e := FetchStableCatalog(s.opts.HTTPClient)
+	c, e := s.stableCatalog()
 	if e != nil {
-		c, e = EmbeddedCatalog()
-		if e != nil {
-			return model.RuntimeUpdateReport{}, e
-		}
+		return model.RuntimeUpdateReport{}, e
 	}
 	rt, e := ResolveRuntime(&c.Manifest, CurrentTargetTriple(), s.opts.ExecutionProvider)
 	if e != nil {
@@ -782,12 +765,9 @@ func (s *Service) RuntimeUpdateReport(ctx context.Context) (model.RuntimeUpdateR
 	return st, nil
 }
 func (s *Service) InstallRuntimeUpdate(ctx context.Context) error {
-	c, e := FetchStableCatalog(s.opts.HTTPClient)
+	c, e := s.stableCatalog()
 	if e != nil {
-		c, e = EmbeddedCatalog()
-		if e != nil {
-			return e
-		}
+		return e
 	}
 	rt, e := ResolveRuntime(&c.Manifest, CurrentTargetTriple(), s.opts.ExecutionProvider)
 	if e != nil {
@@ -799,5 +779,3 @@ func (s *Service) InstallRuntimeUpdate(ctx context.Context) error {
 	}
 	return StageCandidate(s.opts.AppDataDir, key)
 }
-
-var _ = fmt.Sprintf

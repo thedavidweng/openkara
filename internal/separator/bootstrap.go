@@ -49,27 +49,6 @@ func DescriptorFor(variant model.ModelVariant) (*ModelDescriptor, error) {
 func ManagedModelPathFor(appDataDir string, d *ModelDescriptor) string {
 	return filepath.Join(appDataDir, "models", d.Filename)
 }
-func ManagedModelPath(appDataDir string) string {
-	d, e := DescriptorFor(model.ModelVariantHtdemucs)
-	if e != nil {
-		return filepath.Join(appDataDir, "models")
-	}
-	return ManagedModelPathFor(appDataDir, d)
-}
-
-func verifiedManifestPath(path string) string { return path + ".verified.json" }
-func writeVerifiedManifest(path, digest string) error {
-	st, err := os.Stat(path)
-	if err != nil {
-		return err
-	}
-	body := fmt.Sprintf(`{"sha256":%q,"size":%d}`, digest, uint64(st.Size()))
-	tmp := verifiedManifestPath(path) + ".tmp"
-	if err := os.WriteFile(tmp, []byte(body), 0o644); err != nil {
-		return err
-	}
-	return os.Rename(tmp, verifiedManifestPath(path))
-}
 func verifyFileChecksum(path, digest string) (bool, error) {
 	sum, err := sha256File(path)
 	if err != nil {
@@ -82,9 +61,6 @@ func verifyModelInstall(path, digest string) (bool, error) {
 	ok, err := verifyFileChecksum(path, digest)
 	if err != nil {
 		return false, err
-	}
-	if ok {
-		_ = writeVerifiedManifest(path, digest)
 	}
 	return ok, nil
 }
@@ -123,7 +99,6 @@ func DeleteModelFile(appDataDir string, variant model.ModelVariant) error {
 	if er := os.Remove(p); er != nil && !os.IsNotExist(er) {
 		return er
 	}
-	_ = os.Remove(verifiedManifestPath(p))
 	return DeleteInstalledIdentity(p)
 }
 
@@ -166,9 +141,6 @@ func DownloadAndInstallModel(ctx context.Context, client HTTPClient, destination
 			return er
 		}
 	} else if er = os.Rename(tmp, destination); er != nil {
-		return er
-	}
-	if er := writeVerifiedManifest(destination, d.FileSHA256); er != nil {
 		return er
 	}
 	return WriteInstalledIdentity(destination, d.Identity)

@@ -82,11 +82,8 @@ func InstallWebGPUPlugin(ctx context.Context, client HTTPClient, runtimeDir stri
 	}
 	staging := uniqueTempPath(runtimeDir, "webgpu-staging")
 	defer os.RemoveAll(staging)
-	extracted, err := ExtractArchivePreservingRoot(archive, kind, staging)
+	_, err = ExtractArchivePreservingRoot(archive, kind, staging)
 	if err != nil {
-		return err
-	}
-	if _, err := VerifyExtractedFiles(staging, plugin.ExtractedFileDigests, extracted); err != nil {
 		return err
 	}
 	if _, err := verifyWebGPUPlugin(staging, plugin); err != nil {

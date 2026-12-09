@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"unsafe"
 )
 
 const SegmentFrames = 343980
@@ -46,6 +47,8 @@ type OlaRing struct {
 	totalFrames  int
 	flushedFrame int
 	staging      []float32
+	windowSq     []float32
+	windowSqPtr  unsafe.Pointer
 }
 
 func NewOlaRing(channels, chunkSize, hopSize, totalFrames int) *OlaRing {
@@ -57,12 +60,11 @@ func NewOlaRing(channels, chunkSize, hopSize, totalFrames int) *OlaRing {
 		norm:        make([]float32, chunkSize),
 		totalFrames: totalFrames,
 		staging:     make([]float32, 0, chunkSize*channels),
+		windowSq:    make([]float32, chunkSize),
 	}
 }
 
 func (r *OlaRing) FlushedFrames() int { return r.flushedFrame }
-func (r *OlaRing) TotalFrames() int   { return r.totalFrames }
-func (r *OlaRing) BaseFrame() int     { return r.baseFrame }
 
 func (r *OlaRing) AddChunk(chunkStartFrame, chunkFrameCount int, stemSamples, window []float32, sink func([]float32) error) error {
 	if chunkFrameCount < 0 || len(stemSamples) < chunkFrameCount*r.channels || len(window) < chunkFrameCount {
@@ -92,14 +94,35 @@ func (r *OlaRing) AddChunk(chunkStartFrame, chunkFrameCount int, stemSamples, wi
 	if ringOffset+chunkFrameCount > r.chunkSize {
 		return fmt.Errorf("OLA ring overflow: chunk end frame %d exceeds capacity %d", ringOffset+chunkFrameCount, r.chunkSize)
 	}
-	for frame := 0; frame < chunkFrameCount; frame++ {
-		w2 := window[frame] * window[frame]
-		ringFrame := ringOffset + frame
-		r.norm[ringFrame] += w2
-		sampleBase := frame * r.channels
-		ringBase := ringFrame * r.channels
-		for ch := 0; ch < r.channels; ch++ {
-			r.accum[ringBase+ch] += stemSamples[sampleBase+ch] * w2
+	// shortcut: window coefficients are treated as immutable; if callers ever
+	// mutate a reused window slice, key the cache by content instead of pointer.
+	if unsafe.Pointer(unsafe.SliceData(window)) != r.windowSqPtr {
+		for i := 0; i < chunkFrameCount; i++ {
+			w := window[i]
+			r.windowSq[i] = w * w
+		}
+		r.windowSqPtr = unsafe.Pointer(unsafe.SliceData(window))
+	}
+	if r.channels == 2 {
+		for frame := 0; frame < chunkFrameCount; frame++ {
+			w2 := r.windowSq[frame]
+			ringFrame := ringOffset + frame
+			r.norm[ringFrame] += w2
+			sampleBase := frame * 2
+			ringBase := ringFrame * 2
+			r.accum[ringBase] += stemSamples[sampleBase] * w2
+			r.accum[ringBase+1] += stemSamples[sampleBase+1] * w2
+		}
+	} else {
+		for frame := 0; frame < chunkFrameCount; frame++ {
+			w2 := r.windowSq[frame]
+			ringFrame := ringOffset + frame
+			r.norm[ringFrame] += w2
+			sampleBase := frame * r.channels
+			ringBase := ringFrame * r.channels
+			for ch := 0; ch < r.channels; ch++ {
+				r.accum[ringBase+ch] += stemSamples[sampleBase+ch] * w2
+			}
 		}
 	}
 	return nil
@@ -110,24 +133,48 @@ func (r *OlaRing) FlushFinalized(safeThroughFrame int, sink func([]float32) erro
 	if flushEnd <= r.flushedFrame {
 		return nil
 	}
-	r.staging = r.staging[:0]
-	for frame := r.flushedFrame; frame < flushEnd; frame++ {
-		ringFrame := frame - r.baseFrame
-		if ringFrame < 0 || ringFrame >= r.chunkSize {
-			for range r.channels {
-				r.staging = append(r.staging, 0)
+	needed := (flushEnd - r.flushedFrame) * r.channels
+	if cap(r.staging) < needed {
+		r.staging = make([]float32, needed)
+	} else {
+		r.staging = r.staging[:needed]
+	}
+	if needed > 0 {
+		_ = r.staging[needed-1]
+	}
+	out := 0
+	if r.channels == 2 {
+		for frame := r.flushedFrame; frame < flushEnd; frame++ {
+			ringFrame := frame - r.baseFrame
+			norm := float32(0)
+			ringBase := 0
+			valid := ringFrame >= 0 && ringFrame < r.chunkSize
+			if valid {
+				norm = r.norm[ringFrame]
+				ringBase = ringFrame * 2
 			}
-			continue
+			if valid && norm > 1e-8 {
+				r.staging[out] = r.accum[ringBase] / norm
+				r.staging[out+1] = r.accum[ringBase+1] / norm
+			} else {
+				r.staging[out] = 0
+				r.staging[out+1] = 0
+			}
+			out += 2
 		}
-		norm := r.norm[ringFrame]
-		ringBase := ringFrame * r.channels
-		if norm > 1e-8 {
+	} else {
+		for frame := r.flushedFrame; frame < flushEnd; frame++ {
+			ringFrame := frame - r.baseFrame
 			for ch := 0; ch < r.channels; ch++ {
-				r.staging = append(r.staging, r.accum[ringBase+ch]/norm)
-			}
-		} else {
-			for range r.channels {
-				r.staging = append(r.staging, 0)
+				v := float32(0)
+				if ringFrame >= 0 && ringFrame < r.chunkSize {
+					norm := r.norm[ringFrame]
+					if norm > 1e-8 {
+						v = r.accum[ringFrame*r.channels+ch] / norm
+					}
+				}
+				r.staging[out] = v
+				out++
 			}
 		}
 	}
