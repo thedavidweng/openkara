@@ -535,7 +535,10 @@
       "connectRemoteDropbox": "Verbinden met Dropbox",
       "connectRemoteWebdav": "Verbinden",
       "deleteRemoteRepositoryWarning": "Hiermee wordt de externe opslag bij {{provider}} op {{path}} permanent verwijderd. Kies {{disconnectAction}} om alleen de verbinding van dit apparaat te verwijderen.",
-      "remoteDeletionSkipped": "De lokale verbinding is verwijderd, maar de externe opslag blijft bij {{provider}} staan omdat OpenKara deze niet kon bereiken met de huidige verbinding of inloggegevens. Maak indien nodig opnieuw verbinding en verwijder deze bij {{provider}}."
+      "remoteDeletionSkipped": "De lokale verbinding is verwijderd, maar de externe opslag blijft bij {{provider}} staan omdat OpenKara deze niet kon bereiken met de huidige verbinding of inloggegevens. Maak indien nodig opnieuw verbinding en verwijder deze bij {{provider}}.",
+      "icloudDrive": "iCloud Drive",
+      "icloudDescription": "Library, installed sources and their data sync across your Macs. Sign-ins stay on each Mac.",
+      "syncedByOtherApp": "This folder is synced by another app"
     },
     "stemMode": {
       "label": "Sporenscheidingsmodus",
@@ -779,12 +782,16 @@
       "lastError": "Laatste fout",
       "recentOps": "Recente bewerkingen",
       "refresh": "Vernieuwen",
-      "conflictTitle": "Je bibliotheek is extern gewijzigd voordat deze bewerkingen werden gepubliceerd.",
-      "conflictBody": "Je wijzigingen behouden publiceert jouw versie van wat beide apparaten wijzigden en behoudt alle andere externe wijzigingen. De externe versie gebruiken verwijdert je niet-gepubliceerde wijzigingen.",
+      "conflictTitle": "This library changed on another device.",
+      "conflictBody": "Choose which version to keep. Neither choice affects playback.",
       "conflictSongs": "Gewijzigd op beide apparaten:",
       "conflictWholeRepository": "Dit conflict bevat wijzigingen aan de hele bibliotheek. Je wijzigingen behouden vervangt de hele externe bibliotheek door de bibliotheek op dit apparaat, en wijzigingen van andere apparaten kunnen verloren gaan. De externe versie gebruiken verwijdert je niet-gepubliceerde wijzigingen.",
-      "conflictKeepLocal": "Mijn wijzigingen behouden",
-      "conflictUseRemote": "Externe versie gebruiken"
+      "conflictKeepLocal": "Keep this Mac's changes",
+      "conflictUseRemote": "Use the other device's library",
+      "stateUpToDate": "Up to date",
+      "statePublishing": "Publishing…",
+      "stateOffline": "Offline – changes saved on this device",
+      "stateChoiceNeeded": "Choice needed"
     },
     "modelUpdate": {
       "checkButton": "Controleren op updates",

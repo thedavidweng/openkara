@@ -536,7 +536,10 @@
       "connectRemoteDropbox": "Se connecter à Dropbox",
       "connectRemoteWebdav": "Se connecter",
       "deleteRemoteRepositoryWarning": "Cette action supprime définitivement le dépôt distant de {{provider}} à l’emplacement {{path}}. Pour supprimer seulement la connexion de cet appareil, sélectionnez {{disconnectAction}}.",
-      "remoteDeletionSkipped": "La connexion locale a été supprimée, mais le dépôt distant reste dans {{provider}} car OpenKara n’a pas pu y accéder avec la connexion ou les identifiants actuels. Reconnectez-le puis supprimez-le de {{provider}} si nécessaire."
+      "remoteDeletionSkipped": "La connexion locale a été supprimée, mais le dépôt distant reste dans {{provider}} car OpenKara n’a pas pu y accéder avec la connexion ou les identifiants actuels. Reconnectez-le puis supprimez-le de {{provider}} si nécessaire.",
+      "icloudDrive": "iCloud Drive",
+      "icloudDescription": "Library, installed sources and their data sync across your Macs. Sign-ins stay on each Mac.",
+      "syncedByOtherApp": "This folder is synced by another app"
     },
     "stemMode": {
       "label": "Mode de séparation des pistes",
@@ -780,12 +783,16 @@
       "lastError": "Dernière erreur",
       "recentOps": "Opérations récentes",
       "refresh": "Actualiser",
-      "conflictTitle": "Votre bibliothèque a changé côté distant avant la publication de ces modifications.",
-      "conflictBody": "Conserver vos modifications publie votre version de ce que les deux appareils ont modifié et garde toutes les autres modifications distantes. Utiliser la version distante abandonne vos modifications non publiées.",
+      "conflictTitle": "This library changed on another device.",
+      "conflictBody": "Choose which version to keep. Neither choice affects playback.",
       "conflictSongs": "Modifié sur les deux appareils :",
       "conflictWholeRepository": "Ce conflit comprend des modifications de toute la bibliothèque. Conserver vos modifications remplace toute la bibliothèque distante par la bibliothèque de cet appareil, et les modifications faites sur d'autres appareils peuvent être perdues. Utiliser la version distante abandonne vos modifications non publiées.",
-      "conflictKeepLocal": "Conserver mes modifications",
-      "conflictUseRemote": "Utiliser la version distante"
+      "conflictKeepLocal": "Keep this Mac's changes",
+      "conflictUseRemote": "Use the other device's library",
+      "stateUpToDate": "Up to date",
+      "statePublishing": "Publishing…",
+      "stateOffline": "Offline – changes saved on this device",
+      "stateChoiceNeeded": "Choice needed"
     },
     "modelUpdate": {
       "checkButton": "Rechercher des mises à jour",

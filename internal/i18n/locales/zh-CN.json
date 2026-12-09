@@ -535,7 +535,10 @@
       "existingRemoteLibraries": "已有远程资料库",
       "connectRemoteGoogleDrive": "连接到 Google Drive",
       "connectRemoteDropbox": "连接到 Dropbox",
-      "connectRemoteWebdav": "连接"
+      "connectRemoteWebdav": "连接",
+      "icloudDrive": "iCloud Drive",
+      "icloudDescription": "资料库、已安装的来源及其数据会在你的 Mac 之间同步。登录信息保留在每台 Mac 上。",
+      "syncedByOtherApp": "此文件夹由其他 App 同步"
     },
     "stemMode": {
       "label": "音轨分离模式",
@@ -789,12 +792,16 @@
       "lastError": "上次错误",
       "recentOps": "最近操作",
       "refresh": "刷新",
-      "conflictTitle": "这些修改发布之前，远程资料库已经变了。",
-      "conflictBody": "保留你的修改会发布你这一边对两台设备都改过的内容，并保留远程的其他所有修改。使用远程版本会丢弃你尚未发布的修改。",
+      "conflictTitle": "这个资料库在另一台设备上更改过。",
+      "conflictBody": "选择要保留的版本。无论选择哪个，都不会影响播放。",
       "conflictSongs": "两台设备都修改了：",
       "conflictWholeRepository": "这次冲突包含整个资料库范围的修改。保留你的修改会用这台设备上的资料库替换整个远程资料库，其他设备上的修改可能会丢失。使用远程版本会丢弃你尚未发布的修改。",
-      "conflictKeepLocal": "保留我的修改",
-      "conflictUseRemote": "使用远程版本"
+      "conflictKeepLocal": "保留这台 Mac 的修改",
+      "conflictUseRemote": "使用另一台设备的资料库",
+      "stateUpToDate": "已是最新",
+      "statePublishing": "正在发布…",
+      "stateOffline": "离线——修改已保存在这台设备上",
+      "stateChoiceNeeded": "需要选择"
     },
     "modelUpdate": {
       "checkButton": "检查更新",

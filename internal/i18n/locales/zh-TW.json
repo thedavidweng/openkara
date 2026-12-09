@@ -535,7 +535,10 @@
       "connectRemoteDropbox": "連接到 Dropbox",
       "connectRemoteWebdav": "連接",
       "deleteRemoteRepositoryWarning": "這會從 {{provider}} 的 {{path}} 永久刪除遠端儲存庫。若只想移除此裝置的連線，請選擇「{{disconnectAction}}」。",
-      "remoteDeletionSkipped": "本機連線記錄已移除，但因目前的連線或憑證無法存取遠端，{{provider}} 中的遠端儲存庫仍保留。如有需要，請重新連線後從 {{provider}} 刪除它。"
+      "remoteDeletionSkipped": "本機連線記錄已移除，但因目前的連線或憑證無法存取遠端，{{provider}} 中的遠端儲存庫仍保留。如有需要，請重新連線後從 {{provider}} 刪除它。",
+      "icloudDrive": "iCloud Drive",
+      "icloudDescription": "Library, installed sources and their data sync across your Macs. Sign-ins stay on each Mac.",
+      "syncedByOtherApp": "This folder is synced by another app"
     },
     "stemMode": {
       "label": "音軌分離模式",
@@ -783,12 +786,16 @@
       "lastError": "上次錯誤",
       "recentOps": "近期操作",
       "refresh": "重新整理",
-      "conflictTitle": "這些修改發佈之前，遠端資料庫已經變了。",
-      "conflictBody": "保留你的修改會發佈你這一邊對兩台裝置都改過的內容，並保留遠端的其他所有修改。使用遠端版本會捨棄你尚未發佈的修改。",
+      "conflictTitle": "This library changed on another device.",
+      "conflictBody": "Choose which version to keep. Neither choice affects playback.",
       "conflictSongs": "兩台裝置都修改了：",
       "conflictWholeRepository": "這次衝突包含整個資料庫範圍的修改。保留你的修改會用這台裝置上的資料庫取代整個遠端資料庫，其他裝置上的修改可能會遺失。使用遠端版本會捨棄你尚未發佈的修改。",
-      "conflictKeepLocal": "保留我的修改",
-      "conflictUseRemote": "使用遠端版本"
+      "conflictKeepLocal": "Keep this Mac's changes",
+      "conflictUseRemote": "Use the other device's library",
+      "stateUpToDate": "Up to date",
+      "statePublishing": "Publishing…",
+      "stateOffline": "Offline – changes saved on this device",
+      "stateChoiceNeeded": "Choice needed"
     },
     "modelUpdate": {
       "checkButton": "檢查更新",
