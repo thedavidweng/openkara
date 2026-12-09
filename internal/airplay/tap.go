@@ -50,8 +50,6 @@ func (t *AudioTap) PushInterleaved(sampleRate uint32, channels uint16, samples [
 		return
 	}
 	defer t.mu.Unlock()
-	copyOfSamples := append([]float32(nil), samples...)
-	chunk := AudioChunk{Epoch: t.epoch, SampleRateHz: sampleRate, Channels: channels, Samples: copyOfSamples}
 	insert := (t.head + t.length) % t.capacity
 	if t.length == t.capacity {
 		insert = t.head
@@ -59,7 +57,8 @@ func (t *AudioTap) PushInterleaved(sampleRate uint32, channels uint16, samples [
 	} else {
 		t.length++
 	}
-	t.slots[insert] = chunk
+	dst := append(t.slots[insert].Samples[:0], samples...)
+	t.slots[insert] = AudioChunk{Epoch: t.epoch, SampleRateHz: sampleRate, Channels: channels, Samples: dst}
 	t.present[insert] = true
 }
 
@@ -70,9 +69,10 @@ func (t *AudioTap) DrainPending() []AudioChunk {
 	for offset := 0; offset < t.length; offset++ {
 		index := (t.head + offset) % t.capacity
 		if t.present[index] {
-			out = append(out, t.slots[index])
+			chunk := t.slots[index]
+			chunk.Samples = append([]float32(nil), chunk.Samples...)
+			out = append(out, chunk)
 			t.present[index] = false
-			t.slots[index] = AudioChunk{}
 		}
 	}
 	t.head = 0
