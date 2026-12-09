@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"image"
 	"math"
+	"slices"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -32,9 +34,7 @@ type MonitorManager struct {
 }
 
 func (m *MonitorManager) SetMainWindow(win *mygo.Window) {
-	m.mu.Lock()
-	m.mainWindow = win
-	m.mu.Unlock()
+	withLock(&m.mu, func() { m.mainWindow = win })
 }
 
 func NewMonitorManager(store *uistate.AppStore) *MonitorManager {
@@ -48,9 +48,7 @@ func NewMonitorManager(store *uistate.AppStore) *MonitorManager {
 // SetDisplayProvider is primarily useful in tests and in composition roots
 // that wrap platform display enumeration.
 func (m *MonitorManager) SetDisplayProvider(provider func() []mygo.Display) {
-	m.mu.Lock()
-	m.displays = provider
-	m.mu.Unlock()
+	withLock(&m.mu, func() { m.displays = provider })
 }
 
 // StartDisplayWatch refreshes monitors now and whenever MyGo reports a display
@@ -61,9 +59,7 @@ func (m *MonitorManager) StartDisplayWatch() func() {
 }
 
 func (m *MonitorManager) Refresh() {
-	m.mu.Lock()
-	provider := m.displays
-	m.mu.Unlock()
+	provider := lockedValue(&m.mu, func() func() []mygo.Display { return m.displays })
 	if provider == nil {
 		return
 	}
@@ -77,14 +73,8 @@ func (m *MonitorManager) Refresh() {
 func monitorInfos(displays []mygo.Display) []model.MonitorInfo {
 	out := make([]model.MonitorInfo, 0, len(displays))
 	for i, d := range displays {
-		label := strings.TrimSpace(d.Label)
-		if label == "" {
-			label = fmt.Sprintf("Unnamed monitor %d", i+1)
-		}
-		scale := d.ScaleFactor
-		if scale <= 0 {
-			scale = 1
-		}
+		label := firstNonEmpty(strings.TrimSpace(d.Label), fmt.Sprintf("Unnamed monitor %d", i+1))
+		scale := max(1.0, d.ScaleFactor)
 		out = append(out, model.MonitorInfo{
 			ID:          fmt.Sprintf("%d", d.ID),
 			Label:       label,
@@ -108,34 +98,25 @@ func defaultMonitorID(monitors []model.MonitorInfo) string {
 	if len(monitors) > 1 && !monitors[1].Internal {
 		return monitors[1].ID
 	}
-	for _, monitor := range monitors {
-		if !monitor.Internal && !monitor.Primary {
-			return monitor.ID
-		}
+	external := func(monitor model.MonitorInfo) bool { return !monitor.Internal }
+	if i := slices.IndexFunc(monitors, func(monitor model.MonitorInfo) bool { return external(monitor) && !monitor.Primary }); i >= 0 {
+		return monitors[i].ID
 	}
-	for _, monitor := range monitors {
-		if !monitor.Internal {
-			return monitor.ID
-		}
+	if i := slices.IndexFunc(monitors, external); i >= 0 {
+		return monitors[i].ID
 	}
 	return monitors[0].ID
 }
 
 func (m *MonitorManager) monitor(id string) (mygo.Display, bool) {
-	m.mu.Lock()
-	provider := m.displays
-	m.mu.Unlock()
+	provider := lockedValue(&m.mu, func() func() []mygo.Display { return m.displays })
 	if provider == nil {
 		return mygo.Display{}, false
 	}
 	displays := provider()
-	if id == "" {
-		id = defaultMonitorID(monitorInfos(displays))
-	}
-	for _, d := range displays {
-		if fmt.Sprintf("%d", d.ID) == id {
-			return d, true
-		}
+	id = firstNonEmpty(id, defaultMonitorID(monitorInfos(displays)))
+	if i := slices.IndexFunc(displays, func(d mygo.Display) bool { return fmt.Sprintf("%d", d.ID) == id }); i >= 0 {
+		return displays[i], true
 	}
 	if len(displays) > 0 {
 		return displays[0], true
@@ -161,9 +142,7 @@ func (m *MonitorManager) OpenAudience(monitorID string) error {
 			}
 		})
 	})
-	m.mu.Lock()
-	newWindow := m.newWindow
-	m.mu.Unlock()
+	newWindow := lockedValue(&m.mu, func() func(mygo.WindowOptions) *mygo.Window { return m.newWindow })
 	if newWindow == nil {
 		return fmt.Errorf("no window factory")
 	}
@@ -182,17 +161,16 @@ func (m *MonitorManager) OpenAudience(monitorID string) error {
 		m.store.ReportError("Attach audience YouTube player", err)
 	}
 	win.OnClosed(func() {
-		m.mu.Lock()
-		current := m.AudienceWindow == win
-		if current {
-			m.AudienceWindow = nil
-		}
-		m.mu.Unlock()
+		current := lockedValue(&m.mu, func() bool {
+			current := m.AudienceWindow == win
+			if current {
+				m.AudienceWindow = nil
+			}
+			return current
+		})
 		if current {
 			m.store.AudienceOpen.Set(false)
-			m.mu.Lock()
-			main := m.mainWindow
-			m.mu.Unlock()
+			main := lockedValue(&m.mu, func() *mygo.Window { return m.mainWindow })
 			if main != nil && !main.IsDestroyed() {
 				if err := AttachYoutubeWindow(m.store, main); err != nil {
 					m.store.ReportError("Attach YouTube player", err)
@@ -200,9 +178,7 @@ func (m *MonitorManager) OpenAudience(monitorID string) error {
 			}
 		}
 	})
-	m.mu.Lock()
-	m.AudienceWindow = win
-	m.mu.Unlock()
+	withLock(&m.mu, func() { m.AudienceWindow = win })
 	actualMonitorID := fmt.Sprintf("%d", display.ID)
 	m.store.ActiveMonitorID.Set(actualMonitorID)
 	m.store.AudienceOpen.Set(true)
@@ -212,10 +188,11 @@ func (m *MonitorManager) OpenAudience(monitorID string) error {
 }
 
 func (m *MonitorManager) CloseAudience() {
-	m.mu.Lock()
-	win := m.AudienceWindow
-	m.AudienceWindow = nil
-	m.mu.Unlock()
+	win := lockedValue(&m.mu, func() *mygo.Window {
+		win := m.AudienceWindow
+		m.AudienceWindow = nil
+		return win
+	})
 	if win != nil && !win.IsDestroyed() {
 		win.Close()
 	}
@@ -223,9 +200,7 @@ func (m *MonitorManager) CloseAudience() {
 }
 
 func (m *MonitorManager) ToggleAudience(monitorID string) error {
-	m.mu.Lock()
-	open := m.AudienceWindow != nil
-	m.mu.Unlock()
+	open := lockedValue(&m.mu, func() bool { return m.AudienceWindow != nil })
 	if open {
 		m.CloseAudience()
 		return nil
@@ -238,22 +213,10 @@ func MonitorPickerButton(store *uistate.AppStore, mgr *MonitorManager) ui.Elemen
 	theme := uikit.DarkTheme()
 	open := ui.NewSignal(false)
 	button := ui.ButtonBase().Label("Choose audience display").Tooltip("Choose audience display").Style(
-		style.Width(28), style.MinWidth(28), style.Height(28), style.MinHeight(28),
-		style.Padding(0), style.Gap(0), style.Radius(9.75), style.BorderWidth(0), style.Background(style.Transparent),
-		style.Align(style.Center), style.Justify(style.Center), style.NoShrink(true), style.Cursor(style.CursorPointer),
-		style.Dynamic(func() style.Attr {
-			if open.Get() {
-				return style.Of(
-					style.Background(theme.Hover.Alpha(0.86)), style.TextColor(theme.Text),
-					style.Shadow(style.BoxShadow{Y: 10, Blur: 24, Color: style.RGBA(0, 0, 0, 0.16)}),
-				)
-			}
-			return style.Of(
-				style.Background(style.Transparent), style.TextColor(theme.TextDim),
-				style.Hover(style.Background(theme.GhostHover), style.TextColor(theme.Text)),
-				style.Pressed(style.Background(theme.GhostHover), style.TextColor(theme.Text)),
-			)
-		}),
+		toolbarButtonStyle(theme, open.Get,
+			style.Background(theme.Hover.Alpha(0.86)), style.TextColor(theme.Text),
+			style.Shadow(style.BoxShadow{Y: 10, Blur: 24, Color: style.RGBA(0, 0, 0, 0.16)}),
+		),
 	).OnClick(func() {
 		mgr.Refresh()
 		open.Set(!open.Peek())
@@ -274,35 +237,28 @@ func MonitorPickerButton(store *uistate.AppStore, mgr *MonitorManager) ui.Elemen
 		options.Children(func() {
 			selectionBlue := style.Hex("#3B82F6")
 			ui.For(store.Monitors, func(m model.MonitorInfo) string { return m.ID }, func(monitor model.MonitorInfo) {
+				selected := func() bool { return store.ActiveMonitorID.Get() == monitor.ID }
 				row := ui.ButtonBase().Label(monitor.Label).Role(ui.RoleOption).Style(
 					style.Width(style.Fill), style.Padding(4.875, 6.5), style.Gap(6.5), style.Radius(4.875), style.BorderWidth(1),
 					style.FontSize(12), style.Justify(style.Start), style.Cursor(style.CursorPointer),
-					style.Dynamic(func() style.Attr {
-						if store.ActiveMonitorID.Get() == monitor.ID {
-							return style.Of(
-								style.Background(selectionBlue.Alpha(0.14)), style.BorderColor(selectionBlue), style.TextColor(theme.Text),
-							)
-						}
-						return style.Of(
-							style.Background(style.Transparent), style.BorderColor(style.Transparent), style.TextColor(theme.Text),
-							style.Hover(style.Background(theme.Hover), style.TextColor(theme.Text)),
-						)
-					}),
+					whenElseAttr(selected,
+						style.Of(style.Background(selectionBlue.Alpha(0.14)), style.BorderColor(selectionBlue), style.TextColor(theme.Text)),
+						style.Of(style.Background(style.Transparent), style.BorderColor(style.Transparent), style.TextColor(theme.Text), style.Hover(style.Background(theme.Hover), style.TextColor(theme.Text))),
+					),
 				).OnClick(func() {
 					open.Set(false)
 					if err := mgr.OpenAudience(monitor.ID); err != nil {
 						store.ReportError("Open audience display", err)
 					}
 				})
-				row.Children(func() {
-					uikit.SvgIcon(monitorToolbarSVG, 14).Style(style.TextColor(theme.TextDim))
-					name := ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Align(style.Start))
-					name.Children(func() {
-						ui.Text(monitor.Label).Style(style.FontSize(12), style.TextColor(theme.Text), style.Ellipsis("…"))
-						ui.Text(fmt.Sprintf("Monitor %d", monitor.Index+1)).Style(style.FontSize(10), style.TextColor(theme.TextDimmer), style.Ellipsis("…"))
-					})
-					ui.Text(fmt.Sprintf("%dx%d", monitor.Width, monitor.Height)).Style(style.FontSize(10), style.TextColor(theme.TextDimmer), style.NoShrink(true))
-				})
+				row.Children(emitAll(
+					func() { uikit.SvgIcon(monitorToolbarSVG, 14).Style(style.TextColor(theme.TextDim)) },
+					emitColumn(style.Of(style.Grow(1), style.MinWidth(0), style.Align(style.Start)),
+						emitText(monitor.Label, style.FontSize(12), style.TextColor(theme.Text), style.Ellipsis("…")),
+						emitText(fmt.Sprintf("Monitor %d", monitor.Index+1), style.FontSize(10), style.TextColor(theme.TextDimmer), style.Ellipsis("…")),
+					),
+					emitText(fmt.Sprintf("%dx%d", monitor.Width, monitor.Height), style.FontSize(10), style.TextColor(theme.TextDimmer), style.NoShrink(true)),
+				))
 			})
 		})
 	}, ui.Placement{Side: ui.SideBottom, Align: style.End, Offset: 8, EdgeMargin: 12})
@@ -314,12 +270,9 @@ func MonitorPickerButton(store *uistate.AppStore, mgr *MonitorManager) ui.Elemen
 func AudienceView(store *uistate.AppStore) ui.Element {
 	theme := uikit.DarkTheme()
 	controls := ui.NewSignal(true)
-	root := ui.Box().Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(style.Hex("#000000")), style.Dynamic(func() style.Attr {
-		if controls.Get() {
-			return style.Of(style.Cursor(style.CursorDefault))
-		}
-		return style.Of(style.Cursor(style.CursorNone))
-	}))
+	root := ui.Box().Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(style.Hex("#000000")),
+		whenElseAttr(controls.Get, style.Cursor(style.CursorDefault), style.Cursor(style.CursorNone)),
+	)
 	root.Label("Audience karaoke stage")
 	cdgBitmap := ui.NewSignalFunc[*ui.Bitmap](nil, nil)
 	ui.Watch(func() uint64 {
@@ -362,7 +315,7 @@ func AudienceView(store *uistate.AppStore) ui.Element {
 			p.AnimationFrameRate(30)
 		})
 		ui.Effect(func() {
-			_ = store.Playback.Get()
+			_ = store.PlaybackPositionMS.Get()
 			_ = store.CdgFrame.Get()
 			_ = store.Lyrics.Get()
 			_ = store.LyricsFontSize.Get()
@@ -381,35 +334,26 @@ func AudienceView(store *uistate.AppStore) ui.Element {
 			style.Padding(52, 26, 19.5, 26),
 			ui.GradientFill(ui.LinearGradient{From: style.RGBA(0, 0, 0, 0), To: style.RGBA(0, 0, 0, 0.8), Angle: 180}),
 			ui.Animate(&ui.Transition{Opacity: true, Animation: ui.Animation{Duration: 300 * time.Millisecond, Ease: ui.EaseInOut}}),
-			style.Dynamic(func() style.Attr {
-				if controls.Get() {
-					return style.Of(style.Opacity(1))
-				}
-				return style.Of(style.Opacity(0))
-			}),
+			whenElseAttr(controls.Get, style.Opacity(1), style.Opacity(0)),
 		)
 		bar.Label("Fullscreen playback controls")
 		bar.IgnoreInput(func() bool { return !controls.Get() })
-		bar.Children(func() {
-			row := ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Justify(style.Center), style.Gap(19.5))
-			row.Children(func() {
-				audiencePlayControls(store, theme)
-				seekWrap := ui.Box().Style(style.Grow(1), style.MaxWidth(546), style.Justify(style.Center))
-				seekWrap.Children(func() { audienceSeekBar(store, theme) })
-				audiencePeakMeter(store)
-				audienceRomanizeButton(store, theme)
-				audienceAlignmentButton(store, theme)
-			})
-		})
+		bar.Children(emitRow(style.Of(style.Width(style.Fill), style.Align(style.Center), style.Justify(style.Center), style.Gap(19.5)),
+			func() { audiencePlayControls(store, theme) },
+			emitBox(style.Of(style.Grow(1), style.MaxWidth(546), style.Justify(style.Center)), func() { audienceSeekBar(store, theme) }),
+			func() { audiencePeakMeter(store) },
+			func() { audienceRomanizeButton(store, theme) },
+			func() { audienceAlignmentButton(store, theme) },
+		))
 	})
 
 	ui.Shortcut(0, ui.KeyEscape, func() { store.AudienceOpen.Set(false) })
 	ui.Shortcut(0, ui.KeySpace, store.TogglePlayback)
 	ui.Shortcut(0, ui.KeyLeft, func() {
-		pos := store.Playback.Peek().PositionMS
+		pos := store.PlaybackPositionMS.Peek()
 		store.Seek(pos - min(pos, 5000))
 	})
-	ui.Shortcut(0, ui.KeyRight, func() { store.Seek(store.Playback.Peek().PositionMS + 5000) })
+	ui.Shortcut(0, ui.KeyRight, func() { store.Seek(store.PlaybackPositionMS.Peek() + 5000) })
 	ui.Shortcut(0, ui.KeyUp, func() { store.SetVolume(min(float32(1), store.Playback.Peek().Volume+0.05)) })
 	ui.Shortcut(0, ui.KeyDown, func() { store.SetVolume(max(float32(0), store.Playback.Peek().Volume-0.05)) })
 	cancelHide = ui.Current().After(3*time.Second, func() { controls.Set(false) })
@@ -418,20 +362,11 @@ func AudienceView(store *uistate.AppStore) ui.Element {
 
 func audiencePlayControls(store *uistate.AppStore, theme uikit.Theme) ui.Element {
 	row := ui.Row().Style(style.Align(style.Center), style.Justify(style.Center), style.Gap(13)).Label("Playback controls")
-	prevOK, nextOK := false, false
-	if store.Services != nil && store.Services.Audio != nil {
-		_, prevOK = store.Services.Audio.(audioPrev)
-		_, nextOK = store.Services.Audio.(audioNext)
-	}
+	prevOK, nextOK := store.CanChangeTrack(true), store.CanChangeTrack(false)
 	row.Children(func() {
-		audienceTransportButton(theme, "Previous track", uikit.IconPrevious, !prevOK, func() { changeAudienceTrack(store, true) })
+		audienceTransportButton(theme, "Previous track", uikit.IconPrevious, !prevOK, func() { store.ChangeTrack(true) })
 		playing := func() bool { return store.Playback.Get().IsPlaying }
-		play := ui.ButtonBase().Label(func() string {
-			if playing() {
-				return "Pause"
-			}
-			return "Play"
-		}).Style(
+		play := ui.ButtonBase().Label(func() string { return whenElse(playing, "Pause", "Play") }).Style(
 			style.Width(40), style.MinWidth(40), style.Height(40), style.MinHeight(40), style.Padding(0), style.Radius(9999),
 			style.Background(theme.ControlPrimary), style.TextColor(theme.ControlPrimaryFg), style.BorderWidth(0),
 			style.Align(style.Center), style.Justify(style.Center), style.Cursor(style.CursorPointer),
@@ -441,7 +376,7 @@ func audiencePlayControls(store *uistate.AppStore, theme uikit.Theme) ui.Element
 		play.Children(func() {
 			ui.Show(playing, func() { uikit.Icon(uikit.IconPause, 16) }, func() { uikit.Icon(uikit.IconPlay, 16) })
 		})
-		audienceTransportButton(theme, "Next track", uikit.IconNext, !nextOK, func() { changeAudienceTrack(store, false) })
+		audienceTransportButton(theme, "Next track", uikit.IconNext, !nextOK, func() { store.ChangeTrack(false) })
 	})
 	return row
 }
@@ -462,7 +397,7 @@ func audienceSeekBar(store *uistate.AppStore, theme uikit.Theme) ui.Element {
 	var bounds ui.Rect
 	dragging := false
 	root.Children(func() {
-		ui.Text(func() string { return formatMS(store.Playback.Get().PositionMS) }).Style(
+		ui.Text(func() string { return formatMS(store.PlaybackPositionMS.Get()) }).Style(
 			style.Width(42.25), style.NoShrink(true), style.TextAlign(style.Center), style.FontSize(11), style.TextColor(theme.TextDim),
 		)
 		rail := ui.Box().Style(style.Grow(1), style.MinWidth(120), style.Height(4.875), style.Radius(9999), style.Background(theme.Border), style.Cursor(style.CursorPointer)).Label("Seek")
@@ -483,16 +418,12 @@ func audienceSeekBar(store *uistate.AppStore, theme uikit.Theme) ui.Element {
 			seekAudienceFraction(store, ev.X, bounds.W)
 		})
 		ui.Effect(func() {
+			store.PlaybackPositionMS.Get()
 			store.Playback.Get()
 			store.Waveform.Get()
 			rail.Repaint()
 		})
-		ui.Text(func() string {
-			if duration := store.Playback.Get().DurationMS; duration != nil {
-				return formatMS(*duration)
-			}
-			return "0:00"
-		}).Style(
+		ui.Text(func() string { return formatMSOr(store.Playback.Get().DurationMS, "0:00") }).Style(
 			style.Width(42.25), style.NoShrink(true), style.TextAlign(style.Center), style.FontSize(11), style.TextColor(theme.TextDim),
 		)
 	})
@@ -577,19 +508,14 @@ func audienceRomanizeButton(store *uistate.AppStore, theme uikit.Theme) ui.Eleme
 		saveAudienceLyricsConfig(store, func(cfg *config.AppConfig) { cfg.LyricsRomanizationEnabled = &next })
 	})
 	button.Children(func() {
-		audienceLucideIcon(`<path d="m5 8 6 6"/><path d="m4 14 6-6 2-3"/><path d="M2 5h12"/><path d="M7 2h1"/><path d="m22 22-5-10-5 10"/><path d="M14 18h6"/>`, 14)
+		uikit.SvgIcon(windowsToolbarSVG(`<path d="m5 8 6 6"/><path d="m4 14 6-6 2-3"/><path d="M2 5h12"/><path d="M7 2h1"/><path d="m22 22-5-10-5 10"/><path d="M14 18h6"/>`), 14)
 	})
 	return button
 }
 
 func audienceAlignmentButton(store *uistate.AppStore, theme uikit.Theme) ui.Element {
 	active := func() bool { return store.LyricsAlign.Get() == config.LyricsAlignmentLeft }
-	button := circularAudienceButton(theme, func() string {
-		if active() {
-			return "Switch to centered lyrics"
-		}
-		return "Switch to left-aligned lyrics"
-	}(), active, func() {
+	button := circularAudienceButton(theme, whenElse(active, "Switch to centered lyrics", "Switch to left-aligned lyrics"), active, func() {
 		next := config.LyricsAlignmentCenter
 		if store.LyricsAlign.Peek() == config.LyricsAlignmentCenter {
 			next = config.LyricsAlignmentLeft
@@ -599,9 +525,9 @@ func audienceAlignmentButton(store *uistate.AppStore, theme uikit.Theme) ui.Elem
 	})
 	button.Children(func() {
 		ui.Show(active, func() {
-			audienceLucideIcon(`<path d="M15 12H3"/><path d="M17 18H3"/><path d="M21 6H3"/>`, 14)
+			uikit.SvgIcon(windowsToolbarSVG(`<path d="M15 12H3"/><path d="M17 18H3"/><path d="M21 6H3"/>`), 14)
 		}, func() {
-			audienceLucideIcon(`<path d="M17 12H7"/><path d="M19 18H5"/><path d="M21 6H3"/>`, 14)
+			uikit.SvgIcon(windowsToolbarSVG(`<path d="M17 12H7"/><path d="M19 18H5"/><path d="M21 6H3"/>`), 14)
 		})
 	})
 	return button
@@ -611,23 +537,17 @@ func circularAudienceButton(theme uikit.Theme, label string, active func() bool,
 	button := ui.ButtonBase().Label(label).Style(
 		style.Padding(6.5), style.Radius(9999), style.BorderWidth(1),
 		style.Align(style.Center), style.Justify(style.Center), style.Cursor(style.CursorPointer),
-		style.Dynamic(func() style.Attr {
-			if active() {
-				return style.Of(
-					style.BorderColor(theme.Accent.Alpha(0.40).Mix(theme.BorderLight, 0.60)),
-					style.Background(theme.Accent.Alpha(0.18).Mix(theme.Surface, 0.82)),
-					style.TextColor(theme.ControlPrimary),
-				)
-			}
-			return style.Of(style.BorderColor(theme.BorderLight), style.Background(theme.Surface), style.TextColor(theme.TextDim))
-		}),
+		whenElseAttr(active,
+			style.Of(
+				style.BorderColor(theme.Accent.Alpha(0.40).Mix(theme.BorderLight, 0.60)),
+				style.Background(theme.Accent.Alpha(0.18).Mix(theme.Surface, 0.82)),
+				style.TextColor(theme.ControlPrimary),
+			),
+			style.Of(style.BorderColor(theme.BorderLight), style.Background(theme.Surface), style.TextColor(theme.TextDim)),
+		),
 		style.Hover(style.Background(theme.Hover), style.TextColor(theme.ControlPrimary)),
 	).OnClick(onClick)
 	return button
-}
-
-func audienceLucideIcon(body string, size float32) ui.Element {
-	return uikit.SvgIcon(ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">`+body+`</svg>`)), size)
 }
 
 func saveAudienceLyricsConfig(store *uistate.AppStore, mutate func(*config.AppConfig)) {
@@ -638,60 +558,16 @@ func saveAudienceLyricsConfig(store *uistate.AppStore, mutate func(*config.AppCo
 	store.Run("Save settings", func(ctx context.Context) error { return manager.Update(mutate) })
 }
 
-type audioPrev interface {
-	Prev(context.Context) error
-}
-
-type audioNext interface {
-	Next(context.Context) error
-}
-
-func changeAudienceTrack(store *uistate.AppStore, previous bool) {
-	if store.Services == nil || store.Services.Audio == nil {
-		return
-	}
-	audio := store.Services.Audio
-	action := "Next track"
-	if previous {
-		action = "Previous track"
-	}
-	store.RunValue(action, func(ctx context.Context) (any, error) {
-		var err error
-		if previous {
-			service, ok := audio.(audioPrev)
-			if !ok {
-				return nil, fmt.Errorf("previous track is unavailable")
-			}
-			err = service.Prev(ctx)
-		} else {
-			service, ok := audio.(audioNext)
-			if !ok {
-				return nil, fmt.Errorf("next track is unavailable")
-			}
-			err = service.Next(ctx)
-		}
-		if err != nil {
-			return nil, err
-		}
-		return audio.Snapshot(ctx)
-	}, func(value any) {
-		if snapshot, ok := value.(model.PlaybackSnapshot); ok {
-			store.Playback.Set(snapshot)
-		}
-	})
-}
-
-func playbackTimeLabel(p model.PlaybackSnapshot) string {
-	duration := uint64(0)
-	if p.DurationMS != nil {
-		duration = *p.DurationMS
-	}
-	return formatMS(p.PositionMS) + " / " + formatMS(duration)
-}
-
 func formatMS(ms uint64) string {
 	total := ms / 1000
 	return fmt.Sprintf("%d:%02d", total/60, total%60)
+}
+
+func formatMSOr(ms *uint64, fallback string) string {
+	if ms == nil {
+		return fallback
+	}
+	return formatMS(*ms)
 }
 
 func validAudienceCdgFrame(frame *model.CdgFrame) bool {
@@ -718,7 +594,7 @@ func drawAudienceStage(p *ui.Painter, r ui.Rect, store *uistate.AppStore, bitmap
 		drawCenteredAudienceText(p, r, "Select a song to start", 18, style.RGB(142, 142, 147))
 		return
 	}
-	position := int64(store.Playback.Peek().PositionMS) + store.LyricsOffsetMs.Peek() + doc.OffsetMS
+	position := int64(store.PlaybackPositionMS.Peek()) + store.LyricsOffsetMs.Peek() + doc.OffsetMS
 	if position < 0 {
 		position = 0
 	}
@@ -726,7 +602,7 @@ func drawAudienceStage(p *ui.Painter, r ui.Rect, store *uistate.AppStore, bitmap
 		drawPlainLyrics(p, r, doc, store.PlainTextPage.Peek(), position, store.LyricsFontSize.Peek(), store.LyricsAlign.Peek())
 		return
 	}
-	drawTimedLyrics(p, r, doc, uint64(position), store.Playback.Peek(), store.LyricsFontSize.Peek(), store.LyricsRomanization.Peek(), store.LyricsAlign.Peek(), store.LyricsBlur.Peek())
+	drawTimedLyrics(p, r, doc, uint64(position), store.Playback.Peek(), store.LyricsFontSize.Peek(), store.LyricsRomanization.Peek(), store.LyricsAlign.Peek())
 }
 
 func drawCenteredAudienceText(p *ui.Painter, r ui.Rect, text string, size float32, color style.Color) {
@@ -735,15 +611,7 @@ func drawCenteredAudienceText(p *ui.Painter, r ui.Rect, text string, size float3
 }
 
 func activeLyricLine(lines []model.LyricLine, position uint64) int {
-	active := -1
-	for i, line := range lines {
-		if line.TimeMS <= position {
-			active = i
-		} else {
-			break
-		}
-	}
-	return active
+	return sort.Search(len(lines), func(i int) bool { return lines[i].TimeMS > position }) - 1
 }
 
 func lyricLineEnd(lines []model.LyricLine, index int, playback model.PlaybackSnapshot) uint64 {
@@ -814,32 +682,46 @@ func audienceFontSize(setting float32) float32 {
 	if setting <= 0 {
 		setting = 32
 	}
-	step := int(math.Round(float64((setting - 32) / 4)))
-	step = max(-2, min(2, step))
-	switch step {
-	case -2:
-		return 48
-	case -1:
-		return 60
-	case 1, 2:
-		return 96
-	default:
-		return 72
-	}
+	step := max(-2, min(2, int(math.Round(float64((setting-32)/4)))))
+	return [...]float32{48, 60, 72, 96, 96}[step+2]
 }
 
-func drawTimedLyrics(p *ui.Painter, r ui.Rect, doc *model.LyricsDocument, position uint64, playback model.PlaybackSnapshot, fontSetting float32, showRoman bool, alignment config.LyricsAlignment, blurInactive bool) {
-	_ = blurInactive
-	lines := doc.Lines
-	active := activeLyricLine(lines, position)
-	if active < 0 {
-		active = 0
+func paintSweptText(p *ui.Painter, progress float32, clip ui.Rect, paintDim, paintBright func()) {
+	if progress < 1 {
+		paintDim()
 	}
+	if progress <= 0 {
+		return
+	}
+	if progress >= 1 {
+		paintBright()
+		return
+	}
+	p.Clip(clip, 0, paintBright)
+}
+
+func audienceLyricsContentWidth(r ui.Rect) float32 {
+	return min(min(r.W*0.92, float32(1600)), max(float32(1), r.W-128))
+}
+
+func audienceLineStyle(size float32) style.Attr {
+	return style.Of(style.FontSize(size), style.FontWeight(style.Medium), style.LetterSpacing(-0.02*size))
+}
+
+func audienceTextX(r ui.Rect, width float32, alignment config.LyricsAlignment) float32 {
+	if alignment == config.LyricsAlignmentLeft {
+		return r.X + 64
+	}
+	return r.X + (r.W-width)/2
+}
+
+func drawTimedLyrics(p *ui.Painter, r ui.Rect, doc *model.LyricsDocument, position uint64, playback model.PlaybackSnapshot, fontSetting float32, showRoman bool, alignment config.LyricsAlignment) {
+	lines := doc.Lines
+	active := max(0, activeLyricLine(lines, position))
 	fontSize := audienceFontSize(fontSetting)
 	lineAdvance := fontSize*1.08 + 40
 	centerY := r.Y + r.H/2
-	contentW := min(r.W*0.92, float32(1600))
-	contentW = min(contentW, max(float32(1), r.W-128))
+	contentW := audienceLyricsContentWidth(r)
 	pastColor := style.RGB(72, 72, 74)
 	futureColor := style.RGB(58, 58, 60)
 	activeColor := style.RGB(255, 255, 255)
@@ -859,63 +741,39 @@ func drawTimedLyrics(p *ui.Painter, r ui.Rect, doc *model.LyricsDocument, positi
 			size *= 1.05
 			color = activeColor
 		}
-		layout := p.ShapeText(line.Text, style.Of(style.FontSize(size), style.FontWeight(style.Medium), style.LetterSpacing(-0.02*size)), contentW)
+		layout := p.ShapeText(line.Text, audienceLineStyle(size), contentW)
 		y := centerY + float32(slot)*lineAdvance - layout.Height/2
-		x := r.X + (r.W-layout.Width)/2
-		romanX := x
-		if alignment == config.LyricsAlignmentLeft {
-			x = r.X + 64
-			romanX = x
-		}
+		x := audienceTextX(r, layout.Width, alignment)
+		progress := sweepProgress(line, position, lyricLineEnd(lines, index, playback))
 		if index == active {
-			progress := sweepProgress(line, position, lyricLineEnd(lines, index, playback))
-			if progress < 1 {
-				p.Text(layout, x, y, color.Alpha(0.45))
-			}
-			if progress > 0 {
-				spans := []ui.Span{{Text: line.Text, Style: ui.TextShadow(0, 0, 12, style.RGBA(255, 255, 255, 0.8))}}
-				bright := ui.ShapeRichText(spans, style.Of(style.FontSize(size), style.FontWeight(style.Medium), style.LetterSpacing(-0.02*size)), contentW)
-				paintBright := func() { p.TextSpans(bright, spans, x, y, color) }
-				if progress >= 1 {
-					paintBright()
-				} else {
-					p.Clip(ui.Rect{X: x, Y: y - 12, W: layout.Width * progress, H: layout.Height + 24}, 0, paintBright)
-				}
-			}
+			paintSweptText(p, progress, ui.Rect{X: x, Y: y - 12, W: layout.Width * progress, H: layout.Height + 24},
+				func() { p.Text(layout, x, y, color.Alpha(0.45)) },
+				func() {
+					spans := []ui.Span{{Text: line.Text, Style: ui.TextShadow(0, 0, 12, style.RGBA(255, 255, 255, 0.8))}}
+					p.TextSpans(ui.ShapeRichText(spans, audienceLineStyle(size), contentW), spans, x, y, color)
+				})
 		} else {
 			p.Text(layout, x, y, color)
 		}
-		if showRoman {
-			if roman := romanization(line); roman != "" {
-				romanScale := float32(0.55)
-				romanAlpha := float32(0.45)
-				if alignment == config.LyricsAlignmentLeft {
-					romanScale = 0.7
-					romanAlpha = 0.85
-				}
-				romanLayout := p.ShapeText(roman, style.Of(style.FontSize(size*romanScale), style.FontWeight(style.Medium), style.LetterSpacing(-0.02*size*romanScale)), contentW)
-				if alignment != config.LyricsAlignmentLeft {
-					romanX = r.X + (r.W-romanLayout.Width)/2
-				}
-				romanY := y + layout.Height + 4
-				if index != active {
-					p.Text(romanLayout, romanX, romanY, color.Alpha(romanAlpha))
-				} else {
-					progress := sweepProgress(line, position, lyricLineEnd(lines, index, playback))
-					if progress < 1 {
-						p.Text(romanLayout, romanX, romanY, color.Alpha(romanAlpha*0.45))
-					}
-					if progress > 0 {
-						paintBrightRoman := func() { p.Text(romanLayout, romanX, romanY, color.Alpha(romanAlpha)) }
-						if progress >= 1 {
-							paintBrightRoman()
-						} else {
-							p.Clip(ui.Rect{X: romanX, Y: romanY, W: romanLayout.Width * progress, H: romanLayout.Height}, 0, paintBrightRoman)
-						}
-					}
-				}
-			}
+
+		roman := romanization(line)
+		if !showRoman || roman == "" {
+			continue
 		}
+		romanScale, romanAlpha := float32(0.55), float32(0.45)
+		if alignment == config.LyricsAlignmentLeft {
+			romanScale, romanAlpha = 0.7, 0.85
+		}
+		romanLayout := p.ShapeText(roman, audienceLineStyle(size*romanScale), contentW)
+		romanX := audienceTextX(r, romanLayout.Width, alignment)
+		romanY := y + layout.Height + 4
+		if index != active {
+			p.Text(romanLayout, romanX, romanY, color.Alpha(romanAlpha))
+			continue
+		}
+		paintSweptText(p, progress, ui.Rect{X: romanX, Y: romanY, W: romanLayout.Width * progress, H: romanLayout.Height},
+			func() { p.Text(romanLayout, romanX, romanY, color.Alpha(romanAlpha*0.45)) },
+			func() { p.Text(romanLayout, romanX, romanY, color.Alpha(romanAlpha)) })
 	}
 }
 
@@ -938,23 +796,14 @@ func drawPlainLyrics(p *ui.Painter, r ui.Rect, doc *model.LyricsDocument, page m
 	}
 	fontSize := audienceFontSize(fontSetting)
 	lineAdvance := fontSize*1.08 + 40
-	contentW := min(r.W*0.92, float32(1600))
-	contentW = min(contentW, max(float32(1), r.W-128))
+	contentW := audienceLyricsContentWidth(r)
 	y := r.Y + (r.H-lineAdvance*float32(len(visible)-1)-fontSize*1.08)/2
-	activeIndex := page.ActiveLineIndex
-	if activeIndex < 0 {
-		activeIndex = activeLyricLine(lines, uint64(max(0, position)))
-	}
-	_ = activeIndex
 	for _, index := range visible {
 		if index < 0 || index >= len(lines) {
 			continue
 		}
-		layout := p.ShapeText(lines[index].Text, style.Of(style.FontSize(fontSize), style.FontWeight(style.Medium), style.LetterSpacing(-0.02*fontSize)), contentW)
-		x := r.X + (r.W-layout.Width)/2
-		if alignment == config.LyricsAlignmentLeft {
-			x = r.X + 64
-		}
+		layout := p.ShapeText(lines[index].Text, audienceLineStyle(fontSize), contentW)
+		x := audienceTextX(r, layout.Width, alignment)
 		p.Text(layout, x, y, style.RGB(255, 255, 255))
 		y += lineAdvance
 	}

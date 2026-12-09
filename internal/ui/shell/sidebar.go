@@ -3,10 +3,8 @@ package shell
 import (
 	"context"
 	"fmt"
-	"os"
 	"slices"
 	"strings"
-	"sync"
 
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -15,29 +13,6 @@ import (
 	"github.com/thedavidweng/openkara/internal/ui/uikit"
 	"github.com/thedavidweng/openkara/internal/ui/uistate"
 )
-
-var coverCache sync.Map // hash -> *ui.Bitmap
-
-func coverBitmap(song model.Song) *ui.Bitmap {
-	if cached, ok := coverCache.Load(song.Hash); ok {
-		return cached.(*ui.Bitmap)
-	}
-	var data []byte
-	if len(song.CoverArt) > 0 {
-		data = song.CoverArt
-	} else if song.ArtworkThumbPath != nil && *song.ArtworkThumbPath != "" {
-		data, _ = os.ReadFile(*song.ArtworkThumbPath)
-	}
-	if len(data) == 0 {
-		return nil
-	}
-	bitmap, err := ui.DecodeBitmapScaled(data, 96)
-	if err != nil {
-		return nil
-	}
-	coverCache.Store(song.Hash, bitmap)
-	return bitmap
-}
 
 func lightTheme(theme uikit.Theme) bool { return theme.Name == "openkara-light" }
 
@@ -99,19 +74,24 @@ func navRow(theme uikit.Theme, icon *ui.SVG, iconColor style.Color, label string
 	return row
 }
 
+func installedStreamingSource(source model.StreamingSource) bool {
+	return source.Enabled && source.InstalledVersion != nil && *source.InstalledVersion != ""
+}
+
+func activateContentView(store *uistate.AppStore, view uistate.ViewID, streamingSourceID, playlistID string) {
+	store.ActiveView.Set(view)
+	store.ActiveStreamingSourceID.Set(streamingSourceID)
+	store.ActivePlaylistID.Set(playlistID)
+	store.SettingsOpen.Set(false)
+}
+
 func streamingSourceRows(store *uistate.AppStore, theme uikit.Theme) {
 	ui.Dynamic(func() {
 		if store.ActivePlaylistID.Get() != "" {
 			return
 		}
 		sources := store.StreamingSources.Get()
-		shown := youtubeEnabled(store)
-		for _, source := range sources {
-			if source.Enabled && source.InstalledVersion != nil && *source.InstalledVersion != "" {
-				shown = true
-				break
-			}
-		}
+		shown := youtubeEnabled(store) || slices.ContainsFunc(sources, installedStreamingSource)
 		if !shown {
 			return
 		}
@@ -119,7 +99,7 @@ func streamingSourceRows(store *uistate.AppStore, theme uikit.Theme) {
 		section.Children(func() {
 			sectionLabel(theme, "ONLINE SOURCES")
 			for _, source := range sources {
-				if !source.Enabled || source.InstalledVersion == nil || *source.InstalledVersion == "" {
+				if !installedStreamingSource(source) {
 					continue
 				}
 				source := source
@@ -138,10 +118,7 @@ func streamingSourceRows(store *uistate.AppStore, theme uikit.Theme) {
 					}
 				}
 				navRow(theme, music2SVG, theme.Text, source.Name, "", active, accessory, func() {
-					store.ActiveView.Set(uistate.ViewStreaming)
-					store.ActiveStreamingSourceID.Set(source.SourceID)
-					store.ActivePlaylistID.Set("")
-					store.SettingsOpen.Set(false)
+					activateContentView(store, uistate.ViewStreaming, source.SourceID, "")
 				})
 			}
 			if youtubeEnabled(store) {
@@ -201,10 +178,7 @@ func playlistRows(store *uistate.AppStore, theme uikit.Theme, tracks *ui.Signal[
 			for _, playlist := range playlists {
 				playlist := playlist
 				navRow(theme, listMusicSVG, theme.TextDim, playlist.Name, fmt.Sprint(playlist.SongCount), store.ActivePlaylistID.Get() == playlist.ID, nil, func() {
-					store.ActiveView.Set(uistate.ViewLibrary)
-					store.ActiveStreamingSourceID.Set("")
-					store.ActivePlaylistID.Set(playlist.ID)
-					store.SettingsOpen.Set(false)
+					activateContentView(store, uistate.ViewLibrary, "", playlist.ID)
 					loadPlaylistTracks(store, playlist.ID, tracks)
 				})
 			}
@@ -230,18 +204,7 @@ var songLanguageIDs = []string{
 }
 
 func songsForContext(store *uistate.AppStore, ids []string, fallback model.Song) []model.Song {
-	byID := make(map[string]model.Song, len(store.Songs.Peek())+1)
-	for _, song := range store.Songs.Peek() {
-		byID[song.Hash] = song
-	}
-	byID[fallback.Hash] = fallback
-	out := make([]model.Song, 0, len(ids))
-	for _, id := range ids {
-		if song, ok := byID[id]; ok {
-			out = append(out, song)
-		}
-	}
-	return out
+	return orderedPlaylistSongs(store.Songs.Peek(), ids, fallback)
 }
 
 func songSupportsInstrumentalFlag(song model.Song) bool { return !song.IsMediaG() }
@@ -304,52 +267,44 @@ func playlistMembership(ids []string, tracks map[string][]string, playlistID str
 	return "mixed"
 }
 
-func setSongsInstrumental(store *uistate.AppStore, ids []string, value bool) {
+func runLibrarySongOperation(store *uistate.AppStore, action string, ids []string, op func(context.Context, string) error) {
 	if len(ids) == 0 || store.Services == nil || store.Services.Library == nil {
 		return
 	}
-	store.Run("Set instrumental", func(ctx context.Context) error {
+	store.Run(action, func(ctx context.Context) error {
 		for _, id := range ids {
-			if err := store.Services.Library.SetSongInstrumental(ctx, id, value); err != nil {
+			if err := op(ctx, id); err != nil {
 				return err
 			}
 		}
 		store.RefreshLibrary()
 		return nil
+	})
+}
+
+func setSongsInstrumental(store *uistate.AppStore, ids []string, value bool) {
+	runLibrarySongOperation(store, "Set instrumental", ids, func(ctx context.Context, id string) error {
+		return store.Services.Library.SetSongInstrumental(ctx, id, value)
 	})
 }
 
 func setSongsLanguage(store *uistate.AppStore, ids []string, language *string) {
-	if len(ids) == 0 || store.Services == nil || store.Services.Library == nil {
-		return
-	}
-	store.Run("Set lyrics language", func(ctx context.Context) error {
-		for _, id := range ids {
-			if err := store.Services.Library.SetSongLanguage(ctx, id, language); err != nil {
-				return err
-			}
-		}
-		store.RefreshLibrary()
-		return nil
+	runLibrarySongOperation(store, "Set lyrics language", ids, func(ctx context.Context, id string) error {
+		return store.Services.Library.SetSongLanguage(ctx, id, language)
 	})
 }
 
 func extractEmbeddedCoverArt(store *uistate.AppStore, ids []string) {
-	if len(ids) == 0 || store.Services == nil || store.Services.Library == nil {
+	if store.Services == nil || store.Services.Library == nil {
 		return
 	}
 	extractor, ok := store.Services.Library.(embeddedCoverExtractor)
 	if !ok {
 		return
 	}
-	store.Run("Extract embedded cover art", func(ctx context.Context) error {
-		for _, id := range ids {
-			if _, err := extractor.ExtractEmbeddedCoverArt(ctx, id); err != nil {
-				return err
-			}
-		}
-		store.RefreshLibrary()
-		return nil
+	runLibrarySongOperation(store, "Extract embedded cover art", ids, func(ctx context.Context, id string) error {
+		_, err := extractor.ExtractEmbeddedCoverArt(ctx, id)
+		return err
 	})
 }
 
@@ -558,12 +513,16 @@ func batchSeparationInProgress(batch model.BatchSeparationStatus) bool {
 	return batch.Total > 0 && batch.Completed+batch.Skipped+batch.Failed < batch.Total
 }
 
-func songSeparationStatus(store *uistate.AppStore, song model.Song) (model.SeparationStatus, bool) {
-	status, ok := store.SeparationProgress.Get()[song.Hash]
+func storedSeparationStatus(song model.Song, statuses map[string]model.SeparationStatus) (model.SeparationStatus, bool) {
+	status, ok := statuses[song.Hash]
 	if !ok && song.IsRemoteStems() {
 		return model.SeparationStatus{SongID: song.Hash, State: model.SeparationCompleted, Percent: 100}, true
 	}
 	return status, ok
+}
+
+func songSeparationStatus(store *uistate.AppStore, song model.Song) (model.SeparationStatus, bool) {
+	return storedSeparationStatus(song, store.SeparationProgress.Get())
 }
 
 func songSeparated(store *uistate.AppStore, song model.Song) bool {
@@ -605,41 +564,36 @@ func songActionButton(theme uikit.Theme, svg *ui.SVG, label string, color style.
 	return button
 }
 
-func separateOneSong(store *uistate.AppStore, song model.Song) {
+func runSeparatorOperation(store *uistate.AppStore, action string, op func(context.Context) error) {
 	if store.Services == nil || store.Services.Separator == nil {
 		return
 	}
-	store.Run("Separate stems", func(ctx context.Context) error {
+	store.Run(action, op)
+}
+
+func separateOneSong(store *uistate.AppStore, song model.Song) {
+	runSeparatorOperation(store, "Separate stems", func(ctx context.Context) error {
 		_, err := store.Services.Separator.Separate(ctx, song.Hash)
 		return err
 	})
 }
 
 func upgradeSongToFourStem(store *uistate.AppStore, song model.Song) {
-	if store.Services == nil || store.Services.Separator == nil {
-		return
-	}
-	store.Run("Upgrade to 4-stem", func(ctx context.Context) error {
+	runSeparatorOperation(store, "Upgrade to 4-stem", func(ctx context.Context) error {
 		_, err := store.Services.Separator.UpgradeStems(ctx, song.Hash, false)
 		return err
 	})
 }
 
 func compressSongToTwoStem(store *uistate.AppStore, song model.Song) {
-	if store.Services == nil || store.Services.Separator == nil {
-		return
-	}
-	store.Run("Compress to 2-stem", func(ctx context.Context) error {
+	runSeparatorOperation(store, "Compress to 2-stem", func(ctx context.Context) error {
 		_, err := store.Services.Separator.DowngradeStems(ctx, song.Hash)
 		return err
 	})
 }
 
 func cancelSongSeparation(store *uistate.AppStore, song model.Song) {
-	if store.Services == nil || store.Services.Separator == nil {
-		return
-	}
-	store.Run("Cancel separation", func(ctx context.Context) error {
+	runSeparatorOperation(store, "Cancel separation", func(ctx context.Context) error {
 		return store.Services.Separator.Cancel(ctx, song.Hash)
 	})
 }
@@ -684,7 +638,7 @@ func songRow(store *uistate.AppStore, theme uikit.Theme, song model.Song, r ui.L
 				style.Align(style.Center), style.Justify(style.Center), style.Overflow(style.Clip),
 			)
 			cover.Children(func() {
-				if bitmap := coverBitmap(song); bitmap != nil {
+				if bitmap := store.CoverBitmap(&song, model.CoverArtThumb); bitmap != nil {
 					ui.Image(bitmap).Fit(ui.Cover).Style(style.Width(40), style.Height(40))
 				} else {
 					ui.Box().Style(style.Width(8.125), style.Height(8.125), style.Radius(9999), style.Background(theme.TextDimmer))
@@ -797,9 +751,12 @@ func songRow(store *uistate.AppStore, theme uikit.Theme, song model.Song, r ui.L
 
 var retrySVG = shellSVG(`<path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/>`)
 
-func orderedPlaylistSongs(songs []model.Song, ids []string) []model.Song {
-	byHash := make(map[string]model.Song, len(songs))
+func orderedPlaylistSongs(songs []model.Song, ids []string, overrides ...model.Song) []model.Song {
+	byHash := make(map[string]model.Song, len(songs)+len(overrides))
 	for _, song := range songs {
+		byHash[song.Hash] = song
+	}
+	for _, song := range overrides {
 		byHash[song.Hash] = song
 	}
 	out := make([]model.Song, 0, len(ids))
@@ -863,21 +820,9 @@ func songList(store *uistate.AppStore, theme uikit.Theme, playlistTracks *ui.Sig
 		playlistID := store.ActivePlaylistID.Get()
 		if playlistID != "" {
 			songs = orderedPlaylistSongs(songs, playlistTracks.Get()[playlistID])
-			filtered := make([]model.Song, 0, len(songs))
-			for _, song := range songs {
-				if songMatchesQuery(song, store.SearchQuery.Get()) {
-					filtered = append(filtered, song)
-				}
-			}
-			return filtered
+			return filterSongs(songs, func(song model.Song) bool { return songMatchesQuery(song, store.SearchQuery.Get()) })
 		} else if libraryFilter.Get() == "separated" {
-			filtered := make([]model.Song, 0, len(songs))
-			for _, song := range songs {
-				if songSeparated(store, song) {
-					filtered = append(filtered, song)
-				}
-			}
-			songs = filtered
+			songs = filterSongs(songs, func(song model.Song) bool { return songSeparated(store, song) })
 		}
 		return filteredSortedSongs(songs, store.SearchQuery.Get(), store.SortMode.Get())
 	}, nil)
@@ -966,41 +911,17 @@ type batchFooterPlan struct {
 }
 
 func planBatchFooter(songs []model.Song, statuses map[string]model.SeparationStatus, hideBatch, hideUpgrade bool, stemMode model.StemMode, batch model.BatchSeparationStatus) batchFooterPlan {
-	separable := make([]model.Song, 0, len(songs))
-	for _, song := range songs {
-		if song.IsSeparable() {
-			separable = append(separable, song)
-		}
-	}
+	separable := filterSongs(songs, func(song model.Song) bool { return song.IsSeparable() })
 	allSeparated := len(separable) > 0
-	for _, song := range separable {
-		status, ok := statuses[song.Hash]
-		if !ok && song.IsRemoteStems() {
-			status, ok = model.SeparationStatus{State: model.SeparationCompleted}, true
-		}
-		if !ok || (status.State != model.SeparationCompleted && status.State != model.SeparationRunning) {
-			allSeparated = false
-			break
-		}
-	}
 	allMatchCurrentMode := allSeparated
-	if allSeparated {
-		for _, song := range separable {
-			status, ok := statuses[song.Hash]
-			if !ok && song.IsRemoteStems() {
-				status, ok = model.SeparationStatus{State: model.SeparationCompleted}, true
-			}
-			if !ok {
-				allMatchCurrentMode = false
-				break
-			}
-			if status.State == model.SeparationRunning {
-				continue
-			}
-			if status.State != model.SeparationCompleted || (stemMode == model.StemModeFour && status.StemPaths.Drums == nil) {
-				allMatchCurrentMode = false
-				break
-			}
+	for _, song := range separable {
+		status, ok := storedSeparationStatus(song, statuses)
+		if !ok || (status.State != model.SeparationCompleted && status.State != model.SeparationRunning) {
+			allSeparated, allMatchCurrentMode = false, false
+			continue
+		}
+		if status.State == model.SeparationCompleted && stemMode == model.StemModeFour && status.StemPaths.Drums == nil {
+			allMatchCurrentMode = false
 		}
 	}
 	needsUpgrade := allSeparated && !allMatchCurrentMode && stemMode == model.StemModeFour
@@ -1061,6 +982,10 @@ func searchCapableSource(source model.StreamingSource) bool {
 	return slices.Contains(source.Manifest.Capabilities, "search")
 }
 
+func hasSearchCapableSource(sources []model.StreamingSource) bool {
+	return slices.ContainsFunc(sources, searchCapableSource)
+}
+
 func batchFooter(store *uistate.AppStore, theme uikit.Theme) {
 	ui.Show(func() bool {
 		plan := planBatchFooter(store.Songs.Get(), store.SeparationProgress.Get(), store.HideBatchSeparate.Get(), store.HideUpgradeAll.Get(), currentStemMode(store), store.BatchSeparation.Get())
@@ -1118,18 +1043,10 @@ func searchBox(store *uistate.AppStore, theme uikit.Theme) ui.Element {
 				style.TextColor(theme.Text), style.FontSize(14), style.Padding(6.5, 9.75, 6.5, 5.5),
 			)
 			field.OnSubmit(func() {
-				query := strings.TrimSpace(store.SearchQuery.Peek())
-				if query == "" {
+				if strings.TrimSpace(store.SearchQuery.Peek()) == "" || !hasSearchCapableSource(store.StreamingSources.Peek()) {
 					return
 				}
-				for _, source := range store.StreamingSources.Peek() {
-					if searchCapableSource(source) {
-						store.ActiveView.Set(uistate.ViewGlobalSearch)
-						store.ActivePlaylistID.Set("")
-						store.SettingsOpen.Set(false)
-						return
-					}
-				}
+				activateContentView(store, uistate.ViewGlobalSearch, "", "")
 			})
 			seenFocusRequest := searchFocusRequest.Peek()
 			ui.Watch(func() int { return searchFocusRequest.Get() }, func(request, _ int) {
@@ -1140,21 +1057,10 @@ func searchBox(store *uistate.AppStore, theme uikit.Theme) ui.Element {
 			})
 		})
 		ui.Show(func() bool {
-			query := strings.TrimSpace(store.SearchQuery.Get())
-			if query == "" {
-				return false
-			}
-			for _, source := range store.StreamingSources.Get() {
-				if searchCapableSource(source) {
-					return true
-				}
-			}
-			return false
+			return strings.TrimSpace(store.SearchQuery.Get()) != "" && hasSearchCapableSource(store.StreamingSources.Get())
 		}, func() {
 			button := ui.Button("").Label("Search online sources").OnClick(func() {
-				store.ActiveView.Set(uistate.ViewGlobalSearch)
-				store.ActivePlaylistID.Set("")
-				store.SettingsOpen.Set(false)
+				activateContentView(store, uistate.ViewGlobalSearch, "", "")
 			})
 			button.Style(
 				style.Width(style.Percent(100)), style.MinHeight(22.75), style.Align(style.Center), style.Justify(style.Start), style.Gap(6.5),
@@ -1204,23 +1110,12 @@ func librarySection(store *uistate.AppStore, theme uikit.Theme, libraryFilter *u
 			libraryActive := store.ActiveView.Get() == uistate.ViewLibrary && store.ActiveStreamingSourceID.Get() == "" && store.ActivePlaylistID.Get() == ""
 			navRow(theme, folderSVG, theme.Accent, "All Tracks", fmt.Sprint(len(store.Songs.Get())), libraryActive && libraryFilter.Get() == "all", nil, func() {
 				libraryFilter.Set("all")
-				store.ActiveView.Set(uistate.ViewLibrary)
-				store.ActiveStreamingSourceID.Set("")
-				store.ActivePlaylistID.Set("")
-				store.SettingsOpen.Set(false)
+				activateContentView(store, uistate.ViewLibrary, "", "")
 			})
-			separated := 0
-			for _, song := range store.Songs.Get() {
-				if songSeparated(store, song) {
-					separated++
-				}
-			}
+			separated := len(filterSongs(store.Songs.Get(), func(song model.Song) bool { return songSeparated(store, song) }))
 			navRow(theme, checkCircleSVG, theme.Accent, "Separated", fmt.Sprint(separated), libraryActive && libraryFilter.Get() == "separated", nil, func() {
 				libraryFilter.Set("separated")
-				store.ActiveView.Set(uistate.ViewLibrary)
-				store.ActiveStreamingSourceID.Set("")
-				store.ActivePlaylistID.Set("")
-				store.SettingsOpen.Set(false)
+				activateContentView(store, uistate.ViewLibrary, "", "")
 			})
 		})
 	})

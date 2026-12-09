@@ -1,6 +1,7 @@
 package shell
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"os"
@@ -9,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/thedavidweng/openkara/internal/config"
@@ -98,21 +100,9 @@ func compareSongs(a, b model.Song, mode config.LibrarySortMode) int {
 			c = compareText(a.Title, b.Title)
 		}
 	case "duration", "duration_desc":
-		if a.DurationMS != b.DurationMS {
-			if a.DurationMS > b.DurationMS {
-				c = -1
-			} else {
-				c = 1
-			}
-		}
+		c = cmp.Compare(b.DurationMS, a.DurationMS)
 	default: // recent
-		if a.ImportedAt != b.ImportedAt {
-			if a.ImportedAt > b.ImportedAt {
-				c = -1
-			} else {
-				c = 1
-			}
-		}
+		c = cmp.Compare(b.ImportedAt, a.ImportedAt)
 	}
 	if c == 0 {
 		c = compareText(a.Title, b.Title)
@@ -148,14 +138,18 @@ func songMatchesQuery(song model.Song, query string) bool {
 	return false
 }
 
-func filteredSortedSongs(songs []model.Song, query string, mode config.LibrarySortMode) []model.Song {
+func filterSongs(songs []model.Song, keep func(model.Song) bool) []model.Song {
 	filtered := make([]model.Song, 0, len(songs))
 	for _, song := range songs {
-		if songMatchesQuery(song, query) {
+		if keep(song) {
 			filtered = append(filtered, song)
 		}
 	}
-	return sortedSongs(filtered, mode)
+	return filtered
+}
+
+func filteredSortedSongs(songs []model.Song, query string, mode config.LibrarySortMode) []model.Song {
+	return sortedSongs(filterSongs(songs, func(song model.Song) bool { return songMatchesQuery(song, query) }), mode)
 }
 
 func sortModeOption(mode config.LibrarySortMode) string {
@@ -338,14 +332,7 @@ func toggleMute(store *uistate.AppStore) {
 }
 
 func adjustLyricsFont(store *uistate.AppStore, delta float32) {
-	size := store.LyricsFontSize.Peek() + delta
-	if size < 20 {
-		size = 20
-	}
-	if size > 64 {
-		size = 64
-	}
-	store.LyricsFontSize.Set(size)
+	store.LyricsFontSize.Set(max(20, min(64, store.LyricsFontSize.Peek()+delta)))
 }
 
 func pageLyrics(store *uistate.AppStore, delta int) {
@@ -353,21 +340,13 @@ func pageLyrics(store *uistate.AppStore, delta int) {
 	if state.PageCount <= 0 {
 		return
 	}
-	state.PageIndex += delta
-	if state.PageIndex < 0 {
-		state.PageIndex = 0
-	}
-	if state.PageIndex >= state.PageCount {
-		state.PageIndex = state.PageCount - 1
-	}
+	state.PageIndex = max(0, min(state.PageIndex+delta, state.PageCount-1))
 	store.PlainTextPage.Set(state)
 }
 
 func firstRune(s string) (rune, bool) {
-	for _, r := range s {
-		return r, true
-	}
-	return 0, false
+	r, size := utf8.DecodeRuneInString(s)
+	return r, size > 0
 }
 
 func primaryShortcutDisplay(key string) string {
@@ -439,22 +418,6 @@ func alphabetIndex(songs []model.Song, mode config.LibrarySortMode) map[string]i
 		}
 	}
 	return out
-}
-
-func uiString(v any) string {
-	switch x := v.(type) {
-	case nil:
-		return ""
-	case string:
-		return x
-	case *string:
-		if x == nil {
-			return ""
-		}
-		return *x
-	default:
-		return fmt.Sprint(x)
-	}
 }
 
 var searchFocusRequest = ui.NewSignal(0)

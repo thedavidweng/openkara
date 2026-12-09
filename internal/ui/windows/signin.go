@@ -5,7 +5,10 @@ import (
 	"fmt"
 	"image"
 	"image/color"
+	"image/draw"
+	"maps"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -52,9 +55,7 @@ func NewSignInManager(store *uistate.AppStore) *SignInManager {
 // roots. By default the concrete SourceHost implementation is used when it
 // exposes CompleteWebSignIn; Catalog is accepted too for older wiring.
 func (m *SignInManager) SetCompleter(completer webSignInCompleter) {
-	m.mu.Lock()
-	m.completer = completer
-	m.mu.Unlock()
+	withLock(&m.mu, func() { m.completer = completer })
 }
 
 func (m *SignInManager) Begin(sourceID string) {
@@ -70,16 +71,9 @@ func (m *SignInManager) CancelActive() {
 	m.cancel = nil
 	m.window = nil
 	m.mu.Unlock()
-	if cancel != nil {
-		cancel()
-	}
-	if win != nil && !win.IsDestroyed() {
-		win.Close()
-	}
-	if challenge != nil && m.store.Services != nil && m.store.Services.SourceHost != nil {
-		m.store.Run("Cancel streaming sign-in", func(ctx context.Context) error {
-			return m.store.Services.SourceHost.CancelSignIn(ctx, challenge.SourceID, challenge.Challenge)
-		})
+	closeSignInWindow(cancel, win)
+	if challenge != nil {
+		cancelStreamingSignIn(m.store, *challenge)
 	}
 	if m.store.ActiveSignInChallenge.Peek() != nil && challenge != nil && m.store.ActiveSignInChallenge.Peek().Challenge == challenge.Challenge {
 		m.store.ActiveSignInChallenge.Set(nil)
@@ -93,12 +87,9 @@ func (m *SignInManager) OpenWebSignIn(challenge model.SignInChallenge) error {
 	if challenge.Kind != model.SignInChallengeWebview {
 		return fmt.Errorf("not a web sign-in challenge")
 	}
-	m.mu.Lock()
-	if m.active != nil && m.active.Challenge == challenge.Challenge {
-		m.mu.Unlock()
+	if alreadyActive := lockedValue(&m.mu, func() bool { return m.active != nil && m.active.Challenge == challenge.Challenge }); alreadyActive {
 		return nil
 	}
-	m.mu.Unlock()
 	m.CancelActive()
 
 	spec, err := parseWebAuthSpec(m.findSource(challenge.SourceID), challenge)
@@ -128,34 +119,27 @@ func (m *SignInManager) OpenWebSignIn(challenge model.SignInChallenge) error {
 	})
 
 	ctx, cancel := context.WithCancel(context.Background())
-	m.mu.Lock()
-	m.active = &challenge
-	m.window = win
-	m.cancel = cancel
-	m.mu.Unlock()
+	withLock(&m.mu, func() {
+		m.active = &challenge
+		m.window = win
+		m.cancel = cancel
+	})
 
 	post := ui.Current().Post
 	win.OnClose(func(*mygo.CloseEvent) {
-		m.mu.Lock()
-		current := m.active != nil && m.active.Challenge == challenge.Challenge
-		if current {
-			m.active = nil
-			m.window = nil
-			m.cancel = nil
-		}
-		m.mu.Unlock()
+		current := lockedValue(&m.mu, func() bool {
+			current := m.active != nil && m.active.Challenge == challenge.Challenge
+			if current {
+				m.active = nil
+				m.window = nil
+				m.cancel = nil
+			}
+			return current
+		})
 		if current {
 			cancel()
-			if m.store.Services != nil && m.store.Services.SourceHost != nil {
-				m.store.Run("Cancel streaming sign-in", func(ctx context.Context) error {
-					return m.store.Services.SourceHost.CancelSignIn(ctx, challenge.SourceID, challenge.Challenge)
-				})
-			}
-			post(func() {
-				if active := m.store.ActiveSignInChallenge.Peek(); active != nil && active.Challenge == challenge.Challenge {
-					m.store.ActiveSignInChallenge.Set(nil)
-				}
-			})
+			cancelStreamingSignIn(m.store, challenge)
+			postClearSignInChallenge(post, m.store, challenge)
 		}
 	})
 	win.Show()
@@ -165,19 +149,16 @@ func (m *SignInManager) OpenWebSignIn(challenge model.SignInChallenge) error {
 }
 
 func (m *SignInManager) findSource(sourceID string) *model.StreamingSource {
-	for _, source := range m.store.StreamingSources.Peek() {
-		if source.SourceID == sourceID {
-			copy := source
-			return &copy
-		}
+	sources := m.store.StreamingSources.Peek()
+	if i := slices.IndexFunc(sources, func(source model.StreamingSource) bool { return source.SourceID == sourceID }); i >= 0 {
+		copy := sources[i]
+		return &copy
 	}
 	return nil
 }
 
 func (m *SignInManager) signInCompleter() webSignInCompleter {
-	m.mu.Lock()
-	configured := m.completer
-	m.mu.Unlock()
+	configured := lockedValue(&m.mu, func() webSignInCompleter { return m.completer })
 	if configured != nil {
 		return configured
 	}
@@ -191,6 +172,41 @@ func (m *SignInManager) signInCompleter() webSignInCompleter {
 		return catalog
 	}
 	return nil
+}
+
+func closeSignInWindow(cancel context.CancelFunc, win *mygo.Window) {
+	if cancel != nil {
+		cancel()
+	}
+	if win != nil && !win.IsDestroyed() {
+		win.Close()
+	}
+}
+
+func cancelStreamingSignIn(store *uistate.AppStore, challenge model.SignInChallenge) {
+	if store.Services == nil || store.Services.SourceHost == nil {
+		return
+	}
+	store.Run("Cancel streaming sign-in", func(ctx context.Context) error {
+		return store.Services.SourceHost.CancelSignIn(ctx, challenge.SourceID, challenge.Challenge)
+	})
+}
+
+func postClearSignInChallenge(post func(func()), store *uistate.AppStore, challenge model.SignInChallenge) {
+	post(func() {
+		if active := store.ActiveSignInChallenge.Peek(); active != nil && active.Challenge == challenge.Challenge {
+			store.ActiveSignInChallenge.Set(nil)
+		}
+	})
+}
+
+func setStreamingSession(store *uistate.AppStore, session model.StreamingSession) {
+	sessions := maps.Clone(store.StreamingSessions.Peek())
+	if sessions == nil {
+		sessions = make(map[string]model.StreamingSession, 1)
+	}
+	sessions[session.SourceID] = session
+	store.StreamingSessions.Set(sessions)
 }
 
 func (m *SignInManager) watchCookies(ctx context.Context, post func(func()), session *mygo.Session, win *mygo.Window, challenge model.SignInChallenge, spec webAuthSpec, completer webSignInCompleter) {
@@ -227,12 +243,7 @@ func (m *SignInManager) watchCookies(ctx context.Context, post func(func()), ses
 		result, err := completer.CompleteWebSignIn(ctx, challenge.SourceID, challenge.Challenge, credentials)
 		if err == nil {
 			post(func() {
-				sessions := make(map[string]model.StreamingSession, len(m.store.StreamingSessions.Peek())+1)
-				for id, session := range m.store.StreamingSessions.Peek() {
-					sessions[id] = session
-				}
-				sessions[result.SourceID] = result
-				m.store.StreamingSessions.Set(sessions)
+				setStreamingSession(m.store, result)
 				if active := m.store.ActiveSignInChallenge.Peek(); active != nil && active.Challenge == challenge.Challenge {
 					m.store.ActiveSignInChallenge.Set(nil)
 				}
@@ -260,18 +271,9 @@ func (m *SignInManager) finishWebSignIn(post func(func()), win *mygo.Window, cha
 	m.cancel = nil
 	m.window = nil
 	m.mu.Unlock()
-	if cancel != nil {
-		cancel()
-	}
-	if win != nil && !win.IsDestroyed() {
-		win.Close()
-	}
+	closeSignInWindow(cancel, win)
 	if !success {
-		post(func() {
-			if active := m.store.ActiveSignInChallenge.Peek(); active != nil && active.Challenge == challenge.Challenge {
-				m.store.ActiveSignInChallenge.Set(nil)
-			}
-		})
+		postClearSignInChallenge(post, m.store, challenge)
 	}
 }
 
@@ -290,9 +292,7 @@ func parseWebAuthSpec(source *model.StreamingSource, challenge model.SignInChall
 		return webAuthSpec{}, fmt.Errorf("streaming source does not use web sign-in")
 	}
 	signInURL, _ := auth["sign_in_url"].(string)
-	if signInURL == "" {
-		signInURL = challenge.Content
-	}
+	signInURL = firstNonEmpty(signInURL, challenge.Content)
 	if !validHTTPSURL(signInURL) {
 		return webAuthSpec{}, fmt.Errorf("official sign-in URL missing or invalid")
 	}
@@ -336,12 +336,7 @@ func originAllowed(raw string, origins []string) bool {
 		return false
 	}
 	origin := strings.ToLower(u.Scheme + "://" + u.Host)
-	for _, allowed := range origins {
-		if origin == strings.ToLower(allowed) {
-			return true
-		}
-	}
-	return false
+	return slices.ContainsFunc(origins, func(allowed string) bool { return origin == strings.ToLower(allowed) })
 }
 
 func validCookieName(name string) bool {
@@ -357,65 +352,49 @@ func cookieGroups(value any) [][]string {
 	}
 	groups := make([][]string, 0, len(entries))
 	for _, entry := range entries {
+		var group []string
 		switch names := entry.(type) {
 		case string:
-			if !validCookieName(names) {
-				return nil
-			}
-			groups = append(groups, []string{names})
+			group = []string{names}
 		case []any:
-			if len(names) == 0 {
-				return nil
-			}
-			group := make([]string, 0, len(names))
+			group = make([]string, 0, len(names))
 			for _, raw := range names {
 				name, ok := raw.(string)
-				if !ok || !validCookieName(name) {
+				if !ok {
 					return nil
 				}
 				group = append(group, name)
 			}
-			groups = append(groups, group)
 		default:
 			return nil
 		}
+		if len(group) == 0 || slices.ContainsFunc(group, func(name string) bool { return !validCookieName(name) }) {
+			return nil
+		}
+		groups = append(groups, group)
 	}
 	return groups
 }
 
 func cookieNameListed(name string, groups [][]string) bool {
-	for _, group := range groups {
-		for _, listed := range group {
-			if name == listed {
-				return true
-			}
-		}
-	}
-	return false
+	return slices.ContainsFunc(groups, func(group []string) bool { return slices.Contains(group, name) })
 }
 
 func completeCookieCredentials(values map[string]string, groups [][]string) (map[string]string, bool) {
 	if len(groups) == 0 {
 		return nil, false
 	}
-	for _, group := range groups {
-		found := false
-		for _, name := range group {
-			if values[name] != "" {
-				found = true
-				break
-			}
-		}
-		if !found {
-			return nil, false
-		}
-	}
 	out := map[string]string{}
 	for _, group := range groups {
-		for _, name := range group {
-			if values[name] != "" {
-				out[name] = values[name]
+		found := slices.ContainsFunc(group, func(name string) bool {
+			if values[name] == "" {
+				return false
 			}
+			out[name] = values[name]
+			return true
+		})
+		if !found {
+			return nil, false
 		}
 	}
 	return out, true
@@ -426,23 +405,15 @@ func qrBitmap(content string) (*ui.Bitmap, error) {
 	if err != nil {
 		return nil, err
 	}
-	scale := 6
-	border := 4
+	scale, border := 6, 4
 	size := (code.Size + border*2) * scale
 	img := image.NewRGBA(image.Rect(0, 0, size, size))
-	for i := range img.Pix {
-		img.Pix[i] = 255
-	}
-	black := color.RGBA{0, 0, 0, 255}
+	draw.Draw(img, img.Bounds(), image.White, image.Point{}, draw.Src)
+	black := &image.Uniform{C: color.RGBA{0, 0, 0, 255}}
 	for y := 0; y < code.Size; y++ {
 		for x := 0; x < code.Size; x++ {
-			if !code.Black(x, y) {
-				continue
-			}
-			for yy := 0; yy < scale; yy++ {
-				for xx := 0; xx < scale; xx++ {
-					img.SetRGBA((x+border)*scale+xx, (y+border)*scale+yy, black)
-				}
+			if code.Black(x, y) {
+				draw.Draw(img, image.Rect((x+border)*scale, (y+border)*scale, (x+border+1)*scale, (y+border+1)*scale), black, image.Point{}, draw.Src)
 			}
 		}
 	}
@@ -486,35 +457,23 @@ func SignInChallengeView(store *uistate.AppStore, manager *SignInManager) ui.Ele
 
 				challengeBody := ui.Column().Style(style.Align(style.Center), style.Gap(9.75))
 				challengeBody.Children(func() {
-					switch challenge.Kind {
-					case model.SignInChallengeQR:
-						content := challenge.Content
-						if content == "" {
-							content = challenge.Text
-						}
-						bitmap, err := qrBitmap(content)
-						if err == nil && bitmap != nil {
+					if challenge.Kind == model.SignInChallengeQR {
+						content := firstNonEmpty(challenge.Content, challenge.Text)
+						if bitmap, err := qrBitmap(content); err == nil && bitmap != nil {
 							ui.Image(bitmap).Fit(ui.Contain).Style(style.Width(192), style.Height(192), style.NoShrink(true)).Label("Scan to sign in")
 						}
 						if challenge.Text != "" {
 							ui.Text(challenge.Text).Style(style.TextColor(theme.Text), style.FontSize(13), style.TextAlign(style.Center), style.Wrap(true))
 						}
-						startSignInPolling(store, *challenge)
-					default:
-						text := challenge.Text
-						if text == "" {
-							text = challenge.Content
+					} else {
+						text := firstNonEmpty(challenge.Text, challenge.Content)
+						if text != "" {
+							ui.Text(text).Style(style.TextColor(theme.Text), style.FontSize(13), style.TextAlign(style.Center), style.Wrap(true))
 						}
-						ui.Text(text).Style(style.TextColor(theme.Text), style.FontSize(13), style.TextAlign(style.Center), style.Wrap(true))
-						startSignInPolling(store, *challenge)
 					}
+					startSignInPolling(store, *challenge)
 					signInPillButton(theme, "Cancel", func() {
-						if store.Services != nil && store.Services.SourceHost != nil {
-							ch := *challenge
-							store.Run("Cancel streaming sign-in", func(ctx context.Context) error {
-								return store.Services.SourceHost.CancelSignIn(ctx, ch.SourceID, ch.Challenge)
-							})
-						}
+						cancelStreamingSignIn(store, *challenge)
 						store.ActiveSignInChallenge.Set(nil)
 					})
 				})
@@ -525,14 +484,23 @@ func SignInChallengeView(store *uistate.AppStore, manager *SignInManager) ui.Ele
 }
 
 func signInPillButton(theme uikit.Theme, label string, onClick func()) ui.Element {
-	button := ui.ButtonBase().Label(label).Style(
+	button := ui.Button(label).Style(
 		style.MinHeight(29.25), style.Padding(0, 13), style.Radius(9999), style.BorderWidth(1), style.BorderColor(theme.Border),
 		style.Background(style.Transparent), style.TextColor(theme.Text), style.FontSize(13), style.FontWeight(style.Medium),
 		style.Align(style.Center), style.Justify(style.Center), style.Cursor(style.CursorPointer),
 		style.Hover(style.Background(theme.GhostHover)), style.Pressed(style.Background(theme.GhostHover)),
 	).OnClick(onClick)
-	button.Children(func() { ui.Text(label) })
 	return button
+}
+
+func signInPollDelay(challenge model.SignInChallenge, result *model.AuthPollResult) time.Duration {
+	if result != nil && result.PollAfterMS != nil && *result.PollAfterMS > 0 {
+		return time.Duration(*result.PollAfterMS) * time.Millisecond
+	}
+	if challenge.PollAfterMS != nil && *challenge.PollAfterMS > 0 {
+		return time.Duration(*challenge.PollAfterMS) * time.Millisecond
+	}
+	return time.Second
 }
 
 func startSignInPolling(store *uistate.AppStore, challenge model.SignInChallenge) {
@@ -549,48 +517,31 @@ func startSignInPolling(store *uistate.AppStore, challenge model.SignInChallenge
 				result model.AuthPollResult
 				err    error
 			}
-			store.RunValue("Poll streaming sign-in", func(ctx context.Context) (any, error) {
+			runValue(store, "Poll streaming sign-in", func(ctx context.Context) (polled, error) {
 				result, err := store.Services.SourceHost.PollSignIn(ctx, challenge.SourceID, challenge.Challenge)
 				return polled{result: result, err: err}, nil
-			}, func(value any) {
+			}, func(out polled) {
 				if cancelled {
 					return
 				}
-				out := value.(polled)
 				if out.err != nil {
 					store.ReportError("Poll streaming sign-in", out.err)
 					return
 				}
-				result := out.result
-				if result.State == model.AuthPollComplete && result.Session != nil {
-					sessions := make(map[string]model.StreamingSession, len(store.StreamingSessions.Peek())+1)
-					for id, session := range store.StreamingSessions.Peek() {
-						sessions[id] = session
-					}
-					sessions[result.Session.SourceID] = *result.Session
-					store.StreamingSessions.Set(sessions)
+				if out.result.State == model.AuthPollComplete && out.result.Session != nil {
+					setStreamingSession(store, *out.result.Session)
 					store.ActiveSignInChallenge.Set(nil)
 					return
 				}
-				if result.State != model.AuthPollPending {
+				if out.result.State != model.AuthPollPending {
 					store.ActiveSignInChallenge.Set(nil)
 					return
 				}
-				delay := 1000 * time.Millisecond
-				if result.PollAfterMS != nil && *result.PollAfterMS > 0 {
-					delay = time.Duration(*result.PollAfterMS) * time.Millisecond
-				} else if challenge.PollAfterMS != nil && *challenge.PollAfterMS > 0 {
-					delay = time.Duration(*challenge.PollAfterMS) * time.Millisecond
-				}
-				schedule(delay)
+				schedule(signInPollDelay(challenge, &out.result))
 			})
 		})
 	}
-	delay := 1000 * time.Millisecond
-	if challenge.PollAfterMS != nil && *challenge.PollAfterMS > 0 {
-		delay = time.Duration(*challenge.PollAfterMS) * time.Millisecond
-	}
-	schedule(delay)
+	schedule(signInPollDelay(challenge, nil))
 	ui.OnCleanup(func() {
 		cancelled = true
 		if cancelAfter != nil {

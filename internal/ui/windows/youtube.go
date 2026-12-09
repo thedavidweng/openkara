@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/url"
+	"slices"
 	"strings"
 	"sync"
 
@@ -49,10 +50,7 @@ func AttachYoutubeWindow(store *uistate.AppStore, win *mygo.Window) error {
 	}
 
 	rawURL := store.ActiveYoutubeURL.Peek()
-	loadURL := youtubeURLWithPosition(rawURL, store.Playback.Peek().PositionMS)
-	if loadURL == "" {
-		loadURL = "about:blank"
-	}
+	loadURL := firstNonEmpty(youtubeURLWithPosition(rawURL, store.PlaybackPositionMS.Peek()), "about:blank")
 	view, err := win.NewWebView(mygo.WebViewOptions{
 		URL:             loadURL,
 		BackgroundColor: "#000000",
@@ -99,10 +97,7 @@ func syncYouTubeRuntime(rawURL string, positionMS uint64) {
 	if view == nil || view.IsDestroyed() || rawURL == loaded {
 		return
 	}
-	load := youtubeURLWithPosition(rawURL, positionMS)
-	if load == "" {
-		load = "about:blank"
-	}
+	load := firstNonEmpty(youtubeURLWithPosition(rawURL, positionMS), "about:blank")
 	if err := view.Page().LoadURL(load); err == nil {
 		youtubeRuntime.mu.Lock()
 		if youtubeRuntime.view == view {
@@ -145,7 +140,7 @@ func youtubeStageView(store *uistate.AppStore, audience bool) ui.Element {
 	root.Children(func() {
 		ui.Effect(func() {
 			rawURL := store.ActiveYoutubeURL.Get()
-			position := store.Playback.Get().PositionMS
+			position := store.PlaybackPositionMS.Get()
 			syncYouTubeRuntime(rawURL, position)
 		})
 		ui.Show(func() bool { return store.ActiveYoutubeURL.Get() != "" }, func() {
@@ -171,11 +166,10 @@ func validYoutubeInput(raw string) bool {
 		return false
 	}
 	host := strings.ToLower(u.Hostname())
-	switch host {
-	case "youtu.be":
+	if host == "youtu.be" {
 		return len(strings.Trim(strings.TrimPrefix(u.EscapedPath(), "/"), "/")) >= 6
-	case "youtube.com", "www.youtube.com", "m.youtube.com", "music.youtube.com", "youtube-nocookie.com", "www.youtube-nocookie.com":
-	default:
+	}
+	if !slices.Contains([]string{"youtube.com", "www.youtube.com", "m.youtube.com", "music.youtube.com", "youtube-nocookie.com", "www.youtube-nocookie.com"}, host) {
 		return false
 	}
 	path := strings.ToLower(u.Path)
@@ -210,14 +204,12 @@ func queueYoutubeItems(store *uistate.AppStore, items []model.VideoQueueItem, pl
 	}
 	queue := append([]model.QueueItem(nil), store.Queue.Peek()...)
 	for i, item := range items {
-		title := item.Title
-		artist := item.Channel
 		source := "YouTube"
 		queue = append(queue, model.QueueItem{
 			ID:     fmt.Sprintf("youtube-%s-%d", strings.TrimPrefix(item.ID, "yt:"), i),
 			SongID: item.ID,
-			Title:  &title,
-			Artist: &artist,
+			Title:  &item.Title,
+			Artist: &item.Channel,
 			Source: &source,
 		})
 	}
@@ -257,17 +249,12 @@ func YoutubeLinkModal(store *uistate.AppStore) ui.Element {
 		}
 		loading.Set(true)
 		errorText.Set("")
-		store.RunValue("Resolve YouTube link", func(ctx context.Context) (any, error) {
+		runValue(store, "Resolve YouTube link", func(ctx context.Context) (model.YoutubeResolution, error) {
 			return store.Services.Catalog.ResolveYouTube(ctx, raw)
-		}, func(value any) {
+		}, func(resolution model.YoutubeResolution) {
 			loading.Set(false)
-			resolution, ok := value.(model.YoutubeResolution)
-			if !ok || len(resolution.Items) == 0 {
-				if ok && resolution.Unavailable != nil {
-					errorText.Set("This YouTube video is unavailable.")
-				} else {
-					errorText.Set("No playable YouTube videos found.")
-				}
+			if len(resolution.Items) == 0 {
+				errorText.Set(whenElse(func() bool { return resolution.Unavailable != nil }, "This YouTube video is unavailable.", "No playable YouTube videos found."))
 				return
 			}
 			queueYoutubeItems(store, resolution.Items, playFirst)
@@ -286,10 +273,10 @@ func YoutubeLinkModal(store *uistate.AppStore) ui.Element {
 			ui.Text(errorText.Get()).Style(style.TextColor(theme.Danger), style.FontSize(theme.Type.Small))
 		})
 		ui.Show(loading, func() {
-			ui.Row().Style(style.Align(style.Center), style.Gap(8)).Children(func() {
-				uikit.Spinner(theme)
-				ui.Text("Resolving link…").Style(style.TextColor(theme.TextMuted), style.FontSize(theme.Type.Small))
-			})
+			makeRow(style.Of(style.Align(style.Center), style.Gap(8)),
+				func() { uikit.Spinner(theme) },
+				emitText("Resolving link…", style.TextColor(theme.TextMuted), style.FontSize(theme.Type.Small)),
+			)
 		})
 	}, func(row ui.Element) {
 		uikit.Button(theme, "Cancel", uikit.ButtonOptions{Variant: uikit.ButtonGhost, OnClick: store.CloseDialog})

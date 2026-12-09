@@ -73,7 +73,7 @@ func storeAmbientBitmap(key string, bitmap *ui.Bitmap) {
 		delete(ambientBlurCache.items, oldest)
 	}
 	ambientBlurCache.Unlock()
-	coverCacheVersion.Set(coverCacheVersion.Peek() + 1)
+	uistate.CoverArtVersion.Set(uistate.CoverArtVersion.Peek() + 1)
 }
 
 func decodeAmbientCover(data []byte) image.Image {
@@ -110,7 +110,7 @@ func ambientCoverBitmap(store *uistate.AppStore, song *model.Song) *ui.Bitmap {
 	if bitmap := cachedAmbientBitmap(key); bitmap != nil {
 		return bitmap
 	}
-	if data := coverBytesFromSong(store, song, model.CoverArtPreview); len(data) != 0 {
+	if data := uistate.CoverBytesFromSong(store, song, model.CoverArtPreview); len(data) != 0 {
 		return blurredAmbientBitmap(key, data)
 	}
 	if store == nil || store.Services == nil || store.Services.Library == nil || !markAmbientLoading(key) {
