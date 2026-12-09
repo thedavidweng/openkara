@@ -23,6 +23,7 @@ import (
 	"hash"
 	"io"
 	"log"
+	"maps"
 	"math"
 	"math/big"
 	"net"
@@ -65,36 +66,29 @@ func protocolErrorForCode(code string) (*ProtocolError, bool) {
 	return nil, false
 }
 
-func internalProtocolError() *ProtocolError {
-	return newProtocolError("internal", "Source request failed (internal). Retry, sign in, or update the source as appropriate.")
+var protocolMessages = map[string]string{
+	"internal":              "Source request failed (internal). Retry, sign in, or update the source as appropriate.",
+	"source_unavailable":    "Source stopped. Retry or update the source.",
+	"unsupported_operation": "This source operation is not supported.",
+	"busy":                  "Source is busy. Wait for another request to finish.",
+	"cancelled":             "Source request cancelled.",
+	"invalid_request":       "Source request is invalid.",
+	"incompatible_plugin":   "Source description does not match the verified package. Install a compatible source update.",
+	"source_disabled":       "Source is disabled.",
 }
 
+func protoErr(code string) *ProtocolError       { return newProtocolError(code, protocolMessages[code]) }
+func internalProtocolError() *ProtocolError     { return protoErr("internal") }
+func unsupportedOperationError() *ProtocolError { return protoErr("unsupported_operation") }
+func busyError() *ProtocolError                 { return protoErr("busy") }
+func cancelledError() *ProtocolError            { return protoErr("cancelled") }
+func invalidRequestError() *ProtocolError       { return protoErr("invalid_request") }
+func incompatiblePluginError() *ProtocolError   { return protoErr("incompatible_plugin") }
 func sourceUnavailableError() *ProtocolError {
-	return newProtocolError("source_unavailable", "Source stopped. Retry or update the source.")
+	return newProtocolError("source_unavailable", protocolMessages["source_unavailable"])
 }
-
 func stoppedAtLimitError() *ProtocolError {
 	return newProtocolError("source_unavailable", "Source stopped at its time or memory limit. Retry the operation.")
-}
-
-func unsupportedOperationError() *ProtocolError {
-	return newProtocolError("unsupported_operation", "This source operation is not supported.")
-}
-
-func busyError() *ProtocolError {
-	return newProtocolError("busy", "Source is busy. Wait for another request to finish.")
-}
-
-func cancelledError() *ProtocolError {
-	return newProtocolError("cancelled", "Source request cancelled.")
-}
-
-func invalidRequestError() *ProtocolError {
-	return newProtocolError("invalid_request", "Source request is invalid.")
-}
-
-func incompatiblePluginError() *ProtocolError {
-	return newProtocolError("incompatible_plugin", "Source description does not match the verified package. Install a compatible source update.")
 }
 
 const (
@@ -126,11 +120,9 @@ func newFetchError(code, message string) *fetchError {
 func invalidResourceFetchError() *fetchError {
 	return newFetchError("invalid_resource", "Source resource must use an approved public HTTPS origin and permitted headers.")
 }
-
 func networkFetchError() *fetchError {
 	return newFetchError("network", "Source request failed. Check the network, then retry.")
 }
-
 func cancelledFetchError() *fetchError {
 	return newFetchError("cancelled", "Source request cancelled.")
 }
@@ -459,16 +451,7 @@ func (p *pluginRuntime) performFetch(ctx context.Context, request pluginFetchReq
 		return pluginFetchResponse{}, invalidResourceFetchError()
 	}
 	u, err := url.Parse(request.URL)
-	if err != nil || validatePluginURL(u, p.host.loopback) != nil {
-		return pluginFetchResponse{}, invalidResourceFetchError()
-	}
-	if !originAllowed(request.URL, p.origins) {
-		return pluginFetchResponse{}, invalidResourceFetchError()
-	}
-	if err := validatePluginHeaders(request.Headers); err != nil {
-		return pluginFetchResponse{}, invalidResourceFetchError()
-	}
-	if len(bodyBytes) > maxRequestBodyBytes {
+	if err != nil || validatePluginURL(u, p.host.loopback) != nil || !originAllowed(request.URL, p.origins) || validatePluginHeaders(request.Headers) != nil || len(bodyBytes) > maxRequestBodyBytes {
 		return pluginFetchResponse{}, invalidResourceFetchError()
 	}
 	var body io.Reader
@@ -586,32 +569,7 @@ func jsRejectionError(rt *moejs.Runtime, err error) error {
 	return err
 }
 
-func setObjectProperty(rt *moejs.Runtime, object *engine.Object, key string, value moejs.Value) error {
-	return object.SetProp(rt.Realm(), rt.Realm().KeyFromGoString(key), value)
-}
-
-func setObjectGoValue(rt *moejs.Runtime, object *engine.Object, key string, value any) error {
-	converted, err := rt.FromGo(value)
-	if err != nil {
-		return err
-	}
-	return setObjectProperty(rt, object, key, converted)
-}
-
 func fetchResponseValue(rt *moejs.Runtime, response pluginFetchResponse, responseType string) (moejs.Value, error) {
-	object := rt.Realm().NewObject()
-	if err := setObjectGoValue(rt, object, "status", response.Status); err != nil {
-		return moejs.Undefined(), err
-	}
-	if err := setObjectGoValue(rt, object, "url", response.URL); err != nil {
-		return moejs.Undefined(), err
-	}
-	if err := setObjectGoValue(rt, object, "headers", response.Headers); err != nil {
-		return moejs.Undefined(), err
-	}
-	if err := setObjectGoValue(rt, object, "setCookies", response.SetCookies); err != nil {
-		return moejs.Undefined(), err
-	}
 	var body moejs.Value
 	var err error
 	switch responseType {
@@ -625,10 +583,7 @@ func fetchResponseValue(rt *moejs.Runtime, response pluginFetchResponse, respons
 	if err != nil {
 		return moejs.Undefined(), err
 	}
-	if err := setObjectProperty(rt, object, "body", body); err != nil {
-		return moejs.Undefined(), err
-	}
-	return engine.ObjectValue(object), nil
+	return rt.FromGo(map[string]any{"status": response.Status, "url": response.URL, "headers": response.Headers, "setCookies": response.SetCookies, "body": body})
 }
 
 func decodeFetchRequest(rt *moejs.Runtime, r *moejs.Realm, value moejs.Value) (pluginFetchRequest, []byte, error) {
@@ -847,9 +802,16 @@ func (r *sourceRedactor) record(sourceID, level, message string, fields any) {
 }
 
 func (p *pluginRuntime) installGlobals() error {
+	strictArg := func(r *moejs.Realm, args []moejs.Value, index int) (string, error) {
+		return strictString(r, moejs.Arg(args, index))
+	}
+	persist := func(next map[string]string) (moejs.Value, error) {
+		p.storage = next
+		return moejs.Undefined(), p.saveStorage()
+	}
 	storage := map[string]any{
-		"get": moejs.NativeFunc(func(r *moejs.Realm, this moejs.Value, args []moejs.Value) (moejs.Value, error) {
-			key, err := strictString(r, moejs.Arg(args, 0))
+		"get": native(func(r *moejs.Realm, args []moejs.Value) (moejs.Value, error) {
+			key, err := strictArg(r, args, 0)
 			if err != nil {
 				return moejs.Undefined(), err
 			}
@@ -858,42 +820,37 @@ func (p *pluginRuntime) installGlobals() error {
 			}
 			return moejs.Undefined(), nil
 		}),
-		"set": moejs.NativeFunc(func(r *moejs.Realm, this moejs.Value, args []moejs.Value) (moejs.Value, error) {
-			key, err := strictString(r, moejs.Arg(args, 0))
+		"set": native(func(r *moejs.Realm, args []moejs.Value) (moejs.Value, error) {
+			key, err := strictArg(r, args, 0)
 			if err != nil {
 				return moejs.Undefined(), err
 			}
-			value, err := strictString(r, moejs.Arg(args, 1))
+			value, err := strictArg(r, args, 1)
 			if err != nil {
 				return moejs.Undefined(), err
 			}
 			if len(key) == 0 || len(key) > 256 {
 				return moejs.Undefined(), errors.New("storage keys must be 1 to 256 bytes")
 			}
-			next := make(map[string]string, len(p.storage)+1)
-			for existingKey, existingValue := range p.storage {
-				next[existingKey] = existingValue
-			}
+			next := maps.Clone(p.storage)
 			next[key] = value
 			if storageSize(next) > 1024*1024 {
 				return moejs.Undefined(), errors.New("source storage is full")
 			}
-			p.storage = next
-			return moejs.Undefined(), p.saveStorage()
+			return persist(next)
 		}),
-		"remove": moejs.NativeFunc(func(r *moejs.Realm, this moejs.Value, args []moejs.Value) (moejs.Value, error) {
-			key, err := strictString(r, moejs.Arg(args, 0))
+		"remove": native(func(r *moejs.Realm, args []moejs.Value) (moejs.Value, error) {
+			key, err := strictArg(r, args, 0)
 			if err != nil {
 				return moejs.Undefined(), err
 			}
 			delete(p.storage, key)
-			return moejs.Undefined(), p.saveStorage()
+			return persist(p.storage)
 		}),
-		"clear": moejs.NativeFunc(func(r *moejs.Realm, this moejs.Value, args []moejs.Value) (moejs.Value, error) {
-			p.storage = map[string]string{}
-			return moejs.Undefined(), p.saveStorage()
+		"clear": native(func(r *moejs.Realm, args []moejs.Value) (moejs.Value, error) {
+			return persist(map[string]string{})
 		}),
-		"keys": moejs.NativeFunc(func(r *moejs.Realm, this moejs.Value, args []moejs.Value) (moejs.Value, error) {
+		"keys": native(func(r *moejs.Realm, args []moejs.Value) (moejs.Value, error) {
 			keys := make([]string, 0, len(p.storage))
 			for key := range p.storage {
 				keys = append(keys, key)
@@ -991,13 +948,9 @@ func (p *pluginRuntime) installProtocolTimers() error {
 			}
 		}
 		id := uint32(0)
-		for i := 0; i < maxProtocolTimers; i++ {
-			p.nextTimer++
-			if p.nextTimer == 0 {
-				p.nextTimer = 1
-			}
-			if _, exists := p.timers[p.nextTimer]; !exists {
-				id = p.nextTimer
+		for candidate := uint32(1); candidate <= maxProtocolTimers; candidate++ {
+			if _, exists := p.timers[candidate]; !exists {
+				id = candidate
 				break
 			}
 		}
@@ -1037,13 +990,11 @@ func (p *pluginRuntime) installProtocolTimers() error {
 		return moejs.Undefined(), err
 	}))
 	globalObject := p.rt.Realm().Global
-	for name, value := range map[string]moejs.Value{"setTimeout": setTimeout, "clearTimeout": clearTimeout} {
-		if err := globalObject.SetProp(p.rt.Realm(), p.rt.Realm().KeyFromGoString(name), value); err != nil {
-			return err
-		}
+	setGlobal := func(name string, value moejs.Value) error {
+		return globalObject.SetProp(p.rt.Realm(), p.rt.Realm().KeyFromGoString(name), value)
 	}
-	for _, name := range []string{"setInterval", "clearInterval", "setImmediate", "clearImmediate"} {
-		if err := globalObject.SetProp(p.rt.Realm(), p.rt.Realm().KeyFromGoString(name), moejs.Undefined()); err != nil {
+	for name, value := range map[string]moejs.Value{"setTimeout": setTimeout, "clearTimeout": clearTimeout, "setInterval": moejs.Undefined(), "clearInterval": moejs.Undefined(), "setImmediate": moejs.Undefined(), "clearImmediate": moejs.Undefined()} {
+		if err := setGlobal(name, value); err != nil {
 			return err
 		}
 	}
@@ -1106,17 +1057,9 @@ func (p *pluginRuntime) saveStorage() error {
 }
 
 func digestHash(name string) (func() hash.Hash, error) {
-	switch strings.ToLower(strings.ReplaceAll(name, "-", "")) {
-	case "md5":
-		return md5.New, nil
-	case "sha1":
-		return sha1.New, nil
-	case "sha256":
-		return sha256.New, nil
-	case "sha384":
-		return sha512.New384, nil
-	case "sha512":
-		return sha512.New, nil
+	factories := map[string]func() hash.Hash{"md5": md5.New, "sha1": sha1.New, "sha256": sha256.New, "sha384": sha512.New384, "sha512": sha512.New}
+	if factory, ok := factories[strings.ToLower(strings.ReplaceAll(name, "-", ""))]; ok {
+		return factory, nil
 	}
 	return nil, errors.New("unsupported digest algorithm")
 }
@@ -1158,20 +1101,56 @@ func bytesArg(r *moejs.Realm, args []moejs.Value, index int) ([]byte, error) {
 	return bytesValue(r, moejs.Arg(args, index))
 }
 
-func optionalBytesProperty(p *pluginRuntime, object moejs.Value, name string) ([]byte, bool, error) {
-	value, err := p.rt.Get(object, name)
-	if err != nil {
-		return nil, false, err
+func native(fn func(*moejs.Realm, []moejs.Value) (moejs.Value, error)) moejs.NativeFunc {
+	return func(r *moejs.Realm, _ moejs.Value, args []moejs.Value) (value moejs.Value, err error) {
+		defer func() {
+			if recovered := recover(); recovered != nil {
+				if recoveredErr, ok := recovered.(error); ok {
+					value, err = moejs.Undefined(), recoveredErr
+				} else {
+					panic(recovered)
+				}
+			}
+		}()
+		return fn(r, args)
 	}
-	if value.IsUndefined() || value.IsNull() {
-		return nil, false, nil
+}
+
+func must[T any](value T, err error) T {
+	if err != nil {
+		panic(err)
+	}
+	return value
+}
+
+func check(err error) {
+	if err != nil {
+		panic(err)
+	}
+}
+
+func must2[A, B any](a A, b B, err error) (A, B) {
+	if err != nil {
+		panic(err)
+	}
+	return a, b
+}
+
+func (p *pluginRuntime) property(object moejs.Value, name string) (moejs.Value, error) {
+	return p.rt.Get(object, name)
+}
+
+func optionalBytesProperty(p *pluginRuntime, object moejs.Value, name string) ([]byte, bool, error) {
+	value, err := p.property(object, name)
+	if err != nil || value.IsUndefined() || value.IsNull() {
+		return nil, false, err
 	}
 	data, err := bytesValue(p.rt.Realm(), value)
 	return data, true, err
 }
 
 func stringProperty(p *pluginRuntime, object moejs.Value, name string) (string, error) {
-	value, err := p.rt.Get(object, name)
+	value, err := p.property(object, name)
 	if err != nil {
 		return "", err
 	}
@@ -1183,113 +1162,103 @@ func stringProperty(p *pluginRuntime, object moejs.Value, name string) (string, 
 }
 
 func boolProperty(p *pluginRuntime, object moejs.Value, name string, fallback bool) (bool, error) {
-	value, err := p.rt.Get(object, name)
-	if err != nil {
-		return false, err
-	}
-	if value.IsUndefined() || value.IsNull() {
-		return fallback, nil
+	value, err := p.property(object, name)
+	if err != nil || value.IsUndefined() || value.IsNull() {
+		return fallback, err
 	}
 	var out bool
-	if err := p.rt.Unmarshal(value, &out); err != nil {
-		return false, err
+	err = p.rt.Unmarshal(value, &out)
+	return out, err
+}
+
+func digestArgs(r *moejs.Realm, args []moejs.Value, hmacInput bool) (func() hash.Hash, [][]byte, error) {
+	algorithm, err := scalarString(r, args, 0)
+	if err != nil {
+		return nil, nil, err
 	}
-	return out, nil
+	factory, err := digestHash(algorithm)
+	if err != nil {
+		return nil, nil, err
+	}
+	count := 2
+	if hmacInput {
+		count = 3
+	}
+	data := make([][]byte, count-1)
+	for i := range data {
+		if data[i], err = bytesArg(r, args, i+1); err != nil {
+			return nil, nil, err
+		}
+	}
+	return factory, data, nil
+}
+
+func bytesResult(fn func([]byte) ([]byte, error)) moejs.NativeFunc {
+	return native(func(r *moejs.Realm, args []moejs.Value) (moejs.Value, error) {
+		return byteArrayValue(r, must(fn(must(bytesArg(r, args, 0)))))
+	})
+}
+
+func textResult(fn func([]byte) string) moejs.NativeFunc {
+	return native(func(r *moejs.Realm, args []moejs.Value) (moejs.Value, error) {
+		return moejs.String(fn(must(bytesArg(r, args, 0)))), nil
+	})
+}
+
+func decodeTextResult(fn func(string) ([]byte, error), typeMessage string) moejs.NativeFunc {
+	return native(func(r *moejs.Realm, args []moejs.Value) (moejs.Value, error) {
+		data, err := fn(must(scalarString(r, args, 0)))
+		if err != nil {
+			panic(r.TypeError("%s", typeMessage))
+		}
+		return byteArrayValue(r, data)
+	})
 }
 
 func (p *pluginRuntime) cryptoAPI() map[string]any {
-	return map[string]any{
-		"digest": moejs.NativeFunc(func(r *moejs.Realm, this moejs.Value, args []moejs.Value) (moejs.Value, error) {
-			algorithm, err := scalarString(r, args, 0)
+	digest := func(hmacInput bool) moejs.NativeFunc {
+		return native(func(r *moejs.Realm, args []moejs.Value) (moejs.Value, error) {
+			factory, data, err := digestArgs(r, args, hmacInput)
 			if err != nil {
-				return moejs.Undefined(), err
+				if hmacInput {
+					panic(r.TypeError("unsupported HMAC algorithm"))
+				}
+				panic(err)
 			}
-			data, err := bytesArg(r, args, 1)
-			if err != nil {
-				return moejs.Undefined(), err
-			}
-			factory, err := digestHash(algorithm)
-			if err != nil {
-				return moejs.Undefined(), err
+			if hmacInput {
+				h := hmac.New(factory, data[0])
+				h.Write(data[1])
+				return byteArrayValue(r, h.Sum(nil))
 			}
 			h := factory()
-			h.Write(data)
+			h.Write(data[0])
 			return byteArrayValue(r, h.Sum(nil))
-		}),
-		"hmac": moejs.NativeFunc(func(r *moejs.Realm, this moejs.Value, args []moejs.Value) (moejs.Value, error) {
-			algorithm, err := scalarString(r, args, 0)
-			if err != nil {
-				return moejs.Undefined(), err
-			}
-			key, err := bytesArg(r, args, 1)
-			if err != nil {
-				return moejs.Undefined(), err
-			}
-			data, err := bytesArg(r, args, 2)
-			if err != nil {
-				return moejs.Undefined(), err
-			}
-			factory, err := digestHash(algorithm)
-			if err != nil {
-				return moejs.Undefined(), r.TypeError("unsupported HMAC algorithm")
-			}
-			h := hmac.New(factory, key)
-			h.Write(data)
-			return byteArrayValue(r, h.Sum(nil))
-		}),
-		"aesEncrypt": moejs.NativeFunc(func(r *moejs.Realm, this moejs.Value, args []moejs.Value) (moejs.Value, error) {
-			return p.aesCrypto(r, args, true)
-		}),
-		"aesDecrypt": moejs.NativeFunc(func(r *moejs.Realm, this moejs.Value, args []moejs.Value) (moejs.Value, error) {
-			return p.aesCrypto(r, args, false)
-		}),
-		"rsaPublic": moejs.NativeFunc(func(r *moejs.Realm, this moejs.Value, args []moejs.Value) (moejs.Value, error) {
-			keyObject := moejs.Arg(args, 0)
-			data, err := bytesArg(r, args, 1)
-			if err != nil {
-				return moejs.Undefined(), err
-			}
+		})
+	}
+	return map[string]any{
+		"digest": digest(false), "hmac": digest(true),
+		"aesEncrypt": native(func(r *moejs.Realm, args []moejs.Value) (moejs.Value, error) { return p.aesCrypto(r, args, true) }),
+		"aesDecrypt": native(func(r *moejs.Realm, args []moejs.Value) (moejs.Value, error) { return p.aesCrypto(r, args, false) }),
+		"rsaPublic": native(func(r *moejs.Realm, args []moejs.Value) (moejs.Value, error) {
+			keyObject, data := moejs.Arg(args, 0), must(bytesArg(r, args, 1))
 			var modulus, exponent []byte
-			pemValue, err := p.rt.Get(keyObject, "pem")
-			if err != nil {
-				return moejs.Undefined(), err
-			}
-			if !pemValue.IsUndefined() && !pemValue.IsNull() {
-				pemText, err := scalarString(r, []moejs.Value{pemValue}, 0)
-				if err != nil {
-					return moejs.Undefined(), err
-				}
-				modulus, exponent, err = rsaPartsFromPEM(pemText)
-				if err != nil {
-					return moejs.Undefined(), err
-				}
+			if pemValue := must(p.rt.Get(keyObject, "pem")); !pemValue.IsUndefined() && !pemValue.IsNull() {
+				modulus, exponent = must2(rsaPartsFromPEM(must(scalarString(r, []moejs.Value{pemValue}, 0))))
 			} else {
-				modulus, _, err = optionalBytesProperty(p, keyObject, "modulus")
-				if err == nil {
-					exponent, _, err = optionalBytesProperty(p, keyObject, "exponent")
-				}
-				if err != nil {
-					return moejs.Undefined(), err
-				}
+				modulus, _ = must2(optionalBytesProperty(p, keyObject, "modulus"))
+				exponent, _ = must2(optionalBytesProperty(p, keyObject, "exponent"))
 			}
-			out, err := rsaPublic(modulus, exponent, data)
-			if err != nil {
-				return moejs.Undefined(), err
-			}
-			return byteArrayValue(r, out)
+			return byteArrayValue(r, must(rsaPublic(modulus, exponent, data)))
 		}),
-		"randomBytes": moejs.NativeFunc(func(r *moejs.Realm, this moejs.Value, args []moejs.Value) (moejs.Value, error) {
+		"randomBytes": native(func(r *moejs.Realm, args []moejs.Value) (moejs.Value, error) {
 			var count float64
-			if err := p.rt.Unmarshal(moejs.Arg(args, 0), &count); err != nil {
-				return moejs.Undefined(), err
-			}
+			check(p.rt.Unmarshal(moejs.Arg(args, 0), &count))
 			if count < 0 || count > 64<<10 {
-				return moejs.Undefined(), r.TypeError("random byte request is too large")
+				panic(r.TypeError("random byte request is too large"))
 			}
 			data := make([]byte, int(count))
-			if _, err := rand.Read(data); err != nil {
-				return moejs.Undefined(), err
-			}
+			_, err := rand.Read(data)
+			check(err)
 			return byteArrayValue(r, data)
 		}),
 	}
@@ -1297,35 +1266,17 @@ func (p *pluginRuntime) cryptoAPI() map[string]any {
 
 func (p *pluginRuntime) encodingAPI() map[string]any {
 	return map[string]any{
-		"hexEncode": moejs.NativeFunc(func(r *moejs.Realm, this moejs.Value, args []moejs.Value) (moejs.Value, error) {
-			data, err := bytesArg(r, args, 0)
-			if err != nil {
-				return moejs.Undefined(), err
-			}
-			return moejs.String(hex.EncodeToString(data)), nil
-		}),
-		"hexDecode": moejs.NativeFunc(func(r *moejs.Realm, this moejs.Value, args []moejs.Value) (moejs.Value, error) {
-			text, err := scalarString(r, args, 0)
-			if err != nil {
-				return moejs.Undefined(), err
-			}
-			data, err := hex.DecodeString(text)
-			if err != nil {
-				return moejs.Undefined(), r.TypeError("hex text is invalid")
-			}
-			return byteArrayValue(r, data)
-		}),
-		"base64Encode": moejs.NativeFunc(func(r *moejs.Realm, this moejs.Value, args []moejs.Value) (moejs.Value, error) {
+		"hexEncode": textResult(hex.EncodeToString),
+		"hexDecode": decodeTextResult(hex.DecodeString, "hex text is invalid"),
+		"base64Encode": native(func(r *moejs.Realm, args []moejs.Value) (moejs.Value, error) {
 			data, err := bytesArg(r, args, 0)
 			if err != nil {
 				return moejs.Undefined(), err
 			}
 			urlSafe, padding := false, true
 			if len(args) > 1 && !moejs.Arg(args, 1).IsUndefined() && !moejs.Arg(args, 1).IsNull() {
-				options := moejs.Arg(args, 1)
-				urlSafe, err = boolProperty(p, options, "urlSafe", false)
-				if err == nil {
-					padding, err = boolProperty(p, options, "padding", true)
+				if urlSafe, err = boolProperty(p, moejs.Arg(args, 1), "urlSafe", false); err == nil {
+					padding, err = boolProperty(p, moejs.Arg(args, 1), "padding", true)
 				}
 				if err != nil {
 					return moejs.Undefined(), err
@@ -1340,25 +1291,15 @@ func (p *pluginRuntime) encodingAPI() map[string]any {
 			}
 			return moejs.String(encoding.EncodeToString(data)), nil
 		}),
-		"base64Decode": moejs.NativeFunc(func(r *moejs.Realm, this moejs.Value, args []moejs.Value) (moejs.Value, error) {
-			text, err := scalarString(r, args, 0)
-			if err != nil {
-				return moejs.Undefined(), err
-			}
-			data, err := decodeBase64Flexible(text)
-			if err != nil {
-				return moejs.Undefined(), r.TypeError("base64 text is invalid")
-			}
-			return byteArrayValue(r, data)
-		}),
-		"utf8Encode": moejs.NativeFunc(func(r *moejs.Realm, this moejs.Value, args []moejs.Value) (moejs.Value, error) {
+		"base64Decode": decodeTextResult(decodeBase64Flexible, "base64 text is invalid"),
+		"utf8Encode": native(func(r *moejs.Realm, args []moejs.Value) (moejs.Value, error) {
 			text, err := scalarString(r, args, 0)
 			if err != nil {
 				return moejs.Undefined(), err
 			}
 			return byteArrayValue(r, []byte(text))
 		}),
-		"utf8Decode": moejs.NativeFunc(func(r *moejs.Realm, this moejs.Value, args []moejs.Value) (moejs.Value, error) {
+		"utf8Decode": native(func(r *moejs.Realm, args []moejs.Value) (moejs.Value, error) {
 			data, err := bytesArg(r, args, 0)
 			if err != nil {
 				return moejs.Undefined(), err
@@ -1375,19 +1316,17 @@ func decodeBase64Flexible(text string) ([]byte, error) {
 	}
 	var last error
 	for _, encoding := range encodings {
-		data, err := encoding.DecodeString(text)
-		if err == nil {
+		if data, err := encoding.DecodeString(text); err == nil {
 			return data, nil
+		} else {
+			last = err
 		}
-		last = err
 	}
 	return nil, errors.New("base64 text is invalid: " + last.Error())
 }
 
 func rsaPublic(modulus, exponent, data []byte) ([]byte, error) {
-	n := new(big.Int).SetBytes(modulus)
-	e := new(big.Int).SetBytes(exponent)
-	m := new(big.Int).SetBytes(data)
+	n, e, m := new(big.Int).SetBytes(modulus), new(big.Int).SetBytes(exponent), new(big.Int).SetBytes(data)
 	bits := uint(n.BitLen())
 	if bits < 512 || bits > 8192 || e.Cmp(big.NewInt(3)) < 0 {
 		return nil, errors.New("RSA key is unsupported")
@@ -1396,8 +1335,7 @@ func rsaPublic(modulus, exponent, data []byte) ([]byte, error) {
 		return nil, errors.New("RSA input must be smaller than the modulus")
 	}
 	out := new(big.Int).Exp(m, e, n).Bytes()
-	length := int((bits + 7) / 8)
-	if len(out) < length {
+	if length := int((bits + 7) / 8); len(out) < length {
 		padded := make([]byte, length)
 		copy(padded[length-len(out):], out)
 		out = padded
@@ -1417,151 +1355,103 @@ func rsaPartsFromPEM(text string) ([]byte, []byte, error) {
 	} else {
 		key, err = x509.ParsePKIXPublicKey(block.Bytes)
 	}
-	if err != nil {
-		return nil, nil, errors.New("RSA public key PEM is invalid")
-	}
 	rsaKey, ok := key.(*rsa.PublicKey)
-	if !ok {
+	if err != nil || !ok {
 		return nil, nil, errors.New("RSA public key PEM is invalid")
 	}
-	exponent := big.NewInt(int64(rsaKey.E)).Bytes()
-	return rsaKey.N.Bytes(), exponent, nil
+	return rsaKey.N.Bytes(), big.NewInt(int64(rsaKey.E)).Bytes(), nil
 }
 
 func pkcs7Pad(data []byte, size int) []byte {
 	padding := size - len(data)%size
-	for i := 0; i < padding; i++ {
-		data = append(data, byte(padding))
-	}
-	return data
+	return append(data, bytes.Repeat([]byte{byte(padding)}, padding)...)
 }
 
 func pkcs7Unpad(data []byte) ([]byte, error) {
+	invalid := errors.New("AES input or padding is invalid")
 	if len(data) == 0 {
-		return nil, errors.New("AES input or padding is invalid")
+		return nil, invalid
 	}
 	padding := int(data[len(data)-1])
 	if padding == 0 || padding > len(data) {
-		return nil, errors.New("AES input or padding is invalid")
+		return nil, invalid
 	}
 	for _, b := range data[len(data)-padding:] {
 		if int(b) != padding {
-			return nil, errors.New("AES input or padding is invalid")
+			return nil, invalid
 		}
 	}
 	return data[:len(data)-padding], nil
 }
 
+func aesInput(input []byte, block cipher.Block, padding bool, stream bool) ([]byte, error) {
+	if padding && !stream {
+		input = pkcs7Pad(input, block.BlockSize())
+	}
+	if len(input)%block.BlockSize() != 0 && !stream {
+		return nil, errors.New("AES input without padding must be a multiple of 16 bytes")
+	}
+	return input, nil
+}
+
 func (p *pluginRuntime) aesCrypto(r *moejs.Realm, args []moejs.Value, encrypt bool) (moejs.Value, error) {
 	options := moejs.Arg(args, 0)
-	mode, err := stringProperty(p, options, "mode")
-	if err != nil {
-		return moejs.Undefined(), err
-	}
-	key, _, err := optionalBytesProperty(p, options, "key")
-	if err != nil {
-		return moejs.Undefined(), err
-	}
-	iv, hasIV, err := optionalBytesProperty(p, options, "iv")
-	if err != nil {
-		return moejs.Undefined(), err
-	}
-	aad, _, err := optionalBytesProperty(p, options, "aad")
-	if err != nil {
-		return moejs.Undefined(), err
-	}
+	mode := strings.ToLower(must(stringProperty(p, options, "mode")))
+	key, _ := must2(optionalBytesProperty(p, options, "key"))
+	iv, hasIV := must2(optionalBytesProperty(p, options, "iv"))
+	aad, _ := must2(optionalBytesProperty(p, options, "aad"))
 	padding := true
-	paddingValue, err := p.rt.Get(options, "padding")
-	if err != nil {
-		return moejs.Undefined(), err
-	}
-	if !paddingValue.IsUndefined() && !paddingValue.IsNull() {
-		text, err := scalarString(r, []moejs.Value{paddingValue}, 0)
-		if err != nil {
-			return moejs.Undefined(), err
+	if value := must(p.rt.Get(options, "padding")); !value.IsUndefined() && !value.IsNull() {
+		text := must(scalarString(r, []moejs.Value{value}, 0))
+		if text != "pkcs7" && text != "none" {
+			panic(r.TypeError("padding must be pkcs7 or none"))
 		}
-		switch text {
-		case "pkcs7":
-			padding = true
-		case "none":
-			padding = false
-		default:
-			return moejs.Undefined(), r.TypeError("padding must be pkcs7 or none")
-		}
+		padding = text == "pkcs7"
 	}
-	input, err := bytesArg(r, args, 1)
-	if err != nil {
-		return moejs.Undefined(), err
-	}
+	input := must(bytesArg(r, args, 1))
 	if len(key) != 16 && len(key) != 24 && len(key) != 32 {
-		return moejs.Undefined(), r.TypeError("AES key must be 16, 24 or 32 bytes")
+		panic(r.TypeError("AES key must be 16, 24 or 32 bytes"))
 	}
-	block, err := aes.NewCipher(key)
-	if err != nil {
-		return moejs.Undefined(), err
+	block := must(aes.NewCipher(key))
+	stream := mode == "ctr" || mode == "gcm"
+	if encrypt {
+		input = must(aesInput(input, block, padding, stream))
+	} else if len(input)%block.BlockSize() != 0 && !stream {
+		panic(errors.New("AES input or padding is invalid"))
 	}
-	if !padding && len(input)%block.BlockSize() != 0 && mode != "ctr" && mode != "gcm" {
-		return moejs.Undefined(), errors.New("AES input without padding must be a multiple of 16 bytes")
+	requireIV := func(size int) {
+		if !hasIV || len(iv) != size {
+			panic(r.TypeError("AES IV has the wrong length for this mode"))
+		}
 	}
 	var output []byte
-	switch strings.ToLower(mode) {
+	switch mode {
 	case "cbc":
-		if !hasIV || len(iv) != block.BlockSize() {
-			return moejs.Undefined(), r.TypeError("AES IV has the wrong length for this mode")
-		}
+		requireIV(block.BlockSize())
+		output = make([]byte, len(input))
 		if encrypt {
-			if padding {
-				input = pkcs7Pad(input, block.BlockSize())
-			}
-			output = make([]byte, len(input))
 			cipher.NewCBCEncrypter(block, iv).CryptBlocks(output, input)
 		} else {
-			if len(input)%block.BlockSize() != 0 {
-				return moejs.Undefined(), errors.New("AES input or padding is invalid")
-			}
-			output = make([]byte, len(input))
 			cipher.NewCBCDecrypter(block, iv).CryptBlocks(output, input)
-			if padding {
-				output, err = pkcs7Unpad(output)
-				if err != nil {
-					return moejs.Undefined(), err
-				}
-			}
 		}
 	case "ctr":
-		if !hasIV || len(iv) != block.BlockSize() {
-			return moejs.Undefined(), r.TypeError("AES IV has the wrong length for this mode")
-		}
+		requireIV(block.BlockSize())
 		output = make([]byte, len(input))
 		cipher.NewCTR(block, iv).XORKeyStream(output, input)
 	case "gcm":
 		if len(key) != 16 && len(key) != 32 {
-			return moejs.Undefined(), errors.New("AES-GCM key must be 16 or 32 bytes")
+			panic(errors.New("AES-GCM key must be 16 or 32 bytes"))
 		}
-		gcm, err := cipher.NewGCM(block)
-		if err != nil {
-			return moejs.Undefined(), err
-		}
-		if !hasIV || len(iv) != gcm.NonceSize() {
-			return moejs.Undefined(), r.TypeError("AES IV has the wrong length for this mode")
-		}
+		gcm := must(cipher.NewGCM(block))
+		requireIV(gcm.NonceSize())
 		if encrypt {
 			output = gcm.Seal(nil, iv, input, aad)
 		} else {
-			output, err = gcm.Open(nil, iv, input, aad)
-			if err != nil {
-				return moejs.Undefined(), errors.New("AES-GCM authentication failed")
-			}
+			output = must(gcm.Open(nil, iv, input, aad))
 		}
 	case "ecb":
 		if hasIV {
-			return moejs.Undefined(), errors.New("AES-ECB takes no IV")
-		}
-		if encrypt && padding {
-			input = pkcs7Pad(input, block.BlockSize())
-		}
-		if len(input)%block.BlockSize() != 0 {
-			return moejs.Undefined(), errors.New("AES input without padding must be a multiple of 16 bytes")
+			panic(errors.New("AES-ECB takes no IV"))
 		}
 		output = make([]byte, len(input))
 		for offset := 0; offset < len(input); offset += block.BlockSize() {
@@ -1571,14 +1461,11 @@ func (p *pluginRuntime) aesCrypto(r *moejs.Realm, args []moejs.Value, encrypt bo
 				block.Decrypt(output[offset:offset+block.BlockSize()], input[offset:offset+block.BlockSize()])
 			}
 		}
-		if !encrypt && padding {
-			output, err = pkcs7Unpad(output)
-			if err != nil {
-				return moejs.Undefined(), err
-			}
-		}
 	default:
-		return moejs.Undefined(), r.TypeError("unsupported AES mode")
+		panic(r.TypeError("unsupported AES mode"))
+	}
+	if !encrypt && padding && (mode == "cbc" || mode == "ecb") {
+		output = must(pkcs7Unpad(output))
 	}
 	return byteArrayValue(r, output)
 }

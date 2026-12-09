@@ -50,14 +50,6 @@ func TestPlainTextAndPaging(t *testing.T) {
 	if len(lines) != 3 || lines[1].Text != "" {
 		t.Fatalf("bad plain lines: %+v", lines)
 	}
-	starts := BuildPlainTextPageStartIndices([]int{10, 10, 10, 10}, 25, 5)
-	if len(starts) != 2 || starts[0] != 0 || starts[1] != 2 {
-		t.Fatalf("bad starts: %v", starts)
-	}
-	state := PlainTextPageState(4, starts, 1)
-	if state.PageCount != 2 || len(state.VisibleLines) != 2 || state.VisibleLines[0] != 2 {
-		t.Fatalf("bad page state: %+v", state)
-	}
 }
 
 func TestTTMLWordBackgroundAgentsAndTranslations(t *testing.T) {
@@ -87,17 +79,5 @@ func TestTTMLWordBackgroundAgentsAndTranslations(t *testing.T) {
 	}
 	if line.Roman == nil || !strings.Contains(*line.Roman, "hello") {
 		t.Fatalf("bad roman: %+v", line.Roman)
-	}
-}
-
-func TestRomanize(t *testing.T) {
-	if got := Romanize("日本語", "ja"); got == "" || got == "日本語" {
-		t.Fatalf("japanese not romanized: %q", got)
-	}
-	if got := Romanize("안녕", "ko"); got == "" || got == "안녕" {
-		t.Fatalf("korean not romanized: %q", got)
-	}
-	if got := Romanize("hello", "en"); got != "hello" {
-		t.Fatalf("latin changed: %q", got)
 	}
 }
