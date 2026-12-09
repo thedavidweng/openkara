@@ -30,9 +30,10 @@ type App struct {
 	SignIn  *windows.SignInManager
 	Window  *mygo.Window
 
-	ctx       context.Context
-	cancel    context.CancelFunc
-	closeOnce sync.Once
+	ctx            context.Context
+	cancel         context.CancelFunc
+	closeOnce      sync.Once
+	backgroundOnce sync.Once
 
 	unbindDrop       func()
 	stopDisplayWatch func()
@@ -44,7 +45,6 @@ func NewApp(runtime *Runtime, postMain func(func())) *App {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	store := uistate.NewAppStore(runtime.Services, postMain, mygo.Theme.IsDark)
-	store.HydrateStartup()
 	app := &App{
 		Runtime: runtime,
 		Store:   store,
@@ -54,9 +54,19 @@ func NewApp(runtime *Runtime, postMain func(func())) *App {
 		cancel:  cancel,
 	}
 	store.SubscribeEvents(ctx)
-	store.RefreshLibrary()
-	store.RefreshStreaming()
 	return app
+}
+
+func (a *App) StartBackground() {
+	a.backgroundOnce.Do(func() {
+		TraceStartup("background startup start")
+		if a.Runtime != nil {
+			a.Runtime.StartDeferredServices()
+		}
+		a.Store.RefreshLibrary()
+		a.Store.RefreshStreaming()
+		TraceStartup("background startup scheduled")
+	})
 }
 
 // AttachWindow connects the composition to the real native window. It is kept
@@ -70,18 +80,30 @@ func (a *App) AttachWindow(win *mygo.Window) {
 	if a.Monitor != nil {
 		a.Monitor.SetMainWindow(win)
 	}
+	TraceStartup("attach monitor configured")
 	menu := shell.BuildAppMenu(a.Store, win)
+	TraceStartup("app menu built")
 	if runtime.GOOS == "darwin" {
 		mygo.App.SetMenu(menu)
 	} else {
 		win.SetMenu(menu)
 	}
+	TraceStartup("app menu installed")
 	a.unbindDrop = shell.BindFileDrop(win, a.Store)
+	TraceStartup("file drop bound")
 	a.stopDisplayWatch = a.Monitor.StartDisplayWatch()
+	TraceStartup("display watch started")
 	a.Store.RefreshMonitors()
-	if err := windows.AttachYoutubeWindow(a.Store, win); err != nil {
-		a.Store.ReportError("Attach YouTube player", err)
-	}
+	TraceStartup("monitor refresh scheduled")
+	win.OnShow(func() {
+		a.StartBackground()
+		TraceStartup("youtube window attach start")
+		if err := windows.AttachYoutubeWindow(a.Store, win); err != nil {
+			a.Store.ReportError("Attach YouTube player", err)
+		}
+		TraceStartup("youtube window attach done")
+	})
+	TraceStartup("youtube window attach deferred")
 }
 
 // RootView composes the application shell, center workspace, playback chrome,

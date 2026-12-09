@@ -350,20 +350,17 @@ func lyricsStage(store *uistate.AppStore, theme uikit.Theme) {
 			return key
 		}, func(key stageAmbienceKey) {
 			song := store.CurrentSong.Peek()
-			bitmap := coverBitmap(store, song, model.CoverArtPreview)
+			bitmap := ambientCoverBitmap(store, song)
 			if !key.enabled || !key.playing || key.cdg || bitmap == nil {
 				return
 			}
-			opacity := float32(0.55)
-			scrim := style.RGBA(255, 255, 255, 0.5)
+			scrim := style.RGBA(248, 248, 250, 0.72)
 			if theme.Name == "openkara-dark" {
-				opacity = 0.4
-				scrim = style.RGBA(0, 0, 0, 0.5)
+				scrim = style.RGBA(18, 18, 20, 0.62)
 			}
 			ui.Image(bitmap).Fit(ui.Cover).Style(
 				style.Position(style.Absolute), style.Left(0), style.Top(0), style.Right(0), style.Bottom(0),
-				style.Width(style.Fill), style.Height(style.Fill), style.Scale(1.1872), style.Origin(0.5, 0.5),
-				style.Blur(40), style.Opacity(opacity),
+				style.Width(style.Fill), style.Height(style.Fill), style.Scale(1.25), style.Origin(0.5, 0.5),
 			)
 			ui.Box().Style(
 				style.Position(style.Absolute), style.Left(0), style.Top(0), style.Right(0), style.Bottom(0),

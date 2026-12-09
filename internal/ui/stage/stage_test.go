@@ -2,6 +2,7 @@ package stage
 
 import (
 	"context"
+	"strconv"
 	"sync"
 	"testing"
 	"time"
@@ -400,7 +401,7 @@ func TestLyricsStageEmptyStatesHideToolbar(t *testing.T) {
 	songID := "song-no-lyrics"
 	setPlaying(store, songID, 0, 10000)
 	tt.Frame()
-	if !tt.HasExactText("No lyrics available for this track") || !tt.HasExactText("Add lyrics") {
+	if !tt.HasExactText("No lyrics available for this track") || !tt.HasExactText("Add Lyrics") {
 		t.Fatal("no-lyrics state missing exact message or add action")
 	}
 	if _, found := tt.Find("Toggle romanization"); found {
@@ -422,6 +423,112 @@ func TestPlaybackBarHasNoStopButton(t *testing.T) {
 	if _, found := tt.Find("Queue"); !found {
 		t.Fatal("playback bar missing queue control")
 	}
+}
+
+func TestPlaybackBarFixedWidthArithmetic(t *testing.T) {
+	if got := playbackTransportWidth(); got != 118 {
+		t.Fatalf("transport width=%v, want 33+8+36+8+33=118", got)
+	}
+	if got := playbackCenterMinWidth(); got != 238 {
+		t.Fatalf("center minimum=%v, want transport 118+gap 10+seek 110=238", got)
+	}
+	if got := playbackSoundControlsWidth(); got != 450 {
+		t.Fatalf("sound controls width=%v, want queue/key 88+stems 236+master 114+gaps 12=450", got)
+	}
+	if got := playbackBarFixedMinWidth(); got != 892 {
+		t.Fatalf("fixed playback bar minimum=%v, want padding 32+left 152+zone gaps 20+center 238+right 450=892", got)
+	}
+	if got := playbackBarFixedMinWidth(); got > 960 {
+		t.Fatalf("fixed playback bar minimum overflows 960px: %v", got)
+	}
+}
+
+func TestPlaybackBarLayoutDoesNotOverlapAtCompactWidths(t *testing.T) {
+	for _, width := range []float32{960, 1020} {
+		t.Run(formatWidthForTest(width), func(t *testing.T) {
+			store, _, _ := newAudioStore()
+			songID := "song-layout"
+			setPlaying(store, songID, 0, 46000)
+			snapshot := store.Playback.Peek()
+			snapshot.HasStems = true
+			snapshot.PitchSemitones = 2
+			snapshot.TempoRate = 1.05
+			mode := model.StemModeFour
+			snapshot.StemMode = &mode
+			store.Playback.Set(snapshot)
+			store.PitchSemitones.Set(2)
+			store.TempoRatio.Set(1.05)
+			tt := ui.NewTester(func() { PlaybackBar(store) }, width, 120)
+			tt.Frame()
+			tt.Frame()
+			seek, ok := tt.Find("Seek waveform")
+			if !ok {
+				t.Fatal("seek waveform missing")
+			}
+			duration, ok := tt.Find("0:46")
+			if !ok {
+				t.Fatal("duration label missing")
+			}
+			queue, ok := tt.Find("Queue")
+			if !ok {
+				t.Fatal("queue control missing")
+			}
+			key, ok := tt.Find("Key and tempo")
+			if !ok {
+				t.Fatal("key/tempo control missing")
+			}
+			vocals, ok := tt.Find("Vocals")
+			if !ok {
+				t.Fatal("vocals slider missing")
+			}
+			accompaniment, ok := tt.Find("Accompaniment")
+			if !ok {
+				t.Fatal("accompaniment slider missing")
+			}
+			expand, ok := tt.Find("Expand stems")
+			if !ok {
+				t.Fatal("four-stem expand control missing")
+			}
+			volume, ok := tt.Find("Master volume")
+			if !ok {
+				t.Fatal("master volume slider missing")
+			}
+
+			if seek.X+seek.W > duration.X {
+				t.Fatalf("seek waveform overlaps duration: seek=%+v duration=%+v", seek, duration)
+			}
+			if duration.X+duration.W > queue.X {
+				t.Fatalf("duration overlaps right controls: duration=%+v queue=%+v", duration, queue)
+			}
+			ordered := []struct {
+				name string
+				rect ui.Rect
+			}{
+				{"queue", queue},
+				{"key/tempo", key},
+				{"vocals", vocals},
+				{"accompaniment", accompaniment},
+				{"expand stems", expand},
+				{"master volume", volume},
+			}
+			for i := 1; i < len(ordered); i++ {
+				prev, cur := ordered[i-1], ordered[i]
+				if prev.rect.X+prev.rect.W > cur.rect.X {
+					t.Fatalf("%s overlaps %s: %+v vs %+v", prev.name, cur.name, prev.rect, cur.rect)
+				}
+			}
+			rightLimit := width - playbackOuterPadding
+			for _, item := range ordered {
+				if item.rect.X < playbackOuterPadding-0.5 || item.rect.X+item.rect.W > rightLimit+0.5 {
+					t.Fatalf("%s escapes horizontal padding: rect=%+v limits=%v..%v", item.name, item.rect, playbackOuterPadding, rightLimit)
+				}
+			}
+		})
+	}
+}
+
+func formatWidthForTest(width float32) string {
+	return strconv.Itoa(int(width))
 }
 
 func newAudioStore() (*uistate.AppStore, *queuedPoster, *stageAudioStub) {
@@ -614,7 +721,7 @@ func TestQueueAssignSingerDialog(t *testing.T) {
 	store.QueueOpen.Set(true)
 	store.Queue.Set([]model.QueueItem{{ID: "entry-1", SongID: "song-1", Title: ptrString("First")}})
 	tt := ui.NewTester(func() { QueuePanel(store) }, 360, 500)
-	if err := tt.Click("Assign singer"); err != nil {
+	if err := tt.Click("Assign Singer"); err != nil {
 		t.Fatalf("click assign singer: %v", err)
 	}
 	poster.drain()

@@ -81,12 +81,16 @@ func monitorInfos(displays []mygo.Display) []model.MonitorInfo {
 		if label == "" {
 			label = fmt.Sprintf("Unnamed monitor %d", i+1)
 		}
+		scale := d.ScaleFactor
+		if scale <= 0 {
+			scale = 1
+		}
 		out = append(out, model.MonitorInfo{
 			ID:          fmt.Sprintf("%d", d.ID),
 			Label:       label,
 			Index:       i,
-			Width:       d.Bounds.Width,
-			Height:      d.Bounds.Height,
+			Width:       int(math.Round(float64(d.Bounds.Width) * scale)),
+			Height:      int(math.Round(float64(d.Bounds.Height) * scale)),
 			ScaleFactor: d.ScaleFactor,
 			Primary:     d.Primary,
 			Internal:    d.Internal,
@@ -268,11 +272,22 @@ func MonitorPickerButton(store *uistate.AppStore, mgr *MonitorManager) ui.Elemen
 		})
 		options := ui.Box().Style(style.Width(style.Fill)).Role(ui.RoleListBox).Label("Local Display Output")
 		options.Children(func() {
+			selectionBlue := style.Hex("#3B82F6")
 			ui.For(store.Monitors, func(m model.MonitorInfo) string { return m.ID }, func(monitor model.MonitorInfo) {
 				row := ui.ButtonBase().Label(monitor.Label).Role(ui.RoleOption).Style(
-					style.Width(style.Fill), style.Padding(4.875, 6.5), style.Gap(6.5), style.Radius(4.875), style.BorderWidth(0),
-					style.Background(style.Transparent), style.TextColor(theme.Text), style.FontSize(12), style.Justify(style.Start), style.Cursor(style.CursorPointer),
-					style.Hover(style.Background(theme.Hover), style.TextColor(theme.Text)),
+					style.Width(style.Fill), style.Padding(4.875, 6.5), style.Gap(6.5), style.Radius(4.875), style.BorderWidth(1),
+					style.FontSize(12), style.Justify(style.Start), style.Cursor(style.CursorPointer),
+					style.Dynamic(func() style.Attr {
+						if store.ActiveMonitorID.Get() == monitor.ID {
+							return style.Of(
+								style.Background(selectionBlue.Alpha(0.14)), style.BorderColor(selectionBlue), style.TextColor(theme.Text),
+							)
+						}
+						return style.Of(
+							style.Background(style.Transparent), style.BorderColor(style.Transparent), style.TextColor(theme.Text),
+							style.Hover(style.Background(theme.Hover), style.TextColor(theme.Text)),
+						)
+					}),
 				).OnClick(func() {
 					open.Set(false)
 					if err := mgr.OpenAudience(monitor.ID); err != nil {

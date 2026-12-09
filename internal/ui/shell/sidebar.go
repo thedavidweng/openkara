@@ -515,7 +515,18 @@ func songContextMenu(store *uistate.AppStore, song model.Song, playlistTracks *u
 			}
 			m.Item(label).Checked(song.Instrumental).OnClick(func() { setSongsInstrumental(store, []string{song.Hash}, !song.Instrumental) })
 		}
-		m.Item(trOr(store, "library.separateStems", "Separate Stems")).Disabled(!song.IsSeparable()).OnClick(func() { separateSongs(store, []string{song.Hash}) })
+		status, hasStatus := songSeparationStatus(store, song)
+		separated := hasStatus && status.State == model.SeparationCompleted
+		running := hasStatus && status.State == model.SeparationRunning
+		fourStem := separated && status.StemPaths.Drums != nil
+		switch {
+		case song.IsSeparable() && separated && !fourStem:
+			m.Item(trOr(store, "library.upgradeToFourStem", "Upgrade to 4-stem")).OnClick(func() { upgradeSongToFourStem(store, song) })
+		case song.IsSeparable() && fourStem:
+			m.Item(trOr(store, "library.compressToTwoStem", "Compress to 2-stem")).OnClick(func() { compressSongToTwoStem(store, song) })
+		case song.IsSeparable() && !running:
+			m.Item(trOr(store, "library.separateStems", "Separate Stems")).OnClick(func() { separateSongs(store, []string{song.Hash}) })
+		}
 		m.Item(tr(store, "library.extractEmbeddedCoverArt")).OnClick(func() { extractEmbeddedCoverArt(store, []string{song.Hash}) })
 		if !song.IsMediaGZip() {
 			m.Item(tr(store, "library.extractEmbeddedLyrics")).OnClick(func() { extractEmbeddedLyrics(store, song) })
@@ -604,6 +615,26 @@ func separateOneSong(store *uistate.AppStore, song model.Song) {
 	})
 }
 
+func upgradeSongToFourStem(store *uistate.AppStore, song model.Song) {
+	if store.Services == nil || store.Services.Separator == nil {
+		return
+	}
+	store.Run("Upgrade to 4-stem", func(ctx context.Context) error {
+		_, err := store.Services.Separator.UpgradeStems(ctx, song.Hash, false)
+		return err
+	})
+}
+
+func compressSongToTwoStem(store *uistate.AppStore, song model.Song) {
+	if store.Services == nil || store.Services.Separator == nil {
+		return
+	}
+	store.Run("Compress to 2-stem", func(ctx context.Context) error {
+		_, err := store.Services.Separator.DowngradeStems(ctx, song.Hash)
+		return err
+	})
+}
+
 func cancelSongSeparation(store *uistate.AppStore, song model.Song) {
 	if store.Services == nil || store.Services.Separator == nil {
 		return
@@ -629,7 +660,9 @@ func songRow(store *uistate.AppStore, theme uikit.Theme, song model.Song, r ui.L
 		style.Padding(6.5, 6.5), style.Radius(8), style.Cursor(style.CursorPointer), style.BorderWidth(1),
 		style.Dynamic(func() style.Attr {
 			selected := slices.Contains(store.SelectedSongIDs.Get(), song.Hash)
-			if selected {
+			playback := store.Playback.Get()
+			current := playback.SongID != nil && *playback.SongID == song.Hash
+			if selected || current {
 				return style.Of(
 					style.Background(theme.SelectedBg), style.BorderColor(theme.SelectedBorder), style.TextColor(theme.Text),
 					style.Shadow(style.BoxShadow{Spread: 1, Color: theme.SelectedBorder}),
@@ -686,24 +719,6 @@ func songRow(store *uistate.AppStore, theme uikit.Theme, song model.Song, r ui.L
 							})
 						}
 					})
-					ui.Dynamic(func() {
-						status, hasStatus := songSeparationStatus(store, song)
-						percent := -1
-						if hasStatus && status.State == model.SeparationRunning {
-							percent = int(status.Percent)
-						} else if upload, ok := store.RemoteSyncStatus.Get()[song.Hash]; ok && upload.State == model.UploadRunning {
-							percent = int(upload.Percent)
-						}
-						if percent >= 0 {
-							progress := ui.Row().Style(style.Align(style.Center), style.Gap(3.25), style.NoShrink(true))
-							progress.Children(func() {
-								ui.Spinner().Style(style.Width(10), style.Height(10), style.TextColor(theme.TextDim))
-								ui.Text(fmt.Sprintf("%d%%", percent)).Style(style.FontSize(11), style.TextColor(theme.TextDim), style.FontFeatures("tnum"))
-							})
-							return
-						}
-						ui.Text(formatDuration(song.DurationMS)).Style(style.FontSize(11), style.TextColor(theme.TextDim), style.FontFeatures("tnum"), style.NoShrink(true))
-					})
 				})
 
 				ui.Dynamic(func() {
@@ -727,6 +742,24 @@ func songRow(store *uistate.AppStore, theme uikit.Theme, song model.Song, r ui.L
 							ui.Text(badge).Style(style.FontSize(9), style.FontWeight(style.Semibold), style.LineHeight(1), style.LetterSpacing(0.72), style.TextColor(theme.TextDim))
 						})
 					}
+					ui.Dynamic(func() {
+						status, hasStatus := songSeparationStatus(store, song)
+						percent := -1
+						if hasStatus && status.State == model.SeparationRunning {
+							percent = int(status.Percent)
+						} else if upload, ok := store.RemoteSyncStatus.Get()[song.Hash]; ok && upload.State == model.UploadRunning {
+							percent = int(upload.Percent)
+						}
+						if percent >= 0 {
+							progress := ui.Row().Style(style.Align(style.Center), style.Gap(3.25), style.NoShrink(true))
+							progress.Children(func() {
+								ui.Spinner().Style(style.Width(10), style.Height(10), style.TextColor(theme.TextDim))
+								ui.Text(fmt.Sprintf("%d%%", percent)).Style(style.FontSize(11), style.TextColor(theme.TextDim), style.FontFeatures("tnum"))
+							})
+							return
+						}
+						ui.Text(formatDuration(song.DurationMS)).Style(style.FontSize(11), style.TextColor(theme.TextDim), style.FontFeatures("tnum"), style.NoShrink(true))
+					})
 				})
 			})
 

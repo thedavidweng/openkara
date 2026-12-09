@@ -1,6 +1,8 @@
 package settings
 
 import (
+	"context"
+	"strings"
 	"testing"
 	"time"
 
@@ -18,6 +20,38 @@ func testStore(t *testing.T) *uistate.AppStore {
 		I18n: i18n.Must("en"),
 	}, func(fn func()) { fn() })
 	return store
+}
+
+type settingsSeparatorStub struct {
+	contracts.SeparatorService
+}
+
+func (settingsSeparatorStub) ModelStatus(_ context.Context, variant *model.ModelVariant) (model.ModelStatus, error) {
+	mv := model.ModelVariantHtdemucs
+	if variant != nil {
+		mv = *variant
+	}
+	status := model.ModelStatus{Variant: string(mv)}
+	if mv == model.ModelVariantHtdemucs {
+		size := uint64(1_000_000)
+		status.Downloaded = true
+		status.FileSizeBytes = &size
+	}
+	return status, nil
+}
+
+type recordingSettingsSeparatorStub struct {
+	settingsSeparatorStub
+	calls chan model.ModelVariant
+}
+
+func (s recordingSettingsSeparatorStub) ModelStatus(ctx context.Context, variant *model.ModelVariant) (model.ModelStatus, error) {
+	mv := model.ModelVariantHtdemucs
+	if variant != nil {
+		mv = *variant
+	}
+	s.calls <- mv
+	return s.settingsSeparatorStub.ModelStatus(ctx, variant)
 }
 
 func frame(t *testing.T, tester *ui.Tester) {
@@ -265,6 +299,70 @@ func TestSettingsOverlayGeneralPageControls(t *testing.T) {
 	}
 }
 
+func TestSettingsLibraryRowHasDisconnectAndDeleteActions(t *testing.T) {
+	store := testStore(t)
+	libraryID := "lib-1"
+	store.LibraryStatus.Set(uistate.LibraryStatus{
+		Ready: true,
+		Registry: model.LibraryRegistrySnapshot{
+			ActiveLibraryID: &libraryID,
+			Libraries:       []model.RegisteredLibrary{{Kind: model.LibraryKindLocal, ID: libraryID, DisplayName: "OpenKara", RootPath: "/music"}},
+		},
+	})
+	tester := openSettings(t, store)
+
+	if err := tester.Click("Disconnect repository"); err != nil {
+		t.Fatalf("disconnect action missing: %v", err)
+	}
+	frame(t, tester)
+	if store.ActiveDialog.Peek().Kind != uistate.DialogConfirmation {
+		t.Fatalf("disconnect should open a confirmation dialog, got %v", store.ActiveDialog.Peek().Kind)
+	}
+	store.CloseDialog()
+	frame(t, tester)
+
+	if err := tester.Click("Delete repository"); err != nil {
+		t.Fatalf("delete action missing: %v", err)
+	}
+	frame(t, tester)
+	if store.ActiveDialog.Peek().Kind != uistate.DialogInput {
+		t.Fatalf("delete should open the type-to-confirm input dialog, got %v", store.ActiveDialog.Peek().Kind)
+	}
+}
+
+func TestSettingsOnlineSourcesInstalledUpdateHeader(t *testing.T) {
+	store := testStore(t)
+	tester := openSettings(t, store)
+	if err := tester.Click("Online Sources"); err != nil {
+		t.Fatalf("click online sources: %v", err)
+	}
+	frame(t, tester)
+	if !tester.HasText("Official sources update automatically when an update needs no new access. Other updates wait for you.") {
+		t.Fatalf("source update notice missing; texts: %v", tester.Texts())
+	}
+	if err := tester.Click("Check for updates"); err != nil {
+		t.Fatalf("check-for-updates action missing: %v", err)
+	}
+}
+
+func TestSettingsSliderFillRange(t *testing.T) {
+	if _, _, ok := settingsSliderFillRange(-12, 12, 0); ok {
+		t.Fatalf("zero-centered bipolar slider should have no fill at neutral")
+	}
+	from, to, ok := settingsSliderFillRange(-12, 12, 6)
+	if !ok || from != 0.5 || to != 0.75 {
+		t.Fatalf("positive bipolar fill = %v/%v/%v, want 0.5/0.75/true", from, to, ok)
+	}
+	from, to, ok = settingsSliderFillRange(-12, 12, -6)
+	if !ok || from != 0.25 || to != 0.5 {
+		t.Fatalf("negative bipolar fill = %v/%v/%v, want 0.25/0.5/true", from, to, ok)
+	}
+	from, to, ok = settingsSliderFillRange(500, 10000, 5250)
+	if !ok || from != 0 || to != 0.5 {
+		t.Fatalf("monopolar fill = %v/%v/%v, want 0/0.5/true", from, to, ok)
+	}
+}
+
 func TestSettingsOverlaySeparationPageControls(t *testing.T) {
 	store := testStore(t)
 	tester := openSettings(t, store)
@@ -277,6 +375,66 @@ func TestSettingsOverlaySeparationPageControls(t *testing.T) {
 		if !tester.HasText(content) {
 			t.Fatalf("separation page missing %q; texts: %v", content, tester.Texts())
 		}
+	}
+}
+
+func TestSettingsSeparationModelStatusIsNotDuplicated(t *testing.T) {
+	queued := make(chan func(), 100)
+	calls := make(chan model.ModelVariant, 4)
+	store := uistate.NewAppStore(&contracts.RuntimeServices{
+		I18n:      i18n.Must("en"),
+		Separator: recordingSettingsSeparatorStub{calls: calls},
+	}, func(fn func()) { queued <- fn })
+	pump := func() {
+		for {
+			select {
+			case fn := <-queued:
+				fn()
+			default:
+				return
+			}
+		}
+	}
+	tester := openSettings(t, store)
+
+	seen := map[model.ModelVariant]bool{}
+	for deadline := time.Now().Add(time.Second); len(seen) < 2 && time.Now().Before(deadline); {
+		pump()
+		select {
+		case mv := <-calls:
+			seen[mv] = true
+		default:
+			time.Sleep(time.Millisecond)
+		}
+	}
+	if !seen[model.ModelVariantHtdemucs] || !seen[model.ModelVariantHtdemucsFT] {
+		t.Fatalf("model statuses were not prefetched when settings opened; seen %v", seen)
+	}
+
+	if err := tester.Click("Separation"); err != nil {
+		t.Fatalf("click separation: %v", err)
+	}
+
+	downloaded := 0
+	for range 100 {
+		pump()
+		frame(t, tester)
+		downloaded = 0
+		for _, text := range tester.Texts() {
+			if strings.HasPrefix(text, "Downloaded (") {
+				downloaded++
+			}
+		}
+		if downloaded > 0 {
+			break
+		}
+		time.Sleep(time.Millisecond)
+	}
+	if downloaded != 1 {
+		t.Fatalf("downloaded model status rendered %d times, want once; texts: %v", downloaded, tester.Texts())
+	}
+	if !tester.HasText("Check for updates") {
+		t.Fatalf("model update check button missing; texts: %v", tester.Texts())
 	}
 }
 

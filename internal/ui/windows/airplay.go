@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"sync"
 
+	"github.com/egoist/mygo/plugins/sfsymbols"
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/thedavidweng/openkara/internal/model"
@@ -17,7 +18,7 @@ func windowsToolbarSVG(body string) *ui.SVG {
 }
 
 var (
-	airPlayClassicSVG = windowsToolbarSVG(`<path d="M5 17H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-1"/><path d="m12 15 5 6H7Z"/>`)
+	airPlayClassicSVG = windowsToolbarSVG(`<path d="M4.6 15.6a7.4 7.4 0 0 1 14.8 0"/><path d="M6.7 15.6a5.3 5.3 0 0 1 10.6 0"/><path d="M8.8 15.6a3.2 3.2 0 0 1 6.4 0"/><path fill="currentColor" stroke="none" d="M12 10.7 5.4 20h13.2Z"/>`)
 	monitorToolbarSVG = windowsToolbarSVG(`<rect width="20" height="14" x="2" y="3" rx="2"/><path d="M8 21h8"/><path d="M12 17v4"/>`)
 )
 
@@ -103,7 +104,13 @@ func AirPlayButton(store *uistate.AppStore) ui.Element {
 		if native := airPlayNativeView(); native != nil {
 			ui.NativeView(native).Style(style.Width(1), style.Height(1), style.Opacity(0.01))
 		}
-		uikit.SvgIcon(airPlayClassicSVG, 16)
+		ui.Dynamic(func() {
+			color := theme.TextDim
+			if store.AirPlayState.Get().Active {
+				color = theme.Accent
+			}
+			sfsymbols.Symbol("airplayaudio").Size(16).Color(color).Fallback(airPlayClassicSVG)
+		})
 	})
 	return button
 }

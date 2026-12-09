@@ -36,6 +36,7 @@ func settingsSVG(body string) *ui.SVG {
 var (
 	checkCircleSettingsSVG = settingsSVG(`<circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/>`)
 	shieldCheckSettingsSVG = settingsSVG(`<path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="m9 12 2 2 4-4"/>`)
+	unlinkSettingsSVG      = settingsSVG(`<path d="M9 17H7a5 5 0 0 1 0-10h2"/><path d="M15 7h2a5 5 0 0 1 0 10h-2"/><path d="M8 12h2"/><path d="M14 12h2"/>`)
 )
 
 // SettingsOverlay is the full preferences view: a full-pane in-place
@@ -46,6 +47,7 @@ func SettingsOverlay(store *uistate.AppStore) ui.Element {
 	root.Children(func() {
 		ui.Show(store.SettingsOpen, func() {
 			ui.Shortcut(0, ui.KeyEscape, func() { store.SettingsOpen.Set(false) })
+			statuses, refreshStatuses := modelStatuses(store)
 			navVertical := ui.NewSignal(true)
 			scroll := ui.ScrollView().Style(
 				style.Width(style.Fill), style.Height(style.Fill), style.Background(theme.SurfaceMuted),
@@ -83,14 +85,14 @@ func SettingsOverlay(store *uistate.AppStore) ui.Element {
 							body := ui.Row().Style(style.Width(style.Fill), style.Align(style.Start), style.Gap(settingsPageGap))
 							body.Children(func() {
 								settingsNav(store, theme, true)
-								settingsContent(store, theme)
+								settingsContent(store, theme, statuses, refreshStatuses)
 							})
 							return
 						}
 						body := ui.Column().Style(style.Width(style.Fill), style.Gap(settingsPageGap))
 						body.Children(func() {
 							settingsNav(store, theme, false)
-							settingsContent(store, theme)
+							settingsContent(store, theme, statuses, refreshStatuses)
 						})
 					})
 				})
@@ -100,7 +102,7 @@ func SettingsOverlay(store *uistate.AppStore) ui.Element {
 	return root
 }
 
-func settingsContent(store *uistate.AppStore, theme uikit.Theme) {
+func settingsContent(store *uistate.AppStore, theme uikit.Theme, statuses *ui.Signal[map[string]model.ModelStatus], refreshStatuses func()) {
 	content := ui.Column().Style(style.Grow(1), style.Width(style.Fill), style.Gap(settingsPageGap))
 	content.Children(func() {
 		for _, page := range settingsPages {
@@ -111,7 +113,7 @@ func settingsContent(store *uistate.AppStore, theme uikit.Theme) {
 				case uistate.SettingsTabOnlineSources:
 					onlineSourcesPage(store, theme)
 				case uistate.SettingsTabSeparation:
-					separationPage(store, theme)
+					separationPage(store, theme, statuses, refreshStatuses)
 				case uistate.SettingsTabPlayback:
 					playbackPage(store, theme)
 				case uistate.SettingsTabGeneral:
@@ -353,23 +355,65 @@ func libraryList(store *uistate.AppStore, theme uikit.Theme) {
 							},
 						})
 					})
-					settingsSmallIconAction(theme, uikit.IconTrash, tr(store, "settings.library.removeLibrary"), func() {
-						confirm(store, tr(store, "settings.library.removeLibrary"),
-							tr(store, "settings.library.confirmDisconnectLocal", map[string]any{"displayName": lib.DisplayName, "appName": "OpenKara"}),
-							tr(store, "common.confirm"), true, func() {
-								if store.Services == nil || store.Services.Library == nil {
-									return
+					settingsSmallSVGIconAction(theme, unlinkSettingsSVG, tr(store, "settings.library.removeLibrary"), func() {
+						message := tr(store, "settings.library.confirmDisconnectLocal", map[string]any{"appName": "OpenKara"})
+						if lib.Kind == model.LibraryKindRemote {
+							provider := tr(store, "settings.library.thisLibrary")
+							if lib.Provider != nil {
+								switch *lib.Provider {
+								case model.RemoteProviderGoogleDrive:
+									provider = tr(store, "setup.remoteProvider.googleDrive.title")
+								case model.RemoteProviderDropbox:
+									provider = tr(store, "setup.remoteProvider.dropbox.title")
+								case model.RemoteProviderWebDAV:
+									provider = tr(store, "setup.remoteProvider.webdav.title")
 								}
-								store.Run(tr(store, "settings.library.removeLibrary"), func(ctx context.Context) error {
-									_, err := store.Services.Library.DeleteLibrary(ctx, lib.ID, false)
-									if err == nil {
-										store.RefreshLibrary()
-									}
-									return err
-								})
+							}
+							message = tr(store, "settings.library.confirmDisconnectRemote", map[string]any{"displayName": lib.DisplayName, "appName": "OpenKara", "provider": provider})
+						}
+						confirm(store, tr(store, "settings.library.removeLibrary"), message, tr(store, "common.confirm"), true, func() {
+							if store.Services == nil || store.Services.Library == nil {
+								return
+							}
+							store.Run(tr(store, "settings.library.removeLibrary"), func(ctx context.Context) error {
+								_, err := store.Services.Library.DeleteLibrary(ctx, lib.ID, false)
+								if err == nil {
+									store.RefreshLibrary()
+								}
+								return err
 							})
-					}).Style(style.TextColor(theme.Danger), style.BorderColor(theme.Border),
-						style.Hover(style.Background(theme.Danger), style.TextColor(theme.DestructiveFg), style.BorderColor(theme.Danger)))
+						})
+					})
+					if lib.Kind != model.LibraryKindRemote {
+						settingsSmallIconAction(theme, uikit.IconTrash, tr(store, "settings.library.deleteLibrary"), func() {
+							store.ShowDialog(uistate.ActiveDialogState{
+								Kind: uistate.DialogInput,
+								Input: &uistate.InputDialog{
+									Title:       tr(store, "settings.library.typeToConfirmDelete", map[string]any{"displayName": lib.DisplayName}),
+									Message:     tr(store, "settings.library.confirmDeleteLocal", map[string]any{"displayName": lib.DisplayName, "appName": "OpenKara"}),
+									Placeholder: lib.DisplayName,
+									SubmitLabel: tr(store, "common.confirm"),
+									OnSubmit: func(name string) {
+										if name != lib.DisplayName {
+											store.Notify(uistate.ToastError, tr(store, "settings.library.deleteLibrary"), tr(store, "settings.library.confirmNameMismatch", map[string]any{"displayName": lib.DisplayName}))
+											return
+										}
+										if store.Services == nil || store.Services.Library == nil {
+											return
+										}
+										store.Run(tr(store, "settings.library.deleteLibrary"), func(ctx context.Context) error {
+											_, err := store.Services.Library.DeleteLibrary(ctx, lib.ID, true)
+											if err == nil {
+												store.RefreshLibrary()
+											}
+											return err
+										})
+									},
+								},
+							})
+						}).Style(style.TextColor(theme.Danger), style.BorderColor(theme.Border),
+							style.Hover(style.Background(theme.Danger), style.TextColor(theme.DestructiveFg), style.BorderColor(theme.Danger)))
+					}
 				})
 			})
 		})
@@ -619,6 +663,19 @@ func onlineSourcesPage(store *uistate.AppStore, theme uikit.Theme) {
 		})
 	}
 	refresh()
+	checkForSourceUpdates := func() {
+		if store.Services == nil || store.Services.SourceHost == nil {
+			return
+		}
+		store.Run(tr(store, "settings.streaming.refresh"), func(ctx context.Context) error {
+			_, err := store.Services.SourceHost.RefreshRegistries(ctx)
+			if err == nil {
+				store.RefreshStreaming()
+				refresh()
+			}
+			return err
+		})
+	}
 
 	section(theme, store, "settings.onlineSources.label", "", func() {
 		settingsDescription(theme, trd(store, "settings.onlineSources.description"))
@@ -677,6 +734,14 @@ func onlineSourcesPage(store *uistate.AppStore, theme uikit.Theme) {
 
 			ui.Show(func() bool { return tab.Get() == "installed" }, func() {
 				ui.Column().Style(style.Width(style.Fill), style.Gap(9.75)).Children(func() {
+					ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(9.75)).Children(func() {
+						ui.Text(trd(store, "settings.streaming.autoUpdateNotice")).Style(
+							style.FontSize(12), style.TextColor(theme.TextDim), style.LineHeight(1.35), style.Grow(1), style.MinWidth(0))
+						settingsWrappedButton(theme, trd(store, "settings.streaming.refresh"), uikit.ButtonOptions{
+							Variant: uikit.ButtonSecondary, Size: uikit.ButtonSmall, Icon: uikit.IconRefresh,
+							OnClick: checkForSourceUpdates,
+						})
+					})
 					ui.Show(func() bool { return len(store.StreamingSources.Get()) == 0 }, func() {
 						settingsDescription(theme, trd(store, "settings.streaming.empty"))
 					})
@@ -750,15 +815,7 @@ func onlineSourcesPage(store *uistate.AppStore, theme uikit.Theme) {
 							})
 							settingsWrappedButton(theme, trd(store, "settings.streaming.refresh"), uikit.ButtonOptions{
 								Variant: uikit.ButtonSecondary, Size: uikit.ButtonSmall, Icon: uikit.IconRefresh,
-								OnClick: func() {
-									if store.Services != nil && store.Services.SourceHost != nil {
-										store.Run(tr(store, "settings.streaming.refresh"), func(ctx context.Context) error {
-											_, err := store.Services.SourceHost.RefreshRegistries(ctx)
-											return err
-										})
-									}
-									refresh()
-								},
+								OnClick: checkForSourceUpdates,
 							})
 						})
 					})
@@ -870,7 +927,7 @@ func sourceStreamingRow(store *uistate.AppStore, theme uikit.Theme, source model
 
 // ---------- Separation page ----------
 
-func separationPage(store *uistate.AppStore, theme uikit.Theme) {
+func separationPage(store *uistate.AppStore, theme uikit.Theme, statuses *ui.Signal[map[string]model.ModelStatus], refreshStatuses func()) {
 	section(theme, store, "settings.stemMode.label", "settings.stemMode.description", func() {
 		stemMode := ui.NewSignal(string(model.StemModeFour))
 		if v, ok := cfgValue(store, func(c *config.AppConfig) model.StemMode { return c.EffectiveStemMode() }); ok {
@@ -896,14 +953,27 @@ func separationPage(store *uistate.AppStore, theme uikit.Theme) {
 	})
 
 	section(theme, store, "settings.modelVariant.label", "settings.modelVariant.description", func() {
-		statuses, refreshStatuses := modelStatuses(store)
 		variant := ui.NewSignal(string(model.ModelVariantHtdemucs))
 		if v, ok := cfgValue(store, func(c *config.AppConfig) model.ModelVariant { return c.EffectiveModelVariant() }); ok {
 			variant.Set(string(v))
 		}
 		applyVariant := func(mv model.ModelVariant) {
-			variant.Set(string(mv))
-			persistConfig(store, "Save model variant", func(c *config.AppConfig) { c.ModelVariant = &mv })
+			save := func() {
+				variant.Set(string(mv))
+				persistConfig(store, "Save model variant", func(c *config.AppConfig) { c.ModelVariant = &mv })
+			}
+			if store.Services != nil && store.Services.Separator != nil {
+				if status, ok := statuses.Peek()[string(mv)]; !ok || !status.Downloaded {
+					store.RunValue(tr(store, "settings.modelVariant.download"), func(ctx context.Context) (any, error) {
+						return nil, store.Services.Separator.EnsureModel(ctx, mv)
+					}, func(any) {
+						save()
+						refreshStatuses()
+					})
+					return
+				}
+			}
+			save()
 		}
 		selectVariant := func(mv model.ModelVariant) {
 			if mv == model.ModelVariantHtdemucsFT {
@@ -940,6 +1010,7 @@ func separationPage(store *uistate.AppStore, theme uikit.Theme) {
 				return tr(store, "settings.modelVariant.notDownloaded")
 			}
 		}
+		updateReport := ui.NewSignal[*model.ModelUpdateReport](nil)
 		ui.Row().Style(style.Width(style.Fill), style.Gap(6.5)).Children(func() {
 			settingsChoiceButton(theme, trd(store, "settings.modelVariant.htdemucs"), trd(store, "settings.modelVariant.htdemucsDescription"), statusLabel(model.ModelVariantHtdemucs),
 				func() bool { return variant.Get() == string(model.ModelVariantHtdemucs) }, func() { selectVariant(model.ModelVariantHtdemucs) })
@@ -959,26 +1030,59 @@ func separationPage(store *uistate.AppStore, theme uikit.Theme) {
 
 		if store.Services != nil && store.Services.Separator != nil {
 			ui.Column().Style(style.Gap(6.5), style.BorderWidth(1, 0, 0, 0), style.BorderColor(theme.BorderLight), style.PaddingTop(9.75)).Children(func() {
-				for _, mv := range []model.ModelVariant{model.ModelVariantHtdemucs, model.ModelVariantHtdemucsFT} {
-					mv := mv
-					ui.Row().Style(style.Align(style.Center), style.Gap(6.5)).Children(func() {
-						ui.Text(func() string { return statusLabel(mv)() }).Style(style.FontSize(11), style.TextColor(theme.TextDim), style.Grow(1))
-						settingsButton(theme, trd(store, "settings.modelVariant.download"), settingsButtonSecondary, func() {
-							store.Run(tr(store, "settings.modelVariant.download"), func(ctx context.Context) error {
-								err := store.Services.Separator.EnsureModel(ctx, mv)
-								refreshStatuses()
-								return err
-							})
-						})
-						settingsButton(theme, trd(store, "settings.modelUpdate.updateButton"), settingsButtonSecondary, func() {
-							store.Run(tr(store, "settings.modelUpdate.updateButton"), func(ctx context.Context) error {
-								err := store.Services.Separator.InstallModelUpdate(ctx, mv)
-								refreshStatuses()
-								return err
-							})
-						})
+				checkModelUpdates := func() {
+					store.RunValue(tr(store, "settings.modelUpdate.checkButton"), func(ctx context.Context) (any, error) {
+						return store.Services.Separator.ModelUpdateReport(ctx)
+					}, func(v any) {
+						if report, ok := v.(model.ModelUpdateReport); ok {
+							updateReport.Set(&report)
+						}
 					})
 				}
+				settingsButton(theme, trd(store, "settings.modelUpdate.checkButton"), settingsButtonSecondary, checkModelUpdates).Style(style.AlignSelf(style.Start))
+
+				ui.Dynamic(func() {
+					report := updateReport.Get()
+					if report == nil {
+						return
+					}
+					updates := []model.ModelUpdateCheck{}
+					for _, check := range report.Models {
+						if check.State == model.ModelUpdateAvailable {
+							updates = append(updates, check)
+						}
+					}
+					if len(updates) == 0 {
+						ui.Text(trd(store, "settings.modelUpdate.upToDate")).Style(style.FontSize(11), style.TextColor(theme.TextDim))
+						return
+					}
+					for _, update := range updates {
+						update := update
+						variantName := tr(store, "settings.modelVariant.htdemucs")
+						if update.Variant == string(model.ModelVariantHtdemucsFT) {
+							variantName = tr(store, "settings.modelVariant.htdemucsFt")
+						}
+						row := ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(9.75), style.Padding(9.75), settingsPanel(theme, settingsButtonRad))
+						row.Children(func() {
+							ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(1)).Children(func() {
+								ui.Text(tr(store, "settings.modelUpdate.updateAvailable", map[string]any{"variant": variantName, "version": update.AvailableVersion})).Style(style.FontSize(12), style.TextColor(theme.Text))
+								version := update.AvailableVersion
+								if update.InstalledVersion != nil {
+									version = *update.InstalledVersion + " → " + update.AvailableVersion
+								}
+								ui.Text(version+" · "+fmtBytes(update.AvailableBytes)).Style(style.FontSize(10), style.TextColor(theme.TextDim))
+							})
+							settingsButton(theme, trd(store, "settings.modelUpdate.updateButton"), settingsButtonPrimary, func() {
+								store.RunValue(tr(store, "settings.modelUpdate.updateButton"), func(ctx context.Context) (any, error) {
+									return nil, store.Services.Separator.InstallModelUpdate(ctx, model.ModelVariant(update.Variant))
+								}, func(any) {
+									refreshStatuses()
+									checkModelUpdates()
+								})
+							})
+						})
+					}
+				})
 			})
 		}
 	})

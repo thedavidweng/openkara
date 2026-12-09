@@ -188,7 +188,7 @@ func RotationControls(store *uistate.AppStore, filterSinger *ui.Signal[string]) 
 					})
 					field.Focus()
 				} else {
-					add := ui.Button("+ Assign singer").Style(
+					add := ui.Button("+ Assign Singer").Style(
 						style.MinHeight(24), style.Padding(1.625, 6.5), style.Radius(3.25), style.BorderWidth(1), style.BorderStyle(style.Dashed),
 						style.BorderColor(theme.Border), style.Background(style.Transparent), style.FontSize(11), style.TextColor(theme.TextDim),
 						style.Hover(style.BorderColor(theme.Accent), style.TextColor(theme.Accent)),
@@ -473,11 +473,11 @@ func queueRow(store *uistate.AppStore, theme uikit.Theme, item model.QueueItem, 
 		})
 
 		if store.Rotation.Peek().Active {
-			label := "Assign singer"
+			label := "Assign Singer"
 			if item.Singer != nil && *item.Singer != "" {
 				label = *item.Singer
 			}
-			chip := ui.Button(label).Label("Assign singer").Style(
+			chip := ui.Button(label).Label("Assign Singer").Style(
 				style.Padding(1.625, 6.5), style.Radius(4.875), style.BorderWidth(1), style.BorderColor(theme.Border),
 				style.Background(style.Transparent), style.FontSize(10), style.TextColor(theme.TextDim), style.NoShrink(true),
 				style.Hover(style.BorderColor(theme.Accent), style.TextColor(theme.Accent)),

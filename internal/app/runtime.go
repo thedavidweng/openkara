@@ -50,14 +50,14 @@ type Runtime struct {
 	cancel context.CancelFunc
 	once   sync.Once
 
-	library *library.Service
-	audio   *audio.Engine
-	cdg     *cdg.Service
-	airplay *airplay.Service
-	hls     *airplay.HLSServer
-	lyrics  *dynamicLyricsService
-	remote  *remote.Service
-	events  *events.Bus
+	library  *library.Service
+	audio    *audio.Engine
+	cdg      *cdg.Service
+	airplay  *airplay.Service
+	hls      *airplay.HLSServer
+	lyrics   *dynamicLyricsService
+	deferred *deferredRuntimeServices
+	events   *events.Bus
 }
 
 func NewRuntime(ctx context.Context, opts RuntimeOptions) (*Runtime, error) {
@@ -75,11 +75,13 @@ func NewRuntime(ctx context.Context, opts RuntimeOptions) (*Runtime, error) {
 	if err := os.MkdirAll(appDataDir, 0o755); err != nil {
 		return nil, err
 	}
+	TraceStartup("app data directory ready")
 
 	cfg, err := config.Open(appDataDir)
 	if err != nil {
 		return nil, err
 	}
+	TraceStartup("config opened")
 	bus := events.NewBus()
 	runtimeCtx, cancel := context.WithCancel(ctx)
 	runtime := &Runtime{ctx: runtimeCtx, cancel: cancel, events: bus}
@@ -102,6 +104,7 @@ func NewRuntime(ctx context.Context, opts RuntimeOptions) (*Runtime, error) {
 		}
 	}
 	_ = librarySvc.OpenActive()
+	TraceStartup("library service opened")
 
 	language := "en"
 	if configured := cfg.Config().Language; configured != nil && *configured != "" {
@@ -113,6 +116,7 @@ func NewRuntime(ctx context.Context, opts RuntimeOptions) (*Runtime, error) {
 		cleanup()
 		return nil, err
 	}
+	TraceStartup("i18n initialized")
 
 	store := opts.Credentials
 	if store == nil {
@@ -123,12 +127,49 @@ func NewRuntime(ctx context.Context, opts RuntimeOptions) (*Runtime, error) {
 	if opts.RemoteProviderFactory != nil {
 		remoteOptions = append(remoteOptions, remote.WithProviderFactory(opts.RemoteProviderFactory))
 	}
-	remoteSvc, err := remote.NewService(appDataDir, cfg, bus, store, remoteOptions...)
-	if err != nil {
-		_ = runtime.Close()
-		return nil, err
-	}
-	runtime.remote = remoteSvc
+	deferred := newDeferredRuntimeServices(func() (contracts.SourceHostService, contracts.CatalogService, contracts.RemoteService, error) {
+		TraceStartup("deferred services init start")
+		remoteSvc, err := remote.NewService(appDataDir, cfg, bus, store, remoteOptions...)
+		if err != nil {
+			return nil, nil, nil, err
+		}
+		TraceStartup("remote service initialized")
+		host, err := sourcehost.New(sourcehost.Options{
+			DataRoot:          filepath.Join(appDataDir, config.StreamingSourcesDirName),
+			Credentials:       store,
+			Events:            bus,
+			AllowLoopbackHTTP: opts.AllowLoopbackHTTP,
+		})
+		if err != nil {
+			_ = remoteSvc.Close()
+			return nil, nil, nil, err
+		}
+		TraceStartup("source host initialized")
+		catalogSvc, err := catalog.New(catalog.Options{
+			DataRoot:    filepath.Join(appDataDir, "catalog"),
+			ArtworkRoot: filepath.Join(appDataDir, config.SourceArtworkDirName),
+			Source:      host,
+			Host:        host,
+			Library:     librarySvc,
+			Config:      cfg,
+			Events:      bus,
+		})
+		if err != nil {
+			_ = remoteSvc.Close()
+			return nil, nil, nil, err
+		}
+		TraceStartup("catalog service initialized")
+		remoteSvc.TriggerSync()
+		go func() {
+			// Recovery is deliberately off the startup path. Cancellation during
+			// shutdown is expected and is not an application error.
+			_ = remoteSvc.RecoverOperations(runtimeCtx)
+		}()
+		TraceStartup("deferred services init done")
+		return host, catalogSvc, remoteSvc, nil
+	})
+	runtime.deferred = deferred
+	TraceStartup("deferred services prepared")
 
 	resolver := &librarySongResolver{library: librarySvc, config: cfg}
 	cdgSvc := cdg.NewService(bus, cdg.WithResolver(cdg.ResolverFunc(func(ctx context.Context, songID string) (string, error) {
@@ -145,6 +186,7 @@ func NewRuntime(ctx context.Context, opts RuntimeOptions) (*Runtime, error) {
 		return "", os.ErrNotExist
 	})))
 	runtime.cdg = cdgSvc
+	TraceStartup("cdg service initialized")
 
 	tap := airplay.NewAudioTap(32)
 	hls, hlsErr := airplay.BindHLSServer(filepath.Join(appDataDir, config.AirPlayDirName))
@@ -153,6 +195,7 @@ func NewRuntime(ctx context.Context, opts RuntimeOptions) (*Runtime, error) {
 	}
 	airplaySvc := airplay.NewService(bus, airplay.WithHLSServer(runtime.hls), airplay.WithAudioTap(tap))
 	runtime.airplay = airplaySvc
+	TraceStartup("airplay service initialized")
 
 	var playerOptions []audio.EngineOption
 	if opts.PlayerFactory != nil {
@@ -160,7 +203,7 @@ func NewRuntime(ctx context.Context, opts RuntimeOptions) (*Runtime, error) {
 	}
 	playerOptions = append(playerOptions,
 		audio.WithPCMTap(tap.PushInterleaved),
-		audio.WithRemoteRangeResolver(remoteSvc),
+		audio.WithRemoteRangeResolver(lazyRemoteService{deferred: deferred}),
 		audio.WithStemResolver(audio.StemResolverFunc(func(ctx context.Context, songID string) (model.StemPaths, bool, error) {
 			entry, err := librarySvc.GetStemsCache(ctx, songID)
 			if err != nil || entry == nil {
@@ -187,11 +230,13 @@ func NewRuntime(ctx context.Context, opts RuntimeOptions) (*Runtime, error) {
 	)
 	audioEngine := audio.NewEngine(resolver, bus, playerOptions...)
 	runtime.audio = audioEngine
+	TraceStartup("audio engine initialized")
 
 	appCfg := cfg.Config()
 	_, _ = audioEngine.SetEqEnabled(runtimeCtx, appCfg.EffectiveEqEnabled())
 	_, _ = audioEngine.SetEqGains(runtimeCtx, appCfg.EffectiveEqGainsDB())
 	_ = audioEngine.SetCrossfade(runtimeCtx, model.CrossfadeSettings{Enabled: appCfg.EffectiveCrossfadeEnabled(), DurationMS: appCfg.EffectiveCrossfadeDurationMS()})
+	TraceStartup("audio settings applied")
 	separatorSvc := separator.NewService(separator.ServiceOptions{
 		AppDataDir:        appDataDir,
 		Bus:               bus,
@@ -204,37 +249,7 @@ func NewRuntime(ctx context.Context, opts RuntimeOptions) (*Runtime, error) {
 
 	lyricsSvc := newDynamicLyricsService(cfg, bus)
 	runtime.lyrics = lyricsSvc
-
-	host, err := sourcehost.New(sourcehost.Options{
-		DataRoot:          filepath.Join(appDataDir, config.StreamingSourcesDirName),
-		Credentials:       store,
-		Events:            bus,
-		AllowLoopbackHTTP: opts.AllowLoopbackHTTP,
-	})
-	if err != nil {
-		_ = runtime.Close()
-		return nil, err
-	}
-	catalogSvc, err := catalog.New(catalog.Options{
-		DataRoot:    filepath.Join(appDataDir, "catalog"),
-		ArtworkRoot: filepath.Join(appDataDir, config.SourceArtworkDirName),
-		Source:      host,
-		Host:        host,
-		Library:     librarySvc,
-		Config:      cfg,
-		Events:      bus,
-	})
-	if err != nil {
-		_ = runtime.Close()
-		return nil, err
-	}
-
-	remoteSvc.TriggerSync()
-	go func() {
-		// Recovery is deliberately off the startup path. Cancellation during
-		// shutdown is expected and is not an application error.
-		_ = remoteSvc.RecoverOperations(runtimeCtx)
-	}()
+	TraceStartup("lyrics service initialized")
 
 	runtime.Services = &contracts.RuntimeServices{
 		Library:     librarySvc,
@@ -242,9 +257,9 @@ func NewRuntime(ctx context.Context, opts RuntimeOptions) (*Runtime, error) {
 		CDG:         cdgSvc,
 		Separator:   separatorSvc,
 		Lyrics:      lyricsSvc,
-		SourceHost:  host,
-		Catalog:     catalogSvc,
-		Remote:      remoteSvc,
+		SourceHost:  lazySourceHostService{deferred: deferred},
+		Catalog:     lazyCatalogService{deferred: deferred},
+		Remote:      lazyRemoteService{deferred: deferred},
 		AirPlay:     airplaySvc,
 		Config:      cfg,
 		Events:      bus,
@@ -264,6 +279,12 @@ func NewRuntime(ctx context.Context, opts RuntimeOptions) (*Runtime, error) {
 		}()
 	})
 	return runtime, nil
+}
+
+func (r *Runtime) StartDeferredServices() {
+	if r != nil && r.deferred != nil {
+		r.deferred.Start()
+	}
 }
 
 func (r *Runtime) Close() error {
@@ -287,8 +308,8 @@ func (r *Runtime) Close() error {
 		if r.lyrics != nil {
 			result = errors.Join(result, r.lyrics.Close())
 		}
-		if r.remote != nil {
-			result = errors.Join(result, r.remote.Close())
+		if r.deferred != nil {
+			result = errors.Join(result, r.deferred.Close())
 		}
 		if r.library != nil {
 			result = errors.Join(result, r.library.Close())

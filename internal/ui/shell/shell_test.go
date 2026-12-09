@@ -272,8 +272,13 @@ func TestSongRowLongTitleAndArtistClipBeforeAction(t *testing.T) {
 	if !ok {
 		t.Fatalf("song duration is missing")
 	}
-	if durationRect.Y >= artistRect.Y {
-		t.Fatalf("duration should sit on the title row above the artist: artist=%#v duration=%#v", artistRect, durationRect)
+	artistCenter := artistRect.Y + artistRect.H/2
+	durationCenter := durationRect.Y + durationRect.H/2
+	if delta := artistCenter - durationCenter; delta < -0.6 || delta > 0.6 {
+		t.Fatalf("duration should share the artist row: artist=%#v duration=%#v", artistRect, durationRect)
+	}
+	if durationRect.X <= artistRect.X {
+		t.Fatalf("duration should be right of the artist: artist=%#v duration=%#v", artistRect, durationRect)
 	}
 	durationGap := actionRect.X - (durationRect.X + durationRect.W)
 	if durationGap < 7.5 {

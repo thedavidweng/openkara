@@ -73,6 +73,8 @@ func installWindowStateStore(appDataDir string, cfgState *config.WindowState) {
 }
 
 func main() {
+	openkara.BeginStartupTrace()
+	openkara.TraceStartup("main start")
 	for _, arg := range os.Args[1:] {
 		if arg == "--version" {
 			fmt.Printf("OpenKara %s (Go/MyGo)\n", version)
@@ -82,14 +84,30 @@ func main() {
 
 	mygo.App.SetName("OpenKara")
 	mygo.App.SetVersion(version)
+	openkara.TraceStartup("app metadata configured")
 	if err := mygo.App.RegisterURLScheme("openkara"); err != nil {
 		log.Printf("openkara: register URL scheme: %v", err)
 	}
 	mygo.Use(updater.New(updater.Options{}))
 
-	if !mygo.App.RequestSingleInstanceLock() {
-		return
+	type startupResult struct {
+		lockOK bool
+		rt     *openkara.Runtime
+		err    error
 	}
+	startupCh := make(chan startupResult, 1)
+	go func() {
+		if !mygo.App.RequestSingleInstanceLock() {
+			startupCh <- startupResult{}
+			return
+		}
+		openkara.TraceStartup("single instance lock acquired")
+		rt, err := openkara.NewRuntime(context.Background(), openkara.RuntimeOptions{AppDataDir: os.Getenv("OPENKARA_DATA_DIR")})
+		if err == nil {
+			openkara.TraceStartup("runtime created")
+		}
+		startupCh <- startupResult{lockOK: true, rt: rt, err: err}
+	}()
 
 	var mu sync.Mutex
 	var desktop *openkara.App
@@ -128,14 +146,22 @@ func main() {
 	})
 
 	mygo.App.WhenReady(func() {
-		rt, err := openkara.NewRuntime(context.Background(), openkara.RuntimeOptions{})
+		openkara.TraceStartup("mygo ready")
+		startup := <-startupCh
+		if !startup.lockOK {
+			mygo.App.Exit(0)
+			return
+		}
+		rt, err := startup.rt, startup.err
 		if err != nil {
 			log.Printf("openkara: start runtime: %v", err)
 			mygo.App.Exit(1)
 			return
 		}
+		openkara.TraceStartup("startup result received")
 		installWindowStateStore(rt.Services.Config.Dir(), rt.Services.Config.Config().WindowState)
 		desktop = openkara.NewApp(rt, mygo.RunOnMain)
+		openkara.TraceStartup("app store created")
 
 		opts := mygo.WindowOptions{
 			Title:     "OpenKara",
@@ -143,8 +169,12 @@ func main() {
 			Height:    800,
 			MinWidth:  680,
 			MinHeight: 520,
-			Content:   ui.View(func() { desktop.RootView() }),
-			StateKey:  "main",
+			Content: ui.View(func() {
+				openkara.TraceStartup("root view render start")
+				desktop.RootView()
+				openkara.TraceStartup("root view render done")
+			}),
+			StateKey: "main",
 		}
 		if runtime.GOOS == "darwin" {
 			opts.TitleBarStyle = mygo.TitleBarHiddenInset
@@ -154,7 +184,11 @@ func main() {
 			opts.Frameless = true
 		}
 		win := mygo.NewWindow(opts)
+		openkara.TraceStartup("window created")
+		win.OnReadyToShow(func() { openkara.TraceStartup("window ready to show") })
+		win.OnShow(func() { openkara.TraceStartup("window shown") })
 		desktop.AttachWindow(win)
+		openkara.TraceStartup("window integration attached")
 		if len(launchArgs) > 1 {
 			handleArgs(launchArgs[1:])
 		}
