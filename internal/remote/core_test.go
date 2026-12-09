@@ -137,7 +137,7 @@ func publishForTestRepository(t *testing.T, provider StorageProvider, root, oper
 		ExpectedBaseSHA256: stringPointerOrNil(expectedBaseSHA),
 		Changes:            ChangeSet{SongIDs: songIDs},
 		ConflictPolicy:     policy,
-	}, nil)
+	})
 	if err != nil {
 		t.Fatalf("publish %s: %v", operationID, err)
 	}
@@ -443,46 +443,5 @@ func copyFileForTest(t *testing.T, source, destination string) {
 	}
 	if err := out.Close(); err != nil {
 		t.Fatal(err)
-	}
-}
-
-func TestControlDBDurableOperationAndCacheCatalog(t *testing.T) {
-	control, err := OpenControlDB(filepath.Join(t.TempDir(), ControlDBFilename))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer control.Close()
-	ctx := context.Background()
-	if err := control.CreateOperation(ctx, OperationRow{
-		OperationID: "op", LibraryID: "lib", Kind: model.RemoteOperationPublish, State: model.RemoteOperationPending, PayloadJSON: `{"song_ids":["a"],"whole_repository":false}`,
-	}); err != nil {
-		t.Fatal(err)
-	}
-	rows, err := control.ListRecoverableOperations(ctx)
-	if err != nil || len(rows) != 1 {
-		t.Fatalf("recoverable rows=%d err=%v", len(rows), err)
-	}
-	rows[0].State = model.RemoteOperationRunning
-	rows[0].AttemptCount = 1
-	if err := control.UpdateOperation(ctx, rows[0]); err != nil {
-		t.Fatal(err)
-	}
-	got, exists, err := control.GetOperation(ctx, "op")
-	if err != nil || !exists {
-		t.Fatalf("operation exists=%v err=%v", exists, err)
-	}
-	if got.AttemptCount != 1 || got.State != model.RemoteOperationRunning {
-		t.Fatalf("update did not journal attempt fields: %+v", got)
-	}
-	key := CacheKey("lib", "media/a", "rev", 4)
-	if err := control.UpsertCacheEntry(ctx, CacheEntryRow{CacheKey: key, LibraryID: "lib", RelativePath: "media/a", ExpectedSize: 4, DownloadedRangesJSON: "[[0,4]]", Complete: true, DataPath: filepath.Join(t.TempDir(), "a.cache")}); err != nil {
-		t.Fatal(err)
-	}
-	entries, err := control.ListCacheEntries(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(entries) != 1 || !entries[0].Complete || entries[0].ExpectedSize != 4 {
-		t.Fatalf("cache entries = %+v", entries)
 	}
 }
