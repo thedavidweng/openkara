@@ -65,12 +65,10 @@ func NormalizePCM(input PCM) (PCM, error) {
 	return PCM{SampleRateHz: SampleRate, Channels: Channels, Samples: out}, nil
 }
 
-func planarWindow(dst, source []float32, channels, chunkSize, chunkStartFrame, chunkFrameCount int) {
+func planarWindow(dst, source []float32, chunkSize, chunkStartFrame, chunkFrameCount int) {
 	clear(dst)
 	for frame := 0; frame < chunkFrameCount; frame++ {
-		srcOffset := (chunkStartFrame + frame) * channels
-		for ch := 0; ch < channels; ch++ {
-			dst[ch*chunkSize+frame] = source[srcOffset+ch]
-		}
+		srcOffset := (chunkStartFrame + frame) * Channels
+		dst[frame], dst[chunkSize+frame] = source[srcOffset], source[srcOffset+1]
 	}
 }

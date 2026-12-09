@@ -1,7 +1,10 @@
 package separator
 
 import (
-	"bytes"
+	"archive/tar"
+	"archive/zip"
+	"compress/gzip"
+	"context"
 	"crypto/sha256"
 	_ "embed"
 	"encoding/hex"
@@ -11,24 +14,25 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"path"
 	"path/filepath"
 	"runtime"
 	"strings"
 	"time"
 
 	"github.com/thedavidweng/openkara/internal/model"
+	"github.com/ulikunitz/xz"
 )
 
 const (
-	StablePointerURL          = "https://raw.githubusercontent.com/thedavidweng/openkara-models/main/catalog/channels/stable-v2.json"
-	PointerSchemaV1           = "openkara.catalog/channel-v1"
-	PointerSchemaV2           = "openkara.catalog/channel-v2"
-	ReleaseSchemaV1           = "openkara.catalog/release-v1"
-	ReleaseSchemaV2           = "openkara.catalog/release-v2"
-	InstalledIdentitySchemaV1 = "openkara.app/installed-artifact-v1"
-	maxPointerBytes           = 64 * 1024
-	maxManifestBytes          = 8 * 1024 * 1024
-	loadableTensorInterface   = "spectral-core"
+	StablePointerURL = "https://raw.githubusercontent.com/thedavidweng/openkara-models/main/catalog/channels/stable-v2.json"
+	pointerSchemaV2  = "openkara.catalog/channel-v2"
+	releaseSchemaV2  = "openkara.catalog/release-v2"
+	maxPointerBytes  = 64 * 1024
+	maxManifestBytes = 8 * 1024 * 1024
+	maxDownloadBytes = 4 << 30
+	maxExpandedBytes = 2 << 30
+	maxArchiveFiles  = 512
 )
 
 //go:embed catalogdata/stable-pointer.json
@@ -46,97 +50,41 @@ type StablePointer struct {
 	ReleaseManifestSHA256 string `json:"release_manifest_sha256"`
 	ReleaseManifestSize   uint64 `json:"release_manifest_size"`
 }
-
 type ReleaseManifest struct {
-	SchemaVersion string              `json:"schema_version"`
-	Generation    uint64              `json:"generation"`
-	ReleaseID     string              `json:"release_id"`
-	Artifacts     CatalogArtifacts    `json:"artifacts"`
-	Compatibility []CompatibilityEdge `json:"compatibility"`
+	SchemaVersion string `json:"schema_version"`
+	Generation    uint64 `json:"generation"`
+	ReleaseID     string `json:"release_id"`
+	Artifacts     struct {
+		Models   []CatalogModel   `json:"models"`
+		Runtimes []CatalogRuntime `json:"runtimes"`
+		Plugins  []CatalogPlugin  `json:"plugins"`
+	} `json:"artifacts"`
 }
-
-type CatalogArtifacts struct {
-	Models   []CatalogModel   `json:"models"`
-	Runtimes []CatalogRuntime `json:"runtimes"`
-	Plugins  []CatalogPlugin  `json:"plugins"`
+type catalogArtifact struct {
+	ArtifactID           string              `json:"artifact_id"`
+	Filename             string              `json:"filename"`
+	ByteSize             uint64              `json:"byte_size"`
+	ArchiveDigest        string              `json:"archive_digest"`
+	DownloadURL          string              `json:"download_url"`
+	ExtractedFileDigests map[string]struct{} `json:"extracted_file_digests"`
 }
-
-type CatalogFileDigest struct {
-	SHA256 string `json:"sha256"`
-	Size   uint64 `json:"size"`
-}
-
-type CatalogDeprecation struct {
-	Deprecated            bool    `json:"deprecated"`
-	ReplacementArtifactID *string `json:"replacement_artifact_id"`
-}
-
 type CatalogModel struct {
-	ArtifactID           string                       `json:"artifact_id"`
-	Variant              string                       `json:"variant"`
-	Profile              string                       `json:"profile"`
-	Filename             string                       `json:"filename"`
-	ByteSize             uint64                       `json:"byte_size"`
-	ArchiveDigest        string                       `json:"archive_digest"`
-	DownloadURL          string                       `json:"download_url"`
-	ExtractedFileDigests map[string]CatalogFileDigest `json:"extracted_file_digests"`
-	Deprecation          CatalogDeprecation           `json:"deprecation"`
-	Upstream             CatalogUpstream              `json:"upstream"`
-	Model                CatalogModelMetadata         `json:"model"`
+	catalogArtifact
+	Variant  string               `json:"variant"`
+	Upstream struct{ Tag string } `json:"upstream"`
 }
-
-type CatalogUpstream struct {
-	Tag string `json:"tag"`
-}
-
-type CatalogModelMetadata struct {
-	CacheKey             string   `json:"cache_key"`
-	CompatibleRuntimeIDs []string `json:"compatible_runtime_ids"`
-	Format               string   `json:"format"`
-	Precision            string   `json:"precision"`
-	TensorInterface      string   `json:"tensor_interface"`
-	StemProfile          string   `json:"stem_profile"`
-}
-
 type CatalogRuntime struct {
-	ArtifactID           string                       `json:"artifact_id"`
-	TargetTriple         *string                      `json:"target_triple"`
-	Filename             string                       `json:"filename"`
-	ByteSize             uint64                       `json:"byte_size"`
-	ArchiveDigest        string                       `json:"archive_digest"`
-	DownloadURL          string                       `json:"download_url"`
-	ExtractedFileDigests map[string]CatalogFileDigest `json:"extracted_file_digests"`
-	Runtime              CatalogRuntimeMetadata       `json:"runtime"`
-	Deprecation          CatalogDeprecation           `json:"deprecation"`
+	catalogArtifact
+	TargetTriple string                   `json:"target_triple"`
+	Runtime      struct{ Version string } `json:"runtime"`
 }
-
-type CatalogRuntimeMetadata struct {
-	Version                   string   `json:"version"`
-	OrtCAPILevel              string   `json:"ort_c_api_level"`
-	ExecutionProviders        []string `json:"execution_providers"`
-	SupportedModelArtifactIDs []string `json:"supported_model_artifact_ids"`
-	CompanionFiles            []string `json:"companion_files"`
-}
-
 type CatalogPlugin struct {
-	ArtifactID           string                       `json:"artifact_id"`
-	TargetTriple         string                       `json:"target_triple"`
-	Provider             string                       `json:"provider"`
-	Version              string                       `json:"version"`
-	Filename             string                       `json:"filename"`
-	ByteSize             uint64                       `json:"byte_size"`
-	ArchiveDigest        string                       `json:"archive_digest"`
-	DownloadURL          string                       `json:"download_url"`
-	ExtractedFileDigests map[string]CatalogFileDigest `json:"extracted_file_digests"`
+	catalogArtifact
+	TargetTriple string `json:"target_triple"`
+	Provider     string `json:"provider"`
 }
 
-type CompatibilityEdge struct {
-	ExecutionProvider string `json:"execution_provider"`
-	ModelArtifactID   string `json:"model_artifact_id"`
-	RuntimeArtifactID string `json:"runtime_artifact_id"`
-	Status            string `json:"status"`
-	TargetTriple      string `json:"target_triple"`
-}
+func (m *CatalogModel) IsDirectModel() bool { return strings.HasSuffix(m.Filename, ".onnx") }
 
 type VerifiedCatalog struct {
 	Generation uint64
@@ -144,62 +92,14 @@ type VerifiedCatalog struct {
 	Manifest   ReleaseManifest
 }
 
-type InstalledFileRecord struct {
-	Path   string `json:"path"`
-	Size   uint64 `json:"size"`
-	SHA256 string `json:"sha256"`
+type HTTPClient interface {
+	Do(*http.Request) (*http.Response, error)
 }
 
-type InstalledArtifactRecord struct {
-	RecordSchema    string                `json:"record_schema"`
-	CatalogSchema   string                `json:"catalog_schema"`
-	Generation      uint64                `json:"generation"`
-	ReleaseID       string                `json:"release_id"`
-	ArtifactID      string                `json:"artifact_id"`
-	Kind            string                `json:"kind"`
-	Target          *string               `json:"target"`
-	Variant         *string               `json:"variant"`
-	Profile         *string               `json:"profile"`
-	Format          *string               `json:"format"`
-	Precision       *string               `json:"precision"`
-	TensorInterface *string               `json:"tensor_interface"`
-	UpstreamVersion string                `json:"upstream_version"`
-	DownloadURL     string                `json:"download_url"`
-	ArchiveSize     uint64                `json:"archive_size"`
-	ArchiveSHA256   string                `json:"archive_sha256"`
-	Files           []InstalledFileRecord `json:"files"`
-	CompatibleIDs   []string              `json:"compatible_ids"`
-	InstalledAtUnix uint64                `json:"installed_at_unix"`
-}
-
-func sha256HexBytes(b []byte) string {
-	sum := sha256.Sum256(b)
-	return hex.EncodeToString(sum[:])
-}
-
-func sha256File(path string) (string, error) {
-	f, err := os.Open(path)
-	if err != nil {
-		return "", err
-	}
-	defer f.Close()
-	h := sha256.New()
-	if _, err := io.Copy(h, f); err != nil {
-		return "", err
-	}
-	return hex.EncodeToString(h.Sum(nil)), nil
-}
-
-func validSHA256(v string) bool {
-	if len(v) != 64 {
-		return false
-	}
-	for _, c := range v {
-		if !(c >= '0' && c <= '9' || c >= 'a' && c <= 'f' || c >= 'A' && c <= 'F') {
-			return false
-		}
-	}
-	return true
+func sha256HexBytes(b []byte) string { sum := sha256.Sum256(b); return hex.EncodeToString(sum[:]) }
+func validSHA256(s string) bool {
+	_, err := hex.DecodeString(s)
+	return len(s) == 64 && err == nil
 }
 
 func ParseStablePointer(b []byte) (*StablePointer, error) {
@@ -207,103 +107,78 @@ func ParseStablePointer(b []byte) (*StablePointer, error) {
 	if err := json.Unmarshal(b, &p); err != nil {
 		return nil, err
 	}
-	if p.SchemaVersion != PointerSchemaV1 && p.SchemaVersion != PointerSchemaV2 {
-		return nil, fmt.Errorf("unsupported catalog format %s", p.SchemaVersion)
-	}
-	if p.Channel != "stable" || p.Generation == 0 || p.ReleaseID == "" || !validSHA256(p.ReleaseManifestSHA256) || p.ReleaseManifestSize == 0 || p.ReleaseManifestSize > maxManifestBytes || !strings.HasPrefix(p.ReleaseManifestURL, "https://") {
+	if p.SchemaVersion != pointerSchemaV2 || p.Channel != "stable" || p.Generation == 0 || p.ReleaseID == "" || !validSHA256(p.ReleaseManifestSHA256) || p.ReleaseManifestSize == 0 || p.ReleaseManifestSize > maxManifestBytes || !strings.HasPrefix(p.ReleaseManifestURL, "https://") {
 		return nil, errors.New("invalid stable catalog pointer")
 	}
 	return &p, nil
 }
-
 func VerifyAndParseManifest(b []byte, p *StablePointer) (*ReleaseManifest, error) {
-	if uint64(len(b)) != p.ReleaseManifestSize {
-		return nil, fmt.Errorf("release manifest size mismatch: got %d want %d", len(b), p.ReleaseManifestSize)
-	}
-	if got := sha256HexBytes(b); got != strings.ToLower(p.ReleaseManifestSHA256) && got != p.ReleaseManifestSHA256 {
-		return nil, fmt.Errorf("release manifest digest mismatch: got %s", got)
+	if uint64(len(b)) != p.ReleaseManifestSize || !strings.EqualFold(sha256HexBytes(b), p.ReleaseManifestSHA256) {
+		return nil, errors.New("release manifest size or digest mismatch")
 	}
 	var m ReleaseManifest
 	if err := json.Unmarshal(b, &m); err != nil {
 		return nil, err
 	}
-	expected := ReleaseSchemaV1
-	if p.SchemaVersion == PointerSchemaV2 {
-		expected = ReleaseSchemaV2
-	}
-	if m.SchemaVersion != expected {
-		return nil, fmt.Errorf("unsupported catalog format %s", m.SchemaVersion)
-	}
-	if m.Generation != p.Generation || m.ReleaseID != p.ReleaseID {
+	if m.SchemaVersion != releaseSchemaV2 || m.Generation != p.Generation || m.ReleaseID != p.ReleaseID {
 		return nil, errors.New("release manifest does not match stable pointer")
-	}
-	if err := validateManifest(&m); err != nil {
-		return nil, err
 	}
 	return &m, nil
 }
-
-func validateManifest(m *ReleaseManifest) error {
-	if len(m.Artifacts.Models) == 0 || len(m.Artifacts.Runtimes) == 0 || len(m.Compatibility) == 0 {
-		return errors.New("release manifest is structurally incomplete")
-	}
-	ids := map[string]bool{}
-	runtimes := map[string]bool{}
-	for _, r := range m.Artifacts.Runtimes {
-		if ids[r.ArtifactID] || r.ByteSize == 0 || !validSHA256(r.ArchiveDigest) || !strings.HasPrefix(r.DownloadURL, "https://") {
-			return fmt.Errorf("invalid runtime artifact %s", r.ArtifactID)
-		}
-		ids[r.ArtifactID] = true
-		runtimes[r.ArtifactID] = true
-	}
-	for _, pl := range m.Artifacts.Plugins {
-		if ids[pl.ArtifactID] || pl.Provider != "webgpu" || pl.ByteSize == 0 || !validSHA256(pl.ArchiveDigest) || !strings.HasPrefix(pl.DownloadURL, "https://") {
-			return fmt.Errorf("invalid plugin artifact %s", pl.ArtifactID)
-		}
-		ids[pl.ArtifactID] = true
-	}
-	for _, mm := range m.Artifacts.Models {
-		if ids[mm.ArtifactID] || mm.ByteSize == 0 || !validSHA256(mm.ArchiveDigest) || !strings.HasPrefix(mm.DownloadURL, "https://") || strings.ContainsAny(mm.Filename, `/\\`) {
-			return fmt.Errorf("invalid model artifact %s", mm.ArtifactID)
-		}
-		ids[mm.ArtifactID] = true
-		if _, _, err := mm.PrimaryModelFile(); err != nil {
-			return err
-		}
-		if mm.Model.Format != "onnx" {
-			return fmt.Errorf("model %s format is not onnx", mm.ArtifactID)
-		}
-		for _, rid := range mm.Model.CompatibleRuntimeIDs {
-			if !runtimes[rid] {
-				return fmt.Errorf("model %s references unknown runtime %s", mm.ArtifactID, rid)
-			}
-		}
-	}
-	return nil
-}
-
-func (m *CatalogModel) PrimaryModelFile() (string, CatalogFileDigest, error) {
-	var found []string
-	for path := range m.ExtractedFileDigests {
-		if strings.HasSuffix(path, ".onnx") {
-			found = append(found, path)
-		}
-	}
-	if len(found) != 1 {
-		return "", CatalogFileDigest{}, fmt.Errorf("model %s declares %d onnx files", m.ArtifactID, len(found))
-	}
-	return found[0], m.ExtractedFileDigests[found[0]], nil
-}
-func (m *CatalogModel) IsArchived() bool {
-	return strings.HasSuffix(m.Filename, ".tar.gz") || strings.HasSuffix(m.Filename, ".tgz") || strings.HasSuffix(m.Filename, ".zip")
-}
-
 func EmbeddedCatalog() (*VerifiedCatalog, error) {
 	p, err := ParseStablePointer(embeddedPointerJSON)
 	if err != nil {
 		return nil, err
 	}
 	m, err := VerifyAndParseManifest(embeddedManifestJSON, p)
+	if err != nil {
+		return nil, err
+	}
+	return &VerifiedCatalog{Generation: m.Generation, ReleaseID: m.ReleaseID, Manifest: *m}, nil
+}
+func readLimited(r io.Reader, limit int64) ([]byte, error) {
+	b, err := io.ReadAll(io.LimitReader(r, limit+1))
+	if err == nil && int64(len(b)) > limit {
+		err = errors.New("response exceeded size bound")
+	}
+	return b, err
+}
+func FetchStableCatalog(client HTTPClient) (*VerifiedCatalog, error) {
+	if client == nil {
+		client = &http.Client{Timeout: 30 * time.Second}
+	}
+	embedded, err := EmbeddedCatalog()
+	if err != nil {
+		return nil, err
+	}
+	get := func(url string, limit int64) ([]byte, error) {
+		req, _ := http.NewRequest(http.MethodGet, url, nil)
+		resp, err := client.Do(req)
+		if err != nil {
+			return nil, err
+		}
+		defer resp.Body.Close()
+		if resp.StatusCode/100 != 2 {
+			return nil, fmt.Errorf("catalog HTTP %s", resp.Status)
+		}
+		return readLimited(resp.Body, limit)
+	}
+	pb, err := get(StablePointerURL, maxPointerBytes)
+	if err != nil {
+		return nil, err
+	}
+	p, err := ParseStablePointer(pb)
+	if err != nil {
+		return nil, err
+	}
+	if p.Generation < embedded.Generation {
+		return nil, fmt.Errorf("stable catalog generation %d is older than embedded generation %d", p.Generation, embedded.Generation)
+	}
+	mb, err := get(p.ReleaseManifestURL, maxManifestBytes)
+	if err != nil {
+		return nil, err
+	}
+	m, err := VerifyAndParseManifest(mb, p)
 	if err != nil {
 		return nil, err
 	}
@@ -326,198 +201,454 @@ func CurrentTargetTriple() string {
 		return runtime.GOARCH + "-unknown-" + runtime.GOOS
 	}
 }
-
-func ResolveRuntime(m *ReleaseManifest, target string, preferred model.ExecutionProvider) (*CatalogRuntime, error) {
-	var matches []int
-	for i, r := range m.Artifacts.Runtimes {
-		if r.TargetTriple != nil && *r.TargetTriple == target && !r.Deprecation.Deprecated {
-			matches = append(matches, i)
+func ResolveRuntime(m *ReleaseManifest, target string) (*CatalogRuntime, error) {
+	for i := range m.Artifacts.Runtimes {
+		rt := &m.Artifacts.Runtimes[i]
+		if rt.TargetTriple == target {
+			return rt, nil
 		}
 	}
-	if len(matches) == 0 {
-		return nil, fmt.Errorf("catalog has no active runtime for target %s", target)
-	}
-	for _, i := range matches {
-		r := &m.Artifacts.Runtimes[i]
-		if len(r.Runtime.ExecutionProviders) == 1 && r.Runtime.ExecutionProviders[0] == "cpu" {
-			return r, nil
-		}
-	}
-	return &m.Artifacts.Runtimes[matches[0]], nil
+	return nil, fmt.Errorf("catalog has no runtime for target %s", target)
 }
-
 func ResolveModel(m *ReleaseManifest, variant model.ModelVariant) (*CatalogModel, error) {
-	var best *CatalogModel
 	for i := range m.Artifacts.Models {
 		mm := &m.Artifacts.Models[i]
-		if mm.Variant == string(variant) && !mm.Deprecation.Deprecated && mm.Model.TensorInterface == loadableTensorInterface && (best == nil || mm.ByteSize < best.ByteSize) {
-			best = mm
+		if mm.Variant == string(variant) {
+			return mm, nil
 		}
 	}
-	if best == nil {
-		return nil, fmt.Errorf("catalog has no loadable spectral-core model for variant %s", variant)
-	}
-	return best, nil
+	return nil, fmt.Errorf("catalog has no model for variant %s", variant)
 }
-
 func ResolveWebGPUPlugin(m *ReleaseManifest, target string) *CatalogPlugin {
 	for i := range m.Artifacts.Plugins {
-		p := &m.Artifacts.Plugins[i]
-		if p.Provider == "webgpu" && p.TargetTriple == target {
+		if p := &m.Artifacts.Plugins[i]; p.Provider == "webgpu" && p.TargetTriple == target {
 			return p
 		}
 	}
 	return nil
 }
 
-func readLimited(r io.Reader, limit int64) ([]byte, error) {
-	var buf bytes.Buffer
-	if _, err := io.CopyN(&buf, r, limit+1); err != nil && err != io.EOF {
-		return nil, err
-	}
-	if int64(buf.Len()) > limit {
-		return nil, errors.New("response exceeded size bound")
-	}
-	return buf.Bytes(), nil
+type progressWriter struct {
+	w        io.Writer
+	total    *uint64
+	progress func(uint64, *uint64)
+	done     uint64
+	last     time.Time
 }
 
-type HTTPClient interface {
-	Do(*http.Request) (*http.Response, error)
+func (p *progressWriter) Write(b []byte) (int, error) {
+	n, err := p.w.Write(b)
+	p.done += uint64(n)
+	if p.progress != nil && time.Since(p.last) >= 150*time.Millisecond {
+		p.progress(p.done, p.total)
+		p.last = time.Now()
+	}
+	return n, err
 }
 
-func FetchStableCatalog(client HTTPClient) (*VerifiedCatalog, error) {
+func downloadVerified(ctx context.Context, client HTTPClient, url string, size uint64, digest, dir string, progress func(uint64, *uint64)) (string, error) {
+	if size == 0 || size > maxDownloadBytes || !validSHA256(digest) || !strings.HasPrefix(url, "https://") {
+		return "", fmt.Errorf("artifact declares invalid size, digest, or URL")
+	}
 	if client == nil {
-		client = &http.Client{Timeout: 30 * time.Second}
+		client = &http.Client{Timeout: 2 * time.Minute}
 	}
-	embedded, err := EmbeddedCatalog()
+	_ = os.MkdirAll(dir, 0o755)
+	ctx, cancel := context.WithTimeout(ctx, time.Hour)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
-		return nil, err
+		return "", err
 	}
-	req, _ := http.NewRequest(http.MethodGet, StablePointerURL, nil)
 	resp, err := client.Do(req)
 	if err != nil {
-		return nil, err
+		return "", err
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode/100 != 2 {
-		return nil, fmt.Errorf("catalog pointer HTTP %s", resp.Status)
+		return "", fmt.Errorf("artifact download HTTP %s", resp.Status)
 	}
-	pb, err := readLimited(resp.Body, maxPointerBytes)
+	f, err := os.CreateTemp(dir, "download-*")
 	if err != nil {
-		return nil, err
+		return "", err
 	}
-	p, err := ParseStablePointer(pb)
-	if err != nil {
-		return nil, err
+	tmp := f.Name()
+	ok := false
+	defer func() {
+		_ = f.Close()
+		if !ok {
+			_ = os.Remove(tmp)
+		}
+	}()
+	h := sha256.New()
+	if progress != nil {
+		progress(0, &size)
 	}
-	if p.Generation < embedded.Generation {
-		return nil, fmt.Errorf("stable catalog generation %d is older than embedded generation %d", p.Generation, embedded.Generation)
+	pw := &progressWriter{w: f, total: &size, progress: progress, last: time.Now()}
+	got, copyErr := io.CopyBuffer(pw, io.TeeReader(io.LimitReader(resp.Body, int64(size)+1), h), make([]byte, 64*1024))
+	if copyErr != nil {
+		return "", copyErr
 	}
-	req, _ = http.NewRequest(http.MethodGet, p.ReleaseManifestURL, nil)
-	resp, err = client.Do(req)
-	if err != nil {
-		return nil, err
+	if uint64(got) > size {
+		return "", errors.New("artifact exceeded declared size")
 	}
-	defer resp.Body.Close()
-	if resp.StatusCode/100 != 2 {
-		return nil, fmt.Errorf("release manifest HTTP %s", resp.Status)
+	if err := f.Close(); err != nil {
+		return "", err
 	}
-	mb, err := readLimited(resp.Body, maxManifestBytes)
-	if err != nil {
-		return nil, err
+	if uint64(got) != size {
+		return "", fmt.Errorf("artifact truncated: got %d want %d", got, size)
 	}
-	manifest, err := VerifyAndParseManifest(mb, p)
-	if err != nil {
-		return nil, err
+	if actual := hex.EncodeToString(h.Sum(nil)); !strings.EqualFold(actual, digest) {
+		return "", fmt.Errorf("artifact digest mismatch: got %s want %s", actual, digest)
 	}
-	return &VerifiedCatalog{Generation: manifest.Generation, ReleaseID: manifest.ReleaseID, Manifest: *manifest}, nil
+	if progress != nil {
+		progress(uint64(got), &size)
+	}
+	ok = true
+	return tmp, nil
 }
 
-func InstalledIdentityPath(modelPath string) string { return modelPath + ".identity.json" }
-
-func (r *InstalledArtifactRecord) structurallyValid() bool {
-	if r.RecordSchema != InstalledIdentitySchemaV1 || !validSHA256(r.ArchiveSHA256) || r.ArchiveSize == 0 || r.Generation == 0 || r.ArtifactID == "" {
-		return false
+func safeArchivePath(raw string) (string, error) {
+	raw = strings.ReplaceAll(raw, "\\", "/")
+	if raw == "" || strings.HasPrefix(raw, "/") || strings.Contains(raw, ":") {
+		return "", fmt.Errorf("archive member %q is not a safe relative path", raw)
 	}
-	for _, f := range r.Files {
-		if f.Path == "" || !validSHA256(f.SHA256) {
-			return false
+	for _, part := range strings.Split(raw, "/") {
+		if part == ".." {
+			return "", fmt.Errorf("archive member %q attempts traversal", raw)
 		}
 	}
-	return true
-}
-
-func ReadArtifactRecord(path string) *InstalledArtifactRecord {
-	b, err := os.ReadFile(path)
-	if err != nil {
-		return nil
+	clean := path.Clean(raw)
+	if clean == "." || clean == "" {
+		return "", errors.New("archive member has empty path")
 	}
-	var r InstalledArtifactRecord
-	if json.Unmarshal(b, &r) != nil || !r.structurallyValid() {
-		return nil
-	}
-	return &r
+	return clean, nil
 }
-func ReadInstalledIdentity(modelPath string) *InstalledArtifactRecord {
-	return ReadArtifactRecord(InstalledIdentityPath(modelPath))
-}
-
-func WriteArtifactRecord(path string, r *InstalledArtifactRecord) error {
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return err
-	}
-	b, err := json.MarshalIndent(r, "", "  ")
+func writeArchiveFile(dest, name string, r io.Reader, size int64) error {
+	full := filepath.Join(dest, filepath.FromSlash(name))
+	_ = os.MkdirAll(filepath.Dir(full), 0o755)
+	f, err := os.OpenFile(full, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o644)
 	if err != nil {
 		return err
 	}
-	tmp := path + ".tmp"
+	_, copyErr := io.CopyN(f, r, size)
+	closeErr := f.Close()
+	if copyErr == nil {
+		copyErr = closeErr
+	}
+	return copyErr
+}
+func extractArchive(archive, sourceName, dest string) error {
+	if err := os.MkdirAll(dest, 0o755); err != nil {
+		return err
+	}
+	files, expanded := 0, uint64(0)
+	add := func(name string, r io.Reader, size int64) error {
+		if files >= maxArchiveFiles || size < 0 || uint64(size) > maxExpandedBytes-expanded {
+			return errors.New("archive exceeds safety limits")
+		}
+		if err := writeArchiveFile(dest, name, r, size); err != nil {
+			return err
+		}
+		expanded += uint64(size)
+		files++
+		return nil
+	}
+	if strings.HasSuffix(sourceName, ".zip") || strings.HasSuffix(sourceName, ".whl") {
+		zr, err := zip.OpenReader(archive)
+		if err != nil {
+			return err
+		}
+		defer zr.Close()
+		for _, zf := range zr.File {
+			if zf.FileInfo().IsDir() || zf.FileInfo().Mode()&os.ModeSymlink != 0 {
+				continue
+			}
+			name, err := safeArchivePath(zf.Name)
+			if err != nil {
+				return err
+			}
+			rc, err := zf.Open()
+			if err != nil {
+				return err
+			}
+			err = add(name, rc, int64(zf.UncompressedSize64))
+			_ = rc.Close()
+			if err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	f, err := os.Open(archive)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	var r io.Reader = f
+	if strings.HasSuffix(sourceName, ".tar.gz") || strings.HasSuffix(sourceName, ".tgz") {
+		gz, err := gzip.NewReader(f)
+		if err != nil {
+			return err
+		}
+		defer gz.Close()
+		r = gz
+	} else if strings.HasSuffix(sourceName, ".tar.xz") {
+		xr, err := xz.NewReader(f)
+		if err != nil {
+			return err
+		}
+		r = xr
+	} else {
+		return fmt.Errorf("unsupported archive format for %s", sourceName)
+	}
+	tr := tar.NewReader(r)
+	for {
+		hdr, err := tr.Next()
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			return err
+		}
+		if hdr.Typeflag != tar.TypeReg {
+			continue
+		}
+		name, err := safeArchivePath(hdr.Name)
+		if err != nil {
+			return err
+		}
+		if err := add(name, tr, hdr.Size); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+func ORTRuntimeFilename() string {
+	if runtime.GOOS == "windows" {
+		return "onnxruntime.dll"
+	}
+	if runtime.GOOS == "darwin" {
+		return "libonnxruntime.dylib"
+	}
+	return "libonnxruntime.so"
+}
+func runtimeLibraryPath(files map[string]struct{}) string {
+	versioned := ""
+	for name := range files {
+		base := path.Base(name)
+		if base == ORTRuntimeFilename() || base == "onnxruntime.dll" {
+			return name
+		}
+		if strings.HasPrefix(base, "libonnxruntime.") && strings.HasSuffix(base, ".dylib") || strings.HasPrefix(base, "libonnxruntime.so.") {
+			versioned = name
+		}
+	}
+	return versioned
+}
+func webgpuLibraryPath(files map[string]struct{}) string {
+	want := "libonnxruntime_providers_webgpu.so"
+	if runtime.GOOS == "darwin" {
+		want = "libonnxruntime_providers_webgpu.dylib"
+	} else if runtime.GOOS == "windows" {
+		want = "onnxruntime_providers_webgpu.dll"
+	}
+	for name := range files {
+		if path.Base(name) == want {
+			return name
+		}
+	}
+	return ""
+}
+
+type activeRuntime struct {
+	ArtifactID    string `json:"artifact_id"`
+	Version       string `json:"version"`
+	Library       string `json:"library"`
+	WebGPU        string `json:"webgpu,omitempty"`
+	ArchiveSHA256 string `json:"archive_sha256"`
+}
+
+func runtimesRoot(appDataDir string) string { return filepath.Join(appDataDir, "runtimes") }
+func runtimeDir(appDataDir, artifactID string) string {
+	return filepath.Join(runtimesRoot(appDataDir), artifactID)
+}
+func activeRuntimePath(appDataDir string) string {
+	return filepath.Join(runtimesRoot(appDataDir), "active.json")
+}
+func (a *activeRuntime) libraryPath(appDataDir string) string {
+	return filepath.Join(runtimeDir(appDataDir, a.ArtifactID), filepath.FromSlash(a.Library))
+}
+func (a *activeRuntime) webgpuPath(appDataDir string) string {
+	if a.WebGPU == "" {
+		return ""
+	}
+	return filepath.Join(runtimeDir(appDataDir, a.ArtifactID), filepath.FromSlash(a.WebGPU))
+}
+func writeJSONAtomic(name string, v any) error {
+	_ = os.MkdirAll(filepath.Dir(name), 0o755)
+	b, err := json.MarshalIndent(v, "", "  ")
+	if err != nil {
+		return err
+	}
+	tmp := name + ".tmp"
 	if err := os.WriteFile(tmp, b, 0o644); err != nil {
 		return err
 	}
-	return os.Rename(tmp, path)
+	return os.Rename(tmp, name)
 }
-func WriteInstalledIdentity(modelPath string, r *InstalledArtifactRecord) error {
-	return WriteArtifactRecord(InstalledIdentityPath(modelPath), r)
-}
-func DeleteInstalledIdentity(modelPath string) error {
-	err := os.Remove(InstalledIdentityPath(modelPath))
-	if os.IsNotExist(err) {
+
+func readActiveRuntime(appDataDir string) *activeRuntime {
+	b, err := os.ReadFile(activeRuntimePath(appDataDir))
+	if err != nil {
 		return nil
 	}
+	var a activeRuntime
+	if json.Unmarshal(b, &a) != nil || a.ArtifactID == "" || a.Library == "" || !validSHA256(a.ArchiveSHA256) {
+		return nil
+	}
+	if st, err := os.Stat(a.libraryPath(appDataDir)); err != nil || st.IsDir() {
+		return nil
+	}
+	return &a
+}
+func activateRuntime(appDataDir string, a *activeRuntime, previous *activeRuntime) error {
+	if err := writeJSONAtomic(activeRuntimePath(appDataDir), a); err != nil {
+		return err
+	}
+	if previous != nil && previous.ArtifactID != a.ArtifactID {
+		_ = os.RemoveAll(runtimeDir(appDataDir, previous.ArtifactID))
+	}
+	return nil
+}
+func installArchivedArtifact(ctx context.Context, client HTTPClient, a catalogArtifact, dest string, progress func(uint64, *uint64)) error {
+	archive, err := downloadVerified(ctx, client, a.DownloadURL, a.ByteSize, a.ArchiveDigest, filepath.Dir(dest), progress)
+	if err != nil {
+		return err
+	}
+	defer os.Remove(archive)
+	_ = os.RemoveAll(dest)
+	err = extractArchive(archive, a.Filename, dest)
 	return err
 }
-
-func IdentityFromCatalogModel(mm *CatalogModel, c *VerifiedCatalog) *InstalledArtifactRecord {
-	files := make([]InstalledFileRecord, 0, len(mm.ExtractedFileDigests))
-	for p, d := range mm.ExtractedFileDigests {
-		files = append(files, InstalledFileRecord{Path: p, Size: d.Size, SHA256: d.SHA256})
+func installWebGPU(ctx context.Context, client HTTPClient, dir string, plugin *CatalogPlugin, progress func(uint64, *uint64)) string {
+	if plugin == nil {
+		return ""
 	}
-	variant, profile := mm.Variant, mm.Profile
-	format, precision, tensor := mm.Model.Format, mm.Model.Precision, mm.Model.TensorInterface
-	return &InstalledArtifactRecord{RecordSchema: InstalledIdentitySchemaV1, CatalogSchema: mmSchema(c), Generation: c.Generation, ReleaseID: c.ReleaseID, ArtifactID: mm.ArtifactID, Kind: "model", Variant: &variant, Profile: &profile, Format: &format, Precision: &precision, TensorInterface: &tensor, UpstreamVersion: mm.Upstream.Tag, DownloadURL: mm.DownloadURL, ArchiveSize: mm.ByteSize, ArchiveSHA256: mm.ArchiveDigest, Files: files, CompatibleIDs: append([]string(nil), mm.Model.CompatibleRuntimeIDs...), InstalledAtUnix: uint64(time.Now().Unix())}
-}
-func mmSchema(c *VerifiedCatalog) string { return c.Manifest.SchemaVersion }
-
-func RecordFromCatalogRuntime(rt *CatalogRuntime, c *VerifiedCatalog) *InstalledArtifactRecord {
-	files := make([]InstalledFileRecord, 0, len(rt.ExtractedFileDigests))
-	for p, d := range rt.ExtractedFileDigests {
-		files = append(files, InstalledFileRecord{Path: p, Size: d.Size, SHA256: d.SHA256})
+	library := webgpuLibraryPath(plugin.ExtractedFileDigests)
+	if library == "" {
+		return ""
 	}
-	return &InstalledArtifactRecord{RecordSchema: InstalledIdentitySchemaV1, CatalogSchema: c.Manifest.SchemaVersion, Generation: c.Generation, ReleaseID: c.ReleaseID, ArtifactID: rt.ArtifactID, Kind: "runtime", Target: rt.TargetTriple, UpstreamVersion: rt.Runtime.Version, DownloadURL: rt.DownloadURL, ArchiveSize: rt.ByteSize, ArchiveSHA256: rt.ArchiveDigest, Files: files, CompatibleIDs: append([]string(nil), rt.Runtime.SupportedModelArtifactIDs...), InstalledAtUnix: uint64(time.Now().Unix())}
+	dest := filepath.Join(dir, "webgpu")
+	if _, err := os.Stat(filepath.Join(dest, filepath.FromSlash(library))); err == nil {
+		return filepath.ToSlash(filepath.Join("webgpu", filepath.FromSlash(library)))
+	}
+	if installArchivedArtifact(ctx, client, plugin.catalogArtifact, dest, progress) != nil {
+		return ""
+	}
+	return filepath.ToSlash(filepath.Join("webgpu", filepath.FromSlash(library)))
 }
-
-func CompareInstalledArtifact(installed *InstalledArtifactRecord, artifactID, digest string, catalog *VerifiedCatalog, fileExists bool) (model.ModelUpdateState, *InstalledArtifactRecord, error) {
-	if installed == nil {
-		if fileExists {
-			return model.ModelUpdateInstalledWithoutIdentity, nil, nil
+func installRuntime(ctx context.Context, client HTTPClient, appDataDir string, rt *CatalogRuntime, plugin *CatalogPlugin, progress func(uint64, *uint64)) (*activeRuntime, error) {
+	previous := readActiveRuntime(appDataDir)
+	if active := previous; active != nil && active.ArtifactID == rt.ArtifactID && strings.EqualFold(active.ArchiveSHA256, rt.ArchiveDigest) {
+		if active.WebGPU == "" && plugin != nil {
+			active.WebGPU = installWebGPU(ctx, client, runtimeDir(appDataDir, active.ArtifactID), plugin, progress)
+			_ = writeJSONAtomic(activeRuntimePath(appDataDir), active)
 		}
-		return model.ModelUpdateNotInstalled, nil, nil
+		return active, nil
 	}
-	if installed.Generation > catalog.Generation {
-		return "", nil, fmt.Errorf("catalog generation %d is older than installed generation %d", catalog.Generation, installed.Generation)
+	library := runtimeLibraryPath(rt.ExtractedFileDigests)
+	if library == "" {
+		return nil, errors.New("runtime archive does not contain the ONNX Runtime library")
 	}
-	if installed.ArtifactID == artifactID && strings.EqualFold(installed.ArchiveSHA256, digest) {
-		return model.ModelUpdateUpToDate, installed, nil
+	dest := runtimeDir(appDataDir, rt.ArtifactID)
+	if err := installArchivedArtifact(ctx, client, rt.catalogArtifact, dest, progress); err != nil {
+		return nil, err
 	}
-	return model.ModelUpdateAvailable, installed, nil
+	active := &activeRuntime{ArtifactID: rt.ArtifactID, Version: rt.Runtime.Version, Library: library, ArchiveSHA256: rt.ArchiveDigest}
+	active.WebGPU = installWebGPU(ctx, client, dest, plugin, progress)
+	return active, activateRuntime(appDataDir, active, previous)
+}
+func deleteRuntimeFiles(appDataDir string) error { return os.RemoveAll(runtimesRoot(appDataDir)) }
+
+type modelDownload struct {
+	Variant                              model.ModelVariant
+	ArtifactID, Tag, DownloadURL, SHA256 string
+	Size                                 uint64
+}
+
+type modelMeta struct {
+	ArtifactID string `json:"artifact_id"`
+	SHA256     string `json:"sha256"`
+	Size       uint64 `json:"size"`
+	Generation uint64 `json:"generation"`
+	Version    string `json:"version"`
+}
+
+func modelDownloadFromCatalog(c *VerifiedCatalog, variant model.ModelVariant) (*modelDownload, error) {
+	mm, err := ResolveModel(&c.Manifest, variant)
+	if err != nil {
+		return nil, err
+	}
+	if mm.IsDirectModel() {
+		return &modelDownload{Variant: variant, ArtifactID: mm.ArtifactID, Tag: mm.Upstream.Tag, DownloadURL: mm.DownloadURL, SHA256: mm.ArchiveDigest, Size: mm.ByteSize}, nil
+	}
+	return nil, fmt.Errorf("model %s is not a direct ONNX artifact", mm.ArtifactID)
+}
+
+func embeddedModelDownload(variant model.ModelVariant) (*modelDownload, error) {
+	c, err := EmbeddedCatalog()
+	if err != nil {
+		return nil, err
+	}
+	return modelDownloadFromCatalog(c, variant)
+}
+func managedModelPath(appDataDir string, variant model.ModelVariant) string {
+	return filepath.Join(appDataDir, "models", string(variant)+".onnx")
+}
+func modelMetaPath(modelPath string) string { return modelPath + ".meta.json" }
+func readModelMeta(modelPath string) *modelMeta {
+	b, err := os.ReadFile(modelMetaPath(modelPath))
+	if err != nil {
+		return nil
+	}
+	var meta modelMeta
+	if json.Unmarshal(b, &meta) != nil || meta.ArtifactID == "" || !validSHA256(meta.SHA256) || meta.Size == 0 {
+		return nil
+	}
+	return &meta
+}
+func modelFileValid(modelPath string, meta *modelMeta) bool {
+	if meta == nil {
+		return false
+	}
+	st, err := os.Stat(modelPath)
+	return err == nil && !st.IsDir() && uint64(st.Size()) == meta.Size
+}
+func installModel(ctx context.Context, client HTTPClient, appDataDir string, d *modelDownload, generation uint64, progress func(uint64, *uint64)) error {
+	dest := managedModelPath(appDataDir, d.Variant)
+	if meta := readModelMeta(dest); meta != nil && meta.ArtifactID == d.ArtifactID && strings.EqualFold(meta.SHA256, d.SHA256) && modelFileValid(dest, meta) {
+		return nil
+	}
+	archive, err := downloadVerified(ctx, client, d.DownloadURL, d.Size, d.SHA256, filepath.Dir(dest), progress)
+	if err != nil {
+		return err
+	}
+	_ = os.Remove(dest)
+	if err = os.Rename(archive, dest); err != nil {
+		_ = os.Remove(archive)
+		return err
+	}
+	return writeJSONAtomic(modelMetaPath(dest), &modelMeta{ArtifactID: d.ArtifactID, SHA256: d.SHA256, Size: d.Size, Generation: generation, Version: d.Tag})
+}
+
+func removeModelFiles(appDataDir string, variant model.ModelVariant) error {
+	name := managedModelPath(appDataDir, variant)
+	if err := os.Remove(name); err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	if err := os.Remove(modelMetaPath(name)); err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	return nil
 }

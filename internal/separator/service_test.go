@@ -2,6 +2,7 @@ package separator
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -307,28 +308,15 @@ func TestSeparationPersistsStemsThroughStore(t *testing.T) {
 		t.Fatalf("records %#v", store.records)
 	}
 	if _, err := os.Stat(filepath.Join(store.dir, "vocals.wav")); err != nil {
-		if _, err2 := os.Stat(filepath.Join(store.dir, "vocals.ogg")); err2 != nil {
-			t.Fatal("stem not written through store directory")
-		}
+		t.Fatal("stem not written through store directory")
 	}
 }
 
-func TestDeleteRuntimeRefusesProcessCommitAndCleansLegacyRuntime(t *testing.T) {
+func TestDeleteRuntimeRefusesProcessCommit(t *testing.T) {
 	app := t.TempDir()
-	legacy := filepath.Join(app, "onnxruntime", ORTRuntimeFilename())
-	if err := os.MkdirAll(filepath.Dir(legacy), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(legacy, []byte("not a runtime"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := DeleteRuntime(app); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := os.Stat(filepath.Join(app, "onnxruntime")); !os.IsNotExist(err) {
-		t.Fatal("legacy onnxruntime directory remained")
-	}
-
+	svc := NewService(ServiceOptions{AppDataDir: app, BackendFactory: func(context.Context, string, model.ExecutionProvider) (InferenceBackend, error) {
+		return newFakeBackend(4096), nil
+	}})
 	ortProcessState.Lock()
 	oldPath, oldRuntime := ortProcessState.committedPath, ortProcessState.runtime
 	ortProcessState.committedPath, ortProcessState.runtime = "/tmp/committed", &ortRuntime{}
@@ -338,10 +326,23 @@ func TestDeleteRuntimeRefusesProcessCommitAndCleansLegacyRuntime(t *testing.T) {
 		ortProcessState.committedPath, ortProcessState.runtime = oldPath, oldRuntime
 		ortProcessState.Unlock()
 	}()
-	svc := NewService(ServiceOptions{AppDataDir: app, BackendFactory: func(context.Context, string, model.ExecutionProvider) (InferenceBackend, error) {
-		return newFakeBackend(4096), nil
-	}})
 	if err := svc.DeleteRuntime(context.Background()); err == nil {
 		t.Fatal("process-committed runtime deletion was accepted")
+	}
+}
+
+func TestBackendFactoryPrefersProcessCommittedRuntime(t *testing.T) {
+	ortProcessState.Lock()
+	oldPath, oldRuntime := ortProcessState.committedPath, ortProcessState.runtime
+	ortProcessState.committedPath, ortProcessState.runtime = filepath.Join(t.TempDir(), "missing-ort-library"), nil
+	ortProcessState.Unlock()
+	defer func() {
+		ortProcessState.Lock()
+		ortProcessState.committedPath, ortProcessState.runtime = oldPath, oldRuntime
+		ortProcessState.Unlock()
+	}()
+	_, err := defaultBackendFactory(t.TempDir())(context.Background(), "model.onnx", model.ExecutionProviderCPU)
+	if err == nil || errors.Is(err, ErrNoRuntime) {
+		t.Fatalf("committed runtime was ignored: %v", err)
 	}
 }

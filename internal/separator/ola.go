@@ -64,10 +64,8 @@ func NewOlaRing(channels, chunkSize, hopSize, totalFrames int) *OlaRing {
 	}
 }
 
-func (r *OlaRing) FlushedFrames() int { return r.flushedFrame }
-
 func (r *OlaRing) AddChunk(chunkStartFrame, chunkFrameCount int, stemSamples, window []float32, sink func([]float32) error) error {
-	if chunkFrameCount < 0 || len(stemSamples) < chunkFrameCount*r.channels || len(window) < chunkFrameCount {
+	if r.channels != Channels || chunkFrameCount < 0 || len(stemSamples) < chunkFrameCount*r.channels || len(window) < chunkFrameCount {
 		return errors.New("OLA chunk buffers are smaller than the declared frame count")
 	}
 	ringEnd := r.baseFrame + r.chunkSize
@@ -103,28 +101,16 @@ func (r *OlaRing) AddChunk(chunkStartFrame, chunkFrameCount int, stemSamples, wi
 		}
 		r.windowSqPtr = unsafe.Pointer(unsafe.SliceData(window))
 	}
-	if r.channels == 2 {
-		for frame := 0; frame < chunkFrameCount; frame++ {
-			w2 := r.windowSq[frame]
-			ringFrame := ringOffset + frame
-			r.norm[ringFrame] += w2
-			sampleBase := frame * 2
-			ringBase := ringFrame * 2
-			r.accum[ringBase] += stemSamples[sampleBase] * w2
-			r.accum[ringBase+1] += stemSamples[sampleBase+1] * w2
-		}
-	} else {
-		for frame := 0; frame < chunkFrameCount; frame++ {
-			w2 := r.windowSq[frame]
-			ringFrame := ringOffset + frame
-			r.norm[ringFrame] += w2
-			sampleBase := frame * r.channels
-			ringBase := ringFrame * r.channels
-			for ch := 0; ch < r.channels; ch++ {
-				r.accum[ringBase+ch] += stemSamples[sampleBase+ch] * w2
-			}
-		}
+	for frame := 0; frame < chunkFrameCount; frame++ {
+		w2 := r.windowSq[frame]
+		ringFrame := ringOffset + frame
+		r.norm[ringFrame] += w2
+		sampleBase := frame * 2
+		ringBase := ringFrame * 2
+		r.accum[ringBase] += stemSamples[sampleBase] * w2
+		r.accum[ringBase+1] += stemSamples[sampleBase+1] * w2
 	}
+
 	return nil
 }
 
@@ -143,40 +129,23 @@ func (r *OlaRing) FlushFinalized(safeThroughFrame int, sink func([]float32) erro
 		_ = r.staging[needed-1]
 	}
 	out := 0
-	if r.channels == 2 {
-		for frame := r.flushedFrame; frame < flushEnd; frame++ {
-			ringFrame := frame - r.baseFrame
-			norm := float32(0)
-			ringBase := 0
-			valid := ringFrame >= 0 && ringFrame < r.chunkSize
-			if valid {
-				norm = r.norm[ringFrame]
-				ringBase = ringFrame * 2
-			}
-			if valid && norm > 1e-8 {
-				r.staging[out] = r.accum[ringBase] / norm
-				r.staging[out+1] = r.accum[ringBase+1] / norm
-			} else {
-				r.staging[out] = 0
-				r.staging[out+1] = 0
-			}
-			out += 2
+	for frame := r.flushedFrame; frame < flushEnd; frame++ {
+		ringFrame := frame - r.baseFrame
+		norm := float32(0)
+		ringBase := 0
+		valid := ringFrame >= 0 && ringFrame < r.chunkSize
+		if valid {
+			norm = r.norm[ringFrame]
+			ringBase = ringFrame * 2
 		}
-	} else {
-		for frame := r.flushedFrame; frame < flushEnd; frame++ {
-			ringFrame := frame - r.baseFrame
-			for ch := 0; ch < r.channels; ch++ {
-				v := float32(0)
-				if ringFrame >= 0 && ringFrame < r.chunkSize {
-					norm := r.norm[ringFrame]
-					if norm > 1e-8 {
-						v = r.accum[ringFrame*r.channels+ch] / norm
-					}
-				}
-				r.staging[out] = v
-				out++
-			}
+		if valid && norm > 1e-8 {
+			r.staging[out] = r.accum[ringBase] / norm
+			r.staging[out+1] = r.accum[ringBase+1] / norm
+		} else {
+			r.staging[out] = 0
+			r.staging[out+1] = 0
 		}
+		out += 2
 	}
 	if err := sink(r.staging); err != nil {
 		return err
@@ -210,29 +179,4 @@ func (r *OlaRing) ShiftTo(newBaseFrame int, sink func([]float32) error) error {
 	clear(r.norm[remaining:])
 	r.baseFrame = newBaseFrame
 	return nil
-}
-
-// ReconstructOverlapped is a small whole-buffer helper used by tests and by
-// callers validating chunk geometry. Production output uses OlaRing directly.
-func ReconstructOverlapped(chunks [][]float32, chunkSize, hopSize, totalFrames, channels int, window []float32) ([]float32, error) {
-	ring := NewOlaRing(channels, chunkSize, hopSize, totalFrames)
-	out := make([]float32, 0, totalFrames*channels)
-	appendSink := func(pcm []float32) error {
-		out = append(out, pcm...)
-		return nil
-	}
-	for i, chunk := range chunks {
-		start := i * hopSize
-		frames := len(chunk) / channels
-		if err := ring.AddChunk(start, frames, chunk, window, appendSink); err != nil {
-			return nil, err
-		}
-		if err := ring.FlushFinalized(start, appendSink); err != nil {
-			return nil, err
-		}
-	}
-	if err := ring.FlushAll(appendSink); err != nil {
-		return nil, err
-	}
-	return out, nil
 }
