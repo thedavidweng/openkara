@@ -106,11 +106,10 @@ func (d *DB) BatchImportSongs(ctx context.Context, items []ImportBatchItem) erro
 			}
 			hashes = append(hashes, song.Hash)
 		}
-		entry, err := NewRemotePublishOutboxEntry(hashes, false)
-		if err != nil {
-			return err
+		if mutationHook != nil {
+			mutationHook()
 		}
-		return upsertRemotePublishOutbox(ctx, tx, entry)
+		return nil
 	})
 }
 

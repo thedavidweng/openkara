@@ -3,58 +3,46 @@ package remote
 import (
 	"bytes"
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strings"
 )
 
 var (
-	ErrNotFound           = errors.New("remote object not found")
-	ErrConflict           = errors.New("remote object conflict")
-	ErrProviderCapability = errors.New("remote provider capability unavailable")
-	ErrAuthRequired       = errors.New("remote authorization required")
-	ErrIntegrity          = errors.New("remote integrity check failed")
-	ErrRemoteContention   = errors.New("remote repository contention")
-	ErrUnmergeable        = errors.New("remote snapshot cannot be merged")
+	ErrNotFound         = errors.New("remote object not found")
+	ErrConflict         = errors.New("remote object conflict")
+	ErrAuthRequired     = errors.New("remote authorization required")
+	ErrIntegrity        = errors.New("remote integrity check failed")
+	ErrRemoteContention = errors.New("remote contention")
 )
 
-// ObjectMeta is the provider-visible identity of one immutable remote object.
-// Revision is opaque and provider-specific; it is only ever compared for
-// equality and passed back to PutCAS.
-type ObjectMeta struct {
-	Size           uint64
-	Revision, ETag string
-	ModifiedAtMS   int64
+type tokenProvider interface {
+	token(ctx context.Context) (string, error)
 }
 
-// ListedObject is one object below a remote repository prefix.
-type ListedObject struct {
+type staticTokenProvider string
+
+func (s staticTokenProvider) token(context.Context) (string, error) { return string(s), nil }
+
+type Dir struct {
+	Name string
 	Path string
-	Meta ObjectMeta
 }
 
-// StorageProvider is the byte-level repository storage boundary. Paths are
-// repository-relative, use '/', and are validated before they reach a network
-// provider. PutImmutable never replaces an existing object. PutCAS replaces an
-// object only when its current revision equals expectedRevision; a nil
-// expected revision means the object must be absent (create-if-absent).
-type StorageProvider interface {
-	List(ctx context.Context, prefix string) ([]ListedObject, error)
-	Get(ctx context.Context, path string) ([]byte, ObjectMeta, error)
-	GetRange(ctx context.Context, path string, offset, length uint64) ([]byte, ObjectMeta, error)
-	PutImmutable(ctx context.Context, path string, data []byte) (ObjectMeta, error)
-	PutCAS(ctx context.Context, path string, data []byte, expectedRevision *string) (ObjectMeta, error)
+// Store is the revision-checked object boundary shared by cloud providers and synced folders.
+type Store interface {
+	Stat(ctx context.Context, path string) (rev string, size int64, err error)
+	ReadRange(ctx context.Context, path string, off, n int64) (io.ReadCloser, error)
+	Put(ctx context.Context, path string, r io.Reader, size int64, ifRev string) (newRev string, err error)
 	Delete(ctx context.Context, path string) error
-	EnsureDir(ctx context.Context, path string) error
-	TestConnection(ctx context.Context) error
+	ListDirs(ctx context.Context, path string) ([]Dir, error)
 }
 
-// ValidateObjectPath rejects paths that can escape the repository namespace.
 func ValidateObjectPath(path string) error {
 	if path == "" || strings.ContainsAny(path, "\\\x00") {
 		return fmt.Errorf("%w: invalid repository object path %q", ErrIntegrity, path)
@@ -71,9 +59,6 @@ func validatePrefix(prefix string) error {
 		return nil
 	}
 	return ValidateObjectPath(strings.TrimSuffix(prefix, "/"))
-}
-func pathUnderPrefix(path, prefix string) bool {
-	return prefix == "" || strings.HasPrefix(path, strings.TrimSuffix(prefix, "/")+"/")
 }
 func cleanRootPath(root, fallback string) string {
 	root = strings.Trim(strings.TrimSpace(root), "/")
@@ -139,18 +124,37 @@ func mapHTTPStatusError(resp *http.Response, service string) error {
 	}
 	return fmt.Errorf("%s request failed with status %d: %s", service, resp.StatusCode, message)
 }
-func readRangeResponse(resp *http.Response, offset, length uint64) ([]byte, error) {
-	data, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return nil, err
+func readAllStore(r io.Reader, size int64) ([]byte, error) {
+	if size >= 0 {
+		data, err := io.ReadAll(io.LimitReader(r, size+1))
+		if err == nil && int64(len(data)) != size {
+			err = fmt.Errorf("%w: short object write", ErrIntegrity)
+		}
+		return data, err
 	}
-	ranged := length != ^uint64(0) || offset != 0
-	if ranged && resp.StatusCode != http.StatusPartialContent && (offset != 0 || uint64(len(data)) > length) {
-		return nil, fmt.Errorf("%w: provider ignored Range", ErrIntegrity)
-	}
-	return data, nil
+	return io.ReadAll(r)
 }
-func sha256HexBytes(data []byte) string {
-	sum := sha256.Sum256(data)
-	return hex.EncodeToString(sum[:])
+
+const (
+	driveAPIBase    = "https://www.googleapis.com"
+	driveUploadBase = "https://www.googleapis.com"
+)
+
+func firstNonempty(values ...string) string {
+	for _, value := range values {
+		if strings.TrimSpace(value) != "" {
+			return value
+		}
+	}
+	return ""
+}
+func writeFileAtomic(path string, data []byte, mode uint32) error {
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return err
+	}
+	tmp := path + ".tmp"
+	if err := os.WriteFile(tmp, data, os.FileMode(mode)); err != nil {
+		return err
+	}
+	return os.Rename(tmp, path)
 }

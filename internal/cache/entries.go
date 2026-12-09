@@ -304,52 +304,16 @@ func (d *DB) AdvanceRotation(ctx context.Context) (model.RotationState, error) {
 	return model.RotationState{SingerNames: names, CurrentIndex: next, Mode: model.RotationMode(mode), Active: active}, nil
 }
 
-type RemotePublishOutboxEntry struct {
-	OperationID        string
-	SongIDsJSON        string
-	WholeRepository    bool
-	ExpectedGeneration *int64
-	SourceDBDigest     *string
-	CreatedAtMS        int64
-	ProjectedAtMS      *int64
-}
+var mutationHook func()
 
-func NewRemotePublishOutboxEntry(songIDs []string, wholeRepository bool) (RemotePublishOutboxEntry, error) {
-	encoded, err := json.Marshal(songIDs)
-	if err != nil {
-		return RemotePublishOutboxEntry{}, err
-	}
-	return RemotePublishOutboxEntry{OperationID: uuid.NewString(), SongIDsJSON: string(encoded), WholeRepository: wholeRepository, CreatedAtMS: time.Now().UnixMilli()}, nil
-}
+func SetMutationHook(hook func()) { mutationHook = hook }
 
 func (d *DB) RecordRemotePublish(ctx context.Context, songIDs []string, wholeRepository bool) error {
-	entry, err := NewRemotePublishOutboxEntry(songIDs, wholeRepository)
-	if err != nil {
+	if err := ctx.Err(); err != nil {
 		return err
 	}
-	return d.UpsertRemotePublishOutbox(ctx, entry)
-}
-
-func upsertRemotePublishOutbox(ctx context.Context, ex interface {
-	ExecContext(context.Context, string, ...any) (sql.Result, error)
-}, e RemotePublishOutboxEntry) error {
-	var eg, sd, pa any
-	if e.ExpectedGeneration != nil {
-		eg = *e.ExpectedGeneration
+	if mutationHook != nil {
+		mutationHook()
 	}
-	if e.SourceDBDigest != nil {
-		sd = *e.SourceDBDigest
-	}
-	if e.ProjectedAtMS != nil {
-		pa = *e.ProjectedAtMS
-	}
-	_, err := ex.ExecContext(ctx, `INSERT OR REPLACE INTO remote_publish_outbox(operation_id,song_ids_json,whole_repository,expected_generation,source_db_digest,created_at_ms,projected_at_ms) VALUES(?,?,?,?,?,?,?)`, e.OperationID, e.SongIDsJSON, e.WholeRepository, eg, sd, e.CreatedAtMS, pa)
-	return err
-}
-func (d *DB) UpsertRemotePublishOutbox(ctx context.Context, e RemotePublishOutboxEntry) error {
-	return upsertRemotePublishOutbox(ctx, d, e)
-}
-func (d *DB) DeleteRemotePublishOutbox(ctx context.Context, operationID string) error {
-	_, err := d.ExecContext(ctx, `DELETE FROM remote_publish_outbox WHERE operation_id=?`, operationID)
-	return err
+	return nil
 }

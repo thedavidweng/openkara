@@ -1,0 +1,231 @@
+package remote
+
+import (
+	"context"
+	"database/sql"
+	"io"
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/thedavidweng/openkara/internal/cache"
+	"github.com/thedavidweng/openkara/internal/config"
+	"github.com/thedavidweng/openkara/internal/credentials"
+	"github.com/thedavidweng/openkara/internal/model"
+	_ "modernc.org/sqlite"
+)
+
+type memoryCreds struct{ values map[string]string }
+
+func newMemoryCreds() *memoryCreds { return &memoryCreds{values: map[string]string{}} }
+func (m *memoryCreds) Get(service, account string) (string, error) {
+	if v := m.values[service+"/"+account]; v != "" {
+		return v, nil
+	}
+	return "", credentials.ErrNotFound
+}
+func (m *memoryCreds) Set(service, account, secret string) error {
+	m.values[service+"/"+account] = secret
+	return nil
+}
+func (m *memoryCreds) Delete(service, account string) error {
+	delete(m.values, service+"/"+account)
+	return nil
+}
+
+func testService(t *testing.T, appData string) *Service {
+	t.Helper()
+	cfg, err := config.Open(appData)
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc, err := NewService(appData, cfg, newMemoryCreds())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = svc.Close() })
+	return svc
+}
+func addSong(t *testing.T, dbRoot, mediaRoot, hash, title string) {
+	t.Helper()
+	media := filepath.Join(mediaRoot, "media", hash+".mp3")
+	if err := os.MkdirAll(filepath.Dir(media), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(media, []byte("audio-"+hash), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	db, err := cache.Open(filepath.Join(dbRoot, "openkara.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if err := db.UpsertSong(context.Background(), &model.Song{Hash: hash, FilePath: strptr("media/" + hash + ".mp3"), Title: &title, ImportedAt: 1}); err != nil {
+		t.Fatal(err)
+	}
+}
+func strptr(v string) *string { return &v }
+func songCount(t *testing.T, dbPath string) int {
+	t.Helper()
+	db, err := sql.Open("sqlite", dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	var n int
+	if err := db.QueryRow(`SELECT COUNT(*) FROM songs`).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	return n
+}
+func register(t *testing.T, svc *Service, folder string) model.RegisteredLibrary {
+	t.Helper()
+	snap, err := svc.RegisterSyncedFolder(context.Background(), folder, "Shared")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, lib := range snap.Libraries {
+		if lib.ID == *snap.ActiveLibraryID {
+			return lib
+		}
+	}
+	t.Fatal("registered library missing")
+	return model.RegisteredLibrary{}
+}
+func publish(t *testing.T, svc *Service, lib model.RegisteredLibrary, overwrite bool) error {
+	t.Helper()
+	rt, err := svc.runtimeFor(context.Background(), lib)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return svc.publishRuntime(context.Background(), rt, overwrite)
+}
+
+func TestSnapshotTwoDevicesPublishAndOpen(t *testing.T) {
+	ctx := context.Background()
+	folder := t.TempDir()
+	a, b := testService(t, t.TempDir()), testService(t, t.TempDir())
+	libA := register(t, a, folder)
+	addSong(t, a.liveRoot(libA.ID), folder, "song-a", "Song A")
+	a.MarkDirty(libA.ID)
+	if err := publish(t, a, libA, false); err != nil {
+		t.Fatal(err)
+	}
+	libB := register(t, b, folder)
+	if got := songCount(t, filepath.Join(b.liveRoot(libB.ID), "openkara.db")); got != 1 {
+		t.Fatalf("B song count = %d", got)
+	}
+	rt, err := b.runtimeFor(ctx, libB)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rt.state.PublishedRev == "" {
+		t.Fatal("B did not record published revision")
+	}
+}
+
+func TestSnapshotConflictChoices(t *testing.T) {
+	folder := t.TempDir()
+	a, b := testService(t, t.TempDir()), testService(t, t.TempDir())
+	libA := register(t, a, folder)
+	libB := register(t, b, folder)
+	addSong(t, a.liveRoot(libA.ID), folder, "a-change", "A change")
+	addSong(t, b.liveRoot(libB.ID), folder, "b-change", "B change")
+	a.MarkDirty(libA.ID)
+	b.MarkDirty(libB.ID)
+	if err := publish(t, b, libB, false); err != nil {
+		t.Fatal(err)
+	}
+	if err := publish(t, a, libA, false); err != ErrConflict {
+		t.Fatalf("A publish error = %v", err)
+	}
+	if err := publish(t, a, libA, true); err != nil {
+		t.Fatalf("keep mine overwrite: %v", err)
+	}
+	addSong(t, b.liveRoot(libB.ID), folder, "b-later", "B later")
+	b.MarkDirty(libB.ID)
+	if err := b.CheckLibrary(context.Background(), libB.ID); err != nil {
+		t.Fatal(err)
+	}
+	rtB, _ := b.runtimeFor(context.Background(), libB)
+	if !rtB.state.ChoiceNeeded {
+		t.Fatal("B should need a choice because it is dirty and remote changed")
+	}
+
+	// Fresh choice-use-other simulation: discard local unpublished rows by adopting remote.
+	if err := b.ResolveConflict(context.Background(), libB.ID, model.RemoteConflictUseRemote, nil); err != nil {
+		t.Fatal(err)
+	}
+	if got := songCount(t, filepath.Join(b.liveRoot(libB.ID), "openkara.db")); got != 1 {
+		t.Fatalf("after use other count = %d", got)
+	}
+}
+
+func TestSnapshotMediaBeforeDatabase(t *testing.T) {
+	folder := t.TempDir()
+	a := testService(t, t.TempDir())
+	lib := register(t, a, folder)
+	addSong(t, a.liveRoot(lib.ID), folder, "guarded", "Guarded")
+	rt, err := a.runtimeFor(context.Background(), lib)
+	if err != nil {
+		t.Fatal(err)
+	}
+	original := rt.store
+	rt.store = &orderedFailStore{FileStore: original.(*FileStore)}
+	a.MarkDirty(lib.ID)
+	if err := a.publishRuntime(context.Background(), rt, false); err == nil {
+		t.Fatal("expected media failure")
+	}
+	if got := songCount(t, filepath.Join(folder, "openkara.db")); got != 0 {
+		t.Fatalf("snapshot was replaced despite media failure; songs = %d", got)
+	}
+}
+
+type orderedFailStore struct{ *FileStore }
+
+func (f *orderedFailStore) Put(ctx context.Context, path string, r io.Reader, size int64, ifRev string) (string, error) {
+	if path != "openkara.db" {
+		return "", os.ErrPermission
+	}
+	return f.FileStore.Put(ctx, path, r, size, ifRev)
+}
+
+func TestMigrateLegacyManifestFixture(t *testing.T) {
+	folder := t.TempDir()
+	entries, err := os.ReadDir("testdata/old-manifest-library")
+	if err != nil {
+		t.Fatal(err)
+	}
+	copyTree(t, "testdata/old-manifest-library", folder)
+	_ = entries
+	store := NewFileStore(folder)
+	if err := MigrateLegacyManifest(context.Background(), store); err != nil {
+		t.Fatal(err)
+	}
+	if _, size, err := store.Stat(context.Background(), "openkara.db"); err != nil || size == 0 {
+		t.Fatalf("snapshot missing: rev size %d err %v", size, err)
+	}
+	if _, err := os.Stat(filepath.Join(folder, ".openkara-repository.json")); err != nil {
+		t.Fatal("old manifest should remain in place")
+	}
+}
+func copyTree(t *testing.T, src, dst string) {
+	t.Helper()
+	if err := filepath.WalkDir(src, func(path string, d os.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		rel, _ := filepath.Rel(src, path)
+		to := filepath.Join(dst, rel)
+		if d.IsDir() {
+			return os.MkdirAll(to, 0o755)
+		}
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		return os.WriteFile(to, data, 0o600)
+	}); err != nil {
+		t.Fatal(err)
+	}
+}

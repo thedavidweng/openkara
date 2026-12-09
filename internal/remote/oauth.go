@@ -355,3 +355,10 @@ func startLoopbackOAuthSession(ctx context.Context, provider model.RemoteProvide
 	session.authorizationURL = authURL + separator + query.Encode()
 	return session, nil
 }
+
+func oauthSecretFromEnv(name string) *string {
+	if value := strings.TrimSpace(os.Getenv(name)); value != "" {
+		return &value
+	}
+	return nil
+}

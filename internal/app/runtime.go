@@ -75,6 +75,7 @@ type Runtime struct {
 }
 
 func NewRuntime(ctx context.Context, opts RuntimeOptions) (*Runtime, error) {
+	configureDatalessFileMaterialization()
 	if ctx == nil {
 		ctx = context.Background()
 	}
@@ -133,6 +134,8 @@ func NewRuntime(ctx context.Context, opts RuntimeOptions) (*Runtime, error) {
 		return fail(err)
 	}
 	rt.remote = remoteSvc
+	remoteSvc.SetLibraryHooks(librarySvc.CloseActive, librarySvc.OpenActive)
+	cache.SetMutationHook(remoteSvc.MarkActiveMutation)
 
 	host, err := sourcehost.New(sourcehost.Options{
 		DataRoot:          filepath.Join(appDataDir, config.StreamingSourcesDirName),

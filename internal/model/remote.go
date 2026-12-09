@@ -22,8 +22,9 @@ type RemoteConnectionConfig struct {
 type LibraryKind string
 
 const (
-	LibraryKindLocal  LibraryKind = "local"
-	LibraryKindRemote LibraryKind = "remote"
+	LibraryKindLocal        LibraryKind = "local"
+	LibraryKindRemote       LibraryKind = "remote"
+	LibraryKindSyncedFolder LibraryKind = "synced_folder"
 )
 
 type RegisteredLibrary struct {

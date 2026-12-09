@@ -151,7 +151,6 @@ CREATE TABLE IF NOT EXISTS waveforms (song_hash TEXT NOT NULL, buckets INTEGER N
 	later := `CREATE TABLE IF NOT EXISTS playlists (id TEXT PRIMARY KEY, name TEXT NOT NULL, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, sort_order INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS playlist_songs (playlist_id TEXT NOT NULL REFERENCES playlists(id) ON DELETE CASCADE, song_hash TEXT NOT NULL REFERENCES songs(hash) ON DELETE CASCADE, added_at INTEGER NOT NULL, sort_order INTEGER NOT NULL DEFAULT 0, singer TEXT, PRIMARY KEY (playlist_id, song_hash));
 CREATE TABLE IF NOT EXISTS rotation_state (id INTEGER PRIMARY KEY DEFAULT 1 CHECK (id = 1), singer_names TEXT NOT NULL DEFAULT '[]', current_index INTEGER NOT NULL DEFAULT 0, mode TEXT NOT NULL DEFAULT 'round_robin', active INTEGER NOT NULL DEFAULT 0);
-CREATE TABLE IF NOT EXISTS remote_publish_outbox (operation_id TEXT PRIMARY KEY NOT NULL, song_ids_json TEXT NOT NULL, whole_repository INTEGER NOT NULL DEFAULT 0, expected_generation INTEGER, source_db_digest TEXT, created_at_ms INTEGER NOT NULL, projected_at_ms INTEGER);
 CREATE TABLE IF NOT EXISTS streaming_track_identities (source TEXT NOT NULL, remote_track_id TEXT NOT NULL, song_hash TEXT NOT NULL REFERENCES songs(hash) ON DELETE CASCADE, PRIMARY KEY (source, remote_track_id));
 CREATE TABLE IF NOT EXISTS playlist_origin_stamps (source TEXT NOT NULL, remote_playlist_id TEXT NOT NULL, playlist_id TEXT NOT NULL REFERENCES playlists(id) ON DELETE CASCADE, PRIMARY KEY (source, remote_playlist_id));
 CREATE TABLE IF NOT EXISTS playable_matches (source TEXT NOT NULL, remote_track_id TEXT NOT NULL, match_source TEXT NOT NULL, match_remote_track_id TEXT NOT NULL, matched_at_ms INTEGER NOT NULL, PRIMARY KEY (source, remote_track_id));`
@@ -159,7 +158,6 @@ CREATE TABLE IF NOT EXISTS playable_matches (source TEXT NOT NULL, remote_track_
 		return fmt.Errorf("apply later migration: %w", err)
 	}
 	for _, ddl := range []string{
-		`ALTER TABLE remote_publish_outbox ADD COLUMN whole_repository INTEGER NOT NULL DEFAULT 0`,
 		`ALTER TABLE lyrics ADD COLUMN word_timed_checked_at INTEGER`,
 	} {
 		if err := d.addColumn(ctx, ddl); err != nil {
