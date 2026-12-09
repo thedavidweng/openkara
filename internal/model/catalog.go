@@ -1,12 +1,5 @@
 package model
 
-type OnlineSourceKind string
-
-const (
-	OnlineSourceVideo     OnlineSourceKind = "video"
-	OnlineSourceStreaming OnlineSourceKind = "streaming"
-)
-
 type SourceCapabilities struct {
 	SignIn       bool `json:"sign_in"`
 	Browse       bool `json:"browse"`

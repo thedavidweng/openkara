@@ -1,10 +1,10 @@
 package model
 
 type LyricWord struct {
-	TimeMS uint64  `json:"time_ms"`
-	EndMS  uint64  `json:"end_ms"`
-	Text   string  `json:"text"`
-	Roman  *string `json:"roman,omitempty"`
+	TimeMS uint64
+	EndMS  uint64
+	Text   string
+	Roman  *string
 }
 
 type LyricAgentSlot string
@@ -17,19 +17,19 @@ const (
 )
 
 type LyricAgent struct {
-	ID    string         `json:"id"`
-	Label *string        `json:"label"`
-	Slot  LyricAgentSlot `json:"slot"`
+	ID    string
+	Label *string
+	Slot  LyricAgentSlot
 }
 
 type LyricLine struct {
-	TimeMS  uint64      `json:"time_ms"`
-	Text    string      `json:"text"`
-	Words   []LyricWord `json:"words"`
-	BgWords []LyricWord `json:"bg_words"`
-	Section *string     `json:"section"`
-	Roman   *string     `json:"roman"`
-	Agent   *LyricAgent `json:"agent,omitempty"`
+	TimeMS  uint64
+	Text    string
+	Words   []LyricWord
+	BgWords []LyricWord
+	Section *string
+	Roman   *string
+	Agent   *LyricAgent
 }
 
 type LyricsSource string
@@ -61,23 +61,23 @@ const (
 )
 
 type LyricsDocument struct {
-	SongID   string           `json:"song_id"`
-	Lines    []LyricLine      `json:"lines"`
-	Source   *LyricsSource    `json:"source"`
-	OffsetMS int64            `json:"offset_ms"`
-	RawLRC   string           `json:"raw_lrc"`
-	Timing   LyricsTimingKind `json:"timing_kind"`
+	SongID   string
+	Lines    []LyricLine
+	Source   *LyricsSource
+	OffsetMS int64
+	RawLRC   string
+	Timing   LyricsTimingKind
 }
 
 type LyricsFetchResult struct {
-	Document           LyricsDocument `json:"document"`
-	WordTimedCheckedAt *int64         `json:"word_timed_checked_at,omitempty"`
+	Document           LyricsDocument
+	WordTimedCheckedAt *int64
 }
 
 type PlainTextPageState struct {
-	PageIndex        int   `json:"page_index"`
-	PageCount        int   `json:"page_count"`
-	PageStartIndices []int `json:"page_start_indices"`
-	VisibleLines     []int `json:"visible_lines"`
-	ActiveLineIndex  int   `json:"active_line_index"`
+	PageIndex        int
+	PageCount        int
+	PageStartIndices []int
+	VisibleLines     []int
+	ActiveLineIndex  int
 }

@@ -46,11 +46,11 @@ func (p *ExecutionProvider) UnmarshalJSON(data []byte) error {
 }
 
 type StemPaths struct {
-	Vocals *string `json:"vocals_path"`
-	Accomp *string `json:"accomp_path"`
-	Drums  *string `json:"drums_path"`
-	Bass   *string `json:"bass_path"`
-	Other  *string `json:"other_path"`
+	Vocals *string
+	Accomp *string
+	Drums  *string
+	Bass   *string
+	Other  *string
 }
 
 type ModelBootstrapState string
@@ -64,20 +64,20 @@ const (
 )
 
 type ModelBootstrapStatus struct {
-	State           ModelBootstrapState `json:"state"`
-	ModelPath       string              `json:"model_path"`
-	DownloadedBytes *uint64             `json:"downloaded_bytes"`
-	TotalBytes      *uint64             `json:"total_bytes"`
-	Error           *CommandError       `json:"error"`
+	State           ModelBootstrapState
+	ModelPath       string
+	DownloadedBytes *uint64
+	TotalBytes      *uint64
+	Error           *CommandError
 }
 
 type ModelStatus struct {
-	Variant              string  `json:"variant"`
-	Downloaded           bool    `json:"downloaded"`
-	LegacyInstallPresent bool    `json:"legacy_install_present"`
-	FileSizeBytes        *uint64 `json:"file_size_bytes"`
-	InstalledVersion     *string `json:"installed_version"`
-	PinnedVersion        string  `json:"pinned_version"`
+	Variant              string
+	Downloaded           bool
+	LegacyInstallPresent bool
+	FileSizeBytes        *uint64
+	InstalledVersion     *string
+	PinnedVersion        string
 }
 
 type ModelUpdateState string
@@ -90,17 +90,17 @@ const (
 )
 
 type ModelUpdateCheck struct {
-	Variant          string           `json:"variant"`
-	State            ModelUpdateState `json:"state"`
-	InstalledVersion *string          `json:"installed_version"`
-	AvailableVersion string           `json:"available_version"`
-	AvailableBytes   uint64           `json:"available_bytes"`
+	Variant          string
+	State            ModelUpdateState
+	InstalledVersion *string
+	AvailableVersion string
+	AvailableBytes   uint64
 }
 
 type ModelUpdateReport struct {
-	Generation uint64             `json:"generation"`
-	ReleaseID  string             `json:"release_id"`
-	Models     []ModelUpdateCheck `json:"models"`
+	Generation uint64
+	ReleaseID  string
+	Models     []ModelUpdateCheck
 }
 
 type RuntimeBootstrapState string
@@ -120,38 +120,28 @@ const (
 	RuntimeFailed                           RuntimeBootstrapState = "failed"
 )
 
-type RuntimeFailurePhase string
-
-const (
-	RuntimeFailureDownload RuntimeFailurePhase = "download"
-	RuntimeFailureInstall  RuntimeFailurePhase = "install"
-	RuntimeFailureProbe    RuntimeFailurePhase = "probe"
-	RuntimeFailureActivate RuntimeFailurePhase = "activate"
-)
-
 type RuntimeStatus struct {
-	State            RuntimeBootstrapState `json:"state"`
-	RuntimePath      string                `json:"runtime_path"`
-	DownloadedBytes  *uint64               `json:"downloaded_bytes"`
-	TotalBytes       *uint64               `json:"total_bytes"`
-	Version          string                `json:"version"`
-	ActiveArtifactID *string               `json:"active_artifact_id"`
-	TargetTriple     string                `json:"target_triple"`
-	CandidateVersion *string               `json:"candidate_version"`
-	RestartRequired  bool                  `json:"restart_required"`
-	Error            *CommandError         `json:"error"`
-	FailurePhase     *RuntimeFailurePhase  `json:"failure_phase,omitempty"`
+	State            RuntimeBootstrapState
+	RuntimePath      string
+	DownloadedBytes  *uint64
+	TotalBytes       *uint64
+	Version          string
+	ActiveArtifactID *string
+	TargetTriple     string
+	CandidateVersion *string
+	RestartRequired  bool
+	Error            *CommandError
 }
 
 type RuntimeUpdateReport struct {
-	Generation       uint64           `json:"generation"`
-	ReleaseID        string           `json:"release_id"`
-	TargetTriple     string           `json:"target_triple"`
-	State            ModelUpdateState `json:"state"`
-	InstalledVersion *string          `json:"installed_version"`
-	AvailableVersion string           `json:"available_version"`
-	AvailableBytes   uint64           `json:"available_bytes"`
-	RestartRequired  bool             `json:"restart_required"`
+	Generation       uint64
+	ReleaseID        string
+	TargetTriple     string
+	State            ModelUpdateState
+	InstalledVersion *string
+	AvailableVersion string
+	AvailableBytes   uint64
+	RestartRequired  bool
 }
 
 type SeparationState string
@@ -164,46 +154,46 @@ const (
 )
 
 type SeparationStatus struct {
-	SongID       string          `json:"song_id"`
-	State        SeparationState `json:"state"`
-	Percent      uint8           `json:"percent"`
-	CacheHit     bool            `json:"cache_hit"`
-	StemPaths    StemPaths       `json:"stem_paths"`
-	ModelVariant *string         `json:"model_variant"`
-	Error        *CommandError   `json:"error"`
+	SongID       string
+	State        SeparationState
+	Percent      uint8
+	CacheHit     bool
+	StemPaths    StemPaths
+	ModelVariant *string
+	Error        *CommandError
 }
 
 type SeparationProgress struct {
-	SongID  string `json:"song_id"`
-	Percent uint8  `json:"percent"`
+	SongID  string
+	Percent uint8
 }
 
 type BatchSeparationStatus struct {
-	Total          int     `json:"total"`
-	Completed      int     `json:"completed"`
-	Skipped        int     `json:"skipped"`
-	Failed         int     `json:"failed"`
-	CurrentSongID  *string `json:"current_song_id"`
-	CurrentPercent uint8   `json:"current_percent"`
+	Total          int
+	Completed      int
+	Skipped        int
+	Failed         int
+	CurrentSongID  *string
+	CurrentPercent uint8
 }
 
 type ManagedAssetIssue struct {
-	SongHash  string `json:"song_hash"`
-	AssetType string `json:"asset_type"`
-	Path      string `json:"path"`
+	SongHash  string
+	AssetType string
+	Path      string
 }
 
 type IntegrityReport struct {
-	CheckedLocalSongs     int                 `json:"checked_local_songs"`
-	SkippedRemoteSongs    int                 `json:"skipped_remote_songs"`
-	MissingPrimaryMedia   []ManagedAssetIssue `json:"missing_primary_media"`
-	EmptyPrimaryMedia     []ManagedAssetIssue `json:"empty_primary_media"`
-	MissingOptionalAssets []ManagedAssetIssue `json:"missing_optional_assets"`
-	EmptyOptionalAssets   []ManagedAssetIssue `json:"empty_optional_assets"`
-	OrphanedManagedFiles  []string            `json:"orphaned_managed_files"`
+	CheckedLocalSongs     int
+	SkippedRemoteSongs    int
+	MissingPrimaryMedia   []ManagedAssetIssue
+	EmptyPrimaryMedia     []ManagedAssetIssue
+	MissingOptionalAssets []ManagedAssetIssue
+	EmptyOptionalAssets   []ManagedAssetIssue
+	OrphanedManagedFiles  []string
 }
 
 type IntegrityCleanupResult struct {
-	DeletedSongHashes []string `json:"deleted_song_hashes"`
-	SkippedSongHashes []string `json:"skipped_song_hashes"`
+	DeletedSongHashes []string
+	SkippedSongHashes []string
 }
