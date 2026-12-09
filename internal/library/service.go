@@ -766,6 +766,18 @@ func (s *Service) ImportSongs(ctx context.Context, paths []string, options model
 	return res, nil
 }
 
+func (s *Service) GetSong(ctx context.Context, hash string) (*model.Song, error) {
+	root, db, e := s.active()
+	if e != nil {
+		return nil, e
+	}
+	song, err := db.GetSongSummary(ctx, hash)
+	if err != nil || song == nil {
+		return nil, err
+	}
+	absolutizeSongArtwork(root, song)
+	return song, nil
+}
 func (s *Service) ListSongs(ctx context.Context) ([]model.Song, error) {
 	root, db, e := s.active()
 	if e != nil {
