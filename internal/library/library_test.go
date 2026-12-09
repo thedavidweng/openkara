@@ -245,7 +245,7 @@ func TestArtworkDerivativeEncoding(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if format != "webp" || cfg.Width != size || cfg.Height != size {
+		if format != "jpeg" && format != "webp" || cfg.Width != size || cfg.Height != size {
 			t.Fatalf("derivative %s: %s %#v", rel, format, cfg)
 		}
 		if _, _, err := image.Decode(bytes.NewReader(data)); err != nil {
@@ -373,10 +373,11 @@ func TestCoverArtDerivativeRepairFromDatabase(t *testing.T) {
 	cover := pngBytes(t)
 	audio := filepath.Join(t.TempDir(), "cover.wav")
 	writeWAV(t, audio, 100)
-	hash, err := SHA256File(audio)
+	audioBytes, err := os.ReadFile(audio)
 	if err != nil {
 		t.Fatal(err)
 	}
+	hash := SHA256Bytes(audioBytes)
 	if err := copyAtomic(audio, r.MediaPath(hash, "wav")); err != nil {
 		t.Fatal(err)
 	}
@@ -408,7 +409,7 @@ func TestCoverArtDerivativeRepairFromDatabase(t *testing.T) {
 		t.Fatal(err)
 	}
 	cfgImg, format, err := image.DecodeConfig(bytes.NewReader(thumb))
-	if err != nil || format != "webp" || cfgImg.Width != ThumbSize {
+	if err != nil || format != "jpeg" && format != "webp" || cfgImg.Width != ThumbSize {
 		t.Fatalf("thumb: %v %s %#v", err, format, cfgImg)
 	}
 	preview, err := s.CoverArt(ctx, hash, model.CoverArtPreview)

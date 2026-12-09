@@ -27,9 +27,7 @@ func (d *DB) UpsertLyrics(ctx context.Context, e LyricsCacheEntry) error {
 	if e.WordTimedCheckedAt != nil {
 		checked = *e.WordTimedCheckedAt
 	}
-	_, err := d.ExecContext(ctx, `INSERT INTO lyrics (song_hash,lrc,source,offset_ms,fetched_at,word_timed_checked_at)
-	VALUES (?,?,?,?,?,?) ON CONFLICT(song_hash) DO UPDATE SET lrc=excluded.lrc,source=excluded.source,
-	offset_ms=excluded.offset_ms,fetched_at=excluded.fetched_at,word_timed_checked_at=excluded.word_timed_checked_at`,
+	_, err := d.ExecContext(ctx, `INSERT INTO lyrics (song_hash,lrc,source,offset_ms,fetched_at,word_timed_checked_at) VALUES (?,?,?,?,?,?) ON CONFLICT(song_hash) DO UPDATE SET lrc=excluded.lrc,source=excluded.source,offset_ms=excluded.offset_ms,fetched_at=excluded.fetched_at,word_timed_checked_at=excluded.word_timed_checked_at`,
 		e.SongHash, e.LRC, e.Source, e.OffsetMS, e.FetchedAt, checked)
 	return err
 }
@@ -53,10 +51,6 @@ func (d *DB) SetLyricsOffset(ctx context.Context, hash string, offset int64) err
 	_, err := d.ExecContext(ctx, `UPDATE lyrics SET offset_ms=? WHERE song_hash=?`, offset, hash)
 	return err
 }
-func (d *DB) DeleteLyrics(ctx context.Context, hash string) error {
-	_, err := d.ExecContext(ctx, `DELETE FROM lyrics WHERE song_hash=?`, hash)
-	return err
-}
 
 type StemCacheEntry struct {
 	SongHash     string
@@ -73,9 +67,7 @@ func (e StemCacheEntry) HasIndividualStems() bool {
 	return e.DrumsPath != nil && e.BassPath != nil && e.OtherPath != nil
 }
 func (d *DB) UpsertStems(ctx context.Context, e StemCacheEntry) error {
-	_, err := d.ExecContext(ctx, `INSERT INTO stems (song_hash,vocals_path,accomp_path,separated_at,drums_path,bass_path,other_path,model_variant)
-	VALUES (?,?,?,?,?,?,?,?) ON CONFLICT(song_hash) DO UPDATE SET vocals_path=excluded.vocals_path,accomp_path=excluded.accomp_path,
-	separated_at=excluded.separated_at,drums_path=excluded.drums_path,bass_path=excluded.bass_path,other_path=excluded.other_path,model_variant=excluded.model_variant`,
+	_, err := d.ExecContext(ctx, `INSERT INTO stems (song_hash,vocals_path,accomp_path,separated_at,drums_path,bass_path,other_path,model_variant) VALUES (?,?,?,?,?,?,?,?) ON CONFLICT(song_hash) DO UPDATE SET vocals_path=excluded.vocals_path,accomp_path=excluded.accomp_path,separated_at=excluded.separated_at,drums_path=excluded.drums_path,bass_path=excluded.bass_path,other_path=excluded.other_path,model_variant=excluded.model_variant`,
 		e.SongHash, e.VocalsPath, e.AccompPath, e.SeparatedAt, ns(e.DrumsPath), ns(e.BassPath), ns(e.OtherPath), e.ModelVariant)
 	return err
 }
@@ -92,30 +84,11 @@ func (d *DB) GetStems(ctx context.Context, hash string) (*StemCacheEntry, error)
 	e.DrumsPath, e.BassPath, e.OtherPath = ps(dr), ps(ba), ps(ot)
 	return &e, nil
 }
-func (d *DB) RegisterStemCache(ctx context.Context, songHash string, mode model.StemMode, variant string) (StemCacheEntry, error) {
-	base := "stems/" + songHash + "/"
-	e := StemCacheEntry{SongHash: songHash, VocalsPath: base + "vocals.ogg", SeparatedAt: unixSeconds(), ModelVariant: variant}
-	if e.ModelVariant == "" {
-		e.ModelVariant = string(model.ModelVariantHtdemucs)
-	}
-	if mode == model.StemModeFour {
-		e.AccompPath = ""
-		e.DrumsPath = sp(base + "drums.ogg")
-		e.BassPath = sp(base + "bass.ogg")
-		e.OtherPath = sp(base + "other.ogg")
-	} else {
-		e.AccompPath = base + "accompaniment.ogg"
-	}
-	return e, d.UpsertStems(ctx, e)
-}
 func sp(s string) *string { return &s }
 func (d *DB) DeleteStems(ctx context.Context, hash string) error {
 	_, err := d.ExecContext(ctx, `DELETE FROM stems WHERE song_hash=?`, hash)
 	return err
 }
-
-func unixSeconds() int64    { return time.Now().Unix() }
-func timeNowStd() time.Time { return time.Now() }
 
 const MinWaveformBuckets = 24
 const MaxWaveformBuckets = 1000
@@ -196,32 +169,29 @@ func (d *DB) ListPlaylists(ctx context.Context) ([]model.Playlist, error) {
 	return out, rows.Err()
 }
 func (d *DB) CreatePlaylist(ctx context.Context, name string) (model.Playlist, error) {
-	p := model.Playlist{ID: uuid.NewString(), Name: name, CreatedAt: timeNowStd().Unix(), UpdatedAt: timeNowStd().Unix()}
+	p := model.Playlist{ID: uuid.NewString(), Name: name, CreatedAt: time.Now().Unix(), UpdatedAt: time.Now().Unix()}
 	_, err := d.ExecContext(ctx, `INSERT INTO playlists(id,name,created_at,updated_at) VALUES(?,?,?,?)`, p.ID, name, p.CreatedAt, p.UpdatedAt)
 	return p, err
 }
+func requireAffected(r sql.Result, err error) error {
+	if err != nil {
+		return err
+	}
+	n, _ := r.RowsAffected()
+	if n == 0 {
+		return sql.ErrNoRows
+	}
+	return nil
+}
+
 func (d *DB) RenamePlaylist(ctx context.Context, id, name string) error {
-	r, err := d.ExecContext(ctx, `UPDATE playlists SET name=?,updated_at=? WHERE id=?`, name, timeNowStd().Unix(), id)
-	if err != nil {
-		return err
-	}
-	n, _ := r.RowsAffected()
-	if n == 0 {
-		return sql.ErrNoRows
-	}
-	return nil
+	return requireAffected(d.ExecContext(ctx, `UPDATE playlists SET name=?,updated_at=? WHERE id=?`, name, time.Now().Unix(), id))
 }
+
 func (d *DB) DeletePlaylist(ctx context.Context, id string) error {
-	r, err := d.ExecContext(ctx, `DELETE FROM playlists WHERE id=?`, id)
-	if err != nil {
-		return err
-	}
-	n, _ := r.RowsAffected()
-	if n == 0 {
-		return sql.ErrNoRows
-	}
-	return nil
+	return requireAffected(d.ExecContext(ctx, `DELETE FROM playlists WHERE id=?`, id))
 }
+
 func (d *DB) AddSongsToPlaylist(ctx context.Context, id string, hashes []string) error {
 	tx, err := d.BeginTx(ctx, nil)
 	if err != nil {
@@ -232,7 +202,7 @@ func (d *DB) AddSongsToPlaylist(ctx context.Context, id string, hashes []string)
 	if err := tx.QueryRowContext(ctx, `SELECT COALESCE(MAX(sort_order),-1) FROM playlist_songs WHERE playlist_id=?`, id).Scan(&maxSort); err != nil {
 		return err
 	}
-	ts := timeNowStd().Unix()
+	ts := time.Now().Unix()
 	for i, h := range hashes {
 		if _, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO playlist_songs(playlist_id,song_hash,added_at,sort_order) VALUES(?,?,?,?)`, id, h, ts, maxSort+1+int64(i)); err != nil {
 			return err
@@ -248,7 +218,7 @@ func (d *DB) RemoveSongFromPlaylist(ctx context.Context, id, hash string) error 
 	if err != nil {
 		return err
 	}
-	_, err = d.ExecContext(ctx, `UPDATE playlists SET updated_at=? WHERE id=?`, timeNowStd().Unix(), id)
+	_, err = d.ExecContext(ctx, `UPDATE playlists SET updated_at=? WHERE id=?`, time.Now().Unix(), id)
 	return err
 }
 func (d *DB) PlaylistSongs(ctx context.Context, id string) ([]model.PlaylistTrack, error) {
@@ -270,15 +240,7 @@ func (d *DB) PlaylistSongs(ctx context.Context, id string) ([]model.PlaylistTrac
 	return out, rows.Err()
 }
 func (d *DB) SetQueueEntrySinger(ctx context.Context, playlistID, hash string, singer *string) error {
-	r, err := d.ExecContext(ctx, `UPDATE playlist_songs SET singer=? WHERE playlist_id=? AND song_hash=?`, ns(singer), playlistID, hash)
-	if err != nil {
-		return err
-	}
-	n, _ := r.RowsAffected()
-	if n == 0 {
-		return sql.ErrNoRows
-	}
-	return nil
+	return requireAffected(d.ExecContext(ctx, `UPDATE playlist_songs SET singer=? WHERE playlist_id=? AND song_hash=?`, ns(singer), playlistID, hash))
 }
 
 func (d *DB) RotationState(ctx context.Context) (model.RotationState, error) {
@@ -368,7 +330,9 @@ func (d *DB) RecordRemotePublish(ctx context.Context, songIDs []string, wholeRep
 	return d.UpsertRemotePublishOutbox(ctx, entry)
 }
 
-func (d *DB) UpsertRemotePublishOutbox(ctx context.Context, e RemotePublishOutboxEntry) error {
+func upsertRemotePublishOutbox(ctx context.Context, ex interface {
+	ExecContext(context.Context, string, ...any) (sql.Result, error)
+}, e RemotePublishOutboxEntry) error {
 	var eg, sd, pa any
 	if e.ExpectedGeneration != nil {
 		eg = *e.ExpectedGeneration
@@ -379,8 +343,11 @@ func (d *DB) UpsertRemotePublishOutbox(ctx context.Context, e RemotePublishOutbo
 	if e.ProjectedAtMS != nil {
 		pa = *e.ProjectedAtMS
 	}
-	_, err := d.ExecContext(ctx, `INSERT OR REPLACE INTO remote_publish_outbox(operation_id,song_ids_json,whole_repository,expected_generation,source_db_digest,created_at_ms,projected_at_ms) VALUES(?,?,?,?,?,?,?)`, e.OperationID, e.SongIDsJSON, e.WholeRepository, eg, sd, e.CreatedAtMS, pa)
+	_, err := ex.ExecContext(ctx, `INSERT OR REPLACE INTO remote_publish_outbox(operation_id,song_ids_json,whole_repository,expected_generation,source_db_digest,created_at_ms,projected_at_ms) VALUES(?,?,?,?,?,?,?)`, e.OperationID, e.SongIDsJSON, e.WholeRepository, eg, sd, e.CreatedAtMS, pa)
 	return err
+}
+func (d *DB) UpsertRemotePublishOutbox(ctx context.Context, e RemotePublishOutboxEntry) error {
+	return upsertRemotePublishOutbox(ctx, d, e)
 }
 func (d *DB) DeleteRemotePublishOutbox(ctx context.Context, operationID string) error {
 	_, err := d.ExecContext(ctx, `DELETE FROM remote_publish_outbox WHERE operation_id=?`, operationID)

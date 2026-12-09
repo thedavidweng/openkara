@@ -179,8 +179,8 @@ func TestLyricsAndStems(t *testing.T) {
 	if err != nil || got == nil || got.LRC != entry.LRC || got.WordTimedCheckedAt == nil {
 		t.Fatalf("lyrics: %v %#v", err, got)
 	}
-	stem, err := db.RegisterStemCache(ctx, "l", model.StemModeFour, "")
-	if err != nil || !stem.HasIndividualStems() {
+	stem := StemCacheEntry{SongHash: "l", DrumsPath: sp("d"), BassPath: sp("b"), OtherPath: sp("o")}
+	if err := db.UpsertStems(ctx, stem); err != nil || !stem.HasIndividualStems() {
 		t.Fatalf("stems: %v %#v", err, stem)
 	}
 	gotStem, err := db.GetStems(ctx, "l")
@@ -225,8 +225,8 @@ func TestLegacySongsTableRebuild(t *testing.T) {
 	if err := db.QueryRow(`PRAGMA user_version`).Scan(&userVersion); err != nil {
 		t.Fatal(err)
 	}
-	if userVersion != 0 {
-		t.Fatalf("user_version gate introduced: %d", userVersion)
+	if userVersion != 7 {
+		t.Fatalf("migrated user_version = %d", userVersion)
 	}
 }
 

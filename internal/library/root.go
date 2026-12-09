@@ -60,13 +60,6 @@ func OpenRoot(path string) (*Root, error) {
 	}
 	return &Root{path: filepath.Clean(path)}, nil
 }
-func CreateOrOpenRoot(path string) (*Root, error) {
-	r, e := OpenRoot(path)
-	if e == nil {
-		return r, nil
-	}
-	return CreateRoot(path)
-}
 func (r *Root) Path() string   { return r.path }
 func (r *Root) DBPath() string { return filepath.Join(r.path, "openkara.db") }
 func (r *Root) MediaPath(hash, ext string) string {

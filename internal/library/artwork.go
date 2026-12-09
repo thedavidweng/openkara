@@ -2,18 +2,14 @@ package library
 
 import (
 	"bytes"
-	"crypto/sha256"
-	"encoding/binary"
-	"encoding/hex"
 	"errors"
-	"fmt"
 	"image"
-	_ "image/gif"
-	_ "image/jpeg"
+	"image/draw"
+	"image/jpeg"
 	_ "image/png"
-	"math"
 	"os"
 	"path/filepath"
+	"strings"
 
 	xdraw "golang.org/x/image/draw"
 	_ "golang.org/x/image/webp"
@@ -24,50 +20,70 @@ const (
 	PreviewSize = 256
 )
 
-type ArtworkDerivatives struct{ ThumbPath, PreviewPath, Digest string }
+type ArtworkDerivatives struct {
+	ThumbPath   string
+	PreviewPath string
+}
 
 func GenerateArtworkDerivatives(root *Root, cover []byte) (*ArtworkDerivatives, error) {
-	if len(cover) > 20*1024*1024 {
-		return nil, errors.New("cover art input exceeds maximum size")
-	}
-	img, format, err := image.Decode(bytes.NewReader(cover))
+	cfg, _, err := image.DecodeConfig(bytes.NewReader(cover))
 	if err != nil {
-		return nil, fmt.Errorf("decode cover art: %w", err)
+		return nil, err
 	}
-	_ = format
-	if w, h := img.Bounds().Dx(), img.Bounds().Dy(); w > 8000 || h > 8000 || int64(w)*int64(h) > 40000000 {
+	if cfg.Width < 1 || cfg.Height < 1 || cfg.Width > 8000 || cfg.Height > 8000 || int64(cfg.Width)*int64(cfg.Height) > 40000000 {
 		return nil, errors.New("cover art dimensions exceed maximum")
 	}
-	sum := sha256.Sum256(cover)
-	digest := hex.EncodeToString(sum[:])
-	thumbName := "thumb_" + digest + "_80.webp"
-	previewName := "preview_" + digest + "_256.webp"
-	if err := writeDerivative(root.ArtworkPath(thumbName), img, ThumbSize); err != nil {
+	digest := SHA256Bytes(cover)
+	dir := root.ArtworkPath(digest[:2])
+	thumbRel := filepath.Join("artwork", digest[:2], "thumb_"+digest+"_80.jpg")
+	previewRel := filepath.Join("artwork", digest[:2], "preview_"+digest+"_256.jpg")
+	if validDerivativeFile(root.Resolve(thumbRel), ThumbSize) && validDerivativeFile(root.Resolve(previewRel), PreviewSize) {
+		return &ArtworkDerivatives{ThumbPath: thumbRel, PreviewPath: previewRel}, nil
+	}
+	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return nil, err
 	}
-	if err := writeDerivative(root.ArtworkPath(previewName), img, PreviewSize); err != nil {
+	if previewJPEG, thumbJPEG, ok := nativeArtworkJPEGs(cover, cfg.Width, cfg.Height); ok {
+		if err := writeDerivativeBytes(root.Resolve(previewRel), previewJPEG); err != nil {
+			return nil, err
+		}
+		if err := writeDerivativeBytes(root.Resolve(thumbRel), thumbJPEG); err != nil {
+			return nil, err
+		}
+		return &ArtworkDerivatives{ThumbPath: thumbRel, PreviewPath: previewRel}, nil
+	}
+	img, _, err := image.Decode(bytes.NewReader(cover))
+	if err != nil {
 		return nil, err
 	}
-	return &ArtworkDerivatives{ThumbPath: "artwork/" + thumbName, PreviewPath: "artwork/" + previewName, Digest: digest}, nil
+	preview := squareFill(img, PreviewSize)
+	if err := writeDerivative(root.Resolve(previewRel), preview); err != nil {
+		return nil, err
+	}
+	thumb := image.NewRGBA(image.Rect(0, 0, ThumbSize, ThumbSize))
+	xdraw.BiLinear.Scale(thumb, thumb.Bounds(), preview, preview.Bounds(), xdraw.Src, nil)
+	if err := writeDerivative(root.Resolve(thumbRel), thumb); err != nil {
+		return nil, err
+	}
+	return &ArtworkDerivatives{ThumbPath: thumbRel, PreviewPath: previewRel}, nil
 }
-func writeDerivative(path string, src image.Image, size int) error {
-	if validDerivativeFile(path, size) {
-		return nil
-	}
-	img := squareFill(src, size)
-	var b bytes.Buffer
-	if err := encodeWebP(&b, img); err != nil {
+
+func writeDerivative(path string, img image.Image) error {
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o644)
+	if err != nil {
 		return err
 	}
-	tmp := path + ".tmp"
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return err
+	err = jpeg.Encode(f, img, &jpeg.Options{Quality: 82})
+	if closeErr := f.Close(); err == nil {
+		err = closeErr
 	}
-	if err := os.WriteFile(tmp, b.Bytes(), 0o644); err != nil {
-		return err
-	}
-	return os.Rename(tmp, path)
+	return err
 }
+
+func writeDerivativeBytes(path string, data []byte) error {
+	return os.WriteFile(path, data, 0o644)
+}
+
 func validDerivativeFile(path string, size int) bool {
 	f, err := os.Open(path)
 	if err != nil {
@@ -75,172 +91,52 @@ func validDerivativeFile(path string, size int) bool {
 	}
 	defer f.Close()
 	cfg, format, err := image.DecodeConfig(f)
-	return err == nil && format == "webp" && cfg.Width == size && cfg.Height == size
+	return err == nil && cfg.Width == size && cfg.Height == size &&
+		(format == "jpeg" || format == "png" || format == "webp") &&
+		!strings.HasPrefix(filepath.Base(path), "source_")
 }
 
-func squareFill(src image.Image, size int) *image.NRGBA {
+func squareFill(src image.Image, size int) *image.RGBA {
 	b := src.Bounds()
-	sw, sh := b.Dx(), b.Dy()
-	side := min(sw, sh)
-	x := b.Min.X + (sw-side)/2
-	y := b.Min.Y + (sh-side)/2
-	dst := image.NewNRGBA(image.Rect(0, 0, size, size))
-	lanczos := &xdraw.Kernel{Support: 3, At: func(t float64) float64 {
-		if t == 0 {
-			return 1
-		}
-		if t >= 3 {
-			return 0
-		}
-		t = math.Abs(t)
-		return 3 * math.Sin(math.Pi*t) * math.Sin(math.Pi*t/3) / (math.Pi * math.Pi * t * t)
-	}}
-	lanczos.Scale(dst, dst.Bounds(), src, image.Rect(x, y, x+side, y+side), xdraw.Over, nil)
+	side := min(b.Dx(), b.Dy())
+	x0 := b.Min.X + (b.Dx()-side)/2
+	y0 := b.Min.Y + (b.Dy()-side)/2
+	crop := image.NewRGBA(image.Rect(0, 0, side, side))
+	draw.Draw(crop, crop.Bounds(), src, image.Pt(x0, y0), draw.Src)
+	for side >= 2*size {
+		crop = boxHalve(crop)
+		side /= 2
+	}
+	dst := image.NewRGBA(image.Rect(0, 0, size, size))
+	xdraw.BiLinear.Scale(dst, dst.Bounds(), crop, crop.Bounds(), xdraw.Src, nil)
 	return dst
 }
 
-// encodeWebP writes a simple valid lossless VP8L stream. It intentionally uses
-// fixed eight-bit literal Huffman codes; compression is modest but deterministic
-// and fully decodable by the standard WebP decoder.
-func encodeWebP(w *bytes.Buffer, img *image.NRGBA) error {
-	width, height := img.Bounds().Dx(), img.Bounds().Dy()
-	if width < 1 || height < 1 || width > 16384 || height > 16384 {
-		return errors.New("invalid webp dimensions")
-	}
-	var payload bytes.Buffer
-	bw := &bitWriter{w: &payload}
-	bw.bits(0x2f, 8)
-	bw.bits(uint32(width-1), 14)
-	bw.bits(uint32(height-1), 14)
-	bw.bits(1, 1)
-	bw.bits(0, 3)
-	bw.bits(0, 1) // no transforms
-	bw.bits(0, 1) // no color cache
-	bw.bits(0, 1) // no meta huffman image
-	writeFixedTree(bw, 280)
-	writeFixedTree(bw, 256)
-	writeFixedTree(bw, 256)
-	writeFixedTree(bw, 256)
-	writeDistanceTree(bw)
-	for y := 0; y < height; y++ {
-		for x := 0; x < width; x++ {
-			i := y*img.Stride + x*4
-			bw.huff(uint32(img.Pix[i+1]), 8)
-			bw.huff(uint32(img.Pix[i]), 8)
-			bw.huff(uint32(img.Pix[i+2]), 8)
-			bw.huff(uint32(img.Pix[i+3]), 8)
+func boxHalve(src *image.RGBA) *image.RGBA {
+	b := src.Bounds()
+	w, h := b.Dx()/2, b.Dy()/2
+	dst := image.NewRGBA(image.Rect(0, 0, w, h))
+	for y := 0; y < h; y++ {
+		for x := 0; x < w; x++ {
+			i := dst.PixOffset(x, y)
+			o0 := src.PixOffset(2*x, 2*y)
+			o1, o2, o3 := o0+4, src.PixOffset(2*x, 2*y+1), src.PixOffset(2*x+1, 2*y+1)
+			for c := 0; c < 4; c++ {
+				dst.Pix[i+c] = uint8((int(src.Pix[o0+c]) + int(src.Pix[o1+c]) + int(src.Pix[o2+c]) + int(src.Pix[o3+c]) + 2) / 4)
+			}
 		}
 	}
-	bw.flush()
-	vp8l := payload.Bytes()
-	w.WriteString("RIFF")
-	binary.Write(w, binary.LittleEndian, uint32(4+8+len(vp8l)+len(vp8l)%2))
-	w.WriteString("WEBPVP8L")
-	binary.Write(w, binary.LittleEndian, uint32(len(vp8l)))
-	w.Write(vp8l)
-	if len(vp8l)%2 == 1 {
-		w.WriteByte(0)
-	}
-	return nil
-}
-
-var reverse8 [256]uint32
-
-func init() {
-	for i := 0; i < 256; i++ {
-		v := uint32(i)
-		r := uint32(0)
-		for j := 0; j < 8; j++ {
-			r = r<<1 | v&1
-			v >>= 1
-		}
-		reverse8[i] = r
-	}
-}
-
-type bitWriter struct {
-	w   *bytes.Buffer
-	acc uint32
-	n   uint
-}
-
-func (b *bitWriter) bits(v uint32, n uint) {
-	b.acc |= v << b.n
-	b.n += n
-	for b.n >= 8 {
-		b.w.WriteByte(byte(b.acc))
-		b.acc >>= 8
-		b.n -= 8
-	}
-}
-func (b *bitWriter) huff(v uint32, n uint) {
-	if n == 8 {
-		b.bits(reverse8[v&0xff], 8)
-		return
-	}
-	for i := int(n) - 1; i >= 0; i-- {
-		b.bits((v>>uint(i))&1, 1)
-	}
-}
-func (b *bitWriter) flush() {
-	if b.n > 0 {
-		b.w.WriteByte(byte(b.acc))
-		b.acc = 0
-		b.n = 0
-	}
-}
-func writeCodeLengthHeader(b *bitWriter) {
-	b.bits(0, 1)
-	b.bits(8, 4)                                            // normal tree, twelve code-length codes
-	lengths := []uint32{0, 0, 1, 2, 0, 0, 0, 0, 0, 0, 0, 2} // symbols 17,18,0,1,2,3,4,5,16,6,7,8
-	for _, v := range lengths {
-		b.bits(v, 3)
-	}
-	b.bits(0, 1) // literal code lengths, no max-symbol shortening
-}
-func writeCL(b *bitWriter, v uint32) {
-	switch v {
-	case 0:
-		b.huff(0, 1)
-	case 1:
-		b.huff(2, 2)
-	case 8:
-		b.huff(3, 2)
-	default:
-		panic("unsupported code length")
-	}
-}
-func writeFixedTree(b *bitWriter, alphabet int) {
-	writeCodeLengthHeader(b)
-	for i := 0; i < alphabet; i++ {
-		if i < 256 {
-			writeCL(b, 8)
-		} else {
-			writeCL(b, 0)
-		}
-	}
-}
-func writeDistanceTree(b *bitWriter) {
-	writeCodeLengthHeader(b)
-	for i := 0; i < 40; i++ {
-		if i == 0 {
-			writeCL(b, 1)
-		} else {
-			writeCL(b, 0)
-		}
-	}
+	return dst
 }
 
 func DeleteArtworkIfUnreferenced(root *Root, path string, referenced bool) error {
-	if referenced {
+	if referenced || strings.TrimSpace(path) == "" {
 		return nil
 	}
-	if !root.IsInside(root.Resolve(path)) {
-		return errors.New("artwork path outside root")
+	resolved := root.Resolve(path)
+	artworkRoot := filepath.Join(root.Path(), "artwork")
+	if resolved != artworkRoot && strings.HasPrefix(resolved+string(os.PathSeparator), artworkRoot+string(os.PathSeparator)) {
+		return os.Remove(resolved)
 	}
-	err := os.Remove(root.Resolve(path))
-	if errors.Is(err, os.ErrNotExist) {
-		return nil
-	}
-	return err
+	return nil
 }

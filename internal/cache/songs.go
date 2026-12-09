@@ -3,6 +3,7 @@ package cache
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"strings"
 
 	"github.com/thedavidweng/openkara/internal/model"
@@ -41,23 +42,76 @@ func nb(v []byte) any {
 	return v
 }
 
-func (d *DB) UpsertSong(ctx context.Context, s *model.Song) error {
-	_, err := d.ExecContext(ctx, `INSERT INTO songs (
-	    hash, file_path, cdg_path, media_g_container, instrumental, language,
-	    audio_source_kind, title, artist, album, duration_ms, cover_art,
-	    imported_at, original_ext
-	) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-	ON CONFLICT(hash) DO UPDATE SET
-	    file_path=excluded.file_path, cdg_path=excluded.cdg_path,
-	    media_g_container=excluded.media_g_container, instrumental=excluded.instrumental,
-	    language=excluded.language, audio_source_kind=excluded.audio_source_kind,
-	    title=excluded.title, artist=excluded.artist, album=excluded.album,
-	    duration_ms=excluded.duration_ms, cover_art=excluded.cover_art,
-	    imported_at=excluded.imported_at, original_ext=excluded.original_ext`,
-		s.Hash, ns(s.FilePath), ns(s.CdgPath), mg(s.MediaGContainer), s.Instrumental,
+func songArgs(s *model.Song, withArtwork bool) []any {
+	args := []any{s.Hash, ns(s.FilePath), ns(s.CdgPath), mg(s.MediaGContainer), s.Instrumental,
 		ns(s.Language), string(s.AudioSourceKind), ns(s.Title), ns(s.Artist), ns(s.Album),
-		s.DurationMS, nb(s.CoverArt), s.ImportedAt, ns(s.OriginalExt))
+		s.DurationMS, nb(s.CoverArt), s.ImportedAt, ns(s.OriginalExt)}
+	if withArtwork {
+		var preview *string
+		if s.ArtworkPreviewPath != "" {
+			preview = &s.ArtworkPreviewPath
+		}
+		args = append(args, ns(s.ArtworkThumbPath), ns(preview))
+	}
+	return args
+}
+
+const upsertSongSQL = `INSERT INTO songs (hash,file_path,cdg_path,media_g_container,instrumental,language,audio_source_kind,title,artist,album,duration_ms,cover_art,imported_at,original_ext) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+ON CONFLICT(hash) DO UPDATE SET file_path=excluded.file_path,cdg_path=excluded.cdg_path,media_g_container=excluded.media_g_container,instrumental=excluded.instrumental,language=excluded.language,audio_source_kind=excluded.audio_source_kind,title=excluded.title,artist=excluded.artist,album=excluded.album,duration_ms=excluded.duration_ms,cover_art=excluded.cover_art,imported_at=excluded.imported_at,original_ext=excluded.original_ext`
+const upsertImportSongSQL = `INSERT INTO songs (hash,file_path,cdg_path,media_g_container,instrumental,language,audio_source_kind,title,artist,album,duration_ms,cover_art,imported_at,original_ext,artwork_thumb_path,artwork_preview_path) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+ON CONFLICT(hash) DO UPDATE SET file_path=excluded.file_path,cdg_path=excluded.cdg_path,media_g_container=excluded.media_g_container,instrumental=excluded.instrumental,language=excluded.language,audio_source_kind=excluded.audio_source_kind,title=excluded.title,artist=excluded.artist,album=excluded.album,duration_ms=excluded.duration_ms,cover_art=excluded.cover_art,imported_at=excluded.imported_at,original_ext=excluded.original_ext,artwork_thumb_path=excluded.artwork_thumb_path,artwork_preview_path=excluded.artwork_preview_path`
+
+func (d *DB) UpsertSong(ctx context.Context, s *model.Song) error {
+	_, err := d.ExecContext(ctx, upsertSongSQL, songArgs(s, false)...)
 	return err
+}
+
+type ImportBatchItem struct {
+	Song   *model.Song
+	Lyrics *LyricsCacheEntry
+}
+
+func (d *DB) BatchImportSongs(ctx context.Context, items []ImportBatchItem) error {
+	if len(items) == 0 {
+		return nil
+	}
+	return d.WithTx(ctx, func(tx *sql.Tx) error {
+		songStmt, err := tx.PrepareContext(ctx, upsertImportSongSQL)
+		if err != nil {
+			return err
+		}
+		defer songStmt.Close()
+		lyricsStmt, err := tx.PrepareContext(ctx, `INSERT INTO lyrics (song_hash,lrc,source,offset_ms,fetched_at,word_timed_checked_at) VALUES (?,?,?,?,?,?) ON CONFLICT(song_hash) DO NOTHING`)
+		if err != nil {
+			return err
+		}
+		defer lyricsStmt.Close()
+		hashes := make([]string, 0, len(items))
+		for _, item := range items {
+			song := item.Song
+			if song == nil {
+				return errors.New("batch import item is missing its song")
+			}
+			if _, err := songStmt.ExecContext(ctx, songArgs(song, true)...); err != nil {
+				return err
+			}
+			if item.Lyrics != nil && strings.TrimSpace(item.Lyrics.LRC) != "" {
+				var checked any
+				if item.Lyrics.WordTimedCheckedAt != nil {
+					checked = *item.Lyrics.WordTimedCheckedAt
+				}
+				if _, err := lyricsStmt.ExecContext(ctx, song.Hash, item.Lyrics.LRC, item.Lyrics.Source, item.Lyrics.OffsetMS, item.Lyrics.FetchedAt, checked); err != nil {
+					return err
+				}
+			}
+			hashes = append(hashes, song.Hash)
+		}
+		entry, err := NewRemotePublishOutboxEntry(hashes, false)
+		if err != nil {
+			return err
+		}
+		return upsertRemotePublishOutbox(ctx, tx, entry)
+	})
 }
 
 const songColumns = `hash, file_path, cdg_path, media_g_container, instrumental, language,
@@ -157,15 +211,6 @@ func (d *DB) GetSong(ctx context.Context, hash string) (*model.Song, error) {
 		return nil, err
 	}
 	return &songs[0], nil
-}
-
-func (d *DB) GetCoverArt(ctx context.Context, hash string) ([]byte, error) {
-	var blob []byte
-	err := d.QueryRowContext(ctx, `SELECT cover_art FROM songs WHERE hash = ? LIMIT 1`, hash).Scan(&blob)
-	if err == sql.ErrNoRows {
-		return nil, nil
-	}
-	return blob, err
 }
 
 type ArtworkRecord struct {
