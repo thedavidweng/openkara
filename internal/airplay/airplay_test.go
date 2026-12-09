@@ -12,7 +12,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/thedavidweng/openkara/internal/events"
 	"github.com/thedavidweng/openkara/internal/model"
 )
 
@@ -132,7 +131,7 @@ func TestAudioTapEpochAndDropOldest(t *testing.T) {
 
 func TestBuildAudienceRuntimeTimedLyricsAndStalePayload(t *testing.T) {
 	song := "song-1"
-	state := &model.AudienceState{
+	state := &AudienceState{
 		Mode:   model.AirPlayAudienceLyrics,
 		SongID: &song,
 		Lines: []model.LyricLine{
@@ -160,11 +159,11 @@ func TestPlainTextPaginationAndStep(t *testing.T) {
 	for i := range lines {
 		lines[i].Text = fmt.Sprint(i)
 	}
-	state := model.AudienceState{
+	state := AudienceState{
 		Mode:     model.AirPlayAudienceLyrics,
 		Lines:    lines,
-		Viewport: model.AirPlayViewport{WidthPX: 1280, HeightPX: 500},
-		PresentationSpec: model.AudiencePresentationSpec{
+		Viewport: AirPlayViewport{WidthPX: 1280, HeightPX: 500},
+		PresentationSpec: AudiencePresentationSpec{
 			FontSizePX: 40, LineHeightMultiple: 1, LineGapPX: 10, VerticalPaddingPX: 25,
 		},
 	}
@@ -172,7 +171,7 @@ func TestPlainTextPaginationAndStep(t *testing.T) {
 	if pagination.PageCount != 2 || len(pagination.VisibleLines) == 0 {
 		t.Fatalf("unexpected pagination %+v", pagination)
 	}
-	service := NewService(nil)
+	service := NewService()
 	if err := service.SyncAudience(context.Background(), state); err != nil {
 		t.Fatal(err)
 	}
@@ -211,7 +210,7 @@ func TestSetModeSyncsRoutePickerWithHLSEndpoint(t *testing.T) {
 	bridge := routeRecordingBridge{configs: make(chan RoutePickerConfig, 1)}
 	RegisterNativeBridge(bridge)
 	defer RegisterNativeBridge(nil)
-	service := NewService(nil, WithHLSServer(server))
+	service := NewService(WithHLSServer(server))
 	if _, err := service.SetMode(context.Background(), model.AirPlayAudienceCDG, nil); err != nil {
 		t.Fatal(err)
 	}
@@ -226,14 +225,9 @@ func TestSetModeSyncsRoutePickerWithHLSEndpoint(t *testing.T) {
 }
 
 func TestServiceContractStateAndEvents(t *testing.T) {
-	bus := events.NewBus()
-	defer bus.Close()
-	service := NewService(bus)
+	service := NewService()
 	stateEvents := make(chan model.AirPlayState, 2)
-	unsubscribe := events.Subscribe(bus, events.AirPlayOutputState, func(state model.AirPlayState) {
-		stateEvents <- state
-	})
-	defer unsubscribe()
+	service.SetStateHook(func(state model.AirPlayState) { stateEvents <- state })
 
 	state, err := service.SetMode(context.Background(), model.AirPlayAudienceLyrics, nil)
 	if err != nil {

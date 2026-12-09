@@ -131,13 +131,7 @@ func (m *SignInManager) signInCompleter() webSignInCompleter {
 	if m.store.Services == nil {
 		return nil
 	}
-	if host, ok := m.store.Services.SourceHost.(webSignInCompleter); ok {
-		return host
-	}
-	if catalog, ok := m.store.Services.Catalog.(webSignInCompleter); ok {
-		return catalog
-	}
-	return nil
+	return m.store.Services.SourceHost
 }
 func closeSignInWindow(cancel context.CancelFunc, win *mygo.Window) {
 	if cancel != nil {

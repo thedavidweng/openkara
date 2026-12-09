@@ -21,12 +21,16 @@ import (
 	"unicode"
 
 	"github.com/thedavidweng/openkara/internal/config"
-	"github.com/thedavidweng/openkara/internal/contracts"
-	"github.com/thedavidweng/openkara/internal/events"
 	"github.com/thedavidweng/openkara/internal/model"
 )
 
-var _ contracts.CatalogService = (*Service)(nil)
+type Hooks struct {
+	ImportProgress func(model.StreamingImportEvent)
+	ImportComplete func(model.StreamingImportProgress)
+	LibraryChanged func(string)
+}
+
+func (s *Service) SetHooks(hooks Hooks) { s.hooks = hooks }
 
 type SourceCaller interface {
 	CallSource(ctx context.Context, sourceID, method string, params any, out any) error
@@ -46,7 +50,6 @@ type Options struct {
 	Host         SourceLister
 	Library      TrackImporter
 	Config       *config.Manager
-	Events       *events.Bus
 	HTTP         *http.Client
 	YouTubeFetch func(ctx context.Context, url string) (string, error)
 }
@@ -60,7 +63,7 @@ type Service struct {
 	host         SourceLister
 	library      TrackImporter
 	config       *config.Manager
-	bus          *events.Bus
+	hooks        Hooks
 	http         *http.Client
 	youtubeFetch func(ctx context.Context, url string) (string, error)
 	artwork      *ArtworkCache
@@ -92,7 +95,7 @@ func New(opts Options) (*Service, error) {
 	}
 	s := &Service{
 		dataRoot: opts.DataRoot, source: opts.Source, host: opts.Host, library: opts.Library,
-		config: opts.Config, bus: opts.Events, http: opts.HTTP, youtubeFetch: opts.YouTubeFetch,
+		config: opts.Config, http: opts.HTTP, youtubeFetch: opts.YouTubeFetch,
 		libraryDBs: map[string]libraryDatabaseHandle{},
 		matches:    map[string]model.PlayableMatchTarget{}, identities: map[string]streamIdentity{}, jobs: map[string]*importJob{},
 	}

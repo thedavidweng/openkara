@@ -137,7 +137,7 @@ func BenchmarkEngineLoad_4Stems_60s(b *testing.B) {
 	resolver := MapSongResolver{
 		"s1": {Hash: "s1", FilePath: &orig, AudioSourceKind: model.AudioSourceOriginal},
 	}
-	engine := NewEngine(resolver, nil,
+	engine := NewEngine(resolver,
 		WithPlayerFactory(factory),
 		WithStemResolver(StemResolverFunc(func(context.Context, string) (model.StemPaths, bool, error) {
 			return model.StemPaths{Vocals: &voc, Drums: &drm, Bass: &bas, Other: &oth}, true, nil

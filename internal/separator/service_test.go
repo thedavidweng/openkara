@@ -8,7 +8,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/thedavidweng/openkara/internal/events"
 	"github.com/thedavidweng/openkara/internal/model"
 )
 
@@ -64,10 +63,8 @@ func waitFor(t *testing.T, fn func() bool) {
 func TestEndToEndFakeBackendWritesTwoAndFourStemFiles(t *testing.T) {
 	for _, mode := range []model.StemMode{model.StemModeTwo, model.StemModeFour} {
 		dir := t.TempDir()
-		bus := events.NewBus()
-		defer bus.Close()
 		backend := newFakeBackend(4096)
-		svc := NewService(ServiceOptions{AppDataDir: dir, Bus: bus, StemMode: mode, LoadPCM: func(context.Context, string) (PCM, error) { return testPCM(1200), nil }, BackendFactory: func(context.Context, string, model.ExecutionProvider) (InferenceBackend, error) { return backend, nil }})
+		svc := NewService(ServiceOptions{AppDataDir: dir, StemMode: mode, LoadPCM: func(context.Context, string) (PCM, error) { return testPCM(1200), nil }, BackendFactory: func(context.Context, string, model.ExecutionProvider) (InferenceBackend, error) { return backend, nil }})
 		_, err := svc.Separate(context.Background(), "song")
 		if err != nil {
 			t.Fatal(err)
@@ -156,12 +153,10 @@ func TestSingleAndBatchCancellation(t *testing.T) {
 
 func TestBatchSeparationCompletes(t *testing.T) {
 	dir := t.TempDir()
-	bus := events.NewBus()
-	defer bus.Close()
 	backend := newFakeBackend(4096)
 	factory := func(context.Context, string, model.ExecutionProvider) (InferenceBackend, error) { return backend, nil }
 	load := func(context.Context, string) (PCM, error) { return testPCM(100), nil }
-	svc := NewService(ServiceOptions{AppDataDir: dir, Bus: bus, LoadPCM: load, BackendFactory: factory})
+	svc := NewService(ServiceOptions{AppDataDir: dir, LoadPCM: load, BackendFactory: factory})
 	if err := svc.StartBatch(context.Background(), []string{"a", "b"}); err != nil {
 		t.Fatal(err)
 	}

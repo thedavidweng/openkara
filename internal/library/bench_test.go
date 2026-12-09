@@ -109,7 +109,7 @@ func BenchmarkImportSongs_20Files(b *testing.B) {
 		if err != nil {
 			b.Fatal(err)
 		}
-		svc, err := NewService(cfg, nil)
+		svc, err := NewService(cfg)
 		if err != nil {
 			b.Fatal(err)
 		}

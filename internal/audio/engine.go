@@ -10,18 +10,33 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	mygoaudio "github.com/egoist/mygo/audio"
-	"github.com/thedavidweng/openkara/internal/contracts"
-	"github.com/thedavidweng/openkara/internal/events"
 	"github.com/thedavidweng/openkara/internal/model"
 )
 
-var _ contracts.AudioService = (*Engine)(nil)
+type PlaybackPrepareOptions struct {
+	SongID    string
+	StartMS   uint64
+	Autoplay  bool
+	Streaming bool
+}
 
-// MeteringTopic carries full L/R peak and RMS metering.
-var MeteringTopic = events.NewTopic[Metering]("audio-metering")
+type QueueUpdate struct {
+	Queue   []model.QueueItem
+	History []string
+}
+
+type Hooks struct {
+	Position        func(model.PlaybackPositionEvent)
+	State           func(model.PlaybackSnapshot)
+	Peaks           func(model.PeakLevels)
+	Error           func(model.PlaybackErrorEvent)
+	TrackTransition func(model.TrackTransitionedEvent)
+	Queue           func(QueueUpdate)
+}
 
 type SongResolver interface {
 	ResolveSong(ctx context.Context, songID string) (model.Song, error)
@@ -105,7 +120,10 @@ type Engine struct {
 	resolver            SongResolver
 	remoteRangeResolver RemoteRangeResolver
 	stemResolver        StemResolver
-	bus                 *events.Bus
+	hooks               atomic.Value
+	latestPeaks         atomic.Value
+	peakSeq             atomic.Uint64
+	peakForwardOnce     sync.Once
 	playerFactory       PlayerFactory
 	pcmTap              func(uint32, uint16, []float32)
 	player              PlayerHandle
@@ -133,26 +151,64 @@ type Engine struct {
 	preloadToken        uint64
 	preloadPendingEntry string
 	preloadCancel       context.CancelFunc
-	streamRequestSeq    uint64
 	waveformCacheLoad   WaveformCacheLoadFunc
 	waveformCacheSave   WaveformCacheSaveFunc
 	waveformFlightMu    sync.Mutex
 	waveformFlights     map[waveformKey]*waveformFlight
 }
 
-func NewEngine(resolver SongResolver, bus *events.Bus, options ...EngineOption) *Engine {
+func NewEngine(resolver SongResolver, options ...EngineOption) *Engine {
 	closeCtx, closeCancel := context.WithCancel(context.Background())
-	e := &Engine{QueueCoordinator: NewQueueCoordinator(), resolver: resolver, bus: bus, playerFactory: MyGoPlayerFactory, levels: model.DefaultStemLevels(), tempoRate: 1, closeCtx: closeCtx, closeCancel: closeCancel}
+	e := &Engine{QueueCoordinator: NewQueueCoordinator(), resolver: resolver, playerFactory: MyGoPlayerFactory, levels: model.DefaultStemLevels(), tempoRate: 1, closeCtx: closeCtx, closeCancel: closeCancel}
 	for _, option := range options {
 		option(e)
 	}
 	e.QueueCoordinator.SetOnChange(func(queue []model.QueueItem, history []string) {
-		if e.bus != nil {
-			events.Publish(e.bus, events.QueueUpdated, events.QueueUpdatedEvent{Queue: queue, History: history})
+		if hook := e.currentHooks().Queue; hook != nil {
+			hook(QueueUpdate{Queue: queue, History: history})
 		}
 		e.kickPreload()
 	})
 	return e
+}
+
+func (e *Engine) SetHooks(hooks Hooks) {
+	e.hooks.Store(hooks)
+	if hooks.Peaks != nil {
+		e.peakForwardOnce.Do(func() { go e.forwardPeaks() })
+	}
+}
+
+func (e *Engine) currentHooks() Hooks {
+	if hooks := e.hooks.Load(); hooks != nil {
+		return hooks.(Hooks)
+	}
+	return Hooks{}
+}
+
+func (e *Engine) forwardPeaks() {
+	ticker := time.NewTicker(33 * time.Millisecond)
+	defer ticker.Stop()
+	var delivered uint64
+	for {
+		select {
+		case <-e.closeCtx.Done():
+			return
+		case <-ticker.C:
+		}
+		seq := e.peakSeq.Load()
+		if seq == delivered {
+			continue
+		}
+		peaks, ok := e.latestPeaks.Load().(model.PeakLevels)
+		if !ok {
+			continue
+		}
+		delivered = seq
+		if hook := e.currentHooks().Peaks; hook != nil {
+			hook(peaks)
+		}
+	}
 }
 
 func (e *Engine) Close() {
@@ -264,13 +320,10 @@ func (e *Engine) installMediaLocked(media *loadedMedia, startMS uint64, autoplay
 	mixer.SetTempoRate(1)
 	_ = mixer.SetEQGains(e.eqGains)
 	mixer.SetEQEnabled(e.eqEnabled)
-	if e.bus != nil {
-		bus := e.bus
-		mixer.SetMeterCallback(func(metering Metering) {
-			events.Publish(bus, events.PlaybackPeaks, metering.Peaks)
-			events.Publish(bus, MeteringTopic, metering)
-		})
-	}
+	mixer.SetMeterCallback(func(metering Metering) {
+		e.latestPeaks.Store(metering.Peaks)
+		e.peakSeq.Add(1)
+	})
 	if e.pcmTap != nil {
 		mixer.SetPCMTap(e.pcmTap)
 	}
@@ -340,8 +393,8 @@ func (e *Engine) startMonitorLocked(generation uint64) {
 			snapshot := e.snapshotLocked()
 			shouldCrossfade := e.shouldCrossfadeLocked()
 			e.mu.Unlock()
-			if e.bus != nil {
-				events.Publish(e.bus, events.PlaybackPosition, model.PlaybackPositionEvent{MS: snapshot.PositionMS, TransportGeneration: generation, Snapshot: snapshot})
+			if hook := e.currentHooks().Position; hook != nil {
+				hook(model.PlaybackPositionEvent{MS: snapshot.PositionMS, TransportGeneration: generation, Snapshot: snapshot})
 			}
 			if shouldCrossfade {
 				go func() { _ = e.advanceTrack(context.Background(), true, true) }()
@@ -478,8 +531,8 @@ func (e *Engine) snapshotLocked() model.PlaybackSnapshot {
 }
 
 func (e *Engine) publishState(snapshot model.PlaybackSnapshot) {
-	if e.bus != nil {
-		events.Publish(e.bus, events.PlaybackStateChanged, snapshot)
+	if hook := e.currentHooks().State; hook != nil {
+		hook(snapshot)
 	}
 }
 
@@ -700,7 +753,7 @@ func (e *Engine) SetCrossfade(ctx context.Context, settings model.CrossfadeSetti
 	return nil
 }
 
-func (e *Engine) PrepareNext(ctx context.Context, prepared *contracts.PlaybackPrepareOptions) error {
+func (e *Engine) PrepareNext(ctx context.Context, prepared *PlaybackPrepareOptions) error {
 	var songID string
 	var startMS uint64
 	autoplay := false
@@ -797,14 +850,7 @@ func (e *Engine) handlePlayerEnd(generation uint64) {
 		e.mu.Unlock()
 		return
 	}
-	songID := ""
-	if e.songID != nil {
-		songID = *e.songID
-	}
 	e.mu.Unlock()
-	if e.bus != nil && songID != "" {
-		events.Publish(e.bus, events.PlaybackEnded, model.PlaybackEndedEvent{SongID: songID})
-	}
 	_ = e.advanceTrack(context.Background(), true, false)
 }
 
@@ -868,8 +914,10 @@ func (e *Engine) advanceTrack(ctx context.Context, automatic bool, useCrossfade 
 	}
 	e.publishState(snapshot)
 	e.kickPreload()
-	if automatic && e.bus != nil && fromSong != "" && snapshot.SongID != nil {
-		events.Publish(e.bus, events.TrackTransitioned, model.TrackTransitionedEvent{TransitionSerial: transitionSerial, FromSongID: fromSong, ToSongID: *snapshot.SongID, State: snapshot})
+	if automatic && fromSong != "" && snapshot.SongID != nil {
+		if hook := e.currentHooks().TrackTransition; hook != nil {
+			hook(model.TrackTransitionedEvent{TransitionSerial: transitionSerial, FromSongID: fromSong, ToSongID: *snapshot.SongID, State: snapshot})
+		}
 	}
 	return nil
 }

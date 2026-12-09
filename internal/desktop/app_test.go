@@ -1,4 +1,4 @@
-package app
+package desktop
 
 import (
 	"bytes"
@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/thedavidweng/openkara/internal/app"
 	"github.com/thedavidweng/openkara/internal/audio"
 	"github.com/thedavidweng/openkara/internal/config"
 	"github.com/thedavidweng/openkara/internal/credentials"
@@ -106,7 +107,7 @@ func TestAppEndToEnd(t *testing.T) {
 	sourceDir := t.TempDir()
 	factory, players := audio.NewHeadlessPlayerFactory()
 
-	rt, err := NewRuntime(ctx, RuntimeOptions{
+	rt, err := app.NewRuntime(ctx, app.RuntimeOptions{
 		AppDataDir:        appDataDir,
 		LibraryRoot:       libraryRoot,
 		Credentials:       credentials.NewMemoryStore(),
@@ -144,7 +145,7 @@ func TestAppEndToEnd(t *testing.T) {
 		return false
 	})
 
-	matches, err := rt.library.SearchLibrary(ctx, "Phase Four")
+	matches, err := rt.Services.Library.SearchLibrary(ctx, "Phase Four")
 	if err != nil {
 		t.Fatalf("SearchSongs: %v", err)
 	}
@@ -230,7 +231,7 @@ func TestAppEndToEnd(t *testing.T) {
 	if len(players()) != 0 {
 		t.Fatalf("headless players before playback = %d", len(players()))
 	}
-	stemDir, err := rt.library.StemDirectory(ctx, song.Hash)
+	stemDir, err := rt.Services.Library.StemDirectory(ctx, song.Hash)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -241,7 +242,7 @@ func TestAppEndToEnd(t *testing.T) {
 	accompPath := filepath.Join(stemDir, "accompaniment.wav")
 	writeWAV(t, vocalsPath)
 	writeWAV(t, accompPath)
-	if err := rt.library.SeparatorStemStore().SaveStems(ctx, separator.StemCacheRecord{
+	if err := rt.Services.Library.SeparatorStemStore().SaveStems(ctx, separator.StemCacheRecord{
 		SongID: song.Hash, Mode: model.StemModeTwo, ModelVariant: model.ModelVariantHtdemucs,
 		Paths: model.StemPaths{Vocals: &vocalsPath, Accomp: &accompPath},
 	}); err != nil {
@@ -258,7 +259,7 @@ func TestAppEndToEnd(t *testing.T) {
 	if err != nil || len(waveform.Peaks) != 24 {
 		t.Fatalf("waveform: %v %+v", err, waveform)
 	}
-	cachedPeaks, err := rt.library.GetWaveformCache(ctx, song.Hash, 24)
+	cachedPeaks, err := rt.Services.Library.GetWaveformCache(ctx, song.Hash, 24)
 	if err != nil || len(cachedPeaks) != 24 {
 		t.Fatalf("runtime did not save waveform cache: %v %d", err, len(cachedPeaks))
 	}
@@ -299,7 +300,7 @@ func TestStartupHydratesTauriCompatibleState(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	rt, err := NewRuntime(ctx, RuntimeOptions{AppDataDir: appDataDir, LibraryRoot: libraryRoot, Credentials: credentials.NewMemoryStore(), PlayerFactory: factory, AllowLoopbackHTTP: true})
+	rt, err := app.NewRuntime(ctx, app.RuntimeOptions{AppDataDir: appDataDir, LibraryRoot: libraryRoot, Credentials: credentials.NewMemoryStore(), PlayerFactory: factory, AllowLoopbackHTTP: true})
 	if err != nil {
 		t.Fatalf("NewRuntime: %v", err)
 	}
@@ -345,7 +346,7 @@ func TestStartupHydratesTauriCompatibleState(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	reopened, err := NewRuntime(ctx, RuntimeOptions{AppDataDir: appDataDir, Credentials: credentials.NewMemoryStore(), PlayerFactory: factory, AllowLoopbackHTTP: true})
+	reopened, err := app.NewRuntime(ctx, app.RuntimeOptions{AppDataDir: appDataDir, Credentials: credentials.NewMemoryStore(), PlayerFactory: factory, AllowLoopbackHTTP: true})
 	if err != nil {
 		t.Fatalf("reopen runtime: %v", err)
 	}

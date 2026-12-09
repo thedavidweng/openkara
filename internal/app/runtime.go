@@ -19,9 +19,7 @@ import (
 	"github.com/thedavidweng/openkara/internal/catalog"
 	"github.com/thedavidweng/openkara/internal/cdg"
 	"github.com/thedavidweng/openkara/internal/config"
-	"github.com/thedavidweng/openkara/internal/contracts"
 	"github.com/thedavidweng/openkara/internal/credentials"
-	"github.com/thedavidweng/openkara/internal/events"
 	"github.com/thedavidweng/openkara/internal/i18n"
 	"github.com/thedavidweng/openkara/internal/library"
 	"github.com/thedavidweng/openkara/internal/lyrics"
@@ -42,9 +40,26 @@ type RuntimeOptions struct {
 	AllowLoopbackHTTP     bool
 }
 
+// Services is the concrete dependency root wired once at startup.
+type Services struct {
+	Library    *library.Service
+	Audio      *audio.Engine
+	CDG        *cdg.Service
+	Separator  *separator.Service
+	Lyrics     *LyricsService
+	SourceHost *sourcehost.Host
+	Catalog    *catalog.Service
+	Remote     *remote.Service
+	AirPlay    *airplay.Service
+
+	Config      *config.Manager
+	I18n        *i18n.Translator
+	Credentials credentials.Store
+}
+
 // Runtime owns the wired backend services and their shared lifecycle.
 type Runtime struct {
-	Services *contracts.RuntimeServices
+	Services *Services
 
 	ctx     context.Context
 	cancel  context.CancelFunc
@@ -55,9 +70,8 @@ type Runtime struct {
 	cdg     *cdg.Service
 	airplay *airplay.Service
 	hls     *airplay.HLSServer
-	lyrics  *dynamicLyricsService
+	lyrics  *LyricsService
 	remote  *remote.Service
-	events  *events.Bus
 }
 
 func NewRuntime(ctx context.Context, opts RuntimeOptions) (*Runtime, error) {
@@ -78,15 +92,14 @@ func NewRuntime(ctx context.Context, opts RuntimeOptions) (*Runtime, error) {
 	if err != nil {
 		return nil, err
 	}
-	bus := events.NewBus()
 	runtimeCtx, cancel := context.WithCancel(ctx)
-	rt := &Runtime{ctx: runtimeCtx, cancel: cancel, events: bus}
+	rt := &Runtime{ctx: runtimeCtx, cancel: cancel}
 	fail := func(err error) (*Runtime, error) {
 		_ = rt.Close()
 		return nil, err
 	}
 
-	librarySvc, err := library.NewService(cfg, bus)
+	librarySvc, err := library.NewService(cfg)
 	if err != nil {
 		return fail(err)
 	}
@@ -115,7 +128,7 @@ func NewRuntime(ctx context.Context, opts RuntimeOptions) (*Runtime, error) {
 	if opts.RemoteProviderFactory != nil {
 		remoteOpts = append(remoteOpts, remote.WithProviderFactory(opts.RemoteProviderFactory))
 	}
-	remoteSvc, err := remote.NewService(appDataDir, cfg, bus, store, remoteOpts...)
+	remoteSvc, err := remote.NewService(appDataDir, cfg, store, remoteOpts...)
 	if err != nil {
 		return fail(err)
 	}
@@ -124,7 +137,6 @@ func NewRuntime(ctx context.Context, opts RuntimeOptions) (*Runtime, error) {
 	host, err := sourcehost.New(sourcehost.Options{
 		DataRoot:          filepath.Join(appDataDir, config.StreamingSourcesDirName),
 		Credentials:       store,
-		Events:            bus,
 		AllowLoopbackHTTP: opts.AllowLoopbackHTTP,
 	})
 	if err != nil {
@@ -137,14 +149,13 @@ func NewRuntime(ctx context.Context, opts RuntimeOptions) (*Runtime, error) {
 		Host:        host,
 		Library:     librarySvc,
 		Config:      cfg,
-		Events:      bus,
 	})
 	if err != nil {
 		return fail(err)
 	}
 
 	resolver := &librarySongResolver{library: librarySvc, config: cfg}
-	cdgSvc := cdg.NewService(bus, cdg.WithResolver(cdg.ResolverFunc(func(ctx context.Context, songID string) (string, error) {
+	cdgSvc := cdg.NewService(cdg.WithResolver(cdg.ResolverFunc(func(ctx context.Context, songID string) (string, error) {
 		song, err := resolver.ResolveSong(ctx, songID)
 		if err != nil {
 			return "", err
@@ -163,7 +174,7 @@ func NewRuntime(ctx context.Context, opts RuntimeOptions) (*Runtime, error) {
 	if hls, err := airplay.BindHLSServer(filepath.Join(appDataDir, config.AirPlayDirName)); err == nil {
 		rt.hls = hls
 	}
-	rt.airplay = airplay.NewService(bus, airplay.WithHLSServer(rt.hls), airplay.WithAudioTap(tap))
+	rt.airplay = airplay.NewService(airplay.WithHLSServer(rt.hls), airplay.WithAudioTap(tap))
 
 	playerOpts := []audio.EngineOption{
 		audio.WithPCMTap(tap.PushInterleaved),
@@ -192,7 +203,7 @@ func NewRuntime(ctx context.Context, opts RuntimeOptions) (*Runtime, error) {
 	if opts.PlayerFactory != nil {
 		playerOpts = append(playerOpts, audio.WithPlayerFactory(opts.PlayerFactory))
 	}
-	audioEngine := audio.NewEngine(resolver, bus, playerOpts...)
+	audioEngine := audio.NewEngine(resolver, playerOpts...)
 	rt.audio = audioEngine
 
 	appCfg := cfg.Config()
@@ -202,30 +213,30 @@ func NewRuntime(ctx context.Context, opts RuntimeOptions) (*Runtime, error) {
 
 	separatorSvc := separator.NewService(separator.ServiceOptions{
 		AppDataDir:        appDataDir,
-		Bus:               bus,
 		LoadPCM:           pcmLoader(resolver),
 		StemMode:          appCfg.EffectiveStemMode(),
 		ModelVariant:      appCfg.EffectiveModelVariant(),
 		ExecutionProvider: appCfg.EffectiveExecutionProvider(),
 		StemStore:         librarySvc.SeparatorStemStore(),
 	})
-	rt.lyrics = &dynamicLyricsService{config: cfg, bus: bus}
+	rt.lyrics = &LyricsService{config: cfg}
 
-	rt.Services = &contracts.RuntimeServices{
+	rt.Services = &Services{
 		Library: librarySvc, Audio: audioEngine, CDG: cdgSvc, Separator: separatorSvc,
 		Lyrics: rt.lyrics, SourceHost: host, Catalog: catalogSvc, Remote: remoteSvc,
-		AirPlay: rt.airplay, Config: cfg, Events: bus, I18n: translator, Credentials: store,
+		AirPlay: rt.airplay, Config: cfg, I18n: translator, Credentials: store,
 	}
-	events.Subscribe(bus, events.SeparationComplete, func(status model.SeparationStatus) {
-		if status.State != model.SeparationCompleted || !usableStemPaths(status.StemPaths) {
-			return
-		}
-		if snap, err := audioEngine.Snapshot(runtimeCtx); err == nil && snap.SongID != nil && *snap.SongID == status.SongID {
-			go func() { _, _ = audioEngine.AttachStems(runtimeCtx, status.SongID, status.StemPaths) }()
-		}
-	})
 	TraceStartup("runtime created")
 	return rt, nil
+}
+
+func (r *Runtime) AttachCompletedStems(status model.SeparationStatus) {
+	if status.State != model.SeparationCompleted || !usableStemPaths(status.StemPaths) || r.audio == nil {
+		return
+	}
+	if snap, err := r.audio.Snapshot(r.ctx); err == nil && snap.SongID != nil && *snap.SongID == status.SongID {
+		go func() { _, _ = r.audio.AttachStems(r.ctx, status.SongID, status.StemPaths) }()
+	}
 }
 
 func (r *Runtime) StartDeferredServices() {
@@ -264,9 +275,6 @@ func (r *Runtime) Close() error {
 		}
 		if r.library != nil {
 			result = errors.Join(result, r.library.Close())
-		}
-		if r.events != nil {
-			r.events.Close()
 		}
 	})
 	return result
@@ -402,16 +410,20 @@ func decodeSongPCM(ctx context.Context, song model.Song) (audio.PCM, error) {
 	return audio.PCM{}, fmt.Errorf("zip %s contains no supported audio member", *song.FilePath)
 }
 
-type dynamicLyricsService struct {
-	config *config.Manager
-	bus    *events.Bus
-	mu     sync.Mutex
-	key    string
-	svc    *lyrics.Service
-	closed bool
+func NewLyricsService(config *config.Manager) *LyricsService {
+	return &LyricsService{config: config}
 }
 
-func (d *dynamicLyricsService) active() (*lyrics.Service, error) {
+type LyricsService struct {
+	config   *config.Manager
+	onUpdate func(lyrics.Update)
+	mu       sync.Mutex
+	key      string
+	svc      *lyrics.Service
+	closed   bool
+}
+
+func (d *LyricsService) active() (*lyrics.Service, error) {
 	root := activeLibraryRoot(d.config.Config())
 	if root == "" {
 		return nil, &model.CommandError{Code: model.ErrLibraryUnavailable, Message: "no active library", Fallback: model.FallbackShowEmptyState}
@@ -428,7 +440,7 @@ func (d *dynamicLyricsService) active() (*lyrics.Service, error) {
 	if d.svc != nil {
 		_ = d.svc.Close()
 	}
-	svc, err := lyrics.New(lyrics.Options{DBPath: key, LibraryRoot: root, Events: d.bus})
+	svc, err := lyrics.New(lyrics.Options{DBPath: key, LibraryRoot: root, OnUpdate: d.onUpdate})
 	if err != nil {
 		return nil, err
 	}
@@ -436,7 +448,16 @@ func (d *dynamicLyricsService) active() (*lyrics.Service, error) {
 	return svc, nil
 }
 
-func (d *dynamicLyricsService) Close() error {
+func (d *LyricsService) SetUpdateHook(hook func(lyrics.Update)) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.onUpdate = hook
+	if d.svc != nil {
+		d.svc.SetUpdateHook(hook)
+	}
+}
+
+func (d *LyricsService) Close() error {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	d.closed = true
@@ -448,61 +469,59 @@ func (d *dynamicLyricsService) Close() error {
 	return err
 }
 
-func (d *dynamicLyricsService) Lyrics(ctx context.Context, songID string, pos *uint64) (model.LyricsDocument, error) {
+func (d *LyricsService) Lyrics(ctx context.Context, songID string, pos *uint64) (model.LyricsDocument, error) {
 	svc, err := d.active()
 	if err != nil {
 		return model.LyricsDocument{}, err
 	}
 	return svc.Lyrics(ctx, songID, pos)
 }
-func (d *dynamicLyricsService) FetchOnline(ctx context.Context, songID string) (model.LyricsFetchResult, error) {
+func (d *LyricsService) FetchOnline(ctx context.Context, songID string) (model.LyricsFetchResult, error) {
 	svc, err := d.active()
 	if err != nil {
 		return model.LyricsFetchResult{}, err
 	}
 	return svc.FetchOnline(ctx, songID)
 }
-func (d *dynamicLyricsService) RetryWordTimed(ctx context.Context, songID string) (model.LyricsFetchResult, error) {
+func (d *LyricsService) RetryWordTimed(ctx context.Context, songID string) (model.LyricsFetchResult, error) {
 	svc, err := d.active()
 	if err != nil {
 		return model.LyricsFetchResult{}, err
 	}
 	return svc.RetryWordTimed(ctx, songID)
 }
-func (d *dynamicLyricsService) Save(ctx context.Context, songID, rawLRC string) error {
+func (d *LyricsService) Save(ctx context.Context, songID, rawLRC string) error {
 	svc, err := d.active()
 	if err != nil {
 		return err
 	}
 	return svc.Save(ctx, songID, rawLRC)
 }
-func (d *dynamicLyricsService) Import(ctx context.Context, songID, sourcePath string) error {
+func (d *LyricsService) Import(ctx context.Context, songID, sourcePath string) error {
 	svc, err := d.active()
 	if err != nil {
 		return err
 	}
 	return svc.Import(ctx, songID, sourcePath)
 }
-func (d *dynamicLyricsService) Delete(ctx context.Context, songID string) error {
+func (d *LyricsService) Delete(ctx context.Context, songID string) error {
 	svc, err := d.active()
 	if err != nil {
 		return err
 	}
 	return svc.Delete(ctx, songID)
 }
-func (d *dynamicLyricsService) SetOffset(ctx context.Context, songID string, offsetMS int64) error {
+func (d *LyricsService) SetOffset(ctx context.Context, songID string, offsetMS int64) error {
 	svc, err := d.active()
 	if err != nil {
 		return err
 	}
 	return svc.SetOffset(ctx, songID, offsetMS)
 }
-func (d *dynamicLyricsService) InvalidateDeletedSongs(ctx context.Context, songIDs []string) error {
+func (d *LyricsService) InvalidateDeletedSongs(ctx context.Context, songIDs []string) error {
 	svc, err := d.active()
 	if err != nil {
 		return err
 	}
 	return svc.InvalidateDeletedSongs(ctx, songIDs)
 }
-
-var _ contracts.LyricsService = (*dynamicLyricsService)(nil)

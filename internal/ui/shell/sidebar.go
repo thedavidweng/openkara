@@ -168,16 +168,6 @@ func playlistRows(store *uistate.AppStore, theme uikit.Theme, tracks *ui.Signal[
 	})
 }
 
-type embeddedCoverExtractor interface {
-	ExtractEmbeddedCoverArt(context.Context, string) ([]model.Song, error)
-}
-type embeddedLyricsExtractor interface {
-	ExtractEmbeddedLyrics(context.Context, string) error
-}
-type stemDirectoryProvider interface {
-	StemDirectory(context.Context, string) (string, error)
-}
-
 var songLanguageIDs = []string{
 	"mandarin", "cantonese", "japanese", "korean", "cyrillic", "thai", "devanagari", "gujarati", "gurmukhi", "telugu", "kannada", "odia", "tamil",
 }
@@ -266,12 +256,8 @@ func extractEmbeddedCoverArt(store *uistate.AppStore, ids []string) {
 	if store.Services == nil || store.Services.Library == nil {
 		return
 	}
-	extractor, ok := store.Services.Library.(embeddedCoverExtractor)
-	if !ok {
-		return
-	}
 	runLibrarySongOperation(store, "Extract embedded cover art", ids, func(ctx context.Context, id string) error {
-		_, err := extractor.ExtractEmbeddedCoverArt(ctx, id)
+		_, err := store.Services.Library.ExtractEmbeddedCoverArt(ctx, id)
 		return err
 	})
 }
@@ -281,9 +267,6 @@ func extractEmbeddedLyrics(store *uistate.AppStore, song model.Song) {
 		return
 	}
 	store.Run("Extract embedded lyrics", func(ctx context.Context) error {
-		if extractor, ok := store.Services.Lyrics.(embeddedLyricsExtractor); ok {
-			return extractor.ExtractEmbeddedLyrics(ctx, song.Hash)
-		}
 		// shortcut: without a force-extraction API, clear the cache and use the
 		// cold load path that imports embedded lyrics; upgrade when the contract exposes one.
 		if err := store.Services.Lyrics.Delete(ctx, song.Hash); err != nil {
@@ -341,12 +324,8 @@ func revealStems(store *uistate.AppStore, song model.Song) {
 	if store.Services == nil || store.Services.Library == nil {
 		return
 	}
-	provider, ok := store.Services.Library.(stemDirectoryProvider)
-	if !ok {
-		return
-	}
 	store.Run("Reveal stems", func(ctx context.Context) error {
-		path, err := provider.StemDirectory(ctx, song.Hash)
+		path, err := store.Services.Library.StemDirectory(ctx, song.Hash)
 		if err != nil {
 			return err
 		}

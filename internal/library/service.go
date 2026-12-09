@@ -21,31 +21,26 @@ import (
 
 	"github.com/thedavidweng/openkara/internal/cache"
 	"github.com/thedavidweng/openkara/internal/config"
-	"github.com/thedavidweng/openkara/internal/contracts"
-	"github.com/thedavidweng/openkara/internal/events"
 	"github.com/thedavidweng/openkara/internal/model"
 )
 
-var _ contracts.LibraryService = (*Service)(nil)
-
 type Service struct {
 	cfg       *config.Manager
-	bus       *events.Bus
+	onUpdate  func(string)
 	mu        sync.Mutex
 	root      *Root
 	db        *cache.DB
 	activeKey string
 }
 
-func NewService(cfg *config.Manager, bus *events.Bus) (*Service, error) {
+func NewService(cfg *config.Manager) (*Service, error) {
 	if cfg == nil {
 		return nil, errors.New("config manager is required")
 	}
-	if bus == nil {
-		bus = events.NewBus()
-	}
-	return &Service{cfg: cfg, bus: bus}, nil
+	return &Service{cfg: cfg}, nil
 }
+
+func (s *Service) SetUpdateHook(hook func(string)) { s.onUpdate = hook }
 func (s *Service) Close() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -55,7 +50,9 @@ func (s *Service) Close() error {
 	return nil
 }
 func (s *Service) publish(reason string) {
-	events.Publish(s.bus, events.LibraryUpdated, events.LibraryUpdatedEvent{Reason: reason})
+	if s.onUpdate != nil {
+		s.onUpdate(reason)
+	}
 }
 
 func canonical(path string) string {

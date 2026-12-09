@@ -11,13 +11,14 @@ import (
 	"time"
 
 	"github.com/dhowden/tag"
-	"github.com/thedavidweng/openkara/internal/contracts"
-	"github.com/thedavidweng/openkara/internal/events"
 	"github.com/thedavidweng/openkara/internal/model"
 	_ "modernc.org/sqlite"
 )
 
-var _ contracts.LyricsService = (*Service)(nil)
+type Update struct {
+	SongID string
+	Lyrics *model.LyricsDocument
+}
 
 type Options struct {
 	DBPath       string
@@ -27,7 +28,7 @@ type Options struct {
 	LRCLIBURL    string
 	LrcAPIURL    string
 	TrackFetcher TrackFetcher
-	Events       *events.Bus
+	OnUpdate     func(Update)
 }
 
 type Service struct {
@@ -37,7 +38,7 @@ type Service struct {
 	lrclib      *LRCLIBClient
 	lrcapi      *LrcAPIClient
 	track       TrackFetcher
-	bus         *events.Bus
+	onUpdate    func(Update)
 }
 
 func New(opts Options) (*Service, error) {
@@ -60,7 +61,7 @@ func New(opts Options) (*Service, error) {
 		db.Close()
 		return nil, err
 	}
-	s := &Service{db: db, libraryRoot: opts.LibraryRoot, track: opts.TrackFetcher, bus: opts.Events}
+	s := &Service{db: db, libraryRoot: opts.LibraryRoot, track: opts.TrackFetcher, onUpdate: opts.OnUpdate}
 	s.amll, s.lrclib, s.lrcapi = NewAMLLClient(opts.AMLLBaseURL), NewLRCLIBClient(opts.LRCLIBURL), NewLrcAPIClient(opts.LrcAPIURL)
 	s.amll.HTTP, s.lrclib.HTTP, s.lrcapi.HTTP = opts.HTTP, opts.HTTP, opts.HTTP
 	return s, nil
@@ -181,9 +182,11 @@ func emptyDocument(songID string) model.LyricsDocument {
 	return model.LyricsDocument{SongID: songID, Lines: []model.LyricLine{}, Timing: model.LyricsTimingPlain}
 }
 
+func (s *Service) SetUpdateHook(hook func(Update)) { s.onUpdate = hook }
+
 func (s *Service) publish(songID string, doc *model.LyricsDocument) {
-	if s.bus != nil {
-		events.Publish(s.bus, events.LyricsUpdated, events.LyricsUpdatedEvent{SongID: songID, Lyrics: doc})
+	if s.onUpdate != nil {
+		s.onUpdate(Update{SongID: songID, Lyrics: doc})
 	}
 }
 

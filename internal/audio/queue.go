@@ -12,7 +12,6 @@ import (
 	"time"
 
 	mygoaudio "github.com/egoist/mygo/audio"
-	"github.com/thedavidweng/openkara/internal/events"
 	"github.com/thedavidweng/openkara/internal/model"
 )
 
@@ -367,13 +366,6 @@ func (e *Engine) ClearQueue(ctx context.Context) error {
 	return nil
 }
 
-func (e *Engine) nextStreamRequestID() uint64 {
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	e.streamRequestSeq++
-	return e.streamRequestSeq
-}
-
 func (e *Engine) PlayStream(ctx context.Context, preview model.StreamingPreview) error {
 	if preview.StreamURL == "" {
 		return errors.New("audio: streaming preview has no stream URL")
@@ -385,20 +377,14 @@ func (e *Engine) PlayStream(ctx context.Context, preview model.StreamingPreview)
 	if songID == "" {
 		songID = "stream:" + preview.SourceID + ":" + preview.RemoteTrackID
 	}
-	requestID := e.nextStreamRequestID()
 	headers := http.Header{}
 	for key, value := range preview.Headers {
 		headers.Set(key, value)
 	}
 	options := HTTPRangeOptions{Client: http.DefaultClient, Headers: headers}
-	if e.bus != nil {
-		bus := e.bus
-		options.OnReconnecting = func(attempt, maxAttempts int, reason string) {
-			events.Publish(bus, events.RemotePlaybackReconnect, model.RemotePlaybackReconnectEvent{SongID: songID, RequestID: requestID, Attempt: attempt, MaxAttempts: maxAttempts, Reason: reason})
-		}
-		options.OnFailed = func(reason string) {
-			events.Publish(bus, events.RemotePlaybackFailed, model.RemotePlaybackFailedEvent{SongID: songID, RequestID: requestID, Reason: reason})
-			events.Publish(bus, events.PlaybackError, model.PlaybackErrorEvent{SongID: songID, Error: &model.CommandError{Code: model.ErrNetworkUnavailable, Message: "remote playback failed: " + reason, Retryable: true, Fallback: model.FallbackRetry}})
+	options.OnFailed = func(reason string) {
+		if hook := e.currentHooks().Error; hook != nil {
+			hook(model.PlaybackErrorEvent{SongID: songID, Error: &model.CommandError{Code: model.ErrNetworkUnavailable, Message: "remote playback failed: " + reason, Retryable: true, Fallback: model.FallbackRetry}})
 		}
 	}
 	reader, err := NewHTTPRangeReader(ctx, preview.StreamURL, options)

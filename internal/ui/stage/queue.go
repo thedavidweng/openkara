@@ -10,6 +10,7 @@ import (
 
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+	"github.com/thedavidweng/openkara/internal/audio"
 	"github.com/thedavidweng/openkara/internal/model"
 	"github.com/thedavidweng/openkara/internal/ui/uikit"
 	"github.com/thedavidweng/openkara/internal/ui/uistate"
@@ -17,18 +18,11 @@ import (
 
 // Queue movement still uses the coordinator compatibility methods for
 // per-item move/remove/clear; bulk ordering goes through AudioService.SetQueueOrder.
-type queueBackend interface {
-	Reorder(entryID string, newIndex int) bool
-	Remove(entryID string) bool
-	Clear()
-}
-
-func queueCoordinator(store *uistate.AppStore) (queueBackend, bool) {
+func queueCoordinator(store *uistate.AppStore) (*audio.QueueCoordinator, bool) {
 	if store == nil || store.Services == nil || store.Services.Audio == nil {
 		return nil, false
 	}
-	backend, ok := store.Services.Audio.(queueBackend)
-	return backend, ok
+	return store.Services.Audio.QueueCoordinator, true
 }
 
 // QueuePanel is the collapsible right-side up-next queue panel.

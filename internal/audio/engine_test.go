@@ -2,7 +2,6 @@ package audio
 
 import (
 	"archive/zip"
-	"bytes"
 	"context"
 	"encoding/binary"
 	"math"
@@ -14,8 +13,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/thedavidweng/openkara/internal/contracts"
-	"github.com/thedavidweng/openkara/internal/events"
 	"github.com/thedavidweng/openkara/internal/model"
 )
 
@@ -93,7 +90,7 @@ func TestEngineLoadsMediaGZipAudioMember(t *testing.T) {
 	kind := model.MediaGZip
 	resolver := MapSongResolver{"zip-song": {Hash: "zip-song", FilePath: &zipPath, MediaGContainer: &kind}}
 	factory, players := NewHeadlessPlayerFactory()
-	engine := NewEngine(resolver, nil, WithPlayerFactory(factory))
+	engine := NewEngine(resolver, WithPlayerFactory(factory))
 	defer engine.Close()
 
 	snapshot, err := engine.Load(context.Background(), "zip-song", 0, true)
@@ -127,7 +124,7 @@ func engineFixture(t *testing.T, frames int) (MapSongResolver, PlayerFactory, fu
 
 func TestEngineLoadPumpSeekWaveformAndLevels(t *testing.T) {
 	resolver, factory, players := engineFixture(t, 200)
-	engine := NewEngine(resolver, nil, WithPlayerFactory(factory))
+	engine := NewEngine(resolver, WithPlayerFactory(factory))
 	defer engine.Close()
 	snapshot, err := engine.Load(context.Background(), "song1", 0, true)
 	if err != nil {
@@ -208,7 +205,7 @@ func TestEngineLoadPumpSeekWaveformAndLevels(t *testing.T) {
 
 func TestEngineQueueAutoAdvance(t *testing.T) {
 	resolver, factory, players := engineFixture(t, 64)
-	engine := NewEngine(resolver, nil, WithPlayerFactory(factory))
+	engine := NewEngine(resolver, WithPlayerFactory(factory))
 	defer engine.Close()
 	engine.QueueCoordinator.Add(model.QueueItem{SongID: "song2"})
 	if _, err := engine.Load(context.Background(), "song1", 0, true); err != nil {
@@ -229,12 +226,9 @@ func TestEngineQueueAutoAdvance(t *testing.T) {
 
 func TestEngineQueueServiceOperationsDedupeAndEvents(t *testing.T) {
 	resolver, factory, _ := engineFixture(t, 64)
-	bus := events.NewBus()
-	defer bus.Close()
-	queueEvents := make(chan events.QueueUpdatedEvent, 32)
-	unsubscribe := events.Subscribe(bus, events.QueueUpdated, func(event events.QueueUpdatedEvent) { queueEvents <- event })
-	defer unsubscribe()
-	engine := NewEngine(resolver, bus, WithPlayerFactory(factory))
+	queueEvents := make(chan QueueUpdate, 32)
+	engine := NewEngine(resolver, WithPlayerFactory(factory))
+	engine.SetHooks(Hooks{Queue: func(event QueueUpdate) { queueEvents <- event }})
 	defer engine.Close()
 
 	items, err := engine.Enqueue(context.Background(), []string{"song1", "song2", "song1"}, "")
@@ -290,11 +284,9 @@ func TestEngineQueueServiceOperationsDedupeAndEvents(t *testing.T) {
 
 func TestEnginePrepareCancelAndEvents(t *testing.T) {
 	resolver, factory, _ := engineFixture(t, 64)
-	bus := events.NewBus()
-	defer bus.Close()
-	engine := NewEngine(resolver, bus, WithPlayerFactory(factory))
+	engine := NewEngine(resolver, WithPlayerFactory(factory))
 	defer engine.Close()
-	if err := engine.PrepareNext(context.Background(), &contracts.PlaybackPrepareOptions{SongID: "song2", Autoplay: true}); err != nil {
+	if err := engine.PrepareNext(context.Background(), &PlaybackPrepareOptions{SongID: "song2", Autoplay: true}); err != nil {
 		t.Fatal(err)
 	}
 	generation := engine.PreparedGeneration()
@@ -304,7 +296,7 @@ func TestEnginePrepareCancelAndEvents(t *testing.T) {
 	if err := engine.CancelPreparedNext(context.Background(), generation); err != nil {
 		t.Fatal(err)
 	}
-	if err := engine.PrepareNext(context.Background(), &contracts.PlaybackPrepareOptions{SongID: "song2", Autoplay: true}); err != nil {
+	if err := engine.PrepareNext(context.Background(), &PlaybackPrepareOptions{SongID: "song2", Autoplay: true}); err != nil {
 		t.Fatal(err)
 	}
 	engine.QueueCoordinator.Add(model.QueueItem{SongID: "song1"})
@@ -322,7 +314,7 @@ func TestEnginePrepareCancelAndEvents(t *testing.T) {
 
 func TestEnginePrepareNextFromQueueConsumesEntry(t *testing.T) {
 	resolver, factory, _ := engineFixture(t, 64)
-	engine := NewEngine(resolver, nil, WithPlayerFactory(factory))
+	engine := NewEngine(resolver, WithPlayerFactory(factory))
 	defer engine.Close()
 	if _, err := engine.Enqueue(context.Background(), []string{"song2"}, ""); err != nil {
 		t.Fatal(err)
@@ -344,12 +336,14 @@ func TestEnginePrepareNextFromQueueConsumesEntry(t *testing.T) {
 
 func TestEngineCrossfadeAutoAdvanceAndMeteringEvent(t *testing.T) {
 	resolver, factory, players := engineFixture(t, 48000)
-	bus := events.NewBus()
-	defer bus.Close()
-	meteringEvents := make(chan Metering, 1)
-	unsubscribe := events.Subscribe(bus, MeteringTopic, func(m Metering) { meteringEvents <- m })
-	defer unsubscribe()
-	engine := NewEngine(resolver, bus, WithPlayerFactory(factory))
+	peakEvents := make(chan model.PeakLevels, 1)
+	engine := NewEngine(resolver, WithPlayerFactory(factory))
+	engine.SetHooks(Hooks{Peaks: func(peaks model.PeakLevels) {
+		select {
+		case peakEvents <- peaks:
+		default:
+		}
+	}})
 	defer engine.Close()
 	if err := engine.SetCrossfade(context.Background(), model.CrossfadeSettings{Enabled: true, DurationMS: 500}); err != nil {
 		t.Fatal(err)
@@ -377,23 +371,23 @@ func TestEngineCrossfadeAutoAdvanceAndMeteringEvent(t *testing.T) {
 		t.Fatalf("crossfade did not create an overlapping incoming player: %d", len(players()))
 	}
 
-	// Pump enough of the new song to force one metering block and verify the
-	// full RMS/peak event is emitted on the bus.
+	// Pump enough of the new song to force one metering block and verify peaks
+	// leave the real-time callback through the engine's latest-value forwarder.
 	players()[1].Play()
 	players()[1].Pump(1024)
 	select {
-	case metering := <-meteringEvents:
-		if metering.RMS[0] <= 0 || metering.RMS[1] <= 0 {
-			t.Fatalf("bad RMS metering %+v", metering)
+	case peaks := <-peakEvents:
+		if len(peaks.Peaks) == 0 {
+			t.Fatalf("bad peak metering %+v", peaks)
 		}
 	case <-time.After(time.Second):
-		t.Fatal("metering event not emitted")
+		t.Fatal("peak metering event not emitted")
 	}
 }
 
 func TestEngineAutomaticPreloadFeedsCrossfadeAndConsumesQueueEntry(t *testing.T) {
 	resolver, factory, players := engineFixture(t, 48000)
-	engine := NewEngine(resolver, nil, WithPlayerFactory(factory))
+	engine := NewEngine(resolver, WithPlayerFactory(factory))
 	defer engine.Close()
 	if err := engine.SetCrossfade(context.Background(), model.CrossfadeSettings{Enabled: true, DurationMS: 500}); err != nil {
 		t.Fatal(err)
@@ -445,7 +439,7 @@ func TestEngineAutomaticPreloadFeedsCrossfadeAndConsumesQueueEntry(t *testing.T)
 
 func TestEnginePreviousKeepsHistoryOnFailureAndRequeuesInterruptedSong(t *testing.T) {
 	resolver, factory, _ := engineFixture(t, 128)
-	engine := NewEngine(resolver, nil, WithPlayerFactory(factory))
+	engine := NewEngine(resolver, WithPlayerFactory(factory))
 	defer engine.Close()
 	if _, err := engine.Load(context.Background(), "song1", 0, true); err != nil {
 		t.Fatal(err)
@@ -520,7 +514,7 @@ func TestEngineWaveformCacheAndSingleflightUseCompositeKeys(t *testing.T) {
 	loads := atomic.Int32{}
 	saves := atomic.Int32{}
 	cached := make(map[int]model.WaveformData)
-	engine := NewEngine(resolver, nil, WithPlayerFactory(factory), WithWaveformCache(
+	engine := NewEngine(resolver, WithPlayerFactory(factory), WithWaveformCache(
 		func(_ context.Context, _ string, buckets int) (model.WaveformData, bool, error) {
 			loads.Add(1)
 			data, ok := cached[buckets]
@@ -583,7 +577,7 @@ func TestEngineWaveformRefusesRemoteSongs(t *testing.T) {
 	song := resolver["song1"]
 	song.AudioSourceKind = model.AudioSourceOriginalRemote
 	resolver["remote"] = song
-	engine := NewEngine(resolver, nil, WithPlayerFactory(factory))
+	engine := NewEngine(resolver, WithPlayerFactory(factory))
 	defer engine.Close()
 	if _, err := engine.Waveform(context.Background(), "remote", 24); err == nil {
 		t.Fatal("remote waveform unexpectedly decoded")
@@ -608,45 +602,6 @@ func TestPCMDownmixesMultichannelToStereo(t *testing.T) {
 	}
 }
 
-func TestEnginePlayStreamPublishesReconnectEvent(t *testing.T) {
-	dir := t.TempDir()
-	path := filepath.Join(dir, "stream.wav")
-	writeTestWAV(t, path, constantPCM(256, 0.2, 0.15))
-	payload, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var gets atomic.Int32
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method == http.MethodGet && gets.Add(1) == 1 {
-			w.WriteHeader(http.StatusInternalServerError)
-			return
-		}
-		http.ServeContent(w, r, "stream.wav", time.Now(), bytes.NewReader(payload))
-	}))
-	defer server.Close()
-	bus := events.NewBus()
-	defer bus.Close()
-	reconnects := make(chan model.RemotePlaybackReconnectEvent, 4)
-	unsubscribe := events.Subscribe(bus, events.RemotePlaybackReconnect, func(event model.RemotePlaybackReconnectEvent) { reconnects <- event })
-	defer unsubscribe()
-	resolver, factory, _ := engineFixture(t, 64)
-	engine := NewEngine(resolver, bus, WithPlayerFactory(factory))
-	defer engine.Close()
-	err = engine.PlayStream(context.Background(), model.StreamingPreview{StreamURL: server.URL + "/stream.wav", SourceID: "fixture", RemoteTrackID: "track", DurationMs: 1000, ExpiresAtMs: time.Now().Add(time.Minute).UnixMilli()})
-	if err != nil {
-		t.Fatal(err)
-	}
-	select {
-	case event := <-reconnects:
-		if event.Attempt != 1 || event.MaxAttempts != 3 || event.SongID != "stream:fixture:track" {
-			t.Fatalf("unexpected reconnect event %+v", event)
-		}
-	case <-time.After(time.Second):
-		t.Fatal("reconnect event not published")
-	}
-}
-
 func TestMixerSeekFadeRampsIn(t *testing.T) {
 	mixer, err := NewMixer([]StemTrack{{Role: StemRoleOriginal, PCM: constantPCM(2048, 1, 1), Volume: 1}})
 	if err != nil {
@@ -666,7 +621,7 @@ func TestMixerSeekFadeRampsIn(t *testing.T) {
 
 func TestEngineInvalidateDeletedSongs(t *testing.T) {
 	resolver, factory, _ := engineFixture(t, 64)
-	engine := NewEngine(resolver, nil, WithPlayerFactory(factory))
+	engine := NewEngine(resolver, WithPlayerFactory(factory))
 	defer engine.Close()
 	if _, err := engine.Load(context.Background(), "song1", 0, false); err != nil {
 		t.Fatal(err)
@@ -682,7 +637,7 @@ func TestEngineInvalidateDeletedSongs(t *testing.T) {
 
 func TestEngineVolumeClampAndTrackBoundaryDSPReset(t *testing.T) {
 	resolver, factory, _ := engineFixture(t, 200)
-	engine := NewEngine(resolver, events.NewBus(), WithPlayerFactory(factory))
+	engine := NewEngine(resolver, WithPlayerFactory(factory))
 	defer engine.Close()
 	if _, err := engine.Load(context.Background(), "song1", 0, false); err != nil {
 		t.Fatal(err)
@@ -711,7 +666,7 @@ func TestEngineVolumeClampAndTrackBoundaryDSPReset(t *testing.T) {
 
 func TestEnginePositionUsesPresentedOutputClockAtTempo(t *testing.T) {
 	resolver, factory, players := engineFixture(t, 48000)
-	engine := NewEngine(resolver, nil, WithPlayerFactory(factory))
+	engine := NewEngine(resolver, WithPlayerFactory(factory))
 	defer engine.Close()
 	if _, err := engine.Load(context.Background(), "song1", 0, true); err != nil {
 		t.Fatal(err)
@@ -731,7 +686,7 @@ func TestEnginePositionUsesPresentedOutputClockAtTempo(t *testing.T) {
 
 func TestEngineAttachDetachStemsSwitchesTimeline(t *testing.T) {
 	resolver, factory, _ := engineFixture(t, 480)
-	engine := NewEngine(resolver, nil, WithPlayerFactory(factory))
+	engine := NewEngine(resolver, WithPlayerFactory(factory))
 	defer engine.Close()
 	if _, err := engine.Load(context.Background(), "song1", 0, false); err != nil {
 		t.Fatal(err)
@@ -783,7 +738,7 @@ func TestEngineStemResolverAttachesCachedStemsOnLoad(t *testing.T) {
 		}
 		return stems, true, nil
 	})
-	engine := NewEngine(resolver, nil, WithPlayerFactory(factory), WithStemResolver(stemResolver))
+	engine := NewEngine(resolver, WithPlayerFactory(factory), WithStemResolver(stemResolver))
 	defer engine.Close()
 
 	snapshot, err := engine.Load(context.Background(), "song1", 0, true)
@@ -805,7 +760,7 @@ func TestEngineStemResolverAttachesCachedStemsOnLoad(t *testing.T) {
 
 func TestEngineLiveAttachStemsChangesOutputSamples(t *testing.T) {
 	resolver, factory, players := engineFixture(t, 4800)
-	engine := NewEngine(resolver, nil, WithPlayerFactory(factory))
+	engine := NewEngine(resolver, WithPlayerFactory(factory))
 	defer engine.Close()
 	if _, err := engine.Load(context.Background(), "song1", 0, true); err != nil {
 		t.Fatal(err)
@@ -842,7 +797,7 @@ func TestEngineLiveAttachStemsChangesOutputSamples(t *testing.T) {
 
 func TestEnginePlayStreamUsesPreviewHeaders(t *testing.T) {
 	resolver, factory, players := engineFixture(t, 200)
-	engine := NewEngine(resolver, nil, WithPlayerFactory(factory))
+	engine := NewEngine(resolver, WithPlayerFactory(factory))
 	defer engine.Close()
 	path := resolver["song1"].FilePath
 	if path == nil {
