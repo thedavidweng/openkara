@@ -7,6 +7,7 @@ import (
 	_ "image/gif"
 	_ "image/jpeg"
 	_ "image/png"
+	"slices"
 	"sync"
 
 	"github.com/egoist/mygo/ui"
@@ -68,9 +69,8 @@ func storeAmbientBitmap(key string, bitmap *ui.Bitmap) {
 	}
 	ambientBlurCache.items[key] = ambientCacheEntry{bitmap: bitmap}
 	for len(ambientBlurCache.order) > ambientCacheLimit {
-		oldest := ambientBlurCache.order[0]
-		ambientBlurCache.order = ambientBlurCache.order[1:]
-		delete(ambientBlurCache.items, oldest)
+		delete(ambientBlurCache.items, ambientBlurCache.order[0])
+		ambientBlurCache.order = slices.Delete(ambientBlurCache.order, 0, 1)
 	}
 	ambientBlurCache.Unlock()
 	uistate.CoverArtVersion.Set(uistate.CoverArtVersion.Peek() + 1)
@@ -138,62 +138,49 @@ func heavyCoverBlur(src image.Image) *image.RGBA {
 	return dst
 }
 
-func clampPixelIndex(v, hi int) int {
-	if v < 0 {
-		return 0
-	}
-	if v > hi {
-		return hi
-	}
-	return v
-}
+func clampPixelIndex(v, hi int) int { return min(max(v, 0), hi) }
 
-func boxBlurHorizontal(dst, src *image.RGBA, radius int) {
+func boxBlurHorizontal(dst, src *image.RGBA, radius int) { boxBlurPass(dst, src, radius, 1, 0) }
+func boxBlurVertical(dst, src *image.RGBA, radius int)   { boxBlurPass(dst, src, radius, 0, 1) }
+
+func boxBlurPass(dst, src *image.RGBA, radius, dx, dy int) {
 	w, h := src.Rect.Dx(), src.Rect.Dy()
 	count := int32(radius*2 + 1)
-	for y := 0; y < h; y++ {
-		var sr, sg, sb, sa int32
-		for dx := -radius; dx <= radius; dx++ {
-			i := src.PixOffset(clampPixelIndex(dx, w-1), y)
-			sr += int32(src.Pix[i])
-			sg += int32(src.Pix[i+1])
-			sb += int32(src.Pix[i+2])
-			sa += int32(src.Pix[i+3])
-		}
-		writeBoxBlurPixel(dst, 0, y, sr, sg, sb, sa, count)
-		for x := 1; x < w; x++ {
-			out := src.PixOffset(clampPixelIndex(x-radius-1, w-1), y)
-			in := src.PixOffset(clampPixelIndex(x+radius, w-1), y)
-			sr += int32(src.Pix[in]) - int32(src.Pix[out])
-			sg += int32(src.Pix[in+1]) - int32(src.Pix[out+1])
-			sb += int32(src.Pix[in+2]) - int32(src.Pix[out+2])
-			sa += int32(src.Pix[in+3]) - int32(src.Pix[out+3])
-			writeBoxBlurPixel(dst, x, y, sr, sg, sb, sa, count)
-		}
+	lineLen, lines := w, h
+	if dy != 0 {
+		lineLen, lines = h, w
 	}
-}
-
-func boxBlurVertical(dst, src *image.RGBA, radius int) {
-	w, h := src.Rect.Dx(), src.Rect.Dy()
-	count := int32(radius*2 + 1)
-	for x := 0; x < w; x++ {
-		var sr, sg, sb, sa int32
-		for dy := -radius; dy <= radius; dy++ {
-			i := src.PixOffset(x, clampPixelIndex(dy, h-1))
-			sr += int32(src.Pix[i])
-			sg += int32(src.Pix[i+1])
-			sb += int32(src.Pix[i+2])
-			sa += int32(src.Pix[i+3])
+	for line := 0; line < lines; line++ {
+		var r, g, b, a int32
+		at := func(pos int) int {
+			x, y := line, line
+			if dx != 0 {
+				x = clampPixelIndex(pos, w-1)
+			} else {
+				y = clampPixelIndex(pos, h-1)
+			}
+			return src.PixOffset(x, y)
 		}
-		writeBoxBlurPixel(dst, x, 0, sr, sg, sb, sa, count)
-		for y := 1; y < h; y++ {
-			out := src.PixOffset(x, clampPixelIndex(y-radius-1, h-1))
-			in := src.PixOffset(x, clampPixelIndex(y+radius, h-1))
-			sr += int32(src.Pix[in]) - int32(src.Pix[out])
-			sg += int32(src.Pix[in+1]) - int32(src.Pix[out+1])
-			sb += int32(src.Pix[in+2]) - int32(src.Pix[out+2])
-			sa += int32(src.Pix[in+3]) - int32(src.Pix[out+3])
-			writeBoxBlurPixel(dst, x, y, sr, sg, sb, sa, count)
+		add := func(pos int, sign int32) {
+			i := at(pos)
+			r += sign * int32(src.Pix[i])
+			g += sign * int32(src.Pix[i+1])
+			b += sign * int32(src.Pix[i+2])
+			a += sign * int32(src.Pix[i+3])
+		}
+		for pos := -radius; pos <= radius; pos++ {
+			add(pos, 1)
+		}
+		for pos := 0; pos < lineLen; pos++ {
+			if pos > 0 {
+				add(pos+radius, 1)
+				add(pos-radius-1, -1)
+			}
+			x, y := pos, line
+			if dy != 0 {
+				x, y = line, pos
+			}
+			writeBoxBlurPixel(dst, x, y, r, g, b, a, count)
 		}
 	}
 }

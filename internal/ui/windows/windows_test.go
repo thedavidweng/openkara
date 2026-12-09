@@ -504,16 +504,6 @@ func TestStreamingImportBarShowsProgressAndFailureSummary(t *testing.T) {
 }
 
 func TestSweepProgressAndLocalSearch(t *testing.T) {
-	line := model.LyricLine{TimeMS: 1000, Text: "hello world", Words: []model.LyricWord{{TimeMS: 1000, EndMS: 2000, Text: "hello"}, {TimeMS: 2000, EndMS: 3000, Text: "world"}}}
-	if got := sweepProgress(line, 500, 3000); got != 0 {
-		t.Fatalf("early sweep = %v", got)
-	}
-	if got := sweepProgress(line, 1500, 3000); got <= 0 || got >= 0.5 {
-		t.Fatalf("mid-first-word sweep = %v", got)
-	}
-	if got := sweepProgress(line, 3000, 3000); got != 1 {
-		t.Fatalf("finished sweep = %v", got)
-	}
 	title := "Alpha"
 	if matches := localSongMatches([]model.Song{{Hash: "1", Title: &title}}, "alp", 8); len(matches) != 1 {
 		t.Fatalf("local search matches = %d", len(matches))

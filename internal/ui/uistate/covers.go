@@ -19,52 +19,20 @@ type coverCacheKey struct {
 	size model.CoverArtSize
 }
 
-type coverCacheEntry struct {
-	bitmap  *ui.Bitmap
-	loading bool
-}
-
 var CoverArtVersion = ui.NewSignal(0)
 
-var coverCache struct {
+var coverCache = struct {
 	sync.Mutex
-	items map[coverCacheKey]coverCacheEntry
+	items map[coverCacheKey]*ui.Bitmap
 	order []coverCacheKey
-}
-
-func cachedCoverBitmap(key coverCacheKey) *ui.Bitmap {
-	coverCache.Lock()
-	defer coverCache.Unlock()
-	return coverCache.items[key].bitmap
-}
-
-func markCoverLoading(key coverCacheKey) bool {
-	coverCache.Lock()
-	defer coverCache.Unlock()
-	if coverCache.items == nil {
-		coverCache.items = map[coverCacheKey]coverCacheEntry{}
-	}
-	entry, ok := coverCache.items[key]
-	if entry.loading || entry.bitmap != nil {
-		return false
-	}
-	if !ok {
-		coverCache.order = append(coverCache.order, key)
-	}
-	entry.loading = true
-	coverCache.items[key] = entry
-	return true
-}
+}{items: map[coverCacheKey]*ui.Bitmap{}}
 
 func (s *AppStore) storeCoverBitmap(key coverCacheKey, bitmap *ui.Bitmap) {
 	coverCache.Lock()
-	if coverCache.items == nil {
-		coverCache.items = map[coverCacheKey]coverCacheEntry{}
-	}
 	if _, ok := coverCache.items[key]; !ok {
 		coverCache.order = append(coverCache.order, key)
 	}
-	coverCache.items[key] = coverCacheEntry{bitmap: bitmap}
+	coverCache.items[key] = bitmap
 	for len(coverCache.order) > coverCacheLimit {
 		oldest := coverCache.order[0]
 		coverCache.order = slices.Delete(coverCache.order, 0, 1)
@@ -137,7 +105,10 @@ func (s *AppStore) CoverBitmap(song *model.Song, size model.CoverArtSize) *ui.Bi
 		return nil
 	}
 	key := coverCacheKey{hash: song.Hash, size: size}
-	if bitmap := cachedCoverBitmap(key); bitmap != nil {
+	coverCache.Lock()
+	bitmap := coverCache.items[key]
+	coverCache.Unlock()
+	if bitmap != nil {
 		return bitmap
 	}
 	if len(song.CoverArt) != 0 {
@@ -146,9 +117,14 @@ func (s *AppStore) CoverBitmap(song *model.Song, size model.CoverArtSize) *ui.Bi
 			return bitmap
 		}
 	}
-	if !markCoverLoading(key) {
+	coverCache.Lock()
+	if _, ok := coverCache.items[key]; ok {
+		coverCache.Unlock()
 		return nil
 	}
+	coverCache.order = append(coverCache.order, key)
+	coverCache.items[key] = nil
+	coverCache.Unlock()
 	fetchValue(s, "Load cover art", func(ctx context.Context) ([]byte, error) {
 		if data := CoverBytesFromSong(s, song, size); len(data) != 0 {
 			return data, nil

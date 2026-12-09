@@ -1,0 +1,99 @@
+package settings
+
+import (
+	"context"
+	"strings"
+
+	"github.com/egoist/mygo/ui"
+	"github.com/thedavidweng/openkara/internal/model"
+	"github.com/thedavidweng/openkara/internal/ui/uikit"
+	"github.com/thedavidweng/openkara/internal/ui/uistate"
+)
+
+// BannerHost renders at most one banner, in priority order: explicit banners,
+// model bootstrap, runtime state, app updates, then streaming sign-in failures.
+func BannerHost(store *uistate.AppStore) ui.Element {
+	theme := themeOf(store)
+	root := ui.Column().Style().Children(func() {
+		ui.Dynamic(func() {
+			store.Banner.Get()
+			store.ModelBootstrap.Get()
+			store.RuntimeStatus.Get()
+			store.UpdateAvailable.Get()
+			store.StreamingSources.Get()
+			ui.Untrack(func() any {
+				show := func(options uikit.BannerOptions) {
+					uikit.Banner(theme, options)
+				}
+				if banner := store.Banner.Peek(); banner != nil {
+					kind := uikit.BannerInfo
+					switch banner.Kind {
+					case uistate.BannerWarning:
+						kind = uikit.BannerWarning
+					case uistate.BannerError:
+						kind = uikit.BannerError
+					case uistate.BannerProgress:
+						kind = uikit.BannerProgress
+					}
+					show(uikit.BannerOptions{Kind: kind, Title: banner.Title, Message: banner.Message, ActionLabel: banner.ActionLabel, OnAction: banner.OnAction, Progress: banner.Progress, Indeterminate: banner.Indeterminate})
+					return nil
+				}
+
+				switch bootstrap := store.ModelBootstrap.Peek(); bootstrap.State {
+				case model.ModelBootstrapDownloading:
+					show(uikit.BannerOptions{Kind: uikit.BannerProgress, Title: tr(store, "bootstrap.downloadingModel"), Progress: byteProgress(bootstrap.DownloadedBytes, bootstrap.TotalBytes)})
+					return nil
+				case model.ModelBootstrapOutdated:
+					show(uikit.BannerOptions{Kind: uikit.BannerWarning, Title: tr(store, "bootstrap.outdatedModel"), Message: tr(store, "bootstrap.outdatedModelHint"), ActionLabel: tr(store, "bootstrap.openSettingsToUpgrade"), OnAction: func() {
+						store.SettingsTab.Set(uistate.SettingsTabSeparation)
+						store.SettingsOpen.Set(true)
+					}})
+					return nil
+				case model.ModelBootstrapFailed:
+					message := tr(store, "bootstrap.unknownError")
+					if bootstrap.Error != nil {
+						message = bootstrap.Error.Message
+					}
+					show(uikit.BannerOptions{Kind: uikit.BannerError, Title: tr(store, "bootstrap.downloadFailed", map[string]any{"error": message}), Message: tr(store, "bootstrap.downloadFailedHint")})
+					return nil
+				}
+
+				switch runtimeStatus := store.RuntimeStatus.Peek(); runtimeStatus.State {
+				case model.RuntimeCandidateReadyRestartRequired:
+					show(uikit.BannerOptions{Kind: uikit.BannerInfo, Title: tr(store, "settings.runtime.banner.updateReady")})
+					return nil
+				case model.RuntimeActivationFailedPreviousRestored:
+					show(uikit.BannerOptions{Kind: uikit.BannerWarning, Title: tr(store, "settings.runtime.banner.activationFailed")})
+					return nil
+				case model.RuntimeDownloading, model.RuntimeDownloadingCandidate:
+					show(uikit.BannerOptions{Kind: uikit.BannerProgress, Title: tr(store, "settings.runtime.banner.downloadingRuntime"), Progress: byteProgress(runtimeStatus.DownloadedBytes, runtimeStatus.TotalBytes)})
+					return nil
+				case model.RuntimeFailed, model.RuntimeCorrupt:
+					message := ""
+					if runtimeStatus.Error != nil {
+						message = runtimeStatus.Error.Message
+					}
+					show(uikit.BannerOptions{Kind: uikit.BannerError, Title: tr(store, "settings.runtime.banner.downloadFailed", map[string]any{"error": message}), Message: tr(store, "settings.runtime.banner.downloadFailedHint"), ActionLabel: tr(store, "settings.runtime.banner.retryDownload"), OnAction: func() {
+						if store.Services != nil && store.Services.Separator != nil {
+							store.Run(tr(store, "settings.runtime.banner.retryDownload"), func(ctx context.Context) error { return store.Services.Separator.PrepareRuntime(ctx) })
+						}
+					}})
+					return nil
+				}
+
+				if update := store.UpdateAvailable.Peek(); update != nil {
+					show(uikit.BannerOptions{Kind: uikit.BannerInfo, Title: tr(store, "updater.available", map[string]any{"version": update.Version}), ActionLabel: tr(store, "updater.update"), OnAction: checkForAppUpdates})
+					return nil
+				}
+				for _, source := range store.StreamingSources.Peek() {
+					if source.LastError != nil && strings.Contains(strings.ToLower(source.LastError.Code), "auth") {
+						show(uikit.BannerOptions{Kind: uikit.BannerError, Title: tr(store, "catalog.streaming.signInFailed", map[string]any{"message": source.LastError.Message}), Message: source.Name})
+						return nil
+					}
+				}
+				return nil
+			})
+		})
+	})
+	return root
+}

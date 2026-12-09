@@ -12,9 +12,11 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/thedavidweng/openkara/internal/config"
 	"github.com/thedavidweng/openkara/internal/model"
+	"github.com/thedavidweng/openkara/internal/ui/uikit"
 	"github.com/thedavidweng/openkara/internal/ui/uistate"
 	"golang.org/x/text/unicode/norm"
 )
@@ -35,6 +37,21 @@ func trOr(store *uistate.AppStore, key, fallback string, vars ...map[string]any)
 	return fallback
 }
 
+// txt renders text with a size and color plus extra attributes.
+func txt[V ui.StringValue](v V, size float32, color style.Color, attrs ...style.Attr) ui.Element {
+	return ui.Text(v).Style(append([]style.Attr{style.FontSize(size), style.TextColor(color)}, attrs...)...)
+}
+
+// stat renders small dimmed tabular-numeral text (durations, counts, percents).
+func stat[V ui.StringValue](theme uikit.Theme, v V, attrs ...style.Attr) ui.Element {
+	return txt(v, 11, theme.TextDim, append([]style.Attr{style.FontFeatures("tnum")}, attrs...)...)
+}
+
+// dot renders a small round color indicator.
+func dot(size float32, color style.Color, attrs ...style.Attr) ui.Element {
+	return ui.Box().Style(append([]style.Attr{style.Width(size), style.Height(size), style.Radius(9999), style.Background(color), style.NoShrink(true)}, attrs...)...)
+}
+
 func displayTitle(song model.Song) string {
 	if song.Title != nil && strings.TrimSpace(*song.Title) != "" {
 		return strings.TrimSpace(*song.Title)
@@ -53,10 +70,7 @@ func displayArtist(song model.Song) string {
 }
 
 func formatDuration(ms int64) string {
-	if ms <= 0 {
-		return "0:00"
-	}
-	seconds := ms / 1000
+	seconds := max(ms, 0) / 1000
 	minutes := seconds / 60
 	seconds %= 60
 	if minutes >= 60 {
@@ -74,16 +88,18 @@ func normalizeText(s *string) string {
 
 func compareText(a, b *string) int {
 	ak, bk := normalizeText(a), normalizeText(b)
-	if ak == "" && bk == "" {
-		return 0
-	}
-	if ak == "" {
-		return 1
-	}
-	if bk == "" {
-		return -1
+	if ak == "" || bk == "" {
+		// empty values sort last
+		return cmp.Compare(boolScore(ak == ""), boolScore(bk == ""))
 	}
 	return strings.Compare(ak, bk)
+}
+
+func boolScore(v bool) int {
+	if v {
+		return 1
+	}
+	return 0
 }
 
 func compareSongs(a, b model.Song, mode config.LibrarySortMode) int {
@@ -113,27 +129,18 @@ func compareSongs(a, b model.Song, mode config.LibrarySortMode) int {
 	return c
 }
 
-func sortedSongs(songs []model.Song, mode config.LibrarySortMode) []model.Song {
-	out := append([]model.Song(nil), songs...)
-	slices.SortStableFunc(out, func(a, b model.Song) int { return compareSongs(a, b, mode) })
-	return out
-}
-
 func songMatchesQuery(song model.Song, query string) bool {
 	query = strings.ToLower(strings.TrimSpace(query))
 	if query == "" {
 		return true
 	}
-	for _, part := range []string{displayTitle(song), displayArtist(song)} {
-		if strings.Contains(strings.ToLower(part), query) {
+	if strings.Contains(strings.ToLower(displayTitle(song)), query) || strings.Contains(strings.ToLower(displayArtist(song)), query) {
+		return true
+	}
+	for _, field := range []*string{song.Album, song.FilePath} {
+		if field != nil && strings.Contains(strings.ToLower(*field), query) {
 			return true
 		}
-	}
-	if song.Album != nil && strings.Contains(strings.ToLower(*song.Album), query) {
-		return true
-	}
-	if song.FilePath != nil && strings.Contains(strings.ToLower(*song.FilePath), query) {
-		return true
 	}
 	return false
 }
@@ -149,7 +156,9 @@ func filterSongs(songs []model.Song, keep func(model.Song) bool) []model.Song {
 }
 
 func filteredSortedSongs(songs []model.Song, query string, mode config.LibrarySortMode) []model.Song {
-	return sortedSongs(filterSongs(songs, func(song model.Song) bool { return songMatchesQuery(song, query) }), mode)
+	out := filterSongs(songs, func(song model.Song) bool { return songMatchesQuery(song, query) })
+	slices.SortStableFunc(out, func(a, b model.Song) int { return compareSongs(a, b, mode) })
+	return out
 }
 
 func sortModeOption(mode config.LibrarySortMode) string {
@@ -192,10 +201,6 @@ func youtubeEnabled(store *uistate.AppStore) bool {
 	return (&cfg).EffectiveYoutubeSourceEnabled()
 }
 
-func selectedSongIDs(store *uistate.AppStore) []string {
-	return append([]string(nil), store.SelectedSongIDs.Peek()...)
-}
-
 func songIDsInLibraryOrder(store *uistate.AppStore, ids []string) []string {
 	if len(ids) <= 1 {
 		return append([]string(nil), ids...)
@@ -231,6 +236,10 @@ func queueSongs(store *uistate.AppStore, ids []string, next bool) {
 	store.EnqueueSongs(ids, "")
 }
 
+type deletionInvalidator interface {
+	InvalidateDeletedSongs(context.Context, []string) error
+}
+
 func deleteSongs(store *uistate.AppStore, ids []string) {
 	if len(ids) == 0 || store.Services == nil || store.Services.Library == nil {
 		return
@@ -244,18 +253,14 @@ func deleteSongs(store *uistate.AppStore, ids []string) {
 		OnConfirm: func() {
 			store.CloseDialog()
 			store.Run("Delete songs", func(ctx context.Context) error {
-				_, err := store.Services.Library.DeleteSongs(ctx, ids)
-				if err != nil {
+				if _, err := store.Services.Library.DeleteSongs(ctx, ids); err != nil {
 					return err
 				}
-				if store.Services.Audio != nil {
-					err = store.Services.Audio.InvalidateDeletedSongs(ctx, ids)
-				}
-				if err == nil && store.Services.CDG != nil {
-					err = store.Services.CDG.InvalidateDeletedSongs(ctx, ids)
-				}
-				if err == nil && store.Services.Lyrics != nil {
-					err = store.Services.Lyrics.InvalidateDeletedSongs(ctx, ids)
+				var err error
+				for _, svc := range []deletionInvalidator{store.Services.Audio, store.Services.CDG, store.Services.Lyrics} {
+					if svc != nil && err == nil {
+						err = svc.InvalidateDeletedSongs(ctx, ids)
+					}
 				}
 				store.RefreshLibrary()
 				return err
@@ -321,8 +326,7 @@ func separateSongs(store *uistate.AppStore, ids []string) {
 }
 
 func toggleMute(store *uistate.AppStore) {
-	playback := store.Playback.Peek()
-	volume := playback.Volume
+	volume := store.Playback.Peek().Volume
 	if volume <= 0 {
 		volume = 1
 	} else {
@@ -342,11 +346,6 @@ func pageLyrics(store *uistate.AppStore, delta int) {
 	}
 	state.PageIndex = max(0, min(state.PageIndex+delta, state.PageCount-1))
 	store.PlainTextPage.Set(state)
-}
-
-func firstRune(s string) (rune, bool) {
-	r, size := utf8.DecodeRuneInString(s)
-	return r, size > 0
 }
 
 func primaryShortcutDisplay(key string) string {
@@ -386,7 +385,7 @@ func alphabetBucket(s string) string {
 	if s == "" {
 		return "#"
 	}
-	first, _ := firstRune(s)
+	first, _ := utf8.DecodeRuneInString(s)
 	if first >= 0x4e00 && first <= 0x9fff {
 		return "#"
 	}
@@ -423,3 +422,17 @@ func alphabetIndex(songs []model.Song, mode config.LibrarySortMode) map[string]i
 var searchFocusRequest = ui.NewSignal(0)
 
 func requestSearchFocus() { searchFocusRequest.Set(searchFocusRequest.Peek() + 1) }
+
+// selectedAttr is the shared selected/hoverable row look of the sidebar.
+func selectedAttr(theme uikit.Theme) style.Attr {
+	return style.Of(style.Background(theme.SelectedBg), style.BorderColor(theme.SelectedBorder), style.Shadow(style.BoxShadow{Spread: 1, Color: theme.SelectedBorder}))
+}
+
+func selectableAttr(theme uikit.Theme, active func() bool) style.Attr {
+	return style.Dynamic(func() style.Attr {
+		if active() {
+			return selectedAttr(theme)
+		}
+		return style.Of(style.Background(style.Transparent), style.BorderColor(style.Transparent), style.Hover(style.Background(rowOverlay(theme))))
+	})
+}
