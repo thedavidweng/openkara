@@ -1,10 +1,18 @@
 package audio
 
 import (
+	"context"
+	"errors"
 	"fmt"
+	"io"
+	"net/http"
+	"slices"
 	"sort"
 	"sync"
+	"time"
 
+	mygoaudio "github.com/egoist/mygo/audio"
+	"github.com/thedavidweng/openkara/internal/events"
 	"github.com/thedavidweng/openkara/internal/model"
 )
 
@@ -22,20 +30,21 @@ func NewQueueCoordinator() *QueueCoordinator {
 }
 
 func (q *QueueCoordinator) SetOnChange(callback func([]model.QueueItem, []string)) {
-	q.mu.Lock()
-	q.onChange = callback
-	q.mu.Unlock()
+	lockDo(&q.mu, func() { q.onChange = callback })
+}
+
+func cloneQueue(items []model.QueueItem, history []string) ([]model.QueueItem, []string) {
+	return slices.Clone(items), slices.Clone(history)
 }
 
 func (q *QueueCoordinator) snapshotLocked() ([]model.QueueItem, []string) {
-	return append([]model.QueueItem(nil), q.items...), append([]string(nil), q.history...)
+	return cloneQueue(q.items, q.history)
 }
 
 func (q *QueueCoordinator) publishLocked() {
 	if q.onChange != nil {
 		items, history := q.snapshotLocked()
-		callback := q.onChange
-		go callback(items, history)
+		go q.onChange(items, history)
 	}
 }
 
@@ -55,85 +64,64 @@ func (q *QueueCoordinator) prepareItemLocked(item model.QueueItem, useRotation b
 }
 
 func (q *QueueCoordinator) removeSongLocked(songID string) {
-	for i := 0; i < len(q.items); i++ {
-		if q.items[i].SongID == songID {
-			q.items = append(q.items[:i], q.items[i+1:]...)
-			i--
+	q.items = slices.DeleteFunc(q.items, func(item model.QueueItem) bool { return item.SongID == songID })
+}
+
+func (q *QueueCoordinator) insert(item model.QueueItem, front, rotation bool) model.QueueItem {
+	q.mu.Lock()
+	if front {
+		q.removeSongLocked(item.SongID)
+	} else {
+		for _, existing := range q.items {
+			if existing.SongID == item.SongID {
+				q.mu.Unlock()
+				return existing
+			}
 		}
 	}
+	item = q.prepareItemLocked(item, rotation)
+	if front {
+		q.items = append([]model.QueueItem{item}, q.items...)
+	} else {
+		q.items = append(q.items, item)
+	}
+	q.publishLocked()
+	q.mu.Unlock()
+	return item
 }
 
 func (q *QueueCoordinator) Add(item model.QueueItem) model.QueueItem {
-	q.mu.Lock()
-	for _, existing := range q.items {
-		if existing.SongID == item.SongID {
-			q.mu.Unlock()
-			return existing
-		}
-	}
-	item = q.prepareItemLocked(item, true)
-	q.items = append(q.items, item)
-	q.publishLocked()
-	q.mu.Unlock()
-	return item
+	return q.insert(item, false, true)
 }
-
 func (q *QueueCoordinator) PlayNext(item model.QueueItem) model.QueueItem {
-	q.mu.Lock()
-	q.removeSongLocked(item.SongID)
-	item = q.prepareItemLocked(item, true)
-	q.items = append([]model.QueueItem{item}, q.items...)
-	q.publishLocked()
-	q.mu.Unlock()
-	return item
+	return q.insert(item, true, true)
 }
-
-// pushFront reinserts an interrupted song without consuming a rotation turn.
 func (q *QueueCoordinator) pushFront(item model.QueueItem) model.QueueItem {
-	q.mu.Lock()
-	q.removeSongLocked(item.SongID)
-	item = q.prepareItemLocked(item, false)
-	q.items = append([]model.QueueItem{item}, q.items...)
-	q.publishLocked()
-	q.mu.Unlock()
-	return item
+	return q.insert(item, true, false)
 }
 
 func (q *QueueCoordinator) Remove(entryID string) bool {
 	q.mu.Lock()
 	defer q.mu.Unlock()
-	for i, item := range q.items {
-		if item.ID == entryID {
-			q.items = append(q.items[:i], q.items[i+1:]...)
-			q.publishLocked()
-			return true
-		}
+	index := slices.IndexFunc(q.items, func(item model.QueueItem) bool { return item.ID == entryID })
+	if index < 0 {
+		return false
 	}
-	return false
+	q.items = slices.Delete(q.items, index, index+1)
+	q.publishLocked()
+	return true
 }
 
 func (q *QueueCoordinator) Reorder(entryID string, newIndex int) bool {
 	q.mu.Lock()
 	defer q.mu.Unlock()
-	if newIndex < 0 || newIndex >= len(q.items) {
-		return false
-	}
-	oldIndex := -1
-	for i, item := range q.items {
-		if item.ID == entryID {
-			oldIndex = i
-			break
-		}
-	}
-	if oldIndex < 0 {
+	oldIndex := slices.IndexFunc(q.items, func(item model.QueueItem) bool { return item.ID == entryID })
+	if oldIndex < 0 || newIndex < 0 || newIndex >= len(q.items) {
 		return false
 	}
 	item := q.items[oldIndex]
-	q.items = append(q.items[:oldIndex], q.items[oldIndex+1:]...)
-	if newIndex > len(q.items) {
-		newIndex = len(q.items)
-	}
-	q.items = append(q.items[:newIndex], append([]model.QueueItem{item}, q.items[newIndex:]...)...)
+	q.items = slices.Delete(q.items, oldIndex, oldIndex+1)
+	q.items = slices.Insert(q.items, min(newIndex, len(q.items)), item)
 	q.publishLocked()
 	return true
 }
@@ -159,19 +147,14 @@ func (q *QueueCoordinator) SetOrder(entryIDs []string) bool {
 			return false
 		}
 	}
-	ordered := append([]model.QueueItem(nil), q.items...)
+	ordered := slices.Clone(q.items)
 	sort.SliceStable(ordered, func(i, j int) bool { return rank[ordered[i].ID] < rank[ordered[j].ID] })
 	q.items = ordered
 	q.publishLocked()
 	return true
 }
 
-func (q *QueueCoordinator) Clear() {
-	q.mu.Lock()
-	q.items = nil
-	q.publishLocked()
-	q.mu.Unlock()
-}
+func (q *QueueCoordinator) Clear() { lockDo(&q.mu, func() { q.items = nil; q.publishLocked() }) }
 
 func (q *QueueCoordinator) Snapshot() ([]model.QueueItem, []string) {
 	q.mu.Lock()
@@ -189,9 +172,7 @@ func (q *QueueCoordinator) Peek() *model.QueueItem {
 	return &item
 }
 
-func (q *QueueCoordinator) Pop() *model.QueueItem {
-	q.mu.Lock()
-	defer q.mu.Unlock()
+func (q *QueueCoordinator) popLocked() *model.QueueItem {
 	if len(q.items) == 0 {
 		return nil
 	}
@@ -201,23 +182,23 @@ func (q *QueueCoordinator) Pop() *model.QueueItem {
 	return &item
 }
 
+func (q *QueueCoordinator) Pop() *model.QueueItem {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	return q.popLocked()
+}
+
 func (q *QueueCoordinator) PopIfEntry(entryID string) *model.QueueItem {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	if len(q.items) == 0 || q.items[0].ID != entryID {
 		return nil
 	}
-	item := q.items[0]
-	q.items = q.items[1:]
-	q.publishLocked()
-	return &item
+	return q.popLocked()
 }
 
 func (q *QueueCoordinator) PushHistory(songID string) {
-	q.mu.Lock()
-	q.history = append(q.history, songID)
-	q.publishLocked()
-	q.mu.Unlock()
+	lockDo(&q.mu, func() { q.history = append(q.history, songID); q.publishLocked() })
 }
 
 func (q *QueueCoordinator) PeekHistory() *string {
@@ -245,27 +226,26 @@ func (q *QueueCoordinator) PopHistory() *string {
 func (q *QueueCoordinator) AssignSinger(entryID string, singer *string) bool {
 	q.mu.Lock()
 	defer q.mu.Unlock()
-	for i := range q.items {
-		if q.items[i].ID == entryID {
-			q.items[i].Singer = singer
-			q.publishLocked()
-			return true
-		}
+	index := slices.IndexFunc(q.items, func(item model.QueueItem) bool { return item.ID == entryID })
+	if index < 0 {
+		return false
 	}
-	return false
+	q.items[index].Singer = singer
+	q.publishLocked()
+	return true
 }
 
 func (q *QueueCoordinator) Rotation() model.RotationState {
-	q.mu.Lock()
-	defer q.mu.Unlock()
-	state := q.rotation
-	state.SingerNames = append([]string(nil), state.SingerNames...)
-	return state
+	return locked(&q.mu, func() model.RotationState {
+		state := q.rotation
+		state.SingerNames = slices.Clone(state.SingerNames)
+		return state
+	})
 }
 
 func (q *QueueCoordinator) SetRotationSingers(singers []string) {
 	q.mu.Lock()
-	q.rotation.SingerNames = append([]string(nil), singers...)
+	q.rotation.SingerNames = slices.Clone(singers)
 	if len(singers) == 0 {
 		q.rotation.CurrentIndex = 0
 	} else {
@@ -275,21 +255,185 @@ func (q *QueueCoordinator) SetRotationSingers(singers []string) {
 }
 
 func (q *QueueCoordinator) SetRotationMode(mode model.RotationMode) {
-	q.mu.Lock()
-	q.rotation.Mode = mode
-	q.mu.Unlock()
+	lockDo(&q.mu, func() { q.rotation.Mode = mode })
 }
-
 func (q *QueueCoordinator) SetRotationActive(active bool) {
-	q.mu.Lock()
-	q.rotation.Active = active
-	q.mu.Unlock()
+	lockDo(&q.mu, func() { q.rotation.Active = active })
 }
-
 func (q *QueueCoordinator) AdvanceRotation() {
 	q.mu.Lock()
 	if len(q.rotation.SingerNames) > 0 {
 		q.rotation.CurrentIndex = (q.rotation.CurrentIndex + 1) % len(q.rotation.SingerNames)
 	}
 	q.mu.Unlock()
+}
+
+func queueContextReady(ctx context.Context) error {
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	default:
+		return nil
+	}
+}
+
+func queueSinger(singer string) *string {
+	if singer == "" {
+		return nil
+	}
+	return &singer
+}
+
+func (e *Engine) queueSnapshot() []model.QueueItem {
+	items, _ := e.QueueCoordinator.Snapshot()
+	return items
+}
+
+func (e *Engine) queueItem(ctx context.Context, songID, singer string) (model.QueueItem, error) {
+	if songID == "" {
+		return model.QueueItem{}, errors.New("audio: queue song id is empty")
+	}
+	song, err := e.resolveSong(ctx, songID)
+	if err != nil {
+		return model.QueueItem{}, err
+	}
+	return model.QueueItem{SongID: songID, Singer: queueSinger(singer), Title: song.Title, Artist: song.Artist}, nil
+}
+
+func (e *Engine) queueItems(ctx context.Context, songIDs []string, singer string) ([]model.QueueItem, error) {
+	if err := queueContextReady(ctx); err != nil {
+		return nil, err
+	}
+	items := make([]model.QueueItem, 0, len(songIDs))
+	for _, songID := range songIDs {
+		item, err := e.queueItem(ctx, songID, singer)
+		if err != nil {
+			return nil, err
+		}
+		items = append(items, item)
+	}
+	return items, nil
+}
+
+func (e *Engine) Enqueue(ctx context.Context, songIDs []string, singer string) ([]model.QueueItem, error) {
+	items, err := e.queueItems(ctx, songIDs, singer)
+	if err != nil {
+		return nil, err
+	}
+	for _, item := range items {
+		e.QueueCoordinator.Add(item)
+	}
+	return e.queueSnapshot(), nil
+}
+
+func (e *Engine) PlayNext(ctx context.Context, songIDs []string, singer string) ([]model.QueueItem, error) {
+	items, err := e.queueItems(ctx, songIDs, singer)
+	if err != nil {
+		return nil, err
+	}
+	for i := len(items) - 1; i >= 0; i-- {
+		e.QueueCoordinator.PlayNext(items[i])
+	}
+	return e.queueSnapshot(), nil
+}
+
+func queueOp(ctx context.Context, ok bool, err error) error {
+	if ctxErr := queueContextReady(ctx); ctxErr != nil {
+		return ctxErr
+	}
+	if !ok {
+		return err
+	}
+	return nil
+}
+
+func (e *Engine) RemoveFromQueue(ctx context.Context, entryID string) error {
+	return queueOp(ctx, e.QueueCoordinator.Remove(entryID), fmt.Errorf("audio: queue entry %q not found", entryID))
+}
+func (e *Engine) ReorderQueue(ctx context.Context, entryID string, toIndex int) error {
+	return queueOp(ctx, e.QueueCoordinator.Reorder(entryID, toIndex), fmt.Errorf("audio: cannot move queue entry %q to %d", entryID, toIndex))
+}
+func (e *Engine) SetQueueOrder(ctx context.Context, entryIDs []string) error {
+	return queueOp(ctx, e.QueueCoordinator.SetOrder(entryIDs), errors.New("audio: queue order does not match the current entries"))
+}
+func (e *Engine) AssignSinger(ctx context.Context, entryID string, singer string) error {
+	return queueOp(ctx, e.QueueCoordinator.AssignSinger(entryID, queueSinger(singer)), fmt.Errorf("audio: queue entry %q not found", entryID))
+}
+func (e *Engine) ClearQueue(ctx context.Context) error {
+	if err := queueContextReady(ctx); err != nil {
+		return err
+	}
+	e.QueueCoordinator.Clear()
+	return nil
+}
+
+func (e *Engine) nextStreamRequestID() uint64 {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.streamRequestSeq++
+	return e.streamRequestSeq
+}
+
+func (e *Engine) PlayStream(ctx context.Context, preview model.StreamingPreview) error {
+	if preview.StreamURL == "" {
+		return errors.New("audio: streaming preview has no stream URL")
+	}
+	if preview.ExpiresAtMs > 0 && time.Now().UnixMilli() >= preview.ExpiresAtMs {
+		return errors.New("audio: streaming preview URL has expired")
+	}
+	songID := preview.LibrarySongID
+	if songID == "" {
+		songID = "stream:" + preview.SourceID + ":" + preview.RemoteTrackID
+	}
+	requestID := e.nextStreamRequestID()
+	headers := http.Header{}
+	for key, value := range preview.Headers {
+		headers.Set(key, value)
+	}
+	options := HTTPRangeOptions{Client: http.DefaultClient, Headers: headers}
+	if e.bus != nil {
+		bus := e.bus
+		options.OnReconnecting = func(attempt, maxAttempts int, reason string) {
+			events.Publish(bus, events.RemotePlaybackReconnect, model.RemotePlaybackReconnectEvent{SongID: songID, RequestID: requestID, Attempt: attempt, MaxAttempts: maxAttempts, Reason: reason})
+		}
+		options.OnFailed = func(reason string) {
+			events.Publish(bus, events.RemotePlaybackFailed, model.RemotePlaybackFailedEvent{SongID: songID, RequestID: requestID, Reason: reason})
+			events.Publish(bus, events.PlaybackError, model.PlaybackErrorEvent{SongID: songID, Error: &model.CommandError{Code: model.ErrNetworkUnavailable, Message: "remote playback failed: " + reason, Retryable: true, Fallback: model.FallbackRetry}})
+		}
+	}
+	reader, err := NewHTTPRangeReader(ctx, preview.StreamURL, options)
+	if err != nil {
+		return err
+	}
+	decoder, _, err := mygoaudio.NewDecoder(reader)
+	if err != nil {
+		return fmt.Errorf("decode streaming preview: %w", err)
+	}
+	var pcm PCM
+	var originalTrack StemTrack
+	if decoder.Len() > 0 {
+		pcm = PCM{SampleRate: decoder.SampleRate(), Channels: decoder.Channels(), DeclaredFrames: decoder.Len()}
+		originalTrack = StemTrack{Role: StemRoleOriginal, Label: "Original", PCM: pcm, Stream: decoder, SampleRate: decoder.SampleRate(), Channels: decoder.Channels(), Frames: decoder.Len(), Volume: 1}
+	} else {
+		if _, seekErr := reader.Seek(0, io.SeekStart); seekErr != nil {
+			return fmt.Errorf("decode streaming preview: %w", seekErr)
+		}
+		decoded, _, decodeErr := DecodeReadSeeker(reader)
+		if decodeErr != nil {
+			return fmt.Errorf("decode streaming preview: %w", decodeErr)
+		}
+		pcm = decoded.Stereo()
+		originalTrack = StemTrack{Role: StemRoleOriginal, Label: "Original", PCM: pcm, Volume: 1}
+	}
+	title, artist, album := preview.Title, preview.Artist, preview.Album
+	song := model.Song{Hash: songID, FilePath: &preview.StreamURL, Title: &title, Artist: &artist, Album: &album, DurationMS: preview.DurationMs}
+	media := &loadedMedia{song: song, original: pcm, originalTrack: originalTrack, stemTracks: []StemTrack{originalTrack}}
+	e.mu.Lock()
+	snapshot, err := e.installMediaLocked(media, 0, true, false)
+	e.mu.Unlock()
+	if err != nil {
+		return err
+	}
+	e.publishState(snapshot)
+	return nil
 }

@@ -15,19 +15,29 @@ const (
 	LimiterThreshold = 0.95
 )
 
-// SoftLimit is a continuous slope-matched tanh limiter. Samples below the
-// threshold pass through unchanged; non-finite input is sanitized.
+// fastTanh32 is the C² Padé approximation of tanh on x >= 0.
+func fastTanh32(x float32) float32 {
+	if x >= 3 {
+		return 1
+	}
+	x2 := x * x
+	return x * (27 + x2) / (27 + 9*x2)
+}
+
+// SoftLimit is a continuous slope-matched tanh limiter; non-finite input is sanitized.
 func SoftLimit(sample float32) float32 {
-	if math.IsNaN(float64(sample)) || math.IsInf(float64(sample), 0) {
+	bits := math.Float32bits(sample)
+	magBits := bits & 0x7fffffff
+	if magBits >= 0x7149f2ca { // |sample| >= 1e30, including Inf/NaN
 		return 0
 	}
-	magnitude := float32(math.Abs(float64(sample)))
-	if magnitude <= LimiterThreshold {
+	if magBits <= 0x3f733333 { // |sample| <= float32(LimiterThreshold)
 		return sample
 	}
-	headroom := float32(1 - LimiterThreshold)
-	compressed := float32(LimiterThreshold) + headroom*float32(math.Tanh(float64((magnitude-float32(LimiterThreshold))/headroom)))
-	return float32(math.Copysign(float64(compressed), float64(sample)))
+	magnitude := math.Float32frombits(magBits)
+	const headroom = float32(1 - LimiterThreshold)
+	compressed := float32(LimiterThreshold) + headroom*fastTanh32((magnitude-LimiterThreshold)/headroom)
+	return math.Float32frombits(math.Float32bits(compressed) | (bits & 0x80000000))
 }
 
 type BiquadKind int
@@ -43,21 +53,21 @@ type BiquadCoefficients struct {
 	A1, A2     float32
 }
 
+func normalizeBiquad(b0, b1, b2, a0, a1, a2 float64) BiquadCoefficients {
+	if a0 == 0 {
+		return BiquadCoefficients{B0: 1}
+	}
+	return BiquadCoefficients{B0: float32(b0 / a0), B1: float32(b1 / a0), B2: float32(b2 / a0), A1: float32(a1 / a0), A2: float32(a2 / a0)}
+}
+
 func PeakingCoefficients(sampleRate, frequency, q, gainDB float32) BiquadCoefficients {
 	if sampleRate <= 0 || frequency <= 0 || frequency >= sampleRate/2 || q <= 0 {
 		return BiquadCoefficients{B0: 1}
 	}
 	a := math.Pow(10, float64(gainDB)/40)
 	w0 := 2 * math.Pi * float64(frequency) / float64(sampleRate)
-	alpha := math.Sin(w0) / (2 * float64(q))
-	cosw := math.Cos(w0)
-	b0 := 1 + alpha*a
-	b1 := -2 * cosw
-	b2 := 1 - alpha*a
-	a0 := 1 + alpha/a
-	a1 := -2 * cosw
-	a2 := 1 - alpha/a
-	return normalizeBiquad(b0, b1, b2, a0, a1, a2)
+	alpha, cosw := math.Sin(w0)/(2*float64(q)), math.Cos(w0)
+	return normalizeBiquad(1+alpha*a, -2*cosw, 1-alpha*a, 1+alpha/a, -2*cosw, 1-alpha/a)
 }
 
 func ShelfCoefficients(sampleRate, frequency, q, gainDB float32, high bool) BiquadCoefficients {
@@ -66,37 +76,13 @@ func ShelfCoefficients(sampleRate, frequency, q, gainDB float32, high bool) Biqu
 	}
 	a := math.Pow(10, float64(gainDB)/40)
 	w0 := 2 * math.Pi * float64(frequency) / float64(sampleRate)
-	cosw := math.Cos(w0)
-	sinw := math.Sin(w0)
-	alpha := sinw / (2 * float64(q))
-	sqrtA := math.Sqrt(a)
-	var b0, b1, b2, a0, a1, a2 float64
+	cosw, sinw := math.Cos(w0), math.Sin(w0)
+	alpha, sqrtA := sinw/(2*float64(q)), math.Sqrt(a)
+	ap, am := a+1, a-1
 	if high {
-		b0 = a * ((a + 1) + (a-1)*cosw + 2*sqrtA*alpha)
-		b1 = -2 * a * ((a - 1) + (a+1)*cosw)
-		b2 = a * ((a + 1) + (a-1)*cosw - 2*sqrtA*alpha)
-		a0 = (a + 1) - (a-1)*cosw + 2*sqrtA*alpha
-		a1 = 2 * ((a - 1) - (a+1)*cosw)
-		a2 = (a + 1) - (a-1)*cosw - 2*sqrtA*alpha
-	} else {
-		b0 = a * ((a + 1) - (a-1)*cosw + 2*sqrtA*alpha)
-		b1 = 2 * a * ((a - 1) - (a+1)*cosw)
-		b2 = a * ((a + 1) - (a-1)*cosw - 2*sqrtA*alpha)
-		a0 = (a + 1) + (a-1)*cosw + 2*sqrtA*alpha
-		a1 = -2 * ((a - 1) + (a+1)*cosw)
-		a2 = (a + 1) + (a-1)*cosw - 2*sqrtA*alpha
+		return normalizeBiquad(a*(ap+am*cosw+2*sqrtA*alpha), -2*a*(am+ap*cosw), a*(ap+am*cosw-2*sqrtA*alpha), ap-am*cosw+2*sqrtA*alpha, 2*(am-ap*cosw), ap-am*cosw-2*sqrtA*alpha)
 	}
-	return normalizeBiquad(b0, b1, b2, a0, a1, a2)
-}
-
-func normalizeBiquad(b0, b1, b2, a0, a1, a2 float64) BiquadCoefficients {
-	if a0 == 0 {
-		return BiquadCoefficients{B0: 1}
-	}
-	return BiquadCoefficients{
-		B0: float32(b0 / a0), B1: float32(b1 / a0), B2: float32(b2 / a0),
-		A1: float32(a1 / a0), A2: float32(a2 / a0),
-	}
+	return normalizeBiquad(a*(ap-am*cosw+2*sqrtA*alpha), 2*a*(am-ap*cosw), a*(ap-am*cosw-2*sqrtA*alpha), ap+am*cosw+2*sqrtA*alpha, -2*(am+ap*cosw), ap+am*cosw-2*sqrtA*alpha)
 }
 
 type Biquad struct {
@@ -125,15 +111,14 @@ type ParametricEQ struct {
 	channels   int
 	specs      []EQBandSpec
 	filters    [][]Biquad
+	active     []int
 	enabled    bool
 	wetMix     float32
 	targetWet  float32
 }
 
 func NewParametricEQ(sampleRate float32, channels int, specs []EQBandSpec) *ParametricEQ {
-	if channels < 1 {
-		channels = 1
-	}
+	channels = max(channels, 1)
 	eq := &ParametricEQ{sampleRate: sampleRate, channels: channels, specs: append([]EQBandSpec(nil), specs...)}
 	eq.rebuildFilters()
 	return eq
@@ -149,16 +134,6 @@ func NewOpenKaraEQ(sampleRate float32, channels int) *ParametricEQ {
 
 func (e *ParametricEQ) Bands() int { return len(e.specs) }
 
-func (e *ParametricEQ) rebuildFilters() {
-	e.filters = make([][]Biquad, e.channels)
-	for ch := range e.filters {
-		e.filters[ch] = make([]Biquad, len(e.specs))
-		for band, spec := range e.specs {
-			e.filters[ch][band].Coefficients = coefficientsFor(spec, e.sampleRate)
-		}
-	}
-}
-
 func coefficientsFor(spec EQBandSpec, sampleRate float32) BiquadCoefficients {
 	switch spec.Kind {
 	case BiquadLowShelf:
@@ -167,6 +142,22 @@ func coefficientsFor(spec EQBandSpec, sampleRate float32) BiquadCoefficients {
 		return ShelfCoefficients(sampleRate, spec.FrequencyHz, spec.Q, spec.GainDB, true)
 	default:
 		return PeakingCoefficients(sampleRate, spec.FrequencyHz, spec.Q, spec.GainDB)
+	}
+}
+
+func (e *ParametricEQ) rebuildFilters() {
+	e.filters = make([][]Biquad, e.channels)
+	e.active = e.active[:0]
+	for band, spec := range e.specs {
+		if spec.GainDB != 0 {
+			e.active = append(e.active, band)
+		}
+	}
+	for ch := range e.filters {
+		e.filters[ch] = make([]Biquad, len(e.specs))
+		for band, spec := range e.specs {
+			e.filters[ch][band].Coefficients = coefficientsFor(spec, e.sampleRate)
+		}
 	}
 }
 
@@ -207,15 +198,71 @@ func (e *ParametricEQ) SetEnabled(enabled bool) {
 
 func (e *ParametricEQ) Enabled() bool { return e.enabled }
 
-// Process filters interleaved samples in place with a short linear bypass
-// crossfade. Filter coefficients are block-rate; gain changes therefore settle
-// at the next decoder chunk rather than clicking immediately.
+func biquadStep(c BiquadCoefficients, z1, z2, sample float32) (float32, float32, float32) {
+	out := c.B0*sample + z1
+	z1 = c.B1*sample - c.A1*out + z2
+	z2 = c.B2*sample - c.A2*out
+	return out, z1, z2
+}
+
+// processStereo4 keeps the common four-active-band cascade in CPU registers.
+func (e *ParametricEQ) processStereo4(samples []float32, frames int) {
+	left, right := e.filters[0], e.filters[1]
+	a0, a1, a2, a3 := e.active[0], e.active[1], e.active[2], e.active[3]
+	c0, c1, c2, c3 := left[a0].Coefficients, left[a1].Coefficients, left[a2].Coefficients, left[a3].Coefficients
+	zl0a, zl0b := left[a0].z1, left[a0].z2
+	zl1a, zl1b := left[a1].z1, left[a1].z2
+	zl2a, zl2b := left[a2].z1, left[a2].z2
+	zl3a, zl3b := left[a3].z1, left[a3].z2
+	zr0a, zr0b := right[a0].z1, right[a0].z2
+	zr1a, zr1b := right[a1].z1, right[a1].z2
+	zr2a, zr2b := right[a2].z1, right[a2].z2
+	zr3a, zr3b := right[a3].z1, right[a3].z2
+	for frame := 0; frame < frames; frame++ {
+		index := frame * 2
+		l, r := samples[index], samples[index+1]
+		l, zl0a, zl0b = biquadStep(c0, zl0a, zl0b, l)
+		r, zr0a, zr0b = biquadStep(c0, zr0a, zr0b, r)
+		l, zl1a, zl1b = biquadStep(c1, zl1a, zl1b, l)
+		r, zr1a, zr1b = biquadStep(c1, zr1a, zr1b, r)
+		l, zl2a, zl2b = biquadStep(c2, zl2a, zl2b, l)
+		r, zr2a, zr2b = biquadStep(c2, zr2a, zr2b, r)
+		l, zl3a, zl3b = biquadStep(c3, zl3a, zl3b, l)
+		r, zr3a, zr3b = biquadStep(c3, zr3a, zr3b, r)
+		samples[index], samples[index+1] = l, r
+	}
+	left[a0].z1, left[a0].z2 = zl0a, zl0b
+	left[a1].z1, left[a1].z2 = zl1a, zl1b
+	left[a2].z1, left[a2].z2 = zl2a, zl2b
+	left[a3].z1, left[a3].z2 = zl3a, zl3b
+	right[a0].z1, right[a0].z2 = zr0a, zr0b
+	right[a1].z1, right[a1].z2 = zr1a, zr1b
+	right[a2].z1, right[a2].z2 = zr2a, zr2b
+	right[a3].z1, right[a3].z2 = zr3a, zr3b
+}
+
+// Process filters interleaved samples in place with a short bypass crossfade.
 func (e *ParametricEQ) Process(samples []float32) {
-	if len(samples) == 0 {
+	if len(samples) == 0 || (!e.enabled && e.wetMix == 0) {
 		return
 	}
 	frames := len(samples) / e.channels
-	// Approximately 20ms bypass ramp.
+	if e.wetMix == 1 && e.targetWet == 1 {
+		if e.channels == 2 && len(e.active) == 4 {
+			e.processStereo4(samples, frames)
+			return
+		}
+		for ch := 0; ch < e.channels; ch++ {
+			for frame, index := 0, ch; frame < frames; frame, index = frame+1, index+e.channels {
+				sample := samples[index]
+				for _, band := range e.active {
+					sample = e.filters[ch][band].Process(sample)
+				}
+				samples[index] = sample
+			}
+		}
+		return
+	}
 	wetStep := float32(1)
 	if e.sampleRate > 0 && frames > 0 {
 		wetStep = 1 / (e.sampleRate * 0.020)
@@ -234,7 +281,7 @@ func (e *ParametricEQ) Process(samples []float32) {
 			index := frame*e.channels + ch
 			dry := samples[index]
 			wet := dry
-			for band := range e.filters[ch] {
+			for _, band := range e.active {
 				wet = e.filters[ch][band].Process(wet)
 			}
 			samples[index] = dry*dryGain + wet*e.wetMix

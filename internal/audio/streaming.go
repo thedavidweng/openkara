@@ -36,23 +36,20 @@ func permanentStreamStatus(status int) bool {
 	}
 }
 
-// HTTPRangeReader is a cancelable, buffered io.ReadSeeker for progressive
-// remote media. Sequential reads share one range-filled window; seeks discard
-// the window and refill it at the target byte offset.
+// HTTPRangeReader is a cancelable buffered io.ReadSeeker for progressive remote media.
 type HTTPRangeReader struct {
 	ctx     context.Context
 	url     string
 	client  *http.Client
 	options HTTPRangeOptions
 
-	mu          sync.Mutex
-	position    int64
-	size        int64
-	cacheStart  int64
-	cache       []byte
-	reconnects  int
-	lastError   error
-	rangeUsable bool
+	mu         sync.Mutex
+	position   int64
+	size       int64
+	cacheStart int64
+	cache      []byte
+	reconnects int
+	lastError  error
 }
 
 func NewHTTPRangeReader(ctx context.Context, url string, options HTTPRangeOptions) (*HTTPRangeReader, error) {
@@ -65,10 +62,7 @@ func NewHTTPRangeReader(ctx context.Context, url string, options HTTPRangeOption
 	if options.ChunkSize <= 0 {
 		options.ChunkSize = 256 * 1024
 	}
-	if options.MaxRetries < 0 {
-		options.MaxRetries = 0
-	}
-	if options.MaxRetries == 0 {
+	if options.MaxRetries <= 0 {
 		options.MaxRetries = 3
 	}
 	if options.InitialBackoff <= 0 {
@@ -77,13 +71,20 @@ func NewHTTPRangeReader(ctx context.Context, url string, options HTTPRangeOption
 	if options.MaxBackoff <= 0 {
 		options.MaxBackoff = 2 * time.Second
 	}
-	client := options.Client
-	if client == nil {
-		client = http.DefaultClient
+	if options.Client == nil {
+		options.Client = http.DefaultClient
 	}
-	reader := &HTTPRangeReader{ctx: ctx, url: url, client: client, options: options, size: -1, rangeUsable: true}
+	reader := &HTTPRangeReader{ctx: ctx, url: url, client: options.Client, options: options, size: -1}
 	reader.probeSize()
 	return reader, nil
+}
+
+func copyHeaders(dst, src http.Header) {
+	for key, values := range src {
+		for _, value := range values {
+			dst.Add(key, value)
+		}
+	}
 }
 
 func (r *HTTPRangeReader) probeSize() {
@@ -103,50 +104,18 @@ func (r *HTTPRangeReader) probeSize() {
 	if response.StatusCode >= 200 && response.StatusCode < 300 && response.ContentLength >= 0 {
 		r.size = response.ContentLength
 	}
-	if response.Header.Get("Accept-Ranges") == "none" {
-		r.rangeUsable = false
-	}
 }
 
-func copyHeaders(dst, src http.Header) {
-	for key, values := range src {
-		for _, value := range values {
-			dst.Add(key, value)
-		}
-	}
-}
-
-func (r *HTTPRangeReader) Size() int64 {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	return r.size
-}
-
-func (r *HTTPRangeReader) Position() int64 {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	return r.position
-}
-
-func (r *HTTPRangeReader) ReconnectCount() int {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	return r.reconnects
-}
-
-func (r *HTTPRangeReader) LastError() error {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	return r.lastError
-}
+func (r *HTTPRangeReader) Size() int64         { r.mu.Lock(); defer r.mu.Unlock(); return r.size }
+func (r *HTTPRangeReader) Position() int64     { r.mu.Lock(); defer r.mu.Unlock(); return r.position }
+func (r *HTTPRangeReader) ReconnectCount() int { r.mu.Lock(); defer r.mu.Unlock(); return r.reconnects }
+func (r *HTTPRangeReader) LastError() error    { r.mu.Lock(); defer r.mu.Unlock(); return r.lastError }
 
 func (r *HTTPRangeReader) Seek(offset int64, whence int) (int64, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	base := int64(0)
 	switch whence {
-	case io.SeekStart:
-		base = 0
 	case io.SeekCurrent:
 		base = r.position
 	case io.SeekEnd:
@@ -154,6 +123,7 @@ func (r *HTTPRangeReader) Seek(offset int64, whence int) (int64, error) {
 			return 0, errors.New("audio: cannot seek from end of unknown-length stream")
 		}
 		base = r.size
+	case io.SeekStart:
 	default:
 		return 0, errors.New("audio: invalid seek whence")
 	}
@@ -171,31 +141,24 @@ func (r *HTTPRangeReader) Read(p []byte) (int, error) {
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if r.size >= 0 && r.position >= r.size {
-		return 0, io.EOF
-	}
 	total := 0
-	for total < len(p) {
-		if r.size >= 0 && r.position >= r.size {
-			break
-		}
+	for total < len(p) && (r.size < 0 || r.position < r.size) {
 		cacheEnd := r.cacheStart + int64(len(r.cache))
-		if len(r.cache) > 0 && r.position >= r.cacheStart && r.position < cacheEnd {
-			start := int(r.position - r.cacheStart)
-			n := copy(p[total:], r.cache[start:])
-			r.position += int64(n)
-			total += n
-			continue
-		}
-		if err := r.fillLocked(int64(len(p) - total)); err != nil {
-			if total > 0 && errors.Is(err, io.EOF) {
+		if len(r.cache) == 0 || r.position < r.cacheStart || r.position >= cacheEnd {
+			if err := r.fillLocked(int64(len(p) - total)); err != nil {
+				if total > 0 && errors.Is(err, io.EOF) {
+					break
+				}
+				return total, err
+			}
+			cacheEnd = r.cacheStart + int64(len(r.cache))
+			if len(r.cache) == 0 {
 				break
 			}
-			return total, err
 		}
-		if len(r.cache) == 0 {
-			break
-		}
+		n := copy(p[total:], r.cache[int(r.position-r.cacheStart):])
+		r.position += int64(n)
+		total += n
 	}
 	if total == 0 && r.size >= 0 && r.position >= r.size {
 		return 0, io.EOF
@@ -212,9 +175,9 @@ func (r *HTTPRangeReader) fillLocked(minimum int64) error {
 		}
 		length = min(length, remaining)
 	}
+	backoff := r.options.InitialBackoff
 	var lastErr error
 	permanent := false
-	backoff := r.options.InitialBackoff
 	for attempt := 0; attempt <= r.options.MaxRetries; attempt++ {
 		if attempt > 0 {
 			r.reconnects++
@@ -230,16 +193,13 @@ func (r *HTTPRangeReader) fillLocked(minimum int64) error {
 		}
 		body, size, err := r.fetchRange(r.position, length)
 		if err == nil {
-			r.cacheStart = r.position
-			r.cache = body
+			r.cacheStart, r.cache, r.lastError = r.position, body, nil
 			if size >= 0 {
 				r.size = size
 			}
-			r.lastError = nil
 			return nil
 		}
-		lastErr = err
-		r.lastError = err
+		lastErr, r.lastError = err, err
 		var statusErr streamStatusError
 		if errors.As(err, &statusErr) && permanentStreamStatus(statusErr.status) {
 			permanent = true
@@ -265,8 +225,7 @@ func (r *HTTPRangeReader) fetchRange(offset, length int64) ([]byte, int64, error
 		return nil, -1, err
 	}
 	copyHeaders(request.Header, r.options.Headers)
-	end := offset + length - 1
-	request.Header.Set("Range", fmt.Sprintf("bytes=%d-%d", offset, end))
+	request.Header.Set("Range", fmt.Sprintf("bytes=%d-%d", offset, offset+length-1))
 	response, err := r.client.Do(request)
 	if err != nil {
 		return nil, -1, err
@@ -286,38 +245,29 @@ func (r *HTTPRangeReader) fetchRange(offset, length int64) ([]byte, int64, error
 	} else if response.ContentLength >= 0 {
 		size = response.ContentLength
 	}
+	var reader io.Reader = response.Body
 	if response.StatusCode == http.StatusOK && offset > 0 {
-		// Hosts without range support answer 200 from byte zero. Discard the
-		// prefix so the logical reader position still resumes exactly.
-		if _, err := io.CopyN(io.Discard, response.Body, offset); err != nil {
+		if _, err := io.CopyN(io.Discard, reader, offset); err != nil {
 			return nil, -1, err
 		}
+		if response.ContentLength >= 0 {
+			reader = io.LimitReader(reader, min(length, max(response.ContentLength-offset, 0)))
+		}
 	}
-	readLimit := int64(-1)
-	if response.StatusCode == http.StatusOK && response.ContentLength >= 0 {
-		remaining := response.ContentLength - offset
-		readLimit = min(length, max(remaining, 0))
-	}
-	var body []byte
-	if readLimit >= 0 {
-		body, err = io.ReadAll(io.LimitReader(response.Body, readLimit))
-	} else {
-		body, err = io.ReadAll(response.Body)
-	}
-	if response.StatusCode == http.StatusOK && response.ContentLength < 0 {
-		size = offset + int64(len(body))
-	}
+	body, err := io.ReadAll(reader)
 	if err != nil {
 		return nil, -1, err
 	}
 	if len(body) == 0 {
 		return nil, size, io.EOF
 	}
+	if response.StatusCode == http.StatusOK && response.ContentLength < 0 {
+		size = offset + int64(len(body))
+	}
 	return body, size, nil
 }
 
 func parseContentRangeTotal(value string) (int64, bool) {
-	// bytes 0-99/1234
 	parts := strings.Split(value, "/")
 	if len(parts) != 2 {
 		return 0, false

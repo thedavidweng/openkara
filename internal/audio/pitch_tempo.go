@@ -5,7 +5,7 @@ import "math"
 const (
 	wsolaHop            = 512
 	wsolaSearch         = 256
-	wsolaInputCapacity  = 8192
+	wsolaInputCapacity  = 2048
 	wsolaOutputCapacity = 2048
 )
 
@@ -16,9 +16,7 @@ func ClampTempo(rate float32) float32 {
 	return min(max(rate, 0.5), 2.0)
 }
 
-func ClampSemitones(semitones int8) int8 {
-	return min(max(semitones, -12), 12)
-}
+func ClampSemitones(semitones int8) int8 { return min(max(semitones, -12), 12) }
 
 type SourceInputKind int
 
@@ -30,13 +28,14 @@ const (
 
 type StereoSource func() (SourceInputKind, [2]float32)
 
-// PitchTempoProcessor is a stereo WSOLA time-scale processor followed by a
-// cubic interpolation pitch resampler. Tempo and key are independent: WSOLA
-// advances at tempo/pitch, then the pitch step restores the requested key.
+// PitchTempoProcessor is stereo WSOLA time-scale processing followed by cubic pitch resampling.
 type PitchTempoProcessor struct {
 	input        [wsolaInputCapacity][2]float32
+	inputMono    [1024]float32
+	searchMono   [wsolaSearch*2 + wsolaHop]float32
 	intermediate [wsolaOutputCapacity][2]float32
 	tail         [wsolaHop][2]float32
+	tailMono     [wsolaHop]float32
 	fade         [wsolaHop]float32
 	consumed     uint64
 	origin       int
@@ -46,7 +45,10 @@ type PitchTempoProcessor struct {
 	presented    float64
 	started      bool
 	ended        bool
-	released     bool
+
+	cachedSemitones int8
+	cachedPitch     float64
+	cachedPitchOK   bool
 }
 
 func NewPitchTempoProcessor() *PitchTempoProcessor {
@@ -58,84 +60,91 @@ func NewPitchTempoProcessor() *PitchTempoProcessor {
 }
 
 func (p *PitchTempoProcessor) Reset() {
-	p.input = [wsolaInputCapacity][2]float32{}
-	p.intermediate = [wsolaOutputCapacity][2]float32{}
-	p.tail = [wsolaHop][2]float32{}
-	p.consumed = 0
-	p.origin = 0
-	p.ideal = 0
-	p.written = 0
-	p.read = 0
-	p.presented = 0
-	p.started = false
-	p.ended = false
-	p.released = false
+	fade, semitones, pitch, pitchOK := p.fade, p.cachedSemitones, p.cachedPitch, p.cachedPitchOK
+	*p = PitchTempoProcessor{}
+	p.fade = fade
+	p.cachedSemitones, p.cachedPitch, p.cachedPitchOK = semitones, pitch, pitchOK
 }
 
-func (p *PitchTempoProcessor) Consumed() uint64  { return p.consumed }
 func (p *PitchTempoProcessor) Presented() uint64 { return uint64(p.presented) }
 func (p *PitchTempoProcessor) Active() bool      { return p.started }
-func (p *PitchTempoProcessor) Released() bool    { return p.released }
 func (p *PitchTempoProcessor) Finished() bool {
 	return p.ended && float64(p.consumed)-p.presented < 1e-7
 }
+func clampCubicSample(value float32) float32 { return min(max(value, -1), 1) }
 
-func (p *PitchTempoProcessor) Release() {
-	p.released = true
-	p.ended = true
-}
-
-// Next returns one device-rate stereo frame. bool false means either input is
-// temporarily starved or the stream is finished; Finished distinguishes them.
-func (p *PitchTempoProcessor) Next(semitones int8, tempoRate float32, sourcePerDeviceFrame float64, source StereoSource) ([2]float32, bool) {
+// readInterleaved renders device-rate stereo frames in one batch.
+func (p *PitchTempoProcessor) readInterleaved(semitones int8, tempoRate float32, sourcePerDeviceFrame float64, source StereoSource, out []float32) int {
 	tempo := float64(ClampTempo(tempoRate))
-	pitch := math.Pow(2, float64(ClampSemitones(semitones))/12)
+	semitones = ClampSemitones(semitones)
+	if !p.cachedPitchOK || p.cachedSemitones != semitones {
+		p.cachedSemitones, p.cachedPitch, p.cachedPitchOK = semitones, math.Pow(2, float64(semitones)/12), true
+	}
+	frames := len(out) / 2
+	produced := 0
 	if !p.started && semitones == 0 && tempo == 1 && sourcePerDeviceFrame == 1 {
-		kind, frame := source()
-		switch kind {
-		case SourceInputFrame:
+		for produced < frames {
+			kind, frame := source()
+			if kind != SourceInputFrame {
+				if kind == SourceInputEnd {
+					p.ended = true
+				}
+				break
+			}
 			p.consumed++
 			p.presented = float64(p.consumed)
 			p.origin = int(p.consumed)
 			p.ideal = float64(p.consumed)
-			return frame, true
-		case SourceInputStarved:
-			return [2]float32{}, false
-		case SourceInputEnd:
-			p.ended = true
-			return [2]float32{}, false
+			out[produced*2], out[produced*2+1] = frame[0], frame[1]
+			produced++
+		}
+		return produced
+	}
+	step := p.cachedPitch * sourcePerDeviceFrame
+	grainSpeed := tempo / p.cachedPitch
+	presentedStep := tempo * sourcePerDeviceFrame
+	for produced < frames {
+		for p.written <= int(p.read)+2 {
+			if !p.grain(grainSpeed, source) {
+				return produced
+			}
+		}
+		if p.Finished() {
+			break
+		}
+		index := int(p.read)
+		fraction := float32(p.read - float64(index))
+		a := p.intermediate[(index-1+wsolaOutputCapacity)&(wsolaOutputCapacity-1)]
+		b := p.intermediate[index&(wsolaOutputCapacity-1)]
+		c := p.intermediate[(index+1)&(wsolaOutputCapacity-1)]
+		d := p.intermediate[(index+2)&(wsolaOutputCapacity-1)]
+		left := b[0] + 0.5*fraction*((c[0]-a[0])+fraction*(2*a[0]-5*b[0]+4*c[0]-d[0]+fraction*(3*(b[0]-c[0])+(d[0]-a[0]))))
+		right := b[1] + 0.5*fraction*((c[1]-a[1])+fraction*(2*a[1]-5*b[1]+4*c[1]-d[1]+fraction*(3*(b[1]-c[1])+(d[1]-a[1]))))
+		out[produced*2], out[produced*2+1] = clampCubicSample(left), clampCubicSample(right)
+		produced++
+		p.read += step
+		p.presented += presentedStep
+		if consumed := float64(p.consumed); p.presented > consumed {
+			p.presented = consumed
 		}
 	}
-	step := pitch * sourcePerDeviceFrame
-	for p.written <= int(p.read)+2 {
-		if !p.grain(tempo/pitch, source) {
-			return [2]float32{}, false
-		}
-	}
-	if p.Finished() {
+	return produced
+}
+
+// Next returns one device-rate stereo frame; Finished distinguishes EOF from starvation.
+func (p *PitchTempoProcessor) Next(semitones int8, tempoRate float32, sourcePerDeviceFrame float64, source StereoSource) ([2]float32, bool) {
+	var out [2]float32
+	if p.readInterleaved(semitones, tempoRate, sourcePerDeviceFrame, source, out[:]) != 1 {
 		return [2]float32{}, false
 	}
-	index := int(p.read)
-	fraction := float32(p.read - float64(index))
-	a := p.intermediate[(index-1+wsolaOutputCapacity)%wsolaOutputCapacity]
-	b := p.intermediate[index%wsolaOutputCapacity]
-	c := p.intermediate[(index+1)%wsolaOutputCapacity]
-	d := p.intermediate[(index+2)%wsolaOutputCapacity]
-	var frame [2]float32
-	for ch := 0; ch < 2; ch++ {
-		value := float64(b[ch]) + 0.5*float64(fraction)*(float64(c[ch]-a[ch])+float64(fraction)*(2*float64(a[ch])-5*float64(b[ch])+4*float64(c[ch])-float64(d[ch])+float64(fraction)*(3*float64(b[ch]-c[ch])+float64(d[ch]-a[ch]))))
-		frame[ch] = float32(min(max(value, -1), 1))
-	}
-	p.read += step
-	p.presented = math.Min(p.presented+tempo*sourcePerDeviceFrame, float64(p.consumed))
-	return frame, true
+	return out, true
 }
 
 func (p *PitchTempoProcessor) sample(index int) [2]float32 {
 	if index < 0 || uint64(index) >= p.consumed {
 		return [2]float32{}
 	}
-	return p.input[index%wsolaInputCapacity]
+	return p.input[index&(wsolaInputCapacity-1)]
 }
 
 func (p *PitchTempoProcessor) grain(speed float64, source StereoSource) bool {
@@ -150,7 +159,9 @@ func (p *PitchTempoProcessor) grain(speed float64, source StereoSource) bool {
 		kind, frame := source()
 		switch kind {
 		case SourceInputFrame:
-			p.input[int(p.consumed)%wsolaInputCapacity] = frame
+			index := int(p.consumed) & (wsolaInputCapacity - 1)
+			p.input[index] = frame
+			p.inputMono[int(p.consumed)&1023] = frame[0] + frame[1]
 			p.consumed++
 		case SourceInputStarved:
 			return false
@@ -166,17 +177,16 @@ func (p *PitchTempoProcessor) grain(speed float64, source StereoSource) bool {
 		start = p.bestOverlap(low, high, nominal)
 	}
 	for i := 0; i < wsolaHop; i++ {
-		next := p.sample(start + i)
-		var frame [2]float32
+		next, tailEnd := p.sample(start+i), p.sample(start+wsolaHop+i)
+		frame := next
 		if p.started {
-			for ch := 0; ch < 2; ch++ {
-				frame[ch] = p.tail[i][ch]*(1-p.fade[i]) + next[ch]*p.fade[i]
-			}
-		} else {
-			frame = next
+			tail := p.tail[i]
+			dry := 1 - p.fade[i]
+			frame = [2]float32{tail[0]*dry + next[0]*p.fade[i], tail[1]*dry + next[1]*p.fade[i]}
 		}
-		p.intermediate[(p.written+i)%wsolaOutputCapacity] = frame
-		p.tail[i] = p.sample(start + wsolaHop + i)
+		p.intermediate[(p.written+i)&(wsolaOutputCapacity-1)] = frame
+		p.tail[i] = tailEnd
+		p.tailMono[i] = tailEnd[0] + tailEnd[1]
 	}
 	p.written += wsolaHop
 	p.ideal += float64(wsolaHop) * speed
@@ -184,40 +194,85 @@ func (p *PitchTempoProcessor) grain(speed float64, source StereoSource) bool {
 	return true
 }
 
+func (p *PitchTempoProcessor) loadSearchWindow(low, high int) {
+	consumed := int(p.consumed)
+	for i := 0; i < high-low+wsolaHop; i++ {
+		index := low + i
+		mono := float32(0)
+		if index >= 0 && index < consumed {
+			mono = p.inputMono[index&1023]
+		}
+		p.searchMono[i] = mono
+	}
+}
+
+func (p *PitchTempoProcessor) overlapScore(start, low int) float32 {
+	window := p.searchMono[start-low : start-low+wsolaHop]
+	var d0, d1, d2, d3 float32
+	var e0, e1, e2, e3 float32
+	for i := 0; i < wsolaHop/8; i += 4 {
+		at := i * 8
+		m0, m1, m2, m3 := window[at], window[at+8], window[at+16], window[at+24]
+		d0 += p.tailMono[i*8] * m0
+		d1 += p.tailMono[(i+1)*8] * m1
+		d2 += p.tailMono[(i+2)*8] * m2
+		d3 += p.tailMono[(i+3)*8] * m3
+		e0 += m0 * m0
+		e1 += m1 * m1
+		e2 += m2 * m2
+		e3 += m3 * m3
+	}
+	dot := d0 + d1 + d2 + d3
+	score := dot * dot / (e0 + e1 + e2 + e3 + 1e-12)
+	if dot < 0 {
+		return -score
+	}
+	return score
+}
+
+func overlapBetter(score, bestScore float32, start, best, nominal int) bool {
+	if score != bestScore {
+		return score > bestScore
+	}
+	distance, bestDistance := nominal-start, nominal-best
+	if distance < 0 {
+		distance = -distance
+	}
+	if bestDistance < 0 {
+		bestDistance = -bestDistance
+	}
+	return distance < bestDistance
+}
+
+// bestOverlap uses a coarse-to-fine mono WSOLA correlation search.
 func (p *PitchTempoProcessor) bestOverlap(low, high, nominal int) int {
-	best := nominal
-	bestScore := math.Inf(-1)
-	for start := low; start <= high; start++ {
-		var dot, energy float64
-		energy = 1e-12
-		for i := 0; i < wsolaHop; i += 8 {
-			frame := p.sample(start + i)
-			for ch := 0; ch < 2; ch++ {
-				dot += float64(p.tail[i][ch]) * float64(frame[ch])
-				energy += float64(frame[ch]) * float64(frame[ch])
+	if low > high {
+		return nominal
+	}
+	best := low
+	bestScore := float32(-1e30)
+	p.loadSearchWindow(low, high)
+	for start := low; start <= high; start += 4 {
+		if score := p.overlapScore(start, low); overlapBetter(score, bestScore, start, best, nominal) {
+			bestScore, best = score, start
+		}
+	}
+	for start := max(low, best-3); start <= min(high, best+3); start++ {
+		if start != best {
+			if score := p.overlapScore(start, low); overlapBetter(score, bestScore, start, best, nominal) {
+				bestScore, best = score, start
 			}
-		}
-		distance := nominal - start
-		if distance < 0 {
-			distance = -distance
-		}
-		score := dot/math.Sqrt(energy) - float64(distance)*1e-9
-		if score > bestScore {
-			bestScore = score
-			best = start
 		}
 	}
 	return best
 }
 
-// ProcessStereoPitchTempo is an offline convenience wrapper around the same
-// streaming processor, useful for tests and pre-rendered media.
+// ProcessStereoPitchTempo is an offline convenience wrapper around the streaming processor.
 func ProcessStereoPitchTempo(samples []float32, semitones int8, tempo float32) []float32 {
 	if len(samples)%2 != 0 {
 		samples = samples[:len(samples)-1]
 	}
-	frames := len(samples) / 2
-	position := 0
+	frames, position := len(samples)/2, 0
 	source := func() (SourceInputKind, [2]float32) {
 		if position >= frames {
 			return SourceInputEnd, [2]float32{}
@@ -229,15 +284,13 @@ func ProcessStereoPitchTempo(samples []float32, semitones int8, tempo float32) [
 	processor := NewPitchTempoProcessor()
 	maxOutput := frames*4 + 4*wsolaHop + 16
 	out := make([]float32, 0, maxOutput*2)
+	chunk := make([]float32, 2048)
 	for len(out)/2 < maxOutput {
-		frame, ok := processor.Next(semitones, tempo, 1, source)
-		if !ok {
-			if processor.Finished() {
-				break
-			}
+		n := processor.readInterleaved(semitones, tempo, 1, source, chunk)
+		if n == 0 {
 			break
 		}
-		out = append(out, frame[0], frame[1])
+		out = append(out, chunk[:n*2]...)
 	}
 	return out
 }
