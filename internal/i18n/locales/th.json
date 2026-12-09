@@ -535,7 +535,10 @@
       "connectRemoteDropbox": "เชื่อมต่อกับ Dropbox",
       "connectRemoteWebdav": "เชื่อมต่อ",
       "deleteRemoteRepositoryWarning": "การดำเนินการนี้จะลบที่เก็บระยะไกลจาก {{provider}} ที่ {{path}} อย่างถาวร หากต้องการลบเฉพาะการเชื่อมต่อของอุปกรณ์นี้ ให้เลือก {{disconnectAction}}",
-      "remoteDeletionSkipped": "ลบการเชื่อมต่อในเครื่องแล้ว แต่ที่เก็บระยะไกลยังอยู่ใน {{provider}} เพราะ OpenKara ไม่สามารถเข้าถึงได้ด้วยการเชื่อมต่อหรือข้อมูลรับรองปัจจุบัน หากจำเป็น ให้เชื่อมต่ออีกครั้งแล้วลบจาก {{provider}}"
+      "remoteDeletionSkipped": "ลบการเชื่อมต่อในเครื่องแล้ว แต่ที่เก็บระยะไกลยังอยู่ใน {{provider}} เพราะ OpenKara ไม่สามารถเข้าถึงได้ด้วยการเชื่อมต่อหรือข้อมูลรับรองปัจจุบัน หากจำเป็น ให้เชื่อมต่ออีกครั้งแล้วลบจาก {{provider}}",
+      "icloudDrive": "iCloud Drive",
+      "icloudDescription": "Library, installed sources and their data sync across your Macs. Sign-ins stay on each Mac.",
+      "syncedByOtherApp": "This folder is synced by another app"
     },
     "stemMode": {
       "label": "โหมดการแยกสเต็ม",
@@ -779,12 +782,16 @@
       "lastError": "ข้อผิดพลาดล่าสุด",
       "recentOps": "การดำเนินการล่าสุด",
       "refresh": "รีเฟรช",
-      "conflictTitle": "คลังเพลงถูกเปลี่ยนที่ฝั่งระยะไกลก่อนที่การแก้ไขเหล่านี้จะเผยแพร่",
-      "conflictBody": "การเก็บการแก้ไขของคุณจะเผยแพร่เวอร์ชันของคุณในส่วนที่ทั้งสองอุปกรณ์แก้ไข และเก็บการเปลี่ยนแปลงอื่นจากระยะไกลไว้ทั้งหมด การใช้เวอร์ชันระยะไกลจะทิ้งการแก้ไขที่ยังไม่ได้เผยแพร่",
+      "conflictTitle": "This library changed on another device.",
+      "conflictBody": "Choose which version to keep. Neither choice affects playback.",
       "conflictSongs": "แก้ไขในทั้งสองอุปกรณ์:",
       "conflictWholeRepository": "ความขัดแย้งนี้มีการเปลี่ยนแปลงทั้งคลังเพลง การเก็บการแก้ไขของคุณจะแทนที่คลังเพลงระยะไกลทั้งหมดด้วยคลังเพลงในอุปกรณ์นี้ และการเปลี่ยนแปลงจากอุปกรณ์อื่นอาจหายไป การใช้เวอร์ชันระยะไกลจะทิ้งการแก้ไขที่ยังไม่ได้เผยแพร่",
-      "conflictKeepLocal": "เก็บการแก้ไขของฉัน",
-      "conflictUseRemote": "ใช้เวอร์ชันระยะไกล"
+      "conflictKeepLocal": "Keep this Mac's changes",
+      "conflictUseRemote": "Use the other device's library",
+      "stateUpToDate": "Up to date",
+      "statePublishing": "Publishing…",
+      "stateOffline": "Offline – changes saved on this device",
+      "stateChoiceNeeded": "Choice needed"
     },
     "modelUpdate": {
       "checkButton": "ตรวจหาการอัปเดต",

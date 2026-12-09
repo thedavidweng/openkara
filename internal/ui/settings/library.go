@@ -3,6 +3,7 @@ package settings
 import (
 	"context"
 	"fmt"
+	"runtime"
 	"strings"
 
 	"github.com/egoist/mygo/style"
@@ -27,11 +28,25 @@ func libraryPage(store *uistate.AppStore, theme uikit.Theme) {
 			smallButton(theme, trd(store, "settings.library.addRemoteLibrary"), uikit.IconGlobe, func() {
 				store.ShowDialog(uistate.ActiveDialogState{Kind: uistate.DialogRemoteWizard, RemoteWizard: &uistate.RemoteWizardDialog{}})
 			})
+			if runtime.GOOS == "darwin" && remoteICloudAvailable() {
+				smallButton(theme, trd(store, "settings.library.icloudDrive"), uikit.IconCloud, func() {
+					store.Run(tr(store, "settings.library.icloudDrive"), func(ctx context.Context) error {
+						_, err := store.Services.Remote.EnableICloudDrive(ctx)
+						if err == nil {
+							store.RefreshLibrary()
+						}
+						return err
+					})
+				})
+			}
 		})
 	})
 	remoteCacheSection(store, theme)
 	remoteDiagnosticsSection(store, theme)
 }
+
+func remoteICloudAvailable() bool { return remoteICloudRoot() != "" }
+func remoteICloudRoot() string    { return remoteICloudDriveRoot() }
 
 func libraryList(store *uistate.AppStore, theme uikit.Theme) {
 	ui.For(func() []model.RegisteredLibrary { return store.LibraryStatus.Get().Registry.Libraries }, func(lib model.RegisteredLibrary) string { return lib.ID }, func(lib model.RegisteredLibrary) {
@@ -194,7 +209,7 @@ func remoteDiagnosticsSection(store *uistate.AppStore, theme uikit.Theme) {
 			ui.Text(func() string {
 				diag := store.RemoteDiagnostics.Get()
 				lines := []string{
-					tr(store, "settings.remoteDiagnostics.state") + ": " + diag.LocalState,
+					tr(store, "settings.remoteDiagnostics.state") + ": " + syncStateText(store, diag.LocalState),
 					tr(store, "settings.remoteDiagnostics.generation") + ": " + fmt.Sprint(diag.CommittedGeneration),
 				}
 				if diag.RepositoryID != nil {
@@ -222,6 +237,19 @@ func remoteDiagnosticsSection(store *uistate.AppStore, theme uikit.Theme) {
 			smallButton(theme, trd(store, "settings.remoteDiagnostics.refresh"), uikit.IconRefresh, store.RefreshRemote).Style(style.AlignSelf(style.Start))
 		})
 	})
+}
+
+func syncStateText(store *uistate.AppStore, state string) string {
+	switch state {
+	case "publishing":
+		return tr(store, "settings.remoteDiagnostics.statePublishing")
+	case "choice_needed":
+		return tr(store, "settings.remoteDiagnostics.stateChoiceNeeded")
+	case "offline":
+		return tr(store, "settings.remoteDiagnostics.stateOffline")
+	default:
+		return tr(store, "settings.remoteDiagnostics.stateUpToDate")
+	}
 }
 
 func remoteConflictPanel(store *uistate.AppStore, theme uikit.Theme) {

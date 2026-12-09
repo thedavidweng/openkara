@@ -535,7 +535,10 @@
       "connectRemoteDropbox": "Hubungkan ke Dropbox",
       "connectRemoteWebdav": "Hubungkan",
       "deleteRemoteRepositoryWarning": "Tindakan ini menghapus repositori jarak jauh secara permanen dari {{provider}} di {{path}}. Untuk hanya menghapus sambungan perangkat ini, pilih {{disconnectAction}}.",
-      "remoteDeletionSkipped": "Sambungan lokal telah dihapus, tetapi repositori jarak jauh tetap ada di {{provider}} karena OpenKara tidak dapat mengaksesnya dengan sambungan atau kredensial saat ini. Jika perlu, sambungkan kembali lalu hapus dari {{provider}}."
+      "remoteDeletionSkipped": "Sambungan lokal telah dihapus, tetapi repositori jarak jauh tetap ada di {{provider}} karena OpenKara tidak dapat mengaksesnya dengan sambungan atau kredensial saat ini. Jika perlu, sambungkan kembali lalu hapus dari {{provider}}.",
+      "icloudDrive": "iCloud Drive",
+      "icloudDescription": "Library, installed sources and their data sync across your Macs. Sign-ins stay on each Mac.",
+      "syncedByOtherApp": "This folder is synced by another app"
     },
     "stemMode": {
       "label": "Mode Pemisahan Stem",
@@ -779,12 +782,16 @@
       "lastError": "Kesalahan terakhir",
       "recentOps": "Operasi terbaru",
       "refresh": "Segarkan",
-      "conflictTitle": "Pustaka Anda berubah di jarak jauh sebelum suntingan ini terbit.",
-      "conflictBody": "Mempertahankan perubahan Anda menerbitkan versi Anda untuk hal yang diubah kedua perangkat dan mempertahankan semua perubahan jarak jauh lainnya. Menggunakan versi jarak jauh membuang perubahan Anda yang belum diterbitkan.",
+      "conflictTitle": "This library changed on another device.",
+      "conflictBody": "Choose which version to keep. Neither choice affects playback.",
       "conflictSongs": "Diubah di kedua perangkat:",
       "conflictWholeRepository": "Konflik ini mencakup perubahan seluruh pustaka. Mempertahankan perubahan Anda mengganti seluruh pustaka jarak jauh dengan pustaka di perangkat ini, dan perubahan dari perangkat lain bisa hilang. Menggunakan versi jarak jauh membuang perubahan Anda yang belum diterbitkan.",
-      "conflictKeepLocal": "Pertahankan perubahan saya",
-      "conflictUseRemote": "Gunakan versi jarak jauh"
+      "conflictKeepLocal": "Keep this Mac's changes",
+      "conflictUseRemote": "Use the other device's library",
+      "stateUpToDate": "Up to date",
+      "statePublishing": "Publishing…",
+      "stateOffline": "Offline – changes saved on this device",
+      "stateChoiceNeeded": "Choice needed"
     },
     "modelUpdate": {
       "checkButton": "Periksa pembaruan",

@@ -536,7 +536,10 @@
       "connectRemoteDropbox": "Connetti a Dropbox",
       "connectRemoteWebdav": "Connetti",
       "deleteRemoteRepositoryWarning": "Questa azione elimina definitivamente il repository remoto da {{provider}} in {{path}}. Per rimuovere solo la connessione di questo dispositivo, seleziona {{disconnectAction}}.",
-      "remoteDeletionSkipped": "La connessione locale è stata rimossa, ma il repository remoto rimane in {{provider}} perché OpenKara non ha potuto accedervi con la connessione o le credenziali correnti. Se necessario, riconnettiti ed eliminalo da {{provider}}."
+      "remoteDeletionSkipped": "La connessione locale è stata rimossa, ma il repository remoto rimane in {{provider}} perché OpenKara non ha potuto accedervi con la connessione o le credenziali correnti. Se necessario, riconnettiti ed eliminalo da {{provider}}.",
+      "icloudDrive": "iCloud Drive",
+      "icloudDescription": "Library, installed sources and their data sync across your Macs. Sign-ins stay on each Mac.",
+      "syncedByOtherApp": "This folder is synced by another app"
     },
     "stemMode": {
       "label": "Modalità di separazione",
@@ -780,12 +783,16 @@
       "lastError": "Ultimo errore",
       "recentOps": "Operazioni recenti",
       "refresh": "Aggiorna",
-      "conflictTitle": "La libreria è cambiata sul remoto prima che queste modifiche fossero pubblicate.",
-      "conflictBody": "Mantenere le tue modifiche pubblica la tua versione di ciò che entrambi i dispositivi hanno modificato e conserva tutte le altre modifiche remote. Usare la versione remota scarta le modifiche non pubblicate.",
+      "conflictTitle": "This library changed on another device.",
+      "conflictBody": "Choose which version to keep. Neither choice affects playback.",
       "conflictSongs": "Modificati su entrambi i dispositivi:",
       "conflictWholeRepository": "Questo conflitto include modifiche all'intera libreria. Mantenere le tue modifiche sostituisce l'intera libreria remota con la libreria di questo dispositivo, e le modifiche fatte su altri dispositivi possono andare perse. Usare la versione remota scarta le modifiche non pubblicate.",
-      "conflictKeepLocal": "Mantieni le mie modifiche",
-      "conflictUseRemote": "Usa la versione remota"
+      "conflictKeepLocal": "Keep this Mac's changes",
+      "conflictUseRemote": "Use the other device's library",
+      "stateUpToDate": "Up to date",
+      "statePublishing": "Publishing…",
+      "stateOffline": "Offline – changes saved on this device",
+      "stateChoiceNeeded": "Choice needed"
     },
     "modelUpdate": {
       "checkButton": "Controlla aggiornamenti",

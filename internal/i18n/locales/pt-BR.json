@@ -536,7 +536,10 @@
       "connectRemoteDropbox": "Conectar ao Dropbox",
       "connectRemoteWebdav": "Conectar",
       "deleteRemoteRepositoryWarning": "Isso exclui permanentemente o repositório remoto de {{provider}} em {{path}}. Para remover somente a conexão deste dispositivo, selecione {{disconnectAction}}.",
-      "remoteDeletionSkipped": "A conexão local foi removida, mas o repositório remoto permanece em {{provider}} porque o OpenKara não conseguiu acessá-lo com a conexão ou as credenciais atuais. Reconecte e exclua-o de {{provider}} se necessário."
+      "remoteDeletionSkipped": "A conexão local foi removida, mas o repositório remoto permanece em {{provider}} porque o OpenKara não conseguiu acessá-lo com a conexão ou as credenciais atuais. Reconecte e exclua-o de {{provider}} se necessário.",
+      "icloudDrive": "iCloud Drive",
+      "icloudDescription": "Library, installed sources and their data sync across your Macs. Sign-ins stay on each Mac.",
+      "syncedByOtherApp": "This folder is synced by another app"
     },
     "stemMode": {
       "label": "Modo de separação de faixas",
@@ -780,12 +783,16 @@
       "lastError": "Último erro",
       "recentOps": "Operações recentes",
       "refresh": "Atualizar",
-      "conflictTitle": "Sua biblioteca mudou no remoto antes que estas edições fossem publicadas.",
-      "conflictBody": "Manter suas alterações publica sua versão do que os dois dispositivos alteraram e mantém todas as outras alterações remotas. Usar a versão remota descarta suas alterações não publicadas.",
+      "conflictTitle": "This library changed on another device.",
+      "conflictBody": "Choose which version to keep. Neither choice affects playback.",
       "conflictSongs": "Alterado nos dois dispositivos:",
       "conflictWholeRepository": "Este conflito inclui alterações na biblioteca inteira. Manter suas alterações substitui toda a biblioteca remota pela biblioteca deste dispositivo, e alterações feitas em outros dispositivos podem ser perdidas. Usar a versão remota descarta suas alterações não publicadas.",
-      "conflictKeepLocal": "Manter minhas alterações",
-      "conflictUseRemote": "Usar a versão remota"
+      "conflictKeepLocal": "Keep this Mac's changes",
+      "conflictUseRemote": "Use the other device's library",
+      "stateUpToDate": "Up to date",
+      "statePublishing": "Publishing…",
+      "stateOffline": "Offline – changes saved on this device",
+      "stateChoiceNeeded": "Choice needed"
     },
     "modelUpdate": {
       "checkButton": "Verificar atualizações",

@@ -673,7 +673,10 @@
       "connectRemoteGoogleDrive": "Connect to Google Drive",
       "connectRemoteDropbox": "Connect to Dropbox",
       "connectRemoteWebdav": "Connect",
-      "remoteDeletionSkipped": "The local connection was removed, but the remote repository remains in {{provider}} because OpenKara could not access it with the current connection or credentials. Reconnect and delete it from {{provider}} if needed."
+      "remoteDeletionSkipped": "The local connection was removed, but the remote repository remains in {{provider}} because OpenKara could not access it with the current connection or credentials. Reconnect and delete it from {{provider}} if needed.",
+      "icloudDrive": "iCloud Drive",
+      "icloudDescription": "Library, installed sources and their data sync across your Macs. Sign-ins stay on each Mac.",
+      "syncedByOtherApp": "This folder is synced by another app"
     },
     "stemMode": {
       "label": "Stem Separation Mode",
@@ -927,12 +930,16 @@
       "lastError": "Last error",
       "recentOps": "Recent operations",
       "refresh": "Refresh",
-      "conflictTitle": "Your library changed on the remote before these edits published.",
-      "conflictBody": "Keeping your changes publishes your version of what both devices changed and keeps every other remote change. Using the remote version discards your unpublished changes.",
+      "conflictTitle": "This library changed on another device.",
+      "conflictBody": "Choose which version to keep. Neither choice affects playback.",
       "conflictSongs": "Changed on both devices:",
       "conflictWholeRepository": "This conflict includes library-wide changes. Keeping your changes replaces the whole remote repository with the library on this device, and changes made on other devices can be lost. Using the remote version discards your unpublished changes.",
-      "conflictKeepLocal": "Keep my changes",
-      "conflictUseRemote": "Use the remote version"
+      "conflictKeepLocal": "Keep this Mac's changes",
+      "conflictUseRemote": "Use the other device's library",
+      "stateUpToDate": "Up to date",
+      "statePublishing": "Publishing…",
+      "stateOffline": "Offline – changes saved on this device",
+      "stateChoiceNeeded": "Choice needed"
     },
     "modelUpdate": {
       "checkButton": "Check for updates",

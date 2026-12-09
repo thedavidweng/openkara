@@ -535,7 +535,10 @@
       "connectRemoteDropbox": "Dropbox'a Bağlan",
       "connectRemoteWebdav": "Bağlan",
       "deleteRemoteRepositoryWarning": "Bu işlem {{provider}} içindeki {{path}} konumundan uzak depoyu kalıcı olarak siler. Yalnızca bu cihazın bağlantısını kaldırmak için {{disconnectAction}} seçeneğini seçin.",
-      "remoteDeletionSkipped": "Yerel bağlantı kaldırıldı, ancak OpenKara mevcut bağlantı veya kimlik bilgileriyle erişemediği için uzak depo {{provider}} içinde kalıyor. Gerekirse yeniden bağlanın ve {{provider}} içinden silin."
+      "remoteDeletionSkipped": "Yerel bağlantı kaldırıldı, ancak OpenKara mevcut bağlantı veya kimlik bilgileriyle erişemediği için uzak depo {{provider}} içinde kalıyor. Gerekirse yeniden bağlanın ve {{provider}} içinden silin.",
+      "icloudDrive": "iCloud Drive",
+      "icloudDescription": "Library, installed sources and their data sync across your Macs. Sign-ins stay on each Mac.",
+      "syncedByOtherApp": "This folder is synced by another app"
     },
     "stemMode": {
       "label": "Katman Ayırma Modu",
@@ -779,12 +782,16 @@
       "lastError": "Son hata",
       "recentOps": "Son işlemler",
       "refresh": "Yenile",
-      "conflictTitle": "Bu düzenlemeler yayımlanmadan önce kitaplık uzakta değişti.",
-      "conflictBody": "Değişikliklerinizi korumak, iki cihazın da değiştirdiği kısımlarda sizin sürümünüzü yayımlar ve diğer tüm uzak değişiklikleri korur. Uzak sürümü kullanmak yayımlanmamış değişikliklerinizi siler.",
+      "conflictTitle": "This library changed on another device.",
+      "conflictBody": "Choose which version to keep. Neither choice affects playback.",
       "conflictSongs": "İki cihazda da değişti:",
       "conflictWholeRepository": "Bu çakışma kitaplık genelindeki değişiklikleri içeriyor. Değişikliklerinizi korumak tüm uzak kitaplığı bu cihazdaki kitaplıkla değiştirir ve diğer cihazlarda yapılan değişiklikler kaybolabilir. Uzak sürümü kullanmak yayımlanmamış değişikliklerinizi siler.",
-      "conflictKeepLocal": "Değişikliklerimi koru",
-      "conflictUseRemote": "Uzak sürümü kullan"
+      "conflictKeepLocal": "Keep this Mac's changes",
+      "conflictUseRemote": "Use the other device's library",
+      "stateUpToDate": "Up to date",
+      "statePublishing": "Publishing…",
+      "stateOffline": "Offline – changes saved on this device",
+      "stateChoiceNeeded": "Choice needed"
     },
     "modelUpdate": {
       "checkButton": "Güncellemeleri denetle",
