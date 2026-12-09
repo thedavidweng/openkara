@@ -252,8 +252,7 @@ type AppStore struct {
 	Banner       *ui.Signal[*BannerState]
 	Toasts       *ui.Signal[[]ToastNotification]
 
-	postMu   sync.RWMutex
-	post     MainThreadPoster
+	post     atomic.Value // stores MainThreadPoster
 	toastSeq atomic.Uint64
 
 	subMu       sync.Mutex
@@ -269,7 +268,7 @@ type AppStore struct {
 	cdgPendingKey, cdgCurrentKey            playbackMediaKey
 	cdgPublishedSongID                      string
 	cdgPublishedFrame                       uint64
-	cdgReady, cdgUnsupported                map[cdgMediaKey]bool
+	cdgStatus                               map[cdgMediaKey]bool
 }
 
 type playbackMediaKey struct {
@@ -283,8 +282,7 @@ type cdgMediaKey struct {
 	generation uint64
 }
 
-func stateSignal[T comparable](v T) *ui.Signal[T] { return ui.NewSignal(v) }
-func dataSignal[T any](v T) *ui.Signal[T]         { return ui.NewSignalFunc(v, nil) }
+func dataSignal[T any](v T) *ui.Signal[T] { return ui.NewSignalFunc(v, nil) }
 
 func ptr[T any](v T) *T { return &v }
 
@@ -308,8 +306,6 @@ func NewAppStore(services *contracts.RuntimeServices, post MainThreadPoster, sys
 	if cfg.ThemePreference != nil && *cfg.ThemePreference == config.ThemeSystem && len(systemDark) != 0 && systemDark[0] != nil {
 		dark = systemDark[0]()
 	}
-	audioOutputDevice := stringValue(cfg.OutputDeviceID)
-	isFullscreen := cfg.WindowState != nil && cfg.WindowState.FullScreen
 	eq := model.DefaultEqSettings()
 	eq.Enabled = cfg.EffectiveEqEnabled()
 	for i, gain := range cfg.EffectiveEqGainsDB() {
@@ -326,37 +322,31 @@ func NewAppStore(services *contracts.RuntimeServices, post MainThreadPoster, sys
 	s := &AppStore{
 		Services: services,
 
-		ActiveView: stateSignal(ViewLibrary), ActiveStreamingSourceID: stateSignal(""),
-		ActivePlaylistID: stateSignal(""), SidebarOpen: stateSignal(true),
-		SidebarWidth: stateSignal(SidebarDefaultWidth), QueueOpen: stateSignal(false),
-		SettingsOpen: stateSignal(false), SettingsTab: stateSignal(SettingsTabLibrary),
-		AudienceOpen: stateSignal(false), ActiveMonitorID: stateSignal(""),
-		SearchQuery: stateSignal(""), SortMode: stateSignal(cfg.EffectiveLibrarySortMode()),
-		DarkMode: stateSignal(dark), ThemePreference: stateSignal(themePreference),
-		CoverArtBackdrop: stateSignal(cfg.EffectiveCoverArtBackdrop()), HideBatchSeparate: stateSignal(cfg.EffectiveHideBatchSeparate()),
-		HideUpgradeAll: stateSignal(cfg.EffectiveHideUpgradeAll()), AudioOutputDevice: stateSignal(audioOutputDevice),
-		IsFullscreen: stateSignal(isFullscreen), Locale: stateSignal(locale),
+		ActiveView: ui.NewSignal(ViewLibrary), ActiveStreamingSourceID: ui.NewSignal(""), ActivePlaylistID: ui.NewSignal(""),
+		SidebarOpen: ui.NewSignal(true), SidebarWidth: ui.NewSignal(SidebarDefaultWidth), QueueOpen: ui.NewSignal(false),
+		SettingsOpen: ui.NewSignal(false), SettingsTab: ui.NewSignal(SettingsTabLibrary), AudienceOpen: ui.NewSignal(false),
+		ActiveMonitorID: ui.NewSignal(""), SearchQuery: ui.NewSignal(""), SortMode: ui.NewSignal(cfg.EffectiveLibrarySortMode()),
+		DarkMode: ui.NewSignal(dark), ThemePreference: ui.NewSignal(themePreference), CoverArtBackdrop: ui.NewSignal(cfg.EffectiveCoverArtBackdrop()),
+		HideBatchSeparate: ui.NewSignal(cfg.EffectiveHideBatchSeparate()), HideUpgradeAll: ui.NewSignal(cfg.EffectiveHideUpgradeAll()),
+		AudioOutputDevice: ui.NewSignal(stringValue(cfg.OutputDeviceID)), IsFullscreen: ui.NewSignal(cfg.WindowState != nil && cfg.WindowState.FullScreen),
+		Locale: ui.NewSignal(locale),
 
 		Songs: dataSignal[[]model.Song](nil), SelectedSongIDs: dataSignal[[]string](nil),
 		Playlists: dataSignal[[]model.Playlist](nil), CurrentSong: dataSignal[*model.Song](nil),
 		LibraryStatus: dataSignal(LibraryStatus{}), IntegrityReport: dataSignal[*model.IntegrityReport](nil),
 
 		Playback:           dataSignal(model.PlaybackSnapshot{State: model.PlaybackIdle, StemVolumes: model.DefaultStemLevels(), TempoRate: 1}),
-		PlaybackPositionMS: stateSignal(uint64(0)), Peaks: dataSignal(model.PeakLevels{}),
-		StemLevels: stateSignal(model.DefaultStemLevels()), PitchSemitones: stateSignal(int8(0)),
-		TempoRatio: stateSignal(float32(1)), EqSettings: stateSignal(eq),
-		CrossfadeSettings: stateSignal(model.CrossfadeSettings{Enabled: cfg.EffectiveCrossfadeEnabled(), DurationMS: cfg.EffectiveCrossfadeDurationMS()}),
-		Queue:             dataSignal[[]model.QueueItem](nil), QueueHistory: dataSignal[[]string](nil),
-		Rotation: dataSignal(model.RotationState{Mode: model.RotationRoundRobin}), Waveform: dataSignal[*model.WaveformData](nil),
-		CdgFrame: dataSignal[*model.CdgFrame](nil), Monitors: dataSignal[[]model.MonitorInfo](nil),
-		AirPlayState: stateSignal(model.AirPlayState{Mode: model.AirPlayAudienceIdle, Phase: model.AirPlayPhaseIdle}),
+		PlaybackPositionMS: ui.NewSignal(uint64(0)), Peaks: dataSignal(model.PeakLevels{}), StemLevels: ui.NewSignal(model.DefaultStemLevels()),
+		PitchSemitones: ui.NewSignal(int8(0)), TempoRatio: ui.NewSignal(float32(1)), EqSettings: ui.NewSignal(eq),
+		CrossfadeSettings: ui.NewSignal(model.CrossfadeSettings{Enabled: cfg.EffectiveCrossfadeEnabled(), DurationMS: cfg.EffectiveCrossfadeDurationMS()}),
+		Queue:             dataSignal[[]model.QueueItem](nil), QueueHistory: dataSignal[[]string](nil), Rotation: dataSignal(model.RotationState{Mode: model.RotationRoundRobin}),
+		Waveform: dataSignal[*model.WaveformData](nil), CdgFrame: dataSignal[*model.CdgFrame](nil), Monitors: dataSignal[[]model.MonitorInfo](nil),
+		AirPlayState: ui.NewSignal(model.AirPlayState{Mode: model.AirPlayAudienceIdle, Phase: model.AirPlayPhaseIdle}),
 
-		Lyrics: dataSignal[*model.LyricsDocument](nil), LyricsLoading: stateSignal(false),
-		LyricsFontSize: stateSignal(float32(32 + 4*cfg.EffectiveLyricsFontStep())),
-		LyricsOffsetMs: stateSignal(int64(0)), LyricsAlign: stateSignal(lyricsAlignment),
-		LyricsRomanization: stateSignal(cfg.EffectiveLyricsRomanizationEnabled()),
-		LyricsBlur:         stateSignal(cfg.EffectiveLyricsBlurInactive()),
-		PlainTextPage:      dataSignal(model.PlainTextPageState{ActiveLineIndex: -1}),
+		Lyrics: dataSignal[*model.LyricsDocument](nil), LyricsLoading: ui.NewSignal(false),
+		LyricsFontSize: ui.NewSignal(float32(32 + 4*cfg.EffectiveLyricsFontStep())), LyricsOffsetMs: ui.NewSignal(int64(0)),
+		LyricsAlign: ui.NewSignal(lyricsAlignment), LyricsRomanization: ui.NewSignal(cfg.EffectiveLyricsRomanizationEnabled()),
+		LyricsBlur: ui.NewSignal(cfg.EffectiveLyricsBlurInactive()), PlainTextPage: dataSignal(model.PlainTextPageState{ActiveLineIndex: -1}),
 
 		SeparationProgress: dataSignal(map[string]model.SeparationStatus{}), BatchSeparation: dataSignal(model.BatchSeparationStatus{}),
 		ModelBootstrap: dataSignal(model.ModelBootstrapStatus{State: model.ModelBootstrapPending}),
@@ -365,15 +355,15 @@ func NewAppStore(services *contracts.RuntimeServices, post MainThreadPoster, sys
 		StreamingSources: dataSignal[[]model.StreamingSource](nil), StreamingSessions: dataSignal(map[string]model.StreamingSession{}),
 		StreamingTracks: dataSignal[[]model.StreamingTrack](nil), StreamingPlaylists: dataSignal[[]model.StreamingPlaylist](nil),
 		StreamingImport: dataSignal[*StreamingImportState](nil), ActiveSignInChallenge: dataSignal[*model.SignInChallenge](nil),
-		ActiveYoutubeURL: stateSignal(""), PendingRegistryURL: stateSignal(""),
+		ActiveYoutubeURL: ui.NewSignal(""), PendingRegistryURL: ui.NewSignal(""),
 
 		RemoteLibraries: dataSignal[[]model.RegisteredLibrary](nil), RemoteSyncStatus: dataSignal(map[string]model.RemoteSyncStatus{}),
-		RemoteConflicts: dataSignal[[]model.RemoteConflict](nil), RemoteCacheStats: stateSignal(model.RemoteCacheStats{}),
+		RemoteConflicts: dataSignal[[]model.RemoteConflict](nil), RemoteCacheStats: ui.NewSignal(model.RemoteCacheStats{}),
 		RemoteDiagnostics: dataSignal(model.RemoteDiagnostics{}),
 
-		ActiveDialog: dataSignal(ActiveDialogState{}), Banner: dataSignal[*BannerState](nil),
-		Toasts: dataSignal[[]ToastNotification](nil), post: post,
+		ActiveDialog: dataSignal(ActiveDialogState{}), Banner: dataSignal[*BannerState](nil), Toasts: dataSignal[[]ToastNotification](nil),
 	}
+	s.post.Store(post)
 	ui.Watch(func() string { return stringValue(s.Playback.Get().SongID) }, s.handlePlaybackSongChange)
 	ui.Watch(func() uint64 { return s.Playback.Get().PositionMS }, func(positionMS, _ uint64) {
 		s.PlaybackPositionMS.Set(positionMS)
@@ -389,59 +379,53 @@ func (s *AppStore) SetPoster(post MainThreadPoster) {
 	if post == nil {
 		panic("uistate: SetPoster requires a UI-thread poster")
 	}
-	s.postMu.Lock()
-	s.post = post
-	s.postMu.Unlock()
+	s.post.Store(post)
 }
 
-func (s *AppStore) dispatch(fn func()) {
-	s.postMu.RLock()
-	post := s.post
-	s.postMu.RUnlock()
-	post(fn)
+func (s *AppStore) dispatch(fn func()) { s.post.Load().(MainThreadPoster)(fn) }
+
+func (s *AppStore) services() contracts.RuntimeServices {
+	if s.Services == nil {
+		return contracts.RuntimeServices{}
+	}
+	return *s.Services
 }
 
 func (s *AppStore) HydrateStartup() {
-	if s.Services == nil {
-		return
-	}
-	if library := s.Services.Library; library != nil {
+	services := s.services()
+	if library := services.Library; library != nil {
 		ctx := context.Background()
 		registry, registryErr := library.RegistrySnapshot(ctx)
 		songs, songsErr := library.ListSongs(ctx)
 		playlists, playlistsErr := library.ListPlaylists(ctx)
 		rotation, rotationErr := library.RotationState(ctx)
-		if registryErr == nil {
-			s.RemoteLibraries.Set(remoteLibraries(registry.Libraries))
+		setIfOK(s.RemoteLibraries, remoteLibraries(registry.Libraries), registryErr)
+		setIfOK(s.Songs, songs, songsErr)
+		setIfOK(s.Playlists, playlists, playlistsErr)
+		setIfOK(s.Rotation, rotation, rotationErr)
+		errs := []error{registryErr, songsErr, playlistsErr, rotationErr}
+		hydrateErr := error(nil)
+		if index := slices.IndexFunc(errs, func(err error) bool { return err != nil }); index >= 0 {
+			hydrateErr = errs[index]
 		}
-		if songsErr == nil {
-			s.Songs.Set(songs)
-		}
-		if playlistsErr == nil {
-			s.Playlists.Set(playlists)
-		}
-		if rotationErr == nil {
-			s.Rotation.Set(rotation)
-		}
-		hydrateErr := firstError(registryErr, songsErr, playlistsErr, rotationErr)
 		if hydrateErr != nil {
 			s.LibraryStatus.Set(LibraryStatus{Error: commandError(hydrateErr)})
 		} else {
 			s.LibraryStatus.Set(LibraryStatus{Ready: true, Registry: registry})
 		}
 	}
-	if host := s.Services.SourceHost; host != nil {
+	if host := services.SourceHost; host != nil {
 		ctx := context.Background()
 		if sources, err := host.ListSources(ctx); err == nil {
 			s.StreamingSources.Set(sources)
-			s.StreamingSessions.Set(streamingSessions(ctx, host, sources))
+			sessions, _ := streamingSessions(host, ctx, sources)
+			s.StreamingSessions.Set(sessions)
 		}
 	}
 }
 
 func (s *AppStore) SetSidebarWidth(width float32) {
-	width = max(SidebarMinWidth, min(SidebarMaxWidth, width))
-	s.dispatch(func() { s.SidebarWidth.Set(width) })
+	s.dispatch(func() { s.SidebarWidth.Set(max(SidebarMinWidth, min(SidebarMaxWidth, width))) })
 }
 
 func (s *AppStore) ShowDialog(dialog ActiveDialogState) {
@@ -464,10 +448,7 @@ func (s *AppStore) Notify(kind ToastKind, title, message string) string {
 	}
 	s.updateToasts(func(items []ToastNotification) []ToastNotification {
 		items = append(items, entry)
-		if len(items) > 5 {
-			items = items[len(items)-5:]
-		}
-		return items
+		return items[max(0, len(items)-5):]
 	})
 	return id
 }
@@ -519,12 +500,6 @@ func (s *AppStore) Run(action string, fn func(context.Context) error) {
 	}()
 }
 
-func (s *AppStore) runWhen(ready bool, action string, fn func(context.Context) error) {
-	if ready {
-		s.Run(action, fn)
-	}
-}
-
 func fetchValue[T any](s *AppStore, action string, fn func(context.Context) (T, error), apply func(T)) {
 	s.Run(action, func(ctx context.Context) error {
 		value, err := fn(ctx)
@@ -538,18 +513,57 @@ func fetchValue[T any](s *AppStore, action string, fn func(context.Context) (T, 
 	})
 }
 
-func fetchWhen[T any](s *AppStore, ready bool, action string, fn func(context.Context) (T, error), apply func(T)) {
-	if ready {
-		fetchValue(s, action, fn, apply)
+func runService[S any](s *AppStore, service S, action string, call func(S, context.Context) error) {
+	fetchService(s, service, action, func(service S, ctx context.Context) (struct{}, error) {
+		return struct{}{}, call(service, ctx)
+	}, nil)
+}
+
+func fetchService[S any, T any](s *AppStore, service S, action string, call func(S, context.Context) (T, error), apply func(T)) {
+	if any(service) == nil {
+		return
 	}
+	fetchValue(s, action, func(ctx context.Context) (T, error) { return call(service, ctx) }, apply)
+}
+
+func fetchServicePair[S any, T any, U any](s *AppStore, service S, action string, load func(S, context.Context) (T, error), extra func(S, context.Context, T) (U, error), apply func(T, U, error)) {
+	var extraValue U
+	var extraErr error
+	fetchService(s, service, action, func(service S, ctx context.Context) (T, error) {
+		value, err := load(service, ctx)
+		if err == nil && extra != nil {
+			extraValue, extraErr = extra(service, ctx, value)
+		}
+		return value, err
+	}, func(value T) { apply(value, extraValue, extraErr) })
+}
+
+func extra0[S any, T any, U any](method func(S, context.Context) (U, error)) func(S, context.Context, T) (U, error) {
+	return func(service S, ctx context.Context, _ T) (U, error) { return method(service, ctx) }
+}
+
+func bind1[S any, A any, R any](method func(S, context.Context, A) (R, error), arg A) func(S, context.Context) (R, error) {
+	return func(service S, ctx context.Context) (R, error) { return method(service, ctx, arg) }
+}
+
+func bind2[S any, A any, B any, R any](method func(S, context.Context, A, B) (R, error), a A, b B) func(S, context.Context) (R, error) {
+	return func(service S, ctx context.Context) (R, error) { return method(service, ctx, a, b) }
+}
+
+func bindErr1[S any, A any](method func(S, context.Context, A) error, arg A) func(S, context.Context) error {
+	return func(service S, ctx context.Context) error { return method(service, ctx, arg) }
+}
+
+func bindErrValue1[S any, A any](method func(S, context.Context, A) error, arg A) func(S, context.Context) (A, error) {
+	return func(service S, ctx context.Context) (A, error) { return arg, method(service, ctx, arg) }
 }
 
 func (s *AppStore) RunValue(action string, fn func(context.Context) (any, error), apply func(any)) {
 	fetchValue(s, action, fn, apply)
 }
 
-func (s *AppStore) playbackAction(action string, call func(context.Context) (model.PlaybackSnapshot, error), after func()) {
-	fetchWhen(s, s.Services != nil && s.Services.Audio != nil, action, call, func(snapshot model.PlaybackSnapshot) {
+func (s *AppStore) playbackAction(action string, call func(contracts.AudioService, context.Context) (model.PlaybackSnapshot, error), after func()) {
+	fetchService(s, s.services().Audio, action, call, func(snapshot model.PlaybackSnapshot) {
 		s.setPlaybackState(snapshot)
 		if after != nil {
 			after()
@@ -557,37 +571,27 @@ func (s *AppStore) playbackAction(action string, call func(context.Context) (mod
 	})
 }
 
-func (s *AppStore) queueAction(action string, call func(context.Context) ([]model.QueueItem, error)) {
-	fetchWhen(s, s.Services != nil && s.Services.Audio != nil, action, call, func(items []model.QueueItem) { setSlice(s.Queue, items) })
+func (s *AppStore) queueAction(action string, call func(contracts.AudioService, context.Context) ([]model.QueueItem, error)) {
+	fetchService(s, s.services().Audio, action, call, func(items []model.QueueItem) { setSlice(s.Queue, items) })
 }
 
-type eventBinding struct {
-	topics []string
-	handle func(any)
-}
-
-func bindEvent[T any](store *AppStore, handler func(T), topics ...events.Topic[T]) eventBinding {
-	names := make([]string, len(topics))
-	for i, topic := range topics {
-		names[i] = topic.Name()
-	}
-	return eventBinding{names, func(v any) { store.dispatch(func() { handler(v.(T)) }) }}
-}
-
-func bindRawEvent[T any](topic events.Topic[T], handler func(T)) eventBinding {
-	return eventBinding{[]string{topic.Name()}, func(v any) { handler(v.(T)) }}
-}
-
-func (binding eventBinding) subscribe(bus *events.Bus) []func() {
-	unsubscribe := make([]func(), 0, len(binding.topics))
-	for _, name := range binding.topics {
-		unsubscribe = append(unsubscribe, events.Subscribe(bus, events.NewTopic[any](name), binding.handle))
+func subscribeEvent[T any](bus *events.Bus, post func(func()), handler func(T), topics ...events.Topic[T]) []func() {
+	unsubscribe := make([]func(), 0, len(topics))
+	for _, topic := range topics {
+		unsubscribe = append(unsubscribe, events.Subscribe(bus, topic, func(ev T) {
+			post(func() { handler(ev) })
+		}))
 	}
 	return unsubscribe
 }
 
-func signalSetter[T any](signal *ui.Signal[T]) func(T)  { return func(v T) { signal.Set(v) } }
 func setSlice[T any](signal *ui.Signal[[]T], items []T) { signal.Set(slices.Clone(items)) }
+
+func setIfOK[T any](signal *ui.Signal[T], value T, err error) {
+	if err == nil {
+		signal.Set(value)
+	}
+}
 
 func setMapValue[K comparable, V any](signal *ui.Signal[map[K]V], key K, value V) {
 	items := maps.Clone(signal.Peek())
@@ -595,27 +599,17 @@ func setMapValue[K comparable, V any](signal *ui.Signal[map[K]V], key K, value V
 	signal.Set(items)
 }
 
-func firstError(errs ...error) error {
-	for _, err := range errs {
-		if err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
 func (s *AppStore) RefreshLibrary() {
-	if s.Services == nil || s.Services.Library == nil {
+	library := s.services().Library
+	if library == nil {
 		return
 	}
 	s.dispatch(func() {
 		status := s.LibraryStatus.Peek()
-		status.Loading = true
-		status.Error = nil
+		status.Loading, status.Error = true, nil
 		s.LibraryStatus.Set(status)
 	})
 	s.Run("Refresh library", func(ctx context.Context) error {
-		library := s.Services.Library
 		registry, err := library.RegistrySnapshot(ctx)
 		var songs []model.Song
 		if err == nil {
@@ -645,22 +639,21 @@ func (s *AppStore) RefreshLibrary() {
 		commandErr := commandError(err)
 		s.dispatch(func() {
 			status := s.LibraryStatus.Peek()
-			status.Loading = false
-			status.Error = commandErr
+			status.Loading, status.Error = false, commandErr
 			s.LibraryStatus.Set(status)
 		})
 		return err
 	})
 }
 
-func streamingSessions(ctx context.Context, host contracts.SourceHostService, sources []model.StreamingSource) map[string]model.StreamingSession {
+func streamingSessions(host contracts.SourceHostService, ctx context.Context, sources []model.StreamingSource) (map[string]model.StreamingSession, error) {
 	sessions := make(map[string]model.StreamingSession, len(sources))
 	for _, source := range sources {
 		if session, err := host.Session(ctx, source.SourceID); err == nil {
 			sessions[source.SourceID] = session
 		}
 	}
-	return sessions
+	return sessions, nil
 }
 
 func remoteLibraries(libraries []model.RegisteredLibrary) []model.RegisteredLibrary {
@@ -674,143 +667,93 @@ func remoteLibraries(libraries []model.RegisteredLibrary) []model.RegisteredLibr
 }
 
 func (s *AppStore) RefreshPlayback() {
-	var peaks model.PeakLevels
-	var peaksErr error
-	fetchWhen(s, s.Services != nil && s.Services.Audio != nil, "Refresh playback", func(ctx context.Context) (model.PlaybackSnapshot, error) {
-		snapshot, err := s.Services.Audio.Snapshot(ctx)
-		if err == nil {
-			peaks, peaksErr = s.Services.Audio.PeakLevels(ctx)
-		}
-		return snapshot, err
-	}, func(snapshot model.PlaybackSnapshot) {
-		s.setPlaybackState(snapshot)
-		if peaksErr == nil {
-			s.Peaks.Set(peaks)
-		}
-	})
+	fetchServicePair(s, s.services().Audio, "Refresh playback", contracts.AudioService.Snapshot, extra0[contracts.AudioService, model.PlaybackSnapshot](contracts.AudioService.PeakLevels),
+		func(snapshot model.PlaybackSnapshot, peaks model.PeakLevels, peaksErr error) {
+			s.setPlaybackState(snapshot)
+			if peaksErr == nil {
+				s.Peaks.Set(peaks)
+			}
+		})
 }
 
 func (s *AppStore) RefreshStreaming() {
-	var sessions map[string]model.StreamingSession
-	fetchWhen(s, s.Services != nil && s.Services.SourceHost != nil, "Refresh streaming sources", func(ctx context.Context) ([]model.StreamingSource, error) {
-		sources, err := s.Services.SourceHost.ListSources(ctx)
-		if err == nil {
-			sessions = streamingSessions(ctx, s.Services.SourceHost, sources)
-		}
-		return sources, err
-	}, func(sources []model.StreamingSource) {
-		setSlice(s.StreamingSources, sources)
-		s.StreamingSessions.Set(sessions)
-	})
+	fetchServicePair(s, s.services().SourceHost, "Refresh streaming sources", contracts.SourceHostService.ListSources, streamingSessions,
+		func(sources []model.StreamingSource, sessions map[string]model.StreamingSession, _ error) {
+			setSlice(s.StreamingSources, sources)
+			s.StreamingSessions.Set(sessions)
+		})
 }
 
 func (s *AppStore) BeginStreamingSignIn(sourceID string) {
-	fetchWhen(s, s.Services != nil && s.Services.SourceHost != nil, "Begin sign-in", func(ctx context.Context) (model.SignInChallenge, error) {
-		return s.Services.SourceHost.BeginSignIn(ctx, sourceID)
-	}, func(challenge model.SignInChallenge) { s.ActiveSignInChallenge.Set(ptr(challenge)) })
+	fetchService(s, s.services().SourceHost, "Begin sign-in", bind1(contracts.SourceHostService.BeginSignIn, sourceID), func(challenge model.SignInChallenge) { s.ActiveSignInChallenge.Set(ptr(challenge)) })
 }
 
 func (s *AppStore) RefreshRemote() {
-	var stats model.RemoteCacheStats
-	var statsErr error
-	fetchWhen(s, s.Services != nil && s.Services.Remote != nil, "Refresh remote sync", func(ctx context.Context) (model.RemoteDiagnostics, error) {
-		diagnostics, err := s.Services.Remote.Diagnostics(ctx)
-		if err == nil {
-			stats, statsErr = s.Services.Remote.CacheStats(ctx)
-		}
-		return diagnostics, err
-	}, func(diagnostics model.RemoteDiagnostics) {
-		s.RemoteDiagnostics.Set(diagnostics)
-		if diagnostics.Conflict != nil {
-			s.upsertRemoteConflict(*diagnostics.Conflict)
-		}
-		if statsErr == nil {
-			s.RemoteCacheStats.Set(stats)
-		}
-	})
+	fetchServicePair(s, s.services().Remote, "Refresh remote sync", contracts.RemoteService.Diagnostics, extra0[contracts.RemoteService, model.RemoteDiagnostics](contracts.RemoteService.CacheStats),
+		func(diagnostics model.RemoteDiagnostics, stats model.RemoteCacheStats, statsErr error) {
+			s.applyRemoteDiagnostics(diagnostics)
+			if statsErr == nil {
+				s.RemoteCacheStats.Set(stats)
+			}
+		})
 }
 
 func (s *AppStore) RefreshMonitors() {
-	var state model.AirPlayState
-	var stateErr error
-	fetchWhen(s, s.Services != nil && s.Services.AirPlay != nil, "Refresh monitors", func(ctx context.Context) ([]model.MonitorInfo, error) {
-		monitors, err := s.Services.AirPlay.ListMonitors(ctx)
-		if err == nil {
-			state, stateErr = s.Services.AirPlay.OutputState(ctx)
-		}
-		return monitors, err
-	}, func(monitors []model.MonitorInfo) {
-		setSlice(s.Monitors, monitors)
-		if stateErr == nil {
-			s.AirPlayState.Set(state)
-		}
-	})
+	fetchServicePair(s, s.services().AirPlay, "Refresh monitors", contracts.AirPlayService.ListMonitors, extra0[contracts.AirPlayService, []model.MonitorInfo](contracts.AirPlayService.OutputState),
+		func(monitors []model.MonitorInfo, state model.AirPlayState, stateErr error) {
+			setSlice(s.Monitors, monitors)
+			if stateErr == nil {
+				s.AirPlayState.Set(state)
+			}
+		})
 }
 
 func (s *AppStore) PlaySong(songID string) {
-	s.playbackAction("Play song", func(ctx context.Context) (model.PlaybackSnapshot, error) {
-		return s.Services.Audio.Load(ctx, songID, 0, true)
+	s.playbackAction("Play song", func(audio contracts.AudioService, ctx context.Context) (model.PlaybackSnapshot, error) {
+		return audio.Load(ctx, songID, 0, true)
 	}, func() { s.setCurrentSong(songID) })
 }
 
 func (s *AppStore) TogglePlayback() {
-	playing := s.Playback.Peek().IsPlaying
-	s.playbackAction("Toggle playback", func(ctx context.Context) (model.PlaybackSnapshot, error) {
-		if playing {
-			return s.Services.Audio.Pause(ctx)
-		}
-		return s.Services.Audio.Play(ctx)
-	}, nil)
+	method := contracts.AudioService.Play
+	if s.Playback.Peek().IsPlaying {
+		method = contracts.AudioService.Pause
+	}
+	s.playbackAction("Toggle playback", method, nil)
 }
 
 func (s *AppStore) Seek(positionMS uint64) {
-	s.playbackAction("Seek", func(ctx context.Context) (model.PlaybackSnapshot, error) {
-		return s.Services.Audio.Seek(ctx, positionMS)
-	}, nil)
+	s.playbackAction("Seek", bind1(contracts.AudioService.Seek, positionMS), nil)
 }
 
 func (s *AppStore) SetVolume(volume float32) {
-	s.playbackAction("Set volume", func(ctx context.Context) (model.PlaybackSnapshot, error) {
-		return s.Services.Audio.SetVolume(ctx, volume)
-	}, nil)
+	s.playbackAction("Set volume", bind1(contracts.AudioService.SetVolume, volume), nil)
 }
 
 func (s *AppStore) EnqueueSongs(songIDs []string, singer string) {
-	s.queueAction("Enqueue songs", func(ctx context.Context) ([]model.QueueItem, error) {
-		return s.Services.Audio.Enqueue(ctx, songIDs, singer)
-	})
+	s.queueAction("Enqueue songs", bind2(contracts.AudioService.Enqueue, songIDs, singer))
 }
 
 func (s *AppStore) PlayNextSongs(songIDs []string, singer string) {
-	s.queueAction("Play songs next", func(ctx context.Context) ([]model.QueueItem, error) {
-		return s.Services.Audio.PlayNext(ctx, songIDs, singer)
-	})
+	s.queueAction("Play songs next", bind2(contracts.AudioService.PlayNext, songIDs, singer))
 }
 
 func (s *AppStore) SetQueueOrder(entryIDs []string) {
-	s.runWhen(s.Services != nil && s.Services.Audio != nil, "Reorder queue", func(ctx context.Context) error {
-		if err := s.Services.Audio.SetQueueOrder(ctx, entryIDs); err != nil {
-			return err
+	fetchService(s, s.services().Audio, "Reorder queue", bindErrValue1(contracts.AudioService.SetQueueOrder, entryIDs), func(entryIDs []string) {
+		rank := make(map[string]int, len(entryIDs))
+		for index, id := range entryIDs {
+			rank[id] = index
 		}
-		s.dispatch(func() {
-			rank := make(map[string]int, len(entryIDs))
-			for index, id := range entryIDs {
-				rank[id] = index
-			}
-			items := slices.Clone(s.Queue.Peek())
-			if len(items) != len(entryIDs) {
-				return
-			}
-			if slices.ContainsFunc(items, func(item model.QueueItem) bool {
-				_, ok := rank[item.ID]
-				return !ok
-			}) {
-				return
-			}
-			sort.SliceStable(items, func(i, j int) bool { return rank[items[i].ID] < rank[items[j].ID] })
-			s.Queue.Set(items)
+		items := slices.Clone(s.Queue.Peek())
+		invalid := len(items) != len(entryIDs) || slices.ContainsFunc(items, func(item model.QueueItem) bool {
+			_, ok := rank[item.ID]
+			return !ok
 		})
-		return nil
+		if invalid {
+			return
+		}
+		sort.SliceStable(items, func(i, j int) bool { return rank[items[i].ID] < rank[items[j].ID] })
+		s.Queue.Set(items)
 	})
 }
 
@@ -822,16 +765,20 @@ type audioNextTrack interface {
 	Next(context.Context) error
 }
 
-func (s *AppStore) CanChangeTrack(previous bool) bool {
-	if s.Services == nil || s.Services.Audio == nil {
-		return false
-	}
+func trackChanger(audio contracts.AudioService, previous bool) func(context.Context) error {
 	if previous {
-		_, ok := s.Services.Audio.(audioPreviousTrack)
-		return ok
+		if service, ok := audio.(audioPreviousTrack); ok {
+			return service.Prev
+		}
+	} else if service, ok := audio.(audioNextTrack); ok {
+		return service.Next
 	}
-	_, ok := s.Services.Audio.(audioNextTrack)
-	return ok
+	return nil
+}
+
+func (s *AppStore) CanChangeTrack(previous bool) bool {
+	audio := s.services().Audio
+	return any(audio) != nil && trackChanger(audio, previous) != nil
 }
 
 func (s *AppStore) ChangeTrack(previous bool) {
@@ -839,16 +786,8 @@ func (s *AppStore) ChangeTrack(previous bool) {
 	if previous {
 		action = "Previous track"
 	}
-	fetchWhen(s, s.Services != nil && s.Services.Audio != nil, action, func(ctx context.Context) (model.PlaybackSnapshot, error) {
-		audio := s.Services.Audio
-		var change func(context.Context) error
-		if previous {
-			if service, ok := audio.(audioPreviousTrack); ok {
-				change = service.Prev
-			}
-		} else if service, ok := audio.(audioNextTrack); ok {
-			change = service.Next
-		}
+	fetchService(s, s.services().Audio, action, func(audio contracts.AudioService, ctx context.Context) (model.PlaybackSnapshot, error) {
+		change := trackChanger(audio, previous)
 		if change == nil {
 			return model.PlaybackSnapshot{}, fmt.Errorf("%s is unavailable", strings.ToLower(action))
 		}
@@ -860,16 +799,15 @@ func (s *AppStore) ChangeTrack(previous bool) {
 }
 
 func (s *AppStore) PlayStreamingPreview(preview model.StreamingPreview) {
-	s.runWhen(s.Services != nil && s.Services.Audio != nil, "Play streaming preview", func(ctx context.Context) error { return s.Services.Audio.PlayStream(ctx, preview) })
+	runService(s, s.services().Audio, "Play streaming preview", bindErr1(contracts.AudioService.PlayStream, preview))
 }
 
 func (s *AppStore) DeleteRuntime() {
-	s.runWhen(s.Services != nil && s.Services.Separator != nil, "Delete separation runtime", func(ctx context.Context) error {
-		if err := s.Services.Separator.DeleteRuntime(ctx); err != nil {
+	runService(s, s.services().Separator, "Delete separation runtime", func(separator contracts.SeparatorService, ctx context.Context) error {
+		if err := separator.DeleteRuntime(ctx); err != nil {
 			return err
 		}
-		status, err := s.Services.Separator.RuntimeStatus(ctx)
-		if err == nil {
+		if status, err := separator.RuntimeStatus(ctx); err == nil {
 			s.dispatch(func() { s.RuntimeStatus.Set(status) })
 		}
 		return nil
@@ -877,48 +815,43 @@ func (s *AppStore) DeleteRuntime() {
 }
 
 func (s *AppStore) RememberPlayableMatch(sourceID, remoteTrackID, matchSourceID, matchRemoteTrackID string) {
-	s.runWhen(s.Services != nil && s.Services.Catalog != nil, "Remember playable match", func(ctx context.Context) error {
-		return s.Services.Catalog.RememberPlayableMatch(ctx, sourceID, remoteTrackID, matchSourceID, matchRemoteTrackID)
+	runService(s, s.services().Catalog, "Remember playable match", func(catalog contracts.CatalogService, ctx context.Context) error {
+		return catalog.RememberPlayableMatch(ctx, sourceID, remoteTrackID, matchSourceID, matchRemoteTrackID)
 	})
 }
 
 func (s *AppStore) PinSong(songHash string) {
-	s.runWhen(s.Services != nil && s.Services.Remote != nil, "Pin song", func(ctx context.Context) error { return s.Services.Remote.PinSong(ctx, songHash) })
+	runService(s, s.services().Remote, "Pin song", bindErr1(contracts.RemoteService.PinSong, songHash))
 }
 
 func (s *AppStore) UnpinSong(songHash string) {
-	s.runWhen(s.Services != nil && s.Services.Remote != nil, "Unpin song", func(ctx context.Context) error { return s.Services.Remote.UnpinSong(ctx, songHash) })
+	runService(s, s.services().Remote, "Unpin song", bindErr1(contracts.RemoteService.UnpinSong, songHash))
 }
 
 func (s *AppStore) SetRemoteCacheLimit(bytes uint64) {
-	s.runWhen(s.Services != nil && s.Services.Remote != nil, "Set remote cache limit", func(ctx context.Context) error {
-		if err := s.Services.Remote.SetCacheLimit(ctx, bytes); err != nil {
-			return err
-		}
-		s.dispatch(func() {
-			stats := s.RemoteCacheStats.Peek()
-			stats.LimitBytes = bytes
-			s.RemoteCacheStats.Set(stats)
-		})
-		return nil
+	fetchService(s, s.services().Remote, "Set remote cache limit", bindErrValue1(contracts.RemoteService.SetCacheLimit, bytes), func(bytes uint64) {
+		stats := s.RemoteCacheStats.Peek()
+		stats.LimitBytes = bytes
+		s.RemoteCacheStats.Set(stats)
 	})
 }
 
 func (s *AppStore) LoadLyrics(songID string) { s.startLyricsLoad(songID) }
 
-func (s *AppStore) cancelLyricsLoad() {
+func (s *AppStore) replaceLyricsCancel(cancel context.CancelFunc) uint64 {
 	s.lyricsMu.Lock()
+	defer s.lyricsMu.Unlock()
 	s.lyricsSequence++
 	if s.lyricsCancel != nil {
 		s.lyricsCancel()
-		s.lyricsCancel = nil
 	}
-	s.lyricsMu.Unlock()
+	s.lyricsCancel = cancel
+	return s.lyricsSequence
 }
 
 func (s *AppStore) startLyricsLoad(songID string) {
 	if songID == "" || s.Services == nil || s.Services.Lyrics == nil {
-		s.cancelLyricsLoad()
+		s.replaceLyricsCancel(nil)
 		if s.Lyrics.Peek() != nil || s.LyricsLoading.Peek() {
 			s.dispatch(func() {
 				s.Lyrics.Set(nil)
@@ -928,15 +861,8 @@ func (s *AppStore) startLyricsLoad(songID string) {
 		return
 	}
 	service := s.Services.Lyrics
-	s.lyricsMu.Lock()
-	s.lyricsSequence++
-	sequence := s.lyricsSequence
-	if s.lyricsCancel != nil {
-		s.lyricsCancel()
-	}
 	ctx, cancel := context.WithCancel(context.Background())
-	s.lyricsCancel = cancel
-	s.lyricsMu.Unlock()
+	sequence := s.replaceLyricsCancel(cancel)
 	s.dispatch(func() { s.LyricsLoading.Set(true) })
 	go func() {
 		document, err := service.Lyrics(ctx, songID, nil)
@@ -960,27 +886,19 @@ func (s *AppStore) startLyricsLoad(songID string) {
 }
 
 func (s *AppStore) handlePlaybackSongChange(songID, previousSongID string) {
-	if songID == "" {
-		if previousSongID == "" {
-			return
-		}
-		s.cancelLyricsLoad()
-		s.dispatch(func() {
-			s.Lyrics.Set(nil)
-			s.LyricsLoading.Set(false)
-		})
-		return
+	if songID != "" || previousSongID != "" {
+		s.startLyricsLoad(songID)
 	}
-	s.startLyricsLoad(songID)
 }
 
 func (s *AppStore) handlePlaybackMediaKey(key, previousKey playbackMediaKey) {
 	s.cdgMu.Lock()
 	s.cdgCurrentKey = key
 	media := cdgMediaKey{songID: key.songID, generation: key.generation}
-	unsupported := s.cdgUnsupported[media]
+	ready, known := s.cdgStatus[media]
+	unsupported := known && !ready
 	s.cdgMu.Unlock()
-	if key.songID == "" || key.state == model.PlaybackIdle || s.Services == nil || s.Services.CDG == nil || unsupported || s.songKnownWithoutCDG(key.songID) {
+	if key.songID == "" || key.state == model.PlaybackIdle || any(s.services().CDG) == nil || unsupported || s.songKnownWithoutCDG(key.songID) {
 		if previousKey != (playbackMediaKey{}) || s.CdgFrame.Peek() != nil {
 			s.clearCdgFrame()
 		}
@@ -1012,7 +930,7 @@ func (s *AppStore) clearCdgFrame() {
 }
 
 func (s *AppStore) requestCdgPump(key playbackMediaKey) {
-	if s.Services == nil || s.Services.CDG == nil {
+	if any(s.services().CDG) == nil {
 		return
 	}
 	service := s.Services.CDG
@@ -1028,20 +946,15 @@ func (s *AppStore) requestCdgPump(key playbackMediaKey) {
 }
 
 func (s *AppStore) markCdgMediaLocked(key cdgMediaKey, ready bool) {
-	target, other := &s.cdgUnsupported, &s.cdgReady
-	if ready {
-		target, other = other, target
+	if s.cdgStatus == nil {
+		s.cdgStatus = make(map[cdgMediaKey]bool)
 	}
-	if *target == nil {
-		*target = make(map[cdgMediaKey]bool)
-	}
-	(*target)[key] = true
-	delete(*other, key)
+	s.cdgStatus[key] = ready
 }
 
 func (s *AppStore) probeCdgStatus(service contracts.CdgService, key cdgMediaKey) bool {
 	s.cdgMu.Lock()
-	ready := s.cdgReady[key]
+	ready := s.cdgStatus[key]
 	s.cdgMu.Unlock()
 	if ready {
 		return true
@@ -1118,16 +1031,17 @@ func (s *AppStore) setPlaybackState(snapshot model.PlaybackSnapshot) {
 }
 
 func (s *AppStore) setCurrentSong(songID string) {
-	for _, song := range s.Songs.Peek() {
-		if song.Hash == songID {
-			s.CurrentSong.Set(ptr(song))
-			return
-		}
+	songs := s.Songs.Peek()
+	if index := slices.IndexFunc(songs, func(song model.Song) bool { return song.Hash == songID }); index >= 0 {
+		s.CurrentSong.Set(ptr(songs[index]))
 	}
 }
 
-func (s *AppStore) mergeSeparationStatus(status model.SeparationStatus) {
-	setMapValue(s.SeparationProgress, status.SongID, status)
+func (s *AppStore) applyRemoteDiagnostics(diagnostics model.RemoteDiagnostics) {
+	s.RemoteDiagnostics.Set(diagnostics)
+	if diagnostics.Conflict != nil {
+		s.upsertRemoteConflict(*diagnostics.Conflict)
+	}
 }
 
 func (s *AppStore) upsertRemoteConflict(conflict model.RemoteConflict) {
@@ -1139,10 +1053,6 @@ func (s *AppStore) upsertRemoteConflict(conflict model.RemoteConflict) {
 		items = append(items, conflict)
 	}
 	s.RemoteConflicts.Set(items)
-}
-
-func (s *AppStore) mergeRemoteUpload(status model.RemoteSyncStatus) {
-	setMapValue(s.RemoteSyncStatus, status.SongID, status)
 }
 
 func sameOptionalValue[T comparable](a, b *T) bool {
@@ -1161,7 +1071,8 @@ func playbackMediaKeyFor(snapshot model.PlaybackSnapshot, positionMS uint64) pla
 }
 
 func (s *AppStore) SubscribeEvents(ctx context.Context) {
-	if s.Services == nil || s.Services.Events == nil {
+	bus := s.services().Events
+	if bus == nil {
 		return
 	}
 	s.subMu.Lock()
@@ -1169,93 +1080,80 @@ func (s *AppStore) SubscribeEvents(ctx context.Context) {
 		s.subMu.Unlock()
 		return
 	}
-	bus := s.Services.Events
-	bindings := []eventBinding{
-		bindEvent(s, func(ev model.PlaybackPositionEvent) {
-			if !samePlaybackStructure(s.Playback.Peek(), ev.Snapshot) {
-				s.setPlaybackState(ev.Snapshot)
-			}
-			s.PlaybackPositionMS.Set(ev.MS)
-			s.handlePlaybackMediaKey(playbackMediaKeyFor(ev.Snapshot, ev.MS), playbackMediaKey{})
-		}, events.PlaybackPosition),
-		bindEvent(s, s.setPlaybackState, events.PlaybackStateChanged),
-		bindEvent(s, signalSetter(s.Peaks), events.PlaybackPeaks),
-		bindRawEvent(events.PlaybackError, func(ev model.PlaybackErrorEvent) {
-			if ev.Error != nil {
-				s.ReportError("Playback error", ev.Error)
-			}
-		}),
-		bindEvent(s, func(ev model.TrackTransitionedEvent) { s.setCurrentSong(ev.ToSongID) }, events.TrackTransitioned),
-		bindEvent(s, func(ev events.QueueUpdatedEvent) {
-			setSlice(s.Queue, ev.Queue)
-			setSlice(s.QueueHistory, ev.History)
-		}, events.QueueUpdated),
-		bindRawEvent(events.LibraryUpdated, func(events.LibraryUpdatedEvent) { s.RefreshLibrary() }),
-		bindEvent(s, func(ev events.LyricsUpdatedEvent) {
-			currentSongID := stringValue(s.Playback.Peek().SongID)
-			if ev.SongID != "" && currentSongID != "" && ev.SongID != currentSongID {
-				return
-			}
-			s.Lyrics.Set(ev.Lyrics)
-			if ev.Lyrics != nil {
-				s.LyricsOffsetMs.Set(ev.Lyrics.OffsetMS)
-			}
-		}, events.LyricsUpdated),
-		bindEvent(s, func(progress model.SeparationProgress) {
-			status := s.SeparationProgress.Peek()[progress.SongID]
-			status.SongID = progress.SongID
-			status.State = model.SeparationRunning
-			status.Percent = progress.Percent
-			s.mergeSeparationStatus(status)
-		}, events.SeparationProgress),
-		bindEvent(s, s.mergeSeparationStatus, events.SeparationComplete, events.SeparationError, events.SeparationCancelled),
-		bindEvent(s, signalSetter(s.BatchSeparation), events.BatchSeparationProgress, events.BatchSeparationComplete, events.BatchSeparationCancelled),
-		bindEvent(s, signalSetter(s.ModelBootstrap), events.ModelBootstrapProgress, events.ModelBootstrapReady, events.ModelBootstrapError),
-		bindEvent(s, signalSetter(s.RuntimeStatus), events.RuntimeBootstrapProgress, events.RuntimeBootstrapReady, events.RuntimeBootstrapError),
-		bindEvent(s, func(session model.StreamingSession) {
-			setMapValue(s.StreamingSessions, session.SourceID, session)
-			if session.SignedIn || session.Expired {
-				if challenge := s.ActiveSignInChallenge.Peek(); challenge != nil && challenge.SourceID == session.SourceID {
-					s.ActiveSignInChallenge.Set(nil)
-				}
-			}
-		}, events.StreamingSignIn),
-		bindEvent(s, func(ev model.StreamingImportEvent) {
-			state := StreamingImportState{Active: true}
-			if current := s.StreamingImport.Peek(); current != nil {
-				state = *current
-				state.Active = true
-			}
-			state.SourceID, state.JobID, state.Completed, state.Total = ev.SourceID, ev.JobID, ev.Completed, ev.Total
-			state.LastTrack = ptr(ev)
-			s.StreamingImport.Set(&state)
-		}, events.StreamingImportProgress),
-		bindEvent(s, func(result model.StreamingImportProgress) {
-			state := StreamingImportState{}
-			if current := s.StreamingImport.Peek(); current != nil {
-				state = *current
-			}
-			state.Active = result.Status == model.StreamingImportAwaitingDecision
-			state.SourceID = result.SourceID
-			state.Result = ptr(result)
-			s.StreamingImport.Set(&state)
-		}, events.StreamingImportComplete),
-		bindEvent(s, func(ev events.SourceRegistryLinkEvent) { s.PendingRegistryURL.Set(ev.DeepLinkURL) }, events.SourceRegistryLink),
-		bindEvent(s, s.mergeRemoteUpload, events.RemoteUploadProgress, events.RemoteUploadComplete, events.RemoteUploadError),
-		bindEvent(s, func(diagnostics model.RemoteDiagnostics) {
-			s.RemoteDiagnostics.Set(diagnostics)
-			if diagnostics.Conflict != nil {
-				s.upsertRemoteConflict(*diagnostics.Conflict)
-			}
-		}, events.RemoteSyncStatusChanged),
-		bindEvent(s, s.upsertRemoteConflict, events.RemoteConflict),
-		bindEvent(s, func(update events.UpdateAvailableEvent) { s.UpdateAvailable.Set(ptr(update)) }, events.UpdateAvailable),
-		bindEvent(s, signalSetter(s.AirPlayState), events.AirPlayOutputState),
-	}
 	var unsubscribe []func()
-	for _, binding := range bindings {
-		unsubscribe = append(unsubscribe, binding.subscribe(bus)...)
-	}
+	add := func(off []func()) { unsubscribe = append(unsubscribe, off...) }
+	add(subscribeEvent(bus, s.dispatch, func(ev model.PlaybackPositionEvent) {
+		if !samePlaybackStructure(s.Playback.Peek(), ev.Snapshot) {
+			s.setPlaybackState(ev.Snapshot)
+		}
+		s.PlaybackPositionMS.Set(ev.MS)
+		s.handlePlaybackMediaKey(playbackMediaKeyFor(ev.Snapshot, ev.MS), playbackMediaKey{})
+	}, events.PlaybackPosition))
+	add(subscribeEvent(bus, s.dispatch, s.setPlaybackState, events.PlaybackStateChanged))
+	add(subscribeEvent(bus, s.dispatch, s.Peaks.Set, events.PlaybackPeaks))
+	add([]func(){events.Subscribe(bus, events.PlaybackError, func(ev model.PlaybackErrorEvent) {
+		if ev.Error != nil {
+			s.ReportError("Playback error", ev.Error)
+		}
+	})})
+	add(subscribeEvent(bus, s.dispatch, func(ev model.TrackTransitionedEvent) { s.setCurrentSong(ev.ToSongID) }, events.TrackTransitioned))
+	add(subscribeEvent(bus, s.dispatch, func(ev events.QueueUpdatedEvent) {
+		setSlice(s.Queue, ev.Queue)
+		setSlice(s.QueueHistory, ev.History)
+	}, events.QueueUpdated))
+	add([]func(){events.Subscribe(bus, events.LibraryUpdated, func(events.LibraryUpdatedEvent) { s.RefreshLibrary() })})
+	add(subscribeEvent(bus, s.dispatch, func(ev events.LyricsUpdatedEvent) {
+		currentSongID := stringValue(s.Playback.Peek().SongID)
+		if ev.SongID != "" && currentSongID != "" && ev.SongID != currentSongID {
+			return
+		}
+		s.Lyrics.Set(ev.Lyrics)
+		if ev.Lyrics != nil {
+			s.LyricsOffsetMs.Set(ev.Lyrics.OffsetMS)
+		}
+	}, events.LyricsUpdated))
+	add(subscribeEvent(bus, s.dispatch, func(progress model.SeparationProgress) {
+		status := s.SeparationProgress.Peek()[progress.SongID]
+		status.SongID, status.State, status.Percent = progress.SongID, model.SeparationRunning, progress.Percent
+		setMapValue(s.SeparationProgress, status.SongID, status)
+	}, events.SeparationProgress))
+	add(subscribeEvent(bus, s.dispatch, func(status model.SeparationStatus) { setMapValue(s.SeparationProgress, status.SongID, status) }, events.SeparationComplete, events.SeparationError, events.SeparationCancelled))
+	add(subscribeEvent(bus, s.dispatch, s.BatchSeparation.Set, events.BatchSeparationProgress, events.BatchSeparationComplete, events.BatchSeparationCancelled))
+	add(subscribeEvent(bus, s.dispatch, s.ModelBootstrap.Set, events.ModelBootstrapProgress, events.ModelBootstrapReady, events.ModelBootstrapError))
+	add(subscribeEvent(bus, s.dispatch, s.RuntimeStatus.Set, events.RuntimeBootstrapProgress, events.RuntimeBootstrapReady, events.RuntimeBootstrapError))
+	add(subscribeEvent(bus, s.dispatch, func(session model.StreamingSession) {
+		setMapValue(s.StreamingSessions, session.SourceID, session)
+		challenge := s.ActiveSignInChallenge.Peek()
+		if (session.SignedIn || session.Expired) && challenge != nil && challenge.SourceID == session.SourceID {
+			s.ActiveSignInChallenge.Set(nil)
+		}
+	}, events.StreamingSignIn))
+	add(subscribeEvent(bus, s.dispatch, func(ev model.StreamingImportEvent) {
+		state := StreamingImportState{Active: true}
+		if current := s.StreamingImport.Peek(); current != nil {
+			state = *current
+			state.Active = true
+		}
+		state.SourceID, state.JobID, state.Completed, state.Total = ev.SourceID, ev.JobID, ev.Completed, ev.Total
+		state.LastTrack = ptr(ev)
+		s.StreamingImport.Set(&state)
+	}, events.StreamingImportProgress))
+	add(subscribeEvent(bus, s.dispatch, func(result model.StreamingImportProgress) {
+		state := StreamingImportState{}
+		if current := s.StreamingImport.Peek(); current != nil {
+			state = *current
+		}
+		state.Active = result.Status == model.StreamingImportAwaitingDecision
+		state.SourceID = result.SourceID
+		state.Result = ptr(result)
+		s.StreamingImport.Set(&state)
+	}, events.StreamingImportComplete))
+	add(subscribeEvent(bus, s.dispatch, func(ev events.SourceRegistryLinkEvent) { s.PendingRegistryURL.Set(ev.DeepLinkURL) }, events.SourceRegistryLink))
+	add(subscribeEvent(bus, s.dispatch, func(status model.RemoteSyncStatus) { setMapValue(s.RemoteSyncStatus, status.SongID, status) }, events.RemoteUploadProgress, events.RemoteUploadComplete, events.RemoteUploadError))
+	add(subscribeEvent(bus, s.dispatch, s.applyRemoteDiagnostics, events.RemoteSyncStatusChanged))
+	add(subscribeEvent(bus, s.dispatch, s.upsertRemoteConflict, events.RemoteConflict))
+	add(subscribeEvent(bus, s.dispatch, func(update events.UpdateAvailableEvent) { s.UpdateAvailable.Set(ptr(update)) }, events.UpdateAvailable))
+	add(subscribeEvent(bus, s.dispatch, s.AirPlayState.Set, events.AirPlayOutputState))
 	s.unsubscribe = unsubscribe
 	s.subscribed = true
 	s.subMu.Unlock()

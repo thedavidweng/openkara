@@ -22,8 +22,13 @@ func themeFor(store *uistate.AppStore) uikit.Theme {
 	return uikit.ThemeForMode(store.DarkMode.Peek())
 }
 
-func isYouTubeSongID(songID string) bool {
-	return strings.HasPrefix(songID, "yt:")
+func isYouTubeSongID(songID string) bool { return strings.HasPrefix(songID, "yt:") }
+
+func valueOr[T any](v *T, fallback T) T {
+	if v != nil {
+		return *v
+	}
+	return fallback
 }
 
 func stringOr(v *string, fallback string) string {
@@ -35,17 +40,19 @@ func stringOr(v *string, fallback string) string {
 
 func formatMS(ms uint64) string {
 	total := ms / 1000
-	hours := total / 3600
-	minutes := (total % 3600) / 60
-	seconds := total % 60
-	if hours > 0 {
-		return fmt.Sprintf("%d:%02d:%02d", hours, minutes, seconds)
+	if hours := total / 3600; hours > 0 {
+		return fmt.Sprintf("%d:%02d:%02d", hours, (total%3600)/60, total%60)
 	}
-	return fmt.Sprintf("%d:%02d", minutes, seconds)
+	return fmt.Sprintf("%d:%02d", (total%3600)/60, total%60)
 }
 
-func clamp01(v float64) float64 {
-	return math.Max(0, math.Min(1, v))
+func clamp01(v float64) float64 { return math.Max(0, math.Min(1, v)) }
+
+func pick[T any](cond bool, yes, no T) T {
+	if cond {
+		return yes
+	}
+	return no
 }
 
 func stageIconButton[V ui.StringValue](label V, width, height, radius float32, attrs ...style.Attr) ui.Element {
@@ -68,9 +75,7 @@ func updatePlayback(store *uistate.AppStore, action string, fn func(context.Cont
 	if store == nil || store.Services == nil || store.Services.Audio == nil || fn == nil {
 		return
 	}
-	store.RunValue(action, func(ctx context.Context) (any, error) {
-		return fn(ctx)
-	}, func(value any) {
+	store.RunValue(action, func(ctx context.Context) (any, error) { return fn(ctx) }, func(value any) {
 		if snapshot, ok := value.(model.PlaybackSnapshot); ok {
 			applyPlaybackSnapshot(store, snapshot)
 		}
@@ -82,9 +87,7 @@ func saveConfig(store *uistate.AppStore, mutate func(*config.AppConfig)) {
 		return
 	}
 	manager := store.Services.Config
-	store.Run("Save settings", func(context.Context) error {
-		return manager.Update(mutate)
-	})
+	store.Run("Save settings", func(context.Context) error { return manager.Update(mutate) })
 }
 
 type stageMode int
@@ -106,15 +109,11 @@ func currentStageKey(store *uistate.AppStore) stageKey {
 	if store == nil {
 		return key
 	}
-	activeView := store.ActiveView.Get()
-	snapshot := store.Playback.Get()
-	songID := snapshotSongID(snapshot)
+	songID := snapshotSongID(store.Playback.Get())
 	key.songID = songID
-	if activeView == uistate.ViewYouTube || isYouTubeSongID(songID) {
+	if store.ActiveView.Get() == uistate.ViewYouTube || isYouTubeSongID(songID) {
 		key.mode = stageYouTube
-		return key
-	}
-	if frame := store.CdgFrame.Get(); validCdgFrame(frame) {
+	} else if frame := store.CdgFrame.Get(); validCdgFrame(frame) {
 		key.mode = stageCDG
 		key.frameVersion = frame.FrameVersion
 	}
@@ -122,14 +121,10 @@ func currentStageKey(store *uistate.AppStore) stageKey {
 }
 
 // PlaybackStage is the central performance surface. The YouTube slot is a
-// factory so the host element is created inside the stage when that mode is
-// active.
+// factory so the host element is created inside the stage when that mode is active.
 func PlaybackStage(store *uistate.AppStore, youtubeSlot func() ui.Element) ui.Element {
 	theme := themeFor(store)
-	root := ui.Box().Style(
-		style.Width(style.Fill), style.Height(style.Fill), style.Grow(1),
-		style.Background(theme.Surface), style.Position(style.Relative),
-	).Label("Playback stage")
+	root := ui.Box().Style(style.Width(style.Fill), style.Height(style.Fill), style.Grow(1), style.Background(theme.Surface), style.Position(style.Relative)).Label("Playback stage")
 	root.Children(func() {
 		ui.DynamicOn(func() stageKey { return currentStageKey(store) }, func(key stageKey) {
 			switch key.mode {
@@ -153,50 +148,39 @@ func PlaybackStage(store *uistate.AppStore, youtubeSlot func() ui.Element) ui.El
 }
 
 type stageAmbienceKey struct {
-	songID   string
-	coverLen int
-	enabled  bool
-	cdg      bool
-	playing  bool
+	songID  string
+	enabled bool
+	cdg     bool
+	playing bool
+}
+
+func fillViewport(el ui.Element) ui.Element {
+	return el.Style(style.Position(style.Absolute), style.Left(0), style.Top(0), style.Right(0), style.Bottom(0), style.Width(style.Fill), style.Height(style.Fill))
 }
 
 func lyricsStage(store *uistate.AppStore, theme uikit.Theme) {
-	root := ui.Box().Style(
-		style.Width(style.Fill), style.Height(style.Fill), style.Position(style.Relative),
-		style.Background(theme.Surface), style.Overflow(style.Clip),
-	)
+	root := ui.Box().Style(style.Width(style.Fill), style.Height(style.Fill), style.Position(style.Relative), style.Background(theme.Surface), style.Overflow(style.Clip))
 	root.Children(func() {
 		ui.DynamicOn(func() stageAmbienceKey {
 			song := store.CurrentSong.Get()
 			key := stageAmbienceKey{enabled: store.CoverArtBackdrop.Get(), playing: store.Playback.Get().SongID != nil}
 			_ = uistate.CoverArtVersion.Get()
 			if song != nil {
-				key.songID = song.Hash
-				key.coverLen = len(song.CoverArt)
-				key.cdg = song.IsMediaG()
+				key.songID, key.cdg = song.Hash, song.IsMediaG()
 			}
-			if validCdgFrame(store.CdgFrame.Get()) {
-				key.cdg = true
-			}
+			key.cdg = key.cdg || validCdgFrame(store.CdgFrame.Get())
 			return key
 		}, func(key stageAmbienceKey) {
-			song := store.CurrentSong.Peek()
-			bitmap := ambientCoverBitmap(store, song)
+			bitmap := ambientCoverBitmap(store, store.CurrentSong.Peek())
 			if !key.enabled || !key.playing || key.cdg || bitmap == nil {
 				return
 			}
+			fillViewport(ui.Image(bitmap).Fit(ui.Cover).Element).Style(style.Scale(1.25), style.Origin(0.5, 0.5))
 			scrim := style.RGBA(248, 248, 250, 0.72)
 			if theme.Name == "openkara-dark" {
 				scrim = style.RGBA(18, 18, 20, 0.62)
 			}
-			ui.Image(bitmap).Fit(ui.Cover).Style(
-				style.Position(style.Absolute), style.Left(0), style.Top(0), style.Right(0), style.Bottom(0),
-				style.Width(style.Fill), style.Height(style.Fill), style.Scale(1.25), style.Origin(0.5, 0.5),
-			)
-			ui.Box().Style(
-				style.Position(style.Absolute), style.Left(0), style.Top(0), style.Right(0), style.Bottom(0),
-				style.Background(scrim),
-			)
+			fillViewport(ui.Box()).Style(style.Background(scrim))
 		})
 		LyricsPanel(store).Style(style.Position(style.Relative), style.Width(style.Fill), style.Height(style.Fill), style.ZIndex(10))
 	})
@@ -206,39 +190,22 @@ func validCdgFrame(frame *model.CdgFrame) bool {
 	return frame != nil && frame.Width > 0 && frame.Height > 0 && len(frame.RGBA) >= frame.Width*frame.Height*4
 }
 
-func cdgBitmap(frame *model.CdgFrame) *ui.Bitmap {
-	if !validCdgFrame(frame) {
-		return nil
-	}
-	w, h := frame.Width, frame.Height
-	img := &image.RGBA{Pix: frame.RGBA[:w*h*4], Stride: w * 4, Rect: image.Rect(0, 0, w, h)}
-	return ui.NewBitmap(img)
-}
-
 // CdgView renders the latest CD+G frame with aspect-ratio preservation. CD+G
 // output is low-resolution pixel art, so the bitmap is intentionally pixelated.
 func CdgView(store *uistate.AppStore) ui.Element {
-	theme := themeFor(store)
-	root := ui.Box().Style(
-		style.Width(style.Fill), style.Height(style.Fill), style.Grow(1),
-		style.Background(style.Hex("#050505")), style.Justify(style.Center), style.Align(style.Center),
-	).Label("CD+G stage")
+	root := ui.Box().Style(style.Width(style.Fill), style.Height(style.Fill), style.Grow(1), style.Background(style.Hex("#050505")), style.Justify(style.Center), style.Align(style.Center)).Label("CD+G stage")
 	root.Children(func() {
 		ui.DynamicOn(func() uint64 {
 			if frame := store.CdgFrame.Get(); validCdgFrame(frame) {
 				return frame.FrameVersion
 			}
 			return 0
-		}, func(version uint64) {
+		}, func(uint64) {
 			frame := store.CdgFrame.Peek()
-			bitmap := cdgBitmap(frame)
-			if bitmap == nil {
-				uikit.EmptyState(theme, uikit.IconMonitor, "Waiting for CD+G", "No decoded CD+G frame is available yet.")
-				return
+			if validCdgFrame(frame) {
+				bitmap := ui.NewBitmap(&image.RGBA{Pix: frame.RGBA[:frame.Width*frame.Height*4], Stride: frame.Width * 4, Rect: image.Rect(0, 0, frame.Width, frame.Height)})
+				ui.Image(bitmap.Pixelated()).Fit(ui.Contain).Style(style.Width(style.Fill), style.Height(style.Fill), style.MaxWidth(960), style.MaxHeight(720)).Label("CD+G video frame")
 			}
-			ui.Image(bitmap.Pixelated()).Fit(ui.Contain).Style(
-				style.Width(style.Fill), style.Height(style.Fill), style.MaxWidth(960), style.MaxHeight(720),
-			).Label("CD+G video frame")
 		})
 	})
 	return root

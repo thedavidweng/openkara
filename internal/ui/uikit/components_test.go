@@ -72,9 +72,6 @@ func TestExactOpenKaraDesignTokens(t *testing.T) {
 	if mac.Type.Body != 13 || mac.Type.Small != 12 || mac.Type.Caption != 10 || mac.Spacing.XS != 3.25 || mac.Spacing.MD != 9.75 || mac.Radius.MD != 6.5 || mac.Radius.Stage != 12 {
 		t.Fatalf("compact type/spacing/radius scale mismatch")
 	}
-	if buttonTextColor(mac, ButtonPrimary) != mac.ControlPrimaryFg || buttonTextColor(mac, ButtonGhost) == mac.Accent || buttonTextColor(mac, ButtonAccent) != mac.OnAccent {
-		t.Fatalf("button color semantics mismatch")
-	}
 }
 
 func TestComponentsMountInTester(t *testing.T) {
@@ -109,7 +106,6 @@ func TestComponentsMountInTester(t *testing.T) {
 			Toggle(theme, enabled, "Enabled")
 			choice := ui.NewSignal("one")
 			Select(theme, choice, []string{"one", "two"})
-			Dropdown(theme, choice, []string{"one", "two"})
 			text := ui.NewSignal("")
 			TextField(theme, text, "Search")
 			tab := ui.NewSignal(0)

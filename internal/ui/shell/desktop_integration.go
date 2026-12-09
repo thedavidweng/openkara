@@ -181,64 +181,47 @@ func BuildAppMenu(store *uistate.AppStore, win *mygo.Window) *mygo.Menu {
 		return func(*mygo.MenuItem, *mygo.Window) { fn() }
 	}
 	_ = win
-	importItem := &mygo.MenuItem{Label: tr(store, "windowChrome.import"), Accelerator: "CmdOrCtrl+O", Click: click(func() { promptImport(store) })}
+	mac := runtime.GOOS == "darwin"
+	toggleSettings := click(func() { store.SettingsOpen.Set(!store.SettingsOpen.Peek()) })
 	closeItem := func() *mygo.MenuItem { return &mygo.MenuItem{Role: mygo.RoleClose} }
-	editMenu := &mygo.MenuItem{Label: tr(store, "windowChrome.edit"), Submenu: []*mygo.MenuItem{
-		{Role: mygo.RoleUndo},
-		{Role: mygo.RoleRedo},
-		mygo.Separator(),
-		{Role: mygo.RoleCut},
-		{Role: mygo.RoleCopy},
-		{Role: mygo.RolePaste},
-		{Role: mygo.RoleSelectAll},
-	}}
-	windowMenu := &mygo.MenuItem{Label: tr(store, "windowChrome.window"), Submenu: []*mygo.MenuItem{
-		{Role: mygo.RoleMinimize},
-		{Role: mygo.RoleZoom},
-		mygo.Separator(),
-		closeItem(),
-	}}
-	helpMenu := &mygo.MenuItem{Label: tr(store, "windowChrome.help"), Submenu: []*mygo.MenuItem{
-		{Label: tr(store, "windowChrome.copyDebugInfo"), Click: click(func() { copyDebugInfo(store) })},
-		mygo.Separator(),
-	}}
 
 	items := []*mygo.MenuItem{}
-	if runtime.GOOS == "darwin" {
+	if mac {
 		items = append(items, &mygo.MenuItem{Label: tr(store, "app.name"), Submenu: []*mygo.MenuItem{
-			{Role: mygo.RoleAbout},
-			mygo.Separator(),
-			{Label: tr(store, "windowChrome.settings"), Accelerator: "CmdOrCtrl+,", Click: click(func() { store.SettingsOpen.Set(!store.SettingsOpen.Peek()) })},
-			{Label: tr(store, "windowChrome.switchLibrary"), Click: click(func() { store.SettingsOpen.Set(!store.SettingsOpen.Peek()) })},
-			mygo.Separator(),
-			{Role: mygo.RoleServices},
-			mygo.Separator(),
-			{Role: mygo.RoleHide},
-			{Role: mygo.RoleHideOthers},
-			mygo.Separator(),
-			{Role: mygo.RoleQuit},
+			{Role: mygo.RoleAbout}, mygo.Separator(), {Label: tr(store, "windowChrome.settings"), Accelerator: "CmdOrCtrl+,", Click: toggleSettings},
+			{Label: tr(store, "windowChrome.switchLibrary"), Click: toggleSettings}, mygo.Separator(), {Role: mygo.RoleServices}, mygo.Separator(), {Role: mygo.RoleHide}, {Role: mygo.RoleHideOthers},
+			mygo.Separator(), {Role: mygo.RoleQuit},
 		}})
 	}
-	fileItems := []*mygo.MenuItem{importItem, mygo.Separator()}
-	if runtime.GOOS != "darwin" {
-		fileItems = append(fileItems,
-			&mygo.MenuItem{Label: tr(store, "windowChrome.switchLibrary"), Click: click(func() { store.SettingsOpen.Set(!store.SettingsOpen.Peek()) })},
-			mygo.Separator(),
-		)
+	fileItems := []*mygo.MenuItem{
+		{Label: tr(store, "windowChrome.import"), Accelerator: "CmdOrCtrl+O", Click: click(func() { promptImport(store) })}, mygo.Separator(),
+	}
+	if !mac {
+		fileItems = append(fileItems, &mygo.MenuItem{Label: tr(store, "windowChrome.switchLibrary"), Click: toggleSettings}, mygo.Separator())
 	}
 	fileItems = append(fileItems, closeItem())
-	if runtime.GOOS != "darwin" {
+	if !mac {
 		fileItems = append(fileItems, &mygo.MenuItem{Role: mygo.RoleQuit})
 	}
-	items = append(items, &mygo.MenuItem{Label: tr(store, "windowChrome.file"), Submenu: fileItems}, editMenu)
-	if runtime.GOOS == "darwin" {
+	items = append(items, &mygo.MenuItem{Label: tr(store, "windowChrome.file"), Submenu: fileItems},
+		&mygo.MenuItem{Label: tr(store, "windowChrome.edit"), Submenu: []*mygo.MenuItem{
+			{Role: mygo.RoleUndo}, {Role: mygo.RoleRedo}, mygo.Separator(), {Role: mygo.RoleCut}, {Role: mygo.RoleCopy}, {Role: mygo.RolePaste}, {Role: mygo.RoleSelectAll},
+		}},
+	)
+	if mac {
 		items = append(items, &mygo.MenuItem{Label: tr(store, "windowChrome.view"), Submenu: []*mygo.MenuItem{
 			{Label: trOr(store, "windowChrome.toggleSidebar", "Toggle Sidebar"), Accelerator: "CmdOrCtrl+B", Click: click(func() { store.SidebarOpen.Set(!store.SidebarOpen.Peek()) })},
-			mygo.Separator(),
-			{Role: mygo.RoleToggleFullScreen},
+			mygo.Separator(), {Role: mygo.RoleToggleFullScreen},
 		}})
 	}
-	items = append(items, windowMenu, helpMenu)
+	items = append(items,
+		&mygo.MenuItem{Label: tr(store, "windowChrome.window"), Submenu: []*mygo.MenuItem{
+			{Role: mygo.RoleMinimize}, {Role: mygo.RoleZoom}, mygo.Separator(), closeItem(),
+		}},
+		&mygo.MenuItem{Label: tr(store, "windowChrome.help"), Submenu: []*mygo.MenuItem{
+			{Label: tr(store, "windowChrome.copyDebugInfo"), Click: click(func() { copyDebugInfo(store) })}, mygo.Separator(),
+		}},
+	)
 	return mygo.NewMenu(items)
 }
 

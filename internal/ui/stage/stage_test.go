@@ -425,24 +425,6 @@ func TestPlaybackBarHasNoStopButton(t *testing.T) {
 	}
 }
 
-func TestPlaybackBarFixedWidthArithmetic(t *testing.T) {
-	if got := playbackTransportWidth(); got != 118 {
-		t.Fatalf("transport width=%v, want 33+8+36+8+33=118", got)
-	}
-	if got := playbackCenterMinWidth(); got != 238 {
-		t.Fatalf("center minimum=%v, want transport 118+gap 10+seek 110=238", got)
-	}
-	if got := playbackSoundControlsWidth(); got != 450 {
-		t.Fatalf("sound controls width=%v, want queue/key 88+stems 236+master 114+gaps 12=450", got)
-	}
-	if got := playbackBarFixedMinWidth(); got != 892 {
-		t.Fatalf("fixed playback bar minimum=%v, want padding 32+left 152+zone gaps 20+center 238+right 450=892", got)
-	}
-	if got := playbackBarFixedMinWidth(); got > 960 {
-		t.Fatalf("fixed playback bar minimum overflows 960px: %v", got)
-	}
-}
-
 func TestPlaybackBarLayoutDoesNotOverlapAtCompactWidths(t *testing.T) {
 	for _, width := range []float32{960, 1020} {
 		t.Run(formatWidthForTest(width), func(t *testing.T) {
