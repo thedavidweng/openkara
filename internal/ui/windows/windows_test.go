@@ -231,7 +231,7 @@ func TestMonitorPickerListsMonitorsAndDefaultPrefersSecondExternal(t *testing.T)
 	mgr := NewMonitorManager(store)
 	mgr.SetDisplayProvider(func() []mygo.Display {
 		return []mygo.Display{
-			{ID: 1, Label: "Built-in", Bounds: mygo.Rectangle{X: 0, Y: 0, Width: 1512, Height: 982}, Primary: true, Internal: true},
+			{ID: 1, Label: "Built-in", Bounds: mygo.Rectangle{X: 0, Y: 0, Width: 1470, Height: 956}, ScaleFactor: 2, Primary: true, Internal: true},
 			{ID: 2, Label: "Projector", Bounds: mygo.Rectangle{X: 1512, Y: 0, Width: 1920, Height: 1080}, Internal: false},
 		}
 	})
@@ -244,7 +244,7 @@ func TestMonitorPickerListsMonitorsAndDefaultPrefersSecondExternal(t *testing.T)
 		t.Fatalf("click audience button: %v", err)
 	}
 	tester.Frame()
-	for _, text := range []string{"Select Monitor", "Local Display Output", "Projector", "Monitor 2", "1920x1080", "Built-in", "Monitor 1", "1512x982"} {
+	for _, text := range []string{"Select Monitor", "Local Display Output", "Projector", "Monitor 2", "1920x1080", "Built-in", "Monitor 1", "2940x1912"} {
 		if !tester.HasText(text) {
 			t.Fatalf("monitor popover missing %q: %q", text, tester.Texts())
 		}

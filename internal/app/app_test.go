@@ -352,15 +352,22 @@ func TestStartupHydratesTauriCompatibleState(t *testing.T) {
 	poster := &queuedPoster{}
 	desktop := NewApp(reopened, poster.post)
 	defer func() { _ = desktop.Close() }()
+	desktop.StartBackground()
+	drainUntil(t, poster, func() bool {
+		songs := desktop.Store.Songs.Peek()
+		playlists := desktop.Store.Playlists.Peek()
+		sources := desktop.Store.StreamingSources.Peek()
+		return len(songs) == 1 && len(playlists) == 1 && len(sources) == 1
+	})
 
 	if got := desktop.Store.Songs.Peek(); len(got) != 1 || got[0].Hash != imported.Imported[0].Hash {
-		t.Fatalf("songs not hydrated synchronously: %+v", got)
+		t.Fatalf("songs not hydrated after startup: %+v", got)
 	}
 	if got := desktop.Store.Playlists.Peek(); len(got) != 1 || got[0].Name != "Startup playlist" {
-		t.Fatalf("playlists not hydrated synchronously: %+v", got)
+		t.Fatalf("playlists not hydrated after startup: %+v", got)
 	}
 	if got := desktop.Store.StreamingSources.Peek(); len(got) != 1 || got[0].SourceID != "fixture" {
-		t.Fatalf("streaming sources not hydrated synchronously: %+v", got)
+		t.Fatalf("streaming sources not hydrated after startup: %+v", got)
 	}
 	if got := desktop.Store.LyricsFontSize.Peek(); got != 36 {
 		t.Fatalf("lyrics font size = %v", got)

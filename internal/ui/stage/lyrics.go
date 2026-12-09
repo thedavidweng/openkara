@@ -240,7 +240,7 @@ func lyricsEmptyState(store *uistate.AppStore, theme uikit.Theme, songID string)
 	box.Children(func() {
 		ui.Text("No lyrics available for this track").Style(style.FontSize(14), style.TextColor(theme.TextDimmer))
 		if songID != "" && !isYouTubeSongID(songID) {
-			button := ui.Button("Add lyrics").Style(
+			button := ui.Button("Add Lyrics").Style(
 				style.Padding(6.5, 13), style.Radius(theme.Radius.MD), style.Background(theme.Hover),
 				style.FontSize(13), style.TextColor(theme.ControlPrimary),
 				style.Hover(style.Background(theme.Active)),

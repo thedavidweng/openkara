@@ -430,11 +430,45 @@ func settingsSwitch(on *ui.Signal[bool], label string, theme uikit.Theme) ui.Ele
 	return sw
 }
 
-// settingsSlider draws the thin horizontal range control used by the web
-// playback settings, rather than the tall native-looking uikit slider.
+// settingsSliderFillRange returns the filled fraction interval of a
+// settings slider. Bipolar ranges fill from their zero midpoint; other
+// ranges fill from the minimum.
+func settingsSliderFillRange(lo, hi, v float64) (float32, float32, bool) {
+	if hi <= lo {
+		return 0, 0, false
+	}
+	pos := float32((v - lo) / (hi - lo))
+	if pos < 0 {
+		pos = 0
+	}
+	if pos > 1 {
+		pos = 1
+	}
+	if lo < 0 && hi > 0 {
+		zero := float32(-lo / (hi - lo))
+		if pos == zero {
+			return 0, 0, false
+		}
+		if pos < zero {
+			return pos, zero, true
+		}
+		return zero, pos, true
+	}
+	if pos == 0 {
+		return 0, 0, false
+	}
+	return 0, pos, true
+}
+
+// settingsSlider draws the compact pill range control used by the web
+// playback settings. SliderBase keeps press, drag, keyboard and assistive
+// behavior; the horizontal padding makes the value endpoints land at the
+// thumb centers.
 func settingsSlider(value *ui.Signal[float64], lo, hi, step float64, theme uikit.Theme) ui.Element {
+	const thumbD = float32(15)
+	const trackH = float32(5.5)
 	sl := ui.SliderBase(value, lo, hi, ui.SliderOptions{Step: step}).Style(
-		style.Height(16), style.Grow(1), style.MinWidth(96),
+		style.Height(18), style.Grow(1), style.MinWidth(96), style.Padding(0, thumbD/2),
 		style.Background(style.RGBA(0, 0, 0, 0)),
 	)
 	sl.Draw(func(p *ui.Painter, r ui.Rect) {
@@ -450,15 +484,22 @@ func settingsSlider(value *ui.Signal[float64], lo, hi, step float64, theme uikit
 			}
 		}
 		cy := r.Y + r.H/2
-		track := ui.Rect{X: r.X, Y: cy - 1, W: r.W, H: 2}
-		p.Fill(track, theme.Border, 1)
-		fill := track
-		fill.W = r.W * t
-		p.Fill(fill, theme.Accent, 1)
-		d := float32(10)
-		thumb := ui.Rect{X: r.X + r.W*t - d/2, Y: cy - d/2, W: d, H: d}
-		p.Fill(thumb, theme.SurfaceRaised, d/2)
-		p.Border(thumb, theme.Accent, 1.5, d/2)
+		trackW := r.W - thumbD
+		if trackW <= 0 {
+			return
+		}
+		track := ui.Rect{X: r.X + thumbD/2, Y: cy - trackH/2, W: trackW, H: trackH}
+		p.Fill(track, theme.Active, trackH/2)
+		if from, to, ok := settingsSliderFillRange(lo, hi, v); ok {
+			fill := track
+			fill.X += trackW * from
+			fill.W = trackW * (to - from)
+			p.Fill(fill, theme.Accent.Alpha(0.86), trackH/2)
+		}
+		x := track.X + trackW*t
+		thumb := ui.Rect{X: x - thumbD/2, Y: cy - thumbD/2, W: thumbD, H: thumbD}
+		p.Shadow(thumb, thumbD/2, 0, 0.75, 2.5, 0, style.RGBA(0, 0, 0, 0.24))
+		p.Fill(thumb, style.RGB(255, 255, 255), thumbD/2)
 	})
 	ui.Effect(func() {
 		value.Get()
@@ -517,10 +558,10 @@ func settingsCheckboxRow(store *uistate.AppStore, theme uikit.Theme, on *ui.Sign
 
 // settingsRadio draws the small native-like radio circle used in the web UI.
 func settingsRadio(theme uikit.Theme, label string, selected func() bool, onClick func()) ui.Element {
-	radio := ui.Button(label).Style(
+	radio := ui.Button("").Style(
 		style.Width(13), style.Height(13), style.NoShrink(true), style.Padding(0), style.BorderWidth(0),
 		style.Background(style.Transparent),
-	)
+	).Label(label)
 	radio.OnClick(onClick)
 	radio.Draw(func(p *ui.Painter, r ui.Rect) {
 		p.Fill(r, theme.Surface, r.H/2)
