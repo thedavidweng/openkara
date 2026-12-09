@@ -48,15 +48,9 @@ func airPlayNativeView() ui.PlatformView {
 
 func airPlayLabel(state model.AirPlayState) string {
 	if state.Active {
-		if state.RouteName != nil && *state.RouteName != "" {
-			return *state.RouteName
-		}
-		return "AirPlay on"
+		return firstNonEmpty(stringOrNil(state.RouteName, ""), "AirPlay on")
 	}
-	if state.Phase == model.AirPlayPhaseFailed {
-		return "AirPlay failed"
-	}
-	return "AirPlay"
+	return whenElse(func() bool { return state.Phase == model.AirPlayPhaseFailed }, "AirPlay failed", "AirPlay")
 }
 
 // AirPlayButton exposes route status and toggles lyrics audience output. The
@@ -64,51 +58,27 @@ func airPlayLabel(state model.AirPlayState) string {
 // hook is absent it occupies no meaningful space.
 func AirPlayButton(store *uistate.AppStore) ui.Element {
 	theme := uikit.DarkTheme()
+	active := func() bool { return store.AirPlayState.Get().Active }
 	button := ui.ButtonBase().Label("Toggle AirPlay audience output").Tooltip(func() string { return airPlayLabel(store.AirPlayState.Get()) }).Style(
-		style.Width(28), style.MinWidth(28), style.Height(28), style.MinHeight(28),
-		style.Padding(0), style.Gap(0), style.Radius(9.75), style.BorderWidth(0), style.Background(style.Transparent),
-		style.Align(style.Center), style.Justify(style.Center), style.NoShrink(true), style.Cursor(style.CursorPointer),
-		style.Dynamic(func() style.Attr {
-			if store.AirPlayState.Get().Active {
-				return style.Of(style.TextColor(theme.Accent))
-			}
-			return style.Of(
-				style.TextColor(theme.TextDim),
-				style.Hover(style.Background(theme.GhostHover), style.TextColor(theme.Text)),
-				style.Pressed(style.Background(theme.GhostHover), style.TextColor(theme.Text)),
-			)
-		}),
+		toolbarButtonStyle(theme, active, style.TextColor(theme.Accent)),
 	).OnClick(func() {
 		if store.Services == nil || store.Services.AirPlay == nil {
 			store.ReportError("AirPlay", fmt.Errorf("AirPlay service is unavailable"))
 			return
 		}
 		active := store.AirPlayState.Peek().Active
-		mode := model.AirPlayAudienceLyrics
-		if active {
-			mode = model.AirPlayAudienceIdle
-		}
-		var monitorID *string
-		if selected := store.ActiveMonitorID.Peek(); selected != "" {
-			monitorID = &selected
-		}
-		store.RunValue("Set AirPlay audience mode", func(ctx context.Context) (any, error) {
+		mode := whenElse(func() bool { return active }, model.AirPlayAudienceIdle, model.AirPlayAudienceLyrics)
+		monitorID := nonEmptyPtr(store.ActiveMonitorID.Peek())
+		runValue(store, "Set AirPlay audience mode", func(ctx context.Context) (model.AirPlayState, error) {
 			return store.Services.AirPlay.SetMode(ctx, mode, monitorID)
-		}, func(value any) {
-			if state, ok := value.(model.AirPlayState); ok {
-				store.AirPlayState.Set(state)
-			}
-		})
+		}, store.AirPlayState.Set)
 	})
 	button.Children(func() {
 		if native := airPlayNativeView(); native != nil {
 			ui.NativeView(native).Style(style.Width(1), style.Height(1), style.Opacity(0.01))
 		}
 		ui.Dynamic(func() {
-			color := theme.TextDim
-			if store.AirPlayState.Get().Active {
-				color = theme.Accent
-			}
+			color := whenElse(func() bool { return store.AirPlayState.Get().Active }, theme.Accent, theme.TextDim)
 			sfsymbols.Symbol("airplayaudio").Size(16).Color(color).Fallback(airPlayClassicSVG)
 		})
 	})

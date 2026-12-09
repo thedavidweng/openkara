@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"math/rand"
 	"runtime"
+	"slices"
 	"strings"
 
 	"github.com/egoist/mygo/style"
@@ -225,10 +226,8 @@ func singerTag(store *uistate.AppStore, theme uikit.Theme, filterSinger *ui.Sign
 				filterSinger.Set(name)
 			}
 		})
-		remove := ui.Button("").Label("Remove singer "+name).Style(
-			style.MinWidth(18), style.MinHeight(24), style.Width(18), style.Height(24), style.Padding(0),
-			style.Justify(style.Center), style.Align(style.Center), style.Radius(theme.Radius.Circle),
-			style.BorderWidth(0), style.Background(style.Transparent), style.TextColor(fg.Alpha(0.62)),
+		remove := stageIconButton("Remove singer "+name, 18, 24, theme.Radius.Circle,
+			style.MinWidth(18), style.MinHeight(24), style.TextColor(fg.Alpha(0.62)),
 			style.Hover(style.Background(style.Transparent), style.TextColor(fg)), style.Pressed(style.Background(style.Transparent), style.TextColor(fg)),
 		)
 		remove.OnClick(func() {
@@ -243,12 +242,10 @@ func singerTag(store *uistate.AppStore, theme uikit.Theme, filterSinger *ui.Sign
 }
 
 func requestRemoveRotationSinger(store *uistate.AppStore, name string, clearFilter func()) {
-	assigned := make([]model.QueueItem, 0)
-	for _, item := range store.Queue.Peek() {
-		if item.Singer != nil && *item.Singer == name {
-			assigned = append(assigned, item)
-		}
+	if name == "" {
+		return
 	}
+	assigned := filteredQueueItems(store.Queue.Peek(), name)
 	remove := func() {
 		for _, item := range assigned {
 			removeQueueItem(store, item.ID)
@@ -295,24 +292,16 @@ func addRotationSinger(store *uistate.AppStore, name string) {
 		return
 	}
 	singers := append([]string(nil), store.Rotation.Peek().SingerNames...)
-	for _, existing := range singers {
-		if existing == name {
-			return
-		}
+	if slices.Contains(singers, name) {
+		return
 	}
 	singers = append(singers, name)
 	setRotationSingers(store, singers)
 }
 
 func removeRotationSinger(store *uistate.AppStore, name string) {
-	singers := store.Rotation.Peek().SingerNames
-	out := make([]string, 0, len(singers))
-	for _, singer := range singers {
-		if singer != name {
-			out = append(out, singer)
-		}
-	}
-	setRotationSingers(store, out)
+	singers := slices.DeleteFunc(slices.Clone(store.Rotation.Peek().SingerNames), func(singer string) bool { return singer == name })
+	setRotationSingers(store, singers)
 }
 
 func shuffleQueue(store *uistate.AppStore) {
@@ -364,13 +353,7 @@ func shuffledQueueItems(items []model.QueueItem) []model.QueueItem {
 		ordered = append(ordered, singerGroup{items: group})
 	}
 	shuffle(unassigned)
-	for i := 0; i < len(ordered); i++ {
-		for j := i + 1; j < len(ordered); j++ {
-			if len(ordered[j].items) > len(ordered[i].items) {
-				ordered[i], ordered[j] = ordered[j], ordered[i]
-			}
-		}
-	}
+	slices.SortStableFunc(ordered, func(a, b singerGroup) int { return len(b.items) - len(a.items) })
 	out := make([]model.QueueItem, 0, len(items))
 	for {
 		progressed := false
@@ -387,30 +370,6 @@ func shuffledQueueItems(items []model.QueueItem) []model.QueueItem {
 		}
 	}
 	return append(out, unassigned...)
-}
-
-func setRotationActive(store *uistate.AppStore, active bool) {
-	state := store.Rotation.Peek()
-	state.Active = active
-	store.Rotation.Set(state)
-	if store.Services == nil || store.Services.Library == nil {
-		return
-	}
-	store.Run("Set singer rotation", func(ctx context.Context) error {
-		return store.Services.Library.SetRotationActive(ctx, active)
-	})
-}
-
-func setRotationMode(store *uistate.AppStore, mode model.RotationMode) {
-	state := store.Rotation.Peek()
-	state.Mode = mode
-	store.Rotation.Set(state)
-	if store.Services == nil || store.Services.Library == nil {
-		return
-	}
-	store.Run("Set rotation mode", func(ctx context.Context) error {
-		return store.Services.Library.SetRotationMode(ctx, mode)
-	})
 }
 
 func queueMenuText(store *uistate.AppStore, key, fallback string) string {
@@ -430,10 +389,6 @@ func attachQueueContextMenu(row ui.Element, build func(*ui.Menu)) {
 	row.ContextMenu(build)
 }
 
-func playQueueItemNow(store *uistate.AppStore, item model.QueueItem) {
-	store.PlaySong(item.SongID)
-}
-
 func queueRow(store *uistate.AppStore, theme uikit.Theme, item model.QueueItem, index, count int) {
 	row := ui.Row().Style(
 		style.Width(style.Fill), style.Align(style.Center), style.Gap(4.875), style.Padding(4.875, 9.75),
@@ -441,17 +396,15 @@ func queueRow(store *uistate.AppStore, theme uikit.Theme, item model.QueueItem, 
 		style.Hover(style.Background(theme.Hover.Alpha(0.76))),
 	).Label("Queue item " + stringOr(item.Title, item.SongID)).Group()
 	attachQueueContextMenu(row, func(m *ui.Menu) {
-		m.Item(queueMenuText(store, "queue.playNow", "Play Now")).OnClick(func() { playQueueItemNow(store, item) })
+		m.Item(queueMenuText(store, "queue.playNow", "Play Now")).OnClick(func() { store.PlaySong(item.SongID) })
 		m.Item(queueMenuText(store, "queue.assignSinger", "Assign Singer…")).OnClick(func() {
 			store.ShowDialog(uistate.ActiveDialogState{Kind: uistate.DialogSingerPicker, SingerPicker: &uistate.SingerPickerDialog{QueueEntryID: item.ID, Singer: item.Singer}})
 		})
 		m.Item(queueMenuText(store, "queue.removeFromQueue", "Remove from Queue")).Danger().OnClick(func() { removeQueueItem(store, item.ID) })
 	})
 	row.Children(func() {
-		grip := ui.Button("").Label("Reorder queue item").Style(
-			style.Width(20), style.Height(24), style.Padding(0), style.Justify(style.Center), style.Align(style.Center),
-			style.Radius(4.875), style.BorderWidth(0), style.Background(style.Transparent), style.TextColor(theme.TextDimmer),
-			style.Hover(style.Background(theme.GhostHover), style.TextColor(theme.ControlPrimary)), style.Cursor(style.CursorGrab),
+		grip := stageIconButton("Reorder queue item", 20, 24, 4.875,
+			style.TextColor(theme.TextDimmer), style.Hover(style.Background(theme.GhostHover), style.TextColor(theme.ControlPrimary)), style.Cursor(style.CursorGrab),
 		)
 		grip.Children(func() { uikit.SvgIcon(lucideGripVertical, 12) })
 
@@ -492,10 +445,8 @@ func queueRow(store *uistate.AppStore, theme uikit.Theme, item model.QueueItem, 
 			}
 		}
 
-		remove := ui.Button("").Label("Remove from queue").Style(
-			style.Width(20), style.Height(24), style.Padding(0), style.Justify(style.Center), style.Align(style.Center),
-			style.Radius(4.875), style.BorderWidth(0), style.Background(style.Transparent), style.TextColor(theme.TextDimmer), style.Opacity(0),
-			style.GroupHover(style.Opacity(1)), style.GroupFocusWithin(style.Opacity(1)),
+		remove := stageIconButton("Remove from queue", 20, 24, 4.875,
+			style.TextColor(theme.TextDimmer), style.Opacity(0), style.GroupHover(style.Opacity(1)), style.GroupFocusWithin(style.Opacity(1)),
 			style.Hover(style.TextColor(theme.ControlPrimary)),
 		)
 		remove.OnClick(func() { removeQueueItem(store, item.ID) })
@@ -504,10 +455,8 @@ func queueRow(store *uistate.AppStore, theme uikit.Theme, item model.QueueItem, 
 }
 
 func queueMoveButton(theme uikit.Theme, label string, icon uikit.IconName, disabled bool, onClick func()) ui.Element {
-	button := ui.Button("").Label(label).Style(
-		style.Width(24), style.MinWidth(24), style.Height(24), style.MinHeight(24), style.Padding(0),
-		style.Justify(style.Center), style.Align(style.Center), style.Radius(3.25), style.BorderWidth(0), style.Background(style.Transparent),
-		style.TextColor(theme.TextDimmer), style.Opacity(func() float32 {
+	button := stageIconButton(label, 24, 24, 3.25,
+		style.MinWidth(24), style.MinHeight(24), style.TextColor(theme.TextDimmer), style.Opacity(func() float32 {
 			if disabled {
 				return 0.2
 			}
@@ -532,28 +481,15 @@ func queueIndexByID(items []model.QueueItem, id string) int {
 	return -1
 }
 
-func queueItemsWithout(items []model.QueueItem, index int) []model.QueueItem {
-	out := make([]model.QueueItem, 0, len(items)-1)
-	out = append(out, items[:index]...)
-	out = append(out, items[index+1:]...)
-	return out
-}
-
 func moveQueueItem(store *uistate.AppStore, entryID string, newIndex int) {
 	items := append([]model.QueueItem(nil), store.Queue.Peek()...)
-	oldIndex := -1
-	for i, item := range items {
-		if item.ID == entryID {
-			oldIndex = i
-			break
-		}
-	}
+	oldIndex := queueIndexByID(items, entryID)
 	if oldIndex < 0 || newIndex < 0 || newIndex >= len(items) {
 		return
 	}
 	item := items[oldIndex]
-	items = queueItemsWithout(items, oldIndex)
-	items = append(items[:newIndex], append([]model.QueueItem{item}, items[newIndex:]...)...)
+	items = slices.Delete(items, oldIndex, oldIndex+1)
+	items = slices.Insert(items, newIndex, item)
 	if store.Services != nil && store.Services.Audio != nil {
 		if backend, ok := store.Services.Audio.(queueReorderer); ok {
 			backend.Reorder(entryID, newIndex)
@@ -564,18 +500,11 @@ func moveQueueItem(store *uistate.AppStore, entryID string, newIndex int) {
 
 func removeQueueItem(store *uistate.AppStore, entryID string) {
 	items := store.Queue.Peek()
-	kept := make([]model.QueueItem, 0, len(items))
-	removed := false
-	for _, item := range items {
-		if item.ID == entryID {
-			removed = true
-			continue
-		}
-		kept = append(kept, item)
-	}
-	if !removed {
+	index := queueIndexByID(items, entryID)
+	if index < 0 {
 		return
 	}
+	kept := slices.Delete(slices.Clone(items), index, index+1)
 	if store.Services != nil && store.Services.Audio != nil {
 		if backend, ok := store.Services.Audio.(queueRemover); ok {
 			backend.Remove(entryID)

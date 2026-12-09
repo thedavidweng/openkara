@@ -11,6 +11,7 @@ import (
 	"github.com/thedavidweng/openkara/internal/events"
 	"github.com/thedavidweng/openkara/internal/i18n"
 	"github.com/thedavidweng/openkara/internal/model"
+	"github.com/thedavidweng/openkara/internal/ui/uikit"
 	"github.com/thedavidweng/openkara/internal/ui/uistate"
 )
 
@@ -346,18 +347,18 @@ func TestSettingsOnlineSourcesInstalledUpdateHeader(t *testing.T) {
 }
 
 func TestSettingsSliderFillRange(t *testing.T) {
-	if _, _, ok := settingsSliderFillRange(-12, 12, 0); ok {
+	if _, _, ok := uikit.CompactSliderFillRange(-12, 12, 0); ok {
 		t.Fatalf("zero-centered bipolar slider should have no fill at neutral")
 	}
-	from, to, ok := settingsSliderFillRange(-12, 12, 6)
+	from, to, ok := uikit.CompactSliderFillRange(-12, 12, 6)
 	if !ok || from != 0.5 || to != 0.75 {
 		t.Fatalf("positive bipolar fill = %v/%v/%v, want 0.5/0.75/true", from, to, ok)
 	}
-	from, to, ok = settingsSliderFillRange(-12, 12, -6)
+	from, to, ok = uikit.CompactSliderFillRange(-12, 12, -6)
 	if !ok || from != 0.25 || to != 0.5 {
 		t.Fatalf("negative bipolar fill = %v/%v/%v, want 0.25/0.5/true", from, to, ok)
 	}
-	from, to, ok = settingsSliderFillRange(500, 10000, 5250)
+	from, to, ok = uikit.CompactSliderFillRange(500, 10000, 5250)
 	if !ok || from != 0 || to != 0.5 {
 		t.Fatalf("monopolar fill = %v/%v/%v, want 0/0.5/true", from, to, ok)
 	}

@@ -106,6 +106,45 @@ func TestEventBridgePlaybackQueueAndLyrics(t *testing.T) {
 	}
 }
 
+func TestPlaybackPositionTicksDoNotRewriteStructuralPlayback(t *testing.T) {
+	bus := events.NewBus()
+	poster := &queuedPoster{}
+	store := NewAppStore(&contracts.RuntimeServices{Events: bus}, poster.post)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	store.SubscribeEvents(ctx)
+
+	songID := "song-position"
+	duration := uint64(10000)
+	snapshot := model.PlaybackSnapshot{SongID: &songID, State: model.PlaybackPlaying, IsPlaying: true, PositionMS: 1000, DurationMS: &duration, Volume: 0.8, TempoRate: 1}
+	events.Publish(bus, events.PlaybackStateChanged, snapshot)
+	waitForQueued(t, poster)
+	poster.drain()
+
+	tick := snapshot
+	tick.PositionMS = 2000
+	events.Publish(bus, events.PlaybackPosition, model.PlaybackPositionEvent{MS: 2000, TransportGeneration: tick.TransportGeneration, Snapshot: tick})
+	waitForQueued(t, poster)
+	poster.drain()
+	if got := store.PlaybackPositionMS.Get(); got != 2000 {
+		t.Fatalf("position signal = %d", got)
+	}
+	if got := store.Playback.Get().PositionMS; got != 1000 {
+		t.Fatalf("position tick rewrote structural playback signal to %d", got)
+	}
+
+	tick.Volume = 0.5
+	events.Publish(bus, events.PlaybackPosition, model.PlaybackPositionEvent{MS: 2100, TransportGeneration: tick.TransportGeneration, Snapshot: tick})
+	waitForQueued(t, poster)
+	poster.drain()
+	if got := store.Playback.Get(); got.Volume != 0.5 || got.PositionMS != 2000 {
+		t.Fatalf("structural position snapshot not bridged: %+v", got)
+	}
+	if got := store.PlaybackPositionMS.Get(); got != 2100 {
+		t.Fatalf("structural event position signal = %d", got)
+	}
+}
+
 func TestEventBridgeSeparationStreamingAndRemote(t *testing.T) {
 	bus := events.NewBus()
 	poster := &queuedPoster{}

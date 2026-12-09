@@ -143,6 +143,20 @@ func DarkDesktopTheme() Theme {
 	}, 12, 6)
 }
 
+func SettingsTheme(dark bool) Theme {
+	if !dark {
+		return LightTheme()
+	}
+	theme := darkTheme(darkValues{
+		surface: "#121212", surfaceMuted: "#171719", sidebar: "#1c1c1e", toolbar: "#1c1c1e",
+		border: "#2c2c2e", borderLight: "#38383a", hover: "#2c2c2e", active: "#3a3a3c",
+		text: "#d1d1d6", textDim: "#8e8e93", controlPrimary: "#ebebf5", controlPrimaryFg: "#121212",
+	}, 8, 10)
+	theme.Background = style.Hex("#1c1c1e")
+	theme.GhostHover = style.RGBA(255, 255, 255, 0.04)
+	return theme
+}
+
 type darkValues struct {
 	surface, surfaceMuted, sidebar, toolbar         string
 	border, borderLight, hover, active              string

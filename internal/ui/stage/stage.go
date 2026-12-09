@@ -5,10 +5,7 @@ import (
 	"fmt"
 	"image"
 	"math"
-	"os"
-	"path/filepath"
 	"strings"
-	"sync"
 
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -51,12 +48,11 @@ func clamp01(v float64) float64 {
 	return math.Max(0, math.Min(1, v))
 }
 
-func mixColor(a, b style.Color, t float64) style.Color {
-	t = clamp01(t)
-	mix := func(x, y uint8) uint8 {
-		return uint8(float64(x)*(1-t) + float64(y)*t + 0.5)
-	}
-	return style.RGBA(mix(a.R, b.R), mix(a.G, b.G), mix(a.B, b.B), float32(mix(a.A, b.A))/255)
+func stageIconButton[V ui.StringValue](label V, width, height, radius float32, attrs ...style.Attr) ui.Element {
+	return ui.Button("").Label(label).Style(
+		style.Width(width), style.Height(height), style.Padding(0), style.Justify(style.Center), style.Align(style.Center),
+		style.Radius(radius), style.BorderWidth(0), style.Background(style.Transparent),
+	).Style(attrs...)
 }
 
 func applyPlaybackSnapshot(store *uistate.AppStore, snapshot model.PlaybackSnapshot) {
@@ -91,155 +87,6 @@ func saveConfig(store *uistate.AppStore, mutate func(*config.AppConfig)) {
 	})
 }
 
-type coverCacheKey struct {
-	hash string
-	size model.CoverArtSize
-}
-
-type coverCacheEntry struct {
-	bitmap  *ui.Bitmap
-	loading bool
-}
-
-const coverCacheLimit = 64
-
-var stageCoverCache struct {
-	sync.Mutex
-	items map[coverCacheKey]coverCacheEntry
-	order []coverCacheKey
-}
-
-var coverCacheVersion = ui.NewSignal(0)
-
-func cachedCoverBitmap(key coverCacheKey) *ui.Bitmap {
-	stageCoverCache.Lock()
-	defer stageCoverCache.Unlock()
-	if entry, ok := stageCoverCache.items[key]; ok {
-		return entry.bitmap
-	}
-	return nil
-}
-
-func storeCoverBitmap(key coverCacheKey, bitmap *ui.Bitmap) {
-	stageCoverCache.Lock()
-	if stageCoverCache.items == nil {
-		stageCoverCache.items = map[coverCacheKey]coverCacheEntry{}
-	}
-	if _, ok := stageCoverCache.items[key]; !ok {
-		stageCoverCache.order = append(stageCoverCache.order, key)
-	}
-	stageCoverCache.items[key] = coverCacheEntry{bitmap: bitmap}
-	for len(stageCoverCache.order) > coverCacheLimit {
-		oldest := stageCoverCache.order[0]
-		stageCoverCache.order = stageCoverCache.order[1:]
-		delete(stageCoverCache.items, oldest)
-	}
-	stageCoverCache.Unlock()
-	coverCacheVersion.Set(coverCacheVersion.Peek() + 1)
-}
-
-func markCoverLoading(key coverCacheKey) bool {
-	stageCoverCache.Lock()
-	defer stageCoverCache.Unlock()
-	if stageCoverCache.items == nil {
-		stageCoverCache.items = map[coverCacheKey]coverCacheEntry{}
-	}
-	entry := stageCoverCache.items[key]
-	if entry.loading || entry.bitmap != nil {
-		return false
-	}
-	entry.loading = true
-	stageCoverCache.items[key] = entry
-	return true
-}
-
-func decodeCoverBitmap(data []byte, size model.CoverArtSize) *ui.Bitmap {
-	if len(data) == 0 {
-		return nil
-	}
-	maxSide := 512
-	if size == model.CoverArtThumb {
-		maxSide = 96
-	}
-	bitmap, err := ui.DecodeBitmapScaled(data, maxSide)
-	if err != nil {
-		return nil
-	}
-	return bitmap
-}
-
-func stageLibraryRoot(cfg config.AppConfig) string {
-	active := cfg.ActiveLibrary()
-	if active == nil {
-		return ""
-	}
-	if active.Kind == model.LibraryKindLocal {
-		return active.RootPath
-	}
-	if active.CachedDBPath != nil {
-		return filepath.Dir(*active.CachedDBPath)
-	}
-	return ""
-}
-
-func coverBytesFromSong(store *uistate.AppStore, song *model.Song, size model.CoverArtSize) []byte {
-	if song == nil {
-		return nil
-	}
-	if len(song.CoverArt) != 0 {
-		return song.CoverArt
-	}
-	path := ""
-	if size == model.CoverArtThumb && song.ArtworkThumbPath != nil {
-		path = *song.ArtworkThumbPath
-	} else if size == model.CoverArtPreview {
-		path = song.ArtworkPreviewPath
-	}
-	if path != "" {
-		if !filepath.IsAbs(path) && store != nil && store.Services != nil && store.Services.Config != nil {
-			if root := stageLibraryRoot(store.Services.Config.Config()); root != "" {
-				path = filepath.Join(root, filepath.FromSlash(path))
-			}
-		}
-		if data, err := os.ReadFile(path); err == nil {
-			return data
-		}
-	}
-	return nil
-}
-
-// coverBitmap resolves artwork synchronously when it is already local and
-// asynchronously through Library.CoverArt for refreshed library rows.
-func coverBitmap(store *uistate.AppStore, song *model.Song, size model.CoverArtSize) *ui.Bitmap {
-	if song == nil || (!song.HasCoverArt && len(song.CoverArt) == 0 && song.ArtworkThumbPath == nil && song.ArtworkPreviewPath == "") {
-		return nil
-	}
-	key := coverCacheKey{hash: song.Hash + ":" + string(size), size: size}
-	if bitmap := cachedCoverBitmap(key); bitmap != nil {
-		return bitmap
-	}
-	if data := coverBytesFromSong(store, song, size); len(data) != 0 {
-		bitmap := decodeCoverBitmap(data, size)
-		if bitmap != nil {
-			storeCoverBitmap(key, bitmap)
-			return bitmap
-		}
-	}
-	if store == nil || store.Services == nil || store.Services.Library == nil || !markCoverLoading(key) {
-		return nil
-	}
-	store.RunValue("Load cover art", func(ctx context.Context) (any, error) {
-		return store.Services.Library.CoverArt(ctx, song.Hash, size)
-	}, func(value any) {
-		if data, ok := value.([]byte); ok && len(data) != 0 {
-			if bitmap := decodeCoverBitmap(data, size); bitmap != nil {
-				storeCoverBitmap(key, bitmap)
-			}
-		}
-	})
-	return nil
-}
-
 type stageMode int
 
 const (
@@ -261,11 +108,8 @@ func currentStageKey(store *uistate.AppStore) stageKey {
 	}
 	activeView := store.ActiveView.Get()
 	snapshot := store.Playback.Get()
-	songID := ""
-	if snapshot.SongID != nil {
-		songID = *snapshot.SongID
-		key.songID = songID
-	}
+	songID := snapshotSongID(snapshot)
+	key.songID = songID
 	if activeView == uistate.ViewYouTube || isYouTubeSongID(songID) {
 		key.mode = stageYouTube
 		return key
@@ -316,19 +160,6 @@ type stageAmbienceKey struct {
 	playing  bool
 }
 
-func currentStageSongID(store *uistate.AppStore) string {
-	if store == nil {
-		return ""
-	}
-	if id := store.Playback.Peek().SongID; id != nil {
-		return *id
-	}
-	if song := store.CurrentSong.Peek(); song != nil {
-		return song.Hash
-	}
-	return ""
-}
-
 func lyricsStage(store *uistate.AppStore, theme uikit.Theme) {
 	root := ui.Box().Style(
 		style.Width(style.Fill), style.Height(style.Fill), style.Position(style.Relative),
@@ -338,7 +169,7 @@ func lyricsStage(store *uistate.AppStore, theme uikit.Theme) {
 		ui.DynamicOn(func() stageAmbienceKey {
 			song := store.CurrentSong.Get()
 			key := stageAmbienceKey{enabled: store.CoverArtBackdrop.Get(), playing: store.Playback.Get().SongID != nil}
-			_ = coverCacheVersion.Get()
+			_ = uistate.CoverArtVersion.Get()
 			if song != nil {
 				key.songID = song.Hash
 				key.coverLen = len(song.CoverArt)
