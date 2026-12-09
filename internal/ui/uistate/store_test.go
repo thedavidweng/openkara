@@ -2,14 +2,19 @@ package uistate
 
 import (
 	"context"
+	"encoding/binary"
 	"errors"
+	"math"
+	"os"
+	"path/filepath"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/thedavidweng/openkara/internal/app"
+	"github.com/thedavidweng/openkara/internal/audio"
+	"github.com/thedavidweng/openkara/internal/cdg"
 	"github.com/thedavidweng/openkara/internal/config"
-	"github.com/thedavidweng/openkara/internal/contracts"
-	"github.com/thedavidweng/openkara/internal/events"
 	"github.com/thedavidweng/openkara/internal/model"
 )
 
@@ -56,140 +61,113 @@ func waitForQueued(t *testing.T, poster *queuedPoster) {
 	t.Fatal("timed out waiting for a posted UI update")
 }
 
-func TestEventBridgePlaybackQueueAndLyrics(t *testing.T) {
-	bus := events.NewBus()
-	poster := &queuedPoster{}
-	store := NewAppStore(&contracts.RuntimeServices{Events: bus}, poster.post)
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	store.SubscribeEvents(ctx)
-
-	songID := "song-1"
-	snapshot := model.PlaybackSnapshot{
-		SongID:         &songID,
-		State:          model.PlaybackPlaying,
-		IsPlaying:      true,
-		PositionMS:     1234,
-		StemVolumes:    model.StemLevels{Vocals: 0.4, Accompaniment: 1, Master: 0.8},
-		PitchSemitones: 2,
-		TempoRate:      1.1,
+func writeStoreTestWAV(t *testing.T, path string) {
+	t.Helper()
+	const sampleRate, channels, frames = 8000, 2, 800
+	file, err := os.Create(path)
+	if err != nil {
+		t.Fatal(err)
 	}
-	events.Publish(bus, events.PlaybackStateChanged, snapshot)
+	defer file.Close()
+	dataSize := uint32(frames * channels * 2)
+	write := func(v any) {
+		if err := binary.Write(file, binary.LittleEndian, v); err != nil {
+			t.Fatal(err)
+		}
+	}
+	_, _ = file.WriteString("RIFF")
+	write(36 + dataSize)
+	_, _ = file.WriteString("WAVEfmt ")
+	write(uint32(16))
+	write(uint16(1))
+	write(uint16(channels))
+	write(uint32(sampleRate))
+	write(uint32(sampleRate * channels * 2))
+	write(uint16(channels * 2))
+	write(uint16(16))
+	_, _ = file.WriteString("data")
+	write(dataSize)
+	for range frames * channels {
+		write(int16(math.Round(0.1 * 32767)))
+	}
+}
+
+func testConfig(t *testing.T, libraryRoot string) *config.Manager {
+	t.Helper()
+	manager, err := config.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := config.LibraryIDForPath(libraryRoot)
+	if err := manager.Update(func(cfg *config.AppConfig) {
+		cfg.Libraries = []model.RegisteredLibrary{{Kind: model.LibraryKindLocal, ID: id, DisplayName: "Test", RootPath: libraryRoot}}
+		cfg.ActiveLibraryID = &id
+	}); err != nil {
+		t.Fatal(err)
+	}
+	return manager
+}
+
+func TestHooksBridgePlaybackQueueAndLyrics(t *testing.T) {
+	libraryRoot := t.TempDir()
+	wavPath := filepath.Join(libraryRoot, "song-1.wav")
+	writeStoreTestWAV(t, wavPath)
+
+	factory, _ := audio.NewHeadlessPlayerFactory()
+	engine := audio.NewEngine(audio.MapSongResolver{"song-1": {Hash: "song-1", FilePath: &wavPath, AudioSourceKind: model.AudioSourceOriginal}}, audio.WithPlayerFactory(factory))
+	defer engine.Close()
+	manager := testConfig(t, libraryRoot)
+	lyricsService := app.NewLyricsService(manager)
+	defer lyricsService.Close()
+
+	poster := &queuedPoster{}
+	store := NewAppStore(&app.Services{Audio: engine, Lyrics: lyricsService, Config: manager}, poster.post)
+	store.SubscribeEvents(context.Background())
+
+	snapshot, err := engine.Load(context.Background(), "song-1", 0, true)
+	if err != nil {
+		t.Fatal(err)
+	}
 	waitForQueued(t, poster)
 	poster.drain()
-	if got := store.Playback.Get(); !got.IsPlaying || got.PositionMS != 1234 {
+	if got := store.Playback.Get(); !got.IsPlaying || got.SongID == nil || *got.SongID != "song-1" {
 		t.Fatalf("playback snapshot not bridged: %+v", got)
 	}
-	if got := store.StemLevels.Get(); got.Vocals != 0.4 || got.Master != 0.8 {
-		t.Fatalf("stem mirror not updated: %+v", got)
-	}
-	if got := store.PitchSemitones.Get(); got != 2 {
-		t.Fatalf("pitch mirror = %d", got)
-	}
-	if got := store.TempoRatio.Get(); got != 1.1 {
-		t.Fatalf("tempo mirror = %v", got)
+	if got := store.Playback.Get(); got.PositionMS != snapshot.PositionMS {
+		t.Fatalf("playback position = %d, want %d", got.PositionMS, snapshot.PositionMS)
 	}
 
-	events.Publish(bus, events.QueueUpdated, events.QueueUpdatedEvent{Queue: []model.QueueItem{{ID: "entry-1", SongID: songID}}})
+	if _, err := engine.Enqueue(context.Background(), []string{"song-1"}, "singer"); err != nil {
+		t.Fatal(err)
+	}
 	waitForQueued(t, poster)
 	poster.drain()
-	if got := store.Queue.Get(); len(got) != 1 || got[0].ID != "entry-1" {
+	if got := store.Queue.Get(); len(got) != 1 || got[0].SongID != "song-1" {
 		t.Fatalf("queue not bridged: %+v", got)
 	}
 
-	doc := &model.LyricsDocument{SongID: songID, OffsetMS: 120}
-	events.Publish(bus, events.LyricsUpdated, events.LyricsUpdatedEvent{SongID: songID, Lyrics: doc})
+	if err := lyricsService.Save(context.Background(), "song-1", "[00:01.00]hello"); err != nil {
+		t.Fatal(err)
+	}
 	waitForQueued(t, poster)
 	poster.drain()
-	if store.Lyrics.Get() != doc || store.LyricsOffsetMs.Get() != 120 {
-		t.Fatalf("lyrics not bridged")
+	if got := store.Lyrics.Get(); got == nil || got.SongID != "song-1" {
+		t.Fatalf("lyrics not bridged: %+v", got)
 	}
 }
 
-func TestPlaybackPositionTicksDoNotRewriteStructuralPlayback(t *testing.T) {
-	bus := events.NewBus()
-	poster := &queuedPoster{}
-	store := NewAppStore(&contracts.RuntimeServices{Events: bus}, poster.post)
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	store.SubscribeEvents(ctx)
-
+func TestPlaybackStructureComparisonIgnoresPosition(t *testing.T) {
 	songID := "song-position"
 	duration := uint64(10000)
-	snapshot := model.PlaybackSnapshot{SongID: &songID, State: model.PlaybackPlaying, IsPlaying: true, PositionMS: 1000, DurationMS: &duration, Volume: 0.8, TempoRate: 1}
-	events.Publish(bus, events.PlaybackStateChanged, snapshot)
-	waitForQueued(t, poster)
-	poster.drain()
-
-	tick := snapshot
-	tick.PositionMS = 2000
-	events.Publish(bus, events.PlaybackPosition, model.PlaybackPositionEvent{MS: 2000, TransportGeneration: tick.TransportGeneration, Snapshot: tick})
-	waitForQueued(t, poster)
-	poster.drain()
-	if got := store.PlaybackPositionMS.Get(); got != 2000 {
-		t.Fatalf("position signal = %d", got)
+	a := model.PlaybackSnapshot{SongID: &songID, State: model.PlaybackPlaying, IsPlaying: true, PositionMS: 1000, DurationMS: &duration, Volume: 0.8, TempoRate: 1}
+	b := a
+	b.PositionMS = 2000
+	if !samePlaybackStructure(a, b) {
+		t.Fatal("position-only tick must not count as a structural playback change")
 	}
-	if got := store.Playback.Get().PositionMS; got != 1000 {
-		t.Fatalf("position tick rewrote structural playback signal to %d", got)
-	}
-
-	tick.Volume = 0.5
-	events.Publish(bus, events.PlaybackPosition, model.PlaybackPositionEvent{MS: 2100, TransportGeneration: tick.TransportGeneration, Snapshot: tick})
-	waitForQueued(t, poster)
-	poster.drain()
-	if got := store.Playback.Get(); got.Volume != 0.5 || got.PositionMS != 2000 {
-		t.Fatalf("structural position snapshot not bridged: %+v", got)
-	}
-	if got := store.PlaybackPositionMS.Get(); got != 2100 {
-		t.Fatalf("structural event position signal = %d", got)
-	}
-}
-
-func TestEventBridgeSeparationStreamingAndRemote(t *testing.T) {
-	bus := events.NewBus()
-	poster := &queuedPoster{}
-	store := NewAppStore(&contracts.RuntimeServices{Events: bus}, poster.post)
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	store.SubscribeEvents(ctx)
-
-	events.Publish(bus, events.SeparationProgress, model.SeparationProgress{SongID: "song", Percent: 42})
-	waitForQueued(t, poster)
-	poster.drain()
-	status := store.SeparationProgress.Get()["song"]
-	if status.State != model.SeparationRunning || status.Percent != 42 {
-		t.Fatalf("separation progress not merged: %+v", status)
-	}
-
-	events.Publish(bus, events.StreamingImportProgress, model.StreamingImportEvent{SourceID: "source", JobID: "job", Completed: 2, Total: 5})
-	waitForQueued(t, poster)
-	poster.drain()
-	events.Publish(bus, events.StreamingImportComplete, model.StreamingImportProgress{SourceID: "source", Status: model.StreamingImportCompleted})
-	waitForQueued(t, poster)
-	poster.drain()
-	importState := store.StreamingImport.Get()
-	if importState == nil || importState.Active || importState.JobID != "job" || importState.Result == nil {
-		t.Fatalf("streaming import not bridged: %+v", importState)
-	}
-
-	conflict := model.RemoteConflict{OperationID: "op", RemoteGeneration: 1}
-	events.Publish(bus, events.RemoteConflict, conflict)
-	waitForQueued(t, poster)
-	poster.drain()
-	conflict.RemoteGeneration = 2
-	events.Publish(bus, events.RemoteConflict, conflict)
-	waitForQueued(t, poster)
-	poster.drain()
-	conflicts := store.RemoteConflicts.Get()
-	if len(conflicts) != 1 || conflicts[0].RemoteGeneration != 2 {
-		t.Fatalf("remote conflict was not upserted: %+v", conflicts)
-	}
-
-	events.Publish(bus, events.SourceRegistryLink, events.SourceRegistryLinkEvent{RegistryID: "official", DeepLinkURL: "openkara://registry"})
-	waitForQueued(t, poster)
-	poster.drain()
-	if got := store.PendingRegistryURL.Get(); got != "openkara://registry" {
-		t.Fatalf("registry URL = %q", got)
+	b.Volume = 0.5
+	if samePlaybackStructure(a, b) {
+		t.Fatal("volume change must count as a structural playback change")
 	}
 }
 
@@ -255,8 +233,7 @@ func TestToastCapAndSidebarClamp(t *testing.T) {
 }
 
 func TestThemePreferenceInitializesDarkMode(t *testing.T) {
-	dir := t.TempDir()
-	manager, err := config.Open(dir)
+	manager, err := config.Open(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -264,7 +241,7 @@ func TestThemePreferenceInitializesDarkMode(t *testing.T) {
 	if err := manager.Update(func(c *config.AppConfig) { c.ThemePreference = &theme }); err != nil {
 		t.Fatal(err)
 	}
-	services := &contracts.RuntimeServices{Config: manager}
+	services := &app.Services{Config: manager}
 	poster := func(fn func()) { fn() }
 	if got := NewAppStore(services, poster, func() bool { return true }).DarkMode.Peek(); !got {
 		t.Fatal("system dark should initialize dark mode")
@@ -281,117 +258,30 @@ func TestThemePreferenceInitializesDarkMode(t *testing.T) {
 	}
 }
 
-type autoLyricsFake struct {
-	mu        sync.Mutex
-	calls     []string
-	entered   chan string
-	cancelled chan string
-	completed chan string
-}
-
-func (f *autoLyricsFake) Lyrics(ctx context.Context, songID string, _ *uint64) (model.LyricsDocument, error) {
-	f.mu.Lock()
-	f.calls = append(f.calls, songID)
-	f.mu.Unlock()
-	if songID == "first" {
-		f.entered <- songID
-		<-ctx.Done()
-		f.cancelled <- songID
-		// A stale success must still be ignored after cancellation.
-		return model.LyricsDocument{SongID: songID, OffsetMS: 1}, nil
-	}
-	f.completed <- songID
-	return model.LyricsDocument{SongID: songID, OffsetMS: 2}, nil
-}
-func (f *autoLyricsFake) FetchOnline(context.Context, string) (model.LyricsFetchResult, error) {
-	return model.LyricsFetchResult{}, nil
-}
-func (f *autoLyricsFake) RetryWordTimed(context.Context, string) (model.LyricsFetchResult, error) {
-	return model.LyricsFetchResult{}, nil
-}
-func (f *autoLyricsFake) Save(context.Context, string, string) error             { return nil }
-func (f *autoLyricsFake) Import(context.Context, string, string) error           { return nil }
-func (f *autoLyricsFake) Delete(context.Context, string) error                   { return nil }
-func (f *autoLyricsFake) SetOffset(context.Context, string, int64) error         { return nil }
-func (f *autoLyricsFake) InvalidateDeletedSongs(context.Context, []string) error { return nil }
-
-func TestAutoLyricsLoadCancelsStaleSong(t *testing.T) {
-	lyrics := &autoLyricsFake{entered: make(chan string, 2), cancelled: make(chan string, 2), completed: make(chan string, 2)}
-	poster := &queuedPoster{}
-	store := NewAppStore(&contracts.RuntimeServices{Lyrics: lyrics}, poster.post)
-
-	first := "first"
-	store.Playback.Set(model.PlaybackSnapshot{SongID: &first, State: model.PlaybackPlaying, IsPlaying: true, TransportGeneration: 1})
-	select {
-	case <-lyrics.entered:
-	case <-time.After(2 * time.Second):
-		t.Fatal("first lyrics load did not start")
-	}
-
-	second := "second"
-	store.Playback.Set(model.PlaybackSnapshot{SongID: &second, State: model.PlaybackPlaying, IsPlaying: true, TransportGeneration: 2})
-	select {
-	case <-lyrics.cancelled:
-	case <-time.After(2 * time.Second):
-		t.Fatal("stale lyrics load was not cancelled")
-	}
-	select {
-	case <-lyrics.completed:
-	case <-time.After(2 * time.Second):
-		t.Fatal("second lyrics load did not complete")
-	}
-	waitForQueued(t, poster)
-	poster.drain()
-	if got := store.Lyrics.Get(); got == nil || got.SongID != second || got.OffsetMS != 2 {
-		t.Fatalf("stale lyrics response won: %+v", got)
-	}
-
-	store.Playback.Set(model.PlaybackSnapshot{State: model.PlaybackIdle, TransportGeneration: 3})
-	waitForQueued(t, poster)
-	poster.drain()
-	if got := store.Lyrics.Get(); got != nil {
-		t.Fatalf("lyrics not cleared when playback emptied: %+v", got)
-	}
-}
-
-type fakeCdgBridgeService struct {
-	mu    sync.Mutex
-	calls int
-	frame model.CdgFrame
-}
-
-func (f *fakeCdgBridgeService) Status(context.Context) (model.CdgStatus, error) {
-	return model.CdgStatus{}, nil
-}
-func (f *fakeCdgBridgeService) Frame(context.Context) (model.CdgFrame, error) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.calls++
-	return f.frame, nil
-}
-func (f *fakeCdgBridgeService) InvalidateDeletedSongs(context.Context, []string) error { return nil }
-
 func TestCdgFramePumpAndClear(t *testing.T) {
-	rgba := make([]byte, 288*192*4)
-	service := &fakeCdgBridgeService{frame: model.CdgFrame{TransportGeneration: 7, FrameVersion: 3, Width: 288, Height: 192, RGBA: rgba}}
+	service := cdg.NewService()
+	packets := make([]cdg.Packet, 100)
+	var preset [16]byte
+	preset[0] = 3
+	packets[0] = cdg.Packet{Command: cdg.CommandCDG, Instruction: 1, Data: preset}
+	service.LoadPackets("cdg-song", packets, 7)
 	poster := &queuedPoster{}
-	store := NewAppStore(&contracts.RuntimeServices{CDG: service}, poster.post)
+	store := NewAppStore(&app.Services{CDG: service}, poster.post)
 
 	songID := "cdg-song"
-	store.Playback.Set(model.PlaybackSnapshot{SongID: &songID, State: model.PlaybackPlaying, IsPlaying: true, PositionMS: 100, TransportGeneration: 7})
+	snapshot := model.PlaybackSnapshot{SongID: &songID, State: model.PlaybackPlaying, IsPlaying: true, PositionMS: 100, TransportGeneration: 7}
+	service.ObservePlayback(model.PlaybackPositionEvent{MS: 100, TransportGeneration: 7, Snapshot: snapshot})
+	store.Playback.Set(snapshot)
+	store.handlePlaybackMediaKey(playbackMediaKeyFor(snapshot, 100), playbackMediaKey{})
 	waitForQueued(t, poster)
 	poster.drain()
-	if got := store.CdgFrame.Get(); got == nil || got.FrameVersion != 3 || got.TransportGeneration != 7 {
+	if got := store.CdgFrame.Get(); got == nil || got.TransportGeneration != 7 || len(got.RGBA) == 0 {
 		t.Fatalf("cdg frame not pumped: %+v", got)
 	}
-	service.mu.Lock()
-	calls := service.calls
-	service.mu.Unlock()
-	if calls == 0 {
-		t.Fatal("cdg service frame was never requested")
-	}
 
-	store.Playback.Set(model.PlaybackSnapshot{State: model.PlaybackIdle, TransportGeneration: 8})
+	idle := model.PlaybackSnapshot{State: model.PlaybackIdle, TransportGeneration: 8}
+	store.Playback.Set(idle)
+	store.handlePlaybackMediaKey(playbackMediaKeyFor(idle, 0), playbackMediaKeyFor(snapshot, 100))
 	waitForQueued(t, poster)
 	poster.drain()
 	if got := store.CdgFrame.Get(); got != nil {

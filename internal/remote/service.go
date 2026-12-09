@@ -22,21 +22,26 @@ import (
 
 	librarydb "github.com/thedavidweng/openkara/internal/cache"
 	"github.com/thedavidweng/openkara/internal/config"
-	"github.com/thedavidweng/openkara/internal/contracts"
 	"github.com/thedavidweng/openkara/internal/credentials"
-	"github.com/thedavidweng/openkara/internal/events"
 	"github.com/thedavidweng/openkara/internal/model"
 )
 
-var _ contracts.RemoteService = (*Service)(nil)
-
 type ProviderFactoryFunc func(context.Context, model.RegisteredLibrary) (StorageProvider, error)
+
+type Hooks struct {
+	UploadProgress func(model.RemoteSyncStatus)
+	UploadComplete func(model.RemoteSyncStatus)
+	Diagnostics    func(model.RemoteDiagnostics)
+}
+
+func (s *Service) SetHooks(hooks Hooks) { s.hooks = hooks }
+
 type ServiceOption func(*Service)
 
 type Service struct {
 	appDataDir      string
 	config          *config.Manager
-	bus             *events.Bus
+	hooks           Hooks
 	creds           credentials.Store
 	httpClient      *http.Client
 	urlOpener       func(string) error
@@ -51,7 +56,6 @@ type Service struct {
 	syncStop        chan struct{}
 	syncStopOnce    sync.Once
 	syncWorkerDone  chan struct{}
-	libraryUnsub    func()
 	closed          bool
 }
 
@@ -73,7 +77,7 @@ func WithProviderFactory(factory ProviderFactoryFunc) ServiceOption {
 	return func(s *Service) { s.providerFactory = factory }
 }
 
-func NewService(appDataDir string, configManager *config.Manager, bus *events.Bus, store credentials.Store, options ...ServiceOption) (*Service, error) {
+func NewService(appDataDir string, configManager *config.Manager, store credentials.Store, options ...ServiceOption) (*Service, error) {
 	var err error
 	if appDataDir == "" {
 		if appDataDir, err = config.AppDataDir(); err != nil {
@@ -85,13 +89,10 @@ func NewService(appDataDir string, configManager *config.Manager, bus *events.Bu
 			return nil, err
 		}
 	}
-	if bus == nil {
-		bus = events.NewBus()
-	}
 	if err = os.MkdirAll(appDataDir, 0o755); err != nil {
 		return nil, err
 	}
-	s := &Service{appDataDir: appDataDir, config: configManager, bus: bus, creds: store, httpClient: http.DefaultClient, urlOpener: defaultURLOpener, authSessions: map[string]*authSession{}, syncRequests: make(chan struct{}, 1), syncStop: make(chan struct{}), syncWorkerDone: make(chan struct{})}
+	s := &Service{appDataDir: appDataDir, config: configManager, creds: store, httpClient: http.DefaultClient, urlOpener: defaultURLOpener, authSessions: map[string]*authSession{}, syncRequests: make(chan struct{}, 1), syncStop: make(chan struct{}), syncWorkerDone: make(chan struct{})}
 	for _, option := range options {
 		option(s)
 	}
@@ -101,7 +102,6 @@ func NewService(appDataDir string, configManager *config.Manager, bus *events.Bu
 		return nil, err
 	}
 	go s.backgroundSyncWorker()
-	s.libraryUnsub = events.Subscribe(bus, events.LibraryUpdated, func(events.LibraryUpdatedEvent) { s.TriggerSync() })
 	return s, nil
 }
 
@@ -137,9 +137,6 @@ func (s *Service) Close() error {
 	s.triggerMu.Lock()
 	s.closed = true
 	s.triggerMu.Unlock()
-	if s.libraryUnsub != nil {
-		s.libraryUnsub()
-	}
 	s.syncStopOnce.Do(func() { close(s.syncStop) })
 	<-s.syncWorkerDone
 	s.authMu.Lock()
@@ -708,16 +705,16 @@ func clearLibraryOutboxRows(databasePath string, operationIDs []string) error {
 	return nil
 }
 func (s *Service) emitStatuses(songIDs []string, libraryID string, state model.UploadState, percent uint8, detail *string, err error) {
-	if s.bus == nil {
-		return
-	}
 	if len(songIDs) == 0 {
 		songIDs = []string{""}
 	}
 	for _, songID := range songIDs {
-		events.Publish(s.bus, events.RemoteUploadProgress, model.RemoteSyncStatus{SongID: songID, State: state, Percent: percent, RemoteLibraryID: &libraryID, Detail: detail, Error: commandErrorFromErr(err)})
-		if state == model.UploadCompleted {
-			events.Publish(s.bus, events.RemoteUploadComplete, model.RemoteSyncStatus{SongID: songID, State: state, Percent: percent, RemoteLibraryID: &libraryID, Detail: detail})
+		status := model.RemoteSyncStatus{SongID: songID, State: state, Percent: percent, RemoteLibraryID: &libraryID, Detail: detail, Error: commandErrorFromErr(err)}
+		if s.hooks.UploadProgress != nil {
+			s.hooks.UploadProgress(status)
+		}
+		if state == model.UploadCompleted && s.hooks.UploadComplete != nil {
+			s.hooks.UploadComplete(status)
 		}
 	}
 }
@@ -734,10 +731,11 @@ func sortedStrings(input []string) []string {
 	return out
 }
 func (s *Service) emitDiagnostics() {
-	if s.bus != nil {
-		if diagnostics, err := s.Diagnostics(context.Background()); err == nil {
-			events.Publish(s.bus, events.RemoteSyncStatusChanged, diagnostics)
-		}
+	if s.hooks.Diagnostics == nil {
+		return
+	}
+	if diagnostics, err := s.Diagnostics(context.Background()); err == nil {
+		s.hooks.Diagnostics(diagnostics)
 	}
 }
 func (s *Service) updateRemoteRevision(libraryID string, revision *string) {

@@ -17,7 +17,6 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/thedavidweng/openkara/internal/cache"
-	"github.com/thedavidweng/openkara/internal/events"
 	lyricslib "github.com/thedavidweng/openkara/internal/lyrics"
 	"github.com/thedavidweng/openkara/internal/model"
 )
@@ -97,8 +96,8 @@ func (s *Service) report(job *importJob, track model.StreamingTrack, state model
 	job.states[track.RemoteTrackID] = state
 	completed, total := job.completed, uint32(len(job.items))
 	job.mu.Unlock()
-	if s.bus != nil {
-		events.Publish(s.bus, events.StreamingImportProgress, model.StreamingImportEvent{SourceID: job.sourceID, JobID: job.jobID, RemoteTrackID: track.RemoteTrackID, Title: track.Title, Artist: track.Artist, State: state, Completed: completed, Total: total})
+	if s.hooks.ImportProgress != nil {
+		s.hooks.ImportProgress(model.StreamingImportEvent{SourceID: job.sourceID, JobID: job.jobID, RemoteTrackID: track.RemoteTrackID, Title: track.Title, Artist: track.Artist, State: state, Completed: completed, Total: total})
 	}
 }
 
@@ -380,8 +379,8 @@ func (s *Service) addSongToImportPlaylist(ctx context.Context, job *importJob, s
 		return
 	}
 	err = withTx(ctx, db.DB, func(tx *sql.Tx) error { return addSongToPlaylistTx(ctx, tx, playlistID, songID) })
-	if err == nil && s.bus != nil {
-		events.Publish(s.bus, events.LibraryUpdated, events.LibraryUpdatedEvent{Reason: "streaming-import-playlist"})
+	if err == nil && s.hooks.LibraryChanged != nil {
+		s.hooks.LibraryChanged("streaming-import-playlist")
 	}
 }
 
@@ -599,8 +598,8 @@ func (s *Service) runJob(ctx context.Context, job *importJob, start int, overwri
 	job.phase = "completed"
 	job.mu.Unlock()
 	progress := s.progress(job, model.StreamingImportCompleted)
-	if s.bus != nil {
-		events.Publish(s.bus, events.StreamingImportComplete, progress)
+	if s.hooks.ImportComplete != nil {
+		s.hooks.ImportComplete(progress)
 	}
 	return progress, nil
 }

@@ -19,7 +19,6 @@ func BannerHost(store *uistate.AppStore) ui.Element {
 			store.Banner.Get()
 			store.ModelBootstrap.Get()
 			store.RuntimeStatus.Get()
-			store.UpdateAvailable.Get()
 			store.StreamingSources.Get()
 			ui.Untrack(func() any {
 				show := func(options uikit.BannerOptions) {
@@ -81,10 +80,6 @@ func BannerHost(store *uistate.AppStore) ui.Element {
 					return nil
 				}
 
-				if update := store.UpdateAvailable.Peek(); update != nil {
-					show(uikit.BannerOptions{Kind: uikit.BannerInfo, Title: tr(store, "updater.available", map[string]any{"version": update.Version}), ActionLabel: tr(store, "updater.update"), OnAction: checkForAppUpdates})
-					return nil
-				}
 				for _, source := range store.StreamingSources.Peek() {
 					if source.LastError != nil && strings.Contains(strings.ToLower(source.LastError.Code), "auth") {
 						show(uikit.BannerOptions{Kind: uikit.BannerError, Title: tr(store, "catalog.streaming.signInFailed", map[string]any{"message": source.LastError.Message}), Message: source.Name})

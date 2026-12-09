@@ -15,6 +15,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	openkara "github.com/thedavidweng/openkara/internal/app"
 	"github.com/thedavidweng/openkara/internal/config"
+	desktopui "github.com/thedavidweng/openkara/internal/desktop"
 )
 
 var version = "0.23.0"
@@ -110,24 +111,24 @@ func main() {
 	}()
 
 	var mu sync.Mutex
-	var desktop *openkara.App
+	var desktopApp *desktopui.App
 	var pendingURLs []string
 	launchArgs := append([]string(nil), os.Args...)
 
 	handleURL := func(raw string) {
-		if desktop != nil {
-			desktop.HandleDeepLink(raw)
+		if desktopApp != nil {
+			desktopApp.HandleDeepLink(raw)
 		}
 	}
 	handleArgs := func(args []string) {
-		if desktop != nil {
-			desktop.HandleLaunchArgs(args)
+		if desktopApp != nil {
+			desktopApp.HandleLaunchArgs(args)
 		}
 	}
 
 	mygo.App.OnOpenURL(func(raw string) {
 		mu.Lock()
-		if desktop == nil {
+		if desktopApp == nil {
 			pendingURLs = append(pendingURLs, raw)
 			mu.Unlock()
 			return
@@ -136,9 +137,9 @@ func main() {
 		handleURL(raw)
 	})
 	mygo.App.OnSecondInstance(func(args []string, _ string) {
-		if desktop != nil && desktop.Window != nil && !desktop.Window.IsDestroyed() {
-			desktop.Window.Show()
-			desktop.Window.Focus()
+		if desktopApp != nil && desktopApp.Window != nil && !desktopApp.Window.IsDestroyed() {
+			desktopApp.Window.Show()
+			desktopApp.Window.Focus()
 		}
 		if len(args) > 1 {
 			handleArgs(args[1:])
@@ -160,7 +161,7 @@ func main() {
 		}
 		openkara.TraceStartup("startup result received")
 		installWindowStateStore(rt.Services.Config.Dir(), rt.Services.Config.Config().WindowState)
-		desktop = openkara.NewApp(rt, mygo.RunOnMain)
+		desktopApp = desktopui.NewApp(rt, mygo.RunOnMain)
 		openkara.TraceStartup("app store created")
 
 		opts := mygo.WindowOptions{
@@ -171,7 +172,7 @@ func main() {
 			MinHeight: 520,
 			Content: ui.View(func() {
 				openkara.TraceStartup("root view render start")
-				desktop.RootView()
+				desktopApp.RootView()
 				openkara.TraceStartup("root view render done")
 			}),
 			StateKey: "main",
@@ -187,7 +188,7 @@ func main() {
 		openkara.TraceStartup("window created")
 		win.OnReadyToShow(func() { openkara.TraceStartup("window ready to show") })
 		win.OnShow(func() { openkara.TraceStartup("window shown") })
-		desktop.AttachWindow(win)
+		desktopApp.AttachWindow(win)
 		openkara.TraceStartup("window integration attached")
 		if len(launchArgs) > 1 {
 			handleArgs(launchArgs[1:])
@@ -202,8 +203,8 @@ func main() {
 	})
 
 	closeDesktop := func(*mygo.QuitEvent) {
-		if desktop != nil {
-			if err := desktop.Close(); err != nil {
+		if desktopApp != nil {
+			if err := desktopApp.Close(); err != nil {
 				log.Printf("openkara: close runtime: %v", err)
 			}
 		}

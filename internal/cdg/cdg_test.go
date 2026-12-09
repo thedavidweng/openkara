@@ -6,8 +6,6 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
-
-	"github.com/thedavidweng/openkara/internal/model"
 )
 
 func packet(instruction byte, data [16]byte) Packet {
@@ -105,7 +103,7 @@ func TestRendererSnapshotRestoreRoundTrip(t *testing.T) {
 }
 
 func TestServiceSeekableFrameVersionsAndInvalidation(t *testing.T) {
-	service := NewService(nil)
+	service := NewService()
 	packets := make([]Packet, 900)
 	var preset [16]byte
 	preset[0] = 3
@@ -136,14 +134,14 @@ func TestServiceSeekableFrameVersionsAndInvalidation(t *testing.T) {
 	}
 
 	status, _ := service.Status(context.Background())
-	if status.Availability != model.CdgReady || status.PacketCount == nil || *status.PacketCount != 900 {
+	if status.Availability != CdgReady || status.PacketCount == nil || *status.PacketCount != 900 {
 		t.Fatalf("unexpected status %+v", status)
 	}
 	if err := service.InvalidateDeletedSongs(context.Background(), []string{"song"}); err != nil {
 		t.Fatal(err)
 	}
 	status, _ = service.Status(context.Background())
-	if status.Availability != model.CdgNone {
+	if status.Availability != CdgNone {
 		t.Fatalf("invalidated availability = %s", status.Availability)
 	}
 }

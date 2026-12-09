@@ -21,13 +21,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/thedavidweng/openkara/internal/contracts"
 	"github.com/thedavidweng/openkara/internal/credentials"
-	"github.com/thedavidweng/openkara/internal/events"
 	"github.com/thedavidweng/openkara/internal/model"
 )
-
-var _ contracts.SourceHostService = (*Host)(nil)
 
 type HTTPDoer interface {
 	Do(*http.Request) (*http.Response, error)
@@ -37,7 +33,6 @@ type Options struct {
 	DataRoot    string
 	HTTP        HTTPDoer
 	Credentials credentials.Store
-	Events      *events.Bus
 	// AllowLoopbackHTTP is for tests and development registries. Remote HTTP is otherwise rejected.
 	AllowLoopbackHTTP bool
 }
@@ -47,7 +42,7 @@ type Host struct {
 	dataRoot    string
 	http        HTTPDoer
 	credentials credentials.Store
-	bus         *events.Bus
+	onSignIn    func(model.StreamingSession)
 	loopback    bool
 	state       hostState
 	runtimes    map[string]*pluginRuntime
@@ -63,7 +58,7 @@ func New(opts Options) (*Host, error) {
 	if opts.HTTP == nil {
 		opts.HTTP = &http.Client{Timeout: 10 * time.Second}
 	}
-	h := &Host{dataRoot: opts.DataRoot, http: opts.HTTP, credentials: opts.Credentials, bus: opts.Events, loopback: opts.AllowLoopbackHTTP, runtimes: map[string]*pluginRuntime{}}
+	h := &Host{dataRoot: opts.DataRoot, http: opts.HTTP, credentials: opts.Credentials, loopback: opts.AllowLoopbackHTTP, runtimes: map[string]*pluginRuntime{}}
 	for _, dir := range []string{"packages", "source-storage"} {
 		if err := os.MkdirAll(filepath.Join(opts.DataRoot, dir), 0o755); err != nil {
 			return nil, err
@@ -73,6 +68,14 @@ func New(opts Options) (*Host, error) {
 		return nil, err
 	}
 	return h, nil
+}
+
+func (h *Host) SetSignInHook(hook func(model.StreamingSession)) { h.onSignIn = hook }
+
+func (h *Host) publishSignIn(session model.StreamingSession) {
+	if h.onSignIn != nil {
+		h.onSignIn(session)
+	}
 }
 
 func (h *Host) statePath() string { return filepath.Join(h.dataRoot, "state.json") }
@@ -809,9 +812,7 @@ func (h *Host) PollSignIn(ctx context.Context, sourceID, challengeID string) (mo
 				return result, err
 			}
 		}
-		if h.bus != nil {
-			events.Publish(h.bus, events.StreamingSignIn, session)
-		}
+		h.publishSignIn(session)
 	case "expired":
 		result.State = model.AuthPollExpired
 	case "cancelled":
@@ -839,9 +840,7 @@ func (h *Host) SignOut(ctx context.Context, sourceID string) error {
 	if callErr != nil {
 		return callErr
 	}
-	if h.bus != nil {
-		events.Publish(h.bus, events.StreamingSignIn, model.StreamingSession{SourceID: sourceID})
-	}
+	h.publishSignIn(model.StreamingSession{SourceID: sourceID})
 	return nil
 }
 
@@ -864,8 +863,6 @@ func (h *Host) CompleteWebSignIn(ctx context.Context, sourceID, challengeID stri
 		}
 	}
 	session := sessionModel(sourceID, &completion.Session)
-	if h.bus != nil {
-		events.Publish(h.bus, events.StreamingSignIn, session)
-	}
+	h.publishSignIn(session)
 	return session, nil
 }

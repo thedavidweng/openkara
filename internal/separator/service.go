@@ -11,8 +11,6 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/thedavidweng/openkara/internal/contracts"
-	"github.com/thedavidweng/openkara/internal/events"
 	"github.com/thedavidweng/openkara/internal/model"
 )
 
@@ -33,7 +31,6 @@ type StemStore interface {
 
 type ServiceOptions struct {
 	AppDataDir        string
-	Bus               *events.Bus
 	LoadPCM           LoadPCMFunc
 	BackendFactory    BackendFactory
 	HTTPClient        HTTPClient
@@ -44,7 +41,16 @@ type ServiceOptions struct {
 	StemStore         StemStore
 }
 
+type Hooks struct {
+	Progress func(model.SeparationProgress)
+	Status   func(model.SeparationStatus)
+	Batch    func(model.BatchSeparationStatus)
+	Model    func(model.ModelBootstrapStatus)
+	Runtime  func(model.RuntimeStatus)
+}
+
 type Service struct {
+	hooks        Hooks
 	opts         ServiceOptions
 	mu           sync.Mutex
 	statuses     map[string]model.SeparationStatus
@@ -54,8 +60,6 @@ type Service struct {
 	batchCancel  context.CancelFunc
 	bootstrap    bool
 }
-
-var _ contracts.SeparatorService = (*Service)(nil)
 
 func NewService(opts ServiceOptions) *Service {
 	customBackend := opts.BackendFactory != nil
@@ -73,9 +77,16 @@ func NewService(opts ServiceOptions) *Service {
 	}
 	return &Service{opts: opts, statuses: map[string]model.SeparationStatus{}, cancels: map[string]context.CancelFunc{}, bootstrap: !customBackend}
 }
-func publishEvent[T any](bus *events.Bus, topic events.Topic[T], event T) {
-	if bus != nil {
-		events.Publish(bus, topic, event)
+func (s *Service) SetHooks(hooks Hooks) { s.hooks = hooks }
+
+func publishProgress(hook func(model.SeparationProgress), songID string, percent uint8) {
+	if hook != nil {
+		hook(model.SeparationProgress{SongID: songID, Percent: percent})
+	}
+}
+func publishStatus[T any](hook func(T), event T) {
+	if hook != nil {
+		hook(event)
 	}
 }
 func cmdErr(code model.ErrorCode, err error) *model.CommandError {
@@ -152,12 +163,8 @@ func (s *Service) AllStatuses(context.Context) (map[string]model.SeparationStatu
 }
 func (s *Service) publish(st model.SeparationStatus) {
 	switch st.State {
-	case model.SeparationCompleted:
-		publishEvent(s.opts.Bus, events.SeparationComplete, st)
-	case model.SeparationFailed:
-		publishEvent(s.opts.Bus, events.SeparationError, st)
-	case model.SeparationIdle:
-		publishEvent(s.opts.Bus, events.SeparationCancelled, st)
+	case model.SeparationCompleted, model.SeparationFailed, model.SeparationIdle:
+		publishStatus(s.hooks.Status, st)
 	}
 }
 
@@ -236,9 +243,9 @@ func (s *Service) runSeparation(ctx context.Context, songID string) {
 			s.batch.CurrentPercent = pct
 		}
 		s.mu.Unlock()
-		publishEvent(s.opts.Bus, events.SeparationProgress, model.SeparationProgress{SongID: songID, Percent: pct})
+		publishProgress(s.hooks.Progress, songID, pct)
 		if batchProgress {
-			publishEvent(s.opts.Bus, events.BatchSeparationProgress, batch)
+			publishStatus(s.hooks.Batch, batch)
 		}
 	}
 	err = separatePCM(ctx, backend, pcm, s.opts.StemMode, s.stemDir(ctx, songID), s.stemFormat(), progress)
@@ -398,7 +405,7 @@ func (s *Service) StartBatch(_ context.Context, songIDs []string) error {
 	initial := s.batch
 	s.mu.Unlock()
 	go s.runBatch(ctx, songIDs)
-	publishEvent(s.opts.Bus, events.BatchSeparationProgress, initial)
+	publishStatus(s.hooks.Batch, initial)
 	return nil
 }
 func (s *Service) batchAdd(fn func(*model.BatchSeparationStatus)) model.BatchSeparationStatus {
@@ -409,7 +416,7 @@ func (s *Service) batchAdd(fn func(*model.BatchSeparationStatus)) model.BatchSep
 	return out
 }
 func (s *Service) publishBatch() {
-	publishEvent(s.opts.Bus, events.BatchSeparationProgress, s.batchAdd(func(*model.BatchSeparationStatus) {}))
+	publishStatus(s.hooks.Batch, s.batchAdd(func(*model.BatchSeparationStatus) {}))
 }
 func (s *Service) runBatch(ctx context.Context, ids []string) {
 	cancelled := false
@@ -447,9 +454,9 @@ func (s *Service) runBatch(ctx context.Context, ids []string) {
 	s.batchRunning, s.batchCancel = false, nil
 	s.mu.Unlock()
 	if cancelled {
-		publishEvent(s.opts.Bus, events.BatchSeparationCancelled, final)
+		publishStatus(s.hooks.Batch, final)
 	} else {
-		publishEvent(s.opts.Bus, events.BatchSeparationComplete, final)
+		publishStatus(s.hooks.Batch, final)
 	}
 }
 func (s *Service) CancelBatch(context.Context) error {
@@ -511,18 +518,18 @@ func (s *Service) EnsureModel(ctx context.Context, variant model.ModelVariant) e
 		return nil
 	}
 	st := model.ModelBootstrapStatus{State: model.ModelBootstrapDownloading, ModelPath: name, TotalBytes: &d.Size}
-	publishEvent(s.opts.Bus, events.ModelBootstrapProgress, st)
+	publishStatus(s.hooks.Model, st)
 	progress := func(done uint64, total *uint64) {
 		st.DownloadedBytes, st.TotalBytes = &done, total
-		publishEvent(s.opts.Bus, events.ModelBootstrapProgress, st)
+		publishStatus(s.hooks.Model, st)
 	}
 	if err := installModel(ctx, s.opts.HTTPClient, s.opts.AppDataDir, d, catalog.Generation, progress); err != nil {
 		st.State, st.Error = model.ModelBootstrapFailed, cmdErr(model.ErrModelUnavailable, err)
-		publishEvent(s.opts.Bus, events.ModelBootstrapError, st)
+		publishStatus(s.hooks.Model, st)
 		return err
 	}
 	st.State = model.ModelBootstrapReady
-	publishEvent(s.opts.Bus, events.ModelBootstrapReady, st)
+	publishStatus(s.hooks.Model, st)
 	return nil
 }
 func (s *Service) RemoveModel(_ context.Context, variant model.ModelVariant) error {
@@ -591,18 +598,18 @@ func (s *Service) PrepareRuntime(ctx context.Context) error {
 		return nil
 	}
 	st := model.RuntimeStatus{State: model.RuntimeDownloading, TargetTriple: CurrentTargetTriple(), TotalBytes: &rt.ByteSize, Version: rt.Runtime.Version}
-	publishEvent(s.opts.Bus, events.RuntimeBootstrapProgress, st)
+	publishStatus(s.hooks.Runtime, st)
 	progress := func(done uint64, total *uint64) {
 		st.DownloadedBytes, st.TotalBytes = &done, total
-		publishEvent(s.opts.Bus, events.RuntimeBootstrapProgress, st)
+		publishStatus(s.hooks.Runtime, st)
 	}
 	if _, err := installRuntime(ctx, s.opts.HTTPClient, s.opts.AppDataDir, rt, plugin, progress); err != nil {
 		st.State, st.Error = model.RuntimeFailed, cmdErr(model.ErrRuntimePostDownloadTimeout, err)
-		publishEvent(s.opts.Bus, events.RuntimeBootstrapError, st)
+		publishStatus(s.hooks.Runtime, st)
 		return err
 	}
 	st.State = model.RuntimeReady
-	publishEvent(s.opts.Bus, events.RuntimeBootstrapReady, st)
+	publishStatus(s.hooks.Runtime, st)
 	return nil
 }
 func (s *Service) DeleteRuntime(ctx context.Context) error {

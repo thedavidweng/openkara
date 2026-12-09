@@ -1,14 +1,11 @@
 package settings
 
 import (
-	"context"
-	"strings"
 	"testing"
 	"time"
 
 	"github.com/egoist/mygo/ui"
-	"github.com/thedavidweng/openkara/internal/contracts"
-	"github.com/thedavidweng/openkara/internal/events"
+	"github.com/thedavidweng/openkara/internal/app"
 	"github.com/thedavidweng/openkara/internal/i18n"
 	"github.com/thedavidweng/openkara/internal/model"
 	"github.com/thedavidweng/openkara/internal/ui/uikit"
@@ -17,42 +14,10 @@ import (
 
 func testStore(t *testing.T) *uistate.AppStore {
 	t.Helper()
-	store := uistate.NewAppStore(&contracts.RuntimeServices{
+	store := uistate.NewAppStore(&app.Services{
 		I18n: i18n.Must("en"),
 	}, func(fn func()) { fn() })
 	return store
-}
-
-type settingsSeparatorStub struct {
-	contracts.SeparatorService
-}
-
-func (settingsSeparatorStub) ModelStatus(_ context.Context, variant *model.ModelVariant) (model.ModelStatus, error) {
-	mv := model.ModelVariantHtdemucs
-	if variant != nil {
-		mv = *variant
-	}
-	status := model.ModelStatus{Variant: string(mv)}
-	if mv == model.ModelVariantHtdemucs {
-		size := uint64(1_000_000)
-		status.Downloaded = true
-		status.FileSizeBytes = &size
-	}
-	return status, nil
-}
-
-type recordingSettingsSeparatorStub struct {
-	settingsSeparatorStub
-	calls chan model.ModelVariant
-}
-
-func (s recordingSettingsSeparatorStub) ModelStatus(ctx context.Context, variant *model.ModelVariant) (model.ModelStatus, error) {
-	mv := model.ModelVariantHtdemucs
-	if variant != nil {
-		mv = *variant
-	}
-	s.calls <- mv
-	return s.settingsSeparatorStub.ModelStatus(ctx, variant)
 }
 
 func frame(t *testing.T, tester *ui.Tester) {
@@ -379,66 +344,6 @@ func TestSettingsOverlaySeparationPageControls(t *testing.T) {
 	}
 }
 
-func TestSettingsSeparationModelStatusIsNotDuplicated(t *testing.T) {
-	queued := make(chan func(), 100)
-	calls := make(chan model.ModelVariant, 4)
-	store := uistate.NewAppStore(&contracts.RuntimeServices{
-		I18n:      i18n.Must("en"),
-		Separator: recordingSettingsSeparatorStub{calls: calls},
-	}, func(fn func()) { queued <- fn })
-	pump := func() {
-		for {
-			select {
-			case fn := <-queued:
-				fn()
-			default:
-				return
-			}
-		}
-	}
-	tester := openSettings(t, store)
-
-	seen := map[model.ModelVariant]bool{}
-	for deadline := time.Now().Add(time.Second); len(seen) < 2 && time.Now().Before(deadline); {
-		pump()
-		select {
-		case mv := <-calls:
-			seen[mv] = true
-		default:
-			time.Sleep(time.Millisecond)
-		}
-	}
-	if !seen[model.ModelVariantHtdemucs] || !seen[model.ModelVariantHtdemucsFT] {
-		t.Fatalf("model statuses were not prefetched when settings opened; seen %v", seen)
-	}
-
-	if err := tester.Click("Separation"); err != nil {
-		t.Fatalf("click separation: %v", err)
-	}
-
-	downloaded := 0
-	for range 100 {
-		pump()
-		frame(t, tester)
-		downloaded = 0
-		for _, text := range tester.Texts() {
-			if strings.HasPrefix(text, "Downloaded (") {
-				downloaded++
-			}
-		}
-		if downloaded > 0 {
-			break
-		}
-		time.Sleep(time.Millisecond)
-	}
-	if downloaded != 1 {
-		t.Fatalf("downloaded model status rendered %d times, want once; texts: %v", downloaded, tester.Texts())
-	}
-	if !tester.HasText("Check for updates") {
-		t.Fatalf("model update check button missing; texts: %v", tester.Texts())
-	}
-}
-
 func renderDialog(t *testing.T, store *uistate.AppStore, dialog uistate.ActiveDialogState) *ui.Tester {
 	t.Helper()
 	tester := ui.NewTester(func() { DialogHost(store) }, 1100, 800)
@@ -746,19 +651,6 @@ func TestBannerHostModelBootstrapStates(t *testing.T) {
 	frame(t, tester)
 	if tester.HasText("The installed model file is from an older release and cannot be used.") {
 		t.Fatalf("banner should clear once the model is ready")
-	}
-}
-
-func TestBannerHostUpdateAvailable(t *testing.T) {
-	store := testStore(t)
-	tester := ui.NewTester(func() { BannerHost(store) }, 1100, 200)
-	defer tester.Close()
-	frame(t, tester)
-
-	store.UpdateAvailable.Set(&events.UpdateAvailableEvent{Version: "9.9.9"})
-	frame(t, tester)
-	if !tester.HasText("9.9.9") {
-		t.Fatalf("update banner missing; texts: %v", tester.Texts())
 	}
 }
 

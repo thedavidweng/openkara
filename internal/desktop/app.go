@@ -1,4 +1,4 @@
-package app
+package desktop
 
 import (
 	"context"
@@ -12,7 +12,7 @@ import (
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
-	"github.com/thedavidweng/openkara/internal/events"
+	"github.com/thedavidweng/openkara/internal/app"
 	"github.com/thedavidweng/openkara/internal/ui/settings"
 	"github.com/thedavidweng/openkara/internal/ui/shell"
 	"github.com/thedavidweng/openkara/internal/ui/stage"
@@ -24,7 +24,7 @@ import (
 // App owns the composed native UI and the desktop integration objects tied to
 // the main window.
 type App struct {
-	Runtime *Runtime
+	Runtime *app.Runtime
 	Store   *uistate.AppStore
 	Monitor *windows.MonitorManager
 	SignIn  *windows.SignInManager
@@ -39,7 +39,7 @@ type App struct {
 	stopDisplayWatch func()
 }
 
-func NewApp(runtime *Runtime, postMain func(func())) *App {
+func NewApp(runtime *app.Runtime, postMain func(func())) *App {
 	if postMain == nil {
 		postMain = func(fn func()) { fn() }
 	}
@@ -53,19 +53,19 @@ func NewApp(runtime *Runtime, postMain func(func())) *App {
 		ctx:     ctx,
 		cancel:  cancel,
 	}
-	store.SubscribeEvents(ctx)
+	store.SubscribeEvents(ctx, runtime.AttachCompletedStems)
 	return app
 }
 
 func (a *App) StartBackground() {
 	a.backgroundOnce.Do(func() {
-		TraceStartup("background startup start")
+		app.TraceStartup("background startup start")
 		if a.Runtime != nil {
 			a.Runtime.StartDeferredServices()
 		}
 		a.Store.RefreshLibrary()
 		a.Store.RefreshStreaming()
-		TraceStartup("background startup scheduled")
+		app.TraceStartup("background startup scheduled")
 	})
 }
 
@@ -80,30 +80,30 @@ func (a *App) AttachWindow(win *mygo.Window) {
 	if a.Monitor != nil {
 		a.Monitor.SetMainWindow(win)
 	}
-	TraceStartup("attach monitor configured")
+	app.TraceStartup("attach monitor configured")
 	menu := shell.BuildAppMenu(a.Store, win)
-	TraceStartup("app menu built")
+	app.TraceStartup("app menu built")
 	if runtime.GOOS == "darwin" {
 		mygo.App.SetMenu(menu)
 	} else {
 		win.SetMenu(menu)
 	}
-	TraceStartup("app menu installed")
+	app.TraceStartup("app menu installed")
 	a.unbindDrop = shell.BindFileDrop(win, a.Store)
-	TraceStartup("file drop bound")
+	app.TraceStartup("file drop bound")
 	a.stopDisplayWatch = a.Monitor.StartDisplayWatch()
-	TraceStartup("display watch started")
+	app.TraceStartup("display watch started")
 	a.Store.RefreshMonitors()
-	TraceStartup("monitor refresh scheduled")
+	app.TraceStartup("monitor refresh scheduled")
 	win.OnShow(func() {
 		a.StartBackground()
-		TraceStartup("youtube window attach start")
+		app.TraceStartup("youtube window attach start")
 		if err := windows.AttachYoutubeWindow(a.Store, win); err != nil {
 			a.Store.ReportError("Attach YouTube player", err)
 		}
-		TraceStartup("youtube window attach done")
+		app.TraceStartup("youtube window attach done")
 	})
-	TraceStartup("youtube window attach deferred")
+	app.TraceStartup("youtube window attach deferred")
 }
 
 // RootView composes the application shell, center workspace, playback chrome,
@@ -156,10 +156,10 @@ func (a *App) RootView() ui.Element {
 // the URL was recognized.
 func (a *App) HandleDeepLink(raw string) bool {
 	target := registryDeepLinkTarget(raw)
-	if target == "" || a.Runtime == nil || a.Runtime.Services == nil || a.Runtime.Services.Events == nil {
+	if target == "" || a.Store == nil {
 		return false
 	}
-	events.Publish(a.Runtime.Services.Events, events.SourceRegistryLink, events.SourceRegistryLinkEvent{DeepLinkURL: target})
+	a.Store.PendingRegistryURL.Set(target)
 	return true
 }
 

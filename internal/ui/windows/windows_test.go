@@ -9,9 +9,13 @@ import (
 	"testing"
 	"time"
 
+	"encoding/json"
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
-	"github.com/thedavidweng/openkara/internal/contracts"
+
+	"github.com/thedavidweng/openkara/internal/airplay"
+	"github.com/thedavidweng/openkara/internal/app"
+	"github.com/thedavidweng/openkara/internal/catalog"
 	"github.com/thedavidweng/openkara/internal/model"
 	"github.com/thedavidweng/openkara/internal/ui/uistate"
 )
@@ -59,93 +63,66 @@ func waitForQueued(t *testing.T, poster *queuedPoster) {
 	t.Fatal("timed out waiting for UI update")
 }
 
-func newTestStore(services *contracts.RuntimeServices) (*uistate.AppStore, *queuedPoster) {
+func newTestStore(services *app.Services) (*uistate.AppStore, *queuedPoster) {
 	poster := &queuedPoster{}
 	return uistate.NewAppStore(services, poster.post), poster
 }
 
-type fakeCatalog struct {
-	browseListing   model.StreamingTrackListing
-	searchListing   model.StreamingTrackListing
-	playlistListing model.StreamingPlaylistListing
-	playlistDetail  model.StreamingPlaylistDetail
-	browseCalled    chan struct{}
-	searchQueries   chan string
-	previewCalls    chan [2]string
+type fakeSource struct {
+	browseCalled  chan struct{}
+	searchQueries chan string
+	previewCalls  chan [2]string
 }
 
-func newFakeCatalog() *fakeCatalog {
-	return &fakeCatalog{
-		browseListing:   model.StreamingTrackListing{Tracks: []model.StreamingTrack{{SourceID: "source", RemoteTrackID: "remote 1", Title: "Song One", Artist: "Artist One"}}},
-		searchListing:   model.StreamingTrackListing{Tracks: []model.StreamingTrack{{SourceID: "source", RemoteTrackID: "remote 2", Title: "Streaming Hit", Artist: "Remote Artist"}}},
-		playlistListing: model.StreamingPlaylistListing{Items: []model.StreamingPlaylist{{SourceID: "source", RemoteID: "playlist", Name: "Karaoke Mix"}}},
-		playlistDetail:  model.StreamingPlaylistDetail{SourceID: "source", RemoteID: "playlist", Name: "Karaoke Mix", Tracks: []model.StreamingTrack{{SourceID: "source", RemoteTrackID: "remote 1", Title: "Song One", Artist: "Artist One"}}},
-		browseCalled:    make(chan struct{}, 4),
-		searchQueries:   make(chan string, 8),
-		previewCalls:    make(chan [2]string, 4),
+func newFakeSource() *fakeSource {
+	return &fakeSource{browseCalled: make(chan struct{}, 4), searchQueries: make(chan string, 8), previewCalls: make(chan [2]string, 4)}
+}
+
+func pluginTrack(id, title, artist string) map[string]any {
+	return map[string]any{"id": id, "title": title, "artists": []string{artist}}
+}
+
+func (f *fakeSource) CallSource(_ context.Context, sourceID, method string, params any, out any) error {
+	var payload any
+	switch method {
+	case "liked_tracks":
+		f.browseCalled <- struct{}{}
+		payload = map[string]any{"items": []map[string]any{pluginTrack("remote 1", "Song One", "Artist One")}}
+	case "search":
+		if values, ok := params.(map[string]any); ok {
+			f.searchQueries <- values["query"].(string)
+		}
+		payload = map[string]any{"items": []map[string]any{pluginTrack("remote 2", "Streaming Hit", "Remote Artist")}}
+	case "playlists":
+		payload = map[string]any{"items": []map[string]any{{"id": "playlist", "name": "Karaoke Mix"}}}
+	case "playlist.tracks":
+		payload = map[string]any{"playlist": map[string]any{"id": "playlist", "name": "Karaoke Mix"}, "items": []map[string]any{pluginTrack("remote 1", "Song One", "Artist One")}}
+	case "tracks.get":
+		payload = map[string]any{"items": []map[string]any{pluginTrack("remote 1", "Song One", "Artist One")}, "missing_ids": []string{}}
+	case "media.resolve":
+		if values, ok := params.(map[string]any); ok {
+			f.previewCalls <- [2]string{sourceID, values["track_id"].(string)}
+		}
+		payload = map[string]any{"kind": "media", "media": map[string]any{"url": "https://media.example/song.mp3", "headers": map[string]string{}, "file_extension": "mp3"}}
+	default:
+		return errors.New("unexpected source method " + method)
 	}
+	data, err := json.Marshal(payload)
+	if err != nil {
+		return err
+	}
+	return json.Unmarshal(data, out)
 }
 
-func (f *fakeCatalog) Browse(context.Context, string, *string) (model.StreamingTrackListing, error) {
-	f.browseCalled <- struct{}{}
-	return f.browseListing, nil
+func newTestCatalog(t *testing.T) (*catalog.Service, *fakeSource) {
+	t.Helper()
+	source := newFakeSource()
+	service, err := catalog.New(catalog.Options{DataRoot: t.TempDir(), Source: source})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return service, source
 }
-func (f *fakeCatalog) Search(_ context.Context, _ string, query string, _ *string) (model.StreamingTrackListing, error) {
-	f.searchQueries <- query
-	return f.searchListing, nil
-}
-func (f *fakeCatalog) ListPlaylists(context.Context, string, *string) (model.StreamingPlaylistListing, error) {
-	return f.playlistListing, nil
-}
-func (f *fakeCatalog) Playlist(context.Context, string, string, *string) (model.StreamingPlaylistDetail, error) {
-	return f.playlistDetail, nil
-}
-func (f *fakeCatalog) ResolveMatch(context.Context, string) (model.PlayableMatch, error) {
-	return model.PlayableMatch{}, nil
-}
-func (f *fakeCatalog) Preview(_ context.Context, sourceID, remoteTrackID string) (model.StreamingPreview, error) {
-	f.previewCalls <- [2]string{sourceID, remoteTrackID}
-	return model.StreamingPreview{SourceID: sourceID, RemoteTrackID: remoteTrackID}, nil
-}
-func (f *fakeCatalog) RememberPlayableMatch(context.Context, string, string, string, string) error {
-	return nil
-}
-func (f *fakeCatalog) ImportTracks(context.Context, string, []string) (model.StreamingImportProgress, error) {
-	return model.StreamingImportProgress{}, nil
-}
-func (f *fakeCatalog) ImportPlaylist(context.Context, string, string) (model.StreamingImportProgress, error) {
-	return model.StreamingImportProgress{}, nil
-}
-func (f *fakeCatalog) ImportJob(context.Context, string, string) (model.StreamingImportJob, error) {
-	return model.StreamingImportJob{}, nil
-}
-func (f *fakeCatalog) CancelImport(context.Context, string, string) error { return nil }
-func (f *fakeCatalog) ResolveImportConflict(context.Context, string, string, bool) (model.StreamingImportProgress, error) {
-	return model.StreamingImportProgress{}, nil
-}
-func (f *fakeCatalog) ResolveYouTube(context.Context, string) (model.YoutubeResolution, error) {
-	return model.YoutubeResolution{}, errors.New("not implemented")
-}
-func (f *fakeCatalog) SetYouTubeEnabled(context.Context, bool) error { return nil }
-
-type fakeAirPlay struct {
-	modeCalls chan model.AirPlayAudienceMode
-}
-
-func (f *fakeAirPlay) OutputState(context.Context) (model.AirPlayState, error) {
-	return model.AirPlayState{}, nil
-}
-func (f *fakeAirPlay) SetMode(_ context.Context, mode model.AirPlayAudienceMode, _ *string) (model.AirPlayState, error) {
-	f.modeCalls <- mode
-	return model.AirPlayState{Active: mode != model.AirPlayAudienceIdle, Mode: mode, Phase: model.AirPlayPhasePlaying}, nil
-}
-func (f *fakeAirPlay) ShowAudienceWindow(context.Context, *string) error { return nil }
-func (f *fakeAirPlay) CloseAudienceWindow(context.Context) error         { return nil }
-func (f *fakeAirPlay) ListMonitors(context.Context) ([]model.MonitorInfo, error) {
-	return nil, nil
-}
-func (f *fakeAirPlay) SyncAudience(context.Context, model.AudienceState) error { return nil }
-
 func streamingTestSource() model.StreamingSource {
 	version := "1.0.0"
 	return model.StreamingSource{
@@ -261,8 +238,8 @@ func TestMonitorPickerListsMonitorsAndDefaultPrefersSecondExternal(t *testing.T)
 }
 
 func TestStreamingTrackContextMenuPlaysPreviewAndImports(t *testing.T) {
-	catalog := newFakeCatalog()
-	store, _ := newTestStore(&contracts.RuntimeServices{Catalog: catalog})
+	catalogService, caller := newTestCatalog(t)
+	store, _ := newTestStore(&app.Services{Catalog: catalogService})
 	track := model.StreamingTrack{SourceID: "source", RemoteTrackID: "remote 1", Title: "Song One", Artist: "Artist One"}
 	store.StreamingTracks.Set([]model.StreamingTrack{track})
 	selected := ui.NewSet[string]()
@@ -287,7 +264,7 @@ func TestStreamingTrackContextMenuPlaysPreviewAndImports(t *testing.T) {
 		t.Fatalf("choose preview item: %v", err)
 	}
 	select {
-	case got := <-catalog.previewCalls:
+	case got := <-caller.previewCalls:
 		if got != [2]string{"source", "remote 1"} {
 			t.Fatalf("preview call = %v", got)
 		}
@@ -313,8 +290,8 @@ func TestStreamingTrackContextMenuPlaysPreviewAndImports(t *testing.T) {
 }
 
 func TestStreamingBrowserTabsTracksAndSelection(t *testing.T) {
-	catalog := newFakeCatalog()
-	store, poster := newTestStore(&contracts.RuntimeServices{Catalog: catalog})
+	catalogService, caller := newTestCatalog(t)
+	store, poster := newTestStore(&app.Services{Catalog: catalogService})
 	source := streamingTestSource()
 	store.StreamingSources.Set([]model.StreamingSource{source})
 	store.ActiveStreamingSourceID.Set(source.SourceID)
@@ -323,7 +300,7 @@ func TestStreamingBrowserTabsTracksAndSelection(t *testing.T) {
 	tester := ui.NewTester(func() { StreamingBrowser(store, manager) }, 900, 700)
 	tester.Frame()
 	select {
-	case <-catalog.browseCalled:
+	case <-caller.browseCalled:
 	case <-time.After(2 * time.Second):
 		t.Fatal("catalog browse was not requested")
 	}
@@ -459,8 +436,8 @@ func TestYoutubeURLWithPosition(t *testing.T) {
 }
 
 func TestAirPlayButtonTogglesService(t *testing.T) {
-	airplay := &fakeAirPlay{modeCalls: make(chan model.AirPlayAudienceMode, 2)}
-	store, poster := newTestStore(&contracts.RuntimeServices{AirPlay: airplay})
+	airplayService := airplay.NewService()
+	store, poster := newTestStore(&app.Services{AirPlay: airplayService})
 	tester := ui.NewTester(func() { AirPlayButton(store) }, 500, 200)
 	tester.Frame()
 	if access, ok := tester.AccessByRole(ui.RoleButton, "Toggle AirPlay audience output"); !ok || access.Bounds.W != 28 || access.Bounds.H != 28 {
@@ -472,16 +449,12 @@ func TestAirPlayButtonTogglesService(t *testing.T) {
 	if err := tester.Click("Toggle AirPlay audience output"); err != nil {
 		t.Fatalf("click AirPlay: %v", err)
 	}
-	select {
-	case mode := <-airplay.modeCalls:
-		if mode != model.AirPlayAudienceLyrics {
-			t.Fatalf("mode = %q, want lyrics", mode)
-		}
-	case <-time.After(2 * time.Second):
-		t.Fatal("SetMode was not called")
-	}
 	waitForQueued(t, poster)
 	poster.drain()
+	state, err := airplayService.OutputState(context.Background())
+	if err != nil || state.Mode != model.AirPlayAudienceLyrics {
+		t.Fatalf("mode = %q, want lyrics (%v)", state.Mode, err)
+	}
 	tester.Frame()
 	if !store.AirPlayState.Peek().Active {
 		t.Fatalf("AirPlay state was not updated")

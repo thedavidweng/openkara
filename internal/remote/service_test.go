@@ -12,7 +12,6 @@ import (
 
 	"github.com/thedavidweng/openkara/internal/config"
 	"github.com/thedavidweng/openkara/internal/credentials"
-	"github.com/thedavidweng/openkara/internal/events"
 	"github.com/thedavidweng/openkara/internal/model"
 )
 
@@ -24,7 +23,7 @@ func newMemoryBackedService(t *testing.T) (*Service, *MemoryProvider, string, st
 		t.Fatal(err)
 	}
 	provider := NewMemoryProvider()
-	service, err := NewService(appData, cfg, events.NewBus(), credentials.NewMemoryStore(), WithProviderFactory(func(context.Context, model.RegisteredLibrary) (StorageProvider, error) {
+	service, err := NewService(appData, cfg, credentials.NewMemoryStore(), WithProviderFactory(func(context.Context, model.RegisteredLibrary) (StorageProvider, error) {
 		return provider, nil
 	}))
 	if err != nil {
@@ -87,7 +86,7 @@ func TestAddWebDAVLibraryDoesNotPersistPassword(t *testing.T) {
 	}
 	provider := NewMemoryProvider()
 	creds := credentials.NewMemoryStore()
-	service, err := NewService(appData, cfg, events.NewBus(), creds, WithProviderFactory(func(context.Context, model.RegisteredLibrary) (StorageProvider, error) {
+	service, err := NewService(appData, cfg, creds, WithProviderFactory(func(context.Context, model.RegisteredLibrary) (StorageProvider, error) {
 		return provider, nil
 	}))
 	if err != nil {
@@ -135,8 +134,7 @@ func TestServicePublishConflictKeepLocalAndUseRemote(t *testing.T) {
 	insertTestSong(t, database, "song-a", "Base", "Artist")
 
 	completions := make(chan model.RemoteSyncStatus, 8)
-	unsubscribe := events.Subscribe(service.bus, events.RemoteUploadComplete, func(status model.RemoteSyncStatus) { completions <- status })
-	defer unsubscribe()
+	service.SetHooks(Hooks{UploadComplete: func(status model.RemoteSyncStatus) { completions <- status }})
 	if err := service.UploadSong(ctx, "song-a"); err != nil {
 		t.Fatalf("initial service upload: %v", err)
 	}
@@ -276,7 +274,7 @@ func TestLibraryMutationTriggersBackgroundSync(t *testing.T) {
 	database := filepath.Join(root, "openkara.db")
 	insertTestSong(t, database, "song-sync", "Triggered", "Artist")
 	execSQL(t, database, `INSERT INTO remote_publish_outbox(operation_id,song_ids_json,whole_repository,expected_generation,created_at_ms) VALUES('triggered-op','["song-sync"]',0,0,1)`)
-	events.Publish(service.bus, events.LibraryUpdated, events.LibraryUpdatedEvent{Reason: "test"})
+	service.TriggerSync()
 	deadline := time.Now().Add(3 * time.Second)
 	for {
 		probe, err := readManifest(ctx, provider)

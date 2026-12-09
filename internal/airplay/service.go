@@ -5,12 +5,8 @@ import (
 	"sync"
 	"sync/atomic"
 
-	"github.com/thedavidweng/openkara/internal/contracts"
-	"github.com/thedavidweng/openkara/internal/events"
 	"github.com/thedavidweng/openkara/internal/model"
 )
-
-var _ contracts.AirPlayService = (*Service)(nil)
 
 type ServiceOption func(*Service)
 
@@ -21,44 +17,46 @@ func WithAudioTap(tap *AudioTap) ServiceOption      { return func(s *Service) { 
 // PCM tap. It is safe without a native bridge: on non-macOS platforms and in
 // unit tests all native operations become successful no-ops.
 type Service struct {
-	mu             sync.RWMutex
-	state          model.AirPlayState
-	audience       *model.AudienceState
-	playback       model.PlaybackSnapshot
-	hls            *HLSServer
-	tap            *AudioTap
-	bus            *events.Bus
-	plainTextPage  int
-	active         atomic.Bool
-	unsubscribeBus func()
+	mu            sync.RWMutex
+	state         model.AirPlayState
+	audience      *AudienceState
+	playback      model.PlaybackSnapshot
+	hls           *HLSServer
+	tap           *AudioTap
+	onState       func(model.AirPlayState)
+	plainTextPage int
+	active        atomic.Bool
 }
 
-func NewService(bus *events.Bus, options ...ServiceOption) *Service {
+func NewService(options ...ServiceOption) *Service {
 	service := &Service{
 		state: model.AirPlayState{Mode: model.AirPlayAudienceIdle, Phase: model.AirPlayPhaseIdle},
-		tap:   NewAudioTap(32), bus: bus,
+		tap:   NewAudioTap(32),
 	}
 	for _, option := range options {
 		option(service)
 	}
-	if bus != nil {
-		service.unsubscribeBus = events.Subscribe(bus, events.PlaybackPosition, func(event model.PlaybackPositionEvent) {
-			if !service.active.Load() {
-				return
-			}
-			service.mu.Lock()
-			service.playback = event.Snapshot
-			service.mu.Unlock()
-		})
-	}
 	return service
 }
 
-func (s *Service) Close() {
-	if s.unsubscribeBus != nil {
-		s.unsubscribeBus()
+func (s *Service) SetStateHook(hook func(model.AirPlayState)) { s.onState = hook }
+
+func (s *Service) publishState(state model.AirPlayState) {
+	if s.onState != nil {
+		s.onState(state)
 	}
 }
+
+func (s *Service) ObservePlayback(event model.PlaybackPositionEvent) {
+	if !s.active.Load() {
+		return
+	}
+	s.mu.Lock()
+	s.playback = event.Snapshot
+	s.mu.Unlock()
+}
+
+func (s *Service) Close() {}
 
 func (s *Service) OutputState(ctx context.Context) (model.AirPlayState, error) {
 	if err := ctx.Err(); err != nil {
@@ -103,9 +101,7 @@ func (s *Service) SetMode(ctx context.Context, mode model.AirPlayAudienceMode, m
 		}
 	}
 	state := s.currentState()
-	if s.bus != nil {
-		events.Publish(s.bus, events.AirPlayOutputState, state)
-	}
+	s.publishState(state)
 	return state, routeErr
 }
 
@@ -128,7 +124,7 @@ func (s *Service) ListMonitors(ctx context.Context) ([]model.MonitorInfo, error)
 	return append([]model.MonitorInfo(nil), activeNativeBridge().ListMonitors()...), nil
 }
 
-func (s *Service) SyncAudience(ctx context.Context, audience model.AudienceState) error {
+func (s *Service) SyncAudience(ctx context.Context, audience AudienceState) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -159,10 +155,7 @@ func (s *Service) SyncAudience(ctx context.Context, audience model.AudienceState
 	if err := bridge.SyncAudienceRuntime(runtime, nil); err != nil {
 		return err
 	}
-	if s.bus != nil {
-		events.Publish(s.bus, events.AudienceSync, audience)
-		events.Publish(s.bus, events.AirPlayOutputState, s.currentState())
-	}
+	s.publishState(s.currentState())
 	return nil
 }
 
@@ -217,7 +210,7 @@ func (s *Service) StepPlainTextPage(direction int) bool {
 	return true
 }
 
-func BuildAudienceSceneConfig(state *model.AudienceState) AudienceSceneConfig {
+func BuildAudienceSceneConfig(state *AudienceState) AudienceSceneConfig {
 	config := AudienceSceneConfig{Messages: state.Messages, Viewport: state.Viewport, PresentationSpec: state.PresentationSpec}
 	if state.Mode == model.AirPlayAudienceIdle {
 		return config
@@ -237,7 +230,7 @@ func BuildAudienceSceneConfig(state *model.AudienceState) AudienceSceneConfig {
 	return config
 }
 
-func BuildAudienceRuntime(state *model.AudienceState, playback model.PlaybackSnapshot, generation uint64, plainTextPage int) AudienceRuntime {
+func BuildAudienceRuntime(state *AudienceState, playback model.PlaybackSnapshot, generation uint64, plainTextPage int) AudienceRuntime {
 	runtime := AudienceRuntime{Mode: state.Mode, StreamGeneration: generation, ActiveLineIndex: -1}
 	if state.Mode == model.AirPlayAudienceIdle {
 		return runtime
@@ -272,7 +265,7 @@ func activeLineIndex(lines []model.LyricLine, adjustedMS int64) int {
 	return active
 }
 
-func isPlainTextAudience(state model.AudienceState) bool {
+func isPlainTextAudience(state AudienceState) bool {
 	for _, line := range state.Lines {
 		if line.TimeMS != 0 {
 			return false
@@ -281,7 +274,7 @@ func isPlainTextAudience(state model.AudienceState) bool {
 	return len(state.Lines) > 0
 }
 
-func plainTextLinesPerPage(state model.AudienceState) int {
+func plainTextLinesPerPage(state AudienceState) int {
 	fontSize := float64(max(uint32(1), state.PresentationSpec.FontSizePX))
 	lineHeight := fontSize * state.PresentationSpec.LineHeightMultiple
 	if lineHeight <= 0 {
@@ -295,12 +288,12 @@ func plainTextLinesPerPage(state model.AudienceState) int {
 	return max(1, int(usable/lineHeight))
 }
 
-func plainTextPageCount(state model.AudienceState) int {
+func plainTextPageCount(state AudienceState) int {
 	perPage := plainTextLinesPerPage(state)
 	return max(1, (len(state.Lines)+perPage-1)/perPage)
 }
 
-func PlainTextPagination(state model.AudienceState, pageIndex int) model.PlainTextPageState {
+func PlainTextPagination(state AudienceState, pageIndex int) model.PlainTextPageState {
 	perPage, pageCount := plainTextLinesPerPage(state), plainTextPageCount(state)
 	pageIndex = max(0, min(pageIndex, pageCount-1))
 	start := pageIndex * perPage

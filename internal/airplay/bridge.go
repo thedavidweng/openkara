@@ -32,11 +32,11 @@ type BridgeLyricLine struct {
 }
 
 type AudienceSceneConfig struct {
-	LyricsSongID     *string                        `json:"lyricsSongId"`
-	Lines            []BridgeLyricLine              `json:"lines"`
-	Messages         model.AirPlayAudienceMessages  `json:"messages"`
-	Viewport         model.AirPlayViewport          `json:"viewport"`
-	PresentationSpec model.AudiencePresentationSpec `json:"presentationSpec"`
+	LyricsSongID     *string                  `json:"lyricsSongId"`
+	Lines            []BridgeLyricLine        `json:"lines"`
+	Messages         AirPlayAudienceMessages  `json:"messages"`
+	Viewport         AirPlayViewport          `json:"viewport"`
+	PresentationSpec AudiencePresentationSpec `json:"presentationSpec"`
 }
 
 type AudienceRuntime struct {

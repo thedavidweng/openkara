@@ -1,8 +1,6 @@
 package shell
 
 import (
-	"context"
-	"fmt"
 	"runtime"
 	"strings"
 	"sync"
@@ -10,19 +8,20 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/thedavidweng/openkara/internal/app"
+	"github.com/thedavidweng/openkara/internal/audio"
 	"github.com/thedavidweng/openkara/internal/config"
-	"github.com/thedavidweng/openkara/internal/contracts"
 	"github.com/thedavidweng/openkara/internal/i18n"
 	"github.com/thedavidweng/openkara/internal/model"
 	"github.com/thedavidweng/openkara/internal/ui/uistate"
 )
 
-func testServices() *contracts.RuntimeServices {
+func testServices() *app.Services {
 	translator, err := i18n.New("en")
 	if err != nil {
 		panic(err)
 	}
-	return &contracts.RuntimeServices{I18n: translator}
+	return &app.Services{I18n: translator}
 }
 
 func testStore() *uistate.AppStore {
@@ -59,25 +58,6 @@ func (p *shellPoster) drain() {
 func queuedShellStore() (*uistate.AppStore, *shellPoster) {
 	poster := &shellPoster{}
 	return uistate.NewAppStore(testServices(), poster.post), poster
-}
-
-type shellQueueAudioStub struct {
-	contracts.AudioService
-	queue []model.QueueItem
-}
-
-func (a *shellQueueAudioStub) Enqueue(_ context.Context, songIDs []string, singer string) ([]model.QueueItem, error) {
-	for _, songID := range songIDs {
-		a.queue = append(a.queue, model.QueueItem{ID: fmt.Sprintf("entry-%s", songID), SongID: songID})
-	}
-	return append([]model.QueueItem(nil), a.queue...), nil
-}
-
-func (a *shellQueueAudioStub) PlayNext(_ context.Context, songIDs []string, singer string) ([]model.QueueItem, error) {
-	for i := len(songIDs) - 1; i >= 0; i-- {
-		a.queue = append([]model.QueueItem{{ID: fmt.Sprintf("entry-%s", songIDs[i]), SongID: songIDs[i]}}, a.queue...)
-	}
-	return append([]model.QueueItem(nil), a.queue...), nil
 }
 
 func waitForShellQueue(t *testing.T, poster *shellPoster, store *uistate.AppStore, n int) {
@@ -495,7 +475,7 @@ func TestAlphabetBucketAndBatchCompletionLabels(t *testing.T) {
 
 func TestSongListSelectionAndContextMenu(t *testing.T) {
 	store, poster := queuedShellStore()
-	store.Services.Audio = &shellQueueAudioStub{}
+	store.Services.Audio = audio.NewEngine(audio.MapSongResolver{"a": {Hash: "a"}, "b": {Hash: "b"}, "c": {Hash: "c"}})
 	seedSongs(store)
 	tester := ui.NewTester(func() { Sidebar(store) }, 360, 720)
 	defer tester.Close()

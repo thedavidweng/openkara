@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
-	"github.com/thedavidweng/openkara/internal/contracts"
+	"github.com/thedavidweng/openkara/internal/catalog"
 	"github.com/thedavidweng/openkara/internal/model"
 	"github.com/thedavidweng/openkara/internal/ui/uikit"
 	"github.com/thedavidweng/openkara/internal/ui/uistate"
@@ -105,26 +105,26 @@ func smallButton[V ui.StringValue](theme uikit.Theme, label V, variant uikit.But
 func dimText[V ui.StringValue](theme uikit.Theme, value V, attrs ...style.Attr) ui.Element {
 	return ui.Text(value).Style(append([]style.Attr{style.TextColor(theme.TextDim), style.FontSize(13)}, attrs...)...)
 }
-func fetchStreamingPage(ctx context.Context, catalog contracts.CatalogService, sourceID, operation, playlistID, query, cursorValue string) streamingPageResult {
+func fetchStreamingPage(ctx context.Context, service *catalog.Service, sourceID, operation, playlistID, query, cursorValue string) streamingPageResult {
 	result, cursorPtr := streamingPageResult{}, nonEmptyPtr(cursorValue)
 	var next *string
 	var err error
 	switch operation {
 	case "playlist_tracks":
 		var detail model.StreamingPlaylistDetail
-		detail, err = catalog.Playlist(ctx, sourceID, playlistID, cursorPtr)
+		detail, err = service.Playlist(ctx, sourceID, playlistID, cursorPtr)
 		result.tracks, next = detail.Tracks, detail.NextCursor
 	case "playlists":
 		var listing model.StreamingPlaylistListing
-		listing, err = catalog.ListPlaylists(ctx, sourceID, cursorPtr)
+		listing, err = service.ListPlaylists(ctx, sourceID, cursorPtr)
 		result.playlists, next = listing.Items, listing.NextCursor
 	case "search":
 		var listing model.StreamingTrackListing
-		listing, err = catalog.Search(ctx, sourceID, query, cursorPtr)
+		listing, err = service.Search(ctx, sourceID, query, cursorPtr)
 		result.tracks, next = listing.Tracks, listing.NextCursor
 	default:
 		var listing model.StreamingTrackListing
-		listing, err = catalog.Browse(ctx, sourceID, cursorPtr)
+		listing, err = service.Browse(ctx, sourceID, cursorPtr)
 		result.tracks, next = listing.Tracks, listing.NextCursor
 	}
 	result.err = err
