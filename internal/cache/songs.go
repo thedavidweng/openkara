@@ -213,6 +213,17 @@ func (d *DB) GetSong(ctx context.Context, hash string) (*model.Song, error) {
 	return &songs[0], nil
 }
 
+func (d *DB) GetSongSummary(ctx context.Context, hash string) (*model.Song, error) {
+	songs, err := d.querySongs(ctx, `SELECT hash, file_path, cdg_path, media_g_container, instrumental,
+	language, audio_source_kind, title, artist, album, duration_ms,
+	CASE WHEN cover_art IS NOT NULL THEN 1 ELSE 0 END, imported_at, original_ext, artwork_thumb_path, artwork_preview_path
+	FROM songs WHERE hash = ? LIMIT 1`, false, hash)
+	if err != nil || len(songs) == 0 {
+		return nil, err
+	}
+	return &songs[0], nil
+}
+
 type ArtworkRecord struct {
 	CoverArt           []byte
 	ArtworkThumbPath   *string

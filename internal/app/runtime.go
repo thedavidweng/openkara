@@ -46,18 +46,18 @@ type RuntimeOptions struct {
 type Runtime struct {
 	Services *contracts.RuntimeServices
 
-	ctx    context.Context
-	cancel context.CancelFunc
-	once   sync.Once
-
-	library  *library.Service
-	audio    *audio.Engine
-	cdg      *cdg.Service
-	airplay  *airplay.Service
-	hls      *airplay.HLSServer
-	lyrics   *dynamicLyricsService
-	deferred *deferredRuntimeServices
-	events   *events.Bus
+	ctx     context.Context
+	cancel  context.CancelFunc
+	once    sync.Once
+	bgOnce  sync.Once
+	library *library.Service
+	audio   *audio.Engine
+	cdg     *cdg.Service
+	airplay *airplay.Service
+	hls     *airplay.HLSServer
+	lyrics  *dynamicLyricsService
+	remote  *remote.Service
+	events  *events.Bus
 }
 
 func NewRuntime(ctx context.Context, opts RuntimeOptions) (*Runtime, error) {
@@ -67,44 +67,36 @@ func NewRuntime(ctx context.Context, opts RuntimeOptions) (*Runtime, error) {
 	appDataDir := opts.AppDataDir
 	if appDataDir == "" {
 		var err error
-		appDataDir, err = config.AppDataDir()
-		if err != nil {
+		if appDataDir, err = config.AppDataDir(); err != nil {
 			return nil, err
 		}
 	}
 	if err := os.MkdirAll(appDataDir, 0o755); err != nil {
 		return nil, err
 	}
-	TraceStartup("app data directory ready")
-
 	cfg, err := config.Open(appDataDir)
 	if err != nil {
 		return nil, err
 	}
-	TraceStartup("config opened")
 	bus := events.NewBus()
 	runtimeCtx, cancel := context.WithCancel(ctx)
-	runtime := &Runtime{ctx: runtimeCtx, cancel: cancel, events: bus}
-	cleanup := func() {
-		cancel()
-		bus.Close()
+	rt := &Runtime{ctx: runtimeCtx, cancel: cancel, events: bus}
+	fail := func(err error) (*Runtime, error) {
+		_ = rt.Close()
+		return nil, err
 	}
 
 	librarySvc, err := library.NewService(cfg, bus)
 	if err != nil {
-		cleanup()
-		return nil, err
+		return fail(err)
 	}
-	runtime.library = librarySvc
+	rt.library = librarySvc
 	if opts.LibraryRoot != "" {
 		if _, err := librarySvc.AddLocalLibrary(ctx, opts.LibraryRoot); err != nil {
-			_ = librarySvc.Close()
-			cleanup()
-			return nil, err
+			return fail(err)
 		}
 	}
 	_ = librarySvc.OpenActive()
-	TraceStartup("library service opened")
 
 	language := "en"
 	if configured := cfg.Config().Language; configured != nil && *configured != "" {
@@ -112,64 +104,44 @@ func NewRuntime(ctx context.Context, opts RuntimeOptions) (*Runtime, error) {
 	}
 	translator, err := i18n.New(language)
 	if err != nil {
-		_ = librarySvc.Close()
-		cleanup()
-		return nil, err
+		return fail(err)
 	}
-	TraceStartup("i18n initialized")
 
 	store := opts.Credentials
 	if store == nil {
 		store = credentials.NewSystemStore()
 	}
-
-	remoteOptions := []remote.ServiceOption{}
+	var remoteOpts []remote.ServiceOption
 	if opts.RemoteProviderFactory != nil {
-		remoteOptions = append(remoteOptions, remote.WithProviderFactory(opts.RemoteProviderFactory))
+		remoteOpts = append(remoteOpts, remote.WithProviderFactory(opts.RemoteProviderFactory))
 	}
-	deferred := newDeferredRuntimeServices(func() (contracts.SourceHostService, contracts.CatalogService, contracts.RemoteService, error) {
-		TraceStartup("deferred services init start")
-		remoteSvc, err := remote.NewService(appDataDir, cfg, bus, store, remoteOptions...)
-		if err != nil {
-			return nil, nil, nil, err
-		}
-		TraceStartup("remote service initialized")
-		host, err := sourcehost.New(sourcehost.Options{
-			DataRoot:          filepath.Join(appDataDir, config.StreamingSourcesDirName),
-			Credentials:       store,
-			Events:            bus,
-			AllowLoopbackHTTP: opts.AllowLoopbackHTTP,
-		})
-		if err != nil {
-			_ = remoteSvc.Close()
-			return nil, nil, nil, err
-		}
-		TraceStartup("source host initialized")
-		catalogSvc, err := catalog.New(catalog.Options{
-			DataRoot:    filepath.Join(appDataDir, "catalog"),
-			ArtworkRoot: filepath.Join(appDataDir, config.SourceArtworkDirName),
-			Source:      host,
-			Host:        host,
-			Library:     librarySvc,
-			Config:      cfg,
-			Events:      bus,
-		})
-		if err != nil {
-			_ = remoteSvc.Close()
-			return nil, nil, nil, err
-		}
-		TraceStartup("catalog service initialized")
-		remoteSvc.TriggerSync()
-		go func() {
-			// Recovery is deliberately off the startup path. Cancellation during
-			// shutdown is expected and is not an application error.
-			_ = remoteSvc.RecoverOperations(runtimeCtx)
-		}()
-		TraceStartup("deferred services init done")
-		return host, catalogSvc, remoteSvc, nil
+	remoteSvc, err := remote.NewService(appDataDir, cfg, bus, store, remoteOpts...)
+	if err != nil {
+		return fail(err)
+	}
+	rt.remote = remoteSvc
+
+	host, err := sourcehost.New(sourcehost.Options{
+		DataRoot:          filepath.Join(appDataDir, config.StreamingSourcesDirName),
+		Credentials:       store,
+		Events:            bus,
+		AllowLoopbackHTTP: opts.AllowLoopbackHTTP,
 	})
-	runtime.deferred = deferred
-	TraceStartup("deferred services prepared")
+	if err != nil {
+		return fail(err)
+	}
+	catalogSvc, err := catalog.New(catalog.Options{
+		DataRoot:    filepath.Join(appDataDir, "catalog"),
+		ArtworkRoot: filepath.Join(appDataDir, config.SourceArtworkDirName),
+		Source:      host,
+		Host:        host,
+		Library:     librarySvc,
+		Config:      cfg,
+		Events:      bus,
+	})
+	if err != nil {
+		return fail(err)
+	}
 
 	resolver := &librarySongResolver{library: librarySvc, config: cfg}
 	cdgSvc := cdg.NewService(bus, cdg.WithResolver(cdg.ResolverFunc(func(ctx context.Context, songID string) (string, error) {
@@ -185,35 +157,24 @@ func NewRuntime(ctx context.Context, opts RuntimeOptions) (*Runtime, error) {
 		}
 		return "", os.ErrNotExist
 	})))
-	runtime.cdg = cdgSvc
-	TraceStartup("cdg service initialized")
+	rt.cdg = cdgSvc
 
 	tap := airplay.NewAudioTap(32)
-	hls, hlsErr := airplay.BindHLSServer(filepath.Join(appDataDir, config.AirPlayDirName))
-	if hlsErr == nil {
-		runtime.hls = hls
+	if hls, err := airplay.BindHLSServer(filepath.Join(appDataDir, config.AirPlayDirName)); err == nil {
+		rt.hls = hls
 	}
-	airplaySvc := airplay.NewService(bus, airplay.WithHLSServer(runtime.hls), airplay.WithAudioTap(tap))
-	runtime.airplay = airplaySvc
-	TraceStartup("airplay service initialized")
+	rt.airplay = airplay.NewService(bus, airplay.WithHLSServer(rt.hls), airplay.WithAudioTap(tap))
 
-	var playerOptions []audio.EngineOption
-	if opts.PlayerFactory != nil {
-		playerOptions = append(playerOptions, audio.WithPlayerFactory(opts.PlayerFactory))
-	}
-	playerOptions = append(playerOptions,
+	playerOpts := []audio.EngineOption{
 		audio.WithPCMTap(tap.PushInterleaved),
-		audio.WithRemoteRangeResolver(lazyRemoteService{deferred: deferred}),
+		audio.WithRemoteRangeResolver(remoteSvc),
 		audio.WithStemResolver(audio.StemResolverFunc(func(ctx context.Context, songID string) (model.StemPaths, bool, error) {
 			entry, err := librarySvc.GetStemsCache(ctx, songID)
 			if err != nil || entry == nil {
 				return model.StemPaths{}, false, err
 			}
 			paths := stemPathsFromCacheEntry(entry, activeLibraryRoot(cfg.Config()))
-			if !usableStemPaths(paths) {
-				return model.StemPaths{}, false, nil
-			}
-			return paths, true, nil
+			return paths, usableStemPaths(paths), nil
 		})),
 		audio.WithWaveformCache(
 			func(ctx context.Context, songID string, buckets int) (model.WaveformData, bool, error) {
@@ -223,20 +184,22 @@ func NewRuntime(ctx context.Context, opts RuntimeOptions) (*Runtime, error) {
 				}
 				return model.WaveformData{Peaks: peaks, Buckets: buckets}, true, nil
 			},
-			func(ctx context.Context, songID string, buckets int, waveform model.WaveformData) error {
-				return librarySvc.SaveWaveformCache(ctx, songID, buckets, waveform.Peaks)
+			func(ctx context.Context, songID string, buckets int, wf model.WaveformData) error {
+				return librarySvc.SaveWaveformCache(ctx, songID, buckets, wf.Peaks)
 			},
 		),
-	)
-	audioEngine := audio.NewEngine(resolver, bus, playerOptions...)
-	runtime.audio = audioEngine
-	TraceStartup("audio engine initialized")
+	}
+	if opts.PlayerFactory != nil {
+		playerOpts = append(playerOpts, audio.WithPlayerFactory(opts.PlayerFactory))
+	}
+	audioEngine := audio.NewEngine(resolver, bus, playerOpts...)
+	rt.audio = audioEngine
 
 	appCfg := cfg.Config()
 	_, _ = audioEngine.SetEqEnabled(runtimeCtx, appCfg.EffectiveEqEnabled())
 	_, _ = audioEngine.SetEqGains(runtimeCtx, appCfg.EffectiveEqGainsDB())
 	_ = audioEngine.SetCrossfade(runtimeCtx, model.CrossfadeSettings{Enabled: appCfg.EffectiveCrossfadeEnabled(), DurationMS: appCfg.EffectiveCrossfadeDurationMS()})
-	TraceStartup("audio settings applied")
+
 	separatorSvc := separator.NewService(separator.ServiceOptions{
 		AppDataDir:        appDataDir,
 		Bus:               bus,
@@ -246,45 +209,33 @@ func NewRuntime(ctx context.Context, opts RuntimeOptions) (*Runtime, error) {
 		ExecutionProvider: appCfg.EffectiveExecutionProvider(),
 		StemStore:         librarySvc.SeparatorStemStore(),
 	})
+	rt.lyrics = &dynamicLyricsService{config: cfg, bus: bus}
 
-	lyricsSvc := newDynamicLyricsService(cfg, bus)
-	runtime.lyrics = lyricsSvc
-	TraceStartup("lyrics service initialized")
-
-	runtime.Services = &contracts.RuntimeServices{
-		Library:     librarySvc,
-		Audio:       audioEngine,
-		CDG:         cdgSvc,
-		Separator:   separatorSvc,
-		Lyrics:      lyricsSvc,
-		SourceHost:  lazySourceHostService{deferred: deferred},
-		Catalog:     lazyCatalogService{deferred: deferred},
-		Remote:      lazyRemoteService{deferred: deferred},
-		AirPlay:     airplaySvc,
-		Config:      cfg,
-		Events:      bus,
-		I18n:        translator,
-		Credentials: store,
+	rt.Services = &contracts.RuntimeServices{
+		Library: librarySvc, Audio: audioEngine, CDG: cdgSvc, Separator: separatorSvc,
+		Lyrics: rt.lyrics, SourceHost: host, Catalog: catalogSvc, Remote: remoteSvc,
+		AirPlay: rt.airplay, Config: cfg, Events: bus, I18n: translator, Credentials: store,
 	}
 	events.Subscribe(bus, events.SeparationComplete, func(status model.SeparationStatus) {
 		if status.State != model.SeparationCompleted || !usableStemPaths(status.StemPaths) {
 			return
 		}
-		snapshot, err := audioEngine.Snapshot(runtimeCtx)
-		if err != nil || snapshot.SongID == nil || *snapshot.SongID != status.SongID {
-			return
+		if snap, err := audioEngine.Snapshot(runtimeCtx); err == nil && snap.SongID != nil && *snap.SongID == status.SongID {
+			go func() { _, _ = audioEngine.AttachStems(runtimeCtx, status.SongID, status.StemPaths) }()
 		}
-		go func() {
-			_, _ = audioEngine.AttachStems(runtimeCtx, status.SongID, status.StemPaths)
-		}()
 	})
-	return runtime, nil
+	TraceStartup("runtime created")
+	return rt, nil
 }
 
 func (r *Runtime) StartDeferredServices() {
-	if r != nil && r.deferred != nil {
-		r.deferred.Start()
+	if r == nil || r.remote == nil {
+		return
 	}
+	r.bgOnce.Do(func() {
+		r.remote.TriggerSync()
+		go func() { _ = r.remote.RecoverOperations(r.ctx) }()
+	})
 }
 
 func (r *Runtime) Close() error {
@@ -308,8 +259,8 @@ func (r *Runtime) Close() error {
 		if r.lyrics != nil {
 			result = errors.Join(result, r.lyrics.Close())
 		}
-		if r.deferred != nil {
-			result = errors.Join(result, r.deferred.Close())
+		if r.remote != nil {
+			result = errors.Join(result, r.remote.Close())
 		}
 		if r.library != nil {
 			result = errors.Join(result, r.library.Close())
@@ -334,36 +285,30 @@ func cacheStemPath(root, path string) *string {
 	return &path
 }
 
-func stemPathsFromCacheEntry(entry *cache.StemCacheEntry, root string) model.StemPaths {
+func stemPathsFromCacheEntry(e *cache.StemCacheEntry, root string) model.StemPaths {
+	str := func(p *string) string {
+		if p == nil {
+			return ""
+		}
+		return *p
+	}
 	return model.StemPaths{
-		Vocals: cacheStemPath(root, entry.VocalsPath),
-		Accomp: cacheStemPath(root, entry.AccompPath),
-		Drums:  cacheStemPath(root, strv(entry.DrumsPath)),
-		Bass:   cacheStemPath(root, strv(entry.BassPath)),
-		Other:  cacheStemPath(root, strv(entry.OtherPath)),
+		Vocals: cacheStemPath(root, e.VocalsPath), Accomp: cacheStemPath(root, e.AccompPath),
+		Drums: cacheStemPath(root, str(e.DrumsPath)), Bass: cacheStemPath(root, str(e.BassPath)), Other: cacheStemPath(root, str(e.OtherPath)),
 	}
 }
 
-func strv(v *string) string {
-	if v == nil {
-		return ""
-	}
-	return *v
-}
-
-func existingRegularFile(path *string) bool {
-	if path == nil || *path == "" {
+func existingRegularFile(p *string) bool {
+	if p == nil || *p == "" {
 		return false
 	}
-	info, err := os.Stat(*path)
+	info, err := os.Stat(*p)
 	return err == nil && info.Mode().IsRegular() && info.Size() > 0
 }
 
-func usableStemPaths(paths model.StemPaths) bool {
-	if existingRegularFile(paths.Vocals) && existingRegularFile(paths.Accomp) {
-		return true
-	}
-	return existingRegularFile(paths.Vocals) && existingRegularFile(paths.Drums) && existingRegularFile(paths.Bass) && existingRegularFile(paths.Other)
+func usableStemPaths(p model.StemPaths) bool {
+	return (existingRegularFile(p.Vocals) && existingRegularFile(p.Accomp)) ||
+		(existingRegularFile(p.Vocals) && existingRegularFile(p.Drums) && existingRegularFile(p.Bass) && existingRegularFile(p.Other))
 }
 
 type librarySongResolver struct {
@@ -372,21 +317,17 @@ type librarySongResolver struct {
 }
 
 func (r *librarySongResolver) ResolveSong(ctx context.Context, songID string) (model.Song, error) {
-	songs, err := r.library.ListSongs(ctx)
+	song, err := r.library.GetSong(ctx, songID)
 	if err != nil {
 		return model.Song{}, err
 	}
-	for _, song := range songs {
-		if song.Hash != songID {
-			continue
-		}
-		cfg := r.config.Config()
-		root := activeLibraryRoot(cfg)
-		song.FilePath = absolutizeMediaPath(root, song.FilePath)
-		song.CdgPath = absolutizeMediaPath(root, song.CdgPath)
-		return song, nil
+	if song == nil {
+		return model.Song{}, fmt.Errorf("song %s not found", songID)
 	}
-	return model.Song{}, fmt.Errorf("song %s not found", songID)
+	root := activeLibraryRoot(r.config.Config())
+	song.FilePath = absolutizeMediaPath(root, song.FilePath)
+	song.CdgPath = absolutizeMediaPath(root, song.CdgPath)
+	return *song, nil
 }
 
 func activeLibraryRoot(cfg config.AppConfig) string {
@@ -432,47 +373,35 @@ func decodeSongPCM(ctx context.Context, song model.Song) (audio.PCM, error) {
 	if song.FilePath == nil || *song.FilePath == "" {
 		return audio.PCM{}, fmt.Errorf("song %s has no audio path", song.Hash)
 	}
-	select {
-	case <-ctx.Done():
-		return audio.PCM{}, ctx.Err()
-	default:
+	if err := ctx.Err(); err != nil {
+		return audio.PCM{}, err
 	}
-	path := *song.FilePath
 	if !song.IsMediaGZip() {
-		return audio.DecodeFile(path)
+		return audio.DecodeFile(*song.FilePath)
 	}
-	archive, err := zip.OpenReader(path)
+	archive, err := zip.OpenReader(*song.FilePath)
 	if err != nil {
 		return audio.PCM{}, err
 	}
 	defer archive.Close()
 	for _, member := range archive.File {
-		ext := strings.ToLower(strings.TrimPrefix(filepath.Ext(member.Name), "."))
-		switch ext {
+		switch strings.ToLower(strings.TrimPrefix(filepath.Ext(member.Name), ".")) {
 		case "mp3", "flac", "wav", "ogg", "m4a", "aac", "opus", "aiff", "aif":
-			reader, err := member.Open()
+			r, err := member.Open()
 			if err != nil {
 				return audio.PCM{}, err
 			}
-			data, readErr := io.ReadAll(reader)
-			closeErr := reader.Close()
-			if readErr != nil {
-				return audio.PCM{}, readErr
-			}
-			if closeErr != nil {
-				return audio.PCM{}, closeErr
+			data, readErr := io.ReadAll(r)
+			if err := errors.Join(readErr, r.Close()); err != nil {
+				return audio.PCM{}, err
 			}
 			pcm, _, err := audio.DecodeReadSeeker(bytes.NewReader(data))
 			return pcm, err
 		}
 	}
-	return audio.PCM{}, fmt.Errorf("zip %s contains no supported audio member", path)
+	return audio.PCM{}, fmt.Errorf("zip %s contains no supported audio member", *song.FilePath)
 }
 
-// dynamicLyricsService points the single lyrics implementation at the active
-// library database. The active library can be created or repaired after the
-// process starts, so a fixed path chosen at startup would strand lyrics on
-// first-run and missing-library recovery.
 type dynamicLyricsService struct {
 	config *config.Manager
 	bus    *events.Bus
@@ -480,10 +409,6 @@ type dynamicLyricsService struct {
 	key    string
 	svc    *lyrics.Service
 	closed bool
-}
-
-func newDynamicLyricsService(cfg *config.Manager, bus *events.Bus) *dynamicLyricsService {
-	return &dynamicLyricsService{config: cfg, bus: bus}
 }
 
 func (d *dynamicLyricsService) active() (*lyrics.Service, error) {
@@ -507,8 +432,7 @@ func (d *dynamicLyricsService) active() (*lyrics.Service, error) {
 	if err != nil {
 		return nil, err
 	}
-	d.key = key
-	d.svc = svc
+	d.key, d.svc = key, svc
 	return svc, nil
 }
 
@@ -524,12 +448,12 @@ func (d *dynamicLyricsService) Close() error {
 	return err
 }
 
-func (d *dynamicLyricsService) Lyrics(ctx context.Context, songID string, positionMS *uint64) (model.LyricsDocument, error) {
+func (d *dynamicLyricsService) Lyrics(ctx context.Context, songID string, pos *uint64) (model.LyricsDocument, error) {
 	svc, err := d.active()
 	if err != nil {
 		return model.LyricsDocument{}, err
 	}
-	return svc.Lyrics(ctx, songID, positionMS)
+	return svc.Lyrics(ctx, songID, pos)
 }
 func (d *dynamicLyricsService) FetchOnline(ctx context.Context, songID string) (model.LyricsFetchResult, error) {
 	svc, err := d.active()
@@ -545,7 +469,7 @@ func (d *dynamicLyricsService) RetryWordTimed(ctx context.Context, songID string
 	}
 	return svc.RetryWordTimed(ctx, songID)
 }
-func (d *dynamicLyricsService) Save(ctx context.Context, songID string, rawLRC string) error {
+func (d *dynamicLyricsService) Save(ctx context.Context, songID, rawLRC string) error {
 	svc, err := d.active()
 	if err != nil {
 		return err
