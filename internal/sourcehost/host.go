@@ -78,13 +78,11 @@ func (h *Host) statePath() string { return filepath.Join(h.dataRoot, "state.json
 
 func (h *Host) load() error {
 	h.state = hostState{Generation: 4, Sources: map[string]storedSource{}}
-	legacySlots := map[string][]string{}
 	data, err := os.ReadFile(h.statePath())
 	if err == nil {
 		if err := json.Unmarshal(data, &h.state); err != nil {
 			return fmt.Errorf("sourcehost state: %w", err)
 		}
-		legacySlots = h.adoptLegacyState(data)
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
@@ -102,8 +100,6 @@ func (h *Host) load() error {
 	if !foundOfficial {
 		h.state.Registries = append([]registryEntry{{URL: OfficialRegistryURL, RegistryID: OfficialRegistryID, Official: true}}, h.state.Registries...)
 	}
-	h.restoreRegistryCacheLocked()
-	h.repairInstalledPackagesLocked(legacySlots)
 	return h.saveLocked()
 }
 

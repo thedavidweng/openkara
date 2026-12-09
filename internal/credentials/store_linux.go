@@ -16,9 +16,6 @@ func (SecretServiceStore) Get(service, account string) (string, error) {
 	cmd := exec.Command("secret-tool", "lookup", "service", service, "account", account)
 	out, err := cmd.Output()
 	if err != nil {
-		if exec.ErrNotFound != nil && strings.Contains(err.Error(), "executable file not found") {
-			return "", errors.Join(ErrUnavailable, err)
-		}
 		return "", errors.Join(ErrUnavailable, err)
 	}
 	if len(out) == 0 {
@@ -30,16 +27,12 @@ func (SecretServiceStore) Get(service, account string) (string, error) {
 func (SecretServiceStore) Set(service, account, secret string) error {
 	cmd := exec.Command("secret-tool", "store", "--label", service+":"+account, "service", service, "account", account)
 	cmd.Stdin = strings.NewReader(secret)
-	if out, err := cmd.CombinedOutput(); err != nil {
-		return errors.Join(ErrUnavailable, err, errors.New(strings.TrimSpace(string(out))))
-	}
-	return nil
+	out, err := cmd.CombinedOutput()
+	return commandError(err, out)
 }
 
 func (SecretServiceStore) Delete(service, account string) error {
 	cmd := exec.Command("secret-tool", "clear", "service", service, "account", account)
-	if out, err := cmd.CombinedOutput(); err != nil {
-		return errors.Join(ErrUnavailable, err, errors.New(strings.TrimSpace(string(out))))
-	}
-	return nil
+	out, err := cmd.CombinedOutput()
+	return commandError(err, out)
 }

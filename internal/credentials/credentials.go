@@ -3,6 +3,7 @@ package credentials
 import (
 	"errors"
 	"fmt"
+	"strings"
 )
 
 var ErrNotFound = errors.New("credential not found")
@@ -19,4 +20,11 @@ type Store interface {
 
 func Missing(service, account string) error {
 	return fmt.Errorf("%w: %s:%s", ErrNotFound, service, account)
+}
+
+func commandError(err error, out []byte) error {
+	if err == nil {
+		return nil
+	}
+	return errors.Join(ErrUnavailable, err, errors.New(strings.TrimSpace(string(out))))
 }

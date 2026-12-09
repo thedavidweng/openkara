@@ -57,11 +57,7 @@ type Service struct {
 }
 
 func NewService(bus *events.Bus, options ...Option) *Service {
-	service := &Service{
-		renderer:     NewRenderer(),
-		checkpoints:  make(map[int]RendererSnapshot),
-		availability: model.CdgNone,
-	}
+	service := &Service{renderer: NewRenderer(), checkpoints: make(map[int]RendererSnapshot), availability: model.CdgNone}
 	for _, option := range options {
 		option(service)
 	}
@@ -80,21 +76,29 @@ func (s *Service) Close() {
 func (s *Service) observePlayback(event model.PlaybackPositionEvent) {
 	songID := event.Snapshot.SongID
 	s.mu.Lock()
-	songChanged := (s.songID == nil) != (songID == nil) ||
-		(s.songID != nil && songID != nil && *s.songID != *songID)
-	s.positionMS = event.MS
-	s.generation = event.TransportGeneration
-	s.mu.Unlock()
-	if songChanged && songID != nil && s.resolver != nil {
-		path, err := s.resolver.CDGPath(context.Background(), *songID)
-		if err != nil {
-			s.setError(*songID, event.TransportGeneration, errorCodeForLoad(err))
-			return
-		}
-		_ = s.LoadFile(context.Background(), *songID, path, event.TransportGeneration)
-	} else if songChanged && songID == nil {
-		s.Clear()
+	songChanged := (s.songID == nil) != (songID == nil) || (s.songID != nil && songID != nil && *s.songID != *songID)
+	if !songChanged && (s.availability == model.CdgNone || s.availability == model.CdgError) {
+		s.mu.Unlock()
+		return
 	}
+	s.positionMS, s.generation = event.MS, event.TransportGeneration
+	s.mu.Unlock()
+	if !songChanged {
+		return
+	}
+	if songID == nil {
+		s.Clear()
+		return
+	}
+	if s.resolver == nil {
+		return
+	}
+	path, err := s.resolver.CDGPath(context.Background(), *songID)
+	if err != nil {
+		s.setError(*songID, event.TransportGeneration, errorCodeForLoad(err))
+		return
+	}
+	_ = s.LoadFile(context.Background(), *songID, path, event.TransportGeneration)
 }
 
 func errorCodeForLoad(err error) model.CdgErrorCode {
@@ -111,10 +115,8 @@ func errorCodeForLoad(err error) model.CdgErrorCode {
 func (s *Service) setError(songID string, generation uint64, code model.CdgErrorCode) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.songID = &songID
-	s.generation = generation
-	s.availability = model.CdgError
-	s.errorCode = &code
+	s.songID, s.generation = &songID, generation
+	s.availability, s.errorCode = model.CdgError, &code
 	s.packets = nil
 	s.checkpoints = make(map[int]RendererSnapshot)
 }
@@ -123,43 +125,36 @@ func (s *Service) setError(songID string, generation uint64, code model.CdgError
 func (s *Service) Clear() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.songID = nil
-	s.packets = nil
+	s.clearLocked()
+	s.positionMS = 0
+}
+
+func (s *Service) clearLocked() {
+	s.songID, s.packets = nil, nil
 	s.checkpoints = make(map[int]RendererSnapshot)
 	s.renderer.Reset()
-	s.packetIndex = 0
-	s.positionMS = 0
-	s.frameVersion = 0
-	s.availability = model.CdgNone
-	s.errorCode = nil
+	s.packetIndex, s.frameVersion = 0, 0
+	s.availability, s.errorCode = model.CdgNone, nil
 }
 
 // LoadPackets installs an already parsed timeline.
 func (s *Service) LoadPackets(songID string, packets []Packet, generation uint64) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.songID = &songID
-	s.generation = generation
+	s.songID, s.generation = &songID, generation
 	s.packets = append([]Packet(nil), packets...)
-	s.packetIndex = 0
-	s.positionMS = 0
-	s.frameVersion = 0
+	s.packetIndex, s.positionMS, s.frameVersion = 0, 0, 0
 	s.renderer.Reset()
 	s.checkpoints = buildCheckpoints(s.packets)
-	if len(packets) == 0 {
-		code := model.CdgErrorEmpty
-		s.errorCode = &code
-		s.availability = model.CdgError
-		return
-	}
-	if !(ParseResult{Packets: packets}).HasCDGCommands() {
+	if len(packets) == 0 || !(ParseResult{Packets: packets}).HasCDGCommands() {
 		code := model.CdgErrorInvalid
-		s.errorCode = &code
-		s.availability = model.CdgError
+		if len(packets) == 0 {
+			code = model.CdgErrorEmpty
+		}
+		s.errorCode, s.availability = &code, model.CdgError
 		return
 	}
-	s.errorCode = nil
-	s.availability = model.CdgReady
+	s.errorCode, s.availability = nil, model.CdgReady
 }
 
 // LoadFile loads either a plain .cdg file or the first .cdg member of a zip.
@@ -201,34 +196,21 @@ func (s *Service) renderAtLocked(positionMS uint64) bool {
 	}
 	// packetIndex is the next unprocessed packet, matching the Rust timeline.
 	// Thus time zero is before packet zero and position 4ms has consumed it.
-	targetIndex := int((positionMS * packetsPerSecond) / 1000)
-	if targetIndex > len(s.packets) {
-		targetIndex = len(s.packets)
-	}
-	if targetIndex < 0 {
-		targetIndex = 0
-	}
+	targetIndex := min(int((positionMS*packetsPerSecond)/1000), len(s.packets))
 	currentIndex := int(s.packetIndex)
 	changed := false
 	if targetIndex < currentIndex || s.frameVersion == 0 {
 		checkpoint := (targetIndex / checkpointPacketInterval) * checkpointPacketInterval
 		snapshot, ok := s.checkpoints[checkpoint]
 		if !ok {
-			checkpoint = 0
-			snapshot = s.checkpoints[0]
+			checkpoint, snapshot = 0, s.checkpoints[0]
 		}
 		s.renderer.Restore(snapshot)
-		for i := checkpoint; i < targetIndex && i < len(s.packets); i++ {
-			s.renderer.ProcessPacket(s.packets[i])
-		}
-		// Repositioning always produces a frame even when the pixels happen to
-		// be identical: consumers use the version as a generation boundary.
-		changed = true
+		changed = s.renderer.ProcessRange(s.packets, checkpoint, targetIndex) || true
 	} else if targetIndex > currentIndex {
 		changed = s.renderer.ProcessRange(s.packets, currentIndex, targetIndex)
 	}
-	s.packetIndex = uint64(targetIndex)
-	s.positionMS = positionMS
+	s.packetIndex, s.positionMS = uint64(targetIndex), positionMS
 	if changed {
 		s.frameVersion++
 	}
@@ -236,31 +218,27 @@ func (s *Service) renderAtLocked(positionMS uint64) bool {
 }
 
 func (s *Service) Status(ctx context.Context) (model.CdgStatus, error) {
-	select {
-	case <-ctx.Done():
-		return model.CdgStatus{}, ctx.Err()
-	default:
+	if err := ctx.Err(); err != nil {
+		return model.CdgStatus{}, err
 	}
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	count := len(s.packets)
-	generation := s.generation
+	count, generation := len(s.packets), s.generation
 	return model.CdgStatus{
 		Availability:        s.availability,
-		SongID:              cloneStringPtr(s.songID),
+		SongID:              clonePtr(s.songID),
 		TransportGeneration: &generation,
 		PacketCount:         &count,
-		ErrorCode:           cloneErrorCodePtr(s.errorCode),
+		ErrorCode:           clonePtr(s.errorCode),
 	}, nil
 }
 
 func (s *Service) Frame(ctx context.Context) (model.CdgFrame, error) {
-	select {
-	case <-ctx.Done():
-		return model.CdgFrame{}, ctx.Err()
-	default:
+	if err := ctx.Err(); err != nil {
+		return model.CdgFrame{}, err
 	}
 	s.mu.Lock()
+	defer s.mu.Unlock()
 	position := s.positionMS
 	s.renderAtLocked(position)
 	frame := model.CdgFrame{
@@ -273,15 +251,12 @@ func (s *Service) Frame(ctx context.Context) (model.CdgFrame, error) {
 	if s.availability == model.CdgReady {
 		frame.RGBA = s.renderer.ToVisibleRGBA()
 	}
-	s.mu.Unlock()
 	return frame, nil
 }
 
 func (s *Service) InvalidateDeletedSongs(ctx context.Context, songIDs []string) error {
-	select {
-	case <-ctx.Done():
-		return ctx.Err()
-	default:
+	if err := ctx.Err(); err != nil {
+		return err
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -290,29 +265,14 @@ func (s *Service) InvalidateDeletedSongs(ctx context.Context, songIDs []string) 
 	}
 	for _, songID := range songIDs {
 		if *s.songID == songID {
-			s.songID = nil
-			s.packets = nil
-			s.checkpoints = make(map[int]RendererSnapshot)
-			s.renderer.Reset()
-			s.packetIndex = 0
-			s.frameVersion = 0
-			s.availability = model.CdgNone
-			s.errorCode = nil
+			s.clearLocked()
 			return nil
 		}
 	}
 	return nil
 }
 
-func cloneStringPtr(v *string) *string {
-	if v == nil {
-		return nil
-	}
-	copy := *v
-	return &copy
-}
-
-func cloneErrorCodePtr(v *model.CdgErrorCode) *model.CdgErrorCode {
+func clonePtr[T any](v *T) *T {
 	if v == nil {
 		return nil
 	}

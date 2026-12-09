@@ -29,10 +29,8 @@ func (KeychainStore) Get(service, account string) (string, error) {
 
 func (KeychainStore) Set(service, account, secret string) error {
 	cmd := exec.Command("security", "add-generic-password", "-s", service, "-a", account, "-w", secret, "-U")
-	if out, err := cmd.CombinedOutput(); err != nil {
-		return errors.Join(ErrUnavailable, err, errors.New(strings.TrimSpace(string(out))))
-	}
-	return nil
+	out, err := cmd.CombinedOutput()
+	return commandError(err, out)
 }
 
 func (KeychainStore) Delete(service, account string) error {

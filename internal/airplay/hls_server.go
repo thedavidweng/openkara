@@ -45,15 +45,9 @@ func BindHLSServerWithIP(rootDir string, publishIP net.IP) (*HLSServer, error) {
 		listener: listener,
 		baseURL:  fmt.Sprintf("http://%s:%d", publishIP.String(), listener.Addr().(*net.TCPAddr).Port),
 	}
-	server.server = &http.Server{
-		Handler:           http.HandlerFunc(server.serveHTTP),
-		ReadHeaderTimeout: 5 * time.Second,
-	}
+	server.server = &http.Server{Handler: http.HandlerFunc(server.serveHTTP), ReadHeaderTimeout: 5 * time.Second}
 	go func() {
 		if err := server.server.Serve(listener); err != nil && !errors.Is(err, http.ErrServerClosed) {
-			// The service keeps no hidden goroutine error channel: startup errors
-			// are returned synchronously, and shutdown is intentional. A runtime
-			// accept error simply leaves the route unavailable to the native side.
 			_ = listener.Close()
 		}
 	}()
@@ -63,7 +57,6 @@ func BindHLSServerWithIP(rootDir string, publishIP net.IP) (*HLSServer, error) {
 func (s *HLSServer) BaseURL() string     { return s.baseURL }
 func (s *HLSServer) RootDir() string     { return s.rootDir }
 func (s *HLSServer) PlaylistURL() string { return s.baseURL + "/audience-video.m3u8" }
-
 func (s *HLSServer) Close() error {
 	if s.server == nil {
 		return nil
@@ -96,9 +89,8 @@ func hlsContentType(name string) string {
 		return "video/mp4"
 	case ".m4s":
 		return "video/iso.segment"
-	default:
-		return "application/octet-stream"
 	}
+	return "application/octet-stream"
 }
 
 func (s *HLSServer) serveHTTP(w http.ResponseWriter, r *http.Request) {
@@ -111,9 +103,7 @@ func (s *HLSServer) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusBadRequest)
 		return
 	}
-	path := filepath.Join(s.rootDir, relative)
-	cleanRoot := filepath.Clean(s.rootDir)
-	cleanPath := filepath.Clean(path)
+	cleanRoot, cleanPath := filepath.Clean(s.rootDir), filepath.Clean(filepath.Join(s.rootDir, relative))
 	if cleanPath != cleanRoot && !strings.HasPrefix(cleanPath, cleanRoot+string(filepath.Separator)) {
 		w.WriteHeader(http.StatusBadRequest)
 		return
@@ -141,15 +131,9 @@ func DetectPublishIP() (net.IP, error) {
 	if err != nil {
 		return nil, fmt.Errorf("enumerate network interfaces: %w", err)
 	}
-	type candidate struct {
-		rank int
-		ip   net.IP
-	}
-	var best *candidate
+	bestRank, best := 99, net.IP(nil)
 	for _, iface := range interfaces {
-		if iface.Flags&net.FlagUp == 0 || iface.Flags&net.FlagRunning == 0 ||
-			iface.Flags&net.FlagLoopback != 0 || iface.Flags&net.FlagPointToPoint != 0 ||
-			isVirtualInterface(iface.Name) {
+		if iface.Flags&net.FlagUp == 0 || iface.Flags&net.FlagRunning == 0 || iface.Flags&net.FlagLoopback != 0 || iface.Flags&net.FlagPointToPoint != 0 || isVirtualInterface(iface.Name) {
 			continue
 		}
 		addresses, err := iface.Addrs()
@@ -158,33 +142,25 @@ func DetectPublishIP() (net.IP, error) {
 		}
 		for _, address := range addresses {
 			ip := ipv4Of(address)
-			if ip == nil || ip.IsLoopback() || ip.IsUnspecified() || ip.IsLinkLocalUnicast() {
-				continue
-			}
-			rank := interfaceRank(iface.Name)
-			if best == nil || rank < best.rank {
-				copy := append(net.IP(nil), ip...)
-				best = &candidate{rank: rank, ip: copy}
+			if rank := interfaceRank(iface.Name); ip != nil && !ip.IsLoopback() && !ip.IsUnspecified() && !ip.IsLinkLocalUnicast() && rank < bestRank {
+				bestRank, best = rank, append(net.IP(nil), ip...)
 			}
 		}
 	}
 	if best == nil {
 		return nil, errors.New("airplay: no non-loopback IPv4 address found")
 	}
-	return best.ip, nil
+	return best, nil
 }
 
 func ipv4Of(address net.Addr) net.IP {
-	var ip net.IP
 	switch value := address.(type) {
 	case *net.IPNet:
-		ip = value.IP
+		return value.IP.To4()
 	case *net.IPAddr:
-		ip = value.IP
-	default:
-		return nil
+		return value.IP.To4()
 	}
-	return ip.To4()
+	return nil
 }
 
 func interfaceRank(name string) int {

@@ -20,60 +20,63 @@ import (
 )
 
 type LookupQuery struct {
-	TrackName       string
-	ArtistName      string
-	AlbumName       string
-	DurationSeconds *uint64
+	TrackName, ArtistName, AlbumName string
+	DurationSeconds                  *uint64
 }
 
 type HTTPDoer interface {
 	Do(*http.Request) (*http.Response, error)
 }
 
-const openKaraVersion = "0.23.0"
-const lyricsUserAgent = "OpenKara/" + openKaraVersion
+const lyricsUserAgent = "OpenKara/0.23.0"
+
+var sharedHTTP = &http.Client{
+	Transport: &http.Transport{
+		Proxy: http.ProxyFromEnvironment,
+		DialContext: (&net.Dialer{
+			Timeout:   3 * time.Second,
+			KeepAlive: 30 * time.Second,
+		}).DialContext,
+		MaxIdleConns:          100,
+		MaxIdleConnsPerHost:   16,
+		IdleConnTimeout:       90 * time.Second,
+		TLSHandshakeTimeout:   5 * time.Second,
+		ExpectContinueTimeout: time.Second,
+	},
+	Timeout: 6 * time.Second,
+}
 
 func httpClient(client HTTPDoer) HTTPDoer {
 	if client != nil {
 		return client
 	}
-	transport := http.DefaultTransport.(*http.Transport).Clone()
-	transport.DialContext = (&net.Dialer{Timeout: 3 * time.Second}).DialContext
-	return &http.Client{Transport: transport, Timeout: 6 * time.Second}
+	return sharedHTTP
 }
-
-func lyricsRequestID() string { return uuid.NewString() }
 
 func getJSON(ctx context.Context, client HTTPDoer, rawURL string, query url.Values, out any) (int, error) {
 	if len(query) > 0 {
-		separator := "?"
+		sep := "?"
 		if strings.Contains(rawURL, "?") {
-			separator = "&"
+			sep = "&"
 		}
-		rawURL += separator + query.Encode()
+		rawURL += sep + query.Encode()
 	}
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
 	if err != nil {
 		return 0, err
 	}
-	request.Header.Set("User-Agent", lyricsUserAgent)
-	request.Header.Set("x-request-id", lyricsRequestID())
-	response, err := httpClient(client).Do(request)
+	req.Header.Set("User-Agent", lyricsUserAgent)
+	req.Header.Set("x-request-id", uuid.NewString())
+	res, err := httpClient(client).Do(req)
 	if err != nil {
 		return 0, err
 	}
-	defer response.Body.Close()
-	body, err := io.ReadAll(io.LimitReader(response.Body, 8<<20))
-	if err != nil {
-		return response.StatusCode, err
+	defer res.Body.Close()
+	body, err := io.ReadAll(io.LimitReader(res.Body, 8<<20))
+	if err != nil || res.StatusCode < 200 || res.StatusCode >= 300 {
+		return res.StatusCode, err
 	}
-	if response.StatusCode < 200 || response.StatusCode >= 300 {
-		return response.StatusCode, nil
-	}
-	if err := json.Unmarshal(body, out); err != nil {
-		return response.StatusCode, err
-	}
-	return response.StatusCode, nil
+	return res.StatusCode, json.Unmarshal(body, out)
 }
 
 type LRCLIBClient struct {
@@ -82,14 +85,6 @@ type LRCLIBClient struct {
 }
 
 type LRCLIBLyrics struct {
-	ID           int64   `json:"id"`
-	Name         *string `json:"name"`
-	TrackName    string  `json:"trackName"`
-	ArtistName   string  `json:"artistName"`
-	AlbumName    *string `json:"albumName"`
-	Duration     float64 `json:"duration"`
-	Instrumental bool    `json:"instrumental"`
-	PlainLyrics  *string `json:"plainLyrics"`
 	SyncedLyrics *string `json:"syncedLyrics"`
 }
 
@@ -101,17 +96,15 @@ func NewLRCLIBClient(baseURL string) *LRCLIBClient {
 }
 
 func (c *LRCLIBClient) FetchByTrack(ctx context.Context, query LookupQuery) (*LRCLIBLyrics, error) {
-	values := url.Values{}
-	values.Set("track_name", query.TrackName)
-	values.Set("artist_name", query.ArtistName)
+	v := url.Values{"track_name": {query.TrackName}, "artist_name": {query.ArtistName}}
 	if query.AlbumName != "" {
-		values.Set("album_name", query.AlbumName)
+		v.Set("album_name", query.AlbumName)
 	}
 	if query.DurationSeconds != nil {
-		values.Set("duration", strconv.FormatUint(*query.DurationSeconds, 10))
+		v.Set("duration", strconv.FormatUint(*query.DurationSeconds, 10))
 	}
 	var result LRCLIBLyrics
-	status, err := getJSON(ctx, c.HTTP, c.BaseURL+"/api/get", values, &result)
+	status, err := getJSON(ctx, c.HTTP, c.BaseURL+"/api/get", v, &result)
 	if err != nil {
 		return nil, fmt.Errorf("failed to request lyrics from LRCLIB: %w", err)
 	}
@@ -130,14 +123,9 @@ type LrcAPIClient struct {
 }
 
 type LrcAPILyrics struct {
-	ID        string  `json:"id"`
-	Title     *string `json:"title"`
-	Artist    *string `json:"artist"`
-	Album     *string `json:"album"`
-	Score     float64 `json:"score"`
-	LRC       string  `json:"lrc"`
-	LRCTTML   *string `json:"lrc_ttml"`
-	LyricPath *string `json:"lyric_path"`
+	Score   float64 `json:"score"`
+	LRC     string  `json:"lrc"`
+	LRCTTML *string `json:"lrc_ttml"`
 }
 
 func NewLrcAPIClient(baseURL string) *LrcAPIClient {
@@ -148,14 +136,12 @@ func NewLrcAPIClient(baseURL string) *LrcAPIClient {
 }
 
 func (c *LrcAPIClient) FetchByTrack(ctx context.Context, query LookupQuery) (*LrcAPILyrics, error) {
-	values := url.Values{}
-	values.Set("title", query.TrackName)
-	values.Set("artist", query.ArtistName)
+	v := url.Values{"title": {query.TrackName}, "artist": {query.ArtistName}}
 	if query.AlbumName != "" {
-		values.Set("album", query.AlbumName)
+		v.Set("album", query.AlbumName)
 	}
 	var raw json.RawMessage
-	status, err := getJSON(ctx, c.HTTP, c.BaseURL+"/jsonapi", values, &raw)
+	status, err := getJSON(ctx, c.HTTP, c.BaseURL+"/jsonapi", v, &raw)
 	if err != nil {
 		return nil, fmt.Errorf("failed to request lyrics from LrcAPI: %w", err)
 	}
@@ -163,23 +149,22 @@ func (c *LrcAPIClient) FetchByTrack(ctx context.Context, query LookupQuery) (*Lr
 		return nil, fmt.Errorf("LrcAPI returned HTTP %d", status)
 	}
 	var hits []LrcAPILyrics
-	if err := json.Unmarshal(raw, &hits); err == nil {
-		var best *LrcAPILyrics
+	if json.Unmarshal(raw, &hits) == nil {
+		best := -1
 		for i := range hits {
-			if strings.TrimSpace(hits[i].LRC) == "" {
-				continue
-			}
-			if best == nil || hits[i].Score > best.Score {
-				copy := hits[i]
-				best = &copy
+			if strings.TrimSpace(hits[i].LRC) != "" && (best < 0 || hits[i].Score > hits[best].Score) {
+				best = i
 			}
 		}
-		return best, nil
+		if best >= 0 {
+			return &hits[best], nil
+		}
+		return nil, nil
 	}
 	var miss struct {
 		Message string `json:"message"`
 	}
-	if err := json.Unmarshal(raw, &miss); err == nil && strings.TrimSpace(miss.Message) == "未找到歌词" {
+	if json.Unmarshal(raw, &miss) == nil && strings.TrimSpace(miss.Message) == "未找到歌词" {
 		return nil, nil
 	}
 	return nil, errors.New("LrcAPI returned an unexpected response")
@@ -195,20 +180,12 @@ type amllSongItem struct {
 	Filename    string   `json:"filename"`
 	MusicNames  []string `json:"musicNames"`
 	ArtistNames []string `json:"artistNames"`
-	AlbumNames  []string `json:"albumNames"`
 	Lyrics      *string  `json:"lyrics"`
-	Format      *string  `json:"format"`
-}
-
-type amllSearchData struct {
-	Items []amllSongItem `json:"items"`
 }
 
 type amllEnvelope struct {
-	Status  int             `json:"status"`
-	Data    json.RawMessage `json:"data"`
-	Error   string          `json:"error"`
-	Message string          `json:"message"`
+	Status int             `json:"status"`
+	Data   json.RawMessage `json:"data"`
 }
 
 func NewAMLLClient(baseURL string) *AMLLClient {
@@ -227,38 +204,29 @@ func (c *AMLLClient) FetchByTrack(ctx context.Context, query LookupQuery) (strin
 }
 
 func (c *AMLLClient) searchConfidentItem(ctx context.Context, query LookupQuery) (*amllSongItem, error) {
-	includeAlbum := strings.TrimSpace(query.AlbumName) != ""
-	items, err := c.searchPage(ctx, query, includeAlbum)
+	withAlbum := strings.TrimSpace(query.AlbumName) != ""
+	items, err := c.searchPage(ctx, query, withAlbum)
 	if err != nil {
 		return nil, err
 	}
-	if len(items) == 0 && includeAlbum {
-		items, err = c.searchPage(ctx, query, false)
-		if err != nil {
+	if len(items) == 0 && withAlbum {
+		if items, err = c.searchPage(ctx, query, false); err != nil {
 			return nil, err
 		}
 	}
-	if len(items) == 0 {
-		return nil, nil
+	if index := selectConfidentAMLLIndex(query, items); index >= 0 {
+		return &items[index], nil
 	}
-	index := selectConfidentAMLLIndex(query, items)
-	if index < 0 {
-		return nil, nil
-	}
-	return &items[index], nil
+	return nil, nil
 }
 
 func (c *AMLLClient) searchPage(ctx context.Context, query LookupQuery, includeAlbum bool) ([]amllSongItem, error) {
-	values := url.Values{}
-	values.Set("musicName", query.TrackName)
-	values.Set("artistName", query.ArtistName)
-	values.Set("page", "1")
-	values.Set("pageSize", "5")
+	v := url.Values{"musicName": {query.TrackName}, "artistName": {query.ArtistName}, "page": {"1"}, "pageSize": {"5"}}
 	if includeAlbum {
-		values.Set("albumName", strings.TrimSpace(query.AlbumName))
+		v.Set("albumName", strings.TrimSpace(query.AlbumName))
 	}
 	var envelope amllEnvelope
-	status, err := getJSON(ctx, c.HTTP, c.BaseURL+"/v1/lyrics/search", values, &envelope)
+	status, err := getJSON(ctx, c.HTTP, c.BaseURL+"/v1/lyrics/search", v, &envelope)
 	if err != nil {
 		return nil, fmt.Errorf("failed to request lyrics from AMLL: %w", err)
 	}
@@ -271,7 +239,9 @@ func (c *AMLLClient) searchPage(ctx context.Context, query LookupQuery, includeA
 	if envelope.Status != http.StatusOK {
 		return nil, fmt.Errorf("AMLL search returned status %d", envelope.Status)
 	}
-	var data amllSearchData
+	var data struct {
+		Items []amllSongItem `json:"items"`
+	}
 	if err := json.Unmarshal(envelope.Data, &data); err != nil {
 		return nil, fmt.Errorf("failed to deserialize AMLL search response: %w", err)
 	}
@@ -279,10 +249,8 @@ func (c *AMLLClient) searchPage(ctx context.Context, query LookupQuery, includeA
 }
 
 func (c *AMLLClient) getWordTimedLyrics(ctx context.Context, id int64) (string, error) {
-	values := url.Values{}
-	values.Set("id", strconv.FormatInt(id, 10))
 	var envelope amllEnvelope
-	status, err := getJSON(ctx, c.HTTP, c.BaseURL+"/v1/lyrics/get", values, &envelope)
+	status, err := getJSON(ctx, c.HTTP, c.BaseURL+"/v1/lyrics/get", url.Values{"id": {strconv.FormatInt(id, 10)}}, &envelope)
 	if err != nil {
 		return "", fmt.Errorf("failed to request AMLL lyrics get: %w", err)
 	}
@@ -296,73 +264,59 @@ func (c *AMLLClient) getWordTimedLyrics(ctx context.Context, id int64) (string, 
 	if err := json.Unmarshal(envelope.Data, &item); err != nil {
 		return "", fmt.Errorf("failed to deserialize AMLL get response: %w", err)
 	}
-	if item.Lyrics == nil || strings.TrimSpace(*item.Lyrics) == "" {
+	if item.Lyrics == nil {
 		return "", nil
 	}
 	raw := strings.TrimSpace(*item.Lyrics)
 	lines, err := ParseTTML(raw)
-	if err != nil || !HasWordTokens(lines) {
+	if raw == "" || err != nil || !HasWordTokens(lines) {
 		return "", nil
 	}
 	return raw, nil
 }
 
 var (
-	featParens   = regexp.MustCompile(`(?i)\((?:feat\.?|ft\.?|featuring|with)\b[^)]*\)`)
-	featBrackets = regexp.MustCompile(`(?i)\[(?:feat\.?|ft\.?|featuring|with)\b[^\]]*\]`)
-	featTrailing = regexp.MustCompile(`(?i)\s+(?:feat\.?|ft\.?|featuring)\b.*$`)
+	featNoise    = regexp.MustCompile(`(?i)([\(\[][^\)\]]*\b(?:feat\.?|ft\.?|featuring|with)\b[^\)\]]*[\)\]]|\s+(?:feat\.?|ft\.?|featuring)\b.*$)`)
 	versionNoise = regexp.MustCompile(`(?i)[\(\[]\s*(?:official(?:\s+(?:music\s+)?video)?|lyric\s+video|audio|mv|karaoke|instrumental|off[\s-]?vocal|live|radio\s+edit|remaster(?:ed)?(?:\s+\d{4})?|deluxe|explicit|clean|bonus(?:\s+track)?|version|edit|mono|stereo|re-?record(?:ed)?)\s*[\)\]]`)
 	artistSplit  = regexp.MustCompile(`\s*[,/&;+]\s*|\s+[x×]\s+|\s+(?i:feat\.?|ft\.?|featuring|with)\s+`)
 )
 
-func normalizeAMLLName(input string) string {
-	nfkc := norm.NFKC.String(input)
-	return collapseSpace(versionNoise.ReplaceAllString(featTrailing.ReplaceAllString(featBrackets.ReplaceAllString(featParens.ReplaceAllString(strings.ToLower(nfkc), ""), ""), ""), ""))
+func normalizeAMLLName(s string) string {
+	s = strings.ToLower(norm.NFKC.String(s))
+	s = versionNoise.ReplaceAllString(featNoise.ReplaceAllString(s, ""), "")
+	return strings.Join(strings.FieldsFunc(s, unicode.IsSpace), " ")
 }
 
-func collapseSpace(input string) string {
-	return strings.Join(strings.FieldsFunc(input, unicode.IsSpace), " ")
-}
-
-func splitAMLLArtists(input string) []string {
-	nfkc := strings.ToLower(norm.NFKC.String(input))
-	parts := artistSplit.Split(nfkc, -1)
-	out := parts[:0]
-	for _, part := range parts {
-		part = collapseSpace(versionNoise.ReplaceAllString(featTrailing.ReplaceAllString(featBrackets.ReplaceAllString(featParens.ReplaceAllString(part, ""), ""), ""), ""))
-		if part != "" {
+func splitAMLLArtists(s string) []string {
+	var out []string
+	for _, part := range artistSplit.Split(strings.ToLower(norm.NFKC.String(s)), -1) {
+		if part = normalizeAMLLName(part); part != "" {
 			out = append(out, part)
 		}
 	}
 	return out
 }
 
-func amllTitleSimilar(songTitle, candidateTitle string) bool {
-	song := normalizeAMLLName(songTitle)
-	candidate := normalizeAMLLName(candidateTitle)
-	if song == "" || candidate == "" {
+func similarTokens(a, b string) bool {
+	if a == "" || b == "" {
 		return false
 	}
-	if song == candidate {
+	if a == b {
 		return true
 	}
-	shorter, longer := song, candidate
+	shorter, longer := a, b
 	if len(shorter) > len(longer) {
 		shorter, longer = longer, shorter
 	}
-	if strings.Contains(longer, shorter) && float64(len(shorter))/float64(len(longer)) >= 0.8 {
+	if strings.Contains(longer, shorter) && len(shorter)*5 >= len(longer)*4 {
 		return true
 	}
-	left := map[string]bool{}
-	for _, token := range strings.Fields(song) {
+	left, right := map[string]bool{}, map[string]bool{}
+	for _, token := range strings.Fields(a) {
 		left[token] = true
 	}
-	right := map[string]bool{}
-	for _, token := range strings.Fields(candidate) {
+	for _, token := range strings.Fields(b) {
 		right[token] = true
-	}
-	if len(left) == 0 || len(right) == 0 {
-		return false
 	}
 	intersection, union := 0, len(left)
 	for token := range right {
@@ -372,25 +326,25 @@ func amllTitleSimilar(songTitle, candidateTitle string) bool {
 			union++
 		}
 	}
-	return float64(intersection)/float64(union) >= 0.8
+	return len(left) > 0 && intersection*5 >= union*4
+}
+
+func amllTitleSimilar(songTitle, candidateTitle string) bool {
+	return similarTokens(normalizeAMLLName(songTitle), normalizeAMLLName(candidateTitle))
 }
 
 func amllArtistsOverlap(songArtist string, candidateArtists []string) bool {
-	songTokens := splitAMLLArtists(songArtist)
-	var candidateTokens []string
+	var candidates []string
 	for _, artist := range candidateArtists {
-		candidateTokens = append(candidateTokens, splitAMLLArtists(artist)...)
+		candidates = append(candidates, splitAMLLArtists(artist)...)
 	}
-	for _, songToken := range songTokens {
-		for _, candidateToken := range candidateTokens {
-			if songToken == candidateToken {
-				return true
+	for _, song := range splitAMLLArtists(songArtist) {
+		for _, candidate := range candidates {
+			a, b := song, candidate
+			if len(a) > len(b) {
+				a, b = b, a
 			}
-			contained, container := songToken, candidateToken
-			if len(contained) > len(container) {
-				contained, container = container, contained
-			}
-			if len(contained) >= 2 && strings.Contains(container, contained) {
+			if song == candidate || len(a) >= 2 && strings.Contains(b, a) {
 				return true
 			}
 		}
@@ -398,29 +352,24 @@ func amllArtistsOverlap(songArtist string, candidateArtists []string) bool {
 	return false
 }
 
+func artistSet(parts []string) map[string]bool {
+	out := map[string]bool{}
+	for _, part := range parts {
+		for _, token := range splitAMLLArtists(part) {
+			out[token] = true
+		}
+	}
+	return out
+}
+
 func exactAMLLTitleArtist(query LookupQuery, item amllSongItem) bool {
 	title := normalizeAMLLName(query.TrackName)
-	titleExact := false
+	exact := false
 	for _, candidate := range item.MusicNames {
-		if normalizeAMLLName(candidate) == title && title != "" {
-			titleExact = true
-			break
-		}
+		exact = exact || title != "" && normalizeAMLLName(candidate) == title
 	}
-	if !titleExact {
-		return false
-	}
-	left := map[string]bool{}
-	for _, token := range splitAMLLArtists(query.ArtistName) {
-		left[token] = true
-	}
-	right := map[string]bool{}
-	for _, artist := range item.ArtistNames {
-		for _, token := range splitAMLLArtists(artist) {
-			right[token] = true
-		}
-	}
-	if len(left) != len(right) {
+	left, right := artistSet([]string{query.ArtistName}), artistSet(item.ArtistNames)
+	if !exact || len(left) != len(right) {
 		return false
 	}
 	for token := range left {
@@ -436,10 +385,7 @@ func selectConfidentAMLLIndex(query LookupQuery, items []amllSongItem) int {
 	for i, item := range items {
 		title := false
 		for _, name := range item.MusicNames {
-			if amllTitleSimilar(query.TrackName, name) {
-				title = true
-				break
-			}
+			title = title || amllTitleSimilar(query.TrackName, name)
 		}
 		if title && amllArtistsOverlap(query.ArtistName, item.ArtistNames) {
 			filtered = append(filtered, i)
@@ -448,17 +394,14 @@ func selectConfidentAMLLIndex(query LookupQuery, items []amllSongItem) int {
 	if len(filtered) == 1 {
 		return filtered[0]
 	}
-	if len(filtered) == 0 {
-		return -1
-	}
-	var exact []int
+	exact := -1
 	for _, index := range filtered {
 		if exactAMLLTitleArtist(query, items[index]) {
-			exact = append(exact, index)
+			if exact >= 0 {
+				return -1
+			}
+			exact = index
 		}
 	}
-	if len(exact) == 1 {
-		return exact[0]
-	}
-	return -1
+	return exact
 }

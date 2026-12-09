@@ -24,7 +24,6 @@ type Packet struct {
 }
 
 func (p Packet) IsCDG() bool { return p.Command&0x3f == CommandCDG }
-
 func (p Packet) IsCDGCommand() bool {
 	if !p.IsCDG() {
 		return false
@@ -32,16 +31,13 @@ func (p Packet) IsCDGCommand() bool {
 	switch p.Instruction & 0x3f {
 	case 1, 2, 6, 20, 24, 28, 30, 31, 38:
 		return true
-	default:
-		return false
 	}
+	return false
 }
 
 type DiagnosticKind string
 
-const (
-	DiagnosticTrailingBytes DiagnosticKind = "trailing_bytes"
-)
+const DiagnosticTrailingBytes DiagnosticKind = "trailing_bytes"
 
 type ParseDiagnostic struct {
 	Kind          DiagnosticKind
@@ -69,22 +65,14 @@ func (r ParseResult) HasCDGCommands() bool {
 	return false
 }
 
-func ParseBytes(bytes []byte) []Packet {
-	return ParseBytesWithDiagnostics(bytes).Packets
-}
+func ParseBytes(raw []byte) []Packet { return ParseBytesWithDiagnostics(raw).Packets }
 
 func ParseBytesWithDiagnostics(raw []byte) ParseResult {
-	count := len(raw) / PacketSize
-	packets := make([]Packet, 0, count)
-	for i := 0; i < count; i++ {
-		offset := i * PacketSize
-		var data [16]byte
-		copy(data[:], raw[offset+4:offset+20])
-		packets = append(packets, Packet{
-			Command:     raw[offset],
-			Instruction: raw[offset+1],
-			Data:        data,
-		})
+	packets := make([]Packet, len(raw)/PacketSize)
+	for i := range packets {
+		off := i * PacketSize
+		copy(packets[i].Data[:], raw[off+4:off+20])
+		packets[i].Command, packets[i].Instruction = raw[off], raw[off+1]
 	}
 	var diagnostic *ParseDiagnostic
 	if trailing := len(raw) % PacketSize; trailing != 0 {
@@ -130,16 +118,13 @@ func ExtractCDGZip(path string) ([]byte, error) {
 }
 
 func ParseFileOrZip(ctx context.Context, path string) ([]Packet, error) {
-	select {
-	case <-ctx.Done():
-		return nil, ctx.Err()
-	default:
+	if err := ctx.Err(); err != nil {
+		return nil, err
 	}
 	var raw []byte
 	var err error
 	if strings.EqualFold(filepath.Ext(path), ".zip") {
-		raw, err = ExtractCDGZip(path)
-		if err != nil {
+		if raw, err = ExtractCDGZip(path); err != nil {
 			err = ZipError{Err: err}
 		}
 	} else {
@@ -147,9 +132,6 @@ func ParseFileOrZip(ctx context.Context, path string) ([]Packet, error) {
 	}
 	if err != nil {
 		return nil, err
-	}
-	if len(raw) == 0 {
-		return []Packet{}, nil
 	}
 	return ParseBytes(raw), nil
 }
