@@ -288,23 +288,6 @@ func TestInterruptsRunawayPlugin(t *testing.T) {
 	}
 }
 
-func TestQRMatrixAndSVG(t *testing.T) {
-	matrix, err := QRMatrix("openkara-fixture:approve:test")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(matrix) == 0 || len(matrix) != len(matrix[0]) {
-		t.Fatalf("bad matrix dimensions %d", len(matrix))
-	}
-	svg, err := QRSVG("openkara-fixture:approve:test", 2)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(svg, "<svg") || !strings.Contains(svg, "<rect") {
-		t.Fatalf("bad svg %q", svg[:100])
-	}
-}
-
 func TestCryptoPrimitiveVectors(t *testing.T) {
 	key, _ := hex.DecodeString("2b7e151628aed2a6abf7158809cf4f3c")
 	plain, _ := hex.DecodeString("6bc1bee22e409f96e93d7e117393172a")

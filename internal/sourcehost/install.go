@@ -7,6 +7,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"crypto/sha512"
+	"crypto/subtle"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
@@ -29,18 +30,7 @@ func verifyIntegrity(data []byte, integrity string) bool {
 		return false
 	}
 	sum := sha512.Sum512(data)
-	return subtleConstantEqual(decoded, sum[:])
-}
-
-func subtleConstantEqual(a, b []byte) bool {
-	if len(a) != len(b) {
-		return false
-	}
-	var diff byte
-	for i := range a {
-		diff |= a[i] ^ b[i]
-	}
-	return diff == 0
+	return subtle.ConstantTimeCompare(decoded, sum[:]) == 1
 }
 
 func safeRelative(path string) (string, error) {
@@ -258,12 +248,11 @@ func (h *Host) validateCandidateDescribe(ctx context.Context, manifest model.Sou
 func (h *Host) InstallSource(ctx context.Context, registryID, packageID, version string, pinnedVersion *string) error {
 	h.mu.RLock()
 	_, pkg := h.findPackageLocked(registryID, packageID)
+	h.mu.RUnlock()
 	if pkg == nil {
-		h.mu.RUnlock()
 		return fmt.Errorf("package not found: %s", packageID)
 	}
 	pkgCopy := cloneJSON(*pkg)
-	h.mu.RUnlock()
 	wanted := &version
 	if version == "" {
 		wanted = nil
@@ -287,51 +276,52 @@ func (h *Host) InstallSource(ctx context.Context, registryID, packageID, version
 		return errors.New("package does not match registry integrity")
 	}
 	sha := sha256.Sum256(body)
-	dirName := hex.EncodeToString(sha[:])
-	packageDir := filepath.Join(h.dataRoot, "packages", dirName)
-	if _, err := os.Stat(packageDir); err == nil {
-		manifest, err := readManifest(packageDir)
-		if err == nil && verifyPackageSeal(packageDir) == nil {
-			owner := "registry:" + registryID + "/" + packageID
-			if err := h.validateCandidateDescribe(ctx, manifest, packageDir, owner); err != nil {
-				return err
-			}
-			return h.activateInstalledSource(pkgCopy, *selected, manifest, packageDir, pinnedVersion)
+	packageDir := filepath.Join(h.dataRoot, "packages", hex.EncodeToString(sha[:]))
+	owner := "registry:" + registryID + "/" + packageID
+	usePackage := func(manifest model.SourceManifest) error {
+		if manifest.PackageID != packageID || manifest.SourceID != pkgCopy.SourceID || manifest.Version != selected.Version {
+			return errors.New("package manifest does not match registry")
 		}
+		if err := h.validateCandidateDescribe(ctx, manifest, packageDir, owner); err != nil {
+			return err
+		}
+		return h.activateInstalledSource(registryID, pkgCopy, *selected, manifest, packageDir, pinnedVersion)
 	}
-	if err := os.RemoveAll(packageDir); err != nil {
-		return err
+	if _, err := os.Stat(packageDir); err == nil {
+		if manifest, err := readManifest(packageDir); err == nil && verifyPackageSeal(packageDir) == nil {
+			return usePackage(manifest)
+		}
+		if err := os.RemoveAll(packageDir); err != nil {
+			return err
+		}
 	}
 	if err := os.MkdirAll(packageDir, 0o755); err != nil {
 		return err
 	}
+	cleanup := true
+	defer func() {
+		if cleanup {
+			_ = os.RemoveAll(packageDir)
+		}
+	}()
 	if err := extractTarGz(body, packageDir); err != nil {
-		_ = os.RemoveAll(packageDir)
 		return err
 	}
 	if err := sealPackage(packageDir); err != nil {
-		_ = os.RemoveAll(packageDir)
 		return err
 	}
 	manifest, err := readManifest(packageDir)
 	if err != nil {
-		_ = os.RemoveAll(packageDir)
 		return err
 	}
-	if manifest.PackageID != packageID || manifest.SourceID != pkgCopy.SourceID || manifest.Version != selected.Version {
-		_ = os.RemoveAll(packageDir)
-		return errors.New("package manifest does not match registry")
-	}
-	owner := "registry:" + registryID + "/" + packageID
-	if err := h.validateCandidateDescribe(ctx, manifest, packageDir, owner); err != nil {
-		_ = os.RemoveAll(packageDir)
+	if err := usePackage(manifest); err != nil {
 		return err
 	}
-	return h.activateInstalledSource(pkgCopy, *selected, manifest, packageDir, pinnedVersion)
+	cleanup = false
+	return nil
 }
 
-func (h *Host) activateInstalledSource(pkg registryPackage, version registryVersion, manifest model.SourceManifest, packageDir string, pinnedVersion *string) error {
-	owner := "registry:" + pkg.PackageID
+func (h *Host) activateInstalledSource(registryID string, pkg registryPackage, version registryVersion, manifest model.SourceManifest, packageDir string, pinnedVersion *string) error {
 	// Owner binding includes the registry id at the boundary; package id alone is publisher scoped.
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -339,26 +329,11 @@ func (h *Host) activateInstalledSource(pkg registryPackage, version registryVers
 	if exists && existing.OwnerBinding != "" && existing.PackageID != pkg.PackageID {
 		return errors.New("source id is already owned by another package")
 	}
-	registryID := ""
-	for _, entry := range h.state.Registries {
-		if entry.Document == nil {
-			continue
-		}
-		for _, candidate := range entry.Document.Packages {
-			if candidate.PackageID == pkg.PackageID {
-				registryID = entry.RegistryID
-			}
-		}
-	}
-	if registryID == "" {
-		return errors.New("registry entry not found")
-	}
-	owner = "registry:" + registryID + "/" + pkg.PackageID
 	enabled := false
 	if exists {
 		enabled = existing.Enabled
 	}
-	h.state.Sources[pkg.SourceID] = storedSource{OwnerBinding: owner, Enabled: enabled, PinnedVersion: pinnedVersion, Active: &storedRelease{Manifest: manifest, ArchiveSHA256: filepath.Base(packageDir), PackageDir: packageDir}, RegistryID: registryID, PackageID: pkg.PackageID}
+	h.state.Sources[pkg.SourceID] = storedSource{OwnerBinding: "registry:" + registryID + "/" + pkg.PackageID, Enabled: enabled, PinnedVersion: pinnedVersion, Active: &storedRelease{Manifest: manifest, ArchiveSHA256: filepath.Base(packageDir), PackageDir: packageDir}, RegistryID: registryID, PackageID: pkg.PackageID}
 	if runtime := h.runtimes[pkg.SourceID]; runtime != nil {
 		delete(h.runtimes, pkg.SourceID)
 		runtime.abort()

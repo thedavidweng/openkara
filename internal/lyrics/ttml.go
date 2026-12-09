@@ -236,29 +236,21 @@ func collectTransliterationSidecar(root *xmlNode) map[string]sidecarRoman {
 			inTranslations = true
 		case "transliteration", "transcription":
 			if !inTranslations {
-				trackLatn := false
-				if lang, ok := xmlAttr(node.attrs, "lang"); ok {
-					trackLatn = langIsLatn(lang)
-				}
-				var texts func(*xmlNode)
-				texts = func(parent *xmlNode) {
-					if parent.name.Local == "text" {
-						key, _ := xmlAttr(parent.attrs, "for")
-						line, parts := sidecarText(parent, false)
-						key, line = strings.TrimSpace(key), strings.TrimSpace(line)
-						if key != "" && line != "" {
-							if existing, ok := chosen[key]; !ok || !existing.isLatn && trackLatn {
-								chosen[key] = sidecarRoman{isLatn: trackLatn, line: line, parts: parts}
-							}
+				lang, _ := xmlAttr(node.attrs, "lang")
+				trackLatn := langIsLatn(lang)
+				walkNodes(node, func(parent *xmlNode) {
+					if parent.name.Local != "text" {
+						return
+					}
+					key, _ := xmlAttr(parent.attrs, "for")
+					line, parts := sidecarText(parent, false)
+					key, line = strings.TrimSpace(key), strings.TrimSpace(line)
+					if key != "" && line != "" {
+						if existing, ok := chosen[key]; !ok || !existing.isLatn && trackLatn {
+							chosen[key] = sidecarRoman{isLatn: trackLatn, line: line, parts: parts}
 						}
 					}
-					for _, part := range parent.parts {
-						if part.node != nil {
-							texts(part.node)
-						}
-					}
-				}
-				texts(node)
+				})
 			}
 		}
 		for _, part := range node.parts {
@@ -557,15 +549,14 @@ func parseTTMLSecondsAndMS(s string) (uint64, uint64, error) {
 	if !hasFraction {
 		return secs, 0, nil
 	}
+	if len(fracText) > 3 {
+		fracText = fracText[:3]
+	} else {
+		fracText += strings.Repeat("0", 3-len(fracText))
+	}
 	frac, err := strconv.ParseUint(fracText, 10, 64)
 	if err != nil || len(fracText) == 0 {
 		return 0, 0, err
-	}
-	for digits := len(fracText); digits < 3; digits++ {
-		frac *= 10
-	}
-	for digits := len(fracText); digits > 3; digits-- {
-		frac /= 10
 	}
 	return secs, frac, nil
 }
