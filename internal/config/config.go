@@ -98,51 +98,34 @@ type AppConfig struct {
 	WindowState                         *WindowState              `json:"window_state,omitempty"`
 }
 
-func boolv(v *bool, def bool) bool {
-	if v == nil {
+func valOr[T any](p *T, def T) T {
+	if p == nil {
 		return def
 	}
-	return *v
+	return *p
 }
 
-func (c *AppConfig) EffectiveStemMode() model.StemMode {
-	if c.StemMode == nil {
-		return model.StemModeFour
-	}
-	return *c.StemMode
-}
+func (c *AppConfig) EffectiveStemMode() model.StemMode { return valOr(c.StemMode, model.StemModeFour) }
 func (c *AppConfig) EffectiveModelVariant() model.ModelVariant {
-	if c.ModelVariant == nil {
-		return model.ModelVariantHtdemucs
-	}
-	return *c.ModelVariant
+	return valOr(c.ModelVariant, model.ModelVariantHtdemucs)
 }
 func (c *AppConfig) EffectiveLyricsFontStep() int8 {
-	if c.LyricsFontStep == nil {
-		return 0
-	}
-	return min(2, max(-2, *c.LyricsFontStep))
+	return min(2, max(-2, valOr(c.LyricsFontStep, 0)))
 }
-func (c *AppConfig) EffectiveEqEnabled() bool            { return boolv(c.EqEnabled, false) }
-func (c *AppConfig) EffectiveYoutubeSourceEnabled() bool { return boolv(c.YoutubeSourceEnabled, false) }
-func (c *AppConfig) EffectiveHideBatchSeparate() bool    { return boolv(c.HideBatchSeparate, false) }
-func (c *AppConfig) EffectiveCoverArtBackdrop() bool     { return boolv(c.CoverArtBackdrop, true) }
-func (c *AppConfig) EffectiveLyricsBlurInactive() bool   { return boolv(c.LyricsBlurInactive, false) }
+func (c *AppConfig) EffectiveEqEnabled() bool            { return valOr(c.EqEnabled, false) }
+func (c *AppConfig) EffectiveYoutubeSourceEnabled() bool { return valOr(c.YoutubeSourceEnabled, false) }
+func (c *AppConfig) EffectiveHideBatchSeparate() bool    { return valOr(c.HideBatchSeparate, false) }
+func (c *AppConfig) EffectiveCoverArtBackdrop() bool     { return valOr(c.CoverArtBackdrop, true) }
+func (c *AppConfig) EffectiveLyricsBlurInactive() bool   { return valOr(c.LyricsBlurInactive, false) }
 func (c *AppConfig) EffectiveLyricsRomanizationEnabled() bool {
-	return boolv(c.LyricsRomanizationEnabled, false)
+	return valOr(c.LyricsRomanizationEnabled, false)
 }
-func (c *AppConfig) EffectiveHideUpgradeAll() bool { return boolv(c.HideUpgradeAll, false) }
+func (c *AppConfig) EffectiveHideUpgradeAll() bool { return valOr(c.HideUpgradeAll, false) }
 func (c *AppConfig) EffectiveLyricsAlignment() LyricsAlignment {
-	if c.LyricsAlignment == nil {
-		return LyricsAlignmentCenter
-	}
-	return *c.LyricsAlignment
+	return valOr(c.LyricsAlignment, LyricsAlignmentCenter)
 }
 func (c *AppConfig) EffectiveEqGainsDB() [5]float32 {
-	var gains [5]float32
-	if c.EqGainsDB != nil {
-		gains = *c.EqGainsDB
-	}
+	gains := valOr(c.EqGainsDB, [5]float32{})
 	for i, gain := range gains {
 		if math.IsNaN(float64(gain)) || math.IsInf(float64(gain), 0) {
 			gain = 0
@@ -151,47 +134,34 @@ func (c *AppConfig) EffectiveEqGainsDB() [5]float32 {
 	}
 	return gains
 }
-func (c *AppConfig) EffectiveCrossfadeEnabled() bool { return boolv(c.CrossfadeEnabled, false) }
+func (c *AppConfig) EffectiveCrossfadeEnabled() bool { return valOr(c.CrossfadeEnabled, false) }
 func (c *AppConfig) EffectiveCrossfadeDurationMS() uint32 {
-	if c.CrossfadeDurationMS == nil {
-		return 3000
-	}
-	return min(uint32(10000), max(uint32(500), *c.CrossfadeDurationMS))
+	return min(uint32(10000), max(uint32(500), valOr(c.CrossfadeDurationMS, 3000)))
 }
 func (c *AppConfig) EffectiveLibrarySortMode() LibrarySortMode {
-	if c.LibrarySortMode == nil {
-		return LibrarySortRecentlyImported
-	}
-	return *c.LibrarySortMode
+	return valOr(c.LibrarySortMode, LibrarySortRecentlyImported)
 }
 func (c *AppConfig) EffectiveThemePreference() ThemePreference {
-	if c.ThemePreference == nil {
-		return ThemeDark
-	}
-	return *c.ThemePreference
+	return valOr(c.ThemePreference, ThemeDark)
 }
-func (c *AppConfig) EffectiveUpdatePolicy() UpdatePolicy {
-	if c.UpdatePolicy == nil {
-		return UpdateNotify
-	}
-	return *c.UpdatePolicy
-}
+func (c *AppConfig) EffectiveUpdatePolicy() UpdatePolicy { return valOr(c.UpdatePolicy, UpdateNotify) }
 func (c *AppConfig) EffectiveRemoteCacheBytesLimit() uint64 {
-	if c.RemoteCacheBytesLimit == nil {
-		return DefaultRemoteCacheBytesLimit
-	}
-	return *c.RemoteCacheBytesLimit
+	return valOr(c.RemoteCacheBytesLimit, DefaultRemoteCacheBytesLimit)
+}
+
+func webGPUAvailable() bool {
+	return runtime.GOOS == "windows" || (runtime.GOOS == "darwin" && runtime.GOARCH == "arm64")
 }
 
 func DefaultExecutionProvider() model.ExecutionProvider {
-	if runtime.GOOS == "windows" || (runtime.GOOS == "darwin" && runtime.GOARCH == "arm64") {
+	if webGPUAvailable() {
 		return model.ExecutionProviderWebGPU
 	}
 	return model.ExecutionProviderCPU
 }
 
 func AvailableExecutionProviders() []model.ExecutionProvider {
-	if runtime.GOOS == "windows" || (runtime.GOOS == "darwin" && runtime.GOARCH == "arm64") {
+	if webGPUAvailable() {
 		return []model.ExecutionProvider{model.ExecutionProviderCPU, model.ExecutionProviderWebGPU}
 	}
 	return []model.ExecutionProvider{model.ExecutionProviderCPU}
@@ -392,18 +362,7 @@ func migrateLegacyLibraryPath(c *AppConfig) {
 }
 
 func LibraryIDForPath(path string) string {
-	sum := sha256Hex(path)
-	return "library-" + sum
-}
-
-func sha256Hex(value string) string {
-	// small indirection keeps LibraryIDForPath beside config migration logic
-	h := sha256Sum([]byte(value))
-	return fmt.Sprintf("%x", h)
-}
-
-func sha256Sum(b []byte) [32]byte {
-	return sha256.Sum256(b)
+	return fmt.Sprintf("library-%x", sha256.Sum256([]byte(path)))
 }
 
 func AppDataDir() (string, error) {

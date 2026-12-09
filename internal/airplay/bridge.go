@@ -1,7 +1,7 @@
 package airplay
 
 import (
-	"sync"
+	"sync/atomic"
 
 	"github.com/thedavidweng/openkara/internal/model"
 )
@@ -77,29 +77,22 @@ func (noopNativeBridge) ShowAudienceWindow(*string) error                  { ret
 func (noopNativeBridge) CloseAudienceWindow() error                        { return nil }
 func (noopNativeBridge) StepPlainTextPage(int) bool                        { return true }
 func (noopNativeBridge) SupportsPlainTextPaging() bool                     { return true }
-func (noopNativeBridge) ListMonitors() []model.MonitorInfo {
-	return []model.MonitorInfo{}
-}
+func (noopNativeBridge) ListMonitors() []model.MonitorInfo                 { return []model.MonitorInfo{} }
 
-var nativeBridgeState = struct {
-	sync.RWMutex
-	bridge NativeBridge
-}{bridge: platformBridge()}
+type bridgeHolder struct{ bridge NativeBridge }
 
-func activeNativeBridge() NativeBridge {
-	nativeBridgeState.RLock()
-	defer nativeBridgeState.RUnlock()
-	return nativeBridgeState.bridge
-}
+var nativeBridge atomic.Value
+
+func init() { nativeBridge.Store(bridgeHolder{platformBridge()}) }
+
+func activeNativeBridge() NativeBridge { return nativeBridge.Load().(bridgeHolder).bridge }
 
 // RegisterNativeBridge installs a platform implementation. Passing nil restores
 // the pure-Go no-op bridge. It is intentionally small and dependency-free so
 // tests and cross-compilation never require CGO.
 func RegisterNativeBridge(bridge NativeBridge) {
-	nativeBridgeState.Lock()
-	defer nativeBridgeState.Unlock()
 	if bridge == nil {
 		bridge = platformBridge()
 	}
-	nativeBridgeState.bridge = bridge
+	nativeBridge.Store(bridgeHolder{bridge})
 }

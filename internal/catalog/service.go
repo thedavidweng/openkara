@@ -82,12 +82,11 @@ func New(opts Options) (*Service, error) {
 	if err := os.MkdirAll(opts.DataRoot, 0o755); err != nil {
 		return nil, err
 	}
-	artworkRoot := opts.ArtworkRoot
-	if artworkRoot == "" {
-		artworkRoot = filepath.Join(opts.DataRoot, "artwork")
+	if opts.ArtworkRoot == "" {
+		opts.ArtworkRoot = filepath.Join(opts.DataRoot, "artwork")
 	}
 	s := &Service{dataRoot: opts.DataRoot, source: opts.Source, host: opts.Host, library: opts.Library, config: opts.Config, bus: opts.Events, http: opts.HTTP, youtubeFetch: opts.YouTubeFetch, tracks: newTrackCache(20000), libraryDBs: map[string]libraryDatabaseHandle{}, matches: map[string]model.PlayableMatchTarget{}, identities: map[string]streamIdentity{}, jobs: map[string]*importJob{}}
-	s.artwork = NewArtworkCache(artworkRoot, 20000, opts.HTTP)
+	s.artwork = NewArtworkCache(opts.ArtworkRoot, 20000, opts.HTTP)
 	_ = s.loadJSON("playable-matches.json", &s.matches)
 	_ = s.loadJSON("stream-identities.json", &s.identities)
 	return s, nil
@@ -151,16 +150,34 @@ func normalizeISRC(raw string) *string {
 		return nil
 	}
 	for i, r := range raw {
-		switch {
-		case i < 2 && (r < 'A' || r > 'Z'):
-			return nil
-		case i >= 2 && i < 5 && !((r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9')):
-			return nil
-		case i >= 5 && (r < '0' || r > '9'):
+		valid := i < 2 && r >= 'A' && r <= 'Z' || i >= 2 && i < 5 && (r >= 'A' && r <= 'Z' || r >= '0' && r <= '9') || i >= 5 && r >= '0' && r <= '9'
+		if !valid {
 			return nil
 		}
 	}
 	return &raw
+}
+
+func refusalReason(reason string) (model.ImportRefusalReason, error) {
+	switch reason {
+	case "no_play_rights":
+		return model.ImportRefusalNoPlayRights, nil
+	case "trial_clip":
+		return model.ImportRefusalTrialClip, nil
+	case "no_media", "empty_url":
+		return model.ImportRefusalEmptyURL, nil
+	case "unavailable":
+		return model.ImportRefusalUnavailable, nil
+	}
+	return "", fmt.Errorf("unknown source refusal %q", reason)
+}
+
+func (s *Service) artworkURL(sourceID string, artwork *resourceDescriptor) *string {
+	if artwork == nil || artwork.URL == "" {
+		return nil
+	}
+	url := s.artwork.Register(sourceID, artwork.URL, artwork.Headers)
+	return &url
 }
 
 func (s *Service) convertTrack(ctx context.Context, sourceID string, track pluginTrack) (model.StreamingTrack, error) {
@@ -168,29 +185,16 @@ func (s *Service) convertTrack(ctx context.Context, sourceID string, track plugi
 		return model.StreamingTrack{}, errors.New("source returned empty track identity")
 	}
 	artist := strings.Join(track.Artists, ", ")
-	out := model.StreamingTrack{SourceID: sourceID, RemoteTrackID: track.ID, Title: track.Title, Artist: artist, Album: track.Album, DurationMS: track.DurationMS, ISRC: nil}
+	out := model.StreamingTrack{SourceID: sourceID, RemoteTrackID: track.ID, Title: track.Title, Artist: artist, Album: track.Album, DurationMS: track.DurationMS, CoverURL: s.artworkURL(sourceID, track.Artwork)}
 	if track.ISRC != nil {
 		out.ISRC = normalizeISRC(*track.ISRC)
 	}
 	if track.Refusal != nil {
-		reason := model.ImportRefusalUnavailable
-		switch track.Refusal.Reason {
-		case "no_play_rights":
-			reason = model.ImportRefusalNoPlayRights
-		case "trial_clip":
-			reason = model.ImportRefusalTrialClip
-		case "no_media", "empty_url":
-			reason = model.ImportRefusalEmptyURL
-		case "unavailable":
-			reason = model.ImportRefusalUnavailable
-		default:
-			return model.StreamingTrack{}, fmt.Errorf("unknown source refusal %q", track.Refusal.Reason)
+		reason, err := refusalReason(track.Refusal.Reason)
+		if err != nil {
+			return model.StreamingTrack{}, err
 		}
 		out.Refusal = &model.ImportRefusal{Reason: reason, Title: out.Title, Artist: artist}
-	}
-	if track.Artwork != nil && track.Artwork.URL != "" {
-		out.CoverURL = new(string)
-		*out.CoverURL = s.artwork.Register(sourceID, track.Artwork.URL, track.Artwork.Headers)
 	}
 	if songID, ok := s.lookupImportedSongID(ctx, sourceID, track.ID); ok {
 		out.LibrarySongID = &songID
@@ -200,13 +204,13 @@ func (s *Service) convertTrack(ctx context.Context, sourceID string, track plugi
 }
 
 func (s *Service) tracksFrom(ctx context.Context, sourceID string, raw []pluginTrack) ([]model.StreamingTrack, error) {
-	out := make([]model.StreamingTrack, 0, len(raw))
-	for _, item := range raw {
+	out := make([]model.StreamingTrack, len(raw))
+	for i, item := range raw {
 		track, err := s.convertTrack(ctx, sourceID, item)
 		if err != nil {
 			return nil, err
 		}
-		out = append(out, track)
+		out[i] = track
 	}
 	return out, nil
 }
@@ -217,16 +221,12 @@ func (s *Service) trackPage(ctx context.Context, sourceID, method string, params
 		return model.StreamingTrackListing{}, err
 	}
 	tracks, err := s.tracksFrom(ctx, sourceID, page.Items)
-	if err != nil {
-		return model.StreamingTrackListing{}, err
-	}
-	return model.StreamingTrackListing{Tracks: tracks, NextCursor: page.NextCursor}, nil
+	return model.StreamingTrackListing{Tracks: tracks, NextCursor: page.NextCursor}, err
 }
 
 func (s *Service) lookupImportedSongID(ctx context.Context, sourceID, remoteTrackID string) (string, bool) {
 	if db, _, err := s.openLibraryDatabase(); err == nil {
-		songID, ok, lookupErr := lookupIdentity(ctx, db, sourceID, remoteTrackID)
-		if lookupErr == nil {
+		if songID, ok, lookupErr := lookupIdentity(ctx, db, sourceID, remoteTrackID); lookupErr == nil {
 			return songID, ok
 		}
 	}
@@ -254,6 +254,10 @@ func (s *Service) Search(ctx context.Context, sourceID, query string, cursor *st
 	return s.trackPage(ctx, sourceID, "search", map[string]any{"query": query, "cursor": cursor})
 }
 
+func (s *Service) playlistModel(sourceID string, item pluginPlaylist) model.StreamingPlaylist {
+	return model.StreamingPlaylist{SourceID: sourceID, RemoteID: item.ID, Name: item.Name, TrackCount: item.TrackCount, CoverURL: s.artworkURL(sourceID, item.Artwork)}
+}
+
 func (s *Service) ListPlaylists(ctx context.Context, sourceID string, cursor *string) (model.StreamingPlaylistListing, error) {
 	var page pluginPage[pluginPlaylist]
 	if err := s.source.CallSource(ctx, sourceID, "playlists", map[string]any{"cursor": cursor}, &page); err != nil {
@@ -261,12 +265,7 @@ func (s *Service) ListPlaylists(ctx context.Context, sourceID string, cursor *st
 	}
 	out := model.StreamingPlaylistListing{NextCursor: page.NextCursor}
 	for _, item := range page.Items {
-		playlist := model.StreamingPlaylist{SourceID: sourceID, RemoteID: item.ID, Name: item.Name, TrackCount: item.TrackCount}
-		if item.Artwork != nil && item.Artwork.URL != "" {
-			playlist.CoverURL = new(string)
-			*playlist.CoverURL = s.artwork.Register(sourceID, item.Artwork.URL, item.Artwork.Headers)
-		}
-		out.Items = append(out.Items, playlist)
+		out.Items = append(out.Items, s.playlistModel(sourceID, item))
 	}
 	return out, nil
 }
@@ -287,12 +286,8 @@ func (s *Service) Playlist(ctx context.Context, sourceID, playlistID string, cur
 	if err != nil {
 		return model.StreamingPlaylistDetail{}, err
 	}
-	out := model.StreamingPlaylistDetail{SourceID: sourceID, RemoteID: page.Playlist.ID, Name: page.Playlist.Name, Tracks: tracks, Description: page.Playlist.Description, Creator: page.Playlist.Creator, UpdatedAtMS: page.Playlist.UpdatedAtMS, TrackCount: page.Playlist.TrackCount, NextCursor: page.NextCursor}
-	if page.Playlist.Artwork != nil && page.Playlist.Artwork.URL != "" {
-		out.CoverURL = new(string)
-		*out.CoverURL = s.artwork.Register(sourceID, page.Playlist.Artwork.URL, page.Playlist.Artwork.Headers)
-	}
-	return out, nil
+	item := page.Playlist
+	return model.StreamingPlaylistDetail{SourceID: sourceID, RemoteID: item.ID, Name: item.Name, Tracks: tracks, Description: item.Description, Creator: item.Creator, UpdatedAtMS: item.UpdatedAtMS, TrackCount: item.TrackCount, NextCursor: page.NextCursor, CoverURL: s.artworkURL(sourceID, item.Artwork)}, nil
 }
 
 func (s *Service) Lyrics(ctx context.Context, sourceID, remoteTrackID string) (string, error) {
@@ -309,17 +304,12 @@ func (s *Service) Lyrics(ctx context.Context, sourceID, remoteTrackID string) (s
 		return "", nil
 	}
 	markup := strings.HasPrefix(strings.TrimSpace(answer.Lyrics.Text), "<")
-	switch answer.Lyrics.Format {
-	case "ttml":
-		if !markup {
-			return "", errors.New("source returned invalid TTML lyrics")
-		}
-	case "lrc":
-		if markup {
-			return "", errors.New("source returned invalid LRC lyrics")
-		}
+	switch {
+	case answer.Lyrics.Format == "ttml" && markup, answer.Lyrics.Format == "lrc" && !markup:
+		return answer.Lyrics.Text, nil
+	case answer.Lyrics.Format == "ttml" || answer.Lyrics.Format == "lrc":
+		return "", errors.New("source returned invalid " + answer.Lyrics.Format + " lyrics")
 	default:
 		return "", errors.New("source returned unknown lyrics format")
 	}
-	return answer.Lyrics.Text, nil
 }

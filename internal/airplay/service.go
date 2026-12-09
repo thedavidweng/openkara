@@ -3,6 +3,7 @@ package airplay
 import (
 	"context"
 	"sync"
+	"sync/atomic"
 
 	"github.com/thedavidweng/openkara/internal/contracts"
 	"github.com/thedavidweng/openkara/internal/events"
@@ -13,13 +14,8 @@ var _ contracts.AirPlayService = (*Service)(nil)
 
 type ServiceOption func(*Service)
 
-func WithHLSServer(server *HLSServer) ServiceOption {
-	return func(service *Service) { service.hls = server }
-}
-
-func WithAudioTap(tap *AudioTap) ServiceOption {
-	return func(service *Service) { service.tap = tap }
-}
+func WithHLSServer(server *HLSServer) ServiceOption { return func(s *Service) { s.hls = server } }
+func WithAudioTap(tap *AudioTap) ServiceOption      { return func(s *Service) { s.tap = tap } }
 
 // Service coordinates audience-window state, the HLS route endpoint and the
 // PCM tap. It is safe without a native bridge: on non-macOS platforms and in
@@ -33,23 +29,23 @@ type Service struct {
 	tap            *AudioTap
 	bus            *events.Bus
 	plainTextPage  int
+	active         atomic.Bool
 	unsubscribeBus func()
 }
 
 func NewService(bus *events.Bus, options ...ServiceOption) *Service {
 	service := &Service{
-		state: model.AirPlayState{
-			Mode:  model.AirPlayAudienceIdle,
-			Phase: model.AirPlayPhaseIdle,
-		},
-		tap: NewAudioTap(32),
-		bus: bus,
+		state: model.AirPlayState{Mode: model.AirPlayAudienceIdle, Phase: model.AirPlayPhaseIdle},
+		tap:   NewAudioTap(32), bus: bus,
 	}
 	for _, option := range options {
 		option(service)
 	}
 	if bus != nil {
 		service.unsubscribeBus = events.Subscribe(bus, events.PlaybackPosition, func(event model.PlaybackPositionEvent) {
+			if !service.active.Load() {
+				return
+			}
 			service.mu.Lock()
 			service.playback = event.Snapshot
 			service.mu.Unlock()
@@ -65,10 +61,8 @@ func (s *Service) Close() {
 }
 
 func (s *Service) OutputState(ctx context.Context) (model.AirPlayState, error) {
-	select {
-	case <-ctx.Done():
-		return model.AirPlayState{}, ctx.Err()
-	default:
+	if err := ctx.Err(); err != nil {
+		return model.AirPlayState{}, err
 	}
 	s.mu.RLock()
 	defer s.mu.RUnlock()
@@ -76,10 +70,8 @@ func (s *Service) OutputState(ctx context.Context) (model.AirPlayState, error) {
 }
 
 func (s *Service) SetMode(ctx context.Context, mode model.AirPlayAudienceMode, monitorID *string) (model.AirPlayState, error) {
-	select {
-	case <-ctx.Done():
-		return model.AirPlayState{}, ctx.Err()
-	default:
+	if err := ctx.Err(); err != nil {
+		return model.AirPlayState{}, err
 	}
 	s.mu.Lock()
 	if s.state.Mode != mode {
@@ -95,16 +87,13 @@ func (s *Service) SetMode(ctx context.Context, mode model.AirPlayAudienceMode, m
 		s.state.RouteName = nil
 		s.state.DisplayedPositionMS = nil
 	}
-	active := s.state.Active
-	hls := s.hls
+	active, hls := s.state.Active, s.hls
+	s.active.Store(active)
 	s.mu.Unlock()
 
 	var routeErr error
 	if active && hls != nil {
-		routeErr = activeNativeBridge().SyncRoutePicker(RoutePickerConfig{
-			StreamRoot:  hls.RootDir(),
-			PlaylistURL: hls.PlaylistURL(),
-		})
+		routeErr = activeNativeBridge().SyncRoutePicker(RoutePickerConfig{StreamRoot: hls.RootDir(), PlaylistURL: hls.PlaylistURL()})
 		if routeErr != nil {
 			s.mu.Lock()
 			s.state.Phase = model.AirPlayPhaseFailed
@@ -117,45 +106,31 @@ func (s *Service) SetMode(ctx context.Context, mode model.AirPlayAudienceMode, m
 	if s.bus != nil {
 		events.Publish(s.bus, events.AirPlayOutputState, state)
 	}
-	if routeErr != nil {
-		return state, routeErr
-	}
-	return state, nil
+	return state, routeErr
 }
 
 func (s *Service) ShowAudienceWindow(ctx context.Context, monitorID *string) error {
-	select {
-	case <-ctx.Done():
-		return ctx.Err()
-	default:
+	if err := ctx.Err(); err != nil {
+		return err
 	}
 	return activeNativeBridge().ShowAudienceWindow(monitorID)
 }
-
 func (s *Service) CloseAudienceWindow(ctx context.Context) error {
-	select {
-	case <-ctx.Done():
-		return ctx.Err()
-	default:
+	if err := ctx.Err(); err != nil {
+		return err
 	}
 	return activeNativeBridge().CloseAudienceWindow()
 }
-
 func (s *Service) ListMonitors(ctx context.Context) ([]model.MonitorInfo, error) {
-	select {
-	case <-ctx.Done():
-		return nil, ctx.Err()
-	default:
+	if err := ctx.Err(); err != nil {
+		return nil, err
 	}
-	monitors := activeNativeBridge().ListMonitors()
-	return append([]model.MonitorInfo(nil), monitors...), nil
+	return append([]model.MonitorInfo(nil), activeNativeBridge().ListMonitors()...), nil
 }
 
 func (s *Service) SyncAudience(ctx context.Context, audience model.AudienceState) error {
-	select {
-	case <-ctx.Done():
-		return ctx.Err()
-	default:
+	if err := ctx.Err(); err != nil {
+		return err
 	}
 	s.mu.Lock()
 	previousMode := model.AirPlayAudienceIdle
@@ -168,12 +143,10 @@ func (s *Service) SyncAudience(ctx context.Context, audience model.AudienceState
 	}
 	s.state.Mode = audience.Mode
 	s.state.Active = audience.Mode != model.AirPlayAudienceIdle
-	playback := s.playback
-	generation := s.state.StreamGeneration
-	page := s.plainTextPage
+	s.active.Store(s.state.Active)
+	playback, generation, page := s.playback, s.state.StreamGeneration, s.plainTextPage
 	if audience.Mode == model.AirPlayAudienceIdle {
-		s.plainTextPage = 0
-		page = 0
+		s.plainTextPage, page = 0, 0
 	}
 	s.mu.Unlock()
 
@@ -215,8 +188,7 @@ func (s *Service) PushPCMSamples(sampleRate uint32, channels uint16, samples []f
 func (s *Service) DrainAudioChunks() []AudioChunk { return s.tap.DrainPending() }
 func (s *Service) AudioTap() *AudioTap            { return s.tap }
 func (s *Service) HLSServer() *HLSServer          { return s.hls }
-
-func (s *Service) BumpAudioEpoch() uint64 { return s.tap.BumpEpoch() }
+func (s *Service) BumpAudioEpoch() uint64         { return s.tap.BumpEpoch() }
 
 // StepPlainTextPage moves the local plain-text lyric page when the native side
 // accepts the step. It returns false for timed lyrics, idle output, or a clamp
@@ -227,16 +199,8 @@ func (s *Service) StepPlainTextPage(direction int) bool {
 		s.mu.Unlock()
 		return false
 	}
-	audience := *s.audience
-	old := s.plainTextPage
-	pageCount := plainTextPageCount(audience)
-	next := old + direction
-	if next < 0 {
-		next = 0
-	}
-	if next >= pageCount {
-		next = pageCount - 1
-	}
+	audience, old := *s.audience, s.plainTextPage
+	next := max(0, min(old+direction, plainTextPageCount(audience)-1))
 	if next == old {
 		s.mu.Unlock()
 		return false
@@ -247,23 +211,18 @@ func (s *Service) StepPlainTextPage(direction int) bool {
 		return false
 	}
 	s.plainTextPage = next
-	playback := s.playback
-	generation := s.state.StreamGeneration
+	playback, generation := s.playback, s.state.StreamGeneration
 	s.mu.Unlock()
-	_ = activeNativeBridge().SyncAudienceRuntime(BuildAudienceRuntime(&audience, playback, generation, next), nil)
+	_ = bridge.SyncAudienceRuntime(BuildAudienceRuntime(&audience, playback, generation, next), nil)
 	return true
 }
 
 func BuildAudienceSceneConfig(state *model.AudienceState) AudienceSceneConfig {
-	config := AudienceSceneConfig{
-		Messages:         state.Messages,
-		Viewport:         state.Viewport,
-		PresentationSpec: state.PresentationSpec,
-	}
+	config := AudienceSceneConfig{Messages: state.Messages, Viewport: state.Viewport, PresentationSpec: state.PresentationSpec}
 	if state.Mode == model.AirPlayAudienceIdle {
 		return config
 	}
-	config.LyricsSongID = cloneStringPointer(state.SongID)
+	config.LyricsSongID = clonePtr(state.SongID)
 	config.Lines = make([]BridgeLyricLine, 0, len(state.Lines))
 	for _, line := range state.Lines {
 		bridgeLine := BridgeLyricLine{TimeMS: line.TimeMS, Text: line.Text}
@@ -279,15 +238,11 @@ func BuildAudienceSceneConfig(state *model.AudienceState) AudienceSceneConfig {
 }
 
 func BuildAudienceRuntime(state *model.AudienceState, playback model.PlaybackSnapshot, generation uint64, plainTextPage int) AudienceRuntime {
-	runtime := AudienceRuntime{
-		Mode:             state.Mode,
-		StreamGeneration: generation,
-		ActiveLineIndex:  -1,
-	}
+	runtime := AudienceRuntime{Mode: state.Mode, StreamGeneration: generation, ActiveLineIndex: -1}
 	if state.Mode == model.AirPlayAudienceIdle {
 		return runtime
 	}
-	runtime.SongID = cloneStringPointer(playback.SongID)
+	runtime.SongID = clonePtr(playback.SongID)
 	runtime.IsPlaying = playback.IsPlaying
 	runtime.PositionMS = playback.PositionMS
 	runtime.AdjustedMS = int64(playback.PositionMS) - state.OffsetMS
@@ -309,25 +264,21 @@ func BuildAudienceRuntime(state *model.AudienceState, playback model.PlaybackSna
 func activeLineIndex(lines []model.LyricLine, adjustedMS int64) int {
 	active := -1
 	for i, line := range lines {
-		if int64(line.TimeMS) <= adjustedMS {
-			active = i
-		} else {
+		if int64(line.TimeMS) > adjustedMS {
 			break
 		}
+		active = i
 	}
 	return active
 }
 
 func isPlainTextAudience(state model.AudienceState) bool {
-	if len(state.Lines) == 0 {
-		return false
-	}
 	for _, line := range state.Lines {
 		if line.TimeMS != 0 {
 			return false
 		}
 	}
-	return true
+	return len(state.Lines) > 0
 }
 
 func plainTextLinesPerPage(state model.AudienceState) int {
@@ -337,74 +288,47 @@ func plainTextLinesPerPage(state model.AudienceState) int {
 		lineHeight = fontSize
 	}
 	lineHeight += float64(state.PresentationSpec.LineGapPX)
-	usable := float64(state.Viewport.HeightPX)
-	usable -= float64(2 * state.PresentationSpec.VerticalPaddingPX)
-	usable -= float64(state.Viewport.BottomInsetPX)
+	usable := float64(state.Viewport.HeightPX) - float64(2*state.PresentationSpec.VerticalPaddingPX) - float64(state.Viewport.BottomInsetPX)
 	if usable <= 0 || lineHeight <= 0 {
 		return 1
 	}
-	lines := int(usable / lineHeight)
-	if lines < 1 {
-		return 1
-	}
-	return lines
+	return max(1, int(usable/lineHeight))
 }
 
 func plainTextPageCount(state model.AudienceState) int {
 	perPage := plainTextLinesPerPage(state)
-	count := (len(state.Lines) + perPage - 1) / perPage
-	if count < 1 {
-		return 1
-	}
-	return count
+	return max(1, (len(state.Lines)+perPage-1)/perPage)
 }
 
 func PlainTextPagination(state model.AudienceState, pageIndex int) model.PlainTextPageState {
-	perPage := plainTextLinesPerPage(state)
-	pageCount := plainTextPageCount(state)
-	if pageIndex < 0 {
-		pageIndex = 0
-	}
-	if pageIndex >= pageCount {
-		pageIndex = pageCount - 1
-	}
+	perPage, pageCount := plainTextLinesPerPage(state), plainTextPageCount(state)
+	pageIndex = max(0, min(pageIndex, pageCount-1))
 	start := pageIndex * perPage
 	end := min(len(state.Lines), start+perPage)
 	visible := make([]int, 0, max(0, end-start))
 	for i := start; i < end; i++ {
 		visible = append(visible, i)
 	}
-	starts := make([]int, 0, pageCount)
-	for page := 0; page < pageCount; page++ {
-		starts = append(starts, page*perPage)
+	starts := make([]int, pageCount)
+	for page := range starts {
+		starts[page] = page * perPage
 	}
 	active := -1
 	if len(visible) > 0 {
 		active = visible[0]
 	}
-	return model.PlainTextPageState{
-		PageIndex: pageIndex, PageCount: pageCount, PageStartIndices: starts,
-		VisibleLines: visible, ActiveLineIndex: active,
-	}
+	return model.PlainTextPageState{PageIndex: pageIndex, PageCount: pageCount, PageStartIndices: starts, VisibleLines: visible, ActiveLineIndex: active}
 }
 
 func cloneAirPlayState(state model.AirPlayState) model.AirPlayState {
-	state.RouteName = cloneStringPointer(state.RouteName)
-	state.Detail = cloneStringPointer(state.Detail)
-	state.DisplayedPositionMS = cloneUint64Pointer(state.DisplayedPositionMS)
-	state.LatencyMS = cloneUint64Pointer(state.LatencyMS)
+	state.RouteName = clonePtr(state.RouteName)
+	state.Detail = clonePtr(state.Detail)
+	state.DisplayedPositionMS = clonePtr(state.DisplayedPositionMS)
+	state.LatencyMS = clonePtr(state.LatencyMS)
 	return state
 }
 
-func cloneStringPointer(value *string) *string {
-	if value == nil {
-		return nil
-	}
-	copy := *value
-	return &copy
-}
-
-func cloneUint64Pointer(value *uint64) *uint64 {
+func clonePtr[T any](value *T) *T {
 	if value == nil {
 		return nil
 	}

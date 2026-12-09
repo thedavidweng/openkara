@@ -5,12 +5,9 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"io/fs"
 	"os"
 	"path/filepath"
-	"sort"
 	"strings"
-	"time"
 
 	"github.com/dhowden/tag"
 	"github.com/thedavidweng/openkara/internal/contracts"
@@ -51,33 +48,37 @@ func New(opts Options) (*Service, error) {
 		return nil, err
 	}
 	db.SetMaxOpenConns(1)
-	service := &Service{db: db, libraryRoot: opts.LibraryRoot, track: opts.TrackFetcher, bus: opts.Events}
-	service.amll = NewAMLLClient(opts.AMLLBaseURL)
-	service.amll.HTTP = opts.HTTP
-	service.lrclib = NewLRCLIBClient(opts.LRCLIBURL)
-	service.lrclib.HTTP = opts.HTTP
-	service.lrcapi = NewLrcAPIClient(opts.LrcAPIURL)
-	service.lrcapi.HTTP = opts.HTTP
-	if err := service.migrate(context.Background()); err != nil {
+	pragmas := `PRAGMA busy_timeout = 5000; PRAGMA synchronous = NORMAL; PRAGMA temp_store = MEMORY;`
+	if opts.DBPath != ":memory:" && !strings.Contains(opts.DBPath, "mode=memory") {
+		pragmas += ` PRAGMA journal_mode = WAL;`
+	}
+	if _, err = db.Exec(pragmas); err == nil {
+		err = migrateLyrics(db)
+	}
+	if err != nil {
 		db.Close()
 		return nil, err
 	}
-	return service, nil
+	s := &Service{db: db, libraryRoot: opts.LibraryRoot, track: opts.TrackFetcher, bus: opts.Events}
+	s.amll, s.lrclib, s.lrcapi = NewAMLLClient(opts.AMLLBaseURL), NewLRCLIBClient(opts.LRCLIBURL), NewLrcAPIClient(opts.LrcAPIURL)
+	s.amll.HTTP, s.lrclib.HTTP, s.lrcapi.HTTP = opts.HTTP, opts.HTTP, opts.HTTP
+	return s, nil
 }
 
-func (s *Service) Close() error { return s.db.Close() }
-
-func (s *Service) migrate(ctx context.Context) error {
-	_, err := s.db.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS lyrics (
-		song_hash TEXT PRIMARY KEY,
-		lrc TEXT NOT NULL,
-		source TEXT NOT NULL,
-		offset_ms INTEGER NOT NULL DEFAULT 0,
-		fetched_at INTEGER NOT NULL,
+func migrateLyrics(db *sql.DB) error {
+	var exists int
+	if err := db.QueryRow(`SELECT COUNT(1) FROM sqlite_master WHERE type='table' AND name='lyrics'`).Scan(&exists); err != nil || exists > 0 {
+		return err
+	}
+	_, err := db.Exec(`CREATE TABLE lyrics (
+		song_hash TEXT PRIMARY KEY, lrc TEXT NOT NULL, source TEXT NOT NULL,
+		offset_ms INTEGER NOT NULL DEFAULT 0, fetched_at INTEGER NOT NULL,
 		word_timed_checked_at INTEGER
 	)`)
 	return err
 }
+
+func (s *Service) Close() error { return s.db.Close() }
 
 type cachedLyrics struct {
 	raw                string
@@ -88,43 +89,34 @@ type cachedLyrics struct {
 }
 
 type songRow struct {
-	hash       string
-	filePath   string
-	title      string
-	artist     string
-	album      string
-	durationMS int64
-	container  string
+	hash, filePath, title, artist, album, container string
+	durationMS                                      int64
 }
 
 func (s *Service) song(ctx context.Context, songID string) (songRow, error) {
 	var row songRow
 	var filePath, title, artist, album, container sql.NullString
-	err := s.db.QueryRowContext(ctx, `SELECT hash, file_path, title, artist, album, duration_ms, COALESCE(media_g_container,'') FROM songs WHERE hash=?`, songID).Scan(&row.hash, &filePath, &title, &artist, &album, &row.durationMS, &container)
+	err := s.db.QueryRowContext(ctx, `SELECT hash,file_path,title,artist,album,duration_ms,COALESCE(media_g_container,'') FROM songs WHERE hash=?`, songID).
+		Scan(&row.hash, &filePath, &title, &artist, &album, &row.durationMS, &container)
 	if errors.Is(err, sql.ErrNoRows) {
 		return row, fmt.Errorf("song not found: %s", songID)
 	}
-	if err != nil {
-		return row, err
-	}
 	row.filePath, row.title, row.artist, row.album, row.container = filePath.String, title.String, artist.String, album.String, container.String
-	return row, nil
+	return row, err
 }
 
 func (s *Service) cacheEntry(ctx context.Context, songID string) (*cachedLyrics, error) {
 	var entry cachedLyrics
 	var probe sql.NullInt64
-	err := s.db.QueryRowContext(ctx, `SELECT lrc, source, offset_ms, word_timed_checked_at, fetched_at FROM lyrics WHERE song_hash=?`, songID).Scan(&entry.raw, &entry.source, &entry.offsetMS, &probe, &entry.fetchedAt)
+	err := s.db.QueryRowContext(ctx, `SELECT lrc,source,offset_ms,word_timed_checked_at,fetched_at FROM lyrics WHERE song_hash=?`, songID).
+		Scan(&entry.raw, &entry.source, &entry.offsetMS, &probe, &entry.fetchedAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
-	}
-	if err != nil {
-		return nil, err
 	}
 	if probe.Valid {
 		entry.wordTimedCheckedAt = &probe.Int64
 	}
-	return &entry, nil
+	return &entry, err
 }
 
 func dbSource(source model.LyricsSource) string {
@@ -146,13 +138,7 @@ func isOnlineLineTimedSource(source model.LyricsSource) bool {
 }
 
 func isProtectedLyricsSource(source model.LyricsSource) bool {
-	switch source {
-	case model.LyricsSourceManual, model.LyricsSourceManualTTML, model.LyricsSourceManualLYS,
-		model.LyricsSourceSidecar, model.LyricsSourceSidecarTTML, model.LyricsSourceSidecarLYS:
-		return true
-	default:
-		return false
-	}
+	return strings.HasPrefix(string(source), "manual") || strings.HasPrefix(string(source), "sidecar")
 }
 
 func isWordTimedRaw(raw string) bool {
@@ -166,8 +152,14 @@ func wordTimedProbeFresh(entry *cachedLyrics) bool {
 
 func (s *Service) upsert(ctx context.Context, songID, raw string, source model.LyricsSource, offsetMS int64, probe *int64) error {
 	_, err := s.db.ExecContext(ctx, `INSERT INTO lyrics(song_hash,lrc,source,offset_ms,fetched_at,word_timed_checked_at) VALUES(?,?,?,?,?,?)
-		ON CONFLICT(song_hash) DO UPDATE SET lrc=excluded.lrc,source=excluded.source,offset_ms=excluded.offset_ms,fetched_at=excluded.fetched_at,word_timed_checked_at=excluded.word_timed_checked_at`, songID, raw, dbSource(source), offsetMS, unixNow(), probe)
+		ON CONFLICT(song_hash) DO UPDATE SET lrc=excluded.lrc,source=excluded.source,offset_ms=excluded.offset_ms,fetched_at=excluded.fetched_at,word_timed_checked_at=excluded.word_timed_checked_at`,
+		songID, raw, dbSource(source), offsetMS, unixNow(), probe)
 	return err
+}
+
+func (s *Service) markAbsent(ctx context.Context, songID string) {
+	_, _ = s.db.ExecContext(ctx, `INSERT INTO lyrics(song_hash,lrc,source,offset_ms,fetched_at) VALUES(?,?,?,?,?)
+		ON CONFLICT(song_hash) DO UPDATE SET lrc='',source='absent',offset_ms=0,fetched_at=excluded.fetched_at`, songID, "", "absent", 0, unixNow())
 }
 
 func documentFromRaw(songID, raw string, source *model.LyricsSource, offsetMS int64) (model.LyricsDocument, error) {
@@ -179,10 +171,13 @@ func documentFromRaw(songID, raw string, source *model.LyricsSource, offsetMS in
 	if HasWordTokens(lines) {
 		timing = model.LyricsTimingWord
 	} else if len(lines) == 0 {
-		lines = ParsePlainText(raw)
-		timing = model.LyricsTimingPlain
+		lines, timing = ParsePlainText(raw), model.LyricsTimingPlain
 	}
 	return model.LyricsDocument{SongID: songID, Lines: lines, Source: source, OffsetMS: offsetMS, RawLRC: raw, Timing: timing}, nil
+}
+
+func emptyDocument(songID string) model.LyricsDocument {
+	return model.LyricsDocument{SongID: songID, Lines: []model.LyricLine{}, Timing: model.LyricsTimingPlain}
 }
 
 func (s *Service) publish(songID string, doc *model.LyricsDocument) {
@@ -191,71 +186,16 @@ func (s *Service) publish(songID string, doc *model.LyricsDocument) {
 	}
 }
 
-func (s *Service) Lyrics(ctx context.Context, songID string, positionMS *uint64) (model.LyricsDocument, error) {
-	_ = positionMS
-	entry, err := s.cacheEntry(ctx, songID)
-	if err != nil {
+func (s *Service) storeDocument(ctx context.Context, songID, raw string, source model.LyricsSource, probe *int64) (model.LyricsDocument, error) {
+	offset := OffsetMSForRaw(raw)
+	if err := s.upsert(ctx, songID, raw, source, offset, probe); err != nil {
 		return model.LyricsDocument{}, err
 	}
-	if entry != nil && entry.source != "absent" {
-		source := ipcSource(entry.source)
-		doc, err := documentFromRaw(songID, entry.raw, &source, entry.offsetMS)
-		if err != nil {
-			return model.LyricsDocument{}, err
-		}
-		if isOnlineLineTimedSource(source) && !wordTimedProbeFresh(entry) {
-			if song, songErr := s.song(ctx, songID); songErr == nil {
-				if upgraded, upgradeErr := s.upgradeWordTimed(ctx, song, entry); upgradeErr == nil && upgraded != nil {
-					upgradedSource := ipcSource(upgraded.source)
-					if upgradedDoc, docErr := documentFromRaw(songID, upgraded.raw, &upgradedSource, upgraded.offsetMS); docErr == nil {
-						return upgradedDoc, nil
-					}
-				}
-			}
-		}
-		return doc, nil
+	doc, err := documentFromRaw(songID, raw, &source, offset)
+	if err == nil {
+		s.publish(songID, &doc)
 	}
-	if entry != nil && entry.source == "absent" && unixNow()-entry.fetchedAt < 7*24*60*60 {
-		return model.LyricsDocument{SongID: songID, Lines: []model.LyricLine{}, OffsetMS: 0, Timing: model.LyricsTimingPlain}, nil
-	}
-	song, err := s.song(ctx, songID)
-	if err != nil {
-		return model.LyricsDocument{}, err
-	}
-	if local, source, ok := s.fetchLocal(song); ok {
-		offset := OffsetMSForRaw(local)
-		if err := s.upsert(ctx, songID, local, source, offset, nil); err != nil {
-			return model.LyricsDocument{}, err
-		}
-		doc, err := documentFromRaw(songID, local, &source, offset)
-		if err == nil {
-			s.publish(songID, &doc)
-		}
-		return doc, err
-	}
-	query, ok := lookupQuery(song)
-	if !ok {
-		return model.LyricsDocument{SongID: songID, Lines: []model.LyricLine{}, Timing: model.LyricsTimingPlain}, nil
-	}
-	result, err := fetchOnlineTimed(ctx, query, s.track, s.amll, s.lrclib, s.lrcapi)
-	if err != nil {
-		return model.LyricsDocument{}, err
-	}
-	if result.found {
-		offset := OffsetMSForRaw(result.raw)
-		if err := s.upsert(ctx, songID, result.raw, result.source, offset, result.wordTimedCheckedAt); err != nil {
-			return model.LyricsDocument{}, err
-		}
-		doc, err := documentFromRaw(songID, result.raw, &result.source, offset)
-		if err == nil {
-			s.publish(songID, &doc)
-		}
-		return doc, err
-	}
-	if result.definiteMissing {
-		_, _ = s.db.ExecContext(ctx, `INSERT INTO lyrics(song_hash,lrc,source,offset_ms,fetched_at) VALUES(?,?,?,?,?) ON CONFLICT(song_hash) DO UPDATE SET lrc='',source='absent',offset_ms=0,fetched_at=excluded.fetched_at`, songID, "", "absent", int64(0), unixNow())
-	}
-	return model.LyricsDocument{SongID: songID, Lines: []model.LyricLine{}, Timing: model.LyricsTimingPlain}, nil
+	return doc, err
 }
 
 func lookupQuery(song songRow) (LookupQuery, bool) {
@@ -270,60 +210,113 @@ func lookupQuery(song songRow) (LookupQuery, bool) {
 	return query, true
 }
 
+func (s *Service) cachedOrAbsent(ctx context.Context, songID string, entry *cachedLyrics) (model.LyricsDocument, bool, error) {
+	if entry == nil {
+		return model.LyricsDocument{}, false, nil
+	}
+	if entry.source == "absent" {
+		if unixNow()-entry.fetchedAt < 7*24*60*60 {
+			return emptyDocument(songID), true, nil
+		}
+		return model.LyricsDocument{}, false, nil
+	}
+	source := ipcSource(entry.source)
+	doc, err := documentFromRaw(songID, entry.raw, &source, entry.offsetMS)
+	return doc, err == nil, err
+}
+
+func (s *Service) Lyrics(ctx context.Context, songID string, positionMS *uint64) (model.LyricsDocument, error) {
+	_ = positionMS
+	entry, err := s.cacheEntry(ctx, songID)
+	if err != nil {
+		return model.LyricsDocument{}, err
+	}
+	if doc, ok, err := s.cachedOrAbsent(ctx, songID, entry); ok || err != nil {
+		if err == nil && entry != nil && entry.source != "absent" && isOnlineLineTimedSource(ipcSource(entry.source)) && !wordTimedProbeFresh(entry) {
+			if song, songErr := s.song(ctx, songID); songErr == nil {
+				if upgraded, upgradeErr := s.upgradeWordTimed(ctx, song, entry); upgradeErr == nil && upgraded != nil {
+					source := ipcSource(upgraded.source)
+					if upgradedDoc, docErr := documentFromRaw(songID, upgraded.raw, &source, upgraded.offsetMS); docErr == nil {
+						return upgradedDoc, nil
+					}
+				}
+			}
+		}
+		return doc, err
+	}
+	song, err := s.song(ctx, songID)
+	if err != nil {
+		return model.LyricsDocument{}, err
+	}
+	if raw, source, ok := s.fetchLocal(song); ok {
+		return s.storeDocument(ctx, songID, raw, source, nil)
+	}
+	query, ok := lookupQuery(song)
+	if !ok {
+		return emptyDocument(songID), nil
+	}
+	result, err := fetchOnlineTimed(ctx, query, s.track, s.amll, s.lrclib, s.lrcapi)
+	if err != nil {
+		return model.LyricsDocument{}, err
+	}
+	if result.found {
+		return s.storeDocument(ctx, songID, result.raw, result.source, result.wordTimedCheckedAt)
+	}
+	if result.definiteMissing {
+		s.markAbsent(ctx, songID)
+	}
+	return emptyDocument(songID), nil
+}
+
 func (s *Service) fetchLocal(song songRow) (string, model.LyricsSource, bool) {
 	if song.filePath == "" || song.container == "zip" || s.libraryRoot == "" {
 		return "", "", false
 	}
 	path := filepath.Join(s.libraryRoot, filepath.FromSlash(song.filePath))
 	if file, err := os.Open(path); err == nil {
-		if metadata, err := tag.ReadFrom(file); err == nil {
-			embedded := strings.TrimSpace(metadata.Lyrics())
-			file.Close()
-			if embedded != "" {
+		metadata, readErr := tag.ReadFrom(file)
+		file.Close()
+		if readErr == nil {
+			if embedded := strings.TrimSpace(metadata.Lyrics()); embedded != "" {
 				return embedded, model.LyricsSourceEmbedded, true
 			}
-		} else {
-			file.Close()
 		}
 	}
-	type candidate struct {
-		path   string
-		source model.LyricsSource
-		rank   int
-	}
-	var candidates []candidate
 	stem := strings.TrimSuffix(filepath.Base(path), filepath.Ext(path))
 	entries, err := os.ReadDir(filepath.Dir(path))
 	if err != nil {
 		return "", "", false
 	}
+	bestRank, bestPath, bestSource := 99, "", model.LyricsSource("")
 	for _, entry := range entries {
 		name := entry.Name()
 		if strings.TrimSuffix(name, filepath.Ext(name)) != stem {
 			continue
 		}
+		var source model.LyricsSource
+		rank := 99
 		switch strings.ToLower(strings.TrimPrefix(filepath.Ext(name), ".")) {
 		case "ttml":
-			candidates = append(candidates, candidate{filepath.Join(filepath.Dir(path), name), model.LyricsSourceSidecarTTML, 0})
+			source, rank = model.LyricsSourceSidecarTTML, 0
 		case "lys":
-			candidates = append(candidates, candidate{filepath.Join(filepath.Dir(path), name), model.LyricsSourceSidecarLYS, 1})
+			source, rank = model.LyricsSourceSidecarLYS, 1
 		case "lrc":
-			candidates = append(candidates, candidate{filepath.Join(filepath.Dir(path), name), model.LyricsSourceSidecar, 2})
+			source, rank = model.LyricsSourceSidecar, 2
+		}
+		if rank < bestRank {
+			bestRank, bestPath, bestSource = rank, filepath.Join(filepath.Dir(path), name), source
 		}
 	}
-	sort.SliceStable(candidates, func(i, j int) bool { return candidates[i].rank < candidates[j].rank })
-	for _, candidate := range candidates {
-		bytes, err := os.ReadFile(candidate.path)
-		if err != nil {
-			continue
-		}
-		raw := strings.TrimSpace(string(bytes))
-		if raw == "" {
-			continue
-		}
-		if lines, err := ParseAuto(raw); err == nil && len(lines) > 0 {
-			return raw, candidate.source, true
-		}
+	if bestPath == "" {
+		return "", "", false
+	}
+	data, err := os.ReadFile(bestPath)
+	if err != nil {
+		return "", "", false
+	}
+	raw := strings.TrimSpace(string(data))
+	if lines, err := ParseAuto(raw); raw != "" && err == nil && len(lines) > 0 {
+		return raw, bestSource, true
 	}
 	return "", "", false
 }
@@ -342,33 +335,22 @@ func (s *Service) FetchOnline(ctx context.Context, songID string) (model.LyricsF
 		return model.LyricsFetchResult{}, err
 	}
 	if !result.found {
-		_, _ = s.db.ExecContext(ctx, `INSERT INTO lyrics(song_hash,lrc,source,offset_ms,fetched_at) VALUES(?,?,?,?,?) ON CONFLICT(song_hash) DO UPDATE SET lrc='',source='absent',offset_ms=0,fetched_at=excluded.fetched_at`, songID, "", "absent", int64(0), unixNow())
+		s.markAbsent(ctx, songID)
 		return model.LyricsFetchResult{}, errors.New("lyrics not found")
 	}
-	offset := OffsetMSForRaw(result.raw)
-	if err := s.upsert(ctx, songID, result.raw, result.source, offset, result.wordTimedCheckedAt); err != nil {
-		return model.LyricsFetchResult{}, err
-	}
-	doc, err := documentFromRaw(songID, result.raw, &result.source, offset)
-	if err != nil {
-		return model.LyricsFetchResult{}, err
-	}
-	s.publish(songID, &doc)
-	return model.LyricsFetchResult{Document: doc, WordTimedCheckedAt: result.wordTimedCheckedAt}, nil
+	doc, err := s.storeDocument(ctx, songID, result.raw, result.source, result.wordTimedCheckedAt)
+	return model.LyricsFetchResult{Document: doc, WordTimedCheckedAt: result.wordTimedCheckedAt}, err
 }
 
 func (s *Service) stampWordTimedProbe(ctx context.Context, songID string) (*int64, error) {
 	now := unixNow()
 	_, err := s.db.ExecContext(ctx, `UPDATE lyrics SET word_timed_checked_at=? WHERE song_hash=?`, now, songID)
-	if err != nil {
-		return nil, err
-	}
-	return &now, nil
+	return &now, err
 }
 
 func cachedDocument(songID string, entry *cachedLyrics) (model.LyricsDocument, error) {
 	if entry == nil || entry.source == "absent" {
-		return model.LyricsDocument{SongID: songID, Lines: []model.LyricLine{}, Timing: model.LyricsTimingPlain}, nil
+		return emptyDocument(songID), nil
 	}
 	source := ipcSource(entry.source)
 	return documentFromRaw(songID, entry.raw, &source, entry.offsetMS)
@@ -396,10 +378,7 @@ func (s *Service) fetchWordTimedUpgrade(ctx context.Context, query LookupQuery, 
 			return raw, model.LyricsSourceAMLL, true, nil
 		}
 	}
-	if trackErr != nil {
-		return "", "", false, trackErr
-	}
-	return "", "", false, nil
+	return "", "", false, trackErr
 }
 
 func (s *Service) upgradeWordTimed(ctx context.Context, song songRow, entry *cachedLyrics) (*cachedLyrics, error) {
@@ -407,8 +386,7 @@ func (s *Service) upgradeWordTimed(ctx context.Context, song songRow, entry *cac
 	if !ok {
 		return nil, nil
 	}
-	currentSource := ipcSource(entry.source)
-	raw, source, found, err := s.fetchWordTimedUpgrade(ctx, query, currentSource)
+	raw, source, found, err := s.fetchWordTimedUpgrade(ctx, query, ipcSource(entry.source))
 	if err != nil {
 		return nil, err
 	}
@@ -429,11 +407,10 @@ func (s *Service) upgradeWordTimed(ctx context.Context, song songRow, entry *cac
 	if err := s.upsert(ctx, song.hash, raw, source, offset, nil); err != nil {
 		return nil, err
 	}
-	upgraded := &cachedLyrics{raw: raw, source: dbSource(source), offsetMS: offset, fetchedAt: unixNow()}
 	if doc, err := documentFromRaw(song.hash, raw, &source, offset); err == nil {
 		s.publish(song.hash, &doc)
 	}
-	return upgraded, nil
+	return &cachedLyrics{raw: raw, source: dbSource(source), offsetMS: offset, fetchedAt: unixNow()}, nil
 }
 
 func (s *Service) RetryWordTimed(ctx context.Context, songID string) (model.LyricsFetchResult, error) {
@@ -443,15 +420,11 @@ func (s *Service) RetryWordTimed(ctx context.Context, songID string) (model.Lyri
 	}
 	if entry != nil {
 		source := ipcSource(entry.source)
-		if isProtectedLyricsSource(source) {
+		if isProtectedLyricsSource(source) || isOnlineLineTimedSource(source) && wordTimedProbeFresh(entry) {
 			doc, err := cachedDocument(songID, entry)
 			return model.LyricsFetchResult{Document: doc, WordTimedCheckedAt: entry.wordTimedCheckedAt}, err
 		}
 		if isOnlineLineTimedSource(source) {
-			if wordTimedProbeFresh(entry) {
-				doc, err := cachedDocument(songID, entry)
-				return model.LyricsFetchResult{Document: doc, WordTimedCheckedAt: entry.wordTimedCheckedAt}, err
-			}
 			song, err := s.song(ctx, songID)
 			if err != nil {
 				return model.LyricsFetchResult{}, err
@@ -469,13 +442,7 @@ func (s *Service) RetryWordTimed(ctx context.Context, songID string) (model.Lyri
 			return model.LyricsFetchResult{Document: doc, WordTimedCheckedAt: probe}, docErr
 		}
 	}
-	// Embedded, absent, and uncached songs use the full online chain. Persisting
-	// below is still automatic-upgrade-safe: protected manual/sidecar lyrics win.
-	result, err := s.FetchOnline(ctx, songID)
-	if err != nil {
-		return result, err
-	}
-	return result, nil
+	return s.FetchOnline(ctx, songID)
 }
 
 func (s *Service) Save(ctx context.Context, songID string, rawLRC string) error {
@@ -492,26 +459,19 @@ func (s *Service) Save(ctx context.Context, songID string, rawLRC string) error 
 	} else if looksLikeLYS(rawLRC) {
 		source = model.LyricsSourceManualLYS
 	}
-	offset := OffsetMSForRaw(rawLRC)
-	if err := s.upsert(ctx, songID, rawLRC, source, offset, nil); err != nil {
-		return err
-	}
-	if doc, err := documentFromRaw(songID, rawLRC, &source, offset); err == nil {
-		s.publish(songID, &doc)
-	}
-	return nil
+	_, err := s.storeDocument(ctx, songID, rawLRC, source, nil)
+	return err
 }
 
 func (s *Service) Import(ctx context.Context, songID, sourcePath string) error {
-	bytes, err := os.ReadFile(sourcePath)
+	data, err := os.ReadFile(sourcePath)
 	if err != nil {
 		return err
 	}
-	raw := strings.TrimSpace(string(bytes))
-	if raw == "" {
+	if strings.TrimSpace(string(data)) == "" {
 		return errors.New("lyrics file is empty")
 	}
-	return s.Save(ctx, songID, raw)
+	return s.Save(ctx, songID, string(data))
 }
 
 func (s *Service) Delete(ctx context.Context, songID string) error {
@@ -527,8 +487,7 @@ func (s *Service) SetOffset(ctx context.Context, songID string, offsetMS int64) 
 	if err != nil {
 		return err
 	}
-	affected, _ := result.RowsAffected()
-	if affected == 0 {
+	if affected, _ := result.RowsAffected(); affected == 0 {
 		return fmt.Errorf("lyrics not found: %s", songID)
 	}
 	if entry, err := s.cacheEntry(ctx, songID); err == nil && entry != nil && entry.source != "absent" {
@@ -548,23 +507,3 @@ func (s *Service) InvalidateDeletedSongs(ctx context.Context, songIDs []string) 
 	}
 	return nil
 }
-
-func EnsureSongForTest(ctx context.Context, db *sql.DB, songID, filePath, title, artist string, durationMS int64) error {
-	_, err := db.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS songs(hash TEXT PRIMARY KEY, file_path TEXT, title TEXT, artist TEXT, album TEXT, duration_ms INTEGER, cover_art BLOB, imported_at INTEGER NOT NULL DEFAULT 0, media_g_container TEXT)`)
-	if err != nil {
-		return err
-	}
-	_, err = db.ExecContext(ctx, `INSERT OR REPLACE INTO songs(hash,file_path,title,artist,album,duration_ms,imported_at,media_g_container) VALUES(?,?,?,?,?,?,0,NULL)`, songID, filePath, title, artist, "", durationMS)
-	return err
-}
-
-func OpenRawDB(path string) (*sql.DB, error) {
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil && !errors.Is(err, fs.ErrExist) {
-		return nil, err
-	}
-	return sql.Open("sqlite", path)
-}
-
-func (s *Service) DB() *sql.DB { return s.db }
-
-var _ = time.Now
