@@ -41,38 +41,31 @@ func VerifySpectralInterface(inputs, outputs []TensorSpec) (segmentFrames, spect
 	return segmentFrames, sf, nil
 }
 
-func planarToInterleavedInto(dst, planar []float32, segment, channels, frames int) []float32 {
-	need := frames * channels
+func planarToInterleavedInto(dst, planar []float32, segment, frames int) []float32 {
+	need := frames * Channels
 	if cap(dst) < need {
 		dst = make([]float32, need)
 	} else {
 		dst = dst[:need]
 	}
 	for f := 0; f < frames; f++ {
-		for c := 0; c < channels; c++ {
-			dst[f*channels+c] = planar[c*segment+f]
-		}
+		dst[f*2], dst[f*2+1] = planar[f], planar[segment+f]
 	}
 	return dst
 }
 
-type separationResult struct {
-	Paths  map[string]string
-	Frames int
-}
-
-func separatePCM(ctx context.Context, backend InferenceBackend, input PCM, mode model.StemMode, outDir string, format StemFormat, progress func(float32)) (*separationResult, error) {
+func separatePCM(ctx context.Context, backend InferenceBackend, input PCM, mode model.StemMode, outDir string, format StemFormat, progress func(float32)) error {
 	pcm, err := NormalizePCM(input)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	if pcm.Frames() == 0 {
-		return nil, fmt.Errorf("input audio is empty")
+		return fmt.Errorf("input audio is empty")
 	}
 	inSpecs, outSpecs := backend.TensorSpecs()
 	segment, _, err := VerifySpectralInterface(inSpecs, outSpecs)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	total := pcm.Frames()
 	hop, chunks := ChunkSchedule(total, segment)
@@ -115,23 +108,23 @@ func separatePCM(ctx context.Context, backend InferenceBackend, input PCM, mode 
 
 	for chunkIndex := 0; chunkIndex < chunks; chunkIndex++ {
 		if err := ctx.Err(); err != nil {
-			return nil, err
+			return err
 		}
 		start := chunkIndex * hop
 		frames := min(segment, total-start)
-		planarWindow(mixBuf, pcm.Samples, Channels, segment, start, frames)
+		planarWindow(mixBuf, pcm.Samples, segment, start, frames)
 		var err error
 		specBuf, err = specPlan.SpecInto(specBuf, mixBuf, Channels, segment)
 		if err != nil {
-			return nil, err
+			return err
 		}
 		outputs, err := backend.Run(ctx, inputs)
 		if err != nil {
-			return nil, err
+			return err
 		}
 		sout, tout := outputs["spectral_out"], outputs["time_out"]
 		if len(sout) != len(SpectralSourceOrder)*spectralStride || len(tout) != len(SpectralSourceOrder)*timeStride {
-			return nil, fmt.Errorf("backend output sizes do not match verified spectral-core interface")
+			return fmt.Errorf("backend output sizes do not match verified spectral-core interface")
 		}
 
 		reconstruct := func(s int, spectral, timed []float32) {
@@ -144,7 +137,7 @@ func separatePCM(ctx context.Context, backend InferenceBackend, input PCM, mode 
 			for i := range wave {
 				wave[i] += timed[i]
 			}
-			interBuf[s] = planarToInterleavedInto(interBuf[s], wave, segment, Channels, frames)
+			interBuf[s] = planarToInterleavedInto(interBuf[s], wave, segment, frames)
 		}
 		flush := func(order []int) error {
 			for _, s := range order {
@@ -175,7 +168,7 @@ func separatePCM(ctx context.Context, backend InferenceBackend, input PCM, mode 
 			reconstruct(0, sout[:spectralStride], tout[:timeStride])
 			wg.Wait()
 			if err := flush([]int{0, 1, 2, 3}); err != nil {
-				return nil, err
+				return err
 			}
 		} else {
 			// Source order is drums,bass,other,vocals. Vocals compose directly;
@@ -200,7 +193,7 @@ func separatePCM(ctx context.Context, backend InferenceBackend, input PCM, mode 
 			reconstruct(1, premixS, premixT)
 			wg.Wait()
 			if err := flush([]int{0, 1}); err != nil {
-				return nil, err
+				return err
 			}
 		}
 		if progress != nil {
@@ -209,16 +202,14 @@ func separatePCM(ctx context.Context, backend InferenceBackend, input PCM, mode 
 	}
 	for i, r := range rings {
 		if err := r.FlushAll(writers[i].Write); err != nil {
-			return nil, err
+			return err
 		}
 	}
-	paths := map[string]string{}
-	for i, w := range writers {
+	for _, w := range writers {
 		if err := w.Close(); err != nil {
-			return nil, err
+			return err
 		}
-		paths[stemNames[i]] = StemOutputPath(outDir, stemNames[i], format)
 	}
 	closed = true
-	return &separationResult{Paths: paths, Frames: total}, nil
+	return nil
 }

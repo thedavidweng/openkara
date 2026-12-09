@@ -89,3 +89,30 @@ func TestOLARingSinkErrorDoesNotAdvance(t *testing.T) {
 type errorString string
 
 func (e errorString) Error() string { return string(e) }
+
+func (r *OlaRing) FlushedFrames() int { return r.flushedFrame }
+
+// ReconstructOverlapped is a small whole-buffer helper used by tests and by
+// callers validating chunk geometry. Production output uses OlaRing directly.
+func ReconstructOverlapped(chunks [][]float32, chunkSize, hopSize, totalFrames, channels int, window []float32) ([]float32, error) {
+	ring := NewOlaRing(channels, chunkSize, hopSize, totalFrames)
+	out := make([]float32, 0, totalFrames*channels)
+	appendSink := func(pcm []float32) error {
+		out = append(out, pcm...)
+		return nil
+	}
+	for i, chunk := range chunks {
+		start := i * hopSize
+		frames := len(chunk) / channels
+		if err := ring.AddChunk(start, frames, chunk, window, appendSink); err != nil {
+			return nil, err
+		}
+		if err := ring.FlushFinalized(start, appendSink); err != nil {
+			return nil, err
+		}
+	}
+	if err := ring.FlushAll(appendSink); err != nil {
+		return nil, err
+	}
+	return out, nil
+}

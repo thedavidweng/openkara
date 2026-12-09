@@ -15,47 +15,44 @@ import (
 // ORT vtable slot indexes for onnxruntime_c_api.h v1.32. ORT only appends
 // entries, so these indexes are stable for API levels 24 through 32.
 const (
-	ortSlotGetErrorMessage             = 2
-	ortSlotCreateEnv                   = 3
-	ortSlotCreateSession               = 7
-	ortSlotRun                         = 9
-	ortSlotCreateSessionOptions        = 10
-	ortSlotSetGraphOptimization        = 23
-	ortSlotSetIntraOpThreads           = 24
-	ortSlotSetInterOpThreads           = 25
-	ortSlotSessionGetInputCount        = 30
-	ortSlotSessionGetOutputCount       = 31
-	ortSlotSessionGetInputTypeInfo     = 33
-	ortSlotSessionGetOutputTypeInfo    = 34
-	ortSlotSessionGetInputName         = 36
-	ortSlotSessionGetOutputName        = 37
-	ortSlotCreateRunOptions            = 39
-	ortSlotCreateTensorWithData        = 49
-	ortSlotGetTensorMutableData        = 51
-	ortSlotCastTypeInfoToTensorInfo    = 55
-	ortSlotGetTensorElementType        = 60
-	ortSlotGetDimensionsCount          = 61
-	ortSlotGetDimensions               = 62
-	ortSlotCreateCPUMemoryInfo         = 69
-	ortSlotAllocatorFree               = 76
-	ortSlotGetAllocatorDefault         = 78
-	ortSlotReleaseEnv                  = 92
-	ortSlotReleaseStatus               = 93
-	ortSlotReleaseMemoryInfo           = 94
-	ortSlotReleaseSession              = 95
-	ortSlotReleaseValue                = 96
-	ortSlotReleaseRunOptions           = 97
-	ortSlotReleaseTypeInfo             = 98
-	ortSlotReleaseSessionOptions       = 100
-	ortSlotAddSessionConfigEntry       = 130
-	ortSlotSessionOptionsAppendEP      = 216
-	ortSlotRegisterExecutionProvider   = 301
-	ortSlotGetEPDevices                = 303
-	ortSlotSessionOptionsAppendEPV2    = 304
-	ortSlotSetEPSelectionPolicy        = 305
-	ortSlotEPDeviceEPName              = 312
-	ortSlotSessionGetEPAssignmentInfo  = 407
-	ortSlotEPAssignedSubgraphGetEPName = 408
+	ortSlotGetErrorMessage           = 2
+	ortSlotCreateEnv                 = 3
+	ortSlotCreateSession             = 7
+	ortSlotRun                       = 9
+	ortSlotCreateSessionOptions      = 10
+	ortSlotSetGraphOptimization      = 23
+	ortSlotSetIntraOpThreads         = 24
+	ortSlotSetInterOpThreads         = 25
+	ortSlotSessionGetInputCount      = 30
+	ortSlotSessionGetOutputCount     = 31
+	ortSlotSessionGetInputTypeInfo   = 33
+	ortSlotSessionGetOutputTypeInfo  = 34
+	ortSlotSessionGetInputName       = 36
+	ortSlotSessionGetOutputName      = 37
+	ortSlotCreateRunOptions          = 39
+	ortSlotCreateTensorWithData      = 49
+	ortSlotGetTensorMutableData      = 51
+	ortSlotCastTypeInfoToTensorInfo  = 55
+	ortSlotGetTensorElementType      = 60
+	ortSlotGetDimensionsCount        = 61
+	ortSlotGetDimensions             = 62
+	ortSlotCreateCPUMemoryInfo       = 69
+	ortSlotAllocatorFree             = 76
+	ortSlotGetAllocatorDefault       = 78
+	ortSlotReleaseEnv                = 92
+	ortSlotReleaseStatus             = 93
+	ortSlotReleaseMemoryInfo         = 94
+	ortSlotReleaseSession            = 95
+	ortSlotReleaseValue              = 96
+	ortSlotReleaseRunOptions         = 97
+	ortSlotReleaseTypeInfo           = 98
+	ortSlotReleaseSessionOptions     = 100
+	ortSlotSessionOptionsAppendEP    = 216
+	ortSlotRegisterExecutionProvider = 301
+	ortSlotGetEPDevices              = 303
+	ortSlotSessionOptionsAppendEPV2  = 304
+	ortSlotSetEPSelectionPolicy      = 305
+	ortSlotEPDeviceEPName            = 312
 )
 
 const (
@@ -188,82 +185,54 @@ type ORTBackend struct {
 	session, options, memoryInfo, allocator uintptr
 	inputs, outputs                         []TensorSpec
 	mu                                      sync.Mutex
-	assigned                                []string
 }
-
-func (b *ORTBackend) AssignedProviders() []string { return append([]string(nil), b.assigned...) }
 
 func newORTBackend(rt *ortRuntime, modelPath string, provider model.ExecutionProvider) (*ORTBackend, error) {
 	b := &ORTBackend{rt: rt}
-	var err error
-	defer func() {
-		if err != nil {
-			_ = b.Close()
-		}
-	}()
-	if er := rt.api.call(ortSlotCreateSessionOptions, uintptr(unsafe.Pointer(&b.options))); er != nil {
-		err = er
+	fail := func(err error) (*ORTBackend, error) {
+		_ = b.Close()
 		return nil, err
 	}
-	if er := rt.api.call(ortSlotSetEPSelectionPolicy, b.options, ortEPPreferCPU); er != nil {
-		err = er
-		return nil, err
+	if err := rt.api.call(ortSlotCreateSessionOptions, uintptr(unsafe.Pointer(&b.options))); err != nil {
+		return fail(err)
+	}
+	if err := rt.api.call(ortSlotSetEPSelectionPolicy, b.options, ortEPPreferCPU); err != nil {
+		return fail(err)
 	}
 	threads := ortIntraOpThreads()
 	_ = rt.api.call(ortSlotSetIntraOpThreads, b.options, uintptr(threads))
 	_ = rt.api.call(ortSlotSetInterOpThreads, b.options, 1)
 	_ = rt.api.call(ortSlotSetGraphOptimization, b.options, 3)
-	if er := addConfigEntry(rt, b.options, "session.record_ep_graph_assignment_info", "1"); er != nil {
-		err = er
-		return nil, err
-	}
+	var err error
 	if provider == model.ExecutionProviderXNNPACK {
-		if er := appendXNNPACK(rt, b.options, threads); er != nil {
-			err = er
-			return nil, err
-		}
+		err = appendXNNPACK(rt, b.options, threads)
 	} else if provider == model.ExecutionProviderWebGPU {
-		if er := appendWebGPU(rt, b.options); er != nil {
-			err = er
-			return nil, err
-		}
+		err = appendWebGPU(rt, b.options)
+	}
+	if err != nil {
+		return fail(err)
 	}
 	mp, keep := ortPathPointer(modelPath)
-	if er := rt.api.call(ortSlotCreateSession, rt.env, uintptr(mp), b.options, uintptr(unsafe.Pointer(&b.session))); er != nil {
-		runtime.KeepAlive(keep)
-		err = er
-		return nil, err
-	}
+	err = rt.api.call(ortSlotCreateSession, rt.env, uintptr(mp), b.options, uintptr(unsafe.Pointer(&b.session)))
 	runtime.KeepAlive(keep)
-	if er := rt.api.call(ortSlotGetAllocatorDefault, uintptr(unsafe.Pointer(&b.allocator))); er != nil {
-		err = er
-		return nil, err
+	if err != nil {
+		return fail(err)
 	}
-	if er := rt.api.call(ortSlotCreateCPUMemoryInfo, ortDeviceAllocator, ortMemTypeDefault, uintptr(unsafe.Pointer(&b.memoryInfo))); er != nil {
-		err = er
-		return nil, err
+	if err := rt.api.call(ortSlotGetAllocatorDefault, uintptr(unsafe.Pointer(&b.allocator))); err != nil {
+		return fail(err)
 	}
-	var ier error
-	if b.inputs, ier = b.ioSpecs(true); ier != nil {
-		err = ier
-		return nil, err
+	if err := rt.api.call(ortSlotCreateCPUMemoryInfo, ortDeviceAllocator, ortMemTypeDefault, uintptr(unsafe.Pointer(&b.memoryInfo))); err != nil {
+		return fail(err)
 	}
-	if b.outputs, ier = b.ioSpecs(false); ier != nil {
-		err = ier
-		return nil, err
+	if b.inputs, err = b.ioSpecs(true); err != nil {
+		return fail(err)
 	}
-	b.assigned = b.assignedProviders()
+	if b.outputs, err = b.ioSpecs(false); err != nil {
+		return fail(err)
+	}
 	return b, nil
 }
 
-func addConfigEntry(rt *ortRuntime, opts uintptr, k, v string) error {
-	kb, kp := cBytes(k)
-	vb, vp := cBytes(v)
-	err := rt.api.call(ortSlotAddSessionConfigEntry, opts, uintptr(unsafe.Pointer(kp)), uintptr(unsafe.Pointer(vp)))
-	runtime.KeepAlive(kb)
-	runtime.KeepAlive(vb)
-	return err
-}
 func appendXNNPACK(rt *ortRuntime, opts uintptr, threads int) error {
 	nameb, name := cBytes("XNNPACK")
 	kb, k0 := cBytes("XnnpackExecutionProvider.num_threads")
@@ -492,35 +461,6 @@ func (b *ORTBackend) Run(ctx context.Context, inputData map[string][]float32) (m
 	return result, ctx.Err()
 }
 
-func (b *ORTBackend) assignedProviders() []string {
-	// API levels before the diagnostic addition do not expose these slots. CPU
-	// fallback is valid regardless; XNNPACK/WebGPU creation itself has already
-	// failed loudly when the provider was unavailable.
-	if b.rt.api.slot(ortSlotSessionGetEPAssignmentInfo) == 0 || b.rt.api.slot(ortSlotEPAssignedSubgraphGetEPName) == 0 {
-		return nil
-	}
-	var arr uintptr
-	var count uintptr
-	if b.rt.api.call(ortSlotSessionGetEPAssignmentInfo, b.session, uintptr(unsafe.Pointer(&arr)), uintptr(unsafe.Pointer(&count))) != nil {
-		return nil
-	}
-	out := []string{}
-	for i := uintptr(0); i < count; i++ {
-		sub := *(*uintptr)(ptrAddUintptr(arr, i*unsafe.Sizeof(uintptr(0))))
-		var p uintptr
-		if b.rt.api.call(ortSlotEPAssignedSubgraphGetEPName, sub, uintptr(unsafe.Pointer(&p))) == nil {
-			name := cString(p)
-			found := false
-			for _, x := range out {
-				found = found || x == name
-			}
-			if !found {
-				out = append(out, name)
-			}
-		}
-	}
-	return out
-}
 func (b *ORTBackend) Close() error {
 	if b == nil {
 		return nil
@@ -550,18 +490,22 @@ func EffectiveProvider(provider model.ExecutionProvider) model.ExecutionProvider
 // ONNX Runtime initialization is process-final in the same way as the Rust
 // implementation: after one library has been committed, loading a different
 // path in-process is rejected. Activation of a replacement therefore happens
-// across process restart, which is what slots.json models.
+// across process restart.
 var ortProcessState struct {
 	sync.Mutex
-	committedPath  string
-	runtime        *ortRuntime
-	provider       model.ExecutionProvider
-	backendFactory BackendFactory
+	committedPath string
+	runtime       *ortRuntime
+}
+
+func committedRuntimePath() string {
+	ortProcessState.Lock()
+	defer ortProcessState.Unlock()
+	return ortProcessState.committedPath
 }
 
 type BackendFactory func(ctx context.Context, modelPath string, provider model.ExecutionProvider) (InferenceBackend, error)
 
-func commitORTRuntime(path string, provider model.ExecutionProvider) (*ortRuntime, error) {
+func commitORTRuntime(path string, provider model.ExecutionProvider, webgpuPath string) (*ortRuntime, error) {
 	ortProcessState.Lock()
 	defer ortProcessState.Unlock()
 	if ortProcessState.runtime != nil {
@@ -574,48 +518,44 @@ func commitORTRuntime(path string, provider model.ExecutionProvider) (*ortRuntim
 	if err != nil {
 		return nil, err
 	}
-	if provider == model.ExecutionProviderWebGPU {
-		if err := registerWebGPUPlugin(rt, path); err != nil {
-			return nil, err
-		}
+	if provider == model.ExecutionProviderWebGPU && webgpuPath != "" {
+		_ = rt.registerEP("WebGPU", webgpuPath) // session creation falls back to XNNPACK/CPU if registration failed
 	}
 	ortProcessState.committedPath = path
 	ortProcessState.runtime = rt
-	ortProcessState.provider = provider
 	return rt, nil
 }
+
+var ErrNoRuntime = errors.New("ONNX Runtime is not installed")
+
 func defaultBackendFactory(appDataDir string) BackendFactory {
 	return func(ctx context.Context, modelPath string, provider model.ExecutionProvider) (InferenceBackend, error) {
-		plan, err := BeginStartup(appDataDir)
-		if err != nil {
-			return nil, err
+		active := readActiveRuntime(appDataDir)
+		path, webgpuPath := "", ""
+		if active != nil {
+			path, webgpuPath = active.libraryPath(appDataDir), active.webgpuPath(appDataDir)
 		}
-		if plan == nil {
+		if committed := committedRuntimePath(); committed != "" {
+			path = committed
+		}
+		if path == "" {
 			return nil, ErrNoRuntime
 		}
-		rt, err := commitORTRuntime(plan.LibraryPath, EffectiveProvider(provider))
+		effective := EffectiveProvider(provider)
+		rt, err := commitORTRuntime(path, effective, webgpuPath)
 		if err != nil {
 			return nil, err
 		}
-		effective := EffectiveProvider(provider)
 		b, err := newORTBackend(rt, modelPath, effective)
-		if err == nil && effective == model.ExecutionProviderWebGPU && !assignedWebGPU(b) {
-			_ = b.Close()
-			err = fmt.Errorf("WebGPU execution provider was not assigned to the model graph")
-		}
 		if err != nil && effective == model.ExecutionProviderWebGPU {
 			for _, fallback := range []model.ExecutionProvider{model.ExecutionProviderXNNPACK, model.ExecutionProviderCPU} {
-				b, err = newORTBackend(rt, modelPath, fallback)
-				if err == nil {
+				if b, err = newORTBackend(rt, modelPath, fallback); err == nil {
 					break
 				}
 			}
 		}
 		if err != nil {
 			return nil, err
-		}
-		if plan.ProvingCandidate {
-			_ = FinishActivationSuccess(appDataDir)
 		}
 		return b, nil
 	}

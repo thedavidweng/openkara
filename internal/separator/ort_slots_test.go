@@ -40,15 +40,12 @@ func TestORTV132VtableSlots(t *testing.T) {
 		"ReleaseRunOptions":                        97,
 		"ReleaseTypeInfo":                          98,
 		"ReleaseSessionOptions":                    100,
-		"AddSessionConfigEntry":                    130,
 		"SessionOptionsAppendExecutionProvider":    216,
 		"RegisterExecutionProviderLibrary":         301,
 		"GetEpDevices":                             303,
 		"SessionOptionsAppendExecutionProvider_V2": 304,
 		"SessionOptionsSetEpSelectionPolicy":       305,
 		"EpDevice_EpName":                          312,
-		"Session_GetEpGraphAssignmentInfo":         407,
-		"EpAssignedSubgraph_GetEpName":             408,
 	}
 	got := map[string]int{
 		"GetErrorMessage":                          ortSlotGetErrorMessage,
@@ -83,15 +80,12 @@ func TestORTV132VtableSlots(t *testing.T) {
 		"ReleaseRunOptions":                        ortSlotReleaseRunOptions,
 		"ReleaseTypeInfo":                          ortSlotReleaseTypeInfo,
 		"ReleaseSessionOptions":                    ortSlotReleaseSessionOptions,
-		"AddSessionConfigEntry":                    ortSlotAddSessionConfigEntry,
 		"SessionOptionsAppendExecutionProvider":    ortSlotSessionOptionsAppendEP,
 		"RegisterExecutionProviderLibrary":         ortSlotRegisterExecutionProvider,
 		"GetEpDevices":                             ortSlotGetEPDevices,
 		"SessionOptionsAppendExecutionProvider_V2": ortSlotSessionOptionsAppendEPV2,
 		"SessionOptionsSetEpSelectionPolicy":       ortSlotSetEPSelectionPolicy,
 		"EpDevice_EpName":                          ortSlotEPDeviceEPName,
-		"Session_GetEpGraphAssignmentInfo":         ortSlotSessionGetEPAssignmentInfo,
-		"EpAssignedSubgraph_GetEpName":             ortSlotEPAssignedSubgraphGetEPName,
 	}
 	for name, slot := range want {
 		if got[name] != slot {

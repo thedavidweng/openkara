@@ -183,20 +183,17 @@ func (p *SpectralPlans) SpecInto(dst, x []float32, channels, samples int) ([]flo
 	} else {
 		dst = dst[:need]
 	}
-	if channels == 2 {
-		var wg sync.WaitGroup
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			p.specChannel(dst, x, 1, samples, t, p.work[1])
-		}()
-		p.specChannel(dst, x, 0, samples, t, p.work[0])
-		wg.Wait()
-		return dst, nil
+	if channels != Channels {
+		return nil, fmt.Errorf("%w: spectral contract requires stereo, got %d channels", errInvalidSpectralInput, channels)
 	}
-	for c := 0; c < channels; c++ {
-		p.specChannel(dst, x, c, samples, t, p.work[0])
-	}
+	var wg sync.WaitGroup
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		p.specChannel(dst, x, 1, samples, t, p.work[1])
+	}()
+	p.specChannel(dst, x, 0, samples, t, p.work[0])
+	wg.Wait()
 	return dst, nil
 }
 
@@ -247,20 +244,17 @@ func (p *SpectralPlans) ISpecInto(dst, z []float32, channels, length int) ([]flo
 		dst = dst[:need]
 	}
 	envelope := p.envelope(nFrames, outLen)
-	if channels == 2 {
-		var wg sync.WaitGroup
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			p.ispecChannel(dst, z, 1, tin, length, outLen, envelope, p.work[1])
-		}()
-		p.ispecChannel(dst, z, 0, tin, length, outLen, envelope, p.work[0])
-		wg.Wait()
-		return dst, nil
+	if channels != Channels {
+		return nil, fmt.Errorf("%w: spectral contract requires stereo, got %d channels", errInvalidSpectralInput, channels)
 	}
-	for c := 0; c < channels; c++ {
-		p.ispecChannel(dst, z, c, tin, length, outLen, envelope, p.work[0])
-	}
+	var wg sync.WaitGroup
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		p.ispecChannel(dst, z, 1, tin, length, outLen, envelope, p.work[1])
+	}()
+	p.ispecChannel(dst, z, 0, tin, length, outLen, envelope, p.work[0])
+	wg.Wait()
 	return dst, nil
 }
 
