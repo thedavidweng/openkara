@@ -237,12 +237,18 @@ func TestServiceSyncProjectsLibraryOutbox(t *testing.T) {
 	if got := queryTestSongTitle(t, remoteSnapshot, "song-a"); got != "Outbox" {
 		t.Fatalf("outbox song was not published: %q", got)
 	}
-	operation, exists, err := service.control.GetOperation(ctx, "outbox-op")
-	if err != nil || !exists {
-		t.Fatalf("projected operation exists=%v err=%v", exists, err)
+	diagnostics, err := service.Diagnostics(ctx)
+	if err != nil {
+		t.Fatal(err)
 	}
-	if operation.State != model.RemoteOperationCompleted {
-		t.Fatalf("projected operation state = %s", operation.State)
+	found := false
+	for _, operation := range diagnostics.RecentOperations {
+		if operation.OperationID == "outbox-op" && operation.State == model.RemoteOperationCompleted {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("outbox operation missing from diagnostics: %+v", diagnostics.RecentOperations)
 	}
 	var remaining int
 	db := openTestDBForService(t, database)
@@ -262,48 +268,6 @@ func openTestDBForService(t *testing.T, path string) *sql.DB {
 		t.Fatal(err)
 	}
 	return db
-}
-
-func TestWebDAVLegacyPasswordMigratesToCredentialStore(t *testing.T) {
-	appData := t.TempDir()
-	password := "legacy plaintext password"
-	libraryID := "library-webdav-legacy"
-	legacyJSON := `{"libraries":[{"kind":"remote","id":"` + libraryID + `","display_name":"Legacy","provider":"webdav","remote_root_locator":"memory://repo","connection_config":{"type":"webdav","oauth_client_id":"user","app_key":"` + password + `","server_url":"https://dav.example.test"}}],"active_library_id":"` + libraryID + `"}`
-	if err := os.WriteFile(filepath.Join(appData, config.ConfigFilename), []byte(legacyJSON), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	cfg, err := config.Open(appData)
-	if err != nil {
-		t.Fatal(err)
-	}
-	creds := credentials.NewMemoryStore()
-	service, err := NewService(appData, cfg, events.NewBus(), creds, WithProviderFactory(func(context.Context, model.RegisteredLibrary) (StorageProvider, error) {
-		return NewMemoryProvider(), nil
-	}))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer service.Close()
-	secret, err := loadWebDAVSecret(creds, libraryID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if secret.Username != "user" || secret.Password != password {
-		t.Fatalf("migrated secret mismatch: %+v", secret)
-	}
-	data := mustReadFile(t, filepath.Join(appData, config.ConfigFilename))
-	if strings.Contains(string(data), password) {
-		t.Fatalf("legacy password still persisted: %s", data)
-	}
-}
-
-func mustReadFile(t *testing.T, path string) []byte {
-	t.Helper()
-	data, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return data
 }
 
 func TestLibraryMutationTriggersBackgroundSync(t *testing.T) {

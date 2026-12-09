@@ -3,6 +3,7 @@ package remote
 import (
 	"context"
 	"crypto/sha256"
+	"database/sql"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -19,6 +20,7 @@ import (
 	"sync"
 	"time"
 
+	librarydb "github.com/thedavidweng/openkara/internal/cache"
 	"github.com/thedavidweng/openkara/internal/config"
 	"github.com/thedavidweng/openkara/internal/contracts"
 	"github.com/thedavidweng/openkara/internal/credentials"
@@ -29,38 +31,29 @@ import (
 var _ contracts.RemoteService = (*Service)(nil)
 
 type ProviderFactoryFunc func(context.Context, model.RegisteredLibrary) (StorageProvider, error)
+type ServiceOption func(*Service)
 
 type Service struct {
-	appDataDir string
-	config     *config.Manager
-	bus        *events.Bus
-	creds      credentials.Store
-	httpClient *http.Client
-	urlOpener  func(string) error
-
-	control  *ControlDB
-	cache    *MediaCache
-	executor *DurableExecutor
-
+	appDataDir      string
+	config          *config.Manager
+	bus             *events.Bus
+	creds           credentials.Store
+	httpClient      *http.Client
+	urlOpener       func(string) error
 	providerFactory ProviderFactoryFunc
-
-	authMu       sync.Mutex
-	authSessions map[string]*authSession
-
-	syncMu sync.Mutex
-
-	triggerMu      sync.Mutex
-	syncRequests   chan struct{}
-	syncTimer      *time.Timer
-	syncStop       chan struct{}
-	syncStopOnce   sync.Once
-	syncWorkerDone chan struct{}
-	syncDebounce   time.Duration
-	libraryUnsub   func()
-	closed         bool
+	cache           *MediaCache
+	authMu          sync.Mutex
+	authSessions    map[string]*authSession
+	syncMu          sync.Mutex
+	triggerMu       sync.Mutex
+	syncTimer       *time.Timer
+	syncRequests    chan struct{}
+	syncStop        chan struct{}
+	syncStopOnce    sync.Once
+	syncWorkerDone  chan struct{}
+	libraryUnsub    func()
+	closed          bool
 }
-
-type ServiceOption func(*Service)
 
 func WithHTTPClient(client *http.Client) ServiceOption {
 	return func(s *Service) {
@@ -69,7 +62,6 @@ func WithHTTPClient(client *http.Client) ServiceOption {
 		}
 	}
 }
-
 func WithURLOpener(opener func(string) error) ServiceOption {
 	return func(s *Service) {
 		if opener != nil {
@@ -77,85 +69,52 @@ func WithURLOpener(opener func(string) error) ServiceOption {
 		}
 	}
 }
-
-// WithProviderFactory is the test and embedding seam for deterministic
-// providers. Production wiring leaves it nil and uses the real provider
-// adapters plus credentials.Store.
 func WithProviderFactory(factory ProviderFactoryFunc) ServiceOption {
 	return func(s *Service) { s.providerFactory = factory }
 }
 
 func NewService(appDataDir string, configManager *config.Manager, bus *events.Bus, store credentials.Store, options ...ServiceOption) (*Service, error) {
+	var err error
 	if appDataDir == "" {
-		var err error
-		appDataDir, err = config.AppDataDir()
-		if err != nil {
+		if appDataDir, err = config.AppDataDir(); err != nil {
 			return nil, err
 		}
 	}
 	if configManager == nil {
-		var err error
-		configManager, err = config.Open(appDataDir)
-		if err != nil {
+		if configManager, err = config.Open(appDataDir); err != nil {
 			return nil, err
 		}
-	}
-	if err := os.MkdirAll(appDataDir, 0o755); err != nil {
-		return nil, err
-	}
-	control, err := OpenControlDB(filepath.Join(appDataDir, ControlDBFilename))
-	if err != nil {
-		return nil, err
 	}
 	if bus == nil {
 		bus = events.NewBus()
 	}
-	service := &Service{
-		appDataDir:   appDataDir,
-		config:       configManager,
-		bus:          bus,
-		creds:        store,
-		httpClient:   http.DefaultClient,
-		urlOpener:    defaultURLOpener,
-		control:      control,
-		authSessions: make(map[string]*authSession),
-	}
-	for _, option := range options {
-		option(service)
-	}
-	service.migrateWebDAVSecrets()
-	currentConfig := configManager.Config()
-	limit := currentConfig.EffectiveRemoteCacheBytesLimit()
-	service.cache = NewMediaCache(filepath.Join(appDataDir, config.RemoteCacheDirName), control, limit)
-	service.executor = NewDurableExecutor(control, bus)
-	if err := service.cache.Reconcile(context.Background()); err != nil {
-		_ = control.Close()
+	if err = os.MkdirAll(appDataDir, 0o755); err != nil {
 		return nil, err
 	}
-	service.syncRequests = make(chan struct{}, 1)
-	service.syncStop = make(chan struct{})
-	service.syncWorkerDone = make(chan struct{})
-	service.syncDebounce = 150 * time.Millisecond
-	go service.backgroundSyncWorker()
-	service.libraryUnsub = events.Subscribe(service.bus, events.LibraryUpdated, func(events.LibraryUpdatedEvent) {
-		service.TriggerSync()
-	})
-	return service, nil
+	s := &Service{appDataDir: appDataDir, config: configManager, bus: bus, creds: store, httpClient: http.DefaultClient, urlOpener: defaultURLOpener, authSessions: map[string]*authSession{}, syncRequests: make(chan struct{}, 1), syncStop: make(chan struct{}), syncWorkerDone: make(chan struct{})}
+	for _, option := range options {
+		option(s)
+	}
+	appConfig := configManager.Config()
+	s.cache = NewMediaCache(filepath.Join(appDataDir, config.RemoteCacheDirName), appConfig.EffectiveRemoteCacheBytesLimit())
+	if err = s.cache.Reconcile(context.Background()); err != nil {
+		return nil, err
+	}
+	go s.backgroundSyncWorker()
+	s.libraryUnsub = events.Subscribe(bus, events.LibraryUpdated, func(events.LibraryUpdatedEvent) { s.TriggerSync() })
+	return s, nil
 }
 
-// TriggerSync schedules one serialized background synchronization. Repeated
-// mutations inside the debounce window coalesce into a single sync; mutations
-// that arrive while a sync is running queue exactly one follow-up pass.
 func (s *Service) TriggerSync() {
 	s.triggerMu.Lock()
 	defer s.triggerMu.Unlock()
-	if s.closed || s.syncRequests == nil {
+	if s.closed {
 		return
 	}
 	if s.syncTimer != nil {
 		s.syncTimer.Stop()
 	}
-	s.syncTimer = time.AfterFunc(s.syncDebounce, func() {
+	s.syncTimer = time.AfterFunc(150*time.Millisecond, func() {
 		select {
 		case s.syncRequests <- struct{}{}:
 		default:
@@ -163,42 +122,17 @@ func (s *Service) TriggerSync() {
 		}
 	})
 }
-
 func (s *Service) backgroundSyncWorker() {
 	defer close(s.syncWorkerDone)
-	backoff := 500 * time.Millisecond
 	for {
 		select {
 		case <-s.syncStop:
 			return
 		case <-s.syncRequests:
-		}
-		err := s.Sync(context.Background())
-		if err == nil {
-			backoff = 500 * time.Millisecond
-			continue
-		}
-		if errors.Is(err, context.Canceled) {
-			continue
-		}
-		timer := time.NewTimer(backoff)
-		select {
-		case <-s.syncStop:
-			timer.Stop()
-			return
-		case <-timer.C:
-		}
-		if backoff < 8*time.Second {
-			backoff *= 2
-		}
-		// The failed attempt is retried even if no new mutation arrived.
-		select {
-		case s.syncRequests <- struct{}{}:
-		default:
+			_ = s.Sync(context.Background())
 		}
 	}
 }
-
 func (s *Service) Close() error {
 	s.triggerMu.Lock()
 	s.closed = true
@@ -206,19 +140,16 @@ func (s *Service) Close() error {
 	if s.libraryUnsub != nil {
 		s.libraryUnsub()
 	}
-	if s.syncStop != nil {
-		s.syncStopOnce.Do(func() { close(s.syncStop) })
-		<-s.syncWorkerDone
-	}
+	s.syncStopOnce.Do(func() { close(s.syncStop) })
+	<-s.syncWorkerDone
 	s.authMu.Lock()
 	for _, session := range s.authSessions {
 		session.close()
 	}
-	s.authSessions = make(map[string]*authSession)
+	s.authSessions = map[string]*authSession{}
 	s.authMu.Unlock()
-	return s.control.Close()
+	return nil
 }
-
 func defaultURLOpener(rawURL string) error {
 	parsed, err := url.Parse(rawURL)
 	if err != nil || (parsed.Scheme != "https" && parsed.Scheme != "http") {
@@ -235,80 +166,6 @@ func defaultURLOpener(rawURL string) error {
 	}
 	return command.Start()
 }
-
-func nowExpiryPointer(duration time.Duration) *int64 {
-	value := time.Now().Add(duration).UnixMilli()
-	return &value
-}
-
-func (s *Service) BeginAuth(ctx context.Context, provider model.RemoteProvider, connectionConfig model.RemoteConnectionConfig) (model.RemoteAuthStart, error) {
-	switch provider {
-	case model.RemoteProviderGoogleDrive:
-		clientID := firstNonempty(connectionConfig.OAuthClientID, os.Getenv("OPENKARA_GOOGLE_DRIVE_CLIENT_ID"))
-		var clientSecret *string
-		if value := strings.TrimSpace(os.Getenv("OPENKARA_GOOGLE_DRIVE_CLIENT_SECRET")); value != "" {
-			clientSecret = &value
-		}
-		session, err := startLoopbackOAuthSession(ctx, provider, clientID, clientSecret, endpointEnv("OPENKARA_GOOGLE_AUTH_URL", googleDriveAuthURL), endpointEnv("OPENKARA_GOOGLE_TOKEN_URL", googleDriveTokenURL), s.httpClient, nil, false, func(ctx context.Context, token string) (string, error) {
-			return googleDriveAccountID(ctx, s.httpClient, token)
-		})
-		if err != nil {
-			return model.RemoteAuthStart{}, err
-		}
-		session.config = connectionConfig
-		s.storeAuthSession(session)
-		return model.RemoteAuthStart{SessionID: session.sessionID, Provider: provider, AuthorizationURL: &session.authorizationURL, ExpiresAtMS: nowExpiryPointer(15 * time.Minute)}, nil
-	case model.RemoteProviderDropbox:
-		appKey := firstNonempty(connectionConfig.AppKey, os.Getenv("OPENKARA_DROPBOX_APP_KEY"))
-		var appSecret *string
-		if value := strings.TrimSpace(os.Getenv("OPENKARA_DROPBOX_APP_SECRET")); value != "" {
-			appSecret = &value
-		}
-		session, err := startLoopbackOAuthSession(ctx, provider, appKey, appSecret, endpointEnv("OPENKARA_DROPBOX_AUTH_URL", dropboxAuthURL), endpointEnv("OPENKARA_DROPBOX_TOKEN_URL", dropboxTokenURL), s.httpClient, nil, false, func(ctx context.Context, token string) (string, error) {
-			return dropboxAccountID(ctx, s.httpClient, token)
-		})
-		if err != nil {
-			return model.RemoteAuthStart{}, err
-		}
-		session.config = connectionConfig
-		s.storeAuthSession(session)
-		return model.RemoteAuthStart{SessionID: session.sessionID, Provider: provider, AuthorizationURL: &session.authorizationURL, ExpiresAtMS: nowExpiryPointer(15 * time.Minute)}, nil
-	case model.RemoteProviderWebDAV:
-		if strings.TrimSpace(connectionConfig.ServerURL) == "" {
-			return model.RemoteAuthStart{}, errors.New("WebDAV server_url is required")
-		}
-		sessionID, err := randomToken(16)
-		if err != nil {
-			return model.RemoteAuthStart{}, err
-		}
-		username := connectionConfig.OAuthClientID
-		password := webdavConfigPassword(connectionConfig)
-		probe, err := NewWebDAVProvider(connectionConfig.ServerURL, username, password, s.httpClient)
-		if err != nil {
-			return model.RemoteAuthStart{}, err
-		}
-		if err := probe.TestConnection(ctx); err != nil {
-			return model.RemoteAuthStart{}, err
-		}
-		host := "webdav"
-		if parsed, err := url.Parse(connectionConfig.ServerURL); err == nil && parsed.Host != "" {
-			host = parsed.Host
-		}
-		session := &authSession{
-			sessionID:   "webdav-" + sessionID,
-			provider:    provider,
-			state:       model.RemoteAuthReady,
-			expiresAtMS: time.Now().Add(15 * time.Minute).UnixMilli(),
-			accountID:   username + "@" + host,
-			config:      connectionConfig,
-		}
-		s.storeAuthSession(session)
-		return model.RemoteAuthStart{SessionID: session.sessionID, Provider: provider, AuthorizationURL: nil, ExpiresAtMS: nowExpiryPointer(15 * time.Minute)}, nil
-	default:
-		return model.RemoteAuthStart{}, fmt.Errorf("unsupported remote provider %q", provider)
-	}
-}
-
 func firstNonempty(values ...string) string {
 	for _, value := range values {
 		if strings.TrimSpace(value) != "" {
@@ -317,63 +174,118 @@ func firstNonempty(values ...string) string {
 	}
 	return ""
 }
+func stringPointerOrNil(value string) *string {
+	if value == "" {
+		return nil
+	}
+	return &value
+}
+func intPointerOrNil(value int64) *int64 {
+	if value == 0 {
+		return nil
+	}
+	return &value
+}
+func expiryPointer(duration time.Duration) *int64 {
+	value := time.Now().Add(duration).UnixMilli()
+	return &value
+}
 
-func (s *Service) storeAuthSession(session *authSession) {
+func oauthSecretFromEnv(env string) *string {
+	if value := strings.TrimSpace(os.Getenv(env)); value != "" {
+		return &value
+	}
+	return nil
+}
+func (s *Service) BeginAuth(ctx context.Context, provider model.RemoteProvider, connectionConfig model.RemoteConnectionConfig) (model.RemoteAuthStart, error) {
+	var session *authSession
+	var err error
+	switch provider {
+	case model.RemoteProviderGoogleDrive:
+		clientID := firstNonempty(connectionConfig.OAuthClientID, os.Getenv("OPENKARA_GOOGLE_DRIVE_CLIENT_ID"))
+		session, err = startLoopbackOAuthSession(ctx, provider, clientID, oauthSecretFromEnv("OPENKARA_GOOGLE_DRIVE_CLIENT_SECRET"), endpointEnv("OPENKARA_GOOGLE_AUTH_URL", googleDriveAuthURL), endpointEnv("OPENKARA_GOOGLE_TOKEN_URL", googleDriveTokenURL), s.httpClient, nil, false, func(ctx context.Context, token string) (string, error) {
+			return googleDriveAccountID(ctx, s.httpClient, token)
+		})
+	case model.RemoteProviderDropbox:
+		appKey := firstNonempty(connectionConfig.AppKey, os.Getenv("OPENKARA_DROPBOX_APP_KEY"))
+		session, err = startLoopbackOAuthSession(ctx, provider, appKey, oauthSecretFromEnv("OPENKARA_DROPBOX_APP_SECRET"), endpointEnv("OPENKARA_DROPBOX_AUTH_URL", dropboxAuthURL), endpointEnv("OPENKARA_DROPBOX_TOKEN_URL", dropboxTokenURL), s.httpClient, nil, false, func(ctx context.Context, token string) (string, error) {
+			return dropboxAccountID(ctx, s.httpClient, token)
+		})
+	case model.RemoteProviderWebDAV:
+		if strings.TrimSpace(connectionConfig.ServerURL) == "" {
+			return model.RemoteAuthStart{}, errors.New("WebDAV server_url is required")
+		}
+		probe, err := NewWebDAVProvider(connectionConfig.ServerURL, connectionConfig.OAuthClientID, webdavConfigPassword(connectionConfig), s.httpClient)
+		if err == nil {
+			err = probe.TestConnection(ctx)
+		}
+		if err != nil {
+			return model.RemoteAuthStart{}, err
+		}
+		token, err := randomToken(16)
+		if err != nil {
+			return model.RemoteAuthStart{}, err
+		}
+		host := "webdav"
+		if parsed, parseErr := url.Parse(connectionConfig.ServerURL); parseErr == nil && parsed.Host != "" {
+			host = parsed.Host
+		}
+		session = &authSession{sessionID: "webdav-" + token, provider: provider, state: model.RemoteAuthReady, expiresAtMS: time.Now().Add(15 * time.Minute).UnixMilli(), accountID: connectionConfig.OAuthClientID + "@" + host}
+	default:
+		return model.RemoteAuthStart{}, fmt.Errorf("unsupported remote provider %q", provider)
+	}
+	if err != nil {
+		return model.RemoteAuthStart{}, err
+	}
+	session.config = connectionConfig
 	s.authMu.Lock()
 	s.authSessions[session.sessionID] = session
 	s.authMu.Unlock()
+	return model.RemoteAuthStart{SessionID: session.sessionID, Provider: provider, AuthorizationURL: stringPointerOrNil(session.authorizationURL), ExpiresAtMS: expiryPointer(15 * time.Minute)}, nil
 }
-
-func (s *Service) PollAuth(ctx context.Context, sessionID string) (model.RemoteAuthStatus, error) {
+func (s *Service) authSession(sessionID string) (*authSession, bool) {
 	s.authMu.Lock()
-	session, exists := s.authSessions[sessionID]
-	s.authMu.Unlock()
-	if !exists {
-		return model.RemoteAuthStatus{}, fmt.Errorf("remote auth session %q was not found", sessionID)
+	defer s.authMu.Unlock()
+	session, ok := s.authSessions[sessionID]
+	return session, ok
+}
+func (s *Service) PollAuth(ctx context.Context, sessionID string) (model.RemoteAuthStatus, error) {
+	if err := ctx.Err(); err != nil {
+		return model.RemoteAuthStatus{}, err
 	}
-	select {
-	case <-ctx.Done():
-		return model.RemoteAuthStatus{}, ctx.Err()
-	default:
+	session, ok := s.authSession(sessionID)
+	if !ok {
+		return model.RemoteAuthStatus{}, fmt.Errorf("remote auth session %q was not found", sessionID)
 	}
 	session.mu.Lock()
 	if session.state == model.RemoteAuthPending && time.Now().UnixMilli() > session.expiresAtMS {
-		session.state = model.RemoteAuthFailed
-		session.err = errors.New("remote authorization session expired")
+		session.state, session.err = model.RemoteAuthFailed, errors.New("remote authorization session expired")
 	}
 	session.mu.Unlock()
 	return session.snapshot(), nil
 }
-
 func (s *Service) CancelAuth(ctx context.Context, sessionID string) error {
-	select {
-	case <-ctx.Done():
-		return ctx.Err()
-	default:
+	if err := ctx.Err(); err != nil {
+		return err
 	}
 	s.authMu.Lock()
-	session, exists := s.authSessions[sessionID]
+	session, ok := s.authSessions[sessionID]
 	delete(s.authSessions, sessionID)
 	s.authMu.Unlock()
-	if exists {
+	if ok {
 		session.close()
 	}
 	return nil
 }
-
 func (s *Service) OpenAuthorizationURL(ctx context.Context, rawURL string) error {
-	select {
-	case <-ctx.Done():
-		return ctx.Err()
-	default:
+	if err := ctx.Err(); err != nil {
+		return err
 	}
 	return s.urlOpener(rawURL)
 }
-
 func (s *Service) readySessions(provider model.RemoteProvider) []*authSession {
 	s.authMu.Lock()
-	defer s.authMu.Unlock()
-	out := make([]*authSession, 0)
+	out := []*authSession{}
 	for _, session := range s.authSessions {
 		session.mu.Lock()
 		if session.provider == provider && session.state == model.RemoteAuthReady {
@@ -381,10 +293,10 @@ func (s *Service) readySessions(provider model.RemoteProvider) []*authSession {
 		}
 		session.mu.Unlock()
 	}
+	s.authMu.Unlock()
 	sort.Slice(out, func(i, j int) bool { return out[i].sessionID < out[j].sessionID })
 	return out
 }
-
 func computeRemotePathDisplay(provider model.RemoteProvider, locator, displayName string) string {
 	switch provider {
 	case model.RemoteProviderGoogleDrive:
@@ -397,165 +309,32 @@ func computeRemotePathDisplay(provider model.RemoteProvider, locator, displayNam
 		return displayName
 	}
 }
-
-type remoteFolderListing struct {
-	Locator     string
-	DisplayName string
-}
-
-func googleDriveListRootFolders(ctx context.Context, client *http.Client, token string) ([]remoteFolderListing, error) {
-	if client == nil {
-		client = http.DefaultClient
-	}
-	query := url.Values{}
-	query.Set("q", "mimeType='application/vnd.google-apps.folder' and trashed=false")
-	query.Set("fields", "files(id,name)")
-	query.Set("pageSize", "100")
-	query.Set("supportsAllDrives", "true")
-	query.Set("includeItemsFromAllDrives", "true")
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpointEnv("OPENKARA_GOOGLE_API_BASE", googleDriveAPIBase)+"/drive/v3/files?"+query.Encode(), nil)
-	if err != nil {
-		return nil, err
-	}
-	req.Header.Set("Authorization", "Bearer "+token)
-	resp, err := client.Do(req)
-	if err != nil {
-		return nil, err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return nil, fmt.Errorf("Google Drive folder list failed with status %d", resp.StatusCode)
-	}
-	var decoded struct {
-		Files []struct {
-			ID   string `json:"id"`
-			Name string `json:"name"`
-		} `json:"files"`
-	}
-	if err := json.NewDecoder(resp.Body).Decode(&decoded); err != nil {
-		return nil, err
-	}
-	out := make([]remoteFolderListing, 0, len(decoded.Files))
-	for _, file := range decoded.Files {
-		if file.ID != "" {
-			out = append(out, remoteFolderListing{Locator: file.ID, DisplayName: file.Name})
-		}
-	}
-	return out, nil
-}
-
-func dropboxListRootFolders(ctx context.Context, client *http.Client, token string) ([]remoteFolderListing, error) {
-	provider := NewDropboxProvider("/probe-root", staticTokenProvider(token), client)
-	resp, err := provider.rpc(ctx, "/2/files/list_folder", map[string]any{"path": "", "recursive": false, "include_deleted": false})
-	if err != nil {
-		return nil, err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return nil, dropboxStatusError(resp)
-	}
-	var decoded struct {
-		Entries []struct {
-			Tag         string `json:".tag"`
-			Name        string `json:"name"`
-			PathDisplay string `json:"path_display"`
-		} `json:"entries"`
-	}
-	if err := json.NewDecoder(resp.Body).Decode(&decoded); err != nil {
-		return nil, err
-	}
-	out := make([]remoteFolderListing, 0)
-	for _, entry := range decoded.Entries {
-		if entry.Tag == "folder" && entry.PathDisplay != "" {
-			out = append(out, remoteFolderListing{Locator: entry.PathDisplay, DisplayName: entry.Name})
-		}
-	}
-	return out, nil
-}
-
 func (s *Service) ListRemoteRoots(ctx context.Context, provider model.RemoteProvider, connectionConfig model.RemoteConnectionConfig) ([]model.RemoteLibraryCandidate, error) {
-	select {
-	case <-ctx.Done():
-		return nil, ctx.Err()
-	default:
+	if err := ctx.Err(); err != nil {
+		return nil, err
 	}
-	sessions := s.readySessions(provider)
-	out := make([]model.RemoteLibraryCandidate, 0, len(sessions))
-	for _, session := range sessions {
+	out := []model.RemoteLibraryCandidate{}
+	for _, session := range s.readySessions(provider) {
 		session.mu.Lock()
-		locator := session.remoteRootLocator
-		displayName := session.displayName
-		if displayName == "" {
-			displayName = "Remote Repository"
-		}
+		locator, displayName, accountID := session.remoteRootLocator, firstNonempty(session.displayName, "Remote Repository"), session.accountID
+		session.mu.Unlock()
 		if locator == "" {
 			switch provider {
 			case model.RemoteProviderDropbox:
 				locator = NormalizeDropboxRootPath("", displayName)
 			case model.RemoteProviderWebDAV:
-				rootPath := slugify(displayName)
-				joined, err := JoinWebDAVRootURL(session.config.ServerURL, rootPath)
-				if err == nil {
-					locator = joined
-				}
-			case model.RemoteProviderGoogleDrive:
-				locator = ""
+				locator, _ = JoinWebDAVRootURL(connectionConfig.ServerURL, slugify(displayName))
 			}
 		}
-		accountID := session.accountID
-		accessToken := session.accessToken
-		session.mu.Unlock()
-		if accessToken != "" {
-			var folders []remoteFolderListing
-			var listErr error
-			switch provider {
-			case model.RemoteProviderGoogleDrive:
-				folders, listErr = googleDriveListRootFolders(ctx, s.httpClient, accessToken)
-			case model.RemoteProviderDropbox:
-				folders, listErr = dropboxListRootFolders(ctx, s.httpClient, accessToken)
-			}
-			if listErr == nil && len(folders) != 0 {
-				for _, folder := range folders {
-					name := folder.DisplayName
-					if name == "" {
-						name = displayName
-					}
-					out = append(out, model.RemoteLibraryCandidate{
-						Provider: provider, RemoteRootLocator: folder.Locator,
-						RemotePathDisplay: computeRemotePathDisplay(provider, folder.Locator, name),
-						DisplayName:       name, AccountID: &accountID,
-					})
-				}
-				continue
-			}
-		}
-		if provider == model.RemoteProviderGoogleDrive && locator == "" {
-			// Drive folder ids are allocated when the folder is created or
-			// explicitly chosen; an unbound id cannot be represented honestly.
-			continue
-		}
-		out = append(out, model.RemoteLibraryCandidate{
-			Provider:          provider,
-			RemoteRootLocator: locator,
-			RemotePathDisplay: computeRemotePathDisplay(provider, locator, displayName),
-			DisplayName:       displayName,
-			AccountID:         &accountID,
-		})
+		out = append(out, model.RemoteLibraryCandidate{Provider: provider, RemoteRootLocator: locator, RemotePathDisplay: computeRemotePathDisplay(provider, locator, displayName), DisplayName: displayName, AccountID: &accountID})
 	}
 	return out, nil
 }
-
 func selectAuthSession(sessions []*authSession, candidate model.RemoteLibraryCandidate) *authSession {
-	for index := len(sessions) - 1; index >= 0; index-- {
-		session := sessions[index]
+	for i := len(sessions) - 1; i >= 0; i-- {
+		session := sessions[i]
 		session.mu.Lock()
-		matches := true
-		if candidate.AccountID != nil && *candidate.AccountID != "" && session.accountID != "" && session.accountID != *candidate.AccountID {
-			matches = false
-		}
-		if candidate.RemoteRootLocator != "" && session.remoteRootLocator != "" && session.remoteRootLocator != candidate.RemoteRootLocator {
-			matches = false
-		}
+		matches := (candidate.AccountID == nil || *candidate.AccountID == "" || session.accountID == "" || session.accountID == *candidate.AccountID) && (candidate.RemoteRootLocator == "" || session.remoteRootLocator == "" || session.remoteRootLocator == candidate.RemoteRootLocator)
 		session.mu.Unlock()
 		if matches {
 			return session
@@ -563,25 +342,17 @@ func selectAuthSession(sessions []*authSession, candidate model.RemoteLibraryCan
 	}
 	return nil
 }
-
 func remoteLibraryID(provider model.RemoteProvider, accountID, locator string) string {
 	sum := sha256.Sum256([]byte(fmt.Sprintf("remote:%s:%s:%s", provider, accountID, locator)))
 	return "library-" + hex.EncodeToString(sum[:])
 }
-
 func createLibraryMarker(root string) error {
-	marker := map[string]any{
-		"version":    1,
-		"created_at": time.Now().Unix(),
-		"identifier": "com.openkara.library",
-	}
-	data, err := json.MarshalIndent(marker, "", "  ")
+	data, err := json.MarshalIndent(map[string]any{"version": 1, "created_at": time.Now().Unix(), "identifier": "com.openkara.library"}, "", "  ")
 	if err != nil {
 		return err
 	}
 	return writeFileAtomic(filepath.Join(root, ".openkara-library"), append(data, '\n'), 0o600)
 }
-
 func initializeRemoteLibraryRoot(root string) error {
 	if err := os.MkdirAll(root, 0o755); err != nil {
 		return err
@@ -591,239 +362,94 @@ func initializeRemoteLibraryRoot(root string) error {
 			return err
 		}
 	}
-	for _, dir := range []string{"media", "media-g", "stems", "artwork", filepath.Join(".openkara", "base"), filepath.Join(".openkara", "candidates"), filepath.Join(".openkara", "rebase")} {
-		if err := os.MkdirAll(filepath.Join(root, dir), 0o755); err != nil {
+	for _, dir := range []string{"media", "media-g", "stems", "artwork", ".openkara/base", ".openkara/candidates", ".openkara/rebase", ".openkara/pull"} {
+		if err := os.MkdirAll(filepath.Join(root, filepath.FromSlash(dir)), 0o755); err != nil {
 			return err
 		}
 	}
-	return initializeLibraryDatabase(filepath.Join(root, "openkara.db"))
-}
-
-func initializeLibraryDatabase(path string) error {
-	db, err := openSQLite(path)
+	db, err := librarydb.Open(filepath.Join(root, "openkara.db"))
 	if err != nil {
 		return err
 	}
-	defer db.Close()
-	statements := []string{
-		`PRAGMA foreign_keys=ON`,
-		`CREATE TABLE IF NOT EXISTS songs (
-		  hash TEXT PRIMARY KEY,
-		  file_path TEXT,
-		  title TEXT,
-		  artist TEXT,
-		  album TEXT,
-		  duration_ms INTEGER,
-		  cover_art BLOB,
-		  imported_at INTEGER NOT NULL,
-		  original_ext TEXT,
-		  cdg_path TEXT,
-		  media_g_container TEXT,
-		  instrumental INTEGER NOT NULL DEFAULT 0,
-		  language TEXT,
-		  audio_source_kind TEXT NOT NULL DEFAULT 'original',
-		  artwork_thumb_path TEXT,
-		  artwork_preview_path TEXT
-		)`,
-		`CREATE TABLE IF NOT EXISTS stems (
-		  song_hash TEXT PRIMARY KEY REFERENCES songs(hash),
-		  vocals_path TEXT NOT NULL,
-		  accomp_path TEXT NOT NULL,
-		  separated_at INTEGER NOT NULL,
-		  drums_path TEXT,
-		  bass_path TEXT,
-		  other_path TEXT,
-		  model_variant TEXT DEFAULT 'htdemucs'
-		)`,
-		`CREATE TABLE IF NOT EXISTS lyrics (
-		  song_hash TEXT PRIMARY KEY REFERENCES songs(hash),
-		  lrc TEXT NOT NULL,
-		  source TEXT NOT NULL,
-		  offset_ms INTEGER NOT NULL DEFAULT 0,
-		  fetched_at INTEGER NOT NULL,
-		  word_timed_checked_at INTEGER
-		)`,
-		`CREATE TABLE IF NOT EXISTS library_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)`,
-		`CREATE TABLE IF NOT EXISTS playlists (
-		  id TEXT PRIMARY KEY,
-		  name TEXT NOT NULL,
-		  created_at INTEGER NOT NULL,
-		  updated_at INTEGER NOT NULL,
-		  sort_order INTEGER NOT NULL DEFAULT 0
-		)`,
-		`CREATE TABLE IF NOT EXISTS playlist_songs (
-		  playlist_id TEXT NOT NULL REFERENCES playlists(id) ON DELETE CASCADE,
-		  song_hash TEXT NOT NULL REFERENCES songs(hash) ON DELETE CASCADE,
-		  added_at INTEGER NOT NULL,
-		  sort_order INTEGER NOT NULL DEFAULT 0,
-		  singer TEXT,
-		  PRIMARY KEY (playlist_id, song_hash)
-		)`,
-		`CREATE TABLE IF NOT EXISTS rotation_state (
-		  id INTEGER PRIMARY KEY DEFAULT 1 CHECK (id = 1),
-		  singer_names TEXT NOT NULL DEFAULT '[]',
-		  current_index INTEGER NOT NULL DEFAULT 0,
-		  mode TEXT NOT NULL DEFAULT 'round_robin',
-		  active INTEGER NOT NULL DEFAULT 0
-		)`,
-		`CREATE TABLE IF NOT EXISTS waveforms (
-		  song_hash TEXT NOT NULL,
-		  buckets INTEGER NOT NULL CHECK (buckets BETWEEN 24 AND 1000),
-		  peaks BLOB NOT NULL,
-		  PRIMARY KEY (song_hash, buckets),
-		  FOREIGN KEY (song_hash) REFERENCES songs(hash) ON DELETE CASCADE
-		)`,
-		`CREATE TABLE IF NOT EXISTS remote_publish_outbox (
-		  operation_id TEXT PRIMARY KEY NOT NULL,
-		  song_ids_json TEXT NOT NULL,
-		  whole_repository INTEGER NOT NULL DEFAULT 0,
-		  expected_generation INTEGER,
-		  source_db_digest TEXT,
-		  created_at_ms INTEGER NOT NULL,
-		  projected_at_ms INTEGER
-		)`,
-		`CREATE TABLE IF NOT EXISTS streaming_track_identities (
-		  source TEXT NOT NULL,
-		  remote_track_id TEXT NOT NULL,
-		  song_hash TEXT NOT NULL REFERENCES songs(hash) ON DELETE CASCADE,
-		  PRIMARY KEY (source, remote_track_id)
-		)`,
-		`CREATE TABLE IF NOT EXISTS playlist_origin_stamps (
-		  source TEXT NOT NULL,
-		  remote_playlist_id TEXT NOT NULL,
-		  playlist_id TEXT NOT NULL REFERENCES playlists(id) ON DELETE CASCADE,
-		  PRIMARY KEY (source, remote_playlist_id)
-		)`,
-		`CREATE TABLE IF NOT EXISTS playable_matches (
-		  source TEXT NOT NULL,
-		  remote_track_id TEXT NOT NULL,
-		  match_source TEXT NOT NULL,
-		  match_remote_track_id TEXT NOT NULL,
-		  matched_at_ms INTEGER NOT NULL,
-		  PRIMARY KEY (source, remote_track_id)
-		)`,
-	}
-	for _, statement := range statements {
-		if _, err := db.Exec(statement); err != nil {
-			return err
-		}
-	}
-	return nil
+	return db.Close()
 }
-
+func webdavConfigPassword(config model.RemoteConnectionConfig) string {
+	return firstNonempty(config.WebDAVPassword, config.AppKey)
+}
 func (s *Service) AddRemoteLibrary(ctx context.Context, candidate model.RemoteLibraryCandidate, connectionConfig model.RemoteConnectionConfig) (model.LibraryRegistrySnapshot, error) {
-	sessions := s.readySessions(candidate.Provider)
-	session := selectAuthSession(sessions, candidate)
+	session := selectAuthSession(s.readySessions(candidate.Provider), candidate)
 	if session == nil && candidate.Provider != model.RemoteProviderWebDAV {
 		return model.LibraryRegistrySnapshot{}, fmt.Errorf("%w: no ready authorization session for %s", ErrAuthRequired, candidate.Provider)
 	}
-	locator := candidate.RemoteRootLocator
-	displayName := candidate.DisplayName
-	if displayName == "" {
-		displayName = "Remote Repository"
-	}
-	accountID := ""
+	locator, displayName, accountID := candidate.RemoteRootLocator, firstNonempty(candidate.DisplayName, "Remote Repository"), ""
 	if candidate.AccountID != nil {
 		accountID = *candidate.AccountID
 	}
 	if session != nil {
 		session.mu.Lock()
-		if accountID == "" {
-			accountID = session.accountID
-		}
-		session.mu.Unlock()
-	}
-	if accountID == "" {
-		accountID = string(candidate.Provider)
-	}
-
-	switch candidate.Provider {
-	case model.RemoteProviderGoogleDrive:
-		if session == nil {
-			return model.LibraryRegistrySnapshot{}, ErrAuthRequired
-		}
-		session.mu.Lock()
-		token := session.accessToken
-		session.mu.Unlock()
-		if locator == "" {
+		accountID = firstNonempty(accountID, session.accountID)
+		if candidate.Provider == model.RemoteProviderGoogleDrive && locator == "" {
 			var err error
-			locator, err = googleDriveCreateRoot(ctx, s.httpClient, token, displayName)
-			if err != nil {
+			if locator, err = googleDriveCreateRoot(ctx, s.httpClient, session.accessToken, displayName); err != nil {
+				session.mu.Unlock()
 				return model.LibraryRegistrySnapshot{}, err
 			}
 		}
-	case model.RemoteProviderDropbox:
-		if session == nil {
-			return model.LibraryRegistrySnapshot{}, ErrAuthRequired
+		if candidate.Provider == model.RemoteProviderDropbox {
+			locator = firstNonempty(locator, NormalizeDropboxRootPath("", displayName))
+			if err := NewDropboxProvider(locator, staticTokenProvider(session.accessToken), s.httpClient).EnsureDir(ctx, ""); err != nil {
+				session.mu.Unlock()
+				return model.LibraryRegistrySnapshot{}, err
+			}
 		}
-		if locator == "" {
-			locator = NormalizeDropboxRootPath("", displayName)
-		}
-		session.mu.Lock()
-		token := session.accessToken
 		session.mu.Unlock()
-		provider := NewDropboxProvider(locator, staticTokenProvider(token), s.httpClient)
-		if err := provider.EnsureDir(ctx, ""); err != nil {
+	}
+	if candidate.Provider == model.RemoteProviderWebDAV && locator == "" {
+		var err error
+		if locator, err = JoinWebDAVRootURL(connectionConfig.ServerURL, slugify(displayName)); err != nil {
 			return model.LibraryRegistrySnapshot{}, err
 		}
-	case model.RemoteProviderWebDAV:
-		rootPath := slugify(displayName)
-		if locator == "" {
-			joined, err := JoinWebDAVRootURL(connectionConfig.ServerURL, rootPath)
-			if err != nil {
-				return model.LibraryRegistrySnapshot{}, err
-			}
-			locator = joined
-		}
-	default:
+	}
+	if candidate.Provider != model.RemoteProviderGoogleDrive && candidate.Provider != model.RemoteProviderDropbox && candidate.Provider != model.RemoteProviderWebDAV {
 		return model.LibraryRegistrySnapshot{}, fmt.Errorf("unsupported remote provider %q", candidate.Provider)
 	}
-
+	accountID = firstNonempty(accountID, string(candidate.Provider))
 	libraryID := remoteLibraryID(candidate.Provider, accountID, locator)
 	workingRoot := filepath.Join(s.appDataDir, "remote-libraries", libraryID)
 	if err := initializeRemoteLibraryRoot(workingRoot); err != nil {
 		return model.LibraryRegistrySnapshot{}, err
 	}
-
 	connectionCopy := connectionConfig
 	if connectionCopy.Type == "" {
 		connectionCopy.Type = candidate.Provider
 	}
 	if session != nil {
 		session.mu.Lock()
-		switch candidate.Provider {
-		case model.RemoteProviderGoogleDrive:
-			secret := oauthSecret{ClientSecret: session.clientSecret, AccessToken: session.accessToken, RefreshToken: session.refreshToken, AccessTokenExpiresAtMS: session.expiresTokenMS}
-			if secret.RefreshToken == "" {
-				session.mu.Unlock()
-				return model.LibraryRegistrySnapshot{}, errors.New("Google Drive did not return a refresh token")
-			}
-			if err := saveOAuthSecret(s.creds, libraryID, secret); err != nil {
-				session.mu.Unlock()
-				return model.LibraryRegistrySnapshot{}, err
-			}
-			connectionCopy.OAuthClientID = session.clientID
-		case model.RemoteProviderDropbox:
-			secret := oauthSecret{AppSecret: session.clientSecret, AccessToken: session.accessToken, RefreshToken: session.refreshToken, AccessTokenExpiresAtMS: session.expiresTokenMS}
-			if secret.RefreshToken == "" {
-				session.mu.Unlock()
-				return model.LibraryRegistrySnapshot{}, errors.New("Dropbox did not return a refresh token")
-			}
-			if err := saveOAuthSecret(s.creds, libraryID, secret); err != nil {
-				session.mu.Unlock()
-				return model.LibraryRegistrySnapshot{}, err
-			}
-			connectionCopy.AppKey = session.clientID
-		case model.RemoteProviderWebDAV:
+		if candidate.Provider == model.RemoteProviderWebDAV {
 			if err := saveWebDAVSecret(s.creds, libraryID, session.config.OAuthClientID, webdavConfigPassword(session.config)); err != nil {
 				session.mu.Unlock()
 				return model.LibraryRegistrySnapshot{}, err
 			}
-			connectionCopy.ServerURL = session.config.ServerURL
-			connectionCopy.OAuthClientID = session.config.OAuthClientID
+			connectionCopy.ServerURL, connectionCopy.OAuthClientID = session.config.ServerURL, session.config.OAuthClientID
+		} else {
+			secret := oauthSecret{AccessToken: session.accessToken, RefreshToken: session.refreshToken, AccessTokenExpiresAtMS: session.expiresTokenMS}
+			if candidate.Provider == model.RemoteProviderGoogleDrive {
+				secret.ClientSecret = session.clientSecret
+				connectionCopy.OAuthClientID = session.clientID
+			} else {
+				secret.AppSecret = session.clientSecret
+				connectionCopy.AppKey = session.clientID
+			}
+			if secret.RefreshToken == "" {
+				session.mu.Unlock()
+				return model.LibraryRegistrySnapshot{}, errors.New("provider did not return a refresh token")
+			}
+			if err := saveOAuthSecret(s.creds, libraryID, secret); err != nil {
+				session.mu.Unlock()
+				return model.LibraryRegistrySnapshot{}, err
+			}
 		}
-		session.remoteRootLocator = locator
-		session.displayName = displayName
+		session.remoteRootLocator, session.displayName = locator, displayName
 		session.mu.Unlock()
 	} else if candidate.Provider == model.RemoteProviderWebDAV {
 		if err := saveWebDAVSecret(s.creds, libraryID, connectionConfig.OAuthClientID, webdavConfigPassword(connectionConfig)); err != nil {
@@ -831,35 +457,16 @@ func (s *Service) AddRemoteLibrary(ctx context.Context, candidate model.RemoteLi
 		}
 	}
 	if candidate.Provider == model.RemoteProviderWebDAV {
-		connectionCopy.CredentialKey = libraryID
-		connectionCopy.AppKey = ""
-		connectionCopy.WebDAVPassword = ""
+		connectionCopy.CredentialKey, connectionCopy.AppKey, connectionCopy.WebDAVPassword = libraryID, "", ""
 	}
-
 	cachedDB := filepath.Join(workingRoot, "openkara.db")
-	provider := candidate.Provider
-	remotePathDisplay := candidate.RemotePathDisplay
-	if remotePathDisplay == "" {
-		remotePathDisplay = computeRemotePathDisplay(candidate.Provider, locator, displayName)
-	}
-	library := model.RegisteredLibrary{
-		Kind:              model.LibraryKindRemote,
-		ID:                libraryID,
-		DisplayName:       displayName,
-		Provider:          &provider,
-		AccountID:         accountID,
-		RemoteRootLocator: locator,
-		RemotePathDisplay: remotePathDisplay,
-		ConnectionConfig:  &connectionCopy,
-		CachedDBPath:      &cachedDB,
-	}
+	providerKind := candidate.Provider
+	library := model.RegisteredLibrary{Kind: model.LibraryKindRemote, ID: libraryID, DisplayName: displayName, Provider: &providerKind, AccountID: accountID, RemoteRootLocator: locator, RemotePathDisplay: firstNonempty(candidate.RemotePathDisplay, computeRemotePathDisplay(candidate.Provider, locator, displayName)), ConnectionConfig: &connectionCopy, CachedDBPath: &cachedDB}
 	if err := s.config.Update(func(cfg *config.AppConfig) {
 		replaced := false
 		for i := range cfg.Libraries {
 			if cfg.Libraries[i].ID == libraryID {
-				cfg.Libraries[i] = library
-				replaced = true
-				break
+				cfg.Libraries[i], replaced = library, true
 			}
 		}
 		if !replaced {
@@ -869,36 +476,107 @@ func (s *Service) AddRemoteLibrary(ctx context.Context, candidate model.RemoteLi
 	}); err != nil {
 		return model.LibraryRegistrySnapshot{}, err
 	}
-	if err := s.ensureRepositoryState(ctx, library); err != nil {
-		return model.LibraryRegistrySnapshot{}, err
-	}
-	storage, err := s.providerFor(ctx, library)
-	if err == nil {
+	if storage, err := s.providerFor(ctx, library); err == nil {
 		_ = storage.EnsureDir(ctx, "")
-		marker, readErr := os.ReadFile(filepath.Join(workingRoot, ".openkara-library"))
-		if readErr == nil {
+		if marker, readErr := os.ReadFile(filepath.Join(workingRoot, ".openkara-library")); readErr == nil {
 			_, _ = storage.PutImmutable(ctx, ".openkara-library", marker)
 		}
-		// Existing repositories are opened; new repositories simply have no
-		// manifest yet. A failed pull is not hidden because it means the remote
-		// location cannot be trusted as a repository.
-		if pull, pullErr := PullRemoteSnapshot(ctx, storage, workingRoot, cachedDB); pullErr != nil {
+		pull, pullErr := PullRemoteSnapshot(ctx, storage, workingRoot, cachedDB)
+		if pullErr != nil {
 			return model.LibraryRegistrySnapshot{}, pullErr
-		} else if pull.Changed {
-			if err := s.recordPullSuccess(ctx, library, pull); err != nil {
+		}
+		if pull.Changed {
+			if err := s.recordPullSuccess(library, pull); err != nil {
 				return model.LibraryRegistrySnapshot{}, err
 			}
 		}
 	}
 	return s.registrySnapshot(), nil
 }
-
 func (s *Service) registrySnapshot() model.LibraryRegistrySnapshot {
 	cfg := s.config.Config()
-	libraries := append([]model.RegisteredLibrary(nil), cfg.Libraries...)
-	return model.LibraryRegistrySnapshot{ActiveLibraryID: cfg.ActiveLibraryID, Libraries: libraries}
+	return model.LibraryRegistrySnapshot{ActiveLibraryID: cfg.ActiveLibraryID, Libraries: append([]model.RegisteredLibrary(nil), cfg.Libraries...)}
 }
 
+type storedConflict struct {
+	OperationID        string                     `json:"operation_id"`
+	RemoteGeneration   int64                      `json:"remote_generation"`
+	Songs              []model.RemoteConflictSong `json:"songs"`
+	WholeRepository    bool                       `json:"whole_repository"`
+	RequestSongIDs     []string                   `json:"request_song_ids"`
+	RequestWhole       bool                       `json:"request_whole"`
+	ExpectedGeneration int64                      `json:"expected_generation"`
+}
+type repositorySyncState struct {
+	RepositoryID        string                  `json:"repository_id"`
+	WriterID            string                  `json:"writer_id"`
+	CommittedGeneration int64                   `json:"committed_generation"`
+	LocalBaseGeneration int64                   `json:"local_base_generation"`
+	LocalBaseSHA256     string                  `json:"local_base_sha256"`
+	LocalState          LocalState              `json:"local_state"`
+	ActiveOperationID   string                  `json:"active_operation_id,omitempty"`
+	LastSuccessAtMS     int64                   `json:"last_success_at_ms,omitempty"`
+	LastErrorCode       string                  `json:"last_error_code,omitempty"`
+	RecentOperations    []model.RemoteOperation `json:"recent_operations,omitempty"`
+	Conflict            *storedConflict         `json:"conflict,omitempty"`
+}
+
+func syncStatePath(root string) string { return filepath.Join(root, ".openkara", "sync-state.json") }
+func saveRepositoryState(root string, state repositorySyncState) error {
+	data, err := json.MarshalIndent(state, "", "  ")
+	if err != nil {
+		return err
+	}
+	return writeFileAtomic(syncStatePath(root), append(data, '\n'), 0o600)
+}
+func loadRepositoryState(root string) (repositorySyncState, error) {
+	var state repositorySyncState
+	data, err := os.ReadFile(syncStatePath(root))
+	if err == nil {
+		if err := json.Unmarshal(data, &state); err != nil {
+			return state, fmt.Errorf("parse remote sync state: %w", err)
+		}
+	} else if !os.IsNotExist(err) {
+		return state, err
+	}
+	if state.RepositoryID == "" || state.WriterID == "" {
+		token, err := randomToken(16)
+		if err != nil {
+			return state, err
+		}
+		if state.RepositoryID == "" {
+			state.RepositoryID = "repo-" + strings.ToLower(token)
+		}
+		if state.WriterID == "" {
+			state.WriterID = "writer-" + strings.ToLower(token)
+		}
+	}
+	if state.LocalState == "" {
+		state.LocalState = LocalStateClean
+	}
+	return state, saveRepositoryState(root, state)
+}
+func operationErrorFields(err error) (*string, *string) {
+	if err == nil {
+		return nil, nil
+	}
+	code := "internal"
+	switch {
+	case errors.Is(err, ErrConflict):
+		code = "remote_conflict"
+	case errors.Is(err, ErrRemoteContention):
+		code = "remote_contention"
+	case errors.Is(err, ErrAuthRequired):
+		code = "reauth_required"
+	case errors.Is(err, ErrIntegrity):
+		code = "remote_integrity_failed"
+	case errors.Is(err, ErrNotFound):
+		code = "remote_object_not_found"
+	case errors.Is(err, context.DeadlineExceeded), errors.Is(err, context.Canceled):
+		code = "cancelled"
+	}
+	return &code, stringPointerOrNil(err.Error())
+}
 func (s *Service) activeRemoteLibrary() (model.RegisteredLibrary, bool) {
 	cfg := s.config.Config()
 	active := cfg.ActiveLibrary()
@@ -907,7 +585,6 @@ func (s *Service) activeRemoteLibrary() (model.RegisteredLibrary, bool) {
 	}
 	return *active, true
 }
-
 func workingRootForLibrary(library model.RegisteredLibrary) (string, string, error) {
 	if library.CachedDBPath == nil || *library.CachedDBPath == "" {
 		return "", "", errors.New("remote repository is missing a cached working copy")
@@ -915,7 +592,14 @@ func workingRootForLibrary(library model.RegisteredLibrary) (string, string, err
 	database := *library.CachedDBPath
 	return filepath.Dir(database), database, nil
 }
-
+func (s *Service) operationLibrary(libraryID string) (model.RegisteredLibrary, error) {
+	for _, library := range s.config.Config().Libraries {
+		if library.ID == libraryID {
+			return library, nil
+		}
+	}
+	return model.RegisteredLibrary{}, fmt.Errorf("remote library %q is not registered", libraryID)
+}
 func (s *Service) providerFor(ctx context.Context, library model.RegisteredLibrary) (StorageProvider, error) {
 	if s.providerFactory != nil {
 		return s.providerFactory(ctx, library)
@@ -936,12 +620,11 @@ func (s *Service) providerFor(ctx context.Context, library model.RegisteredLibra
 		if err != nil {
 			return nil, err
 		}
-		username, password := secret.Username, secret.Password
 		root := library.RemoteRootLocator
 		if root == "" && library.ConnectionConfig != nil {
 			root = library.ConnectionConfig.ServerURL
 		}
-		return NewWebDAVProvider(root, username, password, s.httpClient)
+		return NewWebDAVProvider(root, secret.Username, secret.Password, s.httpClient)
 	case model.RemoteProviderGoogleDrive:
 		secret, err := loadOAuthSecret(s.creds, library.ID)
 		if err != nil {
@@ -951,7 +634,6 @@ func (s *Service) providerFor(ctx context.Context, library model.RegisteredLibra
 		if library.ConnectionConfig != nil {
 			clientID = library.ConnectionConfig.OAuthClientID
 		}
-		clientID = firstNonempty(clientID, os.Getenv("OPENKARA_GOOGLE_DRIVE_CLIENT_ID"))
 		manager := newOAuthTokenManager(s.creds, library.ID, clientID, secret.ClientSecret, endpointEnv("OPENKARA_GOOGLE_TOKEN_URL", googleDriveTokenURL), s.httpClient, secret)
 		return NewGoogleDriveProvider(library.RemoteRootLocator, manager, s.httpClient), nil
 	case model.RemoteProviderDropbox:
@@ -963,7 +645,6 @@ func (s *Service) providerFor(ctx context.Context, library model.RegisteredLibra
 		if library.ConnectionConfig != nil {
 			appKey = library.ConnectionConfig.AppKey
 		}
-		appKey = firstNonempty(appKey, os.Getenv("OPENKARA_DROPBOX_APP_KEY"))
 		manager := newOAuthTokenManager(s.creds, library.ID, appKey, secret.AppSecret, endpointEnv("OPENKARA_DROPBOX_TOKEN_URL", dropboxTokenURL), s.httpClient, secret)
 		return NewDropboxProvider(library.RemoteRootLocator, manager, s.httpClient), nil
 	default:
@@ -971,53 +652,216 @@ func (s *Service) providerFor(ctx context.Context, library model.RegisteredLibra
 	}
 }
 
-func (s *Service) ensureRepositoryState(ctx context.Context, library model.RegisteredLibrary) error {
-	_, exists, err := s.control.GetRepositoryState(ctx, library.ID)
-	if err != nil || exists {
-		return err
-	}
-	repositoryID, err := repositoryIDForNewLibrary()
-	if err != nil {
-		return err
-	}
-	writerID, err := writerIDForInstallation(s.control, ctx, library.ID)
-	if err != nil {
-		return err
-	}
-	return s.control.UpsertRepositoryState(ctx, RepositoryStateRow{
-		LibraryID:           library.ID,
-		CommittedGeneration: 0,
-		LocalBaseGeneration: 0,
-		LocalState:          LocalStateClean,
-		RepositoryID:        &repositoryID,
-		WriterID:            &writerID,
-	})
+type libraryOutboxRow struct {
+	OperationID        string
+	SongIDs            []string
+	WholeRepository    bool
+	ExpectedGeneration *int64
 }
 
-func payloadCovers(payload OperationPayload, row libraryOutboxRow) bool {
-	if row.WholeRepository {
-		return payload.WholeRepository
+func readLibraryOutbox(databasePath string) ([]libraryOutboxRow, error) {
+	db, err := openSQLite(databasePath)
+	if err != nil {
+		return nil, err
 	}
-	if payload.WholeRepository {
-		return true
+	defer db.Close()
+	rows, err := db.Query(`SELECT operation_id,song_ids_json,whole_repository,expected_generation FROM remote_publish_outbox ORDER BY created_at_ms,rowid`)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
 	}
-	seen := make(map[string]bool, len(payload.SongIDs))
-	for _, songID := range payload.SongIDs {
-		seen[songID] = true
+	if err != nil {
+		return nil, err
 	}
-	for _, songID := range row.SongIDs {
-		if !seen[songID] {
-			return false
+	defer rows.Close()
+	out := []libraryOutboxRow{}
+	for rows.Next() {
+		var row libraryOutboxRow
+		var songs string
+		var whole int
+		var expected sql.NullInt64
+		if err := rows.Scan(&row.OperationID, &songs, &whole, &expected); err != nil {
+			return nil, err
+		}
+		row.WholeRepository = whole != 0
+		if expected.Valid {
+			row.ExpectedGeneration = &expected.Int64
+		}
+		_ = json.Unmarshal([]byte(songs), &row.SongIDs)
+		out = append(out, row)
+	}
+	return out, rows.Err()
+}
+func clearLibraryOutboxRows(databasePath string, operationIDs []string) error {
+	if len(operationIDs) == 0 {
+		return nil
+	}
+	db, err := openSQLite(databasePath)
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+	for _, operationID := range operationIDs {
+		if _, err := db.Exec(`DELETE FROM remote_publish_outbox WHERE operation_id=?`, operationID); err != nil {
+			return err
 		}
 	}
-	return true
+	return nil
 }
-
-// projectLibraryOutbox moves library-local mutation intents into the durable
-// control plane, then removes them from the portable database. Projection uses
-// the outbox operation id, so a crash can never duplicate the intended publish.
-func (s *Service) projectLibraryOutbox(ctx context.Context, library model.RegisteredLibrary) error {
-	_, database, err := workingRootForLibrary(library)
+func (s *Service) emitStatuses(songIDs []string, libraryID string, state model.UploadState, percent uint8, detail *string, err error) {
+	if s.bus == nil {
+		return
+	}
+	if len(songIDs) == 0 {
+		songIDs = []string{""}
+	}
+	for _, songID := range songIDs {
+		events.Publish(s.bus, events.RemoteUploadProgress, model.RemoteSyncStatus{SongID: songID, State: state, Percent: percent, RemoteLibraryID: &libraryID, Detail: detail, Error: commandErrorFromErr(err)})
+		if state == model.UploadCompleted {
+			events.Publish(s.bus, events.RemoteUploadComplete, model.RemoteSyncStatus{SongID: songID, State: state, Percent: percent, RemoteLibraryID: &libraryID, Detail: detail})
+		}
+	}
+}
+func conflictStateFromCore(operationID string, conflict *PrePublishConflict, requestSongIDs []string, requestWhole bool, expected int64) *storedConflict {
+	songs := make([]model.RemoteConflictSong, 0, len(conflict.Songs))
+	for _, song := range conflict.Songs {
+		songs = append(songs, model.RemoteConflictSong{SongID: song.SongID, Title: song.Title, Artist: song.Artist})
+	}
+	return &storedConflict{OperationID: operationID, RemoteGeneration: conflict.RemoteGeneration, Songs: songs, WholeRepository: conflict.WholeRepository, RequestSongIDs: append([]string(nil), requestSongIDs...), RequestWhole: requestWhole, ExpectedGeneration: expected}
+}
+func sortedStrings(input []string) []string {
+	out := append([]string(nil), input...)
+	sort.Strings(out)
+	return out
+}
+func (s *Service) emitDiagnostics() {
+	if s.bus != nil {
+		if diagnostics, err := s.Diagnostics(context.Background()); err == nil {
+			events.Publish(s.bus, events.RemoteSyncStatusChanged, diagnostics)
+		}
+	}
+}
+func (s *Service) updateRemoteRevision(libraryID string, revision *string) {
+	if revision == nil {
+		return
+	}
+	value := *revision
+	_ = s.config.Update(func(cfg *config.AppConfig) {
+		for i := range cfg.Libraries {
+			if cfg.Libraries[i].ID == libraryID {
+				cfg.Libraries[i].RemoteRevision = &value
+			}
+		}
+	})
+}
+func (s *Service) publish(ctx context.Context, library model.RegisteredLibrary, operationID string, songIDs []string, whole bool, expectedOverride *int64, approval *ApprovedConflict) error {
+	workingRoot, database, err := workingRootForLibrary(library)
+	if err != nil {
+		return err
+	}
+	state, err := loadRepositoryState(workingRoot)
+	if err != nil {
+		return err
+	}
+	expected := state.CommittedGeneration
+	if expectedOverride != nil {
+		expected = *expectedOverride
+	}
+	now := time.Now().UnixMilli()
+	operation := model.RemoteOperation{OperationID: operationID, LibraryID: library.ID, Kind: model.RemoteOperationPublish, State: model.RemoteOperationRunning, ExpectedGeneration: &expected, CreatedAtMS: now, UpdatedAtMS: now}
+	songIDs = sortedStrings(songIDs)
+	s.emitStatuses(songIDs, library.ID, model.UploadRunning, 5, nil, nil)
+	request := PublishRequest{RepositoryID: state.RepositoryID, WriterID: state.WriterID, OperationID: operationID, ExpectedGeneration: expected, ExpectedBaseSHA256: stringPointerOrNil(state.LocalBaseSHA256), Changes: ChangeSet{SongIDs: songIDs, WholeRepository: whole}}
+	if approval != nil {
+		request.ConflictPolicy.KeepLocal = approval
+	}
+	provider, err := s.providerFor(ctx, library)
+	if err == nil {
+		var outcome PublishOutcome
+		outcome, err = PublishChanges(ctx, provider, workingRoot, database, request)
+		if err == nil {
+			switch outcome.Kind {
+			case PublishConflicted:
+				state.LocalState, state.Conflict = LocalStateConflicted, conflictStateFromCore(operationID, outcome.Conflict, songIDs, whole, expected)
+				operation.State = model.RemoteOperationConflicted
+				err = ErrConflict
+			case PublishCommitted, PublishAlreadyCommitted:
+				snapshot := outcome.Snapshot
+				now = time.Now().UnixMilli()
+				state.CommittedGeneration, state.LocalBaseGeneration, state.LocalBaseSHA256 = snapshot.Generation, snapshot.Generation, snapshot.DatabaseSHA256
+				state.LocalState, state.ActiveOperationID, state.LastSuccessAtMS, state.LastErrorCode, state.Conflict = LocalStateClean, "", now, "", nil
+				operation.State, operation.Percent, operation.TargetGeneration = model.RemoteOperationCompleted, 100, &snapshot.Generation
+				s.updateRemoteRevision(library.ID, snapshot.ManifestRevision)
+			default:
+				err = fmt.Errorf("%w: publish ended without a committed snapshot", ErrIntegrity)
+			}
+		}
+	}
+	if err != nil && operation.State != model.RemoteOperationConflicted {
+		operation.State = model.RemoteOperationFailed
+		state.LocalState = LocalStateDirty
+		state.LastErrorCode = "internal"
+		if code, _ := operationErrorFields(err); code != nil {
+			state.LastErrorCode = *code
+		}
+	}
+	operation.ErrorCode, operation.ErrorDetail = operationErrorFields(err)
+	operation.UpdatedAtMS = time.Now().UnixMilli()
+	rememberOperation(&state, operation)
+	if saveErr := saveRepositoryState(workingRoot, state); err == nil {
+		err = saveErr
+	}
+	if err != nil {
+		s.emitStatuses(songIDs, library.ID, model.UploadFailed, operation.Percent, nil, err)
+	} else {
+		detail := fmt.Sprintf("committed generation %d", state.CommittedGeneration)
+		s.emitStatuses(songIDs, library.ID, model.UploadCompleted, 100, &detail, nil)
+	}
+	s.emitDiagnostics()
+	return err
+}
+func rememberOperation(state *repositorySyncState, operation model.RemoteOperation) {
+	for i, existing := range state.RecentOperations {
+		if existing.OperationID == operation.OperationID {
+			state.RecentOperations[i] = operation
+			return
+		}
+	}
+	state.RecentOperations = append([]model.RemoteOperation{operation}, state.RecentOperations...)
+	if len(state.RecentOperations) > 20 {
+		state.RecentOperations = state.RecentOperations[:20]
+	}
+}
+func (s *Service) recordPullSuccess(library model.RegisteredLibrary, result PullResult) error {
+	if !result.Changed {
+		return nil
+	}
+	workingRoot, _, err := workingRootForLibrary(library)
+	if err != nil {
+		return err
+	}
+	state, err := loadRepositoryState(workingRoot)
+	if err != nil {
+		return err
+	}
+	now := time.Now().UnixMilli()
+	state.CommittedGeneration, state.LocalBaseGeneration, state.LocalBaseSHA256 = result.Generation, result.Generation, result.DatabaseSHA256
+	state.LocalState, state.ActiveOperationID, state.LastSuccessAtMS, state.LastErrorCode, state.Conflict = LocalStateClean, "", now, "", nil
+	if result.Manifest != nil {
+		state.RepositoryID = result.Manifest.RepositoryID
+	}
+	rememberOperation(&state, model.RemoteOperation{OperationID: "pull-" + fmt.Sprint(now), LibraryID: library.ID, Kind: model.RemoteOperationPull, State: model.RemoteOperationCompleted, TargetGeneration: &result.Generation, CreatedAtMS: now, UpdatedAtMS: now, Percent: 100})
+	if err := saveRepositoryState(workingRoot, state); err != nil {
+		return err
+	}
+	s.updateRemoteRevision(library.ID, result.ManifestRevision)
+	return nil
+}
+func (s *Service) pullIfNeeded(ctx context.Context, library model.RegisteredLibrary, force bool) error {
+	workingRoot, database, err := workingRootForLibrary(library)
+	if err != nil {
+		return err
+	}
+	state, err := loadRepositoryState(workingRoot)
 	if err != nil {
 		return err
 	}
@@ -1025,473 +869,29 @@ func (s *Service) projectLibraryOutbox(ctx context.Context, library model.Regist
 	if err != nil {
 		return err
 	}
-	for _, row := range rows {
-		payload := OperationPayload{SongIDs: sortedStrings(row.SongIDs), WholeRepository: row.WholeRepository, Detail: stringPointerOrNil("Recovered from library outbox")}
-		encoded, err := payload.JSON()
-		if err != nil {
-			return err
-		}
-		existing, exists, err := s.control.GetOperation(ctx, row.OperationID)
-		if err != nil {
-			return err
-		}
-		if exists {
-			existingPayload, payloadErr := ParseOperationPayload(existing.PayloadJSON)
-			if payloadErr == nil && payloadCovers(existingPayload, row) {
-				if err := clearLibraryOutboxRows(database, []string{row.OperationID}); err != nil {
-					return err
-				}
-				continue
-			}
-			if terminalOperationState(existing.State) {
-				// A terminal operation that does not cover this intent must not
-				// be reopened; keeping the library row is the fail-closed state.
-				continue
-			}
-		}
-		if !exists {
-			expected := row.ExpectedGeneration
-			operation := OperationRow{
-				OperationID:        row.OperationID,
-				LibraryID:          library.ID,
-				Kind:               model.RemoteOperationPublish,
-				State:              model.RemoteOperationPrepared,
-				ExpectedGeneration: expected,
-				PayloadJSON:        encoded,
-				CreatedAtMS:        row.CreatedAtMS,
-			}
-			if err := s.control.CreateOperation(ctx, operation); err != nil {
-				return err
-			}
-		}
-		if err := clearLibraryOutboxRows(database, []string{row.OperationID}); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-func (s *Service) operationLibrary(libraryID string) (model.RegisteredLibrary, error) {
-	cfg := s.config.Config()
-	for _, library := range cfg.Libraries {
-		if library.ID == libraryID {
-			return library, nil
-		}
-	}
-	return model.RegisteredLibrary{}, fmt.Errorf("remote library %q is not registered", libraryID)
-}
-
-func (s *Service) executeOperation(ctx context.Context, operation OperationRow) error {
-	switch operation.Kind {
-	case model.RemoteOperationPublish:
-		return s.executePublishOperation(ctx, operation)
-	case model.RemoteOperationPull:
-		return s.executePullOperation(ctx, operation)
-	default:
-		operation.State = model.RemoteOperationFailed
-		err := fmt.Errorf("remote operation kind %s is not executable by the sync engine", operation.Kind)
-		payload, _ := ParseOperationPayload(operation.PayloadJSON)
-		_, _ = s.executor.transition(ctx, operation, operation.State, payload, err)
-		return err
-	}
-}
-
-func protocolStepForPublishStep(step PublishStep) (string, uint8, string) {
-	switch step {
-	case PublishStepReadManifest:
-		return "prepared", 5, "Reading remote manifest"
-	case PublishStepUploadAssets:
-		return "assets_done", 15, "Verifying remote assets"
-	case PublishStepPrepareSnapshot:
-		return "candidate_ready", 50, "Preparing candidate database"
-	case PublishStepRebase:
-		return "candidate_ready", 60, "Rebasing onto the newer remote version"
-	case PublishStepUploadSnapshot:
-		return "candidate_uploaded", 70, "Uploading database snapshot"
-	case PublishStepCommitManifest:
-		return "candidate_uploaded", 85, "Committing repository manifest"
-	case PublishStepVerifyManifest:
-		return "candidate_uploaded", 90, "Verifying manifest"
-	default:
-		return "prepared", 0, "Preparing publish"
-	}
-}
-
-func conflictRecordToModel(record ConflictRecord, operationID string) model.RemoteConflict {
-	songs := make([]model.RemoteConflictSong, 0, len(record.Songs))
-	for _, song := range record.Songs {
-		songs = append(songs, model.RemoteConflictSong{SongID: song.SongID, Title: song.Title, Artist: song.Artist})
-	}
-	return model.RemoteConflict{OperationID: operationID, RemoteGeneration: record.RemoteGeneration, Songs: songs, WholeRepository: record.WholeRepository}
-}
-
-func conflictFromCore(operationID string, conflict *PrePublishConflict) ConflictRecord {
-	songs := make([]ConflictSongRecord, 0, len(conflict.Songs))
-	for _, song := range conflict.Songs {
-		songs = append(songs, ConflictSongRecord{SongID: song.SongID, Title: song.Title, Artist: song.Artist})
-	}
-	return ConflictRecord{RemoteGeneration: conflict.RemoteGeneration, Songs: songs, WholeRepository: conflict.WholeRepository}
-}
-
-func approvedFromRecord(record *ConflictRecord) *ApprovedConflict {
-	if record == nil {
+	if state.Conflict != nil || (!force && (len(rows) != 0 || state.LocalState != LocalStateClean)) {
 		return nil
 	}
-	songIDs := make([]string, 0, len(record.Songs))
-	for _, song := range record.Songs {
-		songIDs = append(songIDs, song.SongID)
-	}
-	return &ApprovedConflict{RemoteGeneration: record.RemoteGeneration, SongIDs: songIDs, WholeRepository: record.WholeRepository}
-}
-
-func assetsFingerprint(workingRoot, database string, songIDs []string) (*string, error) {
-	paths, err := referencedAssetPaths(database, songIDs)
-	if err != nil {
-		return nil, err
-	}
-	h := sha256.New()
-	for _, relativePath := range paths {
-		info, err := os.Stat(filepath.Join(workingRoot, filepath.FromSlash(relativePath)))
-		if err != nil {
-			continue
-		}
-		_, _ = fmt.Fprintf(h, "%s:%d\n", relativePath, info.Size())
-	}
-	encoded := hex.EncodeToString(h.Sum(nil))
-	return &encoded, nil
-}
-
-func (s *Service) executePublishOperation(ctx context.Context, operation OperationRow) error {
-	library, err := s.operationLibrary(operation.LibraryID)
-	if err != nil {
-		return err
-	}
-	workingRoot, database, err := workingRootForLibrary(library)
-	if err != nil {
-		return err
-	}
 	provider, err := s.providerFor(ctx, library)
 	if err != nil {
 		return err
 	}
-	if err := s.ensureRepositoryState(ctx, library); err != nil {
+	probe, err := readManifest(ctx, provider)
+	if err != nil || probe.Manifest == nil {
 		return err
 	}
-	state, _, err := s.control.GetRepositoryState(ctx, operation.LibraryID)
-	if err != nil {
-		return err
+	if probe.Manifest.Generation < state.LocalBaseGeneration {
+		return prePublishTimeTravelError(state.LocalBaseGeneration, probe.Manifest.Generation)
 	}
-	payload, err := ParseOperationPayload(operation.PayloadJSON)
-	if err != nil {
-		return fmt.Errorf("publish operation %s has invalid payload JSON: %w", operation.OperationID, err)
-	}
-	expected := state.LocalBaseGeneration
-	if operation.ExpectedGeneration != nil {
-		expected = *operation.ExpectedGeneration
-	}
-	if operation.State != model.RemoteOperationRunning {
-		operation.State = model.RemoteOperationRunning
-	}
-	operation.ExpectedGeneration = &expected
-	state.LocalState = LocalStatePublishing
-	state.ActiveOperationID = &operation.OperationID
-	if err := s.control.UpsertRepositoryState(ctx, state); err != nil {
-		return err
-	}
-	payload.Percent = 1
-	operation, err = s.executor.transition(ctx, operation, model.RemoteOperationRunning, payload, nil)
-	if err != nil {
-		return err
-	}
-	s.executor.emitStatuses(payload, library.ID, model.UploadRunning, 1, payload.Detail, nil)
-	policy := ConflictPolicy{KeepLocal: approvedFromRecord(payload.KeepLocalApproval)}
-	request := PublishRequest{
-		RepositoryID:       stringValue(state.RepositoryID),
-		WriterID:           stringValue(state.WriterID),
-		OperationID:        operation.OperationID,
-		ExpectedGeneration: expected,
-		ExpectedBaseSHA256: state.LocalBaseSHA256,
-		Changes:            ChangeSet{SongIDs: append([]string(nil), payload.SongIDs...), WholeRepository: payload.WholeRepository},
-		ConflictPolicy:     policy,
-	}
-	if request.RepositoryID == "" || request.WriterID == "" {
-		if err := s.ensureRepositoryState(ctx, library); err != nil {
-			return err
-		}
-		state, _, _ = s.control.GetRepositoryState(ctx, operation.LibraryID)
-		request.RepositoryID = stringValue(state.RepositoryID)
-		request.WriterID = stringValue(state.WriterID)
-	}
-	step := func(step PublishStep) {
-		protocol, percent, detail := protocolStepForPublishStep(step)
-		payload.ProtocolStep = &protocol
-		payload.Percent = percent
-		payload.Detail = &detail
-		state := model.RemoteOperationRunning
-		if step == PublishStepCommitManifest {
-			state = model.RemoteOperationCommitting
-		} else if step == PublishStepVerifyManifest {
-			state = model.RemoteOperationVerifying
-		}
-		if updated, err := s.executor.transition(ctx, operation, state, payload, nil); err == nil {
-			operation = updated
-		}
-		s.executor.emitStatuses(payload, library.ID, model.UploadRunning, percent, payload.Detail, nil)
-	}
-	outcome, publishErr := PublishChanges(ctx, provider, workingRoot, database, request, step)
-	if publishErr != nil {
-		return s.recordOperationFailure(ctx, operation, payload, library.ID, publishErr)
-	}
-	if outcome.Kind == PublishConflicted {
-		record := conflictFromCore(operation.OperationID, outcome.Conflict)
-		payload.PrePublishConflict = &record
-		payload.KeepLocalApproval = nil
-		payload.Percent = 0
-		operation.TargetGeneration = nil
-		if _, err := s.executor.transition(ctx, operation, model.RemoteOperationConflicted, payload, nil); err != nil {
-			return err
-		}
-		state.LocalState = LocalStateConflicted
-		state.ActiveOperationID = &operation.OperationID
-		if err := s.control.UpsertRepositoryState(ctx, state); err != nil {
-			return err
-		}
-		modelConflict := conflictRecordToModel(record, operation.OperationID)
-		s.executor.emitConflict(modelConflict)
-		if diagnostics, err := s.Diagnostics(ctx); err == nil {
-			s.executor.emitDiagnostics(diagnostics)
-		}
-		return fmt.Errorf("%w: pre-publish conflict at remote generation %d", ErrConflict, record.RemoteGeneration)
-	}
-	if outcome.Snapshot == nil {
-		return s.recordOperationFailure(ctx, operation, payload, library.ID, fmt.Errorf("%w: publish ended without a committed snapshot", ErrIntegrity))
-	}
-	return s.completePublication(ctx, operation, payload, *outcome.Snapshot)
-}
-
-func stringValue(value *string) string {
-	if value == nil {
-		return ""
-	}
-	return *value
-}
-
-func (s *Service) completePublication(ctx context.Context, operation OperationRow, payload OperationPayload, snapshot CommittedSnapshot) error {
-	library, err := s.operationLibrary(operation.LibraryID)
-	if err != nil {
-		return err
-	}
-	state, exists, err := s.control.GetRepositoryState(ctx, operation.LibraryID)
-	if err != nil {
-		return err
-	}
-	if !exists {
-		if err := s.ensureRepositoryState(ctx, library); err != nil {
-			return err
-		}
-		state, _, err = s.control.GetRepositoryState(ctx, operation.LibraryID)
-		if err != nil {
-			return err
-		}
-	}
-	now := time.Now().UnixMilli()
-	state.CommittedGeneration = snapshot.Generation
-	state.CommittedManifestRevision = snapshot.ManifestRevision
-	state.LocalBaseGeneration = snapshot.Generation
-	state.LocalDBDigest = &snapshot.DatabaseSHA256
-	state.LocalBaseSHA256 = &snapshot.DatabaseSHA256
-	state.LocalState = LocalStateClean
-	state.ActiveOperationID = nil
-	state.LastSuccessAtMS = &now
-	state.LastErrorCode = nil
-	if err := s.control.UpsertRepositoryState(ctx, state); err != nil {
-		return err
-	}
-	payload.Percent = 100
-	payload.PrePublishConflict = nil
-	payload.CandidateRelativePath = &snapshot.DatabasePath
-	payload.CandidateSize = &snapshot.DatabaseSizeBytes
-	payload.CandidateSHA256 = &snapshot.DatabaseSHA256
-	detail := fmt.Sprintf("committed generation %d", snapshot.Generation)
-	payload.Detail = &detail
-	operation.TargetGeneration = &snapshot.Generation
-	operation.CandidateDBDigest = &snapshot.DatabaseSHA256
-	if _, err := s.executor.transition(ctx, operation, model.RemoteOperationCompleted, payload, nil); err != nil {
-		return err
-	}
-	if snapshot.ManifestRevision != nil {
-		revision := *snapshot.ManifestRevision
-		_ = s.config.Update(func(cfg *config.AppConfig) {
-			for i := range cfg.Libraries {
-				if cfg.Libraries[i].ID == library.ID {
-					cfg.Libraries[i].RemoteRevision = &revision
-				}
-			}
-		})
-	}
-	s.executor.emitStatuses(payload, library.ID, model.UploadCompleted, 100, payload.Detail, nil)
-	if diagnostics, err := s.Diagnostics(ctx); err == nil {
-		s.executor.emitDiagnostics(diagnostics)
-	}
-	return nil
-}
-
-func (s *Service) recordOperationFailure(ctx context.Context, operation OperationRow, payload OperationPayload, libraryID string, operationErr error) error {
-	retryable := errors.Is(operationErr, ErrRemoteContention) || errors.Is(operationErr, context.DeadlineExceeded) || (!errors.Is(operationErr, ErrIntegrity) && !errors.Is(operationErr, ErrAuthRequired) && !errors.Is(operationErr, ErrConflict) && !errors.Is(operationErr, ErrUnmergeable))
-	state := model.RemoteOperationFailed
-	if retryable && !errors.Is(operationErr, context.Canceled) {
-		state = model.RemoteOperationRetryWait
-		next := time.Now().Add(30 * time.Second).UnixMilli()
-		operation.NextAttemptAtMS = &next
-	}
-	operation.AttemptCount++
-	if _, err := s.executor.transition(ctx, operation, state, payload, operationErr); err != nil {
-		return err
-	}
-	if repo, exists, err := s.control.GetRepositoryState(ctx, libraryID); err == nil && exists {
-		code, _ := operationErrorFields(operationErr)
-		repo.LastErrorCode = code
-		if errors.Is(operationErr, ErrAuthRequired) {
-			repo.LocalState = LocalStateReauthRequired
-		} else if repo.LocalState == LocalStatePublishing {
-			repo.LocalState = LocalStateDirty
-		}
-		_ = s.control.UpsertRepositoryState(ctx, repo)
-	}
-	s.executor.emitStatuses(payload, libraryID, model.UploadFailed, payload.Percent, payload.Detail, operationErr)
-	if diagnostics, err := s.Diagnostics(ctx); err == nil {
-		s.executor.emitDiagnostics(diagnostics)
-	}
-	return operationErr
-}
-
-func (s *Service) executePullOperation(ctx context.Context, operation OperationRow) error {
-	library, err := s.operationLibrary(operation.LibraryID)
-	if err != nil {
-		return err
-	}
-	provider, err := s.providerFor(ctx, library)
-	if err != nil {
-		return err
-	}
-	workingRoot, database, err := workingRootForLibrary(library)
-	if err != nil {
-		return err
-	}
-	payload, _ := ParseOperationPayload(operation.PayloadJSON)
-	operation, err = s.executor.transition(ctx, operation, model.RemoteOperationRunning, payload, nil)
-	if err != nil {
-		return err
+	if probe.Manifest.Generation == state.LocalBaseGeneration && probe.Manifest.DatabaseSHA256 == state.LocalBaseSHA256 {
+		return nil
 	}
 	result, err := PullRemoteSnapshot(ctx, provider, workingRoot, database)
 	if err != nil {
-		return s.recordOperationFailure(ctx, operation, payload, library.ID, err)
-	}
-	if err := s.recordPullSuccess(ctx, library, result); err != nil {
 		return err
 	}
-	payload.Percent = 100
-	detail := "remote snapshot installed"
-	if !result.Changed {
-		detail = "remote snapshot already current"
-	}
-	payload.Detail = &detail
-	if _, err := s.executor.transition(ctx, operation, model.RemoteOperationCompleted, payload, nil); err != nil {
-		return err
-	}
-	return nil
+	return s.recordPullSuccess(library, result)
 }
-
-func (s *Service) recordPullSuccess(ctx context.Context, library model.RegisteredLibrary, result PullResult) error {
-	if !result.Changed {
-		return nil
-	}
-	if err := s.ensureRepositoryState(ctx, library); err != nil {
-		return err
-	}
-	state, _, err := s.control.GetRepositoryState(ctx, library.ID)
-	if err != nil {
-		return err
-	}
-	now := time.Now().UnixMilli()
-	state.CommittedGeneration = result.Generation
-	state.CommittedManifestRevision = result.ManifestRevision
-	state.LocalBaseGeneration = result.Generation
-	state.LocalDBDigest = &result.DatabaseSHA256
-	state.LocalBaseSHA256 = &result.DatabaseSHA256
-	state.LocalState = LocalStateClean
-	state.ActiveOperationID = nil
-	state.LastSuccessAtMS = &now
-	state.LastErrorCode = nil
-	if result.Manifest != nil {
-		state.RepositoryID = &result.Manifest.RepositoryID
-	}
-	if err := s.control.UpsertRepositoryState(ctx, state); err != nil {
-		return err
-	}
-	if result.ManifestRevision != nil {
-		revision := *result.ManifestRevision
-		_ = s.config.Update(func(cfg *config.AppConfig) {
-			for i := range cfg.Libraries {
-				if cfg.Libraries[i].ID == library.ID {
-					cfg.Libraries[i].RemoteRevision = &revision
-				}
-			}
-		})
-	}
-	return nil
-}
-
-func (s *Service) pullIfNeeded(ctx context.Context, library model.RegisteredLibrary, force bool) error {
-	provider, err := s.providerFor(ctx, library)
-	if err != nil {
-		return err
-	}
-	state, exists, err := s.control.GetRepositoryState(ctx, library.ID)
-	if err != nil {
-		return err
-	}
-	if exists && !force && (state.LocalState == LocalStateDirty || state.LocalState == LocalStatePublishing || state.LocalState == LocalStateConflicted) {
-		return nil
-	}
-	probe, err := readManifest(ctx, provider)
-	if err != nil {
-		return err
-	}
-	if exists && probe.Manifest != nil && probe.Manifest.Generation < state.LocalBaseGeneration {
-		return prePublishTimeTravelError(state.LocalBaseGeneration, probe.Manifest.Generation)
-	}
-	if exists && probe.Manifest != nil && probe.Manifest.Generation == state.LocalBaseGeneration && probe.Manifest.DatabaseSHA256 == stringValue(state.LocalBaseSHA256) {
-		return nil
-	}
-	operationID, err := randomToken(12)
-	if err != nil {
-		return err
-	}
-	payload := OperationPayload{WholeRepository: true, Detail: stringPointerOrNil("pull remote revision")}
-	encoded, err := payload.JSON()
-	if err != nil {
-		return err
-	}
-	operation := OperationRow{
-		OperationID: "pull-" + operationID,
-		LibraryID:   library.ID,
-		Kind:        model.RemoteOperationPull,
-		State:       model.RemoteOperationPrepared,
-		PayloadJSON: encoded,
-	}
-	if probe.Manifest != nil {
-		operation.TargetGeneration = &probe.Manifest.Generation
-	}
-	if err := s.control.CreateOperation(ctx, operation); err != nil {
-		return err
-	}
-	return s.executePullOperation(ctx, operation)
-}
-
-// Sync projects any machine-local library outbox rows, replays pending
-// durable operations, publishes local intent before pulling, then refreshes
-// the remote revision when the working copy is clean.
 func (s *Service) Sync(ctx context.Context) error {
 	s.syncMu.Lock()
 	defer s.syncMu.Unlock()
@@ -1499,25 +899,34 @@ func (s *Service) Sync(ctx context.Context) error {
 	if !ok {
 		return nil
 	}
-	workingRoot, _, err := workingRootForLibrary(library)
+	workingRoot, database, err := workingRootForLibrary(library)
 	if err != nil {
 		return err
 	}
 	if err := initializeRemoteLibraryRoot(workingRoot); err != nil {
 		return err
 	}
-	if err := s.ensureRepositoryState(ctx, library); err != nil {
+	state, err := loadRepositoryState(workingRoot)
+	if err != nil {
 		return err
 	}
-	if err := s.projectLibraryOutbox(ctx, library); err != nil {
+	if state.Conflict != nil {
+		return nil
+	}
+	rows, err := readLibraryOutbox(database)
+	if err != nil {
 		return err
 	}
-	if err := ResumePendingOperations(ctx, s.control, s.executeOperation); err != nil {
-		return err
+	for _, row := range rows {
+		if err := s.publish(ctx, library, row.OperationID, row.SongIDs, row.WholeRepository, row.ExpectedGeneration, nil); err != nil {
+			return err
+		}
+		if err := clearLibraryOutboxRows(database, []string{row.OperationID}); err != nil {
+			return err
+		}
 	}
 	return s.pullIfNeeded(ctx, library, false)
 }
-
 func (s *Service) UploadSong(ctx context.Context, songID string) error {
 	if strings.TrimSpace(songID) == "" {
 		return errors.New("song id must not be empty")
@@ -1528,159 +937,85 @@ func (s *Service) UploadSong(ctx context.Context, songID string) error {
 	}
 	s.syncMu.Lock()
 	defer s.syncMu.Unlock()
-	operationID, err := randomToken(12)
+	token, err := randomToken(12)
 	if err != nil {
 		return err
 	}
-	payload := OperationPayload{SongIDs: []string{songID}, Detail: stringPointerOrNil("upload song")}
-	encoded, err := payload.JSON()
-	if err != nil {
-		return err
-	}
-	state, exists, err := s.control.GetRepositoryState(ctx, library.ID)
-	if err != nil {
-		return err
-	}
-	var expected *int64
-	if exists {
-		value := state.LocalBaseGeneration
-		expected = &value
-	}
-	operation := OperationRow{
-		OperationID:        "publish-" + operationID,
-		LibraryID:          library.ID,
-		Kind:               model.RemoteOperationPublish,
-		State:              model.RemoteOperationPending,
-		ExpectedGeneration: expected,
-		PayloadJSON:        encoded,
-	}
-	if err := s.control.CreateOperation(ctx, operation); err != nil {
-		return err
-	}
-	return s.executePublishOperation(ctx, operation)
+	return s.publish(ctx, library, "publish-"+token, []string{songID}, false, nil, nil)
 }
-
 func (s *Service) DeleteRemoteSong(ctx context.Context, songID string) error {
-	// Deletion is a publication of the already-mutated working snapshot scoped
-	// to the deleted song group. The object itself is immutable and remains
-	// available to older generations until GC.
 	return s.UploadSong(ctx, songID)
 }
-
 func (s *Service) Diagnostics(ctx context.Context) (model.RemoteDiagnostics, error) {
+	if err := ctx.Err(); err != nil {
+		return model.RemoteDiagnostics{}, err
+	}
 	library, ok := s.activeRemoteLibrary()
 	if !ok {
-		return model.RemoteDiagnostics{HasActiveRemote: false, LocalState: ""}, nil
+		return model.RemoteDiagnostics{HasActiveRemote: false}, nil
 	}
-	if err := s.ensureRepositoryState(ctx, library); err != nil {
-		return model.RemoteDiagnostics{}, err
-	}
-	state, _, err := s.control.GetRepositoryState(ctx, library.ID)
+	workingRoot, database, err := workingRootForLibrary(library)
 	if err != nil {
 		return model.RemoteDiagnostics{}, err
 	}
-	operations, err := s.control.ListOperations(ctx, library.ID, 20)
+	state, err := loadRepositoryState(workingRoot)
 	if err != nil {
 		return model.RemoteDiagnostics{}, err
 	}
-	recent := make([]model.RemoteOperation, 0, len(operations))
-	var conflict *model.RemoteConflict
-	for _, operation := range operations {
-		recent = append(recent, operationToModel(operation))
-		if conflict == nil && operation.State == model.RemoteOperationConflicted {
-			payload, err := ParseOperationPayload(operation.PayloadJSON)
-			if err == nil && payload.PrePublishConflict != nil {
-				modelConflict := conflictRecordToModel(*payload.PrePublishConflict, operation.OperationID)
-				conflict = &modelConflict
-			}
-		}
-	}
-	_, database, err := workingRootForLibrary(library)
 	var digest *string
-	if err == nil {
-		if value, digestErr := databaseDigest(database); digestErr == nil {
-			digest = &value
-		}
+	if value, err := databaseDigest(database); err == nil {
+		digest = &value
 	}
-	return model.RemoteDiagnostics{
-		HasActiveRemote:     true,
-		RepositoryID:        state.RepositoryID,
-		WriterID:            state.WriterID,
-		CommittedGeneration: state.CommittedGeneration,
-		LocalBaseGeneration: state.LocalBaseGeneration,
-		LocalState:          string(state.LocalState),
-		LocalDBDigest:       digest,
-		ActiveOperationID:   state.ActiveOperationID,
-		LastSuccessAtMS:     state.LastSuccessAtMS,
-		LastErrorCode:       state.LastErrorCode,
-		RecentOperations:    recent,
-		Conflict:            conflict,
-	}, nil
+	var conflict *model.RemoteConflict
+	if state.Conflict != nil {
+		conflict = &model.RemoteConflict{OperationID: state.Conflict.OperationID, RemoteGeneration: state.Conflict.RemoteGeneration, Songs: append([]model.RemoteConflictSong(nil), state.Conflict.Songs...), WholeRepository: state.Conflict.WholeRepository}
+	}
+	return model.RemoteDiagnostics{HasActiveRemote: true, RepositoryID: stringPointerOrNil(state.RepositoryID), WriterID: stringPointerOrNil(state.WriterID), CommittedGeneration: state.CommittedGeneration, LocalBaseGeneration: state.LocalBaseGeneration, LocalState: string(state.LocalState), LocalDBDigest: digest, ActiveOperationID: stringPointerOrNil(state.ActiveOperationID), LastSuccessAtMS: intPointerOrNil(state.LastSuccessAtMS), LastErrorCode: stringPointerOrNil(state.LastErrorCode), RecentOperations: append([]model.RemoteOperation(nil), state.RecentOperations...), Conflict: conflict}, nil
 }
-
 func (s *Service) ResolveConflict(ctx context.Context, operationID string, resolution model.RemoteConflictResolution, songIDs []string) error {
-	operation, exists, err := s.control.GetOperation(ctx, operationID)
+	library, err := s.operationLibrary(libraryIDForOperation(s, operationID))
 	if err != nil {
 		return err
 	}
-	if !exists {
-		return fmt.Errorf("remote operation %q was not found", operationID)
-	}
-	if operation.State != model.RemoteOperationConflicted {
-		return errors.New("remote operation is not conflicted")
-	}
-	payload, err := ParseOperationPayload(operation.PayloadJSON)
+	workingRoot, database, err := workingRootForLibrary(library)
 	if err != nil {
 		return err
 	}
-	if payload.PrePublishConflict == nil {
-		return errors.New("conflicted operation has no pre-publish conflict record")
+	state, err := loadRepositoryState(workingRoot)
+	if err != nil {
+		return err
 	}
-	conflict := payload.PrePublishConflict
+	conflict := state.Conflict
+	if conflict == nil || conflict.OperationID != operationID {
+		return fmt.Errorf("remote operation %q is not conflicted", operationID)
+	}
+	s.syncMu.Lock()
+	defer s.syncMu.Unlock()
 	switch resolution {
 	case model.RemoteConflictKeepLocal:
-		approvedSongs := songIDs
-		if len(approvedSongs) == 0 {
+		approved := append([]string(nil), songIDs...)
+		if len(approved) == 0 {
 			for _, song := range conflict.Songs {
-				approvedSongs = append(approvedSongs, song.SongID)
+				approved = append(approved, song.SongID)
 			}
 		}
-		allowed := make(map[string]bool)
+		allowed := map[string]bool{}
 		for _, song := range conflict.Songs {
 			allowed[song.SongID] = true
 		}
-		for _, songID := range approvedSongs {
+		for _, songID := range approved {
 			if !conflict.WholeRepository && !allowed[songID] {
 				return fmt.Errorf("song %q is outside the recorded conflict approval", songID)
 			}
 		}
-		records := make([]ConflictSongRecord, 0, len(approvedSongs))
-		for _, songID := range approvedSongs {
-			record := ConflictSongRecord{SongID: songID}
-			for _, song := range conflict.Songs {
-				if song.SongID == songID {
-					record = song
-				}
-			}
-			records = append(records, record)
-		}
-		payload.KeepLocalApproval = &ConflictRecord{RemoteGeneration: conflict.RemoteGeneration, Songs: records, WholeRepository: conflict.WholeRepository && len(songIDs) == 0}
-		payload.PrePublishConflict = nil
-		updated, err := s.executor.transition(ctx, operation, model.RemoteOperationPending, payload, nil)
-		if err != nil {
+		approval := &ApprovedConflict{RemoteGeneration: conflict.RemoteGeneration, SongIDs: approved, WholeRepository: conflict.WholeRepository && len(songIDs) == 0}
+		expected := conflict.ExpectedGeneration
+		if err := s.publish(ctx, library, operationID, conflict.RequestSongIDs, conflict.RequestWhole, &expected, approval); err != nil {
 			return err
 		}
-		return s.executePublishOperation(ctx, updated)
+		return clearLibraryOutboxRows(database, []string{operationID})
 	case model.RemoteConflictUseRemote:
-		library, err := s.operationLibrary(operation.LibraryID)
-		if err != nil {
-			return err
-		}
 		provider, err := s.providerFor(ctx, library)
-		if err != nil {
-			return err
-		}
-		workingRoot, database, err := workingRootForLibrary(library)
 		if err != nil {
 			return err
 		}
@@ -1688,123 +1023,48 @@ func (s *Service) ResolveConflict(ctx context.Context, operationID string, resol
 		if err != nil {
 			return err
 		}
-		if err := s.recordPullSuccess(ctx, library, result); err != nil {
+		if err := clearLibraryOutboxRows(database, []string{operationID}); err != nil {
 			return err
 		}
-		payload.PrePublishConflict = nil
-		payload.KeepLocalApproval = nil
-		if _, err := s.executor.transition(ctx, operation, model.RemoteOperationCancelled, payload, nil); err != nil {
+		state.Conflict = nil
+		if err := saveRepositoryState(workingRoot, state); err != nil {
 			return err
 		}
-		return nil
+		return s.recordPullSuccess(library, result)
 	default:
 		return fmt.Errorf("unknown remote conflict resolution %q", resolution)
 	}
 }
-
-func webdavConfigPassword(config model.RemoteConnectionConfig) string {
-	if config.WebDAVPassword != "" {
-		return config.WebDAVPassword
-	}
-	return config.AppKey
-}
-
-func (s *Service) migrateWebDAVSecrets() {
-	cfg := s.config.Config()
-	needsUpdate := false
-	for _, library := range cfg.Libraries {
-		connection := library.ConnectionConfig
-		if connection == nil || library.Provider == nil || *library.Provider != model.RemoteProviderWebDAV {
+func libraryIDForOperation(s *Service, operationID string) string {
+	for _, library := range s.config.Config().Libraries {
+		if library.Kind != model.LibraryKindRemote || library.CachedDBPath == nil {
 			continue
 		}
-		password := webdavConfigPassword(*connection)
-		if password != "" {
-			credentialKey := connection.CredentialKey
-			if credentialKey == "" {
-				credentialKey = library.ID
-			}
-			// Best-effort migration: even if the platform store is unavailable the
-			// config scrub below still prevents plaintext persistence.
-			_ = saveWebDAVSecret(s.creds, credentialKey, connection.OAuthClientID, password)
-		}
-		if password != "" || connection.CredentialKey == "" {
-			needsUpdate = true
+		if state, err := loadRepositoryState(filepath.Dir(*library.CachedDBPath)); err == nil && state.Conflict != nil && state.Conflict.OperationID == operationID {
+			return library.ID
 		}
 	}
-	if !needsUpdate {
-		return
-	}
-	_ = s.config.Update(func(cfg *config.AppConfig) {
-		for i := range cfg.Libraries {
-			library := &cfg.Libraries[i]
-			connection := library.ConnectionConfig
-			if connection == nil || library.Provider == nil || *library.Provider != model.RemoteProviderWebDAV {
-				continue
-			}
-			copy := *connection
-			if copy.CredentialKey == "" {
-				copy.CredentialKey = library.ID
-			}
-			copy.AppKey = ""
-			copy.WebDAVPassword = ""
-			library.ConnectionConfig = &copy
-		}
-	})
+	return ""
 }
-
-func (s *Service) IsPinned(ctx context.Context, songHash string) bool {
-	library, ok := s.activeRemoteLibrary()
-	if !ok || songHash == "" {
-		return false
-	}
-	_, database, err := workingRootForLibrary(library)
-	if err != nil {
-		return false
-	}
-	required, err := referencedAssetPaths(database, []string{songHash})
-	if err != nil || len(required) == 0 {
-		return false
-	}
-	songs, paths, err := s.control.ListCachePins(ctx, library.ID)
-	if err != nil {
-		return false
-	}
-	pinned := make(map[string]bool)
-	for i, song := range songs {
-		if song == songHash && i < len(paths) {
-			pinned[paths[i]] = true
-		}
-	}
-	for _, path := range required {
-		if !pinned[path] {
-			return false
-		}
-	}
-	return true
-}
-
+func (s *Service) RecoverOperations(ctx context.Context) error { return s.Sync(ctx) }
 func (s *Service) CacheStats(ctx context.Context) (model.RemoteCacheStats, error) {
 	return s.cache.Stats(ctx)
 }
-
 func (s *Service) SetCacheLimit(ctx context.Context, bytes uint64) error {
-	select {
-	case <-ctx.Done():
-		return ctx.Err()
-	default:
+	if err := ctx.Err(); err != nil {
+		return err
 	}
 	s.cache.SetLimit(bytes)
-	return s.config.Update(func(cfg *config.AppConfig) {
-		cfg.RemoteCacheBytesLimit = &bytes
-	})
+	return s.config.Update(func(cfg *config.AppConfig) { cfg.RemoteCacheBytesLimit = &bytes })
 }
-
-func (s *Service) ClearCache(ctx context.Context) error {
-	return s.cache.Clear(ctx)
+func (s *Service) ClearCache(ctx context.Context) error { return s.cache.Clear(ctx) }
+func (s *Service) remoteAssetPaths(library model.RegisteredLibrary, songID string) ([]string, error) {
+	_, database, err := workingRootForLibrary(library)
+	if err != nil {
+		return nil, err
+	}
+	return referencedAssetPaths(database, []string{songID})
 }
-
-// PinSong marks every asset referenced by a song as protected offline media
-// and downloads missing bytes through the cache.
 func (s *Service) PinSong(ctx context.Context, songID string) error {
 	library, ok := s.activeRemoteLibrary()
 	if !ok {
@@ -1814,50 +1074,34 @@ func (s *Service) PinSong(ctx context.Context, songID string) error {
 	if err != nil {
 		return err
 	}
-	_, database, err := workingRootForLibrary(library)
-	if err != nil {
-		return err
-	}
-	paths, err := referencedAssetPaths(database, []string{songID})
+	paths, err := s.remoteAssetPaths(library, songID)
 	if err != nil {
 		return err
 	}
 	if len(paths) == 0 {
 		return fmt.Errorf("song %q has no remote assets", songID)
 	}
-	pinnedSongs, pinnedPaths, _ := s.control.ListCachePins(ctx, library.ID)
-	preexisting := make(map[string]bool)
-	for i, song := range pinnedSongs {
-		if song == songID && i < len(pinnedPaths) {
-			preexisting[pinnedPaths[i]] = true
-		}
-	}
-	completed := make([]string, 0, len(paths))
-	unpinPartial := func() {
+	completed := []string{}
+	rollback := func() {
 		for _, path := range completed {
-			_ = s.cache.Unpin(context.Background(), library.ID, songID, path)
+			_ = s.cache.Unpin(context.Background(), library.ID, path)
 		}
 	}
 	for _, path := range paths {
-		if err := s.cache.Pin(ctx, library.ID, songID, path); err != nil {
-			unpinPartial()
+		if err := s.cache.Pin(ctx, library.ID, path); err != nil {
+			rollback()
 			return err
 		}
-		if !preexisting[path] {
-			completed = append(completed, path)
-		}
+		completed = append(completed, path)
 		meta, err := statRemoteObject(ctx, provider, path)
 		if err != nil {
-			unpinPartial()
+			rollback()
 			return err
 		}
 		for offset := uint64(0); offset < meta.Size; {
-			length := uint64(SnapshotDownloadChunk)
-			if meta.Size-offset < length {
-				length = meta.Size - offset
-			}
+			length := min(uint64(SnapshotDownloadChunk), meta.Size-offset)
 			if _, err := s.cache.Read(ctx, provider, library.ID, path, meta.Revision, meta.Size, offset, length); err != nil {
-				unpinPartial()
+				rollback()
 				return err
 			}
 			offset += length
@@ -1865,29 +1109,41 @@ func (s *Service) PinSong(ctx context.Context, songID string) error {
 	}
 	return nil
 }
-
 func (s *Service) UnpinSong(ctx context.Context, songID string) error {
 	library, ok := s.activeRemoteLibrary()
 	if !ok {
 		return errors.New("the active library is not a remote repository")
 	}
-	_, database, err := workingRootForLibrary(library)
-	if err != nil {
-		return err
-	}
-	paths, err := referencedAssetPaths(database, []string{songID})
+	paths, err := s.remoteAssetPaths(library, songID)
 	if err != nil {
 		return err
 	}
 	for _, path := range paths {
-		if err := s.cache.Unpin(ctx, library.ID, songID, path); err != nil {
+		if err := s.cache.Unpin(ctx, library.ID, path); err != nil {
 			return err
 		}
 	}
 	return nil
 }
-
-// OpenRangeReaderPath returns a seekable range reader for a repository object.
+func (s *Service) IsPinned(ctx context.Context, songHash string) bool {
+	if ctx.Err() != nil || songHash == "" {
+		return false
+	}
+	library, ok := s.activeRemoteLibrary()
+	if !ok {
+		return false
+	}
+	paths, err := s.remoteAssetPaths(library, songHash)
+	if err != nil || len(paths) == 0 {
+		return false
+	}
+	for _, path := range paths {
+		if !s.cache.IsPinned(library.ID, path) {
+			return false
+		}
+	}
+	return true
+}
 func (s *Service) OpenRangeReaderPath(ctx context.Context, libraryID, relativePath string) (*RangeReader, error) {
 	library, err := s.operationLibrary(libraryID)
 	if err != nil {
@@ -1903,19 +1159,12 @@ func (s *Service) OpenRangeReaderPath(ctx context.Context, libraryID, relativePa
 	}
 	return NewRangeReader(ctx, s.cache, provider, libraryID, relativePath, meta.Revision, meta.Size), nil
 }
-
-// OpenRangeReader returns a seekable reader for the primary media asset of a
-// song in the active remote repository.
 func (s *Service) OpenRangeReader(ctx context.Context, songHash string) (io.ReadSeekCloser, int64, error) {
 	library, ok := s.activeRemoteLibrary()
 	if !ok {
 		return nil, 0, errors.New("the active library is not a remote repository")
 	}
-	_, database, err := workingRootForLibrary(library)
-	if err != nil {
-		return nil, 0, err
-	}
-	paths, err := referencedAssetPaths(database, []string{songHash})
+	paths, err := s.remoteAssetPaths(library, songHash)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -1934,49 +1183,4 @@ func (s *Service) OpenRangeReader(ctx context.Context, songHash string) (io.Read
 		return nil, 0, err
 	}
 	return reader, int64(reader.Size()), nil
-}
-
-// RecoverOperations performs startup reconciliation and then replays pending
-// durable operations. NewService deliberately does not perform network replay;
-// applications call this at the point startup recovery is allowed to use the
-// network.
-func (s *Service) RecoverOperations(ctx context.Context) error {
-	hooks := RecoveryHooks{
-		ProviderForOperation: func(ctx context.Context, operation OperationRow) (StorageProvider, error) {
-			library, err := s.operationLibrary(operation.LibraryID)
-			if err != nil {
-				return nil, err
-			}
-			return s.providerFor(ctx, library)
-		},
-		CompletePublication: func(ctx context.Context, operation OperationRow, snapshot CommittedSnapshot) error {
-			payload, err := ParseOperationPayload(operation.PayloadJSON)
-			if err != nil {
-				return err
-			}
-			library, err := s.operationLibrary(operation.LibraryID)
-			if err != nil {
-				return err
-			}
-			workingRoot, _, err := workingRootForLibrary(library)
-			if err != nil {
-				return err
-			}
-			basePath := filepath.Join(workingRoot, ".openkara", "base", fmt.Sprintf("%d.sqlite", snapshot.Generation))
-			if _, err := os.Stat(basePath); errors.Is(err, os.ErrNotExist) {
-				provider, providerErr := s.providerFor(ctx, library)
-				if providerErr != nil {
-					return providerErr
-				}
-				if err := downloadObjectAtomic(ctx, provider, snapshot.DatabasePath, basePath, snapshot.DatabaseSizeBytes, snapshot.DatabaseSHA256); err != nil {
-					return err
-				}
-			}
-			return s.completePublication(ctx, operation, payload, snapshot)
-		},
-	}
-	if err := ReconcileStartupOperations(ctx, s.control, hooks); err != nil {
-		return err
-	}
-	return ResumePendingOperations(ctx, s.control, s.executeOperation)
 }
