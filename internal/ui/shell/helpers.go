@@ -30,13 +30,6 @@ func tr(store *appstate.Store, key string, vars ...map[string]any) string {
 	return key
 }
 
-func trOr(store *appstate.Store, key, fallback string, vars ...map[string]any) string {
-	if value := tr(store, key, vars...); value != key {
-		return value
-	}
-	return fallback
-}
-
 // txt renders text with a size and color plus extra attributes.
 func txt[V ui.StringValue](v V, size float32, color style.Color, attrs ...style.Attr) ui.Element {
 	return ui.Text(v).Style(append([]style.Attr{style.FontSize(size), style.TextColor(color)}, attrs...)...)
