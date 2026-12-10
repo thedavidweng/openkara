@@ -64,6 +64,12 @@ type LibraryStatus struct {
 	Error          *model.CommandError
 }
 
+type remoteStatusSnapshot struct {
+	state     remote.State
+	lastError string
+	stats     model.RemoteCacheStats
+}
+
 type StreamingImportState struct {
 	SourceID, JobID  string
 	Active           bool
@@ -254,11 +260,10 @@ type AppStore struct {
 	ActiveSignInChallenge                *ui.Signal[*model.SignInChallenge]
 	ActiveYoutubeURL, PendingRegistryURL *ui.Signal[string]
 
-	RemoteLibraries   *ui.Signal[[]model.RegisteredLibrary]
-	RemoteSyncStatus  *ui.Signal[map[string]model.RemoteSyncStatus]
-	RemoteConflicts   *ui.Signal[[]model.RemoteConflict]
-	RemoteCacheStats  *ui.Signal[model.RemoteCacheStats]
-	RemoteDiagnostics *ui.Signal[model.RemoteDiagnostics]
+	RemoteLibraries  *ui.Signal[[]model.RegisteredLibrary]
+	RemoteCacheStats *ui.Signal[model.RemoteCacheStats]
+	RemoteState      *ui.Signal[remote.State]
+	RemoteError      *ui.Signal[string]
 
 	ActiveDialog *ui.Signal[ActiveDialogState]
 	Banner       *ui.Signal[*BannerState]
@@ -369,9 +374,8 @@ func NewAppStore(services *app.Services, post MainThreadPoster, systemDark ...fu
 		StreamingImport: dataSignal[*StreamingImportState](nil), ActiveSignInChallenge: dataSignal[*model.SignInChallenge](nil),
 		ActiveYoutubeURL: ui.NewSignal(""), PendingRegistryURL: ui.NewSignal(""),
 
-		RemoteLibraries: dataSignal[[]model.RegisteredLibrary](nil), RemoteSyncStatus: dataSignal(map[string]model.RemoteSyncStatus{}),
-		RemoteConflicts: dataSignal[[]model.RemoteConflict](nil), RemoteCacheStats: ui.NewSignal(model.RemoteCacheStats{}),
-		RemoteDiagnostics: dataSignal(model.RemoteDiagnostics{}),
+		RemoteLibraries: dataSignal[[]model.RegisteredLibrary](nil), RemoteCacheStats: ui.NewSignal(model.RemoteCacheStats{}),
+		RemoteState: ui.NewSignal(remote.State("")), RemoteError: ui.NewSignal(""),
 
 		ActiveDialog: dataSignal(ActiveDialogState{}), Banner: dataSignal[*BannerState](nil), Toasts: dataSignal[[]ToastNotification](nil),
 	}
@@ -696,25 +700,35 @@ func (s *AppStore) BeginStreamingSignIn(sourceID string) {
 }
 
 func (s *AppStore) RefreshRemote() {
-	fetchServicePair(s, s.services().Remote, "Refresh remote sync", (*remote.Service).Diagnostics, extra0[*remote.Service, model.RemoteDiagnostics]((*remote.Service).CacheStats),
-		func(diagnostics model.RemoteDiagnostics, stats model.RemoteCacheStats, statsErr error) {
-			s.applyRemoteDiagnostics(diagnostics)
-			if statsErr == nil {
-				s.RemoteCacheStats.Set(stats)
+	fetchService(s, s.services().Remote, "Refresh remote sync", func(service *remote.Service, ctx context.Context) (remoteStatusSnapshot, error) {
+		stats, err := service.CacheStats(ctx)
+		if err != nil {
+			return remoteStatusSnapshot{}, err
+		}
+		out := remoteStatusSnapshot{stats: stats}
+		if cfg := s.services().Config; cfg != nil {
+			cfgValue := cfg.Config()
+			if active := cfgValue.ActiveLibrary(); active != nil && (active.Kind == model.LibraryKindRemote || active.Kind == model.LibraryKindSyncedFolder) {
+				out.state, out.lastError = service.Status(active.ID)
 			}
-		})
+		}
+		return out, nil
+	}, func(status remoteStatusSnapshot) {
+		s.RemoteState.Set(status.state)
+		s.RemoteError.Set(status.lastError)
+		s.RemoteCacheStats.Set(status.stats)
+	})
 }
 
 func (s *AppStore) ResolveRemoteConflict(keepLocal bool) {
-	if s.services().Remote == nil {
+	remoteService := s.services().Remote
+	cfg := s.services().Config
+	if remoteService == nil || cfg == nil || cfg.Config().ActiveLibraryID == nil {
 		return
 	}
-	resolution := model.RemoteConflictUseRemote
-	if keepLocal {
-		resolution = model.RemoteConflictKeepLocal
-	}
+	libraryID := *cfg.Config().ActiveLibraryID
 	s.Run("Resolve remote conflict", func(ctx context.Context) error {
-		if err := s.services().Remote.ResolveConflict(ctx, "", resolution, nil); err != nil {
+		if err := remoteService.Resolve(ctx, libraryID, keepLocal); err != nil {
 			return err
 		}
 		s.RefreshRemote()
@@ -1084,24 +1098,6 @@ func (s *AppStore) setCurrentSong(songID string) {
 	}
 }
 
-func (s *AppStore) applyRemoteDiagnostics(diagnostics model.RemoteDiagnostics) {
-	s.RemoteDiagnostics.Set(diagnostics)
-	if diagnostics.Conflict != nil {
-		s.upsertRemoteConflict(*diagnostics.Conflict)
-	}
-}
-
-func (s *AppStore) upsertRemoteConflict(conflict model.RemoteConflict) {
-	items := slices.Clone(s.RemoteConflicts.Peek())
-	index := slices.IndexFunc(items, func(item model.RemoteConflict) bool { return item.OperationID == conflict.OperationID })
-	if index >= 0 {
-		items[index] = conflict
-	} else {
-		items = append(items, conflict)
-	}
-	s.RemoteConflicts.Set(items)
-}
-
 func sameOptionalValue[T comparable](a, b *T) bool {
 	return (a == nil) == (b == nil) && (a == nil || *a == *b)
 }
@@ -1241,14 +1237,13 @@ func (s *AppStore) SubscribeEvents(_ context.Context, separationComplete ...func
 	}
 	if remoteService := services.Remote; remoteService != nil {
 		remoteService.SetHooks(remote.Hooks{
-			UploadProgress: func(status model.RemoteSyncStatus) {
-				s.dispatch(func() { setMapValue(s.RemoteSyncStatus, status.SongID, status) })
-			},
-			UploadComplete: func(status model.RemoteSyncStatus) {
-				s.dispatch(func() { setMapValue(s.RemoteSyncStatus, status.SongID, status) })
-			},
-			Diagnostics: func(diagnostics model.RemoteDiagnostics) {
-				s.dispatch(func() { s.applyRemoteDiagnostics(diagnostics) })
+			Status: func(libraryID string, state remote.State, lastError string) {
+				s.dispatch(func() {
+					if cfg := s.services().Config; cfg != nil && cfg.Config().ActiveLibraryID != nil && *cfg.Config().ActiveLibraryID == libraryID {
+						s.RemoteState.Set(state)
+						s.RemoteError.Set(lastError)
+					}
+				})
 			},
 		})
 	}

@@ -41,18 +41,6 @@ type RegisteredLibrary struct {
 	RemoteRevision    *string                 `json:"remote_revision,omitempty"`
 }
 
-type RemoteLibraryConfig struct {
-	ID                string                  `json:"id"`
-	DisplayName       string                  `json:"display_name"`
-	Provider          RemoteProvider          `json:"provider"`
-	AccountID         string                  `json:"account_id"`
-	RemoteRootLocator string                  `json:"remote_root_locator"`
-	RemotePathDisplay string                  `json:"remote_path_display"`
-	ConnectionConfig  *RemoteConnectionConfig `json:"connection_config"`
-	CachedDBPath      *string                 `json:"cached_db_path"`
-	RemoteRevision    *string                 `json:"remote_revision"`
-}
-
 type RemoteAuthState string
 
 const (
@@ -85,117 +73,11 @@ type RemoteLibraryCandidate struct {
 	AccountID         *string        `json:"account_id"`
 }
 
-type UploadState string
-
-const (
-	UploadIdle      UploadState = "idle"
-	UploadRunning   UploadState = "running"
-	UploadCompleted UploadState = "completed"
-	UploadFailed    UploadState = "failed"
-)
-
-type RemoteSyncStatus struct {
-	SongID          string        `json:"song_id"`
-	State           UploadState   `json:"state"`
-	Percent         uint8         `json:"percent"`
-	RemoteLibraryID *string       `json:"remote_library_id,omitempty"`
-	Detail          *string       `json:"detail,omitempty"`
-	Error           *CommandError `json:"error"`
-}
-
-type RemoteConflictSong struct {
-	SongID string  `json:"song_id"`
-	Title  *string `json:"title"`
-	Artist *string `json:"artist"`
-}
-
-type RemoteConflict struct {
-	OperationID      string               `json:"operation_id"`
-	RemoteGeneration int64                `json:"remote_generation"`
-	Songs            []RemoteConflictSong `json:"songs"`
-	WholeRepository  bool                 `json:"whole_repository"`
-}
-
-type RemoteConflictResolution string
-
-const (
-	RemoteConflictKeepLocal RemoteConflictResolution = "keep_local"
-	RemoteConflictUseRemote RemoteConflictResolution = "use_remote"
-)
-
-type RemoteOperationKind string
-
-const (
-	RemoteOperationPublish       RemoteOperationKind = "publish"
-	RemoteOperationPull          RemoteOperationKind = "pull"
-	RemoteOperationDownloadAsset RemoteOperationKind = "download_asset"
-	RemoteOperationDeleteAsset   RemoteOperationKind = "delete_asset"
-	RemoteOperationGC            RemoteOperationKind = "gc"
-)
-
-type RemoteOperationState string
-
-const (
-	RemoteOperationPrepared   RemoteOperationState = "prepared"
-	RemoteOperationPending    RemoteOperationState = "pending"
-	RemoteOperationRunning    RemoteOperationState = "running"
-	RemoteOperationRetryWait  RemoteOperationState = "retry_wait"
-	RemoteOperationCommitting RemoteOperationState = "committing"
-	RemoteOperationVerifying  RemoteOperationState = "verifying"
-	RemoteOperationCompleted  RemoteOperationState = "completed"
-	RemoteOperationFailed     RemoteOperationState = "failed"
-	RemoteOperationConflicted RemoteOperationState = "conflicted"
-	RemoteOperationCancelled  RemoteOperationState = "cancelled"
-)
-
-type RemoteOperation struct {
-	OperationID        string               `json:"operation_id"`
-	LibraryID          string               `json:"library_id,omitempty"`
-	Kind               RemoteOperationKind  `json:"operation_kind"`
-	State              RemoteOperationState `json:"state"`
-	ExpectedGeneration *int64               `json:"expected_generation"`
-	TargetGeneration   *int64               `json:"target_generation"`
-	AttemptCount       int64                `json:"attempt_count"`
-	ErrorCode          *string              `json:"error_code"`
-	ErrorDetail        *string              `json:"error_detail"`
-	CreatedAtMS        int64                `json:"created_at_ms"`
-	UpdatedAtMS        int64                `json:"updated_at_ms"`
-	Percent            uint8                `json:"percent,omitempty"`
-	Detail             *string              `json:"detail,omitempty"`
-}
-
 type RemoteCacheStats struct {
 	UsedBytes   uint64 `json:"used_bytes"`
 	LimitBytes  uint64 `json:"limit_bytes"`
 	EntryCount  int    `json:"entry_count"`
 	PinnedCount int    `json:"pinned_count"`
-}
-
-type RemoteDiagnostics struct {
-	HasActiveRemote     bool              `json:"has_active_remote"`
-	RepositoryID        *string           `json:"repository_id"`
-	WriterID            *string           `json:"writer_id"`
-	CommittedGeneration int64             `json:"committed_generation"`
-	LocalBaseGeneration int64             `json:"local_base_generation"`
-	LocalState          string            `json:"local_state"`
-	LocalDBDigest       *string           `json:"local_db_digest"`
-	ActiveOperationID   *string           `json:"active_operation_id"`
-	LastSuccessAtMS     *int64            `json:"last_success_at_ms"`
-	LastErrorCode       *string           `json:"last_error_code"`
-	RecentOperations    []RemoteOperation `json:"recent_operations"`
-	Conflict            *RemoteConflict   `json:"conflict"`
-}
-
-type RemoteManifest struct {
-	SchemaVersion     uint32 `json:"schema_version"`
-	RepositoryID      string `json:"repository_id"`
-	Generation        int64  `json:"generation"`
-	DatabasePath      string `json:"database_path"`
-	DatabaseSizeBytes uint64 `json:"database_size_bytes"`
-	DatabaseSHA256    string `json:"database_sha256"`
-	CommittedAtMS     int64  `json:"committed_at_ms"`
-	WriterID          string `json:"writer_id"`
-	OperationID       string `json:"operation_id"`
 }
 
 type LibraryRegistrySnapshot struct {

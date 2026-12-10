@@ -595,8 +595,6 @@ func songMetaRow(store *uistate.AppStore, theme uikit.Theme, song model.Song) {
 			percent := -1
 			if hasStatus && status.State == model.SeparationRunning {
 				percent = int(status.Percent)
-			} else if upload, ok := store.RemoteSyncStatus.Get()[song.Hash]; ok && upload.State == model.UploadRunning {
-				percent = int(upload.Percent)
 			}
 			if percent >= 0 {
 				ui.Row().Style(s.Align(s.Center), s.Gap(3.25), s.NoShrink(true)).Children(func() {

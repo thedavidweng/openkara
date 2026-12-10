@@ -11,6 +11,7 @@ import (
 	"github.com/thedavidweng/openkara/internal/cache"
 	"github.com/thedavidweng/openkara/internal/config"
 	"github.com/thedavidweng/openkara/internal/credentials"
+	librarypkg "github.com/thedavidweng/openkara/internal/library"
 	"github.com/thedavidweng/openkara/internal/model"
 	_ "modernc.org/sqlite"
 )
@@ -43,7 +44,12 @@ func testService(t *testing.T, appData string) *Service {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = svc.Close() })
+	librarySvc, err := librarypkg.NewService(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc.SetLibraryHooks(LibraryHooks{CloseActive: librarySvc.CloseActive, OpenActive: librarySvc.OpenActive, SongMediaPath: librarySvc.SongMediaPath})
+	t.Cleanup(func() { _ = svc.Close(); _ = librarySvc.Close() })
 	return svc
 }
 func addSong(t *testing.T, dbRoot, mediaRoot, hash, title string) {
@@ -104,10 +110,13 @@ func publish(t *testing.T, svc *Service, lib model.RegisteredLibrary, overwrite 
 func registerCloud(t *testing.T, svc *Service, folder string) model.RegisteredLibrary {
 	t.Helper()
 	id := config.LibraryIDForPath("cloud:" + folder)
-	dbPath := filepath.Join(svc.liveRoot(id), cache.LibraryDatabaseFilename)
-	if err := os.MkdirAll(filepath.Dir(dbPath), 0o755); err != nil {
-		t.Fatal(err)
+	root := svc.liveRoot(id)
+	if _, err := librarypkg.OpenRoot(root); err != nil {
+		if _, err := librarypkg.CreateRoot(root); err != nil {
+			t.Fatal(err)
+		}
 	}
+	dbPath := filepath.Join(root, cache.LibraryDatabaseFilename)
 	provider := model.RemoteProviderDropbox
 	lib := model.RegisteredLibrary{Kind: model.LibraryKindRemote, ID: id, DisplayName: "Cloud", Provider: &provider, CachedDBPath: &dbPath}
 	if err := svc.cfg.Update(func(c *config.AppConfig) {
@@ -243,7 +252,7 @@ func TestSnapshotConflictChoices(t *testing.T) {
 	}
 
 	// Fresh choice-use-other simulation: discard local unpublished rows by adopting remote.
-	if err := b.ResolveConflict(context.Background(), libB.ID, model.RemoteConflictUseRemote, nil); err != nil {
+	if err := b.Resolve(context.Background(), libB.ID, false); err != nil {
 		t.Fatal(err)
 	}
 	if got := songCount(t, filepath.Join(b.liveRoot(libB.ID), "openkara.db")); got != 1 {
@@ -254,8 +263,9 @@ func TestSnapshotConflictChoices(t *testing.T) {
 func TestSnapshotMediaBeforeDatabase(t *testing.T) {
 	folder := t.TempDir()
 	a := testService(t, t.TempDir())
-	lib := register(t, a, folder)
-	addSong(t, a.liveRoot(lib.ID), folder, "guarded", "Guarded")
+	a.factory = func(context.Context, model.RegisteredLibrary) (Store, error) { return NewFileStore(folder), nil }
+	lib := registerCloud(t, a, folder)
+	addSong(t, a.liveRoot(lib.ID), a.liveRoot(lib.ID), "guarded", "Guarded")
 	rt, err := a.runtimeFor(context.Background(), lib)
 	if err != nil {
 		t.Fatal(err)
@@ -266,8 +276,8 @@ func TestSnapshotMediaBeforeDatabase(t *testing.T) {
 	if err := a.publishRuntime(context.Background(), rt, false); err == nil {
 		t.Fatal("expected media failure")
 	}
-	if got := songCount(t, filepath.Join(folder, "openkara.db")); got != 0 {
-		t.Fatalf("snapshot was replaced despite media failure; songs = %d", got)
+	if _, err := os.Stat(filepath.Join(folder, "openkara.db")); !os.IsNotExist(err) {
+		t.Fatalf("snapshot exists despite media failure: %v", err)
 	}
 }
 
