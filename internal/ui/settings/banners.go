@@ -2,6 +2,7 @@ package settings
 
 import (
 	"context"
+	"runtime"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
@@ -20,9 +21,18 @@ func BannerHost(store *uistate.AppStore) ui.Element {
 			store.ModelBootstrap.Get()
 			store.RuntimeStatus.Get()
 			store.StreamingSources.Get()
+			store.RemoteDiagnostics.Get()
 			ui.Untrack(func() any {
 				show := func(options uikit.BannerOptions) {
 					uikit.Banner(theme, options)
+				}
+				if store.RemoteDiagnostics.Peek().Conflict != nil {
+					keepKey, useKey := "settings.remoteDiagnostics.conflictKeepLocal", "settings.remoteDiagnostics.conflictUseRemote"
+					if runtime.GOOS != "darwin" {
+						keepKey, useKey = "settings.remoteStatus.conflictKeepComputer", "settings.remoteStatus.conflictUseOther"
+					}
+					show(uikit.BannerOptions{Kind: uikit.BannerWarning, Title: tr(store, "settings.remoteStatus.choiceNeeded"), Message: tr(store, "settings.remoteDiagnostics.conflictBody"), ActionLabel: tr(store, keepKey), OnAction: func() { store.ResolveRemoteConflict(true) }, SecondaryActionLabel: tr(store, useKey), OnSecondaryAction: func() { store.ResolveRemoteConflict(false) }})
+					return nil
 				}
 				if banner := store.Banner.Peek(); banner != nil {
 					kind := uikit.BannerInfo

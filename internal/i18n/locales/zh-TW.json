@@ -538,7 +538,10 @@
       "remoteDeletionSkipped": "本機連線記錄已移除，但因目前的連線或憑證無法存取遠端，{{provider}} 中的遠端儲存庫仍保留。如有需要，請重新連線後從 {{provider}} 刪除它。",
       "icloudDrive": "iCloud Drive",
       "icloudDescription": "Library, installed sources and their data sync across your Macs. Sign-ins stay on each Mac.",
-      "syncedByOtherApp": "This folder is synced by another app"
+      "syncedByOtherApp": "This folder is synced by another app",
+      "icloudChoiceMessage": "No iCloud Drive library exists yet. Create an empty library, or move the active local library into iCloud Drive. The old folder is left untouched.",
+      "icloudCreate": "Create library",
+      "icloudMoveActive": "Move active library"
     },
     "stemMode": {
       "label": "音軌分離模式",
@@ -838,6 +841,17 @@
       "separation": "分離",
       "playback": "播放",
       "general": "一般"
+    },
+    "remoteStatus": {
+      "label": "Sync Status",
+      "description": "Snapshot publishing state for the active synced library.",
+      "refresh": "Refresh",
+      "upToDate": "Up to date",
+      "publishing": "Publishing…",
+      "offline": "Offline – changes saved on this device",
+      "choiceNeeded": "Choice needed",
+      "conflictKeepComputer": "Keep this computer's changes",
+      "conflictUseOther": "Use the other device's library"
     }
   },
   "bootstrap": {

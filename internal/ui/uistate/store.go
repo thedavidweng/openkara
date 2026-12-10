@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"path/filepath"
 	"reflect"
 	"slices"
 	"sort"
@@ -85,6 +86,7 @@ const (
 	DialogLibraryDecision   DialogKind = "library_decision"
 	DialogCdgImportChoice   DialogKind = "cdg_import_choice"
 	DialogRemoteWizard      DialogKind = "remote_wizard"
+	DialogICloudChoice      DialogKind = "icloud_choice"
 	DialogIntegrityReport   DialogKind = "integrity_report"
 	DialogSourceAction      DialogKind = "source_action"
 	DialogSourceMarket      DialogKind = "source_market"
@@ -117,6 +119,8 @@ type PlayableMatchDialog struct {
 }
 type LibraryDecisionDialog struct{ Conflict model.ImportConflictPrompt }
 type CdgImportChoiceDialog struct{ AudioPaths, CdgPaths []string }
+
+type ICloudChoiceDialog struct{}
 
 type RemoteWizardDialog struct {
 	Provider                                  model.RemoteProvider
@@ -164,6 +168,7 @@ type ActiveDialogState struct {
 	LibraryDecision *LibraryDecisionDialog
 	CdgImportChoice *CdgImportChoiceDialog
 	RemoteWizard    *RemoteWizardDialog
+	ICloudChoice    *ICloudChoiceDialog
 	IntegrityReport *IntegrityReportDialog
 	SourceAction    *SourceActionDialog
 	SourceMarket    *SourceMarketDialog
@@ -698,6 +703,55 @@ func (s *AppStore) RefreshRemote() {
 				s.RemoteCacheStats.Set(stats)
 			}
 		})
+}
+
+func (s *AppStore) ResolveRemoteConflict(keepLocal bool) {
+	if s.services().Remote == nil {
+		return
+	}
+	resolution := model.RemoteConflictUseRemote
+	if keepLocal {
+		resolution = model.RemoteConflictKeepLocal
+	}
+	s.Run("Resolve remote conflict", func(ctx context.Context) error {
+		if err := s.services().Remote.ResolveConflict(ctx, "", resolution, nil); err != nil {
+			return err
+		}
+		s.RefreshRemote()
+		return nil
+	})
+}
+
+func (s *AppStore) SetICloudDriveEnabled(enabled bool, moveActive bool) {
+	if s.services().Remote == nil || s.services().SourceHost == nil || s.services().Config == nil {
+		return
+	}
+	s.Run("Update iCloud Drive", func(ctx context.Context) error {
+		cfgDir := s.services().Config.Dir()
+		if enabled {
+			if _, err := s.services().Remote.EnableICloudDrive(ctx, moveActive); err != nil {
+				return err
+			}
+			target := remote.ICloudDriveSourcesRoot()
+			if target == "" {
+				return errors.New("iCloud Drive is not available")
+			}
+			if err := s.services().SourceHost.MoveDataRoot(target, true); err != nil {
+				return err
+			}
+		} else {
+			target := filepath.Join(cfgDir, config.StreamingSourcesDirName)
+			if err := s.services().SourceHost.MoveDataRoot(target, false); err != nil {
+				return err
+			}
+		}
+		if err := s.services().Config.Update(func(c *config.AppConfig) { c.StreamingSourcesICloud = enabled }); err != nil {
+			return err
+		}
+		s.RefreshLibrary()
+		s.RefreshStreaming()
+		return nil
+	})
 }
 
 func (s *AppStore) RefreshMonitors() {

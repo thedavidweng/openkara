@@ -538,7 +538,10 @@
       "remoteDeletionSkipped": "ローカル接続は削除されましたが、現在の接続または認証情報ではアクセスできなかったため、リモートリポジトリは {{provider}} に残っています。必要に応じて再接続し、{{provider}} から削除してください。",
       "icloudDrive": "iCloud Drive",
       "icloudDescription": "Library, installed sources and their data sync across your Macs. Sign-ins stay on each Mac.",
-      "syncedByOtherApp": "This folder is synced by another app"
+      "syncedByOtherApp": "This folder is synced by another app",
+      "icloudChoiceMessage": "No iCloud Drive library exists yet. Create an empty library, or move the active local library into iCloud Drive. The old folder is left untouched.",
+      "icloudCreate": "Create library",
+      "icloudMoveActive": "Move active library"
     },
     "stemMode": {
       "label": "ステム分離モード",
@@ -838,6 +841,17 @@
       "separation": "分離",
       "playback": "再生",
       "general": "一般"
+    },
+    "remoteStatus": {
+      "label": "Sync Status",
+      "description": "Snapshot publishing state for the active synced library.",
+      "refresh": "Refresh",
+      "upToDate": "Up to date",
+      "publishing": "Publishing…",
+      "offline": "Offline – changes saved on this device",
+      "choiceNeeded": "Choice needed",
+      "conflictKeepComputer": "Keep this computer's changes",
+      "conflictUseOther": "Use the other device's library"
     }
   },
   "bootstrap": {

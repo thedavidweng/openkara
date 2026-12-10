@@ -49,9 +49,13 @@ func setLocale(store *uistate.AppStore, code string) {
 	persistConfig(store, "Save language", func(c *config.AppConfig) { c.Language = &code })
 }
 
-func addLibraryAt(store *uistate.AppStore, path string, after func()) {
+func addLibraryAt(store *uistate.AppStore, path string, synced bool, after func()) {
 	if store.Services != nil && store.Services.Library != nil {
 		store.Run(tr(store, "setup.settingUp"), func(ctx context.Context) error {
+			if synced && store.Services.Remote != nil {
+				_, err := store.Services.Remote.RegisterSyncedFolder(ctx, path, "")
+				return err
+			}
 			_, err := store.Services.Library.AddLocalLibrary(ctx, path)
 			return err
 		})
@@ -174,16 +178,26 @@ func languageStep(store *uistate.AppStore, theme uikit.Theme, locales []onboardi
 	})
 }
 
-func pickLibraryFolder(store *uistate.AppStore, titleKey string, after func()) func() {
+func pickLibraryFolder(store *uistate.AppStore, titleKey string, synced *ui.Signal[bool], after func()) func() {
 	return func() {
-		pickFolder(store, tr(store, titleKey), func(path string) { addLibraryAt(store, path, after) })
+		pickFolder(store, tr(store, titleKey), func(path string) { addLibraryAt(store, path, synced != nil && synced.Peek(), after) })
 	}
+}
+
+func syncedFolderCheckbox(store *uistate.AppStore, theme uikit.Theme, synced *ui.Signal[bool]) {
+	row := ui.Row().Style(style.Align(style.Center), style.Gap(theme.Spacing.SM))
+	row.Children(func() {
+		ui.Switch(synced, "").Label(tr(store, "settings.library.syncedByOtherApp"))
+		ui.Text(trd(store, "settings.library.syncedByOtherApp")).Style(style.FontSize(theme.Type.Small), style.TextColor(theme.Text))
+	})
 }
 
 func folderStep(store *uistate.AppStore, theme uikit.Theme, step *ui.Signal[int]) {
 	wizardHeader(store, theme, uikit.IconMusic, "setup.welcome", "setup.description")
-	wizardChoice(store, theme, uikit.IconPlus, "setup.createNew", "setup.createNewDescription", "", nil, pickLibraryFolder(store, "setup.dialogTitleCreate", func() { step.Set(3) }))
-	wizardChoice(store, theme, uikit.IconFolder, "setup.openExisting", "setup.openExistingDescription", "", nil, pickLibraryFolder(store, "setup.dialogTitleOpen", func() { step.Set(3) }))
+	synced := ui.NewSignal(false)
+	syncedFolderCheckbox(store, theme, synced)
+	wizardChoice(store, theme, uikit.IconPlus, "setup.createNew", "setup.createNewDescription", "", nil, pickLibraryFolder(store, "setup.dialogTitleCreate", synced, func() { step.Set(3) }))
+	wizardChoice(store, theme, uikit.IconFolder, "setup.openExisting", "setup.openExistingDescription", "", nil, pickLibraryFolder(store, "setup.dialogTitleOpen", synced, func() { step.Set(3) }))
 	wizardChoice(store, theme, uikit.IconGlobe, "setup.useRemoteRepository", "setup.openRemoteLibraryDescription", "", nil, func() { step.Set(2) })
 	wizardBack(store, theme, func() { step.Set(0) })
 }
@@ -265,8 +279,8 @@ func MissingLibraryRecoveryView(store *uistate.AppStore) ui.Element {
 				return err
 			}, store.RefreshLibrary)
 		})
-		wizardChoice(store, theme, uikit.IconFolder, "libraryRecovery.locate", "libraryRecovery.locateDescription", "", nil, pickLibraryFolder(store, "libraryRecovery.dialogTitleLocate", store.RefreshLibrary))
-		wizardChoice(store, theme, uikit.IconPlus, "setup.createNew", "setup.createNewDescription", "", nil, pickLibraryFolder(store, "setup.dialogTitleCreate", store.RefreshLibrary))
+		wizardChoice(store, theme, uikit.IconFolder, "libraryRecovery.locate", "libraryRecovery.locateDescription", "", nil, pickLibraryFolder(store, "libraryRecovery.dialogTitleLocate", nil, store.RefreshLibrary))
+		wizardChoice(store, theme, uikit.IconPlus, "setup.createNew", "setup.createNewDescription", "", nil, pickLibraryFolder(store, "setup.dialogTitleCreate", nil, store.RefreshLibrary))
 
 		ui.Dynamic(func() {
 			registry := store.LibraryStatus.Get().Registry

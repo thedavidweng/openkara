@@ -539,7 +539,10 @@
       "remoteDeletionSkipped": "La connexion locale a été supprimée, mais le dépôt distant reste dans {{provider}} car OpenKara n’a pas pu y accéder avec la connexion ou les identifiants actuels. Reconnectez-le puis supprimez-le de {{provider}} si nécessaire.",
       "icloudDrive": "iCloud Drive",
       "icloudDescription": "Library, installed sources and their data sync across your Macs. Sign-ins stay on each Mac.",
-      "syncedByOtherApp": "This folder is synced by another app"
+      "syncedByOtherApp": "This folder is synced by another app",
+      "icloudChoiceMessage": "No iCloud Drive library exists yet. Create an empty library, or move the active local library into iCloud Drive. The old folder is left untouched.",
+      "icloudCreate": "Create library",
+      "icloudMoveActive": "Move active library"
     },
     "stemMode": {
       "label": "Mode de séparation des pistes",
@@ -839,6 +842,17 @@
       "separation": "Séparation",
       "playback": "Lecture",
       "general": "Général"
+    },
+    "remoteStatus": {
+      "label": "Sync Status",
+      "description": "Snapshot publishing state for the active synced library.",
+      "refresh": "Refresh",
+      "upToDate": "Up to date",
+      "publishing": "Publishing…",
+      "offline": "Offline – changes saved on this device",
+      "choiceNeeded": "Choice needed",
+      "conflictKeepComputer": "Keep this computer's changes",
+      "conflictUseOther": "Use the other device's library"
     }
   },
   "bootstrap": {

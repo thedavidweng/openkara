@@ -450,13 +450,15 @@ const (
 )
 
 type BannerOptions struct {
-	Kind          BannerKind
-	Title         string
-	Message       string
-	ActionLabel   string
-	OnAction      func()
-	Progress      any
-	Indeterminate bool
+	Kind                 BannerKind
+	Title                string
+	Message              string
+	ActionLabel          string
+	OnAction             func()
+	SecondaryActionLabel string
+	OnSecondaryAction    func()
+	Progress             any
+	Indeterminate        bool
 }
 
 func bannerColors(theme Theme, kind BannerKind) (style.Color, style.Color, IconName) {
@@ -494,8 +496,11 @@ func Banner(theme Theme, opt BannerOptions) ui.Element {
 				progressBarAny(theme, opt.Progress, opt.Indeterminate).Style(style.Width(180))
 			}
 		}).Style(style.Grow(1), style.MinWidth(0.01))
+		if opt.SecondaryActionLabel != "" && opt.OnSecondaryAction != nil {
+			Btn(theme, opt.SecondaryActionLabel, ButtonSecondary, opt.OnSecondaryAction)
+		}
 		if opt.ActionLabel != "" && opt.OnAction != nil {
-			Btn(theme, opt.ActionLabel, ButtonSecondary, opt.OnAction)
+			Btn(theme, opt.ActionLabel, ButtonPrimary, opt.OnAction)
 		}
 	}).Style(style.Align(style.Center), style.Padding(theme.Spacing.MD), style.Background(bg), style.BorderWidth(1), style.BorderColor(fg.Alpha(0.25)), style.Radius(theme.Radius.MD))
 }
