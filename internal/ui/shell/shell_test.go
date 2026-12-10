@@ -125,14 +125,16 @@ func TestWindowChromeRendersAndToolbarActions(t *testing.T) {
 	if airplay != 1 || monitor != 1 {
 		t.Fatalf("slots built airplay=%d monitor=%d", airplay, monitor)
 	}
-	settingsRect, settingsOK := tester.Find("Settings")
 	airplayRect, airplayOK := tester.Find("AirPlay")
 	monitorRect, monitorOK := tester.Find("Monitors")
-	if !settingsOK || !airplayOK || !monitorOK {
+	if !airplayOK || !monitorOK {
 		t.Fatalf("top-right toolbar buttons are missing")
 	}
-	if !(settingsRect.X < airplayRect.X && airplayRect.X < monitorRect.X) {
-		t.Fatalf("toolbar order is settings=%#v airplay=%#v monitor=%#v, want Settings → AirPlay → Monitor", settingsRect, airplayRect, monitorRect)
+	if airplayRect.X >= monitorRect.X {
+		t.Fatalf("toolbar order is airplay=%#v monitor=%#v, want AirPlay → Monitor", airplayRect, monitorRect)
+	}
+	if _, settingsFound := tester.Find("Settings"); settingsFound {
+		t.Fatalf("chrome duplicates settings, which already lives in the app menu")
 	}
 	if err := tester.Click("Toggle sidebar"); err != nil {
 		t.Fatalf("click sidebar toggle: %v", err)
@@ -146,12 +148,6 @@ func TestWindowChromeRendersAndToolbarActions(t *testing.T) {
 	}
 	if err := tester.Click("Toggle queue"); err == nil {
 		t.Fatalf("chrome still has a queue button not present in the real toolbar")
-	}
-	if err := tester.Click("Settings"); err != nil {
-		t.Fatalf("click settings: %v", err)
-	}
-	if !store.SettingsOpen.Peek() {
-		t.Fatalf("settings button did not open settings")
 	}
 }
 
@@ -180,7 +176,7 @@ func TestWindowChromeMacHasEmptyCenterDragRegion(t *testing.T) {
 	if got, want := toggle.X, float32(91); got < want-1 || got > want+1 {
 		t.Fatalf("sidebar toggle x = %v, want traffic-light safe inset %v", got, want)
 	}
-	for _, label := range []string{"Import", "Settings"} {
+	for _, label := range []string{"Import"} {
 		if err := tester.Click(label); err != nil {
 			t.Fatalf("mac chrome missing clickable %q: %v", label, err)
 		}
@@ -193,7 +189,7 @@ func TestSidebarRendersLibraryAndFiltersSongs(t *testing.T) {
 	tester := ui.NewTester(func() { Sidebar(store) }, 360, 720)
 	defer tester.Close()
 	tester.Frame()
-	for _, want := range []string{"Alpha", "Beta", "Gamma", "All Tracks", "PLAYLISTS", "LOCAL MUSIC"} {
+	for _, want := range []string{"Alpha", "Beta", "Gamma", "All Tracks", "Playlists", "Songs"} {
 		if !tester.HasText(want) {
 			t.Fatalf("sidebar does not show %q", want)
 		}
@@ -232,21 +228,15 @@ func TestSongRowLongTitleAndArtistClipBeforeAction(t *testing.T) {
 	defer tester.Close()
 	tester.Frame()
 
-	titleRect, ok := findAccessTextRect(tester, title)
-	if !ok {
+	if _, found := findAccessTextRect(tester, title); !found {
 		t.Fatalf("long title text is missing")
 	}
 	artistRect, ok := findAccessTextRect(tester, artist)
 	if !ok {
 		t.Fatalf("long artist text is missing")
 	}
-	actionRect, ok := tester.Find("Separate")
-	if !ok {
-		t.Fatalf("song separation action is missing")
-	}
-	titleGap := actionRect.X - (titleRect.X + titleRect.W)
-	if titleGap < 7.5 {
-		t.Fatalf("title does not leave the row action gap: title=%#v action=%#v gap=%v", titleRect, actionRect, titleGap)
+	if _, actionFound := tester.Find("Separate"); actionFound {
+		t.Fatalf("song row still carries a permanent separation action")
 	}
 	durationRect, ok := tester.Find("3:00")
 	if !ok {
@@ -260,9 +250,8 @@ func TestSongRowLongTitleAndArtistClipBeforeAction(t *testing.T) {
 	if durationRect.X <= artistRect.X {
 		t.Fatalf("duration should be right of the artist: artist=%#v duration=%#v", artistRect, durationRect)
 	}
-	durationGap := actionRect.X - (durationRect.X + durationRect.W)
-	if durationGap < 7.5 {
-		t.Fatalf("duration does not stay clear of the action slot: duration=%#v action=%#v gap=%v", durationRect, actionRect, durationGap)
+	if durationRect.W != 42 {
+		t.Fatalf("duration column width = %v, want fixed trailing 42px", durationRect.W)
 	}
 }
 
@@ -288,10 +277,10 @@ func TestSidebarEmptyLibraryAndPlaylistNavigation(t *testing.T) {
 	if !tester.HasText("Favorites") {
 		t.Fatalf("active playlist header is missing")
 	}
-	if tester.HasText("LOCAL MUSIC") {
+	if tester.HasText("Songs") {
 		t.Fatalf("active playlist mode still renders the local-music sort header")
 	}
-	if !tester.HasText("PLAYLISTS") {
+	if !tester.HasText("Playlists") {
 		t.Fatalf("active playlist mode must keep the playlists section")
 	}
 	if err := tester.Click("Back to library"); err != nil {
@@ -302,23 +291,17 @@ func TestSidebarEmptyLibraryAndPlaylistNavigation(t *testing.T) {
 	}
 }
 
-func TestSidebarBatchFooterVisibility(t *testing.T) {
+func TestSidebarLibraryActionsReplaceBatchFooter(t *testing.T) {
 	store := testStore()
+	seedSongs(store)
 	tester := ui.NewTester(func() { Sidebar(store) }, 720, 720)
 	defer tester.Close()
 	tester.Frame()
 	if tester.HasText("Separate All") || tester.HasText("Upgrade All to 4-stem") {
-		t.Fatalf("batch footer is visible with an empty library")
+		t.Fatalf("batch separation still renders as a permanent full-width footer")
 	}
-	seedSongs(store)
-	tester.Frame()
-	if !tester.HasText("Separate All") {
-		t.Fatalf("batch footer is missing with separable songs")
-	}
-	store.HideBatchSeparate.Set(true)
-	tester.Frame()
-	if tester.HasText("Separate All") {
-		t.Fatalf("batch footer ignores hideBatchSeparate")
+	if _, ok := tester.Find("Library actions"); !ok {
+		t.Fatalf("library actions menu button is missing")
 	}
 }
 
@@ -354,12 +337,8 @@ func TestAlphabetRailRenderConditions(t *testing.T) {
 	if !ok {
 		t.Fatalf("alphabet rail element is missing")
 	}
-	footer, ok := tester.Find("Separate All")
-	if !ok {
-		t.Fatalf("batch footer is missing")
-	}
-	if rail.Y+rail.H >= footer.Y {
-		t.Fatalf("alphabet rail escapes onto the batch footer: rail=%#v footer=%#v", rail, footer)
+	if rail.Y+rail.H <= 0 {
+		t.Fatalf("alphabet rail has empty bounds: %#v", rail)
 	}
 	store.SearchQuery.Set("no matching song")
 	tester.Frame()

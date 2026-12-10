@@ -46,7 +46,7 @@ func chromeIconButton(theme uikit.Theme, icon uikit.IconName, svg *ui.SVG, label
 		s.Radius(radius), s.BorderWidth(0), s.Background(s.Transparent), s.Cursor(s.CursorPointer), s.NoShrink(true),
 		s.Dynamic(func() s.Attr {
 			if active != nil && active() {
-				return s.Of(s.Background(activeBG), s.TextColor(theme.Text), s.Shadow(s.BoxShadow{Y: 10, Blur: 24, Color: s.RGBA(0, 0, 0, 0.16)}))
+				return s.Of(s.Background(activeBG), s.TextColor(theme.Text))
 			}
 			return s.Of(s.Background(s.Transparent), s.TextColor(theme.TextDim), s.Hover(s.Background(theme.GhostHover), s.TextColor(theme.Text)),
 				s.Pressed(s.Background(theme.GhostHover), s.TextColor(theme.Text)))
@@ -130,12 +130,6 @@ func toggleSidebarButton(theme uikit.Theme, store *appstate.Store, desktop bool)
 	})
 }
 
-func settingsButton(theme uikit.Theme, store *appstate.Store, desktop bool) ui.Element {
-	return chromeIconButton(theme, uikit.IconSettings, nil, "Settings", "Settings ("+primaryShortcutDisplay(",")+")", store.SettingsOpen.Get, desktop, func() {
-		store.SettingsOpen.Set(!store.SettingsOpen.Peek())
-	})
-}
-
 func dragRegion(attrs ...s.Attr) ui.Element {
 	return ui.Box().Style(attrs...).DragWindow()
 }
@@ -149,8 +143,7 @@ func renderMacChrome(store *appstate.Store, slots ChromeSlots, theme uikit.Theme
 			importButton(store, theme, false, importAction(store, slots))
 		})
 		dragRegion(s.Grow(1), s.MinWidth(0.01), s.Height(s.Percent(100)), s.Padding(0, 13))
-		ui.Row().Style(s.Align(s.Center), s.Gap(13), s.NoShrink(true)).Children(func() {
-			settingsButton(theme, store, false)
+		ui.Row().Style(s.Align(s.Center), s.Gap(3.25), s.NoShrink(true)).Children(func() {
 			if slots.AirPlayButton != nil {
 				slots.AirPlayButton()
 			}
@@ -181,7 +174,6 @@ func renderDesktopChrome(store *appstate.Store, slots ChromeSlots, theme uikit.T
 		})
 		dragRegion(s.Grow(1), s.MinWidth(0.01), s.Height(s.Percent(100)))
 		ui.Row().Style(s.Align(s.Center), s.Gap(3.25), s.NoShrink(true)).Children(func() {
-			settingsButton(theme, store, true)
 			if slots.AirPlayButton != nil && runtime.GOOS == "darwin" {
 				slots.AirPlayButton()
 			}
@@ -229,7 +221,7 @@ func WindowChrome(store *appstate.Store, slots ChromeSlots) ui.Element {
 		height, background, paddingX = 35.75, background.Alpha(0.96), 9.75
 	}
 	root := ui.Row().Label(tr(store, "a11y.windowChrome")).DragWindow().Style(
-		s.Width(s.Percent(100)), s.Height(height), s.MinHeight(height), s.NoShrink(true), s.Align(s.Center), s.Background(background), s.Padding(0, paddingX))
+		s.Width(s.Percent(100)), s.Height(height), s.MinHeight(height), s.NoShrink(true), s.Align(s.Center), s.Background(background), s.Padding(0, paddingX), s.BorderWidth(0, 0, 1, 0), s.BorderColor(theme.Border))
 	root.OnWindowDoubleClick(func() {
 		if slots.Window != nil {
 			slots.Window.ToggleMaximize()
