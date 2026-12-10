@@ -48,6 +48,33 @@ func TestDropboxConditionalUpdateShape(t *testing.T) {
 	}
 }
 
+func TestGoogleDriveHeadRevisionConflict(t *testing.T) {
+	sawUpload := false
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/drive/v3/files":
+			_, _ = io.WriteString(w, `{"files":[{"id":"file1","name":"openkara.db","size":"4","headRevisionId":"newrev"}]}`)
+		case r.Method == http.MethodGet && r.URL.Path == "/drive/v3/files/file1":
+			_, _ = io.WriteString(w, `{"id":"file1","name":"openkara.db","size":"4","headRevisionId":"newrev"}`)
+		case strings.HasPrefix(r.URL.Path, "/upload/"):
+			sawUpload = true
+			w.WriteHeader(500)
+		default:
+			w.WriteHeader(404)
+		}
+	}))
+	defer server.Close()
+	t.Setenv("OPENKARA_GOOGLE_DRIVE_API_BASE", server.URL)
+	t.Setenv("OPENKARA_GOOGLE_DRIVE_UPLOAD_BASE", server.URL)
+	p := NewGoogleDriveProvider("root", staticTokenProvider("token"), server.Client())
+	if _, err := p.Put(context.Background(), "openkara.db", strings.NewReader("data"), 4, "oldrev"); err != ErrConflict {
+		t.Fatalf("put err %v", err)
+	}
+	if sawUpload {
+		t.Fatal("provider uploaded after headRevisionId changed")
+	}
+}
+
 func TestWebDAVConditionalUpdateShape(t *testing.T) {
 	var ifMatch string
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
