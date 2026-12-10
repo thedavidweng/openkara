@@ -79,8 +79,5 @@ jobs:
       - name: Vet
         run: go vet ./...
 
-      # shortcut: Windows skips suites whose cached SQLite handles keep temp files locked; restore go test ./... when those handles close deterministically.
-      - name: Test portable packages
-        run: |
-          $packages = go list ./... | Where-Object { $_ -notmatch '/internal/(catalog|remote)$' }
-          go test $packages
+      - name: Test
+        run: go test ./...
