@@ -20,7 +20,9 @@ func libraryPage(store *uistate.AppStore, theme uikit.Theme) {
 			ui.Text(trd(store, "settings.library.noLibrary")).Style(style.FontSize(theme.Type.Body), style.TextColor(theme.TextDim))
 		})
 		libraryList(store, theme)
-		pick := func(titleKey string) func() { return pickLibraryFolder(store, titleKey, store.RefreshLibrary) }
+		synced := ui.NewSignal(false)
+		syncedFolderCheckbox(store, theme, synced)
+		pick := func(titleKey string) func() { return pickLibraryFolder(store, titleKey, synced, store.RefreshLibrary) }
 		actions := ui.Row().Style(style.Gap(theme.Spacing.SM), style.Wrap(true))
 		actions.Children(func() {
 			smallButton(theme, trd(store, "settings.library.newLibrary"), uikit.IconPlus, pick("setup.dialogTitleCreate"))
@@ -30,16 +32,27 @@ func libraryPage(store *uistate.AppStore, theme uikit.Theme) {
 			})
 			if runtime.GOOS == "darwin" && remoteICloudAvailable() {
 				smallButton(theme, trd(store, "settings.library.icloudDrive"), uikit.IconCloud, func() {
-					store.Run(tr(store, "settings.library.icloudDrive"), func(ctx context.Context) error {
-						_, err := store.Services.Remote.EnableICloudDrive(ctx)
-						if err == nil {
-							store.RefreshLibrary()
-						}
-						return err
-					})
+					enableICloudDriveFlow(store)
 				})
 			}
 		})
+		if runtime.GOOS == "darwin" && remoteICloudAvailable() {
+			initial, _ := cfgValue(store, func(c *config.AppConfig) bool { return c.StreamingSourcesICloud })
+			iCloudOn := ui.NewSignal(initial)
+			row := ui.Row().Style(style.Align(style.Center), style.Gap(theme.Spacing.SM))
+			row.Children(func() {
+				ui.Switch(iCloudOn, "").Label(tr(store, "settings.library.icloudDrive"))
+				ui.Text(trd(store, "settings.library.icloudDrive")).Style(style.FontSize(theme.Type.Body), style.TextColor(theme.Text))
+			})
+			uikit.CompactDescription(theme, trd(store, "settings.library.icloudDescription"))
+			ui.Watch(iCloudOn.Get, func(on, _ bool) {
+				if on {
+					enableICloudDriveFlow(store)
+				} else {
+					store.SetICloudDriveEnabled(false, false)
+				}
+			})
+		}
 	})
 	remoteCacheSection(store, theme)
 	remoteDiagnosticsSection(store, theme)
@@ -47,6 +60,14 @@ func libraryPage(store *uistate.AppStore, theme uikit.Theme) {
 
 func remoteICloudAvailable() bool { return remoteICloudRoot() != "" }
 func remoteICloudRoot() string    { return remoteICloudDriveRoot() }
+
+func enableICloudDriveFlow(store *uistate.AppStore) {
+	if remoteICloudLibraryExists() {
+		store.SetICloudDriveEnabled(true, false)
+		return
+	}
+	store.ShowDialog(uistate.ActiveDialogState{Kind: uistate.DialogICloudChoice, ICloudChoice: &uistate.ICloudChoiceDialog{}})
+}
 
 func libraryList(store *uistate.AppStore, theme uikit.Theme) {
 	ui.For(func() []model.RegisteredLibrary { return store.LibraryStatus.Get().Registry.Libraries }, func(lib model.RegisteredLibrary) string { return lib.ID }, func(lib model.RegisteredLibrary) {
@@ -204,37 +225,11 @@ func remoteCacheSection(store *uistate.AppStore, theme uikit.Theme) {
 
 func remoteDiagnosticsSection(store *uistate.AppStore, theme uikit.Theme) {
 	ui.Show(func() bool { return store.RemoteDiagnostics.Get().HasActiveRemote }, func() {
-		settingsSection(store, theme, "settings.remoteDiagnostics.label", "settings.remoteDiagnostics.description", func() {
-			ui.Show(func() bool { return store.RemoteDiagnostics.Get().Conflict != nil }, func() { remoteConflictPanel(store, theme) })
+		settingsSection(store, theme, "settings.remoteStatus.label", "settings.remoteStatus.description", func() {
 			ui.Text(func() string {
-				diag := store.RemoteDiagnostics.Get()
-				lines := []string{
-					tr(store, "settings.remoteDiagnostics.state") + ": " + syncStateText(store, diag.LocalState),
-					tr(store, "settings.remoteDiagnostics.generation") + ": " + fmt.Sprint(diag.CommittedGeneration),
-				}
-				if diag.RepositoryID != nil {
-					id := strv(diag.RepositoryID, "")
-					if len(id) > 8 {
-						id = id[:8]
-					}
-					lines = append(lines, tr(store, "settings.remoteDiagnostics.repositoryId")+": "+id)
-				}
-				if diag.LastErrorCode != nil {
-					lines = append(lines, tr(store, "settings.remoteDiagnostics.lastError")+": "+strv(diag.LastErrorCode, ""))
-				}
-				return strings.Join(lines, "\n")
+				return syncStateText(store, store.RemoteDiagnostics.Get().LocalState)
 			}).Style(style.FontSize(theme.Type.Small), style.TextColor(theme.Text))
-			ui.Show(func() bool { return len(store.RemoteDiagnostics.Get().RecentOperations) > 0 }, func() {
-				ui.Text(trd(store, "settings.remoteDiagnostics.recentOps")).Style(style.FontSize(theme.Type.Small), style.FontWeight(style.Semibold), style.TextColor(theme.Text))
-				ui.For(func() []model.RemoteOperation { return store.RemoteDiagnostics.Get().RecentOperations }, func(op model.RemoteOperation) string { return op.OperationID }, func(op model.RemoteOperation) {
-					text := string(op.Kind) + " · " + string(op.State)
-					if op.ErrorCode != nil {
-						text += " · " + strv(op.ErrorCode, "")
-					}
-					ui.Text(text).Style(style.FontSize(theme.Type.Caption), style.TextColor(theme.TextDim))
-				})
-			})
-			smallButton(theme, trd(store, "settings.remoteDiagnostics.refresh"), uikit.IconRefresh, store.RefreshRemote).Style(style.AlignSelf(style.Start))
+			smallButton(theme, trd(store, "settings.remoteStatus.refresh"), uikit.IconRefresh, store.RefreshRemote).Style(style.AlignSelf(style.Start))
 		})
 	})
 }
@@ -242,50 +237,12 @@ func remoteDiagnosticsSection(store *uistate.AppStore, theme uikit.Theme) {
 func syncStateText(store *uistate.AppStore, state string) string {
 	switch state {
 	case "publishing":
-		return tr(store, "settings.remoteDiagnostics.statePublishing")
+		return tr(store, "settings.remoteStatus.publishing")
 	case "choice_needed":
-		return tr(store, "settings.remoteDiagnostics.stateChoiceNeeded")
+		return tr(store, "settings.remoteStatus.choiceNeeded")
 	case "offline":
-		return tr(store, "settings.remoteDiagnostics.stateOffline")
+		return tr(store, "settings.remoteStatus.offline")
 	default:
-		return tr(store, "settings.remoteDiagnostics.stateUpToDate")
+		return tr(store, "settings.remoteStatus.upToDate")
 	}
-}
-
-func remoteConflictPanel(store *uistate.AppStore, theme uikit.Theme) {
-	insetPanel(theme, func() {
-		ui.Text(trd(store, "settings.remoteDiagnostics.conflictTitle")).Style(style.FontSize(theme.Type.Small), style.FontWeight(style.Semibold), style.TextColor(theme.Danger))
-		ui.Text(trd(store, "settings.remoteDiagnostics.conflictBody")).Style(style.FontSize(theme.Type.Small), style.TextColor(theme.TextDim))
-		ui.Text(func() string {
-			conflict := store.RemoteDiagnostics.Get().Conflict
-			if conflict == nil {
-				return ""
-			}
-			names := make([]string, 0, len(conflict.Songs))
-			for _, song := range conflict.Songs {
-				names = append(names, strv(song.Title, song.SongID))
-			}
-			return tr(store, "settings.remoteDiagnostics.conflictSongs") + " " + strings.Join(names, ", ")
-		}).Style(style.FontSize(theme.Type.Small), style.TextColor(theme.Text))
-		resolve := func(resolution model.RemoteConflictResolution) func() {
-			return func() {
-				conflict := store.RemoteDiagnostics.Peek().Conflict
-				if store.Services == nil || store.Services.Remote == nil || conflict == nil {
-					return
-				}
-				ids := make([]string, 0, len(conflict.Songs))
-				for _, song := range conflict.Songs {
-					ids = append(ids, song.SongID)
-				}
-				svcTask(store, "settings.remoteDiagnostics.label", func(ctx context.Context) error {
-					return store.Services.Remote.ResolveConflict(ctx, conflict.OperationID, resolution, ids)
-				}, store.RefreshRemote)
-			}
-		}
-		row := ui.Row().Style(style.Gap(theme.Spacing.SM))
-		row.Children(func() {
-			smallButton(theme, trd(store, "settings.remoteDiagnostics.conflictKeepLocal"), "", resolve(model.RemoteConflictKeepLocal))
-			smallButton(theme, trd(store, "settings.remoteDiagnostics.conflictUseRemote"), "", resolve(model.RemoteConflictUseRemote))
-		})
-	})
 }

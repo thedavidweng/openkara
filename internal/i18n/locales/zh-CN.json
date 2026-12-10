@@ -538,7 +538,10 @@
       "connectRemoteWebdav": "连接",
       "icloudDrive": "iCloud Drive",
       "icloudDescription": "资料库、已安装的来源及其数据会在你的 Mac 之间同步。登录信息保留在每台 Mac 上。",
-      "syncedByOtherApp": "此文件夹由其他 App 同步"
+      "syncedByOtherApp": "此文件夹由其他 App 同步",
+      "icloudChoiceMessage": "iCloud Drive 里还没有曲库。你可以创建空曲库，或把当前本地曲库移到 iCloud Drive。原文件夹会保留。",
+      "icloudCreate": "创建曲库",
+      "icloudMoveActive": "移动当前曲库"
     },
     "stemMode": {
       "label": "音轨分离模式",
@@ -838,6 +841,17 @@
       "separation": "分离",
       "playback": "播放",
       "general": "通用"
+    },
+    "remoteStatus": {
+      "label": "同步状态",
+      "description": "当前同步曲库的快照发布状态。",
+      "refresh": "刷新",
+      "upToDate": "已是最新",
+      "publishing": "正在发布…",
+      "offline": "离线——修改已保存在这台设备上",
+      "choiceNeeded": "需要选择",
+      "conflictKeepComputer": "保留这台电脑的修改",
+      "conflictUseOther": "使用另一台设备的曲库"
     }
   },
   "bootstrap": {

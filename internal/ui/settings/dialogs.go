@@ -49,6 +49,8 @@ func DialogHost(store *uistate.AppStore) ui.Element {
 					sourceMarketDialog(store, active.SourceMarket)
 				case active.Kind == uistate.DialogRemoteWizard && active.RemoteWizard != nil:
 					remoteWizardDialog(store, active.RemoteWizard)
+				case active.Kind == uistate.DialogICloudChoice:
+					icloudChoiceDialog(store)
 				}
 				return nil
 			})
@@ -60,6 +62,23 @@ func DialogHost(store *uistate.AppStore) ui.Element {
 		})
 	})
 	return root
+}
+
+func icloudChoiceDialog(store *uistate.AppStore) {
+	theme := themeOf(store)
+	modal(store, tr(store, "settings.library.icloudDrive"), 390, func() {
+		ui.Text(trd(store, "settings.library.icloudChoiceMessage")).Style(style.FontSize(theme.Type.Body), style.TextColor(theme.TextDim), style.LineHeight(1.35))
+	}, func() {
+		closeDialogButton(store, theme, trd(store, "common.cancel"))
+		uikit.Button(theme, trd(store, "settings.library.icloudMoveActive"), uikit.ButtonOptions{Variant: uikit.ButtonSecondary, OnClick: func() {
+			store.CloseDialog()
+			store.SetICloudDriveEnabled(true, true)
+		}})
+		uikit.Button(theme, trd(store, "settings.library.icloudCreate"), uikit.ButtonOptions{Variant: uikit.ButtonPrimary, OnClick: func() {
+			store.CloseDialog()
+			store.SetICloudDriveEnabled(true, false)
+		}})
+	})
 }
 
 func confirmationDialog(store *uistate.AppStore, d *uistate.ConfirmationDialog) {
