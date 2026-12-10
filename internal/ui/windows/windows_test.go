@@ -254,7 +254,7 @@ func TestStreamingTrackContextMenuPlaysPreviewAndImports(t *testing.T) {
 	selected := ui.NewSet[string]()
 	importCalls := make(chan string, 1)
 	tester := ui.NewTester(func() {
-		streamingTrackList(store, streamingTheme(store), selected, func(sourceID string, remoteIDs []string) {
+		streamingTrackList(store, streamingTheme(store), selected, ui.NewScrollState(), func(sourceID string, remoteIDs []string) {
 			if len(remoteIDs) > 0 {
 				importCalls <- sourceID + ":" + remoteIDs[0]
 			}
@@ -320,7 +320,7 @@ func TestStreamingBrowserTabsTracksAndSelection(t *testing.T) {
 			t.Fatalf("browser missing %q; texts: %q", text, tester.Texts())
 		}
 	}
-	if err := tester.Click("Select Song One"); err != nil {
+	if err := tester.Click("Song One"); err != nil {
 		t.Fatalf("select track: %v", err)
 	}
 	tester.Frame()

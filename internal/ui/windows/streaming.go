@@ -18,22 +18,17 @@ import (
 func streamingTheme(store *appstate.Store) uikit.Theme {
 	return uikit.ThemeForMode(store.DarkMode.Peek())
 }
-
 func sourceReady(source *model.StreamingSource) bool {
 	return source != nil && source.InstalledVersion != nil && source.Enabled && source.Loaded && !slices.Contains([]model.SourceStatus{model.SourceNotInstalled, model.SourceDisabled, model.SourceUpdateRequired, model.SourceUnavailable, model.SourceCancelling}, source.State)
 }
 func manifestHas(manifest *model.SourceManifest, capability string) bool {
 	return manifest != nil && slices.Contains(manifest.Capabilities, capability)
 }
-func authOperation(capability string) string {
-	return map[string]string{"track_details": "tracks.get", "playlist_tracks": "playlist.tracks", "preview": "media.resolve", "import": "media.resolve"}[capability]
-}
 func requiresAuthentication(manifest *model.SourceManifest, capability string) bool {
-	op := authOperation(capability)
-	if op == "" {
-		op = capability
+	if mapped := map[string]string{"track_details": "tracks.get", "playlist_tracks": "playlist.tracks", "preview": "media.resolve", "import": "media.resolve"}[capability]; mapped != "" {
+		capability = mapped
 	}
-	return manifest != nil && slices.Contains(manifest.RequiresAuthentication, op)
+	return manifest != nil && slices.Contains(manifest.RequiresAuthentication, capability)
 }
 func sourceAllows(source *model.StreamingSource, capability string, session *model.StreamingSession) bool {
 	return sourceReady(source) && manifestHas(source.Manifest, capability) && (!requiresAuthentication(source.Manifest, capability) || (session != nil && session.SignedIn && !session.Expired))
@@ -168,17 +163,14 @@ func StreamingBrowser(store *appstate.Store, signIn *SignInManager) ui.Element {
 	tabIndex, selectedPlaylist := ui.NewSignal(0), ui.NewSignal("")
 	loading, loadingMore, errorText := ui.NewSignal(false), ui.NewSignal(false), ui.NewSignal("")
 	cursor, hasMore := ui.NewSignal(""), ui.NewSignal(false)
-	selected := ui.NewSet[string]()
-	scroll := ui.NewScrollState()
-	serial := 0
+	selected, scroll, serial := ui.NewSet[string](), ui.NewScrollState(), 0
 	current := func() (*model.StreamingSource, *model.StreamingSession, []string, string, string) {
 		source := activeStreamingSource(store)
 		tabs := streamingTabs(source, store.SearchQuery.Get() != "")
 		if len(tabs) == 0 {
 			return source, streamingSession(store, source), tabs, "", selectedPlaylist.Get()
 		}
-		index := max(0, min(tabIndex.Get(), len(tabs)-1))
-		return source, streamingSession(store, source), tabs, tabs[index], selectedPlaylist.Get()
+		return source, streamingSession(store, source), tabs, tabs[max(0, min(tabIndex.Get(), len(tabs)-1))], selectedPlaylist.Get()
 	}
 	load := func(more bool) {
 		source, session, _, tab, playlistID := current()
@@ -306,32 +298,26 @@ func StreamingBrowser(store *appstate.Store, signIn *SignInManager) ui.Element {
 					}})
 				})
 			}
-			ui.Show(func() bool { return errorText.Get() != "" }, func() {
+			if errorText.Get() != "" {
 				uikit.EmptyState(theme, uikit.IconWarning, tr(store, "catalog.streaming.loadFailed"), errorText.Get())
 				uikit.Button(theme, tr(store, "common.retry"), uikit.ButtonOptions{Variant: uikit.ButtonSecondary, OnClick: func() { load(false) }})
-			})
-			if errorText.Get() == "" {
-				if operation == "playlists" {
-					if len(store.StreamingPlaylists.Get()) == 0 && !loading.Get() {
-						streamingEmpty(store, theme, tr(store, "catalog.streaming.playlistsEmpty"))
-					} else {
-						streamingPlaylistList(store, theme, selectedPlaylist)
-					}
-				} else if len(store.StreamingTracks.Get()) == 0 && !loading.Get() {
-					key := map[string]string{"liked_tracks": "catalog.streaming.likedEmpty", "playlist_tracks": "catalog.streaming.playlistTracksEmpty", "search": "catalog.streaming.resultsEmpty"}[operation]
-					if key == "" {
-						key = "catalog.streaming.likedEmpty"
-					}
-					vars := map[string]any{"query": store.SearchQuery.Get()}
-					streamingEmpty(store, theme, tr(store, key, vars))
+			} else if operation == "playlists" {
+				if len(store.StreamingPlaylists.Get()) == 0 && !loading.Get() {
+					streamingEmpty(store, theme, tr(store, "catalog.streaming.playlistsEmpty"))
 				} else {
-					streamingTrackList(store, theme, selected, importTracks).TrackScroll(scroll)
+					streamingPlaylistList(store, theme, selectedPlaylist)
 				}
+			} else if len(store.StreamingTracks.Get()) == 0 && !loading.Get() {
+				key := map[string]string{"liked_tracks": "catalog.streaming.likedEmpty", "playlist_tracks": "catalog.streaming.playlistTracksEmpty", "search": "catalog.streaming.resultsEmpty"}[operation]
+				if key == "" {
+					key = "catalog.streaming.likedEmpty"
+				}
+				streamingEmpty(store, theme, tr(store, key, map[string]any{"query": store.SearchQuery.Get()}))
+			} else {
+				streamingTrackList(store, theme, selected, scroll, importTracks)
 			}
 			ui.Show(loading, func() { uikit.Spinner(theme) })
-			ui.Show(loadingMore, func() {
-				ui.Text(tr(store, "catalog.streaming.loadingMore")).Style(style.TextColor(theme.TextMuted), style.FontSize(theme.Type.Small), style.Width(style.Fill), style.TextAlign(style.Center))
-			})
+			ui.Show(loadingMore, func() { streamingEmpty(store, theme, tr(store, "catalog.streaming.loadingMore")) })
 			streamingImportSelectionBar(store, theme, selected, importTracks)
 			StreamingImportBar(store)
 		})
@@ -377,35 +363,27 @@ func streamingEmpty(store *appstate.Store, theme uikit.Theme, message string) {
 	ui.Text(message).Style(style.Width(style.Fill), style.Padding(32, 0), style.TextAlign(style.Center), style.TextColor(theme.TextMuted), style.FontSize(theme.Type.Body), style.Wrap(true))
 }
 
-func streamingTrackList(store *appstate.Store, theme uikit.Theme, selected *ui.Set[string], importTracks func(string, []string)) ui.Element {
-	list := ui.List(store.StreamingTracks, trackKey, func(track model.StreamingTrack, row ui.ListRow) {
-		key := trackKey(track)
-		row.Element().ContextMenu(func(menu *ui.Menu) {
-			menu.Item(tr(store, "settings.streaming.work.preview")).OnClick(func() { playStreamingTrack(store, track) })
-			menu.Item(tr(store, "catalog.streaming.importToSing")).Disabled(track.Refusal != nil || track.LibrarySongID != nil).OnClick(func() { importTracks(track.SourceID, []string{track.RemoteTrackID}) })
-		})
-		row.Element().OnPointer(func(ev ui.PointerEvent) {
-			if ev.Kind == ui.PointerPress && ev.Button == 0 && ev.Clicks == 2 {
-				playStreamingTrack(store, track)
-			}
-		})
-		row.Element().Children(func() {
-			uikit.Row(8, func() {
-				checked := ui.NewSignal(selected.PeekHas(key)).OwnedWrite()
-				ui.Effect(func() { checked.Set(selected.Has(key)) })
-				box := ui.Checkbox(checked, "").Label(tr(store, "catalog.streaming.selectRow", map[string]any{"title": track.Title})).Disabled(track.Refusal != nil || track.LibrarySongID != nil)
-				box.OnChange(func() { selected.Set(key, checked.Peek()) })
-				uikit.Col(1, func() {
-					ui.Text(track.Title).Style(style.FontSize(14), style.FontWeight(style.Medium), style.TextColor(theme.Text), style.Ellipsis("…"), style.SingleLine(true))
-					ui.Text(track.Artist).Style(style.FontSize(12), style.TextColor(theme.TextDim), style.Ellipsis("…"), style.SingleLine(true))
-				}).Style(style.Grow(1), style.MinWidth(0.01))
-				streamingTrackChip(store, theme, track)
-				ui.Text(streamingDuration(track.DurationMS)).Style(style.Width(48), style.NoShrink(true), style.TextAlign(style.End), style.FontSize(12), style.TextColor(theme.TextDim), style.FontFeatures("tnum"))
-			}).Style(style.Width(style.Fill), style.Height(44), style.Align(style.Center), style.Padding(0, 8), style.Radius(7), style.Hover(style.Background(theme.Hover)))
-		})
-	}).RowHeight(44).EstimatedRowHeight(44).Overscan(8)
-	list.Style(style.Width(style.Fill), style.Grow(1), style.MinHeight(80)).Label(tr(store, "catalog.streaming.trackListLabel"))
-	return list.Element
+func streamingTrackList(store *appstate.Store, theme uikit.Theme, selected *ui.Set[string], scroll *ui.ScrollState, importTracks func(string, []string)) ui.Element {
+	columns := []ui.TableColumn{{Title: tr(store, "catalog.streaming.trackListLabel"), MinWidth: 240}, {Title: "", Width: 96, Align: style.End, Fixed: true}, {Title: "", Width: 56, Align: style.End, Fixed: true}}
+	table := ui.Table(store.StreamingTracks, trackKey, columns, func(track model.StreamingTrack, col int) {
+		switch col {
+		case 0:
+			uikit.Col(1, func() {
+				ui.Text(track.Title).Style(style.FontSize(14), style.FontWeight(style.Medium), style.TextColor(theme.Text), style.Ellipsis("…"), style.SingleLine(true))
+				ui.Text(track.Artist).Style(style.FontSize(12), style.TextColor(theme.TextDim), style.Ellipsis("…"), style.SingleLine(true))
+			})
+		case 1:
+			streamingTrackChip(store, theme, track)
+		case 2:
+			ui.Text(streamingDuration(track.DurationMS)).Style(style.TextAlign(style.End), style.FontSize(12), style.TextColor(theme.TextDim), style.FontFeatures("tnum"))
+		}
+	}).SelectMany(selected).OnActivate(func(track model.StreamingTrack) { playStreamingTrack(store, track) }).CellMenu(func(menu *ui.Menu, track model.StreamingTrack, _ int) {
+		menu.Item(tr(store, "settings.streaming.work.preview")).OnClick(func() { playStreamingTrack(store, track) })
+		menu.Item(tr(store, "catalog.streaming.importToSing")).Disabled(track.Refusal != nil || track.LibrarySongID != nil).OnClick(func() { importTracks(track.SourceID, []string{track.RemoteTrackID}) })
+	}).RowHeight(44).RowLabel(func(track model.StreamingTrack) string { return track.Title })
+	table.Style(style.Width(style.Fill), style.Grow(1), style.MinHeight(80)).Label(tr(store, "catalog.streaming.trackListLabel"))
+	table.Rows.Element.TrackScroll(scroll)
+	return table.Element
 }
 
 func streamingTrackChip(store *appstate.Store, theme uikit.Theme, track model.StreamingTrack) {
@@ -413,12 +391,10 @@ func streamingTrackChip(store *appstate.Store, theme uikit.Theme, track model.St
 	if track.LibrarySongID != nil {
 		key, color = "catalog.streaming.statusImported", theme.Success
 	} else if track.Refusal != nil {
+		key, color = "catalog.streaming.statusNoRights", theme.Warning
 		if track.Refusal.Reason == model.ImportRefusalTrialClip {
 			key = "catalog.streaming.statusTrial"
-		} else {
-			key = "catalog.streaming.statusNoRights"
 		}
-		color = theme.Warning
 	} else {
 		return
 	}
@@ -445,13 +421,10 @@ func streamingPlaylistList(store *appstate.Store, theme uikit.Theme, selectedPla
 
 func streamingImportSelectionBar(store *appstate.Store, theme uikit.Theme, selected *ui.Set[string], importTracks func(string, []string)) {
 	ui.Show(func() bool { return selected.Len() != 0 }, func() {
-		tracks := store.StreamingTracks.Get()
-		ids := make([]string, 0, selected.Len())
-		sourceID := ""
-		for _, track := range tracks {
+		ids, sourceID := make([]string, 0, selected.Len()), ""
+		for _, track := range store.StreamingTracks.Get() {
 			if selected.Has(trackKey(track)) {
-				ids = append(ids, track.RemoteTrackID)
-				sourceID = track.SourceID
+				ids, sourceID = append(ids, track.RemoteTrackID), track.SourceID
 			}
 		}
 		uikit.Row(10, func() {
@@ -463,12 +436,9 @@ func streamingImportSelectionBar(store *appstate.Store, theme uikit.Theme, selec
 
 // StreamingAccountMenu is the account entry point in the source header.
 func StreamingAccountMenu(store *appstate.Store, signIn *SignInManager) ui.Element {
-	theme := streamingTheme(store)
-	open := ui.NewSignal(false)
+	theme, open := streamingTheme(store), ui.NewSignal(false)
 	source := activeStreamingSource(store)
-	signedIn := func() bool {
-		return source != nil && store.StreamingSessions.Get()[source.SourceID].SignedIn
-	}
+	signedIn := func() bool { return source != nil && store.StreamingSessions.Get()[source.SourceID].SignedIn }
 	button := uikit.Button(theme, func() string {
 		if signedIn() {
 			if name := store.StreamingSessions.Get()[source.SourceID].DisplayName; name != nil && *name != "" {
@@ -501,8 +471,7 @@ func StreamingAccountMenu(store *appstate.Store, signIn *SignInManager) ui.Eleme
 
 // StreamingImportBar is the single progress owner for catalog imports.
 func StreamingImportBar(store *appstate.Store) ui.Element {
-	theme := streamingTheme(store)
-	promptedConflict := ""
+	theme, promptedConflict := streamingTheme(store), ""
 	ui.Effect(func() {
 		state := store.StreamingImport.Get()
 		if state == nil || state.Result == nil || state.Result.Conflict == nil {
@@ -523,11 +492,8 @@ func StreamingImportBar(store *appstate.Store) ui.Element {
 			if state.Result != nil {
 				title = tr(store, "catalog.streaming.importDone", map[string]any{"imported": len(state.Result.ImportedSongIDs), "skipped": len(state.Result.Failed)})
 			}
-			if state.Active {
-				title = tr(store, "catalog.streaming.importingProgress", map[string]any{"completed": state.Completed, "total": state.Total})
-				if state.LastTrack != nil && state.LastTrack.Title != "" {
-					title += " · " + state.LastTrack.Title
-				}
+			if state.Active && state.LastTrack != nil && state.LastTrack.Title != "" {
+				title += " · " + state.LastTrack.Title
 			}
 			actionLabel, action := tr(store, "a11y.dismiss"), func() { store.StreamingImport.Set(nil) }
 			if state.Active {
@@ -540,13 +506,12 @@ func StreamingImportBar(store *appstate.Store) ui.Element {
 					}
 				}
 			}
-			progress := -1.0
-			if state.Active && state.Total != 0 {
-				progress = float64(state.Completed) / float64(state.Total)
-			}
-			kind := uikit.BannerInfo
+			progress, kind := -1.0, uikit.BannerInfo
 			if state.Active {
 				kind = uikit.BannerProgress
+				if state.Total != 0 {
+					progress = float64(state.Completed) / float64(state.Total)
+				}
 			}
 			uikit.Banner(theme, uikit.BannerOptions{Kind: kind, Title: title, ActionLabel: actionLabel, OnAction: action, Progress: progress, Indeterminate: state.Active && state.Total == 0})
 		})
@@ -555,10 +520,9 @@ func StreamingImportBar(store *appstate.Store) ui.Element {
 }
 
 type streamingSearchState struct {
-	tracks      []model.StreamingTrack
-	cursor, err string
-	hasMore     bool
-	loading     bool
+	tracks  []model.StreamingTrack
+	err     string
+	loading bool
 }
 
 // GlobalSearchView groups local library results first, then signed-in source results.
@@ -572,32 +536,26 @@ func GlobalSearchView(store *appstate.Store) ui.Element {
 		next[id] = state
 		states.Set(next)
 	}
-	search := func(source model.StreamingSource, query string, more bool) {
+	search := func(source model.StreamingSource, query string) {
 		if query == "" || store.Services == nil || store.Services.Catalog == nil {
 			return
 		}
-		var cursor *string
-		if more {
-			state := states.Peek()[source.SourceID]
-			if state.loading || !state.hasMore {
-				return
-			}
-			cursor = nonEmptyPtr(state.cursor)
-		}
 		update(source.SourceID, func(s *streamingSearchState) { s.loading, s.err = true, "" })
-		runValue(store, "Search streaming source", func(ctx context.Context) (model.StreamingTrackListing, error) {
-			return store.Services.Catalog.Search(ctx, source.SourceID, query, cursor)
-		}, func(listing model.StreamingTrackListing) {
+		type result struct {
+			listing model.StreamingTrackListing
+			err     error
+		}
+		runValue(store, "Search streaming source", func(ctx context.Context) (result, error) {
+			listing, err := store.Services.Catalog.Search(ctx, source.SourceID, query, nil)
+			return result{listing, err}, nil
+		}, func(result result) {
 			if strings.TrimSpace(store.SearchQuery.Peek()) != query {
 				return
 			}
 			update(source.SourceID, func(s *streamingSearchState) {
-				s.loading = false
-				s.cursor, s.hasMore = cursorState(listing.NextCursor)
-				if more {
-					s.tracks = slices.Concat(s.tracks, listing.Tracks)
-				} else {
-					s.tracks = listing.Tracks
+				s.loading, s.tracks = false, result.listing.Tracks
+				if result.err != nil {
+					s.err = result.err.Error()
 				}
 			})
 		})
@@ -613,7 +571,7 @@ func GlobalSearchView(store *appstate.Store) ui.Element {
 		for _, source := range store.StreamingSources.Peek() {
 			session := store.StreamingSessions.Peek()[source.SourceID]
 			if sourceAllows(&source, "search", &session) {
-				search(source, query, false)
+				search(source, query)
 			}
 		}
 	})
@@ -643,16 +601,15 @@ func GlobalSearchView(store *appstate.Store) ui.Element {
 				source := source
 				globalSearchSection(store, theme, source.Name, func() {
 					session := store.StreamingSessions.Get()[source.SourceID]
-					if !sourceAllows(&source, "search", &session) {
-						globalSearchEmpty(store, theme, tr(store, "globalSearch.signInToSearch", map[string]any{"name": source.Name}))
-						return
-					}
 					state := states.Get()[source.SourceID]
-					if state.loading && len(state.tracks) == 0 {
+					switch {
+					case !sourceAllows(&source, "search", &session):
+						globalSearchEmpty(store, theme, tr(store, "globalSearch.signInToSearch", map[string]any{"name": source.Name}))
+					case state.loading && len(state.tracks) == 0:
 						globalSearchEmpty(store, theme, tr(store, "globalSearch.searching"))
-					} else if state.err != "" {
+					case state.err != "":
 						globalSearchEmpty(store, theme, tr(store, "globalSearch.searchFailed", map[string]any{"name": source.Name}))
-					} else if len(state.tracks) == 0 {
+					case len(state.tracks) == 0:
 						globalSearchEmpty(store, theme, tr(store, "globalSearch.libraryEmpty"))
 					}
 					for _, track := range state.tracks {
@@ -663,9 +620,6 @@ func GlobalSearchView(store *appstate.Store) ui.Element {
 						}
 						searchResultRow(store, theme, track.Title, track.Artist, duration, func() { playStreamingTrack(store, track) })
 					}
-					ui.Show(func() bool { return state.hasMore }, func() {
-						uikit.Button(theme, tr(store, "catalog.streaming.loadMore"), uikit.ButtonOptions{Variant: uikit.ButtonGhost, Size: uikit.ButtonSmall, Disabled: state.loading, OnClick: func() { search(source, query, true) }})
-					})
 				})
 			}
 		})
@@ -709,8 +663,7 @@ func localSongMatches(songs []model.Song, query string, limit int) []model.Song 
 	}
 	out := make([]model.Song, 0, min(limit, len(songs)))
 	for _, song := range songs {
-		text := strings.ToLower(stringOrNil(song.Title, "") + " " + stringOrNil(song.Artist, "") + " " + stringOrNil(song.Album, ""))
-		if strings.Contains(text, needle) {
+		if strings.Contains(strings.ToLower(stringOrNil(song.Title, "")+" "+stringOrNil(song.Artist, "")+" "+stringOrNil(song.Album, "")), needle) {
 			out = append(out, song)
 			if len(out) >= limit {
 				break
