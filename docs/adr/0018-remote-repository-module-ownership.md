@@ -1,7 +1,7 @@
 # ADR 0018 — Remote Repository modules own complete lifecycles
 
 Date: 2026-08-01
-Status: accepted
+Status: superseded by [0053](./0053-publish-whole-library-snapshots-and-ask-on-divergence.md)
 
 ## Context
 

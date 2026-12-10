@@ -1,7 +1,7 @@
 # ADR 0042 — Extract a Tauri-free Remote Repository core crate
 
 Date: 2026-04-18
-Status: accepted
+Status: superseded by [0053](./0053-publish-whole-library-snapshots-and-ask-on-divergence.md)
 
 ## Context
 
