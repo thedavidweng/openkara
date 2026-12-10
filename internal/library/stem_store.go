@@ -94,5 +94,5 @@ func (s separatorStemStore) DeleteStems(ctx context.Context, songID string) erro
 	if err := db.DeleteStems(ctx, songID); err != nil {
 		return err
 	}
-	return db.RecordRemotePublish(ctx, []string{songID}, false)
+	return db.RecordMutation(ctx, []string{songID}, false)
 }
