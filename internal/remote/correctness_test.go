@@ -244,7 +244,7 @@ func TestAdoptRemovesStaleWAL(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer writer.Close()
+	t.Cleanup(func() { _ = writer.Close() })
 	for _, query := range []string{
 		`PRAGMA journal_mode=WAL`,
 		`CREATE TABLE entries (id TEXT PRIMARY KEY)`,
@@ -266,12 +266,12 @@ func TestAdoptRemovesStaleWAL(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer reader.Close()
+	t.Cleanup(func() { _ = reader.Close() })
 	tx, err := reader.Begin()
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer tx.Rollback()
+	t.Cleanup(func() { _ = tx.Rollback() })
 	var count int
 	if err := tx.QueryRow(`SELECT COUNT(*) FROM entries`).Scan(&count); err != nil {
 		t.Fatal(err)
@@ -282,6 +282,22 @@ func TestAdoptRemovesStaleWAL(t *testing.T) {
 	wal, err := os.Stat(dbPath + "-wal")
 	if err != nil || wal.Size() == 0 {
 		t.Fatalf("test setup lacks an uncheckpointed WAL: %v size %d", err, wal.Size())
+	}
+	walData, err := os.ReadFile(dbPath + "-wal")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := tx.Rollback(); err != nil {
+		t.Fatal(err)
+	}
+	if err := reader.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := writer.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(dbPath+"-wal", walData, 0o600); err != nil {
+		t.Fatal(err)
 	}
 	rt, err := a.runtimeFor(ctx, lib)
 	if err != nil {

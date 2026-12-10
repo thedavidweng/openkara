@@ -42,6 +42,15 @@ func (f *sqlImportLibrary) ImportSongs(ctx context.Context, paths []string, opti
 
 func (f *sqlImportLibrary) ListSongs(ctx context.Context) ([]model.Song, error) { return f.songs, nil }
 
+func closeLibraryDatabasesForTest(service *Service) {
+	service.libraryDBMu.Lock()
+	defer service.libraryDBMu.Unlock()
+	for path, handle := range service.libraryDBs {
+		_ = handle.db.Close()
+		delete(service.libraryDBs, path)
+	}
+}
+
 func TestReplacePreservesPlaylistAndManualLyrics(t *testing.T) {
 	ctx := context.Background()
 	root := t.TempDir()
@@ -87,6 +96,7 @@ func TestReplacePreservesPlaylistAndManualLyrics(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	defer closeLibraryDatabasesForTest(service)
 	track := model.StreamingTrack{SourceID: "fixture", RemoteTrackID: "1", Title: "Incoming", Artist: "Artist"}
 	job := service.newJob("fixture", []model.StreamingTrack{track}, nil, "")
 	newFile := filepath.Join(t.TempDir(), "incoming.bin")
@@ -146,6 +156,7 @@ func TestImportPlaylistCreatesOriginStampedLocalPlaylist(t *testing.T) {
 	dbPath := filepath.Join(root, cache.LibraryDatabaseFilename)
 	service.config = cfg
 	service.library = &sqlImportLibrary{dbPath: dbPath}
+	defer closeLibraryDatabasesForTest(service)
 	progress, err := service.ImportPlaylist(ctx, "fixture", "p1")
 	if err != nil {
 		t.Fatal(err)
