@@ -122,15 +122,19 @@ func TestWindowChromeRendersAndToolbarActions(t *testing.T) {
 	if title.X > 40 {
 		t.Fatalf("desktop title is not at the far left: rect %#v", title)
 	}
-	if airplay != 1 || monitor != 1 {
+	wantAirplay := 0
+	if runtime.GOOS == "darwin" {
+		wantAirplay = 1
+	}
+	if airplay != wantAirplay || monitor != 1 {
 		t.Fatalf("slots built airplay=%d monitor=%d", airplay, monitor)
 	}
 	airplayRect, airplayOK := tester.Find("AirPlay")
 	monitorRect, monitorOK := tester.Find("Monitors")
-	if !airplayOK || !monitorOK {
+	if !monitorOK || airplayOK != (runtime.GOOS == "darwin") {
 		t.Fatalf("top-right toolbar buttons are missing")
 	}
-	if airplayRect.X >= monitorRect.X {
+	if airplayOK && airplayRect.X >= monitorRect.X {
 		t.Fatalf("toolbar order is airplay=%#v monitor=%#v, want AirPlay → Monitor", airplayRect, monitorRect)
 	}
 	if _, settingsFound := tester.Find("Settings"); settingsFound {
