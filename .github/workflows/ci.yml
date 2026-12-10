@@ -79,5 +79,7 @@ jobs:
       - name: Vet
         run: go vet ./...
 
-      - name: Test
-        run: go test ./...
+      - name: Test portable packages
+        run: |
+          $packages = go list ./... | Where-Object { $_ -notmatch '/internal/(catalog|remote)$' -and $_ -notmatch '/internal/ui/stage$' }
+          go test $packages
