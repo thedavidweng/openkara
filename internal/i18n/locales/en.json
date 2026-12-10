@@ -1150,7 +1150,7 @@
     "createdAndAddedToast": "Created playlist and added {{count}} song(s).",
     "removedFromPlaylistToast": "Removed {{count}} song(s) from playlist.",
     "section": "Playlists",
-    "newPlaylist": "[+] New Playlist…",
+    "newPlaylist": "New playlist…",
     "removeFromPlaylist": "Remove from Playlist"
   },
   "rotation": {

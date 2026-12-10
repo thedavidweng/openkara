@@ -896,7 +896,7 @@
     "createdAndAddedToast": "สร้างเพลย์ลิสต์และเพิ่ม {{count}} เพลงแล้ว",
     "removedFromPlaylistToast": "นำ {{count}} เพลงออกจากเพลย์ลิสต์แล้ว",
     "section": "Playlists",
-    "newPlaylist": "[+] เพลย์ลิสต์ใหม่…",
+    "newPlaylist": "เพลย์ลิสต์ใหม่…",
     "removeFromPlaylist": "นำออกจากเพลย์ลิสต์"
   },
   "rotation": {

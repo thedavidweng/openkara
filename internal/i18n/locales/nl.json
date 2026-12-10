@@ -896,7 +896,7 @@
     "createdAndAddedToast": "Afspeellijst gemaakt en {{count}} nummer(s) toegevoegd.",
     "removedFromPlaylistToast": "{{count}} nummer(s) uit afspeellijst verwijderd.",
     "section": "Playlists",
-    "newPlaylist": "[+] Nieuwe afspeellijst…",
+    "newPlaylist": "Nieuwe afspeellijst…",
     "removeFromPlaylist": "Uit afspeellijst verwijderen"
   },
   "rotation": {

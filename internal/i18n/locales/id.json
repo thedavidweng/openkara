@@ -896,7 +896,7 @@
     "createdAndAddedToast": "Membuat daftar putar dan menambahkan {{count}} lagu.",
     "removedFromPlaylistToast": "Menghapus {{count}} lagu dari daftar putar.",
     "section": "Playlists",
-    "newPlaylist": "[+] Daftar Putar Baru…",
+    "newPlaylist": "Daftar Putar Baru…",
     "removeFromPlaylist": "Hapus dari Daftar Putar"
   },
   "rotation": {

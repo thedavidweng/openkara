@@ -898,7 +898,7 @@
     "createdAndAddedToast": "Utworzono playlistę i dodano utworów: {{count}}.",
     "removedFromPlaylistToast": "Usunięto z playlisty utworów: {{count}}.",
     "section": "Playlists",
-    "newPlaylist": "[+] Nowa playlista…",
+    "newPlaylist": "Nowa playlista…",
     "removeFromPlaylist": "Usuń z playlisty"
   },
   "rotation": {

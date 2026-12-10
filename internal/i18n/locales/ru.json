@@ -898,7 +898,7 @@
     "createdAndAddedToast": "Плейлист создан, добавлено песен: {{count}}.",
     "removedFromPlaylistToast": "Из плейлиста удалено песен: {{count}}.",
     "section": "Playlists",
-    "newPlaylist": "[+] Новый плейлист…",
+    "newPlaylist": "Новый плейлист…",
     "removeFromPlaylist": "Убрать из плейлиста"
   },
   "rotation": {

@@ -79,10 +79,10 @@
     "modelDownloadHint": "首次分離歌曲時，會自動下載模型及其執行環境。"
   },
   "sidebar": {
-    "library": "Library",
+    "library": "曲庫",
     "allTracks": "全部曲目",
     "separated": "已分離",
-    "localMusic": "Songs",
+    "localMusic": "歌曲",
     "resize": "調整側欄寬度",
     "widthValue": "{{width}} px",
     "sortMode": {
@@ -109,7 +109,7 @@
       "message": "這會使用 4軌模式重新分離所有歌曲。音軌佔用的磁碟空間大約會加倍。",
       "confirm": "全部升級"
     },
-    "onlineSources": "Online sources",
+    "onlineSources": "線上來源",
     "youtubeLink": "YouTube 連結",
     "separateAllMenu": "Separate all…",
     "confirmSeparateAll": {
@@ -896,7 +896,7 @@
     "createdAndAddedToast": "已建立播放清單並加入 {{count}} 首歌曲。",
     "removedFromPlaylistToast": "已從播放清單移除 {{count}} 首歌曲。",
     "section": "Playlists",
-    "newPlaylist": "[+] 新增播放清單…",
+    "newPlaylist": "新增播放清單…",
     "removeFromPlaylist": "從播放清單移除"
   },
   "rotation": {

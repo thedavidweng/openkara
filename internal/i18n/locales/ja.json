@@ -896,7 +896,7 @@
     "createdAndAddedToast": "プレイリストを作成し、{{count}} 曲を追加しました。",
     "removedFromPlaylistToast": "{{count}} 曲をプレイリストから削除しました。",
     "section": "Playlists",
-    "newPlaylist": "[+] 新しいプレイリスト…",
+    "newPlaylist": "新しいプレイリスト…",
     "removeFromPlaylist": "プレイリストから削除"
   },
   "rotation": {
