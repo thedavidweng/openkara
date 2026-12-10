@@ -1863,6 +1863,10 @@ func sameActiveRelease(a, b storedSource) bool {
 func (h *Host) runtimeLocked(ctx context.Context, sourceID string) (*pluginRuntime, error) {
 	for {
 		h.mu.RLock()
+		if h.relocating {
+			h.mu.RUnlock()
+			return nil, ErrRelocating
+		}
 		if p := h.runtimes[sourceID]; p != nil && !p.stopped.Load() {
 			h.mu.RUnlock()
 			return p, nil

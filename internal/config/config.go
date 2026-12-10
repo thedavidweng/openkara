@@ -93,6 +93,7 @@ type AppConfig struct {
 	UpdatePolicy                        *UpdatePolicy             `json:"update_policy,omitempty"`
 	YoutubeSourceEnabled                *bool                     `json:"youtube_source_enabled,omitempty"`
 	RemoteCacheBytesLimit               *uint64                   `json:"remote_cache_bytes_limit,omitempty"`
+	StreamingSourcesICloud              bool                      `json:"streaming_sources_icloud,omitempty"`
 	PendingMirrorRestore                bool                      `json:"pending_mirror_restore,omitempty"`
 	PendingMirrorRestoreActiveLibraryID *string                   `json:"pending_mirror_restore_active_library_id,omitempty"`
 	WindowState                         *WindowState              `json:"window_state,omitempty"`
