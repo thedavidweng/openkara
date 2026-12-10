@@ -70,9 +70,6 @@ func (r *Root) DBPath() string {
 func (r *Root) MediaPath(hash, ext string) string {
 	return filepath.Join(r.path, "media", hash+"."+ext)
 }
-func (r *Root) MediaGAudioPath(hash, ext string) string {
-	return filepath.Join(r.path, "media-g", hash+"."+ext)
-}
 func (r *Root) MediaGCDGPath(hash string) string {
 	return filepath.Join(r.path, "media-g", hash+".cdg")
 }
@@ -82,10 +79,6 @@ func (r *Root) MediaGZipPath(hash string) string {
 func (r *Root) ArtworkPath(name string) string { return filepath.Join(r.path, "artwork", name) }
 func (r *Root) Resolve(portable string) string {
 	return filepath.Join(r.path, filepath.FromSlash(portable))
-}
-func (r *Root) IsInside(path string) bool {
-	rel, err := filepath.Rel(r.path, path)
-	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
 }
 func (r *Root) ToRelative(path string) (string, error) {
 	abs, err := filepath.Abs(path)
