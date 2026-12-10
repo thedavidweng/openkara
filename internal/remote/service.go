@@ -573,10 +573,18 @@ func (s *Service) SetCacheLimit(ctx context.Context, bytes uint64) error {
 }
 func (s *Service) ClearCache(ctx context.Context) error { return s.cache.Clear(ctx) }
 func (s *Service) PinSong(ctx context.Context, songHash string) error {
-	return s.cache.Pin(ctx, activeID(s.cfg), mediaPathForHash(s.cfg, songHash))
+	rel, err := s.portableMediaPath(songHash)
+	if err != nil {
+		return err
+	}
+	return s.cache.Pin(ctx, activeID(s.cfg), rel)
 }
 func (s *Service) UnpinSong(ctx context.Context, songHash string) error {
-	return s.cache.Unpin(ctx, activeID(s.cfg), mediaPathForHash(s.cfg, songHash))
+	rel, err := s.portableMediaPath(songHash)
+	if err != nil {
+		return err
+	}
+	return s.cache.Unpin(ctx, activeID(s.cfg), rel)
 }
 func activeID(cfg *config.Manager) string {
 	if cfg != nil && cfg.Config().ActiveLibraryID != nil {
@@ -584,10 +592,32 @@ func activeID(cfg *config.Manager) string {
 	}
 	return ""
 }
-func mediaPathForHash(cfg *config.Manager, hash string) string { return "media/" + hash }
+func (s *Service) portableMediaPath(songHash string) (string, error) {
+	cfgValue := s.cfg.Config()
+	active := cfgValue.ActiveLibrary()
+	if active == nil {
+		return "", os.ErrNotExist
+	}
+	dbPath := liveDBPath(s.liveRoot(active.ID))
+	if active.CachedDBPath != nil && *active.CachedDBPath != "" {
+		dbPath = *active.CachedDBPath
+	}
+	db, err := sql.Open("sqlite", dbPath)
+	if err != nil {
+		return "", err
+	}
+	defer db.Close()
+	var rel string
+	if err := db.QueryRow(`SELECT file_path FROM songs WHERE hash = ?`, songHash).Scan(&rel); err != nil {
+		return "", err
+	}
+	rel = strings.ReplaceAll(rel, "\\", "/")
+	if err := ValidateObjectPath(rel); err != nil || (!strings.HasPrefix(rel, "media/") && !strings.HasPrefix(rel, "media-g/")) {
+		return "", ErrIntegrity
+	}
+	return rel, nil
+}
 func (s *Service) OpenRangeReader(ctx context.Context, songID string) (io.ReadSeekCloser, int64, error) {
-	lib := s.findLibrary(songID)
-	_ = lib
 	cfgValue := s.cfg.Config()
 	active := cfgValue.ActiveLibrary()
 	if active == nil || active.Kind != model.LibraryKindRemote {
@@ -597,7 +627,10 @@ func (s *Service) OpenRangeReader(ctx context.Context, songID string) (io.ReadSe
 	if err != nil {
 		return nil, 0, err
 	}
-	rel := mediaPathForHash(s.cfg, songID)
+	rel, err := s.portableMediaPath(songID)
+	if err != nil {
+		return nil, 0, err
+	}
 	reader, err := s.cache.OpenRangeReader(ctx, rt.store, active.ID, rel, 0)
 	if err != nil {
 		return nil, 0, err
