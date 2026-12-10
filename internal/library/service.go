@@ -610,6 +610,10 @@ func finishImportSong(song *model.Song, source string, m mediaMetadata, root *Ro
 	return preparedImport{source: source, song: song, lyrics: importLyrics(source, m.Lyrics, song.Hash, now)}
 }
 
+func importedSong(hash string, m mediaMetadata, title *string, now int64, ext string) model.Song {
+	return model.Song{Hash: hash, AudioSourceKind: model.AudioSourceOriginal, Title: title, Artist: m.Artist, Album: m.Album, DurationMS: m.DurationMS, CoverArt: m.CoverArt, HasCoverArt: m.CoverArt != nil, ImportedAt: now, OriginalExt: &ext}
+}
+
 func prepareImportItem(job importJob, root *Root, covers *artworkDedupe, now int64) preparedImport {
 	if job.zip {
 		asset, err := inspectMediaGZip(job.path)
@@ -623,7 +627,8 @@ func prepareImportItem(job importJob, root *Root, covers *artworkDedupe, now int
 			title = &asset.stem
 		}
 		kind := model.MediaGZip
-		song := model.Song{Hash: mediaGHash, FilePath: sptr("media-g/" + mediaGHash + ".zip"), MediaGContainer: &kind, AudioSourceKind: model.AudioSourceOriginal, Title: title, Artist: m.Artist, Album: m.Album, DurationMS: m.DurationMS, CoverArt: m.CoverArt, HasCoverArt: m.CoverArt != nil, ImportedAt: now, OriginalExt: &asset.ext}
+		song := importedSong(mediaGHash, m, title, now, asset.ext)
+		song.FilePath, song.MediaGContainer = sptr("media-g/"+mediaGHash+".zip"), &kind
 		if err := copyAtomic(job.path, root.MediaGZipPath(mediaGHash)); err != nil {
 			return preparedImport{source: job.path, err: err}
 		}
@@ -659,14 +664,16 @@ func prepareImportItem(job importJob, root *Root, covers *artworkDedupe, now int
 			return preparedImport{source: a, err: err}
 		}
 		kind := model.MediaGPaired
-		song := model.Song{Hash: mediaGHash, FilePath: sptr("media-g/" + mediaGHash + "." + ext), CdgPath: sptr("media-g/" + mediaGHash + ".cdg"), MediaGContainer: &kind, AudioSourceKind: model.AudioSourceOriginal, Title: title, Artist: m.Artist, Album: m.Album, DurationMS: m.DurationMS, CoverArt: m.CoverArt, HasCoverArt: m.CoverArt != nil, ImportedAt: now, OriginalExt: &ext}
+		song := importedSong(mediaGHash, m, title, now, ext)
+		song.FilePath, song.CdgPath, song.MediaGContainer = sptr("media-g/"+mediaGHash+"."+ext), sptr("media-g/"+mediaGHash+".cdg"), &kind
 		return finishImportSong(&song, a, m, root, covers, now)
 	}
 	audioHash, err := copyHashed(a, filepath.Join(root.Path(), "media"), ext, h, nil)
 	if err != nil {
 		return preparedImport{source: a, err: err}
 	}
-	song := model.Song{Hash: audioHash, FilePath: sptr("media/" + audioHash + "." + ext), AudioSourceKind: model.AudioSourceOriginal, Title: title, Artist: m.Artist, Album: m.Album, DurationMS: m.DurationMS, CoverArt: m.CoverArt, HasCoverArt: m.CoverArt != nil, ImportedAt: now, OriginalExt: &ext}
+	song := importedSong(audioHash, m, title, now, ext)
+	song.FilePath = sptr("media/" + audioHash + "." + ext)
 	return finishImportSong(&song, a, m, root, covers, now)
 }
 
@@ -842,6 +849,21 @@ func (s *Service) SetSongInstrumental(ctx context.Context, id string, v bool) er
 func (s *Service) SetSongLanguage(ctx context.Context, id string, language *string) error {
 	return s.countedSongUpdate(ctx, id, func(db *cache.DB) (int64, error) { return db.UpdateSongLanguage(ctx, id, language) })
 }
+func readSongMetadata(root *Root, song *model.Song) mediaMetadata {
+	if song.IsMediaGZip() && song.FilePath != nil {
+		if asset, err := inspectMediaGZip(root.Resolve(*song.FilePath)); err == nil {
+			m, _ := readMetadataBytes(asset.audio, asset.ext)
+			return m
+		}
+		return mediaMetadata{}
+	}
+	if song.FilePath == nil {
+		return mediaMetadata{}
+	}
+	m, _ := readMetadata(root.Resolve(*song.FilePath))
+	return m
+}
+
 func (s *Service) CoverArt(ctx context.Context, id string, size model.CoverArtSize) ([]byte, error) {
 	root, db, e := s.active()
 	if e != nil {
@@ -951,15 +973,7 @@ func (s *Service) SongProperties(ctx context.Context, id string) (model.SongProp
 	if err != nil {
 		return model.SongProperties{}, err
 	}
-	var m mediaMetadata
-	if song.IsMediaGZip() {
-		asset, e := inspectMediaGZip(path)
-		if e == nil {
-			m, _ = readMetadataBytes(asset.audio, asset.ext)
-		}
-	} else {
-		m, _ = readMetadata(path)
-	}
+	m := readSongMetadata(root, song)
 	format := ""
 	if song.OriginalExt != nil {
 		format = *song.OriginalExt
