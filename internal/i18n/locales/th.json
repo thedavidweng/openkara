@@ -156,7 +156,8 @@
     "cut": "ตัด",
     "copy": "คัดลอก",
     "paste": "วาง",
-    "selectAll": "เลือกทั้งหมด"
+    "selectAll": "เลือกทั้งหมด",
+    "checkForUpdates": "Check for Updates…"
   },
   "library": {
     "noTracks": "ยังไม่มีเพลง",
@@ -587,7 +588,9 @@
       "addFolderDescription": "Use a folder on this Mac or an external drive.",
       "addICloudDescription": "Use the OpenKara folder in iCloud Drive.",
       "folder": "Folder",
-      "icloudSection": "Syncing"
+      "icloudSection": "Syncing",
+      "addLibraryTitle": "Add library",
+      "addAction": "Add"
     },
     "stemMode": {
       "label": "โหมดการแยกสเต็ม",
@@ -928,7 +931,8 @@
     "general": {
       "label": "General",
       "reporting": "Reporting a bug? Copy this info into your report."
-    }
+    },
+    "more": "More"
   },
   "bootstrap": {
     "modelRequired": "จำเป็นต้องมีโมเดลแยกเสียงด้วย AI สำหรับโหมดคาราโอเกะ",

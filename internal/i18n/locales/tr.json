@@ -156,7 +156,8 @@
     "cut": "Kes",
     "copy": "Kopyala",
     "paste": "Yapıştır",
-    "selectAll": "Tümünü Seç"
+    "selectAll": "Tümünü Seç",
+    "checkForUpdates": "Check for Updates…"
   },
   "library": {
     "noTracks": "Henüz parça yok",
@@ -587,7 +588,9 @@
       "addFolderDescription": "Use a folder on this Mac or an external drive.",
       "addICloudDescription": "Use the OpenKara folder in iCloud Drive.",
       "folder": "Folder",
-      "icloudSection": "Syncing"
+      "icloudSection": "Syncing",
+      "addLibraryTitle": "Add library",
+      "addAction": "Add"
     },
     "stemMode": {
       "label": "Katman Ayırma Modu",
@@ -928,7 +931,8 @@
     "general": {
       "label": "General",
       "reporting": "Reporting a bug? Copy this info into your report."
-    }
+    },
+    "more": "More"
   },
   "bootstrap": {
     "modelRequired": "Karaoke modu için yapay zeka ayırma modeli gerekli.",

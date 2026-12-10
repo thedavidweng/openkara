@@ -156,7 +156,8 @@
     "cut": "Potong",
     "copy": "Salin",
     "paste": "Tempel",
-    "selectAll": "Pilih Semua"
+    "selectAll": "Pilih Semua",
+    "checkForUpdates": "Check for Updates…"
   },
   "library": {
     "noTracks": "Belum ada trek",
@@ -587,7 +588,9 @@
       "addFolderDescription": "Use a folder on this Mac or an external drive.",
       "addICloudDescription": "Use the OpenKara folder in iCloud Drive.",
       "folder": "Folder",
-      "icloudSection": "Syncing"
+      "icloudSection": "Syncing",
+      "addLibraryTitle": "Add library",
+      "addAction": "Add"
     },
     "stemMode": {
       "label": "Mode Pemisahan Stem",
@@ -928,7 +931,8 @@
     "general": {
       "label": "General",
       "reporting": "Reporting a bug? Copy this info into your report."
-    }
+    },
+    "more": "More"
   },
   "bootstrap": {
     "modelRequired": "Model pemisahan AI diperlukan untuk mode karaoke.",

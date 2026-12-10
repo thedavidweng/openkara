@@ -156,7 +156,8 @@
     "cut": "Вырезать",
     "copy": "Копировать",
     "paste": "Вставить",
-    "selectAll": "Выделить все"
+    "selectAll": "Выделить все",
+    "checkForUpdates": "Check for Updates…"
   },
   "library": {
     "noTracks": "Пока нет треков",
@@ -589,7 +590,9 @@
       "addFolderDescription": "Use a folder on this Mac or an external drive.",
       "addICloudDescription": "Use the OpenKara folder in iCloud Drive.",
       "folder": "Folder",
-      "icloudSection": "Syncing"
+      "icloudSection": "Syncing",
+      "addLibraryTitle": "Add library",
+      "addAction": "Add"
     },
     "stemMode": {
       "label": "Режим разделения на дорожки",
@@ -930,7 +933,8 @@
     "general": {
       "label": "General",
       "reporting": "Reporting a bug? Copy this info into your report."
-    }
+    },
+    "more": "More"
   },
   "bootstrap": {
     "modelRequired": "Для режима караоке требуется модель разделения ИИ.",

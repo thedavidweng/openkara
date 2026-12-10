@@ -5,6 +5,7 @@ import (
 	"runtime"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/plugins/updater"
 	"github.com/egoist/mygo/ui"
 	appstate "github.com/thedavidweng/openkara/internal/ui/state"
 )
@@ -188,7 +189,7 @@ func BuildAppMenu(store *appstate.Store, win *mygo.Window) *mygo.Menu {
 	items := []*mygo.MenuItem{}
 	if mac {
 		items = append(items, &mygo.MenuItem{Label: tr(store, "app.name"), Submenu: []*mygo.MenuItem{
-			{Role: mygo.RoleAbout}, mygo.Separator(), {Label: tr(store, "windowChrome.settings"), Accelerator: "CmdOrCtrl+,", Click: toggleSettings},
+			{Role: mygo.RoleAbout}, {Label: tr(store, "windowChrome.checkForUpdates"), Click: click(func() { updater.CheckForUpdates() })}, mygo.Separator(), {Label: tr(store, "windowChrome.settings"), Accelerator: "CmdOrCtrl+,", Click: toggleSettings},
 			{Label: tr(store, "windowChrome.switchLibrary"), Click: toggleSettings}, mygo.Separator(), {Role: mygo.RoleServices}, mygo.Separator(), {Role: mygo.RoleHide}, {Role: mygo.RoleHideOthers},
 			mygo.Separator(), {Role: mygo.RoleQuit},
 		}})

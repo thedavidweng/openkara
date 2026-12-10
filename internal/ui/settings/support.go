@@ -148,7 +148,9 @@ func pageTitle(store *appstate.Store, key string) {
 func section(store *appstate.Store, titleKey string, body func()) {
 	theme := themeOf(store)
 	ui.Column().Style(style.Width(style.Fill), style.Gap(2)).Children(func() {
-		ui.Text(trd(store, titleKey)).Style(style.FontSize(theme.Type.Small), style.FontWeight(style.Semibold), style.TextColor(theme.TextDim), style.Padding(0, 0, 6, 0))
+		if titleKey != "" {
+			ui.Text(trd(store, titleKey)).Style(style.FontSize(theme.Type.Small), style.FontWeight(style.Semibold), style.TextColor(theme.TextDim), style.Padding(0, 0, 6, 0))
+		}
 		ui.Column().Style(style.Width(style.Fill), style.Gap(2)).Children(body)
 	})
 }
@@ -187,7 +189,7 @@ func destructiveButton[V ui.StringValue](label V, onClick func()) ui.Element {
 }
 
 func moreButton(store *appstate.Store, label string, build func(*ui.Menu)) ui.Element {
-	return ui.PopoverMenuButton("…", build).Label(label).Style(style.MinWidth(28), style.MinHeight(24))
+	return ui.Button("…").PopoverMenuButton(build).Label(label).Tooltip(tr(store, "settings.more")).Style(style.MinWidth(28), style.MinHeight(24))
 }
 
 func field(store *appstate.Store, labelKey string, value *ui.Signal[string], placeholder string) {

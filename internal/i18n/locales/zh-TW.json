@@ -156,7 +156,8 @@
     "cut": "剪下",
     "copy": "複製",
     "paste": "貼上",
-    "selectAll": "全選"
+    "selectAll": "全選",
+    "checkForUpdates": "Check for Updates…"
   },
   "library": {
     "noTracks": "尚無曲目",
@@ -587,7 +588,9 @@
       "addFolderDescription": "Use a folder on this Mac or an external drive.",
       "addICloudDescription": "Use the OpenKara folder in iCloud Drive.",
       "folder": "Folder",
-      "icloudSection": "Syncing"
+      "icloudSection": "Syncing",
+      "addLibraryTitle": "Add library",
+      "addAction": "Add"
     },
     "stemMode": {
       "label": "音軌分離模式",
@@ -928,7 +931,8 @@
     "general": {
       "label": "General",
       "reporting": "Reporting a bug? Copy this info into your report."
-    }
+    },
+    "more": "More"
   },
   "bootstrap": {
     "modelRequired": "卡拉OK模式需要 AI 分離模型。",
