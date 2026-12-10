@@ -67,72 +67,6 @@ type StreamingImportState struct {
 	Result           *model.StreamingImportProgress
 }
 
-type DialogKind string
-
-const (
-	DialogNone              DialogKind = ""
-	DialogConfirmation      DialogKind = "confirmation"
-	DialogInput             DialogKind = "input"
-	DialogSongEdit          DialogKind = "song_edit"
-	DialogSongProperties    DialogKind = "song_properties"
-	DialogLyricsEdit        DialogKind = "lyrics_edit"
-	DialogSingerPicker      DialogKind = "singer_picker"
-	DialogPlayableMatch     DialogKind = "playable_match"
-	DialogLibraryDecision   DialogKind = "library_decision"
-	DialogCdgImportChoice   DialogKind = "cdg_import_choice"
-	DialogRemoteWizard      DialogKind = "remote_wizard"
-	DialogICloudChoice      DialogKind = "icloud_choice"
-	DialogIntegrityReport   DialogKind = "integrity_report"
-	DialogSourceAction      DialogKind = "source_action"
-	DialogSourceMarket      DialogKind = "source_market"
-	DialogYoutubeLink       DialogKind = "youtube_link_popover"
-	DialogToastNotification DialogKind = "toast_notification"
-)
-
-type ConfirmationDialog struct {
-	Title, Message, ConfirmLabel, CancelLabel string
-	Danger                                    bool
-	OnConfirm                                 func()
-}
-
-type InputDialog struct {
-	Title, Message, Value, Placeholder, SubmitLabel string
-	OnSubmit                                        func(string)
-}
-
-type SongEditDialog struct{ Song model.Song }
-type SongPropertiesDialog struct{ SongID string }
-type LyricsEditDialog struct{ SongID, Text string }
-
-type SingerPickerDialog struct {
-	QueueEntryID string
-	Singer       *string
-}
-type PlayableMatchDialog struct {
-	SongID string
-	Match  *model.PlayableMatch
-}
-type LibraryDecisionDialog struct{ Conflict model.ImportConflictPrompt }
-type CdgImportChoiceDialog struct{ AudioPaths, CdgPaths []string }
-
-type ICloudChoiceDialog struct{}
-
-type RemoteWizardDialog struct {
-	Provider                                  model.RemoteProvider
-	DisplayName, ServerURL, RemoteRootLocator string
-	RemotePathDisplay, ReauthorizeLibraryID   string
-}
-
-type IntegrityReportDialog struct{ Report *model.IntegrityReport }
-
-type SourceActionDialog struct {
-	SourceID, Action, Title, Message, ConfirmLabel string
-	Danger                                         bool
-}
-
-type SourceMarketDialog struct{ Entry *model.SourceMarketEntry }
-type YoutubeLinkDialog struct{ URL string }
-
 type ToastKind string
 
 const (
@@ -149,26 +83,6 @@ type ToastNotification struct {
 	Progress           float64
 	Indeterminate      bool
 	CreatedAt          time.Time
-}
-
-type ActiveDialogState struct {
-	Kind            DialogKind
-	Confirmation    *ConfirmationDialog
-	Input           *InputDialog
-	SongEdit        *SongEditDialog
-	SongProperties  *SongPropertiesDialog
-	LyricsEdit      *LyricsEditDialog
-	SingerPicker    *SingerPickerDialog
-	PlayableMatch   *PlayableMatchDialog
-	LibraryDecision *LibraryDecisionDialog
-	CdgImportChoice *CdgImportChoiceDialog
-	RemoteWizard    *RemoteWizardDialog
-	ICloudChoice    *ICloudChoiceDialog
-	IntegrityReport *IntegrityReportDialog
-	SourceAction    *SourceActionDialog
-	SourceMarket    *SourceMarketDialog
-	YoutubeLink     *YoutubeLinkDialog
-	Toast           *ToastNotification
 }
 
 type BannerKind string
@@ -254,9 +168,9 @@ type Store struct {
 	RemoteState      *ui.Signal[remote.State]
 	RemoteError      *ui.Signal[string]
 
-	ActiveDialog *ui.Signal[ActiveDialogState]
-	Banner       *ui.Signal[*BannerState]
-	Toasts       *ui.Signal[[]ToastNotification]
+	YoutubeLinkOpen *ui.Signal[bool]
+	Banner          *ui.Signal[*BannerState]
+	Toasts          *ui.Signal[[]ToastNotification]
 
 	post     atomic.Value // stores MainThreadPoster
 	toastSeq atomic.Uint64
@@ -362,7 +276,7 @@ func NewStore(services *app.Services, post MainThreadPoster, systemDark ...func(
 		RemoteLibraries: dataSignal[[]model.RegisteredLibrary](nil), RemoteCacheStats: ui.NewSignal(model.RemoteCacheStats{}),
 		RemoteState: ui.NewSignal(remote.State("")), RemoteError: ui.NewSignal(""),
 
-		ActiveDialog: dataSignal(ActiveDialogState{}), Banner: dataSignal[*BannerState](nil), Toasts: dataSignal[[]ToastNotification](nil),
+		YoutubeLinkOpen: dataSignal(false), Banner: dataSignal[*BannerState](nil), Toasts: dataSignal[[]ToastNotification](nil),
 	}
 	s.post.Store(post)
 	ui.Watch(func() string { return stringValue(s.Playback.Get().SongID) }, s.handlePlaybackSongChange)
@@ -396,12 +310,6 @@ func (s *Store) services() app.Services {
 func (s *Store) SetSidebarWidth(width float32) {
 	s.dispatch(func() { s.SidebarWidth.Set(max(SidebarMinWidth, min(SidebarMaxWidth, width))) })
 }
-
-func (s *Store) ShowDialog(dialog ActiveDialogState) {
-	s.dispatch(func() { s.ActiveDialog.Set(dialog) })
-}
-
-func (s *Store) CloseDialog() { s.dispatch(func() { s.ActiveDialog.Set(ActiveDialogState{}) }) }
 
 func (s *Store) updateToasts(update func([]ToastNotification) []ToastNotification) {
 	s.dispatch(func() { s.Toasts.Set(update(append([]ToastNotification(nil), s.Toasts.Peek()...))) })

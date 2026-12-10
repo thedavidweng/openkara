@@ -608,7 +608,7 @@ func openLyricsEditor(store *appstate.Store) {
 		}
 	}
 	if songID != "" {
-		store.ShowDialog(appstate.ActiveDialogState{Kind: appstate.DialogLyricsEdit, LyricsEdit: &appstate.LyricsEditDialog{SongID: songID, Text: text}})
+		lyricsEditDialog.Set(&lyricsEditRequest{songID: songID, text: text})
 	}
 }
 

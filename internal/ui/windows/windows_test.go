@@ -490,16 +490,16 @@ func TestYoutubeLinkModalOpensAndClosesWithStoreDialog(t *testing.T) {
 	if tester.HasText("Add a YouTube link") {
 		t.Fatal("YouTube modal opened before its dialog state")
 	}
-	store.ActiveDialog.Set(appstate.ActiveDialogState{Kind: appstate.DialogYoutubeLink})
+	store.YoutubeLinkOpen.Set(true)
 	tester.Frame()
 	if !tester.HasText("Add a YouTube link") || !tester.HasText("Play Now") {
 		t.Fatalf("YouTube modal missing: %q", tester.Texts())
 	}
-	store.CloseDialog()
+	store.YoutubeLinkOpen.Set(false)
 	poster.drain()
 	tester.Advance(300 * time.Millisecond)
 	if tester.HasText("Add a YouTube link") {
-		t.Fatal("YouTube modal stayed open after CloseDialog")
+		t.Fatal("YouTube modal stayed open after close")
 	}
 	tester.Close()
 }

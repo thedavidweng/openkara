@@ -210,19 +210,18 @@ func YoutubeLinkModal(store *appstate.Store) ui.Element {
 	input := ui.NewSignal("")
 	errorText := ui.NewSignal("")
 	loading := ui.NewSignal(false)
-	ui.WatchFunc(store.ActiveDialog.Get, func(state, _ appstate.ActiveDialogState) {
-		isOpen := state.Kind == appstate.DialogYoutubeLink
+	ui.Watch(store.YoutubeLinkOpen.Get, func(isOpen, _ bool) {
 		open.Set(isOpen)
 		if isOpen {
 			errorText.Set("")
-			if state.YoutubeLink != nil && input.Peek() == "" {
-				input.Set(state.YoutubeLink.URL)
+			if input.Peek() == "" {
+				input.Set(store.ActiveYoutubeURL.Peek())
 			}
 		}
-	}, nil)
+	})
 	ui.Watch(open.Get, func(isOpen, _ bool) {
-		if !isOpen && store.ActiveDialog.Peek().Kind == appstate.DialogYoutubeLink {
-			store.CloseDialog()
+		if !isOpen && store.YoutubeLinkOpen.Peek() {
+			store.YoutubeLinkOpen.Set(false)
 		}
 	})
 	launch := func(playFirst bool) {
@@ -247,7 +246,7 @@ func YoutubeLinkModal(store *appstate.Store) ui.Element {
 			}
 			queueYoutubeItems(store, resolution.Items, playFirst)
 			input.Set("")
-			store.CloseDialog()
+			store.YoutubeLinkOpen.Set(false)
 		})
 	}
 	uikit.ModalShell(theme, open, tr(store, "youtube.popoverTitle"), func(panel ui.Element) {
@@ -263,7 +262,7 @@ func YoutubeLinkModal(store *appstate.Store) ui.Element {
 			}).Style(style.Align(style.Center))
 		})
 	}, func(row ui.Element) {
-		uikit.Button(theme, tr(store, "common.cancel"), uikit.ButtonOptions{Variant: uikit.ButtonGhost, OnClick: store.CloseDialog})
+		uikit.Button(theme, tr(store, "common.cancel"), uikit.ButtonOptions{Variant: uikit.ButtonGhost, OnClick: func() { store.YoutubeLinkOpen.Set(false) }})
 		uikit.Button(theme, func() string {
 			if youtubeInputIsPlaylist(input.Get()) {
 				return tr(store, "youtube.addToQueue")

@@ -110,17 +110,6 @@ func TestDialogsToastsAndRunValue(t *testing.T) {
 	poster := &queuedPoster{}
 	store := NewStore(nil, poster.post)
 
-	store.ShowDialog(ActiveDialogState{Kind: DialogConfirmation, Confirmation: &ConfirmationDialog{Title: "Delete?"}})
-	poster.drain()
-	if got := store.ActiveDialog.Get(); got.Kind != DialogConfirmation || got.Confirmation == nil {
-		t.Fatalf("dialog not shown: %+v", got)
-	}
-	store.CloseDialog()
-	poster.drain()
-	if got := store.ActiveDialog.Get(); got.Kind != DialogNone {
-		t.Fatalf("dialog not closed: %+v", got)
-	}
-
 	store.ReportError("Save song", errors.New("disk full"))
 	poster.drain()
 	toasts := store.Toasts.Get()

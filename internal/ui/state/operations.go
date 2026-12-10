@@ -15,6 +15,14 @@ func (s *Store) T(key string, vars ...map[string]any) string {
 	return key
 }
 
+// TD is the dynamic form of T for reactive text.
+func (s *Store) TD(key string, vars ...map[string]any) func() string {
+	return func() string {
+		s.Locale.Get()
+		return s.T(key, vars...)
+	}
+}
+
 // SaveConfig persists one settings mutation without blocking the UI thread.
 func (s *Store) SaveConfig(action string, mutate func(*config.AppConfig)) {
 	if s == nil || s.Services == nil || s.Services.Config == nil || mutate == nil {

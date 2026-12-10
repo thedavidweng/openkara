@@ -128,16 +128,6 @@ func watchChanges[T comparable](compute func() T, apply func(T, T)) {
 	})
 }
 
-func dialogOpen(store *appstate.Store) *ui.Signal[bool] {
-	open := ui.NewSignal(true)
-	ui.Watch(open.Get, func(value, _ bool) {
-		if !value {
-			store.CloseDialog()
-		}
-	})
-	return open
-}
-
 // The settings pages are plain grouped rows, as in System Settings: no cards,
 // no in-content window chrome, and controls on the trailing side.
 func pageTitle(store *appstate.Store, key string) {
@@ -205,23 +195,6 @@ func detailLine[V ui.StringValue](label string, value V) {
 		ui.Text(label).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted), style.Width(110), style.NoShrink(true))
 		ui.Text(value).Style(style.FontSize(11), style.TextColor(style.Palette.Text), style.Grow(1), style.MinWidth(0.01))
 	})
-}
-
-func modal(store *appstate.Store, title string, width float32, body, footer func()) {
-	ui.Dialog(dialogOpen(store), func(panel ui.Element) {
-		panel.Label(title).Style(style.Width(width), style.MaxWidth(width), style.Padding(18), style.Gap(12))
-		ui.Text(title).Style(style.FontSize(15), style.FontWeight(style.Semibold))
-		if body != nil {
-			ui.Column().Style(style.Width(style.Fill), style.Gap(10)).Children(body)
-		}
-		if footer != nil {
-			ui.Row().Style(style.Width(style.Fill), style.Justify(style.End), style.Gap(8), style.Padding(6, 0, 0, 0)).Children(footer)
-		}
-	})
-}
-
-func closeDialogButton[V ui.StringValue](store *appstate.Store, label V) {
-	ui.Button(label).OnClick(func() { store.CloseDialog() })
 }
 
 func byteProgress(downloaded, total *uint64) any {

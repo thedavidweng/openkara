@@ -291,51 +291,43 @@ func deleteSongs(store *appstate.Store, ids []string) {
 	if len(ids) == 1 {
 		label = "Delete song?"
 	}
-	store.ShowDialog(appstate.ActiveDialogState{Kind: appstate.DialogConfirmation, Confirmation: &appstate.ConfirmationDialog{
-		Title: label, Message: "This removes the selected music from the library.", ConfirmLabel: "Delete", CancelLabel: "Cancel", Danger: true,
-		OnConfirm: func() {
-			store.CloseDialog()
-			store.Run("Delete songs", func(ctx context.Context) error {
-				if _, err := store.Services.Library.DeleteSongs(ctx, ids); err != nil {
-					return err
-				}
-				var err error
-				for _, svc := range []deletionInvalidator{store.Services.Audio, store.Services.CDG, store.Services.Lyrics} {
-					if svc != nil && err == nil {
-						err = svc.InvalidateDeletedSongs(ctx, ids)
-					}
-				}
-				store.RefreshLibrary()
+	askConfirm(label, "This removes the selected music from the library.", "Delete", true, func() {
+		store.Run("Delete songs", func(ctx context.Context) error {
+			if _, err := store.Services.Library.DeleteSongs(ctx, ids); err != nil {
 				return err
-			})
-		},
-	}})
+			}
+			var err error
+			for _, svc := range []deletionInvalidator{store.Services.Audio, store.Services.CDG, store.Services.Lyrics} {
+				if svc != nil && err == nil {
+					err = svc.InvalidateDeletedSongs(ctx, ids)
+				}
+			}
+			store.RefreshLibrary()
+			return err
+		})
+	})
 }
 
 func createPlaylistDialog(store *appstate.Store, addSongIDs []string) {
 	if store.Services == nil || store.Services.Library == nil {
 		return
 	}
-	store.ShowDialog(appstate.ActiveDialogState{Kind: appstate.DialogInput, Input: &appstate.InputDialog{
-		Title: "Create Playlist", Placeholder: "Playlist name", SubmitLabel: "Create",
-		OnSubmit: func(name string) {
-			name = strings.TrimSpace(name)
-			if name == "" {
-				return
+	askInput("Create Playlist", "Playlist name", "Create", func(name string) {
+		name = strings.TrimSpace(name)
+		if name == "" {
+			return
+		}
+		store.Run("Create playlist", func(ctx context.Context) error {
+			playlist, err := store.Services.Library.CreatePlaylist(ctx, name)
+			if err == nil && len(addSongIDs) > 0 {
+				err = store.Services.Library.AddSongsToPlaylist(ctx, playlist.ID, addSongIDs)
 			}
-			store.CloseDialog()
-			store.Run("Create playlist", func(ctx context.Context) error {
-				playlist, err := store.Services.Library.CreatePlaylist(ctx, name)
-				if err == nil && len(addSongIDs) > 0 {
-					err = store.Services.Library.AddSongsToPlaylist(ctx, playlist.ID, addSongIDs)
-				}
-				if err == nil {
-					store.RefreshLibrary()
-				}
-				return err
-			})
-		},
-	}})
+			if err == nil {
+				store.RefreshLibrary()
+			}
+			return err
+		})
+	})
 }
 
 func ImportPaths(store *appstate.Store, paths []string) {

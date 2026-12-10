@@ -161,7 +161,6 @@ func (a *App) RootView() ui.Element {
 			})
 		})
 
-		settings.DialogHost(store)
 		windows.YoutubeLinkModal(store)
 	})
 	return root
@@ -175,6 +174,8 @@ func (a *App) HandleDeepLink(raw string) bool {
 		return false
 	}
 	a.Store.PendingRegistryURL.Set(target)
+	a.Store.SettingsTab.Set(appstate.SettingsTabOnlineSources)
+	a.Store.SettingsOpen.Set(true)
 	return true
 }
 
