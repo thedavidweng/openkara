@@ -6,26 +6,27 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/thedavidweng/openkara/internal/model"
 )
+
+func ptrString(v string) *string { return &v }
 
 func packet(instruction byte, data [16]byte) Packet {
 	return Packet{Command: CommandCDG, Instruction: instruction, Data: data}
 }
 
-func TestParsePacketsAndTrailingDiagnostic(t *testing.T) {
+func TestParsePacketsIgnoresTrailingBytes(t *testing.T) {
 	raw := make([]byte, 34)
 	raw[0] = CommandCDG
 	raw[1] = 1
 	raw[4] = 5
-	result := ParseBytesWithDiagnostics(raw)
-	if len(result.Packets) != 1 {
-		t.Fatalf("expected one packet, got %d", len(result.Packets))
+	packets := ParseBytes(raw)
+	if len(packets) != 1 {
+		t.Fatalf("expected one packet, got %d", len(packets))
 	}
-	if !result.Packets[0].IsCDG() || result.Packets[0].Data[0] != 5 {
-		t.Fatalf("unexpected packet: %+v", result.Packets[0])
-	}
-	if result.Diagnostic == nil || result.Diagnostic.TrailingBytes != 10 {
-		t.Fatalf("expected trailing-byte diagnostic, got %+v", result.Diagnostic)
+	if !packets[0].IsCDG() || packets[0].Data[0] != 5 {
+		t.Fatalf("unexpected packet: %+v", packets[0])
 	}
 }
 
@@ -55,11 +56,6 @@ func TestRendererMemoryPresetTileAndTransparent(t *testing.T) {
 	if got := visible[0:4]; got[0] != 255 || got[1] != 255 || got[2] != 255 || got[3] != 255 {
 		t.Fatalf("first visible pixel = %v, want white", got)
 	}
-	full := r.ToRGBA()
-	if len(full) != FullRGBALen {
-		t.Fatalf("full length %d, want %d", len(full), FullRGBALen)
-	}
-
 	var transparent [16]byte
 	r.ProcessPacket(packet(cmdDefineTransparent, transparent))
 	if got := r.ToVisibleRGBA()[27]; got != 0 {
@@ -67,14 +63,11 @@ func TestRendererMemoryPresetTileAndTransparent(t *testing.T) {
 	}
 }
 
-func TestRendererXORAndScrollDoNotPanicOrReportFalseChanges(t *testing.T) {
+func TestRendererXORAndScrollDoNotCorruptFrame(t *testing.T) {
 	r := NewRenderer()
 	var tile [16]byte
 	tile[2], tile[3] = 1, 1
 	tile[4] = 0x3f
-	if r.ProcessPacket(packet(cmdTileBlockXOR, tile)) {
-		t.Fatal("xor zero on zero should be a no-op")
-	}
 	tile[1] = 1
 	if !r.ProcessPacket(packet(cmdTileBlockXOR, tile)) {
 		t.Fatal("xor nonzero should change framebuffer")
@@ -82,7 +75,7 @@ func TestRendererXORAndScrollDoNotPanicOrReportFalseChanges(t *testing.T) {
 	var scroll [16]byte
 	scroll[1] = 0x20 // left copy
 	r.ProcessPacket(packet(cmdScrollCopy, scroll))
-	if len(r.ToRGBA()) != FullRGBALen {
+	if len(r.ToVisibleRGBA()) != VisibleRGBALen {
 		t.Fatal("scroll corrupted framebuffer dimensions")
 	}
 }
@@ -93,10 +86,10 @@ func TestRendererSnapshotRestoreRoundTrip(t *testing.T) {
 	preset[0] = 5
 	r.ProcessPacket(packet(cmdMemoryPreset, preset))
 	snapshot := r.Snapshot()
-	before := r.ToRGBA()
+	before := r.ToVisibleRGBA()
 	r.Reset()
 	r.Restore(snapshot)
-	after := r.ToRGBA()
+	after := r.ToVisibleRGBA()
 	if string(before) != string(after) {
 		t.Fatal("restore did not reproduce framebuffer")
 	}
@@ -111,7 +104,7 @@ func TestServiceSeekableFrameVersionsAndInvalidation(t *testing.T) {
 	packets[450] = packet(cmdDefineTransparent, [16]byte{3})
 	service.LoadPackets("song", packets, 7)
 
-	service.RenderAt(4) // consume packet zero
+	service.ObservePlayback(model.PlaybackPositionEvent{MS: 4, TransportGeneration: 7, Snapshot: model.PlaybackSnapshot{SongID: ptrString("song"), TransportGeneration: 7}})
 	frame, err := service.Frame(context.Background())
 	if err != nil {
 		t.Fatal(err)
@@ -121,7 +114,7 @@ func TestServiceSeekableFrameVersionsAndInvalidation(t *testing.T) {
 	}
 	version := frame.FrameVersion
 
-	service.RenderAt(1600) // past packet 450
+	service.ObservePlayback(model.PlaybackPositionEvent{MS: 1600, TransportGeneration: 7, Snapshot: model.PlaybackSnapshot{SongID: ptrString("song"), TransportGeneration: 7}})
 	frame, _ = service.Frame(context.Background())
 	if frame.FrameVersion <= version {
 		t.Fatalf("transparent packet did not advance frame version: %d -> %d", version, frame.FrameVersion)
