@@ -1,7 +1,7 @@
 # ADR 0011 — Remote library mirror is database-first, files-lazy
 
 Date: 2026-07-19
-Status: accepted
+Status: superseded by [0053](./0053-publish-whole-library-snapshots-and-ask-on-divergence.md)
 
 ## Context
 

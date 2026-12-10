@@ -1,7 +1,7 @@
 # ADR 0045 — Verify the rebase base and limit Keep Local to the approved conflict
 
 Date: 2026-10-31
-Status: accepted
+Status: superseded by [0053](./0053-publish-whole-library-snapshots-and-ask-on-divergence.md)
 
 ## Context
 
