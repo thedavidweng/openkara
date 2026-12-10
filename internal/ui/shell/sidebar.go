@@ -146,15 +146,15 @@ func loadAllPlaylistTracks(store *appstate.Store, target *ui.Signal[map[string][
 func playlistRows(store *appstate.Store, theme uikit.Theme, tracks *ui.Signal[map[string][]string]) {
 	navSection(true, func() {
 		ui.Row().Style(s.Align(s.Center), s.Padding(0, 6.5, 3.25, 6.5), s.NoShrink(true)).Children(func() {
-			txt("PLAYLISTS", 11, theme.TextDim, s.FontWeight(s.Semibold), s.LetterSpacing(0.275), s.Grow(1))
-			ui.Button("+ New Playlist").Label("Create playlist").OnClick(func() { createPlaylistDialog(store, nil) }).Style(
+			txt(tr(store, "playlist.section"), 11, theme.TextDim, s.FontWeight(s.Semibold), s.LetterSpacing(0.275), s.Grow(1))
+			ui.Button(tr(store, "playlist.newPlaylist")).Label(tr(store, "a11y.createPlaylist")).OnClick(func() { createPlaylistDialog(store, nil) }).Style(
 				s.MinHeight(19.5), s.Padding(0), s.BorderWidth(0), s.Background(s.Transparent), s.FontSize(11), s.TextColor(theme.Accent), s.Cursor(s.CursorPointer),
 				s.Hover(s.TextColor(theme.AccentHover), s.Background(s.Transparent)), s.Pressed(s.TextColor(theme.AccentHover), s.Background(s.Transparent)))
 		})
 		ui.Dynamic(func() {
 			playlists := store.Playlists.Get()
 			if len(playlists) == 0 {
-				txt("No playlists", 11, theme.TextDim, s.Padding(3.25, 6.5))
+				txt(tr(store, "catalog.streaming.playlistsEmpty"), 11, theme.TextDim, s.Padding(3.25, 6.5))
 				return
 			}
 			for _, playlist := range playlists {
@@ -704,7 +704,7 @@ func resolveAlphabetIndex(index map[string]int, requested string) (int, bool) {
 func emptyLibrary(store *appstate.Store, theme uikit.Theme) ui.Element {
 	return ui.Column().Style(s.Align(s.Center), s.Justify(s.Center), s.Gap(9.75), s.Padding(26, 13), s.Grow(1)).Children(func() {
 		uikit.Icon(uikit.IconMusic, 32).Style(s.TextColor(theme.TextDimmer))
-		txt("No tracks yet", 12, theme.TextDim, s.TextAlign(s.Center))
+		txt(tr(store, "library.noTracks"), 12, theme.TextDim, s.TextAlign(s.Center))
 		uikit.Button(theme, "Import Music", uikit.ButtonOptions{Variant: uikit.ButtonSecondary, Size: uikit.ButtonSmall, AriaLabel: "Import Music", OnClick: func() { promptImport(store) }}).Style(
 			s.Radius(4.875), s.BorderWidth(1), s.BorderColor(theme.BorderLight), s.Background(theme.Hover), s.Padding(3.25, 9.75),
 			s.FontSize(12), s.FontWeight(s.Regular), s.TextColor(theme.Text), s.Hover(s.Background(theme.Active), s.TextColor(theme.Text)))
@@ -759,7 +759,7 @@ func songList(store *appstate.Store, theme uikit.Theme, playlistTracks *ui.Signa
 		)
 
 		activeLetter := ui.NewSignal("")
-		ui.Column().Label("Alphabet rail").Hidden(func() bool { return !showRail() }).Style(
+		ui.Column().Label(tr(store, "sidebar.alphabetRail.label")).Hidden(func() bool { return !showRail() }).Style(
 			s.Position(s.Absolute), s.Right(2), s.Top(6.5), s.Bottom(6.5), s.Width(22), s.NoShrink(true), s.Align(s.Center), s.Overflow(s.Clip)).Children(func() {
 			for _, letter := range strings.Split("ABCDEFGHIJKLMNOPQRSTUVWXYZ#", "") {
 				letter := letter
@@ -907,7 +907,7 @@ func searchBox(store *appstate.Store, theme uikit.Theme) ui.Element {
 		ui.Row().Style(s.Width(s.Percent(100)), s.Align(s.Center), s.Overflow(s.Clip), s.Radius(14), controlSurface(theme)).Children(func() {
 			uikit.Icon(uikit.IconSearch, 14).Style(s.TextColor(theme.TextDim), s.NoShrink(true), s.Margin(0, 0, 0, 9.75))
 			field := uikit.TextField(theme, store.SearchQuery, "Search")
-			field.Label("Search library")
+			field.Label(tr(store, "a11y.searchLibrary"))
 			field.Style(s.Grow(1), s.MinWidth(0.01), s.Background(s.Transparent), s.BorderWidth(0), s.Radius(0), s.TextColor(theme.Text), s.FontSize(14), s.Padding(6.5, 9.75, 6.5, 5.5))
 			field.OnSubmit(func() {
 				if strings.TrimSpace(store.SearchQuery.Peek()) == "" || !hasSearchCapableSource(store.StreamingSources.Peek()) {
@@ -926,7 +926,7 @@ func searchBox(store *appstate.Store, theme uikit.Theme) ui.Element {
 		ui.Show(func() bool {
 			return strings.TrimSpace(store.SearchQuery.Get()) != "" && hasSearchCapableSource(store.StreamingSources.Get())
 		}, func() {
-			ui.Button("").Label("Search online sources").OnClick(func() {
+			ui.Button("").Label(tr(store, "a11y.searchOnlineSources")).OnClick(func() {
 				activateContentView(store, appstate.ViewGlobalSearch, "", "")
 			}).Style(s.Width(s.Percent(100)), s.MinHeight(22.75), s.Align(s.Center), s.Justify(s.Start), s.Gap(6.5), s.Padding(3.25, 6.5),
 				s.Radius(theme.Radius.SidebarItem), s.BorderWidth(1), s.BorderColor(s.Transparent), s.Background(s.Transparent),
@@ -943,7 +943,7 @@ func searchBox(store *appstate.Store, theme uikit.Theme) ui.Element {
 func playlistHeader(store *appstate.Store, theme uikit.Theme) {
 	ui.Show(func() bool { return store.ActivePlaylistID.Get() != "" }, func() {
 		ui.Row().Style(s.Align(s.Center), s.Gap(6.5), s.Padding(6.5, 13), s.BorderWidth(0, 0, 1, 0), s.BorderColor(theme.Border.Alpha(0.86)), s.NoShrink(true)).Children(func() {
-			ui.Button("").Label("Back to library").OnClick(func() { store.ActivePlaylistID.Set("") }).Style(
+			ui.Button("").Label(tr(store, "a11y.backToLibrary")).OnClick(func() { store.ActivePlaylistID.Set("") }).Style(
 				s.Width(20), s.Height(20), s.Padding(0), s.BorderWidth(0), s.Background(s.Transparent), s.TextColor(theme.TextDim), s.Cursor(s.CursorPointer),
 				s.Hover(s.TextColor(theme.ControlPrimary), s.Background(s.Transparent))).Children(func() { uikit.SvgIcon(arrowLeftSVG, 14) })
 			txt(func() string {
@@ -1004,7 +1004,7 @@ func localMusicSection(store *appstate.Store, theme uikit.Theme, playlistTracks 
 	ui.Column().Style(s.Grow(1), s.MinHeight(0.01), s.Overflow(s.Clip), s.Padding(0, 6.5), s.Margin(13, 0, 0, 0)).Children(func() {
 		ui.Show(func() bool { return store.ActivePlaylistID.Get() == "" }, func() {
 			ui.Row().Style(s.Align(s.Center), s.Padding(0, 6.5, 3.25, 6.5), s.NoShrink(true)).Children(func() {
-				txt("LOCAL MUSIC", 11, theme.TextDim, s.FontWeight(s.Semibold), s.LetterSpacing(0.275), s.Grow(1))
+				txt(tr(store, "sidebar.localMusic"), 11, theme.TextDim, s.FontWeight(s.Semibold), s.LetterSpacing(0.275), s.Grow(1))
 				sortSelector(store, theme)
 			})
 		})
@@ -1017,7 +1017,7 @@ func Sidebar(store *appstate.Store) ui.Element {
 	theme := uikit.ThemeForMode(store.DarkMode.Peek())
 	playlistTracks := ui.NewSignalFunc(map[string][]string{}, nil)
 	libraryFilter := ui.NewSignal("all")
-	root := ui.Row().Label("Sidebar")
+	root := ui.Row().Label(tr(store, "a11y.sidebar"))
 	root.Hidden(func() bool { return !store.SidebarOpen.Get() })
 	root.Style(s.NoShrink(true), s.Height(s.Percent(100)), s.Background(theme.Sidebar), s.Position(s.Relative), s.Dynamic(func() s.Attr { return s.Width(float32(store.SidebarWidth.Get())) }))
 
@@ -1039,7 +1039,7 @@ func Sidebar(store *appstate.Store) ui.Element {
 			batchFooter(store, theme)
 		})
 
-		rail := ui.Box().Label("Resize sidebar").Focusable().Style(
+		rail := ui.Box().Label(tr(store, "sidebar.resize")).Focusable().Style(
 			s.Position(s.Absolute), s.Right(0), s.Top(0), s.Bottom(0), s.Width(4.875), s.Background(s.Transparent), s.Cursor(s.CursorResizeEW), s.Hover(s.Background(theme.GhostHover)))
 		dragging := false
 		startX, startWidth := float32(0), float32(0)

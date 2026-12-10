@@ -505,7 +505,7 @@ func Banner(theme Theme, opt BannerOptions) ui.Element {
 	}).Style(style.Align(style.Center), style.Padding(theme.Spacing.MD), style.Background(bg), style.BorderWidth(1), style.BorderColor(fg.Alpha(0.25)), style.Radius(theme.Radius.MD))
 }
 
-func ToastHost(theme Theme) {
+func ToastHost(theme Theme, dismissLabel string) {
 	ui.ToastViewportBase(func(v ui.Element) {
 		v.Style(style.Position(style.Absolute), style.Right(16), style.Bottom(16), style.Width(360), style.Gap(8), style.Align(style.End))
 	}, func(t ui.ToastParts) {
@@ -540,7 +540,7 @@ func ToastHost(theme Theme) {
 			if t.Action != "" {
 				t.ActionButton().Style(style.Background(bg))
 			}
-			t.CloseButton().Label("Dismiss").Children(func() { Icon(IconClose, 13) })
+			t.CloseButton().Label(dismissLabel).Children(func() { Icon(IconClose, 13) })
 		})
 	})
 }

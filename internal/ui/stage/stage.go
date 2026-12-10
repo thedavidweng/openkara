@@ -124,7 +124,7 @@ func currentStageKey(store *appstate.Store) stageKey {
 // factory so the host element is created inside the stage when that mode is active.
 func PlaybackStage(store *appstate.Store, youtubeSlot func() ui.Element) ui.Element {
 	theme := themeFor(store)
-	root := ui.Box().Style(style.Width(style.Fill), style.Height(style.Fill), style.Grow(1), style.Background(theme.Surface), style.Position(style.Relative)).Label("Playback stage")
+	root := ui.Box().Style(style.Width(style.Fill), style.Height(style.Fill), style.Grow(1), style.Background(theme.Surface), style.Position(style.Relative)).Label(tr(store, "a11y.playbackStage"))
 	root.Children(func() {
 		ui.DynamicOn(func() stageKey { return currentStageKey(store) }, func(key stageKey) {
 			switch key.mode {
@@ -193,7 +193,7 @@ func validCdgFrame(frame *model.CdgFrame) bool {
 // CdgView renders the latest CD+G frame with aspect-ratio preservation. CD+G
 // output is low-resolution pixel art, so the bitmap is intentionally pixelated.
 func CdgView(store *appstate.Store) ui.Element {
-	root := ui.Box().Style(style.Width(style.Fill), style.Height(style.Fill), style.Grow(1), style.Background(style.Hex("#050505")), style.Justify(style.Center), style.Align(style.Center)).Label("CD+G stage")
+	root := ui.Box().Style(style.Width(style.Fill), style.Height(style.Fill), style.Grow(1), style.Background(style.Hex("#050505")), style.Justify(style.Center), style.Align(style.Center)).Label(tr(store, "a11y.cdgStage"))
 	root.Children(func() {
 		ui.DynamicOn(func() uint64 {
 			if frame := store.CdgFrame.Get(); validCdgFrame(frame) {
@@ -204,7 +204,7 @@ func CdgView(store *appstate.Store) ui.Element {
 			frame := store.CdgFrame.Peek()
 			if validCdgFrame(frame) {
 				bitmap := ui.NewBitmap(&image.RGBA{Pix: frame.RGBA[:frame.Width*frame.Height*4], Stride: frame.Width * 4, Rect: image.Rect(0, 0, frame.Width, frame.Height)})
-				ui.Image(bitmap.Pixelated()).Fit(ui.Contain).Style(style.Width(style.Fill), style.Height(style.Fill), style.MaxWidth(960), style.MaxHeight(720)).Label("CD+G video frame")
+				ui.Image(bitmap.Pixelated()).Fit(ui.Contain).Style(style.Width(style.Fill), style.Height(style.Fill), style.MaxWidth(960), style.MaxHeight(720)).Label(tr(store, "a11y.cdgFrame"))
 			}
 		})
 	})

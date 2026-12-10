@@ -25,7 +25,7 @@ const (
 func PlaybackBar(store *appstate.Store) ui.Element {
 	theme := themeFor(store)
 	stemOpen, keyOpen := ui.NewSignal(false), ui.NewSignal(false)
-	root := ui.Box().Style(style.Width(style.Fill), style.Height(86), style.MinHeight(86), style.Position(style.Relative), style.Background(theme.Sidebar), style.Padding(0, playbackOuterPadding), style.NoShrink(true)).Label("Playback bar")
+	root := ui.Box().Style(style.Width(style.Fill), style.Height(86), style.MinHeight(86), style.Position(style.Relative), style.Background(theme.Sidebar), style.Padding(0, playbackOuterPadding), style.NoShrink(true)).Label(tr(store, "a11y.playbackBar"))
 	barSize := root.Size()
 	root.Children(func() {
 		row := ui.Row().Style(style.Width(style.Fill), style.Height(style.Fill), style.Align(style.Center), style.Gap(10))
@@ -71,7 +71,7 @@ func currentSongText(store *appstate.Store, title bool) func() string {
 // NowPlayingInfo shows the loaded song in the compact playback-bar form.
 func NowPlayingInfo(store *appstate.Store) ui.Element {
 	theme := themeFor(store)
-	root := ui.Row().Style(style.Width(playbackLeftWidth), style.MinWidth(playbackLeftWidth), style.MaxWidth(playbackLeftWidth), style.NoShrink(true), style.Align(style.Center), style.Gap(10), style.Overflow(style.ClipX)).Label("Now playing")
+	root := ui.Row().Style(style.Width(playbackLeftWidth), style.MinWidth(playbackLeftWidth), style.MaxWidth(playbackLeftWidth), style.NoShrink(true), style.Align(style.Center), style.Gap(10), style.Overflow(style.ClipX)).Label(tr(store, "a11y.nowPlaying"))
 	root.Children(func() {
 		ui.DynamicOn(func() string {
 			version := appstate.CoverArtVersion.Get()
@@ -85,7 +85,7 @@ func NowPlayingInfo(store *appstate.Store) ui.Element {
 				return
 			}
 			if bitmap := store.CoverBitmap(store.CurrentSong.Peek(), model.CoverArtThumb); bitmap != nil {
-				ui.Image(bitmap).Fit(ui.Cover).Style(style.Width(39), style.Height(39), style.NoShrink(true), style.Radius(10), style.Overflow(style.Clip)).Label("Cover art")
+				ui.Image(bitmap).Fit(ui.Cover).Style(style.Width(39), style.Height(39), style.NoShrink(true), style.Radius(10), style.Overflow(style.Clip)).Label(tr(store, "a11y.coverArt"))
 			}
 			column := ui.Column().Style(style.Grow(1), style.Gap(1), style.MinWidth(0))
 			column.Children(func() {
@@ -104,7 +104,7 @@ func transportButton(theme uikit.Theme, label string, icon uikit.IconName, disab
 // PlayControls contains previous, play/pause and next transport buttons.
 func PlayControls(store *appstate.Store) ui.Element {
 	theme := themeFor(store)
-	row := ui.Row().Style(style.Align(style.Center), style.Justify(style.Center), style.Gap(8), style.NoShrink(true)).Label("Playback controls")
+	row := ui.Row().Style(style.Align(style.Center), style.Justify(style.Center), style.Gap(8), style.NoShrink(true)).Label(tr(store, "a11y.playbackControls"))
 	row.Children(func() {
 		transportButton(theme, "Previous track", uikit.IconPrevious, !canChangeTrack(store, true), func() { changeTrack(store, true) })
 		playing := func() bool { return store.Playback.Get().IsPlaying }
@@ -134,10 +134,10 @@ func SeekBar(store *appstate.Store) ui.Element {
 	var bounds ui.Rect
 	dragging := false
 	dragFraction := float64(0)
-	root := ui.Row().Style(style.Grow(1), style.MinWidth(110), style.Align(style.Center), style.Gap(5), style.FontSize(11), style.TextColor(theme.TextDim), style.Overflow(style.ClipX)).Label("Seek bar")
+	root := ui.Row().Style(style.Grow(1), style.MinWidth(110), style.Align(style.Center), style.Gap(5), style.FontSize(11), style.TextColor(theme.TextDim), style.Overflow(style.ClipX)).Label(tr(store, "a11y.seekBar"))
 	root.Children(func() {
 		seekTimeLabel(theme, func() string { return formatMS(store.PlaybackPositionMS.Get()) })
-		rail := ui.Box().Style(style.Grow(1), style.MinWidth(20), style.Height(5), style.Radius(theme.Radius.Pill), style.Background(theme.Border), style.Overflow(style.Clip), style.Position(style.Relative), style.Cursor(style.CursorPointer)).Label("Seek waveform").Group().Focusable().Role(ui.RoleSlider)
+		rail := ui.Box().Style(style.Grow(1), style.MinWidth(20), style.Height(5), style.Radius(theme.Radius.Pill), style.Background(theme.Border), style.Overflow(style.Clip), style.Position(style.Relative), style.Cursor(style.CursorPointer)).Label(tr(store, "a11y.seekWaveform")).Group().Focusable().Role(ui.RoleSlider)
 		rail.Draw(func(p *ui.Painter, r ui.Rect) { bounds = r; drawSeekRail(p, r, store, theme, dragging, dragFraction) })
 		rail.OnKey(func(k ui.KeyEvent) bool {
 			if k.Mods != 0 || store.Playback.Peek().DurationMS == nil {
@@ -228,7 +228,7 @@ func drawSeekRail(p *ui.Painter, r ui.Rect, store *appstate.Store, theme uikit.T
 func PeakMeter(store *appstate.Store) ui.Element {
 	theme := themeFor(store)
 	canvas := ui.NewCanvas(112, 36)
-	box := ui.Box().Style(style.Width(112), style.Height(36), style.NoShrink(true)).Label("Stereo level meter")
+	box := ui.Box().Style(style.Width(112), style.Height(36), style.NoShrink(true)).Label(tr(store, "a11y.stereoMeter"))
 	box.Draw(func(p *ui.Painter, r ui.Rect) {
 		canvas.Draw(p, func(cp *ui.Painter) { drawPeakMeter(cp, store, theme, 112, 36) })
 		p.Image(canvas.Bitmap(), r, ui.FillBox)
@@ -288,7 +288,7 @@ func queuePlaybackButton(store *appstate.Store, theme uikit.Theme) ui.Element {
 // SoundControls contains queue, key/tempo, stem and master-volume controls.
 func SoundControls(store *appstate.Store, stemOpen, keyOpen *ui.Signal[bool], width func() float32) ui.Element {
 	theme := themeFor(store)
-	root := ui.Row().Style(style.NoShrink(true), style.Align(style.Center), style.Gap(4)).Label("Sound controls")
+	root := ui.Row().Style(style.NoShrink(true), style.Align(style.Center), style.Gap(4)).Label(tr(store, "a11y.soundControls"))
 	lastAudible := float32(1)
 	root.Children(func() {
 		queuePlaybackButton(store, theme)
@@ -357,7 +357,7 @@ func stemMuteButton(theme uikit.Theme, label string, icon *ui.SVG, audible func(
 }
 
 func stemVolumeControls(store *appstate.Store, theme uikit.Theme, stemOpen *ui.Signal[bool]) {
-	row := ui.Row().Style(style.Align(style.Center), style.Gap(8), style.NoShrink(true)).Label("Stem volume controls")
+	row := ui.Row().Style(style.Align(style.Center), style.Gap(8), style.NoShrink(true)).Label(tr(store, "a11y.stemVolumeControls"))
 	row.Children(func() {
 		disabled := func() bool { return !stemAvailable(store) }
 		stemLevelRow(store, theme, "Vocals", lucideMicVocal, func(l model.StemLevels) float32 { return l.Vocals }, func(l *model.StemLevels, v float32) { l.Vocals = v }, 6, playbackSliderWidth, disabled)
@@ -366,7 +366,7 @@ func stemVolumeControls(store *appstate.Store, theme uikit.Theme, stemOpen *ui.S
 			mode := store.Playback.Get().StemMode
 			return stemAvailable(store) && mode != nil && *mode == model.StemModeFour
 		}, func() {
-			button := stageIconButton("Expand stems", 24, 24, theme.Radius.Circle, style.TextColor(theme.TextDimmer), style.Hover(style.Background(theme.GhostHover), style.TextColor(theme.ControlPrimary))).Tooltip("Expand stems")
+			button := stageIconButton(tr(store, "a11y.expandStems"), 24, 24, theme.Radius.Circle, style.TextColor(theme.TextDimmer), style.Hover(style.Background(theme.GhostHover), style.TextColor(theme.ControlPrimary))).Tooltip(tr(store, "a11y.expandStems"))
 			button.OnClick(func() { stemOpen.Set(!stemOpen.Peek()) }).Children(func() {
 				uikit.Icon(uikit.IconChevronDown, 12).Style(style.TextColor(theme.TextDimmer), style.Rotate(func() float32 { return pick(stemOpen.Get(), float32(180), float32(0)) }))
 			})
@@ -474,7 +474,7 @@ func bindSliderToValue(signal *ui.Signal[float64], read func() float32, apply fu
 }
 
 func stemMixerPopover(store *appstate.Store, theme uikit.Theme) {
-	panel := ui.Column().Style(style.Position(style.Absolute), style.Right(150), style.Bottom(66), style.Width(style.Auto), style.Background(theme.Sidebar), style.BorderWidth(1), style.BorderColor(theme.Border), style.Radius(theme.Radius.LG), style.Padding(10), style.Gap(6), style.Shadow(theme.Shadow)).Label("Stem mixer")
+	panel := ui.Column().Style(style.Position(style.Absolute), style.Right(150), style.Bottom(66), style.Width(style.Auto), style.Background(theme.Sidebar), style.BorderWidth(1), style.BorderColor(theme.Border), style.Radius(theme.Radius.LG), style.Padding(10), style.Gap(6), style.Shadow(theme.Shadow)).Label(tr(store, "a11y.stemMixer"))
 	panel.Children(func() {
 		stemLevelRow(store, theme, "Drums", lucideDrum, func(l model.StemLevels) float32 { return l.Drums }, func(l *model.StemLevels, v float32) { l.Drums = v }, 6, 104, nil)
 		stemLevelRow(store, theme, "Bass", lucideGuitar, func(l model.StemLevels) float32 { return l.Bass }, func(l *model.StemLevels, v float32) { l.Bass = v }, 6, 104, nil)
@@ -504,7 +504,7 @@ func applyStemPreset(store *appstate.Store, vocalOnly bool) {
 }
 
 func keyTempoPopover(store *appstate.Store, theme uikit.Theme) {
-	panel := ui.Column().Style(style.Position(style.Absolute), style.Right(170), style.Bottom(66), style.MinWidth(195), style.Width(style.Auto), style.Background(theme.Sidebar), style.BorderWidth(1), style.BorderColor(theme.Border), style.Radius(theme.Radius.XL), style.Padding(8), style.Gap(5), style.Shadow(theme.Shadow)).Label("Key and tempo controls")
+	panel := ui.Column().Style(style.Position(style.Absolute), style.Right(170), style.Bottom(66), style.MinWidth(195), style.Width(style.Auto), style.Background(theme.Sidebar), style.BorderWidth(1), style.BorderColor(theme.Border), style.Radius(theme.Radius.XL), style.Padding(8), style.Gap(5), style.Shadow(theme.Shadow)).Label(tr(store, "a11y.keyTempoControls"))
 	panel.Children(func() {
 		keyStepperRow(store, theme, "Key", func() string { return fmt.Sprintf("%+d st", store.PitchSemitones.Get()) }, func() bool { return store.PitchSemitones.Get() != 0 },
 			func() bool { return store.PitchSemitones.Get() <= -6 }, func() { setPitch(store, store.PitchSemitones.Peek()-1) },

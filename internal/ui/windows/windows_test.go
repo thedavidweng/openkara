@@ -16,6 +16,7 @@ import (
 	"github.com/thedavidweng/openkara/internal/airplay"
 	"github.com/thedavidweng/openkara/internal/app"
 	"github.com/thedavidweng/openkara/internal/catalog"
+	"github.com/thedavidweng/openkara/internal/i18n"
 	"github.com/thedavidweng/openkara/internal/model"
 	appstate "github.com/thedavidweng/openkara/internal/ui/state"
 )
@@ -65,6 +66,14 @@ func waitForQueued(t *testing.T, poster *queuedPoster) {
 
 func newTestStore(services *app.Services) (*appstate.Store, *queuedPoster) {
 	poster := &queuedPoster{}
+	if services == nil {
+		services = &app.Services{}
+	}
+	if services.I18n == nil {
+		clone := *services
+		clone.I18n = i18n.Must("en")
+		services = &clone
+	}
 	return appstate.NewStore(services, poster.post), poster
 }
 

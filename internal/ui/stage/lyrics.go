@@ -142,7 +142,7 @@ type lyricsFollowState struct {
 func LyricsPanel(store *appstate.Store) ui.Element {
 	theme := themeFor(store)
 	follow := lyricsFollowState{enabled: ui.NewSignal(true), nonce: ui.NewSignal(0), scroll: ui.NewScrollState()}
-	root := ui.Box().Style(style.Width(style.Fill), style.Height(style.Fill), style.Grow(1), style.Position(style.Relative), style.Overflow(style.Clip)).Label("Lyrics panel").Group()
+	root := ui.Box().Style(style.Width(style.Fill), style.Height(style.Fill), style.Grow(1), style.Position(style.Relative), style.Overflow(style.Clip)).Label(tr(store, "a11y.lyricsPanel")).Group()
 	root.Children(func() {
 		ui.DynamicOn(func() lyricsViewKey { key := currentLyricsKey(store); key.followNonce = follow.nonce.Get(); return key }, func(key lyricsViewKey) {
 			switch {
@@ -167,7 +167,7 @@ func lyricsStatusMessage(theme uikit.Theme, message string, color style.Color) {
 
 func lyricsEmptyState(store *appstate.Store, theme uikit.Theme, songID string) {
 	uikit.Col(13, func() {
-		ui.Text("No lyrics available for this track").Style(style.FontSize(14), style.TextColor(theme.TextDimmer))
+		ui.Text(tr(store, "lyrics.noLyrics")).Style(style.FontSize(14), style.TextColor(theme.TextDimmer))
 		ui.Show(songID != "" && !isYouTubeSongID(songID), func() {
 			uikit.Button(theme, "Add Lyrics", uikit.ButtonOptions{Variant: uikit.ButtonSecondary, OnClick: func() { openLyricsEditor(store) }})
 		})
@@ -591,7 +591,7 @@ func lyricsToolButton(theme uikit.Theme, label, text string, active bool, onClic
 // LyricsPanelToolbar exposes the floating lyrics presentation controls.
 func LyricsPanelToolbar(store *appstate.Store) ui.Element {
 	theme := themeFor(store)
-	row := ui.Row().Style(style.Gap(6)).Label("Lyrics controls")
+	row := ui.Row().Style(style.Gap(6)).Label(tr(store, "a11y.lyricsControls"))
 	row.Children(func() {
 		lyricsToolButton(theme, "Toggle romanization", "Aa", store.LyricsRomanization.Peek(), func() {
 			next := !store.LyricsRomanization.Peek()
@@ -626,7 +626,7 @@ func lyricsPillButton(theme uikit.Theme, label string, aria string, onClick func
 }
 
 func lyricsBottomControls(store *appstate.Store, theme uikit.Theme) ui.Element {
-	outer := ui.Row().Style(style.Width(style.Fill), style.Justify(style.Center), style.Align(style.Center), style.Gap(4)).Label("Lyrics timing and size controls")
+	outer := ui.Row().Style(style.Width(style.Fill), style.Justify(style.Center), style.Align(style.Center), style.Gap(4)).Label(tr(store, "a11y.lyricsTimingSize"))
 	outer.Children(func() {
 		lyricsPillButton(theme, "-0.5s", "Lyrics earlier by 0.5 seconds", func() { adjustLyricsOffset(store, -500) })
 		ui.Text(func() string { return fmt.Sprintf("%+.1fs", float64(store.LyricsOffsetMs.Get())/1000) }).Style(style.MinWidth(48), style.TextAlign(style.Center), style.FontSize(12), style.TextColor(func() style.Color { return pick(store.LyricsOffsetMs.Get() == 0, theme.TextDim, theme.ControlPrimary) }))
