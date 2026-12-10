@@ -243,15 +243,6 @@ func NewRuntime(ctx context.Context, opts RuntimeOptions) (*Runtime, error) {
 	return rt, nil
 }
 
-func (r *Runtime) AttachCompletedStems(status model.SeparationStatus) {
-	if status.State != model.SeparationCompleted || !usableStemPaths(status.StemPaths) || r.audio == nil {
-		return
-	}
-	if snap, err := r.audio.Snapshot(r.ctx); err == nil && snap.SongID != nil && *snap.SongID == status.SongID {
-		go func() { _, _ = r.audio.AttachStems(r.ctx, status.SongID, status.StemPaths) }()
-	}
-}
-
 func (r *Runtime) StartDeferredServices() {
 	if r == nil || r.remote == nil {
 		return
@@ -422,10 +413,6 @@ func decodeSongPCM(ctx context.Context, song model.Song) (audio.PCM, error) {
 	return audio.PCM{}, fmt.Errorf("zip %s contains no supported audio member", *song.FilePath)
 }
 
-func NewLyricsService(config *config.Manager) *LyricsService {
-	return &LyricsService{config: config}
-}
-
 type LyricsService struct {
 	config   *config.Manager
 	onUpdate func(lyrics.Update)
@@ -481,59 +468,47 @@ func (d *LyricsService) Close() error {
 	return err
 }
 
-func (d *LyricsService) Lyrics(ctx context.Context, songID string, pos *uint64) (model.LyricsDocument, error) {
+func withLyrics[T any](d *LyricsService, fn func(*lyrics.Service) (T, error)) (T, error) {
+	var zero T
 	svc, err := d.active()
 	if err != nil {
-		return model.LyricsDocument{}, err
+		return zero, err
 	}
-	return svc.Lyrics(ctx, songID, pos)
+	return fn(svc)
+}
+
+func (d *LyricsService) withErr(fn func(*lyrics.Service) error) error {
+	svc, err := d.active()
+	if err != nil {
+		return err
+	}
+	return fn(svc)
+}
+
+func (d *LyricsService) Lyrics(ctx context.Context, songID string, pos *uint64) (model.LyricsDocument, error) {
+	return withLyrics(d, func(svc *lyrics.Service) (model.LyricsDocument, error) { return svc.Lyrics(ctx, songID, pos) })
 }
 func (d *LyricsService) FetchOnline(ctx context.Context, songID string) (model.LyricsFetchResult, error) {
-	svc, err := d.active()
-	if err != nil {
-		return model.LyricsFetchResult{}, err
-	}
-	return svc.FetchOnline(ctx, songID)
+	return withLyrics(d, func(svc *lyrics.Service) (model.LyricsFetchResult, error) { return svc.FetchOnline(ctx, songID) })
 }
 func (d *LyricsService) RetryWordTimed(ctx context.Context, songID string) (model.LyricsFetchResult, error) {
-	svc, err := d.active()
-	if err != nil {
-		return model.LyricsFetchResult{}, err
-	}
-	return svc.RetryWordTimed(ctx, songID)
+	return withLyrics(d, func(svc *lyrics.Service) (model.LyricsFetchResult, error) { return svc.RetryWordTimed(ctx, songID) })
 }
 func (d *LyricsService) Save(ctx context.Context, songID, rawLRC string) error {
-	svc, err := d.active()
-	if err != nil {
-		return err
-	}
-	return svc.Save(ctx, songID, rawLRC)
+	return d.withErr(func(svc *lyrics.Service) error { return svc.Save(ctx, songID, rawLRC) })
 }
 func (d *LyricsService) Import(ctx context.Context, songID, sourcePath string) error {
-	svc, err := d.active()
-	if err != nil {
-		return err
-	}
-	return svc.Import(ctx, songID, sourcePath)
+	return d.withErr(func(svc *lyrics.Service) error { return svc.Import(ctx, songID, sourcePath) })
 }
 func (d *LyricsService) Delete(ctx context.Context, songID string) error {
-	svc, err := d.active()
-	if err != nil {
-		return err
-	}
-	return svc.Delete(ctx, songID)
+	return d.withErr(func(svc *lyrics.Service) error { return svc.Delete(ctx, songID) })
 }
 func (d *LyricsService) SetOffset(ctx context.Context, songID string, offsetMS int64) error {
-	svc, err := d.active()
-	if err != nil {
-		return err
-	}
-	return svc.SetOffset(ctx, songID, offsetMS)
+	return d.withErr(func(svc *lyrics.Service) error { return svc.SetOffset(ctx, songID, offsetMS) })
 }
 func (d *LyricsService) InvalidateDeletedSongs(ctx context.Context, songIDs []string) error {
-	svc, err := d.active()
-	if err != nil {
-		return err
-	}
-	return svc.InvalidateDeletedSongs(ctx, songIDs)
+	_, err := withLyrics(d, func(svc *lyrics.Service) (struct{}, error) {
+		return struct{}{}, svc.InvalidateDeletedSongs(ctx, songIDs)
+	})
+	return err
 }

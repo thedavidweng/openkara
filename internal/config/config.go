@@ -403,14 +403,6 @@ func xdgBase(value, home string, fallback ...string) string {
 	return filepath.Join(parts...)
 }
 
-func CacheDir() (string, error) {
-	base, err := os.UserCacheDir()
-	if err != nil {
-		return "", err
-	}
-	return filepath.Join(base, "OpenKara"), nil
-}
-
 func LogDir() (string, error) {
 	home, err := os.UserHomeDir()
 	if err != nil {
