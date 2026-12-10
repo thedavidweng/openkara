@@ -14,11 +14,10 @@ import (
 )
 
 var (
-	ErrNotFound         = errors.New("remote object not found")
-	ErrConflict         = errors.New("remote object conflict")
-	ErrAuthRequired     = errors.New("remote authorization required")
-	ErrIntegrity        = errors.New("remote integrity check failed")
-	ErrRemoteContention = errors.New("remote contention")
+	ErrNotFound     = errors.New("remote object not found")
+	ErrConflict     = errors.New("remote object conflict")
+	ErrAuthRequired = errors.New("remote authorization required")
+	ErrIntegrity    = errors.New("remote integrity check failed")
 )
 
 type tokenProvider interface {
@@ -123,6 +122,17 @@ func mapHTTPStatusError(resp *http.Response, service string) error {
 	}
 	return fmt.Errorf("%s request failed with status %d: %s", service, resp.StatusCode, message)
 }
+func rangeHeader(off, n int64) map[string]string {
+	if n > 0 {
+		return map[string]string{"Range": fmt.Sprintf("bytes=%d-%d", off, off+n-1)}
+	}
+	if n < 0 && off != 0 {
+		return map[string]string{"Range": fmt.Sprintf("bytes=%d-", off)}
+	}
+	return nil
+}
+func emptyRangeReader() io.ReadCloser { return io.NopCloser(bytes.NewReader(nil)) }
+
 func readAllStore(r io.Reader, size int64) ([]byte, error) {
 	if size >= 0 {
 		data, err := io.ReadAll(io.LimitReader(r, size+1))

@@ -23,7 +23,6 @@ type cacheEntry struct {
 	Key          string      `json:"key"`
 	LibraryID    string      `json:"library_id"`
 	RelativePath string      `json:"relative_path"`
-	Revision     string      `json:"revision"`
 	Size         uint64      `json:"size"`
 	Ranges       [][2]uint64 `json:"ranges"`
 	LastAccessMS int64       `json:"last_access_ms"`
@@ -182,7 +181,7 @@ func (c *MediaCache) Read(ctx context.Context, provider Store, libraryID, relati
 	defer c.mu.Unlock()
 	entry = c.index.Entries[key]
 	if entry == nil {
-		entry = &cacheEntry{Key: key, LibraryID: libraryID, RelativePath: relativePath, Revision: revision, Size: expectedSize}
+		entry = &cacheEntry{Key: key, LibraryID: libraryID, RelativePath: relativePath, Size: expectedSize}
 		c.index.Entries[key] = entry
 	}
 	file, err := c.ensureFile(entry)
@@ -226,11 +225,6 @@ func (c *MediaCache) Pin(ctx context.Context, libraryID, relativePath string) er
 }
 func (c *MediaCache) Unpin(ctx context.Context, libraryID, relativePath string) error {
 	return c.setPinned(ctx, libraryID, relativePath, false)
-}
-func (c *MediaCache) IsPinned(libraryID, relativePath string) bool {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	return c.index.Pins[pinKey(libraryID, relativePath)]
 }
 func (c *MediaCache) SetLimit(bytes uint64) {
 	if bytes == 0 {

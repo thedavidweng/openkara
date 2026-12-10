@@ -38,7 +38,6 @@ type RegisteredLibrary struct {
 	RemotePathDisplay string                  `json:"remote_path_display,omitempty"`
 	ConnectionConfig  *RemoteConnectionConfig `json:"connection_config,omitempty"`
 	CachedDBPath      *string                 `json:"cached_db_path,omitempty"`
-	RemoteRevision    *string                 `json:"remote_revision,omitempty"`
 }
 
 type RemoteAuthState string
@@ -53,16 +52,13 @@ type RemoteAuthStart struct {
 	SessionID        string         `json:"session_id"`
 	Provider         RemoteProvider `json:"provider"`
 	AuthorizationURL *string        `json:"authorization_url"`
-	ExpiresAtMS      *int64         `json:"expires_at_ms"`
 }
 
 type RemoteAuthStatus struct {
-	SessionID         string          `json:"session_id"`
-	Provider          RemoteProvider  `json:"provider"`
-	State             RemoteAuthState `json:"state"`
-	RemoteRootLocator *string         `json:"remote_root_locator"`
-	DisplayName       *string         `json:"display_name"`
-	Error             *CommandError   `json:"error"`
+	SessionID string          `json:"session_id"`
+	Provider  RemoteProvider  `json:"provider"`
+	State     RemoteAuthState `json:"state"`
+	Error     *CommandError   `json:"error"`
 }
 
 type RemoteLibraryCandidate struct {

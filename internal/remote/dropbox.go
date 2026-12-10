@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"fmt"
 	"io"
 	"net/http"
 	"path"
@@ -12,14 +11,11 @@ import (
 )
 
 type dropboxMetadata struct {
-	Tag            string `json:".tag"`
-	ID             string `json:"id"`
-	Name           string `json:"name"`
-	PathLower      string `json:"path_lower"`
-	PathDisplay    string `json:"path_display"`
-	Rev            string `json:"rev"`
-	Size           int64  `json:"size"`
-	ServerModified string `json:"server_modified"`
+	Tag  string `json:".tag"`
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	Rev  string `json:"rev"`
+	Size int64  `json:"size"`
 }
 type dropboxListResponse struct {
 	Entries []dropboxMetadata `json:"entries"`
@@ -35,10 +31,7 @@ type DropboxProvider struct {
 }
 
 func NewDropboxProvider(rootPath string, tokens tokenProvider, client *http.Client) *DropboxProvider {
-	return &DropboxProvider{RootPath: NormalizeDropboxRootPath(rootPath, ""), Tokens: tokens, APIBase: endpointEnv("OPENKARA_DROPBOX_API_BASE", dropboxAPIBase), ContentBase: endpointEnv("OPENKARA_DROPBOX_CONTENT_BASE", dropboxContentBase), Client: httpClientOrDefault(client)}
-}
-func NormalizeDropboxRootPath(rootPath, displayName string) string {
-	return cleanRootPath(rootPath, displayName)
+	return &DropboxProvider{RootPath: cleanRootPath(rootPath, ""), Tokens: tokens, APIBase: endpointEnv("OPENKARA_DROPBOX_API_BASE", dropboxAPIBase), ContentBase: endpointEnv("OPENKARA_DROPBOX_CONTENT_BASE", dropboxContentBase), Client: httpClientOrDefault(client)}
 }
 func slugify(value string) string {
 	value = strings.ToLower(strings.TrimSpace(value))
@@ -121,15 +114,10 @@ func (p *DropboxProvider) ReadRange(ctx context.Context, objectPath string, off,
 	if err != nil {
 		return nil, err
 	}
-	headers := map[string]string{}
-	if n >= 0 {
-		if n == 0 {
-			return io.NopCloser(bytes.NewReader(nil)), nil
-		}
-		headers["Range"] = fmt.Sprintf("bytes=%d-%d", off, off+n-1)
-	} else if off != 0 {
-		headers["Range"] = fmt.Sprintf("bytes=%d-", off)
+	if n == 0 {
+		return emptyRangeReader(), nil
 	}
+	headers := rangeHeader(off, n)
 	resp, err := p.contentRequest(ctx, "/2/files/download", map[string]any{"path": full}, nil, headers)
 	if err != nil {
 		return nil, err
@@ -192,18 +180,18 @@ func (p *DropboxProvider) uploadSession(ctx context.Context, objectPath string, 
 	}
 	return decodeDropboxMetadata(resp.Body)
 }
-func parentDirs(objectPath string) []string {
-	dir := path.Dir(objectPath)
-	if dir == "." || dir == "/" {
+func directoryChain(dir string) []string {
+	if dir == "" || dir == "." || dir == "/" {
 		return nil
 	}
-	parts := strings.Split(dir, "/")
+	parts := strings.Split(strings.Trim(dir, "/"), "/")
 	out := make([]string, 0, len(parts))
 	for i := range parts {
 		out = append(out, strings.Join(parts[:i+1], "/"))
 	}
 	return out
 }
+func parentDirs(objectPath string) []string { return directoryChain(path.Dir(objectPath)) }
 func (p *DropboxProvider) EnsureDir(ctx context.Context, dir string) error {
 	if dir != "" {
 		if err := validatePrefix(dir); err != nil {
@@ -287,18 +275,6 @@ func (p *DropboxProvider) ListDirs(ctx context.Context, objectPath string) ([]Di
 		}
 		endpoint, arg = "/2/files/list_folder/continue", map[string]any{"cursor": decoded.Cursor}
 	}
-}
-func (p *DropboxProvider) TestConnection(ctx context.Context) error {
-	resp, err := p.rpc(ctx, "/2/users/get_current_account", nil)
-	if err != nil {
-		return err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return mapHTTPStatusError(resp, "Dropbox")
-	}
-	_, _ = io.Copy(io.Discard, resp.Body)
-	return nil
 }
 func dropboxAccountID(ctx context.Context, client *http.Client, token string) (string, error) {
 	provider := NewDropboxProvider("/probe", staticTokenProvider(token), client)

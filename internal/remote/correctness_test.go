@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"database/sql"
+	"errors"
 	"io"
 	"os"
 	"path/filepath"
@@ -405,4 +406,30 @@ func stateOf(rt *libraryRuntime) libraryState {
 	rt.mu.Lock()
 	defer rt.mu.Unlock()
 	return rt.state
+}
+
+func TestAdoptReopenFailureIsReturnedInStatus(t *testing.T) {
+	ctx := context.Background()
+	folder := t.TempDir()
+	a := testService(t, t.TempDir())
+	a.factory = func(context.Context, model.RegisteredLibrary) (Store, error) { return NewFileStore(folder), nil }
+	lib := registerCloud(t, a, folder)
+	writeSnapshotFile(t, folder, "remote")
+	rt, err := a.runtimeFor(ctx, lib)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rev, _, err := rt.store.Stat(ctx, snapshotObject)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reopenErr := errors.New("reopen failed")
+	a.SetLibraryHooks(LibraryHooks{CloseActive: func() {}, OpenActive: func() error { return reopenErr }})
+	if err := a.adoptRemote(ctx, rt, rev); !errors.Is(err, reopenErr) {
+		t.Fatalf("adopt error = %v, want reopen error", err)
+	}
+	state, message := a.Status(lib.ID)
+	if state != StateOffline || message != reopenErr.Error() {
+		t.Fatalf("status = %q/%q, want offline/%q", state, message, reopenErr)
+	}
 }

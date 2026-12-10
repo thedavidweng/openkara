@@ -43,6 +43,7 @@ type oauthProviderSpec struct {
 	fixedRedirect             string
 	extraAuth                 url.Values
 	accountID                 func(context.Context, *http.Client, string) (string, error)
+	newStore                  func(string, tokenProvider, *http.Client) Store
 }
 
 var oauthProviders = map[model.RemoteProvider]oauthProviderSpec{
@@ -52,7 +53,9 @@ var oauthProviders = map[model.RemoteProvider]oauthProviderSpec{
 		clientIDEnv: "OPENKARA_GOOGLE_DRIVE_CLIENT_ID", clientSecret: "OPENKARA_GOOGLE_DRIVE_CLIENT_SECRET",
 		scope:     googleDriveScope,
 		extraAuth: url.Values{"access_type": {"offline"}, "prompt": {"consent"}},
-		accountID: driveAccountID,
+		accountID: driveAccountID, newStore: func(root string, tokens tokenProvider, client *http.Client) Store {
+			return NewGoogleDriveProvider(root, tokens, client)
+		},
 	},
 	model.RemoteProviderDropbox: {
 		authURL: dropboxAuthURL, tokenURL: dropboxTokenURL,
@@ -60,7 +63,9 @@ var oauthProviders = map[model.RemoteProvider]oauthProviderSpec{
 		clientIDEnv: "OPENKARA_DROPBOX_APP_KEY", clientSecret: "OPENKARA_DROPBOX_APP_SECRET",
 		scope: dropboxMediaScope, fixedRedirect: dropboxFixedRedirectURI,
 		extraAuth: url.Values{"token_access_type": {"offline"}},
-		accountID: dropboxAccountID,
+		accountID: dropboxAccountID, newStore: func(root string, tokens tokenProvider, client *http.Client) Store {
+			return NewDropboxProvider(root, tokens, client)
+		},
 	},
 }
 
@@ -71,6 +76,14 @@ type oauthSecret struct {
 	RefreshToken           string  `json:"refresh_token"`
 	AccessTokenExpiresAtMS *int64  `json:"access_token_expires_at_ms"`
 }
+
+func oauthClientSecret(provider model.RemoteProvider, secret oauthSecret) *string {
+	if provider == model.RemoteProviderDropbox {
+		return secret.AppSecret
+	}
+	return secret.ClientSecret
+}
+
 type webdavSecret struct {
 	Username string `json:"username"`
 	Password string `json:"password"`
@@ -220,19 +233,16 @@ func (m *oauthTokenManager) token(ctx context.Context) (string, error) {
 }
 
 type authSession struct {
-	mu                                 sync.Mutex
-	sessionID                          string
-	provider                           model.RemoteProvider
-	state                              model.RemoteAuthState
-	expiresAtMS                        int64
-	authorizationURL, redirectURI      string
-	stateToken, codeVerifier, clientID string
-	clientSecret                       *string
-	accessToken, refreshToken          string
-	expiresTokenMS                     *int64
-	accountID                          string
-	err                                error
-	server                             *http.Server
+	mu                        sync.Mutex
+	sessionID                 string
+	provider                  model.RemoteProvider
+	state                     model.RemoteAuthState
+	authorizationURL          string
+	accessToken, refreshToken string
+	expiresTokenMS            *int64
+	accountID                 string
+	err                       error
+	server                    *http.Server
 }
 
 func (s *authSession) snapshot() model.RemoteAuthStatus {
@@ -309,7 +319,7 @@ func startLoopbackOAuthSession(ctx context.Context, provider model.RemoteProvide
 	if spec.fixedRedirect != "" {
 		redirectURI = spec.fixedRedirect
 	}
-	session := &authSession{sessionID: string(provider) + "-" + sessionID, provider: provider, state: model.RemoteAuthPending, expiresAtMS: time.Now().Add(15 * time.Minute).UnixMilli(), redirectURI: redirectURI, stateToken: stateToken, codeVerifier: verifier, clientID: clientID, clientSecret: clientSecret}
+	session := &authSession{sessionID: string(provider) + "-" + sessionID, provider: provider, state: model.RemoteAuthPending}
 	tokenURL := endpointEnv(spec.tokenEnv, spec.tokenURL)
 	mux := http.NewServeMux()
 	mux.HandleFunc("/oauth2/callback", func(w http.ResponseWriter, r *http.Request) {

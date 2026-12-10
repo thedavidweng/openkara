@@ -7,7 +7,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"time"
 
 	"github.com/thedavidweng/openkara/internal/cache"
 	"github.com/thedavidweng/openkara/internal/config"
@@ -36,7 +35,7 @@ func (s *Service) BeginAuth(ctx context.Context, provider model.RemoteProvider, 
 			return model.RemoteAuthStart{}, err
 		}
 		id, _ := randomToken(8)
-		session = &authSession{sessionID: "webdav-" + id, provider: provider, state: model.RemoteAuthReady, expiresAtMS: time.Now().Add(15 * time.Minute).UnixMilli(), accountID: cfg.CredentialKey}
+		session = &authSession{sessionID: "webdav-" + id, provider: provider, state: model.RemoteAuthReady, accountID: cfg.CredentialKey}
 	default:
 		return model.RemoteAuthStart{}, fmt.Errorf("unsupported provider %q", provider)
 	}
@@ -46,7 +45,7 @@ func (s *Service) BeginAuth(ctx context.Context, provider model.RemoteProvider, 
 	s.mu.Lock()
 	s.sessions[session.sessionID] = session
 	s.mu.Unlock()
-	out := model.RemoteAuthStart{SessionID: session.sessionID, Provider: provider, ExpiresAtMS: &session.expiresAtMS}
+	out := model.RemoteAuthStart{SessionID: session.sessionID, Provider: provider}
 	if session.authorizationURL != "" {
 		out.AuthorizationURL = &session.authorizationURL
 	}
@@ -130,17 +129,7 @@ func (s *Service) AddRemoteLibrary(ctx context.Context, candidate model.RemoteLi
 		_ = db.Close()
 	}
 	lib.CachedDBPath = &dbPath
-	if err := s.cfg.Update(func(c *config.AppConfig) {
-		for i := range c.Libraries {
-			if c.Libraries[i].ID == id {
-				c.Libraries[i] = lib
-				c.ActiveLibraryID = &c.Libraries[i].ID
-				return
-			}
-		}
-		c.Libraries = append(c.Libraries, lib)
-		c.ActiveLibraryID = &c.Libraries[len(c.Libraries)-1].ID
-	}); err != nil {
+	if err := upsertActiveLibrary(s.cfg, lib); err != nil {
 		return model.LibraryRegistrySnapshot{}, err
 	}
 	// Persist the just-completed sign-in under the registered library id.
@@ -153,13 +142,8 @@ func (s *Service) AddRemoteLibrary(ctx context.Context, candidate model.RemoteLi
 			}
 		}
 	}
-	if rt, err := s.runtimeFor(ctx, lib); err == nil {
-		if rev, _, statErr := rt.store.Stat(ctx, snapshotObject); statErr == nil {
-			_ = s.adoptRemote(ctx, rt, rev)
-		} else {
-			s.markRuntimeDirty(rt)
-			_ = s.publishRuntime(ctx, rt, false)
-		}
+	if err := s.initializeLibrary(ctx, lib, dbPath); err != nil {
+		return model.LibraryRegistrySnapshot{}, err
 	}
 	return model.LibraryRegistrySnapshot{ActiveLibraryID: &id, Libraries: s.cfg.Config().Libraries}, nil
 }

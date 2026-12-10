@@ -195,7 +195,7 @@ func TestCloudPlaybackUsesStoredPortableMediaPath(t *testing.T) {
 	if err := b.PinSong(ctx, hash); err != nil {
 		t.Fatal(err)
 	}
-	if !b.cache.IsPinned(libB.ID, mediaRel) {
+	if !b.cache.index.Pins[pinKey(libB.ID, mediaRel)] {
 		t.Fatalf("pin used wrong object path %q", mediaRel)
 	}
 }

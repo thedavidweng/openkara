@@ -29,35 +29,11 @@ func (s *Service) RegisterSyncedFolder(ctx context.Context, rootPath, display st
 		return model.LibraryRegistrySnapshot{}, err
 	}
 	lib := model.RegisteredLibrary{Kind: model.LibraryKindSyncedFolder, ID: id, DisplayName: firstNonempty(display, filepath.Base(rootPath)), RootPath: rootPath, CachedDBPath: &dbPath}
-	if err := s.cfg.Update(func(c *config.AppConfig) {
-		for i := range c.Libraries {
-			if c.Libraries[i].ID == id {
-				c.Libraries[i] = lib
-				c.ActiveLibraryID = &c.Libraries[i].ID
-				return
-			}
-		}
-		c.Libraries = append(c.Libraries, lib)
-		c.ActiveLibraryID = &c.Libraries[len(c.Libraries)-1].ID
-	}); err != nil {
+	if err := upsertActiveLibrary(s.cfg, lib); err != nil {
 		return model.LibraryRegistrySnapshot{}, err
 	}
-	rt, err := s.runtimeFor(ctx, lib)
-	if err != nil {
+	if err := s.initializeLibrary(ctx, lib, dbPath); err != nil {
 		return model.LibraryRegistrySnapshot{}, err
-	}
-	if rev, _, err := rt.store.Stat(ctx, snapshotObject); err == nil {
-		if err := s.adoptRemote(ctx, rt, rev); err != nil {
-			return model.LibraryRegistrySnapshot{}, err
-		}
-	} else if err == ErrNotFound {
-		db, err := cache.Open(dbPath)
-		if err != nil {
-			return model.LibraryRegistrySnapshot{}, err
-		}
-		_ = db.Close()
-		s.markRuntimeDirty(rt)
-		_ = s.publishRuntime(ctx, rt, false)
 	}
 	return model.LibraryRegistrySnapshot{ActiveLibraryID: &id, Libraries: s.cfg.Config().Libraries}, nil
 }
