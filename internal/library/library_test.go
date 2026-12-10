@@ -71,6 +71,29 @@ func testService(t *testing.T) (*Service, string) {
 	return s, root
 }
 
+func TestMutationHookCarriesMutatedLibraryID(t *testing.T) {
+	svc, _ := testService(t)
+	snap, err := svc.RegistrySnapshot(context.Background())
+	if err != nil || snap.ActiveLibraryID == nil {
+		t.Fatalf("active snapshot %#v %v", snap, err)
+	}
+	var got []string
+	svc.SetMutationHook(func(id string) { got = append(got, id) })
+	_, db, err := svc.active()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.UpsertSong(context.Background(), &model.Song{Hash: "song", ImportedAt: 1}); err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.SaveLyricsCache(context.Background(), cache.LyricsCacheEntry{SongHash: "song", LRC: "[00:00.00]x"}); err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[0] != *snap.ActiveLibraryID {
+		t.Fatalf("mutation IDs %v, want %q", got, *snap.ActiveLibraryID)
+	}
+}
+
 func TestRootLifecycleAndPortablePaths(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "lib")
 	r, err := CreateRoot(dir)

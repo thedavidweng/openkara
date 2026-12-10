@@ -23,6 +23,7 @@ const (
 type DB struct {
 	*sql.DB
 	ftsAvailable bool
+	mutationHook func()
 }
 
 func Open(path string) (*DB, error) {

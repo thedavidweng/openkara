@@ -106,9 +106,7 @@ func (d *DB) BatchImportSongs(ctx context.Context, items []ImportBatchItem) erro
 			}
 			hashes = append(hashes, song.Hash)
 		}
-		if mutationHook != nil {
-			mutationHook()
-		}
+		d.notifyMutation()
 		return nil
 	})
 }

@@ -135,7 +135,7 @@ func NewRuntime(ctx context.Context, opts RuntimeOptions) (*Runtime, error) {
 	}
 	rt.remote = remoteSvc
 	remoteSvc.SetLibraryHooks(librarySvc.CloseActive, librarySvc.OpenActive)
-	cache.SetMutationHook(remoteSvc.MarkActiveMutation)
+	librarySvc.SetMutationHook(remoteSvc.MarkDirty)
 
 	host, err := sourcehost.New(sourcehost.Options{
 		DataRoot:          filepath.Join(appDataDir, config.StreamingSourcesDirName),

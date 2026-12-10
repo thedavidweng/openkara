@@ -304,16 +304,17 @@ func (d *DB) AdvanceRotation(ctx context.Context) (model.RotationState, error) {
 	return model.RotationState{SingerNames: names, CurrentIndex: next, Mode: model.RotationMode(mode), Active: active}, nil
 }
 
-var mutationHook func()
+func (d *DB) SetMutationHook(hook func()) { d.mutationHook = hook }
+func (d *DB) notifyMutation() {
+	if d.mutationHook != nil {
+		d.mutationHook()
+	}
+}
 
-func SetMutationHook(hook func()) { mutationHook = hook }
-
-func (d *DB) RecordRemotePublish(ctx context.Context, songIDs []string, wholeRepository bool) error {
+func (d *DB) RecordMutation(ctx context.Context, songIDs []string, wholeRepository bool) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	if mutationHook != nil {
-		mutationHook()
-	}
+	d.notifyMutation()
 	return nil
 }

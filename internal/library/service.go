@@ -25,12 +25,13 @@ import (
 )
 
 type Service struct {
-	cfg       *config.Manager
-	onUpdate  func(string)
-	mu        sync.Mutex
-	root      *Root
-	db        *cache.DB
-	activeKey string
+	cfg        *config.Manager
+	onUpdate   func(string)
+	onMutation func(string)
+	mu         sync.Mutex
+	root       *Root
+	db         *cache.DB
+	activeKey  string
 }
 
 func NewService(cfg *config.Manager) (*Service, error) {
@@ -40,7 +41,13 @@ func NewService(cfg *config.Manager) (*Service, error) {
 	return &Service{cfg: cfg}, nil
 }
 
-func (s *Service) SetUpdateHook(hook func(string)) { s.onUpdate = hook }
+func (s *Service) SetUpdateHook(hook func(string))   { s.onUpdate = hook }
+func (s *Service) SetMutationHook(hook func(string)) { s.onMutation = hook }
+func (s *Service) notifyMutation(libraryID string) {
+	if s.onMutation != nil {
+		s.onMutation(libraryID)
+	}
+}
 func (s *Service) Close() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -258,6 +265,8 @@ func (s *Service) active() (root *Root, db *cache.DB, err error) {
 	if err != nil {
 		return nil, nil, &model.CommandError{Code: model.ErrDatabaseUnavailable, Message: err.Error(), Retryable: true, Fallback: model.FallbackRefreshLibrary}
 	}
+	libraryID := active.ID
+	db.SetMutationHook(func() { s.notifyMutation(libraryID) })
 	s.root, s.db, s.activeKey = root, db, key
 	return root, db, nil
 }
@@ -811,7 +820,7 @@ func (s *Service) SearchLibrary(ctx context.Context, query string) ([]model.Song
 }
 func (s *Service) finishSongUpdate(ctx context.Context, db *cache.DB, id string, err error) error {
 	if err == nil {
-		err = db.RecordRemotePublish(ctx, []string{id}, false)
+		err = db.RecordMutation(ctx, []string{id}, false)
 	}
 	if err == nil {
 		s.publish("metadata")
@@ -889,7 +898,7 @@ func (s *Service) CoverArt(ctx context.Context, id string, size model.CoverArtSi
 	if ok, _ := db.UpdateArtworkDerivativePathsIfCoverMatches(ctx, id, &d.ThumbPath, &d.PreviewPath, rec.CoverArt); !ok {
 		return rec.CoverArt, nil
 	} else {
-		_ = db.RecordRemotePublish(ctx, []string{id}, false)
+		_ = db.RecordMutation(ctx, []string{id}, false)
 	}
 	if size == model.CoverArtThumb {
 		return os.ReadFile(root.Resolve(d.ThumbPath))
@@ -939,7 +948,7 @@ func (s *Service) ExtractEmbeddedCoverArt(ctx context.Context, id string) ([]mod
 			_ = DeleteArtworkIfUnreferenced(root, *p, n > 0)
 		}
 	}
-	_ = db.RecordRemotePublish(ctx, []string{id}, false)
+	_ = db.RecordMutation(ctx, []string{id}, false)
 	s.publish("cover_art")
 	songs, err := db.ListSongs(ctx)
 	absolutizeSongsArtwork(root, songs)
@@ -1041,7 +1050,7 @@ func (s *Service) DeleteSongs(ctx context.Context, ids []string) (model.DeleteSo
 		res.DeletedSongIDs = append(res.DeletedSongIDs, id)
 	}
 	if len(res.DeletedSongIDs) > 0 {
-		_ = db.RecordRemotePublish(ctx, res.DeletedSongIDs, false)
+		_ = db.RecordMutation(ctx, res.DeletedSongIDs, false)
 		s.publish("delete")
 	}
 	return res, nil
@@ -1224,7 +1233,7 @@ func (s *Service) CreatePlaylist(ctx context.Context, name string) (model.Playli
 	return withDB(s, func(db *cache.DB) (model.Playlist, error) {
 		p, err := db.CreatePlaylist(ctx, name)
 		if err == nil {
-			err = db.RecordRemotePublish(ctx, nil, true)
+			err = db.RecordMutation(ctx, nil, true)
 		}
 		return p, err
 	})
@@ -1234,7 +1243,7 @@ func (s *Service) RenamePlaylist(ctx context.Context, id, name string) error {
 		if err := db.RenamePlaylist(ctx, id, name); err != nil {
 			return err
 		}
-		return db.RecordRemotePublish(ctx, nil, true)
+		return db.RecordMutation(ctx, nil, true)
 	})
 }
 func (s *Service) DeletePlaylist(ctx context.Context, id string) error {
@@ -1242,7 +1251,7 @@ func (s *Service) DeletePlaylist(ctx context.Context, id string) error {
 		if err := db.DeletePlaylist(ctx, id); err != nil {
 			return err
 		}
-		return db.RecordRemotePublish(ctx, nil, true)
+		return db.RecordMutation(ctx, nil, true)
 	})
 }
 func (s *Service) AddSongsToPlaylist(ctx context.Context, id string, ids []string) error {
@@ -1250,7 +1259,7 @@ func (s *Service) AddSongsToPlaylist(ctx context.Context, id string, ids []strin
 		if err := db.AddSongsToPlaylist(ctx, id, ids); err != nil {
 			return err
 		}
-		return db.RecordRemotePublish(ctx, ids, false)
+		return db.RecordMutation(ctx, ids, false)
 	})
 }
 func (s *Service) RemoveSongFromPlaylist(ctx context.Context, id, song string) error {
@@ -1258,7 +1267,7 @@ func (s *Service) RemoveSongFromPlaylist(ctx context.Context, id, song string) e
 		if err := db.RemoveSongFromPlaylist(ctx, id, song); err != nil {
 			return err
 		}
-		return db.RecordRemotePublish(ctx, []string{song}, false)
+		return db.RecordMutation(ctx, []string{song}, false)
 	})
 }
 func (s *Service) PlaylistSongs(ctx context.Context, id string) ([]model.PlaylistTrack, error) {
@@ -1336,7 +1345,7 @@ func (s *Service) SaveLyricsCache(ctx context.Context, entry cache.LyricsCacheEn
 		if err := db.UpsertLyrics(ctx, entry); err != nil {
 			return err
 		}
-		return db.RecordRemotePublish(ctx, []string{entry.SongHash}, false)
+		return db.RecordMutation(ctx, []string{entry.SongHash}, false)
 	})
 }
 func (s *Service) GetStemsCache(ctx context.Context, songID string) (*cache.StemCacheEntry, error) {
@@ -1347,6 +1356,6 @@ func (s *Service) SaveStemsCache(ctx context.Context, entry cache.StemCacheEntry
 		if err := db.UpsertStems(ctx, entry); err != nil {
 			return err
 		}
-		return db.RecordRemotePublish(ctx, []string{entry.SongHash}, false)
+		return db.RecordMutation(ctx, []string{entry.SongHash}, false)
 	})
 }

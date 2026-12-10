@@ -230,11 +230,6 @@ func (s *Service) MarkDirty(libraryID string) {
 	default:
 	}
 }
-func (s *Service) MarkActiveMutation() {
-	if s.cfg != nil && s.cfg.Config().ActiveLibraryID != nil {
-		s.MarkDirty(*s.cfg.Config().ActiveLibraryID)
-	}
-}
 func (s *Service) CheckLibrary(ctx context.Context, libraryID string) error {
 	lib := s.findLibrary(libraryID)
 	if lib == nil {
