@@ -125,7 +125,7 @@ func macLeadingControlsSpace(bar ui.Reader[ui.TitleBar]) float32 {
 }
 
 func toggleSidebarButton(theme uikit.Theme, store *appstate.Store, desktop bool) ui.Element {
-	return chromeIconButton(theme, "", panelLeftSVG, "Toggle sidebar", "Toggle sidebar ("+primaryShortcutDisplay("B")+")", store.SidebarOpen.Get, desktop, func() {
+	return chromeIconButton(theme, "", panelLeftSVG, tr(store, "toolbar.toggleSidebar"), tr(store, "toolbar.toggleSidebar")+" ("+primaryShortcutDisplay("B")+")", store.SidebarOpen.Get, desktop, func() {
 		store.SidebarOpen.Set(!store.SidebarOpen.Peek())
 	})
 }

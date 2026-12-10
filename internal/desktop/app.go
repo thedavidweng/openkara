@@ -249,7 +249,7 @@ func (a *App) workspace() ui.Element {
 	row.Children(func() {
 		shell.Sidebar(store)
 		main := ui.Column().Style(style.Grow(1), style.MinWidth(0.01), style.MinHeight(0.01), style.Height(style.Fill), style.Background(theme.Background))
-		main.Label("Main content")
+		main.Label(store.T("a11y.mainContent"))
 		main.Children(func() {
 			content := ui.Row().Style(style.Grow(1), style.MinHeight(0.01), style.Width(style.Fill), style.Position(style.Relative), style.Background(theme.Background))
 			content.Children(func() {

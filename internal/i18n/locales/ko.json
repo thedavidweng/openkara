@@ -282,7 +282,10 @@
     "dragOverAfter": "{{title}}이(가) {{overTitle}} 뒤에 놓여요.",
     "dragEndBefore": "{{title}}을(를) {{overTitle}} 앞에 놓았어요.",
     "dragEndAfter": "{{title}}을(를) {{overTitle}} 뒤에 놓았어요.",
-    "dragCancel": "대기열 순서 변경을 취소했어요."
+    "dragCancel": "대기열 순서 변경을 취소했어요.",
+    "filterSinger": "Filter singer {{singer}}",
+    "removeSinger": "Remove singer {{singer}}",
+    "item": "Queue item {{title}}"
   },
   "stems": {
     "vocals": "보컬",
@@ -296,7 +299,8 @@
     "expandStems": "스템 펼치기",
     "backingVocal": "백킹 보컬",
     "leadVocal": "리드 보컬",
-    "namedLeadVocal": "리드 보컬({{name}})"
+    "namedLeadVocal": "리드 보컬({{name}})",
+    "separateToAdjust": "Separate this song to adjust vocals and accompaniment"
   },
   "lyrics": {
     "noLyrics": "이 트랙에 사용할 수 있는 가사가 없어요",
@@ -338,7 +342,8 @@
     "singer2": "가수 2",
     "both": "둘 다",
     "singer": "가수",
-    "importFile": "Import lyrics file…"
+    "importFile": "Import lyrics file…",
+    "pageIndicator": "Page {{page}} / {{pages}}"
   },
   "songEdit": {
     "title": "노래 정보 편집",
@@ -1178,6 +1183,7 @@
   },
   "a11y": {
     "libraryActions": "Library actions",
-    "separateAll": "Separate all songs"
+    "separateAll": "Separate all songs",
+    "mainContent": "Main content"
   }
 }

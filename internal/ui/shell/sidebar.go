@@ -679,7 +679,7 @@ func emptyLibrary(store *appstate.Store, theme uikit.Theme) ui.Element {
 	return ui.Column().Style(s.Align(s.Center), s.Justify(s.Center), s.Gap(9.75), s.Padding(26, 13), s.Grow(1)).Children(func() {
 		uikit.Icon(uikit.IconMusic, 32).Style(s.TextColor(theme.TextDimmer))
 		txt(tr(store, "library.noTracks"), 12, theme.TextDim, s.TextAlign(s.Center))
-		uikit.Button(theme, "Import Music", uikit.ButtonOptions{Variant: uikit.ButtonSecondary, Size: uikit.ButtonSmall, AriaLabel: "Import Music", OnClick: func() { promptImport(store) }}).Style(
+		uikit.Button(theme, tr(store, "library.importMusic"), uikit.ButtonOptions{Variant: uikit.ButtonSecondary, Size: uikit.ButtonSmall, AriaLabel: tr(store, "library.importMusic"), OnClick: func() { promptImport(store) }}).Style(
 			s.Radius(4.875), s.BorderWidth(1), s.BorderColor(theme.BorderLight), s.Background(theme.Hover), s.Padding(3.25, 9.75),
 			s.FontSize(12), s.FontWeight(s.Regular), s.TextColor(theme.Text), s.Hover(s.Background(theme.Active), s.TextColor(theme.Text)))
 	})
@@ -737,7 +737,7 @@ func songList(store *appstate.Store, theme uikit.Theme, playlistTracks *ui.Signa
 			s.Position(s.Absolute), s.Right(2), s.Top(6.5), s.Bottom(6.5), s.Width(22), s.NoShrink(true), s.Align(s.Center), s.Overflow(s.Clip)).Children(func() {
 			for _, letter := range strings.Split("ABCDEFGHIJKLMNOPQRSTUVWXYZ#", "") {
 				letter := letter
-				ui.Button(letter).Label("Jump to "+letter).OnClick(func() {
+				ui.Button(letter).Label(tr(store, "sidebar.alphabetRail.jumpTo", map[string]any{"letter": letter})).OnClick(func() {
 					activeLetter.Set(letter)
 					if i, ok := resolveAlphabetIndex(alphabetIndex(visible.Peek(), store.SortMode.Peek()), letter); ok {
 						list.ScrollTo(i, s.Start)

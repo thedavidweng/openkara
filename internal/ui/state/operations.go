@@ -45,6 +45,16 @@ func (s *Store) RunPlayback(action string, call func(context.Context) (model.Pla
 	})
 }
 
+// SeparateSongs starts batch stem separation when the separator service exists.
+func (s *Store) SeparateSongs(ids []string) {
+	if len(ids) == 0 || s == nil || s.Services == nil || s.Services.Separator == nil {
+		return
+	}
+	s.Run("Separate stems", func(ctx context.Context) error {
+		return s.Services.Separator.StartBatch(ctx, ids)
+	})
+}
+
 func (s *Store) PlaySong(songID string) {
 	if s == nil || s.Services == nil || s.Services.Audio == nil {
 		return

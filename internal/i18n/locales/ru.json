@@ -284,7 +284,10 @@
     "dragOverAfter": "{{title}} будет размещена после {{overTitle}}.",
     "dragEndBefore": "{{title}} размещена перед {{overTitle}}.",
     "dragEndAfter": "{{title}} размещена после {{overTitle}}.",
-    "dragCancel": "Изменение порядка очереди отменено."
+    "dragCancel": "Изменение порядка очереди отменено.",
+    "filterSinger": "Filter singer {{singer}}",
+    "removeSinger": "Remove singer {{singer}}",
+    "item": "Queue item {{title}}"
   },
   "stems": {
     "vocals": "Вокал",
@@ -298,7 +301,8 @@
     "expandStems": "Развернуть дорожки",
     "backingVocal": "Бэк-вокал",
     "leadVocal": "Основной вокал",
-    "namedLeadVocal": "Основной вокал ({{name}})"
+    "namedLeadVocal": "Основной вокал ({{name}})",
+    "separateToAdjust": "Separate this song to adjust vocals and accompaniment"
   },
   "lyrics": {
     "noLyrics": "Для этого трека нет текста",
@@ -340,7 +344,8 @@
     "singer2": "Певец 2",
     "both": "Оба",
     "singer": "Певец",
-    "importFile": "Import lyrics file…"
+    "importFile": "Import lyrics file…",
+    "pageIndicator": "Page {{page}} / {{pages}}"
   },
   "songEdit": {
     "title": "Изменить сведения о песне",
@@ -1183,6 +1188,7 @@
   },
   "a11y": {
     "libraryActions": "Library actions",
-    "separateAll": "Separate all songs"
+    "separateAll": "Separate all songs",
+    "mainContent": "Main content"
   }
 }
