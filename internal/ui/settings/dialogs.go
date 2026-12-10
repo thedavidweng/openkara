@@ -11,52 +11,52 @@ import (
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/thedavidweng/openkara/internal/model"
+	appstate "github.com/thedavidweng/openkara/internal/ui/state"
 	"github.com/thedavidweng/openkara/internal/ui/uikit"
-	"github.com/thedavidweng/openkara/internal/ui/uistate"
 )
 
 // DialogHost renders the active store dialog, plus the deep-link registry confirmation.
-func DialogHost(store *uistate.AppStore) ui.Element {
+func DialogHost(store *appstate.Store) ui.Element {
 	root := ui.Column()
 	root.Children(func() {
 		ui.Dynamic(func() {
 			active := store.ActiveDialog.Get()
 			ui.Untrack(func() any {
 				switch {
-				case active.Kind == uistate.DialogConfirmation && active.Confirmation != nil:
+				case active.Kind == appstate.DialogConfirmation && active.Confirmation != nil:
 					confirmationDialog(store, active.Confirmation)
-				case active.Kind == uistate.DialogInput && active.Input != nil:
+				case active.Kind == appstate.DialogInput && active.Input != nil:
 					inputDialog(store, active.Input)
-				case active.Kind == uistate.DialogSongEdit && active.SongEdit != nil:
+				case active.Kind == appstate.DialogSongEdit && active.SongEdit != nil:
 					songEditDialog(store, active.SongEdit)
-				case active.Kind == uistate.DialogSongProperties && active.SongProperties != nil:
+				case active.Kind == appstate.DialogSongProperties && active.SongProperties != nil:
 					songPropertiesDialog(store, active.SongProperties)
-				case active.Kind == uistate.DialogLyricsEdit && active.LyricsEdit != nil:
+				case active.Kind == appstate.DialogLyricsEdit && active.LyricsEdit != nil:
 					lyricsEditDialog(store, active.LyricsEdit)
-				case active.Kind == uistate.DialogCdgImportChoice && active.CdgImportChoice != nil:
+				case active.Kind == appstate.DialogCdgImportChoice && active.CdgImportChoice != nil:
 					cdgImportChoiceDialog(store, active.CdgImportChoice)
-				case active.Kind == uistate.DialogLibraryDecision && active.LibraryDecision != nil:
+				case active.Kind == appstate.DialogLibraryDecision && active.LibraryDecision != nil:
 					libraryDecisionDialog(store, active.LibraryDecision)
-				case active.Kind == uistate.DialogPlayableMatch && active.PlayableMatch != nil:
+				case active.Kind == appstate.DialogPlayableMatch && active.PlayableMatch != nil:
 					playableMatchDialog(store, active.PlayableMatch)
-				case active.Kind == uistate.DialogSingerPicker && active.SingerPicker != nil:
+				case active.Kind == appstate.DialogSingerPicker && active.SingerPicker != nil:
 					singerPickerDialog(store, active.SingerPicker)
-				case active.Kind == uistate.DialogIntegrityReport && active.IntegrityReport != nil:
+				case active.Kind == appstate.DialogIntegrityReport && active.IntegrityReport != nil:
 					integrityReportDialog(store, active.IntegrityReport)
-				case active.Kind == uistate.DialogSourceAction && active.SourceAction != nil:
+				case active.Kind == appstate.DialogSourceAction && active.SourceAction != nil:
 					sourceActionDialog(store, active.SourceAction)
-				case active.Kind == uistate.DialogSourceMarket && active.SourceMarket != nil:
+				case active.Kind == appstate.DialogSourceMarket && active.SourceMarket != nil:
 					sourceMarketDialog(store, active.SourceMarket)
-				case active.Kind == uistate.DialogRemoteWizard && active.RemoteWizard != nil:
+				case active.Kind == appstate.DialogRemoteWizard && active.RemoteWizard != nil:
 					remoteWizardDialog(store, active.RemoteWizard)
-				case active.Kind == uistate.DialogICloudChoice:
+				case active.Kind == appstate.DialogICloudChoice:
 					icloudChoiceDialog(store)
 				}
 				return nil
 			})
 		})
 		ui.Show(func() bool {
-			return store.ActiveDialog.Get().Kind == uistate.DialogNone && store.PendingRegistryURL.Get() != ""
+			return store.ActiveDialog.Get().Kind == appstate.DialogNone && store.PendingRegistryURL.Get() != ""
 		}, func() {
 			registryConfirmDialog(store, store.PendingRegistryURL.Peek())
 		})
@@ -64,7 +64,7 @@ func DialogHost(store *uistate.AppStore) ui.Element {
 	return root
 }
 
-func icloudChoiceDialog(store *uistate.AppStore) {
+func icloudChoiceDialog(store *appstate.Store) {
 	theme := themeOf(store)
 	modal(store, tr(store, "settings.library.icloudDrive"), 390, func() {
 		ui.Text(trd(store, "settings.library.icloudChoiceMessage")).Style(style.FontSize(theme.Type.Body), style.TextColor(theme.TextDim), style.LineHeight(1.35))
@@ -81,7 +81,7 @@ func icloudChoiceDialog(store *uistate.AppStore) {
 	})
 }
 
-func confirmationDialog(store *uistate.AppStore, d *uistate.ConfirmationDialog) {
+func confirmationDialog(store *appstate.Store, d *appstate.ConfirmationDialog) {
 	modal(store, d.Title, 340, func() {
 		if d.Message != "" {
 			ui.Text(d.Message).Style(style.FontSize(themeOf(store).Type.Body), style.TextColor(themeOf(store).TextDim), style.LineHeight(1.35))
@@ -96,7 +96,7 @@ func confirmationDialog(store *uistate.AppStore, d *uistate.ConfirmationDialog) 
 	})
 }
 
-func inputDialog(store *uistate.AppStore, d *uistate.InputDialog) {
+func inputDialog(store *appstate.Store, d *appstate.InputDialog) {
 	theme := themeOf(store)
 	value := ui.NewSignal(d.Value)
 	submit := func() {
@@ -117,7 +117,7 @@ func inputDialog(store *uistate.AppStore, d *uistate.InputDialog) {
 	})
 }
 
-func songEditDialog(store *uistate.AppStore, d *uistate.SongEditDialog) {
+func songEditDialog(store *appstate.Store, d *appstate.SongEditDialog) {
 	theme := themeOf(store)
 	title := ui.NewSignal(strv(d.Song.Title, ""))
 	artist := ui.NewSignal(strv(d.Song.Artist, ""))
@@ -169,7 +169,7 @@ func songEditDialog(store *uistate.AppStore, d *uistate.SongEditDialog) {
 	})
 }
 
-func songPropertiesDialog(store *uistate.AppStore, d *uistate.SongPropertiesDialog) {
+func songPropertiesDialog(store *appstate.Store, d *appstate.SongPropertiesDialog) {
 	theme := themeOf(store)
 	properties := ui.NewSignalFunc[*model.SongProperties](nil, nil)
 	if store.Services != nil && store.Services.Library != nil {
@@ -262,7 +262,7 @@ func songPropertiesDialog(store *uistate.AppStore, d *uistate.SongPropertiesDial
 	})
 }
 
-func lyricsEditDialog(store *uistate.AppStore, d *uistate.LyricsEditDialog) {
+func lyricsEditDialog(store *appstate.Store, d *appstate.LyricsEditDialog) {
 	theme := themeOf(store)
 	text := ui.NewSignal(d.Text)
 	if d.Text == "" && store.Services != nil && store.Services.Lyrics != nil {
@@ -309,7 +309,7 @@ func lyricsEditDialog(store *uistate.AppStore, d *uistate.LyricsEditDialog) {
 	})
 }
 
-func cdgImportChoiceDialog(store *uistate.AppStore, d *uistate.CdgImportChoiceDialog) {
+func cdgImportChoiceDialog(store *appstate.Store, d *appstate.CdgImportChoiceDialog) {
 	theme := themeOf(store)
 	importWith := func(options model.ImportSongsOptions) {
 		store.CloseDialog()
@@ -348,7 +348,7 @@ func cdgImportChoiceDialog(store *uistate.AppStore, d *uistate.CdgImportChoiceDi
 	})
 }
 
-func decisionMetaText(store *uistate.AppStore, meta model.LibraryDecisionMeta) string {
+func decisionMetaText(store *appstate.Store, meta model.LibraryDecisionMeta) string {
 	parts := []string{strv(meta.Title, tr(store, "common.unknownTitle")) + " — " + strv(meta.Artist, tr(store, "common.unknownArtist")), meta.Format}
 	if meta.DurationMS != nil {
 		parts = append(parts, fmtDurationMS(int64(*meta.DurationMS)))
@@ -362,7 +362,7 @@ func decisionMetaText(store *uistate.AppStore, meta model.LibraryDecisionMeta) s
 	return strings.Join(parts, " · ")
 }
 
-func libraryDecisionDialog(store *uistate.AppStore, d *uistate.LibraryDecisionDialog) {
+func libraryDecisionDialog(store *appstate.Store, d *appstate.LibraryDecisionDialog) {
 	theme := themeOf(store)
 	resolve := func(overwrite bool) {
 		store.CloseDialog()
@@ -413,7 +413,7 @@ func parseStreamTrackKey(key string) (sourceID, remoteTrackID string, ok bool) {
 	return parts[0], parts[1], true
 }
 
-func playableMatchDialog(store *uistate.AppStore, d *uistate.PlayableMatchDialog) {
+func playableMatchDialog(store *appstate.Store, d *appstate.PlayableMatchDialog) {
 	theme := themeOf(store)
 	selected := ui.NewSignal(-1)
 	modal(store, tr(store, "catalog.streaming.playableMatch.title"), 460, func() {
@@ -461,7 +461,7 @@ func playableMatchDialog(store *uistate.AppStore, d *uistate.PlayableMatchDialog
 	})
 }
 
-func singerPickerDialog(store *uistate.AppStore, d *uistate.SingerPickerDialog) {
+func singerPickerDialog(store *appstate.Store, d *appstate.SingerPickerDialog) {
 	theme := themeOf(store)
 	name := ui.NewSignal(strv(d.Singer, ""))
 	assign := func(singer *string) {
@@ -497,7 +497,7 @@ func singerPickerDialog(store *uistate.AppStore, d *uistate.SingerPickerDialog) 
 	})
 }
 
-func integrityReportDialog(store *uistate.AppStore, d *uistate.IntegrityReportDialog) {
+func integrityReportDialog(store *appstate.Store, d *appstate.IntegrityReportDialog) {
 	theme := themeOf(store)
 	report := d.Report
 	if report == nil {
@@ -569,7 +569,7 @@ func integrityReportDialog(store *uistate.AppStore, d *uistate.IntegrityReportDi
 	})
 }
 
-func sourceActionDialog(store *uistate.AppStore, d *uistate.SourceActionDialog) {
+func sourceActionDialog(store *appstate.Store, d *appstate.SourceActionDialog) {
 	theme := themeOf(store)
 	modal(store, d.Title, 360, func() {
 		if d.Message != "" {
@@ -598,7 +598,7 @@ func sourceActionDialog(store *uistate.AppStore, d *uistate.SourceActionDialog) 
 	})
 }
 
-func sourceMarketDialog(store *uistate.AppStore, d *uistate.SourceMarketDialog) {
+func sourceMarketDialog(store *appstate.Store, d *appstate.SourceMarketDialog) {
 	entry := d.Entry
 	if entry == nil {
 		return
@@ -644,7 +644,7 @@ func sourceMarketDialog(store *uistate.AppStore, d *uistate.SourceMarketDialog) 
 	})
 }
 
-func registryConfirmDialog(store *uistate.AppStore, registryURL string) {
+func registryConfirmDialog(store *appstate.Store, registryURL string) {
 	theme := themeOf(store)
 	open := ui.NewSignal(true)
 	ui.Watch(open.Get, func(value, _ bool) {

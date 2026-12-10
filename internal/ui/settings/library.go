@@ -11,11 +11,11 @@ import (
 	"github.com/thedavidweng/openkara/internal/config"
 	"github.com/thedavidweng/openkara/internal/model"
 	"github.com/thedavidweng/openkara/internal/remote"
+	appstate "github.com/thedavidweng/openkara/internal/ui/state"
 	"github.com/thedavidweng/openkara/internal/ui/uikit"
-	"github.com/thedavidweng/openkara/internal/ui/uistate"
 )
 
-func libraryPage(store *uistate.AppStore, theme uikit.Theme) {
+func libraryPage(store *appstate.Store, theme uikit.Theme) {
 	settingsSection(store, theme, "settings.library.label", "", func() {
 		ui.Show(func() bool { return len(store.LibraryStatus.Get().Registry.Libraries) == 0 }, func() {
 			ui.Text(trd(store, "settings.library.noLibrary")).Style(style.FontSize(theme.Type.Body), style.TextColor(theme.TextDim))
@@ -29,7 +29,7 @@ func libraryPage(store *uistate.AppStore, theme uikit.Theme) {
 			smallButton(theme, trd(store, "settings.library.newLibrary"), uikit.IconPlus, pick("setup.dialogTitleCreate"))
 			smallButton(theme, trd(store, "settings.library.openLibrary"), uikit.IconFolder, pick("setup.dialogTitleOpen"))
 			smallButton(theme, trd(store, "settings.library.addRemoteLibrary"), uikit.IconGlobe, func() {
-				store.ShowDialog(uistate.ActiveDialogState{Kind: uistate.DialogRemoteWizard, RemoteWizard: &uistate.RemoteWizardDialog{}})
+				store.ShowDialog(appstate.ActiveDialogState{Kind: appstate.DialogRemoteWizard, RemoteWizard: &appstate.RemoteWizardDialog{}})
 			})
 			if runtime.GOOS == "darwin" && remoteICloudAvailable() {
 				smallButton(theme, trd(store, "settings.library.icloudDrive"), uikit.IconCloud, func() {
@@ -62,15 +62,15 @@ func libraryPage(store *uistate.AppStore, theme uikit.Theme) {
 func remoteICloudAvailable() bool { return remoteICloudRoot() != "" }
 func remoteICloudRoot() string    { return remoteICloudDriveRoot() }
 
-func enableICloudDriveFlow(store *uistate.AppStore) {
+func enableICloudDriveFlow(store *appstate.Store) {
 	if remoteICloudLibraryExists() {
 		store.SetICloudDriveEnabled(true, false)
 		return
 	}
-	store.ShowDialog(uistate.ActiveDialogState{Kind: uistate.DialogICloudChoice, ICloudChoice: &uistate.ICloudChoiceDialog{}})
+	store.ShowDialog(appstate.ActiveDialogState{Kind: appstate.DialogICloudChoice, ICloudChoice: &appstate.ICloudChoiceDialog{}})
 }
 
-func libraryList(store *uistate.AppStore, theme uikit.Theme) {
+func libraryList(store *appstate.Store, theme uikit.Theme) {
 	ui.For(func() []model.RegisteredLibrary { return store.LibraryStatus.Get().Registry.Libraries }, func(lib model.RegisteredLibrary) string { return lib.ID }, func(lib model.RegisteredLibrary) {
 		active := func() bool {
 			id := store.LibraryStatus.Get().Registry.ActiveLibraryID
@@ -102,7 +102,7 @@ func libraryList(store *uistate.AppStore, theme uikit.Theme) {
 	})
 }
 
-func libraryRowActions(store *uistate.AppStore, theme uikit.Theme, lib model.RegisteredLibrary, active func() bool) {
+func libraryRowActions(store *appstate.Store, theme uikit.Theme, lib model.RegisteredLibrary, active func() bool) {
 	deleteLibrary := func(labelKey string, destroy bool) {
 		if store.Services == nil || store.Services.Library == nil {
 			return
@@ -128,7 +128,7 @@ func libraryRowActions(store *uistate.AppStore, theme uikit.Theme, lib model.Reg
 				}, func(value any) {
 					report, _ := value.(*model.IntegrityReport)
 					store.IntegrityReport.Set(report)
-					store.ShowDialog(uistate.ActiveDialogState{Kind: uistate.DialogIntegrityReport, IntegrityReport: &uistate.IntegrityReportDialog{Report: report}})
+					store.ShowDialog(appstate.ActiveDialogState{Kind: appstate.DialogIntegrityReport, IntegrityReport: &appstate.IntegrityReportDialog{Report: report}})
 				})
 			})
 		}
@@ -168,7 +168,7 @@ func libraryRowActions(store *uistate.AppStore, theme uikit.Theme, lib model.Reg
 					tr(store, "settings.library.confirmDeleteLocal", map[string]any{"displayName": lib.DisplayName, "appName": "OpenKara"}),
 					"", lib.DisplayName, tr(store, "common.confirm"), func(name string) {
 						if name != lib.DisplayName {
-							store.Notify(uistate.ToastError, tr(store, "settings.library.deleteLibrary"), tr(store, "settings.library.confirmNameMismatch", map[string]any{"displayName": lib.DisplayName}))
+							store.Notify(appstate.ToastError, tr(store, "settings.library.deleteLibrary"), tr(store, "settings.library.confirmNameMismatch", map[string]any{"displayName": lib.DisplayName}))
 							return
 						}
 						deleteLibrary("settings.library.deleteLibrary", true)
@@ -178,7 +178,7 @@ func libraryRowActions(store *uistate.AppStore, theme uikit.Theme, lib model.Reg
 	})
 }
 
-func remoteCacheSection(store *uistate.AppStore, theme uikit.Theme) {
+func remoteCacheSection(store *appstate.Store, theme uikit.Theme) {
 	type option struct {
 		label string
 		bytes uint64
@@ -224,7 +224,7 @@ func remoteCacheSection(store *uistate.AppStore, theme uikit.Theme) {
 	})
 }
 
-func remoteDiagnosticsSection(store *uistate.AppStore, theme uikit.Theme) {
+func remoteDiagnosticsSection(store *appstate.Store, theme uikit.Theme) {
 	ui.Show(func() bool { return store.RemoteState.Get() != "" }, func() {
 		settingsSection(store, theme, "settings.remoteStatus.label", "settings.remoteStatus.description", func() {
 			ui.Text(func() string {
@@ -235,7 +235,7 @@ func remoteDiagnosticsSection(store *uistate.AppStore, theme uikit.Theme) {
 	})
 }
 
-func syncStateText(store *uistate.AppStore, state remote.State) string {
+func syncStateText(store *appstate.Store, state remote.State) string {
 	switch state {
 	case remote.StatePublishing:
 		return tr(store, "settings.remoteStatus.publishing")

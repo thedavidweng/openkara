@@ -1,4 +1,4 @@
-package uistate
+package state
 
 import (
 	"context"
@@ -121,7 +121,7 @@ func TestHooksBridgePlaybackQueueAndLyrics(t *testing.T) {
 	defer lyricsService.Close()
 
 	poster := &queuedPoster{}
-	store := NewAppStore(&app.Services{Audio: engine, Lyrics: lyricsService, Config: manager}, poster.post)
+	store := NewStore(&app.Services{Audio: engine, Lyrics: lyricsService, Config: manager}, poster.post)
 	store.SubscribeEvents(context.Background())
 
 	snapshot, err := engine.Load(context.Background(), "song-1", 0, true)
@@ -173,7 +173,7 @@ func TestPlaybackStructureComparisonIgnoresPosition(t *testing.T) {
 
 func TestDialogsToastsAndRunValue(t *testing.T) {
 	poster := &queuedPoster{}
-	store := NewAppStore(nil, poster.post)
+	store := NewStore(nil, poster.post)
 
 	store.ShowDialog(ActiveDialogState{Kind: DialogConfirmation, Confirmation: &ConfirmationDialog{Title: "Delete?"}})
 	poster.drain()
@@ -212,7 +212,7 @@ func TestDialogsToastsAndRunValue(t *testing.T) {
 
 func TestToastCapAndSidebarClamp(t *testing.T) {
 	poster := &queuedPoster{}
-	store := NewAppStore(nil, poster.post)
+	store := NewStore(nil, poster.post)
 	for range 7 {
 		store.Notify(ToastInfo, "title", "message")
 	}
@@ -243,17 +243,17 @@ func TestThemePreferenceInitializesDarkMode(t *testing.T) {
 	}
 	services := &app.Services{Config: manager}
 	poster := func(fn func()) { fn() }
-	if got := NewAppStore(services, poster, func() bool { return true }).DarkMode.Peek(); !got {
+	if got := NewStore(services, poster, func() bool { return true }).DarkMode.Peek(); !got {
 		t.Fatal("system dark should initialize dark mode")
 	}
-	if got := NewAppStore(services, poster, func() bool { return false }).DarkMode.Peek(); got {
+	if got := NewStore(services, poster, func() bool { return false }).DarkMode.Peek(); got {
 		t.Fatal("system light should initialize light mode")
 	}
 	light := config.ThemeLight
 	if err := manager.Update(func(c *config.AppConfig) { c.ThemePreference = &light }); err != nil {
 		t.Fatal(err)
 	}
-	if got := NewAppStore(services, poster, func() bool { return true }).DarkMode.Peek(); got {
+	if got := NewStore(services, poster, func() bool { return true }).DarkMode.Peek(); got {
 		t.Fatal("explicit light should initialize light mode")
 	}
 }
@@ -266,7 +266,7 @@ func TestCdgFramePumpAndClear(t *testing.T) {
 	packets[0] = cdg.Packet{Command: cdg.CommandCDG, Instruction: 1, Data: preset}
 	service.LoadPackets("cdg-song", packets, 7)
 	poster := &queuedPoster{}
-	store := NewAppStore(&app.Services{CDG: service}, poster.post)
+	store := NewStore(&app.Services{CDG: service}, poster.post)
 
 	songID := "cdg-song"
 	snapshot := model.PlaybackSnapshot{SongID: &songID, State: model.PlaybackPlaying, IsPlaying: true, PositionMS: 100, TransportGeneration: 7}

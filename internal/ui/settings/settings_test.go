@@ -8,13 +8,13 @@ import (
 	"github.com/thedavidweng/openkara/internal/app"
 	"github.com/thedavidweng/openkara/internal/i18n"
 	"github.com/thedavidweng/openkara/internal/model"
+	appstate "github.com/thedavidweng/openkara/internal/ui/state"
 	"github.com/thedavidweng/openkara/internal/ui/uikit"
-	"github.com/thedavidweng/openkara/internal/ui/uistate"
 )
 
-func testStore(t *testing.T) *uistate.AppStore {
+func testStore(t *testing.T) *appstate.Store {
 	t.Helper()
-	store := uistate.NewAppStore(&app.Services{
+	store := appstate.NewStore(&app.Services{
 		I18n: i18n.Must("en"),
 	}, func(fn func()) { fn() })
 	return store
@@ -85,7 +85,7 @@ func TestLibrarySetupViewLanguageSearchFilters(t *testing.T) {
 func TestMissingLibraryRecoveryViewRenders(t *testing.T) {
 	store := testStore(t)
 	path := "/missing/library"
-	store.LibraryStatus.Set(uistate.LibraryStatus{
+	store.LibraryStatus.Set(appstate.LibraryStatus{
 		Ready: true,
 		Registry: model.LibraryRegistrySnapshot{
 			ActiveLibraryUnavailable: &model.ActiveLibraryUnavailable{Path: path, Reason: "not_found"},
@@ -124,7 +124,7 @@ func TestSettingsOverlayHiddenWhenClosed(t *testing.T) {
 	}
 }
 
-func openSettings(t *testing.T, store *uistate.AppStore) *ui.Tester {
+func openSettings(t *testing.T, store *appstate.Store) *ui.Tester {
 	t.Helper()
 	store.SettingsOpen.Set(true)
 	tester := ui.NewTester(func() { SettingsOverlay(store) }, 1100, 800)
@@ -146,13 +146,13 @@ func TestSettingsOverlaySwitchesAllTabs(t *testing.T) {
 
 	cases := []struct {
 		nav     string
-		tab     uistate.SettingsTab
+		tab     appstate.SettingsTab
 		content string
 	}{
-		{"Online Sources", uistate.SettingsTabOnlineSources, "Streaming Sources"},
-		{"Separation", uistate.SettingsTabSeparation, "Stem Separation Mode"},
-		{"Playback", uistate.SettingsTabPlayback, "Equalizer"},
-		{"General", uistate.SettingsTabGeneral, "Danger Zone"},
+		{"Online Sources", appstate.SettingsTabOnlineSources, "Streaming Sources"},
+		{"Separation", appstate.SettingsTabSeparation, "Stem Separation Mode"},
+		{"Playback", appstate.SettingsTabPlayback, "Equalizer"},
+		{"General", appstate.SettingsTabGeneral, "Danger Zone"},
 	}
 	for _, tc := range cases {
 		if err := tester.Click(tc.nav); err != nil {
@@ -230,7 +230,7 @@ func TestSettingsOverlayKeyboardRoving(t *testing.T) {
 	}
 	tester.Key(0, ui.KeyDown)
 	frame(t, tester)
-	if store.SettingsTab.Peek() == uistate.SettingsTabLibrary {
+	if store.SettingsTab.Peek() == appstate.SettingsTabLibrary {
 		t.Fatalf("arrow down should move the tab selection off the first tab")
 	}
 }
@@ -268,7 +268,7 @@ func TestSettingsOverlayGeneralPageControls(t *testing.T) {
 func TestSettingsLibraryRowHasDisconnectAndDeleteActions(t *testing.T) {
 	store := testStore(t)
 	libraryID := "lib-1"
-	store.LibraryStatus.Set(uistate.LibraryStatus{
+	store.LibraryStatus.Set(appstate.LibraryStatus{
 		Ready: true,
 		Registry: model.LibraryRegistrySnapshot{
 			ActiveLibraryID: &libraryID,
@@ -281,7 +281,7 @@ func TestSettingsLibraryRowHasDisconnectAndDeleteActions(t *testing.T) {
 		t.Fatalf("disconnect action missing: %v", err)
 	}
 	frame(t, tester)
-	if store.ActiveDialog.Peek().Kind != uistate.DialogConfirmation {
+	if store.ActiveDialog.Peek().Kind != appstate.DialogConfirmation {
 		t.Fatalf("disconnect should open a confirmation dialog, got %v", store.ActiveDialog.Peek().Kind)
 	}
 	store.CloseDialog()
@@ -291,7 +291,7 @@ func TestSettingsLibraryRowHasDisconnectAndDeleteActions(t *testing.T) {
 		t.Fatalf("delete action missing: %v", err)
 	}
 	frame(t, tester)
-	if store.ActiveDialog.Peek().Kind != uistate.DialogInput {
+	if store.ActiveDialog.Peek().Kind != appstate.DialogInput {
 		t.Fatalf("delete should open the type-to-confirm input dialog, got %v", store.ActiveDialog.Peek().Kind)
 	}
 }
@@ -344,7 +344,7 @@ func TestSettingsOverlaySeparationPageControls(t *testing.T) {
 	}
 }
 
-func renderDialog(t *testing.T, store *uistate.AppStore, dialog uistate.ActiveDialogState) *ui.Tester {
+func renderDialog(t *testing.T, store *appstate.Store, dialog appstate.ActiveDialogState) *ui.Tester {
 	t.Helper()
 	tester := ui.NewTester(func() { DialogHost(store) }, 1100, 800)
 	t.Cleanup(tester.Close)
@@ -357,9 +357,9 @@ func renderDialog(t *testing.T, store *uistate.AppStore, dialog uistate.ActiveDi
 func TestDialogHostConfirmation(t *testing.T) {
 	store := testStore(t)
 	confirmed := false
-	tester := renderDialog(t, store, uistate.ActiveDialogState{
-		Kind: uistate.DialogConfirmation,
-		Confirmation: &uistate.ConfirmationDialog{
+	tester := renderDialog(t, store, appstate.ActiveDialogState{
+		Kind: appstate.DialogConfirmation,
+		Confirmation: &appstate.ConfirmationDialog{
 			Title:        "Delete everything?",
 			Message:      "This cannot be undone.",
 			ConfirmLabel: "Delete",
@@ -377,7 +377,7 @@ func TestDialogHostConfirmation(t *testing.T) {
 	if !confirmed {
 		t.Fatalf("confirm action did not run")
 	}
-	if store.ActiveDialog.Peek().Kind != uistate.DialogNone {
+	if store.ActiveDialog.Peek().Kind != appstate.DialogNone {
 		t.Fatalf("dialog should close after confirm")
 	}
 }
@@ -385,9 +385,9 @@ func TestDialogHostConfirmation(t *testing.T) {
 func TestDialogHostInput(t *testing.T) {
 	store := testStore(t)
 	var submitted string
-	tester := renderDialog(t, store, uistate.ActiveDialogState{
-		Kind: uistate.DialogInput,
-		Input: &uistate.InputDialog{
+	tester := renderDialog(t, store, appstate.ActiveDialogState{
+		Kind: appstate.DialogInput,
+		Input: &appstate.InputDialog{
 			Title:       "Rename playlist",
 			Value:       "Old name",
 			SubmitLabel: "Save",
@@ -409,9 +409,9 @@ func TestDialogHostInput(t *testing.T) {
 func TestDialogHostSongEdit(t *testing.T) {
 	store := testStore(t)
 	title, artist := "Test Song", "Test Artist"
-	tester := renderDialog(t, store, uistate.ActiveDialogState{
-		Kind: uistate.DialogSongEdit,
-		SongEdit: &uistate.SongEditDialog{
+	tester := renderDialog(t, store, appstate.ActiveDialogState{
+		Kind: appstate.DialogSongEdit,
+		SongEdit: &appstate.SongEditDialog{
 			Song: model.Song{Hash: "hash-1", Title: &title, Artist: &artist},
 		},
 	})
@@ -423,16 +423,16 @@ func TestDialogHostSongEdit(t *testing.T) {
 		t.Fatalf("click save: %v", err)
 	}
 	frame(t, tester)
-	if store.ActiveDialog.Peek().Kind != uistate.DialogNone {
+	if store.ActiveDialog.Peek().Kind != appstate.DialogNone {
 		t.Fatalf("song edit should close on save")
 	}
 }
 
 func TestDialogHostSongProperties(t *testing.T) {
 	store := testStore(t)
-	tester := renderDialog(t, store, uistate.ActiveDialogState{
-		Kind:           uistate.DialogSongProperties,
-		SongProperties: &uistate.SongPropertiesDialog{SongID: "hash-1"},
+	tester := renderDialog(t, store, appstate.ActiveDialogState{
+		Kind:           appstate.DialogSongProperties,
+		SongProperties: &appstate.SongPropertiesDialog{SongID: "hash-1"},
 	})
 	if !tester.HasText("Song Properties") {
 		t.Fatalf("properties title missing; texts: %v", tester.Texts())
@@ -441,9 +441,9 @@ func TestDialogHostSongProperties(t *testing.T) {
 
 func TestDialogHostLyricsEdit(t *testing.T) {
 	store := testStore(t)
-	tester := renderDialog(t, store, uistate.ActiveDialogState{
-		Kind:       uistate.DialogLyricsEdit,
-		LyricsEdit: &uistate.LyricsEditDialog{SongID: "hash-1", Text: "[00:01.00]hello"},
+	tester := renderDialog(t, store, appstate.ActiveDialogState{
+		Kind:       appstate.DialogLyricsEdit,
+		LyricsEdit: &appstate.LyricsEditDialog{SongID: "hash-1", Text: "[00:01.00]hello"},
 	})
 	if !tester.HasText("Edit Lyrics") {
 		t.Fatalf("lyrics edit title missing; texts: %v", tester.Texts())
@@ -453,9 +453,9 @@ func TestDialogHostLyricsEdit(t *testing.T) {
 func TestDialogHostLibraryDecision(t *testing.T) {
 	store := testStore(t)
 	songTitle := "Lib Song"
-	tester := renderDialog(t, store, uistate.ActiveDialogState{
-		Kind: uistate.DialogLibraryDecision,
-		LibraryDecision: &uistate.LibraryDecisionDialog{
+	tester := renderDialog(t, store, appstate.ActiveDialogState{
+		Kind: appstate.DialogLibraryDecision,
+		LibraryDecision: &appstate.LibraryDecisionDialog{
 			Conflict: model.ImportConflictPrompt{
 				SourceID: "src",
 				Library:  model.LibraryDecisionMeta{Title: &songTitle, Format: "mp3"},
@@ -473,9 +473,9 @@ func TestDialogHostLibraryDecision(t *testing.T) {
 
 func TestDialogHostPlayableMatch(t *testing.T) {
 	store := testStore(t)
-	tester := renderDialog(t, store, uistate.ActiveDialogState{
-		Kind: uistate.DialogPlayableMatch,
-		PlayableMatch: &uistate.PlayableMatchDialog{
+	tester := renderDialog(t, store, appstate.ActiveDialogState{
+		Kind: appstate.DialogPlayableMatch,
+		PlayableMatch: &appstate.PlayableMatchDialog{
 			SongID: "hash-1",
 			Match: &model.PlayableMatch{
 				Candidates: []model.StreamingTrack{
@@ -495,9 +495,9 @@ func TestDialogHostPlayableMatch(t *testing.T) {
 func TestDialogHostSingerPicker(t *testing.T) {
 	store := testStore(t)
 	store.Rotation.Set(model.RotationState{SingerNames: []string{"Alice", "Bob"}})
-	tester := renderDialog(t, store, uistate.ActiveDialogState{
-		Kind:         uistate.DialogSingerPicker,
-		SingerPicker: &uistate.SingerPickerDialog{QueueEntryID: "q1"},
+	tester := renderDialog(t, store, appstate.ActiveDialogState{
+		Kind:         appstate.DialogSingerPicker,
+		SingerPicker: &appstate.SingerPickerDialog{QueueEntryID: "q1"},
 	})
 	if !tester.HasText("Alice") || !tester.HasText("Bob") {
 		t.Fatalf("known singers missing; texts: %v", tester.Texts())
@@ -506,9 +506,9 @@ func TestDialogHostSingerPicker(t *testing.T) {
 
 func TestDialogHostIntegrityReport(t *testing.T) {
 	store := testStore(t)
-	tester := renderDialog(t, store, uistate.ActiveDialogState{
-		Kind: uistate.DialogIntegrityReport,
-		IntegrityReport: &uistate.IntegrityReportDialog{
+	tester := renderDialog(t, store, appstate.ActiveDialogState{
+		Kind: appstate.DialogIntegrityReport,
+		IntegrityReport: &appstate.IntegrityReportDialog{
 			Report: &model.IntegrityReport{
 				CheckedLocalSongs:    12,
 				OrphanedManagedFiles: []string{"/tmp/orphan.mp3"},
@@ -525,9 +525,9 @@ func TestDialogHostIntegrityReport(t *testing.T) {
 
 func TestDialogHostSourceAction(t *testing.T) {
 	store := testStore(t)
-	tester := renderDialog(t, store, uistate.ActiveDialogState{
-		Kind: uistate.DialogSourceAction,
-		SourceAction: &uistate.SourceActionDialog{
+	tester := renderDialog(t, store, appstate.ActiveDialogState{
+		Kind: appstate.DialogSourceAction,
+		SourceAction: &appstate.SourceActionDialog{
 			SourceID:     "src",
 			Action:       "uninstall",
 			Title:        "Uninstall source",
@@ -544,9 +544,9 @@ func TestDialogHostSourceAction(t *testing.T) {
 func TestDialogHostSourceMarket(t *testing.T) {
 	store := testStore(t)
 	version := "1.2.3"
-	tester := renderDialog(t, store, uistate.ActiveDialogState{
-		Kind: uistate.DialogSourceMarket,
-		SourceMarket: &uistate.SourceMarketDialog{
+	tester := renderDialog(t, store, appstate.ActiveDialogState{
+		Kind: appstate.DialogSourceMarket,
+		SourceMarket: &appstate.SourceMarketDialog{
 			Entry: &model.SourceMarketEntry{
 				RegistryID:         "official",
 				PackageID:          "example-source",
@@ -564,9 +564,9 @@ func TestDialogHostSourceMarket(t *testing.T) {
 
 func TestDialogHostRemoteWizardProviderChoice(t *testing.T) {
 	store := testStore(t)
-	tester := renderDialog(t, store, uistate.ActiveDialogState{
-		Kind:         uistate.DialogRemoteWizard,
-		RemoteWizard: &uistate.RemoteWizardDialog{},
+	tester := renderDialog(t, store, appstate.ActiveDialogState{
+		Kind:         appstate.DialogRemoteWizard,
+		RemoteWizard: &appstate.RemoteWizardDialog{},
 	})
 	for _, provider := range []string{"Google Drive", "Dropbox", "WebDAV"} {
 		if !tester.HasText(provider) {
@@ -577,9 +577,9 @@ func TestDialogHostRemoteWizardProviderChoice(t *testing.T) {
 
 func TestDialogHostRemoteWizardWebDAVForm(t *testing.T) {
 	store := testStore(t)
-	tester := renderDialog(t, store, uistate.ActiveDialogState{
-		Kind:         uistate.DialogRemoteWizard,
-		RemoteWizard: &uistate.RemoteWizardDialog{Provider: model.RemoteProviderWebDAV},
+	tester := renderDialog(t, store, appstate.ActiveDialogState{
+		Kind:         appstate.DialogRemoteWizard,
+		RemoteWizard: &appstate.RemoteWizardDialog{Provider: model.RemoteProviderWebDAV},
 	})
 	if !tester.HasText("Server URL") {
 		t.Fatalf("webdav form missing; texts: %v", tester.Texts())
@@ -600,9 +600,9 @@ func TestDialogHostRegistryConfirm(t *testing.T) {
 
 func TestDialogHostCdgImportChoice(t *testing.T) {
 	store := testStore(t)
-	tester := renderDialog(t, store, uistate.ActiveDialogState{
-		Kind: uistate.DialogCdgImportChoice,
-		CdgImportChoice: &uistate.CdgImportChoiceDialog{
+	tester := renderDialog(t, store, appstate.ActiveDialogState{
+		Kind: appstate.DialogCdgImportChoice,
+		CdgImportChoice: &appstate.CdgImportChoiceDialog{
 			AudioPaths: []string{"/music/song.mp3"},
 			CdgPaths:   []string{"/music/song.cdg"},
 		},
@@ -618,8 +618,8 @@ func TestBannerHostExplicitBanner(t *testing.T) {
 	defer tester.Close()
 	frame(t, tester)
 
-	store.ShowBanner(&uistate.BannerState{
-		Kind:    uistate.BannerWarning,
+	store.ShowBanner(&appstate.BannerState{
+		Kind:    appstate.BannerWarning,
 		Title:   "Library missing",
 		Message: "Reconnect the drive.",
 	})

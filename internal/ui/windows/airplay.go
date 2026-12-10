@@ -7,8 +7,8 @@ import (
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/thedavidweng/openkara/internal/model"
+	appstate "github.com/thedavidweng/openkara/internal/ui/state"
 	"github.com/thedavidweng/openkara/internal/ui/uikit"
-	"github.com/thedavidweng/openkara/internal/ui/uistate"
 	"sync"
 )
 
@@ -45,7 +45,7 @@ func airPlayLabel(state model.AirPlayState) string {
 }
 
 // AirPlayButton exposes route status and toggles lyrics audience output.
-func AirPlayButton(store *uistate.AppStore) ui.Element {
+func AirPlayButton(store *appstate.Store) ui.Element {
 	theme := uikit.DarkTheme()
 	active := func() bool { return store.AirPlayState.Get().Active }
 	button := ui.ButtonBase().Label("Toggle AirPlay audience output").Tooltip(func() string { return airPlayLabel(store.AirPlayState.Get()) }).Style(style.Width(28), style.MinWidth(28), style.Height(28), style.MinHeight(28), style.Padding(0), style.Radius(9.75), style.BorderWidth(0), style.Background(style.Transparent), style.Align(style.Center), style.Justify(style.Center), style.NoShrink(true), style.Cursor(style.CursorPointer), style.When(active, style.TextColor(theme.Accent)), style.When(func() bool { return !active() }, style.TextColor(theme.TextDim), style.Hover(style.Background(theme.GhostHover), style.TextColor(theme.Text)), style.Pressed(style.Background(theme.GhostHover), style.TextColor(theme.Text)))).OnClick(func() {

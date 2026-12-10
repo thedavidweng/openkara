@@ -17,7 +17,7 @@ import (
 	"github.com/thedavidweng/openkara/internal/app"
 	"github.com/thedavidweng/openkara/internal/catalog"
 	"github.com/thedavidweng/openkara/internal/model"
-	"github.com/thedavidweng/openkara/internal/ui/uistate"
+	appstate "github.com/thedavidweng/openkara/internal/ui/state"
 )
 
 type queuedPoster struct {
@@ -63,9 +63,9 @@ func waitForQueued(t *testing.T, poster *queuedPoster) {
 	t.Fatal("timed out waiting for UI update")
 }
 
-func newTestStore(services *app.Services) (*uistate.AppStore, *queuedPoster) {
+func newTestStore(services *app.Services) (*appstate.Store, *queuedPoster) {
 	poster := &queuedPoster{}
-	return uistate.NewAppStore(services, poster.post), poster
+	return appstate.NewStore(services, poster.post), poster
 }
 
 type fakeSource struct {
@@ -464,7 +464,7 @@ func TestAirPlayButtonTogglesService(t *testing.T) {
 
 func TestStreamingImportBarShowsProgressAndFailureSummary(t *testing.T) {
 	store, _ := newTestStore(nil)
-	store.StreamingImport.Set(&uistate.StreamingImportState{
+	store.StreamingImport.Set(&appstate.StreamingImportState{
 		SourceID: "source", JobID: "job", Active: true, Completed: 3, Total: 10,
 		LastTrack: &model.StreamingImportEvent{Title: "Current Song"},
 	})
@@ -490,7 +490,7 @@ func TestYoutubeLinkModalOpensAndClosesWithStoreDialog(t *testing.T) {
 	if tester.HasText("Add YouTube karaoke") {
 		t.Fatal("YouTube modal opened before its dialog state")
 	}
-	store.ActiveDialog.Set(uistate.ActiveDialogState{Kind: uistate.DialogYoutubeLink})
+	store.ActiveDialog.Set(appstate.ActiveDialogState{Kind: appstate.DialogYoutubeLink})
 	tester.Frame()
 	if !tester.HasText("Add YouTube karaoke") || !tester.HasText("Play now") {
 		t.Fatalf("YouTube modal missing: %q", tester.Texts())

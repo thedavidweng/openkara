@@ -11,11 +11,11 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/thedavidweng/openkara/internal/config"
 	"github.com/thedavidweng/openkara/internal/model"
+	appstate "github.com/thedavidweng/openkara/internal/ui/state"
 	"github.com/thedavidweng/openkara/internal/ui/uikit"
-	"github.com/thedavidweng/openkara/internal/ui/uistate"
 )
 
-func generalPage(store *uistate.AppStore, theme uikit.Theme) {
+func generalPage(store *appstate.Store, theme uikit.Theme) {
 	settingsSection(store, theme, "settings.language.label", "", func() {
 		appearanceSettings(store, theme)
 		preferenceToggle(store, theme, store.HideBatchSeparate.Peek(), "settings.hideBatchSeparate.hide", "settings.hideBatchSeparate.description", "Save batch separation visibility", store.HideBatchSeparate.Set, func(c *config.AppConfig, v bool) { c.HideBatchSeparate = &v })
@@ -32,14 +32,14 @@ func generalPage(store *uistate.AppStore, theme uikit.Theme) {
 	dangerZoneSection(store, theme)
 }
 
-func preferenceToggle(store *uistate.AppStore, theme uikit.Theme, initial bool, labelKey, descriptionKey, action string, set func(bool), write func(*config.AppConfig, bool)) {
+func preferenceToggle(store *appstate.Store, theme uikit.Theme, initial bool, labelKey, descriptionKey, action string, set func(bool), write func(*config.AppConfig, bool)) {
 	settingToggle(store, theme, initial, labelKey, descriptionKey, func(value bool) {
 		set(value)
 		persistConfig(store, action, func(c *config.AppConfig) { write(c, value) })
 	})
 }
 
-func appearanceSettings(store *uistate.AppStore, theme uikit.Theme) {
+func appearanceSettings(store *appstate.Store, theme uikit.Theme) {
 	uikit.CompactFieldLabel(theme, trd(store, "settings.appearance.label"))
 	uikit.CompactDescription(theme, trd(store, "settings.appearance.description"))
 	row := ui.Row().Style(style.Gap(theme.Spacing.MD), style.Wrap(true))
@@ -61,13 +61,13 @@ func appearanceSettings(store *uistate.AppStore, theme uikit.Theme) {
 	})
 }
 
-func outputDeviceSelect(store *uistate.AppStore, theme uikit.Theme) {
+func outputDeviceSelect(store *appstate.Store, theme uikit.Theme) {
 	uikit.CompactFieldLabel(theme, trd(store, "settings.outputDevice.label"))
 	output := ui.NewSignal(tr(store, "settings.outputDevice.systemDefault"))
 	uikit.Select(theme, output, []string{tr(store, "settings.outputDevice.systemDefault")}).Style(style.Width(style.Fill))
 }
 
-func localeSelect(store *uistate.AppStore, theme uikit.Theme) {
+func localeSelect(store *appstate.Store, theme uikit.Theme) {
 	uikit.CompactFieldLabel(theme, trd(store, "settings.language.label"))
 	locales := supportedLocales(store)
 	names := make([]string, 0, len(locales))
@@ -89,7 +89,7 @@ func localeSelect(store *uistate.AppStore, theme uikit.Theme) {
 	})
 }
 
-func aboutRows(store *uistate.AppStore, theme uikit.Theme) {
+func aboutRows(store *appstate.Store, theme uikit.Theme) {
 	configured := func(read func(*config.AppConfig) string) func() string {
 		return func() string {
 			if value, ok := cfgValue(store, read); ok {
@@ -119,7 +119,7 @@ func aboutRows(store *uistate.AppStore, theme uikit.Theme) {
 	}
 }
 
-func copyDebugButton(store *uistate.AppStore, theme uikit.Theme) {
+func copyDebugButton(store *appstate.Store, theme uikit.Theme) {
 	uikit.Button(theme, trd(store, "settings.about.copyDebugInfo"), uikit.ButtonOptions{Variant: uikit.ButtonSecondary, Size: uikit.ButtonSmall, OnClick: func() {
 		info := []string{mygo.App.Version(), runtime.GOOS + " · " + runtime.GOARCH}
 		if provider, ok := cfgValue(store, func(c *config.AppConfig) model.ExecutionProvider { return c.EffectiveExecutionProvider() }); ok {
@@ -130,7 +130,7 @@ func copyDebugButton(store *uistate.AppStore, theme uikit.Theme) {
 		}
 		write := func(text string) {
 			go mygo.Clipboard.WriteText(text)
-			store.Notify(uistate.ToastSuccess, tr(store, "settings.about.copyDebugInfo"), tr(store, "settings.about.copied"))
+			store.Notify(appstate.ToastSuccess, tr(store, "settings.about.copyDebugInfo"), tr(store, "settings.about.copied"))
 		}
 		base := strings.Join(info, "\n")
 		if store.Services == nil || store.Services.Library == nil {
@@ -151,7 +151,7 @@ func copyDebugButton(store *uistate.AppStore, theme uikit.Theme) {
 	}}).Style(style.AlignSelf(style.Start))
 }
 
-func dangerZoneSection(store *uistate.AppStore, theme uikit.Theme) {
+func dangerZoneSection(store *appstate.Store, theme uikit.Theme) {
 	card := uikit.Card(theme).Style(style.Width(style.Fill))
 	card.Children(func() {
 		ui.Text(trd(store, "settings.dangerZone.label")).Style(style.FontSize(theme.Type.Title), style.FontWeight(style.Semibold), style.TextColor(theme.Danger))

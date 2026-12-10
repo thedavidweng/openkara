@@ -9,8 +9,8 @@ import (
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/thedavidweng/openkara/internal/model"
+	appstate "github.com/thedavidweng/openkara/internal/ui/state"
 	"github.com/thedavidweng/openkara/internal/ui/uikit"
-	"github.com/thedavidweng/openkara/internal/ui/uistate"
 )
 
 type remoteConnectResult struct {
@@ -18,7 +18,7 @@ type remoteConnectResult struct {
 	err   error
 }
 
-func remoteWizardDialog(store *uistate.AppStore, d *uistate.RemoteWizardDialog) {
+func remoteWizardDialog(store *appstate.Store, d *appstate.RemoteWizardDialog) {
 	theme := themeOf(store)
 	provider := ui.NewSignal(string(d.Provider))
 	displayName := ui.NewSignal(d.DisplayName)
@@ -88,7 +88,7 @@ func remoteWizardDialog(store *uistate.AppStore, d *uistate.RemoteWizardDialog) 
 				return
 			}
 			store.CloseDialog()
-			store.Notify(uistate.ToastSuccess, tr(store, "settings.library.addRemoteLibrary"), tr(store, "settings.library.remoteLibraryConnected"))
+			store.Notify(appstate.ToastSuccess, tr(store, "settings.library.addRemoteLibrary"), tr(store, "settings.library.remoteLibraryConnected"))
 			store.RefreshLibrary()
 		})
 	}
@@ -170,7 +170,7 @@ func remoteWizardDialog(store *uistate.AppStore, d *uistate.RemoteWizardDialog) 
 
 // awaitRemoteAuth runs provider auth to completion, opens consent when needed,
 // polls until ready, then lists available remote roots.
-func awaitRemoteAuth(ctx context.Context, store *uistate.AppStore, remote interface {
+func awaitRemoteAuth(ctx context.Context, store *appstate.Store, remote interface {
 	BeginAuth(context.Context, model.RemoteProvider, model.RemoteConnectionConfig) (model.RemoteAuthStart, error)
 	PollAuth(context.Context, string) (model.RemoteAuthStatus, error)
 	CancelAuth(context.Context, string) error

@@ -1,4 +1,4 @@
-package uistate
+package state
 
 import (
 	"context"
@@ -27,7 +27,7 @@ var coverCache = struct {
 	order []coverCacheKey
 }{items: map[coverCacheKey]*ui.Bitmap{}}
 
-func (s *AppStore) storeCoverBitmap(key coverCacheKey, bitmap *ui.Bitmap) {
+func (s *Store) storeCoverBitmap(key coverCacheKey, bitmap *ui.Bitmap) {
 	coverCache.Lock()
 	if _, ok := coverCache.items[key]; !ok {
 		coverCache.order = append(coverCache.order, key)
@@ -71,7 +71,7 @@ func coverLibraryRoot(cfg config.AppConfig) string {
 	return ""
 }
 
-func CoverBytesFromSong(store *AppStore, song *model.Song, size model.CoverArtSize) []byte {
+func CoverBytesFromSong(store *Store, song *model.Song, size model.CoverArtSize) []byte {
 	if song == nil {
 		return nil
 	}
@@ -100,7 +100,7 @@ func CoverBytesFromSong(store *AppStore, song *model.Song, size model.CoverArtSi
 // the background. Embedded bytes are decoded synchronously because they are
 // already in memory; negative results stay marked so scrolling does not retry
 // missing files every frame.
-func (s *AppStore) CoverBitmap(song *model.Song, size model.CoverArtSize) *ui.Bitmap {
+func (s *Store) CoverBitmap(song *model.Song, size model.CoverArtSize) *ui.Bitmap {
 	if s == nil || song == nil || (!song.HasCoverArt && len(song.CoverArt) == 0 && song.ArtworkThumbPath == nil && song.ArtworkPreviewPath == "") {
 		return nil
 	}

@@ -14,8 +14,8 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/thedavidweng/openkara/internal/config"
 	"github.com/thedavidweng/openkara/internal/model"
+	appstate "github.com/thedavidweng/openkara/internal/ui/state"
 	"github.com/thedavidweng/openkara/internal/ui/uikit"
-	"github.com/thedavidweng/openkara/internal/ui/uistate"
 )
 
 const plainLinesPerPage = 8
@@ -108,15 +108,15 @@ type lyricsViewKey struct {
 	followNonce int
 }
 
-func lyricsFontStep(store *uistate.AppStore) int {
+func lyricsFontStep(store *appstate.Store) int {
 	return max(-2, min(2, int(math.Round(float64(store.LyricsFontSize.Peek()-32)/4))))
 }
 
 func snapshotSongID(snapshot model.PlaybackSnapshot) string { return stringOr(snapshot.SongID, "") }
 
-func playbackSongID(store *uistate.AppStore) string { return snapshotSongID(store.Playback.Peek()) }
+func playbackSongID(store *appstate.Store) string { return snapshotSongID(store.Playback.Peek()) }
 
-func currentLyricsKey(store *uistate.AppStore) lyricsViewKey {
+func currentLyricsKey(store *appstate.Store) lyricsViewKey {
 	doc := store.Lyrics.Get()
 	songID := snapshotSongID(store.Playback.Get())
 	if songID == "" {
@@ -139,7 +139,7 @@ type lyricsFollowState struct {
 }
 
 // LyricsPanel is the scrolling karaoke lyrics surface.
-func LyricsPanel(store *uistate.AppStore) ui.Element {
+func LyricsPanel(store *appstate.Store) ui.Element {
 	theme := themeFor(store)
 	follow := lyricsFollowState{enabled: ui.NewSignal(true), nonce: ui.NewSignal(0), scroll: ui.NewScrollState()}
 	root := ui.Box().Style(style.Width(style.Fill), style.Height(style.Fill), style.Grow(1), style.Position(style.Relative), style.Overflow(style.Clip)).Label("Lyrics panel").Group()
@@ -165,7 +165,7 @@ func lyricsStatusMessage(theme uikit.Theme, message string, color style.Color) {
 	box.Children(func() { ui.Text(message).Style(style.FontSize(14), style.TextColor(color)) })
 }
 
-func lyricsEmptyState(store *uistate.AppStore, theme uikit.Theme, songID string) {
+func lyricsEmptyState(store *appstate.Store, theme uikit.Theme, songID string) {
 	uikit.Col(13, func() {
 		ui.Text("No lyrics available for this track").Style(style.FontSize(14), style.TextColor(theme.TextDimmer))
 		ui.Show(songID != "" && !isYouTubeSongID(songID), func() {
@@ -174,7 +174,7 @@ func lyricsEmptyState(store *uistate.AppStore, theme uikit.Theme, songID string)
 	}).Style(style.Width(style.Fill), style.Height(style.Fill), style.Grow(1), style.Justify(style.Center), style.Align(style.Center))
 }
 
-func renderLyricsSurface(store *uistate.AppStore, theme uikit.Theme, doc *model.LyricsDocument, key lyricsViewKey, follow lyricsFollowState) {
+func renderLyricsSurface(store *appstate.Store, theme uikit.Theme, doc *model.LyricsDocument, key lyricsViewKey, follow lyricsFollowState) {
 	scroll := ui.ScrollView().TrackScroll(follow.scroll).Style(style.Width(style.Fill), style.Grow(1), style.Height(style.Fill), style.Padding(28, 40, 72, 40))
 	scroll.OnScroll(func(ui.ScrollEvent) bool { follow.enabled.Set(false); return false })
 	scroll.Children(func() {
@@ -198,7 +198,7 @@ func renderLyricsSurface(store *uistate.AppStore, theme uikit.Theme, doc *model.
 
 func standardLyricsFontSize(step int) float32 { return 24 + float32(step)*4 }
 
-func lyricLineView(store *uistate.AppStore, theme uikit.Theme, line model.LyricLine, index, active int, key lyricsViewKey, follow lyricsFollowState) {
+func lyricLineView(store *appstate.Store, theme uikit.Theme, line model.LyricLine, index, active int, key lyricsViewKey, follow lyricsFollowState) {
 	state := lyricStateFor(index, active)
 	left := key.align == config.LyricsAlignmentLeft
 	fontSize := pick(left, standardLyricsFontSize(key.fontStep), 32+float32(key.fontStep)*4)
@@ -220,7 +220,7 @@ func lyricLineView(store *uistate.AppStore, theme uikit.Theme, line model.LyricL
 	lineView.OnClick(func() { store.Seek(line.TimeMS) })
 }
 
-func lyricMainText(store *uistate.AppStore, theme uikit.Theme, line model.LyricLine, state lyricLineVisualState, key lyricsViewKey, fontSize float32, align style.Alignment) {
+func lyricMainText(store *appstate.Store, theme uikit.Theme, line model.LyricLine, state lyricLineVisualState, key lyricsViewKey, fontSize float32, align style.Alignment) {
 	weight := pick(len(line.Words) == 0, style.Semibold, style.Medium)
 	if len(line.Words) > 0 {
 		color := pick(state == lyricLineActive, theme.LyricsActive.Alpha(0), lyricStateColor(theme, state))
@@ -558,7 +558,7 @@ func plainVisibleIndices(lineCount, page int) []int {
 	return indices
 }
 
-func setPlainTextPage(store *uistate.AppStore, doc *model.LyricsDocument, page int) {
+func setPlainTextPage(store *appstate.Store, doc *model.LyricsDocument, page int) {
 	lineCount := 0
 	if doc != nil {
 		lineCount = len(doc.Lines)
@@ -567,7 +567,7 @@ func setPlainTextPage(store *uistate.AppStore, doc *model.LyricsDocument, page i
 	store.PlainTextPage.Set(model.PlainTextPageState{PageIndex: max(0, min(page, pages-1)), PageCount: pages})
 }
 
-func renderPlainLyrics(store *uistate.AppStore, theme uikit.Theme, doc *model.LyricsDocument, key lyricsViewKey) {
+func renderPlainLyrics(store *appstate.Store, theme uikit.Theme, doc *model.LyricsDocument, key lyricsViewKey) {
 	page := min(max(key.page, 0), plainPageCount(len(doc.Lines))-1)
 	fontSize := standardLyricsFontSize(key.fontStep) * 0.72
 	uikit.Col(14, func() {
@@ -589,7 +589,7 @@ func lyricsToolButton(theme uikit.Theme, label, text string, active bool, onClic
 }
 
 // LyricsPanelToolbar exposes the floating lyrics presentation controls.
-func LyricsPanelToolbar(store *uistate.AppStore) ui.Element {
+func LyricsPanelToolbar(store *appstate.Store) ui.Element {
 	theme := themeFor(store)
 	row := ui.Row().Style(style.Gap(6)).Label("Lyrics controls")
 	row.Children(func() {
@@ -608,7 +608,7 @@ func LyricsPanelToolbar(store *uistate.AppStore) ui.Element {
 	return row
 }
 
-func openLyricsEditor(store *uistate.AppStore) {
+func openLyricsEditor(store *appstate.Store) {
 	songID, text := playbackSongID(store), ""
 	if doc := store.Lyrics.Peek(); doc != nil {
 		text = doc.RawLRC
@@ -617,7 +617,7 @@ func openLyricsEditor(store *uistate.AppStore) {
 		}
 	}
 	if songID != "" {
-		store.ShowDialog(uistate.ActiveDialogState{Kind: uistate.DialogLyricsEdit, LyricsEdit: &uistate.LyricsEditDialog{SongID: songID, Text: text}})
+		store.ShowDialog(appstate.ActiveDialogState{Kind: appstate.DialogLyricsEdit, LyricsEdit: &appstate.LyricsEditDialog{SongID: songID, Text: text}})
 	}
 }
 
@@ -625,7 +625,7 @@ func lyricsPillButton(theme uikit.Theme, label string, aria string, onClick func
 	return uikit.Button(theme, label, uikit.ButtonOptions{Variant: uikit.ButtonGhost, Size: uikit.ButtonSmall, AriaLabel: aria, OnClick: onClick})
 }
 
-func lyricsBottomControls(store *uistate.AppStore, theme uikit.Theme) ui.Element {
+func lyricsBottomControls(store *appstate.Store, theme uikit.Theme) ui.Element {
 	outer := ui.Row().Style(style.Width(style.Fill), style.Justify(style.Center), style.Align(style.Center), style.Gap(4)).Label("Lyrics timing and size controls")
 	outer.Children(func() {
 		lyricsPillButton(theme, "-0.5s", "Lyrics earlier by 0.5 seconds", func() { adjustLyricsOffset(store, -500) })
@@ -640,26 +640,26 @@ func lyricsBottomControls(store *uistate.AppStore, theme uikit.Theme) ui.Element
 	return outer
 }
 
-func adjustLyricsFontStep(store *uistate.AppStore, delta int) {
+func adjustLyricsFontStep(store *appstate.Store, delta int) {
 	setLyricsFontStep(store, lyricsFontStep(store)+delta)
 }
 
-func setLyricsFontStep(store *uistate.AppStore, step int) {
+func setLyricsFontStep(store *appstate.Store, step int) {
 	setLyricsFontSize(store, float32(32+4*max(-2, min(2, step))))
 }
 
-func setLyricsFontSize(store *uistate.AppStore, size float32) {
+func setLyricsFontSize(store *appstate.Store, size float32) {
 	size = float32(math.Round(math.Max(24, math.Min(40, float64(size)))/4) * 4)
 	store.LyricsFontSize.Set(size)
 	step := int8((size - 32) / 4)
 	saveConfig(store, func(cfg *config.AppConfig) { cfg.LyricsFontStep = &step })
 }
 
-func adjustLyricsOffset(store *uistate.AppStore, delta int64) {
+func adjustLyricsOffset(store *appstate.Store, delta int64) {
 	setLyricsOffset(store, store.LyricsOffsetMs.Peek()+delta)
 }
 
-func setLyricsOffset(store *uistate.AppStore, offset int64) {
+func setLyricsOffset(store *appstate.Store, offset int64) {
 	store.LyricsOffsetMs.Set(offset)
 	songID := playbackSongID(store)
 	if songID == "" {

@@ -16,7 +16,7 @@ import (
 	"github.com/thedavidweng/openkara/internal/app"
 	"github.com/thedavidweng/openkara/internal/audio"
 	"github.com/thedavidweng/openkara/internal/model"
-	"github.com/thedavidweng/openkara/internal/ui/uistate"
+	appstate "github.com/thedavidweng/openkara/internal/ui/state"
 )
 
 type queuedPoster struct {
@@ -79,12 +79,12 @@ func waitForCondition(t *testing.T, poster *queuedPoster, condition func() bool)
 	}
 }
 
-func newStageTestStore(services *app.Services) (*uistate.AppStore, *queuedPoster) {
+func newStageTestStore(services *app.Services) (*appstate.Store, *queuedPoster) {
 	poster := &queuedPoster{}
 	if services == nil {
 		services = &app.Services{}
 	}
-	return uistate.NewAppStore(services, poster.post), poster
+	return appstate.NewStore(services, poster.post), poster
 }
 
 func testSong(id string) *model.Song {
@@ -92,7 +92,7 @@ func testSong(id string) *model.Song {
 	return &model.Song{Hash: id, Title: &title, Artist: &artist}
 }
 
-func setPlaying(store *uistate.AppStore, songID string, position, duration uint64) {
+func setPlaying(store *appstate.Store, songID string, position, duration uint64) {
 	store.Playback.Set(model.PlaybackSnapshot{
 		SongID:      &songID,
 		State:       model.PlaybackPlaying,
@@ -235,7 +235,7 @@ func TestLyricsPanelStatesPagingAndDialogTrigger(t *testing.T) {
 	}
 	poster.drain()
 	dialog := store.ActiveDialog.Get()
-	if dialog.Kind != uistate.DialogLyricsEdit || dialog.LyricsEdit == nil || dialog.LyricsEdit.SongID != songID {
+	if dialog.Kind != appstate.DialogLyricsEdit || dialog.LyricsEdit == nil || dialog.LyricsEdit.SongID != songID {
 		t.Fatalf("lyrics edit dialog not opened: %+v", dialog)
 	}
 }
@@ -396,7 +396,7 @@ func writeStageTestWAV(t *testing.T, path string) {
 	}
 }
 
-func newAudioStore(t *testing.T) (*uistate.AppStore, *queuedPoster, *audio.Engine) {
+func newAudioStore(t *testing.T) (*appstate.Store, *queuedPoster, *audio.Engine) {
 	dir := t.TempDir()
 	resolver := audio.MapSongResolver{}
 	for _, id := range []string{"song-1", "song-2", "song-seek"} {
@@ -592,7 +592,7 @@ func TestQueueAssignSingerDialog(t *testing.T) {
 	}
 	poster.drain()
 	dialog := store.ActiveDialog.Get()
-	if dialog.Kind != uistate.DialogSingerPicker || dialog.SingerPicker == nil || dialog.SingerPicker.QueueEntryID != "entry-1" {
+	if dialog.Kind != appstate.DialogSingerPicker || dialog.SingerPicker == nil || dialog.SingerPicker.QueueEntryID != "entry-1" {
 		t.Fatalf("singer picker dialog=%+v", dialog)
 	}
 }
@@ -632,7 +632,7 @@ func TestQueueRowContextMenu(t *testing.T) {
 		t.Fatalf("choose Assign Singer: %v", err)
 	}
 	poster.drain()
-	if got := store.ActiveDialog.Peek(); got.Kind != uistate.DialogSingerPicker || got.SingerPicker == nil || got.SingerPicker.QueueEntryID != "entry-1" {
+	if got := store.ActiveDialog.Peek(); got.Kind != appstate.DialogSingerPicker || got.SingerPicker == nil || got.SingerPicker.QueueEntryID != "entry-1" {
 		t.Fatalf("assign singer dialog=%+v", got)
 	}
 	store.CloseDialog()

@@ -6,10 +6,10 @@ import (
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
-	"github.com/thedavidweng/openkara/internal/ui/uistate"
+	appstate "github.com/thedavidweng/openkara/internal/ui/state"
 )
 
-func stopPlayback(store *uistate.AppStore) {
+func stopPlayback(store *appstate.Store) {
 	if store.Services == nil || store.Services.Audio == nil {
 		playback := store.Playback.Peek()
 		playback.IsPlaying = false
@@ -23,7 +23,7 @@ func stopPlayback(store *uistate.AppStore) {
 	})
 }
 
-func toggleFullscreen(store *uistate.AppStore, win *mygo.Window) {
+func toggleFullscreen(store *appstate.Store, win *mygo.Window) {
 	open := !store.IsFullscreen.Peek()
 	store.IsFullscreen.Set(open)
 	if win != nil {
@@ -31,7 +31,7 @@ func toggleFullscreen(store *uistate.AppStore, win *mygo.Window) {
 	}
 }
 
-func seekBy(store *uistate.AppStore, delta int64) {
+func seekBy(store *appstate.Store, delta int64) {
 	playback := store.Playback.Peek()
 	if playback.SongID == nil || *playback.SongID == "" {
 		return
@@ -43,12 +43,12 @@ func seekBy(store *uistate.AppStore, delta int64) {
 	store.Seek(uint64(position))
 }
 
-func adjustVolume(store *uistate.AppStore, delta float32) {
+func adjustVolume(store *appstate.Store, delta float32) {
 	store.SetVolume(max(float32(0), min(float32(1), store.Playback.Peek().Volume+delta)))
 }
 
-func handleEscape(store *uistate.AppStore, win *mygo.Window) bool {
-	if store.ActiveDialog.Peek().Kind != uistate.DialogNone {
+func handleEscape(store *appstate.Store, win *mygo.Window) bool {
+	if store.ActiveDialog.Peek().Kind != appstate.DialogNone {
 		store.CloseDialog()
 		return true
 	}
@@ -82,7 +82,7 @@ func commandPressed(ev ui.KeyEvent) bool {
 // HandleKeyEvent routes OpenKara's application shortcuts. The optional
 // window is used only for fullscreen/window chrome side effects; passing no
 // window keeps the router fully testable.
-func HandleKeyEvent(store *uistate.AppStore, ev ui.KeyEvent, windows ...*mygo.Window) bool {
+func HandleKeyEvent(store *appstate.Store, ev ui.KeyEvent, windows ...*mygo.Window) bool {
 	var win *mygo.Window
 	if len(windows) > 0 {
 		win = windows[0]
@@ -159,7 +159,7 @@ func HandleKeyEvent(store *uistate.AppStore, ev ui.KeyEvent, windows ...*mygo.Wi
 // BindShortcuts installs OpenKara's keyboard shortcuts in the current native
 // UI component. WindowChrome calls it; it is exported for tests and for an
 // app shell that renders chrome through another composition root.
-func BindShortcuts(store *uistate.AppStore, win *mygo.Window) {
+func BindShortcuts(store *appstate.Store, win *mygo.Window) {
 	bind := func(mods ui.Modifiers, key ui.Key) {
 		ui.Shortcut(mods, key, func() { HandleKeyEvent(store, ui.KeyEvent{Key: key, Mods: mods}, win) })
 	}
@@ -176,7 +176,7 @@ func BindShortcuts(store *uistate.AppStore, win *mygo.Window) {
 
 // BuildAppMenu builds the native application menu. On macOS the caller
 // installs it with mygo.App.SetMenu; Window.SetMenu is a no-op there.
-func BuildAppMenu(store *uistate.AppStore, win *mygo.Window) *mygo.Menu {
+func BuildAppMenu(store *appstate.Store, win *mygo.Window) *mygo.Menu {
 	click := func(fn func()) func(*mygo.MenuItem, *mygo.Window) {
 		return func(*mygo.MenuItem, *mygo.Window) { fn() }
 	}
@@ -225,7 +225,7 @@ func BuildAppMenu(store *uistate.AppStore, win *mygo.Window) *mygo.Menu {
 	return mygo.NewMenu(items)
 }
 
-func copyDebugInfo(store *uistate.AppStore) {
+func copyDebugInfo(store *appstate.Store) {
 	text := "OpenKara debug info"
 	write := func(extra string) {
 		if extra != "" {
@@ -251,7 +251,7 @@ func copyDebugInfo(store *uistate.AppStore) {
 
 // BindFileDrop imports files and folders dropped anywhere on the window. The
 // returned function unbinds the handler.
-func BindFileDrop(win *mygo.Window, store *uistate.AppStore) func() {
+func BindFileDrop(win *mygo.Window, store *appstate.Store) func() {
 	if win == nil {
 		return func() {}
 	}

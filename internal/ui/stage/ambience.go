@@ -12,7 +12,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 	"github.com/thedavidweng/openkara/internal/model"
-	"github.com/thedavidweng/openkara/internal/ui/uistate"
+	appstate "github.com/thedavidweng/openkara/internal/ui/state"
 	xdraw "golang.org/x/image/draw"
 	_ "golang.org/x/image/webp"
 )
@@ -73,7 +73,7 @@ func storeAmbientBitmap(key string, bitmap *ui.Bitmap) {
 		ambientBlurCache.order = slices.Delete(ambientBlurCache.order, 0, 1)
 	}
 	ambientBlurCache.Unlock()
-	uistate.CoverArtVersion.Set(uistate.CoverArtVersion.Peek() + 1)
+	appstate.CoverArtVersion.Set(appstate.CoverArtVersion.Peek() + 1)
 }
 
 func decodeAmbientCover(data []byte) image.Image {
@@ -102,7 +102,7 @@ func blurredAmbientBitmap(key string, data []byte) *ui.Bitmap {
 }
 
 // ambientCoverBitmap returns the pre-blurred 48×48 ambience image for song.
-func ambientCoverBitmap(store *uistate.AppStore, song *model.Song) *ui.Bitmap {
+func ambientCoverBitmap(store *appstate.Store, song *model.Song) *ui.Bitmap {
 	if song == nil || song.Hash == "" || (!song.HasCoverArt && len(song.CoverArt) == 0 && song.ArtworkThumbPath == nil && song.ArtworkPreviewPath == "") {
 		return nil
 	}
@@ -110,7 +110,7 @@ func ambientCoverBitmap(store *uistate.AppStore, song *model.Song) *ui.Bitmap {
 	if bitmap := cachedAmbientBitmap(key); bitmap != nil {
 		return bitmap
 	}
-	if data := uistate.CoverBytesFromSong(store, song, model.CoverArtPreview); len(data) != 0 {
+	if data := appstate.CoverBytesFromSong(store, song, model.CoverArtPreview); len(data) != 0 {
 		return blurredAmbientBitmap(key, data)
 	}
 	if store == nil || store.Services == nil || store.Services.Library == nil || !markAmbientLoading(key) {

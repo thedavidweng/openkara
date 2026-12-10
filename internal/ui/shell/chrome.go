@@ -8,8 +8,8 @@ import (
 	"github.com/egoist/mygo"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+	appstate "github.com/thedavidweng/openkara/internal/ui/state"
 	"github.com/thedavidweng/openkara/internal/ui/uikit"
-	"github.com/thedavidweng/openkara/internal/ui/uistate"
 )
 
 // ChromeSlots are optional pieces supplied by neighboring shell/player
@@ -90,13 +90,13 @@ func windowControl(theme uikit.Theme, svg *ui.SVG, iconSize float32, label strin
 		s.Hover(s.Background(hoverBG), s.TextColor(hoverFG)), s.Pressed(s.Background(hoverBG), s.TextColor(hoverFG))).Children(func() { uikit.SvgIcon(svg, iconSize) })
 }
 
-func openYouTubeLinkDialog(store *uistate.AppStore) {
+func openYouTubeLinkDialog(store *appstate.Store) {
 	if youtubeEnabled(store) {
-		store.ShowDialog(uistate.ActiveDialogState{Kind: uistate.DialogYoutubeLink, YoutubeLink: &uistate.YoutubeLinkDialog{URL: store.ActiveYoutubeURL.Peek()}})
+		store.ShowDialog(appstate.ActiveDialogState{Kind: appstate.DialogYoutubeLink, YoutubeLink: &appstate.YoutubeLinkDialog{URL: store.ActiveYoutubeURL.Peek()}})
 	}
 }
 
-func promptImport(store *uistate.AppStore) {
+func promptImport(store *appstate.Store) {
 	if store.Services == nil || store.Services.Library == nil {
 		return
 	}
@@ -106,7 +106,7 @@ func promptImport(store *uistate.AppStore) {
 	}
 }
 
-func importAction(store *uistate.AppStore, slots ChromeSlots) func() {
+func importAction(store *appstate.Store, slots ChromeSlots) func() {
 	return func() {
 		if slots.OnImport != nil {
 			slots.OnImport()
@@ -124,13 +124,13 @@ func macLeadingControlsSpace(bar ui.Reader[ui.TitleBar]) float32 {
 	return max(float32(78), left+14)
 }
 
-func toggleSidebarButton(theme uikit.Theme, store *uistate.AppStore, desktop bool) ui.Element {
+func toggleSidebarButton(theme uikit.Theme, store *appstate.Store, desktop bool) ui.Element {
 	return chromeIconButton(theme, "", panelLeftSVG, "Toggle sidebar", "Toggle sidebar ("+primaryShortcutDisplay("B")+")", store.SidebarOpen.Get, desktop, func() {
 		store.SidebarOpen.Set(!store.SidebarOpen.Peek())
 	})
 }
 
-func settingsButton(theme uikit.Theme, store *uistate.AppStore, desktop bool) ui.Element {
+func settingsButton(theme uikit.Theme, store *appstate.Store, desktop bool) ui.Element {
 	return chromeIconButton(theme, uikit.IconSettings, nil, "Settings", "Settings ("+primaryShortcutDisplay(",")+")", store.SettingsOpen.Get, desktop, func() {
 		store.SettingsOpen.Set(!store.SettingsOpen.Peek())
 	})
@@ -140,7 +140,7 @@ func dragRegion(attrs ...s.Attr) ui.Element {
 	return ui.Box().Style(attrs...).DragWindow()
 }
 
-func renderMacChrome(store *uistate.AppStore, slots ChromeSlots, theme uikit.Theme, root ui.Element) {
+func renderMacChrome(store *appstate.Store, slots ChromeSlots, theme uikit.Theme, root ui.Element) {
 	titleBar := ui.Current().TitleBar()
 	root.Children(func() {
 		ui.Row().Style(s.Align(s.Center), s.Gap(9.75), s.NoShrink(true), s.Dynamic(func() s.Attr { return s.Padding(0, 0, 0, macLeadingControlsSpace(titleBar)) })).Children(func() {
@@ -161,7 +161,7 @@ func renderMacChrome(store *uistate.AppStore, slots ChromeSlots, theme uikit.The
 	})
 }
 
-func renderDesktopChrome(store *uistate.AppStore, slots ChromeSlots, theme uikit.Theme, root ui.Element) {
+func renderDesktopChrome(store *appstate.Store, slots ChromeSlots, theme uikit.Theme, root ui.Element) {
 	windowSize := ui.Current().Size()
 	root.Children(func() {
 		ui.Row().Style(s.Align(s.Center), s.Gap(9.75), s.NoShrink(true)).Children(func() {
@@ -220,7 +220,7 @@ func renderDesktopChrome(store *uistate.AppStore, slots ChromeSlots, theme uikit
 
 // WindowChrome renders the desktop chrome and toolbar. The root itself is a
 // window drag region; interactive children remain clickable above it.
-func WindowChrome(store *uistate.AppStore, slots ChromeSlots) ui.Element {
+func WindowChrome(store *appstate.Store, slots ChromeSlots) ui.Element {
 	BindShortcuts(store, slots.Window)
 	theme := uikit.ThemeForMode(store.DarkMode.Peek())
 	macChrome := runtime.GOOS == "darwin" && !slots.ForceCustomBar

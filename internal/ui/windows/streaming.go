@@ -7,15 +7,15 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/thedavidweng/openkara/internal/catalog"
 	"github.com/thedavidweng/openkara/internal/model"
+	appstate "github.com/thedavidweng/openkara/internal/ui/state"
 	"github.com/thedavidweng/openkara/internal/ui/uikit"
-	"github.com/thedavidweng/openkara/internal/ui/uistate"
 	"maps"
 	"net/url"
 	"slices"
 	"strings"
 )
 
-func streamingTheme(store *uistate.AppStore) uikit.Theme {
+func streamingTheme(store *appstate.Store) uikit.Theme {
 	return uikit.ThemeForMode(store.DarkMode.Peek())
 }
 func sourceReady(source *model.StreamingSource) bool {
@@ -36,7 +36,7 @@ func sourceAllows(source *model.StreamingSource, capability string, session *mod
 	return sourceReady(source) && manifestHas(source.Manifest, capability) &&
 		(!requiresAuthentication(source.Manifest, capability) || (session != nil && session.SignedIn && !session.Expired))
 }
-func activeStreamingSource(store *uistate.AppStore) *model.StreamingSource {
+func activeStreamingSource(store *appstate.Store) *model.StreamingSource {
 	id := store.ActiveStreamingSourceID.Get()
 	sources := store.StreamingSources.Get()
 	if id == "" && len(sources) > 0 {
@@ -79,7 +79,7 @@ func validStreamingTab(requested string, tabs []string) string {
 func trackKey(track model.StreamingTrack) string {
 	return "stream:" + track.SourceID + ":" + url.QueryEscape(track.RemoteTrackID)
 }
-func playStreamingTrack(store *uistate.AppStore, track model.StreamingTrack) {
+func playStreamingTrack(store *appstate.Store, track model.StreamingTrack) {
 	if track.LibrarySongID != nil && *track.LibrarySongID != "" {
 		store.PlaySong(*track.LibrarySongID)
 		return
@@ -135,7 +135,7 @@ func fetchStreamingPage(ctx context.Context, service *catalog.Service, sourceID,
 }
 
 // StreamingBrowser is the capability-driven native streaming catalog browser.
-func StreamingBrowser(store *uistate.AppStore, signIn *SignInManager) ui.Element {
+func StreamingBrowser(store *appstate.Store, signIn *SignInManager) ui.Element {
 	theme := streamingTheme(store)
 	root := ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Gap(10), style.Padding(16), style.Background(theme.Surface))
 	root.Label("Streaming browser")
@@ -241,7 +241,7 @@ func StreamingBrowser(store *uistate.AppStore, signIn *SignInManager) ui.Element
 		runValue(store, "Import streaming tracks", func(ctx context.Context) (model.StreamingImportProgress, error) {
 			return store.Services.Catalog.ImportTracks(ctx, sourceID, remoteIDs)
 		}, func(progress model.StreamingImportProgress) {
-			store.StreamingImport.Set(&uistate.StreamingImportState{
+			store.StreamingImport.Set(&appstate.StreamingImportState{
 				SourceID: sourceID, Active: progress.Status == model.StreamingImportAwaitingDecision, Total: uint32(len(remoteIDs)), Result: &progress})
 		})
 	}
@@ -394,7 +394,7 @@ func streamingHasAuth(manifest *model.SourceManifest) bool {
 func streamingSongCount(count uint32) string {
 	return whenElse(func() bool { return count == 1 }, "1 song", fmt.Sprintf("%d songs", count))
 }
-func streamingTrackList(store *uistate.AppStore, selected *ui.Set[string], selectMode *ui.Signal[bool], importTracks func(string, []string)) {
+func streamingTrackList(store *appstate.Store, selected *ui.Set[string], selectMode *ui.Signal[bool], importTracks func(string, []string)) {
 	theme := streamingTheme(store)
 	list := ui.List(store.StreamingTracks, trackKey, func(track model.StreamingTrack, row ui.ListRow) {
 		row.Element().ContextMenu(func(m *ui.Menu) {
@@ -438,7 +438,7 @@ func streamingTrackList(store *uistate.AppStore, selected *ui.Set[string], selec
 	}).RowHeight(40).EstimatedRowHeight(40).Overscan(10)
 	list.Style(style.Width(style.Fill), style.Grow(1), style.MinHeight(40)).Label("Songs")
 }
-func streamingPlaylistList(store *uistate.AppStore, selectedPlaylist *ui.Signal[string]) {
+func streamingPlaylistList(store *appstate.Store, selectedPlaylist *ui.Signal[string]) {
 	theme := streamingTheme(store)
 	list := ui.Column().Style(style.Width(style.Fill), style.Grow(1), style.MinHeight(80), style.Gap(2)).Label("Playlists")
 	list.Children(func() {
@@ -458,7 +458,7 @@ func streamingPlaylistList(store *uistate.AppStore, selectedPlaylist *ui.Signal[
 }
 
 // StreamingAccountMenu is the signed-in source account menu.
-func StreamingAccountMenu(store *uistate.AppStore, signIn *SignInManager) ui.Element {
+func StreamingAccountMenu(store *appstate.Store, signIn *SignInManager) ui.Element {
 	theme := streamingTheme(store)
 	open := ui.NewSignal(false)
 	displayName := func() string {
@@ -494,7 +494,7 @@ func StreamingAccountMenu(store *uistate.AppStore, signIn *SignInManager) ui.Ele
 				store.Run("Sign out streaming source", func(ctx context.Context) error { return store.Services.SourceHost.SignOut(ctx, source.SourceID) })
 			}
 			if len(source.ActiveWork) > 0 {
-				store.ShowDialog(uistate.ActiveDialogState{Kind: uistate.DialogConfirmation, Confirmation: &uistate.ConfirmationDialog{
+				store.ShowDialog(appstate.ActiveDialogState{Kind: appstate.DialogConfirmation, Confirmation: &appstate.ConfirmationDialog{
 					Title: "Sign out?", Message: "This source has active work. Signing out may cancel it.", ConfirmLabel: "Sign out", CancelLabel: "Cancel", Danger: true, OnConfirm: func() { store.CloseDialog(); doSignOut() }}})
 			} else {
 				doSignOut()
@@ -505,7 +505,7 @@ func StreamingAccountMenu(store *uistate.AppStore, signIn *SignInManager) ui.Ele
 }
 
 // StreamingImportBar renders active import progress, cancellation and the completion/failure summary.
-func StreamingImportBar(store *uistate.AppStore) ui.Element {
+func StreamingImportBar(store *appstate.Store) ui.Element {
 	theme := streamingTheme(store)
 	promptedConflict := ""
 	ui.Effect(func() {
@@ -517,7 +517,7 @@ func StreamingImportBar(store *uistate.AppStore) ui.Element {
 		if promptedConflict != key {
 			promptedConflict = key
 			conflict := *state.Result.Conflict
-			store.ShowDialog(uistate.ActiveDialogState{Kind: uistate.DialogLibraryDecision, LibraryDecision: &uistate.LibraryDecisionDialog{Conflict: conflict}})
+			store.ShowDialog(appstate.ActiveDialogState{Kind: appstate.DialogLibraryDecision, LibraryDecision: &appstate.LibraryDecisionDialog{Conflict: conflict}})
 		}
 	})
 	expanded := ui.NewSignal(false)
@@ -575,7 +575,7 @@ type streamingSearchState struct {
 }
 
 // GlobalSearchView groups local library results first, then results from each capable streaming source.
-func GlobalSearchView(store *uistate.AppStore) ui.Element {
+func GlobalSearchView(store *appstate.Store) ui.Element {
 	theme := streamingTheme(store)
 	states := ui.NewSignalFunc(map[string]streamingSearchState{}, nil)
 	updateState := func(sourceID string, mutate func(*streamingSearchState)) {

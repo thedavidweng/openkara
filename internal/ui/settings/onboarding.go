@@ -8,15 +8,15 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/thedavidweng/openkara/internal/config"
 	"github.com/thedavidweng/openkara/internal/model"
+	appstate "github.com/thedavidweng/openkara/internal/ui/state"
 	"github.com/thedavidweng/openkara/internal/ui/uikit"
-	"github.com/thedavidweng/openkara/internal/ui/uistate"
 )
 
 type onboardingLocale struct {
 	code, name string
 }
 
-func supportedLocales(store *uistate.AppStore) []onboardingLocale {
+func supportedLocales(store *appstate.Store) []onboardingLocale {
 	if store.Services != nil && store.Services.I18n != nil {
 		items := store.Services.I18n.SupportedLocales()
 		locales := make([]onboardingLocale, 0, len(items))
@@ -41,7 +41,7 @@ func supportedLocales(store *uistate.AppStore) []onboardingLocale {
 	}
 }
 
-func setLocale(store *uistate.AppStore, code string) {
+func setLocale(store *appstate.Store, code string) {
 	if store.Services != nil && store.Services.I18n != nil {
 		store.Services.I18n.SetLocale(code)
 	}
@@ -49,7 +49,7 @@ func setLocale(store *uistate.AppStore, code string) {
 	persistConfig(store, "Save language", func(c *config.AppConfig) { c.Language = &code })
 }
 
-func addLibraryAt(store *uistate.AppStore, path string, synced bool, after func()) {
+func addLibraryAt(store *appstate.Store, path string, synced bool, after func()) {
 	if store.Services != nil && store.Services.Library != nil {
 		store.Run(tr(store, "setup.settingUp"), func(ctx context.Context) error {
 			if synced && store.Services.Remote != nil {
@@ -73,7 +73,7 @@ func centeredView(theme uikit.Theme, width float32, body func()) ui.Element {
 	return root
 }
 
-func wizardHeader(store *uistate.AppStore, theme uikit.Theme, icon uikit.IconName, titleKey, descriptionKey string) {
+func wizardHeader(store *appstate.Store, theme uikit.Theme, icon uikit.IconName, titleKey, descriptionKey string) {
 	uikit.Col(theme.Spacing.MD,
 		func() { uikit.Icon(icon, 32).Style(style.TextColor(theme.ControlPrimary)) },
 		func() {
@@ -87,7 +87,7 @@ func wizardHeader(store *uistate.AppStore, theme uikit.Theme, icon uikit.IconNam
 	).Style(style.Align(style.Center), style.Width(style.Fill))
 }
 
-func wizardChoice(store *uistate.AppStore, theme uikit.Theme, _ uikit.IconName, titleKey, descriptionKey, detailKey string, selected func() bool, onClick func()) {
+func wizardChoice(store *appstate.Store, theme uikit.Theme, _ uikit.IconName, titleKey, descriptionKey, detailKey string, selected func() bool, onClick func()) {
 	if selected == nil {
 		selected = func() bool { return false }
 	}
@@ -104,7 +104,7 @@ func wizardChoice(store *uistate.AppStore, theme uikit.Theme, _ uikit.IconName, 
 	uikit.CompactChoiceButton(theme, trd(store, titleKey), description, nil, selected, onClick).Style(style.Width(style.Fill))
 }
 
-func wizardBack(store *uistate.AppStore, theme uikit.Theme, onClick func()) {
+func wizardBack(store *appstate.Store, theme uikit.Theme, onClick func()) {
 	uikit.Button(theme, trd(store, "setup.back"), uikit.ButtonOptions{Variant: uikit.ButtonGhost, Icon: uikit.IconChevronLeft, OnClick: onClick})
 }
 
@@ -126,7 +126,7 @@ func wizardDots(theme uikit.Theme, step *ui.Signal[int]) {
 
 // LibrarySetupView is the first-run wizard: language, library location,
 // optional remote library, and default stem separation mode.
-func LibrarySetupView(store *uistate.AppStore) ui.Element {
+func LibrarySetupView(store *appstate.Store) ui.Element {
 	theme := themeOf(store)
 	step := ui.NewSignal(0)
 	search := ui.NewSignal("")
@@ -149,7 +149,7 @@ func LibrarySetupView(store *uistate.AppStore) ui.Element {
 	})
 }
 
-func languageStep(store *uistate.AppStore, theme uikit.Theme, locales []onboardingLocale, search *ui.Signal[string], step *ui.Signal[int]) {
+func languageStep(store *appstate.Store, theme uikit.Theme, locales []onboardingLocale, search *ui.Signal[string], step *ui.Signal[int]) {
 	wizardHeader(store, theme, uikit.IconGlobe, "setup.chooseLanguage", "")
 	uikit.TextField(theme, search, tr(store, "common.search")).Style(style.Width(style.Fill))
 	scroll := ui.ScrollView().Style(style.Width(style.Fill), style.Height(390))
@@ -178,13 +178,13 @@ func languageStep(store *uistate.AppStore, theme uikit.Theme, locales []onboardi
 	})
 }
 
-func pickLibraryFolder(store *uistate.AppStore, titleKey string, synced *ui.Signal[bool], after func()) func() {
+func pickLibraryFolder(store *appstate.Store, titleKey string, synced *ui.Signal[bool], after func()) func() {
 	return func() {
 		pickFolder(store, tr(store, titleKey), func(path string) { addLibraryAt(store, path, synced != nil && synced.Peek(), after) })
 	}
 }
 
-func syncedFolderCheckbox(store *uistate.AppStore, theme uikit.Theme, synced *ui.Signal[bool]) {
+func syncedFolderCheckbox(store *appstate.Store, theme uikit.Theme, synced *ui.Signal[bool]) {
 	row := ui.Row().Style(style.Align(style.Center), style.Gap(theme.Spacing.SM))
 	row.Children(func() {
 		ui.Switch(synced, "").Label(tr(store, "settings.library.syncedByOtherApp"))
@@ -192,7 +192,7 @@ func syncedFolderCheckbox(store *uistate.AppStore, theme uikit.Theme, synced *ui
 	})
 }
 
-func folderStep(store *uistate.AppStore, theme uikit.Theme, step *ui.Signal[int]) {
+func folderStep(store *appstate.Store, theme uikit.Theme, step *ui.Signal[int]) {
 	wizardHeader(store, theme, uikit.IconMusic, "setup.welcome", "setup.description")
 	synced := ui.NewSignal(false)
 	syncedFolderCheckbox(store, theme, synced)
@@ -202,7 +202,7 @@ func folderStep(store *uistate.AppStore, theme uikit.Theme, step *ui.Signal[int]
 	wizardBack(store, theme, func() { step.Set(0) })
 }
 
-func remoteStep(store *uistate.AppStore, theme uikit.Theme, step *ui.Signal[int]) {
+func remoteStep(store *appstate.Store, theme uikit.Theme, step *ui.Signal[int]) {
 	wizardHeader(store, theme, uikit.IconCloud, "setup.openRemoteLibrary", "setup.openRemoteLibraryDescription")
 	providers := []struct {
 		provider           model.RemoteProvider
@@ -215,14 +215,14 @@ func remoteStep(store *uistate.AppStore, theme uikit.Theme, step *ui.Signal[int]
 	for _, item := range providers {
 		provider := item.provider
 		wizardChoice(store, theme, uikit.IconCloud, item.title, item.description, "", nil, func() {
-			store.ShowDialog(uistate.ActiveDialogState{Kind: uistate.DialogRemoteWizard, RemoteWizard: &uistate.RemoteWizardDialog{Provider: provider}})
+			store.ShowDialog(appstate.ActiveDialogState{Kind: appstate.DialogRemoteWizard, RemoteWizard: &appstate.RemoteWizardDialog{Provider: provider}})
 			step.Set(3)
 		})
 	}
 	wizardBack(store, theme, func() { step.Set(1) })
 }
 
-func stemStep(store *uistate.AppStore, theme uikit.Theme, stemMode *ui.Signal[string], step *ui.Signal[int]) {
+func stemStep(store *appstate.Store, theme uikit.Theme, stemMode *ui.Signal[string], step *ui.Signal[int]) {
 	wizardHeader(store, theme, uikit.IconSliders, "setup.chooseStemMode", "setup.stemModeDescription")
 	modes := []struct {
 		mode                    model.StemMode
@@ -241,14 +241,14 @@ func stemStep(store *uistate.AppStore, theme uikit.Theme, stemMode *ui.Signal[st
 	}
 	ui.Text(trd(store, "setup.modelDownloadHint")).Style(style.FontSize(theme.Type.Small), style.TextColor(theme.TextDimmer), style.TextAlign(style.Center))
 	uikit.Button(theme, trd(store, "setup.getStarted"), uikit.ButtonOptions{Variant: uikit.ButtonPrimary, Size: uikit.ButtonLarge, OnClick: func() {
-		store.ActiveView.Set(uistate.ViewLibrary)
+		store.ActiveView.Set(appstate.ViewLibrary)
 	}}).Style(style.Width(style.Fill))
 	wizardBack(store, theme, func() { step.Set(1) })
 }
 
 // MissingLibraryRecoveryView lets the user retry, relocate, recreate, or
 // switch away from an unavailable active library.
-func MissingLibraryRecoveryView(store *uistate.AppStore) ui.Element {
+func MissingLibraryRecoveryView(store *appstate.Store) ui.Element {
 	theme := themeOf(store)
 	return centeredView(theme, 390, func() {
 		uikit.Icon(uikit.IconWarning, 32).Style(style.TextColor(theme.Warning))
