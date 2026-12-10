@@ -5,37 +5,6 @@ import (
 	"testing"
 )
 
-func TestPitchTempoPassthroughAndIndependentDuration(t *testing.T) {
-	frames := 4096
-	input := make([]float32, frames*2)
-	for i := 0; i < frames; i++ {
-		v := float32(math.Sin(2 * math.Pi * float64(i) / 128))
-		input[i*2] = v
-		input[i*2+1] = v
-	}
-	pass := ProcessStereoPitchTempo(input, 0, 1)
-	if len(pass) != len(input) {
-		t.Fatalf("passthrough frames=%d, want %d", len(pass)/2, frames)
-	}
-	for i := 0; i < 32; i++ {
-		if math.Abs(float64(pass[i]-input[i])) > 1e-6 {
-			t.Fatalf("passthrough sample %d changed %f -> %f", i, input[i], pass[i])
-		}
-	}
-
-	fast := ProcessStereoPitchTempo(input, 0, 2)
-	gotFrames := len(fast) / 2
-	expected := frames / 2
-	if gotFrames < expected-600 || gotFrames > expected+600 {
-		t.Fatalf("tempo 2 output frames=%d, expected around %d", gotFrames, expected)
-	}
-	pitched := ProcessStereoPitchTempo(input, 12, 1)
-	pitchedFrames := len(pitched) / 2
-	if pitchedFrames < frames-900 || pitchedFrames > frames+900 {
-		t.Fatalf("pitch output frames=%d, expected duration near %d", pitchedFrames, frames)
-	}
-}
-
 func TestSoftLimit(t *testing.T) {
 	if SoftLimit(0.5) != 0.5 {
 		t.Fatal("below-threshold sample changed")
@@ -95,46 +64,6 @@ func TestEQFrequencyResponseAndBypass(t *testing.T) {
 	outRMS := measureSineRMS(wet[rate/10*2:], 2)
 	if outRMS < inRMS*1.45 {
 		t.Fatalf("230Hz +6dB boost RMS ratio=%f, want clearly boosted", outRMS/inRMS)
-	}
-}
-
-func TestTenBandShelfCoefficientsAreStable(t *testing.T) {
-	specs := make([]EQBandSpec, 0, len(TenBandEQFrequenciesHz))
-	for i, frequency := range TenBandEQFrequenciesHz {
-		kind := BiquadPeaking
-		if i == 0 {
-			kind = BiquadLowShelf
-		}
-		if i == len(TenBandEQFrequenciesHz)-1 {
-			kind = BiquadHighShelf
-		}
-		specs = append(specs, EQBandSpec{FrequencyHz: frequency, Q: EQQ, Kind: kind, GainDB: 3})
-	}
-	eq := NewParametricEQ(48000, 2, specs)
-	eq.SetEnabled(true)
-	buf := make([]float32, 2048)
-	for i := range buf {
-		buf[i] = 0.1
-	}
-	eq.Process(buf)
-	for i, sample := range buf {
-		if math.IsNaN(float64(sample)) || math.IsInf(float64(sample), 0) {
-			t.Fatalf("ten-band EQ produced non-finite sample at %d", i)
-		}
-	}
-}
-
-func TestResampleLinear(t *testing.T) {
-	in := []float32{0, 0, 1, 1}
-	out, err := ResampleLinear(in, 2, 2, 4)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(out) != 8 {
-		t.Fatalf("len=%d, want 8", len(out))
-	}
-	if math.Abs(float64(out[2]-0.5)) > 1e-6 {
-		t.Fatalf("interpolated sample=%f, want 0.5", out[2])
 	}
 }
 

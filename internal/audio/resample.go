@@ -26,35 +26,6 @@ func resampleSize(samples []float32, channels, fromRate, toRate int) (inputFrame
 	return inputFrames, outputFrames, float64(fromRate) / float64(toRate)
 }
 
-// ResampleLinear resamples interleaved PCM with per-channel linear interpolation.
-func ResampleLinear(samples []float32, channels, fromRate, toRate int) ([]float32, error) {
-	if err := validateResampleInput(samples, channels, fromRate, toRate); err != nil {
-		return nil, err
-	}
-	if fromRate == toRate {
-		return append([]float32(nil), samples...), nil
-	}
-	inputFrames, outputFrames, step := resampleSize(samples, channels, fromRate, toRate)
-	if inputFrames == 0 {
-		return []float32{}, nil
-	}
-	out := make([]float32, outputFrames*channels)
-	for frame := 0; frame < outputFrames; frame++ {
-		position := float64(frame) * step
-		index := min(int(position), inputFrames-1)
-		fraction := float32(position - float64(index))
-		if int(position) >= inputFrames {
-			fraction = 0
-		}
-		next := min(index+1, inputFrames-1)
-		for ch := 0; ch < channels; ch++ {
-			a, b := samples[index*channels+ch], samples[next*channels+ch]
-			out[frame*channels+ch] = a + (b-a)*fraction
-		}
-	}
-	return out, nil
-}
-
 const (
 	sincPhases = 256
 	sincTaps   = 8
