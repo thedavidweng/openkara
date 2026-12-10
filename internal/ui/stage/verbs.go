@@ -64,3 +64,11 @@ func playSong(store *appstate.Store, songID string) {
 	engine := store.Services.Audio
 	playbackCall(store, "Play song", func(ctx context.Context) (model.PlaybackSnapshot, error) { return engine.Load(ctx, songID, 0, true) })
 }
+
+// tr translates a catalog key through the i18n service.
+func tr(store *appstate.Store, key string, vars ...map[string]any) string {
+	if store != nil && store.Services != nil && store.Services.I18n != nil {
+		return store.Services.I18n.T(key, vars...)
+	}
+	return key
+}

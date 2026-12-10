@@ -227,8 +227,8 @@ func remoteCacheSection(store *appstate.Store, theme uikit.Theme) {
 		}).Style(style.FontSize(theme.Type.Small), style.TextColor(theme.Text))
 		limit := ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(theme.Spacing.SM))
 		limit.Children(func() {
-			ui.Text("Cache size limit").Style(style.FontSize(theme.Type.Small), style.TextColor(theme.TextDim), style.Grow(1))
-			uikit.Select(theme, selected, labels).Style(style.Width(110)).Label("Remote cache size limit")
+			ui.Text(tr(store, "settings.remoteCache.label")).Style(style.FontSize(theme.Type.Small), style.TextColor(theme.TextDim), style.Grow(1))
+			uikit.Select(theme, selected, labels).Style(style.Width(110)).Label(tr(store, "a11y.remoteCacheLimit"))
 		})
 		uikit.Button(theme, trd(store, "settings.remoteCache.clearButton"), uikit.ButtonOptions{Variant: uikit.ButtonDanger, Size: uikit.ButtonSmall, OnClick: func() {
 			if store.Services != nil && store.Services.Remote != nil {

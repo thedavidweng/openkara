@@ -378,7 +378,7 @@ func SignInChallengeView(store *appstate.Store, manager *SignInManager) ui.Eleme
 		ui.Dynamic(func() {
 			challenge := store.ActiveSignInChallenge.Get()
 			uikit.Card(theme, func() {
-				ui.Text("Connect your account").Style(style.FontSize(13), style.FontWeight(style.Semibold), style.TextColor(theme.Text), style.TextAlign(style.Center))
+				ui.Text(tr(store, "a11y.connectAccount")).Style(style.FontSize(13), style.FontWeight(style.Semibold), style.TextColor(theme.Text), style.TextAlign(style.Center))
 				if challenge == nil {
 					uikit.Button(theme, "Sign in", uikit.ButtonOptions{Variant: uikit.ButtonSecondary, Size: uikit.ButtonSmall, OnClick: func() {
 						if manager != nil {
@@ -397,12 +397,12 @@ func SignInChallengeView(store *appstate.Store, manager *SignInManager) ui.Eleme
 							store.ReportError("Open sign-in", err)
 						}
 					})
-					ui.Text("Complete sign-in in the source window.").Style(style.TextColor(theme.Text), style.FontSize(13), style.TextAlign(style.Center), style.Wrap(true))
+					ui.Text(tr(store, "a11y.signInInSourceWindow")).Style(style.TextColor(theme.Text), style.FontSize(13), style.TextAlign(style.Center), style.Wrap(true))
 					return
 				}
 				if challenge.Kind == model.SignInChallengeQR {
 					if bitmap, err := qrBitmap(firstNonEmpty(challenge.Content, challenge.Text)); err == nil && bitmap != nil {
-						ui.Image(bitmap).Fit(ui.Contain).Style(style.Width(160), style.Height(160), style.NoShrink(true)).Label("Scan to sign in")
+						ui.Image(bitmap).Fit(ui.Contain).Style(style.Width(160), style.Height(160), style.NoShrink(true)).Label(tr(store, "a11y.scanToSignIn"))
 					}
 				}
 				if text := firstNonEmpty(challenge.Text, challenge.Content); text != "" {
@@ -413,7 +413,7 @@ func SignInChallengeView(store *appstate.Store, manager *SignInManager) ui.Eleme
 					cancelStreamingSignIn(store, *challenge)
 					store.ActiveSignInChallenge.Set(nil)
 				}})
-			}).Style(style.Width(style.Fill), style.MaxWidth(340), style.Align(style.Center)).Label("Connect your account")
+			}).Style(style.Width(style.Fill), style.MaxWidth(340), style.Align(style.Center)).Label(tr(store, "a11y.connectAccount"))
 		})
 	})
 	return box

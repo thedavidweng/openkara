@@ -190,18 +190,18 @@ func (m *MonitorManager) ToggleAudience(monitorID string) error {
 func MonitorPickerButton(store *appstate.Store, mgr *MonitorManager) ui.Element {
 	theme := uikit.DarkTheme()
 	open := ui.NewSignal(false)
-	button := uikit.IconBtn(theme, uikit.IconMonitor, "Choose audience display", func() {
+	button := uikit.IconBtn(theme, uikit.IconMonitor, tr(store, "a11y.chooseDisplay"), func() {
 		mgr.Refresh()
 		open.Set(!open.Peek())
-	}).Tooltip("Choose audience display")
+	}).Tooltip(tr(store, "a11y.chooseDisplay"))
 	ui.Popover(button, open, func(panel ui.Element) {
 		panel.Style(style.MinWidth(210), style.Padding(6), style.Gap(3), style.Background(theme.Sidebar), style.BorderColor(theme.Border), style.Radius(theme.Radius.MD), style.Shadow(theme.ShadowSM))
-		ui.Text("Select Monitor").Style(style.FontSize(11), style.FontWeight(style.Semibold), style.TextColor(theme.TextDim))
-		ui.Text("Local Display Output").Style(style.FontSize(11), style.FontWeight(style.Semibold), style.TextColor(theme.TextDim))
+		ui.Text(tr(store, "a11y.selectMonitor")).Style(style.FontSize(11), style.FontWeight(style.Semibold), style.TextColor(theme.TextDim))
+		ui.Text(tr(store, "a11y.localOutput")).Style(style.FontSize(11), style.FontWeight(style.Semibold), style.TextColor(theme.TextDim))
 		if len(store.Monitors.Peek()) == 0 {
-			ui.Text("No displays found yet.").Style(style.FontSize(11), style.TextColor(theme.TextDim))
+			ui.Text(tr(store, "a11y.noDisplays")).Style(style.FontSize(11), style.TextColor(theme.TextDim))
 		}
-		options := ui.Column().Role(ui.RoleListBox).Label("Local Display Output")
+		options := ui.Column().Role(ui.RoleListBox).Label(tr(store, "a11y.localOutput"))
 		options.Children(func() {
 			ui.For(store.Monitors, func(m model.MonitorInfo) string { return m.ID }, func(monitor model.MonitorInfo) {
 				row := ui.Button("").Label(monitor.Label).Role(ui.RoleOption).Style(style.Width(style.Fill), style.Justify(style.Start), style.Gap(7), style.Padding(5, 7), style.Background(style.Transparent), style.BorderWidth(0), style.TextColor(theme.Text), style.Hover(style.Background(theme.Hover))).OnClick(func() {
@@ -230,7 +230,7 @@ func MonitorPickerButton(store *appstate.Store, mgr *MonitorManager) ui.Element 
 func AudienceView(store *appstate.Store) ui.Element {
 	theme := uikit.DarkTheme()
 	controls := ui.NewSignal(true)
-	root := ui.Box().Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(style.Hex("#000000"))).Label("Audience karaoke stage")
+	root := ui.Box().Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(style.Hex("#000000"))).Label(tr(store, "a11y.audienceStage"))
 	var cancelHide func()
 	wake := func() {
 		controls.Set(true)
@@ -251,7 +251,7 @@ func AudienceView(store *appstate.Store) ui.Element {
 	})
 	root.Children(func() {
 		stageui.PlaybackStage(store, func() ui.Element { return AudienceYoutubeStageView(store) }).Style(style.Width(style.Fill), style.Height(style.Fill))
-		bar := ui.Row().Style(style.Position(style.Absolute), style.Left(24), style.Right(24), style.Bottom(20), style.Align(style.Center), style.Justify(style.Center), style.Gap(14), style.Padding(12, 16), style.Radius(16), style.Background(style.RGBA(0, 0, 0, 0.58))).Label("Fullscreen playback controls")
+		bar := ui.Row().Style(style.Position(style.Absolute), style.Left(24), style.Right(24), style.Bottom(20), style.Align(style.Center), style.Justify(style.Center), style.Gap(14), style.Padding(12, 16), style.Radius(16), style.Background(style.RGBA(0, 0, 0, 0.58))).Label(tr(store, "a11y.fullscreenControls"))
 		bar.Hidden(func() bool { return !controls.Get() })
 		bar.IgnoreInput(func() bool { return !controls.Get() })
 		bar.Children(func() {

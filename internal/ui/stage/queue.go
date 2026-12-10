@@ -32,14 +32,14 @@ func QueuePanel(store *appstate.Store) ui.Element {
 	root := ui.Column().Style(
 		style.Width(0), style.When(store.QueueOpen, style.Width(280), style.BorderWidth(0, 0, 0, 1)), style.Height(style.Fill),
 		style.NoShrink(true), style.Background(theme.Toolbar.Alpha(0.94)), style.BorderColor(theme.Border), style.Overflow(style.ClipX),
-	).Label("Queue panel")
+	).Label(tr(store, "a11y.queuePanel"))
 	root.Children(func() {
 		ui.Show(store.QueueOpen, func() {
 			header := ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Justify(style.SpaceBetween), style.Padding(7, 12), style.BorderWidth(0, 0, 1, 0), style.BorderColor(theme.Border), style.NoShrink(true))
 			header.Children(func() {
 				title := ui.Row().Style(style.Align(style.Center), style.Gap(6))
 				title.Children(func() {
-					ui.Text("Up Next").Style(style.FontSize(13), style.FontWeight(style.Medium), style.TextColor(theme.ControlPrimary))
+					ui.Text(tr(store, "queue.upNext")).Style(style.FontSize(13), style.FontWeight(style.Medium), style.TextColor(theme.ControlPrimary))
 					ui.Show(func() bool { return len(store.Queue.Get()) > 0 }, func() {
 						ui.Text(func() string {
 							total, filter := len(store.Queue.Get()), filterSinger.Get()
@@ -57,7 +57,7 @@ func QueuePanel(store *appstate.Store) ui.Element {
 				items := func() []model.QueueItem { return filteredQueueItems(store.Queue.Get(), filterSinger.Get()) }
 				ui.Show(func() bool { return len(items()) == 0 }, func() {
 					empty := ui.Box().Style(style.Width(style.Fill), style.MinHeight(100), style.Justify(style.Center), style.Align(style.Center))
-					empty.Children(func() { ui.Text("Queue is empty").Style(style.FontSize(13), style.TextColor(theme.TextDimmer)) })
+					empty.Children(func() { ui.Text(tr(store, "queue.empty")).Style(style.FontSize(13), style.TextColor(theme.TextDimmer)) })
 				}, func() {
 					list := ui.Column().Style(style.Width(style.Fill), style.Gap(3))
 					list.Children(func() {
@@ -90,11 +90,11 @@ func filteredQueueItems(items []model.QueueItem, singer string) []model.QueueIte
 func RotationControls(store *appstate.Store, filterSinger *ui.Signal[string]) ui.Element {
 	theme := themeFor(store)
 	adding, newSinger := ui.NewSignal(false), ui.NewSignal("")
-	root := ui.Column().Style(style.Width(style.Fill), style.Gap(6), style.Padding(7, 10), style.BorderWidth(0, 0, 1, 0), style.BorderColor(theme.Border), style.NoShrink(true)).Label("Rotation controls")
+	root := ui.Column().Style(style.Width(style.Fill), style.Gap(6), style.Padding(7, 10), style.BorderWidth(0, 0, 1, 0), style.BorderColor(theme.Border), style.NoShrink(true)).Label(tr(store, "a11y.rotationControls"))
 	root.Children(func() {
 		header := ui.Row().Style(style.Align(style.Center), style.Justify(style.SpaceBetween))
 		header.Children(func() {
-			ui.Text("Singer").Style(style.FontSize(11), style.FontWeight(style.Semibold), style.TextColor(theme.TextDim))
+			ui.Text(tr(store, "rotation.singer")).Style(style.FontSize(11), style.FontWeight(style.Semibold), style.TextColor(theme.TextDim))
 			uikit.Button(theme, "Shuffle", uikit.ButtonOptions{Variant: uikit.ButtonGhost, Size: uikit.ButtonSmall, Icon: uikit.IconRefresh, AriaLabel: "Shuffle queue", Disabled: func() bool { return len(store.Queue.Get()) <= 1 }, OnClick: func() { shuffleQueue(store) }})
 		})
 		flow := ui.Row().Style(style.Wrap(true), style.Gap(3))

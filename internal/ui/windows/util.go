@@ -88,3 +88,11 @@ func volumeAudio(store *appstate.Store, volume float32) {
 		return engine.SetVolume(ctx, volume)
 	}, func(snapshot model.PlaybackSnapshot) { store.Playback.Set(snapshot) })
 }
+
+// tr translates a catalog key through the i18n service.
+func tr(store *appstate.Store, key string, vars ...map[string]any) string {
+	if store != nil && store.Services != nil && store.Services.I18n != nil {
+		return store.Services.I18n.T(key, vars...)
+	}
+	return key
+}

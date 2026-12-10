@@ -60,19 +60,19 @@ func chromeIconButton(theme uikit.Theme, icon uikit.IconName, svg *ui.SVG, label
 	})
 }
 
-func importButton(theme uikit.Theme, desktop bool, onClick func()) ui.Element {
+func importButton(store *appstate.Store, theme uikit.Theme, desktop bool, onClick func()) ui.Element {
 	hoverText, iconSize := theme.Text, float32(14)
 	if !desktop {
 		hoverText = s.Hex("#ffffff")
 	} else {
 		iconSize = 13
 	}
-	return ui.Button("").Label("Import").Tooltip("Import ("+primaryShortcutDisplay("O")+")").OnClick(onClick).Style(
+	return ui.Button("").Label(tr(store, "toolbar.import")).Tooltip(tr(store, "toolbar.import")+" ("+primaryShortcutDisplay("O")+")").OnClick(onClick).Style(
 		s.Align(s.Center), s.Gap(4.875), s.Padding(3.25, 8.125), s.Radius(4.875), s.BorderWidth(1), s.BorderColor(theme.BorderLight),
 		s.Background(theme.Hover), s.TextColor(theme.Text), s.FontSize(12), s.FontWeight(s.Medium), s.Cursor(s.CursorPointer), s.NoShrink(true),
 		s.Hover(s.Background(theme.Active), s.BorderColor(theme.BorderLight.Mix(theme.Accent, 0.24)), s.TextColor(hoverText)), s.Pressed(s.Background(theme.Active))).Children(func() {
 		uikit.SvgIcon(uploadCloudSVG, iconSize)
-		txt("Import", 12, theme.Text, s.FontWeight(s.Medium), s.NoShrink(true))
+		txt(tr(store, "toolbar.import"), 12, theme.Text, s.FontWeight(s.Medium), s.NoShrink(true))
 	})
 }
 
@@ -146,7 +146,7 @@ func renderMacChrome(store *appstate.Store, slots ChromeSlots, theme uikit.Theme
 		ui.Row().Style(s.Align(s.Center), s.Gap(9.75), s.NoShrink(true), s.Dynamic(func() s.Attr { return s.Padding(0, 0, 0, macLeadingControlsSpace(titleBar)) })).Children(func() {
 			toggleSidebarButton(theme, store, false)
 			chromeDivider(theme)
-			importButton(theme, false, importAction(store, slots))
+			importButton(store, theme, false, importAction(store, slots))
 		})
 		dragRegion(s.Grow(1), s.MinWidth(0.01), s.Height(s.Percent(100)), s.Padding(0, 13))
 		ui.Row().Style(s.Align(s.Center), s.Gap(13), s.NoShrink(true)).Children(func() {
@@ -175,7 +175,7 @@ func renderDesktopChrome(store *appstate.Store, slots ChromeSlots, theme uikit.T
 			})
 			ui.Row().Style(s.Align(s.Center), s.Gap(3.25), s.NoShrink(true)).Children(func() {
 				toggleSidebarButton(theme, store, true)
-				importButton(theme, true, importAction(store, slots))
+				importButton(store, theme, true, importAction(store, slots))
 			})
 			chromeDivider(theme)
 		})
@@ -228,7 +228,7 @@ func WindowChrome(store *appstate.Store, slots ChromeSlots) ui.Element {
 	if !macChrome {
 		height, background, paddingX = 35.75, background.Alpha(0.96), 9.75
 	}
-	root := ui.Row().Label("Window chrome").DragWindow().Style(
+	root := ui.Row().Label(tr(store, "a11y.windowChrome")).DragWindow().Style(
 		s.Width(s.Percent(100)), s.Height(height), s.MinHeight(height), s.NoShrink(true), s.Align(s.Center), s.Background(background), s.Padding(0, paddingX))
 	root.OnWindowDoubleClick(func() {
 		if slots.Window != nil {

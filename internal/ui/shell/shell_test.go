@@ -350,7 +350,7 @@ func TestAlphabetRailRenderConditions(t *testing.T) {
 	if gap := beta.Y - (alpha.Y + alpha.H); gap < 3.5 || gap > 4.5 {
 		t.Fatalf("song row gap = %v, want 4px", gap)
 	}
-	rail, ok := tester.Find("Alphabet rail")
+	rail, ok := tester.Find("Alphabet navigation")
 	if !ok {
 		t.Fatalf("alphabet rail element is missing")
 	}

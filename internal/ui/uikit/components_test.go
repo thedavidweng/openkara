@@ -77,7 +77,7 @@ func TestExactOpenKaraDesignTokens(t *testing.T) {
 func TestComponentsMountInTester(t *testing.T) {
 	theme := DarkTheme()
 	tester := ui.NewTester(func() {
-		ToastHost(theme)
+		ToastHost(theme, "Dismiss")
 		open := ui.NewSignal(true)
 		ModalShell(theme, open, "Settings", func(panel ui.Element) {
 			ui.Text("Modal body")

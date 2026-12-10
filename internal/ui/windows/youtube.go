@@ -112,7 +112,7 @@ func AudienceYoutubeStageView(store *appstate.Store) ui.Element {
 func youtubeStageView(store *appstate.Store, audience bool) ui.Element {
 	theme := uikit.DarkTheme()
 	root := ui.Box().Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(style.Hex("#000000")))
-	root.Label("YouTube stage")
+	root.Label(tr(store, "a11y.youtubeStage"))
 	root.Children(func() {
 		ui.Effect(func() { syncYouTubeRuntime(store.ActiveYoutubeURL.Get(), store.PlaybackPositionMS.Get()) })
 		ui.Dynamic(func() {
@@ -231,7 +231,7 @@ func YoutubeLinkModal(store *appstate.Store) ui.Element {
 		})
 	}
 	uikit.ModalShell(theme, open, "Add YouTube karaoke", func(panel ui.Element) {
-		ui.Text("Paste a YouTube video or playlist link.").Style(style.TextColor(theme.TextMuted), style.FontSize(theme.Type.Body))
+		ui.Text(tr(store, "a11y.pasteYoutubeLink")).Style(style.TextColor(theme.TextMuted), style.FontSize(theme.Type.Body))
 		uikit.TextField(theme, input, "https://www.youtube.com/watch?v=…").Style(style.Width(style.Fill))
 		ui.Show(func() bool { return errorText.Get() != "" }, func() {
 			ui.Text(errorText.Get()).Style(style.TextColor(theme.Danger), style.FontSize(theme.Type.Small))
@@ -239,7 +239,7 @@ func YoutubeLinkModal(store *appstate.Store) ui.Element {
 		ui.Show(loading, func() {
 			uikit.Row(8, func() {
 				uikit.Spinner(theme)
-				ui.Text("Resolving link…").Style(style.TextColor(theme.TextMuted), style.FontSize(theme.Type.Small))
+				ui.Text(tr(store, "a11y.resolvingLink")).Style(style.TextColor(theme.TextMuted), style.FontSize(theme.Type.Small))
 			}).Style(style.Align(style.Center))
 		})
 	}, func(row ui.Element) {

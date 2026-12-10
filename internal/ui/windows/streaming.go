@@ -144,7 +144,7 @@ func fetchStreamingPage(ctx context.Context, service *catalog.Service, sourceID,
 func StreamingBrowser(store *appstate.Store, signIn *SignInManager) ui.Element {
 	theme := streamingTheme(store)
 	root := ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Gap(10), style.Padding(16), style.Background(theme.Surface))
-	root.Label("Streaming browser")
+	root.Label(tr(store, "a11y.streamingBrowser"))
 	requestedTab := ui.NewSignal("")
 	selectedPlaylist := ui.NewSignal("")
 	loading := ui.NewSignal(false)
@@ -305,7 +305,7 @@ func StreamingBrowser(store *appstate.Store, signIn *SignInManager) ui.Element {
 					variant := choose(name == tab, uikit.ButtonSecondary, uikit.ButtonGhost)
 					smallButton(theme, streamingTabLabel(name), variant, func() { requestedTab.Set(name); selectedPlaylist.Set("") })
 				}
-			}).Label("Source library sections")
+			}).Label(tr(store, "a11y.sourceSections"))
 			isDetail := tab == "playlists" && playlistID != ""
 			ui.Show(isDetail, func() {
 				smallButton(theme, "Back", uikit.ButtonGhost, func() { selectedPlaylist.Set("") }).Style(style.AlignSelf(style.Start))
@@ -436,17 +436,19 @@ func streamingTrackList(store *appstate.Store, selected *ui.Set[string], selectM
 				ui.Text(track.Title).Style(style.FontSize(14), style.FontWeight(style.Semibold), style.Ellipsis("…"), style.When(playing, style.TextColor(theme.Accent)), style.When(func() bool { return !playing() }, style.TextColor(theme.Text)))
 				ui.Text(track.Artist).Style(style.FontSize(12), style.TextColor(theme.TextDim), style.Ellipsis("…"))
 			}).Style(style.Grow(1), style.MinWidth(0))
-			ui.Show(func() bool { return track.LibrarySongID != nil }, func() { uikit.Icon(uikit.IconCheck, 16).Style(style.TextColor(theme.Success)).Label("In library") })
+			ui.Show(func() bool { return track.LibrarySongID != nil }, func() {
+				uikit.Icon(uikit.IconCheck, 16).Style(style.TextColor(theme.Success)).Label(tr(store, "catalog.streaming.statusImported"))
+			})
 			ui.Show(func() bool { return track.LibrarySongID == nil && track.Refusal == nil }, func() {
 				uikit.IconBtn(theme, uikit.IconDownload, "Import "+track.Title, func() { importTracks(track.SourceID, []string{track.RemoteTrackID}) })
 			})
 		})
 	}).RowHeight(40).EstimatedRowHeight(40).Overscan(10)
-	list.Style(style.Width(style.Fill), style.Grow(1), style.MinHeight(40)).Label("Songs")
+	list.Style(style.Width(style.Fill), style.Grow(1), style.MinHeight(40)).Label(tr(store, "globalSearch.library"))
 }
 func streamingPlaylistList(store *appstate.Store, selectedPlaylist *ui.Signal[string]) {
 	theme := streamingTheme(store)
-	list := ui.Column().Style(style.Width(style.Fill), style.Grow(1), style.MinHeight(80), style.Gap(2)).Label("Playlists")
+	list := ui.Column().Style(style.Width(style.Fill), style.Grow(1), style.MinHeight(80), style.Gap(2)).Label(tr(store, "catalog.streaming.playlists"))
 	list.Children(func() {
 		ui.For(store.StreamingPlaylists, func(p model.StreamingPlaylist) string { return p.SourceID + ":" + p.RemoteID }, func(playlist model.StreamingPlaylist) {
 			item := ui.ButtonBase().Label(playlist.Name).Style(style.Width(style.Fill), style.MinHeight(40), style.Padding(5, 8), style.Gap(8), style.Radius(7), style.BorderWidth(0), style.Background(style.Transparent), style.Align(style.Center), style.Justify(style.Start), style.Cursor(style.CursorPointer), style.Hover(style.Background(theme.Hover)), style.Pressed(style.Background(theme.Hover))).OnClick(func() { selectedPlaylist.Set(playlist.RemoteID) })
@@ -653,7 +655,7 @@ func GlobalSearchView(store *appstate.Store) ui.Element {
 		}
 	})
 	root := ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Gap(12), style.Padding(16), style.Background(theme.Background))
-	root.Label("Global search")
+	root.Label(tr(store, "globalSearch.regionLabel"))
 	root.Children(func() {
 		ui.Dynamic(func() {
 			query := strings.TrimSpace(store.SearchQuery.Get())
@@ -665,7 +667,7 @@ func GlobalSearchView(store *appstate.Store) ui.Element {
 				uikit.SectionHeader(theme, "Local library")
 				local := localSongMatches(store.Songs.Get(), query, 8)
 				if len(local) == 0 {
-					ui.Text("No local matches").Style(style.TextColor(theme.TextMuted), style.FontSize(theme.Type.Small))
+					ui.Text(tr(store, "globalSearch.libraryEmpty")).Style(style.TextColor(theme.TextMuted), style.FontSize(theme.Type.Small))
 				}
 				for _, song := range local {
 					searchResultRow(theme, stringOrNil(song.Title, "Untitled"), stringOrNil(song.Artist, ""), "Play "+stringOrNil(song.Title, "song"), func() { playSong(store, song.Hash) })
@@ -679,19 +681,19 @@ func GlobalSearchView(store *appstate.Store) ui.Element {
 				uikit.Col(6, func() {
 					uikit.SectionHeader(theme, source.Name)
 					if !sourceAllows(&source, "search", &session) {
-						ui.Text("Sign in to search this source.").Style(style.TextColor(theme.TextMuted), style.FontSize(theme.Type.Small))
+						ui.Text(func() string { return tr(store, "globalSearch.signInToSearch", map[string]any{"name": source.Name}) }).Style(style.TextColor(theme.TextMuted), style.FontSize(theme.Type.Small))
 						return
 					}
 					state := states.Get()[source.SourceID]
 					if state.loading && len(state.tracks) == 0 {
 						uikit.Row(8, func() {
 							uikit.Spinner(theme)
-							ui.Text("Searching…").Style(style.TextColor(theme.TextMuted), style.FontSize(theme.Type.Small))
+							ui.Text(tr(store, "globalSearch.searching")).Style(style.TextColor(theme.TextMuted), style.FontSize(theme.Type.Small))
 						})
 					} else if state.err != "" {
 						ui.Text(state.err).Style(style.TextColor(theme.Destructive), style.FontSize(theme.Type.Small), style.Wrap(true))
 					} else if len(state.tracks) == 0 {
-						ui.Text("No matches").Style(style.TextColor(theme.TextMuted), style.FontSize(theme.Type.Small))
+						ui.Text(tr(store, "globalSearch.libraryEmpty")).Style(style.TextColor(theme.TextMuted), style.FontSize(theme.Type.Small))
 					}
 					for _, track := range state.tracks {
 						track := track
