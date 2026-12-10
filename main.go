@@ -103,7 +103,7 @@ func main() {
 			return
 		}
 		openkara.TraceStartup("single instance lock acquired")
-		rt, err := openkara.NewRuntime(context.Background(), openkara.RuntimeOptions{AppDataDir: os.Getenv("OPENKARA_DATA_DIR")})
+		rt, err := openkara.NewRuntime(context.Background(), openkara.RuntimeOptions{AppDataDir: os.Getenv("OPENKARA_DATA_DIR"), LibraryRoot: os.Getenv("OPENKARA_LIBRARY_ROOT")})
 		if err == nil {
 			openkara.TraceStartup("runtime created")
 		}

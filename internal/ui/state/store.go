@@ -864,6 +864,13 @@ func (s *Store) setPlaybackState(snapshot model.PlaybackSnapshot) {
 	if snapshot.TempoRate > 0 {
 		s.TempoRatio.Set(snapshot.TempoRate)
 	}
+	if snapshot.SongID != nil {
+		if current := s.CurrentSong.Peek(); current == nil || current.Hash != *snapshot.SongID {
+			s.setCurrentSong(*snapshot.SongID)
+		}
+	} else if s.CurrentSong.Peek() != nil {
+		s.CurrentSong.Set(nil)
+	}
 }
 
 func (s *Store) setCurrentSong(songID string) {
