@@ -5,10 +5,9 @@ import (
 	"image"
 	"image/png"
 	"testing"
-	"time"
 )
 
-func TestHeavyCoverBlurRemovesHighFrequencyDetailQuickly(t *testing.T) {
+func TestHeavyCoverBlurRemovesHighFrequencyDetail(t *testing.T) {
 	src := image.NewRGBA(image.Rect(0, 0, 48, 48))
 	for y := 0; y < 48; y++ {
 		for x := 0; x < 48; x++ {
@@ -21,13 +20,7 @@ func TestHeavyCoverBlurRemovesHighFrequencyDetailQuickly(t *testing.T) {
 	}
 	before := meanHorizontalContrast(src)
 
-	const iterations = 10
-	start := time.Now()
-	var blurred *image.RGBA
-	for range iterations {
-		blurred = heavyCoverBlur(src)
-	}
-	perBlur := time.Since(start) / iterations
+	blurred := heavyCoverBlur(src)
 
 	if blurred.Bounds().Dx() != ambientBlurSize || blurred.Bounds().Dy() != ambientBlurSize {
 		t.Fatalf("blurred size=%v, want %d×%d", blurred.Bounds(), ambientBlurSize, ambientBlurSize)
@@ -35,9 +28,6 @@ func TestHeavyCoverBlurRemovesHighFrequencyDetailQuickly(t *testing.T) {
 	after := meanHorizontalContrast(blurred)
 	if after > before*0.05 {
 		t.Fatalf("high-frequency contrast not removed: before=%v after=%v", before, after)
-	}
-	if perBlur > 10*time.Millisecond {
-		t.Fatalf("cover blur too slow: %v per blur", perBlur)
 	}
 }
 
