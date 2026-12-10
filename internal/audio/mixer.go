@@ -34,7 +34,6 @@ type StemTrack struct {
 	Channels   int
 	Frames     int64
 	Volume     float32
-	Muted      bool
 }
 
 func normalizeStemTrack(track StemTrack) StemTrack {
@@ -70,7 +69,6 @@ func validateStemTracks(tracks []StemTrack) error {
 
 type Metering struct {
 	Peaks model.PeakLevels
-	RMS   [2]float32
 }
 
 type mixerStem struct {
@@ -94,7 +92,6 @@ type Mixer struct {
 	tempoRate       float32
 	masterTarget    float32
 	masterCurrent   float32
-	muted           bool
 	eq              *ParametricEQ
 	eqEnabled       bool
 	seekFadeTotal   int
@@ -102,7 +99,6 @@ type Mixer struct {
 	peakRing        [][2]float32
 	peakWriteIndex  int
 	meterFrames     int
-	meterSums       [2]float64
 	meterPeaks      [2]float32
 	meterCallback   func(Metering)
 	pcmTap          func(sampleRate uint32, channels uint16, samples []float32)
@@ -123,14 +119,6 @@ func NewMixer(tracks []StemTrack) (*Mixer, error) {
 	return m, nil
 }
 
-func MustMixer(tracks []StemTrack) *Mixer {
-	mixer, err := NewMixer(tracks)
-	if err != nil {
-		panic(err)
-	}
-	return mixer
-}
-
 func (m *Mixer) SampleRate() int { return m.sampleRate }
 func (m *Mixer) Channels() int   { return 2 }
 
@@ -142,8 +130,6 @@ func (m *Mixer) Len() int64 {
 	}
 	return int64(math.Ceil(float64(m.frames) / float64(ClampTempo(m.tempoRate))))
 }
-
-func (m *Mixer) Frames() int64 { m.mu.Lock(); defer m.mu.Unlock(); return m.frames }
 
 func (m *Mixer) SetStemTracks(tracks []StemTrack) {
 	m.mu.Lock()
@@ -193,9 +179,6 @@ func clampUnitVolume(volume float32) float32 {
 }
 
 func stemEffectiveGain(track StemTrack) float32 {
-	if track.Muted {
-		return 0
-	}
 	return clampUnitVolume(track.Volume)
 }
 
@@ -220,32 +203,6 @@ func (m *Mixer) SetStemLevels(levels model.StemLevels) {
 	m.masterTarget = clampUnitVolume(levels.Master)
 	m.mu.Unlock()
 }
-
-func (m *Mixer) StemLevels() model.StemLevels {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	levels := model.DefaultStemLevels()
-	levels.Master = m.masterTarget
-	for _, stem := range m.stems {
-		switch stem.track.Role {
-		case StemRoleVocals:
-			levels.Vocals = stem.track.Volume
-		case StemRoleAccompaniment:
-			levels.Accompaniment = stem.track.Volume
-		case StemRoleDrums:
-			levels.Drums = stem.track.Volume
-		case StemRoleBass:
-			levels.Bass = stem.track.Volume
-		case StemRoleOther:
-			levels.Other = stem.track.Volume
-		}
-	}
-	return levels
-}
-
-func (m *Mixer) SetMuted(muted bool) { m.mu.Lock(); m.muted = muted; m.mu.Unlock() }
-
-func (m *Mixer) Muted() bool { m.mu.Lock(); defer m.mu.Unlock(); return m.muted }
 
 func (m *Mixer) markStreamsDirtyLocked() {
 	for i := range m.stems {
@@ -316,12 +273,6 @@ func (m *Mixer) SetPosition(frame int64) error {
 	m.seekFadeRemain = m.seekFadeTotal
 	m.markStreamsDirtyLocked()
 	return nil
-}
-
-func (m *Mixer) SourcePositionFrame() int64 {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	return m.sourcePositionFrameLocked()
 }
 
 func (m *Mixer) sourcePositionFrameLocked() int64 {
@@ -582,12 +533,8 @@ func (m *Mixer) processOutputLocked(rendered []float32, produced int) {
 		masterStep = 1 / (float32(m.sampleRate) * 0.050)
 	}
 	target := m.masterTarget
-	if m.muted {
-		target = 0
-	}
 	master, fadeRemaining := m.masterCurrent, m.seekFadeRemain
 	peakL, peakR := m.meterPeaks[0], m.meterPeaks[1]
-	sumL, sumR := m.meterSums[0], m.meterSums[1]
 	for frame := 0; frame < produced; frame++ {
 		if master < target {
 			master = min(target, master+masterStep)
@@ -611,11 +558,9 @@ func (m *Mixer) processOutputLocked(rendered []float32, produced int) {
 			absR = -absR
 		}
 		peakL, peakR = max(peakL, absL), max(peakR, absR)
-		sumL += float64(left) * float64(left)
-		sumR += float64(right) * float64(right)
 	}
 	m.masterCurrent, m.seekFadeRemain = master, fadeRemaining
-	m.meterPeaks, m.meterSums = [2]float32{peakL, peakR}, [2]float64{sumL, sumR}
+	m.meterPeaks = [2]float32{peakL, peakR}
 	m.meterFrames += produced
 }
 
@@ -647,11 +592,9 @@ func (m *Mixer) Read(buf []float32) (int, error) {
 			ring := make([][2]float32, len(m.peakRing))
 			copy(ring, m.peakRing)
 			metering.Peaks = model.PeakLevels{WriteIndex: m.peakWriteIndex, Peaks: ring}
-			metering.RMS[0] = float32(math.Sqrt(m.meterSums[0] / float64(m.meterFrames)))
-			metering.RMS[1] = float32(math.Sqrt(m.meterSums[1] / float64(m.meterFrames)))
 			emitMeter = true
 		}
-		m.meterFrames, m.meterSums, m.meterPeaks = 0, [2]float64{}, [2]float32{}
+		m.meterFrames, m.meterPeaks = 0, [2]float32{}
 	}
 	meterCallback, tap, rate := m.meterCallback, m.pcmTap, m.sampleRate
 	finished := m.processor.Finished()

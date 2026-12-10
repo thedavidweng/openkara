@@ -131,15 +131,6 @@ func (p *PitchTempoProcessor) readInterleaved(semitones int8, tempoRate float32,
 	return produced
 }
 
-// Next returns one device-rate stereo frame; Finished distinguishes EOF from starvation.
-func (p *PitchTempoProcessor) Next(semitones int8, tempoRate float32, sourcePerDeviceFrame float64, source StereoSource) ([2]float32, bool) {
-	var out [2]float32
-	if p.readInterleaved(semitones, tempoRate, sourcePerDeviceFrame, source, out[:]) != 1 {
-		return [2]float32{}, false
-	}
-	return out, true
-}
-
 func (p *PitchTempoProcessor) sample(index int) [2]float32 {
 	if index < 0 || uint64(index) >= p.consumed {
 		return [2]float32{}
@@ -265,32 +256,4 @@ func (p *PitchTempoProcessor) bestOverlap(low, high, nominal int) int {
 		}
 	}
 	return best
-}
-
-// ProcessStereoPitchTempo is an offline convenience wrapper around the streaming processor.
-func ProcessStereoPitchTempo(samples []float32, semitones int8, tempo float32) []float32 {
-	if len(samples)%2 != 0 {
-		samples = samples[:len(samples)-1]
-	}
-	frames, position := len(samples)/2, 0
-	source := func() (SourceInputKind, [2]float32) {
-		if position >= frames {
-			return SourceInputEnd, [2]float32{}
-		}
-		frame := [2]float32{samples[position*2], samples[position*2+1]}
-		position++
-		return SourceInputFrame, frame
-	}
-	processor := NewPitchTempoProcessor()
-	maxOutput := frames*4 + 4*wsolaHop + 16
-	out := make([]float32, 0, maxOutput*2)
-	chunk := make([]float32, 2048)
-	for len(out)/2 < maxOutput {
-		n := processor.readInterleaved(semitones, tempo, 1, source, chunk)
-		if n == 0 {
-			break
-		}
-		out = append(out, chunk[:n*2]...)
-	}
-	return out
 }

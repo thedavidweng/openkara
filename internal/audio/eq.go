@@ -6,7 +6,6 @@ import (
 )
 
 var OpenKaraEQBandFrequenciesHz = [5]float32{60, 230, 910, 3600, 14000}
-var TenBandEQFrequenciesHz = [10]float32{31, 62, 125, 250, 500, 1000, 2000, 4000, 8000, 16000}
 
 const (
 	EQQ              = 0.707
@@ -40,14 +39,6 @@ func SoftLimit(sample float32) float32 {
 	return math.Float32frombits(math.Float32bits(compressed) | (bits & 0x80000000))
 }
 
-type BiquadKind int
-
-const (
-	BiquadPeaking BiquadKind = iota
-	BiquadLowShelf
-	BiquadHighShelf
-)
-
 type BiquadCoefficients struct {
 	B0, B1, B2 float32
 	A1, A2     float32
@@ -70,21 +61,6 @@ func PeakingCoefficients(sampleRate, frequency, q, gainDB float32) BiquadCoeffic
 	return normalizeBiquad(1+alpha*a, -2*cosw, 1-alpha*a, 1+alpha/a, -2*cosw, 1-alpha/a)
 }
 
-func ShelfCoefficients(sampleRate, frequency, q, gainDB float32, high bool) BiquadCoefficients {
-	if sampleRate <= 0 || frequency <= 0 || frequency >= sampleRate/2 || q <= 0 {
-		return BiquadCoefficients{B0: 1}
-	}
-	a := math.Pow(10, float64(gainDB)/40)
-	w0 := 2 * math.Pi * float64(frequency) / float64(sampleRate)
-	cosw, sinw := math.Cos(w0), math.Sin(w0)
-	alpha, sqrtA := sinw/(2*float64(q)), math.Sqrt(a)
-	ap, am := a+1, a-1
-	if high {
-		return normalizeBiquad(a*(ap+am*cosw+2*sqrtA*alpha), -2*a*(am+ap*cosw), a*(ap+am*cosw-2*sqrtA*alpha), ap-am*cosw+2*sqrtA*alpha, 2*(am-ap*cosw), ap-am*cosw-2*sqrtA*alpha)
-	}
-	return normalizeBiquad(a*(ap-am*cosw+2*sqrtA*alpha), 2*a*(am-ap*cosw), a*(ap-am*cosw-2*sqrtA*alpha), ap+am*cosw+2*sqrtA*alpha, -2*(am+ap*cosw), ap+am*cosw-2*sqrtA*alpha)
-}
-
 type Biquad struct {
 	Coefficients BiquadCoefficients
 	z1, z2       float32
@@ -99,17 +75,10 @@ func (b *Biquad) Process(sample float32) float32 {
 
 func (b *Biquad) Reset() { b.z1, b.z2 = 0, 0 }
 
-type EQBandSpec struct {
-	FrequencyHz float32
-	Q           float32
-	GainDB      float32
-	Kind        BiquadKind
-}
-
 type ParametricEQ struct {
 	sampleRate float32
 	channels   int
-	specs      []EQBandSpec
+	gains      [5]float32
 	filters    [][]Biquad
 	active     []int
 	enabled    bool
@@ -117,46 +86,24 @@ type ParametricEQ struct {
 	targetWet  float32
 }
 
-func NewParametricEQ(sampleRate float32, channels int, specs []EQBandSpec) *ParametricEQ {
-	channels = max(channels, 1)
-	eq := &ParametricEQ{sampleRate: sampleRate, channels: channels, specs: append([]EQBandSpec(nil), specs...)}
+func NewOpenKaraEQ(sampleRate float32, channels int) *ParametricEQ {
+	eq := &ParametricEQ{sampleRate: sampleRate, channels: max(channels, 1)}
 	eq.rebuildFilters()
 	return eq
-}
-
-func NewOpenKaraEQ(sampleRate float32, channels int) *ParametricEQ {
-	specs := make([]EQBandSpec, len(OpenKaraEQBandFrequenciesHz))
-	for i, frequency := range OpenKaraEQBandFrequenciesHz {
-		specs[i] = EQBandSpec{FrequencyHz: frequency, Q: EQQ, Kind: BiquadPeaking}
-	}
-	return NewParametricEQ(sampleRate, channels, specs)
-}
-
-func (e *ParametricEQ) Bands() int { return len(e.specs) }
-
-func coefficientsFor(spec EQBandSpec, sampleRate float32) BiquadCoefficients {
-	switch spec.Kind {
-	case BiquadLowShelf:
-		return ShelfCoefficients(sampleRate, spec.FrequencyHz, spec.Q, spec.GainDB, false)
-	case BiquadHighShelf:
-		return ShelfCoefficients(sampleRate, spec.FrequencyHz, spec.Q, spec.GainDB, true)
-	default:
-		return PeakingCoefficients(sampleRate, spec.FrequencyHz, spec.Q, spec.GainDB)
-	}
 }
 
 func (e *ParametricEQ) rebuildFilters() {
 	e.filters = make([][]Biquad, e.channels)
 	e.active = e.active[:0]
-	for band, spec := range e.specs {
-		if spec.GainDB != 0 {
+	for band, gain := range e.gains {
+		if gain != 0 {
 			e.active = append(e.active, band)
 		}
 	}
 	for ch := range e.filters {
-		e.filters[ch] = make([]Biquad, len(e.specs))
-		for band, spec := range e.specs {
-			e.filters[ch][band].Coefficients = coefficientsFor(spec, e.sampleRate)
+		e.filters[ch] = make([]Biquad, len(e.gains))
+		for band, gain := range e.gains {
+			e.filters[ch][band].Coefficients = PeakingCoefficients(e.sampleRate, OpenKaraEQBandFrequenciesHz[band], EQQ, gain)
 		}
 	}
 }
@@ -174,15 +121,13 @@ func ValidateGains(gains []float32) error {
 }
 
 func (e *ParametricEQ) SetGains(gains []float32) error {
-	if len(gains) != len(e.specs) {
+	if len(gains) != len(e.gains) {
 		return errors.New("eq gain count does not match bands")
 	}
 	if err := ValidateGains(gains); err != nil {
 		return err
 	}
-	for i, gain := range gains {
-		e.specs[i].GainDB = gain
-	}
+	e.gains = [5]float32(gains)
 	e.rebuildFilters()
 	return nil
 }
@@ -195,8 +140,6 @@ func (e *ParametricEQ) SetEnabled(enabled bool) {
 		e.targetWet = 0
 	}
 }
-
-func (e *ParametricEQ) Enabled() bool { return e.enabled }
 
 func biquadStep(c BiquadCoefficients, z1, z2, sample float32) (float32, float32, float32) {
 	out := c.B0*sample + z1

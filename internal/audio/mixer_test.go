@@ -61,7 +61,7 @@ func TestMixerZeroVolumeMuteLimiterAndMeter(t *testing.T) {
 	}
 	select {
 	case m := <-metered:
-		if m.RMS[0] <= 0 || len(m.Peaks.Peaks) != 128 {
+		if len(m.Peaks.Peaks) != 128 {
 			t.Fatalf("bad metering %+v", m)
 		}
 	default:
@@ -76,8 +76,6 @@ func TestMixerZeroVolumeMuteLimiterAndMeter(t *testing.T) {
 		t.Fatal("PCM tap did not fire")
 	}
 
-	mixer.SetMuted(true)
-	_, _ = mixer.Read(buf)
 	mixer.SetStemLevels(model.StemLevels{Vocals: 1, Accompaniment: 4, Master: 1})
 	buf = make([]float32, 4096)
 	_, _ = mixer.Read(buf)
@@ -104,8 +102,8 @@ func TestMixerSeekPositionAndEOF(t *testing.T) {
 	if n != 100 {
 		t.Fatalf("samples=%d, want 100", n)
 	}
-	if mixer.SourcePositionFrame() != 100 {
-		t.Fatalf("position=%d", mixer.SourcePositionFrame())
+	if mixer.SourcePositionMS() != 2 {
+		t.Fatalf("position=%dms", mixer.SourcePositionMS())
 	}
 }
 
@@ -174,19 +172,5 @@ func TestMixerSourceClockTracksTempoAndReachesEnd(t *testing.T) {
 	finalPosition := mixer.SourcePositionMS()
 	if finalPosition < 1900 || finalPosition > 2000 {
 		t.Fatalf("final source position=%dms", finalPosition)
-	}
-}
-
-func TestMixerVolumeControlsClampToUnity(t *testing.T) {
-	mixer := MustMixer([]StemTrack{{Role: StemRoleVocals, PCM: constantPCM(32, 1, 1), Volume: 1}})
-	mixer.SetStemLevels(model.StemLevels{Master: 4, Vocals: 2, Accompaniment: 2, Drums: 2, Bass: 2, Other: 2})
-	levels := mixer.StemLevels()
-	if levels.Master != 1 || levels.Vocals != 1 {
-		t.Fatalf("volumes not clamped: %+v", levels)
-	}
-	mixer.SetStemLevels(model.StemLevels{Master: -1, Vocals: -1})
-	levels = mixer.StemLevels()
-	if levels.Master != 0 || levels.Vocals != 0 {
-		t.Fatalf("negative volumes not clamped: %+v", levels)
 	}
 }
