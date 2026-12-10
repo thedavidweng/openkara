@@ -31,17 +31,14 @@ var openKaraAppIcon = sync.OnceValue(func() *ui.Bitmap {
 	return bitmap
 })
 
-func chromeIconButton(theme uikit.Theme, icon uikit.IconName, svg *ui.SVG, label, tooltip string, active func() bool, desktop bool, onClick func()) ui.Element {
+func chromeIconButton[V ui.StringValue](theme uikit.Theme, icon uikit.IconName, svg *ui.SVG, label, tooltip V, active func() bool, desktop bool, onClick func()) ui.Element {
 	size, radius, iconSize := float32(29), float32(9.75), float32(16)
 	activeBG := theme.Hover.Alpha(0.86)
 	if desktop {
 		size, radius, iconSize = 24.75, 4.875, 15
 		activeBG = theme.Hover
 	}
-	button := ui.Button("").Label(label).OnClick(onClick)
-	if tooltip != "" {
-		button.Tooltip(tooltip)
-	}
+	button := ui.Button("").Label(label).Tooltip(tooltip).OnClick(onClick)
 	return button.Style(s.Width(size), s.MinWidth(size), s.Height(size), s.MinHeight(size), s.Padding(0), s.Gap(0),
 		s.Radius(radius), s.BorderWidth(0), s.Background(s.Transparent), s.Cursor(s.CursorPointer), s.NoShrink(true),
 		s.Dynamic(func() s.Attr {
@@ -67,12 +64,17 @@ func importButton(store *appstate.Store, theme uikit.Theme, desktop bool, onClic
 	} else {
 		iconSize = 13
 	}
-	return ui.Button("").Label(tr(store, "toolbar.import")).Tooltip(tr(store, "toolbar.import")+" ("+primaryShortcutDisplay("O")+")").OnClick(onClick).Style(
+	label := store.TD("toolbar.import")
+	tooltip := func() string {
+		store.Locale.Get()
+		return tr(store, "toolbar.import") + " (" + primaryShortcutDisplay("O") + ")"
+	}
+	return ui.Button("").Label(label).Tooltip(tooltip).OnClick(onClick).Style(
 		s.Align(s.Center), s.Gap(4.875), s.Padding(3.25, 8.125), s.Radius(4.875), s.BorderWidth(1), s.BorderColor(theme.BorderLight),
 		s.Background(theme.Hover), s.TextColor(theme.Text), s.FontSize(12), s.FontWeight(s.Medium), s.Cursor(s.CursorPointer), s.NoShrink(true),
 		s.Hover(s.Background(theme.Active), s.BorderColor(theme.BorderLight.Mix(theme.Accent, 0.24)), s.TextColor(hoverText)), s.Pressed(s.Background(theme.Active))).Children(func() {
 		uikit.SvgIcon(uploadCloudSVG, iconSize)
-		txt(tr(store, "toolbar.import"), 12, theme.Text, s.FontWeight(s.Medium), s.NoShrink(true))
+		txt(label, 12, theme.Text, s.FontWeight(s.Medium), s.NoShrink(true))
 	})
 }
 
@@ -125,9 +127,19 @@ func macLeadingControlsSpace(bar ui.Reader[ui.TitleBar]) float32 {
 }
 
 func toggleSidebarButton(theme uikit.Theme, store *appstate.Store, desktop bool) ui.Element {
-	return chromeIconButton(theme, "", panelLeftSVG, tr(store, "toolbar.toggleSidebar"), tr(store, "toolbar.toggleSidebar")+" ("+primaryShortcutDisplay("B")+")", store.SidebarOpen.Get, desktop, func() {
+	label := store.TD("toolbar.toggleSidebar")
+	tooltip := func() string {
+		store.Locale.Get()
+		return tr(store, "toolbar.toggleSidebar") + " (" + primaryShortcutDisplay("B") + ")"
+	}
+	return chromeIconButton(theme, "", panelLeftSVG, label, tooltip, store.SidebarOpen.Get, desktop, func() {
 		store.SidebarOpen.Set(!store.SidebarOpen.Peek())
 	})
+}
+
+func chromeActionsVisible(store *appstate.Store) bool {
+	view := store.ActiveView.Get()
+	return view != appstate.ViewOnboarding && view != appstate.ViewMissingLibrary
 }
 
 func dragRegion(attrs ...s.Attr) ui.Element {
@@ -138,18 +150,22 @@ func renderMacChrome(store *appstate.Store, slots ChromeSlots, theme uikit.Theme
 	titleBar := ui.Current().TitleBar()
 	root.Children(func() {
 		ui.Row().Style(s.Align(s.Center), s.Gap(9.75), s.NoShrink(true), s.Dynamic(func() s.Attr { return s.Padding(0, 0, 0, macLeadingControlsSpace(titleBar)) })).Children(func() {
-			toggleSidebarButton(theme, store, false)
-			chromeDivider(theme)
-			importButton(store, theme, false, importAction(store, slots))
+			ui.Show(func() bool { return chromeActionsVisible(store) }, func() {
+				toggleSidebarButton(theme, store, false)
+				chromeDivider(theme)
+				importButton(store, theme, false, importAction(store, slots))
+			})
 		})
 		dragRegion(s.Grow(1), s.MinWidth(0.01), s.Height(s.Percent(100)), s.Padding(0, 13))
 		ui.Row().Style(s.Align(s.Center), s.Gap(3.25), s.NoShrink(true)).Children(func() {
-			if slots.AirPlayButton != nil {
-				slots.AirPlayButton()
-			}
-			if slots.MonitorButton != nil {
-				slots.MonitorButton()
-			}
+			ui.Show(func() bool { return chromeActionsVisible(store) }, func() {
+				if slots.AirPlayButton != nil {
+					slots.AirPlayButton()
+				}
+				if slots.MonitorButton != nil {
+					slots.MonitorButton()
+				}
+			})
 		})
 	})
 }
@@ -166,22 +182,26 @@ func renderDesktopChrome(store *appstate.Store, slots ChromeSlots, theme uikit.T
 				}
 				txt("OpenKara", 12, theme.Text, s.FontWeight(s.Semibold), s.LetterSpacing(0.24), s.NoShrink(true))
 			})
-			ui.Row().Style(s.Align(s.Center), s.Gap(3.25), s.NoShrink(true)).Children(func() {
-				toggleSidebarButton(theme, store, true)
-				importButton(store, theme, true, importAction(store, slots))
+			ui.Show(func() bool { return chromeActionsVisible(store) }, func() {
+				ui.Row().Style(s.Align(s.Center), s.Gap(3.25), s.NoShrink(true)).Children(func() {
+					toggleSidebarButton(theme, store, true)
+					importButton(store, theme, true, importAction(store, slots))
+				})
+				chromeDivider(theme)
 			})
-			chromeDivider(theme)
 		})
 		dragRegion(s.Grow(1), s.MinWidth(0.01), s.Height(s.Percent(100)))
 		ui.Row().Style(s.Align(s.Center), s.Gap(3.25), s.NoShrink(true)).Children(func() {
-			if slots.AirPlayButton != nil && runtime.GOOS == "darwin" {
-				slots.AirPlayButton()
-			}
-			chromeDivider(theme)
-			if slots.MonitorButton != nil {
-				slots.MonitorButton()
-			}
-			chromeDivider(theme)
+			ui.Show(func() bool { return chromeActionsVisible(store) }, func() {
+				if slots.AirPlayButton != nil && runtime.GOOS == "darwin" {
+					slots.AirPlayButton()
+				}
+				chromeDivider(theme)
+				if slots.MonitorButton != nil {
+					slots.MonitorButton()
+				}
+				chromeDivider(theme)
+			})
 			ui.Row().Style(s.Align(s.Center), s.Gap(1.625), s.NoShrink(true)).Children(func() {
 				windowControl(theme, minusSVG, 14, "Minimize", false, func() {
 					if slots.Window != nil {
@@ -220,7 +240,7 @@ func WindowChrome(store *appstate.Store, slots ChromeSlots) ui.Element {
 	if !macChrome {
 		height, background, paddingX = 35.75, background.Alpha(0.96), 9.75
 	}
-	root := ui.Row().Label(tr(store, "a11y.windowChrome")).DragWindow().Style(
+	root := ui.Row().Label(store.TD("a11y.windowChrome")).DragWindow().Style(
 		s.Width(s.Percent(100)), s.Height(height), s.MinHeight(height), s.NoShrink(true), s.Align(s.Center), s.Background(background), s.Padding(0, paddingX), s.BorderWidth(0, 0, 1, 0), s.BorderColor(theme.Border))
 	root.OnWindowDoubleClick(func() {
 		if slots.Window != nil {
