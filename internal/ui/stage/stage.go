@@ -176,9 +176,9 @@ func lyricsStage(store *appstate.Store, theme uikit.Theme) {
 				return
 			}
 			fillViewport(ui.Image(bitmap).Fit(ui.Cover).Element).Style(style.Scale(1.25), style.Origin(0.5, 0.5))
-			scrim := style.RGBA(248, 248, 250, 0.72)
+			scrim := style.RGBA(248, 248, 250, 0.82)
 			if theme.Name == "openkara-dark" {
-				scrim = style.RGBA(18, 18, 20, 0.62)
+				scrim = style.RGBA(12, 12, 14, 0.78)
 			}
 			fillViewport(ui.Box()).Style(style.Background(scrim))
 		})

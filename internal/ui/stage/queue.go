@@ -29,6 +29,7 @@ func queueCoordinator(store *appstate.Store) (*audio.QueueCoordinator, bool) {
 func QueuePanel(store *appstate.Store) ui.Element {
 	theme := themeFor(store)
 	filterSinger := ui.NewSignal("")
+	liftedID := ui.NewSignal("")
 	root := ui.Column().Style(
 		style.Width(0), style.When(store.QueueOpen, style.Width(280), style.BorderWidth(0, 0, 0, 1)), style.Height(style.Fill),
 		style.NoShrink(true), style.Background(theme.Toolbar.Alpha(0.94)), style.BorderColor(theme.Border), style.Overflow(style.ClipX),
@@ -63,7 +64,7 @@ func QueuePanel(store *appstate.Store) ui.Element {
 					list.Children(func() {
 						ui.For(items, func(item model.QueueItem) string { return item.ID }, func(item model.QueueItem) {
 							visible := items()
-							queueRow(store, theme, item, queueIndexByID(visible, item.ID), len(visible))
+							queueRow(store, theme, item, queueIndexByID(visible, item.ID), len(visible), liftedID)
 						})
 					})
 				})
@@ -95,7 +96,19 @@ func RotationControls(store *appstate.Store, filterSinger *ui.Signal[string]) ui
 		header := ui.Row().Style(style.Align(style.Center), style.Justify(style.SpaceBetween))
 		header.Children(func() {
 			ui.Text(tr(store, "rotation.singer")).Style(style.FontSize(11), style.FontWeight(style.Semibold), style.TextColor(theme.TextDim))
-			uikit.Button(theme, tr(store, "queue.shuffle"), uikit.ButtonOptions{Variant: uikit.ButtonGhost, Size: uikit.ButtonSmall, Icon: uikit.IconRefresh, AriaLabel: tr(store, "queue.shuffle"), Disabled: func() bool { return len(store.Queue.Get()) <= 1 }, OnClick: func() { shuffleQueue(store) }})
+			ui.Row().Style(style.Align(style.Center), style.Gap(4)).Children(func() {
+				uikit.Button(theme, tr(store, "rotation.nextSinger"), uikit.ButtonOptions{Variant: uikit.ButtonGhost, Size: uikit.ButtonSmall, AriaLabel: tr(store, "rotation.nextSinger"), Disabled: func() bool { return len(store.Rotation.Get().SingerNames) == 0 }, OnClick: func() {
+					if backend, ok := queueCoordinator(store); ok {
+						backend.AdvanceRotation()
+					}
+					state := store.Rotation.Peek()
+					if len(state.SingerNames) > 0 {
+						state.CurrentIndex = (state.CurrentIndex + 1) % len(state.SingerNames)
+						store.Rotation.Set(state)
+					}
+				}})
+				uikit.Button(theme, tr(store, "queue.shuffle"), uikit.ButtonOptions{Variant: uikit.ButtonGhost, Size: uikit.ButtonSmall, Icon: uikit.IconRefresh, AriaLabel: tr(store, "queue.shuffle"), Disabled: func() bool { return len(store.Queue.Get()) <= 1 }, OnClick: func() { shuffleQueue(store) }})
+			})
 		})
 		flow := ui.Row().Style(style.Wrap(true), style.Gap(3))
 		flow.Children(func() {
@@ -116,7 +129,7 @@ func RotationControls(store *appstate.Store, filterSinger *ui.Signal[string]) ui
 				})
 				field.Focus()
 			}, func() {
-				uikit.Button(theme, "+ Assign Singer", uikit.ButtonOptions{Variant: uikit.ButtonGhost, Size: uikit.ButtonSmall, OnClick: func() { adding.Set(true) }})
+				uikit.Button(theme, "+ "+tr(store, "rotation.addSinger"), uikit.ButtonOptions{Variant: uikit.ButtonGhost, Size: uikit.ButtonSmall, OnClick: func() { adding.Set(true) }})
 			})
 		})
 	})
@@ -252,8 +265,14 @@ func attachQueueContextMenu(row ui.Element, build func(*ui.Menu)) {
 	pick(runtime.GOOS == "darwin", row.PopoverMenu, row.ContextMenu)(build)
 }
 
-func queueRow(store *appstate.Store, theme uikit.Theme, item model.QueueItem, index, count int) {
-	row := ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(5), style.Padding(5, 8), style.Radius(theme.Radius.MD), style.Hover(style.Background(theme.Hover))).Label("Queue item " + stringOr(item.Title, item.SongID)).Group()
+func queueRow(store *appstate.Store, theme uikit.Theme, item model.QueueItem, index, count int, liftedID *ui.Signal[string]) {
+	lifted := func() bool { return liftedID.Get() == item.ID }
+	row := ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(5), style.Padding(5, 8), style.Radius(theme.Radius.MD), style.Hover(style.Background(theme.Hover)), style.Dynamic(func() style.Attr {
+		if lifted() {
+			return style.Of(style.Background(theme.AccentSoft), style.BorderWidth(1), style.BorderColor(theme.Accent.Alpha(0.45)))
+		}
+		return style.Of(style.BorderWidth(1), style.BorderColor(style.Transparent))
+	})).Label("Queue item " + stringOr(item.Title, item.SongID)).Group()
 	assignSinger := func() {
 		store.ShowDialog(appstate.ActiveDialogState{Kind: appstate.DialogSingerPicker, SingerPicker: &appstate.SingerPickerDialog{QueueEntryID: item.ID, Singer: item.Singer}})
 	}
@@ -262,17 +281,62 @@ func queueRow(store *appstate.Store, theme uikit.Theme, item model.QueueItem, in
 		m.Item(queueMenuText(store, "queue.assignSinger", "Assign Singer…")).OnClick(assignSinger)
 		m.Item(queueMenuText(store, "queue.removeFromQueue", "Remove from Queue")).Danger().OnClick(func() { removeQueueItem(store, item.ID) })
 	})
+	title := func() string { return stringOr(item.Title, item.SongID) }
+	announceDrop := func() {
+		items := store.Queue.Peek()
+		at := queueIndexByID(items, item.ID)
+		if at > 0 {
+			ui.Current().Announce(tr(store, "queue.dragEndAfter", map[string]any{"title": title(), "overTitle": stringOr(items[at-1].Title, items[at-1].SongID)}))
+		} else if len(items) > 1 {
+			ui.Current().Announce(tr(store, "queue.dragEndBefore", map[string]any{"title": title(), "overTitle": stringOr(items[1].Title, items[1].SongID)}))
+		}
+	}
 	row.Children(func() {
-		movers := ui.Column().Style(style.NoShrink(true))
-		movers.Children(func() {
+		handle := ui.Button("⋮⋮").Label(tr(store, "queue.reorder", map[string]any{"title": title()})).Tooltip(tr(store, "queue.dragInstructions")).Style(
+			style.Width(24), style.MinWidth(24), style.Height(36), style.MinHeight(36), style.Padding(0), style.BorderWidth(0), style.Background(style.Transparent), style.TextColor(theme.TextDimmer), style.FontSize(12), style.Cursor(style.CursorPointer), style.NoShrink(true),
+			style.Hover(style.TextColor(theme.Text)), style.Dynamic(func() style.Attr {
+				if lifted() {
+					return style.Of(style.TextColor(theme.Accent))
+				}
+				return style.Of()
+			}))
+		toggleLift := func() {
+			if lifted() {
+				liftedID.Set("")
+				announceDrop()
+			} else {
+				liftedID.Set(item.ID)
+				ui.Current().Announce(tr(store, "queue.dragStart", map[string]any{"title": title()}))
+			}
+		}
+		handle.OnClick(toggleLift)
+		handle.OnKey(func(k ui.KeyEvent) bool {
+			if !lifted() {
+				return false
+			}
 			fullIndex := queueIndexByID(store.Queue.Peek(), item.ID)
-			queueMoveButton(theme, "Move up", uikit.IconChevronUp, index == 0, func() { moveQueueItem(store, item.ID, fullIndex-1) })
-			queueMoveButton(theme, "Move down", uikit.IconChevronDown, index == count-1, func() { moveQueueItem(store, item.ID, fullIndex+1) })
+			switch k.Key {
+			case ui.KeyUp:
+				moveQueueItem(store, item.ID, fullIndex-1)
+				return true
+			case ui.KeyDown:
+				moveQueueItem(store, item.ID, fullIndex+1)
+				return true
+			case ui.KeyEscape:
+				liftedID.Set("")
+				ui.Current().Announce(tr(store, "queue.dragCancel"))
+				return true
+			case ui.KeyEnter, ui.KeySpace:
+				liftedID.Set("")
+				announceDrop()
+				return true
+			}
+			return false
 		})
 		column := ui.Column().Style(style.Grow(1), style.Gap(1), style.MinWidth(0))
 		column.Children(func() {
-			ui.Text(stringOr(item.Title, item.SongID)).Style(style.FontSize(12), style.FontWeight(style.Medium), style.TextColor(theme.ControlPrimary), style.MaxLines(1))
-			meta := stringOr(item.Artist, "Unknown artist")
+			ui.Text(title()).Style(style.FontSize(12), style.FontWeight(style.Medium), style.TextColor(theme.Text), style.MaxLines(1))
+			meta := stringOr(item.Artist, tr(store, "common.unknownArtist"))
 			if item.Source != nil && *item.Source != "" {
 				meta += " · " + *item.Source
 			}
@@ -283,13 +347,9 @@ func queueRow(store *appstate.Store, theme uikit.Theme, item model.QueueItem, in
 		} else if item.Singer != nil && *item.Singer != "" {
 			uikit.Badge(theme, *item.Singer, uikit.BadgeAccent)
 		}
-		remove := stageIconButton("Remove from queue", 20, 24, 5, style.TextColor(theme.TextDimmer), style.Opacity(0), style.GroupHover(style.Opacity(1)), style.GroupFocusWithin(style.Opacity(1)), style.Hover(style.TextColor(theme.ControlPrimary)))
+		remove := stageIconButton(tr(store, "queue.remove", map[string]any{"title": title()}), 24, 24, 6, style.TextColor(theme.TextDimmer), style.Opacity(0), style.GroupHover(style.Opacity(1)), style.GroupFocusWithin(style.Opacity(1)), style.Hover(style.TextColor(theme.Text)))
 		remove.OnClick(func() { removeQueueItem(store, item.ID) }).Children(func() { uikit.Icon(uikit.IconClose, 12) })
 	})
-}
-
-func queueMoveButton(theme uikit.Theme, label string, icon uikit.IconName, disabled bool, onClick func()) ui.Element {
-	return uikit.IconBtn(theme, icon, label, onClick).Style(style.Width(24), style.Height(24), style.MinWidth(24), style.Opacity(func() float32 { return pick(disabled, float32(0.2), float32(1)) })).Disabled(disabled)
 }
 
 func queueIndexByID(items []model.QueueItem, id string) int {
