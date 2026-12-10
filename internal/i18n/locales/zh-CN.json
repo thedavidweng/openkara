@@ -86,11 +86,11 @@
   },
   "setup": {
     "welcome": "欢迎使用 OpenKara",
-    "description": "设置一个卡拉 OK 曲库来存储导入的歌曲和分离的音轨。曲库可以移动——你可以将其放在NAS 或外置硬盘上，然后从任何设备打开。",
+    "description": "设置一个卡拉 OK 曲库来存储导入的歌曲和分离的音轨。曲库可以移动。你可以把它放在 NAS 或外置硬盘上，然后从任何设备打开。",
     "createNew": "创建新曲库",
-    "createNewDescription": "选择一个文件夹——应用将在其中自动创建\"OpenKara\"文件夹",
+    "createNewDescription": "选择一个文件夹，应用会在其中自动创建“OpenKara”文件夹。",
     "openExisting": "打开已有曲库",
-    "openExistingDescription": "选择一个包含OpenKara曲库的文件夹",
+    "openExistingDescription": "选择一个包含 OpenKara 曲库的文件夹",
     "settingUp": "正在设置曲库…",
     "dialogTitleCreate": "选择卡拉 OK 曲库的存放位置",
     "dialogTitleOpen": "打开已有的卡拉 OK 曲库",
@@ -115,7 +115,7 @@
       "plannedLater": "将在下一阶段提供"
     },
     "chooseStemMode": "选择分离模式",
-    "stemModeDescription": "这控制歌曲在卡拉 OK模式下的分离方式。你可以稍后在设置中更改。",
+    "stemModeDescription": "这控制歌曲在卡拉 OK 模式下的分离方式。你可以稍后在设置中更改。",
     "twoStem": "2轨",
     "twoStemSubtitle": "人声 + 伴奏",
     "twoStemDetail": "处理更快，占用更少磁盘空间",
@@ -675,7 +675,7 @@
       "ftWarningConfirm": "使用微调模型",
       "downloading": "下载中...",
       "downloaded": "已下载",
-      "legacyOnDisk": "磁盘上为旧版本 — 请在「危险区」删除后重新下载",
+      "legacyOnDisk": "磁盘上已有旧版本。请在「危险区」删除后重新下载。",
       "notDownloaded": "未下载",
       "statusUnavailable": "状态不可用",
       "statusReadFailed": "无法读取模型状态。",
@@ -722,7 +722,7 @@
         "autoDownloadDescription": "自动下载更新，并在下次重启时应用。"
       },
       "banner": {
-        "updateReady": "分离引擎更新已就绪 — 请重启以应用。",
+        "updateReady": "分离引擎更新已就绪。请重启以应用。",
         "activationFailed": "分离引擎更新未能激活，已恢复到先前的分离引擎。",
         "runtimeRequired": "AI 分离需要分离引擎。",
         "runtimeRequiredHint": "首次分离歌曲时会自动下载。",
@@ -838,7 +838,7 @@
     },
     "confirmDeleteStems": {
       "title": "删除所有分离音轨",
-      "message": "这将永久删除所有缓存的音轨文件。歌曲需要重新分离才能使用卡拉 OK模式。",
+      "message": "这将永久删除所有缓存的音轨文件。歌曲需要重新分离才能使用卡拉 OK 模式。",
       "detail": "这将释放约 {{size}} 的空间。",
       "confirm": "删除全部音轨"
     },
@@ -862,9 +862,9 @@
       "label": "硬件加速",
       "description": "选择 OpenKara 在当前设备上运行 AI 音轨分离的方式。",
       "cpu": "电脑处理器",
-      "cpuDescription": "纯软件处理 — 兼容所有设备，速度最慢",
+      "cpuDescription": "纯软件处理，兼容所有设备，但速度最慢。",
       "xnnpack": "XNNPACK",
-      "xnnpackDescription": "SIMD 加速 CPU — 在 Apple Silicon 和现代 x86 上更快",
+      "xnnpackDescription": "SIMD 加速 CPU，在 Apple Silicon 和现代 x86 上更快。",
       "webgpuDescription": "WebGPU 加速",
       "incompatible": "不兼容",
       "incompatibleWarning": "所选提供程序与此设备不兼容。请在设置中切换到 CPU。",
@@ -932,7 +932,7 @@
       "conflictUseRemote": "使用另一台设备的资料库",
       "stateUpToDate": "已是最新",
       "statePublishing": "正在发布…",
-      "stateOffline": "离线——修改已保存在这台设备上",
+      "stateOffline": "离线。修改已保存在这台设备上。",
       "stateChoiceNeeded": "需要选择"
     },
     "modelUpdate": {
@@ -966,7 +966,7 @@
     },
     "lyricsBlurInactive": {
       "enable": "模糊非当前歌词",
-      "description": "虚化当前句以外的歌词。卡拉 OK需要提前看清后面几行时请保持关闭。"
+      "description": "虚化当前句以外的歌词。卡拉 OK 需要提前看清后面几行时请保持关闭。"
     },
     "pagesLabel": "设置栏目",
     "pages": {
@@ -982,7 +982,7 @@
       "refresh": "刷新",
       "upToDate": "已是最新",
       "publishing": "正在发布…",
-      "offline": "离线——修改已保存在这台设备上",
+      "offline": "离线。修改已保存在这台设备上。",
       "choiceNeeded": "需要选择",
       "conflictKeepComputer": "保留这台电脑的修改",
       "conflictUseOther": "使用另一台设备的曲库"
@@ -995,7 +995,7 @@
     "more": "更多"
   },
   "bootstrap": {
-    "modelRequired": "卡拉 OK模式需要 AI 分离模型。",
+    "modelRequired": "卡拉 OK 模式需要 AI 分离模型。",
     "downloadingBackground": "正在后台下载...",
     "downloadingModel": "正在下载 AI 模型...",
     "downloadingRuntime": "正在下载运行时...",
@@ -1064,7 +1064,7 @@
     "model_unavailable": "模型不可用",
     "audio_decode_failed": "音频解码错误",
     "audio_output_unavailable": "音频输出错误",
-    "karaoke_not_ready": "卡拉 OK未就绪",
+    "karaoke_not_ready": "卡拉 OK 未就绪",
     "lyrics_not_ready": "歌词不可用",
     "network_unavailable": "网络错误",
     "invalid_playback_state": "播放错误",
@@ -1089,9 +1089,9 @@
     "update": "更新",
     "downloading": "正在下载更新… {{percent}}%",
     "installing": "正在完成更新…",
-    "restartToApply": "更新已就绪 — 重启以应用",
+    "restartToApply": "更新已就绪。请重启以应用。",
     "restart": "重启",
-    "failed": "更新失败 — 请手动下载最新版本",
+    "failed": "更新失败。请手动下载最新版本。",
     "catalogUpgradeRequired": "此目录需要更新版本的 OpenKara。请更新 OpenKara 后继续。"
   },
   "catalog": {
