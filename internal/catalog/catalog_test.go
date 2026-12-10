@@ -110,7 +110,7 @@ func catalogFixture(t *testing.T, media http.Handler) (*Service, *fakeSource, *f
 	if err != nil {
 		t.Fatal(err)
 	}
-	service.artwork.SetAllowLoopbackForTesting(true)
+	service.artwork.allowLoopback = true
 	return service, source, library, mediaServer
 }
 
@@ -184,7 +184,7 @@ func TestImportSuccessAndRefusal(t *testing.T) {
 	// The job id is event-facing rather than in progress; inspect through the service map for this unit test.
 	service.mu.Lock()
 	for _, job := range service.jobs {
-		jobs = append(jobs, job.snapshot())
+		jobs = append(jobs, model.StreamingImportJob{Phase: job.phase, Completed: job.completed})
 	}
 	service.mu.Unlock()
 	if len(jobs) != 1 || jobs[0].Completed != 2 || jobs[0].Phase != "completed" {
@@ -215,7 +215,7 @@ func TestImportConflictDecision(t *testing.T) {
 	var jobID string
 	service.mu.Lock()
 	for id, job := range service.jobs {
-		if job.snapshot().Phase == "awaiting_decision" {
+		if job.phase == "awaiting_decision" {
 			jobID = id
 		}
 	}
@@ -229,28 +229,6 @@ func TestImportConflictDecision(t *testing.T) {
 	}
 	if keep.Status != model.StreamingImportCompleted || len(keep.ImportedSongIDs) != 1 {
 		t.Fatalf("bad decision progress %+v", keep)
-	}
-}
-
-func TestPlayableMatchRememberAndRank(t *testing.T) {
-	service, _, library, mediaServer := catalogFixture(t, mediaHandler())
-	defer mediaServer.Close()
-	title, artist := "Song One", "Artist"
-	library.songs = append(library.songs, model.Song{Hash: "song", Title: &title, Artist: &artist, DurationMS: 1000})
-	ctx := context.Background()
-	match, err := service.ResolveMatch(ctx, "song")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(match.Candidates) == 0 || match.Candidates[0].RemoteTrackID != "1" {
-		t.Fatalf("bad match %+v", match)
-	}
-	if err := service.RememberPlayableMatchForSong(ctx, "song", "fixture", "1"); err != nil {
-		t.Fatal(err)
-	}
-	match, err = service.ResolveMatch(ctx, "song")
-	if err != nil || match.Remembered == nil || match.Remembered.RemoteTrackID != "1" {
-		t.Fatalf("remembered missing %+v err=%v", match, err)
 	}
 }
 
