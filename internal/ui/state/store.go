@@ -85,24 +85,6 @@ type ToastNotification struct {
 	CreatedAt          time.Time
 }
 
-type BannerKind string
-
-const (
-	BannerInfo     BannerKind = "info"
-	BannerWarning  BannerKind = "warning"
-	BannerError    BannerKind = "error"
-	BannerProgress BannerKind = "progress"
-)
-
-type BannerState struct {
-	Kind           BannerKind
-	Title, Message string
-	Progress       float64
-	Indeterminate  bool
-	ActionLabel    string
-	OnAction       func()
-}
-
 type Store struct {
 	Services *app.Services
 
@@ -169,7 +151,6 @@ type Store struct {
 	RemoteError      *ui.Signal[string]
 
 	YoutubeLinkOpen *ui.Signal[bool]
-	Banner          *ui.Signal[*BannerState]
 	Toasts          *ui.Signal[[]ToastNotification]
 
 	post     atomic.Value // stores MainThreadPoster
@@ -276,7 +257,7 @@ func NewStore(services *app.Services, post MainThreadPoster, systemDark ...func(
 		RemoteLibraries: dataSignal[[]model.RegisteredLibrary](nil), RemoteCacheStats: ui.NewSignal(model.RemoteCacheStats{}),
 		RemoteState: ui.NewSignal(remote.State("")), RemoteError: ui.NewSignal(""),
 
-		YoutubeLinkOpen: dataSignal(false), Banner: dataSignal[*BannerState](nil), Toasts: dataSignal[[]ToastNotification](nil),
+		YoutubeLinkOpen: dataSignal(false), Toasts: dataSignal[[]ToastNotification](nil),
 	}
 	s.post.Store(post)
 	ui.Watch(func() string { return stringValue(s.Playback.Get().SongID) }, s.handlePlaybackSongChange)
