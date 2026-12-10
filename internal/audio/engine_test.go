@@ -245,8 +245,9 @@ func TestEngineQueueServiceOperationsDedupeAndEvents(t *testing.T) {
 	if len(items) != 2 || items[0].SongID != "song1" || items[1].SongID != "song2" {
 		t.Fatalf("play-next did not move existing song to head: %+v", items)
 	}
-	if err := engine.AssignSinger(context.Background(), items[0].ID, "Singer"); err != nil {
-		t.Fatal(err)
+	singer := "Singer"
+	if !engine.AssignSinger(items[0].ID, &singer) {
+		t.Fatal("assign singer failed")
 	}
 	if err := engine.SetQueueOrder(context.Background(), []string{items[1].ID, items[0].ID}); err != nil {
 		t.Fatal(err)
@@ -255,19 +256,17 @@ func TestEngineQueueServiceOperationsDedupeAndEvents(t *testing.T) {
 	if items[0].SongID != "song2" {
 		t.Fatalf("set-order failed: %+v", items)
 	}
-	if err := engine.ReorderQueue(context.Background(), items[0].ID, 1); err != nil {
-		t.Fatal(err)
+	if !engine.Reorder(items[0].ID, 1) {
+		t.Fatal("reorder failed")
 	}
-	if err := engine.RemoveFromQueue(context.Background(), items[0].ID); err != nil {
-		t.Fatal(err)
+	if !engine.Remove(items[0].ID) {
+		t.Fatal("remove failed")
 	}
 	items, _ = engine.QueueCoordinator.Snapshot()
 	if len(items) != 1 || items[0].SongID != "song1" || items[0].Singer == nil || *items[0].Singer != "Singer" {
 		t.Fatalf("remove/singer state wrong: %+v", items)
 	}
-	if err := engine.ClearQueue(context.Background()); err != nil {
-		t.Fatal(err)
-	}
+	engine.Clear()
 	deadline := time.Now().Add(time.Second)
 	for time.Now().Before(deadline) {
 		select {
@@ -655,15 +654,15 @@ func TestEngineAttachDetachStemsSwitchesTimeline(t *testing.T) {
 	if !snapshot.HasStems || snapshot.StemMode == nil || *snapshot.StemMode != model.StemModeTwo {
 		t.Fatalf("stems not attached: %+v", snapshot)
 	}
-	if engine.Mixer().SampleRate() != 48000 {
-		t.Fatalf("mixer did not keep the original source rate: %d", engine.Mixer().SampleRate())
+	if engine.mixer.SampleRate() != 48000 {
+		t.Fatalf("mixer did not keep the original source rate: %d", engine.mixer.SampleRate())
 	}
 	snapshot, err = engine.DetachStems(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if snapshot.HasStems || engine.Mixer().SampleRate() != 48000 {
-		t.Fatalf("detach did not restore original timeline: %+v rate=%d", snapshot, engine.Mixer().SampleRate())
+	if snapshot.HasStems || engine.mixer.SampleRate() != 48000 {
+		t.Fatalf("detach did not restore original timeline: %+v rate=%d", snapshot, engine.mixer.SampleRate())
 	}
 }
 
