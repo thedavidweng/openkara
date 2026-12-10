@@ -210,7 +210,7 @@ func BuildAppMenu(store *appstate.Store, win *mygo.Window) *mygo.Menu {
 	)
 	if mac {
 		items = append(items, &mygo.MenuItem{Label: tr(store, "windowChrome.view"), Submenu: []*mygo.MenuItem{
-			{Label: trOr(store, "windowChrome.toggleSidebar", "Toggle Sidebar"), Accelerator: "CmdOrCtrl+B", Click: click(func() { store.SidebarOpen.Set(!store.SidebarOpen.Peek()) })},
+			{Label: tr(store, "windowChrome.toggleSidebar"), Accelerator: "CmdOrCtrl+B", Click: click(func() { store.SidebarOpen.Set(!store.SidebarOpen.Peek()) })},
 			mygo.Separator(), {Role: mygo.RoleToggleFullScreen},
 		}})
 	}

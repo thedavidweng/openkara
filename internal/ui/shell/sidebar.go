@@ -407,9 +407,9 @@ func songContextMenu(store *appstate.Store, song model.Song, playlistTracks *ui.
 		item("library.addToQueue", func() { queueSongs(store, []string{song.Hash}, false) })
 		addToPlaylistMenu(store, m, []string{song.Hash}, playlistTracks)
 		if songSupportsInstrumentalFlag(song) {
-			label := trOr(store, "library.markInstrumental", "Mark as Instrumental")
+			label := tr(store, "library.markInstrumental")
 			if song.Instrumental {
-				label = trOr(store, "library.removeInstrumental", "Remove Instrumental")
+				label = tr(store, "library.removeInstrumental")
 			}
 			m.Item(label).Checked(song.Instrumental).OnClick(func() { setSongsInstrumental(store, []string{song.Hash}, !song.Instrumental) })
 		}
@@ -419,11 +419,11 @@ func songContextMenu(store *appstate.Store, song model.Song, playlistTracks *ui.
 		fourStem := separated && status.StemPaths.Drums != nil
 		switch {
 		case song.IsSeparable() && separated && !fourStem:
-			m.Item(trOr(store, "library.upgradeToFourStem", "Upgrade to 4-stem")).OnClick(func() { upgradeSongToFourStem(store, song) })
+			m.Item(tr(store, "library.upgradeToFourStem")).OnClick(func() { upgradeSongToFourStem(store, song) })
 		case song.IsSeparable() && fourStem:
-			m.Item(trOr(store, "library.compressToTwoStem", "Compress to 2-stem")).OnClick(func() { compressSongToTwoStem(store, song) })
+			m.Item(tr(store, "library.compressToTwoStem")).OnClick(func() { compressSongToTwoStem(store, song) })
 		case song.IsSeparable() && !running:
-			m.Item(trOr(store, "library.separateStems", "Separate Stems")).OnClick(func() { separateSongs(store, []string{song.Hash}) })
+			m.Item(tr(store, "library.separateStems")).OnClick(func() { separateSongs(store, []string{song.Hash}) })
 		}
 		item("library.extractEmbeddedCoverArt", func() { extractEmbeddedCoverArt(store, []string{song.Hash}) })
 		if !song.IsMediaGZip() {

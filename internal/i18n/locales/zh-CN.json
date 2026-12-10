@@ -163,6 +163,7 @@
     "settings": "设置"
   },
   "windowChrome": {
+    "toggleSidebar": "开关侧栏",
     "view": "视图",
     "switchLibrary": "切换曲库…",
     "copyDebugInfo": "复制调试信息",
@@ -186,6 +187,11 @@
     "selectAll": "全选"
   },
   "library": {
+    "upgradeToFourStem": "升级为四音轨",
+    "separateStems": "分离音轨",
+    "removeInstrumental": "取消伴奏标记",
+    "markInstrumental": "标记为伴奏",
+    "compressToTwoStem": "压缩为双音轨",
     "noTracks": "暂无曲目",
     "importMusic": "导入音乐",
     "separate": "分离",

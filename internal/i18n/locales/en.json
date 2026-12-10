@@ -301,6 +301,7 @@
     "settings": "Settings"
   },
   "windowChrome": {
+    "toggleSidebar": "Toggle Sidebar",
     "view": "View",
     "switchLibrary": "Switch Library…",
     "copyDebugInfo": "Copy debug info",
@@ -324,6 +325,11 @@
     "selectAll": "Select All"
   },
   "library": {
+    "upgradeToFourStem": "Upgrade to 4-stem",
+    "separateStems": "Separate Stems",
+    "removeInstrumental": "Remove Instrumental",
+    "markInstrumental": "Mark as Instrumental",
+    "compressToTwoStem": "Compress to 2-stem",
     "noTracks": "No tracks yet",
     "importMusic": "Import Music",
     "separate": "Separate",
