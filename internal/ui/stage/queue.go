@@ -12,13 +12,13 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/thedavidweng/openkara/internal/audio"
 	"github.com/thedavidweng/openkara/internal/model"
+	appstate "github.com/thedavidweng/openkara/internal/ui/state"
 	"github.com/thedavidweng/openkara/internal/ui/uikit"
-	"github.com/thedavidweng/openkara/internal/ui/uistate"
 )
 
 // Queue movement still uses the coordinator compatibility methods for
 // per-item move/remove/clear; bulk ordering goes through AudioService.SetQueueOrder.
-func queueCoordinator(store *uistate.AppStore) (*audio.QueueCoordinator, bool) {
+func queueCoordinator(store *appstate.Store) (*audio.QueueCoordinator, bool) {
 	if store == nil || store.Services == nil || store.Services.Audio == nil {
 		return nil, false
 	}
@@ -26,7 +26,7 @@ func queueCoordinator(store *uistate.AppStore) (*audio.QueueCoordinator, bool) {
 }
 
 // QueuePanel is the collapsible right-side up-next queue panel.
-func QueuePanel(store *uistate.AppStore) ui.Element {
+func QueuePanel(store *appstate.Store) ui.Element {
 	theme := themeFor(store)
 	filterSinger := ui.NewSignal("")
 	root := ui.Column().Style(
@@ -87,7 +87,7 @@ func filteredQueueItems(items []model.QueueItem, singer string) []model.QueueIte
 }
 
 // RotationControls is the queue header's compact singer filter and ordering section.
-func RotationControls(store *uistate.AppStore, filterSinger *ui.Signal[string]) ui.Element {
+func RotationControls(store *appstate.Store, filterSinger *ui.Signal[string]) ui.Element {
 	theme := themeFor(store)
 	adding, newSinger := ui.NewSignal(false), ui.NewSignal("")
 	root := ui.Column().Style(style.Width(style.Fill), style.Gap(6), style.Padding(7, 10), style.BorderWidth(0, 0, 1, 0), style.BorderColor(theme.Border), style.NoShrink(true)).Label("Rotation controls")
@@ -123,7 +123,7 @@ func RotationControls(store *uistate.AppStore, filterSinger *ui.Signal[string]) 
 	return root
 }
 
-func singerTag(store *uistate.AppStore, theme uikit.Theme, filterSinger *ui.Signal[string], name string) {
+func singerTag(store *appstate.Store, theme uikit.Theme, filterSinger *ui.Signal[string], name string) {
 	selected := filterSinger.Peek() == name
 	bg := pick(selected, theme.Accent, theme.Hover)
 	fg := pick(selected, theme.OnAccent, theme.Text)
@@ -143,7 +143,7 @@ func singerTag(store *uistate.AppStore, theme uikit.Theme, filterSinger *ui.Sign
 	})
 }
 
-func requestRemoveRotationSinger(store *uistate.AppStore, name string, clearFilter func()) {
+func requestRemoveRotationSinger(store *appstate.Store, name string, clearFilter func()) {
 	if name == "" {
 		return
 	}
@@ -159,10 +159,10 @@ func requestRemoveRotationSinger(store *uistate.AppStore, name string, clearFilt
 		remove()
 		return
 	}
-	store.ShowDialog(uistate.ActiveDialogState{Kind: uistate.DialogConfirmation, Confirmation: &uistate.ConfirmationDialog{Title: "Remove singer?", Message: "Songs assigned to this singer will be removed from the queue.", ConfirmLabel: "Remove singer", CancelLabel: "Cancel", Danger: true, OnConfirm: remove}})
+	store.ShowDialog(appstate.ActiveDialogState{Kind: appstate.DialogConfirmation, Confirmation: &appstate.ConfirmationDialog{Title: "Remove singer?", Message: "Songs assigned to this singer will be removed from the queue.", ConfirmLabel: "Remove singer", CancelLabel: "Cancel", Danger: true, OnConfirm: remove}})
 }
 
-func setRotationSingers(store *uistate.AppStore, singers []string) {
+func setRotationSingers(store *appstate.Store, singers []string) {
 	state := store.Rotation.Peek()
 	state.SingerNames = append([]string(nil), singers...)
 	state.CurrentIndex = min(state.CurrentIndex, max(0, len(singers)-1))
@@ -173,7 +173,7 @@ func setRotationSingers(store *uistate.AppStore, singers []string) {
 	store.Run("Set rotation singers", func(ctx context.Context) error { return store.Services.Library.SetRotationSingers(ctx, singers) })
 }
 
-func addRotationSinger(store *uistate.AppStore, name string) {
+func addRotationSinger(store *appstate.Store, name string) {
 	name = strings.TrimSpace(name)
 	if name == "" || slices.Contains(store.Rotation.Peek().SingerNames, name) {
 		return
@@ -181,11 +181,11 @@ func addRotationSinger(store *uistate.AppStore, name string) {
 	setRotationSingers(store, append(slices.Clone(store.Rotation.Peek().SingerNames), name))
 }
 
-func removeRotationSinger(store *uistate.AppStore, name string) {
+func removeRotationSinger(store *appstate.Store, name string) {
 	setRotationSingers(store, slices.DeleteFunc(slices.Clone(store.Rotation.Peek().SingerNames), func(singer string) bool { return singer == name }))
 }
 
-func shuffleQueue(store *uistate.AppStore) {
+func shuffleQueue(store *appstate.Store) {
 	items := shuffledQueueItems(slices.Clone(store.Queue.Peek()))
 	if len(items) <= 1 {
 		return
@@ -237,7 +237,7 @@ func shuffledQueueItems(items []model.QueueItem) []model.QueueItem {
 	return append(out, unassigned...)
 }
 
-func queueMenuText(store *uistate.AppStore, key, fallback string) string {
+func queueMenuText(store *appstate.Store, key, fallback string) string {
 	if store != nil && store.Services != nil && store.Services.I18n != nil {
 		if value := store.Services.I18n.T(key); value != key {
 			return value
@@ -250,10 +250,10 @@ func attachQueueContextMenu(row ui.Element, build func(*ui.Menu)) {
 	pick(runtime.GOOS == "darwin", row.PopoverMenu, row.ContextMenu)(build)
 }
 
-func queueRow(store *uistate.AppStore, theme uikit.Theme, item model.QueueItem, index, count int) {
+func queueRow(store *appstate.Store, theme uikit.Theme, item model.QueueItem, index, count int) {
 	row := ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(5), style.Padding(5, 8), style.Radius(theme.Radius.MD), style.Hover(style.Background(theme.Hover))).Label("Queue item " + stringOr(item.Title, item.SongID)).Group()
 	assignSinger := func() {
-		store.ShowDialog(uistate.ActiveDialogState{Kind: uistate.DialogSingerPicker, SingerPicker: &uistate.SingerPickerDialog{QueueEntryID: item.ID, Singer: item.Singer}})
+		store.ShowDialog(appstate.ActiveDialogState{Kind: appstate.DialogSingerPicker, SingerPicker: &appstate.SingerPickerDialog{QueueEntryID: item.ID, Singer: item.Singer}})
 	}
 	attachQueueContextMenu(row, func(m *ui.Menu) {
 		m.Item(queueMenuText(store, "queue.playNow", "Play Now")).OnClick(func() { store.PlaySong(item.SongID) })
@@ -294,7 +294,7 @@ func queueIndexByID(items []model.QueueItem, id string) int {
 	return slices.IndexFunc(items, func(item model.QueueItem) bool { return item.ID == id })
 }
 
-func moveQueueItem(store *uistate.AppStore, entryID string, newIndex int) {
+func moveQueueItem(store *appstate.Store, entryID string, newIndex int) {
 	items := slices.Clone(store.Queue.Peek())
 	oldIndex := queueIndexByID(items, entryID)
 	if oldIndex < 0 || newIndex < 0 || newIndex >= len(items) {
@@ -308,7 +308,7 @@ func moveQueueItem(store *uistate.AppStore, entryID string, newIndex int) {
 	store.Queue.Set(items)
 }
 
-func removeQueueItem(store *uistate.AppStore, entryID string) {
+func removeQueueItem(store *appstate.Store, entryID string) {
 	items := store.Queue.Peek()
 	index := queueIndexByID(items, entryID)
 	if index < 0 {
@@ -320,7 +320,7 @@ func removeQueueItem(store *uistate.AppStore, entryID string) {
 	store.Queue.Set(slices.Delete(slices.Clone(items), index, index+1))
 }
 
-func clearQueue(store *uistate.AppStore) {
+func clearQueue(store *appstate.Store) {
 	if len(store.Queue.Peek()) == 0 {
 		return
 	}

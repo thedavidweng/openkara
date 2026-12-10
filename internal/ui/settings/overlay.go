@@ -4,26 +4,26 @@ import (
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/thedavidweng/openkara/internal/model"
+	appstate "github.com/thedavidweng/openkara/internal/ui/state"
 	"github.com/thedavidweng/openkara/internal/ui/uikit"
-	"github.com/thedavidweng/openkara/internal/ui/uistate"
 )
 
 type settingsPage struct {
-	tab      uistate.SettingsTab
+	tab      appstate.SettingsTab
 	labelKey string
 }
 
 var settingsPages = []settingsPage{
-	{uistate.SettingsTabLibrary, "settings.pages.library"},
-	{uistate.SettingsTabOnlineSources, "settings.pages.onlineSources"},
-	{uistate.SettingsTabSeparation, "settings.pages.separation"},
-	{uistate.SettingsTabPlayback, "settings.pages.playback"},
-	{uistate.SettingsTabGeneral, "settings.pages.general"},
+	{appstate.SettingsTabLibrary, "settings.pages.library"},
+	{appstate.SettingsTabOnlineSources, "settings.pages.onlineSources"},
+	{appstate.SettingsTabSeparation, "settings.pages.separation"},
+	{appstate.SettingsTabPlayback, "settings.pages.playback"},
+	{appstate.SettingsTabGeneral, "settings.pages.general"},
 }
 
 // SettingsOverlay is the preferences view: five pages with roving-tab keyboard
 // navigation and Escape to close. Below 624px the selector becomes horizontal.
-func SettingsOverlay(store *uistate.AppStore) ui.Element {
+func SettingsOverlay(store *appstate.Store) ui.Element {
 	theme := themeOf(store)
 	root := ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill))
 	root.Children(func() {
@@ -68,22 +68,22 @@ func SettingsOverlay(store *uistate.AppStore) ui.Element {
 	return root
 }
 
-func settingsContent(store *uistate.AppStore, theme uikit.Theme, statuses *ui.Signal[map[string]model.ModelStatus], refreshStatuses func()) {
+func settingsContent(store *appstate.Store, theme uikit.Theme, statuses *ui.Signal[map[string]model.ModelStatus], refreshStatuses func()) {
 	pages := ui.Column().Style(style.Grow(1), style.Width(style.Fill), style.Gap(theme.Spacing.LG))
 	pages.Children(func() {
 		for _, page := range settingsPages {
 			page := page
 			ui.Show(func() bool { return store.SettingsTab.Get() == page.tab }, func() {
 				switch page.tab {
-				case uistate.SettingsTabLibrary:
+				case appstate.SettingsTabLibrary:
 					libraryPage(store, theme)
-				case uistate.SettingsTabOnlineSources:
+				case appstate.SettingsTabOnlineSources:
 					onlineSourcesPage(store, theme)
-				case uistate.SettingsTabSeparation:
+				case appstate.SettingsTabSeparation:
 					separationPage(store, theme, statuses, refreshStatuses)
-				case uistate.SettingsTabPlayback:
+				case appstate.SettingsTabPlayback:
 					playbackPage(store, theme)
-				case uistate.SettingsTabGeneral:
+				case appstate.SettingsTabGeneral:
 					generalPage(store, theme)
 				}
 			})
@@ -91,7 +91,7 @@ func settingsContent(store *uistate.AppStore, theme uikit.Theme, statuses *ui.Si
 	})
 }
 
-func settingsNav(store *uistate.AppStore, theme uikit.Theme, vertical bool) {
+func settingsNav(store *appstate.Store, theme uikit.Theme, vertical bool) {
 	move := func(delta int) {
 		index := 0
 		for i, page := range settingsPages {

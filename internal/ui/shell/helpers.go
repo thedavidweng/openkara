@@ -16,21 +16,21 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/thedavidweng/openkara/internal/config"
 	"github.com/thedavidweng/openkara/internal/model"
+	appstate "github.com/thedavidweng/openkara/internal/ui/state"
 	"github.com/thedavidweng/openkara/internal/ui/uikit"
-	"github.com/thedavidweng/openkara/internal/ui/uistate"
 	"golang.org/x/text/unicode/norm"
 )
 
 const seekStepMS uint64 = 5000
 
-func tr(store *uistate.AppStore, key string, vars ...map[string]any) string {
+func tr(store *appstate.Store, key string, vars ...map[string]any) string {
 	if store != nil && store.Services != nil && store.Services.I18n != nil {
 		return store.Services.I18n.T(key, vars...)
 	}
 	return key
 }
 
-func trOr(store *uistate.AppStore, key, fallback string, vars ...map[string]any) string {
+func trOr(store *appstate.Store, key, fallback string, vars ...map[string]any) string {
 	if value := tr(store, key, vars...); value != key {
 		return value
 	}
@@ -185,7 +185,7 @@ func librarySortMode(option string) config.LibrarySortMode {
 	}
 }
 
-func setSortMode(store *uistate.AppStore, option string) {
+func setSortMode(store *appstate.Store, option string) {
 	mode := librarySortMode(option)
 	store.SortMode.Set(mode)
 	if store.Services != nil && store.Services.Config != nil {
@@ -193,7 +193,7 @@ func setSortMode(store *uistate.AppStore, option string) {
 	}
 }
 
-func youtubeEnabled(store *uistate.AppStore) bool {
+func youtubeEnabled(store *appstate.Store) bool {
 	if store == nil || store.Services == nil || store.Services.Config == nil {
 		return false
 	}
@@ -201,7 +201,7 @@ func youtubeEnabled(store *uistate.AppStore) bool {
 	return (&cfg).EffectiveYoutubeSourceEnabled()
 }
 
-func songIDsInLibraryOrder(store *uistate.AppStore, ids []string) []string {
+func songIDsInLibraryOrder(store *appstate.Store, ids []string) []string {
 	if len(ids) <= 1 {
 		return append([]string(nil), ids...)
 	}
@@ -224,7 +224,7 @@ func songIDsInLibraryOrder(store *uistate.AppStore, ids []string) []string {
 	return ordered
 }
 
-func queueSongs(store *uistate.AppStore, ids []string, next bool) {
+func queueSongs(store *appstate.Store, ids []string, next bool) {
 	ids = songIDsInLibraryOrder(store, ids)
 	if len(ids) == 0 {
 		return
@@ -240,7 +240,7 @@ type deletionInvalidator interface {
 	InvalidateDeletedSongs(context.Context, []string) error
 }
 
-func deleteSongs(store *uistate.AppStore, ids []string) {
+func deleteSongs(store *appstate.Store, ids []string) {
 	if len(ids) == 0 || store.Services == nil || store.Services.Library == nil {
 		return
 	}
@@ -248,7 +248,7 @@ func deleteSongs(store *uistate.AppStore, ids []string) {
 	if len(ids) == 1 {
 		label = "Delete song?"
 	}
-	store.ShowDialog(uistate.ActiveDialogState{Kind: uistate.DialogConfirmation, Confirmation: &uistate.ConfirmationDialog{
+	store.ShowDialog(appstate.ActiveDialogState{Kind: appstate.DialogConfirmation, Confirmation: &appstate.ConfirmationDialog{
 		Title: label, Message: "This removes the selected music from the library.", ConfirmLabel: "Delete", CancelLabel: "Cancel", Danger: true,
 		OnConfirm: func() {
 			store.CloseDialog()
@@ -269,11 +269,11 @@ func deleteSongs(store *uistate.AppStore, ids []string) {
 	}})
 }
 
-func createPlaylistDialog(store *uistate.AppStore, addSongIDs []string) {
+func createPlaylistDialog(store *appstate.Store, addSongIDs []string) {
 	if store.Services == nil || store.Services.Library == nil {
 		return
 	}
-	store.ShowDialog(uistate.ActiveDialogState{Kind: uistate.DialogInput, Input: &uistate.InputDialog{
+	store.ShowDialog(appstate.ActiveDialogState{Kind: appstate.DialogInput, Input: &appstate.InputDialog{
 		Title: "Create Playlist", Placeholder: "Playlist name", SubmitLabel: "Create",
 		OnSubmit: func(name string) {
 			name = strings.TrimSpace(name)
@@ -295,7 +295,7 @@ func createPlaylistDialog(store *uistate.AppStore, addSongIDs []string) {
 	}})
 }
 
-func ImportPaths(store *uistate.AppStore, paths []string) {
+func ImportPaths(store *appstate.Store, paths []string) {
 	if len(paths) == 0 || store.Services == nil || store.Services.Library == nil {
 		return
 	}
@@ -316,7 +316,7 @@ func ImportPaths(store *uistate.AppStore, paths []string) {
 	})
 }
 
-func separateSongs(store *uistate.AppStore, ids []string) {
+func separateSongs(store *appstate.Store, ids []string) {
 	if len(ids) == 0 || store.Services == nil || store.Services.Separator == nil {
 		return
 	}
@@ -325,7 +325,7 @@ func separateSongs(store *uistate.AppStore, ids []string) {
 	})
 }
 
-func toggleMute(store *uistate.AppStore) {
+func toggleMute(store *appstate.Store) {
 	volume := store.Playback.Peek().Volume
 	if volume <= 0 {
 		volume = 1
@@ -335,11 +335,11 @@ func toggleMute(store *uistate.AppStore) {
 	store.SetVolume(volume)
 }
 
-func adjustLyricsFont(store *uistate.AppStore, delta float32) {
+func adjustLyricsFont(store *appstate.Store, delta float32) {
 	store.LyricsFontSize.Set(max(20, min(64, store.LyricsFontSize.Peek()+delta)))
 }
 
-func pageLyrics(store *uistate.AppStore, delta int) {
+func pageLyrics(store *appstate.Store, delta int) {
 	state := store.PlainTextPage.Peek()
 	if state.PageCount <= 0 {
 		return

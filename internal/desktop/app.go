@@ -16,8 +16,8 @@ import (
 	"github.com/thedavidweng/openkara/internal/ui/settings"
 	"github.com/thedavidweng/openkara/internal/ui/shell"
 	"github.com/thedavidweng/openkara/internal/ui/stage"
+	appstate "github.com/thedavidweng/openkara/internal/ui/state"
 	"github.com/thedavidweng/openkara/internal/ui/uikit"
-	"github.com/thedavidweng/openkara/internal/ui/uistate"
 	"github.com/thedavidweng/openkara/internal/ui/windows"
 )
 
@@ -25,7 +25,7 @@ import (
 // the main window.
 type App struct {
 	Runtime *app.Runtime
-	Store   *uistate.AppStore
+	Store   *appstate.Store
 	Monitor *windows.MonitorManager
 	SignIn  *windows.SignInManager
 	Window  *mygo.Window
@@ -44,7 +44,7 @@ func NewApp(runtime *app.Runtime, postMain func(func())) *App {
 		postMain = func(fn func()) { fn() }
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	store := uistate.NewAppStore(runtime.Services, postMain, mygo.Theme.IsDark)
+	store := appstate.NewStore(runtime.Services, postMain, mygo.Theme.IsDark)
 	app := &App{
 		Runtime: runtime,
 		Store:   store,
@@ -136,9 +136,9 @@ func (a *App) RootView() ui.Element {
 			})
 			ui.Dynamic(func() {
 				switch store.ActiveView.Get() {
-				case uistate.ViewOnboarding:
+				case appstate.ViewOnboarding:
 					settings.LibrarySetupView(store)
-				case uistate.ViewMissingLibrary:
+				case appstate.ViewMissingLibrary:
 					settings.MissingLibraryRecoveryView(store)
 				default:
 					a.workspace()
@@ -222,9 +222,9 @@ func (a *App) workspace() ui.Element {
 				center.Children(func() {
 					ui.Dynamic(func() {
 						switch store.ActiveView.Get() {
-						case uistate.ViewStreaming:
+						case appstate.ViewStreaming:
 							windows.StreamingBrowser(store, a.SignIn)
-						case uistate.ViewGlobalSearch:
+						case appstate.ViewGlobalSearch:
 							windows.GlobalSearchView(store)
 						default:
 							stage.PlaybackStage(store, func() ui.Element { return windows.YoutubeStageView(store) })

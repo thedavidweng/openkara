@@ -13,7 +13,7 @@ import (
 	"github.com/thedavidweng/openkara/internal/config"
 	"github.com/thedavidweng/openkara/internal/i18n"
 	"github.com/thedavidweng/openkara/internal/model"
-	"github.com/thedavidweng/openkara/internal/ui/uistate"
+	appstate "github.com/thedavidweng/openkara/internal/ui/state"
 )
 
 func testServices() *app.Services {
@@ -24,8 +24,8 @@ func testServices() *app.Services {
 	return &app.Services{I18n: translator}
 }
 
-func testStore() *uistate.AppStore {
-	return uistate.NewAppStore(testServices(), func(fn func()) { fn() })
+func testStore() *appstate.Store {
+	return appstate.NewStore(testServices(), func(fn func()) { fn() })
 }
 
 func strptr(s string) *string { return &s }
@@ -55,12 +55,12 @@ func (p *shellPoster) drain() {
 	}
 }
 
-func queuedShellStore() (*uistate.AppStore, *shellPoster) {
+func queuedShellStore() (*appstate.Store, *shellPoster) {
 	poster := &shellPoster{}
-	return uistate.NewAppStore(testServices(), poster.post), poster
+	return appstate.NewStore(testServices(), poster.post), poster
 }
 
-func waitForShellQueue(t *testing.T, poster *shellPoster, store *uistate.AppStore, n int) {
+func waitForShellQueue(t *testing.T, poster *shellPoster, store *appstate.Store, n int) {
 	t.Helper()
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
@@ -82,7 +82,7 @@ func findAccessTextRect(tester *ui.Tester, label string) (ui.Rect, bool) {
 	return ui.Rect{}, false
 }
 
-func seedSongs(store *uistate.AppStore) {
+func seedSongs(store *appstate.Store) {
 	store.Songs.Set([]model.Song{
 		{Hash: "b", Title: strptr("Beta"), Artist: strptr("Zulu"), DurationMS: 180_000, ImportedAt: 20},
 		{Hash: "a", Title: strptr("Alpha"), Artist: strptr("Adele"), DurationMS: 120_000, ImportedAt: 10},
@@ -423,7 +423,7 @@ func TestSearchOfferAppearsOnlyForCapableSources(t *testing.T) {
 	if err := tester.Click("Search online sources"); err != nil {
 		t.Fatalf("click search-source offer: %v", err)
 	}
-	if store.ActiveView.Peek() != uistate.ViewGlobalSearch {
+	if store.ActiveView.Peek() != appstate.ViewGlobalSearch {
 		t.Fatalf("search-source offer opened %v, want global search", store.ActiveView.Peek())
 	}
 }
@@ -448,7 +448,7 @@ func TestSidebarResizeKeyboardAndVisualHandle(t *testing.T) {
 		t.Fatalf("after ArrowLeft width = %v, want %v", got, want)
 	}
 	tester.Key(0, ui.KeyEnd)
-	if got, want := store.SidebarWidth.Peek(), float32(uistate.SidebarMaxWidth); got != want {
+	if got, want := store.SidebarWidth.Peek(), float32(appstate.SidebarMaxWidth); got != want {
 		t.Fatalf("after End width = %v, want %v", got, want)
 	}
 }
@@ -574,8 +574,8 @@ func TestKeyboardShortcutRouting(t *testing.T) {
 	if !key(0, ui.KeyPageUp) || store.PlainTextPage.Peek().PageIndex != 0 {
 		t.Fatalf("PageUp did not page lyrics back")
 	}
-	store.ShowDialog(uistate.ActiveDialogState{Kind: uistate.DialogInput, Input: &uistate.InputDialog{Title: "x"}})
-	if !key(0, ui.KeyEscape) || store.ActiveDialog.Peek().Kind != uistate.DialogNone {
+	store.ShowDialog(appstate.ActiveDialogState{Kind: appstate.DialogInput, Input: &appstate.InputDialog{Title: "x"}})
+	if !key(0, ui.KeyEscape) || store.ActiveDialog.Peek().Kind != appstate.DialogNone {
 		t.Fatalf("Escape did not close the active dialog")
 	}
 	if key(0, ui.KeyX) {

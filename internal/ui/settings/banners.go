@@ -8,13 +8,13 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/thedavidweng/openkara/internal/model"
 	"github.com/thedavidweng/openkara/internal/remote"
+	appstate "github.com/thedavidweng/openkara/internal/ui/state"
 	"github.com/thedavidweng/openkara/internal/ui/uikit"
-	"github.com/thedavidweng/openkara/internal/ui/uistate"
 )
 
 // BannerHost renders at most one banner, in priority order: explicit banners,
 // model bootstrap, runtime state, app updates, then streaming sign-in failures.
-func BannerHost(store *uistate.AppStore) ui.Element {
+func BannerHost(store *appstate.Store) ui.Element {
 	theme := themeOf(store)
 	root := ui.Column().Style().Children(func() {
 		ui.Dynamic(func() {
@@ -38,11 +38,11 @@ func BannerHost(store *uistate.AppStore) ui.Element {
 				if banner := store.Banner.Peek(); banner != nil {
 					kind := uikit.BannerInfo
 					switch banner.Kind {
-					case uistate.BannerWarning:
+					case appstate.BannerWarning:
 						kind = uikit.BannerWarning
-					case uistate.BannerError:
+					case appstate.BannerError:
 						kind = uikit.BannerError
-					case uistate.BannerProgress:
+					case appstate.BannerProgress:
 						kind = uikit.BannerProgress
 					}
 					show(uikit.BannerOptions{Kind: kind, Title: banner.Title, Message: banner.Message, ActionLabel: banner.ActionLabel, OnAction: banner.OnAction, Progress: banner.Progress, Indeterminate: banner.Indeterminate})
@@ -55,7 +55,7 @@ func BannerHost(store *uistate.AppStore) ui.Element {
 					return nil
 				case model.ModelBootstrapOutdated:
 					show(uikit.BannerOptions{Kind: uikit.BannerWarning, Title: tr(store, "bootstrap.outdatedModel"), Message: tr(store, "bootstrap.outdatedModelHint"), ActionLabel: tr(store, "bootstrap.openSettingsToUpgrade"), OnAction: func() {
-						store.SettingsTab.Set(uistate.SettingsTabSeparation)
+						store.SettingsTab.Set(appstate.SettingsTabSeparation)
 						store.SettingsOpen.Set(true)
 					}})
 					return nil

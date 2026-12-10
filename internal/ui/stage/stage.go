@@ -11,11 +11,11 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/thedavidweng/openkara/internal/config"
 	"github.com/thedavidweng/openkara/internal/model"
+	appstate "github.com/thedavidweng/openkara/internal/ui/state"
 	"github.com/thedavidweng/openkara/internal/ui/uikit"
-	"github.com/thedavidweng/openkara/internal/ui/uistate"
 )
 
-func themeFor(store *uistate.AppStore) uikit.Theme {
+func themeFor(store *appstate.Store) uikit.Theme {
 	if store == nil || store.DarkMode == nil {
 		return uikit.DarkTheme()
 	}
@@ -62,7 +62,7 @@ func stageIconButton[V ui.StringValue](label V, width, height, radius float32, a
 	).Style(attrs...)
 }
 
-func applyPlaybackSnapshot(store *uistate.AppStore, snapshot model.PlaybackSnapshot) {
+func applyPlaybackSnapshot(store *appstate.Store, snapshot model.PlaybackSnapshot) {
 	store.Playback.Set(snapshot)
 	store.StemLevels.Set(snapshot.StemVolumes)
 	store.PitchSemitones.Set(snapshot.PitchSemitones)
@@ -71,7 +71,7 @@ func applyPlaybackSnapshot(store *uistate.AppStore, snapshot model.PlaybackSnaps
 	}
 }
 
-func updatePlayback(store *uistate.AppStore, action string, fn func(context.Context) (model.PlaybackSnapshot, error)) {
+func updatePlayback(store *appstate.Store, action string, fn func(context.Context) (model.PlaybackSnapshot, error)) {
 	if store == nil || store.Services == nil || store.Services.Audio == nil || fn == nil {
 		return
 	}
@@ -82,7 +82,7 @@ func updatePlayback(store *uistate.AppStore, action string, fn func(context.Cont
 	})
 }
 
-func saveConfig(store *uistate.AppStore, mutate func(*config.AppConfig)) {
+func saveConfig(store *appstate.Store, mutate func(*config.AppConfig)) {
 	if store == nil || store.Services == nil || store.Services.Config == nil || mutate == nil {
 		return
 	}
@@ -104,14 +104,14 @@ type stageKey struct {
 	frameVersion uint64
 }
 
-func currentStageKey(store *uistate.AppStore) stageKey {
+func currentStageKey(store *appstate.Store) stageKey {
 	key := stageKey{mode: stageLyrics}
 	if store == nil {
 		return key
 	}
 	songID := snapshotSongID(store.Playback.Get())
 	key.songID = songID
-	if store.ActiveView.Get() == uistate.ViewYouTube || isYouTubeSongID(songID) {
+	if store.ActiveView.Get() == appstate.ViewYouTube || isYouTubeSongID(songID) {
 		key.mode = stageYouTube
 	} else if frame := store.CdgFrame.Get(); validCdgFrame(frame) {
 		key.mode = stageCDG
@@ -122,7 +122,7 @@ func currentStageKey(store *uistate.AppStore) stageKey {
 
 // PlaybackStage is the central performance surface. The YouTube slot is a
 // factory so the host element is created inside the stage when that mode is active.
-func PlaybackStage(store *uistate.AppStore, youtubeSlot func() ui.Element) ui.Element {
+func PlaybackStage(store *appstate.Store, youtubeSlot func() ui.Element) ui.Element {
 	theme := themeFor(store)
 	root := ui.Box().Style(style.Width(style.Fill), style.Height(style.Fill), style.Grow(1), style.Background(theme.Surface), style.Position(style.Relative)).Label("Playback stage")
 	root.Children(func() {
@@ -158,13 +158,13 @@ func fillViewport(el ui.Element) ui.Element {
 	return el.Style(style.Position(style.Absolute), style.Left(0), style.Top(0), style.Right(0), style.Bottom(0), style.Width(style.Fill), style.Height(style.Fill))
 }
 
-func lyricsStage(store *uistate.AppStore, theme uikit.Theme) {
+func lyricsStage(store *appstate.Store, theme uikit.Theme) {
 	root := ui.Box().Style(style.Width(style.Fill), style.Height(style.Fill), style.Position(style.Relative), style.Background(theme.Surface), style.Overflow(style.Clip))
 	root.Children(func() {
 		ui.DynamicOn(func() stageAmbienceKey {
 			song := store.CurrentSong.Get()
 			key := stageAmbienceKey{enabled: store.CoverArtBackdrop.Get(), playing: store.Playback.Get().SongID != nil}
-			_ = uistate.CoverArtVersion.Get()
+			_ = appstate.CoverArtVersion.Get()
 			if song != nil {
 				key.songID, key.cdg = song.Hash, song.IsMediaG()
 			}
@@ -192,7 +192,7 @@ func validCdgFrame(frame *model.CdgFrame) bool {
 
 // CdgView renders the latest CD+G frame with aspect-ratio preservation. CD+G
 // output is low-resolution pixel art, so the bitmap is intentionally pixelated.
-func CdgView(store *uistate.AppStore) ui.Element {
+func CdgView(store *appstate.Store) ui.Element {
 	root := ui.Box().Style(style.Width(style.Fill), style.Height(style.Fill), style.Grow(1), style.Background(style.Hex("#050505")), style.Justify(style.Center), style.Align(style.Center)).Label("CD+G stage")
 	root.Children(func() {
 		ui.DynamicOn(func() uint64 {

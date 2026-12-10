@@ -7,8 +7,8 @@ import (
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/thedavidweng/openkara/internal/model"
+	appstate "github.com/thedavidweng/openkara/internal/ui/state"
 	"github.com/thedavidweng/openkara/internal/ui/uikit"
-	"github.com/thedavidweng/openkara/internal/ui/uistate"
 	"image"
 	"image/color"
 	"image/draw"
@@ -29,7 +29,7 @@ type webSignInCompleter interface {
 // SignInManager owns native web sign-in windows. QR/text challenges are shown
 // in-process by SignInChallengeView and only polled through SourceHost.
 type SignInManager struct {
-	store      *uistate.AppStore
+	store      *appstate.Store
 	mu         sync.Mutex
 	active     *model.SignInChallenge
 	window     *mygo.Window
@@ -40,7 +40,7 @@ type SignInManager struct {
 	completer  webSignInCompleter
 }
 
-func NewSignInManager(store *uistate.AppStore) *SignInManager {
+func NewSignInManager(store *appstate.Store) *SignInManager {
 	return &SignInManager{
 		store: store, newSession: mygo.NewEphemeralSession, newWindow: func(o mygo.WindowOptions) *mygo.Window { return mygo.NewWindow(o) }, interval: 400 * time.Millisecond}
 }
@@ -141,21 +141,21 @@ func closeSignInWindow(cancel context.CancelFunc, win *mygo.Window) {
 		win.Close()
 	}
 }
-func cancelStreamingSignIn(store *uistate.AppStore, challenge model.SignInChallenge) {
+func cancelStreamingSignIn(store *appstate.Store, challenge model.SignInChallenge) {
 	if store.Services != nil && store.Services.SourceHost != nil {
 		store.Run("Cancel streaming sign-in", func(ctx context.Context) error {
 			return store.Services.SourceHost.CancelSignIn(ctx, challenge.SourceID, challenge.Challenge)
 		})
 	}
 }
-func postClearSignInChallenge(post func(func()), store *uistate.AppStore, challenge model.SignInChallenge) {
+func postClearSignInChallenge(post func(func()), store *appstate.Store, challenge model.SignInChallenge) {
 	post(func() {
 		if active := store.ActiveSignInChallenge.Peek(); active != nil && active.Challenge == challenge.Challenge {
 			store.ActiveSignInChallenge.Set(nil)
 		}
 	})
 }
-func setStreamingSession(store *uistate.AppStore, session model.StreamingSession) {
+func setStreamingSession(store *appstate.Store, session model.StreamingSession) {
 	sessions := maps.Clone(store.StreamingSessions.Peek())
 	if sessions == nil {
 		sessions = make(map[string]model.StreamingSession, 1)
@@ -363,7 +363,7 @@ func qrBitmap(content string) (*ui.Bitmap, error) {
 
 // SignInChallengeView renders QR/text sign-in instructions and starts native
 // web sign-in windows when the active challenge asks for one.
-func SignInChallengeView(store *uistate.AppStore, manager *SignInManager) ui.Element {
+func SignInChallengeView(store *appstate.Store, manager *SignInManager) ui.Element {
 	theme := streamingTheme(store)
 	box := ui.Column().Style(style.Width(style.Fill), style.Align(style.Center))
 	box.Children(func() {
@@ -419,7 +419,7 @@ func signInPollDelay(challenge model.SignInChallenge, result *model.AuthPollResu
 	}
 	return time.Second
 }
-func startSignInPolling(store *uistate.AppStore, challenge model.SignInChallenge) {
+func startSignInPolling(store *appstate.Store, challenge model.SignInChallenge) {
 	ctx := ui.Current()
 	cancelled := false
 	var cancelAfter func()

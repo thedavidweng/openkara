@@ -10,16 +10,16 @@ import (
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/thedavidweng/openkara/internal/config"
+	appstate "github.com/thedavidweng/openkara/internal/ui/state"
 	"github.com/thedavidweng/openkara/internal/ui/uikit"
-	"github.com/thedavidweng/openkara/internal/ui/uistate"
 )
 
-func themeOf(store *uistate.AppStore) uikit.Theme {
+func themeOf(store *appstate.Store) uikit.Theme {
 	return uikit.SettingsTheme(store.DarkMode.Peek())
 }
 
 // tr translates key, falling back to the key when no translator is wired.
-func tr(store *uistate.AppStore, key string, vars ...map[string]any) string {
+func tr(store *appstate.Store, key string, vars ...map[string]any) string {
 	if store.Services != nil && store.Services.I18n != nil {
 		if value := store.Services.I18n.T(key, vars...); value != key {
 			return value
@@ -30,7 +30,7 @@ func tr(store *uistate.AppStore, key string, vars ...map[string]any) string {
 
 // trd is the reactive form of tr: reading Locale makes text rebuild after a
 // live language change.
-func trd(store *uistate.AppStore, key string, vars ...map[string]any) func() string {
+func trd(store *appstate.Store, key string, vars ...map[string]any) func() string {
 	return func() string {
 		store.Locale.Get()
 		return tr(store, key, vars...)
@@ -65,7 +65,7 @@ func fmtDurationMS(ms int64) string {
 	return fmt.Sprintf("%d:%02d", seconds/60, seconds%60)
 }
 
-func cfgValue[T any](store *uistate.AppStore, read func(*config.AppConfig) T) (T, bool) {
+func cfgValue[T any](store *appstate.Store, read func(*config.AppConfig) T) (T, bool) {
 	var zero T
 	if store.Services == nil || store.Services.Config == nil {
 		return zero, false
@@ -74,7 +74,7 @@ func cfgValue[T any](store *uistate.AppStore, read func(*config.AppConfig) T) (T
 	return read(&cfg), true
 }
 
-func cfgSig[T comparable](store *uistate.AppStore, fallback T, read func(*config.AppConfig) T) *ui.Signal[T] {
+func cfgSig[T comparable](store *appstate.Store, fallback T, read func(*config.AppConfig) T) *ui.Signal[T] {
 	value := ui.NewSignal(fallback)
 	if configured, ok := cfgValue(store, read); ok {
 		value.Set(configured)
@@ -82,7 +82,7 @@ func cfgSig[T comparable](store *uistate.AppStore, fallback T, read func(*config
 	return value
 }
 
-func persistConfig(store *uistate.AppStore, action string, mutate func(*config.AppConfig)) {
+func persistConfig(store *appstate.Store, action string, mutate func(*config.AppConfig)) {
 	if store.Services == nil || store.Services.Config == nil {
 		return
 	}
@@ -91,7 +91,7 @@ func persistConfig(store *uistate.AppStore, action string, mutate func(*config.A
 	}
 }
 
-func runList[T any](store *uistate.AppStore, label string, fetch func(context.Context) ([]T, error), set func([]T)) {
+func runList[T any](store *appstate.Store, label string, fetch func(context.Context) ([]T, error), set func([]T)) {
 	store.RunValue(label, func(ctx context.Context) (any, error) { return fetch(ctx) }, func(value any) {
 		if items, ok := value.([]T); ok {
 			set(items)
@@ -99,7 +99,7 @@ func runList[T any](store *uistate.AppStore, label string, fetch func(context.Co
 	})
 }
 
-func svcTask(store *uistate.AppStore, label string, run func(context.Context) error, refresh func()) {
+func svcTask(store *appstate.Store, label string, run func(context.Context) error, refresh func()) {
 	store.Run(tr(store, label), func(ctx context.Context) error {
 		if err := run(ctx); err != nil {
 			return err
@@ -111,7 +111,7 @@ func svcTask(store *uistate.AppStore, label string, run func(context.Context) er
 	})
 }
 
-func pickFolder(_ *uistate.AppStore, title string, onPicked func(string)) {
+func pickFolder(_ *appstate.Store, title string, onPicked func(string)) {
 	go func() {
 		paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{Title: title, Directory: true})
 		if err == nil && len(paths) > 0 {
@@ -120,8 +120,8 @@ func pickFolder(_ *uistate.AppStore, title string, onPicked func(string)) {
 	}()
 }
 
-func confirm(store *uistate.AppStore, title, message, confirmLabel string, danger bool, onConfirm func()) {
-	store.ShowDialog(uistate.ActiveDialogState{Kind: uistate.DialogConfirmation, Confirmation: &uistate.ConfirmationDialog{
+func confirm(store *appstate.Store, title, message, confirmLabel string, danger bool, onConfirm func()) {
+	store.ShowDialog(appstate.ActiveDialogState{Kind: appstate.DialogConfirmation, Confirmation: &appstate.ConfirmationDialog{
 		Title: title, Message: message, ConfirmLabel: confirmLabel, CancelLabel: tr(store, "common.cancel"), Danger: danger, OnConfirm: onConfirm,
 	}})
 }
@@ -135,7 +135,7 @@ func byteProgress(downloaded, total *uint64) any {
 }
 
 // settingsSection is the single shared card shape used by the settings pages.
-func settingsSection(store *uistate.AppStore, theme uikit.Theme, titleKey, descriptionKey string, bodies ...func()) {
+func settingsSection(store *appstate.Store, theme uikit.Theme, titleKey, descriptionKey string, bodies ...func()) {
 	card := uikit.Card(theme).Style(style.Width(style.Fill))
 	card.Children(func() {
 		uikit.SectionHeader(theme, trd(store, titleKey))
@@ -151,7 +151,7 @@ func settingsSection(store *uistate.AppStore, theme uikit.Theme, titleKey, descr
 // settingToggle renders one accessible switch plus reactive copy and returns
 // its signal. apply is wired by the caller because most settings also update
 // store state or services.
-func settingToggle(store *uistate.AppStore, theme uikit.Theme, initial bool, labelKey, descriptionKey string, apply func(bool)) *ui.Signal[bool] {
+func settingToggle(store *appstate.Store, theme uikit.Theme, initial bool, labelKey, descriptionKey string, apply func(bool)) *ui.Signal[bool] {
 	on := ui.NewSignal(initial)
 	col := ui.Column().Style(style.Gap(3))
 	col.Children(func() {
@@ -180,7 +180,7 @@ func detailRow[V ui.StringValue](theme uikit.Theme, label string, value V) {
 	})
 }
 
-func labeledField(store *uistate.AppStore, theme uikit.Theme, labelKey string, value *ui.Signal[string], placeholder string) {
+func labeledField(store *appstate.Store, theme uikit.Theme, labelKey string, value *ui.Signal[string], placeholder string) {
 	col := ui.Column().Style(style.Gap(3))
 	col.Children(func() {
 		uikit.CompactFieldLabel(theme, trd(store, labelKey))
@@ -210,7 +210,7 @@ type enumChoice[T comparable] struct {
 }
 
 // enumConfigChoices renders a card-choice group bound to one config value.
-func enumConfigChoices[T comparable](store *uistate.AppStore, theme uikit.Theme, fallback T, read func(*config.AppConfig) T, action string, write func(*config.AppConfig, T), choices ...enumChoice[T]) *ui.Signal[T] {
+func enumConfigChoices[T comparable](store *appstate.Store, theme uikit.Theme, fallback T, read func(*config.AppConfig) T, action string, write func(*config.AppConfig, T), choices ...enumChoice[T]) *ui.Signal[T] {
 	selected := cfgSig(store, fallback, read)
 	items := make([]settingChoice, 0, len(choices))
 	for _, choice := range choices {
@@ -228,13 +228,13 @@ func enumConfigChoices[T comparable](store *uistate.AppStore, theme uikit.Theme,
 	return selected
 }
 
-func showInput(store *uistate.AppStore, title, message, value, placeholder, submitLabel string, onSubmit func(string)) {
-	store.ShowDialog(uistate.ActiveDialogState{Kind: uistate.DialogInput, Input: &uistate.InputDialog{
+func showInput(store *appstate.Store, title, message, value, placeholder, submitLabel string, onSubmit func(string)) {
+	store.ShowDialog(appstate.ActiveDialogState{Kind: appstate.DialogInput, Input: &appstate.InputDialog{
 		Title: title, Message: message, Value: value, Placeholder: placeholder, SubmitLabel: submitLabel, OnSubmit: onSubmit,
 	}})
 }
 
-func dialogOpen(store *uistate.AppStore) *ui.Signal[bool] {
+func dialogOpen(store *appstate.Store) *ui.Signal[bool] {
 	open := ui.NewSignal(true)
 	ui.Watch(open.Get, func(value, _ bool) {
 		if !value {
@@ -244,15 +244,15 @@ func dialogOpen(store *uistate.AppStore) *ui.Signal[bool] {
 	return open
 }
 
-func modal(store *uistate.AppStore, title string, width float32, body, footer func()) {
+func modal(store *appstate.Store, title string, width float32, body, footer func()) {
 	uikit.Modal(themeOf(store), dialogOpen(store), title, width, body, footer)
 }
 
-func closeDialogButton[V ui.StringValue](store *uistate.AppStore, theme uikit.Theme, label V) {
+func closeDialogButton[V ui.StringValue](store *appstate.Store, theme uikit.Theme, label V) {
 	uikit.Button(theme, label, uikit.ButtonOptions{Variant: uikit.ButtonSecondary, OnClick: func() { store.CloseDialog() }})
 }
 
-func cancelConfirmButtons(store *uistate.AppStore, theme uikit.Theme, confirmLabel string, danger bool, onConfirm func()) {
+func cancelConfirmButtons(store *appstate.Store, theme uikit.Theme, confirmLabel string, danger bool, onConfirm func()) {
 	closeDialogButton(store, theme, trd(store, "common.cancel"))
 	variant := uikit.ButtonPrimary
 	if danger {

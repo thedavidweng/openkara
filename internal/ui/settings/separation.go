@@ -9,18 +9,18 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/thedavidweng/openkara/internal/config"
 	"github.com/thedavidweng/openkara/internal/model"
+	appstate "github.com/thedavidweng/openkara/internal/ui/state"
 	"github.com/thedavidweng/openkara/internal/ui/uikit"
-	"github.com/thedavidweng/openkara/internal/ui/uistate"
 )
 
-func separationPage(store *uistate.AppStore, theme uikit.Theme, statuses *ui.Signal[map[string]model.ModelStatus], refreshStatuses func()) {
+func separationPage(store *appstate.Store, theme uikit.Theme, statuses *ui.Signal[map[string]model.ModelStatus], refreshStatuses func()) {
 	stemModeSection(store, theme)
 	modelVariantSection(store, theme, statuses, refreshStatuses)
 	runtimeSection(store, theme)
 	executionProviderSection(store, theme)
 }
 
-func stemModeSection(store *uistate.AppStore, theme uikit.Theme) {
+func stemModeSection(store *appstate.Store, theme uikit.Theme) {
 	settingsSection(store, theme, "settings.stemMode.label", "settings.stemMode.description", func() {
 		enumConfigChoices(store, theme, string(model.StemModeFour), func(c *config.AppConfig) string { return string(c.EffectiveStemMode()) }, "Save stem mode",
 			func(c *config.AppConfig, value string) { mode := model.StemMode(value); c.StemMode = &mode },
@@ -31,7 +31,7 @@ func stemModeSection(store *uistate.AppStore, theme uikit.Theme) {
 	})
 }
 
-func modelVariantSection(store *uistate.AppStore, theme uikit.Theme, statuses *ui.Signal[map[string]model.ModelStatus], refreshStatuses func()) {
+func modelVariantSection(store *appstate.Store, theme uikit.Theme, statuses *ui.Signal[map[string]model.ModelStatus], refreshStatuses func()) {
 	settingsSection(store, theme, "settings.modelVariant.label", "settings.modelVariant.description", func() {
 		variant := cfgSig(store, string(model.ModelVariantHtdemucs), func(c *config.AppConfig) string { return string(c.EffectiveModelVariant()) })
 		applyVariant := func(next model.ModelVariant) {
@@ -102,7 +102,7 @@ func modelVariantSection(store *uistate.AppStore, theme uikit.Theme, statuses *u
 	})
 }
 
-func modelUpdateControls(store *uistate.AppStore, theme uikit.Theme, refreshStatuses func()) {
+func modelUpdateControls(store *appstate.Store, theme uikit.Theme, refreshStatuses func()) {
 	report := ui.NewSignalFunc[*model.ModelUpdateReport](nil, nil)
 	check := func() {
 		store.RunValue(tr(store, "settings.modelUpdate.checkButton"), func(ctx context.Context) (any, error) { return store.Services.Separator.ModelUpdateReport(ctx) }, func(value any) {
@@ -150,7 +150,7 @@ func modelUpdateControls(store *uistate.AppStore, theme uikit.Theme, refreshStat
 	})
 }
 
-func runtimeSection(store *uistate.AppStore, theme uikit.Theme) {
+func runtimeSection(store *appstate.Store, theme uikit.Theme) {
 	settingsSection(store, theme, "settings.runtime.label", "settings.runtime.description", func() {
 		ui.Text(func() string {
 			store.Locale.Get()
@@ -193,7 +193,7 @@ func runtimeSection(store *uistate.AppStore, theme uikit.Theme) {
 	})
 }
 
-func runtimeUpdateControls(store *uistate.AppStore, theme uikit.Theme) {
+func runtimeUpdateControls(store *appstate.Store, theme uikit.Theme) {
 	ui.Show(func() bool {
 		state := store.RuntimeStatus.Get().State
 		return state == model.RuntimeMissing || state == model.RuntimeCorrupt
@@ -214,7 +214,7 @@ func runtimeUpdateControls(store *uistate.AppStore, theme uikit.Theme) {
 				if report.State == model.ModelUpdateAvailable {
 					message = tr(store, "settings.runtime.updateAvailable", map[string]any{"version": report.AvailableVersion})
 				}
-				store.Notify(uistate.ToastInfo, tr(store, "settings.runtime.label"), message)
+				store.Notify(appstate.ToastInfo, tr(store, "settings.runtime.label"), message)
 			})
 		})
 		smallButton(theme, trd(store, "settings.runtime.updateButton"), uikit.IconDownload, func() {
@@ -234,7 +234,7 @@ func runtimeUpdateControls(store *uistate.AppStore, theme uikit.Theme) {
 	)
 }
 
-func executionProviderSection(store *uistate.AppStore, theme uikit.Theme) {
+func executionProviderSection(store *appstate.Store, theme uikit.Theme) {
 	settingsSection(store, theme, "settings.executionProvider.label", "settings.executionProvider.description", func() {
 		selected := cfgSig(store, string(config.DefaultExecutionProvider()), func(c *config.AppConfig) string { return string(c.EffectiveExecutionProvider()) })
 		choices := []settingChoice{}
@@ -261,7 +261,7 @@ func executionProviderSection(store *uistate.AppStore, theme uikit.Theme) {
 	})
 }
 
-func modelStatuses(store *uistate.AppStore) (*ui.Signal[map[string]model.ModelStatus], func()) {
+func modelStatuses(store *appstate.Store) (*ui.Signal[map[string]model.ModelStatus], func()) {
 	statuses := ui.NewSignalFunc(map[string]model.ModelStatus{}, nil)
 	refresh := func() {
 		if store.Services == nil || store.Services.Separator == nil {

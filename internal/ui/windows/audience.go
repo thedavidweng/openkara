@@ -15,13 +15,13 @@ import (
 	"github.com/thedavidweng/openkara/internal/config"
 	"github.com/thedavidweng/openkara/internal/model"
 	stageui "github.com/thedavidweng/openkara/internal/ui/stage"
+	appstate "github.com/thedavidweng/openkara/internal/ui/state"
 	"github.com/thedavidweng/openkara/internal/ui/uikit"
-	"github.com/thedavidweng/openkara/internal/ui/uistate"
 )
 
 // MonitorManager enumerates displays and owns the fullscreen audience window.
 type MonitorManager struct {
-	store          *uistate.AppStore
+	store          *appstate.Store
 	mu             sync.Mutex
 	AudienceWindow *mygo.Window
 	mainWindow     *mygo.Window
@@ -29,7 +29,7 @@ type MonitorManager struct {
 	newWindow      func(mygo.WindowOptions) *mygo.Window
 }
 
-func NewMonitorManager(store *uistate.AppStore) *MonitorManager {
+func NewMonitorManager(store *appstate.Store) *MonitorManager {
 	return &MonitorManager{store: store, displays: mygo.Screen.Displays, newWindow: func(o mygo.WindowOptions) *mygo.Window { return mygo.NewWindow(o) }}
 }
 
@@ -187,7 +187,7 @@ func (m *MonitorManager) ToggleAudience(monitorID string) error {
 }
 
 // MonitorPickerButton chooses and opens the audience display.
-func MonitorPickerButton(store *uistate.AppStore, mgr *MonitorManager) ui.Element {
+func MonitorPickerButton(store *appstate.Store, mgr *MonitorManager) ui.Element {
 	theme := uikit.DarkTheme()
 	open := ui.NewSignal(false)
 	button := uikit.IconBtn(theme, uikit.IconMonitor, "Choose audience display", func() {
@@ -227,7 +227,7 @@ func MonitorPickerButton(store *uistate.AppStore, mgr *MonitorManager) ui.Elemen
 
 // AudienceView is a thin fullscreen shell around the same stage and transport
 // components used by the main window.
-func AudienceView(store *uistate.AppStore) ui.Element {
+func AudienceView(store *appstate.Store) ui.Element {
 	theme := uikit.DarkTheme()
 	controls := ui.NewSignal(true)
 	root := ui.Box().Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(style.Hex("#000000"))).Label("Audience karaoke stage")
@@ -283,12 +283,12 @@ func AudienceView(store *uistate.AppStore) ui.Element {
 	return root
 }
 
-func audienceToggle(store *uistate.AppStore, theme uikit.Theme, label, text string, active func() bool, onClick func()) ui.Element {
+func audienceToggle(store *appstate.Store, theme uikit.Theme, label, text string, active func() bool, onClick func()) ui.Element {
 	btn := uikit.Btn(theme, text, uikit.ButtonGhost, onClick).Label(label).Selected(active)
 	return btn
 }
 
-func saveAudienceLyricsConfig(store *uistate.AppStore, mutate func(*config.AppConfig)) {
+func saveAudienceLyricsConfig(store *appstate.Store, mutate func(*config.AppConfig)) {
 	if store == nil || store.Services == nil || store.Services.Config == nil || mutate == nil {
 		return
 	}

@@ -7,8 +7,8 @@ import (
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/thedavidweng/openkara/internal/config"
+	appstate "github.com/thedavidweng/openkara/internal/ui/state"
 	"github.com/thedavidweng/openkara/internal/ui/uikit"
-	"github.com/thedavidweng/openkara/internal/ui/uistate"
 )
 
 var eqPresets = []struct {
@@ -25,12 +25,12 @@ var eqPresets = []struct {
 	{"settings.eq.presetPop", [5]float32{2, 1, 2, 3, 2}},
 }
 
-func playbackPage(store *uistate.AppStore, theme uikit.Theme) {
+func playbackPage(store *appstate.Store, theme uikit.Theme) {
 	settingsSection(store, theme, "settings.eq.label", "", func() { equalizerSettings(store, theme) })
 	settingsSection(store, theme, "settings.crossfade.label", "", func() { crossfadeSettings(store, theme) })
 }
 
-func equalizerSettings(store *uistate.AppStore, theme uikit.Theme) {
+func equalizerSettings(store *appstate.Store, theme uikit.Theme) {
 	enabled := settingToggle(store, theme, store.EqSettings.Peek().Enabled, "settings.eq.enable", "settings.eq.description", func(value bool) {
 		eq := store.EqSettings.Peek()
 		eq.Enabled = value
@@ -99,7 +99,7 @@ func equalizerSettings(store *uistate.AppStore, theme uikit.Theme) {
 	})
 }
 
-func eqBandEditor(store *uistate.AppStore, theme uikit.Theme, band int, nameKey, frequencyKey string) {
+func eqBandEditor(store *appstate.Store, theme uikit.Theme, band int, nameKey, frequencyKey string) {
 	gain := ui.NewSignal(float64(store.EqSettings.Peek().Bands[band].GainDB))
 	ui.Watch(func() float32 { return store.EqSettings.Get().Bands[band].GainDB }, func(value, _ float32) {
 		if float64(value) != gain.Peek() {
@@ -135,7 +135,7 @@ func eqBandEditor(store *uistate.AppStore, theme uikit.Theme, band int, nameKey,
 	uikit.CompactSlider(gain, -12, 12, 0.5, theme).Style(style.Width(style.Fill)).Label(tr(store, nameKey) + " " + tr(store, frequencyKey))
 }
 
-func saveEqGains(store *uistate.AppStore, gains [5]float32) {
+func saveEqGains(store *appstate.Store, gains [5]float32) {
 	persistConfig(store, "Save equalizer", func(c *config.AppConfig) { c.EqGainsDB = &gains })
 	if store.Services != nil && store.Services.Audio != nil {
 		store.Run(tr(store, "settings.eq.label"), func(ctx context.Context) error {
@@ -145,7 +145,7 @@ func saveEqGains(store *uistate.AppStore, gains [5]float32) {
 	}
 }
 
-func applyEqGains(store *uistate.AppStore, gains [5]float32) {
+func applyEqGains(store *appstate.Store, gains [5]float32) {
 	eq := store.EqSettings.Peek()
 	for i, gain := range gains {
 		eq.Bands[i].GainDB = gain
@@ -154,7 +154,7 @@ func applyEqGains(store *uistate.AppStore, gains [5]float32) {
 	saveEqGains(store, gains)
 }
 
-func crossfadeSettings(store *uistate.AppStore, theme uikit.Theme) {
+func crossfadeSettings(store *appstate.Store, theme uikit.Theme) {
 	enabled := settingToggle(store, theme, store.CrossfadeSettings.Peek().Enabled, "settings.crossfade.enable", "settings.crossfade.description", func(value bool) {
 		settings := store.CrossfadeSettings.Peek()
 		settings.Enabled = value

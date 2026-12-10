@@ -7,8 +7,8 @@ import (
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/thedavidweng/openkara/internal/model"
+	appstate "github.com/thedavidweng/openkara/internal/ui/state"
 	"github.com/thedavidweng/openkara/internal/ui/uikit"
-	"github.com/thedavidweng/openkara/internal/ui/uistate"
 	"net/url"
 	"slices"
 	"strings"
@@ -27,7 +27,7 @@ var youtubeRuntime struct {
 // AttachYoutubeWindow creates the YouTube webview for a native-UI window. A
 // MyGo webview belongs to its creating window, so moving playback destroys the
 // old view and carries the position in the replacement URL.
-func AttachYoutubeWindow(store *uistate.AppStore, win *mygo.Window) error {
+func AttachYoutubeWindow(store *appstate.Store, win *mygo.Window) error {
 	if win == nil {
 		return fmt.Errorf("youtube window is nil")
 	}
@@ -103,13 +103,13 @@ func youtubeURLWithPosition(raw string, positionMS uint64) string {
 }
 
 // YoutubeStageView embeds the window-owned YouTube webview in the main stage.
-func YoutubeStageView(store *uistate.AppStore) ui.Element { return youtubeStageView(store, false) }
+func YoutubeStageView(store *appstate.Store) ui.Element { return youtubeStageView(store, false) }
 
 // AudienceYoutubeStageView embeds the same webview after ownership moves to the audience window.
-func AudienceYoutubeStageView(store *uistate.AppStore) ui.Element {
+func AudienceYoutubeStageView(store *appstate.Store) ui.Element {
 	return youtubeStageView(store, true)
 }
-func youtubeStageView(store *uistate.AppStore, audience bool) ui.Element {
+func youtubeStageView(store *appstate.Store, audience bool) ui.Element {
 	theme := uikit.DarkTheme()
 	root := ui.Box().Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(style.Hex("#000000")))
 	root.Label("YouTube stage")
@@ -159,7 +159,7 @@ func validYoutubeInput(raw string) bool {
 	}
 	return false
 }
-func queueYoutubeItems(store *uistate.AppStore, items []model.VideoQueueItem, playFirst bool) {
+func queueYoutubeItems(store *appstate.Store, items []model.VideoQueueItem, playFirst bool) {
 	if len(items) == 0 {
 		return
 	}
@@ -171,7 +171,7 @@ func queueYoutubeItems(store *uistate.AppStore, items []model.VideoQueueItem, pl
 			})
 		}
 		store.ActiveYoutubeURL.Set(items[0].WatchURL)
-		store.ActiveView.Set(uistate.ViewYouTube)
+		store.ActiveView.Set(appstate.ViewYouTube)
 		items = items[1:]
 	}
 	queue := append([]model.QueueItem(nil), store.Queue.Peek()...)
@@ -184,21 +184,21 @@ func queueYoutubeItems(store *uistate.AppStore, items []model.VideoQueueItem, pl
 }
 
 // YoutubeLinkModal resolves a pasted watch/playlist URL and starts or queues its videos.
-func YoutubeLinkModal(store *uistate.AppStore) ui.Element {
+func YoutubeLinkModal(store *appstate.Store) ui.Element {
 	theme := uikit.DarkTheme()
 	open := ui.NewSignal(false)
 	input := ui.NewSignal("")
 	errorText := ui.NewSignal("")
 	loading := ui.NewSignal(false)
-	ui.WatchFunc(store.ActiveDialog.Get, func(state, _ uistate.ActiveDialogState) {
-		isOpen := state.Kind == uistate.DialogYoutubeLink
+	ui.WatchFunc(store.ActiveDialog.Get, func(state, _ appstate.ActiveDialogState) {
+		isOpen := state.Kind == appstate.DialogYoutubeLink
 		open.Set(isOpen)
 		if isOpen {
 			errorText.Set("")
 		}
 	}, nil)
 	ui.Watch(open.Get, func(isOpen, _ bool) {
-		if !isOpen && store.ActiveDialog.Peek().Kind == uistate.DialogYoutubeLink {
+		if !isOpen && store.ActiveDialog.Peek().Kind == appstate.DialogYoutubeLink {
 			store.CloseDialog()
 		}
 	})

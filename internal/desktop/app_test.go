@@ -20,7 +20,7 @@ import (
 	"github.com/thedavidweng/openkara/internal/credentials"
 	"github.com/thedavidweng/openkara/internal/model"
 	"github.com/thedavidweng/openkara/internal/separator"
-	"github.com/thedavidweng/openkara/internal/ui/uistate"
+	appstate "github.com/thedavidweng/openkara/internal/ui/state"
 )
 
 type queuedPoster struct {
@@ -183,7 +183,7 @@ func TestAppEndToEnd(t *testing.T) {
 		t.Fatalf("click Online Sources tab: %v", err)
 	}
 	frame(t, tester, poster)
-	if desktop.Store.SettingsTab.Peek() != uistate.SettingsTabOnlineSources {
+	if desktop.Store.SettingsTab.Peek() != appstate.SettingsTabOnlineSources {
 		t.Fatalf("settings tab = %q", desktop.Store.SettingsTab.Peek())
 	}
 	if !tester.HasText("Streaming Sources") {
@@ -200,21 +200,21 @@ func TestAppEndToEnd(t *testing.T) {
 		t.Fatalf("queue panel did not open; open=%v texts=%v", desktop.Store.QueueOpen.Peek(), tester.Texts())
 	}
 
-	desktop.Store.ActiveView.Set(uistate.ViewOnboarding)
+	desktop.Store.ActiveView.Set(appstate.ViewOnboarding)
 	frame(t, tester, poster)
 	if !tester.HasText("Choose a language") {
 		t.Fatalf("onboarding did not render; texts: %v", tester.Texts())
 	}
 	missingPath := filepath.Join(sourceDir, "missing-library")
-	desktop.Store.LibraryStatus.Set(uistate.LibraryStatus{Ready: true, Registry: model.LibraryRegistrySnapshot{
+	desktop.Store.LibraryStatus.Set(appstate.LibraryStatus{Ready: true, Registry: model.LibraryRegistrySnapshot{
 		ActiveLibraryUnavailable: &model.ActiveLibraryUnavailable{Path: missingPath, Reason: "not_found"},
 	}})
-	desktop.Store.ActiveView.Set(uistate.ViewMissingLibrary)
+	desktop.Store.ActiveView.Set(appstate.ViewMissingLibrary)
 	frame(t, tester, poster)
 	if !tester.HasText("Your library could not be found") || !tester.HasText(missingPath) {
 		t.Fatalf("missing-library recovery did not render; texts: %v", tester.Texts())
 	}
-	desktop.Store.ActiveView.Set(uistate.ViewLibrary)
+	desktop.Store.ActiveView.Set(appstate.ViewLibrary)
 	frame(t, tester, poster)
 
 	registryURL := "https://registry.example.com/openkara.json"

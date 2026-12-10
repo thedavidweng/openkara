@@ -8,11 +8,11 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/thedavidweng/openkara/internal/config"
 	"github.com/thedavidweng/openkara/internal/model"
+	appstate "github.com/thedavidweng/openkara/internal/ui/state"
 	"github.com/thedavidweng/openkara/internal/ui/uikit"
-	"github.com/thedavidweng/openkara/internal/ui/uistate"
 )
 
-func onlineSourcesPage(store *uistate.AppStore, theme uikit.Theme) {
+func onlineSourcesPage(store *appstate.Store, theme uikit.Theme) {
 	registries := ui.NewSignalFunc[[]model.SourceRegistry](nil, nil)
 	market := ui.NewSignalFunc[[]model.SourceMarketEntry](nil, nil)
 	refresh := func() {
@@ -51,7 +51,7 @@ func onlineSourcesPage(store *uistate.AppStore, theme uikit.Theme) {
 	})
 }
 
-func streamingSettings(store *uistate.AppStore, theme uikit.Theme, checkUpdates func(), registries *ui.Signal[[]model.SourceRegistry], market *ui.Signal[[]model.SourceMarketEntry]) {
+func streamingSettings(store *appstate.Store, theme uikit.Theme, checkUpdates func(), registries *ui.Signal[[]model.SourceRegistry], market *ui.Signal[[]model.SourceMarketEntry]) {
 	uikit.SectionHeader(theme, trd(store, "settings.streaming.title"))
 	tab := ui.NewSignal("installed")
 	installedLabel := func() string {
@@ -90,7 +90,7 @@ func insetPanel(theme uikit.Theme, body func()) {
 	ui.Column().Style(style.Width(style.Fill), style.Gap(theme.Spacing.XS), style.Padding(theme.Spacing.SM), uikit.CompactPanel(theme, theme.Radius.MD)).Children(body)
 }
 
-func streamingSourceRow(store *uistate.AppStore, theme uikit.Theme, source model.StreamingSource) {
+func streamingSourceRow(store *appstate.Store, theme uikit.Theme, source model.StreamingSource) {
 	insetPanel(theme, func() {
 		title := ui.Row().Style(style.Gap(theme.Spacing.SM), style.Align(style.Center))
 		title.Children(func() {
@@ -130,7 +130,7 @@ func streamingSourceRow(store *uistate.AppStore, theme uikit.Theme, source model
 				smallButton(theme, trd(store, "settings.runtime.updateButton"), uikit.IconDownload, run(func(ctx context.Context) error { return store.Services.SourceHost.UpdateSource(ctx, source.SourceID) }))
 			}
 			smallButton(theme, trd(store, "settings.streaming.uninstall"), uikit.IconTrash, func() {
-				store.ShowDialog(uistate.ActiveDialogState{Kind: uistate.DialogSourceAction, SourceAction: &uistate.SourceActionDialog{
+				store.ShowDialog(appstate.ActiveDialogState{Kind: appstate.DialogSourceAction, SourceAction: &appstate.SourceActionDialog{
 					SourceID: source.SourceID, Action: "uninstall", Title: tr(store, "settings.streaming.confirmUninstall"),
 					Message: source.Name + "\n" + tr(store, "settings.streaming.libraryRetained"), ConfirmLabel: tr(store, "settings.streaming.uninstall"), Danger: true,
 				}})
@@ -139,7 +139,7 @@ func streamingSourceRow(store *uistate.AppStore, theme uikit.Theme, source model
 	})
 }
 
-func discoverSources(store *uistate.AppStore, theme uikit.Theme, checkUpdates func(), registries *ui.Signal[[]model.SourceRegistry], market *ui.Signal[[]model.SourceMarketEntry]) {
+func discoverSources(store *appstate.Store, theme uikit.Theme, checkUpdates func(), registries *ui.Signal[[]model.SourceRegistry], market *ui.Signal[[]model.SourceMarketEntry]) {
 	uikit.CompactDescription(theme, trd(store, "settings.streaming.trustNotice"))
 	ui.For(registries, func(registry model.SourceRegistry) string { return registry.RegistryID }, func(registry model.SourceRegistry) {
 		insetPanel(theme, func() {
@@ -165,7 +165,7 @@ func discoverSources(store *uistate.AppStore, theme uikit.Theme, checkUpdates fu
 	actions := ui.Row().Style(style.Gap(theme.Spacing.SM))
 	actions.Children(func() {
 		smallButton(theme, trd(store, "settings.streaming.registries.add"), uikit.IconPlus, func() {
-			store.ShowDialog(uistate.ActiveDialogState{Kind: uistate.DialogInput, Input: &uistate.InputDialog{
+			store.ShowDialog(appstate.ActiveDialogState{Kind: appstate.DialogInput, Input: &appstate.InputDialog{
 				Title: tr(store, "settings.streaming.registries.addTitle"), Message: tr(store, "settings.streaming.registries.urlLabel"), Placeholder: tr(store, "settings.streaming.registries.urlPlaceholder"), SubmitLabel: tr(store, "settings.streaming.registries.addConfirm"),
 				OnSubmit: func(url string) {
 					url = strings.TrimSpace(url)
@@ -193,7 +193,7 @@ func discoverSources(store *uistate.AppStore, theme uikit.Theme, checkUpdates fu
 				uikit.Badge(theme, trd(store, "settings.streaming.market.installed"), uikit.BadgeSuccess).Style(style.AlignSelf(style.Start))
 			} else {
 				smallButton(theme, trd(store, "settings.streaming.market.install"), "", func() {
-					store.ShowDialog(uistate.ActiveDialogState{Kind: uistate.DialogSourceMarket, SourceMarket: &uistate.SourceMarketDialog{Entry: &entry}})
+					store.ShowDialog(appstate.ActiveDialogState{Kind: appstate.DialogSourceMarket, SourceMarket: &appstate.SourceMarketDialog{Entry: &entry}})
 				}).Style(style.AlignSelf(style.Start))
 			}
 		})
