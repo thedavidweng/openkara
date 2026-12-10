@@ -60,7 +60,7 @@ func addSong(t *testing.T, dbRoot, mediaRoot, hash, title string) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	if err := db.UpsertSong(context.Background(), &model.Song{Hash: hash, FilePath: strptr("media/" + hash + ".mp3"), Title: &title, ImportedAt: 1}); err != nil {
+	if err := db.UpsertSong(context.Background(), &model.Song{Hash: hash, FilePath: strptr("media/" + hash + ".mp3"), Title: strptr(title), ImportedAt: 1}); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -99,6 +99,96 @@ func publish(t *testing.T, svc *Service, lib model.RegisteredLibrary, overwrite 
 		t.Fatal(err)
 	}
 	return svc.publishRuntime(context.Background(), rt, overwrite)
+}
+
+func registerCloud(t *testing.T, svc *Service, folder string) model.RegisteredLibrary {
+	t.Helper()
+	id := config.LibraryIDForPath("cloud:" + folder)
+	dbPath := filepath.Join(svc.liveRoot(id), cache.LibraryDatabaseFilename)
+	if err := os.MkdirAll(filepath.Dir(dbPath), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	provider := model.RemoteProviderDropbox
+	lib := model.RegisteredLibrary{Kind: model.LibraryKindRemote, ID: id, DisplayName: "Cloud", Provider: &provider, CachedDBPath: &dbPath}
+	if err := svc.cfg.Update(func(c *config.AppConfig) {
+		for i := range c.Libraries {
+			if c.Libraries[i].ID == id {
+				c.Libraries[i] = lib
+				c.ActiveLibraryID = &c.Libraries[i].ID
+				return
+			}
+		}
+		c.Libraries = append(c.Libraries, lib)
+		c.ActiveLibraryID = &c.Libraries[len(c.Libraries)-1].ID
+	}); err != nil {
+		t.Fatal(err)
+	}
+	return lib
+}
+
+func TestCloudPlaybackUsesStoredPortableMediaPath(t *testing.T) {
+	ctx := context.Background()
+	folder := t.TempDir()
+	factory := func(context.Context, model.RegisteredLibrary) (Store, error) { return NewFileStore(folder), nil }
+	a, b := testService(t, t.TempDir()), testService(t, t.TempDir())
+	a.factory, b.factory = factory, factory
+	libA := registerCloud(t, a, folder)
+	const hash, title = "flac-hash", "FLAC song"
+	exact := []byte("exact flac bytes \x00\x01")
+	mediaRel := "media/" + hash + ".flac"
+	mediaPath := filepath.Join(a.liveRoot(libA.ID), filepath.FromSlash(mediaRel))
+	if err := os.MkdirAll(filepath.Dir(mediaPath), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(mediaPath, exact, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	db, err := cache.Open(filepath.Join(a.liveRoot(libA.ID), "openkara.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.UpsertSong(ctx, &model.Song{Hash: hash, FilePath: strptr(mediaRel), Title: strptr(title), ImportedAt: 1}); err != nil {
+		t.Fatal(err)
+	}
+	_ = db.Close()
+	a.MarkDirty(libA.ID)
+	if err := publish(t, a, libA, false); err != nil {
+		t.Fatal(err)
+	}
+
+	libB := registerCloud(t, b, folder)
+	rtB, err := b.runtimeFor(ctx, libB)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rev, _, err := rtB.store.Stat(ctx, snapshotObject)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := b.adoptRemote(ctx, rtB, rev); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(b.liveRoot(libB.ID), filepath.FromSlash(mediaRel))); !os.IsNotExist(err) {
+		t.Fatalf("cloud device unexpectedly has a local media copy: %v", err)
+	}
+	reader, size, err := b.OpenRangeReader(ctx, hash)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reader.Close()
+	got, err := io.ReadAll(reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != string(exact) || int64(len(exact)) != size {
+		t.Fatalf("read %q size %d, want %q size %d", got, size, exact, len(exact))
+	}
+	if err := b.PinSong(ctx, hash); err != nil {
+		t.Fatal(err)
+	}
+	if !b.cache.IsPinned(libB.ID, mediaRel) {
+		t.Fatalf("pin used wrong object path %q", mediaRel)
+	}
 }
 
 func TestSnapshotTwoDevicesPublishAndOpen(t *testing.T) {
