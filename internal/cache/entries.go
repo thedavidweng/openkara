@@ -205,7 +205,7 @@ func (d *DB) SetQueueEntrySinger(ctx context.Context, hash string, singer *strin
 }
 
 func (d *DB) RotationState(ctx context.Context) (model.RotationState, error) {
-	state := model.RotationState{SingerNames: []string{}}
+	state := model.RotationState{SingerNames: []string{}, Mode: model.RotationRoundRobin}
 	var js string
 	err := d.QueryRowContext(ctx, `SELECT singer_names,current_index,mode,active FROM rotation_state WHERE id=1`).Scan(&js, &state.CurrentIndex, &state.Mode, &state.Active)
 	if errors.Is(err, sql.ErrNoRows) {
