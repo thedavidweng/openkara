@@ -161,32 +161,30 @@ func filteredSortedSongs(songs []model.Song, query string, mode config.LibrarySo
 	return out
 }
 
-func sortModeOption(mode config.LibrarySortMode) string {
+func sortModeOption(store *appstate.Store, mode config.LibrarySortMode) string {
 	switch mode {
 	case config.LibrarySortTitleAsc:
-		return "Title A–Z"
+		return tr(store, "sidebar.sortMode.title_asc")
 	case config.LibrarySortArtistAsc:
-		return "Artist A–Z"
+		return tr(store, "sidebar.sortMode.artist_asc")
 	default:
-		return "Recently imported"
+		return tr(store, "sidebar.sortMode.recently_imported")
 	}
 }
 
-func librarySortMode(option string) config.LibrarySortMode {
+func librarySortMode(store *appstate.Store, option string) config.LibrarySortMode {
 	switch option {
-	case "Title A–Z", "title":
+	case tr(store, "sidebar.sortMode.title_asc"):
 		return config.LibrarySortTitleAsc
-	case "Artist A–Z", "artist":
+	case tr(store, "sidebar.sortMode.artist_asc"):
 		return config.LibrarySortArtistAsc
-	case "duration", "duration_desc":
-		return config.LibrarySortMode("duration")
 	default:
 		return config.LibrarySortRecentlyImported
 	}
 }
 
 func setSortMode(store *appstate.Store, option string) {
-	mode := librarySortMode(option)
+	mode := librarySortMode(store, option)
 	store.SortMode.Set(mode)
 	if store.Services != nil && store.Services.Config != nil {
 		_ = store.Services.Config.Update(func(cfg *config.AppConfig) { cfg.LibrarySortMode = &mode })

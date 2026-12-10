@@ -87,7 +87,7 @@ func streamingSourceRows(store *appstate.Store, theme uikit.Theme) {
 			return
 		}
 		navSection(true, func() {
-			sectionLabel(theme, "ONLINE SOURCES")
+			sectionLabel(theme, tr(store, "sidebar.onlineSources"))
 			for _, source := range sources {
 				if !installedStreamingSource(source) {
 					continue
@@ -881,7 +881,7 @@ func batchFooter(store *appstate.Store, theme uikit.Theme) {
 					return
 				}
 				if plan.ShowUpgrade {
-					batchActionButton(theme, "Upgrade All to 4-stem", "", func() {
+					batchActionButton(theme, tr(store, "sidebar.upgradeAll"), "", func() {
 						store.ShowDialog(appstate.ActiveDialogState{Kind: appstate.DialogConfirmation, Confirmation: &appstate.ConfirmationDialog{
 							Title: "Upgrade All Songs to 4-Stem", Message: "This will re-separate all songs using 4-stem mode. Disk space usage for stems will approximately double.",
 							ConfirmLabel: "Upgrade All", CancelLabel: "Cancel", OnConfirm: func() {
@@ -896,7 +896,7 @@ func batchFooter(store *appstate.Store, theme uikit.Theme) {
 				if currentStemMode(store) == model.StemModeTwo {
 					suffix = "(2-stem)"
 				}
-				batchActionButton(theme, "Separate All", suffix, func() { separateAllSongs(store) })
+				batchActionButton(theme, tr(store, "sidebar.separateAll"), suffix, func() { separateAllSongs(store) })
 			})
 		})
 	})
@@ -906,7 +906,7 @@ func searchBox(store *appstate.Store, theme uikit.Theme) ui.Element {
 	return ui.Column().Style(s.Padding(9.75), s.NoShrink(true), s.Gap(3.25)).Children(func() {
 		ui.Row().Style(s.Width(s.Percent(100)), s.Align(s.Center), s.Overflow(s.Clip), s.Radius(14), controlSurface(theme)).Children(func() {
 			uikit.Icon(uikit.IconSearch, 14).Style(s.TextColor(theme.TextDim), s.NoShrink(true), s.Margin(0, 0, 0, 9.75))
-			field := uikit.TextField(theme, store.SearchQuery, "Search")
+			field := uikit.TextField(theme, store.SearchQuery, tr(store, "common.search"))
 			field.Label(tr(store, "a11y.searchLibrary"))
 			field.Style(s.Grow(1), s.MinWidth(0.01), s.Background(s.Transparent), s.BorderWidth(0), s.Radius(0), s.TextColor(theme.Text), s.FontSize(14), s.Padding(6.5, 9.75, 6.5, 5.5))
 			field.OnSubmit(func() {
@@ -965,14 +965,14 @@ func librarySection(store *appstate.Store, theme uikit.Theme, libraryFilter *ui.
 			return
 		}
 		navSection(false, func() {
-			sectionLabel(theme, "LIBRARY")
+			sectionLabel(theme, tr(store, "sidebar.library"))
 			libraryActive := store.ActiveView.Get() == appstate.ViewLibrary && store.ActiveStreamingSourceID.Get() == "" && store.ActivePlaylistID.Get() == ""
-			navRow(theme, folderSVG, theme.Accent, "All Tracks", fmt.Sprint(len(store.Songs.Get())), libraryActive && libraryFilter.Get() == "all", nil, func() {
+			navRow(theme, folderSVG, theme.Accent, tr(store, "sidebar.allTracks"), fmt.Sprint(len(store.Songs.Get())), libraryActive && libraryFilter.Get() == "all", nil, func() {
 				libraryFilter.Set("all")
 				activateContentView(store, appstate.ViewLibrary, "", "")
 			})
 			separated := len(filterSongs(store.Songs.Get(), func(song model.Song) bool { return songSeparated(store, song) }))
-			navRow(theme, checkCircleSVG, theme.Accent, "Separated", fmt.Sprint(separated), libraryActive && libraryFilter.Get() == "separated", nil, func() {
+			navRow(theme, checkCircleSVG, theme.Accent, tr(store, "sidebar.separated"), fmt.Sprint(separated), libraryActive && libraryFilter.Get() == "separated", nil, func() {
 				libraryFilter.Set("separated")
 				activateContentView(store, appstate.ViewLibrary, "", "")
 			})
@@ -981,7 +981,7 @@ func librarySection(store *appstate.Store, theme uikit.Theme, libraryFilter *ui.
 }
 
 func sortSelector(store *appstate.Store, theme uikit.Theme) ui.Element {
-	sortSignal := ui.NewSignal(sortModeOption(store.SortMode.Peek()))
+	sortSignal := ui.NewSignal(sortModeOption(store, store.SortMode.Peek()))
 	updating := false
 	update := func(apply func()) {
 		if !updating {
@@ -991,12 +991,12 @@ func sortSelector(store *appstate.Store, theme uikit.Theme) ui.Element {
 		}
 	}
 	ui.Watch(sortSignal.Get, func(option, _ string) { update(func() { setSortMode(store, option) }) })
-	ui.Watch(func() string { return sortModeOption(store.SortMode.Get()) }, func(option, _ string) {
+	ui.Watch(func() string { return sortModeOption(store, store.SortMode.Get()) }, func(option, _ string) {
 		if sortSignal.Peek() != option {
 			update(func() { sortSignal.Set(option) })
 		}
 	})
-	return uikit.Select(theme, sortSignal, []string{"Recently imported", "Title A–Z", "Artist A–Z"}).Style(
+	return uikit.Select(theme, sortSignal, []string{tr(store, "sidebar.sortMode.recently_imported"), tr(store, "sidebar.sortMode.title_asc"), tr(store, "sidebar.sortMode.artist_asc")}).Style(
 		s.Radius(8), s.Padding(1.625, 4.875), s.FontSize(11), s.TextColor(theme.Text), s.NoShrink(true), controlSurface(theme))
 }
 

@@ -48,7 +48,7 @@ func QueuePanel(store *appstate.Store) ui.Element {
 					})
 				})
 				ui.Show(func() bool { return len(store.Queue.Get()) > 0 }, func() {
-					uikit.Button(theme, "Clear all", uikit.ButtonOptions{Variant: uikit.ButtonGhost, Size: uikit.ButtonSmall, OnClick: func() { clearQueue(store) }})
+					uikit.Button(theme, tr(store, "queue.clearAll"), uikit.ButtonOptions{Variant: uikit.ButtonGhost, Size: uikit.ButtonSmall, OnClick: func() { clearQueue(store) }})
 				})
 			})
 			RotationControls(store, filterSinger)
@@ -95,7 +95,7 @@ func RotationControls(store *appstate.Store, filterSinger *ui.Signal[string]) ui
 		header := ui.Row().Style(style.Align(style.Center), style.Justify(style.SpaceBetween))
 		header.Children(func() {
 			ui.Text(tr(store, "rotation.singer")).Style(style.FontSize(11), style.FontWeight(style.Semibold), style.TextColor(theme.TextDim))
-			uikit.Button(theme, "Shuffle", uikit.ButtonOptions{Variant: uikit.ButtonGhost, Size: uikit.ButtonSmall, Icon: uikit.IconRefresh, AriaLabel: "Shuffle queue", Disabled: func() bool { return len(store.Queue.Get()) <= 1 }, OnClick: func() { shuffleQueue(store) }})
+			uikit.Button(theme, tr(store, "queue.shuffle"), uikit.ButtonOptions{Variant: uikit.ButtonGhost, Size: uikit.ButtonSmall, Icon: uikit.IconRefresh, AriaLabel: tr(store, "queue.shuffle"), Disabled: func() bool { return len(store.Queue.Get()) <= 1 }, OnClick: func() { shuffleQueue(store) }})
 		})
 		flow := ui.Row().Style(style.Wrap(true), style.Gap(3))
 		flow.Children(func() {
@@ -103,7 +103,7 @@ func RotationControls(store *appstate.Store, filterSinger *ui.Signal[string]) ui
 				return name + fmt.Sprint(filterSinger.Get() == name)
 			}, func(name string) { singerTag(store, theme, filterSinger, name) })
 			ui.Show(adding, func() {
-				field := uikit.TextField(theme, newSinger, "Singer name")
+				field := uikit.TextField(theme, newSinger, tr(store, "rotation.singerName"))
 				field.Style(style.MinWidth(80), style.Width(80), style.Padding(2, 6), style.FontSize(11))
 				close := func() { newSinger.Set(""); adding.Set(false) }
 				field.OnSubmit(func() { addRotationSinger(store, newSinger.Peek()); close() })
@@ -279,7 +279,7 @@ func queueRow(store *appstate.Store, theme uikit.Theme, item model.QueueItem, in
 			ui.Text(meta).Style(style.FontSize(10), style.TextColor(theme.TextDimmer), style.MaxLines(1))
 		})
 		if store.Rotation.Peek().Active {
-			uikit.Button(theme, stringOr(item.Singer, "Assign Singer"), uikit.ButtonOptions{Variant: uikit.ButtonGhost, Size: uikit.ButtonSmall, AriaLabel: "Assign Singer", OnClick: assignSinger})
+			uikit.Button(theme, stringOr(item.Singer, tr(store, "rotation.assignSinger")), uikit.ButtonOptions{Variant: uikit.ButtonGhost, Size: uikit.ButtonSmall, AriaLabel: tr(store, "rotation.assignSinger"), OnClick: assignSinger})
 		} else if item.Singer != nil && *item.Singer != "" {
 			uikit.Badge(theme, *item.Singer, uikit.BadgeAccent)
 		}

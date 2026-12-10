@@ -147,7 +147,7 @@ func LyricsPanel(store *appstate.Store) ui.Element {
 		ui.DynamicOn(func() lyricsViewKey { key := currentLyricsKey(store); key.followNonce = follow.nonce.Get(); return key }, func(key lyricsViewKey) {
 			switch {
 			case key.songID == "":
-				lyricsStatusMessage(theme, "Select a song to start", theme.TextDimmer)
+				lyricsStatusMessage(theme, tr(store, "lyrics.selectSong"), theme.TextDimmer)
 			case key.loading:
 				lyricsStatusMessage(theme, "Loading lyrics...", theme.TextDim)
 			case key.doc == nil || len(key.doc.Lines) == 0:
@@ -191,7 +191,7 @@ func renderLyricsSurface(store *appstate.Store, theme uikit.Theme, doc *model.Ly
 	})
 	LyricsPanelToolbar(store).Style(style.Position(style.Absolute), style.Right(13), style.Top(13), style.ZIndex(10))
 	ui.Show(doc.Timing != model.LyricsTimingPlain, func() {
-		lyricsToolButton(theme, "Follow playing line", "Follow", false, func() { follow.enabled.Set(true); follow.nonce.Set(follow.nonce.Peek() + 1) }).Style(style.Position(style.Absolute), style.Left(13), style.Top(13), style.ZIndex(10))
+		lyricsToolButton(theme, tr(store, "lyrics.followPlaying"), tr(store, "lyrics.followPlaying"), false, func() { follow.enabled.Set(true); follow.nonce.Set(follow.nonce.Peek() + 1) }).Style(style.Position(style.Absolute), style.Left(13), style.Top(13), style.ZIndex(10))
 	})
 	lyricsBottomControls(store, theme).Style(style.Position(style.Absolute), style.Left(0), style.Right(0), style.Bottom(14), style.ZIndex(10))
 }
@@ -598,7 +598,7 @@ func LyricsPanelToolbar(store *appstate.Store) ui.Element {
 			store.LyricsRomanization.Set(next)
 			saveConfig(store, func(cfg *config.AppConfig) { cfg.LyricsRomanizationEnabled = &next })
 		})
-		lyricsToolButton(theme, "Edit lyrics", "Edit", false, func() { openLyricsEditor(store) })
+		lyricsToolButton(theme, tr(store, "lyrics.editTooltip"), tr(store, "lyrics.editLyrics"), false, func() { openLyricsEditor(store) })
 		lyricsToolButton(theme, "Toggle lyrics alignment", "Align", store.LyricsAlign.Peek() == config.LyricsAlignmentLeft, func() {
 			next := pick(store.LyricsAlign.Peek() == config.LyricsAlignmentCenter, config.LyricsAlignmentLeft, config.LyricsAlignmentCenter)
 			store.LyricsAlign.Set(next)
