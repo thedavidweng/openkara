@@ -146,6 +146,32 @@ func (d *DB) ListSongs(ctx context.Context) ([]model.Song, error) {
 	FROM songs ORDER BY imported_at DESC, title COLLATE NOCASE ASC, hash ASC`, false)
 }
 
+func FTSQuery(query string) string {
+	if strings.HasSuffix(query, "*") {
+		return strings.ReplaceAll(strings.TrimSuffix(query, "*"), `"`, "") + "*"
+	}
+	return `"` + strings.ReplaceAll(query, `"`, `""`) + `"`
+}
+
+func (d *DB) SearchSongs(ctx context.Context, query string) ([]model.Song, error) {
+	selectCols := `s.hash, s.file_path, s.cdg_path, s.media_g_container, s.instrumental,
+	s.language, s.audio_source_kind, s.title, s.artist, s.album, s.duration_ms,
+	CASE WHEN s.cover_art IS NOT NULL THEN 1 ELSE 0 END, s.imported_at, s.original_ext, s.artwork_thumb_path, s.artwork_preview_path`
+	if d.ftsAvailable {
+		songs, err := d.querySongs(ctx, `SELECT `+selectCols+` FROM songs s
+		INNER JOIN songs_fts fts ON fts.rowid = s.rowid WHERE songs_fts MATCH ?
+		ORDER BY s.imported_at DESC, s.title COLLATE NOCASE ASC, s.hash ASC`, false, FTSQuery(query))
+		if err == nil {
+			return songs, nil
+		}
+	}
+	like := `%` + strings.ToLower(query) + `%`
+	return d.querySongs(ctx, `SELECT `+selectCols+` FROM songs s
+	WHERE lower(COALESCE(s.title,'')) LIKE ? OR lower(COALESCE(s.artist,'')) LIKE ?
+	   OR lower(COALESCE(s.album,'')) LIKE ? OR lower(COALESCE(s.file_path,'')) LIKE ?
+	ORDER BY s.imported_at DESC, s.title COLLATE NOCASE ASC, s.hash ASC`, false, like, like, like, like)
+}
+
 func (d *DB) GetSong(ctx context.Context, hash string) (*model.Song, error) {
 	songs, err := d.querySongs(ctx, `SELECT `+songColumns+` FROM songs WHERE hash = ? LIMIT 1`, true, hash)
 	if err != nil || len(songs) == 0 {

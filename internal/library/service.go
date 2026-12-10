@@ -803,24 +803,14 @@ func (s *Service) ListSongs(ctx context.Context) ([]model.Song, error) {
 	return songs, err
 }
 func (s *Service) SearchLibrary(ctx context.Context, query string) ([]model.Song, error) {
-	songs, err := s.ListSongs(ctx)
+	_, db, err := s.active()
 	if err != nil {
 		return nil, err
 	}
-	query = strings.ToLower(query)
-	out := []model.Song{}
-	for _, song := range songs {
-		fields := []*string{song.Title, song.Artist, song.Album, song.FilePath}
-		for _, field := range fields {
-			if field != nil && strings.Contains(strings.ToLower(*field), query) {
-				out = append(out, song)
-				break
-			}
-		}
-	}
-	return out, nil
+	return db.SearchSongs(ctx, query)
 }
-func (s *Service) finishSongUpdate(ctx context.Context, db *cache.DB, id string, err error) error {
+
+func (s *Service) finishSongUpdate(ctx context.Context, db *cache.DB, err error) error {
 	if err == nil {
 		err = db.RecordMutation(ctx)
 	}
@@ -829,39 +819,39 @@ func (s *Service) finishSongUpdate(ctx context.Context, db *cache.DB, id string,
 	}
 	return err
 }
-func (s *Service) countedSongUpdate(ctx context.Context, id string, update func(*cache.DB) (int64, error)) error {
+func (s *Service) countedSongUpdate(ctx context.Context, update func(*cache.DB) (int64, error)) error {
 	return s.withDBErr(func(db *cache.DB) error {
 		n, err := update(db)
 		if err == nil && n == 0 {
 			err = sql.ErrNoRows
 		}
-		return s.finishSongUpdate(ctx, db, id, err)
+		return s.finishSongUpdate(ctx, db, err)
 	})
 }
 func (s *Service) UpdateSongMetadata(ctx context.Context, id string, title, artist *string) error {
 	return s.withDBErr(func(db *cache.DB) error {
-		return s.finishSongUpdate(ctx, db, id, db.UpdateSongTitleArtist(ctx, id, title, artist))
+		return s.finishSongUpdate(ctx, db, db.UpdateSongTitleArtist(ctx, id, title, artist))
 	})
 }
 func (s *Service) SetSongInstrumental(ctx context.Context, id string, v bool) error {
-	return s.countedSongUpdate(ctx, id, func(db *cache.DB) (int64, error) { return db.UpdateSongInstrumental(ctx, id, v) })
+	return s.countedSongUpdate(ctx, func(db *cache.DB) (int64, error) { return db.UpdateSongInstrumental(ctx, id, v) })
 }
 func (s *Service) SetSongLanguage(ctx context.Context, id string, language *string) error {
-	return s.countedSongUpdate(ctx, id, func(db *cache.DB) (int64, error) { return db.UpdateSongLanguage(ctx, id, language) })
+	return s.countedSongUpdate(ctx, func(db *cache.DB) (int64, error) { return db.UpdateSongLanguage(ctx, id, language) })
 }
-func readSongMetadata(root *Root, song *model.Song) mediaMetadata {
-	if song.IsMediaGZip() && song.FilePath != nil {
-		if asset, err := inspectMediaGZip(root.Resolve(*song.FilePath)); err == nil {
-			m, _ := readMetadataBytes(asset.audio, asset.ext)
-			return m
+func eachSong(ids []string, fn func(string) error) error {
+	for _, id := range ids {
+		if err := fn(id); err != nil {
+			return err
 		}
-		return mediaMetadata{}
 	}
-	if song.FilePath == nil {
-		return mediaMetadata{}
-	}
-	m, _ := readMetadata(root.Resolve(*song.FilePath))
-	return m
+	return nil
+}
+func (s *Service) SetSongsInstrumental(ctx context.Context, ids []string, v bool) error {
+	return eachSong(ids, func(id string) error { return s.SetSongInstrumental(ctx, id, v) })
+}
+func (s *Service) SetSongsLanguage(ctx context.Context, ids []string, language *string) error {
+	return eachSong(ids, func(id string) error { return s.SetSongLanguage(ctx, id, language) })
 }
 
 func (s *Service) CoverArt(ctx context.Context, id string, size model.CoverArtSize) ([]byte, error) {
@@ -882,11 +872,9 @@ func (s *Service) CoverArt(ctx context.Context, id string, size model.CoverArtSi
 	if size == model.CoverArtOriginal {
 		return rec.CoverArt, nil
 	}
-	var rel *string
+	rel := rec.ArtworkPreviewPath
 	if size == model.CoverArtThumb {
 		rel = rec.ArtworkThumbPath
-	} else {
-		rel = rec.ArtworkPreviewPath
 	}
 	if rel != nil {
 		if b, err := os.ReadFile(root.Resolve(*rel)); err == nil {
@@ -897,9 +885,7 @@ func (s *Service) CoverArt(ctx context.Context, id string, size model.CoverArtSi
 	if err != nil {
 		return rec.CoverArt, nil
 	}
-	if ok, _ := db.UpdateArtworkDerivativePathsIfCoverMatches(ctx, id, &d.ThumbPath, &d.PreviewPath, rec.CoverArt); !ok {
-		return rec.CoverArt, nil
-	} else {
+	if ok, _ := db.UpdateArtworkDerivativePathsIfCoverMatches(ctx, id, &d.ThumbPath, &d.PreviewPath, rec.CoverArt); ok {
 		_ = db.RecordMutation(ctx)
 	}
 	if size == model.CoverArtThumb {
@@ -907,6 +893,7 @@ func (s *Service) CoverArt(ctx context.Context, id string, size model.CoverArtSi
 	}
 	return os.ReadFile(root.Resolve(d.PreviewPath))
 }
+
 func (s *Service) ExtractEmbeddedCoverArt(ctx context.Context, id string) ([]model.Song, error) {
 	root, db, e := s.active()
 	if e != nil {
@@ -956,6 +943,21 @@ func (s *Service) ExtractEmbeddedCoverArt(ctx context.Context, id string) ([]mod
 	absolutizeSongsArtwork(root, songs)
 	return songs, err
 }
+func readSongMetadata(root *Root, song *model.Song) mediaMetadata {
+	if song.IsMediaGZip() && song.FilePath != nil {
+		if asset, err := inspectMediaGZip(root.Resolve(*song.FilePath)); err == nil {
+			m, _ := readMetadataBytes(asset.audio, asset.ext)
+			return m
+		}
+		return mediaMetadata{}
+	}
+	if song.FilePath == nil {
+		return mediaMetadata{}
+	}
+	m, _ := readMetadata(root.Resolve(*song.FilePath))
+	return m
+}
+
 func (s *Service) SongProperties(ctx context.Context, id string) (model.SongProperties, error) {
 	root, db, e := s.active()
 	if e != nil {
