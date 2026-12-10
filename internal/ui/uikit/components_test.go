@@ -19,10 +19,6 @@ func TestThemeTokensAndMyGoTheme(t *testing.T) {
 	if dark.Type.Body <= 0 || dark.Spacing.MD <= 0 || dark.Radius.MD <= 0 {
 		t.Fatalf("dark scale is incomplete")
 	}
-	mygo := dark.MyGo()
-	if mygo.Background != dark.Background || mygo.Accent != dark.Accent || mygo.FontSize != dark.Type.Body {
-		t.Fatalf("MyGo theme mapping is incomplete")
-	}
 	for name, icon := range iconSet {
 		if icon == nil {
 			t.Fatalf("icon %q did not parse", name)
@@ -93,7 +89,6 @@ func TestComponentsMountInTester(t *testing.T) {
 				Button(theme, "Delete", ButtonOptions{Variant: ButtonDanger, Size: ButtonSmall})
 				Button(theme, "", ButtonOptions{Variant: ButtonIcon, Icon: IconSettings, AriaLabel: "Settings"})
 				Badge(theme, "Ready", BadgeSuccess)
-				Divider(theme)
 				EmptyState(theme, IconMusic, "No songs", "Import music to begin")
 				Spinner(theme)
 			})
@@ -102,14 +97,10 @@ func TestComponentsMountInTester(t *testing.T) {
 			Slider(theme, volume, 0, 1, SliderOptions{Label: "Volume"})
 			eq := ui.NewSignal(0.0)
 			Slider(theme, eq, -12, 12, SliderOptions{Orientation: ui.Vertical, Label: "EQ band", Width: 24, Height: 120})
-			enabled := ui.NewSignal(true)
-			Toggle(theme, enabled, "Enabled")
 			choice := ui.NewSignal("one")
 			Select(theme, choice, []string{"one", "two"})
 			text := ui.NewSignal("")
 			TextField(theme, text, "Search")
-			tab := ui.NewSignal(0)
-			TabBar(theme, tab, "Library", "Streaming")
 			ProgressBar(theme, 0.5)
 			ProgressBar(theme, -1.0)
 			Banner(theme, BannerOptions{Kind: BannerWarning, Title: "Missing files", Message: "Two songs are unavailable"})

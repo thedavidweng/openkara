@@ -440,15 +440,8 @@ func TestAlphabetBucketAndBatchCompletionLabels(t *testing.T) {
 		t.Fatalf("numeric bucket = %q, want #", got)
 	}
 	batch := model.BatchSeparationStatus{Total: 4, Completed: 2, Skipped: 1, Failed: 1}
-	if got, want := batchCompletionLabel(batch), "Separation complete: 2 done, 1 skipped, 1 failed"; got != want {
-		t.Fatalf("completion label = %q, want %q", got, want)
-	}
 	if batchSeparationInProgress(batch) {
 		t.Fatalf("batch with every song completed, skipped or failed still counts as running")
-	}
-	batch.Failed = 0
-	if got, want := batchCompletionLabel(batch), "Separation complete: 2 done, 1 skipped"; got != want {
-		t.Fatalf("completion label without failures = %q, want %q", got, want)
 	}
 }
 

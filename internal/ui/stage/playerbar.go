@@ -555,13 +555,6 @@ func setStemLevels(store *appstate.Store, levels model.StemLevels) {
 	})
 }
 
-func applyStemPreset(store *appstate.Store, vocalOnly bool) {
-	levels := store.StemLevels.Peek()
-	vocals, others := float32(pick(vocalOnly, 1, 0)), float32(pick(vocalOnly, 0, 1))
-	levels.Vocals, levels.Accompaniment, levels.Drums, levels.Bass, levels.Other = vocals, others, others, others, others
-	setStemLevels(store, levels)
-}
-
 func keyTempoPopover(store *appstate.Store, theme uikit.Theme) {
 	panel := ui.Column().Style(style.Position(style.Absolute), style.Right(150), style.Bottom(72), style.MinWidth(195), style.Width(style.Auto), style.Background(theme.Sidebar), style.BorderWidth(1), style.BorderColor(theme.Border), style.Radius(theme.Radius.XL), style.Padding(8), style.Gap(5), style.Shadow(theme.Shadow)).Label(tr(store, "a11y.keyTempoControls"))
 	panel.Children(func() {

@@ -490,27 +490,12 @@ func mediaGBadgeLabel(song model.Song) string {
 }
 
 // songActionButton is the small square per-row action button.
-func songActionButton(theme uikit.Theme, svg *ui.SVG, label string, color s.Color, disabled bool, onClick func()) ui.Element {
-	button := ui.Button("").Label(label).Tooltip(label).OnClick(onClick)
-	if disabled {
-		button.Disabled(true)
-	}
-	return button.Style(s.Width(22.75), s.MinWidth(22.75), s.Height(22.75), s.MinHeight(22.75), s.Padding(0), s.Gap(0), s.Radius(4.875), s.TextColor(color), s.Cursor(s.CursorPointer), s.NoShrink(true), controlSurface(theme),
-		s.Hover(s.Background(theme.SelectedBg), s.TextColor(theme.Text)), s.Pressed(s.Background(theme.SelectedBg), s.TextColor(theme.Text))).Children(func() { uikit.SvgIcon(svg, 13) })
-}
 
 // stemOperation runs one separator operation for a song with the standard service guard.
 func stemOperation(store *appstate.Store, action string, op func(context.Context) error) {
 	if store.Services != nil && store.Services.Separator != nil {
 		store.Run(action, op)
 	}
-}
-
-func separateOneSong(store *appstate.Store, song model.Song) {
-	stemOperation(store, "Separate stems", func(ctx context.Context) error {
-		_, err := store.Services.Separator.Separate(ctx, song.Hash)
-		return err
-	})
 }
 
 func upgradeSongToFourStem(store *appstate.Store, song model.Song) {
@@ -623,30 +608,6 @@ func songMetaRow(store *appstate.Store, theme uikit.Theme, song model.Song) {
 			txt(formatDuration(song.DurationMS), 11, theme.TextDim, s.Width(42), s.MinWidth(42), s.TextAlign(s.End), s.NoShrink(true))
 		})
 	})
-}
-
-func songAction(store *appstate.Store, theme uikit.Theme, song model.Song) {
-	status, hasStatus := songSeparationStatus(store, song)
-	sepState := model.SeparationIdle
-	if hasStatus {
-		sepState = status.State
-	}
-	modelState := store.ModelBootstrap.Get().State
-	modelPreparing := modelState == model.ModelBootstrapPending || modelState == model.ModelBootstrapDownloading
-	switch sepState {
-	case model.SeparationIdle:
-		if song.IsSeparable() {
-			songActionButton(theme, layersSVG, "Separate", theme.TextDim, modelPreparing, func() { separateOneSong(store, song) })
-		}
-	case model.SeparationRunning:
-		if !batchSeparationInProgress(store.BatchSeparation.Get()) {
-			songActionButton(theme, closeSVG, "Cancel separation", theme.TextDim, false, func() { cancelSongSeparation(store, song) })
-		}
-	case model.SeparationFailed:
-		if song.IsSeparable() {
-			songActionButton(theme, retrySVG, "Retry separation", theme.Destructive, false, func() { separateOneSong(store, song) })
-		}
-	}
 }
 
 func songRow(store *appstate.Store, theme uikit.Theme, song model.Song, r ui.ListRow, playlistTracks *ui.Signal[map[string][]string]) {
@@ -839,29 +800,6 @@ func batchFooterPlanFor(store *appstate.Store) batchFooterPlan {
 	return planBatchFooter(store.Songs.Get(), store.SeparationProgress.Get(), store.HideBatchSeparate.Get(), store.HideUpgradeAll.Get(), currentStemMode(store), store.BatchSeparation.Get())
 }
 
-func batchActionButton(theme uikit.Theme, label, suffix string, onClick func()) ui.Element {
-	return ui.Button("").Label(label).OnClick(onClick).Style(s.Width(s.Percent(100)), s.Align(s.Center), s.Justify(s.Center), s.Gap(6.5), s.Padding(6.5, 9.75), s.Radius(12),
-		s.TextColor(theme.Text), s.FontSize(13), s.Cursor(s.CursorPointer), controlSurface(theme),
-		s.Hover(s.Background(rowOverlay(theme)), s.BorderColor(controlBorder(theme)), s.TextColor(theme.Text))).Children(func() {
-		uikit.SvgIcon(layersSVG, 12)
-		txt(label, 13, theme.Text, s.NoShrink(true))
-		if suffix != "" {
-			txt(suffix, 10, theme.TextDimmer, s.NoShrink(true))
-		}
-	})
-}
-
-func batchCompletionLabel(batch model.BatchSeparationStatus) string {
-	label := fmt.Sprintf("Separation complete: %d done", batch.Completed)
-	if batch.Skipped > 0 {
-		label += fmt.Sprintf(", %d skipped", batch.Skipped)
-	}
-	if batch.Failed > 0 {
-		label += fmt.Sprintf(", %d failed", batch.Failed)
-	}
-	return label
-}
-
 func activeSyncedLibraryID(store *appstate.Store) string {
 	if store.Services == nil || store.Services.Config == nil {
 		return ""
@@ -965,45 +903,6 @@ func searchCapableSource(source model.StreamingSource) bool {
 
 func hasSearchCapableSource(sources []model.StreamingSource) bool {
 	return slices.ContainsFunc(sources, searchCapableSource)
-}
-
-func batchFooter(store *appstate.Store, theme uikit.Theme) {
-	ui.Show(func() bool {
-		plan := batchFooterPlanFor(store)
-		return !(plan.Hide && !plan.Running && !plan.Present)
-	}, func() {
-		ui.Box().Style(s.Width(s.Percent(100)), s.NoShrink(true), s.BorderWidth(1, 0, 0, 0), s.BorderColor(theme.Border), s.Padding(9.75)).Children(func() {
-			ui.Dynamic(func() {
-				batch := store.BatchSeparation.Get()
-				plan := batchFooterPlanFor(store)
-				if plan.Present {
-					label := batchCompletionLabel(batch)
-					if plan.Running {
-						label = fmt.Sprintf("Separating %d/%d", min(batch.Completed+1, batch.Total), batch.Total)
-					}
-					txt(label, 11, theme.TextDim, s.Width(s.Percent(100)), s.TextAlign(s.Center))
-					return
-				}
-				if plan.ShowUpgrade {
-					batchActionButton(theme, tr(store, "sidebar.upgradeAll"), "", func() {
-						store.ShowDialog(appstate.ActiveDialogState{Kind: appstate.DialogConfirmation, Confirmation: &appstate.ConfirmationDialog{
-							Title: "Upgrade All Songs to 4-Stem", Message: "This will re-separate all songs using 4-stem mode. Disk space usage for stems will approximately double.",
-							ConfirmLabel: "Upgrade All", CancelLabel: "Cancel", OnConfirm: func() {
-								store.CloseDialog()
-								separateAllSongs(store)
-							},
-						}})
-					})
-					return
-				}
-				suffix := "(4-stem)"
-				if currentStemMode(store) == model.StemModeTwo {
-					suffix = "(2-stem)"
-				}
-				batchActionButton(theme, tr(store, "sidebar.separateAll"), suffix, func() { separateAllSongs(store) })
-			})
-		})
-	})
 }
 
 func searchBox(store *appstate.Store, theme uikit.Theme) ui.Element {

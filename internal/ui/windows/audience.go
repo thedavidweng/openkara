@@ -1,7 +1,6 @@
 package windows
 
 import (
-	"context"
 	"fmt"
 	"math"
 	"slices"
@@ -45,9 +44,6 @@ func (m *MonitorManager) windowFactory() func(mygo.WindowOptions) *mygo.Window {
 	return m.newWindow
 }
 func (m *MonitorManager) SetMainWindow(win *mygo.Window) { m.locked(func() { m.mainWindow = win }) }
-func (m *MonitorManager) SetDisplayProvider(provider func() []mygo.Display) {
-	m.locked(func() { m.displays = provider })
-}
 
 func (m *MonitorManager) StartDisplayWatch() func() {
 	m.Refresh()
@@ -175,17 +171,6 @@ func (m *MonitorManager) CloseAudience() {
 	m.store.AudienceOpen.Set(false)
 }
 
-func (m *MonitorManager) ToggleAudience(monitorID string) error {
-	m.mu.Lock()
-	open := m.AudienceWindow != nil
-	m.mu.Unlock()
-	if open {
-		m.CloseAudience()
-		return nil
-	}
-	return m.OpenAudience(monitorID)
-}
-
 // MonitorPickerButton chooses and opens the audience display.
 func MonitorPickerButton(store *appstate.Store, mgr *MonitorManager) ui.Element {
 	theme := uikit.DarkTheme()
@@ -223,36 +208,6 @@ func MonitorPickerButton(store *appstate.Store, mgr *MonitorManager) ui.Element 
 	return button
 }
 
-type audienceLyricsAdapter struct{ store *appstate.Store }
-
-func (a audienceLyricsAdapter) toggleRomanization() {
-	next := !a.store.LyricsRomanization.Peek()
-	a.store.LyricsRomanization.Set(next)
-	a.save(func(cfg *config.AppConfig) { cfg.LyricsRomanizationEnabled = &next })
-}
-func (a audienceLyricsAdapter) toggleAlignment() {
-	next := config.LyricsAlignmentCenter
-	if a.store.LyricsAlign.Peek() == config.LyricsAlignmentCenter {
-		next = config.LyricsAlignmentLeft
-	}
-	a.store.LyricsAlign.Set(next)
-	a.save(func(cfg *config.AppConfig) { cfg.LyricsAlignment = &next })
-}
-func (a audienceLyricsAdapter) save(mutate func(*config.AppConfig)) {
-	if a.store.Services == nil || a.store.Services.Config == nil {
-		return
-	}
-	manager := a.store.Services.Config
-	a.store.Run("Save settings", func(context.Context) error { return manager.Update(mutate) })
-}
-
-func audiencePlayback(store *appstate.Store, fn func(context.Context) (model.PlaybackSnapshot, error)) {
-	if store.Services == nil || store.Services.Audio == nil {
-		return
-	}
-	runValue(store, "Audience playback", fn, store.Playback.Set)
-}
-
 // AudienceView is a black, content-only projection surface using the same stage as the main window.
 func AudienceView(store *appstate.Store) ui.Element {
 	theme := uikit.DarkTheme()
@@ -283,44 +238,31 @@ func AudienceView(store *appstate.Store) ui.Element {
 		}
 	})
 	root.Children(func() {
-		stageui.PlaybackStage(store, func() ui.Element { return AudienceYoutubeStageView(store) }).Style(style.Width(style.Fill), style.Height(style.Fill))
-		bar := ui.Row().Style(style.Position(style.Absolute), style.Left(24), style.Right(24), style.Bottom(20), style.Align(style.Center), style.Justify(style.Center), style.Gap(14), style.Padding(12, 16), style.Radius(16), style.Background(style.RGBA(0, 0, 0, 0.58))).Label(tr(store, "a11y.fullscreenControls"))
+		ui.Show(func() bool { return store.Playback.Get().SongID != nil }, func() {
+			stageui.PlaybackStage(store, func() ui.Element { return AudienceYoutubeStageView(store) }).Style(style.Width(style.Fill), style.Height(style.Fill))
+		})
+		bar := ui.Row().Style(style.Position(style.Absolute), style.Left(0), style.Right(0), style.Bottom(0), style.Align(style.Center), style.Justify(style.Center), style.Gap(14), style.Padding(8, 16), style.Background(style.RGBA(0, 0, 0, 0.72))).Label(tr(store, "a11y.fullscreenControls"))
 		bar.Hidden(func() bool { return !controls.Get() })
 		bar.IgnoreInput(func() bool { return !controls.Get() })
-		lyrics := audienceLyricsAdapter{store: store}
 		bar.Children(func() {
 			stageui.PlayControls(store)
 			stageui.SeekBar(store).Style(style.MaxWidth(620))
 			stageui.PeakMeter(store)
-			audienceToggle(store, theme, tr(store, "lyrics.romanizeTooltip"), "Aa", store.LyricsRomanization.Get, lyrics.toggleRomanization)
-			audienceToggle(store, theme, tr(store, "lyrics.switchToCentered"), "≡", func() bool { return store.LyricsAlign.Get() == config.LyricsAlignmentLeft }, lyrics.toggleAlignment)
+			audienceToggle(store, theme, tr(store, "lyrics.romanizeTooltip"), "Aa", store.LyricsRomanization.Get, store.ToggleLyricsRomanization)
+			audienceToggle(store, theme, tr(store, "lyrics.switchToCentered"), "≡", func() bool { return store.LyricsAlign.Get() == config.LyricsAlignmentLeft }, store.ToggleLyricsAlignment)
 		})
 	})
 	ui.Shortcut(0, ui.KeyEscape, func() { store.AudienceOpen.Set(false) })
-	ui.Shortcut(0, ui.KeySpace, func() {
-		if store.Services != nil && store.Services.Audio != nil {
-			if store.Playback.Peek().IsPlaying {
-				audiencePlayback(store, store.Services.Audio.Pause)
-			} else {
-				audiencePlayback(store, store.Services.Audio.Play)
-			}
-		}
-	})
+	ui.Shortcut(0, ui.KeySpace, func() { store.TogglePlayback() })
 	ui.Shortcut(0, ui.KeyLeft, func() {
 		pos := store.PlaybackPositionMS.Peek()
-		audiencePlayback(store, func(ctx context.Context) (model.PlaybackSnapshot, error) {
-			return store.Services.Audio.Seek(ctx, pos-min(pos, 5000))
-		})
+		store.Seek(pos - min(pos, 5000))
 	})
-	ui.Shortcut(0, ui.KeyRight, func() {
-		audiencePlayback(store, func(ctx context.Context) (model.PlaybackSnapshot, error) {
-			return store.Services.Audio.Seek(ctx, store.PlaybackPositionMS.Peek()+5000)
-		})
-	})
+	ui.Shortcut(0, ui.KeyRight, func() { store.Seek(store.PlaybackPositionMS.Peek() + 5000) })
 	wake()
 	return root
 }
 
 func audienceToggle(store *appstate.Store, theme uikit.Theme, label, text string, active func() bool, onClick func()) ui.Element {
-	return uikit.Btn(theme, text, uikit.ButtonGhost, onClick).Label(label).Tooltip(label).Selected(active)
+	return ui.Button(text).Label(label).Tooltip(label).OnClick(onClick).Selected(active).Style(style.MinWidth(28), style.MinHeight(24), style.Padding(0), style.Background(style.Transparent), style.TextColor(theme.TextDim), style.Hover(style.Background(theme.GhostHover), style.TextColor(theme.Text)), style.Checked(style.TextColor(theme.Accent), style.Background(theme.GhostHover)))
 }
