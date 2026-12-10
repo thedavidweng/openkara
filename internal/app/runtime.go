@@ -137,8 +137,14 @@ func NewRuntime(ctx context.Context, opts RuntimeOptions) (*Runtime, error) {
 	remoteSvc.SetLibraryHooks(librarySvc.CloseActive, librarySvc.OpenActive)
 	librarySvc.SetMutationHook(remoteSvc.MarkDirty)
 
+	sourcesRoot := filepath.Join(appDataDir, config.StreamingSourcesDirName)
+	if cfg.Config().StreamingSourcesICloud {
+		if iCloudRoot := remote.ICloudDriveRoot(); iCloudRoot != "" {
+			sourcesRoot = filepath.Join(iCloudRoot, "OpenKara", "Sources")
+		}
+	}
 	host, err := sourcehost.New(sourcehost.Options{
-		DataRoot:          filepath.Join(appDataDir, config.StreamingSourcesDirName),
+		DataRoot:          sourcesRoot,
 		Credentials:       store,
 		AllowLoopbackHTTP: opts.AllowLoopbackHTTP,
 	})

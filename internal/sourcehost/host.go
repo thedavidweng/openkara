@@ -46,6 +46,7 @@ type Host struct {
 	loopback    bool
 	state       hostState
 	runtimes    map[string]*pluginRuntime
+	relocating  bool
 }
 
 func New(opts Options) (*Host, error) {

@@ -18,6 +18,7 @@ import (
 	"github.com/thedavidweng/openkara/internal/cache"
 	"github.com/thedavidweng/openkara/internal/config"
 	"github.com/thedavidweng/openkara/internal/credentials"
+	librarypkg "github.com/thedavidweng/openkara/internal/library"
 	"github.com/thedavidweng/openkara/internal/model"
 )
 
@@ -814,6 +815,11 @@ func (s *Service) RegisterSyncedFolder(ctx context.Context, rootPath, display st
 	if _, err := os.Stat(rootPath); err != nil {
 		return model.LibraryRegistrySnapshot{}, err
 	}
+	if _, err := librarypkg.OpenRoot(rootPath); err != nil {
+		if _, createErr := librarypkg.CreateRoot(rootPath); createErr != nil {
+			return model.LibraryRegistrySnapshot{}, err
+		}
+	}
 	dbPath := filepath.Join(s.liveRoot(id), cache.LibraryDatabaseFilename)
 	if err := os.MkdirAll(filepath.Dir(dbPath), 0o755); err != nil {
 		return model.LibraryRegistrySnapshot{}, err
@@ -863,17 +869,108 @@ func ICloudDriveRoot() string {
 	}
 	return ""
 }
-func (s *Service) EnableICloudDrive(ctx context.Context) (model.LibraryRegistrySnapshot, error) {
+func ICloudDriveLibraryRoot() string {
 	root := ICloudDriveRoot()
 	if root == "" {
+		return ""
+	}
+	return filepath.Join(root, "OpenKara", "Library")
+}
+func ICloudDriveSourcesRoot() string {
+	root := ICloudDriveRoot()
+	if root == "" {
+		return ""
+	}
+	return filepath.Join(root, "OpenKara", "Sources")
+}
+func ICloudDriveLibraryExists() bool {
+	root := ICloudDriveLibraryRoot()
+	if root == "" {
+		return false
+	}
+	if _, err := os.Stat(filepath.Join(root, snapshotObject)); err == nil {
+		return true
+	}
+	_, err := librarypkg.OpenRoot(root)
+	return err == nil
+}
+
+func (s *Service) EnableICloudDrive(ctx context.Context, moveActive bool) (model.LibraryRegistrySnapshot, error) {
+	libraryRoot := ICloudDriveLibraryRoot()
+	if libraryRoot == "" {
 		return model.LibraryRegistrySnapshot{}, errors.New("iCloud Drive is not available")
 	}
-	base := filepath.Join(root, "OpenKara")
-	libraryRoot := filepath.Join(base, "Library")
-	for _, dir := range []string{"media", "media-g", "stems", "artwork"} {
-		if err := os.MkdirAll(filepath.Join(libraryRoot, dir), 0o755); err != nil {
+	exists := ICloudDriveLibraryExists()
+	if !exists && moveActive {
+		if err := s.copyActiveLibraryToICloud(libraryRoot); err != nil {
+			return model.LibraryRegistrySnapshot{}, err
+		}
+	} else if !exists {
+		if _, err := librarypkg.CreateRoot(libraryRoot); err != nil {
 			return model.LibraryRegistrySnapshot{}, err
 		}
 	}
 	return s.RegisterSyncedFolder(ctx, libraryRoot, "iCloud Drive")
+}
+
+func (s *Service) copyActiveLibraryToICloud(dst string) error {
+	cfgValue := s.cfg.Config()
+	active := cfgValue.ActiveLibrary()
+	if active == nil || active.Kind != model.LibraryKindLocal || active.RootPath == "" {
+		return errors.New("no active local library to move")
+	}
+	src := active.RootPath
+	if _, err := librarypkg.OpenRoot(src); err != nil {
+		return err
+	}
+	if _, err := librarypkg.CreateRoot(dst); err != nil {
+		return err
+	}
+	for _, dir := range []string{"media", "media-g", "stems", "artwork"} {
+		if err := copyDirectoryTree(filepath.Join(src, dir), filepath.Join(dst, dir)); err != nil {
+			return err
+		}
+	}
+	snapshot, err := vacuumSnapshot(filepath.Join(src, cache.LibraryDatabaseFilename))
+	if err != nil {
+		return err
+	}
+	defer os.Remove(snapshot)
+	data, err := os.ReadFile(snapshot)
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(filepath.Join(dst, snapshotObject), data, 0o600)
+}
+
+func copyDirectoryTree(src, dst string) error {
+	return filepath.WalkDir(src, func(path string, entry os.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		rel, err := filepath.Rel(src, path)
+		if err != nil {
+			return err
+		}
+		to := filepath.Join(dst, rel)
+		if entry.IsDir() {
+			return os.MkdirAll(to, 0o755)
+		}
+		if !entry.Type().IsRegular() {
+			return nil
+		}
+		in, err := os.Open(path)
+		if err != nil {
+			return err
+		}
+		out, err := os.OpenFile(to, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600)
+		if err == nil {
+			_, err = io.Copy(out, in)
+		}
+		if out == nil {
+			_ = in.Close()
+			return err
+		}
+		return errors.Join(err, in.Close(), out.Close())
+	})
 }
