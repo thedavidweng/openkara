@@ -195,7 +195,9 @@ func shuffleQueue(store *appstate.Store) {
 		for _, item := range items {
 			entryIDs = append(entryIDs, item.ID)
 		}
-		store.SetQueueOrder(entryIDs)
+		store.Run("Reorder queue", func(ctx context.Context) error {
+			return store.Services.Audio.SetQueueOrder(ctx, entryIDs)
+		})
 		return
 	}
 	store.Queue.Set(items)
@@ -256,7 +258,7 @@ func queueRow(store *appstate.Store, theme uikit.Theme, item model.QueueItem, in
 		store.ShowDialog(appstate.ActiveDialogState{Kind: appstate.DialogSingerPicker, SingerPicker: &appstate.SingerPickerDialog{QueueEntryID: item.ID, Singer: item.Singer}})
 	}
 	attachQueueContextMenu(row, func(m *ui.Menu) {
-		m.Item(queueMenuText(store, "queue.playNow", "Play Now")).OnClick(func() { store.PlaySong(item.SongID) })
+		m.Item(queueMenuText(store, "queue.playNow", "Play Now")).OnClick(func() { playSong(store, item.SongID) })
 		m.Item(queueMenuText(store, "queue.assignSinger", "Assign Singer…")).OnClick(assignSinger)
 		m.Item(queueMenuText(store, "queue.removeFromQueue", "Remove from Queue")).Danger().OnClick(func() { removeQueueItem(store, item.ID) })
 	})

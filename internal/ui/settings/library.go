@@ -50,7 +50,7 @@ func libraryPage(store *appstate.Store, theme uikit.Theme) {
 				if on {
 					enableICloudDriveFlow(store)
 				} else {
-					store.SetICloudDriveEnabled(false, false)
+					setICloudDriveEnabled(store, false, false)
 				}
 			})
 		}
@@ -64,7 +64,7 @@ func remoteICloudRoot() string    { return remoteICloudDriveRoot() }
 
 func enableICloudDriveFlow(store *appstate.Store) {
 	if remoteICloudLibraryExists() {
-		store.SetICloudDriveEnabled(true, false)
+		setICloudDriveEnabled(store, true, false)
 		return
 	}
 	store.ShowDialog(appstate.ActiveDialogState{Kind: appstate.DialogICloudChoice, ICloudChoice: &appstate.ICloudChoiceDialog{}})
@@ -198,7 +198,21 @@ func remoteCacheSection(store *appstate.Store, theme uikit.Theme) {
 			if opt.label == label {
 				bytes := opt.bytes
 				persistConfig(store, "Save remote cache limit", func(c *config.AppConfig) { c.RemoteCacheBytesLimit = &bytes })
-				store.SetRemoteCacheLimit(opt.bytes)
+				service := store.Services.Remote
+				if service == nil {
+					return
+				}
+				store.Run("Set remote cache limit", func(ctx context.Context) error {
+					if err := service.SetCacheLimit(ctx, bytes); err != nil {
+						return err
+					}
+					store.Post(func() {
+						stats := store.RemoteCacheStats.Peek()
+						stats.LimitBytes = bytes
+						store.RemoteCacheStats.Set(stats)
+					})
+					return nil
+				})
 			}
 		}
 	})

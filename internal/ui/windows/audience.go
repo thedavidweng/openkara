@@ -274,11 +274,11 @@ func AudienceView(store *appstate.Store) ui.Element {
 		})
 	})
 	ui.Shortcut(0, ui.KeyEscape, func() { store.AudienceOpen.Set(false) })
-	ui.Shortcut(0, ui.KeySpace, store.TogglePlayback)
-	ui.Shortcut(0, ui.KeyLeft, func() { pos := store.PlaybackPositionMS.Peek(); store.Seek(pos - min(pos, 5000)) })
-	ui.Shortcut(0, ui.KeyRight, func() { store.Seek(store.PlaybackPositionMS.Peek() + 5000) })
-	ui.Shortcut(0, ui.KeyUp, func() { store.SetVolume(min(float32(1), store.Playback.Peek().Volume+0.05)) })
-	ui.Shortcut(0, ui.KeyDown, func() { store.SetVolume(max(float32(0), store.Playback.Peek().Volume-0.05)) })
+	ui.Shortcut(0, ui.KeySpace, func() { toggleAudio(store) })
+	ui.Shortcut(0, ui.KeyLeft, func() { pos := store.PlaybackPositionMS.Peek(); seekAudio(store, pos-min(pos, 5000)) })
+	ui.Shortcut(0, ui.KeyRight, func() { seekAudio(store, store.PlaybackPositionMS.Peek()+5000) })
+	ui.Shortcut(0, ui.KeyUp, func() { volumeAudio(store, min(float32(1), store.Playback.Peek().Volume+0.05)) })
+	ui.Shortcut(0, ui.KeyDown, func() { volumeAudio(store, max(float32(0), store.Playback.Peek().Volume-0.05)) })
 	wake()
 	return root
 }

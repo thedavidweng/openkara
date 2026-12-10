@@ -81,13 +81,19 @@ func trackKey(track model.StreamingTrack) string {
 }
 func playStreamingTrack(store *appstate.Store, track model.StreamingTrack) {
 	if track.LibrarySongID != nil && *track.LibrarySongID != "" {
-		store.PlaySong(*track.LibrarySongID)
+		playSong(store, *track.LibrarySongID)
 		return
 	}
 	if store.Services != nil && store.Services.Catalog != nil {
 		runValue(store, "Play streaming preview", func(ctx context.Context) (model.StreamingPreview, error) {
 			return store.Services.Catalog.Preview(ctx, track.SourceID, track.RemoteTrackID)
-		}, store.PlayStreamingPreview)
+		}, func(preview model.StreamingPreview) {
+			if store.Services != nil && store.Services.Audio != nil {
+				store.Run("Play streaming preview", func(ctx context.Context) error {
+					return store.Services.Audio.PlayStream(ctx, preview)
+				})
+			}
+		})
 	}
 }
 
@@ -662,7 +668,7 @@ func GlobalSearchView(store *appstate.Store) ui.Element {
 					ui.Text("No local matches").Style(style.TextColor(theme.TextMuted), style.FontSize(theme.Type.Small))
 				}
 				for _, song := range local {
-					searchResultRow(theme, stringOrNil(song.Title, "Untitled"), stringOrNil(song.Artist, ""), "Play "+stringOrNil(song.Title, "song"), func() { store.PlaySong(song.Hash) })
+					searchResultRow(theme, stringOrNil(song.Title, "Untitled"), stringOrNil(song.Artist, ""), "Play "+stringOrNil(song.Title, "song"), func() { playSong(store, song.Hash) })
 				}
 			})
 			for _, source := range store.StreamingSources.Get() {

@@ -229,11 +229,63 @@ func queueSongs(store *appstate.Store, ids []string, next bool) {
 	if len(ids) == 0 {
 		return
 	}
-	if next {
-		store.PlayNextSongs(ids, "")
+	if store.Services == nil || store.Services.Audio == nil {
 		return
 	}
-	store.EnqueueSongs(ids, "")
+	verb := "Enqueue songs"
+	call := store.Services.Audio.Enqueue
+	if next {
+		verb = "Play songs next"
+		call = store.Services.Audio.PlayNext
+	}
+	store.RunValue(verb, func(ctx context.Context) (any, error) { return call(ctx, ids, "") }, func(value any) {
+		if items, ok := value.([]model.QueueItem); ok {
+			store.Queue.Set(items)
+		}
+	})
+}
+
+// playbackSnapshot applies a snapshot returned by the audio engine for verbs
+// that do not emit a state hook of their own.
+func playbackSnapshot(store *appstate.Store, action string, call func(context.Context) (model.PlaybackSnapshot, error)) {
+	if store.Services == nil || store.Services.Audio == nil {
+		return
+	}
+	store.RunValue(action, func(ctx context.Context) (any, error) { return call(ctx) }, func(value any) {
+		if snapshot, ok := value.(model.PlaybackSnapshot); ok {
+			store.Playback.Set(snapshot)
+		}
+	})
+}
+
+func seekAudio(store *appstate.Store, positionMS uint64) {
+	engine := store.Services.Audio
+	playbackSnapshot(store, "Seek", func(ctx context.Context) (model.PlaybackSnapshot, error) { return engine.Seek(ctx, positionMS) })
+}
+
+func volumeAudio(store *appstate.Store, volume float32) {
+	engine := store.Services.Audio
+	playbackSnapshot(store, "Set volume", func(ctx context.Context) (model.PlaybackSnapshot, error) { return engine.SetVolume(ctx, volume) })
+}
+
+func toggleAudio(store *appstate.Store) {
+	if store.Services == nil || store.Services.Audio == nil {
+		return
+	}
+	engine := store.Services.Audio
+	if store.Playback.Peek().IsPlaying {
+		playbackSnapshot(store, "Pause", engine.Pause)
+	} else {
+		playbackSnapshot(store, "Play", engine.Play)
+	}
+}
+
+func playSong(store *appstate.Store, songID string) {
+	if store.Services == nil || store.Services.Audio == nil {
+		return
+	}
+	engine := store.Services.Audio
+	playbackSnapshot(store, "Play song", func(ctx context.Context) (model.PlaybackSnapshot, error) { return engine.Load(ctx, songID, 0, true) })
 }
 
 type deletionInvalidator interface {
@@ -332,7 +384,7 @@ func toggleMute(store *appstate.Store) {
 	} else {
 		volume = 0
 	}
-	store.SetVolume(volume)
+	volumeAudio(store, volume)
 }
 
 func adjustLyricsFont(store *appstate.Store, delta float32) {

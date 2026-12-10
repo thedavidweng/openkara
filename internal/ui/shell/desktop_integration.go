@@ -40,11 +40,11 @@ func seekBy(store *appstate.Store, delta int64) {
 	if playback.DurationMS != nil && uint64(position) > *playback.DurationMS {
 		position = int64(*playback.DurationMS)
 	}
-	store.Seek(uint64(position))
+	seekAudio(store, uint64(position))
 }
 
 func adjustVolume(store *appstate.Store, delta float32) {
-	store.SetVolume(max(float32(0), min(float32(1), store.Playback.Peek().Volume+delta)))
+	volumeAudio(store, max(float32(0), min(float32(1), store.Playback.Peek().Volume+delta)))
 }
 
 func handleEscape(store *appstate.Store, win *mygo.Window) bool {
@@ -143,7 +143,7 @@ func HandleKeyEvent(store *appstate.Store, ev ui.KeyEvent, windows ...*mygo.Wind
 	case ui.KeyF:
 		toggleFullscreen(store, win)
 	case ui.KeySpace:
-		store.TogglePlayback()
+		toggleAudio(store)
 	case ui.KeyUp:
 		adjustVolume(store, 0.05)
 	case ui.KeyDown:
