@@ -39,18 +39,6 @@ type RemoteRangeResolver interface {
 	OpenRangeReader(ctx context.Context, songID string) (io.ReadSeekCloser, int64, error)
 }
 
-type RemoteRangeResolverFunc func(ctx context.Context, songID string) (io.ReadSeekCloser, int64, error)
-
-func (f RemoteRangeResolverFunc) OpenRangeReader(ctx context.Context, songID string) (io.ReadSeekCloser, int64, error) {
-	return f(ctx, songID)
-}
-
-type SongResolverFunc func(ctx context.Context, songID string) (model.Song, error)
-
-func (f SongResolverFunc) ResolveSong(ctx context.Context, songID string) (model.Song, error) {
-	return f(ctx, songID)
-}
-
 type MapSongResolver map[string]model.Song
 
 func (m MapSongResolver) ResolveSong(_ context.Context, songID string) (model.Song, error) {
