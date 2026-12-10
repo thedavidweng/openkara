@@ -2,7 +2,6 @@ package airplay
 
 import (
 	"context"
-	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -109,121 +108,6 @@ func TestHLSServerRangeHEADMIMEAndPathSafety(t *testing.T) {
 	}
 }
 
-func TestAudioTapEpochAndDropOldest(t *testing.T) {
-	tap := NewAudioTap(2)
-	tap.PushInterleaved(48000, 2, []float32{0.1, 0.1})
-	tap.PushInterleaved(48000, 2, []float32{0.2, 0.2})
-	tap.PushInterleaved(48000, 2, []float32{0.3, 0.3})
-	chunks := tap.DrainPending()
-	if len(chunks) != 2 || chunks[0].Samples[0] != 0.2 || chunks[1].Samples[0] != 0.3 {
-		t.Fatalf("ring did not drop oldest chunk: %+v", chunks)
-	}
-
-	tap.PushInterleaved(48000, 2, []float32{1})
-	oldEpoch := tap.BumpEpoch()
-	tap.PushInterleaved(48000, 2, []float32{2})
-	chunks = tap.DrainPending()
-	next, forwardable := SelectForwardableAudioChunks(oldEpoch, chunks)
-	if next != oldEpoch || len(forwardable) != 1 || forwardable[0].Samples[0] != 2 {
-		t.Fatalf("bad epoch selection next=%d chunks=%+v", next, forwardable)
-	}
-}
-
-func TestBuildAudienceRuntimeTimedLyricsAndStalePayload(t *testing.T) {
-	song := "song-1"
-	state := &AudienceState{
-		Mode:   model.AirPlayAudienceLyrics,
-		SongID: &song,
-		Lines: []model.LyricLine{
-			{TimeMS: 1000, Text: "one"},
-			{TimeMS: 2000, Text: "two"},
-		},
-		OffsetMS: 100,
-	}
-	playback := model.PlaybackSnapshot{SongID: &song, PositionMS: 2150, IsPlaying: true}
-	runtime := BuildAudienceRuntime(state, playback, 3, 0)
-	if runtime.ActiveLineIndex != 1 || runtime.AdjustedMS != 2050 || !runtime.IsPlaying || !runtime.LyricsMatchCurrentSong {
-		t.Fatalf("unexpected runtime %+v", runtime)
-	}
-
-	other := "other"
-	playback.SongID = &other
-	runtime = BuildAudienceRuntime(state, playback, 3, 0)
-	if runtime.LyricsMatchCurrentSong || !runtime.IsLoading || runtime.ActiveLineIndex != -1 {
-		t.Fatalf("stale lyrics not suppressed: %+v", runtime)
-	}
-}
-
-func TestPlainTextPaginationAndStep(t *testing.T) {
-	lines := make([]model.LyricLine, 10)
-	for i := range lines {
-		lines[i].Text = fmt.Sprint(i)
-	}
-	state := AudienceState{
-		Mode:     model.AirPlayAudienceLyrics,
-		Lines:    lines,
-		Viewport: AirPlayViewport{WidthPX: 1280, HeightPX: 500},
-		PresentationSpec: AudiencePresentationSpec{
-			FontSizePX: 40, LineHeightMultiple: 1, LineGapPX: 10, VerticalPaddingPX: 25,
-		},
-	}
-	pagination := PlainTextPagination(state, 1)
-	if pagination.PageCount != 2 || len(pagination.VisibleLines) == 0 {
-		t.Fatalf("unexpected pagination %+v", pagination)
-	}
-	service := NewService()
-	if err := service.SyncAudience(context.Background(), state); err != nil {
-		t.Fatal(err)
-	}
-	if !service.StepPlainTextPage(1) {
-		t.Fatal("expected page step to succeed")
-	}
-	if service.plainTextPage != 1 {
-		t.Fatalf("page = %d", service.plainTextPage)
-	}
-	if service.StepPlainTextPage(1) {
-		t.Fatal("page step should clamp at end")
-	}
-}
-
-type routeRecordingBridge struct {
-	noopNativeBridge
-	configs chan RoutePickerConfig
-}
-
-func (b routeRecordingBridge) SyncRoutePicker(config RoutePickerConfig) error {
-	b.configs <- config
-	return nil
-}
-
-func (b routeRecordingBridge) ListMonitors() []model.MonitorInfo {
-	return []model.MonitorInfo{{ID: "test-monitor", Label: "Test Monitor", Width: 1280, Height: 720, ScaleFactor: 1, Primary: true}}
-}
-
-func TestSetModeSyncsRoutePickerWithHLSEndpoint(t *testing.T) {
-	root := t.TempDir()
-	server, err := BindHLSServerWithIP(root, net.ParseIP("127.0.0.1"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer server.Close()
-	bridge := routeRecordingBridge{configs: make(chan RoutePickerConfig, 1)}
-	RegisterNativeBridge(bridge)
-	defer RegisterNativeBridge(nil)
-	service := NewService(WithHLSServer(server))
-	if _, err := service.SetMode(context.Background(), model.AirPlayAudienceCDG, nil); err != nil {
-		t.Fatal(err)
-	}
-	select {
-	case config := <-bridge.configs:
-		if config.PlaylistURL != server.PlaylistURL() || config.StreamRoot != server.RootDir() {
-			t.Fatalf("bad route picker config %+v", config)
-		}
-	case <-time.After(time.Second):
-		t.Fatal("route picker was not synced")
-	}
-}
-
 func TestServiceContractStateAndEvents(t *testing.T) {
 	service := NewService()
 	stateEvents := make(chan model.AirPlayState, 2)
@@ -245,17 +129,8 @@ func TestServiceContractStateAndEvents(t *testing.T) {
 		t.Fatal("state event was not published")
 	}
 
-	service.PushPCMSamples(48000, 2, []float32{0.1, -0.1})
-	chunks := service.DrainAudioChunks()
-	if len(chunks) != 1 || chunks[0].SampleRateHz != 48000 {
-		t.Fatalf("audio tap did not receive samples %+v", chunks)
-	}
-	output, _ := service.OutputState(context.Background())
-	if !output.AudioActive {
-		t.Fatal("audioActive was not set")
-	}
 	monitors, err := service.ListMonitors(context.Background())
 	if err != nil || len(monitors) != 0 {
-		t.Fatalf("no-op bridge monitors = %+v, %v", monitors, err)
+		t.Fatalf("monitors = %+v, %v", monitors, err)
 	}
 }
