@@ -581,7 +581,7 @@ func songBatchProgress(store *appstate.Store, theme uikit.Theme, song model.Song
 		if !batchSeparationInProgress(store.BatchSeparation.Get()) || !hasStatus || status.State != model.SeparationRunning {
 			return
 		}
-		uikit.ProgressBar(theme, float64(status.Percent)/100).Style(s.Width(s.Percent(100)), s.Height(3.25), s.Radius(9999), s.Margin(4.875, 0, 0, 0), s.NoShrink(true))
+		ui.ProgressBar(float64(status.Percent)/100).Style(s.Width(s.Percent(100)), s.Height(3.25), s.Radius(9999), s.Margin(4.875, 0, 0, 0), s.NoShrink(true))
 	})
 }
 
@@ -992,7 +992,7 @@ func sortSelector(store *appstate.Store, theme uikit.Theme) ui.Element {
 			update(func() { sortSignal.Set(option) })
 		}
 	})
-	return uikit.Select(theme, sortSignal, []string{tr(store, "sidebar.sortMode.recently_imported"), tr(store, "sidebar.sortMode.title_asc"), tr(store, "sidebar.sortMode.artist_asc")}).Style(
+	return ui.Select(sortSignal, []string{tr(store, "sidebar.sortMode.recently_imported"), tr(store, "sidebar.sortMode.title_asc"), tr(store, "sidebar.sortMode.artist_asc")}).Style(
 		s.Radius(8), s.Padding(1.625, 4.875), s.FontSize(11), s.TextColor(theme.Text), s.NoShrink(true), controlSurface(theme))
 }
 

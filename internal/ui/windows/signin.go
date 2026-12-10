@@ -360,7 +360,7 @@ func SignInChallengeView(store *appstate.Store, manager *SignInManager) ui.Eleme
 	box.Children(func() {
 		ui.Dynamic(func() {
 			challenge := store.ActiveSignInChallenge.Get()
-			uikit.Card(theme, func() {
+			ui.Column().Style(style.Background(theme.Surface), style.BorderWidth(1), style.BorderColor(theme.Border), style.Radius(theme.Radius.LG), style.Padding(theme.Spacing.LG), style.Gap(theme.Spacing.MD)).Children(func() {
 				ui.Text(tr(store, "a11y.connectAccount")).Style(style.FontSize(13), style.FontWeight(style.Semibold), style.TextColor(theme.Text), style.TextAlign(style.Center))
 				if challenge == nil {
 					uikit.Button(theme, tr(store, "catalog.streaming.connect"), uikit.ButtonOptions{Variant: uikit.ButtonSecondary, Size: uikit.ButtonSmall, OnClick: func() {

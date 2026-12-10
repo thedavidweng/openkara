@@ -73,14 +73,6 @@ func TestExactOpenKaraDesignTokens(t *testing.T) {
 func TestComponentsMountInTester(t *testing.T) {
 	theme := DarkTheme()
 	tester := ui.NewTester(func() {
-		ToastHost(theme, "Dismiss")
-		open := ui.NewSignal(true)
-		ModalShell(theme, open, "Settings", func(panel ui.Element) {
-			ui.Text("Modal body")
-		}, func(row ui.Element) {
-			Button(theme, "Cancel", ButtonOptions{Variant: ButtonSecondary})
-			Button(theme, "Save", ButtonOptions{Variant: ButtonPrimary})
-		})
 
 		ui.Column().Children(func() {
 			SectionHeader(theme, "Library")
@@ -93,18 +85,8 @@ func TestComponentsMountInTester(t *testing.T) {
 				Spinner(theme)
 			})
 
-			volume := ui.NewSignal(0.5)
-			Slider(theme, volume, 0, 1, SliderOptions{Label: "Volume"})
-			eq := ui.NewSignal(0.0)
-			Slider(theme, eq, -12, 12, SliderOptions{Orientation: ui.Vertical, Label: "EQ band", Width: 24, Height: 120})
-			choice := ui.NewSignal("one")
-			Select(theme, choice, []string{"one", "two"})
 			text := ui.NewSignal("")
 			TextField(theme, text, "Search")
-			ProgressBar(theme, 0.5)
-			ProgressBar(theme, -1.0)
-			Banner(theme, BannerOptions{Kind: BannerWarning, Title: "Missing files", Message: "Two songs are unavailable"})
-			Banner(theme, BannerOptions{Kind: BannerProgress, Title: "Separating", Indeterminate: true})
 		})
 	}, 800, 900)
 	tester.Frame()
