@@ -35,61 +35,21 @@ func (p Packet) IsCDGCommand() bool {
 	return false
 }
 
-type DiagnosticKind string
-
-const DiagnosticTrailingBytes DiagnosticKind = "trailing_bytes"
-
-type ParseDiagnostic struct {
-	Kind          DiagnosticKind
-	TrailingBytes int
-}
-
-// ZipError distinguishes container/entry failures from plain CDG read
-// failures so the service can expose the frozen zip_failed error code.
 type ZipError struct{ Err error }
 
 func (e ZipError) Error() string { return e.Err.Error() }
 func (e ZipError) Unwrap() error { return e.Err }
 
-type ParseResult struct {
-	Packets    []Packet
-	Diagnostic *ParseDiagnostic
-}
-
-func (r ParseResult) HasCDGCommands() bool {
-	for _, packet := range r.Packets {
-		if packet.IsCDGCommand() {
-			return true
-		}
-	}
-	return false
-}
-
-func ParseBytes(raw []byte) []Packet { return ParseBytesWithDiagnostics(raw).Packets }
-
-func ParseBytesWithDiagnostics(raw []byte) ParseResult {
+func ParseBytes(raw []byte) []Packet {
 	packets := make([]Packet, len(raw)/PacketSize)
 	for i := range packets {
 		off := i * PacketSize
 		copy(packets[i].Data[:], raw[off+4:off+20])
 		packets[i].Command, packets[i].Instruction = raw[off], raw[off+1]
 	}
-	var diagnostic *ParseDiagnostic
-	if trailing := len(raw) % PacketSize; trailing != 0 {
-		diagnostic = &ParseDiagnostic{Kind: DiagnosticTrailingBytes, TrailingBytes: trailing}
-	}
-	return ParseResult{Packets: packets, Diagnostic: diagnostic}
+	return packets
 }
 
-func ParseFile(path string) ([]Packet, error) {
-	raw, err := os.ReadFile(path)
-	if err != nil {
-		return nil, fmt.Errorf("read CDG file %s: %w", path, err)
-	}
-	return ParseBytes(raw), nil
-}
-
-// ExtractCDGZip returns the first .cdg member of a Media+G zip archive.
 func ExtractCDGZip(path string) ([]byte, error) {
 	archive, err := zip.OpenReader(path)
 	if err != nil {
@@ -105,12 +65,9 @@ func ExtractCDGZip(path string) ([]byte, error) {
 			return nil, fmt.Errorf("open %s in %s: %w", file.Name, path, err)
 		}
 		data, readErr := io.ReadAll(reader)
-		closeErr := reader.Close()
+		_ = reader.Close()
 		if readErr != nil {
 			return nil, fmt.Errorf("read %s in %s: %w", file.Name, path, readErr)
-		}
-		if closeErr != nil {
-			return nil, closeErr
 		}
 		return data, nil
 	}
