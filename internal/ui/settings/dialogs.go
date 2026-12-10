@@ -12,92 +12,150 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/thedavidweng/openkara/internal/model"
 	appstate "github.com/thedavidweng/openkara/internal/ui/state"
-	"github.com/thedavidweng/openkara/internal/ui/uikit"
 )
 
-// DialogHost renders the active store dialog, plus the deep-link registry confirmation.
+// DialogHost only routes the app-wide dialog state to the small feature-local
+// implementations in this package.
 func DialogHost(store *appstate.Store) ui.Element {
 	root := ui.Column()
 	root.Children(func() {
+		libraryFlowGuard(store)
 		ui.Dynamic(func() {
 			active := store.ActiveDialog.Get()
-			ui.Untrack(func() any {
-				switch {
-				case active.Kind == appstate.DialogConfirmation && active.Confirmation != nil:
+			switch active.Kind {
+			case appstate.DialogConfirmation:
+				if active.Confirmation != nil {
 					confirmationDialog(store, active.Confirmation)
-				case active.Kind == appstate.DialogInput && active.Input != nil:
-					inputDialog(store, active.Input)
-				case active.Kind == appstate.DialogSongEdit && active.SongEdit != nil:
-					songEditDialog(store, active.SongEdit)
-				case active.Kind == appstate.DialogSongProperties && active.SongProperties != nil:
-					songPropertiesDialog(store, active.SongProperties)
-				case active.Kind == appstate.DialogLyricsEdit && active.LyricsEdit != nil:
-					lyricsEditDialog(store, active.LyricsEdit)
-				case active.Kind == appstate.DialogCdgImportChoice && active.CdgImportChoice != nil:
-					cdgImportChoiceDialog(store, active.CdgImportChoice)
-				case active.Kind == appstate.DialogLibraryDecision && active.LibraryDecision != nil:
-					libraryDecisionDialog(store, active.LibraryDecision)
-				case active.Kind == appstate.DialogPlayableMatch && active.PlayableMatch != nil:
-					playableMatchDialog(store, active.PlayableMatch)
-				case active.Kind == appstate.DialogSingerPicker && active.SingerPicker != nil:
-					singerPickerDialog(store, active.SingerPicker)
-				case active.Kind == appstate.DialogIntegrityReport && active.IntegrityReport != nil:
-					integrityReportDialog(store, active.IntegrityReport)
-				case active.Kind == appstate.DialogSourceAction && active.SourceAction != nil:
-					sourceActionDialog(store, active.SourceAction)
-				case active.Kind == appstate.DialogSourceMarket && active.SourceMarket != nil:
-					sourceMarketDialog(store, active.SourceMarket)
-				case active.Kind == appstate.DialogRemoteWizard && active.RemoteWizard != nil:
-					remoteWizardDialog(store, active.RemoteWizard)
-				case active.Kind == appstate.DialogICloudChoice:
-					icloudChoiceDialog(store)
 				}
-				return nil
-			})
+			case appstate.DialogInput:
+				if active.Input != nil {
+					inputDialog(store, active.Input)
+				}
+			case appstate.DialogSongEdit:
+				if active.SongEdit != nil {
+					songInfoDialog(store, active.SongEdit.Song.Hash, &active.SongEdit.Song, true)
+				}
+			case appstate.DialogSongProperties:
+				if active.SongProperties != nil {
+					songInfoDialog(store, active.SongProperties.SongID, nil, false)
+				}
+			case appstate.DialogLyricsEdit:
+				if active.LyricsEdit != nil {
+					lyricsEditDialog(store, active.LyricsEdit)
+				}
+			case appstate.DialogSingerPicker:
+				if active.SingerPicker != nil {
+					singerPickerDialog(store, active.SingerPicker)
+				}
+			case appstate.DialogPlayableMatch:
+				if active.PlayableMatch != nil {
+					playableMatchDialog(store, active.PlayableMatch)
+				}
+			case appstate.DialogLibraryDecision:
+				if active.LibraryDecision != nil {
+					libraryDecisionDialog(store, active.LibraryDecision)
+				}
+			case appstate.DialogCdgImportChoice:
+				if active.CdgImportChoice != nil {
+					cdgImportChoiceDialog(store, active.CdgImportChoice)
+				}
+			case appstate.DialogIntegrityReport:
+				if active.IntegrityReport != nil {
+					integrityReportDialog(store, active.IntegrityReport)
+				}
+			case appstate.DialogSourceAction:
+				if active.SourceAction != nil {
+					sourceActionDialog(store, active.SourceAction)
+				}
+			case appstate.DialogSourceMarket:
+				if active.SourceMarket != nil {
+					sourceMarketDialog(store, active.SourceMarket)
+				}
+			case appstate.DialogICloudChoice:
+				choice := ui.NewSignal(true)
+				ui.Watch(choice.Get, func(open, _ bool) {
+					if !open {
+						store.CloseDialog()
+					}
+				})
+				iCloudChoiceDialog(store, choice, func(move bool) {
+					setICloudDriveEnabled(store, true, move)
+					store.CloseDialog()
+				}, store.CloseDialog)
+			}
 		})
-		ui.Show(func() bool {
-			return store.ActiveDialog.Get().Kind == appstate.DialogNone && store.PendingRegistryURL.Get() != ""
-		}, func() {
-			registryConfirmDialog(store, store.PendingRegistryURL.Peek())
+
+		ui.Dynamic(func() {
+			if raw := strings.TrimSpace(store.PendingRegistryURL.Get()); raw != "" {
+				open := ui.NewSignal(true)
+				ui.Watch(open.Get, func(value, _ bool) {
+					if !value {
+						store.PendingRegistryURL.Set("")
+					}
+				})
+				ui.AlertDialog(open, tr(store, "settings.streaming.registries.addTitle"), tr(store, "settings.streaming.registries.addBody", map[string]any{"url": raw}),
+					ui.AlertButton{Label: tr(store, "common.cancel"), OnClick: func() { store.PendingRegistryURL.Set("") }},
+					ui.AlertButton{Label: tr(store, "settings.streaming.registries.addConfirm"), OnClick: func() {
+						store.PendingRegistryURL.Set("")
+						runSourceTask(store, func(ctx context.Context) error {
+							_, err := store.Services.SourceHost.AddRegistry(ctx, raw)
+							return err
+						})
+					}},
+				)
+			}
 		})
 	})
 	return root
 }
 
-func icloudChoiceDialog(store *appstate.Store) {
-	theme := themeOf(store)
-	modal(store, tr(store, "settings.library.icloudDrive"), 390, func() {
-		ui.Text(trd(store, "settings.library.icloudChoiceMessage")).Style(style.FontSize(theme.Type.Body), style.TextColor(theme.TextDim), style.LineHeight(1.35))
-	}, func() {
-		closeDialogButton(store, theme, trd(store, "common.cancel"))
-		uikit.Button(theme, trd(store, "settings.library.icloudMoveActive"), uikit.ButtonOptions{Variant: uikit.ButtonSecondary, OnClick: func() {
-			store.CloseDialog()
-			setICloudDriveEnabled(store, true, true)
-		}})
-		uikit.Button(theme, trd(store, "settings.library.icloudCreate"), uikit.ButtonOptions{Variant: uikit.ButtonPrimary, OnClick: func() {
-			store.CloseDialog()
-			setICloudDriveEnabled(store, true, false)
-		}})
+// libraryFlowGuard is the small composition glue for the two full-screen
+// states owned by this package. Store.ActiveView already names them, but no
+// other package may set them.
+func libraryFlowGuard(store *appstate.Store) {
+	type flowState struct{ ready, loading, missing, noActive bool }
+	ui.Watch(func() flowState {
+		status := store.LibraryStatus.Get()
+		return flowState{status.Ready, status.Loading, status.Registry.ActiveLibraryUnavailable != nil, status.Registry.ActiveLibraryID == nil}
+	}, func(state, _ flowState) {
+		if !state.ready || state.loading {
+			return
+		}
+		current := store.ActiveView.Peek()
+		switch {
+		case state.missing:
+			if current != appstate.ViewMissingLibrary {
+				store.ActiveView.Set(appstate.ViewMissingLibrary)
+			}
+		case state.noActive:
+			if current == appstate.ViewLibrary {
+				store.ActiveView.Set(appstate.ViewOnboarding)
+			}
+		case current == appstate.ViewMissingLibrary:
+			store.ActiveView.Set(appstate.ViewLibrary)
+		}
 	})
 }
 
 func confirmationDialog(store *appstate.Store, d *appstate.ConfirmationDialog) {
-	modal(store, d.Title, 340, func() {
-		if d.Message != "" {
-			ui.Text(d.Message).Style(style.FontSize(themeOf(store).Type.Body), style.TextColor(themeOf(store).TextDim), style.LineHeight(1.35))
+	open := ui.NewSignal(true)
+	ui.Watch(open.Get, func(value, _ bool) {
+		if !value {
+			store.CloseDialog()
 		}
-	}, func() {
-		cancelConfirmButtons(store, themeOf(store), strv(&d.ConfirmLabel, tr(store, "common.confirm")), d.Danger, func() {
+	})
+	ui.AlertDialog(open, d.Title, d.Message,
+		ui.AlertButton{Label: strv(&d.CancelLabel, tr(store, "common.cancel")), OnClick: store.CloseDialog},
+		ui.AlertButton{Label: d.ConfirmLabel, Destructive: d.Danger, OnClick: func() {
 			store.CloseDialog()
 			if d.OnConfirm != nil {
 				d.OnConfirm()
 			}
-		})
-	})
+		}},
+	)
 }
 
 func inputDialog(store *appstate.Store, d *appstate.InputDialog) {
-	theme := themeOf(store)
 	value := ui.NewSignal(d.Value)
 	submit := func() {
 		store.CloseDialog()
@@ -107,74 +165,44 @@ func inputDialog(store *appstate.Store, d *appstate.InputDialog) {
 	}
 	modal(store, d.Title, 380, func() {
 		if d.Message != "" {
-			ui.Text(d.Message).Style(style.FontSize(theme.Type.Body), style.TextColor(theme.TextDim), style.LineHeight(1.35))
+			ui.Text(d.Message).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted), style.LineHeight(1.3))
 		}
-		field := uikit.TextField(theme, value, d.Placeholder)
-		field.Style(style.Width(style.Fill))
-		field.OnSubmit(submit)
+		ui.TextInput(value).Placeholder(d.Placeholder).OnSubmit(submit).Label(d.Title).Style(style.Width(style.Fill)).Focus()
 	}, func() {
-		cancelConfirmButtons(store, theme, strv(&d.SubmitLabel, tr(store, "common.save")), false, submit)
+		closeDialogButton(store, trd(store, "common.cancel"))
+		ui.PrimaryButton(strv(&d.SubmitLabel, tr(store, "common.save"))).OnClick(submit)
 	})
 }
 
-func songEditDialog(store *appstate.Store, d *appstate.SongEditDialog) {
-	theme := themeOf(store)
-	title := ui.NewSignal(strv(d.Song.Title, ""))
-	artist := ui.NewSignal(strv(d.Song.Artist, ""))
-	language := ui.NewSignal(strv(d.Song.Language, ""))
-	instrumental := ui.NewSignal(d.Song.Instrumental)
-	modal(store, tr(store, "songEdit.title"), 380, func() {
-		labeledField(store, theme, "songEdit.titleLabel", title, tr(store, "songEdit.titlePlaceholder"))
-		labeledField(store, theme, "songEdit.artistLabel", artist, tr(store, "songEdit.artistPlaceholder"))
-		labeledField(store, theme, "settings.language.label", language, "")
-		if album := strv(d.Song.Album, ""); album != "" {
-			detailRow(theme, "Album", album)
-		}
-		uikit.Row(theme.Spacing.SM,
-			func() { ui.Switch(instrumental, "").Label(tr(store, "songProperties.instrumental")) },
-			func() {
-				ui.Text(trd(store, "songProperties.instrumental")).Style(style.FontSize(theme.Type.Body), style.TextColor(theme.Text))
-			},
-		).Style(style.Align(style.Center))
-	}, func() {
-		cancelConfirmButtons(store, theme, tr(store, "common.save"), false, func() {
-			store.CloseDialog()
-			if store.Services == nil || store.Services.Library == nil {
-				return
+// songInfoDialog is the merged Edit Info/Properties sheet. Editable metadata is
+// first; read-only file details stay below it, so the two old sheets no longer
+// duplicate the same identity information.
+func songInfoDialog(store *appstate.Store, songID string, editSong *model.Song, editable bool) {
+	var song *model.Song
+	if editSong != nil {
+		song = editSong
+	} else {
+		for _, candidate := range store.Songs.Peek() {
+			if candidate.Hash == songID {
+				copy := candidate
+				song = &copy
 			}
-			songID := d.Song.Hash
-			titleValue := strings.TrimSpace(title.Peek())
-			artistValue := strings.TrimSpace(artist.Peek())
-			languageValue := strings.TrimSpace(language.Peek())
-			instrumentalValue := instrumental.Peek()
-			store.Run(tr(store, "songEdit.title"), func(ctx context.Context) error {
-				library := store.Services.Library
-				if err := library.UpdateSongMetadata(ctx, songID, &titleValue, &artistValue); err != nil {
-					return err
-				}
-				if err := library.SetSongInstrumental(ctx, songID, instrumentalValue); err != nil {
-					return err
-				}
-				var languagePtr *string
-				if languageValue != "" {
-					languagePtr = &languageValue
-				}
-				if err := library.SetSongLanguage(ctx, songID, languagePtr); err != nil {
-					return err
-				}
-				store.RefreshLibrary()
-				return nil
-			})
-		})
-	})
-}
-
-func songPropertiesDialog(store *appstate.Store, d *appstate.SongPropertiesDialog) {
-	theme := themeOf(store)
+		}
+	}
+	title := ui.NewSignal("")
+	artist := ui.NewSignal("")
+	language := ui.NewSignal("")
+	instrumental := ui.NewSignal(false)
+	if song != nil {
+		title.Set(strv(song.Title, ""))
+		artist.Set(strv(song.Artist, ""))
+		language.Set(strv(song.Language, ""))
+		instrumental.Set(song.Instrumental)
+	}
 	properties := ui.NewSignalFunc[*model.SongProperties](nil, nil)
 	if store.Services != nil && store.Services.Library != nil {
-		store.RunValue(tr(store, "songProperties.title"), func(ctx context.Context) (any, error) {
-			props, err := store.Services.Library.SongProperties(ctx, d.SongID)
+		store.RunValue(tr(store, "songInfo.title"), func(ctx context.Context) (any, error) {
+			props, err := store.Services.Library.SongProperties(ctx, songID)
 			return &props, err
 		}, func(value any) {
 			if props, ok := value.(*model.SongProperties); ok {
@@ -182,88 +210,81 @@ func songPropertiesDialog(store *appstate.Store, d *appstate.SongPropertiesDialo
 			}
 		})
 	}
-	var song *model.Song
-	for _, candidate := range store.Songs.Peek() {
-		if candidate.Hash == d.SongID {
-			song = &candidate
+	modal(store, tr(store, "songInfo.title"), 480, func() {
+		if editable {
+			field(store, "songEdit.titleLabel", title, tr(store, "songEdit.titlePlaceholder"))
+			field(store, "songEdit.artistLabel", artist, tr(store, "songEdit.artistPlaceholder"))
+			field(store, "settings.language.label", language, "")
+			ui.Row().Style(style.Align(style.Center), style.Gap(8)).Children(func() {
+				ui.Switch(instrumental, "").Label(tr(store, "songProperties.instrumental"))
+				ui.Text(trd(store, "songProperties.instrumental")).Style(style.FontSize(12))
+			})
+		} else if song != nil {
+			detailLine(tr(store, "songEdit.titleLabel"), strv(song.Title, tr(store, "common.unknownTitle")))
+			detailLine(tr(store, "songEdit.artistLabel"), strv(song.Artist, tr(store, "common.unknownArtist")))
 		}
-	}
-	modal(store, tr(store, "songProperties.title"), 430, func() {
-		ui.Text(func() string {
-			store.Locale.Get()
-			lines := []string{}
-			if song != nil {
-				lines = append(lines,
-					tr(store, "songEdit.titleLabel")+": "+strv(song.Title, tr(store, "common.unknownTitle")),
-					tr(store, "songEdit.artistLabel")+": "+strv(song.Artist, tr(store, "common.unknownArtist")),
-				)
-				if song.FilePath != nil {
-					lines = append(lines, "Path: "+*song.FilePath)
-				}
-				graphics := tr(store, "songProperties.notApplicable")
-				if song.IsMediaGZip() {
-					graphics = tr(store, "songProperties.mediaGZip")
-				} else if song.IsMediaG() {
-					graphics = tr(store, "songProperties.mediaGPaired")
-				}
-				lines = append(lines, tr(store, "songProperties.graphics")+": "+graphics)
+		if song != nil && song.FilePath != nil {
+			detailLine(tr(store, "songInfo.path"), *song.FilePath)
+		}
+		ui.Dynamic(func() {
+			props := properties.Get()
+			if props == nil {
+				ui.Text(trd(store, "common.loading")).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted))
+				return
 			}
-			if props := properties.Get(); props != nil {
-				lines = append(lines,
-					tr(store, "songProperties.format")+": "+props.Format,
-					tr(store, "songProperties.duration")+": "+fmtDurationMS(props.DurationMS),
-				)
-				if props.SampleRateHz != nil {
-					lines = append(lines, fmt.Sprintf("%s: %d Hz", tr(store, "songProperties.sampleRate"), *props.SampleRateHz))
-				}
-				if props.Channels != nil {
-					channels := tr(store, "songProperties.channelsOther", map[string]any{"count": int(*props.Channels)})
-					if *props.Channels == 1 {
-						channels = tr(store, "songProperties.channelsMono")
-					} else if *props.Channels == 2 {
-						channels = tr(store, "songProperties.channelsStereo")
-					}
-					lines = append(lines, tr(store, "songProperties.channels")+": "+channels)
-				}
-				if props.BitRateBps != nil {
-					lines = append(lines, fmt.Sprintf("%s: %d kbps", tr(store, "songProperties.bitRate"), *props.BitRateBps/1000))
-				}
-				lines = append(lines,
-					tr(store, "songProperties.fileSize")+": "+fmtBytes(props.FileSizeBytes),
-					tr(store, "songProperties.sha256")+": "+props.Hash,
-				)
-			} else {
-				lines = append(lines, tr(store, "common.loading"))
+			detailLine(tr(store, "songProperties.format"), props.Format)
+			detailLine(tr(store, "songProperties.duration"), fmtDurationMS(props.DurationMS))
+			detailLine(tr(store, "songProperties.fileSize"), fmtBytes(props.FileSizeBytes))
+			if props.SampleRateHz != nil {
+				detailLine(tr(store, "songProperties.sampleRate"), fmt.Sprintf("%d Hz", *props.SampleRateHz))
 			}
-			state := tr(store, "songProperties.notSeparated")
-			if status, ok := store.SeparationProgress.Get()[d.SongID]; ok {
-				state = string(status.State)
-				switch status.State {
-				case model.SeparationCompleted:
-					state = tr(store, "songProperties.twoStem")
-					if status.StemPaths.Drums != nil {
-						state = tr(store, "songProperties.fourStem")
-					}
-				case model.SeparationRunning:
-					state = tr(store, "songProperties.separating")
-				case model.SeparationFailed:
-					state = tr(store, "songProperties.separationFailed")
-				}
+			if props.BitRateBps != nil {
+				detailLine(tr(store, "songProperties.bitRate"), fmt.Sprintf("%d kbps", *props.BitRateBps/1000))
 			}
-			return strings.Join(append(lines, tr(store, "songProperties.separation")+": "+state), "\n")
-		}).Style(style.FontSize(theme.Type.Small), style.TextColor(theme.Text))
+			detailLine(tr(store, "songProperties.sha256"), props.Hash)
+		})
 	}, func() {
-		uikit.Button(theme, trd(store, "library.revealSongFile"), uikit.ButtonOptions{Variant: uikit.ButtonSecondary, OnClick: func() {
-			if store.Services != nil && store.Services.Library != nil {
-				store.Run(tr(store, "songProperties.title"), func(ctx context.Context) error { return store.Services.Library.RevealSong(ctx, d.SongID) })
-			}
-		}})
-		closeDialogButton(store, theme, trd(store, "common.close"))
+		if store.Services != nil && store.Services.Library != nil {
+			ui.Button(trd(store, "library.revealSongFile")).OnClick(func() {
+				store.Run(tr(store, "songInfo.title"), func(ctx context.Context) error { return store.Services.Library.RevealSong(ctx, songID) })
+			})
+		}
+		closeDialogButton(store, trd(store, "common.cancel"))
+		if editable {
+			ui.PrimaryButton(trd(store, "common.save")).OnClick(func() {
+				store.CloseDialog()
+				saveSongInfo(store, songID, title.Peek(), artist.Peek(), language.Peek(), instrumental.Peek())
+			})
+		}
+	})
+}
+
+func saveSongInfo(store *appstate.Store, songID, title, artist, language string, instrumental bool) {
+	if store.Services == nil || store.Services.Library == nil {
+		return
+	}
+	title, artist, language = strings.TrimSpace(title), strings.TrimSpace(artist), strings.TrimSpace(language)
+	store.Run(tr(store, "songInfo.title"), func(ctx context.Context) error {
+		library := store.Services.Library
+		if err := library.UpdateSongMetadata(ctx, songID, &title, &artist); err != nil {
+			return err
+		}
+		if err := library.SetSongInstrumental(ctx, songID, instrumental); err != nil {
+			return err
+		}
+		var languagePtr *string
+		if language != "" {
+			languagePtr = &language
+		}
+		if err := library.SetSongLanguage(ctx, songID, languagePtr); err != nil {
+			return err
+		}
+		store.Post(store.RefreshLibrary)
+		return nil
 	})
 }
 
 func lyricsEditDialog(store *appstate.Store, d *appstate.LyricsEditDialog) {
-	theme := themeOf(store)
 	text := ui.NewSignal(d.Text)
 	if d.Text == "" && store.Services != nil && store.Services.Lyrics != nil {
 		store.RunValue(tr(store, "lyrics.editLyrics"), func(ctx context.Context) (any, error) { return store.Services.Lyrics.Lyrics(ctx, d.SongID, nil) }, func(value any) {
@@ -272,34 +293,29 @@ func lyricsEditDialog(store *appstate.Store, d *appstate.LyricsEditDialog) {
 			}
 		})
 	}
-	modal(store, tr(store, "lyrics.editLyrics"), 720, func() {
-		ui.Text(trd(store, "lyrics.supportsFormats")).Style(style.FontSize(theme.Type.Small), style.TextColor(theme.TextDim))
-		area := ui.TextArea(text).Style(style.Width(style.Fill), style.Height(240), style.Background(theme.SurfaceRaised), style.TextColor(theme.Text), style.Radius(theme.Radius.MD), style.Padding(theme.Spacing.SM), style.FontSize(theme.Type.Small))
-		area.Label(tr(store, "lyrics.pastePlaceholder"))
-		uikit.Row(theme.Spacing.SM,
-			func() {
-				smallButton(theme, "Import .lrc file", uikit.IconFolder, func() {
-					go func() {
-						paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{Title: "Import .lrc file"})
-						if err != nil || len(paths) == 0 || store.Services == nil || store.Services.Lyrics == nil {
-							return
-						}
+	modal(store, tr(store, "lyrics.editLyrics"), 680, func() {
+		ui.Text(trd(store, "lyrics.supportsFormats")).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted))
+		ui.TextArea(text).Label(tr(store, "lyrics.editLyrics")).Style(style.Width(style.Fill), style.Height(260))
+		ui.Row().Style(style.Gap(8)).Children(func() {
+			ui.Button(trd(store, "lyrics.importFile")).OnClick(func() {
+				go func() {
+					paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{Title: tr(store, "lyrics.importFile")})
+					if err == nil && len(paths) > 0 && store.Services != nil && store.Services.Lyrics != nil {
 						path := paths[0]
-						store.Run("Import .lrc file", func(ctx context.Context) error { return store.Services.Lyrics.Import(ctx, d.SongID, path) })
-					}()
-				})
-			},
-			func() {
-				smallButton(theme, trd(store, "library.delete"), uikit.IconTrash, func() {
-					store.CloseDialog()
-					if store.Services != nil && store.Services.Lyrics != nil {
-						store.Run(tr(store, "lyrics.editLyrics"), func(ctx context.Context) error { return store.Services.Lyrics.Delete(ctx, d.SongID) })
+						store.Run(tr(store, "lyrics.importFile"), func(ctx context.Context) error { return store.Services.Lyrics.Import(ctx, d.SongID, path) })
 					}
-				})
-			},
-		)
+				}()
+			})
+			destructiveButton(trd(store, "library.delete"), func() {
+				store.CloseDialog()
+				if store.Services != nil && store.Services.Lyrics != nil {
+					store.Run(tr(store, "lyrics.editLyrics"), func(ctx context.Context) error { return store.Services.Lyrics.Delete(ctx, d.SongID) })
+				}
+			})
+		})
 	}, func() {
-		cancelConfirmButtons(store, theme, tr(store, "common.save"), false, func() {
+		closeDialogButton(store, trd(store, "common.cancel"))
+		ui.PrimaryButton(trd(store, "common.save")).OnClick(func() {
 			store.CloseDialog()
 			if store.Services != nil && store.Services.Lyrics != nil {
 				raw := text.Peek()
@@ -309,8 +325,35 @@ func lyricsEditDialog(store *appstate.Store, d *appstate.LyricsEditDialog) {
 	})
 }
 
+func singerPickerDialog(store *appstate.Store, d *appstate.SingerPickerDialog) {
+	name := ui.NewSignal(strv(d.Singer, ""))
+	assign := func(singer *string) {
+		store.CloseDialog()
+		if store.Services != nil && store.Services.Library != nil {
+			store.Run(tr(store, "rotation.singer"), func(ctx context.Context) error {
+				return store.Services.Library.AssignSingerToQueueEntry(ctx, d.QueueEntryID, singer)
+			})
+		}
+	}
+	modal(store, tr(store, "rotation.singer"), 340, func() {
+		ui.TextInput(name).Label(tr(store, "rotation.singerName")).Style(style.Width(style.Fill)).Focus()
+		ui.For(func() []string { return store.Rotation.Get().SingerNames }, func(s string) string { return s }, func(singer string) {
+			ui.Button(singer).OnClick(func() { assign(&singer) }).Style(style.MinHeight(24))
+		})
+	}, func() {
+		closeDialogButton(store, trd(store, "common.cancel"))
+		ui.PrimaryButton(trd(store, "common.save")).OnClick(func() {
+			trimmed := strings.TrimSpace(name.Peek())
+			if trimmed == "" {
+				assign(nil)
+			} else {
+				assign(&trimmed)
+			}
+		})
+	})
+}
+
 func cdgImportChoiceDialog(store *appstate.Store, d *appstate.CdgImportChoiceDialog) {
-	theme := themeOf(store)
 	importWith := func(options model.ImportSongsOptions) {
 		store.CloseDialog()
 		if store.Services == nil || store.Services.Library == nil {
@@ -322,14 +365,12 @@ func cdgImportChoiceDialog(store *appstate.Store, d *appstate.CdgImportChoiceDia
 			return err
 		}, store.RefreshLibrary)
 	}
-	modal(store, tr(store, "library.importCdgChoice.title"), 430, func() {
-		ui.Text(fmt.Sprintf("%d audio · %d CD+G", len(d.AudioPaths), len(d.CdgPaths))).Style(style.FontSize(theme.Type.Body), style.TextColor(theme.Text))
+	modal(store, tr(store, "library.importCdgChoice.title"), 440, func() {
+		ui.Text(trd(store, "library.importCdgChoice.message", map[string]any{"cdgName": filepath.Base(first_nonempty(d.CdgPaths...))})).Style(style.FontSize(12), style.LineHeight(1.3))
 	}, func() {
-		closeDialogButton(store, theme, trd(store, "common.cancel"))
-		uikit.Button(theme, trd(store, "library.importCdgChoice.skip"), uikit.ButtonOptions{Variant: uikit.ButtonSecondary, OnClick: func() {
-			importWith(model.ImportSongsOptions{SkipCdgForAudioPaths: d.AudioPaths})
-		}})
-		uikit.Button(theme, "Pair matching files", uikit.ButtonOptions{Variant: uikit.ButtonPrimary, OnClick: func() {
+		closeDialogButton(store, trd(store, "common.cancel"))
+		ui.Button(trd(store, "library.importCdgChoice.skip")).OnClick(func() { importWith(model.ImportSongsOptions{SkipCdgForAudioPaths: d.AudioPaths}) })
+		ui.PrimaryButton(trd(store, "library.importCdgChoice.pair")).OnClick(func() {
 			explicit := map[string]string{}
 			cdgByBase := map[string]string{}
 			base := func(path string) string {
@@ -344,7 +385,7 @@ func cdgImportChoiceDialog(store *appstate.Store, d *appstate.CdgImportChoiceDia
 				}
 			}
 			importWith(model.ImportSongsOptions{ExplicitCdgByAudioPath: explicit})
-		}})
+		})
 	})
 }
 
@@ -353,9 +394,6 @@ func decisionMetaText(store *appstate.Store, meta model.LibraryDecisionMeta) str
 	if meta.DurationMS != nil {
 		parts = append(parts, fmtDurationMS(int64(*meta.DurationMS)))
 	}
-	if meta.BitRateBps != nil {
-		parts = append(parts, fmt.Sprintf("%d kbps", *meta.BitRateBps/1000))
-	}
 	if meta.FileSizeBytes > 0 {
 		parts = append(parts, fmtBytes(meta.FileSizeBytes))
 	}
@@ -363,8 +401,12 @@ func decisionMetaText(store *appstate.Store, meta model.LibraryDecisionMeta) str
 }
 
 func libraryDecisionDialog(store *appstate.Store, d *appstate.LibraryDecisionDialog) {
-	theme := themeOf(store)
+	applyRemaining := ui.NewSignal(false)
 	resolve := func(overwrite bool) {
+		// The catalog service currently resumes with nil after the first decision;
+		// the checkbox is shown for the file-manager pattern but cannot yet be
+		// forwarded by the service API.
+		_ = applyRemaining.Peek()
 		store.CloseDialog()
 		if store.Services == nil || store.Services.Catalog == nil {
 			return
@@ -378,24 +420,17 @@ func libraryDecisionDialog(store *appstate.Store, d *appstate.LibraryDecisionDia
 			return err
 		})
 	}
-	modal(store, tr(store, "library.decision.title"), 430, func() {
-		ui.Text(trd(store, "library.decision.importConflict")).Style(style.FontSize(theme.Type.Body), style.TextColor(theme.Text))
-		for _, item := range []struct {
-			key  string
-			meta model.LibraryDecisionMeta
-		}{{"library.decision.librarySong", d.Conflict.Library}, {"library.decision.incoming", d.Conflict.Incoming}} {
-			uikit.Col(2,
-				func() {
-					ui.Text(trd(store, item.key)).Style(style.FontSize(theme.Type.Small), style.TextColor(theme.TextDim))
-				},
-				func() {
-					ui.Text(decisionMetaText(store, item.meta)).Style(style.FontSize(theme.Type.Body), style.TextColor(theme.Text))
-				},
-			).Style(style.Padding(theme.Spacing.SM), style.Background(theme.SurfaceRaised), style.Radius(theme.Radius.MD))
-		}
+	modal(store, tr(store, "library.decision.title"), 470, func() {
+		ui.Text(trd(store, "library.decision.importConflict")).Style(style.FontSize(12), style.LineHeight(1.3))
+		detailLine(tr(store, "library.decision.librarySong"), decisionMetaText(store, d.Conflict.Library))
+		detailLine(tr(store, "library.decision.incoming"), decisionMetaText(store, d.Conflict.Incoming))
+		ui.Row().Style(style.Align(style.Center), style.Gap(8)).Children(func() {
+			ui.Switch(applyRemaining, "").Label(tr(store, "library.decision.applyToRemaining"))
+			ui.Text(trd(store, "library.decision.applyToRemaining")).Style(style.FontSize(12))
+		})
 	}, func() {
-		uikit.Button(theme, trd(store, "library.decision.keep"), uikit.ButtonOptions{Variant: uikit.ButtonSecondary, OnClick: func() { resolve(false) }})
-		uikit.Button(theme, trd(store, "library.decision.replace"), uikit.ButtonOptions{Variant: uikit.ButtonDanger, OnClick: func() { resolve(true) }})
+		ui.Button(trd(store, "library.decision.keep")).OnClick(func() { resolve(false) })
+		ui.PrimaryButton(trd(store, "library.decision.replace")).OnClick(func() { resolve(true) })
 	})
 }
 
@@ -414,261 +449,104 @@ func parseStreamTrackKey(key string) (sourceID, remoteTrackID string, ok bool) {
 }
 
 func playableMatchDialog(store *appstate.Store, d *appstate.PlayableMatchDialog) {
-	theme := themeOf(store)
 	selected := ui.NewSignal(-1)
-	modal(store, tr(store, "catalog.streaming.playableMatch.title"), 460, func() {
-		if d.Match == nil || len(d.Match.Candidates) == 0 {
-			ui.Text(trd(store, "catalog.streaming.playableMatch.empty")).Style(style.FontSize(theme.Type.Body), style.TextColor(theme.Text))
-			return
-		}
-		ui.Text(trd(store, "catalog.streaming.playableMatch.versions")).Style(style.FontSize(theme.Type.Small), style.TextColor(theme.TextDim))
-		for index, candidate := range d.Match.Candidates {
-			index, candidate := index, candidate
-			title := func() string {
-				label := candidate.Title + " — " + candidate.Artist
-				if candidate.ISRC != nil {
-					label += " · " + tr(store, "catalog.streaming.playableMatch.sameIsrc")
-				}
-				return label
+	if d.Match != nil {
+		for i, candidate := range d.Match.Candidates {
+			if candidate.ISRC != nil {
+				selected.Set(i)
+				break
 			}
-			uikit.CompactChoiceButton(theme, title, func() string { return candidate.SourceID }, nil, func() bool { return selected.Get() == index }, func() { selected.Set(index) }).Style(style.Width(style.Fill))
-		}
-	}, func() {
-		closeDialogButton(store, theme, trd(store, "common.cancel"))
-		uikit.Button(theme, trd(store, "catalog.streaming.playableMatch.import"), uikit.ButtonOptions{
-			Disabled: func() bool { return selected.Get() < 0 },
-			OnClick: func() {
-				index := selected.Peek()
-				if d.Match == nil || index < 0 || index >= len(d.Match.Candidates) {
-					return
-				}
-				candidate := d.Match.Candidates[index]
-				store.CloseDialog()
-				if store.Services == nil || store.Services.Catalog == nil {
-					return
-				}
-				sourceID, remoteTrackID := "library", d.SongID
-				if parsedSource, parsedRemote, ok := parseStreamTrackKey(d.SongID); ok {
-					sourceID, remoteTrackID = parsedSource, parsedRemote
-				}
-				store.Run(tr(store, "catalog.streaming.playableMatch.remember"), func(ctx context.Context) error {
-					return store.Services.Catalog.RememberPlayableMatch(ctx, sourceID, remoteTrackID, candidate.SourceID, candidate.RemoteTrackID)
-				})
-				store.Run(tr(store, "catalog.streaming.playableMatch.import"), func(ctx context.Context) error {
-					_, err := store.Services.Catalog.ImportTracks(ctx, candidate.SourceID, []string{candidate.RemoteTrackID})
-					return err
-				})
-			},
-		})
-	})
-}
-
-func singerPickerDialog(store *appstate.Store, d *appstate.SingerPickerDialog) {
-	theme := themeOf(store)
-	name := ui.NewSignal(strv(d.Singer, ""))
-	assign := func(singer *string) {
-		store.CloseDialog()
-		if store.Services != nil && store.Services.Library != nil {
-			store.Run(tr(store, "rotation.singer"), func(ctx context.Context) error {
-				return store.Services.Library.AssignSingerToQueueEntry(ctx, d.QueueEntryID, singer)
-			})
 		}
 	}
-	modal(store, tr(store, "rotation.singer"), 320, func() {
-		uikit.TextField(theme, name, tr(store, "rotation.singerName")).Style(style.Width(style.Fill))
-		ui.Show(func() bool { return len(store.Rotation.Get().SingerNames) > 0 }, func() {
-			ui.Text(trd(store, "rotation.singer")).Style(style.FontSize(theme.Type.Small), style.TextColor(theme.TextDim))
-			flow := ui.Row().Style(style.Gap(theme.Spacing.XS), style.Wrap(true))
-			flow.Children(func() {
-				ui.For(func() []string { return store.Rotation.Get().SingerNames }, func(name string) string { return name }, func(singer string) {
-					uikit.Button(theme, singer, uikit.ButtonOptions{Variant: uikit.ButtonSecondary, Size: uikit.ButtonSmall, OnClick: func() { assign(&singer) }})
+	modal(store, tr(store, "catalog.streaming.playableMatch.title"), 500, func() {
+		if d.Match == nil || len(d.Match.Candidates) == 0 {
+			ui.Text(trd(store, "catalog.streaming.playableMatch.empty")).Style(style.FontSize(12))
+			return
+		}
+		ui.Text(trd(store, "catalog.streaming.playableMatch.versions")).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted))
+		for i, candidate := range d.Match.Candidates {
+			i, candidate := i, candidate
+			row := ui.Row().Role(ui.RoleButton).Label(candidate.Title).Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(8), style.Padding(6, 8), style.Radius(7)).OnClick(func() { selected.Set(i) })
+			row.Style(style.Background(func() style.Color {
+				if selected.Get() == i {
+					return style.Palette.SurfaceHover
+				}
+				return style.Color{}
+			}))
+			row.Children(func() {
+				ui.Column().Style(style.Grow(1), style.MinWidth(0.01)).Children(func() {
+					ui.Text(candidate.Title+" — "+candidate.Artist).Style(style.FontSize(12), style.MaxLines(1))
+					ui.Text(candidate.SourceID).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted))
 				})
+				ui.Text(func() string {
+					if selected.Get() == i {
+						return "✓"
+					}
+					return ""
+				}).Style(style.Width(14), style.TextColor(style.Palette.Accent))
 			})
-		})
+		}
 	}, func() {
-		closeDialogButton(store, theme, trd(store, "common.cancel"))
-		uikit.Button(theme, trd(store, "common.close"), uikit.ButtonOptions{Variant: uikit.ButtonSecondary, OnClick: func() { assign(nil) }})
-		uikit.Button(theme, trd(store, "common.save"), uikit.ButtonOptions{Variant: uikit.ButtonPrimary, OnClick: func() {
-			trimmed := strings.TrimSpace(name.Peek())
-			if trimmed == "" {
-				assign(nil)
+		closeDialogButton(store, trd(store, "common.cancel"))
+		ui.PrimaryButton(trd(store, "catalog.streaming.playableMatch.import")).Disabled(func() bool { return selected.Get() < 0 }).OnClick(func() {
+			index := selected.Peek()
+			if d.Match == nil || index < 0 || index >= len(d.Match.Candidates) {
 				return
 			}
-			assign(&trimmed)
-		}})
+			candidate := d.Match.Candidates[index]
+			store.CloseDialog()
+			if store.Services == nil || store.Services.Catalog == nil {
+				return
+			}
+			sourceID, remoteTrackID := "library", d.SongID
+			if parsedSource, parsedRemote, ok := parseStreamTrackKey(d.SongID); ok {
+				sourceID, remoteTrackID = parsedSource, parsedRemote
+			}
+			store.Run(tr(store, "catalog.streaming.playableMatch.import"), func(ctx context.Context) error {
+				if err := store.Services.Catalog.RememberPlayableMatch(ctx, sourceID, remoteTrackID, candidate.SourceID, candidate.RemoteTrackID); err != nil {
+					return err
+				}
+				_, err := store.Services.Catalog.ImportTracks(ctx, candidate.SourceID, []string{candidate.RemoteTrackID})
+				return err
+			})
+		})
 	})
 }
 
 func integrityReportDialog(store *appstate.Store, d *appstate.IntegrityReportDialog) {
-	theme := themeOf(store)
 	report := d.Report
 	if report == nil {
 		report = store.IntegrityReport.Peek()
 	}
-	issueCount := func() int {
-		if report == nil {
-			return 0
-		}
-		return len(report.MissingPrimaryMedia) + len(report.EmptyPrimaryMedia) + len(report.MissingOptionalAssets) + len(report.EmptyOptionalAssets) + len(report.OrphanedManagedFiles)
-	}
-	issueSection := func(labelKey string, items []model.ManagedAssetIssue) {
-		if len(items) == 0 {
-			return
-		}
-		ui.Text(fmt.Sprintf("%s (%d)", tr(store, labelKey), len(items))).Style(style.FontSize(theme.Type.Small), style.FontWeight(style.Semibold), style.TextColor(theme.Text))
-		if len(items) > 5 {
-			items = items[:5]
-		}
-		for _, item := range items {
-			ui.Text(item.SongHash+" · "+item.AssetType+" · "+strv(&item.Path, tr(store, "settings.integrity.emptyPath"))).Style(style.FontSize(theme.Type.Caption), style.TextColor(theme.TextMuted))
-		}
-	}
 	modal(store, tr(store, "settings.integrity.reportTitle"), 560, func() {
 		if report == nil {
-			ui.Text(trd(store, "settings.integrity.noIssues")).Style(style.FontSize(theme.Type.Body), style.TextColor(theme.Text))
+			ui.Text(trd(store, "settings.integrity.noIssues")).Style(style.FontSize(12))
 			return
 		}
-		ui.Text(tr(store, "settings.integrity.checkedLocal", map[string]any{"count": report.CheckedLocalSongs})+" · "+tr(store, "settings.integrity.skippedRemote", map[string]any{"count": report.SkippedRemoteSongs})).Style(style.FontSize(theme.Type.Small), style.TextColor(theme.TextDim))
-		if issueCount() == 0 {
-			uikit.Row(theme.Spacing.SM,
-				func() { uikit.Icon(uikit.IconCheck, 18).Style(style.TextColor(theme.Success)) },
-				func() {
-					ui.Text(trd(store, "settings.integrity.allClean")).Style(style.FontSize(theme.Type.Body), style.TextColor(theme.Text))
-				},
-			)
+		ui.Text(tr(store, "settings.integrity.checkedLocal", map[string]any{"count": report.CheckedLocalSongs})+" · "+tr(store, "settings.integrity.skippedRemote", map[string]any{"count": report.SkippedRemoteSongs})).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted))
+		issueCount := len(report.MissingPrimaryMedia) + len(report.EmptyPrimaryMedia) + len(report.MissingOptionalAssets) + len(report.EmptyOptionalAssets) + len(report.OrphanedManagedFiles)
+		if issueCount == 0 {
+			ui.Text(trd(store, "settings.integrity.allClean")).Style(style.FontSize(12))
 			return
 		}
-		issueSection("settings.integrity.missingPrimary", report.MissingPrimaryMedia)
-		issueSection("settings.integrity.emptyPrimary", report.EmptyPrimaryMedia)
-		issueSection("settings.integrity.missingOptional", report.MissingOptionalAssets)
-		issueSection("settings.integrity.emptyOptional", report.EmptyOptionalAssets)
-		if len(report.OrphanedManagedFiles) > 0 {
-			ui.Text(fmt.Sprintf("%s (%d)", tr(store, "settings.integrity.orphanedFiles"), len(report.OrphanedManagedFiles))).Style(style.FontSize(theme.Type.Small), style.FontWeight(style.Semibold), style.TextColor(theme.Text))
-			shown := report.OrphanedManagedFiles
-			if len(shown) > 5 {
-				shown = shown[:5]
-			}
-			for _, path := range shown {
-				ui.Text(path).Style(style.FontSize(theme.Type.Caption), style.TextColor(theme.TextMuted))
+		issueLines := []string{}
+		add := func(label string, items []model.ManagedAssetIssue) {
+			for _, item := range items {
+				issueLines = append(issueLines, label+" · "+item.SongHash+" · "+strv(&item.Path, tr(store, "settings.integrity.emptyPath")))
 			}
 		}
+		add(tr(store, "settings.integrity.missingPrimary"), report.MissingPrimaryMedia)
+		add(tr(store, "settings.integrity.emptyPrimary"), report.EmptyPrimaryMedia)
+		add(tr(store, "settings.integrity.missingOptional"), report.MissingOptionalAssets)
+		add(tr(store, "settings.integrity.emptyOptional"), report.EmptyOptionalAssets)
+		for _, path := range report.OrphanedManagedFiles {
+			issueLines = append(issueLines, tr(store, "settings.integrity.orphanedFiles")+" · "+path)
+		}
+		if len(issueLines) > 12 {
+			issueLines = issueLines[:12]
+		}
+		ui.Text(strings.Join(issueLines, "\n")).Style(style.FontSize(11), style.LineHeight(1.3))
 	}, func() {
-		closeDialogButton(store, theme, trd(store, "common.close"))
-		if report != nil && len(report.MissingPrimaryMedia)+len(report.EmptyPrimaryMedia) > 0 {
-			count := len(report.MissingPrimaryMedia) + len(report.EmptyPrimaryMedia)
-			uikit.Button(theme, trd(store, "settings.integrity.removeSelected"), uikit.ButtonOptions{Variant: uikit.ButtonDanger, OnClick: func() {
-				store.CloseDialog()
-				confirm(store, tr(store, "settings.integrity.confirmCleanupTitle"), tr(store, "settings.integrity.confirmCleanupMessage", map[string]any{"count": count}), tr(store, "settings.integrity.confirmCleanupButton"), true, func() {
-					if store.Services != nil && store.Services.Library != nil {
-						svcTask(store, "settings.integrity.removeSelected", func(ctx context.Context) error {
-							_, err := store.Services.Library.RemoveMissingLibraryEntries(ctx)
-							return err
-						}, store.RefreshLibrary)
-					}
-				})
-			}})
-		}
-	})
-}
-
-func sourceActionDialog(store *appstate.Store, d *appstate.SourceActionDialog) {
-	theme := themeOf(store)
-	modal(store, d.Title, 360, func() {
-		if d.Message != "" {
-			ui.Text(d.Message).Style(style.FontSize(theme.Type.Body), style.TextColor(theme.Text))
-		}
-	}, func() {
-		cancelConfirmButtons(store, theme, strv(&d.ConfirmLabel, tr(store, "common.confirm")), d.Danger, func() {
-			store.CloseDialog()
-			if store.Services == nil || store.Services.SourceHost == nil {
-				return
-			}
-			store.Run(d.Title, func(ctx context.Context) error {
-				var err error
-				switch d.Action {
-				case "uninstall":
-					err = store.Services.SourceHost.RemoveSource(ctx, d.SourceID)
-				case "disable":
-					err = store.Services.SourceHost.SetSourceEnabled(ctx, d.SourceID, false)
-				}
-				if err == nil {
-					store.RefreshStreaming()
-				}
-				return err
-			})
-		})
-	})
-}
-
-func sourceMarketDialog(store *appstate.Store, d *appstate.SourceMarketDialog) {
-	entry := d.Entry
-	if entry == nil {
-		return
-	}
-	theme := themeOf(store)
-	modal(store, tr(store, "settings.streaming.market.installTitle", map[string]any{"name": entry.Name}), 450, func() {
-		ui.Text(trd(store, "settings.streaming.market.installBody")).Style(style.FontSize(theme.Type.Body), style.TextColor(theme.Text))
-		detailRow(theme, tr(store, "settings.streaming.market.packageId"), entry.PackageID)
-		detailRow(theme, tr(store, "settings.streaming.market.registry"), entry.RegistryID)
-		detailRow(theme, tr(store, "settings.streaming.license"), entry.License)
-		if len(entry.Versions) > 0 {
-			version := entry.Versions[0]
-			detailRow(theme, tr(store, "settings.streaming.market.version"), version.Version+" · "+fmtBytes(version.Size))
-			origins := append(append([]string(nil), version.ResourceOrigins...), version.MediaOrigins...)
-			if len(origins) == 0 {
-				ui.Text(trd(store, "settings.streaming.market.noOrigins")).Style(style.FontSize(theme.Type.Small), style.TextColor(theme.TextDim))
-			} else {
-				detailRow(theme, tr(store, "settings.streaming.market.origins"), strings.Join(origins, "\n"))
-			}
-			if len(version.Capabilities) > 0 {
-				detailRow(theme, tr(store, "settings.streaming.market.capabilities"), strings.Join(version.Capabilities, ", "))
-			}
-		}
-		if entry.Description != "" {
-			ui.Text(entry.Description).Style(style.FontSize(theme.Type.Body), style.TextColor(theme.Text))
-		}
-	}, func() {
-		cancelConfirmButtons(store, theme, tr(store, "settings.streaming.market.installConfirm"), false, func() {
-			store.CloseDialog()
-			if store.Services == nil || store.Services.SourceHost == nil {
-				return
-			}
-			version := ""
-			if entry.InstallableVersion != nil {
-				version = *entry.InstallableVersion
-			} else if len(entry.Versions) > 0 {
-				version = entry.Versions[0].Version
-			}
-			svcTask(store, "settings.streaming.market.install", func(ctx context.Context) error {
-				return store.Services.SourceHost.InstallSource(ctx, entry.RegistryID, entry.PackageID, version, nil)
-			}, store.RefreshStreaming)
-		})
-	})
-}
-
-func registryConfirmDialog(store *appstate.Store, registryURL string) {
-	theme := themeOf(store)
-	open := ui.NewSignal(true)
-	ui.Watch(open.Get, func(value, _ bool) {
-		if !value {
-			store.PendingRegistryURL.Set("")
-		}
-	})
-	uikit.Modal(theme, open, tr(store, "settings.streaming.registries.addTitle"), 420, func() {
-		ui.Text(fmt.Sprintf(tr(store, "settings.streaming.registries.addBody"), registryURL)).Style(style.FontSize(theme.Type.Body), style.TextColor(theme.Text))
-		detailRow(theme, tr(store, "settings.streaming.registries.urlLabel"), registryURL)
-	}, func() {
-		uikit.Button(theme, trd(store, "common.cancel"), uikit.ButtonOptions{Variant: uikit.ButtonSecondary, OnClick: func() { store.PendingRegistryURL.Set("") }})
-		uikit.Button(theme, trd(store, "settings.streaming.registries.addConfirm"), uikit.ButtonOptions{Variant: uikit.ButtonPrimary, OnClick: func() {
-			registryURL := store.PendingRegistryURL.Peek()
-			store.PendingRegistryURL.Set("")
-			if store.Services == nil || store.Services.SourceHost == nil || registryURL == "" {
-				return
-			}
-			store.Run(tr(store, "settings.streaming.registries.add"), func(ctx context.Context) error {
-				_, err := store.Services.SourceHost.AddRegistry(ctx, registryURL)
-				return err
-			})
-		}})
+		closeDialogButton(store, trd(store, "common.close"))
 	})
 }
