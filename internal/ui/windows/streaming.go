@@ -247,7 +247,7 @@ func StreamingBrowser(store *appstate.Store, signIn *SignInManager) ui.Element {
 		load(false)
 	})
 	ui.Effect(func() {
-		if scroll.MaxY() > 0 && scroll.Y() >= scroll.MaxY()-240 && hasMore.Get() {
+		if hasMore.Get() && len(store.StreamingTracks.Get()) != 0 && (scroll.MaxY() == 0 || scroll.Y() >= scroll.MaxY()-240) {
 			load(true)
 		}
 	})
@@ -255,11 +255,11 @@ func StreamingBrowser(store *appstate.Store, signIn *SignInManager) ui.Element {
 		if len(ids) == 0 || store.Services == nil || store.Services.Catalog == nil {
 			return
 		}
+		selected.Clear()
 		runValue(store, "Import streaming tracks", func(ctx context.Context) (model.StreamingImportProgress, error) {
 			return store.Services.Catalog.ImportTracks(ctx, sourceID, ids)
 		}, func(progress model.StreamingImportProgress) {
 			store.StreamingImport.Set(&appstate.StreamingImportState{SourceID: sourceID, Active: progress.Status == model.StreamingImportAwaitingDecision, Total: uint32(len(ids)), Result: &progress})
-			selected.Clear()
 		})
 	}
 	root := ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Gap(10), style.Padding(16), style.Background(theme.Surface)).Label(tr(store, "a11y.streamingBrowser"))

@@ -210,11 +210,13 @@ func MonitorPickerButton(store *appstate.Store, mgr *MonitorManager) ui.Element 
 					store.ReportError("Open audience display", err)
 				}
 			})
-			row.Selected(func() bool { return store.ActiveMonitorID.Get() == monitor.ID })
 			row.Children(func() {
 				uikit.Icon(uikit.IconMonitor, 14).Style(style.TextColor(theme.TextDim))
 				ui.Text(monitor.Label).Style(style.FontSize(12), style.TextColor(theme.Text), style.Ellipsis("…"), style.Grow(1), style.MinWidth(0.01), style.TextAlign(style.Start))
 				ui.Text(fmt.Sprintf("%dx%d", monitor.Width, monitor.Height)).Style(style.FontSize(10), style.TextColor(theme.TextDimmer), style.NoShrink(true))
+				ui.Show(func() bool { return store.ActiveMonitorID.Get() == monitor.ID }, func() {
+					uikit.Icon(uikit.IconCheck, 13).Style(style.TextColor(theme.Accent), style.NoShrink(true))
+				})
 			})
 		}
 	}, ui.Placement{Side: ui.SideBottom, Align: style.End, Offset: 8, EdgeMargin: 12})
