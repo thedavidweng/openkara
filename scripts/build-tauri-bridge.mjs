@@ -1,4 +1,4 @@
-// Bridge for installed Tauri 0.23.x apps; delete once those installs are extinct.
+// Bridge for installed Tauri builds (0.22.x and earlier); delete once those installs are gone.
 import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
