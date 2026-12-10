@@ -20,7 +20,8 @@
         { "type": "chore", "section": "Miscellaneous", "hidden": true },
         { "type": "build", "section": "Dependencies", "hidden": true },
         { "type": "ci", "section": "CI", "hidden": true }
-      ]
+      ],
+      "extra-files": ["mygo.config.ts"]
     }
   }
 }

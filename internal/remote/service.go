@@ -163,11 +163,19 @@ func (s *Service) providerFor(ctx context.Context, lib model.RegisteredLibrary) 
 		if err != nil {
 			return nil, err
 		}
-		clientID := lib.ConnectionConfig.OAuthClientID
+		configuredID := lib.ConnectionConfig.OAuthClientID
 		if *lib.Provider == model.RemoteProviderDropbox {
-			clientID = lib.ConnectionConfig.AppKey
+			configuredID = lib.ConnectionConfig.AppKey
 		}
-		manager := newOAuthTokenManager(s.creds, lib.ID, clientID, oauthClientSecret(*lib.Provider, secret), endpointEnv(spec.tokenEnv, spec.tokenURL), s.client, secret)
+		clientID, bundledSecret, err := resolveOAuthCredentials(*lib.Provider, spec, configuredID)
+		if err != nil {
+			return nil, err
+		}
+		clientSecret := oauthClientSecret(*lib.Provider, secret)
+		if clientSecret == nil {
+			clientSecret = bundledSecret
+		}
+		manager := newOAuthTokenManager(s.creds, lib.ID, clientID, clientSecret, endpointEnv(spec.tokenEnv, spec.tokenURL), s.client, secret)
 		return spec.newStore(lib.RemoteRootLocator, manager, s.client), nil
 	}
 	switch *lib.Provider {

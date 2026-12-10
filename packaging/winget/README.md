@@ -1,20 +1,12 @@
 # WinGet Packaging
 
 This directory stores the repo-local source of truth for OpenKara's WinGet
-submission metadata and automation.
+submission metadata.
 
-Why templates instead of checked-in release manifests:
-
-- WinGet installer URLs and SHA256 values must point to a real GitHub Release.
-- Final manifests can only be materialized from a real GitHub Release because
-  they need released installer URLs and checksums.
-- `scripts/render-winget-manifests.mjs` fetches the release metadata from GitHub
-  and emits the versioned `manifests/<first-letter>/<publisher>/<package>/<version>/`
-  tree used for PRs against `microsoft/winget-pkgs`.
-- Installer URLs always use
-  `https://github.com/<owner>/<repo>/releases/download/<tag>/<asset>`.
-  Do not use draft `untagged-*` download paths; WinGet URL validation returns
-  NotFound for those.
+Final manifests are rendered by `scripts/render-winget-manifests.mjs` from the
+`openkara-setup-<version>-amd64.exe` NSIS installer in the published GitHub
+Release. Installer URLs use
+`https://github.com/thedavidweng/OpenKara/releases/download/<tag>/<asset>`.
 
 Bootstrap requirements for PR automation:
 
@@ -23,5 +15,6 @@ Bootstrap requirements for PR automation:
 - Repo variable `WINGET_FORK_REPO`, for example `thedavidweng/winget-pkgs`
 - Repo secret `WINGET_PR_TOKEN`
 
-The release workflow always generates WinGet manifest artifacts. If the fork and
-token are configured, it also opens or updates the external PR automatically.
+After `release.yml` publishes a stable release, its winget job renders the
+manifests and opens a pull request against `microsoft/winget-pkgs` when the fork
+and token are configured.

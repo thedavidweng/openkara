@@ -7,48 +7,34 @@ Thanks for your interest in contributing.
 ```bash
 git clone https://github.com/thedavidweng/OpenKara.git
 cd OpenKara
-mise install        # install tools and hk Git hooks
-pnpm install
-./scripts/setup.sh  # download the separation model and ONNX Runtime for local dev
+mise install   # install tools and hk Git hooks
 ```
+
+The app downloads its separation model on first use. Node and pnpm are only
+needed when working on `website/`; install those dependencies with
+`pnpm install`.
 
 ## Development
 
 ```bash
-pnpm tauri dev      # dev server with hot reload
-cargo build --manifest-path src-tauri/Cargo.toml --profile optimized  # local optimized build
+go tool mygo dev       # run the desktop app
+go tool mygo build     # build local app artifacts
+node --run docs:dev    # website, after pnpm install
 ```
-
-Packaging is verified in CI. Run the optimized build above for local
-release-sensitive or cross-stack checks.
 
 ## Checks
 
-Run `mise install` to install the tools and hooks. The pre-push hook runs
-`mise run gate`, including frontend and Rust format checks, frontend lint,
-dependency and duplication checks, workflow audits, and frontend tests.
-Run the checks below for the areas your pull request changes.
-
-```bash
-node --run lint                                  # frontend lint
-node --run build                                 # typecheck and build the frontend
-pnpm exec vp test run                            # frontend tests
-node --run check:i18n                            # locale key parity
-
-cd src-tauri
-cargo clippy --all-targets -- -D warnings        # Rust lint
-cargo nextest run                                # Rust tests
-```
+The pre-push hook runs `mise run gate`: `gofmt`, `go vet ./...`, and
+`go test -race -count=1 ./...`. Run it before opening a pull request. For
+website changes also run `node --run docs:check` and `node --run docs:build`.
 
 ## Pull Requests
 
 1. Fork the repository and create a feature branch.
 2. Make your changes. Add tests when the change has behavior to pin.
 3. Run the checks above for the areas you touched.
-4. Update `docs/references/contracts/*.md` in the same change when you change a
-   public IPC command, payload, or event.
-5. Open a pull request against `main`. The title must follow Conventional
-   Commits, because CI checks it.
+4. Open a pull request against `main`. Use Conventional Commits so release-please
+   can generate the release notes.
 
 ## Commit Messages
 
@@ -64,8 +50,8 @@ This project follows [Conventional Commits](https://www.conventionalcommits.org/
 ## Releasing
 
 Maintainers: see [docs/RELEASING.md](docs/RELEASING.md) for the release-please
-process (merge the release PR; the Release workflow builds, smokes, publishes,
-and submits distribution PRs).
+process (merge the release PR; the Release workflow builds, verifies, publishes,
+and submits the WinGet PR).
 
 ## License and CLA
 

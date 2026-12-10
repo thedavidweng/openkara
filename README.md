@@ -2,7 +2,7 @@
 
 <div align="center">
 
-<img src="./src-tauri/icons/app-icon.png" alt="OpenKara app icon" width="160" height="160" />
+<img src="./build/icon.png" alt="OpenKara app icon" width="160" height="160" />
 
 # OpenKara
 
@@ -112,14 +112,9 @@ Download the latest build for your platform from [GitHub Releases](https://githu
 | macOS (Apple Silicon) | `.dmg`                  |
 | macOS (Intel)         | `.dmg`                  |
 | Windows               | `.exe` (NSIS installer) |
-| Linux                 | `.AppImage` / `.deb`    |
+| Linux                 | `.tar.gz` / `.deb` / `.rpm` |
 
 OpenKara requires macOS 14.0 or later on both Apple Silicon and Intel Macs. Earlier macOS versions are no longer supported.
-
-Linux AppImages also embed stable-release AppImageUpdate information. The matching
-`.AppImage.zsync` release asset enables external delta updates without replacing
-OpenKara's existing signed Tauri updater. Update metadata is embedded before Tauri
-signs the final AppImage; publication retains the delta file in release evidence.
 
 **macOS (Homebrew):**
 
@@ -141,26 +136,22 @@ On first launch, OpenKara will prompt you to create a Karaoke Library and start 
 
 ### Build from Source
 
-**Prerequisites:**
-
-- [Node.js](https://nodejs.org/) 26 (`mise.toml` selects the version used by CI)
-- [pnpm](https://pnpm.io/) 12
-- [Rust](https://rustup.rs/) 1.99.1 toolchain (`rust-toolchain.toml` selects it)
-- Platform dependencies for [Tauri 2](https://v2.tauri.app/start/prerequisites/)
+**Prerequisite:** [mise](https://mise.jdx.dev/), which installs the Go and
+Node versions pinned by `mise.toml`. Node and pnpm are needed only for the
+website.
 
 ```bash
 git clone https://github.com/thedavidweng/OpenKara.git
 cd OpenKara
-pnpm install
-./scripts/setup.sh      # downloads Demucs ONNX model for local dev
-pnpm tauri dev
+mise install
+go tool mygo dev
 ```
 
 To bundle the official desktop OAuth app registrations into a release build, set
 `OPENKARA_GOOGLE_DRIVE_OAUTH_CLIENT_JSON` or
 `OPENKARA_GOOGLE_DRIVE_OAUTH_CLIENT_JSON_PATH` for Google Drive and
 `OPENKARA_DROPBOX_APP_KEY` plus `OPENKARA_DROPBOX_APP_SECRET` for Dropbox
-before `pnpm tauri build`.
+before running `node scripts/prepare-bundled-oauth-client.mjs` and `go tool mygo build`.
 Dropbox sign-in uses the fixed loopback callback
 `http://localhost:53682/oauth2/callback`; add that exact URI, including the
 path, in the Dropbox developer console for the app.
@@ -176,12 +167,8 @@ user.
 
 ### App Icon
 
-- Source icon: `src-tauri/icons/app-icon.png` (`1024x1024` master asset)
-- Regenerate all platform icons with `pnpm icons:generate`
-  - Raster icons (`icon.icns`, PNG sizes, Windows/Android/iOS) come from `tauri icon`
-  - On macOS, the same command also compiles `src-tauri/icons/OpenKara.icon` into `Assets.car` (Liquid Glass, macOS 26+) via Xcode `actool`
-- Generated assets are written to `src-tauri/icons/` for Tauri desktop and future mobile targets
-- macOS 26 uses `Assets.car` + `CFBundleIconName=OpenKara`; older macOS versions fall back to the legacy `icon.icns` raster
+The checked-in `build/icon.png`, `build/icon.icns`, and `build/icon.ico` are
+the application icons consumed by `mygo.config.ts`.
 
 ## AI Models
 
@@ -194,7 +181,7 @@ OpenKara uses custom ONNX builds of [Demucs](https://github.com/adefossez/demucs
 | `htdemucs`    | Standard: Hybrid Transformer Demucs       | Stereo audio at 44.1 kHz (7.8s) | 4 stems: drums, bass, other, vocals | ONNX (opset 17) |
 | `htdemucs_ft` | High Quality: Fine-tuned 4-model ensemble | Stereo audio at 44.1 kHz (7.8s) | 4 stems: drums, bass, other, vocals | ONNX (opset 17) |
 
-On first launch, OpenKara automatically downloads the standard `openkara-models` asset pinned by the app's embedded catalog snapshot (currently generation 9) into the app data directory. Settings offers an update check that installs newer catalog generations without waiting for an app release. The current standard model is ~199.8 MiB on disk, and the optional high quality model is ~800.1 MiB. Both assets are ONNX Runtime-optimized and carry metadata used for cache invalidation. See the [openkara-models README](https://github.com/thedavidweng/openkara-models#readme) for details on the conversion pipeline. For local development and deterministic tests, run `./scripts/setup.sh` to populate `src-tauri/models/`.
+On first launch, OpenKara automatically downloads the standard `openkara-models` asset pinned by the app's embedded catalog snapshot (currently generation 9) into the app data directory. Settings offers an update check that installs newer catalog generations without waiting for an app release. The current standard model is ~199.8 MiB on disk, and the optional high quality model is ~800.1 MiB. Both assets are ONNX Runtime-optimized and carry metadata used for cache invalidation. See the [openkara-models README](https://github.com/thedavidweng/openkara-models#readme) for details on the conversion pipeline.
 
 ### Installing a model by hand
 
@@ -208,40 +195,35 @@ A file whose digest does not match the pin is ignored and the normal download ru
 
 ## Tech Stack
 
-| Layer             | Technology                                                                                              | Purpose                         |
-| ----------------- | ------------------------------------------------------------------------------------------------------- | ------------------------------- |
-| Desktop framework | [Tauri 2](https://github.com/tauri-apps/tauri)                                                          | Rust backend + system WebView   |
-| Frontend          | [React](https://github.com/facebook/react) 19 + [TypeScript](https://github.com/microsoft/TypeScript) 5 | UI components                   |
-| Bundler           | [Vite](https://github.com/vitejs/vite) 8                                                                | Dev server and build            |
-| Styling           | [Tailwind CSS](https://github.com/tailwindlabs/tailwindcss) 4                                           | Utility-first CSS               |
-| State             | [Zustand](https://github.com/pmndrs/zustand)                                                            | Lightweight global state        |
-| Audio decode      | [symphonia](https://github.com/pdeljanov/Symphonia)                                                     | Pure-Rust codec support         |
-| Audio output      | [cpal](https://github.com/RustAudio/cpal)                                                               | Cross-platform audio playback   |
-| AI inference      | [ONNX Runtime](https://github.com/microsoft/onnxruntime) via [ort](https://github.com/pykeio/ort)       | Demucs v4 stem separation       |
-| Lyrics            | [LRCLIB](https://lrclib.net/)                                                                           | Open synced lyrics API          |
-| Metadata          | [lofty](https://github.com/Serial-ATA/lofty-rs)                                                         | ID3v2, Vorbis, FLAC tag reading |
-| Audio encode      | [vorbis_rs](https://github.com/ComunidadAylas/vorbis-rs)                                                | OGG/Vorbis stem compression     |
-| Database          | [SQLite](https://github.com/sqlite/sqlite) via [rusqlite](https://github.com/rusqlite/rusqlite)         | Song, lyrics, and stems cache   |
+| Layer             | Technology                                                                                | Purpose                                   |
+| ----------------- | ----------------------------------------------------------------------------------------- | ----------------------------------------- |
+| Desktop framework | [MyGo](https://github.com/egoist/mygo)                                                    | Go native UI, packaging, and updates      |
+| Application       | [Go](https://go.dev/)                                                                     | App services and platform integration     |
+| Audio             | MyGo audio packages                                                                       | Decode and playback                       |
+| AI inference      | [ONNX Runtime](https://github.com/microsoft/onnxruntime), loaded without cgo              | Demucs v4 stem separation                 |
+| Lyrics            | [LRCLIB](https://lrclib.net/)                                                             | Open synced lyrics API                    |
+| Metadata          | [dhowden/tag](https://github.com/dhowden/tag)                                             | Audio tag reading                         |
+| Database          | [SQLite](https://github.com/sqlite/sqlite) via [modernc.org/sqlite](https://gitlab.com/cznic/sqlite) | Song, lyrics, and stems cache |
 
 ## Architecture
 
 ```mermaid
 flowchart TB
-  subgraph FE["Tauri Frontend (React)"]
+  subgraph UI["MyGo native UI"]
     FI["File Import & Library"]
     KP["Karaoke Player / Mixer"]
     PC["Playback Controls"]
   end
 
-  subgraph BE["Tauri Rust Backend"]
+  subgraph GO["Go app services"]
     AD["Audio Decode & Playback"]
-    AS["AI Stem Separation<br/>(Demucs v4 / ONNX)"]
+    AS["AI Stem Separation<br/>(Demucs v4 / ONNX Runtime)"]
     MR["Metadata Reader"]
     LF["Lyrics Fetcher<br/>(LRCLIB + embedded)"]
     PL["Portable Library<br/>(SQLite + media files + stems)"]
   end
 
-  FE --> BE
+  UI --> GO
   FI --> AD
   KP --> AS
   PC --> AD
@@ -313,10 +295,6 @@ Log file location (`<date>` is the rotation day, e.g. `2026-07-25`):
 | Windows  | `%LOCALAPPDATA%\com.openkara.desktop\logs\openkara.<date>.log` |
 | Linux    | `~/.local/share/com.openkara.desktop/logs/openkara.<date>.log` |
 
-To raise verbosity for a repro, launch OpenKara with `OPENKARA_LOG=debug` (or a
-[`tracing`](https://docs.rs/tracing-subscriber/latest/tracing_subscriber/filter/struct.EnvFilter.html)
-filter such as `OPENKARA_LOG=openkara_lib=trace,warn`).
-
 ## Roadmap
 
 - **[Changelog](./CHANGELOG.md)**: Completed changes by version
@@ -328,40 +306,34 @@ filter such as `OPENKARA_LOG=openkara_lib=trace,warn`).
 
 ### Prerequisites
 
-- Node.js 26 (`mise.toml` selects the version used by CI)
-- pnpm 12
-- Rust 1.99.1 via [rustup](https://rustup.rs/) (`rust-toolchain.toml` selects it)
-- [Tauri 2 prerequisites](https://v2.tauri.app/start/prerequisites/) for your platform
+- Go (`mise.toml` selects the version used by CI)
+- Node.js and pnpm for the website only
 
 ### Setup
 
 ```bash
-mise install     # Node (latest LTS) and pnpm from mise.toml
-pnpm install
-./scripts/setup.sh          # download Demucs ONNX model to src-tauri/models/
-pnpm tauri dev               # start dev server with hot reload
+mise install
+go tool mygo dev
 ```
 
-`scripts/setup.sh` places the model in `src-tauri/models/` for local development and deterministic testing only. End-user installs use the app data directory for runtime model downloads.
+The app downloads its separation model into the app data directory on first use.
 
 ### Running Tests
 
 ```bash
-cd src-tauri && cargo test -q   # backend tests
-pnpm lint                    # Vite+ lint
-pnpm format                  # Vite+ format check
-node --run check:standards   # standards route
+mise run gate                # gofmt, go vet, and race-enabled Go tests
+node --run docs:check        # website typecheck, after pnpm install
 ```
 
 ### Building
 
 ```bash
-pnpm tauri build             # production build with platform-specific bundle
+go tool mygo build
 ```
 
 ### CI/CD
 
-- Pushes to `main` trigger the CI workflow ([`.github/workflows/ci.yml`](./.github/workflows/ci.yml)): lint, build, and test on macOS, Windows, and Linux.
+- Pushes to `main` trigger the CI workflow ([`.github/workflows/ci.yml`](./.github/workflows/ci.yml)): Go checks, tests, and MyGo build smokes on macOS, Windows, and Linux.
 - Pushing a version tag (e.g. `v0.9.0`) triggers the release workflow ([`.github/workflows/release.yml`](./.github/workflows/release.yml)): builds and attaches binaries to a GitHub Release.
 
 ## Documentation
@@ -376,7 +348,7 @@ Contributions are welcome! Please open an issue before starting major changes so
 
 1. Fork the repository
 2. Create a feature branch (`git checkout -b feature/my-feature`)
-3. Make your changes and ensure tests pass (`cargo test`)
+3. Make your changes and ensure `mise run gate` passes
 4. Submit a pull request
 
 ## Acknowledgments

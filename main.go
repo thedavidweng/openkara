@@ -18,8 +18,6 @@ import (
 	desktopui "github.com/thedavidweng/openkara/internal/desktop"
 )
 
-var version = "0.23.0"
-
 type fileWindowStateStore struct {
 	path     string
 	fallback *mygo.WindowState
@@ -78,13 +76,16 @@ func main() {
 	openkara.TraceStartup("main start")
 	for _, arg := range os.Args[1:] {
 		if arg == "--version" {
+			version := mygo.App.Version()
+			if version == "" {
+				version = "dev"
+			}
 			fmt.Printf("OpenKara %s (Go/MyGo)\n", version)
 			return
 		}
 	}
 
 	mygo.App.SetName("OpenKara")
-	mygo.App.SetVersion(version)
 	openkara.TraceStartup("app metadata configured")
 	mygo.Use(updater.New(updater.Options{}))
 
