@@ -190,9 +190,25 @@ func stringValue(v *string) string {
 	return *v
 }
 
+func startupView(registry model.LibraryRegistrySnapshot) ViewID {
+	if registry.ActiveLibraryUnavailable != nil {
+		return ViewMissingLibrary
+	}
+	if len(registry.Libraries) == 0 {
+		return ViewOnboarding
+	}
+	return ViewLibrary
+}
+
 func NewStore(services *app.Services, post MainThreadPoster, systemDark ...func() bool) *Store {
 	if post == nil {
 		panic("uistate: NewStore requires a UI-thread poster")
+	}
+	initialView := ViewLibrary
+	if services != nil && services.Library != nil {
+		if registry, err := services.Library.RegistrySnapshot(context.Background()); err == nil {
+			initialView = startupView(registry)
+		}
 	}
 	cfg := config.AppConfig{}
 	if services != nil && services.Config != nil {
@@ -219,7 +235,7 @@ func NewStore(services *app.Services, post MainThreadPoster, systemDark ...func(
 	s := &Store{
 		Services: services,
 
-		ActiveView: ui.NewSignal(ViewLibrary), ActiveStreamingSourceID: ui.NewSignal(""), ActivePlaylistID: ui.NewSignal(""),
+		ActiveView: ui.NewSignal(initialView), ActiveStreamingSourceID: ui.NewSignal(""), ActivePlaylistID: ui.NewSignal(""),
 		SidebarOpen: ui.NewSignal(true), SidebarWidth: ui.NewSignal(SidebarDefaultWidth), QueueOpen: ui.NewSignal(false),
 		SettingsOpen: ui.NewSignal(false), SettingsTab: ui.NewSignal(SettingsTabLibrary), AudienceOpen: ui.NewSignal(false),
 		ActiveMonitorID: ui.NewSignal(""), SearchQuery: ui.NewSignal(""), SortMode: ui.NewSignal(cfg.EffectiveLibrarySortMode()),

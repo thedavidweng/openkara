@@ -377,3 +377,41 @@ func TestStartupHydratesTauriCompatibleState(t *testing.T) {
 		t.Fatalf("library not ready at startup: %+v", desktop.Store.LibraryStatus.Peek())
 	}
 }
+
+func TestFreshStartupChoosesOnboarding(t *testing.T) {
+	ctx := context.Background()
+	rt, err := app.NewRuntime(ctx, app.RuntimeOptions{AppDataDir: t.TempDir(), Credentials: credentials.NewMemoryStore(), PlayerFactory: nil, AllowLoopbackHTTP: true})
+	if err != nil {
+		t.Fatalf("NewRuntime: %v", err)
+	}
+	defer func() { _ = rt.Close() }()
+	desktop := NewApp(rt, func(fn func()) { fn() })
+	if got := desktop.Store.ActiveView.Peek(); got != appstate.ViewOnboarding {
+		t.Fatalf("fresh startup view = %q, want %q", got, appstate.ViewOnboarding)
+	}
+}
+
+func TestStartupChoosesMissingLibraryRecovery(t *testing.T) {
+	ctx := context.Background()
+	dataDir, libraryRoot := t.TempDir(), filepath.Join(t.TempDir(), "library")
+	factory, _ := audio.NewHeadlessPlayerFactory()
+	rt, err := app.NewRuntime(ctx, app.RuntimeOptions{AppDataDir: dataDir, LibraryRoot: libraryRoot, Credentials: credentials.NewMemoryStore(), PlayerFactory: factory, AllowLoopbackHTTP: true})
+	if err != nil {
+		t.Fatalf("NewRuntime: %v", err)
+	}
+	if err := rt.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.RemoveAll(libraryRoot); err != nil {
+		t.Fatal(err)
+	}
+	reopened, err := app.NewRuntime(ctx, app.RuntimeOptions{AppDataDir: dataDir, Credentials: credentials.NewMemoryStore(), PlayerFactory: factory, AllowLoopbackHTTP: true})
+	if err != nil {
+		t.Fatalf("reopen runtime: %v", err)
+	}
+	defer func() { _ = reopened.Close() }()
+	desktop := NewApp(reopened, func(fn func()) { fn() })
+	if got := desktop.Store.ActiveView.Peek(); got != appstate.ViewMissingLibrary {
+		t.Fatalf("missing-library startup view = %q, want %q", got, appstate.ViewMissingLibrary)
+	}
+}
