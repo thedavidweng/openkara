@@ -896,7 +896,7 @@
     "createdAndAddedToast": "재생목록을 만들고 노래 {{count}}곡을 추가했어요.",
     "removedFromPlaylistToast": "재생목록에서 노래 {{count}}곡을 제거했어요.",
     "section": "Playlists",
-    "newPlaylist": "[+] 새 재생목록…",
+    "newPlaylist": "새 재생목록…",
     "removeFromPlaylist": "재생목록에서 제거"
   },
   "rotation": {

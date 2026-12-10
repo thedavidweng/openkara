@@ -896,7 +896,7 @@
     "createdAndAddedToast": "Đã tạo danh sách phát và thêm {{count}} bài hát.",
     "removedFromPlaylistToast": "Đã xóa {{count}} bài hát khỏi danh sách phát.",
     "section": "Playlists",
-    "newPlaylist": "[+] Danh sách phát mới…",
+    "newPlaylist": "Danh sách phát mới…",
     "removeFromPlaylist": "Xóa khỏi danh sách phát"
   },
   "rotation": {

@@ -551,6 +551,20 @@ func songCover(store *appstate.Store, theme uikit.Theme, song model.Song) {
 	})
 }
 
+func songDisplayTitle(store *appstate.Store, song model.Song) string {
+	if title := displayTitle(song); title != "" {
+		return title
+	}
+	return tr(store, "common.unknownTitle")
+}
+
+func songDisplayArtist(store *appstate.Store, song model.Song) string {
+	if artist := displayArtist(song); artist != "" {
+		return artist
+	}
+	return tr(store, "common.unknownArtist")
+}
+
 func songTitleRow(store *appstate.Store, theme uikit.Theme, song model.Song) {
 	ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(4.875), s.MinWidth(0.01), s.NoShrink(true)).Children(func() {
 		ui.Dynamic(func() {
@@ -563,7 +577,7 @@ func songTitleRow(store *appstate.Store, theme uikit.Theme, song model.Song) {
 				ui.Spinner().Style(s.Width(10), s.Height(10), s.TextColor(theme.TextDim), s.NoShrink(true))
 			}
 		})
-		txt(displayTitle(song), 14, theme.Text, s.FontWeight(s.Semibold), s.Grow(1), s.MinWidth(0.01), s.SingleLine(true), s.Ellipsis("…"))
+		txt(songDisplayTitle(store, song), 14, theme.Text, s.FontWeight(s.Semibold), s.Grow(1), s.MinWidth(0.01), s.SingleLine(true), s.Ellipsis("…"))
 		ui.Dynamic(func() {
 			status, hasStatus := songSeparationStatus(store, song)
 			if !hasStatus || status.State != model.SeparationCompleted {
@@ -586,7 +600,7 @@ func songBatchProgress(store *appstate.Store, theme uikit.Theme, song model.Song
 
 func songMetaRow(store *appstate.Store, theme uikit.Theme, song model.Song) {
 	ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(6.5), s.MinWidth(0.01), s.NoShrink(true)).Children(func() {
-		txt(displayArtist(song), 12, theme.TextDim, s.Grow(1), s.MinWidth(0.01), s.SingleLine(true), s.Ellipsis("…"))
+		txt(songDisplayArtist(store, song), 12, theme.TextDim, s.Grow(1), s.MinWidth(0.01), s.SingleLine(true), s.Ellipsis("…"))
 		if badge := mediaGBadgeLabel(song); badge != "" {
 			txt(badge, 9, theme.TextDim, s.FontWeight(s.Semibold), s.LineHeight(1), s.LetterSpacing(0.72), s.Background(rowOverlay(theme)), s.Padding(1, 4.875), s.Radius(3.25), s.NoShrink(true))
 		}
@@ -633,7 +647,7 @@ func songAction(store *appstate.Store, theme uikit.Theme, song model.Song) {
 }
 
 func songRow(store *appstate.Store, theme uikit.Theme, song model.Song, r ui.ListRow, playlistTracks *ui.Signal[map[string][]string]) {
-	row := r.Element().Label(displayTitle(song)).Style(s.Width(s.Percent(100)), s.Padding(6.5, 6.5), s.Radius(8), s.Cursor(s.CursorPointer), s.BorderWidth(1), s.TextColor(theme.Text),
+	row := r.Element().Label(songDisplayTitle(store, song)).Style(s.Width(s.Percent(100)), s.Padding(6.5, 6.5), s.Radius(8), s.Cursor(s.CursorPointer), s.BorderWidth(1), s.TextColor(theme.Text),
 		selectableAttr(theme, func() bool {
 			playback := store.Playback.Get()
 			current := playback.SongID != nil && *playback.SongID == song.Hash

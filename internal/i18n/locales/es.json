@@ -897,7 +897,7 @@
     "createdAndAddedToast": "Se creó la lista de reproducción y se agregaron {{count}} canciones.",
     "removedFromPlaylistToast": "Se quitaron {{count}} canciones de la lista de reproducción.",
     "section": "Playlists",
-    "newPlaylist": "[+] Nueva lista de reproducción…",
+    "newPlaylist": "Nueva lista de reproducción…",
     "removeFromPlaylist": "Quitar de la lista de reproducción"
   },
   "rotation": {

@@ -126,10 +126,10 @@
     "modelDownloadHint": "首次分离歌曲时会自动下载模型及其运行时。"
   },
   "sidebar": {
-    "library": "Library",
+    "library": "曲库",
     "allTracks": "全部曲目",
     "separated": "已分离",
-    "localMusic": "Songs",
+    "localMusic": "歌曲",
     "resize": "调整侧栏宽度",
     "widthValue": "{{width}} px",
     "sortMode": {
@@ -156,7 +156,7 @@
       "message": "这将使用4轨模式重新分离所有歌曲。音轨的磁盘占用将大约翻倍。",
       "confirm": "全部升级"
     },
-    "onlineSources": "Online sources",
+    "onlineSources": "在线来源",
     "youtubeLink": "YouTube 链接",
     "separateAllMenu": "全部分离…",
     "confirmSeparateAll": {
@@ -950,7 +950,7 @@
     "createdAndAddedToast": "已创建歌单并添加 {{count}} 首歌曲。",
     "removedFromPlaylistToast": "已从歌单移除 {{count}} 首歌曲。",
     "section": "歌单",
-    "newPlaylist": "[+] 新建歌单…",
+    "newPlaylist": "新建歌单…",
     "removeFromPlaylist": "从歌单中移除"
   },
   "rotation": {

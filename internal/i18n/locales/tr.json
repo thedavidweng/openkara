@@ -896,7 +896,7 @@
     "createdAndAddedToast": "Çalma listesi oluşturuldu ve {{count}} şarkı eklendi.",
     "removedFromPlaylistToast": "Çalma listesinden {{count}} şarkı kaldırıldı.",
     "section": "Playlists",
-    "newPlaylist": "[+] Yeni Çalma Listesi…",
+    "newPlaylist": "Yeni Çalma Listesi…",
     "removeFromPlaylist": "Çalma Listesinden Kaldır"
   },
   "rotation": {

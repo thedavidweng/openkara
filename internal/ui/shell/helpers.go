@@ -52,14 +52,14 @@ func displayTitle(song model.Song) string {
 	if song.FilePath != nil && *song.FilePath != "" {
 		return *song.FilePath
 	}
-	return "Untitled"
+	return ""
 }
 
 func displayArtist(song model.Song) string {
 	if song.Artist != nil && strings.TrimSpace(*song.Artist) != "" {
 		return strings.TrimSpace(*song.Artist)
 	}
-	return "Unknown artist"
+	return ""
 }
 
 func formatDuration(ms int64) string {
