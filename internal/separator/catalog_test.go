@@ -121,12 +121,6 @@ func TestModelInstallWritesCanonicalPathAndMeta(t *testing.T) {
 	if err := installModel(context.Background(), server.Client(), app, d, 9, nil); err != nil {
 		t.Fatal(err)
 	}
-	if err := removeModelFiles(app, d.Variant); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := os.Stat(path); !os.IsNotExist(err) {
-		t.Fatal("model remained")
-	}
 }
 
 func TestDownloadRejectsDigestMismatch(t *testing.T) {

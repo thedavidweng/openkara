@@ -56,7 +56,6 @@ type Service struct {
 	cancels      map[string]context.CancelFunc
 	batch        model.BatchSeparationStatus
 	batchRunning bool
-	batchCancel  context.CancelFunc
 	bootstrap    bool
 }
 
@@ -181,6 +180,13 @@ func (s *Service) Separate(ctx context.Context, songID string) (model.Separation
 func (s *Service) separationFailed(songID string, code model.ErrorCode, err error) model.SeparationStatus {
 	return model.SeparationStatus{SongID: songID, State: model.SeparationFailed, Error: cmdErr(code, err)}
 }
+func (s *Service) saveStemRecord(ctx context.Context, songID string, mode model.StemMode, paths model.StemPaths) error {
+	if s.opts.StemStore == nil {
+		return nil
+	}
+	return s.opts.StemStore.SaveStems(ctx, StemCacheRecord{SongID: songID, Mode: mode, ModelVariant: s.opts.ModelVariant, Paths: paths})
+}
+
 func (s *Service) runSeparation(ctx context.Context, songID string) {
 	finish := func(st model.SeparationStatus) {
 		s.mu.Lock()
@@ -243,10 +249,8 @@ func (s *Service) runSeparation(ctx context.Context, songID string) {
 		return
 	}
 	st := model.SeparationStatus{SongID: songID, State: model.SeparationCompleted, Percent: 100, StemPaths: paths, ModelVariant: &variant}
-	if s.opts.StemStore != nil {
-		if err := s.opts.StemStore.SaveStems(ctx, StemCacheRecord{SongID: songID, Mode: s.opts.StemMode, ModelVariant: s.opts.ModelVariant, Paths: paths}); err != nil {
-			st.State, st.Error = model.SeparationFailed, cmdErr(model.ErrSeparationFailed, err)
-		}
+	if err := s.saveStemRecord(ctx, songID, s.opts.StemMode, paths); err != nil {
+		st.State, st.Error = model.SeparationFailed, cmdErr(model.ErrSeparationFailed, err)
 	}
 	finish(st)
 }
@@ -360,10 +364,8 @@ func (s *Service) DowngradeStems(ctx context.Context, songID string) (model.Sepa
 	}
 	accomp := StemOutputPath(dir, "accompaniment")
 	paths := model.StemPaths{Vocals: &vocalsPath, Accomp: &accomp}
-	if s.opts.StemStore != nil {
-		if err := s.opts.StemStore.SaveStems(ctx, StemCacheRecord{SongID: songID, Mode: model.StemModeTwo, ModelVariant: s.opts.ModelVariant, Paths: paths}); err != nil {
-			return model.SeparationStatus{}, err
-		}
+	if err := s.saveStemRecord(ctx, songID, model.StemModeTwo, paths); err != nil {
+		return model.SeparationStatus{}, err
 	}
 	for stem := range decoded {
 		_ = os.Remove(StemOutputPath(dir, stem))
@@ -384,8 +386,8 @@ func (s *Service) StartBatch(_ context.Context, songIDs []string) error {
 		s.mu.Unlock()
 		return errors.New("batch song list is empty")
 	}
-	ctx, cancel := context.WithCancel(context.Background())
-	s.batchCancel, s.batchRunning, s.batch = cancel, true, model.BatchSeparationStatus{Total: len(songIDs)}
+	ctx := context.Background()
+	s.batchRunning, s.batch = true, model.BatchSeparationStatus{Total: len(songIDs)}
 	initial := s.batch
 	s.mu.Unlock()
 	go s.runBatch(ctx, songIDs)
@@ -403,10 +405,8 @@ func (s *Service) publishBatch() {
 	publishStatus(s.hooks.Batch, s.batchAdd(func(*model.BatchSeparationStatus) {}))
 }
 func (s *Service) runBatch(ctx context.Context, ids []string) {
-	cancelled := false
 	for _, id := range ids {
 		if ctx.Err() != nil {
-			cancelled = true
 			break
 		}
 		s.batchAdd(func(b *model.BatchSeparationStatus) { b.CurrentSongID, b.CurrentPercent = &id, 0 })
@@ -421,7 +421,6 @@ func (s *Service) runBatch(ctx context.Context, ids []string) {
 		st := s.statuses[id]
 		s.mu.Unlock()
 		if ctx.Err() != nil {
-			cancelled = true
 			break
 		}
 		switch st.State {
@@ -435,13 +434,9 @@ func (s *Service) runBatch(ctx context.Context, ids []string) {
 	}
 	final := s.batchAdd(func(b *model.BatchSeparationStatus) { b.CurrentSongID, b.CurrentPercent = nil, 0 })
 	s.mu.Lock()
-	s.batchRunning, s.batchCancel = false, nil
+	s.batchRunning = false
 	s.mu.Unlock()
-	if cancelled {
-		publishStatus(s.hooks.Batch, final)
-	} else {
-		publishStatus(s.hooks.Batch, final)
-	}
+	publishStatus(s.hooks.Batch, final)
 }
 func (s *Service) stableCatalog() (*VerifiedCatalog, error) {
 	if catalog, err := FetchStableCatalog(s.opts.HTTPClient); err == nil {
@@ -482,9 +477,6 @@ func (s *Service) EnsureModel(ctx context.Context, variant model.ModelVariant) e
 		return err
 	}
 	name := managedModelPath(s.opts.AppDataDir, variant)
-	if meta := readModelMeta(name); meta != nil && meta.ArtifactID == d.ArtifactID && strings.EqualFold(meta.SHA256, d.SHA256) && modelFileValid(name, meta) {
-		return nil
-	}
 	st := model.ModelBootstrapStatus{State: model.ModelBootstrapDownloading, ModelPath: name, TotalBytes: &d.Size}
 	publishStatus(s.hooks.Model, st)
 	progress := func(done uint64, total *uint64) {
@@ -547,9 +539,6 @@ func (s *Service) PrepareRuntime(ctx context.Context) error {
 	_, rt, plugin, err := s.runtimeArtifact()
 	if err != nil {
 		return err
-	}
-	if active := readActiveRuntime(s.opts.AppDataDir); active != nil && active.ArtifactID == rt.ArtifactID && strings.EqualFold(active.ArchiveSHA256, rt.ArchiveDigest) {
-		return nil
 	}
 	st := model.RuntimeStatus{State: model.RuntimeDownloading, TargetTriple: CurrentTargetTriple(), TotalBytes: &rt.ByteSize, Version: rt.Runtime.Version}
 	publishStatus(s.hooks.Runtime, st)
