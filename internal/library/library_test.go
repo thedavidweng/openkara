@@ -394,7 +394,7 @@ func TestCoverArtDerivativeRepairFromDatabase(t *testing.T) {
 		t.Fatal(err)
 	}
 	hash := SHA256Bytes(audioBytes)
-	if err := copyAtomic(audio, r.MediaPath(hash, "wav")); err != nil {
+	if err := copyAtomic(audio, filepath.Join(r.Path(), "media", hash+".wav")); err != nil {
 		t.Fatal(err)
 	}
 	cdb, err := cache.Open(r.DBPath())

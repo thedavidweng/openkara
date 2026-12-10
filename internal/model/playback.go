@@ -3,19 +3,14 @@ package model
 type PlaybackState string
 
 const (
-	PlaybackIdle      PlaybackState = "idle"
-	PlaybackLoading   PlaybackState = "loading"
-	PlaybackPlaying   PlaybackState = "playing"
-	PlaybackBuffering PlaybackState = "buffering"
+	PlaybackIdle    PlaybackState = "idle"
+	PlaybackLoading PlaybackState = "loading"
+	PlaybackPlaying PlaybackState = "playing"
 )
 
 type PreviewStemRole string
 
-const (
-	PreviewStemAccompaniment PreviewStemRole = "accompaniment"
-	PreviewStemLeadVocal     PreviewStemRole = "lead_vocal"
-	PreviewStemBackingVocal  PreviewStemRole = "backing_vocal"
-)
+const ()
 
 type PreviewStemChannel struct {
 	ID     string
@@ -102,7 +97,6 @@ type RotationMode string
 
 const (
 	RotationRoundRobin RotationMode = "round_robin"
-	RotationSingle     RotationMode = "single"
 )
 
 type RotationState struct {
@@ -146,7 +140,6 @@ const (
 	AirPlayPhaseIdle          AirPlayOutputPhase = "idle"
 	AirPlayPhaseRouteSelected AirPlayOutputPhase = "route_selected"
 	AirPlayPhaseBuffering     AirPlayOutputPhase = "buffering"
-	AirPlayPhasePlaying       AirPlayOutputPhase = "playing"
 	AirPlayPhaseFailed        AirPlayOutputPhase = "failed"
 )
 

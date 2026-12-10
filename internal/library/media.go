@@ -89,23 +89,6 @@ func probeCompressedDuration(r io.ReadSeeker, ext string, m *mediaMetadata) {
 	if _, err := r.Seek(0, io.SeekStart); err != nil {
 		return
 	}
-	if ext == "wav" || ext == "wave" {
-		duration, sampleRate, channels, bitRate := wavProbe(r)
-		if duration > 0 {
-			m.DurationMS = duration
-			if sampleRate > 0 {
-				m.SampleRate = &sampleRate
-			}
-			if channels > 0 {
-				m.Channels = &channels
-			}
-			if bitRate > 0 {
-				m.BitRate = &bitRate
-			}
-			return
-		}
-		_, _ = r.Seek(0, io.SeekStart)
-	}
 	if dec, _, err := mygoaudio.NewDecoder(r); err == nil {
 		if sr := uint32(dec.SampleRate()); sr > 0 {
 			m.SampleRate = &sr
@@ -129,44 +112,6 @@ func probeCompressedDuration(r io.ReadSeeker, ext string, m *mediaMetadata) {
 	case "ogg", "opus":
 		m.DurationMS = oggDurationProbe(r, ext == "opus")
 	}
-}
-
-func wavProbe(r io.ReadSeeker) (durationMS int64, sampleRate uint32, channels uint16, bitRate uint32) {
-	var hdr [12]byte
-	if _, err := io.ReadFull(r, hdr[:]); err != nil || string(hdr[:4]) != "RIFF" || string(hdr[8:]) != "WAVE" {
-		return
-	}
-	var dataSize uint32
-	for {
-		var ch [8]byte
-		if _, err := io.ReadFull(r, ch[:]); err != nil {
-			return
-		}
-		size := binary.LittleEndian.Uint32(ch[4:])
-		if string(ch[:4]) == "fmt " && size >= 16 {
-			b := make([]byte, size)
-			if _, err := io.ReadFull(r, b); err != nil {
-				return
-			}
-			channels = binary.LittleEndian.Uint16(b[2:])
-			sampleRate = binary.LittleEndian.Uint32(b[4:])
-			bitRate = binary.LittleEndian.Uint32(b[8:]) * 8
-		} else {
-			if string(ch[:4]) == "data" {
-				dataSize = size
-			}
-			if _, err := r.Seek(int64(size+size%2), io.SeekCurrent); err != nil {
-				return
-			}
-		}
-		if dataSize > 0 && sampleRate > 0 && channels > 0 {
-			break
-		}
-	}
-	if bitRate > 0 {
-		durationMS = int64(uint64(dataSize) * 8 * 1000 / uint64(bitRate))
-	}
-	return
 }
 
 // The probes below are small fallbacks for formats mygo does not register
