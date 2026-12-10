@@ -773,8 +773,5 @@ func (s *Service) OpenRangeReader(ctx context.Context, songID string) (io.ReadSe
 	if err != nil {
 		return nil, 0, err
 	}
-	if rr, ok := reader.(*RangeReader); ok {
-		return reader, int64(rr.Size()), nil
-	}
-	return reader, 0, nil
+	return reader, int64(reader.Size()), nil
 }
