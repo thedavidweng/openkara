@@ -206,6 +206,7 @@
     }
   },
   "player": {
+    "showLyrics": "Afficher les paroles",
     "previous": "Précédent",
     "play": "Lecture",
     "loading": "Chargement",

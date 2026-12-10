@@ -205,6 +205,7 @@
     }
   },
   "player": {
+    "showLyrics": "回到歌词",
     "previous": "上一首",
     "play": "播放",
     "loading": "加载中",

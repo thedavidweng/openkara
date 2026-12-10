@@ -205,6 +205,7 @@
     }
   },
   "player": {
+    "showLyrics": "Xem lời bài hát",
     "previous": "Trước",
     "play": "Phát",
     "loading": "Đang tải",
