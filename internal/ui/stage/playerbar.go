@@ -365,7 +365,7 @@ func stemAvailable(store *appstate.Store) bool {
 	return snapshot.HasStems && (snapshot.SongID == nil || !isYouTubeSongID(snapshotSongID(snapshot)))
 }
 
-func stemMuteButton(theme uikit.Theme, label string, icon *ui.SVG, audible func() bool, disabled func() bool, onClick func()) {
+func stemMuteButton(store *appstate.Store, theme uikit.Theme, label string, icon *ui.SVG, audible func() bool, disabled func() bool, onClick func()) {
 	if disabled == nil {
 		disabled = func() bool { return false }
 	}
@@ -398,7 +398,7 @@ func stemLevelRow(store *appstate.Store, theme uikit.Theme, label string, icon *
 	row := ui.Row().Style(style.Align(style.Center), style.Gap(gap), style.NoShrink(true))
 	row.Children(func() {
 		lastAudible := float32(1)
-		stemMuteButton(theme, label, icon, func() bool { return read(store.StemLevels.Get()) > 0.001 }, disabled, func() {
+		stemMuteButton(store, theme, label, icon, func() bool { return read(store.StemLevels.Get()) > 0.001 }, disabled, func() {
 			levels := store.StemLevels.Peek()
 			write(&levels, toggledMuteValue(read(levels), &lastAudible))
 			setStemLevels(store, levels)
@@ -442,7 +442,7 @@ func accompanimentStemSlider(store *appstate.Store, theme uikit.Theme) {
 	row.Children(func() {
 		previous := [3]float32{1, 1, 1}
 		disabled := func() bool { return !stemAvailable(store) }
-		stemMuteButton(theme, tr(store, "stems.accompaniment"), lucideMusic, func() bool { return accompanimentValue(store.StemLevels.Get(), currentStemMode(store)) > 0.001 }, disabled, func() {
+		stemMuteButton(store, theme, tr(store, "stems.accompaniment"), lucideMusic, func() bool { return accompanimentValue(store.StemLevels.Get(), currentStemMode(store)) > 0.001 }, disabled, func() {
 			levels := store.StemLevels.Peek()
 			if accompanimentValue(levels, currentStemMode(store)) > 0.001 {
 				previous = [3]float32{levels.Drums, levels.Bass, levels.Other}
