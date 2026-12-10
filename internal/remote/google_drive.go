@@ -12,7 +12,6 @@ import (
 	"net/url"
 	"path"
 	"strings"
-	"time"
 )
 
 type driveFile struct {
@@ -377,27 +376,6 @@ func (p *GoogleDriveProvider) Put(ctx context.Context, objectPath string, r io.R
 	file, err := p.upload(ctx, objectPath, data, false, existing.ID)
 	return driveRevision(file), err
 }
-func (p *GoogleDriveProvider) Delete(ctx context.Context, objectPath string) error {
-	file, err := p.findFile(ctx, objectPath)
-	if err == ErrNotFound {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	resp, err := p.jsonRequest(ctx, http.MethodDelete, "/drive/v3/files/"+url.PathEscape(file.ID), nil, url.Values{"supportsAllDrives": {"true"}})
-	if err != nil {
-		return err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode == http.StatusNotFound {
-		return nil
-	}
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return mapHTTPStatusError(resp, "Google Drive")
-	}
-	return nil
-}
 func (p *GoogleDriveProvider) ListDirs(ctx context.Context, objectPath string) ([]Dir, error) {
 	parent, err := p.resolveRootID(ctx)
 	if err != nil {
@@ -448,10 +426,4 @@ func driveAccountID(ctx context.Context, client *http.Client, token string) (str
 		return decoded.User.PermissionID, nil
 	}
 	return decoded.User.EmailAddress, nil
-}
-func driveModifiedMS(file driveFile) int64 {
-	if parsed, err := time.Parse(time.RFC3339, file.ModifiedTime); err == nil {
-		return parsed.UnixMilli()
-	}
-	return 0
 }

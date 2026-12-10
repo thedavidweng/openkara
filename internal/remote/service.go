@@ -690,15 +690,6 @@ func (s *Service) CancelAuth(ctx context.Context, sessionID string) error {
 	}
 	return nil
 }
-func (s *Service) sessionFor(id string) (*authSession, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	session := s.sessions[id]
-	if session == nil {
-		return nil, errors.New("remote authorization session not found")
-	}
-	return session, nil
-}
 func (s *Service) ListRemoteRoots(ctx context.Context, provider model.RemoteProvider, cfg model.RemoteConnectionConfig) ([]model.RemoteLibraryCandidate, error) {
 	var store Store
 	var account string

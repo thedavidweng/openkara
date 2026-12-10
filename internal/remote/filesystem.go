@@ -130,19 +130,6 @@ func firstError(errs ...error) error {
 	}
 	return nil
 }
-func (s *FileStore) Delete(ctx context.Context, objectPath string) error {
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-	p, err := s.path(objectPath)
-	if err != nil {
-		return err
-	}
-	if err := os.Remove(p); err != nil && !os.IsNotExist(err) {
-		return err
-	}
-	return nil
-}
 func (s *FileStore) ListDirs(ctx context.Context, objectPath string) ([]Dir, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err

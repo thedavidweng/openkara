@@ -9,7 +9,6 @@ import (
 	"net/http"
 	"path"
 	"strings"
-	"time"
 )
 
 type dropboxMetadata struct {
@@ -254,24 +253,6 @@ func (p *DropboxProvider) Put(ctx context.Context, objectPath string, r io.Reade
 	meta, err := p.uploadSession(ctx, objectPath, data, mode)
 	return meta.Rev, err
 }
-func (p *DropboxProvider) Delete(ctx context.Context, objectPath string) error {
-	full, err := p.fullPath(objectPath)
-	if err != nil {
-		return err
-	}
-	resp, err := p.rpc(ctx, "/2/files/delete_v2", map[string]any{"path": full})
-	if err != nil {
-		return err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		if err := mapHTTPStatusError(resp, "Dropbox"); err != ErrNotFound {
-			return err
-		}
-	}
-	_, _ = io.Copy(io.Discard, resp.Body)
-	return nil
-}
 func (p *DropboxProvider) ListDirs(ctx context.Context, objectPath string) ([]Dir, error) {
 	if err := validatePrefix(objectPath); err != nil {
 		return nil, err
@@ -336,10 +317,4 @@ func dropboxAccountID(ctx context.Context, client *http.Client, token string) (s
 		return decoded.AccountID, nil
 	}
 	return decoded.Email, nil
-}
-func dropboxModifiedMS(meta dropboxMetadata) int64 {
-	if parsed, err := time.Parse(time.RFC3339, meta.ServerModified); err == nil {
-		return parsed.UnixMilli()
-	}
-	return 0
 }
