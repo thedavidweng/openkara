@@ -114,29 +114,18 @@ func TestMissingLibraryRecoveryViewRenders(t *testing.T) {
 	frame(t, tester)
 }
 
-func TestSettingsOverlayHiddenWhenClosed(t *testing.T) {
-	store := testStore(t)
-	tester := ui.NewTester(func() { SettingsOverlay(store) }, 1100, 800)
-	defer tester.Close()
-	frame(t, tester)
-	if tester.HasText("Preferences") {
-		t.Fatalf("overlay should be hidden while SettingsOpen is false")
-	}
-}
-
 func openSettings(t *testing.T, store *appstate.Store) *ui.Tester {
 	t.Helper()
-	store.SettingsOpen.Set(true)
-	tester := ui.NewTester(func() { SettingsOverlay(store) }, 1100, 800)
+	tester := ui.NewTester(func() { View(store) }, 1100, 800)
 	t.Cleanup(tester.Close)
 	frame(t, tester)
 	if !tester.HasText("Preferences") {
-		t.Fatalf("settings overlay did not open; texts: %v", tester.Texts())
+		t.Fatalf("settings view did not render; texts: %v", tester.Texts())
 	}
 	return tester
 }
 
-func TestSettingsOverlaySwitchesAllTabs(t *testing.T) {
+func TestSettingsViewSwitchesAllTabs(t *testing.T) {
 	store := testStore(t)
 	tester := openSettings(t, store)
 
@@ -195,7 +184,7 @@ func TestSettingsPlaybackEQScaleMidpointIsCentered(t *testing.T) {
 	}
 }
 
-func TestSettingsOverlayNavTurnsHorizontalBelowContainerBreakpoint(t *testing.T) {
+func TestSettingsViewNavTurnsHorizontalBelowContainerBreakpoint(t *testing.T) {
 	store := testStore(t)
 	tester := openSettings(t, store)
 
@@ -221,7 +210,7 @@ func TestSettingsOverlayNavTurnsHorizontalBelowContainerBreakpoint(t *testing.T)
 	}
 }
 
-func TestSettingsOverlayKeyboardRoving(t *testing.T) {
+func TestSettingsViewKeyboardRoving(t *testing.T) {
 	store := testStore(t)
 	tester := openSettings(t, store)
 
@@ -235,22 +224,18 @@ func TestSettingsOverlayKeyboardRoving(t *testing.T) {
 	}
 }
 
-func TestSettingsOverlayEscapeCloses(t *testing.T) {
+func TestSettingsViewEscapeCloses(t *testing.T) {
 	store := testStore(t)
 	tester := openSettings(t, store)
 
 	tester.Key(0, ui.KeyEscape)
 	frame(t, tester)
 	if store.SettingsOpen.Peek() {
-		t.Fatalf("escape should close the settings overlay")
-	}
-	frame(t, tester)
-	if tester.HasText("Preferences") {
-		t.Fatalf("overlay should be hidden after escape")
+		t.Fatalf("escape should close the settings window")
 	}
 }
 
-func TestSettingsOverlayGeneralPageControls(t *testing.T) {
+func TestSettingsViewGeneralPageControls(t *testing.T) {
 	store := testStore(t)
 	tester := openSettings(t, store)
 
@@ -329,7 +314,7 @@ func TestSettingsSliderFillRange(t *testing.T) {
 	}
 }
 
-func TestSettingsOverlaySeparationPageControls(t *testing.T) {
+func TestSettingsViewSeparationPageControls(t *testing.T) {
 	store := testStore(t)
 	tester := openSettings(t, store)
 
