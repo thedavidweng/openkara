@@ -246,13 +246,6 @@ func (a audienceLyricsAdapter) save(mutate func(*config.AppConfig)) {
 	a.store.Run("Save settings", func(context.Context) error { return manager.Update(mutate) })
 }
 
-func audiencePlayback(store *appstate.Store, fn func(context.Context) (model.PlaybackSnapshot, error)) {
-	if store.Services == nil || store.Services.Audio == nil {
-		return
-	}
-	runValue(store, "Audience playback", fn, store.Playback.Set)
-}
-
 // AudienceView is a black, content-only projection surface using the same stage as the main window.
 func AudienceView(store *appstate.Store) ui.Element {
 	theme := uikit.DarkTheme()
@@ -297,26 +290,6 @@ func AudienceView(store *appstate.Store) ui.Element {
 		})
 	})
 	ui.Shortcut(0, ui.KeyEscape, func() { store.AudienceOpen.Set(false) })
-	ui.Shortcut(0, ui.KeySpace, func() {
-		if store.Services != nil && store.Services.Audio != nil {
-			if store.Playback.Peek().IsPlaying {
-				audiencePlayback(store, store.Services.Audio.Pause)
-			} else {
-				audiencePlayback(store, store.Services.Audio.Play)
-			}
-		}
-	})
-	ui.Shortcut(0, ui.KeyLeft, func() {
-		pos := store.PlaybackPositionMS.Peek()
-		audiencePlayback(store, func(ctx context.Context) (model.PlaybackSnapshot, error) {
-			return store.Services.Audio.Seek(ctx, pos-min(pos, 5000))
-		})
-	})
-	ui.Shortcut(0, ui.KeyRight, func() {
-		audiencePlayback(store, func(ctx context.Context) (model.PlaybackSnapshot, error) {
-			return store.Services.Audio.Seek(ctx, store.PlaybackPositionMS.Peek()+5000)
-		})
-	})
 	wake()
 	return root
 }

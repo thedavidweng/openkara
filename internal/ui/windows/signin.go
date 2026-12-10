@@ -3,31 +3,32 @@ package windows
 import (
 	"context"
 	"fmt"
+	"image"
+	"image/color"
+	"image/draw"
+	"maps"
+	"net/url"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/thedavidweng/openkara/internal/model"
 	appstate "github.com/thedavidweng/openkara/internal/ui/state"
 	"github.com/thedavidweng/openkara/internal/ui/uikit"
-	"image"
-	"image/color"
-	"image/draw"
-	"maps"
-	"net/url"
 	"rsc.io/qr"
-	"slices"
-	"strconv"
-	"strings"
-	"sync"
-	"time"
 )
 
 type webSignInCompleter interface {
 	CompleteWebSignIn(ctx context.Context, sourceID, challengeID string, cookieCredentials map[string]string) (model.StreamingSession, error)
 }
 
-// SignInManager owns native web sign-in windows. QR/text challenges are shown
-// in-process by SignInChallengeView and only polled through SourceHost.
+// SignInManager owns isolated web sign-in windows. QR/text challenges render
+// once in the source page and are only polled here.
 type SignInManager struct {
 	store      *appstate.Store
 	mu         sync.Mutex
@@ -41,24 +42,19 @@ type SignInManager struct {
 }
 
 func NewSignInManager(store *appstate.Store) *SignInManager {
-	return &SignInManager{
-		store: store, newSession: mygo.NewEphemeralSession, newWindow: func(o mygo.WindowOptions) *mygo.Window { return mygo.NewWindow(o) }, interval: 400 * time.Millisecond}
+	return &SignInManager{store: store, newSession: mygo.NewEphemeralSession, newWindow: func(o mygo.WindowOptions) *mygo.Window { return mygo.NewWindow(o) }, interval: 400 * time.Millisecond}
 }
-
-// SetCompleter overrides the narrow completion hook in tests and composition roots.
 func (m *SignInManager) SetCompleter(completer webSignInCompleter) {
 	m.mu.Lock()
 	m.completer = completer
 	m.mu.Unlock()
 }
 func (m *SignInManager) Begin(sourceID string) {
-	store := m.store
-	if store.Services == nil || store.Services.SourceHost == nil {
-		return
+	if m.store.Services != nil && m.store.Services.SourceHost != nil {
+		runValue(m.store, "Begin sign-in", func(ctx context.Context) (model.SignInChallenge, error) {
+			return m.store.Services.SourceHost.BeginSignIn(ctx, sourceID)
+		}, func(challenge model.SignInChallenge) { m.store.ActiveSignInChallenge.Set(&challenge) })
 	}
-	runValue(store, "Begin sign-in", func(ctx context.Context) (model.SignInChallenge, error) {
-		return store.Services.SourceHost.BeginSignIn(ctx, sourceID)
-	}, func(challenge model.SignInChallenge) { store.ActiveSignInChallenge.Set(&challenge) })
 }
 func (m *SignInManager) CancelActive() {
 	m.mu.Lock()
@@ -74,9 +70,8 @@ func (m *SignInManager) CancelActive() {
 	}
 }
 
-// OpenWebSignIn opens the official service page in an isolated ephemeral
-// webview and watches only the manifest-declared cookies. It must be called on
-// the UI thread.
+// OpenWebSignIn opens the official page in an ephemeral window, restricts
+// navigation to declared origins, and watches only declared cookies.
 func (m *SignInManager) OpenWebSignIn(challenge model.SignInChallenge) error {
 	if challenge.Kind != model.SignInChallengeWebview {
 		return fmt.Errorf("not a web sign-in challenge")
@@ -94,8 +89,7 @@ func (m *SignInManager) OpenWebSignIn(challenge model.SignInChallenge) error {
 		return fmt.Errorf("streaming source host cannot complete web sign-in")
 	}
 	session := m.newSession()
-	win := m.newWindow(mygo.WindowOptions{
-		Title: "Sign in", URL: spec.signInURL, Width: 1100, Height: 780, Page: mygo.PageOptions{Session: session, Untrusted: true}})
+	win := m.newWindow(mygo.WindowOptions{Title: "Sign in", URL: spec.signInURL, Width: 1100, Height: 780, Page: mygo.PageOptions{Session: session, Untrusted: true}})
 	win.Page().OnWillNavigate(func(e *mygo.NavigateEvent) {
 		if !originAllowed(e.URL, spec.origins) {
 			e.PreventDefault()
@@ -107,14 +101,13 @@ func (m *SignInManager) OpenWebSignIn(challenge model.SignInChallenge) error {
 	m.mu.Unlock()
 	post := ui.Current().Post
 	win.OnClose(func(*mygo.CloseEvent) {
-		current := lockedValue(&m.mu, func() bool {
+		if lockedValue(&m.mu, func() bool {
 			current := m.active != nil && m.active.Challenge == challenge.Challenge
 			if current {
 				m.active, m.window, m.cancel = nil, nil, nil
 			}
 			return current
-		})
-		if current {
+		}) {
 			cancel()
 			cancelStreamingSignIn(m.store, challenge)
 			postClearSignInChallenge(post, m.store, challenge)
@@ -188,13 +181,11 @@ func (m *SignInManager) watchCookies(ctx context.Context, post func(func()), ses
 		}
 		values := map[string]string{}
 		for _, origin := range spec.origins {
-			cookies, err := session.Cookies.List(mygo.CookieFilter{URL: origin})
-			if err != nil {
-				continue
-			}
-			for _, cookie := range cookies {
-				if cookie.Value != "" && cookieNameListed(cookie.Name, spec.cookieGroups) {
-					values[cookie.Name] = cookie.Value
+			if cookies, err := session.Cookies.List(mygo.CookieFilter{URL: origin}); err == nil {
+				for _, cookie := range cookies {
+					if cookie.Value != "" && cookieNameListed(cookie.Name, spec.cookieGroups) {
+						values[cookie.Name] = cookie.Value
+					}
 				}
 			}
 		}
@@ -251,8 +242,7 @@ func parseWebAuthSpec(source *model.StreamingSource, challenge model.SignInChall
 		return webAuthSpec{}, fmt.Errorf("streaming source does not use web sign-in")
 	}
 	signInURL, _ := auth["sign_in_url"].(string)
-	signInURL = firstNonEmpty(signInURL, challenge.Content)
-	if !validHTTPSURL(signInURL) {
+	if signInURL = firstNonEmpty(signInURL, challenge.Content); !validHTTPSURL(signInURL) {
 		return webAuthSpec{}, fmt.Errorf("official sign-in URL missing or invalid")
 	}
 	originsRaw, ok := auth["navigation_origins"].([]any)
@@ -275,7 +265,7 @@ func parseWebAuthSpec(source *model.StreamingSource, challenge model.SignInChall
 	if len(groups) == 0 {
 		return webAuthSpec{}, fmt.Errorf("official sign-in cookie names missing")
 	}
-	return webAuthSpec{signInURL: signInURL, origins: origins, cookieGroups: groups}, nil
+	return webAuthSpec{signInURL, origins, groups}, nil
 }
 func validHTTPSURL(raw string) bool {
 	u, err := url.Parse(raw)
@@ -295,8 +285,7 @@ func originAllowed(raw string, origins []string) bool {
 }
 func validCookieName(name string) bool { return name != "" && !strings.ContainsAny(name, "\r\n;= ") }
 
-// cookieGroups accepts a cookie name or a list of alternative names for each
-// required entry, matching the streaming-source protocol.
+// cookieGroups accepts a cookie name or a list of alternative names for each required entry.
 func cookieGroups(value any) [][]string {
 	entries, ok := value.([]any)
 	if !ok || len(entries) == 0 {
@@ -369,8 +358,7 @@ func qrBitmap(content string) (*ui.Bitmap, error) {
 	return ui.NewBitmap(img), nil
 }
 
-// SignInChallengeView renders QR/text sign-in instructions and starts native
-// web sign-in windows when the active challenge asks for one.
+// SignInChallengeView renders one centered QR/text card and opens web challenges in their isolated window.
 func SignInChallengeView(store *appstate.Store, manager *SignInManager) ui.Element {
 	theme := streamingTheme(store)
 	box := ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Grow(1), style.Align(style.Center), style.Justify(style.Center))
