@@ -140,7 +140,8 @@
         "sameIsrc": "Same ISRC",
         "loading": "Looking for playable versions…",
         "empty": "No playable version found on your other sources.",
-        "import": "Import"
+        "import": "Import",
+        "remember": "Remember match"
       },
       "playlistMatch": {
         "find": "Find playable versions ({{count}})",
@@ -236,15 +237,15 @@
     "remoteProvider": {
       "googleDrive": {
         "title": "Google Drive",
-        "description": "Connect through Google OAuth and keep an OpenKara library in My Drive."
+        "description": "Sign in with Google and keep an OpenKara library in My Drive."
       },
       "dropbox": {
         "title": "Dropbox",
-        "description": "Connect through Dropbox OAuth and keep an OpenKara library in your Dropbox."
+        "description": "Sign in with Dropbox and keep an OpenKara library in your Dropbox."
       },
       "webdav": {
         "title": "WebDAV",
-        "description": "Connect to a WebDAV-hosted OpenKara library right now."
+        "description": "Connect to an OpenKara library on a WebDAV server."
       },
       "availableNow": "Available in this build",
       "plannedLater": "Planned in the next provider phase"
@@ -259,7 +260,10 @@
     "fourStemDetail": "More control over individual instruments, ~2× disk space",
     "getStarted": "Get Started",
     "back": "Back",
-    "modelDownloadHint": "The model and its runtime download automatically the first time you separate a song."
+    "modelDownloadHint": "The model and its runtime download automatically the first time you separate a song.",
+    "continue": "Continue",
+    "doneDescription": "Your library is ready. You can import songs, adjust sources, and change these choices later in Settings.",
+    "doneTitle": "You’re all set"
   },
   "sidebar": {
     "library": "LIBRARY",
@@ -372,14 +376,15 @@
     "importCdgChoice": {
       "title": "Choose a CD+G audio file",
       "message": "{{cdgName}} matches multiple selected audio files. Pick which track should use this graphics file.",
-      "skip": "Skip CD+G pairing"
+      "skip": "Skip CD+G pairing",
+      "pair": "Pair with matching audio"
     },
     "decision": {
-      "title": "Library Decision",
+      "title": "File already exists",
       "importConflict": "This listing is already in the library with a different file. Keep the library song or replace it.",
-      "keep": "Keep Library Song",
-      "replace": "Replace Library Song",
-      "applyToRemaining": "Apply to Remaining",
+      "keep": "Keep existing",
+      "replace": "Replace existing",
+      "applyToRemaining": "Apply to remaining",
       "librarySong": "Library song",
       "incoming": "Incoming file"
     },
@@ -507,7 +512,8 @@
     "singer1": "Singer 1",
     "singer2": "Singer 2",
     "both": "Both",
-    "singer": "Singer"
+    "singer": "Singer",
+    "importFile": "Import lyrics file…"
   },
   "songEdit": {
     "title": "Edit Song Info",
@@ -599,7 +605,7 @@
         "import": "Streaming import"
       },
       "registries": {
-        "title": "Source Registries",
+        "title": "Source registries",
         "description": "A Source Registry lists Streaming Sources you can install. OpenKara includes the official registry. Other registries are maintained outside OpenKara.",
         "urlLabel": "Registry URL",
         "urlPlaceholder": "https://registry.example.com/registry.json",
@@ -654,13 +660,16 @@
       "tabsLabel": "Streaming Source views",
       "tabs": {
         "installed": "Installed ({{count}})",
-        "discover": "Discover"
+        "discover": "Discover",
+        "installedPlain": "Installed"
       },
       "updateAvailable": "Update available",
       "open": "Open",
-      "moreActions": "More actions for {{name}}"
+      "moreActions": "More actions for {{name}}",
+      "moreActionsFor": "More actions for {{name}}",
+      "update": "Update"
     },
-    "title": "Preferences",
+    "title": "Settings",
     "library": {
       "label": "Karaoke Library",
       "noLibrary": "No library configured",
@@ -675,10 +684,10 @@
       "mirrorActiveLocalDescriptionNoLocal": "Switch to the local library you want to mirror first.",
       "displayName": "Display name",
       "remoteLibraryDisplayName": "OpenKara",
-      "renameLibrary": "Rename library",
+      "renameLibrary": "Rename",
       "renameLocalLibrary": "Rename the local library",
       "renameRemoteRepository": "Rename the remote repository",
-      "removeLibrary": "Disconnect repository",
+      "removeLibrary": "Remove",
       "deleteLibrary": "Delete repository",
       "typeToConfirmDelete": "Type \"{{displayName}}\" to confirm permanent deletion.",
       "deleteRemoteRepositoryWarning": "This permanently deletes the remote repository from {{provider}} at {{path}}. To remove only this device's connection, select {{disconnectAction}}.",
@@ -727,22 +736,48 @@
       "connectRemoteWebdav": "Connect",
       "remoteDeletionSkipped": "The local connection was removed, but the remote repository remains in {{provider}} because OpenKara could not access it with the current connection or credentials. Reconnect and delete it from {{provider}} if needed.",
       "icloudDrive": "iCloud Drive",
-      "icloudDescription": "Library, installed sources and their data sync across your Macs. Sign-ins stay on each Mac.",
+      "icloudDescription": "Your library, installed sources and their data sync across your Macs. Sign-ins stay on each Mac.",
       "syncedByOtherApp": "This folder is synced by another app",
       "icloudChoiceMessage": "No iCloud Drive library exists yet. Create an empty library, or move the active local library into iCloud Drive. The old folder is left untouched.",
       "icloudCreate": "Create library",
-      "icloudMoveActive": "Move active library"
+      "icloudMoveActive": "Move active library",
+      "active": "Active",
+      "addLibrary": "Add library…",
+      "browse": "Choose…",
+      "chooseFolder": "Choose a library folder",
+      "chooseRemoteFolder": "Choose a folder",
+      "connect": "Connect",
+      "createNewFolder": "Create new folder",
+      "deleteFiles": "Delete library files",
+      "moreActions": "More actions for {{name}}",
+      "noRemoteFolders": "No folders found. You can create a new one.",
+      "removeFromList": "Remove from list",
+      "removeLibraryMessage": "Removing from the list keeps the files. Deleting library files permanently removes the songs and data in this library.",
+      "removeLibraryTitle": "Remove “{{name}}”?",
+      "reveal": "Reveal",
+      "use": "Use",
+      "webdavFolderFailed": "The server was reached, but the library folder could not be opened or created.",
+      "webdavSignInFailed": "The server rejected the username or password.",
+      "webdavUnreachable": "OpenKara could not reach the server. Check the address and network connection.",
+      "addFolder": "Folder on this computer",
+      "addFolderDescription": "Use a folder on this Mac or an external drive.",
+      "addICloudDescription": "Use the OpenKara folder in iCloud Drive.",
+      "folder": "Folder",
+      "icloudSection": "Syncing"
     },
     "stemMode": {
-      "label": "Stem Separation Mode",
-      "description": "Controls how new songs are separated. Four-stem is the default — the model outputs four stems natively at the same processing time. Existing separations are not affected, and songs can be compressed to two stems later to save space.",
+      "label": "Default separation",
+      "description": "Choose how new songs are split. Existing separations are not affected.",
       "twoStem": "2-Stem",
       "twoStemDescription": "Vocals + Accompaniment",
       "fourStem": "4-Stem",
-      "fourStemDescription": "Vocals + Drums + Bass + Other"
+      "fourStemDescription": "Vocals + Drums + Bass + Other",
+      "fourStemPlain": "Vocals, drums, bass and other",
+      "twoStemPlain": "Vocals and accompaniment",
+      "mode": "Mode"
     },
     "modelVariant": {
-      "label": "AI Model",
+      "label": "Separation model",
       "description": "Choose between faster processing or higher quality separation.",
       "htdemucs": "Standard",
       "htdemucsDescription": "Default speed and quality balance",
@@ -759,13 +794,16 @@
       "statusReadFailed": "Couldn't read model status.",
       "runtimeRequired": "ONNX Runtime required",
       "delete": "Delete",
-      "download": "Download"
+      "download": "Download",
+      "highQuality": "Higher quality",
+      "standard": "Standard",
+      "model": "Model"
     },
     "runtime": {
-      "label": "ONNX Runtime",
+      "label": "Separation runtime",
       "description": "The runtime library that powers AI stem separation.",
       "installRequired": "The ONNX Runtime library is required for AI stem separation. Install it to enable model downloads.",
-      "installButton": "Install ONNX Runtime",
+      "installButton": "Install runtime",
       "downloading": "Downloading ONNX Runtime...",
       "corrupt": "The installed ONNX Runtime is corrupt. Reinstall it to enable model downloads.",
       "downloadFailed": "The ONNX Runtime download failed. Check your connection and try again.",
@@ -812,10 +850,13 @@
         "loadFailed": "ONNX Runtime failed to load: {{error}}",
         "loadFailedHint": "The runtime is downloaded but cannot be loaded — this is not a network issue. Check the error details.",
         "retryDownload": "Retry"
-      }
+      },
+      "updates": "Runtime updates",
+      "updatesDescription": "Check for a newer separation runtime.",
+      "runtime": "Runtime"
     },
     "onlineSources": {
-      "label": "Online Sources",
+      "label": "Video links",
       "description": "Turn on a music or video origin. Both stay off until you choose them.",
       "youtube": "YouTube",
       "youtubeDescription": "Paste a public video or playlist link into the queue. OpenKara does not download YouTube audio."
@@ -840,14 +881,16 @@
       "dark": "Dark"
     },
     "outputDevice": {
-      "label": "Output Device",
-      "systemDefault": "System Default"
+      "label": "Output device",
+      "systemDefault": "System default",
+      "description": "Choose where playback sound is sent.",
+      "output": "Output"
     },
     "eq": {
       "label": "Equalizer",
       "description": "5-band equalizer with soft limiter.",
       "enable": "Enable equalizer",
-      "reset": "Reset all bands to 0 dB",
+      "reset": "Reset",
       "band60": "60 Hz",
       "band230": "230 Hz",
       "band910": "910 Hz",
@@ -880,19 +923,20 @@
       "duration": "Duration"
     },
     "language": {
-      "label": "Language"
+      "label": "Language",
+      "description": "Choose the language used in OpenKara."
     },
     "dangerZone": {
-      "label": "Danger Zone",
-      "deleteStems": "Delete All Separated Stems",
+      "label": "Reset and delete",
+      "deleteStems": "Delete all separated stems",
       "deleteStemsDescription": "Remove all cached stem files to free disk space",
-      "deleteStemsButton": "Delete Stems",
-      "deleteLyrics": "Delete All Cached Lyrics",
+      "deleteStemsButton": "Delete stems",
+      "deleteLyrics": "Delete all cached lyrics",
       "deleteLyricsDescription": "Remove all fetched and cached lyrics. Lyrics will be re-fetched when songs are played.",
-      "deleteLyricsButton": "Delete Lyrics",
-      "downgradeStems": "Downgrade All to 2-Stem",
+      "deleteLyricsButton": "Delete lyrics",
+      "downgradeStems": "Downgrade all to 2-stem",
       "downgradeStemsDescription": "Remove drums, bass, and other stems from all 4-stem songs. Vocals and accompaniment are preserved.",
-      "downgradeStemsButton": "Downgrade All",
+      "downgradeStemsButton": "Downgrade all",
       "deleteModelStandard": "Delete Standard Model",
       "deleteModelHQ": "Delete High Quality Model",
       "deleteModelDescription": "Remove the downloaded model file to free disk space. It will need to be re-downloaded if you select this model again.",
@@ -900,9 +944,10 @@
       "deleteActiveModelBlockedTitle": "Switch models before deleting this file",
       "deleteLegacyActiveModelTitle": "Delete outdated file to allow upgrade download",
       "confirmDeleteModel": "Are you sure you want to delete this model? You will need to re-download it to use it again.",
-      "deleteRuntime": "Delete ONNX Runtime",
+      "deleteRuntime": "Delete separation runtime",
       "deleteRuntimeDescription": "Remove the ONNX Runtime library to free disk space. It will be re-downloaded when you start a separation.",
-      "deleteRuntimeButton": "Delete Runtime"
+      "deleteRuntimeButton": "Delete runtime",
+      "note": "These actions cannot be undone. OpenKara asks before deleting anything."
     },
     "confirmDeleteStems": {
       "title": "Delete All Separated Stems",
@@ -927,16 +972,19 @@
       "confirm": "Delete Runtime"
     },
     "executionProvider": {
-      "label": "Hardware Acceleration",
+      "label": "Hardware acceleration",
       "description": "Choose how OpenKara runs AI stem separation on this device.",
-      "cpu": "CPU",
+      "cpu": "Computer processor",
       "cpuDescription": "Software only — works on all devices, slowest",
       "xnnpack": "XNNPACK",
       "xnnpackDescription": "SIMD-accelerated CPU — faster on Apple Silicon and modern x86",
       "webgpuDescription": "WebGPU acceleration",
       "incompatible": "Not compatible",
       "incompatibleWarning": "This provider is not compatible with this device. Switch to CPU in Settings.",
-      "note": "Changes take effect on the next separation."
+      "note": "Changes take effect on the next separation.",
+      "acceleration": "Acceleration",
+      "webgpuPlain": "Graphics card",
+      "xnnpackPlain": "Optimized CPU"
     },
     "integrity": {
       "checkButton": "Check library integrity",
@@ -967,14 +1015,18 @@
       "assetTypeArtworkPreview": "Artwork: preview"
     },
     "remoteCache": {
-      "label": "Remote Streaming Cache",
-      "description": "Byte-range downloads of remote media files are cached for playback resume.",
+      "label": "Offline storage for cloud libraries",
+      "description": "Songs you play from a cloud library are kept on this Mac so they start instantly.",
       "used": "Used",
       "entries": "Entries",
       "pinned": "pinned",
       "clearButton": "Clear Cache",
       "clearing": "Clearing…",
-      "evicted": "Evicted {{count}} entries."
+      "evicted": "Evicted {{count}} entries.",
+      "clearMessage": "Songs kept for offline playback will be removed. They download again when you play them.",
+      "clearTitle": "Clear offline storage?",
+      "limit": "Storage limit",
+      "usage": "Used: {{used}} of {{limit}}"
     },
     "remoteDiagnostics": {
       "label": "Remote Diagnostics",
@@ -1002,7 +1054,9 @@
       "upToDate": "All models are up to date.",
       "checkFailed": "Update check failed.",
       "updateAvailable": "{{variant}} update available ({{version}})",
-      "updateButton": "Update"
+      "updateButton": "Update",
+      "description": "Check whether updated separation models are available.",
+      "label": "Model updates"
     },
     "about": {
       "label": "About",
@@ -1018,13 +1072,16 @@
       "logFile": "Log file",
       "reportHint": "Reporting a bug? Copy this info into your report and attach the log file shown above.",
       "copyDebugInfo": "Copy debug info",
-      "copied": "Copied!"
+      "copied": "Copied!",
+      "license": "License",
+      "licensesLink": "View open-source licenses",
+      "licenseName": "AGPL-3.0-only"
     },
     "lyricsBlurInactive": {
       "enable": "Blur lyrics that are not playing",
       "description": "Softens past and upcoming lines. Leave this off so you can read ahead while singing."
     },
-    "pagesLabel": "Preferences sections",
+    "pagesLabel": "Settings sections",
     "pages": {
       "library": "Library",
       "onlineSources": "Online Sources",
@@ -1042,6 +1099,11 @@
       "choiceNeeded": "Choice needed",
       "conflictKeepComputer": "Keep this computer's changes",
       "conflictUseOther": "Use the other device's library"
+    },
+    "advanced": "Advanced",
+    "general": {
+      "label": "Language and appearance",
+      "reporting": "Reporting a bug? Copy this info into your report."
     }
   },
   "bootstrap": {
@@ -1093,7 +1155,9 @@
     "locate": "Locate library…",
     "locateDescription": "Choose the folder if it was moved or renamed.",
     "otherLibraries": "Open another library",
-    "dialogTitleLocate": "Locate your Karaoke Library"
+    "dialogTitleLocate": "Locate your Karaoke Library",
+    "createNew": "Create new library…",
+    "switchLibrary": "Switch library"
   },
   "errors": {
     "library_unavailable": "No library open",
@@ -1139,5 +1203,9 @@
     "restart": "Restart",
     "failed": "Update failed — download the latest release manually",
     "catalogUpgradeRequired": "This catalog requires a newer OpenKara version. Update OpenKara to continue."
+  },
+  "songInfo": {
+    "path": "Location",
+    "title": "Song info"
   }
 }

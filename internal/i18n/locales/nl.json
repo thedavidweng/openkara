@@ -76,7 +76,10 @@
     "fourStemDetail": "Meer controle over losse instrumenten, ~2× schijfruimte",
     "getStarted": "Aan de slag",
     "back": "Terug",
-    "modelDownloadHint": "Het model en de runtime worden automatisch gedownload wanneer je voor het eerst een nummer scheidt."
+    "modelDownloadHint": "Het model en de runtime worden automatisch gedownload wanneer je voor het eerst een nummer scheidt.",
+    "continue": "Continue",
+    "doneDescription": "Your library is ready. You can import songs, adjust sources, and change these choices later in Settings.",
+    "doneTitle": "You’re all set"
   },
   "sidebar": {
     "library": "BIBLIOTHEEK",
@@ -181,7 +184,8 @@
     "importCdgChoice": {
       "title": "Kies een CD+G-audiobestand",
       "message": "{{cdgName}} komt overeen met meerdere geselecteerde audiobestanden. Kies welk nummer dit grafische bestand moet gebruiken.",
-      "skip": "CD+G-koppeling overslaan"
+      "skip": "CD+G-koppeling overslaan",
+      "pair": "Pair with matching audio"
     },
     "importPrompt": {
       "confirmTitle": "Import bevestigen",
@@ -317,7 +321,8 @@
     "singer1": "Zanger 1",
     "singer2": "Zanger 2",
     "both": "Beide",
-    "singer": "Zanger"
+    "singer": "Zanger",
+    "importFile": "Import lyrics file…"
   },
   "songEdit": {
     "title": "Nummerinfo bewerken",
@@ -464,13 +469,16 @@
       "tabsLabel": "Weergaven van streamingbronnen",
       "tabs": {
         "installed": "Geïnstalleerd ({{count}})",
-        "discover": "Ontdekken"
+        "discover": "Ontdekken",
+        "installedPlain": "Installed"
       },
       "updateAvailable": "Update beschikbaar",
       "open": "Openen",
-      "moreActions": "Meer acties voor {{name}}"
+      "moreActions": "Meer acties voor {{name}}",
+      "moreActionsFor": "More actions for {{name}}",
+      "update": "Update"
     },
-    "title": "Voorkeuren",
+    "title": "Instellingen",
     "library": {
       "label": "Karaokebibliotheek",
       "noLibrary": "Geen bibliotheek ingesteld",
@@ -541,7 +549,30 @@
       "syncedByOtherApp": "This folder is synced by another app",
       "icloudChoiceMessage": "No iCloud Drive library exists yet. Create an empty library, or move the active local library into iCloud Drive. The old folder is left untouched.",
       "icloudCreate": "Create library",
-      "icloudMoveActive": "Move active library"
+      "icloudMoveActive": "Move active library",
+      "active": "Active",
+      "addLibrary": "Add library…",
+      "browse": "Choose…",
+      "chooseFolder": "Choose a library folder",
+      "chooseRemoteFolder": "Choose a folder",
+      "connect": "Connect",
+      "createNewFolder": "Create new folder",
+      "deleteFiles": "Delete library files",
+      "moreActions": "More actions for {{name}}",
+      "noRemoteFolders": "No folders found. You can create a new one.",
+      "removeFromList": "Remove from list",
+      "removeLibraryMessage": "Removing from the list keeps the files. Deleting library files permanently removes the songs and data in this library.",
+      "removeLibraryTitle": "Remove “{{name}}”?",
+      "reveal": "Reveal in Finder",
+      "use": "Use",
+      "webdavFolderFailed": "The server was reached, but the library folder could not be opened or created.",
+      "webdavSignInFailed": "The server rejected the username or password.",
+      "webdavUnreachable": "OpenKara could not reach the server. Check the address and network connection.",
+      "addFolder": "Folder on this computer",
+      "addFolderDescription": "Use a folder on this Mac or an external drive.",
+      "addICloudDescription": "Use the OpenKara folder in iCloud Drive.",
+      "folder": "Folder",
+      "icloudSection": "Syncing"
     },
     "stemMode": {
       "label": "Sporenscheidingsmodus",
@@ -549,7 +580,10 @@
       "twoStem": "2 sporen",
       "twoStemDescription": "Zang + begeleiding",
       "fourStem": "4 sporen",
-      "fourStemDescription": "Zang + drums + bas + overig"
+      "fourStemDescription": "Zang + drums + bas + overig",
+      "fourStemPlain": "Vocals, drums, bass and other",
+      "twoStemPlain": "Vocals and accompaniment",
+      "mode": "Mode"
     },
     "modelVariant": {
       "label": "AI-model",
@@ -569,7 +603,10 @@
       "statusReadFailed": "Kan de modelstatus niet lezen.",
       "runtimeRequired": "ONNX Runtime vereist",
       "delete": "Verwijderen",
-      "download": "Downloaden"
+      "download": "Downloaden",
+      "highQuality": "Higher quality",
+      "standard": "Standard",
+      "model": "Model"
     },
     "runtime": {
       "label": "ONNX Runtime",
@@ -622,7 +659,10 @@
         "loadFailed": "Laden van ONNX Runtime mislukt: {{error}}",
         "loadFailedHint": "De runtime is gedownload, maar kan niet worden geladen; dit is geen netwerkprobleem. Bekijk de foutdetails.",
         "retryDownload": "Opnieuw"
-      }
+      },
+      "updates": "Runtime updates",
+      "updatesDescription": "Check for a newer separation runtime.",
+      "runtime": "Runtime"
     },
     "hideBatchSeparate": {
       "hide": "“Alles scheiden” verbergen",
@@ -641,7 +681,9 @@
     },
     "outputDevice": {
       "label": "Uitvoerapparaat",
-      "systemDefault": "Systeemstandaard"
+      "systemDefault": "Systeemstandaard",
+      "description": "Choose where playback sound is sent.",
+      "output": "Output"
     },
     "eq": {
       "label": "Equalizer",
@@ -680,7 +722,8 @@
       "duration": "Duur"
     },
     "language": {
-      "label": "Taal"
+      "label": "Taal",
+      "description": "Choose the language used in OpenKara."
     },
     "dangerZone": {
       "label": "Gevarenzone",
@@ -702,7 +745,8 @@
       "confirmDeleteModel": "Weet je zeker dat je dit model wilt verwijderen? Je moet het opnieuw downloaden om het weer te gebruiken.",
       "deleteRuntime": "ONNX Runtime verwijderen",
       "deleteRuntimeDescription": "Verwijder de ONNX Runtime-bibliotheek om schijfruimte vrij te maken. Deze wordt opnieuw gedownload wanneer je een scheiding start.",
-      "deleteRuntimeButton": "Runtime verwijderen"
+      "deleteRuntimeButton": "Runtime verwijderen",
+      "note": "These actions cannot be undone. OpenKara asks before deleting anything."
     },
     "confirmDeleteStems": {
       "title": "Alle gescheiden sporen verwijderen",
@@ -736,7 +780,10 @@
       "webgpuDescription": "WebGPU-versnelling",
       "incompatible": "Niet compatibel",
       "incompatibleWarning": "Deze provider is niet compatibel met dit apparaat. Schakel in Instellingen over naar CPU.",
-      "note": "Wijzigingen worden van kracht bij de volgende scheiding."
+      "note": "Wijzigingen worden van kracht bij de volgende scheiding.",
+      "acceleration": "Acceleration",
+      "webgpuPlain": "Graphics card",
+      "xnnpackPlain": "Optimized CPU"
     },
     "integrity": {
       "checkButton": "Bibliotheekintegriteit controleren",
@@ -774,7 +821,11 @@
       "pinned": "vastgezet",
       "clearButton": "Cache wissen",
       "clearing": "Bezig met wissen…",
-      "evicted": "{{count}} items verwijderd."
+      "evicted": "{{count}} items verwijderd.",
+      "clearMessage": "Songs kept for offline playback will be removed. They download again when you play them.",
+      "clearTitle": "Clear offline storage?",
+      "limit": "Storage limit",
+      "usage": "Used: {{used}} of {{limit}}"
     },
     "remoteDiagnostics": {
       "label": "Externe diagnostiek",
@@ -802,7 +853,9 @@
       "upToDate": "Alle modellen zijn up-to-date.",
       "checkFailed": "Controle op updates mislukt.",
       "updateAvailable": "Update voor {{variant}} beschikbaar ({{version}})",
-      "updateButton": "Bijwerken"
+      "updateButton": "Bijwerken",
+      "description": "Check whether updated separation models are available.",
+      "label": "Model updates"
     },
     "about": {
       "label": "Over",
@@ -818,7 +871,10 @@
       "logFile": "Logbestand",
       "reportHint": "Een fout melden? Kopieer deze info naar je melding en voeg het hierboven getoonde logbestand toe.",
       "copyDebugInfo": "Foutopsporingsinfo kopiëren",
-      "copied": "Gekopieerd!"
+      "copied": "Gekopieerd!",
+      "license": "License",
+      "licensesLink": "View open-source licenses",
+      "licenseName": "AGPL-3.0-only"
     },
     "hideUpgradeAll": {
       "hide": "“Alles naar 4-stem upgraden” verbergen",
@@ -852,6 +908,11 @@
       "choiceNeeded": "Choice needed",
       "conflictKeepComputer": "Keep this computer's changes",
       "conflictUseOther": "Use the other device's library"
+    },
+    "advanced": "Advanced",
+    "general": {
+      "label": "General",
+      "reporting": "Reporting a bug? Copy this info into your report."
     }
   },
   "bootstrap": {
@@ -903,7 +964,9 @@
     "locate": "Bibliotheek zoeken…",
     "locateDescription": "Kies de map als die is verplaatst of hernoemd.",
     "otherLibraries": "Een andere bibliotheek openen",
-    "dialogTitleLocate": "Zoek je karaokebibliotheek"
+    "dialogTitleLocate": "Zoek je karaokebibliotheek",
+    "createNew": "Create new library…",
+    "switchLibrary": "Switch library"
   },
   "errors": {
     "library_unavailable": "Geen bibliotheek geopend",
@@ -1043,7 +1106,8 @@
         "sameIsrc": "Zelfde ISRC",
         "loading": "Speelbare versies zoeken…",
         "empty": "Geen speelbare versie gevonden in je andere bronnen.",
-        "import": "Importeren"
+        "import": "Importeren",
+        "remember": "Remember match"
       },
       "playlistMatch": {
         "find": "Speelbare versies zoeken ({{count}})",
@@ -1087,5 +1151,9 @@
     "unlisted": "Deze video staat niet in de lijst.",
     "popoverTitle": "Een YouTube-link toevoegen",
     "popoverHint": "Openbare video of afspeellijst. Wordt afgespeeld via YouTube — OpenKara downloadt de audio niet."
+  },
+  "songInfo": {
+    "path": "Location",
+    "title": "Song info"
   }
 }

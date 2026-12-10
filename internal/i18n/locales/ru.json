@@ -76,7 +76,10 @@
     "fourStemDetail": "Больше контроля над отдельными инструментами, ~2× места на диске",
     "getStarted": "Начать",
     "back": "Назад",
-    "modelDownloadHint": "Модель и её среда выполнения загружаются автоматически при первом разделении песни."
+    "modelDownloadHint": "Модель и её среда выполнения загружаются автоматически при первом разделении песни.",
+    "continue": "Continue",
+    "doneDescription": "Your library is ready. You can import songs, adjust sources, and change these choices later in Settings.",
+    "doneTitle": "You’re all set"
   },
   "sidebar": {
     "library": "БИБЛИОТЕКА",
@@ -183,7 +186,8 @@
     "importCdgChoice": {
       "title": "Выберите аудиофайл CD+G",
       "message": "{{cdgName}} соответствует нескольким выбранным аудиофайлам. Выберите, какой трек будет использовать этот файл графики.",
-      "skip": "Пропустить сопоставление CD+G"
+      "skip": "Пропустить сопоставление CD+G",
+      "pair": "Pair with matching audio"
     },
     "importPrompt": {
       "confirmTitle": "Подтвердить импорт",
@@ -319,7 +323,8 @@
     "singer1": "Певец 1",
     "singer2": "Певец 2",
     "both": "Оба",
-    "singer": "Певец"
+    "singer": "Певец",
+    "importFile": "Import lyrics file…"
   },
   "songEdit": {
     "title": "Изменить сведения о песне",
@@ -466,11 +471,14 @@
       "tabsLabel": "Вкладки источников потоковой передачи",
       "tabs": {
         "installed": "Установленные ({{count}})",
-        "discover": "Каталог"
+        "discover": "Каталог",
+        "installedPlain": "Installed"
       },
       "updateAvailable": "Доступно обновление",
       "open": "Открыть",
-      "moreActions": "Другие действия для {{name}}"
+      "moreActions": "Другие действия для {{name}}",
+      "moreActionsFor": "More actions for {{name}}",
+      "update": "Update"
     },
     "title": "Настройки",
     "library": {
@@ -543,7 +551,30 @@
       "syncedByOtherApp": "This folder is synced by another app",
       "icloudChoiceMessage": "No iCloud Drive library exists yet. Create an empty library, or move the active local library into iCloud Drive. The old folder is left untouched.",
       "icloudCreate": "Create library",
-      "icloudMoveActive": "Move active library"
+      "icloudMoveActive": "Move active library",
+      "active": "Active",
+      "addLibrary": "Add library…",
+      "browse": "Choose…",
+      "chooseFolder": "Choose a library folder",
+      "chooseRemoteFolder": "Choose a folder",
+      "connect": "Connect",
+      "createNewFolder": "Create new folder",
+      "deleteFiles": "Delete library files",
+      "moreActions": "More actions for {{name}}",
+      "noRemoteFolders": "No folders found. You can create a new one.",
+      "removeFromList": "Remove from list",
+      "removeLibraryMessage": "Removing from the list keeps the files. Deleting library files permanently removes the songs and data in this library.",
+      "removeLibraryTitle": "Remove “{{name}}”?",
+      "reveal": "Reveal in Finder",
+      "use": "Use",
+      "webdavFolderFailed": "The server was reached, but the library folder could not be opened or created.",
+      "webdavSignInFailed": "The server rejected the username or password.",
+      "webdavUnreachable": "OpenKara could not reach the server. Check the address and network connection.",
+      "addFolder": "Folder on this computer",
+      "addFolderDescription": "Use a folder on this Mac or an external drive.",
+      "addICloudDescription": "Use the OpenKara folder in iCloud Drive.",
+      "folder": "Folder",
+      "icloudSection": "Syncing"
     },
     "stemMode": {
       "label": "Режим разделения на дорожки",
@@ -551,7 +582,10 @@
       "twoStem": "2 дорожки",
       "twoStemDescription": "Вокал + аккомпанемент",
       "fourStem": "4 дорожки",
-      "fourStemDescription": "Вокал + ударные + бас + прочее"
+      "fourStemDescription": "Вокал + ударные + бас + прочее",
+      "fourStemPlain": "Vocals, drums, bass and other",
+      "twoStemPlain": "Vocals and accompaniment",
+      "mode": "Mode"
     },
     "modelVariant": {
       "label": "Модель ИИ",
@@ -571,7 +605,10 @@
       "statusReadFailed": "Не удалось получить статус моделей.",
       "runtimeRequired": "Требуется ONNX Runtime",
       "delete": "Удалить",
-      "download": "Загрузить"
+      "download": "Загрузить",
+      "highQuality": "Higher quality",
+      "standard": "Standard",
+      "model": "Model"
     },
     "runtime": {
       "label": "ONNX Runtime",
@@ -624,7 +661,10 @@
         "loadFailed": "Не удалось загрузить библиотеку ONNX Runtime: {{error}}",
         "loadFailedHint": "ONNX Runtime скачан, но не загружается — это не проблема сети. Проверьте сведения об ошибке.",
         "retryDownload": "Повторить"
-      }
+      },
+      "updates": "Runtime updates",
+      "updatesDescription": "Check for a newer separation runtime.",
+      "runtime": "Runtime"
     },
     "hideBatchSeparate": {
       "hide": "Скрыть «Разделить все»",
@@ -643,7 +683,9 @@
     },
     "outputDevice": {
       "label": "Устройство вывода",
-      "systemDefault": "Системное по умолчанию"
+      "systemDefault": "Системное по умолчанию",
+      "description": "Choose where playback sound is sent.",
+      "output": "Output"
     },
     "eq": {
       "label": "Эквалайзер",
@@ -682,7 +724,8 @@
       "duration": "Длительность"
     },
     "language": {
-      "label": "Язык"
+      "label": "Язык",
+      "description": "Choose the language used in OpenKara."
     },
     "dangerZone": {
       "label": "Опасная зона",
@@ -704,7 +747,8 @@
       "confirmDeleteModel": "Вы уверены, что хотите удалить эту модель? Чтобы использовать её снова, потребуется загрузить её заново.",
       "deleteRuntime": "Удалить ONNX Runtime",
       "deleteRuntimeDescription": "Удалить библиотеку ONNX Runtime для освобождения места на диске. Она будет загружена заново при запуске разделения.",
-      "deleteRuntimeButton": "Удалить среду выполнения"
+      "deleteRuntimeButton": "Удалить среду выполнения",
+      "note": "These actions cannot be undone. OpenKara asks before deleting anything."
     },
     "confirmDeleteStems": {
       "title": "Удалить все разделённые дорожки",
@@ -738,7 +782,10 @@
       "webgpuDescription": "Ускорение WebGPU",
       "incompatible": "Несовместимо",
       "incompatibleWarning": "Этот провайдер несовместим с данным устройством. Переключите CPU в настройках.",
-      "note": "Изменения вступят в силу при следующем разделении."
+      "note": "Изменения вступят в силу при следующем разделении.",
+      "acceleration": "Acceleration",
+      "webgpuPlain": "Graphics card",
+      "xnnpackPlain": "Optimized CPU"
     },
     "integrity": {
       "checkButton": "Проверить целостность библиотеки",
@@ -776,7 +823,11 @@
       "pinned": "закреплено",
       "clearButton": "Очистить кэш",
       "clearing": "Очистка…",
-      "evicted": "Удалено записей: {{count}}."
+      "evicted": "Удалено записей: {{count}}.",
+      "clearMessage": "Songs kept for offline playback will be removed. They download again when you play them.",
+      "clearTitle": "Clear offline storage?",
+      "limit": "Storage limit",
+      "usage": "Used: {{used}} of {{limit}}"
     },
     "remoteDiagnostics": {
       "label": "Удалённая диагностика",
@@ -804,7 +855,9 @@
       "upToDate": "Все модели обновлены до последней версии.",
       "checkFailed": "Не удалось проверить обновления.",
       "updateAvailable": "Доступно обновление {{variant}} ({{version}})",
-      "updateButton": "Обновить"
+      "updateButton": "Обновить",
+      "description": "Check whether updated separation models are available.",
+      "label": "Model updates"
     },
     "about": {
       "label": "О программе",
@@ -820,7 +873,10 @@
       "logFile": "Файл журнала",
       "reportHint": "Сообщаете об ошибке? Скопируйте эти сведения в отчёт и приложите указанный выше файл журнала.",
       "copyDebugInfo": "Скопировать отладочные сведения",
-      "copied": "Скопировано!"
+      "copied": "Скопировано!",
+      "license": "License",
+      "licensesLink": "View open-source licenses",
+      "licenseName": "AGPL-3.0-only"
     },
     "hideUpgradeAll": {
       "hide": "Скрыть «Обновить все до 4-дорожек»",
@@ -854,6 +910,11 @@
       "choiceNeeded": "Choice needed",
       "conflictKeepComputer": "Keep this computer's changes",
       "conflictUseOther": "Use the other device's library"
+    },
+    "advanced": "Advanced",
+    "general": {
+      "label": "General",
+      "reporting": "Reporting a bug? Copy this info into your report."
     }
   },
   "bootstrap": {
@@ -905,7 +966,9 @@
     "locate": "Указать библиотеку…",
     "locateDescription": "Выберите папку, если её переместили или переименовали.",
     "otherLibraries": "Открыть другую библиотеку",
-    "dialogTitleLocate": "Укажите расположение караоке-библиотеки"
+    "dialogTitleLocate": "Укажите расположение караоке-библиотеки",
+    "createNew": "Create new library…",
+    "switchLibrary": "Switch library"
   },
   "errors": {
     "library_unavailable": "Нет открытой библиотеки",
@@ -1047,7 +1110,8 @@
         "sameIsrc": "Тот же ISRC",
         "loading": "Поиск воспроизводимых версий…",
         "empty": "В других ваших источниках воспроизводимая версия не найдена.",
-        "import": "Импортировать"
+        "import": "Импортировать",
+        "remember": "Remember match"
       },
       "playlistMatch": {
         "find": "Найти воспроизводимые версии ({{count}})",
@@ -1091,5 +1155,9 @@
     "unlisted": "Это видео не в списке.",
     "popoverTitle": "Добавить ссылку YouTube",
     "popoverHint": "Публичное видео или плейлист. Воспроизводится с YouTube — OpenKara не скачивает аудио."
+  },
+  "songInfo": {
+    "path": "Location",
+    "title": "Song info"
   }
 }
