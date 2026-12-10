@@ -187,7 +187,7 @@
     "private": "This video is private.",
     "unlisted": "This video is unlisted.",
     "popoverTitle": "Add a YouTube link",
-    "popoverHint": "Public video or playlist. It plays from YouTube — OpenKara does not download the audio."
+    "popoverHint": "Public video or playlist. It plays from YouTube, and OpenKara does not download the audio."
   },
   "languageNames": {
     "en": "English",
@@ -814,7 +814,7 @@
       "ftWarningConfirm": "Use Fine-tuned Model",
       "downloading": "Downloading...",
       "downloaded": "Downloaded",
-      "legacyOnDisk": "Old version on disk — delete in Danger Zone, then download again",
+      "legacyOnDisk": "Old version on disk. Delete it in Danger Zone, then download it again.",
       "notDownloaded": "Not downloaded",
       "statusUnavailable": "Status unavailable",
       "statusReadFailed": "Couldn't read model status.",
@@ -833,8 +833,8 @@
       "downloading": "Downloading the separation engine…",
       "corrupt": "The installed separation engine is corrupt. Reinstall it to enable model downloads.",
       "downloadFailed": "The separation engine download failed. Check your connection and try again.",
-      "installFailed": "The separation engine downloaded but failed to install. This is not a network issue — check the error details below.",
-      "loadFailed": "The separation engine downloaded but cannot be loaded on this system. This is not a network issue — check the error details below.",
+      "installFailed": "The separation engine downloaded but failed to install. This is not a network issue. Check the error details below.",
+      "loadFailed": "The separation engine downloaded but cannot be loaded on this system. This is not a network issue. Check the error details below.",
       "retryButton": "Reinstall",
       "statusReady": "Installed and ready.",
       "statusMissing": "Not installed.",
@@ -861,7 +861,7 @@
         "autoDownloadDescription": "Download updates automatically; apply them on the next restart."
       },
       "banner": {
-        "updateReady": "An engine update is ready — restart to apply.",
+        "updateReady": "An engine update is ready. Restart to apply it.",
         "activationFailed": "The engine update failed to activate; the previous engine was restored.",
         "runtimeRequired": "A separation engine is required for stem separation.",
         "runtimeRequiredHint": "It downloads automatically the first time you separate a song.",
@@ -872,9 +872,9 @@
         "downloadFailed": "Separation engine download failed: {{error}}",
         "downloadFailedHint": "Check your connection, then retry the download.",
         "installFailed": "Separation engine installation failed: {{error}}",
-        "installFailedHint": "The download completed but installing failed — this is not a network issue. Retrying is safe.",
+        "installFailedHint": "The download completed but installing failed. This is not a network issue. Retrying is safe.",
         "loadFailed": "Separation engine failed to load: {{error}}",
-        "loadFailedHint": "The engine is downloaded but cannot be loaded — this is not a network issue. Check the error details.",
+        "loadFailedHint": "The engine is downloaded but cannot be loaded. This is not a network issue. Check the error details.",
         "retryDownload": "Retry"
       },
       "updates": "Engine updates",
@@ -1001,9 +1001,9 @@
       "label": "Hardware acceleration",
       "description": "Choose how OpenKara runs AI stem separation on this device.",
       "cpu": "Computer processor",
-      "cpuDescription": "Software only — works on all devices, slowest",
+      "cpuDescription": "Software only. Works on all devices, but is the slowest.",
       "xnnpack": "XNNPACK",
-      "xnnpackDescription": "SIMD-accelerated CPU — faster on Apple Silicon and modern x86",
+      "xnnpackDescription": "SIMD-accelerated CPU. Faster on Apple Silicon and modern x86.",
       "webgpuDescription": "WebGPU acceleration",
       "incompatible": "Not compatible",
       "incompatibleWarning": "This provider is not compatible with this device. Switch to CPU in Settings.",
@@ -1228,9 +1228,9 @@
     "update": "Update",
     "downloading": "Downloading update… {{percent}}%",
     "installing": "Finishing update…",
-    "restartToApply": "Update ready — restart to apply",
+    "restartToApply": "Update ready. Restart to apply it.",
     "restart": "Restart",
-    "failed": "Update failed — download the latest release manually",
+    "failed": "Update failed. Download the latest release manually.",
     "catalogUpgradeRequired": "This catalog requires a newer OpenKara version. Update OpenKara to continue."
   },
   "songInfo": {
