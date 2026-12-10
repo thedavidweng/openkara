@@ -4,7 +4,6 @@ import (
 	"runtime"
 
 	"github.com/egoist/mygo/style"
-	"github.com/egoist/mygo/ui"
 )
 
 type TypeScale struct {
@@ -258,36 +257,6 @@ func ThemeForMode(dark bool) Theme {
 		return DarkTheme()
 	}
 	return LightTheme()
-}
-
-func (t Theme) MyGo() *ui.Theme {
-	base := ui.DarkTheme()
-	if t.Name == "openkara-light" {
-		base = ui.LightTheme()
-	}
-	base.Background = t.Background
-	base.Surface = t.Surface
-	base.SurfaceHover = t.SecondaryHover
-	base.SurfacePressed = t.SecondaryPressed
-	base.Border = t.Border
-	base.BorderStrong = t.BorderStrong
-	base.Text = t.Text
-	base.TextMuted = t.TextMuted
-	base.Accent = t.Accent
-	base.AccentHover = t.AccentHover
-	base.AccentPressed = t.AccentPressed
-	base.AccentText = t.OnAccent
-	base.Danger = t.Danger
-	base.Warning = t.Warning
-	base.Success = t.Success
-	base.Focus = t.FocusRing
-	base.Selection = t.SelectedBg
-	base.Inverse = t.SurfaceOverlay
-	base.InverseText = t.Text
-	base.Radius = t.Radius.MD
-	base.FontSize = t.Type.Body
-	base.Spacing = t.Spacing.XS
-	return base
 }
 
 func typeScale() TypeScale {

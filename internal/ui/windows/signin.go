@@ -44,11 +44,6 @@ type SignInManager struct {
 func NewSignInManager(store *appstate.Store) *SignInManager {
 	return &SignInManager{store: store, newSession: mygo.NewEphemeralSession, newWindow: func(o mygo.WindowOptions) *mygo.Window { return mygo.NewWindow(o) }, interval: 400 * time.Millisecond}
 }
-func (m *SignInManager) SetCompleter(completer webSignInCompleter) {
-	m.mu.Lock()
-	m.completer = completer
-	m.mu.Unlock()
-}
 func (m *SignInManager) Begin(sourceID string) {
 	if m.store.Services != nil && m.store.Services.SourceHost != nil {
 		runValue(m.store, "Begin sign-in", func(ctx context.Context) (model.SignInChallenge, error) {

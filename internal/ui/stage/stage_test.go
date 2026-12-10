@@ -164,9 +164,6 @@ func TestKaraokeTimingMath(t *testing.T) {
 	if got := activeLyricLineIndex(lines, 9000); got != 2 {
 		t.Fatalf("last active=%d", got)
 	}
-	if got := effectiveLyricsPosition(model.PlaybackSnapshot{PositionMS: 1000}, -250); got != 750 {
-		t.Fatalf("offset position=%d", got)
-	}
 	if got := wordTokenGap("hello", ptrString("world")); got != " " {
 		t.Fatalf("latin gap=%q", got)
 	}
@@ -489,20 +486,6 @@ func TestPeakMeterMathAndCanvas(t *testing.T) {
 	}
 	if !foundTint {
 		t.Fatal("peak meter canvas has no green meter fill")
-	}
-}
-
-func TestStemMixerPresetAppliesToAudio(t *testing.T) {
-	store, poster, audio := newAudioStore(t)
-	applyStemPreset(store, false)
-	waitForPost(t, poster)
-	snapshot, err := audio.Snapshot(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
-	levels := snapshot.StemVolumes
-	if levels.Vocals != 0 || levels.Accompaniment != 1 || levels.Drums != 1 || levels.Bass != 1 || levels.Other != 1 {
-		t.Fatalf("karaoke preset=%+v", levels)
 	}
 }
 

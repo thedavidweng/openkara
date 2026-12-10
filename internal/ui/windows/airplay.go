@@ -21,11 +21,6 @@ var airPlayNativeOverride struct {
 }
 
 // SetAirPlayNativeViewFactory installs the native route-picker view where the platform provides one.
-func SetAirPlayNativeViewFactory(factory func() ui.PlatformView) {
-	airPlayNativeOverride.Lock()
-	airPlayNativeOverride.factory = factory
-	airPlayNativeOverride.Unlock()
-}
 
 func airPlayNativeView() ui.PlatformView {
 	airPlayNativeOverride.RLock()

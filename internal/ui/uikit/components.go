@@ -1,7 +1,6 @@
 package uikit
 
 import (
-	"fmt"
 	"strings"
 
 	"github.com/egoist/mygo/style"
@@ -36,12 +35,6 @@ func Card(theme Theme, children ...Child) ui.Element {
 		style.Radius(theme.Radius.LG), style.Padding(theme.Spacing.LG), style.Gap(theme.Spacing.MD),
 	)
 	return card.Children(emit(children))
-}
-
-func Section[V ui.StringValue](theme Theme, title V, children ...Child) ui.Element {
-	return Card(theme, append([]Child{func() {
-		ui.Text(title).Style(style.FontSize(theme.Type.Title), style.FontWeight(style.Semibold), style.TextColor(theme.Text))
-	}}, children...)...)
 }
 
 type ButtonVariant string
@@ -283,12 +276,6 @@ func Badge[V ui.StringValue](theme Theme, label V, variant BadgeVariant) ui.Elem
 	return ui.Text(label).Style(style.FontSize(theme.Type.Caption), style.FontWeight(style.Medium), style.TextColor(fg), style.Background(bg), style.Padding(2, 7), style.Radius(theme.Radius.Pill), style.NoShrink(true))
 }
 
-func Pill[V ui.StringValue](theme Theme, text V, color style.Color) ui.Element {
-	return ui.Text(text).Style(style.FontSize(theme.Type.Caption), style.TextColor(color), style.Background(color.Alpha(0.14)), style.Padding(2, 7), style.Radius(theme.Radius.Pill))
-}
-
-func Divider(theme Theme) ui.Element { return ui.Divider().Style(style.Background(theme.Border)) }
-
 func EmptyState(theme Theme, icon IconName, title, body string) ui.Element {
 	return Col(theme.Spacing.MD, func() {
 		Icon(icon, 32).Style(style.TextColor(theme.TextSubtle))
@@ -349,10 +336,6 @@ func Slider(theme Theme, value *ui.Signal[float64], lo, hi float64, options ...S
 	return el
 }
 
-func Toggle(theme Theme, value *ui.Signal[bool], label string) ui.Element {
-	return ui.Switch(value, label).Style(style.TextColor(theme.Text), style.FontSize(theme.Type.Body))
-}
-
 func Select[V ui.ListValue[string]](theme Theme, selected *ui.Signal[string], options V) ui.Element {
 	return ui.Select(selected, options).Style(style.Background(theme.SurfaceRaised), style.TextColor(theme.Text), style.BorderColor(theme.Border), style.Radius(theme.Radius.MD), style.FontSize(theme.Type.Body))
 }
@@ -361,10 +344,6 @@ func TextField(theme Theme, value *ui.Signal[string], placeholder string) *ui.Te
 	field := ui.TextInput(value).Placeholder(placeholder)
 	field.Style(style.Background(theme.SurfaceRaised), style.TextColor(theme.Text), style.BorderColor(theme.Border), style.Radius(theme.Radius.MD), style.FontSize(theme.Type.Body), style.Padding(5, 8))
 	return field
-}
-
-func TabBar(theme Theme, selected *ui.Signal[int], labels ...string) ui.Element {
-	return ui.Tabs(selected, labels...).Style(style.Background(theme.Secondary), style.Radius(theme.Radius.MD), style.TextColor(theme.TextMuted), style.FontSize(theme.Type.Body))
 }
 
 func ProgressBar[V ui.FloatValue](theme Theme, value V) ui.Element {
@@ -412,31 +391,6 @@ func ModalShell(theme Theme, open *ui.Signal[bool], title string, body func(ui.E
 			footer(ui.Element{})
 		}
 	})
-}
-
-func SettingRow[V ui.StringValue](theme Theme, title V, desc string, control Child) ui.Element {
-	return Row(theme.Spacing.MD, func() {
-		Col(2, func() {
-			ui.Text(title).Style(style.FontSize(theme.Type.Body), style.FontWeight(style.Medium), style.TextColor(theme.Text))
-			if desc != "" {
-				ui.Text(desc).Style(style.FontSize(theme.Type.Small), style.TextColor(theme.TextDim), style.LineHeight(1.3))
-			}
-		}).Style(style.Grow(1), style.MinWidth(0.01))
-	}, control).Style(style.Width(style.Fill), style.Align(style.Center), style.Justify(style.SpaceBetween))
-}
-
-func ToggleRow[V ui.StringValue](theme Theme, title V, desc string, checked *ui.Signal[bool], onChange func(bool)) ui.Element {
-	if onChange != nil {
-		ui.Watch(checked.Get, func(v, _ bool) { onChange(v) })
-	}
-	return SettingRow(theme, title, desc, func() { ui.Switch(checked, "").Label(title) })
-}
-
-func SelectRow[V ui.StringValue](theme Theme, title V, desc string, value *ui.Signal[string], options []string, onChange func(string)) ui.Element {
-	if onChange != nil {
-		ui.Watch(value.Get, func(v, _ string) { onChange(v) })
-	}
-	return SettingRow(theme, title, desc, func() { Select(theme, value, options).Label(title) })
 }
 
 type BannerKind string
@@ -543,32 +497,4 @@ func ToastHost(theme Theme, dismissLabel string) {
 			t.CloseButton().Label(dismissLabel).Children(func() { Icon(IconClose, 13) })
 		})
 	})
-}
-
-func FmtBytes(n uint64) string {
-	const unit = 1024
-	if n < unit {
-		return fmt.Sprintf("%d B", n)
-	}
-	value, suffix := float64(n), "B"
-	for _, s := range []string{"KiB", "MiB", "GiB", "TiB"} {
-		value /= unit
-		suffix = s
-		if value < unit {
-			break
-		}
-	}
-	return fmt.Sprintf("%.1f %s", value, suffix)
-}
-
-func FmtMS(ms uint64) string {
-	total := ms / 1000
-	return fmt.Sprintf("%d:%02d", total/60, total%60)
-}
-
-func StrOr(value *string, fallback string) string {
-	if value != nil && *value != "" {
-		return *value
-	}
-	return fallback
 }
