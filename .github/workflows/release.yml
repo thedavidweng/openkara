@@ -72,6 +72,15 @@ jobs:
           set -euo pipefail
           if gh release view "$TAG" >/dev/null 2>&1; then
             echo "Release $TAG already exists"
+            gh release view "$TAG" --json body,isDraft > "$RUNNER_TEMP/release.json"
+            if [ "$(jq -r .isDraft "$RUNNER_TEMP/release.json")" = true ]; then
+              jq -r '.body // ""' "$RUNNER_TEMP/release.json" > "$RUNNER_TEMP/existing-notes.md"
+              if ! grep -Fq '## Installation' "$RUNNER_TEMP/existing-notes.md"; then
+                printf '\n\n' >> "$RUNNER_TEMP/existing-notes.md"
+                cat .github/release-notes-installation.md >> "$RUNNER_TEMP/existing-notes.md"
+                gh release edit "$TAG" --notes-file "$RUNNER_TEMP/existing-notes.md"
+              fi
+            fi
             exit 0
           fi
 
@@ -86,7 +95,7 @@ jobs:
             gh api "repos/$GITHUB_REPOSITORY/releases/generate-notes" -f "tag_name=$TAG" | jq -r '.body // ""' > "$notes"
           fi
           if ! grep -Fq '## Installation' "$notes"; then
-            printf '\n' >> "$notes"
+            printf '\n\n' >> "$notes"
             cat .github/release-notes-installation.md >> "$notes"
           fi
 
