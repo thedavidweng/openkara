@@ -31,6 +31,7 @@ use crate::{
 };
 use anyhow::{Context, Result};
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
 
 /// Streaming OGG writers for one separation run. The number of writers
 /// matches the stem mode: 2 for TwoStem, 4 for FourStem.
@@ -159,6 +160,56 @@ pub struct SeparationOutcome {
     pub frames_written: usize,
 }
 
+/// Log one summary line per separation: where the wall time went, split into
+/// the GPU/EP inference and the CPU stages around it, so a slow run shows
+/// whether the accelerator or the host side is the bottleneck.
+#[allow(clippy::too_many_arguments)]
+fn log_separation_timings(
+    model: &LoadedModel,
+    stem_mode: StemMode,
+    audio_secs: f64,
+    windows: usize,
+    total: Duration,
+    fill: Duration,
+    stages: spectral_session::ChunkStageTimings,
+    write: Duration,
+) {
+    let secs = |d: Duration| d.as_secs_f64();
+    let per_window_ms = |d: Duration| {
+        if windows == 0 {
+            0.0
+        } else {
+            d.as_secs_f64() * 1000.0 / windows as f64
+        }
+    };
+    let total_s = secs(total);
+    let share = |d: Duration| {
+        if total_s > 0.0 {
+            secs(d) * 100.0 / total_s
+        } else {
+            0.0
+        }
+    };
+    let cpu_side = fill + stages.forward + stages.compose + stages.overlap_add + write;
+    tracing::info!(
+        provider = model.execution_provider.as_str(),
+        stem_mode = ?stem_mode,
+        audio_s = format_args!("{audio_secs:.1}"),
+        total_s = format_args!("{total_s:.2}"),
+        realtime_x = format_args!("{:.1}", if total_s > 0.0 { audio_secs / total_s } else { 0.0 }),
+        windows,
+        inference_ms_per_window = format_args!("{:.0}", per_window_ms(stages.inference)),
+        cpu_ms_per_window = format_args!("{:.0}", per_window_ms(cpu_side)),
+        inference_pct = format_args!("{:.0}", share(stages.inference)),
+        forward_stft_pct = format_args!("{:.0}", share(stages.forward)),
+        compose_istft_pct = format_args!("{:.0}", share(stages.compose)),
+        overlap_add_pct = format_args!("{:.0}", share(stages.overlap_add)),
+        ogg_write_pct = format_args!("{:.0}", share(write)),
+        fill_pct = format_args!("{:.0}", share(fill)),
+        "separation timings"
+    );
+}
+
 /// Compute the hop size and total chunk count for the streaming loop.
 ///
 /// A short input is one inference window even when it exceeds half of the
@@ -219,6 +270,9 @@ pub fn separate_streaming(
     // Interrupted runs restart from chunk 0 (encoder/OLA state not serialized).
     let window = workspace.window().to_vec();
 
+    let run_start = Instant::now();
+    let mut fill_time = Duration::ZERO;
+    let mut write_time = Duration::ZERO;
     let mut chunk_index = 0usize;
     for chunk_start_frame in (0..input_frame_count).step_by(hop_size) {
         if cancel.load(Ordering::Relaxed) {
@@ -227,11 +281,13 @@ pub fn separate_streaming(
 
         let chunk_frame_count = (input_frame_count - chunk_start_frame).min(chunk_size);
 
+        let fill_start = Instant::now();
         workspace.fill_planar_input(
             &normalized_audio.samples,
             chunk_start_frame,
             chunk_frame_count,
         );
+        fill_time += fill_start.elapsed();
 
         spectral_session::process_spectral_chunk(
             model,
@@ -247,14 +303,28 @@ pub fn separate_streaming(
 
         // Frames before this chunk start are finalized (next hop starts here).
         let safe_through = chunk_start_frame;
+        let write_start = Instant::now();
         flush_finalized_to_writers(workspace, stem_mode, safe_through, writers)?;
+        write_time += write_start.elapsed();
 
         chunk_index += 1;
         on_chunk_complete(chunk_index, total_chunks);
     }
 
+    let write_start = Instant::now();
     flush_finalized_to_writers(workspace, stem_mode, input_frame_count, writers)?;
+    write_time += write_start.elapsed();
     let finalized_frames = input_frame_count;
+    log_separation_timings(
+        model,
+        stem_mode,
+        input_frame_count as f64 / f64::from(normalized_audio.sample_rate_hz.max(1)),
+        chunk_index,
+        run_start.elapsed(),
+        fill_time,
+        spectral_state.timings,
+        write_time,
+    );
 
     let vocals_path = writers
         .vocals

@@ -39,6 +39,7 @@ use crate::{
 };
 use anyhow::{bail, Context, Result};
 use ort::{session::SessionInputValue, value::TensorRef};
+use std::time::{Duration, Instant};
 
 /// Sources produced by the spectral core, in contract order.
 pub const SPECTRAL_SOURCES: [&str; 4] = ["drums", "bass", "other", "vocals"];
@@ -170,6 +171,21 @@ pub(crate) struct SpectralSessionState {
     /// TwoStem spectral-domain accompaniment pre-mix accumulators.
     premix_spectral: Vec<f32>,
     premix_time: Vec<f32>,
+    /// Wall time spent in each per-window stage, summed over the run.
+    pub(crate) timings: ChunkStageTimings,
+}
+
+/// Per-stage wall time summed across every window of one separation.
+#[derive(Debug, Default, Clone, Copy)]
+pub(crate) struct ChunkStageTimings {
+    /// Forward STFT of the mix window (CPU).
+    pub(crate) forward: Duration,
+    /// ONNX session run, including the session lock (EP: WebGPU or CPU).
+    pub(crate) inference: Duration,
+    /// Output extraction, inverse STFT and stem composition (CPU).
+    pub(crate) compose: Duration,
+    /// Overlap-add ring feeding (CPU).
+    pub(crate) overlap_add: Duration,
 }
 
 impl SpectralSessionState {
@@ -180,6 +196,7 @@ impl SpectralSessionState {
             wave: Vec::new(),
             premix_spectral: Vec::new(),
             premix_time: Vec::new(),
+            timings: ChunkStageTimings::default(),
         }
     }
 }
@@ -318,10 +335,12 @@ pub(crate) fn process_spectral_chunk(
 
     // 1. Forward transform of the full (zero-tail-padded) window into the
     // reused input buffer.
+    let stage_start = Instant::now();
     let mut spectral = std::mem::take(&mut state.spectral_in);
     state
         .plans
         .spec_into(workspace.tensor_input(), channels, segment, &mut spectral);
+    state.timings.forward += stage_start.elapsed();
 
     // 2. Typed session run: named contract tensors, borrowed input views.
     let spectral_shape: [i64; 5] = [
@@ -338,6 +357,8 @@ pub(crate) fn process_spectral_chunk(
     // guard drops. No `?` may fire between the take of the forward buffer
     // and its restore below — every fallible step stays inside this
     // closure so the buffer survives errors unconditionally.
+    let mut inference_time = Duration::ZERO;
+    let mut compose_start = None;
     let compose_result = (|| -> Result<()> {
         let spectral_tensor =
             TensorRef::from_array_view((spectral_shape.as_slice(), spectral.as_slice()))
@@ -350,6 +371,7 @@ pub(crate) fn process_spectral_chunk(
             (MIX_INPUT_NAME, mix_tensor.into()),
         ];
 
+        let inference_start = Instant::now();
         let mut session_guard = model
             .session
             .lock()
@@ -357,6 +379,8 @@ pub(crate) fn process_spectral_chunk(
         let outputs = session_guard
             .run(session_inputs)
             .context("failed to run spectral-core inference")?;
+        inference_time = inference_start.elapsed();
+        compose_start = Some(Instant::now());
 
         let (_, spectral_out) = outputs
             .get(SPECTRAL_OUTPUT_NAME)
@@ -380,7 +404,13 @@ pub(crate) fn process_spectral_chunk(
     })();
     // The reused forward buffer goes back into the state even on error.
     state.spectral_in = spectral;
+    state.timings.inference += inference_time;
+    if let Some(start) = compose_start {
+        state.timings.compose += start.elapsed();
+    }
     compose_result?;
+
+    let overlap_add_start = Instant::now();
 
     // 3. Feed the OLA rings from the composed stem buffers.
     match stem_mode {
@@ -405,6 +435,7 @@ pub(crate) fn process_spectral_chunk(
             )?;
         }
     }
+    state.timings.overlap_add += overlap_add_start.elapsed();
     Ok(())
 }
 
