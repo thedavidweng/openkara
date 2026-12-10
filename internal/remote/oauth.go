@@ -13,10 +13,12 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/egoist/mygo"
 	"github.com/thedavidweng/openkara/internal/credentials"
 	"github.com/thedavidweng/openkara/internal/model"
 )
@@ -382,4 +384,72 @@ func oauthSecretFromEnv(name string) *string {
 		return &value
 	}
 	return nil
+}
+
+type bundledGoogleOAuthClient struct {
+	Installed struct {
+		ClientID     string  `json:"client_id"`
+		ClientSecret *string `json:"client_secret"`
+	} `json:"installed"`
+}
+
+type bundledDropboxOAuthClient struct {
+	AppKey    string  `json:"app_key"`
+	AppSecret *string `json:"app_secret"`
+}
+
+func loadBundledOAuthCredentials(resourceDir string, provider model.RemoteProvider) (string, *string, error) {
+	var name string
+	switch provider {
+	case model.RemoteProviderGoogleDrive:
+		name = "google-drive-client.json"
+	case model.RemoteProviderDropbox:
+		name = "dropbox-client.json"
+	default:
+		return "", nil, nil
+	}
+	raw, err := os.ReadFile(filepath.Join(resourceDir, "oauth", name))
+	if errors.Is(err, os.ErrNotExist) {
+		return "", nil, nil
+	}
+	if err != nil {
+		return "", nil, fmt.Errorf("read bundled OAuth client: %w", err)
+	}
+	if provider == model.RemoteProviderDropbox {
+		var bundled bundledDropboxOAuthClient
+		if err := json.Unmarshal(raw, &bundled); err != nil {
+			return "", nil, fmt.Errorf("parse bundled Dropbox OAuth client: %w", err)
+		}
+		return strings.TrimSpace(bundled.AppKey), trimOptionalString(bundled.AppSecret), nil
+	}
+	var bundled bundledGoogleOAuthClient
+	if err := json.Unmarshal(raw, &bundled); err != nil {
+		return "", nil, fmt.Errorf("parse bundled Google OAuth client: %w", err)
+	}
+	return strings.TrimSpace(bundled.Installed.ClientID), trimOptionalString(bundled.Installed.ClientSecret), nil
+}
+
+func trimOptionalString(value *string) *string {
+	if value == nil {
+		return nil
+	}
+	trimmed := strings.TrimSpace(*value)
+	if trimmed == "" {
+		return nil
+	}
+	return &trimmed
+}
+
+func resolveOAuthCredentials(provider model.RemoteProvider, spec oauthProviderSpec, configuredID string) (string, *string, error) {
+	if value := strings.TrimSpace(configuredID); value != "" {
+		return value, oauthSecretFromEnv(spec.clientSecret), nil
+	}
+	if value := strings.TrimSpace(os.Getenv(spec.clientIDEnv)); value != "" {
+		return value, oauthSecretFromEnv(spec.clientSecret), nil
+	}
+	resourceDir, err := mygo.App.Path(mygo.PathResources)
+	if err != nil {
+		return "", nil, err
+	}
+	return loadBundledOAuthCredentials(resourceDir, provider)
 }

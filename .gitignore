@@ -35,6 +35,9 @@ build/*
 !build/icon.png
 !build/icon.icns
 !build/icon.ico
+!build/oauth/
+build/oauth/*.json
+!build/oauth/.gitkeep
 out/
 output/
 coverage/

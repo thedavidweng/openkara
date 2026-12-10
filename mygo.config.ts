@@ -2,8 +2,9 @@ export default ({ command }: { command: string }) => ({
   name: "OpenKara",
   identifier: "com.openkara.desktop",
   slug: "openkara",
-  version: "0.23.0",
+  version: "0.22.1", // x-release-please-version
   icon: "build/icon.png",
+  resources: ["build/oauth"],
   urlSchemes: ["openkara"],
   updates: {
     publicKey: "Ykj6GObFAitTNBjip51D96NsOrUx1aUbP9j5yy+cJ8s=",
@@ -12,6 +13,15 @@ export default ({ command }: { command: string }) => ({
   macos: {
     icon: "build/icon.icns",
     minimumSystemVersion: "14.0",
+    signingIdentity: process.env.MACOS_SIGNING_IDENTITY ?? "-",
+    ...(process.env.NOTARY_KEYCHAIN
+      ? {
+          notarize: {
+            keychainProfile: "notary",
+            keychain: process.env.NOTARY_KEYCHAIN,
+          },
+        }
+      : {}),
   },
   linux: {
     webview: true,

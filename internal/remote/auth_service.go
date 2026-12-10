@@ -24,8 +24,11 @@ func (s *Service) BeginAuth(ctx context.Context, provider model.RemoteProvider, 
 		if provider == model.RemoteProviderDropbox {
 			configuredID = cfg.AppKey
 		}
-		clientID := firstNonempty(configuredID, os.Getenv(spec.clientIDEnv))
-		session, err = startLoopbackOAuthSession(ctx, provider, spec, clientID, oauthSecretFromEnv(spec.clientSecret), s.client)
+		clientID, clientSecret, resolveErr := resolveOAuthCredentials(provider, spec, configuredID)
+		if resolveErr != nil {
+			return model.RemoteAuthStart{}, resolveErr
+		}
+		session, err = startLoopbackOAuthSession(ctx, provider, spec, clientID, clientSecret, s.client)
 	case model.RemoteProviderWebDAV:
 		probe, err := NewWebDAVProvider(cfg.ServerURL, cfg.CredentialKey, cfg.WebDAVPassword, s.client)
 		if err != nil {

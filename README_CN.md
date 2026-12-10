@@ -2,7 +2,7 @@
 
 <div align="center">
 
-<img src="./src-tauri/icons/app-icon.png" alt="OpenKara 应用图标" width="160" height="160" />
+<img src="./build/icon.png" alt="OpenKara 应用图标" width="160" height="160" />
 
 # OpenKara
 
@@ -99,7 +99,7 @@ OpenKara 0.21 及更高版本可通过官方 `karafun-quickjs` 软件包播放 K
 | macOS (Apple Silicon) | `.dmg`               |
 | macOS (Intel)         | `.dmg`               |
 | Windows               | `.exe` (NSIS 安装包) |
-| Linux                 | `.AppImage` / `.deb` |
+| Linux                 | `.tar.gz` / `.deb` / `.rpm` |
 
 Apple Silicon 和 Intel Mac 均需使用 macOS 14.0 或更高版本。OpenKara 不再支持更早的 macOS 版本。
 
@@ -123,29 +123,20 @@ winget install thedavidweng.OpenKara
 
 ### 从源码构建
 
-**前置条件：**
-
-- [Node.js](https://nodejs.org/) 26（`mise.toml` 指定与 CI 一致的版本）
-- [pnpm](https://pnpm.io/) 12
-- [Rust](https://rustup.rs/) 1.99.1 工具链（由 `rust-toolchain.toml` 指定）
-- [Tauri 2](https://v2.tauri.app/start/prerequisites/) 平台依赖
+**前置条件：** [mise](https://mise.jdx.dev/)，它会安装 `mise.toml` 指定的
+Go 和 Node 版本。Node 与 pnpm 仅用于网站。
 
 ```bash
 git clone https://github.com/thedavidweng/OpenKara.git
 cd OpenKara
-pnpm install
-./scripts/setup.sh      # 下载 Demucs ONNX 模型用于本地开发
-pnpm tauri dev
+mise install
+go tool mygo dev
 ```
 
 ### 应用图标
 
-- 源图标：`src-tauri/icons/app-icon.png`（`1024x1024` 主母版）
-- 重新生成全平台图标：`pnpm icons:generate`
-  - 栅格图标（`icon.icns`、各尺寸 PNG、Windows/Android/iOS）由 `tauri icon` 生成
-  - 在 macOS 上，同一命令还会用 Xcode `actool` 将 `src-tauri/icons/OpenKara.icon` 编译为 `Assets.car`（Liquid Glass，macOS 26+）
-- 生成产物会写入 `src-tauri/icons/`，用于 Tauri 桌面端以及未来可能的移动端目标
-- macOS 26 使用 `Assets.car` + `CFBundleIconName=OpenKara`；更早版本回退到传统 `icon.icns` 位图
+仓库中的 `build/icon.png`、`build/icon.icns` 和 `build/icon.ico` 是
+`mygo.config.ts` 使用的应用图标。
 
 ## AI 模型
 
@@ -158,7 +149,7 @@ OpenKara 使用自定义 ONNX 格式的 [Demucs](https://github.com/adefossez/de
 | `htdemucs`    | 标准：Hybrid Transformer Demucs | 44.1 kHz 立体声音频（7.8 秒） | 4 条音轨：鼓、贝斯、其他、人声 | ONNX（opset 17） |
 | `htdemucs_ft` | 高质量：微调 4 模型集成         | 44.1 kHz 立体声音频（7.8 秒） | 4 条音轨：鼓、贝斯、其他、人声 | ONNX（opset 17） |
 
-首次启动时，OpenKara 会将标准 `openkara-models` 资源（当前锁定为 generation 9）下载到应用数据目录。当前标准模型磁盘大小约为 199.8 MiB，可选的高质量模型约为 800.1 MiB。两者都已完成 ONNX Runtime 离线优化，并携带用于缓存失效的 metadata。详见 [openkara-models README](https://github.com/thedavidweng/openkara-models#readme) 了解转换流水线。开发环境和需要稳定输入的测试可运行 `./scripts/setup.sh` 填充 `src-tauri/models/`。
+首次启动时，OpenKara 会将标准 `openkara-models` 资源（当前锁定为 generation 9）下载到应用数据目录。当前标准模型磁盘大小约为 199.8 MiB，可选的高质量模型约为 800.1 MiB。两者都已完成 ONNX Runtime 离线优化，并携带用于缓存失效的 metadata。详见 [openkara-models README](https://github.com/thedavidweng/openkara-models#readme) 了解转换流水线。
 
 ### 手动放置模型文件
 
@@ -172,40 +163,35 @@ OpenKara 使用自定义 ONNX 格式的 [Demucs](https://github.com/adefossez/de
 
 ## 技术栈
 
-| 层级     | 技术                                                                                                    | 用途                         |
-| -------- | ------------------------------------------------------------------------------------------------------- | ---------------------------- |
-| 桌面框架 | [Tauri 2](https://github.com/tauri-apps/tauri)                                                          | Rust 后端 + 系统 WebView     |
-| 前端     | [React](https://github.com/facebook/react) 19 + [TypeScript](https://github.com/microsoft/TypeScript) 5 | UI 组件                      |
-| 构建工具 | [Vite](https://github.com/vitejs/vite) 8                                                                | 开发服务器与生产构建         |
-| 样式     | [Tailwind CSS](https://github.com/tailwindlabs/tailwindcss) 4                                           | 原子化 CSS                   |
-| 状态管理 | [Zustand](https://github.com/pmndrs/zustand)                                                            | 轻量全局状态                 |
-| 音频解码 | [symphonia](https://github.com/pdeljanov/Symphonia)                                                     | 纯 Rust 解码器               |
-| 音频输出 | [cpal](https://github.com/RustAudio/cpal)                                                               | 跨平台音频播放               |
-| AI 推理  | [ONNX Runtime](https://github.com/microsoft/onnxruntime) via [ort](https://github.com/pykeio/ort)       | Demucs v4 音轨分离           |
-| 歌词     | [LRCLIB](https://lrclib.net/)                                                                           | 开放同步歌词 API             |
-| 元数据   | [lofty](https://github.com/Serial-ATA/lofty-rs)                                                         | ID3v2、Vorbis、FLAC 标签读取 |
-| 音频编码 | [vorbis_rs](https://github.com/ComunidadAylas/vorbis-rs)                                                | OGG/Vorbis 音轨压缩          |
-| 数据库   | [SQLite](https://github.com/sqlite/sqlite) via [rusqlite](https://github.com/rusqlite/rusqlite)         | 歌曲、歌词与 stems 缓存      |
+| 层级     | 技术                                                                                     | 用途                              |
+| -------- | ---------------------------------------------------------------------------------------- | --------------------------------- |
+| 桌面框架 | [MyGo](https://github.com/egoist/mygo)                                                   | Go 原生 UI、打包与更新            |
+| 应用     | [Go](https://go.dev/)                                                                    | 应用服务与平台集成                |
+| 音频     | MyGo audio 包                                                                            | 解码与播放                        |
+| AI 推理  | [ONNX Runtime](https://github.com/microsoft/onnxruntime)（不通过 cgo 加载）              | Demucs v4 音轨分离                |
+| 歌词     | [LRCLIB](https://lrclib.net/)                                                            | 开放同步歌词 API                  |
+| 元数据   | [dhowden/tag](https://github.com/dhowden/tag)                                            | 音频标签读取                      |
+| 数据库   | [SQLite](https://github.com/sqlite/sqlite) via [modernc.org/sqlite](https://gitlab.com/cznic/sqlite) | 歌曲、歌词与 stems 缓存 |
 
 ## 系统架构
 
 ```mermaid
 flowchart TB
-  subgraph FE["Tauri 前端 (React)"]
+  subgraph UI["MyGo 原生界面"]
     FI["文件导入 & 曲库"]
     KP["Karaoke 播放器 / 混音器"]
     PC["播放控制"]
   end
 
-  subgraph BE["Tauri Rust 后端"]
+  subgraph GO["Go 应用服务"]
     AD["音频解码 & 播放"]
-    AS["AI 人声分离<br/>(Demucs v4 / ONNX)"]
+    AS["AI 人声分离<br/>(Demucs v4 / ONNX Runtime)"]
     MR["元数据读取"]
     LF["歌词抓取<br/>(LRCLIB + 内嵌)"]
     PL["可移植曲库<br/>(SQLite + 媒体文件 + stems)"]
   end
 
-  FE --> BE
+  UI --> GO
   FI --> AD
   KP --> AS
   PC --> AD
@@ -265,52 +251,45 @@ OpenKara 会写入滚动日志文件（默认 info 级别，错误必录），�
 | Windows | `%LOCALAPPDATA%\com.openkara.desktop\logs\openkara.<date>.log` |
 | Linux   | `~/.local/share/com.openkara.desktop/logs/openkara.<date>.log` |
 
-需要更详细的日志时，可用 `OPENKARA_LOG=debug` 启动 OpenKara（或使用 [`tracing`](https://docs.rs/tracing-subscriber/latest/tracing_subscriber/filter/struct.EnvFilter.html) 过滤器，例如 `OPENKARA_LOG=openkara_lib=trace,warn`）。
-
 ## 路线图
 
 - **[Changelog](./CHANGELOG.md)**：已完成改动和版本记录
 - **[GitHub Project](https://github.com/users/thedavidweng/projects/2/views/1)**：未来事项与优先级
 
-**当前应用版本（源码）：** 与 `package.json` / `src-tauri/Cargo.toml` / `src-tauri/tauri.conf.json` 一致，截至文档更新为 **v0.9.0**。
+**当前应用版本（源码）：** 见 `mygo.config.ts`；release-please 会同步更新它和 `package.json`。
 
 ## 开发指南
 
 ### 前置条件
 
-- Node.js 26（`mise.toml` 指定与 CI 一致的版本）
-- pnpm 12
-- 通过 [rustup](https://rustup.rs/) 安装的 Rust 1.99.1（由 `rust-toolchain.toml` 指定）
-- 对应平台的 [Tauri 2 依赖](https://v2.tauri.app/start/prerequisites/)
+- Go（`mise.toml` 指定与 CI 一致的版本）
+- Node.js 和 pnpm 仅用于网站
 
 ### 环境搭建
 
 ```bash
-mise install     # 按 mise.toml 安装 Node（最新 LTS）和 pnpm
-pnpm install
-./scripts/setup.sh          # 下载 Demucs ONNX 模型到 src-tauri/models/
-pnpm tauri dev               # 启动开发服务器（支持热更新）
+mise install
+go tool mygo dev
 ```
 
-`scripts/setup.sh` 只会把模型放置到 `src-tauri/models/` 目录，供本地开发和确定性测试使用。终端用户安装后的运行时模型默认下载到应用数据目录。
+应用首次使用时会将分离模型下载到应用数据目录。
 
 ### 运行测试
 
 ```bash
-cd src-tauri && cargo test -q   # 后端测试
-pnpm lint                    # Vite+ lint 检查
-pnpm format                  # Vite+ 格式检查
+mise run gate                # gofmt、go vet 和启用 race 的 Go 测试
+node --run docs:check        # 网站类型检查（先运行 pnpm install）
 ```
 
 ### 构建
 
 ```bash
-pnpm tauri build             # 生产构建，生成平台特定安装包
+go tool mygo build
 ```
 
 ### CI/CD
 
-- 推送到 `main` 会触发 CI 流程（[`.github/workflows/ci.yml`](./.github/workflows/ci.yml)）：在 macOS、Windows、Linux 上运行 lint、构建和测试。
+- 推送到 `main` 会触发 CI 流程（[`.github/workflows/ci.yml`](./.github/workflows/ci.yml)）：在 macOS、Windows、Linux 上运行 Go 检查、测试和 MyGo 构建冒烟。
 - 推送版本标签（如 `v0.9.0`）会触发发布流程（[`.github/workflows/release.yml`](./.github/workflows/release.yml)）：构建并上传二进制文件到 GitHub Release。
 
 ## 文档
@@ -325,7 +304,7 @@ pnpm tauri build             # 生产构建，生成平台特定安装包
 
 1. Fork 本仓库
 2. 创建功能分支（`git checkout -b feature/my-feature`）
-3. 确保测试通过（`cargo test`）
+3. 确保 `mise run gate` 通过
 4. 提交 Pull Request
 
 ## 致谢

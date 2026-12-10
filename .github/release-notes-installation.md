@@ -11,7 +11,7 @@ Download the latest build for your platform from the assets below:
 | macOS (Apple Silicon) | `.dmg`                  |
 | macOS (Intel)         | `.dmg`                  |
 | Windows               | `.exe` (NSIS installer) |
-| Linux                 | `.AppImage` / `.deb`    |
+| Linux                 | `.tar.gz` / `.deb` / `.rpm`  |
 
 **macOS (Homebrew):**
 

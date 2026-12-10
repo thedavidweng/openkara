@@ -17,34 +17,7 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  changes:
-    runs-on: ubuntu-slim
-    timeout-minutes: 5
-    outputs:
-      languages: ${{ steps.paths.outputs.languages }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - id: paths
-        env:
-          GH_TOKEN: ${{ github.token }}
-          PR: ${{ github.event.pull_request.number }}
-          AUTHOR: ${{ github.event.pull_request.user.login }}
-          BRANCH: ${{ github.event.pull_request.head.ref }}
-          EVENT: ${{ github.event_name }}
-        run: |
-          set -euo pipefail
-          if [ -n "$PR" ]; then
-            gh api --paginate --jq '.[].filename' "repos/$GITHUB_REPOSITORY/pulls/$PR/files" > changed-files.txt
-          else
-            : > changed-files.txt
-          fi
-          echo "languages=$(node scripts/ci/classify-codeql.mjs changed-files.txt)" >> "$GITHUB_OUTPUT"
-
   analyze:
-    needs: changes
-    if: needs.changes.outputs.languages != '[]'
     name: Analyze (${{ matrix.language }})
     runs-on: ubuntu-latest
     timeout-minutes: 60
@@ -55,31 +28,27 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        language: ${{ fromJSON(needs.changes.outputs.languages) }}
+        include:
+          - language: go
+            build_mode: autobuild
+          - language: javascript-typescript
+            build_mode: none
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        if: matrix.language == 'go'
+        with:
+          go-version-file: go.mod
+
       - uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         with:
           languages: ${{ matrix.language }}
-          build-mode: none
+          build-mode: ${{ matrix.build_mode }}
+
       - uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         with:
           category: /language:${{ matrix.language }}
           upload: always
-
-  gate:
-    name: CodeQL Gate
-    if: always()
-    needs: [changes, analyze]
-    runs-on: ubuntu-slim
-    timeout-minutes: 5
-    steps:
-      - env:
-          CHANGES: ${{ needs.changes.result }}
-          RESULT: ${{ needs.analyze.result }}
-          LANGUAGES: ${{ needs.changes.outputs.languages }}
-        run: |
-          test "$CHANGES" = success
-          if [ "$LANGUAGES" = '[]' ]; then test "$RESULT" = skipped; else test "$RESULT" = success; fi
