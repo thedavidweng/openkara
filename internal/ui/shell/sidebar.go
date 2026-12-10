@@ -437,11 +437,10 @@ func songContextMenu(store *appstate.Store, song model.Song, playlistTracks *ui.
 		lyricsLanguageMenu(store, m, []string{song.Hash}, songs)
 		item("library.editInfo", func() {
 			store.SelectedSongIDs.Set([]string{song.Hash})
-			store.ShowDialog(appstate.ActiveDialogState{Kind: appstate.DialogSongEdit, SongEdit: &appstate.SongEditDialog{Song: song}})
+			copy := song
+			openSongInfo(song.Hash, &copy, true)
 		})
-		item("library.properties", func() {
-			store.ShowDialog(appstate.ActiveDialogState{Kind: appstate.DialogSongProperties, SongProperties: &appstate.SongPropertiesDialog{SongID: song.Hash}})
-		})
+		item("library.properties", func() { openSongInfo(song.Hash, nil, false) })
 		item("library.revealSongFile", func() {
 			if store.Services != nil && store.Services.Library != nil {
 				store.Run("Reveal song file", func(ctx context.Context) error { return store.Services.Library.RevealSong(ctx, song.Hash) })
@@ -872,10 +871,7 @@ func confirmSeparateAll(store *appstate.Store, upgrade bool) {
 	if upgrade {
 		title, message, confirm = tr(store, "sidebar.confirmUpgrade.title"), tr(store, "sidebar.confirmUpgrade.message"), tr(store, "sidebar.confirmUpgrade.confirm")
 	}
-	store.ShowDialog(appstate.ActiveDialogState{Kind: appstate.DialogConfirmation, Confirmation: &appstate.ConfirmationDialog{Title: title, Message: message, ConfirmLabel: confirm, CancelLabel: tr(store, "common.cancel"), OnConfirm: func() {
-		store.CloseDialog()
-		separateAllSongs(store)
-	}}})
+	askConfirm(title, message, confirm, false, func() { separateAllSongs(store) })
 }
 
 func libraryActionsButton(store *appstate.Store, theme uikit.Theme) ui.Element {
@@ -1024,6 +1020,7 @@ func Sidebar(store *appstate.Store) ui.Element {
 	root.Style(s.NoShrink(true), s.Height(s.Percent(100)), s.Background(theme.Sidebar), s.Position(s.Relative), s.BorderWidth(0, 1, 0, 0), s.BorderColor(theme.Border), s.Dynamic(func() s.Attr { return s.Width(float32(store.SidebarWidth.Get())) }))
 
 	root.Children(func() {
+		DialogHost(store)
 		ui.Watch(func() string {
 			ids := make([]string, 0, len(store.Playlists.Get()))
 			for _, playlist := range store.Playlists.Get() {

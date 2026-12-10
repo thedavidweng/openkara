@@ -61,6 +61,7 @@ func settingsContent(store *appstate.Store) {
 
 	root := ui.Row().Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(theme.Background))
 	root.Children(func() {
+		pendingRegistryDialog(store)
 		side := ui.Column().Style(style.Width(178), style.Height(style.Fill), style.NoShrink(true), style.Background(theme.Sidebar), style.Padding(12, 8))
 		side.Children(func() {
 			ui.Sidebar(selected, func() {

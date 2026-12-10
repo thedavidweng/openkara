@@ -212,8 +212,8 @@ func TestAppEndToEnd(t *testing.T) {
 	}
 	drainUntil(t, poster, func() bool { return desktop.Store.PendingRegistryURL.Peek() == registryURL })
 	frame(t, tester, poster)
-	if !tester.HasText(registryURL) {
-		t.Fatalf("registry confirmation did not render; texts: %v", tester.Texts())
+	if !desktop.Store.SettingsOpen.Peek() || desktop.Store.SettingsTab.Peek() != appstate.SettingsTabOnlineSources {
+		t.Fatalf("registry deep link did not open online-sources settings")
 	}
 
 	if len(players()) != 0 {

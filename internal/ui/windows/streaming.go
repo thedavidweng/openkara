@@ -472,6 +472,7 @@ func StreamingAccountMenu(store *appstate.Store, signIn *SignInManager) ui.Eleme
 // StreamingImportBar is the single progress owner for catalog imports.
 func StreamingImportBar(store *appstate.Store) ui.Element {
 	theme, promptedConflict := streamingTheme(store), ""
+	conflictDialog := ui.NewSignal[*model.ImportConflictPrompt](nil)
 	ui.Effect(func() {
 		state := store.StreamingImport.Get()
 		if state == nil || state.Result == nil || state.Result.Conflict == nil {
@@ -481,11 +482,12 @@ func StreamingImportBar(store *appstate.Store) ui.Element {
 		if promptedConflict != key {
 			promptedConflict = key
 			conflict := *state.Result.Conflict
-			store.ShowDialog(appstate.ActiveDialogState{Kind: appstate.DialogLibraryDecision, LibraryDecision: &appstate.LibraryDecisionDialog{Conflict: conflict}})
+			conflictDialog.Set(&conflict)
 		}
 	})
 	bar := ui.Column()
 	bar.Children(func() {
+		importDecisionDialog(store, conflictDialog)
 		ui.Show(func() bool { return store.StreamingImport.Get() != nil }, func() {
 			state := store.StreamingImport.Get()
 			title := tr(store, "catalog.streaming.importingProgress", map[string]any{"completed": state.Completed, "total": state.Total})

@@ -546,10 +546,6 @@ func TestKeyboardShortcutRouting(t *testing.T) {
 	if !key(0, ui.KeyPageUp) || store.PlainTextPage.Peek().PageIndex != 0 {
 		t.Fatalf("PageUp did not page lyrics back")
 	}
-	store.ShowDialog(appstate.ActiveDialogState{Kind: appstate.DialogInput, Input: &appstate.InputDialog{Title: "x"}})
-	if !key(0, ui.KeyEscape) || store.ActiveDialog.Peek().Kind != appstate.DialogNone {
-		t.Fatalf("Escape did not close the active dialog")
-	}
 	if key(0, ui.KeyX) {
 		t.Fatalf("unbound key was handled")
 	}

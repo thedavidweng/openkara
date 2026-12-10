@@ -49,10 +49,6 @@ func adjustVolume(store *appstate.Store, delta float32) {
 }
 
 func handleEscape(store *appstate.Store, win *mygo.Window) bool {
-	if store.ActiveDialog.Peek().Kind != appstate.DialogNone {
-		store.CloseDialog()
-		return true
-	}
 	if store.SettingsOpen.Peek() {
 		store.SettingsOpen.Set(false)
 		return true

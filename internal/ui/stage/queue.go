@@ -27,6 +27,7 @@ func queueCoordinator(store *appstate.Store) (*audio.QueueCoordinator, bool) {
 
 // QueuePanel is the collapsible right-side up-next queue panel.
 func QueuePanel(store *appstate.Store) ui.Element {
+	QueueDialogHost(store)
 	theme := themeFor(store)
 	filterSinger := ui.NewSignal("")
 	liftedID := ui.NewSignal("")
@@ -172,7 +173,7 @@ func requestRemoveRotationSinger(store *appstate.Store, name string, clearFilter
 		remove()
 		return
 	}
-	store.ShowDialog(appstate.ActiveDialogState{Kind: appstate.DialogConfirmation, Confirmation: &appstate.ConfirmationDialog{Title: "Remove singer?", Message: "Songs assigned to this singer will be removed from the queue.", ConfirmLabel: "Remove singer", CancelLabel: "Cancel", Danger: true, OnConfirm: remove}})
+	removeSingerDialog.Set(&queueConfirm{onConfirm: remove})
 }
 
 func setRotationSingers(store *appstate.Store, singers []string) {
@@ -274,7 +275,7 @@ func queueRow(store *appstate.Store, theme uikit.Theme, item model.QueueItem, in
 		return style.Of(style.BorderWidth(1), style.BorderColor(style.Transparent))
 	})).Label("Queue item " + stringOr(item.Title, item.SongID)).Group()
 	assignSinger := func() {
-		store.ShowDialog(appstate.ActiveDialogState{Kind: appstate.DialogSingerPicker, SingerPicker: &appstate.SingerPickerDialog{QueueEntryID: item.ID, Singer: item.Singer}})
+		singerDialog.Set(&singerRequest{entryID: item.ID, singer: item.Singer})
 	}
 	attachQueueContextMenu(row, func(m *ui.Menu) {
 		m.Item(queueMenuText(store, "queue.playNow", "Play Now")).OnClick(func() { playSong(store, item.SongID) })
