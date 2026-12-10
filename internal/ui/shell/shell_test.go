@@ -440,15 +440,8 @@ func TestAlphabetBucketAndBatchCompletionLabels(t *testing.T) {
 		t.Fatalf("numeric bucket = %q, want #", got)
 	}
 	batch := model.BatchSeparationStatus{Total: 4, Completed: 2, Skipped: 1, Failed: 1}
-	if got, want := batchCompletionLabel(batch), "Separation complete: 2 done, 1 skipped, 1 failed"; got != want {
-		t.Fatalf("completion label = %q, want %q", got, want)
-	}
 	if batchSeparationInProgress(batch) {
 		t.Fatalf("batch with every song completed, skipped or failed still counts as running")
-	}
-	batch.Failed = 0
-	if got, want := batchCompletionLabel(batch), "Separation complete: 2 done, 1 skipped"; got != want {
-		t.Fatalf("completion label without failures = %q, want %q", got, want)
 	}
 }
 
@@ -552,10 +545,6 @@ func TestKeyboardShortcutRouting(t *testing.T) {
 	}
 	if !key(0, ui.KeyPageUp) || store.PlainTextPage.Peek().PageIndex != 0 {
 		t.Fatalf("PageUp did not page lyrics back")
-	}
-	store.ShowDialog(appstate.ActiveDialogState{Kind: appstate.DialogInput, Input: &appstate.InputDialog{Title: "x"}})
-	if !key(0, ui.KeyEscape) || store.ActiveDialog.Peek().Kind != appstate.DialogNone {
-		t.Fatalf("Escape did not close the active dialog")
 	}
 	if key(0, ui.KeyX) {
 		t.Fatalf("unbound key was handled")

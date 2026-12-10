@@ -215,12 +215,12 @@ func TestAudienceViewMountsAndFollowsSignals(t *testing.T) {
 func TestMonitorPickerListsMonitorsAndDefaultPrefersSecondExternal(t *testing.T) {
 	store, _ := newTestStore(nil)
 	mgr := NewMonitorManager(store)
-	mgr.SetDisplayProvider(func() []mygo.Display {
+	mgr.displays = func() []mygo.Display {
 		return []mygo.Display{
 			{ID: 1, Label: "Built-in", Bounds: mygo.Rectangle{X: 0, Y: 0, Width: 1470, Height: 956}, ScaleFactor: 2, Primary: true, Internal: true},
 			{ID: 2, Label: "Projector", Bounds: mygo.Rectangle{X: 1512, Y: 0, Width: 1920, Height: 1080}, Internal: false},
 		}
-	})
+	}
 	tester := ui.NewTester(func() { MonitorPickerButton(store, mgr) }, 500, 300)
 	tester.Frame()
 	if access, ok := tester.AccessByRole(ui.RoleButton, "Choose audience display"); !ok || access.Bounds.W != 28 || access.Bounds.H != 28 {
@@ -490,16 +490,16 @@ func TestYoutubeLinkModalOpensAndClosesWithStoreDialog(t *testing.T) {
 	if tester.HasText("Add a YouTube link") {
 		t.Fatal("YouTube modal opened before its dialog state")
 	}
-	store.ActiveDialog.Set(appstate.ActiveDialogState{Kind: appstate.DialogYoutubeLink})
+	store.YoutubeLinkOpen.Set(true)
 	tester.Frame()
 	if !tester.HasText("Add a YouTube link") || !tester.HasText("Play Now") {
 		t.Fatalf("YouTube modal missing: %q", tester.Texts())
 	}
-	store.CloseDialog()
+	store.YoutubeLinkOpen.Set(false)
 	poster.drain()
 	tester.Advance(300 * time.Millisecond)
 	if tester.HasText("Add a YouTube link") {
-		t.Fatal("YouTube modal stayed open after CloseDialog")
+		t.Fatal("YouTube modal stayed open after close")
 	}
 	tester.Close()
 }

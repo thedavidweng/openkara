@@ -106,35 +106,9 @@ func testConfig(t *testing.T, libraryRoot string) *config.Manager {
 	return manager
 }
 
-func TestPlaybackStructureComparisonIgnoresPosition(t *testing.T) {
-	songID := "song-position"
-	duration := uint64(10000)
-	a := model.PlaybackSnapshot{SongID: &songID, State: model.PlaybackPlaying, IsPlaying: true, PositionMS: 1000, DurationMS: &duration, Volume: 0.8, TempoRate: 1}
-	b := a
-	b.PositionMS = 2000
-	if !samePlaybackStructure(a, b) {
-		t.Fatal("position-only tick must not count as a structural playback change")
-	}
-	b.Volume = 0.5
-	if samePlaybackStructure(a, b) {
-		t.Fatal("volume change must count as a structural playback change")
-	}
-}
-
 func TestDialogsToastsAndRunValue(t *testing.T) {
 	poster := &queuedPoster{}
 	store := NewStore(nil, poster.post)
-
-	store.ShowDialog(ActiveDialogState{Kind: DialogConfirmation, Confirmation: &ConfirmationDialog{Title: "Delete?"}})
-	poster.drain()
-	if got := store.ActiveDialog.Get(); got.Kind != DialogConfirmation || got.Confirmation == nil {
-		t.Fatalf("dialog not shown: %+v", got)
-	}
-	store.CloseDialog()
-	poster.drain()
-	if got := store.ActiveDialog.Get(); got.Kind != DialogNone {
-		t.Fatalf("dialog not closed: %+v", got)
-	}
 
 	store.ReportError("Save song", errors.New("disk full"))
 	poster.drain()
@@ -142,12 +116,6 @@ func TestDialogsToastsAndRunValue(t *testing.T) {
 	if len(toasts) != 1 || toasts[0].Kind != ToastError || toasts[0].Message != "disk full" {
 		t.Fatalf("error toast not recorded: %+v", toasts)
 	}
-	store.DismissToast(toasts[0].ID)
-	poster.drain()
-	if got := store.Toasts.Get(); len(got) != 0 {
-		t.Fatalf("toast not dismissed: %+v", got)
-	}
-
 	store.RunValue("load value", func(context.Context) (any, error) {
 		return "done", nil
 	}, func(value any) {

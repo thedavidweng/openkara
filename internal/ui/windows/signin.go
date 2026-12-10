@@ -44,11 +44,6 @@ type SignInManager struct {
 func NewSignInManager(store *appstate.Store) *SignInManager {
 	return &SignInManager{store: store, newSession: mygo.NewEphemeralSession, newWindow: func(o mygo.WindowOptions) *mygo.Window { return mygo.NewWindow(o) }, interval: 400 * time.Millisecond}
 }
-func (m *SignInManager) SetCompleter(completer webSignInCompleter) {
-	m.mu.Lock()
-	m.completer = completer
-	m.mu.Unlock()
-}
 func (m *SignInManager) Begin(sourceID string) {
 	if m.store.Services != nil && m.store.Services.SourceHost != nil {
 		runValue(m.store, "Begin sign-in", func(ctx context.Context) (model.SignInChallenge, error) {
@@ -365,7 +360,7 @@ func SignInChallengeView(store *appstate.Store, manager *SignInManager) ui.Eleme
 	box.Children(func() {
 		ui.Dynamic(func() {
 			challenge := store.ActiveSignInChallenge.Get()
-			uikit.Card(theme, func() {
+			ui.Column().Style(style.Background(theme.Surface), style.BorderWidth(1), style.BorderColor(theme.Border), style.Radius(theme.Radius.LG), style.Padding(theme.Spacing.LG), style.Gap(theme.Spacing.MD)).Children(func() {
 				ui.Text(tr(store, "a11y.connectAccount")).Style(style.FontSize(13), style.FontWeight(style.Semibold), style.TextColor(theme.Text), style.TextAlign(style.Center))
 				if challenge == nil {
 					uikit.Button(theme, tr(store, "catalog.streaming.connect"), uikit.ButtonOptions{Variant: uikit.ButtonSecondary, Size: uikit.ButtonSmall, OnClick: func() {

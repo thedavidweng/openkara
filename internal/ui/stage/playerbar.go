@@ -490,7 +490,7 @@ func accompanimentStemSlider(store *appstate.Store, theme uikit.Theme) {
 }
 
 func audioLevelSlider(theme uikit.Theme, value *ui.Signal[float64], label string, width float32, disabled func() bool) ui.Element {
-	el := uikit.Slider(theme, value, 0, 1, uikit.SliderOptions{Label: label, Width: width, Height: 20})
+	el := ui.Slider(value, 0, 1).Label(label).Style(style.Width(width), style.Height(20), style.NoShrink(true), style.TextColor(theme.Accent))
 	if disabled != nil {
 		el.Disabled(disabled).Style(style.Opacity(func() float32 { return pick(disabled(), float32(0.5), float32(1)) }))
 	}
@@ -553,13 +553,6 @@ func setStemLevels(store *appstate.Store, levels model.StemLevels) {
 	updatePlaybackSetting(store, "Set stem levels", func() { store.StemLevels.Set(levels) }, func(ctx context.Context) (model.PlaybackSnapshot, error) {
 		return store.Services.Audio.SetStemLevels(ctx, levels)
 	})
-}
-
-func applyStemPreset(store *appstate.Store, vocalOnly bool) {
-	levels := store.StemLevels.Peek()
-	vocals, others := float32(pick(vocalOnly, 1, 0)), float32(pick(vocalOnly, 0, 1))
-	levels.Vocals, levels.Accompaniment, levels.Drums, levels.Bass, levels.Other = vocals, others, others, others, others
-	setStemLevels(store, levels)
 }
 
 func keyTempoPopover(store *appstate.Store, theme uikit.Theme) {

@@ -156,7 +156,8 @@
     "cut": "잘라내기",
     "copy": "복사",
     "paste": "붙여넣기",
-    "selectAll": "전체 선택"
+    "selectAll": "전체 선택",
+    "checkForUpdates": "Check for Updates…"
   },
   "library": {
     "noTracks": "아직 트랙이 없어요",
@@ -587,7 +588,9 @@
       "addFolderDescription": "Use a folder on this Mac or an external drive.",
       "addICloudDescription": "Use the OpenKara folder in iCloud Drive.",
       "folder": "Folder",
-      "icloudSection": "Syncing"
+      "icloudSection": "Syncing",
+      "addLibraryTitle": "Add library",
+      "addAction": "Add"
     },
     "stemMode": {
       "label": "스템 분리 모드",
@@ -928,7 +931,8 @@
     "general": {
       "label": "General",
       "reporting": "Reporting a bug? Copy this info into your report."
-    }
+    },
+    "more": "More"
   },
   "bootstrap": {
     "modelRequired": "노래방 모드에는 AI 분리 모델이 필요해요.",

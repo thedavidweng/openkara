@@ -210,19 +210,18 @@ func YoutubeLinkModal(store *appstate.Store) ui.Element {
 	input := ui.NewSignal("")
 	errorText := ui.NewSignal("")
 	loading := ui.NewSignal(false)
-	ui.WatchFunc(store.ActiveDialog.Get, func(state, _ appstate.ActiveDialogState) {
-		isOpen := state.Kind == appstate.DialogYoutubeLink
+	ui.Watch(store.YoutubeLinkOpen.Get, func(isOpen, _ bool) {
 		open.Set(isOpen)
 		if isOpen {
 			errorText.Set("")
-			if state.YoutubeLink != nil && input.Peek() == "" {
-				input.Set(state.YoutubeLink.URL)
+			if input.Peek() == "" {
+				input.Set(store.ActiveYoutubeURL.Peek())
 			}
 		}
-	}, nil)
+	})
 	ui.Watch(open.Get, func(isOpen, _ bool) {
-		if !isOpen && store.ActiveDialog.Peek().Kind == appstate.DialogYoutubeLink {
-			store.CloseDialog()
+		if !isOpen && store.YoutubeLinkOpen.Peek() {
+			store.YoutubeLinkOpen.Set(false)
 		}
 	})
 	launch := func(playFirst bool) {
@@ -247,30 +246,31 @@ func YoutubeLinkModal(store *appstate.Store) ui.Element {
 			}
 			queueYoutubeItems(store, resolution.Items, playFirst)
 			input.Set("")
-			store.CloseDialog()
+			store.YoutubeLinkOpen.Set(false)
 		})
 	}
-	uikit.ModalShell(theme, open, tr(store, "youtube.popoverTitle"), func(panel ui.Element) {
-		ui.Text(tr(store, "youtube.popoverHint")).Style(style.TextColor(theme.TextMuted), style.FontSize(theme.Type.Body), style.Wrap(true))
-		uikit.TextField(theme, input, tr(store, "youtube.pastePlaceholder")).Style(style.Width(style.Fill)).Label(tr(store, "youtube.pasteLink"))
+	ui.Dialog(open, func(panel ui.Element) {
+		title := tr(store, "youtube.popoverTitle")
+		panel.Label(title).Style(style.Width(430), style.MaxWidth(430), style.Padding(18), style.Gap(12))
+		ui.Text(title).Style(style.FontSize(15), style.FontWeight(style.Semibold))
+		ui.Text(tr(store, "youtube.popoverHint")).Style(style.TextColor(theme.TextMuted), style.FontSize(12), style.Wrap(true))
+		ui.TextInput(input).Placeholder(tr(store, "youtube.pastePlaceholder")).Label(tr(store, "youtube.pasteLink")).Style(style.Width(style.Fill))
 		ui.Show(func() bool { return errorText.Get() != "" }, func() {
-			ui.Text(errorText.Get()).Style(style.TextColor(theme.Danger), style.FontSize(theme.Type.Small))
+			ui.Text(errorText.Get()).Style(style.TextColor(theme.Danger), style.FontSize(11))
 		})
 		ui.Show(loading, func() {
-			uikit.Row(8, func() {
-				uikit.Spinner(theme)
-				ui.Text(tr(store, "a11y.resolvingLink")).Style(style.TextColor(theme.TextMuted), style.FontSize(theme.Type.Small))
-			}).Style(style.Align(style.Center))
+			ui.Text(tr(store, "a11y.resolvingLink")).Style(style.TextColor(theme.TextMuted), style.FontSize(11))
 		})
-	}, func(row ui.Element) {
-		uikit.Button(theme, tr(store, "common.cancel"), uikit.ButtonOptions{Variant: uikit.ButtonGhost, OnClick: store.CloseDialog})
-		uikit.Button(theme, func() string {
-			if youtubeInputIsPlaylist(input.Get()) {
-				return tr(store, "youtube.addToQueue")
-			}
-			return tr(store, "library.addToQueue")
-		}, uikit.ButtonOptions{Variant: uikit.ButtonSecondary, OnClick: func() { launch(false) }})
-		uikit.Button(theme, tr(store, "library.playNow"), uikit.ButtonOptions{Variant: uikit.ButtonPrimary, OnClick: func() { launch(true) }})
+		ui.Row().Style(style.Width(style.Fill), style.Justify(style.End), style.Gap(8), style.Padding(6, 0, 0, 0)).Children(func() {
+			ui.Button(tr(store, "common.cancel")).OnClick(func() { store.YoutubeLinkOpen.Set(false) })
+			ui.Button(func() string {
+				if youtubeInputIsPlaylist(input.Get()) {
+					return tr(store, "youtube.addToQueue")
+				}
+				return tr(store, "library.addToQueue")
+			}).OnClick(func() { launch(false) })
+			ui.PrimaryButton(tr(store, "library.playNow")).OnClick(func() { launch(true) })
+		})
 	})
 	return ui.Box()
 }

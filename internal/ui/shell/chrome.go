@@ -92,7 +92,7 @@ func windowControl(theme uikit.Theme, svg *ui.SVG, iconSize float32, label strin
 
 func openYouTubeLinkDialog(store *appstate.Store) {
 	if youtubeEnabled(store) {
-		store.ShowDialog(appstate.ActiveDialogState{Kind: appstate.DialogYoutubeLink, YoutubeLink: &appstate.YoutubeLinkDialog{URL: store.ActiveYoutubeURL.Peek()}})
+		store.YoutubeLinkOpen.Set(true)
 	}
 }
 

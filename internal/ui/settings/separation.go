@@ -16,8 +16,8 @@ import (
 func separationPage(store *appstate.Store, theme uikit.Theme, statuses *ui.Signal[map[string]model.ModelStatus], refreshStatuses func()) {
 	pageTitle(store, "settings.pages.separation")
 	section(store, "settings.stemMode.label", func() { stemModeRow(store) })
-	section(store, "settings.modelVariant.label", func() { modelRows(store, theme, statuses, refreshStatuses) })
-	section(store, "settings.runtime.label", func() { runtimeRows(store, theme) })
+	section(store, "", func() { modelRows(store, theme, statuses, refreshStatuses) })
+	section(store, "", func() { runtimeRows(store, theme) })
 	section(store, "settings.executionProvider.label", func() { accelerationRow(store, theme) })
 }
 
@@ -63,6 +63,30 @@ func modelRows(store *appstate.Store, theme uikit.Theme, statuses *ui.Signal[map
 		save()
 	}
 	settingRow(store, "settings.modelVariant.model", "settings.modelVariant.description", func() {
+		ui.Text(func() string {
+			store.Locale.Get()
+			current := model.ModelVariantHtdemucs
+			if selected.Get() == 1 {
+				current = model.ModelVariantHtdemucsFT
+			}
+			return modelStatusText(store, statuses.Get()[string(current)])
+		}).Style(style.FontSize(theme.Type.Caption+1), style.TextColor(theme.TextDim), style.MaxWidth(150), style.TextAlign(style.End))
+		ui.Show(func() bool {
+			current := model.ModelVariantHtdemucs
+			if selected.Get() == 1 {
+				current = model.ModelVariantHtdemucsFT
+			}
+			status := statuses.Get()[string(current)]
+			return !status.Downloaded && store.ModelBootstrap.Get().State != model.ModelBootstrapDownloading
+		}, func() {
+			textButton(trd(store, "settings.modelVariant.download"), func() {
+				current := model.ModelVariantHtdemucs
+				if selected.Peek() == 1 {
+					current = model.ModelVariantHtdemucsFT
+				}
+				apply(current)
+			})
+		})
 		ui.Segmented(selected, tr(store, "settings.modelVariant.standard"), tr(store, "settings.modelVariant.highQuality")).Label(tr(store, "settings.modelVariant.label"))
 	})
 	watchChanges(selected.Get, func(i, _ int) {
@@ -75,37 +99,6 @@ func modelRows(store *appstate.Store, theme uikit.Theme, statuses *ui.Signal[map
 			return
 		}
 		apply(next)
-	})
-	ui.Text(func() string {
-		store.Locale.Get()
-		current := model.ModelVariantHtdemucs
-		if selected.Get() == 1 {
-			current = model.ModelVariantHtdemucsFT
-		}
-		return modelStatusText(store, statuses.Get()[string(current)])
-	}).Style(style.FontSize(theme.Type.Caption+1), style.TextColor(theme.TextDim), style.Padding(2, 0))
-	ui.Show(func() bool {
-		current := model.ModelVariantHtdemucs
-		if selected.Get() == 1 {
-			current = model.ModelVariantHtdemucsFT
-		}
-		status := statuses.Get()[string(current)]
-		return !status.Downloaded && store.ModelBootstrap.Get().State != model.ModelBootstrapDownloading
-	}, func() {
-		ui.Row().Style(style.Width(style.Fill), style.Justify(style.End)).Children(func() {
-			textButton(trd(store, "settings.modelVariant.download"), func() {
-				if store.Services == nil || store.Services.Separator == nil {
-					return
-				}
-				current := model.ModelVariantHtdemucs
-				if selected.Peek() == 1 {
-					current = model.ModelVariantHtdemucsFT
-				}
-				store.RunValue(tr(store, "settings.modelVariant.download"), func(ctx context.Context) (any, error) {
-					return nil, store.Services.Separator.EnsureModel(ctx, current)
-				}, func(any) { refreshStatuses() })
-			})
-		})
 	})
 	ui.Show(func() bool { return store.ModelBootstrap.Get().State == model.ModelBootstrapDownloading }, func() {
 		ui.ProgressBar(func() float64 {

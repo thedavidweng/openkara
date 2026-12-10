@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"maps"
 	"slices"
 	"sync"
 	"sync/atomic"
@@ -16,7 +15,6 @@ import (
 	"github.com/thedavidweng/openkara/internal/config"
 	"github.com/thedavidweng/openkara/internal/model"
 	"github.com/thedavidweng/openkara/internal/remote"
-	"github.com/thedavidweng/openkara/internal/sourcehost"
 )
 
 type ViewID string
@@ -69,72 +67,6 @@ type StreamingImportState struct {
 	Result           *model.StreamingImportProgress
 }
 
-type DialogKind string
-
-const (
-	DialogNone              DialogKind = ""
-	DialogConfirmation      DialogKind = "confirmation"
-	DialogInput             DialogKind = "input"
-	DialogSongEdit          DialogKind = "song_edit"
-	DialogSongProperties    DialogKind = "song_properties"
-	DialogLyricsEdit        DialogKind = "lyrics_edit"
-	DialogSingerPicker      DialogKind = "singer_picker"
-	DialogPlayableMatch     DialogKind = "playable_match"
-	DialogLibraryDecision   DialogKind = "library_decision"
-	DialogCdgImportChoice   DialogKind = "cdg_import_choice"
-	DialogRemoteWizard      DialogKind = "remote_wizard"
-	DialogICloudChoice      DialogKind = "icloud_choice"
-	DialogIntegrityReport   DialogKind = "integrity_report"
-	DialogSourceAction      DialogKind = "source_action"
-	DialogSourceMarket      DialogKind = "source_market"
-	DialogYoutubeLink       DialogKind = "youtube_link_popover"
-	DialogToastNotification DialogKind = "toast_notification"
-)
-
-type ConfirmationDialog struct {
-	Title, Message, ConfirmLabel, CancelLabel string
-	Danger                                    bool
-	OnConfirm                                 func()
-}
-
-type InputDialog struct {
-	Title, Message, Value, Placeholder, SubmitLabel string
-	OnSubmit                                        func(string)
-}
-
-type SongEditDialog struct{ Song model.Song }
-type SongPropertiesDialog struct{ SongID string }
-type LyricsEditDialog struct{ SongID, Text string }
-
-type SingerPickerDialog struct {
-	QueueEntryID string
-	Singer       *string
-}
-type PlayableMatchDialog struct {
-	SongID string
-	Match  *model.PlayableMatch
-}
-type LibraryDecisionDialog struct{ Conflict model.ImportConflictPrompt }
-type CdgImportChoiceDialog struct{ AudioPaths, CdgPaths []string }
-
-type ICloudChoiceDialog struct{}
-
-type RemoteWizardDialog struct {
-	Provider                                  model.RemoteProvider
-	DisplayName, ServerURL, RemoteRootLocator string
-	RemotePathDisplay, ReauthorizeLibraryID   string
-}
-
-type IntegrityReportDialog struct{ Report *model.IntegrityReport }
-
-type SourceActionDialog struct {
-	SourceID, Action, Title, Message, ConfirmLabel string
-	Danger                                         bool
-}
-
-type SourceMarketDialog struct{ Entry *model.SourceMarketEntry }
-type YoutubeLinkDialog struct{ URL string }
-
 type ToastKind string
 
 const (
@@ -151,44 +83,6 @@ type ToastNotification struct {
 	Progress           float64
 	Indeterminate      bool
 	CreatedAt          time.Time
-}
-
-type ActiveDialogState struct {
-	Kind            DialogKind
-	Confirmation    *ConfirmationDialog
-	Input           *InputDialog
-	SongEdit        *SongEditDialog
-	SongProperties  *SongPropertiesDialog
-	LyricsEdit      *LyricsEditDialog
-	SingerPicker    *SingerPickerDialog
-	PlayableMatch   *PlayableMatchDialog
-	LibraryDecision *LibraryDecisionDialog
-	CdgImportChoice *CdgImportChoiceDialog
-	RemoteWizard    *RemoteWizardDialog
-	ICloudChoice    *ICloudChoiceDialog
-	IntegrityReport *IntegrityReportDialog
-	SourceAction    *SourceActionDialog
-	SourceMarket    *SourceMarketDialog
-	YoutubeLink     *YoutubeLinkDialog
-	Toast           *ToastNotification
-}
-
-type BannerKind string
-
-const (
-	BannerInfo     BannerKind = "info"
-	BannerWarning  BannerKind = "warning"
-	BannerError    BannerKind = "error"
-	BannerProgress BannerKind = "progress"
-)
-
-type BannerState struct {
-	Kind           BannerKind
-	Title, Message string
-	Progress       float64
-	Indeterminate  bool
-	ActionLabel    string
-	OnAction       func()
 }
 
 type Store struct {
@@ -256,9 +150,8 @@ type Store struct {
 	RemoteState      *ui.Signal[remote.State]
 	RemoteError      *ui.Signal[string]
 
-	ActiveDialog *ui.Signal[ActiveDialogState]
-	Banner       *ui.Signal[*BannerState]
-	Toasts       *ui.Signal[[]ToastNotification]
+	YoutubeLinkOpen *ui.Signal[bool]
+	Toasts          *ui.Signal[[]ToastNotification]
 
 	post     atomic.Value // stores MainThreadPoster
 	toastSeq atomic.Uint64
@@ -364,7 +257,7 @@ func NewStore(services *app.Services, post MainThreadPoster, systemDark ...func(
 		RemoteLibraries: dataSignal[[]model.RegisteredLibrary](nil), RemoteCacheStats: ui.NewSignal(model.RemoteCacheStats{}),
 		RemoteState: ui.NewSignal(remote.State("")), RemoteError: ui.NewSignal(""),
 
-		ActiveDialog: dataSignal(ActiveDialogState{}), Banner: dataSignal[*BannerState](nil), Toasts: dataSignal[[]ToastNotification](nil),
+		YoutubeLinkOpen: dataSignal(false), Toasts: dataSignal[[]ToastNotification](nil),
 	}
 	s.post.Store(post)
 	ui.Watch(func() string { return stringValue(s.Playback.Get().SongID) }, s.handlePlaybackSongChange)
@@ -376,13 +269,6 @@ func NewStore(services *app.Services, post MainThreadPoster, systemDark ...func(
 		return PlaybackMediaKeyFor(playback, playback.PositionMS)
 	}, s.handlePlaybackMediaKey)
 	return s
-}
-
-func (s *Store) SetPoster(post MainThreadPoster) {
-	if post == nil {
-		panic("uistate: SetPoster requires a UI-thread poster")
-	}
-	s.post.Store(post)
 }
 
 func (s *Store) dispatch(fn func()) { s.post.Load().(MainThreadPoster)(fn) }
@@ -402,50 +288,9 @@ func (s *Store) services() app.Services {
 	return *s.Services
 }
 
-func (s *Store) HydrateStartup() {
-	services := s.services()
-	if library := services.Library; library != nil {
-		ctx := context.Background()
-		registry, registryErr := library.RegistrySnapshot(ctx)
-		songs, songsErr := library.ListSongs(ctx)
-		playlists, playlistsErr := library.ListPlaylists(ctx)
-		rotation, rotationErr := library.RotationState(ctx)
-		setIfOK(s.RemoteLibraries, remoteLibraries(registry.Libraries), registryErr)
-		setIfOK(s.Songs, songs, songsErr)
-		setIfOK(s.Playlists, playlists, playlistsErr)
-		setIfOK(s.Rotation, rotation, rotationErr)
-		errs := []error{registryErr, songsErr, playlistsErr, rotationErr}
-		hydrateErr := error(nil)
-		if index := slices.IndexFunc(errs, func(err error) bool { return err != nil }); index >= 0 {
-			hydrateErr = errs[index]
-		}
-		if hydrateErr != nil {
-			s.LibraryStatus.Set(LibraryStatus{Error: commandError(hydrateErr)})
-		} else {
-			s.LibraryStatus.Set(LibraryStatus{Ready: true, Registry: registry})
-		}
-	}
-	if host := services.SourceHost; host != nil {
-		ctx := context.Background()
-		if sources, err := host.ListSources(ctx); err == nil {
-			s.StreamingSources.Set(sources)
-			sessions, _ := streamingSessions(host, ctx, sources)
-			s.StreamingSessions.Set(sessions)
-		}
-	}
-}
-
 func (s *Store) SetSidebarWidth(width float32) {
 	s.dispatch(func() { s.SidebarWidth.Set(max(SidebarMinWidth, min(SidebarMaxWidth, width))) })
 }
-
-func (s *Store) ShowDialog(dialog ActiveDialogState) {
-	s.dispatch(func() { s.ActiveDialog.Set(dialog) })
-}
-
-func (s *Store) CloseDialog() { s.dispatch(func() { s.ActiveDialog.Set(ActiveDialogState{}) }) }
-
-func (s *Store) ShowBanner(banner *BannerState) { s.dispatch(func() { s.Banner.Set(banner) }) }
 
 func (s *Store) updateToasts(update func([]ToastNotification) []ToastNotification) {
 	s.dispatch(func() { s.Toasts.Set(update(append([]ToastNotification(nil), s.Toasts.Peek()...))) })
@@ -462,30 +307,6 @@ func (s *Store) Notify(kind ToastKind, title, message string) string {
 		return items[max(0, len(items)-5):]
 	})
 	return id
-}
-
-func (s *Store) UpdateToast(id string, progress float64, message string) {
-	s.updateToasts(func(items []ToastNotification) []ToastNotification {
-		for i := range items {
-			if items[i].ID == id {
-				items[i].Progress = progress
-				items[i].Indeterminate = false
-				if message != "" {
-					items[i].Message = message
-				}
-			}
-		}
-		return items
-	})
-}
-
-func (s *Store) DismissToast(id string) {
-	s.updateToasts(func(items []ToastNotification) []ToastNotification {
-		if items == nil {
-			items = []ToastNotification{}
-		}
-		return slices.DeleteFunc(items, func(item ToastNotification) bool { return item.ID == id })
-	})
 }
 
 func (s *Store) ReportError(action string, err error) {
@@ -529,18 +350,6 @@ func (s *Store) RunValue(action string, fn func(context.Context) (any, error), a
 }
 
 func setSlice[T any](signal *ui.Signal[[]T], items []T) { signal.Set(slices.Clone(items)) }
-
-func setIfOK[T any](signal *ui.Signal[T], value T, err error) {
-	if err == nil {
-		signal.Set(value)
-	}
-}
-
-func setMapValue[K comparable, V any](signal *ui.Signal[map[K]V], key K, value V) {
-	items := maps.Clone(signal.Peek())
-	items[key] = value
-	signal.Set(items)
-}
 
 func (s *Store) RefreshLibrary() {
 	library := s.services().Library
@@ -587,16 +396,6 @@ func (s *Store) RefreshLibrary() {
 		})
 		return err
 	})
-}
-
-func streamingSessions(host *sourcehost.Host, ctx context.Context, sources []model.StreamingSource) (map[string]model.StreamingSession, error) {
-	sessions := make(map[string]model.StreamingSession, len(sources))
-	for _, source := range sources {
-		if session, err := host.Session(ctx, source.SourceID); err == nil {
-			sessions[source.SourceID] = session
-		}
-	}
-	return sessions, nil
 }
 
 func remoteLibraries(libraries []model.RegisteredLibrary) []model.RegisteredLibrary {
@@ -667,8 +466,6 @@ func (s *Store) RefreshMonitors() {
 		}
 	})
 }
-
-func (s *Store) LoadLyrics(songID string) { s.startLyricsLoad(songID) }
 
 func (s *Store) replaceLyricsCancel(cancel context.CancelFunc) uint64 {
 	s.lyricsMu.Lock()
@@ -886,17 +683,6 @@ func (s *Store) setCurrentSong(songID string) {
 	if index := slices.IndexFunc(songs, func(song model.Song) bool { return song.Hash == songID }); index >= 0 {
 		s.CurrentSong.Set(ptr(songs[index]))
 	}
-}
-
-func sameOptionalValue[T comparable](a, b *T) bool {
-	return (a == nil) == (b == nil) && (a == nil || *a == *b)
-}
-
-func samePlaybackStructure(a, b model.PlaybackSnapshot) bool {
-	return a.TransportGeneration == b.TransportGeneration && a.IsPlaying == b.IsPlaying &&
-		a.State == b.State && a.HasStems == b.HasStems && a.Volume == b.Volume &&
-		a.PitchSemitones == b.PitchSemitones && a.TempoRate == b.TempoRate &&
-		sameOptionalValue(a.SongID, b.SongID) && sameOptionalValue(a.DurationMS, b.DurationMS)
 }
 
 func PlaybackMediaKeyFor(snapshot model.PlaybackSnapshot, positionMS uint64) PlaybackMediaKey {

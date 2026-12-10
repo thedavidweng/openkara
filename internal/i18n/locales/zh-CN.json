@@ -85,14 +85,14 @@
   },
   "setup": {
     "welcome": "欢迎使用 OpenKara",
-    "description": "设置一个卡拉OK曲库来存储导入的歌曲和分离的音轨。曲库可以移动——你可以将其放在NAS或外置硬盘上，然后从任何设备打开。",
+    "description": "设置一个卡拉 OK 曲库来存储导入的歌曲和分离的音轨。曲库可以移动——你可以将其放在NAS 或外置硬盘上，然后从任何设备打开。",
     "createNew": "创建新曲库",
     "createNewDescription": "选择一个文件夹——应用将在其中自动创建\"OpenKara\"文件夹",
     "openExisting": "打开已有曲库",
     "openExistingDescription": "选择一个包含OpenKara曲库的文件夹",
     "settingUp": "正在设置曲库…",
-    "dialogTitleCreate": "选择卡拉OK曲库的存放位置",
-    "dialogTitleOpen": "打开已有的卡拉OK曲库",
+    "dialogTitleCreate": "选择卡拉 OK 曲库的存放位置",
+    "dialogTitleOpen": "打开已有的卡拉 OK 曲库",
     "chooseLanguage": "选择语言",
     "openRemoteLibrary": "选择远程服务商",
     "openRemoteLibraryDescription": "连接 Google Drive、Dropbox 或 WebDAV 作为你的远程资料库。",
@@ -100,21 +100,21 @@
     "remoteProvider": {
       "googleDrive": {
         "title": "Google Drive",
-        "description": "使用 Google 登录，并将 OpenKara 曲库保存在“我的云端硬盘”中。"
+        "description": "使用 Google 登录，并将曲库保存在“我的云端硬盘”中。"
       },
       "dropbox": {
         "title": "Dropbox",
-        "description": "使用 Dropbox 登录，并将 OpenKara 曲库保存在你的 Dropbox 中。"
+        "description": "使用 Dropbox 登录，并将曲库保存在 Dropbox 中。"
       },
       "webdav": {
         "title": "WebDAV",
-        "description": "连接 WebDAV 服务器上的 OpenKara 曲库。"
+        "description": "连接 WebDAV 服务器。"
       },
       "availableNow": "此版本可用",
       "plannedLater": "将在下一阶段提供"
     },
     "chooseStemMode": "选择分离模式",
-    "stemModeDescription": "这控制歌曲在卡拉OK模式下的分离方式。你可以稍后在设置中更改。",
+    "stemModeDescription": "这控制歌曲在卡拉 OK模式下的分离方式。你可以稍后在设置中更改。",
     "twoStem": "2轨",
     "twoStemSubtitle": "人声 + 伴奏",
     "twoStemDetail": "处理更快，占用更少磁盘空间",
@@ -123,7 +123,7 @@
     "fourStemDetail": "可以独立控制各个乐器，约2倍磁盘占用",
     "getStarted": "开始使用",
     "back": "返回",
-    "modelDownloadHint": "首次分离歌曲时会自动下载模型及其运行时。",
+    "modelDownloadHint": "首次分离歌曲时会自动下载模型和分离引擎。",
     "continue": "继续",
     "doneDescription": "你的曲库已准备好。你可以导入歌曲、调整来源，稍后也可以在“设置”中更改这些选择。",
     "doneTitle": "一切就绪"
@@ -204,7 +204,8 @@
     "cut": "剪切",
     "copy": "复制",
     "paste": "粘贴",
-    "selectAll": "全选"
+    "selectAll": "全选",
+    "checkForUpdates": "检查更新…"
   },
   "library": {
     "upgradeToFourStem": "升级为四音轨",
@@ -549,7 +550,7 @@
     },
     "title": "设置",
     "library": {
-      "label": "卡拉OK曲库",
+      "label": "曲库",
       "noLibrary": "未配置曲库",
       "newLibrary": "新建曲库",
       "openLibrary": "打开曲库",
@@ -641,7 +642,9 @@
       "addFolderDescription": "使用这台 Mac 或外置驱动器上的文件夹。",
       "addICloudDescription": "使用 iCloud Drive 中的 OpenKara 文件夹。",
       "folder": "文件夹",
-      "icloudSection": "同步"
+      "icloudSection": "同步",
+      "addLibraryTitle": "添加曲库",
+      "addAction": "添加"
     },
     "stemMode": {
       "label": "默认分离方式",
@@ -670,7 +673,7 @@
       "notDownloaded": "未下载",
       "statusUnavailable": "状态不可用",
       "statusReadFailed": "无法读取模型状态。",
-      "runtimeRequired": "需要 ONNX 运行时",
+      "runtimeRequired": "需要分离引擎",
       "delete": "删除",
       "download": "下载",
       "highQuality": "更高质量",
@@ -678,33 +681,33 @@
       "model": "模型"
     },
     "runtime": {
-      "label": "分离运行时",
-      "description": "为 AI 音轨分离提供支持的运行时库。",
-      "installRequired": "AI 音轨分离需要 ONNX 运行时库。安装后才能下载模型。",
-      "installButton": "安装运行时",
-      "downloading": "正在下载 ONNX 运行时...",
-      "corrupt": "已安装的 ONNX 运行时已损坏。请重新安装以启用模型下载。",
-      "downloadFailed": "ONNX 运行时下载失败。请检查网络后重试。",
-      "installFailed": "ONNX 运行时已下载但安装失败。这不是网络问题，请查看下方错误详情。",
-      "loadFailed": "ONNX 运行时已下载但无法在此系统上加载。这不是网络问题，请查看下方错误详情。",
-      "retryButton": "重新安装 ONNX 运行时",
+      "label": "分离引擎",
+      "description": "为音轨分离提供支持的引擎。",
+      "installRequired": "AI 音轨分离需要 分离引擎库。安装后才能下载模型。",
+      "installButton": "安装",
+      "downloading": "正在下载分离引擎…",
+      "corrupt": "已安装的分离引擎已损坏。请重新安装以启用模型下载。",
+      "downloadFailed": "分离引擎下载失败。请检查网络后重试。",
+      "installFailed": "分离引擎已下载但安装失败。这不是网络问题，请查看下方错误详情。",
+      "loadFailed": "分离引擎已下载但无法在此系统上加载。这不是网络问题，请查看下方错误详情。",
+      "retryButton": "重新安装",
       "statusReady": "已安装并就绪。",
       "statusMissing": "尚未安装。",
-      "statusReadFailed": "无法读取运行时状态。",
+      "statusReadFailed": "无法读取分离引擎状态。",
       "version": "版本 {{version}}",
       "checkButton": "检查更新",
       "checking": "正在检查更新...",
-      "upToDate": "运行时已是最新版本。",
+      "upToDate": "分离引擎已是最新版本。",
       "checkFailed": "检查更新失败。",
-      "updateAvailable": "有可用的运行时更新（{{version}}）",
+      "updateAvailable": "有可用的分离引擎更新（{{version}}）",
       "updateButton": "更新",
-      "downloadingCandidate": "正在下载运行时更新...",
-      "candidateReadyRestartRequired": "运行时更新 {{version}} 已就绪，请重启以应用。",
+      "downloadingCandidate": "正在下载分离引擎更新...",
+      "candidateReadyRestartRequired": "分离引擎更新 {{version}} 已就绪，请重启以应用。",
       "restartButton": "重启以应用",
-      "activationFailedPreviousRestored": "暂存的运行时更新未能激活，已恢复到先前的运行时。",
+      "activationFailedPreviousRestored": "暂存的分离引擎更新未能激活，已恢复到先前的分离引擎。",
       "updatePolicy": {
-        "label": "运行时更新",
-        "description": "选择运行时更新的处理方式。应用更新始终需要重启。",
+        "label": "分离引擎更新",
+        "description": "选择分离引擎更新的处理方式。应用更新始终需要重启。",
         "manual": "手动",
         "manualDescription": "仅在你手动检查时查找更新。",
         "notify": "提醒",
@@ -713,25 +716,25 @@
         "autoDownloadDescription": "自动下载更新，并在下次重启时应用。"
       },
       "banner": {
-        "updateReady": "运行时更新已就绪 — 请重启以应用。",
-        "activationFailed": "运行时更新未能激活，已恢复到先前的运行时。",
-        "runtimeRequired": "AI 分离需要 ONNX 运行时。",
+        "updateReady": "分离引擎更新已就绪 — 请重启以应用。",
+        "activationFailed": "分离引擎更新未能激活，已恢复到先前的分离引擎。",
+        "runtimeRequired": "AI 分离需要分离引擎。",
         "runtimeRequiredHint": "首次分离歌曲时会自动下载。",
-        "downloadingRuntime": "正在下载 ONNX 运行时...",
-        "installingRuntime": "正在安装 ONNX 运行时…",
-        "checkingCompatibility": "正在检查 ONNX 运行时兼容性…",
-        "activatingRuntime": "正在激活 ONNX 运行时…",
-        "downloadFailed": "ONNX 运行时下载失败：{{error}}",
+        "downloadingRuntime": "正在下载分离引擎…",
+        "installingRuntime": "正在安装分离引擎…",
+        "checkingCompatibility": "正在检查分离引擎兼容性…",
+        "activatingRuntime": "正在激活分离引擎…",
+        "downloadFailed": "分离引擎下载失败：{{error}}",
         "downloadFailedHint": "请检查网络连接后重试下载。",
-        "installFailed": "ONNX 运行时安装失败：{{error}}",
+        "installFailed": "分离引擎安装失败：{{error}}",
         "installFailedHint": "下载已完成但安装失败，这不是网络问题。可以放心重试。",
-        "loadFailed": "ONNX 运行时加载失败：{{error}}",
-        "loadFailedHint": "运行时已下载但无法加载，这不是网络问题。请查看错误详情。",
+        "loadFailed": "分离引擎加载失败：{{error}}",
+        "loadFailedHint": "分离引擎已下载但无法加载，这不是网络问题。请查看错误详情。",
         "retryDownload": "重试"
       },
-      "updates": "运行时更新",
-      "updatesDescription": "检查是否有新的分离运行时。",
-      "runtime": "运行时"
+      "updates": "引擎更新",
+      "updatesDescription": "检查是否有新的分离引擎。",
+      "runtime": "分离引擎"
     },
     "onlineSources": {
       "label": "视频链接",
@@ -822,14 +825,14 @@
       "deleteActiveModelBlockedTitle": "请先切换到其他模型再删除此文件",
       "deleteLegacyActiveModelTitle": "删除过时文件后可重新下载升级",
       "confirmDeleteModel": "确定要删除此模型吗？再次使用时需要重新下载。",
-      "deleteRuntime": "删除分离运行时",
-      "deleteRuntimeDescription": "移除 ONNX 运行时库以释放磁盘空间。下次开始分离时将自动重新下载。",
-      "deleteRuntimeButton": "删除运行时",
+      "deleteRuntime": "删除分离引擎",
+      "deleteRuntimeDescription": "移除 分离引擎库以释放磁盘空间。下次开始分离时将自动重新下载。",
+      "deleteRuntimeButton": "删除",
       "note": "这些操作无法撤销。删除任何内容前，OpenKara 都会先询问你。"
     },
     "confirmDeleteStems": {
       "title": "删除所有分离音轨",
-      "message": "这将永久删除所有缓存的音轨文件。歌曲需要重新分离才能使用卡拉OK模式。",
+      "message": "这将永久删除所有缓存的音轨文件。歌曲需要重新分离才能使用卡拉 OK模式。",
       "detail": "这将释放约 {{size}} 的空间。",
       "confirm": "删除全部音轨"
     },
@@ -957,7 +960,7 @@
     },
     "lyricsBlurInactive": {
       "enable": "模糊非当前歌词",
-      "description": "虚化当前句以外的歌词。卡拉OK需要提前看清后面几行时请保持关闭。"
+      "description": "虚化当前句以外的歌词。卡拉 OK需要提前看清后面几行时请保持关闭。"
     },
     "pagesLabel": "设置栏目",
     "pages": {
@@ -982,10 +985,11 @@
     "general": {
       "label": "语言和外观",
       "reporting": "报告问题？请将此信息复制到报告中。"
-    }
+    },
+    "more": "更多"
   },
   "bootstrap": {
-    "modelRequired": "卡拉OK模式需要 AI 分离模型。",
+    "modelRequired": "卡拉 OK模式需要 AI 分离模型。",
     "downloadingBackground": "正在后台下载...",
     "downloadingModel": "正在下载 AI 模型...",
     "downloadingRuntime": "正在下载运行时...",
@@ -1035,7 +1039,7 @@
     "locate": "定位曲库…",
     "locateDescription": "如果文件夹被移动或重命名，请重新选择它。",
     "otherLibraries": "打开其他曲库",
-    "dialogTitleLocate": "定位你的卡拉OK曲库",
+    "dialogTitleLocate": "定位你的卡拉 OK 曲库",
     "createNew": "新建曲库…",
     "switchLibrary": "切换曲库"
   },
@@ -1054,7 +1058,7 @@
     "model_unavailable": "模型不可用",
     "audio_decode_failed": "音频解码错误",
     "audio_output_unavailable": "音频输出错误",
-    "karaoke_not_ready": "卡拉OK未就绪",
+    "karaoke_not_ready": "卡拉 OK未就绪",
     "lyrics_not_ready": "歌词不可用",
     "network_unavailable": "网络错误",
     "invalid_playback_state": "播放错误",

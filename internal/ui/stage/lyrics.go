@@ -20,10 +20,6 @@ import (
 
 const plainLinesPerPage = 8
 
-func effectiveLyricsPosition(snapshot model.PlaybackSnapshot, offsetMS int64) int64 {
-	return int64(snapshot.PositionMS) + offsetMS
-}
-
 func activeLyricLineIndex(lines []model.LyricLine, positionMS int64) int {
 	return sort.Search(len(lines), func(i int) bool { return int64(lines[i].TimeMS) > positionMS }) - 1
 }
@@ -587,10 +583,6 @@ func renderPlainLyrics(store *appstate.Store, theme uikit.Theme, doc *model.Lyri
 	}).Style(style.Width(style.Fill), style.Align(style.Center))
 }
 
-func lyricsToolButton(theme uikit.Theme, label, text string, active bool, onClick func()) ui.Element {
-	return uikit.Button(theme, text, uikit.ButtonOptions{Variant: uikit.ButtonGhost, Size: uikit.ButtonSmall, AriaLabel: label, Tooltip: label, OnClick: onClick}).Selected(active)
-}
-
 func compactLyricsButton(theme uikit.Theme, label, text string, active bool, onClick func()) ui.Element {
 	return uikit.Button(theme, text, uikit.ButtonOptions{Variant: uikit.ButtonGhost, Size: uikit.ButtonSmall, AriaLabel: label, Tooltip: label, OnClick: onClick}).Selected(active).Style(style.MinWidth(28), style.Width(28), style.Height(28), style.Padding(0), style.Radius(7))
 }
@@ -600,17 +592,9 @@ func LyricsPanelToolbar(store *appstate.Store) ui.Element {
 	theme := themeFor(store)
 	row := ui.Row().Style(style.Gap(2)).Label(tr(store, "a11y.lyricsControls"))
 	row.Children(func() {
-		compactLyricsButton(theme, tr(store, "lyrics.romanizeTooltip"), "Aa", store.LyricsRomanization.Peek(), func() {
-			next := !store.LyricsRomanization.Peek()
-			store.LyricsRomanization.Set(next)
-			saveConfig(store, func(cfg *config.AppConfig) { cfg.LyricsRomanizationEnabled = &next })
-		})
+		compactLyricsButton(theme, tr(store, "lyrics.romanizeTooltip"), "Aa", store.LyricsRomanization.Peek(), store.ToggleLyricsRomanization)
 		compactLyricsButton(theme, tr(store, "lyrics.editTooltip"), "✎", false, func() { openLyricsEditor(store) })
-		compactLyricsButton(theme, tr(store, "lyrics.switchToCentered"), "≡", store.LyricsAlign.Peek() == config.LyricsAlignmentLeft, func() {
-			next := pick(store.LyricsAlign.Peek() == config.LyricsAlignmentCenter, config.LyricsAlignmentLeft, config.LyricsAlignmentCenter)
-			store.LyricsAlign.Set(next)
-			saveConfig(store, func(cfg *config.AppConfig) { cfg.LyricsAlignment = &next })
-		})
+		compactLyricsButton(theme, tr(store, "lyrics.switchToCentered"), "≡", store.LyricsAlign.Peek() == config.LyricsAlignmentLeft, store.ToggleLyricsAlignment)
 	})
 	return row
 }
@@ -624,7 +608,7 @@ func openLyricsEditor(store *appstate.Store) {
 		}
 	}
 	if songID != "" {
-		store.ShowDialog(appstate.ActiveDialogState{Kind: appstate.DialogLyricsEdit, LyricsEdit: &appstate.LyricsEditDialog{SongID: songID, Text: text}})
+		lyricsEditDialog.Set(&lyricsEditRequest{songID: songID, text: text})
 	}
 }
 

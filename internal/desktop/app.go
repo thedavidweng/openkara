@@ -132,12 +132,6 @@ func (a *App) RootView() ui.Element {
 			a.settingsWin.Close()
 		}
 	})
-	dismiss := "Dismiss"
-	if store.Services != nil && store.Services.I18n != nil {
-		dismiss = store.Services.I18n.T("a11y.dismiss")
-	}
-	uikit.ToastHost(theme, dismiss)
-
 	root := ui.Box().Style(style.Width(style.Fill), style.Height(style.Fill), style.Position(style.Relative), style.Background(theme.Background))
 	root.Label("OpenKara root")
 	root.Children(func() {
@@ -161,7 +155,6 @@ func (a *App) RootView() ui.Element {
 			})
 		})
 
-		settings.DialogHost(store)
 		windows.YoutubeLinkModal(store)
 	})
 	return root
@@ -175,6 +168,8 @@ func (a *App) HandleDeepLink(raw string) bool {
 		return false
 	}
 	a.Store.PendingRegistryURL.Set(target)
+	a.Store.SettingsTab.Set(appstate.SettingsTabOnlineSources)
+	a.Store.SettingsOpen.Set(true)
 	return true
 }
 
@@ -231,10 +226,11 @@ func (a *App) showSettingsWindow() {
 	}
 	win := mygo.NewWindow(mygo.WindowOptions{
 		Title:     title,
-		Width:     900,
-		Height:    660,
-		MinWidth:  620,
+		Width:     720,
+		Height:    560,
+		MinWidth:  720,
 		MinHeight: 480,
+		MaxWidth:  720,
 		Content:   ui.View(func() { settings.View(a.Store) }),
 	})
 	a.settingsWin = win

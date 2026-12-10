@@ -156,7 +156,8 @@
     "cut": "Wytnij",
     "copy": "Kopiuj",
     "paste": "Wklej",
-    "selectAll": "Zaznacz wszystko"
+    "selectAll": "Zaznacz wszystko",
+    "checkForUpdates": "Check for Updates…"
   },
   "library": {
     "noTracks": "Brak utworów",
@@ -589,7 +590,9 @@
       "addFolderDescription": "Use a folder on this Mac or an external drive.",
       "addICloudDescription": "Use the OpenKara folder in iCloud Drive.",
       "folder": "Folder",
-      "icloudSection": "Syncing"
+      "icloudSection": "Syncing",
+      "addLibraryTitle": "Add library",
+      "addAction": "Add"
     },
     "stemMode": {
       "label": "Tryb rozdzielania ścieżek",
@@ -930,7 +933,8 @@
     "general": {
       "label": "General",
       "reporting": "Reporting a bug? Copy this info into your report."
-    }
+    },
+    "more": "More"
   },
   "bootstrap": {
     "modelRequired": "Do trybu karaoke wymagany jest model rozdzielający AI.",

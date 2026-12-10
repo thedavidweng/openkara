@@ -12,6 +12,31 @@ import (
 	"github.com/thedavidweng/openkara/internal/ui/uikit"
 )
 
+func pendingRegistryDialog(store *appstate.Store) {
+	ui.Dynamic(func() {
+		raw := strings.TrimSpace(store.PendingRegistryURL.Get())
+		if raw == "" {
+			return
+		}
+		open := ui.NewSignal(true)
+		ui.Watch(open.Get, func(value, _ bool) {
+			if !value {
+				store.PendingRegistryURL.Set("")
+			}
+		})
+		ui.AlertDialog(open, tr(store, "settings.streaming.registries.addTitle"), tr(store, "settings.streaming.registries.addBody", map[string]any{"url": raw}),
+			ui.AlertButton{Label: tr(store, "common.cancel"), OnClick: func() { store.PendingRegistryURL.Set("") }},
+			ui.AlertButton{Label: tr(store, "settings.streaming.registries.addConfirm"), OnClick: func() {
+				store.PendingRegistryURL.Set("")
+				runSourceTask(store, func(ctx context.Context) error {
+					_, err := store.Services.SourceHost.AddRegistry(ctx, raw)
+					return err
+				})
+			}},
+		)
+	})
+}
+
 func onlineSourcesPage(store *appstate.Store, theme uikit.Theme) {
 	pageTitle(store, "settings.pages.onlineSources")
 	inputting := ui.NewSignal[*inputRequest](nil)

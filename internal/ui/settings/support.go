@@ -28,10 +28,7 @@ func tr(store *appstate.Store, key string, vars ...map[string]any) string {
 }
 
 func trd(store *appstate.Store, key string, vars ...map[string]any) func() string {
-	return func() string {
-		store.Locale.Get()
-		return tr(store, key, vars...)
-	}
+	return store.TD(key, vars...)
 }
 
 func strv(value *string, fallback string) string {
@@ -128,16 +125,6 @@ func watchChanges[T comparable](compute func() T, apply func(T, T)) {
 	})
 }
 
-func dialogOpen(store *appstate.Store) *ui.Signal[bool] {
-	open := ui.NewSignal(true)
-	ui.Watch(open.Get, func(value, _ bool) {
-		if !value {
-			store.CloseDialog()
-		}
-	})
-	return open
-}
-
 // The settings pages are plain grouped rows, as in System Settings: no cards,
 // no in-content window chrome, and controls on the trailing side.
 func pageTitle(store *appstate.Store, key string) {
@@ -148,7 +135,9 @@ func pageTitle(store *appstate.Store, key string) {
 func section(store *appstate.Store, titleKey string, body func()) {
 	theme := themeOf(store)
 	ui.Column().Style(style.Width(style.Fill), style.Gap(2)).Children(func() {
-		ui.Text(trd(store, titleKey)).Style(style.FontSize(theme.Type.Small), style.FontWeight(style.Semibold), style.TextColor(theme.TextDim), style.Padding(0, 0, 6, 0))
+		if titleKey != "" {
+			ui.Text(trd(store, titleKey)).Style(style.FontSize(theme.Type.Small), style.FontWeight(style.Semibold), style.TextColor(theme.TextDim), style.Padding(0, 0, 6, 0))
+		}
 		ui.Column().Style(style.Width(style.Fill), style.Gap(2)).Children(body)
 	})
 }
@@ -162,7 +151,7 @@ func settingRow(store *appstate.Store, labelKey, detailKey string, controls func
 	theme := themeOf(store)
 	row := ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Justify(style.SpaceBetween), style.Gap(16), style.Padding(5, 0), style.MinHeight(28))
 	row.Children(func() {
-		ui.Column().Style(style.Grow(1), style.MinWidth(0.01), style.Gap(1)).Children(func() {
+		ui.Column().Style(style.Width(190), style.NoShrink(true), style.Gap(1)).Children(func() {
 			rowLabel(store, labelKey)
 			if detailKey != "" {
 				ui.Text(trd(store, detailKey)).Style(style.FontSize(theme.Type.Caption+1), style.TextColor(theme.TextDim), style.LineHeight(1.25))
@@ -187,7 +176,7 @@ func destructiveButton[V ui.StringValue](label V, onClick func()) ui.Element {
 }
 
 func moreButton(store *appstate.Store, label string, build func(*ui.Menu)) ui.Element {
-	return ui.PopoverMenuButton("…", build).Label(label).Style(style.MinWidth(28), style.MinHeight(24))
+	return ui.Button("…").PopoverMenuButton(build).Label(label).Tooltip(tr(store, "settings.more")).Style(style.MinWidth(28), style.MinHeight(24))
 }
 
 func field(store *appstate.Store, labelKey string, value *ui.Signal[string], placeholder string) {
@@ -203,23 +192,6 @@ func detailLine[V ui.StringValue](label string, value V) {
 		ui.Text(label).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted), style.Width(110), style.NoShrink(true))
 		ui.Text(value).Style(style.FontSize(11), style.TextColor(style.Palette.Text), style.Grow(1), style.MinWidth(0.01))
 	})
-}
-
-func modal(store *appstate.Store, title string, width float32, body, footer func()) {
-	ui.Dialog(dialogOpen(store), func(panel ui.Element) {
-		panel.Label(title).Style(style.Width(width), style.MaxWidth(width), style.Padding(18), style.Gap(12))
-		ui.Text(title).Style(style.FontSize(15), style.FontWeight(style.Semibold))
-		if body != nil {
-			ui.Column().Style(style.Width(style.Fill), style.Gap(10)).Children(body)
-		}
-		if footer != nil {
-			ui.Row().Style(style.Width(style.Fill), style.Justify(style.End), style.Gap(8), style.Padding(6, 0, 0, 0)).Children(footer)
-		}
-	})
-}
-
-func closeDialogButton[V ui.StringValue](store *appstate.Store, label V) {
-	ui.Button(label).OnClick(func() { store.CloseDialog() })
 }
 
 func byteProgress(downloaded, total *uint64) any {

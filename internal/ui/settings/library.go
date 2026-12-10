@@ -23,14 +23,15 @@ func libraryPage(store *appstate.Store, theme uikit.Theme) {
 	removing := ui.NewSignal[*model.RegisteredLibrary](nil)
 	renaming := ui.NewSignal[*inputRequest](nil)
 	confirming := ui.NewSignal[*confirmRequest](nil)
+	integrity := ui.NewSignal[*model.IntegrityReport](nil)
 
 	pageTitle(store, "settings.pages.library")
-	section(store, "settings.library.label", func() {
+	section(store, "", func() {
 		ui.Show(func() bool { return len(store.LibraryStatus.Get().Registry.Libraries) == 0 }, func() {
 			ui.Text(trd(store, "settings.library.noLibrary")).Style(style.FontSize(theme.Type.Body), style.TextColor(theme.TextDim), style.Padding(4, 0))
 		})
 		ui.For(func() []model.RegisteredLibrary { return store.LibraryStatus.Get().Registry.Libraries }, func(lib model.RegisteredLibrary) string { return lib.ID }, func(lib model.RegisteredLibrary) {
-			libraryRow(store, theme, lib, removing, renaming)
+			libraryRow(store, theme, lib, removing, renaming, integrity)
 		})
 		ui.Row().Style(style.Width(style.Fill), style.Justify(style.End), style.Padding(8, 0, 0, 0)).Children(func() {
 			ui.PrimaryButton(trd(store, "settings.library.addLibrary")).OnClick(func() { adding.Set(true) }).Style(style.MinHeight(28))
@@ -43,7 +44,7 @@ func libraryPage(store *appstate.Store, theme uikit.Theme) {
 	offlineStorageSection(store, theme, confirming)
 
 	ui.Dialog(adding, func(panel ui.Element) {
-		panel.Label(tr(store, "settings.library.addLibrary")).Style(style.Width(520), style.MaxWidth(520))
+		panel.Label(tr(store, "settings.library.addLibraryTitle")).Style(style.Width(520), style.MaxWidth(520))
 		addLibraryFlowView(store, "", func() { adding.Set(false) })
 		ui.Row().Style(style.Width(style.Fill), style.Justify(style.End), style.Padding(4, 0, 0, 0)).Children(func() {
 			ui.Button(trd(store, "common.cancel")).OnClick(func() { adding.Set(false) })
@@ -52,9 +53,10 @@ func libraryPage(store *appstate.Store, theme uikit.Theme) {
 	removeLibraryDialog(store, removing)
 	localInputDialog(store, renaming)
 	localConfirmDialog(store, confirming)
+	integrityReportDialog(store, integrity)
 }
 
-func libraryRow(store *appstate.Store, theme uikit.Theme, lib model.RegisteredLibrary, removing *ui.Signal[*model.RegisteredLibrary], renaming *ui.Signal[*inputRequest]) {
+func libraryRow(store *appstate.Store, theme uikit.Theme, lib model.RegisteredLibrary, removing *ui.Signal[*model.RegisteredLibrary], renaming *ui.Signal[*inputRequest], integrity *ui.Signal[*model.IntegrityReport]) {
 	active := func() bool {
 		id := store.LibraryStatus.Get().Registry.ActiveLibraryID
 		return id != nil && *id == lib.ID
@@ -89,7 +91,7 @@ func libraryRow(store *appstate.Store, theme uikit.Theme, lib model.RegisteredLi
 			m.Item(tr(store, "settings.library.renameLibrary")).OnClick(func() { renameLibrary(store, lib, renaming) })
 			m.Item(tr(store, "settings.library.reveal")).OnClick(func() { revealLibrary(store, lib) })
 			if active() && lib.Kind != model.LibraryKindRemote {
-				m.Item(tr(store, "settings.integrity.checkButton")).OnClick(func() { checkLibraryIntegrity(store) })
+				m.Item(tr(store, "settings.integrity.checkButton")).OnClick(func() { checkLibraryIntegrity(store, integrity) })
 			}
 			m.Separator()
 			m.Item(tr(store, "settings.library.removeLibrary")).Danger().OnClick(func() {
@@ -147,7 +149,7 @@ func openFolder(path string) error {
 	return cmd.Start()
 }
 
-func checkLibraryIntegrity(store *appstate.Store) {
+func checkLibraryIntegrity(store *appstate.Store, integrity *ui.Signal[*model.IntegrityReport]) {
 	if store.Services == nil || store.Services.Library == nil {
 		return
 	}
@@ -157,7 +159,7 @@ func checkLibraryIntegrity(store *appstate.Store) {
 	}, func(value any) {
 		report, _ := value.(*model.IntegrityReport)
 		store.IntegrityReport.Set(report)
-		store.ShowDialog(appstate.ActiveDialogState{Kind: appstate.DialogIntegrityReport, IntegrityReport: &appstate.IntegrityReportDialog{Report: report}})
+		integrity.Set(report)
 	})
 }
 
@@ -451,7 +453,7 @@ func addLibraryFlowView(store *appstate.Store, suggested string, done func()) {
 	}
 
 	ui.Column().Style(style.Width(style.Fill), style.Gap(12)).Children(func() {
-		ui.Text(trd(store, "settings.library.addLibrary")).Style(style.FontSize(15), style.FontWeight(style.Semibold))
+		ui.Text(trd(store, "settings.library.addLibraryTitle")).Style(style.FontSize(15), style.FontWeight(style.Semibold))
 		ui.Column().Style(style.Width(style.Fill), style.Gap(2)).Children(func() {
 			choice("folder", "settings.library.addFolder", "settings.library.addFolderDescription")
 			if runtime.GOOS == "darwin" && remoteICloudRoot() != "" {
@@ -467,7 +469,7 @@ func addLibraryFlowView(store *appstate.Store, suggested string, done func()) {
 				choosing := ui.NewSignal(false)
 				ui.Text(trd(store, "settings.library.icloudDescription")).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted), style.LineHeight(1.3))
 				ui.Row().Style(style.Width(style.Fill), style.Justify(style.End), style.Gap(8)).Children(func() {
-					ui.PrimaryButton(trd(store, "settings.library.addLibrary")).OnClick(func() { requestEnableICloud(store, choosing) })
+					ui.PrimaryButton(trd(store, "settings.library.addAction")).OnClick(func() { requestEnableICloud(store, choosing) })
 				})
 				iCloudChoiceDialog(store, choosing, func(move bool) {
 					setICloudDriveEnabled(store, true, move)
@@ -487,7 +489,7 @@ func addLibraryFlowView(store *appstate.Store, suggested string, done func()) {
 					})
 				})
 				ui.Row().Style(style.Width(style.Fill), style.Justify(style.End), style.Gap(8)).Children(func() {
-					ui.PrimaryButton(trd(store, "settings.library.addLibrary")).Disabled(func() bool { return strings.TrimSpace(localPath.Get()) == "" }).OnClick(func() {
+					ui.PrimaryButton(trd(store, "settings.library.addAction")).Disabled(func() bool { return strings.TrimSpace(localPath.Get()) == "" }).OnClick(func() {
 						addLocalLibrary(store, strings.TrimSpace(localPath.Peek()), synced.Peek(), done)
 					})
 				})
@@ -608,7 +610,7 @@ func cloudLibraryFlowView(store *appstate.Store, flow *cloudLibraryFlow) {
 				}
 				addCloudCandidate(store, flow, model.RemoteLibraryCandidate{Provider: flow.provider.Peek(), DisplayName: name})
 			})
-			ui.PrimaryButton(trd(store, "settings.library.addLibrary")).Disabled(func() bool { return flow.selected.Get() < 0 }).OnClick(func() {
+			ui.PrimaryButton(trd(store, "settings.library.addAction")).Disabled(func() bool { return flow.selected.Get() < 0 }).OnClick(func() {
 				items := flow.candidates.Peek()
 				if index := flow.selected.Peek(); index >= 0 && index < len(items) {
 					candidate := items[index]

@@ -472,6 +472,7 @@ func StreamingAccountMenu(store *appstate.Store, signIn *SignInManager) ui.Eleme
 // StreamingImportBar is the single progress owner for catalog imports.
 func StreamingImportBar(store *appstate.Store) ui.Element {
 	theme, promptedConflict := streamingTheme(store), ""
+	conflictDialog := ui.NewSignal[*model.ImportConflictPrompt](nil)
 	ui.Effect(func() {
 		state := store.StreamingImport.Get()
 		if state == nil || state.Result == nil || state.Result.Conflict == nil {
@@ -481,11 +482,12 @@ func StreamingImportBar(store *appstate.Store) ui.Element {
 		if promptedConflict != key {
 			promptedConflict = key
 			conflict := *state.Result.Conflict
-			store.ShowDialog(appstate.ActiveDialogState{Kind: appstate.DialogLibraryDecision, LibraryDecision: &appstate.LibraryDecisionDialog{Conflict: conflict}})
+			conflictDialog.Set(&conflict)
 		}
 	})
 	bar := ui.Column()
 	bar.Children(func() {
+		importDecisionDialog(store, conflictDialog)
 		ui.Show(func() bool { return store.StreamingImport.Get() != nil }, func() {
 			state := store.StreamingImport.Get()
 			title := tr(store, "catalog.streaming.importingProgress", map[string]any{"completed": state.Completed, "total": state.Total})
@@ -506,14 +508,19 @@ func StreamingImportBar(store *appstate.Store) ui.Element {
 					}
 				}
 			}
-			progress, kind := -1.0, uikit.BannerInfo
-			if state.Active {
-				kind = uikit.BannerProgress
-				if state.Total != 0 {
-					progress = float64(state.Completed) / float64(state.Total)
-				}
-			}
-			uikit.Banner(theme, uikit.BannerOptions{Kind: kind, Title: title, ActionLabel: actionLabel, OnAction: action, Progress: progress, Indeterminate: state.Active && state.Total == 0})
+			ui.Column().Style(style.Width(style.Fill), style.Gap(5), style.Padding(8, 10), style.Background(theme.SurfaceRaised), style.BorderWidth(1), style.BorderColor(theme.Border), style.Radius(theme.Radius.MD)).Children(func() {
+				ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(10)).Children(func() {
+					ui.Text(title).Style(style.FontSize(12), style.FontWeight(style.Medium), style.TextColor(theme.Text), style.Grow(1), style.MinWidth(0.01))
+					ui.Button(actionLabel).OnClick(action).Style(style.MinHeight(24))
+				})
+				ui.Show(func() bool { return state.Active }, func() {
+					progress := -1.0
+					if state.Total != 0 {
+						progress = float64(state.Completed) / float64(state.Total)
+					}
+					ui.ProgressBar(progress).Style(style.Width(style.Fill))
+				})
+			})
 		})
 	})
 	return bar

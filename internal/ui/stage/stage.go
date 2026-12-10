@@ -126,6 +126,7 @@ func PlaybackStage(store *appstate.Store, youtubeSlot func() ui.Element) ui.Elem
 	theme := themeFor(store)
 	root := ui.Box().Style(style.Width(style.Fill), style.Height(style.Fill), style.Grow(1), style.Background(theme.Surface), style.Position(style.Relative)).Label(tr(store, "a11y.playbackStage"))
 	root.Children(func() {
+		LyricsDialogHost(store)
 		ui.DynamicOn(func() stageKey { return currentStageKey(store) }, func(key stageKey) {
 			switch key.mode {
 			case stageYouTube:

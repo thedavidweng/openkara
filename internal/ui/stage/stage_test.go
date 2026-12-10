@@ -164,9 +164,6 @@ func TestKaraokeTimingMath(t *testing.T) {
 	if got := activeLyricLineIndex(lines, 9000); got != 2 {
 		t.Fatalf("last active=%d", got)
 	}
-	if got := effectiveLyricsPosition(model.PlaybackSnapshot{PositionMS: 1000}, -250); got != 750 {
-		t.Fatalf("offset position=%d", got)
-	}
 	if got := wordTokenGap("hello", ptrString("world")); got != " " {
 		t.Fatalf("latin gap=%q", got)
 	}
@@ -241,10 +238,11 @@ func TestLyricsPanelStatesPagingAndDialogTrigger(t *testing.T) {
 		t.Fatalf("click edit lyrics: %v", err)
 	}
 	poster.drain()
-	dialog := store.ActiveDialog.Get()
-	if dialog.Kind != appstate.DialogLyricsEdit || dialog.LyricsEdit == nil || dialog.LyricsEdit.SongID != songID {
+	dialog := lyricsEditDialog.Peek()
+	if dialog == nil || dialog.songID != songID {
 		t.Fatalf("lyrics edit dialog not opened: %+v", dialog)
 	}
+	lyricsEditDialog.Set(nil)
 }
 
 func TestLyricsStageEmptyStatesHideToolbar(t *testing.T) {
@@ -492,20 +490,6 @@ func TestPeakMeterMathAndCanvas(t *testing.T) {
 	}
 }
 
-func TestStemMixerPresetAppliesToAudio(t *testing.T) {
-	store, poster, audio := newAudioStore(t)
-	applyStemPreset(store, false)
-	waitForPost(t, poster)
-	snapshot, err := audio.Snapshot(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
-	levels := snapshot.StemVolumes
-	if levels.Vocals != 0 || levels.Accompaniment != 1 || levels.Drums != 1 || levels.Bass != 1 || levels.Other != 1 {
-		t.Fatalf("karaoke preset=%+v", levels)
-	}
-}
-
 func TestStemMixerPopoverRendersFourStemControls(t *testing.T) {
 	store, poster, audio := newAudioStore(t)
 	songID := "song-stems"
@@ -625,10 +609,11 @@ func TestQueueAssignSingerDialog(t *testing.T) {
 		t.Fatalf("click assign singer: %v", err)
 	}
 	poster.drain()
-	dialog := store.ActiveDialog.Get()
-	if dialog.Kind != appstate.DialogSingerPicker || dialog.SingerPicker == nil || dialog.SingerPicker.QueueEntryID != "entry-1" {
+	dialog := singerDialog.Peek()
+	if dialog == nil || dialog.entryID != "entry-1" {
 		t.Fatalf("singer picker dialog=%+v", dialog)
 	}
+	singerDialog.Set(nil)
 }
 
 func TestQueueRowContextMenu(t *testing.T) {
@@ -666,10 +651,10 @@ func TestQueueRowContextMenu(t *testing.T) {
 		t.Fatalf("choose Assign Singer: %v", err)
 	}
 	poster.drain()
-	if got := store.ActiveDialog.Peek(); got.Kind != appstate.DialogSingerPicker || got.SingerPicker == nil || got.SingerPicker.QueueEntryID != "entry-1" {
+	if got := singerDialog.Peek(); got == nil || got.entryID != "entry-1" {
 		t.Fatalf("assign singer dialog=%+v", got)
 	}
-	store.CloseDialog()
+	singerDialog.Set(nil)
 
 	if err := tt.RightClick("Queue item First"); err != nil {
 		t.Fatalf("reopen queue item context menu: %v", err)
