@@ -24,10 +24,7 @@ import (
 const seekStepMS uint64 = 5000
 
 func tr(store *appstate.Store, key string, vars ...map[string]any) string {
-	if store != nil && store.Services != nil && store.Services.I18n != nil {
-		return store.Services.I18n.T(key, vars...)
-	}
-	return key
+	return store.T(key, vars...)
 }
 
 // txt renders text with a size and color plus extra attributes.
@@ -236,48 +233,10 @@ func queueSongs(store *appstate.Store, ids []string, next bool) {
 	})
 }
 
-// playbackSnapshot applies a snapshot returned by the audio engine for verbs
-// that do not emit a state hook of their own.
-func playbackSnapshot(store *appstate.Store, action string, call func(context.Context) (model.PlaybackSnapshot, error)) {
-	if store.Services == nil || store.Services.Audio == nil {
-		return
-	}
-	store.RunValue(action, func(ctx context.Context) (any, error) { return call(ctx) }, func(value any) {
-		if snapshot, ok := value.(model.PlaybackSnapshot); ok {
-			store.Playback.Set(snapshot)
-		}
-	})
-}
-
-func seekAudio(store *appstate.Store, positionMS uint64) {
-	engine := store.Services.Audio
-	playbackSnapshot(store, "Seek", func(ctx context.Context) (model.PlaybackSnapshot, error) { return engine.Seek(ctx, positionMS) })
-}
-
-func volumeAudio(store *appstate.Store, volume float32) {
-	engine := store.Services.Audio
-	playbackSnapshot(store, "Set volume", func(ctx context.Context) (model.PlaybackSnapshot, error) { return engine.SetVolume(ctx, volume) })
-}
-
-func toggleAudio(store *appstate.Store) {
-	if store.Services == nil || store.Services.Audio == nil {
-		return
-	}
-	engine := store.Services.Audio
-	if store.Playback.Peek().IsPlaying {
-		playbackSnapshot(store, "Pause", engine.Pause)
-	} else {
-		playbackSnapshot(store, "Play", engine.Play)
-	}
-}
-
-func playSong(store *appstate.Store, songID string) {
-	if store.Services == nil || store.Services.Audio == nil {
-		return
-	}
-	engine := store.Services.Audio
-	playbackSnapshot(store, "Play song", func(ctx context.Context) (model.PlaybackSnapshot, error) { return engine.Load(ctx, songID, 0, true) })
-}
+func seekAudio(store *appstate.Store, positionMS uint64) { store.Seek(positionMS) }
+func volumeAudio(store *appstate.Store, volume float32)  { store.SetVolume(volume) }
+func toggleAudio(store *appstate.Store)                  { store.TogglePlayback() }
+func playSong(store *appstate.Store, songID string)      { store.PlaySong(songID) }
 
 type deletionInvalidator interface {
 	InvalidateDeletedSongs(context.Context, []string) error
