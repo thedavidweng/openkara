@@ -431,6 +431,7 @@
     "batchSeparationSummary": "{{done}} done, {{failed}} failed"
   },
   "queue": {
+    "shuffle": "Shuffle",
     "title": "Queue",
     "upNext": "Up Next",
     "clearAll": "Clear All",

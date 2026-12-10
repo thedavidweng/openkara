@@ -60,7 +60,7 @@ func loadWaveformForPlayback(store *appstate.Store) {
 
 func currentSongText(store *appstate.Store, title bool) func() string {
 	return func() string {
-		fallback := pick(title, "Unknown title", "Unknown artist")
+		fallback := pick(title, tr(store, "common.unknownTitle"), tr(store, "common.unknownArtist"))
 		if song := store.CurrentSong.Get(); song != nil {
 			return stringOr(pick(title, song.Title, song.Artist), fallback)
 		}

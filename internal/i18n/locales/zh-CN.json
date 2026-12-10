@@ -293,6 +293,7 @@
     "batchSeparationSummary": "{{done}} 首完成，{{failed}} 首失败"
   },
   "queue": {
+    "shuffle": "随机打乱",
     "title": "队列",
     "upNext": "即将播放",
     "clearAll": "清空",
