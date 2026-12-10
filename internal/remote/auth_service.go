@@ -19,12 +19,14 @@ func (s *Service) BeginAuth(ctx context.Context, provider model.RemoteProvider, 
 	var session *authSession
 	var err error
 	switch provider {
-	case model.RemoteProviderGoogleDrive:
-		clientID := firstNonempty(cfg.OAuthClientID, os.Getenv("OPENKARA_GOOGLE_DRIVE_CLIENT_ID"))
-		session, err = startLoopbackOAuthSession(ctx, provider, clientID, oauthSecretFromEnv("OPENKARA_GOOGLE_DRIVE_CLIENT_SECRET"), endpointEnv("OPENKARA_GOOGLE_AUTH_URL", googleDriveAuthURL), endpointEnv("OPENKARA_GOOGLE_TOKEN_URL", googleDriveTokenURL), s.client, nil, false, func(ctx context.Context, token string) (string, error) { return driveAccountID(ctx, s.client, token) })
-	case model.RemoteProviderDropbox:
-		appKey := firstNonempty(cfg.AppKey, os.Getenv("OPENKARA_DROPBOX_APP_KEY"))
-		session, err = startLoopbackOAuthSession(ctx, provider, appKey, oauthSecretFromEnv("OPENKARA_DROPBOX_APP_SECRET"), endpointEnv("OPENKARA_DROPBOX_AUTH_URL", dropboxAuthURL), endpointEnv("OPENKARA_DROPBOX_TOKEN_URL", dropboxTokenURL), s.client, nil, false, func(ctx context.Context, token string) (string, error) { return dropboxAccountID(ctx, s.client, token) })
+	case model.RemoteProviderGoogleDrive, model.RemoteProviderDropbox:
+		spec := oauthProviders[provider]
+		configuredID := cfg.OAuthClientID
+		if provider == model.RemoteProviderDropbox {
+			configuredID = cfg.AppKey
+		}
+		clientID := firstNonempty(configuredID, os.Getenv(spec.clientIDEnv))
+		session, err = startLoopbackOAuthSession(ctx, provider, spec, clientID, oauthSecretFromEnv(spec.clientSecret), s.client)
 	case model.RemoteProviderWebDAV:
 		probe, err := NewWebDAVProvider(cfg.ServerURL, cfg.CredentialKey, cfg.WebDAVPassword, s.client)
 		if err != nil {
@@ -34,7 +36,7 @@ func (s *Service) BeginAuth(ctx context.Context, provider model.RemoteProvider, 
 			return model.RemoteAuthStart{}, err
 		}
 		id, _ := randomToken(8)
-		session = &authSession{sessionID: "webdav-" + id, provider: provider, state: model.RemoteAuthReady, expiresAtMS: time.Now().Add(15 * time.Minute).UnixMilli(), accountID: cfg.CredentialKey, config: cfg}
+		session = &authSession{sessionID: "webdav-" + id, provider: provider, state: model.RemoteAuthReady, expiresAtMS: time.Now().Add(15 * time.Minute).UnixMilli(), accountID: cfg.CredentialKey}
 	default:
 		return model.RemoteAuthStart{}, fmt.Errorf("unsupported provider %q", provider)
 	}
