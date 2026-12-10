@@ -358,6 +358,38 @@ func TestPlaybackBarLayoutDoesNotOverlapAtCompactWidths(t *testing.T) {
 	}
 }
 
+func TestPlaybackBarUsesTwoRowsAtNarrowWidths(t *testing.T) {
+	store, _, _ := newAudioStore(t)
+	setPlaying(store, "song-narrow", 0, 46000)
+	tt := ui.NewTester(func() { PlaybackBar(store) }, 500, 150)
+	tt.Frame()
+	tt.Frame()
+	now, ok := tt.Find("Now playing")
+	if !ok {
+		t.Fatal("now playing missing")
+	}
+	queue, ok := tt.Find("Queue")
+	if !ok {
+		t.Fatal("queue control missing")
+	}
+	seek, ok := tt.Find("Seek waveform")
+	if !ok {
+		t.Fatal("seek waveform missing")
+	}
+	if _, found := tt.Find("Volume"); found {
+		t.Fatal("narrow playback bar should collapse the volume slider")
+	}
+	if now.X+now.W > queue.X {
+		t.Fatalf("now playing overlaps sound controls: %+v vs %+v", now, queue)
+	}
+	if seek.Y <= now.Y+now.H-20 {
+		t.Fatalf("narrow seek row did not move below now-playing row: now=%+v seek=%+v", now, seek)
+	}
+	if seek.X+seek.W > 500-16 {
+		t.Fatalf("seek escapes narrow bar: %+v", seek)
+	}
+}
+
 func formatWidthForTest(width float32) string {
 	return strconv.Itoa(int(width))
 }

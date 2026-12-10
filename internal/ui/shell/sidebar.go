@@ -541,13 +541,16 @@ func separateAllSongs(store *appstate.Store) {
 }
 
 func songCover(store *appstate.Store, theme uikit.Theme, song model.Song) {
-	ui.Box().Style(s.Width(40), s.Height(40), s.NoShrink(true), s.Radius(6), s.BorderWidth(1), s.BorderColor(theme.Border.Alpha(0.82)),
-		s.Background(theme.SurfaceMuted), s.Align(s.Center), s.Justify(s.Center), s.Overflow(s.Clip)).Children(func() {
-		if bitmap := store.CoverBitmap(&song, model.CoverArtThumb); bitmap != nil {
-			ui.Image(bitmap).Fit(ui.Cover).Style(s.Width(40), s.Height(40))
-		} else {
-			uikit.Icon(uikit.IconMusic, 16).Style(s.TextColor(theme.TextDimmer.Alpha(0.55)))
-		}
+	ui.Dynamic(func() {
+		appstate.CoverArtVersion.Get()
+		ui.Box().Style(s.Width(40), s.Height(40), s.NoShrink(true), s.Radius(6), s.BorderWidth(1), s.BorderColor(theme.Border.Alpha(0.82)),
+			s.Background(theme.SurfaceMuted), s.Align(s.Center), s.Justify(s.Center), s.Overflow(s.Clip)).Children(func() {
+			if bitmap := store.CoverBitmap(&song, model.CoverArtThumb); bitmap != nil {
+				ui.Image(bitmap).Fit(ui.Cover).Style(s.Width(40), s.Height(40))
+			} else {
+				uikit.Icon(uikit.IconMusic, 16).Style(s.TextColor(theme.TextDimmer.Alpha(0.55)))
+			}
+		})
 	})
 }
 
