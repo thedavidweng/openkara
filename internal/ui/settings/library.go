@@ -349,14 +349,15 @@ func offlineStorageSection(store *appstate.Store, theme uikit.Theme, confirming 
 		}
 		options := []option{{"512 MB", 512 << 20}, {"1 GB", 1 << 30}, {"2 GB", 2 << 30}, {"4 GB", 4 << 30}, {"8 GB", 8 << 30}}
 		labels := make([]string, len(options))
-		selected := ui.NewSignal("2 GB")
+		initial := "2 GB"
 		configured, ok := cfgValue(store, func(c *config.AppConfig) uint64 { return c.EffectiveRemoteCacheBytesLimit() })
 		for i, opt := range options {
 			labels[i] = opt.label
 			if ok && configured == opt.bytes {
-				selected.Set(opt.label)
+				initial = opt.label
 			}
 		}
+		selected := ui.NewSignal(initial)
 		section(store, "settings.remoteCache.label", func() {
 			ui.Text(trd(store, "settings.remoteCache.description")).Style(style.FontSize(theme.Type.Caption+1), style.TextColor(theme.TextDim), style.LineHeight(1.3), style.Padding(0, 0, 4, 0))
 			ui.Text(func() string {

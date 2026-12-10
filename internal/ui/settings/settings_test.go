@@ -70,6 +70,12 @@ func TestSettingsViewSwitchesAllPages(t *testing.T) {
 			t.Fatalf("page %q content %q missing; texts: %v", tc.nav, tc.content, tester.Texts())
 		}
 	}
+	if got := tester.OwnedWrites(); len(got) != 0 {
+		t.Fatalf("owned signal writes in settings: %v", got)
+	}
+	if got := tester.Untracked(); len(got) != 0 {
+		t.Fatalf("untracked signal reads in settings: %v", got)
+	}
 }
 
 func libraryFixture(store *appstate.Store) {

@@ -16,7 +16,7 @@ import (
 	"github.com/thedavidweng/openkara/internal/ui/uikit"
 )
 
-var youtubeWebViews = ui.NewSignal[ui.NativeWebView](nil)
+var youtubeWebViews = ui.NewSignal[ui.NativeWebView](nil).OwnedWrite()
 
 var youtubeRuntime struct {
 	mu        sync.Mutex

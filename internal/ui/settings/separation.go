@@ -268,7 +268,7 @@ func runtimeAdvanced(store *appstate.Store) {
 func accelerationRow(store *appstate.Store, theme uikit.Theme) {
 	providers := config.AvailableExecutionProviders()
 	labels := make([]string, len(providers))
-	selected := ui.NewSignal(0)
+	initial := 0
 	configured := cfgSig(store, string(config.DefaultExecutionProvider()), func(c *config.AppConfig) string { return string(c.EffectiveExecutionProvider()) })
 	for i, provider := range providers {
 		labels[i] = tr(store, "settings.executionProvider.cpu")
@@ -278,9 +278,10 @@ func accelerationRow(store *appstate.Store, theme uikit.Theme) {
 			labels[i] = tr(store, "settings.executionProvider.xnnpackPlain")
 		}
 		if string(provider) == configured.Peek() {
-			selected.Set(i)
+			initial = i
 		}
 	}
+	selected := ui.NewSignal(initial)
 	settingRow(store, "settings.executionProvider.acceleration", "settings.executionProvider.description", func() {
 		ui.Segmented(selected, labels...).Label(tr(store, "settings.executionProvider.acceleration"))
 	})

@@ -61,12 +61,13 @@ func languageRow(store *appstate.Store) {
 func appearanceRow(store *appstate.Store) {
 	preferences := []config.ThemePreference{config.ThemeSystem, config.ThemeLight, config.ThemeDark}
 	labels := []string{tr(store, "settings.appearance.system"), tr(store, "settings.appearance.light"), tr(store, "settings.appearance.dark")}
-	index := ui.NewSignal(0)
+	initial := 0
 	for i, preference := range preferences {
 		if store.ThemePreference.Peek() == preference {
-			index.Set(i)
+			initial = i
 		}
 	}
+	index := ui.NewSignal(initial)
 	settingRow(store, "settings.appearance.label", "settings.appearance.description", func() {
 		ui.Segmented(index, labels...).Label(tr(store, "settings.appearance.label"))
 	})
