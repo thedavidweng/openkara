@@ -89,11 +89,8 @@ func normalizeRanges(input [][2]uint64) [][2]uint64 {
 	return out
 }
 func rangeCovered(ranges [][2]uint64, offset, length uint64) bool {
-	if length == 0 {
-		return true
-	}
 	end := offset + length
-	for _, r := range normalizeRanges(ranges) {
+	for _, r := range ranges {
 		if r[0] > offset {
 			return false
 		}
@@ -104,7 +101,7 @@ func rangeCovered(ranges [][2]uint64, offset, length uint64) bool {
 			offset = r[1]
 		}
 	}
-	return false
+	return length == 0
 }
 func (c *MediaCache) pinnedLocked(entry *cacheEntry) bool {
 	return entry != nil && c.index.Pins[pinKey(entry.LibraryID, entry.RelativePath)]
@@ -117,18 +114,16 @@ func (c *MediaCache) ensureFile(entry *cacheEntry) (*os.File, error) {
 	if err != nil {
 		return nil, err
 	}
-	if info, statErr := file.Stat(); statErr != nil || uint64(info.Size()) != entry.Size {
-		if statErr == nil {
-			statErr = file.Truncate(int64(entry.Size))
-		}
-		if statErr != nil {
-			_ = file.Close()
-			return nil, statErr
-		}
+	info, statErr := file.Stat()
+	if statErr == nil && uint64(info.Size()) != entry.Size {
+		statErr = file.Truncate(int64(entry.Size))
+	}
+	if statErr != nil {
+		_ = file.Close()
+		return nil, statErr
 	}
 	return file, nil
 }
-
 func readStoreRange(ctx context.Context, store Store, path string, off, n int64) ([]byte, error) {
 	r, err := store.ReadRange(ctx, path, off, n)
 	if err != nil {
@@ -144,15 +139,16 @@ func (c *MediaCache) Read(ctx context.Context, provider Store, libraryID, relati
 	if length == 0 {
 		return []byte{}, nil
 	}
-	if expectedSize != 0 && offset >= expectedSize {
-		return []byte{}, io.EOF
-	}
-	if expectedSize != 0 && offset+length > expectedSize {
-		length = expectedSize - offset
+	if expectedSize != 0 {
+		if offset >= expectedSize {
+			return []byte{}, io.EOF
+		}
+		length = min(length, expectedSize-offset)
 	}
 	key := cacheKey(libraryID, relativePath, revision, expectedSize)
 	c.mu.Lock()
-	if entry := c.index.Entries[key]; entry != nil && rangeCovered(entry.Ranges, offset, length) {
+	entry := c.index.Entries[key]
+	if entry != nil && rangeCovered(entry.Ranges, offset, length) {
 		file, err := c.ensureFile(entry)
 		if err == nil {
 			data := make([]byte, length)
@@ -170,6 +166,7 @@ func (c *MediaCache) Read(ctx context.Context, provider Store, libraryID, relati
 		return nil, err
 	}
 	c.mu.Unlock()
+
 	chunk, err := readStoreRange(ctx, provider, relativePath, int64(offset), int64(length))
 	if err != nil {
 		return nil, err
@@ -183,7 +180,7 @@ func (c *MediaCache) Read(ctx context.Context, provider Store, libraryID, relati
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	entry := c.index.Entries[key]
+	entry = c.index.Entries[key]
 	if entry == nil {
 		entry = &cacheEntry{Key: key, LibraryID: libraryID, RelativePath: relativePath, Revision: revision, Size: expectedSize}
 		c.index.Entries[key] = entry
@@ -204,7 +201,7 @@ func (c *MediaCache) Read(ctx context.Context, provider Store, libraryID, relati
 		return nil, err
 	}
 	c.evictLocked()
-	return append([]byte(nil), chunk...), nil
+	return chunk, nil
 }
 func (c *MediaCache) setPinned(ctx context.Context, libraryID, relativePath string, pinned bool) error {
 	if err := ctx.Err(); err != nil {
@@ -243,11 +240,6 @@ func (c *MediaCache) SetLimit(bytes uint64) {
 	defer c.mu.Unlock()
 	c.limit = bytes
 	c.evictLocked()
-}
-func (c *MediaCache) Limit() uint64 {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	return c.limit
 }
 func (c *MediaCache) Stats(ctx context.Context) (model.RemoteCacheStats, error) {
 	if err := ctx.Err(); err != nil {
@@ -306,7 +298,7 @@ func (c *MediaCache) Clear(ctx context.Context) error {
 	return c.saveLocked()
 }
 
-func (c *MediaCache) OpenRangeReader(ctx context.Context, provider Store, libraryID, relPath string, expectedSize uint64) (io.ReadSeekCloser, error) {
+func (c *MediaCache) OpenRangeReader(ctx context.Context, provider Store, libraryID, relPath string, expectedSize uint64) (*RangeReader, error) {
 	rev, size, err := provider.Stat(ctx, relPath)
 	if err != nil {
 		return nil, err
@@ -314,7 +306,7 @@ func (c *MediaCache) OpenRangeReader(ctx context.Context, provider Store, librar
 	if expectedSize != 0 && uint64(size) != expectedSize {
 		return nil, fmt.Errorf("%w: remote object size changed", ErrIntegrity)
 	}
-	return NewRangeReader(ctx, c, provider, libraryID, relPath, rev, uint64(size)), nil
+	return &RangeReader{ctx: ctx, cache: c, provider: provider, libraryID: libraryID, relativePath: relPath, revision: rev, size: uint64(size)}, nil
 }
 
 // RangeReader adapts cached ranged reads to ReaderAt/ReadSeekCloser.
@@ -326,9 +318,6 @@ type RangeReader struct {
 	size, offset                      uint64
 }
 
-func NewRangeReader(ctx context.Context, cache *MediaCache, provider Store, libraryID, relativePath, revision string, size uint64) *RangeReader {
-	return &RangeReader{ctx: ctx, cache: cache, provider: provider, libraryID: libraryID, relativePath: relativePath, revision: revision, size: size}
-}
 func (r *RangeReader) Size() uint64 { return r.size }
 func (r *RangeReader) ReadAt(p []byte, offset int64) (int, error) {
 	if offset < 0 {
