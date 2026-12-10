@@ -390,6 +390,11 @@ pub fn separate_streaming(
                     return Ok(());
                 };
                 compose_wait += wait_start.elapsed();
+                // The inference thread may have finished every window
+                // already, so composition checks cancellation too.
+                if cancel.load(Ordering::Relaxed) {
+                    return Err(SeparationError::Cancelled.into());
+                }
 
                 spectral_session::compose_and_feed_chunk(
                     iface,
