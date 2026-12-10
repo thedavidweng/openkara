@@ -123,8 +123,21 @@ func currentStageKey(store *appstate.Store) stageKey {
 // PlaybackStage is the central performance surface. The YouTube slot is a
 // factory so the host element is created inside the stage when that mode is active.
 func PlaybackStage(store *appstate.Store, youtubeSlot func() ui.Element) ui.Element {
+	return playbackStage(store, youtubeSlot, false)
+}
+
+// AudiencePlaybackStage is the projection form: no cover ambience and no main-window editing controls.
+func AudiencePlaybackStage(store *appstate.Store, youtubeSlot func() ui.Element) ui.Element {
+	return playbackStage(store, youtubeSlot, true)
+}
+
+func playbackStage(store *appstate.Store, youtubeSlot func() ui.Element, audience bool) ui.Element {
 	theme := themeFor(store)
-	root := ui.Box().Style(style.Width(style.Fill), style.Height(style.Fill), style.Grow(1), style.Background(theme.Surface), style.Position(style.Relative)).Label(tr(store, "a11y.playbackStage"))
+	background := theme.Surface
+	if audience {
+		background = style.Hex("#000000")
+	}
+	root := ui.Box().Style(style.Width(style.Fill), style.Height(style.Fill), style.Grow(1), style.Background(background), style.Position(style.Relative)).Label(tr(store, "a11y.playbackStage"))
 	root.Children(func() {
 		LyricsDialogHost(store)
 		ui.DynamicOn(func() stageKey { return currentStageKey(store) }, func(key stageKey) {
@@ -141,7 +154,7 @@ func PlaybackStage(store *appstate.Store, youtubeSlot func() ui.Element) ui.Elem
 			case stageCDG:
 				CdgView(store)
 			default:
-				lyricsStage(store, theme)
+				lyricsStage(store, theme, audience)
 			}
 		})
 	})
@@ -159,31 +172,37 @@ func fillViewport(el ui.Element) ui.Element {
 	return el.Style(style.Position(style.Absolute), style.Left(0), style.Top(0), style.Right(0), style.Bottom(0), style.Width(style.Fill), style.Height(style.Fill))
 }
 
-func lyricsStage(store *appstate.Store, theme uikit.Theme) {
-	root := ui.Box().Style(style.Width(style.Fill), style.Height(style.Fill), style.Position(style.Relative), style.Background(theme.Surface), style.Overflow(style.Clip))
+func lyricsStage(store *appstate.Store, theme uikit.Theme, audience bool) {
+	background := theme.Surface
+	if audience {
+		background = style.Hex("#000000")
+	}
+	root := ui.Box().Style(style.Width(style.Fill), style.Height(style.Fill), style.Position(style.Relative), style.Background(background), style.Overflow(style.Clip))
 	root.Children(func() {
-		ui.DynamicOn(func() stageAmbienceKey {
-			song := store.CurrentSong.Get()
-			key := stageAmbienceKey{enabled: store.CoverArtBackdrop.Get(), playing: store.Playback.Get().SongID != nil}
-			_ = appstate.CoverArtVersion.Get()
-			if song != nil {
-				key.songID, key.cdg = song.Hash, song.IsMediaG()
-			}
-			key.cdg = key.cdg || validCdgFrame(store.CdgFrame.Get())
-			return key
-		}, func(key stageAmbienceKey) {
-			bitmap := ambientCoverBitmap(store, store.CurrentSong.Peek())
-			if !key.enabled || !key.playing || key.cdg || bitmap == nil {
-				return
-			}
-			fillViewport(ui.Image(bitmap).Fit(ui.Cover).Element).Style(style.Scale(1.25), style.Origin(0.5, 0.5))
-			scrim := style.RGBA(248, 248, 250, 0.82)
-			if theme.Name == "openkara-dark" {
-				scrim = style.RGBA(12, 12, 14, 0.78)
-			}
-			fillViewport(ui.Box()).Style(style.Background(scrim))
+		ui.Show(!audience, func() {
+			ui.DynamicOn(func() stageAmbienceKey {
+				song := store.CurrentSong.Get()
+				key := stageAmbienceKey{enabled: store.CoverArtBackdrop.Get(), playing: store.Playback.Get().SongID != nil}
+				_ = appstate.CoverArtVersion.Get()
+				if song != nil {
+					key.songID, key.cdg = song.Hash, song.IsMediaG()
+				}
+				key.cdg = key.cdg || validCdgFrame(store.CdgFrame.Get())
+				return key
+			}, func(key stageAmbienceKey) {
+				bitmap := ambientCoverBitmap(store, store.CurrentSong.Peek())
+				if !key.enabled || !key.playing || key.cdg || bitmap == nil {
+					return
+				}
+				fillViewport(ui.Image(bitmap).Fit(ui.Cover).Element).Style(style.Scale(1.25), style.Origin(0.5, 0.5))
+				scrim := style.RGBA(248, 248, 250, 0.82)
+				if theme.Name == "openkara-dark" {
+					scrim = style.RGBA(12, 12, 14, 0.78)
+				}
+				fillViewport(ui.Box()).Style(style.Background(scrim))
+			})
 		})
-		LyricsPanel(store).Style(style.Position(style.Relative), style.Width(style.Fill), style.Height(style.Fill), style.ZIndex(10))
+		lyricsPanel(store, audience).Style(style.Position(style.Relative), style.Width(style.Fill), style.Height(style.Fill), style.ZIndex(10))
 	})
 }
 
