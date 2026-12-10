@@ -79,10 +79,10 @@
     "modelDownloadHint": "O modelo e seu runtime são baixados automaticamente na primeira vez que você separa uma música."
   },
   "sidebar": {
-    "library": "BIBLIOTECA",
+    "library": "Library",
     "allTracks": "Todas as faixas",
     "separated": "Separadas",
-    "localMusic": "MÚSICA LOCAL",
+    "localMusic": "Songs",
     "resize": "Redimensionar barra lateral",
     "widthValue": "{{width}} px",
     "sortMode": {
@@ -109,8 +109,23 @@
       "message": "Isso vai separar novamente todas as músicas usando o modo de 4 faixas. O uso de espaço em disco para as faixas vai aproximadamente dobrar.",
       "confirm": "Atualizar tudo"
     },
-    "onlineSources": "FONTES ONLINE",
-    "youtubeLink": "Link do YouTube"
+    "onlineSources": "Online sources",
+    "youtubeLink": "Link do YouTube",
+    "separateAllMenu": "Separate all…",
+    "confirmSeparateAll": {
+      "title": "Separate all songs",
+      "message": "This will separate every separable song using {{mode}} mode.",
+      "confirm": "Separate all"
+    },
+    "sync": {
+      "upToDate": "Up to date",
+      "publishing": "Publishing",
+      "offline": "Offline",
+      "choiceNeeded": "Choice needed",
+      "keepThisMac": "Keep this Mac’s changes",
+      "keepThisComputer": "Keep this computer’s changes",
+      "useOtherDevice": "Use the other device’s library"
+    }
   },
   "toolbar": {
     "import": "Importar",
@@ -872,7 +887,7 @@
     "retryDownload": "Tentar novamente"
   },
   "playlist": {
-    "create": "Nova playlist",
+    "create": "New Playlist…",
     "name": "Nome da playlist",
     "rename": "Renomear",
     "delete": "Excluir playlist",
@@ -881,7 +896,7 @@
     "addedToast": "{{count}} música(s) adicionada(s) à playlist.",
     "createdAndAddedToast": "Playlist criada e {{count}} música(s) adicionada(s).",
     "removedFromPlaylistToast": "{{count}} música(s) removida(s) da playlist.",
-    "section": "PLAYLISTS",
+    "section": "Playlists",
     "newPlaylist": "[+] Nova playlist…",
     "removeFromPlaylist": "Remover da playlist"
   },
@@ -893,7 +908,9 @@
     "removeSinger": "Remover cantor",
     "removeSingerAriaLabel": "Remover {{name}}",
     "confirmRemoveSinger": "Remover cantor",
-    "confirmRemoveSingerMessage": "Este cantor está atribuído a músicas na fila. Removê-lo também removerá essas músicas da fila."
+    "confirmRemoveSingerMessage": "Este cantor está atribuído a músicas na fila. Removê-lo também removerá essas músicas da fila.",
+    "nextSinger": "Next singer",
+    "addSinger": "Add singer"
   },
   "libraryRecovery": {
     "title": "Não encontramos sua biblioteca",
@@ -1089,5 +1106,9 @@
     "unlisted": "Este vídeo não está listado.",
     "popoverTitle": "Adicionar um link do YouTube",
     "popoverHint": "Vídeo ou playlist público. Toca pelo YouTube — o OpenKara não baixa o áudio."
+  },
+  "a11y": {
+    "libraryActions": "Library actions",
+    "separateAll": "Separate all songs"
   }
 }

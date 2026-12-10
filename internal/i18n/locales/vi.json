@@ -79,10 +79,10 @@
     "modelDownloadHint": "Mô hình và runtime của nó sẽ tự động tải xuống trong lần đầu bạn tách một bài hát."
   },
   "sidebar": {
-    "library": "THƯ VIỆN",
+    "library": "Library",
     "allTracks": "Tất cả bài hát",
     "separated": "Đã tách",
-    "localMusic": "NHẠC CỤC BỘ",
+    "localMusic": "Songs",
     "resize": "Đổi kích thước thanh bên",
     "widthValue": "{{width}} px",
     "sortMode": {
@@ -109,8 +109,23 @@
       "message": "Thao tác này sẽ tách lại toàn bộ bài hát bằng chế độ 4 bè. Dung lượng đĩa dùng cho các bè sẽ tăng khoảng gấp đôi.",
       "confirm": "Nâng tất cả"
     },
-    "onlineSources": "NGUỒN TRỰC TUYẾN",
-    "youtubeLink": "Liên kết YouTube"
+    "onlineSources": "Online sources",
+    "youtubeLink": "Liên kết YouTube",
+    "separateAllMenu": "Separate all…",
+    "confirmSeparateAll": {
+      "title": "Separate all songs",
+      "message": "This will separate every separable song using {{mode}} mode.",
+      "confirm": "Separate all"
+    },
+    "sync": {
+      "upToDate": "Up to date",
+      "publishing": "Publishing",
+      "offline": "Offline",
+      "choiceNeeded": "Choice needed",
+      "keepThisMac": "Keep this Mac’s changes",
+      "keepThisComputer": "Keep this computer’s changes",
+      "useOtherDevice": "Use the other device’s library"
+    }
   },
   "toolbar": {
     "import": "Nhập",
@@ -871,7 +886,7 @@
     "retryDownload": "Thử lại"
   },
   "playlist": {
-    "create": "Danh sách phát mới",
+    "create": "New Playlist…",
     "name": "Tên danh sách phát",
     "rename": "Đổi tên",
     "delete": "Xóa danh sách phát",
@@ -880,7 +895,7 @@
     "addedToast": "Đã thêm {{count}} bài hát vào danh sách phát.",
     "createdAndAddedToast": "Đã tạo danh sách phát và thêm {{count}} bài hát.",
     "removedFromPlaylistToast": "Đã xóa {{count}} bài hát khỏi danh sách phát.",
-    "section": "DANH SÁCH PHÁT",
+    "section": "Playlists",
     "newPlaylist": "[+] Danh sách phát mới…",
     "removeFromPlaylist": "Xóa khỏi danh sách phát"
   },
@@ -892,7 +907,9 @@
     "removeSinger": "Xóa ca sĩ",
     "removeSingerAriaLabel": "Xóa {{name}}",
     "confirmRemoveSinger": "Xóa ca sĩ",
-    "confirmRemoveSingerMessage": "Ca sĩ này đang được gán cho các bài hát trong hàng chờ. Xóa họ cũng sẽ xóa những bài hát đó khỏi hàng chờ."
+    "confirmRemoveSingerMessage": "Ca sĩ này đang được gán cho các bài hát trong hàng chờ. Xóa họ cũng sẽ xóa những bài hát đó khỏi hàng chờ.",
+    "nextSinger": "Next singer",
+    "addSinger": "Add singer"
   },
   "libraryRecovery": {
     "title": "Không tìm thấy thư viện của bạn",
@@ -1087,5 +1104,9 @@
     "unlisted": "Video này không được liệt kê.",
     "popoverTitle": "Thêm liên kết YouTube",
     "popoverHint": "Video hoặc danh sách phát công khai. Phát từ YouTube — OpenKara không tải xuống âm thanh."
+  },
+  "a11y": {
+    "libraryActions": "Library actions",
+    "separateAll": "Separate all songs"
   }
 }

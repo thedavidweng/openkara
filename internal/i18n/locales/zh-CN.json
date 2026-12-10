@@ -42,7 +42,9 @@
     "stereoMeter": "立体声电平表",
     "streamingBrowser": "流媒体浏览器",
     "windowChrome": "窗口工具栏",
-    "youtubeStage": "YouTube 舞台"
+    "youtubeStage": "YouTube 舞台",
+    "libraryActions": "曲库操作",
+    "separateAll": "分离全部歌曲"
   },
   "app": {
     "name": "OpenKara"
@@ -124,10 +126,10 @@
     "modelDownloadHint": "首次分离歌曲时会自动下载模型及其运行时。"
   },
   "sidebar": {
-    "library": "曲库",
+    "library": "Library",
     "allTracks": "全部曲目",
     "separated": "已分离",
-    "localMusic": "本地音乐",
+    "localMusic": "Songs",
     "resize": "调整侧栏宽度",
     "widthValue": "{{width}} px",
     "sortMode": {
@@ -154,8 +156,23 @@
       "message": "这将使用4轨模式重新分离所有歌曲。音轨的磁盘占用将大约翻倍。",
       "confirm": "全部升级"
     },
-    "onlineSources": "在线音源",
-    "youtubeLink": "YouTube 链接"
+    "onlineSources": "Online sources",
+    "youtubeLink": "YouTube 链接",
+    "separateAllMenu": "全部分离…",
+    "confirmSeparateAll": {
+      "title": "分离全部歌曲",
+      "message": "这将使用{{mode}}模式分离每首可分离的歌曲。",
+      "confirm": "全部分离"
+    },
+    "sync": {
+      "upToDate": "已同步",
+      "publishing": "正在发布",
+      "offline": "离线",
+      "choiceNeeded": "需要选择",
+      "keepThisMac": "保留这台 Mac 的更改",
+      "keepThisComputer": "保留这台电脑的更改",
+      "useOtherDevice": "使用另一台设备的曲库"
+    }
   },
   "toolbar": {
     "import": "导入",
@@ -439,7 +456,7 @@
       "uninstall": "卸载",
       "confirmUninstall": "卸载源",
       "confirmDisable": "停用源",
-      "libraryRetained": "已导入的歌曲和播放列表会保留在你的资料库中。",
+      "libraryRetained": "已导入的歌曲和歌单会保留在你的资料库中。",
       "stopWorkBody": "此操作必须停止以下任务",
       "stopWork": "停止源的进行中任务",
       "credentialsChoice": "选择如何处理已保存的流媒体凭据",
@@ -680,7 +697,7 @@
       "label": "在线来源",
       "description": "打开音乐或视频来源。未选择前两者都保持关闭。",
       "youtube": "YouTube",
-      "youtubeDescription": "把公开视频或播放列表链接加入队列。OpenKara 不会下载 YouTube 音频。"
+      "youtubeDescription": "把公开视频或歌单链接加入队列。OpenKara 不会下载 YouTube 音频。"
     },
     "hideBatchSeparate": {
       "hide": "隐藏“全部分离”按钮",
@@ -923,18 +940,18 @@
     "retryDownload": "重试"
   },
   "playlist": {
-    "create": "新建播放列表",
-    "name": "播放列表名称",
+    "create": "新建歌单…",
+    "name": "歌单名称",
     "rename": "重命名",
-    "delete": "删除播放列表",
-    "empty": "这个播放列表是空的。请从曲库中添加歌曲。",
-    "addTo": "添加到播放列表…",
-    "addedToast": "已添加 {{count}} 首歌曲到播放列表。",
-    "createdAndAddedToast": "已创建播放列表并添加 {{count}} 首歌曲。",
-    "removedFromPlaylistToast": "已从播放列表移除 {{count}} 首歌曲。",
-    "section": "播放列表",
-    "newPlaylist": "[+] 新建播放列表…",
-    "removeFromPlaylist": "从播放列表中移除"
+    "delete": "删除歌单",
+    "empty": "这个歌单是空的。请从曲库中添加歌曲。",
+    "addTo": "添加到歌单…",
+    "addedToast": "已添加 {{count}} 首歌曲到歌单。",
+    "createdAndAddedToast": "已创建歌单并添加 {{count}} 首歌曲。",
+    "removedFromPlaylistToast": "已从歌单移除 {{count}} 首歌曲。",
+    "section": "歌单",
+    "newPlaylist": "[+] 新建歌单…",
+    "removeFromPlaylist": "从歌单中移除"
   },
   "rotation": {
     "assignSinger": "指定歌手",
@@ -944,7 +961,9 @@
     "removeSinger": "移除歌手",
     "removeSingerAriaLabel": "移除 {{name}}",
     "confirmRemoveSinger": "移除歌手",
-    "confirmRemoveSingerMessage": "该歌手已被分配到队列中的歌曲。移除歌手将同时从队列中删除这些歌曲。"
+    "confirmRemoveSingerMessage": "该歌手已被分配到队列中的歌曲。移除歌手将同时从队列中删除这些歌曲。",
+    "nextSinger": "下一位歌手",
+    "addSinger": "添加歌手"
   },
   "libraryRecovery": {
     "title": "找不到你的曲库",
@@ -1132,11 +1151,11 @@
     "pasteLink": "粘贴 YouTube 链接",
     "pastePlaceholder": "https://www.youtube.com/watch?v=…",
     "addToQueue": "加入队列",
-    "invalidUrl": "这不是可公开播放的 YouTube 视频或播放列表链接。",
+    "invalidUrl": "这不是可公开播放的 YouTube 视频或歌单链接。",
     "ageRestricted": "此视频有年龄限制。",
     "private": "此视频是私密的。",
     "unlisted": "此视频未公开列出。",
     "popoverTitle": "添加 YouTube 链接",
-    "popoverHint": "公开的视频或播放列表。内容从 YouTube 播放，OpenKara 不会下载音频。"
+    "popoverHint": "公开的视频或歌单。内容从 YouTube 播放，OpenKara 不会下载音频。"
   }
 }
