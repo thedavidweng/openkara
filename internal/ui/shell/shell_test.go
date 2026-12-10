@@ -151,6 +151,60 @@ func TestWindowChromeRendersAndToolbarActions(t *testing.T) {
 	}
 }
 
+func TestWindowChromeHidesLibraryActionsDuringOnboardingAndRecovery(t *testing.T) {
+	store := testStore()
+	tester := ui.NewTester(func() {
+		WindowChrome(store, ChromeSlots{
+			ForceCustomBar: true,
+			AirPlayButton:  func() { ui.Button("AirPlay").Label("AirPlay") },
+			MonitorButton:  func() { ui.Button("Monitors").Label("Monitors") },
+		})
+	}, 900, 90)
+	defer tester.Close()
+	for _, view := range []appstate.ViewID{appstate.ViewOnboarding, appstate.ViewMissingLibrary} {
+		store.ActiveView.Set(view)
+		tester.Frame()
+		for _, label := range []string{"Toggle sidebar", "Import", "Monitors"} {
+			if _, found := tester.Find(label); found {
+				t.Fatalf("%s shows %q", view, label)
+			}
+		}
+		if runtime.GOOS == "darwin" {
+			if _, found := tester.Find("AirPlay"); found {
+				t.Fatalf("%s shows AirPlay", view)
+			}
+		}
+	}
+	store.ActiveView.Set(appstate.ViewLibrary)
+	tester.Frame()
+	for _, label := range []string{"Toggle sidebar", "Import", "Monitors"} {
+		if _, found := tester.Find(label); !found {
+			t.Fatalf("library chrome missing %q", label)
+		}
+	}
+}
+
+func TestWindowChromeImportFollowsLocale(t *testing.T) {
+	store := testStore()
+	tester := ui.NewTester(func() { WindowChrome(store, ChromeSlots{}) }, 900, 90)
+	defer tester.Close()
+	tester.Frame()
+	if !tester.HasExactText("Import") {
+		t.Fatalf("English import label missing: %v", tester.Texts())
+	}
+	if !store.Services.I18n.SetLocale("zh-CN") {
+		t.Fatal("zh-CN locale missing")
+	}
+	store.Locale.Set("zh-CN")
+	tester.Frame()
+	if !tester.HasExactText("导入") {
+		t.Fatalf("localized import label missing: %v", tester.Texts())
+	}
+	if tester.HasExactText("Import") {
+		t.Fatalf("stale English import label remains: %v", tester.Texts())
+	}
+}
+
 func TestWindowChromeMacHasEmptyCenterDragRegion(t *testing.T) {
 	if runtime.GOOS != "darwin" {
 		t.Skip("macOS chrome is only used on darwin")
