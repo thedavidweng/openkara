@@ -434,6 +434,7 @@ func newAudioStore(t *testing.T) (*appstate.Store, *queuedPoster, *audio.Engine)
 	}
 	factory, _ := audio.NewHeadlessPlayerFactory()
 	engine := audio.NewEngine(resolver, audio.WithPlayerFactory(factory))
+	t.Cleanup(engine.Close)
 	if _, err := engine.Load(context.Background(), "song-seek", 0, true); err != nil {
 		t.Fatal(err)
 	}
