@@ -14,7 +14,6 @@ import (
 	"crypto/sha512"
 	"crypto/x509"
 	"encoding/base64"
-	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
 	"encoding/pem"
@@ -58,14 +57,6 @@ func newProtocolError(code, message string) *ProtocolError {
 	return &ProtocolError{Code: code, Message: message, Retryable: code == "network" || code == "busy" || code == "source_unavailable"}
 }
 
-func protocolErrorForCode(code string) (*ProtocolError, bool) {
-	switch code {
-	case "invalid_request", "invalid_resource", "incompatible_plugin", "unsupported_operation", "authentication_required", "session_expired", "challenge_expired", "invalid_cursor", "not_found", "network", "rate_limited", "busy", "cancelled", "source_disabled", "source_unavailable", "internal":
-		return newProtocolError(code, "Source request failed ("+code+"). Retry, sign in, or update the source as appropriate."), true
-	}
-	return nil, false
-}
-
 var protocolMessages = map[string]string{
 	"internal":              "Source request failed (internal). Retry, sign in, or update the source as appropriate.",
 	"source_unavailable":    "Source stopped. Retry or update the source.",
@@ -77,16 +68,22 @@ var protocolMessages = map[string]string{
 	"source_disabled":       "Source is disabled.",
 }
 
-func protoErr(code string) *ProtocolError       { return newProtocolError(code, protocolMessages[code]) }
-func internalProtocolError() *ProtocolError     { return protoErr("internal") }
-func unsupportedOperationError() *ProtocolError { return protoErr("unsupported_operation") }
-func busyError() *ProtocolError                 { return protoErr("busy") }
-func cancelledError() *ProtocolError            { return protoErr("cancelled") }
-func invalidRequestError() *ProtocolError       { return protoErr("invalid_request") }
-func incompatiblePluginError() *ProtocolError   { return protoErr("incompatible_plugin") }
-func sourceUnavailableError() *ProtocolError {
-	return newProtocolError("source_unavailable", protocolMessages["source_unavailable"])
+func protoErr(code string) *ProtocolError {
+	message, ok := protocolMessages[code]
+	if !ok {
+		message = "Source request failed (" + code + "). Retry, sign in, or update the source as appropriate."
+	}
+	return newProtocolError(code, message)
 }
+
+func protocolErrorForCode(code string) (*ProtocolError, bool) {
+	switch code {
+	case "invalid_request", "invalid_resource", "incompatible_plugin", "unsupported_operation", "authentication_required", "session_expired", "challenge_expired", "invalid_cursor", "not_found", "network", "rate_limited", "busy", "cancelled", "source_disabled", "source_unavailable", "internal":
+		return protoErr(code), true
+	}
+	return nil, false
+}
+
 func stoppedAtLimitError() *ProtocolError {
 	return newProtocolError("source_unavailable", "Source stopped at its time or memory limit. Retry the operation.")
 }
@@ -130,8 +127,6 @@ func cancelledFetchError() *fetchError {
 type pluginRuntime struct {
 	rt       *moejs.Runtime
 	loop     *eventloop.Loop
-	mod      *moejs.Module
-	manifest model.SourceManifest
 	sourceID string
 	host     *Host
 	exports  moejs.Value
@@ -160,7 +155,6 @@ type pluginRuntime struct {
 	timerSet   moejs.Value
 	timerClear moejs.Value
 	timers     map[uint32]moejs.Value
-	nextTimer  uint32
 	timerCount atomic.Int64
 
 	idleMu    sync.Mutex
@@ -231,28 +225,35 @@ func canonicalOrigin(u *url.URL) string {
 	return strings.ToLower(u.Scheme) + "://" + host
 }
 
+var nonPublicIPv4 = []netip.Prefix{
+	netip.MustParsePrefix("0.0.0.0/8"), netip.MustParsePrefix("10.0.0.0/8"), netip.MustParsePrefix("100.64.0.0/10"),
+	netip.MustParsePrefix("127.0.0.0/8"), netip.MustParsePrefix("169.254.0.0/16"), netip.MustParsePrefix("172.16.0.0/12"),
+	netip.MustParsePrefix("192.0.0.0/24"), netip.MustParsePrefix("192.0.2.0/24"), netip.MustParsePrefix("192.168.0.0/16"),
+	netip.MustParsePrefix("198.18.0.0/15"), netip.MustParsePrefix("198.51.100.0/24"), netip.MustParsePrefix("203.0.113.0/24"),
+	netip.MustParsePrefix("224.0.0.0/4"), netip.MustParsePrefix("240.0.0.0/4"),
+}
+
+var (
+	globalIPv6      = netip.MustParsePrefix("2000::/3")
+	reservedIPv6    = netip.MustParsePrefix("2001::/23")
+	documentationv6 = netip.MustParsePrefix("2001:db8::/32")
+)
+
 func publicIP(ip net.IP) bool {
-	if ip == nil {
+	addr, ok := netip.AddrFromSlice(ip)
+	if !ok {
 		return false
 	}
-	if v4 := ip.To4(); v4 != nil {
-		a, b, c := v4[0], v4[1], v4[2]
-		return !(ip.IsPrivate() || ip.IsLoopback() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip.IsUnspecified() || ip.IsMulticast() || a == 0 || a >= 240 || (a == 100 && b >= 64 && b <= 127) || (a == 192 && b == 0 && (c == 0 || c == 2)) || (a == 198 && (b == 18 || b == 19 || b == 51)) || (a == 203 && b == 0 && c == 113))
+	addr = addr.Unmap()
+	if addr.Is4() {
+		for _, prefix := range nonPublicIPv4 {
+			if prefix.Contains(addr) {
+				return false
+			}
+		}
+		return true
 	}
-	addr, err := netip.ParseAddr(ip.String())
-	if err != nil {
-		return false
-	}
-	if addr.Is4In6() {
-		return publicIP(net.IP(addr.Unmap().AsSlice()))
-	}
-	if !addr.Is6() {
-		return false
-	}
-	b := addr.As16()
-	seg0 := binary.BigEndian.Uint16(b[0:2])
-	seg1 := binary.BigEndian.Uint16(b[2:4])
-	return (seg0&0xe000) == 0x2000 && !(seg0 == 0x2001 && (seg1 == 0xdb8 || seg1 < 0x0200))
+	return globalIPv6.Contains(addr) && !reservedIPv6.Contains(addr) && !documentationv6.Contains(addr)
 }
 
 func privateIP(ip net.IP) bool { return !publicIP(ip) }
@@ -1193,12 +1194,6 @@ func digestArgs(r *moejs.Realm, args []moejs.Value, hmacInput bool) (func() hash
 	return factory, data, nil
 }
 
-func bytesResult(fn func([]byte) ([]byte, error)) moejs.NativeFunc {
-	return native(func(r *moejs.Realm, args []moejs.Value) (moejs.Value, error) {
-		return byteArrayValue(r, must(fn(must(bytesArg(r, args, 0)))))
-	})
-}
-
 func textResult(fn func([]byte) string) moejs.NativeFunc {
 	return native(func(r *moejs.Realm, args []moejs.Value) (moejs.Value, error) {
 		return moejs.String(fn(must(bytesArg(r, args, 0)))), nil
@@ -1510,8 +1505,6 @@ func newPluginRuntime(ctx context.Context, h *Host, sourceID, packageDir string,
 	jar, _ := cookiejar.New(nil)
 	instanceCtx, cancelInst := context.WithCancel(context.Background())
 	p := &pluginRuntime{
-		mod:          mod,
-		manifest:     manifest,
 		sourceID:     sourceID,
 		host:         h,
 		instanceCtx:  instanceCtx,
@@ -1584,11 +1577,11 @@ func newPluginRuntime(ctx context.Context, h *Host, sourceID, packageDir string,
 	}
 	if err := json.Unmarshal(raw, &description); err != nil {
 		p.closeAndWait()
-		return nil, incompatiblePluginError()
+		return nil, protoErr("incompatible_plugin")
 	}
 	if description.Protocol.Major != protocolMajor || description.SourceID != manifest.SourceID || description.PackageID != manifest.PackageID || description.PackageVersion != manifest.Version {
 		p.closeAndWait()
-		return nil, incompatiblePluginError()
+		return nil, protoErr("incompatible_plugin")
 	}
 	p.touch()
 	return p, nil
@@ -1634,7 +1627,7 @@ func (p *pluginRuntime) failAllPending(err error) {
 	for _, call := range pending {
 		callErr := err
 		if call.ctx != nil && call.ctx.Err() != nil {
-			callErr = cancelledError()
+			callErr = protoErr("cancelled")
 		}
 		call.finish(nil, callErr)
 	}
@@ -1665,17 +1658,17 @@ func (p *pluginRuntime) idleExpired() {
 
 func (p *pluginRuntime) registerCall(ctx context.Context, control bool, method string) (*pendingCall, error) {
 	if method == "handshake" || method == "request.cancel" {
-		return nil, invalidRequestError()
+		return nil, protoErr("invalid_request")
 	}
 	exempt := control || method == "auth.cancel" || method == "auth.sign_out"
 	if !exempt && p.pendingCount.Load() >= maxConcurrentCalls {
-		return nil, busyError()
+		return nil, protoErr("busy")
 	}
 	call := &pendingCall{done: make(chan struct{}), ctx: ctx}
 	p.pendingMu.Lock()
 	if p.stopped.Load() {
 		p.pendingMu.Unlock()
-		return nil, sourceUnavailableError()
+		return nil, protoErr("source_unavailable")
 	}
 	p.nextCallID++
 	p.pending[p.nextCallID] = call
@@ -1709,7 +1702,7 @@ func (p *pluginRuntime) call(ctx context.Context, method string, params any, con
 	defer p.unregisterCall(call)
 	paramsRaw, err := json.Marshal(params)
 	if err != nil {
-		call.finish(nil, invalidRequestError())
+		call.finish(nil, protoErr("invalid_request"))
 	} else {
 		p.redactor.rememberCredentials(params)
 		if method == "auth.sign_out" {
@@ -1725,7 +1718,7 @@ func (p *pluginRuntime) call(ctx context.Context, method string, params any, con
 			select {
 			case <-call.done:
 			case <-ctx.Done():
-				if call.finish(nil, cancelledError()) {
+				if call.finish(nil, protoErr("cancelled")) {
 					p.abort()
 				}
 			case <-timer.C:
@@ -1737,7 +1730,7 @@ func (p *pluginRuntime) call(ctx context.Context, method string, params any, con
 		if !p.loop.RunOnLoop(func(rt *moejs.Runtime) {
 			p.invoke(rt, call, method, paramsRaw)
 		}) {
-			call.finish(nil, sourceUnavailableError())
+			call.finish(nil, protoErr("source_unavailable"))
 			p.abort()
 		}
 	}
@@ -1763,7 +1756,7 @@ func (p *pluginRuntime) finishCallError(rt *moejs.Runtime, call *pendingCall, er
 		call.finish(nil, p.errorFromThrown(rt, exception.Value))
 		return
 	}
-	call.finish(nil, internalProtocolError())
+	call.finish(nil, protoErr("internal"))
 }
 
 func (p *pluginRuntime) errorFromThrown(rt *moejs.Runtime, thrown moejs.Value) error {
@@ -1775,7 +1768,7 @@ func (p *pluginRuntime) errorFromThrown(rt *moejs.Runtime, thrown moejs.Value) e
 			}
 		}
 	}
-	return internalProtocolError()
+	return protoErr("internal")
 }
 
 func (p *pluginRuntime) finishValue(rt *moejs.Runtime, call *pendingCall, value moejs.Value) {
@@ -1834,12 +1827,12 @@ func (p *pluginRuntime) invoke(rt *moejs.Runtime, call *pendingCall, method stri
 		return
 	}
 	if !callableValue(fn) {
-		call.finish(nil, unsupportedOperationError())
+		call.finish(nil, protoErr("unsupported_operation"))
 		return
 	}
 	arg, err := rt.ParseJSON(paramsRaw)
 	if err != nil {
-		call.finish(nil, invalidRequestError())
+		call.finish(nil, protoErr("invalid_request"))
 		return
 	}
 	result, err := rt.CallFunction(fn, p.exports, arg)
