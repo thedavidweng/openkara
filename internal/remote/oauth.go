@@ -8,8 +8,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/thedavidweng/openkara/internal/credentials"
-	"github.com/thedavidweng/openkara/internal/model"
 	"io"
 	"net"
 	"net/http"
@@ -18,23 +16,53 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/thedavidweng/openkara/internal/credentials"
+	"github.com/thedavidweng/openkara/internal/model"
 )
 
 const (
-	googleDriveScope          = "openid email https://www.googleapis.com/auth/drive.file"
-	googleDriveAuthURL        = "https://accounts.google.com/o/oauth2/v2/auth"
-	googleDriveTokenURL       = "https://oauth2.googleapis.com/token"
-	googleDriveUserinfoURL    = "https://openidconnect.googleapis.com/v1/userinfo"
-	googleDriveAPIBase        = "https://www.googleapis.com"
-	dropboxAuthURL            = "https://www.dropbox.com/oauth2/authorize"
-	dropboxTokenURL           = "https://api.dropboxapi.com/oauth2/token"
-	dropboxAPIBase            = "https://api.dropboxapi.com"
-	dropboxContentBase        = "https://content.dropboxapi.com"
-	dropboxFixedRedirectURI   = "http://localhost:53682/oauth2/callback"
-	dropboxFixedPort          = 53682
-	credentialServiceName     = "openkara-remote"
-	dropboxRemoteLibraryScope = "files.metadata.read files.content.read files.content.write"
+	googleDriveScope        = "openid email https://www.googleapis.com/auth/drive.file"
+	googleDriveAuthURL      = "https://accounts.google.com/o/oauth2/v2/auth"
+	googleDriveTokenURL     = "https://oauth2.googleapis.com/token"
+	dropboxAuthURL          = "https://www.dropbox.com/oauth2/authorize"
+	dropboxTokenURL         = "https://api.dropboxapi.com/oauth2/token"
+	dropboxAPIBase          = "https://api.dropboxapi.com"
+	dropboxContentBase      = "https://content.dropboxapi.com"
+	dropboxFixedRedirectURI = "http://localhost:53682/oauth2/callback"
+	dropboxFixedPort        = 53682
+	credentialServiceName   = "openkara-remote"
+	dropboxMediaScope       = "files.metadata.read files.content.read files.content.write"
 )
+
+type oauthProviderSpec struct {
+	authURL, tokenURL         string
+	authEnv, tokenEnv         string
+	clientIDEnv, clientSecret string
+	scope                     string
+	fixedRedirect             string
+	extraAuth                 url.Values
+	accountID                 func(context.Context, *http.Client, string) (string, error)
+}
+
+var oauthProviders = map[model.RemoteProvider]oauthProviderSpec{
+	model.RemoteProviderGoogleDrive: {
+		authURL: googleDriveAuthURL, tokenURL: googleDriveTokenURL,
+		authEnv: "OPENKARA_GOOGLE_AUTH_URL", tokenEnv: "OPENKARA_GOOGLE_TOKEN_URL",
+		clientIDEnv: "OPENKARA_GOOGLE_DRIVE_CLIENT_ID", clientSecret: "OPENKARA_GOOGLE_DRIVE_CLIENT_SECRET",
+		scope:     googleDriveScope,
+		extraAuth: url.Values{"access_type": {"offline"}, "prompt": {"consent"}},
+		accountID: driveAccountID,
+	},
+	model.RemoteProviderDropbox: {
+		authURL: dropboxAuthURL, tokenURL: dropboxTokenURL,
+		authEnv: "OPENKARA_DROPBOX_AUTH_URL", tokenEnv: "OPENKARA_DROPBOX_TOKEN_URL",
+		clientIDEnv: "OPENKARA_DROPBOX_APP_KEY", clientSecret: "OPENKARA_DROPBOX_APP_SECRET",
+		scope: dropboxMediaScope, fixedRedirect: dropboxFixedRedirectURI,
+		extraAuth: url.Values{"token_access_type": {"offline"}},
+		accountID: dropboxAccountID,
+	},
+}
 
 type oauthSecret struct {
 	ClientSecret           *string `json:"client_secret,omitempty"`
@@ -76,7 +104,13 @@ type oauthTokenResponse struct {
 }
 
 func exchangeOAuthCode(ctx context.Context, client *http.Client, tokenURL string, values url.Values) (oauthTokenResponse, error) {
-	resp, err := httpClientOrDefault(client).Do(mustRequest(ctx, tokenURL, values))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, tokenURL, strings.NewReader(values.Encode()))
+	if err != nil {
+		return oauthTokenResponse{}, err
+	}
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.Header.Set("Accept", "application/json")
+	resp, err := httpClientOrDefault(client).Do(req)
 	if err != nil {
 		return oauthTokenResponse{}, err
 	}
@@ -97,15 +131,6 @@ func exchangeOAuthCode(ctx context.Context, client *http.Client, tokenURL string
 		return oauthTokenResponse{}, errors.New("OAuth token response did not include an access token")
 	}
 	return decoded, nil
-}
-func mustRequest(ctx context.Context, tokenURL string, values url.Values) *http.Request {
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, tokenURL, strings.NewReader(values.Encode()))
-	if err != nil {
-		panic(err)
-	}
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	req.Header.Set("Accept", "application/json")
-	return req
 }
 func tokenExpiryMS(expiresIn int64) *int64 {
 	if expiresIn <= 0 {
@@ -195,32 +220,25 @@ func (m *oauthTokenManager) token(ctx context.Context) (string, error) {
 }
 
 type authSession struct {
-	mu                                                                sync.Mutex
-	sessionID                                                         string
-	provider                                                          model.RemoteProvider
-	state                                                             model.RemoteAuthState
-	expiresAtMS                                                       int64
-	authorizationURL, redirectURI, stateToken, codeVerifier, clientID string
-	clientSecret                                                      *string
-	accessToken, refreshToken                                         string
-	expiresTokenMS                                                    *int64
-	accountID, remoteRootLocator, displayName                         string
-	err                                                               error
-	server                                                            *http.Server
-	listener                                                          net.Listener
-	config                                                            model.RemoteConnectionConfig
+	mu                                 sync.Mutex
+	sessionID                          string
+	provider                           model.RemoteProvider
+	state                              model.RemoteAuthState
+	expiresAtMS                        int64
+	authorizationURL, redirectURI      string
+	stateToken, codeVerifier, clientID string
+	clientSecret                       *string
+	accessToken, refreshToken          string
+	expiresTokenMS                     *int64
+	accountID                          string
+	err                                error
+	server                             *http.Server
 }
 
 func (s *authSession) snapshot() model.RemoteAuthStatus {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	status := model.RemoteAuthStatus{SessionID: s.sessionID, Provider: s.provider, State: s.state}
-	if s.remoteRootLocator != "" {
-		status.RemoteRootLocator = &s.remoteRootLocator
-	}
-	if s.displayName != "" {
-		status.DisplayName = &s.displayName
-	}
 	if s.err != nil {
 		status.Error = commandErrorFromErr(s.err)
 	}
@@ -247,8 +265,6 @@ func (s *authSession) close() {
 		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 		_ = s.server.Shutdown(ctx)
 		cancel()
-	} else if s.listener != nil {
-		_ = s.listener.Close()
 	}
 }
 func commandErrorFromErr(err error) *model.CommandError {
@@ -259,12 +275,13 @@ func commandErrorFromErr(err error) *model.CommandError {
 	switch {
 	case errors.Is(err, ErrAuthRequired), errors.Is(err, ErrNotFound), errors.Is(err, ErrConflict), errors.Is(err, ErrIntegrity):
 		code, fallback = model.ErrRemoteRepositoryUnavailable, model.FallbackRefreshLibrary
-	case errors.Is(err, ErrRemoteContention), errors.Is(err, context.DeadlineExceeded):
+	case errors.Is(err, context.DeadlineExceeded):
 		code, retryable, fallback = model.ErrRemoteContention, true, model.FallbackRetry
 	}
 	return &model.CommandError{Code: code, Message: err.Error(), Retryable: retryable, Fallback: fallback}
 }
-func startLoopbackOAuthSession(ctx context.Context, provider model.RemoteProvider, clientID string, clientSecret *string, authURL, tokenURL string, client *http.Client, extraAuth url.Values, _ bool, accountID func(context.Context, string) (string, error)) (*authSession, error) {
+
+func startLoopbackOAuthSession(ctx context.Context, provider model.RemoteProvider, spec oauthProviderSpec, clientID string, clientSecret *string, client *http.Client) (*authSession, error) {
 	if clientID == "" {
 		return nil, fmt.Errorf("%w: OAuth client id is missing", ErrAuthRequired)
 	}
@@ -281,7 +298,7 @@ func startLoopbackOAuthSession(ctx context.Context, provider model.RemoteProvide
 		return nil, err
 	}
 	address := "127.0.0.1:0"
-	if provider == model.RemoteProviderDropbox {
+	if spec.fixedRedirect != "" {
 		address = fmt.Sprintf("127.0.0.1:%d", dropboxFixedPort)
 	}
 	listener, err := net.Listen("tcp", address)
@@ -289,10 +306,11 @@ func startLoopbackOAuthSession(ctx context.Context, provider model.RemoteProvide
 		return nil, fmt.Errorf("start OAuth loopback listener: %w", err)
 	}
 	redirectURI := fmt.Sprintf("http://127.0.0.1:%d/oauth2/callback", listener.Addr().(*net.TCPAddr).Port)
-	if provider == model.RemoteProviderDropbox {
-		redirectURI = dropboxFixedRedirectURI
+	if spec.fixedRedirect != "" {
+		redirectURI = spec.fixedRedirect
 	}
-	session := &authSession{sessionID: string(provider) + "-" + sessionID, provider: provider, state: model.RemoteAuthPending, expiresAtMS: time.Now().Add(15 * time.Minute).UnixMilli(), redirectURI: redirectURI, stateToken: stateToken, codeVerifier: verifier, clientID: clientID, clientSecret: clientSecret, listener: listener}
+	session := &authSession{sessionID: string(provider) + "-" + sessionID, provider: provider, state: model.RemoteAuthPending, expiresAtMS: time.Now().Add(15 * time.Minute).UnixMilli(), redirectURI: redirectURI, stateToken: stateToken, codeVerifier: verifier, clientID: clientID, clientSecret: clientSecret}
+	tokenURL := endpointEnv(spec.tokenEnv, spec.tokenURL)
 	mux := http.NewServeMux()
 	mux.HandleFunc("/oauth2/callback", func(w http.ResponseWriter, r *http.Request) {
 		query := r.URL.Query()
@@ -323,10 +341,8 @@ func startLoopbackOAuthSession(ctx context.Context, provider model.RemoteProvide
 			return
 		}
 		account := result.AccountID
-		if accountID != nil {
-			if resolved, err := accountID(r.Context(), result.AccessToken); err == nil {
-				account = resolved
-			}
+		if resolved, err := spec.accountID(r.Context(), client, result.AccessToken); err == nil {
+			account = resolved
 		}
 		session.complete(result, account)
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
@@ -335,24 +351,19 @@ func startLoopbackOAuthSession(ctx context.Context, provider model.RemoteProvide
 	session.server = &http.Server{Handler: mux, ReadHeaderTimeout: 10 * time.Second}
 	go func() { _ = session.server.Serve(listener) }()
 	query := url.Values{"client_id": {clientID}, "redirect_uri": {redirectURI}, "response_type": {"code"}, "state": {stateToken}, "code_challenge": {pkceChallenge(verifier)}, "code_challenge_method": {"S256"}}
-	if provider == model.RemoteProviderGoogleDrive {
-		query.Set("scope", googleDriveScope)
-		query.Set("access_type", "offline")
-		query.Set("prompt", "consent")
-	} else if provider == model.RemoteProviderDropbox {
-		query.Set("token_access_type", "offline")
-		query.Set("scope", dropboxRemoteLibraryScope)
+	if spec.scope != "" {
+		query.Set("scope", spec.scope)
 	}
-	for key, values := range extraAuth {
+	for key, values := range spec.extraAuth {
 		for _, value := range values {
 			query.Set(key, value)
 		}
 	}
 	separator := "?"
-	if strings.Contains(authURL, "?") {
+	if strings.Contains(spec.authURL, "?") {
 		separator = "&"
 	}
-	session.authorizationURL = authURL + separator + query.Encode()
+	session.authorizationURL = endpointEnv(spec.authEnv, spec.authURL) + separator + query.Encode()
 	return session, nil
 }
 
