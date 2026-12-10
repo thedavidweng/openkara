@@ -14,11 +14,9 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
-	"sort"
 	"strings"
 	"sync"
 	"time"
-	"unicode"
 
 	"github.com/thedavidweng/openkara/internal/config"
 	"github.com/thedavidweng/openkara/internal/model"
@@ -32,11 +30,12 @@ type Hooks struct {
 
 func (s *Service) SetHooks(hooks Hooks) { s.hooks = hooks }
 
+type SourceLister interface {
+	ListSources(context.Context) ([]model.StreamingSource, error)
+}
+
 type SourceCaller interface {
 	CallSource(ctx context.Context, sourceID, method string, params any, out any) error
-}
-type SourceLister interface {
-	ListSources(ctx context.Context) ([]model.StreamingSource, error)
 }
 type TrackImporter interface {
 	ImportSongs(ctx context.Context, paths []string, options model.ImportSongsOptions) (model.ImportSongsResult, error)
@@ -58,16 +57,13 @@ type Service struct {
 	mu           sync.Mutex
 	libraryDBMu  sync.Mutex
 	libraryDBs   map[string]libraryDatabaseHandle
-	dataRoot     string
 	source       SourceCaller
-	host         SourceLister
 	library      TrackImporter
 	config       *config.Manager
 	hooks        Hooks
 	http         *http.Client
 	youtubeFetch func(ctx context.Context, url string) (string, error)
 	artwork      *ArtworkCache
-	matches      map[string]model.PlayableMatchTarget
 	identities   map[string]streamIdentity
 	jobs         map[string]*importJob
 }
@@ -94,10 +90,10 @@ func New(opts Options) (*Service, error) {
 		return nil, err
 	}
 	s := &Service{
-		dataRoot: opts.DataRoot, source: opts.Source, host: opts.Host, library: opts.Library,
+		source: opts.Source, library: opts.Library,
 		config: opts.Config, http: opts.HTTP, youtubeFetch: opts.YouTubeFetch,
 		libraryDBs: map[string]libraryDatabaseHandle{},
-		matches:    map[string]model.PlayableMatchTarget{}, identities: map[string]streamIdentity{}, jobs: map[string]*importJob{},
+		identities: map[string]streamIdentity{}, jobs: map[string]*importJob{},
 	}
 	s.artwork = NewArtworkCache(opts.ArtworkRoot, 20000, opts.HTTP)
 	return s, nil
@@ -308,12 +304,10 @@ func (s *Service) Lyrics(ctx context.Context, sourceID, remoteTrackID string) (s
 const ArtworkScheme = "openkara-artwork"
 
 type artworkEntry struct {
-	SourceID string
-	URL      string
-	Headers  map[string]string
-	Loaded   bool
-	MIME     string
-	Path     string
+	URL     string
+	Headers map[string]string
+	MIME    string
+	Path    string
 }
 
 type ArtworkCache struct {
@@ -349,21 +343,15 @@ func artworkKey(sourceID, rawurl string, headers map[string]string) string {
 	return hex.EncodeToString(sum[:])
 }
 
-func (c *ArtworkCache) SetAllowLoopbackForTesting(allow bool) {
-	c.mu.Lock()
-	c.allowLoopback = allow
-	c.mu.Unlock()
-}
-
 func (c *ArtworkCache) Register(sourceID, rawurl string, headers map[string]string) string {
 	k := artworkKey(sourceID, rawurl, headers)
-	copied := map[string]string{}
+	copied := make(map[string]string, len(headers))
 	for name, value := range headers {
 		copied[name] = value
 	}
 	c.mu.Lock()
 	if _, ok := c.entries[k]; !ok {
-		c.entries[k] = &artworkEntry{SourceID: sourceID, URL: rawurl, Headers: copied, Path: filepath.Join(c.dir, k+".img")}
+		c.entries[k] = &artworkEntry{URL: rawurl, Headers: copied, Path: filepath.Join(c.dir, k+".img")}
 		c.order = append(c.order, k)
 		for len(c.order) > c.capacity {
 			old := c.order[0]
@@ -396,15 +384,15 @@ func (c *ArtworkCache) validateArtworkURL(u *url.URL) error {
 		private := ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip.IsUnspecified() || ip.IsMulticast()
 		return private && !(allowLoopback && ip.IsLoopback())
 	}
+	addresses := []net.IP{}
 	if ip := net.ParseIP(host); ip != nil {
-		if blocked(ip) {
-			return errors.New("private artwork addresses are not allowed")
+		addresses = append(addresses, ip)
+	} else {
+		resolved, err := net.LookupIP(host)
+		if err != nil {
+			return err
 		}
-		return nil
-	}
-	addresses, err := net.LookupIP(host)
-	if err != nil {
-		return err
+		addresses = resolved
 	}
 	for _, ip := range addresses {
 		if blocked(ip) {
@@ -426,11 +414,10 @@ func (c *ArtworkCache) Load(ctx context.Context, artworkURL string) ([]byte, str
 		return nil, "", errors.New("artwork descriptor not found")
 	}
 	if data, err := os.ReadFile(entry.Path); err == nil {
-		mime := entry.MIME
-		if mime == "" {
-			mime = http.DetectContentType(data)
+		if entry.MIME != "" {
+			return data, entry.MIME, nil
 		}
-		return data, mime, nil
+		return data, http.DetectContentType(data), nil
 	}
 	u, err := url.Parse(entry.URL)
 	if err != nil || (u.Scheme != "https" && u.Scheme != "http") {
@@ -481,7 +468,7 @@ func (c *ArtworkCache) Load(ctx context.Context, artworkURL string) ([]byte, str
 	_ = os.WriteFile(entry.Path, data, 0o600)
 	c.mu.Lock()
 	if current := c.entries[k]; current != nil {
-		current.Loaded, current.MIME = true, mime
+		current.MIME = mime
 	}
 	c.mu.Unlock()
 	return data, mime, nil
@@ -547,53 +534,6 @@ func (s *Service) Preview(ctx context.Context, sourceID, remoteTrackID string) (
 	return preview, nil
 }
 
-func normalized(text string) string {
-	var b strings.Builder
-	for _, r := range strings.ToLower(text) {
-		if unicode.IsLetter(r) || unicode.IsDigit(r) {
-			b.WriteRune(r)
-		} else {
-			b.WriteByte(' ')
-		}
-	}
-	return strings.Join(strings.Fields(b.String()), " ")
-}
-
-func matchScore(song model.Song, track model.StreamingTrack) int {
-	score := 0
-	title, artist := "", ""
-	if song.Title != nil {
-		title = *song.Title
-	}
-	if song.Artist != nil {
-		artist = *song.Artist
-	}
-	nt, nc := normalized(title), normalized(track.Title)
-	if nt != "" && nt == nc {
-		score += 70
-	} else if nt != "" && (strings.Contains(nc, nt) || strings.Contains(nt, nc)) {
-		score += 35
-	}
-	na, ta := normalized(artist), normalized(track.Artist)
-	if na != "" && na == ta {
-		score += 30
-	} else if na != "" && ta != "" && (strings.Contains(ta, na) || strings.Contains(na, ta)) {
-		score += 15
-	}
-	if song.DurationMS > 0 && track.DurationMS != nil {
-		diff := song.DurationMS - int64(*track.DurationMS)
-		if diff < 0 {
-			diff = -diff
-		}
-		if diff <= 1500 {
-			score += 10
-		} else if diff <= 5000 {
-			score += 4
-		}
-	}
-	return score
-}
-
 func (s *Service) findSong(ctx context.Context, songID string) (model.Song, error) {
 	if s.library == nil {
 		return model.Song{}, errors.New("library service is not configured")
@@ -610,103 +550,16 @@ func (s *Service) findSong(ctx context.Context, songID string) (model.Song, erro
 	return model.Song{}, errors.New("song not found")
 }
 
-func (s *Service) ResolveMatch(ctx context.Context, songID string) (model.PlayableMatch, error) {
-	song, err := s.findSong(ctx, songID)
-	if err != nil {
-		return model.PlayableMatch{}, err
-	}
-	result := model.PlayableMatch{Candidates: []model.StreamingTrack{}}
-	if remembered, ok := s.lookupRememberedPlayableMatch(ctx, songID); ok {
-		copy := remembered
-		result.Remembered = &copy
-	}
-	if s.host == nil {
-		return result, nil
-	}
-	sources, err := s.host.ListSources(ctx)
-	if err != nil {
-		return result, err
-	}
-	query := ""
-	if song.Title != nil {
-		query = *song.Title
-	}
-	if song.Artist != nil && *song.Artist != "" {
-		query += " " + *song.Artist
-	}
-	for _, source := range sources {
-		if !source.Enabled || source.State == model.SourceDisabled {
-			continue
-		}
-		listing, err := s.Search(ctx, source.SourceID, query, nil)
-		if err != nil {
-			continue
-		}
-		for _, track := range listing.Tracks {
-			if track.Refusal == nil && matchScore(song, track) >= 70 {
-				result.Candidates = append(result.Candidates, track)
-			}
-		}
-	}
-	sort.SliceStable(result.Candidates, func(i, j int) bool {
-		return matchScore(song, result.Candidates[i]) > matchScore(song, result.Candidates[j])
-	})
-	if len(result.Candidates) > 8 {
-		result.Candidates = result.Candidates[:8]
-	}
-	return result, nil
-}
-
-func playableMatchKey(sourceID, remoteTrackID string) string {
-	if sourceID == "" || sourceID == "library" {
-		return remoteTrackID
-	}
-	return key(sourceID, remoteTrackID)
-}
-
-func matchSubjectParts(key string) (string, string) {
-	if parts := strings.SplitN(key, "\x00", 2); len(parts) == 2 {
-		return parts[0], parts[1]
-	}
-	return "library", key
-}
-
-func (s *Service) lookupRememberedPlayableMatch(ctx context.Context, subjectKey string) (model.PlayableMatchTarget, bool) {
-	sourceID, remoteID := matchSubjectParts(subjectKey)
-	if db, _, err := s.openLibraryDatabase(); err == nil {
-		if target, ok, lookupErr := lookupPlayableMatch(ctx, db, sourceID, remoteID); lookupErr == nil {
-			return target, ok
-		}
-	}
-	s.mu.Lock()
-	target, ok := s.matches[subjectKey]
-	s.mu.Unlock()
-	return target, ok
-}
-
-func (s *Service) storeRememberedPlayableMatch(ctx context.Context, subjectKey string, target model.PlayableMatchTarget) {
-	sourceID, remoteID := matchSubjectParts(subjectKey)
-	if db, _, err := s.openLibraryDatabase(); err == nil {
-		_ = storePlayableMatch(ctx, db, sourceID, remoteID, target)
-	}
-	s.mu.Lock()
-	s.matches[subjectKey] = target
-	s.mu.Unlock()
-}
-
 func (s *Service) RememberPlayableMatch(ctx context.Context, sourceID, remoteTrackID, matchSourceID, matchRemoteTrackID string) error {
-	select {
-	case <-ctx.Done():
-		return ctx.Err()
-	default:
+	if err := ctx.Err(); err != nil {
+		return err
 	}
 	if remoteTrackID == "" || matchSourceID == "" || matchRemoteTrackID == "" {
 		return errors.New("match subject and target are required")
 	}
-	s.storeRememberedPlayableMatch(ctx, playableMatchKey(sourceID, remoteTrackID), model.PlayableMatchTarget{SourceID: matchSourceID, RemoteTrackID: matchRemoteTrackID})
+	target := model.PlayableMatchTarget{SourceID: matchSourceID, RemoteTrackID: matchRemoteTrackID}
+	if db, _, err := s.openLibraryDatabase(); err == nil {
+		_ = storePlayableMatch(ctx, db, sourceID, remoteTrackID, target)
+	}
 	return nil
-}
-
-func (s *Service) RememberPlayableMatchForSong(ctx context.Context, songID, sourceID, remoteTrackID string) error {
-	return s.RememberPlayableMatch(ctx, "library", songID, sourceID, remoteTrackID)
 }
