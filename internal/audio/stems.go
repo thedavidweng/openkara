@@ -105,7 +105,6 @@ func decodeStemTracks(stems model.StemPaths) ([]StemTrack, model.StemMode, error
 const stemTimelineToleranceMS = 75
 
 func stemTrackRate(track StemTrack) int     { return track.PCM.SampleRate }
-func stemTrackChannels(track StemTrack) int { return track.PCM.Channels }
 func stemTrackFrames(track StemTrack) int64 { return int64(track.PCM.Frames()) }
 func validateOneStemTrack(track StemTrack) error {
 	if stemTrackFrames(track) < 0 {
