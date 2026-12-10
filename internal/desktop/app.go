@@ -37,6 +37,7 @@ type App struct {
 
 	unbindDrop       func()
 	stopDisplayWatch func()
+	settingsWin      *mygo.Window
 }
 
 func NewApp(runtime *app.Runtime, postMain func(func())) *App {
@@ -121,6 +122,13 @@ func (a *App) RootView() ui.Element {
 			ui.Current().SetTheme(ui.LightTheme())
 		}
 	})
+	ui.Watch(store.SettingsOpen.Get, func(open, _ bool) {
+		if open {
+			a.showSettingsWindow()
+		} else if a.settingsWin != nil && !a.settingsWin.IsDestroyed() {
+			a.settingsWin.Close()
+		}
+	})
 	uikit.ToastHost(theme)
 
 	root := ui.Box().Style(style.Width(style.Fill), style.Height(style.Fill), style.Position(style.Relative), style.Background(theme.Background))
@@ -203,6 +211,34 @@ func registryDeepLinkTarget(raw string) string {
 	return target
 }
 
+// showSettingsWindow opens or focuses the separate Settings window (⌘,).
+func (a *App) showSettingsWindow() {
+	if a.settingsWin != nil && !a.settingsWin.IsDestroyed() {
+		a.settingsWin.Show()
+		a.settingsWin.Focus()
+		return
+	}
+	title := "Settings"
+	if a.Store.Services != nil && a.Store.Services.I18n != nil {
+		title = a.Store.Services.I18n.T("settings.title")
+	}
+	win := mygo.NewWindow(mygo.WindowOptions{
+		Title:     title,
+		Width:     900,
+		Height:    660,
+		MinWidth:  620,
+		MinHeight: 480,
+		Content:   ui.View(func() { settings.View(a.Store) }),
+	})
+	a.settingsWin = win
+	win.OnClosed(func() {
+		a.settingsWin = nil
+		if a.Store.SettingsOpen.Peek() {
+			a.Store.SettingsOpen.Set(false)
+		}
+	})
+}
+
 func (a *App) workspace() ui.Element {
 	store := a.Store
 	theme := uikit.ThemeForMode(store.DarkMode.Peek())
@@ -232,9 +268,6 @@ func (a *App) workspace() ui.Element {
 					})
 				})
 				stage.QueuePanel(store)
-				settings.SettingsOverlay(store).Style(
-					style.Position(style.Absolute), style.Left(0), style.Top(0), style.Right(0), style.Bottom(0),
-				)
 			})
 			stage.PlaybackBar(store)
 		})
@@ -256,6 +289,9 @@ func (a *App) Close() error {
 		}
 		if a.Monitor != nil {
 			a.Monitor.CloseAudience()
+		}
+		if a.settingsWin != nil && !a.settingsWin.IsDestroyed() {
+			a.settingsWin.Close()
 		}
 		if a.Window != nil {
 			windows.DetachYoutubeWindow(a.Window)

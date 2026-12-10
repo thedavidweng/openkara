@@ -21,13 +21,14 @@ var settingsPages = []settingsPage{
 	{appstate.SettingsTabGeneral, "settings.pages.general"},
 }
 
-// SettingsOverlay is the preferences view: five pages with roving-tab keyboard
-// navigation and Escape to close. Below 624px the selector becomes horizontal.
-func SettingsOverlay(store *appstate.Store) ui.Element {
+// View is the preferences surface hosted in the separate Settings window:
+// five pages with roving-tab keyboard navigation. Below 624px the selector
+// becomes horizontal.
+func View(store *appstate.Store) ui.Element {
 	theme := themeOf(store)
 	root := ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill))
 	root.Children(func() {
-		ui.Show(store.SettingsOpen, func() {
+		{
 			ui.Shortcut(0, ui.KeyEscape, func() { store.SettingsOpen.Set(false) })
 			statuses, refreshStatuses := modelStatuses(store)
 			verticalNav := ui.NewSignal(true)
@@ -63,7 +64,7 @@ func SettingsOverlay(store *appstate.Store) ui.Element {
 					})
 				})
 			})
-		})
+		}
 	})
 	return root
 }
