@@ -763,6 +763,66 @@ func TestNowPlayingOffersSeparateWhenSongHasNoStems(t *testing.T) {
 	}
 }
 
+func TestCenteredLyricsActiveLineUsesOpticalCenter(t *testing.T) {
+	store, _ := newStageTestStore(nil)
+	songID := "song-optical-center"
+	setPlaying(store, songID, 0, 10000)
+	store.PlaybackPositionMS.Set(0)
+	store.LyricsAlign.Set(config.LyricsAlignmentCenter)
+	lines := make([]model.LyricLine, 0, 5)
+	for i, text := range []string{"optical line one", "optical line two", "optical line three", "optical line four", "optical line five"} {
+		lines = append(lines, model.LyricLine{TimeMS: uint64(i * 1000), Text: text})
+	}
+	store.Lyrics.Set(&model.LyricsDocument{SongID: songID, Timing: model.LyricsTimingLine, Lines: lines})
+	tt := ui.NewTester(func() { LyricsPanel(store) }, 1000, 900)
+	defer tt.Close()
+	tt.SetReduceMotion(true)
+	for range 5 {
+		tt.Frame()
+	}
+	tt.Advance(time.Second)
+	access, ok := tt.AccessNamed("optical line one")
+	if !ok {
+		t.Fatalf("first active lyric missing: %v", tt.Texts())
+	}
+	centerY := float32(access.Bounds.Y) + float32(access.Bounds.H)/2
+	if centerY < 900*0.42 || centerY > 900*0.48 {
+		t.Fatalf("first active lyric center y = %v, want optical-center band 378…432 in a 900px stage (bounds %+v)", centerY, access.Bounds)
+	}
+
+	store.PlaybackPositionMS.Set(2000)
+	tt.Frame()
+	tt.Advance(time.Second)
+	access, ok = tt.AccessNamed("optical line three")
+	if !ok {
+		t.Fatalf("active lyric missing: %v", tt.Texts())
+	}
+	centerY = float32(access.Bounds.Y) + float32(access.Bounds.H)/2
+	if centerY < 900*0.42 || centerY > 900*0.48 {
+		t.Fatalf("active lyric center y = %v, want optical-center band 378…432 in a 900px stage (bounds %+v)", centerY, access.Bounds)
+	}
+	previous, previousOK := tt.AccessNamed("optical line two")
+	next, nextOK := tt.AccessNamed("optical line four")
+	if !previousOK || !nextOK {
+		t.Fatalf("neighbor lyrics missing: previous %v next %v", previousOK, nextOK)
+	}
+	if float32(previous.Bounds.Y) >= float32(access.Bounds.Y) || float32(next.Bounds.Y) <= float32(access.Bounds.Y) {
+		t.Fatalf("lyric order around active line is wrong: previous %+v active %+v next %+v", previous.Bounds, access.Bounds, next.Bounds)
+	}
+
+	store.PlaybackPositionMS.Set(3000)
+	tt.Frame()
+	tt.Advance(time.Second)
+	access, ok = tt.AccessNamed("optical line four")
+	if !ok {
+		t.Fatalf("advanced active lyric missing: %v", tt.Texts())
+	}
+	centerY = float32(access.Bounds.Y) + float32(access.Bounds.H)/2
+	if centerY < 900*0.42 || centerY > 900*0.48 {
+		t.Fatalf("advanced active lyric center y = %v, want optical-center band 378…432 in a 900px stage (bounds %+v)", centerY, access.Bounds)
+	}
+}
+
 func TestAudienceLyricsAlwaysUseCenteredFocusStage(t *testing.T) {
 	store, _ := newStageTestStore(nil)
 	store.LyricsAlign.Set(config.LyricsAlignmentLeft)

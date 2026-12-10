@@ -181,18 +181,43 @@ func lyricsEmptyState(store *appstate.Store, theme uikit.Theme, songID string) {
 	}).Style(style.Width(style.Fill), style.Height(style.Fill), style.Grow(1), style.Justify(style.Center), style.Align(style.Center))
 }
 
+const lyricsOpticalCenterRatio = float32(0.45)
+
+func centeredLyricsSpacerHeight(viewportHeight float32, fontStep int, top bool) float32 {
+	ratio := lyricsOpticalCenterRatio
+	if !top {
+		ratio = 1 - ratio
+	}
+	halfLine := (32 + float32(fontStep)*4) * 1.22 / 2
+	return max(0, viewportHeight*ratio-halfLine)
+}
+
 func renderLyricsSurface(store *appstate.Store, theme uikit.Theme, doc *model.LyricsDocument, key lyricsViewKey, follow lyricsFollowState, audience bool) {
-	scroll := ui.ScrollView().TrackScroll(follow.scroll).Style(style.Width(style.Fill), style.Grow(1), style.Height(style.Fill), style.Padding(28, 40, 72, 40))
+	centered := doc.Timing != model.LyricsTimingPlain && key.align != config.LyricsAlignmentLeft
+	padding := style.Padding(28, 40, 72, 40)
+	if centered {
+		padding = style.Padding(0, 40, 0, 40)
+	}
+	scroll := ui.ScrollView().TrackScroll(follow.scroll).Style(style.Width(style.Fill), style.Grow(1), style.Height(style.Fill), padding)
 	scroll.OnScroll(func(ui.ScrollEvent) bool { follow.enabled.Set(false); return false })
 	scroll.Children(func() {
 		if doc.Timing == model.LyricsTimingPlain {
 			renderPlainLyrics(store, theme, doc, key)
 			return
 		}
-		centered := key.align != config.LyricsAlignmentLeft
 		uikit.Col(pick(centered, float32(16), float32(24)), func() {
+			if centered {
+				ui.Box().Style(style.Height(func() style.Length {
+					return style.Px(centeredLyricsSpacerHeight(scroll.Size().Get().Height, key.fontStep, true))
+				}), style.NoShrink(true))
+			}
 			for i, line := range doc.Lines {
-				lyricLineView(store, theme, line, i, key.active, key, follow)
+				lyricLineView(store, theme, line, i, key.active, key, follow, scroll)
+			}
+			if centered {
+				ui.Box().Style(style.Height(func() style.Length {
+					return style.Px(centeredLyricsSpacerHeight(scroll.Size().Get().Height, key.fontStep, false))
+				}), style.NoShrink(true))
 			}
 		}).Style(style.Width(style.Fill), style.MaxWidth(760), style.MarginX(style.AutoMargin), style.Align(style.Center))
 	})
@@ -210,7 +235,7 @@ func renderLyricsSurface(store *appstate.Store, theme uikit.Theme, doc *model.Ly
 
 func standardLyricsFontSize(step int) float32 { return 24 + float32(step)*4 }
 
-func lyricLineView(store *appstate.Store, theme uikit.Theme, line model.LyricLine, index, active int, key lyricsViewKey, follow lyricsFollowState) {
+func lyricLineView(store *appstate.Store, theme uikit.Theme, line model.LyricLine, index, active int, key lyricsViewKey, follow lyricsFollowState, viewport ui.Element) {
 	state := lyricStateFor(index, active)
 	left := key.align == config.LyricsAlignmentLeft
 	fontSize := pick(left, standardLyricsFontSize(key.fontStep), 32+float32(key.fontStep)*4)
@@ -226,8 +251,19 @@ func lyricLineView(store *appstate.Store, theme uikit.Theme, line model.LyricLin
 		lyricBackgroundWords(theme, line, state, key, fontSize, align == style.Center)
 	}).Style(style.Width(style.Fill), style.MinWidth(0), style.Align(align), style.Blur(blur), style.Cursor(style.CursorPointer))
 	if state == lyricLineActive && follow.enabled.Peek() {
-		animation := ui.Smooth
-		lineView.ScrollIntoView(ui.ScrollIntoViewOptions{Align: style.Center, Animation: &animation})
+		ui.Watch(func() [2]float32 { return [2]float32{viewport.Size().Get().Height, follow.scroll.MaxY()} }, func(size, _ [2]float32) {
+			if size[0] <= 0 {
+				return
+			}
+			lineBox, viewportBox := lineView.Bounds(), viewport.Bounds()
+			if lineBox.H <= 0 || viewportBox.H <= 0 {
+				return
+			}
+			delta := lineBox.Y + lineBox.H/2 - (viewportBox.Y + viewportBox.H*lyricsOpticalCenterRatio)
+			if math.Abs(float64(delta)) > 0.5 {
+				follow.scroll.ScrollTo(0, follow.scroll.Y()+delta, ui.Smooth)
+			}
+		})
 	}
 	lineView.OnClick(func() { seekTo(store, line.TimeMS) })
 }
