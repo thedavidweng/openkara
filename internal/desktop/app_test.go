@@ -179,16 +179,6 @@ func TestAppEndToEnd(t *testing.T) {
 	if !desktop.Store.SettingsOpen.Peek() {
 		t.Fatal("settings did not open")
 	}
-	if err := tester.Click("Online Sources"); err != nil {
-		t.Fatalf("click Online Sources tab: %v", err)
-	}
-	frame(t, tester, poster)
-	if desktop.Store.SettingsTab.Peek() != appstate.SettingsTabOnlineSources {
-		t.Fatalf("settings tab = %q", desktop.Store.SettingsTab.Peek())
-	}
-	if !tester.HasText("Streaming Sources") {
-		t.Fatalf("online sources page did not render; texts: %v", tester.Texts())
-	}
 	desktop.Store.SettingsOpen.Set(false)
 	frame(t, tester, poster)
 

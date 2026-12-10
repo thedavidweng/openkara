@@ -123,6 +123,9 @@ func (a *App) RootView() ui.Element {
 		}
 	})
 	ui.Watch(store.SettingsOpen.Get, func(open, _ bool) {
+		if a.Window == nil {
+			return
+		}
 		if open {
 			a.showSettingsWindow()
 		} else if a.settingsWin != nil && !a.settingsWin.IsDestroyed() {
