@@ -158,21 +158,19 @@ func (s *Service) providerFor(ctx context.Context, lib model.RegisteredLibrary) 
 	if lib.Provider == nil || lib.ConnectionConfig == nil {
 		return nil, errors.New("remote library connection is incomplete")
 	}
+	if spec, ok := oauthProviders[*lib.Provider]; ok {
+		secret, err := loadOAuthSecret(s.creds, lib.ID)
+		if err != nil {
+			return nil, err
+		}
+		clientID := lib.ConnectionConfig.OAuthClientID
+		if *lib.Provider == model.RemoteProviderDropbox {
+			clientID = lib.ConnectionConfig.AppKey
+		}
+		manager := newOAuthTokenManager(s.creds, lib.ID, clientID, oauthClientSecret(*lib.Provider, secret), endpointEnv(spec.tokenEnv, spec.tokenURL), s.client, secret)
+		return spec.newStore(lib.RemoteRootLocator, manager, s.client), nil
+	}
 	switch *lib.Provider {
-	case model.RemoteProviderGoogleDrive:
-		secret, err := loadOAuthSecret(s.creds, lib.ID)
-		if err != nil {
-			return nil, err
-		}
-		manager := newOAuthTokenManager(s.creds, lib.ID, lib.ConnectionConfig.OAuthClientID, secret.ClientSecret, endpointEnv("OPENKARA_GOOGLE_TOKEN_URL", googleDriveTokenURL), s.client, secret)
-		return NewGoogleDriveProvider(lib.RemoteRootLocator, manager, s.client), nil
-	case model.RemoteProviderDropbox:
-		secret, err := loadOAuthSecret(s.creds, lib.ID)
-		if err != nil {
-			return nil, err
-		}
-		manager := newOAuthTokenManager(s.creds, lib.ID, lib.ConnectionConfig.AppKey, secret.AppSecret, endpointEnv("OPENKARA_DROPBOX_TOKEN_URL", dropboxTokenURL), s.client, secret)
-		return NewDropboxProvider(lib.RemoteRootLocator, manager, s.client), nil
 	case model.RemoteProviderWebDAV:
 		secret, err := loadWebDAVSecret(s.creds, lib.ID)
 		if err != nil {
@@ -425,9 +423,11 @@ func appendMediaPath(out []string, seen map[string]bool, value sql.NullString) [
 		return out
 	}
 	p := strings.ReplaceAll(value.String, "\\", "/")
-	if (strings.HasPrefix(p, "media/") || strings.HasPrefix(p, "media-g/") || strings.HasPrefix(p, "stems/") || strings.HasPrefix(p, "artwork/")) && !seen[p] {
-		seen[p] = true
-		out = append(out, p)
+	for _, prefix := range []string{"media/", "media-g/", "stems/", "artwork/"} {
+		if strings.HasPrefix(p, prefix) && !seen[p] {
+			seen[p] = true
+			return append(out, p)
+		}
 	}
 	return out
 }
@@ -437,36 +437,24 @@ func referencedMedia(dbPath string) ([]string, error) {
 		return nil, err
 	}
 	defer db.Close()
+	rows, err := db.Query(`SELECT file_path FROM songs UNION ALL SELECT cdg_path FROM songs UNION ALL
+		SELECT artwork_thumb_path FROM songs UNION ALL SELECT artwork_preview_path FROM songs UNION ALL
+		SELECT vocals_path FROM stems UNION ALL SELECT accomp_path FROM stems UNION ALL
+		SELECT drums_path FROM stems UNION ALL SELECT bass_path FROM stems UNION ALL SELECT other_path FROM stems`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
 	seen := map[string]bool{}
 	out := []string{}
-	scan := func(query string, cols int) error {
-		rows, err := db.Query(query)
-		if err != nil {
-			return err
+	for rows.Next() {
+		var value sql.NullString
+		if err := rows.Scan(&value); err != nil {
+			return nil, err
 		}
-		defer rows.Close()
-		for rows.Next() {
-			values := make([]sql.NullString, cols)
-			dest := make([]any, cols)
-			for i := range values {
-				dest[i] = &values[i]
-			}
-			if err := rows.Scan(dest...); err != nil {
-				return err
-			}
-			for _, value := range values {
-				out = appendMediaPath(out, seen, value)
-			}
-		}
-		return rows.Err()
+		out = appendMediaPath(out, seen, value)
 	}
-	if err := scan(`SELECT file_path,cdg_path,artwork_thumb_path,artwork_preview_path FROM songs`, 4); err != nil {
-		return nil, err
-	}
-	if err := scan(`SELECT vocals_path,accomp_path,drums_path,bass_path,other_path FROM stems`, 5); err != nil {
-		return nil, err
-	}
-	return out, nil
+	return out, rows.Err()
 }
 func vacuumSnapshot(liveDB string) (string, error) {
 	tmp, err := os.CreateTemp("", "openkara-snapshot-*.db")
@@ -518,6 +506,10 @@ func uploadFile(ctx context.Context, store Store, root, rel string) error {
 
 func (s *Service) publishRuntimeLocked(ctx context.Context, rt *libraryRuntime, overwrite bool) error {
 	id := rt.library.ID
+	fail := func(err error) error {
+		s.setStatusLocked(rt, StateOffline, err)
+		return err
+	}
 	s.setStatusLocked(rt, StatePublishing, nil)
 	dbRoot := s.liveRoot(id)
 	mediaRoot := dbRoot
@@ -526,46 +518,33 @@ func (s *Service) publishRuntimeLocked(ctx context.Context, rt *libraryRuntime, 
 	}
 	liveDB := liveDBPath(dbRoot)
 	if _, err := os.Stat(liveDB); err != nil {
-		s.setStatusLocked(rt, StateOffline, err)
-		return err
+		return fail(err)
 	}
 	mutationSeq := rt.state.MutationSeq
 	snapshot, err := vacuumSnapshot(liveDB)
 	if err != nil {
-		s.setStatusLocked(rt, StateOffline, err)
-		return err
+		return fail(err)
 	}
 	defer os.Remove(snapshot)
 	media, err := referencedMedia(snapshot)
 	if err != nil {
-		s.setStatusLocked(rt, StateOffline, err)
-		return err
+		return fail(err)
 	}
 	if rt.state.MediaUploaded == nil {
 		rt.state.MediaUploaded = map[string]bool{}
 	}
-	mediaChanged := false
 	for _, rel := range media {
 		if rt.state.MediaUploaded[rel] {
 			continue
 		}
 		if err := uploadFile(ctx, rt.store, mediaRoot, rel); err != nil {
-			if mediaChanged {
-				_ = saveState(s.statePath(id), rt.state)
-			}
-			s.setStatusLocked(rt, StateOffline, err)
-			return err
+			return fail(err)
 		}
 		rt.state.MediaUploaded[rel] = true
-		mediaChanged = true
-	}
-	if mediaChanged {
-		_ = saveState(s.statePath(id), rt.state)
 	}
 	f, err := os.Open(snapshot)
 	if err != nil {
-		s.setStatusLocked(rt, StateOffline, err)
-		return err
+		return fail(err)
 	}
 	st, _ := f.Stat()
 	ifRev := rt.state.PublishedRev
@@ -573,8 +552,7 @@ func (s *Service) publishRuntimeLocked(ctx context.Context, rt *libraryRuntime, 
 		rev, _, statErr := rt.store.Stat(ctx, snapshotObject)
 		if statErr != nil && statErr != ErrNotFound {
 			_ = f.Close()
-			s.setStatusLocked(rt, StateOffline, statErr)
-			return statErr
+			return fail(statErr)
 		}
 		ifRev = rev
 	}
@@ -586,8 +564,7 @@ func (s *Service) publishRuntimeLocked(ctx context.Context, rt *libraryRuntime, 
 		return putErr
 	}
 	if putErr != nil {
-		s.setStatusLocked(rt, StateOffline, putErr)
-		return putErr
+		return fail(putErr)
 	}
 	rt.state.PublishedRev = newRev
 	rt.state.ChoiceNeeded = false
@@ -623,10 +600,14 @@ func removeSQLiteSidecars(dbPath string) error {
 	return nil
 }
 func (s *Service) activeLibraryID() string {
-	if s.cfg == nil || s.cfg.Config().ActiveLibraryID == nil {
+	if s.cfg == nil {
 		return ""
 	}
-	return *s.cfg.Config().ActiveLibraryID
+	cfgValue := s.cfg.Config()
+	if cfgValue.ActiveLibraryID == nil {
+		return ""
+	}
+	return *cfgValue.ActiveLibraryID
 }
 func (s *Service) adoptRemote(ctx context.Context, rt *libraryRuntime, expectedRev string) error {
 	rt.mu.Lock()
@@ -710,6 +691,40 @@ func (s *Service) Resolve(ctx context.Context, libraryID string, keepLocal bool)
 	return s.adoptRemoteLocked(ctx, rt, rev)
 }
 
+func upsertActiveLibrary(cfg *config.Manager, lib model.RegisteredLibrary) error {
+	return cfg.Update(func(c *config.AppConfig) {
+		for i := range c.Libraries {
+			if c.Libraries[i].ID == lib.ID {
+				c.Libraries[i] = lib
+				c.ActiveLibraryID = &c.Libraries[i].ID
+				return
+			}
+		}
+		c.Libraries = append(c.Libraries, lib)
+		c.ActiveLibraryID = &c.Libraries[len(c.Libraries)-1].ID
+	})
+}
+func (s *Service) initializeLibrary(ctx context.Context, lib model.RegisteredLibrary, dbPath string) error {
+	rt, err := s.runtimeFor(ctx, lib)
+	if err != nil {
+		return err
+	}
+	if rev, _, err := rt.store.Stat(ctx, snapshotObject); err == nil {
+		return s.adoptRemote(ctx, rt, rev)
+	} else if err != ErrNotFound {
+		return err
+	}
+	db, err := cache.Open(dbPath)
+	if err != nil {
+		return err
+	}
+	if err := db.Close(); err != nil {
+		return err
+	}
+	s.markRuntimeDirty(rt)
+	return s.publishRuntime(ctx, rt, false)
+}
+
 func (s *Service) CacheStats(ctx context.Context) (model.RemoteCacheStats, error) {
 	return s.cache.Stats(ctx)
 }
@@ -721,25 +736,21 @@ func (s *Service) SetCacheLimit(ctx context.Context, bytes uint64) error {
 	return nil
 }
 func (s *Service) ClearCache(ctx context.Context) error { return s.cache.Clear(ctx) }
-func (s *Service) PinSong(ctx context.Context, songHash string) error {
+func (s *Service) setSongPinned(ctx context.Context, songHash string, pinned bool) error {
 	rel, err := s.portableMediaPath(ctx, songHash)
 	if err != nil {
 		return err
 	}
-	return s.cache.Pin(ctx, activeID(s.cfg), rel)
+	if pinned {
+		return s.cache.Pin(ctx, s.activeLibraryID(), rel)
+	}
+	return s.cache.Unpin(ctx, s.activeLibraryID(), rel)
+}
+func (s *Service) PinSong(ctx context.Context, songHash string) error {
+	return s.setSongPinned(ctx, songHash, true)
 }
 func (s *Service) UnpinSong(ctx context.Context, songHash string) error {
-	rel, err := s.portableMediaPath(ctx, songHash)
-	if err != nil {
-		return err
-	}
-	return s.cache.Unpin(ctx, activeID(s.cfg), rel)
-}
-func activeID(cfg *config.Manager) string {
-	if cfg != nil && cfg.Config().ActiveLibraryID != nil {
-		return *cfg.Config().ActiveLibraryID
-	}
-	return ""
+	return s.setSongPinned(ctx, songHash, false)
 }
 func (s *Service) portableMediaPath(ctx context.Context, songHash string) (string, error) {
 	if s.library.SongMediaPath == nil {

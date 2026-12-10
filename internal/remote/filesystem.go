@@ -7,7 +7,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"time"
 )
 
 type FileStore struct{ Root string }
@@ -153,5 +152,3 @@ func (s *FileStore) ListDirs(ctx context.Context, objectPath string) ([]Dir, err
 	}
 	return out, nil
 }
-
-var _ = time.Now

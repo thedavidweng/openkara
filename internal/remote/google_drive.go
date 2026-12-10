@@ -11,49 +11,37 @@ import (
 	"net/textproto"
 	"net/url"
 	"path"
+	"strconv"
 	"strings"
 )
 
-type driveFile struct {
-	ID, Name, MimeType, Size, MD5Checksum, ModifiedTime, HeadRevisionID string
-	Parents                                                             []string
-	Trashed                                                             bool
-}
+const driveFileFields = "id,name,size,md5Checksum,modifiedTime,headRevisionId"
 
-func (f *driveFile) UnmarshalJSON(data []byte) error {
-	var raw struct {
-		ID, Name, MimeType, Size, MD5Checksum, ModifiedTime, HeadRevisionID string
-		Parents                                                             []string
-		Trashed                                                             bool
-	}
-	if err := json.Unmarshal(data, &raw); err != nil {
-		return err
-	}
-	f.ID, f.Name, f.MimeType, f.Size, f.MD5Checksum, f.ModifiedTime, f.HeadRevisionID, f.Parents, f.Trashed = raw.ID, raw.Name, raw.MimeType, raw.Size, raw.MD5Checksum, raw.ModifiedTime, raw.HeadRevisionID, raw.Parents, raw.Trashed
-	return nil
+type driveFile struct {
+	ID, Name, Size, MD5Checksum, ModifiedTime, HeadRevisionID string
 }
 
 type GoogleDriveProvider struct {
-	RootFolder, RootPath string
-	Tokens               tokenProvider
-	APIBase, UploadBase  string
-	Client               *http.Client
-	rootID               string
-	ids                  map[string]string
+	rootFolder          string
+	tokens              tokenProvider
+	apiBase, uploadBase string
+	client              *http.Client
+	rootID              string
+	ids                 map[string]string
 }
 
 func NewGoogleDriveProvider(rootFolder string, tokens tokenProvider, client *http.Client) *GoogleDriveProvider {
-	return &GoogleDriveProvider{RootFolder: rootFolder, Tokens: tokens, APIBase: endpointEnv("OPENKARA_GOOGLE_DRIVE_API_BASE", driveAPIBase), UploadBase: endpointEnv("OPENKARA_GOOGLE_DRIVE_UPLOAD_BASE", driveUploadBase), Client: httpClientOrDefault(client), ids: map[string]string{}}
+	return &GoogleDriveProvider{rootFolder: rootFolder, tokens: tokens, apiBase: endpointEnv("OPENKARA_GOOGLE_DRIVE_API_BASE", driveAPIBase), uploadBase: endpointEnv("OPENKARA_GOOGLE_DRIVE_UPLOAD_BASE", driveUploadBase), client: httpClientOrDefault(client), ids: map[string]string{}}
 }
 func (p *GoogleDriveProvider) apiURL(pathname string, query url.Values) string {
-	base := strings.TrimRight(p.APIBase, "/") + pathname
+	base := strings.TrimRight(p.apiBase, "/") + pathname
 	if len(query) != 0 {
 		base += "?" + query.Encode()
 	}
 	return base
 }
 func (p *GoogleDriveProvider) jsonRequest(ctx context.Context, method, pathname string, payload any, query url.Values) (*http.Response, error) {
-	return doJSON(ctx, p.Client, p.Tokens, method, p.apiURL(pathname, query), payload, nil)
+	return doJSON(ctx, p.client, p.tokens, method, p.apiURL(pathname, query), payload, nil)
 }
 func (p *GoogleDriveProvider) driveGet(ctx context.Context, pathname string, query url.Values, out any) error {
 	resp, err := p.jsonRequest(ctx, http.MethodGet, pathname, nil, query)
@@ -68,12 +56,15 @@ func (p *GoogleDriveProvider) driveGet(ctx context.Context, pathname string, que
 }
 func driveQueryEscape(value string) string { return strings.ReplaceAll(value, `'`, `\'`) }
 func (p *GoogleDriveProvider) lookupChild(ctx context.Context, parentID, name string, folders bool) (driveFile, error) {
-	mime := "application/vnd.google-apps.folder"
-	cond := "mimeType = '" + mime + "'"
+	folderMIME := "application/vnd.google-apps.folder"
+	condition := "mimeType = '" + folderMIME + "'"
 	if !folders {
-		cond = "mimeType != '" + mime + "'"
+		condition = "mimeType != '" + folderMIME + "'"
 	}
-	q := url.Values{"q": {fmt.Sprintf("name = '%s' and '%s' in parents and %s and trashed = false", driveQueryEscape(name), parentID, cond)}, "fields": {"files(id,name,mimeType,size,md5Checksum,modifiedTime,headRevisionId,parents,trashed)"}, "supportsAllDrives": {"true"}, "includeItemsFromAllDrives": {"true"}, "pageSize": {"10"}}
+	q := url.Values{
+		"q":      {fmt.Sprintf("name = '%s' and '%s' in parents and %s and trashed = false", driveQueryEscape(name), parentID, condition)},
+		"fields": {"files(" + driveFileFields + ")"}, "supportsAllDrives": {"true"}, "includeItemsFromAllDrives": {"true"}, "pageSize": {"10"},
+	}
 	var decoded struct {
 		Files []driveFile `json:"files"`
 	}
@@ -86,7 +77,8 @@ func (p *GoogleDriveProvider) lookupChild(ctx context.Context, parentID, name st
 	return decoded.Files[0], nil
 }
 func (p *GoogleDriveProvider) createFolder(ctx context.Context, parentID, name string) (string, error) {
-	resp, err := p.jsonRequest(ctx, http.MethodPost, "/drive/v3/files", map[string]any{"name": name, "mimeType": "application/vnd.google-apps.folder", "parents": []string{parentID}}, url.Values{"fields": {"id"}, "supportsAllDrives": {"true"}})
+	metadata := map[string]any{"name": name, "mimeType": "application/vnd.google-apps.folder", "parents": []string{parentID}}
+	resp, err := p.jsonRequest(ctx, http.MethodPost, "/drive/v3/files", metadata, url.Values{"fields": {"id"}, "supportsAllDrives": {"true"}})
 	if err != nil {
 		return "", err
 	}
@@ -104,21 +96,20 @@ func (p *GoogleDriveProvider) resolveRootID(ctx context.Context) (string, error)
 	if p.rootID != "" {
 		return p.rootID, nil
 	}
-	if p.RootFolder == "" || p.RootFolder == "root" {
+	if p.rootFolder == "" || p.rootFolder == "root" {
 		p.rootID = "root"
 		return p.rootID, nil
 	}
 	var file driveFile
-	if err := p.driveGet(ctx, "/drive/v3/files/"+url.PathEscape(p.RootFolder), url.Values{"fields": {"id,mimeType,trashed"}, "supportsAllDrives": {"true"}}, &file); err == nil && file.ID != "" {
+	if err := p.driveGet(ctx, "/drive/v3/files/"+url.PathEscape(p.rootFolder), url.Values{"fields": {"id,mimeType,trashed"}, "supportsAllDrives": {"true"}}, &file); err == nil && file.ID != "" {
 		p.rootID = file.ID
 		return file.ID, nil
 	}
-	parent, err := p.resolveNamedFolder(ctx, "root", p.RootFolder)
-	if err != nil {
-		return "", err
+	id, err := p.resolveNamedFolder(ctx, "root", p.rootFolder)
+	if err == nil {
+		p.rootID = id
 	}
-	p.rootID = parent
-	return parent, nil
+	return id, err
 }
 func (p *GoogleDriveProvider) resolveNamedFolder(ctx context.Context, parentID, folderPath string) (string, error) {
 	for _, part := range strings.Split(strings.Trim(folderPath, "/"), "/") {
@@ -146,29 +137,28 @@ func (p *GoogleDriveProvider) objectID(ctx context.Context, objectPath string, c
 		return "", "", err
 	}
 	dir := path.Dir(objectPath)
-	if dir != "." && dir != "/" {
-		key := "dir:" + dir
-		if id := p.ids[key]; id != "" {
-			parent = id
-		} else {
-			if createParents {
-				parent, err = p.resolveNamedFolder(ctx, parent, dir)
-			} else {
-				for _, part := range strings.Split(dir, "/") {
-					var file driveFile
-					file, err = p.lookupChild(ctx, parent, part, true)
-					if err != nil {
-						return "", "", err
-					}
-					parent = file.ID
-				}
-			}
-			if err != nil {
+	if dir == "." || dir == "/" {
+		return parent, path.Base(objectPath), nil
+	}
+	key := "dir:" + dir
+	if id := p.ids[key]; id != "" {
+		return id, path.Base(objectPath), nil
+	}
+	if createParents {
+		parent, err = p.resolveNamedFolder(ctx, parent, dir)
+	} else {
+		for _, part := range strings.Split(dir, "/") {
+			var file driveFile
+			if file, err = p.lookupChild(ctx, parent, part, true); err != nil {
 				return "", "", err
 			}
-			p.ids[key] = parent
+			parent = file.ID
 		}
 	}
+	if err != nil {
+		return "", "", err
+	}
+	p.ids[key] = parent
 	return parent, path.Base(objectPath), nil
 }
 func driveRevision(file driveFile) string {
@@ -190,35 +180,27 @@ func (p *GoogleDriveProvider) findFile(ctx context.Context, objectPath string) (
 		return driveFile{}, err
 	}
 	var full driveFile
-	if err := p.driveGet(ctx, "/drive/v3/files/"+url.PathEscape(file.ID), url.Values{"fields": {"id,name,mimeType,size,md5Checksum,modifiedTime,headRevisionId,parents,trashed"}, "supportsAllDrives": {"true"}}, &full); err != nil {
-		return driveFile{}, err
-	}
-	return full, nil
+	err = p.driveGet(ctx, "/drive/v3/files/"+url.PathEscape(file.ID), url.Values{"fields": {driveFileFields}, "supportsAllDrives": {"true"}}, &full)
+	return full, err
 }
 func (p *GoogleDriveProvider) Stat(ctx context.Context, objectPath string) (string, int64, error) {
 	file, err := p.findFile(ctx, objectPath)
 	if err != nil {
 		return "", 0, err
 	}
-	var size int64
-	fmt.Sscan(file.Size, &size)
+	size, _ := strconv.ParseInt(file.Size, 10, 64)
 	return driveRevision(file), size, nil
 }
 func (p *GoogleDriveProvider) ReadRange(ctx context.Context, objectPath string, off, n int64) (io.ReadCloser, error) {
+	if n == 0 {
+		return emptyRangeReader(), nil
+	}
 	file, err := p.findFile(ctx, objectPath)
 	if err != nil {
 		return nil, err
 	}
-	headers := map[string]string{}
-	if n >= 0 {
-		if n == 0 {
-			return io.NopCloser(bytes.NewReader(nil)), nil
-		}
-		headers["Range"] = fmt.Sprintf("bytes=%d-%d", off, off+n-1)
-	} else if off != 0 {
-		headers["Range"] = fmt.Sprintf("bytes=%d-", off)
-	}
-	resp, err := doAuthorized(ctx, p.Client, p.Tokens, http.MethodGet, p.apiURL("/drive/v3/files/"+url.PathEscape(file.ID), url.Values{"alt": {"media"}, "supportsAllDrives": {"true"}}), nil, headers)
+	url := p.apiURL("/drive/v3/files/"+url.PathEscape(file.ID), url.Values{"alt": {"media"}, "supportsAllDrives": {"true"}})
+	resp, err := doAuthorized(ctx, p.client, p.tokens, http.MethodGet, url, nil, rangeHeader(off, n))
 	if err != nil {
 		return nil, err
 	}
@@ -256,97 +238,58 @@ func parseDriveResponse(resp *http.Response) (driveFile, error) {
 		return driveFile{}, mapHTTPStatusError(resp, "Google Drive")
 	}
 	var file driveFile
-	return file, json.NewDecoder(resp.Body).Decode(&file)
+	if err := json.NewDecoder(resp.Body).Decode(&file); err != nil {
+		return driveFile{}, err
+	}
+	return file, nil
+}
+func (p *GoogleDriveProvider) uploadMultipart(ctx context.Context, method, uploadURL string, metadata map[string]any, data []byte) (driveFile, error) {
+	body, boundary, err := multipartBody(metadata, data)
+	if err != nil {
+		return driveFile{}, err
+	}
+	resp, err := doAuthorized(ctx, p.client, p.tokens, method, uploadURL, body, map[string]string{"Content-Type": "multipart/related; boundary=" + boundary})
+	if err != nil {
+		return driveFile{}, err
+	}
+	return parseDriveResponse(resp)
 }
 func (p *GoogleDriveProvider) uploadResumable(ctx context.Context, method, startURL string, data []byte) (driveFile, error) {
-	token, err := p.Tokens.token(ctx)
-	if err != nil {
-		return driveFile{}, err
-	}
-	req, err := http.NewRequestWithContext(ctx, method, startURL, bytes.NewReader(data))
-	if err != nil {
-		return driveFile{}, err
-	}
-	req.Header.Set("Authorization", "Bearer "+token)
-	req.Header.Set("Content-Type", "application/octet-stream")
-	resp, err := httpClientOrDefault(p.Client).Do(req)
+	resp, err := doAuthorized(ctx, p.client, p.tokens, method, startURL, bytes.NewReader(data), map[string]string{"Content-Type": "application/octet-stream"})
 	if err != nil {
 		return driveFile{}, err
 	}
 	return parseDriveResponse(resp)
 }
 func (p *GoogleDriveProvider) upload(ctx context.Context, objectPath string, data []byte, create bool, fileID string) (driveFile, error) {
-	if len(data) < 5<<20 {
-		if create {
-			parent, name, err := p.objectID(ctx, objectPath, true)
-			if err != nil {
-				return driveFile{}, err
-			}
-			body, boundary, err := multipartBody(map[string]any{"name": name, "parents": []string{parent}}, data)
-			if err != nil {
-				return driveFile{}, err
-			}
-			token, err := p.Tokens.token(ctx)
-			if err != nil {
-				return driveFile{}, err
-			}
-			req, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(p.UploadBase, "/")+"/upload/drive/v3/files?uploadType=multipart&fields=id,name,size,md5Checksum,modifiedTime,headRevisionId&supportsAllDrives=true", body)
-			if err != nil {
-				return driveFile{}, err
-			}
-			req.Header.Set("Authorization", "Bearer "+token)
-			req.Header.Set("Content-Type", "multipart/related; boundary="+boundary)
-			resp, err := httpClientOrDefault(p.Client).Do(req)
-			if err != nil {
-				return driveFile{}, err
-			}
-			return parseDriveResponse(resp)
-		}
-		body, boundary, err := multipartBody(map[string]any{}, data)
-		if err != nil {
-			return driveFile{}, err
-		}
-		token, err := p.Tokens.token(ctx)
-		if err != nil {
-			return driveFile{}, err
-		}
-		req, err := http.NewRequestWithContext(ctx, http.MethodPatch, strings.TrimRight(p.UploadBase, "/")+"/upload/drive/v3/files/"+url.PathEscape(fileID)+"?uploadType=multipart&fields=id,name,size,md5Checksum,modifiedTime,headRevisionId&supportsAllDrives=true", body)
-		if err != nil {
-			return driveFile{}, err
-		}
-		req.Header.Set("Authorization", "Bearer "+token)
-		req.Header.Set("Content-Type", "multipart/related; boundary="+boundary)
-		resp, err := httpClientOrDefault(p.Client).Do(req)
-		if err != nil {
-			return driveFile{}, err
-		}
-		return parseDriveResponse(resp)
-	}
-	var startResp *http.Response
-	var err error
+	metadata := map[string]any{}
+	method := http.MethodPatch
+	pathname := "/upload/drive/v3/files/" + url.PathEscape(fileID)
 	if create {
-		parent, name, oidErr := p.objectID(ctx, objectPath, true)
-		if oidErr != nil {
-			return driveFile{}, oidErr
+		parent, name, err := p.objectID(ctx, objectPath, true)
+		if err != nil {
+			return driveFile{}, err
 		}
-		startResp, err = p.jsonRequest(ctx, http.MethodPost, "/upload/drive/v3/files", map[string]any{"name": name, "parents": []string{parent}}, url.Values{"uploadType": {"resumable"}, "supportsAllDrives": {"true"}})
-	} else {
-		startResp, err = p.jsonRequest(ctx, http.MethodPatch, "/upload/drive/v3/files/"+url.PathEscape(fileID), map[string]any{}, url.Values{"uploadType": {"resumable"}, "supportsAllDrives": {"true"}})
+		metadata = map[string]any{"name": name, "parents": []string{parent}}
+		method = http.MethodPost
+		pathname = "/upload/drive/v3/files"
 	}
+	base := strings.TrimRight(p.uploadBase, "/")
+	if len(data) < 5<<20 {
+		return p.uploadMultipart(ctx, method, base+pathname+"?uploadType=multipart&fields=id,name,size,md5Checksum,modifiedTime,headRevisionId&supportsAllDrives=true", metadata, data)
+	}
+	query := url.Values{"uploadType": {"resumable"}, "supportsAllDrives": {"true"}}
+	startResp, err := doJSON(ctx, p.client, p.tokens, method, base+pathname+"?"+query.Encode(), metadata, nil)
 	if err != nil {
 		return driveFile{}, err
 	}
+	location := startResp.Header.Get("Location")
 	_ = startResp.Body.Close()
 	if startResp.StatusCode < 200 || startResp.StatusCode >= 300 {
 		return driveFile{}, fmt.Errorf("Google Drive resumable initiation failed with status %d", startResp.StatusCode)
 	}
-	location := startResp.Header.Get("Location")
 	if location == "" {
 		return driveFile{}, fmt.Errorf("Google Drive resumable initiation omitted Location")
-	}
-	method := http.MethodPost
-	if !create {
-		method = http.MethodPatch
 	}
 	return p.uploadResumable(ctx, method, location, data)
 }
@@ -381,38 +324,34 @@ func (p *GoogleDriveProvider) ListDirs(ctx context.Context, objectPath string) (
 	if err != nil {
 		return nil, err
 	}
-	if objectPath != "" {
-		for _, part := range strings.Split(strings.Trim(objectPath, "/"), "/") {
-			file, err := p.lookupChild(ctx, parent, part, true)
-			if err == ErrNotFound {
-				return []Dir{}, nil
-			}
-			if err != nil {
-				return nil, err
-			}
-			parent = file.ID
+	for _, part := range strings.Split(strings.Trim(objectPath, "/"), "/") {
+		if part == "" {
+			continue
 		}
+		file, err := p.lookupChild(ctx, parent, part, true)
+		if err == ErrNotFound {
+			return []Dir{}, nil
+		}
+		if err != nil {
+			return nil, err
+		}
+		parent = file.ID
 	}
-	q := url.Values{"q": {fmt.Sprintf("'%s' in parents and mimeType = 'application/vnd.google-apps.folder' and trashed = false", parent)}, "fields": {"files(id,name)"}, "supportsAllDrives": {"true"}, "includeItemsFromAllDrives": {"true"}, "pageSize": {"1000"}}
+	q := url.Values{
+		"q":      {fmt.Sprintf("'%s' in parents and mimeType = 'application/vnd.google-apps.folder' and trashed = false", parent)},
+		"fields": {"files(id,name)"}, "supportsAllDrives": {"true"}, "includeItemsFromAllDrives": {"true"}, "pageSize": {"1000"},
+	}
 	var decoded struct {
 		Files []driveFile `json:"files"`
 	}
 	if err := p.driveGet(ctx, "/drive/v3/files", q, &decoded); err != nil {
 		return nil, err
 	}
-	out := []Dir{}
+	out := make([]Dir, 0, len(decoded.Files))
 	for _, file := range decoded.Files {
 		out = append(out, Dir{Name: file.Name, Path: strings.Trim(strings.TrimSuffix(objectPath, "/")+"/"+file.Name, "/")})
 	}
 	return out, nil
-}
-func (p *GoogleDriveProvider) TestConnection(ctx context.Context) error {
-	var decoded struct {
-		User struct {
-			EmailAddress string `json:"emailAddress"`
-		} `json:"user"`
-	}
-	return p.driveGet(ctx, "/drive/v3/about", url.Values{"fields": {"user"}}, &decoded)
 }
 func driveAccountID(ctx context.Context, client *http.Client, token string) (string, error) {
 	provider := NewGoogleDriveProvider("root", staticTokenProvider(token), client)
@@ -422,8 +361,5 @@ func driveAccountID(ctx context.Context, client *http.Client, token string) (str
 	if err := provider.driveGet(ctx, "/drive/v3/about", url.Values{"fields": {"user"}}, &decoded); err != nil {
 		return "", err
 	}
-	if decoded.User.PermissionID != "" {
-		return decoded.User.PermissionID, nil
-	}
-	return decoded.User.EmailAddress, nil
+	return firstNonempty(decoded.User.PermissionID, decoded.User.EmailAddress), nil
 }

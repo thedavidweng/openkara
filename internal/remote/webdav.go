@@ -14,8 +14,8 @@ import (
 )
 
 type WebDAVProvider struct {
-	RootURL, Username, Password, Bearer string
-	Client                              *http.Client
+	RootURL, Username, Password string
+	Client                      *http.Client
 }
 
 func NewWebDAVProvider(rootURL, username, password string, client *http.Client) (*WebDAVProvider, error) {
@@ -61,9 +61,7 @@ func (p *WebDAVProvider) request(ctx context.Context, method, objectPath string,
 	if err != nil {
 		return nil, err
 	}
-	if p.Bearer != "" {
-		req.Header.Set("Authorization", "Bearer "+p.Bearer)
-	} else if p.Username != "" || p.Password != "" {
+	if p.Username != "" || p.Password != "" {
 		req.SetBasicAuth(p.Username, p.Password)
 	}
 	for key, value := range headers {
@@ -89,7 +87,6 @@ type davProp struct {
 	DisplayName   string          `xml:"displayname"`
 	ContentLength string          `xml:"getcontentlength"`
 	ETag          string          `xml:"getetag"`
-	LastModified  string          `xml:"getlastmodified"`
 	ResourceType  davResourceType `xml:"resourcetype"`
 }
 
@@ -146,15 +143,10 @@ func (p *WebDAVProvider) ReadRange(ctx context.Context, objectPath string, off, 
 	if err := ValidateObjectPath(objectPath); err != nil {
 		return nil, err
 	}
-	headers := map[string]string{}
-	if n >= 0 {
-		if n == 0 {
-			return io.NopCloser(strings.NewReader("")), nil
-		}
-		headers["Range"] = fmt.Sprintf("bytes=%d-%d", off, off+n-1)
-	} else if off != 0 {
-		headers["Range"] = fmt.Sprintf("bytes=%d-", off)
+	if n == 0 {
+		return emptyRangeReader(), nil
 	}
+	headers := rangeHeader(off, n)
 	resp, err := p.request(ctx, http.MethodGet, objectPath, nil, headers)
 	if err != nil {
 		return nil, err
@@ -166,19 +158,10 @@ func (p *WebDAVProvider) ReadRange(ctx context.Context, objectPath string, off, 
 	return resp.Body, nil
 }
 func (p *WebDAVProvider) EnsureDir(ctx context.Context, dir string) error {
-	if dir == "" || dir == "." || dir == "/" {
-		return nil
-	}
 	if err := validatePrefix(dir); err != nil {
 		return err
 	}
-	current := ""
-	for _, part := range strings.Split(strings.Trim(dir, "/"), "/") {
-		if current == "" {
-			current = part
-		} else {
-			current += "/" + part
-		}
+	for _, current := range directoryChain(dir) {
 		resp, err := p.request(ctx, "MKCOL", current, nil, nil)
 		if err != nil {
 			return err
