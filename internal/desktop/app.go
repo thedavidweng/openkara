@@ -54,7 +54,7 @@ func NewApp(runtime *app.Runtime, postMain func(func())) *App {
 		ctx:     ctx,
 		cancel:  cancel,
 	}
-	store.SubscribeEvents(ctx, runtime.AttachCompletedStems)
+	wireEvents(store)
 	return app
 }
 
@@ -249,18 +249,14 @@ func (a *App) showSettingsWindow() {
 func (a *App) workspace() ui.Element {
 	store := a.Store
 	theme := uikit.ThemeForMode(store.DarkMode.Peek())
-	row := ui.Row().Style(style.Width(style.Fill), style.Grow(1), style.MinHeight(0.01), style.Background(theme.Sidebar))
+	row := ui.Row().Style(style.Width(style.Fill), style.Grow(1), style.MinHeight(0.01), style.Background(theme.Background))
 	row.Children(func() {
 		shell.Sidebar(store)
-		main := ui.Column().Style(style.Grow(1), style.MinWidth(0.01), style.MinHeight(0.01), style.Height(style.Fill), style.Background(theme.Sidebar))
+		main := ui.Column().Style(style.Grow(1), style.MinWidth(0.01), style.MinHeight(0.01), style.Height(style.Fill), style.Background(theme.Background))
 		main.Label("Main content")
 		main.Children(func() {
-			pocket := ui.Row().Style(
-				style.Grow(1), style.MinHeight(0.01), style.Width(style.Fill), style.Position(style.Relative),
-				style.Radius(12), style.Overflow(style.Clip), style.Background(theme.Surface),
-			)
-			pocket.Label("Content pocket")
-			pocket.Children(func() {
+			content := ui.Row().Style(style.Grow(1), style.MinHeight(0.01), style.Width(style.Fill), style.Position(style.Relative), style.Background(theme.Background))
+			content.Children(func() {
 				center := ui.Box().Style(style.Grow(1), style.MinWidth(0.01), style.MinHeight(0.01), style.Height(style.Fill))
 				center.Children(func() {
 					ui.Dynamic(func() {

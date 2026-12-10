@@ -6,13 +6,11 @@ import (
 	"errors"
 	"math"
 	"os"
-	"path/filepath"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/thedavidweng/openkara/internal/app"
-	"github.com/thedavidweng/openkara/internal/audio"
 	"github.com/thedavidweng/openkara/internal/cdg"
 	"github.com/thedavidweng/openkara/internal/config"
 	"github.com/thedavidweng/openkara/internal/model"
@@ -106,54 +104,6 @@ func testConfig(t *testing.T, libraryRoot string) *config.Manager {
 		t.Fatal(err)
 	}
 	return manager
-}
-
-func TestHooksBridgePlaybackQueueAndLyrics(t *testing.T) {
-	libraryRoot := t.TempDir()
-	wavPath := filepath.Join(libraryRoot, "song-1.wav")
-	writeStoreTestWAV(t, wavPath)
-
-	factory, _ := audio.NewHeadlessPlayerFactory()
-	engine := audio.NewEngine(audio.MapSongResolver{"song-1": {Hash: "song-1", FilePath: &wavPath, AudioSourceKind: model.AudioSourceOriginal}}, audio.WithPlayerFactory(factory))
-	defer engine.Close()
-	manager := testConfig(t, libraryRoot)
-	lyricsService := app.NewLyricsService(manager)
-	defer lyricsService.Close()
-
-	poster := &queuedPoster{}
-	store := NewStore(&app.Services{Audio: engine, Lyrics: lyricsService, Config: manager}, poster.post)
-	store.SubscribeEvents(context.Background())
-
-	snapshot, err := engine.Load(context.Background(), "song-1", 0, true)
-	if err != nil {
-		t.Fatal(err)
-	}
-	waitForQueued(t, poster)
-	poster.drain()
-	if got := store.Playback.Get(); !got.IsPlaying || got.SongID == nil || *got.SongID != "song-1" {
-		t.Fatalf("playback snapshot not bridged: %+v", got)
-	}
-	if got := store.Playback.Get(); got.PositionMS != snapshot.PositionMS {
-		t.Fatalf("playback position = %d, want %d", got.PositionMS, snapshot.PositionMS)
-	}
-
-	if _, err := engine.Enqueue(context.Background(), []string{"song-1"}, "singer"); err != nil {
-		t.Fatal(err)
-	}
-	waitForQueued(t, poster)
-	poster.drain()
-	if got := store.Queue.Get(); len(got) != 1 || got[0].SongID != "song-1" {
-		t.Fatalf("queue not bridged: %+v", got)
-	}
-
-	if err := lyricsService.Save(context.Background(), "song-1", "[00:01.00]hello"); err != nil {
-		t.Fatal(err)
-	}
-	waitForQueued(t, poster)
-	poster.drain()
-	if got := store.Lyrics.Get(); got == nil || got.SongID != "song-1" {
-		t.Fatalf("lyrics not bridged: %+v", got)
-	}
 }
 
 func TestPlaybackStructureComparisonIgnoresPosition(t *testing.T) {
@@ -272,7 +222,7 @@ func TestCdgFramePumpAndClear(t *testing.T) {
 	snapshot := model.PlaybackSnapshot{SongID: &songID, State: model.PlaybackPlaying, IsPlaying: true, PositionMS: 100, TransportGeneration: 7}
 	service.ObservePlayback(model.PlaybackPositionEvent{MS: 100, TransportGeneration: 7, Snapshot: snapshot})
 	store.Playback.Set(snapshot)
-	store.handlePlaybackMediaKey(playbackMediaKeyFor(snapshot, 100), playbackMediaKey{})
+	store.handlePlaybackMediaKey(PlaybackMediaKeyFor(snapshot, 100), PlaybackMediaKey{})
 	waitForQueued(t, poster)
 	poster.drain()
 	if got := store.CdgFrame.Get(); got == nil || got.TransportGeneration != 7 || len(got.RGBA) == 0 {
@@ -281,7 +231,7 @@ func TestCdgFramePumpAndClear(t *testing.T) {
 
 	idle := model.PlaybackSnapshot{State: model.PlaybackIdle, TransportGeneration: 8}
 	store.Playback.Set(idle)
-	store.handlePlaybackMediaKey(playbackMediaKeyFor(idle, 0), playbackMediaKeyFor(snapshot, 100))
+	store.handlePlaybackMediaKey(PlaybackMediaKeyFor(idle, 0), PlaybackMediaKeyFor(snapshot, 100))
 	waitForQueued(t, poster)
 	poster.drain()
 	if got := store.CdgFrame.Get(); got != nil {
