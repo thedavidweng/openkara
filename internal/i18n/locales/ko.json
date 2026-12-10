@@ -76,16 +76,13 @@
     "fourStemDetail": "개별 악기 조절 가능, 디스크 공간 약 2배",
     "getStarted": "시작하기",
     "back": "뒤로",
-    "modelDownloadHint": "모델과 런타임은 처음 노래를 분리할 때 자동으로 다운로드돼요.",
-    "continue": "Continue",
-    "doneDescription": "Your library is ready. You can import songs, adjust sources, and change these choices later in Settings.",
-    "doneTitle": "You’re all set"
+    "modelDownloadHint": "모델과 런타임은 처음 노래를 분리할 때 자동으로 다운로드돼요."
   },
   "sidebar": {
-    "library": "라이브러리",
+    "library": "Library",
     "allTracks": "전체 트랙",
     "separated": "분리됨",
-    "localMusic": "로컬 음악",
+    "localMusic": "Songs",
     "resize": "사이드바 크기 조정",
     "widthValue": "{{width}} px",
     "sortMode": {
@@ -112,8 +109,23 @@
       "message": "모든 노래를 4스템 모드로 다시 분리해요. 스템의 디스크 사용량이 약 2배로 늘어나요.",
       "confirm": "전체 업그레이드"
     },
-    "onlineSources": "온라인 소스",
-    "youtubeLink": "YouTube 링크"
+    "onlineSources": "Online sources",
+    "youtubeLink": "YouTube 링크",
+    "separateAllMenu": "Separate all…",
+    "confirmSeparateAll": {
+      "title": "Separate all songs",
+      "message": "This will separate every separable song using {{mode}} mode.",
+      "confirm": "Separate all"
+    },
+    "sync": {
+      "upToDate": "Up to date",
+      "publishing": "Publishing",
+      "offline": "Offline",
+      "choiceNeeded": "Choice needed",
+      "keepThisMac": "Keep this Mac’s changes",
+      "keepThisComputer": "Keep this computer’s changes",
+      "useOtherDevice": "Use the other device’s library"
+    }
   },
   "toolbar": {
     "import": "가져오기",
@@ -183,8 +195,7 @@
     "importCdgChoice": {
       "title": "CD+G 오디오 파일 선택",
       "message": "{{cdgName}}이(가) 선택한 여러 오디오 파일과 일치해요. 이 그래픽 파일을 사용할 트랙을 선택하세요.",
-      "skip": "CD+G 연결 건너뛰기",
-      "pair": "Pair with matching audio"
+      "skip": "CD+G 연결 건너뛰기"
     },
     "importPrompt": {
       "confirmTitle": "가져오기 확인",
@@ -321,8 +332,7 @@
     "singer1": "가수 1",
     "singer2": "가수 2",
     "both": "둘 다",
-    "singer": "가수",
-    "importFile": "Import lyrics file…"
+    "singer": "가수"
   },
   "songEdit": {
     "title": "노래 정보 편집",
@@ -469,16 +479,13 @@
       "tabsLabel": "스트리밍 소스 보기",
       "tabs": {
         "installed": "설치됨 ({{count}})",
-        "discover": "둘러보기",
-        "installedPlain": "Installed"
+        "discover": "둘러보기"
       },
       "updateAvailable": "업데이트 있음",
       "open": "열기",
-      "moreActions": "{{name}} 추가 작업",
-      "moreActionsFor": "More actions for {{name}}",
-      "update": "Update"
+      "moreActions": "{{name}} 추가 작업"
     },
-    "title": "설정",
+    "title": "환경설정",
     "library": {
       "label": "노래방 라이브러리",
       "noLibrary": "구성된 라이브러리가 없어요",
@@ -549,30 +556,7 @@
       "syncedByOtherApp": "This folder is synced by another app",
       "icloudChoiceMessage": "No iCloud Drive library exists yet. Create an empty library, or move the active local library into iCloud Drive. The old folder is left untouched.",
       "icloudCreate": "Create library",
-      "icloudMoveActive": "Move active library",
-      "active": "Active",
-      "addLibrary": "Add library…",
-      "browse": "Choose…",
-      "chooseFolder": "Choose a library folder",
-      "chooseRemoteFolder": "Choose a folder",
-      "connect": "Connect",
-      "createNewFolder": "Create new folder",
-      "deleteFiles": "Delete library files",
-      "moreActions": "More actions for {{name}}",
-      "noRemoteFolders": "No folders found. You can create a new one.",
-      "removeFromList": "Remove from list",
-      "removeLibraryMessage": "Removing from the list keeps the files. Deleting library files permanently removes the songs and data in this library.",
-      "removeLibraryTitle": "Remove “{{name}}”?",
-      "reveal": "Reveal in Finder",
-      "use": "Use",
-      "webdavFolderFailed": "The server was reached, but the library folder could not be opened or created.",
-      "webdavSignInFailed": "The server rejected the username or password.",
-      "webdavUnreachable": "OpenKara could not reach the server. Check the address and network connection.",
-      "addFolder": "Folder on this computer",
-      "addFolderDescription": "Use a folder on this Mac or an external drive.",
-      "addICloudDescription": "Use the OpenKara folder in iCloud Drive.",
-      "folder": "Folder",
-      "icloudSection": "Syncing"
+      "icloudMoveActive": "Move active library"
     },
     "stemMode": {
       "label": "스템 분리 모드",
@@ -580,10 +564,7 @@
       "twoStem": "2스템",
       "twoStemDescription": "보컬 + 반주",
       "fourStem": "4스템",
-      "fourStemDescription": "보컬 + 드럼 + 베이스 + 그 외",
-      "fourStemPlain": "Vocals, drums, bass and other",
-      "twoStemPlain": "Vocals and accompaniment",
-      "mode": "Mode"
+      "fourStemDescription": "보컬 + 드럼 + 베이스 + 그 외"
     },
     "modelVariant": {
       "label": "AI 모델",
@@ -603,10 +584,7 @@
       "statusReadFailed": "모델 상태를 읽지 못했어요.",
       "runtimeRequired": "ONNX Runtime 필요",
       "delete": "삭제",
-      "download": "다운로드",
-      "highQuality": "Higher quality",
-      "standard": "Standard",
-      "model": "Model"
+      "download": "다운로드"
     },
     "runtime": {
       "label": "ONNX Runtime",
@@ -659,10 +637,7 @@
         "loadFailed": "ONNX Runtime 불러오기 실패: {{error}}",
         "loadFailedHint": "런타임은 다운로드됐지만 불러올 수 없어요. 네트워크 문제가 아니에요. 오류 세부 정보를 확인하세요.",
         "retryDownload": "다시 시도"
-      },
-      "updates": "Runtime updates",
-      "updatesDescription": "Check for a newer separation runtime.",
-      "runtime": "Runtime"
+      }
     },
     "hideBatchSeparate": {
       "hide": "“전체 분리” 숨기기",
@@ -681,9 +656,7 @@
     },
     "outputDevice": {
       "label": "출력 장치",
-      "systemDefault": "시스템 기본값",
-      "description": "Choose where playback sound is sent.",
-      "output": "Output"
+      "systemDefault": "시스템 기본값"
     },
     "eq": {
       "label": "이퀄라이저",
@@ -722,8 +695,7 @@
       "duration": "지속 시간"
     },
     "language": {
-      "label": "언어",
-      "description": "Choose the language used in OpenKara."
+      "label": "언어"
     },
     "dangerZone": {
       "label": "위험 구역",
@@ -745,8 +717,7 @@
       "confirmDeleteModel": "이 모델을 삭제할까요? 다시 사용하려면 다시 다운로드해야 해요.",
       "deleteRuntime": "ONNX Runtime 삭제",
       "deleteRuntimeDescription": "ONNX Runtime 라이브러리를 제거해 디스크 공간을 확보해요. 분리를 시작하면 다시 다운로드돼요.",
-      "deleteRuntimeButton": "런타임 삭제",
-      "note": "These actions cannot be undone. OpenKara asks before deleting anything."
+      "deleteRuntimeButton": "런타임 삭제"
     },
     "confirmDeleteStems": {
       "title": "분리된 스템 모두 삭제",
@@ -780,10 +751,7 @@
       "webgpuDescription": "WebGPU 가속",
       "incompatible": "호환되지 않음",
       "incompatibleWarning": "이 제공자는 이 기기와 호환되지 않습니다. 설정에서 CPU로 전환하세요.",
-      "note": "변경 사항은 다음 분리부터 적용돼요.",
-      "acceleration": "Acceleration",
-      "webgpuPlain": "Graphics card",
-      "xnnpackPlain": "Optimized CPU"
+      "note": "변경 사항은 다음 분리부터 적용돼요."
     },
     "integrity": {
       "checkButton": "라이브러리 무결성 검사",
@@ -821,11 +789,7 @@
       "pinned": "고정됨",
       "clearButton": "캐시 지우기",
       "clearing": "지우는 중…",
-      "evicted": "항목 {{count}}개를 제거했어요.",
-      "clearMessage": "Songs kept for offline playback will be removed. They download again when you play them.",
-      "clearTitle": "Clear offline storage?",
-      "limit": "Storage limit",
-      "usage": "Used: {{used}} of {{limit}}"
+      "evicted": "항목 {{count}}개를 제거했어요."
     },
     "remoteDiagnostics": {
       "label": "원격 진단",
@@ -853,9 +817,7 @@
       "upToDate": "모든 모델이 최신 상태예요.",
       "checkFailed": "업데이트 확인에 실패했어요.",
       "updateAvailable": "{{variant}} 업데이트 사용 가능 ({{version}})",
-      "updateButton": "업데이트",
-      "description": "Check whether updated separation models are available.",
-      "label": "Model updates"
+      "updateButton": "업데이트"
     },
     "about": {
       "label": "정보",
@@ -871,10 +833,7 @@
       "logFile": "로그 파일",
       "reportHint": "버그를 신고하시나요? 이 정보를 신고 내용에 복사하고 위에 표시된 로그 파일을 첨부하세요.",
       "copyDebugInfo": "디버그 정보 복사",
-      "copied": "복사됨!",
-      "license": "License",
-      "licensesLink": "View open-source licenses",
-      "licenseName": "AGPL-3.0-only"
+      "copied": "복사됨!"
     },
     "hideUpgradeAll": {
       "hide": "“전체 4스템으로 업그레이드” 숨기기",
@@ -908,11 +867,6 @@
       "choiceNeeded": "Choice needed",
       "conflictKeepComputer": "Keep this computer's changes",
       "conflictUseOther": "Use the other device's library"
-    },
-    "advanced": "Advanced",
-    "general": {
-      "label": "General",
-      "reporting": "Reporting a bug? Copy this info into your report."
     }
   },
   "bootstrap": {
@@ -932,7 +886,7 @@
     "retryDownload": "다시 시도"
   },
   "playlist": {
-    "create": "새 재생목록",
+    "create": "New Playlist…",
     "name": "재생목록 이름",
     "rename": "이름 변경",
     "delete": "재생목록 삭제",
@@ -941,7 +895,7 @@
     "addedToast": "재생목록에 노래 {{count}}곡을 추가했어요.",
     "createdAndAddedToast": "재생목록을 만들고 노래 {{count}}곡을 추가했어요.",
     "removedFromPlaylistToast": "재생목록에서 노래 {{count}}곡을 제거했어요.",
-    "section": "재생목록",
+    "section": "Playlists",
     "newPlaylist": "[+] 새 재생목록…",
     "removeFromPlaylist": "재생목록에서 제거"
   },
@@ -953,7 +907,9 @@
     "removeSinger": "가수 제거",
     "removeSingerAriaLabel": "{{name}} 제거",
     "confirmRemoveSinger": "가수 제거",
-    "confirmRemoveSingerMessage": "이 가수는 대기열의 노래에 지정되어 있어요. 가수를 제거하면 해당 노래도 대기열에서 함께 제거돼요."
+    "confirmRemoveSingerMessage": "이 가수는 대기열의 노래에 지정되어 있어요. 가수를 제거하면 해당 노래도 대기열에서 함께 제거돼요.",
+    "nextSinger": "Next singer",
+    "addSinger": "Add singer"
   },
   "libraryRecovery": {
     "title": "라이브러리를 찾을 수 없습니다",
@@ -964,9 +920,7 @@
     "locate": "라이브러리 찾기…",
     "locateDescription": "폴더가 이동되었거나 이름이 바뀌었다면 다시 선택하세요.",
     "otherLibraries": "다른 라이브러리 열기",
-    "dialogTitleLocate": "노래방 라이브러리 위치 선택",
-    "createNew": "Create new library…",
-    "switchLibrary": "Switch library"
+    "dialogTitleLocate": "노래방 라이브러리 위치 선택"
   },
   "errors": {
     "library_unavailable": "열린 라이브러리 없음",
@@ -1105,8 +1059,7 @@
         "sameIsrc": "동일한 ISRC",
         "loading": "재생 가능한 버전을 찾는 중…",
         "empty": "다른 소스에서 재생 가능한 버전을 찾지 못했습니다.",
-        "import": "가져오기",
-        "remember": "Remember match"
+        "import": "가져오기"
       },
       "playlistMatch": {
         "find": "재생 가능한 버전 찾기({{count}})",
@@ -1151,8 +1104,8 @@
     "popoverTitle": "YouTube 링크 추가",
     "popoverHint": "공개 동영상 또는 재생목록입니다. YouTube에서 재생되며 OpenKara는 오디오를 다운로드하지 않습니다."
   },
-  "songInfo": {
-    "path": "Location",
-    "title": "Song info"
+  "a11y": {
+    "libraryActions": "Library actions",
+    "separateAll": "Separate all songs"
   }
 }

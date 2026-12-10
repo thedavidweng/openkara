@@ -76,16 +76,13 @@
     "fourStemDetail": "Lebih banyak kontrol atas tiap instrumen, ~2× ruang disk",
     "getStarted": "Mulai",
     "back": "Kembali",
-    "modelDownloadHint": "Model dan runtime-nya diunduh otomatis saat pertama kali Anda memisahkan sebuah lagu.",
-    "continue": "Continue",
-    "doneDescription": "Your library is ready. You can import songs, adjust sources, and change these choices later in Settings.",
-    "doneTitle": "You’re all set"
+    "modelDownloadHint": "Model dan runtime-nya diunduh otomatis saat pertama kali Anda memisahkan sebuah lagu."
   },
   "sidebar": {
-    "library": "PUSTAKA",
+    "library": "Library",
     "allTracks": "Semua Trek",
     "separated": "Sudah Dipisahkan",
-    "localMusic": "MUSIK LOKAL",
+    "localMusic": "Songs",
     "resize": "Ubah ukuran bilah sisi",
     "widthValue": "{{width}} px",
     "sortMode": {
@@ -112,8 +109,23 @@
       "message": "Ini akan memisahkan ulang semua lagu menggunakan mode 4-stem. Penggunaan ruang disk untuk stem akan kira-kira dua kali lipat.",
       "confirm": "Tingkatkan Semua"
     },
-    "onlineSources": "SUMBER ONLINE",
-    "youtubeLink": "Tautan YouTube"
+    "onlineSources": "Online sources",
+    "youtubeLink": "Tautan YouTube",
+    "separateAllMenu": "Separate all…",
+    "confirmSeparateAll": {
+      "title": "Separate all songs",
+      "message": "This will separate every separable song using {{mode}} mode.",
+      "confirm": "Separate all"
+    },
+    "sync": {
+      "upToDate": "Up to date",
+      "publishing": "Publishing",
+      "offline": "Offline",
+      "choiceNeeded": "Choice needed",
+      "keepThisMac": "Keep this Mac’s changes",
+      "keepThisComputer": "Keep this computer’s changes",
+      "useOtherDevice": "Use the other device’s library"
+    }
   },
   "toolbar": {
     "import": "Impor",
@@ -183,8 +195,7 @@
     "importCdgChoice": {
       "title": "Pilih berkas audio CD+G",
       "message": "{{cdgName}} cocok dengan beberapa berkas audio terpilih. Pilih trek mana yang harus menggunakan berkas grafis ini.",
-      "skip": "Lewati pemasangan CD+G",
-      "pair": "Pair with matching audio"
+      "skip": "Lewati pemasangan CD+G"
     },
     "importPrompt": {
       "confirmTitle": "Konfirmasi impor",
@@ -321,8 +332,7 @@
     "singer1": "Penyanyi 1",
     "singer2": "Penyanyi 2",
     "both": "Keduanya",
-    "singer": "Penyanyi",
-    "importFile": "Import lyrics file…"
+    "singer": "Penyanyi"
   },
   "songEdit": {
     "title": "Edit Info Lagu",
@@ -469,16 +479,13 @@
       "tabsLabel": "Tampilan Sumber Streaming",
       "tabs": {
         "installed": "Terpasang ({{count}})",
-        "discover": "Jelajahi",
-        "installedPlain": "Installed"
+        "discover": "Jelajahi"
       },
       "updateAvailable": "Pembaruan tersedia",
       "open": "Buka",
-      "moreActions": "Tindakan lain untuk {{name}}",
-      "moreActionsFor": "More actions for {{name}}",
-      "update": "Update"
+      "moreActions": "Tindakan lain untuk {{name}}"
     },
-    "title": "Pengaturan",
+    "title": "Preferensi",
     "library": {
       "label": "Pustaka Karaoke",
       "noLibrary": "Tidak ada pustaka yang dikonfigurasi",
@@ -549,30 +556,7 @@
       "syncedByOtherApp": "This folder is synced by another app",
       "icloudChoiceMessage": "No iCloud Drive library exists yet. Create an empty library, or move the active local library into iCloud Drive. The old folder is left untouched.",
       "icloudCreate": "Create library",
-      "icloudMoveActive": "Move active library",
-      "active": "Active",
-      "addLibrary": "Add library…",
-      "browse": "Choose…",
-      "chooseFolder": "Choose a library folder",
-      "chooseRemoteFolder": "Choose a folder",
-      "connect": "Connect",
-      "createNewFolder": "Create new folder",
-      "deleteFiles": "Delete library files",
-      "moreActions": "More actions for {{name}}",
-      "noRemoteFolders": "No folders found. You can create a new one.",
-      "removeFromList": "Remove from list",
-      "removeLibraryMessage": "Removing from the list keeps the files. Deleting library files permanently removes the songs and data in this library.",
-      "removeLibraryTitle": "Remove “{{name}}”?",
-      "reveal": "Reveal in Finder",
-      "use": "Use",
-      "webdavFolderFailed": "The server was reached, but the library folder could not be opened or created.",
-      "webdavSignInFailed": "The server rejected the username or password.",
-      "webdavUnreachable": "OpenKara could not reach the server. Check the address and network connection.",
-      "addFolder": "Folder on this computer",
-      "addFolderDescription": "Use a folder on this Mac or an external drive.",
-      "addICloudDescription": "Use the OpenKara folder in iCloud Drive.",
-      "folder": "Folder",
-      "icloudSection": "Syncing"
+      "icloudMoveActive": "Move active library"
     },
     "stemMode": {
       "label": "Mode Pemisahan Stem",
@@ -580,10 +564,7 @@
       "twoStem": "2-Stem",
       "twoStemDescription": "Vokal + Iringan",
       "fourStem": "4-Stem",
-      "fourStemDescription": "Vokal + Drum + Bass + Lainnya",
-      "fourStemPlain": "Vocals, drums, bass and other",
-      "twoStemPlain": "Vocals and accompaniment",
-      "mode": "Mode"
+      "fourStemDescription": "Vokal + Drum + Bass + Lainnya"
     },
     "modelVariant": {
       "label": "Model AI",
@@ -603,10 +584,7 @@
       "statusReadFailed": "Tidak dapat membaca status model.",
       "runtimeRequired": "ONNX Runtime diperlukan",
       "delete": "Hapus",
-      "download": "Unduh",
-      "highQuality": "Higher quality",
-      "standard": "Standard",
-      "model": "Model"
+      "download": "Unduh"
     },
     "runtime": {
       "label": "ONNX Runtime",
@@ -659,10 +637,7 @@
         "loadFailed": "Gagal memuat ONNX Runtime: {{error}}",
         "loadFailedHint": "Runtime sudah diunduh tetapi tidak dapat dimuat; ini bukan masalah jaringan. Periksa detail kesalahan.",
         "retryDownload": "Coba Lagi"
-      },
-      "updates": "Runtime updates",
-      "updatesDescription": "Check for a newer separation runtime.",
-      "runtime": "Runtime"
+      }
     },
     "hideBatchSeparate": {
       "hide": "Sembunyikan “Pisahkan Semua”",
@@ -681,9 +656,7 @@
     },
     "outputDevice": {
       "label": "Perangkat Keluaran",
-      "systemDefault": "Default Sistem",
-      "description": "Choose where playback sound is sent.",
-      "output": "Output"
+      "systemDefault": "Default Sistem"
     },
     "eq": {
       "label": "Ekualiser",
@@ -722,8 +695,7 @@
       "duration": "Durasi"
     },
     "language": {
-      "label": "Bahasa",
-      "description": "Choose the language used in OpenKara."
+      "label": "Bahasa"
     },
     "dangerZone": {
       "label": "Zona Bahaya",
@@ -745,8 +717,7 @@
       "confirmDeleteModel": "Anda yakin ingin menghapus model ini? Anda perlu mengunduhnya ulang untuk menggunakannya lagi.",
       "deleteRuntime": "Hapus ONNX Runtime",
       "deleteRuntimeDescription": "Hapus pustaka ONNX Runtime untuk membebaskan ruang disk. Ini akan diunduh ulang saat Anda memulai pemisahan.",
-      "deleteRuntimeButton": "Hapus Runtime",
-      "note": "These actions cannot be undone. OpenKara asks before deleting anything."
+      "deleteRuntimeButton": "Hapus Runtime"
     },
     "confirmDeleteStems": {
       "title": "Hapus Semua Stem Terpisah",
@@ -780,10 +751,7 @@
       "webgpuDescription": "Akselerasi WebGPU",
       "incompatible": "Tidak kompatibel",
       "incompatibleWarning": "Penyedia ini tidak kompatibel dengan perangkat ini. Ganti ke CPU di Pengaturan.",
-      "note": "Perubahan berlaku pada pemisahan berikutnya.",
-      "acceleration": "Acceleration",
-      "webgpuPlain": "Graphics card",
-      "xnnpackPlain": "Optimized CPU"
+      "note": "Perubahan berlaku pada pemisahan berikutnya."
     },
     "integrity": {
       "checkButton": "Periksa integritas pustaka",
@@ -821,11 +789,7 @@
       "pinned": "disematkan",
       "clearButton": "Bersihkan Cache",
       "clearing": "Menghapus…",
-      "evicted": "{{count}} entri dikeluarkan.",
-      "clearMessage": "Songs kept for offline playback will be removed. They download again when you play them.",
-      "clearTitle": "Clear offline storage?",
-      "limit": "Storage limit",
-      "usage": "Used: {{used}} of {{limit}}"
+      "evicted": "{{count}} entri dikeluarkan."
     },
     "remoteDiagnostics": {
       "label": "Diagnostik Jarak Jauh",
@@ -853,9 +817,7 @@
       "upToDate": "Semua model sudah versi terbaru.",
       "checkFailed": "Pemeriksaan pembaruan gagal.",
       "updateAvailable": "Pembaruan {{variant}} tersedia ({{version}})",
-      "updateButton": "Perbarui",
-      "description": "Check whether updated separation models are available.",
-      "label": "Model updates"
+      "updateButton": "Perbarui"
     },
     "about": {
       "label": "Tentang",
@@ -871,10 +833,7 @@
       "logFile": "Berkas log",
       "reportHint": "Melaporkan bug? Salin info ini ke laporan Anda dan lampirkan berkas log yang ditampilkan di atas.",
       "copyDebugInfo": "Salin info debug",
-      "copied": "Disalin!",
-      "license": "License",
-      "licensesLink": "View open-source licenses",
-      "licenseName": "AGPL-3.0-only"
+      "copied": "Disalin!"
     },
     "hideUpgradeAll": {
       "hide": "Sembunyikan \"Upgrade Semua ke 4-stem\"",
@@ -908,11 +867,6 @@
       "choiceNeeded": "Choice needed",
       "conflictKeepComputer": "Keep this computer's changes",
       "conflictUseOther": "Use the other device's library"
-    },
-    "advanced": "Advanced",
-    "general": {
-      "label": "General",
-      "reporting": "Reporting a bug? Copy this info into your report."
     }
   },
   "bootstrap": {
@@ -932,7 +886,7 @@
     "retryDownload": "Coba Lagi"
   },
   "playlist": {
-    "create": "Daftar Putar Baru",
+    "create": "New Playlist…",
     "name": "Nama daftar putar",
     "rename": "Ganti nama",
     "delete": "Hapus Daftar Putar",
@@ -941,7 +895,7 @@
     "addedToast": "Menambahkan {{count}} lagu ke daftar putar.",
     "createdAndAddedToast": "Membuat daftar putar dan menambahkan {{count}} lagu.",
     "removedFromPlaylistToast": "Menghapus {{count}} lagu dari daftar putar.",
-    "section": "DAFTAR PUTAR",
+    "section": "Playlists",
     "newPlaylist": "[+] Daftar Putar Baru…",
     "removeFromPlaylist": "Hapus dari Daftar Putar"
   },
@@ -953,7 +907,9 @@
     "removeSinger": "Hapus penyanyi",
     "removeSingerAriaLabel": "Hapus {{name}}",
     "confirmRemoveSinger": "Hapus Penyanyi",
-    "confirmRemoveSingerMessage": "Penyanyi ini ditetapkan ke lagu di antrean. Menghapusnya juga akan menghapus lagu-lagu tersebut dari antrean."
+    "confirmRemoveSingerMessage": "Penyanyi ini ditetapkan ke lagu di antrean. Menghapusnya juga akan menghapus lagu-lagu tersebut dari antrean.",
+    "nextSinger": "Next singer",
+    "addSinger": "Add singer"
   },
   "libraryRecovery": {
     "title": "Pustaka Anda tidak ditemukan",
@@ -964,9 +920,7 @@
     "locate": "Cari pustaka…",
     "locateDescription": "Pilih folder jika dipindahkan atau diganti namanya.",
     "otherLibraries": "Buka pustaka lain",
-    "dialogTitleLocate": "Cari Pustaka Karaoke Anda",
-    "createNew": "Create new library…",
-    "switchLibrary": "Switch library"
+    "dialogTitleLocate": "Cari Pustaka Karaoke Anda"
   },
   "errors": {
     "library_unavailable": "Tidak ada pustaka yang terbuka",
@@ -1105,8 +1059,7 @@
         "sameIsrc": "ISRC sama",
         "loading": "Mencari versi yang bisa diputar…",
         "empty": "Tidak ada versi yang bisa diputar di sumber Anda yang lain.",
-        "import": "Impor",
-        "remember": "Remember match"
+        "import": "Impor"
       },
       "playlistMatch": {
         "find": "Cari versi yang bisa diputar ({{count}})",
@@ -1151,8 +1104,8 @@
     "popoverTitle": "Tambahkan tautan YouTube",
     "popoverHint": "Video atau playlist publik. Diputar dari YouTube — OpenKara tidak mengunduh audionya."
   },
-  "songInfo": {
-    "path": "Location",
-    "title": "Song info"
+  "a11y": {
+    "libraryActions": "Library actions",
+    "separateAll": "Separate all songs"
   }
 }

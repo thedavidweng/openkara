@@ -76,16 +76,13 @@
     "fourStemDetail": "Tek tek enstrümanlar üzerinde daha fazla denetim, ~2× disk alanı",
     "getStarted": "Başla",
     "back": "Geri",
-    "modelDownloadHint": "Model ve çalışma zamanı, bir şarkıyı ilk kez ayırdığınızda otomatik olarak indirilir.",
-    "continue": "Continue",
-    "doneDescription": "Your library is ready. You can import songs, adjust sources, and change these choices later in Settings.",
-    "doneTitle": "You’re all set"
+    "modelDownloadHint": "Model ve çalışma zamanı, bir şarkıyı ilk kez ayırdığınızda otomatik olarak indirilir."
   },
   "sidebar": {
-    "library": "KİTAPLIK",
+    "library": "Library",
     "allTracks": "Tüm Parçalar",
     "separated": "Ayrılmış",
-    "localMusic": "YEREL MÜZİK",
+    "localMusic": "Songs",
     "resize": "Kenar çubuğunu yeniden boyutlandır",
     "widthValue": "{{width}} px",
     "sortMode": {
@@ -112,8 +109,23 @@
       "message": "Bu, tüm şarkıları 4 katman modunu kullanarak yeniden ayırır. Katmanlar için disk alanı kullanımı yaklaşık iki katına çıkar.",
       "confirm": "Tümünü Yükselt"
     },
-    "onlineSources": "ÇEVRİMİÇİ KAYNAKLAR",
-    "youtubeLink": "YouTube bağlantısı"
+    "onlineSources": "Online sources",
+    "youtubeLink": "YouTube bağlantısı",
+    "separateAllMenu": "Separate all…",
+    "confirmSeparateAll": {
+      "title": "Separate all songs",
+      "message": "This will separate every separable song using {{mode}} mode.",
+      "confirm": "Separate all"
+    },
+    "sync": {
+      "upToDate": "Up to date",
+      "publishing": "Publishing",
+      "offline": "Offline",
+      "choiceNeeded": "Choice needed",
+      "keepThisMac": "Keep this Mac’s changes",
+      "keepThisComputer": "Keep this computer’s changes",
+      "useOtherDevice": "Use the other device’s library"
+    }
   },
   "toolbar": {
     "import": "İçe Aktar",
@@ -184,8 +196,7 @@
     "importCdgChoice": {
       "title": "Bir CD+G ses dosyası seçin",
       "message": "{{cdgName}}, birden fazla seçili ses dosyasıyla eşleşiyor. Bu grafik dosyasını hangi parçanın kullanacağını seçin.",
-      "skip": "CD+G eşleştirmesini atla",
-      "pair": "Pair with matching audio"
+      "skip": "CD+G eşleştirmesini atla"
     },
     "importPrompt": {
       "confirmTitle": "İçe aktarmayı onayla",
@@ -321,8 +332,7 @@
     "singer1": "Şarkıcı 1",
     "singer2": "Şarkıcı 2",
     "both": "İkisi de",
-    "singer": "Şarkıcı",
-    "importFile": "Import lyrics file…"
+    "singer": "Şarkıcı"
   },
   "songEdit": {
     "title": "Şarkı Bilgisini Düzenle",
@@ -469,16 +479,13 @@
       "tabsLabel": "Akış kaynağı görünümleri",
       "tabs": {
         "installed": "Yüklü ({{count}})",
-        "discover": "Keşfet",
-        "installedPlain": "Installed"
+        "discover": "Keşfet"
       },
       "updateAvailable": "Güncelleme var",
       "open": "Aç",
-      "moreActions": "{{name}} için diğer işlemler",
-      "moreActionsFor": "More actions for {{name}}",
-      "update": "Update"
+      "moreActions": "{{name}} için diğer işlemler"
     },
-    "title": "Ayarlar",
+    "title": "Tercihler",
     "library": {
       "label": "Karaoke Kitaplığı",
       "noLibrary": "Yapılandırılmış kitaplık yok",
@@ -549,30 +556,7 @@
       "syncedByOtherApp": "This folder is synced by another app",
       "icloudChoiceMessage": "No iCloud Drive library exists yet. Create an empty library, or move the active local library into iCloud Drive. The old folder is left untouched.",
       "icloudCreate": "Create library",
-      "icloudMoveActive": "Move active library",
-      "active": "Active",
-      "addLibrary": "Add library…",
-      "browse": "Choose…",
-      "chooseFolder": "Choose a library folder",
-      "chooseRemoteFolder": "Choose a folder",
-      "connect": "Connect",
-      "createNewFolder": "Create new folder",
-      "deleteFiles": "Delete library files",
-      "moreActions": "More actions for {{name}}",
-      "noRemoteFolders": "No folders found. You can create a new one.",
-      "removeFromList": "Remove from list",
-      "removeLibraryMessage": "Removing from the list keeps the files. Deleting library files permanently removes the songs and data in this library.",
-      "removeLibraryTitle": "Remove “{{name}}”?",
-      "reveal": "Reveal in Finder",
-      "use": "Use",
-      "webdavFolderFailed": "The server was reached, but the library folder could not be opened or created.",
-      "webdavSignInFailed": "The server rejected the username or password.",
-      "webdavUnreachable": "OpenKara could not reach the server. Check the address and network connection.",
-      "addFolder": "Folder on this computer",
-      "addFolderDescription": "Use a folder on this Mac or an external drive.",
-      "addICloudDescription": "Use the OpenKara folder in iCloud Drive.",
-      "folder": "Folder",
-      "icloudSection": "Syncing"
+      "icloudMoveActive": "Move active library"
     },
     "stemMode": {
       "label": "Katman Ayırma Modu",
@@ -580,10 +564,7 @@
       "twoStem": "2 Katman",
       "twoStemDescription": "Vokal + Eşlik",
       "fourStem": "4 Katman",
-      "fourStemDescription": "Vokal + Davul + Bas + Diğer",
-      "fourStemPlain": "Vocals, drums, bass and other",
-      "twoStemPlain": "Vocals and accompaniment",
-      "mode": "Mode"
+      "fourStemDescription": "Vokal + Davul + Bas + Diğer"
     },
     "modelVariant": {
       "label": "Yapay Zeka Modeli",
@@ -603,10 +584,7 @@
       "statusReadFailed": "Model durumu okunamadı.",
       "runtimeRequired": "ONNX Runtime gerekli",
       "delete": "Sil",
-      "download": "İndir",
-      "highQuality": "Higher quality",
-      "standard": "Standard",
-      "model": "Model"
+      "download": "İndir"
     },
     "runtime": {
       "label": "ONNX Runtime",
@@ -659,10 +637,7 @@
         "loadFailed": "ONNX Runtime yüklenemedi: {{error}}",
         "loadFailedHint": "Runtime indirildi ancak bu sistemde yüklenemiyor; bu bir ağ sorunu değil. Hata ayrıntılarına bakın.",
         "retryDownload": "Yeniden Dene"
-      },
-      "updates": "Runtime updates",
-      "updatesDescription": "Check for a newer separation runtime.",
-      "runtime": "Runtime"
+      }
     },
     "hideBatchSeparate": {
       "hide": "“Tümünü Ayır”ı gizle",
@@ -681,9 +656,7 @@
     },
     "outputDevice": {
       "label": "Çıkış Aygıtı",
-      "systemDefault": "Sistem Varsayılanı",
-      "description": "Choose where playback sound is sent.",
-      "output": "Output"
+      "systemDefault": "Sistem Varsayılanı"
     },
     "eq": {
       "label": "Ekolayzer",
@@ -722,8 +695,7 @@
       "duration": "Süre"
     },
     "language": {
-      "label": "Dil",
-      "description": "Choose the language used in OpenKara."
+      "label": "Dil"
     },
     "dangerZone": {
       "label": "Tehlikeli Bölge",
@@ -745,8 +717,7 @@
       "confirmDeleteModel": "Bu modeli silmek istediğinizden emin misiniz? Tekrar kullanmak için yeniden indirmeniz gerekecek.",
       "deleteRuntime": "ONNX Runtime'ı Sil",
       "deleteRuntimeDescription": "Disk alanı açmak için ONNX Runtime kütüphanesini kaldırır. Bir ayırma başlattığınızda yeniden indirilir.",
-      "deleteRuntimeButton": "Çalışma Zamanını Sil",
-      "note": "These actions cannot be undone. OpenKara asks before deleting anything."
+      "deleteRuntimeButton": "Çalışma Zamanını Sil"
     },
     "confirmDeleteStems": {
       "title": "Tüm Ayrılmış Katmanları Sil",
@@ -780,10 +751,7 @@
       "webgpuDescription": "WebGPU hızlandırma",
       "incompatible": "Uyumlu değil",
       "incompatibleWarning": "Bu sağlayıcı bu cihazla uyumlu değil. Ayarlar'dan CPU'ya geçin.",
-      "note": "Değişiklikler bir sonraki ayırmada geçerli olur.",
-      "acceleration": "Acceleration",
-      "webgpuPlain": "Graphics card",
-      "xnnpackPlain": "Optimized CPU"
+      "note": "Değişiklikler bir sonraki ayırmada geçerli olur."
     },
     "integrity": {
       "checkButton": "Kitaplık bütünlüğünü denetle",
@@ -821,11 +789,7 @@
       "pinned": "sabitlenmiş",
       "clearButton": "Önbelleği Temizle",
       "clearing": "Temizleniyor…",
-      "evicted": "{{count}} girdi temizlendi.",
-      "clearMessage": "Songs kept for offline playback will be removed. They download again when you play them.",
-      "clearTitle": "Clear offline storage?",
-      "limit": "Storage limit",
-      "usage": "Used: {{used}} of {{limit}}"
+      "evicted": "{{count}} girdi temizlendi."
     },
     "remoteDiagnostics": {
       "label": "Uzak Tanılama",
@@ -853,9 +817,7 @@
       "upToDate": "Tüm modeller güncel.",
       "checkFailed": "Güncelleme denetimi başarısız oldu.",
       "updateAvailable": "{{variant}} güncellemesi mevcut ({{version}})",
-      "updateButton": "Güncelle",
-      "description": "Check whether updated separation models are available.",
-      "label": "Model updates"
+      "updateButton": "Güncelle"
     },
     "about": {
       "label": "Hakkında",
@@ -871,10 +833,7 @@
       "logFile": "Günlük dosyası",
       "reportHint": "Hata mı bildiriyorsunuz? Bu bilgileri raporunuza kopyalayın ve yukarıda gösterilen günlük dosyasını ekleyin.",
       "copyDebugInfo": "Hata ayıklama bilgisini kopyala",
-      "copied": "Kopyalandı!",
-      "license": "License",
-      "licensesLink": "View open-source licenses",
-      "licenseName": "AGPL-3.0-only"
+      "copied": "Kopyalandı!"
     },
     "hideUpgradeAll": {
       "hide": "“Tümünü 4-stem’e yükselt”i gizle",
@@ -908,11 +867,6 @@
       "choiceNeeded": "Choice needed",
       "conflictKeepComputer": "Keep this computer's changes",
       "conflictUseOther": "Use the other device's library"
-    },
-    "advanced": "Advanced",
-    "general": {
-      "label": "General",
-      "reporting": "Reporting a bug? Copy this info into your report."
     }
   },
   "bootstrap": {
@@ -932,7 +886,7 @@
     "retryDownload": "Yeniden Dene"
   },
   "playlist": {
-    "create": "Yeni Çalma Listesi",
+    "create": "New Playlist…",
     "name": "Çalma listesi adı",
     "rename": "Yeniden Adlandır",
     "delete": "Çalma Listesini Sil",
@@ -941,7 +895,7 @@
     "addedToast": "Çalma listesine {{count}} şarkı eklendi.",
     "createdAndAddedToast": "Çalma listesi oluşturuldu ve {{count}} şarkı eklendi.",
     "removedFromPlaylistToast": "Çalma listesinden {{count}} şarkı kaldırıldı.",
-    "section": "ÇALMA LİSTELERİ",
+    "section": "Playlists",
     "newPlaylist": "[+] Yeni Çalma Listesi…",
     "removeFromPlaylist": "Çalma Listesinden Kaldır"
   },
@@ -953,7 +907,9 @@
     "removeSinger": "Şarkıcıyı kaldır",
     "removeSingerAriaLabel": "{{name}} adlı kişiyi kaldır",
     "confirmRemoveSinger": "Şarkıcıyı Kaldır",
-    "confirmRemoveSingerMessage": "Bu şarkıcı, kuyruktaki şarkılara atanmış. Şarkıcıyı kaldırmak, bu şarkıları da kuyruktan kaldırır."
+    "confirmRemoveSingerMessage": "Bu şarkıcı, kuyruktaki şarkılara atanmış. Şarkıcıyı kaldırmak, bu şarkıları da kuyruktan kaldırır.",
+    "nextSinger": "Next singer",
+    "addSinger": "Add singer"
   },
   "libraryRecovery": {
     "title": "Kitaplığınız bulunamadı",
@@ -964,9 +920,7 @@
     "locate": "Kitaplığı bul…",
     "locateDescription": "Klasör taşındıysa veya yeniden adlandırıldıysa onu seçin.",
     "otherLibraries": "Başka bir kitaplık aç",
-    "dialogTitleLocate": "Karaoke Kitaplığınızı bulun",
-    "createNew": "Create new library…",
-    "switchLibrary": "Switch library"
+    "dialogTitleLocate": "Karaoke Kitaplığınızı bulun"
   },
   "errors": {
     "library_unavailable": "Açık kitaplık yok",
@@ -1106,8 +1060,7 @@
         "sameIsrc": "Aynı ISRC",
         "loading": "Çalınabilir sürümler aranıyor…",
         "empty": "Diğer kaynaklarınızda çalınabilir bir sürüm bulunamadı.",
-        "import": "İçe aktar",
-        "remember": "Remember match"
+        "import": "İçe aktar"
       },
       "playlistMatch": {
         "find": "Çalınabilir sürümleri bul ({{count}})",
@@ -1152,8 +1105,8 @@
     "popoverTitle": "YouTube bağlantısı ekle",
     "popoverHint": "Herkese açık video veya çalma listesi. YouTube’dan oynatılır — OpenKara sesi indirmez."
   },
-  "songInfo": {
-    "path": "Location",
-    "title": "Song info"
+  "a11y": {
+    "libraryActions": "Library actions",
+    "separateAll": "Separate all songs"
   }
 }

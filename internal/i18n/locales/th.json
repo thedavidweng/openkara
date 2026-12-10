@@ -76,16 +76,13 @@
     "fourStemDetail": "ควบคุมเครื่องดนตรีแต่ละชิ้นได้มากขึ้น ใช้พื้นที่ดิสก์ราว 2 เท่า",
     "getStarted": "เริ่มต้นใช้งาน",
     "back": "ย้อนกลับ",
-    "modelDownloadHint": "โมเดลและรันไทม์จะดาวน์โหลดโดยอัตโนมัติเมื่อคุณแยกเสียงเพลงเป็นครั้งแรก",
-    "continue": "Continue",
-    "doneDescription": "Your library is ready. You can import songs, adjust sources, and change these choices later in Settings.",
-    "doneTitle": "You’re all set"
+    "modelDownloadHint": "โมเดลและรันไทม์จะดาวน์โหลดโดยอัตโนมัติเมื่อคุณแยกเสียงเพลงเป็นครั้งแรก"
   },
   "sidebar": {
-    "library": "คลังเพลง",
+    "library": "Library",
     "allTracks": "เพลงทั้งหมด",
     "separated": "แยกเสียงแล้ว",
-    "localMusic": "เพลงในเครื่อง",
+    "localMusic": "Songs",
     "resize": "ปรับขนาดแถบด้านข้าง",
     "widthValue": "{{width}} px",
     "sortMode": {
@@ -112,8 +109,23 @@
       "message": "การดำเนินการนี้จะแยกเสียงทุกเพลงใหม่โดยใช้โหมด 4สเต็ม การใช้พื้นที่ดิสก์สำหรับสเต็มจะเพิ่มขึ้นราวสองเท่า",
       "confirm": "อัปเกรดทั้งหมด"
     },
-    "onlineSources": "แหล่งออนไลน์",
-    "youtubeLink": "ลิงก์ YouTube"
+    "onlineSources": "Online sources",
+    "youtubeLink": "ลิงก์ YouTube",
+    "separateAllMenu": "Separate all…",
+    "confirmSeparateAll": {
+      "title": "Separate all songs",
+      "message": "This will separate every separable song using {{mode}} mode.",
+      "confirm": "Separate all"
+    },
+    "sync": {
+      "upToDate": "Up to date",
+      "publishing": "Publishing",
+      "offline": "Offline",
+      "choiceNeeded": "Choice needed",
+      "keepThisMac": "Keep this Mac’s changes",
+      "keepThisComputer": "Keep this computer’s changes",
+      "useOtherDevice": "Use the other device’s library"
+    }
   },
   "toolbar": {
     "import": "นำเข้า",
@@ -183,8 +195,7 @@
     "importCdgChoice": {
       "title": "เลือกไฟล์เสียง CD+G",
       "message": "{{cdgName}} ตรงกับไฟล์เสียงที่เลือกไว้หลายไฟล์ เลือกว่าจะให้แทร็กใดใช้ไฟล์กราฟิกนี้",
-      "skip": "ข้ามการจับคู่ CD+G",
-      "pair": "Pair with matching audio"
+      "skip": "ข้ามการจับคู่ CD+G"
     },
     "importPrompt": {
       "confirmTitle": "ยืนยันการนำเข้า",
@@ -321,8 +332,7 @@
     "singer1": "นักร้อง 1",
     "singer2": "นักร้อง 2",
     "both": "ทั้งคู่",
-    "singer": "นักร้อง",
-    "importFile": "Import lyrics file…"
+    "singer": "นักร้อง"
   },
   "songEdit": {
     "title": "แก้ไขข้อมูลเพลง",
@@ -469,14 +479,11 @@
       "tabsLabel": "มุมมองแหล่งสตรีมมิง",
       "tabs": {
         "installed": "ติดตั้งแล้ว ({{count}})",
-        "discover": "ค้นหา",
-        "installedPlain": "Installed"
+        "discover": "ค้นหา"
       },
       "updateAvailable": "มีอัปเดต",
       "open": "เปิด",
-      "moreActions": "การดำเนินการเพิ่มเติมสำหรับ {{name}}",
-      "moreActionsFor": "More actions for {{name}}",
-      "update": "Update"
+      "moreActions": "การดำเนินการเพิ่มเติมสำหรับ {{name}}"
     },
     "title": "การตั้งค่า",
     "library": {
@@ -549,30 +556,7 @@
       "syncedByOtherApp": "This folder is synced by another app",
       "icloudChoiceMessage": "No iCloud Drive library exists yet. Create an empty library, or move the active local library into iCloud Drive. The old folder is left untouched.",
       "icloudCreate": "Create library",
-      "icloudMoveActive": "Move active library",
-      "active": "Active",
-      "addLibrary": "Add library…",
-      "browse": "Choose…",
-      "chooseFolder": "Choose a library folder",
-      "chooseRemoteFolder": "Choose a folder",
-      "connect": "Connect",
-      "createNewFolder": "Create new folder",
-      "deleteFiles": "Delete library files",
-      "moreActions": "More actions for {{name}}",
-      "noRemoteFolders": "No folders found. You can create a new one.",
-      "removeFromList": "Remove from list",
-      "removeLibraryMessage": "Removing from the list keeps the files. Deleting library files permanently removes the songs and data in this library.",
-      "removeLibraryTitle": "Remove “{{name}}”?",
-      "reveal": "Reveal in Finder",
-      "use": "Use",
-      "webdavFolderFailed": "The server was reached, but the library folder could not be opened or created.",
-      "webdavSignInFailed": "The server rejected the username or password.",
-      "webdavUnreachable": "OpenKara could not reach the server. Check the address and network connection.",
-      "addFolder": "Folder on this computer",
-      "addFolderDescription": "Use a folder on this Mac or an external drive.",
-      "addICloudDescription": "Use the OpenKara folder in iCloud Drive.",
-      "folder": "Folder",
-      "icloudSection": "Syncing"
+      "icloudMoveActive": "Move active library"
     },
     "stemMode": {
       "label": "โหมดการแยกสเต็ม",
@@ -580,10 +564,7 @@
       "twoStem": "2สเต็ม",
       "twoStemDescription": "เสียงร้อง + ดนตรีประกอบ",
       "fourStem": "4สเต็ม",
-      "fourStemDescription": "เสียงร้อง + กลอง + เบส + อื่นๆ",
-      "fourStemPlain": "Vocals, drums, bass and other",
-      "twoStemPlain": "Vocals and accompaniment",
-      "mode": "Mode"
+      "fourStemDescription": "เสียงร้อง + กลอง + เบส + อื่นๆ"
     },
     "modelVariant": {
       "label": "โมเดล AI",
@@ -603,10 +584,7 @@
       "statusReadFailed": "ไม่สามารถอ่านสถานะโมเดลได้",
       "runtimeRequired": "ต้องมี ONNX Runtime",
       "delete": "ลบ",
-      "download": "ดาวน์โหลด",
-      "highQuality": "Higher quality",
-      "standard": "Standard",
-      "model": "Model"
+      "download": "ดาวน์โหลด"
     },
     "runtime": {
       "label": "ONNX Runtime",
@@ -659,10 +637,7 @@
         "loadFailed": "การโหลด ONNX Runtime ล้มเหลว: {{error}}",
         "loadFailedHint": "ดาวน์โหลดรันไทม์แล้วแต่โหลดไม่ได้ ไม่ใช่ปัญหาเครือข่าย โปรดดูรายละเอียดข้อผิดพลาด",
         "retryDownload": "ลองใหม่"
-      },
-      "updates": "Runtime updates",
-      "updatesDescription": "Check for a newer separation runtime.",
-      "runtime": "Runtime"
+      }
     },
     "hideBatchSeparate": {
       "hide": "ซ่อน “แยกเสียงทั้งหมด”",
@@ -681,9 +656,7 @@
     },
     "outputDevice": {
       "label": "อุปกรณ์เอาต์พุต",
-      "systemDefault": "ค่าเริ่มต้นของระบบ",
-      "description": "Choose where playback sound is sent.",
-      "output": "Output"
+      "systemDefault": "ค่าเริ่มต้นของระบบ"
     },
     "eq": {
       "label": "อีควอไลเซอร์",
@@ -722,8 +695,7 @@
       "duration": "ระยะเวลา"
     },
     "language": {
-      "label": "ภาษา",
-      "description": "Choose the language used in OpenKara."
+      "label": "ภาษา"
     },
     "dangerZone": {
       "label": "โซนอันตราย",
@@ -745,8 +717,7 @@
       "confirmDeleteModel": "คุณแน่ใจหรือไม่ว่าต้องการลบโมเดลนี้? คุณจะต้องดาวน์โหลดใหม่เพื่อใช้งานอีกครั้ง",
       "deleteRuntime": "ลบ ONNX Runtime",
       "deleteRuntimeDescription": "ลบไลบรารี ONNX Runtime เพื่อเพิ่มพื้นที่ดิสก์ จะถูกดาวน์โหลดใหม่เมื่อคุณเริ่มการแยกเสียง",
-      "deleteRuntimeButton": "ลบรันไทม์",
-      "note": "These actions cannot be undone. OpenKara asks before deleting anything."
+      "deleteRuntimeButton": "ลบรันไทม์"
     },
     "confirmDeleteStems": {
       "title": "ลบสเต็มที่แยกไว้ทั้งหมด",
@@ -780,10 +751,7 @@
       "webgpuDescription": "การเร่งด้วย WebGPU",
       "incompatible": "ไม่รองรับ",
       "incompatibleWarning": "ตัวประมวลผลนี้ไม่รองรับอุปกรณ์นี้ โปรดเปลี่ยนเป็น CPU ในการตั้งค่า",
-      "note": "การเปลี่ยนแปลงจะมีผลในการแยกเสียงครั้งถัดไป",
-      "acceleration": "Acceleration",
-      "webgpuPlain": "Graphics card",
-      "xnnpackPlain": "Optimized CPU"
+      "note": "การเปลี่ยนแปลงจะมีผลในการแยกเสียงครั้งถัดไป"
     },
     "integrity": {
       "checkButton": "ตรวจสอบความสมบูรณ์ของคลังเพลง",
@@ -821,11 +789,7 @@
       "pinned": "ปักหมุดแล้ว",
       "clearButton": "ล้างแคช",
       "clearing": "กำลังล้าง…",
-      "evicted": "ล้าง {{count}} รายการแล้ว",
-      "clearMessage": "Songs kept for offline playback will be removed. They download again when you play them.",
-      "clearTitle": "Clear offline storage?",
-      "limit": "Storage limit",
-      "usage": "Used: {{used}} of {{limit}}"
+      "evicted": "ล้าง {{count}} รายการแล้ว"
     },
     "remoteDiagnostics": {
       "label": "การวินิจฉัยระยะไกล",
@@ -853,9 +817,7 @@
       "upToDate": "โมเดลทั้งหมดเป็นเวอร์ชันล่าสุดแล้ว",
       "checkFailed": "การตรวจหาการอัปเดตล้มเหลว",
       "updateAvailable": "มีการอัปเดต {{variant}} ({{version}})",
-      "updateButton": "อัปเดต",
-      "description": "Check whether updated separation models are available.",
-      "label": "Model updates"
+      "updateButton": "อัปเดต"
     },
     "about": {
       "label": "เกี่ยวกับ",
@@ -871,10 +833,7 @@
       "logFile": "ไฟล์บันทึก",
       "reportHint": "กำลังรายงานข้อบกพร่องอยู่หรือไม่? คัดลอกข้อมูลนี้ลงในรายงานของคุณและแนบไฟล์บันทึกที่แสดงด้านบน",
       "copyDebugInfo": "คัดลอกข้อมูลดีบัก",
-      "copied": "คัดลอกแล้ว!",
-      "license": "License",
-      "licensesLink": "View open-source licenses",
-      "licenseName": "AGPL-3.0-only"
+      "copied": "คัดลอกแล้ว!"
     },
     "hideUpgradeAll": {
       "hide": "ซ่อน “อัปเกรดทั้งหมดเป็น 4-stem”",
@@ -908,11 +867,6 @@
       "choiceNeeded": "Choice needed",
       "conflictKeepComputer": "Keep this computer's changes",
       "conflictUseOther": "Use the other device's library"
-    },
-    "advanced": "Advanced",
-    "general": {
-      "label": "General",
-      "reporting": "Reporting a bug? Copy this info into your report."
     }
   },
   "bootstrap": {
@@ -932,7 +886,7 @@
     "retryDownload": "ลองใหม่"
   },
   "playlist": {
-    "create": "เพลย์ลิสต์ใหม่",
+    "create": "New Playlist…",
     "name": "ชื่อเพลย์ลิสต์",
     "rename": "เปลี่ยนชื่อ",
     "delete": "ลบเพลย์ลิสต์",
@@ -941,7 +895,7 @@
     "addedToast": "เพิ่ม {{count}} เพลงไปยังเพลย์ลิสต์แล้ว",
     "createdAndAddedToast": "สร้างเพลย์ลิสต์และเพิ่ม {{count}} เพลงแล้ว",
     "removedFromPlaylistToast": "นำ {{count}} เพลงออกจากเพลย์ลิสต์แล้ว",
-    "section": "เพลย์ลิสต์",
+    "section": "Playlists",
     "newPlaylist": "[+] เพลย์ลิสต์ใหม่…",
     "removeFromPlaylist": "นำออกจากเพลย์ลิสต์"
   },
@@ -953,7 +907,9 @@
     "removeSinger": "ลบนักร้อง",
     "removeSingerAriaLabel": "ลบ {{name}}",
     "confirmRemoveSinger": "ลบนักร้อง",
-    "confirmRemoveSingerMessage": "นักร้องคนนี้ถูกกำหนดให้กับเพลงในคิว การลบออกจะลบเพลงเหล่านั้นออกจากคิวด้วย"
+    "confirmRemoveSingerMessage": "นักร้องคนนี้ถูกกำหนดให้กับเพลงในคิว การลบออกจะลบเพลงเหล่านั้นออกจากคิวด้วย",
+    "nextSinger": "Next singer",
+    "addSinger": "Add singer"
   },
   "libraryRecovery": {
     "title": "ไม่พบคลังเพลงของคุณ",
@@ -964,9 +920,7 @@
     "locate": "ค้นหาคลังเพลง…",
     "locateDescription": "เลือกโฟลเดอร์หากถูกย้ายหรือเปลี่ยนชื่อ",
     "otherLibraries": "เปิดคลังเพลงอื่น",
-    "dialogTitleLocate": "ระบุตำแหน่งคลังเพลงคาราโอเกะของคุณ",
-    "createNew": "Create new library…",
-    "switchLibrary": "Switch library"
+    "dialogTitleLocate": "ระบุตำแหน่งคลังเพลงคาราโอเกะของคุณ"
   },
   "errors": {
     "library_unavailable": "ไม่มีคลังเพลงที่เปิดอยู่",
@@ -1105,8 +1059,7 @@
         "sameIsrc": "ISRC เดียวกัน",
         "loading": "กำลังค้นหาเวอร์ชันที่เล่นได้…",
         "empty": "ไม่พบเวอร์ชันที่เล่นได้ในแหล่งอื่นของคุณ",
-        "import": "นำเข้า",
-        "remember": "Remember match"
+        "import": "นำเข้า"
       },
       "playlistMatch": {
         "find": "ค้นหาเวอร์ชันที่เล่นได้ ({{count}})",
@@ -1151,8 +1104,8 @@
     "popoverTitle": "เพิ่มลิงก์ YouTube",
     "popoverHint": "วิดีโอหรือเพลย์ลิสต์สาธารณะ เล่นจาก YouTube — OpenKara ไม่ดาวน์โหลดเสียง"
   },
-  "songInfo": {
-    "path": "Location",
-    "title": "Song info"
+  "a11y": {
+    "libraryActions": "Library actions",
+    "separateAll": "Separate all songs"
   }
 }

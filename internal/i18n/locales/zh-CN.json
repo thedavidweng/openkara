@@ -42,7 +42,9 @@
     "stereoMeter": "立体声电平表",
     "streamingBrowser": "流媒体浏览器",
     "windowChrome": "窗口工具栏",
-    "youtubeStage": "YouTube 舞台"
+    "youtubeStage": "YouTube 舞台",
+    "libraryActions": "曲库操作",
+    "separateAll": "分离全部歌曲"
   },
   "app": {
     "name": "OpenKara"
@@ -98,15 +100,15 @@
     "remoteProvider": {
       "googleDrive": {
         "title": "Google Drive",
-        "description": "使用 Google 登录，并将 OpenKara 曲库保存在“我的云端硬盘”中。"
+        "description": "通过 Google OAuth 连接，并将 OpenKara 资料库存放在 My Drive。"
       },
       "dropbox": {
         "title": "Dropbox",
-        "description": "使用 Dropbox 登录，并将 OpenKara 曲库保存在你的 Dropbox 中。"
+        "description": "通过 Dropbox OAuth 连接，并将 OpenKara 资料库存放在你的 Dropbox。"
       },
       "webdav": {
         "title": "WebDAV",
-        "description": "连接 WebDAV 服务器上的 OpenKara 曲库。"
+        "description": "立即连接一个由 WebDAV 托管的 OpenKara 资料库。"
       },
       "availableNow": "此版本可用",
       "plannedLater": "将在下一阶段提供"
@@ -121,16 +123,13 @@
     "fourStemDetail": "可以独立控制各个乐器，约2倍磁盘占用",
     "getStarted": "开始使用",
     "back": "返回",
-    "modelDownloadHint": "首次分离歌曲时会自动下载模型及其运行时。",
-    "continue": "继续",
-    "doneDescription": "你的曲库已准备好。你可以导入歌曲、调整来源，稍后也可以在“设置”中更改这些选择。",
-    "doneTitle": "一切就绪"
+    "modelDownloadHint": "首次分离歌曲时会自动下载模型及其运行时。"
   },
   "sidebar": {
-    "library": "曲库",
+    "library": "Library",
     "allTracks": "全部曲目",
     "separated": "已分离",
-    "localMusic": "本地音乐",
+    "localMusic": "Songs",
     "resize": "调整侧栏宽度",
     "widthValue": "{{width}} px",
     "sortMode": {
@@ -157,8 +156,23 @@
       "message": "这将使用4轨模式重新分离所有歌曲。音轨的磁盘占用将大约翻倍。",
       "confirm": "全部升级"
     },
-    "onlineSources": "在线音源",
-    "youtubeLink": "YouTube 链接"
+    "onlineSources": "Online sources",
+    "youtubeLink": "YouTube 链接",
+    "separateAllMenu": "全部分离…",
+    "confirmSeparateAll": {
+      "title": "分离全部歌曲",
+      "message": "这将使用{{mode}}模式分离每首可分离的歌曲。",
+      "confirm": "全部分离"
+    },
+    "sync": {
+      "upToDate": "已同步",
+      "publishing": "正在发布",
+      "offline": "离线",
+      "choiceNeeded": "需要选择",
+      "keepThisMac": "保留这台 Mac 的更改",
+      "keepThisComputer": "保留这台电脑的更改",
+      "useOtherDevice": "使用另一台设备的曲库"
+    }
   },
   "toolbar": {
     "import": "导入",
@@ -235,8 +249,7 @@
     "importCdgChoice": {
       "title": "选择要配对的 CD+G 音频文件",
       "message": "{{cdgName}} 与多个已选音频文件同名。请选择要使用这份图形文件的曲目。",
-      "skip": "跳过 CD+G 配对",
-      "pair": "与匹配的音频配对"
+      "skip": "跳过 CD+G 配对"
     },
     "importPrompt": {
       "confirmTitle": "确认导入",
@@ -250,11 +263,11 @@
     "revealSongFile": "在访达中显示歌曲文件",
     "revealStems": "打开分轨文件夹",
     "decision": {
-      "title": "文件已存在",
+      "title": "资料库决定",
       "importConflict": "资料库里已有同一条流媒体曲目，但文件不同。请选择保留资料库歌曲或替换。",
-      "keep": "保留现有文件",
-      "replace": "替换现有文件",
-      "applyToRemaining": "应用于其余项目",
+      "keep": "保留资料库歌曲",
+      "replace": "替换资料库歌曲",
+      "applyToRemaining": "应用到剩余冲突",
       "librarySong": "资料库歌曲",
       "incoming": "导入文件"
     }
@@ -373,8 +386,7 @@
     "singer1": "歌手 1",
     "singer2": "歌手 2",
     "both": "合唱",
-    "singer": "歌手",
-    "importFile": "导入歌词文件…"
+    "singer": "歌手"
   },
   "songEdit": {
     "title": "编辑歌曲信息",
@@ -444,7 +456,7 @@
       "uninstall": "卸载",
       "confirmUninstall": "卸载源",
       "confirmDisable": "停用源",
-      "libraryRetained": "已导入的歌曲和播放列表会保留在你的资料库中。",
+      "libraryRetained": "已导入的歌曲和歌单会保留在你的资料库中。",
       "stopWorkBody": "此操作必须停止以下任务",
       "stopWork": "停止源的进行中任务",
       "credentialsChoice": "选择如何处理已保存的流媒体凭据",
@@ -466,7 +478,7 @@
         "import": "流媒体导入"
       },
       "registries": {
-        "title": "来源注册表",
+        "title": "源注册表",
         "description": "源注册表列出可安装的流媒体源。OpenKara 内置官方注册表，其他注册表由第三方维护。",
         "urlLabel": "注册表 URL",
         "urlPlaceholder": "https://registry.example.com/registry.json",
@@ -521,16 +533,13 @@
       "tabsLabel": "流媒体源视图",
       "tabs": {
         "installed": "已安装（{{count}}）",
-        "discover": "发现",
-        "installedPlain": "已安装"
+        "discover": "发现"
       },
       "updateAvailable": "有可用更新",
       "open": "打开",
-      "moreActions": "{{name}} 的更多操作",
-      "moreActionsFor": "“{{name}}”的更多操作",
-      "update": "更新"
+      "moreActions": "{{name}} 的更多操作"
     },
-    "title": "设置",
+    "title": "偏好设置",
     "library": {
       "label": "卡拉OK曲库",
       "noLibrary": "未配置曲库",
@@ -545,10 +554,10 @@
       "mirrorActiveLocalDescriptionNoLocal": "请先切换到你想镜像的本地曲库。",
       "displayName": "显示名称",
       "remoteLibraryDisplayName": "OpenKara",
-      "renameLibrary": "重命名",
+      "renameLibrary": "重命名曲库",
       "renameLocalLibrary": "重命名本地曲库",
       "renameRemoteRepository": "重命名远程资料库",
-      "removeLibrary": "移除",
+      "removeLibrary": "断开资料库",
       "deleteLibrary": "删除资料库",
       "typeToConfirmDelete": "输入“{{displayName}}”以确认永久删除。",
       "deleteRemoteRepositoryWarning": "这会从 {{provider}} 的 {{path}} 永久删除远程资料库。若只想移除此设备的连接，请选择“{{disconnectAction}}”。",
@@ -597,48 +606,22 @@
       "connectRemoteDropbox": "连接到 Dropbox",
       "connectRemoteWebdav": "连接",
       "icloudDrive": "iCloud Drive",
-      "icloudDescription": "你的曲库、已安装的来源及其数据会在你的 Mac 之间同步。登录信息保留在每台 Mac 上。",
+      "icloudDescription": "资料库、已安装的来源及其数据会在你的 Mac 之间同步。登录信息保留在每台 Mac 上。",
       "syncedByOtherApp": "此文件夹由其他 App 同步",
       "icloudChoiceMessage": "iCloud Drive 里还没有曲库。你可以创建空曲库，或把当前本地曲库移到 iCloud Drive。原文件夹会保留。",
       "icloudCreate": "创建曲库",
-      "icloudMoveActive": "移动当前曲库",
-      "active": "正在使用",
-      "addLibrary": "添加曲库…",
-      "browse": "选取…",
-      "chooseFolder": "选取资料库文件夹",
-      "chooseRemoteFolder": "选取文件夹",
-      "connect": "连接",
-      "createNewFolder": "新建文件夹",
-      "deleteFiles": "删除曲库文件",
-      "moreActions": "“{{name}}”的更多操作",
-      "noRemoteFolders": "没有找到文件夹。你可以新建一个。",
-      "removeFromList": "从列表中移除",
-      "removeLibraryMessage": "从列表中移除会保留文件；删除曲库文件会永久删除其中的歌曲和数据。",
-      "removeLibraryTitle": "移除“{{name}}”？",
-      "reveal": "显示",
-      "use": "使用",
-      "webdavFolderFailed": "已连接到服务器，但无法打开或创建资料库文件夹。",
-      "webdavSignInFailed": "服务器拒绝了用户名或密码。",
-      "webdavUnreachable": "OpenKara 无法连接服务器。请检查地址和网络连接。",
-      "addFolder": "这台电脑上的文件夹",
-      "addFolderDescription": "使用这台 Mac 或外置驱动器上的文件夹。",
-      "addICloudDescription": "使用 iCloud Drive 中的 OpenKara 文件夹。",
-      "folder": "文件夹",
-      "icloudSection": "同步"
+      "icloudMoveActive": "移动当前曲库"
     },
     "stemMode": {
-      "label": "默认分离方式",
-      "description": "选择新歌曲的分离方式。已有的分离结果不受影响。",
+      "label": "音轨分离模式",
+      "description": "控制新歌曲的分离方式。模型原生输出四轨且处理耗时相同，因此默认使用 4 轨。已有的分离不受影响；之后可将歌曲压缩为两轨以节省空间。",
       "twoStem": "2轨",
       "twoStemDescription": "人声 + 伴奏",
       "fourStem": "4轨",
-      "fourStemDescription": "人声 + 鼓 + 贝斯 + 其他",
-      "fourStemPlain": "人声、鼓、贝斯和其他",
-      "twoStemPlain": "人声和伴奏",
-      "mode": "方式"
+      "fourStemDescription": "人声 + 鼓 + 贝斯 + 其他"
     },
     "modelVariant": {
-      "label": "分离模型",
+      "label": "AI 模型",
       "description": "选择更快的处理速度或更高质量的分离效果。",
       "htdemucs": "标准",
       "htdemucsDescription": "默认的速度与质量平衡",
@@ -655,16 +638,13 @@
       "statusReadFailed": "无法读取模型状态。",
       "runtimeRequired": "需要 ONNX 运行时",
       "delete": "删除",
-      "download": "下载",
-      "highQuality": "更高质量",
-      "standard": "标准",
-      "model": "模型"
+      "download": "下载"
     },
     "runtime": {
-      "label": "分离运行时",
+      "label": "ONNX 运行时",
       "description": "为 AI 音轨分离提供支持的运行时库。",
       "installRequired": "AI 音轨分离需要 ONNX 运行时库。安装后才能下载模型。",
-      "installButton": "安装运行时",
+      "installButton": "安装 ONNX 运行时",
       "downloading": "正在下载 ONNX 运行时...",
       "corrupt": "已安装的 ONNX 运行时已损坏。请重新安装以启用模型下载。",
       "downloadFailed": "ONNX 运行时下载失败。请检查网络后重试。",
@@ -711,16 +691,13 @@
         "loadFailed": "ONNX 运行时加载失败：{{error}}",
         "loadFailedHint": "运行时已下载但无法加载，这不是网络问题。请查看错误详情。",
         "retryDownload": "重试"
-      },
-      "updates": "运行时更新",
-      "updatesDescription": "检查是否有新的分离运行时。",
-      "runtime": "运行时"
+      }
     },
     "onlineSources": {
-      "label": "视频链接",
+      "label": "在线来源",
       "description": "打开音乐或视频来源。未选择前两者都保持关闭。",
       "youtube": "YouTube",
-      "youtubeDescription": "把公开视频或播放列表链接加入队列。OpenKara 不会下载 YouTube 音频。"
+      "youtubeDescription": "把公开视频或歌单链接加入队列。OpenKara 不会下载 YouTube 音频。"
     },
     "hideBatchSeparate": {
       "hide": "隐藏“全部分离”按钮",
@@ -743,15 +720,13 @@
     },
     "outputDevice": {
       "label": "输出设备",
-      "systemDefault": "系统默认",
-      "description": "选择播放声音输出到哪里。",
-      "output": "输出"
+      "systemDefault": "系统默认"
     },
     "eq": {
       "label": "均衡器",
       "description": "五段均衡器，带自动前置增益和软限幅器。",
       "enable": "启用均衡器",
-      "reset": "还原",
+      "reset": "重置所有频段至 0 dB",
       "band60": "60 Hz",
       "band230": "230 Hz",
       "band910": "910 Hz",
@@ -784,18 +759,17 @@
       "duration": "时长"
     },
     "language": {
-      "label": "语言",
-      "description": "选择 OpenKara 使用的语言。"
+      "label": "语言"
     },
     "dangerZone": {
-      "label": "还原和删除",
-      "deleteStems": "删除所有已分离音轨",
+      "label": "危险操作",
+      "deleteStems": "删除所有分离音轨",
       "deleteStemsDescription": "移除所有缓存的音轨文件以释放磁盘空间",
       "deleteStemsButton": "删除音轨",
       "deleteLyrics": "删除所有缓存歌词",
       "deleteLyricsDescription": "移除所有已获取和缓存的歌词。歌词将在播放歌曲时重新获取。",
       "deleteLyricsButton": "删除歌词",
-      "downgradeStems": "全部降为双音轨",
+      "downgradeStems": "全部降级为2轨",
       "downgradeStemsDescription": "删除所有4轨歌曲的鼓、贝斯和其他音轨。人声和伴奏将被保留。",
       "downgradeStemsButton": "全部降级",
       "deleteModelStandard": "删除标准模型",
@@ -805,10 +779,9 @@
       "deleteActiveModelBlockedTitle": "请先切换到其他模型再删除此文件",
       "deleteLegacyActiveModelTitle": "删除过时文件后可重新下载升级",
       "confirmDeleteModel": "确定要删除此模型吗？再次使用时需要重新下载。",
-      "deleteRuntime": "删除分离运行时",
+      "deleteRuntime": "删除 ONNX 运行时",
       "deleteRuntimeDescription": "移除 ONNX 运行时库以释放磁盘空间。下次开始分离时将自动重新下载。",
-      "deleteRuntimeButton": "删除运行时",
-      "note": "这些操作无法撤销。删除任何内容前，OpenKara 都会先询问你。"
+      "deleteRuntimeButton": "删除运行时"
     },
     "confirmDeleteStems": {
       "title": "删除所有分离音轨",
@@ -835,20 +808,17 @@
     "executionProvider": {
       "label": "硬件加速",
       "description": "选择 OpenKara 在当前设备上运行 AI 音轨分离的方式。",
-      "cpu": "电脑处理器",
+      "cpu": "CPU",
       "cpuDescription": "纯软件处理 — 兼容所有设备，速度最慢",
       "xnnpack": "XNNPACK",
       "xnnpackDescription": "SIMD 加速 CPU — 在 Apple Silicon 和现代 x86 上更快",
       "webgpuDescription": "WebGPU 加速",
       "incompatible": "不兼容",
       "incompatibleWarning": "所选提供程序与此设备不兼容。请在设置中切换到 CPU。",
-      "note": "更改将在下次分离时生效。",
-      "acceleration": "加速方式",
-      "webgpuPlain": "显卡",
-      "xnnpackPlain": "优化的 CPU"
+      "note": "更改将在下次分离时生效。"
     },
     "integrity": {
-      "checkButton": "检查曲库完整性",
+      "checkButton": "检查媒体库完整性",
       "reportTitle": "媒体库完整性报告",
       "checkedLocal": "已检查 {{count}} 首本地歌曲",
       "skippedRemote": "已跳过 {{count}} 首远程歌曲",
@@ -876,18 +846,14 @@
       "assetTypeArtworkPreview": "封面：预览图"
     },
     "remoteCache": {
-      "label": "云曲库的离线存储",
-      "description": "你从云曲库播放的歌曲会保留在这台 Mac 上，以便立即开始播放。",
+      "label": "远程流式缓存",
+      "description": "远程媒体文件的字节范围下载会被缓存以便恢复播放。",
       "used": "已用",
       "entries": "条目数",
       "pinned": "已锁定",
       "clearButton": "清除缓存",
       "clearing": "正在清除…",
-      "evicted": "已清除 {{count}} 个条目。",
-      "clearMessage": "为离线播放保留的歌曲会被移除。再次播放时会重新下载。",
-      "clearTitle": "清除离线存储？",
-      "limit": "存储上限",
-      "usage": "已使用：{{used}} / {{limit}}"
+      "evicted": "已清除 {{count}} 个条目。"
     },
     "remoteDiagnostics": {
       "label": "远程诊断",
@@ -915,9 +881,7 @@
       "upToDate": "所有模型均为最新版本。",
       "checkFailed": "检查更新失败。",
       "updateAvailable": "{{variant}}有可用更新（{{version}}）",
-      "updateButton": "更新",
-      "description": "检查是否有更新的分离模型。",
-      "label": "模型更新"
+      "updateButton": "更新"
     },
     "about": {
       "label": "关于",
@@ -933,18 +897,15 @@
       "logFile": "日志文件",
       "reportHint": "报告问题？请把这些信息复制到反馈中，并附上上方显示的日志文件。",
       "copyDebugInfo": "复制调试信息",
-      "copied": "已复制！",
-      "license": "许可证",
-      "licensesLink": "查看开源许可证",
-      "licenseName": "AGPL-3.0-only"
+      "copied": "已复制！"
     },
     "lyricsBlurInactive": {
       "enable": "模糊非当前歌词",
       "description": "虚化当前句以外的歌词。卡拉OK需要提前看清后面几行时请保持关闭。"
     },
-    "pagesLabel": "设置栏目",
+    "pagesLabel": "偏好设置分区",
     "pages": {
-      "library": "曲库",
+      "library": "资料库",
       "onlineSources": "在线来源",
       "separation": "分离",
       "playback": "播放",
@@ -960,11 +921,6 @@
       "choiceNeeded": "需要选择",
       "conflictKeepComputer": "保留这台电脑的修改",
       "conflictUseOther": "使用另一台设备的曲库"
-    },
-    "advanced": "高级",
-    "general": {
-      "label": "语言和外观",
-      "reporting": "报告问题？请将此信息复制到报告中。"
     }
   },
   "bootstrap": {
@@ -984,18 +940,18 @@
     "retryDownload": "重试"
   },
   "playlist": {
-    "create": "新建播放列表",
-    "name": "播放列表名称",
+    "create": "新建歌单…",
+    "name": "歌单名称",
     "rename": "重命名",
-    "delete": "删除播放列表",
-    "empty": "这个播放列表是空的。请从曲库中添加歌曲。",
-    "addTo": "添加到播放列表…",
-    "addedToast": "已添加 {{count}} 首歌曲到播放列表。",
-    "createdAndAddedToast": "已创建播放列表并添加 {{count}} 首歌曲。",
-    "removedFromPlaylistToast": "已从播放列表移除 {{count}} 首歌曲。",
-    "section": "播放列表",
-    "newPlaylist": "[+] 新建播放列表…",
-    "removeFromPlaylist": "从播放列表中移除"
+    "delete": "删除歌单",
+    "empty": "这个歌单是空的。请从曲库中添加歌曲。",
+    "addTo": "添加到歌单…",
+    "addedToast": "已添加 {{count}} 首歌曲到歌单。",
+    "createdAndAddedToast": "已创建歌单并添加 {{count}} 首歌曲。",
+    "removedFromPlaylistToast": "已从歌单移除 {{count}} 首歌曲。",
+    "section": "歌单",
+    "newPlaylist": "[+] 新建歌单…",
+    "removeFromPlaylist": "从歌单中移除"
   },
   "rotation": {
     "assignSinger": "指定歌手",
@@ -1005,7 +961,9 @@
     "removeSinger": "移除歌手",
     "removeSingerAriaLabel": "移除 {{name}}",
     "confirmRemoveSinger": "移除歌手",
-    "confirmRemoveSingerMessage": "该歌手已被分配到队列中的歌曲。移除歌手将同时从队列中删除这些歌曲。"
+    "confirmRemoveSingerMessage": "该歌手已被分配到队列中的歌曲。移除歌手将同时从队列中删除这些歌曲。",
+    "nextSinger": "下一位歌手",
+    "addSinger": "添加歌手"
   },
   "libraryRecovery": {
     "title": "找不到你的曲库",
@@ -1016,9 +974,7 @@
     "locate": "定位曲库…",
     "locateDescription": "如果文件夹被移动或重命名，请重新选择它。",
     "otherLibraries": "打开其他曲库",
-    "dialogTitleLocate": "定位你的卡拉OK曲库",
-    "createNew": "新建曲库…",
-    "switchLibrary": "切换曲库"
+    "dialogTitleLocate": "定位你的卡拉OK曲库"
   },
   "errors": {
     "library_unavailable": "没有打开的曲库",
@@ -1157,8 +1113,7 @@
         "sameIsrc": "相同 ISRC",
         "loading": "正在查找可播放版本…",
         "empty": "在你的其他音源中没有找到可播放版本。",
-        "import": "导入",
-        "remember": "记住匹配"
+        "import": "导入"
       },
       "playlistMatch": {
         "find": "查找可播放版本（{{count}}）",
@@ -1196,15 +1151,11 @@
     "pasteLink": "粘贴 YouTube 链接",
     "pastePlaceholder": "https://www.youtube.com/watch?v=…",
     "addToQueue": "加入队列",
-    "invalidUrl": "这不是可公开播放的 YouTube 视频或播放列表链接。",
+    "invalidUrl": "这不是可公开播放的 YouTube 视频或歌单链接。",
     "ageRestricted": "此视频有年龄限制。",
     "private": "此视频是私密的。",
     "unlisted": "此视频未公开列出。",
     "popoverTitle": "添加 YouTube 链接",
-    "popoverHint": "公开的视频或播放列表。内容从 YouTube 播放，OpenKara 不会下载音频。"
-  },
-  "songInfo": {
-    "path": "位置",
-    "title": "歌曲信息"
+    "popoverHint": "公开的视频或歌单。内容从 YouTube 播放，OpenKara 不会下载音频。"
   }
 }

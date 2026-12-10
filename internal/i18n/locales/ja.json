@@ -76,16 +76,13 @@
     "fourStemDetail": "各楽器を個別に調整可能、ディスク使用量は約2倍",
     "getStarted": "始める",
     "back": "戻る",
-    "modelDownloadHint": "モデルとそのランタイムは、初めて楽曲を分離するときに自動でダウンロードされます。",
-    "continue": "Continue",
-    "doneDescription": "Your library is ready. You can import songs, adjust sources, and change these choices later in Settings.",
-    "doneTitle": "You’re all set"
+    "modelDownloadHint": "モデルとそのランタイムは、初めて楽曲を分離するときに自動でダウンロードされます。"
   },
   "sidebar": {
-    "library": "ライブラリ",
+    "library": "Library",
     "allTracks": "すべてのトラック",
     "separated": "分離済み",
-    "localMusic": "ローカル音楽",
+    "localMusic": "Songs",
     "resize": "サイドバーの幅を変更",
     "widthValue": "{{width}} px",
     "sortMode": {
@@ -112,8 +109,23 @@
       "message": "すべての楽曲を4ステムモードで再分離します。ステムのディスク使用量は約2倍になります。",
       "confirm": "すべてアップグレード"
     },
-    "onlineSources": "オンラインソース",
-    "youtubeLink": "YouTube リンク"
+    "onlineSources": "Online sources",
+    "youtubeLink": "YouTube リンク",
+    "separateAllMenu": "Separate all…",
+    "confirmSeparateAll": {
+      "title": "Separate all songs",
+      "message": "This will separate every separable song using {{mode}} mode.",
+      "confirm": "Separate all"
+    },
+    "sync": {
+      "upToDate": "Up to date",
+      "publishing": "Publishing",
+      "offline": "Offline",
+      "choiceNeeded": "Choice needed",
+      "keepThisMac": "Keep this Mac’s changes",
+      "keepThisComputer": "Keep this computer’s changes",
+      "useOtherDevice": "Use the other device’s library"
+    }
   },
   "toolbar": {
     "import": "インポート",
@@ -183,8 +195,7 @@
     "importCdgChoice": {
       "title": "CD+G 音声ファイルを選択",
       "message": "{{cdgName}} は複数の選択済み音声ファイルと一致します。このグラフィックスファイルを使用するトラックを選んでください。",
-      "skip": "CD+G のペアリングをスキップ",
-      "pair": "Pair with matching audio"
+      "skip": "CD+G のペアリングをスキップ"
     },
     "importPrompt": {
       "confirmTitle": "インポートの確認",
@@ -321,8 +332,7 @@
     "singer1": "歌手 1",
     "singer2": "歌手 2",
     "both": "両方",
-    "singer": "歌手",
-    "importFile": "Import lyrics file…"
+    "singer": "歌手"
   },
   "songEdit": {
     "title": "曲情報を編集",
@@ -469,16 +479,13 @@
       "tabsLabel": "ストリーミングソースの表示",
       "tabs": {
         "installed": "インストール済み（{{count}}）",
-        "discover": "探す",
-        "installedPlain": "Installed"
+        "discover": "探す"
       },
       "updateAvailable": "アップデートあり",
       "open": "開く",
-      "moreActions": "{{name}} のその他の操作",
-      "moreActionsFor": "More actions for {{name}}",
-      "update": "Update"
+      "moreActions": "{{name}} のその他の操作"
     },
-    "title": "設定",
+    "title": "環境設定",
     "library": {
       "label": "カラオケライブラリ",
       "noLibrary": "ライブラリが設定されていません",
@@ -549,30 +556,7 @@
       "syncedByOtherApp": "This folder is synced by another app",
       "icloudChoiceMessage": "No iCloud Drive library exists yet. Create an empty library, or move the active local library into iCloud Drive. The old folder is left untouched.",
       "icloudCreate": "Create library",
-      "icloudMoveActive": "Move active library",
-      "active": "Active",
-      "addLibrary": "Add library…",
-      "browse": "Choose…",
-      "chooseFolder": "Choose a library folder",
-      "chooseRemoteFolder": "Choose a folder",
-      "connect": "Connect",
-      "createNewFolder": "Create new folder",
-      "deleteFiles": "Delete library files",
-      "moreActions": "More actions for {{name}}",
-      "noRemoteFolders": "No folders found. You can create a new one.",
-      "removeFromList": "Remove from list",
-      "removeLibraryMessage": "Removing from the list keeps the files. Deleting library files permanently removes the songs and data in this library.",
-      "removeLibraryTitle": "Remove “{{name}}”?",
-      "reveal": "Reveal in Finder",
-      "use": "Use",
-      "webdavFolderFailed": "The server was reached, but the library folder could not be opened or created.",
-      "webdavSignInFailed": "The server rejected the username or password.",
-      "webdavUnreachable": "OpenKara could not reach the server. Check the address and network connection.",
-      "addFolder": "Folder on this computer",
-      "addFolderDescription": "Use a folder on this Mac or an external drive.",
-      "addICloudDescription": "Use the OpenKara folder in iCloud Drive.",
-      "folder": "Folder",
-      "icloudSection": "Syncing"
+      "icloudMoveActive": "Move active library"
     },
     "stemMode": {
       "label": "ステム分離モード",
@@ -580,10 +564,7 @@
       "twoStem": "2ステム",
       "twoStemDescription": "ボーカル + 伴奏",
       "fourStem": "4ステム",
-      "fourStemDescription": "ボーカル + ドラム + ベース + その他",
-      "fourStemPlain": "Vocals, drums, bass and other",
-      "twoStemPlain": "Vocals and accompaniment",
-      "mode": "Mode"
+      "fourStemDescription": "ボーカル + ドラム + ベース + その他"
     },
     "modelVariant": {
       "label": "AI モデル",
@@ -603,10 +584,7 @@
       "statusReadFailed": "モデルの状態を読み取れませんでした。",
       "runtimeRequired": "ONNX Runtime が必要です",
       "delete": "削除",
-      "download": "ダウンロード",
-      "highQuality": "Higher quality",
-      "standard": "Standard",
-      "model": "Model"
+      "download": "ダウンロード"
     },
     "runtime": {
       "label": "ONNX Runtime",
@@ -659,10 +637,7 @@
         "loadFailed": "ONNX Runtime の読み込みに失敗しました: {{error}}",
         "loadFailedHint": "ONNX Runtime はダウンロード済みですが読み込めません。ネットワークの問題ではありません。エラー詳細を確認してください。",
         "retryDownload": "再試行"
-      },
-      "updates": "Runtime updates",
-      "updatesDescription": "Check for a newer separation runtime.",
-      "runtime": "Runtime"
+      }
     },
     "hideBatchSeparate": {
       "hide": "「すべて分離」を非表示",
@@ -681,9 +656,7 @@
     },
     "outputDevice": {
       "label": "出力デバイス",
-      "systemDefault": "システムのデフォルト",
-      "description": "Choose where playback sound is sent.",
-      "output": "Output"
+      "systemDefault": "システムのデフォルト"
     },
     "eq": {
       "label": "イコライザー",
@@ -722,8 +695,7 @@
       "duration": "長さ"
     },
     "language": {
-      "label": "言語",
-      "description": "Choose the language used in OpenKara."
+      "label": "言語"
     },
     "dangerZone": {
       "label": "デンジャーゾーン",
@@ -745,8 +717,7 @@
       "confirmDeleteModel": "このモデルを削除してもよろしいですか？再度使用するには再ダウンロードが必要です。",
       "deleteRuntime": "ONNX Runtime を削除",
       "deleteRuntimeDescription": "ONNX Runtime ライブラリを削除して容量を解放します。分離を開始すると再ダウンロードされます。",
-      "deleteRuntimeButton": "ランタイムを削除",
-      "note": "These actions cannot be undone. OpenKara asks before deleting anything."
+      "deleteRuntimeButton": "ランタイムを削除"
     },
     "confirmDeleteStems": {
       "title": "分離済みステムをすべて削除",
@@ -780,10 +751,7 @@
       "webgpuDescription": "WebGPU アクセラレーション",
       "incompatible": "互換性なし",
       "incompatibleWarning": "このプロバイダーはこのデバイスと互換性がありません。設定で CPU に切り替えてください。",
-      "note": "変更は次回の分離から有効になります。",
-      "acceleration": "Acceleration",
-      "webgpuPlain": "Graphics card",
-      "xnnpackPlain": "Optimized CPU"
+      "note": "変更は次回の分離から有効になります。"
     },
     "integrity": {
       "checkButton": "ライブラリの整合性を確認",
@@ -821,11 +789,7 @@
       "pinned": "固定済み",
       "clearButton": "キャッシュをクリア",
       "clearing": "消去中…",
-      "evicted": "{{count}} 件のエントリを削除しました。",
-      "clearMessage": "Songs kept for offline playback will be removed. They download again when you play them.",
-      "clearTitle": "Clear offline storage?",
-      "limit": "Storage limit",
-      "usage": "Used: {{used}} of {{limit}}"
+      "evicted": "{{count}} 件のエントリを削除しました。"
     },
     "remoteDiagnostics": {
       "label": "リモート診断",
@@ -853,9 +817,7 @@
       "upToDate": "すべてのモデルは最新です。",
       "checkFailed": "更新の確認に失敗しました。",
       "updateAvailable": "{{variant}} の更新が利用可能です ({{version}})",
-      "updateButton": "更新",
-      "description": "Check whether updated separation models are available.",
-      "label": "Model updates"
+      "updateButton": "更新"
     },
     "about": {
       "label": "情報",
@@ -871,10 +833,7 @@
       "logFile": "ログファイル",
       "reportHint": "バグを報告しますか？この情報をレポートにコピーし、上に表示されているログファイルを添付してください。",
       "copyDebugInfo": "デバッグ情報をコピー",
-      "copied": "コピーしました！",
-      "license": "License",
-      "licensesLink": "View open-source licenses",
-      "licenseName": "AGPL-3.0-only"
+      "copied": "コピーしました！"
     },
     "hideUpgradeAll": {
       "hide": "「すべて4ステムにアップグレード」を非表示",
@@ -908,11 +867,6 @@
       "choiceNeeded": "Choice needed",
       "conflictKeepComputer": "Keep this computer's changes",
       "conflictUseOther": "Use the other device's library"
-    },
-    "advanced": "Advanced",
-    "general": {
-      "label": "General",
-      "reporting": "Reporting a bug? Copy this info into your report."
     }
   },
   "bootstrap": {
@@ -932,7 +886,7 @@
     "retryDownload": "再試行"
   },
   "playlist": {
-    "create": "新しいプレイリスト",
+    "create": "New Playlist…",
     "name": "プレイリスト名",
     "rename": "名前を変更",
     "delete": "プレイリストを削除",
@@ -941,7 +895,7 @@
     "addedToast": "{{count}} 曲をプレイリストに追加しました。",
     "createdAndAddedToast": "プレイリストを作成し、{{count}} 曲を追加しました。",
     "removedFromPlaylistToast": "{{count}} 曲をプレイリストから削除しました。",
-    "section": "プレイリスト",
+    "section": "Playlists",
     "newPlaylist": "[+] 新しいプレイリスト…",
     "removeFromPlaylist": "プレイリストから削除"
   },
@@ -953,7 +907,9 @@
     "removeSinger": "シンガーを削除",
     "removeSingerAriaLabel": "{{name}}を削除",
     "confirmRemoveSinger": "シンガーを削除",
-    "confirmRemoveSingerMessage": "このシンガーはキュー内の曲に割り当てられています。削除すると、それらの曲もキューから削除されます。"
+    "confirmRemoveSingerMessage": "このシンガーはキュー内の曲に割り当てられています。削除すると、それらの曲もキューから削除されます。",
+    "nextSinger": "Next singer",
+    "addSinger": "Add singer"
   },
   "libraryRecovery": {
     "title": "ライブラリが見つかりません",
@@ -964,9 +920,7 @@
     "locate": "ライブラリを探す…",
     "locateDescription": "フォルダを移動または名前変更した場合は選び直してください。",
     "otherLibraries": "別のライブラリを開く",
-    "dialogTitleLocate": "カラオケライブラリの場所を選択",
-    "createNew": "Create new library…",
-    "switchLibrary": "Switch library"
+    "dialogTitleLocate": "カラオケライブラリの場所を選択"
   },
   "errors": {
     "library_unavailable": "開いているライブラリがありません",
@@ -1105,8 +1059,7 @@
         "sameIsrc": "同じ ISRC",
         "loading": "再生できるバージョンを探しています…",
         "empty": "ほかのソースに再生できるバージョンは見つかりませんでした。",
-        "import": "インポート",
-        "remember": "Remember match"
+        "import": "インポート"
       },
       "playlistMatch": {
         "find": "再生できるバージョンを探す（{{count}}）",
@@ -1151,8 +1104,8 @@
     "popoverTitle": "YouTube リンクを追加",
     "popoverHint": "公開されている動画またはプレイリスト。YouTube から再生され、OpenKara は音声をダウンロードしません。"
   },
-  "songInfo": {
-    "path": "Location",
-    "title": "Song info"
+  "a11y": {
+    "libraryActions": "Library actions",
+    "separateAll": "Separate all songs"
   }
 }
