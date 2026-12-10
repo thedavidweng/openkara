@@ -3,16 +3,17 @@ package windows
 import (
 	"context"
 	"fmt"
+	"net/url"
+	"slices"
+	"strings"
+	"sync"
+
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/thedavidweng/openkara/internal/model"
 	appstate "github.com/thedavidweng/openkara/internal/ui/state"
 	"github.com/thedavidweng/openkara/internal/ui/uikit"
-	"net/url"
-	"slices"
-	"strings"
-	"sync"
 )
 
 var youtubeWebViews = ui.NewSignal[ui.NativeWebView](nil)
@@ -44,8 +45,7 @@ func AttachYoutubeWindow(store *appstate.Store, win *mygo.Window) error {
 	}
 	rawURL := store.ActiveYoutubeURL.Peek()
 	loadURL := firstNonEmpty(youtubeURLWithPosition(rawURL, store.PlaybackPositionMS.Peek()), "about:blank")
-	view, err := win.NewWebView(mygo.WebViewOptions{
-		URL: loadURL, BackgroundColor: "#000000", Page: mygo.PageOptions{Untrusted: true, Autoplay: mygo.AutoplayAllow, BackgroundThrottling: mygo.ThrottlingOff}})
+	view, err := win.NewWebView(mygo.WebViewOptions{URL: loadURL, BackgroundColor: "#000000", Page: mygo.PageOptions{Untrusted: true, Autoplay: mygo.AutoplayAllow, BackgroundThrottling: mygo.ThrottlingOff}})
 	if err != nil {
 		return err
 	}
@@ -55,6 +55,7 @@ func AttachYoutubeWindow(store *appstate.Store, win *mygo.Window) error {
 	youtubeWebViews.Set(view)
 	return nil
 }
+
 func DetachYoutubeWindow(win *mygo.Window) {
 	youtubeRuntime.mu.Lock()
 	if youtubeRuntime.owner != win {
@@ -69,6 +70,7 @@ func DetachYoutubeWindow(win *mygo.Window) {
 		view.Destroy()
 	}
 }
+
 func syncYouTubeRuntime(rawURL string, positionMS uint64) {
 	youtubeRuntime.mu.Lock()
 	view, loaded := youtubeRuntime.view, youtubeRuntime.loadedRaw
@@ -106,33 +108,30 @@ func youtubeURLWithPosition(raw string, positionMS uint64) string {
 func YoutubeStageView(store *appstate.Store) ui.Element { return youtubeStageView(store, false) }
 
 // AudienceYoutubeStageView embeds the same webview after ownership moves to the audience window.
-func AudienceYoutubeStageView(store *appstate.Store) ui.Element {
-	return youtubeStageView(store, true)
-}
+func AudienceYoutubeStageView(store *appstate.Store) ui.Element { return youtubeStageView(store, true) }
+
 func youtubeStageView(store *appstate.Store, audience bool) ui.Element {
 	theme := uikit.DarkTheme()
-	root := ui.Box().Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(style.Hex("#000000")))
-	root.Label(tr(store, "a11y.youtubeStage"))
+	root := ui.Box().Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(style.Hex("#000000"))).Label(tr(store, "a11y.youtubeStage"))
 	root.Children(func() {
 		ui.Effect(func() { syncYouTubeRuntime(store.ActiveYoutubeURL.Get(), store.PlaybackPositionMS.Get()) })
 		ui.Dynamic(func() {
 			if store.ActiveYoutubeURL.Get() == "" {
-				uikit.EmptyState(theme, uikit.IconYouTube, "No YouTube video", "Paste a YouTube karaoke link to start playback.")
+				uikit.EmptyState(theme, uikit.IconYouTube, "YouTube", tr(store, "settings.onlineSources.youtubeDescription"))
 				return
 			}
 			if store.AudienceOpen.Get() == audience && youtubeWebViews.Get() != nil {
 				ui.WebView(youtubeWebViews.Get()).Style(style.Width(style.Fill), style.Height(style.Fill), style.Grow(1))
 				return
 			}
-			if store.AudienceOpen.Get() != audience {
-				uikit.EmptyState(theme, uikit.IconYouTube, "YouTube on audience display", "The video is attached to the other playback window.")
-			} else {
-				uikit.EmptyState(theme, uikit.IconYouTube, "YouTube player unavailable", "Attach the YouTube player to this window before opening playback.")
+			if store.AudienceOpen.Get() == audience {
+				uikit.EmptyState(theme, uikit.IconYouTube, "YouTube", tr(store, "youtube.invalidUrl"))
 			}
 		})
 	})
 	return root
 }
+
 func validYoutubeInput(raw string) bool {
 	u, err := url.Parse(strings.TrimSpace(raw))
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") {
@@ -159,6 +158,12 @@ func validYoutubeInput(raw string) bool {
 	}
 	return false
 }
+
+func youtubeInputIsPlaylist(raw string) bool {
+	u, err := url.Parse(strings.TrimSpace(raw))
+	return err == nil && (strings.EqualFold(u.Path, "/playlist") || u.Query().Get("list") != "")
+}
+
 func queueYoutubeItems(store *appstate.Store, items []model.VideoQueueItem, playFirst bool) {
 	if len(items) == 0 {
 		return
@@ -177,10 +182,25 @@ func queueYoutubeItems(store *appstate.Store, items []model.VideoQueueItem, play
 	queue := append([]model.QueueItem(nil), store.Queue.Peek()...)
 	for i, item := range items {
 		source := "YouTube"
-		queue = append(queue, model.QueueItem{
-			ID: fmt.Sprintf("youtube-%s-%d", strings.TrimPrefix(item.ID, "yt:"), i), SongID: item.ID, Title: &item.Title, Artist: &item.Channel, Source: &source})
+		queue = append(queue, model.QueueItem{ID: fmt.Sprintf("youtube-%s-%d", strings.TrimPrefix(item.ID, "yt:"), i), SongID: item.ID, Title: &item.Title, Artist: &item.Channel, Source: &source})
 	}
 	store.Queue.Set(queue)
+}
+
+func youtubeUnavailableKey(reason *model.VideoUnavailableReason) string {
+	if reason == nil {
+		return "youtube.invalidUrl"
+	}
+	switch *reason {
+	case model.VideoAgeRestricted:
+		return "youtube.ageRestricted"
+	case model.VideoPrivate:
+		return "youtube.private"
+	case model.VideoUnlisted:
+		return "youtube.unlisted"
+	default:
+		return "youtube.invalidUrl"
+	}
 }
 
 // YoutubeLinkModal resolves a pasted watch/playlist URL and starts or queues its videos.
@@ -195,6 +215,9 @@ func YoutubeLinkModal(store *appstate.Store) ui.Element {
 		open.Set(isOpen)
 		if isOpen {
 			errorText.Set("")
+			if state.YoutubeLink != nil && input.Peek() == "" {
+				input.Set(state.YoutubeLink.URL)
+			}
 		}
 	}, nil)
 	ui.Watch(open.Get, func(isOpen, _ bool) {
@@ -205,11 +228,11 @@ func YoutubeLinkModal(store *appstate.Store) ui.Element {
 	launch := func(playFirst bool) {
 		raw := strings.TrimSpace(input.Peek())
 		if !validYoutubeInput(raw) {
-			errorText.Set("Enter a valid http(s) YouTube link.")
+			errorText.Set(tr(store, "youtube.invalidUrl"))
 			return
 		}
 		if store.Services == nil || store.Services.Catalog == nil {
-			errorText.Set("YouTube resolution is unavailable.")
+			errorText.Set(tr(store, "youtube.invalidUrl"))
 			return
 		}
 		loading.Set(true)
@@ -219,20 +242,17 @@ func YoutubeLinkModal(store *appstate.Store) ui.Element {
 		}, func(resolution model.YoutubeResolution) {
 			loading.Set(false)
 			if len(resolution.Items) == 0 {
-				errorText.Set(whenElse(func() bool { return resolution.Unavailable != nil }, "This YouTube video is unavailable.", "No playable YouTube videos found."))
+				errorText.Set(tr(store, youtubeUnavailableKey(resolution.Unavailable)))
 				return
 			}
 			queueYoutubeItems(store, resolution.Items, playFirst)
-			if !playFirst {
-				store.ActiveYoutubeURL.Set(resolution.Items[0].WatchURL)
-			}
 			input.Set("")
 			store.CloseDialog()
 		})
 	}
-	uikit.ModalShell(theme, open, "Add YouTube karaoke", func(panel ui.Element) {
-		ui.Text(tr(store, "a11y.pasteYoutubeLink")).Style(style.TextColor(theme.TextMuted), style.FontSize(theme.Type.Body))
-		uikit.TextField(theme, input, "https://www.youtube.com/watch?v=…").Style(style.Width(style.Fill))
+	uikit.ModalShell(theme, open, tr(store, "youtube.popoverTitle"), func(panel ui.Element) {
+		ui.Text(tr(store, "youtube.popoverHint")).Style(style.TextColor(theme.TextMuted), style.FontSize(theme.Type.Body), style.Wrap(true))
+		uikit.TextField(theme, input, tr(store, "youtube.pastePlaceholder")).Style(style.Width(style.Fill)).Label(tr(store, "youtube.pasteLink"))
 		ui.Show(func() bool { return errorText.Get() != "" }, func() {
 			ui.Text(errorText.Get()).Style(style.TextColor(theme.Danger), style.FontSize(theme.Type.Small))
 		})
@@ -243,9 +263,14 @@ func YoutubeLinkModal(store *appstate.Store) ui.Element {
 			}).Style(style.Align(style.Center))
 		})
 	}, func(row ui.Element) {
-		uikit.Button(theme, "Cancel", uikit.ButtonOptions{Variant: uikit.ButtonGhost, OnClick: store.CloseDialog})
-		uikit.Button(theme, "Queue all", uikit.ButtonOptions{Variant: uikit.ButtonSecondary, OnClick: func() { launch(false) }})
-		uikit.Button(theme, "Play now", uikit.ButtonOptions{Variant: uikit.ButtonPrimary, OnClick: func() { launch(true) }})
+		uikit.Button(theme, tr(store, "common.cancel"), uikit.ButtonOptions{Variant: uikit.ButtonGhost, OnClick: store.CloseDialog})
+		uikit.Button(theme, func() string {
+			if youtubeInputIsPlaylist(input.Get()) {
+				return tr(store, "youtube.addToQueue")
+			}
+			return tr(store, "library.addToQueue")
+		}, uikit.ButtonOptions{Variant: uikit.ButtonSecondary, OnClick: func() { launch(false) }})
+		uikit.Button(theme, tr(store, "library.playNow"), uikit.ButtonOptions{Variant: uikit.ButtonPrimary, OnClick: func() { launch(true) }})
 	})
 	return ui.Box()
 }
