@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"slices"
 	"sort"
@@ -395,22 +394,11 @@ func (e *Engine) PlayStream(ctx context.Context, preview model.StreamingPreview)
 	if err != nil {
 		return fmt.Errorf("decode streaming preview: %w", err)
 	}
-	var pcm PCM
-	var originalTrack StemTrack
-	if decoder.Len() > 0 {
-		pcm = PCM{SampleRate: decoder.SampleRate(), Channels: decoder.Channels(), DeclaredFrames: decoder.Len()}
-		originalTrack = StemTrack{Role: StemRoleOriginal, Label: "Original", PCM: pcm, Stream: decoder, SampleRate: decoder.SampleRate(), Channels: decoder.Channels(), Frames: decoder.Len(), Volume: 1}
-	} else {
-		if _, seekErr := reader.Seek(0, io.SeekStart); seekErr != nil {
-			return fmt.Errorf("decode streaming preview: %w", seekErr)
-		}
-		decoded, _, decodeErr := DecodeReadSeeker(reader)
-		if decodeErr != nil {
-			return fmt.Errorf("decode streaming preview: %w", decodeErr)
-		}
-		pcm = decoded.Stereo()
-		originalTrack = StemTrack{Role: StemRoleOriginal, Label: "Original", PCM: pcm, Volume: 1}
+	pcm, originalTrack, err := stemTrackFromDecoder(StemRoleOriginal, decoder, nil)
+	if err != nil {
+		return fmt.Errorf("decode streaming preview: %w", err)
 	}
+	originalTrack.Label = "Original"
 	title, artist, album := preview.Title, preview.Artist, preview.Album
 	song := model.Song{Hash: songID, FilePath: &preview.StreamURL, Title: &title, Artist: &artist, Album: &album, DurationMS: preview.DurationMs}
 	media := &loadedMedia{song: song, original: pcm, originalTrack: originalTrack, stemTracks: []StemTrack{originalTrack}}
