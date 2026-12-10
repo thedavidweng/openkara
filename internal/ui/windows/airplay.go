@@ -3,7 +3,6 @@ package windows
 import (
 	"context"
 	"fmt"
-	"sync"
 
 	"github.com/egoist/mygo/plugins/sfsymbols"
 	"github.com/egoist/mygo/style"
@@ -14,23 +13,6 @@ import (
 )
 
 var airPlayClassicSVG = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4.6 15.6a7.4 7.4 0 0 1 14.8 0"/><path d="M6.7 15.6a5.3 5.3 0 0 1 10.6 0"/><path d="M8.8 15.6a3.2 3.2 0 0 1 6.4 0"/><path fill="currentColor" stroke="none" d="M12 10.7 5.4 20h13.2Z"/></svg>`))
-
-var airPlayNativeOverride struct {
-	sync.RWMutex
-	factory func() ui.PlatformView
-}
-
-// SetAirPlayNativeViewFactory installs the native route-picker view where the platform provides one.
-
-func airPlayNativeView() ui.PlatformView {
-	airPlayNativeOverride.RLock()
-	factory := airPlayNativeOverride.factory
-	airPlayNativeOverride.RUnlock()
-	if factory != nil {
-		return factory()
-	}
-	return nil
-}
 
 func airPlayLabel(store *appstate.Store, state model.AirPlayState) string {
 	if state.Active && state.RouteName != nil && *state.RouteName != "" {
@@ -64,9 +46,6 @@ func AirPlayButton(store *appstate.Store) ui.Element {
 		}, store.AirPlayState.Set)
 	})
 	button.Children(func() {
-		if native := airPlayNativeView(); native != nil {
-			ui.NativeView(native).Style(style.Width(1), style.Height(1), style.Opacity(0.01))
-		}
 		ui.Dynamic(func() {
 			color := theme.TextDim
 			if store.AirPlayState.Get().Active {
