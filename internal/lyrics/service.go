@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/dhowden/tag"
+	"github.com/thedavidweng/openkara/internal/cache"
 	"github.com/thedavidweng/openkara/internal/model"
 	_ "modernc.org/sqlite"
 )
@@ -32,7 +33,7 @@ type Options struct {
 }
 
 type Service struct {
-	db          *sql.DB
+	db          *cache.DB
 	libraryRoot string
 	amll        *AMLLClient
 	lrclib      *LRCLIBClient
@@ -45,39 +46,14 @@ func New(opts Options) (*Service, error) {
 	if opts.DBPath == "" {
 		return nil, errors.New("lyrics: DBPath is required")
 	}
-	db, err := sql.Open("sqlite", opts.DBPath)
+	db, err := cache.Open(opts.DBPath)
 	if err != nil {
-		return nil, err
-	}
-	db.SetMaxOpenConns(1)
-	pragmas := `PRAGMA busy_timeout = 5000; PRAGMA synchronous = NORMAL; PRAGMA temp_store = MEMORY;`
-	if opts.DBPath != ":memory:" && !strings.Contains(opts.DBPath, "mode=memory") {
-		pragmas += ` PRAGMA journal_mode = WAL;`
-	}
-	if _, err = db.Exec(pragmas); err == nil {
-		err = migrateLyrics(db)
-	}
-	if err != nil {
-		db.Close()
 		return nil, err
 	}
 	s := &Service{db: db, libraryRoot: opts.LibraryRoot, track: opts.TrackFetcher, onUpdate: opts.OnUpdate}
 	s.amll, s.lrclib, s.lrcapi = NewAMLLClient(opts.AMLLBaseURL), NewLRCLIBClient(opts.LRCLIBURL), NewLrcAPIClient(opts.LrcAPIURL)
 	s.amll.HTTP, s.lrclib.HTTP, s.lrcapi.HTTP = opts.HTTP, opts.HTTP, opts.HTTP
 	return s, nil
-}
-
-func migrateLyrics(db *sql.DB) error {
-	var exists int
-	if err := db.QueryRow(`SELECT COUNT(1) FROM sqlite_master WHERE type='table' AND name='lyrics'`).Scan(&exists); err != nil || exists > 0 {
-		return err
-	}
-	_, err := db.Exec(`CREATE TABLE lyrics (
-		song_hash TEXT PRIMARY KEY, lrc TEXT NOT NULL, source TEXT NOT NULL,
-		offset_ms INTEGER NOT NULL DEFAULT 0, fetched_at INTEGER NOT NULL,
-		word_timed_checked_at INTEGER
-	)`)
-	return err
 }
 
 func (s *Service) Close() error { return s.db.Close() }
@@ -108,17 +84,11 @@ func (s *Service) song(ctx context.Context, songID string) (songRow, error) {
 }
 
 func (s *Service) cacheEntry(ctx context.Context, songID string) (*cachedLyrics, error) {
-	var entry cachedLyrics
-	var probe sql.NullInt64
-	err := s.db.QueryRowContext(ctx, `SELECT lrc,source,offset_ms,word_timed_checked_at,fetched_at FROM lyrics WHERE song_hash=?`, songID).
-		Scan(&entry.raw, &entry.source, &entry.offsetMS, &probe, &entry.fetchedAt)
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil, nil
+	stored, err := s.db.GetLyrics(ctx, songID)
+	if stored == nil || err != nil {
+		return nil, err
 	}
-	if probe.Valid {
-		entry.wordTimedCheckedAt = &probe.Int64
-	}
-	return &entry, err
+	return &cachedLyrics{raw: stored.LRC, source: stored.Source, offsetMS: stored.OffsetMS, wordTimedCheckedAt: stored.WordTimedCheckedAt, fetchedAt: stored.FetchedAt}, nil
 }
 
 func dbSource(source model.LyricsSource) string {
@@ -153,15 +123,11 @@ func wordTimedProbeFresh(entry *cachedLyrics) bool {
 }
 
 func (s *Service) upsert(ctx context.Context, songID, raw string, source model.LyricsSource, offsetMS int64, probe *int64) error {
-	_, err := s.db.ExecContext(ctx, `INSERT INTO lyrics(song_hash,lrc,source,offset_ms,fetched_at,word_timed_checked_at) VALUES(?,?,?,?,?,?)
-		ON CONFLICT(song_hash) DO UPDATE SET lrc=excluded.lrc,source=excluded.source,offset_ms=excluded.offset_ms,fetched_at=excluded.fetched_at,word_timed_checked_at=excluded.word_timed_checked_at`,
-		songID, raw, dbSource(source), offsetMS, unixNow(), probe)
-	return err
+	return s.db.UpsertLyrics(ctx, cache.LyricsCacheEntry{SongHash: songID, LRC: raw, Source: dbSource(source), OffsetMS: offsetMS, FetchedAt: unixNow(), WordTimedCheckedAt: probe})
 }
 
 func (s *Service) markAbsent(ctx context.Context, songID string) {
-	_, _ = s.db.ExecContext(ctx, `INSERT INTO lyrics(song_hash,lrc,source,offset_ms,fetched_at) VALUES(?,?,?,?,?)
-		ON CONFLICT(song_hash) DO UPDATE SET lrc='',source='absent',offset_ms=0,fetched_at=excluded.fetched_at`, songID, "", "absent", 0, unixNow())
+	_ = s.upsert(ctx, songID, "", model.LyricsSource("absent"), 0, nil)
 }
 
 func documentFromRaw(songID, raw string, source *model.LyricsSource, offsetMS int64) (model.LyricsDocument, error) {

@@ -97,14 +97,15 @@ func TestLRCLIBAndLrcAPIClients(t *testing.T) {
 		case "/api/get":
 			fmt.Fprint(w, `{"id":1,"trackName":"Song","artistName":"Artist","duration":100,"instrumental":false,"syncedLyrics":"[00:01.00]hi"}`)
 		case "/jsonapi":
-			fmt.Fprint(w, `[{"id":"a","title":"Song","artist":"Artist","score":0.9,"lrc":"[00:01.00]hi"}]`)
+			fmt.Fprint(w, `[{"id":"a","title":"Song","artist":"Artist","duration":100,"score":0.9,"lrc":"[00:01.00]hi"}]`)
 		default:
 			http.NotFound(w, r)
 		}
 	}))
 	defer server.Close()
 	ctx := context.Background()
-	query := LookupQuery{TrackName: "Song", ArtistName: "Artist"}
+	duration := uint64(100)
+	query := LookupQuery{TrackName: "Song", ArtistName: "Artist", DurationSeconds: &duration}
 	lrclib, err := NewLRCLIBClient(server.URL).FetchByTrack(ctx, query)
 	if err != nil || lrclib == nil || lrclib.SyncedLyrics == nil || !strings.Contains(*lrclib.SyncedLyrics, "hi") {
 		t.Fatalf("bad lrclib: %+v err=%v", lrclib, err)
@@ -179,4 +180,39 @@ func TestBuildPageURLQueryEncoding(t *testing.T) {
 	}))
 	defer server.Close()
 	_, _ = NewLRCLIBClient(server.URL).FetchByTrack(context.Background(), LookupQuery{TrackName: "A+B", ArtistName: "x"})
+}
+
+func TestFetchOnlineRejectsMismatchedLRCLIBMetadata(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("content-type", "application/json")
+		if r.URL.Path == "/api/get" {
+			fmt.Fprint(w, `{"id":1,"trackName":"Unrelated Real Song","artistName":"Someone Else","duration":180,"instrumental":false,"syncedLyrics":"[00:01.00]wrong"}`)
+			return
+		}
+		if r.URL.Path == "/v1/lyrics/search" {
+			fmt.Fprint(w, `{"status":200,"data":{"items":[],"pagination":{"page":1,"pageSize":5,"total":0,"totalPages":0,"hasMore":false}}}`)
+			return
+		}
+		if r.URL.Path == "/jsonapi" {
+			fmt.Fprint(w, `{"message":"未找到歌词"}`)
+			return
+		}
+		http.NotFound(w, r)
+	}))
+	defer server.Close()
+	service := newLyricsService(t, server.URL)
+	ctx := context.Background()
+	if err := EnsureSongForTest(ctx, service.DB(), "beta", "beta.mp3", "Beta Ballad", "Fixture Artist", 180000); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.FetchOnline(ctx, "beta"); err == nil {
+		t.Fatal("mismatched LRCLIB lyrics were accepted")
+	}
+	doc, err := service.Lyrics(ctx, "beta", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(doc.Lines) != 0 || doc.RawLRC != "" {
+		t.Fatalf("wrong lyrics were attached: %+v", doc)
+	}
 }

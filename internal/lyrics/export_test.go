@@ -26,4 +26,4 @@ func OpenRawDB(path string) (*sql.DB, error) {
 	return sql.Open("sqlite", path)
 }
 
-func (s *Service) DB() *sql.DB { return s.db }
+func (s *Service) DB() *sql.DB { return s.db.DB }

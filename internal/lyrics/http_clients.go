@@ -85,7 +85,10 @@ type LRCLIBClient struct {
 }
 
 type LRCLIBLyrics struct {
-	SyncedLyrics *string `json:"syncedLyrics"`
+	TrackName    string   `json:"trackName"`
+	ArtistName   string   `json:"artistName"`
+	Duration     *float64 `json:"duration"`
+	SyncedLyrics *string  `json:"syncedLyrics"`
 }
 
 func NewLRCLIBClient(baseURL string) *LRCLIBClient {
@@ -114,6 +117,9 @@ func (c *LRCLIBClient) FetchByTrack(ctx context.Context, query LookupQuery) (*LR
 	if status < 200 || status >= 300 {
 		return nil, fmt.Errorf("LRCLIB returned HTTP %d", status)
 	}
+	if !onlineMetadataAgrees(query, result.TrackName, result.ArtistName, result.Duration) {
+		return nil, nil
+	}
 	return &result, nil
 }
 
@@ -123,9 +129,12 @@ type LrcAPIClient struct {
 }
 
 type LrcAPILyrics struct {
-	Score   float64 `json:"score"`
-	LRC     string  `json:"lrc"`
-	LRCTTML *string `json:"lrc_ttml"`
+	Title    string   `json:"title"`
+	Artist   string   `json:"artist"`
+	Duration *float64 `json:"duration"`
+	Score    float64  `json:"score"`
+	LRC      string   `json:"lrc"`
+	LRCTTML  *string  `json:"lrc_ttml"`
 }
 
 func NewLrcAPIClient(baseURL string) *LrcAPIClient {
@@ -218,6 +227,38 @@ func (c *AMLLClient) searchConfidentItem(ctx context.Context, query LookupQuery)
 		return &items[index], nil
 	}
 	return nil, nil
+}
+
+// onlineMetadataAgrees is the trust boundary for public lyric lookup results:
+// normalized title and artist sets must match exactly, and durations must be
+// within two seconds. Without all three, the lookup is a miss rather than a
+// silent wrong-song attachment.
+func onlineMetadataAgrees(query LookupQuery, title, artist string, durationSeconds *float64) bool {
+	if query.DurationSeconds == nil || durationSeconds == nil || normalizeAMLLName(title) != normalizeAMLLName(query.TrackName) {
+		return false
+	}
+	if !sameStringSet(splitAMLLArtists(artist), splitAMLLArtists(query.ArtistName)) {
+		return false
+	}
+	diff := *durationSeconds - float64(*query.DurationSeconds)
+	return diff >= -2 && diff <= 2
+}
+
+func sameStringSet(a, b []string) bool {
+	if len(a) != len(b) || len(a) == 0 {
+		return false
+	}
+	seen := map[string]int{}
+	for _, v := range a {
+		seen[v]++
+	}
+	for _, v := range b {
+		if seen[v] == 0 {
+			return false
+		}
+		seen[v]--
+	}
+	return true
 }
 
 func (c *AMLLClient) searchPage(ctx context.Context, query LookupQuery, includeAlbum bool) ([]amllSongItem, error) {
