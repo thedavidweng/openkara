@@ -11,7 +11,6 @@ import (
 	"path"
 	"strconv"
 	"strings"
-	"time"
 )
 
 type WebDAVProvider struct {
@@ -226,23 +225,6 @@ func (p *WebDAVProvider) Put(ctx context.Context, objectPath string, r io.Reader
 	}
 	return etag, nil
 }
-func (p *WebDAVProvider) Delete(ctx context.Context, objectPath string) error {
-	if err := ValidateObjectPath(objectPath); err != nil {
-		return err
-	}
-	resp, err := p.request(ctx, http.MethodDelete, objectPath, nil, nil)
-	if err != nil {
-		return err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode == http.StatusNotFound {
-		return nil
-	}
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return mapHTTPStatusError(resp, "WebDAV")
-	}
-	return nil
-}
 func hrefRelativeToRoot(rootURL, href string) (string, bool) {
 	root, err := url.Parse(rootURL)
 	if err != nil {
@@ -297,15 +279,6 @@ func (p *WebDAVProvider) TestConnection(ctx context.Context) error {
 	}
 	return err
 }
-func parseDAVTime(value string) int64 {
-	for _, layout := range []string{time.RFC1123, time.RFC1123Z, time.RFC3339, http.TimeFormat} {
-		if parsed, err := time.Parse(layout, value); err == nil {
-			return parsed.UnixMilli()
-		}
-	}
-	return 0
-}
-
 func JoinWebDAVRootURL(serverURL, rootPath string) (string, error) {
 	parsed, err := url.Parse(serverURL)
 	if err != nil {

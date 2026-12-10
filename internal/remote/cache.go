@@ -306,34 +306,6 @@ func (c *MediaCache) Clear(ctx context.Context) error {
 	return c.saveLocked()
 }
 
-// Reconcile drops corrupt entries and files no entry references.
-func (c *MediaCache) Reconcile(ctx context.Context) error {
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-	if err := os.MkdirAll(c.dir, 0o755); err != nil {
-		return err
-	}
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	known := map[string]bool{"index.json": true}
-	for key, entry := range c.index.Entries {
-		known[entry.Key+".cache"] = true
-		info, err := os.Stat(c.dataPath(entry.Key))
-		if err != nil || uint64(info.Size()) != entry.Size {
-			c.removeEntryLocked(key)
-		}
-	}
-	files, readErr := os.ReadDir(c.dir)
-	if readErr == nil {
-		for _, file := range files {
-			if !file.IsDir() && !known[file.Name()] {
-				_ = os.Remove(filepath.Join(c.dir, file.Name()))
-			}
-		}
-	}
-	return errors.Join(readErr, c.saveLocked())
-}
 func (c *MediaCache) OpenRangeReader(ctx context.Context, provider Store, libraryID, relPath string, expectedSize uint64) (io.ReadSeekCloser, error) {
 	rev, size, err := provider.Stat(ctx, relPath)
 	if err != nil {

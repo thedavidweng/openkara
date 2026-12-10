@@ -39,7 +39,6 @@ type Store interface {
 	Stat(ctx context.Context, path string) (rev string, size int64, err error)
 	ReadRange(ctx context.Context, path string, off, n int64) (io.ReadCloser, error)
 	Put(ctx context.Context, path string, r io.Reader, size int64, ifRev string) (newRev string, err error)
-	Delete(ctx context.Context, path string) error
 	ListDirs(ctx context.Context, path string) ([]Dir, error)
 }
 
