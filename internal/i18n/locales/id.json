@@ -282,7 +282,10 @@
     "dragOverAfter": "{{title}} akan ditempatkan setelah {{overTitle}}.",
     "dragEndBefore": "Menjatuhkan {{title}} sebelum {{overTitle}}.",
     "dragEndAfter": "Menjatuhkan {{title}} setelah {{overTitle}}.",
-    "dragCancel": "Penyusunan ulang antrean dibatalkan."
+    "dragCancel": "Penyusunan ulang antrean dibatalkan.",
+    "filterSinger": "Filter singer {{singer}}",
+    "removeSinger": "Remove singer {{singer}}",
+    "item": "Queue item {{title}}"
   },
   "stems": {
     "vocals": "Vokal",
@@ -296,7 +299,8 @@
     "expandStems": "Perluas stem",
     "backingVocal": "Vokal latar",
     "leadVocal": "Vokal utama",
-    "namedLeadVocal": "Vokal utama ({{name}})"
+    "namedLeadVocal": "Vokal utama ({{name}})",
+    "separateToAdjust": "Separate this song to adjust vocals and accompaniment"
   },
   "lyrics": {
     "noLyrics": "Tidak ada lirik untuk trek ini",
@@ -338,7 +342,8 @@
     "singer2": "Penyanyi 2",
     "both": "Keduanya",
     "singer": "Penyanyi",
-    "importFile": "Import lyrics file…"
+    "importFile": "Import lyrics file…",
+    "pageIndicator": "Page {{page}} / {{pages}}"
   },
   "songEdit": {
     "title": "Edit Info Lagu",
@@ -1178,6 +1183,7 @@
   },
   "a11y": {
     "libraryActions": "Library actions",
-    "separateAll": "Separate all songs"
+    "separateAll": "Separate all songs",
+    "mainContent": "Main content"
   }
 }

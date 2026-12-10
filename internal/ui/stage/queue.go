@@ -64,8 +64,7 @@ func QueuePanel(store *appstate.Store) ui.Element {
 					list := ui.Column().Style(style.Width(style.Fill), style.Gap(3))
 					list.Children(func() {
 						ui.For(items, func(item model.QueueItem) string { return item.ID }, func(item model.QueueItem) {
-							visible := items()
-							queueRow(store, theme, item, queueIndexByID(visible, item.ID), len(visible), liftedID)
+							queueRow(store, theme, item, liftedID)
 						})
 					})
 				})
@@ -144,9 +143,9 @@ func singerTag(store *appstate.Store, theme uikit.Theme, filterSinger *ui.Signal
 	weight := pick(selected, style.Medium, style.Regular)
 	wrap := ui.Row().Style(style.Align(style.Center), style.Padding(0, 1, 0, 0), style.Radius(theme.Radius.Pill), style.Background(bg), style.NoShrink(true))
 	wrap.Children(func() {
-		tag := ui.Button(name).Label("Filter singer "+name).Style(style.MinHeight(24), style.MinWidth(0), style.Padding(2, 1, 2, 8), style.Radius(theme.Radius.Pill), style.BorderWidth(0), style.Background(style.Transparent), style.FontSize(11), style.FontWeight(weight), style.TextColor(fg))
+		tag := ui.Button(name).Label(tr(store, "queue.filterSinger", map[string]any{"singer": name})).Style(style.MinHeight(24), style.MinWidth(0), style.Padding(2, 1, 2, 8), style.Radius(theme.Radius.Pill), style.BorderWidth(0), style.Background(style.Transparent), style.FontSize(11), style.FontWeight(weight), style.TextColor(fg))
 		tag.OnClick(func() { filterSinger.Set(pick(filterSinger.Peek() == name, "", name)) })
-		remove := stageIconButton("Remove singer "+name, 18, 24, theme.Radius.Circle, style.MinWidth(18), style.TextColor(fg.Alpha(0.7)), style.Hover(style.Background(style.Transparent), style.TextColor(fg)))
+		remove := stageIconButton(tr(store, "queue.removeSinger", map[string]any{"singer": name}), 18, 24, theme.Radius.Circle, style.MinWidth(18), style.TextColor(fg.Alpha(0.7)), style.Hover(style.Background(style.Transparent), style.TextColor(fg)))
 		remove.OnClick(func() {
 			requestRemoveRotationSinger(store, name, func() {
 				if filterSinger.Peek() == name {
@@ -266,14 +265,14 @@ func attachQueueContextMenu(row ui.Element, build func(*ui.Menu)) {
 	pick(runtime.GOOS == "darwin", row.PopoverMenu, row.ContextMenu)(build)
 }
 
-func queueRow(store *appstate.Store, theme uikit.Theme, item model.QueueItem, index, count int, liftedID *ui.Signal[string]) {
+func queueRow(store *appstate.Store, theme uikit.Theme, item model.QueueItem, liftedID *ui.Signal[string]) {
 	lifted := func() bool { return liftedID.Get() == item.ID }
 	row := ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(5), style.Padding(5, 8), style.Radius(theme.Radius.MD), style.Hover(style.Background(theme.Hover)), style.Dynamic(func() style.Attr {
 		if lifted() {
 			return style.Of(style.Background(theme.AccentSoft), style.BorderWidth(1), style.BorderColor(theme.Accent.Alpha(0.45)))
 		}
 		return style.Of(style.BorderWidth(1), style.BorderColor(style.Transparent))
-	})).Label("Queue item " + stringOr(item.Title, item.SongID)).Group()
+	})).Label(tr(store, "queue.item", map[string]any{"title": stringOr(item.Title, item.SongID)})).Group()
 	assignSinger := func() {
 		singerDialog.Set(&singerRequest{entryID: item.ID, singer: item.Singer})
 	}

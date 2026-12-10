@@ -283,7 +283,10 @@
     "dragOverAfter": "{{title}} se colocará después de {{overTitle}}.",
     "dragEndBefore": "Se soltó {{title}} antes de {{overTitle}}.",
     "dragEndAfter": "Se soltó {{title}} después de {{overTitle}}.",
-    "dragCancel": "Se canceló el reordenamiento de la cola."
+    "dragCancel": "Se canceló el reordenamiento de la cola.",
+    "filterSinger": "Filter singer {{singer}}",
+    "removeSinger": "Remove singer {{singer}}",
+    "item": "Queue item {{title}}"
   },
   "stems": {
     "vocals": "Voz",
@@ -297,7 +300,8 @@
     "expandStems": "Expandir pistas",
     "backingVocal": "Coros",
     "leadVocal": "Voz principal",
-    "namedLeadVocal": "Voz principal ({{name}})"
+    "namedLeadVocal": "Voz principal ({{name}})",
+    "separateToAdjust": "Separate this song to adjust vocals and accompaniment"
   },
   "lyrics": {
     "noLyrics": "No hay letra disponible para esta canción",
@@ -339,7 +343,8 @@
     "singer2": "Cantante 2",
     "both": "Ambos",
     "singer": "Cantante",
-    "importFile": "Import lyrics file…"
+    "importFile": "Import lyrics file…",
+    "pageIndicator": "Page {{page}} / {{pages}}"
   },
   "songEdit": {
     "title": "Editar información de la canción",
@@ -1181,6 +1186,7 @@
   },
   "a11y": {
     "libraryActions": "Library actions",
-    "separateAll": "Separate all songs"
+    "separateAll": "Separate all songs",
+    "mainContent": "Main content"
   }
 }

@@ -282,7 +282,10 @@
     "dragOverAfter": "{{title}} จะถูกวางไว้หลัง {{overTitle}}",
     "dragEndBefore": "วาง {{title}} ไว้ก่อน {{overTitle}} แล้ว",
     "dragEndAfter": "วาง {{title}} ไว้หลัง {{overTitle}} แล้ว",
-    "dragCancel": "ยกเลิกการจัดเรียงคิวแล้ว"
+    "dragCancel": "ยกเลิกการจัดเรียงคิวแล้ว",
+    "filterSinger": "Filter singer {{singer}}",
+    "removeSinger": "Remove singer {{singer}}",
+    "item": "Queue item {{title}}"
   },
   "stems": {
     "vocals": "เสียงร้อง",
@@ -296,7 +299,8 @@
     "expandStems": "ขยายสเต็ม",
     "backingVocal": "เสียงประสาน",
     "leadVocal": "เสียงนำ",
-    "namedLeadVocal": "เสียงนำ ({{name}})"
+    "namedLeadVocal": "เสียงนำ ({{name}})",
+    "separateToAdjust": "Separate this song to adjust vocals and accompaniment"
   },
   "lyrics": {
     "noLyrics": "ไม่มีเนื้อเพลงสำหรับแทร็กนี้",
@@ -338,7 +342,8 @@
     "singer2": "นักร้อง 2",
     "both": "ทั้งคู่",
     "singer": "นักร้อง",
-    "importFile": "Import lyrics file…"
+    "importFile": "Import lyrics file…",
+    "pageIndicator": "Page {{page}} / {{pages}}"
   },
   "songEdit": {
     "title": "แก้ไขข้อมูลเพลง",
@@ -1178,6 +1183,7 @@
   },
   "a11y": {
     "libraryActions": "Library actions",
-    "separateAll": "Separate all songs"
+    "separateAll": "Separate all songs",
+    "mainContent": "Main content"
   }
 }

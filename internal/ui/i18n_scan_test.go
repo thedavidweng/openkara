@@ -26,7 +26,7 @@ var literalAllowlist = map[string]bool{
 
 func textNodeCall(name string) bool {
 	switch name {
-	case "Text", "txt", "Label", "Tooltip", "stat":
+	case "Text", "txt", "Textf", "Label", "Tooltip", "Description", "RoleDescription", "Error", "Announce", "Placeholder", "stat", "Button":
 		return true
 	}
 	return false
@@ -52,6 +52,58 @@ func TestNoHardcodedEnglishInTextNodes(t *testing.T) {
 	}
 }
 
+func stringLiterals(expr ast.Expr) []*ast.BasicLit {
+	var out []*ast.BasicLit
+	var walk func(ast.Expr)
+	walk = func(expr ast.Expr) {
+		switch x := expr.(type) {
+		case *ast.BasicLit:
+			if x.Kind == token.STRING {
+				out = append(out, x)
+			}
+		case *ast.BinaryExpr:
+			walk(x.X)
+			walk(x.Y)
+		case *ast.ParenExpr:
+			walk(x.X)
+		case *ast.CallExpr:
+			if sel, ok := x.Fun.(*ast.SelectorExpr); ok && sel.Sel.Name == "Sprintf" && len(x.Args) != 0 {
+				walk(x.Args[0])
+			}
+		}
+	}
+	walk(expr)
+	return out
+}
+
+func scanCompositeLiterals(file *ast.File, fset *token.FileSet, failures *[]string) {
+	scanCompositeLiterals(file, fset, failures)
+	ast.Inspect(file, func(node ast.Node) bool {
+		lit, ok := node.(*ast.CompositeLit)
+		if !ok {
+			return true
+		}
+		for _, elt := range lit.Elts {
+			kv, ok := elt.(*ast.KeyValueExpr)
+			if !ok {
+				continue
+			}
+			key, ok := kv.Key.(*ast.Ident)
+			if !ok || (key.Name != "AriaLabel" && key.Name != "Tooltip" && key.Name != "Label" && key.Name != "Placeholder") {
+				continue
+			}
+			for _, str := range stringLiterals(kv.Value) {
+				value := strings.Trim(str.Value, "`\"")
+				if literalAllowlist[value] || !englishWord.MatchString(value) {
+					continue
+				}
+				*failures = append(*failures, fset.Position(str.Pos()).String()+": "+value)
+			}
+		}
+		return true
+	})
+}
+
 func scanFile(t *testing.T, path string, failures *[]string) {
 	fset := token.NewFileSet()
 	file, err := parser.ParseFile(fset, path, nil, 0)
@@ -70,19 +122,19 @@ func scanFile(t *testing.T, path string, failures *[]string) {
 		case *ast.Ident:
 			fnName = fn.Name
 		}
-		if !textNodeCall(fnName) {
+		if textNodeCall(fnName) {
+			for _, arg := range call.Args[:min(2, len(call.Args))] {
+				for _, lit := range stringLiterals(arg) {
+					value := strings.Trim(lit.Value, "`\"")
+					if literalAllowlist[value] || !englishWord.MatchString(value) {
+						continue
+					}
+					pos := fset.Position(lit.Pos())
+					*failures = append(*failures, pos.String()+": "+value)
+				}
+			}
 			return true
 		}
-		lit, ok := call.Args[0].(*ast.BasicLit)
-		if !ok || lit.Kind != token.STRING {
-			return true
-		}
-		value := strings.Trim(lit.Value, "`\"")
-		if literalAllowlist[value] || !englishWord.MatchString(value) {
-			return true
-		}
-		pos := fset.Position(lit.Pos())
-		*failures = append(*failures, pos.String()+": "+value)
 		return true
 	})
 }

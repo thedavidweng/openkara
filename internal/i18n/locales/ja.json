@@ -282,7 +282,10 @@
     "dragOverAfter": "{{title}} は {{overTitle}} の後に配置されます。",
     "dragEndBefore": "{{title}} を {{overTitle}} の前に置きました。",
     "dragEndAfter": "{{title}} を {{overTitle}} の後に置きました。",
-    "dragCancel": "キューの並べ替えをキャンセルしました。"
+    "dragCancel": "キューの並べ替えをキャンセルしました。",
+    "filterSinger": "Filter singer {{singer}}",
+    "removeSinger": "Remove singer {{singer}}",
+    "item": "Queue item {{title}}"
   },
   "stems": {
     "vocals": "ボーカル",
@@ -296,7 +299,8 @@
     "expandStems": "ステムを展開",
     "backingVocal": "バックボーカル",
     "leadVocal": "リードボーカル",
-    "namedLeadVocal": "リードボーカル（{{name}}）"
+    "namedLeadVocal": "リードボーカル（{{name}}）",
+    "separateToAdjust": "Separate this song to adjust vocals and accompaniment"
   },
   "lyrics": {
     "noLyrics": "このトラックの歌詞はありません",
@@ -338,7 +342,8 @@
     "singer2": "歌手 2",
     "both": "両方",
     "singer": "歌手",
-    "importFile": "Import lyrics file…"
+    "importFile": "Import lyrics file…",
+    "pageIndicator": "Page {{page}} / {{pages}}"
   },
   "songEdit": {
     "title": "曲情報を編集",
@@ -1178,6 +1183,7 @@
   },
   "a11y": {
     "libraryActions": "Library actions",
-    "separateAll": "Separate all songs"
+    "separateAll": "Separate all songs",
+    "mainContent": "Main content"
   }
 }

@@ -310,14 +310,7 @@ func ImportPaths(store *appstate.Store, paths []string) {
 	})
 }
 
-func separateSongs(store *appstate.Store, ids []string) {
-	if len(ids) == 0 || store.Services == nil || store.Services.Separator == nil {
-		return
-	}
-	store.Run("Separate stems", func(ctx context.Context) error {
-		return store.Services.Separator.StartBatch(ctx, ids)
-	})
-}
+func separateSongs(store *appstate.Store, ids []string) { store.SeparateSongs(ids) }
 
 func toggleMute(store *appstate.Store) {
 	volume := store.Playback.Peek().Volume

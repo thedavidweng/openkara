@@ -282,7 +282,10 @@
     "dragOverAfter": "{{title}} 將放置於 {{overTitle}} 之後。",
     "dragEndBefore": "已將 {{title}} 放到 {{overTitle}} 之前。",
     "dragEndAfter": "已將 {{title}} 放到 {{overTitle}} 之後。",
-    "dragCancel": "已取消佇列重新排序。"
+    "dragCancel": "已取消佇列重新排序。",
+    "filterSinger": "Filter singer {{singer}}",
+    "removeSinger": "Remove singer {{singer}}",
+    "item": "Queue item {{title}}"
   },
   "stems": {
     "vocals": "人聲",
@@ -296,7 +299,8 @@
     "expandStems": "展開音軌",
     "backingVocal": "和聲",
     "leadVocal": "主唱",
-    "namedLeadVocal": "主唱（{{name}}）"
+    "namedLeadVocal": "主唱（{{name}}）",
+    "separateToAdjust": "Separate this song to adjust vocals and accompaniment"
   },
   "lyrics": {
     "noLyrics": "此曲目沒有可用的歌詞",
@@ -338,7 +342,8 @@
     "singer2": "歌手 2",
     "both": "合唱",
     "singer": "歌手",
-    "importFile": "Import lyrics file…"
+    "importFile": "Import lyrics file…",
+    "pageIndicator": "Page {{page}} / {{pages}}"
   },
   "songEdit": {
     "title": "編輯歌曲資訊",
@@ -1178,6 +1183,7 @@
   },
   "a11y": {
     "libraryActions": "Library actions",
-    "separateAll": "Separate all songs"
+    "separateAll": "Separate all songs",
+    "mainContent": "Main content"
   }
 }

@@ -34,6 +34,16 @@ func PlaybackBar(store *appstate.Store) ui.Element {
 		}
 		return style.Of(style.Height(84), style.MinHeight(84))
 	}))
+	attachQueueContextMenu(root, func(m *ui.Menu) {
+		song := store.CurrentSong.Peek()
+		if song == nil || !song.IsSeparable() || store.Playback.Peek().HasStems {
+			return
+		}
+		if status, ok := store.SeparationProgress.Peek()[song.Hash]; ok && status.State == model.SeparationRunning {
+			return
+		}
+		m.Item(tr(store, "library.separateStems")).OnClick(func() { store.SeparateSongs([]string{song.Hash}) })
+	})
 	root.Children(func() {
 		ui.Show(narrow, func() {
 			column := ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Justify(style.Center), style.Gap(6))
@@ -404,9 +414,12 @@ func stemMuteButton(store *appstate.Store, theme uikit.Theme, label string, icon
 
 func stemVolumeControls(store *appstate.Store, theme uikit.Theme, stemOpen *ui.Signal[bool]) {
 	disabled := func() bool { return !stemAvailable(store) }
+	tooltip := func() string {
+		return pick(disabled(), tr(store, "stems.separateToAdjust"), tr(store, "a11y.stemMixer"))
+	}
 	button := stageIconButton(tr(store, "a11y.stemMixer"), playbackActionWidth, playbackActionWidth, 12, style.MinWidth(playbackActionWidth), style.TextColor(func() style.Color {
 		return pick(disabled(), theme.TextDimmer, pick(stemOpen.Get(), theme.Text, theme.TextDim))
-	}), style.Hover(style.Background(theme.GhostHover), style.TextColor(theme.Text))).Tooltip(tr(store, "a11y.stemMixer"))
+	}), style.Hover(style.Background(theme.GhostHover), style.TextColor(theme.Text))).Tooltip(tooltip)
 	button.Disabled(disabled).OnClick(func() { stemOpen.Set(!stemOpen.Peek()) }).Children(func() {
 		uikit.SvgIcon(lucideAudioWaveform, 18).Style(style.TextColor(func() style.Color { return pick(disabled(), theme.TextDimmer, theme.TextDim) }))
 	})
