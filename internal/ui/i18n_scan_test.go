@@ -77,7 +77,6 @@ func stringLiterals(expr ast.Expr) []*ast.BasicLit {
 }
 
 func scanCompositeLiterals(file *ast.File, fset *token.FileSet, failures *[]string) {
-	scanCompositeLiterals(file, fset, failures)
 	ast.Inspect(file, func(node ast.Node) bool {
 		lit, ok := node.(*ast.CompositeLit)
 		if !ok {
@@ -110,6 +109,7 @@ func scanFile(t *testing.T, path string, failures *[]string) {
 	if err != nil {
 		t.Fatalf("parse %s: %v", path, err)
 	}
+	scanCompositeLiterals(file, fset, failures)
 	ast.Inspect(file, func(node ast.Node) bool {
 		call, ok := node.(*ast.CallExpr)
 		if !ok || len(call.Args) == 0 {
