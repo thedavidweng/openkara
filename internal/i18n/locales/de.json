@@ -76,10 +76,13 @@
     "fourStemDetail": "Mehr Kontrolle über einzelne Instrumente, ~2× Speicherplatz",
     "getStarted": "Los geht’s",
     "back": "Zurück",
-    "modelDownloadHint": "Das Modell und seine Laufzeit werden beim ersten Trennen eines Songs automatisch heruntergeladen."
+    "modelDownloadHint": "Das Modell und seine Laufzeit werden beim ersten Trennen eines Songs automatisch heruntergeladen.",
+    "continue": "Continue",
+    "doneDescription": "Your library is ready. You can import songs, adjust sources, and change these choices later in Settings.",
+    "doneTitle": "You’re all set"
   },
   "sidebar": {
-    "library": "Library",
+    "library": "Bibliothek",
     "allTracks": "Alle Titel",
     "separated": "Getrennt",
     "localMusic": "Songs",
@@ -109,7 +112,7 @@
       "message": "Dadurch werden alle Songs im 4-Stem-Modus erneut getrennt. Der Speicherbedarf für Stems verdoppelt sich ungefähr.",
       "confirm": "Alle hochstufen"
     },
-    "onlineSources": "Online sources",
+    "onlineSources": "Online-Quellen",
     "youtubeLink": "YouTube-Link",
     "separateAllMenu": "Separate all…",
     "confirmSeparateAll": {
@@ -153,7 +156,8 @@
     "cut": "Ausschneiden",
     "copy": "Kopieren",
     "paste": "Einfügen",
-    "selectAll": "Alles auswählen"
+    "selectAll": "Alles auswählen",
+    "checkForUpdates": "Check for Updates…"
   },
   "library": {
     "noTracks": "Noch keine Titel",
@@ -196,7 +200,8 @@
     "importCdgChoice": {
       "title": "CD+G-Audiodatei wählen",
       "message": "{{cdgName}} passt zu mehreren ausgewählten Audiodateien. Wähle, welcher Titel diese Grafikdatei verwenden soll.",
-      "skip": "CD+G-Zuordnung überspringen"
+      "skip": "CD+G-Zuordnung überspringen",
+      "pair": "Pair with matching audio"
     },
     "importPrompt": {
       "confirmTitle": "Import bestätigen",
@@ -332,7 +337,8 @@
     "singer1": "Sänger 1",
     "singer2": "Sänger 2",
     "both": "Beide",
-    "singer": "Sänger"
+    "singer": "Sänger",
+    "importFile": "Import lyrics file…"
   },
   "songEdit": {
     "title": "Songinfos bearbeiten",
@@ -479,11 +485,14 @@
       "tabsLabel": "Ansichten der Streaming-Quellen",
       "tabs": {
         "installed": "Installiert ({{count}})",
-        "discover": "Entdecken"
+        "discover": "Entdecken",
+        "installedPlain": "Installed"
       },
       "updateAvailable": "Update verfügbar",
       "open": "Öffnen",
-      "moreActions": "Weitere Aktionen für {{name}}"
+      "moreActions": "Weitere Aktionen für {{name}}",
+      "moreActionsFor": "More actions for {{name}}",
+      "update": "Update"
     },
     "title": "Einstellungen",
     "library": {
@@ -556,7 +565,32 @@
       "syncedByOtherApp": "This folder is synced by another app",
       "icloudChoiceMessage": "No iCloud Drive library exists yet. Create an empty library, or move the active local library into iCloud Drive. The old folder is left untouched.",
       "icloudCreate": "Create library",
-      "icloudMoveActive": "Move active library"
+      "icloudMoveActive": "Move active library",
+      "active": "Active",
+      "addLibrary": "Add library…",
+      "browse": "Choose…",
+      "chooseFolder": "Choose a library folder",
+      "chooseRemoteFolder": "Choose a folder",
+      "connect": "Connect",
+      "createNewFolder": "Create new folder",
+      "deleteFiles": "Delete library files",
+      "moreActions": "More actions for {{name}}",
+      "noRemoteFolders": "No folders found. You can create a new one.",
+      "removeFromList": "Remove from list",
+      "removeLibraryMessage": "Removing from the list keeps the files. Deleting library files permanently removes the songs and data in this library.",
+      "removeLibraryTitle": "Remove “{{name}}”?",
+      "reveal": "Reveal in Finder",
+      "use": "Use",
+      "webdavFolderFailed": "The server was reached, but the library folder could not be opened or created.",
+      "webdavSignInFailed": "The server rejected the username or password.",
+      "webdavUnreachable": "OpenKara could not reach the server. Check the address and network connection.",
+      "addFolder": "Folder on this computer",
+      "addFolderDescription": "Use a folder on this Mac or an external drive.",
+      "addICloudDescription": "Use the OpenKara folder in iCloud Drive.",
+      "folder": "Folder",
+      "icloudSection": "Syncing",
+      "addLibraryTitle": "Add library",
+      "addAction": "Add"
     },
     "stemMode": {
       "label": "Stem-Trennungsmodus",
@@ -564,7 +598,10 @@
       "twoStem": "2-Stem",
       "twoStemDescription": "Gesang + Begleitung",
       "fourStem": "4-Stem",
-      "fourStemDescription": "Gesang + Schlagzeug + Bass + Sonstiges"
+      "fourStemDescription": "Gesang + Schlagzeug + Bass + Sonstiges",
+      "fourStemPlain": "Vocals, drums, bass and other",
+      "twoStemPlain": "Vocals and accompaniment",
+      "mode": "Mode"
     },
     "modelVariant": {
       "label": "KI-Modell",
@@ -584,7 +621,10 @@
       "statusReadFailed": "Modellstatus konnte nicht gelesen werden.",
       "runtimeRequired": "ONNX Runtime erforderlich",
       "delete": "Löschen",
-      "download": "Herunterladen"
+      "download": "Herunterladen",
+      "highQuality": "Higher quality",
+      "standard": "Standard",
+      "model": "Model"
     },
     "runtime": {
       "label": "ONNX Runtime",
@@ -637,7 +677,10 @@
         "loadFailed": "Laden der ONNX Runtime fehlgeschlagen: {{error}}",
         "loadFailedHint": "Die Runtime ist heruntergeladen, kann aber nicht geladen werden. Dies ist kein Netzwerkproblem; prüfen Sie die Fehlerdetails.",
         "retryDownload": "Wiederholen"
-      }
+      },
+      "updates": "Runtime updates",
+      "updatesDescription": "Check for a newer separation runtime.",
+      "runtime": "Runtime"
     },
     "hideBatchSeparate": {
       "hide": "„Alle trennen“ ausblenden",
@@ -656,7 +699,9 @@
     },
     "outputDevice": {
       "label": "Ausgabegerät",
-      "systemDefault": "Systemstandard"
+      "systemDefault": "Systemstandard",
+      "description": "Choose where playback sound is sent.",
+      "output": "Output"
     },
     "eq": {
       "label": "Equalizer",
@@ -695,7 +740,8 @@
       "duration": "Dauer"
     },
     "language": {
-      "label": "Sprache"
+      "label": "Sprache",
+      "description": "Choose the language used in OpenKara."
     },
     "dangerZone": {
       "label": "Gefahrenzone",
@@ -717,7 +763,8 @@
       "confirmDeleteModel": "Möchten Sie dieses Modell wirklich löschen? Sie müssen es erneut herunterladen, um es wieder zu verwenden.",
       "deleteRuntime": "ONNX Runtime löschen",
       "deleteRuntimeDescription": "Entfernt die ONNX-Runtime-Bibliothek, um Speicherplatz freizugeben. Sie wird erneut heruntergeladen, wenn Sie eine Trennung starten.",
-      "deleteRuntimeButton": "Runtime löschen"
+      "deleteRuntimeButton": "Runtime löschen",
+      "note": "These actions cannot be undone. OpenKara asks before deleting anything."
     },
     "confirmDeleteStems": {
       "title": "Alle getrennten Stems löschen",
@@ -751,7 +798,10 @@
       "webgpuDescription": "WebGPU-Beschleunigung",
       "incompatible": "Nicht kompatibel",
       "incompatibleWarning": "Dieser Anbieter ist mit diesem Gerät nicht kompatibel. Wechseln Sie in den Einstellungen zu CPU.",
-      "note": "Änderungen werden bei der nächsten Trennung wirksam."
+      "note": "Änderungen werden bei der nächsten Trennung wirksam.",
+      "acceleration": "Acceleration",
+      "webgpuPlain": "Graphics card",
+      "xnnpackPlain": "Optimized CPU"
     },
     "integrity": {
       "checkButton": "Bibliotheksintegrität prüfen",
@@ -789,7 +839,11 @@
       "pinned": "angeheftet",
       "clearButton": "Cache leeren",
       "clearing": "Wird gelöscht…",
-      "evicted": "{{count}} Einträge entfernt."
+      "evicted": "{{count}} Einträge entfernt.",
+      "clearMessage": "Songs kept for offline playback will be removed. They download again when you play them.",
+      "clearTitle": "Clear offline storage?",
+      "limit": "Storage limit",
+      "usage": "Used: {{used}} of {{limit}}"
     },
     "remoteDiagnostics": {
       "label": "Remote-Diagnose",
@@ -817,7 +871,9 @@
       "upToDate": "Alle Modelle sind auf dem neuesten Stand.",
       "checkFailed": "Update-Prüfung fehlgeschlagen.",
       "updateAvailable": "{{variant}}-Update verfügbar ({{version}})",
-      "updateButton": "Aktualisieren"
+      "updateButton": "Aktualisieren",
+      "description": "Check whether updated separation models are available.",
+      "label": "Model updates"
     },
     "about": {
       "label": "Über",
@@ -833,7 +889,10 @@
       "logFile": "Protokolldatei",
       "reportHint": "Melden Sie einen Fehler? Kopieren Sie diese Infos in Ihren Bericht und hängen Sie die oben angezeigte Protokolldatei an.",
       "copyDebugInfo": "Debug-Infos kopieren",
-      "copied": "Kopiert!"
+      "copied": "Kopiert!",
+      "license": "License",
+      "licensesLink": "View open-source licenses",
+      "licenseName": "AGPL-3.0-only"
     },
     "hideUpgradeAll": {
       "hide": "„Alle auf 4-Stemm aktualisieren“ ausblenden",
@@ -867,7 +926,13 @@
       "choiceNeeded": "Choice needed",
       "conflictKeepComputer": "Keep this computer's changes",
       "conflictUseOther": "Use the other device's library"
-    }
+    },
+    "advanced": "Advanced",
+    "general": {
+      "label": "General",
+      "reporting": "Reporting a bug? Copy this info into your report."
+    },
+    "more": "More"
   },
   "bootstrap": {
     "modelRequired": "KI-Trennungsmodell für den Karaoke-Modus erforderlich.",
@@ -920,7 +985,9 @@
     "locate": "Bibliothek suchen…",
     "locateDescription": "Wähle den Ordner, falls er verschoben oder umbenannt wurde.",
     "otherLibraries": "Andere Bibliothek öffnen",
-    "dialogTitleLocate": "Karaoke-Bibliothek suchen"
+    "dialogTitleLocate": "Karaoke-Bibliothek suchen",
+    "createNew": "Create new library…",
+    "switchLibrary": "Switch library"
   },
   "errors": {
     "library_unavailable": "Keine Bibliothek geöffnet",
@@ -1060,7 +1127,8 @@
         "sameIsrc": "Gleicher ISRC",
         "loading": "Suche nach abspielbaren Versionen …",
         "empty": "In deinen anderen Quellen wurde keine abspielbare Version gefunden.",
-        "import": "Importieren"
+        "import": "Importieren",
+        "remember": "Remember match"
       },
       "playlistMatch": {
         "find": "Abspielbare Versionen finden ({{count}})",
@@ -1104,6 +1172,10 @@
     "unlisted": "Dieses Video ist nicht gelistet.",
     "popoverTitle": "YouTube-Link hinzufügen",
     "popoverHint": "Öffentliches Video oder öffentliche Playlist. Die Wiedergabe erfolgt über YouTube – OpenKara lädt das Audio nicht herunter."
+  },
+  "songInfo": {
+    "path": "Location",
+    "title": "Song info"
   },
   "a11y": {
     "libraryActions": "Library actions",

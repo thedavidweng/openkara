@@ -76,10 +76,13 @@
     "fourStemDetail": "Lebih banyak kontrol atas tiap instrumen, ~2× ruang disk",
     "getStarted": "Mulai",
     "back": "Kembali",
-    "modelDownloadHint": "Model dan runtime-nya diunduh otomatis saat pertama kali Anda memisahkan sebuah lagu."
+    "modelDownloadHint": "Model dan runtime-nya diunduh otomatis saat pertama kali Anda memisahkan sebuah lagu.",
+    "continue": "Continue",
+    "doneDescription": "Your library is ready. You can import songs, adjust sources, and change these choices later in Settings.",
+    "doneTitle": "You’re all set"
   },
   "sidebar": {
-    "library": "Library",
+    "library": "Pustaka",
     "allTracks": "Semua Trek",
     "separated": "Sudah Dipisahkan",
     "localMusic": "Songs",
@@ -109,7 +112,7 @@
       "message": "Ini akan memisahkan ulang semua lagu menggunakan mode 4-stem. Penggunaan ruang disk untuk stem akan kira-kira dua kali lipat.",
       "confirm": "Tingkatkan Semua"
     },
-    "onlineSources": "Online sources",
+    "onlineSources": "Sumber online",
     "youtubeLink": "Tautan YouTube",
     "separateAllMenu": "Separate all…",
     "confirmSeparateAll": {
@@ -153,7 +156,8 @@
     "cut": "Potong",
     "copy": "Salin",
     "paste": "Tempel",
-    "selectAll": "Pilih Semua"
+    "selectAll": "Pilih Semua",
+    "checkForUpdates": "Check for Updates…"
   },
   "library": {
     "noTracks": "Belum ada trek",
@@ -195,7 +199,8 @@
     "importCdgChoice": {
       "title": "Pilih berkas audio CD+G",
       "message": "{{cdgName}} cocok dengan beberapa berkas audio terpilih. Pilih trek mana yang harus menggunakan berkas grafis ini.",
-      "skip": "Lewati pemasangan CD+G"
+      "skip": "Lewati pemasangan CD+G",
+      "pair": "Pair with matching audio"
     },
     "importPrompt": {
       "confirmTitle": "Konfirmasi impor",
@@ -332,7 +337,8 @@
     "singer1": "Penyanyi 1",
     "singer2": "Penyanyi 2",
     "both": "Keduanya",
-    "singer": "Penyanyi"
+    "singer": "Penyanyi",
+    "importFile": "Import lyrics file…"
   },
   "songEdit": {
     "title": "Edit Info Lagu",
@@ -479,13 +485,16 @@
       "tabsLabel": "Tampilan Sumber Streaming",
       "tabs": {
         "installed": "Terpasang ({{count}})",
-        "discover": "Jelajahi"
+        "discover": "Jelajahi",
+        "installedPlain": "Installed"
       },
       "updateAvailable": "Pembaruan tersedia",
       "open": "Buka",
-      "moreActions": "Tindakan lain untuk {{name}}"
+      "moreActions": "Tindakan lain untuk {{name}}",
+      "moreActionsFor": "More actions for {{name}}",
+      "update": "Update"
     },
-    "title": "Preferensi",
+    "title": "Pengaturan",
     "library": {
       "label": "Pustaka Karaoke",
       "noLibrary": "Tidak ada pustaka yang dikonfigurasi",
@@ -556,7 +565,32 @@
       "syncedByOtherApp": "This folder is synced by another app",
       "icloudChoiceMessage": "No iCloud Drive library exists yet. Create an empty library, or move the active local library into iCloud Drive. The old folder is left untouched.",
       "icloudCreate": "Create library",
-      "icloudMoveActive": "Move active library"
+      "icloudMoveActive": "Move active library",
+      "active": "Active",
+      "addLibrary": "Add library…",
+      "browse": "Choose…",
+      "chooseFolder": "Choose a library folder",
+      "chooseRemoteFolder": "Choose a folder",
+      "connect": "Connect",
+      "createNewFolder": "Create new folder",
+      "deleteFiles": "Delete library files",
+      "moreActions": "More actions for {{name}}",
+      "noRemoteFolders": "No folders found. You can create a new one.",
+      "removeFromList": "Remove from list",
+      "removeLibraryMessage": "Removing from the list keeps the files. Deleting library files permanently removes the songs and data in this library.",
+      "removeLibraryTitle": "Remove “{{name}}”?",
+      "reveal": "Reveal in Finder",
+      "use": "Use",
+      "webdavFolderFailed": "The server was reached, but the library folder could not be opened or created.",
+      "webdavSignInFailed": "The server rejected the username or password.",
+      "webdavUnreachable": "OpenKara could not reach the server. Check the address and network connection.",
+      "addFolder": "Folder on this computer",
+      "addFolderDescription": "Use a folder on this Mac or an external drive.",
+      "addICloudDescription": "Use the OpenKara folder in iCloud Drive.",
+      "folder": "Folder",
+      "icloudSection": "Syncing",
+      "addLibraryTitle": "Add library",
+      "addAction": "Add"
     },
     "stemMode": {
       "label": "Mode Pemisahan Stem",
@@ -564,7 +598,10 @@
       "twoStem": "2-Stem",
       "twoStemDescription": "Vokal + Iringan",
       "fourStem": "4-Stem",
-      "fourStemDescription": "Vokal + Drum + Bass + Lainnya"
+      "fourStemDescription": "Vokal + Drum + Bass + Lainnya",
+      "fourStemPlain": "Vocals, drums, bass and other",
+      "twoStemPlain": "Vocals and accompaniment",
+      "mode": "Mode"
     },
     "modelVariant": {
       "label": "Model AI",
@@ -584,7 +621,10 @@
       "statusReadFailed": "Tidak dapat membaca status model.",
       "runtimeRequired": "ONNX Runtime diperlukan",
       "delete": "Hapus",
-      "download": "Unduh"
+      "download": "Unduh",
+      "highQuality": "Higher quality",
+      "standard": "Standard",
+      "model": "Model"
     },
     "runtime": {
       "label": "ONNX Runtime",
@@ -637,7 +677,10 @@
         "loadFailed": "Gagal memuat ONNX Runtime: {{error}}",
         "loadFailedHint": "Runtime sudah diunduh tetapi tidak dapat dimuat; ini bukan masalah jaringan. Periksa detail kesalahan.",
         "retryDownload": "Coba Lagi"
-      }
+      },
+      "updates": "Runtime updates",
+      "updatesDescription": "Check for a newer separation runtime.",
+      "runtime": "Runtime"
     },
     "hideBatchSeparate": {
       "hide": "Sembunyikan “Pisahkan Semua”",
@@ -656,7 +699,9 @@
     },
     "outputDevice": {
       "label": "Perangkat Keluaran",
-      "systemDefault": "Default Sistem"
+      "systemDefault": "Default Sistem",
+      "description": "Choose where playback sound is sent.",
+      "output": "Output"
     },
     "eq": {
       "label": "Ekualiser",
@@ -695,7 +740,8 @@
       "duration": "Durasi"
     },
     "language": {
-      "label": "Bahasa"
+      "label": "Bahasa",
+      "description": "Choose the language used in OpenKara."
     },
     "dangerZone": {
       "label": "Zona Bahaya",
@@ -717,7 +763,8 @@
       "confirmDeleteModel": "Anda yakin ingin menghapus model ini? Anda perlu mengunduhnya ulang untuk menggunakannya lagi.",
       "deleteRuntime": "Hapus ONNX Runtime",
       "deleteRuntimeDescription": "Hapus pustaka ONNX Runtime untuk membebaskan ruang disk. Ini akan diunduh ulang saat Anda memulai pemisahan.",
-      "deleteRuntimeButton": "Hapus Runtime"
+      "deleteRuntimeButton": "Hapus Runtime",
+      "note": "These actions cannot be undone. OpenKara asks before deleting anything."
     },
     "confirmDeleteStems": {
       "title": "Hapus Semua Stem Terpisah",
@@ -751,7 +798,10 @@
       "webgpuDescription": "Akselerasi WebGPU",
       "incompatible": "Tidak kompatibel",
       "incompatibleWarning": "Penyedia ini tidak kompatibel dengan perangkat ini. Ganti ke CPU di Pengaturan.",
-      "note": "Perubahan berlaku pada pemisahan berikutnya."
+      "note": "Perubahan berlaku pada pemisahan berikutnya.",
+      "acceleration": "Acceleration",
+      "webgpuPlain": "Graphics card",
+      "xnnpackPlain": "Optimized CPU"
     },
     "integrity": {
       "checkButton": "Periksa integritas pustaka",
@@ -789,7 +839,11 @@
       "pinned": "disematkan",
       "clearButton": "Bersihkan Cache",
       "clearing": "Menghapus…",
-      "evicted": "{{count}} entri dikeluarkan."
+      "evicted": "{{count}} entri dikeluarkan.",
+      "clearMessage": "Songs kept for offline playback will be removed. They download again when you play them.",
+      "clearTitle": "Clear offline storage?",
+      "limit": "Storage limit",
+      "usage": "Used: {{used}} of {{limit}}"
     },
     "remoteDiagnostics": {
       "label": "Diagnostik Jarak Jauh",
@@ -817,7 +871,9 @@
       "upToDate": "Semua model sudah versi terbaru.",
       "checkFailed": "Pemeriksaan pembaruan gagal.",
       "updateAvailable": "Pembaruan {{variant}} tersedia ({{version}})",
-      "updateButton": "Perbarui"
+      "updateButton": "Perbarui",
+      "description": "Check whether updated separation models are available.",
+      "label": "Model updates"
     },
     "about": {
       "label": "Tentang",
@@ -833,7 +889,10 @@
       "logFile": "Berkas log",
       "reportHint": "Melaporkan bug? Salin info ini ke laporan Anda dan lampirkan berkas log yang ditampilkan di atas.",
       "copyDebugInfo": "Salin info debug",
-      "copied": "Disalin!"
+      "copied": "Disalin!",
+      "license": "License",
+      "licensesLink": "View open-source licenses",
+      "licenseName": "AGPL-3.0-only"
     },
     "hideUpgradeAll": {
       "hide": "Sembunyikan \"Upgrade Semua ke 4-stem\"",
@@ -867,7 +926,13 @@
       "choiceNeeded": "Choice needed",
       "conflictKeepComputer": "Keep this computer's changes",
       "conflictUseOther": "Use the other device's library"
-    }
+    },
+    "advanced": "Advanced",
+    "general": {
+      "label": "General",
+      "reporting": "Reporting a bug? Copy this info into your report."
+    },
+    "more": "More"
   },
   "bootstrap": {
     "modelRequired": "Model pemisahan AI diperlukan untuk mode karaoke.",
@@ -920,7 +985,9 @@
     "locate": "Cari pustaka…",
     "locateDescription": "Pilih folder jika dipindahkan atau diganti namanya.",
     "otherLibraries": "Buka pustaka lain",
-    "dialogTitleLocate": "Cari Pustaka Karaoke Anda"
+    "dialogTitleLocate": "Cari Pustaka Karaoke Anda",
+    "createNew": "Create new library…",
+    "switchLibrary": "Switch library"
   },
   "errors": {
     "library_unavailable": "Tidak ada pustaka yang terbuka",
@@ -1059,7 +1126,8 @@
         "sameIsrc": "ISRC sama",
         "loading": "Mencari versi yang bisa diputar…",
         "empty": "Tidak ada versi yang bisa diputar di sumber Anda yang lain.",
-        "import": "Impor"
+        "import": "Impor",
+        "remember": "Remember match"
       },
       "playlistMatch": {
         "find": "Cari versi yang bisa diputar ({{count}})",
@@ -1103,6 +1171,10 @@
     "unlisted": "Video ini tidak terdaftar.",
     "popoverTitle": "Tambahkan tautan YouTube",
     "popoverHint": "Video atau playlist publik. Diputar dari YouTube — OpenKara tidak mengunduh audionya."
+  },
+  "songInfo": {
+    "path": "Location",
+    "title": "Song info"
   },
   "a11y": {
     "libraryActions": "Library actions",

@@ -231,10 +231,11 @@ func (a *App) showSettingsWindow() {
 	}
 	win := mygo.NewWindow(mygo.WindowOptions{
 		Title:     title,
-		Width:     900,
-		Height:    660,
-		MinWidth:  620,
+		Width:     720,
+		Height:    560,
+		MinWidth:  720,
 		MinHeight: 480,
+		MaxWidth:  720,
 		Content:   ui.View(func() { settings.View(a.Store) }),
 	})
 	a.settingsWin = win

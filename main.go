@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"log"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -86,9 +85,6 @@ func main() {
 	mygo.App.SetName("OpenKara")
 	mygo.App.SetVersion(version)
 	openkara.TraceStartup("app metadata configured")
-	if err := mygo.App.RegisterURLScheme("openkara"); err != nil {
-		log.Printf("openkara: register URL scheme: %v", err)
-	}
 	mygo.Use(updater.New(updater.Options{}))
 
 	type startupResult struct {

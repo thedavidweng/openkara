@@ -468,7 +468,7 @@ func requestSearchFocus() { searchFocusRequest.Set(searchFocusRequest.Peek() + 1
 
 // selectedAttr is the shared selected/hoverable row look of the sidebar.
 func selectedAttr(theme uikit.Theme) style.Attr {
-	return style.Of(style.Background(theme.SelectedBg), style.BorderColor(theme.SelectedBorder), style.Shadow(style.BoxShadow{Spread: 1, Color: theme.SelectedBorder}))
+	return style.Of(style.Background(theme.SelectedBg), style.BorderColor(style.Transparent))
 }
 
 func selectableAttr(theme uikit.Theme, active func() bool) style.Attr {
@@ -476,6 +476,6 @@ func selectableAttr(theme uikit.Theme, active func() bool) style.Attr {
 		if active() {
 			return selectedAttr(theme)
 		}
-		return style.Of(style.Background(style.Transparent), style.BorderColor(style.Transparent), style.Hover(style.Background(rowOverlay(theme))))
+		return style.Of(style.Background(style.Transparent), style.Hover(style.Background(rowOverlay(theme))))
 	})
 }

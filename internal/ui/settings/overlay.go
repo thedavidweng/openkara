@@ -73,7 +73,7 @@ func settingsContent(store *appstate.Store) {
 		scroll := ui.ScrollView().Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(theme.Background))
 		scroll.Children(func() {
 			ui.Row().Style(style.Width(style.Fill), style.Justify(style.Center)).Children(func() {
-				content := ui.Column().Style(style.Width(style.Fill), style.MaxWidth(680), style.Gap(28), style.Padding(24, 28, 36, 28))
+				content := ui.Column().Style(style.Width(style.Fill), style.MaxWidth(560), style.Gap(28), style.Padding(24, 28, 36, 28))
 				content.Children(func() {
 					ui.Dynamic(func() {
 						switch store.SettingsTab.Get() {

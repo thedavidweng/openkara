@@ -133,7 +133,7 @@ func TestGeneralPageSections(t *testing.T) {
 		t.Fatalf("open general: %v", err)
 	}
 	frame(t, tester)
-	for _, text := range []string{"Language", "Appearance", "About", "Copy debug info", "Reset and delete", "Delete runtime"} {
+	for _, text := range []string{"Language", "Appearance", "About", "Copy debug info", "Reset and delete", "Delete"} {
 		if !tester.HasText(text) {
 			t.Fatalf("general text %q missing; texts: %v", text, tester.Texts())
 		}

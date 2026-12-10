@@ -25,7 +25,7 @@ func libraryPage(store *appstate.Store, theme uikit.Theme) {
 	confirming := ui.NewSignal[*confirmRequest](nil)
 
 	pageTitle(store, "settings.pages.library")
-	section(store, "settings.library.label", func() {
+	section(store, "", func() {
 		ui.Show(func() bool { return len(store.LibraryStatus.Get().Registry.Libraries) == 0 }, func() {
 			ui.Text(trd(store, "settings.library.noLibrary")).Style(style.FontSize(theme.Type.Body), style.TextColor(theme.TextDim), style.Padding(4, 0))
 		})
@@ -43,7 +43,7 @@ func libraryPage(store *appstate.Store, theme uikit.Theme) {
 	offlineStorageSection(store, theme, confirming)
 
 	ui.Dialog(adding, func(panel ui.Element) {
-		panel.Label(tr(store, "settings.library.addLibrary")).Style(style.Width(520), style.MaxWidth(520))
+		panel.Label(tr(store, "settings.library.addLibraryTitle")).Style(style.Width(520), style.MaxWidth(520))
 		addLibraryFlowView(store, "", func() { adding.Set(false) })
 		ui.Row().Style(style.Width(style.Fill), style.Justify(style.End), style.Padding(4, 0, 0, 0)).Children(func() {
 			ui.Button(trd(store, "common.cancel")).OnClick(func() { adding.Set(false) })
@@ -451,7 +451,7 @@ func addLibraryFlowView(store *appstate.Store, suggested string, done func()) {
 	}
 
 	ui.Column().Style(style.Width(style.Fill), style.Gap(12)).Children(func() {
-		ui.Text(trd(store, "settings.library.addLibrary")).Style(style.FontSize(15), style.FontWeight(style.Semibold))
+		ui.Text(trd(store, "settings.library.addLibraryTitle")).Style(style.FontSize(15), style.FontWeight(style.Semibold))
 		ui.Column().Style(style.Width(style.Fill), style.Gap(2)).Children(func() {
 			choice("folder", "settings.library.addFolder", "settings.library.addFolderDescription")
 			if runtime.GOOS == "darwin" && remoteICloudRoot() != "" {
@@ -467,7 +467,7 @@ func addLibraryFlowView(store *appstate.Store, suggested string, done func()) {
 				choosing := ui.NewSignal(false)
 				ui.Text(trd(store, "settings.library.icloudDescription")).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted), style.LineHeight(1.3))
 				ui.Row().Style(style.Width(style.Fill), style.Justify(style.End), style.Gap(8)).Children(func() {
-					ui.PrimaryButton(trd(store, "settings.library.addLibrary")).OnClick(func() { requestEnableICloud(store, choosing) })
+					ui.PrimaryButton(trd(store, "settings.library.addAction")).OnClick(func() { requestEnableICloud(store, choosing) })
 				})
 				iCloudChoiceDialog(store, choosing, func(move bool) {
 					setICloudDriveEnabled(store, true, move)
@@ -487,7 +487,7 @@ func addLibraryFlowView(store *appstate.Store, suggested string, done func()) {
 					})
 				})
 				ui.Row().Style(style.Width(style.Fill), style.Justify(style.End), style.Gap(8)).Children(func() {
-					ui.PrimaryButton(trd(store, "settings.library.addLibrary")).Disabled(func() bool { return strings.TrimSpace(localPath.Get()) == "" }).OnClick(func() {
+					ui.PrimaryButton(trd(store, "settings.library.addAction")).Disabled(func() bool { return strings.TrimSpace(localPath.Get()) == "" }).OnClick(func() {
 						addLocalLibrary(store, strings.TrimSpace(localPath.Peek()), synced.Peek(), done)
 					})
 				})
@@ -608,7 +608,7 @@ func cloudLibraryFlowView(store *appstate.Store, flow *cloudLibraryFlow) {
 				}
 				addCloudCandidate(store, flow, model.RemoteLibraryCandidate{Provider: flow.provider.Peek(), DisplayName: name})
 			})
-			ui.PrimaryButton(trd(store, "settings.library.addLibrary")).Disabled(func() bool { return flow.selected.Get() < 0 }).OnClick(func() {
+			ui.PrimaryButton(trd(store, "settings.library.addAction")).Disabled(func() bool { return flow.selected.Get() < 0 }).OnClick(func() {
 				items := flow.candidates.Peek()
 				if index := flow.selected.Peek(); index >= 0 && index < len(items) {
 					candidate := items[index]
