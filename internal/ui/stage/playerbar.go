@@ -25,18 +25,42 @@ const (
 func PlaybackBar(store *appstate.Store) ui.Element {
 	theme := themeFor(store)
 	stemOpen, keyOpen := ui.NewSignal(false), ui.NewSignal(false)
-	root := ui.Box().Style(style.Width(style.Fill), style.Height(84), style.MinHeight(84), style.Position(style.Relative), style.Background(theme.Sidebar), style.BorderWidth(1, 0, 0, 0), style.BorderColor(theme.Border), style.Padding(0, playbackOuterPadding), style.NoShrink(true)).Label(tr(store, "a11y.playbackBar"))
+	root := ui.Box().Style(style.Width(style.Fill), style.Position(style.Relative), style.Background(theme.Sidebar), style.BorderWidth(1, 0, 0, 0), style.BorderColor(theme.Border), style.Padding(0, playbackOuterPadding), style.NoShrink(true)).Label(tr(store, "a11y.playbackBar"))
 	barSize := root.Size()
+	narrow := func() bool { return barSize.Get().Width > 0 && barSize.Get().Width < 700 }
+	root.Style(style.Dynamic(func() style.Attr {
+		if narrow() {
+			return style.Of(style.Height(124), style.MinHeight(124))
+		}
+		return style.Of(style.Height(84), style.MinHeight(84))
+	}))
 	root.Children(func() {
-		row := ui.Row().Style(style.Width(style.Fill), style.Height(style.Fill), style.Align(style.Center), style.Gap(12))
-		row.Children(func() {
-			NowPlayingInfo(store)
-			center := ui.Row().Style(style.Grow(1), style.MinWidth(0.01), style.Align(style.Center), style.Justify(style.Center), style.Gap(10))
-			center.Children(func() {
-				PlayControls(store)
-				SeekBar(store)
+		ui.Show(narrow, func() {
+			column := ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Justify(style.Center), style.Gap(6))
+			column.Children(func() {
+				top := ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(12))
+				top.Children(func() {
+					NowPlayingInfo(store)
+					ui.Box().Style(style.Grow(1))
+					SoundControls(store, stemOpen, keyOpen, func() float32 { return barSize.Get().Width })
+				})
+				bottom := ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(10))
+				bottom.Children(func() {
+					PlayControls(store)
+					SeekBar(store)
+				})
 			})
-			SoundControls(store, stemOpen, keyOpen, func() float32 { return barSize.Get().Width })
+		}, func() {
+			row := ui.Row().Style(style.Width(style.Fill), style.Height(style.Fill), style.Align(style.Center), style.Gap(12))
+			row.Children(func() {
+				NowPlayingInfo(store)
+				center := ui.Row().Style(style.Grow(1), style.MinWidth(0.01), style.Align(style.Center), style.Justify(style.Center), style.Gap(10))
+				center.Children(func() {
+					PlayControls(store)
+					SeekBar(store)
+				})
+				SoundControls(store, stemOpen, keyOpen, func() float32 { return barSize.Get().Width })
+			})
 		})
 		ui.Show(stemOpen, func() { stemMixerPopover(store, theme) })
 		ui.Show(keyOpen, func() { keyTempoPopover(store, theme) })
@@ -314,9 +338,11 @@ func SoundControls(store *appstate.Store, stemOpen, keyOpen *ui.Signal[bool], wi
 		keyTempoTrigger(store, theme, stemOpen, keyOpen, width)
 		stemVolumeControls(store, theme, stemOpen)
 		masterMuteButton(store, theme, func() { setMasterVolume(store, toggledMuteValue(store.Playback.Peek().Volume, &lastAudible)) })
-		volume := ui.NewSignal(float64(store.Playback.Peek().Volume))
-		bindSliderToValue(volume, func() float32 { return store.Playback.Get().Volume }, func(v float32) { setMasterVolume(store, v) })
-		audioLevelSlider(theme, volume, tr(store, "player.volume"), playbackSliderWidth, nil)
+		ui.Show(func() bool { return width() >= 760 }, func() {
+			volume := ui.NewSignal(float64(store.Playback.Peek().Volume))
+			bindSliderToValue(volume, func() float32 { return store.Playback.Get().Volume }, func(v float32) { setMasterVolume(store, v) })
+			audioLevelSlider(theme, volume, tr(store, "player.volume"), playbackSliderWidth, nil)
+		})
 	})
 	return root
 }
@@ -370,8 +396,9 @@ func stemMuteButton(store *appstate.Store, theme uikit.Theme, label string, icon
 		disabled = func() bool { return false }
 	}
 	fg := func() style.Color { return pick(disabled() || !audible(), theme.TextDimmer, theme.ControlPrimary) }
-	ariaLabel := func() string { return pick(audible(), label+" mute", label+" unmute") }
-	button := stageIconButton(ariaLabel, playbackActionWidth, playbackActionWidth, 14, style.MinWidth(playbackActionWidth), style.TextColor(fg), style.Hover(style.Background(theme.GhostHover), style.TextColor(theme.Text))).Tooltip(func() string { return pick(audible(), "Mute "+label, "Unmute "+label) })
+	stemLabel := func(key string) string { return tr(store, key, map[string]any{"stem": label}) }
+	ariaLabel := func() string { return pick(audible(), stemLabel("stems.mute"), stemLabel("stems.unmute")) }
+	button := stageIconButton(ariaLabel, playbackActionWidth, playbackActionWidth, 14, style.MinWidth(playbackActionWidth), style.TextColor(fg), style.Hover(style.Background(theme.GhostHover), style.TextColor(theme.Text))).Tooltip(ariaLabel)
 	button.Disabled(disabled).OnClick(onClick).Children(func() { uikit.SvgIcon(icon, 18).Style(style.TextColor(fg)) })
 }
 
