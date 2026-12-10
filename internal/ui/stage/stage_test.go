@@ -548,7 +548,7 @@ func TestQueuePanelReorderRemoveClear(t *testing.T) {
 	if got := store.Queue.Get(); len(got) != 1 || got[0].ID != "one" {
 		t.Fatalf("queue after remove=%+v", got)
 	}
-	if err := tt.Click("Clear all"); err != nil {
+	if err := tt.Click("Clear All"); err != nil {
 		t.Fatalf("click clear all: %v", err)
 	}
 	if len(store.Queue.Get()) != 0 {
