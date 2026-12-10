@@ -82,10 +82,10 @@
     "doneTitle": "You’re all set"
   },
   "sidebar": {
-    "library": "BIBLIOTHÈQUE",
+    "library": "Bibliothèque",
     "allTracks": "Tous les morceaux",
     "separated": "Séparés",
-    "localMusic": "MUSIQUE LOCALE",
+    "localMusic": "Songs",
     "resize": "Redimensionner la barre latérale",
     "widthValue": "{{width}} px",
     "sortMode": {
@@ -112,8 +112,23 @@
       "message": "Toutes les chansons seront à nouveau séparées en mode 4 pistes. L'espace disque utilisé par les pistes doublera approximativement.",
       "confirm": "Tout passer en 4 pistes"
     },
-    "onlineSources": "SOURCES EN LIGNE",
-    "youtubeLink": "Lien YouTube"
+    "onlineSources": "Sources en ligne",
+    "youtubeLink": "Lien YouTube",
+    "separateAllMenu": "Separate all…",
+    "confirmSeparateAll": {
+      "title": "Separate all songs",
+      "message": "This will separate every separable song using {{mode}} mode.",
+      "confirm": "Separate all"
+    },
+    "sync": {
+      "upToDate": "Up to date",
+      "publishing": "Publishing",
+      "offline": "Offline",
+      "choiceNeeded": "Choice needed",
+      "keepThisMac": "Keep this Mac’s changes",
+      "keepThisComputer": "Keep this computer’s changes",
+      "useOtherDevice": "Use the other device’s library"
+    }
   },
   "toolbar": {
     "import": "Importer",
@@ -933,7 +948,7 @@
     "retryDownload": "Réessayer"
   },
   "playlist": {
-    "create": "Nouvelle playlist",
+    "create": "New Playlist…",
     "name": "Nom de la playlist",
     "rename": "Renommer",
     "delete": "Supprimer la playlist",
@@ -942,8 +957,8 @@
     "addedToast": "{{count}} chanson(s) ajoutée(s) à la playlist.",
     "createdAndAddedToast": "Playlist créée et {{count}} chanson(s) ajoutée(s).",
     "removedFromPlaylistToast": "{{count}} chanson(s) retirée(s) de la playlist.",
-    "section": "PLAYLISTS",
-    "newPlaylist": "[+] Nouvelle playlist…",
+    "section": "Playlists",
+    "newPlaylist": "Nouvelle playlist…",
     "removeFromPlaylist": "Retirer de la playlist"
   },
   "rotation": {
@@ -954,7 +969,9 @@
     "removeSinger": "Retirer le chanteur",
     "removeSingerAriaLabel": "Retirer {{name}}",
     "confirmRemoveSinger": "Retirer le chanteur",
-    "confirmRemoveSingerMessage": "Ce chanteur est attribué à des chansons de la file. Le retirer supprimera également ces chansons de la file."
+    "confirmRemoveSingerMessage": "Ce chanteur est attribué à des chansons de la file. Le retirer supprimera également ces chansons de la file.",
+    "nextSinger": "Next singer",
+    "addSinger": "Add singer"
   },
   "libraryRecovery": {
     "title": "Votre bibliothèque est introuvable",
@@ -1157,5 +1174,9 @@
   "songInfo": {
     "path": "Location",
     "title": "Song info"
+  },
+  "a11y": {
+    "libraryActions": "Library actions",
+    "separateAll": "Separate all songs"
   }
 }

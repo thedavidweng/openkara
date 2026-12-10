@@ -166,15 +166,13 @@ func TestAppEndToEnd(t *testing.T) {
 
 	tester := ui.NewTester(func() { desktop.RootView() }, 1280, 800)
 	frame(t, tester, poster)
-	for _, want := range []string{"OpenKara", "Phase Four E2E", "PLAYLISTS", "LOCAL MUSIC"} {
+	for _, want := range []string{"OpenKara", "Phase Four E2E", "Playlists", "Songs"} {
 		if !tester.HasText(want) {
 			t.Fatalf("root view missing %q; texts: %v", want, tester.Texts())
 		}
 	}
 
-	if err := tester.Click("Settings"); err != nil {
-		t.Fatalf("click Settings: %v", err)
-	}
+	tester.Key(ui.Cmd, ui.KeyComma)
 	frame(t, tester, poster)
 	if !desktop.Store.SettingsOpen.Peek() {
 		t.Fatal("settings did not open")

@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -317,19 +318,11 @@ func TestPlaybackBarLayoutDoesNotOverlapAtCompactWidths(t *testing.T) {
 			if !ok {
 				t.Fatal("key/tempo control missing")
 			}
-			vocals, ok := tt.Find("Vocals")
+			stems, ok := tt.Find("Stem mixer")
 			if !ok {
-				t.Fatal("vocals slider missing")
+				t.Fatal("stem mixer popover control missing")
 			}
-			accompaniment, ok := tt.Find("Accompaniment")
-			if !ok {
-				t.Fatal("accompaniment slider missing")
-			}
-			expand, ok := tt.Find("Expand stems")
-			if !ok {
-				t.Fatal("four-stem expand control missing")
-			}
-			volume, ok := tt.Find("Master volume")
+			volume, ok := tt.Find("Volume")
 			if !ok {
 				t.Fatal("master volume slider missing")
 			}
@@ -346,10 +339,8 @@ func TestPlaybackBarLayoutDoesNotOverlapAtCompactWidths(t *testing.T) {
 			}{
 				{"queue", queue},
 				{"key/tempo", key},
-				{"vocals", vocals},
-				{"accompaniment", accompaniment},
-				{"expand stems", expand},
-				{"master volume", volume},
+				{"stem mixer", stems},
+				{"volume", volume},
 			}
 			for i := 1; i < len(ordered); i++ {
 				prev, cur := ordered[i-1], ordered[i]
@@ -364,6 +355,38 @@ func TestPlaybackBarLayoutDoesNotOverlapAtCompactWidths(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestPlaybackBarUsesTwoRowsAtNarrowWidths(t *testing.T) {
+	store, _, _ := newAudioStore(t)
+	setPlaying(store, "song-narrow", 0, 46000)
+	tt := ui.NewTester(func() { PlaybackBar(store) }, 500, 150)
+	tt.Frame()
+	tt.Frame()
+	now, ok := tt.Find("Now playing")
+	if !ok {
+		t.Fatal("now playing missing")
+	}
+	queue, ok := tt.Find("Queue")
+	if !ok {
+		t.Fatal("queue control missing")
+	}
+	seek, ok := tt.Find("Seek waveform")
+	if !ok {
+		t.Fatal("seek waveform missing")
+	}
+	if _, found := tt.Find("Volume"); found {
+		t.Fatal("narrow playback bar should collapse the volume slider")
+	}
+	if now.X+now.W > queue.X {
+		t.Fatalf("now playing overlaps sound controls: %+v vs %+v", now, queue)
+	}
+	if seek.Y <= now.Y+now.H-20 {
+		t.Fatalf("narrow seek row did not move below now-playing row: now=%+v seek=%+v", now, seek)
+	}
+	if seek.X+seek.W > 500-16 {
+		t.Fatalf("seek escapes narrow bar: %+v", seek)
 	}
 }
 
@@ -498,8 +521,8 @@ func TestStemMixerPopoverRendersFourStemControls(t *testing.T) {
 			PlaybackBar(store)
 		})
 	}, 1100, 420)
-	if err := tt.Click("Expand stems"); err != nil {
-		t.Fatalf("open stems: %v", err)
+	if err := tt.Click("Stem mixer"); err != nil {
+		t.Fatalf("open stem mixer: %v", err)
 	}
 	tt.Frame()
 	if err := tt.Click("Drums"); err != nil {
@@ -530,22 +553,27 @@ func TestQueuePanelReorderRemoveClear(t *testing.T) {
 	if !tt.HasExactText("First") || !tt.HasExactText("Second") || !tt.HasExactText("Aiko") {
 		t.Fatal("queue rows or singer badge missing")
 	}
-	if err := tt.Click("Move down"); err != nil {
-		t.Fatalf("click move down: %v", err)
+	tt.UseScreenReader()
+	if err := tt.Click("Reorder First"); err != nil {
+		t.Fatalf("lift queue row: %v", err)
 	}
-	tt.Frame()
+	tt.Key(0, ui.KeyDown)
 	if got := store.Queue.Get(); len(got) != 2 || got[0].ID != "two" || got[1].ID != "one" {
-		t.Fatalf("queue after move=%+v", got)
+		t.Fatalf("queue after keyboard move=%+v", got)
+	}
+	tt.Key(0, ui.KeyEnter)
+	if got := strings.Join(tt.Announcements(), "\n"); !strings.Contains(got, "Picked up First") || !strings.Contains(got, "Dropped First") {
+		t.Fatalf("queue reorder announcements missing: %q", got)
 	}
 	backendQueue, _ := audio.QueueCoordinator.Snapshot()
 	if len(backendQueue) != 2 || backendQueue[0].ID != "two" || backendQueue[1].ID != "one" {
 		t.Fatalf("backend queue after reorder=%+v", backendQueue)
 	}
-	if err := tt.Click("Remove from queue"); err != nil {
+	if err := tt.Click("Remove First from queue"); err != nil {
 		t.Fatalf("click remove: %v", err)
 	}
 	tt.Frame()
-	if got := store.Queue.Get(); len(got) != 1 || got[0].ID != "one" {
+	if got := store.Queue.Get(); len(got) != 1 || got[0].ID != "two" {
 		t.Fatalf("queue after remove=%+v", got)
 	}
 	if err := tt.Click("Clear All"); err != nil {

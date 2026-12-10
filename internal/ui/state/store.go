@@ -12,14 +12,10 @@ import (
 
 	"github.com/egoist/mygo/ui"
 	"github.com/thedavidweng/openkara/internal/app"
-	"github.com/thedavidweng/openkara/internal/audio"
-	"github.com/thedavidweng/openkara/internal/catalog"
 	"github.com/thedavidweng/openkara/internal/cdg"
 	"github.com/thedavidweng/openkara/internal/config"
-	"github.com/thedavidweng/openkara/internal/lyrics"
 	"github.com/thedavidweng/openkara/internal/model"
 	"github.com/thedavidweng/openkara/internal/remote"
-	"github.com/thedavidweng/openkara/internal/separator"
 	"github.com/thedavidweng/openkara/internal/sourcehost"
 )
 
@@ -267,26 +263,22 @@ type Store struct {
 	post     atomic.Value // stores MainThreadPoster
 	toastSeq atomic.Uint64
 
-	subMu       sync.Mutex
-	subscribed  bool
-	unsubscribe []func()
-
 	lyricsMu       sync.Mutex
 	lyricsCancel   context.CancelFunc
 	lyricsSequence uint64
 
 	cdgMu                                   sync.Mutex
 	cdgRunning, cdgPending, cdgFrameVisible bool
-	cdgPendingKey, cdgCurrentKey            playbackMediaKey
+	cdgPendingKey, cdgCurrentKey            PlaybackMediaKey
 	cdgPublishedSongID                      string
 	cdgPublishedFrame                       uint64
 	cdgStatus                               map[cdgMediaKey]bool
 }
 
-type playbackMediaKey struct {
-	songID                 string
-	generation, positionMS uint64
-	state                  model.PlaybackState
+type PlaybackMediaKey struct {
+	SongID                 string
+	Generation, PositionMS uint64
+	State                  model.PlaybackState
 }
 
 type cdgMediaKey struct {
@@ -379,9 +371,9 @@ func NewStore(services *app.Services, post MainThreadPoster, systemDark ...func(
 	ui.Watch(func() uint64 { return s.Playback.Get().PositionMS }, func(positionMS, _ uint64) {
 		s.PlaybackPositionMS.Set(positionMS)
 	})
-	ui.Watch(func() playbackMediaKey {
+	ui.Watch(func() PlaybackMediaKey {
 		playback := s.Playback.Get()
-		return playbackMediaKeyFor(playback, playback.PositionMS)
+		return PlaybackMediaKeyFor(playback, playback.PositionMS)
 	}, s.handlePlaybackMediaKey)
 	return s
 }
@@ -394,6 +386,10 @@ func (s *Store) SetPoster(post MainThreadPoster) {
 }
 
 func (s *Store) dispatch(fn func()) { s.post.Load().(MainThreadPoster)(fn) }
+
+// Dispatch runs fn on the UI thread. Composition-root event wiring uses it;
+// view code should normally mutate signals directly.
+func (s *Store) Dispatch(fn func()) { s.dispatch(fn) }
 
 // Post runs fn on the main thread. Views use it to apply results of service
 // calls made on background goroutines.
@@ -727,15 +723,19 @@ func (s *Store) handlePlaybackSongChange(songID, previousSongID string) {
 	}
 }
 
-func (s *Store) handlePlaybackMediaKey(key, previousKey playbackMediaKey) {
+func (s *Store) HandlePlaybackMediaKey(key, previousKey PlaybackMediaKey) {
+	s.handlePlaybackMediaKey(key, previousKey)
+}
+
+func (s *Store) handlePlaybackMediaKey(key, previousKey PlaybackMediaKey) {
 	s.cdgMu.Lock()
 	s.cdgCurrentKey = key
-	media := cdgMediaKey{songID: key.songID, generation: key.generation}
+	media := cdgMediaKey{songID: key.SongID, generation: key.Generation}
 	ready, known := s.cdgStatus[media]
 	unsupported := known && !ready
 	s.cdgMu.Unlock()
-	if key.songID == "" || key.state == model.PlaybackIdle || s.services().CDG == nil || unsupported || s.songKnownWithoutCDG(key.songID) {
-		if previousKey != (playbackMediaKey{}) || s.CdgFrame.Peek() != nil {
+	if key.SongID == "" || key.State == model.PlaybackIdle || s.services().CDG == nil || unsupported || s.songKnownWithoutCDG(key.SongID) {
+		if previousKey != (PlaybackMediaKey{}) || s.CdgFrame.Peek() != nil {
 			s.clearCdgFrame()
 		}
 		return
@@ -765,7 +765,7 @@ func (s *Store) clearCdgFrame() {
 	}
 }
 
-func (s *Store) requestCdgPump(key playbackMediaKey) {
+func (s *Store) requestCdgPump(key PlaybackMediaKey) {
 	if s.services().CDG == nil {
 		return
 	}
@@ -821,7 +821,7 @@ func (s *Store) cdgPumpLoop(service *cdg.Service) {
 		s.cdgPending = false
 		s.cdgMu.Unlock()
 
-		media := cdgMediaKey{songID: key.songID, generation: key.generation}
+		media := cdgMediaKey{songID: key.SongID, generation: key.Generation}
 		var frame model.CdgFrame
 		var err error
 		if s.probeCdgStatus(service, media) {
@@ -832,13 +832,13 @@ func (s *Store) cdgPumpLoop(service *cdg.Service) {
 
 		s.cdgMu.Lock()
 		current := s.cdgCurrentKey
-		sameMedia := current.songID == key.songID && current.generation == key.generation && current.state != model.PlaybackIdle
-		if err == nil && sameMedia && frame.TransportGeneration == key.generation {
+		sameMedia := current.SongID == key.SongID && current.Generation == key.Generation && current.State != model.PlaybackIdle
+		if err == nil && sameMedia && frame.TransportGeneration == key.Generation {
 			switch {
 			case frame.FrameVersion > 0 && len(frame.RGBA) > 0:
 				s.markCdgMediaLocked(media, true)
-				if frame.FrameVersion != s.cdgPublishedFrame || key.songID != s.cdgPublishedSongID {
-					s.cdgPublishedFrame, s.cdgPublishedSongID, s.cdgFrameVisible = frame.FrameVersion, key.songID, true
+				if frame.FrameVersion != s.cdgPublishedFrame || key.SongID != s.cdgPublishedSongID {
+					s.cdgPublishedFrame, s.cdgPublishedSongID, s.cdgFrameVisible = frame.FrameVersion, key.SongID, true
 					s.dispatch(func() { s.CdgFrame.Set(ptr(frame)) })
 				}
 			case s.cdgFrameVisible:
@@ -856,6 +856,10 @@ func (s *Store) cdgPumpLoop(service *cdg.Service) {
 	}
 }
 
+func (s *Store) ApplyPlaybackSnapshot(snapshot model.PlaybackSnapshot) {
+	s.setPlaybackState(snapshot)
+}
+
 func (s *Store) setPlaybackState(snapshot model.PlaybackSnapshot) {
 	s.Playback.Set(snapshot)
 	s.PlaybackPositionMS.Set(snapshot.PositionMS)
@@ -871,6 +875,10 @@ func (s *Store) setPlaybackState(snapshot model.PlaybackSnapshot) {
 	} else if s.CurrentSong.Peek() != nil {
 		s.CurrentSong.Set(nil)
 	}
+}
+
+func (s *Store) SetCurrentSong(songID string) {
+	s.setCurrentSong(songID)
 }
 
 func (s *Store) setCurrentSong(songID string) {
@@ -891,145 +899,6 @@ func samePlaybackStructure(a, b model.PlaybackSnapshot) bool {
 		sameOptionalValue(a.SongID, b.SongID) && sameOptionalValue(a.DurationMS, b.DurationMS)
 }
 
-func playbackMediaKeyFor(snapshot model.PlaybackSnapshot, positionMS uint64) playbackMediaKey {
-	return playbackMediaKey{songID: stringValue(snapshot.SongID), generation: snapshot.TransportGeneration, positionMS: positionMS, state: snapshot.State}
-}
-
-func (s *Store) SubscribeEvents(_ context.Context, separationComplete ...func(model.SeparationStatus)) {
-	s.subMu.Lock()
-	if s.subscribed {
-		s.subMu.Unlock()
-		return
-	}
-	s.subscribed = true
-	s.subMu.Unlock()
-
-	services := s.services()
-	if audioService := services.Audio; audioService != nil {
-		audioService.SetHooks(audio.Hooks{
-			Position: func(ev model.PlaybackPositionEvent) {
-				if services.CDG != nil {
-					services.CDG.ObservePlayback(ev)
-				}
-				if services.AirPlay != nil {
-					services.AirPlay.ObservePlayback(ev)
-				}
-				s.dispatch(func() {
-					if !samePlaybackStructure(s.Playback.Peek(), ev.Snapshot) {
-						s.setPlaybackState(ev.Snapshot)
-					}
-					s.PlaybackPositionMS.Set(ev.MS)
-					s.handlePlaybackMediaKey(playbackMediaKeyFor(ev.Snapshot, ev.MS), playbackMediaKey{})
-				})
-			},
-			State: func(snapshot model.PlaybackSnapshot) { s.dispatch(func() { s.setPlaybackState(snapshot) }) },
-			Peaks: func(peaks model.PeakLevels) { s.dispatch(func() { s.Peaks.Set(peaks) }) },
-			Error: func(ev model.PlaybackErrorEvent) {
-				if ev.Error != nil {
-					s.ReportError("Playback error", ev.Error)
-				}
-			},
-			TrackTransition: func(ev model.TrackTransitionedEvent) { s.dispatch(func() { s.setCurrentSong(ev.ToSongID) }) },
-			Queue: func(ev audio.QueueUpdate) {
-				s.dispatch(func() {
-					setSlice(s.Queue, ev.Queue)
-					setSlice(s.QueueHistory, ev.History)
-				})
-			},
-		})
-	}
-	if libraryService := services.Library; libraryService != nil {
-		libraryService.SetUpdateHook(func(string) {
-			if services.Remote != nil {
-				services.Remote.TriggerSync()
-			}
-			s.RefreshLibrary()
-		})
-	}
-	if lyricsService := services.Lyrics; lyricsService != nil {
-		lyricsService.SetUpdateHook(func(ev lyrics.Update) {
-			s.dispatch(func() {
-				currentSongID := stringValue(s.Playback.Peek().SongID)
-				if ev.SongID != "" && currentSongID != "" && ev.SongID != currentSongID {
-					return
-				}
-				s.Lyrics.Set(ev.Lyrics)
-				if ev.Lyrics != nil {
-					s.LyricsOffsetMs.Set(ev.Lyrics.OffsetMS)
-				}
-			})
-		})
-	}
-	if separatorService := services.Separator; separatorService != nil {
-		separatorService.SetHooks(separator.Hooks{
-			Progress: func(progress model.SeparationProgress) {
-				s.dispatch(func() {
-					status := s.SeparationProgress.Peek()[progress.SongID]
-					status.SongID, status.State, status.Percent = progress.SongID, model.SeparationRunning, progress.Percent
-					setMapValue(s.SeparationProgress, status.SongID, status)
-				})
-			},
-			Status: func(status model.SeparationStatus) {
-				s.dispatch(func() { setMapValue(s.SeparationProgress, status.SongID, status) })
-			},
-			Batch:   func(status model.BatchSeparationStatus) { s.dispatch(func() { s.BatchSeparation.Set(status) }) },
-			Model:   func(status model.ModelBootstrapStatus) { s.dispatch(func() { s.ModelBootstrap.Set(status) }) },
-			Runtime: func(status model.RuntimeStatus) { s.dispatch(func() { s.RuntimeStatus.Set(status) }) },
-		})
-	}
-	if host := services.SourceHost; host != nil {
-		host.SetSignInHook(func(session model.StreamingSession) {
-			s.dispatch(func() {
-				setMapValue(s.StreamingSessions, session.SourceID, session)
-				challenge := s.ActiveSignInChallenge.Peek()
-				if (session.SignedIn || session.Expired) && challenge != nil && challenge.SourceID == session.SourceID {
-					s.ActiveSignInChallenge.Set(nil)
-				}
-			})
-		})
-	}
-	if catalogService := services.Catalog; catalogService != nil {
-		catalogService.SetHooks(catalog.Hooks{
-			ImportProgress: func(ev model.StreamingImportEvent) {
-				s.dispatch(func() {
-					state := StreamingImportState{Active: true}
-					if current := s.StreamingImport.Peek(); current != nil {
-						state = *current
-						state.Active = true
-					}
-					state.SourceID, state.JobID, state.Completed, state.Total = ev.SourceID, ev.JobID, ev.Completed, ev.Total
-					state.LastTrack = ptr(ev)
-					s.StreamingImport.Set(&state)
-				})
-			},
-			ImportComplete: func(result model.StreamingImportProgress) {
-				s.dispatch(func() {
-					state := StreamingImportState{}
-					if current := s.StreamingImport.Peek(); current != nil {
-						state = *current
-					}
-					state.Active = result.Status == model.StreamingImportAwaitingDecision
-					state.SourceID = result.SourceID
-					state.Result = ptr(result)
-					s.StreamingImport.Set(&state)
-				})
-			},
-			LibraryChanged: func(string) { s.RefreshLibrary() },
-		})
-	}
-	if remoteService := services.Remote; remoteService != nil {
-		remoteService.SetHooks(remote.Hooks{
-			Status: func(libraryID string, state remote.State, lastError string) {
-				s.dispatch(func() {
-					if cfg := s.services().Config; cfg != nil && cfg.Config().ActiveLibraryID != nil && *cfg.Config().ActiveLibraryID == libraryID {
-						s.RemoteState.Set(state)
-						s.RemoteError.Set(lastError)
-					}
-				})
-			},
-		})
-	}
-	if airplayService := services.AirPlay; airplayService != nil {
-		airplayService.SetStateHook(func(state model.AirPlayState) { s.dispatch(func() { s.AirPlayState.Set(state) }) })
-	}
+func PlaybackMediaKeyFor(snapshot model.PlaybackSnapshot, positionMS uint64) PlaybackMediaKey {
+	return PlaybackMediaKey{SongID: stringValue(snapshot.SongID), Generation: snapshot.TransportGeneration, PositionMS: positionMS, State: snapshot.State}
 }

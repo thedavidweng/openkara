@@ -1,0 +1,189 @@
+package desktop
+
+import (
+	"github.com/thedavidweng/openkara/internal/audio"
+	"github.com/thedavidweng/openkara/internal/catalog"
+	"github.com/thedavidweng/openkara/internal/lyrics"
+	"github.com/thedavidweng/openkara/internal/model"
+	"github.com/thedavidweng/openkara/internal/remote"
+	"github.com/thedavidweng/openkara/internal/separator"
+	appstate "github.com/thedavidweng/openkara/internal/ui/state"
+)
+
+func sameOptionalValue[T comparable](a, b *T) bool {
+	return (a == nil) == (b == nil) && (a == nil || *a == *b)
+}
+
+func samePlaybackStructure(a, b model.PlaybackSnapshot) bool {
+	return a.TransportGeneration == b.TransportGeneration && a.IsPlaying == b.IsPlaying &&
+		a.State == b.State && a.HasStems == b.HasStems && a.Volume == b.Volume &&
+		a.PitchSemitones == b.PitchSemitones && a.TempoRate == b.TempoRate &&
+		sameOptionalValue(a.SongID, b.SongID) && sameOptionalValue(a.DurationMS, b.DurationMS)
+}
+
+func playbackMediaKeyFor(snapshot model.PlaybackSnapshot, positionMS uint64) appstate.PlaybackMediaKey {
+	songID := ""
+	if snapshot.SongID != nil {
+		songID = *snapshot.SongID
+	}
+	return appstate.PlaybackMediaKey{SongID: songID, Generation: snapshot.TransportGeneration, PositionMS: positionMS, State: snapshot.State}
+}
+
+// wireEvents is the composition root's service-to-signal wiring. Services stay
+// UI-free and state stays a signal store; this is the one place that knows both.
+func wireEvents(store *appstate.Store) {
+	services := store.Services
+	if services == nil {
+		return
+	}
+	if audioService := services.Audio; audioService != nil {
+		audioService.SetHooks(audio.Hooks{
+			Position: func(ev model.PlaybackPositionEvent) {
+				if services.CDG != nil {
+					services.CDG.ObservePlayback(ev)
+				}
+				if services.AirPlay != nil {
+					services.AirPlay.ObservePlayback(ev)
+				}
+				store.Dispatch(func() {
+					if !samePlaybackStructure(store.Playback.Peek(), ev.Snapshot) {
+						store.ApplyPlaybackSnapshot(ev.Snapshot)
+					}
+					store.PlaybackPositionMS.Set(ev.MS)
+					store.HandlePlaybackMediaKey(playbackMediaKeyFor(ev.Snapshot, ev.MS), appstate.PlaybackMediaKey{})
+				})
+			},
+			State: func(snapshot model.PlaybackSnapshot) {
+				store.Dispatch(func() { store.ApplyPlaybackSnapshot(snapshot) })
+			},
+			Peaks: func(peaks model.PeakLevels) { store.Dispatch(func() { store.Peaks.Set(peaks) }) },
+			Error: func(ev model.PlaybackErrorEvent) {
+				if ev.Error != nil {
+					store.ReportError("Playback error", ev.Error)
+				}
+			},
+			TrackTransition: func(ev model.TrackTransitionedEvent) { store.Dispatch(func() { store.SetCurrentSong(ev.ToSongID) }) },
+			Queue: func(ev audio.QueueUpdate) {
+				store.Dispatch(func() {
+					store.Queue.Set(append([]model.QueueItem(nil), ev.Queue...))
+					store.QueueHistory.Set(append([]string(nil), ev.History...))
+				})
+			},
+		})
+	}
+	if libraryService := services.Library; libraryService != nil {
+		libraryService.SetUpdateHook(func(string) {
+			if services.Remote != nil {
+				services.Remote.TriggerSync()
+			}
+			store.RefreshLibrary()
+		})
+	}
+	if lyricsService := services.Lyrics; lyricsService != nil {
+		lyricsService.SetUpdateHook(func(ev lyrics.Update) {
+			store.Dispatch(func() {
+				currentSongID := ""
+				if id := store.Playback.Peek().SongID; id != nil {
+					currentSongID = *id
+				}
+				if ev.SongID != "" && currentSongID != "" && ev.SongID != currentSongID {
+					return
+				}
+				store.Lyrics.Set(ev.Lyrics)
+				if ev.Lyrics != nil {
+					store.LyricsOffsetMs.Set(ev.Lyrics.OffsetMS)
+				}
+			})
+		})
+	}
+	if separatorService := services.Separator; separatorService != nil {
+		separatorService.SetHooks(separator.Hooks{
+			Progress: func(progress model.SeparationProgress) {
+				store.Dispatch(func() {
+					statuses := map[string]model.SeparationStatus{}
+					for id, status := range store.SeparationProgress.Peek() {
+						statuses[id] = status
+					}
+					status := statuses[progress.SongID]
+					status.SongID, status.State, status.Percent = progress.SongID, model.SeparationRunning, progress.Percent
+					statuses[progress.SongID] = status
+					store.SeparationProgress.Set(statuses)
+				})
+			},
+			Status: func(status model.SeparationStatus) {
+				store.Dispatch(func() {
+					statuses := map[string]model.SeparationStatus{}
+					for id, old := range store.SeparationProgress.Peek() {
+						statuses[id] = old
+					}
+					statuses[status.SongID] = status
+					store.SeparationProgress.Set(statuses)
+				})
+			},
+			Batch:   func(status model.BatchSeparationStatus) { store.Dispatch(func() { store.BatchSeparation.Set(status) }) },
+			Model:   func(status model.ModelBootstrapStatus) { store.Dispatch(func() { store.ModelBootstrap.Set(status) }) },
+			Runtime: func(status model.RuntimeStatus) { store.Dispatch(func() { store.RuntimeStatus.Set(status) }) },
+		})
+	}
+	if host := services.SourceHost; host != nil {
+		host.SetSignInHook(func(session model.StreamingSession) {
+			store.Dispatch(func() {
+				sessions := map[string]model.StreamingSession{}
+				for id, old := range store.StreamingSessions.Peek() {
+					sessions[id] = old
+				}
+				sessions[session.SourceID] = session
+				store.StreamingSessions.Set(sessions)
+				challenge := store.ActiveSignInChallenge.Peek()
+				if (session.SignedIn || session.Expired) && challenge != nil && challenge.SourceID == session.SourceID {
+					store.ActiveSignInChallenge.Set(nil)
+				}
+			})
+		})
+	}
+	if catalogService := services.Catalog; catalogService != nil {
+		catalogService.SetHooks(catalog.Hooks{
+			ImportProgress: func(ev model.StreamingImportEvent) {
+				store.Dispatch(func() {
+					state := appstate.StreamingImportState{Active: true}
+					if current := store.StreamingImport.Peek(); current != nil {
+						state = *current
+						state.Active = true
+					}
+					state.SourceID, state.JobID, state.Completed, state.Total = ev.SourceID, ev.JobID, ev.Completed, ev.Total
+					state.LastTrack = &ev
+					store.StreamingImport.Set(&state)
+				})
+			},
+			ImportComplete: func(result model.StreamingImportProgress) {
+				store.Dispatch(func() {
+					state := appstate.StreamingImportState{}
+					if current := store.StreamingImport.Peek(); current != nil {
+						state = *current
+					}
+					state.Active = result.Status == model.StreamingImportAwaitingDecision
+					state.SourceID = result.SourceID
+					state.Result = &result
+					store.StreamingImport.Set(&state)
+				})
+			},
+			LibraryChanged: func(string) { store.RefreshLibrary() },
+		})
+	}
+	if remoteService := services.Remote; remoteService != nil {
+		remoteService.SetHooks(remote.Hooks{Status: func(libraryID string, state remote.State, lastError string) {
+			store.Dispatch(func() {
+				if services.Config != nil {
+					cfg := services.Config.Config()
+					if cfg.ActiveLibraryID != nil && *cfg.ActiveLibraryID == libraryID {
+						store.RemoteState.Set(state)
+						store.RemoteError.Set(lastError)
+					}
+				}
+			})
+		}})
+	}
+	if airplayService := services.AirPlay; airplayService != nil {
+		airplayService.SetStateHook(func(state model.AirPlayState) { store.Dispatch(func() { store.AirPlayState.Set(state) }) })
+	}
+}
