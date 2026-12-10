@@ -530,3 +530,34 @@ func TestAirPlayLabel(t *testing.T) {
 		t.Fatalf("idle label = %q", got)
 	}
 }
+
+func TestAudienceKeepsOnlyPlaybackControlSubset(t *testing.T) {
+	store, _ := newTestStore(nil)
+	songID := "song-audience"
+	store.Playback.Set(model.PlaybackSnapshot{SongID: &songID, State: model.PlaybackPlaying, IsPlaying: true})
+	store.Lyrics.Set(&model.LyricsDocument{SongID: songID, Timing: model.LyricsTimingLine, Lines: []model.LyricLine{{TimeMS: 0, Text: "audience lyric"}}})
+	tester := ui.NewTester(func() { AudienceView(store) }, 1000, 700)
+	tester.Frame()
+	for _, want := range []string{"Previous", "Pause", "Next", "Seek bar", "Romanized lyrics", "Switch to centered lyrics"} {
+		if _, ok := tester.AccessNamed(want); !ok {
+			t.Fatalf("audience control %q missing", want)
+		}
+	}
+	for _, unwanted := range []string{"Edit lyrics", "Reset lyrics timing", "Decrease lyrics font size", "Increase lyrics font size", "Reset lyrics font size"} {
+		if _, ok := tester.AccessNamed(unwanted); ok {
+			t.Fatalf("audience exposes main-window control %q", unwanted)
+		}
+	}
+	img := tester.Image()
+	for _, pt := range [][2]int{{2, 2}, {998, 2}, {2, 698}, {998, 698}} {
+		if c := img.RGBAAt(pt[0], pt[1]); c.R != 0 || c.G != 0 || c.B != 0 {
+			t.Fatalf("audience corner (%d,%d) is %#v, want pure black", pt[0], pt[1], c)
+		}
+	}
+	if got := tester.OwnedWrites(); len(got) != 0 {
+		t.Fatalf("owned signal writes in audience view: %v", got)
+	}
+	if got := tester.Untracked(); len(got) != 0 {
+		t.Fatalf("untracked signal reads in audience view: %v", got)
+	}
+}

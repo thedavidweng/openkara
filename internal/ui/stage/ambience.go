@@ -73,7 +73,6 @@ func storeAmbientBitmap(key string, bitmap *ui.Bitmap) {
 		ambientBlurCache.order = slices.Delete(ambientBlurCache.order, 0, 1)
 	}
 	ambientBlurCache.Unlock()
-	appstate.CoverArtVersion.Set(appstate.CoverArtVersion.Peek() + 1)
 }
 
 func decodeAmbientCover(data []byte) image.Image {
@@ -121,6 +120,7 @@ func ambientCoverBitmap(store *appstate.Store, song *model.Song) *ui.Bitmap {
 	}, func(value any) {
 		if data, ok := value.([]byte); ok && len(data) != 0 {
 			blurredAmbientBitmap(key, data)
+			appstate.CoverArtVersion.Set(appstate.CoverArtVersion.Peek() + 1)
 		}
 	})
 	return nil

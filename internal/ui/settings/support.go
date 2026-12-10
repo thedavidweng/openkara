@@ -69,11 +69,10 @@ func cfgValue[T any](store *appstate.Store, read func(*config.AppConfig) T) (T, 
 }
 
 func cfgSig[T comparable](store *appstate.Store, fallback T, read func(*config.AppConfig) T) *ui.Signal[T] {
-	value := ui.NewSignal(fallback)
 	if configured, ok := cfgValue(store, read); ok {
-		value.Set(configured)
+		return ui.NewSignal(configured)
 	}
-	return value
+	return ui.NewSignal(fallback)
 }
 
 func persistConfig(store *appstate.Store, action string, mutate func(*config.AppConfig)) {

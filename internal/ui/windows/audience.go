@@ -141,7 +141,7 @@ func (m *MonitorManager) OpenAudience(monitorID string) error {
 			}
 		})
 		if current {
-			m.store.AudienceOpen.Set(false)
+			m.store.Dispatch(func() { m.store.AudienceOpen.Set(false) })
 			m.mu.Lock()
 			main := m.mainWindow
 			m.mu.Unlock()
@@ -218,7 +218,7 @@ func AudienceView(store *appstate.Store) ui.Element {
 		}
 		return style.Cursor(style.CursorNone)
 	})).Label(tr(store, "a11y.audienceStage"))
-	var cancelHide func()
+	cancelHide := ui.Current().After(2500*time.Millisecond, func() { controls.Set(false) })
 	wake := func() {
 		controls.Set(true)
 		if cancelHide != nil {
@@ -239,7 +239,7 @@ func AudienceView(store *appstate.Store) ui.Element {
 	})
 	root.Children(func() {
 		ui.Show(func() bool { return store.Playback.Get().SongID != nil }, func() {
-			stageui.PlaybackStage(store, func() ui.Element { return AudienceYoutubeStageView(store) }).Style(style.Width(style.Fill), style.Height(style.Fill))
+			stageui.AudiencePlaybackStage(store, func() ui.Element { return AudienceYoutubeStageView(store) }).Style(style.Width(style.Fill), style.Height(style.Fill))
 		})
 		bar := ui.Row().Style(style.Position(style.Absolute), style.Left(0), style.Right(0), style.Bottom(0), style.Align(style.Center), style.Justify(style.Center), style.Gap(14), style.Padding(8, 16), style.Background(style.RGBA(0, 0, 0, 0.72))).Label(tr(store, "a11y.fullscreenControls"))
 		bar.Hidden(func() bool { return !controls.Get() })
@@ -247,7 +247,6 @@ func AudienceView(store *appstate.Store) ui.Element {
 		bar.Children(func() {
 			stageui.PlayControls(store)
 			stageui.SeekBar(store).Style(style.MaxWidth(620))
-			stageui.PeakMeter(store)
 			audienceToggle(store, theme, tr(store, "lyrics.romanizeTooltip"), "Aa", store.LyricsRomanization.Get, store.ToggleLyricsRomanization)
 			audienceToggle(store, theme, tr(store, "lyrics.switchToCentered"), "≡", func() bool { return store.LyricsAlign.Get() == config.LyricsAlignmentLeft }, store.ToggleLyricsAlignment)
 		})
@@ -259,7 +258,6 @@ func AudienceView(store *appstate.Store) ui.Element {
 		store.Seek(pos - min(pos, 5000))
 	})
 	ui.Shortcut(0, ui.KeyRight, func() { store.Seek(store.PlaybackPositionMS.Peek() + 5000) })
-	wake()
 	return root
 }
 
