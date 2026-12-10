@@ -788,6 +788,21 @@ func (s *Service) ImportSongs(ctx context.Context, paths []string, options model
 	return res, nil
 }
 
+func (s *Service) SongMediaPath(ctx context.Context, songHash string) (string, error) {
+	_, db, err := s.active()
+	if err != nil {
+		return "", err
+	}
+	var path sql.NullString
+	if err := db.QueryRowContext(ctx, `SELECT file_path FROM songs WHERE hash = ?`, songHash).Scan(&path); err != nil {
+		return "", err
+	}
+	if !path.Valid {
+		return "", os.ErrNotExist
+	}
+	return path.String, nil
+}
+
 func (s *Service) GetSong(ctx context.Context, hash string) (*model.Song, error) {
 	root, db, e := s.active()
 	if e != nil {

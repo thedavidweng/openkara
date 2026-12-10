@@ -134,7 +134,11 @@ func NewRuntime(ctx context.Context, opts RuntimeOptions) (*Runtime, error) {
 		return fail(err)
 	}
 	rt.remote = remoteSvc
-	remoteSvc.SetLibraryHooks(librarySvc.CloseActive, librarySvc.OpenActive)
+	remoteSvc.SetLibraryHooks(remote.LibraryHooks{
+		CloseActive:   librarySvc.CloseActive,
+		OpenActive:    librarySvc.OpenActive,
+		SongMediaPath: librarySvc.SongMediaPath,
+	})
 	librarySvc.SetMutationHook(remoteSvc.MarkDirty)
 
 	sourcesRoot := filepath.Join(appDataDir, config.StreamingSourcesDirName)
@@ -254,7 +258,6 @@ func (r *Runtime) StartDeferredServices() {
 	}
 	r.bgOnce.Do(func() {
 		r.remote.TriggerSync()
-		go func() { _ = r.remote.RecoverOperations(r.ctx) }()
 	})
 }
 

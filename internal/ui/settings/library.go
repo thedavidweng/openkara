@@ -10,6 +10,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/thedavidweng/openkara/internal/config"
 	"github.com/thedavidweng/openkara/internal/model"
+	"github.com/thedavidweng/openkara/internal/remote"
 	"github.com/thedavidweng/openkara/internal/ui/uikit"
 	"github.com/thedavidweng/openkara/internal/ui/uistate"
 )
@@ -224,23 +225,23 @@ func remoteCacheSection(store *uistate.AppStore, theme uikit.Theme) {
 }
 
 func remoteDiagnosticsSection(store *uistate.AppStore, theme uikit.Theme) {
-	ui.Show(func() bool { return store.RemoteDiagnostics.Get().HasActiveRemote }, func() {
+	ui.Show(func() bool { return store.RemoteState.Get() != "" }, func() {
 		settingsSection(store, theme, "settings.remoteStatus.label", "settings.remoteStatus.description", func() {
 			ui.Text(func() string {
-				return syncStateText(store, store.RemoteDiagnostics.Get().LocalState)
+				return syncStateText(store, store.RemoteState.Get())
 			}).Style(style.FontSize(theme.Type.Small), style.TextColor(theme.Text))
 			smallButton(theme, trd(store, "settings.remoteStatus.refresh"), uikit.IconRefresh, store.RefreshRemote).Style(style.AlignSelf(style.Start))
 		})
 	})
 }
 
-func syncStateText(store *uistate.AppStore, state string) string {
+func syncStateText(store *uistate.AppStore, state remote.State) string {
 	switch state {
-	case "publishing":
+	case remote.StatePublishing:
 		return tr(store, "settings.remoteStatus.publishing")
-	case "choice_needed":
+	case remote.StateChoiceNeeded:
 		return tr(store, "settings.remoteStatus.choiceNeeded")
-	case "offline":
+	case remote.StateOffline:
 		return tr(store, "settings.remoteStatus.offline")
 	default:
 		return tr(store, "settings.remoteStatus.upToDate")

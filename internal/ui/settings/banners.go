@@ -7,6 +7,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 	"github.com/thedavidweng/openkara/internal/model"
+	"github.com/thedavidweng/openkara/internal/remote"
 	"github.com/thedavidweng/openkara/internal/ui/uikit"
 	"github.com/thedavidweng/openkara/internal/ui/uistate"
 )
@@ -21,12 +22,12 @@ func BannerHost(store *uistate.AppStore) ui.Element {
 			store.ModelBootstrap.Get()
 			store.RuntimeStatus.Get()
 			store.StreamingSources.Get()
-			store.RemoteDiagnostics.Get()
+			store.RemoteState.Get()
 			ui.Untrack(func() any {
 				show := func(options uikit.BannerOptions) {
 					uikit.Banner(theme, options)
 				}
-				if store.RemoteDiagnostics.Peek().Conflict != nil {
+				if store.RemoteState.Peek() == remote.StateChoiceNeeded {
 					keepKey, useKey := "settings.remoteDiagnostics.conflictKeepLocal", "settings.remoteDiagnostics.conflictUseRemote"
 					if runtime.GOOS != "darwin" {
 						keepKey, useKey = "settings.remoteStatus.conflictKeepComputer", "settings.remoteStatus.conflictUseOther"

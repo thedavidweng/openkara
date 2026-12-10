@@ -169,7 +169,7 @@ func TestPublishMutationDuringPutStaysDirtyAndNeverAdopts(t *testing.T) {
 	case <-time.After(time.Second):
 		t.Fatal("mutation marker did not complete")
 	}
-	if !rt.state.Dirty {
+	if !stateOf(rt).Dirty {
 		t.Fatal("mutation during publish was cleared as if it had been published")
 	}
 
@@ -198,11 +198,11 @@ func TestPublishMutationDuringPutStaysDirtyAndNeverAdopts(t *testing.T) {
 	if err := a.CheckLibrary(ctx, lib.ID); err != nil {
 		t.Fatal(err)
 	}
-	if !rt.state.ChoiceNeeded {
+	if !stateOf(rt).ChoiceNeeded {
 		t.Fatal("dirty library adopted a changed remote instead of requiring a choice")
 	}
-	if got := songCount(t, filepath.Join(a.liveRoot(lib.ID), "openkara.db")); got != 2 {
-		t.Fatalf("local songs after remote check = %d, want unpublished mutation retained (2 songs)", got)
+	if got := songCount(t, filepath.Join(a.liveRoot(lib.ID), "openkara.db")); got != 3 {
+		t.Fatalf("local songs after remote check = %d, want unpublished mutation retained (3 songs)", got)
 	}
 }
 
@@ -305,7 +305,7 @@ func TestAdoptNonActiveLibrarySkipsLibraryHooks(t *testing.T) {
 	folder := t.TempDir()
 	a.factory = func(context.Context, model.RegisteredLibrary) (Store, error) { return NewFileStore(folder), nil }
 	lib := registerCloud(t, a, folder)
-	registerCloud(t, a, folder) // the second registration is active; the first is not
+	registerCloud(t, a, folder+"other") // the second registration is active; the first is not
 	writeSnapshotFile(t, folder)
 	rt, err := a.runtimeFor(ctx, lib)
 	if err != nil {
@@ -316,7 +316,7 @@ func TestAdoptNonActiveLibrarySkipsLibraryHooks(t *testing.T) {
 		t.Fatal(err)
 	}
 	var closes, opens atomic.Int64
-	a.SetLibraryHooks(func() { closes.Add(1) }, func() error { opens.Add(1); return nil })
+	a.SetLibraryHooks(LibraryHooks{CloseActive: func() { closes.Add(1) }, OpenActive: func() error { opens.Add(1); return nil }})
 	if err := a.adoptRemote(ctx, rt, rev); err != nil {
 		t.Fatal(err)
 	}
@@ -329,8 +329,9 @@ func TestSecondPublishAfterMetadataEditUploadsNoMedia(t *testing.T) {
 	ctx := context.Background()
 	folder := t.TempDir()
 	a := testService(t, t.TempDir())
-	lib := register(t, a, folder)
-	addSong(t, a.liveRoot(lib.ID), folder, "counted", "Counted")
+	a.factory = func(context.Context, model.RegisteredLibrary) (Store, error) { return NewFileStore(folder), nil }
+	lib := registerCloud(t, a, folder)
+	addSong(t, a.liveRoot(lib.ID), a.liveRoot(lib.ID), "counted", "Counted")
 	rt, err := a.runtimeFor(ctx, lib)
 	if err != nil {
 		t.Fatal(err)
@@ -394,10 +395,14 @@ func TestMarkDirtyReportsPublishing(t *testing.T) {
 		t.Fatal(err)
 	}
 	a.MarkDirty(lib.ID)
-	a.mu.Lock()
-	got := a.status[lib.ID]
-	a.mu.Unlock()
-	if got != "publishing" {
+	got, _ := a.Status(lib.ID)
+	if got != StatePublishing {
 		t.Fatalf("MarkDirty status = %q, want publishing", got)
 	}
+}
+
+func stateOf(rt *libraryRuntime) libraryState {
+	rt.mu.Lock()
+	defer rt.mu.Unlock()
+	return rt.state
 }
