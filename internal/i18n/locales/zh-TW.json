@@ -76,7 +76,10 @@
     "fourStemDetail": "可更精細地控制個別樂器，約 2× 磁碟空間",
     "getStarted": "開始使用",
     "back": "返回",
-    "modelDownloadHint": "首次分離歌曲時，會自動下載模型及其執行環境。"
+    "modelDownloadHint": "首次分離歌曲時，會自動下載模型及其執行環境。",
+    "continue": "Continue",
+    "doneDescription": "Your library is ready. You can import songs, adjust sources, and change these choices later in Settings.",
+    "doneTitle": "You’re all set"
   },
   "sidebar": {
     "library": "曲庫",
@@ -180,7 +183,8 @@
     "importCdgChoice": {
       "title": "選擇 CD+G 音訊檔案",
       "message": "{{cdgName}} 與多個所選音訊檔案相符。請選擇要使用這個圖形檔案的曲目。",
-      "skip": "跳過 CD+G 配對"
+      "skip": "跳過 CD+G 配對",
+      "pair": "Pair with matching audio"
     },
     "importPrompt": {
       "confirmTitle": "確認匯入",
@@ -317,7 +321,8 @@
     "singer1": "歌手 1",
     "singer2": "歌手 2",
     "both": "合唱",
-    "singer": "歌手"
+    "singer": "歌手",
+    "importFile": "Import lyrics file…"
   },
   "songEdit": {
     "title": "編輯歌曲資訊",
@@ -464,13 +469,16 @@
       "tabsLabel": "串流來源檢視",
       "tabs": {
         "installed": "已安裝（{{count}}）",
-        "discover": "探索"
+        "discover": "探索",
+        "installedPlain": "Installed"
       },
       "updateAvailable": "有可用更新",
       "open": "開啟",
-      "moreActions": "{{name}} 的更多動作"
+      "moreActions": "{{name}} 的更多動作",
+      "moreActionsFor": "More actions for {{name}}",
+      "update": "Update"
     },
-    "title": "偏好設定",
+    "title": "設定",
     "library": {
       "label": "卡拉OK曲庫",
       "noLibrary": "尚未設定曲庫",
@@ -541,7 +549,30 @@
       "syncedByOtherApp": "This folder is synced by another app",
       "icloudChoiceMessage": "No iCloud Drive library exists yet. Create an empty library, or move the active local library into iCloud Drive. The old folder is left untouched.",
       "icloudCreate": "Create library",
-      "icloudMoveActive": "Move active library"
+      "icloudMoveActive": "Move active library",
+      "active": "Active",
+      "addLibrary": "Add library…",
+      "browse": "Choose…",
+      "chooseFolder": "Choose a library folder",
+      "chooseRemoteFolder": "Choose a folder",
+      "connect": "Connect",
+      "createNewFolder": "Create new folder",
+      "deleteFiles": "Delete library files",
+      "moreActions": "More actions for {{name}}",
+      "noRemoteFolders": "No folders found. You can create a new one.",
+      "removeFromList": "Remove from list",
+      "removeLibraryMessage": "Removing from the list keeps the files. Deleting library files permanently removes the songs and data in this library.",
+      "removeLibraryTitle": "Remove “{{name}}”?",
+      "reveal": "Reveal in Finder",
+      "use": "Use",
+      "webdavFolderFailed": "The server was reached, but the library folder could not be opened or created.",
+      "webdavSignInFailed": "The server rejected the username or password.",
+      "webdavUnreachable": "OpenKara could not reach the server. Check the address and network connection.",
+      "addFolder": "Folder on this computer",
+      "addFolderDescription": "Use a folder on this Mac or an external drive.",
+      "addICloudDescription": "Use the OpenKara folder in iCloud Drive.",
+      "folder": "Folder",
+      "icloudSection": "Syncing"
     },
     "stemMode": {
       "label": "音軌分離模式",
@@ -549,7 +580,10 @@
       "twoStem": "2軌",
       "twoStemDescription": "人聲 + 伴奏",
       "fourStem": "4軌",
-      "fourStemDescription": "人聲 + 鼓 + 貝斯 + 其他"
+      "fourStemDescription": "人聲 + 鼓 + 貝斯 + 其他",
+      "fourStemPlain": "Vocals, drums, bass and other",
+      "twoStemPlain": "Vocals and accompaniment",
+      "mode": "Mode"
     },
     "modelVariant": {
       "label": "AI 模型",
@@ -569,7 +603,10 @@
       "statusReadFailed": "無法讀取模型狀態。",
       "runtimeRequired": "需要 ONNX Runtime",
       "delete": "刪除",
-      "download": "下載"
+      "download": "下載",
+      "highQuality": "Higher quality",
+      "standard": "Standard",
+      "model": "Model"
     },
     "runtime": {
       "label": "ONNX Runtime",
@@ -622,7 +659,10 @@
         "loadFailed": "ONNX Runtime 載入失敗：{{error}}",
         "loadFailedHint": "ONNX Runtime 已下載但無法載入，這不是網路問題。請查看錯誤詳情。",
         "retryDownload": "重試"
-      }
+      },
+      "updates": "Runtime updates",
+      "updatesDescription": "Check for a newer separation runtime.",
+      "runtime": "Runtime"
     },
     "hideBatchSeparate": {
       "hide": "隱藏「全部分離」",
@@ -645,7 +685,9 @@
     },
     "outputDevice": {
       "label": "輸出裝置",
-      "systemDefault": "系統預設"
+      "systemDefault": "系統預設",
+      "description": "Choose where playback sound is sent.",
+      "output": "Output"
     },
     "eq": {
       "label": "等化器",
@@ -684,7 +726,8 @@
       "duration": "持續時間"
     },
     "language": {
-      "label": "語言"
+      "label": "語言",
+      "description": "Choose the language used in OpenKara."
     },
     "dangerZone": {
       "label": "危險區",
@@ -706,7 +749,8 @@
       "confirmDeleteModel": "確定要刪除此模型嗎？若要再次使用，需要重新下載。",
       "deleteRuntime": "刪除 ONNX Runtime",
       "deleteRuntimeDescription": "移除 ONNX Runtime 函式庫以釋放磁碟空間。下次開始分離時將重新下載。",
-      "deleteRuntimeButton": "刪除執行環境"
+      "deleteRuntimeButton": "刪除執行環境",
+      "note": "These actions cannot be undone. OpenKara asks before deleting anything."
     },
     "confirmDeleteStems": {
       "title": "刪除所有分離音軌",
@@ -740,7 +784,10 @@
       "webgpuDescription": "WebGPU 加速",
       "incompatible": "不相容",
       "incompatibleWarning": "選取的提供者與此裝置不相容。請在設定中切換至 CPU。",
-      "note": "變更將於下次分離時生效。"
+      "note": "變更將於下次分離時生效。",
+      "acceleration": "Acceleration",
+      "webgpuPlain": "Graphics card",
+      "xnnpackPlain": "Optimized CPU"
     },
     "integrity": {
       "checkButton": "檢查曲庫完整性",
@@ -778,7 +825,11 @@
       "pinned": "已釘選",
       "clearButton": "清除快取",
       "clearing": "清除中…",
-      "evicted": "已清除 {{count}} 個項目。"
+      "evicted": "已清除 {{count}} 個項目。",
+      "clearMessage": "Songs kept for offline playback will be removed. They download again when you play them.",
+      "clearTitle": "Clear offline storage?",
+      "limit": "Storage limit",
+      "usage": "Used: {{used}} of {{limit}}"
     },
     "remoteDiagnostics": {
       "label": "遠端診斷",
@@ -806,7 +857,9 @@
       "upToDate": "所有模型都已是最新版本。",
       "checkFailed": "檢查更新失敗。",
       "updateAvailable": "{{variant}} 有可用更新（{{version}}）",
-      "updateButton": "更新"
+      "updateButton": "更新",
+      "description": "Check whether updated separation models are available.",
+      "label": "Model updates"
     },
     "about": {
       "label": "關於",
@@ -822,7 +875,10 @@
       "logFile": "記錄檔",
       "reportHint": "要回報問題嗎？請把這些資訊複製到你的回報中，並附上上方顯示的記錄檔。",
       "copyDebugInfo": "複製除錯資訊",
-      "copied": "已複製！"
+      "copied": "已複製！",
+      "license": "License",
+      "licensesLink": "View open-source licenses",
+      "licenseName": "AGPL-3.0-only"
     },
     "lyricsBlurInactive": {
       "enable": "模糊非目前歌詞",
@@ -852,6 +908,11 @@
       "choiceNeeded": "Choice needed",
       "conflictKeepComputer": "Keep this computer's changes",
       "conflictUseOther": "Use the other device's library"
+    },
+    "advanced": "Advanced",
+    "general": {
+      "label": "General",
+      "reporting": "Reporting a bug? Copy this info into your report."
     }
   },
   "bootstrap": {
@@ -903,7 +964,9 @@
     "locate": "尋找曲庫…",
     "locateDescription": "如果資料夾被移動或重新命名，請重新選擇它。",
     "otherLibraries": "開啟其他曲庫",
-    "dialogTitleLocate": "尋找你的卡拉OK曲庫"
+    "dialogTitleLocate": "尋找你的卡拉OK曲庫",
+    "createNew": "Create new library…",
+    "switchLibrary": "Switch library"
   },
   "errors": {
     "library_unavailable": "沒有開啟的曲庫",
@@ -1042,7 +1105,8 @@
         "sameIsrc": "相同 ISRC",
         "loading": "正在尋找可播放版本…",
         "empty": "在你的其他音源中找不到可播放版本。",
-        "import": "匯入"
+        "import": "匯入",
+        "remember": "Remember match"
       },
       "playlistMatch": {
         "find": "尋找可播放版本（{{count}}）",
@@ -1086,5 +1150,9 @@
     "unlisted": "此影片未公開列出。",
     "popoverTitle": "新增 YouTube 連結",
     "popoverHint": "公開的影片或播放清單。內容從 YouTube 播放，OpenKara 不會下載音訊。"
+  },
+  "songInfo": {
+    "path": "Location",
+    "title": "Song info"
   }
 }
