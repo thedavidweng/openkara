@@ -25,15 +25,11 @@ const (
 // StemTrack is the uniform original/stem representation. A track either owns
 // in-memory PCM or a lazy seekable stream.
 type StemTrack struct {
-	Role       StemRole
-	Label      string
-	PCM        PCM
-	Stream     mygoaudio.Decoder
-	Closer     io.Closer
-	SampleRate int
-	Channels   int
-	Frames     int64
-	Volume     float32
+	Role   StemRole
+	PCM    PCM
+	Stream mygoaudio.Decoder
+	Closer io.Closer
+	Volume float32
 }
 
 func normalizeStemTrack(track StemTrack) StemTrack {
@@ -288,14 +284,6 @@ func (m *Mixer) SourcePositionMS() uint64 {
 	return uint64(m.sourcePositionFrameLocked()) * 1000 / uint64(m.sampleRate)
 }
 
-func (m *Mixer) PeakLevels() model.PeakLevels {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	peaks := make([][2]float32, len(m.peakRing))
-	copy(peaks, m.peakRing)
-	return model.PeakLevels{WriteIndex: m.peakWriteIndex, Peaks: peaks}
-}
-
 func stereoFrameFromSamples(samples []float32) [2]float32 {
 	switch len(samples) {
 	case 0:
@@ -407,7 +395,7 @@ func (m *Mixer) readStemChunkLocked(stem *mixerStem, frame int64, frames int) ([
 		}
 		return pcm.Samples[int(frame)*2 : int(frame)*2+available*2], available, nil
 	}
-	channels := stem.track.Channels
+	channels := stem.track.PCM.Channels
 	if frames <= 0 || channels <= 0 {
 		return nil, 0, nil
 	}

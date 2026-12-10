@@ -48,14 +48,14 @@ func stemTrackFromDecoder(role StemRole, decoder mygoaudio.Decoder, closer io.Cl
 		if err := pcm.Validate(); err != nil {
 			return PCM{}, StemTrack{}, err
 		}
-		return pcm, StemTrack{Role: role, Label: string(role), PCM: pcm, Stream: decoder, Closer: closer, SampleRate: decoder.SampleRate(), Channels: decoder.Channels(), Frames: decoder.Len(), Volume: 1}, nil
+		return pcm, StemTrack{Role: role, PCM: pcm, Stream: decoder, Closer: closer, Volume: 1}, nil
 	}
 	decoded, err := decodeMyGoDecoder(decoder)
 	if err != nil {
 		return PCM{}, StemTrack{}, err
 	}
 	pcm = decoded.Stereo()
-	return pcm, StemTrack{Role: role, Label: string(role), PCM: pcm, Volume: 1}, nil
+	return pcm, StemTrack{Role: role, PCM: pcm, Volume: 1}, nil
 }
 
 func decodeStemFile(path string, role StemRole) (StemTrack, error) {
@@ -104,48 +104,14 @@ func decodeStemTracks(stems model.StemPaths) ([]StemTrack, model.StemMode, error
 
 const stemTimelineToleranceMS = 75
 
-func stemTrackRate(track StemTrack) int {
-	if track.Stream != nil {
-		return track.SampleRate
-	}
-	return track.PCM.SampleRate
-}
-func stemTrackChannels(track StemTrack) int {
-	if track.Stream != nil {
-		return track.Channels
-	}
-	return track.PCM.Channels
-}
-func stemTrackFrames(track StemTrack) int64 {
-	if track.Stream != nil {
-		if track.Frames > 0 {
-			return track.Frames
-		}
-		return track.Stream.Len()
-	}
-	return int64(track.PCM.Frames())
-}
-func stemTrackDurationMS(track StemTrack) uint64 {
-	if rate := stemTrackRate(track); rate > 0 {
-		return uint64(stemTrackFrames(track)) * 1000 / uint64(rate)
-	}
-	return 0
-}
-
+func stemTrackRate(track StemTrack) int     { return track.PCM.SampleRate }
+func stemTrackChannels(track StemTrack) int { return track.PCM.Channels }
+func stemTrackFrames(track StemTrack) int64 { return int64(track.PCM.Frames()) }
 func validateOneStemTrack(track StemTrack) error {
-	if stemTrackRate(track) <= 0 {
-		return errors.New("audio: sample rate must be positive")
-	}
-	if stemTrackChannels(track) <= 0 {
-		return errors.New("audio: channel count must be positive")
-	}
 	if stemTrackFrames(track) < 0 {
 		return errors.New("audio: stem frame count must be known")
 	}
-	if track.Stream == nil {
-		return track.PCM.Validate()
-	}
-	return nil
+	return track.PCM.Validate()
 }
 
 func stemTrackToMemory(track StemTrack) (StemTrack, error) {
@@ -158,7 +124,6 @@ func stemTrackToMemory(track StemTrack) (StemTrack, error) {
 		return StemTrack{}, err
 	}
 	track.Stream, track.Closer = nil, nil
-	track.SampleRate, track.Channels, track.Frames = 0, 0, 0
 	track.PCM = pcm.Stereo()
 	return track, nil
 }
@@ -196,7 +161,7 @@ func alignStemTrack(track StemTrack, targetRate int, targetFrames int64, toleran
 	if math.Abs(float64(frames-targetFrames)) > tolerance {
 		return track, fmt.Errorf("stem timeline mismatch: %s frames %d != original frames %d", track.Role, frames, targetFrames)
 	}
-	track.Frames = targetFrames
+	track.PCM.DeclaredFrames = targetFrames
 	return track, nil
 }
 
@@ -213,7 +178,10 @@ func alignStemTracksToOriginal(tracks []StemTrack, original PCM) ([]StemTrack, e
 			closeStemTracks(tracks)
 		}
 	}()
-	duration := stemTrackDurationMS(tracks[0])
+	duration := uint64(0)
+	if rate := stemTrackRate(tracks[0]); rate > 0 {
+		duration = uint64(stemTrackFrames(tracks[0])) * 1000 / uint64(rate)
+	}
 	if duration > original.DurationMS()+stemTimelineToleranceMS || duration+stemTimelineToleranceMS < original.DurationMS() {
 		return nil, fmt.Errorf("stem timeline mismatch: stems duration %dms != original duration %dms", duration, original.DurationMS())
 	}
@@ -230,21 +198,6 @@ func alignStemTracksToOriginal(tracks []StemTrack, original PCM) ([]StemTrack, e
 			return nil, err
 		}
 	}
-	if err := validateStemTracks(aligned); err != nil {
-		return nil, err
-	}
 	failed = false
 	return aligned, nil
-}
-
-func loadStemTracksForOriginal(stems model.StemPaths, original PCM) ([]StemTrack, model.StemMode, error) {
-	tracks, mode, err := decodeStemTracks(stems)
-	if err != nil {
-		return nil, "", err
-	}
-	tracks, err = alignStemTracksToOriginal(tracks, original)
-	if err != nil {
-		return nil, "", err
-	}
-	return tracks, mode, nil
 }

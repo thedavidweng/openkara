@@ -25,7 +25,7 @@ type PlayerHandle interface {
 
 type PlayerFactory func(decoder mygoaudio.Decoder) PlayerHandle
 
-type mygoPlayerHandle struct{ player *mygoaudio.Player }
+type mygoPlayerHandle struct{ *mygoaudio.Player }
 
 // unknownLengthDecoder hides a dynamic DSP length from MyGo; EOF still ends playback.
 type unknownLengthDecoder struct{ mygoaudio.Decoder }
@@ -33,18 +33,10 @@ type unknownLengthDecoder struct{ mygoaudio.Decoder }
 func (unknownLengthDecoder) Len() int64 { return -1 }
 
 func MyGoPlayerFactory(decoder mygoaudio.Decoder) PlayerHandle {
-	return mygoPlayerHandle{player: mygoaudio.NewPlayer(unknownLengthDecoder{decoder})}
+	return mygoPlayerHandle{Player: mygoaudio.NewPlayer(unknownLengthDecoder{decoder})}
 }
 
-func (p mygoPlayerHandle) Play()                       { p.player.Play() }
-func (p mygoPlayerHandle) Pause()                      { p.player.Pause() }
-func (p mygoPlayerHandle) Stop()                       { p.player.Stop() }
-func (p mygoPlayerHandle) Seek(position time.Duration) { p.player.Seek(position) }
-func (p mygoPlayerHandle) Close()                      { p.player.Close() }
-func (p mygoPlayerHandle) SetVolume(volume float64)    { p.player.SetVolume(volume) }
-func (p mygoPlayerHandle) OnEnd(fn func()) func()      { return p.player.OnEnd(fn) }
-func (p mygoPlayerHandle) Playing() bool               { return p.player.Playing() }
-func (p mygoPlayerHandle) Position() time.Duration     { return p.player.Position() }
+func (p mygoPlayerHandle) SetVolume(volume float64) { p.Player.SetVolume(volume) }
 
 // HeadlessPlayer is a deterministic output sink for tests; Pump simulates the
 // operating system pulling frames without opening an audio device.

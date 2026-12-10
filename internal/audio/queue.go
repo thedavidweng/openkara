@@ -345,26 +345,9 @@ func queueOp(ctx context.Context, ok bool, err error) error {
 	return nil
 }
 
-func (e *Engine) RemoveFromQueue(ctx context.Context, entryID string) error {
-	return queueOp(ctx, e.QueueCoordinator.Remove(entryID), fmt.Errorf("audio: queue entry %q not found", entryID))
-}
-func (e *Engine) ReorderQueue(ctx context.Context, entryID string, toIndex int) error {
-	return queueOp(ctx, e.QueueCoordinator.Reorder(entryID, toIndex), fmt.Errorf("audio: cannot move queue entry %q to %d", entryID, toIndex))
-}
 func (e *Engine) SetQueueOrder(ctx context.Context, entryIDs []string) error {
 	return queueOp(ctx, e.QueueCoordinator.SetOrder(entryIDs), errors.New("audio: queue order does not match the current entries"))
 }
-func (e *Engine) AssignSinger(ctx context.Context, entryID string, singer string) error {
-	return queueOp(ctx, e.QueueCoordinator.AssignSinger(entryID, queueSinger(singer)), fmt.Errorf("audio: queue entry %q not found", entryID))
-}
-func (e *Engine) ClearQueue(ctx context.Context) error {
-	if err := queueContextReady(ctx); err != nil {
-		return err
-	}
-	e.QueueCoordinator.Clear()
-	return nil
-}
-
 func (e *Engine) PlayStream(ctx context.Context, preview model.StreamingPreview) error {
 	if preview.StreamURL == "" {
 		return errors.New("audio: streaming preview has no stream URL")
@@ -398,7 +381,6 @@ func (e *Engine) PlayStream(ctx context.Context, preview model.StreamingPreview)
 	if err != nil {
 		return fmt.Errorf("decode streaming preview: %w", err)
 	}
-	originalTrack.Label = "Original"
 	title, artist, album := preview.Title, preview.Artist, preview.Album
 	song := model.Song{Hash: songID, FilePath: &preview.StreamURL, Title: &title, Artist: &artist, Album: &album, DurationMS: preview.DurationMs}
 	media := &loadedMedia{song: song, original: pcm, originalTrack: originalTrack, stemTracks: []StemTrack{originalTrack}}

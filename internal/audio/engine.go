@@ -288,8 +288,10 @@ func (e *Engine) decodeSong(ctx context.Context, songID string) (*loadedMedia, e
 	media := &loadedMedia{song: song, original: pcm, originalTrack: originalTrack, stemTracks: []StemTrack{originalTrack}}
 	if e.stemResolver != nil {
 		if stems, ok, resolveErr := e.stemResolver.ResolveStems(ctx, songID); resolveErr == nil && ok {
-			if tracks, mode, stemErr := loadStemTracksForOriginal(stems, pcm); stemErr == nil {
-				media.stemTracks, media.stemMode = tracks, &mode
+			if tracks, mode, stemErr := decodeStemTracks(stems); stemErr == nil {
+				if tracks, alignErr := alignStemTracksToOriginal(tracks, pcm); alignErr == nil {
+					media.stemTracks, media.stemMode = tracks, &mode
+				}
 			}
 		}
 	}
@@ -770,15 +772,6 @@ func (e *Engine) InvalidateDeletedSongs(ctx context.Context, songIDs []string) e
 		}
 	}
 	return nil
-}
-
-func (e *Engine) PeakLevels(ctx context.Context) (model.PeakLevels, error) {
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	if e.mixer == nil {
-		return model.PeakLevels{Peaks: [][2]float32{}}, nil
-	}
-	return e.mixer.PeakLevels(), nil
 }
 
 func (e *Engine) Waveform(ctx context.Context, songID string, buckets int) (model.WaveformData, error) {
