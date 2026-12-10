@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import { tauriBackend, type Backend } from "@/lib/backend";
+import { defaultBackend, type Backend } from "@/lib/backend";
 import { useQueueStore } from "./queue-store";
 
 interface RotationState {
@@ -23,7 +23,7 @@ interface RotationState {
   shuffleQueue: () => void;
 }
 
-export function createRotationStore(backend: Backend = tauriBackend) {
+export function createRotationStore(backend: Backend = defaultBackend) {
   const api = backend.playlist;
 
   return create<RotationState>((set, get) => ({

@@ -11,17 +11,16 @@ import {
   test,
   vi,
 } from "vite-plus/test";
+import { browserPlatform } from "@/platform";
 import { LyricsPanel } from "./LyricsPanel";
 
 const {
-  mockListen,
   mockStepPlainTextRemotePage,
   mockPlayerState,
   mockLyricsState,
   mockSettingsState,
   mockSelectCurrentPositionMs,
 } = vi.hoisted(() => ({
-  mockListen: vi.fn(),
   mockStepPlainTextRemotePage: vi.fn(),
   mockPlayerState: {
     snapshot: {
@@ -84,10 +83,6 @@ const { mockLyricsSession } = vi.hoisted(() => ({
     syncActiveLine: vi.fn(),
     syncActiveWord: vi.fn(),
   },
-}));
-
-vi.mock("@tauri-apps/api/event", () => ({
-  listen: mockListen,
 }));
 
 vi.mock("react-i18next", () => ({
@@ -165,7 +160,6 @@ vi.mock("@/components/Overlay/Tooltip", () => ({
 
 describe("LyricsPanel remote paging", () => {
   beforeEach(() => {
-    mockListen.mockReset();
     mockStepPlainTextRemotePage.mockReset();
     mockStepPlainTextRemotePage.mockResolvedValue(true);
     mockPlayerState.airPlayOutput.phase = "idle";
@@ -257,14 +251,6 @@ describe("LyricsPanel remote paging", () => {
   });
 
   test("audience presentation paginates plain-text lyrics and reacts to page events", async () => {
-    let listener:
-      | ((event: { payload: { direction: "prev" | "next" } }) => void)
-      | null = null;
-    mockListen.mockImplementation(async (_eventName, nextListener) => {
-      listener = nextListener;
-      return vi.fn();
-    });
-
     const container = document.createElement("div");
     document.body.appendChild(container);
     const root = createRoot(container);
@@ -282,7 +268,10 @@ describe("LyricsPanel remote paging", () => {
     expect(viewport.textContent).not.toContain("line three");
 
     await act(async () => {
-      listener?.({ payload: { direction: "next" } });
+      await browserPlatform.windowEvents.emit(
+        "openkara://local-audience-plain-text-page",
+        { direction: "next" },
+      );
     });
 
     expect(viewport.textContent).not.toContain("line one");

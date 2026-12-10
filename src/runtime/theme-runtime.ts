@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useState } from "react";
-import { getCurrentWindow } from "@tauri-apps/api/window";
+import { getDefaultPlatform } from "@/platform";
 import { useSettingsStore } from "@/stores/settings-store";
 import type { ResolvedTheme, ThemePreference } from "@/types/ipc";
 
@@ -63,21 +63,6 @@ function subscribeMediaChange(
   return () => {};
 }
 
-interface NativeThemeBridge {
-  setTheme: (theme: "light" | "dark" | null) => Promise<unknown>;
-}
-
-function createNativeThemeBridge(): NativeThemeBridge | null {
-  try {
-    const win = getCurrentWindow();
-    return {
-      setTheme: (theme) => win.setTheme(theme),
-    };
-  } catch {
-    return null;
-  }
-}
-
 const STARTUP_TIMEOUT_MS = 750;
 
 export function useThemeRuntime(previewMode = false): {
@@ -128,7 +113,7 @@ export function useThemeRuntime(previewMode = false): {
 
     let cancelled = false;
     let settled = false;
-    const bridge = createNativeThemeBridge();
+    const platformWindow = getDefaultPlatform().window;
 
     const markReady = () => {
       if (cancelled || settled) {
@@ -146,7 +131,7 @@ export function useThemeRuntime(previewMode = false): {
       markReady();
     }, STARTUP_TIMEOUT_MS);
 
-    if (!bridge) {
+    if (!platformWindow) {
       markReady();
       return () => {
         cancelled = true;
@@ -155,7 +140,7 @@ export function useThemeRuntime(previewMode = false): {
     }
 
     const nativeArg = themePreference === "system" ? null : resolvedTheme;
-    bridge
+    platformWindow
       .setTheme(nativeArg)
       .then(markReady)
       .catch((error: unknown) => {

@@ -773,7 +773,10 @@ pub async fn check_runtime_updates(
     let report =
         tauri::async_runtime::spawn_blocking(move || -> CommandResult<RuntimeUpdateReport> {
             let catalog = catalog::fetch_stable_catalog().map_err(|error| {
-                catalog::notify_unsupported_catalog(&app_handle, &error);
+                catalog::notify_unsupported_catalog(
+                    &crate::app_runtime::event_emitter(&app_handle),
+                    &error,
+                );
                 model_bootstrap_error(format!("update check failed: {error}"))
             })?;
             let runtime = catalog::resolve_runtime(

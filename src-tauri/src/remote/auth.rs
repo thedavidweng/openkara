@@ -184,8 +184,11 @@ pub(crate) fn cancel_remote_auth(state: &AppState, session_id: String) -> Comman
     Ok(())
 }
 
-pub(crate) fn open_external_url(url: String) -> CommandResult<()> {
-    tauri_plugin_opener::open_url(&url, None::<&str>).map_err(|_error| {
+pub(crate) fn open_external_url(
+    url: String,
+    open_url: impl FnOnce(&str) -> Result<(), String>,
+) -> CommandResult<()> {
+    open_url(&url).map_err(|_error| {
         tracing::trace!("failed to open external URL {url}");
         CommandError::from(LibraryError::Internal(
             "Failed to open browser for authentication.".to_owned(),

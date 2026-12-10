@@ -2,6 +2,7 @@ use super::artwork::ArtworkRegistry;
 use super::credentials;
 use super::streaming::{ResolveProgress, StreamingSource};
 use super::types::*;
+use crate::async_util::block_on_tokio;
 use crate::source_host::{Cancellation, HostError, ResourceDescriptor, SourceHost};
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -59,6 +60,7 @@ fn decode<T: serde::de::DeserializeOwned>(value: Value) -> Result<T, CatalogErro
     serde_json::from_value(value)
         .map_err(|_| CatalogError::Internal("source returned invalid domain data".into()))
 }
+
 #[derive(Deserialize)]
 struct ProtocolSession {
     state: String,
@@ -222,7 +224,7 @@ impl PluginStreamingSource {
         self.request_raw(method, params)
     }
     fn request_raw(&self, method: &str, params: Value) -> Result<Value, CatalogError> {
-        tauri::async_runtime::block_on(async {
+        block_on_tokio(async {
             let request = self
                 .host
                 .start_request(&self.source_id, method, params)
@@ -519,7 +521,7 @@ impl StreamingSource for PluginStreamingSource {
             .cache
             .get(&self.source_id, remote_track_id)?
             .cover_url?;
-        tauri::async_runtime::block_on(super::artwork::load(
+        block_on_tokio(super::artwork::load(
             &self.artwork,
             &self.host,
             &self.data_root,
@@ -658,7 +660,7 @@ impl StreamingSource for PluginStreamingSource {
                         .as_nanos()
                 ));
                 progress.downloading(None);
-                tauri::async_runtime::block_on(async {
+                block_on_tokio(async {
                     let cancellation = self.cancellation.clone();
                     let download = self.host.download_media(
                         &self.source_id,

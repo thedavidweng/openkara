@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import { tauriBackend, type Backend } from "@/lib/backend";
+import { defaultBackend, type Backend } from "@/lib/backend";
 import { createWebviewSyncChannel } from "@/runtime/webview-sync";
 import { invalidateCoverArtUrl } from "@/lib/cover-art";
 import { notifyError } from "@/lib/errors";
@@ -89,7 +89,7 @@ interface LibraryState {
   clearImportErrors: () => void;
 }
 
-export function createLibraryStore(backend: Backend = tauriBackend) {
+export function createLibraryStore(backend: Backend = defaultBackend) {
   const { library, librarySetup, maintenance, remoteRepository, separation } =
     backend;
 

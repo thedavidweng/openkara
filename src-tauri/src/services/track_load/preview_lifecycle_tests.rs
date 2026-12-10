@@ -21,7 +21,6 @@ use std::{
     thread::JoinHandle,
     time::Instant,
 };
-use tauri::test::{mock_app, MockRuntime};
 
 const MEDIA_URL: &str = "https://media.openkara.test/preview.mux";
 const OGG: &[u8] = include_bytes!("../../../tests/fixtures/audio/fixture.ogg");
@@ -56,7 +55,6 @@ fn mux_fixture() -> (Vec<u8>, ResolvedMultitrack) {
 
 struct Fixture {
     state: AppState,
-    app: tauri::App<MockRuntime>,
     database: rusqlite::Connection,
     coordinator: Option<JoinHandle<()>>,
     _root: tempfile::TempDir,
@@ -79,11 +77,10 @@ impl Fixture {
             .playback
             .audio_output_started
             .store(true, Ordering::SeqCst);
-        let app = mock_app();
         let p = &state.playback;
         let coordinator = spawn_coordinator(
             CoordinatorRuntime {
-                app_handle: app.handle().clone(),
+                event_sink: crate::app_events::EventEmitter::noop(),
                 playback: p.playback.clone(),
                 cdg_state: p.cdg_state.clone(),
                 latest_request_id: p.playback_request_id.clone(),
@@ -98,7 +95,6 @@ impl Fixture {
         );
         Self {
             state,
-            app,
             database,
             coordinator: Some(coordinator),
             _root: root,
@@ -147,7 +143,7 @@ impl Fixture {
         let id = request.id();
         let ctx = PreviewContext {
             state: self.state.clone(),
-            app_handle: self.app.handle().clone(),
+            events: crate::app_events::EventEmitter::noop(),
             request,
             song_id: streaming_preview_queue_id("fixture", track),
             source_id: "fixture".into(),
@@ -155,6 +151,13 @@ impl Fixture {
             host: host.clone(),
             work,
             cancellation: cancellation.clone(),
+            preview_source: PluginStreamingSource::open(
+                host.clone(),
+                "fixture".into(),
+                self._root.path().join("source-data"),
+            )
+            .unwrap()
+            .with_cancellation(cancellation.clone()),
         };
         let (reply, mut receiver) = tokio::sync::oneshot::channel();
         ctx.send(PlaybackCommand::BeginLoad {

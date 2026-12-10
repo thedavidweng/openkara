@@ -49,8 +49,10 @@ jobs:
     timeout-minutes: 5
     permissions:
       contents: read
+      actions: read # find the previous successful scheduled run
       pull-requests: write # labeler needs this to add/remove labels
     outputs:
+      skip: ${{ steps.noop.outputs.skip }}
       expected-jobs: ${{ steps.classify.outputs.expected-jobs }}
       unknown: ${{ steps.classify.outputs.unknown }}
       light-only: ${{ steps.classify.outputs.light-only }}
@@ -68,9 +70,30 @@ jobs:
       run_tauri-build-smoke: ${{ steps.classify.outputs.run_tauri-build-smoke }}
       run_tauri-build: ${{ steps.classify.outputs.run_tauri-build }}
     steps:
+      - name: Check whether scheduled commit already ran
+        id: noop
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT_NAME: ${{ github.event_name }}
+          HEAD_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT_NAME" != "schedule" ]; then
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          last_sha="$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/ci.yml/runs?event=schedule&status=success&per_page=1" --jq '.workflow_runs[0].head_sha // empty')"
+          if [ "$last_sha" = "$HEAD_SHA" ]; then
+            echo "main already has a successful scheduled run at ${HEAD_SHA}; skipping."
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+          fi
+
       # paths-filter uses the GitHub API for PR events (no checkout needed);
       # for push events it diffs via git, so checkout is required.
       - name: Checkout
+        if: steps.noop.outputs.skip != 'true'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -81,6 +104,7 @@ jobs:
         # triage aid); path detection below is what gates jobs.
         uses: actions/labeler@bf12e9b00b37c5c0ca2b87b79b2daf7891dbda13 # v7.0.0
         if: >
+          steps.noop.outputs.skip != 'true' &&
           github.event_name == 'pull_request' &&
           github.event.pull_request.head.repo.full_name == github.repository
         with:
@@ -89,6 +113,7 @@ jobs:
 
       - name: Collect changed files
         id: collect
+        if: steps.noop.outputs.skip != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           EVENT_NAME: ${{ github.event_name }}
@@ -141,6 +166,7 @@ jobs:
 
       - name: Classify changes
         id: classify
+        if: steps.noop.outputs.skip != 'true'
         env:
           EVENT_NAME: ${{ inputs.pull_request != '' && 'release_dispatch' || github.event_name }}
           PR_LABELS: ${{ toJson(github.event.pull_request.labels.*.name) }}
@@ -285,7 +311,7 @@ jobs:
 
     steps:
       - name: Enforce conventional PR title
-        uses: amannn/action-semantic-pull-request@c5e23b7e584519ee15caa684cf60d056aa9f035f # v6.1.3
+        uses: amannn/action-semantic-pull-request@66e72920af32222769c386d81f89656ebcb6d6d5 # v6.1.4
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
@@ -501,12 +527,14 @@ jobs:
           persist-credentials: false
 
       - name: Check Rust dependencies
-        uses: EmbarkStudios/cargo-deny-action@17aeb3c839e42274e2b8adf721c8c65edfdc74dd # v2.1.3
+        uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2.1.5
         with:
           manifest-path: src-tauri/Cargo.toml
 
   workflow-lint:
     name: Workflow lint and security
+    needs: triage
+    if: needs.triage.outputs.skip != 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
 
@@ -521,7 +549,7 @@ jobs:
           persist-credentials: false
 
       - name: jactionlint
-        uses: jdx/jactionlint@72c00452809bcca05b8bc12acdcf15dd7a9c1c5e # v2.6.0
+        uses: jdx/jactionlint@1342457921f4894b882889c5beaa42ff39d417e4 # v2.7.0
         with:
           profile: default
 
@@ -610,7 +638,7 @@ jobs:
       # Prebuilt binary rather than `cargo install`, which rebuilt cargo-shear
       # from source on every run of a job whose actual work takes seconds.
       - name: Install cargo-shear
-        uses: taiki-e/install-action@fe3acb53a98b62c772db35de75ce0e4595e7ca8c # v2.90.8
+        uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
         with:
           tool: cargo-shear@1.14.0
 
@@ -699,7 +727,7 @@ jobs:
         run: cargo clippy --all-targets --no-default-features -- -D warnings
 
       - name: Install nextest
-        uses: taiki-e/install-action@fe3acb53a98b62c772db35de75ce0e4595e7ca8c # v2.90.8
+        uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
         with:
           tool: nextest
 
@@ -791,7 +819,7 @@ jobs:
         run: cargo clippy --all-targets -- -D warnings
 
       - name: Install nextest
-        uses: taiki-e/install-action@fe3acb53a98b62c772db35de75ce0e4595e7ca8c # v2.90.8
+        uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
         with:
           tool: nextest
 
@@ -1323,6 +1351,7 @@ jobs:
           RUN_ID: ${{ github.run_id }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           HEAD_SHA: ${{ github.sha }}
+          SKIP_CI: ${{ needs.triage.outputs.skip }}
           EXPECTED_JOBS: ${{ needs.triage.outputs.expected-jobs }}
           TRIAGE: ${{ needs.triage.result }}
           CONVENTIONAL_COMMITS: ${{ needs.conventional-commits.result }}
@@ -1343,6 +1372,10 @@ jobs:
           UNKNOWN_FLAG: ${{ needs.triage.outputs.unknown }}
         run: |
           set -euo pipefail
+          if [ "$SKIP_CI" = "true" ]; then
+            echo "Scheduled commit already passed CI; nothing to verify."
+            exit 0
+          fi
 
           # All checkable jobs and their result env vars.
           JOBS=(

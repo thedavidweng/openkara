@@ -1,4 +1,4 @@
-import type { SettingsBackend } from "@/lib/backend/types";
+import type { SettingsBackend, InvokeCommand } from "@/lib/backend/types";
 import type {
   AppSettings,
   DebugInfo,
@@ -10,7 +10,6 @@ import type {
   WindowShellStateSnapshot,
   OnlineSourceSnapshot,
 } from "@/types/ipc";
-import type { InvokeCommand } from "./invoke";
 
 export function createSettingsCommands(invoke: InvokeCommand): SettingsBackend {
   return {

@@ -11,14 +11,12 @@ import {
   vi,
 } from "vite-plus/test";
 import { createMockBackend } from "@/lib/backend/mock-backend";
+import { PlatformProvider } from "@/platform";
+import { createTestPlatform } from "@/test-utils/platform";
 
 const { mockGetCoverArt, mockGetCoverArtThumbnail } = vi.hoisted(() => ({
   mockGetCoverArt: vi.fn(),
   mockGetCoverArtThumbnail: vi.fn(),
-}));
-
-vi.mock("@tauri-apps/api/core", () => ({
-  convertFileSrc: (path: string) => `asset://localhost/${encodeURI(path)}`,
 }));
 
 vi.mock("@/lib/backend", async (importOriginal) => ({
@@ -33,6 +31,10 @@ const backend = createMockBackend({
       getCoverArtThumbnail: mockGetCoverArtThumbnail,
     },
   },
+});
+
+const platform = createTestPlatform({
+  resolveFileSrc: (path) => `asset://localhost/${encodeURI(path)}`,
 });
 
 const { CoverArtThumbnail } = await import("./CoverArtThumbnail");
@@ -56,7 +58,11 @@ afterEach(() => {
 function render(node: React.ReactNode) {
   const root = createRoot(container);
   unmount = () => root.unmount();
-  act(() => root.render(node));
+  act(() =>
+    root.render(
+      <PlatformProvider platform={platform}>{node}</PlatformProvider>,
+    ),
+  );
 }
 
 function image(): HTMLImageElement | null {

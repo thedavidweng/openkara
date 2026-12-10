@@ -3,7 +3,7 @@ import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { Monitor } from "lucide-react";
 import { buildAudiencePresentationSpec } from "@/lib/audience-presentation";
-import { getMonitors, openFullscreenPlayer } from "@/lib/fullscreen-player";
+import { usePlatform, type PlatformMonitorInfo } from "@/platform";
 import { useBackend } from "@/lib/backend";
 
 interface MonitorInfo {
@@ -53,7 +53,7 @@ function getMonitorPickerPosition(
 }
 
 function normalizeMonitors(
-  monitors: Awaited<ReturnType<typeof getMonitors>>,
+  monitors: PlatformMonitorInfo[],
   getFallbackName: (index: number) => string,
 ): MonitorInfo[] {
   return monitors.map((monitor, index) => ({
@@ -74,6 +74,7 @@ function normalizeMonitors(
 
 export function MonitorPicker({ onClose, anchorRef }: MonitorPickerProps) {
   const { playback } = useBackend();
+  const platformWindow = usePlatform().window;
   const { t } = useTranslation();
   const [monitors, setMonitors] = useState<MonitorInfo[]>([]);
   const [position, setPosition] = useState<MonitorPickerPosition | null>(null);
@@ -85,7 +86,13 @@ export function MonitorPicker({ onClose, anchorRef }: MonitorPickerProps) {
   useEffect(() => {
     let cancelled = false;
 
-    getMonitors()
+    if (!platformWindow) {
+      setMonitors([]);
+      return;
+    }
+
+    platformWindow
+      .getMonitors()
       .then((next) => {
         if (!cancelled) {
           setMonitors(
@@ -104,7 +111,7 @@ export function MonitorPicker({ onClose, anchorRef }: MonitorPickerProps) {
     return () => {
       cancelled = true;
     };
-  }, [t]);
+  }, [platformWindow, t]);
 
   useEffect(() => {
     const anchor = anchorRef.current;
@@ -213,7 +220,7 @@ export function MonitorPicker({ onClose, anchorRef }: MonitorPickerProps) {
       })
       .catch(() => {});
 
-    openFullscreenPlayer(index);
+    void platformWindow?.openFullscreenPlayer(index);
     onClose();
   };
 

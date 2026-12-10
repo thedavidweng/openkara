@@ -24,8 +24,6 @@ on:
       - "src-tauri/src/runtime_bootstrap_regression.rs"
       - ".github/workflows/reusable-windows-installed-app.yml"
       - ".github/workflows/windows-installed-app-smoke-test.yml"
-  schedule:
-    - cron: "47 3 * * *"
   workflow_dispatch:
     inputs:
       suite:

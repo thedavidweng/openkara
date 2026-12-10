@@ -4,9 +4,17 @@ import { beforeEach, describe, expect, test, vi } from "vite-plus/test";
 import { renderHook as renderHookRaw, act } from "@testing-library/react";
 import { createMockBackend } from "@/lib/backend/mock-backend";
 import { withBackend } from "@/test-utils/backend";
+import { setDefaultPlatform } from "@/platform";
+import {
+  createTestPlatform,
+  createTestPlatformWindow,
+} from "@/test-utils/platform";
 import { useKeyboardShortcuts } from "./use-keyboard-shortcuts";
 
 const mockBatchSeparate = vi.fn().mockResolvedValue(undefined);
+const mockHasFullscreenPlayerWindow = vi.fn();
+const mockOpenFullscreenPlayer = vi.fn();
+const mockCloseFullscreenPlayer = vi.fn();
 const backend = createMockBackend({
   overrides: { maintenance: { batchSeparate: mockBatchSeparate } },
 });
@@ -14,17 +22,6 @@ const backend = createMockBackend({
 function renderHook(hook: () => void) {
   return renderHookRaw(hook, { wrapper: withBackend(backend) });
 }
-
-vi.mock("@tauri-apps/api/webviewWindow", () => ({
-  WebviewWindow: {
-    getByLabel: vi.fn(),
-  },
-}));
-
-vi.mock("@/lib/fullscreen-player", () => ({
-  openFullscreenPlayer: vi.fn(),
-  closeFullscreenPlayer: vi.fn(),
-}));
 
 vi.mock("@/runtime/menu-runtime", () => ({
   promptImportFiles: vi.fn(),
@@ -737,6 +734,18 @@ test("toggles settings with the primary shortcut", () => {
 describe("useKeyboardShortcuts", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mockHasFullscreenPlayerWindow.mockResolvedValue(false);
+    mockOpenFullscreenPlayer.mockResolvedValue(undefined);
+    mockCloseFullscreenPlayer.mockResolvedValue(undefined);
+    setDefaultPlatform(
+      createTestPlatform({
+        window: createTestPlatformWindow({
+          hasFullscreenPlayerWindow: mockHasFullscreenPlayerWindow,
+          openFullscreenPlayer: mockOpenFullscreenPlayer,
+          closeFullscreenPlayer: mockCloseFullscreenPlayer,
+        }),
+      }),
+    );
     usePlayerStore.setState({
       snapshot: null as never,
       resume: vi.fn(),
@@ -888,22 +897,16 @@ describe("useKeyboardShortcuts", () => {
     await dispatchKey({ code: "KeyM", key: "m" });
     expect(usePlayerStore.getState().setVolume).toHaveBeenLastCalledWith(0.5);
 
-    const { WebviewWindow } = await import("@tauri-apps/api/webviewWindow");
-    const openFullscreenPlayer = (await import("@/lib/fullscreen-player"))
-      .openFullscreenPlayer as ReturnType<typeof vi.fn>;
-    const closeFullscreenPlayer = (await import("@/lib/fullscreen-player"))
-      .closeFullscreenPlayer as ReturnType<typeof vi.fn>;
-
-    vi.mocked(WebviewWindow.getByLabel).mockResolvedValueOnce(null);
+    mockHasFullscreenPlayerWindow.mockResolvedValueOnce(false);
     await dispatchKey({ code: "KeyF", key: "f" });
     await vi.waitFor(() => {
-      expect(openFullscreenPlayer).toHaveBeenCalledOnce();
+      expect(mockOpenFullscreenPlayer).toHaveBeenCalledOnce();
     });
 
-    vi.mocked(WebviewWindow.getByLabel).mockResolvedValueOnce({} as never);
+    mockHasFullscreenPlayerWindow.mockResolvedValueOnce(true);
     await dispatchKey({ code: "KeyF", key: "f" });
     await vi.waitFor(() => {
-      expect(closeFullscreenPlayer).toHaveBeenCalledOnce();
+      expect(mockCloseFullscreenPlayer).toHaveBeenCalledOnce();
     });
 
     unmount();

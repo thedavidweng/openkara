@@ -1,6 +1,13 @@
 // @vitest-environment jsdom
 
 import {
+  act,
+  cleanup,
+  fireEvent,
+  screen,
+  waitFor,
+} from "@testing-library/react";
+import {
   afterEach,
   beforeEach,
   describe,
@@ -8,29 +15,24 @@ import {
   test,
   vi,
 } from "vite-plus/test";
-import {
-  act,
-  cleanup,
-  fireEvent,
-  render,
-  screen,
-  waitFor,
-} from "@testing-library/react";
-import type { DownloadEvent } from "@tauri-apps/plugin-updater";
+import type { PlatformUpdateDownloadEvent, PlatformUpdater } from "@/platform";
+import { createTestPlatform, renderWithPlatform } from "@/test-utils/platform";
 import { UpdateBanner } from "./UpdateBanner";
 
 const {
-  mockInvoke,
+  mockIsDesktopRuntime,
   mockCheck,
   mockRelaunch,
   mockDownloadAndInstall,
-  mockListen,
+  mockListenCheckForUpdates,
+  mockIsSelfUpdateSupported,
 } = vi.hoisted(() => ({
-  mockInvoke: vi.fn().mockResolvedValue(true),
+  mockIsDesktopRuntime: vi.fn(),
   mockCheck: vi.fn(),
-  mockRelaunch: vi.fn().mockResolvedValue(undefined),
-  mockDownloadAndInstall: vi.fn().mockResolvedValue(undefined),
-  mockListen: vi.fn().mockResolvedValue(() => {}),
+  mockRelaunch: vi.fn(),
+  mockDownloadAndInstall: vi.fn(),
+  mockListenCheckForUpdates: vi.fn(),
+  mockIsSelfUpdateSupported: vi.fn(),
 }));
 
 vi.mock("react-i18next", () => ({
@@ -38,13 +40,18 @@ vi.mock("react-i18next", () => ({
   initReactI18next: { type: "3rdParty", init: () => {} },
 }));
 
-vi.mock("@tauri-apps/api/core", () => ({
-  invoke: mockInvoke,
-  isTauri: () => true,
-}));
-vi.mock("@tauri-apps/api/event", () => ({ listen: mockListen }));
-vi.mock("@tauri-apps/plugin-updater", () => ({ check: mockCheck }));
-vi.mock("@tauri-apps/plugin-process", () => ({ relaunch: mockRelaunch }));
+const updater: PlatformUpdater = {
+  isDesktopRuntime: mockIsDesktopRuntime,
+  check: mockCheck,
+  relaunch: mockRelaunch,
+  listenCheckForUpdates: mockListenCheckForUpdates,
+  isSelfUpdateSupported: mockIsSelfUpdateSupported,
+};
+const platform = createTestPlatform({ updater });
+
+function renderBanner(host = platform) {
+  return renderWithPlatform(<UpdateBanner />, host);
+}
 
 function updateAvailable(version = "1.2.3") {
   return { version, downloadAndInstall: mockDownloadAndInstall };
@@ -57,17 +64,19 @@ async function flushCheck() {
 
 describe("UpdateBanner", () => {
   beforeEach(() => {
-    vi.clearAllMocks();
-    mockInvoke.mockResolvedValue(true);
+    vi.resetAllMocks();
+    mockIsDesktopRuntime.mockReturnValue(true);
+    mockIsSelfUpdateSupported.mockResolvedValue(true);
     mockRelaunch.mockResolvedValue(undefined);
     mockDownloadAndInstall.mockResolvedValue(undefined);
+    mockListenCheckForUpdates.mockResolvedValue(() => {});
   });
 
   afterEach(cleanup);
 
   test("renders the available banner when an update is found", async () => {
     mockCheck.mockResolvedValue(updateAvailable());
-    render(<UpdateBanner />);
+    renderBanner();
 
     expect(await screen.findByText("updater.available")).toBeTruthy();
     expect(screen.getByRole("button", { name: "updater.update" })).toBeTruthy();
@@ -75,30 +84,26 @@ describe("UpdateBanner", () => {
 
   test("guides an unsupported catalog to the app updater", async () => {
     mockCheck.mockResolvedValue(updateAvailable());
-    render(<UpdateBanner />);
+    renderBanner();
     await screen.findByText("updater.available");
-    const listener = mockListen.mock.calls.find(
-      ([event]) => event === "catalog-upgrade-required",
-    )?.[1];
+    const listener = mockListenCheckForUpdates.mock.calls[0]?.[0] as
+      | (() => void)
+      | undefined;
     expect(listener).toBeDefined();
-    await act(async () =>
-      listener({ payload: "openkara.catalog/channel-v999" }),
-    );
+    await act(async () => listener?.());
     expect(screen.getByText("updater.catalogUpgradeRequired")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "updater.update" }));
     expect(mockDownloadAndInstall).toHaveBeenCalledOnce();
   });
 
   test("shows manual update guidance when a required update cannot be checked", async () => {
-    mockInvoke.mockResolvedValue(false);
-    render(<UpdateBanner />);
-    await waitFor(() => expect(mockListen).toHaveBeenCalled());
-    const listener = mockListen.mock.calls.find(
-      ([event]) => event === "catalog-upgrade-required",
-    )?.[1];
-    await act(async () =>
-      listener({ payload: "openkara.catalog/channel-v999" }),
-    );
+    mockIsSelfUpdateSupported.mockResolvedValue(false);
+    renderBanner();
+    await waitFor(() => expect(mockListenCheckForUpdates).toHaveBeenCalled());
+    const listener = mockListenCheckForUpdates.mock.calls[0]?.[0] as
+      | (() => void)
+      | undefined;
+    await act(async () => listener?.());
     fireEvent.click(
       screen.getByRole("button", { name: "settings.runtime.checkButton" }),
     );
@@ -115,7 +120,7 @@ describe("UpdateBanner", () => {
 
   test("renders nothing when there is no update", async () => {
     mockCheck.mockResolvedValue(null);
-    const { container } = render(<UpdateBanner />);
+    const { container } = renderBanner();
 
     await flushCheck();
     expect(container.firstChild).toBeNull();
@@ -123,26 +128,34 @@ describe("UpdateBanner", () => {
 
   test("stays silent and does not crash when the check rejects", async () => {
     mockCheck.mockRejectedValue(new Error("offline"));
-    const { container } = render(<UpdateBanner />);
+    const { container } = renderBanner();
 
     await flushCheck();
     expect(container.firstChild).toBeNull();
   });
 
   test("stays silent and never checks on a non-updatable install", async () => {
-    mockInvoke.mockResolvedValue(false);
+    mockIsSelfUpdateSupported.mockResolvedValue(false);
     mockCheck.mockResolvedValue(updateAvailable());
-    const { container } = render(<UpdateBanner />);
+    const { container } = renderBanner();
 
-    await waitFor(() => expect(mockInvoke).toHaveBeenCalled());
+    await waitFor(() => expect(mockIsSelfUpdateSupported).toHaveBeenCalled());
     await Promise.resolve();
     expect(mockCheck).not.toHaveBeenCalled();
     expect(container.firstChild).toBeNull();
   });
 
+  test("renders nothing when the host has no updater", () => {
+    const { container } = renderBanner(createTestPlatform());
+
+    expect(container.firstChild).toBeNull();
+    expect(mockIsSelfUpdateSupported).not.toHaveBeenCalled();
+    expect(mockListenCheckForUpdates).not.toHaveBeenCalled();
+  });
+
   test("can be dismissed, hiding the banner", async () => {
     mockCheck.mockResolvedValue(updateAvailable());
-    const { container } = render(<UpdateBanner />);
+    const { container } = renderBanner();
 
     await screen.findByText("updater.available");
     fireEvent.click(screen.getByLabelText("common.close"));
@@ -151,7 +164,7 @@ describe("UpdateBanner", () => {
 
   test("install flow downloads, then offers a restart that relaunches", async () => {
     mockCheck.mockResolvedValue(updateAvailable());
-    render(<UpdateBanner />);
+    renderBanner();
 
     await screen.findByText("updater.available");
     fireEvent.click(screen.getByRole("button", { name: "updater.update" }));
@@ -165,19 +178,19 @@ describe("UpdateBanner", () => {
   });
 
   test("reports download progress and reaches the restart state", async () => {
-    const events: DownloadEvent[] = [
+    const events: PlatformUpdateDownloadEvent[] = [
       { event: "Started", data: { contentLength: 100 } },
       { event: "Progress", data: { chunkLength: 40 } },
       { event: "Progress", data: { chunkLength: 60 } },
       { event: "Finished" },
     ];
     mockDownloadAndInstall.mockImplementation(
-      async (onEvent?: (event: DownloadEvent) => void) => {
+      async (onEvent?: (event: PlatformUpdateDownloadEvent) => void) => {
         for (const event of events) onEvent?.(event);
       },
     );
     mockCheck.mockResolvedValue(updateAvailable());
-    render(<UpdateBanner />);
+    renderBanner();
 
     await screen.findByText("updater.available");
     fireEvent.click(screen.getByRole("button", { name: "updater.update" }));
@@ -190,7 +203,7 @@ describe("UpdateBanner", () => {
   test("shows a dismissible failure message when install throws", async () => {
     mockDownloadAndInstall.mockRejectedValue(new Error("bad signature"));
     mockCheck.mockResolvedValue(updateAvailable());
-    const { container } = render(<UpdateBanner />);
+    const { container } = renderBanner();
 
     await screen.findByText("updater.available");
     fireEvent.click(screen.getByRole("button", { name: "updater.update" }));

@@ -22,6 +22,7 @@ mod streaming;
 #[cfg(test)]
 mod tests;
 
+use crate::app_events::EventEmitter;
 use crate::{
     audio::{
         coordinator::{PlaybackCommand, ReadyTrack},
@@ -39,7 +40,6 @@ use request::{PlaybackRequest, StalenessGuard};
 use rusqlite::Connection;
 use source::{PlaybackSourceLoad, RemoteContent, StreamingPlaybackSource};
 use std::{path::PathBuf, sync::Arc};
-use tauri::{AppHandle, Runtime};
 
 /// Feeds `container` through the production demuxer, in single-byte and
 /// whole-buffer pushes, and asserts each declared stem holds exactly the
@@ -77,9 +77,9 @@ pub(crate) fn assert_mux_demuxes_exactly(
 /// Start loading `song_id` and return the loading snapshot the coordinator
 /// published. Decode, download and installation continue on a background
 /// thread; a later call supersedes this one.
-pub fn start<R: Runtime>(
+pub fn start(
     state: &AppState,
-    app_handle: &AppHandle<R>,
+    events: &EventEmitter,
     song_id: &str,
 ) -> Result<PlaybackStateSnapshot, PlaybackError> {
     let library_root = state
@@ -96,7 +96,7 @@ pub fn start<R: Runtime>(
 
     let ctx = LoadContext {
         state: state.clone(),
-        app_handle: app_handle.clone(),
+        events: events.clone(),
         app_data_dir: state.shell.app_data_dir.clone(),
         library_root,
         song_id: song.hash.clone(),
@@ -187,20 +187,20 @@ pub fn attach_stems(state: &AppState) -> Result<PlaybackStateSnapshot, PlaybackE
 
 /// Everything one load request needs, carried unchanged into the background
 /// decode thread, the fetch-event listener and the reconnect driver.
-struct LoadContext<R: Runtime> {
+struct LoadContext {
     state: AppState,
-    app_handle: AppHandle<R>,
+    events: EventEmitter,
     app_data_dir: PathBuf,
     library_root: LibraryRoot,
     song_id: String,
     request: PlaybackRequest,
 }
 
-impl<R: Runtime> Clone for LoadContext<R> {
+impl Clone for LoadContext {
     fn clone(&self) -> Self {
         Self {
             state: self.state.clone(),
-            app_handle: self.app_handle.clone(),
+            events: self.events.clone(),
             app_data_dir: self.app_data_dir.clone(),
             library_root: self.library_root.clone(),
             song_id: self.song_id.clone(),
@@ -209,7 +209,7 @@ impl<R: Runtime> Clone for LoadContext<R> {
     }
 }
 
-impl<R: Runtime> LoadContext<R> {
+impl LoadContext {
     fn guard(&self) -> StalenessGuard {
         self.request.guard()
     }
@@ -248,7 +248,7 @@ fn open_library_database(library_root: &LibraryRoot) -> Result<Connection, Playb
         .map_err(|e| PlaybackError::Internal(e.to_string()))
 }
 
-fn run_load<R: Runtime>(ctx: &LoadContext<R>, song: &Song) -> Result<(), PlaybackError> {
+fn run_load(ctx: &LoadContext, song: &Song) -> Result<(), PlaybackError> {
     if ctx.request.is_cancelled() {
         return Ok(());
     }
@@ -273,8 +273,8 @@ fn run_load<R: Runtime>(ctx: &LoadContext<R>, song: &Song) -> Result<(), Playbac
     install_decoded(ctx, &connection, song)
 }
 
-fn install_streaming<R: Runtime>(
-    ctx: &LoadContext<R>,
+fn install_streaming(
+    ctx: &LoadContext,
     song: &Song,
     streaming_source: StreamingPlaybackSource,
 ) -> Result<(), PlaybackError> {
@@ -350,8 +350,8 @@ fn install_streaming<R: Runtime>(
     Ok(())
 }
 
-fn install_decoded<R: Runtime>(
-    ctx: &LoadContext<R>,
+fn install_decoded(
+    ctx: &LoadContext,
     connection: &Connection,
     song: &Song,
 ) -> Result<(), PlaybackError> {

@@ -1,3 +1,4 @@
+import { getDefaultPlatform } from "@/platform";
 import { useEffect } from "react";
 import { usePlayerStore } from "@/stores/player-store";
 import { useSettingsStore } from "@/stores/settings-store";
@@ -15,10 +16,7 @@ import {
 } from "@/runtime/events/separation-events";
 import { useRemotePlaybackEvents } from "@/runtime/events/remote-events";
 import { useUploadEvents } from "@/runtime/events/upload-events";
-import {
-  tauriRuntimeEventSource,
-  type RuntimeEventSource,
-} from "@/runtime/event-source";
+import { type RuntimeEventSource } from "@/runtime/event-source";
 import { usePreloadCandidateEffect } from "@/runtime/playback-effects";
 import { loadStartupSettings } from "@/runtime/settings-runtime";
 
@@ -27,7 +25,7 @@ export { usePlaybackPositionSubscription } from "@/runtime/events/playback-event
 
 export function useEventListeners(
   enabled = true,
-  source: RuntimeEventSource = tauriRuntimeEventSource,
+  source: RuntimeEventSource = getDefaultPlatform().events,
 ) {
   usePlaybackEvents(enabled, source);
   useBootstrapEvents(enabled, source);
@@ -39,7 +37,7 @@ export function useEventListeners(
 }
 
 export function useFullscreenPlaybackRuntime(
-  source: RuntimeEventSource = tauriRuntimeEventSource,
+  source: RuntimeEventSource = getDefaultPlatform().events,
 ) {
   const backend = useBackend();
   const applyPlaybackPositionEvent = usePlayerStore(

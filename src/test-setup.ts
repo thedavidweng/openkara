@@ -1,4 +1,6 @@
-import { vi } from "vite-plus/test";
+import { beforeEach, vi } from "vite-plus/test";
+import { setDefaultBackend } from "@/lib/backend";
+import { createMockBackend } from "@/lib/backend/mock-backend";
 
 vi.mock("lyric-romanizer", () => ({
   createRomanizer: () => ({
@@ -11,3 +13,7 @@ vi.mock("lyric-romanizer", () => ({
   isLatinScript: () => true,
   detectScript: () => "latin" as const,
 }));
+
+beforeEach(() => {
+  setDefaultBackend(createMockBackend());
+});

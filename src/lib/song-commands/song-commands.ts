@@ -3,7 +3,7 @@ import {
   SONG_LANGUAGES,
   type SongLanguage,
 } from "@/components/Library/song-list-item-menu";
-import { tauriBackend } from "@/lib/backend";
+import { defaultBackend } from "@/lib/backend";
 import { notifyError, notifySuccess } from "@/lib/errors";
 import {
   songCanBeSeparated,
@@ -99,7 +99,7 @@ function playlistMembership(
 }
 
 export function createSongCommands({
-  backend = tauriBackend,
+  backend = defaultBackend,
   stores = createZustandSongCommandStores(),
   dialogs,
 }: SongCommandDependencies): SongCommands {
@@ -281,12 +281,14 @@ export function createSongCommands({
       case "revealStems": {
         try {
           const targets = await (
-            backend ?? tauriBackend
+            backend ?? defaultBackend
           ).catalog.getRevealTargets(song.hash);
           const target =
             command.id === "revealSongFile" ? targets.song_file : targets.stems;
           if (target.available && target.path) {
-            await (backend ?? tauriBackend).catalog.revealInFolder(target.path);
+            await (backend ?? defaultBackend).catalog.revealInFolder(
+              target.path,
+            );
           }
         } catch (error) {
           notifyError(error);

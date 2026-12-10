@@ -1,6 +1,10 @@
 export { BackendProvider } from "./BackendProvider";
 export { BackendContext, useBackend } from "./context";
-export { createTauriBackend, tauriBackend } from "./tauri-backend";
+export {
+  defaultBackend,
+  getDefaultBackend,
+  setDefaultBackend,
+} from "./default-backend";
 export type {
   Backend,
   CatalogBackend,

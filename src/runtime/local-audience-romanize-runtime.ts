@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react";
-import { listen } from "@tauri-apps/api/event";
+import { getDefaultPlatform } from "@/platform";
 import { usePlayerStore } from "@/stores/player-store";
 import { useLyricsStore } from "@/stores/lyrics-store";
 import {
@@ -74,7 +74,7 @@ export function useLocalAudienceRomanizeRuntime(enabled: boolean): void {
     const unlisteners: (() => void)[] = [];
 
     const setup = async () => {
-      const syncUnlisten = await listen(
+      const syncUnlisten = await getDefaultPlatform().windowEvents.listen(
         LOCAL_AUDIENCE_ROMANIZE_SYNC_REQUEST_EVENT,
         () => {
           if (cancelled) return;
@@ -84,17 +84,17 @@ export function useLocalAudienceRomanizeRuntime(enabled: boolean): void {
         },
       );
 
-      const setUnlisten = await listen<LocalAudienceRomanizeSetRequest>(
-        LOCAL_AUDIENCE_ROMANIZE_SET_EVENT,
-        (event) => {
-          if (cancelled) return;
-          const request = event.payload;
-          if (request.songId !== useLyricsStore.getState().songId) {
-            return;
-          }
-          setRomanizedVisibility(request.showRomanized);
-        },
-      );
+      const setUnlisten =
+        await getDefaultPlatform().windowEvents.listen<LocalAudienceRomanizeSetRequest>(
+          LOCAL_AUDIENCE_ROMANIZE_SET_EVENT,
+          (request) => {
+            if (cancelled) return;
+            if (request.songId !== useLyricsStore.getState().songId) {
+              return;
+            }
+            setRomanizedVisibility(request.showRomanized);
+          },
+        );
 
       if (cancelled) {
         syncUnlisten();

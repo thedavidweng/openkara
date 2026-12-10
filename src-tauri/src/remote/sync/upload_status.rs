@@ -1,3 +1,4 @@
+use crate::app_events::EventEmitter;
 use crate::{
     commands::error::{state_lock_error, CommandError, CommandResult},
     remote::control_db::{
@@ -6,7 +7,6 @@ use crate::{
     },
     AppState,
 };
-use tauri::{AppHandle, Emitter};
 
 use super::super::types::{
     UploadCompletePayload, UploadErrorPayload, UploadProgressPayload, UploadState,
@@ -461,32 +461,26 @@ fn sanitize_error(error: Option<&CommandError>) -> (Option<String>, Option<Strin
     }
 }
 
-pub(crate) fn emit_upload_progress<R: tauri::Runtime>(
-    app_handle: &AppHandle<R>,
-    snapshot: &UploadStatusSnapshot,
-) {
+pub(crate) fn emit_upload_progress(events: &EventEmitter, snapshot: &UploadStatusSnapshot) {
     let payload = UploadProgressPayload {
         song_id: snapshot.song_id.clone(),
         percent: snapshot.percent,
         remote_library_id: snapshot.remote_library_id.clone(),
         detail: snapshot.detail.clone(),
     };
-    let _ = app_handle.emit("upload-progress", payload);
+    events.emit("upload-progress", payload);
 }
 
-pub(crate) fn emit_upload_complete<R: tauri::Runtime>(
-    app_handle: &AppHandle<R>,
-    snapshot: &UploadStatusSnapshot,
-) {
+pub(crate) fn emit_upload_complete(events: &EventEmitter, snapshot: &UploadStatusSnapshot) {
     let payload = UploadCompletePayload {
         song_id: snapshot.song_id.clone(),
         remote_library_id: snapshot.remote_library_id.clone(),
     };
-    let _ = app_handle.emit("upload-complete", payload);
+    events.emit("upload-complete", payload);
 }
 
-pub(crate) fn emit_upload_error<R: tauri::Runtime>(
-    app_handle: &AppHandle<R>,
+pub(crate) fn emit_upload_error(
+    events: &EventEmitter,
     snapshot: &UploadStatusSnapshot,
     error: CommandError,
 ) {
@@ -495,7 +489,7 @@ pub(crate) fn emit_upload_error<R: tauri::Runtime>(
         remote_library_id: snapshot.remote_library_id.clone(),
         error,
     };
-    let _ = app_handle.emit("upload-error", payload);
+    events.emit("upload-error", payload);
 }
 
 /// Read all upload statuses from the durable `remote_operations` table.

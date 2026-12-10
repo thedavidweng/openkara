@@ -4,7 +4,7 @@ import {
   createWebviewSyncChannel,
   type WebviewSyncChannel,
 } from "@/runtime/webview-sync";
-import { tauriBackend, type Backend } from "@/lib/backend";
+import { defaultBackend, type Backend } from "@/lib/backend";
 import type {
   AppSettings,
   ExecutionProvider,
@@ -274,7 +274,7 @@ export function createSettingsStore(
   syncChannel: WebviewSyncChannel<SettingsSyncSnapshot> = createWebviewSyncChannel<SettingsSyncSnapshot>(
     "openkara.settings",
   ),
-  backend: Backend = tauriBackend,
+  backend: Backend = defaultBackend,
 ) {
   const api = backend.settings;
   const eqEnabledField = createOptimisticField(DEFAULT_APP_SETTINGS.eqEnabled);

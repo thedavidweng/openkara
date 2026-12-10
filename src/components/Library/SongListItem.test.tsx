@@ -9,7 +9,9 @@ import type {
   SongCommandDependencies,
   SongCommandDialogs,
 } from "@/lib/song-commands";
+import { PlatformProvider } from "@/platform";
 import { renderWithBackend } from "@/test-utils/backend";
+import { createTestPlatform } from "@/test-utils/platform";
 import { SongListItem } from "./SongListItem";
 import { buildSongListContextMenuItems } from "./song-list-item-menu";
 
@@ -19,7 +21,6 @@ const {
   mockLyricsState,
   mockSettingsState,
   mockBootstrapState,
-  mockNativeContextMenu,
   mockBuildMenu,
   mockExecuteCommand,
   songCommandDialogs,
@@ -59,7 +60,6 @@ const {
   mockSettingsState: {
     close: vi.fn(),
   },
-  mockNativeContextMenu: vi.fn(() => Promise.resolve()),
   mockBuildMenu: vi.fn(() => []),
   mockExecuteCommand: vi.fn(() => Promise.resolve()),
   songCommandDialogs: { current: null as SongCommandDialogs | null },
@@ -122,22 +122,30 @@ vi.mock("@/stores/queue-store", () => ({
   },
 }));
 
+const mockNativeContextMenu = vi.fn<
+  (items: unknown[], position: { x: number; y: number }) => Promise<void>
+>(() => Promise.resolve());
 const mockCancelSeparation = vi.fn(() => Promise.resolve());
 const backend = createMockBackend({
   overrides: { separation: { cancelSeparation: mockCancelSeparation } },
 });
 
+const platform = createTestPlatform({
+  contextMenu: {
+    show: mockNativeContextMenu,
+  },
+});
+
 function render(ui: ReactElement) {
-  return renderWithBackend(ui, backend);
+  return renderWithBackend(
+    <PlatformProvider platform={platform}>{ui}</PlatformProvider>,
+    backend,
+  );
 }
 
 vi.mock("@/lib/errors", () => ({
   notifyError: vi.fn(),
   notifySuccess: vi.fn(),
-}));
-
-vi.mock("@/lib/native-context-menu", () => ({
-  showNativeContextMenu: mockNativeContextMenu,
 }));
 
 vi.mock("@/lib/song-commands", () => ({

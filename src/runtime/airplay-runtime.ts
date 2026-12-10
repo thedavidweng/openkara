@@ -1,8 +1,7 @@
 import { useEffect } from "react";
-import { listen } from "@tauri-apps/api/event";
 import { useTranslation } from "react-i18next";
 import { getShortcutPlatform } from "@/lib/app-shortcuts";
-import { closeFullscreenPlayer } from "@/lib/fullscreen-player";
+import { getDefaultPlatform } from "@/platform";
 import { LOCAL_AUDIENCE_OUTPUT_STATE_EVENT } from "@/lib/plain-text-page-controls";
 import { songHasCdgMedia } from "@/lib/song-media";
 import { projectAudienceState, type AudienceProjectorInput } from "@/playback";
@@ -100,16 +99,15 @@ export function useLocalAudienceOutputState(enabled = true): void {
     let unlisten: (() => void) | null = null;
 
     const setup = async () => {
-      unlisten = await listen<{ active: boolean }>(
-        LOCAL_AUDIENCE_OUTPUT_STATE_EVENT,
-        (event) => {
-          if (!cancelled) {
-            usePlayerStore
-              .getState()
-              .updateLocalAudienceOutputActive(event.payload.active);
-          }
-        },
-      );
+      unlisten = await getDefaultPlatform().windowEvents.listen<{
+        active: boolean;
+      }>(LOCAL_AUDIENCE_OUTPUT_STATE_EVENT, (payload) => {
+        if (!cancelled) {
+          usePlayerStore
+            .getState()
+            .updateLocalAudienceOutputActive(payload.active);
+        }
+      });
     };
 
     void setup();
@@ -133,25 +131,26 @@ export function useAirPlayOutputState(enabled = true): void {
     let unlisten: (() => void) | null = null;
 
     const setup = async () => {
-      unlisten = await listen<AirPlayOutputStateEvent>(
-        AIRPLAY_OUTPUT_STATE_EVENT,
-        (event) => {
-          if (cancelled) {
-            return;
-          }
+      unlisten =
+        await getDefaultPlatform().windowEvents.listen<AirPlayOutputStateEvent>(
+          AIRPLAY_OUTPUT_STATE_EVENT,
+          (payload) => {
+            if (cancelled) {
+              return;
+            }
 
-          usePlayerStore.getState().updateAirPlayOutput(event.payload);
-          if (!event.payload.active) {
-            usePlayerStore.getState().clearAirPlayPlainTextPagePending();
-          }
+            usePlayerStore.getState().updateAirPlayOutput(payload);
+            if (!payload.active) {
+              usePlayerStore.getState().clearAirPlayPlainTextPagePending();
+            }
 
-          if (!event.payload.active || event.payload.phase !== "playing") {
-            return;
-          }
+            if (!payload.active || payload.phase !== "playing") {
+              return;
+            }
 
-          void closeFullscreenPlayer();
-        },
-      );
+            void getDefaultPlatform().window?.closeFullscreenPlayer();
+          },
+        );
     };
 
     void setup();

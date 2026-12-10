@@ -1,10 +1,15 @@
 // @vitest-environment jsdom
 
-import { act } from "react";
+import { act, type ComponentProps } from "react";
 import { createRoot } from "react-dom/client";
 import { beforeEach, describe, expect, test, vi } from "vite-plus/test";
 import { createMockBackend } from "@/lib/backend/mock-backend";
-import { MonitorPicker } from "./MonitorPicker";
+import { PlatformProvider } from "@/platform";
+import {
+  createTestPlatform,
+  createTestPlatformWindow,
+} from "@/test-utils/platform";
+import { MonitorPicker as MonitorPickerComponent } from "./MonitorPicker";
 
 const {
   mockGetMonitors,
@@ -66,11 +71,6 @@ vi.mock("react-i18next", async (importOriginal) => {
   };
 });
 
-vi.mock("@/lib/fullscreen-player", () => ({
-  getMonitors: mockGetMonitors,
-  openFullscreenPlayer: mockOpenFullscreenPlayer,
-}));
-
 vi.mock("@/lib/backend", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/backend")>()),
   useBackend: () => backend,
@@ -81,6 +81,23 @@ const backend = createMockBackend({
     playback: { syncAirPlayAudienceState: mockSyncAirPlayAudienceState },
   },
 });
+
+const platform = createTestPlatform({
+  window: createTestPlatformWindow({
+    getMonitors: mockGetMonitors,
+    openFullscreenPlayer: mockOpenFullscreenPlayer,
+  }),
+});
+
+function TestMonitorPicker(
+  props: ComponentProps<typeof MonitorPickerComponent>,
+) {
+  return (
+    <PlatformProvider platform={platform}>
+      <MonitorPickerComponent {...props} />
+    </PlatformProvider>
+  );
+}
 
 interface MockMonitor {
   name: string | null;
@@ -149,7 +166,10 @@ describe("MonitorPicker", () => {
 
     await act(async () => {
       root.render(
-        <MonitorPicker onClose={() => {}} anchorRef={{ current: anchor }} />,
+        <TestMonitorPicker
+          onClose={() => {}}
+          anchorRef={{ current: anchor }}
+        />,
       );
     });
     await flushEffects();
@@ -177,7 +197,10 @@ describe("MonitorPicker", () => {
 
     await act(async () => {
       root.render(
-        <MonitorPicker onClose={() => {}} anchorRef={{ current: anchor }} />,
+        <TestMonitorPicker
+          onClose={() => {}}
+          anchorRef={{ current: anchor }}
+        />,
       );
     });
     await flushEffects();
@@ -201,7 +224,10 @@ describe("MonitorPicker", () => {
 
     await act(async () => {
       root.render(
-        <MonitorPicker onClose={() => {}} anchorRef={{ current: anchor }} />,
+        <TestMonitorPicker
+          onClose={() => {}}
+          anchorRef={{ current: anchor }}
+        />,
       );
     });
     await flushEffects();
@@ -228,7 +254,10 @@ describe("MonitorPicker", () => {
 
     await act(async () => {
       root.render(
-        <MonitorPicker onClose={() => {}} anchorRef={{ current: anchor }} />,
+        <TestMonitorPicker
+          onClose={() => {}}
+          anchorRef={{ current: anchor }}
+        />,
       );
     });
     await flushEffects();
@@ -246,7 +275,10 @@ describe("MonitorPicker", () => {
     mockLanguage.current = "zh";
     await act(async () => {
       root.render(
-        <MonitorPicker onClose={() => {}} anchorRef={{ current: anchor }} />,
+        <TestMonitorPicker
+          onClose={() => {}}
+          anchorRef={{ current: anchor }}
+        />,
       );
     });
     await flushEffects();
@@ -272,7 +304,7 @@ describe("MonitorPicker", () => {
 
     await act(async () => {
       root.render(
-        <MonitorPicker onClose={onClose} anchorRef={{ current: anchor }} />,
+        <TestMonitorPicker onClose={onClose} anchorRef={{ current: anchor }} />,
       );
     });
     await flushEffects();
@@ -317,7 +349,10 @@ describe("MonitorPicker", () => {
 
     await act(async () => {
       root.render(
-        <MonitorPicker onClose={() => {}} anchorRef={{ current: anchor }} />,
+        <TestMonitorPicker
+          onClose={() => {}}
+          anchorRef={{ current: anchor }}
+        />,
       );
     });
     await flushEffects();
@@ -349,7 +384,10 @@ describe("MonitorPicker", () => {
 
     await act(async () => {
       root.render(
-        <MonitorPicker onClose={() => {}} anchorRef={{ current: anchor }} />,
+        <TestMonitorPicker
+          onClose={() => {}}
+          anchorRef={{ current: anchor }}
+        />,
       );
     });
     await flushEffects();
@@ -398,7 +436,10 @@ describe("MonitorPicker", () => {
 
     await act(async () => {
       root.render(
-        <MonitorPicker onClose={() => {}} anchorRef={{ current: anchor }} />,
+        <TestMonitorPicker
+          onClose={() => {}}
+          anchorRef={{ current: anchor }}
+        />,
       );
     });
     await flushEffects();
@@ -432,7 +473,10 @@ describe("MonitorPicker", () => {
 
     await act(async () => {
       root.render(
-        <MonitorPicker onClose={() => {}} anchorRef={{ current: anchor }} />,
+        <TestMonitorPicker
+          onClose={() => {}}
+          anchorRef={{ current: anchor }}
+        />,
       );
     });
     await flushEffects();
@@ -470,7 +514,7 @@ describe("MonitorPicker", () => {
 
     await act(async () => {
       root.render(
-        <MonitorPicker onClose={onClose} anchorRef={{ current: anchor }} />,
+        <TestMonitorPicker onClose={onClose} anchorRef={{ current: anchor }} />,
       );
     });
     await flushEffects();
@@ -505,7 +549,7 @@ describe("MonitorPicker", () => {
 
     await act(async () => {
       root.render(
-        <MonitorPicker onClose={onClose} anchorRef={{ current: anchor }} />,
+        <TestMonitorPicker onClose={onClose} anchorRef={{ current: anchor }} />,
       );
     });
     await flushEffects();
@@ -545,7 +589,10 @@ describe("MonitorPicker", () => {
 
     await act(async () => {
       root.render(
-        <MonitorPicker onClose={() => {}} anchorRef={{ current: anchor }} />,
+        <TestMonitorPicker
+          onClose={() => {}}
+          anchorRef={{ current: anchor }}
+        />,
       );
     });
     await flushEffects();
@@ -581,7 +628,7 @@ describe("MonitorPicker", () => {
 
     await act(async () => {
       root.render(
-        <MonitorPicker onClose={onClose} anchorRef={{ current: anchor }} />,
+        <TestMonitorPicker onClose={onClose} anchorRef={{ current: anchor }} />,
       );
     });
     await flushEffects();

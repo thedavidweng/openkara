@@ -1,10 +1,9 @@
-import type { PlaybackBackend } from "@/lib/backend/types";
+import type { PlaybackBackend, InvokeCommand } from "@/lib/backend/types";
 import type {
   AudioPeakSnapshot,
   PlaybackStateSnapshot,
   WaveformData,
 } from "@/types/ipc";
-import type { InvokeCommand } from "./invoke";
 
 export function createPlaybackCommands(invoke: InvokeCommand): PlaybackBackend {
   return {

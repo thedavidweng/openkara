@@ -20,6 +20,7 @@
 //! pointer's declared size and SHA-256 **before parsing**, and reject any
 //! generation older than the embedded snapshot or the installed model.
 
+use crate::app_events::EventEmitter;
 use crate::config::{ExecutionProviderPreference, ModelVariant};
 use crate::separator::verified_manifest::sha256_hex;
 use anyhow::{bail, Context, Result};
@@ -55,13 +56,9 @@ impl std::fmt::Display for UnsupportedCatalogFormat {
 
 impl std::error::Error for UnsupportedCatalogFormat {}
 
-pub fn notify_unsupported_catalog<R: tauri::Runtime>(
-    app: &tauri::AppHandle<R>,
-    error: &anyhow::Error,
-) {
-    use tauri::Emitter;
+pub fn notify_unsupported_catalog(events: &EventEmitter, error: &anyhow::Error) {
     if let Some(unsupported) = error.downcast_ref::<UnsupportedCatalogFormat>() {
-        let _ = app.emit("catalog-upgrade-required", &unsupported.0);
+        events.emit("catalog-upgrade-required", &unsupported.0);
     }
 }
 

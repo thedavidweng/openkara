@@ -1,8 +1,8 @@
 import { createContext, useContext } from "react";
-import { tauriBackend } from "./tauri-backend";
+import { defaultBackend } from "./default-backend";
 import type { Backend } from "./types";
 
-export const BackendContext = createContext<Backend>(tauriBackend);
+export const BackendContext = createContext<Backend>(defaultBackend);
 
 export function useBackend(): Backend {
   return useContext(BackendContext);

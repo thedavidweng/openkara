@@ -1,4 +1,4 @@
-import type { LibraryBackend } from "@/lib/backend/types";
+import type { LibraryBackend, InvokeCommand } from "@/lib/backend/types";
 import type {
   CoverArtBytes,
   DeleteSongsResult,
@@ -10,7 +10,6 @@ import type {
   Song,
   SongProperties,
 } from "@/types/ipc";
-import type { InvokeCommand } from "./invoke";
 
 export function createLibraryCommands(invoke: InvokeCommand): LibraryBackend {
   const getCoverArt: LibraryBackend["getCoverArt"] = (hash, size) =>

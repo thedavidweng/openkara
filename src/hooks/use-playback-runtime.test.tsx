@@ -3,6 +3,7 @@
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import {
+  afterAll,
   afterEach,
   beforeEach,
   describe,
@@ -18,7 +19,9 @@ import { useRemotePlaybackStore } from "@/stores/remote-playback-store";
 import { useSettingsStore } from "@/stores/settings-store";
 import { BackendProvider } from "@/lib/backend";
 import { createMockBackend } from "@/lib/backend/mock-backend";
+import { getDefaultPlatform, setDefaultPlatform } from "@/platform";
 import { createRecordingRuntimeEventSource } from "@/runtime/event-source";
+import { createTestPlatform } from "@/test-utils/platform";
 import type {
   CommandError,
   PlaybackPositionEvent,
@@ -101,10 +104,7 @@ vi.mock("@/lib/errors", () => ({
   notifySuccess: mockNotifySuccess,
 }));
 
-vi.mock("@/lib/notifications", () => ({
-  notifyWhenUnfocused: mockNotifyWhenUnfocused,
-}));
-
+const originalPlatform = getDefaultPlatform();
 const initialPlayerActions = usePlayerStore.getState();
 const initialLibraryActions = useLibraryStore.getState();
 const initialLyricsActions = useLyricsStore.getState();
@@ -126,6 +126,11 @@ beforeEach(() => {
   mockNotifySuccess.mockReset();
   mockNotifyWhenUnfocused.mockReset();
   mockNotifyWhenUnfocused.mockResolvedValue(undefined);
+  setDefaultPlatform(
+    createTestPlatform({
+      notifications: { notifyWhenUnfocused: mockNotifyWhenUnfocused },
+    }),
+  );
 
   usePlayerStore.setState({
     snapshot: null,
@@ -150,6 +155,10 @@ beforeEach(() => {
   });
   useQueueStore.setState({ queue: [], playHistory: [], isOpen: false });
   useRemotePlaybackStore.getState().reset();
+});
+
+afterAll(() => {
+  setDefaultPlatform(originalPlatform);
 });
 
 afterEach(() => {

@@ -14,7 +14,7 @@ pub use crate::services::separation::{
 };
 
 #[tauri::command]
-pub fn separate(
+pub async fn separate(
     state: State<'_, AppState>,
     app_handle: AppHandle,
     song_id: String,
@@ -26,13 +26,19 @@ pub fn separate(
     let execution_context = separation::build_execution_context(&state)?;
     let stem_mode = execution_context.stem_mode;
 
-    separation::start_job(app_handle, execution_context, song_id, stem_mode);
+    separation::start_job(
+        state.inner().clone(),
+        crate::app_runtime::event_emitter(&app_handle),
+        execution_context,
+        song_id,
+        stem_mode,
+    );
 
     Ok(initial_status)
 }
 
 #[tauri::command]
-pub fn upgrade_to_four_stem(
+pub async fn upgrade_to_four_stem(
     state: State<'_, AppState>,
     app_handle: AppHandle,
     song_id: String,
@@ -47,13 +53,19 @@ pub fn upgrade_to_four_stem(
         separation::reserve_running_status(&state.separation.separation_statuses, &song_id, true)?;
     let execution_context = separation::build_execution_context(&state)?;
 
-    separation::start_job(app_handle, execution_context, song_id, StemMode::FourStem);
+    separation::start_job(
+        state.inner().clone(),
+        crate::app_runtime::event_emitter(&app_handle),
+        execution_context,
+        song_id,
+        StemMode::FourStem,
+    );
 
     Ok(initial_status)
 }
 
 #[tauri::command]
-pub fn re_separate(
+pub async fn re_separate(
     state: State<'_, AppState>,
     app_handle: AppHandle,
     song_id: String,
@@ -68,7 +80,13 @@ pub fn re_separate(
         separation::reserve_running_status(&state.separation.separation_statuses, &song_id, false)?;
     let execution_context = separation::build_execution_context(&state)?;
 
-    separation::start_job(app_handle, execution_context, song_id, stem_mode);
+    separation::start_job(
+        state.inner().clone(),
+        crate::app_runtime::event_emitter(&app_handle),
+        execution_context,
+        song_id,
+        stem_mode,
+    );
 
     Ok(initial_status)
 }
@@ -79,7 +97,11 @@ pub fn downgrade_single_to_two_stem(
     app_handle: AppHandle,
     song_id: String,
 ) -> CommandResult<SeparationStatusSnapshot> {
-    separation::downgrade_to_two_stem_and_publish(&state, &app_handle, &song_id)
+    separation::downgrade_to_two_stem_and_publish(
+        &state,
+        &crate::app_runtime::event_emitter(&app_handle),
+        &song_id,
+    )
 }
 
 #[tauri::command]

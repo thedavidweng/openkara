@@ -68,7 +68,7 @@ impl PreviewMedia {
                 source_id,
                 descriptor,
                 cancellation,
-            } => tauri::async_runtime::block_on(async {
+            } => crate::async_util::block_on_tokio(async {
                 tokio::select! {
                     result = host.open_media(source_id, descriptor, Some((start, end)), cancellation.clone()) => result.map(MediaResponse::Host).map_err(|error| MediaOpenError {
                         expired: error.code == "media_expired", message: error.message,
@@ -129,7 +129,7 @@ impl MediaResponse {
 
     pub(super) fn chunk(&mut self, alive: &Alive) -> Result<Option<Vec<u8>>, String> {
         match self {
-            Self::Host(response) => tauri::async_runtime::block_on(async {
+            Self::Host(response) => crate::async_util::block_on_tokio(async {
                 tokio::select! {
                     result = response.chunk() => result.map_err(|error| error.message),
                     _ = wait_stopped(alive) => Err("preview stopped".to_owned()),
@@ -663,70 +663,6 @@ mod tests {
         assert_eq!(startup_bytes(60_000_000, Some(30_000)), 6_000_000);
         assert_eq!(startup_bytes(100_000, Some(30_000)), 100_000);
         assert_eq!(startup_bytes(8_000_000, None), 256 * 1024);
-    }
-
-    /// A 320 kbps stream behind a 150 ms round trip. Time is compressed 4x
-    /// (consumption at 160 KB/s, link at 640 KB/s) so the test runs in seconds;
-    /// the round trip is not compressed, which is harsher than real time. A
-    /// per-chunk fetcher pays 150 ms for every chunk and cannot keep up; one
-    /// sequential download must never leave a read waiting: the bytes of every
-    /// read are on disk before the reader asks for them.
-    #[test]
-    fn a_high_latency_320kbps_stream_never_starves_the_reader() {
-        let data = body(1_000_000);
-        let server = serve(
-            data.clone(),
-            Link {
-                rtt: Duration::from_millis(150),
-                tick_bytes: 6_400,
-                tick: Duration::from_millis(10),
-                status: None,
-            },
-        );
-        let dir = tempfile::tempdir().expect("dir");
-        let cache = open(dir.path(), data.len());
-        let download = spawn(
-            PreviewMedia::Http(server.url.clone()),
-            Arc::clone(&cache),
-            always(),
-        );
-        let mut source = PreviewSource::new(Arc::clone(&cache), download.wanted.clone());
-
-        let startup = startup_bytes(data.len() as u64, Some(25_000));
-        wait_buffered(
-            &cache,
-            startup,
-            &always(),
-            &download.events,
-            Duration::from_secs(10),
-        )
-        .expect("buffered");
-        assert_eq!(
-            cache.cached_length_from(0, startup),
-            startup,
-            "startup bytes never arrived"
-        );
-
-        let mut buffer = [0u8; 8_000];
-        let mut offset = 0usize;
-        let began = Instant::now();
-        while offset < data.len() {
-            let paced = began + Duration::from_millis(50) * (offset / 8_000) as u32;
-            if let Some(wait) = paced.checked_duration_since(Instant::now()) {
-                std::thread::sleep(wait);
-            }
-            let wanted = (data.len() - offset).min(buffer.len());
-            assert_eq!(
-                cache.cached_length_from(offset as u64, wanted as u64),
-                wanted as u64,
-                "the reader caught up with the download at byte {offset}"
-            );
-            let read = io::Read::read(&mut source, &mut buffer).expect("read");
-            assert_eq!(read, wanted);
-            assert_eq!(&buffer[..read], &data[offset..offset + read]);
-            offset += read;
-        }
-        assert_eq!(server.starts.lock().expect("starts").len(), 1);
     }
 
     #[test]

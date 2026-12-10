@@ -1,3 +1,4 @@
+use crate::app_events::EventEmitter;
 use crate::{
     cache,
     commands::error::{database_error, CommandError, CommandResult},
@@ -15,7 +16,6 @@ use crate::{
     },
     AppState,
 };
-use tauri::AppHandle;
 
 use super::super::provider::{create_legacy_publish_storage, LegacyPublishStorage};
 use super::super::types::{
@@ -398,21 +398,21 @@ pub(crate) fn update_remote_song(
 }
 
 #[allow(dead_code)]
-pub(crate) fn maybe_publish_song_to_bound_remote<R: tauri::Runtime>(
+pub(crate) fn maybe_publish_song_to_bound_remote(
     state: &AppState,
-    app_handle: &AppHandle<R>,
+    events: &EventEmitter,
     song_id: &str,
 ) -> CommandResult<()> {
-    maybe_publish_songs_to_bound_remote(state, app_handle, &[song_id.to_owned()], None)
+    maybe_publish_songs_to_bound_remote(state, events, &[song_id.to_owned()], None)
 }
 
 /// Publish songs for a bound remote. When `operation_id` is `Some`, that exact
 /// durable identity is used and **`op.library_id` is the target** — never the
 /// currently active library. When `None`, a fresh operation is created against
 /// the active remote (explicit re-publish).
-pub(crate) fn maybe_publish_songs_to_bound_remote<R: tauri::Runtime>(
+pub(crate) fn maybe_publish_songs_to_bound_remote(
     state: &AppState,
-    app_handle: &AppHandle<R>,
+    events: &EventEmitter,
     song_ids: &[String],
     operation_id: Option<&str>,
 ) -> CommandResult<()> {
@@ -465,11 +465,11 @@ pub(crate) fn maybe_publish_songs_to_bound_remote<R: tauri::Runtime>(
 
     let op_id = operation_id.map(|s| s.to_owned());
     let background_state = state.clone();
-    let background_handle = app_handle.clone();
+    let background_events = events.clone();
     std::thread::spawn(move || {
         let _ = publish_operation_internal(
             &background_state,
-            &background_handle,
+            &background_events,
             op_id.as_deref(),
             &ready_ids,
         );
@@ -481,25 +481,19 @@ pub(crate) fn maybe_publish_songs_to_bound_remote<R: tauri::Runtime>(
 /// re-publish). All song_ids in the operation are uploaded under one commit
 /// lock, then a single candidate freeze + CAS runs. Never reopens terminal
 /// operations.
-pub(crate) fn publish_operation_internal<R: tauri::Runtime>(
+pub(crate) fn publish_operation_internal(
     state: &AppState,
-    app_handle: &AppHandle<R>,
+    events: &EventEmitter,
     operation_id: Option<&str>,
     fallback_song_ids: &[String],
 ) -> CommandResult<UploadStatusSnapshot> {
     let primary_song = fallback_song_ids.first().map(|s| s.as_str()).unwrap_or("");
-    publish_song_internal(
-        state,
-        app_handle,
-        primary_song,
-        operation_id,
-        fallback_song_ids,
-    )
+    publish_song_internal(state, events, primary_song, operation_id, fallback_song_ids)
 }
 
-fn publish_song_internal<R: tauri::Runtime>(
+fn publish_song_internal(
     state: &AppState,
-    app_handle: &AppHandle<R>,
+    events: &EventEmitter,
     song_id: &str,
     operation_id: Option<&str>,
     batch_song_ids: &[String],
@@ -693,7 +687,7 @@ fn publish_song_internal<R: tauri::Runtime>(
         Some("Preparing remote publish".to_owned()),
         None,
     )?;
-    emit_upload_progress(app_handle, &running);
+    emit_upload_progress(events, &running);
 
     let local_connection = cache::open_database(&local_root.database_path())
         .map_err(|error| database_error(error.to_string()))?;
@@ -728,7 +722,7 @@ fn publish_song_internal<R: tauri::Runtime>(
             None,
             Some(error.clone()),
         )?;
-        emit_upload_error(app_handle, &failure, error.clone());
+        emit_upload_error(events, &failure, error.clone());
         return Err(error);
     }
 
@@ -753,7 +747,7 @@ fn publish_song_internal<R: tauri::Runtime>(
                 None,
                 None,
             )?;
-            emit_upload_complete(app_handle, &completed);
+            emit_upload_complete(events, &completed);
             for sid in song_ids_to_publish.iter().skip(1) {
                 let snap = UploadStatusSnapshot {
                     song_id: sid.clone(),
@@ -763,7 +757,7 @@ fn publish_song_internal<R: tauri::Runtime>(
                     detail: None,
                     error: None,
                 };
-                emit_upload_complete(app_handle, &snap);
+                emit_upload_complete(events, &snap);
             }
             Ok(completed)
         }
@@ -774,7 +768,7 @@ fn publish_song_internal<R: tauri::Runtime>(
                 ui_song_id,
                 Some(&error),
             )?;
-            emit_upload_error(app_handle, &failure, error.clone());
+            emit_upload_error(events, &failure, error.clone());
             Err(error)
         }
     }
@@ -1477,9 +1471,9 @@ pub(crate) fn reupload_song_assets_for_recovery(
     )
 }
 
-pub(crate) fn publish_song_to_remote<R: tauri::Runtime>(
+pub(crate) fn publish_song_to_remote(
     state: &AppState,
-    app_handle: &AppHandle<R>,
+    events: &EventEmitter,
     song_id: String,
 ) -> CommandResult<UploadStatusSnapshot> {
     let snapshot = mark_upload_status(
@@ -1491,21 +1485,21 @@ pub(crate) fn publish_song_to_remote<R: tauri::Runtime>(
         Some("Preparing remote publish".to_owned()),
         None,
     )?;
-    emit_upload_progress(app_handle, &snapshot);
+    emit_upload_progress(events, &snapshot);
 
     let background_state = state.clone();
-    let background_handle = app_handle.clone();
+    let background_events = events.clone();
     let song_ids = vec![song_id.clone()];
     std::thread::spawn(move || {
-        let _ = publish_operation_internal(&background_state, &background_handle, None, &song_ids);
+        let _ = publish_operation_internal(&background_state, &background_events, None, &song_ids);
     });
 
     Ok(snapshot)
 }
 
-pub(crate) fn publish_songs_to_remote<R: tauri::Runtime>(
+pub(crate) fn publish_songs_to_remote(
     state: &AppState,
-    app_handle: &AppHandle<R>,
+    events: &EventEmitter,
     song_ids: Vec<String>,
 ) -> CommandResult<Vec<UploadStatusSnapshot>> {
     let mut snapshots = Vec::with_capacity(song_ids.len());
@@ -1519,17 +1513,17 @@ pub(crate) fn publish_songs_to_remote<R: tauri::Runtime>(
             Some("Preparing remote publish".to_owned()),
             None,
         )?;
-        emit_upload_progress(app_handle, &snapshot);
+        emit_upload_progress(events, &snapshot);
         snapshots.push(snapshot);
     }
 
     // One background publication for the whole set (fresh op if unbound).
     let background_state = state.clone();
-    let background_handle = app_handle.clone();
+    let background_events = events.clone();
     let song_ids_bg = song_ids.clone();
     std::thread::spawn(move || {
         let _ =
-            publish_operation_internal(&background_state, &background_handle, None, &song_ids_bg);
+            publish_operation_internal(&background_state, &background_events, None, &song_ids_bg);
     });
 
     Ok(snapshots)

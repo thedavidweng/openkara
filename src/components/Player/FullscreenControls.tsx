@@ -4,7 +4,7 @@ import { AlignCenter, AlignLeft, Languages, LoaderCircle } from "lucide-react";
 import { PeakMeter } from "./PeakMeter";
 import { PlayControls } from "./PlayControls";
 import { SeekBar } from "./SeekBar";
-import { closeFullscreenPlayer } from "@/lib/fullscreen-player";
+import { usePlatform } from "@/platform";
 import {
   emitLocalAudienceRomanizeSetRequest,
   type LocalAudienceRomanizeSetRequest,
@@ -16,6 +16,7 @@ const CONTROLS_IDLE_MS = 3000;
 
 export function FullscreenControls() {
   const { t } = useTranslation();
+  const platformWindow = usePlatform().window;
   const [idle, setIdle] = useState(true);
   const idleTimerRef = useRef<ReturnType<typeof setTimeout>>(undefined);
   const containerRef = useRef<HTMLDivElement>(null);
@@ -90,7 +91,7 @@ export function FullscreenControls() {
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
-        void closeFullscreenPlayer();
+        void platformWindow?.closeFullscreenPlayer();
         return;
       }
 
@@ -148,7 +149,7 @@ export function FullscreenControls() {
     return () => {
       window.removeEventListener("keydown", handleKeyDown);
     };
-  }, []);
+  }, [platformWindow]);
 
   useEffect(() => {
     const previousCursor = document.body.style.cursor;

@@ -1,4 +1,6 @@
 import { beforeEach, describe, expect, test, vi } from "vite-plus/test";
+import { setDefaultPlatform } from "@/platform";
+import { createTestPlatform } from "@/test-utils/platform";
 
 const { mockEmit, mockEmitTo, mockStartAirPlayPlainTextPagePending } =
   vi.hoisted(() => ({
@@ -6,11 +8,6 @@ const { mockEmit, mockEmitTo, mockStartAirPlayPlainTextPagePending } =
     mockEmitTo: vi.fn(),
     mockStartAirPlayPlainTextPagePending: vi.fn(),
   }));
-
-vi.mock("@tauri-apps/api/event", () => ({
-  emit: mockEmit,
-  emitTo: mockEmitTo,
-}));
 
 vi.mock("@/stores/player-store", () => ({
   usePlayerStore: {
@@ -38,6 +35,15 @@ const backend = createMockBackend({
 
 describe("plain-text page controls", () => {
   beforeEach(() => {
+    setDefaultPlatform(
+      createTestPlatform({
+        windowEvents: {
+          listen: vi.fn(),
+          emit: mockEmit,
+          emitTo: mockEmitTo,
+        },
+      }),
+    );
     mockEmit.mockReset();
     mockEmitTo.mockReset();
     mockStepAirPlayPlainTextPage.mockReset();

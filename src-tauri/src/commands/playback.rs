@@ -12,6 +12,8 @@ use crate::{
 };
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
+#[cfg(feature = "streaming-sources")]
+use tauri::Manager;
 use tauri::{AppHandle, State};
 
 const DEFAULT_WAVEFORM_BUCKETS: usize = 200;
@@ -43,13 +45,23 @@ pub async fn play(
     song_id: String,
 ) -> CommandResult<PlaybackStateSnapshot> {
     let background_state = state.inner().clone();
-    let background_handle = app_handle.clone();
     #[cfg(feature = "streaming-sources")]
     if let Some((source_id, remote_track_id)) = catalog::streaming_preview_reference(&song_id) {
+        let background_handle = app_handle.clone();
+        let events = crate::app_runtime::event_emitter(&app_handle);
         return Ok(tauri::async_runtime::spawn_blocking(move || {
+            let host = background_handle
+                .state::<crate::source_host::SourceHost>()
+                .inner()
+                .clone();
+            let preview_source =
+                crate::commands::catalog::source(&background_handle, &source_id)
+                    .map_err(|error| crate::audio::error::PlaybackError::Internal(error.message))?;
             services::track_load::preview::start(
                 &background_state,
-                &background_handle,
+                &events,
+                host,
+                preview_source,
                 &source_id,
                 &remote_track_id,
             )
@@ -57,8 +69,9 @@ pub async fn play(
         .await
         .map_err(|error| internal_error(format!("playback task failed: {error}")))??);
     }
+    let events = crate::app_runtime::event_emitter(&app_handle);
     Ok(tauri::async_runtime::spawn_blocking(move || {
-        services::track_load::start(&background_state, &background_handle, &song_id)
+        services::track_load::start(&background_state, &events, &song_id)
     })
     .await
     .map_err(|error| internal_error(format!("playback task failed: {error}")))??)

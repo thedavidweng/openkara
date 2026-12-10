@@ -1,8 +1,5 @@
-import { LogicalPosition } from "@tauri-apps/api/dpi";
 import { MenuItem, PredefinedMenuItem, Submenu } from "@tauri-apps/api/menu";
-import type { TFunction } from "i18next";
-
-export type DesktopMenuKey = "edit" | "file" | "help" | "window";
+import type { CreateWindowMenuOptions } from "@/platform/types";
 
 export interface DesktopMenuResources {
   edit: Submenu;
@@ -11,100 +8,93 @@ export interface DesktopMenuResources {
   window: Submenu;
 }
 
-interface CreateDesktopTitlebarMenusOptions {
-  onImportFiles: () => void | Promise<void>;
-  onOpenSettings: () => void | Promise<void>;
-  t: TFunction;
-}
-
 export async function createDesktopTitlebarMenus({
-  onImportFiles,
-  onOpenSettings,
-  t,
-}: CreateDesktopTitlebarMenusOptions): Promise<DesktopMenuResources> {
+  actions,
+  labels,
+}: CreateWindowMenuOptions): Promise<DesktopMenuResources> {
   const file = await Submenu.new({
-    text: t("windowChrome.file"),
+    text: labels.file,
     items: [
       await MenuItem.new({
         accelerator: "CmdOrCtrl+O",
         action: () => {
-          void onImportFiles();
+          void actions.importFiles();
         },
         id: "window.file.import",
-        text: t("windowChrome.import"),
+        text: labels.import,
       }),
       await MenuItem.new({
         accelerator: "CmdOrCtrl+,",
         action: () => {
-          void onOpenSettings();
+          void actions.openSettings();
         },
         id: "window.file.settings",
-        text: t("windowChrome.settings"),
+        text: labels.settings,
       }),
       await PredefinedMenuItem.new({ item: "Separator" }),
       await PredefinedMenuItem.new({
         item: "CloseWindow",
-        text: t("windowChrome.closeWindow"),
+        text: labels.closeWindow,
       }),
     ],
   });
 
   const edit = await Submenu.new({
-    text: t("windowChrome.edit"),
+    text: labels.edit,
     items: [
       await PredefinedMenuItem.new({
         item: "Undo",
-        text: t("windowChrome.undo"),
+        text: labels.undo,
       }),
       await PredefinedMenuItem.new({
         item: "Redo",
-        text: t("windowChrome.redo"),
+        text: labels.redo,
       }),
       await PredefinedMenuItem.new({ item: "Separator" }),
       await PredefinedMenuItem.new({
         item: "Cut",
-        text: t("windowChrome.cut"),
+        text: labels.cut,
       }),
       await PredefinedMenuItem.new({
         item: "Copy",
-        text: t("windowChrome.copy"),
+        text: labels.copy,
       }),
       await PredefinedMenuItem.new({
         item: "Paste",
-        text: t("windowChrome.paste"),
+        text: labels.paste,
       }),
       await PredefinedMenuItem.new({
         item: "SelectAll",
-        text: t("windowChrome.selectAll"),
+        text: labels.selectAll,
       }),
     ],
   });
 
   const window = await Submenu.new({
-    text: t("windowChrome.window"),
+    text: labels.window,
     items: [
       await PredefinedMenuItem.new({
         item: "Minimize",
-        text: t("windowChrome.minimize"),
+        text: labels.minimize,
       }),
       await PredefinedMenuItem.new({
         item: "Maximize",
-        text: t("windowChrome.maximize"),
+        text: labels.maximize,
       }),
       await PredefinedMenuItem.new({ item: "Separator" }),
       await PredefinedMenuItem.new({
         item: "CloseWindow",
-        text: t("windowChrome.closeWindow"),
+        text: labels.closeWindow,
       }),
     ],
   });
 
   const help = await Submenu.new({
-    text: t("windowChrome.help"),
+    text: labels.help,
     items: [
       await PredefinedMenuItem.new({
         item: { About: null },
-        text: t("windowChrome.about"),
+        text: labels.about,
       }),
     ],
   });
@@ -122,9 +112,4 @@ export async function destroyDesktopTitlebarMenus(
   await Promise.all(
     Object.values(menus).map((menu) => menu?.close().catch(() => undefined)),
   );
-}
-
-export function getDesktopMenuPopupPosition(anchor: HTMLElement) {
-  const rect = anchor.getBoundingClientRect();
-  return new LogicalPosition(Math.round(rect.left), Math.round(rect.bottom));
 }

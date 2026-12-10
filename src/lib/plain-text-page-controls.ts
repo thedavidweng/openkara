@@ -1,5 +1,5 @@
-import { emit, emitTo } from "@tauri-apps/api/event";
-import { tauriBackend, type PlainTextPageDirection } from "@/lib/backend";
+import { getDefaultPlatform } from "@/platform";
+import { defaultBackend, type PlainTextPageDirection } from "@/lib/backend";
 import { usePlayerStore } from "@/stores/player-store";
 import type { AirPlayOutputStateEvent } from "@/types/ipc";
 
@@ -31,7 +31,10 @@ export function resolvePlainTextRemoteTarget(
 export async function announceLocalAudienceOutputActive(
   active: boolean,
 ): Promise<void> {
-  await emit(LOCAL_AUDIENCE_OUTPUT_STATE_EVENT, { active });
+  await getDefaultPlatform().windowEvents.emit(
+    LOCAL_AUDIENCE_OUTPUT_STATE_EVENT,
+    { active },
+  );
 }
 
 export async function stepPlainTextRemotePage(
@@ -40,7 +43,7 @@ export async function stepPlainTextRemotePage(
   },
   localAudienceOutputActive: boolean,
   direction: PlainTextPageDirection,
-  stepAirPlayPlainTextPage = tauriBackend.playback.stepAirPlayPlainTextPage,
+  stepAirPlayPlainTextPage = defaultBackend.playback.stepAirPlayPlainTextPage,
 ): Promise<boolean> {
   const target = resolvePlainTextRemoteTarget(
     airPlayOutput,
@@ -64,9 +67,11 @@ export async function stepPlainTextRemotePage(
         getAirPlayPlainTextPageLockMs(airPlayOutput.latencyMs ?? null),
       );
   } else {
-    await emitTo("fullscreen-player", LOCAL_AUDIENCE_PLAIN_TEXT_PAGE_EVENT, {
-      direction,
-    });
+    await getDefaultPlatform().windowEvents.emitTo(
+      "fullscreen-player",
+      LOCAL_AUDIENCE_PLAIN_TEXT_PAGE_EVENT,
+      { direction },
+    );
   }
 
   return true;

@@ -1,5 +1,5 @@
 import type { TFunction } from "i18next";
-import { tauriBackend, type RemoteRepositoryBackend } from "@/lib/backend";
+import { defaultBackend, type RemoteRepositoryBackend } from "@/lib/backend";
 import type {
   LibraryRegistrySnapshot,
   RemoteAuthPayload,
@@ -70,7 +70,7 @@ export interface RemoteLibraryRegistrationFlowResult {
 }
 
 const defaultRemoteLibraryFlowApi: RemoteLibraryFlowApi =
-  tauriBackend.remoteRepository;
+  defaultBackend.remoteRepository;
 
 function defaultWait(durationMs: number) {
   return new Promise<void>((resolve) => {

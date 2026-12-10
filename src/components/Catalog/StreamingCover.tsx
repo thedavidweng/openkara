@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Music2 } from "lucide-react";
-import { convertFileSrc } from "@tauri-apps/api/core";
+import { usePlatform } from "@/platform";
 
 interface StreamingCoverProps {
   /** Host artwork key, served by the `source-art` protocol. */
@@ -27,9 +27,11 @@ export function StreamingCover({
   glow = false,
   eager = false,
 }: StreamingCoverProps) {
+  const platform = usePlatform();
   const [failed, setFailed] = useState(false);
   useEffect(() => setFailed(false), [url]);
-  const src = failed || !url ? null : convertFileSrc(url, "source-art");
+  const src =
+    failed || !url ? null : platform.resolveFileSrc(url, "source-art");
 
   return (
     <div className={`relative aspect-square shrink-0 ${className}`}>

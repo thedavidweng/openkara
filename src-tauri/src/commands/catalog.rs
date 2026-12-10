@@ -1,9 +1,7 @@
 use crate::cache;
 use crate::catalog::{self, StreamingSource};
 use crate::commands::error::{database_error, internal_error, state_lock_error, CommandResult};
-use crate::source_host::{
-    Cancellation, SourceHost, SourceSnapshot, SourceState, WorkKind, WorkLease,
-};
+use crate::source_host::{SourceHost, SourceSnapshot, SourceState, WorkKind, WorkLease};
 use crate::AppState;
 use serde_json::{json, Value};
 use std::collections::HashMap;
@@ -70,17 +68,6 @@ async fn blocking<T: Send + 'static>(
     tauri::async_runtime::spawn_blocking(task)
         .await
         .map_err(|_| internal_error("source operation failed"))?
-}
-pub(crate) fn resolve_streaming_preview<R: tauri::Runtime>(
-    app: &AppHandle<R>,
-    source_id: &str,
-    remote_id: &str,
-    cancellation: Cancellation,
-) -> CommandResult<catalog::StreamingPreviewOutcome> {
-    source(app, source_id)?
-        .with_cancellation(cancellation)
-        .preview(remote_id)
-        .map_err(Into::into)
 }
 #[tauri::command]
 pub async fn get_streaming_session(

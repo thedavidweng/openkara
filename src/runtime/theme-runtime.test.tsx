@@ -9,6 +9,11 @@ import {
   test,
   vi,
 } from "vite-plus/test";
+import { setDefaultPlatform } from "@/platform";
+import {
+  createTestPlatform,
+  createTestPlatformWindow,
+} from "@/test-utils/platform";
 import type { ThemePreference } from "@/types/ipc";
 import {
   applyResolvedTheme,
@@ -22,19 +27,6 @@ const mockConsoleWarn = vi.fn();
 
 let mockThemePreference: ThemePreference = "dark";
 let mockHydrated = false;
-// When true, the mocked getCurrentWindow throws to exercise the
-// createNativeThemeBridge catch path (no Tauri runtime available).
-let mockNativeBridgeThrows = false;
-
-vi.mock("@tauri-apps/api/window", () => ({
-  getCurrentWindow: () => {
-    if (mockNativeBridgeThrows) {
-      throw new Error("no native window");
-    }
-    return { setTheme: mockSetTheme };
-  },
-}));
-
 vi.mock("@/stores/settings-store", () => ({
   useSettingsStore: (selector: (s: unknown) => unknown) =>
     selector({
@@ -161,7 +153,11 @@ describe("useThemeRuntime", () => {
     mockSetTheme.mockResolvedValue(undefined);
     mockThemePreference = "dark";
     mockHydrated = true;
-    mockNativeBridgeThrows = false;
+    setDefaultPlatform(
+      createTestPlatform({
+        window: createTestPlatformWindow({ setTheme: mockSetTheme }),
+      }),
+    );
     vi.useFakeTimers();
     vi.spyOn(console, "warn").mockImplementation(mockConsoleWarn);
   });
@@ -399,7 +395,7 @@ describe("useThemeRuntime", () => {
   test("marks startup ready immediately when the native bridge is unavailable", () => {
     mockMatchMedia.mockReturnValue(createMockMedia(true));
     setStoreState("dark", true);
-    mockNativeBridgeThrows = true;
+    setDefaultPlatform(createTestPlatform({ window: null }));
 
     const { result, unmount } = renderHook(() => {
       return useThemeRuntime();

@@ -10,7 +10,6 @@ use std::{
     fs,
     path::{Path, PathBuf},
 };
-use tauri::Manager;
 
 const DATABASE_FILENAME: &str = "openkara.sqlite3";
 const MIGRATIONS: [&str; 6] = [
@@ -26,20 +25,15 @@ fn database_path(base_dir: &Path) -> PathBuf {
     base_dir.join(DATABASE_FILENAME)
 }
 
-pub fn initialize_database(app_handle: &tauri::AppHandle) -> anyhow::Result<PathBuf> {
-    let app_data_dir = app_handle
-        .path()
-        .app_data_dir()
-        .context("failed to resolve application data directory")?;
-
-    fs::create_dir_all(&app_data_dir).with_context(|| {
+pub fn initialize_database(app_data_dir: &Path) -> anyhow::Result<PathBuf> {
+    fs::create_dir_all(app_data_dir).with_context(|| {
         format!(
             "failed to create application data directory at {}",
             app_data_dir.display()
         )
     })?;
 
-    let database_path = database_path(&app_data_dir);
+    let database_path = database_path(app_data_dir);
     let connection = open_database(&database_path)?;
 
     apply_migrations(&connection).context("failed to apply SQLite migrations")?;

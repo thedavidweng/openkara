@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import { tauriBackend, type Backend } from "@/lib/backend";
+import { defaultBackend, type Backend } from "@/lib/backend";
 import type { RuntimeBootstrapStatusSnapshot } from "@/types/ipc";
 import { mergeDownloadStatus } from "./merge-download-status";
 
@@ -9,7 +9,7 @@ interface RuntimeBootstrapState {
   updateStatus: (status: RuntimeBootstrapStatusSnapshot) => void;
 }
 
-export function createRuntimeBootstrapStore(backend: Backend = tauriBackend) {
+export function createRuntimeBootstrapStore(backend: Backend = defaultBackend) {
   return create<RuntimeBootstrapState>((set) => ({
     status: null,
 

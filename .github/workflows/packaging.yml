@@ -33,19 +33,45 @@ jobs:
     name: Triage
     runs-on: ubuntu-slim
     timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read # find the previous successful scheduled run
     outputs:
+      skip: ${{ steps.noop.outputs.skip }}
       packaging_inputs: ${{ steps.classify.outputs.packaging_inputs }}
       packaging_workflow: ${{ steps.classify.outputs.packaging_workflow }}
       release_metadata: ${{ steps.classify.outputs.release_metadata }}
       full_ci: ${{ steps.classify.outputs.full_ci }}
     steps:
+      - name: Check whether scheduled commit already ran
+        id: noop
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT_NAME: ${{ github.event_name }}
+          HEAD_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT_NAME" != "schedule" ]; then
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          last_sha="$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/packaging.yml/runs?event=schedule&status=success&per_page=1" --jq '.workflow_runs[0].head_sha // empty')"
+          if [ "$last_sha" = "$HEAD_SHA" ]; then
+            echo "main already has a successful scheduled run at ${HEAD_SHA}; skipping."
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Checkout
+        if: steps.noop.outputs.skip != 'true'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
       - name: Collect changed files
         id: collect
+        if: steps.noop.outputs.skip != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           EVENT_NAME: ${{ github.event_name }}
@@ -86,6 +112,7 @@ jobs:
 
       - name: Classify changes
         id: classify
+        if: steps.noop.outputs.skip != 'true'
         env:
           EVENT_NAME: ${{ inputs.pull_request != '' && 'release_dispatch' || github.event_name }}
           PR_LABELS: ${{ toJson(github.event.pull_request.labels.*.name) }}
@@ -505,6 +532,7 @@ jobs:
           RUN_ID: ${{ github.run_id }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           HEAD_SHA: ${{ github.sha }}
+          SKIP_PACKAGING: ${{ needs.triage.outputs.skip }}
           TRIAGE: ${{ needs.triage.result }}
           WINGET: ${{ needs.validate-winget.result }}
           FLATPAK_VAL: ${{ needs.validate-flatpak.result }}
@@ -517,6 +545,10 @@ jobs:
           EVENT_NAME: ${{ github.event_name }}
         run: |
           set -euo pipefail
+          if [ "$SKIP_PACKAGING" = "true" ]; then
+            echo "Scheduled commit already passed Packaging; nothing to verify."
+            exit 0
+          fi
           echo "Event: $EVENT_NAME (full_ci=$FULL_CI)"
           echo "Triage: $TRIAGE (packaging_inputs=$PKG_INPUTS, packaging_workflow=$PKG_WORKFLOW, release_metadata=$REL_META)"
           echo "WinGet: $WINGET"
