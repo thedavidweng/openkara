@@ -402,7 +402,7 @@ func songContextMenu(store *appstate.Store, song model.Song, playlistTracks *ui.
 			return
 		}
 
-		item("library.playNow", func() { store.PlaySong(song.Hash) })
+		item("library.playNow", func() { playSong(store, song.Hash) })
 		item("library.playNext", func() { queueSongs(store, []string{song.Hash}, true) })
 		item("library.addToQueue", func() { queueSongs(store, []string{song.Hash}, false) })
 		addToPlaylistMenu(store, m, []string{song.Hash}, playlistTracks)
@@ -748,7 +748,7 @@ func songList(store *appstate.Store, theme uikit.Theme, playlistTracks *ui.Signa
 		list := ui.List(visible, func(song model.Song) string { return song.Hash }, func(song model.Song, r ui.ListRow) {
 			songRow(store, theme, song, r, playlistTracks)
 		})
-		list.EstimatedRowHeight(68).Overscan(8).SelectMany(selected).OnActivate(func(song model.Song) { store.PlaySong(song.Hash) })
+		list.EstimatedRowHeight(68).Overscan(8).SelectMany(selected).OnActivate(func(song model.Song) { playSong(store, song.Hash) })
 		list.Style(s.Grow(1), s.MinHeight(0.01), s.Width(s.Percent(100)), s.Height(s.Percent(100)), s.Gap(4),
 			s.Dynamic(func() s.Attr {
 				if showRail() {

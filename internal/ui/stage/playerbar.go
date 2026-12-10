@@ -106,11 +106,11 @@ func PlayControls(store *appstate.Store) ui.Element {
 	theme := themeFor(store)
 	row := ui.Row().Style(style.Align(style.Center), style.Justify(style.Center), style.Gap(8), style.NoShrink(true)).Label("Playback controls")
 	row.Children(func() {
-		transportButton(theme, "Previous track", uikit.IconPrevious, !store.CanChangeTrack(true), func() { store.ChangeTrack(true) })
+		transportButton(theme, "Previous track", uikit.IconPrevious, !canChangeTrack(store, true), func() { changeTrack(store, true) })
 		playing := func() bool { return store.Playback.Get().IsPlaying }
 		loading := func() bool { return store.Playback.Get().State == model.PlaybackLoading }
 		play := stageIconButton(func() string { return pick(playing(), "Pause", "Play") }, 36, 36, theme.Radius.Circle, style.MinWidth(36), style.MinHeight(36), style.Background(theme.ControlPrimary), style.TextColor(theme.ControlPrimaryFg), style.Hover(style.Background(theme.ControlPrimary.Mix(style.Hex("#ffffff"), 0.10)))).Tooltip(func() string { return pick(playing(), "Pause", "Play") })
-		play.Disabled(loading).OnClick(store.TogglePlayback).Children(func() {
+		play.Disabled(loading).OnClick(func() { togglePlayback(store) }).Children(func() {
 			ui.Show(loading, func() {
 				uikit.Spinner(theme).Style(style.Width(16), style.Height(16), style.TextColor(theme.ControlPrimaryFg))
 			}, func() {
@@ -119,7 +119,7 @@ func PlayControls(store *appstate.Store) ui.Element {
 				})
 			})
 		})
-		transportButton(theme, "Next track", uikit.IconNext, !store.CanChangeTrack(false), func() { store.ChangeTrack(false) })
+		transportButton(theme, "Next track", uikit.IconNext, !canChangeTrack(store, false), func() { changeTrack(store, false) })
 	})
 	return row
 }
@@ -160,7 +160,7 @@ func SeekBar(store *appstate.Store) ui.Element {
 			default:
 				return false
 			}
-			store.Seek(uint64(max(0, min(position, duration))))
+			seekTo(store, uint64(max(0, min(position, duration))))
 			return true
 		})
 		rail.OnPointer(func(ev ui.PointerEvent) {
@@ -181,7 +181,7 @@ func SeekBar(store *appstate.Store) ui.Element {
 					dragFraction, dragging = fraction, false
 					if ev.Kind == ui.PointerRelease {
 						if duration := store.Playback.Peek().DurationMS; duration != nil && *duration != 0 && bounds.W > 0 {
-							store.Seek(uint64(dragFraction * float64(*duration)))
+							seekTo(store, uint64(dragFraction*float64(*duration)))
 						}
 					}
 					rail.Repaint()
@@ -294,9 +294,9 @@ func SoundControls(store *appstate.Store, stemOpen, keyOpen *ui.Signal[bool], wi
 		queuePlaybackButton(store, theme)
 		keyTempoTrigger(store, theme, stemOpen, keyOpen, width)
 		stemVolumeControls(store, theme, stemOpen)
-		masterMuteButton(store, theme, func() { store.SetVolume(toggledMuteValue(store.Playback.Peek().Volume, &lastAudible)) })
+		masterMuteButton(store, theme, func() { setMasterVolume(store, toggledMuteValue(store.Playback.Peek().Volume, &lastAudible)) })
 		volume := ui.NewSignal(float64(store.Playback.Peek().Volume))
-		bindSliderToValue(volume, func() float32 { return store.Playback.Get().Volume }, func(v float32) { store.SetVolume(v) })
+		bindSliderToValue(volume, func() float32 { return store.Playback.Get().Volume }, func(v float32) { setMasterVolume(store, v) })
 		audioLevelSlider(theme, volume, "Master volume", playbackSliderWidth, nil)
 	})
 	return root

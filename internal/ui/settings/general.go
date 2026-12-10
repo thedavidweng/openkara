@@ -199,8 +199,14 @@ func dangerZoneSection(store *appstate.Store, theme uikit.Theme) {
 				}
 				return nil
 			}},
-			{"settings.dangerZone.deleteRuntime", "settings.dangerZone.deleteRuntimeDescription", "settings.dangerZone.deleteRuntimeButton", "settings.confirmDeleteRuntime.title", "settings.confirmDeleteRuntime.message", func(context.Context) error {
-				store.DeleteRuntime()
+			{"settings.dangerZone.deleteRuntime", "settings.dangerZone.deleteRuntimeDescription", "settings.dangerZone.deleteRuntimeButton", "settings.confirmDeleteRuntime.title", "settings.confirmDeleteRuntime.message", func(ctx context.Context) error {
+				if err := store.Services.Separator.DeleteRuntime(ctx); err != nil {
+					return err
+				}
+				if status, err := store.Services.Separator.RuntimeStatus(ctx); err == nil {
+					status := status
+					store.Post(func() { store.RuntimeStatus.Set(status) })
+				}
 				return nil
 			}},
 		}

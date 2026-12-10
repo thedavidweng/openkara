@@ -4,12 +4,15 @@ package settings
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"path/filepath"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/thedavidweng/openkara/internal/config"
+	"github.com/thedavidweng/openkara/internal/remote"
 	appstate "github.com/thedavidweng/openkara/internal/ui/state"
 	"github.com/thedavidweng/openkara/internal/ui/uikit"
 )
@@ -259,4 +262,55 @@ func cancelConfirmButtons(store *appstate.Store, theme uikit.Theme, confirmLabel
 		variant = uikit.ButtonDanger
 	}
 	uikit.Button(theme, confirmLabel, uikit.ButtonOptions{Variant: variant, OnClick: onConfirm})
+}
+
+func resolveRemoteConflict(store *appstate.Store, keepLocal bool) {
+	if store.Services == nil || store.Services.Remote == nil || store.Services.Config == nil {
+		return
+	}
+	cfg := store.Services.Config.Config()
+	if cfg.ActiveLibraryID == nil {
+		return
+	}
+	libraryID := *cfg.ActiveLibraryID
+	service := store.Services.Remote
+	store.Run("Resolve remote conflict", func(ctx context.Context) error {
+		if err := service.Resolve(ctx, libraryID, keepLocal); err != nil {
+			return err
+		}
+		store.RefreshRemote()
+		return nil
+	})
+}
+
+func setICloudDriveEnabled(store *appstate.Store, enabled bool, moveActive bool) {
+	if store.Services == nil || store.Services.Remote == nil || store.Services.SourceHost == nil || store.Services.Config == nil {
+		return
+	}
+	store.Run("Update iCloud Drive", func(ctx context.Context) error {
+		cfgDir := store.Services.Config.Dir()
+		if enabled {
+			if _, err := store.Services.Remote.EnableICloudDrive(ctx, moveActive); err != nil {
+				return err
+			}
+			target := remote.ICloudDriveSourcesRoot()
+			if target == "" {
+				return errors.New("iCloud Drive is not available")
+			}
+			if err := store.Services.SourceHost.MoveDataRoot(target, true); err != nil {
+				return err
+			}
+		} else {
+			target := filepath.Join(cfgDir, config.StreamingSourcesDirName)
+			if err := store.Services.SourceHost.MoveDataRoot(target, false); err != nil {
+				return err
+			}
+		}
+		if err := store.Services.Config.Update(func(c *config.AppConfig) { c.StreamingSourcesICloud = enabled }); err != nil {
+			return err
+		}
+		store.RefreshLibrary()
+		store.RefreshStreaming()
+		return nil
+	})
 }

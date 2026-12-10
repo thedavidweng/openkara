@@ -72,11 +72,11 @@ func icloudChoiceDialog(store *appstate.Store) {
 		closeDialogButton(store, theme, trd(store, "common.cancel"))
 		uikit.Button(theme, trd(store, "settings.library.icloudMoveActive"), uikit.ButtonOptions{Variant: uikit.ButtonSecondary, OnClick: func() {
 			store.CloseDialog()
-			store.SetICloudDriveEnabled(true, true)
+			setICloudDriveEnabled(store, true, true)
 		}})
 		uikit.Button(theme, trd(store, "settings.library.icloudCreate"), uikit.ButtonOptions{Variant: uikit.ButtonPrimary, OnClick: func() {
 			store.CloseDialog()
-			store.SetICloudDriveEnabled(true, false)
+			setICloudDriveEnabled(store, true, false)
 		}})
 	})
 }
@@ -451,7 +451,9 @@ func playableMatchDialog(store *appstate.Store, d *appstate.PlayableMatchDialog)
 				if parsedSource, parsedRemote, ok := parseStreamTrackKey(d.SongID); ok {
 					sourceID, remoteTrackID = parsedSource, parsedRemote
 				}
-				store.RememberPlayableMatch(sourceID, remoteTrackID, candidate.SourceID, candidate.RemoteTrackID)
+				store.Run(tr(store, "catalog.streaming.playableMatch.remember"), func(ctx context.Context) error {
+					return store.Services.Catalog.RememberPlayableMatch(ctx, sourceID, remoteTrackID, candidate.SourceID, candidate.RemoteTrackID)
+				})
 				store.Run(tr(store, "catalog.streaming.playableMatch.import"), func(ctx context.Context) error {
 					_, err := store.Services.Catalog.ImportTracks(ctx, candidate.SourceID, []string{candidate.RemoteTrackID})
 					return err

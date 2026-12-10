@@ -5,17 +5,12 @@ import (
 	"errors"
 	"fmt"
 	"maps"
-	"path/filepath"
-	"reflect"
 	"slices"
-	"sort"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
 
 	"github.com/egoist/mygo/ui"
-	"github.com/thedavidweng/openkara/internal/airplay"
 	"github.com/thedavidweng/openkara/internal/app"
 	"github.com/thedavidweng/openkara/internal/audio"
 	"github.com/thedavidweng/openkara/internal/catalog"
@@ -400,6 +395,10 @@ func (s *Store) SetPoster(post MainThreadPoster) {
 
 func (s *Store) dispatch(fn func()) { s.post.Load().(MainThreadPoster)(fn) }
 
+// Post runs fn on the main thread. Views use it to apply results of service
+// calls made on background goroutines.
+func (s *Store) Post(fn func()) { s.dispatch(fn) }
+
 func (s *Store) services() app.Services {
 	if s.Services == nil {
 		return app.Services{}
@@ -529,71 +528,8 @@ func fetchValue[T any](s *Store, action string, fn func(context.Context) (T, err
 	})
 }
 
-func runService[S any](s *Store, service S, action string, call func(S, context.Context) error) {
-	fetchService(s, service, action, func(service S, ctx context.Context) (struct{}, error) {
-		return struct{}{}, call(service, ctx)
-	}, nil)
-}
-
-func nilService[S any](service S) bool {
-	value := reflect.ValueOf(service)
-	return !value.IsValid() || (value.Kind() == reflect.Pointer && value.IsNil())
-}
-
-func fetchService[S any, T any](s *Store, service S, action string, call func(S, context.Context) (T, error), apply func(T)) {
-	if nilService(service) {
-		return
-	}
-	fetchValue(s, action, func(ctx context.Context) (T, error) { return call(service, ctx) }, apply)
-}
-
-func fetchServicePair[S any, T any, U any](s *Store, service S, action string, load func(S, context.Context) (T, error), extra func(S, context.Context, T) (U, error), apply func(T, U, error)) {
-	var extraValue U
-	var extraErr error
-	fetchService(s, service, action, func(service S, ctx context.Context) (T, error) {
-		value, err := load(service, ctx)
-		if err == nil && extra != nil {
-			extraValue, extraErr = extra(service, ctx, value)
-		}
-		return value, err
-	}, func(value T) { apply(value, extraValue, extraErr) })
-}
-
-func extra0[S any, T any, U any](method func(S, context.Context) (U, error)) func(S, context.Context, T) (U, error) {
-	return func(service S, ctx context.Context, _ T) (U, error) { return method(service, ctx) }
-}
-
-func bind1[S any, A any, R any](method func(S, context.Context, A) (R, error), arg A) func(S, context.Context) (R, error) {
-	return func(service S, ctx context.Context) (R, error) { return method(service, ctx, arg) }
-}
-
-func bind2[S any, A any, B any, R any](method func(S, context.Context, A, B) (R, error), a A, b B) func(S, context.Context) (R, error) {
-	return func(service S, ctx context.Context) (R, error) { return method(service, ctx, a, b) }
-}
-
-func bindErr1[S any, A any](method func(S, context.Context, A) error, arg A) func(S, context.Context) error {
-	return func(service S, ctx context.Context) error { return method(service, ctx, arg) }
-}
-
-func bindErrValue1[S any, A any](method func(S, context.Context, A) error, arg A) func(S, context.Context) (A, error) {
-	return func(service S, ctx context.Context) (A, error) { return arg, method(service, ctx, arg) }
-}
-
 func (s *Store) RunValue(action string, fn func(context.Context) (any, error), apply func(any)) {
 	fetchValue(s, action, fn, apply)
-}
-
-func (s *Store) playbackAction(action string, call func(*audio.Engine, context.Context) (model.PlaybackSnapshot, error), after func()) {
-	fetchService(s, s.services().Audio, action, call, func(snapshot model.PlaybackSnapshot) {
-		s.setPlaybackState(snapshot)
-		if after != nil {
-			after()
-		}
-	})
-}
-
-func (s *Store) queueAction(action string, call func(*audio.Engine, context.Context) ([]model.QueueItem, error)) {
-	fetchService(s, s.services().Audio, action, call, func(items []model.QueueItem) { setSlice(s.Queue, items) })
 }
 
 func setSlice[T any](signal *ui.Signal[[]T], items []T) { signal.Set(slices.Clone(items)) }
@@ -677,30 +613,31 @@ func remoteLibraries(libraries []model.RegisteredLibrary) []model.RegisteredLibr
 	return remote
 }
 
-func (s *Store) RefreshPlayback() {
-	fetchServicePair(s, s.services().Audio, "Refresh playback", (*audio.Engine).Snapshot, extra0[*audio.Engine, model.PlaybackSnapshot]((*audio.Engine).PeakLevels),
-		func(snapshot model.PlaybackSnapshot, peaks model.PeakLevels, peaksErr error) {
-			s.setPlaybackState(snapshot)
-			if peaksErr == nil {
-				s.Peaks.Set(peaks)
-			}
-		})
-}
-
 func (s *Store) RefreshStreaming() {
-	fetchServicePair(s, s.services().SourceHost, "Refresh streaming sources", (*sourcehost.Host).ListSources, streamingSessions,
-		func(sources []model.StreamingSource, sessions map[string]model.StreamingSession, _ error) {
-			setSlice(s.StreamingSources, sources)
-			s.StreamingSessions.Set(sessions)
-		})
-}
-
-func (s *Store) BeginStreamingSignIn(sourceID string) {
-	fetchService(s, s.services().SourceHost, "Begin sign-in", bind1((*sourcehost.Host).BeginSignIn, sourceID), func(challenge model.SignInChallenge) { s.ActiveSignInChallenge.Set(ptr(challenge)) })
+	host := s.services().SourceHost
+	if host == nil {
+		return
+	}
+	fetchValue(s, "Refresh streaming sources", func(ctx context.Context) ([]model.StreamingSource, error) {
+		return host.ListSources(ctx)
+	}, func(sources []model.StreamingSource) {
+		setSlice(s.StreamingSources, sources)
+		sessions := make(map[string]model.StreamingSession, len(sources))
+		for _, source := range sources {
+			if session, err := host.Session(context.Background(), source.SourceID); err == nil {
+				sessions[source.SourceID] = session
+			}
+		}
+		s.StreamingSessions.Set(sessions)
+	})
 }
 
 func (s *Store) RefreshRemote() {
-	fetchService(s, s.services().Remote, "Refresh remote sync", func(service *remote.Service, ctx context.Context) (remoteStatusSnapshot, error) {
+	service := s.services().Remote
+	if service == nil {
+		return
+	}
+	fetchValue(s, "Refresh remote sync", func(ctx context.Context) (remoteStatusSnapshot, error) {
 		stats, err := service.CacheStats(ctx)
 		if err != nil {
 			return remoteStatusSnapshot{}, err
@@ -720,180 +657,18 @@ func (s *Store) RefreshRemote() {
 	})
 }
 
-func (s *Store) ResolveRemoteConflict(keepLocal bool) {
-	remoteService := s.services().Remote
-	cfg := s.services().Config
-	if remoteService == nil || cfg == nil || cfg.Config().ActiveLibraryID == nil {
-		return
-	}
-	libraryID := *cfg.Config().ActiveLibraryID
-	s.Run("Resolve remote conflict", func(ctx context.Context) error {
-		if err := remoteService.Resolve(ctx, libraryID, keepLocal); err != nil {
-			return err
-		}
-		s.RefreshRemote()
-		return nil
-	})
-}
-
-func (s *Store) SetICloudDriveEnabled(enabled bool, moveActive bool) {
-	if s.services().Remote == nil || s.services().SourceHost == nil || s.services().Config == nil {
-		return
-	}
-	s.Run("Update iCloud Drive", func(ctx context.Context) error {
-		cfgDir := s.services().Config.Dir()
-		if enabled {
-			if _, err := s.services().Remote.EnableICloudDrive(ctx, moveActive); err != nil {
-				return err
-			}
-			target := remote.ICloudDriveSourcesRoot()
-			if target == "" {
-				return errors.New("iCloud Drive is not available")
-			}
-			if err := s.services().SourceHost.MoveDataRoot(target, true); err != nil {
-				return err
-			}
-		} else {
-			target := filepath.Join(cfgDir, config.StreamingSourcesDirName)
-			if err := s.services().SourceHost.MoveDataRoot(target, false); err != nil {
-				return err
-			}
-		}
-		if err := s.services().Config.Update(func(c *config.AppConfig) { c.StreamingSourcesICloud = enabled }); err != nil {
-			return err
-		}
-		s.RefreshLibrary()
-		s.RefreshStreaming()
-		return nil
-	})
-}
-
 func (s *Store) RefreshMonitors() {
-	fetchServicePair(s, s.services().AirPlay, "Refresh monitors", (*airplay.Service).ListMonitors, extra0[*airplay.Service, []model.MonitorInfo]((*airplay.Service).OutputState),
-		func(monitors []model.MonitorInfo, state model.AirPlayState, stateErr error) {
-			setSlice(s.Monitors, monitors)
-			if stateErr == nil {
-				s.AirPlayState.Set(state)
-			}
-		})
-}
-
-func (s *Store) PlaySong(songID string) {
-	s.playbackAction("Play song", func(audio *audio.Engine, ctx context.Context) (model.PlaybackSnapshot, error) {
-		return audio.Load(ctx, songID, 0, true)
-	}, func() { s.setCurrentSong(songID) })
-}
-
-func (s *Store) TogglePlayback() {
-	method := (*audio.Engine).Play
-	if s.Playback.Peek().IsPlaying {
-		method = (*audio.Engine).Pause
+	service := s.services().AirPlay
+	if service == nil {
+		return
 	}
-	s.playbackAction("Toggle playback", method, nil)
-}
-
-func (s *Store) Seek(positionMS uint64) {
-	s.playbackAction("Seek", bind1((*audio.Engine).Seek, positionMS), nil)
-}
-
-func (s *Store) SetVolume(volume float32) {
-	s.playbackAction("Set volume", bind1((*audio.Engine).SetVolume, volume), nil)
-}
-
-func (s *Store) EnqueueSongs(songIDs []string, singer string) {
-	s.queueAction("Enqueue songs", bind2((*audio.Engine).Enqueue, songIDs, singer))
-}
-
-func (s *Store) PlayNextSongs(songIDs []string, singer string) {
-	s.queueAction("Play songs next", bind2((*audio.Engine).PlayNext, songIDs, singer))
-}
-
-func (s *Store) SetQueueOrder(entryIDs []string) {
-	fetchService(s, s.services().Audio, "Reorder queue", bindErrValue1((*audio.Engine).SetQueueOrder, entryIDs), func(entryIDs []string) {
-		rank := make(map[string]int, len(entryIDs))
-		for index, id := range entryIDs {
-			rank[id] = index
+	fetchValue(s, "Refresh monitors", func(ctx context.Context) ([]model.MonitorInfo, error) {
+		return service.ListMonitors(ctx)
+	}, func(monitors []model.MonitorInfo) {
+		setSlice(s.Monitors, monitors)
+		if state, err := service.OutputState(context.Background()); err == nil {
+			s.AirPlayState.Set(state)
 		}
-		items := slices.Clone(s.Queue.Peek())
-		invalid := len(items) != len(entryIDs) || slices.ContainsFunc(items, func(item model.QueueItem) bool {
-			_, ok := rank[item.ID]
-			return !ok
-		})
-		if invalid {
-			return
-		}
-		sort.SliceStable(items, func(i, j int) bool { return rank[items[i].ID] < rank[items[j].ID] })
-		s.Queue.Set(items)
-	})
-}
-
-func trackChanger(engine *audio.Engine, previous bool) func(context.Context) error {
-	if engine == nil {
-		return nil
-	}
-	if previous {
-		return engine.Prev
-	}
-	return engine.Next
-}
-
-func (s *Store) CanChangeTrack(previous bool) bool {
-	audio := s.services().Audio
-	return audio != nil && trackChanger(audio, previous) != nil
-}
-
-func (s *Store) ChangeTrack(previous bool) {
-	action := "Next track"
-	if previous {
-		action = "Previous track"
-	}
-	fetchService(s, s.services().Audio, action, func(audio *audio.Engine, ctx context.Context) (model.PlaybackSnapshot, error) {
-		change := trackChanger(audio, previous)
-		if change == nil {
-			return model.PlaybackSnapshot{}, fmt.Errorf("%s is unavailable", strings.ToLower(action))
-		}
-		if err := change(ctx); err != nil {
-			return model.PlaybackSnapshot{}, err
-		}
-		return audio.Snapshot(ctx)
-	}, s.setPlaybackState)
-}
-
-func (s *Store) PlayStreamingPreview(preview model.StreamingPreview) {
-	runService(s, s.services().Audio, "Play streaming preview", bindErr1((*audio.Engine).PlayStream, preview))
-}
-
-func (s *Store) DeleteRuntime() {
-	runService(s, s.services().Separator, "Delete separation runtime", func(separator *separator.Service, ctx context.Context) error {
-		if err := separator.DeleteRuntime(ctx); err != nil {
-			return err
-		}
-		if status, err := separator.RuntimeStatus(ctx); err == nil {
-			s.dispatch(func() { s.RuntimeStatus.Set(status) })
-		}
-		return nil
-	})
-}
-
-func (s *Store) RememberPlayableMatch(sourceID, remoteTrackID, matchSourceID, matchRemoteTrackID string) {
-	runService(s, s.services().Catalog, "Remember playable match", func(catalog *catalog.Service, ctx context.Context) error {
-		return catalog.RememberPlayableMatch(ctx, sourceID, remoteTrackID, matchSourceID, matchRemoteTrackID)
-	})
-}
-
-func (s *Store) PinSong(songHash string) {
-	runService(s, s.services().Remote, "Pin song", bindErr1((*remote.Service).PinSong, songHash))
-}
-
-func (s *Store) UnpinSong(songHash string) {
-	runService(s, s.services().Remote, "Unpin song", bindErr1((*remote.Service).UnpinSong, songHash))
-}
-
-func (s *Store) SetRemoteCacheLimit(bytes uint64) {
-	fetchService(s, s.services().Remote, "Set remote cache limit", bindErrValue1((*remote.Service).SetCacheLimit, bytes), func(bytes uint64) {
-		stats := s.RemoteCacheStats.Peek()
-		stats.LimitBytes = bytes
-		s.RemoteCacheStats.Set(stats)
 	})
 }
 

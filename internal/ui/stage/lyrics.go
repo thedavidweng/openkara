@@ -217,7 +217,7 @@ func lyricLineView(store *appstate.Store, theme uikit.Theme, line model.LyricLin
 		animation := ui.Smooth
 		lineView.ScrollIntoView(ui.ScrollIntoViewOptions{Align: style.Center, Animation: &animation})
 	}
-	lineView.OnClick(func() { store.Seek(line.TimeMS) })
+	lineView.OnClick(func() { seekTo(store, line.TimeMS) })
 }
 
 func lyricMainText(store *appstate.Store, theme uikit.Theme, line model.LyricLine, state lyricLineVisualState, key lyricsViewKey, fontSize float32, align style.Alignment) {

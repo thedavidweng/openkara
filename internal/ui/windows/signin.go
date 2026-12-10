@@ -51,7 +51,15 @@ func (m *SignInManager) SetCompleter(completer webSignInCompleter) {
 	m.completer = completer
 	m.mu.Unlock()
 }
-func (m *SignInManager) Begin(sourceID string) { m.store.BeginStreamingSignIn(sourceID) }
+func (m *SignInManager) Begin(sourceID string) {
+	store := m.store
+	if store.Services == nil || store.Services.SourceHost == nil {
+		return
+	}
+	runValue(store, "Begin sign-in", func(ctx context.Context) (model.SignInChallenge, error) {
+		return store.Services.SourceHost.BeginSignIn(ctx, sourceID)
+	}, func(challenge model.SignInChallenge) { store.ActiveSignInChallenge.Set(&challenge) })
+}
 func (m *SignInManager) CancelActive() {
 	m.mu.Lock()
 	challenge, cancel, win := m.active, m.cancel, m.window
