@@ -276,8 +276,9 @@ func AudienceView(store *appstate.Store) ui.Element {
 			cancelHide()
 		}
 	})
+	root.OnPointerMove(func(float32, float32) { wake() })
 	root.OnPointer(func(ev ui.PointerEvent) {
-		if ev.Kind == ui.PointerMove || ev.Kind == ui.PointerPress {
+		if ev.Kind == ui.PointerPress {
 			wake()
 		}
 	})
