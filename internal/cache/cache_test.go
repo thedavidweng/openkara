@@ -19,6 +19,8 @@ func openTest(t *testing.T) *DB {
 	t.Cleanup(func() { _ = db.Close() })
 	return db
 }
+func sp(s string) *string { return &s }
+
 func song(hash, title string) *model.Song {
 	return &model.Song{Hash: hash, FilePath: sp("media/" + hash + ".mp3"), Title: sp(title), Artist: sp("Artist " + title), Album: sp("Album"), DurationMS: 1234, ImportedAt: time.Now().Unix(), OriginalExt: sp("mp3"), AudioSourceKind: model.AudioSourceOriginal}
 }
@@ -30,9 +32,6 @@ func TestOpenMigrateIdempotentAndSongCRUD(t *testing.T) {
 	db, err := Open(path)
 	if err != nil {
 		t.Fatal(err)
-	}
-	if !db.FTSAvailable() {
-		t.Fatal("modernc sqlite should provide FTS5")
 	}
 	if err := db.Migrate(ctx); err != nil {
 		t.Fatalf("second migration: %v", err)
@@ -62,32 +61,6 @@ func TestOpenMigrateIdempotentAndSongCRUD(t *testing.T) {
 	songs, err := db.ListSongs(ctx)
 	if err != nil || len(songs) != 1 {
 		t.Fatalf("list: %v %#v", err, songs)
-	}
-}
-
-func TestFTSSearchAndFallback(t *testing.T) {
-	ctx := context.Background()
-	db := openTest(t)
-	for _, s := range []*model.Song{song("a1", "Never Gonna Give You Up"), song("b2", "Nevermind"), song("c3", "Blue Moon")} {
-		if err := db.UpsertSong(ctx, s); err != nil {
-			t.Fatal(err)
-		}
-	}
-	got, err := db.SearchSongs(ctx, "never")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(got) != 1 {
-		t.Fatalf("quoted FTS expected 1, got %d", len(got))
-	}
-	got, err = db.SearchSongs(ctx, "never*")
-	if err != nil || len(got) != 2 {
-		t.Fatalf("prefix FTS: %v %d", err, len(got))
-	}
-	db.ftsAvailable = false
-	got, err = db.SearchSongs(ctx, "moon")
-	if err != nil || len(got) != 1 {
-		t.Fatalf("LIKE fallback: %v %d", err, len(got))
 	}
 }
 
@@ -144,7 +117,7 @@ func TestPlaylistAndRotation(t *testing.T) {
 		t.Fatalf("playlists: %v %#v", err, playlists)
 	}
 	name := "Singer"
-	if err := db.SetQueueEntrySinger(ctx, p.ID, "p1", &name); err != nil {
+	if err := db.SetQueueEntrySinger(ctx, "p1", &name); err != nil {
 		t.Fatal(err)
 	}
 	tracks, _ = db.PlaylistSongs(ctx, p.ID)
@@ -154,13 +127,9 @@ func TestPlaylistAndRotation(t *testing.T) {
 	if err := db.SetRotationState(ctx, model.RotationState{SingerNames: []string{"a", "b"}, Mode: model.RotationRoundRobin, Active: true}); err != nil {
 		t.Fatal(err)
 	}
-	st, err := db.AdvanceRotation(ctx)
-	if err != nil || st.CurrentIndex != 1 {
-		t.Fatalf("advance: %v %#v", err, st)
-	}
-	st, err = db.AdvanceRotation(ctx)
-	if err != nil || st.CurrentIndex != 0 {
-		t.Fatalf("wrap: %v %#v", err, st)
+	st, err := db.RotationState(ctx)
+	if err != nil || len(st.SingerNames) != 2 {
+		t.Fatalf("rotation: %v %#v", err, st)
 	}
 }
 
@@ -180,7 +149,7 @@ func TestLyricsAndStems(t *testing.T) {
 		t.Fatalf("lyrics: %v %#v", err, got)
 	}
 	stem := StemCacheEntry{SongHash: "l", DrumsPath: sp("d"), BassPath: sp("b"), OtherPath: sp("o")}
-	if err := db.UpsertStems(ctx, stem); err != nil || !stem.HasIndividualStems() {
+	if err := db.UpsertStems(ctx, stem); err != nil {
 		t.Fatalf("stems: %v %#v", err, stem)
 	}
 	gotStem, err := db.GetStems(ctx, "l")

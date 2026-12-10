@@ -4,7 +4,6 @@ package cache
 import (
 	"context"
 	"database/sql"
-	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -22,7 +21,6 @@ const (
 // a single writer and a larger pool only turns concurrent writes into SQLITE_BUSY.
 type DB struct {
 	*sql.DB
-	ftsAvailable bool
 	mutationHook func()
 }
 
@@ -46,7 +44,7 @@ func Open(path string) (*DB, error) {
 		_ = raw.Close()
 		return nil, fmt.Errorf("configure sqlite: %w", err)
 	}
-	db := &DB{DB: raw, ftsAvailable: true}
+	db := &DB{DB: raw}
 	if err := db.Migrate(context.Background()); err != nil {
 		_ = raw.Close()
 		return nil, err
@@ -54,26 +52,9 @@ func Open(path string) (*DB, error) {
 	return db, nil
 }
 
-func (d *DB) FTSAvailable() bool { return d.ftsAvailable }
-
 const currentSchemaVersion = 7
 
-func validIdentifier(s string) bool {
-	if s == "" || (s[0] >= '0' && s[0] <= '9') {
-		return false
-	}
-	for _, c := range s {
-		if !(c == '_' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9') {
-			return false
-		}
-	}
-	return true
-}
-
 func (d *DB) columnInfo(ctx context.Context, table, column string) (exists, notNull bool, err error) {
-	if !validIdentifier(table) {
-		return false, false, fmt.Errorf("invalid table identifier %q", table)
-	}
 	rows, err := d.QueryContext(ctx, `PRAGMA table_info("`+table+`")`)
 	if err != nil {
 		return false, false, err
@@ -108,7 +89,6 @@ func (d *DB) Migrate(ctx context.Context) error {
 		return err
 	}
 	if version == currentSchemaVersion {
-		d.ftsAvailable = true
 		return nil
 	}
 	base := `CREATE TABLE IF NOT EXISTS songs (hash TEXT PRIMARY KEY, file_path TEXT, title TEXT, artist TEXT, album TEXT, duration_ms INTEGER, cover_art BLOB, imported_at INTEGER NOT NULL);
@@ -140,15 +120,6 @@ CREATE TABLE IF NOT EXISTS waveforms (song_hash TEXT NOT NULL, buckets INTEGER N
 	if err := d.migrateLegacySongs(ctx); err != nil {
 		return err
 	}
-	if err := d.migrateFTS(ctx); err != nil {
-		// modernc.org/sqlite normally includes FTS5. If a downstream build removes
-		// it, retain a functional database and use LIKE search instead.
-		if isFTSUnavailable(err) {
-			d.ftsAvailable = false
-		} else {
-			return err
-		}
-	}
 	later := `CREATE TABLE IF NOT EXISTS playlists (id TEXT PRIMARY KEY, name TEXT NOT NULL, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, sort_order INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS playlist_songs (playlist_id TEXT NOT NULL REFERENCES playlists(id) ON DELETE CASCADE, song_hash TEXT NOT NULL REFERENCES songs(hash) ON DELETE CASCADE, added_at INTEGER NOT NULL, sort_order INTEGER NOT NULL DEFAULT 0, singer TEXT, PRIMARY KEY (playlist_id, song_hash));
 CREATE TABLE IF NOT EXISTS rotation_state (id INTEGER PRIMARY KEY DEFAULT 1 CHECK (id = 1), singer_names TEXT NOT NULL DEFAULT '[]', current_index INTEGER NOT NULL DEFAULT 0, mode TEXT NOT NULL DEFAULT 'round_robin', active INTEGER NOT NULL DEFAULT 0);
@@ -158,12 +129,8 @@ CREATE TABLE IF NOT EXISTS playable_matches (source TEXT NOT NULL, remote_track_
 	if _, err := d.ExecContext(ctx, later); err != nil {
 		return fmt.Errorf("apply later migration: %w", err)
 	}
-	for _, ddl := range []string{
-		`ALTER TABLE lyrics ADD COLUMN word_timed_checked_at INTEGER`,
-	} {
-		if err := d.addColumn(ctx, ddl); err != nil {
-			return err
-		}
+	if err := d.addColumn(ctx, `ALTER TABLE lyrics ADD COLUMN word_timed_checked_at INTEGER`); err != nil {
+		return err
 	}
 	_, err := d.ExecContext(ctx, `PRAGMA user_version = 7`)
 	return err
@@ -179,27 +146,6 @@ func (d *DB) WithTx(ctx context.Context, fn func(*sql.Tx) error) error {
 		return err
 	}
 	return tx.Commit()
-}
-
-func isFTSUnavailable(err error) bool {
-	s := strings.ToLower(err.Error())
-	return strings.Contains(s, "no such module") || strings.Contains(s, "fts5")
-}
-
-func (d *DB) migrateFTS(ctx context.Context) error {
-	statements := []string{
-		`CREATE VIRTUAL TABLE IF NOT EXISTS songs_fts USING fts5(title,artist,album,file_path,content='songs',content_rowid='rowid')`,
-		`INSERT INTO songs_fts(rowid,title,artist,album,file_path) SELECT s.rowid,s.title,s.artist,s.album,s.file_path FROM songs s WHERE NOT EXISTS (SELECT 1 FROM songs_fts f WHERE f.rowid=s.rowid)`,
-		`CREATE TRIGGER IF NOT EXISTS songs_ai AFTER INSERT ON songs BEGIN INSERT INTO songs_fts(rowid,title,artist,album,file_path) VALUES (new.rowid,new.title,new.artist,new.album,new.file_path); END`,
-		`CREATE TRIGGER IF NOT EXISTS songs_ad AFTER DELETE ON songs BEGIN INSERT INTO songs_fts(songs_fts,rowid,title,artist,album,file_path) VALUES ('delete',old.rowid,old.title,old.artist,old.album,old.file_path); END`,
-		`CREATE TRIGGER IF NOT EXISTS songs_au AFTER UPDATE ON songs BEGIN INSERT INTO songs_fts(songs_fts,rowid,title,artist,album,file_path) VALUES ('delete',old.rowid,old.title,old.artist,old.album,old.file_path); INSERT INTO songs_fts(rowid,title,artist,album,file_path) VALUES (new.rowid,new.title,new.artist,new.album,new.file_path); END`,
-	}
-	for _, stmt := range statements {
-		if _, err := d.ExecContext(ctx, stmt); err != nil {
-			return fmt.Errorf("apply FTS migration: %w", err)
-		}
-	}
-	return nil
 }
 
 func (d *DB) migrateLegacySongs(ctx context.Context) error {
@@ -225,5 +171,3 @@ func (d *DB) migrateLegacySongs(ctx context.Context) error {
 	}
 	return err
 }
-
-func IsNotFound(err error) bool { return errors.Is(err, sql.ErrNoRows) }

@@ -33,23 +33,14 @@ func (d *DB) UpsertLyrics(ctx context.Context, e LyricsCacheEntry) error {
 }
 func (d *DB) GetLyrics(ctx context.Context, hash string) (*LyricsCacheEntry, error) {
 	var e LyricsCacheEntry
-	var checked sql.NullInt64
-	err := d.QueryRowContext(ctx, `SELECT song_hash,lrc,source,offset_ms,fetched_at,word_timed_checked_at FROM lyrics WHERE song_hash=?`, hash).Scan(&e.SongHash, &e.LRC, &e.Source, &e.OffsetMS, &e.FetchedAt, &checked)
+	err := d.QueryRowContext(ctx, `SELECT song_hash,lrc,source,offset_ms,fetched_at,word_timed_checked_at FROM lyrics WHERE song_hash=?`, hash).Scan(&e.SongHash, &e.LRC, &e.Source, &e.OffsetMS, &e.FetchedAt, &e.WordTimedCheckedAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
 	if err != nil {
 		return nil, err
 	}
-	if checked.Valid {
-		v := checked.Int64
-		e.WordTimedCheckedAt = &v
-	}
 	return &e, nil
-}
-func (d *DB) SetLyricsOffset(ctx context.Context, hash string, offset int64) error {
-	_, err := d.ExecContext(ctx, `UPDATE lyrics SET offset_ms=? WHERE song_hash=?`, offset, hash)
-	return err
 }
 
 type StemCacheEntry struct {
@@ -63,28 +54,22 @@ type StemCacheEntry struct {
 	ModelVariant string
 }
 
-func (e StemCacheEntry) HasIndividualStems() bool {
-	return e.DrumsPath != nil && e.BassPath != nil && e.OtherPath != nil
-}
 func (d *DB) UpsertStems(ctx context.Context, e StemCacheEntry) error {
 	_, err := d.ExecContext(ctx, `INSERT INTO stems (song_hash,vocals_path,accomp_path,separated_at,drums_path,bass_path,other_path,model_variant) VALUES (?,?,?,?,?,?,?,?) ON CONFLICT(song_hash) DO UPDATE SET vocals_path=excluded.vocals_path,accomp_path=excluded.accomp_path,separated_at=excluded.separated_at,drums_path=excluded.drums_path,bass_path=excluded.bass_path,other_path=excluded.other_path,model_variant=excluded.model_variant`,
-		e.SongHash, e.VocalsPath, e.AccompPath, e.SeparatedAt, ns(e.DrumsPath), ns(e.BassPath), ns(e.OtherPath), e.ModelVariant)
+		e.SongHash, e.VocalsPath, e.AccompPath, e.SeparatedAt, e.DrumsPath, e.BassPath, e.OtherPath, e.ModelVariant)
 	return err
 }
 func (d *DB) GetStems(ctx context.Context, hash string) (*StemCacheEntry, error) {
 	var e StemCacheEntry
-	var dr, ba, ot sql.NullString
-	err := d.QueryRowContext(ctx, `SELECT song_hash,vocals_path,accomp_path,separated_at,drums_path,bass_path,other_path,COALESCE(model_variant,'htdemucs') FROM stems WHERE song_hash=?`, hash).Scan(&e.SongHash, &e.VocalsPath, &e.AccompPath, &e.SeparatedAt, &dr, &ba, &ot, &e.ModelVariant)
+	err := d.QueryRowContext(ctx, `SELECT song_hash,vocals_path,accomp_path,separated_at,drums_path,bass_path,other_path,COALESCE(model_variant,'htdemucs') FROM stems WHERE song_hash=?`, hash).Scan(&e.SongHash, &e.VocalsPath, &e.AccompPath, &e.SeparatedAt, &e.DrumsPath, &e.BassPath, &e.OtherPath, &e.ModelVariant)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
 	if err != nil {
 		return nil, err
 	}
-	e.DrumsPath, e.BassPath, e.OtherPath = ps(dr), ps(ba), ps(ot)
 	return &e, nil
 }
-func sp(s string) *string { return &s }
 func (d *DB) DeleteStems(ctx context.Context, hash string) error {
 	_, err := d.ExecContext(ctx, `DELETE FROM stems WHERE song_hash=?`, hash)
 	return err
@@ -93,15 +78,6 @@ func (d *DB) DeleteStems(ctx context.Context, hash string) error {
 const MinWaveformBuckets = 24
 const MaxWaveformBuckets = 1000
 
-func ClampBuckets(n int) int {
-	if n < MinWaveformBuckets {
-		return MinWaveformBuckets
-	}
-	if n > MaxWaveformBuckets {
-		return MaxWaveformBuckets
-	}
-	return n
-}
 func encodePeaks(peaks []float32) []byte {
 	b := make([]byte, 4*len(peaks))
 	for i, p := range peaks {
@@ -184,34 +160,21 @@ func requireAffected(r sql.Result, err error) error {
 	return nil
 }
 
-func (d *DB) RenamePlaylist(ctx context.Context, id, name string) error {
-	return requireAffected(d.ExecContext(ctx, `UPDATE playlists SET name=?,updated_at=? WHERE id=?`, name, time.Now().Unix(), id))
-}
-
-func (d *DB) DeletePlaylist(ctx context.Context, id string) error {
-	return requireAffected(d.ExecContext(ctx, `DELETE FROM playlists WHERE id=?`, id))
-}
-
 func (d *DB) AddSongsToPlaylist(ctx context.Context, id string, hashes []string) error {
-	tx, err := d.BeginTx(ctx, nil)
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-	var maxSort int64
-	if err := tx.QueryRowContext(ctx, `SELECT COALESCE(MAX(sort_order),-1) FROM playlist_songs WHERE playlist_id=?`, id).Scan(&maxSort); err != nil {
-		return err
-	}
-	ts := time.Now().Unix()
-	for i, h := range hashes {
-		if _, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO playlist_songs(playlist_id,song_hash,added_at,sort_order) VALUES(?,?,?,?)`, id, h, ts, maxSort+1+int64(i)); err != nil {
+	return d.WithTx(ctx, func(tx *sql.Tx) error {
+		var maxSort int64
+		if err := tx.QueryRowContext(ctx, `SELECT COALESCE(MAX(sort_order),-1) FROM playlist_songs WHERE playlist_id=?`, id).Scan(&maxSort); err != nil {
 			return err
 		}
-	}
-	if _, err := tx.ExecContext(ctx, `UPDATE playlists SET updated_at=? WHERE id=?`, ts, id); err != nil {
+		ts := time.Now().Unix()
+		for i, h := range hashes {
+			if _, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO playlist_songs(playlist_id,song_hash,added_at,sort_order) VALUES(?,?,?,?)`, id, h, ts, maxSort+1+int64(i)); err != nil {
+				return err
+			}
+		}
+		_, err := tx.ExecContext(ctx, `UPDATE playlists SET updated_at=? WHERE id=?`, ts, id)
 		return err
-	}
-	return tx.Commit()
+	})
 }
 func (d *DB) RemoveSongFromPlaylist(ctx context.Context, id, hash string) error {
 	_, err := d.ExecContext(ctx, `DELETE FROM playlist_songs WHERE playlist_id=? AND song_hash=?`, id, hash)
@@ -230,25 +193,21 @@ func (d *DB) PlaylistSongs(ctx context.Context, id string) ([]model.PlaylistTrac
 	out := []model.PlaylistTrack{}
 	for rows.Next() {
 		var t model.PlaylistTrack
-		var singer sql.NullString
-		if err := rows.Scan(&t.SongHash, &t.AddedAt, &t.SortOrder, &singer); err != nil {
+		if err := rows.Scan(&t.SongHash, &t.AddedAt, &t.SortOrder, &t.Singer); err != nil {
 			return nil, err
 		}
-		t.Singer = ps(singer)
 		out = append(out, t)
 	}
 	return out, rows.Err()
 }
-func (d *DB) SetQueueEntrySinger(ctx context.Context, playlistID, hash string, singer *string) error {
-	return requireAffected(d.ExecContext(ctx, `UPDATE playlist_songs SET singer=? WHERE playlist_id=? AND song_hash=?`, ns(singer), playlistID, hash))
+func (d *DB) SetQueueEntrySinger(ctx context.Context, hash string, singer *string) error {
+	return requireAffected(d.ExecContext(ctx, `UPDATE playlist_songs SET singer=? WHERE song_hash=?`, singer, hash))
 }
 
 func (d *DB) RotationState(ctx context.Context) (model.RotationState, error) {
-	state := model.RotationState{SingerNames: []string{}, Mode: model.RotationRoundRobin}
-	var js, mode string
-	var idx int
-	var active bool
-	err := d.QueryRowContext(ctx, `SELECT singer_names,current_index,mode,active FROM rotation_state WHERE id=1`).Scan(&js, &idx, &mode, &active)
+	state := model.RotationState{SingerNames: []string{}}
+	var js string
+	err := d.QueryRowContext(ctx, `SELECT singer_names,current_index,mode,active FROM rotation_state WHERE id=1`).Scan(&js, &state.CurrentIndex, &state.Mode, &state.Active)
 	if errors.Is(err, sql.ErrNoRows) {
 		return state, nil
 	}
@@ -258,9 +217,6 @@ func (d *DB) RotationState(ctx context.Context) (model.RotationState, error) {
 	if err := json.Unmarshal([]byte(js), &state.SingerNames); err != nil {
 		return state, err
 	}
-	state.CurrentIndex = idx
-	state.Mode = model.RotationMode(mode)
-	state.Active = active
 	return state, nil
 }
 func (d *DB) SetRotationState(ctx context.Context, state model.RotationState) error {
@@ -271,39 +227,6 @@ func (d *DB) SetRotationState(ctx context.Context, state model.RotationState) er
 	_, err = d.ExecContext(ctx, `INSERT OR REPLACE INTO rotation_state(id,singer_names,current_index,mode,active) VALUES(1,?,?,?,?)`, string(js), state.CurrentIndex, string(state.Mode), state.Active)
 	return err
 }
-func (d *DB) AdvanceRotation(ctx context.Context) (model.RotationState, error) {
-	tx, err := d.BeginTx(ctx, nil)
-	if err != nil {
-		return model.RotationState{}, err
-	}
-	defer tx.Rollback()
-	var js, mode string
-	var idx int
-	var active bool
-	err = tx.QueryRowContext(ctx, `SELECT singer_names,current_index,mode,active FROM rotation_state WHERE id=1`).Scan(&js, &idx, &mode, &active)
-	if errors.Is(err, sql.ErrNoRows) {
-		return model.RotationState{SingerNames: []string{}, Mode: model.RotationRoundRobin}, nil
-	}
-	if err != nil {
-		return model.RotationState{}, err
-	}
-	var names []string
-	if err := json.Unmarshal([]byte(js), &names); err != nil {
-		return model.RotationState{}, err
-	}
-	next := 0
-	if len(names) > 0 {
-		next = (idx + 1) % len(names)
-	}
-	if _, err := tx.ExecContext(ctx, `UPDATE rotation_state SET current_index=? WHERE id=1`, next); err != nil {
-		return model.RotationState{}, err
-	}
-	if err := tx.Commit(); err != nil {
-		return model.RotationState{}, err
-	}
-	return model.RotationState{SingerNames: names, CurrentIndex: next, Mode: model.RotationMode(mode), Active: active}, nil
-}
-
 func (d *DB) SetMutationHook(hook func()) { d.mutationHook = hook }
 func (d *DB) notifyMutation() {
 	if d.mutationHook != nil {
@@ -311,7 +234,7 @@ func (d *DB) notifyMutation() {
 	}
 }
 
-func (d *DB) RecordMutation(ctx context.Context, songIDs []string, wholeRepository bool) error {
+func (d *DB) RecordMutation(ctx context.Context) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}

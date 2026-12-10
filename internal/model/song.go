@@ -59,14 +59,6 @@ type SongProperties struct {
 	Hash          string
 }
 
-type ImportCandidateDetails struct {
-	Path          string
-	Format        string
-	BitRateBps    *uint32
-	FileSizeBytes uint64
-	DurationMS    *int64
-}
-
 type ExpandedImportPaths struct {
 	Paths     []string
 	SongCount int

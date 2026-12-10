@@ -192,8 +192,3 @@ type IntegrityReport struct {
 	EmptyOptionalAssets   []ManagedAssetIssue
 	OrphanedManagedFiles  []string
 }
-
-type IntegrityCleanupResult struct {
-	DeletedSongHashes []string
-	SkippedSongHashes []string
-}
