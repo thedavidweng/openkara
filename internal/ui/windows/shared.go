@@ -8,10 +8,7 @@ import (
 )
 
 func tr(store *appstate.Store, key string, vars ...map[string]any) string {
-	if store != nil && store.Services != nil && store.Services.I18n != nil {
-		return store.Services.I18n.T(key, vars...)
-	}
-	return key
+	return store.T(key, vars...)
 }
 
 func runValue[T any](store *appstate.Store, action string, fn func(context.Context) (T, error), apply func(T)) {

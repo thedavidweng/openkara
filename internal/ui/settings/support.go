@@ -28,10 +28,7 @@ func tr(store *appstate.Store, key string, vars ...map[string]any) string {
 }
 
 func trd(store *appstate.Store, key string, vars ...map[string]any) func() string {
-	return func() string {
-		store.Locale.Get()
-		return tr(store, key, vars...)
-	}
+	return store.TD(key, vars...)
 }
 
 func strv(value *string, fallback string) string {
