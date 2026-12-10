@@ -54,7 +54,7 @@ func planarToInterleavedInto(dst, planar []float32, segment, frames int) []float
 	return dst
 }
 
-func separatePCM(ctx context.Context, backend InferenceBackend, input PCM, mode model.StemMode, outDir string, format StemFormat, progress func(float32)) error {
+func separatePCM(ctx context.Context, backend InferenceBackend, input PCM, mode model.StemMode, outDir string, progress func(float32)) error {
 	pcm, err := NormalizePCM(input)
 	if err != nil {
 		return err
@@ -78,7 +78,7 @@ func separatePCM(ctx context.Context, backend InferenceBackend, input PCM, mode 
 	writers := make([]*stemSink, len(stemNames))
 	for i, n := range stemNames {
 		rings[i] = NewOlaRing(Channels, segment, hop, total)
-		writers[i] = newStemSink(outDir, n, format)
+		writers[i] = newStemSink(outDir, n)
 	}
 	closed := false
 	defer func() {

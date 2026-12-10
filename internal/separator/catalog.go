@@ -641,14 +641,3 @@ func installModel(ctx context.Context, client HTTPClient, appDataDir string, d *
 	}
 	return writeJSONAtomic(modelMetaPath(dest), &modelMeta{ArtifactID: d.ArtifactID, SHA256: d.SHA256, Size: d.Size, Generation: generation, Version: d.Tag})
 }
-
-func removeModelFiles(appDataDir string, variant model.ModelVariant) error {
-	name := managedModelPath(appDataDir, variant)
-	if err := os.Remove(name); err != nil && !os.IsNotExist(err) {
-		return err
-	}
-	if err := os.Remove(modelMetaPath(name)); err != nil && !os.IsNotExist(err) {
-		return err
-	}
-	return nil
-}
