@@ -15,7 +15,7 @@ var eqPresets = []struct {
 	key   string
 	gains [5]float32
 }{
-	{"settings.eq.presetFlat", [5]float32{0, 0, 0, 0, 0}},
+	{"settings.eq.presetFlat", [5]float32{}},
 	{"settings.eq.presetVocalBoost", [5]float32{-1, -1, 2, 4, 1}},
 	{"settings.eq.presetBassBoost", [5]float32{6, 3, 0, 0, 1}},
 	{"settings.eq.presetTrebleBoost", [5]float32{0, 0, 0, 3, 6}},
@@ -26,16 +26,22 @@ var eqPresets = []struct {
 }
 
 func playbackPage(store *appstate.Store, theme uikit.Theme) {
-	settingsSection(store, theme, "settings.eq.label", "", func() { equalizerSettings(store, theme) })
-	settingsSection(store, theme, "settings.crossfade.label", "", func() { crossfadeSettings(store, theme) })
+	pageTitle(store, "settings.pages.playback")
+	section(store, "settings.eq.label", func() { equalizerSettings(store, theme) })
+	section(store, "settings.crossfade.label", func() { crossfadeSettings(store, theme) })
+	section(store, "settings.outputDevice.label", func() { outputDeviceRow(store) })
 }
 
 func equalizerSettings(store *appstate.Store, theme uikit.Theme) {
-	enabled := settingToggle(store, theme, store.EqSettings.Peek().Enabled, "settings.eq.enable", "settings.eq.description", func(value bool) {
+	enabled := ui.NewSignal(store.EqSettings.Peek().Enabled)
+	settingRow(store, "settings.eq.enable", "settings.eq.description", func() {
+		switchControl(store, tr(store, "settings.eq.enable"), enabled)
+	})
+	watchChanges(enabled.Get, func(value, _ bool) {
 		eq := store.EqSettings.Peek()
 		eq.Enabled = value
 		store.EqSettings.Set(eq)
-		persistConfig(store, "Save equalizer", func(c *config.AppConfig) { c.EqEnabled = &value })
+		persistConfig(store, tr(store, "settings.eq.enable"), func(c *config.AppConfig) { c.EqEnabled = &value })
 		if store.Services != nil && store.Services.Audio != nil {
 			store.Run(tr(store, "settings.eq.enable"), func(ctx context.Context) error {
 				_, err := store.Services.Audio.SetEqEnabled(ctx, value)
@@ -43,59 +49,35 @@ func equalizerSettings(store *appstate.Store, theme uikit.Theme) {
 			})
 		}
 	})
-	body := ui.Column().Style(style.Width(style.Fill), style.Gap(theme.Spacing.MD), style.Opacity(func() float32 {
+
+	body := ui.Column().Style(style.Width(style.Fill), style.Gap(10), style.Padding(4, 0, 0, 0), style.Opacity(func() float32 {
 		if enabled.Get() {
 			return 1
 		}
-		return 0.5
+		return 0.45
 	}))
 	body.Children(func() {
-		activePreset := func() string {
-			gains := [5]float32{}
-			for i, band := range store.EqSettings.Get().Bands {
-				gains[i] = band.GainDB
-			}
-			for _, preset := range eqPresets {
-				match := true
-				for i, gain := range preset.gains {
-					if diff := gain - gains[i]; diff >= 0.25 || diff <= -0.25 {
-						match = false
-						break
-					}
-				}
-				if match {
-					return preset.key
-				}
-			}
-			return ""
+		preset := ui.NewSignal(tr(store, "settings.eq.presetFlat"))
+		names := make([]string, len(eqPresets))
+		byName := map[string][5]float32{}
+		for i, item := range eqPresets {
+			names[i] = tr(store, item.key)
+			byName[names[i]] = item.gains
 		}
-		header := ui.Row().Style(style.Width(style.Fill), style.Align(style.Center))
-		header.Children(func() {
-			uikit.CompactFieldLabel(theme, trd(store, "settings.eq.presetLabel")).Style(style.Grow(1))
-			ui.Show(func() bool { return activePreset() == "" }, func() {
-				ui.Text(trd(store, "settings.eq.presetCustom")).Style(style.FontSize(theme.Type.Caption), style.TextColor(theme.TextDim))
-			})
+		settingRow(store, "settings.eq.presetLabel", "", func() {
+			ui.Select(preset, names).Label(tr(store, "settings.eq.presetLabel")).Style(style.Width(150))
+			textButton(trd(store, "settings.eq.reset"), func() { applyEqGains(store, [5]float32{}) })
 		})
-		presets := ui.Row().Style(style.Gap(theme.Spacing.XS), style.Wrap(true))
-		presets.Label(tr(store, "settings.eq.presetLabel"))
-		presets.Children(func() {
-			for _, preset := range eqPresets {
-				preset := preset
-				uikit.CompactPillButton(theme, trd(store, preset.key), func() bool { return activePreset() == preset.key }, func() { applyEqGains(store, preset.gains) })
+		watchChanges(preset.Get, func(name, _ string) {
+			if gains, ok := byName[name]; ok {
+				applyEqGains(store, gains)
 			}
 		})
-		bandLabels := []string{"settings.eq.band60", "settings.eq.band230", "settings.eq.band910", "settings.eq.band3600", "settings.eq.band14000"}
 		bandNames := []string{"settings.eq.bandNameBass", "settings.eq.bandNameLowMid", "settings.eq.bandNameMid", "settings.eq.bandNameHighMid", "settings.eq.bandNameTreble"}
+		bandHz := []string{"settings.eq.band60", "settings.eq.band230", "settings.eq.band910", "settings.eq.band3600", "settings.eq.band14000"}
 		for band := range 5 {
-			eqBandEditor(store, theme, band, bandNames[band], bandLabels[band])
+			eqBandEditor(store, theme, band, bandNames[band], bandHz[band])
 		}
-		scale := ui.Row().Style(style.Width(style.Fill))
-		scale.Children(func() {
-			ui.Text(trd(store, "settings.eq.minimumGain")).Style(style.FontSize(theme.Type.Caption), style.TextColor(theme.TextDim), style.Grow(1))
-			ui.Text(trd(store, "settings.eq.neutralGain")).Style(style.FontSize(theme.Type.Caption), style.TextColor(theme.TextDim), style.Grow(1), style.TextAlign(style.Center))
-			ui.Text(trd(store, "settings.eq.maximumGain")).Style(style.FontSize(theme.Type.Caption), style.TextColor(theme.TextDim), style.Grow(1), style.TextAlign(style.End))
-		})
-		uikit.Button(theme, trd(store, "settings.eq.reset"), uikit.ButtonOptions{Variant: uikit.ButtonGhost, Size: uikit.ButtonSmall, OnClick: func() { applyEqGains(store, [5]float32{}) }}).Style(style.AlignSelf(style.Start))
 	})
 }
 
@@ -106,7 +88,7 @@ func eqBandEditor(store *appstate.Store, theme uikit.Theme, band int, nameKey, f
 			gain.Set(float64(value))
 		}
 	})
-	ui.Watch(gain.Get, func(value, _ float64) {
+	watchChanges(gain.Get, func(value, _ float64) {
 		eq := store.EqSettings.Peek()
 		if eq.Bands[band].GainDB == float32(value) {
 			return
@@ -119,24 +101,25 @@ func eqBandEditor(store *appstate.Store, theme uikit.Theme, band int, nameKey, f
 		}
 		saveEqGains(store, gains)
 	})
-	head := ui.Row().Style(style.Width(style.Fill), style.Align(style.End), style.Gap(theme.Spacing.SM))
-	head.Children(func() {
-		ui.Text(trd(store, nameKey)).Style(style.FontSize(theme.Type.Small), style.FontWeight(style.Medium), style.TextColor(theme.Text), style.Grow(1))
-		ui.Text(trd(store, frequencyKey)).Style(style.FontSize(theme.Type.Caption), style.TextColor(theme.TextDim))
-		ui.Text(func() string {
-			value := gain.Get()
-			sign := ""
-			if value > 0 {
-				sign = "+"
-			}
-			return tr(store, "settings.eq.gainValue", map[string]any{"value": fmt.Sprintf("%s%.1f", sign, value)})
-		}).Style(style.FontSize(theme.Type.Caption), style.TextColor(theme.TextDim))
+	ui.Column().Style(style.Width(style.Fill), style.Gap(2)).Children(func() {
+		ui.Row().Style(style.Width(style.Fill), style.Align(style.End), style.Gap(8)).Children(func() {
+			ui.Text(trd(store, nameKey)).Style(style.FontSize(theme.Type.Small), style.TextColor(theme.Text), style.Grow(1))
+			ui.Text(trd(store, frequencyKey)).Style(style.FontSize(theme.Type.Caption), style.TextColor(theme.TextDim))
+			ui.Text(func() string {
+				value := gain.Get()
+				sign := ""
+				if value > 0 {
+					sign = "+"
+				}
+				return fmt.Sprintf("%s%.1f dB", sign, value)
+			}).Style(style.FontSize(theme.Type.Caption), style.TextColor(theme.TextDim), style.Width(58), style.TextAlign(style.End))
+		})
+		ui.Slider(gain, -12, 12).Label(tr(store, nameKey)).Style(style.Width(style.Fill), style.MinHeight(24))
 	})
-	uikit.CompactSlider(gain, -12, 12, 0.5, theme).Style(style.Width(style.Fill)).Label(tr(store, nameKey) + " " + tr(store, frequencyKey))
 }
 
 func saveEqGains(store *appstate.Store, gains [5]float32) {
-	persistConfig(store, "Save equalizer", func(c *config.AppConfig) { c.EqGainsDB = &gains })
+	persistConfig(store, tr(store, "settings.eq.label"), func(c *config.AppConfig) { c.EqGainsDB = &gains })
 	if store.Services != nil && store.Services.Audio != nil {
 		store.Run(tr(store, "settings.eq.label"), func(ctx context.Context) error {
 			_, err := store.Services.Audio.SetEqGains(ctx, gains)
@@ -147,49 +130,59 @@ func saveEqGains(store *appstate.Store, gains [5]float32) {
 
 func applyEqGains(store *appstate.Store, gains [5]float32) {
 	eq := store.EqSettings.Peek()
-	for i, gain := range gains {
-		eq.Bands[i].GainDB = gain
+	for i, value := range gains {
+		eq.Bands[i].GainDB = value
 	}
 	store.EqSettings.Set(eq)
 	saveEqGains(store, gains)
 }
 
 func crossfadeSettings(store *appstate.Store, theme uikit.Theme) {
-	enabled := settingToggle(store, theme, store.CrossfadeSettings.Peek().Enabled, "settings.crossfade.enable", "settings.crossfade.description", func(value bool) {
-		settings := store.CrossfadeSettings.Peek()
-		settings.Enabled = value
-		store.CrossfadeSettings.Set(settings)
-		persistConfig(store, "Save crossfade", func(c *config.AppConfig) { c.CrossfadeEnabled = &value })
-		if store.Services != nil && store.Services.Audio != nil {
-			store.Run(tr(store, "settings.crossfade.label"), func(ctx context.Context) error { return store.Services.Audio.SetCrossfade(ctx, settings) })
-		}
-	})
+	enabled := ui.NewSignal(store.CrossfadeSettings.Peek().Enabled)
 	duration := ui.NewSignal(float64(store.CrossfadeSettings.Peek().DurationMS))
-	body := ui.Column().Style(style.Width(style.Fill), style.Gap(theme.Spacing.SM), style.Opacity(func() float32 {
+	settingRow(store, "settings.crossfade.enable", "settings.crossfade.description", func() {
+		switchControl(store, tr(store, "settings.crossfade.enable"), enabled)
+	})
+	watchChanges(enabled.Get, func(value, _ bool) { saveCrossfade(store, value, uint32(duration.Peek())) })
+	ui.Column().Style(style.Width(style.Fill), style.Gap(2), style.Padding(4, 0, 0, 0), style.Opacity(func() float32 {
 		if enabled.Get() {
 			return 1
 		}
-		return 0.5
-	}))
-	body.Children(func() {
-		head := ui.Row().Style(style.Width(style.Fill), style.Align(style.Center))
-		head.Children(func() {
-			uikit.CompactFieldLabel(theme, trd(store, "settings.crossfade.duration")).Style(style.Grow(1))
+		return 0.45
+	})).Children(func() {
+		ui.Row().Style(style.Width(style.Fill)).Children(func() {
+			ui.Text(trd(store, "settings.crossfade.duration")).Style(style.FontSize(theme.Type.Small), style.TextColor(theme.Text), style.Grow(1))
 			ui.Text(func() string { return fmt.Sprintf("%.1f s", duration.Get()/1000) }).Style(style.FontSize(theme.Type.Caption), style.TextColor(theme.TextDim))
 		})
-		uikit.CompactSlider(duration, 500, 10000, 100, theme).Style(style.Width(style.Fill)).Label(tr(store, "settings.crossfade.duration"))
+		ui.Slider(duration, 500, 10000).Label(tr(store, "settings.crossfade.duration")).Style(style.Width(style.Fill), style.MinHeight(24))
 	})
-	ui.Watch(duration.Get, func(value, _ float64) {
-		settings := store.CrossfadeSettings.Peek()
-		ms := uint32(value)
-		if settings.DurationMS == ms {
-			return
-		}
-		settings.DurationMS = ms
-		store.CrossfadeSettings.Set(settings)
-		persistConfig(store, "Save crossfade", func(c *config.AppConfig) { c.CrossfadeDurationMS = &ms })
-		if store.Services != nil && store.Services.Audio != nil {
-			store.Run(tr(store, "settings.crossfade.label"), func(ctx context.Context) error { return store.Services.Audio.SetCrossfade(ctx, settings) })
-		}
+	watchChanges(duration.Get, func(value, _ float64) { saveCrossfade(store, enabled.Peek(), uint32(value)) })
+}
+
+func saveCrossfade(store *appstate.Store, enabled bool, durationMS uint32) {
+	settings := store.CrossfadeSettings.Peek()
+	if settings.Enabled == enabled && settings.DurationMS == durationMS {
+		return
+	}
+	settings.Enabled, settings.DurationMS = enabled, durationMS
+	store.CrossfadeSettings.Set(settings)
+	persistConfig(store, tr(store, "settings.crossfade.label"), func(c *config.AppConfig) {
+		c.CrossfadeEnabled = &enabled
+		c.CrossfadeDurationMS = &durationMS
+	})
+	if store.Services != nil && store.Services.Audio != nil {
+		store.Run(tr(store, "settings.crossfade.label"), func(ctx context.Context) error { return store.Services.Audio.SetCrossfade(ctx, settings) })
+	}
+}
+
+func outputDeviceRow(store *appstate.Store) {
+	defaultLabel := tr(store, "settings.outputDevice.systemDefault")
+	selected := ui.NewSignal(defaultLabel)
+	settingRow(store, "settings.outputDevice.output", "settings.outputDevice.description", func() {
+		ui.Select(selected, []string{defaultLabel}).Label(tr(store, "settings.outputDevice.label")).Style(style.Width(170))
+	})
+	watchChanges(selected.Get, func(string, string) {
+		store.AudioOutputDevice.Set("")
+		persistConfig(store, tr(store, "settings.outputDevice.label"), func(c *config.AppConfig) { c.OutputDeviceID = nil })
 	})
 }

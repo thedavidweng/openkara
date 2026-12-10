@@ -13,6 +13,9 @@ import (
 )
 
 func onlineSourcesPage(store *appstate.Store, theme uikit.Theme) {
+	pageTitle(store, "settings.pages.onlineSources")
+	inputting := ui.NewSignal[*inputRequest](nil)
+	confirming := ui.NewSignal[*confirmRequest](nil)
 	registries := ui.NewSignalFunc[[]model.SourceRegistry](nil, nil)
 	market := ui.NewSignalFunc[[]model.SourceMarketEntry](nil, nil)
 	refresh := func() {
@@ -30,172 +33,277 @@ func onlineSourcesPage(store *appstate.Store, theme uikit.Theme) {
 		store.Run(tr(store, "settings.streaming.refresh"), func(ctx context.Context) error {
 			_, err := store.Services.SourceHost.RefreshRegistries(ctx)
 			if err == nil {
-				store.RefreshStreaming()
-				refresh()
+				store.Post(func() { store.RefreshStreaming(); refresh() })
 			}
 			return err
 		})
 	}
 
-	settingsSection(store, theme, "settings.onlineSources.label", "", func() {
-		uikit.CompactDescription(theme, trd(store, "settings.onlineSources.description"))
-		enabled := cfgSig(store, false, func(c *config.AppConfig) bool { return c.EffectiveYoutubeSourceEnabled() })
-		settingToggle(store, theme, enabled.Peek(), "settings.onlineSources.youtube", "settings.onlineSources.youtubeDescription", func(value bool) {
-			enabled.Set(value)
-			persistConfig(store, "Save YouTube source", func(c *config.AppConfig) { c.YoutubeSourceEnabled = &value })
+	section(store, "settings.onlineSources.label", func() {
+		youTube := cfgSig(store, false, func(c *config.AppConfig) bool { return c.EffectiveYoutubeSourceEnabled() })
+		settingRow(store, "settings.onlineSources.youtube", "settings.onlineSources.youtubeDescription", func() {
+			switchControl(store, tr(store, "settings.onlineSources.youtube"), youTube)
+		})
+		watchChanges(youTube.Get, func(value, _ bool) {
+			persistConfig(store, tr(store, "settings.onlineSources.youtube"), func(c *config.AppConfig) { c.YoutubeSourceEnabled = &value })
 			if store.Services != nil && store.Services.Catalog != nil {
 				store.Run(tr(store, "settings.onlineSources.youtube"), func(ctx context.Context) error { return store.Services.Catalog.SetYouTubeEnabled(ctx, value) })
 			}
 		})
-		streamingSettings(store, theme, checkUpdates, registries, market)
 	})
+
+	tab := ui.NewSignal(0)
+	ui.Row().Style(style.Width(style.Fill), style.Justify(style.Center), style.Padding(2, 0, 8, 0)).Children(func() {
+		ui.Segmented(tab, tr(store, "settings.streaming.tabs.installedPlain"), tr(store, "settings.streaming.tabs.discover")).Label(tr(store, "settings.streaming.tabsLabel"))
+	})
+	ui.Dynamic(func() {
+		if tab.Get() == 0 {
+			installedSources(store, theme, checkUpdates, confirming)
+		} else {
+			discoverSources(store, theme, checkUpdates, registries, market, inputting, confirming)
+		}
+	})
+	localInputDialog(store, inputting)
+	localConfirmDialog(store, confirming)
 }
 
-func streamingSettings(store *appstate.Store, theme uikit.Theme, checkUpdates func(), registries *ui.Signal[[]model.SourceRegistry], market *ui.Signal[[]model.SourceMarketEntry]) {
-	uikit.SectionHeader(theme, trd(store, "settings.streaming.title"))
-	tab := ui.NewSignal("installed")
-	installedLabel := func() string {
-		store.Locale.Get()
-		count := 0
-		for _, source := range store.StreamingSources.Get() {
-			if source.InstalledVersion != nil {
-				count++
-			}
-		}
-		return tr(store, "settings.streaming.tabs.installed", map[string]any{"count": count})
-	}
-	tabs := ui.Row().Style(style.Gap(theme.Spacing.SM))
-	tabs.Children(func() {
-		uikit.CompactPillButton(theme, installedLabel, func() bool { return tab.Get() == "installed" }, func() { tab.Set("installed") })
-		uikit.CompactPillButton(theme, trd(store, "settings.streaming.tabs.discover"), func() bool { return tab.Get() == "discover" }, func() { tab.Set("discover") })
+func installedSources(store *appstate.Store, theme uikit.Theme, checkUpdates func(), confirming *ui.Signal[*confirmRequest]) {
+	details := ui.NewSignal[*model.StreamingSource](nil)
+	ui.Row().Style(style.Width(style.Fill), style.Align(style.Center)).Children(func() {
+		ui.Text(trd(store, "settings.streaming.autoUpdateNotice")).Style(style.FontSize(theme.Type.Caption+1), style.TextColor(theme.TextDim), style.Grow(1))
+		textButton(trd(store, "settings.streaming.refresh"), checkUpdates)
 	})
-	ui.Show(func() bool { return tab.Get() == "installed" }, func() {
-		header := ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(theme.Spacing.SM))
-		header.Children(func() {
-			ui.Text(trd(store, "settings.streaming.autoUpdateNotice")).Style(style.FontSize(theme.Type.Small), style.TextColor(theme.TextDim), style.Grow(1))
-			smallButton(theme, trd(store, "settings.streaming.refresh"), uikit.IconRefresh, checkUpdates)
-		})
-		ui.Show(func() bool { return len(store.StreamingSources.Get()) == 0 }, func() {
-			ui.Text(trd(store, "settings.streaming.empty")).Style(style.FontSize(theme.Type.Body), style.TextColor(theme.TextDim))
-		})
-		ui.For(store.StreamingSources, func(source model.StreamingSource) string { return source.SourceID }, func(source model.StreamingSource) {
-			streamingSourceRow(store, theme, source)
-		})
-	}, func() {
-		discoverSources(store, theme, checkUpdates, registries, market)
+	ui.Show(func() bool { return len(store.StreamingSources.Get()) == 0 }, func() {
+		ui.Text(trd(store, "settings.streaming.empty")).Style(style.FontSize(theme.Type.Body), style.TextColor(theme.TextDim), style.Padding(8, 0))
 	})
+	ui.For(store.StreamingSources, func(source model.StreamingSource) string { return source.SourceID }, func(source model.StreamingSource) {
+		sourceRow(store, theme, source, details, confirming)
+	})
+	sourceDetailsDialog(store, details)
 }
 
-func insetPanel(theme uikit.Theme, body func()) {
-	ui.Column().Style(style.Width(style.Fill), style.Gap(theme.Spacing.XS), style.Padding(theme.Spacing.SM), uikit.CompactPanel(theme, theme.Radius.MD)).Children(body)
-}
-
-func streamingSourceRow(store *appstate.Store, theme uikit.Theme, source model.StreamingSource) {
-	insetPanel(theme, func() {
-		title := ui.Row().Style(style.Gap(theme.Spacing.SM), style.Align(style.Center))
-		title.Children(func() {
-			ui.Text(source.Name).Style(style.FontWeight(style.Medium), style.TextColor(theme.Text))
-			variant := uikit.BadgeNeutral
-			if source.State == model.SourceReady {
-				variant = uikit.BadgeSuccess
-			}
-			uikit.Badge(theme, trd(store, "settings.streaming.states."+string(source.State)), variant)
-		})
-		ui.Text(func() string {
-			parts := []string{}
-			if source.InstalledVersion != nil {
-				parts = append(parts, tr(store, "settings.streaming.installed")+" "+*source.InstalledVersion)
-			}
-			if source.AvailableVersion != nil {
-				parts = append(parts, tr(store, "settings.streaming.available")+" "+*source.AvailableVersion)
-			}
-			return strings.Join(parts, " · ")
-		}).Style(style.FontSize(theme.Type.Small), style.TextColor(theme.TextDim))
-		if store.Services == nil || store.Services.SourceHost == nil {
-			return
-		}
-		run := func(action func(context.Context) error) func() {
-			return func() { svcTask(store, "settings.streaming.title", action, store.RefreshStreaming) }
-		}
-		label := tr(store, "settings.streaming.enable")
-		if source.Enabled {
-			label = tr(store, "settings.streaming.disable")
-		}
-		actions := ui.Row().Style(style.Gap(theme.Spacing.XS), style.Wrap(true))
-		actions.Children(func() {
-			smallButton(theme, label, "", run(func(ctx context.Context) error {
-				return store.Services.SourceHost.SetSourceEnabled(ctx, source.SourceID, !source.Enabled)
-			}))
-			if source.AvailableVersion != nil {
-				smallButton(theme, trd(store, "settings.runtime.updateButton"), uikit.IconDownload, run(func(ctx context.Context) error { return store.Services.SourceHost.UpdateSource(ctx, source.SourceID) }))
-			}
-			smallButton(theme, trd(store, "settings.streaming.uninstall"), uikit.IconTrash, func() {
-				store.ShowDialog(appstate.ActiveDialogState{Kind: appstate.DialogSourceAction, SourceAction: &appstate.SourceActionDialog{
-					SourceID: source.SourceID, Action: "uninstall", Title: tr(store, "settings.streaming.confirmUninstall"),
-					Message: source.Name + "\n" + tr(store, "settings.streaming.libraryRetained"), ConfirmLabel: tr(store, "settings.streaming.uninstall"), Danger: true,
-				}})
-			})
-		})
-	})
-}
-
-func discoverSources(store *appstate.Store, theme uikit.Theme, checkUpdates func(), registries *ui.Signal[[]model.SourceRegistry], market *ui.Signal[[]model.SourceMarketEntry]) {
-	uikit.CompactDescription(theme, trd(store, "settings.streaming.trustNotice"))
-	ui.For(registries, func(registry model.SourceRegistry) string { return registry.RegistryID }, func(registry model.SourceRegistry) {
-		insetPanel(theme, func() {
-			title := ui.Row().Style(style.Gap(theme.Spacing.SM), style.Align(style.Center))
-			title.Children(func() {
-				ui.Text(registry.DisplayName).Style(style.FontWeight(style.Medium), style.TextColor(theme.Text))
-				if registry.Official {
-					uikit.Badge(theme, trd(store, "settings.streaming.official"), uikit.BadgeAccent)
+func sourceRow(store *appstate.Store, theme uikit.Theme, source model.StreamingSource, details *ui.Signal[*model.StreamingSource], confirming *ui.Signal[*confirmRequest]) {
+	enabled := ui.NewSignal(source.Enabled)
+	row := ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(12), style.Padding(7, 0), style.MinHeight(32))
+	row.Children(func() {
+		ui.Column().Style(style.Grow(1), style.MinWidth(0.01), style.Gap(1)).Children(func() {
+			ui.Text(source.Name).Style(style.FontSize(theme.Type.Body), style.TextColor(theme.Text), style.MaxLines(1))
+			ui.Text(func() string {
+				store.Locale.Get()
+				parts := []string{tr(store, "settings.streaming.states."+string(source.State))}
+				if source.InstalledVersion != nil {
+					parts = append(parts, tr(store, "settings.streaming.installed")+" "+*source.InstalledVersion)
 				}
-			})
-			ui.Text(registry.URL).Style(style.FontSize(theme.Type.Small), style.TextColor(theme.TextDim), style.MaxLines(1))
-			if !registry.Official {
-				smallButton(theme, trd(store, "settings.streaming.registries.remove"), "", func() {
-					if store.Services != nil && store.Services.SourceHost != nil {
-						runList(store, tr(store, "settings.streaming.registries.remove"), func(ctx context.Context) ([]model.SourceRegistry, error) {
-							return store.Services.SourceHost.RemoveRegistry(ctx, registry.RegistryID)
-						}, registries.Set)
-					}
-				}).Style(style.AlignSelf(style.Start))
+				if source.AvailableVersion != nil && source.AvailableVersion != source.InstalledVersion {
+					parts = append(parts, tr(store, "settings.streaming.available")+" "+*source.AvailableVersion)
+				}
+				if source.LastError != nil {
+					parts = append(parts, source.LastError.Message)
+				}
+				return strings.Join(parts, " · ")
+			}).Style(style.FontSize(theme.Type.Caption+1), style.TextColor(theme.TextDim), style.LineHeight(1.25))
+		})
+		switchControl(store, tr(store, "settings.streaming.enable"), enabled)
+		moreButton(store, tr(store, "settings.streaming.moreActionsFor", map[string]any{"name": source.Name}), func(m *ui.Menu) {
+			if source.AvailableVersion != nil {
+				m.Item(tr(store, "settings.streaming.update")).OnClick(func() {
+					runSourceTask(store, func(ctx context.Context) error { return store.Services.SourceHost.UpdateSource(ctx, source.SourceID) })
+				})
 			}
+			m.Item(tr(store, "settings.streaming.details")).OnClick(func() {
+				copy := source
+				details.Set(&copy)
+			})
+			m.Separator()
+			m.Item(tr(store, "settings.streaming.uninstall")).Danger().OnClick(func() {
+				askConfirm(confirming, tr(store, "settings.streaming.confirmUninstall"), tr(store, "settings.streaming.libraryRetained"), tr(store, "settings.streaming.uninstall"), true, func() {
+					runSourceTask(store, func(ctx context.Context) error { return store.Services.SourceHost.RemoveSource(ctx, source.SourceID) })
+				})
+			})
 		})
 	})
-	actions := ui.Row().Style(style.Gap(theme.Spacing.SM))
-	actions.Children(func() {
-		smallButton(theme, trd(store, "settings.streaming.registries.add"), uikit.IconPlus, func() {
-			store.ShowDialog(appstate.ActiveDialogState{Kind: appstate.DialogInput, Input: &appstate.InputDialog{
-				Title: tr(store, "settings.streaming.registries.addTitle"), Message: tr(store, "settings.streaming.registries.urlLabel"), Placeholder: tr(store, "settings.streaming.registries.urlPlaceholder"), SubmitLabel: tr(store, "settings.streaming.registries.addConfirm"),
-				OnSubmit: func(url string) {
-					url = strings.TrimSpace(url)
-					if store.Services == nil || store.Services.SourceHost == nil || url == "" {
-						return
-					}
-					runList(store, tr(store, "settings.streaming.registries.add"), func(ctx context.Context) ([]model.SourceRegistry, error) {
-						return store.Services.SourceHost.AddRegistry(ctx, url)
-					}, registries.Set)
-				},
-			}})
+	watchChanges(enabled.Get, func(value, _ bool) {
+		runSourceTask(store, func(ctx context.Context) error {
+			return store.Services.SourceHost.SetSourceEnabled(ctx, source.SourceID, value)
 		})
-		smallButton(theme, trd(store, "settings.streaming.refresh"), uikit.IconRefresh, checkUpdates)
+	})
+}
+
+func runSourceTask(store *appstate.Store, run func(context.Context) error) {
+	if store.Services == nil || store.Services.SourceHost == nil {
+		return
+	}
+	svcTask(store, "settings.streaming.title", run, store.RefreshStreaming)
+}
+
+func sourceDetailsDialog(store *appstate.Store, details *ui.Signal[*model.StreamingSource]) {
+	ui.DialogFor(details, func(source *model.StreamingSource, panel ui.Element) {
+		panel.Label(source.Name).Style(style.Width(440), style.MaxWidth(440))
+		ui.Text(source.Name).Style(style.FontSize(15), style.FontWeight(style.Semibold))
+		ui.Column().Style(style.Width(style.Fill), style.Gap(7)).Children(func() {
+			if source.Description != "" {
+				ui.Text(source.Description).Style(style.FontSize(12), style.LineHeight(1.3))
+			}
+			detailLine(tr(store, "settings.streaming.license"), source.License)
+			if source.InstalledVersion != nil {
+				detailLine(tr(store, "settings.streaming.installed"), *source.InstalledVersion)
+			}
+			if source.AvailableVersion != nil {
+				detailLine(tr(store, "settings.streaming.available"), *source.AvailableVersion)
+			}
+			if source.Manifest != nil {
+				origins := append(append([]string(nil), source.Manifest.ResourceOrigins...), source.Manifest.MediaOrigins...)
+				if len(origins) == 0 {
+					ui.Text(trd(store, "settings.streaming.market.noOrigins")).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted))
+				} else {
+					detailLine(tr(store, "settings.streaming.market.origins"), strings.Join(origins, "\n"))
+				}
+				if len(source.Manifest.Capabilities) > 0 {
+					detailLine(tr(store, "settings.streaming.market.capabilities"), strings.Join(source.Manifest.Capabilities, ", "))
+				}
+			}
+		})
+		ui.Row().Style(style.Width(style.Fill), style.Justify(style.End), style.Padding(8, 0, 0, 0)).Children(func() {
+			ui.Button(trd(store, "common.close")).OnClick(func() { details.Set(nil) })
+		})
+	})
+}
+
+func discoverSources(store *appstate.Store, theme uikit.Theme, checkUpdates func(), registries *ui.Signal[[]model.SourceRegistry], market *ui.Signal[[]model.SourceMarketEntry], inputting *ui.Signal[*inputRequest], confirming *ui.Signal[*confirmRequest]) {
+	installing := ui.NewSignal[*model.SourceMarketEntry](nil)
+	ui.Row().Style(style.Width(style.Fill), style.Align(style.Center)).Children(func() {
+		ui.Text(trd(store, "settings.streaming.trustNotice")).Style(style.FontSize(theme.Type.Caption+1), style.TextColor(theme.TextDim), style.LineHeight(1.25), style.Grow(1))
+		textButton(trd(store, "settings.streaming.refresh"), checkUpdates)
 	})
 	ui.Show(func() bool { return len(market.Get()) == 0 }, func() {
-		ui.Text(trd(store, "settings.streaming.market.empty")).Style(style.FontSize(theme.Type.Body), style.TextColor(theme.TextDim))
+		ui.Text(func() string {
+			if len(registries.Get()) == 0 {
+				return tr(store, "settings.streaming.market.emptyNoRegistries")
+			}
+			return tr(store, "settings.streaming.market.empty")
+		}).Style(style.FontSize(theme.Type.Body), style.TextColor(theme.TextDim), style.Padding(8, 0))
 	})
 	ui.For(market, func(entry model.SourceMarketEntry) string { return entry.RegistryID + "/" + entry.PackageID }, func(entry model.SourceMarketEntry) {
-		insetPanel(theme, func() {
-			ui.Text(entry.Name).Style(style.FontWeight(style.Medium), style.TextColor(theme.Text))
-			if entry.Description != "" {
-				ui.Text(entry.Description).Style(style.FontSize(theme.Type.Small), style.TextColor(theme.TextDim))
+		marketRow(store, theme, entry, installing)
+	})
+	open := ui.NewSignal(false)
+	ui.Collapsible(tr(store, "settings.streaming.registries.title"), open, func() {
+		registryEditor(store, theme, registries, inputting, confirming)
+	}).Style(style.Width(style.Fill), style.Padding(10, 0, 0, 0))
+	localSourceMarketDialog(store, installing)
+}
+
+func marketRow(store *appstate.Store, theme uikit.Theme, entry model.SourceMarketEntry, installing *ui.Signal[*model.SourceMarketEntry]) {
+	row := ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(12), style.Padding(7, 0), style.MinHeight(32))
+	row.Children(func() {
+		ui.Column().Style(style.Grow(1), style.MinWidth(0.01), style.Gap(1)).Children(func() {
+			ui.Text(entry.Name).Style(style.FontSize(theme.Type.Body), style.TextColor(theme.Text), style.MaxLines(1))
+			ui.Text(func() string {
+				parts := []string{entry.Description}
+				if entry.License != "" {
+					parts = append(parts, tr(store, "settings.streaming.license")+" "+entry.License)
+				}
+				if entry.Installed != nil {
+					parts = append(parts, tr(store, "settings.streaming.market.installed"))
+				}
+				return strings.Join(parts, " · ")
+			}).Style(style.FontSize(theme.Type.Caption+1), style.TextColor(theme.TextDim), style.LineHeight(1.25), style.MaxLines(2))
+		})
+		label := trd(store, "settings.streaming.install")
+		if entry.Installed != nil {
+			label = trd(store, "settings.streaming.market.replace")
+		}
+		textButton(label, func() {
+			copy := entry
+			installing.Set(&copy)
+		})
+	})
+}
+
+func registryEditor(store *appstate.Store, theme uikit.Theme, registries *ui.Signal[[]model.SourceRegistry], inputting *ui.Signal[*inputRequest], confirming *ui.Signal[*confirmRequest]) {
+	ui.Text(trd(store, "settings.streaming.registries.description")).Style(style.FontSize(theme.Type.Caption+1), style.TextColor(theme.TextDim), style.LineHeight(1.3), style.Padding(4, 0))
+	ui.For(registries, func(registry model.SourceRegistry) string { return registry.RegistryID }, func(registry model.SourceRegistry) {
+		row := ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(8), style.Padding(5, 0))
+		row.Children(func() {
+			ui.Column().Style(style.Grow(1), style.MinWidth(0.01)).Children(func() {
+				name := registry.DisplayName
+				if registry.Official {
+					name += " · " + tr(store, "settings.streaming.official")
+				}
+				ui.Text(name).Style(style.FontSize(theme.Type.Body), style.TextColor(theme.Text))
+				ui.Text(registry.URL).Style(style.FontSize(theme.Type.Caption+1), style.TextColor(theme.TextDim), style.MaxLines(1))
+			})
+			if !registry.Official {
+				destructiveButton(trd(store, "settings.streaming.registries.remove"), func() {
+					askConfirm(confirming, tr(store, "settings.streaming.registries.removeTitle"), tr(store, "settings.streaming.registries.removeBody", map[string]any{"name": registry.DisplayName}), tr(store, "settings.streaming.registries.remove"), true, func() {
+						runSourceTask(store, func(ctx context.Context) error {
+							_, err := store.Services.SourceHost.RemoveRegistry(ctx, registry.RegistryID)
+							return err
+						})
+					})
+				})
 			}
-			if entry.Installed != nil {
-				uikit.Badge(theme, trd(store, "settings.streaming.market.installed"), uikit.BadgeSuccess).Style(style.AlignSelf(style.Start))
+		})
+	})
+	ui.Row().Style(style.Width(style.Fill), style.Justify(style.End), style.Padding(5, 0)).Children(func() {
+		textButton(trd(store, "settings.streaming.registries.add"), func() {
+			inputting.Set(&inputRequest{title: tr(store, "settings.streaming.registries.addTitle"), message: tr(store, "settings.streaming.registries.urlLabel"), placeholder: tr(store, "settings.streaming.registries.urlPlaceholder"), submitLabel: tr(store, "settings.streaming.registries.addConfirm"), onSubmit: func(raw string) {
+				if raw = strings.TrimSpace(raw); raw != "" {
+					confirmRegistryAdd(store, confirming, raw)
+				}
+			}})
+		})
+	})
+}
+
+func confirmRegistryAdd(store *appstate.Store, confirming *ui.Signal[*confirmRequest], raw string) {
+	askConfirm(confirming, tr(store, "settings.streaming.registries.addTitle"), tr(store, "settings.streaming.registries.addBody", map[string]any{"url": raw}), tr(store, "settings.streaming.registries.addConfirm"), false, func() {
+		runSourceTask(store, func(ctx context.Context) error {
+			_, err := store.Services.SourceHost.AddRegistry(ctx, raw)
+			return err
+		})
+	})
+}
+
+func localSourceMarketDialog(store *appstate.Store, installing *ui.Signal[*model.SourceMarketEntry]) {
+	ui.DialogFor(installing, func(entry *model.SourceMarketEntry, panel ui.Element) {
+		title := tr(store, "settings.streaming.market.installTitle", map[string]any{"name": entry.Name})
+		panel.Label(title).Style(style.Width(470), style.MaxWidth(470), style.Padding(18), style.Gap(12))
+		ui.Text(title).Style(style.FontSize(15), style.FontWeight(style.Semibold))
+		ui.Text(trd(store, "settings.streaming.market.installBody")).Style(style.FontSize(12), style.LineHeight(1.3))
+		detailLine(tr(store, "settings.streaming.market.packageId"), entry.PackageID)
+		detailLine(tr(store, "settings.streaming.market.registry"), entry.RegistryID)
+		detailLine(tr(store, "settings.streaming.license"), entry.License)
+		if len(entry.Versions) > 0 {
+			version := entry.Versions[0]
+			detailLine(tr(store, "settings.streaming.market.version"), version.Version+" · "+fmtBytes(version.Size))
+			origins := append(append([]string(nil), version.ResourceOrigins...), version.MediaOrigins...)
+			if len(origins) == 0 {
+				ui.Text(trd(store, "settings.streaming.market.noOrigins")).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted))
 			} else {
-				smallButton(theme, trd(store, "settings.streaming.market.install"), "", func() {
-					store.ShowDialog(appstate.ActiveDialogState{Kind: appstate.DialogSourceMarket, SourceMarket: &appstate.SourceMarketDialog{Entry: &entry}})
-				}).Style(style.AlignSelf(style.Start))
+				detailLine(tr(store, "settings.streaming.market.origins"), strings.Join(origins, "\n"))
 			}
+			if len(version.Capabilities) > 0 {
+				detailLine(tr(store, "settings.streaming.market.capabilities"), strings.Join(version.Capabilities, ", "))
+			}
+		}
+		ui.Row().Style(style.Width(style.Fill), style.Justify(style.End), style.Gap(8), style.Padding(6, 0, 0, 0)).Children(func() {
+			ui.Button(trd(store, "common.cancel")).OnClick(func() { installing.Set(nil) })
+			ui.PrimaryButton(trd(store, "settings.streaming.market.installConfirm")).OnClick(func() {
+				installing.Set(nil)
+				if store.Services == nil || store.Services.SourceHost == nil {
+					return
+				}
+				version := ""
+				if entry.InstallableVersion != nil {
+					version = *entry.InstallableVersion
+				} else if len(entry.Versions) > 0 {
+					version = entry.Versions[0].Version
+				}
+				svcTask(store, "settings.streaming.market.install", func(ctx context.Context) error {
+					return store.Services.SourceHost.InstallSource(ctx, entry.RegistryID, entry.PackageID, version, nil)
+				}, store.RefreshStreaming)
+			})
 		})
 	})
 }
