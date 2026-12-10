@@ -373,14 +373,14 @@ func qrBitmap(content string) (*ui.Bitmap, error) {
 // web sign-in windows when the active challenge asks for one.
 func SignInChallengeView(store *appstate.Store, manager *SignInManager) ui.Element {
 	theme := streamingTheme(store)
-	box := ui.Column().Style(style.Width(style.Fill), style.Align(style.Center))
+	box := ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Grow(1), style.Align(style.Center), style.Justify(style.Center))
 	box.Children(func() {
 		ui.Dynamic(func() {
 			challenge := store.ActiveSignInChallenge.Get()
 			uikit.Card(theme, func() {
 				ui.Text(tr(store, "a11y.connectAccount")).Style(style.FontSize(13), style.FontWeight(style.Semibold), style.TextColor(theme.Text), style.TextAlign(style.Center))
 				if challenge == nil {
-					uikit.Button(theme, "Sign in", uikit.ButtonOptions{Variant: uikit.ButtonSecondary, Size: uikit.ButtonSmall, OnClick: func() {
+					uikit.Button(theme, tr(store, "catalog.streaming.connect"), uikit.ButtonOptions{Variant: uikit.ButtonSecondary, Size: uikit.ButtonSmall, OnClick: func() {
 						if manager != nil {
 							if source := activeStreamingSource(store); source != nil {
 								manager.Begin(source.SourceID)
@@ -409,7 +409,7 @@ func SignInChallengeView(store *appstate.Store, manager *SignInManager) ui.Eleme
 					ui.Text(text).Style(style.TextColor(theme.Text), style.FontSize(13), style.TextAlign(style.Center), style.Wrap(true))
 				}
 				startSignInPolling(store, *challenge)
-				uikit.Button(theme, "Cancel", uikit.ButtonOptions{Variant: uikit.ButtonSecondary, Size: uikit.ButtonSmall, OnClick: func() {
+				uikit.Button(theme, tr(store, "common.cancel"), uikit.ButtonOptions{Variant: uikit.ButtonSecondary, Size: uikit.ButtonSmall, OnClick: func() {
 					cancelStreamingSignIn(store, *challenge)
 					store.ActiveSignInChallenge.Set(nil)
 				}})

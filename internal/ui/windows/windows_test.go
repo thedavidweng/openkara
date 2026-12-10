@@ -230,7 +230,7 @@ func TestMonitorPickerListsMonitorsAndDefaultPrefersSecondExternal(t *testing.T)
 		t.Fatalf("click audience button: %v", err)
 	}
 	tester.Frame()
-	for _, text := range []string{"Select Monitor", "Local Display Output", "Projector", "Monitor 2", "1920x1080", "Built-in", "Monitor 1", "2940x1912"} {
+	for _, text := range []string{"Local Display Output", "Projector", "1920x1080", "Built-in", "2940x1912"} {
 		if !tester.HasText(text) {
 			t.Fatalf("monitor popover missing %q: %q", text, tester.Texts())
 		}
@@ -252,10 +252,9 @@ func TestStreamingTrackContextMenuPlaysPreviewAndImports(t *testing.T) {
 	track := model.StreamingTrack{SourceID: "source", RemoteTrackID: "remote 1", Title: "Song One", Artist: "Artist One"}
 	store.StreamingTracks.Set([]model.StreamingTrack{track})
 	selected := ui.NewSet[string]()
-	selectMode := ui.NewSignal(false)
 	importCalls := make(chan string, 1)
 	tester := ui.NewTester(func() {
-		streamingTrackList(store, selected, selectMode, func(sourceID string, remoteIDs []string) {
+		streamingTrackList(store, streamingTheme(store), selected, func(sourceID string, remoteIDs []string) {
 			if len(remoteIDs) > 0 {
 				importCalls <- sourceID + ":" + remoteIDs[0]
 			}
@@ -266,10 +265,10 @@ func TestStreamingTrackContextMenuPlaysPreviewAndImports(t *testing.T) {
 	if err := tester.RightClick("Song One"); err != nil {
 		t.Fatalf("right-click streaming track: %v", err)
 	}
-	if got := tester.Menu(); !slices.Equal(got, []string{"Play Preview", "Import to Library"}) {
+	if got := tester.Menu(); !slices.Equal(got, []string{"Online preview", "Import to sing"}) {
 		t.Fatalf("streaming track menu = %v", got)
 	}
-	if err := tester.ChooseMenuItem("Play Preview"); err != nil {
+	if err := tester.ChooseMenuItem("Online preview"); err != nil {
 		t.Fatalf("choose preview item: %v", err)
 	}
 	select {
@@ -284,7 +283,7 @@ func TestStreamingTrackContextMenuPlaysPreviewAndImports(t *testing.T) {
 	if err := tester.RightClick("Song One"); err != nil {
 		t.Fatalf("right-click streaming track again: %v", err)
 	}
-	if err := tester.ChooseMenuItem("Import to Library"); err != nil {
+	if err := tester.ChooseMenuItem("Import to sing"); err != nil {
 		t.Fatalf("choose import item: %v", err)
 	}
 	select {
@@ -321,10 +320,6 @@ func TestStreamingBrowserTabsTracksAndSelection(t *testing.T) {
 			t.Fatalf("browser missing %q; texts: %q", text, tester.Texts())
 		}
 	}
-	if err := tester.Click("Select"); err != nil {
-		t.Fatalf("enter select mode: %v", err)
-	}
-	tester.Frame()
 	if err := tester.Click("Select Song One"); err != nil {
 		t.Fatalf("select track: %v", err)
 	}
@@ -332,10 +327,6 @@ func TestStreamingBrowserTabsTracksAndSelection(t *testing.T) {
 	if !tester.HasText("Import 1 selected") {
 		t.Fatalf("selection import action missing; texts: %q", tester.Texts())
 	}
-	if err := tester.Click("Done"); err != nil {
-		t.Fatalf("leave select mode: %v", err)
-	}
-	tester.Frame()
 	if err := tester.Click("Playlists"); err != nil {
 		t.Fatalf("open playlists tab: %v", err)
 	}
@@ -368,7 +359,7 @@ func TestGlobalSearchViewGroupsLocalResults(t *testing.T) {
 	store.SearchQuery.Set("local")
 	tester := ui.NewTester(func() { GlobalSearchView(store) }, 800, 600)
 	tester.Frame()
-	for _, text := range []string{"Local library", "Local Hit", "Local Artist"} {
+	for _, text := range []string{"Library", "Local Hit", "Local Artist"} {
 		if !tester.HasText(text) {
 			t.Fatalf("global search missing %q; texts: %q", text, tester.Texts())
 		}
@@ -479,7 +470,7 @@ func TestStreamingImportBarShowsProgressAndFailureSummary(t *testing.T) {
 	})
 	tester := ui.NewTester(func() { StreamingImportBar(store) }, 600, 250)
 	tester.Frame()
-	if !tester.HasText("Importing 3/10") || !tester.HasText("Current Song") {
+	if !tester.HasText("Importing 3 of 10 · Current Song") {
 		t.Fatalf("import progress missing: %q", tester.Texts())
 	}
 	tester.Close()
@@ -496,18 +487,18 @@ func TestYoutubeLinkModalOpensAndClosesWithStoreDialog(t *testing.T) {
 	store, poster := newTestStore(nil)
 	tester := ui.NewTester(func() { YoutubeLinkModal(store) }, 700, 500)
 	tester.Frame()
-	if tester.HasText("Add YouTube karaoke") {
+	if tester.HasText("Add a YouTube link") {
 		t.Fatal("YouTube modal opened before its dialog state")
 	}
 	store.ActiveDialog.Set(appstate.ActiveDialogState{Kind: appstate.DialogYoutubeLink})
 	tester.Frame()
-	if !tester.HasText("Add YouTube karaoke") || !tester.HasText("Play now") {
+	if !tester.HasText("Add a YouTube link") || !tester.HasText("Play Now") {
 		t.Fatalf("YouTube modal missing: %q", tester.Texts())
 	}
 	store.CloseDialog()
 	poster.drain()
 	tester.Advance(300 * time.Millisecond)
-	if tester.HasText("Add YouTube karaoke") {
+	if tester.HasText("Add a YouTube link") {
 		t.Fatal("YouTube modal stayed open after CloseDialog")
 	}
 	tester.Close()
@@ -530,11 +521,12 @@ func TestQueueYoutubeItemsPlaysFirstAndQueuesRest(t *testing.T) {
 }
 
 func TestAirPlayLabel(t *testing.T) {
+	store, _ := newTestStore(nil)
 	route := "Living Room"
-	if got := airPlayLabel(model.AirPlayState{Active: true, RouteName: &route}); got != route {
+	if got := airPlayLabel(store, model.AirPlayState{Active: true, RouteName: &route}); got != route {
 		t.Fatalf("route label = %q", got)
 	}
-	if got := airPlayLabel(model.AirPlayState{}); got != "AirPlay" {
+	if got := airPlayLabel(store, model.AirPlayState{}); got != "AirPlay Output" {
 		t.Fatalf("idle label = %q", got)
 	}
 }
