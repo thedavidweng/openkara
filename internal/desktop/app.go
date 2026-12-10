@@ -132,12 +132,6 @@ func (a *App) RootView() ui.Element {
 			a.settingsWin.Close()
 		}
 	})
-	dismiss := "Dismiss"
-	if store.Services != nil && store.Services.I18n != nil {
-		dismiss = store.Services.I18n.T("a11y.dismiss")
-	}
-	uikit.ToastHost(theme, dismiss)
-
 	root := ui.Box().Style(style.Width(style.Fill), style.Height(style.Fill), style.Position(style.Relative), style.Background(theme.Background))
 	root.Label("OpenKara root")
 	root.Children(func() {

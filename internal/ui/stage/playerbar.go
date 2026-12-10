@@ -490,7 +490,7 @@ func accompanimentStemSlider(store *appstate.Store, theme uikit.Theme) {
 }
 
 func audioLevelSlider(theme uikit.Theme, value *ui.Signal[float64], label string, width float32, disabled func() bool) ui.Element {
-	el := uikit.Slider(theme, value, 0, 1, uikit.SliderOptions{Label: label, Width: width, Height: 20})
+	el := ui.Slider(value, 0, 1).Label(label).Style(style.Width(width), style.Height(20), style.NoShrink(true), style.TextColor(theme.Accent))
 	if disabled != nil {
 		el.Disabled(disabled).Style(style.Opacity(func() float32 { return pick(disabled(), float32(0.5), float32(1)) }))
 	}

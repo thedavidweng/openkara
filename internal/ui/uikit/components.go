@@ -1,8 +1,6 @@
 package uikit
 
 import (
-	"strings"
-
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
@@ -297,101 +295,14 @@ type SliderOptions struct {
 	Height      float32
 }
 
-func Slider(theme Theme, value *ui.Signal[float64], lo, hi float64, options ...SliderOptions) ui.Element {
-	opt := SliderOptions{Orientation: ui.Horizontal, Width: 180, Height: 24}
-	if len(options) != 0 {
-		opt = options[0]
-	}
-	if opt.Width == 0 {
-		opt.Width = 180
-	}
-	el := ui.SliderBase(value, lo, hi, ui.SliderOptions{Orientation: opt.Orientation, Step: opt.Step, LargeStep: opt.LargeStep})
-	el.Style(style.Width(opt.Width), style.Height(opt.Height), style.NoShrink(true), style.TextColor(theme.Accent))
-	if opt.Label != "" {
-		el.Label(opt.Label)
-	}
-	// SliderBase is behavior-only; use MyGo's native slider look by embedding
-	// a native slider is not possible without duplicating the binding, so draw
-	// a minimal native-like track and thumb.
-	el.Draw(func(p *ui.Painter, r ui.Rect) {
-		pos := float32(0)
-		if hi > lo {
-			pos = float32((value.Peek() - lo) / (hi - lo))
-			pos = max(0, min(1, pos))
-		}
-		if opt.Orientation == ui.Vertical {
-			x, h := r.X+r.W/2, r.H-14
-			y := r.Y + 7 + (1-pos)*h
-			p.Fill(ui.Rect{X: x - 2, Y: r.Y + 7, W: 4, H: h}, theme.Border, 2)
-			p.Fill(ui.Rect{X: x - 6, Y: y - 6, W: 12, H: 12}, theme.Accent, 6)
-			return
-		}
-		y, w := r.Y+r.H/2, r.W-14
-		x := r.X + 7 + pos*w
-		p.Fill(ui.Rect{X: r.X + 7, Y: y - 2, W: w, H: 4}, theme.Border, 2)
-		p.Fill(ui.Rect{X: r.X + 7, Y: y - 2, W: pos * w, H: 4}, theme.Accent, 2)
-		p.Fill(ui.Rect{X: x - 6, Y: y - 6, W: 12, H: 12}, theme.Accent, 6)
-	})
-	ui.Effect(func() { value.Get(); el.Repaint() })
-	return el
-}
-
-func Select[V ui.ListValue[string]](theme Theme, selected *ui.Signal[string], options V) ui.Element {
-	return ui.Select(selected, options).Style(style.Background(theme.SurfaceRaised), style.TextColor(theme.Text), style.BorderColor(theme.Border), style.Radius(theme.Radius.MD), style.FontSize(theme.Type.Body))
-}
-
 func TextField(theme Theme, value *ui.Signal[string], placeholder string) *ui.TextInputElement {
 	field := ui.TextInput(value).Placeholder(placeholder)
 	field.Style(style.Background(theme.SurfaceRaised), style.TextColor(theme.Text), style.BorderColor(theme.Border), style.Radius(theme.Radius.MD), style.FontSize(theme.Type.Body), style.Padding(5, 8))
 	return field
 }
 
-func ProgressBar[V ui.FloatValue](theme Theme, value V) ui.Element {
-	return ui.ProgressBar(value).Style(style.Background(theme.Border), style.TextColor(theme.Accent), style.Height(5), style.Radius(3), style.MinWidth(60))
-}
-
 // progressBarAny accepts the progress values banner callers produce:
 // a float64 fraction or a func() float64; anything else is indeterminate.
-func progressBarAny(theme Theme, value any, indeterminate bool) ui.Element {
-	if !indeterminate {
-		switch v := value.(type) {
-		case float64:
-			return ProgressBar(theme, v)
-		case func() float64:
-			return ProgressBar(theme, v)
-		}
-	}
-	return ProgressBar(theme, -1.0)
-}
-
-func Modal(theme Theme, open *ui.Signal[bool], title string, width float32, body, footer func()) {
-	ui.Dialog(open, func(panel ui.Element) {
-		panel.Style(style.Width(width), style.MaxWidth(width), style.Gap(theme.Spacing.MD))
-		panel.Children(func() {
-			if title != "" {
-				ui.Text(title).Style(style.FontSize(theme.Type.Headline), style.FontWeight(style.Semibold), style.TextColor(theme.Text))
-			}
-			if body != nil {
-				body()
-			}
-			if footer != nil {
-				Row(theme.Spacing.SM, footer).Style(style.Justify(style.End), style.Width(style.Fill))
-			}
-		})
-	})
-}
-
-func ModalShell(theme Theme, open *ui.Signal[bool], title string, body func(ui.Element), footer func(ui.Element)) {
-	Modal(theme, open, title, 420, func() {
-		if body != nil {
-			body(ui.Element{})
-		}
-	}, func() {
-		if footer != nil {
-			footer(ui.Element{})
-		}
-	})
-}
 
 type BannerKind string
 
@@ -413,88 +324,4 @@ type BannerOptions struct {
 	OnSecondaryAction    func()
 	Progress             any
 	Indeterminate        bool
-}
-
-func bannerColors(theme Theme, kind BannerKind) (style.Color, style.Color, IconName) {
-	switch kind {
-	case BannerSuccess:
-		return theme.Success, theme.SuccessSoft, IconCheck
-	case BannerWarning:
-		return theme.Warning, theme.WarningSoft, IconWarning
-	case BannerError:
-		return theme.Danger, theme.DangerSoft, IconClose
-	case BannerProgress:
-		return theme.Accent, theme.AccentSoft, IconRefresh
-	default:
-		return theme.Info, theme.InfoSoft, IconInfo
-	}
-}
-
-func Banner(theme Theme, opt BannerOptions) ui.Element {
-	if opt.Kind == "" {
-		opt.Kind = BannerInfo
-	}
-	fg, bg, icon := bannerColors(theme, opt.Kind)
-	return Row(theme.Spacing.MD, func() {
-		if opt.Kind == BannerProgress {
-			Spinner(theme)
-		} else {
-			Icon(icon, 16).Style(style.TextColor(fg))
-		}
-		Col(2, func() {
-			ui.Text(opt.Title).Style(style.FontWeight(style.Semibold), style.TextColor(theme.Text), style.FontSize(theme.Type.Body))
-			if opt.Message != "" {
-				ui.Text(opt.Message).Style(style.TextColor(theme.TextMuted), style.FontSize(theme.Type.Small))
-			}
-			if opt.Kind == BannerProgress {
-				progressBarAny(theme, opt.Progress, opt.Indeterminate).Style(style.Width(180))
-			}
-		}).Style(style.Grow(1), style.MinWidth(0.01))
-		if opt.SecondaryActionLabel != "" && opt.OnSecondaryAction != nil {
-			Btn(theme, opt.SecondaryActionLabel, ButtonSecondary, opt.OnSecondaryAction)
-		}
-		if opt.ActionLabel != "" && opt.OnAction != nil {
-			Btn(theme, opt.ActionLabel, ButtonPrimary, opt.OnAction)
-		}
-	}).Style(style.Align(style.Center), style.Padding(theme.Spacing.MD), style.Background(bg), style.BorderWidth(1), style.BorderColor(fg.Alpha(0.25)), style.Radius(theme.Radius.MD))
-}
-
-func ToastHost(theme Theme, dismissLabel string) {
-	ui.ToastViewportBase(func(v ui.Element) {
-		v.Style(style.Position(style.Absolute), style.Right(16), style.Bottom(16), style.Width(360), style.Gap(8), style.Align(style.End))
-	}, func(t ui.ToastParts) {
-		kind := BannerInfo
-		switch strings.ToLower(t.Type) {
-		case "success":
-			kind = BannerSuccess
-		case "warning":
-			kind = BannerWarning
-		case "error":
-			kind = BannerError
-		case "progress":
-			kind = BannerProgress
-		}
-		_, bg, icon := bannerColors(theme, kind)
-		t.Root.Style(style.Width(340), style.Padding(10), style.Radius(theme.Radius.MD), style.Background(theme.SurfaceOverlay), style.BorderWidth(1), style.BorderColor(theme.Border), style.Shadow(theme.ShadowSM))
-		Row(8, func() {
-			if kind == BannerProgress {
-				Spinner(theme).Style(style.Width(16), style.Height(16))
-			} else {
-				Icon(icon, 16)
-			}
-			Col(2, func() {
-				ui.Text(t.Title).Style(style.FontWeight(style.Semibold), style.TextColor(theme.Text), style.FontSize(theme.Type.Body))
-				if t.Description != "" {
-					ui.Text(t.Description).Style(style.TextColor(theme.TextMuted), style.FontSize(theme.Type.Small))
-				}
-				if kind == BannerProgress {
-					ProgressBar(theme, -1.0)
-				}
-			}).Style(style.Grow(1), style.MinWidth(0.01))
-			if t.Action != "" {
-				t.ActionButton().Style(style.Background(bg))
-			}
-			t.CloseButton().Label(dismissLabel).Children(func() { Icon(IconClose, 13) })
-		})
-	})
 }

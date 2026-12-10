@@ -508,14 +508,19 @@ func StreamingImportBar(store *appstate.Store) ui.Element {
 					}
 				}
 			}
-			progress, kind := -1.0, uikit.BannerInfo
-			if state.Active {
-				kind = uikit.BannerProgress
-				if state.Total != 0 {
-					progress = float64(state.Completed) / float64(state.Total)
-				}
-			}
-			uikit.Banner(theme, uikit.BannerOptions{Kind: kind, Title: title, ActionLabel: actionLabel, OnAction: action, Progress: progress, Indeterminate: state.Active && state.Total == 0})
+			ui.Column().Style(style.Width(style.Fill), style.Gap(5), style.Padding(8, 10), style.Background(theme.SurfaceRaised), style.BorderWidth(1), style.BorderColor(theme.Border), style.Radius(theme.Radius.MD)).Children(func() {
+				ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(10)).Children(func() {
+					ui.Text(title).Style(style.FontSize(12), style.FontWeight(style.Medium), style.TextColor(theme.Text), style.Grow(1), style.MinWidth(0.01))
+					ui.Button(actionLabel).OnClick(action).Style(style.MinHeight(24))
+				})
+				ui.Show(func() bool { return state.Active }, func() {
+					progress := -1.0
+					if state.Total != 0 {
+						progress = float64(state.Completed) / float64(state.Total)
+					}
+					ui.ProgressBar(progress).Style(style.Width(style.Fill))
+				})
+			})
 		})
 	})
 	return bar
