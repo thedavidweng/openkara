@@ -282,58 +282,6 @@ func TestEngineQueueServiceOperationsDedupeAndEvents(t *testing.T) {
 	t.Fatal("queue-updated events did not reach the cleared state")
 }
 
-func TestEnginePrepareCancelAndEvents(t *testing.T) {
-	resolver, factory, _ := engineFixture(t, 64)
-	engine := NewEngine(resolver, WithPlayerFactory(factory))
-	defer engine.Close()
-	if err := engine.PrepareNext(context.Background(), &PlaybackPrepareOptions{SongID: "song2", Autoplay: true}); err != nil {
-		t.Fatal(err)
-	}
-	generation := engine.PreparedGeneration()
-	if generation == 0 {
-		t.Fatal("prepared generation not assigned")
-	}
-	if err := engine.CancelPreparedNext(context.Background(), generation); err != nil {
-		t.Fatal(err)
-	}
-	if err := engine.PrepareNext(context.Background(), &PlaybackPrepareOptions{SongID: "song2", Autoplay: true}); err != nil {
-		t.Fatal(err)
-	}
-	engine.QueueCoordinator.Add(model.QueueItem{SongID: "song1"})
-	if _, err := engine.Load(context.Background(), "song1", 0, false); err != nil {
-		t.Fatal(err)
-	}
-	if err := engine.Next(context.Background()); err != nil {
-		t.Fatal(err)
-	}
-	snapshot, _ := engine.Snapshot(context.Background())
-	if snapshot.SongID == nil || *snapshot.SongID != "song2" {
-		t.Fatalf("prepared next snapshot=%+v", snapshot)
-	}
-}
-
-func TestEnginePrepareNextFromQueueConsumesEntry(t *testing.T) {
-	resolver, factory, _ := engineFixture(t, 64)
-	engine := NewEngine(resolver, WithPlayerFactory(factory))
-	defer engine.Close()
-	if _, err := engine.Enqueue(context.Background(), []string{"song2"}, ""); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := engine.Load(context.Background(), "song1", 0, false); err != nil {
-		t.Fatal(err)
-	}
-	if err := engine.PrepareNext(context.Background(), nil); err != nil {
-		t.Fatal(err)
-	}
-	if err := engine.Next(context.Background()); err != nil {
-		t.Fatal(err)
-	}
-	queue, _ := engine.QueueCoordinator.Snapshot()
-	if len(queue) != 0 {
-		t.Fatalf("prepared queue entry was not consumed: %+v", queue)
-	}
-}
-
 func TestEngineCrossfadeAutoAdvanceAndMeteringEvent(t *testing.T) {
 	resolver, factory, players := engineFixture(t, 48000)
 	peakEvents := make(chan model.PeakLevels, 1)
@@ -401,7 +349,7 @@ func TestEngineAutomaticPreloadFeedsCrossfadeAndConsumesQueueEntry(t *testing.T)
 	deadline := time.Now().Add(time.Second)
 	for time.Now().Before(deadline) {
 		engine.mu.Lock()
-		ready := engine.prepared != nil && engine.prepared.automatic && engine.prepared.requestSong == "song2"
+		ready := engine.prepared != nil && engine.prepared.requestSong == "song2"
 		engine.mu.Unlock()
 		if ready {
 			break
@@ -411,7 +359,7 @@ func TestEngineAutomaticPreloadFeedsCrossfadeAndConsumesQueueEntry(t *testing.T)
 	engine.mu.Lock()
 	prepared := engine.prepared
 	engine.mu.Unlock()
-	if prepared == nil || !prepared.automatic || prepared.requestSong != "song2" {
+	if prepared == nil || prepared.requestSong != "song2" {
 		t.Fatal("queue head was not preloaded automatically")
 	}
 

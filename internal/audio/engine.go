@@ -17,13 +17,6 @@ import (
 	"github.com/thedavidweng/openkara/internal/model"
 )
 
-type PlaybackPrepareOptions struct {
-	SongID    string
-	StartMS   uint64
-	Autoplay  bool
-	Streaming bool
-}
-
 type QueueUpdate struct {
 	Queue   []model.QueueItem
 	History []string
@@ -105,11 +98,7 @@ func (m *loadedMedia) Close() {
 
 type preparedMedia struct {
 	media        *loadedMedia
-	startMS      uint64
-	autoplay     bool
-	generation   uint64
 	requestSong  string
-	automatic    bool
 	queueEntryID string
 }
 
@@ -140,7 +129,6 @@ type Engine struct {
 	generation          uint64
 	transitionSerial    uint64
 	prepared            *preparedMedia
-	prepareSeq          uint64
 	monitorStop         chan struct{}
 	transitioning       bool
 	clockSourceMS       float64
@@ -753,53 +741,6 @@ func (e *Engine) SetCrossfade(ctx context.Context, settings model.CrossfadeSetti
 	return nil
 }
 
-func (e *Engine) PrepareNext(ctx context.Context, prepared *PlaybackPrepareOptions) error {
-	var songID string
-	var startMS uint64
-	autoplay := false
-	queueEntryID := ""
-	if prepared != nil {
-		songID, startMS, autoplay = prepared.SongID, prepared.StartMS, prepared.Autoplay
-		if next := e.QueueCoordinator.Peek(); next != nil && next.SongID == songID {
-			queueEntryID = next.ID
-		}
-	} else if next := e.QueueCoordinator.Peek(); next != nil {
-		songID, autoplay, queueEntryID = next.SongID, true, next.ID
-	} else {
-		return errors.New("audio: no next track to prepare")
-	}
-	e.mu.Lock()
-	e.invalidatePreloadLocked()
-	e.mu.Unlock()
-	media, err := e.decodeSong(ctx, songID)
-	if err != nil {
-		return err
-	}
-	e.mu.Lock()
-	e.prepareSeq++
-	if e.prepared != nil {
-		e.prepared.media.Close()
-	}
-	e.prepared = &preparedMedia{media: media, startMS: startMS, autoplay: autoplay, generation: e.prepareSeq, requestSong: songID, queueEntryID: queueEntryID}
-	e.mu.Unlock()
-	return nil
-}
-
-func (e *Engine) PreparedGeneration() uint64 {
-	return locked(&e.mu, func() uint64 { return e.prepareSeq })
-}
-
-func (e *Engine) CancelPreparedNext(ctx context.Context, expectedGeneration uint64) error {
-	e.mu.Lock()
-	if e.prepared != nil && e.prepared.generation == expectedGeneration {
-		e.prepared.media.Close()
-		e.prepared = nil
-	}
-	e.mu.Unlock()
-	e.kickPreload()
-	return nil
-}
-
 func (e *Engine) InvalidateDeletedSongs(ctx context.Context, songIDs []string) error {
 	e.mu.Lock()
 	e.invalidatePreloadLocked()
@@ -866,11 +807,9 @@ func (e *Engine) advanceTrack(ctx context.Context, automatic bool, useCrossfade 
 		fromSong = *e.songID
 	}
 	var media *loadedMedia
-	var startMS uint64
-	autoplay := true
 	nextSong := ""
 	if e.prepared != nil {
-		media, startMS, autoplay, nextSong = e.prepared.media, e.prepared.startMS, e.prepared.autoplay, e.prepared.requestSong
+		media, nextSong = e.prepared.media, e.prepared.requestSong
 		queueEntryID := e.prepared.queueEntryID
 		e.prepared = nil
 		if queueEntryID != "" {
@@ -901,7 +840,7 @@ func (e *Engine) advanceTrack(ctx context.Context, automatic bool, useCrossfade 
 	if media.stemMode == nil {
 		media.stemTracks = []StemTrack{media.originalTrack}
 	}
-	snapshot, installErr := e.installMediaLocked(media, startMS, autoplay, useCrossfade)
+	snapshot, installErr := e.installMediaLocked(media, 0, true, useCrossfade)
 	if fromSong != "" {
 		e.QueueCoordinator.PushHistory(fromSong)
 	}
@@ -969,7 +908,7 @@ func (e *Engine) invalidatePreloadLocked() {
 		e.preloadCancel = nil
 	}
 	e.preloadPendingEntry = ""
-	if e.prepared != nil && e.prepared.automatic {
+	if e.prepared != nil {
 		e.prepared.media.Close()
 		e.prepared = nil
 	}
@@ -988,7 +927,7 @@ func (e *Engine) kickPreload() {
 		e.mu.Unlock()
 		return
 	}
-	if e.prepared != nil && (!e.prepared.automatic || e.prepared.queueEntryID == next.ID) {
+	if e.prepared != nil && e.prepared.queueEntryID == next.ID {
 		e.mu.Unlock()
 		return
 	}
@@ -1012,12 +951,11 @@ func (e *Engine) kickPreload() {
 			e.preloadPendingEntry, e.preloadCancel = "", nil
 			if err == nil {
 				head := e.QueueCoordinator.Peek()
-				if head != nil && head.ID == entryID && (e.prepared == nil || e.prepared.automatic) {
+				if head != nil && head.ID == entryID {
 					if e.prepared != nil {
 						e.prepared.media.Close()
 					}
-					e.prepareSeq++
-					e.prepared = &preparedMedia{media: media, autoplay: true, generation: e.prepareSeq, requestSong: songID, automatic: true, queueEntryID: entryID}
+					e.prepared = &preparedMedia{media: media, requestSong: songID, queueEntryID: entryID}
 					keep = true
 				}
 			}
