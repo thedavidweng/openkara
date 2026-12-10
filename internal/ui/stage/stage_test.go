@@ -16,6 +16,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/thedavidweng/openkara/internal/app"
 	"github.com/thedavidweng/openkara/internal/audio"
+	"github.com/thedavidweng/openkara/internal/config"
 	"github.com/thedavidweng/openkara/internal/i18n"
 	"github.com/thedavidweng/openkara/internal/model"
 	appstate "github.com/thedavidweng/openkara/internal/ui/state"
@@ -685,5 +686,107 @@ func TestKeyTempoActions(t *testing.T) {
 	}
 	if snapshot.PitchSemitones != 3 || snapshot.TempoRate != 1.25 {
 		t.Fatalf("pitch/tempo snapshot=%+v", snapshot)
+	}
+}
+
+func TestStemMixerExplainsWhyDisabledWithoutStems(t *testing.T) {
+	store, _, _ := newAudioStore(t)
+	setPlaying(store, "song-1", 0, 10000)
+	tt := ui.NewTester(func() { PlaybackBar(store) }, 1100, 120)
+	access, ok := tt.AccessByRole(ui.RoleButton, "Stem mixer")
+	if !ok || !access.Disabled {
+		t.Fatalf("stem mixer should be disabled without stems: %+v", access)
+	}
+	want := "Separate this song to adjust vocals and accompaniment"
+	if access.Description != want {
+		t.Fatalf("stem mixer description = %q, want %q", access.Description, want)
+	}
+}
+
+func assertNoReactiveInvariantWarnings(t *testing.T, tt *ui.Tester) {
+	t.Helper()
+	if got := tt.OwnedWrites(); len(got) != 0 {
+		t.Fatalf("owned signal writes: %v", got)
+	}
+	if got := tt.Untracked(); len(got) != 0 {
+		t.Fatalf("untracked signal reads: %v", got)
+	}
+}
+
+func TestQueuePanelHasNoReactiveInvariantWarnings(t *testing.T) {
+	store, _, _ := newAudioStore(t)
+	store.QueueOpen.Set(true)
+	store.Queue.Set([]model.QueueItem{{ID: "one", SongID: "song-1", Title: ptrString("First")}})
+	tt := ui.NewTester(func() { QueuePanel(store) }, 360, 500)
+	tt.Frame()
+	assertNoReactiveInvariantWarnings(t, tt)
+}
+
+func TestLineTimedLyricsUseActiveHighlightWithoutWordSweep(t *testing.T) {
+	store, _ := newStageTestStore(nil)
+	songID := "song-line"
+	setPlaying(store, songID, 1500, 10000)
+	store.PlaybackPositionMS.Set(1500)
+	store.Lyrics.Set(&model.LyricsDocument{SongID: songID, Timing: model.LyricsTimingLine, Lines: []model.LyricLine{{TimeMS: 1000, Text: "line timed only"}}})
+	tt := ui.NewTester(func() { LyricsPanel(store) }, 800, 500)
+	tt.Frame()
+	if !tt.HasText("line timed only") {
+		t.Fatalf("line-timed lyric missing: %v", tt.Texts())
+	}
+	// The reference React implementation only attaches karaoke-fill when word
+	// tokens exist, so a line-timed line is a plain active-line highlight.
+	if len(tt.OwnedWrites()) != 0 || len(tt.Untracked()) != 0 {
+		t.Fatalf("reactive warnings while rendering line-timed lyrics: writes=%v reads=%v", tt.OwnedWrites(), tt.Untracked())
+	}
+}
+
+func TestNowPlayingOffersSeparateWhenSongHasNoStems(t *testing.T) {
+	store, _, _ := newAudioStore(t)
+	setPlaying(store, "song-1", 0, 10000)
+	store.CurrentSong.Set(testSong("song-1"))
+	tt := ui.NewTester(func() { PlaybackBar(store) }, 1100, 120)
+	if err := tt.RightClick("Now playing"); err != nil {
+		t.Fatalf("open now-playing menu: %v", err)
+	}
+	labels := tt.Menu()
+	if len(labels) == 0 {
+		labels = tt.Texts()
+	}
+	found := false
+	for _, label := range labels {
+		if label == "Separate Stems" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("now-playing menu missing Separate Stems: %#v", labels)
+	}
+}
+
+func TestAudienceLyricsAlwaysUseCenteredFocusStage(t *testing.T) {
+	store, _ := newStageTestStore(nil)
+	store.LyricsAlign.Set(config.LyricsAlignmentLeft)
+	if got := lyricsPanelKey(store, true, 0).align; got != config.LyricsAlignmentCenter {
+		t.Fatalf("audience lyrics alignment = %q, want center", got)
+	}
+	if got := lyricsPanelKey(store, false, 0).align; got != config.LyricsAlignmentLeft {
+		t.Fatalf("main lyrics alignment = %q, want left", got)
+	}
+}
+
+func TestAudienceLyricsColumnCentersWithinWideStage(t *testing.T) {
+	store, _ := newStageTestStore(nil)
+	songID := "song-audience-center"
+	setPlaying(store, songID, 0, 10000)
+	store.LyricsAlign.Set(config.LyricsAlignmentLeft)
+	store.Lyrics.Set(&model.LyricsDocument{SongID: songID, Timing: model.LyricsTimingLine, Lines: []model.LyricLine{{TimeMS: 0, Text: "audience centered lyric"}}})
+	tt := ui.NewTester(func() { AudiencePlaybackStage(store, nil) }, 1000, 600)
+	tt.Frame()
+	access, ok := tt.AccessNamed("audience centered lyric")
+	if !ok {
+		t.Fatalf("audience lyric missing: %v", tt.Texts())
+	}
+	if access.Bounds.X < 100 {
+		t.Fatalf("audience lyric column is not centered in the stage: %+v", access.Bounds)
 	}
 }

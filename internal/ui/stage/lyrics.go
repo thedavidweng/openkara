@@ -128,6 +128,15 @@ func currentLyricsKey(store *appstate.Store) lyricsViewKey {
 	return lyricsViewKey{doc: doc, loading: store.LyricsLoading.Get(), songID: songID, active: active, align: store.LyricsAlign.Get(), roman: store.LyricsRomanization.Get(), blur: store.LyricsBlur.Get(), fontStep: lyricsFontStep(store), page: page}
 }
 
+func lyricsPanelKey(store *appstate.Store, audience bool, followNonce int) lyricsViewKey {
+	key := currentLyricsKey(store)
+	if audience {
+		key.align = config.LyricsAlignmentCenter
+	}
+	key.followNonce = followNonce
+	return key
+}
+
 type lyricsFollowState struct {
 	enabled *ui.Signal[bool]
 	nonce   *ui.Signal[int]
@@ -135,21 +144,23 @@ type lyricsFollowState struct {
 }
 
 // LyricsPanel is the scrolling karaoke lyrics surface.
-func LyricsPanel(store *appstate.Store) ui.Element {
+func LyricsPanel(store *appstate.Store) ui.Element { return lyricsPanel(store, false) }
+
+func lyricsPanel(store *appstate.Store, audience bool) ui.Element {
 	theme := themeFor(store)
 	follow := lyricsFollowState{enabled: ui.NewSignal(true), nonce: ui.NewSignal(0), scroll: ui.NewScrollState()}
 	root := ui.Box().Style(style.Width(style.Fill), style.Height(style.Fill), style.Grow(1), style.Position(style.Relative), style.Overflow(style.Clip)).Label(tr(store, "a11y.lyricsPanel")).Group()
 	root.Children(func() {
-		ui.DynamicOn(func() lyricsViewKey { key := currentLyricsKey(store); key.followNonce = follow.nonce.Get(); return key }, func(key lyricsViewKey) {
+		ui.DynamicOn(func() lyricsViewKey { return lyricsPanelKey(store, audience, follow.nonce.Get()) }, func(key lyricsViewKey) {
 			switch {
 			case key.songID == "":
 				lyricsStatusMessage(theme, tr(store, "lyrics.selectSong"), theme.TextDimmer)
 			case key.loading:
-				lyricsStatusMessage(theme, "Loading lyrics...", theme.TextDim)
+				lyricsStatusMessage(theme, tr(store, "lyrics.loadingLyrics"), theme.TextDim)
 			case key.doc == nil || len(key.doc.Lines) == 0:
 				lyricsEmptyState(store, theme, key.songID)
 			default:
-				renderLyricsSurface(store, theme, key.doc, key, follow)
+				renderLyricsSurface(store, theme, key.doc, key, follow, audience)
 			}
 		})
 	})
@@ -165,12 +176,12 @@ func lyricsEmptyState(store *appstate.Store, theme uikit.Theme, songID string) {
 	uikit.Col(13, func() {
 		ui.Text(tr(store, "lyrics.noLyrics")).Style(style.FontSize(14), style.TextColor(theme.TextDimmer))
 		ui.Show(songID != "" && !isYouTubeSongID(songID), func() {
-			uikit.Button(theme, "Add Lyrics", uikit.ButtonOptions{Variant: uikit.ButtonSecondary, OnClick: func() { openLyricsEditor(store) }})
+			uikit.Button(theme, tr(store, "lyrics.addLyrics"), uikit.ButtonOptions{Variant: uikit.ButtonSecondary, OnClick: func() { openLyricsEditor(store) }})
 		})
 	}).Style(style.Width(style.Fill), style.Height(style.Fill), style.Grow(1), style.Justify(style.Center), style.Align(style.Center))
 }
 
-func renderLyricsSurface(store *appstate.Store, theme uikit.Theme, doc *model.LyricsDocument, key lyricsViewKey, follow lyricsFollowState) {
+func renderLyricsSurface(store *appstate.Store, theme uikit.Theme, doc *model.LyricsDocument, key lyricsViewKey, follow lyricsFollowState, audience bool) {
 	scroll := ui.ScrollView().TrackScroll(follow.scroll).Style(style.Width(style.Fill), style.Grow(1), style.Height(style.Fill), style.Padding(28, 40, 72, 40))
 	scroll.OnScroll(func(ui.ScrollEvent) bool { follow.enabled.Set(false); return false })
 	scroll.Children(func() {
@@ -183,15 +194,17 @@ func renderLyricsSurface(store *appstate.Store, theme uikit.Theme, doc *model.Ly
 			for i, line := range doc.Lines {
 				lyricLineView(store, theme, line, i, key.active, key, follow)
 			}
-		}).Style(style.Width(style.Fill), style.MaxWidth(760), style.Align(style.Center))
+		}).Style(style.Width(style.Fill), style.MaxWidth(760), style.MarginX(style.AutoMargin), style.Align(style.Center))
 	})
-	cluster := ui.Row().Style(style.Position(style.Absolute), style.Right(12), style.Top(12), style.ZIndex(10), style.Align(style.Center), style.Gap(2), style.Padding(3), style.Radius(10), style.Background(theme.Surface.Alpha(0.88)), style.BorderWidth(1), style.BorderColor(theme.Border.Alpha(0.7)), style.Opacity(0), style.GroupHover(style.Opacity(1)), style.GroupFocusWithin(style.Opacity(1))).Label(tr(store, "a11y.lyricsControls"))
-	cluster.Children(func() {
-		ui.Show(doc.Timing != model.LyricsTimingPlain, func() {
-			compactLyricsButton(theme, tr(store, "lyrics.followPlaying"), "⌾", false, func() { follow.enabled.Set(true); follow.nonce.Set(follow.nonce.Peek() + 1) })
+	ui.Show(!audience, func() {
+		cluster := ui.Row().Style(style.Position(style.Absolute), style.Right(12), style.Top(12), style.ZIndex(10), style.Align(style.Center), style.Gap(2), style.Padding(3), style.Radius(10), style.Background(theme.Surface.Alpha(0.88)), style.BorderWidth(1), style.BorderColor(theme.Border.Alpha(0.7)), style.Opacity(0), style.GroupHover(style.Opacity(1)), style.GroupFocusWithin(style.Opacity(1))).Label(tr(store, "a11y.lyricsControls"))
+		cluster.Children(func() {
+			ui.Show(doc.Timing != model.LyricsTimingPlain, func() {
+				compactLyricsButton(theme, tr(store, "lyrics.followPlaying"), "⌾", false, func() { follow.enabled.Set(true); follow.nonce.Set(follow.nonce.Peek() + 1) })
+			})
+			LyricsPanelToolbar(store)
+			lyricsBottomControls(store, theme)
 		})
-		LyricsPanelToolbar(store)
-		lyricsBottomControls(store, theme)
 	})
 }
 
@@ -576,9 +589,11 @@ func renderPlainLyrics(store *appstate.Store, theme uikit.Theme, doc *model.Lyri
 		}
 		ui.Spacer().Style(style.Height(8))
 		uikit.Row(12, func() {
-			uikit.Button(theme, "Prev page", uikit.ButtonOptions{Variant: uikit.ButtonSecondary, Size: uikit.ButtonSmall, Disabled: page <= 0, OnClick: func() { setPlainTextPage(store, doc, page-1) }})
-			ui.Textf("Page %d / %d", page+1, plainPageCount(len(doc.Lines))).Style(style.FontSize(theme.Type.Small), style.TextColor(theme.TextMuted))
-			uikit.Button(theme, "Next page", uikit.ButtonOptions{Variant: uikit.ButtonSecondary, Size: uikit.ButtonSmall, Disabled: page >= plainPageCount(len(doc.Lines))-1, OnClick: func() { setPlainTextPage(store, doc, page+1) }})
+			uikit.Button(theme, tr(store, "lyrics.previousPage"), uikit.ButtonOptions{Variant: uikit.ButtonSecondary, Size: uikit.ButtonSmall, Disabled: page <= 0, OnClick: func() { setPlainTextPage(store, doc, page-1) }})
+			ui.Text(func() string {
+				return tr(store, "lyrics.pageIndicator", map[string]any{"page": page + 1, "pages": plainPageCount(len(doc.Lines))})
+			}).Style(style.FontSize(theme.Type.Small), style.TextColor(theme.TextMuted))
+			uikit.Button(theme, tr(store, "lyrics.nextPage"), uikit.ButtonOptions{Variant: uikit.ButtonSecondary, Size: uikit.ButtonSmall, Disabled: page >= plainPageCount(len(doc.Lines))-1, OnClick: func() { setPlainTextPage(store, doc, page+1) }})
 		}).Style(style.Width(style.Fill), style.Justify(style.Center), style.Align(style.Center))
 	}).Style(style.Width(style.Fill), style.Align(style.Center))
 }
@@ -619,14 +634,14 @@ func lyricsPillButton(theme uikit.Theme, label string, aria string, onClick func
 func lyricsBottomControls(store *appstate.Store, theme uikit.Theme) ui.Element {
 	outer := ui.Row().Style(style.Align(style.Center), style.Gap(1)).Label(tr(store, "a11y.lyricsTimingSize"))
 	outer.Children(func() {
-		lyricsPillButton(theme, "−", "Lyrics earlier by 0.5 seconds", func() { adjustLyricsOffset(store, -500) })
+		lyricsPillButton(theme, "−", tr(store, "lyrics.offsetDecrease"), func() { adjustLyricsOffset(store, -500) })
 		ui.Text(func() string { return fmt.Sprintf("%+.1fs", float64(store.LyricsOffsetMs.Get())/1000) }).Style(style.MinWidth(40), style.TextAlign(style.Center), style.FontSize(12), style.TextColor(func() style.Color { return pick(store.LyricsOffsetMs.Get() == 0, theme.TextDim, theme.ControlPrimary) }))
-		lyricsPillButton(theme, "+", "Lyrics later by 0.5 seconds", func() { adjustLyricsOffset(store, 500) })
-		lyricsPillButton(theme, "↺", "Reset lyrics timing", func() { setLyricsOffset(store, 0) })
-		lyricsPillButton(theme, "A-", "Decrease lyrics font size", func() { adjustLyricsFontStep(store, -1) })
+		lyricsPillButton(theme, "+", tr(store, "lyrics.offsetIncrease"), func() { adjustLyricsOffset(store, 500) })
+		lyricsPillButton(theme, "↺", tr(store, "lyrics.offsetReset"), func() { setLyricsOffset(store, 0) })
+		lyricsPillButton(theme, "A-", tr(store, "lyrics.fontSizeDecrease"), func() { adjustLyricsFontStep(store, -1) })
 		ui.Text(func() string { return [5]string{"XS", "S", "M", "L", "XL"}[lyricsFontStep(store)+2] }).Style(style.MinWidth(32), style.TextAlign(style.Center), style.FontSize(12), style.TextColor(func() style.Color { return pick(lyricsFontStep(store) == 0, theme.TextDim, theme.ControlPrimary) }))
-		lyricsPillButton(theme, "A+", "Increase lyrics font size", func() { adjustLyricsFontStep(store, 1) })
-		lyricsPillButton(theme, "↺", "Reset lyrics font size", func() { setLyricsFontStep(store, 0) })
+		lyricsPillButton(theme, "A+", tr(store, "lyrics.fontSizeIncrease"), func() { adjustLyricsFontStep(store, 1) })
+		lyricsPillButton(theme, "↺", tr(store, "lyrics.fontSizeReset"), func() { setLyricsFontStep(store, 0) })
 	})
 	return outer
 }
