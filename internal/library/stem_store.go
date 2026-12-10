@@ -29,26 +29,26 @@ func (s *Service) StemDirectory(ctx context.Context, songID string) (string, err
 	return filepath.Join(root.Path(), "stems", songID), nil
 }
 
-func stemCacheRelative(root *Root, path *string, required bool) (string, *string, error) {
+func stemCacheRelative(root *Root, path *string, required bool) (string, error) {
 	if path == nil || *path == "" {
 		if required {
-			return "", nil, errors.New("required stem path is missing")
+			return "", errors.New("required stem path is missing")
 		}
-		return "", nil, nil
+		return "", nil
 	}
 	absolute, err := filepath.Abs(*path)
 	if err != nil {
-		return "", nil, err
+		return "", err
 	}
 	info, err := os.Stat(absolute)
 	if err != nil || !info.Mode().IsRegular() || info.Size() == 0 {
-		return "", nil, fmt.Errorf("stem file is missing or empty: %s", absolute)
+		return "", fmt.Errorf("stem file is missing or empty: %s", absolute)
 	}
 	relative, err := root.ToRelative(absolute)
 	if err != nil {
-		return "", nil, err
+		return "", err
 	}
-	return relative, &relative, nil
+	return relative, nil
 }
 
 func (s *Service) SaveSeparatedStems(ctx context.Context, record separator.StemCacheRecord) error {
@@ -56,7 +56,7 @@ func (s *Service) SaveSeparatedStems(ctx context.Context, record separator.StemC
 	if err != nil {
 		return err
 	}
-	vocals, _, err := stemCacheRelative(root, record.Paths.Vocals, true)
+	vocals, err := stemCacheRelative(root, record.Paths.Vocals, true)
 	if err != nil {
 		return err
 	}
@@ -64,14 +64,14 @@ func (s *Service) SaveSeparatedStems(ctx context.Context, record separator.StemC
 	if record.Mode == model.StemModeFour {
 		optional := []**string{&entry.DrumsPath, &entry.BassPath, &entry.OtherPath}
 		for i, path := range []*string{record.Paths.Drums, record.Paths.Bass, record.Paths.Other} {
-			_, portable, err := stemCacheRelative(root, path, true)
+			portable, err := stemCacheRelative(root, path, true)
 			if err != nil {
 				return err
 			}
-			*optional[i] = portable
+			*optional[i] = &portable
 		}
 	} else {
-		accomp, _, err := stemCacheRelative(root, record.Paths.Accomp, true)
+		accomp, err := stemCacheRelative(root, record.Paths.Accomp, true)
 		if err != nil {
 			return err
 		}
@@ -94,5 +94,5 @@ func (s separatorStemStore) DeleteStems(ctx context.Context, songID string) erro
 	if err := db.DeleteStems(ctx, songID); err != nil {
 		return err
 	}
-	return db.RecordMutation(ctx, []string{songID}, false)
+	return db.RecordMutation(ctx)
 }

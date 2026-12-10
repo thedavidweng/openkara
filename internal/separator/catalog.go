@@ -125,6 +125,10 @@ func VerifyAndParseManifest(b []byte, p *StablePointer) (*ReleaseManifest, error
 	}
 	return &m, nil
 }
+func verifiedCatalog(m *ReleaseManifest) *VerifiedCatalog {
+	return &VerifiedCatalog{Generation: m.Generation, ReleaseID: m.ReleaseID, Manifest: *m}
+}
+
 func EmbeddedCatalog() (*VerifiedCatalog, error) {
 	p, err := ParseStablePointer(embeddedPointerJSON)
 	if err != nil {
@@ -134,7 +138,7 @@ func EmbeddedCatalog() (*VerifiedCatalog, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &VerifiedCatalog{Generation: m.Generation, ReleaseID: m.ReleaseID, Manifest: *m}, nil
+	return verifiedCatalog(m), nil
 }
 func readLimited(r io.Reader, limit int64) ([]byte, error) {
 	b, err := io.ReadAll(io.LimitReader(r, limit+1))
@@ -182,24 +186,19 @@ func FetchStableCatalog(client HTTPClient) (*VerifiedCatalog, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &VerifiedCatalog{Generation: m.Generation, ReleaseID: m.ReleaseID, Manifest: *m}, nil
+	return verifiedCatalog(m), nil
 }
 
 func CurrentTargetTriple() string {
-	switch runtime.GOOS + "/" + runtime.GOARCH {
-	case "darwin/arm64":
-		return "aarch64-apple-darwin"
-	case "darwin/amd64":
-		return "x86_64-apple-darwin"
-	case "linux/amd64":
-		return "x86_64-unknown-linux-gnu"
-	case "linux/arm64":
-		return "aarch64-unknown-linux-gnu"
-	case "windows/amd64":
-		return "x86_64-pc-windows-msvc"
-	default:
-		return runtime.GOARCH + "-unknown-" + runtime.GOOS
+	triples := map[string]string{
+		"darwin/arm64": "aarch64-apple-darwin", "darwin/amd64": "x86_64-apple-darwin",
+		"linux/amd64": "x86_64-unknown-linux-gnu", "linux/arm64": "aarch64-unknown-linux-gnu",
+		"windows/amd64": "x86_64-pc-windows-msvc",
 	}
+	if triple := triples[runtime.GOOS+"/"+runtime.GOARCH]; triple != "" {
+		return triple
+	}
+	return runtime.GOARCH + "-unknown-" + runtime.GOOS
 }
 func ResolveRuntime(m *ReleaseManifest, target string) (*CatalogRuntime, error) {
 	for i := range m.Artifacts.Runtimes {
@@ -640,15 +639,4 @@ func installModel(ctx context.Context, client HTTPClient, appDataDir string, d *
 		return err
 	}
 	return writeJSONAtomic(modelMetaPath(dest), &modelMeta{ArtifactID: d.ArtifactID, SHA256: d.SHA256, Size: d.Size, Generation: generation, Version: d.Tag})
-}
-
-func removeModelFiles(appDataDir string, variant model.ModelVariant) error {
-	name := managedModelPath(appDataDir, variant)
-	if err := os.Remove(name); err != nil && !os.IsNotExist(err) {
-		return err
-	}
-	if err := os.Remove(modelMetaPath(name)); err != nil && !os.IsNotExist(err) {
-		return err
-	}
-	return nil
 }

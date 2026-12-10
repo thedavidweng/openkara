@@ -4,7 +4,6 @@ package cache
 import (
 	"context"
 	"database/sql"
-	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -22,8 +21,8 @@ const (
 // a single writer and a larger pool only turns concurrent writes into SQLITE_BUSY.
 type DB struct {
 	*sql.DB
-	ftsAvailable bool
 	mutationHook func()
+	ftsAvailable bool
 }
 
 func Open(path string) (*DB, error) {
@@ -46,7 +45,7 @@ func Open(path string) (*DB, error) {
 		_ = raw.Close()
 		return nil, fmt.Errorf("configure sqlite: %w", err)
 	}
-	db := &DB{DB: raw, ftsAvailable: true}
+	db := &DB{DB: raw}
 	if err := db.Migrate(context.Background()); err != nil {
 		_ = raw.Close()
 		return nil, err
@@ -54,26 +53,9 @@ func Open(path string) (*DB, error) {
 	return db, nil
 }
 
-func (d *DB) FTSAvailable() bool { return d.ftsAvailable }
-
 const currentSchemaVersion = 7
 
-func validIdentifier(s string) bool {
-	if s == "" || (s[0] >= '0' && s[0] <= '9') {
-		return false
-	}
-	for _, c := range s {
-		if !(c == '_' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9') {
-			return false
-		}
-	}
-	return true
-}
-
 func (d *DB) columnInfo(ctx context.Context, table, column string) (exists, notNull bool, err error) {
-	if !validIdentifier(table) {
-		return false, false, fmt.Errorf("invalid table identifier %q", table)
-	}
 	rows, err := d.QueryContext(ctx, `PRAGMA table_info("`+table+`")`)
 	if err != nil {
 		return false, false, err
@@ -141,8 +123,7 @@ CREATE TABLE IF NOT EXISTS waveforms (song_hash TEXT NOT NULL, buckets INTEGER N
 		return err
 	}
 	if err := d.migrateFTS(ctx); err != nil {
-		// modernc.org/sqlite normally includes FTS5. If a downstream build removes
-		// it, retain a functional database and use LIKE search instead.
+		// FTS5 may be unavailable in a downstream SQLite build; LIKE search remains.
 		if isFTSUnavailable(err) {
 			d.ftsAvailable = false
 		} else {
@@ -158,12 +139,8 @@ CREATE TABLE IF NOT EXISTS playable_matches (source TEXT NOT NULL, remote_track_
 	if _, err := d.ExecContext(ctx, later); err != nil {
 		return fmt.Errorf("apply later migration: %w", err)
 	}
-	for _, ddl := range []string{
-		`ALTER TABLE lyrics ADD COLUMN word_timed_checked_at INTEGER`,
-	} {
-		if err := d.addColumn(ctx, ddl); err != nil {
-			return err
-		}
+	if err := d.addColumn(ctx, `ALTER TABLE lyrics ADD COLUMN word_timed_checked_at INTEGER`); err != nil {
+		return err
 	}
 	_, err := d.ExecContext(ctx, `PRAGMA user_version = 7`)
 	return err
@@ -225,5 +202,3 @@ func (d *DB) migrateLegacySongs(ctx context.Context) error {
 	}
 	return err
 }
-
-func IsNotFound(err error) bool { return errors.Is(err, sql.ErrNoRows) }

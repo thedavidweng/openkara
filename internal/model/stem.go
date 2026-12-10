@@ -108,11 +108,7 @@ type RuntimeBootstrapState string
 const (
 	RuntimeMissing                          RuntimeBootstrapState = "missing"
 	RuntimeDownloading                      RuntimeBootstrapState = "downloading"
-	RuntimeInstalling                       RuntimeBootstrapState = "installing"
-	RuntimeProbing                          RuntimeBootstrapState = "probing"
-	RuntimeActivating                       RuntimeBootstrapState = "activating"
 	RuntimeReady                            RuntimeBootstrapState = "ready"
-	RuntimeUpdateAvailable                  RuntimeBootstrapState = "update_available"
 	RuntimeDownloadingCandidate             RuntimeBootstrapState = "downloading_candidate"
 	RuntimeCandidateReadyRestartRequired    RuntimeBootstrapState = "candidate_ready_restart_required"
 	RuntimeActivationFailedPreviousRestored RuntimeBootstrapState = "activation_failed_previous_restored"
@@ -191,9 +187,4 @@ type IntegrityReport struct {
 	MissingOptionalAssets []ManagedAssetIssue
 	EmptyOptionalAssets   []ManagedAssetIssue
 	OrphanedManagedFiles  []string
-}
-
-type IntegrityCleanupResult struct {
-	DeletedSongHashes []string
-	SkippedSongHashes []string
 }

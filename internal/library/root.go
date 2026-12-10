@@ -21,6 +21,15 @@ type libraryMarker struct {
 
 type Root struct{ path, dbPath string }
 
+func ensureLibraryDirs(path string) error {
+	for _, dir := range []string{"media", "media-g", "stems", "artwork"} {
+		if err := os.MkdirAll(filepath.Join(path, dir), 0o755); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func CreateRoot(path string) (*Root, error) {
 	marker := filepath.Join(path, markerFilename)
 	if _, err := os.Stat(marker); err == nil {
@@ -28,10 +37,11 @@ func CreateRoot(path string) (*Root, error) {
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return nil, err
 	}
-	for _, dir := range []string{"", "media", "media-g", "stems", "artwork"} {
-		if err := os.MkdirAll(filepath.Join(path, dir), 0o755); err != nil {
-			return nil, err
-		}
+	if err := os.MkdirAll(path, 0o755); err != nil {
+		return nil, err
+	}
+	if err := ensureLibraryDirs(path); err != nil {
+		return nil, err
 	}
 	m := libraryMarker{Version: 1, CreatedAt: time.Now().Unix(), Identifier: markerIdentifier}
 	b, _ := json.Marshal(m)
@@ -53,10 +63,8 @@ func OpenRoot(path string) (*Root, error) {
 	if m.Version != 1 || m.Identifier != markerIdentifier {
 		return nil, errors.New("unsupported library marker")
 	}
-	for _, dir := range []string{"media", "media-g", "stems", "artwork"} {
-		if err := os.MkdirAll(filepath.Join(path, dir), 0o755); err != nil {
-			return nil, err
-		}
+	if err := ensureLibraryDirs(path); err != nil {
+		return nil, err
 	}
 	return &Root{path: filepath.Clean(path)}, nil
 }
@@ -67,12 +75,6 @@ func (r *Root) DBPath() string {
 	}
 	return filepath.Join(r.path, "openkara.db")
 }
-func (r *Root) MediaPath(hash, ext string) string {
-	return filepath.Join(r.path, "media", hash+"."+ext)
-}
-func (r *Root) MediaGAudioPath(hash, ext string) string {
-	return filepath.Join(r.path, "media-g", hash+"."+ext)
-}
 func (r *Root) MediaGCDGPath(hash string) string {
 	return filepath.Join(r.path, "media-g", hash+".cdg")
 }
@@ -82,10 +84,6 @@ func (r *Root) MediaGZipPath(hash string) string {
 func (r *Root) ArtworkPath(name string) string { return filepath.Join(r.path, "artwork", name) }
 func (r *Root) Resolve(portable string) string {
 	return filepath.Join(r.path, filepath.FromSlash(portable))
-}
-func (r *Root) IsInside(path string) bool {
-	rel, err := filepath.Rel(r.path, path)
-	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
 }
 func (r *Root) ToRelative(path string) (string, error) {
 	abs, err := filepath.Abs(path)

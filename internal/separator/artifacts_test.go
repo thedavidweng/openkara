@@ -11,20 +11,6 @@ import (
 	"github.com/ulikunitz/xz"
 )
 
-func TestWAVWriterProducesCanonicalPCM(t *testing.T) {
-	p := filepath.Join(t.TempDir(), "x.wav")
-	if err := WriteWAV(p, []float32{0, 0.5, -0.5, 1}, 44100, 2); err != nil {
-		t.Fatal(err)
-	}
-	b, e := os.ReadFile(p)
-	if e != nil {
-		t.Fatal(e)
-	}
-	if len(b) != 44+8 || string(b[:4]) != "RIFF" || string(b[8:12]) != "WAVE" {
-		t.Fatalf("invalid wav len=%d", len(b))
-	}
-}
-
 func writeZip(t *testing.T, name string, files map[string]string) {
 	t.Helper()
 	f, e := os.Create(name)

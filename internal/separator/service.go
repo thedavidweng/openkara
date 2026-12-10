@@ -37,7 +37,6 @@ type ServiceOptions struct {
 	StemMode          model.StemMode
 	ModelVariant      model.ModelVariant
 	ExecutionProvider model.ExecutionProvider
-	StemFormat        StemFormat
 	StemStore         StemStore
 }
 
@@ -57,7 +56,6 @@ type Service struct {
 	cancels      map[string]context.CancelFunc
 	batch        model.BatchSeparationStatus
 	batchRunning bool
-	batchCancel  context.CancelFunc
 	bootstrap    bool
 }
 
@@ -97,7 +95,6 @@ func cmdErr(code model.ErrorCode, err error) *model.CommandError {
 }
 func ptr[T any](v T) *T { return &v }
 
-func (s *Service) stemFormat() StemFormat { return resolveStemFormat(s.opts.StemFormat) }
 func (s *Service) stemDir(ctx context.Context, songID string) string {
 	if s.opts.StemStore != nil {
 		if dir, err := s.opts.StemStore.StemDirectory(ctx, songID); err == nil && dir != "" {
@@ -106,12 +103,12 @@ func (s *Service) stemDir(ctx context.Context, songID string) string {
 	}
 	return filepath.Join(s.opts.AppDataDir, "stems", songID)
 }
-func stemPathsFor(dir string, mode model.StemMode, format StemFormat) model.StemPaths {
-	p := model.StemPaths{Vocals: ptr(StemOutputPath(dir, "vocals", format))}
+func stemPathsFor(dir string, mode model.StemMode) model.StemPaths {
+	p := model.StemPaths{Vocals: ptr(StemOutputPath(dir, "vocals"))}
 	if mode == model.StemModeTwo {
-		p.Accomp = ptr(StemOutputPath(dir, "accompaniment", format))
+		p.Accomp = ptr(StemOutputPath(dir, "accompaniment"))
 	} else {
-		p.Drums, p.Bass, p.Other = ptr(StemOutputPath(dir, "drums", format)), ptr(StemOutputPath(dir, "bass", format)), ptr(StemOutputPath(dir, "other", format))
+		p.Drums, p.Bass, p.Other = ptr(StemOutputPath(dir, "drums")), ptr(StemOutputPath(dir, "bass")), ptr(StemOutputPath(dir, "other"))
 	}
 	return p
 }
@@ -126,8 +123,8 @@ func stemFilesExist(paths model.StemPaths) bool {
 	}
 	return true
 }
-func existingStemPaths(dir string, mode model.StemMode, format StemFormat) (model.StemPaths, bool) {
-	paths := stemPathsFor(dir, mode, format)
+func existingStemPaths(dir string, mode model.StemMode) (model.StemPaths, bool) {
+	paths := stemPathsFor(dir, mode)
 	return paths, stemFilesExist(paths)
 }
 func (s *Service) separationStatus(songID string, state model.SeparationState, paths model.StemPaths) model.SeparationStatus {
@@ -137,20 +134,6 @@ func (s *Service) setStatus(st model.SeparationStatus) {
 	s.mu.Lock()
 	s.statuses[st.SongID] = st
 	s.mu.Unlock()
-}
-func (s *Service) Status(ctx context.Context, songID string) (model.SeparationStatus, error) {
-	s.mu.Lock()
-	st, ok := s.statuses[songID]
-	s.mu.Unlock()
-	if ok {
-		return st, nil
-	}
-	paths, hit := existingStemPaths(s.stemDir(ctx, songID), s.opts.StemMode, s.stemFormat())
-	st = s.separationStatus(songID, model.SeparationIdle, paths)
-	if hit {
-		st.State, st.Percent, st.CacheHit = model.SeparationCompleted, 100, true
-	}
-	return st, nil
 }
 func (s *Service) AllStatuses(context.Context) (map[string]model.SeparationStatus, error) {
 	s.mu.Lock()
@@ -179,7 +162,7 @@ func (s *Service) Separate(ctx context.Context, songID string) (model.Separation
 		return st, nil
 	}
 	s.mu.Unlock()
-	if paths, hit := existingStemPaths(s.stemDir(ctx, songID), s.opts.StemMode, s.stemFormat()); hit {
+	if paths, hit := existingStemPaths(s.stemDir(ctx, songID), s.opts.StemMode); hit {
 		st := s.separationStatus(songID, model.SeparationCompleted, paths)
 		st.Percent, st.CacheHit = 100, true
 		s.setStatus(st)
@@ -189,7 +172,7 @@ func (s *Service) Separate(ctx context.Context, songID string) (model.Separation
 	s.mu.Lock()
 	s.cancels[songID] = cancel
 	s.mu.Unlock()
-	st := s.separationStatus(songID, model.SeparationRunning, stemPathsFor(s.stemDir(ctx, songID), s.opts.StemMode, s.stemFormat()))
+	st := s.separationStatus(songID, model.SeparationRunning, stemPathsFor(s.stemDir(ctx, songID), s.opts.StemMode))
 	s.setStatus(st)
 	go s.runSeparation(runCtx, songID)
 	return st, nil
@@ -197,6 +180,13 @@ func (s *Service) Separate(ctx context.Context, songID string) (model.Separation
 func (s *Service) separationFailed(songID string, code model.ErrorCode, err error) model.SeparationStatus {
 	return model.SeparationStatus{SongID: songID, State: model.SeparationFailed, Error: cmdErr(code, err)}
 }
+func (s *Service) saveStemRecord(ctx context.Context, songID string, mode model.StemMode, paths model.StemPaths) error {
+	if s.opts.StemStore == nil {
+		return nil
+	}
+	return s.opts.StemStore.SaveStems(ctx, StemCacheRecord{SongID: songID, Mode: mode, ModelVariant: s.opts.ModelVariant, Paths: paths})
+}
+
 func (s *Service) runSeparation(ctx context.Context, songID string) {
 	finish := func(st model.SeparationStatus) {
 		s.mu.Lock()
@@ -248,8 +238,8 @@ func (s *Service) runSeparation(ctx context.Context, songID string) {
 			publishStatus(s.hooks.Batch, batch)
 		}
 	}
-	err = separatePCM(ctx, backend, pcm, s.opts.StemMode, s.stemDir(ctx, songID), s.stemFormat(), progress)
-	paths, variant := stemPathsFor(s.stemDir(ctx, songID), s.opts.StemMode, s.stemFormat()), string(s.opts.ModelVariant)
+	err = separatePCM(ctx, backend, pcm, s.opts.StemMode, s.stemDir(ctx, songID), progress)
+	paths, variant := stemPathsFor(s.stemDir(ctx, songID), s.opts.StemMode), string(s.opts.ModelVariant)
 	if err != nil {
 		st := model.SeparationStatus{SongID: songID, State: model.SeparationFailed, StemPaths: paths, ModelVariant: &variant, Error: cmdErr(model.ErrSeparationFailed, err)}
 		if errors.Is(err, context.Canceled) {
@@ -259,10 +249,8 @@ func (s *Service) runSeparation(ctx context.Context, songID string) {
 		return
 	}
 	st := model.SeparationStatus{SongID: songID, State: model.SeparationCompleted, Percent: 100, StemPaths: paths, ModelVariant: &variant}
-	if s.opts.StemStore != nil {
-		if err := s.opts.StemStore.SaveStems(ctx, StemCacheRecord{SongID: songID, Mode: s.opts.StemMode, ModelVariant: s.opts.ModelVariant, Paths: paths}); err != nil {
-			st.State, st.Error = model.SeparationFailed, cmdErr(model.ErrSeparationFailed, err)
-		}
+	if err := s.saveStemRecord(ctx, songID, s.opts.StemMode, paths); err != nil {
+		st.State, st.Error = model.SeparationFailed, cmdErr(model.ErrSeparationFailed, err)
 	}
 	finish(st)
 }
@@ -291,7 +279,7 @@ func (s *Service) DeleteStems(ctx context.Context, songID string) error {
 }
 func (s *Service) UpgradeStems(ctx context.Context, songID string, vocals bool) (model.SeparationStatus, error) {
 	if !vocals {
-		_ = os.Remove(StemOutputPath(s.stemDir(ctx, songID), "accompaniment", s.stemFormat()))
+		_ = os.Remove(StemOutputPath(s.stemDir(ctx, songID), "accompaniment"))
 	}
 	return s.Separate(ctx, songID)
 }
@@ -348,14 +336,14 @@ func (s *Service) DowngradeStems(ctx context.Context, songID string) (model.Sepa
 	if running {
 		return model.SeparationStatus{}, errors.New("separation is running")
 	}
-	dir, format := s.stemDir(ctx, songID), s.stemFormat()
-	vocalsPath := StemOutputPath(dir, "vocals", format)
+	dir := s.stemDir(ctx, songID)
+	vocalsPath := StemOutputPath(dir, "vocals")
 	if st, err := os.Stat(vocalsPath); err != nil || st.Size() == 0 {
 		return model.SeparationStatus{}, errors.New("vocals stem is missing")
 	}
 	decoded := map[string]PCM{}
 	for _, stem := range []string{"drums", "bass", "other"} {
-		name := StemOutputPath(dir, stem, format)
+		name := StemOutputPath(dir, stem)
 		pcm, err := decodeStem(name)
 		if err != nil {
 			return model.SeparationStatus{}, fmt.Errorf("%s stem is missing or invalid: %w", stem, err)
@@ -366,7 +354,7 @@ func (s *Service) DowngradeStems(ctx context.Context, songID string) (model.Sepa
 	if err != nil {
 		return model.SeparationStatus{}, err
 	}
-	sink := newStemSink(dir, "accompaniment", format)
+	sink := newStemSink(dir, "accompaniment")
 	if err = sink.Write(mixed); err == nil {
 		err = sink.Close()
 	}
@@ -374,15 +362,13 @@ func (s *Service) DowngradeStems(ctx context.Context, songID string) (model.Sepa
 		sink.Discard()
 		return model.SeparationStatus{}, err
 	}
-	accomp := StemOutputPath(dir, "accompaniment", format)
+	accomp := StemOutputPath(dir, "accompaniment")
 	paths := model.StemPaths{Vocals: &vocalsPath, Accomp: &accomp}
-	if s.opts.StemStore != nil {
-		if err := s.opts.StemStore.SaveStems(ctx, StemCacheRecord{SongID: songID, Mode: model.StemModeTwo, ModelVariant: s.opts.ModelVariant, Paths: paths}); err != nil {
-			return model.SeparationStatus{}, err
-		}
+	if err := s.saveStemRecord(ctx, songID, model.StemModeTwo, paths); err != nil {
+		return model.SeparationStatus{}, err
 	}
 	for stem := range decoded {
-		_ = os.Remove(StemOutputPath(dir, stem, format))
+		_ = os.Remove(StemOutputPath(dir, stem))
 	}
 	st := model.SeparationStatus{SongID: songID, State: model.SeparationCompleted, Percent: 100, StemPaths: paths, ModelVariant: ptr(string(s.opts.ModelVariant))}
 	s.setStatus(st)
@@ -400,8 +386,8 @@ func (s *Service) StartBatch(_ context.Context, songIDs []string) error {
 		s.mu.Unlock()
 		return errors.New("batch song list is empty")
 	}
-	ctx, cancel := context.WithCancel(context.Background())
-	s.batchCancel, s.batchRunning, s.batch = cancel, true, model.BatchSeparationStatus{Total: len(songIDs)}
+	ctx := context.Background()
+	s.batchRunning, s.batch = true, model.BatchSeparationStatus{Total: len(songIDs)}
 	initial := s.batch
 	s.mu.Unlock()
 	go s.runBatch(ctx, songIDs)
@@ -419,25 +405,22 @@ func (s *Service) publishBatch() {
 	publishStatus(s.hooks.Batch, s.batchAdd(func(*model.BatchSeparationStatus) {}))
 }
 func (s *Service) runBatch(ctx context.Context, ids []string) {
-	cancelled := false
 	for _, id := range ids {
 		if ctx.Err() != nil {
-			cancelled = true
 			break
 		}
 		s.batchAdd(func(b *model.BatchSeparationStatus) { b.CurrentSongID, b.CurrentPercent = &id, 0 })
 		s.publishBatch()
-		if _, hit := existingStemPaths(s.stemDir(ctx, id), s.opts.StemMode, s.stemFormat()); hit {
+		if _, hit := existingStemPaths(s.stemDir(ctx, id), s.opts.StemMode); hit {
 			s.batchAdd(func(b *model.BatchSeparationStatus) { b.Skipped++ })
 			continue
 		}
-		s.setStatus(s.separationStatus(id, model.SeparationRunning, stemPathsFor(s.stemDir(ctx, id), s.opts.StemMode, s.stemFormat())))
+		s.setStatus(s.separationStatus(id, model.SeparationRunning, stemPathsFor(s.stemDir(ctx, id), s.opts.StemMode)))
 		s.runSeparation(ctx, id)
 		s.mu.Lock()
 		st := s.statuses[id]
 		s.mu.Unlock()
 		if ctx.Err() != nil {
-			cancelled = true
 			break
 		}
 		switch st.State {
@@ -451,30 +434,10 @@ func (s *Service) runBatch(ctx context.Context, ids []string) {
 	}
 	final := s.batchAdd(func(b *model.BatchSeparationStatus) { b.CurrentSongID, b.CurrentPercent = nil, 0 })
 	s.mu.Lock()
-	s.batchRunning, s.batchCancel = false, nil
+	s.batchRunning = false
 	s.mu.Unlock()
-	if cancelled {
-		publishStatus(s.hooks.Batch, final)
-	} else {
-		publishStatus(s.hooks.Batch, final)
-	}
+	publishStatus(s.hooks.Batch, final)
 }
-func (s *Service) CancelBatch(context.Context) error {
-	s.mu.Lock()
-	cancel := s.batchCancel
-	s.mu.Unlock()
-	if cancel == nil {
-		return errors.New("batch separation is not running")
-	}
-	cancel()
-	return nil
-}
-func (s *Service) BatchStatus(context.Context) (model.BatchSeparationStatus, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.batch, nil
-}
-
 func (s *Service) stableCatalog() (*VerifiedCatalog, error) {
 	if catalog, err := FetchStableCatalog(s.opts.HTTPClient); err == nil {
 		return catalog, nil
@@ -514,9 +477,6 @@ func (s *Service) EnsureModel(ctx context.Context, variant model.ModelVariant) e
 		return err
 	}
 	name := managedModelPath(s.opts.AppDataDir, variant)
-	if meta := readModelMeta(name); meta != nil && meta.ArtifactID == d.ArtifactID && strings.EqualFold(meta.SHA256, d.SHA256) && modelFileValid(name, meta) {
-		return nil
-	}
 	st := model.ModelBootstrapStatus{State: model.ModelBootstrapDownloading, ModelPath: name, TotalBytes: &d.Size}
 	publishStatus(s.hooks.Model, st)
 	progress := func(done uint64, total *uint64) {
@@ -531,9 +491,6 @@ func (s *Service) EnsureModel(ctx context.Context, variant model.ModelVariant) e
 	st.State = model.ModelBootstrapReady
 	publishStatus(s.hooks.Model, st)
 	return nil
-}
-func (s *Service) RemoveModel(_ context.Context, variant model.ModelVariant) error {
-	return removeModelFiles(s.opts.AppDataDir, variant)
 }
 func (s *Service) ModelUpdateReport(context.Context) (model.ModelUpdateReport, error) {
 	catalog, err := s.stableCatalog()
@@ -563,20 +520,9 @@ func (s *Service) ModelUpdateReport(context.Context) (model.ModelUpdateReport, e
 	return report, nil
 }
 func (s *Service) InstallModelUpdate(ctx context.Context, variant model.ModelVariant) error {
-	_ = s.RemoveModel(ctx, variant)
 	return s.EnsureModel(ctx, variant)
 }
 
-func (s *Service) RuntimeStatus(context.Context) (model.RuntimeStatus, error) {
-	status := model.RuntimeStatus{State: model.RuntimeMissing, TargetTriple: CurrentTargetTriple()}
-	if active := readActiveRuntime(s.opts.AppDataDir); active != nil {
-		status.State, status.RuntimePath, status.Version = model.RuntimeReady, active.libraryPath(s.opts.AppDataDir), active.Version
-		status.ActiveArtifactID = &active.ArtifactID
-		committed := committedRuntimePath()
-		status.RestartRequired = committed != "" && committed != status.RuntimePath
-	}
-	return status, nil
-}
 func (s *Service) runtimeArtifact() (*VerifiedCatalog, *CatalogRuntime, *CatalogPlugin, error) {
 	catalog, err := s.stableCatalog()
 	if err != nil {
@@ -593,9 +539,6 @@ func (s *Service) PrepareRuntime(ctx context.Context) error {
 	_, rt, plugin, err := s.runtimeArtifact()
 	if err != nil {
 		return err
-	}
-	if active := readActiveRuntime(s.opts.AppDataDir); active != nil && active.ArtifactID == rt.ArtifactID && strings.EqualFold(active.ArchiveSHA256, rt.ArchiveDigest) {
-		return nil
 	}
 	st := model.RuntimeStatus{State: model.RuntimeDownloading, TargetTriple: CurrentTargetTriple(), TotalBytes: &rt.ByteSize, Version: rt.Runtime.Version}
 	publishStatus(s.hooks.Runtime, st)

@@ -9,15 +9,7 @@ import (
 	"path/filepath"
 )
 
-type StemFormat int
-
-const (
-	StemFormatAuto StemFormat = iota
-	StemFormatWAV
-)
-
-func resolveStemFormat(StemFormat) StemFormat              { return StemFormatWAV }
-func StemOutputPath(dir, stem string, _ StemFormat) string { return filepath.Join(dir, stem+".wav") }
+func StemOutputPath(dir, stem string) string { return filepath.Join(dir, stem+".wav") }
 
 type stemSink struct {
 	finalPath, tmpPath string
@@ -30,8 +22,8 @@ type stemSink struct {
 func newWAVSink(finalPath string, rate, channels int) *stemSink {
 	return &stemSink{finalPath: finalPath, tmpPath: finalPath + ".tmp", rate: rate, channels: channels}
 }
-func newStemSink(dir, stem string, format StemFormat) *stemSink {
-	return newWAVSink(StemOutputPath(dir, stem, format), SampleRate, Channels)
+func newStemSink(dir, stem string) *stemSink {
+	return newWAVSink(StemOutputPath(dir, stem), SampleRate, Channels)
 }
 func (s *stemSink) open() error {
 	if s.file != nil {
@@ -143,15 +135,4 @@ func clamp16(x float32) int16 {
 		x = -1
 	}
 	return int16(math.Round(float64(x) * 32767))
-}
-func WriteWAV(path string, pcm []float32, sampleRate, channels int) error {
-	if channels <= 0 || len(pcm)%channels != 0 {
-		return errors.New("invalid PCM for WAV writer")
-	}
-	sink := newWAVSink(path, sampleRate, channels)
-	if err := sink.Write(pcm); err != nil {
-		sink.Discard()
-		return err
-	}
-	return sink.Close()
 }

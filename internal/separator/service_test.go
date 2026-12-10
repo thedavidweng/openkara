@@ -60,6 +60,11 @@ func waitFor(t *testing.T, fn func() bool) {
 	t.Fatal("timed out")
 }
 
+func statusOf(svc *Service, id string) model.SeparationStatus {
+	statuses, _ := svc.AllStatuses(context.Background())
+	return statuses[id]
+}
+
 func TestEndToEndFakeBackendWritesTwoAndFourStemFiles(t *testing.T) {
 	for _, mode := range []model.StemMode{model.StemModeTwo, model.StemModeFour} {
 		dir := t.TempDir()
@@ -70,10 +75,10 @@ func TestEndToEndFakeBackendWritesTwoAndFourStemFiles(t *testing.T) {
 			t.Fatal(err)
 		}
 		waitFor(t, func() bool {
-			st, _ := svc.Status(context.Background(), "song")
+			st := statusOf(svc, "song")
 			return st.State == model.SeparationCompleted || st.State == model.SeparationFailed
 		})
-		st, _ := svc.Status(context.Background(), "song")
+		st := statusOf(svc, "song")
 		if st.State != model.SeparationCompleted {
 			t.Fatalf("state %s err %#v", st.State, st.Error)
 		}
@@ -112,7 +117,7 @@ func TestCacheHitDoesNotRunBackend(t *testing.T) {
 		t.Fatal(e)
 	}
 	waitFor(t, func() bool {
-		st, _ := svc.Status(context.Background(), "song")
+		st := statusOf(svc, "song")
 		return st.State == model.SeparationCompleted
 	})
 	st, e := svc.Separate(context.Background(), "song")
@@ -135,7 +140,7 @@ func TestSingleAndBatchCancellation(t *testing.T) {
 		t.Fatal(e)
 	}
 	waitFor(t, func() bool {
-		st, _ := svc.Status(context.Background(), "a")
+		st := statusOf(svc, "a")
 		return st.State == model.SeparationRunning
 	})
 	if e := svc.Cancel(context.Background(), "a"); e != nil {
@@ -143,12 +148,9 @@ func TestSingleAndBatchCancellation(t *testing.T) {
 	}
 	close(block)
 	waitFor(t, func() bool {
-		st, _ := svc.Status(context.Background(), "a")
+		st := statusOf(svc, "a")
 		return st.State != model.SeparationRunning
 	})
-	if e := svc.CancelBatch(context.Background()); e == nil {
-		t.Fatal("expected no-batch error")
-	}
 }
 
 func TestBatchSeparationCompletes(t *testing.T) {
@@ -161,13 +163,8 @@ func TestBatchSeparationCompletes(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitFor(t, func() bool {
-		b, _ := svc.BatchStatus(context.Background())
-		return b.Total == 2 && b.CurrentSongID == nil && (b.Completed+b.Skipped+b.Failed) == 2
+		return statusOf(svc, "a").State == model.SeparationCompleted && statusOf(svc, "b").State == model.SeparationCompleted
 	})
-	b, _ := svc.BatchStatus(context.Background())
-	if b.Completed != 2 || b.Failed != 0 {
-		t.Fatalf("batch %#v", b)
-	}
 	if err := svc.StartBatch(context.Background(), nil); err == nil {
 		t.Fatal("expected empty batch error")
 	}
@@ -175,32 +172,32 @@ func TestBatchSeparationCompletes(t *testing.T) {
 
 func TestStemSinkAtomicPromotionAndDiscard(t *testing.T) {
 	dir := t.TempDir()
-	sink := newStemSink(dir, "vocals", StemFormatWAV)
+	sink := newStemSink(dir, "vocals")
 	if err := sink.Write([]float32{0.1, -0.1, 0.2, -0.2}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := os.Stat(StemOutputPath(dir, "vocals", StemFormatWAV)); !os.IsNotExist(err) {
+	if _, err := os.Stat(StemOutputPath(dir, "vocals")); !os.IsNotExist(err) {
 		t.Fatal("final stem appeared before close")
 	}
 	if err := sink.Close(); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := os.Stat(StemOutputPath(dir, "vocals", StemFormatWAV)); err != nil {
+	if _, err := os.Stat(StemOutputPath(dir, "vocals")); err != nil {
 		t.Fatal("final stem missing after close", err)
 	}
-	if _, err := os.Stat(StemOutputPath(dir, "vocals", StemFormatWAV) + ".tmp"); !os.IsNotExist(err) {
+	if _, err := os.Stat(StemOutputPath(dir, "vocals") + ".tmp"); !os.IsNotExist(err) {
 		t.Fatal("temporary stem remained after close")
 	}
 
-	discarded := newStemSink(dir, "drums", StemFormatWAV)
+	discarded := newStemSink(dir, "drums")
 	if err := discarded.Write([]float32{0.1, -0.1}); err != nil {
 		t.Fatal(err)
 	}
 	discarded.Discard()
-	if _, err := os.Stat(StemOutputPath(dir, "drums", StemFormatWAV)); !os.IsNotExist(err) {
+	if _, err := os.Stat(StemOutputPath(dir, "drums")); !os.IsNotExist(err) {
 		t.Fatal("discarded stem promoted")
 	}
-	if _, err := os.Stat(StemOutputPath(dir, "drums", StemFormatWAV) + ".tmp"); !os.IsNotExist(err) {
+	if _, err := os.Stat(StemOutputPath(dir, "drums") + ".tmp"); !os.IsNotExist(err) {
 		t.Fatal("discarded temporary stem remained")
 	}
 }
@@ -212,7 +209,7 @@ func TestDowngradeStemsMixesPadsNormalizesAndCleansFiles(t *testing.T) {
 	}
 	write := func(stem string, samples []float32) {
 		t.Helper()
-		if err := WriteWAV(StemOutputPath(dir, stem, StemFormatWAV), samples, SampleRate, Channels); err != nil {
+		if err := writeTestWAV(StemOutputPath(dir, stem), samples); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -220,7 +217,7 @@ func TestDowngradeStemsMixesPadsNormalizesAndCleansFiles(t *testing.T) {
 	write("drums", []float32{0.2, 0.2, 0.2, 0.2})
 	write("bass", []float32{0.3, 0.3, 0.3, 0.3})
 	write("other", []float32{0.6, 0.6, 0.6, 0.6, 0.2, 0.2})
-	svc := NewService(ServiceOptions{AppDataDir: filepath.Dir(filepath.Dir(dir)), StemFormat: StemFormatWAV, BackendFactory: func(context.Context, string, model.ExecutionProvider) (InferenceBackend, error) {
+	svc := NewService(ServiceOptions{AppDataDir: filepath.Dir(filepath.Dir(dir)), BackendFactory: func(context.Context, string, model.ExecutionProvider) (InferenceBackend, error) {
 		return newFakeBackend(4096), nil
 	}})
 	st, err := svc.DowngradeStems(context.Background(), "song")
@@ -231,7 +228,7 @@ func TestDowngradeStemsMixesPadsNormalizesAndCleansFiles(t *testing.T) {
 		t.Fatalf("status %#v", st)
 	}
 	for _, stem := range []string{"drums", "bass", "other"} {
-		if _, err := os.Stat(StemOutputPath(dir, stem, StemFormatWAV)); !os.IsNotExist(err) {
+		if _, err := os.Stat(StemOutputPath(dir, stem)); !os.IsNotExist(err) {
 			t.Fatalf("%s was not removed", stem)
 		}
 	}
@@ -247,6 +244,15 @@ func TestDowngradeStemsMixesPadsNormalizesAndCleansFiles(t *testing.T) {
 	if accomp[0] < 0.999 || accomp[4] < 0.17 || accomp[4] > 0.19 {
 		t.Fatalf("unexpected mix samples %v", accomp)
 	}
+}
+
+func writeTestWAV(path string, samples []float32) error {
+	sink := newWAVSink(path, SampleRate, Channels)
+	if err := sink.Write(samples); err != nil {
+		sink.Discard()
+		return err
+	}
+	return sink.Close()
 }
 
 func readWAVSamples(path string) ([]float32, error) {
@@ -292,10 +298,10 @@ func TestSeparationPersistsStemsThroughStore(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitFor(t, func() bool {
-		st, _ := svc.Status(context.Background(), "song")
+		st := statusOf(svc, "song")
 		return st.State == model.SeparationCompleted || st.State == model.SeparationFailed
 	})
-	st, _ := svc.Status(context.Background(), "song")
+	st := statusOf(svc, "song")
 	if st.State != model.SeparationCompleted {
 		t.Fatalf("state %#v", st)
 	}

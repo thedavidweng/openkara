@@ -86,7 +86,7 @@ func TestMutationHookCarriesMutatedLibraryID(t *testing.T) {
 	if err := db.UpsertSong(context.Background(), &model.Song{Hash: "song", ImportedAt: 1}); err != nil {
 		t.Fatal(err)
 	}
-	if err := svc.SaveLyricsCache(context.Background(), cache.LyricsCacheEntry{SongHash: "song", LRC: "[00:00.00]x"}); err != nil {
+	if err := svc.SaveStemsCache(context.Background(), cache.StemCacheEntry{SongHash: "song", VocalsPath: "stems/song/vocals.wav", SeparatedAt: 1}); err != nil {
 		t.Fatal(err)
 	}
 	if len(got) != 1 || got[0] != *snap.ActiveLibraryID {
@@ -309,11 +309,8 @@ func TestPlaylistsRotationIntegrityAndDelete(t *testing.T) {
 	if err := s.SetRotationSingers(ctx, []string{"A", "B"}); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.AdvanceRotation(ctx); err != nil {
-		t.Fatal(err)
-	}
 	st, err := s.RotationState(ctx)
-	if err != nil || st.CurrentIndex != 1 {
+	if err != nil || len(st.SingerNames) != 2 {
 		t.Fatalf("rotation %#v", st)
 	}
 
@@ -331,13 +328,9 @@ func TestPlaylistsRotationIntegrityAndDelete(t *testing.T) {
 	if err != nil || len(report.MissingPrimaryMedia) != 1 {
 		t.Fatalf("integrity missing: %v %+v", err, report)
 	}
-	cleanup, err := s.RemoveMissingLibraryEntries(ctx)
-	if err != nil || len(cleanup.DeletedSongHashes) != 1 {
-		t.Fatalf("cleanup: %v %+v", err, cleanup)
-	}
-	songs, _ := s.ListSongs(ctx)
-	if len(songs) != 0 {
-		t.Fatalf("cleanup did not delete row: %#v", songs)
+	deleted, err := s.DeleteSongs(ctx, []string{id})
+	if err != nil || len(deleted.DeletedSongIDs) != 1 {
+		t.Fatalf("delete missing song: %v %+v", err, deleted)
 	}
 }
 
@@ -401,7 +394,7 @@ func TestCoverArtDerivativeRepairFromDatabase(t *testing.T) {
 		t.Fatal(err)
 	}
 	hash := SHA256Bytes(audioBytes)
-	if err := copyAtomic(audio, r.MediaPath(hash, "wav")); err != nil {
+	if err := copyAtomic(audio, filepath.Join(r.Path(), "media", hash+".wav")); err != nil {
 		t.Fatal(err)
 	}
 	cdb, err := cache.Open(r.DBPath())
@@ -516,7 +509,7 @@ func TestListSongsAbsolutizesArtworkWhileDatabaseStaysRelative(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := db.UpdateArtworkDerivativePaths(ctx, res.Imported[0].Hash, &thumbRel, &previewRel); err != nil {
+	if _, err := db.ExecContext(ctx, `UPDATE songs SET artwork_thumb_path=?, artwork_preview_path=? WHERE hash=?`, thumbRel, previewRel, res.Imported[0].Hash); err != nil {
 		t.Fatal(err)
 	}
 	songs, err := s.ListSongs(ctx)
@@ -661,9 +654,7 @@ func TestSeparatedStemStorePersistsPortableRowsAndOutbox(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, stem := range []string{"vocals", "drums", "bass", "other"} {
-		if err := separator.WriteWAV(filepath.Join(dir, stem+".wav"), []float32{0.1, -0.1}, 44100, 2); err != nil {
-			t.Fatal(err)
-		}
+		writeWAV(t, filepath.Join(dir, stem+".wav"), 2)
 	}
 	pathString := func(stem string) *string {
 		p := filepath.Join(dir, stem+".wav")
