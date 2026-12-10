@@ -70,20 +70,6 @@ func stateKind(kind string) model.StreamingImportTrackState {
 	return model.StreamingImportTrackState{Kind: kind}
 }
 
-func (j *importJob) snapshot() model.StreamingImportJob {
-	j.mu.Lock()
-	defer j.mu.Unlock()
-	tracks := make([]model.StreamingImportTrackSnapshot, 0, len(j.items))
-	for _, item := range j.items {
-		state := j.states[item.RemoteTrackID]
-		if state.Kind == "" {
-			state = stateKind("queued")
-		}
-		tracks = append(tracks, model.StreamingImportTrackSnapshot{RemoteTrackID: item.RemoteTrackID, Title: item.Title, Artist: item.Artist, State: state})
-	}
-	return model.StreamingImportJob{SourceID: j.sourceID, JobID: j.jobID, Phase: j.phase, Completed: j.completed, Total: uint32(len(j.items)), Tracks: tracks}
-}
-
 func terminalState(kind string) bool {
 	return kind == "imported" || kind == "skipped" || kind == "failed"
 }
@@ -320,19 +306,8 @@ func (s *Service) libraryDecisionMeta(ctx context.Context, songID string, incomi
 }
 
 func (s *Service) songWithHash(ctx context.Context, sha string) (string, bool) {
-	if s.library == nil {
-		return "", false
-	}
-	songs, err := s.library.ListSongs(ctx)
-	if err != nil {
-		return "", false
-	}
-	for _, song := range songs {
-		if song.Hash == sha {
-			return sha, true
-		}
-	}
-	return "", false
+	_, err := s.findSong(ctx, sha)
+	return sha, err == nil
 }
 
 func (s *Service) ensureImportPlaylist(ctx context.Context, job *importJob) string {
@@ -355,7 +330,7 @@ func (s *Service) ensureImportPlaylist(ctx context.Context, job *importJob) stri
 		return ""
 	}
 	var id string
-	err = withTx(ctx, db.DB, func(tx *sql.Tx) error {
+	err = db.WithTx(ctx, func(tx *sql.Tx) error {
 		var txErr error
 		id, txErr = ensurePlaylistInTx(ctx, tx, job.sourceID, remote, name)
 		return txErr
@@ -378,7 +353,7 @@ func (s *Service) addSongToImportPlaylist(ctx context.Context, job *importJob, s
 	if err != nil {
 		return
 	}
-	err = withTx(ctx, db.DB, func(tx *sql.Tx) error { return addSongToPlaylistTx(ctx, tx, playlistID, songID) })
+	err = db.WithTx(ctx, func(tx *sql.Tx) error { return addSongToPlaylistTx(ctx, tx, playlistID, songID) })
 	if err == nil && s.hooks.LibraryChanged != nil {
 		s.hooks.LibraryChanged("streaming-import-playlist")
 	}
@@ -437,7 +412,7 @@ func (s *Service) replaceExistingSong(ctx context.Context, job *importJob, track
 		}
 		return newID, err
 	}
-	err = withTx(ctx, db.DB, func(tx *sql.Tx) error {
+	err = db.WithTx(ctx, func(tx *sql.Tx) error {
 		stmts := []struct {
 			query string
 			args  []any
@@ -658,14 +633,6 @@ func (s *Service) importJobFor(sourceID, jobID string) (*importJob, error) {
 	return job, nil
 }
 
-func (s *Service) ImportJob(ctx context.Context, sourceID, jobID string) (model.StreamingImportJob, error) {
-	job, err := s.importJobFor(sourceID, jobID)
-	if err != nil {
-		return model.StreamingImportJob{}, err
-	}
-	return job.snapshot(), nil
-}
-
 func (s *Service) CancelImport(ctx context.Context, sourceID, jobID string) error {
 	job, err := s.importJobFor(sourceID, jobID)
 	if err != nil {
@@ -763,7 +730,6 @@ func (s *Service) openLibraryDatabase() (*cache.DB, string, error) {
 	if err != nil {
 		return nil, "", err
 	}
-	_, _ = db.Exec(`PRAGMA busy_timeout=5000`)
 	s.libraryDBs[database] = libraryDatabaseHandle{db: db, root: root}
 	return db, root, nil
 }
@@ -788,18 +754,6 @@ func storeIdentity(ctx context.Context, q sqlExecutor, sourceID, remoteTrackID, 
 
 func lookupPlaylistOrigin(ctx context.Context, q sqlExecutor, sourceID, remotePlaylistID string) (string, bool, error) {
 	return lookupOne(ctx, q, `SELECT playlist_id FROM playlist_origin_stamps WHERE source=? AND remote_playlist_id=?`, sourceID, remotePlaylistID)
-}
-
-func withTx(ctx context.Context, db *sql.DB, fn func(*sql.Tx) error) error {
-	tx, err := db.BeginTx(ctx, nil)
-	if err != nil {
-		return err
-	}
-	if err := fn(tx); err != nil {
-		_ = tx.Rollback()
-		return err
-	}
-	return tx.Commit()
 }
 
 func ensurePlaylistInTx(ctx context.Context, tx *sql.Tx, sourceID, remotePlaylistID, name string) (string, error) {
@@ -828,15 +782,6 @@ func addSongToPlaylistTx(ctx context.Context, tx *sql.Tx, playlistID, songID str
 	}
 	_, err := tx.ExecContext(ctx, `UPDATE playlists SET updated_at=? WHERE id=?`, now, playlistID)
 	return err
-}
-
-func lookupPlayableMatch(ctx context.Context, q sqlExecutor, sourceID, remoteTrackID string) (model.PlayableMatchTarget, bool, error) {
-	var target model.PlayableMatchTarget
-	err := q.QueryRowContext(ctx, `SELECT match_source,match_remote_track_id FROM playable_matches WHERE source=? AND remote_track_id=?`, sourceID, remoteTrackID).Scan(&target.SourceID, &target.RemoteTrackID)
-	if errors.Is(err, sql.ErrNoRows) {
-		return target, false, nil
-	}
-	return target, err == nil, err
 }
 
 func storePlayableMatch(ctx context.Context, q sqlExecutor, sourceID, remoteTrackID string, target model.PlayableMatchTarget) error {
