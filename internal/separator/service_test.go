@@ -27,16 +27,29 @@ func newFakeBackend(segment int) *fakeBackend {
 func (f *fakeBackend) TensorSpecs() (inputs, outputs []TensorSpec) {
 	return cloneSpecs(f.inputs), cloneSpecs(f.outputs)
 }
-func (f *fakeBackend) Run(ctx context.Context, in map[string][]float32) (map[string][]float32, error) {
+func (f *fakeBackend) Run(ctx context.Context, in, out map[string][]float32) error {
 	f.runs++
 	mix := in["mix"]
 	t := ForwardFrames(f.segment)
-	sout := make([]float32, 4*2*2*ContractFreqs*t)
-	tout := make([]float32, 4*2*f.segment)
+	sout := out["spectral_out"]
+	if cap(sout) < 4*2*2*ContractFreqs*t {
+		sout = make([]float32, 4*2*2*ContractFreqs*t)
+	} else {
+		sout = sout[:4*2*2*ContractFreqs*t]
+		clear(sout)
+	}
+	tout := out["time_out"]
+	if cap(tout) < 4*2*f.segment {
+		tout = make([]float32, 4*2*f.segment)
+	} else {
+		tout = tout[:4*2*f.segment]
+	}
 	for s := 0; s < 4; s++ {
 		copy(tout[s*2*f.segment:(s+1)*2*f.segment], mix)
 	}
-	return map[string][]float32{"spectral_out": sout, "time_out": tout}, ctx.Err()
+	out["spectral_out"] = sout
+	out["time_out"] = tout
+	return ctx.Err()
 }
 func (f *fakeBackend) Close() error { return nil }
 

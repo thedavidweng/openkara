@@ -176,7 +176,7 @@ type TensorSpec struct {
 }
 type InferenceBackend interface {
 	TensorSpecs() (inputs, outputs []TensorSpec)
-	Run(ctx context.Context, inputs map[string][]float32) (map[string][]float32, error)
+	Run(ctx context.Context, inputs, outputs map[string][]float32) error
 	Close() error
 }
 
@@ -382,11 +382,11 @@ func (b *ORTBackend) createTensor(data []float32, dims []int64) (uintptr, *runti
 	return value, pin, nil
 }
 
-func (b *ORTBackend) Run(ctx context.Context, inputData map[string][]float32) (map[string][]float32, error) {
+func (b *ORTBackend) Run(ctx context.Context, inputData, outputData map[string][]float32) error {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if err := ctx.Err(); err != nil {
-		return nil, err
+		return err
 	}
 	values := make([]uintptr, len(b.inputs))
 	pins := make([]*runtime.Pinner, len(b.inputs))
@@ -405,11 +405,11 @@ func (b *ORTBackend) Run(ctx context.Context, inputData map[string][]float32) (m
 	for i, spec := range b.inputs {
 		data, ok := inputData[spec.Name]
 		if !ok {
-			return nil, fmt.Errorf("missing model input %s", spec.Name)
+			return fmt.Errorf("missing model input %s", spec.Name)
 		}
 		v, p, e := b.createTensor(data, spec.Dims)
 		if e != nil {
-			return nil, e
+			return e
 		}
 		values[i] = v
 		pins[i] = p
@@ -423,7 +423,7 @@ func (b *ORTBackend) Run(ctx context.Context, inputData map[string][]float32) (m
 	outValues := make([]uintptr, len(b.outputs))
 	var runopts uintptr
 	if err := b.rt.api.call(ortSlotCreateRunOptions, uintptr(unsafe.Pointer(&runopts))); err != nil {
-		return nil, err
+		return err
 	}
 	defer b.rt.api.release(ortSlotReleaseRunOptions, runopts)
 	err := b.rt.api.call(ortSlotRun, b.session, runopts, uintptr(unsafe.Pointer(&namePtrs[0])), uintptr(unsafe.Pointer(&values[0])), uintptr(len(values)), uintptr(unsafe.Pointer(&outNames[0])), uintptr(len(outNames)), uintptr(unsafe.Pointer(&outValues[0])))
@@ -434,7 +434,7 @@ func (b *ORTBackend) Run(ctx context.Context, inputData map[string][]float32) (m
 	runtime.KeepAlive(values)
 	runtime.KeepAlive(outValues)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	defer func() {
 		for _, v := range outValues {
@@ -443,22 +443,26 @@ func (b *ORTBackend) Run(ctx context.Context, inputData map[string][]float32) (m
 			}
 		}
 	}()
-	result := make(map[string][]float32, len(b.outputs))
 	for i, spec := range b.outputs {
 		n := dimsCount(spec.Dims)
 		var ptr uintptr
 		if err := b.rt.api.call(ortSlotGetTensorMutableData, outValues[i], uintptr(unsafe.Pointer(&ptr))); err != nil {
-			return nil, err
+			return err
 		}
 		if ptr == 0 || n <= 0 {
-			return nil, fmt.Errorf("model output %s has invalid tensor storage", spec.Name)
+			return fmt.Errorf("model output %s has invalid tensor storage", spec.Name)
 		}
 		src := unsafe.Slice((*float32)(ptrFromUintptr(ptr)), n)
-		dst := make([]float32, n)
+		dst := outputData[spec.Name]
+		if cap(dst) < n {
+			dst = make([]float32, n)
+		} else {
+			dst = dst[:n]
+		}
 		copy(dst, src)
-		result[spec.Name] = dst
+		outputData[spec.Name] = dst
 	}
-	return result, ctx.Err()
+	return ctx.Err()
 }
 
 func (b *ORTBackend) Close() error {
