@@ -124,3 +124,73 @@ func (s *Store) ToggleLyricsAlignment() {
 	s.LyricsAlign.Set(next)
 	s.SaveConfig("Save lyrics settings", func(cfg *config.AppConfig) { cfg.LyricsAlignment = &next })
 }
+
+func (s *Store) applyMicrophoneState(state model.MicrophoneState) {
+	s.Microphone.Set(state)
+}
+
+func (s *Store) runMicrophone(action string, call func(context.Context) (model.MicrophoneState, error), persist func(*config.AppConfig, model.MicrophoneState)) {
+	if s == nil || s.Services == nil || s.Services.Microphone == nil || call == nil {
+		return
+	}
+	s.RunValue(action, func(ctx context.Context) (any, error) { return call(ctx) }, func(value any) {
+		state, ok := value.(model.MicrophoneState)
+		if !ok {
+			return
+		}
+		s.applyMicrophoneState(state)
+		if persist != nil {
+			s.SaveConfig("Save microphone settings", func(cfg *config.AppConfig) { persist(cfg, state) })
+		}
+	})
+}
+
+func (s *Store) RefreshMicrophone() {
+	if s == nil || s.Services == nil || s.Services.Microphone == nil {
+		return
+	}
+	s.dispatch(func() { s.Microphone.Set(s.Services.Microphone.State()) })
+}
+
+func (s *Store) SetMicrophoneEnabled(enabled bool) {
+	s.runMicrophone("Set microphone monitoring", func(ctx context.Context) (model.MicrophoneState, error) {
+		return s.Services.Microphone.SetEnabled(ctx, enabled)
+	}, func(cfg *config.AppConfig, state model.MicrophoneState) { cfg.MicrophoneEnabled = &state.Enabled })
+}
+
+func (s *Store) SetMicrophoneDevice(deviceID string) {
+	s.runMicrophone("Set microphone device", func(ctx context.Context) (model.MicrophoneState, error) {
+		return s.Services.Microphone.SetDevice(deviceID)
+	}, func(cfg *config.AppConfig, state model.MicrophoneState) { cfg.MicrophoneDeviceID = &state.DeviceID })
+}
+
+func (s *Store) SetMicrophoneGain(gain float32) {
+	s.runMicrophone("Set microphone level", func(context.Context) (model.MicrophoneState, error) {
+		return s.Services.Microphone.SetGain(gain), nil
+	}, func(cfg *config.AppConfig, state model.MicrophoneState) { cfg.MicrophoneGain = &state.Gain })
+}
+
+func (s *Store) SetMicrophoneReverb(amount float32) {
+	s.runMicrophone("Set microphone reverb", func(context.Context) (model.MicrophoneState, error) {
+		return s.Services.Microphone.SetReverb(amount), nil
+	}, func(cfg *config.AppConfig, state model.MicrophoneState) { cfg.MicrophoneReverb = &state.Reverb })
+}
+
+func (s *Store) SetMicrophonePopFilter(enabled bool) {
+	s.runMicrophone("Set microphone pop filter", func(context.Context) (model.MicrophoneState, error) {
+		return s.Services.Microphone.SetPopFilter(enabled), nil
+	}, func(cfg *config.AppConfig, state model.MicrophoneState) { cfg.MicrophonePopFilter = &state.PopFilter })
+}
+
+func (s *Store) SetMicrophoneExclusive(enabled bool) {
+	s.runMicrophone("Set microphone exclusive mode", func(context.Context) (model.MicrophoneState, error) {
+		return s.Services.Microphone.SetExclusive(enabled)
+	}, func(cfg *config.AppConfig, state model.MicrophoneState) { cfg.MicrophoneExclusive = &state.Exclusive })
+}
+
+func (s *Store) OpenMicrophoneSystemSettings() {
+	if s == nil || s.Services == nil || s.Services.Microphone == nil {
+		return
+	}
+	s.Run("Open microphone settings", func(context.Context) error { return s.Services.Microphone.OpenSystemSettings() })
+}

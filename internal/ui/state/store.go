@@ -124,6 +124,8 @@ type Store struct {
 	CdgFrame           *ui.Signal[*model.CdgFrame]
 	AirPlayState       *ui.Signal[model.AirPlayState]
 	Monitors           *ui.Signal[[]model.MonitorInfo]
+	Microphone         *ui.Signal[model.MicrophoneState]
+	MicrophoneLevel    *ui.Signal[float32]
 
 	Lyrics                                        *ui.Signal[*model.LyricsDocument]
 	LyricsLoading, LyricsRomanization, LyricsBlur *ui.Signal[bool]
@@ -228,6 +230,10 @@ func NewStore(services *app.Services, post MainThreadPoster, systemDark ...func(
 	if cfg.Language != nil && *cfg.Language != "" {
 		locale = *cfg.Language
 	}
+	microphoneState := model.MicrophoneState{Gain: cfg.EffectiveMicrophoneGain(), Reverb: cfg.EffectiveMicrophoneReverb(), PopFilter: cfg.EffectiveMicrophonePopFilter(), Exclusive: cfg.EffectiveMicrophoneExclusive()}
+	if services != nil && services.Microphone != nil {
+		microphoneState = services.Microphone.State()
+	}
 	lyricsAlignment := cfg.EffectiveLyricsAlignment()
 	if cfg.LyricsAlignment == nil {
 		lyricsAlignment = config.LyricsAlignmentLeft
@@ -255,6 +261,7 @@ func NewStore(services *app.Services, post MainThreadPoster, systemDark ...func(
 		Queue:             dataSignal[[]model.QueueItem](nil), QueueHistory: dataSignal[[]string](nil), Rotation: dataSignal(model.RotationState{Mode: model.RotationRoundRobin}),
 		Waveform: dataSignal[*model.WaveformData](nil), CdgFrame: dataSignal[*model.CdgFrame](nil), Monitors: dataSignal[[]model.MonitorInfo](nil),
 		AirPlayState: ui.NewSignal(model.AirPlayState{Mode: model.AirPlayAudienceIdle, Phase: model.AirPlayPhaseIdle}),
+		Microphone:   dataSignal(microphoneState), MicrophoneLevel: ui.NewSignal(float32(0)),
 
 		Lyrics: dataSignal[*model.LyricsDocument](nil), LyricsLoading: ui.NewSignal(false),
 		LyricsFontSize: ui.NewSignal(float32(32 + 4*cfg.EffectiveLyricsFontStep())), LyricsOffsetMs: ui.NewSignal(int64(0)),

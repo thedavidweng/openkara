@@ -30,6 +30,9 @@ func TestDefaults(t *testing.T) {
 	if c.EffectiveCrossfadeEnabled() || c.EffectiveCrossfadeDurationMS() != 3000 {
 		t.Fatal("crossfade default")
 	}
+	if c.EffectiveMicrophoneEnabled() || c.EffectiveMicrophoneGain() != 1 || c.EffectiveMicrophoneReverb() != 0.3 || !c.EffectiveMicrophonePopFilter() || c.EffectiveMicrophoneExclusive() {
+		t.Fatal("microphone defaults")
+	}
 	if c.EffectiveLibrarySortMode() != LibrarySortRecentlyImported {
 		t.Fatal("sort default")
 	}
@@ -50,10 +53,14 @@ func TestDefaults(t *testing.T) {
 func TestClamping(t *testing.T) {
 	step := int8(20)
 	duration := uint32(50)
+	microphoneGain := float32(99)
+	microphoneReverb := float32(-1)
 	c := AppConfig{
 		LyricsFontStep:      &step,
 		CrossfadeDurationMS: &duration,
 		EqGainsDB:           &[5]float32{99, -99, float32(0.5), 12, -12},
+		MicrophoneGain:      &microphoneGain,
+		MicrophoneReverb:    &microphoneReverb,
 	}
 	if c.EffectiveLyricsFontStep() != 2 {
 		t.Fatal("font clamp")
@@ -64,6 +71,9 @@ func TestClamping(t *testing.T) {
 	want := [5]float32{12, -12, 0.5, 12, -12}
 	if c.EffectiveEqGainsDB() != want {
 		t.Fatalf("eq clamp: %#v", c.EffectiveEqGainsDB())
+	}
+	if c.EffectiveMicrophoneGain() != 4 || c.EffectiveMicrophoneReverb() != 0 {
+		t.Fatal("microphone clamp")
 	}
 }
 

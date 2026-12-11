@@ -51,6 +51,7 @@ type Services struct {
 	Catalog    *catalog.Service
 	Remote     *remote.Service
 	AirPlay    *airplay.Service
+	Microphone *audio.MicMonitor
 
 	Config      *config.Manager
 	I18n        *i18n.Translator
@@ -61,17 +62,18 @@ type Services struct {
 type Runtime struct {
 	Services *Services
 
-	ctx     context.Context
-	cancel  context.CancelFunc
-	once    sync.Once
-	bgOnce  sync.Once
-	library *library.Service
-	audio   *audio.Engine
-	cdg     *cdg.Service
-	airplay *airplay.Service
-	hls     *airplay.HLSServer
-	lyrics  *LyricsService
-	remote  *remote.Service
+	ctx        context.Context
+	cancel     context.CancelFunc
+	once       sync.Once
+	bgOnce     sync.Once
+	library    *library.Service
+	audio      *audio.Engine
+	cdg        *cdg.Service
+	airplay    *airplay.Service
+	microphone *audio.MicMonitor
+	hls        *airplay.HLSServer
+	lyrics     *LyricsService
+	remote     *remote.Service
 }
 
 func NewRuntime(ctx context.Context, opts RuntimeOptions) (*Runtime, error) {
@@ -224,6 +226,22 @@ func NewRuntime(ctx context.Context, opts RuntimeOptions) (*Runtime, error) {
 	_, _ = audioEngine.SetEqGains(runtimeCtx, appCfg.EffectiveEqGainsDB())
 	_ = audioEngine.SetCrossfade(runtimeCtx, model.CrossfadeSettings{Enabled: appCfg.EffectiveCrossfadeEnabled(), DurationMS: appCfg.EffectiveCrossfadeDurationMS()})
 
+	microphone := audio.NewMicMonitor()
+	rt.microphone = microphone
+	if appCfg.MicrophoneDeviceID != nil {
+		_, _ = microphone.SetDevice(*appCfg.MicrophoneDeviceID)
+	}
+	microphone.SetGain(appCfg.EffectiveMicrophoneGain())
+	microphone.SetReverb(appCfg.EffectiveMicrophoneReverb())
+	microphone.SetPopFilter(appCfg.EffectiveMicrophonePopFilter())
+	_, _ = microphone.SetExclusive(appCfg.EffectiveMicrophoneExclusive())
+	if appCfg.EffectiveMicrophoneEnabled() {
+		permission := microphone.State().Permission
+		if permission == model.MicrophonePermissionGranted || permission == model.MicrophonePermissionNotRequired {
+			_, _ = microphone.SetEnabled(runtimeCtx, true)
+		}
+	}
+
 	separatorSvc := separator.NewService(separator.ServiceOptions{
 		AppDataDir:        appDataDir,
 		LoadPCM:           pcmLoader(resolver),
@@ -237,7 +255,7 @@ func NewRuntime(ctx context.Context, opts RuntimeOptions) (*Runtime, error) {
 	rt.Services = &Services{
 		Library: librarySvc, Audio: audioEngine, CDG: cdgSvc, Separator: separatorSvc,
 		Lyrics: rt.lyrics, SourceHost: host, Catalog: catalogSvc, Remote: remoteSvc,
-		AirPlay: rt.airplay, Config: cfg, I18n: translator, Credentials: store,
+		AirPlay: rt.airplay, Microphone: microphone, Config: cfg, I18n: translator, Credentials: store,
 	}
 	TraceStartup("runtime created")
 	return rt, nil
@@ -260,6 +278,9 @@ func (r *Runtime) Close() error {
 		}
 		if r.audio != nil {
 			r.audio.Close()
+		}
+		if r.microphone != nil {
+			r.microphone.Close()
 		}
 		if r.airplay != nil {
 			r.airplay.Close()

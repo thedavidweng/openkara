@@ -186,4 +186,7 @@ func wireEvents(store *appstate.Store) {
 	if airplayService := services.AirPlay; airplayService != nil {
 		airplayService.SetStateHook(func(state model.AirPlayState) { store.Dispatch(func() { store.AirPlayState.Set(state) }) })
 	}
+	if microphone := services.Microphone; microphone != nil {
+		microphone.SetLevelHook(func(level float32) { store.Dispatch(func() { store.MicrophoneLevel.Set(level) }) })
+	}
 }

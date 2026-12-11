@@ -88,6 +88,12 @@ type AppConfig struct {
 	CrossfadeEnabled                    *bool                     `json:"crossfade_enabled,omitempty"`
 	CrossfadeDurationMS                 *uint32                   `json:"crossfade_duration_ms,omitempty"`
 	OutputDeviceID                      *string                   `json:"output_device_id,omitempty"`
+	MicrophoneEnabled                   *bool                     `json:"microphone_enabled,omitempty"`
+	MicrophoneDeviceID                  *string                   `json:"microphone_device_id,omitempty"`
+	MicrophoneGain                      *float32                  `json:"microphone_gain,omitempty"`
+	MicrophoneReverb                    *float32                  `json:"microphone_reverb,omitempty"`
+	MicrophonePopFilter                 *bool                     `json:"microphone_pop_filter,omitempty"`
+	MicrophoneExclusive                 *bool                     `json:"microphone_exclusive,omitempty"`
 	LibrarySortMode                     *LibrarySortMode          `json:"library_sort_mode,omitempty"`
 	ThemePreference                     *ThemePreference          `json:"theme_preference,omitempty"`
 	UpdatePolicy                        *UpdatePolicy             `json:"update_policy,omitempty"`
@@ -139,6 +145,24 @@ func (c *AppConfig) EffectiveCrossfadeEnabled() bool { return valOr(c.CrossfadeE
 func (c *AppConfig) EffectiveCrossfadeDurationMS() uint32 {
 	return min(uint32(10000), max(uint32(500), valOr(c.CrossfadeDurationMS, 3000)))
 }
+func (c *AppConfig) EffectiveMicrophoneEnabled() bool { return valOr(c.MicrophoneEnabled, false) }
+func (c *AppConfig) EffectiveMicrophoneGain() float32 {
+	gain := valOr(c.MicrophoneGain, 1)
+	if math.IsNaN(float64(gain)) || math.IsInf(float64(gain), 0) {
+		return 1
+	}
+	return float32(math.Max(0, math.Min(4, float64(gain))))
+}
+func (c *AppConfig) EffectiveMicrophoneReverb() float32 {
+	amount := valOr(c.MicrophoneReverb, 0.3)
+	if math.IsNaN(float64(amount)) || math.IsInf(float64(amount), 0) {
+		return 0.3
+	}
+	return float32(math.Max(0, math.Min(1, float64(amount))))
+}
+func (c *AppConfig) EffectiveMicrophonePopFilter() bool { return valOr(c.MicrophonePopFilter, true) }
+func (c *AppConfig) EffectiveMicrophoneExclusive() bool { return valOr(c.MicrophoneExclusive, false) }
+
 func (c *AppConfig) EffectiveLibrarySortMode() LibrarySortMode {
 	return valOr(c.LibrarySortMode, LibrarySortRecentlyImported)
 }
