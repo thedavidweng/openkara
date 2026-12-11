@@ -153,14 +153,11 @@ func BindShortcuts(store *appstate.Store, fullscreen ...func()) {
 	bind := func(mods ui.Modifiers, key ui.Key) {
 		ui.Shortcut(mods, key, func() { HandleKeyEvent(store, ui.KeyEvent{Key: key, Mods: mods}, toggleAudience) })
 	}
-	for _, key := range []ui.Key{ui.KeyB, ui.KeyO, ui.KeyComma, ui.KeyF, ui.KeyPeriod, ui.KeyS, ui.KeyLeft, ui.KeyRight, ui.KeyEqual, ui.KeyMinus, ui.Key0} {
+	for _, key := range []ui.Key{ui.KeyB, ui.KeyO, ui.KeyComma, ui.KeyF, ui.KeyL, ui.KeyPeriod, ui.KeyS, ui.KeyLeft, ui.KeyRight, ui.KeyEqual, ui.KeyMinus, ui.Key0} {
 		bind(ui.Cmd, key)
 	}
 	for _, key := range []ui.Key{ui.KeyS, ui.KeyEqual} {
 		bind(ui.Cmd|ui.Shift, key)
-	}
-	if youtubeEnabled(store) {
-		bind(ui.Cmd, ui.KeyL)
 	}
 	for _, key := range []ui.Key{ui.KeyPageUp, ui.KeyPageDown, ui.KeyQ, ui.KeyM, ui.KeyF, ui.KeySpace, ui.KeyUp, ui.KeyDown, ui.KeyEscape} {
 		bind(0, key)

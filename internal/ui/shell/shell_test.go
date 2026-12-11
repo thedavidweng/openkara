@@ -865,6 +865,25 @@ func TestVolumeShortcutDefaultsToFullBeforeFirstSnapshot(t *testing.T) {
 	}, "ArrowDown did not treat the initial volume as 1")
 }
 
+func TestYouTubeShortcutFollowsRuntimeEnablement(t *testing.T) {
+	store := testStore()
+	manager, err := config.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	store.Services.Config = manager
+	tester := ui.NewTester(func() { WindowChrome(store, ChromeSlots{}) }, 700, 120)
+	defer tester.Close()
+	tester.Frame()
+	if err := manager.Update(func(cfg *config.AppConfig) { enabled := true; cfg.YoutubeSourceEnabled = &enabled }); err != nil {
+		t.Fatal(err)
+	}
+	tester.Key(ui.Cmd, ui.KeyL)
+	if !store.YoutubeLinkOpen.Peek() {
+		t.Fatalf("Cmd/Ctrl+L did not open the YouTube link dialog after the source was enabled")
+	}
+}
+
 func TestFullscreenShortcutUsesAudienceToggle(t *testing.T) {
 	store := testStore()
 	called := 0
