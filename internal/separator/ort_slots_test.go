@@ -46,6 +46,7 @@ func TestORTV132VtableSlots(t *testing.T) {
 		"SessionOptionsAppendExecutionProvider_V2": 304,
 		"SessionOptionsSetEpSelectionPolicy":       305,
 		"EpDevice_EpName":                          312,
+		"CopyTensors":                              386,
 	}
 	got := map[string]int{
 		"GetErrorMessage":                          ortSlotGetErrorMessage,
@@ -86,6 +87,7 @@ func TestORTV132VtableSlots(t *testing.T) {
 		"SessionOptionsAppendExecutionProvider_V2": ortSlotSessionOptionsAppendEPV2,
 		"SessionOptionsSetEpSelectionPolicy":       ortSlotSetEPSelectionPolicy,
 		"EpDevice_EpName":                          ortSlotEPDeviceEPName,
+		"CopyTensors":                              ortSlotCopyTensors,
 	}
 	for name, slot := range want {
 		if got[name] != slot {

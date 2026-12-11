@@ -53,6 +53,7 @@ const (
 	ortSlotSessionOptionsAppendEPV2  = 304
 	ortSlotSetEPSelectionPolicy      = 305
 	ortSlotEPDeviceEPName            = 312
+	ortSlotCopyTensors               = 386
 )
 
 const (
@@ -154,7 +155,7 @@ func loadORTRuntime(path string) (*ortRuntime, error) {
 	}
 	rt := &ortRuntime{library: h, api: ortAPI{table: table}, version: version, apiVersion: used}
 	logbytes, logptr := cBytes("openkara")
-	if err := rt.api.call(ortSlotCreateEnv, 1, uintptr(unsafe.Pointer(logptr)), uintptr(unsafe.Pointer(&rt.env))); err != nil {
+	if err := rt.api.call(ortSlotCreateEnv, 3, uintptr(unsafe.Pointer(logptr)), uintptr(unsafe.Pointer(&rt.env))); err != nil {
 		_ = closeNativeLibrary(h)
 		return nil, err
 	}
@@ -202,7 +203,11 @@ func newORTBackend(rt *ortRuntime, modelPath string, provider model.ExecutionPro
 	threads := ortIntraOpThreads()
 	_ = rt.api.call(ortSlotSetIntraOpThreads, b.options, uintptr(threads))
 	_ = rt.api.call(ortSlotSetInterOpThreads, b.options, 1)
-	_ = rt.api.call(ortSlotSetGraphOptimization, b.options, 3)
+	optimized, metaErr := onnxOptimizedByONNXRuntime(modelPath)
+	if metaErr != nil {
+		return fail(metaErr)
+	}
+	_ = rt.api.call(ortSlotSetGraphOptimization, b.options, uintptr(ortGraphOptimizationLevel(optimized)))
 	var err error
 	if provider == model.ExecutionProviderXNNPACK {
 		err = appendXNNPACK(rt, b.options, threads)
@@ -378,6 +383,8 @@ func (b *ORTBackend) createTensor(data []float32, dims []int64) (uintptr, *runti
 	pin.Pin(&data[0])
 	pin.Pin(&dims[0])
 	var value uintptr
+	// ORT writes through this out pointer; pin it with the tensor memory.
+	pin.Pin(&value)
 	err := b.rt.api.call(ortSlotCreateTensorWithData, b.memoryInfo, uintptr(unsafe.Pointer(&data[0])), uintptr(len(data)*4), uintptr(unsafe.Pointer(&dims[0])), uintptr(len(dims)), ortTensorFloat32, uintptr(unsafe.Pointer(&value)))
 	if err != nil {
 		pin.Unpin()
@@ -449,21 +456,37 @@ func (b *ORTBackend) Run(ctx context.Context, inputData, outputData map[string][
 	}()
 	for i, spec := range b.outputs {
 		n := dimsCount(spec.Dims)
-		var ptr uintptr
-		if err := b.rt.api.call(ortSlotGetTensorMutableData, outValues[i], uintptr(unsafe.Pointer(&ptr))); err != nil {
-			return err
-		}
-		if ptr == 0 || n <= 0 {
+		if n <= 0 {
 			return fmt.Errorf("model output %s has invalid tensor storage", spec.Name)
 		}
-		src := unsafe.Slice((*float32)(ptrFromUintptr(ptr)), n)
 		dst := outputData[spec.Name]
 		if cap(dst) < n {
 			dst = make([]float32, n)
 		} else {
 			dst = dst[:n]
 		}
-		copy(dst, src)
+		var ptr uintptr
+		directErr := b.rt.api.call(ortSlotGetTensorMutableData, outValues[i], uintptr(unsafe.Pointer(&ptr)))
+		if directErr == nil && ptr != 0 {
+			copy(dst, unsafe.Slice((*float32)(ptrFromUintptr(ptr)), n))
+			outputData[spec.Name] = dst
+			continue
+		}
+		cpuValue, pin, err := b.createTensor(dst, spec.Dims)
+		if err != nil {
+			return err
+		}
+		srcs := []uintptr{outValues[i]}
+		dsts := []uintptr{cpuValue}
+		copyErr := b.rt.api.call(ortSlotCopyTensors, b.rt.env, uintptr(unsafe.Pointer(&srcs[0])), uintptr(unsafe.Pointer(&dsts[0])), 0, 1)
+		b.rt.api.release(ortSlotReleaseValue, cpuValue)
+		pin.Unpin()
+		if copyErr != nil {
+			if directErr != nil {
+				return errors.Join(directErr, copyErr)
+			}
+			return copyErr
+		}
 		outputData[spec.Name] = dst
 	}
 	return ctx.Err()
