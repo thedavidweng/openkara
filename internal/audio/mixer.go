@@ -410,18 +410,28 @@ func (m *Mixer) readStemChunkLocked(stem *mixerStem, frame int64, frames int) ([
 		m.streamScratch = make([]float32, need)
 	}
 	raw := m.streamScratch[:need]
-	n, err := stem.track.Stream.Read(raw)
-	n -= n % channels
-	got := n / channels
-	stem.streamFrame += int64(got)
-	if got < frames || err != nil {
-		stem.streamEnded = true
-	}
-	if errors.Is(err, io.EOF) {
-		err = nil
+	got := 0
+	var err error
+	for got < frames {
+		n, readErr := stem.track.Stream.Read(raw[got*channels : need])
+		n -= n % channels
+		got += n / channels
+		stem.streamFrame += int64(n / channels)
+		if readErr != nil {
+			stem.streamEnded = true
+			if !errors.Is(readErr, io.EOF) {
+				err = readErr
+			}
+			break
+		}
+		if n == 0 {
+			stem.streamEnded = true
+			err = io.ErrNoProgress
+			break
+		}
 	}
 	if channels == 2 {
-		return raw[:n], got, err
+		return raw[:got*channels], got, err
 	}
 	if cap(m.stereoScratch) < frames*2 {
 		m.stereoScratch = make([]float32, frames*2)

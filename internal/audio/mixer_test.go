@@ -189,3 +189,59 @@ func TestMixerSourceClockTracksTempoAndReachesEnd(t *testing.T) {
 		t.Fatalf("final source position=%dms", finalPosition)
 	}
 }
+
+type shortReadDecoder struct {
+	pcm       PCM
+	frame     int64
+	maxFrames int
+	seeks     int
+}
+
+func (d *shortReadDecoder) SampleRate() int { return d.pcm.SampleRate }
+func (d *shortReadDecoder) Channels() int   { return d.pcm.Channels }
+func (d *shortReadDecoder) Len() int64      { return int64(d.pcm.Frames()) }
+func (d *shortReadDecoder) SetPosition(frame int64) error {
+	d.frame = frame
+	d.seeks++
+	return nil
+}
+func (d *shortReadDecoder) Read(buf []float32) (int, error) {
+	frames := min(len(buf)/d.pcm.Channels, d.maxFrames, d.pcm.Frames()-int(d.frame))
+	if frames <= 0 {
+		return 0, io.EOF
+	}
+	start := int(d.frame) * d.pcm.Channels
+	n := frames * d.pcm.Channels
+	copy(buf, d.pcm.Samples[start:start+n])
+	d.frame += int64(frames)
+	return n, nil
+}
+
+func TestMixerReadsStreamingDecoderAcrossShortReads(t *testing.T) {
+	pcm := constantPCM(4096, 0.2, 0.15)
+	decoder := &shortReadDecoder{pcm: pcm, maxFrames: 257}
+	track := StemTrack{Role: StemRoleOriginal, PCM: PCM{SampleRate: pcm.SampleRate, Channels: pcm.Channels, DeclaredFrames: int64(pcm.Frames())}, Stream: decoder, Volume: 1}
+	mixer, err := NewMixer([]StemTrack{track})
+	if err != nil {
+		t.Fatal(err)
+	}
+	buf := make([]float32, 2048) // 1024 frames, larger than one decoder read.
+	for read := 0; read < 4; read++ {
+		n, err := mixer.Read(buf)
+		if err != nil || n != len(buf) {
+			t.Fatalf("read %d samples=%d err=%v", read, n, err)
+		}
+		for i, sample := range buf {
+			want := float32(0.2)
+			if i%2 == 1 {
+				want = 0.15
+			}
+			if sample != want {
+				t.Fatalf("read %d sample %d=%v, want %v", read, i, sample, want)
+			}
+		}
+	}
+	if decoder.seeks != 1 {
+		t.Fatalf("decoder seeks=%d, want only the initial positioning", decoder.seeks)
+	}
+}
