@@ -479,6 +479,8 @@ func (b *ORTBackend) Run(ctx context.Context, inputData, outputData map[string][
 		srcs := []uintptr{outValues[i]}
 		dsts := []uintptr{cpuValue}
 		copyErr := b.rt.api.call(ortSlotCopyTensors, b.rt.env, uintptr(unsafe.Pointer(&srcs[0])), uintptr(unsafe.Pointer(&dsts[0])), 0, 1)
+		runtime.KeepAlive(srcs)
+		runtime.KeepAlive(dsts)
 		b.rt.api.release(ortSlotReleaseValue, cpuValue)
 		pin.Unpin()
 		if copyErr != nil {
