@@ -678,9 +678,9 @@ func TestQueueRowContextMenu(t *testing.T) {
 func TestKeyTempoActions(t *testing.T) {
 	store, poster, audio := newAudioStore(t)
 	setPitch(store, 3)
-	waitForPost(t, poster)
+	waitForCondition(t, poster, func() bool { return store.PitchSemitones.Peek() == 3 })
 	setTempo(store, 1.25)
-	waitForPost(t, poster)
+	waitForCondition(t, poster, func() bool { return store.TempoRatio.Peek() == 1.25 })
 	snapshot, err := audio.Snapshot(context.Background())
 	if err != nil {
 		t.Fatal(err)
@@ -702,12 +702,16 @@ func TestKeyTempoControlsWorkByKeyboard(t *testing.T) {
 		t.Fatalf("focus raise key: %v", err)
 	}
 	tt.Key(0, ui.KeyEnter)
-	waitForPost(t, poster)
+	waitForCondition(t, poster, func() bool { return store.PitchSemitones.Peek() == 1 })
+	tt.Frame()
 	if err := tt.Focus("Increase tempo"); err != nil {
 		t.Fatalf("focus increase tempo: %v", err)
 	}
+	if !tt.Focused("Increase tempo") {
+		t.Fatal("increase tempo did not take the focus")
+	}
 	tt.Key(0, ui.KeyEnter)
-	waitForPost(t, poster)
+	waitForCondition(t, poster, func() bool { return store.TempoRatio.Peek() > 1.04 })
 	snapshot, err := audio.Snapshot(context.Background())
 	if err != nil {
 		t.Fatal(err)
