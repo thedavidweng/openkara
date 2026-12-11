@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"maps"
+	"runtime"
 	"slices"
 	"strings"
 
@@ -51,6 +52,77 @@ func streamingSession(store *appstate.Store, source *model.StreamingSource) *mod
 		return &session
 	}
 	return nil
+}
+
+func streamingSourceByID(store *appstate.Store, sourceID string) *model.StreamingSource {
+	sources := store.StreamingSources.Get()
+	if i := slices.IndexFunc(sources, func(source model.StreamingSource) bool { return source.SourceID == sourceID }); i >= 0 {
+		return &sources[i]
+	}
+	return nil
+}
+
+func streamingTrackSource(store *appstate.Store, track model.StreamingTrack) (*model.StreamingSource, *model.StreamingSession) {
+	source := streamingSourceByID(store, track.SourceID)
+	return source, streamingSession(store, source)
+}
+
+func streamingTrackPreviewable(store *appstate.Store, track model.StreamingTrack) bool {
+	if track.LibrarySongID != nil && *track.LibrarySongID != "" {
+		return true
+	}
+	if track.Refusal != nil {
+		return false
+	}
+	source, session := streamingTrackSource(store, track)
+	return sourceAllows(source, "preview", session)
+}
+
+func notifyStreamingPlaybackUnavailable(store *appstate.Store, track model.StreamingTrack) {
+	reason := model.ImportRefusalUnavailable
+	if track.Refusal != nil {
+		reason = track.Refusal.Reason
+	}
+	store.Notify(appstate.ToastWarning, tr(store, "catalog.streaming.cantPlayTitle", map[string]any{"title": track.Title}), tr(store, "catalog.streaming.refusalReason."+string(reason)))
+}
+
+func streamingQueueItem(store *appstate.Store, track model.StreamingTrack) (model.QueueItem, bool) {
+	if !streamingTrackPreviewable(store, track) {
+		return model.QueueItem{}, false
+	}
+	title, artist := track.Title, track.Artist
+	if track.LibrarySongID != nil && *track.LibrarySongID != "" {
+		return model.QueueItem{SongID: *track.LibrarySongID, Title: &title, Artist: &artist}, true
+	}
+	sourceName := track.SourceID
+	if source, _ := streamingTrackSource(store, track); source != nil && source.Name != "" {
+		sourceName = source.Name
+	}
+	return model.QueueItem{SongID: model.StreamingQueueID(track.SourceID, track.RemoteTrackID), Title: &title, Artist: &artist, Source: &sourceName}, true
+}
+
+func queueStreamingTrack(store *appstate.Store, track model.StreamingTrack, playNext bool) {
+	item, ok := streamingQueueItem(store, track)
+	if !ok {
+		notifyStreamingPlaybackUnavailable(store, track)
+		return
+	}
+	if store.Services == nil || store.Services.Audio == nil {
+		return
+	}
+	action := "Add streaming track to queue"
+	if playNext {
+		action = "Play streaming track next"
+	}
+	store.Run(action, func(ctx context.Context) error {
+		var err error
+		if playNext {
+			_, err = store.Services.Audio.PlayNextItems(ctx, []model.QueueItem{item}, "")
+		} else {
+			_, err = store.Services.Audio.EnqueueItems(ctx, []model.QueueItem{item}, "")
+		}
+		return err
+	})
 }
 func streamingTabs(source *model.StreamingSource, hasQuery bool) []string {
 	if source == nil || source.Manifest == nil {
@@ -109,6 +181,10 @@ func playLibrarySong(store *appstate.Store, songID string) {
 func playStreamingTrack(store *appstate.Store, track model.StreamingTrack) {
 	if track.LibrarySongID != nil && *track.LibrarySongID != "" {
 		playLibrarySong(store, *track.LibrarySongID)
+		return
+	}
+	if !streamingTrackPreviewable(store, track) {
+		notifyStreamingPlaybackUnavailable(store, track)
 		return
 	}
 	if store.Services != nil && store.Services.Catalog != nil {
@@ -287,15 +363,17 @@ func StreamingBrowser(store *appstate.Store, signIn *SignInManager) ui.Element {
 			if playlistID != "" {
 				uikit.Row(8, func() {
 					uikit.Button(theme, tr(store, "catalog.streaming.back"), uikit.ButtonOptions{Variant: uikit.ButtonGhost, Size: uikit.ButtonSmall, OnClick: func() { selectedPlaylist.Set("") }})
-					uikit.Button(theme, tr(store, "catalog.streaming.importPlaylist"), uikit.ButtonOptions{Variant: uikit.ButtonSecondary, Size: uikit.ButtonSmall, OnClick: func() {
-						if store.Services != nil && store.Services.Catalog != nil {
-							runValue(store, "Import streaming playlist", func(ctx context.Context) (model.StreamingImportProgress, error) {
-								return store.Services.Catalog.ImportPlaylist(ctx, source.SourceID, playlistID)
-							}, func(progress model.StreamingImportProgress) {
-								store.StreamingImport.Set(&appstate.StreamingImportState{SourceID: source.SourceID, Active: progress.Status == model.StreamingImportAwaitingDecision, Result: &progress})
-							})
-						}
-					}})
+					if sourceAllows(source, "import", session) {
+						uikit.Button(theme, tr(store, "catalog.streaming.importPlaylist"), uikit.ButtonOptions{Variant: uikit.ButtonSecondary, Size: uikit.ButtonSmall, OnClick: func() {
+							if store.Services != nil && store.Services.Catalog != nil {
+								runValue(store, "Import streaming playlist", func(ctx context.Context) (model.StreamingImportProgress, error) {
+									return store.Services.Catalog.ImportPlaylist(ctx, source.SourceID, playlistID)
+								}, func(progress model.StreamingImportProgress) {
+									store.StreamingImport.Set(&appstate.StreamingImportState{SourceID: source.SourceID, Active: progress.Status == model.StreamingImportAwaitingDecision, Result: &progress})
+								})
+							}
+						}})
+					}
 				})
 			}
 			if errorText.Get() != "" {
@@ -314,11 +392,11 @@ func StreamingBrowser(store *appstate.Store, signIn *SignInManager) ui.Element {
 				}
 				streamingEmpty(store, theme, tr(store, key, map[string]any{"query": store.SearchQuery.Get()}))
 			} else {
-				streamingTrackList(store, theme, selected, scroll, importTracks)
+				streamingTrackList(store, theme, selected, scroll, importTracks, sourceAllows(source, "import", session))
 			}
 			ui.Show(loading, func() { uikit.Spinner(theme) })
 			ui.Show(loadingMore, func() { streamingEmpty(store, theme, tr(store, "catalog.streaming.loadingMore")) })
-			streamingImportSelectionBar(store, theme, selected, importTracks)
+			streamingImportSelectionBar(store, theme, selected, importTracks, sourceAllows(source, "import", session))
 			StreamingImportBar(store)
 		})
 	})
@@ -363,8 +441,8 @@ func streamingEmpty(store *appstate.Store, theme uikit.Theme, message string) {
 	ui.Text(message).Style(style.Width(style.Fill), style.Padding(32, 0), style.TextAlign(style.Center), style.TextColor(theme.TextMuted), style.FontSize(theme.Type.Body), style.Wrap(true))
 }
 
-func streamingTrackList(store *appstate.Store, theme uikit.Theme, selected *ui.Set[string], scroll *ui.ScrollState, importTracks func(string, []string)) ui.Element {
-	columns := []ui.TableColumn{{Title: tr(store, "catalog.streaming.trackListLabel"), MinWidth: 240}, {Title: "", Width: 96, Align: style.End, Fixed: true}, {Title: "", Width: 56, Align: style.End, Fixed: true}}
+func streamingTrackList(store *appstate.Store, theme uikit.Theme, selected *ui.Set[string], scroll *ui.ScrollState, importTracks func(string, []string), canImport bool) ui.Element {
+	columns := []ui.TableColumn{{Title: tr(store, "catalog.streaming.trackListLabel"), MinWidth: 240}, {Title: "", Width: 96, Align: style.End, Fixed: true}, {Title: "", Width: 84, Align: style.End, Fixed: true}, {Title: "", Width: 56, Align: style.End, Fixed: true}}
 	table := ui.Table(store.StreamingTracks, trackKey, columns, func(track model.StreamingTrack, col int) {
 		switch col {
 		case 0:
@@ -375,11 +453,26 @@ func streamingTrackList(store *appstate.Store, theme uikit.Theme, selected *ui.S
 		case 1:
 			streamingTrackChip(store, theme, track)
 		case 2:
+			if streamingTrackPreviewable(store, track) {
+				playNextLabel := tr(store, "library.playNext")
+				addQueueLabel := tr(store, "library.addToQueue")
+				uikit.Row(2, func() {
+					uikit.IconBtn(theme, uikit.IconNext, playNextLabel, func() { queueStreamingTrack(store, track, true) }).Tooltip(playNextLabel)
+					uikit.IconBtn(theme, uikit.IconQueue, addQueueLabel, func() { queueStreamingTrack(store, track, false) }).Tooltip(addQueueLabel)
+				}).Style(style.Justify(style.End))
+			}
+		case 3:
 			ui.Text(streamingDuration(track.DurationMS)).Style(style.TextAlign(style.End), style.FontSize(12), style.TextColor(theme.TextDim), style.FontFeatures("tnum"))
 		}
 	}).SelectMany(selected).OnActivate(func(track model.StreamingTrack) { playStreamingTrack(store, track) }).CellMenu(func(menu *ui.Menu, track model.StreamingTrack, _ int) {
 		menu.Item(tr(store, "settings.streaming.work.preview")).OnClick(func() { playStreamingTrack(store, track) })
-		menu.Item(tr(store, "catalog.streaming.importToSing")).Disabled(track.Refusal != nil || track.LibrarySongID != nil).OnClick(func() { importTracks(track.SourceID, []string{track.RemoteTrackID}) })
+		if streamingTrackPreviewable(store, track) {
+			menu.Item(tr(store, "library.playNext")).OnClick(func() { queueStreamingTrack(store, track, true) })
+			menu.Item(tr(store, "library.addToQueue")).OnClick(func() { queueStreamingTrack(store, track, false) })
+		}
+		if canImport {
+			menu.Item(tr(store, "catalog.streaming.importToSing")).Disabled(track.Refusal != nil || track.LibrarySongID != nil).OnClick(func() { importTracks(track.SourceID, []string{track.RemoteTrackID}) })
+		}
 	}).RowHeight(44).RowLabel(func(track model.StreamingTrack) string { return track.Title })
 	table.Style(style.Width(style.Fill), style.Grow(1), style.MinHeight(80)).Label(tr(store, "catalog.streaming.trackListLabel"))
 	table.Rows.Element.TrackScroll(scroll)
@@ -419,8 +512,8 @@ func streamingPlaylistList(store *appstate.Store, theme uikit.Theme, selectedPla
 	list.Style(style.Width(style.Fill), style.Grow(1), style.MinHeight(80)).Label(tr(store, "catalog.streaming.playlists"))
 }
 
-func streamingImportSelectionBar(store *appstate.Store, theme uikit.Theme, selected *ui.Set[string], importTracks func(string, []string)) {
-	ui.Show(func() bool { return selected.Len() != 0 }, func() {
+func streamingImportSelectionBar(store *appstate.Store, theme uikit.Theme, selected *ui.Set[string], importTracks func(string, []string), canImport bool) {
+	ui.Show(func() bool { return canImport && selected.Len() != 0 }, func() {
 		ids, sourceID := make([]string, 0, selected.Len()), ""
 		for _, track := range store.StreamingTracks.Get() {
 			if selected.Has(trackKey(track)) {
@@ -625,7 +718,21 @@ func GlobalSearchView(store *appstate.Store) ui.Element {
 						if track.DurationMS != nil {
 							duration = int64(*track.DurationMS)
 						}
-						searchResultRow(store, theme, track.Title, track.Artist, duration, func() { playStreamingTrack(store, track) })
+						row := searchResultRow(store, theme, track.Title, track.Artist, duration, func() { playStreamingTrack(store, track) }, func() {
+							if streamingTrackPreviewable(store, track) {
+								playNextLabel := tr(store, "library.playNext")
+								addQueueLabel := tr(store, "library.addToQueue")
+								uikit.IconBtn(theme, uikit.IconNext, playNextLabel, func() { queueStreamingTrack(store, track, true) }).Tooltip(playNextLabel)
+								uikit.IconBtn(theme, uikit.IconQueue, addQueueLabel, func() { queueStreamingTrack(store, track, false) }).Tooltip(addQueueLabel)
+							}
+						})
+						attachStreamingContextMenu(row, func(menu *ui.Menu) {
+							menu.Item(tr(store, "settings.streaming.work.preview")).OnClick(func() { playStreamingTrack(store, track) })
+							if streamingTrackPreviewable(store, track) {
+								menu.Item(tr(store, "library.playNext")).OnClick(func() { queueStreamingTrack(store, track, true) })
+								menu.Item(tr(store, "library.addToQueue")).OnClick(func() { queueStreamingTrack(store, track, false) })
+							}
+						})
 					}
 				})
 			}
@@ -643,7 +750,17 @@ func globalSearchSection(store *appstate.Store, theme uikit.Theme, title string,
 func globalSearchEmpty(store *appstate.Store, theme uikit.Theme, text string) {
 	ui.Text(text).Style(style.TextColor(theme.TextMuted), style.FontSize(theme.Type.Small), style.Wrap(true))
 }
-func searchResultRow(store *appstate.Store, theme uikit.Theme, title, artist string, durationMS int64, action func()) {
+func attachStreamingContextMenu(row ui.Element, build func(*ui.Menu)) {
+	if runtime.GOOS == "darwin" {
+		// shortcut: beta.6's system popup path is unreliable on macOS in the
+		// live app; use the in-window menu there until MyGo's popup is fixed.
+		row.PopoverMenu(build)
+		return
+	}
+	row.ContextMenu(build)
+}
+
+func searchResultRow(store *appstate.Store, theme uikit.Theme, title, artist string, durationMS int64, action func(), extra ...func()) ui.Element {
 	row := uikit.Row(10, func() {
 		uikit.Col(1, func() {
 			ui.Text(title).Style(style.TextColor(theme.Text), style.FontSize(theme.Type.Body), style.FontWeight(style.Medium), style.Ellipsis("…"), style.SingleLine(true))
@@ -654,8 +771,12 @@ func searchResultRow(store *appstate.Store, theme uikit.Theme, title, artist str
 			ui.Text(streamingDuration(&ms)).Style(style.Width(48), style.TextAlign(style.End), style.TextColor(theme.TextDim), style.FontSize(12), style.FontFeatures("tnum"), style.NoShrink(true))
 		}
 		uikit.IconBtn(theme, uikit.IconPlay, title, action)
+		for _, child := range extra {
+			child()
+		}
 	}).Style(style.Width(style.Fill), style.Align(style.Center), style.MinHeight(36), style.Padding(4, 8), style.Radius(theme.Radius.MD), style.Hover(style.Background(theme.Hover)))
 	row.Label(title)
+	return row
 }
 func stringOrNil(value *string, fallback string) string {
 	if value != nil && *value != "" {

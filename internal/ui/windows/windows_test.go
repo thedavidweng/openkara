@@ -15,6 +15,7 @@ import (
 
 	"github.com/thedavidweng/openkara/internal/airplay"
 	"github.com/thedavidweng/openkara/internal/app"
+	"github.com/thedavidweng/openkara/internal/audio"
 	"github.com/thedavidweng/openkara/internal/catalog"
 	"github.com/thedavidweng/openkara/internal/i18n"
 	"github.com/thedavidweng/openkara/internal/model"
@@ -154,6 +155,32 @@ func streamingTestSource() model.StreamingSource {
 	}
 }
 
+func streamingPreviewOnlyTestSource() model.StreamingSource {
+	source := streamingTestSource()
+	source.Manifest.Capabilities = slices.DeleteFunc(source.Manifest.Capabilities, func(capability string) bool { return capability == "import" })
+	return source
+}
+
+func newQueueTestEngine(t *testing.T) *audio.Engine {
+	t.Helper()
+	factory, _ := audio.NewHeadlessPlayerFactory()
+	engine := audio.NewEngine(audio.MapSongResolver{}, audio.WithPlayerFactory(factory))
+	t.Cleanup(engine.Close)
+	return engine
+}
+
+func waitForTestCondition(t *testing.T, message string, condition func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		if condition() {
+			return
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	t.Fatal(message)
+}
+
 func TestValidYoutubeInput(t *testing.T) {
 	valid := []string{
 		"https://www.youtube.com/watch?v=dQw4w9WgXcQ",
@@ -254,6 +281,9 @@ func TestStreamingTrackContextMenuPlaysPreviewAndImports(t *testing.T) {
 	catalogService, caller := newTestCatalog(t)
 	store, _ := newTestStore(&app.Services{Catalog: catalogService})
 	track := model.StreamingTrack{SourceID: "source", RemoteTrackID: "remote 1", Title: "Song One", Artist: "Artist One"}
+	source := streamingTestSource()
+	store.StreamingSources.Set([]model.StreamingSource{source})
+	store.StreamingSessions.Set(map[string]model.StreamingSession{source.SourceID: {SourceID: source.SourceID, SignedIn: true}})
 	store.StreamingTracks.Set([]model.StreamingTrack{track})
 	selected := ui.NewSet[string]()
 	importCalls := make(chan string, 1)
@@ -262,14 +292,14 @@ func TestStreamingTrackContextMenuPlaysPreviewAndImports(t *testing.T) {
 			if len(remoteIDs) > 0 {
 				importCalls <- sourceID + ":" + remoteIDs[0]
 			}
-		})
+		}, true)
 	}, 800, 300)
 	tester.Frame()
 
 	if err := tester.RightClick("Song One"); err != nil {
 		t.Fatalf("right-click streaming track: %v", err)
 	}
-	if got := tester.Menu(); !slices.Equal(got, []string{"Online preview", "Import to sing"}) {
+	if got := tester.Menu(); !slices.Equal(got, []string{"Online preview", "Play Next", "Add to Queue", "Import to sing"}) {
 		t.Fatalf("streaming track menu = %v", got)
 	}
 	if err := tester.ChooseMenuItem("Online preview"); err != nil {
@@ -586,5 +616,150 @@ func TestAudienceKeepsOnlyPlaybackControlSubset(t *testing.T) {
 	}
 	if got := tester.Untracked(); len(got) != 0 {
 		t.Fatalf("untracked signal reads in audience view: %v", got)
+	}
+}
+
+func TestStreamingTrackQueueActionsPreviewOnlySource(t *testing.T) {
+	engine := newQueueTestEngine(t)
+	store, poster := newTestStore(&app.Services{Audio: engine})
+	source := streamingPreviewOnlyTestSource()
+	store.StreamingSources.Set([]model.StreamingSource{source})
+	store.StreamingSessions.Set(map[string]model.StreamingSession{source.SourceID: {SourceID: source.SourceID, SignedIn: true}})
+	first := model.StreamingTrack{SourceID: "source", RemoteTrackID: "remote 1", Title: "Song One", Artist: "Artist One"}
+	second := model.StreamingTrack{SourceID: "source", RemoteTrackID: "remote 2", Title: "Song Two", Artist: "Artist Two"}
+	refused := model.StreamingTrack{SourceID: "source", RemoteTrackID: "remote refused", Title: "Refused Song", Artist: "Artist", Refusal: &model.ImportRefusal{Reason: model.ImportRefusalNoPlayRights, Title: "Refused Song", Artist: "Artist"}}
+	store.StreamingTracks.Set([]model.StreamingTrack{first, second, refused})
+	tester := ui.NewTester(func() {
+		streamingTrackList(store, streamingTheme(store), ui.NewSet[string](), ui.NewScrollState(), func(string, []string) {}, false)
+	}, 800, 300)
+	defer tester.Close()
+	tester.Frame()
+
+	for _, label := range []string{"Play Next", "Add to Queue"} {
+		access, ok := tester.AccessByRole(ui.RoleButton, label)
+		if !ok || !access.Focusable {
+			t.Fatalf("%s action missing or not keyboard-focusable: %+v", label, access)
+		}
+		if access.Bounds.W < 24 || access.Bounds.H < 24 {
+			t.Fatalf("%s action bounds = %+v, want at least 24x24", label, access.Bounds)
+		}
+	}
+	if err := tester.Focus("Add to Queue"); err != nil {
+		t.Fatalf("focus Add to Queue: %v", err)
+	}
+	tester.Key(0, ui.KeyEnter)
+	firstID := model.StreamingQueueID(first.SourceID, first.RemoteTrackID)
+	waitForTestCondition(t, "first stream was not queued", func() bool {
+		items, _ := engine.QueueCoordinator.Snapshot()
+		return len(items) == 1 && items[0].SongID == firstID
+	})
+	items, _ := engine.QueueCoordinator.Snapshot()
+	if items[0].Title == nil || *items[0].Title != first.Title || items[0].Source == nil || *items[0].Source != source.Name {
+		t.Fatalf("queued stream metadata wrong: %+v", items[0])
+	}
+	if err := tester.Click("Add to Queue"); err != nil {
+		t.Fatalf("pointer-click repeated Add to Queue: %v", err)
+	}
+	waitForTestCondition(t, "repeated Add to Queue did not append a distinct entry", func() bool {
+		items, _ := engine.QueueCoordinator.Snapshot()
+		return len(items) == 2 && items[0].SongID == firstID && items[1].SongID == firstID && items[0].ID != items[1].ID
+	})
+
+	if err := tester.RightClick("Song Two"); err != nil {
+		t.Fatalf("right-click second streaming track: %v", err)
+	}
+	if got := tester.Menu(); !slices.Equal(got, []string{"Online preview", "Play Next", "Add to Queue"}) {
+		t.Fatalf("preview-only streaming track menu = %v", got)
+	}
+	if err := tester.ChooseMenuItem("Play Next"); err != nil {
+		t.Fatalf("choose Play Next: %v", err)
+	}
+	secondID := model.StreamingQueueID(second.SourceID, second.RemoteTrackID)
+	waitForTestCondition(t, "Play Next did not preserve the existing stream queue", func() bool {
+		items, _ := engine.QueueCoordinator.Snapshot()
+		return len(items) == 3 && items[0].SongID == secondID && items[1].SongID == firstID && items[2].SongID == firstID
+	})
+
+	if err := tester.RightClick("Refused Song"); err != nil {
+		t.Fatalf("right-click refused streaming track: %v", err)
+	}
+	if got := tester.Menu(); !slices.Equal(got, []string{"Online preview"}) {
+		t.Fatalf("refused streaming track menu = %v", got)
+	}
+	if err := tester.ChooseMenuItem("Online preview"); err != nil {
+		t.Fatalf("choose refused preview: %v", err)
+	}
+	waitForQueued(t, poster)
+	poster.drain()
+	tester.Frame()
+	toasts := store.Toasts.Peek()
+	if len(toasts) == 0 || toasts[len(toasts)-1].Title != "Can't play “Refused Song”" || toasts[len(toasts)-1].Message != "No play rights" {
+		t.Fatalf("refusal toast missing or unclear: %+v", toasts)
+	}
+}
+
+func TestGlobalSearchStreamingRowsExposeQueueActions(t *testing.T) {
+	catalogService, _ := newTestCatalog(t)
+	engine := newQueueTestEngine(t)
+	store, poster := newTestStore(&app.Services{Catalog: catalogService, Audio: engine})
+	source := streamingPreviewOnlyTestSource()
+	store.StreamingSources.Set([]model.StreamingSource{source})
+	store.StreamingSessions.Set(map[string]model.StreamingSession{source.SourceID: {SourceID: source.SourceID, SignedIn: true}})
+	store.SearchQuery.Set("streaming")
+	tester := ui.NewTester(func() { GlobalSearchView(store) }, 800, 600)
+	defer tester.Close()
+	tester.Frame()
+	waitForQueued(t, poster)
+	poster.drain()
+	tester.Frame()
+	if !tester.HasText("Streaming Hit") {
+		t.Fatalf("streaming search result missing; texts: %q", tester.Texts())
+	}
+	access, ok := tester.AccessByRole(ui.RoleButton, "Add to Queue")
+	if !ok || !access.Focusable {
+		t.Fatalf("global-search Add to Queue missing or not keyboard-focusable: %+v", access)
+	}
+	if err := tester.Click("Add to Queue"); err != nil {
+		t.Fatalf("click global-search Add to Queue: %v", err)
+	}
+	wantID := model.StreamingQueueID("source", "remote 2")
+	waitForTestCondition(t, "global-search stream was not queued", func() bool {
+		items, _ := engine.QueueCoordinator.Snapshot()
+		return len(items) == 1 && items[0].SongID == wantID
+	})
+	if err := tester.RightClick("Streaming Hit"); err != nil {
+		t.Fatalf("right-click global-search stream: %v", err)
+	}
+	labels := tester.Menu()
+	if len(labels) == 0 {
+		labels = tester.Texts()
+	}
+	for _, want := range []string{"Online preview", "Play Next", "Add to Queue"} {
+		if !slices.Contains(labels, want) {
+			t.Fatalf("global-search stream menu missing %q in %v", want, labels)
+		}
+	}
+}
+
+func TestStreamingQueueItemPrefersLibraryCopy(t *testing.T) {
+	store, _ := newTestStore(nil)
+	source := streamingPreviewOnlyTestSource()
+	store.StreamingSources.Set([]model.StreamingSource{source})
+	librarySongID := "library-song"
+	track := model.StreamingTrack{SourceID: "source", RemoteTrackID: "remote", LibrarySongID: &librarySongID, Title: "Song", Artist: "Artist"}
+	item, ok := streamingQueueItem(store, track)
+	if !ok {
+		t.Fatal("streaming track unexpectedly not queueable")
+	}
+	if item.SongID != "library-song" {
+		t.Fatalf("streaming queue item did not prefer library copy: %+v", item)
+	}
+	track.LibrarySongID = nil
+	item, ok = streamingQueueItem(store, track)
+	if !ok {
+		t.Fatal("streaming track unexpectedly not queueable without a library copy")
+	}
+	if item.SongID != model.StreamingQueueID("source", "remote") {
+		t.Fatalf("streaming queue item did not use a stream identity: %+v", item)
 	}
 }
