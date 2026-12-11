@@ -145,7 +145,7 @@ func (d *darwinDriver) attachPlayerItem() {
 		avSend(d.player, "replaceCurrentItemWithPlayerItem:", item)
 		avSend(d.player, "play")
 		d.attachedGeneration = d.generation
-		d.setMutedLocked(!objc.Send[bool](d.player, selector("externalPlaybackActive")))
+		d.setMutedLocked(!objc.Send[bool](d.player, selector("isExternalPlaybackActive")))
 		return nil
 	})
 }
@@ -164,7 +164,7 @@ func (d *darwinDriver) Status() driverStatus {
 		d.mu.Lock()
 		defer d.mu.Unlock()
 		if d.player != 0 {
-			status.ExternalActive = objc.Send[bool](d.player, selector("externalPlaybackActive"))
+			status.ExternalActive = objc.Send[bool](d.player, selector("isExternalPlaybackActive"))
 			d.setMutedLocked(!status.ExternalActive)
 			if item := avSend(d.player, "currentItem"); item != 0 {
 				status.ItemReady = objc.Send[int](item, selector("status")) == 1 // AVPlayerItemStatusReadyToPlay
