@@ -90,6 +90,13 @@ func libraryRow(store *appstate.Store, theme uikit.Theme, lib model.RegisteredLi
 		moreButton(store, tr(store, "settings.library.moreActions", map[string]any{"name": lib.DisplayName}), func(m *ui.Menu) {
 			m.Item(tr(store, "settings.library.renameLibrary")).OnClick(func() { renameLibrary(store, lib, renaming) })
 			m.Item(tr(store, "settings.library.reveal")).OnClick(func() { revealLibrary(store, lib) })
+			if lib.Kind == model.LibraryKindRemote || lib.Kind == model.LibraryKindSyncedFolder {
+				m.Item(tr(store, "settings.library.refreshRemoteRepository")).OnClick(func() {
+					if store.Services != nil && store.Services.Remote != nil {
+						svcTask(store, "settings.library.refreshRemoteRepository", func(ctx context.Context) error { return store.Services.Remote.CheckLibrary(ctx, lib.ID) }, store.RefreshRemote)
+					}
+				})
+			}
 			if active() && lib.Kind != model.LibraryKindRemote {
 				m.Item(tr(store, "settings.integrity.checkButton")).OnClick(func() { checkLibraryIntegrity(store, integrity) })
 			}
