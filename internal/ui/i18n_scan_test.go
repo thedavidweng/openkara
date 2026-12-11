@@ -146,6 +146,11 @@ func localeReadingFunctionRanges(file *ast.File) [][2]token.Pos {
 		}
 		readsLocale := false
 		ast.Inspect(fn.Body, func(inner ast.Node) bool {
+			if inner != fn.Body {
+				if nested, ok := inner.(*ast.FuncLit); ok && nested != fn {
+					return false
+				}
+			}
 			if call, ok := inner.(*ast.CallExpr); ok && isLocaleGet(call) {
 				readsLocale = true
 			}
