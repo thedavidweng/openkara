@@ -176,6 +176,13 @@ func (e *Engine) currentHooks() Hooks {
 	return Hooks{}
 }
 
+func (e *Engine) CurrentPeaks() model.PeakLevels {
+	if peaks, ok := e.latestPeaks.Load().(model.PeakLevels); ok {
+		return peaks
+	}
+	return model.PeakLevels{}
+}
+
 func (e *Engine) forwardPeaks() {
 	ticker := time.NewTicker(33 * time.Millisecond)
 	defer ticker.Stop()

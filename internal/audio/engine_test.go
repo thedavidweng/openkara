@@ -1513,3 +1513,15 @@ func TestEngineMultitrackPreviewRefreshesExpiredContainerOnce(t *testing.T) {
 		t.Fatalf("refreshed multitrack snapshot %+v err=%v", snapshot, err)
 	}
 }
+
+func TestEngineCurrentPeaksReturnsLatestMeteringSnapshot(t *testing.T) {
+	engine := NewEngine(MapSongResolver{})
+	if got := engine.CurrentPeaks(); got.WriteIndex != 0 {
+		t.Fatalf("unexpected initial peaks %+v", got)
+	}
+	want := model.PeakLevels{WriteIndex: 3, Peaks: [][2]float32{{0.5, 0.25}, {1, 0.75}}}
+	engine.latestPeaks.Store(want)
+	if got := engine.CurrentPeaks(); got.WriteIndex != 3 || got.Peaks[0] != want.Peaks[0] || got.Peaks[1] != want.Peaks[1] {
+		t.Fatalf("current peaks %+v, want %+v", got, want)
+	}
+}
