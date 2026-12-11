@@ -818,4 +818,34 @@ func TestRemoveMissingLibraryEntriesOnlyDeletesBrokenLocalSongs(t *testing.T) {
 	}
 }
 
+func TestIntegrityCleanupDoesNotFollowManagedSymlinks(t *testing.T) {
+	ctx := context.Background()
+	s, root := testService(t)
+	_, db, err := s.active()
+	if err != nil {
+		t.Fatal(err)
+	}
+	outside := t.TempDir()
+	outsideFile := filepath.Join(outside, "shared.cdg")
+	if err := os.WriteFile(outsideFile, []byte("keep"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, filepath.Join(root, "media-g", "linked")); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.UpsertSong(ctx, &model.Song{Hash: "missing-link", AudioSourceKind: model.AudioSourceOriginal, FilePath: strptr("media/missing.wav"), CdgPath: strptr("media-g/linked/shared.cdg"), ImportedAt: 1}); err != nil {
+		t.Fatal(err)
+	}
+	result, err := s.RemoveMissingLibraryEntries(ctx, []string{"missing-link"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.DeletedSongHashes) != 1 {
+		t.Fatalf("deleted %#v", result.DeletedSongHashes)
+	}
+	if data, err := os.ReadFile(outsideFile); err != nil || string(data) != "keep" {
+		t.Fatalf("outside file changed: %q %v", data, err)
+	}
+}
+
 func strptr(v string) *string { return &v }

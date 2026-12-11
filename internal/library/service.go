@@ -1096,6 +1096,27 @@ func (s *Service) DeleteSongs(ctx context.Context, ids []string) (model.DeleteSo
 	}
 	return res, nil
 }
+func resolveManagedPathNoSymlinks(root *Root, rel string, allowed map[string]bool) (string, error) {
+	if !validManagedPath(rel, allowed) {
+		return "", errors.New("invalid managed asset path")
+	}
+	current := root.Path()
+	for _, part := range strings.Split(rel, "/") {
+		current = filepath.Join(current, part)
+		st, err := os.Lstat(current)
+		if os.IsNotExist(err) {
+			return current, nil
+		}
+		if err != nil {
+			return "", err
+		}
+		if st.Mode()&os.ModeSymlink != 0 {
+			return "", errors.New("managed asset path contains a symlink")
+		}
+	}
+	return current, nil
+}
+
 func (s *Service) RemoveMissingLibraryEntries(ctx context.Context, hashes []string) (model.IntegrityCleanupResult, error) {
 	root, db, e := s.active()
 	if e != nil {
@@ -1122,8 +1143,13 @@ func (s *Service) RemoveMissingLibraryEntries(ctx context.Context, hashes []stri
 		}
 		broken := song.FilePath == nil || !validManagedPath(*song.FilePath, primary)
 		if !broken {
-			st, err := os.Lstat(root.Resolve(*song.FilePath))
-			broken = err != nil || !st.Mode().IsRegular() || st.Mode()&os.ModeSymlink != 0 || st.Size() == 0
+			path, err := resolveManagedPathNoSymlinks(root, *song.FilePath, primary)
+			if err != nil {
+				broken = true
+			} else {
+				st, err := os.Lstat(path)
+				broken = err != nil || !st.Mode().IsRegular() || st.Mode()&os.ModeSymlink != 0 || st.Size() == 0
+			}
 		}
 		if !broken {
 			result.SkippedSongHashes = append(result.SkippedSongHashes, hash)
@@ -1150,7 +1176,7 @@ func (s *Service) RemoveMissingLibraryEntries(ctx context.Context, hashes []stri
 		}
 		if cdgPath != "" && validManagedPath(cdgPath, cdgdirs) {
 			if n, err := db.CountCDGPathReferences(ctx, cdgPath); err == nil && n == 0 {
-				_ = removeOptionalManagedFile(root, cdgPath)
+				_ = removeOptionalManagedFile(root, cdgPath, cdgdirs)
 			}
 		}
 		result.DeletedSongHashes = append(result.DeletedSongHashes, hash)
@@ -1162,8 +1188,11 @@ func (s *Service) RemoveMissingLibraryEntries(ctx context.Context, hashes []stri
 	return result, nil
 }
 
-func removeOptionalManagedFile(root *Root, rel string) error {
-	path := root.Resolve(rel)
+func removeOptionalManagedFile(root *Root, rel string, allowed map[string]bool) error {
+	path, err := resolveManagedPathNoSymlinks(root, rel, allowed)
+	if err != nil {
+		return err
+	}
 	st, err := os.Lstat(path)
 	if os.IsNotExist(err) {
 		return nil
@@ -1206,8 +1235,9 @@ func (s *Service) CheckLibraryIntegrity(ctx context.Context) (model.IntegrityRep
 			return
 		}
 		refs[p] = true
-		st, err := os.Lstat(root.Resolve(p))
-		if err != nil || st.Mode().IsDir() || st.Mode()&os.ModeSymlink != 0 {
+		resolved, resolveErr := resolveManagedPathNoSymlinks(root, p, allowed)
+		st, err := os.Lstat(resolved)
+		if resolveErr != nil || err != nil || st.Mode().IsDir() || st.Mode()&os.ModeSymlink != 0 {
 			add(missing, song.Hash, typ, p)
 			return
 		}
