@@ -37,6 +37,7 @@ type MicMonitor struct {
 	input             micInputHandle
 	inputOwner        uint64
 	output            micOutputHandle
+	externalInput     bool
 	externalOwner     uint64
 	externalRate      uint32
 
@@ -72,6 +73,7 @@ func (m *MicMonitor) SetEnabled(ctx context.Context, enabled bool) (model.Microp
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.err = ""
+	m.externalInput = false
 	if !enabled {
 		m.enabled = false
 		m.stopLocked()
@@ -99,6 +101,27 @@ func (m *MicMonitor) SetEnabled(ctx context.Context, enabled bool) (model.Microp
 		}
 	}
 
+	m.enabled = true
+	m.applyDSPLocked()
+	if err := m.restartStreamsLocked(); err != nil {
+		m.err = model.ErrMicrophoneUnavailable
+		return m.snapshotLocked(), nil
+	}
+	return m.snapshotLocked(), nil
+}
+
+// SetExternalEnabled runs the monitor without opening a local capture device.
+// Network PCM fed through FeedExternalPCM becomes the single input.
+func (m *MicMonitor) SetExternalEnabled(enabled bool) (model.MicrophoneState, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.err = ""
+	if !enabled {
+		m.enabled = false
+		m.stopLocked()
+		return m.snapshotLocked(), nil
+	}
+	m.externalInput = true
 	m.enabled = true
 	m.applyDSPLocked()
 	if err := m.restartStreamsLocked(); err != nil {
@@ -187,13 +210,17 @@ func (m *MicMonitor) State() model.MicrophoneState {
 	return m.snapshotLocked()
 }
 
+func (m *MicMonitor) Level() float32 {
+	return math.Float32frombits(m.levelBits.Load())
+}
+
 func (m *MicMonitor) snapshotLocked() model.MicrophoneState {
 	devices := listMicInputDevices()
 	return model.MicrophoneState{
 		Supported:         micCaptureSupported(),
 		Permission:        microphonePermission(),
 		Enabled:           m.enabled,
-		Running:           m.running && m.input != nil && m.output != nil,
+		Running:           m.running && m.output != nil && (m.input != nil || m.externalInput),
 		DeviceID:          m.deviceID,
 		DeviceName:        m.deviceName,
 		Devices:           append([]model.MicrophoneDevice(nil), devices...),
@@ -240,6 +267,9 @@ func (m *MicMonitor) openStreamsLocked(exclusive bool) error {
 		return err
 	}
 	m.output = output
+	if m.externalInput {
+		return nil
+	}
 	if err := m.startInputLocked(exclusive); err != nil {
 		m.stopLocked()
 		return err
