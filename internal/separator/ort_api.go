@@ -76,7 +76,7 @@ func cString(ptr uintptr) string {
 	if ptr == 0 {
 		return ""
 	}
-	return unsafe.String((*byte)(ptrFromUintptr(ptr)), strlen(ptr))
+	return string(unsafe.Slice((*byte)(ptrFromUintptr(ptr)), strlen(ptr)))
 }
 func strlen(ptr uintptr) int {
 	n := 0
