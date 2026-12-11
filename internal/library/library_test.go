@@ -762,3 +762,60 @@ func TestSelectLibraryRejectsUnavailableRootBeforeActivating(t *testing.T) {
 		t.Fatal("missing library activated")
 	}
 }
+
+func TestRemoveMissingLibraryEntriesOnlyDeletesBrokenLocalSongs(t *testing.T) {
+	ctx := context.Background()
+	s, root := testService(t)
+	_, db, err := s.active()
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeWAV(t, filepath.Join(root, "media", "present.wav"), 32)
+	for _, song := range []*model.Song{
+		{Hash: "missing", AudioSourceKind: model.AudioSourceOriginal, FilePath: strptr("media/missing.wav"), CdgPath: strptr("media-g/missing.cdg"), ImportedAt: 1},
+		{Hash: "present", AudioSourceKind: model.AudioSourceOriginal, FilePath: strptr("media/present.wav"), ImportedAt: 1},
+		{Hash: "remote", FilePath: strptr("media/remote.wav"), AudioSourceKind: "streaming", ImportedAt: 1},
+	} {
+		if err := db.UpsertSong(ctx, song); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.MkdirAll(filepath.Dir(filepath.Join(root, "media-g", "missing.cdg")), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "media-g", "missing.cdg"), []byte("cdg"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	stemDir := filepath.Join(root, "stems", "missing")
+	if err := os.MkdirAll(stemDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(stemDir, "vocals.ogg"), []byte("stem"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	result, err := s.RemoveMissingLibraryEntries(ctx, []string{"missing", "present", "remote", "unknown"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.DeletedSongHashes) != 1 || result.DeletedSongHashes[0] != "missing" {
+		t.Fatalf("deleted %#v", result.DeletedSongHashes)
+	}
+	if len(result.SkippedSongHashes) != 3 {
+		t.Fatalf("skipped %#v", result.SkippedSongHashes)
+	}
+	if song, err := db.GetSong(ctx, "missing"); err != nil || song != nil {
+		t.Fatalf("missing row %#v %v", song, err)
+	}
+	if song, err := db.GetSong(ctx, "present"); err != nil || song == nil {
+		t.Fatalf("present row %#v %v", song, err)
+	}
+	if _, err := os.Stat(stemDir); !os.IsNotExist(err) {
+		t.Fatalf("stem dir still exists: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(root, "media-g", "missing.cdg")); !os.IsNotExist(err) {
+		t.Fatalf("cdg still exists: %v", err)
+	}
+}
+
+func strptr(v string) *string { return &v }

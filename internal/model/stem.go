@@ -203,6 +203,11 @@ type ManagedAssetIssue struct {
 	Path      string
 }
 
+type IntegrityCleanupResult struct {
+	DeletedSongHashes []string
+	SkippedSongHashes []string
+}
+
 type IntegrityReport struct {
 	CheckedLocalSongs     int
 	SkippedRemoteSongs    int

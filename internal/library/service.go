@@ -1096,6 +1096,84 @@ func (s *Service) DeleteSongs(ctx context.Context, ids []string) (model.DeleteSo
 	}
 	return res, nil
 }
+func (s *Service) RemoveMissingLibraryEntries(ctx context.Context, hashes []string) (model.IntegrityCleanupResult, error) {
+	root, db, e := s.active()
+	if e != nil {
+		return model.IntegrityCleanupResult{}, e
+	}
+	unique := append([]string(nil), hashes...)
+	sort.Strings(unique)
+	result := model.IntegrityCleanupResult{DeletedSongHashes: []string{}, SkippedSongHashes: []string{}}
+	seen := map[string]bool{}
+	primary := map[string]bool{"media": true, "media-g": true}
+	cdgdirs := map[string]bool{"media-g": true}
+	for _, hash := range unique {
+		if hash == "" || seen[hash] {
+			continue
+		}
+		seen[hash] = true
+		song, err := db.GetSong(ctx, hash)
+		if err != nil {
+			return result, err
+		}
+		if song == nil || song.IsRemote() {
+			result.SkippedSongHashes = append(result.SkippedSongHashes, hash)
+			continue
+		}
+		broken := song.FilePath == nil || !validManagedPath(*song.FilePath, primary)
+		if !broken {
+			st, err := os.Lstat(root.Resolve(*song.FilePath))
+			broken = err != nil || !st.Mode().IsRegular() || st.Mode()&os.ModeSymlink != 0 || st.Size() == 0
+		}
+		if !broken {
+			result.SkippedSongHashes = append(result.SkippedSongHashes, hash)
+			continue
+		}
+		art, _ := db.GetArtworkRecord(ctx, hash)
+		cdgPath := ""
+		if song.CdgPath != nil {
+			cdgPath = *song.CdgPath
+		}
+		if err := db.DeleteSongRow(ctx, hash); err != nil {
+			return result, err
+		}
+		if isSafeStemHash(hash) {
+			_ = os.RemoveAll(filepath.Join(root.Path(), "stems", hash))
+		}
+		if art != nil {
+			for _, p := range []*string{art.ArtworkThumbPath, art.ArtworkPreviewPath} {
+				if p != nil {
+					n, _ := db.CountArtworkPathReferences(ctx, *p)
+					_ = DeleteArtworkIfUnreferenced(root, *p, n > 0)
+				}
+			}
+		}
+		if cdgPath != "" && validManagedPath(cdgPath, cdgdirs) {
+			if n, err := db.CountCDGPathReferences(ctx, cdgPath); err == nil && n == 0 {
+				_ = removeOptionalManagedFile(root, cdgPath)
+			}
+		}
+		result.DeletedSongHashes = append(result.DeletedSongHashes, hash)
+	}
+	if len(result.DeletedSongHashes) > 0 {
+		_ = db.RecordMutation(ctx)
+		s.publish("integrity-cleanup")
+	}
+	return result, nil
+}
+
+func removeOptionalManagedFile(root *Root, rel string) error {
+	path := root.Resolve(rel)
+	st, err := os.Lstat(path)
+	if os.IsNotExist(err) {
+		return nil
+	}
+	if err != nil || !st.Mode().IsRegular() || st.Mode()&os.ModeSymlink != 0 {
+		return err
+	}
+	return os.Remove(path)
+}
+
 func isSafeStemHash(s string) bool {
 	return s != "" && s != "." && s != ".." && !strings.ContainsAny(s, `/\\`)
 }

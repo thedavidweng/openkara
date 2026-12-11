@@ -248,6 +248,12 @@ func (d *DB) CountArtworkPathReferences(ctx context.Context, path string) (int, 
 	err := d.QueryRowContext(ctx, `SELECT COUNT(*) FROM songs WHERE artwork_thumb_path=? OR artwork_preview_path=?`, path, path).Scan(&n)
 	return n, err
 }
+func (d *DB) CountCDGPathReferences(ctx context.Context, path string) (int, error) {
+	var n int
+	err := d.QueryRowContext(ctx, `SELECT COUNT(*) FROM songs WHERE cdg_path=?`, path).Scan(&n)
+	return n, err
+}
+
 func (d *DB) DeleteSongRow(ctx context.Context, hash string) error {
 	if _, err := d.ExecContext(ctx, `DELETE FROM stems WHERE song_hash=?`, hash); err != nil {
 		return err
