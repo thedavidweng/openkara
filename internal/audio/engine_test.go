@@ -419,6 +419,52 @@ func TestEngineAutomaticPreloadFeedsCrossfadeAndConsumesQueueEntry(t *testing.T)
 	}
 }
 
+func TestEnginePlayStartsQueuedLibrarySongWhenIdle(t *testing.T) {
+	resolver, factory, _ := engineFixture(t, 128)
+	engine := NewEngine(resolver, WithPlayerFactory(factory))
+	defer engine.Close()
+	if _, err := engine.Enqueue(context.Background(), []string{"song1", "song2"}, ""); err != nil {
+		t.Fatal(err)
+	}
+	snapshot, err := engine.Play(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if snapshot.SongID == nil || *snapshot.SongID != "song1" || !snapshot.IsPlaying {
+		t.Fatalf("play did not start the queue head: %+v", snapshot)
+	}
+	queue, _ := engine.QueueCoordinator.Snapshot()
+	if len(queue) != 1 || queue[0].SongID != "song2" {
+		t.Fatalf("queue head was not consumed: %+v", queue)
+	}
+}
+
+func TestEnginePreviousWithoutHistorySeeksToStart(t *testing.T) {
+	resolver, factory, players := engineFixture(t, 48000)
+	engine := NewEngine(resolver, WithPlayerFactory(factory))
+	defer engine.Close()
+	if _, err := engine.Load(context.Background(), "song1", 0, true); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := engine.Seek(context.Background(), 5000); err != nil {
+		t.Fatal(err)
+	}
+	players()[0].Pump(128)
+	if err := engine.Prev(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	snapshot, err := engine.Snapshot(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if snapshot.SongID == nil || *snapshot.SongID != "song1" {
+		t.Fatalf("previous without history unloaded the song: %+v", snapshot)
+	}
+	if snapshot.PositionMS != 0 {
+		t.Fatalf("previous without history did not seek to the start: %+v", snapshot)
+	}
+}
+
 func TestEnginePreviousKeepsHistoryOnFailureAndRequeuesInterruptedSong(t *testing.T) {
 	resolver, factory, _ := engineFixture(t, 128)
 	engine := NewEngine(resolver, WithPlayerFactory(factory))

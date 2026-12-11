@@ -927,7 +927,11 @@ func (e *Engine) Next(ctx context.Context) error { return e.advanceTrack(ctx, fa
 func (e *Engine) Prev(ctx context.Context) error {
 	previous := e.QueueCoordinator.PeekHistory()
 	if previous == nil {
-		return errors.New("audio: no previous track")
+		if locked(&e.mu, func() bool { return e.player == nil }) {
+			return errors.New("audio: no previous track")
+		}
+		_, err := e.Seek(ctx, 0)
+		return err
 	}
 	media, err := e.decodePlaybackSong(ctx, *previous)
 	if err != nil {
