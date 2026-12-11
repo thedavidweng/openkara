@@ -18,6 +18,8 @@ import (
 	desktopui "github.com/thedavidweng/openkara/internal/desktop"
 )
 
+var instanceName = "OpenKara"
+
 type fileWindowStateStore struct {
 	path     string
 	fallback *mygo.WindowState
@@ -85,7 +87,7 @@ func main() {
 		}
 	}
 
-	mygo.App.SetName("OpenKara")
+	mygo.App.SetName(instanceName)
 	openkara.TraceStartup("app metadata configured")
 	mygo.Use(updater.New(updater.Options{}))
 

@@ -2,4 +2,14 @@
 
 package main
 
-import _ "github.com/egoist/mygo/plugins/automation"
+import (
+	"os"
+
+	_ "github.com/egoist/mygo/plugins/automation"
+)
+
+func init() {
+	if name := os.Getenv("OPENKARA_INSTANCE_NAME"); name != "" {
+		instanceName = name
+	}
+}
