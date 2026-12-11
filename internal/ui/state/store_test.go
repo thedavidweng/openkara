@@ -11,9 +11,12 @@ import (
 	"time"
 
 	"github.com/thedavidweng/openkara/internal/app"
+	"github.com/thedavidweng/openkara/internal/audio"
 	"github.com/thedavidweng/openkara/internal/cdg"
 	"github.com/thedavidweng/openkara/internal/config"
+	"github.com/thedavidweng/openkara/internal/i18n"
 	"github.com/thedavidweng/openkara/internal/model"
+	"github.com/thedavidweng/openkara/internal/sourcehost"
 )
 
 type queuedPoster struct {
@@ -141,6 +144,29 @@ func TestStreamingPlaybackSnapshotSetsCurrentSongMetadata(t *testing.T) {
 	}
 	if len(store.Songs.Peek()) != 0 {
 		t.Fatalf("stream playback created library songs: %+v", store.Songs.Peek())
+	}
+}
+
+func TestReportErrorUsesLocalizedPlaybackAndSourceMessages(t *testing.T) {
+	poster := &queuedPoster{}
+	store := NewStore(&app.Services{I18n: i18n.Must("en")}, poster.post)
+
+	cases := []struct {
+		err  error
+		want string
+	}{
+		{audio.ErrNoTrack, "Nothing is playing"},
+		{audio.ErrQueueEmpty, "Queue is empty"},
+		{&sourcehost.ProtocolError{Code: "internal", Message: "Source request failed (internal). Retry, sign in, or update the source as appropriate."}, "Something went wrong"},
+		{&sourcehost.ProtocolError{Code: "session_expired", Message: "Source request failed (session_expired)."}, "The Streaming Source session expired. Sign in again."},
+	}
+	for _, tc := range cases {
+		store.ReportError("Play", tc.err)
+		poster.drain()
+		toasts := store.Toasts.Get()
+		if len(toasts) == 0 || toasts[len(toasts)-1].Message != tc.want {
+			t.Fatalf("error %v toast = %+v, want %q", tc.err, toasts, tc.want)
+		}
 	}
 }
 

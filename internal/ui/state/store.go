@@ -11,10 +11,12 @@ import (
 
 	"github.com/egoist/mygo/ui"
 	"github.com/thedavidweng/openkara/internal/app"
+	"github.com/thedavidweng/openkara/internal/audio"
 	"github.com/thedavidweng/openkara/internal/cdg"
 	"github.com/thedavidweng/openkara/internal/config"
 	"github.com/thedavidweng/openkara/internal/model"
 	"github.com/thedavidweng/openkara/internal/remote"
+	"github.com/thedavidweng/openkara/internal/sourcehost"
 )
 
 type ViewID string
@@ -354,11 +356,45 @@ func (s *Store) Notify(kind ToastKind, title, message string) string {
 	return id
 }
 
+func (s *Store) localizedErrorMessage(err error) (string, bool) {
+	if s == nil || s.Services == nil || s.Services.I18n == nil {
+		return "", false
+	}
+	if errors.Is(err, audio.ErrNoTrack) {
+		return s.T("phone.nothingPlaying"), true
+	}
+	if errors.Is(err, audio.ErrQueueEmpty) {
+		return s.T("queue.empty"), true
+	}
+	var sourceErr *sourcehost.ProtocolError
+	if errors.As(err, &sourceErr) {
+		key := "errors.somethingWentWrong"
+		switch sourceErr.Code {
+		case "session_expired":
+			key = "errors.streaming_session_expired"
+		case "challenge_expired":
+			key = "errors.streaming_challenge_expired"
+		case "source_unavailable":
+			key = "errors.streaming_source_unavailable"
+		case "unsupported_operation":
+			key = "errors.streaming_unsupported_operation"
+		case "cancelled":
+			key = "errors.streaming_cancelled"
+		}
+		return s.T(key), true
+	}
+	return "", false
+}
+
 func (s *Store) ReportError(action string, err error) {
 	if err == nil {
 		return
 	}
-	s.Notify(ToastError, action, commandError(err).Message)
+	message := commandError(err).Message
+	if localized, ok := s.localizedErrorMessage(err); ok {
+		message = localized
+	}
+	s.Notify(ToastError, action, message)
 }
 
 func commandError(err error) *model.CommandError {

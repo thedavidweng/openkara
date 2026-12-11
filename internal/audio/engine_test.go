@@ -122,6 +122,29 @@ func engineFixture(t *testing.T, frames int) (MapSongResolver, PlayerFactory, fu
 	return resolver, factory, players
 }
 
+func TestEnginePlayStartsQueuedTrackWhenIdle(t *testing.T) {
+	resolver, factory, players := engineFixture(t, 512)
+	engine := NewEngine(resolver, WithPlayerFactory(factory))
+	defer engine.Close()
+	if _, err := engine.Enqueue(context.Background(), []string{"song1"}, ""); err != nil {
+		t.Fatal(err)
+	}
+
+	snapshot, err := engine.Play(context.Background())
+	if err != nil {
+		t.Fatalf("Play with an idle player and a queued track: %v", err)
+	}
+	if snapshot.SongID == nil || *snapshot.SongID != "song1" || !snapshot.IsPlaying {
+		t.Fatalf("queued track did not start: %+v", snapshot)
+	}
+	if len(players()) != 1 {
+		t.Fatalf("players=%d", len(players()))
+	}
+	if queue, _ := engine.QueueCoordinator.Snapshot(); len(queue) != 0 {
+		t.Fatalf("started entry remained queued: %+v", queue)
+	}
+}
+
 func TestEngineLoadPumpSeekWaveformAndLevels(t *testing.T) {
 	resolver, factory, players := engineFixture(t, 200)
 	engine := NewEngine(resolver, WithPlayerFactory(factory))

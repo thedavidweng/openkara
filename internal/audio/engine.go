@@ -487,7 +487,7 @@ func mixerDo(m *Mixer, fn func(*Mixer)) {
 
 func playerDo(p PlayerHandle, fn func()) error {
 	if p == nil {
-		return errNoTrack()
+		return ErrNoTrack
 	}
 	fn()
 	return nil
@@ -576,9 +576,22 @@ func (e *Engine) mutateSnapshot(mutate func() error) (model.PlaybackSnapshot, er
 	return snapshot, err
 }
 
-func errNoTrack() error { return errors.New("audio: no track loaded") }
+var (
+	ErrNoTrack    = errors.New("audio: no track loaded")
+	ErrQueueEmpty = errors.New("audio: queue is empty")
+)
 
 func (e *Engine) Play(ctx context.Context) (model.PlaybackSnapshot, error) {
+	e.mu.Lock()
+	idle := e.media == nil
+	queued := e.QueueCoordinator.Peek() != nil
+	e.mu.Unlock()
+	if idle && queued {
+		if err := e.advanceTrack(ctx, false, false); err != nil {
+			return model.PlaybackSnapshot{}, err
+		}
+		return e.Snapshot(ctx)
+	}
 	return e.mutateSnapshot(func() error { return e.setPlayingLocked(true) })
 }
 
@@ -610,7 +623,7 @@ func (e *Engine) resetClockLocked(positionMS uint64) {
 func (e *Engine) Seek(ctx context.Context, positionMS uint64) (model.PlaybackSnapshot, error) {
 	return e.mutateSnapshot(func() error {
 		if e.mixer == nil {
-			return errNoTrack()
+			return ErrNoTrack
 		}
 		if e.player != nil {
 			e.player.Seek(time.Duration(positionMS) * time.Millisecond)
@@ -670,7 +683,7 @@ func (e *Engine) AttachStems(ctx context.Context, songID string, stems model.Ste
 			return errors.New("audio: stems do not belong to the loaded song")
 		}
 		if e.mixer == nil {
-			return errNoTrack()
+			return ErrNoTrack
 		}
 		positionMS := e.positionMSLocked(nil)
 		frame := int64(positionMS) * int64(e.mixer.SampleRate()) / 1000
@@ -694,7 +707,7 @@ func (e *Engine) AttachStems(ctx context.Context, songID string, stems model.Ste
 func (e *Engine) DetachStems(ctx context.Context) (model.PlaybackSnapshot, error) {
 	return e.mutateSnapshot(func() error {
 		if e.media == nil {
-			return errNoTrack()
+			return ErrNoTrack
 		}
 		originalTracks := []StemTrack{e.media.originalTrack}
 		positionMS := e.positionMSLocked(nil)
@@ -844,7 +857,7 @@ func (e *Engine) advanceTrack(ctx context.Context, automatic bool, useCrossfade 
 			e.mu.Lock()
 			e.transitioning, e.isPlaying = false, false
 			e.mu.Unlock()
-			return errors.New("audio: queue is empty")
+			return ErrQueueEmpty
 		}
 		nextSong := nextItem.SongID
 		media, err = e.decodePlaybackSong(ctx, nextSong)
