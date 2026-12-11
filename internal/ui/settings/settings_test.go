@@ -555,3 +555,20 @@ func TestInputDialogRequiresExpectedConfirmation(t *testing.T) {
 		t.Fatalf("confirmation mismatch hint missing; texts: %v", tester.Texts())
 	}
 }
+
+func TestModelVariantExplainsRuntimeGate(t *testing.T) {
+	store := testStore(t)
+	tester := openSettings(t, store)
+	if err := tester.Click("Separation"); err != nil {
+		t.Fatalf("open separation: %v", err)
+	}
+	frame(t, tester)
+	if !tester.HasText("Separation engine required for AI stem separation.") {
+		t.Fatalf("runtime gate notice missing; texts: %v", tester.Texts())
+	}
+	store.RuntimeStatus.Set(model.RuntimeStatus{State: model.RuntimeReady})
+	frame(t, tester)
+	if tester.HasText("Separation engine required for AI stem separation.") {
+		t.Fatalf("runtime gate notice remained after runtime ready; texts: %v", tester.Texts())
+	}
+}

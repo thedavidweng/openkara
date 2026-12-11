@@ -52,6 +52,26 @@ func stemModeRow(store *appstate.Store) {
 	})
 }
 
+func runtimeReadyForModelControls(store *appstate.Store) bool {
+	switch store.RuntimeStatus.Get().State {
+	case model.RuntimeReady, model.RuntimeUpdateAvailable, model.RuntimeDownloadingCandidate, model.RuntimeCandidateReadyRestartRequired, model.RuntimeActivationFailedPreviousRestored:
+		return true
+	default:
+		return false
+	}
+}
+
+func runtimeGateText(store *appstate.Store) string {
+	switch store.RuntimeStatus.Get().State {
+	case model.RuntimeDownloading:
+		return tr(store, "settings.runtime.downloading")
+	case model.RuntimeCorrupt:
+		return tr(store, "settings.runtime.corrupt")
+	default:
+		return tr(store, "settings.runtime.banner.runtimeRequired")
+	}
+}
+
 func modelRows(store *appstate.Store, theme uikit.Theme, statuses *ui.Signal[map[string]model.ModelStatus], refreshStatuses func()) {
 	confirming := ui.NewSignal[*confirmRequest](nil)
 	variant := cfgSig(store, string(model.ModelVariantHtdemucs), func(c *config.AppConfig) string { return string(c.EffectiveModelVariant()) })
@@ -77,6 +97,9 @@ func modelRows(store *appstate.Store, theme uikit.Theme, statuses *ui.Signal[map
 		}
 		save()
 	}
+	ui.Show(func() bool { return !runtimeReadyForModelControls(store) }, func() {
+		ui.Text(func() string { return runtimeGateText(store) }).Style(style.FontSize(theme.Type.Caption+1), style.TextColor(theme.TextDim))
+	})
 	settingRow(store, "settings.modelVariant.model", "settings.modelVariant.description", func() {
 		ui.Text(func() string {
 			store.Locale.Get()
@@ -100,9 +123,11 @@ func modelRows(store *appstate.Store, theme uikit.Theme, statuses *ui.Signal[map
 					current = model.ModelVariantHtdemucsFT
 				}
 				apply(current)
-			})
+			}).Disabled(func() bool { return !runtimeReadyForModelControls(store) })
 		})
-		ui.Segmented(selected, tr(store, "settings.modelVariant.standard"), tr(store, "settings.modelVariant.highQuality")).Label(tr(store, "settings.modelVariant.label"))
+		ui.Segmented(selected, tr(store, "settings.modelVariant.standard"), tr(store, "settings.modelVariant.highQuality")).Label(tr(store, "settings.modelVariant.label")).Disabled(func() bool {
+			return !runtimeReadyForModelControls(store) || store.ModelBootstrap.Get().State == model.ModelBootstrapDownloading
+		})
 	})
 	watchChanges(selected.Get, func(i, _ int) {
 		next := model.ModelVariantHtdemucs
@@ -131,6 +156,9 @@ func modelRows(store *appstate.Store, theme uikit.Theme, statuses *ui.Signal[map
 }
 
 func modelStatusText(store *appstate.Store, status model.ModelStatus) string {
+	if !runtimeReadyForModelControls(store) {
+		return tr(store, "settings.runtime.banner.runtimeRequired")
+	}
 	if store.ModelBootstrap.Peek().State == model.ModelBootstrapDownloading {
 		return tr(store, "settings.modelVariant.downloading")
 	}
