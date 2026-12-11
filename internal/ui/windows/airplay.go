@@ -1,9 +1,7 @@
 package windows
 
 import (
-	"context"
-	"fmt"
-
+	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/plugins/sfsymbols"
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -22,7 +20,7 @@ func airPlayLabel(store *appstate.Store, state model.AirPlayState) string {
 }
 
 // AirPlayButton is the single route-picker entry point; connection state lives in its tooltip.
-func AirPlayButton(store *appstate.Store) ui.Element {
+func AirPlayButton(store *appstate.Store, win *mygo.Window) ui.Element {
 	theme := uikit.DarkTheme()
 	active := func() bool { return store.AirPlayState.Get().Active }
 	button := ui.ButtonBase().Label(tr(store, "a11y.airplayToggle")).Tooltip(func() string {
@@ -32,19 +30,8 @@ func AirPlayButton(store *appstate.Store) ui.Element {
 		style.Background(style.Transparent), style.Align(style.Center), style.Justify(style.Center), style.NoShrink(true), style.Cursor(style.CursorPointer),
 		style.When(active, style.TextColor(theme.Accent)),
 		style.When(func() bool { return !active() }, style.TextColor(theme.TextDim), style.Hover(style.Background(theme.GhostHover), style.TextColor(theme.Text))),
-	).OnClick(func() {
-		if store.Services == nil || store.Services.AirPlay == nil {
-			store.ReportError("AirPlay", fmt.Errorf("AirPlay service is unavailable"))
-			return
-		}
-		mode := model.AirPlayAudienceLyrics
-		if store.AirPlayState.Peek().Active {
-			mode = model.AirPlayAudienceIdle
-		}
-		runValue(store, "Set AirPlay audience mode", func(ctx context.Context) (model.AirPlayState, error) {
-			return store.Services.AirPlay.SetMode(ctx, mode, nonEmptyPtr(store.ActiveMonitorID.Peek()))
-		}, store.AirPlayState.Set)
-	})
+	)
+	attachAirPlayRoutePicker(button, store, win)
 	button.Children(func() {
 		ui.Dynamic(func() {
 			color := theme.TextDim

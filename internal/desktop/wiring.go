@@ -1,6 +1,10 @@
 package desktop
 
 import (
+	"context"
+	"strings"
+
+	"github.com/egoist/mygo/ui"
 	"github.com/thedavidweng/openkara/internal/audio"
 	"github.com/thedavidweng/openkara/internal/catalog"
 	"github.com/thedavidweng/openkara/internal/lyrics"
@@ -27,6 +31,17 @@ func playbackMediaKeyFor(snapshot model.PlaybackSnapshot, positionMS uint64) app
 		songID = *snapshot.SongID
 	}
 	return appstate.PlaybackMediaKey{SongID: songID, Generation: snapshot.TransportGeneration, PositionMS: positionMS, State: snapshot.State}
+}
+
+func airPlayAudienceMode(store *appstate.Store) model.AirPlayAudienceMode {
+	snapshot := store.Playback.Get()
+	if snapshot.SongID == nil || strings.HasPrefix(*snapshot.SongID, "yt:") {
+		return model.AirPlayAudienceIdle
+	}
+	if frame := store.CdgFrame.Get(); frame != nil && frame.Width > 0 && frame.Height > 0 && len(frame.RGBA) >= frame.Width*frame.Height*4 {
+		return model.AirPlayAudienceCDG
+	}
+	return model.AirPlayAudienceLyrics
 }
 
 // wireEvents is the composition root's service-to-signal wiring. Services stay
@@ -197,6 +212,9 @@ func wireEvents(store *appstate.Store) {
 	}
 	if airplayService := services.AirPlay; airplayService != nil {
 		airplayService.SetStateHook(func(state model.AirPlayState) { store.Dispatch(func() { store.AirPlayState.Set(state) }) })
+		ui.Watch(func() model.AirPlayAudienceMode { return airPlayAudienceMode(store) }, func(mode, _ model.AirPlayAudienceMode) {
+			_, _ = airplayService.SetMode(context.Background(), mode, nil)
+		})
 	}
 	if microphone := services.Microphone; microphone != nil {
 		microphone.SetLevelHook(func(level float32) { store.Dispatch(func() { store.MicrophoneLevel.Set(level) }) })

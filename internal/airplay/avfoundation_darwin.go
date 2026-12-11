@@ -194,6 +194,9 @@ func goString(str objc.ID) string {
 }
 
 func pooled(fn func() error) error {
+	if avf.poolPush == nil {
+		return fn()
+	}
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
 	pool := avf.poolPush()

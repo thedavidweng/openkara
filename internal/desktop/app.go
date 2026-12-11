@@ -145,7 +145,7 @@ func (a *App) RootView() ui.Element {
 			settings.BannerHost(store)
 			shell.WindowChrome(store, shell.ChromeSlots{
 				Window:        a.Window,
-				AirPlayButton: func() { windows.AirPlayButton(store) },
+				AirPlayButton: func() { windows.AirPlayButton(store, a.Window) },
 				MonitorButton: func() { windows.MonitorPickerButton(store, a.Monitor) },
 			})
 			ui.Dynamic(func() {

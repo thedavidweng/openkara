@@ -68,14 +68,24 @@ func playback(position uint64, playing bool) model.PlaybackSnapshot {
 	return model.PlaybackSnapshot{TransportGeneration: 7, IsPlaying: playing, PositionMS: position, TempoRate: 1}
 }
 
-func TestPlaybackOperationsKeepOneStreamGeneration(t *testing.T) {
-	service, driver := serviceWithFake(t)
-	state, err := service.SetMode(context.Background(), model.AirPlayAudienceLyrics, nil)
+func mountPicker(t *testing.T, service *Service) model.AirPlayState {
+	t.Helper()
+	service.SyncRoutePicker(1, PickerFrame{X: 1, Y: 1, W: 28, H: 28}, true)
+	state, err := service.OutputState(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
+	return state
+}
+
+func TestPlaybackOperationsKeepOneStreamGeneration(t *testing.T) {
+	service, driver := serviceWithFake(t)
+	state := mountPicker(t, service)
 	if state.StreamGeneration != 1 {
 		t.Fatalf("generation=%d, want 1", state.StreamGeneration)
+	}
+	if _, err := service.SetMode(context.Background(), model.AirPlayAudienceLyrics, nil); err != nil {
+		t.Fatal(err)
 	}
 
 	service.ObserveState(playback(1000, true))
@@ -113,6 +123,7 @@ func TestPlaybackOperationsKeepOneStreamGeneration(t *testing.T) {
 
 func TestAudienceModeChangeKeepsGeneration(t *testing.T) {
 	service, driver := serviceWithFake(t)
+	mountPicker(t, service)
 	if _, err := service.SetMode(context.Background(), model.AirPlayAudienceLyrics, nil); err != nil {
 		t.Fatal(err)
 	}
@@ -129,24 +140,20 @@ func TestAudienceModeChangeKeepsGeneration(t *testing.T) {
 	}
 }
 
-func TestTurningOutputOffAndOnStartsNewGeneration(t *testing.T) {
+func TestPickerMountStartsTheStreamOnce(t *testing.T) {
 	service, driver := serviceWithFake(t)
-	if _, err := service.SetMode(context.Background(), model.AirPlayAudienceLyrics, nil); err != nil {
-		t.Fatal(err)
+	state := mountPicker(t, service)
+	if state.StreamGeneration != 1 || state.Active || state.Phase != model.AirPlayPhaseBuffering {
+		t.Fatalf("state=%+v", state)
 	}
-	if _, err := service.SetMode(context.Background(), model.AirPlayAudienceIdle, nil); err != nil {
-		t.Fatal(err)
+	service.SyncRoutePicker(1, PickerFrame{X: 1, Y: 1, W: 28, H: 28}, true)
+	state, _ = service.OutputState(context.Background())
+	if state.StreamGeneration != 1 {
+		t.Fatalf("generation=%d, want stable 1", state.StreamGeneration)
 	}
-	state, err := service.SetMode(context.Background(), model.AirPlayAudienceLyrics, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if state.StreamGeneration != 2 {
-		t.Fatalf("generation=%d, want 2", state.StreamGeneration)
-	}
-	starts, _, stops, _ := driver.counts()
-	if starts != 2 || stops != 1 {
-		t.Fatalf("starts=%d stops=%d", starts, stops)
+	starts, restarts, stops, _ := driver.counts()
+	if starts != 1 || restarts != 0 || stops != 0 {
+		t.Fatalf("starts=%d restarts=%d stops=%d", starts, restarts, stops)
 	}
 }
 
@@ -189,6 +196,7 @@ func TestRouteActivationIsDebouncedAndRearmed(t *testing.T) {
 
 func TestStableRouteActivationRestartsOnce(t *testing.T) {
 	service, driver := serviceWithFake(t)
+	mountPicker(t, service)
 	if _, err := service.SetMode(context.Background(), model.AirPlayAudienceLyrics, nil); err != nil {
 		t.Fatal(err)
 	}

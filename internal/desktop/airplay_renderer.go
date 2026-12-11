@@ -111,7 +111,7 @@ func newAirPlayRenderer(store *appstate.Store, service *airplay.Service) *airpla
 	ui.WatchFunc(func() airplaySceneSnapshot { return snapshotAirPlayScene(store) }, func(snapshot, _ airplaySceneSnapshot) {
 		renderer.setScene(snapshot)
 	}, nil)
-	ui.Watch(store.AirPlayState.Get, func(state, _ model.AirPlayState) { renderer.setWanted(state.Active) })
+	ui.Watch(store.AirPlayState.Get, func(state, _ model.AirPlayState) { renderer.setWanted(state.StreamGeneration != 0) })
 	return renderer
 }
 

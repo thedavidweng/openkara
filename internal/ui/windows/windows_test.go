@@ -520,29 +520,16 @@ func TestYoutubeURLWithPosition(t *testing.T) {
 	}
 }
 
-func TestAirPlayButtonTogglesService(t *testing.T) {
+func TestAirPlayButtonKeepsPickerBounds(t *testing.T) {
 	airplayService := airplay.NewService()
-	store, poster := newTestStore(&app.Services{AirPlay: airplayService})
-	tester := ui.NewTester(func() { AirPlayButton(store) }, 500, 200)
+	store, _ := newTestStore(&app.Services{AirPlay: airplayService})
+	tester := ui.NewTester(func() { AirPlayButton(store, nil) }, 500, 200)
 	tester.Frame()
 	if access, ok := tester.AccessByRole(ui.RoleButton, "Toggle AirPlay audience output"); !ok || access.Bounds.W != 28 || access.Bounds.H != 28 {
 		t.Fatalf("AirPlay toolbar button bounds = %#v, want 28x28", access.Bounds)
 	}
 	if tester.HasText("AirPlay on") {
 		t.Fatalf("AirPlay text pill is still rendered: %q", tester.Texts())
-	}
-	if err := tester.Click("Toggle AirPlay audience output"); err != nil {
-		t.Fatalf("click AirPlay: %v", err)
-	}
-	waitForQueued(t, poster)
-	poster.drain()
-	state, err := airplayService.OutputState(context.Background())
-	if err != nil || state.Mode != model.AirPlayAudienceLyrics {
-		t.Fatalf("mode = %q, want lyrics (%v)", state.Mode, err)
-	}
-	tester.Frame()
-	if !store.AirPlayState.Peek().Active {
-		t.Fatalf("AirPlay state was not updated")
 	}
 	tester.Close()
 }

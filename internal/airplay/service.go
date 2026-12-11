@@ -59,6 +59,8 @@ type Service struct {
 	continuity        playbackContinuity
 	route             routeActivationTracker
 	generationCounter uint64
+	streaming         bool
+	startPending      bool
 	writeError        bool
 	pollStop          chan struct{}
 	closed            bool
@@ -109,50 +111,14 @@ func (s *Service) SetMode(ctx context.Context, mode model.AirPlayAudienceMode, m
 		s.mu.Unlock()
 		return model.AirPlayState{}, fmt.Errorf("airplay: service is closed")
 	}
-	active := mode != model.AirPlayAudienceIdle
-	changedActivation := s.state.Active != active
-	if s.state.Mode == mode && !changedActivation {
+	if s.state.Mode == mode {
 		state := s.state
 		s.mu.Unlock()
 		return state, nil
 	}
-	startGeneration := uint64(0)
-	if active && changedActivation {
-		startGeneration = s.generationCounter + 1
-	}
-	driver := s.driver
-	hls := s.hls
-	s.mu.Unlock()
-
-	if active && changedActivation && driver != nil {
-		if hls == nil {
-			return model.AirPlayState{}, fmt.Errorf("airplay: HLS server is unavailable")
-		}
-		if err := driver.Start(hls.RootDir(), hls.PlaylistURL(), startGeneration); err != nil {
-			return model.AirPlayState{}, err
-		}
-	}
-	if !active && changedActivation && driver != nil {
-		driver.Stop()
-	}
-
-	s.mu.Lock()
-	if active {
-		if changedActivation {
-			s.generationCounter = startGeneration
-			s.state.StreamGeneration = startGeneration
-			s.route = routeActivationTracker{}
-			s.writeError = false
-			s.startPollingLocked()
-		}
-		s.state.Active = true
-		s.state.Mode = mode
-		s.state.Phase = model.AirPlayPhaseBuffering
-		s.state.Detail = nil
-	} else {
-		s.stopPollingLocked()
-		s.state = model.AirPlayState{Mode: model.AirPlayAudienceIdle, Phase: model.AirPlayPhaseIdle}
-	}
+	// Mode selects the audience content. It is not an output power switch and
+	// therefore never starts a new stream generation.
+	s.state.Mode = mode
 	state := s.state
 	s.mu.Unlock()
 	s.publish(state)
@@ -169,7 +135,7 @@ func (s *Service) ObserveState(snapshot model.PlaybackSnapshot) { s.observeTrans
 
 func (s *Service) observeTransport(snapshot model.PlaybackSnapshot) {
 	s.mu.Lock()
-	active := s.state.Active
+	active := s.streaming
 	reset := active && s.continuity.Observe(snapshot, time.Now())
 	s.mu.Unlock()
 	if reset && s.tap != nil {
@@ -185,9 +151,9 @@ func (s *Service) WriteTick(img *image.RGBA) error {
 	}
 	pcm := s.tap.Drain44100(audioFramesPerTick)
 	s.mu.RLock()
-	active, failed, driver := s.state.Active, s.writeError, s.driver
+	streaming, failed, driver := s.streaming, s.writeError, s.driver
 	s.mu.RUnlock()
-	if !active || failed || driver == nil {
+	if !streaming || failed || driver == nil {
 		return nil
 	}
 	if err := driver.WriteTick(img, pcm); err != nil {
@@ -239,7 +205,7 @@ func (s *Service) pollDriver(stop <-chan struct{}) {
 		case <-ticker.C:
 		}
 		s.mu.RLock()
-		driver, active := s.driver, s.state.Active
+		driver, active := s.driver, s.streaming
 		s.mu.RUnlock()
 		if !active || driver == nil {
 			continue
@@ -251,7 +217,7 @@ func (s *Service) pollDriver(stop <-chan struct{}) {
 func (s *Service) applyDriverStatus(status driverStatus) {
 	restartGeneration := uint64(0)
 	s.mu.Lock()
-	if !s.state.Active || s.closed {
+	if !s.streaming || s.closed {
 		s.mu.Unlock()
 		return
 	}
@@ -277,7 +243,8 @@ func (s *Service) applyDriverStatus(status driverStatus) {
 		s.state.StreamGeneration = restartGeneration
 		s.writeError = false
 	}
-	s.state.AudioActive = status.ExternalActive && status.Playing
+	s.state.Active = status.ExternalActive && status.ItemReady && status.Playing
+	s.state.AudioActive = s.state.Active
 	switch {
 	case status.Failed:
 		detail := status.Detail
@@ -299,14 +266,56 @@ func (s *Service) applyDriverStatus(status driverStatus) {
 }
 
 // SyncRoutePicker places the native picker over the button in window
-// coordinates. It is a no-op on platforms without a native driver.
+// coordinates. Mounting the picker starts the continuous stream, as the
+// picker is the user's only AirPlay power control.
 func (s *Service) SyncRoutePicker(window uintptr, frame PickerFrame, mounted bool) {
+	if mounted && window != 0 {
+		s.ensureStreamStarted()
+	}
 	s.mu.RLock()
 	driver := s.driver
 	s.mu.RUnlock()
 	if driver != nil {
 		driver.SyncRoutePicker(window, frame, mounted)
 	}
+}
+
+func (s *Service) ensureStreamStarted() {
+	s.mu.Lock()
+	if s.closed || s.streaming || s.startPending {
+		s.mu.Unlock()
+		return
+	}
+	if s.driver == nil || s.hls == nil {
+		s.mu.Unlock()
+		return
+	}
+	generation := s.generationCounter + 1
+	driver, hls := s.driver, s.hls
+	s.startPending = true
+	s.mu.Unlock()
+
+	err := driver.Start(hls.RootDir(), hls.PlaylistURL(), generation)
+
+	s.mu.Lock()
+	s.startPending = false
+	if err == nil && !s.closed {
+		s.generationCounter = generation
+		s.streaming = true
+		s.writeError = false
+		s.route = routeActivationTracker{}
+		s.state.StreamGeneration = generation
+		s.state.Phase = model.AirPlayPhaseBuffering
+		s.state.Detail = nil
+		s.startPollingLocked()
+	} else if err != nil {
+		detail := err.Error()
+		s.state.Phase = model.AirPlayPhaseFailed
+		s.state.Detail = &detail
+	}
+	state := s.state
+	s.mu.Unlock()
+	s.publish(state)
 }
 
 func (s *Service) Close() {
