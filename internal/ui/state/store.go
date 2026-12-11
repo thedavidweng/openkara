@@ -203,6 +203,17 @@ func startupView(registry model.LibraryRegistrySnapshot) ViewID {
 }
 
 func NewStore(services *app.Services, post MainThreadPoster, systemDark ...func() bool) *Store {
+	return newStore(services, post, true, systemDark...)
+}
+
+// NewMirrorStore creates a passive presentation copy for an offscreen
+// renderer. It has no services and no playback/media watchers, so writes to
+// its signals cannot start loads or erase the mirrored state.
+func NewMirrorStore() *Store {
+	return newStore(nil, func(fn func()) { fn() }, false)
+}
+
+func newStore(services *app.Services, post MainThreadPoster, watchers bool, systemDark ...func() bool) *Store {
 	if post == nil {
 		panic("uistate: NewStore requires a UI-thread poster")
 	}
@@ -283,14 +294,16 @@ func NewStore(services *app.Services, post MainThreadPoster, systemDark ...func(
 		YoutubeLinkOpen: dataSignal(false), Toasts: dataSignal[[]ToastNotification](nil),
 	}
 	s.post.Store(post)
-	ui.Watch(func() string { return stringValue(s.Playback.Get().SongID) }, s.handlePlaybackSongChange)
-	ui.Watch(func() uint64 { return s.Playback.Get().PositionMS }, func(positionMS, _ uint64) {
-		s.PlaybackPositionMS.Set(positionMS)
-	})
-	ui.Watch(func() PlaybackMediaKey {
-		playback := s.Playback.Get()
-		return PlaybackMediaKeyFor(playback, playback.PositionMS)
-	}, s.handlePlaybackMediaKey)
+	if watchers {
+		ui.Watch(func() string { return stringValue(s.Playback.Get().SongID) }, s.handlePlaybackSongChange)
+		ui.Watch(func() uint64 { return s.Playback.Get().PositionMS }, func(positionMS, _ uint64) {
+			s.PlaybackPositionMS.Set(positionMS)
+		})
+		ui.Watch(func() PlaybackMediaKey {
+			playback := s.Playback.Get()
+			return PlaybackMediaKeyFor(playback, playback.PositionMS)
+		}, s.handlePlaybackMediaKey)
+	}
 	return s
 }
 
