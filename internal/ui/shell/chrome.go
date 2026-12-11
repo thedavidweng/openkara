@@ -1,7 +1,10 @@
 package shell
 
 import (
+	"context"
 	_ "embed"
+	"os"
+	"path/filepath"
 	"runtime"
 	"sync"
 
@@ -99,12 +102,50 @@ func openYouTubeLinkDialog(store *appstate.Store) {
 	}
 }
 
+func importDialogDefaultPath() string {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return ""
+	}
+	music := filepath.Join(home, "Music")
+	if info, err := os.Stat(music); err == nil && info.IsDir() {
+		return music
+	}
+	return home
+}
+
+var importDialogExtensions = []string{"mp3", "flac", "wav", "ogg", "m4a", "aac", "wma", "opus", "aiff", "aif", "cdg", "zip", "lrc"}
+
 func promptImport(store *appstate.Store) {
 	if store.Services == nil || store.Services.Library == nil {
 		return
 	}
-	paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{Title: "Import karaoke files", Multiple: true})
-	if err == nil && len(paths) > 0 {
+	paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{
+		Title:       tr(store, "library.importMusic"),
+		DefaultPath: importDialogDefaultPath(),
+		Multiple:    true,
+		Filters:     []mygo.FileFilter{{Name: tr(store, "library.importPrompt.audioLyricsFilter"), Extensions: importDialogExtensions}},
+	})
+	if err != nil || len(paths) == 0 {
+		return
+	}
+	expanded, err := store.Services.Library.ExpandImportPaths(context.Background(), paths)
+	if err != nil {
+		store.ReportError(tr(store, "library.importMusic"), err)
+		return
+	}
+	if expanded.SongCount <= 0 {
+		return
+	}
+	confirmed, messageErr := mygo.Dialog.Message(mygo.MessageOptions{
+		Type:          mygo.MessageWarning,
+		Title:         tr(store, "library.importPrompt.confirmTitle"),
+		Message:       tr(store, "library.importPrompt.confirmMessage", map[string]any{"songCount": expanded.SongCount}),
+		Buttons:       []string{tr(store, "library.importPrompt.confirmOk"), tr(store, "common.cancel")},
+		DefaultButton: 0,
+		CancelButton:  1,
+	})
+	if messageErr == nil && confirmed.Button == 0 {
 		ImportPaths(store, paths)
 	}
 }

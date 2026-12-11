@@ -8,6 +8,7 @@ import (
 	"math"
 	"os"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -995,5 +996,12 @@ func TestBuildAppMenuContainsDesktopSections(t *testing.T) {
 				t.Fatalf("application menu unexpectedly contains %q", label)
 			}
 		}
+	}
+}
+
+func TestImportDialogExtensionsMatchMain(t *testing.T) {
+	want := []string{"mp3", "flac", "wav", "ogg", "m4a", "aac", "wma", "opus", "aiff", "aif", "cdg", "zip", "lrc"}
+	if !slices.Equal(importDialogExtensions, want) {
+		t.Fatalf("import extensions %v, want %v", importDialogExtensions, want)
 	}
 }
