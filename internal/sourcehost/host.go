@@ -759,11 +759,19 @@ func (h *Host) migrateTauriCredential(sourceID, ownerBinding string) {
 	var stored struct {
 		OwnerBinding string            `json:"owner_binding"`
 		Credentials  map[string]string `json:"credentials"`
+		Entries      map[string]string `json:"entries"`
 	}
-	if err := json.Unmarshal([]byte(legacy), &stored); err != nil || stored.OwnerBinding != ownerBinding || len(stored.Credentials) == 0 {
+	if err := json.Unmarshal([]byte(legacy), &stored); err != nil || stored.OwnerBinding != ownerBinding {
 		return
 	}
-	payload, err := json.Marshal(stored.Credentials)
+	legacyCredentials := stored.Credentials
+	if len(legacyCredentials) == 0 {
+		legacyCredentials = stored.Entries
+	}
+	if len(legacyCredentials) == 0 {
+		return
+	}
+	payload, err := json.Marshal(legacyCredentials)
 	if err == nil {
 		_ = h.credentials.Set("openkara-streaming", sourceID, string(payload))
 	}

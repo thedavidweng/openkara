@@ -282,6 +282,34 @@ func TestSessionMigratesTauriCredentialReadOnly(t *testing.T) {
 	}
 }
 
+func TestSessionMigratesTauriEntriesCredentialShape(t *testing.T) {
+	fixture := startRegistry(t, pluginSource, nil)
+	store := credentials.NewMemoryStore()
+	h, err := New(Options{DataRoot: filepath.Join(t.TempDir(), "streaming-sources"), Credentials: store, AllowLoopbackHTTP: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	installFixture(t, h, fixture)
+	owner := "registry:org.test.registry/org.test.fixture"
+	legacyAccount := "org.openkara.streaming-source:" + owner
+	legacyPayload := `{"owner_binding":"` + owner + `","entries":{"opaque_session":"fixture-verified"}}`
+	if err := store.Set("org.openkara.streaming-source", legacyAccount, legacyPayload); err != nil {
+		t.Fatal(err)
+	}
+
+	session, err := h.Session(context.Background(), "fixture")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !session.SignedIn {
+		t.Fatalf("entries-shaped legacy credential did not restore the session: %+v", session)
+	}
+	migrated, err := store.Get("openkara-streaming", "fixture")
+	if err != nil || migrated != `{"opaque_session":"fixture-verified"}` {
+		t.Fatalf("migrated credential = %q, %v", migrated, err)
+	}
+}
+
 func TestPluginRejectsUndeclaredAndPrivateOrigins(t *testing.T) {
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { fmt.Fprint(w, `{"ok":true}`) }))
 	defer upstream.Close()
