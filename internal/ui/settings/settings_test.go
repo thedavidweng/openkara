@@ -1,7 +1,15 @@
 package settings
 
 import (
+	"encoding/base64"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -9,6 +17,7 @@ import (
 	"github.com/thedavidweng/openkara/internal/app"
 	"github.com/thedavidweng/openkara/internal/i18n"
 	"github.com/thedavidweng/openkara/internal/model"
+	"github.com/thedavidweng/openkara/internal/sourcehost"
 	appstate "github.com/thedavidweng/openkara/internal/ui/state"
 )
 
@@ -31,6 +40,103 @@ func openSettings(t *testing.T, store *appstate.Store) *ui.Tester {
 		t.Fatalf("settings view did not render; texts: %v", tester.Texts())
 	}
 	return tester
+}
+
+type registryTestHTTP struct{ client *http.Client }
+
+func (h registryTestHTTP) Do(req *http.Request) (*http.Response, error) {
+	if req.URL.String() == sourcehost.OfficialRegistryURL {
+		body := `{"format_version":1,"registry_id":"org.openkara.sources","display_name":"OpenKara","homepage":"https://openkara.example","packages":[]}`
+		return &http.Response{StatusCode: 200, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(body))}, nil
+	}
+	return h.client.Do(req)
+}
+
+func writeSourceHostState(t *testing.T, root, customURL string) {
+	t.Helper()
+	if err := os.MkdirAll(root, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	state := fmt.Sprintf(`{"generation":4,"sources":{},"registries":[{"url":%q,"registry_id":"org.openkara.sources","official":true},{"url":%q,"registry_id":"org.test.registry"}]}`, sourcehost.OfficialRegistryURL, customURL)
+	if err := os.WriteFile(filepath.Join(root, "state.json"), []byte(state), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func registryDocument(serverURL string) string {
+	integrity := "sha512-" + base64.StdEncoding.EncodeToString(make([]byte, 64))
+	return fmt.Sprintf(`{"format_version":1,"registry_id":"org.test.registry","display_name":"Test Registry","homepage":%q,"packages":[{"package_id":"org.test.package","source_id":"testsource","name":"Test Source","description":"A test source","license":"MIT","versions":[{"version":"2.2.1","protocol_majors":[2],"minimum_host_version":"0.1.0","size":1000,"integrity":%q,"urls":[%q]}]}]}`, serverURL, integrity, serverURL+"/package.tgz")
+}
+
+func TestMarketDialogVersionMatchesInstallableSelection(t *testing.T) {
+	installable := "2.2.1"
+	entry := model.SourceMarketEntry{Versions: []model.MarketVersion{{Version: "2.0.0", Size: 1}, {Version: "2.2.1", Size: 2}}, InstallableVersion: &installable}
+	version := marketDialogVersion(&entry)
+	if version == nil || version.Version != "2.2.1" || version.Size != 2 {
+		t.Fatalf("dialog version = %+v, want installable 2.2.1", version)
+	}
+}
+
+func TestInstalledMarketPackageLeavesDiscover(t *testing.T) {
+	installed := model.SourceMarketEntry{PackageID: "installed", Installed: &model.MarketInstall{Version: "2.2.1"}}
+	available := model.SourceMarketEntry{PackageID: "available"}
+	if marketEntryDiscoverable(installed) {
+		t.Fatal("an installed package must leave Discover")
+	}
+	if !marketEntryDiscoverable(available) {
+		t.Fatal("an uninstalled package must stay discoverable")
+	}
+}
+
+func TestDiscoverRefreshesRegistryWhenShown(t *testing.T) {
+	var server *httptest.Server
+	server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, registryDocument(server.URL))
+	}))
+	defer server.Close()
+	root := filepath.Join(t.TempDir(), "streaming-sources")
+	writeSourceHostState(t, root, server.URL+"/registry.json")
+	host, err := sourcehost.New(sourcehost.Options{DataRoot: root, HTTP: registryTestHTTP{client: server.Client()}, AllowLoopbackHTTP: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var postMu sync.Mutex
+	var posted []func()
+	store := appstate.NewStore(&app.Services{I18n: i18n.Must("en"), SourceHost: host}, func(fn func()) {
+		postMu.Lock()
+		posted = append(posted, fn)
+		postMu.Unlock()
+	})
+	drain := func() {
+		postMu.Lock()
+		callbacks := append([]func(){}, posted...)
+		posted = nil
+		postMu.Unlock()
+		for _, fn := range callbacks {
+			fn()
+		}
+	}
+	tester := openSettings(t, store)
+	if err := tester.Click("Online Sources"); err != nil {
+		t.Fatalf("open online sources: %v", err)
+	}
+	frame(t, tester)
+	if err := tester.Click("Discover"); err != nil {
+		t.Fatalf("open discover: %v", err)
+	}
+	found := false
+	for range 100 {
+		drain()
+		frame(t, tester)
+		time.Sleep(5 * time.Millisecond)
+		if tester.HasText("Test Source") {
+			found = true
+			break
+		}
+	}
+	if !found {
+		t.Fatalf("Discover did not refresh and show the registry package; texts: %v", tester.Texts())
+	}
 }
 
 func TestSettingsWindowHasSixSourceListPages(t *testing.T) {

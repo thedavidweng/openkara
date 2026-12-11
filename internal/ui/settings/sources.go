@@ -2,6 +2,7 @@ package settings
 
 import (
 	"context"
+	"slices"
 	"strings"
 
 	"github.com/egoist/mygo/style"
@@ -57,9 +58,7 @@ func onlineSourcesPage(store *appstate.Store, theme uikit.Theme) {
 		}
 		store.Run(tr(store, "settings.streaming.refresh"), func(ctx context.Context) error {
 			_, err := store.Services.SourceHost.RefreshRegistries(ctx)
-			if err == nil {
-				store.Post(func() { store.RefreshStreaming(); refresh() })
-			}
+			store.Post(func() { store.RefreshStreaming(); refresh() })
 			return err
 		})
 	}
@@ -78,6 +77,14 @@ func onlineSourcesPage(store *appstate.Store, theme uikit.Theme) {
 	})
 
 	tab := ui.NewSignal(0)
+	discoverLoaded := false
+	ui.Watch(tab.Get, func(index, _ int) {
+		if index != 1 || discoverLoaded {
+			return
+		}
+		discoverLoaded = true
+		checkUpdates()
+	})
 	ui.Row().Style(style.Width(style.Fill), style.Justify(style.Center), style.Padding(2, 0, 8, 0)).Children(func() {
 		ui.Segmented(tab, tr(store, "settings.streaming.tabs.installedPlain"), tr(store, "settings.streaming.tabs.discover")).Label(tr(store, "settings.streaming.tabsLabel"))
 	})
@@ -85,7 +92,7 @@ func onlineSourcesPage(store *appstate.Store, theme uikit.Theme) {
 		if tab.Get() == 0 {
 			installedSources(store, theme, checkUpdates, confirming)
 		} else {
-			discoverSources(store, theme, checkUpdates, registries, market, inputting, confirming)
+			discoverSources(store, theme, checkUpdates, refresh, registries, market, inputting, confirming)
 		}
 	})
 	localInputDialog(store, inputting)
@@ -194,13 +201,29 @@ func sourceDetailsDialog(store *appstate.Store, details *ui.Signal[*model.Stream
 	})
 }
 
-func discoverSources(store *appstate.Store, theme uikit.Theme, checkUpdates func(), registries *ui.Signal[[]model.SourceRegistry], market *ui.Signal[[]model.SourceMarketEntry], inputting *ui.Signal[*inputRequest], confirming *ui.Signal[*confirmRequest]) {
+func marketEntryDiscoverable(entry model.SourceMarketEntry) bool { return entry.Installed == nil }
+
+func marketDialogVersion(entry *model.SourceMarketEntry) *model.MarketVersion {
+	if entry.InstallableVersion != nil {
+		for i := range entry.Versions {
+			if entry.Versions[i].Version == *entry.InstallableVersion {
+				return &entry.Versions[i]
+			}
+		}
+	}
+	if len(entry.Versions) == 0 {
+		return nil
+	}
+	return &entry.Versions[0]
+}
+
+func discoverSources(store *appstate.Store, theme uikit.Theme, checkUpdates func(), refresh func(), registries *ui.Signal[[]model.SourceRegistry], market *ui.Signal[[]model.SourceMarketEntry], inputting *ui.Signal[*inputRequest], confirming *ui.Signal[*confirmRequest]) {
 	installing := ui.NewSignal[*model.SourceMarketEntry](nil)
 	ui.Row().Style(style.Width(style.Fill), style.Align(style.Center)).Children(func() {
 		ui.Text(trd(store, "settings.streaming.trustNotice")).Style(style.FontSize(theme.Type.Caption+1), style.TextColor(theme.TextDim), style.LineHeight(1.25), style.Grow(1))
 		textButton(trd(store, "settings.streaming.refresh"), checkUpdates)
 	})
-	ui.Show(func() bool { return len(market.Get()) == 0 }, func() {
+	ui.Show(func() bool { return !slices.ContainsFunc(market.Get(), marketEntryDiscoverable) }, func() {
 		ui.Text(func() string {
 			if len(registries.Get()) == 0 {
 				return tr(store, "settings.streaming.market.emptyNoRegistries")
@@ -215,10 +238,13 @@ func discoverSources(store *appstate.Store, theme uikit.Theme, checkUpdates func
 	ui.Collapsible(tr(store, "settings.streaming.registries.title"), open, func() {
 		registryEditor(store, theme, registries, inputting, confirming)
 	}).Style(style.Width(style.Fill), style.Padding(10, 0, 0, 0))
-	localSourceMarketDialog(store, installing)
+	localSourceMarketDialog(store, installing, func() { store.RefreshStreaming(); refresh() })
 }
 
 func marketRow(store *appstate.Store, theme uikit.Theme, entry model.SourceMarketEntry, installing *ui.Signal[*model.SourceMarketEntry]) {
+	if !marketEntryDiscoverable(entry) {
+		return
+	}
 	row := ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(12), style.Padding(7, 0), style.MinHeight(32))
 	row.Children(func() {
 		ui.Column().Style(style.Grow(1), style.MinWidth(0.01), style.Gap(1)).Children(func() {
@@ -294,7 +320,7 @@ func confirmRegistryAdd(store *appstate.Store, confirming *ui.Signal[*confirmReq
 	})
 }
 
-func localSourceMarketDialog(store *appstate.Store, installing *ui.Signal[*model.SourceMarketEntry]) {
+func localSourceMarketDialog(store *appstate.Store, installing *ui.Signal[*model.SourceMarketEntry], installedRefresh func()) {
 	ui.DialogFor(installing, func(entry *model.SourceMarketEntry, panel ui.Element) {
 		title := tr(store, "settings.streaming.market.installTitle", map[string]any{"name": entry.Name})
 		panel.Label(title).Style(style.Width(470), style.MaxWidth(470), style.Padding(18), style.Gap(12))
@@ -303,8 +329,7 @@ func localSourceMarketDialog(store *appstate.Store, installing *ui.Signal[*model
 		detailLine(tr(store, "settings.streaming.market.packageId"), entry.PackageID)
 		detailLine(tr(store, "settings.streaming.market.registry"), entry.RegistryID)
 		detailLine(tr(store, "settings.streaming.license"), entry.License)
-		if len(entry.Versions) > 0 {
-			version := entry.Versions[0]
+		if version := marketDialogVersion(entry); version != nil {
 			detailLine(tr(store, "settings.streaming.market.version"), version.Version+" · "+fmtBytes(version.Size))
 			origins := append(append([]string(nil), version.ResourceOrigins...), version.MediaOrigins...)
 			if len(origins) == 0 {
@@ -324,14 +349,12 @@ func localSourceMarketDialog(store *appstate.Store, installing *ui.Signal[*model
 					return
 				}
 				version := ""
-				if entry.InstallableVersion != nil {
-					version = *entry.InstallableVersion
-				} else if len(entry.Versions) > 0 {
-					version = entry.Versions[0].Version
+				if selected := marketDialogVersion(entry); selected != nil {
+					version = selected.Version
 				}
 				svcTask(store, "settings.streaming.market.install", func(ctx context.Context) error {
 					return store.Services.SourceHost.InstallSource(ctx, entry.RegistryID, entry.PackageID, version, nil)
-				}, store.RefreshStreaming)
+				}, installedRefresh)
 			})
 		})
 	})
