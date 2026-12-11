@@ -134,6 +134,7 @@
     "settings": "Настройки"
   },
   "windowChrome": {
+    "audience": "Экран для зрителей OpenKara",
     "view": "Вид",
     "switchLibrary": "Сменить библиотеку…",
     "copyDebugInfo": "Копировать отладочную информацию",

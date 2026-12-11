@@ -322,6 +322,7 @@
     "settings": "Settings"
   },
   "windowChrome": {
+    "audience": "OpenKara Audience",
     "toggleSidebar": "Toggle Sidebar",
     "view": "View",
     "switchLibrary": "Switch Library…",

@@ -134,6 +134,7 @@
     "settings": "Ayarlar"
   },
   "windowChrome": {
+    "audience": "OpenKara izleyici ekranı",
     "view": "Görünüm",
     "switchLibrary": "Kitaplığı değiştir…",
     "copyDebugInfo": "Hata ayıklama bilgilerini kopyala",

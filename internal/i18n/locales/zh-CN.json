@@ -182,6 +182,7 @@
     "settings": "设置"
   },
   "windowChrome": {
+    "audience": "OpenKara 观众画面",
     "toggleSidebar": "开关侧栏",
     "view": "视图",
     "switchLibrary": "切换曲库…",

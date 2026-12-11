@@ -65,12 +65,25 @@ func monitorInfos(store *appstate.Store, displays []mygo.Display) []model.Monito
 	for i, d := range displays {
 		scale := max(1.0, d.ScaleFactor)
 		label := strings.TrimSpace(d.Label)
-		if label == "" {
-			label = tr(store, "player.unnamedMonitor", map[string]any{"index": i + 1})
-		}
 		out = append(out, model.MonitorInfo{ID: fmt.Sprint(d.ID), Label: label, Index: i, Width: int(math.Round(float64(d.Bounds.Width) * scale)), Height: int(math.Round(float64(d.Bounds.Height) * scale)), ScaleFactor: d.ScaleFactor, Primary: d.Primary, Internal: d.Internal})
 	}
 	return out
+}
+
+func monitorLabel(store *appstate.Store, monitor model.MonitorInfo) func() string {
+	if monitor.Label != "" {
+		return func() string { return monitor.Label }
+	}
+	return store.TD("player.unnamedMonitor", map[string]any{"index": monitor.Index + 1})
+}
+
+func (m *MonitorManager) Relocalize() {
+	m.mu.Lock()
+	win := m.AudienceWindow
+	m.mu.Unlock()
+	if win != nil && !win.IsDestroyed() {
+		win.SetTitle(tr(m.store, "windowChrome.audience"))
+	}
 }
 
 // defaultMonitorID prefers a second external display (the usual projector),
@@ -128,7 +141,7 @@ func (m *MonitorManager) OpenAudience(monitorID string) error {
 	if factory == nil {
 		return fmt.Errorf("no window factory")
 	}
-	win = factory(mygo.WindowOptions{Title: "OpenKara Audience", X: display.Bounds.X, Y: display.Bounds.Y, Width: max(1, display.Bounds.Width), Height: max(1, display.Bounds.Height), FullScreen: true, Frameless: true, BackgroundColor: "#000000", Content: content})
+	win = factory(mygo.WindowOptions{Title: tr(m.store, "windowChrome.audience"), X: display.Bounds.X, Y: display.Bounds.Y, Width: max(1, display.Bounds.Width), Height: max(1, display.Bounds.Height), FullScreen: true, Frameless: true, BackgroundColor: "#000000", Content: content})
 	if err := AttachYoutubeWindow(m.store, win); err != nil {
 		m.store.ReportError("Attach audience YouTube player", err)
 	}
@@ -189,7 +202,8 @@ func MonitorPickerButton(store *appstate.Store, mgr *MonitorManager) ui.Element 
 		}
 		for _, monitor := range monitors {
 			monitor := monitor
-			row := ui.Button("").Label(monitor.Label).Style(style.Width(style.Fill), style.MinHeight(28), style.Justify(style.Start), style.Gap(7), style.Padding(4, 7), style.Background(style.Transparent), style.BorderWidth(0), style.TextColor(theme.Text), style.Hover(style.Background(theme.Hover))).OnClick(func() {
+			label := monitorLabel(store, monitor)
+			row := ui.Button("").Label(label).Style(style.Width(style.Fill), style.MinHeight(28), style.Justify(style.Start), style.Gap(7), style.Padding(4, 7), style.Background(style.Transparent), style.BorderWidth(0), style.TextColor(theme.Text), style.Hover(style.Background(theme.Hover))).OnClick(func() {
 				open.Set(false)
 				if err := mgr.OpenAudience(monitor.ID); err != nil {
 					store.ReportError("Open audience display", err)
@@ -197,7 +211,7 @@ func MonitorPickerButton(store *appstate.Store, mgr *MonitorManager) ui.Element 
 			})
 			row.Children(func() {
 				uikit.Icon(uikit.IconMonitor, 14).Style(style.TextColor(theme.TextDim))
-				ui.Text(monitor.Label).Style(style.FontSize(12), style.TextColor(theme.Text), style.Ellipsis("…"), style.Grow(1), style.MinWidth(0.01), style.TextAlign(style.Start))
+				ui.Text(label).Style(style.FontSize(12), style.TextColor(theme.Text), style.Ellipsis("…"), style.Grow(1), style.MinWidth(0.01), style.TextAlign(style.Start))
 				ui.Text(fmt.Sprintf("%dx%d", monitor.Width, monitor.Height)).Style(style.FontSize(10), style.TextColor(theme.TextDimmer), style.NoShrink(true))
 				ui.Show(func() bool { return store.ActiveMonitorID.Get() == monitor.ID }, func() {
 					uikit.Icon(uikit.IconCheck, 13).Style(style.TextColor(theme.Accent), style.NoShrink(true))

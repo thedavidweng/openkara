@@ -65,6 +65,15 @@ func (m *SignInManager) CancelActive() {
 	}
 }
 
+func (m *SignInManager) Relocalize() {
+	m.mu.Lock()
+	win := m.window
+	m.mu.Unlock()
+	if win != nil && !win.IsDestroyed() {
+		win.SetTitle(tr(m.store, "catalog.streaming.connect"))
+	}
+}
+
 // OpenWebSignIn opens the official page in an ephemeral window, restricts
 // navigation to declared origins, and watches only declared cookies.
 func (m *SignInManager) OpenWebSignIn(challenge model.SignInChallenge) error {
@@ -84,7 +93,7 @@ func (m *SignInManager) OpenWebSignIn(challenge model.SignInChallenge) error {
 		return fmt.Errorf("streaming source host cannot complete web sign-in")
 	}
 	session := m.newSession()
-	win := m.newWindow(mygo.WindowOptions{Title: "Sign in", URL: spec.signInURL, Width: 1100, Height: 780, Page: mygo.PageOptions{Session: session, Untrusted: true}})
+	win := m.newWindow(mygo.WindowOptions{Title: tr(m.store, "catalog.streaming.connect"), URL: spec.signInURL, Width: 1100, Height: 780, Page: mygo.PageOptions{Session: session, Untrusted: true}})
 	win.Page().OnWillNavigate(func(e *mygo.NavigateEvent) {
 		if !originAllowed(e.URL, spec.origins) {
 			e.PreventDefault()

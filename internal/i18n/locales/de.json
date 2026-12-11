@@ -134,6 +134,7 @@
     "settings": "Einstellungen"
   },
   "windowChrome": {
+    "audience": "OpenKara-Publikumsanzeige",
     "view": "Ansicht",
     "switchLibrary": "Bibliothek wechseln…",
     "copyDebugInfo": "Debug-Info kopieren",

@@ -134,6 +134,7 @@
     "settings": "설정"
   },
   "windowChrome": {
+    "audience": "OpenKara 관객 화면",
     "view": "보기",
     "switchLibrary": "라이브러리 전환…",
     "copyDebugInfo": "디버그 정보 복사",

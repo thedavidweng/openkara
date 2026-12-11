@@ -134,6 +134,7 @@
     "settings": "設定"
   },
   "windowChrome": {
+    "audience": "OpenKara 觀眾畫面",
     "view": "檢視",
     "switchLibrary": "切換曲庫…",
     "copyDebugInfo": "複製除錯資訊",

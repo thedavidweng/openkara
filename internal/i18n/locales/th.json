@@ -134,6 +134,7 @@
     "settings": "การตั้งค่า"
   },
   "windowChrome": {
+    "audience": "หน้าจอผู้ชม OpenKara",
     "view": "มุมมอง",
     "switchLibrary": "สลับคลังเพลง…",
     "copyDebugInfo": "คัดลอกข้อมูลการแก้ไขข้อบกพร่อง",

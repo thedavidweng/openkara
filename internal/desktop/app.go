@@ -39,6 +39,7 @@ type App struct {
 
 	unbindDrop       func()
 	stopDisplayWatch func()
+	stopLocaleSync   func()
 	settingsWin      *mygo.Window
 }
 
@@ -87,14 +88,23 @@ func (a *App) AttachWindow(win *mygo.Window) {
 		a.Monitor.SetMainWindow(win)
 	}
 	app.TraceStartup("attach monitor configured")
-	menu := shell.BuildAppMenu(a.Store, win)
-	app.TraceStartup("app menu built")
-	if runtime.GOOS == "darwin" {
-		mygo.App.SetMenu(menu)
-	} else {
-		win.SetMenu(menu)
+	installMenu := func() {
+		menu := shell.BuildAppMenu(a.Store, win)
+		if runtime.GOOS == "darwin" {
+			mygo.App.SetMenu(menu)
+		} else {
+			win.SetMenu(menu)
+		}
 	}
+	installMenu()
 	app.TraceStartup("app menu installed")
+	if a.stopLocaleSync != nil {
+		a.stopLocaleSync()
+	}
+	a.stopLocaleSync = mygo.App.OnLocaleChanged(func(string) {
+		installMenu()
+		a.relocalizeWindows()
+	})
 	a.unbindDrop = shell.BindFileDrop(win, a.Store)
 	app.TraceStartup("file drop bound")
 	a.stopDisplayWatch = a.Monitor.StartDisplayWatch()
@@ -219,6 +229,18 @@ func registryDeepLinkTarget(raw string) string {
 	return target
 }
 
+func (a *App) relocalizeWindows() {
+	if a.settingsWin != nil && !a.settingsWin.IsDestroyed() {
+		a.settingsWin.SetTitle(a.Store.T("settings.title"))
+	}
+	if a.Monitor != nil {
+		a.Monitor.Relocalize()
+	}
+	if a.SignIn != nil {
+		a.SignIn.Relocalize()
+	}
+}
+
 // showSettingsWindow opens or focuses the separate Settings window (⌘,).
 func (a *App) showSettingsWindow() {
 	if a.settingsWin != nil && !a.settingsWin.IsDestroyed() {
@@ -291,6 +313,9 @@ func (a *App) Close() error {
 		}
 		if a.stopDisplayWatch != nil {
 			a.stopDisplayWatch()
+		}
+		if a.stopLocaleSync != nil {
+			a.stopLocaleSync()
 		}
 		if a.Monitor != nil {
 			a.Monitor.CloseAudience()

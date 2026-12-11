@@ -11,11 +11,15 @@ import (
 	"sync"
 
 	"github.com/egoist/mygo"
+	_ "github.com/egoist/mygo/locales/ja"
+	_ "github.com/egoist/mygo/locales/zh-Hans"
+	_ "github.com/egoist/mygo/locales/zh-Hant"
 	"github.com/egoist/mygo/plugins/updater"
 	"github.com/egoist/mygo/ui"
 	openkara "github.com/thedavidweng/openkara/internal/app"
 	"github.com/thedavidweng/openkara/internal/config"
 	desktopui "github.com/thedavidweng/openkara/internal/desktop"
+	"github.com/thedavidweng/openkara/internal/i18n"
 )
 
 var instanceName = "OpenKara"
@@ -71,6 +75,26 @@ func installWindowStateStore(appDataDir string, cfgState *config.WindowState) {
 		fallback = &state
 	}
 	mygo.App.SetWindowStateStore(fileWindowStateStore{path: filepath.Join(appDataDir, ".window-state.json"), fallback: fallback})
+}
+
+func configureAppLocale(translator *i18n.Translator) {
+	locales := translator.SupportedLocales()
+	tags := make([]string, 0, len(locales))
+	for _, locale := range locales {
+		if locale.Code == "en" {
+			tags = append(tags, locale.Code)
+			break
+		}
+	}
+	for _, locale := range locales {
+		if locale.Code != "en" {
+			tags = append(tags, locale.Code)
+		}
+	}
+	mygo.App.SetLanguages(tags...)
+	if mygo.App.ChosenLocale() != translator.Locale() {
+		mygo.App.SetLocale(translator.Locale())
+	}
 }
 
 func main() {
@@ -160,6 +184,7 @@ func main() {
 			return
 		}
 		openkara.TraceStartup("startup result received")
+		configureAppLocale(rt.Services.I18n)
 		installWindowStateStore(rt.Services.Config.Dir(), rt.Services.Config.Config().WindowState)
 		desktopApp = desktopui.NewApp(rt, mygo.RunOnMain)
 		openkara.TraceStartup("app store created")

@@ -134,6 +134,7 @@
     "settings": "Pengaturan"
   },
   "windowChrome": {
+    "audience": "Layar audiens OpenKara",
     "view": "Tampilan",
     "switchLibrary": "Ganti pustaka…",
     "copyDebugInfo": "Salin info debug",

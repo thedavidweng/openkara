@@ -4,6 +4,7 @@ import (
 	"context"
 	"strings"
 
+	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/thedavidweng/openkara/internal/config"
@@ -35,6 +36,9 @@ func supportedLocales(store *appstate.Store) []onboardingLocale {
 func setLocale(store *appstate.Store, code string) {
 	if store.Services != nil && store.Services.I18n != nil {
 		store.Services.I18n.SetLocale(code)
+	}
+	if mygo.App.IsReady() && mygo.App.ChosenLocale() != code {
+		mygo.App.SetLocale(code)
 	}
 	store.Locale.Set(code)
 	persistConfig(store, tr(store, "settings.language.label"), func(c *config.AppConfig) { c.Language = &code })

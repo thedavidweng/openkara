@@ -134,6 +134,7 @@
     "settings": "Instellingen"
   },
   "windowChrome": {
+    "audience": "OpenKara-publieksscherm",
     "view": "Beeld",
     "switchLibrary": "Bibliotheek wisselen…",
     "copyDebugInfo": "Debuginformatie kopiëren",

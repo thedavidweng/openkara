@@ -134,6 +134,7 @@
     "settings": "Ustawienia"
   },
   "windowChrome": {
+    "audience": "Ekran publiczności OpenKara",
     "view": "Widok",
     "switchLibrary": "Przełącz bibliotekę…",
     "copyDebugInfo": "Kopiuj informacje debugowania",

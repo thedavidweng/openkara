@@ -134,6 +134,7 @@
     "settings": "設定"
   },
   "windowChrome": {
+    "audience": "OpenKara オーディエンス画面",
     "view": "表示",
     "switchLibrary": "ライブラリを切り替え",
     "copyDebugInfo": "デバッグ情報をコピー",

@@ -134,6 +134,7 @@
     "settings": "Impostazioni"
   },
   "windowChrome": {
+    "audience": "Schermo pubblico di OpenKara",
     "view": "Vista",
     "switchLibrary": "Cambia libreria…",
     "copyDebugInfo": "Copia informazioni di debug",

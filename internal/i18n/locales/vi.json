@@ -134,6 +134,7 @@
     "settings": "Cài đặt"
   },
   "windowChrome": {
+    "audience": "Màn hình khán giả OpenKara",
     "view": "Xem",
     "switchLibrary": "Chuyển thư viện…",
     "copyDebugInfo": "Sao chép thông tin gỡ lỗi",
