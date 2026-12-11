@@ -182,7 +182,7 @@ func (s *Service) DeleteLibrary(ctx context.Context, libraryID string, deleteFil
 	if victim == nil {
 		return model.DeleteLibraryResult{}, fmt.Errorf("library %s not found", libraryID)
 	}
-	if victim.Kind == model.LibraryKindRemote {
+	if victim.Kind == model.LibraryKindRemote || victim.Kind == model.LibraryKindSyncedFolder {
 		return model.DeleteLibraryResult{}, errors.New("remote library deletion is handled by the remote service")
 	}
 	if err := s.cfg.Update(func(c *config.AppConfig) {

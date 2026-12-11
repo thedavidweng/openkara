@@ -329,3 +329,50 @@ func copyTree(t *testing.T, src, dst string) {
 		t.Fatal(err)
 	}
 }
+
+func TestDeleteSyncedLibraryCanDisconnectOrDeleteRoot(t *testing.T) {
+	ctx := context.Background()
+	cfg, err := config.Open(filepath.Join(t.TempDir(), "config"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc, err := NewService(t.TempDir(), cfg, newMemoryCreds())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer svc.Close()
+	root := filepath.Join(t.TempDir(), "shared")
+	if err := os.MkdirAll(root, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	snap, err := svc.RegisterSyncedFolder(ctx, root, "Shared")
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := *snap.ActiveLibraryID
+	result, err := svc.DeleteLibrary(ctx, id, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Registry.Libraries) != 0 {
+		t.Fatalf("library remained registered: %#v", result.Registry)
+	}
+	if _, err := os.Stat(root); err != nil {
+		t.Fatalf("disconnect deleted synced root: %v", err)
+	}
+
+	snap, err = svc.RegisterSyncedFolder(ctx, root, "Shared")
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err = svc.DeleteLibrary(ctx, *snap.ActiveLibraryID, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.RemoteRepositoryDeleted == nil || !*result.RemoteRepositoryDeleted {
+		t.Fatalf("remote deletion flag %#v", result.RemoteRepositoryDeleted)
+	}
+	if _, err := os.Stat(root); !os.IsNotExist(err) {
+		t.Fatalf("synced root remained after delete: %v", err)
+	}
+}

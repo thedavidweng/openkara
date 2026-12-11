@@ -281,3 +281,18 @@ func JoinWebDAVRootURL(serverURL, rootPath string) (string, error) {
 	out.RawPath, out.RawQuery, out.Fragment = "", "", ""
 	return out.String(), nil
 }
+
+func (p *WebDAVProvider) Delete(ctx context.Context, objectPath string) error {
+	resp, err := p.request(ctx, http.MethodDelete, objectPath, nil, nil)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusNotFound {
+		return nil
+	}
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return mapHTTPStatusError(resp, "WebDAV")
+	}
+	return nil
+}

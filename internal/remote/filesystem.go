@@ -152,3 +152,20 @@ func (s *FileStore) ListDirs(ctx context.Context, objectPath string) ([]Dir, err
 	}
 	return out, nil
 }
+
+func (s *FileStore) Delete(ctx context.Context, objectPath string) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	p, err := s.path(objectPath)
+	if err != nil {
+		return err
+	}
+	if objectPath == "" {
+		p = s.Root
+	}
+	if err := os.RemoveAll(p); err != nil {
+		return err
+	}
+	return nil
+}

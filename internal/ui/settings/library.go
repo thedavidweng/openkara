@@ -170,12 +170,30 @@ func checkLibraryIntegrity(store *appstate.Store, integrity *ui.Signal[*model.In
 	})
 }
 
+func libraryProviderName(store *appstate.Store, lib model.RegisteredLibrary) string {
+	if lib.Provider != nil {
+		return remoteProviderName(store, *lib.Provider)
+	}
+	if lib.Kind == model.LibraryKindSyncedFolder {
+		return tr(store, "settings.library.icloudDrive")
+	}
+	return ""
+}
+
+func libraryLocation(lib model.RegisteredLibrary) string {
+	return first_nonempty(lib.RemotePathDisplay, lib.RemoteRootLocator, lib.RootPath)
+}
+
 func removeLibraryDialog(store *appstate.Store, removing *ui.Signal[*model.RegisteredLibrary], confirmation *ui.Signal[*inputRequest]) {
 	ui.DialogFor(removing, func(lib *model.RegisteredLibrary, panel ui.Element) {
 		title := tr(store, "settings.library.removeLibraryTitle", map[string]any{"name": lib.DisplayName})
 		panel.Label(title).Style(style.Width(430), style.MaxWidth(430))
 		ui.Text(title).Style(style.FontSize(15), style.FontWeight(style.Semibold))
-		ui.Text(tr(store, "settings.library.removeLibraryMessage")).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted), style.LineHeight(1.3))
+		message := tr(store, "settings.library.removeLibraryMessage")
+		if lib.Kind == model.LibraryKindRemote || lib.Kind == model.LibraryKindSyncedFolder {
+			message = tr(store, "settings.library.confirmDisconnectRemote", map[string]any{"displayName": lib.DisplayName, "appName": "OpenKara", "provider": libraryProviderName(store, *lib)})
+		}
+		ui.Text(message).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted), style.LineHeight(1.3))
 		ui.Row().Style(style.Width(style.Fill), style.Justify(style.End), style.Gap(8), style.Wrap(true), style.Padding(8, 0, 0, 0)).Children(func() {
 			ui.Button(trd(store, "common.cancel")).OnClick(func() { removing.Set(nil) })
 			ui.Button(trd(store, "settings.library.removeFromList")).OnClick(func() {
@@ -186,8 +204,13 @@ func removeLibraryDialog(store *appstate.Store, removing *ui.Signal[*model.Regis
 				target := *lib
 				removing.Set(nil)
 				vars := map[string]any{"displayName": target.DisplayName}
+				warning := ""
+				if target.Kind == model.LibraryKindRemote || target.Kind == model.LibraryKindSyncedFolder {
+					warning = tr(store, "settings.library.deleteRemoteRepositoryWarning", map[string]any{"provider": libraryProviderName(store, target), "path": libraryLocation(target), "disconnectAction": tr(store, "settings.library.removeLibrary")})
+				}
 				confirmation.Set(&inputRequest{
 					title:       tr(store, "settings.library.typeToConfirmDelete", vars),
+					message:     warning,
 					expected:    target.DisplayName,
 					mismatch:    tr(store, "settings.library.confirmNameMismatch", vars),
 					submitLabel: tr(store, "common.confirm"),
@@ -199,13 +222,31 @@ func removeLibraryDialog(store *appstate.Store, removing *ui.Signal[*model.Regis
 }
 
 func deleteLibrary(store *appstate.Store, lib model.RegisteredLibrary, deleteFiles bool) {
-	if store.Services == nil || store.Services.Library == nil {
+	if store.Services == nil {
 		return
 	}
 	store.Run(tr(store, "settings.library.removeLibrary"), func(ctx context.Context) error {
-		_, err := store.Services.Library.DeleteLibrary(ctx, lib.ID, deleteFiles)
+		var result model.DeleteLibraryResult
+		var err error
+		if lib.Kind == model.LibraryKindRemote || lib.Kind == model.LibraryKindSyncedFolder {
+			if store.Services.Remote == nil {
+				return nil
+			}
+			result, err = store.Services.Remote.DeleteLibrary(ctx, lib.ID, deleteFiles)
+		} else {
+			if store.Services.Library == nil {
+				return nil
+			}
+			result, err = store.Services.Library.DeleteLibrary(ctx, lib.ID, deleteFiles)
+		}
 		if err == nil {
-			store.Post(func() { store.RefreshLibrary(); store.RefreshRemote() })
+			store.Post(func() {
+				if deleteFiles && result.RemoteRepositoryDeleted != nil && !*result.RemoteRepositoryDeleted {
+					store.Notify(appstate.ToastWarning, tr(store, "settings.library.removeLibrary"), tr(store, "settings.library.remoteDeletionSkipped", map[string]any{"provider": libraryProviderName(store, lib)}))
+				}
+				store.RefreshLibrary()
+				store.RefreshRemote()
+			})
 		}
 		return err
 	})

@@ -699,6 +699,82 @@ func (s *Service) Resolve(ctx context.Context, libraryID string, keepLocal bool)
 	return s.adoptRemoteLocked(ctx, rt, rev)
 }
 
+type objectDeleter interface {
+	Delete(ctx context.Context, path string) error
+}
+
+// DeleteLibrary unregisters a synced repository. deleteRemote also asks the
+// provider to delete the hosted repository contents; access failures do not
+// block local cleanup and are reported through RemoteRepositoryDeleted=false.
+func (s *Service) DeleteLibrary(ctx context.Context, libraryID string, deleteRemote bool) (model.DeleteLibraryResult, error) {
+	var victim *model.RegisteredLibrary
+	cfg := s.cfg.Config()
+	for i := range cfg.Libraries {
+		if cfg.Libraries[i].ID == libraryID {
+			copy := cfg.Libraries[i]
+			victim = &copy
+		}
+	}
+	if victim == nil {
+		return model.DeleteLibraryResult{}, fmt.Errorf("library %s not found", libraryID)
+	}
+	if !syncedLibraryKind(victim.Kind) {
+		return model.DeleteLibraryResult{}, errors.New("local library deletion is handled by the library service")
+	}
+
+	var deleted *bool
+	if deleteRemote {
+		remoteDeleted := false
+		var store Store
+		var err error
+		if victim.Kind == model.LibraryKindSyncedFolder {
+			store = NewFileStore(victim.RootPath)
+		} else {
+			store, err = s.providerFor(ctx, *victim)
+		}
+		if err == nil {
+			if deleter, ok := store.(objectDeleter); ok {
+				remoteDeleted = deleter.Delete(ctx, "") == nil
+			}
+		}
+		deleted = &remoteDeleted
+	}
+
+	wasActive := cfg.ActiveLibraryID != nil && *cfg.ActiveLibraryID == libraryID
+	if wasActive && s.library.CloseActive != nil {
+		s.library.CloseActive()
+	}
+	if err := s.cfg.Update(func(c *config.AppConfig) {
+		out := c.Libraries[:0]
+		for _, lib := range c.Libraries {
+			if lib.ID != libraryID {
+				out = append(out, lib)
+			}
+		}
+		c.Libraries = out
+		if c.ActiveLibraryID != nil && *c.ActiveLibraryID == libraryID {
+			c.ActiveLibraryID = nil
+			if len(out) > 0 {
+				c.ActiveLibraryID = &out[0].ID
+			}
+		}
+	}); err != nil {
+		return model.DeleteLibraryResult{}, err
+	}
+	if s.creds != nil {
+		_ = s.creds.Delete(credentialServiceName, libraryID)
+	}
+	s.mu.Lock()
+	delete(s.libs, libraryID)
+	s.mu.Unlock()
+	_ = os.RemoveAll(s.liveRoot(libraryID))
+	if wasActive && s.library.OpenActive != nil {
+		_ = s.library.OpenActive()
+	}
+	snap := model.LibraryRegistrySnapshot{ActiveLibraryID: s.cfg.Config().ActiveLibraryID, Libraries: s.cfg.Config().Libraries}
+	return model.DeleteLibraryResult{Registry: snap, RemoteRepositoryDeleted: deleted}, nil
+}
+
 func upsertActiveLibrary(cfg *config.Manager, lib model.RegisteredLibrary) error {
 	return cfg.Update(func(c *config.AppConfig) {
 		for i := range c.Libraries {

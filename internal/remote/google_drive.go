@@ -363,3 +363,37 @@ func driveAccountID(ctx context.Context, client *http.Client, token string) (str
 	}
 	return firstNonempty(decoded.User.PermissionID, decoded.User.EmailAddress), nil
 }
+
+func (p *GoogleDriveProvider) Delete(ctx context.Context, objectPath string) error {
+	if objectPath != "" {
+		file, err := p.findFile(ctx, objectPath)
+		if err == ErrNotFound {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		objectPath = file.ID
+	} else {
+		if p.rootFolder == "" || p.rootFolder == "root" {
+			return fmt.Errorf("refusing to delete the Google Drive root")
+		}
+		id, err := p.resolveRootID(ctx)
+		if err != nil {
+			return err
+		}
+		objectPath = id
+	}
+	resp, err := p.jsonRequest(ctx, http.MethodDelete, "/drive/v3/files/"+url.PathEscape(objectPath), nil, url.Values{"supportsAllDrives": {"true"}})
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusNotFound {
+		return nil
+	}
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return mapHTTPStatusError(resp, "Google Drive")
+	}
+	return nil
+}

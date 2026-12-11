@@ -294,3 +294,23 @@ func dropboxAccountID(ctx context.Context, client *http.Client, token string) (s
 	}
 	return decoded.Email, nil
 }
+
+func (p *DropboxProvider) Delete(ctx context.Context, objectPath string) error {
+	full, err := p.fullPath(objectPath)
+	if err != nil {
+		return err
+	}
+	resp, err := p.rpc(ctx, "/2/files/delete_v2", map[string]any{"path": full})
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusNotFound {
+		return nil
+	}
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return mapHTTPStatusError(resp, "Dropbox")
+	}
+	_, _ = io.Copy(io.Discard, resp.Body)
+	return nil
+}
