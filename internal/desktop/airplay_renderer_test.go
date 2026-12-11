@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/egoist/mygo/plugins/render"
+	"github.com/egoist/mygo/ui"
 	"github.com/thedavidweng/openkara/internal/model"
 	appstate "github.com/thedavidweng/openkara/internal/ui/state"
 )
@@ -73,5 +74,23 @@ func TestAirPlayOffscreenStageDrawsCenteredLyrics(t *testing.T) {
 	}
 	if bright == 0 {
 		t.Fatal("no lyric pixels near the audience optical center")
+	}
+}
+
+func TestAirPlayOffscreenStageHasNoReactiveInvariantWarnings(t *testing.T) {
+	tester := ui.NewTester(func() {}, 100, 100)
+	defer tester.Close()
+	before := len(tester.Untracked())
+	mirror := appstate.NewMirrorStore()
+	composition := airPlayComposition(mirror, func() airplaySceneSnapshot {
+		return airplaySceneSnapshot{DarkMode: true, Locale: "en"}
+	})
+	composition.Width, composition.Height, composition.Frames = 320, 180, 1
+	err := render.Frames(context.Background(), composition, render.Options{Workers: 1, Renderer: render.CPU}, func(int, *image.RGBA) error { return nil })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := tester.Untracked()[before:]; len(got) != 0 {
+		t.Fatalf("reactive invariant warnings: %v", got)
 	}
 }

@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/plugins/render"
-	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/thedavidweng/openkara/internal/airplay"
 	"github.com/thedavidweng/openkara/internal/app"
@@ -168,7 +167,7 @@ func (r *airplayRenderer) startLocked() {
 func airPlayComposition(mirror *appstate.Store, scene func() airplaySceneSnapshot) render.Composition {
 	return render.Composition{
 		Width: airPlayVideoWidth, Height: airPlayVideoHeight, FPS: airPlayVideoFPS, Frames: math.MaxInt32,
-		Scale: 1, Dark: true, Background: style.Hex("#000000"),
+		Scale: 1, Dark: true,
 		View: func(frame render.Frame) {
 			ui.Watch(func() int { return frame.Index() }, func(_, _ int) {
 				applyAirPlayScene(mirror, scene())
