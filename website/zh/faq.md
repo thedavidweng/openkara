@@ -78,5 +78,5 @@ OpenKara 还会保留一个滚动日志文件，可以一并附上：
 ## 想了解更多？
 
 - [项目 README](https://github.com/thedavidweng/OpenKara/blob/main/README_CN.md)
-- [IPC 契约](https://github.com/thedavidweng/OpenKara/blob/main/docs/references/contracts/)
+- [架构契约](https://github.com/thedavidweng/OpenKara/blob/main/docs/references/contracts/)
 - [更新日志](https://github.com/thedavidweng/OpenKara/blob/main/CHANGELOG.md)

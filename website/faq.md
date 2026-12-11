@@ -78,5 +78,5 @@ OpenKara also keeps a rolling log file you can attach:
 ## Need more detail?
 
 - [Project README](https://github.com/thedavidweng/OpenKara/blob/main/README.md)
-- [IPC Contracts](https://github.com/thedavidweng/OpenKara/blob/main/docs/references/contracts/)
+- [Architecture contracts](https://github.com/thedavidweng/OpenKara/blob/main/docs/references/contracts/)
 - [Changelog](https://github.com/thedavidweng/OpenKara/blob/main/CHANGELOG.md)
