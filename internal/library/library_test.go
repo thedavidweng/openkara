@@ -299,19 +299,28 @@ func TestPlaylistsRotationIntegrityAndDelete(t *testing.T) {
 		t.Fatalf("tracks %#v", tracks)
 	}
 	singer := "A"
-	if err := s.AssignSingerToQueueEntry(ctx, id, &singer); err != nil {
+	if err := s.SetPlaylistSongSinger(ctx, p.ID, id, &singer); err != nil {
 		t.Fatal(err)
 	}
 	tracks, _ = s.PlaylistSongs(ctx, p.ID)
 	if tracks[0].Singer == nil || *tracks[0].Singer != singer {
 		t.Fatalf("singer %#v", tracks[0])
 	}
+	if err := s.RenamePlaylist(ctx, p.ID, "Renamed Queue"); err != nil {
+		t.Fatal(err)
+	}
 	if err := s.SetRotationSingers(ctx, []string{"A", "B"}); err != nil {
 		t.Fatal(err)
 	}
-	st, err := s.RotationState(ctx)
-	if err != nil || len(st.SingerNames) != 2 {
-		t.Fatalf("rotation %#v", st)
+	st, err := s.AdvanceRotation(ctx)
+	if err != nil || len(st.SingerNames) != 2 || st.CurrentIndex != 1 {
+		t.Fatalf("advanced rotation %v %#v", err, st)
+	}
+	if err := s.DeletePlaylist(ctx, p.ID); err != nil {
+		t.Fatal(err)
+	}
+	if playlists, err := s.ListPlaylists(ctx); err != nil || len(playlists) != 0 {
+		t.Fatalf("deleted playlist %v %#v", err, playlists)
 	}
 
 	report, err := s.CheckLibraryIntegrity(ctx)

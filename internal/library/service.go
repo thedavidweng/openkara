@@ -1221,9 +1221,33 @@ func (s *Service) AddSongsToPlaylist(ctx context.Context, id string, ids []strin
 		return db.RecordMutation(ctx)
 	})
 }
+func (s *Service) RenamePlaylist(ctx context.Context, id, name string) error {
+	return s.withDBErr(func(db *cache.DB) error {
+		if err := db.RenamePlaylist(ctx, id, name); err != nil {
+			return err
+		}
+		return db.RecordMutation(ctx)
+	})
+}
+func (s *Service) DeletePlaylist(ctx context.Context, id string) error {
+	return s.withDBErr(func(db *cache.DB) error {
+		if err := db.DeletePlaylist(ctx, id); err != nil {
+			return err
+		}
+		return db.RecordMutation(ctx)
+	})
+}
 func (s *Service) RemoveSongFromPlaylist(ctx context.Context, id, song string) error {
 	return s.withDBErr(func(db *cache.DB) error {
 		if err := db.RemoveSongFromPlaylist(ctx, id, song); err != nil {
+			return err
+		}
+		return db.RecordMutation(ctx)
+	})
+}
+func (s *Service) RemoveSongsFromPlaylist(ctx context.Context, id string, songs []string) error {
+	return s.withDBErr(func(db *cache.DB) error {
+		if err := db.RemoveSongsFromPlaylist(ctx, id, songs); err != nil {
 			return err
 		}
 		return db.RecordMutation(ctx)
@@ -1234,6 +1258,23 @@ func (s *Service) PlaylistSongs(ctx context.Context, id string) ([]model.Playlis
 }
 func (s *Service) RotationState(ctx context.Context) (model.RotationState, error) {
 	return withDB(s, func(db *cache.DB) (model.RotationState, error) { return db.RotationState(ctx) })
+}
+func (s *Service) SetRotationState(ctx context.Context, state model.RotationState) error {
+	return s.withDBErr(func(db *cache.DB) error {
+		if err := db.SetRotationState(ctx, state); err != nil {
+			return err
+		}
+		return db.RecordMutation(ctx)
+	})
+}
+func (s *Service) AdvanceRotation(ctx context.Context) (model.RotationState, error) {
+	return withDB(s, func(db *cache.DB) (model.RotationState, error) {
+		state, err := db.AdvanceRotation(ctx)
+		if err == nil {
+			err = db.RecordMutation(ctx)
+		}
+		return state, err
+	})
 }
 func (s *Service) SetRotationSingers(ctx context.Context, singers []string) error {
 	return s.withDBErr(func(db *cache.DB) error {
@@ -1249,8 +1290,13 @@ func (s *Service) SetRotationSingers(ctx context.Context, singers []string) erro
 	})
 }
 
-func (s *Service) SetRotationState(ctx context.Context, state model.RotationState) error {
-	return s.withDBErr(func(db *cache.DB) error { return db.SetRotationState(ctx, state) })
+func (s *Service) SetPlaylistSongSinger(ctx context.Context, playlistID, songHash string, singer *string) error {
+	return s.withDBErr(func(db *cache.DB) error {
+		if err := db.SetPlaylistSongSinger(ctx, playlistID, songHash, singer); err != nil {
+			return err
+		}
+		return db.RecordMutation(ctx)
+	})
 }
 func (s *Service) AssignSingerToQueueEntry(ctx context.Context, entryID string, singer *string) error {
 	return s.withDBErr(func(db *cache.DB) error { return db.SetQueueEntrySinger(ctx, entryID, singer) })

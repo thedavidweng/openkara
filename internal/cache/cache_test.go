@@ -117,19 +117,43 @@ func TestPlaylistAndRotation(t *testing.T) {
 		t.Fatalf("playlists: %v %#v", err, playlists)
 	}
 	name := "Singer"
-	if err := db.SetQueueEntrySinger(ctx, "p1", &name); err != nil {
+	if err := db.SetPlaylistSongSinger(ctx, p.ID, "p1", &name); err != nil {
 		t.Fatal(err)
 	}
 	tracks, _ = db.PlaylistSongs(ctx, p.ID)
 	if tracks[0].Singer == nil || *tracks[0].Singer != name {
 		t.Fatalf("singer not assigned: %#v", tracks[0])
 	}
+	if err := db.RenamePlaylist(ctx, p.ID, "Renamed"); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.RemoveSongsFromPlaylist(ctx, p.ID, []string{"p2"}); err != nil {
+		t.Fatal(err)
+	}
+	tracks, _ = db.PlaylistSongs(ctx, p.ID)
+	if len(tracks) != 1 || tracks[0].SongHash != "p1" {
+		t.Fatalf("batch removal: %#v", tracks)
+	}
+	playlists, _ = db.ListPlaylists(ctx)
+	if playlists[0].Name != "Renamed" {
+		t.Fatalf("rename did not persist: %#v", playlists[0])
+	}
 	if err := db.SetRotationState(ctx, model.RotationState{SingerNames: []string{"a", "b"}, Mode: model.RotationRoundRobin, Active: true}); err != nil {
 		t.Fatal(err)
 	}
-	st, err := db.RotationState(ctx)
-	if err != nil || len(st.SingerNames) != 2 {
+	st, err := db.AdvanceRotation(ctx)
+	if err != nil || st.CurrentIndex != 1 {
+		t.Fatalf("advance rotation: %v %#v", err, st)
+	}
+	st, err = db.RotationState(ctx)
+	if err != nil || len(st.SingerNames) != 2 || st.CurrentIndex != 1 {
 		t.Fatalf("rotation: %v %#v", err, st)
+	}
+	if err := db.DeletePlaylist(ctx, p.ID); err != nil {
+		t.Fatal(err)
+	}
+	if playlists, err := db.ListPlaylists(ctx); err != nil || len(playlists) != 0 {
+		t.Fatalf("delete playlist: %v %#v", err, playlists)
 	}
 }
 
