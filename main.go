@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"sync"
+	"time"
 
 	"github.com/egoist/mygo"
 	_ "github.com/egoist/mygo/locales/ja"
@@ -111,6 +112,11 @@ func main() {
 		}
 	}
 
+	if dir, err := config.LogDir(); err == nil {
+		if path, err := openkara.InstallFileLogging(dir, time.Now()); err == nil {
+			log.Printf("openkara: diagnostic log %s", path)
+		}
+	}
 	mygo.App.SetName(instanceName)
 	openkara.TraceStartup("app metadata configured")
 	mygo.Use(updater.New(updater.Options{}))

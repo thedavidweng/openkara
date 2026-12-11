@@ -1169,7 +1169,7 @@ func (s *Service) CopyDebugLogs(ctx context.Context) (string, error) {
 	if st, err := os.Stat(dir); err != nil || !st.IsDir() {
 		return "", errors.New("debug log directory does not exist")
 	}
-	return dir, nil
+	return latestDiagnosticLog(dir)
 }
 
 func withDB[T any](s *Service, fn func(*cache.DB) (T, error)) (T, error) {

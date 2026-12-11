@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log"
 	"slices"
 	"sync"
 	"sync/atomic"
@@ -399,6 +400,7 @@ func (s *Store) ReportError(action string, err error) {
 	if err == nil {
 		return
 	}
+	log.Printf("openkara: %s: %v", action, err)
 	message := commandError(err).Message
 	if localized, ok := s.localizedErrorMessage(err); ok {
 		message = localized
