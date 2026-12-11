@@ -96,3 +96,4 @@ every other line of the old ADR untouched. Do not delete accepted records.
 - [0050 — Build controls from shadcn/ui on Base UI](./0050-build-controls-from-shadcn-ui-on-base-ui.md)
 - [0051 — Stream multitrack preview stems from chunked containers](./0051-stream-multitrack-preview-stems-from-chunked-containers.md)
 - [0052 — Isolate Tauri behind platform adapters](./0052-isolate-tauri-behind-platform-adapters.md)
+- [0054 — AirPlay mirrors the audience stage in one continuous stream](./0054-airplay-live-stream-mirrors-audience-stage.md)
