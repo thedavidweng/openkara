@@ -75,15 +75,15 @@
     "getStarted": "Aan de slag",
     "back": "Terug",
     "modelDownloadHint": "Het model en de scheidingsmodule worden automatisch gedownload de eerste keer dat je een nummer scheidt.",
-    "continue": "Continue",
-    "doneDescription": "Your library is ready. You can import songs, adjust sources, and change these choices later in Settings.",
-    "doneTitle": "You’re all set"
+    "continue": "Ga door",
+    "doneDescription": "Je bibliotheek is klaar. Je kunt nummers importeren, je bronnen beheren en deze keuzes later wijzigen in de instellingen.",
+    "doneTitle": "Je bent klaar om te beginnen"
   },
   "sidebar": {
     "library": "Bibliotheek",
     "allTracks": "Alle nummers",
     "separated": "Gescheiden",
-    "localMusic": "Songs",
+    "localMusic": "Nummers",
     "resize": "Zijbalkgrootte wijzigen",
     "widthValue": "{{width}} px",
     "sortMode": {
@@ -112,20 +112,20 @@
     },
     "onlineSources": "Onlinebronnen",
     "youtubeLink": "YouTube-link",
-    "separateAllMenu": "Separate all…",
+    "separateAllMenu": "Alles scheiden…",
     "confirmSeparateAll": {
-      "title": "Separate all songs",
-      "message": "This will separate every separable song using {{mode}} mode.",
-      "confirm": "Separate all"
+      "title": "Alle nummers scheiden",
+      "message": "Alle nummers die kunnen worden gescheiden, worden verwerkt in de modus voor {{mode}}.",
+      "confirm": "Alles scheiden"
     },
     "sync": {
-      "upToDate": "Up to date",
-      "publishing": "Publishing",
-      "offline": "Offline",
-      "choiceNeeded": "Choice needed",
-      "keepThisMac": "Keep this Mac’s changes",
-      "keepThisComputer": "Keep this computer’s changes",
-      "useOtherDevice": "Use the other device’s library"
+      "upToDate": "Bijgewerkt",
+      "publishing": "Wijzigingen uploaden",
+      "offline": "Geen verbinding",
+      "choiceNeeded": "Maak een keuze",
+      "keepThisMac": "Wijzigingen op deze Mac behouden",
+      "keepThisComputer": "Wijzigingen op deze computer behouden",
+      "useOtherDevice": "Bibliotheek van het andere apparaat gebruiken"
     }
   },
   "toolbar": {
@@ -141,7 +141,7 @@
     "file": "Bestand",
     "edit": "Bewerken",
     "window": "Venster",
-    "help": "Help",
+    "help": "Hulp",
     "import": "Importeren",
     "settings": "Instellingen",
     "about": "Over OpenKara",
@@ -156,7 +156,8 @@
     "copy": "Kopiëren",
     "paste": "Plakken",
     "selectAll": "Alles selecteren",
-    "checkForUpdates": "Check for Updates…"
+    "checkForUpdates": "Zoeken naar updates…",
+    "toggleSidebar": "Zijbalk tonen of verbergen"
   },
   "library": {
     "noTracks": "Nog geen nummers",
@@ -184,13 +185,13 @@
     "language_korean": "Koreaans",
     "language_cyrillic": "Cyrillisch",
     "language_thai": "Thais",
-    "language_devanagari": "Devanagari",
-    "language_gujarati": "Gujarati",
-    "language_gurmukhi": "Gurmukhi",
-    "language_telugu": "Telugu",
-    "language_kannada": "Kannada",
-    "language_odia": "Odia",
-    "language_tamil": "Tamil",
+    "language_devanagari": "Devanagarischrift",
+    "language_gujarati": "Gujarati (schrift)",
+    "language_gurmukhi": "Gurmukhischrift",
+    "language_telugu": "Telugu (schrift)",
+    "language_kannada": "Kannada (schrift)",
+    "language_odia": "Odia (schrift)",
+    "language_tamil": "Tamil (schrift)",
     "editInfo": "Info bewerken",
     "properties": "Eigenschappen",
     "queueAllSelected": "Selectie in wachtrij ({{count}})",
@@ -200,7 +201,7 @@
       "title": "Kies een CD+G-audiobestand",
       "message": "{{cdgName}} komt overeen met meerdere geselecteerde audiobestanden. Kies welk nummer dit grafische bestand moet gebruiken.",
       "skip": "CD+G-koppeling overslaan",
-      "pair": "Pair with matching audio"
+      "pair": "Koppelen aan bijpassend audiobestand"
     },
     "importPrompt": {
       "confirmTitle": "Import bevestigen",
@@ -221,7 +222,12 @@
       "applyToRemaining": "Toepassen op resterende conflicten",
       "librarySong": "Bibliotheeknummer",
       "incoming": "Inkomend bestand"
-    }
+    },
+    "upgradeToFourStem": "Upgraden naar 4 sporen",
+    "separateStems": "In sporen scheiden",
+    "removeInstrumental": "Markering als instrumentaal wissen",
+    "markInstrumental": "Markeren als instrumentaal",
+    "compressToTwoStem": "Terugbrengen naar 2 sporen"
   },
   "player": {
     "showLyrics": "Songtekst tonen",
@@ -232,10 +238,10 @@
     "next": "Volgende",
     "mute": "Dempen",
     "unmute": "Dempen opheffen",
-    "volume": "Volume",
+    "volume": "Geluidsvolume",
     "seek": "Positie",
     "selectMonitor": "Monitor selecteren",
-    "monitor": "Monitor {{index}}",
+    "monitor": "Scherm {{index}}",
     "unnamedMonitor": "Naamloze monitor {{index}}",
     "localDisplayOutput": "Lokale beelduitvoer",
     "airPlayOutput": "AirPlay-uitvoer",
@@ -248,7 +254,7 @@
     "keyTempo": "Toonsoort en tempo",
     "keyTempoState": "Toonsoort {{key}}, tempo {{tempo}}",
     "key": "Toonsoort",
-    "tempo": "Tempo",
+    "tempo": "Afspeeltempo",
     "lowerKey": "Toonsoort verlagen",
     "raiseKey": "Toonsoort verhogen",
     "resetKey": "Toonsoort resetten",
@@ -283,14 +289,15 @@
     "dragEndBefore": "{{title}} vóór {{overTitle}} geplaatst.",
     "dragEndAfter": "{{title}} na {{overTitle}} geplaatst.",
     "dragCancel": "Herschikken van wachtrij geannuleerd.",
-    "filterSinger": "Filter singer {{singer}}",
-    "removeSinger": "Remove singer {{singer}}",
-    "item": "Queue item {{title}}"
+    "filterSinger": "Filteren op {{singer}}",
+    "removeSinger": "Zanger {{singer}} verwijderen",
+    "item": "{{title}} in de wachtrij",
+    "shuffle": "Wachtrij husselen"
   },
   "stems": {
     "vocals": "Zang",
     "accompaniment": "Begeleiding",
-    "drums": "Drums",
+    "drums": "Drumstel",
     "bass": "Bas",
     "other": "Overig",
     "mute": "{{stem}} dempen",
@@ -300,7 +307,7 @@
     "backingVocal": "Achtergrondzang",
     "leadVocal": "Hoofdzang",
     "namedLeadVocal": "Hoofdzang ({{name}})",
-    "separateToAdjust": "Separate this song to adjust vocals and accompaniment"
+    "separateToAdjust": "Scheid dit nummer om zang en begeleiding aan te passen"
   },
   "lyrics": {
     "noLyrics": "Geen songtekst beschikbaar voor dit nummer",
@@ -321,7 +328,7 @@
     "fontSizeDecrease": "Songtekst kleiner",
     "fontSizeIncrease": "Songtekst groter",
     "fontSizeReset": "Songtekstgrootte resetten",
-    "fontSizeResetShort": "Reset",
+    "fontSizeResetShort": "Herstellen",
     "fontSizeExtraSmall": "XS",
     "fontSizeSmall": "S",
     "fontSizeMedium": "M",
@@ -335,15 +342,15 @@
     "offsetDecrease": "Songtekst 0,5 seconde achteruit verschuiven",
     "offsetIncrease": "Songtekst 0,5 seconde vooruit verschuiven",
     "offsetReset": "Songtekst-offset resetten",
-    "offsetResetShort": "Reset",
+    "offsetResetShort": "Herstellen",
     "switchToCentered": "Songtekst naar het midden uitlijnen",
     "switchToLeftAligned": "Songtekst links uitlijnen",
     "singer1": "Zanger 1",
     "singer2": "Zanger 2",
     "both": "Beide",
     "singer": "Zanger",
-    "importFile": "Import lyrics file…",
-    "pageIndicator": "Page {{page}} / {{pages}}"
+    "importFile": "Songtekstbestand importeren…",
+    "pageIndicator": "Pagina {{page}} / {{pages}}"
   },
   "songEdit": {
     "title": "Nummerinfo bewerken",
@@ -393,7 +400,7 @@
       "installed": "Geïnstalleerde versie",
       "notInstalled": "Niet geïnstalleerd",
       "available": "Beschikbare versie",
-      "loaded": "Engine",
+      "loaded": "Streamingmodule",
       "loadedReady": "Geladen",
       "loadedNotReady": "Niet geladen",
       "staged": "Versie {{version}} wacht tot het actieve werk klaar is.",
@@ -483,7 +490,7 @@
         "replaceConfirm": "Vervangen en installeren"
       },
       "official": "Officieel",
-      "details": "Details",
+      "details": "Meer informatie",
       "updateAll": "Alles bijwerken ({{count}})",
       "autoUpdateNotice": "Officiële bronnen werken zichzelf bij als een update geen nieuwe toegang vraagt. Andere updates wachten op jou.",
       "signedInAs": "Ingelogd als {{name}}",
@@ -491,13 +498,13 @@
       "tabs": {
         "installed": "Geïnstalleerd ({{count}})",
         "discover": "Ontdekken",
-        "installedPlain": "Installed"
+        "installedPlain": "Geïnstalleerd"
       },
       "updateAvailable": "Update beschikbaar",
       "open": "Openen",
       "moreActions": "Meer acties voor {{name}}",
-      "moreActionsFor": "More actions for {{name}}",
-      "update": "Update",
+      "moreActionsFor": "Meer acties voor {{name}}",
+      "update": "Bijwerken",
       "lastError": "De laatste actie van deze bron is mislukt. Probeer het opnieuw."
     },
     "title": "Instellingen",
@@ -567,36 +574,36 @@
       "deleteRemoteRepositoryWarning": "Hiermee wordt de externe opslag bij {{provider}} op {{path}} permanent verwijderd. Kies {{disconnectAction}} om alleen de verbinding van dit apparaat te verwijderen.",
       "remoteDeletionSkipped": "De lokale verbinding is verwijderd, maar de externe opslag blijft bij {{provider}} staan omdat OpenKara deze niet kon bereiken met de huidige verbinding of inloggegevens. Maak indien nodig opnieuw verbinding en verwijder deze bij {{provider}}.",
       "icloudDrive": "iCloud Drive",
-      "icloudDescription": "Library, installed sources and their data sync across your Macs. Sign-ins stay on each Mac.",
-      "syncedByOtherApp": "This folder is synced by another app",
-      "icloudChoiceMessage": "No iCloud Drive library exists yet. Create an empty library, or move the active local library into iCloud Drive. The old folder is left untouched.",
-      "icloudCreate": "Create library",
-      "icloudMoveActive": "Move active library",
-      "active": "Active",
-      "addLibrary": "Add library…",
-      "browse": "Choose…",
-      "chooseFolder": "Choose a library folder",
-      "chooseRemoteFolder": "Choose a folder",
-      "connect": "Connect",
-      "createNewFolder": "Create new folder",
-      "deleteFiles": "Delete library files",
-      "moreActions": "More actions for {{name}}",
-      "noRemoteFolders": "No folders found. You can create a new one.",
-      "removeFromList": "Remove from list",
-      "removeLibraryMessage": "Removing from the list keeps the files. Deleting library files permanently removes the songs and data in this library.",
-      "removeLibraryTitle": "Remove “{{name}}”?",
-      "reveal": "Reveal in Finder",
-      "use": "Use",
-      "webdavFolderFailed": "The server was reached, but the library folder could not be opened or created.",
-      "webdavSignInFailed": "The server rejected the username or password.",
-      "webdavUnreachable": "OpenKara could not reach the server. Check the address and network connection.",
-      "addFolder": "Folder on this computer",
-      "addFolderDescription": "Use a folder on this Mac or an external drive.",
-      "addICloudDescription": "Use the OpenKara folder in iCloud Drive.",
-      "folder": "Folder",
-      "icloudSection": "Syncing",
-      "addLibraryTitle": "Add library",
-      "addAction": "Add"
+      "icloudDescription": "Je bibliotheek, de geïnstalleerde bronnen en hun gegevens worden tussen je Macs gesynchroniseerd. Je aanmeldingen blijven op elke Mac afzonderlijk bewaard.",
+      "syncedByOtherApp": "Een andere app synchroniseert deze map",
+      "icloudChoiceMessage": "Er staat nog geen bibliotheek in iCloud Drive. Maak een lege bibliotheek of verplaats de actieve lokale bibliotheek naar iCloud Drive. De oude map blijft behouden.",
+      "icloudCreate": "Bibliotheek maken",
+      "icloudMoveActive": "Actieve bibliotheek verplaatsen",
+      "active": "Actief",
+      "addLibrary": "Bibliotheek toevoegen…",
+      "browse": "Kiezen…",
+      "chooseFolder": "Kies een bibliotheekmap",
+      "chooseRemoteFolder": "Kies een map",
+      "connect": "Verbinden",
+      "createNewFolder": "Nieuwe map maken",
+      "deleteFiles": "Bibliotheekbestanden verwijderen",
+      "moreActions": "Meer acties voor {{name}}",
+      "noRemoteFolders": "Geen mappen gevonden. Je kunt een nieuwe map maken.",
+      "removeFromList": "Uit de lijst verwijderen",
+      "removeLibraryMessage": "Als je de bibliotheek uit de lijst verwijdert, blijven de bestanden behouden. Als je de bibliotheekbestanden verwijdert, worden alle nummers en gegevens in deze bibliotheek definitief gewist.",
+      "removeLibraryTitle": "“{{name}}” verwijderen?",
+      "reveal": "Toon in Finder",
+      "use": "Gebruiken",
+      "webdavFolderFailed": "De server is bereikbaar, maar de bibliotheekmap kon niet worden geopend of aangemaakt.",
+      "webdavSignInFailed": "De server heeft de gebruikersnaam of het wachtwoord geweigerd.",
+      "webdavUnreachable": "OpenKara kon de server niet bereiken. Controleer het adres en je netwerkverbinding.",
+      "addFolder": "Map op deze computer",
+      "addFolderDescription": "Gebruik een map op deze Mac of op een externe schijf.",
+      "addICloudDescription": "Gebruik de map van OpenKara in iCloud Drive.",
+      "folder": "Map",
+      "icloudSection": "Synchronisatie",
+      "addLibraryTitle": "Bibliotheek toevoegen",
+      "addAction": "Toevoegen"
     },
     "stemMode": {
       "label": "Sporenscheidingsmodus",
@@ -605,9 +612,9 @@
       "twoStemDescription": "Zang + begeleiding",
       "fourStem": "4 sporen",
       "fourStemDescription": "Zang + drums + bas + overig",
-      "fourStemPlain": "Vocals, drums, bass and other",
-      "twoStemPlain": "Vocals and accompaniment",
-      "mode": "Mode"
+      "fourStemPlain": "Zang, drums, bas en overig",
+      "twoStemPlain": "Zang en begeleiding",
+      "mode": "Scheidingsmodus"
     },
     "modelVariant": {
       "label": "AI-model",
@@ -627,9 +634,9 @@
       "statusReadFailed": "Kan de modelstatus niet lezen.",
       "delete": "Verwijderen",
       "download": "Downloaden",
-      "highQuality": "Higher quality",
-      "standard": "Standard",
-      "model": "Model"
+      "highQuality": "Hogere kwaliteit",
+      "standard": "Standaard",
+      "model": "Scheidingsmodel"
     },
     "runtime": {
       "label": "Scheidingsmodule",
@@ -681,11 +688,11 @@
     "outputDevice": {
       "label": "Uitvoerapparaat",
       "systemDefault": "Systeemstandaard",
-      "description": "Choose where playback sound is sent.",
-      "output": "Output"
+      "description": "Kies via welk apparaat je het afspeelgeluid hoort.",
+      "output": "Geluidsuitvoer"
     },
     "eq": {
-      "label": "Equalizer",
+      "label": "Klankregeling",
       "description": "Equalizer met 5 banden, automatische voorversterking en zachte limiter.",
       "enable": "Equalizer inschakelen",
       "reset": "Alle banden terugzetten op 0 dB",
@@ -699,23 +706,23 @@
       "bandNameMid": "Midden",
       "bandNameHighMid": "Hoogmidden",
       "bandNameTreble": "Hoog",
-      "presetLabel": "Preset",
+      "presetLabel": "Voorinstelling",
       "presetCustom": "Aangepast",
       "presetFlat": "Vlak",
       "presetVocalBoost": "Zangboost",
       "presetBassBoost": "Basboost",
       "presetTrebleBoost": "Hoogboost",
-      "presetWarm": "Warm",
+      "presetWarm": "Warme klank",
       "presetBright": "Helder",
-      "presetRock": "Rock",
-      "presetPop": "Pop",
+      "presetRock": "Rockmuziek",
+      "presetPop": "Popmuziek",
       "gainValue": "{{value}} dB",
       "minimumGain": "-12 dB",
       "neutralGain": "0",
       "maximumGain": "+12 dB"
     },
     "crossfade": {
-      "label": "Crossfade",
+      "label": "Vloeiende overgang",
       "description": "Laat het einde van een nummer overlappen met het begin van het volgende via een equal-power-curve.",
       "enable": "Crossfade inschakelen",
       "duration": "Duur"
@@ -746,7 +753,7 @@
     },
     "language": {
       "label": "Taal",
-      "description": "Choose the language used in OpenKara."
+      "description": "Kies de taal voor OpenKara."
     },
     "dangerZone": {
       "label": "Gevarenzone",
@@ -769,7 +776,7 @@
       "deleteRuntime": "Scheidingsmodule verwijderen",
       "deleteRuntimeDescription": "Verwijder de scheidingsmodule van dit apparaat. OpenKara downloadt deze opnieuw wanneer je een nummer scheidt.",
       "deleteRuntimeButton": "Verwijderen",
-      "note": "These actions cannot be undone. OpenKara asks before deleting anything."
+      "note": "Je kunt deze acties niet ongedaan maken. OpenKara vraagt om bevestiging voordat het iets verwijdert."
     },
     "confirmDeleteStems": {
       "title": "Alle gescheiden sporen verwijderen",
@@ -794,10 +801,10 @@
     "executionProvider": {
       "label": "Hardwareversnelling",
       "description": "Kies hoe OpenKara AI-sporenscheiding op dit apparaat uitvoert.",
-      "cpu": "CPU",
+      "cpu": "Processor",
       "note": "Wijzigingen worden van kracht bij de volgende scheiding.",
-      "acceleration": "Acceleration",
-      "webgpuPlain": "Graphics card",
+      "acceleration": "Versnelling",
+      "webgpuPlain": "Grafische kaart",
       "xnnpackPlain": "Geoptimaliseerde CPU"
     },
     "integrity": {
@@ -837,10 +844,10 @@
       "clearButton": "Cache wissen",
       "clearing": "Bezig met wissen…",
       "evicted": "{{count}} items verwijderd.",
-      "clearMessage": "Songs kept for offline playback will be removed. They download again when you play them.",
-      "clearTitle": "Clear offline storage?",
-      "limit": "Storage limit",
-      "usage": "Used: {{used}} of {{limit}}"
+      "clearMessage": "Nummers die voor offline afspelen zijn opgeslagen, worden verwijderd. Ze worden opnieuw gedownload wanneer je ze afspeelt.",
+      "clearTitle": "Offlineopslag wissen?",
+      "limit": "Opslaglimiet",
+      "usage": "Gebruikt: {{used}} van {{limit}}"
     },
     "remoteDiagnostics": {
       "label": "Externe diagnostiek",
@@ -851,16 +858,16 @@
       "lastError": "Laatste fout",
       "recentOps": "Recente bewerkingen",
       "refresh": "Vernieuwen",
-      "conflictTitle": "This library changed on another device.",
-      "conflictBody": "Choose which version to keep. Neither choice affects playback.",
+      "conflictTitle": "Deze bibliotheek is gewijzigd op een ander apparaat.",
+      "conflictBody": "Kies welke versie je wilt behouden. Je keuze heeft geen invloed op het afspelen.",
       "conflictSongs": "Gewijzigd op beide apparaten:",
       "conflictWholeRepository": "Dit conflict bevat wijzigingen aan de hele bibliotheek. Je wijzigingen behouden vervangt de hele externe bibliotheek door de bibliotheek op dit apparaat, en wijzigingen van andere apparaten kunnen verloren gaan. De externe versie gebruiken verwijdert je niet-gepubliceerde wijzigingen.",
-      "conflictKeepLocal": "Keep this Mac's changes",
-      "conflictUseRemote": "Use the other device's library",
-      "stateUpToDate": "Up to date",
-      "statePublishing": "Publishing…",
-      "stateOffline": "Offline – changes saved on this device",
-      "stateChoiceNeeded": "Choice needed"
+      "conflictKeepLocal": "Wijzigingen op deze Mac behouden",
+      "conflictUseRemote": "Bibliotheek van het andere apparaat gebruiken",
+      "stateUpToDate": "Bijgewerkt",
+      "statePublishing": "Wijzigingen uploaden…",
+      "stateOffline": "Geen verbinding – wijzigingen op dit apparaat opgeslagen",
+      "stateChoiceNeeded": "Maak een keuze"
     },
     "modelUpdate": {
       "checkButton": "Controleren op updates",
@@ -869,24 +876,24 @@
       "checkFailed": "Controle op updates mislukt.",
       "updateAvailable": "Update voor {{variant}} beschikbaar ({{version}})",
       "updateButton": "Bijwerken",
-      "description": "Check whether updated separation models are available.",
-      "label": "Model updates"
+      "description": "Controleer of er nieuwere scheidingsmodellen beschikbaar zijn.",
+      "label": "Updates voor scheidingsmodellen"
     },
     "about": {
       "label": "Over",
       "description": "Versie- en diagnosegegevens om bij foutmeldingen te voegen.",
       "version": "Versie",
-      "build": "build",
+      "build": "buildnummer",
       "system": "Systeem",
       "catalog": "Catalogus",
-      "model": "Model",
+      "model": "Scheidingsmodel",
       "modelPath": "Modelbestand",
       "logFile": "Logbestand",
       "reportHint": "Een fout melden? Kopieer deze info naar je melding en voeg het hierboven getoonde logbestand toe.",
       "copyDebugInfo": "Foutopsporingsinfo kopiëren",
       "copied": "Gekopieerd!",
-      "license": "License",
-      "licensesLink": "View open-source licenses",
+      "license": "Licentie",
+      "licensesLink": "Opensourcelicenties bekijken",
       "licenseName": "AGPL-3.0-only"
     },
     "hideUpgradeAll": {
@@ -913,21 +920,21 @@
       "phoneRemote": "Telefoonafstandsbediening"
     },
     "remoteStatus": {
-      "label": "Sync Status",
-      "refresh": "Refresh",
-      "upToDate": "Up to date",
-      "publishing": "Publishing…",
-      "offline": "Offline – changes saved on this device",
-      "choiceNeeded": "Choice needed",
-      "conflictKeepComputer": "Keep this computer's changes",
-      "conflictUseOther": "Use the other device's library"
+      "label": "Synchronisatiestatus",
+      "refresh": "Vernieuwen",
+      "upToDate": "Bijgewerkt",
+      "publishing": "Wijzigingen uploaden…",
+      "offline": "Geen verbinding – wijzigingen op dit apparaat opgeslagen",
+      "choiceNeeded": "Maak een keuze",
+      "conflictKeepComputer": "Wijzigingen op deze computer behouden",
+      "conflictUseOther": "Bibliotheek van het andere apparaat gebruiken"
     },
-    "advanced": "Advanced",
+    "advanced": "Geavanceerd",
     "general": {
-      "label": "General",
-      "reporting": "Reporting a bug? Copy this info into your report."
+      "label": "Taal en weergave",
+      "reporting": "Wil je een probleem melden? Kopieer deze gegevens naar je melding."
     },
-    "more": "More",
+    "more": "Meer",
     "phoneRemote": {
       "description": "Scan om met je telefoon nummers te kiezen, het afspelen te bedienen of te zingen.",
       "enable": "Telefoons laten verbinden",
@@ -950,7 +957,7 @@
     "retryDownload": "Opnieuw"
   },
   "playlist": {
-    "create": "New Playlist…",
+    "create": "Nieuwe afspeellijst…",
     "name": "Naam afspeellijst",
     "rename": "Hernoemen",
     "delete": "Afspeellijst verwijderen",
@@ -959,21 +966,21 @@
     "addedToast": "{{count}} nummer(s) aan afspeellijst toegevoegd.",
     "createdAndAddedToast": "Afspeellijst gemaakt en {{count}} nummer(s) toegevoegd.",
     "removedFromPlaylistToast": "{{count}} nummer(s) uit afspeellijst verwijderd.",
-    "section": "Playlists",
+    "section": "Afspeellijsten",
     "newPlaylist": "Nieuwe afspeellijst…",
     "removeFromPlaylist": "Uit afspeellijst verwijderen"
   },
   "rotation": {
     "assignSinger": "Zanger toewijzen",
-    "shuffle": "Shuffle",
+    "shuffle": "Zangvolgorde husselen",
     "singer": "Zanger",
     "singerName": "Naam zanger",
     "removeSinger": "Zanger verwijderen",
     "removeSingerAriaLabel": "{{name}} verwijderen",
     "confirmRemoveSinger": "Zanger verwijderen",
     "confirmRemoveSingerMessage": "Deze zanger is toegewezen aan nummers in de wachtrij. Als je de zanger verwijdert, worden ook die nummers uit de wachtrij verwijderd.",
-    "nextSinger": "Next singer",
-    "addSinger": "Add singer"
+    "nextSinger": "Volgende zanger",
+    "addSinger": "Zanger toevoegen"
   },
   "libraryRecovery": {
     "title": "Je bibliotheek is niet gevonden",
@@ -985,18 +992,18 @@
     "locateDescription": "Kies de map als die is verplaatst of hernoemd.",
     "otherLibraries": "Een andere bibliotheek openen",
     "dialogTitleLocate": "Zoek je karaokebibliotheek",
-    "createNew": "Create new library…",
-    "switchLibrary": "Switch library"
+    "createNew": "Nieuwe bibliotheek maken…",
+    "switchLibrary": "Van bibliotheek wisselen"
   },
   "errors": {
     "library_unavailable": "Geen bibliotheek geopend",
-    "streaming_source_unavailable": "Source unavailable",
-    "streaming_unsupported_operation": "Operation not supported",
-    "streaming_source_not_found": "Source not found",
-    "streaming_challenge_expired": "Sign-in challenge expired",
-    "streaming_invalid_cursor": "This page expired. Load it again.",
-    "streaming_work_active": "Source work is active",
-    "streaming_cancelled": "Source operation cancelled",
+    "streaming_source_unavailable": "Bron niet beschikbaar",
+    "streaming_unsupported_operation": "Deze actie wordt niet ondersteund",
+    "streaming_source_not_found": "Bron niet gevonden",
+    "streaming_challenge_expired": "Het aanmeldverzoek is verlopen",
+    "streaming_invalid_cursor": "Deze pagina is verlopen. Laad de pagina opnieuw.",
+    "streaming_work_active": "Er loopt nog een actie voor deze bron",
+    "streaming_cancelled": "Actie voor deze bron geannuleerd",
     "database_unavailable": "Databasefout",
     "media_read_failed": "Import mislukt",
     "song_not_found": "Nummer niet gevonden",
@@ -1035,24 +1042,24 @@
   },
   "catalog": {
     "streaming": {
-      "title": "Streaming Source",
+      "title": "Streamingbron",
       "signOut": "Afmelden",
       "sessionExpired": "De sessie is verlopen. Meld je opnieuw aan.",
       "liked": "Gelikete nummers",
       "playlists": "Afspeellijsten",
-      "searchPlaceholder": "Search source songs",
+      "searchPlaceholder": "Nummers zoeken in deze bron",
       "importTrack": "Importeren",
       "importPlaylist": "Afspeellijst importeren",
-      "connect": "Sign in",
+      "connect": "Aanmelden",
       "clearSearch": "Zoekopdracht wissen",
-      "tabsLabel": "Source library sections",
+      "tabsLabel": "Bibliotheekonderdelen van de bron",
       "resultsTab": "Resultaten voor “{{query}}”",
       "accountMenu": "Accountmenu",
       "importTrackLabel": "“{{title}}” importeren",
       "statusNoRights": "Geen afspeelrechten",
-      "statusNoRightsHint": "Your account cannot play this song, so it cannot be imported.",
+      "statusNoRightsHint": "Met je account kun je dit nummer niet afspelen. Daarom kun je het niet importeren.",
       "statusTrial": "Alleen voorbeeldfragment",
-      "statusTrialHint": "Only a trial clip is available, so this song cannot be imported.",
+      "statusTrialHint": "Er is alleen een voorbeeldfragment beschikbaar. Daarom kun je dit nummer niet importeren.",
       "statusImporting": "Importeren…",
       "statusImported": "In bibliotheek",
       "statusFailed": "Importeren mislukt",
@@ -1071,9 +1078,9 @@
         "import_failed": "Importeren mislukt"
       },
       "importProgressLabel": "Importeren bezig",
-      "connectTitle": "Connect your account",
+      "connectTitle": "Koppel je account",
       "connectBody": "Meld je aan om je gelikete nummers en afspeellijsten te bekijken en de nummers te importeren die je kunt afspelen. Geïmporteerde bestanden zijn van jouw bibliotheek.",
-      "connectHintWindow": "Complete sign-in in the source window.",
+      "connectHintWindow": "Rond het aanmelden af in het venster van de bron.",
       "connectHintRights": "Nummers zonder afspeelrechten of met alleen een voorbeeldfragment kunnen niet worden geïmporteerd.",
       "signInFailed": "Aanmelden mislukt: {{message}}",
       "songCount_one": "{{count}} nummer",
@@ -1101,23 +1108,23 @@
       "importingProgress": "{{completed}} van {{total}} importeren",
       "loadingMore": "Meer nummers laden…",
       "refusalReason": {
-        "trial_clip": "Only a trial clip is available",
+        "trial_clip": "Alleen een voorbeeldfragment beschikbaar",
         "no_play_rights": "Geen afspeelrechten",
         "empty_url": "Geen audio beschikbaar",
-        "unavailable": "This source cannot provide this song"
+        "unavailable": "Dit nummer is niet beschikbaar via deze bron"
       },
       "cantPlayTitle": "“{{title}}” kan niet worden afgespeeld",
       "streamUnavailable": "De stream is nu niet beschikbaar en is overgeslagen.",
       "importToSing": "Importeren om te zingen",
       "previewHint": "Streamingvoorbeeld. Importeer het nummer om mee te zingen, zang te scheiden of songteksten toe te voegen.",
-      "search": "Search",
-      "results": "Search results",
-      "loadMore": "Load more",
-      "importLoaded": "Import loaded songs",
-      "scanCode": "Scan to sign in",
+      "search": "Zoeken",
+      "results": "Zoekresultaten",
+      "loadMore": "Meer laden",
+      "importLoaded": "Geladen nummers importeren",
+      "scanCode": "Scan om je aan te melden",
       "unavailable": "Bron niet beschikbaar. Beheer deze in Voorkeuren.",
-      "noOperations": "This source has no supported browsing operations.",
-      "signedIn": "Signed in",
+      "noOperations": "Je kunt deze bron niet doorbladeren.",
+      "signedIn": "Aangemeld",
       "playableMatch": {
         "find": "Speelbare versie zoeken",
         "findLabel": "Speelbare versie van “{{title}}” zoeken",
@@ -1128,7 +1135,7 @@
         "loading": "Speelbare versies zoeken…",
         "empty": "Geen speelbare versie gevonden in je andere bronnen.",
         "import": "Importeren",
-        "remember": "Remember match"
+        "remember": "Gekozen versie onthouden"
       },
       "playlistMatch": {
         "find": "Speelbare versies zoeken ({{count}})",
@@ -1174,13 +1181,56 @@
     "popoverHint": "Openbare video of afspeellijst. Wordt afgespeeld via YouTube — OpenKara downloadt de audio niet."
   },
   "songInfo": {
-    "path": "Location",
-    "title": "Song info"
+    "path": "Locatie",
+    "title": "Nummerinformatie"
   },
   "a11y": {
-    "libraryActions": "Library actions",
-    "separateAll": "Separate all songs",
-    "mainContent": "Main content"
+    "libraryActions": "Bibliotheekacties",
+    "separateAll": "Alle nummers scheiden",
+    "mainContent": "Hoofdinhoud",
+    "airplayToggle": "AirPlay voor het publiek in- of uitschakelen",
+    "audienceStage": "Karaokescherm voor het publiek",
+    "backToLibrary": "Terug naar de bibliotheek",
+    "cdgFrame": "CD+G-videobeeld",
+    "cdgStage": "CD+G-weergave",
+    "chooseDisplay": "Publieksscherm kiezen",
+    "connectAccount": "Je account koppelen",
+    "coverArt": "Albumhoes",
+    "createPlaylist": "Afspeellijst maken",
+    "dismiss": "Sluiten",
+    "expandStems": "Sporen uitklappen",
+    "fullscreenControls": "Afspeelknoppen in schermvullende weergave",
+    "keyTempoControls": "Regelaars voor toonsoort en tempo",
+    "localOutput": "Uitvoer naar lokaal scherm",
+    "lyricsControls": "Bediening voor songteksten",
+    "lyricsPanel": "Paneel met songteksten",
+    "lyricsTimingSize": "Regelaars voor timing en tekstgrootte",
+    "noDisplays": "Nog geen schermen gevonden.",
+    "nowPlaying": "Wordt nu afgespeeld",
+    "pasteYoutubeLink": "Plak een link naar een video of afspeellijst op YouTube.",
+    "playbackBar": "Afspeelbalk",
+    "playbackControls": "Afspeelknoppen",
+    "playbackStage": "Karaokeweergave",
+    "queuePanel": "Wachtrijpaneel",
+    "remoteCacheLimit": "Opslaglimiet voor offline nummers",
+    "resolvingLink": "Link openen…",
+    "rotationControls": "Bediening van de zangvolgorde",
+    "scanToSignIn": "Scan om je aan te melden",
+    "searchLibrary": "Bibliotheek doorzoeken",
+    "searchOnlineSources": "Onlinebronnen doorzoeken",
+    "seekBar": "Schuifbalk voor afspeelpositie",
+    "seekWaveform": "Golfvorm voor afspeelpositie",
+    "selectMonitor": "Scherm kiezen",
+    "sidebar": "Zijbalk",
+    "signInInSourceWindow": "Rond het aanmelden af in het venster van de bron.",
+    "soundControls": "Geluidsregelaars",
+    "sourceSections": "Bibliotheekonderdelen van de bron",
+    "stemMixer": "Mengpaneel voor sporen",
+    "stemVolumeControls": "Volumeregelaars voor sporen",
+    "stereoMeter": "Stereoniveaumeter",
+    "streamingBrowser": "Overzicht van de streamingbron",
+    "windowChrome": "Vensterbediening",
+    "youtubeStage": "YouTube-weergave"
   },
   "phone": {
     "failed": "OpenKara kon dat niet doen: {{message}}",
@@ -1189,7 +1239,7 @@
     "libraryEmpty": "Geen nummers in de bibliotheek",
     "lost": "Verbinding met OpenKara verbroken. Opnieuw verbinden…",
     "lyrics": "Songtekst",
-    "lyricsOffset": "Timing",
+    "lyricsOffset": "Timing van songtekst",
     "mic": {
       "keepOpen": "Houd deze pagina open en het scherm aan terwijl je zingt.",
       "message": {

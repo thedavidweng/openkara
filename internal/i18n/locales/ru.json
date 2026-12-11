@@ -75,15 +75,15 @@
     "getStarted": "Начать",
     "back": "Назад",
     "modelDownloadHint": "Модель и модуль разделения загружаются автоматически при первом разделении песни.",
-    "continue": "Continue",
-    "doneDescription": "Your library is ready. You can import songs, adjust sources, and change these choices later in Settings.",
-    "doneTitle": "You’re all set"
+    "continue": "Продолжить",
+    "doneDescription": "Библиотека готова. Можно импортировать песни, настраивать источники и менять выбранные параметры в настройках.",
+    "doneTitle": "Всё готово"
   },
   "sidebar": {
     "library": "Библиотека",
     "allTracks": "Все треки",
     "separated": "Разделённые",
-    "localMusic": "Songs",
+    "localMusic": "Песни",
     "resize": "Изменить размер боковой панели",
     "widthValue": "{{width}} px",
     "sortMode": {
@@ -112,20 +112,20 @@
     },
     "onlineSources": "Онлайн-источники",
     "youtubeLink": "Ссылка YouTube",
-    "separateAllMenu": "Separate all…",
+    "separateAllMenu": "Разделить все…",
     "confirmSeparateAll": {
-      "title": "Separate all songs",
-      "message": "This will separate every separable song using {{mode}} mode.",
-      "confirm": "Separate all"
+      "title": "Разделить все песни",
+      "message": "Все песни, доступные для разделения, будут обработаны в режиме «{{mode}}».",
+      "confirm": "Разделить все"
     },
     "sync": {
-      "upToDate": "Up to date",
-      "publishing": "Publishing",
-      "offline": "Offline",
-      "choiceNeeded": "Choice needed",
-      "keepThisMac": "Keep this Mac’s changes",
-      "keepThisComputer": "Keep this computer’s changes",
-      "useOtherDevice": "Use the other device’s library"
+      "upToDate": "Синхронизировано",
+      "publishing": "Отправка изменений",
+      "offline": "Нет подключения",
+      "choiceNeeded": "Выберите версию",
+      "keepThisMac": "Сохранить изменения с этого Mac",
+      "keepThisComputer": "Сохранить изменения с этого компьютера",
+      "useOtherDevice": "Использовать библиотеку с другого устройства"
     }
   },
   "toolbar": {
@@ -156,7 +156,8 @@
     "copy": "Копировать",
     "paste": "Вставить",
     "selectAll": "Выделить все",
-    "checkForUpdates": "Check for Updates…"
+    "checkForUpdates": "Проверить наличие обновлений…",
+    "toggleSidebar": "Показать или скрыть боковую панель"
   },
   "library": {
     "noTracks": "Пока нет треков",
@@ -202,7 +203,7 @@
       "title": "Выберите аудиофайл CD+G",
       "message": "{{cdgName}} соответствует нескольким выбранным аудиофайлам. Выберите, какой трек будет использовать этот файл графики.",
       "skip": "Пропустить сопоставление CD+G",
-      "pair": "Pair with matching audio"
+      "pair": "Связать с подходящим аудиофайлом"
     },
     "importPrompt": {
       "confirmTitle": "Подтвердить импорт",
@@ -223,7 +224,12 @@
       "applyToRemaining": "Применить к остальным конфликтам",
       "librarySong": "Песня библиотеки",
       "incoming": "Входящий файл"
-    }
+    },
+    "upgradeToFourStem": "Повысить до 4 дорожек",
+    "separateStems": "Разделить на дорожки",
+    "removeInstrumental": "Снять отметку «Инструментал»",
+    "markInstrumental": "Отметить как инструментал",
+    "compressToTwoStem": "Свести до 2 дорожек"
   },
   "player": {
     "showLyrics": "Показать текст песни",
@@ -285,9 +291,10 @@
     "dragEndBefore": "{{title}} размещена перед {{overTitle}}.",
     "dragEndAfter": "{{title}} размещена после {{overTitle}}.",
     "dragCancel": "Изменение порядка очереди отменено.",
-    "filterSinger": "Filter singer {{singer}}",
-    "removeSinger": "Remove singer {{singer}}",
-    "item": "Queue item {{title}}"
+    "filterSinger": "Показать только песни исполнителя {{singer}}",
+    "removeSinger": "Удалить исполнителя {{singer}}",
+    "item": "Песня в очереди: {{title}}",
+    "shuffle": "Перемешать"
   },
   "stems": {
     "vocals": "Вокал",
@@ -302,7 +309,7 @@
     "backingVocal": "Бэк-вокал",
     "leadVocal": "Основной вокал",
     "namedLeadVocal": "Основной вокал ({{name}})",
-    "separateToAdjust": "Separate this song to adjust vocals and accompaniment"
+    "separateToAdjust": "Разделите песню на дорожки, чтобы настроить громкость вокала и аккомпанемента"
   },
   "lyrics": {
     "noLyrics": "Для этого трека нет текста",
@@ -344,8 +351,8 @@
     "singer2": "Певец 2",
     "both": "Оба",
     "singer": "Певец",
-    "importFile": "Import lyrics file…",
-    "pageIndicator": "Page {{page}} / {{pages}}"
+    "importFile": "Импортировать файл с текстом песни…",
+    "pageIndicator": "Страница {{page}} из {{pages}}"
   },
   "songEdit": {
     "title": "Изменить сведения о песне",
@@ -493,13 +500,13 @@
       "tabs": {
         "installed": "Установленные ({{count}})",
         "discover": "Каталог",
-        "installedPlain": "Installed"
+        "installedPlain": "Установленные"
       },
       "updateAvailable": "Доступно обновление",
       "open": "Открыть",
       "moreActions": "Другие действия для {{name}}",
-      "moreActionsFor": "More actions for {{name}}",
-      "update": "Update",
+      "moreActionsFor": "Другие действия для «{{name}}»",
+      "update": "Обновить",
       "lastError": "Последнее действие этого источника не удалось. Попробуйте снова."
     },
     "title": "Настройки",
@@ -569,36 +576,36 @@
       "deleteRemoteRepositoryWarning": "Это навсегда удалит удалённый репозиторий из {{provider}} по адресу {{path}}. Чтобы удалить только подключение этого устройства, выберите {{disconnectAction}}.",
       "remoteDeletionSkipped": "Локальное подключение удалено, но удалённый репозиторий остался в {{provider}}, так как OpenKara не смогла получить к нему доступ с текущим подключением или учётными данными. При необходимости подключитесь снова и удалите его из {{provider}}.",
       "icloudDrive": "iCloud Drive",
-      "icloudDescription": "Library, installed sources and their data sync across your Macs. Sign-ins stay on each Mac.",
-      "syncedByOtherApp": "This folder is synced by another app",
-      "icloudChoiceMessage": "No iCloud Drive library exists yet. Create an empty library, or move the active local library into iCloud Drive. The old folder is left untouched.",
-      "icloudCreate": "Create library",
-      "icloudMoveActive": "Move active library",
-      "active": "Active",
-      "addLibrary": "Add library…",
-      "browse": "Choose…",
-      "chooseFolder": "Choose a library folder",
-      "chooseRemoteFolder": "Choose a folder",
-      "connect": "Connect",
-      "createNewFolder": "Create new folder",
-      "deleteFiles": "Delete library files",
-      "moreActions": "More actions for {{name}}",
-      "noRemoteFolders": "No folders found. You can create a new one.",
-      "removeFromList": "Remove from list",
-      "removeLibraryMessage": "Removing from the list keeps the files. Deleting library files permanently removes the songs and data in this library.",
-      "removeLibraryTitle": "Remove “{{name}}”?",
-      "reveal": "Reveal in Finder",
-      "use": "Use",
-      "webdavFolderFailed": "The server was reached, but the library folder could not be opened or created.",
-      "webdavSignInFailed": "The server rejected the username or password.",
-      "webdavUnreachable": "OpenKara could not reach the server. Check the address and network connection.",
-      "addFolder": "Folder on this computer",
-      "addFolderDescription": "Use a folder on this Mac or an external drive.",
-      "addICloudDescription": "Use the OpenKara folder in iCloud Drive.",
-      "folder": "Folder",
-      "icloudSection": "Syncing",
-      "addLibraryTitle": "Add library",
-      "addAction": "Add"
+      "icloudDescription": "Ваша библиотека, установленные источники и их данные синхронизируются между вашими компьютерами Mac. Вход в аккаунты сохраняется отдельно на каждом Mac.",
+      "syncedByOtherApp": "Эту папку синхронизирует другое приложение",
+      "icloudChoiceMessage": "В iCloud Drive пока нет библиотеки. Создайте пустую библиотеку или перенесите туда текущую локальную библиотеку. Старая папка сохранится без изменений.",
+      "icloudCreate": "Создать библиотеку",
+      "icloudMoveActive": "Перенести текущую библиотеку",
+      "active": "Текущая",
+      "addLibrary": "Добавить библиотеку…",
+      "browse": "Выбрать…",
+      "chooseFolder": "Выберите папку библиотеки",
+      "chooseRemoteFolder": "Выберите папку",
+      "connect": "Подключить",
+      "createNewFolder": "Создать папку",
+      "deleteFiles": "Удалить файлы библиотеки",
+      "moreActions": "Другие действия для «{{name}}»",
+      "noRemoteFolders": "Папки не найдены. Можно создать новую папку.",
+      "removeFromList": "Убрать из списка",
+      "removeLibraryMessage": "Если убрать библиотеку из списка, её файлы сохранятся. При удалении файлов все песни и данные этой библиотеки будут удалены безвозвратно.",
+      "removeLibraryTitle": "Удалить библиотеку «{{name}}»?",
+      "reveal": "Показать в Finder",
+      "use": "Использовать",
+      "webdavFolderFailed": "Подключение к серверу удалось, но открыть или создать папку библиотеки не получилось.",
+      "webdavSignInFailed": "Сервер отклонил имя пользователя или пароль.",
+      "webdavUnreachable": "OpenKara не удалось подключиться к серверу. Проверьте адрес и подключение к сети.",
+      "addFolder": "Папка на этом компьютере",
+      "addFolderDescription": "Используйте папку на этом Mac или на внешнем диске.",
+      "addICloudDescription": "Используйте папку OpenKara в iCloud Drive.",
+      "folder": "Папка",
+      "icloudSection": "Синхронизация",
+      "addLibraryTitle": "Добавить библиотеку",
+      "addAction": "Добавить"
     },
     "stemMode": {
       "label": "Режим разделения на дорожки",
@@ -607,9 +614,9 @@
       "twoStemDescription": "Вокал + аккомпанемент",
       "fourStem": "4 дорожки",
       "fourStemDescription": "Вокал + ударные + бас + прочее",
-      "fourStemPlain": "Vocals, drums, bass and other",
-      "twoStemPlain": "Vocals and accompaniment",
-      "mode": "Mode"
+      "fourStemPlain": "Вокал, ударные, бас и прочее",
+      "twoStemPlain": "Вокал и аккомпанемент",
+      "mode": "Режим"
     },
     "modelVariant": {
       "label": "Модель ИИ",
@@ -629,9 +636,9 @@
       "statusReadFailed": "Не удалось получить статус моделей.",
       "delete": "Удалить",
       "download": "Загрузить",
-      "highQuality": "Higher quality",
-      "standard": "Standard",
-      "model": "Model"
+      "highQuality": "Повышенное качество",
+      "standard": "Стандартное качество",
+      "model": "Модель"
     },
     "runtime": {
       "label": "Модуль разделения",
@@ -683,8 +690,8 @@
     "outputDevice": {
       "label": "Устройство вывода",
       "systemDefault": "Системное по умолчанию",
-      "description": "Choose where playback sound is sent.",
-      "output": "Output"
+      "description": "Выберите устройство для воспроизведения звука.",
+      "output": "Вывод звука"
     },
     "eq": {
       "label": "Эквалайзер",
@@ -748,7 +755,7 @@
     },
     "language": {
       "label": "Язык",
-      "description": "Choose the language used in OpenKara."
+      "description": "Выберите язык интерфейса OpenKara."
     },
     "dangerZone": {
       "label": "Опасная зона",
@@ -771,7 +778,7 @@
       "deleteRuntime": "Удалить модуль разделения",
       "deleteRuntimeDescription": "Удаляет модуль разделения с этого устройства. OpenKara снова загрузит его, когда вы разделите песню.",
       "deleteRuntimeButton": "Удалить",
-      "note": "These actions cannot be undone. OpenKara asks before deleting anything."
+      "note": "Эти действия нельзя отменить. OpenKara запрашивает подтверждение перед удалением."
     },
     "confirmDeleteStems": {
       "title": "Удалить все разделённые дорожки",
@@ -796,10 +803,10 @@
     "executionProvider": {
       "label": "Аппаратное ускорение",
       "description": "Выберите, как OpenKara выполняет разделение на дорожки с помощью ИИ на этом устройстве.",
-      "cpu": "CPU",
+      "cpu": "Процессор",
       "note": "Изменения вступят в силу при следующем разделении.",
-      "acceleration": "Acceleration",
-      "webgpuPlain": "Graphics card",
+      "acceleration": "Ускорение",
+      "webgpuPlain": "Видеокарта",
       "xnnpackPlain": "Оптимизированный CPU"
     },
     "integrity": {
@@ -839,10 +846,10 @@
       "clearButton": "Очистить кэш",
       "clearing": "Очистка…",
       "evicted": "Удалено записей: {{count}}.",
-      "clearMessage": "Songs kept for offline playback will be removed. They download again when you play them.",
-      "clearTitle": "Clear offline storage?",
-      "limit": "Storage limit",
-      "usage": "Used: {{used}} of {{limit}}"
+      "clearMessage": "Песни, сохранённые для воспроизведения без интернета, будут удалены с этого устройства. При следующем воспроизведении они загрузятся снова.",
+      "clearTitle": "Очистить хранилище песен для воспроизведения без интернета?",
+      "limit": "Лимит места в хранилище",
+      "usage": "Занято: {{used}} из {{limit}}"
     },
     "remoteDiagnostics": {
       "label": "Удалённая диагностика",
@@ -853,16 +860,16 @@
       "lastError": "Последняя ошибка",
       "recentOps": "Последние операции",
       "refresh": "Обновить",
-      "conflictTitle": "This library changed on another device.",
-      "conflictBody": "Choose which version to keep. Neither choice affects playback.",
+      "conflictTitle": "Библиотека изменилась на другом устройстве.",
+      "conflictBody": "Выберите, какую версию сохранить. Выбор не повлияет на воспроизведение.",
       "conflictSongs": "Изменено на обоих устройствах:",
       "conflictWholeRepository": "Этот конфликт включает изменения всей библиотеки. Сохранение ваших правок заменит всю удалённую библиотеку библиотекой с этого устройства, и изменения с других устройств могут быть потеряны. Использование удалённой версии отменит ваши неопубликованные правки.",
-      "conflictKeepLocal": "Keep this Mac's changes",
-      "conflictUseRemote": "Use the other device's library",
-      "stateUpToDate": "Up to date",
-      "statePublishing": "Publishing…",
-      "stateOffline": "Offline – changes saved on this device",
-      "stateChoiceNeeded": "Choice needed"
+      "conflictKeepLocal": "Сохранить изменения с этого Mac",
+      "conflictUseRemote": "Использовать библиотеку с другого устройства",
+      "stateUpToDate": "Синхронизировано",
+      "statePublishing": "Отправка изменений…",
+      "stateOffline": "Нет подключения. Изменения сохранены на этом устройстве",
+      "stateChoiceNeeded": "Выберите версию"
     },
     "modelUpdate": {
       "checkButton": "Проверить обновления",
@@ -871,8 +878,8 @@
       "checkFailed": "Не удалось проверить обновления.",
       "updateAvailable": "Доступно обновление {{variant}} ({{version}})",
       "updateButton": "Обновить",
-      "description": "Check whether updated separation models are available.",
-      "label": "Model updates"
+      "description": "Проверьте, доступны ли новые версии моделей разделения.",
+      "label": "Обновления моделей"
     },
     "about": {
       "label": "О программе",
@@ -887,8 +894,8 @@
       "reportHint": "Сообщаете об ошибке? Скопируйте эти сведения в отчёт и приложите указанный выше файл журнала.",
       "copyDebugInfo": "Скопировать отладочные сведения",
       "copied": "Скопировано!",
-      "license": "License",
-      "licensesLink": "View open-source licenses",
+      "license": "Лицензия",
+      "licensesLink": "Посмотреть лицензии открытого ПО",
       "licenseName": "AGPL-3.0-only"
     },
     "hideUpgradeAll": {
@@ -915,21 +922,21 @@
       "phoneRemote": "Пульт на телефоне"
     },
     "remoteStatus": {
-      "label": "Sync Status",
-      "refresh": "Refresh",
-      "upToDate": "Up to date",
-      "publishing": "Publishing…",
-      "offline": "Offline – changes saved on this device",
-      "choiceNeeded": "Choice needed",
-      "conflictKeepComputer": "Keep this computer's changes",
-      "conflictUseOther": "Use the other device's library"
+      "label": "Состояние синхронизации",
+      "refresh": "Обновить",
+      "upToDate": "Синхронизировано",
+      "publishing": "Отправка изменений…",
+      "offline": "Нет подключения. Изменения сохранены на этом устройстве",
+      "choiceNeeded": "Выберите версию",
+      "conflictKeepComputer": "Сохранить изменения с этого компьютера",
+      "conflictUseOther": "Использовать библиотеку с другого устройства"
     },
-    "advanced": "Advanced",
+    "advanced": "Расширенные настройки",
     "general": {
-      "label": "General",
-      "reporting": "Reporting a bug? Copy this info into your report."
+      "label": "Язык и оформление",
+      "reporting": "Сообщаете об ошибке? Скопируйте эти сведения в сообщение."
     },
-    "more": "More",
+    "more": "Ещё",
     "phoneRemote": {
       "description": "Отсканируйте код, чтобы с телефона выбирать песни, управлять воспроизведением или петь.",
       "enable": "Разрешить подключение телефонов",
@@ -954,7 +961,7 @@
     "retryDownload": "Повторить"
   },
   "playlist": {
-    "create": "New Playlist…",
+    "create": "Новый плейлист…",
     "name": "Название плейлиста",
     "rename": "Переименовать",
     "delete": "Удалить плейлист",
@@ -963,7 +970,7 @@
     "addedToast": "В плейлист добавлено песен: {{count}}.",
     "createdAndAddedToast": "Плейлист создан, добавлено песен: {{count}}.",
     "removedFromPlaylistToast": "Из плейлиста удалено песен: {{count}}.",
-    "section": "Playlists",
+    "section": "Плейлисты",
     "newPlaylist": "Новый плейлист…",
     "removeFromPlaylist": "Убрать из плейлиста"
   },
@@ -976,8 +983,8 @@
     "removeSingerAriaLabel": "Удалить {{name}}",
     "confirmRemoveSinger": "Удалить певца",
     "confirmRemoveSingerMessage": "Этот певец назначен на песни в очереди. При его удалении эти песни также будут убраны из очереди.",
-    "nextSinger": "Next singer",
-    "addSinger": "Add singer"
+    "nextSinger": "Следующий исполнитель",
+    "addSinger": "Добавить исполнителя"
   },
   "libraryRecovery": {
     "title": "Библиотека не найдена",
@@ -989,18 +996,18 @@
     "locateDescription": "Выберите папку, если её переместили или переименовали.",
     "otherLibraries": "Открыть другую библиотеку",
     "dialogTitleLocate": "Укажите расположение караоке-библиотеки",
-    "createNew": "Create new library…",
-    "switchLibrary": "Switch library"
+    "createNew": "Создать новую библиотеку…",
+    "switchLibrary": "Сменить библиотеку"
   },
   "errors": {
     "library_unavailable": "Нет открытой библиотеки",
-    "streaming_source_unavailable": "Source unavailable",
-    "streaming_unsupported_operation": "Operation not supported",
-    "streaming_source_not_found": "Source not found",
-    "streaming_challenge_expired": "Sign-in challenge expired",
-    "streaming_invalid_cursor": "This page expired. Load it again.",
-    "streaming_work_active": "Source work is active",
-    "streaming_cancelled": "Source operation cancelled",
+    "streaming_source_unavailable": "Источник недоступен",
+    "streaming_unsupported_operation": "Действие не поддерживается",
+    "streaming_source_not_found": "Источник не найден",
+    "streaming_challenge_expired": "Время ожидания входа истекло",
+    "streaming_invalid_cursor": "Эта страница больше недоступна. Загрузите её снова.",
+    "streaming_work_active": "Источник уже выполняет другое действие",
+    "streaming_cancelled": "Действие в источнике отменено",
     "database_unavailable": "Ошибка базы данных",
     "media_read_failed": "Ошибка импорта",
     "song_not_found": "Песня не найдена",
@@ -1039,24 +1046,24 @@
   },
   "catalog": {
     "streaming": {
-      "title": "Streaming Source",
+      "title": "Онлайн-источник",
       "signOut": "Выйти",
       "sessionExpired": "Сеанс истёк. Войдите снова.",
       "liked": "Понравившиеся треки",
       "playlists": "Плейлисты",
-      "searchPlaceholder": "Search source songs",
+      "searchPlaceholder": "Поиск песен в источнике",
       "importTrack": "Импорт",
       "importPlaylist": "Импортировать плейлист",
-      "connect": "Sign in",
+      "connect": "Войти",
       "clearSearch": "Очистить поиск",
-      "tabsLabel": "Source library sections",
+      "tabsLabel": "Разделы библиотеки источника",
       "resultsTab": "Результаты по запросу «{{query}}»",
       "accountMenu": "Меню аккаунта",
       "importTrackLabel": "Импортировать «{{title}}»",
       "statusNoRights": "Нет прав на воспроизведение",
-      "statusNoRightsHint": "Your account cannot play this song, so it cannot be imported.",
+      "statusNoRightsHint": "У вашего аккаунта нет прав на воспроизведение этой песни, поэтому её нельзя импортировать.",
       "statusTrial": "Только пробный фрагмент",
-      "statusTrialHint": "Only a trial clip is available, so this song cannot be imported.",
+      "statusTrialHint": "Доступен только пробный фрагмент, поэтому песню нельзя импортировать.",
       "statusImporting": "Импорт…",
       "statusImported": "В библиотеке",
       "statusFailed": "Не удалось импортировать",
@@ -1075,9 +1082,9 @@
         "import_failed": "Не удалось импортировать"
       },
       "importProgressLabel": "Идёт импорт",
-      "connectTitle": "Connect your account",
+      "connectTitle": "Подключите аккаунт",
       "connectBody": "Войдите, чтобы просматривать понравившиеся треки и плейлисты и импортировать те, что можно воспроизвести. Импортированные файлы принадлежат вашей библиотеке.",
-      "connectHintWindow": "Complete sign-in in the source window.",
+      "connectHintWindow": "Завершите вход в окне источника.",
       "connectHintRights": "Треки без прав на воспроизведение или только с пробным фрагментом импортировать нельзя.",
       "signInFailed": "Не удалось войти: {{message}}",
       "songCount_one": "{{count}} трек",
@@ -1107,23 +1114,23 @@
       "importingProgress": "Импорт {{completed}} из {{total}}",
       "loadingMore": "Загрузка других треков…",
       "refusalReason": {
-        "trial_clip": "Only a trial clip is available",
+        "trial_clip": "Доступен только пробный фрагмент",
         "no_play_rights": "Нет прав на воспроизведение",
         "empty_url": "Аудио недоступно",
-        "unavailable": "This source cannot provide this song"
+        "unavailable": "Эта песня недоступна в источнике"
       },
       "cantPlayTitle": "Не удаётся воспроизвести «{{title}}»",
       "streamUnavailable": "Поток сейчас недоступен, поэтому он был пропущен.",
       "importToSing": "Импортировать, чтобы петь",
       "previewHint": "Потоковое превью. Импортируйте песню, чтобы петь, разделить вокал или добавить текст.",
-      "search": "Search",
-      "results": "Search results",
-      "loadMore": "Load more",
-      "importLoaded": "Import loaded songs",
-      "scanCode": "Scan to sign in",
+      "search": "Поиск",
+      "results": "Результаты поиска",
+      "loadMore": "Загрузить ещё",
+      "importLoaded": "Импортировать загруженные песни",
+      "scanCode": "Отсканируйте код, чтобы войти",
       "unavailable": "Источник недоступен. Управлять им можно в настройках.",
-      "noOperations": "This source has no supported browsing operations.",
-      "signedIn": "Signed in",
+      "noOperations": "Этот источник не поддерживает просмотр песен и плейлистов.",
+      "signedIn": "Вход выполнен",
       "playableMatch": {
         "find": "Найти воспроизводимую версию",
         "findLabel": "Найти воспроизводимую версию «{{title}}»",
@@ -1134,7 +1141,7 @@
         "loading": "Поиск воспроизводимых версий…",
         "empty": "В других ваших источниках воспроизводимая версия не найдена.",
         "import": "Импортировать",
-        "remember": "Remember match"
+        "remember": "Запомнить выбранную версию"
       },
       "playlistMatch": {
         "find": "Найти воспроизводимые версии ({{count}})",
@@ -1180,13 +1187,56 @@
     "popoverHint": "Публичное видео или плейлист. Воспроизводится с YouTube — OpenKara не скачивает аудио."
   },
   "songInfo": {
-    "path": "Location",
-    "title": "Song info"
+    "path": "Расположение",
+    "title": "Сведения о песне"
   },
   "a11y": {
-    "libraryActions": "Library actions",
-    "separateAll": "Separate all songs",
-    "mainContent": "Main content"
+    "libraryActions": "Действия с библиотекой",
+    "separateAll": "Разделить все песни",
+    "mainContent": "Основное содержимое",
+    "airplayToggle": "Переключить вывод для зрителей через AirPlay",
+    "audienceStage": "Экран караоке для зрителей",
+    "backToLibrary": "Вернуться в библиотеку",
+    "cdgFrame": "Видеокадр CD+G",
+    "cdgStage": "Экран караоке CD+G",
+    "chooseDisplay": "Выбрать экран для зрителей",
+    "connectAccount": "Подключить аккаунт",
+    "coverArt": "Обложка",
+    "createPlaylist": "Создать плейлист",
+    "dismiss": "Закрыть",
+    "expandStems": "Показать дорожки",
+    "fullscreenControls": "Управление воспроизведением в полноэкранном режиме",
+    "keyTempoControls": "Настройки тональности и темпа",
+    "localOutput": "Вывод на экран этого компьютера",
+    "lyricsControls": "Настройки текста песни",
+    "lyricsPanel": "Панель текста песни",
+    "lyricsTimingSize": "Синхронизация и размер текста песни",
+    "noDisplays": "Экраны пока не найдены.",
+    "nowPlaying": "Сейчас играет",
+    "pasteYoutubeLink": "Вставьте ссылку на видео или плейлист YouTube.",
+    "playbackBar": "Панель воспроизведения",
+    "playbackControls": "Управление воспроизведением",
+    "playbackStage": "Экран воспроизведения",
+    "queuePanel": "Панель очереди",
+    "remoteCacheLimit": "Лимит места для песен без интернета",
+    "resolvingLink": "Обработка ссылки…",
+    "rotationControls": "Управление очерёдностью выступлений",
+    "scanToSignIn": "Отсканируйте код, чтобы войти",
+    "searchLibrary": "Поиск по библиотеке",
+    "searchOnlineSources": "Поиск по онлайн-источникам",
+    "seekBar": "Полоса перемотки",
+    "seekWaveform": "Перемотка по звуковой волне",
+    "selectMonitor": "Выбрать монитор",
+    "sidebar": "Боковая панель",
+    "signInInSourceWindow": "Завершите вход в окне источника.",
+    "soundControls": "Настройки звука",
+    "sourceSections": "Разделы библиотеки источника",
+    "stemMixer": "Микшер дорожек",
+    "stemVolumeControls": "Регуляторы громкости дорожек",
+    "stereoMeter": "Индикатор уровня стереозвука",
+    "streamingBrowser": "Просмотр онлайн-источника",
+    "windowChrome": "Элементы управления окном",
+    "youtubeStage": "Экран воспроизведения YouTube"
   },
   "phone": {
     "failed": "OpenKara не удалось это сделать: {{message}}",

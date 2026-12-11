@@ -75,9 +75,9 @@
     "getStarted": "開始使用",
     "back": "返回",
     "modelDownloadHint": "模型和分離引擎會在你第一次分離歌曲時自動下載。",
-    "continue": "Continue",
-    "doneDescription": "Your library is ready. You can import songs, adjust sources, and change these choices later in Settings.",
-    "doneTitle": "You’re all set"
+    "continue": "繼續",
+    "doneDescription": "你的曲庫已準備就緒。你可以匯入歌曲、管理音源，也可以稍後在設定中變更這些選項。",
+    "doneTitle": "設定完成"
   },
   "sidebar": {
     "library": "曲庫",
@@ -112,20 +112,20 @@
     },
     "onlineSources": "線上來源",
     "youtubeLink": "YouTube 連結",
-    "separateAllMenu": "Separate all…",
+    "separateAllMenu": "全部分離…",
     "confirmSeparateAll": {
-      "title": "Separate all songs",
-      "message": "This will separate every separable song using {{mode}} mode.",
-      "confirm": "Separate all"
+      "title": "分離所有歌曲",
+      "message": "這會使用 {{mode}} 模式分離所有可分離的歌曲。",
+      "confirm": "全部分離"
     },
     "sync": {
-      "upToDate": "Up to date",
-      "publishing": "Publishing",
-      "offline": "Offline",
-      "choiceNeeded": "Choice needed",
-      "keepThisMac": "Keep this Mac’s changes",
-      "keepThisComputer": "Keep this computer’s changes",
-      "useOtherDevice": "Use the other device’s library"
+      "upToDate": "已同步",
+      "publishing": "正在上傳",
+      "offline": "離線",
+      "choiceNeeded": "請選擇要保留的版本",
+      "keepThisMac": "保留這部 Mac 的變更",
+      "keepThisComputer": "保留這部電腦的變更",
+      "useOtherDevice": "使用另一部裝置的曲庫"
     }
   },
   "toolbar": {
@@ -156,7 +156,8 @@
     "copy": "複製",
     "paste": "貼上",
     "selectAll": "全選",
-    "checkForUpdates": "Check for Updates…"
+    "checkForUpdates": "檢查更新…",
+    "toggleSidebar": "顯示或隱藏側欄"
   },
   "library": {
     "noTracks": "尚無曲目",
@@ -199,7 +200,7 @@
       "title": "選擇 CD+G 音訊檔案",
       "message": "{{cdgName}} 與多個所選音訊檔案相符。請選擇要使用這個圖形檔案的曲目。",
       "skip": "跳過 CD+G 配對",
-      "pair": "Pair with matching audio"
+      "pair": "配對對應的音訊檔案"
     },
     "importPrompt": {
       "confirmTitle": "確認匯入",
@@ -210,7 +211,6 @@
     "modelPreparing": "正在準備分離模型…",
     "cancelSeparation": "取消分離",
     "usingCachedSeparation": "使用快取的分離結果",
-    "confirmDeleteTitle_one": "Delete {{count}} Track",
     "revealSongFile": "在 Finder 中顯示歌曲檔案",
     "revealStems": "開啟分軌資料夾",
     "decision": {
@@ -221,7 +221,12 @@
       "applyToRemaining": "套用到剩餘衝突",
       "librarySong": "資料庫歌曲",
       "incoming": "匯入檔案"
-    }
+    },
+    "upgradeToFourStem": "升級為 4軌",
+    "separateStems": "分離音軌",
+    "removeInstrumental": "取消純伴奏標記",
+    "markInstrumental": "標記為純伴奏",
+    "compressToTwoStem": "縮減為 2軌"
   },
   "player": {
     "showLyrics": "回到歌詞",
@@ -283,9 +288,10 @@
     "dragEndBefore": "已將 {{title}} 放到 {{overTitle}} 之前。",
     "dragEndAfter": "已將 {{title}} 放到 {{overTitle}} 之後。",
     "dragCancel": "已取消佇列重新排序。",
-    "filterSinger": "Filter singer {{singer}}",
-    "removeSinger": "Remove singer {{singer}}",
-    "item": "Queue item {{title}}"
+    "filterSinger": "只顯示 {{singer}} 的歌曲",
+    "removeSinger": "移除歌手 {{singer}}",
+    "item": "待播歌曲 {{title}}",
+    "shuffle": "隨機排序"
   },
   "stems": {
     "vocals": "人聲",
@@ -300,7 +306,7 @@
     "backingVocal": "和聲",
     "leadVocal": "主唱",
     "namedLeadVocal": "主唱（{{name}}）",
-    "separateToAdjust": "Separate this song to adjust vocals and accompaniment"
+    "separateToAdjust": "分離這首歌後即可調整人聲和伴奏"
   },
   "lyrics": {
     "noLyrics": "此曲目沒有可用的歌詞",
@@ -342,8 +348,8 @@
     "singer2": "歌手 2",
     "both": "合唱",
     "singer": "歌手",
-    "importFile": "Import lyrics file…",
-    "pageIndicator": "Page {{page}} / {{pages}}"
+    "importFile": "匯入歌詞檔案…",
+    "pageIndicator": "第 {{page}} 頁，共 {{pages}} 頁"
   },
   "songEdit": {
     "title": "編輯歌曲資訊",
@@ -491,13 +497,13 @@
       "tabs": {
         "installed": "已安裝（{{count}}）",
         "discover": "探索",
-        "installedPlain": "Installed"
+        "installedPlain": "已安裝"
       },
       "updateAvailable": "有可用更新",
       "open": "開啟",
       "moreActions": "{{name}} 的更多動作",
-      "moreActionsFor": "More actions for {{name}}",
-      "update": "Update",
+      "moreActionsFor": "{{name}} 的更多操作",
+      "update": "更新",
       "lastError": "此來源的上一項操作失敗。請重試。"
     },
     "title": "設定",
@@ -567,36 +573,36 @@
       "deleteRemoteRepositoryWarning": "這會從 {{provider}} 的 {{path}} 永久刪除遠端儲存庫。若只想移除此裝置的連線，請選擇「{{disconnectAction}}」。",
       "remoteDeletionSkipped": "本機連線記錄已移除，但因目前的連線或憑證無法存取遠端，{{provider}} 中的遠端儲存庫仍保留。如有需要，請重新連線後從 {{provider}} 刪除它。",
       "icloudDrive": "iCloud Drive",
-      "icloudDescription": "Library, installed sources and their data sync across your Macs. Sign-ins stay on each Mac.",
-      "syncedByOtherApp": "This folder is synced by another app",
-      "icloudChoiceMessage": "No iCloud Drive library exists yet. Create an empty library, or move the active local library into iCloud Drive. The old folder is left untouched.",
-      "icloudCreate": "Create library",
-      "icloudMoveActive": "Move active library",
-      "active": "Active",
-      "addLibrary": "Add library…",
-      "browse": "Choose…",
-      "chooseFolder": "Choose a library folder",
-      "chooseRemoteFolder": "Choose a folder",
-      "connect": "Connect",
-      "createNewFolder": "Create new folder",
-      "deleteFiles": "Delete library files",
-      "moreActions": "More actions for {{name}}",
-      "noRemoteFolders": "No folders found. You can create a new one.",
-      "removeFromList": "Remove from list",
-      "removeLibraryMessage": "Removing from the list keeps the files. Deleting library files permanently removes the songs and data in this library.",
-      "removeLibraryTitle": "Remove “{{name}}”?",
-      "reveal": "Reveal in Finder",
-      "use": "Use",
-      "webdavFolderFailed": "The server was reached, but the library folder could not be opened or created.",
-      "webdavSignInFailed": "The server rejected the username or password.",
-      "webdavUnreachable": "OpenKara could not reach the server. Check the address and network connection.",
-      "addFolder": "Folder on this computer",
-      "addFolderDescription": "Use a folder on this Mac or an external drive.",
-      "addICloudDescription": "Use the OpenKara folder in iCloud Drive.",
-      "folder": "Folder",
-      "icloudSection": "Syncing",
-      "addLibraryTitle": "Add library",
-      "addAction": "Add"
+      "icloudDescription": "你的曲庫、已安裝的來源及其資料會在你的各部 Mac 之間同步。登入狀態會保留在各部 Mac 上。",
+      "syncedByOtherApp": "此資料夾由其他 App 同步",
+      "icloudChoiceMessage": "iCloud Drive 中尚無曲庫。你可以建立空白曲庫，或將目前使用的本機曲庫移到 iCloud Drive。原本的資料夾會保留原樣。",
+      "icloudCreate": "建立曲庫",
+      "icloudMoveActive": "移動目前使用的曲庫",
+      "active": "使用中",
+      "addLibrary": "加入曲庫…",
+      "browse": "選擇…",
+      "chooseFolder": "選擇曲庫資料夾",
+      "chooseRemoteFolder": "選擇資料夾",
+      "connect": "連接",
+      "createNewFolder": "建立新資料夾",
+      "deleteFiles": "刪除曲庫檔案",
+      "moreActions": "{{name}} 的更多操作",
+      "noRemoteFolders": "找不到資料夾。你可以建立新的資料夾。",
+      "removeFromList": "從清單移除",
+      "removeLibraryMessage": "從清單移除曲庫時會保留檔案。刪除曲庫檔案會永久刪除此曲庫中的歌曲和資料。",
+      "removeLibraryTitle": "要移除「{{name}}」嗎？",
+      "reveal": "在 Finder 中顯示",
+      "use": "使用",
+      "webdavFolderFailed": "已連線至伺服器，但無法開啟或建立曲庫資料夾。",
+      "webdavSignInFailed": "伺服器拒絕登入，請確認使用者名稱和密碼。",
+      "webdavUnreachable": "OpenKara 無法連線至伺服器。請檢查伺服器位址和網路連線。",
+      "addFolder": "這部電腦上的資料夾",
+      "addFolderDescription": "使用這部 Mac 或外接硬碟上的資料夾。",
+      "addICloudDescription": "使用 iCloud Drive 中的 OpenKara 資料夾。",
+      "folder": "資料夾",
+      "icloudSection": "同步",
+      "addLibraryTitle": "加入曲庫",
+      "addAction": "加入"
     },
     "stemMode": {
       "label": "音軌分離模式",
@@ -605,9 +611,9 @@
       "twoStemDescription": "人聲 + 伴奏",
       "fourStem": "4軌",
       "fourStemDescription": "人聲 + 鼓 + 貝斯 + 其他",
-      "fourStemPlain": "Vocals, drums, bass and other",
-      "twoStemPlain": "Vocals and accompaniment",
-      "mode": "Mode"
+      "fourStemPlain": "人聲、鼓、貝斯與其他",
+      "twoStemPlain": "人聲與伴奏",
+      "mode": "模式"
     },
     "modelVariant": {
       "label": "AI 模型",
@@ -627,9 +633,9 @@
       "statusReadFailed": "無法讀取模型狀態。",
       "delete": "刪除",
       "download": "下載",
-      "highQuality": "Higher quality",
-      "standard": "Standard",
-      "model": "Model"
+      "highQuality": "較高品質",
+      "standard": "標準",
+      "model": "模型"
     },
     "runtime": {
       "label": "分離引擎",
@@ -685,8 +691,8 @@
     "outputDevice": {
       "label": "輸出裝置",
       "systemDefault": "系統預設",
-      "description": "Choose where playback sound is sent.",
-      "output": "Output"
+      "description": "選擇播放聲音的輸出裝置。",
+      "output": "輸出"
     },
     "eq": {
       "label": "等化器",
@@ -750,7 +756,7 @@
     },
     "language": {
       "label": "語言",
-      "description": "Choose the language used in OpenKara."
+      "description": "選擇 OpenKara 使用的語言。"
     },
     "dangerZone": {
       "label": "危險區",
@@ -841,10 +847,10 @@
       "clearButton": "清除快取",
       "clearing": "清除中…",
       "evicted": "已清除 {{count}} 個項目。",
-      "clearMessage": "Songs kept for offline playback will be removed. They download again when you play them.",
-      "clearTitle": "Clear offline storage?",
-      "limit": "Storage limit",
-      "usage": "Used: {{used}} of {{limit}}"
+      "clearMessage": "為離線播放而儲存的歌曲將被移除。下次播放這些歌曲時會重新下載。",
+      "clearTitle": "要清除離線儲存的歌曲嗎？",
+      "limit": "儲存空間上限",
+      "usage": "已使用 {{used}}，上限為 {{limit}}"
     },
     "remoteDiagnostics": {
       "label": "遠端診斷",
@@ -855,16 +861,16 @@
       "lastError": "上次錯誤",
       "recentOps": "近期操作",
       "refresh": "重新整理",
-      "conflictTitle": "This library changed on another device.",
-      "conflictBody": "Choose which version to keep. Neither choice affects playback.",
+      "conflictTitle": "此曲庫已在另一部裝置上變更。",
+      "conflictBody": "請選擇要保留的版本。無論選擇哪個版本，都不會影響播放。",
       "conflictSongs": "兩台裝置都修改了：",
       "conflictWholeRepository": "這次衝突包含整個資料庫範圍的修改。保留你的修改會用這台裝置上的資料庫取代整個遠端資料庫，其他裝置上的修改可能會遺失。使用遠端版本會捨棄你尚未發佈的修改。",
-      "conflictKeepLocal": "Keep this Mac's changes",
-      "conflictUseRemote": "Use the other device's library",
-      "stateUpToDate": "Up to date",
-      "statePublishing": "Publishing…",
-      "stateOffline": "Offline – changes saved on this device",
-      "stateChoiceNeeded": "Choice needed"
+      "conflictKeepLocal": "保留這部 Mac 的變更",
+      "conflictUseRemote": "使用另一部裝置的曲庫",
+      "stateUpToDate": "已同步",
+      "statePublishing": "正在上傳…",
+      "stateOffline": "離線，變更已儲存在這部裝置上",
+      "stateChoiceNeeded": "請選擇要保留的版本"
     },
     "modelUpdate": {
       "checkButton": "檢查更新",
@@ -873,8 +879,8 @@
       "checkFailed": "檢查更新失敗。",
       "updateAvailable": "{{variant}} 有可用更新（{{version}}）",
       "updateButton": "更新",
-      "description": "Check whether updated separation models are available.",
-      "label": "Model updates"
+      "description": "檢查是否有新版分離模型可用。",
+      "label": "模型更新"
     },
     "about": {
       "label": "關於",
@@ -889,8 +895,8 @@
       "reportHint": "要回報問題嗎？請把這些資訊複製到你的回報中，並附上上方顯示的記錄檔。",
       "copyDebugInfo": "複製除錯資訊",
       "copied": "已複製！",
-      "license": "License",
-      "licensesLink": "View open-source licenses",
+      "license": "授權條款",
+      "licensesLink": "檢視開放原始碼授權條款",
       "licenseName": "AGPL-3.0-only"
     },
     "lyricsBlurInactive": {
@@ -905,7 +911,7 @@
     },
     "pagesLabel": "偏好設定分區",
     "pages": {
-      "library": "資料庫",
+      "library": "曲庫",
       "onlineSources": "線上來源",
       "separation": "分離",
       "playback": "播放",
@@ -913,21 +919,21 @@
       "phoneRemote": "手機點歌台"
     },
     "remoteStatus": {
-      "label": "Sync Status",
-      "refresh": "Refresh",
-      "upToDate": "Up to date",
-      "publishing": "Publishing…",
-      "offline": "Offline – changes saved on this device",
-      "choiceNeeded": "Choice needed",
-      "conflictKeepComputer": "Keep this computer's changes",
-      "conflictUseOther": "Use the other device's library"
+      "label": "同步狀態",
+      "refresh": "重新整理",
+      "upToDate": "已同步",
+      "publishing": "正在上傳…",
+      "offline": "離線，變更已儲存在這部裝置上",
+      "choiceNeeded": "請選擇要保留的版本",
+      "conflictKeepComputer": "保留這部電腦的變更",
+      "conflictUseOther": "使用另一部裝置的曲庫"
     },
-    "advanced": "Advanced",
+    "advanced": "進階",
     "general": {
-      "label": "General",
-      "reporting": "Reporting a bug? Copy this info into your report."
+      "label": "語言與外觀",
+      "reporting": "要回報問題嗎？請將這些資訊複製到問題回報中。"
     },
-    "more": "More",
+    "more": "更多",
     "phoneRemote": {
       "description": "掃碼用手機點歌、控制播放、當麥克風。",
       "enable": "允許手機連線",
@@ -949,7 +955,7 @@
     "retryDownload": "重試"
   },
   "playlist": {
-    "create": "New Playlist…",
+    "create": "新增播放清單…",
     "name": "播放清單名稱",
     "rename": "重新命名",
     "delete": "刪除播放清單",
@@ -958,7 +964,7 @@
     "addedToast": "已將 {{count}} 首歌曲加入播放清單。",
     "createdAndAddedToast": "已建立播放清單並加入 {{count}} 首歌曲。",
     "removedFromPlaylistToast": "已從播放清單移除 {{count}} 首歌曲。",
-    "section": "Playlists",
+    "section": "播放清單",
     "newPlaylist": "新增播放清單…",
     "removeFromPlaylist": "從播放清單移除"
   },
@@ -971,8 +977,8 @@
     "removeSingerAriaLabel": "移除 {{name}}",
     "confirmRemoveSinger": "移除歌手",
     "confirmRemoveSingerMessage": "這位歌手已被指派到佇列中的歌曲。移除歌手時，也會將這些歌曲從佇列中移除。",
-    "nextSinger": "Next singer",
-    "addSinger": "Add singer"
+    "nextSinger": "下一位歌手",
+    "addSinger": "加入歌手"
   },
   "libraryRecovery": {
     "title": "找不到你的曲庫",
@@ -984,18 +990,18 @@
     "locateDescription": "如果資料夾被移動或重新命名，請重新選擇它。",
     "otherLibraries": "開啟其他曲庫",
     "dialogTitleLocate": "尋找你的卡拉OK曲庫",
-    "createNew": "Create new library…",
-    "switchLibrary": "Switch library"
+    "createNew": "建立新曲庫…",
+    "switchLibrary": "切換曲庫"
   },
   "errors": {
     "library_unavailable": "沒有開啟的曲庫",
-    "streaming_source_unavailable": "Source unavailable",
-    "streaming_unsupported_operation": "Operation not supported",
-    "streaming_source_not_found": "Source not found",
-    "streaming_challenge_expired": "Sign-in challenge expired",
-    "streaming_invalid_cursor": "This page expired. Load it again.",
-    "streaming_work_active": "Source work is active",
-    "streaming_cancelled": "Source operation cancelled",
+    "streaming_source_unavailable": "音源無法使用",
+    "streaming_unsupported_operation": "不支援此操作",
+    "streaming_source_not_found": "找不到音源",
+    "streaming_challenge_expired": "登入驗證已過期",
+    "streaming_invalid_cursor": "此頁面已過期，請重新載入。",
+    "streaming_work_active": "此音源正在處理其他操作",
+    "streaming_cancelled": "音源操作已取消",
     "database_unavailable": "資料庫錯誤",
     "media_read_failed": "匯入失敗",
     "song_not_found": "找不到歌曲",
@@ -1034,32 +1040,32 @@
   },
   "catalog": {
     "streaming": {
-      "title": "Streaming Source",
+      "title": "串流音源",
       "signOut": "登出",
       "sessionExpired": "工作階段已過期，請重新登入。",
       "liked": "喜歡的歌曲",
-      "playlists": "歌單",
-      "searchPlaceholder": "Search source songs",
+      "playlists": "播放清單",
+      "searchPlaceholder": "搜尋此音源的歌曲",
       "importTrack": "匯入",
-      "importPlaylist": "匯入歌單",
-      "connect": "Sign in",
+      "importPlaylist": "匯入播放清單",
+      "connect": "登入",
       "clearSearch": "清除搜尋",
-      "tabsLabel": "Source library sections",
+      "tabsLabel": "音源曲庫分頁",
       "resultsTab": "「{{query}}」的搜尋結果",
       "accountMenu": "帳號選單",
       "importTrackLabel": "匯入「{{title}}」",
       "statusNoRights": "無播放權限",
-      "statusNoRightsHint": "Your account cannot play this song, so it cannot be imported.",
+      "statusNoRightsHint": "你的帳號沒有這首歌的播放權限，因此無法匯入。",
       "statusTrial": "僅限試聽片段",
-      "statusTrialHint": "Only a trial clip is available, so this song cannot be imported.",
+      "statusTrialHint": "這首歌僅限試聽片段，因此無法匯入。",
       "statusImporting": "正在匯入…",
       "statusImported": "已在曲庫中",
       "statusFailed": "匯入失敗",
       "likedEmpty": "沒有喜歡的歌曲",
-      "playlistsEmpty": "沒有歌單",
-      "playlistTracksEmpty": "這個歌單裡沒有歌曲",
+      "playlistsEmpty": "沒有播放清單",
+      "playlistTracksEmpty": "這個播放清單裡沒有歌曲",
       "resultsEmpty": "沒有「{{query}}」的搜尋結果",
-      "playlistEmpty": "這個歌單裡沒有歌曲",
+      "playlistEmpty": "這個播放清單裡沒有歌曲",
       "loadFailed": "無法載入此清單。",
       "importDone": "已匯入 {{imported}} 首 · 略過 {{skipped}} 首",
       "viewSkipped": "檢視已略過",
@@ -1070,9 +1076,9 @@
         "import_failed": "匯入失敗"
       },
       "importProgressLabel": "正在匯入",
-      "connectTitle": "Connect your account",
-      "connectBody": "登入後可瀏覽你喜歡的歌曲和歌單，並匯入可以播放的歌曲。匯入的檔案歸你的曲庫所有。",
-      "connectHintWindow": "Complete sign-in in the source window.",
+      "connectTitle": "連結你的帳號",
+      "connectBody": "登入後可瀏覽你喜歡的歌曲和播放清單，並匯入可以播放的歌曲。匯入的檔案歸你的曲庫所有。",
+      "connectHintWindow": "請在音源視窗中完成登入。",
       "connectHintRights": "沒有播放權限或僅有試聽片段的歌曲無法匯入。",
       "signInFailed": "登入失敗：{{message}}",
       "songCount_other": "{{count}} 首歌曲",
@@ -1099,23 +1105,23 @@
       "importingProgress": "正在匯入第 {{completed}} / {{total}} 首",
       "loadingMore": "正在載入更多歌曲…",
       "refusalReason": {
-        "trial_clip": "Only a trial clip is available",
+        "trial_clip": "僅限試聽片段",
         "no_play_rights": "無播放權限",
         "empty_url": "沒有可用音訊",
-        "unavailable": "This source cannot provide this song"
+        "unavailable": "此音源無法提供這首歌"
       },
       "cantPlayTitle": "無法播放「{{title}}」",
       "streamUnavailable": "線上預覽暫時無法使用，已略過。",
       "importToSing": "匯入後演唱",
       "previewHint": "線上試聽。匯入歌曲後即可演唱、分離人聲或新增歌詞。",
-      "search": "Search",
-      "results": "Search results",
-      "loadMore": "Load more",
-      "importLoaded": "Import loaded songs",
-      "scanCode": "Scan to sign in",
+      "search": "搜尋",
+      "results": "搜尋結果",
+      "loadMore": "載入更多",
+      "importLoaded": "匯入已載入的歌曲",
+      "scanCode": "掃描 QR 碼登入",
       "unavailable": "音源無法使用，可在偏好設定中管理。",
-      "noOperations": "This source has no supported browsing operations.",
-      "signedIn": "Signed in",
+      "noOperations": "此音源不支援瀏覽。",
+      "signedIn": "已登入",
       "playableMatch": {
         "find": "尋找可播放版本",
         "findLabel": "尋找「{{title}}」的可播放版本",
@@ -1126,7 +1132,7 @@
         "loading": "正在尋找可播放版本…",
         "empty": "在你的其他音源中找不到可播放版本。",
         "import": "匯入",
-        "remember": "Remember match"
+        "remember": "記住配對"
       },
       "playlistMatch": {
         "find": "尋找可播放版本（{{count}}）",
@@ -1172,13 +1178,56 @@
     "popoverHint": "公開的影片或播放清單。內容從 YouTube 播放，OpenKara 不會下載音訊。"
   },
   "songInfo": {
-    "path": "Location",
-    "title": "Song info"
+    "path": "檔案位置",
+    "title": "歌曲資訊"
   },
   "a11y": {
-    "libraryActions": "Library actions",
-    "separateAll": "Separate all songs",
-    "mainContent": "Main content"
+    "libraryActions": "曲庫操作",
+    "separateAll": "分離所有歌曲",
+    "mainContent": "主要內容",
+    "airplayToggle": "切換 AirPlay 觀眾畫面輸出",
+    "audienceStage": "觀眾版卡拉OK舞台",
+    "backToLibrary": "返回曲庫",
+    "cdgFrame": "CD+G 影像畫格",
+    "cdgStage": "CD+G 舞台",
+    "chooseDisplay": "選擇觀眾用顯示器",
+    "connectAccount": "連結你的帳號",
+    "coverArt": "封面",
+    "createPlaylist": "建立播放清單",
+    "dismiss": "關閉",
+    "expandStems": "展開音軌",
+    "fullscreenControls": "全螢幕播放控制項",
+    "keyTempoControls": "調性與速度控制項",
+    "localOutput": "本機顯示器輸出",
+    "lyricsControls": "歌詞控制項",
+    "lyricsPanel": "歌詞面板",
+    "lyricsTimingSize": "歌詞時間與字級控制項",
+    "noDisplays": "尚未找到顯示器。",
+    "nowPlaying": "正在播放",
+    "pasteYoutubeLink": "貼上 YouTube 影片或播放清單的連結。",
+    "playbackBar": "播放列",
+    "playbackControls": "播放控制項",
+    "playbackStage": "播放舞台",
+    "queuePanel": "待播清單面板",
+    "remoteCacheLimit": "遠端曲庫快取容量上限",
+    "resolvingLink": "正在讀取連結…",
+    "rotationControls": "輪唱控制項",
+    "scanToSignIn": "掃描 QR 碼登入",
+    "searchLibrary": "搜尋曲庫",
+    "searchOnlineSources": "搜尋線上來源",
+    "seekBar": "播放進度滑桿",
+    "seekWaveform": "播放定位波形",
+    "selectMonitor": "選擇顯示器",
+    "sidebar": "側欄",
+    "signInInSourceWindow": "請在音源視窗中完成登入。",
+    "soundControls": "聲音控制項",
+    "sourceSections": "音源曲庫分頁",
+    "stemMixer": "音軌混音器",
+    "stemVolumeControls": "音軌音量控制項",
+    "stereoMeter": "立體聲音量表",
+    "streamingBrowser": "串流音源瀏覽器",
+    "windowChrome": "視窗控制項",
+    "youtubeStage": "YouTube 舞台"
   },
   "phone": {
     "failed": "OpenKara 無法完成：{{message}}",

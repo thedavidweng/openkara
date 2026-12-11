@@ -75,15 +75,15 @@
     "getStarted": "Başla",
     "back": "Geri",
     "modelDownloadHint": "Model ve ayırma modülü, bir şarkıyı ilk ayırdığınızda otomatik olarak indirilir.",
-    "continue": "Continue",
-    "doneDescription": "Your library is ready. You can import songs, adjust sources, and change these choices later in Settings.",
-    "doneTitle": "You’re all set"
+    "continue": "Devam et",
+    "doneDescription": "Kitaplığınız hazır. Şarkıları içe aktarabilir, kaynakları yönetebilir ve bu seçimleri daha sonra ayarlardan değiştirebilirsiniz.",
+    "doneTitle": "Kurulum tamamlandı"
   },
   "sidebar": {
     "library": "Kitaplık",
     "allTracks": "Tüm Parçalar",
     "separated": "Ayrılmış",
-    "localMusic": "Songs",
+    "localMusic": "Şarkılar",
     "resize": "Kenar çubuğunu yeniden boyutlandır",
     "widthValue": "{{width}} px",
     "sortMode": {
@@ -112,20 +112,20 @@
     },
     "onlineSources": "Çevrimiçi kaynaklar",
     "youtubeLink": "YouTube bağlantısı",
-    "separateAllMenu": "Separate all…",
+    "separateAllMenu": "Tümünü Ayır…",
     "confirmSeparateAll": {
-      "title": "Separate all songs",
-      "message": "This will separate every separable song using {{mode}} mode.",
-      "confirm": "Separate all"
+      "title": "Tüm Şarkıları Ayır",
+      "message": "Ayırmaya uygun tüm şarkılar {{mode}} modu kullanılarak ayrılacak.",
+      "confirm": "Tümünü Ayır"
     },
     "sync": {
-      "upToDate": "Up to date",
-      "publishing": "Publishing",
-      "offline": "Offline",
-      "choiceNeeded": "Choice needed",
-      "keepThisMac": "Keep this Mac’s changes",
-      "keepThisComputer": "Keep this computer’s changes",
-      "useOtherDevice": "Use the other device’s library"
+      "upToDate": "Güncel",
+      "publishing": "Değişiklikler gönderiliyor",
+      "offline": "Çevrimdışı",
+      "choiceNeeded": "Seçim gerekiyor",
+      "keepThisMac": "Bu Mac’teki değişiklikleri sakla",
+      "keepThisComputer": "Bu bilgisayardaki değişiklikleri sakla",
+      "useOtherDevice": "Diğer aygıttaki kitaplığı kullan"
     }
   },
   "toolbar": {
@@ -156,7 +156,8 @@
     "copy": "Kopyala",
     "paste": "Yapıştır",
     "selectAll": "Tümünü Seç",
-    "checkForUpdates": "Check for Updates…"
+    "checkForUpdates": "Güncellemeleri denetle…",
+    "toggleSidebar": "Kenar çubuğunu göster veya gizle"
   },
   "library": {
     "noTracks": "Henüz parça yok",
@@ -178,19 +179,19 @@
     "fetchLyricsOnline": "Sözleri Çevrimiçi Getir",
     "language": "Söz Dili",
     "languageAuto": "Otomatik algıla",
-    "language_mandarin": "Mandarin",
+    "language_mandarin": "Mandarin Çincesi",
     "language_cantonese": "Kantonca",
     "language_japanese": "Japonca",
     "language_korean": "Korece",
     "language_cyrillic": "Kiril",
     "language_thai": "Tayca",
-    "language_devanagari": "Devanagari",
-    "language_gujarati": "Gujarati",
-    "language_gurmukhi": "Gurmukhi",
-    "language_telugu": "Telugu",
-    "language_kannada": "Kannada",
-    "language_odia": "Odia",
-    "language_tamil": "Tamil",
+    "language_devanagari": "Devanagari yazısı",
+    "language_gujarati": "Guceratça",
+    "language_gurmukhi": "Gurmukhi yazısı",
+    "language_telugu": "Teluguca",
+    "language_kannada": "Kannadaca",
+    "language_odia": "Odiaca",
+    "language_tamil": "Tamilce",
     "editInfo": "Bilgiyi Düzenle",
     "properties": "Özellikler",
     "queueAllSelected": "Seçilenleri Kuyruğa Ekle ({{count}})",
@@ -200,7 +201,7 @@
       "title": "Bir CD+G ses dosyası seçin",
       "message": "{{cdgName}}, birden fazla seçili ses dosyasıyla eşleşiyor. Bu grafik dosyasını hangi parçanın kullanacağını seçin.",
       "skip": "CD+G eşleştirmesini atla",
-      "pair": "Pair with matching audio"
+      "pair": "İlgili ses dosyasıyla eşleştir"
     },
     "importPrompt": {
       "confirmTitle": "İçe aktarmayı onayla",
@@ -221,7 +222,12 @@
       "applyToRemaining": "Kalan çakışmalara uygula",
       "librarySong": "Kitaplıktaki şarkı",
       "incoming": "Gelen dosya"
-    }
+    },
+    "upgradeToFourStem": "4 katmana yükselt",
+    "separateStems": "Katmanlara ayır",
+    "removeInstrumental": "Enstrümantal işaretini kaldır",
+    "markInstrumental": "Enstrümantal olarak işaretle",
+    "compressToTwoStem": "2 katmana indir"
   },
   "player": {
     "showLyrics": "Şarkı sözlerini göster",
@@ -248,7 +254,7 @@
     "keyTempo": "Ton ve tempo",
     "keyTempoState": "Ton {{key}}, tempo {{tempo}}",
     "key": "Ton",
-    "tempo": "Tempo",
+    "tempo": "Şarkı temposu",
     "lowerKey": "Tonu düşür",
     "raiseKey": "Tonu yükselt",
     "resetKey": "Tonu sıfırla",
@@ -283,9 +289,10 @@
     "dragEndBefore": "{{title}}, {{overTitle}} öncesine bırakıldı.",
     "dragEndAfter": "{{title}}, {{overTitle}} sonrasına bırakıldı.",
     "dragCancel": "Kuyruğu yeniden sıralama iptal edildi.",
-    "filterSinger": "Filter singer {{singer}}",
-    "removeSinger": "Remove singer {{singer}}",
-    "item": "Queue item {{title}}"
+    "filterSinger": "Sırada yalnızca {{singer}} için eklenen şarkıları göster",
+    "removeSinger": "Söyleyenler listesinden {{singer}} adlı kişiyi çıkar",
+    "item": "Çalma sırasında {{title}}",
+    "shuffle": "Sırayı karıştır"
   },
   "stems": {
     "vocals": "Vokal",
@@ -300,7 +307,7 @@
     "backingVocal": "Geri vokal",
     "leadVocal": "Ana vokal",
     "namedLeadVocal": "Ana vokal ({{name}})",
-    "separateToAdjust": "Separate this song to adjust vocals and accompaniment"
+    "separateToAdjust": "Vokal ve eşliği ayarlamak için bu şarkıyı ayırın"
   },
   "lyrics": {
     "noLyrics": "Bu parça için söz yok",
@@ -342,8 +349,8 @@
     "singer2": "Şarkıcı 2",
     "both": "İkisi de",
     "singer": "Şarkıcı",
-    "importFile": "Import lyrics file…",
-    "pageIndicator": "Page {{page}} / {{pages}}"
+    "importFile": "Şarkı sözü dosyasını içe aktar…",
+    "pageIndicator": "Sayfa {{page}} / {{pages}}"
   },
   "songEdit": {
     "title": "Şarkı Bilgisini Düzenle",
@@ -491,13 +498,13 @@
       "tabs": {
         "installed": "Yüklü ({{count}})",
         "discover": "Keşfet",
-        "installedPlain": "Installed"
+        "installedPlain": "Yüklü kaynaklar"
       },
       "updateAvailable": "Güncelleme var",
       "open": "Aç",
       "moreActions": "{{name}} için diğer işlemler",
-      "moreActionsFor": "More actions for {{name}}",
-      "update": "Update",
+      "moreActionsFor": "{{name}} için diğer işlemler",
+      "update": "Güncelle",
       "lastError": "Bu kaynağın son eylemi başarısız oldu. Yeniden deneyin."
     },
     "title": "Ayarlar",
@@ -567,36 +574,36 @@
       "deleteRemoteRepositoryWarning": "Bu işlem {{provider}} içindeki {{path}} konumundan uzak depoyu kalıcı olarak siler. Yalnızca bu cihazın bağlantısını kaldırmak için {{disconnectAction}} seçeneğini seçin.",
       "remoteDeletionSkipped": "Yerel bağlantı kaldırıldı, ancak OpenKara mevcut bağlantı veya kimlik bilgileriyle erişemediği için uzak depo {{provider}} içinde kalıyor. Gerekirse yeniden bağlanın ve {{provider}} içinden silin.",
       "icloudDrive": "iCloud Drive",
-      "icloudDescription": "Library, installed sources and their data sync across your Macs. Sign-ins stay on each Mac.",
-      "syncedByOtherApp": "This folder is synced by another app",
-      "icloudChoiceMessage": "No iCloud Drive library exists yet. Create an empty library, or move the active local library into iCloud Drive. The old folder is left untouched.",
-      "icloudCreate": "Create library",
-      "icloudMoveActive": "Move active library",
-      "active": "Active",
-      "addLibrary": "Add library…",
-      "browse": "Choose…",
-      "chooseFolder": "Choose a library folder",
-      "chooseRemoteFolder": "Choose a folder",
-      "connect": "Connect",
-      "createNewFolder": "Create new folder",
-      "deleteFiles": "Delete library files",
-      "moreActions": "More actions for {{name}}",
-      "noRemoteFolders": "No folders found. You can create a new one.",
-      "removeFromList": "Remove from list",
-      "removeLibraryMessage": "Removing from the list keeps the files. Deleting library files permanently removes the songs and data in this library.",
-      "removeLibraryTitle": "Remove “{{name}}”?",
-      "reveal": "Reveal in Finder",
-      "use": "Use",
-      "webdavFolderFailed": "The server was reached, but the library folder could not be opened or created.",
-      "webdavSignInFailed": "The server rejected the username or password.",
-      "webdavUnreachable": "OpenKara could not reach the server. Check the address and network connection.",
-      "addFolder": "Folder on this computer",
-      "addFolderDescription": "Use a folder on this Mac or an external drive.",
-      "addICloudDescription": "Use the OpenKara folder in iCloud Drive.",
-      "folder": "Folder",
-      "icloudSection": "Syncing",
-      "addLibraryTitle": "Add library",
-      "addAction": "Add"
+      "icloudDescription": "Kitaplığınız, yüklü kaynaklar ve bu kaynakların verileri Mac’leriniz arasında eşzamanlanır. Oturumlar her Mac’te ayrı kalır.",
+      "syncedByOtherApp": "Bu klasörü başka bir uygulama eşzamanlıyor",
+      "icloudChoiceMessage": "iCloud Drive’da henüz bir kitaplık yok. Boş bir kitaplık oluşturabilir veya etkin yerel kitaplığı iCloud Drive’a taşıyabilirsiniz. Eski klasör olduğu gibi kalır.",
+      "icloudCreate": "Kitaplık oluştur",
+      "icloudMoveActive": "Etkin kitaplığı taşı",
+      "active": "Etkin",
+      "addLibrary": "Kitaplık ekle…",
+      "browse": "Seç…",
+      "chooseFolder": "Bir kitaplık klasörü seçin",
+      "chooseRemoteFolder": "Bir klasör seçin",
+      "connect": "Bağlan",
+      "createNewFolder": "Yeni klasör oluştur",
+      "deleteFiles": "Kitaplık dosyalarını sil",
+      "moreActions": "{{name}} için diğer işlemler",
+      "noRemoteFolders": "Klasör bulunamadı. Yeni bir klasör oluşturabilirsiniz.",
+      "removeFromList": "Listeden kaldır",
+      "removeLibraryMessage": "Kitaplığı listeden kaldırırsanız dosyalar saklanır. Kitaplık dosyalarını silerseniz bu kitaplıktaki şarkılar ve veriler kalıcı olarak silinir.",
+      "removeLibraryTitle": "“{{name}}” kaldırılsın mı?",
+      "reveal": "Finder’da Göster",
+      "use": "Kullan",
+      "webdavFolderFailed": "Sunucuya bağlanıldı ancak kitaplık klasörü açılamadı veya oluşturulamadı.",
+      "webdavSignInFailed": "Sunucu kullanıcı adını veya parolayı kabul etmedi.",
+      "webdavUnreachable": "OpenKara sunucuya ulaşamadı. Adresi ve ağ bağlantısını kontrol edin.",
+      "addFolder": "Bu bilgisayardaki klasör",
+      "addFolderDescription": "Bu Mac’teki veya harici bir sürücüdeki bir klasörü kullanın.",
+      "addICloudDescription": "iCloud Drive’daki OpenKara klasörünü kullanın.",
+      "folder": "Klasör",
+      "icloudSection": "Eşzamanlama",
+      "addLibraryTitle": "Kitaplık ekle",
+      "addAction": "Ekle"
     },
     "stemMode": {
       "label": "Katman Ayırma Modu",
@@ -605,9 +612,9 @@
       "twoStemDescription": "Vokal + Eşlik",
       "fourStem": "4 Katman",
       "fourStemDescription": "Vokal + Davul + Bas + Diğer",
-      "fourStemPlain": "Vocals, drums, bass and other",
-      "twoStemPlain": "Vocals and accompaniment",
-      "mode": "Mode"
+      "fourStemPlain": "Vokal, davul, bas ve diğer",
+      "twoStemPlain": "Vokal ve eşlik",
+      "mode": "Ayırma modu"
     },
     "modelVariant": {
       "label": "Yapay Zeka Modeli",
@@ -627,9 +634,9 @@
       "statusReadFailed": "Model durumu okunamadı.",
       "delete": "Sil",
       "download": "İndir",
-      "highQuality": "Higher quality",
-      "standard": "Standard",
-      "model": "Model"
+      "highQuality": "Daha yüksek kalite",
+      "standard": "Standart",
+      "model": "Ayırma modeli"
     },
     "runtime": {
       "label": "Ayırma modülü",
@@ -681,8 +688,8 @@
     "outputDevice": {
       "label": "Çıkış Aygıtı",
       "systemDefault": "Sistem Varsayılanı",
-      "description": "Choose where playback sound is sent.",
-      "output": "Output"
+      "description": "Çalma sesinin hangi aygıta gönderileceğini seçin.",
+      "output": "Ses çıkışı"
     },
     "eq": {
       "label": "Ekolayzer",
@@ -707,8 +714,8 @@
       "presetTrebleBoost": "Tiz Artırma",
       "presetWarm": "Sıcak",
       "presetBright": "Parlak",
-      "presetRock": "Rock",
-      "presetPop": "Pop",
+      "presetRock": "Rock müzik",
+      "presetPop": "Pop müzik",
       "gainValue": "{{value}} dB",
       "minimumGain": "-12 dB",
       "neutralGain": "0",
@@ -746,7 +753,7 @@
     },
     "language": {
       "label": "Dil",
-      "description": "Choose the language used in OpenKara."
+      "description": "OpenKara’da kullanılacak dili seçin."
     },
     "dangerZone": {
       "label": "Tehlikeli Bölge",
@@ -769,7 +776,7 @@
       "deleteRuntime": "Ayırma modülünü sil",
       "deleteRuntimeDescription": "Ayırma modülünü bu aygıttan kaldırır. Bir şarkı ayırdığınızda OpenKara onu yeniden indirir.",
       "deleteRuntimeButton": "Sil",
-      "note": "These actions cannot be undone. OpenKara asks before deleting anything."
+      "note": "Bu işlemler geri alınamaz. OpenKara silmeden önce onayınızı ister."
     },
     "confirmDeleteStems": {
       "title": "Tüm Ayrılmış Katmanları Sil",
@@ -794,10 +801,10 @@
     "executionProvider": {
       "label": "Donanım Hızlandırma",
       "description": "OpenKara'nın bu aygıtta yapay zeka katman ayırmayı nasıl çalıştıracağını seçin.",
-      "cpu": "CPU",
+      "cpu": "Bilgisayarın işlemcisi",
       "note": "Değişiklikler bir sonraki ayırmada geçerli olur.",
-      "acceleration": "Acceleration",
-      "webgpuPlain": "Graphics card",
+      "acceleration": "Hızlandırma",
+      "webgpuPlain": "Ekran kartı",
       "xnnpackPlain": "Optimize edilmiş CPU"
     },
     "integrity": {
@@ -837,10 +844,10 @@
       "clearButton": "Önbelleği Temizle",
       "clearing": "Temizleniyor…",
       "evicted": "{{count}} girdi temizlendi.",
-      "clearMessage": "Songs kept for offline playback will be removed. They download again when you play them.",
-      "clearTitle": "Clear offline storage?",
-      "limit": "Storage limit",
-      "usage": "Used: {{used}} of {{limit}}"
+      "clearMessage": "Çevrimdışı çalmak için saklanan şarkılar kaldırılacak. Bu şarkıları çaldığınızda yeniden indirilirler.",
+      "clearTitle": "Çevrimdışı depolama temizlensin mi?",
+      "limit": "Depolama sınırı",
+      "usage": "Kullanılan alan: {{used}} / {{limit}}"
     },
     "remoteDiagnostics": {
       "label": "Uzak Tanılama",
@@ -851,16 +858,16 @@
       "lastError": "Son hata",
       "recentOps": "Son işlemler",
       "refresh": "Yenile",
-      "conflictTitle": "This library changed on another device.",
-      "conflictBody": "Choose which version to keep. Neither choice affects playback.",
+      "conflictTitle": "Bu kitaplık başka bir aygıtta değiştirildi.",
+      "conflictBody": "Hangi sürümün saklanacağını seçin. Seçiminiz çalmayı etkilemez.",
       "conflictSongs": "İki cihazda da değişti:",
       "conflictWholeRepository": "Bu çakışma kitaplık genelindeki değişiklikleri içeriyor. Değişikliklerinizi korumak tüm uzak kitaplığı bu cihazdaki kitaplıkla değiştirir ve diğer cihazlarda yapılan değişiklikler kaybolabilir. Uzak sürümü kullanmak yayımlanmamış değişikliklerinizi siler.",
-      "conflictKeepLocal": "Keep this Mac's changes",
-      "conflictUseRemote": "Use the other device's library",
-      "stateUpToDate": "Up to date",
-      "statePublishing": "Publishing…",
-      "stateOffline": "Offline – changes saved on this device",
-      "stateChoiceNeeded": "Choice needed"
+      "conflictKeepLocal": "Bu Mac’teki değişiklikleri sakla",
+      "conflictUseRemote": "Diğer aygıttaki kitaplığı kullan",
+      "stateUpToDate": "Güncel",
+      "statePublishing": "Değişiklikler gönderiliyor…",
+      "stateOffline": "Çevrimdışı · Değişiklikler bu aygıta kaydedildi",
+      "stateChoiceNeeded": "Seçim gerekiyor"
     },
     "modelUpdate": {
       "checkButton": "Güncellemeleri denetle",
@@ -869,8 +876,8 @@
       "checkFailed": "Güncelleme denetimi başarısız oldu.",
       "updateAvailable": "{{variant}} güncellemesi mevcut ({{version}})",
       "updateButton": "Güncelle",
-      "description": "Check whether updated separation models are available.",
-      "label": "Model updates"
+      "description": "Ayırma modelleri için güncelleme olup olmadığını denetleyin.",
+      "label": "Model güncellemeleri"
     },
     "about": {
       "label": "Hakkında",
@@ -879,14 +886,14 @@
       "build": "derleme",
       "system": "Sistem",
       "catalog": "Katalog",
-      "model": "Model",
+      "model": "Ayırma modeli",
       "modelPath": "Model dosyası",
       "logFile": "Günlük dosyası",
       "reportHint": "Hata mı bildiriyorsunuz? Bu bilgileri raporunuza kopyalayın ve yukarıda gösterilen günlük dosyasını ekleyin.",
       "copyDebugInfo": "Hata ayıklama bilgisini kopyala",
       "copied": "Kopyalandı!",
-      "license": "License",
-      "licensesLink": "View open-source licenses",
+      "license": "Lisans",
+      "licensesLink": "Açık kaynak lisanslarını görüntüle",
       "licenseName": "AGPL-3.0-only"
     },
     "hideUpgradeAll": {
@@ -913,21 +920,21 @@
       "phoneRemote": "Telefon kumandası"
     },
     "remoteStatus": {
-      "label": "Sync Status",
-      "refresh": "Refresh",
-      "upToDate": "Up to date",
-      "publishing": "Publishing…",
-      "offline": "Offline – changes saved on this device",
-      "choiceNeeded": "Choice needed",
-      "conflictKeepComputer": "Keep this computer's changes",
-      "conflictUseOther": "Use the other device's library"
+      "label": "Eşzamanlama durumu",
+      "refresh": "Yenile",
+      "upToDate": "Güncel",
+      "publishing": "Değişiklikler gönderiliyor…",
+      "offline": "Çevrimdışı · Değişiklikler bu aygıta kaydedildi",
+      "choiceNeeded": "Seçim gerekiyor",
+      "conflictKeepComputer": "Bu bilgisayardaki değişiklikleri sakla",
+      "conflictUseOther": "Diğer aygıttaki kitaplığı kullan"
     },
-    "advanced": "Advanced",
+    "advanced": "Gelişmiş",
     "general": {
-      "label": "General",
-      "reporting": "Reporting a bug? Copy this info into your report."
+      "label": "Dil ve Görünüm",
+      "reporting": "Hata mı bildiriyorsunuz? Bu bilgileri hata bildiriminize kopyalayın."
     },
-    "more": "More",
+    "more": "Daha fazla",
     "phoneRemote": {
       "description": "Telefondan şarkı seçmek, çalmayı yönetmek veya söylemek için tarayın.",
       "enable": "Telefonların bağlanmasına izin ver",
@@ -950,7 +957,7 @@
     "retryDownload": "Yeniden Dene"
   },
   "playlist": {
-    "create": "New Playlist…",
+    "create": "Yeni çalma listesi…",
     "name": "Çalma listesi adı",
     "rename": "Yeniden Adlandır",
     "delete": "Çalma Listesini Sil",
@@ -959,7 +966,7 @@
     "addedToast": "Çalma listesine {{count}} şarkı eklendi.",
     "createdAndAddedToast": "Çalma listesi oluşturuldu ve {{count}} şarkı eklendi.",
     "removedFromPlaylistToast": "Çalma listesinden {{count}} şarkı kaldırıldı.",
-    "section": "Playlists",
+    "section": "Çalma listeleri",
     "newPlaylist": "Yeni Çalma Listesi…",
     "removeFromPlaylist": "Çalma Listesinden Kaldır"
   },
@@ -972,8 +979,8 @@
     "removeSingerAriaLabel": "{{name}} adlı kişiyi kaldır",
     "confirmRemoveSinger": "Şarkıcıyı Kaldır",
     "confirmRemoveSingerMessage": "Bu şarkıcı, kuyruktaki şarkılara atanmış. Şarkıcıyı kaldırmak, bu şarkıları da kuyruktan kaldırır.",
-    "nextSinger": "Next singer",
-    "addSinger": "Add singer"
+    "nextSinger": "Sıradaki söyleyen",
+    "addSinger": "Söyleyecek kişi ekle"
   },
   "libraryRecovery": {
     "title": "Kitaplığınız bulunamadı",
@@ -985,18 +992,18 @@
     "locateDescription": "Klasör taşındıysa veya yeniden adlandırıldıysa onu seçin.",
     "otherLibraries": "Başka bir kitaplık aç",
     "dialogTitleLocate": "Karaoke Kitaplığınızı bulun",
-    "createNew": "Create new library…",
-    "switchLibrary": "Switch library"
+    "createNew": "Yeni kitaplık oluştur…",
+    "switchLibrary": "Kitaplığı değiştir"
   },
   "errors": {
     "library_unavailable": "Açık kitaplık yok",
-    "streaming_source_unavailable": "Source unavailable",
-    "streaming_unsupported_operation": "Operation not supported",
-    "streaming_source_not_found": "Source not found",
-    "streaming_challenge_expired": "Sign-in challenge expired",
-    "streaming_invalid_cursor": "This page expired. Load it again.",
-    "streaming_work_active": "Source work is active",
-    "streaming_cancelled": "Source operation cancelled",
+    "streaming_source_unavailable": "Kaynak kullanılamıyor",
+    "streaming_unsupported_operation": "İşlem desteklenmiyor",
+    "streaming_source_not_found": "Kaynak bulunamadı",
+    "streaming_challenge_expired": "Oturum açma isteğinin süresi doldu",
+    "streaming_invalid_cursor": "Bu sayfanın süresi doldu. Sayfayı yeniden yükleyin.",
+    "streaming_work_active": "Bu kaynakta bir işlem sürüyor",
+    "streaming_cancelled": "Kaynaktaki işlem iptal edildi",
     "database_unavailable": "Veritabanı Hatası",
     "media_read_failed": "İçe Aktarma Başarısız",
     "song_not_found": "Şarkı Bulunamadı",
@@ -1035,24 +1042,24 @@
   },
   "catalog": {
     "streaming": {
-      "title": "Streaming Source",
+      "title": "Çevrimiçi müzik kaynağı",
       "signOut": "Oturumu kapat",
       "sessionExpired": "Oturumun süresi doldu. Yeniden oturum açın.",
       "liked": "Beğenilen şarkılar",
       "playlists": "Çalma listeleri",
-      "searchPlaceholder": "Search source songs",
+      "searchPlaceholder": "Bu kaynakta şarkı ara",
       "importTrack": "Aktar",
       "importPlaylist": "Çalma listesini aktar",
-      "connect": "Sign in",
+      "connect": "Oturum aç",
       "clearSearch": "Aramayı temizle",
-      "tabsLabel": "Source library sections",
+      "tabsLabel": "Kaynağın kitaplık bölümleri",
       "resultsTab": "“{{query}}” için sonuçlar",
       "accountMenu": "Hesap menüsü",
       "importTrackLabel": "“{{title}}” şarkısını aktar",
       "statusNoRights": "Çalma hakkı yok",
-      "statusNoRightsHint": "Your account cannot play this song, so it cannot be imported.",
+      "statusNoRightsHint": "Hesabınızın bu şarkıyı çalma hakkı olmadığı için şarkı aktarılamaz.",
       "statusTrial": "Yalnızca deneme klibi",
-      "statusTrialHint": "Only a trial clip is available, so this song cannot be imported.",
+      "statusTrialHint": "Yalnızca deneme klibi bulunduğu için bu şarkı aktarılamaz.",
       "statusImporting": "Aktarılıyor…",
       "statusImported": "Kitaplıkta",
       "statusFailed": "Aktarma başarısız",
@@ -1071,9 +1078,9 @@
         "import_failed": "Aktarma başarısız"
       },
       "importProgressLabel": "Aktarma sürüyor",
-      "connectTitle": "Connect your account",
+      "connectTitle": "Hesabınızı bağlayın",
       "connectBody": "Beğendiğin şarkılara ve çalma listelerine göz atmak, çalabildiklerini aktarmak için oturum aç. Aktarılan dosyalar kitaplığına aittir.",
-      "connectHintWindow": "Complete sign-in in the source window.",
+      "connectHintWindow": "Oturum açma işlemini kaynak penceresinde tamamlayın.",
       "connectHintRights": "Çalma hakkı olmayan veya yalnızca deneme klibi bulunan şarkılar aktarılamaz.",
       "signInFailed": "Oturum açılamadı: {{message}}",
       "songCount_one": "{{count}} şarkı",
@@ -1101,23 +1108,23 @@
       "importingProgress": "{{total}} şarkıdan {{completed}} içe aktarılıyor",
       "loadingMore": "Daha fazla şarkı yükleniyor…",
       "refusalReason": {
-        "trial_clip": "Only a trial clip is available",
+        "trial_clip": "Yalnızca deneme klibi",
         "no_play_rights": "Çalma hakkı yok",
         "empty_url": "Ses kullanılamıyor",
-        "unavailable": "This source cannot provide this song"
+        "unavailable": "Bu şarkı bu kaynakta kullanılamıyor"
       },
       "cantPlayTitle": "“{{title}}” oynatılamıyor",
       "streamUnavailable": "Akış şu anda kullanılamıyor, bu yüzden atlandı.",
       "importToSing": "Söylemek için içe aktar",
       "previewHint": "Akış önizlemesi. Şarkıyı söylemek, vokali ayırmak veya söz eklemek için içe aktarın.",
-      "search": "Search",
-      "results": "Search results",
-      "loadMore": "Load more",
-      "importLoaded": "Import loaded songs",
-      "scanCode": "Scan to sign in",
+      "search": "Ara",
+      "results": "Arama sonuçları",
+      "loadMore": "Daha fazla yükle",
+      "importLoaded": "Yüklenen şarkıları aktar",
+      "scanCode": "Oturum açmak için kodu tarayın",
       "unavailable": "Kaynak kullanılamıyor. Tercihler'den yönetebilirsiniz.",
-      "noOperations": "This source has no supported browsing operations.",
-      "signedIn": "Signed in",
+      "noOperations": "Bu kaynakta şarkılara göz atılamıyor.",
+      "signedIn": "Oturum açık",
       "playableMatch": {
         "find": "Çalınabilir bir sürüm bul",
         "findLabel": "“{{title}}” için çalınabilir bir sürüm bul",
@@ -1128,7 +1135,7 @@
         "loading": "Çalınabilir sürümler aranıyor…",
         "empty": "Diğer kaynaklarınızda çalınabilir bir sürüm bulunamadı.",
         "import": "İçe aktar",
-        "remember": "Remember match"
+        "remember": "Eşleşmeyi hatırla"
       },
       "playlistMatch": {
         "find": "Çalınabilir sürümleri bul ({{count}})",
@@ -1174,13 +1181,56 @@
     "popoverHint": "Herkese açık video veya çalma listesi. YouTube’dan oynatılır — OpenKara sesi indirmez."
   },
   "songInfo": {
-    "path": "Location",
-    "title": "Song info"
+    "path": "Konum",
+    "title": "Şarkı bilgileri"
   },
   "a11y": {
-    "libraryActions": "Library actions",
-    "separateAll": "Separate all songs",
-    "mainContent": "Main content"
+    "libraryActions": "Kitaplık işlemleri",
+    "separateAll": "Tüm şarkıları ayır",
+    "mainContent": "Ana içerik",
+    "airplayToggle": "Seyirci ekranı için AirPlay’i aç veya kapat",
+    "audienceStage": "Seyirci karaoke ekranı",
+    "backToLibrary": "Kitaplığa dön",
+    "cdgFrame": "CD+G video karesi",
+    "cdgStage": "CD+G karaoke ekranı",
+    "chooseDisplay": "Seyirci ekranını seç",
+    "connectAccount": "Hesabınızı bağlayın",
+    "coverArt": "Kapak resmi",
+    "createPlaylist": "Çalma listesi oluştur",
+    "dismiss": "Kapat",
+    "expandStems": "Katmanları göster",
+    "fullscreenControls": "Tam ekran çalma denetimleri",
+    "keyTempoControls": "Ton ve tempo denetimleri",
+    "localOutput": "Yerel ekran çıkışı",
+    "lyricsControls": "Şarkı sözü denetimleri",
+    "lyricsPanel": "Şarkı sözleri paneli",
+    "lyricsTimingSize": "Şarkı sözlerinin zamanlama ve boyut denetimleri",
+    "noDisplays": "Henüz ekran bulunamadı.",
+    "nowPlaying": "Şu anda çalan",
+    "pasteYoutubeLink": "Bir YouTube videosunun veya çalma listesinin bağlantısını yapıştırın.",
+    "playbackBar": "Çalma çubuğu",
+    "playbackControls": "Çalma denetimleri",
+    "playbackStage": "Karaoke ekranı",
+    "queuePanel": "Çalma sırası paneli",
+    "remoteCacheLimit": "Çevrimdışı depolama sınırı",
+    "resolvingLink": "Bağlantı açılıyor…",
+    "rotationControls": "Söyleme sırası denetimleri",
+    "scanToSignIn": "Oturum açmak için kodu tarayın",
+    "searchLibrary": "Kitaplıkta ara",
+    "searchOnlineSources": "Çevrimiçi kaynaklarda ara",
+    "seekBar": "Çalma konumu çubuğu",
+    "seekWaveform": "Çalma konumunu ayarlamak için ses dalgası",
+    "selectMonitor": "Ekran seç",
+    "sidebar": "Kenar çubuğu",
+    "signInInSourceWindow": "Oturum açma işlemini kaynak penceresinde tamamlayın.",
+    "soundControls": "Ses denetimleri",
+    "sourceSections": "Kaynağın kitaplık bölümleri",
+    "stemMixer": "Katman mikseri",
+    "stemVolumeControls": "Katman ses düzeyi denetimleri",
+    "stereoMeter": "Stereo ses düzeyi göstergesi",
+    "streamingBrowser": "Çevrimiçi müzik tarayıcısı",
+    "windowChrome": "Pencere denetimleri",
+    "youtubeStage": "YouTube karaoke ekranı"
   },
   "phone": {
     "failed": "OpenKara bunu yapamadı: {{message}}",

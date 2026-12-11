@@ -75,15 +75,15 @@
     "getStarted": "始める",
     "back": "戻る",
     "modelDownloadHint": "モデルと分離エンジンは、初めて曲を分離するときに自動でダウンロードされます。",
-    "continue": "Continue",
-    "doneDescription": "Your library is ready. You can import songs, adjust sources, and change these choices later in Settings.",
-    "doneTitle": "You’re all set"
+    "continue": "続ける",
+    "doneDescription": "ライブラリの準備ができました。曲の取り込みやソースの管理ができます。今回の選択は、あとから設定で変更できます。",
+    "doneTitle": "設定が完了しました"
   },
   "sidebar": {
     "library": "ライブラリ",
     "allTracks": "すべてのトラック",
     "separated": "分離済み",
-    "localMusic": "Songs",
+    "localMusic": "曲",
     "resize": "サイドバーの幅を変更",
     "widthValue": "{{width}} px",
     "sortMode": {
@@ -112,20 +112,20 @@
     },
     "onlineSources": "オンラインソース",
     "youtubeLink": "YouTube リンク",
-    "separateAllMenu": "Separate all…",
+    "separateAllMenu": "すべて分離…",
     "confirmSeparateAll": {
-      "title": "Separate all songs",
-      "message": "This will separate every separable song using {{mode}} mode.",
-      "confirm": "Separate all"
+      "title": "すべての曲を分離",
+      "message": "分離できるすべての曲を {{mode}} モードで分離します。",
+      "confirm": "すべて分離"
     },
     "sync": {
-      "upToDate": "Up to date",
-      "publishing": "Publishing",
-      "offline": "Offline",
-      "choiceNeeded": "Choice needed",
-      "keepThisMac": "Keep this Mac’s changes",
-      "keepThisComputer": "Keep this computer’s changes",
-      "useOtherDevice": "Use the other device’s library"
+      "upToDate": "最新の状態",
+      "publishing": "変更を同期中",
+      "offline": "オフライン",
+      "choiceNeeded": "選択が必要",
+      "keepThisMac": "この Mac の変更を残す",
+      "keepThisComputer": "このコンピュータの変更を残す",
+      "useOtherDevice": "もう一方のデバイスのライブラリを使用"
     }
   },
   "toolbar": {
@@ -156,7 +156,8 @@
     "copy": "コピー",
     "paste": "貼り付け",
     "selectAll": "すべて選択",
-    "checkForUpdates": "Check for Updates…"
+    "checkForUpdates": "アップデートを確認…",
+    "toggleSidebar": "サイドバーの表示を切り替え"
   },
   "library": {
     "noTracks": "トラックがまだありません",
@@ -199,7 +200,7 @@
       "title": "CD+G 音声ファイルを選択",
       "message": "{{cdgName}} は複数の選択済み音声ファイルと一致します。このグラフィックスファイルを使用するトラックを選んでください。",
       "skip": "CD+G のペアリングをスキップ",
-      "pair": "Pair with matching audio"
+      "pair": "対応する音声ファイルと組み合わせる"
     },
     "importPrompt": {
       "confirmTitle": "インポートの確認",
@@ -210,7 +211,6 @@
     "modelPreparing": "分離モデルを準備しています…",
     "cancelSeparation": "分離をキャンセル",
     "usingCachedSeparation": "キャッシュされた分離結果を使用",
-    "confirmDeleteTitle_one": "Delete {{count}} Track",
     "revealSongFile": "曲ファイルを表示",
     "revealStems": "ステムフォルダを開く",
     "decision": {
@@ -221,7 +221,12 @@
       "applyToRemaining": "残りの衝突に適用",
       "librarySong": "ライブラリの曲",
       "incoming": "取り込むファイル"
-    }
+    },
+    "upgradeToFourStem": "4ステムにアップグレード",
+    "separateStems": "ステムに分離",
+    "removeInstrumental": "インストゥルメンタル指定を解除",
+    "markInstrumental": "インストゥルメンタルに指定",
+    "compressToTwoStem": "2ステムにまとめる"
   },
   "player": {
     "showLyrics": "歌詞を表示",
@@ -283,9 +288,10 @@
     "dragEndBefore": "{{title}} を {{overTitle}} の前に置きました。",
     "dragEndAfter": "{{title}} を {{overTitle}} の後に置きました。",
     "dragCancel": "キューの並べ替えをキャンセルしました。",
-    "filterSinger": "Filter singer {{singer}}",
-    "removeSinger": "Remove singer {{singer}}",
-    "item": "Queue item {{title}}"
+    "filterSinger": "歌い手「{{singer}}」で絞り込む",
+    "removeSinger": "歌い手「{{singer}}」を削除",
+    "item": "再生キューの曲「{{title}}」",
+    "shuffle": "シャッフル"
   },
   "stems": {
     "vocals": "ボーカル",
@@ -300,7 +306,7 @@
     "backingVocal": "バックボーカル",
     "leadVocal": "リードボーカル",
     "namedLeadVocal": "リードボーカル（{{name}}）",
-    "separateToAdjust": "Separate this song to adjust vocals and accompaniment"
+    "separateToAdjust": "この曲を分離すると、ボーカルと伴奏を調整できます"
   },
   "lyrics": {
     "noLyrics": "このトラックの歌詞はありません",
@@ -342,8 +348,8 @@
     "singer2": "歌手 2",
     "both": "両方",
     "singer": "歌手",
-    "importFile": "Import lyrics file…",
-    "pageIndicator": "Page {{page}} / {{pages}}"
+    "importFile": "歌詞ファイルを取り込む…",
+    "pageIndicator": "{{page}} / {{pages}} ページ"
   },
   "songEdit": {
     "title": "曲情報を編集",
@@ -491,13 +497,13 @@
       "tabs": {
         "installed": "インストール済み（{{count}}）",
         "discover": "探す",
-        "installedPlain": "Installed"
+        "installedPlain": "インストール済み"
       },
       "updateAvailable": "アップデートあり",
       "open": "開く",
       "moreActions": "{{name}} のその他の操作",
-      "moreActionsFor": "More actions for {{name}}",
-      "update": "Update",
+      "moreActionsFor": "「{{name}}」のその他の操作",
+      "update": "アップデート",
       "lastError": "このソースの直前の操作に失敗しました。もう一度お試しください。"
     },
     "title": "設定",
@@ -567,36 +573,36 @@
       "deleteRemoteRepositoryWarning": "{{provider}} の {{path}} にあるリモートリポジトリを完全に削除します。このデバイスの接続だけを削除するには、{{disconnectAction}} を選択してください。",
       "remoteDeletionSkipped": "ローカル接続は削除されましたが、現在の接続または認証情報ではアクセスできなかったため、リモートリポジトリは {{provider}} に残っています。必要に応じて再接続し、{{provider}} から削除してください。",
       "icloudDrive": "iCloud Drive",
-      "icloudDescription": "Library, installed sources and their data sync across your Macs. Sign-ins stay on each Mac.",
-      "syncedByOtherApp": "This folder is synced by another app",
-      "icloudChoiceMessage": "No iCloud Drive library exists yet. Create an empty library, or move the active local library into iCloud Drive. The old folder is left untouched.",
-      "icloudCreate": "Create library",
-      "icloudMoveActive": "Move active library",
-      "active": "Active",
-      "addLibrary": "Add library…",
-      "browse": "Choose…",
-      "chooseFolder": "Choose a library folder",
-      "chooseRemoteFolder": "Choose a folder",
-      "connect": "Connect",
-      "createNewFolder": "Create new folder",
-      "deleteFiles": "Delete library files",
-      "moreActions": "More actions for {{name}}",
-      "noRemoteFolders": "No folders found. You can create a new one.",
-      "removeFromList": "Remove from list",
-      "removeLibraryMessage": "Removing from the list keeps the files. Deleting library files permanently removes the songs and data in this library.",
-      "removeLibraryTitle": "Remove “{{name}}”?",
-      "reveal": "Reveal in Finder",
-      "use": "Use",
-      "webdavFolderFailed": "The server was reached, but the library folder could not be opened or created.",
-      "webdavSignInFailed": "The server rejected the username or password.",
-      "webdavUnreachable": "OpenKara could not reach the server. Check the address and network connection.",
-      "addFolder": "Folder on this computer",
-      "addFolderDescription": "Use a folder on this Mac or an external drive.",
-      "addICloudDescription": "Use the OpenKara folder in iCloud Drive.",
-      "folder": "Folder",
-      "icloudSection": "Syncing",
-      "addLibraryTitle": "Add library",
-      "addAction": "Add"
+      "icloudDescription": "ライブラリ、インストール済みのソース、およびそれらのデータは、お使いの Mac 間で同期されます。サインイン情報は各 Mac に残ります。",
+      "syncedByOtherApp": "このフォルダは別のアプリで同期されています",
+      "icloudChoiceMessage": "iCloud Drive にはまだライブラリがありません。空のライブラリを作成するか、現在使用中のローカルライブラリを iCloud Drive に移動してください。元のフォルダはそのまま残ります。",
+      "icloudCreate": "ライブラリを作成",
+      "icloudMoveActive": "使用中のライブラリを移動",
+      "active": "使用中",
+      "addLibrary": "ライブラリを追加…",
+      "browse": "選択…",
+      "chooseFolder": "ライブラリフォルダを選択",
+      "chooseRemoteFolder": "フォルダを選択",
+      "connect": "接続",
+      "createNewFolder": "新しいフォルダを作成",
+      "deleteFiles": "ライブラリのファイルを削除",
+      "moreActions": "「{{name}}」のその他の操作",
+      "noRemoteFolders": "フォルダが見つかりませんでした。新しいフォルダを作成できます。",
+      "removeFromList": "リストから削除",
+      "removeLibraryMessage": "リストから削除しても、ファイルは残ります。ライブラリのファイルを削除すると、このライブラリ内の曲とデータは完全に削除されます。",
+      "removeLibraryTitle": "「{{name}}」を削除しますか？",
+      "reveal": "Finder に表示",
+      "use": "使用",
+      "webdavFolderFailed": "サーバーには接続できましたが、ライブラリフォルダを開くことも作成することもできませんでした。",
+      "webdavSignInFailed": "サーバーがユーザ名またはパスワードを受け付けませんでした。",
+      "webdavUnreachable": "OpenKara はサーバーに接続できませんでした。アドレスとネットワーク接続を確認してください。",
+      "addFolder": "このコンピュータ上のフォルダ",
+      "addFolderDescription": "この Mac または外付けドライブ上のフォルダを使用します。",
+      "addICloudDescription": "iCloud Drive にある OpenKara フォルダを使用します。",
+      "folder": "フォルダ",
+      "icloudSection": "同期",
+      "addLibraryTitle": "ライブラリを追加",
+      "addAction": "追加"
     },
     "stemMode": {
       "label": "ステム分離モード",
@@ -605,9 +611,9 @@
       "twoStemDescription": "ボーカル + 伴奏",
       "fourStem": "4ステム",
       "fourStemDescription": "ボーカル + ドラム + ベース + その他",
-      "fourStemPlain": "Vocals, drums, bass and other",
-      "twoStemPlain": "Vocals and accompaniment",
-      "mode": "Mode"
+      "fourStemPlain": "ボーカル、ドラム、ベース、その他",
+      "twoStemPlain": "ボーカルと伴奏",
+      "mode": "分離モード"
     },
     "modelVariant": {
       "label": "AI モデル",
@@ -627,9 +633,9 @@
       "statusReadFailed": "モデルの状態を読み取れませんでした。",
       "delete": "削除",
       "download": "ダウンロード",
-      "highQuality": "Higher quality",
-      "standard": "Standard",
-      "model": "Model"
+      "highQuality": "高品質",
+      "standard": "標準",
+      "model": "モデル"
     },
     "runtime": {
       "label": "分離エンジン",
@@ -681,8 +687,8 @@
     "outputDevice": {
       "label": "出力デバイス",
       "systemDefault": "システムのデフォルト",
-      "description": "Choose where playback sound is sent.",
-      "output": "Output"
+      "description": "再生音の出力先を選んでください。",
+      "output": "出力先"
     },
     "eq": {
       "label": "イコライザー",
@@ -746,7 +752,7 @@
     },
     "language": {
       "label": "言語",
-      "description": "Choose the language used in OpenKara."
+      "description": "OpenKara で使用する言語を選んでください。"
     },
     "dangerZone": {
       "label": "デンジャーゾーン",
@@ -769,7 +775,7 @@
       "deleteRuntime": "分離エンジンを削除",
       "deleteRuntimeDescription": "このデバイスから分離エンジンを削除します。曲を分離すると、OpenKara が再びダウンロードします。",
       "deleteRuntimeButton": "削除",
-      "note": "These actions cannot be undone. OpenKara asks before deleting anything."
+      "note": "これらの操作は取り消せません。OpenKara は削除する前に確認します。"
     },
     "confirmDeleteStems": {
       "title": "分離済みステムをすべて削除",
@@ -794,10 +800,10 @@
     "executionProvider": {
       "label": "ハードウェアアクセラレーション",
       "description": "このデバイスで OpenKara が AI ステム分離をどのように実行するかを選びます。",
-      "cpu": "CPU",
+      "cpu": "コンピュータのプロセッサ",
       "note": "変更は次回の分離から有効になります。",
-      "acceleration": "Acceleration",
-      "webgpuPlain": "Graphics card",
+      "acceleration": "処理の高速化",
+      "webgpuPlain": "グラフィックスカード",
       "xnnpackPlain": "最適化された CPU"
     },
     "integrity": {
@@ -837,10 +843,10 @@
       "clearButton": "キャッシュをクリア",
       "clearing": "消去中…",
       "evicted": "{{count}} 件のエントリを削除しました。",
-      "clearMessage": "Songs kept for offline playback will be removed. They download again when you play them.",
-      "clearTitle": "Clear offline storage?",
-      "limit": "Storage limit",
-      "usage": "Used: {{used}} of {{limit}}"
+      "clearMessage": "オフライン再生用に保存した曲が削除されます。曲を再生すると、再度ダウンロードされます。",
+      "clearTitle": "オフライン再生用のデータを削除しますか？",
+      "limit": "保存容量の上限",
+      "usage": "使用量：{{used}} / {{limit}}"
     },
     "remoteDiagnostics": {
       "label": "リモート診断",
@@ -851,16 +857,16 @@
       "lastError": "最後のエラー",
       "recentOps": "最近の操作",
       "refresh": "更新",
-      "conflictTitle": "This library changed on another device.",
-      "conflictBody": "Choose which version to keep. Neither choice affects playback.",
+      "conflictTitle": "このライブラリは別のデバイスで変更されました。",
+      "conflictBody": "残すバージョンを選んでください。どちらを選んでも再生には影響しません。",
       "conflictSongs": "両方のデバイスで変更：",
       "conflictWholeRepository": "この競合にはライブラリ全体の変更が含まれます。変更を保持すると、リモートのライブラリ全体がこのデバイスのライブラリに置き換わり、他のデバイスでの変更が失われることがあります。リモート版を使うと、未公開の変更は破棄されます。",
-      "conflictKeepLocal": "Keep this Mac's changes",
-      "conflictUseRemote": "Use the other device's library",
-      "stateUpToDate": "Up to date",
-      "statePublishing": "Publishing…",
-      "stateOffline": "Offline – changes saved on this device",
-      "stateChoiceNeeded": "Choice needed"
+      "conflictKeepLocal": "この Mac の変更を残す",
+      "conflictUseRemote": "もう一方のデバイスのライブラリを使用",
+      "stateUpToDate": "最新の状態",
+      "statePublishing": "変更を同期中…",
+      "stateOffline": "オフライン（変更はこのデバイスに保存済み）",
+      "stateChoiceNeeded": "選択が必要"
     },
     "modelUpdate": {
       "checkButton": "更新を確認",
@@ -869,8 +875,8 @@
       "checkFailed": "更新の確認に失敗しました。",
       "updateAvailable": "{{variant}} の更新が利用可能です ({{version}})",
       "updateButton": "更新",
-      "description": "Check whether updated separation models are available.",
-      "label": "Model updates"
+      "description": "分離モデルのアップデートがあるか確認します。",
+      "label": "モデルのアップデート"
     },
     "about": {
       "label": "情報",
@@ -885,8 +891,8 @@
       "reportHint": "バグを報告しますか？この情報をレポートにコピーし、上に表示されているログファイルを添付してください。",
       "copyDebugInfo": "デバッグ情報をコピー",
       "copied": "コピーしました！",
-      "license": "License",
-      "licensesLink": "View open-source licenses",
+      "license": "ライセンス",
+      "licensesLink": "オープンソースライセンスを表示",
       "licenseName": "AGPL-3.0-only"
     },
     "hideUpgradeAll": {
@@ -913,21 +919,21 @@
       "phoneRemote": "スマホリモコン"
     },
     "remoteStatus": {
-      "label": "Sync Status",
-      "refresh": "Refresh",
-      "upToDate": "Up to date",
-      "publishing": "Publishing…",
-      "offline": "Offline – changes saved on this device",
-      "choiceNeeded": "Choice needed",
-      "conflictKeepComputer": "Keep this computer's changes",
-      "conflictUseOther": "Use the other device's library"
+      "label": "同期状況",
+      "refresh": "更新",
+      "upToDate": "最新の状態",
+      "publishing": "変更を同期中…",
+      "offline": "オフライン（変更はこのデバイスに保存済み）",
+      "choiceNeeded": "選択が必要",
+      "conflictKeepComputer": "このコンピュータの変更を残す",
+      "conflictUseOther": "もう一方のデバイスのライブラリを使用"
     },
-    "advanced": "Advanced",
+    "advanced": "詳細設定",
     "general": {
-      "label": "General",
-      "reporting": "Reporting a bug? Copy this info into your report."
+      "label": "言語と外観",
+      "reporting": "不具合を報告する際は、この情報をコピーして報告に添えてください。"
     },
-    "more": "More",
+    "more": "その他",
     "phoneRemote": {
       "description": "QRコードを読み取ると、スマホで選曲・再生操作・歌唱ができます。",
       "enable": "スマートフォンの接続を許可",
@@ -949,7 +955,7 @@
     "retryDownload": "再試行"
   },
   "playlist": {
-    "create": "New Playlist…",
+    "create": "新規プレイリスト…",
     "name": "プレイリスト名",
     "rename": "名前を変更",
     "delete": "プレイリストを削除",
@@ -958,7 +964,7 @@
     "addedToast": "{{count}} 曲をプレイリストに追加しました。",
     "createdAndAddedToast": "プレイリストを作成し、{{count}} 曲を追加しました。",
     "removedFromPlaylistToast": "{{count}} 曲をプレイリストから削除しました。",
-    "section": "Playlists",
+    "section": "プレイリスト",
     "newPlaylist": "新しいプレイリスト…",
     "removeFromPlaylist": "プレイリストから削除"
   },
@@ -971,8 +977,8 @@
     "removeSingerAriaLabel": "{{name}}を削除",
     "confirmRemoveSinger": "シンガーを削除",
     "confirmRemoveSingerMessage": "このシンガーはキュー内の曲に割り当てられています。削除すると、それらの曲もキューから削除されます。",
-    "nextSinger": "Next singer",
-    "addSinger": "Add singer"
+    "nextSinger": "次の歌い手",
+    "addSinger": "歌い手を追加"
   },
   "libraryRecovery": {
     "title": "ライブラリが見つかりません",
@@ -984,18 +990,18 @@
     "locateDescription": "フォルダを移動または名前変更した場合は選び直してください。",
     "otherLibraries": "別のライブラリを開く",
     "dialogTitleLocate": "カラオケライブラリの場所を選択",
-    "createNew": "Create new library…",
-    "switchLibrary": "Switch library"
+    "createNew": "新しいライブラリを作成…",
+    "switchLibrary": "ライブラリを切り替え"
   },
   "errors": {
     "library_unavailable": "開いているライブラリがありません",
-    "streaming_source_unavailable": "Source unavailable",
-    "streaming_unsupported_operation": "Operation not supported",
-    "streaming_source_not_found": "Source not found",
-    "streaming_challenge_expired": "Sign-in challenge expired",
-    "streaming_invalid_cursor": "This page expired. Load it again.",
-    "streaming_work_active": "Source work is active",
-    "streaming_cancelled": "Source operation cancelled",
+    "streaming_source_unavailable": "ソースを利用できません",
+    "streaming_unsupported_operation": "この操作には対応していません",
+    "streaming_source_not_found": "ソースが見つかりません",
+    "streaming_challenge_expired": "サインイン手続きの期限が切れました",
+    "streaming_invalid_cursor": "このページの有効期限が切れました。もう一度読み込んでください。",
+    "streaming_work_active": "ソースで別の操作を処理中です",
+    "streaming_cancelled": "ソースでの操作がキャンセルされました",
     "database_unavailable": "データベースエラー",
     "media_read_failed": "インポートに失敗しました",
     "song_not_found": "曲が見つかりません",
@@ -1034,24 +1040,24 @@
   },
   "catalog": {
     "streaming": {
-      "title": "Streaming Source",
+      "title": "ストリーミングソース",
       "signOut": "サインアウト",
       "sessionExpired": "セッションの期限が切れました。もう一度サインインしてください。",
       "liked": "お気に入りの曲",
       "playlists": "プレイリスト",
-      "searchPlaceholder": "Search source songs",
+      "searchPlaceholder": "ソース内の曲を検索",
       "importTrack": "取り込む",
       "importPlaylist": "プレイリストを取り込む",
-      "connect": "Sign in",
+      "connect": "サインイン",
       "clearSearch": "検索をクリア",
-      "tabsLabel": "Source library sections",
+      "tabsLabel": "ソースのライブラリセクション",
       "resultsTab": "「{{query}}」の検索結果",
       "accountMenu": "アカウントメニュー",
       "importTrackLabel": "「{{title}}」を取り込む",
       "statusNoRights": "再生権限なし",
-      "statusNoRightsHint": "Your account cannot play this song, so it cannot be imported.",
+      "statusNoRightsHint": "このアカウントには曲の再生権限がないため、取り込めません。",
       "statusTrial": "試聴クリップのみ",
-      "statusTrialHint": "Only a trial clip is available, so this song cannot be imported.",
+      "statusTrialHint": "試聴クリップのみ利用できるため、この曲は取り込めません。",
       "statusImporting": "取り込み中…",
       "statusImported": "ライブラリにあります",
       "statusFailed": "取り込み失敗",
@@ -1070,9 +1076,9 @@
         "import_failed": "取り込み失敗"
       },
       "importProgressLabel": "取り込み中",
-      "connectTitle": "Connect your account",
+      "connectTitle": "アカウントを接続",
       "connectBody": "サインインすると、お気に入りの曲やプレイリストを閲覧し、再生できる曲を取り込めます。取り込んだファイルはあなたのライブラリのものになります。",
-      "connectHintWindow": "Complete sign-in in the source window.",
+      "connectHintWindow": "ソースのウインドウでサインインを完了してください。",
       "connectHintRights": "再生権限のない曲や試聴クリップのみの曲は取り込めません。",
       "signInFailed": "サインインに失敗しました：{{message}}",
       "songCount_other": "{{count}} 曲",
@@ -1099,23 +1105,23 @@
       "importingProgress": "{{total}} 曲中 {{completed}} 曲をインポート中",
       "loadingMore": "さらに曲を読み込み中…",
       "refusalReason": {
-        "trial_clip": "Only a trial clip is available",
+        "trial_clip": "試聴クリップのみ",
         "no_play_rights": "再生権がありません",
         "empty_url": "音声を取得できません",
-        "unavailable": "This source cannot provide this song"
+        "unavailable": "このソースから曲を取得できません"
       },
       "cantPlayTitle": "「{{title}}」は再生できません",
       "streamUnavailable": "ストリームは現在利用できないためスキップしました。",
       "importToSing": "取り込んで歌う",
       "previewHint": "ストリーミングのプレビューです。曲を取り込むと、歌唱、ボーカル分離、歌詞の追加ができます。",
-      "search": "Search",
-      "results": "Search results",
-      "loadMore": "Load more",
-      "importLoaded": "Import loaded songs",
-      "scanCode": "Scan to sign in",
+      "search": "検索",
+      "results": "検索結果",
+      "loadMore": "さらに読み込む",
+      "importLoaded": "読み込んだ曲を取り込む",
+      "scanCode": "コードを読み取ってサインイン",
       "unavailable": "ソースを利用できません。環境設定で管理できます。",
-      "noOperations": "This source has no supported browsing operations.",
-      "signedIn": "Signed in",
+      "noOperations": "このソースでは曲やプレイリストを閲覧できません。",
+      "signedIn": "サインイン済み",
       "playableMatch": {
         "find": "再生できるバージョンを探す",
         "findLabel": "「{{title}}」の再生できるバージョンを探す",
@@ -1126,7 +1132,7 @@
         "loading": "再生できるバージョンを探しています…",
         "empty": "ほかのソースに再生できるバージョンは見つかりませんでした。",
         "import": "インポート",
-        "remember": "Remember match"
+        "remember": "選んだバージョンを記憶する"
       },
       "playlistMatch": {
         "find": "再生できるバージョンを探す（{{count}}）",
@@ -1172,13 +1178,56 @@
     "popoverHint": "公開されている動画またはプレイリスト。YouTube から再生され、OpenKara は音声をダウンロードしません。"
   },
   "songInfo": {
-    "path": "Location",
-    "title": "Song info"
+    "path": "保存場所",
+    "title": "曲の情報"
   },
   "a11y": {
-    "libraryActions": "Library actions",
-    "separateAll": "Separate all songs",
-    "mainContent": "Main content"
+    "libraryActions": "ライブラリの操作",
+    "separateAll": "すべての曲を分離",
+    "mainContent": "メインコンテンツ",
+    "airplayToggle": "オーディエンス画面の AirPlay 出力を切り替え",
+    "audienceStage": "オーディエンス向けカラオケ画面",
+    "backToLibrary": "ライブラリに戻る",
+    "cdgFrame": "CD+G 映像フレーム",
+    "cdgStage": "CD+G 再生画面",
+    "chooseDisplay": "オーディエンス向けディスプレイを選択",
+    "connectAccount": "アカウントを接続",
+    "coverArt": "ジャケット画像",
+    "createPlaylist": "プレイリストを作成",
+    "dismiss": "閉じる",
+    "expandStems": "ステムを展開",
+    "fullscreenControls": "フルスクリーンの再生コントロール",
+    "keyTempoControls": "キーとテンポの調整",
+    "localOutput": "本体ディスプレイへの出力",
+    "lyricsControls": "歌詞のコントロール",
+    "lyricsPanel": "歌詞パネル",
+    "lyricsTimingSize": "歌詞のタイミングと文字サイズの調整",
+    "noDisplays": "ディスプレイはまだ見つかっていません。",
+    "nowPlaying": "再生中の曲",
+    "pasteYoutubeLink": "YouTube の動画またはプレイリストのリンクを貼り付けてください。",
+    "playbackBar": "再生バー",
+    "playbackControls": "再生コントロール",
+    "playbackStage": "再生画面",
+    "queuePanel": "再生キューのパネル",
+    "remoteCacheLimit": "オフライン保存容量の上限",
+    "resolvingLink": "リンクを確認中…",
+    "rotationControls": "歌う順番のコントロール",
+    "scanToSignIn": "コードを読み取ってサインイン",
+    "searchLibrary": "ライブラリを検索",
+    "searchOnlineSources": "オンラインソースを検索",
+    "seekBar": "再生位置バー",
+    "seekWaveform": "再生位置を調整する波形",
+    "selectMonitor": "ディスプレイを選択",
+    "sidebar": "サイドバー",
+    "signInInSourceWindow": "ソースのウインドウでサインインを完了してください。",
+    "soundControls": "音声コントロール",
+    "sourceSections": "ソースのライブラリセクション",
+    "stemMixer": "ステムミキサー",
+    "stemVolumeControls": "ステムごとの音量調整",
+    "stereoMeter": "ステレオレベルメーター",
+    "streamingBrowser": "ストリーミングソースの閲覧画面",
+    "windowChrome": "ウインドウの操作領域",
+    "youtubeStage": "YouTube 再生画面"
   },
   "phone": {
     "failed": "OpenKara で実行できませんでした: {{message}}",

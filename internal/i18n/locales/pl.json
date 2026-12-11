@@ -75,15 +75,15 @@
     "getStarted": "Rozpocznij",
     "back": "Wstecz",
     "modelDownloadHint": "Model i moduł rozdzielania pobiorą się automatycznie przy pierwszym rozdzieleniu utworu.",
-    "continue": "Continue",
-    "doneDescription": "Your library is ready. You can import songs, adjust sources, and change these choices later in Settings.",
-    "doneTitle": "You’re all set"
+    "continue": "Dalej",
+    "doneDescription": "Twoja biblioteka jest gotowa. Możesz importować utwory i zarządzać źródłami. Swoje wybory możesz później zmienić w ustawieniach.",
+    "doneTitle": "Wszystko gotowe"
   },
   "sidebar": {
     "library": "Biblioteka",
     "allTracks": "Wszystkie utwory",
     "separated": "Rozdzielone",
-    "localMusic": "Songs",
+    "localMusic": "Utwory",
     "resize": "Zmień rozmiar panelu bocznego",
     "widthValue": "{{width}} px",
     "sortMode": {
@@ -112,20 +112,20 @@
     },
     "onlineSources": "Źródła online",
     "youtubeLink": "Link do YouTube",
-    "separateAllMenu": "Separate all…",
+    "separateAllMenu": "Rozdziel wszystkie…",
     "confirmSeparateAll": {
-      "title": "Separate all songs",
-      "message": "This will separate every separable song using {{mode}} mode.",
-      "confirm": "Separate all"
+      "title": "Rozdziel wszystkie utwory",
+      "message": "Wszystkie utwory, które można rozdzielić, zostaną rozdzielone w trybie „{{mode}}”.",
+      "confirm": "Rozdziel wszystkie"
     },
     "sync": {
-      "upToDate": "Up to date",
-      "publishing": "Publishing",
-      "offline": "Offline",
-      "choiceNeeded": "Choice needed",
-      "keepThisMac": "Keep this Mac’s changes",
-      "keepThisComputer": "Keep this computer’s changes",
-      "useOtherDevice": "Use the other device’s library"
+      "upToDate": "Zsynchronizowano",
+      "publishing": "Wysyłanie zmian",
+      "offline": "Brak połączenia",
+      "choiceNeeded": "Wybierz wersję biblioteki",
+      "keepThisMac": "Zachowaj zmiany z tego Maca",
+      "keepThisComputer": "Zachowaj zmiany z tego komputera",
+      "useOtherDevice": "Użyj biblioteki z drugiego urządzenia"
     }
   },
   "toolbar": {
@@ -156,7 +156,8 @@
     "copy": "Kopiuj",
     "paste": "Wklej",
     "selectAll": "Zaznacz wszystko",
-    "checkForUpdates": "Check for Updates…"
+    "checkForUpdates": "Sprawdź dostępność uaktualnień…",
+    "toggleSidebar": "Pokaż lub ukryj panel boczny"
   },
   "library": {
     "noTracks": "Brak utworów",
@@ -188,9 +189,9 @@
     "language_thai": "Tajski",
     "language_devanagari": "Dewanagari",
     "language_gujarati": "Gudżarati",
-    "language_gurmukhi": "Gurmukhi",
-    "language_telugu": "Telugu",
-    "language_kannada": "Kannada",
+    "language_gurmukhi": "Pismo gurmukhi",
+    "language_telugu": "Język telugu",
+    "language_kannada": "Język kannada",
     "language_odia": "Orija",
     "language_tamil": "Tamilski",
     "editInfo": "Edytuj informacje",
@@ -202,7 +203,7 @@
       "title": "Wybierz plik audio CD+G",
       "message": "{{cdgName}} pasuje do kilku zaznaczonych plików audio. Wybierz, który utwór ma używać tego pliku graficznego.",
       "skip": "Pomiń parowanie CD+G",
-      "pair": "Pair with matching audio"
+      "pair": "Połącz z pasującym plikiem audio"
     },
     "importPrompt": {
       "confirmTitle": "Potwierdź import",
@@ -223,7 +224,12 @@
       "applyToRemaining": "Zastosuj do pozostałych konfliktów",
       "librarySong": "Utwór z biblioteki",
       "incoming": "Przychodzący plik"
-    }
+    },
+    "upgradeToFourStem": "Ulepsz do 4 ścieżek",
+    "separateStems": "Rozdziel na ścieżki",
+    "removeInstrumental": "Usuń oznaczenie wersji instrumentalnej",
+    "markInstrumental": "Oznacz jako wersję instrumentalną",
+    "compressToTwoStem": "Scal do 2 ścieżek"
   },
   "player": {
     "showLyrics": "Pokaż tekst",
@@ -237,7 +243,7 @@
     "volume": "Głośność",
     "seek": "Przewiń",
     "selectMonitor": "Wybierz monitor",
-    "monitor": "Monitor {{index}}",
+    "monitor": "Ekran {{index}}",
     "unnamedMonitor": "Nienazwany monitor {{index}}",
     "localDisplayOutput": "Wyjście na lokalny ekran",
     "airPlayOutput": "Wyjście AirPlay",
@@ -250,7 +256,7 @@
     "keyTempo": "Tonacja i tempo",
     "keyTempoState": "Tonacja {{key}}, tempo {{tempo}}",
     "key": "Tonacja",
-    "tempo": "Tempo",
+    "tempo": "Tempo utworu",
     "lowerKey": "Obniż tonację",
     "raiseKey": "Podwyższ tonację",
     "resetKey": "Zresetuj tonację",
@@ -285,9 +291,10 @@
     "dragEndBefore": "Upuszczono {{title}} przed {{overTitle}}.",
     "dragEndAfter": "Upuszczono {{title}} za {{overTitle}}.",
     "dragCancel": "Anulowano zmianę kolejności.",
-    "filterSinger": "Filter singer {{singer}}",
-    "removeSinger": "Remove singer {{singer}}",
-    "item": "Queue item {{title}}"
+    "filterSinger": "Pokaż utwory osoby: {{singer}}",
+    "removeSinger": "Usuń osobę: {{singer}}",
+    "item": "Utwór w kolejce: {{title}}",
+    "shuffle": "Wymieszaj kolejkę"
   },
   "stems": {
     "vocals": "Wokal",
@@ -302,7 +309,7 @@
     "backingVocal": "Chórki",
     "leadVocal": "Wokal prowadzący",
     "namedLeadVocal": "Wokal prowadzący ({{name}})",
-    "separateToAdjust": "Separate this song to adjust vocals and accompaniment"
+    "separateToAdjust": "Rozdziel utwór, aby dostosować wokal i akompaniament"
   },
   "lyrics": {
     "noLyrics": "Brak tekstu dla tego utworu",
@@ -344,8 +351,8 @@
     "singer2": "Wokalista 2",
     "both": "Oboje",
     "singer": "Wokalista",
-    "importFile": "Import lyrics file…",
-    "pageIndicator": "Page {{page}} / {{pages}}"
+    "importFile": "Importuj plik z tekstem…",
+    "pageIndicator": "Strona {{page}} z {{pages}}"
   },
   "songEdit": {
     "title": "Edytuj informacje o utworze",
@@ -356,7 +363,7 @@
   },
   "songProperties": {
     "title": "Właściwości utworu",
-    "format": "Format",
+    "format": "Format pliku",
     "duration": "Czas trwania",
     "sampleRate": "Częstotliwość próbkowania",
     "channels": "Kanały",
@@ -493,13 +500,13 @@
       "tabs": {
         "installed": "Zainstalowane ({{count}})",
         "discover": "Odkrywaj",
-        "installedPlain": "Installed"
+        "installedPlain": "Zainstalowane"
       },
       "updateAvailable": "Dostępna aktualizacja",
       "open": "Otwórz",
       "moreActions": "Więcej działań dla {{name}}",
-      "moreActionsFor": "More actions for {{name}}",
-      "update": "Update",
+      "moreActionsFor": "Więcej działań dla „{{name}}”",
+      "update": "Uaktualnij",
       "lastError": "Ostatnia akcja tego źródła nie powiodła się. Spróbuj ponownie."
     },
     "title": "Ustawienia",
@@ -569,36 +576,36 @@
       "deleteRemoteRepositoryWarning": "Ta operacja trwale usunie zdalne repozytorium z {{provider}} w lokalizacji {{path}}. Aby usunąć tylko połączenie tego urządzenia, wybierz {{disconnectAction}}.",
       "remoteDeletionSkipped": "Połączenie lokalne zostało usunięte, ale zdalne repozytorium pozostaje w {{provider}}, ponieważ OpenKara nie mogła uzyskać do niego dostępu przy użyciu bieżącego połączenia lub poświadczeń. W razie potrzeby połącz się ponownie i usuń je z {{provider}}.",
       "icloudDrive": "iCloud Drive",
-      "icloudDescription": "Library, installed sources and their data sync across your Macs. Sign-ins stay on each Mac.",
-      "syncedByOtherApp": "This folder is synced by another app",
-      "icloudChoiceMessage": "No iCloud Drive library exists yet. Create an empty library, or move the active local library into iCloud Drive. The old folder is left untouched.",
-      "icloudCreate": "Create library",
-      "icloudMoveActive": "Move active library",
-      "active": "Active",
-      "addLibrary": "Add library…",
-      "browse": "Choose…",
-      "chooseFolder": "Choose a library folder",
-      "chooseRemoteFolder": "Choose a folder",
-      "connect": "Connect",
-      "createNewFolder": "Create new folder",
-      "deleteFiles": "Delete library files",
-      "moreActions": "More actions for {{name}}",
-      "noRemoteFolders": "No folders found. You can create a new one.",
-      "removeFromList": "Remove from list",
-      "removeLibraryMessage": "Removing from the list keeps the files. Deleting library files permanently removes the songs and data in this library.",
-      "removeLibraryTitle": "Remove “{{name}}”?",
-      "reveal": "Reveal in Finder",
-      "use": "Use",
-      "webdavFolderFailed": "The server was reached, but the library folder could not be opened or created.",
-      "webdavSignInFailed": "The server rejected the username or password.",
-      "webdavUnreachable": "OpenKara could not reach the server. Check the address and network connection.",
-      "addFolder": "Folder on this computer",
-      "addFolderDescription": "Use a folder on this Mac or an external drive.",
-      "addICloudDescription": "Use the OpenKara folder in iCloud Drive.",
-      "folder": "Folder",
-      "icloudSection": "Syncing",
-      "addLibraryTitle": "Add library",
-      "addAction": "Add"
+      "icloudDescription": "Biblioteka, zainstalowane źródła i ich dane synchronizują się między Twoimi Macami. Na każdym Macu logujesz się osobno.",
+      "syncedByOtherApp": "Ten folder jest synchronizowany przez inną aplikację",
+      "icloudChoiceMessage": "W iCloud Drive nie ma jeszcze biblioteki. Utwórz pustą bibliotekę lub przenieś aktywną bibliotekę lokalną do iCloud Drive. Dotychczasowy folder pozostanie bez zmian.",
+      "icloudCreate": "Utwórz bibliotekę",
+      "icloudMoveActive": "Przenieś aktywną bibliotekę",
+      "active": "Aktywna",
+      "addLibrary": "Dodaj bibliotekę…",
+      "browse": "Wybierz…",
+      "chooseFolder": "Wybierz folder biblioteki",
+      "chooseRemoteFolder": "Wybierz folder",
+      "connect": "Połącz",
+      "createNewFolder": "Utwórz nowy folder",
+      "deleteFiles": "Usuń pliki biblioteki",
+      "moreActions": "Więcej działań dla „{{name}}”",
+      "noRemoteFolders": "Nie znaleziono folderów. Możesz utworzyć nowy.",
+      "removeFromList": "Usuń z listy",
+      "removeLibraryMessage": "Usunięcie biblioteki z listy zachowa jej pliki. Usunięcie plików biblioteki trwale usunie zapisane w niej utwory i dane.",
+      "removeLibraryTitle": "Usunąć „{{name}}”?",
+      "reveal": "Pokaż w Finderze",
+      "use": "Użyj",
+      "webdavFolderFailed": "Udało się połączyć z serwerem, ale nie udało się otworzyć ani utworzyć folderu biblioteki.",
+      "webdavSignInFailed": "Serwer odrzucił nazwę użytkownika lub hasło.",
+      "webdavUnreachable": "OpenKara nie może połączyć się z serwerem. Sprawdź adres i połączenie sieciowe.",
+      "addFolder": "Folder na tym komputerze",
+      "addFolderDescription": "Użyj folderu na tym Macu lub na dysku zewnętrznym.",
+      "addICloudDescription": "Użyj folderu OpenKara w iCloud Drive.",
+      "folder": "Folder biblioteki",
+      "icloudSection": "Synchronizacja",
+      "addLibraryTitle": "Dodaj bibliotekę",
+      "addAction": "Dodaj"
     },
     "stemMode": {
       "label": "Tryb rozdzielania ścieżek",
@@ -607,9 +614,9 @@
       "twoStemDescription": "Wokal + Akompaniament",
       "fourStem": "4 ścieżki",
       "fourStemDescription": "Wokal + Perkusja + Bas + Inne",
-      "fourStemPlain": "Vocals, drums, bass and other",
-      "twoStemPlain": "Vocals and accompaniment",
-      "mode": "Mode"
+      "fourStemPlain": "Wokal, perkusja, bas i inne",
+      "twoStemPlain": "Wokal i akompaniament",
+      "mode": "Tryb"
     },
     "modelVariant": {
       "label": "Model AI",
@@ -629,9 +636,9 @@
       "statusReadFailed": "Nie udało się odczytać stanu modeli.",
       "delete": "Usuń",
       "download": "Pobierz",
-      "highQuality": "Higher quality",
-      "standard": "Standard",
-      "model": "Model"
+      "highQuality": "Wyższa jakość",
+      "standard": "Standardowy",
+      "model": "Model rozdzielania"
     },
     "runtime": {
       "label": "Moduł rozdzielania",
@@ -683,8 +690,8 @@
     "outputDevice": {
       "label": "Urządzenie wyjściowe",
       "systemDefault": "Domyślne systemowe",
-      "description": "Choose where playback sound is sent.",
-      "output": "Output"
+      "description": "Wybierz urządzenie, na którym ma być odtwarzany dźwięk.",
+      "output": "Wyjście dźwięku"
     },
     "eq": {
       "label": "Korektor",
@@ -701,7 +708,7 @@
       "bandNameMid": "Średnie",
       "bandNameHighMid": "Wysokie średnie",
       "bandNameTreble": "Wysokie",
-      "presetLabel": "Preset",
+      "presetLabel": "Ustawienie korektora",
       "presetCustom": "Własny",
       "presetFlat": "Płaski",
       "presetVocalBoost": "Wzmocnienie wokalu",
@@ -709,8 +716,8 @@
       "presetTrebleBoost": "Wzmocnienie wysokich",
       "presetWarm": "Ciepły",
       "presetBright": "Jasny",
-      "presetRock": "Rock",
-      "presetPop": "Pop",
+      "presetRock": "Muzyka rockowa",
+      "presetPop": "Muzyka pop",
       "gainValue": "{{value}} dB",
       "minimumGain": "-12 dB",
       "neutralGain": "0",
@@ -748,7 +755,7 @@
     },
     "language": {
       "label": "Język",
-      "description": "Choose the language used in OpenKara."
+      "description": "Wybierz język interfejsu OpenKara."
     },
     "dangerZone": {
       "label": "Strefa zagrożenia",
@@ -771,7 +778,7 @@
       "deleteRuntime": "Usuń moduł rozdzielania",
       "deleteRuntimeDescription": "Usuwa moduł rozdzielania z tego urządzenia. OpenKara pobierze go ponownie, gdy rozdzielisz utwór.",
       "deleteRuntimeButton": "Usuń",
-      "note": "These actions cannot be undone. OpenKara asks before deleting anything."
+      "note": "Tych działań nie można cofnąć. OpenKara prosi o potwierdzenie przed każdym usunięciem."
     },
     "confirmDeleteStems": {
       "title": "Usuń wszystkie rozdzielone ścieżki",
@@ -796,10 +803,10 @@
     "executionProvider": {
       "label": "Przyspieszenie sprzętowe",
       "description": "Wybierz, w jaki sposób OpenKara wykonuje rozdzielanie ścieżek przez AI na tym urządzeniu.",
-      "cpu": "CPU",
+      "cpu": "Procesor komputera",
       "note": "Zmiany zaczną obowiązywać przy następnym rozdzielaniu.",
-      "acceleration": "Acceleration",
-      "webgpuPlain": "Graphics card",
+      "acceleration": "Przyspieszenie",
+      "webgpuPlain": "Karta graficzna",
       "xnnpackPlain": "Zoptymalizowany CPU"
     },
     "integrity": {
@@ -839,10 +846,10 @@
       "clearButton": "Wyczyść pamięć podręczną",
       "clearing": "Czyszczenie…",
       "evicted": "Usunięto wpisów z pamięci podręcznej: {{count}}.",
-      "clearMessage": "Songs kept for offline playback will be removed. They download again when you play them.",
-      "clearTitle": "Clear offline storage?",
-      "limit": "Storage limit",
-      "usage": "Used: {{used}} of {{limit}}"
+      "clearMessage": "Utwory zapisane do odtwarzania offline zostaną usunięte. Zostaną pobrane ponownie, gdy je odtworzysz.",
+      "clearTitle": "Usunąć utwory zapisane offline?",
+      "limit": "Limit miejsca",
+      "usage": "Zajęte miejsce: {{used}} z {{limit}}"
     },
     "remoteDiagnostics": {
       "label": "Diagnostyka zdalna",
@@ -853,16 +860,16 @@
       "lastError": "Ostatni błąd",
       "recentOps": "Ostatnie operacje",
       "refresh": "Odśwież",
-      "conflictTitle": "This library changed on another device.",
-      "conflictBody": "Choose which version to keep. Neither choice affects playback.",
+      "conflictTitle": "Ta biblioteka została zmieniona na innym urządzeniu.",
+      "conflictBody": "Wybierz wersję, którą chcesz zachować. Wybór nie wpłynie na odtwarzanie.",
       "conflictSongs": "Zmienione na obu urządzeniach:",
       "conflictWholeRepository": "Ten konflikt obejmuje zmiany w całej bibliotece. Zachowanie twoich zmian zastępuje całą zdalną bibliotekę biblioteką z tego urządzenia, a zmiany wprowadzone na innych urządzeniach mogą zostać utracone. Użycie wersji zdalnej odrzuca twoje nieopublikowane zmiany.",
-      "conflictKeepLocal": "Keep this Mac's changes",
-      "conflictUseRemote": "Use the other device's library",
-      "stateUpToDate": "Up to date",
-      "statePublishing": "Publishing…",
-      "stateOffline": "Offline – changes saved on this device",
-      "stateChoiceNeeded": "Choice needed"
+      "conflictKeepLocal": "Zachowaj zmiany z tego Maca",
+      "conflictUseRemote": "Użyj biblioteki z drugiego urządzenia",
+      "stateUpToDate": "Zsynchronizowano",
+      "statePublishing": "Wysyłanie zmian…",
+      "stateOffline": "Brak połączenia – zmiany zapisano na tym urządzeniu",
+      "stateChoiceNeeded": "Wybierz wersję biblioteki"
     },
     "modelUpdate": {
       "checkButton": "Sprawdź aktualizacje",
@@ -871,24 +878,24 @@
       "checkFailed": "Sprawdzanie aktualizacji nie powiodło się.",
       "updateAvailable": "Dostępna aktualizacja {{variant}} ({{version}})",
       "updateButton": "Aktualizuj",
-      "description": "Check whether updated separation models are available.",
-      "label": "Model updates"
+      "description": "Sprawdź, czy są dostępne nowsze modele rozdzielania.",
+      "label": "Uaktualnienia modeli"
     },
     "about": {
       "label": "O programie",
       "description": "Informacje o wersji i szczegóły diagnostyczne do dołączenia w zgłoszeniach błędów.",
       "version": "Wersja",
       "build": "kompilacja",
-      "system": "System",
+      "system": "System operacyjny",
       "catalog": "Katalog",
-      "model": "Model",
+      "model": "Model rozdzielania",
       "modelPath": "Plik modelu",
       "logFile": "Plik dziennika",
       "reportHint": "Zgłaszasz błąd? Skopiuj te informacje do zgłoszenia i dołącz pokazany powyżej plik dziennika.",
       "copyDebugInfo": "Kopiuj informacje debugowania",
       "copied": "Skopiowano!",
-      "license": "License",
-      "licensesLink": "View open-source licenses",
+      "license": "Licencja",
+      "licensesLink": "Wyświetl licencje oprogramowania open source",
       "licenseName": "AGPL-3.0-only"
     },
     "hideUpgradeAll": {
@@ -915,21 +922,21 @@
       "phoneRemote": "Pilot w telefonie"
     },
     "remoteStatus": {
-      "label": "Sync Status",
-      "refresh": "Refresh",
-      "upToDate": "Up to date",
-      "publishing": "Publishing…",
-      "offline": "Offline – changes saved on this device",
-      "choiceNeeded": "Choice needed",
-      "conflictKeepComputer": "Keep this computer's changes",
-      "conflictUseOther": "Use the other device's library"
+      "label": "Stan synchronizacji",
+      "refresh": "Odśwież",
+      "upToDate": "Zsynchronizowano",
+      "publishing": "Wysyłanie zmian…",
+      "offline": "Brak połączenia – zmiany zapisano na tym urządzeniu",
+      "choiceNeeded": "Wybierz wersję biblioteki",
+      "conflictKeepComputer": "Zachowaj zmiany z tego komputera",
+      "conflictUseOther": "Użyj biblioteki z drugiego urządzenia"
     },
-    "advanced": "Advanced",
+    "advanced": "Zaawansowane",
     "general": {
-      "label": "General",
-      "reporting": "Reporting a bug? Copy this info into your report."
+      "label": "Język i wygląd",
+      "reporting": "Zgłaszasz błąd? Skopiuj te informacje do zgłoszenia."
     },
-    "more": "More",
+    "more": "Więcej",
     "phoneRemote": {
       "description": "Zeskanuj, aby z telefonu wybierać utwory, sterować odtwarzaniem lub śpiewać.",
       "enable": "Pozwól telefonom się łączyć",
@@ -954,7 +961,7 @@
     "retryDownload": "Ponów"
   },
   "playlist": {
-    "create": "New Playlist…",
+    "create": "Nowa playlista…",
     "name": "Nazwa playlisty",
     "rename": "Zmień nazwę",
     "delete": "Usuń playlistę",
@@ -963,7 +970,7 @@
     "addedToast": "Dodano do playlisty utworów: {{count}}.",
     "createdAndAddedToast": "Utworzono playlistę i dodano utworów: {{count}}.",
     "removedFromPlaylistToast": "Usunięto z playlisty utworów: {{count}}.",
-    "section": "Playlists",
+    "section": "Playlisty",
     "newPlaylist": "Nowa playlista…",
     "removeFromPlaylist": "Usuń z playlisty"
   },
@@ -976,8 +983,8 @@
     "removeSingerAriaLabel": "Usuń {{name}}",
     "confirmRemoveSinger": "Usuń śpiewającego",
     "confirmRemoveSingerMessage": "Ten śpiewający jest przypisany do utworów w kolejce. Jego usunięcie spowoduje również usunięcie tych utworów z kolejki.",
-    "nextSinger": "Next singer",
-    "addSinger": "Add singer"
+    "nextSinger": "Następna osoba do śpiewania",
+    "addSinger": "Dodaj osobę do śpiewania"
   },
   "libraryRecovery": {
     "title": "Nie znaleziono Twojej biblioteki",
@@ -989,18 +996,18 @@
     "locateDescription": "Wybierz folder, jeśli został przeniesiony lub zmieniono jego nazwę.",
     "otherLibraries": "Otwórz inną bibliotekę",
     "dialogTitleLocate": "Wskaż swoją bibliotekę karaoke",
-    "createNew": "Create new library…",
-    "switchLibrary": "Switch library"
+    "createNew": "Utwórz nową bibliotekę…",
+    "switchLibrary": "Zmień bibliotekę"
   },
   "errors": {
     "library_unavailable": "Brak otwartej biblioteki",
-    "streaming_source_unavailable": "Source unavailable",
-    "streaming_unsupported_operation": "Operation not supported",
-    "streaming_source_not_found": "Source not found",
-    "streaming_challenge_expired": "Sign-in challenge expired",
-    "streaming_invalid_cursor": "This page expired. Load it again.",
-    "streaming_work_active": "Source work is active",
-    "streaming_cancelled": "Source operation cancelled",
+    "streaming_source_unavailable": "Źródło jest niedostępne",
+    "streaming_unsupported_operation": "Źródło nie obsługuje tej operacji",
+    "streaming_source_not_found": "Nie znaleziono źródła",
+    "streaming_challenge_expired": "Upłynął czas na zalogowanie się",
+    "streaming_invalid_cursor": "Ta strona wygasła. Wczytaj ją ponownie.",
+    "streaming_work_active": "Źródło jest w trakcie wykonywania zadania",
+    "streaming_cancelled": "Anulowano operację w źródle",
     "database_unavailable": "Błąd bazy danych",
     "media_read_failed": "Import nie powiódł się",
     "song_not_found": "Nie znaleziono utworu",
@@ -1039,24 +1046,24 @@
   },
   "catalog": {
     "streaming": {
-      "title": "Streaming Source",
+      "title": "Źródło streamingowe",
       "signOut": "Wyloguj się",
       "sessionExpired": "Sesja wygasła. Zaloguj się ponownie.",
       "liked": "Polubione utwory",
       "playlists": "Playlisty",
-      "searchPlaceholder": "Search source songs",
+      "searchPlaceholder": "Szukaj utworów w tym źródle",
       "importTrack": "Importuj",
       "importPlaylist": "Importuj playlistę",
-      "connect": "Sign in",
+      "connect": "Zaloguj się",
       "clearSearch": "Wyczyść wyszukiwanie",
-      "tabsLabel": "Source library sections",
+      "tabsLabel": "Sekcje biblioteki źródła",
       "resultsTab": "Wyniki dla „{{query}}”",
       "accountMenu": "Menu konta",
       "importTrackLabel": "Importuj „{{title}}”",
       "statusNoRights": "Brak praw do odtwarzania",
-      "statusNoRightsHint": "Your account cannot play this song, so it cannot be imported.",
+      "statusNoRightsHint": "Twoje konto nie ma praw do odtwarzania tego utworu, więc nie możesz go zaimportować.",
       "statusTrial": "Tylko fragment próbny",
-      "statusTrialHint": "Only a trial clip is available, so this song cannot be imported.",
+      "statusTrialHint": "Dostępny jest tylko fragment próbny, więc nie możesz zaimportować tego utworu.",
       "statusImporting": "Importowanie…",
       "statusImported": "W bibliotece",
       "statusFailed": "Import nie powiódł się",
@@ -1075,9 +1082,9 @@
         "import_failed": "Import nie powiódł się"
       },
       "importProgressLabel": "Import w toku",
-      "connectTitle": "Connect your account",
+      "connectTitle": "Połącz konto",
       "connectBody": "Zaloguj się, aby przeglądać polubione utwory i playlisty, a następnie zaimportować te, które możesz odtworzyć. Zaimportowane pliki należą do Twojej biblioteki.",
-      "connectHintWindow": "Complete sign-in in the source window.",
+      "connectHintWindow": "Dokończ logowanie w oknie źródła.",
       "connectHintRights": "Utworów bez praw do odtwarzania lub z samym fragmentem próbnym nie można zaimportować.",
       "signInFailed": "Logowanie nie powiodło się: {{message}}",
       "songCount_one": "{{count}} utwór",
@@ -1107,23 +1114,23 @@
       "importingProgress": "Importowanie {{completed}} z {{total}}",
       "loadingMore": "Wczytywanie kolejnych utworów…",
       "refusalReason": {
-        "trial_clip": "Only a trial clip is available",
+        "trial_clip": "Dostępny jest tylko fragment próbny",
         "no_play_rights": "Brak praw do odtwarzania",
         "empty_url": "Brak dostępnego dźwięku",
-        "unavailable": "This source cannot provide this song"
+        "unavailable": "Ten utwór jest niedostępny w tym źródle"
       },
       "cantPlayTitle": "Nie można odtworzyć „{{title}}”",
       "streamUnavailable": "Strumień jest obecnie niedostępny, więc został pominięty.",
       "importToSing": "Importuj, aby śpiewać",
       "previewHint": "Podgląd ze streamingu. Zaimportuj utwór, aby śpiewać, oddzielić wokal lub dodać tekst.",
-      "search": "Search",
-      "results": "Search results",
-      "loadMore": "Load more",
-      "importLoaded": "Import loaded songs",
-      "scanCode": "Scan to sign in",
+      "search": "Szukaj",
+      "results": "Wyniki wyszukiwania",
+      "loadMore": "Wczytaj więcej",
+      "importLoaded": "Importuj wczytane utwory",
+      "scanCode": "Zeskanuj kod, aby się zalogować",
       "unavailable": "Źródło jest niedostępne. Możesz nim zarządzać w Preferencjach.",
-      "noOperations": "This source has no supported browsing operations.",
-      "signedIn": "Signed in",
+      "noOperations": "Nie można przeglądać zawartości tego źródła.",
+      "signedIn": "Zalogowano",
       "playableMatch": {
         "find": "Znajdź wersję do odtworzenia",
         "findLabel": "Znajdź wersję do odtworzenia utworu „{{title}}”",
@@ -1134,7 +1141,7 @@
         "loading": "Szukanie wersji do odtworzenia…",
         "empty": "Nie znaleziono wersji do odtworzenia w pozostałych źródłach.",
         "import": "Importuj",
-        "remember": "Remember match"
+        "remember": "Zapamiętaj dopasowanie"
       },
       "playlistMatch": {
         "find": "Znajdź odtwarzalne wersje ({{count}})",
@@ -1180,13 +1187,56 @@
     "popoverHint": "Publiczny film lub playlista. Odtwarzanie z YouTube — OpenKara nie pobiera dźwięku."
   },
   "songInfo": {
-    "path": "Location",
-    "title": "Song info"
+    "path": "Lokalizacja",
+    "title": "Informacje o utworze"
   },
   "a11y": {
-    "libraryActions": "Library actions",
-    "separateAll": "Separate all songs",
-    "mainContent": "Main content"
+    "libraryActions": "Działania w bibliotece",
+    "separateAll": "Rozdziel wszystkie utwory",
+    "mainContent": "Główna zawartość",
+    "airplayToggle": "Włącz lub wyłącz wyświetlanie dla publiczności przez AirPlay",
+    "audienceStage": "Scena karaoke dla publiczności",
+    "backToLibrary": "Wróć do biblioteki",
+    "cdgFrame": "Klatka obrazu CD+G",
+    "cdgStage": "Scena CD+G",
+    "chooseDisplay": "Wybierz ekran dla publiczności",
+    "connectAccount": "Połącz konto",
+    "coverArt": "Okładka",
+    "createPlaylist": "Utwórz playlistę",
+    "dismiss": "Zamknij",
+    "expandStems": "Rozwiń panel ścieżek",
+    "fullscreenControls": "Sterowanie odtwarzaniem na pełnym ekranie",
+    "keyTempoControls": "Regulacja tonacji i tempa",
+    "localOutput": "Wyświetlanie na ekranie lokalnym",
+    "lyricsControls": "Ustawienia tekstu utworu",
+    "lyricsPanel": "Panel tekstu utworu",
+    "lyricsTimingSize": "Regulacja synchronizacji i rozmiaru tekstu",
+    "noDisplays": "Nie wykryto jeszcze żadnych ekranów.",
+    "nowPlaying": "Teraz odtwarzane",
+    "pasteYoutubeLink": "Wklej link do filmu lub playlisty w YouTube.",
+    "playbackBar": "Pasek odtwarzania",
+    "playbackControls": "Sterowanie odtwarzaniem",
+    "playbackStage": "Scena odtwarzania",
+    "queuePanel": "Panel kolejki",
+    "remoteCacheLimit": "Limit miejsca na utwory dostępne offline",
+    "resolvingLink": "Sprawdzanie linku…",
+    "rotationControls": "Zarządzanie kolejnością śpiewających",
+    "scanToSignIn": "Zeskanuj kod, aby się zalogować",
+    "searchLibrary": "Przeszukaj bibliotekę",
+    "searchOnlineSources": "Przeszukaj źródła online",
+    "seekBar": "Pasek przewijania",
+    "seekWaveform": "Przewijanie na wykresie fali dźwiękowej",
+    "selectMonitor": "Wybierz ekran",
+    "sidebar": "Panel boczny",
+    "signInInSourceWindow": "Dokończ logowanie w oknie źródła.",
+    "soundControls": "Ustawienia dźwięku",
+    "sourceSections": "Sekcje biblioteki źródła",
+    "stemMixer": "Mikser ścieżek",
+    "stemVolumeControls": "Regulacja głośności ścieżek",
+    "stereoMeter": "Wskaźnik poziomu sygnału stereo",
+    "streamingBrowser": "Przeglądarka źródeł streamingowych",
+    "windowChrome": "Elementy sterujące okna",
+    "youtubeStage": "Scena YouTube"
   },
   "phone": {
     "failed": "OpenKara nie mógł tego zrobić: {{message}}",

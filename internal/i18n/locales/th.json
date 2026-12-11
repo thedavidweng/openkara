@@ -75,15 +75,15 @@
     "getStarted": "เริ่มต้นใช้งาน",
     "back": "ย้อนกลับ",
     "modelDownloadHint": "โมเดลและโมดูลแยกเสียงจะดาวน์โหลดโดยอัตโนมัติเมื่อคุณแยกเพลงครั้งแรก",
-    "continue": "Continue",
-    "doneDescription": "Your library is ready. You can import songs, adjust sources, and change these choices later in Settings.",
-    "doneTitle": "You’re all set"
+    "continue": "ดำเนินการต่อ",
+    "doneDescription": "คลังเพลงของคุณพร้อมใช้งานแล้ว คุณสามารถนำเข้าเพลง จัดการแหล่งเพลง และเปลี่ยนตัวเลือกเหล่านี้ได้ภายหลังในการตั้งค่า",
+    "doneTitle": "พร้อมใช้งานแล้ว"
   },
   "sidebar": {
     "library": "คลังเพลง",
     "allTracks": "เพลงทั้งหมด",
     "separated": "แยกเสียงแล้ว",
-    "localMusic": "Songs",
+    "localMusic": "เพลง",
     "resize": "ปรับขนาดแถบด้านข้าง",
     "widthValue": "{{width}} px",
     "sortMode": {
@@ -112,20 +112,20 @@
     },
     "onlineSources": "แหล่งออนไลน์",
     "youtubeLink": "ลิงก์ YouTube",
-    "separateAllMenu": "Separate all…",
+    "separateAllMenu": "แยกเสียงทั้งหมด…",
     "confirmSeparateAll": {
-      "title": "Separate all songs",
-      "message": "This will separate every separable song using {{mode}} mode.",
-      "confirm": "Separate all"
+      "title": "แยกเสียงทุกเพลง",
+      "message": "ระบบจะแยกเสียงทุกเพลงที่แยกได้ด้วยโหมด {{mode}}",
+      "confirm": "แยกเสียงทั้งหมด"
     },
     "sync": {
-      "upToDate": "Up to date",
-      "publishing": "Publishing",
-      "offline": "Offline",
-      "choiceNeeded": "Choice needed",
-      "keepThisMac": "Keep this Mac’s changes",
-      "keepThisComputer": "Keep this computer’s changes",
-      "useOtherDevice": "Use the other device’s library"
+      "upToDate": "ซิงค์เป็นปัจจุบันแล้ว",
+      "publishing": "กำลังส่งการเปลี่ยนแปลง",
+      "offline": "ออฟไลน์",
+      "choiceNeeded": "ต้องเลือกเวอร์ชัน",
+      "keepThisMac": "เก็บการเปลี่ยนแปลงบน Mac เครื่องนี้",
+      "keepThisComputer": "เก็บการเปลี่ยนแปลงบนคอมพิวเตอร์เครื่องนี้",
+      "useOtherDevice": "ใช้คลังเพลงจากอุปกรณ์อีกเครื่อง"
     }
   },
   "toolbar": {
@@ -156,7 +156,8 @@
     "copy": "คัดลอก",
     "paste": "วาง",
     "selectAll": "เลือกทั้งหมด",
-    "checkForUpdates": "Check for Updates…"
+    "checkForUpdates": "ตรวจสอบการอัปเดต…",
+    "toggleSidebar": "แสดงหรือซ่อนแถบด้านข้าง"
   },
   "library": {
     "noTracks": "ยังไม่มีเพลง",
@@ -199,7 +200,7 @@
       "title": "เลือกไฟล์เสียง CD+G",
       "message": "{{cdgName}} ตรงกับไฟล์เสียงที่เลือกไว้หลายไฟล์ เลือกว่าจะให้แทร็กใดใช้ไฟล์กราฟิกนี้",
       "skip": "ข้ามการจับคู่ CD+G",
-      "pair": "Pair with matching audio"
+      "pair": "จับคู่กับไฟล์เสียงที่ตรงกัน"
     },
     "importPrompt": {
       "confirmTitle": "ยืนยันการนำเข้า",
@@ -210,7 +211,6 @@
     "modelPreparing": "กำลังเตรียมโมเดลแยกเสียง…",
     "cancelSeparation": "ยกเลิกการแยกเสียง",
     "usingCachedSeparation": "กำลังใช้ผลการแยกเสียงจากแคช",
-    "confirmDeleteTitle_one": "Delete {{count}} Track",
     "revealSongFile": "แสดงไฟล์เพลง",
     "revealStems": "เปิดโฟลเดอร์สเต็ม",
     "decision": {
@@ -221,7 +221,12 @@
       "applyToRemaining": "ใช้กับความขัดแย้งที่เหลือ",
       "librarySong": "เพลงในคลัง",
       "incoming": "ไฟล์ที่นำเข้า"
-    }
+    },
+    "upgradeToFourStem": "อัปเกรดเป็น 4สเต็ม",
+    "separateStems": "แยกเสียง",
+    "removeInstrumental": "เลิกระบุว่าเป็นเพลงบรรเลง",
+    "markInstrumental": "ระบุว่าเป็นเพลงบรรเลง",
+    "compressToTwoStem": "ลดเหลือ 2สเต็ม"
   },
   "player": {
     "showLyrics": "ดูเนื้อเพลง",
@@ -283,9 +288,10 @@
     "dragEndBefore": "วาง {{title}} ไว้ก่อน {{overTitle}} แล้ว",
     "dragEndAfter": "วาง {{title}} ไว้หลัง {{overTitle}} แล้ว",
     "dragCancel": "ยกเลิกการจัดเรียงคิวแล้ว",
-    "filterSinger": "Filter singer {{singer}}",
-    "removeSinger": "Remove singer {{singer}}",
-    "item": "Queue item {{title}}"
+    "filterSinger": "กรองคิวตามนักร้อง {{singer}}",
+    "removeSinger": "นำนักร้อง {{singer}} ออก",
+    "item": "เพลงในคิว {{title}}",
+    "shuffle": "สลับลำดับเพลง"
   },
   "stems": {
     "vocals": "เสียงร้อง",
@@ -300,7 +306,7 @@
     "backingVocal": "เสียงประสาน",
     "leadVocal": "เสียงนำ",
     "namedLeadVocal": "เสียงนำ ({{name}})",
-    "separateToAdjust": "Separate this song to adjust vocals and accompaniment"
+    "separateToAdjust": "แยกเสียงเพลงนี้เพื่อปรับระดับเสียงร้องและดนตรีประกอบ"
   },
   "lyrics": {
     "noLyrics": "ไม่มีเนื้อเพลงสำหรับแทร็กนี้",
@@ -342,8 +348,8 @@
     "singer2": "นักร้อง 2",
     "both": "ทั้งคู่",
     "singer": "นักร้อง",
-    "importFile": "Import lyrics file…",
-    "pageIndicator": "Page {{page}} / {{pages}}"
+    "importFile": "นำเข้าไฟล์เนื้อเพลง…",
+    "pageIndicator": "หน้า {{page}} / {{pages}}"
   },
   "songEdit": {
     "title": "แก้ไขข้อมูลเพลง",
@@ -491,13 +497,13 @@
       "tabs": {
         "installed": "ติดตั้งแล้ว ({{count}})",
         "discover": "ค้นหา",
-        "installedPlain": "Installed"
+        "installedPlain": "ติดตั้งแล้ว"
       },
       "updateAvailable": "มีอัปเดต",
       "open": "เปิด",
       "moreActions": "การดำเนินการเพิ่มเติมสำหรับ {{name}}",
-      "moreActionsFor": "More actions for {{name}}",
-      "update": "Update",
+      "moreActionsFor": "ตัวเลือกเพิ่มเติมสำหรับ {{name}}",
+      "update": "อัปเดต",
       "lastError": "การกระทำล่าสุดของแหล่งนี้ล้มเหลว โปรดลองอีกครั้ง"
     },
     "title": "การตั้งค่า",
@@ -567,36 +573,36 @@
       "deleteRemoteRepositoryWarning": "การดำเนินการนี้จะลบที่เก็บระยะไกลจาก {{provider}} ที่ {{path}} อย่างถาวร หากต้องการลบเฉพาะการเชื่อมต่อของอุปกรณ์นี้ ให้เลือก {{disconnectAction}}",
       "remoteDeletionSkipped": "ลบการเชื่อมต่อในเครื่องแล้ว แต่ที่เก็บระยะไกลยังอยู่ใน {{provider}} เพราะ OpenKara ไม่สามารถเข้าถึงได้ด้วยการเชื่อมต่อหรือข้อมูลรับรองปัจจุบัน หากจำเป็น ให้เชื่อมต่ออีกครั้งแล้วลบจาก {{provider}}",
       "icloudDrive": "iCloud Drive",
-      "icloudDescription": "Library, installed sources and their data sync across your Macs. Sign-ins stay on each Mac.",
-      "syncedByOtherApp": "This folder is synced by another app",
-      "icloudChoiceMessage": "No iCloud Drive library exists yet. Create an empty library, or move the active local library into iCloud Drive. The old folder is left untouched.",
-      "icloudCreate": "Create library",
-      "icloudMoveActive": "Move active library",
-      "active": "Active",
-      "addLibrary": "Add library…",
-      "browse": "Choose…",
-      "chooseFolder": "Choose a library folder",
-      "chooseRemoteFolder": "Choose a folder",
-      "connect": "Connect",
-      "createNewFolder": "Create new folder",
-      "deleteFiles": "Delete library files",
-      "moreActions": "More actions for {{name}}",
-      "noRemoteFolders": "No folders found. You can create a new one.",
-      "removeFromList": "Remove from list",
-      "removeLibraryMessage": "Removing from the list keeps the files. Deleting library files permanently removes the songs and data in this library.",
-      "removeLibraryTitle": "Remove “{{name}}”?",
-      "reveal": "Reveal in Finder",
-      "use": "Use",
-      "webdavFolderFailed": "The server was reached, but the library folder could not be opened or created.",
-      "webdavSignInFailed": "The server rejected the username or password.",
-      "webdavUnreachable": "OpenKara could not reach the server. Check the address and network connection.",
-      "addFolder": "Folder on this computer",
-      "addFolderDescription": "Use a folder on this Mac or an external drive.",
-      "addICloudDescription": "Use the OpenKara folder in iCloud Drive.",
-      "folder": "Folder",
-      "icloudSection": "Syncing",
-      "addLibraryTitle": "Add library",
-      "addAction": "Add"
+      "icloudDescription": "คลังเพลง แหล่งเพลงที่ติดตั้งไว้ และข้อมูลของแหล่งเพลงเหล่านั้นจะซิงค์กันระหว่าง Mac ของคุณ การลงชื่อเข้าใช้จะคงอยู่แยกกันใน Mac แต่ละเครื่อง",
+      "syncedByOtherApp": "แอปอื่นกำลังซิงค์โฟลเดอร์นี้อยู่",
+      "icloudChoiceMessage": "ยังไม่มีคลังเพลงใน iCloud Drive คุณสามารถสร้างคลังเพลงเปล่าหรือย้ายคลังเพลงที่ใช้อยู่บนเครื่องไปยัง iCloud Drive โฟลเดอร์เดิมจะยังอยู่เหมือนเดิม",
+      "icloudCreate": "สร้างคลังเพลง",
+      "icloudMoveActive": "ย้ายคลังเพลงที่ใช้อยู่",
+      "active": "ใช้งานอยู่",
+      "addLibrary": "เพิ่มคลังเพลง…",
+      "browse": "เลือก…",
+      "chooseFolder": "เลือกโฟลเดอร์คลังเพลง",
+      "chooseRemoteFolder": "เลือกโฟลเดอร์",
+      "connect": "เชื่อมต่อ",
+      "createNewFolder": "สร้างโฟลเดอร์ใหม่",
+      "deleteFiles": "ลบไฟล์คลังเพลง",
+      "moreActions": "ตัวเลือกเพิ่มเติมสำหรับ {{name}}",
+      "noRemoteFolders": "ไม่พบโฟลเดอร์ คุณสามารถสร้างโฟลเดอร์ใหม่ได้",
+      "removeFromList": "นำออกจากรายการ",
+      "removeLibraryMessage": "การนำออกจากรายการจะเก็บไฟล์ไว้ การลบไฟล์คลังเพลงจะลบเพลงและข้อมูลในคลังนี้อย่างถาวร",
+      "removeLibraryTitle": "นำ “{{name}}” ออกหรือไม่",
+      "reveal": "แสดงใน Finder",
+      "use": "ใช้",
+      "webdavFolderFailed": "เชื่อมต่อกับเซิร์ฟเวอร์ได้แล้ว แต่เปิดหรือสร้างโฟลเดอร์คลังเพลงไม่ได้",
+      "webdavSignInFailed": "เซิร์ฟเวอร์ไม่ยอมรับชื่อผู้ใช้หรือรหัสผ่าน",
+      "webdavUnreachable": "OpenKara เชื่อมต่อกับเซิร์ฟเวอร์ไม่ได้ ตรวจสอบที่อยู่และการเชื่อมต่อเครือข่าย",
+      "addFolder": "โฟลเดอร์บนคอมพิวเตอร์เครื่องนี้",
+      "addFolderDescription": "ใช้โฟลเดอร์บน Mac เครื่องนี้หรือบนไดรฟ์ภายนอก",
+      "addICloudDescription": "ใช้โฟลเดอร์ OpenKara ใน iCloud Drive",
+      "folder": "โฟลเดอร์",
+      "icloudSection": "การซิงค์",
+      "addLibraryTitle": "เพิ่มคลังเพลง",
+      "addAction": "เพิ่ม"
     },
     "stemMode": {
       "label": "โหมดการแยกสเต็ม",
@@ -605,9 +611,9 @@
       "twoStemDescription": "เสียงร้อง + ดนตรีประกอบ",
       "fourStem": "4สเต็ม",
       "fourStemDescription": "เสียงร้อง + กลอง + เบส + อื่นๆ",
-      "fourStemPlain": "Vocals, drums, bass and other",
-      "twoStemPlain": "Vocals and accompaniment",
-      "mode": "Mode"
+      "fourStemPlain": "เสียงร้อง กลอง เบส และอื่นๆ",
+      "twoStemPlain": "เสียงร้องและดนตรีประกอบ",
+      "mode": "โหมด"
     },
     "modelVariant": {
       "label": "โมเดล AI",
@@ -627,9 +633,9 @@
       "statusReadFailed": "ไม่สามารถอ่านสถานะโมเดลได้",
       "delete": "ลบ",
       "download": "ดาวน์โหลด",
-      "highQuality": "Higher quality",
-      "standard": "Standard",
-      "model": "Model"
+      "highQuality": "คุณภาพสูงขึ้น",
+      "standard": "มาตรฐาน",
+      "model": "โมเดล"
     },
     "runtime": {
       "label": "โมดูลแยกเสียง",
@@ -681,8 +687,8 @@
     "outputDevice": {
       "label": "อุปกรณ์เอาต์พุต",
       "systemDefault": "ค่าเริ่มต้นของระบบ",
-      "description": "Choose where playback sound is sent.",
-      "output": "Output"
+      "description": "เลือกอุปกรณ์ที่จะใช้เล่นเสียง",
+      "output": "อุปกรณ์ส่งออกเสียง"
     },
     "eq": {
       "label": "อีควอไลเซอร์",
@@ -746,7 +752,7 @@
     },
     "language": {
       "label": "ภาษา",
-      "description": "Choose the language used in OpenKara."
+      "description": "เลือกภาษาที่ใช้ใน OpenKara"
     },
     "dangerZone": {
       "label": "โซนอันตราย",
@@ -769,7 +775,7 @@
       "deleteRuntime": "ลบโมดูลแยกเสียง",
       "deleteRuntimeDescription": "นำโมดูลแยกเสียงออกจากอุปกรณ์นี้ OpenKara จะดาวน์โหลดอีกครั้งเมื่อคุณแยกเพลง",
       "deleteRuntimeButton": "ลบ",
-      "note": "These actions cannot be undone. OpenKara asks before deleting anything."
+      "note": "การดำเนินการเหล่านี้ย้อนกลับไม่ได้ OpenKara จะขอให้คุณยืนยันก่อนลบ"
     },
     "confirmDeleteStems": {
       "title": "ลบสเต็มที่แยกไว้ทั้งหมด",
@@ -794,10 +800,10 @@
     "executionProvider": {
       "label": "การเร่งด้วยฮาร์ดแวร์",
       "description": "เลือกวิธีที่ OpenKara รันการแยกสเต็มด้วย AI บนอุปกรณ์นี้",
-      "cpu": "CPU",
+      "cpu": "ตัวประมวลผลของคอมพิวเตอร์",
       "note": "การเปลี่ยนแปลงจะมีผลในการแยกเสียงครั้งถัดไป",
-      "acceleration": "Acceleration",
-      "webgpuPlain": "Graphics card",
+      "acceleration": "การเร่งความเร็ว",
+      "webgpuPlain": "การ์ดกราฟิก",
       "xnnpackPlain": "CPU ที่ปรับให้เหมาะสม"
     },
     "integrity": {
@@ -837,10 +843,10 @@
       "clearButton": "ล้างแคช",
       "clearing": "กำลังล้าง…",
       "evicted": "ล้าง {{count}} รายการแล้ว",
-      "clearMessage": "Songs kept for offline playback will be removed. They download again when you play them.",
-      "clearTitle": "Clear offline storage?",
-      "limit": "Storage limit",
-      "usage": "Used: {{used}} of {{limit}}"
+      "clearMessage": "เพลงที่เก็บไว้สำหรับเล่นออฟไลน์จะถูกลบและจะดาวน์โหลดใหม่เมื่อคุณเล่นเพลงเหล่านั้น",
+      "clearTitle": "ล้างพื้นที่จัดเก็บเพลงออฟไลน์หรือไม่",
+      "limit": "ขีดจำกัดพื้นที่จัดเก็บ",
+      "usage": "ใช้ไป {{used}} จาก {{limit}}"
     },
     "remoteDiagnostics": {
       "label": "การวินิจฉัยระยะไกล",
@@ -851,16 +857,16 @@
       "lastError": "ข้อผิดพลาดล่าสุด",
       "recentOps": "การดำเนินการล่าสุด",
       "refresh": "รีเฟรช",
-      "conflictTitle": "This library changed on another device.",
-      "conflictBody": "Choose which version to keep. Neither choice affects playback.",
+      "conflictTitle": "คลังเพลงนี้มีการเปลี่ยนแปลงบนอุปกรณ์อีกเครื่อง",
+      "conflictBody": "เลือกเวอร์ชันที่ต้องการเก็บไว้ ทั้งสองตัวเลือกไม่มีผลต่อการเล่นเพลง",
       "conflictSongs": "แก้ไขในทั้งสองอุปกรณ์:",
       "conflictWholeRepository": "ความขัดแย้งนี้มีการเปลี่ยนแปลงทั้งคลังเพลง การเก็บการแก้ไขของคุณจะแทนที่คลังเพลงระยะไกลทั้งหมดด้วยคลังเพลงในอุปกรณ์นี้ และการเปลี่ยนแปลงจากอุปกรณ์อื่นอาจหายไป การใช้เวอร์ชันระยะไกลจะทิ้งการแก้ไขที่ยังไม่ได้เผยแพร่",
-      "conflictKeepLocal": "Keep this Mac's changes",
-      "conflictUseRemote": "Use the other device's library",
-      "stateUpToDate": "Up to date",
-      "statePublishing": "Publishing…",
-      "stateOffline": "Offline – changes saved on this device",
-      "stateChoiceNeeded": "Choice needed"
+      "conflictKeepLocal": "เก็บการเปลี่ยนแปลงบน Mac เครื่องนี้",
+      "conflictUseRemote": "ใช้คลังเพลงจากอุปกรณ์อีกเครื่อง",
+      "stateUpToDate": "ซิงค์เป็นปัจจุบันแล้ว",
+      "statePublishing": "กำลังส่งการเปลี่ยนแปลง…",
+      "stateOffline": "ออฟไลน์ (บันทึกการเปลี่ยนแปลงไว้บนอุปกรณ์นี้แล้ว)",
+      "stateChoiceNeeded": "ต้องเลือกเวอร์ชัน"
     },
     "modelUpdate": {
       "checkButton": "ตรวจหาการอัปเดต",
@@ -869,8 +875,8 @@
       "checkFailed": "การตรวจหาการอัปเดตล้มเหลว",
       "updateAvailable": "มีการอัปเดต {{variant}} ({{version}})",
       "updateButton": "อัปเดต",
-      "description": "Check whether updated separation models are available.",
-      "label": "Model updates"
+      "description": "ตรวจสอบว่ามีโมเดลแยกเสียงเวอร์ชันใหม่หรือไม่",
+      "label": "การอัปเดตโมเดล"
     },
     "about": {
       "label": "เกี่ยวกับ",
@@ -885,8 +891,8 @@
       "reportHint": "กำลังรายงานข้อบกพร่องอยู่หรือไม่? คัดลอกข้อมูลนี้ลงในรายงานของคุณและแนบไฟล์บันทึกที่แสดงด้านบน",
       "copyDebugInfo": "คัดลอกข้อมูลดีบัก",
       "copied": "คัดลอกแล้ว!",
-      "license": "License",
-      "licensesLink": "View open-source licenses",
+      "license": "สัญญาอนุญาต",
+      "licensesLink": "ดูสัญญาอนุญาตโอเพนซอร์ส",
       "licenseName": "AGPL-3.0-only"
     },
     "hideUpgradeAll": {
@@ -913,21 +919,21 @@
       "phoneRemote": "รีโมตบนโทรศัพท์"
     },
     "remoteStatus": {
-      "label": "Sync Status",
-      "refresh": "Refresh",
-      "upToDate": "Up to date",
-      "publishing": "Publishing…",
-      "offline": "Offline – changes saved on this device",
-      "choiceNeeded": "Choice needed",
-      "conflictKeepComputer": "Keep this computer's changes",
-      "conflictUseOther": "Use the other device's library"
+      "label": "สถานะการซิงค์",
+      "refresh": "รีเฟรช",
+      "upToDate": "ซิงค์เป็นปัจจุบันแล้ว",
+      "publishing": "กำลังส่งการเปลี่ยนแปลง…",
+      "offline": "ออฟไลน์ (บันทึกการเปลี่ยนแปลงไว้บนอุปกรณ์นี้แล้ว)",
+      "choiceNeeded": "ต้องเลือกเวอร์ชัน",
+      "conflictKeepComputer": "เก็บการเปลี่ยนแปลงบนคอมพิวเตอร์เครื่องนี้",
+      "conflictUseOther": "ใช้คลังเพลงจากอุปกรณ์อีกเครื่อง"
     },
-    "advanced": "Advanced",
+    "advanced": "ขั้นสูง",
     "general": {
-      "label": "General",
-      "reporting": "Reporting a bug? Copy this info into your report."
+      "label": "ภาษาและรูปลักษณ์",
+      "reporting": "หากต้องการรายงานข้อบกพร่อง ให้คัดลอกข้อมูลนี้ไปใส่ในรายงาน"
     },
-    "more": "More",
+    "more": "เพิ่มเติม",
     "phoneRemote": {
       "description": "สแกนเพื่อใช้โทรศัพท์เลือกเพลง ควบคุมการเล่น หรือร้องเพลง",
       "enable": "อนุญาตให้โทรศัพท์เชื่อมต่อ",
@@ -949,7 +955,7 @@
     "retryDownload": "ลองใหม่"
   },
   "playlist": {
-    "create": "New Playlist…",
+    "create": "สร้างเพลย์ลิสต์…",
     "name": "ชื่อเพลย์ลิสต์",
     "rename": "เปลี่ยนชื่อ",
     "delete": "ลบเพลย์ลิสต์",
@@ -958,7 +964,7 @@
     "addedToast": "เพิ่ม {{count}} เพลงไปยังเพลย์ลิสต์แล้ว",
     "createdAndAddedToast": "สร้างเพลย์ลิสต์และเพิ่ม {{count}} เพลงแล้ว",
     "removedFromPlaylistToast": "นำ {{count}} เพลงออกจากเพลย์ลิสต์แล้ว",
-    "section": "Playlists",
+    "section": "เพลย์ลิสต์",
     "newPlaylist": "เพลย์ลิสต์ใหม่…",
     "removeFromPlaylist": "นำออกจากเพลย์ลิสต์"
   },
@@ -971,8 +977,8 @@
     "removeSingerAriaLabel": "ลบ {{name}}",
     "confirmRemoveSinger": "ลบนักร้อง",
     "confirmRemoveSingerMessage": "นักร้องคนนี้ถูกกำหนดให้กับเพลงในคิว การลบออกจะลบเพลงเหล่านั้นออกจากคิวด้วย",
-    "nextSinger": "Next singer",
-    "addSinger": "Add singer"
+    "nextSinger": "นักร้องคนถัดไป",
+    "addSinger": "เพิ่มนักร้อง"
   },
   "libraryRecovery": {
     "title": "ไม่พบคลังเพลงของคุณ",
@@ -984,18 +990,18 @@
     "locateDescription": "เลือกโฟลเดอร์หากถูกย้ายหรือเปลี่ยนชื่อ",
     "otherLibraries": "เปิดคลังเพลงอื่น",
     "dialogTitleLocate": "ระบุตำแหน่งคลังเพลงคาราโอเกะของคุณ",
-    "createNew": "Create new library…",
-    "switchLibrary": "Switch library"
+    "createNew": "สร้างคลังเพลงใหม่…",
+    "switchLibrary": "สลับคลังเพลง"
   },
   "errors": {
     "library_unavailable": "ไม่มีคลังเพลงที่เปิดอยู่",
-    "streaming_source_unavailable": "Source unavailable",
-    "streaming_unsupported_operation": "Operation not supported",
-    "streaming_source_not_found": "Source not found",
-    "streaming_challenge_expired": "Sign-in challenge expired",
-    "streaming_invalid_cursor": "This page expired. Load it again.",
-    "streaming_work_active": "Source work is active",
-    "streaming_cancelled": "Source operation cancelled",
+    "streaming_source_unavailable": "แหล่งเพลงไม่พร้อมใช้งาน",
+    "streaming_unsupported_operation": "แหล่งเพลงไม่รองรับการดำเนินการนี้",
+    "streaming_source_not_found": "ไม่พบแหล่งเพลง",
+    "streaming_challenge_expired": "คำขอลงชื่อเข้าใช้หมดอายุ",
+    "streaming_invalid_cursor": "หน้านี้หมดอายุแล้ว โหลดอีกครั้ง",
+    "streaming_work_active": "มีงานในแหล่งเพลงนี้ที่กำลังดำเนินการอยู่",
+    "streaming_cancelled": "ยกเลิกการดำเนินการกับแหล่งเพลงแล้ว",
     "database_unavailable": "ข้อผิดพลาดฐานข้อมูล",
     "media_read_failed": "นำเข้าล้มเหลว",
     "song_not_found": "ไม่พบเพลง",
@@ -1034,24 +1040,24 @@
   },
   "catalog": {
     "streaming": {
-      "title": "Streaming Source",
+      "title": "แหล่งเพลงสตรีมมิง",
       "signOut": "ออกจากระบบ",
       "sessionExpired": "เซสชันหมดอายุ ลงชื่อเข้าใช้อีกครั้ง",
       "liked": "เพลงที่ถูกใจ",
       "playlists": "เพลย์ลิสต์",
-      "searchPlaceholder": "Search source songs",
+      "searchPlaceholder": "ค้นหาเพลงในแหล่งนี้",
       "importTrack": "นำเข้า",
       "importPlaylist": "นำเข้าเพลย์ลิสต์",
-      "connect": "Sign in",
+      "connect": "ลงชื่อเข้าใช้",
       "clearSearch": "ล้างการค้นหา",
-      "tabsLabel": "Source library sections",
+      "tabsLabel": "หมวดหมู่ในคลังของแหล่งเพลง",
       "resultsTab": "ผลลัพธ์สำหรับ “{{query}}”",
       "accountMenu": "เมนูบัญชี",
       "importTrackLabel": "นำเข้า “{{title}}”",
       "statusNoRights": "ไม่มีสิทธิ์เล่น",
-      "statusNoRightsHint": "Your account cannot play this song, so it cannot be imported.",
+      "statusNoRightsHint": "บัญชีของคุณไม่มีสิทธิ์เล่นเพลงนี้ จึงนำเข้าไม่ได้",
       "statusTrial": "ฟังตัวอย่างเท่านั้น",
-      "statusTrialHint": "Only a trial clip is available, so this song cannot be imported.",
+      "statusTrialHint": "เพลงนี้มีเพียงคลิปตัวอย่าง จึงนำเข้าไม่ได้",
       "statusImporting": "กำลังนำเข้า…",
       "statusImported": "อยู่ในคลังแล้ว",
       "statusFailed": "นำเข้าไม่สำเร็จ",
@@ -1070,9 +1076,9 @@
         "import_failed": "นำเข้าไม่สำเร็จ"
       },
       "importProgressLabel": "กำลังนำเข้า",
-      "connectTitle": "Connect your account",
+      "connectTitle": "เชื่อมต่อบัญชีของคุณ",
       "connectBody": "ลงชื่อเข้าใช้เพื่อดูเพลงที่ถูกใจและเพลย์ลิสต์ แล้วนำเข้าเพลงที่เล่นได้ ไฟล์ที่นำเข้าจะเป็นของคลังเพลงของคุณ",
-      "connectHintWindow": "Complete sign-in in the source window.",
+      "connectHintWindow": "ลงชื่อเข้าใช้ให้เสร็จในหน้าต่างของแหล่งเพลง",
       "connectHintRights": "เพลงที่ไม่มีสิทธิ์เล่นหรือมีเพียงคลิปตัวอย่างจะนำเข้าไม่ได้",
       "signInFailed": "ลงชื่อเข้าใช้ไม่สำเร็จ: {{message}}",
       "songCount_other": "{{count}} เพลง",
@@ -1099,23 +1105,23 @@
       "importingProgress": "กำลังนำเข้า {{completed}} จาก {{total}}",
       "loadingMore": "กำลังโหลดเพลงเพิ่มเติม…",
       "refusalReason": {
-        "trial_clip": "Only a trial clip is available",
+        "trial_clip": "มีเพียงคลิปตัวอย่าง",
         "no_play_rights": "ไม่มีสิทธิ์เล่นเพลง",
         "empty_url": "ไม่มีเสียงให้ใช้งาน",
-        "unavailable": "This source cannot provide this song"
+        "unavailable": "แหล่งนี้ไม่มีเพลงนี้ให้ใช้งาน"
       },
       "cantPlayTitle": "เล่น “{{title}}” ไม่ได้",
       "streamUnavailable": "สตรีมไม่พร้อมใช้งานในตอนนี้ จึงข้ามไปแล้ว",
       "importToSing": "นำเข้าเพื่อร้อง",
       "previewHint": "ตัวอย่างแบบสตรีม นำเข้าเพลงเพื่อร้อง แยกเสียงร้อง หรือเพิ่มเนื้อเพลง",
-      "search": "Search",
-      "results": "Search results",
-      "loadMore": "Load more",
-      "importLoaded": "Import loaded songs",
-      "scanCode": "Scan to sign in",
+      "search": "ค้นหา",
+      "results": "ผลการค้นหา",
+      "loadMore": "โหลดเพิ่ม",
+      "importLoaded": "นำเข้าเพลงที่โหลดแล้ว",
+      "scanCode": "สแกนเพื่อลงชื่อเข้าใช้",
       "unavailable": "แหล่งเพลงไม่พร้อมใช้งาน จัดการได้ในการตั้งค่า",
-      "noOperations": "This source has no supported browsing operations.",
-      "signedIn": "Signed in",
+      "noOperations": "แหล่งนี้ไม่มีฟีเจอร์สำหรับเรียกดูเพลง",
+      "signedIn": "ลงชื่อเข้าใช้แล้ว",
       "playableMatch": {
         "find": "ค้นหาเวอร์ชันที่เล่นได้",
         "findLabel": "ค้นหาเวอร์ชันที่เล่นได้ของ “{{title}}”",
@@ -1126,7 +1132,7 @@
         "loading": "กำลังค้นหาเวอร์ชันที่เล่นได้…",
         "empty": "ไม่พบเวอร์ชันที่เล่นได้ในแหล่งอื่นของคุณ",
         "import": "นำเข้า",
-        "remember": "Remember match"
+        "remember": "จำเวอร์ชันที่เลือก"
       },
       "playlistMatch": {
         "find": "ค้นหาเวอร์ชันที่เล่นได้ ({{count}})",
@@ -1172,13 +1178,56 @@
     "popoverHint": "วิดีโอหรือเพลย์ลิสต์สาธารณะ เล่นจาก YouTube — OpenKara ไม่ดาวน์โหลดเสียง"
   },
   "songInfo": {
-    "path": "Location",
-    "title": "Song info"
+    "path": "ตำแหน่งไฟล์",
+    "title": "ข้อมูลเพลง"
   },
   "a11y": {
-    "libraryActions": "Library actions",
-    "separateAll": "Separate all songs",
-    "mainContent": "Main content"
+    "libraryActions": "คำสั่งจัดการคลังเพลง",
+    "separateAll": "แยกเสียงทุกเพลง",
+    "mainContent": "เนื้อหาหลัก",
+    "airplayToggle": "เปิดหรือปิดการแสดงผลสำหรับผู้ชมผ่าน AirPlay",
+    "audienceStage": "เวทีคาราโอเกะสำหรับผู้ชม",
+    "backToLibrary": "กลับไปยังคลังเพลง",
+    "cdgFrame": "เฟรมวิดีโอ CD+G",
+    "cdgStage": "เวที CD+G",
+    "chooseDisplay": "เลือกจอสำหรับผู้ชม",
+    "connectAccount": "เชื่อมต่อบัญชีของคุณ",
+    "coverArt": "ปกอัลบั้ม",
+    "createPlaylist": "สร้างเพลย์ลิสต์",
+    "dismiss": "ปิด",
+    "expandStems": "ขยายแผงสเต็ม",
+    "fullscreenControls": "ตัวควบคุมการเล่นแบบเต็มหน้าจอ",
+    "keyTempoControls": "ตัวควบคุมคีย์และความเร็วเพลง",
+    "localOutput": "การแสดงผลบนจอที่เชื่อมต่อ",
+    "lyricsControls": "ตัวควบคุมเนื้อเพลง",
+    "lyricsPanel": "แผงเนื้อเพลง",
+    "lyricsTimingSize": "ตัวควบคุมเวลาและขนาดตัวอักษรของเนื้อเพลง",
+    "noDisplays": "ยังไม่พบจอภาพ",
+    "nowPlaying": "กำลังเล่น",
+    "pasteYoutubeLink": "วางลิงก์วิดีโอหรือเพลย์ลิสต์ YouTube",
+    "playbackBar": "แถบการเล่น",
+    "playbackControls": "ตัวควบคุมการเล่น",
+    "playbackStage": "เวทีเล่นเพลง",
+    "queuePanel": "แผงคิวเพลง",
+    "remoteCacheLimit": "พื้นที่สูงสุดสำหรับเพลงออฟไลน์",
+    "resolvingLink": "กำลังตรวจสอบลิงก์…",
+    "rotationControls": "ตัวควบคุมลำดับการร้อง",
+    "scanToSignIn": "สแกนเพื่อลงชื่อเข้าใช้",
+    "searchLibrary": "ค้นหาในคลังเพลง",
+    "searchOnlineSources": "ค้นหาจากแหล่งออนไลน์",
+    "seekBar": "แถบเลื่อนตำแหน่งการเล่น",
+    "seekWaveform": "รูปคลื่นเสียงสำหรับเลื่อนตำแหน่งการเล่น",
+    "selectMonitor": "เลือกจอภาพ",
+    "sidebar": "แถบด้านข้าง",
+    "signInInSourceWindow": "ลงชื่อเข้าใช้ให้เสร็จในหน้าต่างของแหล่งเพลง",
+    "soundControls": "ตัวควบคุมเสียง",
+    "sourceSections": "หมวดหมู่ในคลังของแหล่งเพลง",
+    "stemMixer": "แผงมิกซ์เสียงสเต็ม",
+    "stemVolumeControls": "ตัวควบคุมระดับเสียงสเต็ม",
+    "stereoMeter": "มาตรวัดระดับเสียงสเตอริโอ",
+    "streamingBrowser": "หน้าดูเพลงจากแหล่งสตรีม",
+    "windowChrome": "ส่วนควบคุมหน้าต่าง",
+    "youtubeStage": "เวที YouTube"
   },
   "phone": {
     "failed": "OpenKara ทำสิ่งนี้ไม่สำเร็จ: {{message}}",

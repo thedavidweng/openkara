@@ -75,15 +75,15 @@
     "getStarted": "Bắt đầu",
     "back": "Quay lại",
     "modelDownloadHint": "Mô hình và bộ tách bè sẽ tự động tải xuống khi bạn tách một bài hát lần đầu.",
-    "continue": "Continue",
-    "doneDescription": "Your library is ready. You can import songs, adjust sources, and change these choices later in Settings.",
-    "doneTitle": "You’re all set"
+    "continue": "Tiếp tục",
+    "doneDescription": "Thư viện của bạn đã sẵn sàng. Bạn có thể nhập bài hát, quản lý các nguồn và thay đổi những lựa chọn này trong Tùy chọn.",
+    "doneTitle": "Thiết lập hoàn tất"
   },
   "sidebar": {
     "library": "Thư viện",
     "allTracks": "Tất cả bài hát",
     "separated": "Đã tách",
-    "localMusic": "Songs",
+    "localMusic": "Bài hát",
     "resize": "Đổi kích thước thanh bên",
     "widthValue": "{{width}} px",
     "sortMode": {
@@ -112,20 +112,20 @@
     },
     "onlineSources": "Nguồn trực tuyến",
     "youtubeLink": "Liên kết YouTube",
-    "separateAllMenu": "Separate all…",
+    "separateAllMenu": "Tách tất cả…",
     "confirmSeparateAll": {
-      "title": "Separate all songs",
-      "message": "This will separate every separable song using {{mode}} mode.",
-      "confirm": "Separate all"
+      "title": "Tách tất cả bài hát",
+      "message": "Tất cả bài hát có thể tách sẽ được xử lý ở chế độ {{mode}}.",
+      "confirm": "Tách tất cả"
     },
     "sync": {
-      "upToDate": "Up to date",
-      "publishing": "Publishing",
-      "offline": "Offline",
-      "choiceNeeded": "Choice needed",
-      "keepThisMac": "Keep this Mac’s changes",
-      "keepThisComputer": "Keep this computer’s changes",
-      "useOtherDevice": "Use the other device’s library"
+      "upToDate": "Đã đồng bộ",
+      "publishing": "Đang đồng bộ",
+      "offline": "Ngoại tuyến",
+      "choiceNeeded": "Cần chọn phiên bản",
+      "keepThisMac": "Giữ thay đổi trên máy Mac này",
+      "keepThisComputer": "Giữ thay đổi trên máy tính này",
+      "useOtherDevice": "Dùng thư viện trên thiết bị kia"
     }
   },
   "toolbar": {
@@ -156,7 +156,8 @@
     "copy": "Sao chép",
     "paste": "Dán",
     "selectAll": "Chọn tất cả",
-    "checkForUpdates": "Check for Updates…"
+    "checkForUpdates": "Kiểm tra bản cập nhật…",
+    "toggleSidebar": "Ẩn hoặc hiện thanh bên"
   },
   "library": {
     "noTracks": "Chưa có bài hát nào",
@@ -199,7 +200,7 @@
       "title": "Chọn tệp âm thanh CD+G",
       "message": "{{cdgName}} khớp với nhiều tệp âm thanh đã chọn. Hãy chọn bài hát nào sẽ dùng tệp đồ họa này.",
       "skip": "Bỏ qua ghép CD+G",
-      "pair": "Pair with matching audio"
+      "pair": "Ghép với tệp âm thanh tương ứng"
     },
     "importPrompt": {
       "confirmTitle": "Xác nhận nhập",
@@ -210,7 +211,6 @@
     "modelPreparing": "Đang chuẩn bị mô hình tách…",
     "cancelSeparation": "Hủy tách",
     "usingCachedSeparation": "Đang dùng kết quả tách đã lưu",
-    "confirmDeleteTitle_one": "Delete {{count}} Track",
     "revealSongFile": "Hiện tệp bài hát",
     "revealStems": "Mở thư mục stem",
     "decision": {
@@ -221,7 +221,12 @@
       "applyToRemaining": "Áp dụng cho các xung đột còn lại",
       "librarySong": "Bài trong thư viện",
       "incoming": "Tệp đang nhập"
-    }
+    },
+    "upgradeToFourStem": "Nâng lên 4 bè",
+    "separateStems": "Tách bè",
+    "removeInstrumental": "Bỏ đánh dấu là nhạc đệm",
+    "markInstrumental": "Đánh dấu là nhạc đệm",
+    "compressToTwoStem": "Gộp thành 2 bè"
   },
   "player": {
     "showLyrics": "Xem lời bài hát",
@@ -283,15 +288,16 @@
     "dragEndBefore": "Đã thả {{title}} trước {{overTitle}}.",
     "dragEndAfter": "Đã thả {{title}} sau {{overTitle}}.",
     "dragCancel": "Đã hủy sắp xếp lại hàng chờ.",
-    "filterSinger": "Filter singer {{singer}}",
-    "removeSinger": "Remove singer {{singer}}",
-    "item": "Queue item {{title}}"
+    "filterSinger": "Lọc theo người hát {{singer}}",
+    "removeSinger": "Xóa người hát {{singer}}",
+    "item": "Bài trong hàng đợi {{title}}",
+    "shuffle": "Xáo trộn"
   },
   "stems": {
     "vocals": "Giọng hát",
     "accompaniment": "Nhạc đệm",
     "drums": "Trống",
-    "bass": "Bass",
+    "bass": "Âm trầm",
     "other": "Khác",
     "mute": "Tắt tiếng {{stem}}",
     "unmute": "Bật tiếng {{stem}}",
@@ -300,7 +306,7 @@
     "backingVocal": "Giọng bè",
     "leadVocal": "Giọng chính",
     "namedLeadVocal": "Giọng chính ({{name}})",
-    "separateToAdjust": "Separate this song to adjust vocals and accompaniment"
+    "separateToAdjust": "Tách bài hát này để điều chỉnh giọng hát và nhạc đệm"
   },
   "lyrics": {
     "noLyrics": "Không có lời cho bài hát này",
@@ -342,8 +348,8 @@
     "singer2": "Ca sĩ 2",
     "both": "Cả hai",
     "singer": "Ca sĩ",
-    "importFile": "Import lyrics file…",
-    "pageIndicator": "Page {{page}} / {{pages}}"
+    "importFile": "Nhập tệp lời bài hát…",
+    "pageIndicator": "Trang {{page}} / {{pages}}"
   },
   "songEdit": {
     "title": "Sửa thông tin bài hát",
@@ -393,7 +399,7 @@
       "installed": "Phiên bản đã cài",
       "notInstalled": "Chưa cài",
       "available": "Phiên bản khả dụng",
-      "loaded": "Engine",
+      "loaded": "Bộ phát",
       "loadedReady": "Đã tải",
       "loadedNotReady": "Chưa tải",
       "staged": "Phiên bản {{version}} đang chờ các tác vụ đang chạy hoàn tất.",
@@ -491,13 +497,13 @@
       "tabs": {
         "installed": "Đã cài ({{count}})",
         "discover": "Khám phá",
-        "installedPlain": "Installed"
+        "installedPlain": "Đã cài đặt"
       },
       "updateAvailable": "Có bản cập nhật",
       "open": "Mở",
       "moreActions": "Thao tác khác cho {{name}}",
-      "moreActionsFor": "More actions for {{name}}",
-      "update": "Update",
+      "moreActionsFor": "Thao tác khác cho {{name}}",
+      "update": "Cập nhật",
       "lastError": "Thao tác gần nhất của nguồn này thất bại. Hãy thử lại."
     },
     "title": "Cài đặt",
@@ -567,36 +573,36 @@
       "deleteRemoteRepositoryWarning": "Thao tác này xóa vĩnh viễn kho lưu trữ từ xa khỏi {{provider}} tại {{path}}. Để chỉ xóa kết nối của thiết bị này, hãy chọn {{disconnectAction}}.",
       "remoteDeletionSkipped": "Kết nối cục bộ đã được xóa, nhưng kho lưu trữ từ xa vẫn còn trong {{provider}} vì OpenKara không thể truy cập bằng kết nối hoặc thông tin xác thực hiện tại. Nếu cần, hãy kết nối lại rồi xóa nó khỏi {{provider}}.",
       "icloudDrive": "iCloud Drive",
-      "icloudDescription": "Library, installed sources and their data sync across your Macs. Sign-ins stay on each Mac.",
-      "syncedByOtherApp": "This folder is synced by another app",
-      "icloudChoiceMessage": "No iCloud Drive library exists yet. Create an empty library, or move the active local library into iCloud Drive. The old folder is left untouched.",
-      "icloudCreate": "Create library",
-      "icloudMoveActive": "Move active library",
-      "active": "Active",
-      "addLibrary": "Add library…",
-      "browse": "Choose…",
-      "chooseFolder": "Choose a library folder",
-      "chooseRemoteFolder": "Choose a folder",
-      "connect": "Connect",
-      "createNewFolder": "Create new folder",
-      "deleteFiles": "Delete library files",
-      "moreActions": "More actions for {{name}}",
-      "noRemoteFolders": "No folders found. You can create a new one.",
-      "removeFromList": "Remove from list",
-      "removeLibraryMessage": "Removing from the list keeps the files. Deleting library files permanently removes the songs and data in this library.",
-      "removeLibraryTitle": "Remove “{{name}}”?",
-      "reveal": "Reveal in Finder",
-      "use": "Use",
-      "webdavFolderFailed": "The server was reached, but the library folder could not be opened or created.",
-      "webdavSignInFailed": "The server rejected the username or password.",
-      "webdavUnreachable": "OpenKara could not reach the server. Check the address and network connection.",
-      "addFolder": "Folder on this computer",
-      "addFolderDescription": "Use a folder on this Mac or an external drive.",
-      "addICloudDescription": "Use the OpenKara folder in iCloud Drive.",
-      "folder": "Folder",
-      "icloudSection": "Syncing",
-      "addLibraryTitle": "Add library",
-      "addAction": "Add"
+      "icloudDescription": "Thư viện, các nguồn đã cài đặt và dữ liệu của các nguồn đó được đồng bộ giữa các máy Mac của bạn. Trạng thái đăng nhập được lưu riêng trên từng máy Mac.",
+      "syncedByOtherApp": "Thư mục này được một ứng dụng khác đồng bộ",
+      "icloudChoiceMessage": "Chưa có thư viện nào trong iCloud Drive. Bạn có thể tạo thư viện trống hoặc chuyển thư viện đang dùng trên máy vào iCloud Drive. Thư mục cũ vẫn được giữ nguyên.",
+      "icloudCreate": "Tạo thư viện",
+      "icloudMoveActive": "Chuyển thư viện đang dùng",
+      "active": "Đang dùng",
+      "addLibrary": "Thêm thư viện…",
+      "browse": "Chọn…",
+      "chooseFolder": "Chọn thư mục thư viện",
+      "chooseRemoteFolder": "Chọn thư mục",
+      "connect": "Kết nối",
+      "createNewFolder": "Tạo thư mục mới",
+      "deleteFiles": "Xóa tệp thư viện",
+      "moreActions": "Thao tác khác cho {{name}}",
+      "noRemoteFolders": "Không tìm thấy thư mục nào. Bạn có thể tạo một thư mục mới.",
+      "removeFromList": "Gỡ khỏi danh sách",
+      "removeLibraryMessage": "Khi gỡ thư viện khỏi danh sách, các tệp vẫn được giữ lại. Khi xóa tệp thư viện, các bài hát và dữ liệu trong thư viện này sẽ bị xóa vĩnh viễn.",
+      "removeLibraryTitle": "Gỡ “{{name}}”?",
+      "reveal": "Hiện trong Finder",
+      "use": "Dùng",
+      "webdavFolderFailed": "Đã kết nối với máy chủ nhưng không thể mở hoặc tạo thư mục thư viện.",
+      "webdavSignInFailed": "Máy chủ không chấp nhận tên đăng nhập hoặc mật khẩu.",
+      "webdavUnreachable": "OpenKara không thể kết nối với máy chủ. Hãy kiểm tra địa chỉ và kết nối mạng.",
+      "addFolder": "Thư mục trên máy tính này",
+      "addFolderDescription": "Dùng một thư mục trên máy Mac này hoặc trên ổ đĩa ngoài.",
+      "addICloudDescription": "Dùng thư mục OpenKara trong iCloud Drive.",
+      "folder": "Thư mục",
+      "icloudSection": "Đồng bộ",
+      "addLibraryTitle": "Thêm thư viện",
+      "addAction": "Thêm"
     },
     "stemMode": {
       "label": "Chế độ tách bè",
@@ -605,9 +611,9 @@
       "twoStemDescription": "Giọng hát + Nhạc đệm",
       "fourStem": "4 bè",
       "fourStemDescription": "Giọng hát + Trống + Bass + Khác",
-      "fourStemPlain": "Vocals, drums, bass and other",
-      "twoStemPlain": "Vocals and accompaniment",
-      "mode": "Mode"
+      "fourStemPlain": "Giọng hát, trống, bass và các âm thanh khác",
+      "twoStemPlain": "Giọng hát và nhạc đệm",
+      "mode": "Chế độ"
     },
     "modelVariant": {
       "label": "Mô hình AI",
@@ -627,9 +633,9 @@
       "statusReadFailed": "Không thể đọc trạng thái mô hình.",
       "delete": "Xóa",
       "download": "Tải xuống",
-      "highQuality": "Higher quality",
-      "standard": "Standard",
-      "model": "Model"
+      "highQuality": "Chất lượng cao hơn",
+      "standard": "Tiêu chuẩn",
+      "model": "Mô hình"
     },
     "runtime": {
       "label": "Bộ tách bè",
@@ -681,8 +687,8 @@
     "outputDevice": {
       "label": "Thiết bị đầu ra",
       "systemDefault": "Mặc định hệ thống",
-      "description": "Choose where playback sound is sent.",
-      "output": "Output"
+      "description": "Chọn thiết bị phát âm thanh.",
+      "output": "Đầu ra âm thanh"
     },
     "eq": {
       "label": "Bộ chỉnh âm",
@@ -707,8 +713,8 @@
       "presetTrebleBoost": "Tăng âm cao",
       "presetWarm": "Ấm",
       "presetBright": "Sáng",
-      "presetRock": "Rock",
-      "presetPop": "Pop",
+      "presetRock": "Nhạc rock",
+      "presetPop": "Nhạc pop",
       "gainValue": "{{value}} dB",
       "minimumGain": "-12 dB",
       "neutralGain": "0",
@@ -733,7 +739,7 @@
       "device": "Thiết bị đầu vào",
       "deviceHint": "Chọn micrô cần nghe.",
       "volume": "Mức micrô",
-      "reverb": "Reverb",
+      "reverb": "Độ vang",
       "inputLevel": "Mức đầu vào",
       "popFilter": "Bộ lọc pop",
       "popFilterHint": "Giảm tiếng bật hơi tần số thấp mà không ảnh hưởng đến nhạc nền.",
@@ -746,7 +752,7 @@
     },
     "language": {
       "label": "Ngôn ngữ",
-      "description": "Choose the language used in OpenKara."
+      "description": "Chọn ngôn ngữ hiển thị trong OpenKara."
     },
     "dangerZone": {
       "label": "Vùng nguy hiểm",
@@ -769,7 +775,7 @@
       "deleteRuntime": "Xóa bộ tách bè",
       "deleteRuntimeDescription": "Xóa bộ tách bè khỏi thiết bị này. OpenKara sẽ tải lại khi bạn tách một bài hát.",
       "deleteRuntimeButton": "Xóa",
-      "note": "These actions cannot be undone. OpenKara asks before deleting anything."
+      "note": "Bạn không thể hoàn tác các thao tác này. OpenKara sẽ hỏi để xác nhận trước khi xóa."
     },
     "confirmDeleteStems": {
       "title": "Xóa tất cả bè đã tách",
@@ -794,10 +800,10 @@
     "executionProvider": {
       "label": "Tăng tốc phần cứng",
       "description": "Chọn cách OpenKara chạy việc tách bè bằng AI trên thiết bị này.",
-      "cpu": "CPU",
+      "cpu": "Bộ xử lý của máy tính",
       "note": "Thay đổi có hiệu lực ở lần tách tiếp theo.",
-      "acceleration": "Acceleration",
-      "webgpuPlain": "Graphics card",
+      "acceleration": "Tăng tốc xử lý",
+      "webgpuPlain": "Card đồ họa",
       "xnnpackPlain": "CPU tối ưu"
     },
     "integrity": {
@@ -837,10 +843,10 @@
       "clearButton": "Xóa bộ nhớ đệm",
       "clearing": "Đang xóa…",
       "evicted": "Đã xóa {{count}} mục.",
-      "clearMessage": "Songs kept for offline playback will be removed. They download again when you play them.",
-      "clearTitle": "Clear offline storage?",
-      "limit": "Storage limit",
-      "usage": "Used: {{used}} of {{limit}}"
+      "clearMessage": "Các bài hát đã lưu để phát ngoại tuyến sẽ bị xóa. Chúng sẽ được tải lại khi bạn phát.",
+      "clearTitle": "Xóa dữ liệu lưu ngoại tuyến?",
+      "limit": "Giới hạn dung lượng",
+      "usage": "Đã dùng {{used}} trên {{limit}}"
     },
     "remoteDiagnostics": {
       "label": "Chẩn đoán từ xa",
@@ -851,16 +857,16 @@
       "lastError": "Lỗi gần nhất",
       "recentOps": "Thao tác gần đây",
       "refresh": "Làm mới",
-      "conflictTitle": "This library changed on another device.",
-      "conflictBody": "Choose which version to keep. Neither choice affects playback.",
+      "conflictTitle": "Thư viện này đã thay đổi trên thiết bị khác.",
+      "conflictBody": "Chọn phiên bản muốn giữ. Bạn vẫn có thể phát nhạc với cả hai lựa chọn.",
       "conflictSongs": "Đã sửa trên cả hai thiết bị:",
       "conflictWholeRepository": "Xung đột này có thay đổi toàn thư viện. Giữ thay đổi của bạn sẽ thay toàn bộ thư viện từ xa bằng thư viện trên thiết bị này, và các thay đổi từ thiết bị khác có thể bị mất. Dùng bản từ xa sẽ bỏ các thay đổi chưa đăng của bạn.",
-      "conflictKeepLocal": "Keep this Mac's changes",
-      "conflictUseRemote": "Use the other device's library",
-      "stateUpToDate": "Up to date",
-      "statePublishing": "Publishing…",
-      "stateOffline": "Offline – changes saved on this device",
-      "stateChoiceNeeded": "Choice needed"
+      "conflictKeepLocal": "Giữ thay đổi trên máy Mac này",
+      "conflictUseRemote": "Dùng thư viện trên thiết bị kia",
+      "stateUpToDate": "Đã đồng bộ",
+      "statePublishing": "Đang đồng bộ…",
+      "stateOffline": "Ngoại tuyến – đã lưu thay đổi trên thiết bị này",
+      "stateChoiceNeeded": "Cần chọn phiên bản"
     },
     "modelUpdate": {
       "checkButton": "Kiểm tra cập nhật",
@@ -869,8 +875,8 @@
       "checkFailed": "Kiểm tra cập nhật thất bại.",
       "updateAvailable": "Có bản cập nhật {{variant}} ({{version}})",
       "updateButton": "Cập nhật",
-      "description": "Check whether updated separation models are available.",
-      "label": "Model updates"
+      "description": "Kiểm tra xem có bản cập nhật cho mô hình tách bè hay không.",
+      "label": "Bản cập nhật mô hình"
     },
     "about": {
       "label": "Giới thiệu",
@@ -885,8 +891,8 @@
       "reportHint": "Đang báo lỗi? Hãy sao chép thông tin này vào báo cáo và đính kèm tệp nhật ký hiển thị ở trên.",
       "copyDebugInfo": "Sao chép thông tin gỡ lỗi",
       "copied": "Đã sao chép!",
-      "license": "License",
-      "licensesLink": "View open-source licenses",
+      "license": "Giấy phép",
+      "licensesLink": "Xem giấy phép mã nguồn mở",
       "licenseName": "AGPL-3.0-only"
     },
     "hideUpgradeAll": {
@@ -913,21 +919,21 @@
       "phoneRemote": "Điều khiển bằng điện thoại"
     },
     "remoteStatus": {
-      "label": "Sync Status",
-      "refresh": "Refresh",
-      "upToDate": "Up to date",
-      "publishing": "Publishing…",
-      "offline": "Offline – changes saved on this device",
-      "choiceNeeded": "Choice needed",
-      "conflictKeepComputer": "Keep this computer's changes",
-      "conflictUseOther": "Use the other device's library"
+      "label": "Trạng thái đồng bộ",
+      "refresh": "Làm mới",
+      "upToDate": "Đã đồng bộ",
+      "publishing": "Đang đồng bộ…",
+      "offline": "Ngoại tuyến – đã lưu thay đổi trên thiết bị này",
+      "choiceNeeded": "Cần chọn phiên bản",
+      "conflictKeepComputer": "Giữ thay đổi trên máy tính này",
+      "conflictUseOther": "Dùng thư viện trên thiết bị kia"
     },
-    "advanced": "Advanced",
+    "advanced": "Nâng cao",
     "general": {
-      "label": "General",
-      "reporting": "Reporting a bug? Copy this info into your report."
+      "label": "Ngôn ngữ và giao diện",
+      "reporting": "Bạn muốn báo lỗi? Hãy sao chép thông tin này vào báo cáo."
     },
-    "more": "More",
+    "more": "Thêm tùy chọn",
     "phoneRemote": {
       "description": "Quét để chọn bài, điều khiển phát hoặc hát bằng điện thoại.",
       "enable": "Cho phép điện thoại kết nối",
@@ -949,7 +955,7 @@
     "retryDownload": "Thử lại"
   },
   "playlist": {
-    "create": "New Playlist…",
+    "create": "Tạo danh sách phát…",
     "name": "Tên danh sách phát",
     "rename": "Đổi tên",
     "delete": "Xóa danh sách phát",
@@ -958,7 +964,7 @@
     "addedToast": "Đã thêm {{count}} bài hát vào danh sách phát.",
     "createdAndAddedToast": "Đã tạo danh sách phát và thêm {{count}} bài hát.",
     "removedFromPlaylistToast": "Đã xóa {{count}} bài hát khỏi danh sách phát.",
-    "section": "Playlists",
+    "section": "Danh sách phát",
     "newPlaylist": "Danh sách phát mới…",
     "removeFromPlaylist": "Xóa khỏi danh sách phát"
   },
@@ -971,8 +977,8 @@
     "removeSingerAriaLabel": "Xóa {{name}}",
     "confirmRemoveSinger": "Xóa ca sĩ",
     "confirmRemoveSingerMessage": "Ca sĩ này đang được gán cho các bài hát trong hàng chờ. Xóa họ cũng sẽ xóa những bài hát đó khỏi hàng chờ.",
-    "nextSinger": "Next singer",
-    "addSinger": "Add singer"
+    "nextSinger": "Người hát tiếp theo",
+    "addSinger": "Thêm người hát"
   },
   "libraryRecovery": {
     "title": "Không tìm thấy thư viện của bạn",
@@ -984,18 +990,18 @@
     "locateDescription": "Chọn thư mục nếu nó đã bị di chuyển hoặc đổi tên.",
     "otherLibraries": "Mở thư viện khác",
     "dialogTitleLocate": "Định vị Thư viện Karaoke của bạn",
-    "createNew": "Create new library…",
-    "switchLibrary": "Switch library"
+    "createNew": "Tạo thư viện mới…",
+    "switchLibrary": "Đổi thư viện"
   },
   "errors": {
     "library_unavailable": "Chưa mở thư viện nào",
-    "streaming_source_unavailable": "Source unavailable",
-    "streaming_unsupported_operation": "Operation not supported",
-    "streaming_source_not_found": "Source not found",
-    "streaming_challenge_expired": "Sign-in challenge expired",
-    "streaming_invalid_cursor": "This page expired. Load it again.",
-    "streaming_work_active": "Source work is active",
-    "streaming_cancelled": "Source operation cancelled",
+    "streaming_source_unavailable": "Nguồn không khả dụng",
+    "streaming_unsupported_operation": "Nguồn không hỗ trợ thao tác này",
+    "streaming_source_not_found": "Không tìm thấy nguồn",
+    "streaming_challenge_expired": "Yêu cầu đăng nhập đã hết hạn",
+    "streaming_invalid_cursor": "Trang này đã hết hạn. Hãy tải lại.",
+    "streaming_work_active": "Nguồn đang xử lý một thao tác",
+    "streaming_cancelled": "Đã hủy thao tác với nguồn",
     "database_unavailable": "Lỗi cơ sở dữ liệu",
     "media_read_failed": "Nhập thất bại",
     "song_not_found": "Không tìm thấy bài hát",
@@ -1034,24 +1040,24 @@
   },
   "catalog": {
     "streaming": {
-      "title": "Streaming Source",
+      "title": "Nguồn trực tuyến",
       "signOut": "Đăng xuất",
       "sessionExpired": "Phiên đã hết hạn. Đăng nhập lại.",
       "liked": "Bài hát đã thích",
       "playlists": "Danh sách phát",
-      "searchPlaceholder": "Search source songs",
+      "searchPlaceholder": "Tìm bài hát trong nguồn này",
       "importTrack": "Nhập",
       "importPlaylist": "Nhập danh sách phát",
-      "connect": "Sign in",
+      "connect": "Đăng nhập",
       "clearSearch": "Xóa tìm kiếm",
-      "tabsLabel": "Source library sections",
+      "tabsLabel": "Các mục trong thư viện của nguồn",
       "resultsTab": "Kết quả cho “{{query}}”",
       "accountMenu": "Menu tài khoản",
       "importTrackLabel": "Nhập “{{title}}”",
       "statusNoRights": "Không có quyền phát",
-      "statusNoRightsHint": "Your account cannot play this song, so it cannot be imported.",
+      "statusNoRightsHint": "Tài khoản của bạn không có quyền phát bài này nên không thể nhập.",
       "statusTrial": "Chỉ có đoạn nghe thử",
-      "statusTrialHint": "Only a trial clip is available, so this song cannot be imported.",
+      "statusTrialHint": "Bài này chỉ có đoạn nghe thử nên không thể nhập.",
       "statusImporting": "Đang nhập…",
       "statusImported": "Đã có trong thư viện",
       "statusFailed": "Nhập thất bại",
@@ -1070,12 +1076,11 @@
         "import_failed": "Nhập thất bại"
       },
       "importProgressLabel": "Đang nhập",
-      "connectTitle": "Connect your account",
+      "connectTitle": "Kết nối tài khoản",
       "connectBody": "Đăng nhập để duyệt bài hát đã thích và danh sách phát, rồi nhập những bài bạn có thể phát. Các tệp đã nhập thuộc về thư viện của bạn.",
-      "connectHintWindow": "Complete sign-in in the source window.",
+      "connectHintWindow": "Hoàn tất đăng nhập trong cửa sổ của nguồn.",
       "connectHintRights": "Không thể nhập bài hát không có quyền phát hoặc chỉ có đoạn nghe thử.",
       "signInFailed": "Đăng nhập thất bại: {{message}}",
-      "songCount_one": "{{count}} bài hát",
       "songCount_other": "{{count}} bài hát",
       "statusQueued": "Đang chờ",
       "statusDownloading": "Đang tải {{percent}}%",
@@ -1100,23 +1105,23 @@
       "importingProgress": "Đang nhập {{completed}} trên {{total}}",
       "loadingMore": "Đang tải thêm bài hát…",
       "refusalReason": {
-        "trial_clip": "Only a trial clip is available",
+        "trial_clip": "Chỉ có đoạn nghe thử",
         "no_play_rights": "Không có quyền phát",
         "empty_url": "Không có âm thanh",
-        "unavailable": "This source cannot provide this song"
+        "unavailable": "Nguồn này không có bài hát này"
       },
       "cantPlayTitle": "Không thể phát “{{title}}”",
       "streamUnavailable": "Luồng phát hiện không khả dụng nên đã được bỏ qua.",
       "importToSing": "Nhập để hát",
       "previewHint": "Nghe thử trực tuyến. Hãy nhập bài hát để hát, tách giọng hoặc thêm lời.",
-      "search": "Search",
-      "results": "Search results",
-      "loadMore": "Load more",
-      "importLoaded": "Import loaded songs",
-      "scanCode": "Scan to sign in",
+      "search": "Tìm kiếm",
+      "results": "Kết quả tìm kiếm",
+      "loadMore": "Tải thêm",
+      "importLoaded": "Nhập các bài đã tải",
+      "scanCode": "Quét mã để đăng nhập",
       "unavailable": "Nguồn không khả dụng. Bạn có thể quản lý trong Tùy chọn.",
-      "noOperations": "This source has no supported browsing operations.",
-      "signedIn": "Signed in",
+      "noOperations": "Nguồn này không hỗ trợ duyệt bài hát.",
+      "signedIn": "Đã đăng nhập",
       "playableMatch": {
         "find": "Tìm phiên bản phát được",
         "findLabel": "Tìm phiên bản phát được của “{{title}}”",
@@ -1127,7 +1132,7 @@
         "loading": "Đang tìm phiên bản phát được…",
         "empty": "Không tìm thấy phiên bản phát được trong các nguồn khác của bạn.",
         "import": "Nhập",
-        "remember": "Remember match"
+        "remember": "Ghi nhớ phiên bản đã chọn"
       },
       "playlistMatch": {
         "find": "Tìm phiên bản phát được ({{count}})",
@@ -1173,13 +1178,56 @@
     "popoverHint": "Video hoặc danh sách phát công khai. Phát từ YouTube — OpenKara không tải xuống âm thanh."
   },
   "songInfo": {
-    "path": "Location",
-    "title": "Song info"
+    "path": "Vị trí",
+    "title": "Thông tin bài hát"
   },
   "a11y": {
-    "libraryActions": "Library actions",
-    "separateAll": "Separate all songs",
-    "mainContent": "Main content"
+    "libraryActions": "Thao tác với thư viện",
+    "separateAll": "Tách tất cả bài hát",
+    "mainContent": "Nội dung chính",
+    "airplayToggle": "Bật hoặc tắt AirPlay cho khán giả",
+    "audienceStage": "Màn hình karaoke cho khán giả",
+    "backToLibrary": "Quay lại thư viện",
+    "cdgFrame": "Khung hình CD+G",
+    "cdgStage": "Màn hình karaoke CD+G",
+    "chooseDisplay": "Chọn màn hình cho khán giả",
+    "connectAccount": "Kết nối tài khoản",
+    "coverArt": "Ảnh bìa",
+    "createPlaylist": "Tạo danh sách phát",
+    "dismiss": "Đóng",
+    "expandStems": "Hiện các bè",
+    "fullscreenControls": "Điều khiển phát toàn màn hình",
+    "keyTempoControls": "Điều chỉnh tông và tốc độ",
+    "localOutput": "Hiển thị trên màn hình máy này",
+    "lyricsControls": "Điều khiển lời bài hát",
+    "lyricsPanel": "Bảng lời bài hát",
+    "lyricsTimingSize": "Điều chỉnh thời điểm hiện lời và cỡ chữ",
+    "noDisplays": "Chưa tìm thấy màn hình nào.",
+    "nowPlaying": "Đang phát",
+    "pasteYoutubeLink": "Dán liên kết video hoặc danh sách phát YouTube.",
+    "playbackBar": "Thanh phát nhạc",
+    "playbackControls": "Điều khiển phát",
+    "playbackStage": "Màn hình karaoke",
+    "queuePanel": "Bảng hàng đợi",
+    "remoteCacheLimit": "Giới hạn dung lượng lưu ngoại tuyến",
+    "resolvingLink": "Đang xử lý liên kết…",
+    "rotationControls": "Điều khiển lượt hát",
+    "scanToSignIn": "Quét mã để đăng nhập",
+    "searchLibrary": "Tìm trong thư viện",
+    "searchOnlineSources": "Tìm trong các nguồn trực tuyến",
+    "seekBar": "Thanh tua",
+    "seekWaveform": "Dạng sóng để tua",
+    "selectMonitor": "Chọn màn hình",
+    "sidebar": "Thanh bên",
+    "signInInSourceWindow": "Hoàn tất đăng nhập trong cửa sổ của nguồn.",
+    "soundControls": "Điều khiển âm thanh",
+    "sourceSections": "Các mục trong thư viện của nguồn",
+    "stemMixer": "Bộ trộn các bè",
+    "stemVolumeControls": "Điều chỉnh âm lượng các bè",
+    "stereoMeter": "Đồng hồ mức âm thanh nổi",
+    "streamingBrowser": "Trình duyệt nguồn trực tuyến",
+    "windowChrome": "Khung cửa sổ",
+    "youtubeStage": "Màn hình karaoke YouTube"
   },
   "phone": {
     "failed": "OpenKara không thực hiện được: {{message}}",
@@ -1221,7 +1269,7 @@
     "sound": "Âm thanh",
     "tab": {
       "browse": "Bài hát",
-      "mic": "Mic",
+      "mic": "Micro",
       "now": "Đang phát",
       "queue": "Hàng chờ"
     },
