@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -1080,6 +1081,63 @@ func TestEngineStreamingExpiredDescriptorResolvesOnce(t *testing.T) {
 	}
 	if got := calls.Load(); got != 2 {
 		t.Fatalf("expired descriptor resolutions = %d, want initial plus one refresh", got)
+	}
+}
+
+func TestEngineNextDoesNotCancelMatchingStreamPreload(t *testing.T) {
+	resolver, factory, _ := engineFixture(t, 64)
+	dir := t.TempDir()
+	streamPath := filepath.Join(dir, "stream.wav")
+	writeTestWAV(t, streamPath, constantPCM(64, 0.2, 0.15))
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { http.ServeFile(w, r, streamPath) }))
+	defer server.Close()
+
+	secondStarted := make(chan struct{})
+	releaseSecond := make(chan struct{})
+	var startedOnce sync.Once
+	preloadCancelled := atomic.Bool{}
+	previewResolver := streamingPreviewResolverFunc(func(ctx context.Context, sourceID, remoteTrackID string) (model.StreamingPreview, error) {
+		if remoteTrackID == "two" {
+			startedOnce.Do(func() { close(secondStarted) })
+			select {
+			case <-releaseSecond:
+			case <-ctx.Done():
+				preloadCancelled.Store(true)
+				return model.StreamingPreview{}, ctx.Err()
+			}
+		}
+		return model.StreamingPreview{SourceID: sourceID, RemoteTrackID: remoteTrackID, Title: remoteTrackID, StreamURL: server.URL + "/media.wav", DurationMs: 64}, nil
+	})
+	engine := NewEngine(resolver, WithPlayerFactory(factory), WithStreamingPreviewResolver(previewResolver))
+	defer engine.Close()
+	firstID := model.StreamingQueueID("source", "one")
+	secondID := model.StreamingQueueID("source", "two")
+	firstTitle, secondTitle := "One", "Two"
+	if _, err := engine.EnqueueItems(context.Background(), []model.QueueItem{{SongID: firstID, Title: &firstTitle}, {SongID: secondID, Title: &secondTitle}}, ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := engine.Play(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-secondStarted:
+	case <-time.After(2 * time.Second):
+		t.Fatal("queue-head preload did not start")
+	}
+
+	nextDone := make(chan error, 1)
+	go func() { nextDone <- engine.Next(context.Background()) }()
+	time.Sleep(25 * time.Millisecond)
+	close(releaseSecond)
+	if err := <-nextDone; err != nil {
+		t.Fatalf("Next during matching preload: %v", err)
+	}
+	snapshot := waitForEngineSong(t, engine, secondID)
+	if !snapshot.IsPlaying {
+		t.Fatalf("second stream is not playing: %+v", snapshot)
+	}
+	if preloadCancelled.Load() {
+		t.Fatal("Next cancelled the in-flight preload for the same stream, aborting the source call")
 	}
 }
 

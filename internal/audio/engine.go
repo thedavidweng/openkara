@@ -135,6 +135,7 @@ type Engine struct {
 	preloadToken             uint64
 	preloadPendingEntry      string
 	preloadCancel            context.CancelFunc
+	preloadDone              chan struct{}
 	waveformCacheLoad        WaveformCacheLoadFunc
 	waveformCacheSave        WaveformCacheSaveFunc
 	waveformFlightMu         sync.Mutex
@@ -827,6 +828,23 @@ func (e *Engine) advanceTrack(ctx context.Context, automatic bool, useCrossfade 
 		return nil
 	}
 	e.transitioning = true
+	for e.prepared == nil && e.preloadDone != nil {
+		next := e.QueueCoordinator.Peek()
+		if next == nil || e.preloadPendingEntry != next.ID {
+			break
+		}
+		done := e.preloadDone
+		e.mu.Unlock()
+		select {
+		case <-done:
+		case <-ctx.Done():
+			e.mu.Lock()
+			e.transitioning = false
+			e.mu.Unlock()
+			return ctx.Err()
+		}
+		e.mu.Lock()
+	}
 	fromSong := ""
 	if e.songID != nil {
 		fromSong = *e.songID
@@ -951,6 +969,7 @@ func (e *Engine) invalidatePreloadLocked() {
 		e.preloadCancel = nil
 	}
 	e.preloadPendingEntry = ""
+	e.preloadDone = nil
 	if e.prepared != nil {
 		e.prepared.media.Close()
 		e.prepared = nil
@@ -983,15 +1002,17 @@ func (e *Engine) kickPreload() {
 	e.preloadToken++
 	token := e.preloadToken
 	ctx, cancel := context.WithCancel(e.closeCtx)
-	e.preloadCancel, e.preloadPendingEntry = cancel, entryID
+	done := make(chan struct{})
+	e.preloadCancel, e.preloadPendingEntry, e.preloadDone = cancel, entryID, done
 	e.mu.Unlock()
 
 	go func() {
+		defer close(done)
 		media, err := e.decodePlaybackSong(ctx, songID)
 		keep := false
 		e.mu.Lock()
 		if token == e.preloadToken && e.preloadPendingEntry == entryID {
-			e.preloadPendingEntry, e.preloadCancel = "", nil
+			e.preloadPendingEntry, e.preloadCancel, e.preloadDone = "", nil, nil
 			if err == nil {
 				head := e.QueueCoordinator.Peek()
 				if head != nil && head.ID == entryID {
