@@ -40,6 +40,7 @@ type App struct {
 	unbindDrop       func()
 	stopDisplayWatch func()
 	stopLocaleSync   func()
+	nowPlayingOff    func()
 	settingsWin      *mygo.Window
 }
 
@@ -61,6 +62,7 @@ func NewApp(runtime *app.Runtime, postMain func(func())) *App {
 		app.airplayRenderer = newAirPlayRenderer(store, runtime.Services.AirPlay)
 	}
 	wireEvents(store)
+	app.nowPlayingOff = wireNowPlaying(store)
 	return app
 }
 
@@ -316,6 +318,10 @@ func (a *App) Close() error {
 		}
 		if a.stopLocaleSync != nil {
 			a.stopLocaleSync()
+		}
+		if a.nowPlayingOff != nil {
+			a.nowPlayingOff()
+			mygo.NowPlaying.Clear()
 		}
 		if a.Monitor != nil {
 			a.Monitor.CloseAudience()
