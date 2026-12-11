@@ -486,6 +486,17 @@ func previewExpiry(raw *string) int64 {
 	return 0
 }
 
+func (s *Service) Track(ctx context.Context, sourceID, remoteTrackID string) (model.StreamingTrack, error) {
+	tracks, err := s.importTracksDetails(ctx, sourceID, []string{remoteTrackID})
+	if err != nil {
+		return model.StreamingTrack{}, err
+	}
+	if len(tracks) == 0 {
+		return model.StreamingTrack{}, errors.New("source did not return the requested track")
+	}
+	return tracks[0], nil
+}
+
 func (s *Service) Preview(ctx context.Context, sourceID, remoteTrackID string) (model.StreamingPreview, error) {
 	if sourceID == "" || remoteTrackID == "" {
 		return model.StreamingPreview{}, errors.New("source and remote track are required")

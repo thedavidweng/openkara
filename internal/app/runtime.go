@@ -257,7 +257,7 @@ func NewRuntime(ctx context.Context, opts RuntimeOptions) (*Runtime, error) {
 		ExecutionProvider: appCfg.EffectiveExecutionProvider(),
 		StemStore:         librarySvc.SeparatorStemStore(),
 	})
-	rt.lyrics = &LyricsService{config: cfg, onMutation: func() {
+	rt.lyrics = &LyricsService{config: cfg, catalog: catalogSvc, onMutation: func() {
 		if id := cfg.Config().ActiveLibraryID; id != nil {
 			remoteSvc.MarkDirty(*id)
 		}
@@ -469,12 +469,50 @@ func decodeSongPCM(ctx context.Context, song model.Song) (audio.PCM, error) {
 
 type LyricsService struct {
 	config     *config.Manager
+	catalog    *catalog.Service
 	onUpdate   func(lyrics.Update)
 	onMutation func()
 	mu         sync.Mutex
 	key        string
 	svc        *lyrics.Service
 	closed     bool
+}
+
+type streamingLyricsFetcher struct {
+	catalog       *catalog.Service
+	sourceID      string
+	remoteTrackID string
+}
+
+func (f streamingLyricsFetcher) SourceID() string { return f.sourceID }
+func (f streamingLyricsFetcher) Fetch(ctx context.Context) (string, bool, error) {
+	raw, err := f.catalog.Lyrics(ctx, f.sourceID, f.remoteTrackID)
+	return raw, strings.TrimSpace(raw) != "", err
+}
+
+func emptyLyricsDocument(songID string) model.LyricsDocument {
+	return model.LyricsDocument{SongID: songID, Lines: []model.LyricLine{}, Timing: model.LyricsTimingPlain}
+}
+
+func previewLyricsDocument(ctx context.Context, catalogSvc *catalog.Service, songID string) (model.LyricsDocument, bool) {
+	sourceID, remoteTrackID, ok := model.ParseStreamingQueueID(songID)
+	if !ok || catalogSvc == nil {
+		return model.LyricsDocument{}, ok
+	}
+	track, err := catalogSvc.Track(ctx, sourceID, remoteTrackID)
+	if err != nil || track.Title == "" || track.Artist == "" {
+		return emptyLyricsDocument(songID), true
+	}
+	query := lyrics.LookupQuery{TrackName: track.Title, ArtistName: track.Artist}
+	if track.Album != nil {
+		query.AlbumName = *track.Album
+	}
+	if track.DurationMS != nil && *track.DurationMS >= 1000 {
+		seconds := *track.DurationMS / 1000
+		query.DurationSeconds = &seconds
+	}
+	fetcher := streamingLyricsFetcher{catalog: catalogSvc, sourceID: sourceID, remoteTrackID: remoteTrackID}
+	return lyrics.FetchPreviewDocument(ctx, songID, query, fetcher), true
 }
 
 func (d *LyricsService) active() (*lyrics.Service, error) {
@@ -541,6 +579,9 @@ func (d *LyricsService) withErr(fn func(*lyrics.Service) error) error {
 }
 
 func (d *LyricsService) Lyrics(ctx context.Context, songID string, pos *uint64) (model.LyricsDocument, error) {
+	if doc, preview := previewLyricsDocument(ctx, d.catalog, songID); preview {
+		return doc, nil
+	}
 	return withLyrics(d, func(svc *lyrics.Service) (model.LyricsDocument, error) { return svc.Lyrics(ctx, songID, pos) })
 }
 func (d *LyricsService) FetchOnline(ctx context.Context, songID string) (model.LyricsFetchResult, error) {

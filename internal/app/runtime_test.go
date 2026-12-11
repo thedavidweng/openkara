@@ -5,11 +5,13 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
 	"time"
 
+	"github.com/thedavidweng/openkara/internal/catalog"
 	"github.com/thedavidweng/openkara/internal/config"
 	"github.com/thedavidweng/openkara/internal/credentials"
 	"github.com/thedavidweng/openkara/internal/model"
@@ -61,5 +63,35 @@ func TestStartDeferredServicesPublishesStartupBootstrapStatus(t *testing.T) {
 		}
 	case <-time.After(2 * time.Second):
 		t.Fatal("startup bootstrap status was not published")
+	}
+}
+
+type lyricPreviewSource struct{}
+
+func (lyricPreviewSource) CallSource(ctx context.Context, sourceID, method string, params any, out any) error {
+	switch method {
+	case "tracks.get":
+		data := []byte(`{"items":[{"id":"42:/夜","title":"Snow","artists":["Artist"],"album":"Album","duration_ms":61000}],"missing_ids":[]}`)
+		return json.Unmarshal(data, out)
+	case "lyrics.get":
+		data := []byte(`{"lyrics":{"format":"lrc","text":"[00:01.00]hello"}}`)
+		return json.Unmarshal(data, out)
+	default:
+		return errors.New("unexpected source method " + method)
+	}
+}
+
+func TestLyricsServiceFetchesStreamingPreviewLyrics(t *testing.T) {
+	catalogSvc, err := catalog.New(catalog.Options{DataRoot: t.TempDir(), Source: lyricPreviewSource{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc := &LyricsService{catalog: catalogSvc}
+	doc, err := svc.Lyrics(context.Background(), model.StreamingQueueID("fixture", "42:/夜"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(doc.Lines) != 1 || doc.Lines[0].Text != "hello" || doc.Source == nil || *doc.Source != model.StreamingLyricsSource("fixture") {
+		t.Fatalf("bad preview lyrics document %+v", doc)
 	}
 }

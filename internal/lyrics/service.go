@@ -629,6 +629,22 @@ type TrackFetcher interface {
 	Fetch(ctx context.Context) (string, bool, error)
 }
 
+// FetchPreviewDocument runs the online provider chain for a streaming preview.
+// Preview lyrics are ephemeral: a miss or provider failure is an empty document,
+// never a library-row mutation or negative-cache entry.
+func FetchPreviewDocument(ctx context.Context, songID string, query LookupQuery, track TrackFetcher) model.LyricsDocument {
+	result, err := fetchOnlineTimed(ctx, query, track, NewAMLLClient(""), NewLRCLIBClient(""), NewLrcAPIClient(""))
+	if err != nil || !result.found {
+		return emptyDocument(songID)
+	}
+	source := result.source
+	doc, err := documentFromRaw(songID, result.raw, &source, OffsetMSForRaw(result.raw))
+	if err != nil {
+		return emptyDocument(songID)
+	}
+	return doc
+}
+
 type onlineResult struct {
 	raw                string
 	source             model.LyricsSource
