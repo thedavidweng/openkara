@@ -285,6 +285,43 @@ func (s *Service) active() (root *Root, db *cache.DB, err error) {
 
 var supportedImportExtensions = map[string]bool{"mp3": true, "flac": true, "wav": true, "ogg": true, "m4a": true, "aac": true, "wma": true, "opus": true, "aiff": true, "aif": true, "cdg": true, "zip": true, "lrc": true, "ttml": true, "lys": true}
 
+func displayAudioFormat(ext string) string {
+	switch strings.ToLower(ext) {
+	case "mp3":
+		return "MP3"
+	case "flac":
+		return "FLAC"
+	case "wav", "wave":
+		return "WAV"
+	case "ogg":
+		return "OGG"
+	case "aac", "m4a":
+		return "AAC/M4A"
+	case "opus":
+		return "Opus"
+	case "aiff", "aif":
+		return "AIFF"
+	default:
+		return ext
+	}
+}
+func (s *Service) ImportCandidateDetails(_ context.Context, paths []string) ([]model.ImportCandidateDetails, error) {
+	out := make([]model.ImportCandidateDetails, 0, len(paths))
+	for _, path := range paths {
+		metadata, err := readMetadata(path)
+		if err != nil {
+			return nil, err
+		}
+		st, err := os.Stat(path)
+		if err != nil {
+			return nil, err
+		}
+		duration := metadata.DurationMS
+		out = append(out, model.ImportCandidateDetails{Path: path, Format: displayAudioFormat(extOf(path)), BitRateBps: metadata.BitRate, FileSizeBytes: uint64(st.Size()), DurationMS: &duration})
+	}
+	return out, nil
+}
+
 func (s *Service) ExpandImportPaths(ctx context.Context, raw []string) (model.ExpandedImportPaths, error) {
 	seen := map[string]bool{}
 	var paths []string

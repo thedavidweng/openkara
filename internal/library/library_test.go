@@ -250,6 +250,23 @@ func TestMetadataFlagsSearchCoverAndProperties(t *testing.T) {
 	}
 }
 
+func TestImportCandidateDetails(t *testing.T) {
+	s, _ := testService(t)
+	path := filepath.Join(t.TempDir(), "candidate.wav")
+	writeWAV(t, path, 8000)
+	details, err := s.ImportCandidateDetails(context.Background(), []string{path})
+	if err != nil || len(details) != 1 {
+		t.Fatalf("details %v %#v", err, details)
+	}
+	got := details[0]
+	if got.Path != path || got.Format != "WAV" || got.FileSizeBytes == 0 || got.DurationMS == nil || *got.DurationMS != 1000 || got.BitRateBps == nil {
+		t.Fatalf("candidate detail %#v", got)
+	}
+	if _, err := s.ImportCandidateDetails(context.Background(), []string{filepath.Join(t.TempDir(), "missing.wav")}); err == nil {
+		t.Fatal("missing candidate was accepted")
+	}
+}
+
 func TestArtworkDerivativeEncoding(t *testing.T) {
 	r, err := CreateRoot(filepath.Join(t.TempDir(), "lib"))
 	if err != nil {
