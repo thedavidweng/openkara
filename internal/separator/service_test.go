@@ -545,3 +545,28 @@ func TestSeparationPreferenceSettersApplyImmediately(t *testing.T) {
 		t.Fatal("four-stem preference did not apply")
 	}
 }
+
+func TestDeleteModelRemovesManagedModelAndIdentity(t *testing.T) {
+	app := t.TempDir()
+	svc := NewService(ServiceOptions{AppDataDir: app, BackendFactory: func(context.Context, string, model.ExecutionProvider) (InferenceBackend, error) {
+		return newFakeBackend(4096), nil
+	}})
+	path := managedModelPath(app, model.ModelVariantHtdemucs)
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte("model"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(modelMetaPath(path), []byte(`{"artifact_id":"a","sha256":"`+digestBytes([]byte("model"))+`","size":5}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.DeleteModel(context.Background(), model.ModelVariantHtdemucs); err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range []string{path, modelMetaPath(path)} {
+		if _, err := os.Stat(p); !os.IsNotExist(err) {
+			t.Fatalf("%s remains: %v", p, err)
+		}
+	}
+}

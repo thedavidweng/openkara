@@ -260,8 +260,8 @@ func resetSection(store *appstate.Store, theme uikit.Theme) {
 	confirming := ui.NewSignal[*confirmRequest](nil)
 	section(store, "settings.dangerZone.label", func() {
 		type action struct {
-			title, confirm string
-			run            func(context.Context) error
+			title, confirm, button string
+			run                    func(context.Context) error
 		}
 		forEachStem := func(ctx context.Context, drumsOnly bool, act func(context.Context, string) error) error {
 			if store.Services == nil || store.Services.Separator == nil {
@@ -281,16 +281,16 @@ func resetSection(store *appstate.Store, theme uikit.Theme) {
 			return nil
 		}
 		actions := []action{
-			{"settings.dangerZone.deleteStems", "settings.confirmDeleteStems.message", func(ctx context.Context) error {
+			{"settings.dangerZone.deleteStems", "settings.confirmDeleteStems.message", "settings.dangerZone.deleteStemsButton", func(ctx context.Context) error {
 				return forEachStem(ctx, false, func(ctx context.Context, id string) error { return store.Services.Separator.DeleteStems(ctx, id) })
 			}},
-			{"settings.dangerZone.downgradeStems", "settings.confirmDowngradeStems.message", func(ctx context.Context) error {
+			{"settings.dangerZone.downgradeStems", "settings.confirmDowngradeStems.message", "settings.dangerZone.downgradeStemsButton", func(ctx context.Context) error {
 				return forEachStem(ctx, true, func(ctx context.Context, id string) error {
 					_, err := store.Services.Separator.DowngradeStems(ctx, id)
 					return err
 				})
 			}},
-			{"settings.dangerZone.deleteLyrics", "settings.confirmDeleteLyrics.message", func(ctx context.Context) error {
+			{"settings.dangerZone.deleteLyrics", "settings.confirmDeleteLyrics.message", "settings.dangerZone.deleteLyricsButton", func(ctx context.Context) error {
 				if store.Services == nil || store.Services.Lyrics == nil {
 					return nil
 				}
@@ -301,18 +301,34 @@ func resetSection(store *appstate.Store, theme uikit.Theme) {
 				}
 				return nil
 			}},
-			{"settings.dangerZone.deleteRuntime", "settings.confirmDeleteRuntime.message", func(ctx context.Context) error {
+			{"settings.dangerZone.deleteRuntime", "settings.confirmDeleteRuntime.message", "settings.dangerZone.deleteRuntimeButton", func(ctx context.Context) error {
 				if store.Services == nil || store.Services.Separator == nil {
 					return nil
 				}
 				return store.Services.Separator.DeleteRuntime(ctx)
 			}},
+			{"settings.dangerZone.deleteModelStandard", "settings.dangerZone.confirmDeleteModel", "settings.dangerZone.deleteModelButton", func(ctx context.Context) error {
+				if store.Services == nil || store.Services.Separator == nil {
+					return nil
+				}
+				return store.Services.Separator.DeleteModel(ctx, model.ModelVariantHtdemucs)
+			}},
+			{"settings.dangerZone.deleteModelHQ", "settings.dangerZone.confirmDeleteModel", "settings.dangerZone.deleteModelButton", func(ctx context.Context) error {
+				if store.Services == nil || store.Services.Separator == nil {
+					return nil
+				}
+				return store.Services.Separator.DeleteModel(ctx, model.ModelVariantHtdemucsFT)
+			}},
 		}
 		for _, item := range actions {
 			item := item
-			settingRow(store, item.title, item.title+"Description", func() {
-				destructiveButton(trd(store, item.title+"Button"), func() {
-					askConfirm(confirming, tr(store, item.title), tr(store, item.confirm), tr(store, item.title+"Button"), true, func() {
+			description := item.title + "Description"
+			if item.title == "settings.dangerZone.deleteModelStandard" || item.title == "settings.dangerZone.deleteModelHQ" {
+				description = "settings.dangerZone.deleteModelDescription"
+			}
+			settingRow(store, item.title, description, func() {
+				destructiveButton(trd(store, item.button), func() {
+					askConfirm(confirming, tr(store, item.title), tr(store, item.confirm), tr(store, item.button), true, func() {
 						store.Run(tr(store, item.title), item.run)
 					})
 				})

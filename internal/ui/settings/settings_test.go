@@ -527,3 +527,18 @@ func TestDebugInfoLinesIncludeBootstrapDiagnostics(t *testing.T) {
 		}
 	}
 }
+
+func TestDangerZoneExposesModelDeletion(t *testing.T) {
+	store := testStore(t)
+	tester := openSettings(t, store)
+	defer tester.Close()
+	if err := tester.Click("General"); err != nil {
+		t.Fatalf("open general: %v", err)
+	}
+	frame(t, tester)
+	for _, text := range []string{"Delete Standard Model", "Delete High Quality Model"} {
+		if !tester.HasText(text) {
+			t.Fatalf("model deletion row %q missing; texts: %v", text, tester.Texts())
+		}
+	}
+}

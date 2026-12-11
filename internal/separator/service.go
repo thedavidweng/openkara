@@ -573,6 +573,28 @@ func (s *Service) BootstrapStartup(ctx context.Context) error {
 	}
 	return s.EnsureModel(ctx, s.modelVariant())
 }
+
+func (s *Service) DeleteModel(ctx context.Context, variant model.ModelVariant) error {
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	default:
+	}
+	s.modelInstallMu.Lock()
+	defer s.modelInstallMu.Unlock()
+	path := managedModelPath(s.opts.AppDataDir, variant)
+	if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	if err := os.Remove(modelMetaPath(path)); err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	if variant == s.modelVariant() {
+		publishStatus(s.hooks.Model, s.CurrentModelBootstrapStatus())
+	}
+	return nil
+}
+
 func (s *Service) EnsureModel(ctx context.Context, variant model.ModelVariant) error {
 	s.modelInstallMu.Lock()
 	defer s.modelInstallMu.Unlock()
