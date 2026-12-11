@@ -267,12 +267,14 @@ func appendWebGPU(rt *ortRuntime, opts uintptr) error {
 		return errors.New("WebGPU execution provider device unavailable")
 	}
 	arr := []uintptr{chosen}
-	kb, k0 := cBytes("WebGpuExecutionProvider.powerPreference")
+	kb, k0 := cBytes("powerPreference")
 	vb, v0 := cBytes("high-performance")
-	keys := []*byte{k0}
-	vals := []*byte{v0}
+	pb, p0 := cBytes("preserveDevice")
+	pv, p1 := cBytes("1")
+	keys := []*byte{k0, p0}
+	vals := []*byte{v0, p1}
 	if runtime.GOOS == "windows" {
-		kb2, k1 := cBytes("WebGpuExecutionProvider.dawnBackendType")
+		kb2, k1 := cBytes("dawnBackendType")
 		vb2, v1 := cBytes("D3D12")
 		keys = append(keys, k1)
 		vals = append(vals, v1)
@@ -282,6 +284,8 @@ func appendWebGPU(rt *ortRuntime, opts uintptr) error {
 	err := rt.api.call(ortSlotSessionOptionsAppendEPV2, opts, rt.env, uintptr(unsafe.Pointer(&arr[0])), 1, uintptr(unsafe.Pointer(&keys[0])), uintptr(unsafe.Pointer(&vals[0])), uintptr(len(keys)))
 	runtime.KeepAlive(kb)
 	runtime.KeepAlive(vb)
+	runtime.KeepAlive(pb)
+	runtime.KeepAlive(pv)
 	runtime.KeepAlive(keys)
 	runtime.KeepAlive(vals)
 	runtime.KeepAlive(arr)
