@@ -521,3 +521,27 @@ func TestApplyRuntimeUpdatePolicyPublishesAvailableUpdate(t *testing.T) {
 		t.Fatal("no runtime update state published")
 	}
 }
+
+func TestSeparationPreferenceSettersApplyImmediately(t *testing.T) {
+	dir := t.TempDir()
+	backend := newFakeBackend(4096)
+	var gotPath string
+	var gotProvider model.ExecutionProvider
+	svc := NewService(ServiceOptions{AppDataDir: dir, LoadPCM: func(context.Context, string) (PCM, error) { return testPCM(1200), nil }, BackendFactory: func(_ context.Context, path string, provider model.ExecutionProvider) (InferenceBackend, error) {
+		gotPath, gotProvider = path, provider
+		return backend, nil
+	}})
+	svc.SetStemMode(model.StemModeFour)
+	svc.SetModelVariant(model.ModelVariantHtdemucsFT)
+	svc.SetExecutionProvider(model.ExecutionProviderWebGPU)
+	if _, err := svc.Separate(context.Background(), "song"); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, func() bool { return statusOf(svc, "song").State == model.SeparationCompleted })
+	if gotPath != managedModelPath(dir, model.ModelVariantHtdemucsFT) || gotProvider != model.ExecutionProviderWebGPU {
+		t.Fatalf("backend got path %q provider %q", gotPath, gotProvider)
+	}
+	if statusOf(svc, "song").StemPaths.Drums == nil {
+		t.Fatal("four-stem preference did not apply")
+	}
+}

@@ -37,6 +37,9 @@ func stemModeRow(store *appstate.Store) {
 		}
 		mode.Set(string(value))
 		persistConfig(store, tr(store, "settings.stemMode.label"), func(c *config.AppConfig) { c.StemMode = &value })
+		if store.Services != nil && store.Services.Separator != nil {
+			store.Services.Separator.SetStemMode(value)
+		}
 	})
 
 	hideUpgrade := ui.NewSignal(store.HideUpgradeAll.Peek())
@@ -60,6 +63,9 @@ func modelRows(store *appstate.Store, theme uikit.Theme, statuses *ui.Signal[map
 		save := func() {
 			variant.Set(string(next))
 			persistConfig(store, tr(store, "settings.modelVariant.label"), func(c *config.AppConfig) { c.ModelVariant = &next })
+			if store.Services != nil && store.Services.Separator != nil {
+				store.Services.Separator.SetModelVariant(next)
+			}
 		}
 		if store.Services != nil && store.Services.Separator != nil {
 			if status, ok := statuses.Peek()[string(next)]; !ok || !status.Downloaded {
@@ -313,6 +319,9 @@ func accelerationRow(store *appstate.Store, theme uikit.Theme) {
 		}
 		provider := providers[i]
 		persistConfig(store, tr(store, "settings.executionProvider.acceleration"), func(c *config.AppConfig) { c.ExecutionProvider = &provider })
+		if store.Services != nil && store.Services.Separator != nil {
+			store.Services.Separator.SetExecutionProvider(provider)
+		}
 	})
 	ui.Text(trd(store, "settings.executionProvider.note")).Style(style.FontSize(theme.Type.Caption+1), style.TextColor(theme.TextDim), style.Padding(2, 0))
 }

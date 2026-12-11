@@ -87,6 +87,9 @@ func LibrarySetupView(store *appstate.Store) ui.Element {
 							value = model.StemModeTwo
 						}
 						persistConfig(store, tr(store, "setup.chooseStemMode"), func(c *config.AppConfig) { c.StemMode = &value })
+						if store.Services != nil && store.Services.Separator != nil {
+							store.Services.Separator.SetStemMode(value)
+						}
 						step.Set(3)
 					})
 				})
