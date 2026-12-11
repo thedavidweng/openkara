@@ -572,3 +572,17 @@ func TestModelVariantExplainsRuntimeGate(t *testing.T) {
 		t.Fatalf("runtime gate notice remained after runtime ready; texts: %v", tester.Texts())
 	}
 }
+
+func TestInvalidRegistryDeepLinkUsesInlineAlert(t *testing.T) {
+	store := testStore(t)
+	link := "openkara://add-registry?url=http%3A%2F%2Finsecure.example.com"
+	store.PendingInvalidRegistryLink.Set(link)
+	tester := openSettings(t, store)
+	if err := tester.Click("Online Sources"); err != nil {
+		t.Fatalf("open online sources: %v", err)
+	}
+	frame(t, tester)
+	if _, ok := tester.AccessByRole(ui.RoleAlert, ""); !ok {
+		t.Fatalf("inline registry alert missing; texts: %v", tester.Texts())
+	}
+}

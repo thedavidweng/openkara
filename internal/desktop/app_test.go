@@ -522,8 +522,10 @@ func TestInvalidRegistryDeepLinkOpensSettingsAndReportsError(t *testing.T) {
 	if !store.SettingsOpen.Peek() || store.SettingsTab.Peek() != appstate.SettingsTabOnlineSources {
 		t.Fatalf("invalid link did not open online-sources settings")
 	}
-	toasts := store.Toasts.Peek()
-	if len(toasts) != 1 || !strings.Contains(toasts[0].Title, link) {
-		t.Fatalf("invalid link toast missing: %#v", toasts)
+	if got := store.PendingInvalidRegistryLink.Peek(); got != link {
+		t.Fatalf("invalid link state = %q, want %q", got, link)
+	}
+	if toasts := store.Toasts.Peek(); len(toasts) != 0 {
+		t.Fatalf("invalid link used a toast instead of inline feedback: %#v", toasts)
 	}
 }

@@ -212,12 +212,13 @@ func (a *App) HandleDeepLink(raw string) bool {
 		if invalid == "" || !isOpenkaraLink(raw) {
 			return false
 		}
-		a.Store.Notify(appstate.ToastError, a.Store.T("settings.streaming.registries.linkInvalid", map[string]any{"link": invalid}), "")
+		a.Store.PendingInvalidRegistryLink.Set(invalid)
 		a.Store.SettingsTab.Set(appstate.SettingsTabOnlineSources)
 		a.Store.SettingsOpen.Set(true)
 		return true
 	}
 	a.Store.PendingRegistryURL.Set(target)
+	a.Store.PendingInvalidRegistryLink.Set("")
 	a.Store.SettingsTab.Set(appstate.SettingsTabOnlineSources)
 	a.Store.SettingsOpen.Set(true)
 	return true

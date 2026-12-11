@@ -76,7 +76,21 @@ func onlineSourcesPage(store *appstate.Store, theme uikit.Theme) {
 		})
 	})
 
-	tab := ui.NewSignal(0)
+	initialTab := 0
+	if store.PendingRegistryURL.Peek() != "" || store.PendingInvalidRegistryLink.Peek() != "" {
+		initialTab = 1
+	}
+	tab := ui.NewSignal(initialTab)
+	watchChanges(store.PendingRegistryURL.Get, func(value, _ string) {
+		if value != "" {
+			tab.Set(1)
+		}
+	})
+	watchChanges(store.PendingInvalidRegistryLink.Get, func(value, _ string) {
+		if value != "" {
+			tab.Set(1)
+		}
+	})
 	discoverLoaded := false
 	ui.Watch(tab.Get, func(index, _ int) {
 		if index != 1 || discoverLoaded {
@@ -234,7 +248,17 @@ func discoverSources(store *appstate.Store, theme uikit.Theme, checkUpdates func
 	ui.For(market, func(entry model.SourceMarketEntry) string { return entry.RegistryID + "/" + entry.PackageID }, func(entry model.SourceMarketEntry) {
 		marketRow(store, theme, entry, installing)
 	})
-	open := ui.NewSignal(false)
+	open := ui.NewSignal(store.PendingRegistryURL.Peek() != "" || store.PendingInvalidRegistryLink.Peek() != "")
+	watchChanges(store.PendingRegistryURL.Get, func(value, _ string) {
+		if value != "" {
+			open.Set(true)
+		}
+	})
+	watchChanges(store.PendingInvalidRegistryLink.Get, func(value, _ string) {
+		if value != "" {
+			open.Set(true)
+		}
+	})
 	ui.Collapsible(tr(store, "settings.streaming.registries.title"), open, func() {
 		registryEditor(store, theme, registries, inputting, confirming)
 	}).Style(style.Width(style.Fill), style.Padding(10, 0, 0, 0))
@@ -273,6 +297,13 @@ func marketRow(store *appstate.Store, theme uikit.Theme, entry model.SourceMarke
 }
 
 func registryEditor(store *appstate.Store, theme uikit.Theme, registries *ui.Signal[[]model.SourceRegistry], inputting *ui.Signal[*inputRequest], confirming *ui.Signal[*confirmRequest]) {
+	ui.Show(func() bool { return store.PendingInvalidRegistryLink.Get() != "" }, func() {
+		ui.Row().Role(ui.RoleAlert).Style(style.Width(style.Fill), style.Padding(7, 9), style.Radius(7), style.Background(style.Palette.Surface), style.BorderWidth(1), style.BorderColor(theme.Danger)).Children(func() {
+			ui.Text(func() string {
+				return tr(store, "settings.streaming.registries.linkInvalid", map[string]any{"link": store.PendingInvalidRegistryLink.Get()})
+			}).Style(style.FontSize(theme.Type.Caption+1), style.TextColor(theme.Danger), style.LineHeight(1.3), style.Wrap(true))
+		})
+	})
 	ui.Text(trd(store, "settings.streaming.registries.description")).Style(style.FontSize(theme.Type.Caption+1), style.TextColor(theme.TextDim), style.LineHeight(1.3), style.Padding(4, 0))
 	ui.For(registries, func(registry model.SourceRegistry) string { return registry.RegistryID }, func(registry model.SourceRegistry) {
 		row := ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(8), style.Padding(5, 0))

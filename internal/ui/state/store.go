@@ -145,13 +145,13 @@ type Store struct {
 	ModelBootstrap     *ui.Signal[model.ModelBootstrapStatus]
 	RuntimeStatus      *ui.Signal[model.RuntimeStatus]
 
-	StreamingSources                     *ui.Signal[[]model.StreamingSource]
-	StreamingSessions                    *ui.Signal[map[string]model.StreamingSession]
-	StreamingTracks                      *ui.Signal[[]model.StreamingTrack]
-	StreamingPlaylists                   *ui.Signal[[]model.StreamingPlaylist]
-	StreamingImport                      *ui.Signal[*StreamingImportState]
-	ActiveSignInChallenge                *ui.Signal[*model.SignInChallenge]
-	ActiveYoutubeURL, PendingRegistryURL *ui.Signal[string]
+	StreamingSources                                                 *ui.Signal[[]model.StreamingSource]
+	StreamingSessions                                                *ui.Signal[map[string]model.StreamingSession]
+	StreamingTracks                                                  *ui.Signal[[]model.StreamingTrack]
+	StreamingPlaylists                                               *ui.Signal[[]model.StreamingPlaylist]
+	StreamingImport                                                  *ui.Signal[*StreamingImportState]
+	ActiveSignInChallenge                                            *ui.Signal[*model.SignInChallenge]
+	ActiveYoutubeURL, PendingRegistryURL, PendingInvalidRegistryLink *ui.Signal[string]
 
 	RemoteLibraries  *ui.Signal[[]model.RegisteredLibrary]
 	RemoteCacheStats *ui.Signal[model.RemoteCacheStats]
@@ -300,7 +300,7 @@ func newStore(services *app.Services, post MainThreadPoster, watchers bool, syst
 		StreamingSources: dataSignal[[]model.StreamingSource](nil), StreamingSessions: dataSignal(map[string]model.StreamingSession{}),
 		StreamingTracks: dataSignal[[]model.StreamingTrack](nil), StreamingPlaylists: dataSignal[[]model.StreamingPlaylist](nil),
 		StreamingImport: dataSignal[*StreamingImportState](nil), ActiveSignInChallenge: dataSignal[*model.SignInChallenge](nil),
-		ActiveYoutubeURL: ui.NewSignal(""), PendingRegistryURL: ui.NewSignal(""),
+		ActiveYoutubeURL: ui.NewSignal(""), PendingRegistryURL: ui.NewSignal(""), PendingInvalidRegistryLink: ui.NewSignal(""),
 
 		RemoteLibraries: dataSignal[[]model.RegisteredLibrary](nil), RemoteCacheStats: ui.NewSignal(model.RemoteCacheStats{}),
 		RemoteState: ui.NewSignal(remote.State("")), RemoteError: ui.NewSignal(""),
