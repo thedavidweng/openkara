@@ -723,3 +723,23 @@ func TestSystemAppearanceResolvesCurrentSystemTheme(t *testing.T) {
 		t.Fatal("system preference kept stale dark mode")
 	}
 }
+
+func TestStemModeControlsUseCompactLabels(t *testing.T) {
+	store := testStore(t)
+	statuses := ui.NewSignalFunc(map[string]model.ModelStatus{}, nil)
+	tester := ui.NewTester(func() { separationPage(store, themeOf(store), statuses, func() {}) }, 700, 700)
+	defer tester.Close()
+	frame(t, tester)
+	for _, text := range []string{"2-Stem", "4-Stem"} {
+		if !tester.HasText(text) {
+			t.Fatalf("compact stem mode label %q missing; texts: %v", text, tester.Texts())
+		}
+	}
+}
+
+func TestDevelopmentAboutVersionHasVersionText(t *testing.T) {
+	store := testStore(t)
+	if got := appVersionWithBuild(store); !strings.HasPrefix(got, "dev") && !strings.HasPrefix(got, "0.") {
+		t.Fatalf("version text %q does not start with a version", got)
+	}
+}

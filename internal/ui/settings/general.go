@@ -178,6 +178,9 @@ func preferenceToggleRows(store *appstate.Store) {
 
 func appVersionWithBuild(store *appstate.Store) string {
 	version := mygo.App.Version()
+	if version == "" {
+		version = "dev"
+	}
 	if info, ok := debug.ReadBuildInfo(); ok {
 		for _, setting := range info.Settings {
 			if setting.Key == "vcs.revision" && setting.Value != "" {

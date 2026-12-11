@@ -77,7 +77,7 @@ func LibrarySetupView(store *appstate.Store) ui.Element {
 				if mode.Peek() == string(model.StemModeTwo) {
 					choice.Set(0)
 				}
-				ui.Segmented(choice, tr(store, "settings.stemMode.twoStemPlain"), tr(store, "settings.stemMode.fourStemPlain")).Label(tr(store, "setup.chooseStemMode"))
+				ui.Segmented(choice, tr(store, "settings.stemMode.twoStem"), tr(store, "settings.stemMode.fourStem")).Label(tr(store, "setup.chooseStemMode"))
 				ui.Text(trd(store, "setup.modelDownloadHint")).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
 				ui.Row().Style(style.Width(style.Fill), style.Justify(style.SpaceBetween)).Children(func() {
 					ui.Button(trd(store, "setup.back")).OnClick(func() { step.Set(1) })

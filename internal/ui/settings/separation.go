@@ -28,7 +28,7 @@ func stemModeRow(store *appstate.Store) {
 		index.Set(0)
 	}
 	settingRow(store, "settings.stemMode.mode", "settings.stemMode.description", func() {
-		ui.Segmented(index, tr(store, "settings.stemMode.twoStemPlain"), tr(store, "settings.stemMode.fourStemPlain")).Label(tr(store, "settings.stemMode.label"))
+		ui.Segmented(index, tr(store, "settings.stemMode.twoStem"), tr(store, "settings.stemMode.fourStem")).Label(tr(store, "settings.stemMode.label"))
 	})
 	watchChanges(index.Get, func(i, _ int) {
 		value := model.StemModeFour
