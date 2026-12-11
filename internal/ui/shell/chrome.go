@@ -16,11 +16,12 @@ import (
 // features. Button slots are builders because native elements belong to the
 // element tree in which they are created.
 type ChromeSlots struct {
-	AirPlayButton  func()
-	MonitorButton  func()
-	Window         *mygo.Window
-	OnImport       func()
-	ForceCustomBar bool
+	AirPlayButton          func()
+	MonitorButton          func()
+	Window                 *mygo.Window
+	OnImport               func()
+	ToggleFullscreenPlayer func()
+	ForceCustomBar         bool
 }
 
 //go:embed openkara-app-icon.png
@@ -233,7 +234,7 @@ func renderDesktopChrome(store *appstate.Store, slots ChromeSlots, theme uikit.T
 // WindowChrome renders the desktop chrome and toolbar. The root itself is a
 // window drag region; interactive children remain clickable above it.
 func WindowChrome(store *appstate.Store, slots ChromeSlots) ui.Element {
-	BindShortcuts(store, slots.Window)
+	BindShortcuts(store, slots.ToggleFullscreenPlayer)
 	theme := uikit.ThemeForMode(store.DarkMode.Peek())
 	macChrome := runtime.GOOS == "darwin" && !slots.ForceCustomBar
 	height, background, paddingX := float32(48), theme.Toolbar, float32(13)

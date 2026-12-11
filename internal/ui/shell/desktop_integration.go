@@ -25,14 +25,6 @@ func stopPlayback(store *appstate.Store) {
 	})
 }
 
-func toggleFullscreen(store *appstate.Store, win *mygo.Window) {
-	open := !store.IsFullscreen.Peek()
-	store.IsFullscreen.Set(open)
-	if win != nil {
-		win.SetFullScreen(open)
-	}
-}
-
 func seekBy(store *appstate.Store, delta int64) {
 	playback := store.Playback.Peek()
 	if playback.SongID == nil || *playback.SongID == "" {
@@ -49,20 +41,13 @@ func adjustVolume(store *appstate.Store, delta float32) {
 	volumeAudio(store, max(float32(0), min(float32(1), store.Playback.Peek().Volume+delta)))
 }
 
-func handleEscape(store *appstate.Store, win *mygo.Window) bool {
+func handleEscape(store *appstate.Store) bool {
 	if store.SettingsOpen.Peek() {
 		store.SettingsOpen.Set(false)
 		return true
 	}
 	if store.QueueOpen.Peek() {
 		store.QueueOpen.Set(false)
-		return true
-	}
-	if store.IsFullscreen.Peek() {
-		store.IsFullscreen.Set(false)
-		if win != nil {
-			win.SetFullScreen(false)
-		}
 		return true
 	}
 	if store.SearchQuery.Peek() != "" {
@@ -82,12 +67,11 @@ func commandPressed(ev ui.KeyEvent) bool {
 }
 
 // HandleKeyEvent routes OpenKara's application shortcuts. The optional
-// window is used only for fullscreen/window chrome side effects; passing no
-// window keeps the router fully testable.
-func HandleKeyEvent(store *appstate.Store, ev ui.KeyEvent, windows ...*mygo.Window) bool {
-	var win *mygo.Window
-	if len(windows) > 0 {
-		win = windows[0]
+// fullscreen toggle opens or closes the audience player window.
+func HandleKeyEvent(store *appstate.Store, ev ui.KeyEvent, fullscreen ...func()) bool {
+	toggleAudience := func() {}
+	if len(fullscreen) > 0 && fullscreen[0] != nil {
+		toggleAudience = fullscreen[0]
 	}
 	if commandPressed(ev) {
 		handled := true
@@ -143,7 +127,7 @@ func HandleKeyEvent(store *appstate.Store, ev ui.KeyEvent, windows ...*mygo.Wind
 	case ui.KeyM:
 		toggleMute(store)
 	case ui.KeyF:
-		toggleFullscreen(store, win)
+		toggleAudience()
 	case ui.KeySpace:
 		toggleAudio(store)
 	case ui.KeyUp:
@@ -151,7 +135,7 @@ func HandleKeyEvent(store *appstate.Store, ev ui.KeyEvent, windows ...*mygo.Wind
 	case ui.KeyDown:
 		adjustVolume(store, -0.05)
 	case ui.KeyEscape:
-		handled = handleEscape(store, win)
+		handled = handleEscape(store)
 	default:
 		handled = false
 	}
@@ -161,9 +145,13 @@ func HandleKeyEvent(store *appstate.Store, ev ui.KeyEvent, windows ...*mygo.Wind
 // BindShortcuts installs OpenKara's keyboard shortcuts in the current native
 // UI component. WindowChrome calls it; it is exported for tests and for an
 // app shell that renders chrome through another composition root.
-func BindShortcuts(store *appstate.Store, win *mygo.Window) {
+func BindShortcuts(store *appstate.Store, fullscreen ...func()) {
+	toggleAudience := func() {}
+	if len(fullscreen) > 0 && fullscreen[0] != nil {
+		toggleAudience = fullscreen[0]
+	}
 	bind := func(mods ui.Modifiers, key ui.Key) {
-		ui.Shortcut(mods, key, func() { HandleKeyEvent(store, ui.KeyEvent{Key: key, Mods: mods}, win) })
+		ui.Shortcut(mods, key, func() { HandleKeyEvent(store, ui.KeyEvent{Key: key, Mods: mods}, toggleAudience) })
 	}
 	for _, key := range []ui.Key{ui.KeyB, ui.KeyO, ui.KeyComma, ui.KeyF, ui.KeyPeriod, ui.KeyS, ui.KeyLeft, ui.KeyRight, ui.KeyEqual, ui.KeyMinus, ui.Key0} {
 		bind(ui.Cmd, key)

@@ -1,6 +1,11 @@
 package shell
 
 import (
+	"bytes"
+	"context"
+	"encoding/binary"
+	"math"
+	"os"
 	"runtime"
 	"strings"
 	"sync"
@@ -73,6 +78,61 @@ func waitForShellQueue(t *testing.T, poster *shellPoster, store *appstate.Store,
 		time.Sleep(time.Millisecond)
 	}
 	t.Fatalf("queue length never became %d: %#v", n, store.Queue.Peek())
+}
+
+func waitForShellCondition(t *testing.T, poster *shellPoster, condition func() bool, message string) {
+	t.Helper()
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		poster.drain()
+		if condition() {
+			return
+		}
+		time.Sleep(time.Millisecond)
+	}
+	t.Fatal(message)
+}
+
+func writeShellWAV(t *testing.T, path string) {
+	t.Helper()
+	const sampleRate = 8000
+	const samples = sampleRate / 4
+	data := make([]byte, samples*2)
+	for i := 0; i < samples; i++ {
+		sample := int16(math.Sin(2*math.Pi*440*float64(i)/sampleRate) * 12000)
+		binary.LittleEndian.PutUint16(data[i*2:], uint16(sample))
+	}
+	var buf bytes.Buffer
+	buf.WriteString("RIFF")
+	_ = binary.Write(&buf, binary.LittleEndian, uint32(36+len(data)))
+	buf.WriteString("WAVEfmt ")
+	_ = binary.Write(&buf, binary.LittleEndian, uint32(16))
+	_ = binary.Write(&buf, binary.LittleEndian, uint16(1))
+	_ = binary.Write(&buf, binary.LittleEndian, uint16(1))
+	_ = binary.Write(&buf, binary.LittleEndian, uint32(sampleRate))
+	_ = binary.Write(&buf, binary.LittleEndian, uint32(sampleRate*2))
+	_ = binary.Write(&buf, binary.LittleEndian, uint16(2))
+	_ = binary.Write(&buf, binary.LittleEndian, uint16(16))
+	buf.WriteString("data")
+	_ = binary.Write(&buf, binary.LittleEndian, uint32(len(data)))
+	buf.Write(data)
+	if err := os.WriteFile(path, buf.Bytes(), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func shortcutAudioStore(t *testing.T) (*appstate.Store, *shellPoster, *audio.Engine) {
+	t.Helper()
+	mediaPath := t.TempDir() + "/song.wav"
+	writeShellWAV(t, mediaPath)
+	factory, _ := audio.NewHeadlessPlayerFactory()
+	engine := audio.NewEngine(audio.MapSongResolver{
+		"song": {Hash: "song", FilePath: &mediaPath, AudioSourceKind: model.AudioSourceOriginal},
+	}, audio.WithPlayerFactory(factory))
+	t.Cleanup(func() { engine.Close() })
+	store, poster := queuedShellStore()
+	store.Services.Audio = engine
+	return store, poster, engine
 }
 
 func findAccessTextRect(tester *ui.Tester, label string) (ui.Rect, bool) {
@@ -691,6 +751,134 @@ func TestShiftedLyricsFontShortcutIsBound(t *testing.T) {
 	}
 }
 
+func TestSpaceDoesNothingWithoutATrackOrQueue(t *testing.T) {
+	store, poster, engine := shortcutAudioStore(t)
+	if !HandleKeyEvent(store, ui.KeyEvent{Key: ui.KeySpace}) {
+		t.Fatalf("Space was not handled")
+	}
+	time.Sleep(100 * time.Millisecond)
+	poster.drain()
+	if len(store.Toasts.Peek()) != 0 {
+		t.Fatalf("Space with no track or queue reported an error: %#v", store.Toasts.Peek())
+	}
+	snapshot, err := engine.Snapshot(context.Background())
+	if err != nil || snapshot.SongID != nil || snapshot.IsPlaying {
+		t.Fatalf("Space with no track or queue changed playback: %+v, err %v", snapshot, err)
+	}
+}
+
+func TestSpaceDoesNotInterruptLoading(t *testing.T) {
+	store, poster, engine := shortcutAudioStore(t)
+	if _, err := engine.Enqueue(context.Background(), []string{"song"}, ""); err != nil {
+		t.Fatal(err)
+	}
+	store.Queue.Set([]model.QueueItem{{ID: "q1", SongID: "song"}})
+	store.Playback.Set(model.PlaybackSnapshot{State: model.PlaybackLoading})
+	HandleKeyEvent(store, ui.KeyEvent{Key: ui.KeySpace})
+	time.Sleep(100 * time.Millisecond)
+	poster.drain()
+	snapshot, err := engine.Snapshot(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if snapshot.SongID != nil || snapshot.IsPlaying {
+		t.Fatalf("Space interrupted loading and started playback: %+v", snapshot)
+	}
+}
+
+func TestSpaceStartsQueuedLibrarySongWhenIdle(t *testing.T) {
+	store, poster, _ := shortcutAudioStore(t)
+	if _, err := store.Services.Audio.Enqueue(context.Background(), []string{"song"}, ""); err != nil {
+		t.Fatal(err)
+	}
+	store.Queue.Set([]model.QueueItem{{ID: "q1", SongID: "song"}})
+	HandleKeyEvent(store, ui.KeyEvent{Key: ui.KeySpace})
+	waitForShellCondition(t, poster, func() bool {
+		playback := store.Playback.Peek()
+		return playback.SongID != nil && *playback.SongID == "song" && playback.IsPlaying
+	}, "Space did not start the queued library song")
+}
+
+func TestSpaceActivatesFocusedButtonInsteadOfGlobalPlayback(t *testing.T) {
+	store, poster, engine := shortcutAudioStore(t)
+	if _, err := engine.Enqueue(context.Background(), []string{"song"}, ""); err != nil {
+		t.Fatal(err)
+	}
+	store.Queue.Set([]model.QueueItem{{ID: "q1", SongID: "song"}})
+	clicks := 0
+	tester := ui.NewTester(func() {
+		ui.Column().Children(func() {
+			WindowChrome(store, ChromeSlots{})
+			ui.Button("Focus action").Label("Focus action").OnClick(func() { clicks++ }).AutoFocus()
+		})
+	}, 700, 300)
+	defer tester.Close()
+	tester.Frame()
+	tester.Key(0, ui.KeySpace)
+	if clicks != 1 {
+		t.Fatalf("Space clicks on a focused button = %d, want 1", clicks)
+	}
+	time.Sleep(50 * time.Millisecond)
+	poster.drain()
+	snapshot, err := engine.Snapshot(context.Background())
+	if err != nil || snapshot.SongID != nil {
+		t.Fatalf("Space also triggered global playback behind a focused button: %+v, err %v", snapshot, err)
+	}
+}
+
+func TestArrowKeysStayInFocusedSlider(t *testing.T) {
+	store, poster, engine := shortcutAudioStore(t)
+	if _, err := engine.SetVolume(context.Background(), 0.8); err != nil {
+		t.Fatal(err)
+	}
+	store.Playback.Set(model.PlaybackSnapshot{Volume: 0.8})
+	level := ui.NewSignal(0.2)
+	tester := ui.NewTester(func() {
+		ui.Column().Children(func() {
+			WindowChrome(store, ChromeSlots{})
+			ui.StepSlider(level, 0, 1, 0.05).Label("Level").AutoFocus()
+		})
+	}, 700, 300)
+	defer tester.Close()
+	tester.Frame()
+	tester.Key(0, ui.KeyUp)
+	if got := level.Peek(); got < 0.249 || got > 0.251 {
+		t.Fatalf("focused slider level after ArrowUp = %v, want 0.25", got)
+	}
+	time.Sleep(50 * time.Millisecond)
+	poster.drain()
+	snapshot, err := engine.Snapshot(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if snapshot.Volume != 0.8 {
+		t.Fatalf("ArrowUp changed global volume behind a focused slider: %v", snapshot.Volume)
+	}
+}
+
+func TestVolumeShortcutDefaultsToFullBeforeFirstSnapshot(t *testing.T) {
+	store, poster, engine := shortcutAudioStore(t)
+	HandleKeyEvent(store, ui.KeyEvent{Key: ui.KeyDown})
+	waitForShellCondition(t, poster, func() bool {
+		snapshot, err := engine.Snapshot(context.Background())
+		return err == nil && snapshot.Volume > 0.94 && snapshot.Volume < 0.96
+	}, "ArrowDown did not treat the initial volume as 1")
+}
+
+func TestFullscreenShortcutUsesAudienceToggle(t *testing.T) {
+	store := testStore()
+	called := 0
+	if !HandleKeyEvent(store, ui.KeyEvent{Key: ui.KeyF}, func() { called++ }) {
+		t.Fatalf("F was not handled")
+	}
+	if called != 1 {
+		t.Fatalf("F audience toggle calls = %d, want 1", called)
+	}
+	if store.IsFullscreen.Peek() {
+		t.Fatalf("F changed the main window fullscreen state instead of the audience player")
+	}
+}
+
 func TestKeyboardShortcutRouting(t *testing.T) {
 	store := testStore()
 	key := func(mods ui.Modifiers, k ui.Key) bool {
@@ -702,8 +890,8 @@ func TestKeyboardShortcutRouting(t *testing.T) {
 	if !key(0, ui.KeyQ) || !store.QueueOpen.Peek() {
 		t.Fatalf("Q did not toggle the queue")
 	}
-	if !key(0, ui.KeyF) || !store.IsFullscreen.Peek() {
-		t.Fatalf("F did not toggle fullscreen")
+	if !HandleKeyEvent(store, ui.KeyEvent{Key: ui.KeyF}, func() {}) {
+		t.Fatalf("F did not toggle the audience player")
 	}
 	if !key(ui.Cmd, ui.KeyEqual) || store.LyricsFontSize.Peek() != 36 {
 		t.Fatalf("lyrics font increase did not run")

@@ -271,7 +271,7 @@ func newStore(services *app.Services, post MainThreadPoster, watchers bool, syst
 		Playlists: dataSignal[[]model.Playlist](nil), CurrentSong: dataSignal[*model.Song](nil),
 		LibraryStatus: dataSignal(LibraryStatus{}), IntegrityReport: dataSignal[*model.IntegrityReport](nil),
 
-		Playback:           dataSignal(model.PlaybackSnapshot{State: model.PlaybackIdle, StemVolumes: model.DefaultStemLevels(), TempoRate: 1}),
+		Playback:           dataSignal(model.PlaybackSnapshot{State: model.PlaybackIdle, Volume: 1, StemVolumes: model.DefaultStemLevels(), TempoRate: 1}),
 		PlaybackPositionMS: ui.NewSignal(uint64(0)), Peaks: dataSignal(model.PeakLevels{}), StemLevels: ui.NewSignal(model.DefaultStemLevels()),
 		PitchSemitones: ui.NewSignal(int8(0)), TempoRatio: ui.NewSignal(float32(1)), EqSettings: ui.NewSignal(eq),
 		CrossfadeSettings: ui.NewSignal(model.CrossfadeSettings{Enabled: cfg.EffectiveCrossfadeEnabled(), DurationMS: cfg.EffectiveCrossfadeDurationMS()}),

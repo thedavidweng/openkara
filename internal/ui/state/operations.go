@@ -81,12 +81,19 @@ func (s *Store) TogglePlayback() {
 	if s == nil || s.Services == nil || s.Services.Audio == nil {
 		return
 	}
-	engine := s.Services.Audio
-	if s.PlaybackSnapshot().IsPlaying {
-		s.RunPlayback("Pause", engine.Pause)
-	} else {
-		s.RunPlayback("Play", engine.Play)
+	snapshot := s.PlaybackSnapshot()
+	if snapshot.State == model.PlaybackLoading {
+		return
 	}
+	engine := s.Services.Audio
+	if snapshot.IsPlaying {
+		s.RunPlayback("Pause", engine.Pause)
+		return
+	}
+	if snapshot.SongID == nil && len(s.Queue.Peek()) == 0 {
+		return
+	}
+	s.RunPlayback("Play", engine.Play)
 }
 
 func (s *Store) Seek(positionMS uint64) {

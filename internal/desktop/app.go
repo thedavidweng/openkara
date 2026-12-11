@@ -156,9 +156,10 @@ func (a *App) RootView() ui.Element {
 		main.Children(func() {
 			settings.BannerHost(store)
 			shell.WindowChrome(store, shell.ChromeSlots{
-				Window:        a.Window,
-				AirPlayButton: func() { windows.AirPlayButton(store, a.Window) },
-				MonitorButton: func() { windows.MonitorPickerButton(store, a.Monitor) },
+				Window:                 a.Window,
+				AirPlayButton:          func() { windows.AirPlayButton(store, a.Window) },
+				MonitorButton:          func() { windows.MonitorPickerButton(store, a.Monitor) },
+				ToggleFullscreenPlayer: a.toggleFullscreenPlayer,
 			})
 			ui.Dynamic(func() {
 				switch store.ActiveView.Get() {
@@ -176,6 +177,19 @@ func (a *App) RootView() ui.Element {
 		shell.ToastHost(store)
 	})
 	return root
+}
+
+func (a *App) toggleFullscreenPlayer() {
+	if a.Monitor == nil || a.Store == nil {
+		return
+	}
+	if a.Store.AudienceOpen.Peek() {
+		a.Monitor.CloseAudience()
+		return
+	}
+	if err := a.Monitor.OpenAudience(""); err != nil {
+		a.Store.ReportError("Open audience display", err)
+	}
 }
 
 // HandleDeepLink handles OpenKara URL-scheme actions. It returns true when
