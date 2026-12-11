@@ -425,36 +425,6 @@ func (b *ORTBackend) Run(ctx context.Context, inputData, outputData map[string][
 		outNameBytes[i], outNames[i] = cBytes(s.Name)
 	}
 	outValues := make([]uintptr, len(b.outputs))
-	outPins := make([]*runtime.Pinner, len(b.outputs))
-	defer func() {
-		for i, v := range outValues {
-			if v != 0 {
-				b.rt.api.release(ortSlotReleaseValue, v)
-			}
-			if outPins[i] != nil {
-				outPins[i].Unpin()
-			}
-		}
-	}()
-	for i, spec := range b.outputs {
-		n := dimsCount(spec.Dims)
-		if n <= 0 {
-			return fmt.Errorf("model output %s has invalid tensor storage", spec.Name)
-		}
-		dst := outputData[spec.Name]
-		if cap(dst) < n {
-			dst = make([]float32, n)
-		} else {
-			dst = dst[:n]
-		}
-		outputData[spec.Name] = dst
-		v, p, e := b.createTensor(dst, spec.Dims)
-		if e != nil {
-			return e
-		}
-		outValues[i] = v
-		outPins[i] = p
-	}
 	var runopts uintptr
 	if err := b.rt.api.call(ortSlotCreateRunOptions, uintptr(unsafe.Pointer(&runopts))); err != nil {
 		return err
@@ -469,6 +439,32 @@ func (b *ORTBackend) Run(ctx context.Context, inputData, outputData map[string][
 	runtime.KeepAlive(outValues)
 	if err != nil {
 		return err
+	}
+	defer func() {
+		for _, v := range outValues {
+			if v != 0 {
+				b.rt.api.release(ortSlotReleaseValue, v)
+			}
+		}
+	}()
+	for i, spec := range b.outputs {
+		n := dimsCount(spec.Dims)
+		var ptr uintptr
+		if err := b.rt.api.call(ortSlotGetTensorMutableData, outValues[i], uintptr(unsafe.Pointer(&ptr))); err != nil {
+			return err
+		}
+		if ptr == 0 || n <= 0 {
+			return fmt.Errorf("model output %s has invalid tensor storage", spec.Name)
+		}
+		src := unsafe.Slice((*float32)(ptrFromUintptr(ptr)), n)
+		dst := outputData[spec.Name]
+		if cap(dst) < n {
+			dst = make([]float32, n)
+		} else {
+			dst = dst[:n]
+		}
+		copy(dst, src)
+		outputData[spec.Name] = dst
 	}
 	return ctx.Err()
 }
