@@ -60,6 +60,18 @@ func (s *Store) PlaySong(songID string) {
 	if s == nil || s.Services == nil || s.Services.Audio == nil {
 		return
 	}
+	if current := s.PlaybackSnapshot().SongID; current != nil && *current != songID {
+		engine := s.Services.Audio
+		s.RunValue(s.T("library.addToQueue"), func(ctx context.Context) (any, error) { return engine.Enqueue(ctx, []string{songID}, "") }, nil)
+		return
+	}
+	s.PlayNow(songID)
+}
+
+func (s *Store) PlayNow(songID string) {
+	if s == nil || s.Services == nil || s.Services.Audio == nil {
+		return
+	}
 	engine := s.Services.Audio
 	s.RunPlayback(s.T("library.playNow"), func(ctx context.Context) (model.PlaybackSnapshot, error) { return engine.Load(ctx, songID, 0, true) })
 }

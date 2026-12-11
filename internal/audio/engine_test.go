@@ -465,6 +465,36 @@ func TestEnginePreviousWithoutHistorySeeksToStart(t *testing.T) {
 	}
 }
 
+func TestEngineReplacementLoadPushesCurrentSongToHistory(t *testing.T) {
+	resolver, factory, _ := engineFixture(t, 128)
+	engine := NewEngine(resolver, WithPlayerFactory(factory))
+	defer engine.Close()
+	if _, err := engine.Load(context.Background(), "song1", 0, true); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := engine.Load(context.Background(), "song2", 0, true); err != nil {
+		t.Fatal(err)
+	}
+	_, history := engine.QueueCoordinator.Snapshot()
+	if len(history) != 1 || history[0] != "song1" {
+		t.Fatalf("replacement load did not push current song to history: %+v", history)
+	}
+	if _, err := engine.Load(context.Background(), "song2", 0, true); err != nil {
+		t.Fatal(err)
+	}
+	_, history = engine.QueueCoordinator.Snapshot()
+	if len(history) != 2 || history[0] != "song1" || history[1] != "song2" {
+		t.Fatalf("reloading the same song produced wrong history: %+v", history)
+	}
+	if _, err := engine.Load(context.Background(), "song2", 0, true); err != nil {
+		t.Fatal(err)
+	}
+	_, history = engine.QueueCoordinator.Snapshot()
+	if len(history) != 2 || history[0] != "song1" || history[1] != "song2" {
+		t.Fatalf("reloading the same song duplicated history: %+v", history)
+	}
+}
+
 func TestEnginePreviousKeepsHistoryOnFailureAndRequeuesInterruptedSong(t *testing.T) {
 	resolver, factory, _ := engineFixture(t, 128)
 	engine := NewEngine(resolver, WithPlayerFactory(factory))

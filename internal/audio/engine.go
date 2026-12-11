@@ -548,6 +548,14 @@ func (e *Engine) Snapshot(ctx context.Context) (model.PlaybackSnapshot, error) {
 }
 
 func (e *Engine) Load(ctx context.Context, songID string, startMS uint64, autoplay bool) (model.PlaybackSnapshot, error) {
+	if current := locked(&e.mu, func() string {
+		if e.songID == nil {
+			return ""
+		}
+		return *e.songID
+	}); current != "" {
+		e.QueueCoordinator.PushHistory(current)
+	}
 	media, err := e.decodePlaybackSong(ctx, songID)
 	if err != nil {
 		return model.PlaybackSnapshot{}, err

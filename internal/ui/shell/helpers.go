@@ -237,6 +237,7 @@ func seekAudio(store *appstate.Store, positionMS uint64) { store.Seek(positionMS
 func volumeAudio(store *appstate.Store, volume float32)  { store.SetVolume(volume) }
 func toggleAudio(store *appstate.Store)                  { store.TogglePlayback() }
 func playSong(store *appstate.Store, songID string)      { store.PlaySong(songID) }
+func playNow(store *appstate.Store, songID string)       { store.PlayNow(songID) }
 
 type deletionInvalidator interface {
 	InvalidateDeletedSongs(context.Context, []string) error

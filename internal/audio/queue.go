@@ -193,7 +193,14 @@ func (q *QueueCoordinator) PopIfEntry(entryID string) *model.QueueItem {
 }
 
 func (q *QueueCoordinator) PushHistory(songID string) {
-	lockDo(&q.mu, func() { q.history = append(q.history, songID); q.publishLocked() })
+	lockDo(&q.mu, func() {
+		q.history = slices.DeleteFunc(q.history, func(id string) bool { return id == songID })
+		q.history = append(q.history, songID)
+		if len(q.history) > 500 {
+			q.history = q.history[len(q.history)-500:]
+		}
+		q.publishLocked()
+	})
 }
 
 func (q *QueueCoordinator) PeekHistory() *string {

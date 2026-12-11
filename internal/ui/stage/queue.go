@@ -281,7 +281,7 @@ func queueRow(store *appstate.Store, theme uikit.Theme, item model.QueueItem, li
 		singerDialog.Set(&singerRequest{entryID: item.ID, singer: item.Singer})
 	}
 	attachQueueContextMenu(row, func(m *ui.Menu) {
-		m.Item(queueMenuText(store, "queue.playNow", "Play Now")).OnClick(func() { playSong(store, item.SongID) })
+		m.Item(queueMenuText(store, "queue.playNow", "Play Now")).OnClick(func() { playNow(store, item.SongID) })
 		m.Item(queueMenuText(store, "queue.assignSinger", "Assign Singer…")).OnClick(assignSinger)
 		m.Item(queueMenuText(store, "queue.removeFromQueue", "Remove from Queue")).Danger().OnClick(func() { removeQueueItem(store, item.ID) })
 	})

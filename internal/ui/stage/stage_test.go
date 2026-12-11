@@ -648,6 +648,23 @@ func TestQueueAssignSingerDialog(t *testing.T) {
 	singerDialog.Set(nil)
 }
 
+func TestPlaySongWithAnotherSongLoadedQueuesInsteadOfReplacing(t *testing.T) {
+	store, poster, audio := newAudioStore(t)
+	setPlaying(store, "song-seek", 0, 10000)
+	store.PlaySong("song-1")
+	waitForCondition(t, poster, func() bool {
+		queue, _ := audio.QueueCoordinator.Snapshot()
+		return len(queue) == 1 && queue[0].SongID == "song-1"
+	})
+	snapshot, err := audio.Snapshot(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if snapshot.SongID == nil || *snapshot.SongID != "song-seek" {
+		t.Fatalf("play activation replaced the loaded song: %+v", snapshot)
+	}
+}
+
 func TestQueueAssignSingerDialogUpdatesAudioQueueEntry(t *testing.T) {
 	store, poster, audio := newAudioStore(t)
 	item := model.QueueItem{SongID: "song-1", Title: ptrString("First")}

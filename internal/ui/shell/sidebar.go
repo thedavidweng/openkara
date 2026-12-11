@@ -403,7 +403,7 @@ func songContextMenu(store *appstate.Store, song model.Song, playlistTracks *ui.
 			return
 		}
 
-		item("library.playNow", func() { playSong(store, song.Hash) })
+		item("library.playNow", func() { playNow(store, song.Hash) })
 		item("library.playNext", func() { queueSongs(store, []string{song.Hash}, true) })
 		item("library.addToQueue", func() { queueSongs(store, []string{song.Hash}, false) })
 		addToPlaylistMenu(store, m, []string{song.Hash}, playlistTracks)
