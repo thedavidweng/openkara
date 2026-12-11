@@ -243,7 +243,7 @@ func TestPlaybackStageSwitching(t *testing.T) {
 	}
 }
 
-func TestLyricsPanelStatesPagingAndDialogTrigger(t *testing.T) {
+func TestAudienceLyricsPanelStatesPagingAndDialogTrigger(t *testing.T) {
 	store, poster := newStageTestStore(nil)
 	songID := "song-plain"
 	setPlaying(store, songID, 0, 10000)
@@ -252,7 +252,7 @@ func TestLyricsPanelStatesPagingAndDialogTrigger(t *testing.T) {
 		lines[i] = model.LyricLine{TimeMS: uint64(i * 1000), Text: string(rune('a'+i)) + " line"}
 	}
 	store.Lyrics.Set(&model.LyricsDocument{SongID: songID, Timing: model.LyricsTimingPlain, Lines: lines})
-	tt := ui.NewTester(func() { LyricsPanel(store) }, 900, 520)
+	tt := ui.NewTester(func() { lyricsPanel(store, true) }, 900, 520)
 	if !tt.HasExactText("Page 1 / 2") {
 		t.Fatal("plain lyrics pager missing initial page indicator")
 	}
@@ -266,6 +266,9 @@ func TestLyricsPanelStatesPagingAndDialogTrigger(t *testing.T) {
 	if !tt.HasExactText("Page 2 / 2") || !tt.HasExactText("i line") {
 		t.Fatal("plain lyrics pager did not advance")
 	}
+	tt.Close()
+	tt = ui.NewTester(func() { LyricsPanel(store) }, 900, 520)
+	defer tt.Close()
 	if err := tt.Click("Edit lyrics"); err != nil {
 		t.Fatalf("click edit lyrics: %v", err)
 	}
