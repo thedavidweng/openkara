@@ -187,6 +187,16 @@ type BatchSeparationStatus struct {
 	CurrentPercent uint8
 }
 
+type DeleteStemsResult struct {
+	DeletedCount int
+	FreedBytes   uint64
+}
+
+type DowngradeStemsResult struct {
+	DowngradedCount int
+	FreedBytes      uint64
+}
+
 type ManagedAssetIssue struct {
 	SongHash  string
 	AssetType string

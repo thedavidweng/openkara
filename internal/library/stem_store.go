@@ -51,6 +51,60 @@ func stemCacheRelative(root *Root, path *string, required bool) (string, error) 
 	return relative, nil
 }
 
+func stemCacheAbsolute(root *Root, path *string, required bool) (string, error) {
+	if path == nil || *path == "" {
+		if required {
+			return "", errors.New("required stem path is missing")
+		}
+		return "", nil
+	}
+	absolute := *path
+	if !filepath.IsAbs(absolute) {
+		absolute = root.Resolve(absolute)
+	}
+	info, err := os.Stat(absolute)
+	if err != nil || !info.Mode().IsRegular() || info.Size() == 0 {
+		return "", fmt.Errorf("stem file is missing or empty: %s", absolute)
+	}
+	return absolute, nil
+}
+
+func cachedStemRecord(root *Root, entry cache.StemCacheEntry) (*separator.StemCacheRecord, error) {
+	vocals, err := stemCacheAbsolute(root, &entry.VocalsPath, true)
+	if err != nil {
+		return nil, err
+	}
+	record := &separator.StemCacheRecord{SongID: entry.SongHash, Mode: model.StemModeTwo, ModelVariant: model.ModelVariant(entry.ModelVariant), Paths: model.StemPaths{Vocals: &vocals}}
+	if record.ModelVariant == "" {
+		record.ModelVariant = model.ModelVariantHtdemucs
+	}
+	fourStem := entry.DrumsPath != nil && *entry.DrumsPath != "" && entry.BassPath != nil && *entry.BassPath != "" && entry.OtherPath != nil && *entry.OtherPath != ""
+	if fourStem {
+		record.Mode = model.StemModeFour
+		for i, path := range []*string{entry.DrumsPath, entry.BassPath, entry.OtherPath} {
+			absolute, err := stemCacheAbsolute(root, path, true)
+			if err != nil {
+				return nil, err
+			}
+			switch i {
+			case 0:
+				record.Paths.Drums = &absolute
+			case 1:
+				record.Paths.Bass = &absolute
+			case 2:
+				record.Paths.Other = &absolute
+			}
+		}
+		return record, nil
+	}
+	accomp, err := stemCacheAbsolute(root, &entry.AccompPath, true)
+	if err != nil {
+		return nil, err
+	}
+	record.Paths.Accomp = &accomp
+	return record, nil
+}
+
 func (s *Service) SaveSeparatedStems(ctx context.Context, record separator.StemCacheRecord) error {
 	root, _, err := s.active()
 	if err != nil {
@@ -95,4 +149,37 @@ func (s separatorStemStore) DeleteStems(ctx context.Context, songID string) erro
 		return err
 	}
 	return db.RecordMutation(ctx)
+}
+
+func (s separatorStemStore) LoadStems(ctx context.Context, songID string) (*separator.StemCacheRecord, error) {
+	root, db, err := s.service.active()
+	if err != nil {
+		return nil, err
+	}
+	entry, err := db.GetStems(ctx, songID)
+	if err != nil || entry == nil {
+		return nil, err
+	}
+	record, err := cachedStemRecord(root, *entry)
+	if err != nil {
+		return nil, nil
+	}
+	return record, nil
+}
+func (s separatorStemStore) ListStems(ctx context.Context) ([]separator.StemCacheRecord, error) {
+	root, db, err := s.service.active()
+	if err != nil {
+		return nil, err
+	}
+	entries, err := db.ListStems(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]separator.StemCacheRecord, 0, len(entries))
+	for _, entry := range entries {
+		if record, err := cachedStemRecord(root, entry); err == nil && record != nil {
+			out = append(out, *record)
+		}
+	}
+	return out, nil
 }

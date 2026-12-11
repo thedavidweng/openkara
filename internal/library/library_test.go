@@ -343,6 +343,45 @@ func TestPlaylistsRotationIntegrityAndDelete(t *testing.T) {
 	}
 }
 
+func TestSeparatorStoreReadsPortableTauriStemRows(t *testing.T) {
+	ctx := context.Background()
+	s, root := testService(t)
+	stemDir := filepath.Join(root, "stems", "tauri-song")
+	if err := os.MkdirAll(stemDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"vocals.ogg", "drums.ogg", "bass.ogg", "other.ogg"} {
+		if err := os.WriteFile(filepath.Join(stemDir, name), []byte("OggS fixture"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	_, db, err := s.active()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.UpsertSong(ctx, &model.Song{Hash: "tauri-song", ImportedAt: 1}); err != nil {
+		t.Fatal(err)
+	}
+	drums, bass, other := "stems/tauri-song/drums.ogg", "stems/tauri-song/bass.ogg", "stems/tauri-song/other.ogg"
+	if err := db.UpsertStems(ctx, cache.StemCacheEntry{SongHash: "tauri-song", VocalsPath: "stems/tauri-song/vocals.ogg", SeparatedAt: 1, DrumsPath: &drums, BassPath: &bass, OtherPath: &other, ModelVariant: "htdemucs_ft"}); err != nil {
+		t.Fatal(err)
+	}
+	record, err := s.SeparatorStemStore().LoadStems(ctx, "tauri-song")
+	if err != nil || record == nil {
+		t.Fatalf("load portable stems: %v %#v", err, record)
+	}
+	if record.Mode != model.StemModeFour || record.ModelVariant != model.ModelVariantHtdemucsFT || record.Paths.Drums == nil {
+		t.Fatalf("portable record %#v", record)
+	}
+	if *record.Paths.Vocals != filepath.Join(stemDir, "vocals.ogg") {
+		t.Fatalf("resolved vocals %q", *record.Paths.Vocals)
+	}
+	records, err := s.SeparatorStemStore().ListStems(ctx)
+	if err != nil || len(records) != 1 {
+		t.Fatalf("list portable stems: %v %#v", err, records)
+	}
+}
+
 func TestRegistrySnapshotRenameAndSelect(t *testing.T) {
 	ctx := context.Background()
 	cfg, err := config.Open(filepath.Join(t.TempDir(), "config"))

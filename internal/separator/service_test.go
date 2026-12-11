@@ -261,6 +261,180 @@ func TestDowngradeStemsMixesPadsNormalizesAndCleansFiles(t *testing.T) {
 	}
 }
 
+type storedStemStore struct {
+	recordingStemStore
+	recordsBySong map[string]StemCacheRecord
+}
+
+func (s *storedStemStore) LoadStems(_ context.Context, id string) (*StemCacheRecord, error) {
+	if record, ok := s.recordsBySong[id]; ok {
+		copy := record
+		return &copy, nil
+	}
+	return nil, nil
+}
+func (s *storedStemStore) ListStems(context.Context) ([]StemCacheRecord, error) {
+	out := make([]StemCacheRecord, 0, len(s.recordsBySong))
+	for _, record := range s.recordsBySong {
+		out = append(out, record)
+	}
+	return out, nil
+}
+func (s *storedStemStore) SaveStems(_ context.Context, r StemCacheRecord) error {
+	s.recordsBySong[r.SongID] = r
+	return s.recordingStemStore.SaveStems(context.Background(), r)
+}
+
+func stemFile(t *testing.T, path string, samples []float32) string {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := writeTestWAV(path, samples); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+func TestTauriEraStemRowsHydrateAndCacheHit(t *testing.T) {
+	dir := t.TempDir()
+	stemDir := filepath.Join(dir, "library-stems", "song")
+	vocals := stemFile(t, filepath.Join(stemDir, "vocals.ogg"), []float32{0.1, 0.1})
+	accomp := stemFile(t, filepath.Join(stemDir, "accompaniment.ogg"), []float32{0.1, 0.1})
+	store := &storedStemStore{recordsBySong: map[string]StemCacheRecord{}, recordingStemStore: recordingStemStore{dir: stemDir}}
+	store.recordsBySong["song"] = StemCacheRecord{SongID: "song", Mode: model.StemModeTwo, ModelVariant: model.ModelVariantHtdemucsFT, Paths: model.StemPaths{Vocals: &vocals, Accomp: &accomp}}
+	backend := newFakeBackend(4096)
+	svc := NewService(ServiceOptions{AppDataDir: dir, StemMode: model.StemModeTwo, StemStore: store, LoadPCM: func(context.Context, string) (PCM, error) { return testPCM(100), nil }, BackendFactory: func(context.Context, string, model.ExecutionProvider) (InferenceBackend, error) { return backend, nil }})
+	statuses, err := svc.AllStatuses(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	hydrated := statuses["song"]
+	if hydrated.State != model.SeparationCompleted || !hydrated.CacheHit || hydrated.ModelVariant == nil || *hydrated.ModelVariant != string(model.ModelVariantHtdemucsFT) {
+		t.Fatalf("hydrated status %#v", hydrated)
+	}
+	st, err := svc.Separate(context.Background(), "song")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !st.CacheHit || backend.runs != 0 {
+		t.Fatalf("cache hit %v runs %d", st.CacheHit, backend.runs)
+	}
+}
+
+func TestUpgradeAndReSeparateBypassExistingTwoStemCache(t *testing.T) {
+	dir := t.TempDir()
+	stemDir := filepath.Join(dir, "stems", "song")
+	vocals := stemFile(t, filepath.Join(stemDir, "vocals.wav"), []float32{0.1, 0.1})
+	accomp := stemFile(t, filepath.Join(stemDir, "accompaniment.wav"), []float32{0.1, 0.1})
+	store := &storedStemStore{recordsBySong: map[string]StemCacheRecord{}, recordingStemStore: recordingStemStore{dir: stemDir}}
+	store.recordsBySong["song"] = StemCacheRecord{SongID: "song", Mode: model.StemModeTwo, ModelVariant: model.ModelVariantHtdemucs, Paths: model.StemPaths{Vocals: &vocals, Accomp: &accomp}}
+	backend := newFakeBackend(4096)
+	svc := NewService(ServiceOptions{AppDataDir: dir, StemMode: model.StemModeTwo, StemStore: store, LoadPCM: func(context.Context, string) (PCM, error) { return testPCM(100), nil }, BackendFactory: func(context.Context, string, model.ExecutionProvider) (InferenceBackend, error) { return backend, nil }})
+	if _, err := svc.UpgradeStems(context.Background(), "song", false); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, func() bool { return statusOf(svc, "song").State == model.SeparationCompleted })
+	if backend.runs != 1 {
+		t.Fatalf("upgrade did not run backend: %d", backend.runs)
+	}
+	if store.recordsBySong["song"].Mode != model.StemModeFour {
+		t.Fatalf("upgrade record %#v", store.recordsBySong["song"])
+	}
+	if _, err := svc.ReSeparate(context.Background(), "song", model.StemModeTwo); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, func() bool { return backend.runs == 2 && statusOf(svc, "song").State == model.SeparationCompleted })
+	if len(store.deleted) == 0 {
+		t.Fatal("re-separation did not clear the stem cache")
+	}
+}
+
+func TestCancelBatchStopsRemainingSongs(t *testing.T) {
+	dir := t.TempDir()
+	block := make(chan struct{})
+	backend := newFakeBackend(4096)
+	svc := NewService(ServiceOptions{AppDataDir: dir, LoadPCM: func(ctx context.Context, id string) (PCM, error) {
+		if id == "a" {
+			<-block
+		}
+		return testPCM(100), nil
+	}, BackendFactory: func(context.Context, string, model.ExecutionProvider) (InferenceBackend, error) { return backend, nil }})
+	if err := svc.StartBatch(context.Background(), []string{"a", "b"}); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, func() bool { return statusOf(svc, "a").State == model.SeparationRunning })
+	if err := svc.CancelBatch(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	close(block)
+	waitFor(t, func() bool { return statusOf(svc, "a").State != model.SeparationRunning })
+	if statusOf(svc, "b").State == model.SeparationCompleted {
+		t.Fatal("cancellation still processed the remaining song")
+	}
+}
+
+func TestDowngradeUsesCachedPortableStemPaths(t *testing.T) {
+	dir := t.TempDir()
+	stemDir := filepath.Join(dir, "library-stems", "song")
+	vocals := stemFile(t, filepath.Join(stemDir, "vocals.ogg"), []float32{0.1, 0.1})
+	drums := stemFile(t, filepath.Join(stemDir, "drums.ogg"), []float32{0.2, 0.2})
+	bass := stemFile(t, filepath.Join(stemDir, "bass.ogg"), []float32{0.3, 0.3})
+	other := stemFile(t, filepath.Join(stemDir, "other.ogg"), []float32{0.4, 0.4})
+	store := &storedStemStore{recordsBySong: map[string]StemCacheRecord{}, recordingStemStore: recordingStemStore{dir: stemDir}}
+	store.recordsBySong["song"] = StemCacheRecord{SongID: "song", Mode: model.StemModeFour, ModelVariant: model.ModelVariantHtdemucs, Paths: model.StemPaths{Vocals: &vocals, Drums: &drums, Bass: &bass, Other: &other}}
+	svc := NewService(ServiceOptions{AppDataDir: dir, StemStore: store})
+	st, err := svc.DowngradeStems(context.Background(), "song")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st.State != model.SeparationCompleted || st.StemPaths.Accomp == nil {
+		t.Fatalf("status %#v", st)
+	}
+	for _, path := range []string{drums, bass, other} {
+		if _, err := os.Stat(path); !os.IsNotExist(err) {
+			t.Fatalf("%s was not removed", path)
+		}
+	}
+	if got := store.recordsBySong["song"]; got.Mode != model.StemModeTwo || got.Paths.Accomp == nil {
+		t.Fatalf("downgraded record %#v", got)
+	}
+}
+
+func TestStemMaintenanceEstimatesAndBulkResults(t *testing.T) {
+	dir := t.TempDir()
+	stemDir := filepath.Join(dir, "library-stems", "song")
+	vocals := stemFile(t, filepath.Join(stemDir, "vocals.ogg"), []float32{0.1, 0.1})
+	drums := stemFile(t, filepath.Join(stemDir, "drums.ogg"), []float32{0.2, 0.2})
+	bass := stemFile(t, filepath.Join(stemDir, "bass.ogg"), []float32{0.3, 0.3})
+	other := stemFile(t, filepath.Join(stemDir, "other.ogg"), []float32{0.4, 0.4})
+	store := &storedStemStore{recordsBySong: map[string]StemCacheRecord{}, recordingStemStore: recordingStemStore{dir: stemDir}}
+	store.recordsBySong["song"] = StemCacheRecord{SongID: "song", Mode: model.StemModeFour, ModelVariant: model.ModelVariantHtdemucs, Paths: model.StemPaths{Vocals: &vocals, Drums: &drums, Bass: &bass, Other: &other}}
+	svc := NewService(ServiceOptions{AppDataDir: dir, StemStore: store})
+	size, err := svc.EstimateStemsSize(context.Background())
+	if err != nil || size == 0 {
+		t.Fatalf("stem size %d %v", size, err)
+	}
+	savings, err := svc.EstimateDowngradeSavings(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := svc.DowngradeAllToTwoStem(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.DowngradedCount != 1 || result.FreedBytes != savings {
+		t.Fatalf("downgrade result %#v savings %d", result, savings)
+	}
+	deleted, err := svc.DeleteAllStems(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if deleted.DeletedCount != 1 || deleted.FreedBytes == 0 {
+		t.Fatalf("delete result %#v", deleted)
+	}
+}
+
 func writeTestWAV(path string, samples []float32) error {
 	sink := newWAVSink(path, SampleRate, Channels)
 	if err := sink.Write(samples); err != nil {
@@ -302,6 +476,12 @@ func (s *recordingStemStore) SaveStems(_ context.Context, r StemCacheRecord) err
 func (s *recordingStemStore) DeleteStems(_ context.Context, id string) error {
 	s.deleted = append(s.deleted, id)
 	return nil
+}
+func (s *recordingStemStore) LoadStems(context.Context, string) (*StemCacheRecord, error) {
+	return nil, nil
+}
+func (s *recordingStemStore) ListStems(context.Context) ([]StemCacheRecord, error) {
+	return nil, nil
 }
 
 func TestSeparationPersistsStemsThroughStore(t *testing.T) {

@@ -70,6 +70,22 @@ func (d *DB) GetStems(ctx context.Context, hash string) (*StemCacheEntry, error)
 	}
 	return &e, nil
 }
+func (d *DB) ListStems(ctx context.Context) ([]StemCacheEntry, error) {
+	rows, err := d.QueryContext(ctx, `SELECT song_hash,vocals_path,accomp_path,separated_at,drums_path,bass_path,other_path,COALESCE(model_variant,'htdemucs') FROM stems`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []StemCacheEntry{}
+	for rows.Next() {
+		var e StemCacheEntry
+		if err := rows.Scan(&e.SongHash, &e.VocalsPath, &e.AccompPath, &e.SeparatedAt, &e.DrumsPath, &e.BassPath, &e.OtherPath, &e.ModelVariant); err != nil {
+			return nil, err
+		}
+		out = append(out, e)
+	}
+	return out, rows.Err()
+}
 func (d *DB) DeleteStems(ctx context.Context, hash string) error {
 	_, err := d.ExecContext(ctx, `DELETE FROM stems WHERE song_hash=?`, hash)
 	return err
