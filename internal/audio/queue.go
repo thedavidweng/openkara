@@ -318,7 +318,17 @@ func (e *Engine) Enqueue(ctx context.Context, songIDs []string, singer string) (
 	if err != nil {
 		return nil, err
 	}
+	queued := map[string]bool{}
+	for _, item := range e.queueSnapshot() {
+		queued[item.SongID] = true
+	}
 	for _, item := range items {
+		if _, _, stream := model.ParseStreamingQueueID(item.SongID); !stream {
+			if queued[item.SongID] {
+				continue
+			}
+			queued[item.SongID] = true
+		}
 		e.QueueCoordinator.Add(item)
 	}
 	return e.queueSnapshot(), nil
