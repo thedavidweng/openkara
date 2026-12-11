@@ -192,6 +192,13 @@ func TestThemePreferenceInitializesDarkMode(t *testing.T) {
 	}
 }
 
+func TestStreamingPreviewIsKnownWithoutCDG(t *testing.T) {
+	store := NewStore(&app.Services{}, func(fn func()) { fn() })
+	if !store.songKnownWithoutCDG(model.StreamingQueueID("source", "remote")) {
+		t.Fatal("streaming preview unexpectedly treated as CDG-capable library media")
+	}
+}
+
 func TestCdgFramePumpAndClear(t *testing.T) {
 	service := cdg.NewService()
 	packets := make([]cdg.Packet, 100)

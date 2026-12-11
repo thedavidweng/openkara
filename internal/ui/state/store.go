@@ -573,6 +573,9 @@ func (s *Store) songKnownWithoutCDG(songID string) bool {
 	if songID == "" {
 		return false
 	}
+	if _, _, stream := model.ParseStreamingQueueID(songID); stream {
+		return true
+	}
 	if song := s.CurrentSong.Peek(); song != nil && song.Hash == songID {
 		return song.CdgPath == nil && !song.IsMediaGZip()
 	}
