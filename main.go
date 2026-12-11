@@ -26,6 +26,12 @@ import (
 
 var instanceName = "OpenKara"
 
+func init() {
+	if name := os.Getenv("OPENKARA_INSTANCE_NAME"); name != "" {
+		instanceName = name
+	}
+}
+
 type fileWindowStateStore struct {
 	path     string
 	fallback *mygo.WindowState
