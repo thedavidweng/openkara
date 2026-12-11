@@ -90,6 +90,26 @@ func seedSongs(store *appstate.Store) {
 	})
 }
 
+func TestToastHostRendersAndDismisses(t *testing.T) {
+	store := testStore()
+	store.Notify(appstate.ToastWarning, "Can't play song", "No play rights")
+	tester := ui.NewTester(func() { ToastHost(store) }, 420, 180)
+	defer tester.Close()
+	tester.Frame()
+	if !tester.HasText("Can't play song") || !tester.HasText("No play rights") {
+		t.Fatalf("toast content missing: %q", tester.Texts())
+	}
+	if _, ok := tester.AccessByRole(ui.RoleAlert, "Can't play song"); !ok {
+		t.Fatalf("warning toast does not use an alert live region")
+	}
+	if err := tester.Click("Close"); err != nil {
+		t.Fatalf("click toast close: %v", err)
+	}
+	if got := store.Toasts.Peek(); len(got) != 0 {
+		t.Fatalf("toast was not dismissed: %+v", got)
+	}
+}
+
 func TestWindowChromeRendersAndToolbarActions(t *testing.T) {
 	store := testStore()
 	var airplay, monitor int

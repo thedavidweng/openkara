@@ -1,0 +1,71 @@
+package shell
+
+import (
+	"github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+	appstate "github.com/thedavidweng/openkara/internal/ui/state"
+	"github.com/thedavidweng/openkara/internal/ui/uikit"
+)
+
+// ToastHost renders store notifications in the same bottom-right surface the
+// web UI used for calm, dismissible messages.
+func ToastHost(store *appstate.Store) ui.Element {
+	root := ui.Column().Label("Notifications").Style(
+		style.Position(style.Absolute), style.Right(16), style.Bottom(96), style.Width(320), style.Gap(8), style.ZIndex(100),
+	)
+	root.Children(func() {
+		ui.Dynamic(func() {
+			theme := uikit.ThemeForMode(store.DarkMode.Get())
+			for _, toast := range store.Toasts.Get() {
+				toastCard(store, theme, toast)
+			}
+		})
+	})
+	return root
+}
+
+func toastCard(store *appstate.Store, theme uikit.Theme, toast appstate.ToastNotification) ui.Element {
+	color, icon := theme.Info, uikit.IconInfo
+	switch toast.Kind {
+	case appstate.ToastError:
+		color, icon = theme.Danger, uikit.IconWarning
+	case appstate.ToastWarning:
+		color, icon = theme.Warning, uikit.IconWarning
+	case appstate.ToastSuccess:
+		color, icon = theme.Success, uikit.IconCheck
+	}
+	role := ui.RoleStatus
+	if toast.Kind == appstate.ToastError || toast.Kind == appstate.ToastWarning {
+		role = ui.RoleAlert
+	}
+	card := ui.Row().Role(role).Label(toast.Title).Style(
+		style.Width(style.Fill), style.Align(style.Start), style.Gap(10), style.Padding(10, 12),
+		style.Background(theme.SurfaceOverlay), style.BorderWidth(1), style.BorderColor(theme.Border),
+		style.Radius(theme.Radius.LG), style.Shadow(theme.Shadow),
+	)
+	card.Children(func() {
+		ui.Box().Style(style.Width(14), style.Align(style.Center)).Children(func() {
+			uikit.Icon(icon, 14).Style(style.TextColor(color))
+		})
+		ui.Column().Style(style.Grow(1), style.MinWidth(0.01), style.Gap(2)).Children(func() {
+			ui.Text(toast.Title).Style(style.FontSize(12), style.FontWeight(style.Medium), style.TextColor(theme.Text))
+			if toast.Message != "" {
+				ui.Text(toast.Message).Style(style.FontSize(11), style.TextColor(theme.TextDim), style.LineHeight(1.25))
+			}
+			if toast.Kind == appstate.ToastProgress {
+				if toast.Indeterminate {
+					ui.ProgressBar(-1.0).Style(style.Width(style.Fill), style.Margin(4, 0, 0, 0))
+				} else {
+					ui.ProgressBar(toast.Progress).Style(style.Width(style.Fill), style.Margin(4, 0, 0, 0))
+				}
+			}
+		})
+		close := ui.Button("").Label(tr(store, "common.close")).Style(
+			style.Width(20), style.Height(20), style.Padding(0), style.Justify(style.Center), style.Align(style.Center),
+			style.Radius(4), style.BorderWidth(0), style.Background(style.Transparent), style.TextColor(theme.TextDimmer),
+			style.Hover(style.TextColor(theme.Text)),
+		)
+		close.OnClick(func() { store.DismissToast(toast.ID) }).Children(func() { uikit.Icon(uikit.IconClose, 12) })
+	})
+	return card
+}

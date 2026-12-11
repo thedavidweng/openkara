@@ -156,6 +156,7 @@ func (a *App) RootView() ui.Element {
 		})
 
 		windows.YoutubeLinkModal(store)
+		shell.ToastHost(store)
 	})
 	return root
 }

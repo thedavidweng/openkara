@@ -319,6 +319,12 @@ func (s *Store) updateToasts(update func([]ToastNotification) []ToastNotificatio
 	s.dispatch(func() { s.Toasts.Set(update(append([]ToastNotification(nil), s.Toasts.Peek()...))) })
 }
 
+func (s *Store) DismissToast(id string) {
+	s.updateToasts(func(items []ToastNotification) []ToastNotification {
+		return slices.DeleteFunc(items, func(item ToastNotification) bool { return item.ID == id })
+	})
+}
+
 func (s *Store) Notify(kind ToastKind, title, message string) string {
 	id := fmt.Sprintf("toast-%d", s.toastSeq.Add(1))
 	entry := ToastNotification{ID: id, Kind: kind, Title: title, Message: message, CreatedAt: time.Now()}
