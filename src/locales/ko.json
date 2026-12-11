@@ -205,6 +205,7 @@
     }
   },
   "player": {
+    "showLyrics": "가사 보기",
     "previous": "이전",
     "play": "재생",
     "loading": "불러오는 중",

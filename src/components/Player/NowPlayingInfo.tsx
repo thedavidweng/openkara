@@ -7,6 +7,7 @@ import { CoverArtThumbnail } from "@/components/Shared/CoverArtThumbnail";
 import { usePlayerStore } from "@/stores/player-store";
 import { useLibraryStore } from "@/stores/library-store";
 import { sourceAllows, useCatalogStore } from "@/stores/catalog-store";
+import { useSettingsStore } from "@/stores/settings-store";
 import type { PlaybackBarDensity } from "./playback-bar-layout";
 
 interface NowPlayingInfoProps {
@@ -50,42 +51,50 @@ export function NowPlayingInfo({
   const hideArtist = density === "tight";
   const showCoverArt = !hideCoverArt && (song?.has_cover_art ?? false);
 
+  const gap =
+    density === "relaxed"
+      ? "gap-3"
+      : density === "compact"
+        ? "gap-2.5"
+        : "gap-2";
+
   return (
     <div
       key={snapshot.song_id}
-      className={`flex items-center overflow-hidden animate-[song-fade-in_var(--motion-duration-slow)_var(--motion-ease-emphasized-out)] ${
-        density === "relaxed"
-          ? "gap-3"
-          : density === "compact"
-            ? "gap-2.5"
-            : "gap-2"
-      }`}
+      className={`flex items-center overflow-hidden animate-[song-fade-in_var(--motion-duration-slow)_var(--motion-ease-emphasized-out)] ${gap}`}
       data-now-playing-visual-variant="unified"
     >
-      {showCoverArt && (
-        <CoverArtThumbnail
-          songHash={snapshot.song_id}
-          coverArt={song?.cover_art}
-          thumbnailPath={song?.artwork_thumb_path}
-          alt={t("common.coverArtAlt", { title })}
-          className="h-12 w-12 shrink-0"
-        />
-      )}
-      {preview && !hideCoverArt && (
-        <StreamingCover
-          url={preview.cover_url}
-          size={96}
-          className="size-12 shrink-0 rounded-md"
-        />
-      )}
-      <div className="flex min-w-0 flex-col overflow-hidden">
-        <MarqueeTitle title={title} />
-        {!hideArtist && (
-          <span className="truncate text-[12px] text-[var(--color-text-dim)]">
-            {artist}
-          </span>
+      <button
+        type="button"
+        title={t("player.showLyrics")}
+        onClick={showLyrics}
+        className={`flex min-w-0 cursor-pointer items-center overflow-hidden rounded-md text-left focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--color-focus-ring)] ${gap}`}
+      >
+        {showCoverArt && (
+          <CoverArtThumbnail
+            songHash={snapshot.song_id}
+            coverArt={song?.cover_art}
+            thumbnailPath={song?.artwork_thumb_path}
+            alt={t("common.coverArtAlt", { title })}
+            className="h-12 w-12 shrink-0"
+          />
         )}
-      </div>
+        {preview && !hideCoverArt && (
+          <StreamingCover
+            url={preview.cover_url}
+            size={96}
+            className="size-12 shrink-0 rounded-md"
+          />
+        )}
+        <div className="flex min-w-0 flex-col overflow-hidden">
+          <MarqueeTitle title={title} />
+          {!hideArtist && (
+            <span className="truncate text-[12px] text-[var(--color-text-dim)]">
+              {artist}
+            </span>
+          )}
+        </div>
+      </button>
       {preview &&
         density !== "tight" &&
         sourceAllows(
@@ -113,6 +122,12 @@ export function NowPlayingInfo({
         )}
     </div>
   );
+}
+
+/** The lyric stage shows whenever neither settings nor a source page does. */
+function showLyrics() {
+  useSettingsStore.getState().close();
+  useCatalogStore.getState().setActiveView("library");
 }
 
 function MarqueeTitle({ title }: { title: string }) {

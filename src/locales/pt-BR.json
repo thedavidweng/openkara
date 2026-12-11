@@ -206,6 +206,7 @@
     }
   },
   "player": {
+    "showLyrics": "Ver a letra",
     "previous": "Anterior",
     "play": "Reproduzir",
     "loading": "Carregando",

@@ -205,6 +205,7 @@
     }
   },
   "player": {
+    "showLyrics": "Lihat lirik",
     "previous": "Sebelumnya",
     "play": "Putar",
     "loading": "Memuat",
