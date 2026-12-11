@@ -37,6 +37,7 @@ type ProviderFactoryFunc func(ctx context.Context, library model.RegisteredLibra
 
 type Hooks struct {
 	Status func(libraryID string, state State, lastError string)
+	Upload func(snapshot model.UploadStatusSnapshot)
 }
 
 type LibraryHooks struct {
@@ -52,13 +53,14 @@ func WithProviderFactory(factory ProviderFactoryFunc) ServiceOption {
 }
 
 type libraryState struct {
-	PublishedRev  string          `json:"published_rev"`
-	Dirty         bool            `json:"dirty"`
-	MutationSeq   uint64          `json:"mutation_seq"`
-	ChoiceNeeded  bool            `json:"choice_needed"`
-	Status        State           `json:"status,omitempty"`
-	LastError     string          `json:"last_error,omitempty"`
-	MediaUploaded map[string]bool `json:"media_uploaded,omitempty"`
+	PublishedRev   string                                `json:"published_rev"`
+	Dirty          bool                                  `json:"dirty"`
+	MutationSeq    uint64                                `json:"mutation_seq"`
+	ChoiceNeeded   bool                                  `json:"choice_needed"`
+	Status         State                                 `json:"status,omitempty"`
+	LastError      string                                `json:"last_error,omitempty"`
+	MediaUploaded  map[string]bool                       `json:"media_uploaded,omitempty"`
+	UploadStatuses map[string]model.UploadStatusSnapshot `json:"upload_statuses,omitempty"`
 }
 
 func (s libraryState) effectiveStatus() State {
@@ -452,7 +454,12 @@ func (s *Service) publishRuntime(ctx context.Context, rt *libraryRuntime, overwr
 	return s.publishRuntimeLocked(ctx, rt, overwrite)
 }
 
-func appendMediaPath(out []string, seen map[string]bool, value sql.NullString) []string {
+type mediaReference struct {
+	Path   string
+	SongID string
+}
+
+func appendMediaReference(out []mediaReference, seen map[string]bool, songID string, value sql.NullString) []mediaReference {
 	if !value.Valid {
 		return out
 	}
@@ -460,35 +467,60 @@ func appendMediaPath(out []string, seen map[string]bool, value sql.NullString) [
 	for _, prefix := range []string{"media/", "media-g/", "stems/", "artwork/"} {
 		if strings.HasPrefix(p, prefix) && !seen[p] {
 			seen[p] = true
-			return append(out, p)
+			return append(out, mediaReference{Path: p, SongID: songID})
 		}
 	}
 	return out
 }
-func referencedMedia(dbPath string) ([]string, error) {
+
+func scanMediaReferences(rows *sql.Rows, out []mediaReference, seen map[string]bool, columns int) ([]mediaReference, error) {
+	for rows.Next() {
+		values := make([]sql.NullString, columns)
+		dest := make([]any, columns)
+		for i := range values {
+			dest[i] = &values[i]
+		}
+		if err := rows.Scan(dest...); err != nil {
+			return nil, err
+		}
+		songID := values[0].String
+		for _, value := range values[1:] {
+			out = appendMediaReference(out, seen, songID, value)
+		}
+	}
+	return out, rows.Err()
+}
+
+func referencedMedia(dbPath string) ([]mediaReference, error) {
 	db, err := sql.Open("sqlite", dbPath)
 	if err != nil {
 		return nil, err
 	}
 	defer db.Close()
-	rows, err := db.Query(`SELECT file_path FROM songs UNION ALL SELECT cdg_path FROM songs UNION ALL
-		SELECT artwork_thumb_path FROM songs UNION ALL SELECT artwork_preview_path FROM songs UNION ALL
-		SELECT vocals_path FROM stems UNION ALL SELECT accomp_path FROM stems UNION ALL
-		SELECT drums_path FROM stems UNION ALL SELECT bass_path FROM stems UNION ALL SELECT other_path FROM stems`)
+	seen := map[string]bool{}
+	out := []mediaReference{}
+	rows, err := db.Query(`SELECT hash,file_path,cdg_path,artwork_thumb_path,artwork_preview_path FROM songs`)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-	seen := map[string]bool{}
-	out := []string{}
-	for rows.Next() {
-		var value sql.NullString
-		if err := rows.Scan(&value); err != nil {
-			return nil, err
-		}
-		out = appendMediaPath(out, seen, value)
+	out, err = scanMediaReferences(rows, out, seen, 5)
+	closeErr := rows.Close()
+	if err != nil {
+		return nil, err
 	}
-	return out, rows.Err()
+	if closeErr != nil {
+		return nil, closeErr
+	}
+	rows, err = db.Query(`SELECT song_hash,vocals_path,accomp_path,drums_path,bass_path,other_path FROM stems`)
+	if err != nil {
+		return nil, err
+	}
+	out, err = scanMediaReferences(rows, out, seen, 6)
+	closeErr = rows.Close()
+	if err != nil {
+		return nil, err
+	}
+	return out, closeErr
 }
 func vacuumSnapshot(liveDB string) (string, error) {
 	tmp, err := os.CreateTemp("", "openkara-snapshot-*.db")
@@ -538,6 +570,45 @@ func uploadFile(ctx context.Context, store Store, root, rel string) error {
 	return err
 }
 
+func (s *Service) recordUploadLocked(rt *libraryRuntime, snapshot model.UploadStatusSnapshot) {
+	if rt.state.UploadStatuses == nil {
+		rt.state.UploadStatuses = map[string]model.UploadStatusSnapshot{}
+	}
+	rt.state.UploadStatuses[snapshot.SongID] = snapshot
+	_ = saveState(s.statePath(rt.library.ID), rt.state)
+	if hook := s.hooks.Upload; hook != nil {
+		hook(snapshot)
+	}
+}
+
+func uploadFailure(err error) *model.CommandError {
+	return &model.CommandError{Code: model.ErrRemoteRepositoryUnavailable, Message: err.Error(), Retryable: true, Fallback: model.FallbackRetry}
+}
+
+func (s *Service) UploadStatuses(ctx context.Context) ([]model.UploadStatusSnapshot, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	out := []model.UploadStatusSnapshot{}
+	for _, lib := range s.remoteLibraries() {
+		s.mu.Lock()
+		rt := s.libs[lib.ID]
+		s.mu.Unlock()
+		if rt != nil {
+			rt.mu.Lock()
+			for _, status := range rt.state.UploadStatuses {
+				out = append(out, status)
+			}
+			rt.mu.Unlock()
+			continue
+		}
+		for _, status := range loadState(s.statePath(lib.ID)).UploadStatuses {
+			out = append(out, status)
+		}
+	}
+	return out, nil
+}
+
 func (s *Service) publishRuntimeLocked(ctx context.Context, rt *libraryRuntime, overwrite bool) error {
 	return s.publishRuntimeFromMediaRootLocked(ctx, rt, overwrite, "")
 }
@@ -574,14 +645,37 @@ func (s *Service) publishRuntimeFromMediaRootLocked(ctx context.Context, rt *lib
 	if rt.state.MediaUploaded == nil {
 		rt.state.MediaUploaded = map[string]bool{}
 	}
-	for _, rel := range media {
-		if rt.state.MediaUploaded[rel] {
+	groups := map[string][]string{}
+	order := []string{}
+	for _, ref := range media {
+		if rt.state.MediaUploaded[ref.Path] {
 			continue
 		}
-		if err := uploadFile(ctx, rt.store, mediaRoot, rel); err != nil {
-			return fail(err)
+		songID := ref.SongID
+		if songID == "" {
+			songID = ref.Path
 		}
-		rt.state.MediaUploaded[rel] = true
+		if _, ok := groups[songID]; !ok {
+			order = append(order, songID)
+		}
+		groups[songID] = append(groups[songID], ref.Path)
+	}
+	for _, songID := range order {
+		remoteID := rt.library.ID
+		s.recordUploadLocked(rt, model.UploadStatusSnapshot{SongID: songID, State: model.UploadRunning, Percent: 0, RemoteLibraryID: &remoteID})
+		var uploadErr error
+		for _, rel := range groups[songID] {
+			if err := uploadFile(ctx, rt.store, mediaRoot, rel); err != nil {
+				s.recordUploadLocked(rt, model.UploadStatusSnapshot{SongID: songID, State: model.UploadFailed, Percent: 0, RemoteLibraryID: &remoteID, Error: uploadFailure(err)})
+				uploadErr = err
+				break
+			}
+			rt.state.MediaUploaded[rel] = true
+		}
+		if uploadErr != nil {
+			return fail(uploadErr)
+		}
+		s.recordUploadLocked(rt, model.UploadStatusSnapshot{SongID: songID, State: model.UploadCompleted, Percent: 100, RemoteLibraryID: &remoteID})
 	}
 	f, err := os.Open(snapshot)
 	if err != nil {

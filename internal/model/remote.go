@@ -91,3 +91,21 @@ type DeleteLibraryResult struct {
 	Registry                LibraryRegistrySnapshot `json:"registry"`
 	RemoteRepositoryDeleted *bool                   `json:"remote_repository_deleted"`
 }
+
+type UploadState string
+
+const (
+	UploadIdle      UploadState = "idle"
+	UploadRunning   UploadState = "running"
+	UploadCompleted UploadState = "completed"
+	UploadFailed    UploadState = "failed"
+)
+
+type UploadStatusSnapshot struct {
+	SongID          string        `json:"song_id"`
+	State           UploadState   `json:"state"`
+	Percent         uint8         `json:"percent"`
+	RemoteLibraryID *string       `json:"remote_library_id,omitempty"`
+	Detail          *string       `json:"detail,omitempty"`
+	Error           *CommandError `json:"error,omitempty"`
+}

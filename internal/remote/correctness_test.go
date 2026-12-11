@@ -449,3 +449,46 @@ func TestAdoptReopenFailureIsReturnedInStatus(t *testing.T) {
 		t.Fatalf("status = %q/%q, want offline/%q", state, message, reopenErr)
 	}
 }
+
+func TestPublishProjectsDurablePerSongUploadStatus(t *testing.T) {
+	ctx := context.Background()
+	folder := t.TempDir()
+	a := testService(t, t.TempDir())
+	a.factory = func(context.Context, model.RegisteredLibrary) (Store, error) { return NewFileStore(folder), nil }
+	lib := registerCloud(t, a, folder)
+	addSong(t, a.liveRoot(lib.ID), a.liveRoot(lib.ID), "uploaded-song", "Uploaded")
+	var events []model.UploadStatusSnapshot
+	a.SetHooks(Hooks{Upload: func(snapshot model.UploadStatusSnapshot) { events = append(events, snapshot) }})
+	rt, err := a.runtimeFor(ctx, lib)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := a.publishRuntime(ctx, rt, false); err != nil {
+		t.Fatal(err)
+	}
+	if len(events) < 2 {
+		t.Fatalf("upload events = %+v, want running and completed", events)
+	}
+	first, last := events[0], events[len(events)-1]
+	if first.SongID != "uploaded-song" || first.State != model.UploadRunning || first.Percent != 0 {
+		t.Fatalf("first upload event = %+v", first)
+	}
+	if last.SongID != "uploaded-song" || last.State != model.UploadCompleted || last.Percent != 100 || last.RemoteLibraryID == nil || *last.RemoteLibraryID != lib.ID {
+		t.Fatalf("last upload event = %+v", last)
+	}
+	statuses, err := a.UploadStatuses(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(statuses) != 1 || statuses[0].SongID != "uploaded-song" || statuses[0].State != model.UploadCompleted || statuses[0].Percent != 100 {
+		t.Fatalf("stored upload statuses = %+v", statuses)
+	}
+
+	events = nil
+	if err := a.publishRuntime(ctx, rt, false); err != nil {
+		t.Fatal(err)
+	}
+	if len(events) != 0 {
+		t.Fatalf("already-uploaded media emitted duplicate events %+v", events)
+	}
+}
