@@ -555,8 +555,17 @@ func (d *LyricsService) Save(ctx context.Context, songID, rawLRC string) error {
 func (d *LyricsService) Import(ctx context.Context, songID, sourcePath string) error {
 	return d.withErr(func(svc *lyrics.Service) error { return svc.Import(ctx, songID, sourcePath) })
 }
+func (d *LyricsService) ImportFiles(ctx context.Context, paths []string) (model.ImportLyricsResult, error) {
+	return withLyrics(d, func(svc *lyrics.Service) (model.ImportLyricsResult, error) { return svc.ImportFiles(ctx, paths) })
+}
+func (d *LyricsService) ExtractEmbedded(ctx context.Context, songID string) (model.LyricsDocument, error) {
+	return withLyrics(d, func(svc *lyrics.Service) (model.LyricsDocument, error) { return svc.ExtractEmbedded(ctx, songID) })
+}
 func (d *LyricsService) Delete(ctx context.Context, songID string) error {
 	return d.withErr(func(svc *lyrics.Service) error { return svc.Delete(ctx, songID) })
+}
+func (d *LyricsService) DeleteAll(ctx context.Context) (int, error) {
+	return withLyrics(d, func(svc *lyrics.Service) (int, error) { return svc.DeleteAll(ctx) })
 }
 func (d *LyricsService) SetOffset(ctx context.Context, songID string, offsetMS int64) error {
 	return d.withErr(func(svc *lyrics.Service) error { return svc.SetOffset(ctx, songID, offsetMS) })
