@@ -20,7 +20,7 @@ func integrityReportDialog(store *appstate.Store, signal *ui.Signal[*model.Integ
 				return tr(store, "settings.integrity.checkedLocal", map[string]any{"count": report.CheckedLocalSongs}) + " · " + tr(store, "settings.integrity.skippedRemote", map[string]any{"count": report.SkippedRemoteSongs})
 			}).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted))
 			lines := integrityIssueLines(store, report)
-			if len(lines()) == 0 {
+			if integrityIssueCount(report) == 0 {
 				ui.Text(store.TD("settings.integrity.allClean")).Style(style.FontSize(12))
 			} else {
 				ui.Text(func() string {
@@ -37,6 +37,10 @@ func integrityReportDialog(store *appstate.Store, signal *ui.Signal[*model.Integ
 			ui.Button(store.TD("common.close")).OnClick(func() { signal.Set(nil) })
 		})
 	})
+}
+
+func integrityIssueCount(report *model.IntegrityReport) int {
+	return len(report.MissingPrimaryMedia) + len(report.EmptyPrimaryMedia) + len(report.MissingOptionalAssets) + len(report.EmptyOptionalAssets) + len(report.OrphanedManagedFiles)
 }
 
 func integrityIssueLines(store *appstate.Store, report *model.IntegrityReport) func() []string {
