@@ -452,7 +452,7 @@ func streamingPreviewExpired(preview model.StreamingPreview) bool {
 	return preview.ExpiresAtMs > 0 && time.Now().UnixMilli() >= preview.ExpiresAtMs
 }
 
-func (e *Engine) decodeStreamingPreview(ctx context.Context, preview model.StreamingPreview) (*loadedMedia, error) {
+func (e *Engine) decodeStreamingPreview(ctx context.Context, preview model.StreamingPreview, allowRefresh bool) (*loadedMedia, error) {
 	if preview.StreamURL == "" {
 		return nil, errors.New("audio: streaming preview has no stream URL")
 	}
@@ -461,7 +461,7 @@ func (e *Engine) decodeStreamingPreview(ctx context.Context, preview model.Strea
 	}
 	songID := model.StreamingQueueID(preview.SourceID, preview.RemoteTrackID)
 	options := HTTPRangeOptions{Client: http.DefaultClient, Headers: e.previewHeaders(preview.Headers)}
-	if e.streamingPreviewResolver != nil {
+	if allowRefresh && e.streamingPreviewResolver != nil {
 		sourceID, remoteTrackID := preview.SourceID, preview.RemoteTrackID
 		options.RefreshURL = func(ctx context.Context) (HTTPRangeRefresh, error) {
 			return e.refreshStreamingPreview(ctx, sourceID, remoteTrackID)
@@ -491,14 +491,16 @@ func (e *Engine) mediaForPreview(ctx context.Context, preview model.StreamingPre
 	if preview.LibrarySongID != "" {
 		return e.decodeSong(ctx, preview.LibrarySongID)
 	}
+	refreshed := false
 	if streamingPreviewExpired(preview) && e.streamingPreviewResolver != nil {
 		fresh, err := e.streamingPreviewResolver.Preview(ctx, preview.SourceID, preview.RemoteTrackID)
 		if err != nil {
 			return nil, err
 		}
 		preview = fresh
+		refreshed = true
 	}
-	return e.decodeStreamingPreview(ctx, preview)
+	return e.decodeStreamingPreview(ctx, preview, !refreshed)
 }
 
 func (e *Engine) PlayStream(ctx context.Context, preview model.StreamingPreview) error {

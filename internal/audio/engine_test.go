@@ -989,6 +989,40 @@ func TestEngineStreamingURLRefreshesOnce(t *testing.T) {
 	}
 }
 
+func TestEngineStreamingExpiredDescriptorResolvesOnce(t *testing.T) {
+	resolver, factory, _ := engineFixture(t, 64)
+	dir := t.TempDir()
+	streamPath := filepath.Join(dir, "stream.wav")
+	writeTestWAV(t, streamPath, constantPCM(64, 0.2, 0.15))
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/expired.wav" {
+			http.Error(w, "expired", http.StatusGone)
+			return
+		}
+		http.ServeFile(w, r, streamPath)
+	}))
+	defer server.Close()
+	calls := atomic.Int32{}
+	previewResolver := streamingPreviewResolverFunc(func(_ context.Context, sourceID, remoteTrackID string) (model.StreamingPreview, error) {
+		call := calls.Add(1)
+		preview := model.StreamingPreview{SourceID: sourceID, RemoteTrackID: remoteTrackID, Title: "Fresh", StreamURL: server.URL + "/good.wav", DurationMs: 64}
+		if call == 1 {
+			preview.StreamURL = server.URL + "/expired.wav"
+			preview.ExpiresAtMs = time.Now().Add(-time.Minute).UnixMilli()
+		}
+		return preview, nil
+	})
+	engine := NewEngine(resolver, WithPlayerFactory(factory), WithStreamingPreviewResolver(previewResolver))
+	defer engine.Close()
+	streamID := model.StreamingQueueID("source", "remote")
+	if _, err := engine.Load(context.Background(), streamID, 0, true); err != nil {
+		t.Fatal(err)
+	}
+	if got := calls.Load(); got != 2 {
+		t.Fatalf("expired descriptor resolutions = %d, want initial plus one refresh", got)
+	}
+}
+
 func TestEngineFailedStreamSkippedToNextQueueEntry(t *testing.T) {
 	resolver, factory, _ := engineFixture(t, 64)
 	dir := t.TempDir()
