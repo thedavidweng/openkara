@@ -5,6 +5,21 @@
       "id": "library-22f4aff1e7533b7acf073adb0618ec7b45c8bff3a1d866d0b00549e5903944f8",
       "display_name": "Tauri Fixture Library",
       "root_path": "/private/tmp/openkara-q4-tauri-fixture/library"
+    },
+    {
+      "kind": "remote",
+      "id": "remote-tauri",
+      "display_name": "Tauri Cloud",
+      "provider": "dropbox",
+      "account_id": "acct-1",
+      "remote_root_locator": "OpenKara",
+      "remote_path_display": "/OpenKara",
+      "connection_config": {
+        "type": "dropbox",
+        "app_key": "fixture-app-key"
+      },
+      "cached_db_path": "/tauri/appdata/remote-libraries/remote-tauri/openkara.db",
+      "remote_revision": "fixture-revision"
     }
   ],
   "active_library_id": "library-22f4aff1e7533b7acf073adb0618ec7b45c8bff3a1d866d0b00549e5903944f8",

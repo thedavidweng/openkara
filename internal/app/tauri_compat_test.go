@@ -109,8 +109,12 @@ func TestTauriEraLibraryConfigAndCachesRemainReadableAndEditable(t *testing.T) {
 		t.Fatal(err)
 	}
 	settings := cfg.Config()
-	if len(settings.Libraries) != 1 || settings.ActiveLibraryID == nil {
+	if len(settings.Libraries) != 2 || settings.ActiveLibraryID == nil {
 		t.Fatalf("library registry not loaded: %#v", settings)
+	}
+	remoteRegistration := settings.Libraries[1]
+	if remoteRegistration.Kind != model.LibraryKindRemote || remoteRegistration.Provider == nil || *remoteRegistration.Provider != model.RemoteProviderDropbox || remoteRegistration.RemoteRootLocator != "OpenKara" || remoteRegistration.ConnectionConfig == nil || remoteRegistration.ConnectionConfig.AppKey != "fixture-app-key" || remoteRegistration.CachedDBPath == nil {
+		t.Fatalf("remote library registration did not survive: %#v", remoteRegistration)
 	}
 	if settings.EffectiveStemMode() != model.StemModeFour || settings.EffectiveModelVariant() != model.ModelVariantHtdemucsFT || !settings.EffectiveEqEnabled() || !settings.EffectiveCrossfadeEnabled() || settings.EffectiveCrossfadeDurationMS() != 4500 {
 		t.Fatalf("settings did not survive: %#v", settings)
