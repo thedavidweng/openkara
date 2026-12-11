@@ -202,7 +202,11 @@ func renderLyricsSurface(store *appstate.Store, theme uikit.Theme, doc *model.Ly
 	scroll.OnScroll(func(ui.ScrollEvent) bool { follow.enabled.Set(false); return false })
 	scroll.Children(func() {
 		if doc.Timing == model.LyricsTimingPlain {
-			renderPlainLyrics(store, theme, doc, key)
+			if audience {
+				renderPlainLyrics(store, theme, doc, key)
+			} else {
+				renderPlainLyricsLines(theme, doc, key)
+			}
 			return
 		}
 		uikit.Col(pick(centered, float32(16), float32(24)), func() {
@@ -625,6 +629,15 @@ func setPlainTextPage(store *appstate.Store, doc *model.LyricsDocument, page int
 	}
 	pages := plainPageCount(lineCount)
 	store.PlainTextPage.Set(model.PlainTextPageState{PageIndex: max(0, min(page, pages-1)), PageCount: pages})
+}
+
+func renderPlainLyricsLines(theme uikit.Theme, doc *model.LyricsDocument, key lyricsViewKey) {
+	fontSize := standardLyricsFontSize(key.fontStep) * 0.72
+	uikit.Col(14, func() {
+		for index, line := range doc.Lines {
+			ui.Text(line.Text).Style(style.Width(style.Fill), style.TextAlign(style.Center), style.FontSize(fontSize), style.FontWeight(style.Medium), style.TextColor(pick(index == key.active, theme.Text, theme.TextMuted)))
+		}
+	}).Style(style.Width(style.Fill), style.Align(style.Center))
 }
 
 func renderPlainLyrics(store *appstate.Store, theme uikit.Theme, doc *model.LyricsDocument, key lyricsViewKey) {

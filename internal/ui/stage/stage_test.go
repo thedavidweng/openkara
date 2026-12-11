@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
+	"fmt"
 	"math"
 	"os"
 	"path/filepath"
@@ -878,6 +879,28 @@ func TestLineTimedLyricsUseActiveHighlightWithoutWordSweep(t *testing.T) {
 	// tokens exist, so a line-timed line is a plain active-line highlight.
 	if len(tt.OwnedWrites()) != 0 || len(tt.Untracked()) != 0 {
 		t.Fatalf("reactive warnings while rendering line-timed lyrics: writes=%v reads=%v", tt.OwnedWrites(), tt.Untracked())
+	}
+}
+
+func TestPlainLyricsPanelRendersAllLinesWithoutAudiencePaging(t *testing.T) {
+	store, _ := newStageTestStore(nil)
+	songID := "song-plain"
+	setPlaying(store, songID, 0, 10000)
+	lines := make([]model.LyricLine, 10)
+	for i := range lines {
+		lines[i] = model.LyricLine{Text: fmt.Sprintf("plain line %d", i)}
+	}
+	store.Lyrics.Set(&model.LyricsDocument{SongID: songID, Timing: model.LyricsTimingPlain, Lines: lines})
+	tt := ui.NewTester(func() { LyricsPanel(store) }, 800, 500)
+	defer tt.Close()
+	tt.Frame()
+	for i := range lines {
+		if !tt.HasText(fmt.Sprintf("plain line %d", i)) {
+			t.Fatalf("standard lyrics panel paged away plain line %d; texts=%v", i, tt.Texts())
+		}
+	}
+	if tt.HasText("Next page") || tt.HasText("Previous page") {
+		t.Fatalf("standard lyrics panel exposes audience paging controls")
 	}
 }
 
