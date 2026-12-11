@@ -314,8 +314,14 @@ func StreamingBrowser(store *appstate.Store, signIn *SignInManager) ui.Element {
 		store.StreamingPlaylists.Set(nil)
 		load(false)
 	})
-	ui.Effect(func() {
-		if hasMore.Get() && len(store.StreamingTracks.Get()) != 0 && (scroll.MaxY() == 0 || scroll.Y() >= scroll.MaxY()-240) {
+	ui.Watch(func() string {
+		count := len(store.StreamingTracks.Get())
+		if !hasMore.Get() || count == 0 || loading.Get() || loadingMore.Get() || (scroll.MaxY() != 0 && scroll.Y() < scroll.MaxY()-240) {
+			return ""
+		}
+		return fmt.Sprintf("%g/%g/%d", scroll.Y(), scroll.MaxY(), count)
+	}, func(key, _ string) {
+		if key != "" {
 			load(true)
 		}
 	})
@@ -519,7 +525,10 @@ func streamingPlaylistList(store *appstate.Store, theme uikit.Theme, selectedPla
 }
 
 func streamingImportSelectionBar(store *appstate.Store, theme uikit.Theme, selected *ui.Set[string], importTracks func(string, []string), canImport bool) {
-	ui.Show(func() bool { return canImport && selected.Len() != 0 }, func() {
+	ui.Dynamic(func() {
+		if !canImport || selected.Len() == 0 {
+			return
+		}
 		ids, sourceID := make([]string, 0, selected.Len()), ""
 		for _, track := range store.StreamingTracks.Get() {
 			if selected.Has(trackKey(track)) {
@@ -587,8 +596,11 @@ func StreamingImportBar(store *appstate.Store) ui.Element {
 	bar := ui.Column()
 	bar.Children(func() {
 		importDecisionDialog(store, conflictDialog)
-		ui.Show(func() bool { return store.StreamingImport.Get() != nil }, func() {
+		ui.Dynamic(func() {
 			state := store.StreamingImport.Get()
+			if state == nil {
+				return
+			}
 			title := tr(store, "catalog.streaming.importingProgress", map[string]any{"completed": state.Completed, "total": state.Total})
 			if state.Result != nil {
 				title = tr(store, "catalog.streaming.importDone", map[string]any{"imported": len(state.Result.ImportedSongIDs), "skipped": len(state.Result.Failed)})
@@ -612,13 +624,13 @@ func StreamingImportBar(store *appstate.Store) ui.Element {
 					ui.Text(title).Style(style.FontSize(12), style.FontWeight(style.Medium), style.TextColor(theme.Text), style.Grow(1), style.MinWidth(0.01))
 					ui.Button(actionLabel).OnClick(action).Style(style.MinHeight(24))
 				})
-				ui.Show(func() bool { return state.Active }, func() {
+				if state.Active {
 					progress := -1.0
 					if state.Total != 0 {
 						progress = float64(state.Completed) / float64(state.Total)
 					}
 					ui.ProgressBar(progress).Style(style.Width(style.Fill))
-				})
+				}
 			})
 		})
 	})

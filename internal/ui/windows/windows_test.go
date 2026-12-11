@@ -435,6 +435,12 @@ func TestStreamingBrowserTabsTracksAndSelection(t *testing.T) {
 			t.Fatalf("playlist detail missing %q; texts: %q", text, tester.Texts())
 		}
 	}
+	if got := tester.Untracked(); len(got) != 0 {
+		t.Fatalf("untracked streaming browser reads: %v", got)
+	}
+	if got := tester.OwnedWrites(); len(got) != 0 {
+		t.Fatalf("owned streaming browser writes: %v", got)
+	}
 	tester.Close()
 }
 
@@ -707,6 +713,20 @@ func TestStreamingSearchHeaderHasNoReactiveWrites(t *testing.T) {
 	}
 	if got := tester.Untracked(); len(got) != 0 {
 		t.Fatalf("untracked signal reads in streaming search header: %v", got)
+	}
+}
+
+func TestStreamingImportBarHasNoReactiveInvariantWarnings(t *testing.T) {
+	store, _ := newTestStore(nil)
+	store.StreamingImport.Set(&appstate.StreamingImportState{SourceID: "source", JobID: "job", Active: true, Completed: 1, Total: 2})
+	tester := ui.NewTester(func() { StreamingImportBar(store) }, 500, 100)
+	defer tester.Close()
+	tester.Frame()
+	if got := tester.Untracked(); len(got) != 0 {
+		t.Fatalf("untracked streaming import reads: %v", got)
+	}
+	if got := tester.StaticEffects(); len(got) != 0 {
+		t.Fatalf("static streaming import effects: %v", got)
 	}
 }
 
