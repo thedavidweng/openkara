@@ -3,12 +3,14 @@ package stage
 import (
 	"context"
 	"encoding/binary"
+	"errors"
 	"math"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -111,6 +113,34 @@ func setPlaying(store *appstate.Store, songID string, position, duration uint64)
 		StemVolumes: model.DefaultStemLevels(),
 		TempoRate:   1,
 	})
+}
+
+type countingSongResolver struct{ calls atomic.Int32 }
+
+func (r *countingSongResolver) ResolveSong(context.Context, string) (model.Song, error) {
+	r.calls.Add(1)
+	return model.Song{}, errors.New("missing")
+}
+
+func TestPlaybackBarSkipsWaveformLookupForStreamingPreviews(t *testing.T) {
+	resolver := &countingSongResolver{}
+	factory, _ := audio.NewHeadlessPlayerFactory()
+	engine := audio.NewEngine(resolver, audio.WithPlayerFactory(factory))
+	defer engine.Close()
+	store, poster := newStageTestStore(&app.Services{Audio: engine})
+	tester := ui.NewTester(func() { PlaybackBar(store) }, 800, 120)
+	defer tester.Close()
+	tester.Frame()
+	streamID := model.StreamingQueueID("source", "remote")
+	setPlaying(store, streamID, 0, 5000)
+	tester.Frame()
+	poster.drain()
+	if got := resolver.calls.Load(); got != 0 {
+		t.Fatalf("streaming preview waveform looked up a library song %d times", got)
+	}
+	if got := store.Toasts.Peek(); len(got) != 0 {
+		t.Fatalf("streaming preview waveform emitted an error toast: %+v", got)
+	}
 }
 
 func TestKaraokeSweepMath(t *testing.T) {
