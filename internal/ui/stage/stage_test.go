@@ -762,6 +762,28 @@ func TestRemoveRotationSingerAdjustsIndexAndSyncsEngine(t *testing.T) {
 	}
 }
 
+func TestToggleMuteRestoresPreviousVolume(t *testing.T) {
+	store, poster, audio := newAudioStore(t)
+	setPlaying(store, "song-seek", 0, 10000)
+	store.SetVolume(0.4)
+	waitForCondition(t, poster, func() bool {
+		snapshot, err := audio.Snapshot(context.Background())
+		return err == nil && snapshot.Volume == 0.4
+	})
+	store.Playback.Set(model.PlaybackSnapshot{SongID: ptrString("song-seek"), Volume: 0.4})
+	store.ToggleMute()
+	waitForCondition(t, poster, func() bool {
+		snapshot, err := audio.Snapshot(context.Background())
+		return err == nil && snapshot.Volume == 0
+	})
+	store.Playback.Set(model.PlaybackSnapshot{SongID: ptrString("song-seek"), Volume: 0})
+	store.ToggleMute()
+	waitForCondition(t, poster, func() bool {
+		snapshot, err := audio.Snapshot(context.Background())
+		return err == nil && snapshot.Volume == 0.4
+	})
+}
+
 func TestKeyTempoActions(t *testing.T) {
 	store, poster, audio := newAudioStore(t)
 	setPitch(store, 3)

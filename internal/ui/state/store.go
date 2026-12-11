@@ -162,6 +162,8 @@ type Store struct {
 	post     atomic.Value // stores MainThreadPoster
 	toastSeq atomic.Uint64
 
+	muteReturnVolumeBits atomic.Uint64
+
 	lyricsMu       sync.Mutex
 	lyricsCancel   context.CancelFunc
 	lyricsSequence uint64

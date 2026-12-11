@@ -3,6 +3,7 @@ package state
 import (
 	"context"
 	"errors"
+	"math"
 
 	"github.com/thedavidweng/openkara/internal/config"
 	"github.com/thedavidweng/openkara/internal/model"
@@ -94,6 +95,20 @@ func (s *Store) Seek(positionMS uint64) {
 	}
 	engine := s.Services.Audio
 	s.RunPlayback("Seek", func(ctx context.Context) (model.PlaybackSnapshot, error) { return engine.Seek(ctx, positionMS) })
+}
+
+func (s *Store) ToggleMute() {
+	volume := s.Playback.Peek().Volume
+	if volume > 0 {
+		s.muteReturnVolumeBits.Store(uint64(math.Float32bits(volume)))
+		s.SetVolume(0)
+		return
+	}
+	restore := math.Float32frombits(uint32(s.muteReturnVolumeBits.Load()))
+	if restore <= 0 || restore > 1 {
+		restore = 1
+	}
+	s.SetVolume(restore)
 }
 
 func (s *Store) SetVolume(volume float32) {

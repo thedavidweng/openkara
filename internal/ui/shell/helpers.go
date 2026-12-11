@@ -313,15 +313,7 @@ func ImportPaths(store *appstate.Store, paths []string) {
 
 func separateSongs(store *appstate.Store, ids []string) { store.SeparateSongs(ids) }
 
-func toggleMute(store *appstate.Store) {
-	volume := store.Playback.Peek().Volume
-	if volume <= 0 {
-		volume = 1
-	} else {
-		volume = 0
-	}
-	volumeAudio(store, volume)
-}
+func toggleMute(store *appstate.Store) { store.ToggleMute() }
 
 func adjustLyricsFont(store *appstate.Store, delta float32) {
 	store.LyricsFontSize.Set(max(20, min(64, store.LyricsFontSize.Peek()+delta)))
