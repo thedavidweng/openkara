@@ -453,14 +453,16 @@ func streamingTrackList(store *appstate.Store, theme uikit.Theme, selected *ui.S
 		case 1:
 			streamingTrackChip(store, theme, track)
 		case 2:
-			if streamingTrackPreviewable(store, track) {
-				playNextLabel := tr(store, "library.playNext")
-				addQueueLabel := tr(store, "library.addToQueue")
-				uikit.Row(2, func() {
-					uikit.IconBtn(theme, uikit.IconNext, playNextLabel, func() { queueStreamingTrack(store, track, true) }).Tooltip(playNextLabel)
-					uikit.IconBtn(theme, uikit.IconQueue, addQueueLabel, func() { queueStreamingTrack(store, track, false) }).Tooltip(addQueueLabel)
-				}).Style(style.Justify(style.End))
-			}
+			ui.Dynamic(func() {
+				if streamingTrackPreviewable(store, track) {
+					playNextLabel := tr(store, "library.playNext")
+					addQueueLabel := tr(store, "library.addToQueue")
+					uikit.Row(2, func() {
+						uikit.IconBtn(theme, uikit.IconNext, playNextLabel, func() { queueStreamingTrack(store, track, true) }).Tooltip(playNextLabel)
+						uikit.IconBtn(theme, uikit.IconQueue, addQueueLabel, func() { queueStreamingTrack(store, track, false) }).Tooltip(addQueueLabel)
+					}).Style(style.Justify(style.End))
+				}
+			})
 		case 3:
 			ui.Text(streamingDuration(track.DurationMS)).Style(style.TextAlign(style.End), style.FontSize(12), style.TextColor(theme.TextDim), style.FontFeatures("tnum"))
 		}
@@ -719,12 +721,14 @@ func GlobalSearchView(store *appstate.Store) ui.Element {
 							duration = int64(*track.DurationMS)
 						}
 						row := searchResultRow(store, theme, track.Title, track.Artist, duration, func() { playStreamingTrack(store, track) }, func() {
-							if streamingTrackPreviewable(store, track) {
-								playNextLabel := tr(store, "library.playNext")
-								addQueueLabel := tr(store, "library.addToQueue")
-								uikit.IconBtn(theme, uikit.IconNext, playNextLabel, func() { queueStreamingTrack(store, track, true) }).Tooltip(playNextLabel)
-								uikit.IconBtn(theme, uikit.IconQueue, addQueueLabel, func() { queueStreamingTrack(store, track, false) }).Tooltip(addQueueLabel)
-							}
+							ui.Dynamic(func() {
+								if streamingTrackPreviewable(store, track) {
+									playNextLabel := tr(store, "library.playNext")
+									addQueueLabel := tr(store, "library.addToQueue")
+									uikit.IconBtn(theme, uikit.IconNext, playNextLabel, func() { queueStreamingTrack(store, track, true) }).Tooltip(playNextLabel)
+									uikit.IconBtn(theme, uikit.IconQueue, addQueueLabel, func() { queueStreamingTrack(store, track, false) }).Tooltip(addQueueLabel)
+								}
+							})
 						})
 						attachStreamingContextMenu(row, func(menu *ui.Menu) {
 							menu.Item(tr(store, "settings.streaming.work.preview")).OnClick(func() { playStreamingTrack(store, track) })
