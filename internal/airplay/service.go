@@ -11,8 +11,11 @@ import (
 )
 
 const (
-	videoFramesPerSecond = 30
-	audioFramesPerTick   = outputSampleRate / videoFramesPerSecond
+	VideoFPS    = 30
+	VideoWidth  = 1280
+	VideoHeight = 720
+
+	audioFramesPerTick = outputSampleRate / VideoFPS
 )
 
 type PickerFrame struct{ X, Y, W, H float64 }

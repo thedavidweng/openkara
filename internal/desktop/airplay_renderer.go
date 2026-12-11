@@ -20,9 +20,9 @@ import (
 )
 
 const (
-	airPlayVideoWidth  = 1280
-	airPlayVideoHeight = 720
-	airPlayVideoFPS    = 30
+	airPlayVideoWidth  = airplay.VideoWidth
+	airPlayVideoHeight = airplay.VideoHeight
+	airPlayVideoFPS    = airplay.VideoFPS
 )
 
 type airplaySceneSnapshot struct {
