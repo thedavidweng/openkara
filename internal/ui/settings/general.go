@@ -111,6 +111,18 @@ func languageRow(store *appstate.Store) {
 	})
 }
 
+func applyThemePreference(store *appstate.Store, preference config.ThemePreference) {
+	store.ThemePreference.Set(preference)
+	switch preference {
+	case config.ThemeLight:
+		store.DarkMode.Set(false)
+	case config.ThemeDark:
+		store.DarkMode.Set(true)
+	default:
+		store.DarkMode.Set(store.SystemDark())
+	}
+}
+
 func appearanceRow(store *appstate.Store) {
 	preferences := []config.ThemePreference{config.ThemeSystem, config.ThemeLight, config.ThemeDark}
 	labels := []string{tr(store, "settings.appearance.system"), tr(store, "settings.appearance.light"), tr(store, "settings.appearance.dark")}
@@ -129,12 +141,7 @@ func appearanceRow(store *appstate.Store) {
 			return
 		}
 		preference := preferences[i]
-		store.ThemePreference.Set(preference)
-		if preference == config.ThemeLight {
-			store.DarkMode.Set(false)
-		} else if preference == config.ThemeDark {
-			store.DarkMode.Set(true)
-		}
+		applyThemePreference(store, preference)
 		persistConfig(store, tr(store, "settings.appearance.label"), func(c *config.AppConfig) { c.ThemePreference = &preference })
 	})
 }

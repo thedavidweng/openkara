@@ -92,6 +92,8 @@ type ToastNotification struct {
 type Store struct {
 	Services *app.Services
 
+	systemDark func() bool
+
 	ActiveView                                *ui.Signal[ViewID]
 	ActiveStreamingSourceID, ActivePlaylistID *ui.Signal[string]
 	SidebarOpen, QueueOpen                    *ui.Signal[bool]
@@ -262,8 +264,12 @@ func newStore(services *app.Services, post MainThreadPoster, watchers bool, syst
 	if cfg.LyricsAlignment == nil {
 		lyricsAlignment = config.LyricsAlignmentLeft
 	}
+	darkFn := func() bool { return dark }
+	if len(systemDark) != 0 && systemDark[0] != nil {
+		darkFn = systemDark[0]
+	}
 	s := &Store{
-		Services: services,
+		Services: services, systemDark: darkFn,
 
 		ActiveView: ui.NewSignal(initialView), ActiveStreamingSourceID: ui.NewSignal(""), ActivePlaylistID: ui.NewSignal(""),
 		SidebarOpen: ui.NewSignal(true), SidebarWidth: ui.NewSignal(SidebarDefaultWidth), QueueOpen: ui.NewSignal(false),
@@ -330,6 +336,13 @@ func (s *Store) Dispatch(fn func()) { s.dispatch(fn) }
 
 // Post runs fn on the main thread. Views use it to apply results of service
 // calls made on background goroutines.
+func (s *Store) SystemDark() bool {
+	if s.systemDark == nil {
+		return s.DarkMode.Peek()
+	}
+	return s.systemDark()
+}
+
 func (s *Store) Post(fn func()) { s.dispatch(fn) }
 
 func (s *Store) services() app.Services {
@@ -811,4 +824,26 @@ func (s *Store) setCurrentSong(songID string) {
 
 func PlaybackMediaKeyFor(snapshot model.PlaybackSnapshot, positionMS uint64) PlaybackMediaKey {
 	return PlaybackMediaKey{SongID: stringValue(snapshot.SongID), Generation: snapshot.TransportGeneration, PositionMS: positionMS, State: snapshot.State}
+}
+
+// InstallNativeTheme applies the saved appearance to the current window and
+// keeps system mode synchronized with the desktop appearance.
+func InstallNativeTheme(s *Store) {
+	apply := func(preference config.ThemePreference) {
+		switch preference {
+		case config.ThemeLight:
+			ui.Current().SetTheme(ui.LightTheme())
+		case config.ThemeDark:
+			ui.Current().SetTheme(ui.DarkTheme())
+		default:
+			ui.Current().SetTheme(nil)
+		}
+	}
+	apply(s.ThemePreference.Peek())
+	ui.Watch(s.ThemePreference.Get, func(preference, _ config.ThemePreference) { apply(preference) })
+	ui.Watch(func() bool { return ui.Current().Theme().Dark }, func(dark, _ bool) {
+		if s.ThemePreference.Peek() == config.ThemeSystem && s.DarkMode.Peek() != dark {
+			s.DarkMode.Set(dark)
+		}
+	})
 }

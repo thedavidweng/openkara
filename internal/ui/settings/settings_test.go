@@ -675,3 +675,17 @@ func TestReauthorizeRemoteLibraryDialogUsesReauthorizationCopy(t *testing.T) {
 		}
 	}
 }
+
+func TestSystemAppearanceResolvesCurrentSystemTheme(t *testing.T) {
+	dark := true
+	store := appstate.NewStore(&app.Services{I18n: i18n.Must("en")}, func(fn func()) { fn() }, func() bool { return dark })
+	applyThemePreference(store, config.ThemeDark)
+	if !store.DarkMode.Peek() {
+		t.Fatal("dark preference did not enable dark mode")
+	}
+	dark = false
+	applyThemePreference(store, config.ThemeSystem)
+	if store.DarkMode.Peek() {
+		t.Fatal("system preference kept stale dark mode")
+	}
+}

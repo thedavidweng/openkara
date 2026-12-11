@@ -23,15 +23,7 @@ var settingsPages = []settingsPage{
 // View is the content of the native Settings window. The window owns its title
 // and close control; the content is a source list plus grouped settings rows.
 func View(store *appstate.Store) ui.Element {
-	setNativeTheme := func(dark bool) {
-		if dark {
-			ui.Current().SetTheme(ui.DarkTheme())
-		} else {
-			ui.Current().SetTheme(ui.LightTheme())
-		}
-	}
-	setNativeTheme(store.DarkMode.Peek())
-	ui.Watch(store.DarkMode.Get, func(dark, _ bool) { setNativeTheme(dark) })
+	appstate.InstallNativeTheme(store)
 	type appearanceKey struct {
 		dark   bool
 		locale string

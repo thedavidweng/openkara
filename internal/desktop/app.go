@@ -132,13 +132,7 @@ func (a *App) RootView() ui.Element {
 	if runtime.GOOS == "darwin" {
 		ui.Current().SetMenuPresentation(ui.PopoverMenus)
 	}
-	ui.Watch(func() bool { return store.DarkMode.Get() }, func(dark, _ bool) {
-		if dark {
-			ui.Current().SetTheme(ui.DarkTheme())
-		} else {
-			ui.Current().SetTheme(ui.LightTheme())
-		}
-	})
+	appstate.InstallNativeTheme(store)
 	ui.Watch(store.SettingsOpen.Get, func(open, _ bool) {
 		if a.Window == nil {
 			return
