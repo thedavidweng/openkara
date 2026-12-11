@@ -255,3 +255,10 @@ func TestCdgFramePumpAndClear(t *testing.T) {
 		t.Fatalf("cdg frame not cleared at playback end: %+v", got)
 	}
 }
+
+func TestInitialPlaybackUsesAudibleDefaultVolume(t *testing.T) {
+	store := NewStore(nil, func(fn func()) { fn() })
+	if got := store.Playback.Peek().Volume; got != 1 {
+		t.Fatalf("initial playback volume = %v, want 1", got)
+	}
+}
