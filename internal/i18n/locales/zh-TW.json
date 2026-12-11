@@ -639,10 +639,10 @@
       "statusMissing": "尚未安裝。",
       "checkButton": "檢查更新",
       "upToDate": "分離引擎已是最新。",
-      "updateAvailable": "分離引擎更新可用（{{version}}）",
+      "updateAvailable": "有分離引擎更新可用（{{version}}）",
       "updateButton": "更新",
       "downloadingCandidate": "正在下載分離引擎更新…",
-      "activationFailedPreviousRestored": "已準備的分離引擎更新無法啟用，已還原先前的分離引擎。",
+      "activationFailedPreviousRestored": "已下載的分離引擎更新無法啟用，已還原為先前的分離引擎。",
       "updatePolicy": {
         "label": "分離引擎更新",
         "description": "選擇分離引擎更新的處理方式。套用更新一律需要重新啟動。",
@@ -651,8 +651,8 @@
         "autoDownload": "自動下載"
       },
       "banner": {
-        "updateReady": "分離引擎更新已就緒。重新啟動以套用。",
-        "activationFailed": "分離引擎更新無法啟用，已還原先前的分離引擎。",
+        "updateReady": "分離引擎更新已就緒。重新啟動 OpenKara 以套用。",
+        "activationFailed": "分離引擎更新無法啟用，已還原為先前的分離引擎。",
         "downloadingRuntime": "正在下載分離引擎…",
         "downloadFailed": "分離引擎下載失敗：{{error}}",
         "downloadFailedHint": "請檢查你的網路連線，然後重試下載。",
@@ -746,7 +746,7 @@
       "deleteLegacyActiveModelTitle": "刪除過時檔案以便下載升級版本",
       "confirmDeleteModel": "確定要刪除此模型嗎？若要再次使用，需要重新下載。",
       "deleteRuntime": "刪除分離引擎",
-      "deleteRuntimeDescription": "從此裝置移除分離引擎。分離歌曲時，OpenKara 會重新下載。",
+      "deleteRuntimeDescription": "從這台裝置移除分離引擎。你分離歌曲時，OpenKara 會重新下載。",
       "deleteRuntimeButton": "刪除",
       "note": "These actions cannot be undone. OpenKara asks before deleting anything."
     },
@@ -768,7 +768,7 @@
       "confirm": "刪除所有歌詞"
     },
     "confirmDeleteRuntime": {
-      "message": "這會從此裝置刪除分離引擎。下次分離歌曲時，OpenKara 會重新下載。"
+      "message": "這會從這台裝置刪除分離引擎。你下次分離歌曲時，OpenKara 會重新下載。"
     },
     "executionProvider": {
       "label": "硬體加速",
@@ -809,7 +809,7 @@
     },
     "remoteCache": {
       "label": "遠端串流快取",
-      "description": "遠端歌曲的部分內容會儲存在本裝置上，以便無需重新下載即可繼續播放。",
+      "description": "你播放過的遠端歌曲會在這台裝置上保留部分內容，之後無需重新下載即可繼續播放。",
       "used": "已使用",
       "entries": "項目",
       "pinned": "已釘選",
@@ -974,9 +974,9 @@
     "network_unavailable": "網路錯誤",
     "invalid_playback_state": "播放錯誤",
     "execution_provider_unavailable": "加速無法使用",
-    "executionProviderUnavailableMessage": "OpenKara 無法在此裝置上使用所選加速方式。請在設定中切換為電腦處理器。",
+    "executionProviderUnavailableMessage": "所選加速方式在這台裝置上無法使用。請在設定中改用電腦處理器。",
     "modelUnavailableMessage": "分離模型或分離引擎尚未準備完成。請等待設定完成後重試。",
-    "runtimePostDownloadTimeoutMessage": "分離引擎完成設定耗時過長。請重新啟動 OpenKara 後重試。",
+    "runtimePostDownloadTimeoutMessage": "分離引擎設定逾時。請重新啟動 OpenKara 後再試一次。",
     "runtime_post_download_timeout": "分離引擎設定逾時",
     "separation_failed": "分離失敗",
     "internal": "內部錯誤",

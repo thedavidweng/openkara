@@ -454,7 +454,7 @@
       "registryRemoved": "其源注册表已被移除。此源仍可使用，但无法更新。",
       "replacementNotice": {
         "title": "流媒体源需要替换",
-        "body": "此版本的 OpenKara 无法运行旧版流媒体源，因此已移除 {{names}} 及其保存的登录信息。资料库中的歌曲和歌单会保留。如需继续使用，请在设置中安装替代版本并重新登录。",
+        "body": "此版本的 OpenKara 无法运行旧版流媒体源，因此已移除 {{names}} 及其保存的登录信息。曲库中的歌曲和歌单会保留。如需继续使用，请在设置中安装替代版本并重新登录。",
         "openSettings": "打开设置",
         "dismiss": "忽略"
       },
@@ -495,7 +495,7 @@
         "urlPlaceholder": "https://registry.example.com/registry.json",
         "add": "添加注册表",
         "addTitle": "添加源注册表",
-        "addBody": "“{{url}}”由 OpenKara 之外的维护者维护。由他们决定提供哪些来源。OpenKara 会在安装前检查每次下载。",
+        "addBody": "{{url}} 由 OpenKara 之外的维护者维护，提供哪些来源由维护者决定。OpenKara 会在安装前检查每次下载。",
         "addConfirm": "添加注册表",
         "linkInvalid": "此链接无法添加源注册表。注册表链接必须指向一个 HTTPS 注册表 URL：{{link}}",
         "refreshed": "上次刷新",
@@ -612,7 +612,7 @@
       "dropboxSignInTimedOut": "Dropbox 登录在 OpenKara 收到回调前超时了。",
       "remoteSignInTimedOut": "远端登录超时。",
       "remoteSignInFailedUnexpectedly": "远端登录意外失败。",
-      "remoteLibraryMissingId": "无法完成远程资料库的连接，请重试。",
+      "remoteLibraryMissingId": "无法完成远程曲库的连接，请重试。",
       "remoteLibraryConnected": "远程资料库已连接。",
       "remoteLibraryCreatedAndMirroring": "远程资料库已创建，并正在镜像 {{displayName}}。",
       "createRemoteLibraryAndStartMirror": "创建远程资料库并开始镜像",
@@ -694,10 +694,10 @@
       "statusMissing": "尚未安装。",
       "checkButton": "检查更新",
       "upToDate": "分离引擎已是最新。",
-      "updateAvailable": "分离引擎更新可用（{{version}}）",
+      "updateAvailable": "有分离引擎更新可用（{{version}}）",
       "updateButton": "更新",
       "downloadingCandidate": "正在下载分离引擎更新…",
-      "activationFailedPreviousRestored": "已准备的分离引擎更新无法启用，已恢复先前的分离引擎。",
+      "activationFailedPreviousRestored": "下载好的分离引擎更新无法启用，已恢复为先前的分离引擎。",
       "updatePolicy": {
         "label": "分离引擎更新",
         "description": "选择分离引擎更新的处理方式。应用更新始终需要重启。",
@@ -706,8 +706,8 @@
         "autoDownload": "自动下载"
       },
       "banner": {
-        "updateReady": "分离引擎更新已就绪。重启以应用。",
-        "activationFailed": "分离引擎更新无法启用，已恢复先前的分离引擎。",
+        "updateReady": "分离引擎更新已就绪。重启 OpenKara 以应用。",
+        "activationFailed": "分离引擎更新无法启用，已恢复为先前的分离引擎。",
         "downloadingRuntime": "正在下载分离引擎…",
         "downloadFailed": "分离引擎下载失败：{{error}}",
         "downloadFailedHint": "请检查网络连接后重试下载。",
@@ -807,7 +807,7 @@
       "deleteLegacyActiveModelTitle": "删除过时文件后可重新下载升级",
       "confirmDeleteModel": "确定要删除此模型吗？再次使用时需要重新下载。",
       "deleteRuntime": "删除分离引擎",
-      "deleteRuntimeDescription": "从此设备移除分离引擎。分离歌曲时，OpenKara 会重新下载。",
+      "deleteRuntimeDescription": "从这台设备移除分离引擎。你分离歌曲时，OpenKara 会重新下载。",
       "deleteRuntimeButton": "删除",
       "note": "这些操作无法撤销。删除任何内容前，OpenKara 都会先询问你。"
     },
@@ -829,7 +829,7 @@
       "confirm": "删除全部歌词"
     },
     "confirmDeleteRuntime": {
-      "message": "这将从此设备删除分离引擎。下次分离歌曲时，OpenKara 会重新下载。"
+      "message": "这会从这台设备删除分离引擎。你下次分离歌曲时，OpenKara 会重新下载。"
     },
     "executionProvider": {
       "label": "硬件加速",
@@ -855,7 +855,7 @@
       "emptyPath": "(无路径)",
       "removeSelected": "移除所选条目",
       "confirmCleanupTitle": "移除媒体库条目",
-      "confirmCleanupMessage": "将从资料库中移除 {{count}} 个条目。孤立文件不会被删除。",
+      "confirmCleanupMessage": "将从曲库中移除 {{count}} 个条目。孤立文件不会被删除。",
       "confirmCleanupButton": "移除条目",
       "skippedNotice": "{{count}} 个条目因状态更改而被跳过。请重新检查。",
       "assetTypePrimaryMedia": "主媒体",
@@ -870,7 +870,7 @@
     },
     "remoteCache": {
       "label": "云曲库的离线存储",
-      "description": "远程歌曲的部分内容会保存在本设备上，以便无需重新下载即可继续播放。",
+      "description": "你播放过的远程歌曲会在这台设备上保留部分内容，之后无需重新下载即可继续播放。",
       "used": "已用",
       "entries": "条目数",
       "pinned": "已锁定",
@@ -981,7 +981,7 @@
     "createdAndAddedToast": "已创建歌单并添加 {{count}} 首歌曲。",
     "removedFromPlaylistToast": "已从歌单移除 {{count}} 首歌曲。",
     "section": "歌单",
-    "newPlaylist": "新建播放列表…",
+    "newPlaylist": "新建歌单…",
     "removeFromPlaylist": "从歌单中移除"
   },
   "rotation": {
@@ -1029,9 +1029,9 @@
     "network_unavailable": "网络错误",
     "invalid_playback_state": "播放错误",
     "execution_provider_unavailable": "加速不可用",
-    "executionProviderUnavailableMessage": "OpenKara 无法在此设备上使用所选加速方式。请在设置中切换为电脑处理器。",
+    "executionProviderUnavailableMessage": "所选加速方式在这台设备上不可用。请在设置中改用电脑处理器。",
     "modelUnavailableMessage": "分离模型或分离引擎尚未就绪。请等待设置完成，然后重试。",
-    "runtimePostDownloadTimeoutMessage": "分离引擎完成设置用时过长。请重启 OpenKara 后重试。",
+    "runtimePostDownloadTimeoutMessage": "分离引擎设置超时。请重启 OpenKara 后重试。",
     "runtime_post_download_timeout": "分离引擎设置超时",
     "separation_failed": "分离失败",
     "internal": "内部错误",
