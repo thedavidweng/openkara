@@ -6,6 +6,13 @@ export default ({ command }: { command: string }) => ({
   icon: "build/icon.png",
   resources: ["build/oauth"],
   urlSchemes: ["openkara"],
+  fileAssociations: [
+    {
+      ext: ["mp3", "flac", "wav", "ogg", "m4a", "aac", "wma", "opus", "aiff", "aif", "zip"],
+      name: "Karaoke Media",
+      role: "Viewer",
+    },
+  ],
   updates: {
     publicKey: "Ykj6GObFAitTNBjip51D96NsOrUx1aUbP9j5yy+cJ8s=",
     github: "thedavidweng/openkara",

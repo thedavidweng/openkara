@@ -142,7 +142,7 @@ func main() {
 
 	var mu sync.Mutex
 	var desktopApp *desktopui.App
-	var pendingURLs []string
+	var pendingURLs, pendingFiles []string
 	launchArgs := append([]string(nil), os.Args...)
 
 	handleURL := func(raw string) {
@@ -165,6 +165,16 @@ func main() {
 		}
 		mu.Unlock()
 		handleURL(raw)
+	})
+	mygo.App.OnOpenFile(func(path string) {
+		mu.Lock()
+		if desktopApp == nil {
+			pendingFiles = append(pendingFiles, path)
+			mu.Unlock()
+			return
+		}
+		mu.Unlock()
+		handleArgs([]string{path})
 	})
 	mygo.App.OnSecondInstance(func(args []string, _ string) {
 		if desktopApp != nil && desktopApp.Window != nil && !desktopApp.Window.IsDestroyed() {
@@ -228,9 +238,20 @@ func main() {
 		mu.Lock()
 		pending := append([]string(nil), pendingURLs...)
 		pendingURLs = nil
+		files := append([]string(nil), pendingFiles...)
+		pendingFiles = nil
 		mu.Unlock()
 		for _, raw := range pending {
 			handleURL(raw)
+		}
+		launchArgFiles := map[string]bool{}
+		for _, arg := range launchArgs[1:] {
+			launchArgFiles[arg] = true
+		}
+		for _, path := range files {
+			if !launchArgFiles[path] {
+				handleArgs([]string{path})
+			}
 		}
 	})
 
