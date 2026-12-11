@@ -455,6 +455,19 @@ func (s *Store) RefreshLibrary() {
 	})
 	s.Run("Refresh library", func(ctx context.Context) error {
 		registry, err := library.RegistrySnapshot(ctx)
+		if err == nil && (registry.ActiveLibraryID == nil || registry.ActiveLibraryUnavailable != nil) {
+			s.dispatch(func() {
+				setSlice(s.Songs, nil)
+				setSlice(s.Playlists, nil)
+				s.Rotation.Set(model.RotationState{})
+				s.RemoteLibraries.Set(remoteLibraries(registry.Libraries))
+				s.LibraryStatus.Set(LibraryStatus{Ready: true, Registry: registry})
+				if s.ActiveView.Peek() == ViewMissingLibrary {
+					s.ActiveView.Set(startupView(registry))
+				}
+			})
+			return nil
+		}
 		var songs []model.Song
 		if err == nil {
 			songs, err = library.ListSongs(ctx)
@@ -477,6 +490,9 @@ func (s *Store) RefreshLibrary() {
 				s.Rotation.Set(rotation)
 				s.RemoteLibraries.Set(remoteLibraries(registry.Libraries))
 				s.LibraryStatus.Set(LibraryStatus{Ready: true, Registry: registry})
+				if s.ActiveView.Peek() == ViewMissingLibrary {
+					s.ActiveView.Set(startupView(registry))
+				}
 				if songID := s.Playback.Peek().SongID; songID != nil {
 					s.setCurrentSong(*songID)
 				}

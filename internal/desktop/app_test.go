@@ -20,6 +20,7 @@ import (
 	"github.com/thedavidweng/openkara/internal/config"
 	"github.com/thedavidweng/openkara/internal/credentials"
 	"github.com/thedavidweng/openkara/internal/i18n"
+	"github.com/thedavidweng/openkara/internal/library"
 	"github.com/thedavidweng/openkara/internal/model"
 	"github.com/thedavidweng/openkara/internal/separator"
 	appstate "github.com/thedavidweng/openkara/internal/ui/state"
@@ -412,9 +413,25 @@ func TestStartupChoosesMissingLibraryRecovery(t *testing.T) {
 		t.Fatalf("reopen runtime: %v", err)
 	}
 	defer func() { _ = reopened.Close() }()
-	desktop := NewApp(reopened, func(fn func()) { fn() })
+	poster := &queuedPoster{}
+	desktop := NewApp(reopened, poster.post)
 	if got := desktop.Store.ActiveView.Peek(); got != appstate.ViewMissingLibrary {
 		t.Fatalf("missing-library startup view = %q, want %q", got, appstate.ViewMissingLibrary)
+	}
+	desktop.Store.RefreshLibrary()
+	drainUntil(t, poster, func() bool { return desktop.Store.LibraryStatus.Peek().Ready })
+	if toasts := desktop.Store.Toasts.Peek(); len(toasts) != 0 {
+		t.Fatalf("missing library refresh reported an error toast: %#v", toasts)
+	}
+	if _, err := library.CreateRoot(libraryRoot); err != nil {
+		t.Fatalf("recreate library root: %v", err)
+	}
+	desktop.Store.RefreshLibrary()
+	drainUntil(t, poster, func() bool {
+		return desktop.Store.LibraryStatus.Peek().Ready && desktop.Store.LibraryStatus.Peek().Registry.ActiveLibraryUnavailable == nil
+	})
+	if got := desktop.Store.ActiveView.Peek(); got != appstate.ViewLibrary {
+		t.Fatalf("resolved missing-library view = %q, want %q", got, appstate.ViewLibrary)
 	}
 }
 
