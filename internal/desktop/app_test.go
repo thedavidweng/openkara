@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -18,6 +19,7 @@ import (
 	"github.com/thedavidweng/openkara/internal/audio"
 	"github.com/thedavidweng/openkara/internal/config"
 	"github.com/thedavidweng/openkara/internal/credentials"
+	"github.com/thedavidweng/openkara/internal/i18n"
 	"github.com/thedavidweng/openkara/internal/model"
 	"github.com/thedavidweng/openkara/internal/separator"
 	appstate "github.com/thedavidweng/openkara/internal/ui/state"
@@ -461,4 +463,67 @@ func TestRotationStateSyncsToEngineAndPersistsAutoAdvance(t *testing.T) {
 		state, err := rt.Services.Library.RotationState(ctx)
 		return err == nil && state.CurrentIndex == 0
 	})
+}
+
+func TestRegistryDeepLinkValidationMatchesMain(t *testing.T) {
+	valid := "openkara://add-registry?url=https%3A%2F%2Fsources.example.com%2Fregistry.json"
+	target, invalid := registryDeepLink(valid)
+	if invalid != "" || target != "https://sources.example.com/registry.json" {
+		t.Fatalf("valid link target=%q invalid=%q", target, invalid)
+	}
+	withSlash := "openkara://add-registry/?url=https://sources.example.com/r.json?v=2"
+	target, invalid = registryDeepLink(withSlash)
+	if invalid != "" || target != "https://sources.example.com/r.json?v=2" {
+		t.Fatalf("valid slash link target=%q invalid=%q", target, invalid)
+	}
+	for _, link := range []string{
+		"openkara://add-registry",
+		"openkara://add-registry?url=",
+		"openkara://add-registry?url=http%3A%2F%2Fsources.example.com%2Fr.json",
+		"openkara://add-registry?url=file%3A%2F%2F%2Fetc%2Fpasswd",
+		"openkara://add-registry?url=https%3A%2F%2Fuser%3Apass%40sources.example.com%2F",
+		"openkara://add-registry?url=not%20a%20url",
+		"openkara://add-registry?url=https%3A%2F%2Fa.example%2F&url=https%3A%2F%2Fb.example%2F",
+		"openkara://install?url=https%3A%2F%2Fsources.example.com%2Fr.json",
+		"openkara://add-registry/extra?url=https%3A%2F%2Fsources.example.com%2Fr.json",
+		"openkara://add-registry?url=https%3A%2F%2Fsources.example.com%2Fr.json#confirm",
+		"openkara://add-registry?url=https%3A%2F%2Fsources.example.com%2Fr.json&install=fixture",
+		"https://add-registry?url=https%3A%2F%2Fsources.example.com%2Fr.json",
+	} {
+		if target, invalid := registryDeepLink(link); target != "" || invalid == "" {
+			t.Fatalf("invalid link accepted: %q target=%q invalid=%q", link, target, invalid)
+		}
+	}
+}
+
+func TestRegistryDeepLinkRejectsOversizedLinkAndTruncatesForDisplay(t *testing.T) {
+	link := "openkara://add-registry?url=https%3A%2F%2Fsources.example.com%2F" + strings.Repeat("a", 4096)
+	target, invalid := registryDeepLink(link)
+	if target != "" || invalid == "" {
+		t.Fatalf("oversized link accepted target=%q invalid len=%d", target, len(invalid))
+	}
+	if got := len([]rune(invalid)); got != 256 {
+		t.Fatalf("invalid display runes = %d, want 256", got)
+	}
+	if !strings.HasPrefix(link, invalid) {
+		t.Fatal("invalid display is not a prefix of the original link")
+	}
+}
+
+func TestInvalidRegistryDeepLinkOpensSettingsAndReportsError(t *testing.T) {
+	poster := &queuedPoster{}
+	store := appstate.NewStore(&app.Services{I18n: i18n.Must("en")}, poster.post)
+	desktop := &App{Store: store}
+	link := "openkara://add-registry?url=http%3A%2F%2Fsources.example.com%2Fr.json"
+	if !desktop.HandleDeepLink(link) {
+		t.Fatal("invalid openkara link was not recognized as a deep link")
+	}
+	poster.drain()
+	if !store.SettingsOpen.Peek() || store.SettingsTab.Peek() != appstate.SettingsTabOnlineSources {
+		t.Fatalf("invalid link did not open online-sources settings")
+	}
+	toasts := store.Toasts.Peek()
+	if len(toasts) != 1 || !strings.Contains(toasts[0].Title, link) {
+		t.Fatalf("invalid link toast missing: %#v", toasts)
+	}
 }

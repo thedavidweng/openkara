@@ -195,9 +195,15 @@ func (a *App) toggleFullscreenPlayer() {
 // HandleDeepLink handles OpenKara URL-scheme actions. It returns true when
 // the URL was recognized.
 func (a *App) HandleDeepLink(raw string) bool {
-	target := registryDeepLinkTarget(raw)
+	target, invalid := registryDeepLink(raw)
 	if target == "" || a.Store == nil {
-		return false
+		if invalid == "" || !isOpenkaraLink(raw) {
+			return false
+		}
+		a.Store.Notify(appstate.ToastError, a.Store.T("settings.streaming.registries.linkInvalid", map[string]any{"link": invalid}), "")
+		a.Store.SettingsTab.Set(appstate.SettingsTabOnlineSources)
+		a.Store.SettingsOpen.Set(true)
+		return true
 	}
 	a.Store.PendingRegistryURL.Set(target)
 	a.Store.SettingsTab.Set(appstate.SettingsTabOnlineSources)
@@ -225,24 +231,57 @@ func (a *App) HandleLaunchArgs(args []string) {
 	}
 }
 
-func registryDeepLinkTarget(raw string) string {
+const (
+	maxRegistryLinkChars        = 4096
+	maxInvalidRegistryLinkRunes = 256
+)
+
+func isOpenkaraLink(raw string) bool {
 	u, err := url.Parse(raw)
-	if err != nil || u.Scheme != "openkara" {
-		return ""
+	return err == nil && u.Scheme == "openkara"
+}
+
+func invalidRegistryLinkDisplay(raw string) string {
+	runes := []rune(raw)
+	if len(runes) > maxInvalidRegistryLinkRunes {
+		runes = runes[:maxInvalidRegistryLinkRunes]
 	}
-	action := u.Host
-	if action == "" {
-		action = strings.TrimPrefix(u.Path, "/")
+	return string(runes)
+}
+
+// registryDeepLink validates an openkara://add-registry link using the same
+// trust-boundary rules as the Rust app: exactly one HTTPS registry URL, no
+// credentials on either URL, no extra query values, and no fragments on the
+// deep link itself.
+func registryDeepLink(raw string) (target, invalid string) {
+	invalid = invalidRegistryLinkDisplay(raw)
+	if len([]rune(raw)) > maxRegistryLinkChars {
+		return "", invalid
 	}
-	if action != "add-registry" {
-		return ""
+	u, err := url.Parse(raw)
+	if err != nil || u.Scheme != "openkara" || !strings.EqualFold(u.Host, "add-registry") || (u.Path != "" && u.Path != "/") || u.Port() != "" || u.Fragment != "" {
+		return "", invalid
 	}
-	target := u.Query().Get("url")
-	parsed, err := url.Parse(target)
-	if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "" {
-		return ""
+	if u.User != nil {
+		if _, hasPassword := u.User.Password(); u.User.Username() != "" || hasPassword {
+			return "", invalid
+		}
 	}
-	return target
+	query, err := url.ParseQuery(u.RawQuery)
+	if err != nil || len(query) != 1 || len(query["url"]) != 1 {
+		return "", invalid
+	}
+	registry, err := url.Parse(query["url"][0])
+	if err != nil || registry.Scheme != "https" || registry.Host == "" {
+		return "", invalid
+	}
+	if registry.User != nil {
+		if _, hasPassword := registry.User.Password(); registry.User.Username() != "" || hasPassword {
+			return "", invalid
+		}
+	}
+	registry.Host = strings.ToLower(registry.Host)
+	return registry.String(), ""
 }
 
 func (a *App) relocalizeWindows() {
