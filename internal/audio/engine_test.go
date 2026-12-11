@@ -916,12 +916,13 @@ func TestEngineStreamingQueueAdvancesWithSingerPitchAndTempo(t *testing.T) {
 	title2, artist2 := "Stream Two", "Artist Two"
 	queue, err := engine.EnqueueItems(context.Background(), []model.QueueItem{
 		{SongID: stream1, Title: &title1, Artist: &artist1, Source: &sourceName},
+		{SongID: stream1, Title: &title1, Artist: &artist1, Source: &sourceName},
 		{SongID: stream2, Title: &title2, Artist: &artist2, Source: &sourceName},
 	}, "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(queue) != 2 || queue[0].Singer == nil || *queue[0].Singer != "Singer" || queue[1].Singer == nil || *queue[1].Singer != "Singer" {
+	if len(queue) != 3 || queue[0].ID == queue[1].ID || queue[0].Singer == nil || *queue[0].Singer != "Singer" || queue[1].Singer == nil || *queue[1].Singer != "Singer" {
 		t.Fatalf("stream queue metadata/rotation wrong: %+v", queue)
 	}
 	if queue[0].Source == nil || *queue[0].Source != "Test Source" {
@@ -944,10 +945,32 @@ func TestEngineStreamingQueueAdvancesWithSingerPitchAndTempo(t *testing.T) {
 	if snapshot, err = engine.SetTempoRate(context.Background(), 1.2); err != nil || snapshot.TempoRate != 1.2 {
 		t.Fatalf("stream tempo failed: %+v %v", snapshot, err)
 	}
+	items, _ := engine.QueueCoordinator.Snapshot()
+	if len(items) != 2 || items[0].SongID != stream1 || items[1].SongID != stream2 {
+		t.Fatalf("first stream transition did not leave the repeated entries in order: %+v", items)
+	}
+	firstGeneration := snapshot.TransportGeneration
 	currentPlayers := players()
 	currentPlayers[len(currentPlayers)-1].Pump(100)
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		snapshot, _ = engine.Snapshot(context.Background())
+		if snapshot.SongID != nil && *snapshot.SongID == stream1 && snapshot.TransportGeneration > firstGeneration {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("repeated stream selection did not replay, snapshot=%+v", snapshot)
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	items, _ = engine.QueueCoordinator.Snapshot()
+	if len(items) != 1 || items[0].SongID != stream2 {
+		t.Fatalf("repeated stream transition did not leave the final entry: %+v", items)
+	}
+	currentPlayers = players()
+	currentPlayers[len(currentPlayers)-1].Pump(100)
 	waitForEngineSong(t, engine, stream2)
-	items, _ := engine.QueueCoordinator.Snapshot()
+	items, _ = engine.QueueCoordinator.Snapshot()
 	if len(items) != 0 {
 		t.Fatalf("stream queue entries were not consumed in order: %+v", items)
 	}
