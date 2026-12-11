@@ -847,6 +847,80 @@ func TestCenteredLyricsActiveLineUsesOpticalCenter(t *testing.T) {
 	}
 }
 
+func TestCenteredLyricsKeepActiveAnchoredWhenLineHeightsChange(t *testing.T) {
+	store, _ := newStageTestStore(nil)
+	songID := "song-height-change"
+	setPlaying(store, songID, 0, 20000)
+	store.PlaybackPositionMS.Set(6000)
+	store.LyricsAlign.Set(config.LyricsAlignmentCenter)
+	aboveRoman := "shàng miàn de gē cí"
+	activeRoman := "huó dòng de gē cí"
+	lines := make([]model.LyricLine, 0, 14)
+	for i := range 14 {
+		line := model.LyricLine{TimeMS: uint64(i * 1000), Text: "height line " + string(rune('a'+i)) + " with enough words to wrap when the panel narrows"}
+		if i == 0 {
+			line.Roman = &aboveRoman
+		}
+		if i == 6 {
+			line.Roman = &activeRoman
+		}
+		lines = append(lines, line)
+	}
+	store.Lyrics.Set(&model.LyricsDocument{SongID: songID, Timing: model.LyricsTimingLine, Lines: lines})
+	tt := ui.NewTester(func() { LyricsPanel(store) }, 1000, 700)
+	defer tt.Close()
+	tt.SetReduceMotion(true)
+	settle := func() {
+		t.Helper()
+		for range 4 {
+			tt.Frame()
+		}
+		tt.Advance(time.Second)
+		tt.Frame()
+	}
+	centerY := func(name string) float32 {
+		t.Helper()
+		access, ok := tt.AccessNamed(name)
+		if !ok {
+			t.Fatalf("active lyric %q missing: %v", name, tt.Texts())
+		}
+		return float32(access.Bounds.Y) + float32(access.Bounds.H)/2
+	}
+	assertAnchored := func(name string) {
+		t.Helper()
+		if got := centerY(name); got < 700*0.42 || got > 700*0.48 {
+			t.Fatalf("%s center y = %v, want optical-center band 294…336", name, got)
+		}
+	}
+	activeName := "height line g with enough words to wrap when the panel narrows"
+	nextName := "height line h with enough words to wrap when the panel narrows"
+	settle()
+	assertAnchored(activeName)
+	activeBefore, _ := tt.AccessNamed(activeName)
+	nextBefore, _ := tt.AccessNamed(nextName)
+
+	// Romanization can arrive after the first render: one line above the active
+	// line and the active line itself grow without any lyric being added.
+	store.LyricsRomanization.Set(true)
+	settle()
+	assertAnchored(activeName)
+	activeAfter, _ := tt.AccessNamed(activeName)
+	nextAfter, _ := tt.AccessNamed(nextName)
+	beforeGap := float32(nextBefore.Bounds.Y) - float32(activeBefore.Bounds.Y)
+	afterGap := float32(nextAfter.Bounds.Y) - float32(activeAfter.Bounds.Y)
+	if afterGap <= beforeGap {
+		t.Fatalf("next line did not move down when the active line grew: before gap %v, after gap %v", beforeGap, afterGap)
+	}
+
+	store.LyricsFontSize.Set(40)
+	settle()
+	assertAnchored(activeName)
+
+	tt.Resize(520, 700)
+	settle()
+	assertAnchored(activeName)
+}
+
 func TestAudienceLyricsAlwaysUseCenteredFocusStage(t *testing.T) {
 	store, _ := newStageTestStore(nil)
 	store.LyricsAlign.Set(config.LyricsAlignmentLeft)
