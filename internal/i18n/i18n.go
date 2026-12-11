@@ -9,6 +9,8 @@ import (
 	"sort"
 	"strings"
 	"sync"
+
+	mygoi18n "github.com/egoist/mygo/i18n"
 )
 
 //go:embed locales/*.json
@@ -115,6 +117,10 @@ func (t *Translator) SupportedLocales() []Locale {
 }
 
 func (t *Translator) T(key string, vars ...map[string]any) string {
+	return mygoi18n.Say(func(string) string { return t.translate(key, vars...) })
+}
+
+func (t *Translator) translate(key string, vars ...map[string]any) string {
 	t.mu.RLock()
 	locale := t.locale
 	catalogs := t.catalogs

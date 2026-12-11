@@ -11,6 +11,10 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+
+	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/ui"
+	"github.com/thedavidweng/openkara/internal/i18n"
 )
 
 var englishWord = regexp.MustCompile(`[A-Za-z]{3,}`)
@@ -137,4 +141,43 @@ func scanFile(t *testing.T, path string, failures *[]string) {
 		}
 		return true
 	})
+}
+
+func TestPlainTranslatedStringsRelocalizeInPlace(t *testing.T) {
+	mygo.App.SetLanguages("en", "zh-CN")
+	t.Cleanup(func() { mygo.App.SetLanguages() })
+
+	translator, err := i18n.New("en")
+	if err != nil {
+		t.Fatal(err)
+	}
+	tester := ui.NewTester(func() {
+		ui.Text(translator.T("common.confirm"))
+		ui.Button("").Label(translator.T("common.cancel")).Tooltip(translator.T("common.confirm"))
+	}, 300, 200)
+	t.Cleanup(func() {
+		tester.SetLocale("")
+		tester.Close()
+	})
+	tester.Frame()
+
+	accessName := func() string {
+		for _, node := range tester.AccessAll() {
+			if node.Role == ui.RoleButton {
+				return node.Name
+			}
+		}
+		return ""
+	}
+	if !tester.HasExactText("Confirm") || accessName() != "Cancel" {
+		t.Fatalf("initial English UI missing; texts=%v access=%v", tester.Texts(), tester.AccessAll())
+	}
+	if !translator.SetLocale("zh-CN") {
+		t.Fatal("zh-CN catalog missing")
+	}
+	tester.SetLocale("zh-CN")
+	tester.Frame()
+	if !tester.HasExactText("确认") || accessName() != "取消" {
+		t.Fatalf("plain translated strings did not relocalize in place; texts=%v access=%v", tester.Texts(), tester.AccessAll())
+	}
 }
