@@ -553,3 +553,35 @@ func TestMirrorToCloudUploadsWithoutDuplicatingMediaInWorkingCopy(t *testing.T) 
 		t.Fatalf("working copy duplicated media: %v", err)
 	}
 }
+
+func TestTauriCachedWorkingCopyRemainsTheSyncDatabase(t *testing.T) {
+	ctx := context.Background()
+	appData := t.TempDir()
+	svc := testService(t, appData)
+	remoteFolder := t.TempDir()
+	svc.factory = func(context.Context, model.RegisteredLibrary) (Store, error) { return NewFileStore(remoteFolder), nil }
+	legacyRoot := filepath.Join(appData, "remote-libraries", "tauri-remote")
+	if _, err := librarypkg.CreateRoot(legacyRoot); err != nil {
+		t.Fatal(err)
+	}
+	dbPath := filepath.Join(legacyRoot, cache.LibraryDatabaseFilename)
+	provider := model.RemoteProviderDropbox
+	lib := model.RegisteredLibrary{Kind: model.LibraryKindRemote, ID: "tauri-remote", DisplayName: "Tauri Remote", Provider: &provider, RemoteRootLocator: "root", CachedDBPath: &dbPath}
+	if err := svc.cfg.Update(func(c *config.AppConfig) { c.Libraries = append(c.Libraries, lib); c.ActiveLibraryID = &lib.ID }); err != nil {
+		t.Fatal(err)
+	}
+	addSong(t, legacyRoot, legacyRoot, "legacy-edit", "Legacy Edit")
+	rt, err := svc.runtimeFor(ctx, lib)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.publishRuntime(ctx, rt, false); err != nil {
+		t.Fatal(err)
+	}
+	if got := songCount(t, filepath.Join(remoteFolder, snapshotObject)); got != 1 {
+		t.Fatalf("published remote songs = %d", got)
+	}
+	if _, err := os.Stat(liveDBPath(svc.liveRoot(lib.ID))); !os.IsNotExist(err) {
+		t.Fatalf("Go created a divergent sync database: %v", err)
+	}
+}

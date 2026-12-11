@@ -126,7 +126,13 @@ func (s *Service) statePath(id string) string {
 	return filepath.Join(s.appData, "libraries", id, "sync-state.json")
 }
 func (s *Service) liveRoot(id string) string { return filepath.Join(s.appData, "libraries", id) }
-func liveDBPath(root string) string          { return filepath.Join(root, cache.LibraryDatabaseFilename) }
+func (s *Service) dbRootFor(lib model.RegisteredLibrary) string {
+	if lib.CachedDBPath != nil && *lib.CachedDBPath != "" {
+		return filepath.Dir(*lib.CachedDBPath)
+	}
+	return s.liveRoot(lib.ID)
+}
+func liveDBPath(root string) string { return filepath.Join(root, cache.LibraryDatabaseFilename) }
 func (s *Service) Close() error {
 	s.cancel()
 	s.mu.Lock()
@@ -524,7 +530,7 @@ func (s *Service) publishRuntimeFromMediaRootLocked(ctx context.Context, rt *lib
 		return err
 	}
 	s.setStatusLocked(rt, StatePublishing, nil)
-	dbRoot := s.liveRoot(id)
+	dbRoot := s.dbRootFor(rt.library)
 	mediaRoot := dbRoot
 	if rt.library.Kind == model.LibraryKindSyncedFolder && rt.library.RootPath != "" {
 		mediaRoot = rt.library.RootPath
@@ -641,7 +647,7 @@ func (s *Service) adoptRemoteLocked(ctx context.Context, rt *libraryRuntime, exp
 		return fail(err)
 	}
 	defer reader.Close()
-	root := s.liveRoot(id)
+	root := s.dbRootFor(rt.library)
 	if err := os.MkdirAll(root, 0o755); err != nil {
 		return fail(err)
 	}
@@ -815,7 +821,7 @@ func (s *Service) MirrorLocalLibrary(ctx context.Context, localLibraryID, remote
 	if err != nil {
 		return err
 	}
-	dbRoot := s.liveRoot(target.ID)
+	dbRoot := s.dbRootFor(*target)
 	mediaRoot := dbRoot
 	if target.Kind == model.LibraryKindSyncedFolder && target.RootPath != "" {
 		mediaRoot = target.RootPath
