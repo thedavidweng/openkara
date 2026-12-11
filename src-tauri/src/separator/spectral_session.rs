@@ -39,6 +39,7 @@ use crate::{
 };
 use anyhow::{bail, Context, Result};
 use ort::{session::SessionInputValue, value::TensorRef};
+use std::time::{Duration, Instant};
 
 /// Sources produced by the spectral core, in contract order.
 pub const SPECTRAL_SOURCES: [&str; 4] = ["drums", "bass", "other", "vocals"];
@@ -155,14 +156,12 @@ pub fn verify_spectral_interface(
     })
 }
 
-/// Per-run spectral session state: reusable transform plans plus every
-/// buffer the chunk loop writes, so steady-state chunk processing performs
+/// Per-run composition state: reusable transform plans plus every
+/// buffer the composition stage writes, so steady-state chunk processing performs
 /// no heap allocation in the transform/composition path (issue #172 PR 3 —
 /// "transform working memory is fixed per chunk").
 pub(crate) struct SpectralSessionState {
     pub(crate) plans: SpectralPlans,
-    /// Forward-transform output (the borrowed ORT `spectral` input view).
-    spectral_in: Vec<f32>,
     /// Composed stem waveform, planar `[C, segment]`. One buffer serves all
     /// compositions of a chunk: each stem is copied into its workspace
     /// buffer before the next composition reuses it.
@@ -170,16 +169,31 @@ pub(crate) struct SpectralSessionState {
     /// TwoStem spectral-domain accompaniment pre-mix accumulators.
     premix_spectral: Vec<f32>,
     premix_time: Vec<f32>,
+    /// Wall time spent in each per-window stage, summed over the run.
+    pub(crate) timings: ChunkStageTimings,
+}
+
+/// Per-stage wall time summed across every window of one separation.
+#[derive(Debug, Default, Clone, Copy)]
+pub(crate) struct ChunkStageTimings {
+    /// Forward STFT of the mix window (CPU).
+    pub(crate) forward: Duration,
+    /// ONNX session run, including the session lock (EP: WebGPU or CPU).
+    pub(crate) inference: Duration,
+    /// Output extraction, inverse STFT and stem composition (CPU).
+    pub(crate) compose: Duration,
+    /// Overlap-add ring feeding (CPU).
+    pub(crate) overlap_add: Duration,
 }
 
 impl SpectralSessionState {
     pub(crate) fn new() -> Self {
         Self {
             plans: SpectralPlans::new(),
-            spectral_in: Vec::new(),
             wave: Vec::new(),
             premix_spectral: Vec::new(),
             premix_time: Vec::new(),
+            timings: ChunkStageTimings::default(),
         }
     }
 }
@@ -291,37 +305,42 @@ fn compose_outputs_into_buffers(
     Ok(())
 }
 
-/// Run one spectral-core inference window and feed the OLA rings.
+/// One window's spectral-core outputs, copied out of the session so the
+/// composition stage can run on another thread while the next window is
+/// inferred. Buffers are recycled across windows.
+#[derive(Debug, Default)]
+pub(crate) struct CoreOutputs {
+    spectral_out: Vec<f32>,
+    time_out: Vec<f32>,
+}
+
+/// Inference half of one window: forward transform of the planar `mix`
+/// window, then the typed session run, with both outputs copied into `out`.
 ///
-/// The mix window is the workspace's planar input backing (already filled
-/// for this chunk); the forward transform, session run, and stem composition
-/// all happen here. Ring feeding and finalized-frame flushing match the
-/// waveform path exactly.
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn process_spectral_chunk(
+/// Records forward-transform time in `timings.forward` and session time
+/// (including the session lock and the output copy) in `timings.inference`.
+pub(crate) fn run_spectral_core(
     model: &LoadedModel,
     iface: &SpectralInterface,
-    state: &mut SpectralSessionState,
-    workspace: &mut SeparationWorkspace,
-    writers: &mut StemWriters,
-    stem_mode: StemMode,
-    chunk_frame_count: usize,
-    window: &[f32],
-    chunk_start_frame: usize,
+    plans: &mut SpectralPlans,
+    spectral: &mut Vec<f32>,
+    mix: &[f32],
+    out: &mut CoreOutputs,
+    timings: &mut ChunkStageTimings,
 ) -> Result<()> {
-    let channels = workspace.channels;
-    anyhow::ensure!(
-        channels == CHANNELS,
-        "spectral contract requires {CHANNELS} channels, workspace has {channels}"
-    );
+    let channels = CHANNELS;
     let segment = iface.segment_frames;
+    anyhow::ensure!(
+        mix.len() == channels * segment,
+        "spectral contract mix window must be {channels} x {segment} samples, got {}",
+        mix.len()
+    );
 
     // 1. Forward transform of the full (zero-tail-padded) window into the
     // reused input buffer.
-    let mut spectral = std::mem::take(&mut state.spectral_in);
-    state
-        .plans
-        .spec_into(workspace.tensor_input(), channels, segment, &mut spectral);
+    let stage_start = Instant::now();
+    plans.spec_into(mix, channels, segment, spectral);
+    timings.forward += stage_start.elapsed();
 
     // 2. Typed session run: named contract tensors, borrowed input views.
     let spectral_shape: [i64; 5] = [
@@ -333,56 +352,80 @@ pub(crate) fn process_spectral_chunk(
     ];
     let mix_shape: [i64; 3] = [1, channels as i64, segment as i64];
 
-    // Composition happens inside the session-output scope; the composed
-    // stems land in the workspace stem buffers (interleaved) before the
-    // guard drops. No `?` may fire between the take of the forward buffer
-    // and its restore below — every fallible step stays inside this
-    // closure so the buffer survives errors unconditionally.
-    let compose_result = (|| -> Result<()> {
-        let spectral_tensor =
-            TensorRef::from_array_view((spectral_shape.as_slice(), spectral.as_slice()))
-                .context("failed to build borrowed spectral input tensor")?;
-        let mix_tensor =
-            TensorRef::from_array_view((mix_shape.as_slice(), workspace.tensor_input()))
-                .context("failed to build borrowed mix input tensor")?;
-        let session_inputs: Vec<(&str, SessionInputValue<'_>)> = vec![
-            (SPECTRAL_INPUT_NAME, spectral_tensor.into()),
-            (MIX_INPUT_NAME, mix_tensor.into()),
-        ];
+    let inference_start = Instant::now();
+    let spectral_tensor =
+        TensorRef::from_array_view((spectral_shape.as_slice(), spectral.as_slice()))
+            .context("failed to build borrowed spectral input tensor")?;
+    let mix_tensor = TensorRef::from_array_view((mix_shape.as_slice(), mix))
+        .context("failed to build borrowed mix input tensor")?;
+    let session_inputs: Vec<(&str, SessionInputValue<'_>)> = vec![
+        (SPECTRAL_INPUT_NAME, spectral_tensor.into()),
+        (MIX_INPUT_NAME, mix_tensor.into()),
+    ];
 
-        let mut session_guard = model
-            .session
-            .lock()
-            .map_err(|_| anyhow::anyhow!("ONNX session lock was poisoned"))?;
-        let outputs = session_guard
-            .run(session_inputs)
-            .context("failed to run spectral-core inference")?;
+    let mut session_guard = model
+        .session
+        .lock()
+        .map_err(|_| anyhow::anyhow!("ONNX session lock was poisoned"))?;
+    let outputs = session_guard
+        .run(session_inputs)
+        .context("failed to run spectral-core inference")?;
 
-        let (_, spectral_out) = outputs
-            .get(SPECTRAL_OUTPUT_NAME)
-            .context("spectral-core did not produce its spectral output")?
-            .try_extract_tensor::<f32>()
-            .context("spectral-core spectral output was not f32")?;
-        let (_, time_out) = outputs
-            .get(TIME_OUTPUT_NAME)
-            .context("spectral-core did not produce its time output")?
-            .try_extract_tensor::<f32>()
-            .context("spectral-core time output was not f32")?;
-        compose_outputs_into_buffers(
-            state,
-            iface,
-            spectral_out,
-            time_out,
-            stem_mode,
-            &mut workspace.stem_output_buffers,
-            chunk_frame_count,
-        )
-    })();
-    // The reused forward buffer goes back into the state even on error.
-    state.spectral_in = spectral;
-    compose_result?;
+    let (_, spectral_out) = outputs
+        .get(SPECTRAL_OUTPUT_NAME)
+        .context("spectral-core did not produce its spectral output")?
+        .try_extract_tensor::<f32>()
+        .context("spectral-core spectral output was not f32")?;
+    let (_, time_out) = outputs
+        .get(TIME_OUTPUT_NAME)
+        .context("spectral-core did not produce its time output")?
+        .try_extract_tensor::<f32>()
+        .context("spectral-core time output was not f32")?;
+    out.spectral_out.clear();
+    out.spectral_out.extend_from_slice(spectral_out);
+    out.time_out.clear();
+    out.time_out.extend_from_slice(time_out);
+    drop(outputs);
+    drop(session_guard);
+    timings.inference += inference_start.elapsed();
+    Ok(())
+}
 
-    // 3. Feed the OLA rings from the composed stem buffers.
+/// Composition half of one window: compose the stems from `outputs` into
+/// the workspace stem buffers, then feed the OLA rings (which stream
+/// finalized frames to the writers).
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn compose_and_feed_chunk(
+    iface: &SpectralInterface,
+    state: &mut SpectralSessionState,
+    outputs: &CoreOutputs,
+    workspace: &mut SeparationWorkspace,
+    writers: &mut StemWriters,
+    stem_mode: StemMode,
+    chunk_frame_count: usize,
+    window: &[f32],
+    chunk_start_frame: usize,
+) -> Result<()> {
+    anyhow::ensure!(
+        workspace.channels == CHANNELS,
+        "spectral contract requires {CHANNELS} channels, workspace has {}",
+        workspace.channels
+    );
+
+    let compose_start = Instant::now();
+    compose_outputs_into_buffers(
+        state,
+        iface,
+        &outputs.spectral_out,
+        &outputs.time_out,
+        stem_mode,
+        &mut workspace.stem_output_buffers,
+        chunk_frame_count,
+    )?;
+    state.timings.compose += compose_start.elapsed();
+
+    // Feed the OLA rings from the composed stem buffers.
+    let overlap_add_start = Instant::now();
     match stem_mode {
         StemMode::FourStem => {
             crate::separator::inference::feed_four_stem_rings(
@@ -405,6 +448,7 @@ pub(crate) fn process_spectral_chunk(
             )?;
         }
     }
+    state.timings.overlap_add += overlap_add_start.elapsed();
     Ok(())
 }
 

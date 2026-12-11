@@ -119,20 +119,14 @@ impl SeparationWorkspace {
         chunk_start_frame: usize,
         chunk_frame_count: usize,
     ) {
-        let channels = self.channels;
-        let chunk_size = self.chunk_size;
-
-        // Zero the entire tensor backing first (tail remains zero).
-        self.tensor_input_backing.fill(0.0);
-
-        // Deinterleave directly into the borrowed ORT input backing.
-        for frame in 0..chunk_frame_count {
-            let src_offset = (chunk_start_frame + frame) * channels;
-            for ch in 0..channels {
-                let planar_offset = ch * chunk_size + frame;
-                self.tensor_input_backing[planar_offset] = source[src_offset + ch];
-            }
-        }
+        fill_planar_window(
+            &mut self.tensor_input_backing,
+            self.channels,
+            self.chunk_size,
+            source,
+            chunk_start_frame,
+            chunk_frame_count,
+        );
     }
 
     /// Get the window values.
@@ -143,6 +137,29 @@ impl SeparationWorkspace {
     /// Get the tensor input backing storage (the planar mix window).
     pub fn tensor_input(&self) -> &[f32] {
         &self.tensor_input_backing
+    }
+}
+
+/// Fill a channels-first `[channels, chunk_size]` mix window from
+/// interleaved source PCM for a chunk starting at `chunk_start_frame` with
+/// `chunk_frame_count` valid frames. The tail beyond `chunk_frame_count` is
+/// zeroed.
+pub(crate) fn fill_planar_window(
+    backing: &mut [f32],
+    channels: usize,
+    chunk_size: usize,
+    source: &[f32],
+    chunk_start_frame: usize,
+    chunk_frame_count: usize,
+) {
+    // Zero the entire backing first (tail remains zero).
+    backing.fill(0.0);
+
+    for frame in 0..chunk_frame_count {
+        let src_offset = (chunk_start_frame + frame) * channels;
+        for ch in 0..channels {
+            backing[ch * chunk_size + frame] = source[src_offset + ch];
+        }
     }
 }
 

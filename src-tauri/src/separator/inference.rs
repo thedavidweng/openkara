@@ -25,12 +25,18 @@ use crate::{
     audio::encode::StreamingOggWriter,
     config::StemMode,
     separator::{
-        error::SeparationError, model::LoadedModel, preprocess, spectral_session,
-        workspace::SeparationWorkspace,
+        error::SeparationError,
+        model::LoadedModel,
+        preprocess,
+        spectral::SpectralPlans,
+        spectral_session,
+        workspace::{fill_planar_window, SeparationWorkspace},
     },
 };
 use anyhow::{Context, Result};
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc;
+use std::time::{Duration, Instant};
 
 /// Streaming OGG writers for one separation run. The number of writers
 /// matches the stem mode: 2 for TwoStem, 4 for FourStem.
@@ -159,6 +165,84 @@ pub struct SeparationOutcome {
     pub frames_written: usize,
 }
 
+/// Log one summary line per separation: where the wall time went, split into
+/// the GPU/EP inference and the CPU stages around it, so a slow run shows
+/// whether the accelerator or the host side is the bottleneck.
+#[allow(clippy::too_many_arguments)]
+/// Output buffers in flight between the inference and composition stages.
+/// Two lets the GPU run window N+1 while window N is composed.
+const PIPELINE_DEPTH: usize = 2;
+
+/// One inferred window handed from the inference thread to composition.
+struct CoreJob {
+    chunk_start_frame: usize,
+    chunk_frame_count: usize,
+    outputs: spectral_session::CoreOutputs,
+}
+
+/// What the inference thread hands back when it stops.
+struct CoreThreadReport {
+    result: Result<()>,
+    /// The workspace mix window, returned so the workspace stays whole.
+    mix: Vec<f32>,
+    fill: Duration,
+    timings: spectral_session::ChunkStageTimings,
+    /// Time spent waiting for a free output buffer (composition was behind).
+    wait: Duration,
+}
+
+/// Per-stage wall time of one pipelined separation, summed over windows.
+struct PipelineTimings {
+    fill: Duration,
+    forward: Duration,
+    inference: Duration,
+    inference_wait: Duration,
+    compose: Duration,
+    overlap_add: Duration,
+    write: Duration,
+    compose_wait: Duration,
+}
+
+fn log_separation_timings(
+    model: &LoadedModel,
+    stem_mode: StemMode,
+    audio_secs: f64,
+    windows: usize,
+    total: Duration,
+    t: &PipelineTimings,
+) {
+    let per_window_ms = |d: Duration| {
+        if windows == 0 {
+            0.0
+        } else {
+            d.as_secs_f64() * 1000.0 / windows as f64
+        }
+    };
+    let ms = |d: Duration| format!("{:.0}", per_window_ms(d));
+    let total_s = total.as_secs_f64();
+    // Both stages run concurrently, so per-window stage times overlap and
+    // do not sum to the total. `*_wait` says which stage was the bottleneck:
+    // inference waiting means composition was behind, and vice versa.
+    tracing::info!(
+        provider = model.execution_provider.as_str(),
+        stem_mode = ?stem_mode,
+        audio_s = format_args!("{audio_secs:.1}"),
+        total_s = format_args!("{total_s:.2}"),
+        realtime_x = format_args!("{:.1}", if total_s > 0.0 { audio_secs / total_s } else { 0.0 }),
+        windows,
+        ms_per_window = %ms(total),
+        inference_ms = %ms(t.inference),
+        forward_stft_ms = %ms(t.forward),
+        fill_ms = %ms(t.fill),
+        inference_wait_ms = %ms(t.inference_wait),
+        compose_istft_ms = %ms(t.compose),
+        overlap_add_ms = %ms(t.overlap_add),
+        ogg_flush_ms = %ms(t.write),
+        compose_wait_ms = %ms(t.compose_wait),
+        "separation timings"
+    );
+}
+
 /// Compute the hop size and total chunk count for the streaming loop.
 ///
 /// A short input is one inference window even when it exceeds half of the
@@ -219,42 +303,154 @@ pub fn separate_streaming(
     // Interrupted runs restart from chunk 0 (encoder/OLA state not serialized).
     let window = workspace.window().to_vec();
 
-    let mut chunk_index = 0usize;
-    for chunk_start_frame in (0..input_frame_count).step_by(hop_size) {
-        if cancel.load(Ordering::Relaxed) {
-            return Err(SeparationError::Cancelled.into());
-        }
-
-        let chunk_frame_count = (input_frame_count - chunk_start_frame).min(chunk_size);
-
-        workspace.fill_planar_input(
-            &normalized_audio.samples,
-            chunk_start_frame,
-            chunk_frame_count,
-        );
-
-        spectral_session::process_spectral_chunk(
-            model,
-            iface,
-            &mut spectral_state,
-            workspace,
-            writers,
-            stem_mode,
-            chunk_frame_count,
-            &window,
-            chunk_start_frame,
-        )?;
-
-        // Frames before this chunk start are finalized (next hop starts here).
-        let safe_through = chunk_start_frame;
-        flush_finalized_to_writers(workspace, stem_mode, safe_through, writers)?;
-
-        chunk_index += 1;
-        on_chunk_complete(chunk_index, total_chunks);
+    // Two-stage pipeline: an inference thread fills the mix window, runs the
+    // forward transform and the session, and hands the copied outputs to this
+    // thread, which composes the stems, feeds the OLA rings and writes OGG.
+    // While this thread composes window N the GPU is already running window
+    // N+1. `PIPELINE_DEPTH` output buffers circulate between the two stages,
+    // so memory stays bounded and windows are composed strictly in order.
+    let mut mix = std::mem::take(&mut workspace.tensor_input_backing);
+    let samples = normalized_audio.samples.as_slice();
+    let (job_tx, job_rx) = mpsc::sync_channel::<CoreJob>(PIPELINE_DEPTH);
+    let (free_tx, free_rx) = mpsc::channel::<spectral_session::CoreOutputs>();
+    for _ in 0..PIPELINE_DEPTH {
+        free_tx
+            .send(spectral_session::CoreOutputs::default())
+            .expect("the free-buffer receiver is alive until the inference thread starts");
     }
 
+    let run_start = Instant::now();
+    let mut write_time = Duration::ZERO;
+    let mut compose_wait = Duration::ZERO;
+    let mut chunk_index = 0usize;
+    let (consume_result, core) = std::thread::scope(|scope| {
+        let core = scope.spawn(move || {
+            let mut report = CoreThreadReport {
+                result: Ok(()),
+                mix: Vec::new(),
+                fill: Duration::ZERO,
+                timings: spectral_session::ChunkStageTimings::default(),
+                wait: Duration::ZERO,
+            };
+            let mut plans = SpectralPlans::new();
+            let mut spectral = Vec::new();
+            report.result = (|| -> Result<()> {
+                for chunk_start_frame in (0..input_frame_count).step_by(hop_size) {
+                    if cancel.load(Ordering::Relaxed) {
+                        return Err(SeparationError::Cancelled.into());
+                    }
+                    let wait_start = Instant::now();
+                    // A closed channel means the composition stage stopped
+                    // on an error, which it reports itself.
+                    let Ok(mut outputs) = free_rx.recv() else {
+                        return Ok(());
+                    };
+                    report.wait += wait_start.elapsed();
+
+                    let chunk_frame_count = (input_frame_count - chunk_start_frame).min(chunk_size);
+                    let fill_start = Instant::now();
+                    fill_planar_window(
+                        &mut mix,
+                        channels,
+                        chunk_size,
+                        samples,
+                        chunk_start_frame,
+                        chunk_frame_count,
+                    );
+                    report.fill += fill_start.elapsed();
+
+                    spectral_session::run_spectral_core(
+                        model,
+                        iface,
+                        &mut plans,
+                        &mut spectral,
+                        &mix,
+                        &mut outputs,
+                        &mut report.timings,
+                    )?;
+                    let job = CoreJob {
+                        chunk_start_frame,
+                        chunk_frame_count,
+                        outputs,
+                    };
+                    if job_tx.send(job).is_err() {
+                        return Ok(());
+                    }
+                }
+                Ok(())
+            })();
+            report.mix = mix;
+            report
+        });
+
+        let consume_result = (|| -> Result<()> {
+            loop {
+                let wait_start = Instant::now();
+                let Ok(job) = job_rx.recv() else {
+                    return Ok(());
+                };
+                compose_wait += wait_start.elapsed();
+                // The inference thread may have finished every window
+                // already, so composition checks cancellation too.
+                if cancel.load(Ordering::Relaxed) {
+                    return Err(SeparationError::Cancelled.into());
+                }
+
+                spectral_session::compose_and_feed_chunk(
+                    iface,
+                    &mut spectral_state,
+                    &job.outputs,
+                    workspace,
+                    writers,
+                    stem_mode,
+                    job.chunk_frame_count,
+                    &window,
+                    job.chunk_start_frame,
+                )?;
+
+                // Frames before this chunk start are finalized (next hop starts here).
+                let write_start = Instant::now();
+                flush_finalized_to_writers(workspace, stem_mode, job.chunk_start_frame, writers)?;
+                write_time += write_start.elapsed();
+
+                chunk_index += 1;
+                on_chunk_complete(chunk_index, total_chunks);
+                // The inference thread may already be done; a failed send
+                // only drops a buffer nobody needs.
+                let _ = free_tx.send(job.outputs);
+            }
+        })();
+        // Unblock the inference thread if this stage stopped early.
+        drop(job_rx);
+        drop(free_tx);
+        (consume_result, core.join())
+    });
+    let core = core.map_err(|_| anyhow::anyhow!("separation inference thread panicked"))?;
+    workspace.tensor_input_backing = core.mix;
+    consume_result?;
+    core.result?;
+
+    let write_start = Instant::now();
     flush_finalized_to_writers(workspace, stem_mode, input_frame_count, writers)?;
+    write_time += write_start.elapsed();
     let finalized_frames = input_frame_count;
+    log_separation_timings(
+        model,
+        stem_mode,
+        input_frame_count as f64 / f64::from(normalized_audio.sample_rate_hz.max(1)),
+        chunk_index,
+        run_start.elapsed(),
+        &PipelineTimings {
+            fill: core.fill,
+            forward: core.timings.forward,
+            inference: core.timings.inference,
+            inference_wait: core.wait,
+            compose: spectral_state.timings.compose,
+            overlap_add: spectral_state.timings.overlap_add,
+            write: write_time,
+            compose_wait,
+        },
+    );
 
     let vocals_path = writers
         .vocals
