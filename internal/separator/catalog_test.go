@@ -145,3 +145,79 @@ func TestCatalogSchemaCompatibilityAndUnsupportedError(t *testing.T) {
 		t.Fatalf("unsupported pointer error = %#v (%v)", unsupported, err)
 	}
 }
+
+func TestRuntimeUpdateDownloadStagesCandidateWithoutReplacingActive(t *testing.T) {
+	app := t.TempDir()
+	oldLibrary := filepath.Join(runtimeDir(app, "runtime-old"), "lib", ORTRuntimeFilename())
+	if err := os.MkdirAll(filepath.Dir(oldLibrary), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(oldLibrary, []byte("old runtime"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	old := &activeRuntime{ArtifactID: "runtime-old", Version: "1.0", Library: filepath.ToSlash(filepath.Join("lib", ORTRuntimeFilename())), ArchiveSHA256: digestBytes([]byte("old archive"))}
+	if err := writeJSONAtomic(activeRuntimePath(app), old); err != nil {
+		t.Fatal(err)
+	}
+	ortProcessState.Lock()
+	ortProcessState.committedPath = oldLibrary
+	ortProcessState.Unlock()
+	t.Cleanup(func() {
+		ortProcessState.Lock()
+		ortProcessState.committedPath = ""
+		ortProcessState.Unlock()
+	})
+
+	newLibrary := "root/lib/" + ORTRuntimeFilename()
+	archive := tgzArchive(t, map[string][]byte{newLibrary: []byte("new runtime")})
+	server, archiveSHA := serveBytes(t, archive)
+	rt := &CatalogRuntime{ArtifactID: "runtime-new", Filename: "runtime.tar.gz", ByteSize: uint64(len(archive)), ArchiveDigest: archiveSHA, DownloadURL: server.URL, ExtractedFileDigests: map[string]struct{}{newLibrary: {}}}
+	rt.Runtime.Version = "2.0"
+	if _, err := installRuntime(context.Background(), server.Client(), app, rt, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	if active := readActiveRuntime(app); active == nil || active.ArtifactID != "runtime-old" {
+		t.Fatalf("active runtime changed to %#v", active)
+	}
+	candidate := readCandidateRuntime(app)
+	if candidate == nil || candidate.ArtifactID != "runtime-new" {
+		t.Fatalf("candidate %#v", candidate)
+	}
+	if _, err := os.Stat(oldLibrary); err != nil {
+		t.Fatalf("previous runtime was removed: %v", err)
+	}
+}
+
+func TestActivateCandidateRuntimeRestartsIntoCandidateOnce(t *testing.T) {
+	app := t.TempDir()
+	for _, artifact := range []string{"runtime-old", "runtime-new"} {
+		library := filepath.Join(runtimeDir(app, artifact), "lib", ORTRuntimeFilename())
+		if err := os.MkdirAll(filepath.Dir(library), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(library, []byte(artifact), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		record := &activeRuntime{ArtifactID: artifact, Version: artifact, Library: filepath.ToSlash(filepath.Join("lib", ORTRuntimeFilename())), ArchiveSHA256: digestBytes([]byte(artifact))}
+		path := activeRuntimePath(app)
+		if artifact == "runtime-new" {
+			path = candidateRuntimePath(app)
+		}
+		if err := writeJSONAtomic(path, record); err != nil {
+			t.Fatal(err)
+		}
+	}
+	activated, err := activateCandidateRuntime(app)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if activated.ArtifactID != "runtime-new" || readActiveRuntime(app).ArtifactID != "runtime-new" {
+		t.Fatalf("activated %#v active %#v", activated, readActiveRuntime(app))
+	}
+	if readCandidateRuntime(app) != nil {
+		t.Fatal("candidate record remained")
+	}
+	if _, err := os.Stat(runtimeDir(app, "runtime-old")); !os.IsNotExist(err) {
+		t.Fatalf("previous runtime remained: %v", err)
+	}
+}

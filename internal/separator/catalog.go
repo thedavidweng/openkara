@@ -513,6 +513,9 @@ func runtimeDir(appDataDir, artifactID string) string {
 func activeRuntimePath(appDataDir string) string {
 	return filepath.Join(runtimesRoot(appDataDir), "active.json")
 }
+func candidateRuntimePath(appDataDir string) string {
+	return filepath.Join(runtimesRoot(appDataDir), "candidate.json")
+}
 func (a *activeRuntime) libraryPath(appDataDir string) string {
 	return filepath.Join(runtimeDir(appDataDir, a.ArtifactID), filepath.FromSlash(a.Library))
 }
@@ -535,8 +538,8 @@ func writeJSONAtomic(name string, v any) error {
 	return os.Rename(tmp, name)
 }
 
-func readActiveRuntime(appDataDir string) *activeRuntime {
-	b, err := os.ReadFile(activeRuntimePath(appDataDir))
+func readRuntimeRecord(path, appDataDir string) *activeRuntime {
+	b, err := os.ReadFile(path)
 	if err != nil {
 		return nil
 	}
@@ -549,6 +552,12 @@ func readActiveRuntime(appDataDir string) *activeRuntime {
 	}
 	return &a
 }
+func readActiveRuntime(appDataDir string) *activeRuntime {
+	return readRuntimeRecord(activeRuntimePath(appDataDir), appDataDir)
+}
+func readCandidateRuntime(appDataDir string) *activeRuntime {
+	return readRuntimeRecord(candidateRuntimePath(appDataDir), appDataDir)
+}
 func activateRuntime(appDataDir string, a *activeRuntime, previous *activeRuntime) error {
 	if err := writeJSONAtomic(activeRuntimePath(appDataDir), a); err != nil {
 		return err
@@ -558,6 +567,20 @@ func activateRuntime(appDataDir string, a *activeRuntime, previous *activeRuntim
 	}
 	return nil
 }
+
+func activateCandidateRuntime(appDataDir string) (*activeRuntime, error) {
+	candidate := readCandidateRuntime(appDataDir)
+	if candidate == nil {
+		return nil, errors.New("no runtime candidate is staged")
+	}
+	previous := readActiveRuntime(appDataDir)
+	if err := activateRuntime(appDataDir, candidate, previous); err != nil {
+		return nil, err
+	}
+	_ = os.Remove(candidateRuntimePath(appDataDir))
+	return candidate, nil
+}
+
 func installArchivedArtifact(ctx context.Context, client HTTPClient, a catalogArtifact, dest string, progress func(uint64, *uint64)) error {
 	archive, err := downloadVerified(ctx, client, a.DownloadURL, a.ByteSize, a.ArchiveDigest, filepath.Dir(dest), progress)
 	if err != nil {
@@ -604,7 +627,10 @@ func installRuntime(ctx context.Context, client HTTPClient, appDataDir string, r
 	}
 	active := &activeRuntime{ArtifactID: rt.ArtifactID, Version: rt.Runtime.Version, Library: library, ArchiveSHA256: rt.ArchiveDigest}
 	active.WebGPU = installWebGPU(ctx, client, dest, plugin, progress)
-	return active, activateRuntime(appDataDir, active, previous)
+	if previous != nil {
+		return active, writeJSONAtomic(candidateRuntimePath(appDataDir), active)
+	}
+	return active, activateRuntime(appDataDir, active, nil)
 }
 func deleteRuntimeFiles(appDataDir string) error { return os.RemoveAll(runtimesRoot(appDataDir)) }
 

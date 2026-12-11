@@ -3,6 +3,7 @@ package separator
 import (
 	"context"
 	"errors"
+	"net/http"
 	"os"
 	"path/filepath"
 	"testing"
@@ -569,4 +570,100 @@ func TestDeleteModelRemovesManagedModelAndIdentity(t *testing.T) {
 			t.Fatalf("%s remains: %v", p, err)
 		}
 	}
+}
+
+func TestCurrentRuntimeStatusUsesStagedCandidateForRestartState(t *testing.T) {
+	app := t.TempDir()
+	writeRuntime := func(artifact, version, metadataPath string) string {
+		library := filepath.Join(runtimeDir(app, artifact), "lib", ORTRuntimeFilename())
+		if err := os.MkdirAll(filepath.Dir(library), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(library, []byte(artifact), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		record := &activeRuntime{ArtifactID: artifact, Version: version, Library: filepath.ToSlash(filepath.Join("lib", ORTRuntimeFilename())), ArchiveSHA256: digestBytes([]byte(artifact))}
+		if err := writeJSONAtomic(metadataPath, record); err != nil {
+			t.Fatal(err)
+		}
+		return library
+	}
+	oldLibrary := writeRuntime("runtime-old", "1.0", activeRuntimePath(app))
+	writeRuntime("runtime-new", "2.0", candidateRuntimePath(app))
+	ortProcessState.Lock()
+	ortProcessState.committedPath = oldLibrary
+	ortProcessState.Unlock()
+	t.Cleanup(func() {
+		ortProcessState.Lock()
+		ortProcessState.committedPath = ""
+		ortProcessState.Unlock()
+	})
+	svc := NewService(ServiceOptions{AppDataDir: app, BackendFactory: func(context.Context, string, model.ExecutionProvider) (InferenceBackend, error) {
+		return newFakeBackend(4096), nil
+	}})
+	status := svc.CurrentRuntimeStatus()
+	if status.State != model.RuntimeCandidateReadyRestartRequired || status.CandidateVersion == nil || *status.CandidateVersion != "2.0" || !status.RestartRequired {
+		t.Fatalf("runtime status %#v", status)
+	}
+}
+
+func TestFailedCandidateActivationRestoresPreviousStatus(t *testing.T) {
+	app := t.TempDir()
+	writeRuntime := func(artifact, version, metadataPath string) {
+		library := filepath.Join(runtimeDir(app, artifact), "lib", ORTRuntimeFilename())
+		if err := os.MkdirAll(filepath.Dir(library), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(library, []byte("not a dynamic library"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		record := &activeRuntime{ArtifactID: artifact, Version: version, Library: filepath.ToSlash(filepath.Join("lib", ORTRuntimeFilename())), ArchiveSHA256: digestBytes([]byte(artifact))}
+		if err := writeJSONAtomic(metadataPath, record); err != nil {
+			t.Fatal(err)
+		}
+	}
+	writeRuntime("runtime-old", "1.0", activeRuntimePath(app))
+	writeRuntime("runtime-new", "2.0", candidateRuntimePath(app))
+	svc := NewService(ServiceOptions{AppDataDir: app, BackendFactory: func(context.Context, string, model.ExecutionProvider) (InferenceBackend, error) {
+		return newFakeBackend(4096), nil
+	}})
+	var got []model.RuntimeStatus
+	svc.SetHooks(Hooks{Runtime: func(status model.RuntimeStatus) { got = append(got, status) }})
+	if err := svc.activatePendingCandidate(); err == nil {
+		t.Fatal("invalid candidate activated")
+	}
+	if active := readActiveRuntime(app); active == nil || active.ArtifactID != "runtime-old" {
+		t.Fatalf("active runtime %#v", active)
+	}
+	if len(got) == 0 || got[len(got)-1].State != model.RuntimeActivationFailedPreviousRestored {
+		t.Fatalf("runtime statuses %#v", got)
+	}
+}
+
+func TestBootstrapStartupPublishesActiveRuntimeLoadFailure(t *testing.T) {
+	app := t.TempDir()
+	library := filepath.Join(runtimeDir(app, "runtime-old"), "lib", ORTRuntimeFilename())
+	if err := os.MkdirAll(filepath.Dir(library), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(library, []byte("not a dynamic library"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	record := &activeRuntime{ArtifactID: "runtime-old", Version: "1.0", Library: filepath.ToSlash(filepath.Join("lib", ORTRuntimeFilename())), ArchiveSHA256: digestBytes([]byte("old"))}
+	if err := writeJSONAtomic(activeRuntimePath(app), record); err != nil {
+		t.Fatal(err)
+	}
+	svc := NewService(ServiceOptions{AppDataDir: app, HTTPClient: errorHTTPClient{}})
+	var statuses []model.RuntimeStatus
+	svc.SetHooks(Hooks{Runtime: func(status model.RuntimeStatus) { statuses = append(statuses, status) }})
+	_ = svc.BootstrapStartup(context.Background())
+	if len(statuses) == 0 || statuses[len(statuses)-1].State != model.RuntimeFailed {
+		t.Fatalf("runtime statuses %#v", statuses)
+	}
+}
+
+type errorHTTPClient struct{}
+
+func (errorHTTPClient) Do(*http.Request) (*http.Response, error) {
+	return nil, errors.New("network disabled")
 }

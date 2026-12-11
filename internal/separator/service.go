@@ -566,6 +566,10 @@ func (s *Service) CurrentModelBootstrapStatus() model.ModelBootstrapStatus {
 // active model in the background when first-run setup has not completed.
 func (s *Service) BootstrapStartup(ctx context.Context) error {
 	publishStatus(s.hooks.Runtime, s.CurrentRuntimeStatus())
+	if s.bootstrap {
+		_ = s.activatePendingCandidate()
+		_ = s.probeActiveRuntime()
+	}
 	status := s.CurrentModelBootstrapStatus()
 	publishStatus(s.hooks.Model, status)
 	if status.State != model.ModelBootstrapPending {
@@ -685,12 +689,57 @@ func (s *Service) CurrentRuntimeStatus() model.RuntimeStatus {
 		ActiveArtifactID: &active.ArtifactID,
 		TargetTriple:     CurrentTargetTriple(),
 	}
-	if committed := committedRuntimePath(); committed != "" && committed != active.libraryPath(s.opts.AppDataDir) {
+	committed := committedRuntimePath()
+	if candidate := readCandidateRuntime(s.opts.AppDataDir); candidate != nil && committed != "" && candidate.libraryPath(s.opts.AppDataDir) != committed {
+		status.State = model.RuntimeCandidateReadyRestartRequired
+		status.CandidateVersion = &candidate.Version
+		status.RestartRequired = true
+	} else if committed != "" && committed != active.libraryPath(s.opts.AppDataDir) {
 		status.State = model.RuntimeCandidateReadyRestartRequired
 		status.CandidateVersion = &active.Version
 		status.RestartRequired = true
 	}
 	return status
+}
+
+func (s *Service) probeActiveRuntime() error {
+	active := readActiveRuntime(s.opts.AppDataDir)
+	if active == nil || committedRuntimePath() != "" {
+		return nil
+	}
+	_, _, provider := s.separationPrefs()
+	if _, err := commitORTRuntime(active.libraryPath(s.opts.AppDataDir), EffectiveProvider(provider), active.webgpuPath(s.opts.AppDataDir)); err != nil {
+		status := s.CurrentRuntimeStatus()
+		status.State = model.RuntimeFailed
+		status.Error = cmdErr(model.ErrExecutionProviderUnavailable, err)
+		publishStatus(s.hooks.Runtime, status)
+		return err
+	}
+	return nil
+}
+
+// activatePendingCandidate probes a staged replacement in a fresh process,
+// then activates it. If probing fails, the previous active runtime is still
+// intact because staging never replaced it.
+func (s *Service) activatePendingCandidate() error {
+	candidate := readCandidateRuntime(s.opts.AppDataDir)
+	if candidate == nil || committedRuntimePath() != "" {
+		return nil
+	}
+	_, _, provider := s.separationPrefs()
+	if _, err := commitORTRuntime(candidate.libraryPath(s.opts.AppDataDir), EffectiveProvider(provider), candidate.webgpuPath(s.opts.AppDataDir)); err != nil {
+		_ = os.Remove(candidateRuntimePath(s.opts.AppDataDir))
+		status := s.CurrentRuntimeStatus()
+		status.State = model.RuntimeActivationFailedPreviousRestored
+		status.Error = cmdErr(model.ErrExecutionProviderUnavailable, err)
+		publishStatus(s.hooks.Runtime, status)
+		return err
+	}
+	if _, err := activateCandidateRuntime(s.opts.AppDataDir); err != nil {
+		return err
+	}
+	publishStatus(s.hooks.Runtime, s.CurrentRuntimeStatus())
+	return nil
 }
 
 func (s *Service) installRuntimeWithStatus(ctx context.Context, rt *CatalogRuntime, plugin *CatalogPlugin) error {
@@ -709,6 +758,9 @@ func (s *Service) installRuntimeWithStatus(ctx context.Context, rt *CatalogRunti
 	if _, err := installRuntime(ctx, s.opts.HTTPClient, s.opts.AppDataDir, rt, plugin, progress); err != nil {
 		st.State, st.Error = model.RuntimeFailed, cmdErr(model.ErrRuntimePostDownloadTimeout, err)
 		publishStatus(s.hooks.Runtime, st)
+		return err
+	}
+	if err := s.activatePendingCandidate(); err != nil {
 		return err
 	}
 	publishStatus(s.hooks.Runtime, s.CurrentRuntimeStatus())
