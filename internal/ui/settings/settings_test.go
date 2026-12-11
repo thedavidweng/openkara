@@ -133,6 +133,51 @@ func TestPlaybackPageShowsEQCrossfadeAndOutput(t *testing.T) {
 	}
 }
 
+func TestPlaybackPageShowsMicrophoneControls(t *testing.T) {
+	store := testStore(t)
+	store.Microphone.Set(model.MicrophoneState{
+		Supported: true, Permission: model.MicrophonePermissionGranted, Enabled: true, Running: true,
+		DeviceID: "mic-1", DeviceName: "USB Microphone", Gain: 1, Reverb: 0.3, PopFilter: true,
+		Devices: []model.MicrophoneDevice{{ID: "mic-1", Name: "USB Microphone", Default: true}},
+	})
+	tester := openSettings(t, store)
+	if err := tester.Click("Playback"); err != nil {
+		t.Fatalf("open playback: %v", err)
+	}
+	frame(t, tester)
+	for _, text := range []string{"Microphone", "Enable microphone monitoring", "Input device", "USB Microphone", "Mic level", "Reverb", "Input level", "Pop filter"} {
+		if !tester.HasText(text) {
+			t.Fatalf("microphone text %q missing; texts: %v", text, tester.Texts())
+		}
+	}
+	if got := tester.OwnedWrites(); len(got) != 0 {
+		t.Fatalf("owned signal writes in microphone settings: %v", got)
+	}
+	if got := tester.Untracked(); len(got) != 0 {
+		t.Fatalf("untracked signal reads in microphone settings: %v", got)
+	}
+}
+
+func TestPlaybackPageExplainsMicrophonePermission(t *testing.T) {
+	store := testStore(t)
+	store.Microphone.Set(model.MicrophoneState{Supported: true, Permission: model.MicrophonePermissionNotDetermined, Gain: 1, Reverb: 0.3, PopFilter: true})
+	tester := openSettings(t, store)
+	if err := tester.Click("Playback"); err != nil {
+		t.Fatalf("open playback: %v", err)
+	}
+	frame(t, tester)
+	if !tester.HasText("When you enable the microphone, the system will ask for permission. OpenKara uses it only to monitor your voice.") {
+		t.Fatalf("permission explanation missing; texts: %v", tester.Texts())
+	}
+	store.Microphone.Set(model.MicrophoneState{Supported: true, Permission: model.MicrophonePermissionDenied, Gain: 1, Reverb: 0.3, PopFilter: true})
+	frame(t, tester)
+	for _, text := range []string{"Microphone access is off for OpenKara. Open system settings and allow microphone access.", "Open system settings"} {
+		if !tester.HasText(text) {
+			t.Fatalf("denied text %q missing; texts: %v", text, tester.Texts())
+		}
+	}
+}
+
 func TestGeneralPageSections(t *testing.T) {
 	store := testStore(t)
 	tester := openSettings(t, store)

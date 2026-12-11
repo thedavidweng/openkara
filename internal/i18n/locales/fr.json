@@ -720,6 +720,27 @@
       "enable": "Activer le fondu enchaîné",
       "duration": "Durée"
     },
+    "microphone": {
+      "label": "Microphone",
+      "description": "Entendez votre voix avec la musique. Elle est mixée uniquement vers la sortie locale — jamais enregistrée, transposée ni envoyée vers AirPlay.",
+      "enable": "Activer le monitoring du microphone",
+      "unsupported": "Le monitoring du microphone n’est pas pris en charge sur ce système.",
+      "permissionHint": "À l’activation du microphone, le système demandera l’autorisation. OpenKara l’utilise uniquement pour monitorer votre voix.",
+      "permissionDenied": "L’accès au microphone est désactivé pour OpenKara. Ouvrez les réglages système et autorisez-le pour utiliser le monitoring.",
+      "openSystemSettings": "Ouvrir les réglages système",
+      "openFailed": "Impossible d’ouvrir le microphone. Vérifiez l’appareil puis réessayez.",
+      "systemDefault": "Réglage système par défaut",
+      "device": "Périphérique d’entrée",
+      "deviceHint": "Choisissez le microphone à monitorer.",
+      "volume": "Niveau du micro",
+      "reverb": "Réverbération",
+      "inputLevel": "Niveau d’entrée",
+      "popFilter": "Filtre anti-pop",
+      "popFilterHint": "Réduit les explosions basses des plosives sans affecter l’accompagnement.",
+      "exclusive": "Mode exclusif",
+      "exclusiveHint": "Utilise des tampons audio plus courts. Les autres apps peuvent perdre l’accès à l’appareil pendant l’activation.",
+      "exclusiveFallback": "Le mode exclusif n'est pas disponible sur cet appareil ; le mode partagé est utilisé."
+    },
     "language": {
       "label": "Langue",
       "description": "Choose the language used in OpenKara."

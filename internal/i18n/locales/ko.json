@@ -719,6 +719,27 @@
       "enable": "크로스페이드 켜기",
       "duration": "지속 시간"
     },
+    "microphone": {
+      "label": "마이크",
+      "description": "내 목소리를 음악과 함께 들을 수 있습니다. 로컬 출력에만 섞이며 녹음되거나 음정이 바뀌거나 AirPlay로 전송되지 않습니다.",
+      "enable": "마이크 모니터링 켜기",
+      "unsupported": "이 시스템에서는 마이크 모니터링을 지원하지 않습니다.",
+      "permissionHint": "마이크를 켜면 시스템이 권한을 요청합니다. OpenKara는 목소리 모니터링에만 사용합니다.",
+      "permissionDenied": "OpenKara의 마이크 접근이 꺼져 있습니다. 시스템 설정을 열어 허용한 후 모니터링을 사용하세요.",
+      "openSystemSettings": "시스템 설정 열기",
+      "openFailed": "마이크를 열 수 없습니다. 기기를 확인하고 다시 시도하세요.",
+      "systemDefault": "시스템 기본값",
+      "device": "입력 장치",
+      "deviceHint": "모니터링할 마이크를 선택합니다.",
+      "volume": "마이크 레벨",
+      "reverb": "리버브",
+      "inputLevel": "입력 레벨",
+      "popFilter": "팝 필터",
+      "popFilterHint": "반주에 영향을 주지 않으면서 파열음의 저음 충격을 줄입니다.",
+      "exclusive": "독점 모드",
+      "exclusiveHint": "더 짧은 오디오 버퍼를 사용합니다. 켜져 있는 동안 다른 앱이 기기에 접근하지 못할 수 있습니다.",
+      "exclusiveFallback": "이 장치에서는 독점 모드를 사용할 수 없습니다. 공유 모드를 사용합니다."
+    },
     "language": {
       "label": "언어",
       "description": "Choose the language used in OpenKara."

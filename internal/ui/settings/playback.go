@@ -3,10 +3,12 @@ package settings
 import (
 	"context"
 	"fmt"
+	"runtime"
 
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/thedavidweng/openkara/internal/config"
+	"github.com/thedavidweng/openkara/internal/model"
 	appstate "github.com/thedavidweng/openkara/internal/ui/state"
 	"github.com/thedavidweng/openkara/internal/ui/uikit"
 )
@@ -30,6 +32,7 @@ func playbackPage(store *appstate.Store, theme uikit.Theme) {
 	section(store, "settings.eq.label", func() { equalizerSettings(store, theme) })
 	section(store, "settings.crossfade.label", func() { crossfadeSettings(store, theme) })
 	section(store, "settings.outputDevice.label", func() { outputDeviceRow(store) })
+	section(store, "settings.microphone.label", func() { microphoneSettings(store, theme) })
 }
 
 func equalizerSettings(store *appstate.Store, theme uikit.Theme) {
@@ -184,5 +187,147 @@ func outputDeviceRow(store *appstate.Store) {
 	watchChanges(selected.Get, func(string, string) {
 		store.AudioOutputDevice.Set("")
 		persistConfig(store, tr(store, "settings.outputDevice.label"), func(c *config.AppConfig) { c.OutputDeviceID = nil })
+	})
+}
+
+func microphoneSettings(store *appstate.Store, theme uikit.Theme) {
+	ui.Current().After(0, store.RefreshMicrophone)
+	enabled := ui.NewSignal(store.Microphone.Peek().Enabled)
+	syncingEnabled := false
+	ui.Watch(func() bool { return store.Microphone.Get().Enabled }, func(value, _ bool) {
+		if value != enabled.Peek() {
+			syncingEnabled = true
+			enabled.Set(value)
+			syncingEnabled = false
+		}
+	})
+	settingRow(store, "settings.microphone.enable", "settings.microphone.description", func() {
+		switchControl(store, tr(store, "settings.microphone.enable"), enabled)
+	})
+	watchChanges(enabled.Get, func(value, _ bool) {
+		if !syncingEnabled {
+			store.SetMicrophoneEnabled(value)
+		}
+	})
+
+	ui.Dynamic(func() {
+		state := store.Microphone.Get()
+		if !state.Supported {
+			ui.Text(trd(store, "settings.microphone.unsupported")).Style(style.FontSize(theme.Type.Caption+1), style.TextColor(theme.TextDim), style.Padding(2, 0, 6, 0))
+			return
+		}
+		if state.Permission == model.MicrophonePermissionDenied {
+			ui.Column().Style(style.Width(style.Fill), style.Gap(5), style.Padding(3, 0, 7, 0)).Children(func() {
+				ui.Text(trd(store, "settings.microphone.permissionDenied")).Style(style.FontSize(theme.Type.Caption+1), style.TextColor(style.Palette.Danger), style.LineHeight(1.25))
+				ui.Row().Children(func() {
+					textButton(trd(store, "settings.microphone.openSystemSettings"), store.OpenMicrophoneSystemSettings)
+				})
+			})
+			return
+		}
+		if state.Permission == model.MicrophonePermissionNotDetermined || state.Permission == model.MicrophonePermissionUnknown {
+			ui.Text(trd(store, "settings.microphone.permissionHint")).Style(style.FontSize(theme.Type.Caption+1), style.TextColor(theme.TextDim), style.LineHeight(1.25), style.Padding(2, 0, 6, 0))
+		}
+		if state.Error != "" {
+			key := "settings.microphone.openFailed"
+			if state.Error == model.ErrMicrophonePermissionDenied {
+				key = "settings.microphone.permissionDenied"
+			}
+			ui.Text(trd(store, key)).Style(style.FontSize(theme.Type.Caption+1), style.TextColor(style.Palette.Danger), style.Padding(2, 0, 4, 0))
+		}
+		if !state.Enabled {
+			return
+		}
+		microphoneDeviceControls(store, theme, state)
+		microphoneLevelSlider(store, theme, "settings.microphone.volume", float64(state.Gain), 4, store.SetMicrophoneGain)
+		microphoneLevelSlider(store, theme, "settings.microphone.reverb", float64(state.Reverb), 1, store.SetMicrophoneReverb)
+		ui.Column().Style(style.Width(style.Fill), style.Gap(2), style.Padding(3, 0, 4, 0)).Children(func() {
+			ui.Row().Style(style.Width(style.Fill)).Children(func() {
+				ui.Text(trd(store, "settings.microphone.inputLevel")).Style(style.FontSize(theme.Type.Small), style.TextColor(theme.Text), style.Grow(1))
+			})
+			ui.ProgressBar(func() float64 { return float64(store.MicrophoneLevel.Get()) }).Style(style.Width(style.Fill))
+		})
+		popFilter := ui.NewSignal(state.PopFilter)
+		settingRow(store, "settings.microphone.popFilter", "settings.microphone.popFilterHint", func() {
+			switchControl(store, tr(store, "settings.microphone.popFilter"), popFilter)
+		})
+		watchChanges(popFilter.Get, func(enabled, _ bool) { store.SetMicrophonePopFilter(enabled) })
+		if runtime.GOOS == "windows" {
+			exclusive := ui.NewSignal(state.Exclusive)
+			settingRow(store, "settings.microphone.exclusive", "settings.microphone.exclusiveHint", func() {
+				switchControl(store, tr(store, "settings.microphone.exclusive"), exclusive)
+			})
+			watchChanges(exclusive.Get, func(enabled, _ bool) { store.SetMicrophoneExclusive(enabled) })
+			if state.Exclusive && state.ExclusiveFallback {
+				ui.Text(trd(store, "settings.microphone.exclusiveFallback")).Style(style.FontSize(theme.Type.Caption+1), style.TextColor(theme.TextDim), style.LineHeight(1.25), style.Padding(2, 0, 6, 0))
+			}
+		}
+	})
+}
+
+func microphoneDeviceControls(store *appstate.Store, theme uikit.Theme, state model.MicrophoneState) {
+	defaultLabel := tr(store, "settings.microphone.systemDefault")
+	labels := []string{defaultLabel}
+	ids := map[string]string{defaultLabel: ""}
+	selectedLabel := defaultLabel
+	for _, device := range state.Devices {
+		label := device.Name
+		if device.Default {
+			label = fmt.Sprintf("%s (%s)", device.Name, defaultLabel)
+		}
+		labels = append(labels, label)
+		ids[label] = device.ID
+		if device.ID == state.DeviceID {
+			selectedLabel = label
+		}
+	}
+	selected := ui.NewSignal(selectedLabel)
+	syncing := false
+	settingRow(store, "settings.microphone.device", "settings.microphone.deviceHint", func() {
+		ui.Select(selected, labels).Label(tr(store, "settings.microphone.device")).Style(style.Width(190))
+	})
+	ui.Watch(func() string { return store.Microphone.Get().DeviceID }, func(id, _ string) {
+		for label, candidate := range ids {
+			if candidate == id && selected.Peek() != label {
+				syncing = true
+				selected.Set(label)
+				syncing = false
+			}
+		}
+	})
+	watchChanges(selected.Get, func(label, _ string) {
+		if !syncing {
+			store.SetMicrophoneDevice(ids[label])
+		}
+	})
+}
+
+func microphoneLevelSlider(store *appstate.Store, theme uikit.Theme, labelKey string, initial, maximum float64, commit func(float32)) {
+	value := ui.NewSignal(initial)
+	syncing := false
+	var watchStore func(float32, float32)
+	watchStore = func(next, _ float32) {
+		if float64(next) != value.Peek() {
+			syncing = true
+			value.Set(float64(next))
+			syncing = false
+		}
+	}
+	if labelKey == "settings.microphone.volume" {
+		ui.Watch(func() float32 { return store.Microphone.Get().Gain }, watchStore)
+	} else {
+		ui.Watch(func() float32 { return store.Microphone.Get().Reverb }, watchStore)
+	}
+	watchChanges(value.Get, func(next, _ float64) {
+		if !syncing {
+			commit(float32(next))
+		}
+	})
+	ui.Column().Style(style.Width(style.Fill), style.Gap(2), style.Padding(2, 0)).Children(func() {
+		ui.Row().Style(style.Width(style.Fill)).Children(func() {
+			ui.Text(trd(store, labelKey)).Style(style.FontSize(theme.Type.Small), style.TextColor(theme.Text), style.Grow(1))
+			ui.Text(func() string { return fmt.Sprintf("%.0f%%", value.Get()*100) }).Style(style.FontSize(theme.Type.Caption), style.TextColor(theme.TextDim), style.Width(46), style.TextAlign(style.End))
+		})
+		ui.Slider(value, 0, maximum).Label(tr(store, labelKey)).Style(style.Width(style.Fill), style.MinHeight(24))
 	})
 }

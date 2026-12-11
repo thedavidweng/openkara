@@ -723,6 +723,27 @@
       "enable": "啟用交叉淡化",
       "duration": "持續時間"
     },
+    "microphone": {
+      "label": "麥克風",
+      "description": "伴著音樂即時聽到自己的聲音。聲音只混入本機輸出，不會錄音、變調或傳送到 AirPlay。",
+      "enable": "啟用麥克風監聽",
+      "unsupported": "此系統不支援麥克風監聽。",
+      "permissionHint": "首次啟用麥克風時，系統會詢問權限。OpenKara 只用它即時監聽你的聲音。",
+      "permissionDenied": "OpenKara 的麥克風存取已關閉。請打開系統設定並允許後，再使用麥克風監聽。",
+      "openSystemSettings": "打開系統設定",
+      "openFailed": "無法打開麥克風。請檢查裝置後重試。",
+      "systemDefault": "系統預設",
+      "device": "輸入裝置",
+      "deviceHint": "選擇要監聽的麥克風。",
+      "volume": "麥克風音量",
+      "reverb": "混響",
+      "inputLevel": "輸入電平",
+      "popFilter": "防爆音濾波器",
+      "popFilterHint": "減少噴麥的低頻衝擊，不影響伴奏。",
+      "exclusive": "獨佔模式",
+      "exclusiveHint": "使用更短的音訊緩衝區。啟用時其他應用程式可能無法存取此裝置。",
+      "exclusiveFallback": "此裝置不支援獨佔模式，已改用共用模式。"
+    },
     "language": {
       "label": "語言",
       "description": "Choose the language used in OpenKara."

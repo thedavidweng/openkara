@@ -923,6 +923,27 @@
       "enable": "Enable crossfade",
       "duration": "Duration"
     },
+    "microphone": {
+      "label": "Microphone",
+      "description": "Hear your voice with the music. It goes only to local output; it is never recorded, pitch-shifted, or sent to AirPlay.",
+      "enable": "Enable microphone monitoring",
+      "unsupported": "Microphone monitoring is not supported on this system.",
+      "permissionHint": "When you enable the microphone, the system will ask for permission. OpenKara uses it only to monitor your voice.",
+      "permissionDenied": "Microphone access is off for OpenKara. Open system settings and allow microphone access.",
+      "openSystemSettings": "Open system settings",
+      "openFailed": "The microphone could not be opened. Check the device and try again.",
+      "systemDefault": "System default",
+      "device": "Input device",
+      "deviceHint": "Choose which microphone is monitored.",
+      "volume": "Mic level",
+      "reverb": "Reverb",
+      "inputLevel": "Input level",
+      "popFilter": "Pop filter",
+      "popFilterHint": "Reduce plosive thumps without affecting the backing track.",
+      "exclusive": "Exclusive mode",
+      "exclusiveHint": "Use shorter audio buffers. Other apps may lose access to the device while enabled.",
+      "exclusiveFallback": "Exclusive mode isn't available on this device; using shared mode."
+    },
     "language": {
       "label": "Language",
       "description": "Choose the language used in OpenKara."

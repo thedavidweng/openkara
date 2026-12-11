@@ -784,6 +784,27 @@
       "enable": "启用淡入淡出",
       "duration": "时长"
     },
+    "microphone": {
+      "label": "麦克风",
+      "description": "伴着音乐实时听到自己的声音。声音只混入本地输出，不会录音、变调或发送到 AirPlay。",
+      "enable": "启用麦克风监听",
+      "unsupported": "此系统不支持麦克风监听。",
+      "permissionHint": "首次启用麦克风时，系统会询问权限。OpenKara 只用它实时监听你的声音。",
+      "permissionDenied": "OpenKara 的麦克风访问已关闭。请打开系统设置并允许后，再使用麦克风监听。",
+      "openSystemSettings": "打开系统设置",
+      "openFailed": "无法打开麦克风。请检查设备后重试。",
+      "systemDefault": "系统默认",
+      "device": "输入设备",
+      "deviceHint": "选择要监听的麦克风。",
+      "volume": "麦克风音量",
+      "reverb": "混响",
+      "inputLevel": "输入电平",
+      "popFilter": "防爆音滤波器",
+      "popFilterHint": "减少喷麦的低频冲击，不影响伴奏。",
+      "exclusive": "独占模式",
+      "exclusiveHint": "使用更短的音频缓冲区。启用时其他应用可能无法访问此设备。",
+      "exclusiveFallback": "此设备不支持独占模式，已改用共享模式。"
+    },
     "language": {
       "label": "语言",
       "description": "选择 OpenKara 使用的语言。"

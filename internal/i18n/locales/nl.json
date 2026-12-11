@@ -719,6 +719,27 @@
       "enable": "Crossfade inschakelen",
       "duration": "Duur"
     },
+    "microphone": {
+      "label": "Microfoon",
+      "description": "Hoor je stem met de muziek mee. Deze wordt alleen lokaal gemengd — nooit opgenomen, van toonhoogte veranderd of naar AirPlay gestuurd.",
+      "enable": "Microfoonmonitoring inschakelen",
+      "unsupported": "Microfoonmonitoring wordt op dit systeem niet ondersteund.",
+      "permissionHint": "Wanneer je de microfoon inschakelt, vraagt het systeem om toestemming. OpenKara gebruikt die alleen om je stem te monitoren.",
+      "permissionDenied": "Microfoontoegang is uitgeschakeld voor OpenKara. Open de systeeminstellingen en sta deze toe om monitoring te gebruiken.",
+      "openSystemSettings": "Systeeminstellingen openen",
+      "openFailed": "De microfoon kon niet worden geopend. Controleer het apparaat en probeer opnieuw.",
+      "systemDefault": "Systeemstandaard",
+      "device": "Invoerapparaat",
+      "deviceHint": "Kies welke microfoon wordt gemonitord.",
+      "volume": "Microfoonvolume",
+      "reverb": "Galm",
+      "inputLevel": "Invoerniveau",
+      "popFilter": "Popfilter",
+      "popFilterHint": "Vermindert plosieve dreunen zonder de begeleiding te beïnvloeden.",
+      "exclusive": "Exclusieve modus",
+      "exclusiveHint": "Gebruikt kortere audiobuffers. Andere apps kunnen het apparaat mogelijk niet gebruiken terwijl dit aan staat.",
+      "exclusiveFallback": "De exclusieve modus is niet beschikbaar op dit apparaat; de gedeelde modus wordt gebruikt."
+    },
     "language": {
       "label": "Taal",
       "description": "Choose the language used in OpenKara."

@@ -720,6 +720,27 @@
       "enable": "Activar fundido cruzado",
       "duration": "Duración"
     },
+    "microphone": {
+      "label": "Micrófono",
+      "description": "Escucha tu voz con la música. Solo se mezcla en la salida local: nunca se graba, cambia de tono ni se envía a AirPlay.",
+      "enable": "Activar monitorización de micrófono",
+      "unsupported": "La monitorización de micrófono no es compatible con este sistema.",
+      "permissionHint": "Al activar el micrófono, el sistema pedirá permiso. OpenKara solo lo usa para monitorizar tu voz.",
+      "permissionDenied": "El acceso al micrófono está desactivado para OpenKara. Abre la configuración del sistema y permítelo para usar la monitorización.",
+      "openSystemSettings": "Abrir configuración del sistema",
+      "openFailed": "No se pudo abrir el micrófono. Comprueba el dispositivo e inténtalo de nuevo.",
+      "systemDefault": "Predeterminado del sistema",
+      "device": "Dispositivo de entrada",
+      "deviceHint": "Elige qué micrófono se monitoriza.",
+      "volume": "Nivel del micrófono",
+      "reverb": "Reverberación",
+      "inputLevel": "Nivel de entrada",
+      "popFilter": "Filtro antipop",
+      "popFilterHint": "Reduce los golpes de las consonantes explosivas sin afectar a la pista de acompañamiento.",
+      "exclusive": "Modo exclusivo",
+      "exclusiveHint": "Usa búferes de audio más cortos. Otras aplicaciones pueden perder acceso al dispositivo mientras está activado.",
+      "exclusiveFallback": "El modo exclusivo no está disponible en este dispositivo; se usará el modo compartido."
+    },
     "language": {
       "label": "Idioma",
       "description": "Choose the language used in OpenKara."

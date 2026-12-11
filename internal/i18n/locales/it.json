@@ -720,6 +720,27 @@
       "enable": "Abilita dissolvenza incrociata",
       "duration": "Durata"
     },
+    "microphone": {
+      "label": "Microfono",
+      "description": "Ascolta la tua voce insieme alla musica. Viene mixata solo nell’uscita locale: mai registrata, trasportata o inviata ad AirPlay.",
+      "enable": "Attiva monitoraggio microfono",
+      "unsupported": "Il monitoraggio del microfono non è supportato su questo sistema.",
+      "permissionHint": "Quando attivi il microfono, il sistema chiederà l’autorizzazione. OpenKara la usa solo per monitorare la tua voce.",
+      "permissionDenied": "L’accesso al microfono è disattivato per OpenKara. Apri le impostazioni di sistema e consentilo per usare il monitoraggio.",
+      "openSystemSettings": "Apri impostazioni di sistema",
+      "openFailed": "Impossibile aprire il microfono. Controlla il dispositivo e riprova.",
+      "systemDefault": "Predefinito di sistema",
+      "device": "Dispositivo di ingresso",
+      "deviceHint": "Scegli quale microfono monitorare.",
+      "volume": "Livello microfono",
+      "reverb": "Riverbero",
+      "inputLevel": "Livello di ingresso",
+      "popFilter": "Filtro anti-pop",
+      "popFilterHint": "Riduce i colpi delle consonanti esplosive senza alterare la base.",
+      "exclusive": "Modalità esclusiva",
+      "exclusiveHint": "Usa buffer audio più brevi. Altre app potrebbero perdere l’accesso al dispositivo mentre è attiva.",
+      "exclusiveFallback": "La modalità esclusiva non è disponibile su questo dispositivo; viene usata la modalità condivisa."
+    },
     "language": {
       "label": "Lingua",
       "description": "Choose the language used in OpenKara."

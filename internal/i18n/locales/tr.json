@@ -719,6 +719,27 @@
       "enable": "Çapraz geçişi etkinleştir",
       "duration": "Süre"
     },
+    "microphone": {
+      "label": "Mikrofon",
+      "description": "Sesinizi müzikle birlikte duyun. Yalnızca yerel çıkışa karıştırılır — asla kaydedilmez, perdesi değiştirilmez veya AirPlay’e gönderilmez.",
+      "enable": "Mikrofon izlemeyi etkinleştir",
+      "unsupported": "Mikrofon izleme bu sistemde desteklenmiyor.",
+      "permissionHint": "Mikrofonu etkinleştirdiğinizde sistem izin ister. OpenKara bunu yalnızca sesinizi izlemek için kullanır.",
+      "permissionDenied": "OpenKara için mikrofon erişimi kapalı. İzlemeyi kullanmak için sistem ayarlarını açıp izin verin.",
+      "openSystemSettings": "Sistem ayarlarını aç",
+      "openFailed": "Mikrofon açılamadı. Cihazı kontrol edip yeniden deneyin.",
+      "systemDefault": "Sistem varsayılanı",
+      "device": "Giriş aygıtı",
+      "deviceHint": "İzlenecek mikrofonu seçin.",
+      "volume": "Mikrofon seviyesi",
+      "reverb": "Yankı",
+      "inputLevel": "Giriş seviyesi",
+      "popFilter": "Patlama filtresi",
+      "popFilterHint": "Altyapıyı etkilemeden patlamalı ünsüzlerin bas darbelerini azaltır.",
+      "exclusive": "Özel mod",
+      "exclusiveHint": "Daha kısa ses arabellekleri kullanır. Etkinken diğer uygulamalar aygıta erişemeyebilir.",
+      "exclusiveFallback": "Özel mod bu cihazda kullanılamıyor; paylaşılan mod kullanılıyor."
+    },
     "language": {
       "label": "Dil",
       "description": "Choose the language used in OpenKara."

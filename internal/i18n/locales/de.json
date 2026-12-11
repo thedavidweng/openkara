@@ -719,6 +719,27 @@
       "enable": "Überblendung aktivieren",
       "duration": "Dauer"
     },
+    "microphone": {
+      "label": "Mikrofon",
+      "description": "Höre deine Stimme zusammen mit der Musik. Sie wird nur lokal eingemischt — nie aufgenommen, in der Tonhöhe verändert oder an AirPlay gesendet.",
+      "enable": "Mikrofon-Monitoring aktivieren",
+      "unsupported": "Mikrofon-Monitoring wird auf diesem System nicht unterstützt.",
+      "permissionHint": "Beim Aktivieren fragt das System nach der Mikrofonberechtigung. OpenKara verwendet sie nur zum Mithören deiner Stimme.",
+      "permissionDenied": "Der Mikrofonzugriff für OpenKara ist deaktiviert. Öffne die Systemeinstellungen und erlaube ihn, um das Monitoring zu verwenden.",
+      "openSystemSettings": "Systemeinstellungen öffnen",
+      "openFailed": "Das Mikrofon konnte nicht geöffnet werden. Prüfe das Gerät und versuche es erneut.",
+      "systemDefault": "Systemstandard",
+      "device": "Eingabegerät",
+      "deviceHint": "Wähle, welches Mikrofon überwacht wird.",
+      "volume": "Mikrofonpegel",
+      "reverb": "Hall",
+      "inputLevel": "Eingangspegel",
+      "popFilter": "Popfilter",
+      "popFilterHint": "Reduziert Plosivstöße, ohne die Begleitspur zu beeinflussen.",
+      "exclusive": "Exklusivmodus",
+      "exclusiveHint": "Verwendet kürzere Audiopuffer. Andere Apps können währenddessen möglicherweise nicht auf das Gerät zugreifen.",
+      "exclusiveFallback": "Der exklusive Modus ist auf diesem Gerät nicht verfügbar; der gemeinsame Modus wird verwendet."
+    },
     "language": {
       "label": "Sprache",
       "description": "Choose the language used in OpenKara."

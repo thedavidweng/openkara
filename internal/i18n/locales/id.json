@@ -719,6 +719,27 @@
       "enable": "Aktifkan crossfade",
       "duration": "Durasi"
     },
+    "microphone": {
+      "label": "Mikrofon",
+      "description": "Dengarkan suara Anda bersama musik. Suara hanya dicampur ke output lokal — tidak pernah direkam, diubah nada, atau dikirim ke AirPlay.",
+      "enable": "Aktifkan pemantauan mikrofon",
+      "unsupported": "Pemantauan mikrofon tidak didukung di sistem ini.",
+      "permissionHint": "Saat mikrofon diaktifkan, sistem akan meminta izin. OpenKara hanya menggunakannya untuk memantau suara Anda.",
+      "permissionDenied": "Akses mikrofon untuk OpenKara nonaktif. Buka pengaturan sistem dan izinkan untuk menggunakan pemantauan.",
+      "openSystemSettings": "Buka pengaturan sistem",
+      "openFailed": "Mikrofon tidak dapat dibuka. Periksa perangkat lalu coba lagi.",
+      "systemDefault": "Default sistem",
+      "device": "Perangkat input",
+      "deviceHint": "Pilih mikrofon yang dipantau.",
+      "volume": "Level mikrofon",
+      "reverb": "Reverb",
+      "inputLevel": "Level input",
+      "popFilter": "Filter pop",
+      "popFilterHint": "Mengurangi hentakan plosif tanpa memengaruhi backing track.",
+      "exclusive": "Mode eksklusif",
+      "exclusiveHint": "Menggunakan buffer audio yang lebih pendek. Aplikasi lain mungkin kehilangan akses ke perangkat saat aktif.",
+      "exclusiveFallback": "Mode eksklusif tidak tersedia di perangkat ini; mode bersama digunakan."
+    },
     "language": {
       "label": "Bahasa",
       "description": "Choose the language used in OpenKara."

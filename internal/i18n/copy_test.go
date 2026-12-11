@@ -26,6 +26,18 @@ func flattenedStrings(value any, prefix string, out map[string]string) map[strin
 	return out
 }
 
+func TestMicrophoneExclusiveFallbackCopyExists(t *testing.T) {
+	catalogs, err := loadCatalogs()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for locale, catalog := range catalogs {
+		if flattenedStrings(catalog, "", nil)["settings.microphone.exclusiveFallback"] == "" {
+			t.Errorf("%s missing microphone shared-mode copy", locale)
+		}
+	}
+}
+
 func TestUserFacingCopyAvoidsImplementationTalk(t *testing.T) {
 	catalogs, err := loadCatalogs()
 	if err != nil {

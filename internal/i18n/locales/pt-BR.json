@@ -720,6 +720,27 @@
       "enable": "Ativar crossfade",
       "duration": "Duração"
     },
+    "microphone": {
+      "label": "Microfone",
+      "description": "Ouça sua voz com a música. Ela é mixada apenas na saída local — nunca gravada, transposta ou enviada ao AirPlay.",
+      "enable": "Ativar monitoramento do microfone",
+      "unsupported": "O monitoramento de microfone não é compatível neste sistema.",
+      "permissionHint": "Ao ativar o microfone, o sistema pedirá permissão. O OpenKara a usa apenas para monitorar sua voz.",
+      "permissionDenied": "O acesso ao microfone está desativado para o OpenKara. Abra as configurações do sistema e permita para usar o monitoramento.",
+      "openSystemSettings": "Abrir configurações do sistema",
+      "openFailed": "Não foi possível abrir o microfone. Verifique o dispositivo e tente novamente.",
+      "systemDefault": "Padrão do sistema",
+      "device": "Dispositivo de entrada",
+      "deviceHint": "Escolha qual microfone será monitorado.",
+      "volume": "Nível do microfone",
+      "reverb": "Reverb",
+      "inputLevel": "Nível de entrada",
+      "popFilter": "Filtro antipop",
+      "popFilterHint": "Reduz impactos graves de plosivas sem afetar o acompanhamento.",
+      "exclusive": "Modo exclusivo",
+      "exclusiveHint": "Usa buffers de áudio mais curtos. Outros apps podem perder acesso ao dispositivo enquanto estiver ativo.",
+      "exclusiveFallback": "O modo exclusivo não está disponível neste dispositivo; o modo compartilhado será usado."
+    },
     "language": {
       "label": "Idioma",
       "description": "Choose the language used in OpenKara."

@@ -721,6 +721,27 @@
       "enable": "Włącz płynne przejście",
       "duration": "Czas trwania"
     },
+    "microphone": {
+      "label": "Mikrofon",
+      "description": "Słyszysz swój głos razem z muzyką. Jest mieszany tylko do lokalnego wyjścia — nigdy nagrywany, transponowany ani wysyłany do AirPlay.",
+      "enable": "Włącz monitorowanie mikrofonu",
+      "unsupported": "Monitorowanie mikrofonu nie jest obsługiwane na tym systemie.",
+      "permissionHint": "Przy włączaniu mikrofonu system poprosi o zgodę. OpenKara używa go tylko do monitorowania głosu.",
+      "permissionDenied": "Dostęp do mikrofonu jest wyłączony dla OpenKara. Otwórz ustawienia systemowe i zezwól na niego, aby używać monitorowania.",
+      "openSystemSettings": "Otwórz ustawienia systemowe",
+      "openFailed": "Nie można otworzyć mikrofonu. Sprawdź urządzenie i spróbuj ponownie.",
+      "systemDefault": "Domyślne systemowe",
+      "device": "Urządzenie wejściowe",
+      "deviceHint": "Wybierz monitorowany mikrofon.",
+      "volume": "Poziom mikrofonu",
+      "reverb": "Pogłos",
+      "inputLevel": "Poziom wejścia",
+      "popFilter": "Filtr pop",
+      "popFilterHint": "Redukuje uderzenia głosek wybuchowych bez wpływu na podkład.",
+      "exclusive": "Tryb wyłączny",
+      "exclusiveHint": "Używa krótszych buforów audio. Inne aplikacje mogą stracić dostęp do urządzenia, gdy tryb jest włączony.",
+      "exclusiveFallback": "Tryb wyłączny nie jest dostępny na tym urządzeniu; używany jest tryb współdzielony."
+    },
     "language": {
       "label": "Język",
       "description": "Choose the language used in OpenKara."

@@ -719,6 +719,27 @@
       "enable": "クロスフェードを有効化",
       "duration": "長さ"
     },
+    "microphone": {
+      "label": "マイク",
+      "description": "歌声を音楽と一緒に聴けます。ローカル出力にだけ混ざり、録音・ピッチ変更・AirPlayへの送信はされません。",
+      "enable": "マイクモニタリングを有効化",
+      "unsupported": "このシステムではマイクモニタリングに対応していません。",
+      "permissionHint": "マイクを有効にすると、システムが許可を求めます。OpenKaraは音声のモニタリングにだけ使用します。",
+      "permissionDenied": "OpenKaraのマイクアクセスはオフです。システム設定で許可してからモニタリングを使用してください。",
+      "openSystemSettings": "システム設定を開く",
+      "openFailed": "マイクを開けませんでした。デバイスを確認して再試行してください。",
+      "systemDefault": "システム標準",
+      "device": "入力デバイス",
+      "deviceHint": "モニタリングするマイクを選択します。",
+      "volume": "マイクレベル",
+      "reverb": "リバーブ",
+      "inputLevel": "入力レベル",
+      "popFilter": "ポップフィルター",
+      "popFilterHint": "伴奏に影響せず、破裂音の低音の衝撃を抑えます。",
+      "exclusive": "排他モード",
+      "exclusiveHint": "より短いオーディオバッファーを使います。有効な間、他のAppがデバイスにアクセスできないことがあります。",
+      "exclusiveFallback": "このデバイスでは排他モードを使用できません。共有モードを使用します。"
+    },
     "language": {
       "label": "言語",
       "description": "Choose the language used in OpenKara."

@@ -719,6 +719,27 @@
       "enable": "Bật chuyển tiếp mờ dần",
       "duration": "Thời lượng"
     },
+    "microphone": {
+      "label": "Micrô",
+      "description": "Nghe giọng của bạn cùng với nhạc. Giọng chỉ được trộn vào đầu ra cục bộ — không bao giờ được ghi, đổi cao độ hoặc gửi tới AirPlay.",
+      "enable": "Bật nghe micrô",
+      "unsupported": "Hệ thống này không hỗ trợ nghe micrô.",
+      "permissionHint": "Khi bạn bật micrô, hệ thống sẽ yêu cầu quyền. OpenKara chỉ dùng quyền này để nghe giọng của bạn.",
+      "permissionDenied": "Quyền truy cập micrô của OpenKara đang tắt. Mở cài đặt hệ thống và cho phép để sử dụng tính năng nghe.",
+      "openSystemSettings": "Mở cài đặt hệ thống",
+      "openFailed": "Không thể mở micrô. Kiểm tra thiết bị rồi thử lại.",
+      "systemDefault": "Mặc định hệ thống",
+      "device": "Thiết bị đầu vào",
+      "deviceHint": "Chọn micrô cần nghe.",
+      "volume": "Mức micrô",
+      "reverb": "Reverb",
+      "inputLevel": "Mức đầu vào",
+      "popFilter": "Bộ lọc pop",
+      "popFilterHint": "Giảm tiếng bật hơi tần số thấp mà không ảnh hưởng đến nhạc nền.",
+      "exclusive": "Chế độ độc quyền",
+      "exclusiveHint": "Dùng bộ đệm âm thanh ngắn hơn. Các ứng dụng khác có thể mất quyền truy cập thiết bị khi đang bật.",
+      "exclusiveFallback": "Chế độ độc quyền không khả dụng trên thiết bị này; đang dùng chế độ chia sẻ."
+    },
     "language": {
       "label": "Ngôn ngữ",
       "description": "Choose the language used in OpenKara."
