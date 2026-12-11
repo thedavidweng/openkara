@@ -8,6 +8,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -18,7 +20,7 @@ import (
 type fakeBackend struct {
 	segment         int
 	inputs, outputs []TensorSpec
-	runs            int
+	runs            atomic.Int32
 }
 
 func newFakeBackend(segment int) *fakeBackend {
@@ -32,7 +34,7 @@ func (f *fakeBackend) TensorSpecs() (inputs, outputs []TensorSpec) {
 	return cloneSpecs(f.inputs), cloneSpecs(f.outputs)
 }
 func (f *fakeBackend) Run(ctx context.Context, in, out map[string][]float32) error {
-	f.runs++
+	f.runs.Add(1)
 	mix := in["mix"]
 	t := ForwardFrames(f.segment)
 	sout := out["spectral_out"]
@@ -117,8 +119,8 @@ func TestEndToEndFakeBackendWritesTwoAndFourStemFiles(t *testing.T) {
 				t.Fatalf("%s is not a playable stem container", p)
 			}
 		}
-		if backend.runs != 1 {
-			t.Fatalf("runs=%d", backend.runs)
+		if backend.runs.Load() != 1 {
+			t.Fatalf("runs=%d", backend.runs.Load())
 		}
 	}
 }
@@ -141,8 +143,8 @@ func TestCacheHitDoesNotRunBackend(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	if !st.CacheHit || backend.runs != 1 {
-		t.Fatalf("cache hit %v runs %d", st.CacheHit, backend.runs)
+	if !st.CacheHit || backend.runs.Load() != 1 {
+		t.Fatalf("cache hit %v runs %d", st.CacheHit, backend.runs.Load())
 	}
 }
 
@@ -268,9 +270,12 @@ func TestDowngradeStemsMixesPadsNormalizesAndCleansFiles(t *testing.T) {
 type storedStemStore struct {
 	recordingStemStore
 	recordsBySong map[string]StemCacheRecord
+	mu            sync.Mutex
 }
 
 func (s *storedStemStore) LoadStems(_ context.Context, id string) (*StemCacheRecord, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	if record, ok := s.recordsBySong[id]; ok {
 		copy := record
 		return &copy, nil
@@ -278,6 +283,8 @@ func (s *storedStemStore) LoadStems(_ context.Context, id string) (*StemCacheRec
 	return nil, nil
 }
 func (s *storedStemStore) ListStems(context.Context) ([]StemCacheRecord, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	out := make([]StemCacheRecord, 0, len(s.recordsBySong))
 	for _, record := range s.recordsBySong {
 		out = append(out, record)
@@ -285,7 +292,9 @@ func (s *storedStemStore) ListStems(context.Context) ([]StemCacheRecord, error) 
 	return out, nil
 }
 func (s *storedStemStore) SaveStems(_ context.Context, r StemCacheRecord) error {
+	s.mu.Lock()
 	s.recordsBySong[r.SongID] = r
+	s.mu.Unlock()
 	return s.recordingStemStore.SaveStems(context.Background(), r)
 }
 
@@ -321,8 +330,8 @@ func TestTauriEraStemRowsHydrateAndCacheHit(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !st.CacheHit || backend.runs != 0 {
-		t.Fatalf("cache hit %v runs %d", st.CacheHit, backend.runs)
+	if !st.CacheHit || backend.runs.Load() != 0 {
+		t.Fatalf("cache hit %v runs %d", st.CacheHit, backend.runs.Load())
 	}
 }
 
@@ -339,16 +348,18 @@ func TestUpgradeAndReSeparateBypassExistingTwoStemCache(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitFor(t, func() bool { return statusOf(svc, "song").State == model.SeparationCompleted })
-	if backend.runs != 1 {
-		t.Fatalf("upgrade did not run backend: %d", backend.runs)
+	if backend.runs.Load() != 1 {
+		t.Fatalf("upgrade did not run backend: %d", backend.runs.Load())
 	}
-	if store.recordsBySong["song"].Mode != model.StemModeFour {
-		t.Fatalf("upgrade record %#v", store.recordsBySong["song"])
+	if record, _ := store.LoadStems(context.Background(), "song"); record == nil || record.Mode != model.StemModeFour {
+		t.Fatalf("upgrade record %#v", record)
 	}
 	if _, err := svc.ReSeparate(context.Background(), "song", model.StemModeTwo); err != nil {
 		t.Fatal(err)
 	}
-	waitFor(t, func() bool { return backend.runs == 2 && statusOf(svc, "song").State == model.SeparationCompleted })
+	waitFor(t, func() bool {
+		return backend.runs.Load() == 2 && statusOf(svc, "song").State == model.SeparationCompleted
+	})
 	if len(store.deleted) == 0 {
 		t.Fatal("re-separation did not clear the stem cache")
 	}

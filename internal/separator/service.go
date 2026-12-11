@@ -62,6 +62,8 @@ type Service struct {
 	batch            model.BatchSeparationStatus
 	batchRunning     bool
 	batchCancel      context.CancelFunc
+	modelBootstrap   model.ModelBootstrapStatus // last published, so queries see progress
+	runtimeStatus    model.RuntimeStatus
 	bootstrap        bool
 	prefsMu          sync.Mutex
 	modelInstallMu   sync.Mutex
@@ -109,6 +111,20 @@ func (s *Service) modelVariant() model.ModelVariant {
 
 func (s *Service) SetHooks(hooks Hooks) { s.hooks = hooks }
 
+func (s *Service) publishModelBootstrap(status model.ModelBootstrapStatus) {
+	s.mu.Lock()
+	s.modelBootstrap = status
+	s.mu.Unlock()
+	publishStatus(s.hooks.Model, status)
+}
+
+func (s *Service) publishRuntimeStatus(status model.RuntimeStatus) {
+	s.mu.Lock()
+	s.runtimeStatus = status
+	s.mu.Unlock()
+	publishStatus(s.hooks.Runtime, status)
+}
+
 func (s *Service) executionProvider() model.ExecutionProvider {
 	_, _, provider := s.separationPrefs()
 	return provider
@@ -134,7 +150,13 @@ func (s *Service) SetModelVariant(variant model.ModelVariant) error {
 	if variant != model.ModelVariantHtdemucs && variant != model.ModelVariantHtdemucsFT {
 		return fmt.Errorf("invalid model variant: %s", variant)
 	}
-	return s.updateRuntimeOptions(func(opts *ServiceOptions) { opts.ModelVariant = variant })
+	if err := s.updateRuntimeOptions(func(opts *ServiceOptions) { opts.ModelVariant = variant }); err != nil {
+		return err
+	}
+	s.mu.Lock()
+	s.modelBootstrap = model.ModelBootstrapStatus{}
+	s.mu.Unlock()
+	return nil
 }
 
 func (s *Service) SetExecutionProvider(provider model.ExecutionProvider) error {
@@ -775,6 +797,13 @@ func (s *Service) CatalogIdentity() (generation uint64, releaseID string) {
 	return catalog.Generation, catalog.ReleaseID
 }
 func (s *Service) ModelBootstrapStatus(ctx context.Context) (model.ModelBootstrapStatus, error) {
+	s.mu.Lock()
+	if s.modelBootstrap.State != "" {
+		status := s.modelBootstrap
+		s.mu.Unlock()
+		return status, nil
+	}
+	s.mu.Unlock()
 	status, err := s.ModelStatus(ctx, nil)
 	if err != nil {
 		return model.ModelBootstrapStatus{}, err
@@ -802,7 +831,7 @@ func (s *Service) ModelStatus(_ context.Context, variant *model.ModelVariant) (m
 	meta := readModelMeta(name)
 	downloaded := meta != nil && modelFileValid(name, meta)
 	_, statErr := os.Stat(name)
-	status := model.ModelStatus{Variant: string(v), Downloaded: downloaded, LegacyInstallPresent: statErr == nil && !downloaded, PinnedVersion: d.ArtifactID}
+	status := model.ModelStatus{Variant: string(v), Downloaded: downloaded, LegacyInstallPresent: statErr == nil && !downloaded, PinnedVersion: d.Tag}
 	if meta != nil {
 		status.InstalledVersion = &meta.Version
 	}
@@ -830,13 +859,13 @@ func (s *Service) CurrentModelBootstrapStatus() model.ModelBootstrapStatus {
 // BootstrapStartup publishes the on-disk bootstrap states and downloads the
 // active model in the background when first-run setup has not completed.
 func (s *Service) BootstrapStartup(ctx context.Context) error {
-	publishStatus(s.hooks.Runtime, s.CurrentRuntimeStatus())
+	s.publishRuntimeStatus(s.CurrentRuntimeStatus())
 	if s.bootstrap {
 		_ = s.activatePendingCandidate()
 		_ = s.probeActiveRuntime()
 	}
 	status := s.CurrentModelBootstrapStatus()
-	publishStatus(s.hooks.Model, status)
+	s.publishModelBootstrap(status)
 	if status.State != model.ModelBootstrapPending {
 		return nil
 	}
@@ -862,7 +891,7 @@ func (s *Service) DeleteModel(ctx context.Context, variant model.ModelVariant) e
 		return err
 	}
 	if variant == s.modelVariant() {
-		publishStatus(s.hooks.Model, s.CurrentModelBootstrapStatus())
+		s.publishModelBootstrap(s.CurrentModelBootstrapStatus())
 	}
 	return nil
 }
@@ -880,18 +909,18 @@ func (s *Service) EnsureModel(ctx context.Context, variant model.ModelVariant) e
 	}
 	name := managedModelPath(s.opts.AppDataDir, variant)
 	st := model.ModelBootstrapStatus{State: model.ModelBootstrapDownloading, ModelPath: name, TotalBytes: &d.Size}
-	publishStatus(s.hooks.Model, st)
+	s.publishModelBootstrap(st)
 	progress := func(done uint64, total *uint64) {
 		st.DownloadedBytes, st.TotalBytes = &done, total
-		publishStatus(s.hooks.Model, st)
+		s.publishModelBootstrap(st)
 	}
 	if err := installModel(ctx, s.opts.HTTPClient, s.opts.AppDataDir, d, catalog.Generation, progress); err != nil {
 		st.State, st.Error = model.ModelBootstrapFailed, cmdErr(model.ErrModelUnavailable, err)
-		publishStatus(s.hooks.Model, st)
+		s.publishModelBootstrap(st)
 		return err
 	}
 	st.State = model.ModelBootstrapReady
-	publishStatus(s.hooks.Model, st)
+	s.publishModelBootstrap(st)
 	return nil
 }
 
@@ -979,17 +1008,17 @@ func (s *Service) probeActiveRuntime() error {
 	status := s.CurrentRuntimeStatus()
 	status.State = model.RuntimeProbing
 	status.DownloadedBytes, status.TotalBytes, status.Error, status.FailurePhase = nil, nil, nil, ""
-	publishStatus(s.hooks.Runtime, status)
+	s.publishRuntimeStatus(status)
 	_, _, provider := s.separationPrefs()
 	if err := s.opts.CommitRuntime(active.libraryPath(s.opts.AppDataDir), EffectiveProvider(provider), active.webgpuPath(s.opts.AppDataDir)); err != nil {
 		status = s.CurrentRuntimeStatus()
 		status.State = model.RuntimeFailed
 		status.Error = cmdErr(model.ErrExecutionProviderUnavailable, err)
 		status.FailurePhase = model.RuntimeFailureProbe
-		publishStatus(s.hooks.Runtime, status)
+		s.publishRuntimeStatus(status)
 		return err
 	}
-	publishStatus(s.hooks.Runtime, s.CurrentRuntimeStatus())
+	s.publishRuntimeStatus(s.CurrentRuntimeStatus())
 	return nil
 }
 
@@ -1009,7 +1038,7 @@ func (s *Service) activatePendingCandidate() error {
 	base.TargetTriple = CurrentTargetTriple()
 	base.DownloadedBytes, base.TotalBytes, base.Error, base.FailurePhase = nil, nil, nil, ""
 	base.State = model.RuntimeProbing
-	publishStatus(s.hooks.Runtime, base)
+	s.publishRuntimeStatus(base)
 	fail := func(err error, phase model.RuntimeBootstrapFailurePhase) error {
 		_ = os.Remove(candidateRuntimePath(s.opts.AppDataDir))
 		status := base
@@ -1019,7 +1048,7 @@ func (s *Service) activatePendingCandidate() error {
 		}
 		status.Error = cmdErr(model.ErrExecutionProviderUnavailable, err)
 		status.FailurePhase = phase
-		publishStatus(s.hooks.Runtime, status)
+		s.publishRuntimeStatus(status)
 		return err
 	}
 	_, _, provider := s.separationPrefs()
@@ -1027,11 +1056,11 @@ func (s *Service) activatePendingCandidate() error {
 		return fail(err, model.RuntimeFailureProbe)
 	}
 	base.State = model.RuntimeActivating
-	publishStatus(s.hooks.Runtime, base)
+	s.publishRuntimeStatus(base)
 	if _, err := activateCandidateRuntime(s.opts.AppDataDir); err != nil {
 		return fail(err, model.RuntimeFailureActivate)
 	}
-	publishStatus(s.hooks.Runtime, s.CurrentRuntimeStatus())
+	s.publishRuntimeStatus(s.CurrentRuntimeStatus())
 	return nil
 }
 
@@ -1046,7 +1075,7 @@ func (s *Service) installRuntimeWithStatus(ctx context.Context, rt *CatalogRunti
 	}
 	st := model.RuntimeStatus{State: state, TargetTriple: CurrentTargetTriple(), TotalBytes: &rt.ByteSize, Version: rt.Runtime.Version}
 	if !alreadyInstalled {
-		publishStatus(s.hooks.Runtime, st)
+		s.publishRuntimeStatus(st)
 	}
 	failurePhase := model.RuntimeFailureDownload
 	installingPublished := false
@@ -1060,12 +1089,12 @@ func (s *Service) installRuntimeWithStatus(ctx context.Context, rt *CatalogRunti
 				st.DownloadedBytes, st.TotalBytes = nil, nil
 			}
 		}
-		publishStatus(s.hooks.Runtime, st)
+		s.publishRuntimeStatus(st)
 	}
 	if _, err := installRuntime(ctx, s.opts.HTTPClient, s.opts.AppDataDir, rt, plugin, progress); err != nil {
 		st.State, st.Error = model.RuntimeFailed, cmdErr(model.ErrRuntimePostDownloadTimeout, err)
 		st.FailurePhase = failurePhase
-		publishStatus(s.hooks.Runtime, st)
+		s.publishRuntimeStatus(st)
 		return err
 	}
 	hadCandidate := readCandidateRuntime(s.opts.AppDataDir) != nil
@@ -1077,7 +1106,7 @@ func (s *Service) installRuntimeWithStatus(ctx context.Context, rt *CatalogRunti
 			return err
 		}
 	}
-	publishStatus(s.hooks.Runtime, s.CurrentRuntimeStatus())
+	s.publishRuntimeStatus(s.CurrentRuntimeStatus())
 	return nil
 }
 
@@ -1089,6 +1118,13 @@ func (s *Service) PrepareRuntime(ctx context.Context) error {
 	return s.installRuntimeWithStatus(ctx, rt, plugin)
 }
 func (s *Service) RuntimeBootstrapStatus(_ context.Context) (model.RuntimeStatus, error) {
+	s.mu.Lock()
+	if s.runtimeStatus.State != "" {
+		status := s.runtimeStatus
+		s.mu.Unlock()
+		return status, nil
+	}
+	s.mu.Unlock()
 	active := readActiveRuntime(s.opts.AppDataDir)
 	if active == nil {
 		return model.RuntimeStatus{State: model.RuntimeMissing, TargetTriple: CurrentTargetTriple()}, nil
@@ -1113,7 +1149,7 @@ func (s *Service) DeleteRuntime(ctx context.Context) error {
 	}
 	err := deleteRuntimeFiles(s.opts.AppDataDir)
 	if err == nil {
-		publishStatus(s.hooks.Runtime, s.CurrentRuntimeStatus())
+		s.publishRuntimeStatus(s.CurrentRuntimeStatus())
 	}
 	return err
 }
@@ -1156,7 +1192,7 @@ func (s *Service) applyRuntimeUpdatePolicy(ctx context.Context, policy config.Up
 	if status.State == model.RuntimeReady {
 		status.State = model.RuntimeUpdateAvailable
 		status.CandidateVersion = &rt.Runtime.Version
-		publishStatus(s.hooks.Runtime, status)
+		s.publishRuntimeStatus(status)
 	}
 	return nil
 }

@@ -22,6 +22,7 @@ import (
 	"github.com/thedavidweng/openkara/internal/config"
 	desktopui "github.com/thedavidweng/openkara/internal/desktop"
 	"github.com/thedavidweng/openkara/internal/i18n"
+	openkaralog "github.com/thedavidweng/openkara/internal/logging"
 )
 
 var instanceName = "OpenKara"
@@ -122,6 +123,9 @@ func appendPendingLaunchURL(pending []string, raw string) []string {
 }
 
 func main() {
+	if logDir, err := config.LogDir(); err == nil {
+		_ = openkaralog.Init(logDir)
+	}
 	openkara.BeginStartupTrace()
 	openkara.TraceStartup("main start")
 	for _, arg := range os.Args[1:] {
@@ -156,7 +160,7 @@ func main() {
 			return
 		}
 		openkara.TraceStartup("single instance lock acquired")
-		rt, err := openkara.NewRuntime(context.Background(), openkara.RuntimeOptions{AppDataDir: os.Getenv("OPENKARA_DATA_DIR"), LibraryRoot: os.Getenv("OPENKARA_LIBRARY_ROOT")})
+		rt, err := openkara.NewRuntime(context.Background(), openkara.RuntimeOptions{AppDataDir: os.Getenv("OPENKARA_DATA_DIR"), AppVersion: mygo.App.Version(), LibraryRoot: os.Getenv("OPENKARA_LIBRARY_ROOT")})
 		if err == nil {
 			openkara.TraceStartup("runtime created")
 		}
