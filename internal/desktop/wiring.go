@@ -54,6 +54,9 @@ func wireEvents(store *appstate.Store) {
 				})
 			},
 			State: func(snapshot model.PlaybackSnapshot) {
+				if services.AirPlay != nil {
+					services.AirPlay.ObserveState(snapshot)
+				}
 				store.Dispatch(func() { store.ApplyPlaybackSnapshot(snapshot) })
 			},
 			Peaks: func(peaks model.PeakLevels) { store.Dispatch(func() { store.Peaks.Set(peaks) }) },

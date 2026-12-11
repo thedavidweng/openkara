@@ -142,6 +142,7 @@ const (
 	AirPlayPhaseIdle          AirPlayOutputPhase = "idle"
 	AirPlayPhaseRouteSelected AirPlayOutputPhase = "route_selected"
 	AirPlayPhaseBuffering     AirPlayOutputPhase = "buffering"
+	AirPlayPhasePlaying       AirPlayOutputPhase = "playing"
 	AirPlayPhaseFailed        AirPlayOutputPhase = "failed"
 )
 

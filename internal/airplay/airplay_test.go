@@ -117,7 +117,7 @@ func TestServiceContractStateAndEvents(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !state.Active || state.Mode != model.AirPlayAudienceLyrics || state.Phase != model.AirPlayPhaseRouteSelected {
+	if !state.Active || state.Mode != model.AirPlayAudienceLyrics || state.Phase != model.AirPlayPhaseBuffering {
 		t.Fatalf("unexpected state %+v", state)
 	}
 	select {
