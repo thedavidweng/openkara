@@ -253,6 +253,22 @@ func (h *Host) InstallSource(ctx context.Context, registryID, packageID, version
 		return fmt.Errorf("package not found: %s", packageID)
 	}
 	pkgCopy := cloneJSON(*pkg)
+	installCtx, cancel := context.WithCancel(ctx)
+	h.mu.Lock()
+	if _, exists := h.installCancels[pkgCopy.SourceID]; exists {
+		h.mu.Unlock()
+		cancel()
+		return fmt.Errorf("source install already running: %s", pkgCopy.SourceID)
+	}
+	h.installCancels[pkgCopy.SourceID] = cancel
+	h.mu.Unlock()
+	defer func() {
+		h.mu.Lock()
+		delete(h.installCancels, pkgCopy.SourceID)
+		h.mu.Unlock()
+		cancel()
+	}()
+	ctx = installCtx
 	wanted := &version
 	if version == "" {
 		wanted = nil
@@ -364,6 +380,45 @@ func (h *Host) RemoveSource(ctx context.Context, sourceID string) error {
 	}
 	_ = h.credentials.Delete("openkara-streaming", sourceID)
 	return h.saveLocked()
+}
+
+func (h *Host) CancelInstallSource(ctx context.Context, sourceID string) error {
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	default:
+	}
+	h.mu.Lock()
+	cancel := h.installCancels[sourceID]
+	h.mu.Unlock()
+	if cancel == nil {
+		return fmt.Errorf("source install not running: %s", sourceID)
+	}
+	cancel()
+	return nil
+}
+
+func (h *Host) PinSource(ctx context.Context, sourceID string, version *string) (model.StreamingSource, error) {
+	select {
+	case <-ctx.Done():
+		return model.StreamingSource{}, ctx.Err()
+	default:
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	stored, ok := h.state.Sources[sourceID]
+	if !ok {
+		return model.StreamingSource{}, fmt.Errorf("source not installed: %s", sourceID)
+	}
+	if version != nil && (stored.Active == nil || stored.Active.Manifest.Version != *version) {
+		return model.StreamingSource{}, errors.New("only the installed version can be pinned")
+	}
+	stored.PinnedVersion = version
+	h.state.Sources[sourceID] = stored
+	if err := h.saveLocked(); err != nil {
+		return model.StreamingSource{}, err
+	}
+	return h.streamingSourceLocked(sourceID, stored), nil
 }
 
 func (h *Host) SetSourceEnabled(ctx context.Context, sourceID string, enabled bool) error {

@@ -382,3 +382,80 @@ func TestCryptoPrimitiveVectors(t *testing.T) {
 		t.Fatal("rsa raw public operation mismatch")
 	}
 }
+
+func TestPinSourcePinsOnlyInstalledVersion(t *testing.T) {
+	fixture := startRegistry(t, pluginSource, nil)
+	h := newTestHost(t)
+	installFixture(t, h, fixture)
+	ctx := context.Background()
+	if _, err := h.PinSource(ctx, "fixture", ptrString("0.9.0")); err == nil {
+		t.Fatal("uninstalled version accepted as a pin")
+	}
+	snapshot, err := h.PinSource(ctx, "fixture", ptrString("1.0.0"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if snapshot.PinnedVersion == nil || *snapshot.PinnedVersion != "1.0.0" {
+		t.Fatalf("pin missing from snapshot %+v", snapshot)
+	}
+	reopened, err := New(Options{DataRoot: h.DataRoot(), Credentials: credentials.NewMemoryStore(), AllowLoopbackHTTP: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sources, err := reopened.ListSources(ctx)
+	if err != nil || len(sources) != 1 || sources[0].PinnedVersion == nil || *sources[0].PinnedVersion != "1.0.0" {
+		t.Fatalf("pin did not persist %#v %v", sources, err)
+	}
+	snapshot, err = h.PinSource(ctx, "fixture", nil)
+	if err != nil || snapshot.PinnedVersion != nil {
+		t.Fatalf("pin did not clear %+v %v", snapshot, err)
+	}
+}
+
+func ptrString(v string) *string { return &v }
+
+type blockingPackageDoer struct {
+	base    HTTPDoer
+	started chan struct{}
+}
+
+func (d *blockingPackageDoer) Do(req *http.Request) (*http.Response, error) {
+	if strings.HasSuffix(req.URL.Path, "/package.tgz") {
+		close(d.started)
+		<-req.Context().Done()
+		return nil, req.Context().Err()
+	}
+	return d.base.Do(req)
+}
+
+func TestCancelInstallSourceCancelsActiveDownload(t *testing.T) {
+	fixture := startRegistry(t, pluginSource, nil)
+	h := newTestHost(t)
+	doer := &blockingPackageDoer{base: http.DefaultClient, started: make(chan struct{})}
+	h.http = doer
+	ctx := context.Background()
+	if _, err := h.AddRegistry(ctx, fixture.server.URL+"/registry.json"); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.CancelInstallSource(ctx, "fixture"); err == nil {
+		t.Fatal("cancel succeeded before an install started")
+	}
+	done := make(chan error, 1)
+	go func() { done <- h.InstallSource(ctx, fixture.registryID, fixture.manifest.PackageID, "", nil) }()
+	select {
+	case <-doer.started:
+	case <-time.After(2 * time.Second):
+		t.Fatal("package download did not start")
+	}
+	if err := h.CancelInstallSource(ctx, "fixture"); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case err := <-done:
+		if err == nil {
+			t.Fatal("cancelled install succeeded")
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("cancelled install did not finish")
+	}
+}

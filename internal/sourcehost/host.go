@@ -38,15 +38,16 @@ type Options struct {
 }
 
 type Host struct {
-	mu          sync.RWMutex
-	dataRoot    string
-	http        HTTPDoer
-	credentials credentials.Store
-	onSignIn    func(model.StreamingSession)
-	loopback    bool
-	state       hostState
-	runtimes    map[string]*pluginRuntime
-	relocating  bool
+	mu             sync.RWMutex
+	dataRoot       string
+	http           HTTPDoer
+	credentials    credentials.Store
+	onSignIn       func(model.StreamingSession)
+	loopback       bool
+	state          hostState
+	runtimes       map[string]*pluginRuntime
+	installCancels map[string]context.CancelFunc
+	relocating     bool
 }
 
 func New(opts Options) (*Host, error) {
@@ -59,7 +60,7 @@ func New(opts Options) (*Host, error) {
 	if opts.HTTP == nil {
 		opts.HTTP = &http.Client{Timeout: 10 * time.Second}
 	}
-	h := &Host{dataRoot: opts.DataRoot, http: opts.HTTP, credentials: opts.Credentials, loopback: opts.AllowLoopbackHTTP, runtimes: map[string]*pluginRuntime{}}
+	h := &Host{dataRoot: opts.DataRoot, http: opts.HTTP, credentials: opts.Credentials, loopback: opts.AllowLoopbackHTTP, runtimes: map[string]*pluginRuntime{}, installCancels: map[string]context.CancelFunc{}}
 	for _, dir := range []string{"packages", "source-storage"} {
 		if err := os.MkdirAll(filepath.Join(opts.DataRoot, dir), 0o755); err != nil {
 			return nil, err
