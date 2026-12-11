@@ -12,6 +12,11 @@ import (
 	"time"
 )
 
+type HTTPRangeRefresh struct {
+	URL     string
+	Headers http.Header
+}
+
 type HTTPRangeOptions struct {
 	Client         *http.Client
 	ChunkSize      int64
@@ -19,6 +24,7 @@ type HTTPRangeOptions struct {
 	InitialBackoff time.Duration
 	MaxBackoff     time.Duration
 	Headers        http.Header
+	RefreshURL     func(ctx context.Context) (HTTPRangeRefresh, error)
 	OnReconnecting func(attempt, maxAttempts int, reason string)
 	OnFailed       func(reason string)
 }
@@ -49,6 +55,7 @@ type HTTPRangeReader struct {
 	cacheStart int64
 	cache      []byte
 	reconnects int
+	refreshed  bool
 	lastError  error
 }
 
@@ -204,6 +211,27 @@ func (r *HTTPRangeReader) fillLocked(minimum int64) error {
 		if errors.As(err, &statusErr) && permanentStreamStatus(statusErr.status) {
 			permanent = true
 			break
+		}
+	}
+	if lastErr != nil && !r.refreshed && r.options.RefreshURL != nil {
+		r.refreshed = true
+		refresh, refreshErr := r.options.RefreshURL(r.ctx)
+		if refreshErr == nil && refresh.URL != "" {
+			r.url = refresh.URL
+			if refresh.Headers != nil {
+				r.options.Headers = refresh.Headers
+			}
+			if body, size, err := r.fetchRange(r.position, length); err == nil {
+				r.cacheStart, r.cache, r.lastError = r.position, body, nil
+				if size >= 0 {
+					r.size = size
+				}
+				return nil
+			} else {
+				lastErr, r.lastError = err, err
+			}
+		} else if refreshErr != nil {
+			lastErr, r.lastError = refreshErr, refreshErr
 		}
 	}
 	if lastErr == nil {

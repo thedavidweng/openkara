@@ -1096,6 +1096,7 @@
         "unavailable": "This source cannot provide this song"
       },
       "cantPlayTitle": "Impossible de lire « {{title}} »",
+      "streamUnavailable": "Le flux est indisponible pour le moment et a été ignoré.",
       "importToSing": "Importer pour chanter",
       "previewHint": "Aperçu en streaming. Importez le morceau pour chanter, séparer les voix ou ajouter des paroles.",
       "search": "Search",

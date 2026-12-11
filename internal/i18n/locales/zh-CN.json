@@ -1148,6 +1148,7 @@
         "unavailable": "This source cannot provide this song"
       },
       "cantPlayTitle": "无法播放“{{title}}”",
+      "streamUnavailable": "在线预览暂时不可用，已跳过。",
       "importToSing": "导入后演唱",
       "previewHint": "在线试听。导入歌曲后即可演唱、分离人声或添加歌词。",
       "search": "Search",

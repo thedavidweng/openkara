@@ -1094,6 +1094,7 @@
         "unavailable": "This source cannot provide this song"
       },
       "cantPlayTitle": "Không thể phát “{{title}}”",
+      "streamUnavailable": "Luồng phát hiện không khả dụng nên đã được bỏ qua.",
       "importToSing": "Nhập để hát",
       "previewHint": "Nghe thử trực tuyến. Hãy nhập bài hát để hát, tách giọng hoặc thêm lời.",
       "search": "Search",

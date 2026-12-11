@@ -1093,6 +1093,7 @@
         "unavailable": "This source cannot provide this song"
       },
       "cantPlayTitle": "Tidak dapat memutar “{{title}}”",
+      "streamUnavailable": "Streaming sedang tidak tersedia, jadi dilewati.",
       "importToSing": "Impor untuk bernyanyi",
       "previewHint": "Pratinjau streaming. Impor lagu untuk bernyanyi, memisahkan vokal, atau menambah lirik.",
       "search": "Search",

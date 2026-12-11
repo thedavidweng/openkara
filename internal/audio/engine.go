@@ -39,6 +39,10 @@ type RemoteRangeResolver interface {
 	OpenRangeReader(ctx context.Context, songID string) (io.ReadSeekCloser, int64, error)
 }
 
+type StreamingPreviewResolver interface {
+	Preview(ctx context.Context, sourceID, remoteTrackID string) (model.StreamingPreview, error)
+}
+
 type MapSongResolver map[string]model.Song
 
 func (m MapSongResolver) ResolveSong(_ context.Context, songID string) (model.Song, error) {
@@ -61,6 +65,9 @@ func WithPlayerFactory(factory PlayerFactory) EngineOption {
 }
 func WithRemoteRangeResolver(resolver RemoteRangeResolver) EngineOption {
 	return func(e *Engine) { e.remoteRangeResolver = resolver }
+}
+func WithStreamingPreviewResolver(resolver StreamingPreviewResolver) EngineOption {
+	return func(e *Engine) { e.streamingPreviewResolver = resolver }
 }
 func WithPCMTap(callback func(uint32, uint16, []float32)) EngineOption {
 	return func(e *Engine) { e.pcmTap = callback }
@@ -93,44 +100,45 @@ type preparedMedia struct {
 // Engine serializes decode/control state; Mixer is the real-time decoder boundary.
 type Engine struct {
 	*QueueCoordinator
-	mu                  sync.Mutex
-	resolver            SongResolver
-	remoteRangeResolver RemoteRangeResolver
-	stemResolver        StemResolver
-	hooks               atomic.Value
-	latestPeaks         atomic.Value
-	peakSeq             atomic.Uint64
-	peakForwardOnce     sync.Once
-	playerFactory       PlayerFactory
-	pcmTap              func(uint32, uint16, []float32)
-	player              PlayerHandle
-	mixer               *Mixer
-	media               *loadedMedia
-	songID              *string
-	isPlaying           bool
-	levels              model.StemLevels
-	pitchSemitones      int8
-	tempoRate           float32
-	eqEnabled           bool
-	eqGains             [5]float32
-	crossfade           model.CrossfadeSettings
-	generation          uint64
-	transitionSerial    uint64
-	prepared            *preparedMedia
-	monitorStop         chan struct{}
-	transitioning       bool
-	clockSourceMS       float64
-	clockOutputMS       float64
-	clockValid          bool
-	closeCtx            context.Context
-	closeCancel         context.CancelFunc
-	preloadToken        uint64
-	preloadPendingEntry string
-	preloadCancel       context.CancelFunc
-	waveformCacheLoad   WaveformCacheLoadFunc
-	waveformCacheSave   WaveformCacheSaveFunc
-	waveformFlightMu    sync.Mutex
-	waveformFlights     map[waveformKey]*waveformFlight
+	mu                       sync.Mutex
+	resolver                 SongResolver
+	remoteRangeResolver      RemoteRangeResolver
+	streamingPreviewResolver StreamingPreviewResolver
+	stemResolver             StemResolver
+	hooks                    atomic.Value
+	latestPeaks              atomic.Value
+	peakSeq                  atomic.Uint64
+	peakForwardOnce          sync.Once
+	playerFactory            PlayerFactory
+	pcmTap                   func(uint32, uint16, []float32)
+	player                   PlayerHandle
+	mixer                    *Mixer
+	media                    *loadedMedia
+	songID                   *string
+	isPlaying                bool
+	levels                   model.StemLevels
+	pitchSemitones           int8
+	tempoRate                float32
+	eqEnabled                bool
+	eqGains                  [5]float32
+	crossfade                model.CrossfadeSettings
+	generation               uint64
+	transitionSerial         uint64
+	prepared                 *preparedMedia
+	monitorStop              chan struct{}
+	transitioning            bool
+	clockSourceMS            float64
+	clockOutputMS            float64
+	clockValid               bool
+	closeCtx                 context.Context
+	closeCancel              context.CancelFunc
+	preloadToken             uint64
+	preloadPendingEntry      string
+	preloadCancel            context.CancelFunc
+	waveformCacheLoad        WaveformCacheLoadFunc
+	waveformCacheSave        WaveformCacheSaveFunc
+	waveformFlightMu         sync.Mutex
+	waveformFlights          map[waveformKey]*waveformFlight
 }
 
 func NewEngine(resolver SongResolver, options ...EngineOption) *Engine {
@@ -284,6 +292,20 @@ func (e *Engine) decodeSong(ctx context.Context, songID string) (*loadedMedia, e
 		}
 	}
 	return media, nil
+}
+
+func (e *Engine) decodePlaybackSong(ctx context.Context, songID string) (*loadedMedia, error) {
+	if sourceID, remoteTrackID, ok := model.ParseStreamingQueueID(songID); ok {
+		if e.streamingPreviewResolver == nil {
+			return nil, errors.New("audio: no streaming preview resolver configured")
+		}
+		preview, err := e.streamingPreviewResolver.Preview(ctx, sourceID, remoteTrackID)
+		if err != nil {
+			return nil, err
+		}
+		return e.mediaForPreview(ctx, preview)
+	}
+	return e.decodeSong(ctx, songID)
 }
 
 func (e *Engine) installMediaLocked(media *loadedMedia, startMS uint64, autoplay bool, useCrossfade bool) (model.PlaybackSnapshot, error) {
@@ -522,7 +544,7 @@ func (e *Engine) Snapshot(ctx context.Context) (model.PlaybackSnapshot, error) {
 }
 
 func (e *Engine) Load(ctx context.Context, songID string, startMS uint64, autoplay bool) (model.PlaybackSnapshot, error) {
-	media, err := e.decodeSong(ctx, songID)
+	media, err := e.decodePlaybackSong(ctx, songID)
 	if err != nil {
 		return model.PlaybackSnapshot{}, err
 	}
@@ -776,6 +798,13 @@ func (e *Engine) handlePlayerEnd(generation uint64) {
 	_ = e.advanceTrack(context.Background(), true, false)
 }
 
+func queueEntryTitle(item *model.QueueItem, fallback string) string {
+	if item != nil && item.Title != nil && *item.Title != "" {
+		return *item.Title
+	}
+	return fallback
+}
+
 func (e *Engine) advanceTrack(ctx context.Context, automatic bool, useCrossfade bool) error {
 	e.mu.Lock()
 	if e.transitioning {
@@ -788,33 +817,51 @@ func (e *Engine) advanceTrack(ctx context.Context, automatic bool, useCrossfade 
 		fromSong = *e.songID
 	}
 	var media *loadedMedia
-	nextSong := ""
+	var nextItem *model.QueueItem
 	if e.prepared != nil {
-		media, nextSong = e.prepared.media, e.prepared.requestSong
+		media = e.prepared.media
+		requestSong := e.prepared.requestSong
 		queueEntryID := e.prepared.queueEntryID
 		e.prepared = nil
 		if queueEntryID != "" {
-			e.QueueCoordinator.PopIfEntry(queueEntryID)
+			nextItem = e.QueueCoordinator.PopIfEntry(queueEntryID)
+		}
+		if nextItem == nil {
+			nextItem = &model.QueueItem{SongID: requestSong}
 		}
 	} else if next := e.QueueCoordinator.Pop(); next != nil {
-		nextSong = next.SongID
+		item := *next
+		nextItem = &item
 	}
 	e.invalidatePreloadLocked()
 	e.mu.Unlock()
 
 	var err error
-	if media == nil {
-		if nextSong == "" {
+	for media == nil {
+		if nextItem == nil || nextItem.SongID == "" {
 			e.mu.Lock()
 			e.transitioning, e.isPlaying = false, false
 			e.mu.Unlock()
 			return errors.New("audio: queue is empty")
 		}
-		if media, err = e.decodeSong(ctx, nextSong); err != nil {
+		nextSong := nextItem.SongID
+		media, err = e.decodePlaybackSong(ctx, nextSong)
+		if err == nil {
+			break
+		}
+		if _, _, stream := model.ParseStreamingQueueID(nextSong); !stream {
 			e.mu.Lock()
 			e.transitioning = false
 			e.mu.Unlock()
 			return err
+		}
+		e.publishStreamSkipped(nextSong, queueEntryTitle(nextItem, nextSong), err)
+		media = nil
+		if next := e.QueueCoordinator.Pop(); next != nil {
+			item := *next
+			nextItem = &item
+		} else {
+			nextItem = nil
 		}
 	}
 	e.mu.Lock()
@@ -849,7 +896,7 @@ func (e *Engine) Prev(ctx context.Context) error {
 	if previous == nil {
 		return errors.New("audio: no previous track")
 	}
-	media, err := e.decodeSong(ctx, *previous)
+	media, err := e.decodePlaybackSong(ctx, *previous)
 	if err != nil {
 		return err
 	}
@@ -925,7 +972,7 @@ func (e *Engine) kickPreload() {
 	e.mu.Unlock()
 
 	go func() {
-		media, err := e.decodeSong(ctx, songID)
+		media, err := e.decodePlaybackSong(ctx, songID)
 		keep := false
 		e.mu.Lock()
 		if token == e.preloadToken && e.preloadPendingEntry == entryID {

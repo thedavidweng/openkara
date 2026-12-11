@@ -1098,6 +1098,7 @@
         "unavailable": "This source cannot provide this song"
       },
       "cantPlayTitle": "Не удаётся воспроизвести «{{title}}»",
+      "streamUnavailable": "Поток сейчас недоступен, поэтому он был пропущен.",
       "importToSing": "Импортировать, чтобы петь",
       "previewHint": "Потоковое превью. Импортируйте песню, чтобы петь, разделить вокал или добавить текст.",
       "search": "Search",

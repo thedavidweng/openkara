@@ -1094,6 +1094,7 @@
         "unavailable": "This source cannot provide this song"
       },
       "cantPlayTitle": "“{{title}}” oynatılamıyor",
+      "streamUnavailable": "Akış şu anda kullanılamıyor, bu yüzden atlandı.",
       "importToSing": "Söylemek için içe aktar",
       "previewHint": "Akış önizlemesi. Şarkıyı söylemek, vokali ayırmak veya söz eklemek için içe aktarın.",
       "search": "Search",

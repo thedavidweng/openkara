@@ -1093,6 +1093,7 @@
         "unavailable": "This source cannot provide this song"
       },
       "cantPlayTitle": "“{{title}}”을(를) 재생할 수 없습니다",
+      "streamUnavailable": "스트림을 지금은 사용할 수 없어 건너뛰었습니다.",
       "importToSing": "가져와서 부르기",
       "previewHint": "스트리밍 미리듣기입니다. 곡을 가져오면 노래하기, 보컬 분리, 가사 추가를 할 수 있습니다.",
       "search": "Search",

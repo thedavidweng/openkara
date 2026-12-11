@@ -11,6 +11,7 @@ const (
 	ErrSongNotFound                 ErrorCode = "song_not_found"
 	ErrModelUnavailable             ErrorCode = "model_unavailable"
 	ErrNetworkUnavailable           ErrorCode = "network_unavailable"
+	ErrStreamUnavailable            ErrorCode = "stream_unavailable"
 	ErrExecutionProviderUnavailable ErrorCode = "execution_provider_unavailable"
 	ErrRuntimePostDownloadTimeout   ErrorCode = "runtime_post_download_timeout"
 	ErrSeparationFailed             ErrorCode = "separation_failed"

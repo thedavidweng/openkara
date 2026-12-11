@@ -1094,6 +1094,7 @@
         "unavailable": "This source cannot provide this song"
       },
       "cantPlayTitle": "“{{title}}” kan niet worden afgespeeld",
+      "streamUnavailable": "De stream is nu niet beschikbaar en is overgeslagen.",
       "importToSing": "Importeren om te zingen",
       "previewHint": "Streamingvoorbeeld. Importeer het nummer om mee te zingen, zang te scheiden of songteksten toe te voegen.",
       "search": "Search",

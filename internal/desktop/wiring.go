@@ -58,9 +58,18 @@ func wireEvents(store *appstate.Store) {
 			},
 			Peaks: func(peaks model.PeakLevels) { store.Dispatch(func() { store.Peaks.Set(peaks) }) },
 			Error: func(ev model.PlaybackErrorEvent) {
-				if ev.Error != nil {
-					store.ReportError("Playback error", ev.Error)
+				if ev.Error == nil {
+					return
 				}
+				if ev.Error.Code == model.ErrStreamUnavailable {
+					title := ev.Title
+					if title == "" {
+						title = ev.SongID
+					}
+					store.Notify(appstate.ToastInfo, store.T("catalog.streaming.cantPlayTitle", map[string]any{"title": title}), store.T("catalog.streaming.streamUnavailable"))
+					return
+				}
+				store.ReportError("Playback error", ev.Error)
 			},
 			TrackTransition: func(ev model.TrackTransitionedEvent) { store.Dispatch(func() { store.SetCurrentSong(ev.ToSongID) }) },
 			Queue: func(ev audio.QueueUpdate) {

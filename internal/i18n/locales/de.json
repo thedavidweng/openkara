@@ -1094,6 +1094,7 @@
         "unavailable": "This source cannot provide this song"
       },
       "cantPlayTitle": "„{{title}}“ kann nicht abgespielt werden",
+      "streamUnavailable": "Der Stream ist gerade nicht verfügbar und wurde übersprungen.",
       "importToSing": "Zum Singen importieren",
       "previewHint": "Streaming-Vorschau. Importiere den Song, um mitzusingen, Gesang zu trennen oder Texte hinzuzufügen.",
       "search": "Search",

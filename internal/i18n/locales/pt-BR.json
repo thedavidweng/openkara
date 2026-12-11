@@ -1096,6 +1096,7 @@
         "unavailable": "This source cannot provide this song"
       },
       "cantPlayTitle": "Não é possível reproduzir “{{title}}”",
+      "streamUnavailable": "O streaming está indisponível no momento e foi ignorado.",
       "importToSing": "Importar para cantar",
       "previewHint": "Prévia em streaming. Importe a música para cantar, separar vocais ou adicionar letras.",
       "search": "Search",

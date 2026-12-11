@@ -194,6 +194,7 @@ func NewRuntime(ctx context.Context, opts RuntimeOptions) (*Runtime, error) {
 	playerOpts := []audio.EngineOption{
 		audio.WithPCMTap(tap.PushInterleaved),
 		audio.WithRemoteRangeResolver(remoteSvc),
+		audio.WithStreamingPreviewResolver(catalogSvc),
 		audio.WithStemResolver(audio.StemResolverFunc(func(ctx context.Context, songID string) (model.StemPaths, bool, error) {
 			entry, err := librarySvc.GetStemsCache(ctx, songID)
 			if err != nil || entry == nil {

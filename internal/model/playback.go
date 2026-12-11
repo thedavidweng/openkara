@@ -163,6 +163,7 @@ type PlaybackPositionEvent struct {
 
 type PlaybackErrorEvent struct {
 	SongID string
+	Title  string
 	Error  *CommandError
 }
 type TrackTransitionedEvent struct {

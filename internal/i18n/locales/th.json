@@ -1093,6 +1093,7 @@
         "unavailable": "This source cannot provide this song"
       },
       "cantPlayTitle": "เล่น “{{title}}” ไม่ได้",
+      "streamUnavailable": "สตรีมไม่พร้อมใช้งานในตอนนี้ จึงข้ามไปแล้ว",
       "importToSing": "นำเข้าเพื่อร้อง",
       "previewHint": "ตัวอย่างแบบสตรีม นำเข้าเพลงเพื่อร้อง แยกเสียงร้อง หรือเพิ่มเนื้อเพลง",
       "search": "Search",

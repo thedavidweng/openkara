@@ -860,3 +860,174 @@ func TestEnginePlayStreamUsesPreviewHeaders(t *testing.T) {
 		t.Fatalf("stream did not install a player")
 	}
 }
+
+type streamingPreviewResolverFunc func(ctx context.Context, sourceID, remoteTrackID string) (model.StreamingPreview, error)
+
+func (f streamingPreviewResolverFunc) Preview(ctx context.Context, sourceID, remoteTrackID string) (model.StreamingPreview, error) {
+	return f(ctx, sourceID, remoteTrackID)
+}
+
+func waitForEngineSong(t *testing.T, engine *Engine, want string) model.PlaybackSnapshot {
+	t.Helper()
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		snapshot, _ := engine.Snapshot(context.Background())
+		if snapshot.SongID != nil && *snapshot.SongID == want {
+			return snapshot
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	snapshot, _ := engine.Snapshot(context.Background())
+	t.Fatalf("did not reach %s, snapshot=%+v", want, snapshot)
+	return snapshot
+}
+
+func TestEngineStreamingQueueAdvancesWithSingerPitchAndTempo(t *testing.T) {
+	resolver, factory, players := engineFixture(t, 64)
+	dir := t.TempDir()
+	streamPath := filepath.Join(dir, "stream.wav")
+	writeTestWAV(t, streamPath, constantPCM(64, 0.2, 0.15))
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.ServeFile(w, r, streamPath)
+	}))
+	defer server.Close()
+	previewResolver := streamingPreviewResolverFunc(func(_ context.Context, sourceID, remoteTrackID string) (model.StreamingPreview, error) {
+		return model.StreamingPreview{SourceID: sourceID, RemoteTrackID: remoteTrackID, Title: "Stream " + remoteTrackID, Artist: "Remote Artist", StreamURL: server.URL + "/media.wav", DurationMs: 64}, nil
+	})
+	engine := NewEngine(resolver, WithPlayerFactory(factory), WithStreamingPreviewResolver(previewResolver))
+	defer engine.Close()
+	engine.QueueCoordinator.SetRotationSingers([]string{"Singer"})
+	engine.QueueCoordinator.SetRotationActive(true)
+
+	stream1 := model.StreamingQueueID("source", "remote 1")
+	stream2 := model.StreamingQueueID("source", "remote 2")
+	title1, artist1, sourceName := "Stream One", "Artist One", "Test Source"
+	title2, artist2 := "Stream Two", "Artist Two"
+	queue, err := engine.EnqueueItems(context.Background(), []model.QueueItem{
+		{SongID: stream1, Title: &title1, Artist: &artist1, Source: &sourceName},
+		{SongID: stream2, Title: &title2, Artist: &artist2, Source: &sourceName},
+	}, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(queue) != 2 || queue[0].Singer == nil || *queue[0].Singer != "Singer" || queue[1].Singer == nil || *queue[1].Singer != "Singer" {
+		t.Fatalf("stream queue metadata/rotation wrong: %+v", queue)
+	}
+	if queue[0].Source == nil || *queue[0].Source != "Test Source" {
+		t.Fatalf("stream source label missing: %+v", queue[0])
+	}
+	if _, err := engine.Load(context.Background(), "song1", 0, true); err != nil {
+		t.Fatal(err)
+	}
+	players()[0].Pump(100)
+	snapshot := waitForEngineSong(t, engine, stream1)
+	if snapshot.DurationMS == nil || *snapshot.DurationMS == 0 {
+		t.Fatalf("stream duration missing: %+v", snapshot)
+	}
+	if snapshot, err = engine.SetPitchSemitones(context.Background(), 2); err != nil || snapshot.PitchSemitones != 2 {
+		t.Fatalf("stream pitch failed: %+v %v", snapshot, err)
+	}
+	if snapshot, err = engine.SetTempoRate(context.Background(), 1.2); err != nil || snapshot.TempoRate != 1.2 {
+		t.Fatalf("stream tempo failed: %+v %v", snapshot, err)
+	}
+	currentPlayers := players()
+	currentPlayers[len(currentPlayers)-1].Pump(100)
+	waitForEngineSong(t, engine, stream2)
+	items, _ := engine.QueueCoordinator.Snapshot()
+	if len(items) != 0 {
+		t.Fatalf("stream queue entries were not consumed in order: %+v", items)
+	}
+}
+
+func TestEngineStreamingURLRefreshesOnce(t *testing.T) {
+	resolver, factory, _ := engineFixture(t, 64)
+	dir := t.TempDir()
+	streamPath := filepath.Join(dir, "stream.wav")
+	writeTestWAV(t, streamPath, constantPCM(64, 0.2, 0.15))
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/expired.wav" {
+			http.Error(w, "expired", http.StatusGone)
+			return
+		}
+		http.ServeFile(w, r, streamPath)
+	}))
+	defer server.Close()
+	calls := atomic.Int32{}
+	previewResolver := streamingPreviewResolverFunc(func(_ context.Context, sourceID, remoteTrackID string) (model.StreamingPreview, error) {
+		url := server.URL + "/good.wav"
+		if calls.Add(1) == 1 {
+			url = server.URL + "/expired.wav"
+		}
+		return model.StreamingPreview{SourceID: sourceID, RemoteTrackID: remoteTrackID, Title: "Refreshed", StreamURL: url, DurationMs: 64}, nil
+	})
+	engine := NewEngine(resolver, WithPlayerFactory(factory), WithStreamingPreviewResolver(previewResolver))
+	defer engine.Close()
+	streamID := model.StreamingQueueID("source", "remote")
+	snapshot, err := engine.Load(context.Background(), streamID, 0, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if snapshot.SongID == nil || *snapshot.SongID != streamID {
+		t.Fatalf("unexpected refreshed stream snapshot: %+v", snapshot)
+	}
+	if got := calls.Load(); got != 2 {
+		t.Fatalf("preview resolutions = %d, want initial plus one refresh", got)
+	}
+}
+
+func TestEngineFailedStreamSkippedToNextQueueEntry(t *testing.T) {
+	resolver, factory, _ := engineFixture(t, 64)
+	dir := t.TempDir()
+	streamPath := filepath.Join(dir, "stream.wav")
+	writeTestWAV(t, streamPath, constantPCM(64, 0.2, 0.15))
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/bad.wav" {
+			http.Error(w, "gone", http.StatusGone)
+			return
+		}
+		http.ServeFile(w, r, streamPath)
+	}))
+	defer server.Close()
+	badCalls := atomic.Int32{}
+	previewResolver := streamingPreviewResolverFunc(func(_ context.Context, sourceID, remoteTrackID string) (model.StreamingPreview, error) {
+		url := server.URL + "/good.wav"
+		if remoteTrackID == "bad" {
+			badCalls.Add(1)
+			url = server.URL + "/bad.wav"
+		}
+		return model.StreamingPreview{SourceID: sourceID, RemoteTrackID: remoteTrackID, Title: remoteTrackID, StreamURL: url, DurationMs: 64}, nil
+	})
+	engine := NewEngine(resolver, WithPlayerFactory(factory), WithStreamingPreviewResolver(previewResolver))
+	defer engine.Close()
+	errorsSeen := make(chan model.PlaybackErrorEvent, 4)
+	engine.SetHooks(Hooks{Error: func(event model.PlaybackErrorEvent) { errorsSeen <- event }})
+
+	badID := model.StreamingQueueID("source", "bad")
+	goodID := model.StreamingQueueID("source", "good")
+	badTitle, goodTitle := "Bad Stream", "Good Stream"
+	if _, err := engine.EnqueueItems(context.Background(), []model.QueueItem{{SongID: badID, Title: &badTitle}, {SongID: goodID, Title: &goodTitle}}, ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := engine.Next(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	snapshot := waitForEngineSong(t, engine, goodID)
+	if !snapshot.IsPlaying {
+		t.Fatalf("good stream is not playing: %+v", snapshot)
+	}
+	select {
+	case event := <-errorsSeen:
+		if event.Error == nil || event.Error.Code != model.ErrStreamUnavailable || event.Title != "Bad Stream" {
+			t.Fatalf("unexpected skip event: %+v", event)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("failed stream did not publish a skip notification")
+	}
+	if got := badCalls.Load(); got != 2 {
+		t.Fatalf("bad stream resolutions = %d, want initial plus one refresh", got)
+	}
+	items, _ := engine.QueueCoordinator.Snapshot()
+	if len(items) != 0 {
+		t.Fatalf("queue still has entries after skip/advance: %+v", items)
+	}
+}

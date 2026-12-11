@@ -1093,6 +1093,7 @@
         "unavailable": "This source cannot provide this song"
       },
       "cantPlayTitle": "「{{title}}」は再生できません",
+      "streamUnavailable": "ストリームは現在利用できないためスキップしました。",
       "importToSing": "取り込んで歌う",
       "previewHint": "ストリーミングのプレビューです。曲を取り込むと、歌唱、ボーカル分離、歌詞の追加ができます。",
       "search": "Search",

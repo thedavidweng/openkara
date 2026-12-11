@@ -124,6 +124,7 @@
         "unavailable": "This source cannot provide this song"
       },
       "cantPlayTitle": "Can't play “{{title}}”",
+      "streamUnavailable": "The stream is unavailable right now, so it was skipped.",
       "importToSing": "Import to sing",
       "previewHint": "Streaming preview. Import the song to sing along, separate vocals or add lyrics.",
       "search": "Search",

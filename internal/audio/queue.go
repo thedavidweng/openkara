@@ -335,6 +335,61 @@ func (e *Engine) PlayNext(ctx context.Context, songIDs []string, singer string) 
 	return e.queueSnapshot(), nil
 }
 
+func (e *Engine) prepareQueueItem(ctx context.Context, item model.QueueItem, singer string) (model.QueueItem, error) {
+	if item.SongID == "" {
+		return model.QueueItem{}, errors.New("audio: queue song id is empty")
+	}
+	if item.Singer == nil {
+		item.Singer = queueSinger(singer)
+	}
+	if _, _, stream := model.ParseStreamingQueueID(item.SongID); stream {
+		return item, nil
+	}
+	song, err := e.resolveSong(ctx, item.SongID)
+	if err != nil {
+		return model.QueueItem{}, err
+	}
+	item.Title, item.Artist = song.Title, song.Artist
+	return item, nil
+}
+
+func (e *Engine) prepareQueueItems(ctx context.Context, queueItems []model.QueueItem, singer string) ([]model.QueueItem, error) {
+	if err := queueContextReady(ctx); err != nil {
+		return nil, err
+	}
+	items := make([]model.QueueItem, 0, len(queueItems))
+	for _, item := range queueItems {
+		prepared, err := e.prepareQueueItem(ctx, item, singer)
+		if err != nil {
+			return nil, err
+		}
+		items = append(items, prepared)
+	}
+	return items, nil
+}
+
+func (e *Engine) EnqueueItems(ctx context.Context, queueItems []model.QueueItem, singer string) ([]model.QueueItem, error) {
+	items, err := e.prepareQueueItems(ctx, queueItems, singer)
+	if err != nil {
+		return nil, err
+	}
+	for _, item := range items {
+		e.QueueCoordinator.Add(item)
+	}
+	return e.queueSnapshot(), nil
+}
+
+func (e *Engine) PlayNextItems(ctx context.Context, queueItems []model.QueueItem, singer string) ([]model.QueueItem, error) {
+	items, err := e.prepareQueueItems(ctx, queueItems, singer)
+	if err != nil {
+		return nil, err
+	}
+	for i := len(items) - 1; i >= 0; i-- {
+		e.QueueCoordinator.PlayNext(items[i])
+	}
+	return e.queueSnapshot(), nil
+}
+
 func queueOp(ctx context.Context, ok bool, err error) error {
 	if ctxErr := queueContextReady(ctx); ctxErr != nil {
 		return ctxErr
@@ -348,42 +403,114 @@ func queueOp(ctx context.Context, ok bool, err error) error {
 func (e *Engine) SetQueueOrder(ctx context.Context, entryIDs []string) error {
 	return queueOp(ctx, e.QueueCoordinator.SetOrder(entryIDs), errors.New("audio: queue order does not match the current entries"))
 }
-func (e *Engine) PlayStream(ctx context.Context, preview model.StreamingPreview) error {
+func (e *Engine) previewHeaders(headers map[string]string) http.Header {
+	out := http.Header{}
+	for key, value := range headers {
+		out.Set(key, value)
+	}
+	return out
+}
+
+func (e *Engine) refreshStreamingPreview(ctx context.Context, sourceID, remoteTrackID string) (HTTPRangeRefresh, error) {
+	if e.streamingPreviewResolver == nil {
+		return HTTPRangeRefresh{}, errors.New("audio: no streaming preview resolver configured")
+	}
+	preview, err := e.streamingPreviewResolver.Preview(ctx, sourceID, remoteTrackID)
+	if err != nil {
+		return HTTPRangeRefresh{}, err
+	}
 	if preview.StreamURL == "" {
-		return errors.New("audio: streaming preview has no stream URL")
+		return HTTPRangeRefresh{}, errors.New("audio: streaming preview has no stream URL")
 	}
 	if preview.ExpiresAtMs > 0 && time.Now().UnixMilli() >= preview.ExpiresAtMs {
-		return errors.New("audio: streaming preview URL has expired")
+		return HTTPRangeRefresh{}, errors.New("audio: streaming preview URL has expired")
 	}
-	songID := preview.LibrarySongID
-	if songID == "" {
-		songID = "stream:" + preview.SourceID + ":" + preview.RemoteTrackID
+	return HTTPRangeRefresh{URL: preview.StreamURL, Headers: e.previewHeaders(preview.Headers)}, nil
+}
+
+func (e *Engine) publishStreamSkipped(songID, title string, cause error) {
+	if cause == nil {
+		cause = errors.New("stream unavailable")
 	}
-	headers := http.Header{}
-	for key, value := range preview.Headers {
-		headers.Set(key, value)
+	if hook := e.currentHooks().Error; hook != nil {
+		hook(model.PlaybackErrorEvent{SongID: songID, Title: title, Error: &model.CommandError{Code: model.ErrStreamUnavailable, Message: cause.Error(), Retryable: true, Fallback: model.FallbackKeepCurrentState}})
 	}
-	options := HTTPRangeOptions{Client: http.DefaultClient, Headers: headers}
-	options.OnFailed = func(reason string) {
-		if hook := e.currentHooks().Error; hook != nil {
-			hook(model.PlaybackErrorEvent{SongID: songID, Error: &model.CommandError{Code: model.ErrNetworkUnavailable, Message: "remote playback failed: " + reason, Retryable: true, Fallback: model.FallbackRetry}})
+}
+
+func (e *Engine) handleStreamPlaybackFailure(songID, reason string) {
+	e.mu.Lock()
+	current := e.songID != nil && *e.songID == songID
+	transitioning := e.transitioning
+	title := ""
+	if current && e.media != nil && e.media.song.Title != nil {
+		title = *e.media.song.Title
+	}
+	e.mu.Unlock()
+	if !current || transitioning {
+		return
+	}
+	e.publishStreamSkipped(songID, title, errors.New("remote playback failed: "+reason))
+	_ = e.advanceTrack(context.Background(), true, false)
+}
+
+func streamingPreviewExpired(preview model.StreamingPreview) bool {
+	return preview.ExpiresAtMs > 0 && time.Now().UnixMilli() >= preview.ExpiresAtMs
+}
+
+func (e *Engine) decodeStreamingPreview(ctx context.Context, preview model.StreamingPreview) (*loadedMedia, error) {
+	if preview.StreamURL == "" {
+		return nil, errors.New("audio: streaming preview has no stream URL")
+	}
+	if streamingPreviewExpired(preview) {
+		return nil, errors.New("audio: streaming preview URL has expired")
+	}
+	songID := model.StreamingQueueID(preview.SourceID, preview.RemoteTrackID)
+	options := HTTPRangeOptions{Client: http.DefaultClient, Headers: e.previewHeaders(preview.Headers)}
+	if e.streamingPreviewResolver != nil {
+		sourceID, remoteTrackID := preview.SourceID, preview.RemoteTrackID
+		options.RefreshURL = func(ctx context.Context) (HTTPRangeRefresh, error) {
+			return e.refreshStreamingPreview(ctx, sourceID, remoteTrackID)
 		}
+	}
+	options.OnFailed = func(reason string) {
+		go e.handleStreamPlaybackFailure(songID, reason)
 	}
 	reader, err := NewHTTPRangeReader(ctx, preview.StreamURL, options)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	decoder, _, err := mygoaudio.NewDecoder(reader)
 	if err != nil {
-		return fmt.Errorf("decode streaming preview: %w", err)
+		return nil, fmt.Errorf("decode streaming preview: %w", err)
 	}
 	pcm, originalTrack, err := stemTrackFromDecoder(StemRoleOriginal, decoder, nil)
 	if err != nil {
-		return fmt.Errorf("decode streaming preview: %w", err)
+		return nil, fmt.Errorf("decode streaming preview: %w", err)
 	}
 	title, artist, album := preview.Title, preview.Artist, preview.Album
 	song := model.Song{Hash: songID, FilePath: &preview.StreamURL, Title: &title, Artist: &artist, Album: &album, DurationMS: preview.DurationMs}
-	media := &loadedMedia{song: song, original: pcm, originalTrack: originalTrack, stemTracks: []StemTrack{originalTrack}}
+	return &loadedMedia{song: song, original: pcm, originalTrack: originalTrack, stemTracks: []StemTrack{originalTrack}}, nil
+}
+
+func (e *Engine) mediaForPreview(ctx context.Context, preview model.StreamingPreview) (*loadedMedia, error) {
+	if preview.LibrarySongID != "" {
+		return e.decodeSong(ctx, preview.LibrarySongID)
+	}
+	if streamingPreviewExpired(preview) && e.streamingPreviewResolver != nil {
+		fresh, err := e.streamingPreviewResolver.Preview(ctx, preview.SourceID, preview.RemoteTrackID)
+		if err != nil {
+			return nil, err
+		}
+		preview = fresh
+	}
+	return e.decodeStreamingPreview(ctx, preview)
+}
+
+func (e *Engine) PlayStream(ctx context.Context, preview model.StreamingPreview) error {
+	media, err := e.mediaForPreview(ctx, preview)
+	if err != nil {
+		return err
+	}
 	e.mu.Lock()
 	snapshot, err := e.installMediaLocked(media, 0, true, false)
 	e.mu.Unlock()
@@ -391,5 +518,6 @@ func (e *Engine) PlayStream(ctx context.Context, preview model.StreamingPreview)
 		return err
 	}
 	e.publishState(snapshot)
+	e.kickPreload()
 	return nil
 }
