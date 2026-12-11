@@ -731,6 +731,35 @@ func TestAudienceKeepsOnlyPlaybackControlSubset(t *testing.T) {
 	}
 }
 
+func TestAudienceArrowKeysAdjustVolume(t *testing.T) {
+	mediaPath := filepath.Join(t.TempDir(), "audience.wav")
+	writeWindowsTestWAV(t, mediaPath, 64)
+	factory, _ := audio.NewHeadlessPlayerFactory()
+	engine := audio.NewEngine(audio.MapSongResolver{"song-audience": {Hash: "song-audience", FilePath: &mediaPath, AudioSourceKind: model.AudioSourceOriginal}}, audio.WithPlayerFactory(factory))
+	defer engine.Close()
+	if _, err := engine.Load(context.Background(), "song-audience", 0, true); err != nil {
+		t.Fatal(err)
+	}
+	store, poster := newTestStore(&app.Services{Audio: engine})
+	songID := "song-audience"
+	store.Playback.Set(model.PlaybackSnapshot{SongID: &songID, State: model.PlaybackPlaying, IsPlaying: true, Volume: 1})
+	tester := ui.NewTester(func() { AudienceView(store) }, 1000, 700)
+	defer tester.Close()
+	tester.Frame()
+	tester.Key(0, ui.KeyDown)
+	waitForTestCondition(t, "audience volume down did not reach the audio engine", func() bool {
+		poster.drain()
+		snapshot, err := engine.Snapshot(context.Background())
+		return err == nil && snapshot.Volume < 1
+	})
+	tester.Key(0, ui.KeyUp)
+	waitForTestCondition(t, "audience volume up did not reach the audio engine", func() bool {
+		poster.drain()
+		snapshot, err := engine.Snapshot(context.Background())
+		return err == nil && snapshot.Volume == 1
+	})
+}
+
 func TestStreamingSearchHeaderHasNoReactiveWrites(t *testing.T) {
 	store, _ := newTestStore(nil)
 	tester := ui.NewTester(func() { searchStreamingHeader(store, streamingTheme(store)) }, 400, 80)

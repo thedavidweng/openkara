@@ -272,6 +272,8 @@ func AudienceView(store *appstate.Store) ui.Element {
 		store.Seek(pos - min(pos, 5000))
 	})
 	ui.Shortcut(0, ui.KeyRight, func() { store.Seek(store.PlaybackPositionMS.Peek() + 5000) })
+	ui.Shortcut(0, ui.KeyUp, func() { store.SetVolume(min(1, store.Playback.Peek().Volume+0.05)) })
+	ui.Shortcut(0, ui.KeyDown, func() { store.SetVolume(max(0, store.Playback.Peek().Volume-0.05)) })
 	return root
 }
 
