@@ -30,6 +30,8 @@ type App struct {
 	SignIn  *windows.SignInManager
 	Window  *mygo.Window
 
+	airplayRenderer *airplayRenderer
+
 	ctx            context.Context
 	cancel         context.CancelFunc
 	closeOnce      sync.Once
@@ -53,6 +55,9 @@ func NewApp(runtime *app.Runtime, postMain func(func())) *App {
 		SignIn:  windows.NewSignInManager(store),
 		ctx:     ctx,
 		cancel:  cancel,
+	}
+	if runtime != nil && runtime.Services != nil {
+		app.airplayRenderer = newAirPlayRenderer(store, runtime.Services.AirPlay)
 	}
 	wireEvents(store)
 	return app
@@ -289,6 +294,9 @@ func (a *App) Close() error {
 		}
 		if a.Monitor != nil {
 			a.Monitor.CloseAudience()
+		}
+		if a.airplayRenderer != nil {
+			a.airplayRenderer.Close()
 		}
 		if a.settingsWin != nil && !a.settingsWin.IsDestroyed() {
 			a.settingsWin.Close()
