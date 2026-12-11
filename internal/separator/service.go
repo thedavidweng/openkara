@@ -49,14 +49,16 @@ type Hooks struct {
 }
 
 type Service struct {
-	hooks        Hooks
-	opts         ServiceOptions
-	mu           sync.Mutex
-	statuses     map[string]model.SeparationStatus
-	cancels      map[string]context.CancelFunc
-	batch        model.BatchSeparationStatus
-	batchRunning bool
-	bootstrap    bool
+	hooks            Hooks
+	opts             ServiceOptions
+	mu               sync.Mutex
+	statuses         map[string]model.SeparationStatus
+	cancels          map[string]context.CancelFunc
+	batch            model.BatchSeparationStatus
+	batchRunning     bool
+	bootstrap        bool
+	modelInstallMu   sync.Mutex
+	runtimeInstallMu sync.Mutex
 }
 
 func NewService(opts ServiceOptions) *Service {
@@ -455,7 +457,7 @@ func (s *Service) ModelStatus(_ context.Context, variant *model.ModelVariant) (m
 	}
 	name := managedModelPath(s.opts.AppDataDir, v)
 	meta := readModelMeta(name)
-	downloaded := meta != nil && meta.ArtifactID == d.ArtifactID && strings.EqualFold(meta.SHA256, d.SHA256) && modelFileValid(name, meta)
+	downloaded := meta != nil && modelFileValid(name, meta)
 	_, statErr := os.Stat(name)
 	status := model.ModelStatus{Variant: string(v), Downloaded: downloaded, LegacyInstallPresent: statErr == nil && !downloaded, PinnedVersion: d.ArtifactID}
 	if meta != nil {
@@ -467,7 +469,35 @@ func (s *Service) ModelStatus(_ context.Context, variant *model.ModelVariant) (m
 	}
 	return status, nil
 }
+
+// CurrentModelBootstrapStatus derives the startup model state from the
+// verified installation identity on disk. A valid artifact from a newer
+// catalog generation is ready; an unidentified file is legacy/outdated.
+func (s *Service) CurrentModelBootstrapStatus() model.ModelBootstrapStatus {
+	path := managedModelPath(s.opts.AppDataDir, s.opts.ModelVariant)
+	if meta := readModelMeta(path); meta != nil && modelFileValid(path, meta) {
+		return model.ModelBootstrapStatus{State: model.ModelBootstrapReady, ModelPath: path}
+	}
+	if _, err := os.Stat(path); err == nil {
+		return model.ModelBootstrapStatus{State: model.ModelBootstrapOutdated, ModelPath: path}
+	}
+	return model.ModelBootstrapStatus{State: model.ModelBootstrapPending, ModelPath: path}
+}
+
+// BootstrapStartup publishes the on-disk bootstrap states and downloads the
+// active model in the background when first-run setup has not completed.
+func (s *Service) BootstrapStartup(ctx context.Context) error {
+	publishStatus(s.hooks.Runtime, s.CurrentRuntimeStatus())
+	status := s.CurrentModelBootstrapStatus()
+	publishStatus(s.hooks.Model, status)
+	if status.State != model.ModelBootstrapPending {
+		return nil
+	}
+	return s.EnsureModel(ctx, s.opts.ModelVariant)
+}
 func (s *Service) EnsureModel(ctx context.Context, variant model.ModelVariant) error {
+	s.modelInstallMu.Lock()
+	defer s.modelInstallMu.Unlock()
 	catalog, err := s.stableCatalog()
 	if err != nil {
 		return err
@@ -535,12 +565,42 @@ func (s *Service) runtimeArtifact() (*VerifiedCatalog, *CatalogRuntime, *Catalog
 	return catalog, rt, ResolveWebGPUPlugin(&catalog.Manifest, CurrentTargetTriple()), nil
 }
 
-func (s *Service) PrepareRuntime(ctx context.Context) error {
-	_, rt, plugin, err := s.runtimeArtifact()
-	if err != nil {
-		return err
+// CurrentRuntimeStatus derives the runtime state from the active installation
+// record and the process-committed library. A newer active installation cannot
+// be used by this process once another runtime was committed, so it is a
+// restart-required candidate.
+func (s *Service) CurrentRuntimeStatus() model.RuntimeStatus {
+	active := readActiveRuntime(s.opts.AppDataDir)
+	if active == nil {
+		state := model.RuntimeMissing
+		if _, err := os.Stat(activeRuntimePath(s.opts.AppDataDir)); err == nil {
+			state = model.RuntimeCorrupt
+		}
+		return model.RuntimeStatus{State: state, TargetTriple: CurrentTargetTriple()}
 	}
-	st := model.RuntimeStatus{State: model.RuntimeDownloading, TargetTriple: CurrentTargetTriple(), TotalBytes: &rt.ByteSize, Version: rt.Runtime.Version}
+	status := model.RuntimeStatus{
+		State:            model.RuntimeReady,
+		RuntimePath:      active.libraryPath(s.opts.AppDataDir),
+		Version:          active.Version,
+		ActiveArtifactID: &active.ArtifactID,
+		TargetTriple:     CurrentTargetTriple(),
+	}
+	if committed := committedRuntimePath(); committed != "" && committed != active.libraryPath(s.opts.AppDataDir) {
+		status.State = model.RuntimeCandidateReadyRestartRequired
+		status.CandidateVersion = &active.Version
+		status.RestartRequired = true
+	}
+	return status
+}
+
+func (s *Service) installRuntimeWithStatus(ctx context.Context, rt *CatalogRuntime, plugin *CatalogPlugin) error {
+	s.runtimeInstallMu.Lock()
+	defer s.runtimeInstallMu.Unlock()
+	state := model.RuntimeDownloading
+	if readActiveRuntime(s.opts.AppDataDir) != nil {
+		state = model.RuntimeDownloadingCandidate
+	}
+	st := model.RuntimeStatus{State: state, TargetTriple: CurrentTargetTriple(), TotalBytes: &rt.ByteSize, Version: rt.Runtime.Version}
 	publishStatus(s.hooks.Runtime, st)
 	progress := func(done uint64, total *uint64) {
 		st.DownloadedBytes, st.TotalBytes = &done, total
@@ -551,9 +611,16 @@ func (s *Service) PrepareRuntime(ctx context.Context) error {
 		publishStatus(s.hooks.Runtime, st)
 		return err
 	}
-	st.State = model.RuntimeReady
-	publishStatus(s.hooks.Runtime, st)
+	publishStatus(s.hooks.Runtime, s.CurrentRuntimeStatus())
 	return nil
+}
+
+func (s *Service) PrepareRuntime(ctx context.Context) error {
+	_, rt, plugin, err := s.runtimeArtifact()
+	if err != nil {
+		return err
+	}
+	return s.installRuntimeWithStatus(ctx, rt, plugin)
 }
 func (s *Service) DeleteRuntime(ctx context.Context) error {
 	select {
@@ -565,7 +632,11 @@ func (s *Service) DeleteRuntime(ctx context.Context) error {
 	if committed {
 		return fmt.Errorf("ONNX Runtime is process-committed; restart required before deleting the runtime")
 	}
-	return deleteRuntimeFiles(s.opts.AppDataDir)
+	err := deleteRuntimeFiles(s.opts.AppDataDir)
+	if err == nil {
+		publishStatus(s.hooks.Runtime, s.CurrentRuntimeStatus())
+	}
+	return err
 }
 func (s *Service) RuntimeUpdateReport(context.Context) (model.RuntimeUpdateReport, error) {
 	catalog, rt, _, err := s.runtimeArtifact()
@@ -588,6 +659,5 @@ func (s *Service) InstallRuntimeUpdate(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	_, err = installRuntime(ctx, s.opts.HTTPClient, s.opts.AppDataDir, rt, plugin, nil)
-	return err
+	return s.installRuntimeWithStatus(ctx, rt, plugin)
 }

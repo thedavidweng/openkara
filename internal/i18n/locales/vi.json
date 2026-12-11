@@ -663,11 +663,14 @@
         "downloadingRuntime": "Đang tải xuống bộ tách bè…",
         "downloadFailed": "Tải bộ tách bè thất bại: {{error}}",
         "downloadFailedHint": "Hãy kiểm tra kết nối, rồi thử tải lại.",
-        "retryDownload": "Thử lại"
+        "retryDownload": "Thử lại",
+        "runtimeRequired": "Cần Bộ tách bè để tách bè bằng AI.",
+        "runtimeRequiredHint": "Nó tự động tải xuống trong lần đầu bạn tách một bài hát."
       },
       "updates": "Cập nhật bộ tách bè",
       "updatesDescription": "Kiểm tra bộ tách bè mới hơn.",
-      "runtime": "Bộ tách bè"
+      "runtime": "Bộ tách bè",
+      "restartButton": "Khởi động lại để áp dụng"
     },
     "hideBatchSeparate": {
       "hide": "Ẩn “Tách tất cả”",

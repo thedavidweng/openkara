@@ -663,11 +663,14 @@
         "downloadingRuntime": "Mengunduh komponen pemisahan…",
         "downloadFailed": "Unduhan komponen pemisahan gagal: {{error}}",
         "downloadFailedHint": "Periksa koneksi Anda, lalu coba unduh lagi.",
-        "retryDownload": "Coba Lagi"
+        "retryDownload": "Coba Lagi",
+        "runtimeRequired": "Komponen pemisahan diperlukan untuk pemisahan stem AI.",
+        "runtimeRequiredHint": "Ini diunduh otomatis saat pertama kali Anda memisahkan sebuah lagu."
       },
       "updates": "Pembaruan komponen pemisahan",
       "updatesDescription": "Periksa komponen pemisahan yang lebih baru.",
-      "runtime": "Komponen pemisahan"
+      "runtime": "Komponen pemisahan",
+      "restartButton": "Mulai ulang untuk menerapkan"
     },
     "hideBatchSeparate": {
       "hide": "Sembunyikan “Pisahkan Semua”",

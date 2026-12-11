@@ -852,11 +852,14 @@
         "downloadingRuntime": "Downloading the separation engine…",
         "downloadFailed": "Separation engine download failed: {{error}}",
         "downloadFailedHint": "Check your connection, then retry the download.",
-        "retryDownload": "Retry"
+        "retryDownload": "Retry",
+        "runtimeRequired": "Separation engine required for AI stem separation.",
+        "runtimeRequiredHint": "It downloads automatically the first time you separate a song."
       },
       "updates": "Engine updates",
       "updatesDescription": "Check for a newer separation engine.",
-      "runtime": "Separation engine"
+      "runtime": "Separation engine",
+      "restartButton": "Restart to apply"
     },
     "onlineSources": {
       "label": "Video links",

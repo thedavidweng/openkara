@@ -665,11 +665,14 @@
         "downloadingRuntime": "Baixando o mecanismo de separação…",
         "downloadFailed": "Falha no download do mecanismo de separação: {{error}}",
         "downloadFailedHint": "Verifique sua conexão e tente baixar novamente.",
-        "retryDownload": "Tentar novamente"
+        "retryDownload": "Tentar novamente",
+        "runtimeRequired": "Mecanismo de separação necessário para a separação de faixas por IA.",
+        "runtimeRequiredHint": "Ele é baixado automaticamente na primeira vez que você separa uma música."
       },
       "updates": "Atualizações do mecanismo de separação",
       "updatesDescription": "Verificar se há um mecanismo de separação mais recente.",
-      "runtime": "Mecanismo de separação"
+      "runtime": "Mecanismo de separação",
+      "restartButton": "Reiniciar para aplicar"
     },
     "hideBatchSeparate": {
       "hide": "Ocultar “Separar tudo”",

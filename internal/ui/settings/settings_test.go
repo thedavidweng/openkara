@@ -465,3 +465,21 @@ func TestBannerHostModelFailureHasRetryAction(t *testing.T) {
 		t.Fatalf("model failure retry action missing; texts: %v", tester.Texts())
 	}
 }
+
+func TestBannerHostRuntimeStatesMatchMain(t *testing.T) {
+	store := testStore(t)
+	tester := ui.NewTester(func() { BannerHost(store) }, 1100, 240)
+	defer tester.Close()
+
+	store.RuntimeStatus.Set(model.RuntimeStatus{State: model.RuntimeMissing})
+	frame(t, tester)
+	if !tester.HasText("Separation engine required for AI stem separation.") {
+		t.Fatalf("missing runtime copy missing; texts: %v", tester.Texts())
+	}
+
+	store.RuntimeStatus.Set(model.RuntimeStatus{State: model.RuntimeCandidateReadyRestartRequired})
+	frame(t, tester)
+	if !tester.HasText("An engine update is ready. Restart to apply it.") || !tester.HasText("Restart to apply") {
+		t.Fatalf("restart-required runtime banner missing action; texts: %v", tester.Texts())
+	}
+}

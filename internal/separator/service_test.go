@@ -360,3 +360,121 @@ func TestBackendFactoryPrefersProcessCommittedRuntime(t *testing.T) {
 		t.Fatalf("committed runtime was ignored: %v", err)
 	}
 }
+
+func TestModelStatusTrustsVerifiedNewerIdentityAndRejectsCorruption(t *testing.T) {
+	app := t.TempDir()
+	svc := NewService(ServiceOptions{AppDataDir: app, BackendFactory: func(context.Context, string, model.ExecutionProvider) (InferenceBackend, error) {
+		return newFakeBackend(4096), nil
+	}})
+	path := managedModelPath(app, model.ModelVariantHtdemucs)
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	contents := []byte("newer catalog model")
+	if err := os.WriteFile(path, contents, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	sha := digestBytes(contents)
+	if err := writeJSONAtomic(modelMetaPath(path), &modelMeta{ArtifactID: "newer-artifact", SHA256: sha, Size: uint64(len(contents)), Generation: 99, Version: "v99"}); err != nil {
+		t.Fatal(err)
+	}
+	status, err := svc.ModelStatus(context.Background(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !status.Downloaded || status.LegacyInstallPresent {
+		t.Fatalf("verified newer identity was not accepted: %#v", status)
+	}
+
+	corrupt := []byte("newer catalog model")
+	corrupt[0] ^= 0xff
+	if err := os.WriteFile(path, corrupt, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	status, err = svc.ModelStatus(context.Background(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if status.Downloaded || !status.LegacyInstallPresent {
+		t.Fatalf("corrupt installed model was accepted: %#v", status)
+	}
+}
+
+func TestCurrentModelBootstrapStatusMatchesDisk(t *testing.T) {
+	app := t.TempDir()
+	svc := NewService(ServiceOptions{AppDataDir: app, BackendFactory: func(context.Context, string, model.ExecutionProvider) (InferenceBackend, error) {
+		return newFakeBackend(4096), nil
+	}})
+	if got := svc.CurrentModelBootstrapStatus().State; got != model.ModelBootstrapPending {
+		t.Fatalf("empty model state = %q, want pending", got)
+	}
+	path := managedModelPath(app, model.ModelVariantHtdemucs)
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte("legacy"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got := svc.CurrentModelBootstrapStatus().State; got != model.ModelBootstrapOutdated {
+		t.Fatalf("unidentified model state = %q, want outdated", got)
+	}
+	contents := []byte("verified model")
+	if err := os.WriteFile(path, contents, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := writeJSONAtomic(modelMetaPath(path), &modelMeta{ArtifactID: "artifact", SHA256: digestBytes(contents), Size: uint64(len(contents)), Version: "v1"}); err != nil {
+		t.Fatal(err)
+	}
+	status := svc.CurrentModelBootstrapStatus()
+	if status.State != model.ModelBootstrapReady || status.ModelPath != path {
+		t.Fatalf("verified model status = %#v", status)
+	}
+}
+
+func TestCurrentRuntimeStatusReadsActiveInstallation(t *testing.T) {
+	app := t.TempDir()
+	artifact := "runtime-test"
+	library := filepath.Join(runtimeDir(app, artifact), "lib", ORTRuntimeFilename())
+	if err := os.MkdirAll(filepath.Dir(library), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(library, []byte("ort"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	active := &activeRuntime{ArtifactID: artifact, Version: "1.32.0", Library: filepath.ToSlash(filepath.Join("lib", ORTRuntimeFilename())), ArchiveSHA256: digestBytes([]byte("archive"))}
+	if err := writeJSONAtomic(activeRuntimePath(app), active); err != nil {
+		t.Fatal(err)
+	}
+	svc := NewService(ServiceOptions{AppDataDir: app, BackendFactory: func(context.Context, string, model.ExecutionProvider) (InferenceBackend, error) {
+		return newFakeBackend(4096), nil
+	}})
+	status := svc.CurrentRuntimeStatus()
+	if status.State != model.RuntimeReady || status.Version != "1.32.0" || status.RuntimePath != library {
+		t.Fatalf("runtime status = %#v", status)
+	}
+}
+
+func TestRuntimeInstallPublishesProgressAndFinalState(t *testing.T) {
+	libraryName := ORTRuntimeFilename()
+	if libraryName == "libonnxruntime.dylib" {
+		libraryName = "libonnxruntime.1.32.0.dylib"
+	} else if libraryName == "libonnxruntime.so" {
+		libraryName = "libonnxruntime.so.1.32.0"
+	}
+	libraryPath := "root/lib/" + libraryName
+	archive := tgzArchive(t, map[string][]byte{libraryPath: []byte("fake ort")})
+	server, archiveSHA := serveBytes(t, archive)
+	rt := &CatalogRuntime{ArtifactID: "runtime-test", Filename: "runtime.tar.gz", ByteSize: uint64(len(archive)), ArchiveDigest: archiveSHA, DownloadURL: server.URL, ExtractedFileDigests: map[string]struct{}{libraryPath: {}}}
+	rt.Runtime.Version = "test"
+	svc := NewService(ServiceOptions{AppDataDir: t.TempDir(), HTTPClient: server.Client(), BackendFactory: func(context.Context, string, model.ExecutionProvider) (InferenceBackend, error) {
+		return newFakeBackend(4096), nil
+	}})
+	var states []model.RuntimeBootstrapState
+	svc.SetHooks(Hooks{Runtime: func(status model.RuntimeStatus) { states = append(states, status.State) }})
+	if err := svc.installRuntimeWithStatus(context.Background(), rt, nil); err != nil {
+		t.Fatal(err)
+	}
+	if len(states) < 2 || states[0] != model.RuntimeDownloading || states[len(states)-1] != model.RuntimeReady {
+		t.Fatalf("runtime states %v", states)
+	}
+}

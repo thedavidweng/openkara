@@ -664,11 +664,14 @@
         "downloadingRuntime": "Scheidingsmodule downloaden…",
         "downloadFailed": "Download van de scheidingsmodule mislukt: {{error}}",
         "downloadFailedHint": "Controleer je verbinding en probeer de download opnieuw.",
-        "retryDownload": "Opnieuw"
+        "retryDownload": "Opnieuw",
+        "runtimeRequired": "Scheidingsmodule vereist voor AI-sporenscheiding.",
+        "runtimeRequiredHint": "Deze wordt automatisch gedownload wanneer je voor het eerst een nummer scheidt."
       },
       "updates": "Scheidingsmodule-updates",
       "updatesDescription": "Controleer op een nieuwere scheidingsmodule.",
-      "runtime": "Scheidingsmodule"
+      "runtime": "Scheidingsmodule",
+      "restartButton": "Opnieuw opstarten om toe te passen"
     },
     "hideBatchSeparate": {
       "hide": "“Alles scheiden” verbergen",

@@ -663,11 +663,14 @@
         "downloadingRuntime": "분리 엔진 다운로드 중…",
         "downloadFailed": "분리 엔진 다운로드 실패: {{error}}",
         "downloadFailedHint": "연결을 확인한 뒤 다운로드를 다시 시도하세요.",
-        "retryDownload": "다시 시도"
+        "retryDownload": "다시 시도",
+        "runtimeRequired": "AI 스템 분리에는분리 엔진이 필요해요.",
+        "runtimeRequiredHint": "처음 노래를 분리할 때 자동으로 다운로드돼요."
       },
       "updates": "분리 엔진 업데이트",
       "updatesDescription": "새 분리 엔진이 있는지 확인해요.",
-      "runtime": "분리 엔진"
+      "runtime": "분리 엔진",
+      "restartButton": "다시 시작하여 적용"
     },
     "hideBatchSeparate": {
       "hide": "“전체 분리” 숨기기",

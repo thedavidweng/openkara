@@ -277,6 +277,9 @@ func (r *Runtime) StartDeferredServices() {
 		return
 	}
 	r.bgOnce.Do(func() {
+		if r.Services != nil && r.Services.Separator != nil {
+			go func() { _ = r.Services.Separator.BootstrapStartup(r.ctx) }()
+		}
 		r.remote.TriggerSync()
 	})
 }

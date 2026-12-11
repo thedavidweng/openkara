@@ -664,11 +664,14 @@
         "downloadingRuntime": "Trennmodul wird heruntergeladen…",
         "downloadFailed": "Download des Trennmoduls fehlgeschlagen: {{error}}",
         "downloadFailedHint": "Überprüfen Sie Ihre Verbindung und wiederholen Sie dann den Download.",
-        "retryDownload": "Wiederholen"
+        "retryDownload": "Wiederholen",
+        "runtimeRequired": "Trennmodul für die KI-Stem-Trennung erforderlich.",
+        "runtimeRequiredHint": "Sie wird beim ersten Trennen eines Songs automatisch heruntergeladen."
       },
       "updates": "Trennmodul-Updates",
       "updatesDescription": "Prüfe, ob ein neueres Trennmodul verfügbar ist.",
-      "runtime": "Trennmodul"
+      "runtime": "Trennmodul",
+      "restartButton": "Zum Anwenden neu starten"
     },
     "hideBatchSeparate": {
       "hide": "„Alle trennen“ ausblenden",

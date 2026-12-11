@@ -664,11 +664,14 @@
         "downloadingRuntime": "Ayırma modülü indiriliyor…",
         "downloadFailed": "Ayırma modülü indirmesi başarısız oldu: {{error}}",
         "downloadFailedHint": "Bağlantınızı kontrol edin, sonra indirmeyi yeniden deneyin.",
-        "retryDownload": "Yeniden Dene"
+        "retryDownload": "Yeniden Dene",
+        "runtimeRequired": "Yapay zeka katman ayırma için Ayırma modülü gerekli.",
+        "runtimeRequiredHint": "Bir şarkıyı ilk kez ayırdığınızda otomatik olarak indirilir."
       },
       "updates": "Ayırma modülü güncellemeleri",
       "updatesDescription": "Daha yeni bir ayırma modülü olup olmadığını denetleyin.",
-      "runtime": "Ayırma modülü"
+      "runtime": "Ayırma modülü",
+      "restartButton": "Uygulamak için yeniden başlat"
     },
     "hideBatchSeparate": {
       "hide": "“Tümünü Ayır”ı gizle",

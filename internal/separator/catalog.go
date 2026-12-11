@@ -97,6 +97,18 @@ type HTTPClient interface {
 }
 
 func sha256HexBytes(b []byte) string { sum := sha256.Sum256(b); return hex.EncodeToString(sum[:]) }
+func sha256File(path string) (string, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return "", err
+	}
+	defer f.Close()
+	h := sha256.New()
+	if _, err := io.Copy(h, f); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(h.Sum(nil)), nil
+}
 func validSHA256(s string) bool {
 	_, err := hex.DecodeString(s)
 	return len(s) == 64 && err == nil
@@ -622,7 +634,11 @@ func modelFileValid(modelPath string, meta *modelMeta) bool {
 		return false
 	}
 	st, err := os.Stat(modelPath)
-	return err == nil && !st.IsDir() && uint64(st.Size()) == meta.Size
+	if err != nil || st.IsDir() || uint64(st.Size()) != meta.Size {
+		return false
+	}
+	digest, err := sha256File(modelPath)
+	return err == nil && strings.EqualFold(digest, meta.SHA256)
 }
 func installModel(ctx context.Context, client HTTPClient, appDataDir string, d *modelDownload, generation uint64, progress func(uint64, *uint64)) error {
 	dest := managedModelPath(appDataDir, d.Variant)

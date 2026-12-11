@@ -5,6 +5,7 @@ import (
 	"runtime"
 	"strings"
 
+	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/thedavidweng/openkara/internal/model"
@@ -70,10 +71,18 @@ func BannerHost(store *appstate.Store) ui.Element {
 				switch status := store.RuntimeStatus.Get(); status.State {
 				case model.RuntimeCandidateReadyRestartRequired:
 					kind, title = theme.Accent, tr(store, "settings.runtime.banner.updateReady")
+					actionLabel = tr(store, "settings.runtime.restartButton")
+					action = func() { mygo.App.Relaunch() }
 				case model.RuntimeActivationFailedPreviousRestored:
 					kind, title = theme.Warning, tr(store, "settings.runtime.banner.activationFailed")
+				case model.RuntimeMissing:
+					kind, title, message = theme.Accent, tr(store, "settings.runtime.banner.runtimeRequired"), tr(store, "settings.runtime.banner.runtimeRequiredHint")
 				case model.RuntimeDownloading, model.RuntimeDownloadingCandidate:
-					kind, title, progress = theme.Accent, tr(store, "settings.runtime.banner.downloadingRuntime"), byteProgress(status.DownloadedBytes, status.TotalBytes)
+					titleKey := "settings.runtime.banner.downloadingRuntime"
+					if status.State == model.RuntimeDownloadingCandidate {
+						titleKey = "settings.runtime.downloadingCandidate"
+					}
+					kind, title, progress = theme.Accent, tr(store, titleKey), byteProgress(status.DownloadedBytes, status.TotalBytes)
 				case model.RuntimeFailed, model.RuntimeCorrupt:
 					message = ""
 					if status.Error != nil {

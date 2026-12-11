@@ -663,11 +663,14 @@
         "downloadingRuntime": "正在下載分離引擎…",
         "downloadFailed": "分離引擎下載失敗：{{error}}",
         "downloadFailedHint": "請檢查你的網路連線，然後重試下載。",
-        "retryDownload": "重試"
+        "retryDownload": "重試",
+        "runtimeRequired": "AI 音軌分離需要分離引擎。",
+        "runtimeRequiredHint": "首次分離歌曲時會自動下載。"
       },
       "updates": "分離引擎更新",
       "updatesDescription": "檢查是否有新的分離引擎。",
-      "runtime": "分離引擎"
+      "runtime": "分離引擎",
+      "restartButton": "重新啟動以套用"
     },
     "hideBatchSeparate": {
       "hide": "隱藏「全部分離」",

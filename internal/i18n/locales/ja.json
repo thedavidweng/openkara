@@ -663,11 +663,14 @@
         "downloadingRuntime": "分離エンジンをダウンロード中…",
         "downloadFailed": "分離エンジンのダウンロードに失敗しました: {{error}}",
         "downloadFailedHint": "接続を確認してから、ダウンロードを再試行してください。",
-        "retryDownload": "再試行"
+        "retryDownload": "再試行",
+        "runtimeRequired": "AI ステム分離には分離エンジンが必要です。",
+        "runtimeRequiredHint": "初めて楽曲を分離するときに自動でダウンロードされます。"
       },
       "updates": "分離エンジンの更新",
       "updatesDescription": "新しい分離エンジンを確認します。",
-      "runtime": "分離エンジン"
+      "runtime": "分離エンジン",
+      "restartButton": "再起動して適用"
     },
     "hideBatchSeparate": {
       "hide": "「すべて分離」を非表示",

@@ -665,11 +665,14 @@
         "downloadingRuntime": "Descargando el motor de separación…",
         "downloadFailed": "La descarga del motor de separación falló: {{error}}",
         "downloadFailedHint": "Comprueba tu conexión y luego reintenta la descarga.",
-        "retryDownload": "Reintentar"
+        "retryDownload": "Reintentar",
+        "runtimeRequired": "Se requiere Motor de separación para la separación de pistas con IA.",
+        "runtimeRequiredHint": "Se descarga automáticamente la primera vez que separas una canción."
       },
       "updates": "Actualizaciones del motor de separación",
       "updatesDescription": "Buscar un motor de separación más reciente.",
-      "runtime": "Motor de separación"
+      "runtime": "Motor de separación",
+      "restartButton": "Reiniciar para aplicar"
     },
     "hideBatchSeparate": {
       "hide": "Ocultar «Separar todo»",

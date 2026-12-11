@@ -711,11 +711,14 @@
         "downloadingRuntime": "正在下载分离引擎…",
         "downloadFailed": "分离引擎下载失败：{{error}}",
         "downloadFailedHint": "请检查网络连接后重试下载。",
-        "retryDownload": "重试"
+        "retryDownload": "重试",
+        "runtimeRequired": "AI 分离需要分离引擎。",
+        "runtimeRequiredHint": "首次分离歌曲时会自动下载。"
       },
       "updates": "分离引擎更新",
       "updatesDescription": "检查是否有新的分离引擎。",
-      "runtime": "分离引擎"
+      "runtime": "分离引擎",
+      "restartButton": "重启以应用"
     },
     "onlineSources": {
       "label": "视频链接",

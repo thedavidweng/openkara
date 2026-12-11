@@ -666,11 +666,14 @@
         "downloadingRuntime": "Pobieranie modułu rozdzielania…",
         "downloadFailed": "Pobieranie modułu rozdzielania nie powiodło się: {{error}}",
         "downloadFailedHint": "Sprawdź połączenie, a następnie ponów pobieranie.",
-        "retryDownload": "Ponów"
+        "retryDownload": "Ponów",
+        "runtimeRequired": "Moduł rozdzielania jest wymagane do rozdzielania ścieżek przez AI.",
+        "runtimeRequiredHint": "Pobierze się automatycznie przy pierwszym rozdzielaniu utworu."
       },
       "updates": "Aktualizacje modułu rozdzielania",
       "updatesDescription": "Sprawdź, czy jest nowszy moduł rozdzielania.",
-      "runtime": "Moduł rozdzielania"
+      "runtime": "Moduł rozdzielania",
+      "restartButton": "Uruchom ponownie, aby zastosować"
     },
     "hideBatchSeparate": {
       "hide": "Ukryj „Rozdziel wszystkie”",
