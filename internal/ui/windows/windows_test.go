@@ -2,8 +2,14 @@ package windows
 
 import (
 	"context"
+	"encoding/binary"
 	"errors"
+	"math"
+	"net/http"
+	"net/http/httptest"
 	"net/url"
+	"os"
+	"path/filepath"
 	"slices"
 	"sync"
 	"testing"
@@ -83,6 +89,7 @@ type fakeSource struct {
 	searchQueries chan string
 	previewCalls  chan [2]string
 	err           error
+	mediaURL      string
 }
 
 func newFakeSource() *fakeSource {
@@ -112,12 +119,33 @@ func (f *fakeSource) CallSource(_ context.Context, sourceID, method string, para
 	case "playlist.tracks":
 		payload = map[string]any{"playlist": map[string]any{"id": "playlist", "name": "Karaoke Mix"}, "items": []map[string]any{pluginTrack("remote 1", "Song One", "Artist One")}}
 	case "tracks.get":
-		payload = map[string]any{"items": []map[string]any{pluginTrack("remote 1", "Song One", "Artist One")}, "missing_ids": []string{}}
+		items := []map[string]any{}
+		available := map[string]map[string]any{
+			"remote 1": pluginTrack("remote 1", "Song One", "Artist One"),
+			"remote 2": pluginTrack("remote 2", "Streaming Hit", "Remote Artist"),
+		}
+		if values, ok := params.(map[string]any); ok {
+			if ids, ok := values["track_ids"].([]string); ok {
+				for _, id := range ids {
+					if track, ok := available[id]; ok {
+						items = append(items, track)
+					}
+				}
+			}
+		}
+		if len(items) == 0 {
+			items = append(items, available["remote 1"])
+		}
+		payload = map[string]any{"items": items, "missing_ids": []string{}}
 	case "media.resolve":
 		if values, ok := params.(map[string]any); ok {
 			f.previewCalls <- [2]string{sourceID, values["track_id"].(string)}
 		}
-		payload = map[string]any{"kind": "media", "media": map[string]any{"url": "https://media.example/song.mp3", "headers": map[string]string{}, "file_extension": "mp3"}}
+		mediaURL := f.mediaURL
+		if mediaURL == "" {
+			mediaURL = "https://media.example/song.mp3"
+		}
+		payload = map[string]any{"kind": "media", "media": map[string]any{"url": mediaURL, "headers": map[string]string{}, "file_extension": "wav"}}
 	default:
 		return errors.New("unexpected source method " + method)
 	}
@@ -761,5 +789,137 @@ func TestStreamingQueueItemPrefersLibraryCopy(t *testing.T) {
 	}
 	if item.SongID != model.StreamingQueueID("source", "remote") {
 		t.Fatalf("streaming queue item did not use a stream identity: %+v", item)
+	}
+}
+
+type countingTrackLibrary struct {
+	mu          sync.Mutex
+	songs       []model.Song
+	importCalls int
+}
+
+func (l *countingTrackLibrary) ImportSongs(context.Context, []string, model.ImportSongsOptions) (model.ImportSongsResult, error) {
+	l.mu.Lock()
+	l.importCalls++
+	l.mu.Unlock()
+	return model.ImportSongsResult{}, nil
+}
+
+func (l *countingTrackLibrary) ListSongs(context.Context) ([]model.Song, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return slices.Clone(l.songs), nil
+}
+
+func (l *countingTrackLibrary) state() (songs int, imports int) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return len(l.songs), l.importCalls
+}
+
+func writeWindowsTestWAV(t *testing.T, path string, frames int) {
+	t.Helper()
+	const sampleRate, channels = 8000, 2
+	file, err := os.Create(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer file.Close()
+	dataSize := uint32(frames * channels * 2)
+	write := func(value any) {
+		if err := binary.Write(file, binary.LittleEndian, value); err != nil {
+			t.Fatal(err)
+		}
+	}
+	_, _ = file.WriteString("RIFF")
+	write(36 + dataSize)
+	_, _ = file.WriteString("WAVEfmt ")
+	write(uint32(16))
+	write(uint16(1))
+	write(uint16(channels))
+	write(uint32(sampleRate))
+	write(uint32(sampleRate * channels * 2))
+	write(uint16(channels * 2))
+	write(uint16(16))
+	_, _ = file.WriteString("data")
+	write(dataSize)
+	for range frames * channels {
+		write(int16(math.Round(0.1 * 32767)))
+	}
+}
+
+func TestStreamingQueueIntegrationAdvancesAcrossPreviewOnlyTracks(t *testing.T) {
+	mediaPath := filepath.Join(t.TempDir(), "stream.wav")
+	writeWindowsTestWAV(t, mediaPath, 64)
+	mediaServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.ServeFile(w, r, mediaPath)
+	}))
+	defer mediaServer.Close()
+	sourceCaller := newFakeSource()
+	sourceCaller.mediaURL = mediaServer.URL + "/stream.wav"
+	library := &countingTrackLibrary{}
+	catalogService, err := catalog.New(catalog.Options{DataRoot: t.TempDir(), Source: sourceCaller, Library: library})
+	if err != nil {
+		t.Fatal(err)
+	}
+	factory, players := audio.NewHeadlessPlayerFactory()
+	engine := audio.NewEngine(audio.MapSongResolver{}, audio.WithPlayerFactory(factory), audio.WithStreamingPreviewResolver(catalogService))
+	defer engine.Close()
+	store, _ := newTestStore(&app.Services{Catalog: catalogService, Audio: engine})
+	source := streamingPreviewOnlyTestSource()
+	store.StreamingSources.Set([]model.StreamingSource{source})
+	store.StreamingSessions.Set(map[string]model.StreamingSession{source.SourceID: {SourceID: source.SourceID, SignedIn: true}})
+	first := model.StreamingTrack{SourceID: "source", RemoteTrackID: "remote 1", Title: "Song One", Artist: "Artist One"}
+	second := model.StreamingTrack{SourceID: "source", RemoteTrackID: "remote 2", Title: "Streaming Hit", Artist: "Remote Artist"}
+	store.StreamingTracks.Set([]model.StreamingTrack{first, second})
+	tester := ui.NewTester(func() {
+		streamingTrackList(store, streamingTheme(store), ui.NewSet[string](), ui.NewScrollState(), func(string, []string) {}, false)
+	}, 800, 300)
+	defer tester.Close()
+	tester.Frame()
+
+	if err := tester.Focus("Add to Queue"); err != nil {
+		t.Fatalf("focus first Add to Queue: %v", err)
+	}
+	tester.Key(0, ui.KeyEnter)
+	firstID := model.StreamingQueueID("source", "remote 1")
+	secondID := model.StreamingQueueID("source", "remote 2")
+	waitForTestCondition(t, "keyboard Add to Queue did not queue the first track", func() bool {
+		items, _ := engine.QueueCoordinator.Snapshot()
+		return len(items) == 1 && items[0].SongID == firstID
+	})
+	if err := tester.RightClick("Streaming Hit"); err != nil {
+		t.Fatalf("right-click second streaming track: %v", err)
+	}
+	if err := tester.ChooseMenuItem("Add to Queue"); err != nil {
+		t.Fatalf("choose second Add to Queue: %v", err)
+	}
+	waitForTestCondition(t, "UI actions did not queue both preview-only tracks", func() bool {
+		items, _ := engine.QueueCoordinator.Snapshot()
+		return len(items) == 2 && items[0].SongID == firstID && items[1].SongID == secondID
+	})
+
+	if err := engine.Next(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	waitForTestCondition(t, "first streaming track did not start", func() bool {
+		snapshot, _ := engine.Snapshot(context.Background())
+		return snapshot.SongID != nil && *snapshot.SongID == firstID && snapshot.Title != nil && *snapshot.Title == "Song One"
+	})
+	currentPlayers := players()
+	if len(currentPlayers) == 0 {
+		t.Fatal("first streaming track has no headless player")
+	}
+	currentPlayers[0].Pump(1000)
+	waitForTestCondition(t, "queue did not advance to the second streaming track", func() bool {
+		snapshot, _ := engine.Snapshot(context.Background())
+		return snapshot.SongID != nil && *snapshot.SongID == secondID && snapshot.Title != nil && *snapshot.Title == "Streaming Hit"
+	})
+	items, _ := engine.QueueCoordinator.Snapshot()
+	if len(items) != 0 {
+		t.Fatalf("streaming queue entries were not consumed in order: %+v", items)
+	}
+	if songs, imports := library.state(); songs != 0 || imports != 0 {
+		t.Fatalf("streaming playback created library artifacts: songs=%d imports=%d", songs, imports)
 	}
 }
