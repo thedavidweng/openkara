@@ -394,6 +394,42 @@ func TestSidebarEmptyLibraryAndPlaylistNavigation(t *testing.T) {
 	}
 }
 
+func TestSidebarShortWindowCollapsesSongListAroundOnlineSources(t *testing.T) {
+	store := testStore()
+	seedSongs(store)
+	version := "1.0.0"
+	store.StreamingSources.Set([]model.StreamingSource{{SourceID: "netease", Name: "NetEase", InstalledVersion: &version, Enabled: true, Loaded: true, State: model.SourceReady}})
+	store.Playlists.Set([]model.Playlist{{ID: "p1", Name: "Favorites", SongCount: 2}})
+	const height = 420
+	tester := ui.NewTester(func() { Sidebar(store) }, 360, height)
+	defer tester.Close()
+	tester.Frame()
+	var listY, listHeight float64
+	foundList := false
+	for i := range tester.Access().Nodes {
+		node := &tester.Access().Nodes[i]
+		if node.Role == ui.RoleList {
+			listY, listHeight, foundList = float64(node.Bounds.Y), float64(node.Bounds.H), true
+			break
+		}
+	}
+	if !foundList {
+		t.Fatal("sidebar song list is missing")
+	}
+	if listHeight >= 3*59 {
+		t.Fatalf("song list did not collapse around the fixed navigation sections: height=%v", listHeight)
+	}
+	if bottom := listY + listHeight; bottom > height+0.5 {
+		t.Fatalf("song list overflows the short window: bottom=%v height=%v", bottom, height)
+	}
+	for _, label := range []string{"Online sources", "NetEase", "Playlists", "Favorites", "Songs"} {
+		rect, ok := tester.Find(label)
+		if !ok || rect.Y < 0 || rect.Y > float32(height) {
+			t.Fatalf("%q is not visible in the collapsed sidebar: rect=%#v ok=%v", label, rect, ok)
+		}
+	}
+}
+
 func TestSidebarLibraryActionsReplaceBatchFooter(t *testing.T) {
 	store := testStore()
 	seedSongs(store)
