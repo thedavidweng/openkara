@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -912,5 +913,122 @@ func TestStemSinkWritesDecodableOggVorbis(t *testing.T) {
 	}
 	if wavBytes := 44 + len(samples)*2; len(data) >= wavBytes/2 {
 		t.Fatalf("ogg stem is not meaningfully compressed: %d bytes vs wav %d", len(data), wavBytes)
+	}
+}
+
+func TestDeleteModelRemovesManagedArtifactAndMetadata(t *testing.T) {
+	dir := t.TempDir()
+	svc := NewService(ServiceOptions{AppDataDir: dir, BackendFactory: func(context.Context, string, model.ExecutionProvider) (InferenceBackend, error) {
+		return newFakeBackend(4096), nil
+	}})
+	path := managedModelPath(dir, model.ModelVariantHtdemucs)
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte("model"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(modelMetaPath(path), []byte(`{"artifact_id":"a","sha256":"`+strings.Repeat("0", 64)+`","size":5,"version":"v"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.DeleteModel(context.Background(), model.ModelVariantHtdemucs); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatal("model remained")
+	}
+	if _, err := os.Stat(modelMetaPath(path)); !os.IsNotExist(err) {
+		t.Fatal("model metadata remained")
+	}
+	if err := svc.DeleteModel(context.Background(), model.ModelVariant("bogus")); err == nil {
+		t.Fatal("invalid variant accepted")
+	}
+}
+
+func TestBootstrapStatusesReflectManagedArtifacts(t *testing.T) {
+	dir := t.TempDir()
+	svc := NewService(ServiceOptions{AppDataDir: dir, BackendFactory: func(context.Context, string, model.ExecutionProvider) (InferenceBackend, error) {
+		return newFakeBackend(4096), nil
+	}})
+	modelStatus, err := svc.ModelBootstrapStatus(context.Background())
+	if err != nil || modelStatus.State != model.ModelBootstrapPending {
+		t.Fatalf("initial model status %#v %v", modelStatus, err)
+	}
+	runtimeStatus, err := svc.RuntimeBootstrapStatus(context.Background())
+	if err != nil || runtimeStatus.State != model.RuntimeMissing {
+		t.Fatalf("initial runtime status %#v %v", runtimeStatus, err)
+	}
+
+	d, err := embeddedModelDownload(model.ModelVariantHtdemucs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	modelPath := managedModelPath(dir, model.ModelVariantHtdemucs)
+	if err := os.MkdirAll(filepath.Dir(modelPath), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	contents := []byte("verified model")
+	if err := os.WriteFile(modelPath, contents, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := writeJSONAtomic(modelMetaPath(modelPath), modelMeta{ArtifactID: d.ArtifactID, SHA256: digestBytes(contents), Size: uint64(len(contents)), Version: d.Tag}); err != nil {
+		t.Fatal(err)
+	}
+	modelStatus, err = svc.ModelBootstrapStatus(context.Background())
+	if err != nil || modelStatus.State != model.ModelBootstrapReady || modelStatus.ModelPath != modelPath {
+		t.Fatalf("ready model status %#v %v", modelStatus, err)
+	}
+
+	catalog, err := EmbeddedCatalog()
+	if err != nil {
+		t.Fatal(err)
+	}
+	rt, err := ResolveRuntime(&catalog.Manifest, CurrentTargetTriple())
+	if err != nil {
+		t.Fatal(err)
+	}
+	library := runtimeLibraryPath(rt.ExtractedFileDigests)
+	active := &activeRuntime{ArtifactID: rt.ArtifactID, Version: rt.Runtime.Version, Library: library, ArchiveSHA256: rt.ArchiveDigest}
+	libraryPath := active.libraryPath(dir)
+	if err := os.MkdirAll(filepath.Dir(libraryPath), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(libraryPath, []byte("ort"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := writeJSONAtomic(activeRuntimePath(dir), active); err != nil {
+		t.Fatal(err)
+	}
+	runtimeStatus, err = svc.RuntimeBootstrapStatus(context.Background())
+	if err != nil || runtimeStatus.State != model.RuntimeReady || runtimeStatus.RuntimePath != libraryPath || runtimeStatus.Version != rt.Runtime.Version {
+		t.Fatalf("ready runtime status %#v %v", runtimeStatus, err)
+	}
+}
+
+func TestSeparationRuntimeSettingsUpdateFutureJobs(t *testing.T) {
+	dir := t.TempDir()
+	svc := NewService(ServiceOptions{AppDataDir: dir, BackendFactory: func(context.Context, string, model.ExecutionProvider) (InferenceBackend, error) {
+		return newFakeBackend(4096), nil
+	}})
+	if err := svc.SetStemMode(model.StemModeFour); err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.SetModelVariant(model.ModelVariantHtdemucsFT); err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.SetExecutionProvider(model.ExecutionProviderXNNPACK); err != nil {
+		t.Fatal(err)
+	}
+	if svc.opts.StemMode != model.StemModeFour || svc.opts.ModelVariant != model.ModelVariantHtdemucsFT || svc.opts.ExecutionProvider != model.ExecutionProviderXNNPACK {
+		t.Fatalf("options not updated %#v", svc.opts)
+	}
+	for _, err := range []error{
+		svc.SetStemMode(model.StemMode("bogus")),
+		svc.SetModelVariant(model.ModelVariant("bogus")),
+		svc.SetExecutionProvider(model.ExecutionProvider("bogus")),
+	} {
+		if err == nil {
+			t.Fatal("invalid runtime setting accepted")
+		}
 	}
 }

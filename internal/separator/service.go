@@ -10,8 +10,8 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/thedavidweng/openkara/internal/config"
 	audiodecode "github.com/thedavidweng/openkara/internal/audio"
+	"github.com/thedavidweng/openkara/internal/config"
 	"github.com/thedavidweng/openkara/internal/model"
 )
 
@@ -106,32 +106,45 @@ func (s *Service) modelVariant() model.ModelVariant {
 	_, variant, _ := s.separationPrefs()
 	return variant
 }
-func (s *Service) SetStemMode(mode model.StemMode) {
-	if mode == "" {
-		return
-	}
-	s.prefsMu.Lock()
-	s.opts.StemMode = mode
-	s.prefsMu.Unlock()
-}
-func (s *Service) SetModelVariant(variant model.ModelVariant) {
-	if variant == "" {
-		return
-	}
-	s.prefsMu.Lock()
-	s.opts.ModelVariant = variant
-	s.prefsMu.Unlock()
-}
-func (s *Service) SetExecutionProvider(provider model.ExecutionProvider) {
-	if provider == "" {
-		return
-	}
-	s.prefsMu.Lock()
-	s.opts.ExecutionProvider = provider
-	s.prefsMu.Unlock()
-}
 
 func (s *Service) SetHooks(hooks Hooks) { s.hooks = hooks }
+
+func (s *Service) executionProvider() model.ExecutionProvider {
+	_, _, provider := s.separationPrefs()
+	return provider
+}
+
+// updateRuntimeOptions changes a preference. Running jobs keep the values
+// they started with, so changes never race a separation.
+func (s *Service) updateRuntimeOptions(mutate func(*ServiceOptions)) error {
+	s.prefsMu.Lock()
+	defer s.prefsMu.Unlock()
+	mutate(&s.opts)
+	return nil
+}
+
+func (s *Service) SetStemMode(mode model.StemMode) error {
+	if mode != model.StemModeTwo && mode != model.StemModeFour {
+		return fmt.Errorf("invalid stem mode: %s", mode)
+	}
+	return s.updateRuntimeOptions(func(opts *ServiceOptions) { opts.StemMode = mode })
+}
+
+func (s *Service) SetModelVariant(variant model.ModelVariant) error {
+	if variant != model.ModelVariantHtdemucs && variant != model.ModelVariantHtdemucsFT {
+		return fmt.Errorf("invalid model variant: %s", variant)
+	}
+	return s.updateRuntimeOptions(func(opts *ServiceOptions) { opts.ModelVariant = variant })
+}
+
+func (s *Service) SetExecutionProvider(provider model.ExecutionProvider) error {
+	switch provider {
+	case model.ExecutionProviderCPU, model.ExecutionProviderXNNPACK, model.ExecutionProviderWebGPU:
+	default:
+		return fmt.Errorf("invalid execution provider: %s", provider)
+	}
+	return s.updateRuntimeOptions(func(opts *ServiceOptions) { opts.ExecutionProvider = provider })
+}
 
 func publishProgress(hook func(model.SeparationProgress), songID string, percent uint8) {
 	if hook != nil {
@@ -761,6 +774,21 @@ func (s *Service) CatalogIdentity() (generation uint64, releaseID string) {
 	}
 	return catalog.Generation, catalog.ReleaseID
 }
+func (s *Service) ModelBootstrapStatus(ctx context.Context) (model.ModelBootstrapStatus, error) {
+	status, err := s.ModelStatus(ctx, nil)
+	if err != nil {
+		return model.ModelBootstrapStatus{}, err
+	}
+	path := managedModelPath(s.opts.AppDataDir, s.modelVariant())
+	state := model.ModelBootstrapPending
+	if status.Downloaded {
+		state = model.ModelBootstrapReady
+	} else if status.LegacyInstallPresent {
+		state = model.ModelBootstrapOutdated
+	}
+	return model.ModelBootstrapStatus{State: state, ModelPath: path}, nil
+}
+
 func (s *Service) ModelStatus(_ context.Context, variant *model.ModelVariant) (model.ModelStatus, error) {
 	v := s.modelVariant()
 	if variant != nil {
@@ -816,6 +844,9 @@ func (s *Service) BootstrapStartup(ctx context.Context) error {
 }
 
 func (s *Service) DeleteModel(ctx context.Context, variant model.ModelVariant) error {
+	if variant != model.ModelVariantHtdemucs && variant != model.ModelVariantHtdemucsFT {
+		return fmt.Errorf("invalid model variant: %s", variant)
+	}
 	select {
 	case <-ctx.Done():
 		return ctx.Err()
@@ -863,6 +894,7 @@ func (s *Service) EnsureModel(ctx context.Context, variant model.ModelVariant) e
 	publishStatus(s.hooks.Model, st)
 	return nil
 }
+
 func (s *Service) ModelUpdateReport(context.Context) (model.ModelUpdateReport, error) {
 	catalog, err := s.stableCatalog()
 	if err != nil {
@@ -1056,6 +1088,19 @@ func (s *Service) PrepareRuntime(ctx context.Context) error {
 	}
 	return s.installRuntimeWithStatus(ctx, rt, plugin)
 }
+func (s *Service) RuntimeBootstrapStatus(_ context.Context) (model.RuntimeStatus, error) {
+	active := readActiveRuntime(s.opts.AppDataDir)
+	if active == nil {
+		return model.RuntimeStatus{State: model.RuntimeMissing, TargetTriple: CurrentTargetTriple()}, nil
+	}
+	path := active.libraryPath(s.opts.AppDataDir)
+	state := model.RuntimeReady
+	if committed := committedRuntimePath(); committed != "" && committed != path {
+		state = model.RuntimeCandidateReadyRestartRequired
+	}
+	return model.RuntimeStatus{State: state, RuntimePath: path, Version: active.Version, ActiveArtifactID: &active.ArtifactID, TargetTriple: CurrentTargetTriple(), RestartRequired: state == model.RuntimeCandidateReadyRestartRequired}, nil
+}
+
 func (s *Service) DeleteRuntime(ctx context.Context) error {
 	select {
 	case <-ctx.Done():

@@ -675,7 +675,7 @@ func (e *Engine) SetPreviewStemState(ctx context.Context, stemID string, volume 
 	}
 	return e.mutateSnapshot(func() error {
 		if e.mixer == nil {
-			return errNoTrack()
+			return ErrNoTrack
 		}
 		if !e.mixer.SetPreviewStemState(stemID, volume, muted) {
 			return fmt.Errorf("audio: preview stem %s not found", stemID)
@@ -699,7 +699,7 @@ func (e *Engine) LoadStems(ctx context.Context) (model.PlaybackSnapshot, error) 
 	resolver := e.stemResolver
 	e.mu.Unlock()
 	if songID == "" {
-		return model.PlaybackSnapshot{}, errNoTrack()
+		return model.PlaybackSnapshot{}, ErrNoTrack
 	}
 	if resolver == nil {
 		return model.PlaybackSnapshot{}, errors.New("audio: no stem resolver configured")
