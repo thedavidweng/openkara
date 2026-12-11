@@ -225,6 +225,7 @@
     }
   },
   "player": {
+    "showLyrics": "Şarkı sözlerini göster",
     "previous": "Önceki",
     "play": "Çal",
     "loading": "Yükleniyor",

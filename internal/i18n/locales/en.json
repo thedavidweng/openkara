@@ -418,6 +418,7 @@
     "usingCachedSeparation": "Using cached separation"
   },
   "player": {
+    "showLyrics": "Show lyrics",
     "previous": "Previous",
     "play": "Play",
     "loading": "Loading",

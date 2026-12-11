@@ -108,13 +108,9 @@ func currentSongText(store *appstate.Store, title bool) func() string {
 // NowPlayingInfo shows the loaded song in the compact playback-bar form.
 func NowPlayingInfo(store *appstate.Store) ui.Element {
 	theme := themeFor(store)
-	root := ui.Button("").Label(tr(store, "a11y.nowPlaying")).Tooltip(tr(store, "a11y.nowPlaying")).OnClick(func() {
-		if song := store.CurrentSong.Peek(); song != nil {
-			store.ActiveView.Set(appstate.ViewLibrary)
-			store.ActivePlaylistID.Set("")
-			store.SearchQuery.Set("")
-			store.SelectedSongIDs.Set([]string{song.Hash})
-		}
+	root := ui.Button("").Label(tr(store, "player.showLyrics")).Tooltip(tr(store, "player.showLyrics")).OnClick(func() {
+		store.SettingsOpen.Set(false)
+		store.ActiveView.Set(appstate.ViewLibrary)
 	}).Style(style.Width(playbackLeftWidth), style.MinWidth(150), style.MaxWidth(playbackLeftWidth), style.NoShrink(true), style.Align(style.Center), style.Justify(style.Start), style.Gap(10), style.Overflow(style.ClipX), style.BorderWidth(0), style.Background(style.Transparent), style.TextAlign(style.Start), style.Cursor(style.CursorPointer), style.Padding(0), style.Hover(style.Background(theme.GhostHover)))
 	root.Children(func() {
 		ui.DynamicOn(func() string {

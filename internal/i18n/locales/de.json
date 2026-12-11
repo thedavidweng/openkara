@@ -225,6 +225,7 @@
     }
   },
   "player": {
+    "showLyrics": "Liedtext anzeigen",
     "previous": "Vorheriger Titel",
     "play": "Abspielen",
     "loading": "Wird geladen",

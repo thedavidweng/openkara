@@ -741,12 +741,35 @@ func TestLineTimedLyricsUseActiveHighlightWithoutWordSweep(t *testing.T) {
 	}
 }
 
+func TestNowPlayingReturnsToLyricsWithoutSelectingSong(t *testing.T) {
+	store, _ := newStageTestStore(nil)
+	setPlaying(store, "song-1", 0, 10000)
+	store.CurrentSong.Set(testSong("song-1"))
+	store.ActiveView.Set(appstate.ViewStreaming)
+	store.SettingsOpen.Set(true)
+	store.SelectedSongIDs.Set([]string{"song-other"})
+
+	tt := ui.NewTester(func() { PlaybackBar(store) }, 1100, 120)
+	if err := tt.Click("Show lyrics"); err != nil {
+		t.Fatalf("click now playing: %v", err)
+	}
+	if got := store.ActiveView.Peek(); got != appstate.ViewLibrary {
+		t.Fatalf("active view = %v, want library lyrics stage", got)
+	}
+	if store.SettingsOpen.Peek() {
+		t.Fatal("settings stayed open")
+	}
+	if got := store.SelectedSongIDs.Peek(); len(got) != 1 || got[0] != "song-other" {
+		t.Fatalf("now playing changed library selection to %v", got)
+	}
+}
+
 func TestNowPlayingOffersSeparateWhenSongHasNoStems(t *testing.T) {
 	store, _, _ := newAudioStore(t)
 	setPlaying(store, "song-1", 0, 10000)
 	store.CurrentSong.Set(testSong("song-1"))
 	tt := ui.NewTester(func() { PlaybackBar(store) }, 1100, 120)
-	if err := tt.RightClick("Now playing"); err != nil {
+	if err := tt.RightClick("Show lyrics"); err != nil {
 		t.Fatalf("open now-playing menu: %v", err)
 	}
 	labels := tt.Menu()

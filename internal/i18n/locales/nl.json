@@ -225,6 +225,7 @@
     }
   },
   "player": {
+    "showLyrics": "Songtekst tonen",
     "previous": "Vorige",
     "play": "Afspelen",
     "loading": "Laden",

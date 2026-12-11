@@ -225,6 +225,7 @@
     }
   },
   "player": {
+    "showLyrics": "ดูเนื้อเพลง",
     "previous": "ก่อนหน้า",
     "play": "เล่น",
     "loading": "กำลังโหลด",
