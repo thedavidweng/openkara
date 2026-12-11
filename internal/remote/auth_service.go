@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 
 	"github.com/thedavidweng/openkara/internal/cache"
 	"github.com/thedavidweng/openkara/internal/config"
@@ -136,15 +137,7 @@ func (s *Service) AddRemoteLibrary(ctx context.Context, candidate model.RemoteLi
 		return model.LibraryRegistrySnapshot{}, err
 	}
 	// Persist the just-completed sign-in under the registered library id.
-	for _, session := range s.sessions {
-		if session.provider == candidate.Provider && session.state == model.RemoteAuthReady {
-			if candidate.Provider == model.RemoteProviderWebDAV {
-				_ = saveWebDAVSecret(s.creds, id, connection.CredentialKey, connection.WebDAVPassword)
-			} else {
-				_ = saveOAuthSecret(s.creds, id, oauthSecret{AccessToken: session.accessToken, RefreshToken: session.refreshToken, AccessTokenExpiresAtMS: session.expiresTokenMS})
-			}
-		}
-	}
+	s.persistSessionCredentials(id, candidate.Provider, connection)
 	if err := s.initializeLibrary(ctx, lib, dbPath); err != nil {
 		return model.LibraryRegistrySnapshot{}, err
 	}
@@ -235,6 +228,117 @@ func (s *Service) ReauthorizeRemoteLibrary(ctx context.Context, libraryID string
 	delete(s.libs, libraryID)
 	s.mu.Unlock()
 	return model.LibraryRegistrySnapshot{ActiveLibraryID: s.cfg.Config().ActiveLibraryID, Libraries: s.cfg.Config().Libraries}, nil
+}
+
+func (s *Service) CreateRemoteLibrary(ctx context.Context, provider model.RemoteProvider, cfg model.RemoteConnectionConfig, displayName string) (model.RemoteLibraryCandidate, error) {
+	if err := ctx.Err(); err != nil {
+		return model.RemoteLibraryCandidate{}, err
+	}
+	displayName = strings.TrimSpace(displayName)
+	if displayName == "" {
+		return model.RemoteLibraryCandidate{}, errors.New("remote library name is empty")
+	}
+	account := cfg.CredentialKey
+	if provider != model.RemoteProviderWebDAV {
+		account = ""
+		for _, session := range s.sessions {
+			if session.provider == provider && session.state == model.RemoteAuthReady {
+				account = session.accountID
+				break
+			}
+		}
+		if account == "" {
+			return model.RemoteLibraryCandidate{}, errors.New("sign in first")
+		}
+	}
+	locator := slugify(displayName)
+	return model.RemoteLibraryCandidate{Provider: provider, RemoteRootLocator: locator, RemotePathDisplay: locator, DisplayName: displayName, AccountID: &account}, nil
+}
+
+func (s *Service) persistSessionCredentials(libraryID string, provider model.RemoteProvider, connection model.RemoteConnectionConfig) {
+	for _, session := range s.sessions {
+		if session.provider != provider || session.state != model.RemoteAuthReady {
+			continue
+		}
+		if provider == model.RemoteProviderWebDAV {
+			_ = saveWebDAVSecret(s.creds, libraryID, connection.CredentialKey, connection.WebDAVPassword)
+		} else {
+			_ = saveOAuthSecret(s.creds, libraryID, oauthSecret{AccessToken: session.accessToken, RefreshToken: session.refreshToken, AccessTokenExpiresAtMS: session.expiresTokenMS})
+		}
+	}
+}
+
+func (s *Service) replaceRemoteRegistration(libraryID string, candidate model.RemoteLibraryCandidate, connection model.RemoteConnectionConfig) (*model.RegisteredLibrary, error) {
+	var updated *model.RegisteredLibrary
+	err := s.cfg.Update(func(c *config.AppConfig) {
+		for i := range c.Libraries {
+			if c.Libraries[i].ID != libraryID {
+				continue
+			}
+			lib := &c.Libraries[i]
+			lib.Provider = &candidate.Provider
+			if candidate.AccountID != nil {
+				lib.AccountID = *candidate.AccountID
+			}
+			if candidate.RemoteRootLocator != "" {
+				lib.RemoteRootLocator = candidate.RemoteRootLocator
+			}
+			if candidate.RemotePathDisplay != "" {
+				lib.RemotePathDisplay = candidate.RemotePathDisplay
+			}
+			if candidate.DisplayName != "" {
+				lib.DisplayName = candidate.DisplayName
+			}
+			lib.ConnectionConfig = &connection
+			copy := *lib
+			updated = &copy
+			return
+		}
+	})
+	if err != nil {
+		return nil, err
+	}
+	if updated == nil || updated.Kind != model.LibraryKindRemote {
+		return nil, errors.New("remote library not found")
+	}
+	return updated, nil
+}
+
+func (s *Service) resetRuntime(libraryID string) {
+	s.mu.Lock()
+	delete(s.libs, libraryID)
+	s.mu.Unlock()
+}
+
+func (s *Service) RelocateRemoteLibrary(ctx context.Context, libraryID string, candidate model.RemoteLibraryCandidate, connection model.RemoteConnectionConfig) (model.LibraryRegistrySnapshot, error) {
+	if candidate.RemoteRootLocator == "" {
+		return model.LibraryRegistrySnapshot{}, errors.New("new remote root is empty")
+	}
+	updated, err := s.replaceRemoteRegistration(libraryID, candidate, connection)
+	if err != nil {
+		return model.LibraryRegistrySnapshot{}, err
+	}
+	s.persistSessionCredentials(libraryID, candidate.Provider, connection)
+	s.resetRuntime(libraryID)
+	statePath := s.statePath(libraryID)
+	state := loadState(statePath)
+	state.PublishedRev = ""
+	state.MediaUploaded = nil
+	state.Dirty = true
+	state.MutationSeq++
+	state.ChoiceNeeded = false
+	if err := saveState(statePath, state); err != nil {
+		return model.LibraryRegistrySnapshot{}, err
+	}
+	dbPath := liveDBPath(s.liveRoot(libraryID))
+	if updated.CachedDBPath != nil {
+		dbPath = *updated.CachedDBPath
+	}
+	if err := s.initializeLibrary(ctx, *updated, dbPath); err != nil {
+		return model.LibraryRegistrySnapshot{}, err
+	}
+	cfgValue := s.cfg.Config()
+	return model.LibraryRegistrySnapshot{ActiveLibraryID: cfgValue.ActiveLibraryID, Libraries: cfgValue.Libraries}, nil
 }
 
 func (s *Service) OpenAuthorizationURL(ctx context.Context, raw string) error {

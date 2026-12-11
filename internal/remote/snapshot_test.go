@@ -449,3 +449,78 @@ func TestReauthorizeRejectsMovedRepository(t *testing.T) {
 		t.Fatal("moved remote repository accepted as reauthorization")
 	}
 }
+
+func TestMirrorLocalLibraryPublishesLocalSnapshotAndMedia(t *testing.T) {
+	ctx := context.Background()
+	appData := t.TempDir()
+	svc := testService(t, appData)
+	targetFolder := t.TempDir()
+	target := register(t, svc, targetFolder)
+
+	localRoot := t.TempDir()
+	if _, err := librarypkg.CreateRoot(localRoot); err != nil {
+		t.Fatal(err)
+	}
+	addSong(t, localRoot, localRoot, "mirror-song", "Mirror Song")
+	localID := config.LibraryIDForPath(localRoot)
+	local := model.RegisteredLibrary{Kind: model.LibraryKindLocal, ID: localID, DisplayName: "Local", RootPath: localRoot}
+	if err := svc.cfg.Update(func(c *config.AppConfig) { c.Libraries = append(c.Libraries, local) }); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := svc.MirrorLocalLibrary(ctx, localID, target.ID); err != nil {
+		t.Fatal(err)
+	}
+	if got := songCount(t, filepath.Join(targetFolder, snapshotObject)); got != 1 {
+		t.Fatalf("mirrored remote songs = %d", got)
+	}
+	media, err := os.ReadFile(filepath.Join(targetFolder, "media", "mirror-song.mp3"))
+	if err != nil || string(media) != "audio-mirror-song" {
+		t.Fatalf("mirrored media %q err=%v", media, err)
+	}
+	state := loadState(svc.statePath(target.ID))
+	if state.Dirty || state.effectiveStatus() != StateUpToDate {
+		t.Fatalf("mirror state = %#v", state)
+	}
+}
+
+func TestRelocateRemoteLibraryPublishesExistingDatabaseAtNewRoot(t *testing.T) {
+	ctx := context.Background()
+	svc := testService(t, t.TempDir())
+	oldFolder := t.TempDir()
+	lib := registerCloud(t, svc, oldFolder)
+	addSong(t, svc.liveRoot(lib.ID), svc.liveRoot(lib.ID), "move-me", "Move Me")
+	newFolder := t.TempDir()
+	svc.factory = func(_ context.Context, lib model.RegisteredLibrary) (Store, error) {
+		if lib.RemoteRootLocator == "new-root" {
+			return NewFileStore(newFolder), nil
+		}
+		return NewFileStore(oldFolder), nil
+	}
+	candidate := model.RemoteLibraryCandidate{Provider: model.RemoteProviderDropbox, RemoteRootLocator: "new-root", RemotePathDisplay: "New Root", DisplayName: "New Root"}
+	connection := model.RemoteConnectionConfig{Type: model.RemoteProviderDropbox, OAuthClientID: "client"}
+	if _, err := svc.RelocateRemoteLibrary(ctx, lib.ID, candidate, connection); err != nil {
+		t.Fatal(err)
+	}
+	updated := svc.findLibrary(lib.ID)
+	if updated == nil || updated.RemoteRootLocator != "new-root" {
+		t.Fatalf("locator was not updated: %#v", updated)
+	}
+	if got := songCount(t, filepath.Join(newFolder, snapshotObject)); got != 1 {
+		t.Fatalf("relocated remote songs = %d", got)
+	}
+}
+
+func TestCreateRemoteLibraryNamesNewRoot(t *testing.T) {
+	svc := testService(t, t.TempDir())
+	candidate, err := svc.CreateRemoteLibrary(context.Background(), model.RemoteProviderWebDAV, model.RemoteConnectionConfig{Type: model.RemoteProviderWebDAV, CredentialKey: "user@example.com"}, "My Karaoke")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if candidate.RemoteRootLocator != "my-karaoke" || candidate.DisplayName != "My Karaoke" || candidate.AccountID == nil || *candidate.AccountID != "user@example.com" {
+		t.Fatalf("candidate = %#v", candidate)
+	}
+	if _, err := svc.CreateRemoteLibrary(context.Background(), model.RemoteProviderWebDAV, model.RemoteConnectionConfig{Type: model.RemoteProviderWebDAV}, " "); err == nil {
+		t.Fatal("empty display name succeeded")
+	}
+}

@@ -18,6 +18,7 @@ import (
 	"github.com/thedavidweng/openkara/internal/cache"
 	"github.com/thedavidweng/openkara/internal/config"
 	"github.com/thedavidweng/openkara/internal/credentials"
+	librarypkg "github.com/thedavidweng/openkara/internal/library"
 	"github.com/thedavidweng/openkara/internal/model"
 )
 
@@ -788,6 +789,93 @@ func upsertActiveLibrary(cfg *config.Manager, lib model.RegisteredLibrary) error
 		c.ActiveLibraryID = &c.Libraries[len(c.Libraries)-1].ID
 	})
 }
+func (s *Service) MirrorLocalLibrary(ctx context.Context, localLibraryID, remoteLibraryID string) (err error) {
+	local := s.findLibrary(localLibraryID)
+	if local == nil || local.Kind != model.LibraryKindLocal || local.RootPath == "" {
+		return errors.New("the source library must be a local library")
+	}
+	target := s.findLibrary(remoteLibraryID)
+	if target == nil || !syncedLibraryKind(target.Kind) {
+		return errors.New("the target library must be a synced library")
+	}
+	if target.Kind == model.LibraryKindSyncedFolder && target.RootPath == local.RootPath {
+		return errors.New("the source and target libraries are the same folder")
+	}
+	if _, err := librarypkg.OpenRoot(local.RootPath); err != nil {
+		return err
+	}
+	rt, err := s.runtimeFor(ctx, *target)
+	if err != nil {
+		return err
+	}
+	dbRoot := s.liveRoot(target.ID)
+	mediaRoot := dbRoot
+	if target.Kind == model.LibraryKindSyncedFolder && target.RootPath != "" {
+		mediaRoot = target.RootPath
+	}
+	if err := os.MkdirAll(dbRoot, 0o755); err != nil {
+		return err
+	}
+	snapshot, err := vacuumSnapshot(filepath.Join(local.RootPath, cache.LibraryDatabaseFilename))
+	if err != nil {
+		return err
+	}
+	defer os.Remove(snapshot)
+
+	rt.mu.Lock()
+	defer rt.mu.Unlock()
+	active := s.activeLibraryID() == target.ID
+	closed := false
+	if active && s.library.CloseActive != nil {
+		s.library.CloseActive()
+		closed = true
+	}
+	defer func() {
+		if closed && s.library.OpenActive != nil {
+			if openErr := s.library.OpenActive(); err == nil {
+				err = openErr
+			}
+		}
+	}()
+	for _, dir := range []string{"media", "media-g"} {
+		if err := copyDirectoryTree(filepath.Join(local.RootPath, dir), filepath.Join(mediaRoot, dir)); err != nil {
+			return err
+		}
+	}
+	dbPath := liveDBPath(dbRoot)
+	tmp := dbPath + ".incoming"
+	in, err := os.Open(snapshot)
+	if err != nil {
+		return err
+	}
+	out, err := os.Create(tmp)
+	if err == nil {
+		_, err = io.Copy(out, in)
+	}
+	closeErrs := []error{in.Close()}
+	if out != nil {
+		closeErrs = append(closeErrs, out.Sync(), out.Close())
+	}
+	if err := firstError(append([]error{err}, closeErrs...)...); err != nil {
+		_ = os.Remove(tmp)
+		return err
+	}
+	if err := removeSQLiteSidecars(dbPath); err != nil {
+		_ = os.Remove(tmp)
+		return err
+	}
+	if err := os.Rename(tmp, dbPath); err != nil {
+		_ = os.Remove(tmp)
+		return err
+	}
+	if err := syncDir(filepath.Dir(dbPath)); err != nil {
+		return err
+	}
+	rt.state.MediaUploaded = map[string]bool{}
+	rt.state.MutationSeq++
+	return s.publishRuntimeLocked(ctx, rt, true)
+}
+
 func (s *Service) initializeLibrary(ctx context.Context, lib model.RegisteredLibrary, dbPath string) error {
 	rt, err := s.runtimeFor(ctx, lib)
 	if err != nil {
