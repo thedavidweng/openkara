@@ -453,6 +453,68 @@ func TestGlobalSearchViewGroupsLocalResults(t *testing.T) {
 	tester.Close()
 }
 
+func TestSignInChallengeExpiryParsesRFC3339(t *testing.T) {
+	expires, ok := signInChallengeExpiry("2030-01-02T03:04:05Z")
+	if !ok || expires.Unix() != time.Date(2030, 1, 2, 3, 4, 5, 0, time.UTC).Unix() {
+		t.Fatalf("RFC3339 expiry = %v, %v", expires, ok)
+	}
+	if _, ok := signInChallengeExpiry("1893456000"); ok {
+		t.Fatal("Unix seconds text is not the protocol expiry format")
+	}
+	if _, ok := signInChallengeExpiry("not a time"); ok {
+		t.Fatal("invalid expiry accepted")
+	}
+}
+
+type fakeSignInBeginner struct {
+	challenge model.SignInChallenge
+	calls     chan string
+}
+
+func (f *fakeSignInBeginner) BeginSignIn(_ context.Context, sourceID string) (model.SignInChallenge, error) {
+	f.calls <- sourceID
+	return f.challenge, nil
+}
+
+func TestRenewWebSignInChallengeStartsFreshChallenge(t *testing.T) {
+	store, _ := newTestStore(nil)
+	source := streamingTestSource()
+	source.Manifest.Authentication = map[string]any{"flow": "web", "sign_in_url": "https://service.example/login", "navigation_origins": []any{"https://service.example"}, "cookie_names": []any{"SESSION"}}
+	store.StreamingSources.Set([]model.StreamingSource{source})
+	manager := NewSignInManager(store)
+	next := model.SignInChallenge{SourceID: "source", Challenge: "fresh", ExpiresAt: "2030-01-02T03:04:05Z", Kind: model.SignInChallengeWebview, Content: "https://service.example/login"}
+	beginner := &fakeSignInBeginner{challenge: next, calls: make(chan string, 1)}
+	manager.beginner = beginner
+	old := model.SignInChallenge{SourceID: "source", Challenge: "expired", ExpiresAt: "2020-01-02T03:04:05Z", Kind: model.SignInChallengeWebview, Content: "https://service.example/login"}
+
+	renewed, spec, err := manager.renewWebSignIn(context.Background(), old)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if renewed.Challenge != "fresh" || spec.signInURL != "https://service.example/login" {
+		t.Fatalf("renewed challenge/spec wrong: %+v %+v", renewed, spec)
+	}
+	select {
+	case sourceID := <-beginner.calls:
+		if sourceID != "source" {
+			t.Fatalf("renewal source = %q", sourceID)
+		}
+	default:
+		t.Fatal("renewal did not start a fresh source challenge")
+	}
+}
+
+func TestWebSignInViewHasNoStaticEffect(t *testing.T) {
+	store, _ := newTestStore(nil)
+	store.ActiveSignInChallenge.Set(&model.SignInChallenge{SourceID: "source", Challenge: "challenge", Kind: model.SignInChallengeWebview, Content: "https://service.example/login"})
+	tester := ui.NewTester(func() { SignInChallengeView(store, nil) }, 500, 500)
+	defer tester.Close()
+	tester.Frame()
+	if got := tester.StaticEffects(); len(got) != 0 {
+		t.Fatalf("static sign-in effects: %v", got)
+	}
+}
+
 func TestQRBitmapAndSignInView(t *testing.T) {
 	bitmap, err := uikit.QRBitmap("https://example.com/login")
 	if err != nil {

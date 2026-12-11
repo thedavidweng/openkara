@@ -6,7 +6,6 @@ import (
 	"maps"
 	"net/url"
 	"slices"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -23,6 +22,10 @@ type webSignInCompleter interface {
 	CompleteWebSignIn(ctx context.Context, sourceID, challengeID string, cookieCredentials map[string]string) (model.StreamingSession, error)
 }
 
+type webSignInBeginner interface {
+	BeginSignIn(ctx context.Context, sourceID string) (model.SignInChallenge, error)
+}
+
 // SignInManager owns isolated web sign-in windows. QR/text challenges render
 // once in the source page and are only polled here.
 type SignInManager struct {
@@ -35,6 +38,7 @@ type SignInManager struct {
 	newWindow  func(mygo.WindowOptions) *mygo.Window
 	interval   time.Duration
 	completer  webSignInCompleter
+	beginner   webSignInBeginner
 }
 
 func NewSignInManager(store *appstate.Store) *SignInManager {
@@ -101,17 +105,17 @@ func (m *SignInManager) OpenWebSignIn(challenge model.SignInChallenge) error {
 	m.mu.Unlock()
 	post := ui.Current().Post
 	win.OnClose(func(*mygo.CloseEvent) {
-		if lockedValue(&m.mu, func() bool {
-			current := m.active != nil && m.active.Challenge == challenge.Challenge
-			if current {
-				m.active, m.window, m.cancel = nil, nil, nil
-			}
-			return current
-		}) {
-			cancel()
-			cancelStreamingSignIn(m.store, challenge)
-			postClearSignInChallenge(post, m.store, challenge)
+		m.mu.Lock()
+		if m.active == nil || m.window != win {
+			m.mu.Unlock()
+			return
 		}
+		current := *m.active
+		m.active, m.window, m.cancel = nil, nil, nil
+		m.mu.Unlock()
+		cancel()
+		cancelStreamingSignIn(m.store, current)
+		postClearSignInChallenge(post, m.store, current)
 	})
 	win.Show()
 	go m.watchCookies(ctx, post, session, win, challenge, spec, completer)
@@ -133,6 +137,31 @@ func (m *SignInManager) signInCompleter() webSignInCompleter {
 		return nil
 	}
 	return m.store.Services.SourceHost
+}
+func (m *SignInManager) signInBeginner() webSignInBeginner {
+	if configured := lockedValue(&m.mu, func() webSignInBeginner { return m.beginner }); configured != nil {
+		return configured
+	}
+	if m.store.Services == nil {
+		return nil
+	}
+	return m.store.Services.SourceHost
+}
+
+func (m *SignInManager) renewWebSignIn(ctx context.Context, challenge model.SignInChallenge) (model.SignInChallenge, webAuthSpec, error) {
+	beginner := m.signInBeginner()
+	if beginner == nil {
+		return model.SignInChallenge{}, webAuthSpec{}, fmt.Errorf("streaming source host cannot start sign-in")
+	}
+	next, err := beginner.BeginSignIn(ctx, challenge.SourceID)
+	if err != nil {
+		return model.SignInChallenge{}, webAuthSpec{}, err
+	}
+	spec, err := parseWebAuthSpec(m.findSource(challenge.SourceID), next)
+	if err != nil {
+		return model.SignInChallenge{}, webAuthSpec{}, err
+	}
+	return next, spec, nil
 }
 func closeSignInWindow(cancel context.CancelFunc, win *mygo.Window) {
 	if cancel != nil {
@@ -164,20 +193,47 @@ func setStreamingSession(store *appstate.Store, session model.StreamingSession) 
 	sessions[session.SourceID] = session
 	store.StreamingSessions.Set(sessions)
 }
+func signInChallengeExpiry(raw string) (time.Time, bool) {
+	expires, err := time.Parse(time.RFC3339, raw)
+	if err != nil {
+		return time.Time{}, false
+	}
+	return expires, true
+}
+
 func (m *SignInManager) watchCookies(ctx context.Context, post func(func()), session *mygo.Session, win *mygo.Window, challenge model.SignInChallenge, spec webAuthSpec, completer webSignInCompleter) {
 	ticker := time.NewTicker(m.interval)
 	defer ticker.Stop()
-	expires, _ := strconv.ParseInt(challenge.ExpiresAt, 10, 64)
+	expires, hasExpiry := signInChallengeExpiry(challenge.ExpiresAt)
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
 		}
-		if expires > 0 && time.Now().Unix() >= expires {
-			post(func() { m.store.ReportError("Streaming sign-in", fmt.Errorf("source sign-in challenge expired")) })
-			m.finishWebSignIn(post, win, challenge, false)
-			return
+		if hasExpiry && !time.Now().Before(expires) {
+			next, nextSpec, err := m.renewWebSignIn(ctx, challenge)
+			if err != nil {
+				post(func() { m.store.ReportError("Streaming sign-in", err) })
+				m.finishWebSignIn(post, win, challenge, false)
+				return
+			}
+			m.mu.Lock()
+			if m.active == nil || m.active.Challenge != challenge.Challenge {
+				m.mu.Unlock()
+				return
+			}
+			m.active = &next
+			m.mu.Unlock()
+			challenge, spec = next, nextSpec
+			expires, hasExpiry = signInChallengeExpiry(challenge.ExpiresAt)
+			post(func() { m.store.ActiveSignInChallenge.Set(&next) })
+			if err := win.Page().LoadURL(spec.signInURL); err != nil {
+				post(func() { m.store.ReportError("Streaming sign-in", err) })
+				m.finishWebSignIn(post, win, challenge, false)
+				return
+			}
+			continue
 		}
 		values := map[string]string{}
 		for _, origin := range spec.origins {
@@ -342,6 +398,26 @@ func completeCookieCredentials(values map[string]string, groups [][]string) (map
 // SignInChallengeView renders one centered QR/text card and opens web challenges in their isolated window.
 func SignInChallengeView(store *appstate.Store, manager *SignInManager) ui.Element {
 	theme := streamingTheme(store)
+	ui.Watch(func() string {
+		challenge := store.ActiveSignInChallenge.Get()
+		if challenge == nil || challenge.Kind != model.SignInChallengeWebview {
+			return ""
+		}
+		return challenge.SourceID + "\x00" + challenge.Challenge
+	}, func(key, _ string) {
+		if key == "" {
+			return
+		}
+		challenge := store.ActiveSignInChallenge.Peek()
+		if challenge == nil || challenge.Kind != model.SignInChallengeWebview {
+			return
+		}
+		if manager == nil {
+			store.ReportError("Open sign-in", fmt.Errorf("sign-in manager unavailable"))
+		} else if err := manager.OpenWebSignIn(*challenge); err != nil {
+			store.ReportError("Open sign-in", err)
+		}
+	})
 	box := ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Grow(1), style.Align(style.Center), style.Justify(style.Center))
 	box.Children(func() {
 		ui.Dynamic(func() {
@@ -359,13 +435,6 @@ func SignInChallengeView(store *appstate.Store, manager *SignInManager) ui.Eleme
 					return
 				}
 				if challenge.Kind == model.SignInChallengeWebview {
-					ui.Effect(func() {
-						if manager == nil {
-							store.ReportError("Open sign-in", fmt.Errorf("sign-in manager unavailable"))
-						} else if err := manager.OpenWebSignIn(*challenge); err != nil {
-							store.ReportError("Open sign-in", err)
-						}
-					})
 					ui.Text(tr(store, "a11y.signInInSourceWindow")).Style(style.TextColor(theme.Text), style.FontSize(13), style.TextAlign(style.Center), style.Wrap(true))
 					return
 				}
