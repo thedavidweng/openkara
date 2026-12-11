@@ -15,15 +15,22 @@ func integrityReportDialog(store *appstate.Store, signal *ui.Signal[*model.Integ
 		panel.Label(title).Style(style.Width(560), style.MaxWidth(560), style.Padding(18), style.Gap(12))
 		ui.Text(title).Style(style.FontSize(15), style.FontWeight(style.Semibold))
 		ui.Column().Style(style.Width(style.Fill), style.Gap(9)).Children(func() {
-			ui.Text(tr(store, "settings.integrity.checkedLocal", map[string]any{"count": report.CheckedLocalSongs})+" · "+tr(store, "settings.integrity.skippedRemote", map[string]any{"count": report.SkippedRemoteSongs})).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted))
+			ui.Text(func() string {
+				store.Locale.Get()
+				return tr(store, "settings.integrity.checkedLocal", map[string]any{"count": report.CheckedLocalSongs}) + " · " + tr(store, "settings.integrity.skippedRemote", map[string]any{"count": report.SkippedRemoteSongs})
+			}).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted))
 			lines := integrityIssueLines(store, report)
-			if len(lines) == 0 {
+			if len(lines()) == 0 {
 				ui.Text(store.TD("settings.integrity.allClean")).Style(style.FontSize(12))
 			} else {
-				if len(lines) > 12 {
-					lines = lines[:12]
-				}
-				ui.Text(strings.Join(lines, "\n")).Style(style.FontSize(11), style.LineHeight(1.3))
+				ui.Text(func() string {
+					store.Locale.Get()
+					lines := lines()
+					if len(lines) > 12 {
+						lines = lines[:12]
+					}
+					return strings.Join(lines, "\n")
+				}).Style(style.FontSize(11), style.LineHeight(1.3))
 			}
 		})
 		ui.Row().Style(style.Width(style.Fill), style.Justify(style.End)).Children(func() {
@@ -32,19 +39,22 @@ func integrityReportDialog(store *appstate.Store, signal *ui.Signal[*model.Integ
 	})
 }
 
-func integrityIssueLines(store *appstate.Store, report *model.IntegrityReport) []string {
-	lines := []string{}
-	add := func(label string, items []model.ManagedAssetIssue) {
-		for _, item := range items {
-			lines = append(lines, label+" · "+item.SongHash+" · "+strv(&item.Path, tr(store, "settings.integrity.emptyPath")))
+func integrityIssueLines(store *appstate.Store, report *model.IntegrityReport) func() []string {
+	return func() []string {
+		store.Locale.Get()
+		lines := []string{}
+		add := func(label string, items []model.ManagedAssetIssue) {
+			for _, item := range items {
+				lines = append(lines, label+" · "+item.SongHash+" · "+strv(&item.Path, tr(store, "settings.integrity.emptyPath")))
+			}
 		}
+		add(tr(store, "settings.integrity.missingPrimary"), report.MissingPrimaryMedia)
+		add(tr(store, "settings.integrity.emptyPrimary"), report.EmptyPrimaryMedia)
+		add(tr(store, "settings.integrity.missingOptional"), report.MissingOptionalAssets)
+		add(tr(store, "settings.integrity.emptyOptional"), report.EmptyOptionalAssets)
+		for _, path := range report.OrphanedManagedFiles {
+			lines = append(lines, tr(store, "settings.integrity.orphanedFiles")+" · "+path)
+		}
+		return lines
 	}
-	add(tr(store, "settings.integrity.missingPrimary"), report.MissingPrimaryMedia)
-	add(tr(store, "settings.integrity.emptyPrimary"), report.EmptyPrimaryMedia)
-	add(tr(store, "settings.integrity.missingOptional"), report.MissingOptionalAssets)
-	add(tr(store, "settings.integrity.emptyOptional"), report.EmptyOptionalAssets)
-	for _, path := range report.OrphanedManagedFiles {
-		lines = append(lines, tr(store, "settings.integrity.orphanedFiles")+" · "+path)
-	}
-	return lines
 }

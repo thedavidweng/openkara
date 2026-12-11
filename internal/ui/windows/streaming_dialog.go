@@ -50,29 +50,32 @@ func importDecisionDialog(store *appstate.Store, signal *ui.Signal[*model.Import
 	})
 }
 
-func decisionRow(label, value string) {
+func decisionRow(label string, value func() string) {
 	ui.Row().Style(style.Width(style.Fill), style.Gap(12)).Children(func() {
 		ui.Text(label).Style(style.Width(110), style.FontSize(11), style.TextColor(style.Palette.TextMuted), style.NoShrink(true))
 		ui.Text(value).Style(style.Grow(1), style.MinWidth(0.01), style.FontSize(11))
 	})
 }
 
-func decisionMeta(store *appstate.Store, meta model.LibraryDecisionMeta) string {
-	strv := func(v *string, fallback string) string {
-		if v != nil && *v != "" {
-			return *v
+func decisionMeta(store *appstate.Store, meta model.LibraryDecisionMeta) func() string {
+	return func() string {
+		store.Locale.Get()
+		strv := func(v *string, fallback string) string {
+			if v != nil && *v != "" {
+				return *v
+			}
+			return fallback
 		}
-		return fallback
+		parts := []string{strv(meta.Title, tr(store, "common.unknownTitle")) + " — " + strv(meta.Artist, tr(store, "common.unknownArtist")), meta.Format}
+		if meta.DurationMS != nil {
+			seconds := *meta.DurationMS / 1000
+			parts = append(parts, fmtDuration(seconds))
+		}
+		if meta.FileSizeBytes > 0 {
+			parts = append(parts, fmtBytes(meta.FileSizeBytes))
+		}
+		return strings.Join(parts, " · ")
 	}
-	parts := []string{strv(meta.Title, tr(store, "common.unknownTitle")) + " — " + strv(meta.Artist, tr(store, "common.unknownArtist")), meta.Format}
-	if meta.DurationMS != nil {
-		seconds := *meta.DurationMS / 1000
-		parts = append(parts, fmtDuration(seconds))
-	}
-	if meta.FileSizeBytes > 0 {
-		parts = append(parts, fmtBytes(meta.FileSizeBytes))
-	}
-	return strings.Join(parts, " · ")
 }
 
 func fmtDuration(seconds uint64) string {

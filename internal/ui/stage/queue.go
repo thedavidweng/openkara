@@ -129,7 +129,11 @@ func RotationControls(store *appstate.Store, filterSinger *ui.Signal[string]) ui
 				})
 				field.Focus()
 			}, func() {
-				uikit.Button(theme, "+ "+tr(store, "rotation.addSinger"), uikit.ButtonOptions{Variant: uikit.ButtonGhost, Size: uikit.ButtonSmall, OnClick: func() { adding.Set(true) }})
+				label := func() string {
+					store.Locale.Get()
+					return "+ " + tr(store, "rotation.addSinger")
+				}
+				uikit.Button(theme, label, uikit.ButtonOptions{Variant: uikit.ButtonGhost, Size: uikit.ButtonSmall, OnClick: func() { adding.Set(true) }})
 			})
 		})
 	})

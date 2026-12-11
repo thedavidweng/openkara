@@ -107,6 +107,93 @@ func scanCompositeLiterals(file *ast.File, fset *token.FileSet, failures *[]stri
 	})
 }
 
+func isTranslationCall(call *ast.CallExpr) bool {
+	switch fn := call.Fun.(type) {
+	case *ast.Ident:
+		return fn.Name == "tr"
+	case *ast.SelectorExpr:
+		return fn.Sel.Name == "T"
+	}
+	return false
+}
+
+func containsTranslationCall(expr ast.Expr) bool {
+	found := false
+	ast.Inspect(expr, func(node ast.Node) bool {
+		if call, ok := node.(*ast.CallExpr); ok && isTranslationCall(call) {
+			found = true
+		}
+		return !found
+	})
+	return found
+}
+
+func isLocaleGet(call *ast.CallExpr) bool {
+	get, ok := call.Fun.(*ast.SelectorExpr)
+	if !ok || get.Sel.Name != "Get" {
+		return false
+	}
+	locale, ok := get.X.(*ast.SelectorExpr)
+	return ok && locale.Sel.Name == "Locale"
+}
+
+func localeReadingFunctionRanges(file *ast.File) [][2]token.Pos {
+	var ranges [][2]token.Pos
+	ast.Inspect(file, func(node ast.Node) bool {
+		fn, ok := node.(*ast.FuncLit)
+		if !ok {
+			return true
+		}
+		readsLocale := false
+		ast.Inspect(fn.Body, func(inner ast.Node) bool {
+			if call, ok := inner.(*ast.CallExpr); ok && isLocaleGet(call) {
+				readsLocale = true
+			}
+			return !readsLocale
+		})
+		if readsLocale {
+			ranges = append(ranges, [2]token.Pos{fn.Pos(), fn.End()})
+		}
+		return true
+	})
+	return ranges
+}
+
+func copyDebugFunctionRanges(file *ast.File) [][2]token.Pos {
+	var ranges [][2]token.Pos
+	for _, decl := range file.Decls {
+		if fn, ok := decl.(*ast.FuncDecl); ok && fn.Name.Name == "copyDebugInfo" {
+			ranges = append(ranges, [2]token.Pos{fn.Pos(), fn.End()})
+		}
+	}
+	return ranges
+}
+
+func inRanges(pos token.Pos, ranges [][2]token.Pos) bool {
+	for _, r := range ranges {
+		if pos >= r[0] && pos <= r[1] {
+			return true
+		}
+	}
+	return false
+}
+
+func scanFrozenTranslatedConcatenations(file *ast.File, fset *token.FileSet, failures *[]string) {
+	reactiveRanges := localeReadingFunctionRanges(file)
+	clipboardRanges := copyDebugFunctionRanges(file)
+	ast.Inspect(file, func(node ast.Node) bool {
+		expr, ok := node.(*ast.BinaryExpr)
+		if !ok || expr.Op != token.ADD || (!containsTranslationCall(expr.X) && !containsTranslationCall(expr.Y)) {
+			return true
+		}
+		if inRanges(expr.Pos(), reactiveRanges) || inRanges(expr.Pos(), clipboardRanges) {
+			return true
+		}
+		*failures = append(*failures, fset.Position(expr.Pos()).String()+": translated string concatenated outside a locale-reading binding")
+		return true
+	})
+}
+
 func scanFile(t *testing.T, path string, failures *[]string) {
 	fset := token.NewFileSet()
 	file, err := parser.ParseFile(fset, path, nil, 0)
@@ -114,6 +201,7 @@ func scanFile(t *testing.T, path string, failures *[]string) {
 		t.Fatalf("parse %s: %v", path, err)
 	}
 	scanCompositeLiterals(file, fset, failures)
+	scanFrozenTranslatedConcatenations(file, fset, failures)
 	ast.Inspect(file, func(node ast.Node) bool {
 		call, ok := node.(*ast.CallExpr)
 		if !ok || len(call.Args) == 0 {

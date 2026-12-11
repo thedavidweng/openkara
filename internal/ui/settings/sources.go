@@ -224,6 +224,7 @@ func marketRow(store *appstate.Store, theme uikit.Theme, entry model.SourceMarke
 		ui.Column().Style(style.Grow(1), style.MinWidth(0.01), style.Gap(1)).Children(func() {
 			ui.Text(entry.Name).Style(style.FontSize(theme.Type.Body), style.TextColor(theme.Text), style.MaxLines(1))
 			ui.Text(func() string {
+				store.Locale.Get()
 				parts := []string{entry.Description}
 				if entry.License != "" {
 					parts = append(parts, tr(store, "settings.streaming.license")+" "+entry.License)
@@ -251,11 +252,14 @@ func registryEditor(store *appstate.Store, theme uikit.Theme, registries *ui.Sig
 		row := ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(8), style.Padding(5, 0))
 		row.Children(func() {
 			ui.Column().Style(style.Grow(1), style.MinWidth(0.01)).Children(func() {
-				name := registry.DisplayName
-				if registry.Official {
-					name += " · " + tr(store, "settings.streaming.official")
-				}
-				ui.Text(name).Style(style.FontSize(theme.Type.Body), style.TextColor(theme.Text))
+				ui.Text(func() string {
+					store.Locale.Get()
+					name := registry.DisplayName
+					if registry.Official {
+						name += " · " + tr(store, "settings.streaming.official")
+					}
+					return name
+				}).Style(style.FontSize(theme.Type.Body), style.TextColor(theme.Text))
 				ui.Text(registry.URL).Style(style.FontSize(theme.Type.Caption+1), style.TextColor(theme.TextDim), style.MaxLines(1))
 			})
 			if !registry.Official {
