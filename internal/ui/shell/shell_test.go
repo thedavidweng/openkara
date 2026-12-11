@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 	"github.com/thedavidweng/openkara/internal/app"
 	"github.com/thedavidweng/openkara/internal/audio"
@@ -107,6 +108,30 @@ func TestToastHostRendersAndDismisses(t *testing.T) {
 	}
 	if got := store.Toasts.Peek(); len(got) != 0 {
 		t.Fatalf("toast was not dismissed: %+v", got)
+	}
+}
+
+func TestVisibleToastRelocalizesInPlace(t *testing.T) {
+	mygo.App.SetLanguages("en", "zh-CN")
+	t.Cleanup(func() { mygo.App.SetLanguages() })
+	store := testStore()
+	tester := ui.NewTester(func() { ToastHost(store) }, 420, 180)
+	store.Notify(appstate.ToastSuccess, store.T("settings.about.copyDebugInfo"), store.T("settings.about.copied"))
+	t.Cleanup(func() {
+		tester.SetLocale("")
+		tester.Close()
+	})
+	tester.Frame()
+	if !tester.HasText("Copy debug info") || !tester.HasText("Copied!") {
+		t.Fatalf("English toast missing: %q", tester.Texts())
+	}
+	if !store.Services.I18n.SetLocale("zh-CN") {
+		t.Fatal("zh-CN catalog missing")
+	}
+	tester.SetLocale("zh-CN")
+	tester.Frame()
+	if !tester.HasText("复制调试信息") || !tester.HasText("已复制！") {
+		t.Fatalf("visible toast did not relocalize: %q", tester.Texts())
 	}
 }
 
