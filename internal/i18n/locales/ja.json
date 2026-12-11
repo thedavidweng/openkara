@@ -896,7 +896,8 @@
       "copied": "コピーしました！",
       "license": "ライセンス",
       "licensesLink": "オープンソースライセンスを表示",
-      "licenseName": "AGPL-3.0-only"
+      "licenseName": "AGPL-3.0-only",
+      "executionProvider": "実行プロバイダー"
     },
     "hideUpgradeAll": {
       "hide": "「すべて4ステムにアップグレード」を非表示",

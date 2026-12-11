@@ -900,7 +900,8 @@
       "copied": "已複製！",
       "license": "授權條款",
       "licensesLink": "檢視開放原始碼授權條款",
-      "licenseName": "AGPL-3.0-only"
+      "licenseName": "AGPL-3.0-only",
+      "executionProvider": "執行提供者"
     },
     "lyricsBlurInactive": {
       "enable": "模糊非目前歌詞",

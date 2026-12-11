@@ -899,7 +899,8 @@
       "copied": "Skopiowano!",
       "license": "Licencja",
       "licensesLink": "Wyświetl licencje oprogramowania open source",
-      "licenseName": "AGPL-3.0-only"
+      "licenseName": "AGPL-3.0-only",
+      "executionProvider": "Dostawca wykonania"
     },
     "hideUpgradeAll": {
       "hide": "Ukryj „Uaktualnij wszystkie do 4-stem”",

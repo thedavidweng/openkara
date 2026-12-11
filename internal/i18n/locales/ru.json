@@ -899,7 +899,8 @@
       "copied": "Скопировано!",
       "license": "Лицензия",
       "licensesLink": "Посмотреть лицензии открытого ПО",
-      "licenseName": "AGPL-3.0-only"
+      "licenseName": "AGPL-3.0-only",
+      "executionProvider": "Провайдер выполнения"
     },
     "hideUpgradeAll": {
       "hide": "Скрыть «Обновить все до 4-дорожек»",

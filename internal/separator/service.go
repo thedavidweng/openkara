@@ -61,6 +61,8 @@ type Service struct {
 	bootstrap        bool
 	modelInstallMu   sync.Mutex
 	runtimeInstallMu sync.Mutex
+	catalogMu        sync.Mutex
+	catalog          *VerifiedCatalog
 }
 
 func NewService(opts ServiceOptions) *Service {
@@ -445,13 +447,41 @@ func (s *Service) runBatch(ctx context.Context, ids []string) {
 func (s *Service) stableCatalog() (*VerifiedCatalog, error) {
 	catalog, err := FetchStableCatalog(s.opts.HTTPClient)
 	if err == nil {
+		s.catalogMu.Lock()
+		s.catalog = catalog
+		s.catalogMu.Unlock()
 		return catalog, nil
 	}
 	var unsupported *UnsupportedCatalogFormatError
 	if errors.As(err, &unsupported) && s.hooks.CatalogUnsupported != nil {
 		s.hooks.CatalogUnsupported(unsupported.Schema)
 	}
-	return EmbeddedCatalog()
+	embedded, embeddedErr := EmbeddedCatalog()
+	if embeddedErr != nil {
+		return nil, embeddedErr
+	}
+	s.catalogMu.Lock()
+	cached := s.catalog
+	if cached == nil || cached.Generation < embedded.Generation {
+		s.catalog = embedded
+		cached = embedded
+	}
+	s.catalogMu.Unlock()
+	return cached, nil
+}
+
+// CatalogIdentity reports the newest verified catalog known to this process.
+func (s *Service) CatalogIdentity() (generation uint64, releaseID string) {
+	s.catalogMu.Lock()
+	catalog := s.catalog
+	s.catalogMu.Unlock()
+	if catalog == nil {
+		catalog, _ = EmbeddedCatalog()
+	}
+	if catalog == nil {
+		return 0, ""
+	}
+	return catalog.Generation, catalog.ReleaseID
 }
 func (s *Service) ModelStatus(_ context.Context, variant *model.ModelVariant) (model.ModelStatus, error) {
 	v := s.opts.ModelVariant

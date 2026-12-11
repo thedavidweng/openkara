@@ -898,7 +898,8 @@
       "copied": "Copié !",
       "license": "Licence",
       "licensesLink": "Consulter les licences open source",
-      "licenseName": "AGPL-3.0-only"
+      "licenseName": "AGPL-3.0-only",
+      "executionProvider": "Fournisseur d'exécution"
     },
     "hideUpgradeAll": {
       "hide": "Masquer « Tout mettre à niveau en 4-pistes »",

@@ -898,7 +898,8 @@
       "copied": "¡Copiado!",
       "license": "Licencia",
       "licensesLink": "Ver licencias de código abierto",
-      "licenseName": "AGPL-3.0-only"
+      "licenseName": "AGPL-3.0-only",
+      "executionProvider": "Proveedor de ejecución"
     },
     "hideUpgradeAll": {
       "hide": "Ocultar «Actualizar todo a 4-pistas»",

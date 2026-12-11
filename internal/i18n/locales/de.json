@@ -897,7 +897,8 @@
       "copied": "Kopiert!",
       "license": "Lizenz",
       "licensesLink": "Open-Source-Lizenzen anzeigen",
-      "licenseName": "AGPL-3.0-only"
+      "licenseName": "AGPL-3.0-only",
+      "executionProvider": "Ausführungsanbieter"
     },
     "hideUpgradeAll": {
       "hide": "„Alle auf 4-Stemm aktualisieren“ ausblenden",

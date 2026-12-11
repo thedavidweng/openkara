@@ -954,7 +954,8 @@
       "copied": "已复制！",
       "license": "许可证",
       "licensesLink": "查看开源许可证",
-      "licenseName": "AGPL-3.0-only"
+      "licenseName": "AGPL-3.0-only",
+      "executionProvider": "执行提供程序"
     },
     "lyricsBlurInactive": {
       "enable": "模糊非当前歌词",

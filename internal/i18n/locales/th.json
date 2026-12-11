@@ -896,7 +896,8 @@
       "copied": "คัดลอกแล้ว!",
       "license": "สัญญาอนุญาต",
       "licensesLink": "ดูสัญญาอนุญาตโอเพนซอร์ส",
-      "licenseName": "AGPL-3.0-only"
+      "licenseName": "AGPL-3.0-only",
+      "executionProvider": "ตัวประมวลผล"
     },
     "hideUpgradeAll": {
       "hide": "ซ่อน “อัปเกรดทั้งหมดเป็น 4-stem”",

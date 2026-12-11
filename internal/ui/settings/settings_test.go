@@ -497,3 +497,33 @@ func TestSeparationSettingsRuntimeUpdateAvailableAction(t *testing.T) {
 		t.Fatalf("runtime update action missing; texts: %v", tester.Texts())
 	}
 }
+
+func TestGeneralAboutShowsDiagnosticDetails(t *testing.T) {
+	store := testStore(t)
+	store.ModelBootstrap.Set(model.ModelBootstrapStatus{State: model.ModelBootstrapReady, ModelPath: "/tmp/model.onnx"})
+	store.RuntimeStatus.Set(model.RuntimeStatus{State: model.RuntimeReady, Version: "1.32.0"})
+	tester := openSettings(t, store)
+	defer tester.Close()
+	if err := tester.Click("General"); err != nil {
+		t.Fatalf("open general: %v", err)
+	}
+	frame(t, tester)
+	for _, text := range []string{"Catalog", "Model", "Model file", "Separation engine", "Execution provider", "/tmp/model.onnx", "1.32.0"} {
+		if !tester.HasText(text) {
+			t.Fatalf("about diagnostic %q missing; texts: %v", text, tester.Texts())
+		}
+	}
+}
+
+func TestDebugInfoLinesIncludeBootstrapDiagnostics(t *testing.T) {
+	store := testStore(t)
+	store.ModelBootstrap.Set(model.ModelBootstrapStatus{State: model.ModelBootstrapReady, ModelPath: "/tmp/model.onnx"})
+	store.RuntimeStatus.Set(model.RuntimeStatus{State: model.RuntimeReady, Version: "1.32.0"})
+	lines := debugInfoLines(store)
+	joined := strings.Join(lines, "\n")
+	for _, text := range []string{"Catalog:", "Model: htdemucs · ready", "Model file: /tmp/model.onnx", "Separation engine: ready · 1.32.0", "Execution provider: cpu"} {
+		if !strings.Contains(joined, text) {
+			t.Fatalf("debug info missing %q:\n%s", text, joined)
+		}
+	}
+}

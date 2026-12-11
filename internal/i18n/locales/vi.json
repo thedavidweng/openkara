@@ -896,7 +896,8 @@
       "copied": "Đã sao chép!",
       "license": "Giấy phép",
       "licensesLink": "Xem giấy phép mã nguồn mở",
-      "licenseName": "AGPL-3.0-only"
+      "licenseName": "AGPL-3.0-only",
+      "executionProvider": "Trình thực thi"
     },
     "hideUpgradeAll": {
       "hide": "Ẩn “Nâng cấp tất cả lên 4-stem”",

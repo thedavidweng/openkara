@@ -896,7 +896,8 @@
       "copied": "Disalin!",
       "license": "Lisensi",
       "licensesLink": "Lihat lisensi sumber terbuka",
-      "licenseName": "AGPL-3.0-only"
+      "licenseName": "AGPL-3.0-only",
+      "executionProvider": "Penyedia eksekusi"
     },
     "hideUpgradeAll": {
       "hide": "Sembunyikan \"Upgrade Semua ke 4-stem\"",

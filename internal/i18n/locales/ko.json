@@ -896,7 +896,8 @@
       "copied": "복사됨!",
       "license": "라이선스",
       "licensesLink": "오픈 소스 라이선스 보기",
-      "licenseName": "AGPL-3.0-only"
+      "licenseName": "AGPL-3.0-only",
+      "executionProvider": "실행 공급자"
     },
     "hideUpgradeAll": {
       "hide": "“전체 4스템으로 업그레이드” 숨기기",

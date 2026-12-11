@@ -2,7 +2,9 @@ package settings
 
 import (
 	"context"
+	"fmt"
 	"runtime"
+	"runtime/debug"
 	"strings"
 
 	"github.com/egoist/mygo"
@@ -10,6 +12,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/thedavidweng/openkara/internal/config"
 	"github.com/thedavidweng/openkara/internal/model"
+	"github.com/thedavidweng/openkara/internal/separator"
 	appstate "github.com/thedavidweng/openkara/internal/ui/state"
 	"github.com/thedavidweng/openkara/internal/ui/uikit"
 )
@@ -22,8 +25,57 @@ func generalPage(store *appstate.Store, theme uikit.Theme) {
 		preferenceToggleRows(store)
 	})
 	section(store, "settings.about.label", func() {
-		detailLine(tr(store, "settings.about.version"), mygo.App.Version())
+		logFile := ui.NewSignal("—")
+		if store.Services != nil && store.Services.Library != nil {
+			store.RunValue(tr(store, "settings.about.logFile"), func(ctx context.Context) (any, error) {
+				return store.Services.Library.CopyDebugLogs(ctx)
+			}, func(value any) {
+				if path, ok := value.(string); ok && path != "" {
+					logFile.Set(path)
+				}
+			})
+		}
+		detailLine(tr(store, "settings.about.version"), appVersionWithBuild())
 		detailLine(tr(store, "settings.about.system"), runtime.GOOS+" · "+runtime.GOARCH)
+		detailLine(tr(store, "settings.about.catalog"), func() string {
+			generation, releaseID := catalogIdentity(store)
+			if generation == 0 {
+				return "—"
+			}
+			return fmt.Sprintf("%d · %s", generation, releaseID)
+		})
+		detailLine(tr(store, "settings.about.model"), func() string {
+			variant := model.ModelVariantHtdemucs
+			if configured, ok := cfgValue(store, func(c *config.AppConfig) model.ModelVariant { return c.EffectiveModelVariant() }); ok {
+				variant = configured
+			}
+			state := store.ModelBootstrap.Get().State
+			if state == "" {
+				state = model.ModelBootstrapPending
+			}
+			return string(variant) + " · " + string(state)
+		})
+		detailLine(tr(store, "settings.about.modelPath"), func() string {
+			if path := store.ModelBootstrap.Get().ModelPath; path != "" {
+				return path
+			}
+			return "—"
+		})
+		detailLine(tr(store, "settings.runtime.runtime"), func() string {
+			status := store.RuntimeStatus.Get()
+			version := status.Version
+			if version == "" {
+				version = "—"
+			}
+			return string(status.State) + " · " + version
+		})
+		detailLine(tr(store, "settings.about.executionProvider"), func() string {
+			if provider, ok := cfgValue(store, func(c *config.AppConfig) model.ExecutionProvider { return c.EffectiveExecutionProvider() }); ok {
+				return string(provider)
+			}
+			return string(model.ExecutionProviderCPU)
+		})
+		detailLine(tr(store, "settings.about.logFile"), logFile.Get)
 		ui.Row().Style(style.Width(style.Fill), style.Gap(12)).Children(func() {
 			ui.Text(tr(store, "settings.about.license")).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted), style.Width(110))
 			ui.Text(trd(store, "settings.about.licenseName")).Style(style.FontSize(11), style.Grow(1))
@@ -117,17 +169,71 @@ func preferenceToggleRows(store *appstate.Store) {
 	})
 }
 
+func appVersionWithBuild() string {
+	version := mygo.App.Version()
+	if info, ok := debug.ReadBuildInfo(); ok {
+		for _, setting := range info.Settings {
+			if setting.Key == "vcs.revision" && setting.Value != "" {
+				revision := setting.Value
+				if len(revision) > 12 {
+					revision = revision[:12]
+				}
+				return version + " (build " + revision + ")"
+			}
+		}
+	}
+	return version
+}
+
+func catalogIdentity(store *appstate.Store) (uint64, string) {
+	if store.Services != nil && store.Services.Separator != nil {
+		return store.Services.Separator.CatalogIdentity()
+	}
+	catalog, err := separator.EmbeddedCatalog()
+	if err != nil || catalog == nil {
+		return 0, ""
+	}
+	return catalog.Generation, catalog.ReleaseID
+}
+
+func debugInfoLines(store *appstate.Store) []string {
+	version := appVersionWithBuild()
+	system := runtime.GOOS + " · " + runtime.GOARCH
+	generation, releaseID := catalogIdentity(store)
+	variant := model.ModelVariantHtdemucs
+	provider := model.ExecutionProviderCPU
+	if store.Services != nil && store.Services.Config != nil {
+		cfg := store.Services.Config.Config()
+		variant = cfg.EffectiveModelVariant()
+		provider = cfg.EffectiveExecutionProvider()
+	}
+	modelStatus := store.ModelBootstrap.Peek()
+	if modelStatus.State == "" {
+		modelStatus.State = model.ModelBootstrapPending
+	}
+	runtimeStatus := store.RuntimeStatus.Peek()
+	lines := []string{
+		"OpenKara · " + tr(store, "settings.about.label"),
+		tr(store, "settings.about.version") + ": " + version,
+		tr(store, "settings.about.system") + ": " + system,
+		tr(store, "settings.about.catalog") + ": " + fmt.Sprintf("%d · %s", generation, releaseID),
+		tr(store, "settings.about.model") + ": " + string(variant) + " · " + string(modelStatus.State),
+		"Model file: " + modelStatus.ModelPath,
+		tr(store, "settings.runtime.runtime") + ": " + string(runtimeStatus.State) + " · " + runtimeStatus.Version,
+		tr(store, "settings.about.executionProvider") + ": " + string(provider),
+		"UI language: " + store.Locale.Peek(),
+	}
+	if runtimeStatus.RuntimePath != "" {
+		lines = append(lines, "Runtime path: "+runtimeStatus.RuntimePath)
+	}
+	if runtimeStatus.Error != nil && runtimeStatus.Error.Message != "" {
+		lines = append(lines, "Error: "+runtimeStatus.Error.Message)
+	}
+	return lines
+}
+
 func copyDebugInfo(store *appstate.Store) {
-	info := []string{"OpenKara " + mygo.App.Version(), runtime.GOOS + " · " + runtime.GOARCH}
-	if provider, ok := cfgValue(store, func(c *config.AppConfig) model.ExecutionProvider { return c.EffectiveExecutionProvider() }); ok {
-		info = append(info, string(provider))
-	}
-	if status := store.RuntimeStatus.Peek(); status.Version != "" {
-		info = append(info, status.Version)
-	}
-	if status := store.RuntimeStatus.Peek(); status.Error != nil && status.Error.Message != "" {
-		info = append(info, status.Error.Message)
-	}
+	info := debugInfoLines(store)
 	write := func(text string) {
 		go mygo.Clipboard.WriteText(text)
 		store.Notify(appstate.ToastSuccess, tr(store, "settings.about.copyDebugInfo"), tr(store, "settings.about.copied"))

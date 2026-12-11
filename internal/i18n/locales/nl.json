@@ -897,7 +897,8 @@
       "copied": "Gekopieerd!",
       "license": "Licentie",
       "licensesLink": "Opensourcelicenties bekijken",
-      "licenseName": "AGPL-3.0-only"
+      "licenseName": "AGPL-3.0-only",
+      "executionProvider": "Uitvoeringsprovider"
     },
     "hideUpgradeAll": {
       "hide": "“Alles naar 4-stem upgraden” verbergen",

@@ -897,7 +897,8 @@
       "copied": "Kopyalandı!",
       "license": "Lisans",
       "licensesLink": "Açık kaynak lisanslarını görüntüle",
-      "licenseName": "AGPL-3.0-only"
+      "licenseName": "AGPL-3.0-only",
+      "executionProvider": "Yürütme sağlayıcısı"
     },
     "hideUpgradeAll": {
       "hide": "“Tümünü 4-stem’e yükselt”i gizle",

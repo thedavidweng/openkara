@@ -1095,7 +1095,8 @@
       "copied": "Copied!",
       "license": "License",
       "licensesLink": "View open-source licenses",
-      "licenseName": "AGPL-3.0-only"
+      "licenseName": "AGPL-3.0-only",
+      "executionProvider": "Execution provider"
     },
     "lyricsBlurInactive": {
       "enable": "Blur lyrics that are not playing",
