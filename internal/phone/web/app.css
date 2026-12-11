@@ -85,7 +85,6 @@ button:disabled { opacity: 0.38; }
   box-shadow: inset 0 0 0 5px color-mix(in srgb, var(--surface) 25%, transparent);
 }
 #language {
-  max-width: 132px;
   min-height: 24px;
   border: 1px solid var(--border);
   border-radius: 8px;
