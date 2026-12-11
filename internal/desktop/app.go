@@ -152,29 +152,41 @@ func (a *App) RootView() ui.Element {
 	root := ui.Box().Style(style.Width(style.Fill), style.Height(style.Fill), style.Position(style.Relative), style.Background(theme.Background))
 	root.Label("OpenKara root")
 	root.Children(func() {
-		main := ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill))
-		main.Children(func() {
-			settings.BannerHost(store)
-			shell.WindowChrome(store, shell.ChromeSlots{
-				Window:                 a.Window,
-				AirPlayButton:          func() { windows.AirPlayButton(store, a.Window) },
-				MonitorButton:          func() { windows.MonitorPickerButton(store, a.Monitor) },
-				ToggleFullscreenPlayer: a.toggleFullscreenPlayer,
-			})
-			ui.Dynamic(func() {
-				switch store.ActiveView.Get() {
-				case appstate.ViewOnboarding:
-					settings.LibrarySetupView(store)
-				case appstate.ViewMissingLibrary:
-					settings.MissingLibraryRecoveryView(store)
-				default:
-					a.workspace()
+		ui.Errored(func(err error, reset func()) {
+			ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Align(style.Center), style.Justify(style.Center), style.Gap(12), style.Padding(24)).Children(func() {
+				ui.Text(store.T("errors.somethingWentWrong")).Style(style.FontSize(20), style.FontWeight(style.Semibold), style.TextColor(theme.Text))
+				message := err.Error()
+				if message == "" {
+					message = store.T("errors.somethingWentWrong")
 				}
+				ui.Text(message).Style(style.FontSize(13), style.TextColor(theme.TextDim), style.LineHeight(1.35), style.TextAlign(style.Center), style.MaxWidth(520))
+				ui.PrimaryButton(store.T("common.tryAgain")).OnClick(reset)
 			})
-		})
+		}, func() {
+			main := ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill))
+			main.Children(func() {
+				settings.BannerHost(store)
+				shell.WindowChrome(store, shell.ChromeSlots{
+					Window:                 a.Window,
+					AirPlayButton:          func() { windows.AirPlayButton(store, a.Window) },
+					MonitorButton:          func() { windows.MonitorPickerButton(store, a.Monitor) },
+					ToggleFullscreenPlayer: a.toggleFullscreenPlayer,
+				})
+				ui.Dynamic(func() {
+					switch store.ActiveView.Get() {
+					case appstate.ViewOnboarding:
+						settings.LibrarySetupView(store)
+					case appstate.ViewMissingLibrary:
+						settings.MissingLibraryRecoveryView(store)
+					default:
+						a.workspace()
+					}
+				})
+			})
 
-		windows.YoutubeLinkModal(store)
-		shell.ToastHost(store)
+			windows.YoutubeLinkModal(store)
+			shell.ToastHost(store)
+		})
 	})
 	return root
 }
