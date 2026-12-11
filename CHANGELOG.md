@@ -5,6 +5,24 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [0.23.0](https://github.com/thedavidweng/openkara/compare/v0.22.1...v0.23.0) (2026-12-11)
+
+
+### Features
+
+* **ui:** return to the lyrics from the now playing area ([4adb05b](https://github.com/thedavidweng/openkara/commit/4adb05be43a03e18de1e988aa344f23b6848a34c))
+
+
+### Bug Fixes
+
+* **deps:** bump serde_json to 1.0.157 for RUSTSEC-2026-0649/0650 ([#783](https://github.com/thedavidweng/openkara/issues/783)) ([70f950b](https://github.com/thedavidweng/openkara/commit/70f950bfe9505d99f4eff95c1daff519f599d82d))
+* **lyrics:** re-place the lines when one changes height ([5b92818](https://github.com/thedavidweng/openkara/commit/5b9281819652799bb8ffcf757f209ed66e62f162))
+
+
+### Refactoring
+
+* **architecture:** isolate Tauri behind platform adapters ([#778](https://github.com/thedavidweng/openkara/issues/778)) ([50081d6](https://github.com/thedavidweng/openkara/commit/50081d6a7655707ac7f5d4e19662155ebeb210e1))
+
 ## [0.22.1](https://github.com/thedavidweng/openkara/compare/v0.22.0...v0.22.1) (2026-12-07)
 
 
