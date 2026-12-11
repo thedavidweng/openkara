@@ -1,0 +1,36 @@
+{
+  "libraries": [
+    {
+      "kind": "local",
+      "id": "library-22f4aff1e7533b7acf073adb0618ec7b45c8bff3a1d866d0b00549e5903944f8",
+      "display_name": "Tauri Fixture Library",
+      "root_path": "/private/tmp/openkara-q4-tauri-fixture/library"
+    }
+  ],
+  "active_library_id": "library-22f4aff1e7533b7acf073adb0618ec7b45c8bff3a1d866d0b00549e5903944f8",
+  "stem_mode": "four_stem",
+  "language": "zh-CN",
+  "hide_batch_separate": true,
+  "cover_art_backdrop": false,
+  "lyrics_blur_inactive": true,
+  "hide_upgrade_all": true,
+  "model_variant": "htdemucs_ft",
+  "lyrics_font_step": 2,
+  "execution_provider": "cpu",
+  "eq_enabled": true,
+  "eq_gains_db": [
+    3.0,
+    -2.0,
+    0.0,
+    1.5,
+    -1.0
+  ],
+  "crossfade_enabled": true,
+  "crossfade_duration_ms": 4500,
+  "library_sort_mode": "artist_asc",
+  "theme_preference": "light",
+  "update_policy": "manual",
+  "youtube_source_enabled": true,
+  "remote_cache_bytes_limit": 123456789,
+  "pending_mirror_restore": false
+}

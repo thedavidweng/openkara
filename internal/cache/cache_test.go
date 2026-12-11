@@ -64,6 +64,40 @@ func TestOpenMigrateIdempotentAndSongCRUD(t *testing.T) {
 	}
 }
 
+func TestLegacyNotNullSongSchemaRebuildKeepsArtworkColumns(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "openkara.db")
+	raw, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = raw.Exec(`CREATE TABLE songs (hash TEXT PRIMARY KEY, file_path TEXT NOT NULL, title TEXT, artist TEXT, album TEXT, duration_ms INTEGER, cover_art BLOB, imported_at INTEGER NOT NULL);
+	INSERT INTO songs(hash,file_path,imported_at) VALUES('legacy','media/legacy.mp3',1);`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw.Close()
+	db, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	for _, column := range []string{"audio_source_kind", "artwork_thumb_path", "artwork_preview_path"} {
+		exists, _, err := db.columnInfo(ctx, "songs", column)
+		if err != nil || !exists {
+			t.Fatalf("column %s exists=%v err=%v", column, exists, err)
+		}
+	}
+	_, notNull, err := db.columnInfo(ctx, "songs", "file_path")
+	if err != nil || notNull {
+		t.Fatalf("file_path constraint not removed: notNull=%v err=%v", notNull, err)
+	}
+	got, err := db.GetSong(ctx, "legacy")
+	if err != nil || got == nil || got.FilePath == nil || *got.FilePath != "media/legacy.mp3" {
+		t.Fatalf("legacy row %#v %v", got, err)
+	}
+}
+
 func TestWaveformValidation(t *testing.T) {
 	ctx := context.Background()
 	db := openTest(t)

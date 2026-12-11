@@ -112,8 +112,6 @@ CREATE TABLE IF NOT EXISTS waveforms (song_hash TEXT NOT NULL, buckets INTEGER N
 		`ALTER TABLE stems ADD COLUMN bass_path TEXT`,
 		`ALTER TABLE stems ADD COLUMN other_path TEXT`,
 		`ALTER TABLE stems ADD COLUMN model_variant TEXT DEFAULT 'htdemucs'`,
-		`ALTER TABLE songs ADD COLUMN artwork_thumb_path TEXT`,
-		`ALTER TABLE songs ADD COLUMN artwork_preview_path TEXT`,
 	} {
 		if err := d.addColumn(ctx, ddl); err != nil {
 			return err
@@ -121,6 +119,14 @@ CREATE TABLE IF NOT EXISTS waveforms (song_hash TEXT NOT NULL, buckets INTEGER N
 	}
 	if err := d.migrateLegacySongs(ctx); err != nil {
 		return err
+	}
+	for _, ddl := range []string{
+		`ALTER TABLE songs ADD COLUMN artwork_thumb_path TEXT`,
+		`ALTER TABLE songs ADD COLUMN artwork_preview_path TEXT`,
+	} {
+		if err := d.addColumn(ctx, ddl); err != nil {
+			return err
+		}
 	}
 	if err := d.migrateFTS(ctx); err != nil {
 		// FTS5 may be unavailable in a downstream SQLite build; LIKE search remains.
