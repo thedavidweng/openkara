@@ -16,6 +16,7 @@ var settingsPages = []settingsPage{
 	{appstate.SettingsTabOnlineSources, "settings.pages.onlineSources"},
 	{appstate.SettingsTabSeparation, "settings.pages.separation"},
 	{appstate.SettingsTabPlayback, "settings.pages.playback"},
+	{appstate.SettingsTabPhoneRemote, "settings.pages.phoneRemote"},
 	{appstate.SettingsTabGeneral, "settings.pages.general"},
 }
 
@@ -84,6 +85,8 @@ func settingsContent(store *appstate.Store) {
 							separationPage(store, theme, statuses, refreshStatuses)
 						case appstate.SettingsTabPlayback:
 							playbackPage(store, theme)
+						case appstate.SettingsTabPhoneRemote:
+							phoneRemotePage(store, theme)
 						case appstate.SettingsTabGeneral:
 							generalPage(store, theme)
 						default:

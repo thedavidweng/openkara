@@ -741,11 +741,9 @@
       "exclusive": "Modalità esclusiva",
       "exclusiveHint": "Usa buffer audio più brevi. Altre app potrebbero perdere l’accesso al dispositivo mentre è attiva.",
       "exclusiveFallback": "La modalità esclusiva non è disponibile su questo dispositivo; viene usata la modalità condivisa.",
-      "phoneScan": "Scansiona con la fotocamera del telefono. Il telefono e questo computer devono essere sulla stessa Wi-Fi.",
-      "phoneCertHint": "Il browser del telefono dirà che la connessione non è privata. È normale: OpenKara usa un proprio certificato. Tocca Avanzate e prosegui alla pagina.",
-      "phoneWaiting": "In attesa di un telefono…",
-      "phoneConnected": "Telefono connesso",
-      "phoneNetworkHint": "Se il telefono non apre la pagina, consenti OpenKara nel firewall per le reti private. Le Wi-Fi ospiti e pubbliche spesso lo bloccano; usa l’hotspot del telefono."
+      "phoneScan": "Scansiona con la fotocamera del telefono. Entrambi i dispositivi devono usare la stessa Wi-Fi.",
+      "phoneCertHint": "L’avviso del browser è normale perché OpenKara usa un proprio certificato. Tocca Avanzate e continua.",
+      "phoneNetworkHint": "Se la pagina non si apre, consenti OpenKara nel firewall per le reti private o usa l’hotspot del telefono."
     },
     "language": {
       "label": "Lingua",
@@ -932,12 +930,13 @@
     },
     "more": "More",
     "phoneRemote": {
-      "label": "Telecomando dal telefono",
       "description": "Scansiona per scegliere brani, controllare la riproduzione o cantare dal telefono.",
       "enable": "Consenti ai telefoni di connettersi",
       "startFailed": "Impossibile avviare il telecomando: {{error}}",
-      "clients": "Telefoni connessi: {{count}}",
-      "running": "Il controllo dal telefono è attivo"
+      "statusWaiting": "Attivo · in attesa di un telefono",
+      "statusConnected_one": "Attivo · {{count}} telefono connesso",
+      "statusConnected_many": "Attivo · {{count}} telefoni connessi",
+      "statusConnected_other": "Attivo · {{count}} telefoni connessi"
     }
   },
   "bootstrap": {

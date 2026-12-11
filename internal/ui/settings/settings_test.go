@@ -33,10 +33,10 @@ func openSettings(t *testing.T, store *appstate.Store) *ui.Tester {
 	return tester
 }
 
-func TestSettingsWindowHasFiveSourceListPages(t *testing.T) {
+func TestSettingsWindowHasSixSourceListPages(t *testing.T) {
 	store := testStore(t)
 	tester := openSettings(t, store)
-	for _, page := range []string{"Library", "Online Sources", "Separation", "Playback", "General"} {
+	for _, page := range []string{"Library", "Online Sources", "Separation", "Playback", "Phone Remote", "General"} {
 		if !tester.HasText(page) {
 			t.Fatalf("source-list page %q missing; texts: %v", page, tester.Texts())
 		}
@@ -57,6 +57,7 @@ func TestSettingsViewSwitchesAllPages(t *testing.T) {
 		{"Online Sources", appstate.SettingsTabOnlineSources, "Installed"},
 		{"Separation", appstate.SettingsTabSeparation, "Default separation"},
 		{"Playback", appstate.SettingsTabPlayback, "Equalizer"},
+		{"Phone Remote", appstate.SettingsTabPhoneRemote, "Allow phones to connect"},
 		{"General", appstate.SettingsTabGeneral, "Reset and delete"},
 	}
 	for _, tc := range cases {
@@ -76,6 +77,54 @@ func TestSettingsViewSwitchesAllPages(t *testing.T) {
 	}
 	if got := tester.Untracked(); len(got) != 0 {
 		t.Fatalf("untracked signal reads in settings: %v", got)
+	}
+}
+
+func countText(texts []string, want string) int {
+	count := 0
+	for _, text := range texts {
+		if text == want {
+			count++
+		}
+	}
+	return count
+}
+
+func TestPhoneRemoteStatusIsOneLineAndPlural(t *testing.T) {
+	store := testStore(t)
+	tester := openSettings(t, store)
+	if err := tester.Click("Phone Remote"); err != nil {
+		t.Fatalf("open phone remote: %v", err)
+	}
+	frame(t, tester)
+	store.PhoneRemote.Set(model.PhoneRemoteStatus{Enabled: true, URLs: []string{"https://192.0.2.10:38475/#token"}})
+	frame(t, tester)
+	if !tester.HasText("On · waiting for a phone") {
+		t.Fatalf("waiting status missing; texts: %v", tester.Texts())
+	}
+	for _, duplicate := range []string{"Phone Remote is on", "Phones connected: 0", "Waiting for a phone…"} {
+		if tester.HasText(duplicate) {
+			t.Fatalf("duplicate status %q still rendered; texts: %v", duplicate, tester.Texts())
+		}
+	}
+	if got := countText(tester.Texts(), "Phone Remote"); got != 2 {
+		t.Fatalf("Phone Remote appears %d times, want navigation plus page title; texts: %v", got, tester.Texts())
+	}
+	store.PhoneRemote.Set(model.PhoneRemoteStatus{Enabled: true, URLs: []string{"https://192.0.2.10:38475/#token"}, Clients: 1})
+	frame(t, tester)
+	if !tester.HasText("On · 1 phone connected") {
+		t.Fatalf("singular status missing; texts: %v", tester.Texts())
+	}
+	store.PhoneRemote.Set(model.PhoneRemoteStatus{Enabled: true, URLs: []string{"https://192.0.2.10:38475/#token"}, Clients: 2})
+	frame(t, tester)
+	if !tester.HasText("On · 2 phones connected") {
+		t.Fatalf("plural status missing; texts: %v", tester.Texts())
+	}
+	if got := tester.OwnedWrites(); len(got) != 0 {
+		t.Fatalf("owned signal writes in phone remote settings: %v", got)
+	}
+	if got := tester.Untracked(); len(got) != 0 {
+		t.Fatalf("untracked signal reads in phone remote settings: %v", got)
 	}
 }
 

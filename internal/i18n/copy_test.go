@@ -84,3 +84,37 @@ func TestUserFacingCopyAvoidsImplementationTalk(t *testing.T) {
 		}
 	}
 }
+
+func TestPhoneRemoteCopyIsPluralAndPlain(t *testing.T) {
+	catalogs, err := loadCatalogs()
+	if err != nil {
+		t.Fatal(err)
+	}
+	categories := map[string][]string{
+		"zh-CN": {"other"}, "zh-TW": {"other"}, "ja": {"other"}, "ko": {"other"}, "th": {"other"}, "vi": {"other"}, "id": {"other"},
+		"en": {"one", "other"}, "de": {"one", "other"}, "nl": {"one", "other"}, "tr": {"one", "other"},
+		"es": {"one", "many", "other"}, "pt-BR": {"one", "many", "other"}, "fr": {"one", "many", "other"}, "it": {"one", "many", "other"},
+		"ru": {"one", "few", "many", "other"}, "pl": {"one", "few", "many", "other"},
+	}
+	for locale, required := range categories {
+		flat := flattenedStrings(catalogs[locale], "", nil)
+		keys := []string{
+			"settings.phoneRemote.statusWaiting",
+			"settings.microphone.phoneScan",
+			"settings.microphone.phoneCertHint",
+			"settings.microphone.phoneNetworkHint",
+		}
+		for _, category := range required {
+			keys = append(keys, "settings.phoneRemote.statusConnected_"+category)
+		}
+		for _, key := range keys {
+			value := flat[key]
+			if value == "" {
+				t.Errorf("%s missing %s", locale, key)
+			}
+			if strings.Contains(value, "—") {
+				t.Errorf("%s %s contains an em dash: %q", locale, key, value)
+			}
+		}
+	}
+}

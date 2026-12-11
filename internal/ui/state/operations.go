@@ -2,6 +2,7 @@ package state
 
 import (
 	"context"
+	"errors"
 
 	"github.com/thedavidweng/openkara/internal/config"
 	"github.com/thedavidweng/openkara/internal/model"
@@ -193,4 +194,35 @@ func (s *Store) OpenMicrophoneSystemSettings() {
 		return
 	}
 	s.Run("Open microphone settings", func(context.Context) error { return s.Services.Microphone.OpenSystemSettings() })
+}
+
+func (s *Store) RefreshPhoneRemote() {
+	if s == nil || s.Services == nil || s.Services.Phone == nil {
+		return
+	}
+	s.dispatch(func() { s.PhoneRemote.Set(s.Services.Phone.Status()) })
+}
+
+func (s *Store) SetPhoneRemoteEnabled(enabled bool) {
+	if s == nil || s.Services == nil || s.Services.Phone == nil {
+		return
+	}
+	service := s.Services.Phone
+	startFailed := func(err error) error {
+		return errors.New(s.T("settings.phoneRemote.startFailed", map[string]any{"error": err.Error()}))
+	}
+	s.Run(s.T("settings.phoneRemote.enable"), func(context.Context) error {
+		var status model.PhoneRemoteStatus
+		var err error
+		if enabled {
+			status, err = service.Start()
+		} else {
+			status = service.Stop()
+		}
+		s.dispatch(func() { s.PhoneRemote.Set(status) })
+		if err != nil && enabled {
+			return startFailed(err)
+		}
+		return err
+	})
 }

@@ -740,11 +740,9 @@
       "exclusive": "Özel mod",
       "exclusiveHint": "Daha kısa ses arabellekleri kullanır. Etkinken diğer uygulamalar aygıta erişemeyebilir.",
       "exclusiveFallback": "Özel mod bu cihazda kullanılamıyor; paylaşılan mod kullanılıyor.",
-      "phoneScan": "Telefon kamerasıyla tarayın. Telefon ve bu bilgisayar aynı Wi-Fi ağında olmalı.",
-      "phoneCertHint": "Telefon tarayıcısı bağlantının gizli olmadığını söyleyecek. Bu normaldir: OpenKara kendi sertifikasını kullanır. Gelişmiş'e dokunun, ardından sayfaya devam edin.",
-      "phoneWaiting": "Telefon bekleniyor…",
-      "phoneConnected": "Telefon bağlandı",
-      "phoneNetworkHint": "Telefon sayfayı açamıyorsa güvenlik duvarında özel ağlar için OpenKara'ya izin verin. Misafir ve herkese açık Wi-Fi ağları bunu sıkça engeller; telefonun erişim noktasını kullanın."
+      "phoneScan": "Telefon kamerasıyla tarayın. İki aygıt da aynı Wi-Fi ağını kullanmalı.",
+      "phoneCertHint": "OpenKara kendi sertifikasını kullandığı için tarayıcı uyarısı beklenir. Gelişmiş'e dokunun ve devam edin.",
+      "phoneNetworkHint": "Sayfa açılmıyorsa güvenlik duvarında özel ağlar için OpenKara'ya izin verin veya telefonun erişim noktasını kullanın."
     },
     "language": {
       "label": "Dil",
@@ -931,12 +929,12 @@
     },
     "more": "More",
     "phoneRemote": {
-      "label": "Telefon kumandası",
       "description": "Telefondan şarkı seçmek, çalmayı yönetmek veya söylemek için tarayın.",
       "enable": "Telefonların bağlanmasına izin ver",
       "startFailed": "Telefon kumandası başlatılamadı: {{error}}",
-      "clients": "Bağlı telefonlar: {{count}}",
-      "running": "Telefon kumandası açık"
+      "statusWaiting": "Açık · telefon bekleniyor",
+      "statusConnected_one": "Açık · {{count}} telefon bağlı",
+      "statusConnected_other": "Açık · {{count}} telefon bağlı"
     }
   },
   "bootstrap": {

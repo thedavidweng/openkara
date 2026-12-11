@@ -945,11 +945,9 @@
       "exclusive": "Exclusive mode",
       "exclusiveHint": "Use shorter audio buffers. Other apps may lose access to the device while enabled.",
       "exclusiveFallback": "Exclusive mode isn't available on this device; using shared mode.",
-      "phoneScan": "Scan with the phone camera. The phone and this computer must be on the same Wi-Fi.",
-      "phoneCertHint": "The phone browser will say the connection is not private. This is expected: OpenKara uses its own certificate. Tap Advanced, then continue to the page.",
-      "phoneWaiting": "Waiting for a phone…",
-      "phoneConnected": "Phone connected",
-      "phoneNetworkHint": "If the phone cannot open the page, allow OpenKara through the firewall on private networks. Guest and public Wi-Fi often block this; use a phone hotspot instead."
+      "phoneScan": "Scan with the phone camera. Both devices must use the same Wi-Fi.",
+      "phoneCertHint": "The browser warning is expected because OpenKara uses its own certificate. Tap Advanced, then continue.",
+      "phoneNetworkHint": "If the page does not open, allow OpenKara through the firewall on private networks, or use the phone's hotspot."
     },
     "language": {
       "label": "Language",
@@ -1126,12 +1124,12 @@
     },
     "more": "More",
     "phoneRemote": {
-      "label": "Phone Remote",
       "description": "Scan to pick songs, control playback, or sing from your phone.",
       "enable": "Allow phones to connect",
       "startFailed": "Couldn't start Phone Remote: {{error}}",
-      "clients": "Phones connected: {{count}}",
-      "running": "Phone Remote is on"
+      "statusWaiting": "On · waiting for a phone",
+      "statusConnected_one": "On · {{count}} phone connected",
+      "statusConnected_other": "On · {{count}} phones connected"
     }
   },
   "bootstrap": {

@@ -740,11 +740,9 @@
       "exclusive": "Mode eksklusif",
       "exclusiveHint": "Menggunakan buffer audio yang lebih pendek. Aplikasi lain mungkin kehilangan akses ke perangkat saat aktif.",
       "exclusiveFallback": "Mode eksklusif tidak tersedia di perangkat ini; mode bersama digunakan.",
-      "phoneScan": "Pindai dengan kamera ponsel. Ponsel dan komputer ini harus berada di Wi-Fi yang sama.",
-      "phoneCertHint": "Browser ponsel akan menyebut koneksi tidak pribadi. Ini wajar: OpenKara memakai sertifikatnya sendiri. Ketuk Lanjutan, lalu lanjutkan ke halaman.",
-      "phoneWaiting": "Menunggu ponsel…",
-      "phoneConnected": "Ponsel terhubung",
-      "phoneNetworkHint": "Jika ponsel tidak bisa membuka halaman, izinkan OpenKara di firewall untuk jaringan pribadi. Wi-Fi tamu dan publik sering memblokirnya; gunakan hotspot ponsel."
+      "phoneScan": "Pindai dengan kamera ponsel. Kedua perangkat harus memakai Wi-Fi yang sama.",
+      "phoneCertHint": "Peringatan browser itu wajar karena OpenKara memakai sertifikatnya sendiri. Ketuk Lanjutan, lalu lanjutkan.",
+      "phoneNetworkHint": "Jika halaman tidak terbuka, izinkan OpenKara di firewall untuk jaringan pribadi atau gunakan hotspot ponsel."
     },
     "language": {
       "label": "Bahasa",
@@ -931,12 +929,11 @@
     },
     "more": "More",
     "phoneRemote": {
-      "label": "Remote ponsel",
       "description": "Pindai untuk memilih lagu, mengatur pemutaran, atau bernyanyi dari ponsel.",
       "enable": "Izinkan ponsel terhubung",
       "startFailed": "Tidak dapat memulai remote ponsel: {{error}}",
-      "clients": "Ponsel terhubung: {{count}}",
-      "running": "Remote ponsel aktif"
+      "statusWaiting": "Aktif · menunggu ponsel",
+      "statusConnected_other": "Aktif · {{count}} ponsel terhubung"
     }
   },
   "bootstrap": {

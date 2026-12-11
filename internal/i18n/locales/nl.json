@@ -740,11 +740,9 @@
       "exclusive": "Exclusieve modus",
       "exclusiveHint": "Gebruikt kortere audiobuffers. Andere apps kunnen het apparaat mogelijk niet gebruiken terwijl dit aan staat.",
       "exclusiveFallback": "De exclusieve modus is niet beschikbaar op dit apparaat; de gedeelde modus wordt gebruikt.",
-      "phoneScan": "Scan met de camera van je telefoon. De telefoon en deze computer moeten op hetzelfde wifi-netwerk zitten.",
-      "phoneCertHint": "De browser op de telefoon meldt dat de verbinding niet privé is. Dat is normaal: OpenKara gebruikt een eigen certificaat. Tik op Geavanceerd en ga verder naar de pagina.",
-      "phoneWaiting": "Wachten op een telefoon…",
-      "phoneConnected": "Telefoon verbonden",
-      "phoneNetworkHint": "Als de telefoon de pagina niet opent, sta OpenKara toe in de firewall voor privénetwerken. Gast- en openbare wifi blokkeren dit vaak; gebruik dan een telefoonhotspot."
+      "phoneScan": "Scan met de camera van je telefoon. Beide apparaten moeten hetzelfde wifi-netwerk gebruiken.",
+      "phoneCertHint": "De browserwaarschuwing is normaal omdat OpenKara een eigen certificaat gebruikt. Tik op Geavanceerd en ga verder.",
+      "phoneNetworkHint": "Als de pagina niet opent, sta OpenKara toe in de firewall voor privénetwerken of gebruik de hotspot van de telefoon."
     },
     "language": {
       "label": "Taal",
@@ -931,12 +929,12 @@
     },
     "more": "More",
     "phoneRemote": {
-      "label": "Telefoonafstandsbediening",
       "description": "Scan om met je telefoon nummers te kiezen, het afspelen te bedienen of te zingen.",
       "enable": "Telefoons laten verbinden",
       "startFailed": "Telefoonafstandsbediening kon niet starten: {{error}}",
-      "clients": "Verbonden telefoons: {{count}}",
-      "running": "Telefoonafstandsbediening is ingeschakeld"
+      "statusWaiting": "Ingeschakeld · wachten op een telefoon",
+      "statusConnected_one": "Ingeschakeld · {{count}} telefoon verbonden",
+      "statusConnected_other": "Ingeschakeld · {{count}} telefoons verbonden"
     }
   },
   "bootstrap": {

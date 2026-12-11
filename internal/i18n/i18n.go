@@ -132,13 +132,50 @@ func (t *Translator) translate(key string, vars ...map[string]any) string {
 	if !ok {
 		return key
 	}
+	return interpolate(value, mergeVars(vars...))
+}
+
+// TCount translates a count-aware string using the CLDR plural category of
+// the active locale. Count-aware catalog keys follow i18next's suffixes:
+// zero, one, two, few, many and other.
+func (t *Translator) TCount(key string, count int, vars ...map[string]any) string {
+	return mygoi18n.Say(func(string) string { return t.translateCount(key, count, vars...) })
+}
+
+func (t *Translator) translateCount(key string, count int, vars ...map[string]any) string {
+	t.mu.RLock()
+	locale := t.locale
+	catalogs := t.catalogs
+	t.mu.RUnlock()
+	category := pluralCategory(locale, count)
+	merged := mergeVars(vars...)
+	merged["count"] = count
+	for _, candidate := range []string{key + "_" + category, key + "_other", key} {
+		if value, ok := lookup(catalogs[locale], candidate); ok {
+			return interpolate(value, merged)
+		}
+		if locale != "en" {
+			if value, ok := lookup(catalogs["en"], candidate); ok {
+				return interpolate(value, merged)
+			}
+		}
+	}
+	return key
+}
+
+func mergeVars(vars ...map[string]any) map[string]any {
 	merged := make(map[string]any)
 	for _, m := range vars {
 		for k, v := range m {
 			merged[k] = v
 		}
 	}
-	return interpolate(value, merged)
+	return merged
+}
+
+func pluralCategory(locale string, count int) string {
+	operands, _ := mygoi18n.NewOperands(count)
+	return mygoi18n.PluralCategory(locale, operands).String()
 }
 
 func lookup(catalog map[string]any, key string) (string, bool) {

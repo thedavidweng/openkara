@@ -740,11 +740,9 @@
       "exclusive": "Exklusivmodus",
       "exclusiveHint": "Verwendet kürzere Audiopuffer. Andere Apps können währenddessen möglicherweise nicht auf das Gerät zugreifen.",
       "exclusiveFallback": "Der exklusive Modus ist auf diesem Gerät nicht verfügbar; der gemeinsame Modus wird verwendet.",
-      "phoneScan": "Mit der Smartphone-Kamera scannen. Smartphone und Computer müssen im selben WLAN sein.",
-      "phoneCertHint": "Der Browser des Smartphones meldet, dass die Verbindung nicht privat ist. Das ist normal: OpenKara nutzt ein eigenes Zertifikat. Tippe auf „Erweitert“ und fahre dann fort.",
-      "phoneWaiting": "Warte auf ein Smartphone…",
-      "phoneConnected": "Smartphone verbunden",
-      "phoneNetworkHint": "Wenn sich die Seite nicht öffnet, erlaube OpenKara in der Firewall für private Netzwerke. Gast- und öffentliche WLANs blockieren das oft; nutze dann einen Smartphone-Hotspot."
+      "phoneScan": "Mit der Smartphone-Kamera scannen. Beide Geräte müssen im selben WLAN sein.",
+      "phoneCertHint": "Die Browserwarnung ist normal, weil OpenKara ein eigenes Zertifikat nutzt. Tippe auf „Erweitert“ und fahre fort.",
+      "phoneNetworkHint": "Wenn sich die Seite nicht öffnet, erlaube OpenKara in der Firewall für private Netzwerke oder nutze den Hotspot des Smartphones."
     },
     "language": {
       "label": "Sprache",
@@ -931,12 +929,12 @@
     },
     "more": "More",
     "phoneRemote": {
-      "label": "Smartphone-Fernbedienung",
       "description": "Scannen, um am Handy Songs zu wählen, die Wiedergabe zu steuern oder zu singen.",
       "enable": "Smartphones verbinden lassen",
       "startFailed": "Smartphone-Fernbedienung konnte nicht starten: {{error}}",
-      "clients": "Verbundene Smartphones: {{count}}",
-      "running": "Smartphone-Fernbedienung ist aktiv"
+      "statusWaiting": "Aktiv · wartet auf ein Smartphone",
+      "statusConnected_one": "Aktiv · {{count}} Smartphone verbunden",
+      "statusConnected_other": "Aktiv · {{count}} Smartphones verbunden"
     }
   },
   "bootstrap": {

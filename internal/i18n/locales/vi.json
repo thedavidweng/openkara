@@ -740,11 +740,9 @@
       "exclusive": "Chế độ độc quyền",
       "exclusiveHint": "Dùng bộ đệm âm thanh ngắn hơn. Các ứng dụng khác có thể mất quyền truy cập thiết bị khi đang bật.",
       "exclusiveFallback": "Chế độ độc quyền không khả dụng trên thiết bị này; đang dùng chế độ chia sẻ.",
-      "phoneScan": "Quét bằng camera điện thoại. Điện thoại và máy tính này phải dùng cùng một Wi-Fi.",
-      "phoneCertHint": "Trình duyệt điện thoại sẽ báo kết nối không riêng tư. Điều này là bình thường: OpenKara dùng chứng chỉ riêng. Nhấn Nâng cao rồi tiếp tục vào trang.",
-      "phoneWaiting": "Đang chờ điện thoại…",
-      "phoneConnected": "Đã kết nối điện thoại",
-      "phoneNetworkHint": "Nếu điện thoại không mở được trang, hãy cho phép OpenKara qua tường lửa trên mạng riêng. Wi-Fi khách và công cộng thường chặn việc này; hãy dùng điểm phát sóng của điện thoại."
+      "phoneScan": "Quét bằng camera điện thoại. Cả hai thiết bị phải dùng cùng một Wi-Fi.",
+      "phoneCertHint": "Cảnh báo của trình duyệt là bình thường vì OpenKara dùng chứng chỉ riêng. Nhấn Nâng cao rồi tiếp tục.",
+      "phoneNetworkHint": "Nếu trang không mở, hãy cho phép OpenKara qua tường lửa trên mạng riêng hoặc dùng điểm phát sóng của điện thoại."
     },
     "language": {
       "label": "Ngôn ngữ",
@@ -931,12 +929,11 @@
     },
     "more": "More",
     "phoneRemote": {
-      "label": "Điều khiển bằng điện thoại",
       "description": "Quét để chọn bài, điều khiển phát hoặc hát bằng điện thoại.",
       "enable": "Cho phép điện thoại kết nối",
       "startFailed": "Không thể bật điều khiển bằng điện thoại: {{error}}",
-      "clients": "Điện thoại đã kết nối: {{count}}",
-      "running": "Điều khiển bằng điện thoại đang bật"
+      "statusWaiting": "Đang bật · đang chờ điện thoại",
+      "statusConnected_other": "Đang bật · đã kết nối {{count}} điện thoại"
     }
   },
   "bootstrap": {

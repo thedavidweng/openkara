@@ -742,11 +742,9 @@
       "exclusive": "Tryb wyłączny",
       "exclusiveHint": "Używa krótszych buforów audio. Inne aplikacje mogą stracić dostęp do urządzenia, gdy tryb jest włączony.",
       "exclusiveFallback": "Tryb wyłączny nie jest dostępny na tym urządzeniu; używany jest tryb współdzielony.",
-      "phoneScan": "Zeskanuj aparatem telefonu. Telefon i ten komputer muszą być w tej samej sieci Wi-Fi.",
-      "phoneCertHint": "Przeglądarka telefonu ostrzeże, że połączenie nie jest prywatne. To normalne: OpenKara używa własnego certyfikatu. Stuknij Zaawansowane, a potem przejdź do strony.",
-      "phoneWaiting": "Czekam na telefon…",
-      "phoneConnected": "Telefon połączony",
-      "phoneNetworkHint": "Jeśli telefon nie otwiera strony, zezwól OpenKara w zaporze dla sieci prywatnych. Sieci Wi-Fi dla gości i publiczne często to blokują; użyj hotspotu w telefonie."
+      "phoneScan": "Zeskanuj aparatem telefonu. Oba urządzenia muszą korzystać z tej samej sieci Wi-Fi.",
+      "phoneCertHint": "Ostrzeżenie przeglądarki jest normalne, ponieważ OpenKara używa własnego certyfikatu. Stuknij Zaawansowane i przejdź dalej.",
+      "phoneNetworkHint": "Jeśli strona się nie otwiera, zezwól OpenKara w zaporze dla sieci prywatnych albo użyj hotspotu telefonu."
     },
     "language": {
       "label": "Język",
@@ -933,12 +931,14 @@
     },
     "more": "More",
     "phoneRemote": {
-      "label": "Pilot w telefonie",
       "description": "Zeskanuj, aby z telefonu wybierać utwory, sterować odtwarzaniem lub śpiewać.",
       "enable": "Pozwól telefonom się łączyć",
       "startFailed": "Nie udało się uruchomić pilota: {{error}}",
-      "clients": "Połączone telefony: {{count}}",
-      "running": "Pilot telefonu jest włączony"
+      "statusWaiting": "Włączony · oczekiwanie na telefon",
+      "statusConnected_one": "Włączony · połączono {{count}} telefon",
+      "statusConnected_few": "Włączony · połączono {{count}} telefony",
+      "statusConnected_many": "Włączony · połączono {{count}} telefonów",
+      "statusConnected_other": "Włączony · połączono {{count}} telefonów"
     }
   },
   "bootstrap": {

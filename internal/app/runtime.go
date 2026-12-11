@@ -24,6 +24,7 @@ import (
 	"github.com/thedavidweng/openkara/internal/library"
 	"github.com/thedavidweng/openkara/internal/lyrics"
 	"github.com/thedavidweng/openkara/internal/model"
+	"github.com/thedavidweng/openkara/internal/phone"
 	"github.com/thedavidweng/openkara/internal/remote"
 	"github.com/thedavidweng/openkara/internal/separator"
 	"github.com/thedavidweng/openkara/internal/sourcehost"
@@ -52,6 +53,7 @@ type Services struct {
 	Remote     *remote.Service
 	AirPlay    *airplay.Service
 	Microphone *audio.MicMonitor
+	Phone      *phone.Service
 
 	Config      *config.Manager
 	I18n        *i18n.Translator
@@ -71,6 +73,7 @@ type Runtime struct {
 	cdg        *cdg.Service
 	airplay    *airplay.Service
 	microphone *audio.MicMonitor
+	phone      *phone.Service
 	hls        *airplay.HLSServer
 	lyrics     *LyricsService
 	remote     *remote.Service
@@ -252,11 +255,16 @@ func NewRuntime(ctx context.Context, opts RuntimeOptions) (*Runtime, error) {
 		StemStore:         librarySvc.SeparatorStemStore(),
 	})
 	rt.lyrics = &LyricsService{config: cfg}
+	rt.phone = phone.NewService(phone.Options{
+		CertPath:   filepath.Join(appDataDir, "phone-remote", "certificate.json"),
+		Backend:    phone.NewBackend(librarySvc, audioEngine, rt.lyrics, microphone),
+		Translator: translator,
+	})
 
 	rt.Services = &Services{
 		Library: librarySvc, Audio: audioEngine, CDG: cdgSvc, Separator: separatorSvc,
 		Lyrics: rt.lyrics, SourceHost: host, Catalog: catalogSvc, Remote: remoteSvc,
-		AirPlay: rt.airplay, Microphone: microphone, Config: cfg, I18n: translator, Credentials: store,
+		AirPlay: rt.airplay, Microphone: microphone, Phone: rt.phone, Config: cfg, I18n: translator, Credentials: store,
 	}
 	TraceStartup("runtime created")
 	return rt, nil
@@ -276,6 +284,9 @@ func (r *Runtime) Close() error {
 	r.once.Do(func() {
 		if r.cancel != nil {
 			r.cancel()
+		}
+		if r.phone != nil {
+			r.phone.Close()
 		}
 		if r.audio != nil {
 			r.audio.Close()

@@ -88,6 +88,30 @@ func TestInterpolation(t *testing.T) {
 		t.Fatalf("interpolation: %q", got)
 	}
 }
+
+func TestCountTranslationUsesLocalePluralCategories(t *testing.T) {
+	cases := []struct {
+		locale string
+		count  int
+		want   string
+	}{
+		{"en", 1, "On · 1 phone connected"},
+		{"en", 2, "On · 2 phones connected"},
+		{"zh-CN", 2, "已开启 · 已连接 2 部手机"},
+		{"ru", 1, "Включено · подключён 1 телефон"},
+		{"ru", 2, "Включено · подключено 2 телефона"},
+		{"ru", 5, "Включено · подключено 5 телефонов"},
+		{"pl", 2, "Włączony · połączono 2 telefony"},
+		{"pl", 5, "Włączony · połączono 5 telefonów"},
+	}
+	for _, tc := range cases {
+		tr := Must(tc.locale)
+		if got := tr.TCount("settings.phoneRemote.statusConnected", tc.count); got != tc.want {
+			t.Errorf("%s/%d = %q, want %q", tc.locale, tc.count, got, tc.want)
+		}
+	}
+}
+
 func TestReplaceVariables(t *testing.T) {
 	got := replaceVariables("Hello {{name}}, {{ count }}!", func(name string) (string, bool) {
 		switch name {

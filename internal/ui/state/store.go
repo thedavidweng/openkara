@@ -36,6 +36,7 @@ const (
 	SettingsTabOnlineSources SettingsTab = "onlineSources"
 	SettingsTabSeparation    SettingsTab = "separation"
 	SettingsTabPlayback      SettingsTab = "playback"
+	SettingsTabPhoneRemote   SettingsTab = "phoneRemote"
 	SettingsTabGeneral       SettingsTab = "general"
 )
 
@@ -126,6 +127,7 @@ type Store struct {
 	Monitors           *ui.Signal[[]model.MonitorInfo]
 	Microphone         *ui.Signal[model.MicrophoneState]
 	MicrophoneLevel    *ui.Signal[float32]
+	PhoneRemote        *ui.Signal[model.PhoneRemoteStatus]
 
 	Lyrics                                        *ui.Signal[*model.LyricsDocument]
 	LyricsLoading, LyricsRomanization, LyricsBlur *ui.Signal[bool]
@@ -273,6 +275,7 @@ func newStore(services *app.Services, post MainThreadPoster, watchers bool, syst
 		Waveform: dataSignal[*model.WaveformData](nil), CdgFrame: dataSignal[*model.CdgFrame](nil), Monitors: dataSignal[[]model.MonitorInfo](nil),
 		AirPlayState: ui.NewSignal(model.AirPlayState{Mode: model.AirPlayAudienceIdle, Phase: model.AirPlayPhaseIdle}),
 		Microphone:   dataSignal(microphoneState), MicrophoneLevel: ui.NewSignal(float32(0)),
+		PhoneRemote: dataSignal(model.PhoneRemoteStatus{}),
 
 		Lyrics: dataSignal[*model.LyricsDocument](nil), LyricsLoading: ui.NewSignal(false),
 		LyricsFontSize: ui.NewSignal(float32(32 + 4*cfg.EffectiveLyricsFontStep())), LyricsOffsetMs: ui.NewSignal(int64(0)),

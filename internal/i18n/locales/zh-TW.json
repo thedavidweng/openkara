@@ -744,11 +744,9 @@
       "exclusive": "獨佔模式",
       "exclusiveHint": "使用更短的音訊緩衝區。啟用時其他應用程式可能無法存取此裝置。",
       "exclusiveFallback": "此裝置不支援獨佔模式，已改用共用模式。",
-      "phoneScan": "用手機相機掃碼。手機和這台電腦要連同一個 Wi-Fi。",
-      "phoneCertHint": "手機瀏覽器會提示連線不是私人連線，這是正常的：OpenKara 使用自己的憑證。點「進階」，再繼續前往即可。",
-      "phoneWaiting": "等待手機連線…",
-      "phoneConnected": "手機已連線",
-      "phoneNetworkHint": "如果手機打不開頁面，請在防火牆中允許 OpenKara 使用私人網路。訪客與公共 Wi-Fi 常會阻擋裝置互連，可改用手機熱點。"
+      "phoneScan": "用手機相機掃碼。兩台裝置要連同一個 Wi-Fi。",
+      "phoneCertHint": "瀏覽器提示連線不是私人連線是正常的，因為 OpenKara 使用自己的憑證。點「進階」後繼續。",
+      "phoneNetworkHint": "如果打不開頁面，請在防火牆中允許 OpenKara 使用私人網路，或改用手機熱點。"
     },
     "language": {
       "label": "語言",
@@ -931,12 +929,11 @@
     },
     "more": "More",
     "phoneRemote": {
-      "label": "手機點歌台",
       "description": "掃碼用手機點歌、控制播放、當麥克風。",
       "enable": "允許手機連線",
       "startFailed": "無法啟動手機點歌台：{{error}}",
-      "clients": "已連線手機：{{count}}",
-      "running": "手機點歌台已開啟"
+      "statusWaiting": "已開啟 · 等待手機連線",
+      "statusConnected_other": "已開啟 · 已連線 {{count}} 台手機"
     }
   },
   "bootstrap": {

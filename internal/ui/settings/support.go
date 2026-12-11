@@ -31,6 +31,15 @@ func trd(store *appstate.Store, key string, vars ...map[string]any) func() strin
 	return store.TD(key, vars...)
 }
 
+func trCount(store *appstate.Store, key string, count int, vars ...map[string]any) string {
+	if store.Services != nil && store.Services.I18n != nil {
+		if value := store.Services.I18n.TCount(key, count, vars...); value != key {
+			return value
+		}
+	}
+	return key
+}
+
 func strv(value *string, fallback string) string {
 	if value != nil && *value != "" {
 		return *value

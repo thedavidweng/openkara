@@ -741,11 +741,9 @@
       "exclusive": "Modo exclusivo",
       "exclusiveHint": "Usa buffers de áudio mais curtos. Outros apps podem perder acesso ao dispositivo enquanto estiver ativo.",
       "exclusiveFallback": "O modo exclusivo não está disponível neste dispositivo; o modo compartilhado será usado.",
-      "phoneScan": "Escaneie com a câmera do celular. O celular e este computador precisam estar na mesma Wi-Fi.",
-      "phoneCertHint": "O navegador do celular vai dizer que a conexão não é particular. Isso é esperado: o OpenKara usa um certificado próprio. Toque em Avançado e continue para a página.",
-      "phoneWaiting": "Aguardando um celular…",
-      "phoneConnected": "Celular conectado",
-      "phoneNetworkHint": "Se o celular não abrir a página, permita o OpenKara no firewall para redes privadas. Wi-Fi de visitantes e públicas costumam bloquear isso; use o roteador do celular."
+      "phoneScan": "Escaneie com a câmera do celular. Os dois dispositivos precisam usar a mesma Wi-Fi.",
+      "phoneCertHint": "O aviso do navegador é esperado porque o OpenKara usa um certificado próprio. Toque em Avançado e continue.",
+      "phoneNetworkHint": "Se a página não abrir, permita o OpenKara no firewall para redes privadas ou use o roteador do celular."
     },
     "language": {
       "label": "Idioma",
@@ -932,12 +930,13 @@
     },
     "more": "More",
     "phoneRemote": {
-      "label": "Controle pelo celular",
       "description": "Escaneie para escolher músicas, controlar a reprodução ou cantar pelo celular.",
       "enable": "Permitir que celulares se conectem",
       "startFailed": "Não foi possível iniciar o controle pelo celular: {{error}}",
-      "clients": "Celulares conectados: {{count}}",
-      "running": "O controle remoto do telefone está ativado"
+      "statusWaiting": "Ativado · aguardando um celular",
+      "statusConnected_one": "Ativado · {{count}} celular conectado",
+      "statusConnected_many": "Ativado · {{count}} celulares conectados",
+      "statusConnected_other": "Ativado · {{count}} celulares conectados"
     }
   },
   "bootstrap": {

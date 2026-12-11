@@ -805,11 +805,9 @@
       "exclusive": "独占模式",
       "exclusiveHint": "使用更短的音频缓冲区。启用时其他应用可能无法访问此设备。",
       "exclusiveFallback": "此设备不支持独占模式，已改用共享模式。",
-      "phoneScan": "用手机相机扫码。手机和这台电脑要连同一个 Wi-Fi。",
-      "phoneCertHint": "手机浏览器会提示连接不是私密连接，这是正常的：OpenKara 用的是自己的证书。点“高级”，再继续访问即可。",
-      "phoneWaiting": "等待手机连接…",
-      "phoneConnected": "手机已连接",
-      "phoneNetworkHint": "如果手机打不开页面，请在防火墙里允许 OpenKara 使用专用网络。访客和公共 Wi-Fi 常会拦截设备互连，可以改用手机热点。"
+      "phoneScan": "用手机相机扫码。两台设备要连同一个 Wi-Fi。",
+      "phoneCertHint": "浏览器提示连接不私密是正常的，因为 OpenKara 使用自己的证书。点“高级”后继续。",
+      "phoneNetworkHint": "如果打不开页面，请在防火墙中允许 OpenKara 使用专用网络，或改用手机热点。"
     },
     "language": {
       "label": "语言",
@@ -986,12 +984,11 @@
     },
     "more": "更多",
     "phoneRemote": {
-      "label": "手机点歌台",
       "description": "扫码用手机点歌、控制播放、当话筒。",
       "enable": "允许手机连接",
       "startFailed": "无法启动手机点歌台：{{error}}",
-      "clients": "已连接手机：{{count}}",
-      "running": "手机点歌台已开启"
+      "statusWaiting": "已开启 · 等待手机连接",
+      "statusConnected_other": "已开启 · 已连接 {{count}} 部手机"
     }
   },
   "bootstrap": {

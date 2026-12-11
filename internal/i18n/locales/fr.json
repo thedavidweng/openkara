@@ -741,11 +741,9 @@
       "exclusive": "Mode exclusif",
       "exclusiveHint": "Utilise des tampons audio plus courts. Les autres apps peuvent perdre l’accès à l’appareil pendant l’activation.",
       "exclusiveFallback": "Le mode exclusif n'est pas disponible sur cet appareil ; le mode partagé est utilisé.",
-      "phoneScan": "Scannez avec l’appareil photo du téléphone. Le téléphone et cet ordinateur doivent être sur le même Wi-Fi.",
-      "phoneCertHint": "Le navigateur du téléphone indiquera que la connexion n’est pas privée. C’est normal : OpenKara utilise son propre certificat. Touchez « Paramètres avancés », puis continuez vers la page.",
-      "phoneWaiting": "En attente d’un téléphone…",
-      "phoneConnected": "Téléphone connecté",
-      "phoneNetworkHint": "Si le téléphone n’ouvre pas la page, autorisez OpenKara dans le pare-feu pour les réseaux privés. Les Wi-Fi invités et publics bloquent souvent cela ; utilisez plutôt un partage de connexion."
+      "phoneScan": "Scannez avec l’appareil photo du téléphone. Les deux appareils doivent utiliser le même Wi-Fi.",
+      "phoneCertHint": "L’avertissement du navigateur est normal, car OpenKara utilise son propre certificat. Touchez « Paramètres avancés », puis continuez.",
+      "phoneNetworkHint": "Si la page ne s’ouvre pas, autorisez OpenKara dans le pare-feu pour les réseaux privés ou utilisez le partage de connexion du téléphone."
     },
     "language": {
       "label": "Langue",
@@ -932,12 +930,13 @@
     },
     "more": "More",
     "phoneRemote": {
-      "label": "Télécommande mobile",
       "description": "Scannez pour choisir des chansons, piloter la lecture ou chanter avec le téléphone.",
       "enable": "Autoriser les téléphones à se connecter",
       "startFailed": "Impossible de démarrer la télécommande : {{error}}",
-      "clients": "Téléphones connectés : {{count}}",
-      "running": "La télécommande mobile est activée"
+      "statusWaiting": "Activée · en attente d’un téléphone",
+      "statusConnected_one": "Activée · {{count}} téléphone connecté",
+      "statusConnected_many": "Activée · {{count}} téléphones connectés",
+      "statusConnected_other": "Activée · {{count}} téléphones connectés"
     }
   },
   "bootstrap": {

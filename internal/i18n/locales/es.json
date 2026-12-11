@@ -741,11 +741,9 @@
       "exclusive": "Modo exclusivo",
       "exclusiveHint": "Usa búferes de audio más cortos. Otras aplicaciones pueden perder acceso al dispositivo mientras está activado.",
       "exclusiveFallback": "El modo exclusivo no está disponible en este dispositivo; se usará el modo compartido.",
-      "phoneScan": "Escanéalo con la cámara del teléfono. El teléfono y este ordenador deben estar en la misma Wi-Fi.",
-      "phoneCertHint": "El navegador del teléfono dirá que la conexión no es privada. Es normal: OpenKara usa su propio certificado. Toca «Configuración avanzada» y continúa a la página.",
-      "phoneWaiting": "Esperando un teléfono…",
-      "phoneConnected": "Teléfono conectado",
-      "phoneNetworkHint": "Si el teléfono no abre la página, permite OpenKara en el firewall para redes privadas. Las redes Wi-Fi de invitados y públicas suelen bloquearlo; usa la zona Wi-Fi del teléfono."
+      "phoneScan": "Escanéalo con la cámara del teléfono. Ambos dispositivos deben usar la misma Wi-Fi.",
+      "phoneCertHint": "La advertencia del navegador es normal porque OpenKara usa su propio certificado. Toca «Configuración avanzada» y continúa.",
+      "phoneNetworkHint": "Si la página no abre, permite OpenKara en el firewall para redes privadas o usa la zona Wi-Fi del teléfono."
     },
     "language": {
       "label": "Idioma",
@@ -932,12 +930,13 @@
     },
     "more": "More",
     "phoneRemote": {
-      "label": "Control remoto del teléfono",
       "description": "Escanea para elegir canciones, controlar la reproducción o cantar desde el móvil.",
       "enable": "Permitir que se conecten teléfonos",
       "startFailed": "No se pudo iniciar el control remoto: {{error}}",
-      "clients": "Teléfonos conectados: {{count}}",
-      "running": "El control remoto del teléfono está activado"
+      "statusWaiting": "Activado · esperando un teléfono",
+      "statusConnected_one": "Activado · {{count}} teléfono conectado",
+      "statusConnected_many": "Activado · {{count}} teléfonos conectados",
+      "statusConnected_other": "Activado · {{count}} teléfonos conectados"
     }
   },
   "bootstrap": {
