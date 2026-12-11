@@ -282,33 +282,12 @@ func (e *Engine) queueSnapshot() []model.QueueItem {
 	return items
 }
 
-func (e *Engine) queueItem(ctx context.Context, songID, singer string) (model.QueueItem, error) {
-	if songID == "" {
-		return model.QueueItem{}, errors.New("audio: queue song id is empty")
-	}
-	if _, _, stream := model.ParseStreamingQueueID(songID); stream {
-		return model.QueueItem{SongID: songID, Singer: queueSinger(singer)}, nil
-	}
-	song, err := e.resolveSong(ctx, songID)
-	if err != nil {
-		return model.QueueItem{}, err
-	}
-	return model.QueueItem{SongID: songID, Singer: queueSinger(singer), Title: song.Title, Artist: song.Artist}, nil
-}
-
 func (e *Engine) queueItems(ctx context.Context, songIDs []string, singer string) ([]model.QueueItem, error) {
-	if err := queueContextReady(ctx); err != nil {
-		return nil, err
-	}
 	items := make([]model.QueueItem, 0, len(songIDs))
 	for _, songID := range songIDs {
-		item, err := e.queueItem(ctx, songID, singer)
-		if err != nil {
-			return nil, err
-		}
-		items = append(items, item)
+		items = append(items, model.QueueItem{SongID: songID})
 	}
-	return items, nil
+	return e.prepareQueueItems(ctx, items, singer)
 }
 
 func (e *Engine) Enqueue(ctx context.Context, songIDs []string, singer string) ([]model.QueueItem, error) {
