@@ -602,18 +602,36 @@ func TestDebugInfoLinesIncludeBootstrapDiagnostics(t *testing.T) {
 	}
 }
 
-func TestDangerZoneExposesModelDeletion(t *testing.T) {
+func TestDangerZoneHidesAbsentModelAndRuntimeDeletion(t *testing.T) {
 	store := testStore(t)
-	tester := openSettings(t, store)
+	statuses := ui.NewSignalFunc(map[string]model.ModelStatus{}, nil)
+	tester := ui.NewTester(func() { generalPage(store, themeOf(store), statuses) }, 700, 900)
 	defer tester.Close()
-	if err := tester.Click("General"); err != nil {
-		t.Fatalf("open general: %v", err)
-	}
 	frame(t, tester)
-	for _, text := range []string{"Delete Standard Model", "Delete High Quality Model"} {
-		if !tester.HasText(text) {
-			t.Fatalf("model deletion row %q missing; texts: %v", text, tester.Texts())
+	for _, text := range []string{"Delete Standard Model", "Delete High Quality Model", "Delete separation engine"} {
+		if tester.HasText(text) {
+			t.Fatalf("absent maintenance row %q is visible; texts: %v", text, tester.Texts())
 		}
+	}
+}
+
+func TestDangerZoneShowsOnlyInstalledModelAndReadyRuntimeDeletion(t *testing.T) {
+	store := testStore(t)
+	store.RuntimeStatus.Set(model.RuntimeStatus{State: model.RuntimeReady, Version: "1.32.0"})
+	size := uint64(1536)
+	statuses := ui.NewSignalFunc(map[string]model.ModelStatus{
+		string(model.ModelVariantHtdemucs): {Variant: string(model.ModelVariantHtdemucs), Downloaded: true, FileSizeBytes: &size},
+	}, nil)
+	tester := ui.NewTester(func() { generalPage(store, themeOf(store), statuses) }, 700, 900)
+	defer tester.Close()
+	frame(t, tester)
+	for _, text := range []string{"Delete Standard Model", "1.5 KB", "Delete separation engine"} {
+		if !tester.HasText(text) {
+			t.Fatalf("maintenance row %q missing; texts: %v", text, tester.Texts())
+		}
+	}
+	if tester.HasText("Delete High Quality Model") {
+		t.Fatalf("absent high quality model deletion is visible; texts: %v", tester.Texts())
 	}
 }
 

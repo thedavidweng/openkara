@@ -17,7 +17,7 @@ import (
 	"github.com/thedavidweng/openkara/internal/ui/uikit"
 )
 
-func generalPage(store *appstate.Store, theme uikit.Theme) {
+func generalPage(store *appstate.Store, theme uikit.Theme, statuses *ui.Signal[map[string]model.ModelStatus]) {
 	pageTitle(store, "settings.pages.general")
 	section(store, "settings.general.label", func() {
 		languageRow(store)
@@ -86,7 +86,7 @@ func generalPage(store *appstate.Store, theme uikit.Theme) {
 			textButton(trd(store, "settings.about.copyDebugInfo"), func() { copyDebugInfo(store) })
 		})
 	})
-	resetSection(store, theme)
+	resetSection(store, theme, statuses)
 }
 
 func languageRow(store *appstate.Store) {
@@ -263,7 +263,22 @@ func copyDebugInfo(store *appstate.Store) {
 	})
 }
 
-func resetSection(store *appstate.Store, theme uikit.Theme) {
+func formatBytes(bytes uint64) string {
+	const unit = 1024
+	if bytes < unit {
+		return fmt.Sprintf("%d B", bytes)
+	}
+	value := float64(bytes)
+	for _, suffix := range []string{"KB", "MB", "GB"} {
+		value /= unit
+		if value < unit || suffix == "GB" {
+			return fmt.Sprintf("%.1f %s", value, suffix)
+		}
+	}
+	return fmt.Sprintf("%d B", bytes)
+}
+
+func resetSection(store *appstate.Store, theme uikit.Theme, statuses *ui.Signal[map[string]model.ModelStatus]) {
 	confirming := ui.NewSignal[*confirmRequest](nil)
 	section(store, "settings.dangerZone.label", func() {
 		type action struct {
@@ -330,17 +345,44 @@ func resetSection(store *appstate.Store, theme uikit.Theme) {
 		for _, item := range actions {
 			item := item
 			description := item.title + "Description"
-			if item.title == "settings.dangerZone.deleteModelStandard" || item.title == "settings.dangerZone.deleteModelHQ" {
+			variant := ""
+			if item.title == "settings.dangerZone.deleteModelStandard" {
+				variant = string(model.ModelVariantHtdemucs)
+				description = "settings.dangerZone.deleteModelDescription"
+			} else if item.title == "settings.dangerZone.deleteModelHQ" {
+				variant = string(model.ModelVariantHtdemucsFT)
 				description = "settings.dangerZone.deleteModelDescription"
 			}
-			settingRow(store, item.title, description, func() {
-				destructiveButton(trd(store, item.button), func() {
-					askConfirm(confirming, tr(store, item.title), tr(store, item.confirm), tr(store, item.button), true, func() {
-						store.Run(tr(store, item.title), item.run)
+			visible := func() bool {
+				if item.title == "settings.dangerZone.deleteRuntime" {
+					return store.RuntimeStatus.Get().State == model.RuntimeReady
+				}
+				if variant != "" {
+					status := statuses.Get()[variant]
+					return status.Downloaded || status.LegacyInstallPresent
+				}
+				return true
+			}
+			detail := func() string {
+				text := tr(store, description)
+				if variant != "" {
+					if size := statuses.Get()[variant].FileSizeBytes; size != nil {
+						text += " (" + formatBytes(*size) + ")"
+					}
+				}
+				return text
+			}
+			ui.Show(visible, func() {
+				settingRowDetail(store, item.title, detail, func() {
+					destructiveButton(trd(store, item.button), func() {
+						askConfirm(confirming, tr(store, item.title), tr(store, item.confirm), tr(store, item.button), true, func() {
+							store.Run(tr(store, item.title), item.run)
+						})
 					})
 				})
 			})
 		}
+
 		ui.Text(trd(store, "settings.dangerZone.note")).Style(style.FontSize(theme.Type.Caption+1), style.TextColor(theme.TextDim), style.LineHeight(1.3), style.Padding(6, 0, 0, 0))
 	})
 	localConfirmDialog(store, confirming)

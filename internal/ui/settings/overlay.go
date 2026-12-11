@@ -80,7 +80,7 @@ func settingsContent(store *appstate.Store) {
 						case appstate.SettingsTabPhoneRemote:
 							phoneRemotePage(store, theme)
 						case appstate.SettingsTabGeneral:
-							generalPage(store, theme)
+							generalPage(store, theme, statuses)
 						default:
 							libraryPage(store, theme)
 						}

@@ -157,14 +157,28 @@ func rowLabel(store *appstate.Store, key string) {
 }
 
 func settingRow(store *appstate.Store, labelKey, detailKey string, controls func()) {
+	settingRowDetail(store, labelKey, func() string {
+		if detailKey == "" {
+			return ""
+		}
+		return tr(store, detailKey)
+	}, controls)
+}
+
+func settingRowDetail(store *appstate.Store, labelKey string, detail func() string, controls func()) {
 	theme := themeOf(store)
+	originalDetail := detail
+	detail = func() string {
+		store.Locale.Get()
+		return originalDetail()
+	}
 	row := ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Justify(style.SpaceBetween), style.Gap(16), style.Padding(5, 0), style.MinHeight(28))
 	row.Children(func() {
 		ui.Column().Style(style.Width(190), style.NoShrink(true), style.Gap(1)).Children(func() {
 			rowLabel(store, labelKey)
-			if detailKey != "" {
-				ui.Text(trd(store, detailKey)).Style(style.FontSize(theme.Type.Caption+1), style.TextColor(theme.TextDim), style.LineHeight(1.25))
-			}
+			ui.Show(func() bool { return detail() != "" }, func() {
+				ui.Text(detail).Style(style.FontSize(theme.Type.Caption+1), style.TextColor(theme.TextDim), style.LineHeight(1.25))
+			})
 		})
 		if controls != nil {
 			ui.Row().Style(style.Align(style.Center), style.Gap(8), style.NoShrink(true)).Children(controls)
