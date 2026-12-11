@@ -3,9 +3,6 @@ package windows
 import (
 	"context"
 	"fmt"
-	"image"
-	"image/color"
-	"image/draw"
 	"maps"
 	"net/url"
 	"slices"
@@ -20,7 +17,6 @@ import (
 	"github.com/thedavidweng/openkara/internal/model"
 	appstate "github.com/thedavidweng/openkara/internal/ui/state"
 	"github.com/thedavidweng/openkara/internal/ui/uikit"
-	"rsc.io/qr"
 )
 
 type webSignInCompleter interface {
@@ -342,25 +338,6 @@ func completeCookieCredentials(values map[string]string, groups [][]string) (map
 	}
 	return out, true
 }
-func qrBitmap(content string) (*ui.Bitmap, error) {
-	code, err := qr.Encode(content, qr.M)
-	if err != nil {
-		return nil, err
-	}
-	scale, border := 6, 4
-	size := (code.Size + border*2) * scale
-	img := image.NewRGBA(image.Rect(0, 0, size, size))
-	draw.Draw(img, img.Bounds(), image.White, image.Point{}, draw.Src)
-	black := &image.Uniform{C: color.RGBA{0, 0, 0, 255}}
-	for y := 0; y < code.Size; y++ {
-		for x := 0; x < code.Size; x++ {
-			if code.Black(x, y) {
-				draw.Draw(img, image.Rect((x+border)*scale, (y+border)*scale, (x+border+1)*scale, (y+border+1)*scale), black, image.Point{}, draw.Src)
-			}
-		}
-	}
-	return ui.NewBitmap(img), nil
-}
 
 // SignInChallengeView renders one centered QR/text card and opens web challenges in their isolated window.
 func SignInChallengeView(store *appstate.Store, manager *SignInManager) ui.Element {
@@ -393,7 +370,7 @@ func SignInChallengeView(store *appstate.Store, manager *SignInManager) ui.Eleme
 					return
 				}
 				if challenge.Kind == model.SignInChallengeQR {
-					if bitmap, err := qrBitmap(firstNonEmpty(challenge.Content, challenge.Text)); err == nil && bitmap != nil {
+					if bitmap, err := uikit.QRBitmap(firstNonEmpty(challenge.Content, challenge.Text)); err == nil && bitmap != nil {
 						ui.Image(bitmap).Fit(ui.Contain).Style(style.Width(160), style.Height(160), style.NoShrink(true)).Label(tr(store, "a11y.scanToSignIn"))
 					}
 				}

@@ -26,6 +26,7 @@ import (
 	"github.com/thedavidweng/openkara/internal/i18n"
 	"github.com/thedavidweng/openkara/internal/model"
 	appstate "github.com/thedavidweng/openkara/internal/ui/state"
+	"github.com/thedavidweng/openkara/internal/ui/uikit"
 )
 
 type queuedPoster struct {
@@ -453,7 +454,7 @@ func TestGlobalSearchViewGroupsLocalResults(t *testing.T) {
 }
 
 func TestQRBitmapAndSignInView(t *testing.T) {
-	bitmap, err := qrBitmap("https://example.com/login")
+	bitmap, err := uikit.QRBitmap("https://example.com/login")
 	if err != nil {
 		t.Fatalf("qrBitmap: %v", err)
 	}
