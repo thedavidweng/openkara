@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log"
+	"maps"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -49,6 +50,11 @@ func (s fileWindowStateStore) LoadWindowStates() (map[string]mygo.WindowState, e
 }
 
 func (s fileWindowStateStore) SaveWindowStates(states map[string]mygo.WindowState) error {
+	states = maps.Clone(states)
+	for key, state := range states {
+		state.FullScreen = false
+		states[key] = state
+	}
 	data, err := json.MarshalIndent(states, "", "  ")
 	if err != nil {
 		return err
@@ -66,7 +72,7 @@ func (s fileWindowStateStore) SaveWindowStates(states map[string]mygo.WindowStat
 func installWindowStateStore(appDataDir string, cfgState *config.WindowState) {
 	var fallback *mygo.WindowState
 	if cfgState != nil {
-		state := mygo.WindowState{Width: cfgState.Width, Height: cfgState.Height, Maximized: cfgState.Maximized, FullScreen: cfgState.FullScreen}
+		state := mygo.WindowState{Width: cfgState.Width, Height: cfgState.Height, Maximized: cfgState.Maximized}
 		if cfgState.X != nil {
 			state.X = *cfgState.X
 		}

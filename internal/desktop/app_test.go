@@ -373,7 +373,7 @@ func TestStartupHydratesTauriCompatibleState(t *testing.T) {
 	if cf := desktop.Store.CrossfadeSettings.Peek(); !cf.Enabled || cf.DurationMS != 2500 {
 		t.Fatalf("crossfade not hydrated: %+v", cf)
 	}
-	if desktop.Store.SortMode.Peek() != config.LibrarySortTitleAsc || !desktop.Store.DarkMode.Peek() || desktop.Store.AudioOutputDevice.Peek() != device || !desktop.Store.IsFullscreen.Peek() {
+	if desktop.Store.SortMode.Peek() != config.LibrarySortTitleAsc || !desktop.Store.DarkMode.Peek() || desktop.Store.AudioOutputDevice.Peek() != device || desktop.Store.IsFullscreen.Peek() {
 		t.Fatalf("scalar preferences not hydrated")
 	}
 	if !desktop.Store.LibraryStatus.Peek().Ready {
