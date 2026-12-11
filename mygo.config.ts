@@ -13,6 +13,10 @@ export default ({ command }: { command: string }) => ({
   macos: {
     icon: "build/icon.icns",
     minimumSystemVersion: "14.0",
+    infoPlist: {
+      NSMicrophoneUsageDescription:
+        "OpenKara uses the microphone so you can hear your voice with the music. Your voice is not recorded.",
+    },
     signingIdentity: process.env.MACOS_SIGNING_IDENTITY ?? "-",
     ...(process.env.NOTARY_KEYCHAIN
       ? {
