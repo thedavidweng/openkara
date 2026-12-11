@@ -7,9 +7,14 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+
+	gxaudio "github.com/faide/goxiph/audio"
+	"github.com/faide/goxiph/vorbis"
+	"github.com/faide/goxiph/vorbiscomment"
+	audiodecode "github.com/thedavidweng/openkara/internal/audio"
 )
 
-func StemOutputPath(dir, stem string) string { return filepath.Join(dir, stem+".wav") }
+func StemOutputPath(dir, stem string) string { return filepath.Join(dir, stem+".ogg") }
 
 type stemSink struct {
 	finalPath, tmpPath string
@@ -75,6 +80,63 @@ func (s *stemSink) Write(p []float32) error {
 	s.wavBytes += uint64(len(p) * 2)
 	return nil
 }
+func planarPCM(pcm audiodecode.PCM) [][]float32 {
+	frames := pcm.Frames()
+	planar := make([][]float32, pcm.Channels)
+	for channel := range planar {
+		planar[channel] = make([]float32, frames)
+	}
+	for frame := 0; frame < frames; frame++ {
+		for channel := 0; channel < pcm.Channels; channel++ {
+			planar[channel][frame] = pcm.Samples[frame*pcm.Channels+channel]
+		}
+	}
+	return planar
+}
+
+// encodeOggFromWAV transcodes the streaming PCM16 scratch file to the final
+// Vorbis artifact. The encoder is whole-stream/two-pass; keeping the scratch
+// file avoids holding every stem in memory while inference is still running.
+func encodeOggFromWAV(wavPath, outPath string) error {
+	pcm, err := audiodecode.DecodeFile(wavPath)
+	if err != nil {
+		return err
+	}
+	encoder, err := vorbis.NewEncoder(gxaudio.Format{SampleRate: pcm.SampleRate, Channels: pcm.Channels}, vorbiscomment.Tags{}, vorbis.EncoderOptions{Quality: 9})
+	if err != nil {
+		return err
+	}
+	encodeTmp := outPath + ".encode.tmp"
+	_ = os.Remove(encodeTmp)
+	out, err := os.OpenFile(encodeTmp, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o644)
+	if err != nil {
+		return err
+	}
+	encodeErr := encoder.Encode(out, planarPCM(pcm), 1)
+	var syncErr error
+	if encodeErr == nil {
+		syncErr = out.Sync()
+	}
+	closeErr := out.Close()
+	if encodeErr != nil {
+		_ = os.Remove(encodeTmp)
+		return encodeErr
+	}
+	if syncErr != nil {
+		_ = os.Remove(encodeTmp)
+		return syncErr
+	}
+	if closeErr != nil {
+		_ = os.Remove(encodeTmp)
+		return closeErr
+	}
+	if err := os.Rename(encodeTmp, outPath); err != nil {
+		_ = os.Remove(encodeTmp)
+		return err
+	}
+	return nil
+}
+
 func (s *stemSink) Close() error {
 	if s.closed {
 		return nil
@@ -95,10 +157,13 @@ func (s *stemSink) Close() error {
 	}
 	s.file = nil
 	if err == nil {
-		err = os.Rename(s.tmpPath, s.finalPath)
+		err = encodeOggFromWAV(s.tmpPath, s.finalPath)
 	}
-	if err != nil {
+	if err == nil {
 		_ = os.Remove(s.tmpPath)
+	} else {
+		_ = os.Remove(s.tmpPath)
+		_ = os.Remove(s.finalPath + ".encode.tmp")
 	}
 	return err
 }
@@ -109,6 +174,7 @@ func (s *stemSink) Discard() {
 		s.file = nil
 	}
 	_ = os.Remove(s.tmpPath)
+	_ = os.Remove(s.finalPath + ".encode.tmp")
 }
 func writeWAVHeader(w io.Writer, dataBytes uint32, sampleRate, channels int) error {
 	hdr := make([]byte, 44)

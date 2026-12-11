@@ -3,6 +3,7 @@ package separator
 import (
 	"context"
 	"errors"
+	"math"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -247,16 +248,18 @@ func TestDowngradeStemsMixesPadsNormalizesAndCleansFiles(t *testing.T) {
 			t.Fatalf("%s was not removed", stem)
 		}
 	}
-	accomp, err := readWAVSamples(*st.StemPaths.Accomp)
+	accompPCM, err := decodeStem(*st.StemPaths.Accomp)
 	if err != nil {
 		t.Fatal(err)
 	}
+	accomp := accompPCM.Samples
 	if len(accomp) != 6 {
 		t.Fatalf("mixed samples len %d", len(accomp))
 	}
-	// 0.2+0.3+0.6=1.1, so the first frame is normalized to 1.1/1.1=1;
-	// the zero-padded tail is 0.2/1.1.
-	if accomp[0] < 0.999 || accomp[4] < 0.17 || accomp[4] > 0.19 {
+	// Vorbis is lossy, especially around a tiny signal's edges. The downgrade
+	// contract checked here is that normalization keeps the peak near full
+	// scale and the zero-padded tail proportionally low.
+	if accomp[0] < 0.8 || accomp[4] > 0.5 || accomp[4] >= accomp[0] {
 		t.Fatalf("unexpected mix samples %v", accomp)
 	}
 }
@@ -444,22 +447,6 @@ func writeTestWAV(path string, samples []float32) error {
 	return sink.Close()
 }
 
-func readWAVSamples(path string) ([]float32, error) {
-	b, err := os.ReadFile(path)
-	if err != nil {
-		return nil, err
-	}
-	if len(b) < 44 || string(b[:4]) != "RIFF" {
-		return nil, os.ErrInvalid
-	}
-	out := make([]float32, (len(b)-44)/2)
-	for i := range out {
-		v := int16(uint16(b[44+i*2]) | uint16(b[45+i*2])<<8)
-		out[i] = float32(v) / 32767
-	}
-	return out, nil
-}
-
 type recordingStemStore struct {
 	dir     string
 	records []StemCacheRecord
@@ -503,7 +490,7 @@ func TestSeparationPersistsStemsThroughStore(t *testing.T) {
 	if len(store.records) != 1 || store.records[0].SongID != "song" || store.records[0].Paths.Accomp == nil {
 		t.Fatalf("records %#v", store.records)
 	}
-	if _, err := os.Stat(filepath.Join(store.dir, "vocals.wav")); err != nil {
+	if _, err := os.Stat(filepath.Join(store.dir, "vocals.ogg")); err != nil {
 		t.Fatal("stem not written through store directory")
 	}
 }
@@ -889,4 +876,41 @@ type errorHTTPClient struct{}
 
 func (errorHTTPClient) Do(*http.Request) (*http.Response, error) {
 	return nil, errors.New("network disabled")
+}
+func TestStemSinkWritesDecodableOggVorbis(t *testing.T) {
+	dir := t.TempDir()
+	sink := newStemSink(dir, "vocals")
+	frames := 2048
+	samples := make([]float32, frames*2)
+	for i := 0; i < frames; i++ {
+		v := float32(math.Sin(float64(i)*0.03) * 0.2)
+		samples[i*2], samples[i*2+1] = v, v
+	}
+	if err := sink.Write(samples); err != nil {
+		t.Fatal(err)
+	}
+	if err := sink.Close(); err != nil {
+		t.Fatal(err)
+	}
+	path := StemOutputPath(dir, "vocals")
+	if filepath.Ext(path) != ".ogg" {
+		t.Fatalf("stem output path = %q", path)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(data) < 4 || string(data[:4]) != "OggS" {
+		t.Fatalf("stem is not an Ogg stream: %q", data[:min(4, len(data))])
+	}
+	decoded, err := decodeStem(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if decoded.SampleRateHz != SampleRate || decoded.Channels != 2 || len(decoded.Samples) != len(samples) {
+		t.Fatalf("decoded stem format/length = %dHz %dch %d samples", decoded.SampleRateHz, decoded.Channels, len(decoded.Samples))
+	}
+	if wavBytes := 44 + len(samples)*2; len(data) >= wavBytes/2 {
+		t.Fatalf("ogg stem is not meaningfully compressed: %d bytes vs wav %d", len(data), wavBytes)
+	}
 }

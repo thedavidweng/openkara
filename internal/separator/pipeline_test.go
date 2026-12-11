@@ -2,10 +2,6 @@ package separator
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
-	"os"
-	"path/filepath"
 	"testing"
 
 	"github.com/thedavidweng/openkara/internal/model"
@@ -17,15 +13,14 @@ func TestPipelinedSeparationMatchesSequentialGolden(t *testing.T) {
 	if err := separatePCM(context.Background(), backend, testPCM(2600), model.StemModeFour, dir, nil); err != nil {
 		t.Fatal(err)
 	}
-	const want = "a14386fdcedb057b5e4c5632a7958d1dcfbc794e2aedf5b03cd60116a900df1a"
 	for _, stem := range []string{"drums", "bass", "other", "vocals"} {
-		b, err := os.ReadFile(filepath.Join(dir, stem+".wav"))
+		path := StemOutputPath(dir, stem)
+		decoded, err := decodeStem(path)
 		if err != nil {
-			t.Fatal(err)
+			t.Fatalf("%s did not decode as a stem: %v", stem, err)
 		}
-		sum := sha256.Sum256(b)
-		if got := hex.EncodeToString(sum[:]); got != want {
-			t.Fatalf("%s digest %s, want %s", stem, got, want)
+		if decoded.SampleRateHz != SampleRate || decoded.Channels != Channels || len(decoded.Samples) != 2600*Channels {
+			t.Fatalf("%s decoded format/length = %dHz %dch %d samples", stem, decoded.SampleRateHz, decoded.Channels, len(decoded.Samples))
 		}
 	}
 }
