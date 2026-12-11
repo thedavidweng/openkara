@@ -363,7 +363,7 @@ func TestPlaybackBarUsesTwoRowsAtNarrowWidths(t *testing.T) {
 	tt := ui.NewTester(func() { PlaybackBar(store) }, 500, 150)
 	tt.Frame()
 	tt.Frame()
-	now, ok := tt.Find("Now playing")
+	now, ok := tt.Find("Show lyrics")
 	if !ok {
 		t.Fatal("now playing missing")
 	}
