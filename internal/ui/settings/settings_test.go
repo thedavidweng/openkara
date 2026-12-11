@@ -593,9 +593,25 @@ func TestDebugInfoLinesIncludeBootstrapDiagnostics(t *testing.T) {
 	store := testStore(t)
 	store.ModelBootstrap.Set(model.ModelBootstrapStatus{State: model.ModelBootstrapReady, ModelPath: "/tmp/model.onnx"})
 	store.RuntimeStatus.Set(model.RuntimeStatus{State: model.RuntimeReady, Version: "1.32.0"})
-	lines := debugInfoLines(store)
+	lines := debugInfoLines(store, ui.NewSignalFunc(map[string]model.ModelStatus{}, nil))
 	joined := strings.Join(lines, "\n")
 	for _, text := range []string{"Catalog:", "Model: htdemucs · ready", "Model file: /tmp/model.onnx", "Separation engine: ready · 1.32.0", "Execution provider: cpu"} {
+		if !strings.Contains(joined, text) {
+			t.Fatalf("debug info missing %q:\n%s", text, joined)
+		}
+	}
+}
+
+func TestDebugInfoLinesIncludeVersionedRuntimeAndModelDiagnostics(t *testing.T) {
+	store := testStore(t)
+	installed := "v4"
+	artifact := "ort-artifact"
+	statuses := ui.NewSignalFunc(map[string]model.ModelStatus{
+		string(model.ModelVariantHtdemucs): {Variant: string(model.ModelVariantHtdemucs), Downloaded: true, InstalledVersion: &installed, PinnedVersion: "v5"},
+	}, nil)
+	store.RuntimeStatus.Set(model.RuntimeStatus{State: model.RuntimeReady, Version: "1.32.0", ActiveArtifactID: &artifact, TargetTriple: "aarch64-apple-darwin", RuntimePath: "/tmp/ort"})
+	joined := strings.Join(debugInfoLines(store, statuses), "\n")
+	for _, text := range []string{"Model: htdemucs · pending · v4 · v5", "Separation engine: ready · 1.32.0 · ort-artifact · aarch64-apple-darwin", "Runtime path: /tmp/ort"} {
 		if !strings.Contains(joined, text) {
 			t.Fatalf("debug info missing %q:\n%s", text, joined)
 		}

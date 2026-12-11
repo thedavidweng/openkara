@@ -35,7 +35,7 @@ func generalPage(store *appstate.Store, theme uikit.Theme, statuses *ui.Signal[m
 				}
 			})
 		}
-		detailLine(tr(store, "settings.about.version"), appVersionWithBuild())
+		detailLine(tr(store, "settings.about.version"), appVersionWithBuild(store))
 		detailLine(tr(store, "settings.about.system"), runtime.GOOS+" · "+runtime.GOARCH)
 		detailLine(tr(store, "settings.about.catalog"), func() string {
 			generation, releaseID := catalogIdentity(store)
@@ -83,7 +83,7 @@ func generalPage(store *appstate.Store, theme uikit.Theme, statuses *ui.Signal[m
 		})
 		ui.Text(trd(store, "settings.about.reportHint")).Style(style.FontSize(11), style.TextColor(theme.TextDim), style.LineHeight(1.3), style.Padding(4, 0))
 		ui.Row().Style(style.Width(style.Fill), style.Justify(style.End)).Children(func() {
-			textButton(trd(store, "settings.about.copyDebugInfo"), func() { copyDebugInfo(store) })
+			textButton(trd(store, "settings.about.copyDebugInfo"), func() { copyDebugInfo(store, statuses) })
 		})
 	})
 	resetSection(store, theme, statuses)
@@ -176,7 +176,7 @@ func preferenceToggleRows(store *appstate.Store) {
 	})
 }
 
-func appVersionWithBuild() string {
+func appVersionWithBuild(store *appstate.Store) string {
 	version := mygo.App.Version()
 	if info, ok := debug.ReadBuildInfo(); ok {
 		for _, setting := range info.Settings {
@@ -185,7 +185,7 @@ func appVersionWithBuild() string {
 				if len(revision) > 12 {
 					revision = revision[:12]
 				}
-				return version + " (build " + revision + ")"
+				return version + " (" + tr(store, "settings.about.build") + " " + revision + ")"
 			}
 		}
 	}
@@ -203,8 +203,8 @@ func catalogIdentity(store *appstate.Store) (uint64, string) {
 	return catalog.Generation, catalog.ReleaseID
 }
 
-func debugInfoLines(store *appstate.Store) []string {
-	version := appVersionWithBuild()
+func debugInfoLines(store *appstate.Store, statuses *ui.Signal[map[string]model.ModelStatus]) []string {
+	version := appVersionWithBuild(store)
 	system := runtime.GOOS + " · " + runtime.GOARCH
 	generation, releaseID := catalogIdentity(store)
 	variant := model.ModelVariantHtdemucs
@@ -218,20 +218,42 @@ func debugInfoLines(store *appstate.Store) []string {
 	if modelStatus.State == "" {
 		modelStatus.State = model.ModelBootstrapPending
 	}
+	installedVersion, pinnedVersion := "—", "—"
+	if statuses != nil {
+		if status, ok := statuses.Peek()[string(variant)]; ok {
+			if status.InstalledVersion != nil && *status.InstalledVersion != "" {
+				installedVersion = *status.InstalledVersion
+			}
+			if status.PinnedVersion != "" {
+				pinnedVersion = status.PinnedVersion
+			}
+		}
+	}
 	runtimeStatus := store.RuntimeStatus.Peek()
+	runtimeVersion, runtimeArtifact, runtimeTriple, runtimePath := runtimeStatus.Version, "—", "—", "—"
+	if runtimeVersion == "" {
+		runtimeVersion = "—"
+	}
+	if runtimeStatus.ActiveArtifactID != nil && *runtimeStatus.ActiveArtifactID != "" {
+		runtimeArtifact = *runtimeStatus.ActiveArtifactID
+	}
+	if runtimeStatus.TargetTriple != "" {
+		runtimeTriple = runtimeStatus.TargetTriple
+	}
+	if runtimeStatus.RuntimePath != "" {
+		runtimePath = runtimeStatus.RuntimePath
+	}
 	lines := []string{
 		"OpenKara · " + tr(store, "settings.about.label"),
 		tr(store, "settings.about.version") + ": " + version,
 		tr(store, "settings.about.system") + ": " + system,
 		tr(store, "settings.about.catalog") + ": " + fmt.Sprintf("%d · %s", generation, releaseID),
-		tr(store, "settings.about.model") + ": " + string(variant) + " · " + string(modelStatus.State),
+		tr(store, "settings.about.model") + ": " + string(variant) + " · " + string(modelStatus.State) + " · " + installedVersion + " · " + pinnedVersion,
 		"Model file: " + modelStatus.ModelPath,
-		tr(store, "settings.runtime.runtime") + ": " + string(runtimeStatus.State) + " · " + runtimeStatus.Version,
+		tr(store, "settings.runtime.runtime") + ": " + string(runtimeStatus.State) + " · " + runtimeVersion + " · " + runtimeArtifact + " · " + runtimeTriple,
+		"Runtime path: " + runtimePath,
 		tr(store, "settings.about.executionProvider") + ": " + string(provider),
 		"UI language: " + store.Locale.Peek(),
-	}
-	if runtimeStatus.RuntimePath != "" {
-		lines = append(lines, "Runtime path: "+runtimeStatus.RuntimePath)
 	}
 	if runtimeStatus.Error != nil && runtimeStatus.Error.Message != "" {
 		lines = append(lines, "Error: "+runtimeStatus.Error.Message)
@@ -239,8 +261,8 @@ func debugInfoLines(store *appstate.Store) []string {
 	return lines
 }
 
-func copyDebugInfo(store *appstate.Store) {
-	info := debugInfoLines(store)
+func copyDebugInfo(store *appstate.Store, statuses *ui.Signal[map[string]model.ModelStatus]) {
+	info := debugInfoLines(store, statuses)
 	write := func(text string) {
 		go mygo.Clipboard.WriteText(text)
 		store.Notify(appstate.ToastSuccess, tr(store, "settings.about.copyDebugInfo"), tr(store, "settings.about.copied"))
