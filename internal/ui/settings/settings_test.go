@@ -660,3 +660,18 @@ func TestInvalidRegistryDeepLinkUsesInlineAlert(t *testing.T) {
 		t.Fatalf("inline registry alert missing; texts: %v", tester.Texts())
 	}
 }
+
+func TestReauthorizeRemoteLibraryDialogUsesReauthorizationCopy(t *testing.T) {
+	store := testStore(t)
+	provider := model.RemoteProviderWebDAV
+	lib := model.RegisteredLibrary{Kind: model.LibraryKindRemote, ID: "remote", DisplayName: "Cloud", Provider: &provider, RemoteRootLocator: "repo", ConnectionConfig: &model.RemoteConnectionConfig{Type: provider, ServerURL: "https://example.test", CredentialKey: "user"}}
+	signal := ui.NewSignal(&lib)
+	tester := ui.NewTester(func() { reauthorizeLibraryDialog(store, signal) }, 700, 500)
+	defer tester.Close()
+	frame(t, tester)
+	for _, text := range []string{"Reauthorize remote repository", "Renew access to this remote repository."} {
+		if !tester.HasText(text) {
+			t.Fatalf("reauthorization text %q missing; texts: %v", text, tester.Texts())
+		}
+	}
+}

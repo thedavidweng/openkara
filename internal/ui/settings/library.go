@@ -21,6 +21,7 @@ import (
 func libraryPage(store *appstate.Store, theme uikit.Theme) {
 	adding := ui.NewSignal(false)
 	removing := ui.NewSignal[*model.RegisteredLibrary](nil)
+	reauthorizing := ui.NewSignal[*model.RegisteredLibrary](nil)
 	renaming := ui.NewSignal[*inputRequest](nil)
 	confirming := ui.NewSignal[*confirmRequest](nil)
 	integrity := ui.NewSignal[*model.IntegrityReport](nil)
@@ -31,7 +32,7 @@ func libraryPage(store *appstate.Store, theme uikit.Theme) {
 			ui.Text(trd(store, "settings.library.noLibrary")).Style(style.FontSize(theme.Type.Body), style.TextColor(theme.TextDim), style.Padding(4, 0))
 		})
 		ui.For(func() []model.RegisteredLibrary { return store.LibraryStatus.Get().Registry.Libraries }, func(lib model.RegisteredLibrary) string { return lib.ID }, func(lib model.RegisteredLibrary) {
-			libraryRow(store, theme, lib, removing, renaming, integrity)
+			libraryRow(store, theme, lib, removing, reauthorizing, renaming, integrity)
 		})
 		ui.Row().Style(style.Width(style.Fill), style.Justify(style.End), style.Padding(8, 0, 0, 0)).Children(func() {
 			ui.PrimaryButton(trd(store, "settings.library.addLibrary")).OnClick(func() { adding.Set(true) }).Style(style.MinHeight(28))
@@ -50,13 +51,14 @@ func libraryPage(store *appstate.Store, theme uikit.Theme) {
 			ui.Button(trd(store, "common.cancel")).OnClick(func() { adding.Set(false) })
 		})
 	})
+	reauthorizeLibraryDialog(store, reauthorizing)
 	removeLibraryDialog(store, removing, renaming)
 	localInputDialog(store, renaming)
 	localConfirmDialog(store, confirming)
 	integrityReportDialog(store, integrity)
 }
 
-func libraryRow(store *appstate.Store, theme uikit.Theme, lib model.RegisteredLibrary, removing *ui.Signal[*model.RegisteredLibrary], renaming *ui.Signal[*inputRequest], integrity *ui.Signal[*model.IntegrityReport]) {
+func libraryRow(store *appstate.Store, theme uikit.Theme, lib model.RegisteredLibrary, removing, reauthorizing *ui.Signal[*model.RegisteredLibrary], renaming *ui.Signal[*inputRequest], integrity *ui.Signal[*model.IntegrityReport]) {
 	active := func() bool {
 		id := store.LibraryStatus.Get().Registry.ActiveLibraryID
 		return id != nil && *id == lib.ID
@@ -95,6 +97,12 @@ func libraryRow(store *appstate.Store, theme uikit.Theme, lib model.RegisteredLi
 					if store.Services != nil && store.Services.Remote != nil {
 						svcTask(store, "settings.library.refreshRemoteRepository", func(ctx context.Context) error { return store.Services.Remote.CheckLibrary(ctx, lib.ID) }, store.RefreshRemote)
 					}
+				})
+			}
+			if lib.Kind == model.LibraryKindRemote {
+				m.Item(tr(store, "settings.library.reauthorizeRemoteRepository")).OnClick(func() {
+					copy := lib
+					reauthorizing.Set(&copy)
 				})
 			}
 			if active() && lib.Kind != model.LibraryKindRemote {
@@ -580,6 +588,7 @@ func addLocalLibrary(store *appstate.Store, path string, synced bool, done func(
 }
 
 type cloudLibraryFlow struct {
+	reauthorize *model.RegisteredLibrary
 	provider    *ui.Signal[model.RemoteProvider]
 	displayName *ui.Signal[string]
 	serverURL   *ui.Signal[string]
@@ -597,6 +606,34 @@ func newCloudLibraryFlow(store *appstate.Store, done func()) *cloudLibraryFlow {
 		provider: ui.NewSignal(model.RemoteProviderGoogleDrive), displayName: ui.NewSignal(""), serverURL: ui.NewSignal(""), username: ui.NewSignal(""), password: ui.NewSignal(""),
 		status: ui.NewSignal(""), candidates: ui.NewSignalFunc[[]model.RemoteLibraryCandidate](nil, nil), selected: ui.NewSignal(-1), busy: ui.NewSignal(false), done: done,
 	}
+}
+
+func newReauthorizeLibraryFlow(store *appstate.Store, lib model.RegisteredLibrary, done func()) *cloudLibraryFlow {
+	flow := newCloudLibraryFlow(store, done)
+	copy := lib
+	flow.reauthorize = &copy
+	if lib.Provider != nil {
+		flow.provider.Set(*lib.Provider)
+	}
+	flow.displayName.Set(lib.DisplayName)
+	if lib.ConnectionConfig != nil {
+		flow.serverURL.Set(lib.ConnectionConfig.ServerURL)
+		flow.username.Set(lib.ConnectionConfig.CredentialKey)
+	}
+	return flow
+}
+
+func reauthorizeLibraryDialog(store *appstate.Store, signal *ui.Signal[*model.RegisteredLibrary]) {
+	ui.DialogFor(signal, func(lib *model.RegisteredLibrary, panel ui.Element) {
+		title := tr(store, "settings.library.reauthorizeRemoteRepository")
+		panel.Label(title).Style(style.Width(520), style.MaxWidth(520))
+		ui.Text(title).Style(style.FontSize(15), style.FontWeight(style.Semibold))
+		ui.Text(tr(store, "settings.library.reauthorizeRemoteRepositoryDescription")).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted), style.LineHeight(1.3))
+		cloudLibraryFlowView(store, newReauthorizeLibraryFlow(store, *lib, func() { signal.Set(nil) }))
+		ui.Row().Style(style.Width(style.Fill), style.Justify(style.End), style.Padding(4, 0, 0, 0)).Children(func() {
+			ui.Button(trd(store, "common.cancel")).OnClick(func() { signal.Set(nil) })
+		})
+	})
 }
 
 func cloudLibraryFlowView(store *appstate.Store, flow *cloudLibraryFlow) {
@@ -660,14 +697,22 @@ func cloudLibraryFlowView(store *appstate.Store, flow *cloudLibraryFlow) {
 	})
 	ui.Show(func() bool { return len(flow.candidates.Get()) > 0 }, func() {
 		ui.Row().Style(style.Width(style.Fill), style.Justify(style.End), style.Gap(8)).Children(func() {
-			ui.Button(trd(store, "settings.library.createNewFolder")).OnClick(func() {
-				name := strings.TrimSpace(flow.displayName.Peek())
-				if name == "" {
-					name = tr(store, "settings.library.remoteLibraryDisplayName")
-				}
-				addCloudCandidate(store, flow, model.RemoteLibraryCandidate{Provider: flow.provider.Peek(), DisplayName: name})
+			ui.Show(func() bool { return flow.reauthorize == nil }, func() {
+				ui.Button(trd(store, "settings.library.createNewFolder")).OnClick(func() {
+					name := strings.TrimSpace(flow.displayName.Peek())
+					if name == "" {
+						name = tr(store, "settings.library.remoteLibraryDisplayName")
+					}
+					addCloudCandidate(store, flow, model.RemoteLibraryCandidate{Provider: flow.provider.Peek(), DisplayName: name})
+				})
 			})
-			ui.PrimaryButton(trd(store, "settings.library.addAction")).Disabled(func() bool { return flow.selected.Get() < 0 }).OnClick(func() {
+			ui.PrimaryButton(func() string {
+				store.Locale.Get()
+				if flow.reauthorize != nil {
+					return tr(store, "settings.library.reauthorizeRemoteRepository")
+				}
+				return tr(store, "settings.library.addAction")
+			}).Disabled(func() bool { return flow.selected.Get() < 0 }).OnClick(func() {
 				items := flow.candidates.Peek()
 				if index := flow.selected.Peek(); index >= 0 && index < len(items) {
 					candidate := items[index]
@@ -679,6 +724,7 @@ func cloudLibraryFlowView(store *appstate.Store, flow *cloudLibraryFlow) {
 			})
 		})
 	})
+
 }
 
 type remoteConnectResult struct {
@@ -724,6 +770,13 @@ func connectCloudLibrary(store *appstate.Store, flow *cloudLibraryFlow) {
 		}
 		flow.candidates.Set(result.roots)
 		flow.selected.Set(-1)
+		if flow.reauthorize != nil {
+			for i, candidate := range result.roots {
+				if candidate.RemoteRootLocator == flow.reauthorize.RemoteRootLocator {
+					flow.selected.Set(i)
+				}
+			}
+		}
 		if len(result.roots) == 0 {
 			flow.status.Set(tr(store, "settings.library.noRemoteFolders"))
 		} else {
@@ -750,8 +803,17 @@ func addCloudCandidate(store *appstate.Store, flow *cloudLibraryFlow, candidate 
 	}
 	cfg := cloudConnection(flow)
 	flow.busy.Set(true)
-	store.RunValue(tr(store, "settings.library.addLibrary"), func(ctx context.Context) (any, error) {
-		_, err := store.Services.Remote.AddRemoteLibrary(ctx, candidate, cfg)
+	action := tr(store, "settings.library.addLibrary")
+	if flow.reauthorize != nil {
+		action = tr(store, "settings.library.reauthorizeRemoteRepository")
+	}
+	store.RunValue(action, func(ctx context.Context) (any, error) {
+		var err error
+		if flow.reauthorize != nil {
+			_, err = store.Services.Remote.ReauthorizeRemoteLibrary(ctx, flow.reauthorize.ID, candidate, cfg)
+		} else {
+			_, err = store.Services.Remote.AddRemoteLibrary(ctx, candidate, cfg)
+		}
 		return err, nil
 	}, func(value any) {
 		flow.busy.Set(false)
@@ -759,7 +821,7 @@ func addCloudCandidate(store *appstate.Store, flow *cloudLibraryFlow, candidate 
 			flow.status.Set(tr(store, "settings.library.remoteLibraryMissingId"))
 			return
 		}
-		store.Notify(appstate.ToastSuccess, tr(store, "settings.library.addLibrary"), tr(store, "settings.library.remoteLibraryConnected"))
+		store.Notify(appstate.ToastSuccess, action, tr(store, "settings.library.remoteLibraryConnected"))
 		store.RefreshLibrary()
 		store.RefreshRemote()
 		if flow.done != nil {

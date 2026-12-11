@@ -4,8 +4,11 @@ import (
 	"context"
 	"database/sql"
 	"io"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/thedavidweng/openkara/internal/cache"
@@ -374,5 +377,75 @@ func TestDeleteSyncedLibraryCanDisconnectOrDeleteRoot(t *testing.T) {
 	}
 	if _, err := os.Stat(root); !os.IsNotExist(err) {
 		t.Fatalf("synced root remained after delete: %v", err)
+	}
+}
+
+func TestReauthorizeWebDAVLibraryRenewsCredentials(t *testing.T) {
+	ctx := context.Background()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(207)
+		collection := ""
+		if !strings.HasSuffix(r.URL.Path, "openkara.db") {
+			collection = "<collection/>"
+		}
+		_, _ = io.WriteString(w, `<?xml version="1.0"?><multistatus xmlns="DAV:"><response><href>`+r.URL.Path+`</href><propstat><prop><displayname>x</displayname><getcontentlength>1</getcontentlength><getetag>e</getetag><resourcetype>`+collection+`</resourcetype></prop></propstat></response></multistatus>`)
+	}))
+	defer server.Close()
+	cfg, err := config.Open(filepath.Join(t.TempDir(), "config"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	creds := newMemoryCreds()
+	svc, err := NewService(t.TempDir(), cfg, creds)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer svc.Close()
+	provider := model.RemoteProviderWebDAV
+	connection := model.RemoteConnectionConfig{Type: provider, ServerURL: server.URL, CredentialKey: "old", WebDAVPassword: "old-pass"}
+	lib := model.RegisteredLibrary{Kind: model.LibraryKindRemote, ID: "remote", DisplayName: "Cloud", Provider: &provider, AccountID: "old", RemoteRootLocator: "repo", RemotePathDisplay: "repo", ConnectionConfig: &connection}
+	if err := cfg.Update(func(c *config.AppConfig) {
+		c.Libraries = append(c.Libraries, lib)
+		c.ActiveLibraryID = &c.Libraries[0].ID
+	}); err != nil {
+		t.Fatal(err)
+	}
+	auth, err := svc.BeginAuth(ctx, provider, model.RemoteConnectionConfig{Type: provider, ServerURL: server.URL, CredentialKey: "new", WebDAVPassword: "new-pass"})
+	if err != nil || auth.SessionID == "" {
+		t.Fatalf("begin auth %#v %v", auth, err)
+	}
+	candidate := model.RemoteLibraryCandidate{Provider: provider, RemoteRootLocator: "repo", RemotePathDisplay: "repo", DisplayName: "Cloud"}
+	if _, err := svc.ReauthorizeRemoteLibrary(ctx, "remote", candidate, model.RemoteConnectionConfig{Type: provider, ServerURL: server.URL, CredentialKey: "new", WebDAVPassword: "new-pass"}); err != nil {
+		t.Fatal(err)
+	}
+	secret, err := creds.Get(credentialServiceName, "remote")
+	if err != nil || !strings.Contains(secret, "new-pass") {
+		t.Fatalf("stored secret %q %v", secret, err)
+	}
+	updated := cfg.Config().Libraries[0]
+	if updated.AccountID != "new" || updated.ConnectionConfig.CredentialKey != "new" {
+		t.Fatalf("updated library %#v", updated)
+	}
+}
+
+func TestReauthorizeRejectsMovedRepository(t *testing.T) {
+	cfg, err := config.Open(filepath.Join(t.TempDir(), "config"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc, err := NewService(t.TempDir(), cfg, newMemoryCreds())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer svc.Close()
+	provider := model.RemoteProviderWebDAV
+	connection := model.RemoteConnectionConfig{Type: provider, ServerURL: "https://example.test"}
+	lib := model.RegisteredLibrary{Kind: model.LibraryKindRemote, ID: "remote", DisplayName: "Cloud", Provider: &provider, RemoteRootLocator: "repo", ConnectionConfig: &connection}
+	if err := cfg.Update(func(c *config.AppConfig) { c.Libraries = append(c.Libraries, lib) }); err != nil {
+		t.Fatal(err)
+	}
+	candidate := model.RemoteLibraryCandidate{Provider: provider, RemoteRootLocator: "moved", DisplayName: "Cloud"}
+	if _, err := svc.ReauthorizeRemoteLibrary(context.Background(), "remote", candidate, connection); err == nil {
+		t.Fatal("moved remote repository accepted as reauthorization")
 	}
 }

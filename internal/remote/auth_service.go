@@ -150,6 +150,93 @@ func (s *Service) AddRemoteLibrary(ctx context.Context, candidate model.RemoteLi
 	}
 	return model.LibraryRegistrySnapshot{ActiveLibraryID: &id, Libraries: s.cfg.Config().Libraries}, nil
 }
+
+func (s *Service) readySession(provider model.RemoteProvider) *authSession {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, session := range s.sessions {
+		if session.provider == provider && session.state == model.RemoteAuthReady {
+			return session
+		}
+	}
+	return nil
+}
+
+func (s *Service) authenticatedStore(provider model.RemoteProvider, cfg model.RemoteConnectionConfig, root string) (Store, string, *authSession, error) {
+	if provider == model.RemoteProviderWebDAV {
+		rootURL, err := JoinWebDAVRootURL(cfg.ServerURL, root)
+		if err != nil {
+			return nil, "", nil, err
+		}
+		store, err := NewWebDAVProvider(rootURL, cfg.CredentialKey, cfg.WebDAVPassword, s.client)
+		return store, cfg.CredentialKey, nil, err
+	}
+	session := s.readySession(provider)
+	if session == nil {
+		return nil, "", nil, errors.New("sign in first")
+	}
+	tokens := staticTokenProvider(session.accessToken)
+	if provider == model.RemoteProviderGoogleDrive {
+		return NewGoogleDriveProvider(root, tokens, s.client), session.accountID, session, nil
+	}
+	if provider == model.RemoteProviderDropbox {
+		return NewDropboxProvider(root, tokens, s.client), session.accountID, session, nil
+	}
+	return nil, "", nil, fmt.Errorf("unsupported provider %q", provider)
+}
+
+// ReauthorizeRemoteLibrary replaces the credentials of an existing remote
+// repository without changing its account or location.
+func (s *Service) ReauthorizeRemoteLibrary(ctx context.Context, libraryID string, candidate model.RemoteLibraryCandidate, connection model.RemoteConnectionConfig) (model.LibraryRegistrySnapshot, error) {
+	var current *model.RegisteredLibrary
+	for _, lib := range s.cfg.Config().Libraries {
+		if lib.ID == libraryID {
+			copy := lib
+			current = &copy
+		}
+	}
+	if current == nil || current.Kind != model.LibraryKindRemote || current.Provider == nil {
+		return model.LibraryRegistrySnapshot{}, errors.New("remote library not found")
+	}
+	if candidate.Provider != *current.Provider || candidate.RemoteRootLocator != current.RemoteRootLocator {
+		return model.LibraryRegistrySnapshot{}, errors.New("remote repository location changed; confirm relocation before replacing the saved location")
+	}
+	store, account, session, err := s.authenticatedStore(candidate.Provider, connection, candidate.RemoteRootLocator)
+	if err != nil {
+		return model.LibraryRegistrySnapshot{}, err
+	}
+	if candidate.Provider != model.RemoteProviderWebDAV && current.AccountID != "" && account != current.AccountID {
+		return model.LibraryRegistrySnapshot{}, errors.New("remote authorization used a different account")
+	}
+	if _, _, err := store.Stat(ctx, snapshotObject); err != nil {
+		return model.LibraryRegistrySnapshot{}, err
+	}
+	if candidate.Provider == model.RemoteProviderWebDAV {
+		if err := saveWebDAVSecret(s.creds, libraryID, connection.CredentialKey, connection.WebDAVPassword); err != nil {
+			return model.LibraryRegistrySnapshot{}, err
+		}
+	} else if session != nil {
+		if err := saveOAuthSecret(s.creds, libraryID, oauthSecret{AccessToken: session.accessToken, RefreshToken: session.refreshToken, AccessTokenExpiresAtMS: session.expiresTokenMS}); err != nil {
+			return model.LibraryRegistrySnapshot{}, err
+		}
+	}
+	connection.WebDAVPassword = ""
+	if err := s.cfg.Update(func(c *config.AppConfig) {
+		for i := range c.Libraries {
+			if c.Libraries[i].ID == libraryID {
+				c.Libraries[i].AccountID = account
+				c.Libraries[i].ConnectionConfig = &connection
+			}
+		}
+	}); err != nil {
+		return model.LibraryRegistrySnapshot{}, err
+	}
+	s.mu.Lock()
+	delete(s.libs, libraryID)
+	s.mu.Unlock()
+	return model.LibraryRegistrySnapshot{ActiveLibraryID: s.cfg.Config().ActiveLibraryID, Libraries: s.cfg.Config().Libraries}, nil
+}
+
 func (s *Service) OpenAuthorizationURL(ctx context.Context, raw string) error {
 	if raw == "" {
 		return errors.New("authorization URL is empty")
