@@ -14,6 +14,8 @@ const (
 	ErrExecutionProviderUnavailable ErrorCode = "execution_provider_unavailable"
 	ErrRuntimePostDownloadTimeout   ErrorCode = "runtime_post_download_timeout"
 	ErrSeparationFailed             ErrorCode = "separation_failed"
+	ErrMicrophonePermissionDenied   ErrorCode = "microphone_permission_denied"
+	ErrMicrophoneUnavailable        ErrorCode = "microphone_unavailable"
 	ErrInternal                     ErrorCode = "internal"
 )
 
