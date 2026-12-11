@@ -428,3 +428,40 @@ func TestRuntimeStatusCopyHidesTechnicalError(t *testing.T) {
 		t.Fatalf("runtime status exposes technical error text: %q", text)
 	}
 }
+
+func TestGeneralSettingsExposeMainPreferenceToggles(t *testing.T) {
+	store := testStore(t)
+	tester := openSettings(t, store)
+	if err := tester.Click("General"); err != nil {
+		t.Fatalf("open general: %v", err)
+	}
+	frame(t, tester)
+	for _, text := range []string{"Hide “Separate All”", "Disable blurred album art backdrop", "Blur lyrics that are not playing"} {
+		if !tester.HasText(text) {
+			t.Fatalf("general preference %q missing; texts: %v", text, tester.Texts())
+		}
+	}
+}
+
+func TestSeparationSettingsExposeHideUpgradeAllToggle(t *testing.T) {
+	store := testStore(t)
+	tester := openSettings(t, store)
+	if err := tester.Click("Separation"); err != nil {
+		t.Fatalf("open separation: %v", err)
+	}
+	frame(t, tester)
+	if !tester.HasText("Hide “Upgrade All to 4-stem”") {
+		t.Fatalf("hide-upgrade preference missing; texts: %v", tester.Texts())
+	}
+}
+
+func TestBannerHostModelFailureHasRetryAction(t *testing.T) {
+	store := testStore(t)
+	tester := ui.NewTester(func() { BannerHost(store) }, 1100, 200)
+	defer tester.Close()
+	store.ModelBootstrap.Set(model.ModelBootstrapStatus{State: model.ModelBootstrapFailed, Error: &model.CommandError{Message: "network offline"}})
+	frame(t, tester)
+	if !tester.HasText("Retry") {
+		t.Fatalf("model failure retry action missing; texts: %v", tester.Texts())
+	}
+}

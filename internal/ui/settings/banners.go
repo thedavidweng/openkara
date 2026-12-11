@@ -50,6 +50,20 @@ func BannerHost(store *appstate.Store) ui.Element {
 					}
 					kind, title = theme.Danger, tr(store, "bootstrap.downloadFailed", map[string]any{"error": message})
 					message = tr(store, "bootstrap.downloadFailedHint")
+					actionLabel = tr(store, "bootstrap.retryDownload")
+					action = func() {
+						if store.Services == nil || store.Services.Separator == nil {
+							return
+						}
+						variant := model.ModelVariantHtdemucs
+						if store.Services.Config != nil {
+							cfg := store.Services.Config.Config()
+							variant = cfg.EffectiveModelVariant()
+						}
+						store.Run(tr(store, "bootstrap.retryDownload"), func(ctx context.Context) error {
+							return store.Services.Separator.EnsureModel(ctx, variant)
+						})
+					}
 				}
 			}
 			if title == "" {

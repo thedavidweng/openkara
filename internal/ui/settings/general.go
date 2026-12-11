@@ -19,6 +19,7 @@ func generalPage(store *appstate.Store, theme uikit.Theme) {
 	section(store, "settings.general.label", func() {
 		languageRow(store)
 		appearanceRow(store)
+		preferenceToggleRows(store)
 	})
 	section(store, "settings.about.label", func() {
 		detailLine(tr(store, "settings.about.version"), mygo.App.Version())
@@ -83,6 +84,36 @@ func appearanceRow(store *appstate.Store) {
 			store.DarkMode.Set(true)
 		}
 		persistConfig(store, tr(store, "settings.appearance.label"), func(c *config.AppConfig) { c.ThemePreference = &preference })
+	})
+}
+
+func preferenceToggleRows(store *appstate.Store) {
+	hideBatch := ui.NewSignal(store.HideBatchSeparate.Peek())
+	settingRow(store, "settings.hideBatchSeparate.hide", "settings.hideBatchSeparate.description", func() {
+		switchControl(store, tr(store, "settings.hideBatchSeparate.hide"), hideBatch)
+	})
+	watchChanges(hideBatch.Get, func(value, _ bool) {
+		store.HideBatchSeparate.Set(value)
+		persistConfig(store, tr(store, "settings.hideBatchSeparate.hide"), func(c *config.AppConfig) { c.HideBatchSeparate = &value })
+	})
+
+	disableBackdrop := ui.NewSignal(!store.CoverArtBackdrop.Peek())
+	settingRow(store, "settings.coverArtBackdrop.hide", "settings.coverArtBackdrop.description", func() {
+		switchControl(store, tr(store, "settings.coverArtBackdrop.hide"), disableBackdrop)
+	})
+	watchChanges(disableBackdrop.Get, func(value, _ bool) {
+		enabled := !value
+		store.CoverArtBackdrop.Set(enabled)
+		persistConfig(store, tr(store, "settings.coverArtBackdrop.hide"), func(c *config.AppConfig) { c.CoverArtBackdrop = &enabled })
+	})
+
+	blur := ui.NewSignal(store.LyricsBlur.Peek())
+	settingRow(store, "settings.lyricsBlurInactive.enable", "settings.lyricsBlurInactive.description", func() {
+		switchControl(store, tr(store, "settings.lyricsBlurInactive.enable"), blur)
+	})
+	watchChanges(blur.Get, func(value, _ bool) {
+		store.LyricsBlur.Set(value)
+		persistConfig(store, tr(store, "settings.lyricsBlurInactive.enable"), func(c *config.AppConfig) { c.LyricsBlurInactive = &value })
 	})
 }
 

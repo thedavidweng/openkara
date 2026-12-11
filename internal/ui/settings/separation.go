@@ -38,6 +38,15 @@ func stemModeRow(store *appstate.Store) {
 		mode.Set(string(value))
 		persistConfig(store, tr(store, "settings.stemMode.label"), func(c *config.AppConfig) { c.StemMode = &value })
 	})
+
+	hideUpgrade := ui.NewSignal(store.HideUpgradeAll.Peek())
+	settingRow(store, "settings.hideUpgradeAll.hide", "settings.hideUpgradeAll.description", func() {
+		switchControl(store, tr(store, "settings.hideUpgradeAll.hide"), hideUpgrade)
+	})
+	watchChanges(hideUpgrade.Get, func(value, _ bool) {
+		store.HideUpgradeAll.Set(value)
+		persistConfig(store, tr(store, "settings.hideUpgradeAll.hide"), func(c *config.AppConfig) { c.HideUpgradeAll = &value })
+	})
 }
 
 func modelRows(store *appstate.Store, theme uikit.Theme, statuses *ui.Signal[map[string]model.ModelStatus], refreshStatuses func()) {
