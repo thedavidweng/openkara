@@ -226,9 +226,28 @@ func (s *Service) runtimeFor(ctx context.Context, lib model.RegisteredLibrary) (
 	if rt := s.libs[lib.ID]; rt != nil {
 		return rt, nil
 	}
-	rt := &libraryRuntime{library: lib, store: store, state: loadState(s.statePath(lib.ID))}
+	statePath := s.statePath(lib.ID)
+	state := loadState(statePath)
+	if _, err := os.Stat(statePath); os.IsNotExist(err) && hasUnprojectedTauriOutbox(liveDBPath(s.dbRootFor(lib))) {
+		markDirtyState(&state)
+	}
+	rt := &libraryRuntime{library: lib, store: store, state: state}
 	s.libs[lib.ID] = rt
 	return rt, nil
+}
+
+func hasUnprojectedTauriOutbox(dbPath string) bool {
+	if dbPath == "" {
+		return false
+	}
+	db, err := sql.Open("sqlite", dbPath)
+	if err != nil {
+		return false
+	}
+	defer db.Close()
+	var count int
+	err = db.QueryRow(`SELECT COUNT(*) FROM remote_publish_outbox WHERE projected_at_ms IS NULL`).Scan(&count)
+	return err == nil && count > 0
 }
 
 func syncedLibraryKind(kind model.LibraryKind) bool {

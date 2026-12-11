@@ -585,3 +585,60 @@ func TestTauriCachedWorkingCopyRemainsTheSyncDatabase(t *testing.T) {
 		t.Fatalf("Go created a divergent sync database: %v", err)
 	}
 }
+
+func TestUnprojectedTauriOutboxProtectsCachedWorkingCopy(t *testing.T) {
+	ctx := context.Background()
+	appData := t.TempDir()
+	svc := testService(t, appData)
+	remoteFolder := t.TempDir()
+	svc.factory = func(context.Context, model.RegisteredLibrary) (Store, error) { return NewFileStore(remoteFolder), nil }
+	legacyRoot := filepath.Join(appData, "remote-libraries", "tauri-remote")
+	if _, err := librarypkg.CreateRoot(legacyRoot); err != nil {
+		t.Fatal(err)
+	}
+	dbPath := filepath.Join(legacyRoot, cache.LibraryDatabaseFilename)
+	provider := model.RemoteProviderDropbox
+	lib := model.RegisteredLibrary{Kind: model.LibraryKindRemote, ID: "tauri-remote", DisplayName: "Tauri Remote", Provider: &provider, RemoteRootLocator: "root", CachedDBPath: &dbPath}
+	if err := svc.cfg.Update(func(c *config.AppConfig) { c.Libraries = append(c.Libraries, lib); c.ActiveLibraryID = &lib.ID }); err != nil {
+		t.Fatal(err)
+	}
+	addSong(t, legacyRoot, legacyRoot, "unpushed", "Unpushed")
+	db, err := sql.Open("sqlite", dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = db.Exec(`CREATE TABLE remote_publish_outbox (
+		operation_id TEXT PRIMARY KEY NOT NULL,
+		song_ids_json TEXT NOT NULL,
+		whole_repository INTEGER NOT NULL DEFAULT 0,
+		expected_generation INTEGER,
+		source_db_digest TEXT,
+		created_at_ms INTEGER NOT NULL,
+		projected_at_ms INTEGER
+	);
+	INSERT INTO remote_publish_outbox (operation_id, song_ids_json, whole_repository, created_at_ms)
+	VALUES ('op-unpushed', '[]', 1, 1)`)
+	closeErr := db.Close()
+	if err != nil || closeErr != nil {
+		t.Fatalf("seed outbox: %v %v", err, closeErr)
+	}
+	before, err := os.ReadFile(dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeSnapshotFile(t, remoteFolder, "remote")
+	if err := svc.CheckLibrary(ctx, lib.ID); err != nil {
+		t.Fatal(err)
+	}
+	state, _ := svc.Status(lib.ID)
+	if state != StateChoiceNeeded {
+		t.Fatalf("state = %q, want choice_needed", state)
+	}
+	after, err := os.ReadFile(dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(after) != string(before) {
+		t.Fatal("cached working copy was overwritten despite an unprojected Tauri outbox row")
+	}
+}
