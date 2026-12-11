@@ -65,6 +65,10 @@ export class LyricsLineRuntime {
     if (existing) {
       if (existing.wrapperEl !== el) {
         this.focusLayoutDirty = true;
+        if (existing.wrapperEl) {
+          this.stageResizeObserver?.unobserve(existing.wrapperEl);
+        }
+        this.stageResizeObserver?.observe(el);
       }
       existing.wrapperEl = el;
       return;
@@ -80,11 +84,15 @@ export class LyricsLineRuntime {
       hasFocusOrigin: false,
     });
     el.style.willChange = "transform";
+    this.stageResizeObserver?.observe(el);
   }
 
   unregisterWrapper(lineIndex: number): void {
     const existing = this.wrappers.get(lineIndex);
     if (existing) {
+      if (existing.wrapperEl) {
+        this.stageResizeObserver?.unobserve(existing.wrapperEl);
+      }
       existing.wrapperEl = null;
       this.focusLayoutDirty = true;
     }
@@ -282,6 +290,13 @@ export class LyricsLineRuntime {
       this.focusLayoutDirty = true;
     });
     this.stageResizeObserver.observe(stageEl);
+    // A line grows without the stage changing size (its absolute slot is not
+    // part of it) when romanization arrives or the font size changes.
+    for (const entry of this.wrappers.values()) {
+      if (entry.wrapperEl) {
+        this.stageResizeObserver.observe(entry.wrapperEl);
+      }
+    }
   }
 
   private clearFocusSlots(): void {

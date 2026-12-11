@@ -148,6 +148,66 @@ describe("LyricsLineRuntime", () => {
     expect(second.style.top).toBe("");
   });
 
+  test("moves the next line down when a line grows without new wrappers", () => {
+    const observed = new Set<Element>();
+    let resize = () => {};
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        constructor(callback: () => void) {
+          resize = callback;
+        }
+        observe(el: Element) {
+          observed.add(el);
+        }
+        unobserve(el: Element) {
+          observed.delete(el);
+        }
+        disconnect() {
+          observed.clear();
+        }
+      },
+    );
+    const runtime = new LyricsLineRuntime();
+    const viewport = document.createElement("div");
+    const stage = document.createElement("div");
+    stage.dataset.lyricsStage = "focus";
+    const first = document.createElement("div");
+    const second = document.createElement("div");
+    let firstHeight = 40;
+    Object.defineProperty(first, "offsetHeight", { get: () => firstHeight });
+    Object.defineProperty(second, "offsetHeight", { value: 20 });
+    stage.append(first, second);
+    viewport.append(stage);
+    runtime.registerWrapper(0, first);
+    runtime.registerWrapper(1, second);
+    const tick = () =>
+      runtime.tick({
+        activeLineIndex: 0,
+        adjustedMs: 0,
+        isPlaying: false,
+        dt: 0.016,
+        isPlainText: false,
+        stage: "focus",
+        viewportEl: viewport,
+      });
+
+    tick();
+    const before = Number.parseFloat(second.style.top);
+    expect(observed.has(first)).toBe(true);
+
+    // Romanization arrives: the line is taller, the wrappers are the same.
+    firstHeight = 120;
+    resize();
+    for (let frame = 0; frame < 300; frame += 1) {
+      tick();
+    }
+
+    expect(Number.parseFloat(second.style.top)).toBeCloseTo(before + 80, 0);
+    runtime.clear();
+    vi.unstubAllGlobals();
+  });
+
   test("focus stage scales from the center of the line", () => {
     const runtime = new LyricsLineRuntime();
     const wrapper = document.createElement("div");
