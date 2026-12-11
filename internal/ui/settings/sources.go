@@ -123,7 +123,7 @@ func sourceRow(store *appstate.Store, theme uikit.Theme, source model.StreamingS
 					parts = append(parts, tr(store, "settings.streaming.available")+" "+*source.AvailableVersion)
 				}
 				if source.LastError != nil {
-					parts = append(parts, source.LastError.Message)
+					parts = append(parts, tr(store, "settings.streaming.lastError"))
 				}
 				return strings.Join(parts, " · ")
 			}).Style(style.FontSize(theme.Type.Caption+1), style.TextColor(theme.TextDim), style.LineHeight(1.25))

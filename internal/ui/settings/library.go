@@ -662,7 +662,7 @@ func connectCloudLibrary(store *appstate.Store, flow *cloudLibraryFlow) {
 			if cfg.Type == model.RemoteProviderWebDAV {
 				flow.status.Set(webDAVErrorText(store, result.err))
 			} else {
-				flow.status.Set(result.err.Error())
+				flow.status.Set(tr(store, "settings.library.remoteLibraryMissingId"))
 			}
 			return
 		}
@@ -700,7 +700,7 @@ func addCloudCandidate(store *appstate.Store, flow *cloudLibraryFlow, candidate 
 	}, func(value any) {
 		flow.busy.Set(false)
 		if err, _ := value.(error); err != nil {
-			flow.status.Set(err.Error())
+			flow.status.Set(tr(store, "settings.library.remoteLibraryMissingId"))
 			return
 		}
 		store.Notify(appstate.ToastSuccess, tr(store, "settings.library.addLibrary"), tr(store, "settings.library.remoteLibraryConnected"))

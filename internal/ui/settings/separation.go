@@ -215,9 +215,6 @@ func runtimeStatusText(store *appstate.Store, status model.RuntimeStatus) string
 	if status.Version != "" {
 		lines = append(lines, status.Version)
 	}
-	if status.Error != nil {
-		lines = append(lines, status.Error.Message)
-	}
 	return strings.Join(lines, " · ")
 }
 

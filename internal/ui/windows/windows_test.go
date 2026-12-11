@@ -81,6 +81,7 @@ type fakeSource struct {
 	browseCalled  chan struct{}
 	searchQueries chan string
 	previewCalls  chan [2]string
+	err           error
 }
 
 func newFakeSource() *fakeSource {
@@ -92,6 +93,9 @@ func pluginTrack(id, title, artist string) map[string]any {
 }
 
 func (f *fakeSource) CallSource(_ context.Context, sourceID, method string, params any, out any) error {
+	if f.err != nil {
+		return f.err
+	}
 	var payload any
 	switch method {
 	case "liked_tracks":
@@ -295,6 +299,29 @@ func TestStreamingTrackContextMenuPlaysPreviewAndImports(t *testing.T) {
 		t.Fatal("import was not requested")
 	}
 	tester.Close()
+}
+
+func TestStreamingBrowserLoadFailureHidesTechnicalError(t *testing.T) {
+	catalogService, caller := newTestCatalog(t)
+	caller.err = errors.New("dial tcp 192.0.2.1:443: connect: connection refused")
+	store, poster := newTestStore(&app.Services{Catalog: catalogService})
+	source := streamingTestSource()
+	store.StreamingSources.Set([]model.StreamingSource{source})
+	store.ActiveStreamingSourceID.Set(source.SourceID)
+	store.StreamingSessions.Set(map[string]model.StreamingSession{source.SourceID: {SourceID: source.SourceID, SignedIn: true}})
+	manager := NewSignInManager(store)
+	tester := ui.NewTester(func() { StreamingBrowser(store, manager) }, 900, 700)
+	defer tester.Close()
+	tester.Frame()
+	waitForQueued(t, poster)
+	poster.drain()
+	tester.Frame()
+	if !tester.HasText("Couldn't load this list.") {
+		t.Fatalf("plain load failure missing; texts: %q", tester.Texts())
+	}
+	if tester.HasText("dial tcp 192.0.2.1:443: connect: connection refused") {
+		t.Fatalf("technical error text is shown as the empty-state body; texts: %q", tester.Texts())
+	}
 }
 
 func TestStreamingBrowserTabsTracksAndSelection(t *testing.T) {

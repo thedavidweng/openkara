@@ -1,6 +1,7 @@
 package settings
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -188,12 +189,12 @@ func TestBannerHostBootstrapStates(t *testing.T) {
 	frame(t, tester)
 	store.ModelBootstrap.Set(model.ModelBootstrapStatus{State: model.ModelBootstrapOutdated})
 	frame(t, tester)
-	if !tester.HasText("The installed model file is from an older release and cannot be used.") {
+	if !tester.HasText("The installed separation model is from an older version of OpenKara and cannot be used.") {
 		t.Fatalf("outdated model banner missing; texts: %v", tester.Texts())
 	}
 	store.ModelBootstrap.Set(model.ModelBootstrapStatus{State: model.ModelBootstrapReady})
 	frame(t, tester)
-	if tester.HasText("The installed model file is from an older release and cannot be used.") {
+	if tester.HasText("The installed separation model is from an older version of OpenKara and cannot be used.") {
 		t.Fatalf("model banner should clear once ready")
 	}
 }
@@ -214,5 +215,16 @@ func TestWatchChangesSkipsInitialValue(t *testing.T) {
 	frame(t, tester)
 	if calls != 1 {
 		t.Fatalf("watchChanges calls = %d, want 1", calls)
+	}
+}
+
+func TestRuntimeStatusCopyHidesTechnicalError(t *testing.T) {
+	store := testStore(t)
+	text := runtimeStatusText(store, model.RuntimeStatus{
+		State: model.RuntimeFailed,
+		Error: &model.CommandError{Code: model.ErrRuntimePostDownloadTimeout, Message: "dlopen: symbol not found"},
+	})
+	if strings.Contains(text, "dlopen") || strings.Contains(text, "symbol not found") {
+		t.Fatalf("runtime status exposes technical error text: %q", text)
 	}
 }

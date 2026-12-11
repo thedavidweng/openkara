@@ -3,6 +3,7 @@ package shell
 import (
 	"context"
 	"runtime"
+	"strings"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/plugins/updater"
@@ -223,26 +224,35 @@ func BuildAppMenu(store *appstate.Store, win *mygo.Window) *mygo.Menu {
 }
 
 func copyDebugInfo(store *appstate.Store) {
-	text := "OpenKara debug info"
-	write := func(extra string) {
-		if extra != "" {
-			text += "\n" + extra
-		}
-		go mygo.Clipboard.WriteText(text)
+	info := []string{"OpenKara " + mygo.App.Version(), runtime.GOOS + " · " + runtime.GOARCH}
+	if store != nil && store.Services != nil && store.Services.Config != nil {
+		cfg := store.Services.Config.Config()
+		info = append(info, string((&cfg).EffectiveExecutionProvider()))
 	}
+	if store != nil {
+		if status := store.RuntimeStatus.Peek(); status.Version != "" {
+			info = append(info, status.Version)
+		}
+		if status := store.RuntimeStatus.Peek(); status.Error != nil && status.Error.Message != "" {
+			info = append(info, status.Error.Message)
+		}
+	}
+	base := strings.Join(info, "\n")
+	write := func(text string) { go mygo.Clipboard.WriteText(text) }
 	if store == nil || store.Services == nil || store.Services.Library == nil {
-		write("")
+		write(base)
 		return
 	}
 	store.RunValue("Copy debug info", func(ctx context.Context) (any, error) {
 		logs, err := store.Services.Library.CopyDebugLogs(ctx)
 		if err != nil {
-			return "", nil
+			return base, nil
 		}
-		return "Debug logs: " + logs, nil
+		return base + "\n" + tr(store, "settings.about.logFile") + ": " + logs, nil
 	}, func(value any) {
-		extra, _ := value.(string)
-		write(extra)
+		if text, ok := value.(string); ok {
+			write(text)
+		}
 	})
 }
 

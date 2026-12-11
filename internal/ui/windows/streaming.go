@@ -299,7 +299,7 @@ func StreamingBrowser(store *appstate.Store, signIn *SignInManager) ui.Element {
 				})
 			}
 			if errorText.Get() != "" {
-				uikit.EmptyState(theme, uikit.IconWarning, tr(store, "catalog.streaming.loadFailed"), errorText.Get())
+				uikit.EmptyState(theme, uikit.IconWarning, tr(store, "catalog.streaming.loadFailed"), "")
 				uikit.Button(theme, tr(store, "common.retry"), uikit.ButtonOptions{Variant: uikit.ButtonSecondary, OnClick: func() { load(false) }})
 			} else if operation == "playlists" {
 				if len(store.StreamingPlaylists.Get()) == 0 && !loading.Get() {

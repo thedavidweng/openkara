@@ -94,6 +94,9 @@ func copyDebugInfo(store *appstate.Store) {
 	if status := store.RuntimeStatus.Peek(); status.Version != "" {
 		info = append(info, status.Version)
 	}
+	if status := store.RuntimeStatus.Peek(); status.Error != nil && status.Error.Message != "" {
+		info = append(info, status.Error.Message)
+	}
 	write := func(text string) {
 		go mygo.Clipboard.WriteText(text)
 		store.Notify(appstate.ToastSuccess, tr(store, "settings.about.copyDebugInfo"), tr(store, "settings.about.copied"))
