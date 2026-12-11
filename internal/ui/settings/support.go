@@ -5,6 +5,7 @@ package settings
 import (
 	"context"
 	"fmt"
+	"strings"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/style"
@@ -218,6 +219,7 @@ type confirmRequest struct {
 
 type inputRequest struct {
 	title, message, value, placeholder, submitLabel string
+	expected, mismatch                              string
 	onSubmit                                        func(string)
 }
 
@@ -250,16 +252,29 @@ func localInputDialog(store *appstate.Store, signal *ui.Signal[*inputRequest]) {
 			ui.Text(request.message).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted), style.LineHeight(1.3))
 		}
 		value := ui.NewSignal(request.value)
+		valid := func() bool {
+			entered := strings.TrimSpace(value.Get())
+			return entered != "" && (request.expected == "" || entered == request.expected)
+		}
 		submit := func() {
+			if !valid() {
+				return
+			}
 			signal.Set(nil)
 			if request.onSubmit != nil {
-				request.onSubmit(value.Peek())
+				request.onSubmit(strings.TrimSpace(value.Peek()))
 			}
 		}
 		ui.TextInput(value).Placeholder(request.placeholder).OnSubmit(submit).Label(request.title).Style(style.Width(style.Fill)).Focus()
+		ui.Show(func() bool {
+			entered := strings.TrimSpace(value.Get())
+			return request.expected != "" && entered != "" && entered != request.expected && request.mismatch != ""
+		}, func() {
+			ui.Text(request.mismatch).Style(style.FontSize(11), style.TextColor(style.Palette.Danger), style.LineHeight(1.25))
+		})
 		ui.Row().Style(style.Width(style.Fill), style.Justify(style.End), style.Gap(8), style.Padding(6, 0, 0, 0)).Children(func() {
 			ui.Button(trd(store, "common.cancel")).OnClick(func() { signal.Set(nil) })
-			ui.PrimaryButton(strv(&request.submitLabel, tr(store, "common.save"))).OnClick(submit)
+			ui.PrimaryButton(strv(&request.submitLabel, tr(store, "common.save"))).Disabled(func() bool { return !valid() }).OnClick(submit)
 		})
 	})
 }

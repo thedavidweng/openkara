@@ -50,7 +50,7 @@ func libraryPage(store *appstate.Store, theme uikit.Theme) {
 			ui.Button(trd(store, "common.cancel")).OnClick(func() { adding.Set(false) })
 		})
 	})
-	removeLibraryDialog(store, removing)
+	removeLibraryDialog(store, removing, renaming)
 	localInputDialog(store, renaming)
 	localConfirmDialog(store, confirming)
 	integrityReportDialog(store, integrity)
@@ -170,7 +170,7 @@ func checkLibraryIntegrity(store *appstate.Store, integrity *ui.Signal[*model.In
 	})
 }
 
-func removeLibraryDialog(store *appstate.Store, removing *ui.Signal[*model.RegisteredLibrary]) {
+func removeLibraryDialog(store *appstate.Store, removing *ui.Signal[*model.RegisteredLibrary], confirmation *ui.Signal[*inputRequest]) {
 	ui.DialogFor(removing, func(lib *model.RegisteredLibrary, panel ui.Element) {
 		title := tr(store, "settings.library.removeLibraryTitle", map[string]any{"name": lib.DisplayName})
 		panel.Label(title).Style(style.Width(430), style.MaxWidth(430))
@@ -183,8 +183,16 @@ func removeLibraryDialog(store *appstate.Store, removing *ui.Signal[*model.Regis
 				removing.Set(nil)
 			})
 			ui.Button(trd(store, "settings.library.deleteFiles")).Style(style.TextColor(style.Palette.Danger)).OnClick(func() {
-				deleteLibrary(store, *lib, true)
+				target := *lib
 				removing.Set(nil)
+				vars := map[string]any{"displayName": target.DisplayName}
+				confirmation.Set(&inputRequest{
+					title:       tr(store, "settings.library.typeToConfirmDelete", vars),
+					expected:    target.DisplayName,
+					mismatch:    tr(store, "settings.library.confirmNameMismatch", vars),
+					submitLabel: tr(store, "common.confirm"),
+					onSubmit:    func(string) { deleteLibrary(store, target, true) },
+				})
 			})
 		})
 	})

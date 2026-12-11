@@ -542,3 +542,16 @@ func TestDangerZoneExposesModelDeletion(t *testing.T) {
 		}
 	}
 }
+
+func TestInputDialogRequiresExpectedConfirmation(t *testing.T) {
+	store := testStore(t)
+	request := ui.NewSignal[*inputRequest](&inputRequest{
+		title: "Type \"Library\" to confirm permanent deletion.", value: "Wrong", expected: "Library", mismatch: "The name does not match \"Library\".",
+	})
+	tester := ui.NewTester(func() { localInputDialog(store, request) }, 500, 300)
+	defer tester.Close()
+	frame(t, tester)
+	if !tester.HasText("The name does not match \"Library\".") {
+		t.Fatalf("confirmation mismatch hint missing; texts: %v", tester.Texts())
+	}
+}
