@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/thedavidweng/openkara/internal/config"
 	"github.com/thedavidweng/openkara/internal/model"
 )
 
@@ -41,11 +42,12 @@ type ServiceOptions struct {
 }
 
 type Hooks struct {
-	Progress func(model.SeparationProgress)
-	Status   func(model.SeparationStatus)
-	Batch    func(model.BatchSeparationStatus)
-	Model    func(model.ModelBootstrapStatus)
-	Runtime  func(model.RuntimeStatus)
+	Progress           func(model.SeparationProgress)
+	Status             func(model.SeparationStatus)
+	Batch              func(model.BatchSeparationStatus)
+	Model              func(model.ModelBootstrapStatus)
+	Runtime            func(model.RuntimeStatus)
+	CatalogUnsupported func(schema string)
 }
 
 type Service struct {
@@ -441,8 +443,13 @@ func (s *Service) runBatch(ctx context.Context, ids []string) {
 	publishStatus(s.hooks.Batch, final)
 }
 func (s *Service) stableCatalog() (*VerifiedCatalog, error) {
-	if catalog, err := FetchStableCatalog(s.opts.HTTPClient); err == nil {
+	catalog, err := FetchStableCatalog(s.opts.HTTPClient)
+	if err == nil {
 		return catalog, nil
+	}
+	var unsupported *UnsupportedCatalogFormatError
+	if errors.As(err, &unsupported) && s.hooks.CatalogUnsupported != nil {
+		s.hooks.CatalogUnsupported(unsupported.Schema)
 	}
 	return EmbeddedCatalog()
 }
@@ -654,6 +661,47 @@ func (s *Service) RuntimeUpdateReport(context.Context) (model.RuntimeUpdateRepor
 	}
 	return report, nil
 }
+
+// applyRuntimeUpdatePolicy performs the one-shot update check main runs
+// shortly after startup. Initial runtime installation belongs to bootstrap;
+// this worker only handles replacing an existing runtime.
+func (s *Service) applyRuntimeUpdatePolicy(ctx context.Context, policy config.UpdatePolicy, catalog *VerifiedCatalog) error {
+	if policy == config.UpdateManual {
+		return nil
+	}
+	rt, err := ResolveRuntime(&catalog.Manifest, CurrentTargetTriple())
+	if err != nil {
+		return err
+	}
+	active := readActiveRuntime(s.opts.AppDataDir)
+	if active == nil || (active.ArtifactID == rt.ArtifactID && strings.EqualFold(active.ArchiveSHA256, rt.ArchiveDigest)) {
+		return nil
+	}
+	if policy == config.UpdateAutoDownload {
+		return s.installRuntimeWithStatus(ctx, rt, ResolveWebGPUPlugin(&catalog.Manifest, CurrentTargetTriple()))
+	}
+	status := s.CurrentRuntimeStatus()
+	if status.State == model.RuntimeReady {
+		status.State = model.RuntimeUpdateAvailable
+		status.CandidateVersion = &rt.Runtime.Version
+		publishStatus(s.hooks.Runtime, status)
+	}
+	return nil
+}
+
+// CheckRuntimeUpdatePolicy fetches the current catalog and applies the
+// configured runtime update policy once.
+func (s *Service) CheckRuntimeUpdatePolicy(ctx context.Context, policy config.UpdatePolicy) error {
+	if policy == config.UpdateManual {
+		return nil
+	}
+	catalog, err := s.stableCatalog()
+	if err != nil {
+		return err
+	}
+	return s.applyRuntimeUpdatePolicy(ctx, policy, catalog)
+}
+
 func (s *Service) InstallRuntimeUpdate(ctx context.Context) error {
 	_, rt, plugin, err := s.runtimeArtifact()
 	if err != nil {

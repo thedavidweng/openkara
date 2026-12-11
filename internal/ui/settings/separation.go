@@ -185,11 +185,20 @@ func runtimeRows(store *appstate.Store, theme uikit.Theme) {
 		})
 		ui.Show(func() bool {
 			state := store.RuntimeStatus.Get().State
-			return state == model.RuntimeMissing || state == model.RuntimeCorrupt || state == model.RuntimeFailed
+			return state == model.RuntimeMissing || state == model.RuntimeCorrupt || state == model.RuntimeFailed || state == model.RuntimeUpdateAvailable
 		}, func() {
-			textButton(trd(store, "settings.runtime.installButton"), func() {
+			textButton(func() string {
+				if store.RuntimeStatus.Get().State == model.RuntimeUpdateAvailable {
+					return tr(store, "settings.runtime.updateButton")
+				}
+				return tr(store, "settings.runtime.installButton")
+			}, func() {
 				if store.Services != nil && store.Services.Separator != nil {
-					store.Run(tr(store, "settings.runtime.installButton"), func(ctx context.Context) error { return store.Services.Separator.PrepareRuntime(ctx) })
+					if store.RuntimeStatus.Peek().State == model.RuntimeUpdateAvailable {
+						store.Run(tr(store, "settings.runtime.updateButton"), func(ctx context.Context) error { return store.Services.Separator.InstallRuntimeUpdate(ctx) })
+					} else {
+						store.Run(tr(store, "settings.runtime.installButton"), func(ctx context.Context) error { return store.Services.Separator.PrepareRuntime(ctx) })
+					}
 				}
 			})
 		})
@@ -219,6 +228,13 @@ func runtimeStatusText(store *appstate.Store, status model.RuntimeStatus) string
 	state := string(status.State)
 	if key, ok := keys[status.State]; ok {
 		state = tr(store, key)
+	}
+	if status.State == model.RuntimeUpdateAvailable {
+		version := status.Version
+		if status.CandidateVersion != nil {
+			version = *status.CandidateVersion
+		}
+		state = tr(store, "settings.runtime.updateAvailable", map[string]any{"version": version})
 	}
 	lines := []string{state}
 	if status.Version != "" {

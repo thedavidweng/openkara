@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/thedavidweng/openkara/internal/config"
 	"github.com/thedavidweng/openkara/internal/model"
 )
 
@@ -476,5 +477,47 @@ func TestRuntimeInstallPublishesProgressAndFinalState(t *testing.T) {
 	}
 	if len(states) < 2 || states[0] != model.RuntimeDownloading || states[len(states)-1] != model.RuntimeReady {
 		t.Fatalf("runtime states %v", states)
+	}
+}
+
+func TestApplyRuntimeUpdatePolicyPublishesAvailableUpdate(t *testing.T) {
+	app := t.TempDir()
+	oldArtifact := "runtime-old"
+	library := filepath.Join(runtimeDir(app, oldArtifact), "lib", ORTRuntimeFilename())
+	if err := os.MkdirAll(filepath.Dir(library), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(library, []byte("old runtime"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := writeJSONAtomic(activeRuntimePath(app), &activeRuntime{ArtifactID: oldArtifact, Version: "1.0", Library: filepath.ToSlash(filepath.Join("lib", ORTRuntimeFilename())), ArchiveSHA256: digestBytes([]byte("old archive"))}); err != nil {
+		t.Fatal(err)
+	}
+
+	newLibrary := "root/lib/" + ORTRuntimeFilename()
+	archive := tgzArchive(t, map[string][]byte{newLibrary: []byte("new runtime")})
+	server, archiveSHA := serveBytes(t, archive)
+	rt := CatalogRuntime{TargetTriple: CurrentTargetTriple()}
+	rt.ArtifactID, rt.Filename, rt.ByteSize, rt.ArchiveDigest, rt.DownloadURL = "runtime-new", "runtime.tar.gz", uint64(len(archive)), archiveSHA, server.URL
+	rt.ExtractedFileDigests = map[string]struct{}{newLibrary: {}}
+	rt.Runtime.Version = "2.0"
+	catalog := &VerifiedCatalog{Generation: 2, ReleaseID: "r2"}
+	catalog.Manifest.Artifacts.Runtimes = []CatalogRuntime{rt}
+
+	svc := NewService(ServiceOptions{AppDataDir: app, HTTPClient: server.Client(), BackendFactory: func(context.Context, string, model.ExecutionProvider) (InferenceBackend, error) {
+		return newFakeBackend(4096), nil
+	}})
+	states := make(chan model.RuntimeBootstrapState, 4)
+	svc.SetHooks(Hooks{Runtime: func(status model.RuntimeStatus) { states <- status.State }})
+	if err := svc.applyRuntimeUpdatePolicy(context.Background(), config.UpdateNotify, catalog); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case state := <-states:
+		if state != model.RuntimeUpdateAvailable {
+			t.Fatalf("state = %q, want update_available", state)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("no runtime update state published")
 	}
 }

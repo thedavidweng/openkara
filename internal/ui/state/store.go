@@ -160,6 +160,9 @@ type Store struct {
 	YoutubeLinkOpen *ui.Signal[bool]
 	Toasts          *ui.Signal[[]ToastNotification]
 
+	CatalogUpgradeRequired *ui.Signal[bool]
+	CheckUpdates           func()
+
 	post     atomic.Value // stores MainThreadPoster
 	toastSeq atomic.Uint64
 
@@ -302,6 +305,7 @@ func newStore(services *app.Services, post MainThreadPoster, watchers bool, syst
 		RemoteState: ui.NewSignal(remote.State("")), RemoteError: ui.NewSignal(""),
 
 		YoutubeLinkOpen: dataSignal(false), Toasts: dataSignal[[]ToastNotification](nil),
+		CatalogUpgradeRequired: dataSignal(false),
 	}
 	s.post.Store(post)
 	if watchers {

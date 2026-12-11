@@ -7,6 +7,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -128,5 +129,19 @@ func TestDownloadRejectsDigestMismatch(t *testing.T) {
 	bad := fmt.Sprintf("%064x", 0)
 	if _, err := downloadVerified(context.Background(), server.Client(), server.URL, 1, bad, t.TempDir(), nil); err == nil {
 		t.Fatal("digest mismatch accepted")
+	}
+}
+
+func TestCatalogSchemaCompatibilityAndUnsupportedError(t *testing.T) {
+	pointer := []byte(`{"schema_version":"openkara.catalog/channel-v1","channel":"stable","generation":1,"release_id":"r1","release_manifest_url":"https://example.test/manifest.json","release_manifest_sha256":"` + digestBytes([]byte("x")) + `","release_manifest_size":1}`)
+	if _, err := ParseStablePointer(pointer); err != nil {
+		t.Fatalf("v1 pointer rejected: %v", err)
+	}
+
+	future := []byte(`{"schema_version":"openkara.catalog/channel-v3"}`)
+	_, err := ParseStablePointer(future)
+	var unsupported *UnsupportedCatalogFormatError
+	if !errors.As(err, &unsupported) || unsupported.Schema != "openkara.catalog/channel-v3" {
+		t.Fatalf("unsupported pointer error = %#v (%v)", unsupported, err)
 	}
 }

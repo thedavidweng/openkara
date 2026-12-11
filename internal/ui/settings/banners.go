@@ -27,7 +27,13 @@ func BannerHost(store *appstate.Store) ui.Element {
 			var action, secondary func()
 			var progress any
 
-			if store.RemoteState.Get() == remote.StateChoiceNeeded {
+			if store.CatalogUpgradeRequired.Get() {
+				kind, title = theme.Danger, tr(store, "updater.catalogUpgradeRequired")
+				if store.CheckUpdates != nil {
+					actionLabel = tr(store, "settings.runtime.checkButton")
+					action = store.CheckUpdates
+				}
+			} else if store.RemoteState.Get() == remote.StateChoiceNeeded {
 				keepKey, useKey := "settings.remoteDiagnostics.conflictKeepLocal", "settings.remoteDiagnostics.conflictUseRemote"
 				if runtime.GOOS != "darwin" {
 					keepKey, useKey = "settings.remoteStatus.conflictKeepComputer", "settings.remoteStatus.conflictUseOther"

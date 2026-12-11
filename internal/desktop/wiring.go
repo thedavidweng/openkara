@@ -170,6 +170,9 @@ func wireEvents(store *appstate.Store) {
 			Batch:   func(status model.BatchSeparationStatus) { store.Dispatch(func() { store.BatchSeparation.Set(status) }) },
 			Model:   func(status model.ModelBootstrapStatus) { store.Dispatch(func() { store.ModelBootstrap.Set(status) }) },
 			Runtime: func(status model.RuntimeStatus) { store.Dispatch(func() { store.RuntimeStatus.Set(status) }) },
+			CatalogUnsupported: func(string) {
+				store.Dispatch(func() { store.CatalogUpgradeRequired.Set(true) })
+			},
 		})
 	}
 	if host := services.SourceHost; host != nil {

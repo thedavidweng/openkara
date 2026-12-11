@@ -26,7 +26,9 @@ import (
 
 const (
 	StablePointerURL = "https://raw.githubusercontent.com/thedavidweng/openkara-models/main/catalog/channels/stable-v2.json"
+	pointerSchemaV1  = "openkara.catalog/channel-v1"
 	pointerSchemaV2  = "openkara.catalog/channel-v2"
+	releaseSchemaV1  = "openkara.catalog/release-v1"
 	releaseSchemaV2  = "openkara.catalog/release-v2"
 	maxPointerBytes  = 64 * 1024
 	maxManifestBytes = 8 * 1024 * 1024
@@ -40,6 +42,16 @@ var embeddedPointerJSON []byte
 
 //go:embed catalogdata/release-manifest.json
 var embeddedManifestJSON []byte
+
+type UnsupportedCatalogFormatError struct{ Schema string }
+
+func (e *UnsupportedCatalogFormatError) Error() string {
+	return fmt.Sprintf("unsupported catalog format %s; update OpenKara to continue", e.Schema)
+}
+
+type catalogSchema struct {
+	SchemaVersion string `json:"schema_version"`
+}
 
 type StablePointer struct {
 	SchemaVersion         string `json:"schema_version"`
@@ -115,11 +127,18 @@ func validSHA256(s string) bool {
 }
 
 func ParseStablePointer(b []byte) (*StablePointer, error) {
+	var schema catalogSchema
+	if err := json.Unmarshal(b, &schema); err != nil {
+		return nil, err
+	}
+	if schema.SchemaVersion != pointerSchemaV1 && schema.SchemaVersion != pointerSchemaV2 {
+		return nil, &UnsupportedCatalogFormatError{Schema: schema.SchemaVersion}
+	}
 	var p StablePointer
 	if err := json.Unmarshal(b, &p); err != nil {
 		return nil, err
 	}
-	if p.SchemaVersion != pointerSchemaV2 || p.Channel != "stable" || p.Generation == 0 || p.ReleaseID == "" || !validSHA256(p.ReleaseManifestSHA256) || p.ReleaseManifestSize == 0 || p.ReleaseManifestSize > maxManifestBytes || !strings.HasPrefix(p.ReleaseManifestURL, "https://") {
+	if p.Channel != "stable" || p.Generation == 0 || p.ReleaseID == "" || !validSHA256(p.ReleaseManifestSHA256) || p.ReleaseManifestSize == 0 || p.ReleaseManifestSize > maxManifestBytes || !strings.HasPrefix(p.ReleaseManifestURL, "https://") {
 		return nil, errors.New("invalid stable catalog pointer")
 	}
 	return &p, nil
@@ -132,7 +151,14 @@ func VerifyAndParseManifest(b []byte, p *StablePointer) (*ReleaseManifest, error
 	if err := json.Unmarshal(b, &m); err != nil {
 		return nil, err
 	}
-	if m.SchemaVersion != releaseSchemaV2 || m.Generation != p.Generation || m.ReleaseID != p.ReleaseID {
+	expectedSchema := releaseSchemaV2
+	if p.SchemaVersion == pointerSchemaV1 {
+		expectedSchema = releaseSchemaV1
+	}
+	if m.SchemaVersion != expectedSchema {
+		return nil, &UnsupportedCatalogFormatError{Schema: m.SchemaVersion}
+	}
+	if m.Generation != p.Generation || m.ReleaseID != p.ReleaseID {
 		return nil, errors.New("release manifest does not match stable pointer")
 	}
 	return &m, nil

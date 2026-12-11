@@ -187,6 +187,7 @@ func main() {
 		configureAppLocale(rt.Services.I18n)
 		installWindowStateStore(rt.Services.Config.Dir(), rt.Services.Config.Config().WindowState)
 		desktopApp = desktopui.NewApp(rt, mygo.RunOnMain)
+		desktopApp.Store.CheckUpdates = updater.CheckForUpdates
 		openkara.TraceStartup("app store created")
 
 		opts := mygo.WindowOptions{

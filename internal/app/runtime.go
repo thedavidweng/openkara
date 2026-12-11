@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/thedavidweng/openkara/internal/airplay"
 	"github.com/thedavidweng/openkara/internal/audio"
@@ -278,7 +279,18 @@ func (r *Runtime) StartDeferredServices() {
 	}
 	r.bgOnce.Do(func() {
 		if r.Services != nil && r.Services.Separator != nil {
-			go func() { _ = r.Services.Separator.BootstrapStartup(r.ctx) }()
+			separatorSvc := r.Services.Separator
+			go func() { _ = separatorSvc.BootstrapStartup(r.ctx) }()
+			go func() {
+				timer := time.NewTimer(15 * time.Second)
+				defer timer.Stop()
+				select {
+				case <-timer.C:
+					cfg := r.Services.Config.Config()
+					_ = separatorSvc.CheckRuntimeUpdatePolicy(r.ctx, cfg.EffectiveUpdatePolicy())
+				case <-r.ctx.Done():
+				}
+			}()
 		}
 		r.remote.TriggerSync()
 	})

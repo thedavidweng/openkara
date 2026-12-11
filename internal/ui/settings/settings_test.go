@@ -483,3 +483,17 @@ func TestBannerHostRuntimeStatesMatchMain(t *testing.T) {
 		t.Fatalf("restart-required runtime banner missing action; texts: %v", tester.Texts())
 	}
 }
+
+func TestSeparationSettingsRuntimeUpdateAvailableAction(t *testing.T) {
+	store := testStore(t)
+	store.RuntimeStatus.Set(model.RuntimeStatus{State: model.RuntimeUpdateAvailable, Version: "1.0"})
+	tester := openSettings(t, store)
+	defer tester.Close()
+	if err := tester.Click("Separation"); err != nil {
+		t.Fatalf("open separation: %v", err)
+	}
+	frame(t, tester)
+	if !tester.HasText("Update") {
+		t.Fatalf("runtime update action missing; texts: %v", tester.Texts())
+	}
+}

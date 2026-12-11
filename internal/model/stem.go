@@ -108,6 +108,7 @@ type RuntimeBootstrapState string
 const (
 	RuntimeMissing                          RuntimeBootstrapState = "missing"
 	RuntimeDownloading                      RuntimeBootstrapState = "downloading"
+	RuntimeUpdateAvailable                  RuntimeBootstrapState = "update_available"
 	RuntimeReady                            RuntimeBootstrapState = "ready"
 	RuntimeDownloadingCandidate             RuntimeBootstrapState = "downloading_candidate"
 	RuntimeCandidateReadyRestartRequired    RuntimeBootstrapState = "candidate_ready_restart_required"
