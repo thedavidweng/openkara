@@ -268,3 +268,53 @@ func TestPreviewResolvesStreamMetadata(t *testing.T) {
 		t.Fatalf("preview artwork missing %+v", preview)
 	}
 }
+
+func multitrackResolution(url string) map[string]any {
+	return map[string]any{
+		"kind":      "multitrack",
+		"container": map[string]any{"format": "kit_mux_v1", "url": url, "headers": map[string]string{}, "expires_at": nil, "size_bytes": 1000, "duration_ms": 2000},
+		"stems": []map[string]any{
+			{"id": "accompaniment", "entry_id": 2, "role": "accompaniment", "label": nil, "file_extension": "wav", "content_type": "audio/wav", "size_bytes": 500},
+			{"id": "lead_vocal_0", "entry_id": 3, "role": "lead_vocal", "label": "Singer 1", "file_extension": "wav", "content_type": "audio/wav", "size_bytes": 400},
+		},
+	}
+}
+
+func TestPreviewAcceptsValidMultitrackResolution(t *testing.T) {
+	service, source, _, mediaServer := catalogFixture(t, mediaHandler())
+	defer mediaServer.Close()
+	source.handlers["media.resolve"] = func(params any) (any, error) {
+		return multitrackResolution(mediaServer.URL + "/song.mux"), nil
+	}
+	preview, err := service.Preview(context.Background(), "fixture", "1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if preview.Multitrack == nil || len(preview.Multitrack.Stems) != 2 || preview.Multitrack.Stems[1].Role != model.PreviewStemRoleLeadVocal || preview.Multitrack.Stems[1].Label == nil || *preview.Multitrack.Stems[1].Label != "Singer 1" {
+		t.Fatalf("multitrack preview did not survive validation: %+v", preview.Multitrack)
+	}
+}
+
+func TestPreviewRejectsInvalidMultitrackResolution(t *testing.T) {
+	service, source, _, mediaServer := catalogFixture(t, mediaHandler())
+	defer mediaServer.Close()
+	source.handlers["media.resolve"] = func(params any) (any, error) {
+		resolution := multitrackResolution(mediaServer.URL + "/song.mux")
+		resolution["stems"].([]map[string]any)[0]["role"] = "backing_vocal"
+		return resolution, nil
+	}
+	if _, err := service.Preview(context.Background(), "fixture", "1"); err == nil || !strings.Contains(err.Error(), "invalid multitrack") {
+		t.Fatalf("expected invalid multitrack error, got %v", err)
+	}
+}
+
+func TestImportRejectsMultitrackResolution(t *testing.T) {
+	service, source, _, mediaServer := catalogFixture(t, mediaHandler())
+	defer mediaServer.Close()
+	source.handlers["media.resolve"] = func(params any) (any, error) {
+		return multitrackResolution(mediaServer.URL + "/song.mux"), nil
+	}
+	if _, err := service.ImportTracks(context.Background(), "fixture", []string{"1"}); err == nil || !strings.Contains(err.Error(), "only for preview") {
+		t.Fatalf("expected preview-only multitrack error, got %v", err)
+	}
+}

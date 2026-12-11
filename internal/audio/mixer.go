@@ -20,16 +20,21 @@ const (
 	StemRoleDrums         StemRole = "drums"
 	StemRoleBass          StemRole = "bass"
 	StemRoleOther         StemRole = "other"
+	StemRolePreview       StemRole = "preview"
 )
 
 // StemTrack is the uniform original/stem representation. A track either owns
 // in-memory PCM or a lazy seekable stream.
 type StemTrack struct {
-	Role   StemRole
-	PCM    PCM
-	Stream mygoaudio.Decoder
-	Closer io.Closer
-	Volume float32
+	Role         StemRole
+	PCM          PCM
+	Stream       mygoaudio.Decoder
+	Closer       io.Closer
+	Volume       float32
+	Muted        bool
+	PreviewID    string
+	PreviewRole  model.PreviewStemRole
+	PreviewLabel *string
 }
 
 func normalizeStemTrack(track StemTrack) StemTrack {
@@ -175,7 +180,43 @@ func clampUnitVolume(volume float32) float32 {
 }
 
 func stemEffectiveGain(track StemTrack) float32 {
+	if track.Muted {
+		return 0
+	}
 	return clampUnitVolume(track.Volume)
+}
+
+// SetPreviewStemState updates one dynamic multitrack preview stem. It returns
+// false when the loaded media has no stem with that source-declared id.
+func (m *Mixer) SetPreviewStemState(stemID string, volume *float32, muted *bool) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for i := range m.stems {
+		if m.stems[i].track.PreviewID != stemID {
+			continue
+		}
+		if volume != nil {
+			m.stems[i].track.Volume = clampUnitVolume(*volume)
+		}
+		if muted != nil {
+			m.stems[i].track.Muted = *muted
+		}
+		return true
+	}
+	return false
+}
+
+func (m *Mixer) PreviewStemStates() []model.PreviewStemChannel {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	out := make([]model.PreviewStemChannel, 0, len(m.stems))
+	for _, stem := range m.stems {
+		if stem.track.PreviewID == "" {
+			continue
+		}
+		out = append(out, model.PreviewStemChannel{ID: stem.track.PreviewID, Role: stem.track.PreviewRole, Label: stem.track.PreviewLabel, Volume: stem.track.Volume, Muted: stem.track.Muted})
+	}
+	return out
 }
 
 func (m *Mixer) SetStemLevels(levels model.StemLevels) {

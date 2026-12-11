@@ -515,6 +515,9 @@ func (e *Engine) mediaForPreview(ctx context.Context, preview model.StreamingPre
 		preview = fresh
 		refreshed = true
 	}
+	if preview.Multitrack != nil {
+		return e.decodeMultitrackPreview(ctx, preview, !refreshed)
+	}
 	return e.decodeStreamingPreview(ctx, preview, !refreshed)
 }
 

@@ -10,7 +10,11 @@ const (
 
 type PreviewStemRole string
 
-const ()
+const (
+	PreviewStemRoleAccompaniment PreviewStemRole = "accompaniment"
+	PreviewStemRoleLeadVocal     PreviewStemRole = "lead_vocal"
+	PreviewStemRoleBackingVocal  PreviewStemRole = "backing_vocal"
+)
 
 type PreviewStemChannel struct {
 	ID     string

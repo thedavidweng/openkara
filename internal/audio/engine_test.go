@@ -2,6 +2,7 @@ package audio
 
 import (
 	"archive/zip"
+	"bytes"
 	"context"
 	"encoding/binary"
 	"math"
@@ -9,6 +10,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"sort"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -1271,5 +1273,243 @@ func TestEngineFailedStreamSkippedToNextQueueEntry(t *testing.T) {
 	items, _ := engine.QueueCoordinator.Snapshot()
 	if len(items) != 0 {
 		t.Fatalf("queue still has entries after skip/advance: %+v", items)
+	}
+}
+
+func buildKitMuxV1(entries map[uint8][]byte, chunkSize int) []byte {
+	out := []byte{0x01, 0xce, 0xd7, byte(len(entries))}
+	ids := make([]int, 0, len(entries))
+	for id := range entries {
+		ids = append(ids, int(id))
+	}
+	sort.Ints(ids)
+	for _, rawID := range ids {
+		id, data := uint8(rawID), entries[uint8(rawID)]
+		out = append(out, id, byte(len(data)>>24), byte(len(data)>>16), byte(len(data)>>8), byte(len(data)))
+	}
+	for offset := 0; ; offset += chunkSize {
+		progressed := false
+		for _, rawID := range ids {
+			id := uint8(rawID)
+			data := entries[id]
+			if offset >= len(data) {
+				continue
+			}
+			progressed = true
+			end := min(offset+chunkSize, len(data))
+			chunk := data[offset:end]
+			out = append(out, id, byte(len(chunk)>>24), byte(len(chunk)>>16), byte(len(chunk)>>8), byte(len(chunk)))
+			out = append(out, byte(offset>>24), byte(offset>>16), byte(offset>>8), byte(offset))
+			out = append(out, chunk...)
+		}
+		if !progressed {
+			break
+		}
+	}
+	return out
+}
+
+func wavBytesForTest(t *testing.T, pcm PCM) []byte {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "stem.wav")
+	writeTestWAV(t, path, pcm)
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return data
+}
+
+func TestEngineMultitrackPreviewPlaysAndControlsDynamicStems(t *testing.T) {
+	factory, players := NewHeadlessPlayerFactory()
+	engine := NewEngine(MapSongResolver{}, WithPlayerFactory(factory))
+	defer engine.Close()
+	accompPCM := constantPCM(4800, 0.4, 0.4)
+	accompPCM.SampleRate = 48000
+	leadPCM := constantPCM(4800, 0.2, 0.2)
+	leadPCM.SampleRate = 48000
+	accomp := wavBytesForTest(t, accompPCM)
+	lead := wavBytesForTest(t, leadPCM)
+	container := buildKitMuxV1(map[uint8][]byte{2: accomp, 3: lead}, 97)
+	headerSeen := make(chan string, 1)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case headerSeen <- r.Header.Get("X-Preview-Auth"):
+		default:
+		}
+		_, _ = w.Write(container)
+	}))
+	defer server.Close()
+	label := "Singer 1"
+	size2, size3 := uint64(len(accomp)), uint64(len(lead))
+	preview := model.StreamingPreview{SourceID: "source", RemoteTrackID: "track", Title: "Multitrack", DurationMs: 100, Multitrack: &model.ResolvedMultitrack{
+		Container: model.PreviewContainer{Format: "kit_mux_v1", URL: server.URL + "/song.mux", Headers: map[string]string{"X-Preview-Auth": "token"}},
+		Stems: []model.PreviewStemSpec{
+			{ID: "accompaniment", EntryID: 2, Role: model.PreviewStemRoleAccompaniment, FileExtension: "wav", SizeBytes: size2},
+			{ID: "lead_vocal_0", EntryID: 3, Role: model.PreviewStemRoleLeadVocal, Label: &label, FileExtension: "wav", SizeBytes: size3},
+		},
+	}}
+	if err := engine.PlayStream(context.Background(), preview); err != nil {
+		t.Fatal(err)
+	}
+	if got := <-headerSeen; got != "token" {
+		t.Fatalf("container header = %q", got)
+	}
+	snapshot, err := engine.Snapshot(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(snapshot.PreviewStems) != 2 || snapshot.PreviewStems[0].ID != "accompaniment" || snapshot.PreviewStems[1].Role != model.PreviewStemRoleLeadVocal || snapshot.PreviewStems[1].Label == nil {
+		t.Fatalf("preview stems missing: %+v", snapshot.PreviewStems)
+	}
+	if len(players()) != 1 {
+		t.Fatal("multitrack playback did not install a player")
+	}
+	players()[0].Pump(512)
+	written := players()[0].Written()
+	if len(written) == 0 || math.Abs(float64(written[len(written)-2]-0.6)) > 0.03 {
+		t.Fatalf("initial multitrack mix wrong len=%d last=%v", len(written), written[len(written)-2:])
+	}
+	zero := float32(0)
+	snapshot, err = engine.SetPreviewStemState(context.Background(), "lead_vocal_0", &zero, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if snapshot.PreviewStems[1].Volume != 0 {
+		t.Fatalf("stem volume did not update: %+v", snapshot.PreviewStems)
+	}
+	if _, err := engine.Seek(context.Background(), 0); err != nil {
+		t.Fatal(err)
+	}
+	players()[0].Pump(2600)
+	written = players()[0].Written()
+	if len(written) == 0 || math.Abs(float64(written[len(written)-2]-0.4)) > 0.04 {
+		t.Fatalf("muted-volume multitrack mix wrong last=%v", written[len(written)-2:])
+	}
+	muted := true
+	snapshot, err = engine.SetPreviewStemState(context.Background(), "accompaniment", nil, &muted)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !snapshot.PreviewStems[0].Muted {
+		t.Fatalf("stem mute did not update: %+v", snapshot.PreviewStems)
+	}
+}
+
+func TestDemuxKitMuxReconstructsChunkedStems(t *testing.T) {
+	accomp := wavBytesForTest(t, constantPCM(128, 0.4, 0.4))
+	lead := wavBytesForTest(t, constantPCM(128, 0.2, 0.2))
+	container := buildKitMuxV1(map[uint8][]byte{2: accomp, 3: lead}, 17)
+	demuxed, err := demuxKitMuxV1(bytes.NewReader(container), []model.PreviewStemSpec{{EntryID: 2, SizeBytes: uint64(len(accomp))}, {EntryID: 3, SizeBytes: uint64(len(lead))}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer demuxed.cleanup()
+	for id, want := range map[uint8][]byte{2: accomp, 3: lead} {
+		got, err := os.ReadFile(demuxed.paths[id])
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !bytes.Equal(got, want) {
+			t.Fatalf("entry %d differs: got %d bytes want %d", id, len(got), len(want))
+		}
+	}
+	first, err := decodeStemFile(demuxed.paths[2], StemRolePreview)
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := decodeStemFile(demuxed.paths[3], StemRolePreview)
+	if err != nil {
+		t.Fatal(err)
+	}
+	aligned, err := alignMultitrackStemTracks([]StemTrack{first, second})
+	if err != nil {
+		t.Fatal(err)
+	}
+	mixer, err := NewMixer(aligned)
+	if err != nil {
+		t.Fatal(err)
+	}
+	buf := make([]float32, 32)
+	if _, err := mixer.Read(buf); err != nil {
+		t.Fatal(err)
+	}
+	if math.Abs(float64(buf[len(buf)-2]-0.6)) > 0.03 {
+		t.Fatalf("demuxed stem mix = %v", buf[len(buf)-2:])
+	}
+}
+
+func TestEngineLoadStemsResolvesCachedStemsForCurrentSong(t *testing.T) {
+	resolver, factory, _ := engineFixture(t, 4800)
+	dir := t.TempDir()
+	stems := writeStemPair(t, dir, 4800, 0.4, 0.2, 48000)
+	available := false
+	stemResolver := StemResolverFunc(func(_ context.Context, songID string) (model.StemPaths, bool, error) {
+		if songID != "song1" || !available {
+			return model.StemPaths{}, false, nil
+		}
+		return stems, true, nil
+	})
+	engine := NewEngine(resolver, WithPlayerFactory(factory), WithStemResolver(stemResolver))
+	defer engine.Close()
+	snapshot, err := engine.Load(context.Background(), "song1", 0, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if snapshot.HasStems {
+		t.Fatalf("stems attached before they were cached: %+v", snapshot)
+	}
+	available = true
+	snapshot, err = engine.LoadStems(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !snapshot.HasStems || snapshot.StemMode == nil || *snapshot.StemMode != model.StemModeTwo {
+		t.Fatalf("cached stems not attached by LoadStems: %+v", snapshot)
+	}
+}
+
+func TestEngineMultitrackPreviewRefreshesExpiredContainerOnce(t *testing.T) {
+	factory, _ := NewHeadlessPlayerFactory()
+	accomp := wavBytesForTest(t, constantPCM(256, 0.4, 0.4))
+	lead := wavBytesForTest(t, constantPCM(256, 0.2, 0.2))
+	container := buildKitMuxV1(map[uint8][]byte{2: accomp, 3: lead}, 31)
+	requests := make(chan int, 2)
+	attempt := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		attempt++
+		requests <- attempt
+		if attempt == 1 {
+			http.Error(w, "expired", http.StatusForbidden)
+			return
+		}
+		_, _ = w.Write(container)
+	}))
+	defer server.Close()
+	size2, size3 := uint64(len(accomp)), uint64(len(lead))
+	makePreview := func() model.StreamingPreview {
+		return model.StreamingPreview{SourceID: "source", RemoteTrackID: "track", Title: "Multitrack", Multitrack: &model.ResolvedMultitrack{
+			Container: model.PreviewContainer{Format: "kit_mux_v1", URL: server.URL + "/song.mux"},
+			Stems: []model.PreviewStemSpec{
+				{ID: "accompaniment", EntryID: 2, Role: model.PreviewStemRoleAccompaniment, FileExtension: "wav", SizeBytes: size2},
+				{ID: "lead_vocal_0", EntryID: 3, Role: model.PreviewStemRoleLeadVocal, FileExtension: "wav", SizeBytes: size3},
+			},
+		}}
+	}
+	resolver := streamingPreviewResolverFunc(func(context.Context, string, string) (model.StreamingPreview, error) { return makePreview(), nil })
+	engine := NewEngine(MapSongResolver{}, WithPlayerFactory(factory), WithStreamingPreviewResolver(resolver))
+	defer engine.Close()
+	if err := engine.PlayStream(context.Background(), makePreview()); err != nil {
+		t.Fatal(err)
+	}
+	if got := <-requests; got != 1 {
+		t.Fatalf("first request = %d", got)
+	}
+	if got := <-requests; got != 2 {
+		t.Fatalf("refresh request = %d", got)
+	}
+	snapshot, err := engine.Snapshot(context.Background())
+	if err != nil || len(snapshot.PreviewStems) != 2 {
+		t.Fatalf("refreshed multitrack snapshot %+v err=%v", snapshot, err)
 	}
 }

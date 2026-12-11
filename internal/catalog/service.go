@@ -509,23 +509,47 @@ func (s *Service) Preview(ctx context.Context, sourceID, remoteTrackID string) (
 		}
 		return model.StreamingPreview{}, errors.New(message)
 	}
-	if resolution.Kind != "media" || resolution.Media == nil || resolution.Media.URL == "" {
-		return model.StreamingPreview{}, fmt.Errorf("source returned unsupported preview resolution %q", resolution.Kind)
+	var media *resolvedMedia
+	var multitrack *model.ResolvedMultitrack
+	if resolution.Kind == "multitrack" {
+		if resolution.Container == nil {
+			return model.StreamingPreview{}, errInvalidMultitrack
+		}
+		multitrack = &model.ResolvedMultitrack{Container: *resolution.Container, Stems: append([]model.PreviewStemSpec(nil), resolution.StemSpecs...)}
+		if err := validateMultitrack(multitrack); err != nil {
+			return model.StreamingPreview{}, err
+		}
+	} else {
+		if resolution.Kind != "media" || resolution.Media == nil || resolution.Media.URL == "" {
+			return model.StreamingPreview{}, fmt.Errorf("source returned unsupported preview resolution %q", resolution.Kind)
+		}
+		media = resolution.Media
 	}
-	media := resolution.Media
-	preview := model.StreamingPreview{SourceID: sourceID, RemoteTrackID: remoteTrackID, Title: track.Title, Artist: track.Artist, StreamURL: media.URL, Headers: map[string]string{}, ExpiresAtMs: previewExpiry(media.ExpiresAt)}
+	preview := model.StreamingPreview{SourceID: sourceID, RemoteTrackID: remoteTrackID, Title: track.Title, Artist: track.Artist, Headers: map[string]string{}, Multitrack: multitrack}
+	if media != nil {
+		preview.StreamURL = media.URL
+		preview.ExpiresAtMs = previewExpiry(media.ExpiresAt)
+	} else {
+		preview.ExpiresAtMs = previewExpiry(multitrack.Container.ExpiresAt)
+	}
 	if track.Album != nil {
 		preview.Album = *track.Album
 	}
 	if track.CoverURL != nil {
 		preview.ArtworkURL = *track.CoverURL
 	}
-	for name, value := range media.Headers {
-		preview.Headers[name] = value
+	if media != nil {
+		for name, value := range media.Headers {
+			preview.Headers[name] = value
+		}
+		if media.DurationMS != nil {
+			preview.DurationMs = int64(*media.DurationMS)
+		}
 	}
-	if media.DurationMS != nil {
-		preview.DurationMs = int64(*media.DurationMS)
-	} else if track.DurationMS != nil {
+	if preview.DurationMs == 0 && multitrack != nil && multitrack.Container.DurationMS != nil {
+		preview.DurationMs = int64(*multitrack.Container.DurationMS)
+	}
+	if preview.DurationMs == 0 && track.DurationMS != nil {
 		preview.DurationMs = int64(*track.DurationMS)
 	}
 	if songID, ok := s.lookupImportedSongID(ctx, sourceID, remoteTrackID); ok {

@@ -154,18 +154,43 @@ type ImportRefusal struct {
 	Artist string              `json:"artist"`
 }
 
+type PreviewStemSpec struct {
+	ID            string          `json:"id"`
+	EntryID       uint8           `json:"entry_id"`
+	Role          PreviewStemRole `json:"role"`
+	Label         *string         `json:"label"`
+	FileExtension string          `json:"file_extension"`
+	ContentType   *string         `json:"content_type"`
+	SizeBytes     uint64          `json:"size_bytes"`
+}
+
+type PreviewContainer struct {
+	Format     string            `json:"format"`
+	URL        string            `json:"url"`
+	Headers    map[string]string `json:"headers"`
+	ExpiresAt  *string           `json:"expires_at"`
+	SizeBytes  *uint64           `json:"size_bytes"`
+	DurationMS *uint64           `json:"duration_ms"`
+}
+
+type ResolvedMultitrack struct {
+	Container PreviewContainer  `json:"container"`
+	Stems     []PreviewStemSpec `json:"stems"`
+}
+
 type StreamingPreview struct {
-	SourceID      string            `json:"source_id"`
-	RemoteTrackID string            `json:"remote_track_id"`
-	Title         string            `json:"title"`
-	Artist        string            `json:"artist"`
-	Album         string            `json:"album"`
-	ArtworkURL    string            `json:"artwork_url"`
-	StreamURL     string            `json:"stream_url"`
-	Headers       map[string]string `json:"headers"`
-	DurationMs    int64             `json:"duration_ms"`
-	ExpiresAtMs   int64             `json:"expires_at_ms"`
-	LibrarySongID string            `json:"library_song_id"`
+	SourceID      string              `json:"source_id"`
+	RemoteTrackID string              `json:"remote_track_id"`
+	Title         string              `json:"title"`
+	Artist        string              `json:"artist"`
+	Album         string              `json:"album"`
+	ArtworkURL    string              `json:"artwork_url"`
+	StreamURL     string              `json:"stream_url"`
+	Headers       map[string]string   `json:"headers"`
+	DurationMs    int64               `json:"duration_ms"`
+	ExpiresAtMs   int64               `json:"expires_at_ms"`
+	LibrarySongID string              `json:"library_song_id"`
+	Multitrack    *ResolvedMultitrack `json:"multitrack,omitempty"`
 }
 
 type StreamingTrack struct {

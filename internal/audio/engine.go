@@ -80,6 +80,7 @@ type loadedMedia struct {
 	originalTrack StemTrack
 	stemTracks    []StemTrack
 	stemMode      *model.StemMode
+	cleanup       func()
 }
 
 func (m *loadedMedia) Close() {
@@ -89,6 +90,9 @@ func (m *loadedMedia) Close() {
 	closeStemTrack(m.originalTrack)
 	if m.stemMode != nil {
 		closeStemTracks(m.stemTracks)
+	}
+	if m.cleanup != nil {
+		m.cleanup()
 	}
 }
 
@@ -531,7 +535,11 @@ func (e *Engine) snapshotLocked() model.PlaybackSnapshot {
 	if e.media != nil {
 		stemMode = e.media.stemMode
 	}
-	return model.PlaybackSnapshot{SongID: ptrCopy(e.songID), Title: title, Artist: artist, TransportGeneration: e.generation, State: state, IsPlaying: e.isPlaying, PositionMS: position, DurationMS: duration, BufferedMS: buffered, Volume: e.levels.Master, StemVolumes: e.levels, HasStems: stemMode != nil, StemMode: ptrCopy(stemMode), PreviewStems: []model.PreviewStemChannel{}, PitchSemitones: e.pitchSemitones, TempoRate: e.tempoRate}
+	previewStems := []model.PreviewStemChannel{}
+	if e.mixer != nil {
+		previewStems = e.mixer.PreviewStemStates()
+	}
+	return model.PlaybackSnapshot{SongID: ptrCopy(e.songID), Title: title, Artist: artist, TransportGeneration: e.generation, State: state, IsPlaying: e.isPlaying, PositionMS: position, DurationMS: duration, BufferedMS: buffered, Volume: e.levels.Master, StemVolumes: e.levels, HasStems: stemMode != nil, StemMode: ptrCopy(stemMode), PreviewStems: previewStems, PitchSemitones: e.pitchSemitones, TempoRate: e.tempoRate}
 }
 
 func (e *Engine) publishState(snapshot model.PlaybackSnapshot) {
@@ -659,6 +667,51 @@ func (e *Engine) SetStemLevels(ctx context.Context, levels model.StemLevels) (mo
 		mixerDo(e.mixer, func(m *Mixer) { m.SetStemLevels(levels) })
 		return nil
 	})
+}
+
+func (e *Engine) SetPreviewStemState(ctx context.Context, stemID string, volume *float32, muted *bool) (model.PlaybackSnapshot, error) {
+	if err := queueContextReady(ctx); err != nil {
+		return model.PlaybackSnapshot{}, err
+	}
+	return e.mutateSnapshot(func() error {
+		if e.mixer == nil {
+			return errNoTrack()
+		}
+		if !e.mixer.SetPreviewStemState(stemID, volume, muted) {
+			return fmt.Errorf("audio: preview stem %s not found", stemID)
+		}
+		return nil
+	})
+}
+
+// LoadStems resolves the current song's cached separated stems and attaches
+// them without restarting playback. It is the backend equivalent of the Tauri
+// load_stems command after a separation job finishes.
+func (e *Engine) LoadStems(ctx context.Context) (model.PlaybackSnapshot, error) {
+	if err := queueContextReady(ctx); err != nil {
+		return model.PlaybackSnapshot{}, err
+	}
+	e.mu.Lock()
+	songID := ""
+	if e.songID != nil {
+		songID = *e.songID
+	}
+	resolver := e.stemResolver
+	e.mu.Unlock()
+	if songID == "" {
+		return model.PlaybackSnapshot{}, errNoTrack()
+	}
+	if resolver == nil {
+		return model.PlaybackSnapshot{}, errors.New("audio: no stem resolver configured")
+	}
+	stems, ok, err := resolver.ResolveStems(ctx, songID)
+	if err != nil {
+		return model.PlaybackSnapshot{}, err
+	}
+	if !ok {
+		return model.PlaybackSnapshot{}, errors.New("audio: no cached stems for the loaded song")
+	}
+	return e.AttachStems(ctx, songID, stems)
 }
 
 func (e *Engine) AttachStems(ctx context.Context, songID string, stems model.StemPaths) (model.PlaybackSnapshot, error) {

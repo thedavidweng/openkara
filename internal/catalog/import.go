@@ -63,7 +63,9 @@ type mediaResolution struct {
 		Reason  string `json:"reason"`
 		Message string `json:"message"`
 	} `json:"refusal"`
-	Media *resolvedMedia `json:"media"`
+	Media     *resolvedMedia          `json:"media"`
+	Container *model.PreviewContainer `json:"container"`
+	StemSpecs []model.PreviewStemSpec `json:"stems"`
 }
 
 func stateKind(kind string) model.StreamingImportTrackState {
@@ -535,6 +537,9 @@ func (s *Service) processImportTrack(ctx context.Context, job *importJob, track 
 		refusal := refusalModel(track, reason)
 		s.skipRefusal(job, track, &refusal)
 		return true, nil
+	}
+	if resolution.Kind == "multitrack" {
+		return s.importFailure(job, track, errors.New("multitrack media is available only for preview"))
 	}
 	if resolution.Kind != "media" || resolution.Media == nil {
 		return s.importFailure(job, track, errors.New("source returned invalid media resolution"))
