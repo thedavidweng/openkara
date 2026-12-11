@@ -648,6 +648,26 @@ func TestQueueAssignSingerDialog(t *testing.T) {
 	singerDialog.Set(nil)
 }
 
+func TestQueueAssignSingerDialogUpdatesAudioQueueEntry(t *testing.T) {
+	store, poster, audio := newAudioStore(t)
+	item := model.QueueItem{SongID: "song-1", Title: ptrString("First")}
+	item = audio.Add(item)
+	store.Queue.Set([]model.QueueItem{item})
+	singerDialog.Set(&singerRequest{entryID: item.ID})
+	t.Cleanup(func() { singerDialog.Set(nil) })
+	tt := ui.NewTester(func() { QueueDialogHost(store) }, 380, 420)
+	defer tt.Close()
+	tt.Frame()
+	tt.Type("Aiko")
+	if err := tt.Click("Save"); err != nil {
+		t.Fatalf("save singer assignment: %v", err)
+	}
+	waitForCondition(t, poster, func() bool {
+		queue, _ := audio.QueueCoordinator.Snapshot()
+		return len(queue) == 1 && queue[0].Singer != nil && *queue[0].Singer == "Aiko"
+	})
+}
+
 func TestQueueRowContextMenu(t *testing.T) {
 	store, poster, audio := newAudioStore(t)
 	store.QueueOpen.Set(true)

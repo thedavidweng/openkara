@@ -80,6 +80,27 @@ func LyricsDialogHost(store *appstate.Store) ui.Element {
 	return root
 }
 
+func assignQueueSinger(store *appstate.Store, entryID string, singer *string) {
+	if store == nil {
+		return
+	}
+	updated := false
+	items := append([]model.QueueItem(nil), store.Queue.Peek()...)
+	for index := range items {
+		if items[index].ID == entryID {
+			items[index].Singer = singer
+			updated = true
+			break
+		}
+	}
+	if store.Services != nil && store.Services.Audio != nil && !store.Services.Audio.AssignSinger(entryID, singer) {
+		return
+	}
+	if updated {
+		store.Queue.Set(items)
+	}
+}
+
 // QueueDialogHost is local to the queue/singer feature.
 func QueueDialogHost(store *appstate.Store) ui.Element {
 	root := ui.Column()
@@ -98,11 +119,7 @@ func QueueDialogHost(store *appstate.Store) ui.Element {
 			name := ui.NewSignal(stringOr(d.singer, ""))
 			assign := func(singer *string) {
 				close()
-				if store.Services != nil && store.Services.Library != nil {
-					store.Run(tr(store, "rotation.singer"), func(ctx context.Context) error {
-						return store.Services.Library.AssignSingerToQueueEntry(ctx, d.entryID, singer)
-					})
-				}
+				assignQueueSinger(store, d.entryID, singer)
 			}
 			stageDialogPanel(panel, tr(store, "rotation.singer"), 340, func() {
 				ui.TextInput(name).Label(tr(store, "rotation.singerName")).Style(style.Width(style.Fill)).Focus()
