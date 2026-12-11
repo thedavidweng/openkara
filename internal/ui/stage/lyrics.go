@@ -235,6 +235,17 @@ func renderLyricsSurface(store *appstate.Store, theme uikit.Theme, doc *model.Ly
 
 func standardLyricsFontSize(step int) float32 { return 24 + float32(step)*4 }
 
+func visibleRomanizedText(originalText string, romanizedText *string) *string {
+	if romanizedText == nil {
+		return nil
+	}
+	normalize := func(text string) string { return strings.ToLower(strings.Join(strings.Fields(text), " ")) }
+	if normalize(originalText) == normalize(*romanizedText) || normalize(*romanizedText) == "" {
+		return nil
+	}
+	return romanizedText
+}
+
 func lyricLineView(store *appstate.Store, theme uikit.Theme, line model.LyricLine, index, active int, key lyricsViewKey, follow lyricsFollowState, viewport ui.Element) {
 	state := lyricStateFor(index, active)
 	left := key.align == config.LyricsAlignmentLeft
@@ -245,8 +256,9 @@ func lyricLineView(store *appstate.Store, theme uikit.Theme, line model.LyricLin
 	lineView := uikit.Col(4, func() {
 		ui.Show(line.Agent != nil, func() { LyricSingerBadge(theme, line.Agent) })
 		lyricMainText(store, theme, line, state, key, fontSize, align)
-		ui.Show(key.roman && line.Roman != nil && strings.TrimSpace(*line.Roman) != "", func() {
-			ui.Text(*line.Roman).Style(style.Width(style.Fill), style.TextAlign(align), style.FontSize(19+float32(key.fontStep)*3), style.FontWeight(style.Medium), style.TextColor(lyricStateColor(theme, state).Alpha(0.65)))
+		roman := visibleRomanizedText(line.Text, line.Roman)
+		ui.Show(key.roman && roman != nil, func() {
+			ui.Text(*roman).Style(style.Width(style.Fill), style.TextAlign(align), style.FontSize(19+float32(key.fontStep)*3), style.FontWeight(style.Medium), style.TextColor(lyricStateColor(theme, state).Alpha(0.65)))
 		})
 		lyricBackgroundWords(theme, line, state, key, fontSize, align == style.Center)
 	}).Style(style.Width(style.Fill), style.MinWidth(0), style.Align(align), style.Blur(blur), style.Cursor(style.CursorPointer))

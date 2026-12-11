@@ -881,6 +881,28 @@ func TestLineTimedLyricsUseActiveHighlightWithoutWordSweep(t *testing.T) {
 	}
 }
 
+func TestRomanizationRowHiddenWhenItMatchesLatinLyrics(t *testing.T) {
+	store, _ := newStageTestStore(nil)
+	songID := "song-latin"
+	setPlaying(store, songID, 1500, 10000)
+	store.PlaybackPositionMS.Set(1500)
+	roman := "  hello   world "
+	store.Lyrics.Set(&model.LyricsDocument{SongID: songID, Timing: model.LyricsTimingLine, Lines: []model.LyricLine{{TimeMS: 1000, Text: "Hello world", Roman: &roman}}})
+	store.LyricsRomanization.Set(true)
+	tt := ui.NewTester(func() { LyricsPanel(store) }, 800, 500)
+	defer tt.Close()
+	tt.Frame()
+	count := 0
+	for _, text := range tt.Texts() {
+		if text == "Hello world" || text == roman {
+			count++
+		}
+	}
+	if count != 1 {
+		t.Fatalf("Latin lyric and identical romanization rendered %d rows; texts=%v", count, tt.Texts())
+	}
+}
+
 func TestNowPlayingReturnsToLyricsWithoutSelectingSong(t *testing.T) {
 	store, _ := newStageTestStore(nil)
 	setPlaying(store, "song-1", 0, 10000)
