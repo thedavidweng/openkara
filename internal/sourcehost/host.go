@@ -743,6 +743,32 @@ func sessionModel(sourceID string, session *pluginSession) model.StreamingSessio
 	return out
 }
 
+func (h *Host) migrateTauriCredential(sourceID, ownerBinding string) {
+	if ownerBinding == "" {
+		return
+	}
+	if _, err := h.credentials.Get("openkara-streaming", sourceID); err == nil {
+		return
+	}
+	service := "org.openkara.streaming-source"
+	legacyAccount := service + ":" + ownerBinding
+	legacy, err := h.credentials.Get(service, legacyAccount)
+	if err != nil || legacy == "" {
+		return
+	}
+	var stored struct {
+		OwnerBinding string            `json:"owner_binding"`
+		Credentials  map[string]string `json:"credentials"`
+	}
+	if err := json.Unmarshal([]byte(legacy), &stored); err != nil || stored.OwnerBinding != ownerBinding || len(stored.Credentials) == 0 {
+		return
+	}
+	payload, err := json.Marshal(stored.Credentials)
+	if err == nil {
+		_ = h.credentials.Set("openkara-streaming", sourceID, string(payload))
+	}
+}
+
 func (h *Host) Session(ctx context.Context, sourceID string) (model.StreamingSession, error) {
 	stored, err := h.StoredSource(sourceID)
 	if err != nil {
@@ -751,6 +777,7 @@ func (h *Host) Session(ctx context.Context, sourceID string) (model.StreamingSes
 	if !stored.Enabled {
 		return model.StreamingSession{SourceID: sourceID}, nil
 	}
+	h.migrateTauriCredential(sourceID, stored.OwnerBinding)
 	secret, err := h.credentials.Get("openkara-streaming", sourceID)
 	if err == nil && secret != "" {
 		var credentials any

@@ -134,6 +134,7 @@ export default {
   cryptoTest() { return {digest: openkara.encoding.hexEncode(openkara.crypto.digest('sha256','abc')), hmac: openkara.encoding.hexEncode(openkara.crypto.hmac('sha256','key','abc')), b64: openkara.encoding.base64Encode(openkara.encoding.utf8Encode('abc'))}; },
   storeTest() { openkara.storage.set('k','v'); return {value: openkara.storage.get('k'), keys: openkara.storage.keys()}; },
   fetchTest() { return openkara.request({url: params0, responseType:'json'}); },
+  'session.restore'(params) { if (!params.credentials || params.credentials.opaque_session !== 'fixture-verified') throw new Error('expired'); return {state:'signed_in',account:{id:'a',display_name:'Alice'}}; },
   'auth.start'(params) { return {challenge:'c1', expires_at:new Date(Date.now()+10000).toISOString(), poll_after_ms:1, presentation:{kind:'qr',content:'approve-me',text:'scan'}}; },
   'auth.poll'(params) { return {state:'complete', session:{state:'signed_in',account:{id:'a',display_name:'Alice'}}, credentials:{token:'secret'}}; },
   'auth.cancel'(params) { return {state:'cancelled'}; },
@@ -246,6 +247,38 @@ func TestRegistryMarketAndValidation(t *testing.T) {
 	}
 	if _, err := h.RemoveRegistry(ctx, OfficialRegistryID); err == nil {
 		t.Fatal("official registry removal should fail")
+	}
+}
+
+func TestSessionMigratesTauriCredentialReadOnly(t *testing.T) {
+	fixture := startRegistry(t, pluginSource, nil)
+	store := credentials.NewMemoryStore()
+	h, err := New(Options{DataRoot: filepath.Join(t.TempDir(), "streaming-sources"), Credentials: store, AllowLoopbackHTTP: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	installFixture(t, h, fixture)
+	owner := "registry:org.test.registry/org.test.fixture"
+	legacyAccount := "org.openkara.streaming-source:" + owner
+	legacyPayload := `{"owner_binding":"` + owner + `","credentials":{"opaque_session":"fixture-verified"}}`
+	if err := store.Set("org.openkara.streaming-source", legacyAccount, legacyPayload); err != nil {
+		t.Fatal(err)
+	}
+
+	session, err := h.Session(context.Background(), "fixture")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !session.SignedIn || session.DisplayName == nil || *session.DisplayName != "Alice" {
+		t.Fatalf("legacy credential did not restore the session: %+v", session)
+	}
+	migrated, err := store.Get("openkara-streaming", "fixture")
+	if err != nil || migrated != `{"opaque_session":"fixture-verified"}` {
+		t.Fatalf("migrated credential = %q, %v", migrated, err)
+	}
+	legacy, err := store.Get("org.openkara.streaming-source", legacyAccount)
+	if err != nil || legacy != legacyPayload {
+		t.Fatal("legacy credential must remain read-only")
 	}
 }
 
