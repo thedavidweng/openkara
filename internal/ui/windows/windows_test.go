@@ -325,6 +325,34 @@ func TestStreamingTrackContextMenuPlaysPreviewAndImports(t *testing.T) {
 	}, 800, 300)
 	tester.Frame()
 
+	access, ok := tester.AccessByRole(ui.RoleButton, "Online preview")
+	if !ok || !access.Focusable {
+		t.Fatalf("explicit Online preview row action missing or unfocusable: %+v", access)
+	}
+	if err := tester.Click("Online preview"); err != nil {
+		t.Fatalf("click explicit Online preview action: %v", err)
+	}
+	select {
+	case got := <-caller.previewCalls:
+		if got != [2]string{"source", "remote 1"} {
+			t.Fatalf("explicit preview call = %v", got)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("explicit preview action was not requested")
+	}
+	if err := tester.Click("Song One"); err != nil {
+		t.Fatalf("select streaming row: %v", err)
+	}
+	tester.Key(0, ui.KeyEnter)
+	select {
+	case got := <-caller.previewCalls:
+		if got != [2]string{"source", "remote 1"} {
+			t.Fatalf("row activation preview call = %v", got)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("row activation did not preview the track")
+	}
+
 	if err := tester.RightClick("Song One"); err != nil {
 		t.Fatalf("right-click streaming track: %v", err)
 	}

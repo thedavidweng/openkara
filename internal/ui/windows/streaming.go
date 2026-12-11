@@ -452,7 +452,7 @@ func streamingEmpty(store *appstate.Store, theme uikit.Theme, message string) {
 }
 
 func streamingTrackList(store *appstate.Store, theme uikit.Theme, selected *ui.Set[string], scroll *ui.ScrollState, importTracks func(string, []string), canImport bool) ui.Element {
-	columns := []ui.TableColumn{{Title: tr(store, "catalog.streaming.trackListLabel"), MinWidth: 240}, {Title: "", Width: 96, Align: style.End, Fixed: true}, {Title: "", Width: 84, Align: style.End, Fixed: true}, {Title: "", Width: 56, Align: style.End, Fixed: true}}
+	columns := []ui.TableColumn{{Title: tr(store, "catalog.streaming.trackListLabel"), MinWidth: 240}, {Title: "", Width: 96, Align: style.End, Fixed: true}, {Title: "", Width: 112, Align: style.End, Fixed: true}, {Title: "", Width: 56, Align: style.End, Fixed: true}}
 	table := ui.Table(store.StreamingTracks, trackKey, columns, func(track model.StreamingTrack, col int) {
 		switch col {
 		case 0:
@@ -465,9 +465,11 @@ func streamingTrackList(store *appstate.Store, theme uikit.Theme, selected *ui.S
 		case 2:
 			ui.Dynamic(func() {
 				if streamingTrackPreviewable(store, track) {
+					previewLabel := tr(store, "settings.streaming.work.preview")
 					playNextLabel := tr(store, "library.playNext")
 					addQueueLabel := tr(store, "library.addToQueue")
 					uikit.Row(2, func() {
+						uikit.IconBtn(theme, uikit.IconPlay, previewLabel, func() { playStreamingTrack(store, track) }).Tooltip(previewLabel)
 						uikit.IconBtn(theme, uikit.IconNext, playNextLabel, func() { queueStreamingTrack(store, track, true) }).Tooltip(playNextLabel)
 						uikit.IconBtn(theme, uikit.IconQueue, addQueueLabel, func() { queueStreamingTrack(store, track, false) }).Tooltip(addQueueLabel)
 					}).Style(style.Justify(style.End))
