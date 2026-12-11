@@ -611,24 +611,99 @@ func TestEngineVolumeClampAndTrackBoundaryDSPReset(t *testing.T) {
 	}
 }
 
-func TestEnginePositionUsesPresentedOutputClockAtTempo(t *testing.T) {
-	resolver, factory, players := engineFixture(t, 48000)
-	engine := NewEngine(resolver, WithPlayerFactory(factory))
-	defer engine.Close()
-	if _, err := engine.Load(context.Background(), "song1", 0, true); err != nil {
-		t.Fatal(err)
-	}
+func tempoEngineFixture(t *testing.T) (MapSongResolver, PlayerFactory, func() []*HeadlessPlayer) {
+	t.Helper()
+	dir := t.TempDir()
+	pcm := constantPCM(16000, 0.2, 0.15)
+	pcm.SampleRate = 8000
+	path := filepath.Join(dir, "song1.wav")
+	writeTestWAV(t, path, pcm)
+	factory, players := NewHeadlessPlayerFactory()
+	return MapSongResolver{"song1": testSong("song1", path)}, factory, players
+}
+
+func pumpOneOutputSecondAtHalfTempo(t *testing.T, engine *Engine, players func() []*HeadlessPlayer) {
+	t.Helper()
 	if _, err := engine.SetTempoRate(context.Background(), 0.5); err != nil {
 		t.Fatal(err)
 	}
-	players()[0].Pump(48000) // one wall/output second; half a source second
+	if len(players()) == 0 {
+		t.Fatal("playback did not install a player")
+	}
+	players()[0].Pump(engine.mixer.SampleRate()) // one wall/output second; half a source second
 	snapshot, err := engine.Snapshot(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
 	if snapshot.PositionMS < 450 || snapshot.PositionMS > 560 {
-		t.Fatalf("half-tempo engine position=%dms, want about 500ms", snapshot.PositionMS)
+		t.Fatalf("half-tempo engine position=%dms, want about 500ms of song time", snapshot.PositionMS)
 	}
+}
+
+func TestEnginePositionUsesPresentedOutputClockAtTempo(t *testing.T) {
+	resolver, factory, players := tempoEngineFixture(t)
+	engine := NewEngine(resolver, WithPlayerFactory(factory))
+	defer engine.Close()
+	positionEvents := make(chan uint64, 1)
+	engine.SetHooks(Hooks{Position: func(ev model.PlaybackPositionEvent) {
+		if ev.MS != 0 {
+			select {
+			case positionEvents <- ev.MS:
+			default:
+			}
+		}
+	}})
+	if _, err := engine.Load(context.Background(), "song1", 0, true); err != nil {
+		t.Fatal(err)
+	}
+	pumpOneOutputSecondAtHalfTempo(t, engine, players)
+
+	// Lyrics and CD+G both consume this event's milliseconds, so it must be
+	// source-media time rather than wall/output time.
+	select {
+	case ms := <-positionEvents:
+		if ms < 450 || ms > 560 {
+			t.Fatalf("half-tempo position event=%dms, want about 500ms of song time", ms)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("timed out waiting for a nonzero position event")
+	}
+}
+
+func TestEngineStemPlaybackPositionUsesSongTimeAtTempo(t *testing.T) {
+	resolver, factory, players := tempoEngineFixture(t)
+	engine := NewEngine(resolver, WithPlayerFactory(factory))
+	defer engine.Close()
+	if _, err := engine.Load(context.Background(), "song1", 0, true); err != nil {
+		t.Fatal(err)
+	}
+	stems := writeStemPair(t, t.TempDir(), 16000, 0.4, 0.2, 8000)
+	if _, err := engine.AttachStems(context.Background(), "song1", stems); err != nil {
+		t.Fatal(err)
+	}
+	pumpOneOutputSecondAtHalfTempo(t, engine, players)
+}
+
+func TestEngineStreamingPreviewPositionUsesSongTimeAtTempo(t *testing.T) {
+	_, factory, players := tempoEngineFixture(t)
+	engine := NewEngine(MapSongResolver{}, WithPlayerFactory(factory))
+	defer engine.Close()
+	dir := t.TempDir()
+	path := filepath.Join(dir, "stream.wav")
+	pcm := constantPCM(16000, 0.2, 0.15)
+	pcm.SampleRate = 8000
+	writeTestWAV(t, path, pcm)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.ServeFile(w, r, path)
+	}))
+	defer server.Close()
+	err := engine.PlayStream(context.Background(), model.StreamingPreview{
+		SourceID: "source", RemoteTrackID: "track", Title: "Streamed", StreamURL: server.URL + "/stream.wav", DurationMs: 2000,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	pumpOneOutputSecondAtHalfTempo(t, engine, players)
 }
 
 func TestEngineAttachDetachStemsSwitchesTimeline(t *testing.T) {
@@ -666,19 +741,23 @@ func TestEngineAttachDetachStemsSwitchesTimeline(t *testing.T) {
 	}
 }
 
-func writeStemPair(t *testing.T, dir string, frames int, vocalsLevel, accompLevel float32) model.StemPaths {
+func writeStemPair(t *testing.T, dir string, frames int, vocalsLevel, accompLevel float32, rate int) model.StemPaths {
 	t.Helper()
 	vocalsPath := filepath.Join(dir, "vocals.wav")
 	accompPath := filepath.Join(dir, "accomp.wav")
-	writeTestWAV(t, vocalsPath, constantPCM(frames, vocalsLevel, vocalsLevel))
-	writeTestWAV(t, accompPath, constantPCM(frames, accompLevel, accompLevel))
+	vocals := constantPCM(frames, vocalsLevel, vocalsLevel)
+	vocals.SampleRate = rate
+	accomp := constantPCM(frames, accompLevel, accompLevel)
+	accomp.SampleRate = rate
+	writeTestWAV(t, vocalsPath, vocals)
+	writeTestWAV(t, accompPath, accomp)
 	return model.StemPaths{Vocals: &vocalsPath, Accomp: &accompPath}
 }
 
 func TestEngineStemResolverAttachesCachedStemsOnLoad(t *testing.T) {
 	resolver, factory, players := engineFixture(t, 4800)
 	dir := t.TempDir()
-	stems := writeStemPair(t, dir, 4800, 0.4, 0.2)
+	stems := writeStemPair(t, dir, 4800, 0.4, 0.2, 48000)
 	stemResolver := StemResolverFunc(func(_ context.Context, songID string) (model.StemPaths, bool, error) {
 		if songID != "song1" {
 			return model.StemPaths{}, false, nil
@@ -721,7 +800,7 @@ func TestEngineLiveAttachStemsChangesOutputSamples(t *testing.T) {
 		t.Fatalf("original mix before attach wrong, last left sample=%v", before[len(before)-2])
 	}
 
-	stems := writeStemPair(t, t.TempDir(), 4800, 0.4, 0.2)
+	stems := writeStemPair(t, t.TempDir(), 4800, 0.4, 0.2, 48000)
 	snapshot, err := engine.AttachStems(context.Background(), "song1", stems)
 	if err != nil {
 		t.Fatal(err)

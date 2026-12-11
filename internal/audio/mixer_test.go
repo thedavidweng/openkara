@@ -139,6 +139,21 @@ func TestQueueCoordinatorRotationAndOrdering(t *testing.T) {
 	}
 }
 
+func TestPitchTempoClampsUsePlaybackControlRange(t *testing.T) {
+	if got := ClampSemitones(-12); got != -6 {
+		t.Fatalf("low pitch clamp=%d, want -6", got)
+	}
+	if got := ClampSemitones(12); got != 6 {
+		t.Fatalf("high pitch clamp=%d, want 6", got)
+	}
+	if got := ClampTempo(0.2); got != 0.5 {
+		t.Fatalf("low tempo clamp=%v, want 0.5", got)
+	}
+	if got := ClampTempo(2); got != 1.5 {
+		t.Fatalf("high tempo clamp=%v, want 1.5", got)
+	}
+}
+
 func TestMixerSourceClockTracksTempoAndReachesEnd(t *testing.T) {
 	rate := 8000
 	pcm := constantPCM(rate*2, 0.2, 0.2)

@@ -9,14 +9,24 @@ const (
 	wsolaOutputCapacity = 2048
 )
 
+const (
+	MinPitchSemitones int8    = -6
+	MaxPitchSemitones int8    = 6
+	MinTempoRate      float32 = 0.5
+	MaxTempoRate      float32 = 1.5
+	TempoStep         float32 = 0.05
+)
+
 func ClampTempo(rate float32) float32 {
 	if math.IsNaN(float64(rate)) {
 		return 1
 	}
-	return min(max(rate, 0.5), 2.0)
+	return min(max(rate, MinTempoRate), MaxTempoRate)
 }
 
-func ClampSemitones(semitones int8) int8 { return min(max(semitones, -12), 12) }
+func ClampSemitones(semitones int8) int8 {
+	return min(max(semitones, MinPitchSemitones), MaxPitchSemitones)
+}
 
 type SourceInputKind int
 

@@ -8,6 +8,7 @@ import (
 
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+	"github.com/thedavidweng/openkara/internal/audio"
 	"github.com/thedavidweng/openkara/internal/model"
 	appstate "github.com/thedavidweng/openkara/internal/ui/state"
 	"github.com/thedavidweng/openkara/internal/ui/uikit"
@@ -568,12 +569,12 @@ func keyTempoPopover(store *appstate.Store, theme uikit.Theme) {
 	panel := ui.Column().Style(style.Position(style.Absolute), style.Right(150), style.Bottom(72), style.MinWidth(195), style.Width(style.Auto), style.Background(theme.Sidebar), style.BorderWidth(1), style.BorderColor(theme.Border), style.Radius(theme.Radius.XL), style.Padding(8), style.Gap(5), style.Shadow(theme.Shadow)).Label(tr(store, "a11y.keyTempoControls"))
 	panel.Children(func() {
 		keyStepperRow(store, theme, tr(store, "player.key"), tr(store, "player.lowerKey"), tr(store, "player.raiseKey"), tr(store, "player.resetKey"), func() string { return fmt.Sprintf("%+d st", store.PitchSemitones.Get()) }, func() bool { return store.PitchSemitones.Get() != 0 },
-			func() bool { return store.PitchSemitones.Get() <= -6 }, func() { setPitch(store, store.PitchSemitones.Peek()-1) },
-			func() bool { return store.PitchSemitones.Get() >= 6 }, func() { setPitch(store, store.PitchSemitones.Peek()+1) },
+			func() bool { return store.PitchSemitones.Get() <= audio.MinPitchSemitones }, func() { setPitch(store, store.PitchSemitones.Peek()-1) },
+			func() bool { return store.PitchSemitones.Get() >= audio.MaxPitchSemitones }, func() { setPitch(store, store.PitchSemitones.Peek()+1) },
 			func() { setPitch(store, 0) })
 		keyStepperRow(store, theme, tr(store, "player.tempo"), tr(store, "player.decreaseTempo"), tr(store, "player.increaseTempo"), tr(store, "player.resetTempo"), func() string { return fmt.Sprintf("%.2f×", store.TempoRatio.Get()) }, func() bool { return math.Abs(float64(store.TempoRatio.Get()-1)) > 0.004 },
-			func() bool { return store.TempoRatio.Get() <= 0.5 }, func() { setTempo(store, store.TempoRatio.Peek()-0.05) },
-			func() bool { return store.TempoRatio.Get() >= 1.5 }, func() { setTempo(store, store.TempoRatio.Peek()+0.05) },
+			func() bool { return store.TempoRatio.Get() <= audio.MinTempoRate }, func() { setTempo(store, store.TempoRatio.Peek()-audio.TempoStep) },
+			func() bool { return store.TempoRatio.Get() >= audio.MaxTempoRate }, func() { setTempo(store, store.TempoRatio.Peek()+audio.TempoStep) },
 			func() { setTempo(store, 1) })
 	})
 }
@@ -597,14 +598,14 @@ func keyStepButton(theme uikit.Theme, label, text string, disabled func() bool, 
 }
 
 func setPitch(store *appstate.Store, semitones int8) {
-	semitones = int8(max(-6, min(6, int(semitones))))
+	semitones = audio.ClampSemitones(semitones)
 	updatePlaybackSetting(store, "Set pitch", func() { store.PitchSemitones.Set(semitones) }, func(ctx context.Context) (model.PlaybackSnapshot, error) {
 		return store.Services.Audio.SetPitchSemitones(ctx, semitones)
 	})
 }
 
 func setTempo(store *appstate.Store, rate float32) {
-	rate = float32(math.Round(float64(max(0.5, min(1.5, rate)))*100) / 100)
+	rate = float32(math.Round(float64(audio.ClampTempo(rate))*100) / 100)
 	updatePlaybackSetting(store, "Set tempo", func() { store.TempoRatio.Set(rate) }, func(ctx context.Context) (model.PlaybackSnapshot, error) {
 		return store.Services.Audio.SetTempoRate(ctx, rate)
 	})

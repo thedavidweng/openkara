@@ -690,6 +690,33 @@ func TestKeyTempoActions(t *testing.T) {
 	}
 }
 
+func TestKeyTempoControlsWorkByKeyboard(t *testing.T) {
+	store, poster, audio := newAudioStore(t)
+	setPlaying(store, "song-seek", 0, 10000)
+	tt := ui.NewTester(func() { PlaybackBar(store) }, 1100, 120)
+	if err := tt.Click("Key and tempo"); err != nil {
+		t.Fatalf("open key/tempo controls: %v", err)
+	}
+	tt.Frame()
+	if err := tt.Focus("Raise key"); err != nil {
+		t.Fatalf("focus raise key: %v", err)
+	}
+	tt.Key(0, ui.KeyEnter)
+	waitForPost(t, poster)
+	if err := tt.Focus("Increase tempo"); err != nil {
+		t.Fatalf("focus increase tempo: %v", err)
+	}
+	tt.Key(0, ui.KeyEnter)
+	waitForPost(t, poster)
+	snapshot, err := audio.Snapshot(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if snapshot.PitchSemitones != 1 || snapshot.TempoRate < 1.04 || snapshot.TempoRate > 1.06 {
+		t.Fatalf("keyboard pitch/tempo snapshot=%+v", snapshot)
+	}
+}
+
 func TestStemMixerExplainsWhyDisabledWithoutStems(t *testing.T) {
 	store, _, _ := newAudioStore(t)
 	setPlaying(store, "song-1", 0, 10000)
