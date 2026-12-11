@@ -180,11 +180,12 @@ type pluginFetchResponse struct {
 }
 
 type pendingCall struct {
-	done chan struct{}
-	once sync.Once
-	ctx  context.Context
-	raw  []byte
-	err  error
+	done   chan struct{}
+	once   sync.Once
+	ctx    context.Context
+	method string
+	raw    []byte
+	err    error
 }
 
 func (c *pendingCall) finish(raw []byte, err error) bool {
@@ -1664,7 +1665,7 @@ func (p *pluginRuntime) registerCall(ctx context.Context, control bool, method s
 	if !exempt && p.pendingCount.Load() >= maxConcurrentCalls {
 		return nil, protoErr("busy")
 	}
-	call := &pendingCall{done: make(chan struct{}), ctx: ctx}
+	call := &pendingCall{done: make(chan struct{}), ctx: ctx, method: method}
 	p.pendingMu.Lock()
 	if p.stopped.Load() {
 		p.pendingMu.Unlock()
@@ -1753,20 +1754,35 @@ func (p *pluginRuntime) finishCallError(rt *moejs.Runtime, call *pendingCall, er
 	}
 	var exception *moejs.Exception
 	if errors.As(err, &exception) {
-		call.finish(nil, p.errorFromThrown(rt, exception.Value))
+		call.finish(nil, p.errorFromThrown(rt, call.method, exception.Value))
 		return
 	}
 	call.finish(nil, protoErr("internal"))
 }
 
-func (p *pluginRuntime) errorFromThrown(rt *moejs.Runtime, thrown moejs.Value) error {
+func (p *pluginRuntime) errorFromThrown(rt *moejs.Runtime, method string, thrown moejs.Value) error {
+	code, message := "", ""
 	if thrown.IsObject() {
 		codeValue, err := rt.Get(thrown, "code")
 		if err == nil && codeValue.IsString() {
-			if protocolErr, ok := protocolErrorForCode(codeValue.AsString().GoString()); ok {
-				return protocolErr
-			}
+			code = codeValue.AsString().GoString()
 		}
+		if messageValue, err := rt.Get(thrown, "message"); err == nil && messageValue.IsString() {
+			message = messageValue.AsString().GoString()
+		}
+	} else if thrown.IsString() {
+		message = thrown.AsString().GoString()
+	}
+	if message == "" {
+		message = "source threw a non-Error value"
+	}
+	if code == "" {
+		code = "internal"
+	}
+	message = truncateLogText(p.redactor.redactString(message), 1024)
+	log.Printf("openkara::streaming_source source=%s level=debug message=%q fields=%s", p.sourceID, "source call failed", truncateLogText(fmt.Sprintf(`{"method":%q,"code":%q,"error":%q}`, method, code, message), 4096))
+	if protocolErr, ok := protocolErrorForCode(code); ok {
+		return protocolErr
 	}
 	return protoErr("internal")
 }
@@ -1808,7 +1824,7 @@ func (p *pluginRuntime) attachThen(rt *moejs.Runtime, result moejs.Value, call *
 		return moejs.Undefined(), nil
 	}))
 	reject := rt.Function("reject", 1, moejs.NativeFunc(func(r *moejs.Realm, this moejs.Value, args []moejs.Value) (moejs.Value, error) {
-		call.finish(nil, p.errorFromThrown(rt, moejs.Arg(args, 0)))
+		call.finish(nil, p.errorFromThrown(rt, call.method, moejs.Arg(args, 0)))
 		return moejs.Undefined(), nil
 	}))
 	if _, err := rt.CallFunction(then, result, resolve, reject); err != nil {

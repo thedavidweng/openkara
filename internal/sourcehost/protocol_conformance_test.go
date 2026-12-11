@@ -1,9 +1,11 @@
 package sourcehost
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"log"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -233,6 +235,44 @@ func mustParseURL(t *testing.T, raw string) *url.URL {
 		t.Fatal(err)
 	}
 	return u
+}
+
+func TestSourceErrorDetailsAreLoggedAtDebugLevel(t *testing.T) {
+	source := conformanceSource(`
+  codedFailure() { const error = new Error('upstream secret detail'); error.code = 'rate_limited'; throw error; },
+  plainFailure() { throw new Error('uncoded detail'); }
+`)
+	h := installConformanceSource(t, source, nil)
+	var logs bytes.Buffer
+	oldOutput := log.Writer()
+	oldFlags := log.Flags()
+	log.SetOutput(&logs)
+	log.SetFlags(0)
+	t.Cleanup(func() {
+		log.SetOutput(oldOutput)
+		log.SetFlags(oldFlags)
+	})
+
+	err := h.CallSource(context.Background(), "fixture", "codedFailure", nil, nil)
+	if protocolErrorCode(t, err) != "rate_limited" {
+		t.Fatalf("wrong coded error: %v", err)
+	}
+	if strings.Contains(err.Error(), "upstream secret detail") {
+		t.Fatalf("source error message leaked to caller: %q", err.Error())
+	}
+	text := logs.String()
+	if !strings.Contains(text, "level=debug") || !strings.Contains(text, `"method":"codedFailure"`) || !strings.Contains(text, `"code":"rate_limited"`) || !strings.Contains(text, "upstream secret detail") {
+		t.Fatalf("source error was not diagnosable from debug log: %q", text)
+	}
+
+	logs.Reset()
+	err = h.CallSource(context.Background(), "fixture", "plainFailure", nil, nil)
+	if protocolErrorCode(t, err) != "internal" {
+		t.Fatalf("wrong uncoded error: %v", err)
+	}
+	if !strings.Contains(logs.String(), "uncoded detail") {
+		t.Fatalf("uncoded source error was not logged: %q", logs.String())
+	}
 }
 
 func TestProtocolErrorsResultCapUnsupportedAndStartupDescribe(t *testing.T) {
