@@ -748,7 +748,7 @@
       "deleteRuntime": "刪除分離引擎",
       "deleteRuntimeDescription": "從這台裝置移除分離引擎。你分離歌曲時，OpenKara 會重新下載。",
       "deleteRuntimeButton": "刪除",
-      "note": "These actions cannot be undone. OpenKara asks before deleting anything."
+      "note": "這些操作無法復原。刪除任何內容前，OpenKara 都會先詢問你。"
     },
     "confirmDeleteStems": {
       "title": "刪除所有分離音軌",
@@ -773,10 +773,10 @@
     "executionProvider": {
       "label": "硬體加速",
       "description": "選擇 OpenKara 在此裝置上執行 AI 音軌分離的方式。",
-      "cpu": "CPU",
+      "cpu": "電腦處理器",
       "note": "變更將於下次分離時生效。",
-      "acceleration": "Acceleration",
-      "webgpuPlain": "Graphics card",
+      "acceleration": "加速方式",
+      "webgpuPlain": "顯示卡",
       "xnnpackPlain": "最佳化 CPU"
     },
     "integrity": {
