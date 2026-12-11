@@ -10,7 +10,7 @@ import (
 // ToastHost renders store notifications in the same bottom-right surface the
 // web UI used for calm, dismissible messages.
 func ToastHost(store *appstate.Store) ui.Element {
-	root := ui.Column().Label("Notifications").Style(
+	root := ui.Column().Style(
 		style.Position(style.Absolute), style.Right(16), style.Bottom(96), style.Width(320), style.Gap(8), style.ZIndex(100),
 	)
 	root.Children(func() {
