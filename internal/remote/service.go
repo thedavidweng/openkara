@@ -514,6 +514,10 @@ func uploadFile(ctx context.Context, store Store, root, rel string) error {
 }
 
 func (s *Service) publishRuntimeLocked(ctx context.Context, rt *libraryRuntime, overwrite bool) error {
+	return s.publishRuntimeFromMediaRootLocked(ctx, rt, overwrite, "")
+}
+
+func (s *Service) publishRuntimeFromMediaRootLocked(ctx context.Context, rt *libraryRuntime, overwrite bool, mediaRootOverride string) error {
 	id := rt.library.ID
 	fail := func(err error) error {
 		s.setStatusLocked(rt, StateOffline, err)
@@ -524,6 +528,9 @@ func (s *Service) publishRuntimeLocked(ctx context.Context, rt *libraryRuntime, 
 	mediaRoot := dbRoot
 	if rt.library.Kind == model.LibraryKindSyncedFolder && rt.library.RootPath != "" {
 		mediaRoot = rt.library.RootPath
+	}
+	if mediaRootOverride != "" {
+		mediaRoot = mediaRootOverride
 	}
 	liveDB := liveDBPath(dbRoot)
 	if _, err := os.Stat(liveDB); err != nil {
@@ -837,10 +844,14 @@ func (s *Service) MirrorLocalLibrary(ctx context.Context, localLibraryID, remote
 			}
 		}
 	}()
-	for _, dir := range []string{"media", "media-g"} {
-		if err := copyDirectoryTree(filepath.Join(local.RootPath, dir), filepath.Join(mediaRoot, dir)); err != nil {
-			return err
+	if target.Kind == model.LibraryKindSyncedFolder {
+		for _, dir := range []string{"media", "media-g"} {
+			if err := copyDirectoryTree(filepath.Join(local.RootPath, dir), filepath.Join(mediaRoot, dir)); err != nil {
+				return err
+			}
 		}
+	} else {
+		mediaRoot = local.RootPath
 	}
 	dbPath := liveDBPath(dbRoot)
 	tmp := dbPath + ".incoming"
@@ -873,7 +884,7 @@ func (s *Service) MirrorLocalLibrary(ctx context.Context, localLibraryID, remote
 	}
 	rt.state.MediaUploaded = map[string]bool{}
 	rt.state.MutationSeq++
-	return s.publishRuntimeLocked(ctx, rt, true)
+	return s.publishRuntimeFromMediaRootLocked(ctx, rt, true, mediaRoot)
 }
 
 func (s *Service) initializeLibrary(ctx context.Context, lib model.RegisteredLibrary, dbPath string) error {

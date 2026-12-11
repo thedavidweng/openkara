@@ -524,3 +524,32 @@ func TestCreateRemoteLibraryNamesNewRoot(t *testing.T) {
 		t.Fatal("empty display name succeeded")
 	}
 }
+
+func TestMirrorToCloudUploadsWithoutDuplicatingMediaInWorkingCopy(t *testing.T) {
+	ctx := context.Background()
+	svc := testService(t, t.TempDir())
+	cloudFolder := t.TempDir()
+	target := registerCloud(t, svc, cloudFolder)
+	svc.factory = func(context.Context, model.RegisteredLibrary) (Store, error) { return NewFileStore(cloudFolder), nil }
+
+	localRoot := t.TempDir()
+	if _, err := librarypkg.CreateRoot(localRoot); err != nil {
+		t.Fatal(err)
+	}
+	addSong(t, localRoot, localRoot, "cloud-mirror", "Cloud Mirror")
+	localID := config.LibraryIDForPath(localRoot)
+	if err := svc.cfg.Update(func(c *config.AppConfig) {
+		c.Libraries = append(c.Libraries, model.RegisteredLibrary{Kind: model.LibraryKindLocal, ID: localID, DisplayName: "Local", RootPath: localRoot})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.MirrorLocalLibrary(ctx, localID, target.ID); err != nil {
+		t.Fatal(err)
+	}
+	if data, err := os.ReadFile(filepath.Join(cloudFolder, "media", "cloud-mirror.mp3")); err != nil || string(data) != "audio-cloud-mirror" {
+		t.Fatalf("cloud media %q err=%v", data, err)
+	}
+	if _, err := os.Stat(filepath.Join(svc.liveRoot(target.ID), "media", "cloud-mirror.mp3")); !os.IsNotExist(err) {
+		t.Fatalf("working copy duplicated media: %v", err)
+	}
+}
