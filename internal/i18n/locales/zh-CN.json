@@ -804,7 +804,12 @@
       "popFilterHint": "减少喷麦的低频冲击，不影响伴奏。",
       "exclusive": "独占模式",
       "exclusiveHint": "使用更短的音频缓冲区。启用时其他应用可能无法访问此设备。",
-      "exclusiveFallback": "此设备不支持独占模式，已改用共享模式。"
+      "exclusiveFallback": "此设备不支持独占模式，已改用共享模式。",
+      "phoneScan": "用手机相机扫码。手机和这台电脑要连同一个 Wi-Fi。",
+      "phoneCertHint": "手机浏览器会提示连接不是私密连接，这是正常的：OpenKara 用的是自己的证书。点“高级”，再继续访问即可。",
+      "phoneWaiting": "等待手机连接…",
+      "phoneConnected": "手机已连接",
+      "phoneNetworkHint": "如果手机打不开页面，请在防火墙里允许 OpenKara 使用专用网络。访客和公共 Wi-Fi 常会拦截设备互连，可以改用手机热点。"
     },
     "language": {
       "label": "语言",
@@ -961,7 +966,8 @@
       "onlineSources": "在线来源",
       "separation": "分离",
       "playback": "播放",
-      "general": "通用"
+      "general": "通用",
+      "phoneRemote": "手机点歌台"
     },
     "remoteStatus": {
       "label": "同步状态",
@@ -978,7 +984,15 @@
       "label": "语言和外观",
       "reporting": "报告问题？请将此信息复制到报告中。"
     },
-    "more": "更多"
+    "more": "更多",
+    "phoneRemote": {
+      "label": "手机点歌台",
+      "description": "扫码用手机点歌、控制播放、当话筒。",
+      "enable": "允许手机连接",
+      "startFailed": "无法启动手机点歌台：{{error}}",
+      "clients": "已连接手机：{{count}}",
+      "running": "手机点歌台已开启"
+    }
   },
   "bootstrap": {
     "modelRequired": "卡拉 OK 模式需要 AI 分离模型。",
@@ -1218,5 +1232,51 @@
   "songInfo": {
     "path": "位置",
     "title": "歌曲信息"
+  },
+  "phone": {
+    "failed": "OpenKara 没能完成：{{message}}",
+    "followComputer": "跟随电脑",
+    "language": "语言",
+    "libraryEmpty": "曲库里还没有歌",
+    "lost": "和 OpenKara 的连接断了，正在重连…",
+    "lyrics": "歌词",
+    "lyricsOffset": "歌词偏移",
+    "mic": {
+      "keepOpen": "唱歌时请保持这个页面打开、屏幕常亮。",
+      "message": {
+        "busy": "已经有另一部手机在当话筒了。",
+        "connecting": "正在连接…",
+        "denied": "麦克风权限被拒绝，请在浏览器设置里允许。",
+        "format": "OpenKara 不接受这个页面，请刷新。",
+        "live": "已连上，开唱吧！",
+        "lost": "和 OpenKara 的连接断了。",
+        "noMic": "这个浏览器在这里用不了麦克风。",
+        "noToken": "这个链接没有配对码，请在 OpenKara 里重新扫码。",
+        "off": "电脑上的手机话筒没有打开。",
+        "stopped": "已停止。",
+        "token": "二维码已失效，请扫 OpenKara 里的新二维码。",
+        "version": "OpenKara 已更新，请刷新这个页面。"
+      },
+      "ready": "把这部手机当话筒。",
+      "sing": "用这部手机唱",
+      "singing": "正在唱",
+      "start": "点一下开始唱",
+      "stop": "停止唱",
+      "tapStop": "再点一下停止"
+    },
+    "noToken": "这个链接没有配对码，请在 OpenKara 里重新扫码。",
+    "nothingPlaying": "没有在播放",
+    "playNext": "顶到下一首",
+    "remove": "从队列移除",
+    "requested": "已点「{{title}}」",
+    "searchLibrary": "搜索曲库",
+    "sound": "调音",
+    "tab": {
+      "browse": "点歌",
+      "mic": "话筒",
+      "now": "正在播放",
+      "queue": "已点"
+    },
+    "tabs": "分区"
   }
 }

@@ -741,7 +741,12 @@
       "popFilterHint": "Redukuje uderzenia głosek wybuchowych bez wpływu na podkład.",
       "exclusive": "Tryb wyłączny",
       "exclusiveHint": "Używa krótszych buforów audio. Inne aplikacje mogą stracić dostęp do urządzenia, gdy tryb jest włączony.",
-      "exclusiveFallback": "Tryb wyłączny nie jest dostępny na tym urządzeniu; używany jest tryb współdzielony."
+      "exclusiveFallback": "Tryb wyłączny nie jest dostępny na tym urządzeniu; używany jest tryb współdzielony.",
+      "phoneScan": "Zeskanuj aparatem telefonu. Telefon i ten komputer muszą być w tej samej sieci Wi-Fi.",
+      "phoneCertHint": "Przeglądarka telefonu ostrzeże, że połączenie nie jest prywatne. To normalne: OpenKara używa własnego certyfikatu. Stuknij Zaawansowane, a potem przejdź do strony.",
+      "phoneWaiting": "Czekam na telefon…",
+      "phoneConnected": "Telefon połączony",
+      "phoneNetworkHint": "Jeśli telefon nie otwiera strony, zezwól OpenKara w zaporze dla sieci prywatnych. Sieci Wi-Fi dla gości i publiczne często to blokują; użyj hotspotu w telefonie."
     },
     "language": {
       "label": "Język",
@@ -908,7 +913,8 @@
       "onlineSources": "Źródła online",
       "separation": "Separacja",
       "playback": "Odtwarzanie",
-      "general": "Ogólne"
+      "general": "Ogólne",
+      "phoneRemote": "Pilot w telefonie"
     },
     "remoteStatus": {
       "label": "Sync Status",
@@ -925,7 +931,15 @@
       "label": "General",
       "reporting": "Reporting a bug? Copy this info into your report."
     },
-    "more": "More"
+    "more": "More",
+    "phoneRemote": {
+      "label": "Pilot w telefonie",
+      "description": "Zeskanuj, aby z telefonu wybierać utwory, sterować odtwarzaniem lub śpiewać.",
+      "enable": "Pozwól telefonom się łączyć",
+      "startFailed": "Nie udało się uruchomić pilota: {{error}}",
+      "clients": "Połączone telefony: {{count}}",
+      "running": "Pilot telefonu jest włączony"
+    }
   },
   "bootstrap": {
     "modelRequired": "Do trybu karaoke wymagany jest model rozdzielający AI.",
@@ -1173,5 +1187,51 @@
     "libraryActions": "Library actions",
     "separateAll": "Separate all songs",
     "mainContent": "Main content"
+  },
+  "phone": {
+    "failed": "OpenKara nie mógł tego zrobić: {{message}}",
+    "followComputer": "Jak na komputerze",
+    "language": "Język",
+    "libraryEmpty": "Brak utworów w bibliotece",
+    "lost": "Utracono połączenie z OpenKara. Ponowne łączenie…",
+    "lyrics": "Tekst",
+    "lyricsOffset": "Przesunięcie",
+    "mic": {
+      "keepOpen": "Podczas śpiewania nie zamykaj tej strony i nie wygaszaj ekranu.",
+      "message": {
+        "busy": "Inny telefon jest już mikrofonem.",
+        "connecting": "Łączenie…",
+        "denied": "Odmówiono dostępu do mikrofonu. Zezwól na niego w ustawieniach przeglądarki.",
+        "format": "OpenKara nie zaakceptował tej strony. Odśwież ją.",
+        "live": "Na żywo. Śpiewaj!",
+        "lost": "Utracono połączenie z OpenKara.",
+        "noMic": "Ta przeglądarka nie może tu używać mikrofonu.",
+        "noToken": "Ten link nie ma kodu parowania. Zeskanuj ponownie kod QR w OpenKara.",
+        "off": "Mikrofon telefonu jest wyłączony na komputerze.",
+        "stopped": "Zatrzymano.",
+        "token": "Ten kod QR wygasł. Zeskanuj nowy w OpenKara.",
+        "version": "OpenKara został zaktualizowany. Odśwież tę stronę."
+      },
+      "ready": "Użyj tego telefonu jako mikrofonu.",
+      "sing": "Śpiewaj przez ten telefon",
+      "singing": "Śpiewasz",
+      "start": "Dotknij, aby śpiewać",
+      "stop": "Przestań śpiewać",
+      "tapStop": "Dotknij ponownie, aby zatrzymać"
+    },
+    "noToken": "Ten link nie ma kodu parowania. Zeskanuj ponownie kod QR w OpenKara.",
+    "nothingPlaying": "Nic nie jest odtwarzane",
+    "playNext": "Odtwórz jako następny",
+    "remove": "Usuń z kolejki",
+    "requested": "Dodano „{{title}}”",
+    "searchLibrary": "Szukaj w bibliotece",
+    "sound": "Dźwięk",
+    "tab": {
+      "browse": "Utwory",
+      "mic": "Mikrofon",
+      "now": "Odtwarzane",
+      "queue": "Kolejka"
+    },
+    "tabs": "Sekcje"
   }
 }

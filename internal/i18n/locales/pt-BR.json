@@ -740,7 +740,12 @@
       "popFilterHint": "Reduz impactos graves de plosivas sem afetar o acompanhamento.",
       "exclusive": "Modo exclusivo",
       "exclusiveHint": "Usa buffers de áudio mais curtos. Outros apps podem perder acesso ao dispositivo enquanto estiver ativo.",
-      "exclusiveFallback": "O modo exclusivo não está disponível neste dispositivo; o modo compartilhado será usado."
+      "exclusiveFallback": "O modo exclusivo não está disponível neste dispositivo; o modo compartilhado será usado.",
+      "phoneScan": "Escaneie com a câmera do celular. O celular e este computador precisam estar na mesma Wi-Fi.",
+      "phoneCertHint": "O navegador do celular vai dizer que a conexão não é particular. Isso é esperado: o OpenKara usa um certificado próprio. Toque em Avançado e continue para a página.",
+      "phoneWaiting": "Aguardando um celular…",
+      "phoneConnected": "Celular conectado",
+      "phoneNetworkHint": "Se o celular não abrir a página, permita o OpenKara no firewall para redes privadas. Wi-Fi de visitantes e públicas costumam bloquear isso; use o roteador do celular."
     },
     "language": {
       "label": "Idioma",
@@ -907,7 +912,8 @@
       "onlineSources": "Fontes online",
       "separation": "Separação",
       "playback": "Reprodução",
-      "general": "Geral"
+      "general": "Geral",
+      "phoneRemote": "Controle pelo celular"
     },
     "remoteStatus": {
       "label": "Sync Status",
@@ -924,7 +930,15 @@
       "label": "General",
       "reporting": "Reporting a bug? Copy this info into your report."
     },
-    "more": "More"
+    "more": "More",
+    "phoneRemote": {
+      "label": "Controle pelo celular",
+      "description": "Escaneie para escolher músicas, controlar a reprodução ou cantar pelo celular.",
+      "enable": "Permitir que celulares se conectem",
+      "startFailed": "Não foi possível iniciar o controle pelo celular: {{error}}",
+      "clients": "Celulares conectados: {{count}}",
+      "running": "O controle remoto do telefone está ativado"
+    }
   },
   "bootstrap": {
     "modelRequired": "Modelo de separação por IA necessário para o modo karaokê.",
@@ -1171,5 +1185,51 @@
     "libraryActions": "Library actions",
     "separateAll": "Separate all songs",
     "mainContent": "Main content"
+  },
+  "phone": {
+    "failed": "O OpenKara não conseguiu fazer isso: {{message}}",
+    "followComputer": "Seguir o computador",
+    "language": "Idioma",
+    "libraryEmpty": "Nenhuma música na biblioteca",
+    "lost": "A conexão com o OpenKara caiu. Reconectando…",
+    "lyrics": "Letra",
+    "lyricsOffset": "Sincronia",
+    "mic": {
+      "keepOpen": "Mantenha esta página aberta e a tela ligada enquanto canta.",
+      "message": {
+        "busy": "Outro celular já é o microfone.",
+        "connecting": "Conectando…",
+        "denied": "O acesso ao microfone foi negado. Permita nas configurações do navegador.",
+        "format": "O OpenKara não aceitou esta página. Recarregue-a.",
+        "live": "Ao vivo. Pode cantar!",
+        "lost": "A conexão com o OpenKara caiu.",
+        "noMic": "Este navegador não pode usar o microfone aqui.",
+        "noToken": "Este link não tem código de pareamento. Escaneie de novo o QR code no OpenKara.",
+        "off": "O microfone do celular está desligado no computador.",
+        "stopped": "Parado.",
+        "token": "Este QR code expirou. Escaneie o novo no OpenKara.",
+        "version": "O OpenKara foi atualizado. Recarregue esta página."
+      },
+      "ready": "Use este celular como microfone.",
+      "sing": "Cantar com este celular",
+      "singing": "Cantando",
+      "start": "Toque para cantar",
+      "stop": "Parar de cantar",
+      "tapStop": "Toque de novo para parar"
+    },
+    "noToken": "Este link não tem código de pareamento. Escaneie de novo o QR code no OpenKara.",
+    "nothingPlaying": "Nada tocando",
+    "playNext": "Tocar em seguida",
+    "remove": "Remover da fila",
+    "requested": "“{{title}}” adicionada",
+    "searchLibrary": "Buscar na biblioteca",
+    "sound": "Som",
+    "tab": {
+      "browse": "Músicas",
+      "mic": "Microfone",
+      "now": "Tocando",
+      "queue": "Fila"
+    },
+    "tabs": "Seções"
   }
 }

@@ -743,7 +743,12 @@
       "popFilterHint": "減少噴麥的低頻衝擊，不影響伴奏。",
       "exclusive": "獨佔模式",
       "exclusiveHint": "使用更短的音訊緩衝區。啟用時其他應用程式可能無法存取此裝置。",
-      "exclusiveFallback": "此裝置不支援獨佔模式，已改用共用模式。"
+      "exclusiveFallback": "此裝置不支援獨佔模式，已改用共用模式。",
+      "phoneScan": "用手機相機掃碼。手機和這台電腦要連同一個 Wi-Fi。",
+      "phoneCertHint": "手機瀏覽器會提示連線不是私人連線，這是正常的：OpenKara 使用自己的憑證。點「進階」，再繼續前往即可。",
+      "phoneWaiting": "等待手機連線…",
+      "phoneConnected": "手機已連線",
+      "phoneNetworkHint": "如果手機打不開頁面，請在防火牆中允許 OpenKara 使用私人網路。訪客與公共 Wi-Fi 常會阻擋裝置互連，可改用手機熱點。"
     },
     "language": {
       "label": "語言",
@@ -906,7 +911,8 @@
       "onlineSources": "線上來源",
       "separation": "分離",
       "playback": "播放",
-      "general": "一般"
+      "general": "一般",
+      "phoneRemote": "手機點歌台"
     },
     "remoteStatus": {
       "label": "Sync Status",
@@ -923,7 +929,15 @@
       "label": "General",
       "reporting": "Reporting a bug? Copy this info into your report."
     },
-    "more": "More"
+    "more": "More",
+    "phoneRemote": {
+      "label": "手機點歌台",
+      "description": "掃碼用手機點歌、控制播放、當麥克風。",
+      "enable": "允許手機連線",
+      "startFailed": "無法啟動手機點歌台：{{error}}",
+      "clients": "已連線手機：{{count}}",
+      "running": "手機點歌台已開啟"
+    }
   },
   "bootstrap": {
     "modelRequired": "卡拉OK模式需要 AI 分離模型。",
@@ -1168,5 +1182,51 @@
     "libraryActions": "Library actions",
     "separateAll": "Separate all songs",
     "mainContent": "Main content"
+  },
+  "phone": {
+    "failed": "OpenKara 無法完成：{{message}}",
+    "followComputer": "跟隨電腦",
+    "language": "語言",
+    "libraryEmpty": "曲庫裡還沒有歌",
+    "lost": "與 OpenKara 的連線中斷了，正在重新連線…",
+    "lyrics": "歌詞",
+    "lyricsOffset": "歌詞偏移",
+    "mic": {
+      "keepOpen": "唱歌時請保持這個頁面開啟、螢幕常亮。",
+      "message": {
+        "busy": "已經有另一支手機在當麥克風了。",
+        "connecting": "正在連線…",
+        "denied": "麥克風權限被拒絕，請在瀏覽器設定中允許。",
+        "format": "OpenKara 不接受這個頁面，請重新整理。",
+        "live": "已連上，開唱吧！",
+        "lost": "與 OpenKara 的連線中斷了。",
+        "noMic": "這個瀏覽器在這裡無法使用麥克風。",
+        "noToken": "這個連結沒有配對碼，請在 OpenKara 裡重新掃碼。",
+        "off": "電腦上的手機麥克風沒有開啟。",
+        "stopped": "已停止。",
+        "token": "QR 碼已失效，請掃描 OpenKara 裡的新 QR 碼。",
+        "version": "OpenKara 已更新，請重新整理這個頁面。"
+      },
+      "ready": "把這支手機當麥克風。",
+      "sing": "用這支手機唱",
+      "singing": "正在唱",
+      "start": "點一下開始唱",
+      "stop": "停止唱",
+      "tapStop": "再點一下停止"
+    },
+    "noToken": "這個連結沒有配對碼，請在 OpenKara 裡重新掃碼。",
+    "nothingPlaying": "沒有在播放",
+    "playNext": "插到下一首",
+    "remove": "從佇列移除",
+    "requested": "已點「{{title}}」",
+    "searchLibrary": "搜尋曲庫",
+    "sound": "調音",
+    "tab": {
+      "browse": "點歌",
+      "mic": "麥克風",
+      "now": "正在播放",
+      "queue": "已點"
+    },
+    "tabs": "分區"
   }
 }

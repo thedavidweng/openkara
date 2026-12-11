@@ -740,7 +740,12 @@
       "popFilterHint": "Reduce los golpes de las consonantes explosivas sin afectar a la pista de acompañamiento.",
       "exclusive": "Modo exclusivo",
       "exclusiveHint": "Usa búferes de audio más cortos. Otras aplicaciones pueden perder acceso al dispositivo mientras está activado.",
-      "exclusiveFallback": "El modo exclusivo no está disponible en este dispositivo; se usará el modo compartido."
+      "exclusiveFallback": "El modo exclusivo no está disponible en este dispositivo; se usará el modo compartido.",
+      "phoneScan": "Escanéalo con la cámara del teléfono. El teléfono y este ordenador deben estar en la misma Wi-Fi.",
+      "phoneCertHint": "El navegador del teléfono dirá que la conexión no es privada. Es normal: OpenKara usa su propio certificado. Toca «Configuración avanzada» y continúa a la página.",
+      "phoneWaiting": "Esperando un teléfono…",
+      "phoneConnected": "Teléfono conectado",
+      "phoneNetworkHint": "Si el teléfono no abre la página, permite OpenKara en el firewall para redes privadas. Las redes Wi-Fi de invitados y públicas suelen bloquearlo; usa la zona Wi-Fi del teléfono."
     },
     "language": {
       "label": "Idioma",
@@ -907,7 +912,8 @@
       "onlineSources": "Orígenes en línea",
       "separation": "Separación",
       "playback": "Reproducción",
-      "general": "General"
+      "general": "General",
+      "phoneRemote": "Control remoto del teléfono"
     },
     "remoteStatus": {
       "label": "Sync Status",
@@ -924,7 +930,15 @@
       "label": "General",
       "reporting": "Reporting a bug? Copy this info into your report."
     },
-    "more": "More"
+    "more": "More",
+    "phoneRemote": {
+      "label": "Control remoto del teléfono",
+      "description": "Escanea para elegir canciones, controlar la reproducción o cantar desde el móvil.",
+      "enable": "Permitir que se conecten teléfonos",
+      "startFailed": "No se pudo iniciar el control remoto: {{error}}",
+      "clients": "Teléfonos conectados: {{count}}",
+      "running": "El control remoto del teléfono está activado"
+    }
   },
   "bootstrap": {
     "modelRequired": "Se requiere el modelo de separación con IA para el modo karaoke.",
@@ -1171,5 +1185,51 @@
     "libraryActions": "Library actions",
     "separateAll": "Separate all songs",
     "mainContent": "Main content"
+  },
+  "phone": {
+    "failed": "OpenKara no pudo hacerlo: {{message}}",
+    "followComputer": "Igual que el ordenador",
+    "language": "Idioma",
+    "libraryEmpty": "No hay canciones en la biblioteca",
+    "lost": "Se perdió la conexión con OpenKara. Reconectando…",
+    "lyrics": "Letra",
+    "lyricsOffset": "Desfase",
+    "mic": {
+      "keepOpen": "Mantén esta página abierta y la pantalla encendida mientras cantas.",
+      "message": {
+        "busy": "Otro teléfono ya es el micrófono.",
+        "connecting": "Conectando…",
+        "denied": "Se denegó el acceso al micrófono. Permítelo en los ajustes del navegador.",
+        "format": "OpenKara no aceptó esta página. Recárgala.",
+        "live": "En directo. ¡A cantar!",
+        "lost": "Se perdió la conexión con OpenKara.",
+        "noMic": "Este navegador no puede usar el micrófono aquí.",
+        "noToken": "Este enlace no tiene código de emparejamiento. Vuelve a escanear el código QR en OpenKara.",
+        "off": "El micrófono del teléfono está desactivado en el ordenador.",
+        "stopped": "Detenido.",
+        "token": "Este código QR caducó. Escanea el nuevo en OpenKara.",
+        "version": "OpenKara se actualizó. Recarga esta página."
+      },
+      "ready": "Convierte este teléfono en el micrófono.",
+      "sing": "Cantar con este teléfono",
+      "singing": "Cantando",
+      "start": "Toca para cantar",
+      "stop": "Dejar de cantar",
+      "tapStop": "Toca otra vez para parar"
+    },
+    "noToken": "Este enlace no tiene código de emparejamiento. Vuelve a escanear el código QR en OpenKara.",
+    "nothingPlaying": "No suena nada",
+    "playNext": "Reproducir a continuación",
+    "remove": "Quitar de la cola",
+    "requested": "Se añadió «{{title}}»",
+    "searchLibrary": "Buscar en la biblioteca",
+    "sound": "Sonido",
+    "tab": {
+      "browse": "Canciones",
+      "mic": "Micro",
+      "now": "Sonando",
+      "queue": "Cola"
+    },
+    "tabs": "Secciones"
   }
 }

@@ -739,7 +739,12 @@
       "popFilterHint": "伴奏に影響せず、破裂音の低音の衝撃を抑えます。",
       "exclusive": "排他モード",
       "exclusiveHint": "より短いオーディオバッファーを使います。有効な間、他のAppがデバイスにアクセスできないことがあります。",
-      "exclusiveFallback": "このデバイスでは排他モードを使用できません。共有モードを使用します。"
+      "exclusiveFallback": "このデバイスでは排他モードを使用できません。共有モードを使用します。",
+      "phoneScan": "スマートフォンのカメラで読み取ってください。スマートフォンとこのパソコンは同じ Wi-Fi に接続する必要があります。",
+      "phoneCertHint": "スマートフォンのブラウザに「この接続ではプライバシーが保護されません」と表示されますが、OpenKara 独自の証明書のためで問題ありません。「詳細設定」から続行してください。",
+      "phoneWaiting": "スマートフォンの接続を待っています…",
+      "phoneConnected": "スマートフォンが接続されました",
+      "phoneNetworkHint": "ページが開けない場合は、ファイアウォールでプライベートネットワークへの OpenKara の通信を許可してください。ゲスト Wi-Fi や公衆 Wi-Fi ではブロックされることが多いので、スマートフォンのテザリングを使ってください。"
     },
     "language": {
       "label": "言語",
@@ -906,7 +911,8 @@
       "onlineSources": "オンラインソース",
       "separation": "分離",
       "playback": "再生",
-      "general": "一般"
+      "general": "一般",
+      "phoneRemote": "スマホリモコン"
     },
     "remoteStatus": {
       "label": "Sync Status",
@@ -923,7 +929,15 @@
       "label": "General",
       "reporting": "Reporting a bug? Copy this info into your report."
     },
-    "more": "More"
+    "more": "More",
+    "phoneRemote": {
+      "label": "スマホリモコン",
+      "description": "QRコードを読み取ると、スマホで選曲・再生操作・歌唱ができます。",
+      "enable": "スマートフォンの接続を許可",
+      "startFailed": "スマホリモコンを開始できませんでした：{{error}}",
+      "clients": "接続中のスマートフォン：{{count}}",
+      "running": "スマホリモコンはオンです"
+    }
   },
   "bootstrap": {
     "modelRequired": "カラオケモードには AI 分離モデルが必要です。",
@@ -1168,5 +1182,51 @@
     "libraryActions": "Library actions",
     "separateAll": "Separate all songs",
     "mainContent": "Main content"
+  },
+  "phone": {
+    "failed": "OpenKara で実行できませんでした: {{message}}",
+    "followComputer": "パソコンに合わせる",
+    "language": "言語",
+    "libraryEmpty": "ライブラリに曲がありません",
+    "lost": "OpenKara との接続が切れました。再接続しています…",
+    "lyrics": "歌詞",
+    "lyricsOffset": "タイミング",
+    "mic": {
+      "keepOpen": "歌っている間はこのページを開いたまま、画面をオンにしておいてください。",
+      "message": {
+        "busy": "別のスマートフォンがすでにマイクになっています。",
+        "connecting": "接続中…",
+        "denied": "マイクへのアクセスが拒否されました。ブラウザの設定で許可してください。",
+        "format": "OpenKara がこのページを受け付けませんでした。再読み込みしてください。",
+        "live": "接続しました。歌ってください！",
+        "lost": "OpenKara との接続が切れました。",
+        "noMic": "このブラウザではここでマイクを使えません。",
+        "noToken": "このリンクにはペアリングコードがありません。OpenKara の QR コードをもう一度読み取ってください。",
+        "off": "パソコンでスマホマイクがオフです。",
+        "stopped": "停止しました。",
+        "token": "この QR コードは期限切れです。OpenKara の新しい QR コードを読み取ってください。",
+        "version": "OpenKara が更新されました。このページを再読み込みしてください。"
+      },
+      "ready": "このスマートフォンをマイクにします。",
+      "sing": "このスマホで歌う",
+      "singing": "歌っています",
+      "start": "タップして歌う",
+      "stop": "歌うのをやめる",
+      "tapStop": "もう一度タップで停止"
+    },
+    "noToken": "このリンクにはペアリングコードがありません。OpenKara の QR コードをもう一度読み取ってください。",
+    "nothingPlaying": "再生していません",
+    "playNext": "次に再生",
+    "remove": "予約から削除",
+    "requested": "「{{title}}」を予約しました",
+    "searchLibrary": "ライブラリを検索",
+    "sound": "サウンド",
+    "tab": {
+      "browse": "曲を探す",
+      "mic": "マイク",
+      "now": "再生中",
+      "queue": "予約"
+    },
+    "tabs": "セクション"
   }
 }

@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#111318">
+  <title>OpenKara</title>
+  <link rel="stylesheet" href="/app.css">
+</head>
+<body>
+  <div id="app">
+    <header class="topbar">
+      <div class="brand"><span class="brand-mark"></span>OpenKara</div>
+      <select id="language" data-i18n-aria-label="phone.language" aria-label="Language"></select>
+    </header>
+
+    <div id="banner" role="alert" class="banner" hidden></div>
+    <div id="toast" role="status" class="toast" hidden></div>
+
+    <main>
+      <section id="panel-now" class="panel" aria-label="Now playing">
+        <div id="empty-now" class="empty-state">
+          <div class="empty-icon">♪</div>
+          <p data-i18n="phone.nothingPlaying">Nothing is playing</p>
+        </div>
+
+        <div id="now-playing" hidden>
+          <div class="now-head">
+            <div class="art-wrap"><img id="now-art" alt=""><span id="now-note">♪</span></div>
+            <div class="now-meta">
+              <h1 id="now-title"></h1>
+              <p id="now-artist"></p>
+            </div>
+          </div>
+
+          <div class="progress-block">
+            <input id="seek" type="range" min="0" max="1" step="1" aria-label="Seek">
+            <div class="times"><span id="position">0:00</span><span id="duration">0:00</span></div>
+          </div>
+
+          <div class="transport">
+            <button id="play-pause" class="transport-main" type="button" aria-label="Play"><span id="play-icon"></span></button>
+            <button id="next" class="transport-side" type="button" aria-label="Next">⏭</button>
+          </div>
+
+          <div class="lyrics-card card">
+            <div class="section-title" data-i18n="phone.lyrics">Lyrics</div>
+            <div id="lyrics-list" class="lyrics-list"></div>
+            <div id="lyrics-offset" class="stepper-row">
+              <span data-i18n="phone.lyricsOffset">Lyric timing</span>
+              <div class="stepper">
+                <button id="offset-down" type="button" data-i18n-aria-label="lyrics.offsetDecrease" aria-label="Move lyrics earlier">−</button>
+                <strong id="offset-value">0.0s</strong>
+                <button id="offset-up" type="button" data-i18n-aria-label="lyrics.offsetIncrease" aria-label="Move lyrics later">+</button>
+                <button id="offset-reset" type="button" class="reset" data-i18n-aria-label="lyrics.offsetReset" aria-label="Reset lyric timing">↺</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="card sound-card">
+            <div class="section-title" data-i18n="phone.sound">Sound</div>
+            <label class="slider-row"><span data-i18n="player.volume">Volume</span><input id="volume" type="range" min="0" max="1" step="0.01"><b id="volume-value"></b></label>
+            <div id="stem-controls">
+              <label class="slider-row"><span data-i18n="stems.vocals">Vocals</span><input id="vocals" type="range" min="0" max="1" step="0.01"><b id="vocals-value"></b></label>
+              <label class="slider-row"><span data-i18n="stems.accompaniment">Accompaniment</span><input id="accompaniment" type="range" min="0" max="1" step="0.01"><b id="accompaniment-value"></b></label>
+            </div>
+            <div class="stepper-row"><span data-i18n="player.key">Key</span><div class="stepper"><button id="pitch-down" type="button" data-i18n-aria-label="player.lowerKey" aria-label="Lower key">−</button><strong id="pitch-value">0</strong><button id="pitch-up" type="button" data-i18n-aria-label="player.raiseKey" aria-label="Raise key">+</button><button id="pitch-reset" type="button" class="reset" data-i18n-aria-label="player.resetKey" aria-label="Reset key">↺</button></div></div>
+            <div class="stepper-row"><span data-i18n="player.tempo">Tempo</span><div class="stepper"><button id="tempo-down" type="button" data-i18n-aria-label="player.decreaseTempo" aria-label="Decrease tempo">−</button><strong id="tempo-value">1.00×</strong><button id="tempo-up" type="button" data-i18n-aria-label="player.increaseTempo" aria-label="Increase tempo">+</button><button id="tempo-reset" type="button" class="reset" data-i18n-aria-label="player.resetTempo" aria-label="Reset tempo">↺</button></div></div>
+          </div>
+        </div>
+      </section>
+
+      <section id="panel-browse" class="panel" hidden>
+        <div class="search-box">
+          <input id="search" type="search" autocomplete="off" data-i18n-placeholder="phone.searchLibrary" placeholder="Search songs">
+        </div>
+        <label id="singer-row" class="singer-row" hidden><span data-i18n="rotation.singerName">Singer name</span><input id="singer" maxlength="64" autocomplete="name"></label>
+        <div id="search-status" class="list-status"></div>
+        <div id="results" class="song-list"></div>
+      </section>
+
+      <section id="panel-queue" class="panel" hidden>
+        <h2 class="panel-title" data-i18n="queue.upNext">Up next</h2>
+        <div id="queue-list" class="queue-list"></div>
+      </section>
+
+      <section id="panel-mic" class="panel mic-panel" hidden>
+        <div class="mic-center">
+          <button id="mic-toggle" class="mic-button" type="button"><span id="mic-icon"></span><i id="mic-meter"></i></button>
+          <h2 id="mic-title"></h2>
+          <p id="mic-status"></p>
+          <p id="mic-keep-open" class="dim" hidden data-i18n="phone.mic.keepOpen">Keep this page open while you sing.</p>
+        </div>
+        <div class="card mic-controls">
+          <label class="slider-row"><span data-i18n="settings.microphone.volume">Microphone volume</span><input id="mic-gain" type="range" min="0" max="4" step="0.05"><b id="mic-gain-value"></b></label>
+          <label class="slider-row"><span data-i18n="settings.microphone.reverb">Reverb</span><input id="mic-reverb" type="range" min="0" max="1" step="0.01"><b id="mic-reverb-value"></b></label>
+          <label class="check-row"><input id="pop-filter" type="checkbox"><span data-i18n="settings.microphone.popFilter">Pop filter</span></label>
+          <p class="hint" data-i18n="settings.microphone.popFilterHint">Softens hard consonants.</p>
+        </div>
+      </section>
+    </main>
+
+    <div id="mini-player" class="mini-player" hidden>
+      <button id="mini-open" type="button" class="mini-meta"><span class="mini-disc">♪</span><span id="mini-title"></span></button>
+      <button id="mini-play" type="button" aria-label="Play"></button>
+      <button id="mini-next" type="button" aria-label="Next">⏭</button>
+    </div>
+
+    <nav class="tabs" data-i18n-aria-label="phone.tabs" aria-label="Phone controls">
+      <button data-tab="now" type="button"><span>♪</span><b data-i18n="phone.tab.now">Now</b></button>
+      <button data-tab="browse" type="button"><span>⌕</span><b data-i18n="phone.tab.browse">Songs</b></button>
+      <button data-tab="queue" type="button"><span>☰</span><b data-i18n="phone.tab.queue">Queue</b><em id="queue-badge" hidden></em></button>
+      <button data-tab="mic" type="button"><span>◉</span><b data-i18n="phone.tab.mic">Mic</b></button>
+    </nav>
+  </div>
+  <script src="/app.js" defer></script>
+</body>
+</html>

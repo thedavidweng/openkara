@@ -740,7 +740,12 @@
       "popFilterHint": "Réduit les explosions basses des plosives sans affecter l’accompagnement.",
       "exclusive": "Mode exclusif",
       "exclusiveHint": "Utilise des tampons audio plus courts. Les autres apps peuvent perdre l’accès à l’appareil pendant l’activation.",
-      "exclusiveFallback": "Le mode exclusif n'est pas disponible sur cet appareil ; le mode partagé est utilisé."
+      "exclusiveFallback": "Le mode exclusif n'est pas disponible sur cet appareil ; le mode partagé est utilisé.",
+      "phoneScan": "Scannez avec l’appareil photo du téléphone. Le téléphone et cet ordinateur doivent être sur le même Wi-Fi.",
+      "phoneCertHint": "Le navigateur du téléphone indiquera que la connexion n’est pas privée. C’est normal : OpenKara utilise son propre certificat. Touchez « Paramètres avancés », puis continuez vers la page.",
+      "phoneWaiting": "En attente d’un téléphone…",
+      "phoneConnected": "Téléphone connecté",
+      "phoneNetworkHint": "Si le téléphone n’ouvre pas la page, autorisez OpenKara dans le pare-feu pour les réseaux privés. Les Wi-Fi invités et publics bloquent souvent cela ; utilisez plutôt un partage de connexion."
     },
     "language": {
       "label": "Langue",
@@ -907,7 +912,8 @@
       "onlineSources": "Sources en ligne",
       "separation": "Séparation",
       "playback": "Lecture",
-      "general": "Général"
+      "general": "Général",
+      "phoneRemote": "Télécommande mobile"
     },
     "remoteStatus": {
       "label": "Sync Status",
@@ -924,7 +930,15 @@
       "label": "General",
       "reporting": "Reporting a bug? Copy this info into your report."
     },
-    "more": "More"
+    "more": "More",
+    "phoneRemote": {
+      "label": "Télécommande mobile",
+      "description": "Scannez pour choisir des chansons, piloter la lecture ou chanter avec le téléphone.",
+      "enable": "Autoriser les téléphones à se connecter",
+      "startFailed": "Impossible de démarrer la télécommande : {{error}}",
+      "clients": "Téléphones connectés : {{count}}",
+      "running": "La télécommande mobile est activée"
+    }
   },
   "bootstrap": {
     "modelRequired": "Modèle de séparation par IA requis pour le mode karaoké.",
@@ -1171,5 +1185,51 @@
     "libraryActions": "Library actions",
     "separateAll": "Separate all songs",
     "mainContent": "Main content"
+  },
+  "phone": {
+    "failed": "OpenKara n’a pas pu le faire : {{message}}",
+    "followComputer": "Comme l’ordinateur",
+    "language": "Langue",
+    "libraryEmpty": "Aucune chanson dans la bibliothèque",
+    "lost": "Connexion à OpenKara perdue. Reconnexion…",
+    "lyrics": "Paroles",
+    "lyricsOffset": "Décalage",
+    "mic": {
+      "keepOpen": "Gardez cette page ouverte et l’écran allumé pendant que vous chantez.",
+      "message": {
+        "busy": "Un autre téléphone sert déjà de micro.",
+        "connecting": "Connexion…",
+        "denied": "L’accès au micro a été refusé. Autorisez-le dans les réglages du navigateur.",
+        "format": "OpenKara n’a pas accepté cette page. Rechargez-la.",
+        "live": "En direct. Chantez !",
+        "lost": "Connexion à OpenKara perdue.",
+        "noMic": "Ce navigateur ne peut pas utiliser le micro ici.",
+        "noToken": "Ce lien n’a pas de code d’appairage. Scannez à nouveau le QR code dans OpenKara.",
+        "off": "Le micro téléphone est désactivé sur l’ordinateur.",
+        "stopped": "Arrêté.",
+        "token": "Ce QR code a expiré. Scannez le nouveau dans OpenKara.",
+        "version": "OpenKara a été mis à jour. Rechargez cette page."
+      },
+      "ready": "Faites de ce téléphone le micro.",
+      "sing": "Chanter avec ce téléphone",
+      "singing": "Vous chantez",
+      "start": "Touchez pour chanter",
+      "stop": "Arrêter de chanter",
+      "tapStop": "Touchez à nouveau pour arrêter"
+    },
+    "noToken": "Ce lien n’a pas de code d’appairage. Scannez à nouveau le QR code dans OpenKara.",
+    "nothingPlaying": "Rien en lecture",
+    "playNext": "Lire ensuite",
+    "remove": "Retirer de la file",
+    "requested": "« {{title}} » ajoutée",
+    "searchLibrary": "Rechercher dans la bibliothèque",
+    "sound": "Son",
+    "tab": {
+      "browse": "Chansons",
+      "mic": "Micro",
+      "now": "En cours",
+      "queue": "File d’attente"
+    },
+    "tabs": "Sections"
   }
 }

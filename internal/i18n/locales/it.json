@@ -740,7 +740,12 @@
       "popFilterHint": "Riduce i colpi delle consonanti esplosive senza alterare la base.",
       "exclusive": "Modalità esclusiva",
       "exclusiveHint": "Usa buffer audio più brevi. Altre app potrebbero perdere l’accesso al dispositivo mentre è attiva.",
-      "exclusiveFallback": "La modalità esclusiva non è disponibile su questo dispositivo; viene usata la modalità condivisa."
+      "exclusiveFallback": "La modalità esclusiva non è disponibile su questo dispositivo; viene usata la modalità condivisa.",
+      "phoneScan": "Scansiona con la fotocamera del telefono. Il telefono e questo computer devono essere sulla stessa Wi-Fi.",
+      "phoneCertHint": "Il browser del telefono dirà che la connessione non è privata. È normale: OpenKara usa un proprio certificato. Tocca Avanzate e prosegui alla pagina.",
+      "phoneWaiting": "In attesa di un telefono…",
+      "phoneConnected": "Telefono connesso",
+      "phoneNetworkHint": "Se il telefono non apre la pagina, consenti OpenKara nel firewall per le reti private. Le Wi-Fi ospiti e pubbliche spesso lo bloccano; usa l’hotspot del telefono."
     },
     "language": {
       "label": "Lingua",
@@ -907,7 +912,8 @@
       "onlineSources": "Origini online",
       "separation": "Separazione",
       "playback": "Riproduzione",
-      "general": "Generale"
+      "general": "Generale",
+      "phoneRemote": "Telecomando dal telefono"
     },
     "remoteStatus": {
       "label": "Sync Status",
@@ -924,7 +930,15 @@
       "label": "General",
       "reporting": "Reporting a bug? Copy this info into your report."
     },
-    "more": "More"
+    "more": "More",
+    "phoneRemote": {
+      "label": "Telecomando dal telefono",
+      "description": "Scansiona per scegliere brani, controllare la riproduzione o cantare dal telefono.",
+      "enable": "Consenti ai telefoni di connettersi",
+      "startFailed": "Impossibile avviare il telecomando: {{error}}",
+      "clients": "Telefoni connessi: {{count}}",
+      "running": "Il controllo dal telefono è attivo"
+    }
   },
   "bootstrap": {
     "modelRequired": "Modello di separazione IA richiesto per la modalità karaoke.",
@@ -1171,5 +1185,51 @@
     "libraryActions": "Library actions",
     "separateAll": "Separate all songs",
     "mainContent": "Main content"
+  },
+  "phone": {
+    "failed": "OpenKara non è riuscito a farlo: {{message}}",
+    "followComputer": "Come il computer",
+    "language": "Lingua",
+    "libraryEmpty": "Nessun brano nella libreria",
+    "lost": "Connessione a OpenKara persa. Riconnessione…",
+    "lyrics": "Testo",
+    "lyricsOffset": "Sincronia",
+    "mic": {
+      "keepOpen": "Tieni aperta questa pagina e lo schermo acceso mentre canti.",
+      "message": {
+        "busy": "Un altro telefono è già il microfono.",
+        "connecting": "Connessione…",
+        "denied": "Accesso al microfono negato. Consentilo nelle impostazioni del browser.",
+        "format": "OpenKara non ha accettato questa pagina. Ricaricala.",
+        "live": "In diretta. Canta!",
+        "lost": "Connessione a OpenKara persa.",
+        "noMic": "Questo browser non può usare il microfono qui.",
+        "noToken": "Questo link non ha un codice di abbinamento. Scansiona di nuovo il codice QR in OpenKara.",
+        "off": "Il microfono del telefono è disattivato sul computer.",
+        "stopped": "Interrotto.",
+        "token": "Questo codice QR è scaduto. Scansiona quello nuovo in OpenKara.",
+        "version": "OpenKara è stato aggiornato. Ricarica questa pagina."
+      },
+      "ready": "Usa questo telefono come microfono.",
+      "sing": "Canta con questo telefono",
+      "singing": "Stai cantando",
+      "start": "Tocca per cantare",
+      "stop": "Smetti di cantare",
+      "tapStop": "Tocca di nuovo per fermare"
+    },
+    "noToken": "Questo link non ha un codice di abbinamento. Scansiona di nuovo il codice QR in OpenKara.",
+    "nothingPlaying": "Nessuna riproduzione",
+    "playNext": "Riproduci dopo",
+    "remove": "Rimuovi dalla coda",
+    "requested": "Aggiunto «{{title}}»",
+    "searchLibrary": "Cerca nella libreria",
+    "sound": "Audio",
+    "tab": {
+      "browse": "Brani",
+      "mic": "Microfono",
+      "now": "In riproduzione",
+      "queue": "Coda"
+    },
+    "tabs": "Sezioni"
   }
 }

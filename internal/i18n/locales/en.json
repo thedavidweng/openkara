@@ -944,7 +944,12 @@
       "popFilterHint": "Reduce plosive thumps without affecting the backing track.",
       "exclusive": "Exclusive mode",
       "exclusiveHint": "Use shorter audio buffers. Other apps may lose access to the device while enabled.",
-      "exclusiveFallback": "Exclusive mode isn't available on this device; using shared mode."
+      "exclusiveFallback": "Exclusive mode isn't available on this device; using shared mode.",
+      "phoneScan": "Scan with the phone camera. The phone and this computer must be on the same Wi-Fi.",
+      "phoneCertHint": "The phone browser will say the connection is not private. This is expected: OpenKara uses its own certificate. Tap Advanced, then continue to the page.",
+      "phoneWaiting": "Waiting for a phone…",
+      "phoneConnected": "Phone connected",
+      "phoneNetworkHint": "If the phone cannot open the page, allow OpenKara through the firewall on private networks. Guest and public Wi-Fi often block this; use a phone hotspot instead."
     },
     "language": {
       "label": "Language",
@@ -1101,7 +1106,8 @@
       "onlineSources": "Online Sources",
       "separation": "Separation",
       "playback": "Playback",
-      "general": "General"
+      "general": "General",
+      "phoneRemote": "Phone Remote"
     },
     "remoteStatus": {
       "label": "Sync Status",
@@ -1118,7 +1124,15 @@
       "label": "Language and appearance",
       "reporting": "Reporting a bug? Copy this info into your report."
     },
-    "more": "More"
+    "more": "More",
+    "phoneRemote": {
+      "label": "Phone Remote",
+      "description": "Scan to pick songs, control playback, or sing from your phone.",
+      "enable": "Allow phones to connect",
+      "startFailed": "Couldn't start Phone Remote: {{error}}",
+      "clients": "Phones connected: {{count}}",
+      "running": "Phone Remote is on"
+    }
   },
   "bootstrap": {
     "modelRequired": "AI separation model required for karaoke mode.",
@@ -1219,5 +1233,51 @@
   "songInfo": {
     "path": "Location",
     "title": "Song info"
+  },
+  "phone": {
+    "failed": "OpenKara couldn't do that: {{message}}",
+    "followComputer": "Follow the computer",
+    "language": "Language",
+    "libraryEmpty": "No songs in the library",
+    "lost": "Lost the connection to OpenKara. Reconnecting…",
+    "lyrics": "Lyrics",
+    "lyricsOffset": "Timing",
+    "mic": {
+      "keepOpen": "Keep this page open and the screen on while you sing.",
+      "message": {
+        "busy": "Another phone is already the microphone.",
+        "connecting": "Connecting…",
+        "denied": "Microphone access was denied. Allow it in the browser settings.",
+        "format": "OpenKara didn't accept this page. Reload it.",
+        "live": "Live. Start singing!",
+        "lost": "Lost the connection to OpenKara.",
+        "noMic": "This browser can't use the microphone here.",
+        "noToken": "This link has no pairing code. Scan the QR code in OpenKara again.",
+        "off": "The phone microphone is off on the computer.",
+        "stopped": "Stopped.",
+        "token": "This QR code has expired. Scan the new one in OpenKara.",
+        "version": "OpenKara was updated. Reload this page."
+      },
+      "ready": "Turn this phone into the microphone.",
+      "sing": "Sing with this phone",
+      "singing": "Singing",
+      "start": "Tap to sing",
+      "stop": "Stop singing",
+      "tapStop": "Tap again to stop"
+    },
+    "noToken": "This link has no pairing code. Scan the QR code in OpenKara again.",
+    "nothingPlaying": "Nothing is playing",
+    "playNext": "Play next",
+    "remove": "Remove from queue",
+    "requested": "Added “{{title}}”",
+    "searchLibrary": "Search your library",
+    "sound": "Sound",
+    "tab": {
+      "browse": "Songs",
+      "mic": "Mic",
+      "now": "Playing",
+      "queue": "Queue"
+    },
+    "tabs": "Sections"
   }
 }
