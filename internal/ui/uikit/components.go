@@ -296,7 +296,7 @@ type SliderOptions struct {
 }
 
 func TextField(theme Theme, value *ui.Signal[string], placeholder string) *ui.TextInputElement {
-	field := ui.TextInput(value).Placeholder(placeholder)
+	field := ProtectTextInput(ui.TextInput(value).Placeholder(placeholder))
 	field.Style(style.Background(theme.SurfaceRaised), style.TextColor(theme.Text), style.BorderColor(theme.Border), style.Radius(theme.Radius.MD), style.FontSize(theme.Type.Body), style.Padding(5, 8))
 	return field
 }

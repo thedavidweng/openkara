@@ -903,7 +903,7 @@ func hasSearchCapableSource(sources []model.StreamingSource) bool {
 
 func searchBox(store *appstate.Store, theme uikit.Theme) ui.Element {
 	return ui.Column().Style(s.Padding(9.75), s.NoShrink(true), s.Gap(3.25)).Children(func() {
-		field := ui.SearchField(store.SearchQuery).Placeholder(tr(store, "common.search"))
+		field := uikit.ProtectTextInput(ui.SearchField(store.SearchQuery).Placeholder(tr(store, "common.search")))
 		field.Label(tr(store, "a11y.searchLibrary"))
 		field.Style(s.Width(s.Percent(100)), s.FontSize(13))
 		field.OnSubmit(func() {

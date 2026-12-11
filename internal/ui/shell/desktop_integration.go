@@ -73,8 +73,12 @@ func handleEscape(store *appstate.Store, win *mygo.Window) bool {
 }
 
 func commandPressed(ev ui.KeyEvent) bool {
-	// Shift is allowed so Cmd/Ctrl+= and Cmd/Ctrl+Shift+= both increase the lyrics font.
-	return ev.Mods&ui.Cmd != 0 && ev.Mods&^(ui.Cmd|ui.Shift) == 0
+	if ev.Mods&ui.Cmd == 0 || ev.Mods&^(ui.Cmd|ui.Shift) != 0 {
+		return false
+	}
+	// Shift is meaningful only where the reference shortcuts allow it:
+	// Cmd/Ctrl+Shift+= is the + key, and Cmd/Ctrl+Shift+S is the shifted S.
+	return ev.Mods&ui.Shift == 0 || ev.Key == ui.KeyEqual || ev.Key == ui.KeyS
 }
 
 // HandleKeyEvent routes OpenKara's application shortcuts. The optional
@@ -163,6 +167,9 @@ func BindShortcuts(store *appstate.Store, win *mygo.Window) {
 	}
 	for _, key := range []ui.Key{ui.KeyB, ui.KeyO, ui.KeyComma, ui.KeyF, ui.KeyPeriod, ui.KeyS, ui.KeyLeft, ui.KeyRight, ui.KeyEqual, ui.KeyMinus, ui.Key0} {
 		bind(ui.Cmd, key)
+	}
+	for _, key := range []ui.Key{ui.KeyS, ui.KeyEqual} {
+		bind(ui.Cmd|ui.Shift, key)
 	}
 	if youtubeEnabled(store) {
 		bind(ui.Cmd, ui.KeyL)

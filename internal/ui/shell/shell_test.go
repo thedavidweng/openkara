@@ -15,6 +15,7 @@ import (
 	"github.com/thedavidweng/openkara/internal/i18n"
 	"github.com/thedavidweng/openkara/internal/model"
 	appstate "github.com/thedavidweng/openkara/internal/ui/state"
+	"github.com/thedavidweng/openkara/internal/ui/uikit"
 )
 
 func testServices() *app.Services {
@@ -652,6 +653,41 @@ func TestSongFilteringAndSorting(t *testing.T) {
 	filtered := filteredSortedSongs(songs, "adele", config.LibrarySortTitleAsc)
 	if len(filtered) != 2 || filtered[0].Hash != "a" || filtered[1].Hash != "c" {
 		t.Fatalf("artist query filtering wrong: %#v", filtered)
+	}
+}
+
+func TestEditableTargetSuppressesCommandShortcuts(t *testing.T) {
+	store := testStore()
+	value := ui.NewSignal("")
+	tester := ui.NewTester(func() {
+		ui.Column().Children(func() {
+			WindowChrome(store, ChromeSlots{})
+			uikit.TextField(uikit.ThemeForMode(true), value, "").Label("Shortcut target").AutoFocus()
+		})
+	}, 700, 300)
+	defer tester.Close()
+	tester.Frame()
+	if !tester.Focused("Shortcut target") {
+		t.Fatalf("test input did not take the focus")
+	}
+	tester.Key(ui.Cmd, ui.KeyB)
+	if !store.SidebarOpen.Peek() {
+		t.Fatalf("Cmd/Ctrl+B toggled the sidebar while typing in an input")
+	}
+	tester.Key(ui.Cmd, ui.KeyComma)
+	if !store.SettingsOpen.Peek() {
+		t.Fatalf("Cmd/Ctrl+, should remain available while typing in an input")
+	}
+}
+
+func TestShiftedLyricsFontShortcutIsBound(t *testing.T) {
+	store := testStore()
+	tester := ui.NewTester(func() { WindowChrome(store, ChromeSlots{}) }, 700, 120)
+	defer tester.Close()
+	tester.Frame()
+	tester.Key(ui.Cmd|ui.Shift, ui.KeyEqual)
+	if got := store.LyricsFontSize.Peek(); got != 36 {
+		t.Fatalf("Cmd/Ctrl+Shift+= lyrics font size = %v, want 36", got)
 	}
 }
 
