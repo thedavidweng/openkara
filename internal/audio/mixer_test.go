@@ -245,3 +245,20 @@ func TestMixerReadsStreamingDecoderAcrossShortReads(t *testing.T) {
 		t.Fatalf("decoder seeks=%d, want only the initial positioning", decoder.seeks)
 	}
 }
+
+func TestQueueCoordinatorSetRotationStateUsesPersistedPosition(t *testing.T) {
+	queue := NewQueueCoordinator()
+	queue.SetRotationState(model.RotationState{SingerNames: []string{"A", "B"}, CurrentIndex: 1, Mode: model.RotationRoundRobin, Active: true})
+	first := queue.Add(model.QueueItem{SongID: "one"})
+	second := queue.Add(model.QueueItem{SongID: "two"})
+	if first.Singer == nil || *first.Singer != "B" || second.Singer == nil || *second.Singer != "A" {
+		t.Fatalf("persisted rotation position was not used: %+v %+v", first.Singer, second.Singer)
+	}
+
+	queue.SetRotationState(model.RotationState{SingerNames: []string{"A", "B"}, CurrentIndex: 1, Mode: model.RotationSingle, Active: true})
+	third := queue.Add(model.QueueItem{SongID: "three"})
+	fourth := queue.Add(model.QueueItem{SongID: "four"})
+	if third.Singer == nil || *third.Singer != "B" || fourth.Singer == nil || *fourth.Singer != "B" {
+		t.Fatalf("single-singer rotation advanced or misassigned: %+v %+v", third.Singer, fourth.Singer)
+	}
+}

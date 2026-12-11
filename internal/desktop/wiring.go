@@ -2,6 +2,7 @@ package desktop
 
 import (
 	"context"
+	"slices"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
@@ -16,6 +17,15 @@ import (
 
 func sameOptionalValue[T comparable](a, b *T) bool {
 	return (a == nil) == (b == nil) && (a == nil || *a == *b)
+}
+
+func cloneRotationState(state model.RotationState) model.RotationState {
+	state.SingerNames = slices.Clone(state.SingerNames)
+	return state
+}
+
+func sameRotationState(a, b model.RotationState) bool {
+	return a.CurrentIndex == b.CurrentIndex && a.Mode == b.Mode && a.Active == b.Active && slices.Equal(a.SingerNames, b.SingerNames)
 }
 
 func samePlaybackStructure(a, b model.PlaybackSnapshot) bool {
@@ -92,8 +102,16 @@ func wireEvents(store *appstate.Store) {
 			TrackTransition: func(ev model.TrackTransitionedEvent) { store.Dispatch(func() { store.SetCurrentSong(ev.ToSongID) }) },
 			Queue: func(ev audio.QueueUpdate) {
 				store.Dispatch(func() {
+					rotationChanged := !sameRotationState(store.Rotation.Peek(), ev.Rotation)
 					store.Queue.Set(append([]model.QueueItem(nil), ev.Queue...))
 					store.QueueHistory.Set(append([]string(nil), ev.History...))
+					store.Rotation.Set(cloneRotationState(ev.Rotation))
+					if rotationChanged && services.Library != nil {
+						rotation := cloneRotationState(ev.Rotation)
+						store.Run("Save rotation", func(ctx context.Context) error {
+							return services.Library.SetRotationState(ctx, rotation)
+						})
+					}
 				})
 			},
 		})

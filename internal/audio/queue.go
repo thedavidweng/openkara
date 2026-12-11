@@ -20,29 +20,31 @@ type QueueCoordinator struct {
 	history  []string
 	rotation model.RotationState
 	nextID   uint64
-	onChange func(queue []model.QueueItem, history []string)
+	onChange func(queue []model.QueueItem, history []string, rotation model.RotationState)
 }
 
 func NewQueueCoordinator() *QueueCoordinator {
 	return &QueueCoordinator{rotation: model.RotationState{Mode: model.RotationRoundRobin}}
 }
 
-func (q *QueueCoordinator) SetOnChange(callback func([]model.QueueItem, []string)) {
+func (q *QueueCoordinator) SetOnChange(callback func([]model.QueueItem, []string, model.RotationState)) {
 	lockDo(&q.mu, func() { q.onChange = callback })
 }
 
-func cloneQueue(items []model.QueueItem, history []string) ([]model.QueueItem, []string) {
-	return slices.Clone(items), slices.Clone(history)
+func cloneRotation(rotation model.RotationState) model.RotationState {
+	rotation.SingerNames = slices.Clone(rotation.SingerNames)
+	return rotation
 }
 
 func (q *QueueCoordinator) snapshotLocked() ([]model.QueueItem, []string) {
-	return cloneQueue(q.items, q.history)
+	return slices.Clone(q.items), slices.Clone(q.history)
 }
 
 func (q *QueueCoordinator) publishLocked() {
 	if q.onChange != nil {
 		items, history := q.snapshotLocked()
-		go q.onChange(items, history)
+		rotation := cloneRotation(q.rotation)
+		go q.onChange(items, history, rotation)
 	}
 }
 
@@ -229,10 +231,22 @@ func (q *QueueCoordinator) AssignSinger(entryID string, singer *string) bool {
 }
 
 func (q *QueueCoordinator) Rotation() model.RotationState {
-	return locked(&q.mu, func() model.RotationState {
-		state := q.rotation
+	return locked(&q.mu, func() model.RotationState { return cloneRotation(q.rotation) })
+}
+
+func (q *QueueCoordinator) SetRotationState(state model.RotationState) {
+	lockDo(&q.mu, func() {
 		state.SingerNames = slices.Clone(state.SingerNames)
-		return state
+		if len(state.SingerNames) == 0 {
+			state.CurrentIndex = 0
+		} else {
+			state.CurrentIndex = min(max(state.CurrentIndex, 0), len(state.SingerNames)-1)
+		}
+		if state.Mode == "" {
+			state.Mode = model.RotationRoundRobin
+		}
+		q.rotation = state
+		q.publishLocked()
 	})
 }
 
@@ -244,6 +258,7 @@ func (q *QueueCoordinator) SetRotationSingers(singers []string) {
 	} else {
 		q.rotation.CurrentIndex %= len(singers)
 	}
+	q.publishLocked()
 	q.mu.Unlock()
 }
 
@@ -258,6 +273,7 @@ func (q *QueueCoordinator) AdvanceRotation() {
 	if len(q.rotation.SingerNames) > 0 {
 		q.rotation.CurrentIndex = (q.rotation.CurrentIndex + 1) % len(q.rotation.SingerNames)
 	}
+	q.publishLocked()
 	q.mu.Unlock()
 }
 

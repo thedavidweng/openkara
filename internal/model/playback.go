@@ -99,6 +99,7 @@ type RotationMode string
 
 const (
 	RotationRoundRobin RotationMode = "round_robin"
+	RotationSingle     RotationMode = "single"
 )
 
 type RotationState struct {

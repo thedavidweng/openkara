@@ -1235,6 +1235,10 @@ func (s *Service) SetRotationSingers(ctx context.Context, singers []string) erro
 		return db.SetRotationState(ctx, st)
 	})
 }
+
+func (s *Service) SetRotationState(ctx context.Context, state model.RotationState) error {
+	return s.withDBErr(func(db *cache.DB) error { return db.SetRotationState(ctx, state) })
+}
 func (s *Service) AssignSingerToQueueEntry(ctx context.Context, entryID string, singer *string) error {
 	return s.withDBErr(func(db *cache.DB) error { return db.SetQueueEntrySinger(ctx, entryID, singer) })
 }

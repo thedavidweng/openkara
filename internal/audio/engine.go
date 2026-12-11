@@ -18,8 +18,9 @@ import (
 )
 
 type QueueUpdate struct {
-	Queue   []model.QueueItem
-	History []string
+	Queue    []model.QueueItem
+	History  []string
+	Rotation model.RotationState
 }
 
 type Hooks struct {
@@ -148,9 +149,9 @@ func NewEngine(resolver SongResolver, options ...EngineOption) *Engine {
 	for _, option := range options {
 		option(e)
 	}
-	e.QueueCoordinator.SetOnChange(func(queue []model.QueueItem, history []string) {
+	e.QueueCoordinator.SetOnChange(func(queue []model.QueueItem, history []string, rotation model.RotationState) {
 		if hook := e.currentHooks().Queue; hook != nil {
-			hook(QueueUpdate{Queue: queue, History: history})
+			hook(QueueUpdate{Queue: queue, History: history, Rotation: rotation})
 		}
 		e.kickPreload()
 	})

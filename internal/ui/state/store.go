@@ -457,6 +457,9 @@ func (s *Store) RefreshLibrary() {
 			rotation, err = library.RotationState(ctx)
 		}
 		if err == nil {
+			if audioService := s.services().Audio; audioService != nil {
+				audioService.SetRotationState(rotation)
+			}
 			s.dispatch(func() {
 				setSlice(s.Songs, songs)
 				setSlice(s.Playlists, playlists)

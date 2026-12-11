@@ -415,3 +415,50 @@ func TestStartupChoosesMissingLibraryRecovery(t *testing.T) {
 		t.Fatalf("missing-library startup view = %q, want %q", got, appstate.ViewMissingLibrary)
 	}
 }
+
+func TestRotationStateSyncsToEngineAndPersistsAutoAdvance(t *testing.T) {
+	ctx := context.Background()
+	factory, _ := audio.NewHeadlessPlayerFactory()
+	rt, err := app.NewRuntime(ctx, app.RuntimeOptions{
+		AppDataDir:        t.TempDir(),
+		LibraryRoot:       t.TempDir(),
+		Credentials:       credentials.NewMemoryStore(),
+		PlayerFactory:     factory,
+		AllowLoopbackHTTP: true,
+	})
+	if err != nil {
+		t.Fatalf("NewRuntime: %v", err)
+	}
+	poster := &queuedPoster{}
+	desktop := NewApp(rt, poster.post)
+	defer desktop.Close()
+
+	sourceDir := t.TempDir()
+	wavPath := filepath.Join(sourceDir, "Rotation.wav")
+	writeWAV(t, wavPath)
+	imported, err := rt.Services.Library.ImportSongs(ctx, []string{wavPath}, model.ImportSongsOptions{})
+	if err != nil || len(imported.Imported) != 1 {
+		t.Fatalf("ImportSongs: %+v %v", imported, err)
+	}
+	initial := model.RotationState{SingerNames: []string{"Aiko", "Ben"}, CurrentIndex: 1, Mode: model.RotationRoundRobin, Active: true}
+	if err := rt.Services.Library.SetRotationState(ctx, initial); err != nil {
+		t.Fatalf("SetRotationState: %v", err)
+	}
+	desktop.Store.RefreshLibrary()
+	drainUntil(t, poster, func() bool { return desktop.Store.Rotation.Peek().Active })
+	if len(desktop.Store.Rotation.Peek().SingerNames) != 2 || desktop.Store.Rotation.Peek().CurrentIndex != 1 {
+		t.Fatalf("store rotation did not load: %+v", desktop.Store.Rotation.Peek())
+	}
+
+	queue, err := rt.Services.Audio.Enqueue(ctx, []string{imported.Imported[0].Hash}, "")
+	if err != nil {
+		t.Fatalf("Enqueue: %v", err)
+	}
+	if len(queue) != 1 || queue[0].Singer == nil || *queue[0].Singer != "Ben" {
+		t.Fatalf("engine did not use the persisted rotation position: %+v", queue)
+	}
+	drainUntil(t, poster, func() bool {
+		state, err := rt.Services.Library.RotationState(ctx)
+		return err == nil && state.CurrentIndex == 0
+	})
+}
