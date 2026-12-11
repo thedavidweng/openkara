@@ -183,6 +183,81 @@ func parseTimestampTag(tag string) (uint64, bool, error) {
 	return minutes*60_000 + seconds*1_000 + fractionMS, true, nil
 }
 
+func nonLatinScriptRune(r rune) bool {
+	for _, span := range [][2]rune{
+		{0x3040, 0x30ff}, {0x4e00, 0x9fff}, {0xac00, 0xd7af}, {0x0400, 0x04ff},
+		{0x0900, 0x097f}, {0x0a80, 0x0aff}, {0x0a00, 0x0a7f}, {0x0c00, 0x0c7f},
+		{0x0c80, 0x0cff}, {0x0b00, 0x0b7f}, {0x0b80, 0x0bff}, {0x0d00, 0x0d7f},
+		{0x0980, 0x09ff}, {0x0600, 0x06ff}, {0x0590, 0x05ff}, {0x0e00, 0x0e7f},
+	} {
+		if r >= span[0] && r <= span[1] {
+			return true
+		}
+	}
+	return false
+}
+
+func isLatinScriptText(text string) bool {
+	hasLetter := false
+	for _, r := range text {
+		if nonLatinScriptRune(r) {
+			return false
+		}
+		hasLetter = hasLetter || unicode.IsLetter(r)
+	}
+	return hasLetter
+}
+
+func lineNeedsRomanization(line model.LyricLine) bool {
+	text := strings.TrimSpace(line.Text)
+	return text != "" && !isLatinScriptText(text)
+}
+
+func transcriptionCandidate(line model.LyricLine) bool {
+	return strings.TrimSpace(line.Text) != "" && len(line.Words) == 0 && isLatinScriptText(line.Text)
+}
+
+func companionTimestampClose(a, b uint64) bool {
+	if a > b {
+		return a-b <= 50
+	}
+	return b-a <= 50
+}
+
+func splitCompanionRomanization(lines []model.LyricLine) []model.LyricLine {
+	primaryCount, pairCount := 0, 0
+	for i, line := range lines {
+		if lineNeedsRomanization(line) {
+			primaryCount++
+		}
+		if i > 0 && companionTimestampClose(lines[i-1].TimeMS, line.TimeMS) && lineNeedsRomanization(lines[i-1]) && transcriptionCandidate(line) {
+			pairCount++
+		}
+	}
+	if pairCount < 3 || primaryCount == 0 || pairCount*2 < primaryCount {
+		return lines
+	}
+
+	kept := make([]model.LyricLine, 0, len(lines))
+	romans := make([]string, 0, len(lines))
+	for _, line := range lines {
+		previousIndex := len(kept) - 1
+		if previousIndex >= 0 && romans[previousIndex] == "" && companionTimestampClose(kept[previousIndex].TimeMS, line.TimeMS) && lineNeedsRomanization(kept[previousIndex]) && transcriptionCandidate(line) {
+			romans[previousIndex] = strings.TrimSpace(line.Text)
+			continue
+		}
+		kept = append(kept, line)
+		romans = append(romans, "")
+	}
+	for i := range kept {
+		if romans[i] != "" && (kept[i].Roman == nil || strings.TrimSpace(*kept[i].Roman) == "") {
+			roman := romans[i]
+			kept[i].Roman = &roman
+		}
+	}
+	return kept
+}
+
 func HasWordTokens(lines []model.LyricLine) bool {
 	for _, line := range lines {
 		if len(line.Words) > 0 {

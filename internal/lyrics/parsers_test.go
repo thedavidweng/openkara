@@ -81,3 +81,42 @@ func TestTTMLWordBackgroundAgentsAndTranslations(t *testing.T) {
 		t.Fatalf("bad roman: %+v", line.Roman)
 	}
 }
+
+func TestDocumentFromRawLiftsCompanionRomanization(t *testing.T) {
+	raw := "[00:00.85]どうでもいいような 夜だけど\n" +
+		"[00:00.85]doudemoiiyouna yorudakedo\n" +
+		"[00:04.85]響めき 煌めきと君も\n" +
+		"[00:04.85]kyoumeki koumekitokunmo\n" +
+		"[00:25.81]まだ止まった 刻む針も\n" +
+		"[00:25.86]madatomatta kizamuharimo\n"
+	doc, err := documentFromRaw("song", raw, nil, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(doc.Lines) != 3 {
+		t.Fatalf("companion rows were not removed: %+v", doc.Lines)
+	}
+	for i, want := range []string{"doudemoiiyouna yorudakedo", "kyoumeki koumekitokunmo", "madatomatta kizamuharimo"} {
+		if doc.Lines[i].Roman == nil || *doc.Lines[i].Roman != want {
+			t.Fatalf("line %d roman = %+v, want %q", i, doc.Lines[i].Roman, want)
+		}
+	}
+}
+
+func TestDocumentFromRawKeepsGenuineEnglishLyricAfterUnpairedLine(t *testing.T) {
+	raw := "[00:01.00]日本語のA\n" +
+		"[00:01.00]nihongo no A\n" +
+		"[00:02.00]日本語のB\n" +
+		"[00:02.00]nihongo no B\n" +
+		"[00:03.00]日本語のC\n" +
+		"[00:03.00]nihongo no C\n" +
+		"[00:04.00]日本語のD\n" +
+		"[00:05.00]I love you\n"
+	doc, err := documentFromRaw("song", raw, nil, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(doc.Lines) != 5 || doc.Lines[4].Text != "I love you" {
+		t.Fatalf("genuine English lyric was absorbed or misordered: %+v", doc.Lines)
+	}
+}

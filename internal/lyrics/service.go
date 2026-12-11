@@ -135,6 +135,7 @@ func documentFromRaw(songID, raw string, source *model.LyricsSource, offsetMS in
 	if err != nil {
 		return model.LyricsDocument{}, err
 	}
+	lines = splitCompanionRomanization(lines)
 	timing := model.LyricsTimingLine
 	if HasWordTokens(lines) {
 		timing = model.LyricsTimingWord
