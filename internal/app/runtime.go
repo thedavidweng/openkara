@@ -257,7 +257,11 @@ func NewRuntime(ctx context.Context, opts RuntimeOptions) (*Runtime, error) {
 		ExecutionProvider: appCfg.EffectiveExecutionProvider(),
 		StemStore:         librarySvc.SeparatorStemStore(),
 	})
-	rt.lyrics = &LyricsService{config: cfg}
+	rt.lyrics = &LyricsService{config: cfg, onMutation: func() {
+		if id := cfg.Config().ActiveLibraryID; id != nil {
+			remoteSvc.MarkDirty(*id)
+		}
+	}}
 	rt.phone = phone.NewService(phone.Options{
 		CertPath:   filepath.Join(appDataDir, "phone-remote", "certificate.json"),
 		Backend:    phone.NewBackend(librarySvc, audioEngine, rt.lyrics, microphone),
@@ -464,12 +468,13 @@ func decodeSongPCM(ctx context.Context, song model.Song) (audio.PCM, error) {
 }
 
 type LyricsService struct {
-	config   *config.Manager
-	onUpdate func(lyrics.Update)
-	mu       sync.Mutex
-	key      string
-	svc      *lyrics.Service
-	closed   bool
+	config     *config.Manager
+	onUpdate   func(lyrics.Update)
+	onMutation func()
+	mu         sync.Mutex
+	key        string
+	svc        *lyrics.Service
+	closed     bool
 }
 
 func (d *LyricsService) active() (*lyrics.Service, error) {
@@ -489,7 +494,7 @@ func (d *LyricsService) active() (*lyrics.Service, error) {
 	if d.svc != nil {
 		_ = d.svc.Close()
 	}
-	svc, err := lyrics.New(lyrics.Options{DBPath: key, LibraryRoot: root, OnUpdate: d.onUpdate})
+	svc, err := lyrics.New(lyrics.Options{DBPath: key, LibraryRoot: root, OnUpdate: d.onUpdate, OnMutation: d.onMutation})
 	if err != nil {
 		return nil, err
 	}

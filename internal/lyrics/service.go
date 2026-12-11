@@ -30,6 +30,7 @@ type Options struct {
 	LrcAPIURL    string
 	TrackFetcher TrackFetcher
 	OnUpdate     func(Update)
+	OnMutation   func()
 }
 
 type Service struct {
@@ -40,6 +41,7 @@ type Service struct {
 	lrcapi      *LrcAPIClient
 	track       TrackFetcher
 	onUpdate    func(Update)
+	onMutation  func()
 }
 
 func New(opts Options) (*Service, error) {
@@ -50,7 +52,7 @@ func New(opts Options) (*Service, error) {
 	if err != nil {
 		return nil, err
 	}
-	s := &Service{db: db, libraryRoot: opts.LibraryRoot, track: opts.TrackFetcher, onUpdate: opts.OnUpdate}
+	s := &Service{db: db, libraryRoot: opts.LibraryRoot, track: opts.TrackFetcher, onUpdate: opts.OnUpdate, onMutation: opts.OnMutation}
 	s.amll, s.lrclib, s.lrcapi = NewAMLLClient(opts.AMLLBaseURL), NewLRCLIBClient(opts.LRCLIBURL), NewLrcAPIClient(opts.LrcAPIURL)
 	s.amll.HTTP, s.lrclib.HTTP, s.lrcapi.HTTP = opts.HTTP, opts.HTTP, opts.HTTP
 	return s, nil
@@ -122,8 +124,17 @@ func wordTimedProbeFresh(entry *cachedLyrics) bool {
 	return entry != nil && entry.wordTimedCheckedAt != nil && unixNow()-*entry.wordTimedCheckedAt <= 7*24*60*60
 }
 
+func (s *Service) notifyMutation() {
+	if s.onMutation != nil {
+		s.onMutation()
+	}
+}
 func (s *Service) upsert(ctx context.Context, songID, raw string, source model.LyricsSource, offsetMS int64, probe *int64) error {
-	return s.db.UpsertLyrics(ctx, cache.LyricsCacheEntry{SongHash: songID, LRC: raw, Source: dbSource(source), OffsetMS: offsetMS, FetchedAt: unixNow(), WordTimedCheckedAt: probe})
+	if err := s.db.UpsertLyrics(ctx, cache.LyricsCacheEntry{SongHash: songID, LRC: raw, Source: dbSource(source), OffsetMS: offsetMS, FetchedAt: unixNow(), WordTimedCheckedAt: probe}); err != nil {
+		return err
+	}
+	s.notifyMutation()
+	return nil
 }
 
 func (s *Service) markAbsent(ctx context.Context, songID string) {
@@ -416,6 +427,103 @@ func (s *Service) RetryWordTimed(ctx context.Context, songID string) (model.Lyri
 	return s.FetchOnline(ctx, songID)
 }
 
+func optionalString(value string) *string {
+	if value == "" {
+		return nil
+	}
+	return &value
+}
+func fileStemLower(path string) string {
+	base := filepath.Base(filepath.FromSlash(path))
+	return strings.ToLower(strings.TrimSuffix(base, filepath.Ext(base)))
+}
+func (s *Service) ImportFiles(ctx context.Context, paths []string) (model.ImportLyricsResult, error) {
+	songs, err := s.db.ListSongs(ctx)
+	if err != nil {
+		return model.ImportLyricsResult{}, err
+	}
+	result := model.ImportLyricsResult{Matched: []model.LyricsMatch{}, Unmatched: []string{}}
+	for _, path := range paths {
+		data, err := os.ReadFile(path)
+		if err != nil {
+			result.Unmatched = append(result.Unmatched, path)
+			continue
+		}
+		content := string(data)
+		stem := fileStemLower(path)
+		var found *model.Song
+		for i := range songs {
+			song := &songs[i]
+			if song.FilePath != nil && fileStemLower(*song.FilePath) == stem {
+				found = song
+				break
+			}
+		}
+		if found == nil {
+			metadata := ParseLRCMetadata(content)
+			if metadata.Artist != "" && metadata.Title != "" {
+				artist, title := strings.ToLower(metadata.Artist), strings.ToLower(metadata.Title)
+				for i := range songs {
+					song := &songs[i]
+					songArtist, songTitle := "", ""
+					if song.Artist != nil {
+						songArtist = strings.ToLower(*song.Artist)
+					}
+					if song.Title != nil {
+						songTitle = strings.ToLower(*song.Title)
+					}
+					if songArtist == artist && songTitle == title {
+						found = song
+						break
+					}
+				}
+			}
+		}
+		if found == nil {
+			result.Unmatched = append(result.Unmatched, path)
+			continue
+		}
+		if err := s.upsert(ctx, found.Hash, content, model.LyricsSourceManual, OffsetMSForRaw(content), nil); err != nil {
+			result.Unmatched = append(result.Unmatched, path)
+			continue
+		}
+		source := model.LyricsSourceManual
+		if doc, err := documentFromRaw(found.Hash, content, &source, OffsetMSForRaw(content)); err == nil {
+			s.publish(found.Hash, &doc)
+		}
+		result.Matched = append(result.Matched, model.LyricsMatch{SongID: found.Hash, LRCPath: path, SongTitle: found.Title, SongArtist: found.Artist})
+	}
+	return result, nil
+}
+
+func (s *Service) ExtractEmbedded(ctx context.Context, songID string) (model.LyricsDocument, error) {
+	song, err := s.song(ctx, songID)
+	if err != nil {
+		return model.LyricsDocument{}, err
+	}
+	if song.filePath == "" || song.container == "zip" || s.libraryRoot == "" {
+		return model.LyricsDocument{}, errors.New("embedded lyrics are unavailable for this song")
+	}
+	path := filepath.Join(s.libraryRoot, filepath.FromSlash(song.filePath))
+	file, err := os.Open(path)
+	if err != nil {
+		return model.LyricsDocument{}, err
+	}
+	metadata, readErr := tag.ReadFrom(file)
+	closeErr := file.Close()
+	if readErr != nil {
+		return model.LyricsDocument{}, readErr
+	}
+	if closeErr != nil {
+		return model.LyricsDocument{}, closeErr
+	}
+	raw := strings.TrimSpace(metadata.Lyrics())
+	if raw == "" {
+		return model.LyricsDocument{}, errors.New("no embedded lyrics found")
+	}
+	return s.storeDocument(ctx, songID, raw, model.LyricsSourceEmbedded, nil)
+}
+
 func (s *Service) Save(ctx context.Context, songID string, rawLRC string) error {
 	rawLRC = strings.TrimSpace(rawLRC)
 	if rawLRC == "" {
@@ -448,9 +556,42 @@ func (s *Service) Import(ctx context.Context, songID, sourcePath string) error {
 func (s *Service) Delete(ctx context.Context, songID string) error {
 	_, err := s.db.ExecContext(ctx, `DELETE FROM lyrics WHERE song_hash=?`, songID)
 	if err == nil {
+		s.notifyMutation()
 		s.publish(songID, nil)
 	}
 	return err
+}
+func (s *Service) DeleteAll(ctx context.Context) (int, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT song_hash FROM lyrics`)
+	if err != nil {
+		return 0, err
+	}
+	var ids []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			rows.Close()
+			return 0, err
+		}
+		ids = append(ids, id)
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return 0, err
+	}
+	rows.Close()
+	result, err := s.db.ExecContext(ctx, `DELETE FROM lyrics`)
+	if err != nil {
+		return 0, err
+	}
+	affected, _ := result.RowsAffected()
+	if affected > 0 {
+		s.notifyMutation()
+		for _, id := range ids {
+			s.publish(id, nil)
+		}
+	}
+	return int(affected), nil
 }
 
 func (s *Service) SetOffset(ctx context.Context, songID string, offsetMS int64) error {
@@ -461,6 +602,7 @@ func (s *Service) SetOffset(ctx context.Context, songID string, offsetMS int64) 
 	if affected, _ := result.RowsAffected(); affected == 0 {
 		return fmt.Errorf("lyrics not found: %s", songID)
 	}
+	s.notifyMutation()
 	if entry, err := s.cacheEntry(ctx, songID); err == nil && entry != nil && entry.source != "absent" {
 		source := ipcSource(entry.source)
 		if doc, err := documentFromRaw(songID, entry.raw, &source, offsetMS); err == nil {
@@ -475,6 +617,9 @@ func (s *Service) InvalidateDeletedSongs(ctx context.Context, songIDs []string) 
 		if _, err := s.db.ExecContext(ctx, `DELETE FROM lyrics WHERE song_hash=?`, songID); err != nil {
 			return err
 		}
+	}
+	if len(songIDs) > 0 {
+		s.notifyMutation()
 	}
 	return nil
 }

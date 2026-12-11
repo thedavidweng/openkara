@@ -74,6 +74,18 @@ type LyricsFetchResult struct {
 	WordTimedCheckedAt *int64
 }
 
+type LyricsMatch struct {
+	SongID     string
+	LRCPath    string
+	SongTitle  *string
+	SongArtist *string
+}
+
+type ImportLyricsResult struct {
+	Matched   []LyricsMatch
+	Unmatched []string
+}
+
 type PlainTextPageState struct {
 	PageIndex        int
 	PageCount        int

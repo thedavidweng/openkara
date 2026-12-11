@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -214,5 +215,145 @@ func TestFetchOnlineRejectsMismatchedLRCLIBMetadata(t *testing.T) {
 	}
 	if len(doc.Lines) != 0 || doc.RawLRC != "" {
 		t.Fatalf("wrong lyrics were attached: %+v", doc)
+	}
+}
+
+func writeID3LyricsFixture(t *testing.T, path, lyrics string) {
+	t.Helper()
+	payload := append([]byte{3, 'e', 'n', 'g', 0}, []byte(lyrics)...)
+	size := len(payload)
+	frame := []byte{'U', 'S', 'L', 'T', byte(size >> 24), byte(size >> 16), byte(size >> 8), byte(size), 0, 0}
+	tagBytes := append(frame, payload...)
+	tagSize := len(tagBytes)
+	header := []byte{'I', 'D', '3', 4, 0, 0, byte(tagSize >> 21 & 0x7f), byte(tagSize >> 14 & 0x7f), byte(tagSize >> 7 & 0x7f), byte(tagSize & 0x7f)}
+	data := append(header, tagBytes...)
+	data = append(data, make([]byte, 128)...)
+	if err := os.WriteFile(path, data, 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestImportLyricsFilesMatchesStemThenMetadata(t *testing.T) {
+	server := httptest.NewServer(http.NotFoundHandler())
+	defer server.Close()
+	service := newLyricsService(t, server.URL)
+	ctx := context.Background()
+	for _, fixture := range []struct{ id, path, title, artist string }{
+		{"stem-song", "media/Track One.mp3", "Other", "Other"},
+		{"meta-song", "media/random-hash.mp3", "Exact Title", "Exact Artist"},
+	} {
+		if err := EnsureSongForTest(ctx, service.DB(), fixture.id, fixture.path, fixture.title, fixture.artist, 100000); err != nil {
+			t.Fatal(err)
+		}
+	}
+	dir := t.TempDir()
+	byStem := filepath.Join(dir, "track one.lrc")
+	byMeta := filepath.Join(dir, "unrelated-name.lrc")
+	missing := filepath.Join(dir, "missing.lrc")
+	if err := os.WriteFile(byStem, []byte("[offset:120]\n[00:01.00]stem"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(byMeta, []byte("[ti:Exact Title]\n[ar:Exact Artist]\n[offset:-40]\n[00:01.00]meta"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	result, err := service.ImportFiles(ctx, []string{byStem, byMeta, missing})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Matched) != 2 || len(result.Unmatched) != 1 || result.Unmatched[0] != missing {
+		t.Fatalf("import result %#v", result)
+	}
+	stemEntry, err := service.cacheEntry(ctx, "stem-song")
+	if err != nil || stemEntry == nil || stemEntry.offsetMS != 120 || stemEntry.source != "manual" {
+		t.Fatalf("stem cache %#v %v", stemEntry, err)
+	}
+	metaEntry, err := service.cacheEntry(ctx, "meta-song")
+	if err != nil || metaEntry == nil || metaEntry.offsetMS != -40 {
+		t.Fatalf("metadata cache %#v %v", metaEntry, err)
+	}
+}
+
+func TestDeleteAllCachedLyricsReturnsCount(t *testing.T) {
+	server := httptest.NewServer(http.NotFoundHandler())
+	defer server.Close()
+	service := newLyricsService(t, server.URL)
+	ctx := context.Background()
+	for _, id := range []string{"one", "two"} {
+		if err := EnsureSongForTest(ctx, service.DB(), id, "x.mp3", "Title", "Artist", 100000); err != nil {
+			t.Fatal(err)
+		}
+		if err := service.Save(ctx, id, "[00:01.00]hello"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	count, err := service.DeleteAll(ctx)
+	if err != nil || count != 2 {
+		t.Fatalf("delete all count %d err %v", count, err)
+	}
+	for _, id := range []string{"one", "two"} {
+		entry, err := service.cacheEntry(ctx, id)
+		if err != nil || entry != nil {
+			t.Fatalf("entry %s %#v %v", id, entry, err)
+		}
+	}
+}
+
+func TestExtractEmbeddedLyricsReplacesCache(t *testing.T) {
+	server := httptest.NewServer(http.NotFoundHandler())
+	defer server.Close()
+	libraryRoot := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(libraryRoot, "media"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	writeID3LyricsFixture(t, filepath.Join(libraryRoot, "media", "embedded.mp3"), "[offset:75]\n[00:01.00]embedded")
+	service, err := New(Options{DBPath: filepath.Join(t.TempDir(), "openkara.db"), LibraryRoot: libraryRoot, AMLLBaseURL: server.URL, LRCLIBURL: server.URL, LrcAPIURL: server.URL})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer service.Close()
+	ctx := context.Background()
+	if err := EnsureSongForTest(ctx, service.DB(), "embedded", "media/embedded.mp3", "Title", "Artist", 100000); err != nil {
+		t.Fatal(err)
+	}
+	if err := service.Save(ctx, "embedded", "[00:02.00]manual"); err != nil {
+		t.Fatal(err)
+	}
+	doc, err := service.ExtractEmbedded(ctx, "embedded")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if doc.Source == nil || *doc.Source != model.LyricsSourceEmbedded || doc.OffsetMS != 75 || doc.RawLRC == "" {
+		t.Fatalf("embedded doc %#v", doc)
+	}
+	entry, _ := service.cacheEntry(ctx, "embedded")
+	if entry == nil || entry.source != "embedded" {
+		t.Fatalf("cache was not replaced %#v", entry)
+	}
+}
+
+func TestLyricsMutationsNotifyHook(t *testing.T) {
+	server := httptest.NewServer(http.NotFoundHandler())
+	defer server.Close()
+	var calls int
+	service, err := New(Options{DBPath: filepath.Join(t.TempDir(), "openkara.db"), AMLLBaseURL: server.URL, LRCLIBURL: server.URL, LrcAPIURL: server.URL, OnMutation: func() { calls++ }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer service.Close()
+	ctx := context.Background()
+	if err := EnsureSongForTest(ctx, service.DB(), "song", "x.mp3", "Title", "Artist", 100000); err != nil {
+		t.Fatal(err)
+	}
+	if err := service.Save(ctx, "song", "[00:01.00]hello"); err != nil {
+		t.Fatal(err)
+	}
+	if err := service.SetOffset(ctx, "song", 10); err != nil {
+		t.Fatal(err)
+	}
+	if err := service.Delete(ctx, "song"); err != nil {
+		t.Fatal(err)
+	}
+	if calls != 3 {
+		t.Fatalf("mutation calls %d", calls)
 	}
 }
