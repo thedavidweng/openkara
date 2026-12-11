@@ -124,14 +124,27 @@ func (s *Service) AddLocalLibrary(ctx context.Context, rootPath string) (model.L
 }
 func (s *Service) SelectLibrary(ctx context.Context, libraryID *string) (model.LibraryRegistrySnapshot, error) {
 	if libraryID != nil {
-		found := false
+		var selected *model.RegisteredLibrary
 		for _, l := range s.cfg.Config().Libraries {
 			if l.ID == *libraryID {
-				found = true
+				copy := l
+				selected = &copy
 			}
 		}
-		if !found {
+		if selected == nil {
 			return model.LibraryRegistrySnapshot{}, fmt.Errorf("library %s not found", *libraryID)
+		}
+		rootPath := selected.RootPath
+		if selected.Kind == model.LibraryKindRemote || selected.Kind == model.LibraryKindSyncedFolder {
+			if selected.CachedDBPath == nil || *selected.CachedDBPath == "" {
+				return model.LibraryRegistrySnapshot{}, errors.New("remote repository is missing a cached working copy")
+			}
+			if selected.Kind == model.LibraryKindRemote {
+				rootPath = filepath.Dir(*selected.CachedDBPath)
+			}
+		}
+		if _, err := OpenRoot(rootPath); err != nil {
+			return model.LibraryRegistrySnapshot{}, err
 		}
 	}
 	if err := s.cfg.Update(func(c *config.AppConfig) { c.ActiveLibraryID = libraryID }); err != nil {

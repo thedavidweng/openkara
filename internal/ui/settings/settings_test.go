@@ -1,6 +1,7 @@
 package settings
 
 import (
+	"context"
 	"encoding/base64"
 	"fmt"
 	"io"
@@ -15,7 +16,9 @@ import (
 
 	"github.com/egoist/mygo/ui"
 	"github.com/thedavidweng/openkara/internal/app"
+	"github.com/thedavidweng/openkara/internal/config"
 	"github.com/thedavidweng/openkara/internal/i18n"
+	"github.com/thedavidweng/openkara/internal/library"
 	"github.com/thedavidweng/openkara/internal/model"
 	"github.com/thedavidweng/openkara/internal/sourcehost"
 	appstate "github.com/thedavidweng/openkara/internal/ui/state"
@@ -24,6 +27,31 @@ import (
 func testStore(t *testing.T) *appstate.Store {
 	t.Helper()
 	return appstate.NewStore(&app.Services{I18n: i18n.Must("en")}, func(fn func()) { fn() })
+}
+
+type settingsPoster struct {
+	mu    sync.Mutex
+	queue []func()
+}
+
+func (p *settingsPoster) post(fn func()) {
+	p.mu.Lock()
+	p.queue = append(p.queue, fn)
+	p.mu.Unlock()
+}
+
+func (p *settingsPoster) drain() {
+	for {
+		p.mu.Lock()
+		if len(p.queue) == 0 {
+			p.mu.Unlock()
+			return
+		}
+		fn := p.queue[0]
+		p.queue = p.queue[1:]
+		p.mu.Unlock()
+		fn()
+	}
 }
 
 func frame(t *testing.T, tester *ui.Tester) {
@@ -379,6 +407,52 @@ func TestMissingLibraryRecoveryNamesPathAndActions(t *testing.T) {
 		if !tester.HasText(text) {
 			t.Fatalf("recovery text %q missing; texts: %v", text, tester.Texts())
 		}
+	}
+}
+
+func TestMissingLibraryRetryShowsInlineError(t *testing.T) {
+	cfg, err := config.Open(filepath.Join(t.TempDir(), "config"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	librarySvc, err := library.NewService(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer librarySvc.Close()
+	root := filepath.Join(t.TempDir(), "missing")
+	snap, err := librarySvc.AddLocalLibrary(context.Background(), root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.RemoveAll(root); err != nil {
+		t.Fatal(err)
+	}
+	snap, err = librarySvc.RegistrySnapshot(context.Background())
+	if err != nil || snap.ActiveLibraryUnavailable == nil {
+		t.Fatalf("snapshot %#v %v", snap, err)
+	}
+	poster := &settingsPoster{}
+	store := appstate.NewStore(&app.Services{I18n: i18n.Must("en"), Library: librarySvc}, poster.post)
+	store.LibraryStatus.Set(appstate.LibraryStatus{Ready: true, Registry: snap})
+	tester := ui.NewTester(func() { MissingLibraryRecoveryView(store) }, 900, 700)
+	defer tester.Close()
+	frame(t, tester)
+	if err := tester.Click("Try again"); err != nil {
+		t.Fatalf("click retry: %v", err)
+	}
+	for range 50 {
+		poster.drain()
+		frame(t, tester)
+		if _, ok := tester.AccessByRole(ui.RoleAlert, ""); ok {
+			break
+		}
+	}
+	if _, ok := tester.AccessByRole(ui.RoleAlert, ""); !ok {
+		t.Fatalf("retry error alert missing; texts: %v", tester.Texts())
+	}
+	if len(store.Toasts.Peek()) != 0 {
+		t.Fatalf("retry error used a toast instead of inline feedback: %#v", store.Toasts.Peek())
 	}
 }
 

@@ -134,9 +134,37 @@ func setupLanguageStep(store *appstate.Store, step *ui.Signal[int]) {
 	})
 }
 
+func runMissingLibraryRecovery(store *appstate.Store, recoveryError *ui.Signal[string], action func(context.Context) error) {
+	if action == nil {
+		return
+	}
+	recoveryError.Set("")
+	go func() {
+		err := action(context.Background())
+		store.Post(func() {
+			if err != nil {
+				recoveryError.Set(err.Error())
+				return
+			}
+			store.RefreshLibrary()
+			store.RefreshRemote()
+		})
+	}()
+}
+
+func recoveryAction(title, description string, onClick func()) ui.Element {
+	return ui.Button("").Label(title).OnClick(onClick).Style(style.Width(style.Fill), style.Padding(9, 11), style.Align(style.Start), style.Gap(2), style.BorderWidth(1), style.BorderColor(style.Palette.Border), style.Background(style.Palette.Surface), style.Radius(8)).Children(func() {
+		ui.Text(title).Style(style.FontSize(13), style.FontWeight(style.Semibold), style.TextColor(style.Palette.Text))
+		if description != "" {
+			ui.Text(description).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted), style.LineHeight(1.25))
+		}
+	})
+}
+
 // MissingLibraryRecoveryView names the unavailable path and offers recovery
 // without making the user inspect configuration files.
 func MissingLibraryRecoveryView(store *appstate.Store) ui.Element {
+	recoveryError := ui.NewSignal("")
 	return centeredView(440, func() {
 		ui.Text(trd(store, "libraryRecovery.title")).Style(style.FontSize(20), style.FontWeight(style.Semibold))
 		ui.Text(func() string {
@@ -152,21 +180,50 @@ func MissingLibraryRecoveryView(store *appstate.Store) ui.Element {
 			}
 			return tr(store, key)
 		}).Style(style.FontSize(13), style.TextColor(style.Palette.TextMuted), style.LineHeight(1.35))
+		ui.Show(func() bool { return recoveryError.Get() != "" }, func() {
+			ui.Text(func() string { return recoveryError.Get() }).Role(ui.RoleAlert).Style(style.FontSize(12), style.TextColor(style.Palette.Danger), style.LineHeight(1.3))
+		})
 		ui.Column().Style(style.Width(style.Fill), style.Gap(8)).Children(func() {
-			ui.PrimaryButton(trd(store, "libraryRecovery.retry")).OnClick(func() {
-				if store.Services != nil && store.Services.Library != nil {
-					svcTask(store, "libraryRecovery.retry", func(ctx context.Context) error {
-						_, err := store.Services.Library.CheckActiveLibraryAvailability(ctx)
-						return err
-					}, store.RefreshLibrary)
+			recoveryAction(tr(store, "libraryRecovery.retry"), tr(store, "libraryRecovery.retryDescription"), func() {
+				if store.Services == nil || store.Services.Library == nil {
+					return
 				}
-			}).Style(style.Width(style.Fill))
-			ui.Button(trd(store, "libraryRecovery.locate")).OnClick(func() {
-				pickFolder(store, tr(store, "libraryRecovery.dialogTitleLocate"), func(path string) { addLocalLibrary(store, path, false, store.RefreshLibrary) })
-			}).Style(style.Width(style.Fill))
-			ui.Button(trd(store, "libraryRecovery.createNew")).OnClick(func() {
-				pickFolder(store, tr(store, "setup.dialogTitleCreate"), func(path string) { addLocalLibrary(store, path, false, store.RefreshLibrary) })
-			}).Style(style.Width(style.Fill))
+				if id := store.LibraryStatus.Peek().Registry.ActiveLibraryID; id != nil {
+					runMissingLibraryRecovery(store, recoveryError, func(ctx context.Context) error {
+						_, err := store.Services.Library.SelectLibrary(ctx, id)
+						return err
+					})
+				}
+			})
+			recoveryAction(tr(store, "libraryRecovery.locate"), tr(store, "libraryRecovery.locateDescription"), func() {
+				pickFolder(store, tr(store, "libraryRecovery.dialogTitleLocate"), func(path string) {
+					runMissingLibraryRecovery(store, recoveryError, func(ctx context.Context) error {
+						if store.Services == nil || store.Services.Library == nil {
+							return nil
+						}
+						snap, err := store.Services.Library.AddLocalLibrary(ctx, path)
+						if err != nil {
+							return err
+						}
+						missingID := store.LibraryStatus.Peek().Registry.ActiveLibraryID
+						if missingID != nil && snap.ActiveLibraryID != nil && *snap.ActiveLibraryID != *missingID {
+							_, _ = store.Services.Library.DeleteLibrary(ctx, *missingID, false)
+						}
+						return nil
+					})
+				})
+			})
+			recoveryAction(tr(store, "libraryRecovery.createNew"), tr(store, "setup.createNewDescription"), func() {
+				pickFolder(store, tr(store, "setup.dialogTitleCreate"), func(path string) {
+					runMissingLibraryRecovery(store, recoveryError, func(ctx context.Context) error {
+						if store.Services == nil || store.Services.Library == nil {
+							return nil
+						}
+						_, err := store.Services.Library.AddLocalLibrary(ctx, path)
+						return err
+					})
+				})
+			})
 		})
 		ui.Dynamic(func() {
 			registry := store.LibraryStatus.Get().Registry
@@ -177,15 +234,22 @@ func MissingLibraryRecoveryView(store *appstate.Store) ui.Element {
 				}
 				lib := lib
 				if !shown {
-					ui.Text(trd(store, "libraryRecovery.switchLibrary")).Style(style.FontSize(12), style.FontWeight(style.Semibold), style.TextColor(style.Palette.TextMuted), style.Padding(10, 0, 0, 0))
+					ui.Text(trd(store, "libraryRecovery.otherLibraries")).Style(style.FontSize(12), style.FontWeight(style.Semibold), style.TextColor(style.Palette.TextMuted), style.Padding(10, 0, 0, 0))
 					shown = true
 				}
-				ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(8), style.Padding(4, 0)).Children(func() {
+				ui.Row().Role(ui.RoleButton).Label(lib.DisplayName).Focusable().OnClick(func() {
+					runMissingLibraryRecovery(store, recoveryError, func(ctx context.Context) error {
+						if store.Services == nil || store.Services.Library == nil {
+							return nil
+						}
+						_, err := store.Services.Library.SelectLibrary(ctx, &lib.ID)
+						return err
+					})
+				}).Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(8), style.Padding(7, 9), style.Radius(7), style.BorderWidth(1), style.BorderColor(style.Palette.Border), style.Background(style.Palette.Surface)).Children(func() {
 					ui.Column().Style(style.Grow(1), style.MinWidth(0.01)).Children(func() {
 						ui.Text(lib.DisplayName).Style(style.FontSize(13))
 						ui.Text(first_nonempty(lib.RootPath, lib.RemotePathDisplay)).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted), style.MaxLines(1))
 					})
-					textButton(trd(store, "settings.library.use"), func() { selectLibrary(store, lib.ID) })
 				})
 			}
 		})

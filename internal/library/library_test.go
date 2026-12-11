@@ -672,3 +672,28 @@ func TestSeparatedStemStorePersistsPortableRowsAndOutbox(t *testing.T) {
 		t.Fatalf("entry %#v", entry)
 	}
 }
+
+func TestSelectLibraryRejectsUnavailableRootBeforeActivating(t *testing.T) {
+	ctx := context.Background()
+	cfg, err := config.Open(filepath.Join(t.TempDir(), "config"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := NewService(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	root := filepath.Join(t.TempDir(), "missing")
+	snap, err := s.AddLocalLibrary(ctx, root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := *snap.ActiveLibraryID
+	if err := os.RemoveAll(root); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.SelectLibrary(ctx, &id); err == nil {
+		t.Fatal("missing library activated")
+	}
+}
