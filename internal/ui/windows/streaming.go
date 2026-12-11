@@ -417,7 +417,11 @@ func streamingHeader(store *appstate.Store, theme uikit.Theme, source *model.Str
 
 func searchStreamingHeader(store *appstate.Store, theme uikit.Theme) {
 	query := ui.NewSignal(store.SearchQuery.Peek())
-	ui.Effect(func() { query.Set(store.SearchQuery.Get()) })
+	ui.Watch(store.SearchQuery.Get, func(value, _ string) {
+		if query.Peek() != value {
+			query.Set(value)
+		}
+	})
 	field := uikit.TextField(theme, query, tr(store, "catalog.streaming.searchPlaceholder")).Style(style.Width(style.Fill)).Label(tr(store, "catalog.streaming.searchPlaceholder"))
 	field.OnChange(func() { store.SearchQuery.Set(strings.TrimSpace(query.Peek())) })
 }

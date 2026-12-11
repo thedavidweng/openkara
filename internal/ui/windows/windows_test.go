@@ -647,6 +647,19 @@ func TestAudienceKeepsOnlyPlaybackControlSubset(t *testing.T) {
 	}
 }
 
+func TestStreamingSearchHeaderHasNoReactiveWrites(t *testing.T) {
+	store, _ := newTestStore(nil)
+	tester := ui.NewTester(func() { searchStreamingHeader(store, streamingTheme(store)) }, 400, 80)
+	defer tester.Close()
+	tester.Frame()
+	if got := tester.OwnedWrites(); len(got) != 0 {
+		t.Fatalf("owned signal writes in streaming search header: %v", got)
+	}
+	if got := tester.Untracked(); len(got) != 0 {
+		t.Fatalf("untracked signal reads in streaming search header: %v", got)
+	}
+}
+
 func TestStreamingTrackQueueActionsPreviewOnlySource(t *testing.T) {
 	engine := newQueueTestEngine(t)
 	store, poster := newTestStore(&app.Services{Audio: engine})
