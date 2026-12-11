@@ -23,6 +23,7 @@ import (
 	"github.com/thedavidweng/openkara/internal/i18n"
 	"github.com/thedavidweng/openkara/internal/model"
 	appstate "github.com/thedavidweng/openkara/internal/ui/state"
+	"github.com/thedavidweng/openkara/internal/ui/uikit"
 )
 
 type queuedPoster struct {
@@ -243,6 +244,28 @@ func TestPlaybackStageSwitching(t *testing.T) {
 	}
 }
 
+func TestAudienceLyricsPresentationUsesHighContrastScale(t *testing.T) {
+	if got := lyricFontSizeForStep(0, true); got != 72 {
+		t.Fatalf("audience base font size = %v, want 72", got)
+	}
+	if got := lyricFontSizeForStep(-2, true); got != 48 {
+		t.Fatalf("audience small font size = %v, want 48", got)
+	}
+	theme := uikit.ThemeForMode(false)
+	if got := lyricStateColorFor(theme, lyricLineActive, true); got != style.Hex("#ffffff") {
+		t.Fatalf("light-theme audience active color = %#v, want white", got)
+	}
+	if got := lyricStateColorFor(theme, lyricLinePast, true); got != style.Hex("#48484a") {
+		t.Fatalf("audience past color = %#v", got)
+	}
+	if got := lyricStateColorFor(theme, lyricLineFuture, true); got != style.Hex("#3a3a3c") {
+		t.Fatalf("audience future color = %#v", got)
+	}
+	if got := lyricWordBaseColor(theme, lyricLineActive, true); got.A != 255 {
+		t.Fatalf("audience active word base alpha = %#v, want opaque without karaoke mask", got)
+	}
+}
+
 func TestAudienceLyricsPanelStatesPagingAndDialogTrigger(t *testing.T) {
 	store, poster := newStageTestStore(nil)
 	songID := "song-plain"
@@ -253,18 +276,18 @@ func TestAudienceLyricsPanelStatesPagingAndDialogTrigger(t *testing.T) {
 	}
 	store.Lyrics.Set(&model.LyricsDocument{SongID: songID, Timing: model.LyricsTimingPlain, Lines: lines})
 	tt := ui.NewTester(func() { lyricsPanel(store, true) }, 900, 520)
-	if !tt.HasExactText("Page 1 / 2") {
-		t.Fatal("plain lyrics pager missing initial page indicator")
-	}
-	if tt.HasExactText("i line") {
-		t.Fatal("plain lyrics first page shows a second-page line")
-	}
-	if err := tt.Click("Next page"); err != nil {
-		t.Fatalf("click next page: %v", err)
+	if tt.HasExactText("d line") {
+		t.Fatal("audience plain lyrics first page exceeds the measured viewport page")
 	}
 	tt.Frame()
-	if !tt.HasExactText("Page 2 / 2") || !tt.HasExactText("i line") {
-		t.Fatal("plain lyrics pager did not advance")
+	next, ok := tt.Find("⌄")
+	if !ok {
+		t.Fatal("audience next-page button missing")
+	}
+	tt.ClickAt(next.Center())
+	tt.Frame()
+	if !tt.HasExactText("d line") || tt.HasExactText("a line") {
+		t.Fatal("audience plain lyrics pager did not advance")
 	}
 	tt.Close()
 	tt = ui.NewTester(func() { LyricsPanel(store) }, 900, 520)

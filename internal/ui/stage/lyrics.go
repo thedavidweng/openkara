@@ -18,8 +18,6 @@ import (
 	"github.com/thedavidweng/openkara/internal/ui/uikit"
 )
 
-const plainLinesPerPage = 8
-
 func activeLyricLineIndex(lines []model.LyricLine, positionMS int64) int {
 	return sort.Search(len(lines), func(i int) bool { return int64(lines[i].TimeMS) > positionMS }) - 1
 }
@@ -63,7 +61,10 @@ func lyricStateFor(index, active int) lyricLineVisualState {
 	return pick(index == active, lyricLineActive, pick(index < active, lyricLinePast, lyricLineFuture))
 }
 
-func lyricStateColor(theme uikit.Theme, state lyricLineVisualState) style.Color {
+func lyricStateColorFor(theme uikit.Theme, state lyricLineVisualState, audience bool) style.Color {
+	if audience {
+		return []style.Color{style.Hex("#3a3a3c"), style.Hex("#ffffff"), style.Hex("#48484a")}[state]
+	}
 	return []style.Color{theme.LyricsFuture, theme.LyricsActive, theme.LyricsPast}[state]
 }
 
@@ -102,6 +103,7 @@ type lyricsViewKey struct {
 	fontStep    int
 	page        int
 	followNonce int
+	audience    bool
 }
 
 func lyricsFontStep(store *appstate.Store) int {
@@ -134,6 +136,7 @@ func lyricsPanelKey(store *appstate.Store, audience bool, followNonce int) lyric
 		key.align = config.LyricsAlignmentCenter
 	}
 	key.followNonce = followNonce
+	key.audience = audience
 	return key
 }
 
@@ -183,12 +186,19 @@ func lyricsEmptyState(store *appstate.Store, theme uikit.Theme, songID string) {
 
 const lyricsOpticalCenterRatio = float32(0.45)
 
-func centeredLyricsSpacerHeight(viewportHeight float32, fontStep int, top bool) float32 {
+func lyricFontSizeForStep(step int, audience bool) float32 {
+	if audience {
+		return []float32{48, 60, 72, 96, 96}[max(-2, min(2, step))+2]
+	}
+	return 32 + float32(step)*4
+}
+
+func centeredLyricsSpacerHeight(viewportHeight float32, fontStep int, audience bool, top bool) float32 {
 	ratio := lyricsOpticalCenterRatio
 	if !top {
 		ratio = 1 - ratio
 	}
-	halfLine := (32 + float32(fontStep)*4) * 1.22 / 2
+	halfLine := lyricFontSizeForStep(fontStep, audience) * 1.22 / 2
 	return max(0, viewportHeight*ratio-halfLine)
 }
 
@@ -203,7 +213,9 @@ func renderLyricsSurface(store *appstate.Store, theme uikit.Theme, doc *model.Ly
 	scroll.Children(func() {
 		if doc.Timing == model.LyricsTimingPlain {
 			if audience {
-				renderPlainLyrics(store, theme, doc, key)
+				ui.DynamicOn(func() float32 { return scroll.Size().Get().Height }, func(height float32) {
+					renderPlainLyrics(store, theme, doc, key, plainAudienceLinesPerPage(height, lyricFontSizeForStep(key.fontStep, true)))
+				})
 			} else {
 				renderPlainLyricsLines(theme, doc, key)
 			}
@@ -212,7 +224,7 @@ func renderLyricsSurface(store *appstate.Store, theme uikit.Theme, doc *model.Ly
 		uikit.Col(pick(centered, float32(16), float32(24)), func() {
 			if centered {
 				ui.Box().Style(style.Height(func() style.Length {
-					return style.Px(centeredLyricsSpacerHeight(scroll.Size().Get().Height, key.fontStep, true))
+					return style.Px(centeredLyricsSpacerHeight(scroll.Size().Get().Height, key.fontStep, key.audience, true))
 				}), style.NoShrink(true))
 			}
 			for i, line := range doc.Lines {
@@ -220,11 +232,16 @@ func renderLyricsSurface(store *appstate.Store, theme uikit.Theme, doc *model.Ly
 			}
 			if centered {
 				ui.Box().Style(style.Height(func() style.Length {
-					return style.Px(centeredLyricsSpacerHeight(scroll.Size().Get().Height, key.fontStep, false))
+					return style.Px(centeredLyricsSpacerHeight(scroll.Size().Get().Height, key.fontStep, key.audience, false))
 				}), style.NoShrink(true))
 			}
 		}).Style(style.Width(style.Fill), style.MaxWidth(760), style.MarginX(style.AutoMargin), style.Align(style.Center))
 	})
+	if audience && doc.Timing == model.LyricsTimingPlain {
+		ui.DynamicOn(func() float32 { return scroll.Size().Get().Height }, func(height float32) {
+			renderPlainLyricsPageControls(store, theme, doc, key, plainAudienceLinesPerPage(height, lyricFontSizeForStep(key.fontStep, true)))
+		})
+	}
 	ui.Show(!audience, func() {
 		cluster := ui.Row().Style(style.Position(style.Absolute), style.Right(12), style.Top(12), style.ZIndex(10), style.Align(style.Center), style.Gap(2), style.Padding(3), style.Radius(10), style.Background(theme.Surface.Alpha(0.88)), style.BorderWidth(1), style.BorderColor(theme.Border.Alpha(0.7)), style.Opacity(0), style.GroupHover(style.Opacity(1)), style.GroupFocusWithin(style.Opacity(1))).Label(tr(store, "a11y.lyricsControls"))
 		cluster.Children(func() {
@@ -253,18 +270,18 @@ func visibleRomanizedText(originalText string, romanizedText *string) *string {
 func lyricLineView(store *appstate.Store, theme uikit.Theme, line model.LyricLine, index, active int, key lyricsViewKey, follow lyricsFollowState, viewport ui.Element) {
 	state := lyricStateFor(index, active)
 	left := key.align == config.LyricsAlignmentLeft
-	fontSize := pick(left, standardLyricsFontSize(key.fontStep), 32+float32(key.fontStep)*4)
+	fontSize := pick(left, standardLyricsFontSize(key.fontStep), lyricFontSizeForStep(key.fontStep, key.audience))
 	align := pick(left, style.Start, style.Center)
 	blurring := key.blur && state != lyricLineActive && active >= 0
 	blur := pick(blurring, float32(min(4, 1+int(math.Abs(float64(index-active))))), float32(0))
 	lineView := uikit.Col(4, func() {
 		ui.Show(line.Agent != nil, func() { LyricSingerBadge(theme, line.Agent) })
-		lyricMainText(store, theme, line, state, key, fontSize, align)
+		lyricMainText(store, theme, line, state, key, fontSize, align, key.audience)
 		roman := visibleRomanizedText(line.Text, line.Roman)
 		ui.Show(key.roman && roman != nil, func() {
-			ui.Text(*roman).Style(style.Width(style.Fill), style.TextAlign(align), style.FontSize(19+float32(key.fontStep)*3), style.FontWeight(style.Medium), style.TextColor(lyricStateColor(theme, state).Alpha(0.65)))
+			ui.Text(*roman).Style(style.Width(style.Fill), style.TextAlign(align), style.FontSize(pick(key.audience, fontSize*0.55, 19+float32(key.fontStep)*3)), style.FontWeight(style.Medium), style.TextColor(lyricStateColorFor(theme, state, key.audience).Alpha(0.65)))
 		})
-		lyricBackgroundWords(theme, line, state, key, fontSize, align == style.Center)
+		lyricBackgroundWords(theme, line, state, key, fontSize, align == style.Center, key.audience)
 	}).Style(style.Width(style.Fill), style.MinWidth(0), style.Align(align), style.Blur(blur), style.Cursor(style.CursorPointer))
 	if state == lyricLineActive && follow.enabled.Peek() {
 		ui.Watch(func() [2]float32 { return [2]float32{viewport.Size().Get().Height, follow.scroll.MaxY()} }, func(size, _ [2]float32) {
@@ -284,12 +301,20 @@ func lyricLineView(store *appstate.Store, theme uikit.Theme, line model.LyricLin
 	lineView.OnClick(func() { seekTo(store, line.TimeMS) })
 }
 
-func lyricMainText(store *appstate.Store, theme uikit.Theme, line model.LyricLine, state lyricLineVisualState, key lyricsViewKey, fontSize float32, align style.Alignment) {
+func lyricWordBaseColor(theme uikit.Theme, state lyricLineVisualState, audience bool) style.Color {
+	color := lyricStateColorFor(theme, state, audience)
+	if state == lyricLineActive && !audience {
+		return color.Alpha(0)
+	}
+	return color
+}
+
+func lyricMainText(store *appstate.Store, theme uikit.Theme, line model.LyricLine, state lyricLineVisualState, key lyricsViewKey, fontSize float32, align style.Alignment, audience bool) {
 	weight := pick(len(line.Words) == 0, style.Semibold, style.Medium)
 	if len(line.Words) > 0 {
-		color := pick(state == lyricLineActive, theme.LyricsActive.Alpha(0), lyricStateColor(theme, state))
+		color := lyricWordBaseColor(theme, state, audience)
 		spans := ui.Spans([]ui.Span{{Text: karaokeWordsDisplayText(line.Words), Style: style.Of(style.TextColor(color), style.FontSize(fontSize), style.FontWeight(style.Medium))}}).Style(style.Width(style.Fill), style.TextAlign(align), style.FontSize(fontSize), style.FontWeight(weight))
-		if state == lyricLineActive {
+		if state == lyricLineActive && !audience {
 			spans.DrawOver(func(p *ui.Painter, r ui.Rect) {
 				position := int64(store.PlaybackPositionMS.Peek()) + store.LyricsOffsetMs.Peek()
 				paintKaraokeWordSweep(p, r, theme, line.Words, position, fontSize, align)
@@ -299,11 +324,11 @@ func lyricMainText(store *appstate.Store, theme uikit.Theme, line model.LyricLin
 		return
 	}
 	if strings.TrimSpace(line.Text) != "" {
-		ui.Text(line.Text).Style(style.Width(style.Fill), style.TextAlign(align), style.FontSize(fontSize), style.FontWeight(weight), style.TextColor(lyricStateColor(theme, state)))
+		ui.Text(line.Text).Style(style.Width(style.Fill), style.TextAlign(align), style.FontSize(fontSize), style.FontWeight(weight), style.TextColor(lyricStateColorFor(theme, state, audience)))
 	}
 }
 
-func lyricBackgroundWords(theme uikit.Theme, line model.LyricLine, state lyricLineVisualState, key lyricsViewKey, fontSize float32, centered bool) {
+func lyricBackgroundWords(theme uikit.Theme, line model.LyricLine, state lyricLineVisualState, key lyricsViewKey, fontSize float32, centered bool, audience bool) {
 	if state != lyricLineActive || len(line.BgWords) == 0 {
 		return
 	}
@@ -318,7 +343,7 @@ func lyricBackgroundWords(theme uikit.Theme, line model.LyricLine, state lyricLi
 	}
 	ui.Text(strings.Join(parts, " ")).Style(
 		style.Width(style.Fill), style.TextAlign(pick(centered, style.Center, style.Start)), style.FontSize(pick(centered, max(10, fontSize*0.7), 13+float32(key.fontStep)*2)),
-		style.FontWeight(style.Medium), style.TextColor(pick(centered, theme.LyricsActive.Alpha(0.4), theme.TextDim)),
+		style.FontWeight(style.Medium), style.TextColor(pick(centered, lyricStateColorFor(theme, lyricLineActive, audience).Alpha(0.4), theme.TextDim)),
 	)
 }
 
@@ -604,17 +629,19 @@ func paintKaraokeWordSweep(p *ui.Painter, r ui.Rect, theme uikit.Theme, words []
 	})
 }
 
-func plainPageCount(lineCount int) int {
+func plainPageCount(lineCount, linesPerPage int) int {
 	if lineCount == 0 {
 		return 1
 	}
-	return (lineCount + plainLinesPerPage - 1) / plainLinesPerPage
+	linesPerPage = max(1, linesPerPage)
+	return (lineCount + linesPerPage - 1) / linesPerPage
 }
 
-func plainVisibleIndices(lineCount, page int) []int {
-	pages := plainPageCount(lineCount)
+func plainVisibleIndices(lineCount, page, linesPerPage int) []int {
+	pages := plainPageCount(lineCount, linesPerPage)
 	page = max(0, min(page, pages-1))
-	start, end := page*plainLinesPerPage, min(lineCount, (page+1)*plainLinesPerPage)
+	linesPerPage = max(1, linesPerPage)
+	start, end := page*linesPerPage, min(lineCount, (page+1)*linesPerPage)
 	indices := make([]int, 0, end-start)
 	for i := start; i < end; i++ {
 		indices = append(indices, i)
@@ -622,41 +649,55 @@ func plainVisibleIndices(lineCount, page int) []int {
 	return indices
 }
 
-func setPlainTextPage(store *appstate.Store, doc *model.LyricsDocument, page int) {
+func plainAudienceLinesPerPage(viewportHeight, fontSize float32) int {
+	// shortcut: line height is estimated without wrapping; upgrade when MyGo exposes text measurement.
+	available := max(float32(1), viewportHeight-112)
+	lineHeight := max(float32(1), fontSize*1.08)
+	if available <= lineHeight {
+		return 1
+	}
+	return max(1, int((available+40)/(lineHeight+40)))
+}
+
+func setPlainTextPage(store *appstate.Store, doc *model.LyricsDocument, page, linesPerPage int) {
 	lineCount := 0
 	if doc != nil {
 		lineCount = len(doc.Lines)
 	}
-	pages := plainPageCount(lineCount)
+	pages := plainPageCount(lineCount, linesPerPage)
 	store.PlainTextPage.Set(model.PlainTextPageState{PageIndex: max(0, min(page, pages-1)), PageCount: pages})
 }
 
 func renderPlainLyricsLines(theme uikit.Theme, doc *model.LyricsDocument, key lyricsViewKey) {
 	fontSize := standardLyricsFontSize(key.fontStep) * 0.72
 	uikit.Col(14, func() {
-		for index, line := range doc.Lines {
-			ui.Text(line.Text).Style(style.Width(style.Fill), style.TextAlign(style.Center), style.FontSize(fontSize), style.FontWeight(style.Medium), style.TextColor(pick(index == key.active, theme.Text, theme.TextMuted)))
+		for _, line := range doc.Lines {
+			ui.Text(line.Text).Style(style.Width(style.Fill), style.TextAlign(style.Center), style.FontSize(fontSize), style.FontWeight(style.Medium), style.TextColor(theme.Text))
 		}
 	}).Style(style.Width(style.Fill), style.Align(style.Center))
 }
 
-func renderPlainLyrics(store *appstate.Store, theme uikit.Theme, doc *model.LyricsDocument, key lyricsViewKey) {
-	page := min(max(key.page, 0), plainPageCount(len(doc.Lines))-1)
-	fontSize := standardLyricsFontSize(key.fontStep) * 0.72
-	uikit.Col(14, func() {
-		for _, index := range plainVisibleIndices(len(doc.Lines), page) {
+func renderPlainLyrics(store *appstate.Store, theme uikit.Theme, doc *model.LyricsDocument, key lyricsViewKey, linesPerPage int) {
+	page := min(max(key.page, 0), plainPageCount(len(doc.Lines), linesPerPage)-1)
+	fontSize := lyricFontSizeForStep(key.fontStep, true)
+	uikit.Col(40, func() {
+		for _, index := range plainVisibleIndices(len(doc.Lines), page, linesPerPage) {
 			line := doc.Lines[index]
-			ui.Text(line.Text).Style(style.Width(style.Fill), style.TextAlign(style.Center), style.FontSize(fontSize), style.FontWeight(style.Medium), style.TextColor(pick(index == key.active, theme.Text, theme.TextMuted)))
+			ui.Text(line.Text).Style(style.Width(style.Fill), style.TextAlign(style.Center), style.FontSize(fontSize), style.FontWeight(style.Medium), style.LineHeight(1.08), style.TextColor(style.Hex("#ffffff")))
 		}
-		ui.Spacer().Style(style.Height(8))
-		uikit.Row(12, func() {
-			uikit.Button(theme, tr(store, "lyrics.previousPage"), uikit.ButtonOptions{Variant: uikit.ButtonSecondary, Size: uikit.ButtonSmall, Disabled: page <= 0, OnClick: func() { setPlainTextPage(store, doc, page-1) }})
-			ui.Text(func() string {
-				return tr(store, "lyrics.pageIndicator", map[string]any{"page": page + 1, "pages": plainPageCount(len(doc.Lines))})
-			}).Style(style.FontSize(theme.Type.Small), style.TextColor(theme.TextMuted))
-			uikit.Button(theme, tr(store, "lyrics.nextPage"), uikit.ButtonOptions{Variant: uikit.ButtonSecondary, Size: uikit.ButtonSmall, Disabled: page >= plainPageCount(len(doc.Lines))-1, OnClick: func() { setPlainTextPage(store, doc, page+1) }})
-		}).Style(style.Width(style.Fill), style.Justify(style.Center), style.Align(style.Center))
 	}).Style(style.Width(style.Fill), style.Align(style.Center))
+}
+
+func renderPlainLyricsPageControls(store *appstate.Store, theme uikit.Theme, doc *model.LyricsDocument, key lyricsViewKey, linesPerPage int) {
+	page := min(max(key.page, 0), plainPageCount(len(doc.Lines), linesPerPage)-1)
+	pages := plainPageCount(len(doc.Lines), linesPerPage)
+	overlay := ui.Box().Style(style.Position(style.Absolute), style.Right(16), style.Top(0), style.Width(48), style.Height(style.Fill), style.Justify(style.Center), style.ZIndex(10))
+	overlay.Children(func() {
+		uikit.Col(12, func() {
+			uikit.Button(theme, "⌃", uikit.ButtonOptions{Variant: uikit.ButtonSecondary, Size: uikit.ButtonSmall, Disabled: page <= 0, AriaLabel: tr(store, "lyrics.previousPage"), Tooltip: tr(store, "lyrics.previousPage"), OnClick: func() { setPlainTextPage(store, doc, page-1, linesPerPage) }})
+			uikit.Button(theme, "⌄", uikit.ButtonOptions{Variant: uikit.ButtonSecondary, Size: uikit.ButtonSmall, Disabled: page >= pages-1, AriaLabel: tr(store, "lyrics.nextPage"), Tooltip: tr(store, "lyrics.nextPage"), OnClick: func() { setPlainTextPage(store, doc, page+1, linesPerPage) }})
+		})
+	})
 }
 
 func compactLyricsButton(theme uikit.Theme, label, text string, active bool, onClick func()) ui.Element {
