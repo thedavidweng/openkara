@@ -743,3 +743,16 @@ func TestDevelopmentAboutVersionHasVersionText(t *testing.T) {
 		t.Fatalf("version text %q does not start with a version", got)
 	}
 }
+
+func TestEscapeClosesSettingsWindow(t *testing.T) {
+	store := testStore(t)
+	store.SettingsOpen.Set(true)
+	tester := ui.NewTester(func() { View(store) }, 720, 560)
+	defer tester.Close()
+	frame(t, tester)
+	tester.Key(0, ui.KeyEscape)
+	frame(t, tester)
+	if store.SettingsOpen.Peek() {
+		t.Fatal("Escape did not close Settings")
+	}
+}

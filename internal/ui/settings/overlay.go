@@ -24,6 +24,7 @@ var settingsPages = []settingsPage{
 // and close control; the content is a source list plus grouped settings rows.
 func View(store *appstate.Store) ui.Element {
 	appstate.InstallNativeTheme(store)
+	ui.Shortcut(0, ui.KeyEscape, func() { store.SettingsOpen.Set(false) })
 	type appearanceKey struct {
 		dark   bool
 		locale string
