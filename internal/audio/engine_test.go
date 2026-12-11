@@ -224,7 +224,7 @@ func TestEngineQueueAutoAdvance(t *testing.T) {
 	t.Fatalf("did not auto-advance to song2, snapshot=%+v", snapshot)
 }
 
-func TestEngineQueueServiceOperationsDedupeAndEvents(t *testing.T) {
+func TestEngineQueueServiceOperationsAndEvents(t *testing.T) {
 	resolver, factory, _ := engineFixture(t, 64)
 	queueEvents := make(chan QueueUpdate, 32)
 	engine := NewEngine(resolver, WithPlayerFactory(factory))
@@ -235,8 +235,19 @@ func TestEngineQueueServiceOperationsDedupeAndEvents(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(items) != 2 || items[0].SongID != "song1" || items[1].SongID != "song2" {
-		t.Fatalf("enqueue did not dedupe in order: %+v", items)
+	if len(items) != 3 || items[0].SongID != "song1" || items[1].SongID != "song2" || items[2].SongID != "song1" || items[0].ID == items[2].ID {
+		t.Fatalf("enqueue did not preserve repeated songs as distinct entries: %+v", items)
+	}
+	items, err = engine.PlayNext(context.Background(), []string{"song1"}, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(items) != 3 || items[0].SongID != "song1" {
+		t.Fatalf("play-next did not keep a repeated song at the head: %+v", items)
+	}
+	engine.Clear()
+	if _, err := engine.Enqueue(context.Background(), []string{"song1", "song2"}, ""); err != nil {
+		t.Fatal(err)
 	}
 	items, err = engine.PlayNext(context.Background(), []string{"song1"}, "")
 	if err != nil {
@@ -923,6 +934,9 @@ func TestEngineStreamingQueueAdvancesWithSingerPitchAndTempo(t *testing.T) {
 	snapshot := waitForEngineSong(t, engine, stream1)
 	if snapshot.DurationMS == nil || *snapshot.DurationMS == 0 {
 		t.Fatalf("stream duration missing: %+v", snapshot)
+	}
+	if snapshot.Title == nil || *snapshot.Title != "Stream remote 1" || snapshot.Artist == nil || *snapshot.Artist != "Remote Artist" {
+		t.Fatalf("stream now-playing metadata missing: %+v", snapshot)
 	}
 	if snapshot, err = engine.SetPitchSemitones(context.Background(), 2); err != nil || snapshot.PitchSemitones != 2 {
 		t.Fatalf("stream pitch failed: %+v %v", snapshot, err)

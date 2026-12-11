@@ -22,6 +22,8 @@ type PreviewStemChannel struct {
 
 type PlaybackSnapshot struct {
 	SongID              *string
+	Title               *string
+	Artist              *string
 	TransportGeneration uint64
 	State               PlaybackState
 	IsPlaying           bool

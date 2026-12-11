@@ -128,6 +128,22 @@ func TestDialogsToastsAndRunValue(t *testing.T) {
 	}
 }
 
+func TestStreamingPlaybackSnapshotSetsCurrentSongMetadata(t *testing.T) {
+	poster := &queuedPoster{}
+	store := NewStore(nil, poster.post)
+	songID := model.StreamingQueueID("source", "remote 1")
+	title, artist := "Stream Song", "Stream Artist"
+	duration := uint64(123000)
+	store.ApplyPlaybackSnapshot(model.PlaybackSnapshot{SongID: &songID, Title: &title, Artist: &artist, DurationMS: &duration, State: model.PlaybackPlaying, IsPlaying: true})
+	current := store.CurrentSong.Peek()
+	if current == nil || current.Hash != songID || current.Title == nil || *current.Title != title || current.Artist == nil || *current.Artist != artist || current.DurationMS != int64(duration) {
+		t.Fatalf("stream current song metadata wrong: %+v", current)
+	}
+	if len(store.Songs.Peek()) != 0 {
+		t.Fatalf("stream playback created library songs: %+v", store.Songs.Peek())
+	}
+}
+
 func TestToastCapAndSidebarClamp(t *testing.T) {
 	poster := &queuedPoster{}
 	store := NewStore(nil, poster.post)

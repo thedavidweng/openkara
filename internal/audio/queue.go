@@ -62,20 +62,15 @@ func (q *QueueCoordinator) prepareItemLocked(item model.QueueItem, useRotation b
 }
 
 func (q *QueueCoordinator) removeSongLocked(songID string) {
-	q.items = slices.DeleteFunc(q.items, func(item model.QueueItem) bool { return item.SongID == songID })
+	if index := slices.IndexFunc(q.items, func(item model.QueueItem) bool { return item.SongID == songID }); index >= 0 {
+		q.items = slices.Delete(q.items, index, index+1)
+	}
 }
 
 func (q *QueueCoordinator) insert(item model.QueueItem, front, rotation bool) model.QueueItem {
 	q.mu.Lock()
 	if front {
 		q.removeSongLocked(item.SongID)
-	} else {
-		for _, existing := range q.items {
-			if existing.SongID == item.SongID {
-				q.mu.Unlock()
-				return existing
-			}
-		}
 	}
 	item = q.prepareItemLocked(item, rotation)
 	if front {

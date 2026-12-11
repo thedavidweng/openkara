@@ -513,9 +513,11 @@ func mixerEQGains(m *Mixer, gains [5]float32) error {
 
 func (e *Engine) snapshotLocked() model.PlaybackSnapshot {
 	var duration *uint64
+	var title, artist *string
 	state := model.PlaybackIdle
 	if e.media != nil {
 		duration = ptrOf(e.media.original.DurationMS())
+		title, artist = ptrCopy(e.media.song.Title), ptrCopy(e.media.song.Artist)
 		state = model.PlaybackPlaying
 	}
 	position := e.positionMSLocked(duration)
@@ -527,7 +529,7 @@ func (e *Engine) snapshotLocked() model.PlaybackSnapshot {
 	if e.media != nil {
 		stemMode = e.media.stemMode
 	}
-	return model.PlaybackSnapshot{SongID: ptrCopy(e.songID), TransportGeneration: e.generation, State: state, IsPlaying: e.isPlaying, PositionMS: position, DurationMS: duration, BufferedMS: buffered, Volume: e.levels.Master, StemVolumes: e.levels, HasStems: stemMode != nil, StemMode: ptrCopy(stemMode), PreviewStems: []model.PreviewStemChannel{}, PitchSemitones: e.pitchSemitones, TempoRate: e.tempoRate}
+	return model.PlaybackSnapshot{SongID: ptrCopy(e.songID), Title: title, Artist: artist, TransportGeneration: e.generation, State: state, IsPlaying: e.isPlaying, PositionMS: position, DurationMS: duration, BufferedMS: buffered, Volume: e.levels.Master, StemVolumes: e.levels, HasStems: stemMode != nil, StemMode: ptrCopy(stemMode), PreviewStems: []model.PreviewStemChannel{}, PitchSemitones: e.pitchSemitones, TempoRate: e.tempoRate}
 }
 
 func (e *Engine) publishState(snapshot model.PlaybackSnapshot) {

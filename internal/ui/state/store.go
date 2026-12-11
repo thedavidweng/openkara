@@ -689,8 +689,15 @@ func (s *Store) setPlaybackState(snapshot model.PlaybackSnapshot) {
 		s.TempoRatio.Set(snapshot.TempoRate)
 	}
 	if snapshot.SongID != nil {
-		if current := s.CurrentSong.Peek(); current == nil || current.Hash != *snapshot.SongID {
-			s.setCurrentSong(*snapshot.SongID)
+		songID := *snapshot.SongID
+		if _, _, stream := model.ParseStreamingQueueID(songID); stream {
+			duration := int64(0)
+			if snapshot.DurationMS != nil {
+				duration = int64(*snapshot.DurationMS)
+			}
+			s.CurrentSong.Set(&model.Song{Hash: songID, Title: snapshot.Title, Artist: snapshot.Artist, DurationMS: duration})
+		} else if current := s.CurrentSong.Peek(); current == nil || current.Hash != songID {
+			s.setCurrentSong(songID)
 		}
 	} else if s.CurrentSong.Peek() != nil {
 		s.CurrentSong.Set(nil)
