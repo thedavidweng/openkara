@@ -286,6 +286,9 @@ func (e *Engine) queueItem(ctx context.Context, songID, singer string) (model.Qu
 	if songID == "" {
 		return model.QueueItem{}, errors.New("audio: queue song id is empty")
 	}
+	if _, _, stream := model.ParseStreamingQueueID(songID); stream {
+		return model.QueueItem{SongID: songID, Singer: queueSinger(singer)}, nil
+	}
 	song, err := e.resolveSong(ctx, songID)
 	if err != nil {
 		return model.QueueItem{}, err

@@ -976,6 +976,20 @@ func TestEngineStreamingQueueAdvancesWithSingerPitchAndTempo(t *testing.T) {
 	}
 }
 
+func TestEngineEnqueueAcceptsStreamingQueueID(t *testing.T) {
+	resolver, factory, _ := engineFixture(t, 64)
+	engine := NewEngine(resolver, WithPlayerFactory(factory))
+	defer engine.Close()
+	streamID := model.StreamingQueueID("source", "remote")
+	queue, err := engine.Enqueue(context.Background(), []string{streamID}, "Singer")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(queue) != 1 || queue[0].SongID != streamID || queue[0].Singer == nil || *queue[0].Singer != "Singer" {
+		t.Fatalf("stream queue item wrong: %+v", queue)
+	}
+}
+
 func TestEngineStreamingURLRefreshesOnce(t *testing.T) {
 	resolver, factory, _ := engineFixture(t, 64)
 	dir := t.TempDir()
