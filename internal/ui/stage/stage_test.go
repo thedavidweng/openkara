@@ -742,6 +742,26 @@ func TestQueueRowContextMenu(t *testing.T) {
 	}
 }
 
+func TestRemoveRotationSingerAdjustsIndexAndSyncsEngine(t *testing.T) {
+	store, poster, audio := newAudioStore(t)
+	initial := model.RotationState{SingerNames: []string{"Aiko", "Ben", "Chen"}, CurrentIndex: 2, Mode: model.RotationRoundRobin, Active: true}
+	store.Rotation.Set(initial)
+	audio.SetRotationState(initial)
+	waitForCondition(t, poster, func() bool {
+		rotation := audio.Rotation()
+		return len(rotation.SingerNames) == 3 && rotation.CurrentIndex == 2
+	})
+	removeRotationSinger(store, "Aiko")
+	waitForCondition(t, poster, func() bool {
+		rotation := audio.Rotation()
+		return len(rotation.SingerNames) == 2 && rotation.CurrentIndex == 1
+	})
+	state := store.Rotation.Peek()
+	if len(state.SingerNames) != 2 || state.SingerNames[0] != "Ben" || state.CurrentIndex != 1 {
+		t.Fatalf("remove singer state = %+v", state)
+	}
+}
+
 func TestKeyTempoActions(t *testing.T) {
 	store, poster, audio := newAudioStore(t)
 	setPitch(store, 3)

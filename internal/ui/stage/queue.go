@@ -98,13 +98,10 @@ func RotationControls(store *appstate.Store, filterSinger *ui.Signal[string]) ui
 			ui.Text(tr(store, "rotation.singer")).Style(style.FontSize(11), style.FontWeight(style.Semibold), style.TextColor(theme.TextDim))
 			ui.Row().Style(style.Align(style.Center), style.Gap(4)).Children(func() {
 				uikit.Button(theme, tr(store, "rotation.nextSinger"), uikit.ButtonOptions{Variant: uikit.ButtonGhost, Size: uikit.ButtonSmall, AriaLabel: tr(store, "rotation.nextSinger"), Disabled: func() bool { return len(store.Rotation.Get().SingerNames) == 0 }, OnClick: func() {
-					if backend, ok := queueCoordinator(store); ok {
-						backend.AdvanceRotation()
-					}
 					state := store.Rotation.Peek()
 					if len(state.SingerNames) > 0 {
 						state.CurrentIndex = (state.CurrentIndex + 1) % len(state.SingerNames)
-						store.Rotation.Set(state)
+						setRotationState(store, state)
 					}
 				}})
 				uikit.Button(theme, tr(store, "queue.shuffle"), uikit.ButtonOptions{Variant: uikit.ButtonGhost, Size: uikit.ButtonSmall, Icon: uikit.IconRefresh, AriaLabel: tr(store, "queue.shuffle"), Disabled: func() bool { return len(store.Queue.Get()) <= 1 }, OnClick: func() { shuffleQueue(store) }})
@@ -179,15 +176,27 @@ func requestRemoveRotationSinger(store *appstate.Store, name string, clearFilter
 	removeSingerDialog.Set(&queueConfirm{onConfirm: remove})
 }
 
+func setRotationState(store *appstate.Store, state model.RotationState) {
+	state.SingerNames = slices.Clone(state.SingerNames)
+	if len(state.SingerNames) == 0 {
+		state.CurrentIndex = 0
+	} else {
+		state.CurrentIndex = min(max(state.CurrentIndex, 0), len(state.SingerNames)-1)
+	}
+	store.Rotation.Set(state)
+	if store.Services != nil && store.Services.Audio != nil {
+		store.Services.Audio.SetRotationState(state)
+	}
+	if store.Services != nil && store.Services.Library != nil {
+		store.Run("Set rotation singers", func(ctx context.Context) error { return store.Services.Library.SetRotationState(ctx, state) })
+	}
+}
+
 func setRotationSingers(store *appstate.Store, singers []string) {
 	state := store.Rotation.Peek()
 	state.SingerNames = append([]string(nil), singers...)
 	state.CurrentIndex = min(state.CurrentIndex, max(0, len(singers)-1))
-	store.Rotation.Set(state)
-	if store.Services == nil || store.Services.Library == nil {
-		return
-	}
-	store.Run("Set rotation singers", func(ctx context.Context) error { return store.Services.Library.SetRotationSingers(ctx, singers) })
+	setRotationState(store, state)
 }
 
 func addRotationSinger(store *appstate.Store, name string) {
@@ -199,7 +208,21 @@ func addRotationSinger(store *appstate.Store, name string) {
 }
 
 func removeRotationSinger(store *appstate.Store, name string) {
-	setRotationSingers(store, slices.DeleteFunc(slices.Clone(store.Rotation.Peek().SingerNames), func(singer string) bool { return singer == name }))
+	state := store.Rotation.Peek()
+	removed := slices.Index(state.SingerNames, name)
+	if removed < 0 {
+		return
+	}
+	state.SingerNames = slices.Delete(slices.Clone(state.SingerNames), removed, removed+1)
+	switch {
+	case len(state.SingerNames) == 0:
+		state.CurrentIndex = 0
+	case removed < state.CurrentIndex:
+		state.CurrentIndex--
+	case state.CurrentIndex >= len(state.SingerNames):
+		state.CurrentIndex = 0
+	}
+	setRotationState(store, state)
 }
 
 func shuffleQueue(store *appstate.Store) {
