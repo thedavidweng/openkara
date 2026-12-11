@@ -53,3 +53,38 @@ func TestAudioTapResetDropsQueuedAudio(t *testing.T) {
 		t.Fatalf("got=%v, want silence", got)
 	}
 }
+
+func TestAudioTapResamplingDoesNotDriftAcrossChunks(t *testing.T) {
+	tap := NewAudioTap(128)
+	push := func() {
+		samples := make([]float32, 512*2)
+		for i := range samples {
+			samples[i] = 0.5
+		}
+		tap.PushInterleaved(48000, 2, samples)
+	}
+	for range 10 {
+		push()
+	}
+	frames, pushed := 0, 0
+	for tick := range 32 { // 32*1470 output frames is exactly 100*512 input frames.
+		for target := (tick + 1) * 100 / 32; pushed < target; pushed++ {
+			push()
+		}
+		got := tap.Drain44100(1470)
+		for _, sample := range got {
+			if sample != 0 {
+				frames++
+			}
+		}
+	}
+	if frames != 32*1470*2 {
+		t.Fatalf("nonzero samples=%d, want every output sample", frames)
+	}
+	tap.mu.Lock()
+	left := len(tap.pending) / 2
+	tap.mu.Unlock()
+	if left < 10*512-2 || left > 10*512+2 {
+		t.Fatalf("input frames left=%d, resampling drifted", left)
+	}
+}

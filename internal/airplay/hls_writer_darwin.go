@@ -241,11 +241,15 @@ func (w *hlsWriter) segmentFilename(sequence int) string {
 }
 
 func (w *hlsWriter) outputSegment(segmentType int, data []byte, duration float64) {
-	if len(data) == 0 || w.closed.Load() {
+	if len(data) == 0 {
 		return
 	}
 	ready := false
 	w.mu.Lock()
+	if w.closed.Load() {
+		w.mu.Unlock()
+		return
+	}
 	if segmentType == segmentTypeInitialization {
 		if writeFileAtomic(filepath.Join(w.root, w.initializationFilename()), data) == nil {
 			w.initialized = true
@@ -310,15 +314,14 @@ func (w *hlsWriter) writeTick(img *image.RGBA, pcm []float32) error {
 	if w.closed.Load() {
 		return fmt.Errorf("airplay: HLS writer is closed")
 	}
-	if objc.Send[bool](w.videoInput, selector("isReadyForMoreMediaData")) {
-		if err := w.appendVideo(img); err != nil {
-			return err
-		}
+	if !objc.Send[bool](w.videoInput, selector("isReadyForMoreMediaData")) || !objc.Send[bool](w.audioInput, selector("isReadyForMoreMediaData")) {
+		return nil
 	}
-	if objc.Send[bool](w.audioInput, selector("isReadyForMoreMediaData")) {
-		if err := w.appendAudio(pcm); err != nil {
-			return err
-		}
+	if err := w.appendVideo(img); err != nil {
+		return err
+	}
+	if err := w.appendAudio(pcm); err != nil {
+		return err
 	}
 	if status := objc.Send[int](w.writer, selector("status")); status == writerStatusFailed || status == writerStatusCancel {
 		return writerFailure(w.writer, "HLS writing failed")
@@ -389,7 +392,10 @@ func (w *hlsWriter) appendAudio(pcm []float32) error {
 }
 
 func (w *hlsWriter) close() {
-	if w.closed.Swap(true) {
+	w.mu.Lock()
+	alreadyClosed := w.closed.Swap(true)
+	w.mu.Unlock()
+	if alreadyClosed {
 		return
 	}
 	if w.delegate != 0 {

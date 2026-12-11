@@ -17,7 +17,9 @@ type AudioTap struct {
 	mu        sync.Mutex
 	maxChunks int
 	chunks    []pcmChunk
-	pending   []float32
+	pending   []float32 // stereo input frames at pendingRate
+	rate      uint32
+	position  float64 // fractional input frame of the next output sample
 }
 
 func NewAudioTap(maxChunks int) *AudioTap {
@@ -51,7 +53,8 @@ func (t *AudioTap) Reset() {
 }
 
 // Drain44100 returns exactly frames stereo frames at 44.1 kHz, padded with
-// silence while playback is paused or the input is underrun.
+// silence while playback is paused or the input is underrun. The fractional
+// input position survives chunk boundaries, so resampling does not drift.
 func (t *AudioTap) Drain44100(frames int) []float32 {
 	out := make([]float32, frames*2)
 	if frames <= 0 {
@@ -60,51 +63,59 @@ func (t *AudioTap) Drain44100(frames int) []float32 {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	for _, chunk := range t.chunks {
-		t.pending = append(t.pending, resampleStereo44100(chunk)...)
+		t.appendInputLocked(chunk)
 	}
 	t.chunks = nil
-	// Keep at most one second queued. Larger amounts mean the receiver would
-	// hear the past after a seek or pause.
-	if maxPending := outputSampleRate * 2; len(t.pending) > maxPending {
-		t.pending = append([]float32(nil), t.pending[len(t.pending)-maxPending:]...)
+	if t.rate == 0 {
+		return out
 	}
-	copied := copy(out, t.pending)
-	t.pending = t.pending[copied:]
+	// Keep at most one second of input queued. Larger amounts mean the receiver
+	// would hear the past after a seek or pause.
+	if maxPending := int(t.rate) * 2; len(t.pending) > maxPending {
+		drop := (len(t.pending) - maxPending) / 2
+		t.pending = append([]float32(nil), t.pending[drop*2:]...)
+	}
+	ratio := float64(t.rate) / outputSampleRate
+	for frame := range frames {
+		for t.position >= 1 && len(t.pending) >= 2 {
+			drop := min(int(t.position), len(t.pending)/2)
+			t.pending = t.pending[drop*2:]
+			t.position -= float64(drop)
+		}
+		if len(t.pending) < 2 || len(t.pending) < 4 && t.position != 0 {
+			break
+		}
+		left, right := t.pending[0], t.pending[1]
+		if len(t.pending) >= 4 {
+			fraction := float32(t.position)
+			left += (t.pending[2] - left) * fraction
+			right += (t.pending[3] - right) * fraction
+		}
+		out[frame*2], out[frame*2+1] = left, right
+		t.position += ratio
+	}
 	return out
 }
 
-func resampleStereo44100(chunk pcmChunk) []float32 {
+func (t *AudioTap) appendInputLocked(chunk pcmChunk) {
 	channels := int(chunk.channels)
 	frames := len(chunk.samples) / channels
 	if frames == 0 {
-		return nil
+		return
 	}
-	stereoAt := func(frame int) (float32, float32) {
+	if t.rate != chunk.rate {
+		// A source-rate change is a discontinuity. Keep the continuous position
+		// rule simple instead of resampling across two clocks.
+		t.pending, t.rate, t.position = nil, chunk.rate, 0
+	}
+	stereo := make([]float32, frames*2)
+	for frame := range frames {
 		at := frame * channels
 		if channels == 1 {
-			return chunk.samples[at], chunk.samples[at]
+			stereo[frame*2], stereo[frame*2+1] = chunk.samples[at], chunk.samples[at]
+		} else {
+			stereo[frame*2], stereo[frame*2+1] = chunk.samples[at], chunk.samples[at+1]
 		}
-		return chunk.samples[at], chunk.samples[at+1]
 	}
-	if chunk.rate == outputSampleRate {
-		out := make([]float32, frames*2)
-		for frame := range frames {
-			out[frame*2], out[frame*2+1] = stereoAt(frame)
-		}
-		return out
-	}
-	ratio := float64(chunk.rate) / outputSampleRate
-	outFrames := max(1, int(float64(frames)/ratio+0.5))
-	out := make([]float32, outFrames*2)
-	for frame := range outFrames {
-		position := float64(frame) * ratio
-		low := min(int(position), frames-1)
-		high := min(low+1, frames-1)
-		fraction := float32(position - float64(low))
-		ll, lr := stereoAt(low)
-		hl, hr := stereoAt(high)
-		out[frame*2] = ll + (hl-ll)*fraction
-		out[frame*2+1] = lr + (hr-lr)*fraction
-	}
-	return out
+	t.pending = append(t.pending, stereo...)
 }
