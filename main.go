@@ -110,6 +110,17 @@ func configureAppLocale(translator *i18n.Translator) {
 	}
 }
 
+const maxPendingLaunchURLs = 8
+
+func appendPendingLaunchURL(pending []string, raw string) []string {
+	pending = append(pending, raw)
+	if len(pending) > maxPendingLaunchURLs {
+		copy(pending, pending[len(pending)-maxPendingLaunchURLs:])
+		pending = pending[:maxPendingLaunchURLs]
+	}
+	return pending
+}
+
 func main() {
 	openkara.BeginStartupTrace()
 	openkara.TraceStartup("main start")
@@ -171,7 +182,7 @@ func main() {
 	mygo.App.OnOpenURL(func(raw string) {
 		mu.Lock()
 		if desktopApp == nil {
-			pendingURLs = append(pendingURLs, raw)
+			pendingURLs = appendPendingLaunchURL(pendingURLs, raw)
 			mu.Unlock()
 			return
 		}

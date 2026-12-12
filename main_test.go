@@ -29,3 +29,13 @@ func TestWindowStateStoreDoesNotPersistFullscreen(t *testing.T) {
 		t.Fatalf("state file missing: %v", err)
 	}
 }
+
+func TestPendingLaunchURLsKeepNewestEight(t *testing.T) {
+	var pending []string
+	for i := 0; i < 11; i++ {
+		pending = appendPendingLaunchURL(pending, string(rune('a'+i)))
+	}
+	if len(pending) != 8 || pending[0] != "d" || pending[7] != "k" {
+		t.Fatalf("pending launch URLs = %#v", pending)
+	}
+}
