@@ -484,6 +484,81 @@ func TestMirrorLocalLibraryPublishesLocalSnapshotAndMedia(t *testing.T) {
 	}
 }
 
+func TestReauthorizeRemoteLibraryKeepsRegistrationAndActiveLibrary(t *testing.T) {
+	ctx := context.Background()
+	svc := testService(t, t.TempDir())
+	folder := t.TempDir()
+	other := register(t, svc, t.TempDir())
+	lib := registerCloud(t, svc, folder)
+	otherID := other.ID
+	if err := svc.cfg.Update(func(c *config.AppConfig) { c.ActiveLibraryID = &otherID }); err != nil {
+		t.Fatal(err)
+	}
+	writeSnapshotFile(t, folder, "remote-row")
+	svc.factory = func(context.Context, model.RegisteredLibrary) (Store, error) { return NewFileStore(folder), nil }
+	candidate := model.RemoteLibraryCandidate{Provider: model.RemoteProviderDropbox, RemoteRootLocator: lib.RemoteRootLocator, RemotePathDisplay: "Remote", DisplayName: "Remote"}
+	connection := model.RemoteConnectionConfig{Type: model.RemoteProviderDropbox, OAuthClientID: "new-client"}
+	snap, err := svc.ReauthorizeRemoteLibrary(ctx, lib.ID, candidate, connection)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if snap.ActiveLibraryID == nil || *snap.ActiveLibraryID != otherID {
+		t.Fatalf("active library changed: %#v", snap.ActiveLibraryID)
+	}
+	updated := svc.findLibrary(lib.ID)
+	if updated == nil || updated.ConnectionConfig == nil || updated.ConnectionConfig.OAuthClientID != "new-client" {
+		t.Fatalf("registration was not updated: %#v", updated)
+	}
+	if state := loadState(svc.statePath(lib.ID)); state.Dirty || state.effectiveStatus() != StateUpToDate {
+		t.Fatalf("state after reauthorize = %#v", state)
+	}
+}
+
+func TestRemoveRemoteLibraryUnregistersCredentialsAndCache(t *testing.T) {
+	ctx := context.Background()
+	svc := testService(t, t.TempDir())
+	lib := registerCloud(t, svc, t.TempDir())
+	if err := saveOAuthSecret(svc.creds, lib.ID, oauthSecret{AccessToken: "token"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(svc.statePath(lib.ID), []byte(`{"published_rev":"rev"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	localRoot := t.TempDir()
+	if _, err := librarypkg.CreateRoot(localRoot); err != nil {
+		t.Fatal(err)
+	}
+	localID := config.LibraryIDForPath(localRoot)
+	if err := svc.cfg.Update(func(c *config.AppConfig) {
+		c.Libraries = append(c.Libraries, model.RegisteredLibrary{Kind: model.LibraryKindLocal, ID: localID, DisplayName: "Local", RootPath: localRoot})
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	snap, err := svc.RemoveRemoteLibrary(ctx, lib.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, remaining := range snap.Libraries {
+		if remaining.ID == lib.ID {
+			t.Fatalf("remote library remained registered: %#v", snap.Libraries)
+		}
+	}
+	if snap.ActiveLibraryID == nil || *snap.ActiveLibraryID != localID {
+		t.Fatalf("active library after removal = %#v, want %q", snap.ActiveLibraryID, localID)
+	}
+	creds := svc.creds.(*memoryCreds)
+	if _, err := creds.Get(credentialServiceName, lib.ID); err != credentials.ErrNotFound {
+		t.Fatalf("credential after removal: %v", err)
+	}
+	if _, err := os.Stat(svc.liveRoot(lib.ID)); !os.IsNotExist(err) {
+		t.Fatalf("managed remote cache still exists: %v", err)
+	}
+	if _, err := svc.RemoveRemoteLibrary(ctx, lib.ID); err == nil {
+		t.Fatal("removing an unknown remote library succeeded")
+	}
+}
+
 func TestRelocateRemoteLibraryPublishesExistingDatabaseAtNewRoot(t *testing.T) {
 	ctx := context.Background()
 	svc := testService(t, t.TempDir())
