@@ -5,6 +5,8 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"image"
+	"image/color"
 	"math"
 	"os"
 	"path/filepath"
@@ -412,7 +414,7 @@ func TestPlaybackBarLayoutDoesNotOverlapAtCompactWidths(t *testing.T) {
 			if !ok {
 				t.Fatal("key/tempo control missing")
 			}
-			stems, ok := tt.Find("Stem mixer")
+			stems, ok := tt.Find("Vocals & Accompaniment")
 			if !ok {
 				t.Fatal("stem mixer popover control missing")
 			}
@@ -602,7 +604,7 @@ func TestStemMixerPopoverRendersFourStemControls(t *testing.T) {
 			PlaybackBar(store)
 		})
 	}, 1100, 420)
-	if err := tt.Click("Stem mixer"); err != nil {
+	if err := tt.Click("Vocals & Accompaniment"); err != nil {
 		t.Fatalf("open stem mixer: %v", err)
 	}
 	tt.Frame()
@@ -895,17 +897,91 @@ func TestKeyTempoControlsWorkByKeyboard(t *testing.T) {
 	}
 }
 
-func TestStemMixerExplainsWhyDisabledWithoutStems(t *testing.T) {
+func showTooltip(t *testing.T, tt *ui.Tester, label string) {
+	t.Helper()
+	if err := tt.Hover(label); err != nil {
+		t.Fatal(err)
+	}
+	tt.Advance(time.Second)
+}
+
+func TestStemMixerTooltipIsShortLabelWithReasonInDescription(t *testing.T) {
 	store, _, _ := newAudioStore(t)
 	setPlaying(store, "song-1", 0, 10000)
 	tt := ui.NewTester(func() { PlaybackBar(store) }, 1100, 120)
-	access, ok := tt.AccessByRole(ui.RoleButton, "Stem mixer")
+	reason := "Separate this song to adjust vocals and accompaniment"
+	access, ok := tt.AccessByRole(ui.RoleButton, "Vocals & Accompaniment")
 	if !ok || !access.Disabled {
 		t.Fatalf("stem mixer should be disabled without stems: %+v", access)
 	}
-	want := "Separate this song to adjust vocals and accompaniment"
-	if access.Description != want {
-		t.Fatalf("stem mixer description = %q, want %q", access.Description, want)
+	if !strings.Contains(access.Description, reason) {
+		t.Fatalf("stem mixer description = %q, want it to explain %q", access.Description, reason)
+	}
+	showTooltip(t, tt, "Vocals & Accompaniment")
+	if _, ok := tt.AccessByRole(ui.RoleTooltip, ""); !ok {
+		t.Fatal("stem mixer shows no tooltip")
+	}
+	if tt.HasExactText(reason) {
+		t.Fatal("the reason belongs in the accessible description, not the tooltip")
+	}
+}
+
+func TestPlaybackBarTooltipsShowShortcuts(t *testing.T) {
+	store, _, _ := newAudioStore(t)
+	setPlaying(store, "song-1", 0, 10000)
+	tt := ui.NewTester(func() { PlaybackBar(store) }, 1100, 120)
+	for _, c := range []struct{ label, keys string }{
+		{"Pause", ui.ShortcutText(0, ui.KeySpace)},
+		{"Queue", ui.ShortcutText(0, ui.KeyQ)},
+		{"Mute", ui.ShortcutText(0, ui.KeyM)},
+	} {
+		showTooltip(t, tt, c.label)
+		if !tt.HasExactText(c.keys) {
+			t.Errorf("%s tooltip lacks shortcut %q: %v", c.label, c.keys, tt.Texts())
+		}
+		if access, _ := tt.AccessByRole(ui.RoleButton, c.label); access.KeyShortcuts != c.keys {
+			t.Errorf("%s tells assistive technology shortcut %q, want %q", c.label, access.KeyShortcuts, c.keys)
+		}
+		tt.MoveTo(ui.Point{})
+		tt.Advance(time.Second)
+	}
+}
+
+// iconOffset returns how far the centre of the ink drawn inside r sits from
+// the centre of r, on a frame whose background shows at r's left edge.
+func iconOffset(img *image.RGBA, r ui.Rect) (dx, dy float32) {
+	bg := img.RGBAAt(int(r.X)+2, int(r.Y+r.H/2))
+	far := func(c color.RGBA) bool {
+		d := func(a, b uint8) int { return max(int(a), int(b)) - min(int(a), int(b)) }
+		return d(c.R, bg.R)+d(c.G, bg.G)+d(c.B, bg.B) > 60
+	}
+	var ink image.Rectangle
+	for y := int(r.Y) + 1; y < int(r.Y+r.H)-1; y++ {
+		for x := int(r.X) + 1; x < int(r.X+r.W)-1; x++ {
+			if far(img.RGBAAt(x, y)) {
+				ink = ink.Union(image.Rect(x, y, x+1, y+1))
+			}
+		}
+	}
+	return float32(ink.Min.X+ink.Max.X)/2 - (r.X + r.W/2), float32(ink.Min.Y+ink.Max.Y)/2 - (r.Y + r.H/2)
+}
+
+func TestPlaybackBarIconsAreCentredInTheirButtons(t *testing.T) {
+	store, _, _ := newAudioStore(t)
+	setPlaying(store, "song-1", 0, 10000)
+	snapshot := store.Playback.Peek()
+	snapshot.HasStems = true
+	store.Playback.Set(snapshot)
+	tt := ui.NewTester(func() { PlaybackBar(store) }, 1100, 120)
+	tt.Frame()
+	for _, label := range []string{"Queue", "Key and tempo", "Vocals & Accompaniment", "Mute"} {
+		r, ok := tt.Find(label)
+		if !ok {
+			t.Fatalf("%s missing", label)
+		}
+		if dx, dy := iconOffset(tt.Image(), r); max(dx, -dx) > 1 || max(dy, -dy) > 1 {
+			t.Errorf("%s icon is %.1f,%.1f off the centre of %+v", label, dx, dy, r)
+		}
 	}
 }
 

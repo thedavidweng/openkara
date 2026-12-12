@@ -421,12 +421,12 @@ func stemMuteButton(store *appstate.Store, theme uikit.Theme, label string, icon
 
 func stemVolumeControls(store *appstate.Store, theme uikit.Theme, stemOpen *ui.Signal[bool]) {
 	disabled := func() bool { return !stemAvailable(store) }
-	tooltip := func() string {
-		return pick(disabled(), tr(store, "stems.separateToAdjust"), tr(store, "a11y.stemMixer"))
-	}
-	button := stageIconButton(tr(store, "a11y.stemMixer"), playbackActionWidth, playbackActionWidth, 12, style.MinWidth(playbackActionWidth), style.TextColor(func() style.Color {
+	label := tr(store, "stems.mixer")
+	button := stageIconButton(label, playbackActionWidth, playbackActionWidth, 12, style.MinWidth(playbackActionWidth), style.TextColor(func() style.Color {
 		return pick(disabled(), theme.TextDimmer, pick(stemOpen.Get(), theme.Text, theme.TextDim))
-	}), style.Hover(style.Background(theme.GhostHover), style.TextColor(theme.Text))).Tooltip(tooltip)
+	}), style.Hover(style.Background(theme.GhostHover), style.TextColor(theme.Text))).Tooltip(label).Description(func() string {
+		return pick(disabled(), tr(store, "stems.separateToAdjust"), "")
+	})
 	button.Disabled(disabled).OnClick(func() { stemOpen.Set(!stemOpen.Peek()) }).Children(func() {
 		uikit.SvgIcon(lucideAudioWaveform, 18).Style(style.TextColor(func() style.Color { return pick(disabled(), theme.TextDimmer, theme.TextDim) }))
 	})
