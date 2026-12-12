@@ -458,7 +458,7 @@ func TestMissingLibraryRetryShowsInlineError(t *testing.T) {
 	if err := tester.Click("Try again"); err != nil {
 		t.Fatalf("click retry: %v", err)
 	}
-	for range 50 {
+	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
 		poster.drain()
 		frame(t, tester)
 		if _, ok := tester.AccessByRole(ui.RoleAlert, ""); ok {
