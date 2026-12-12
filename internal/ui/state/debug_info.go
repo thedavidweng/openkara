@@ -24,7 +24,7 @@ func AppVersionWithBuild(store *Store) string {
 				if len(revision) > 12 {
 					revision = revision[:12]
 				}
-				return version + " (" + store.T("settings.about.build") + " " + revision + ")"
+				return fmt.Sprintf("%s (%s %s)", version, store.T("settings.about.build"), revision)
 			}
 		}
 	}
@@ -81,15 +81,15 @@ func DebugInfoLines(store *Store, statuses map[string]model.ModelStatus) []strin
 		runtimePath = runtimeStatus.RuntimePath
 	}
 	lines := []string{
-		"OpenKara · " + store.T("settings.about.label"),
-		store.T("settings.about.version") + ": " + version,
-		store.T("settings.about.system") + ": " + system,
-		store.T("settings.about.catalog") + ": " + fmt.Sprintf("%d · %s", generation, releaseID),
-		store.T("settings.about.model") + ": " + string(variant) + " · " + string(modelStatus.State) + " · " + installedVersion + " · " + pinnedVersion,
+		fmt.Sprintf("OpenKara · %s", store.T("settings.about.label")),
+		fmt.Sprintf("%s: %s", store.T("settings.about.version"), version),
+		fmt.Sprintf("%s: %s", store.T("settings.about.system"), system),
+		fmt.Sprintf("%s: %d · %s", store.T("settings.about.catalog"), generation, releaseID),
+		fmt.Sprintf("%s: %s · %s · %s · %s", store.T("settings.about.model"), variant, modelStatus.State, installedVersion, pinnedVersion),
 		"Model file: " + modelStatus.ModelPath,
-		store.T("settings.runtime.runtime") + ": " + string(runtimeStatus.State) + " · " + runtimeVersion + " · " + runtimeArtifact + " · " + runtimeTriple,
+		fmt.Sprintf("%s: %s · %s · %s · %s", store.T("settings.runtime.runtime"), runtimeStatus.State, runtimeVersion, runtimeArtifact, runtimeTriple),
 		"Runtime path: " + runtimePath,
-		store.T("settings.about.executionProvider") + ": " + string(provider),
+		fmt.Sprintf("%s: %s", store.T("settings.about.executionProvider"), provider),
 		"UI language: " + store.Locale.Peek(),
 	}
 	if runtimeStatus.Error != nil && runtimeStatus.Error.Message != "" {
@@ -124,7 +124,7 @@ func CopyDebugInfoWithError(store *Store, statuses map[string]model.ModelStatus,
 		if err != nil {
 			return base, nil
 		}
-		return base + "\n" + store.T("settings.about.logFile") + ": " + logs, nil
+		return fmt.Sprintf("%s\n%s: %s", base, store.T("settings.about.logFile"), logs), nil
 	}, func(value any) {
 		if text, ok := value.(string); ok {
 			write(text)
