@@ -1510,3 +1510,22 @@ func TestAccompanimentChannelRestoresTheFourStemMix(t *testing.T) {
 		t.Fatalf("unmute gave %+v, want the mix back %+v", levels, mix)
 	}
 }
+
+// The lyrics stage lives on from no song to a song and across songs, so
+// its backdrop and lyrics can fade; a YouTube video starts it over.
+func TestLyricsStageOutlivesSongChanges(t *testing.T) {
+	store, _ := newStageTestStore(&app.Services{})
+	idle := currentStageKey(store)
+	setPlaying(store, "song-1", 0, 10000)
+	first := currentStageKey(store)
+	setPlaying(store, "song-2", 0, 10000)
+	if second := currentStageKey(store); idle != first || first != second {
+		t.Fatalf("stage keys %+v → %+v → %+v rebuild the lyrics stage", idle, first, second)
+	}
+	setPlaying(store, "yt:a", 0, 10000)
+	a := currentStageKey(store)
+	setPlaying(store, "yt:b", 0, 10000)
+	if a == currentStageKey(store) {
+		t.Fatal("a new YouTube video should start the stage over")
+	}
+}

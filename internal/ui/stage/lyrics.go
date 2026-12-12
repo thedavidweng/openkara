@@ -152,11 +152,11 @@ func lyricsSceneOf(key lyricsViewKey) lyricsSceneKey {
 	switch {
 	case key.songID == "":
 	case key.loading:
-		scene.phase = 1
+		scene.phase = lyricsSceneLoading
 	case key.doc == nil || len(key.doc.Lines) == 0:
-		scene.phase = 2
+		scene.phase = lyricsSceneEmpty
 	default:
-		scene.phase, scene.doc = 3, key.doc
+		scene.phase, scene.doc = lyricsSceneLines, key.doc
 	}
 	return scene
 }
@@ -164,6 +164,17 @@ func lyricsSceneOf(key lyricsViewKey) lyricsSceneKey {
 // lyricsSceneFade lets the old lyrics go before the new ones come: two
 // songs' lines crossfading in the same place read as a smudge.
 var lyricsSceneFade = &ui.Transition{Animation: ui.Animation{Duration: 280 * time.Millisecond, Ease: ui.EaseOut}, ExitDuration: 140 * time.Millisecond, ExitEase: ui.EaseIn, AfterExits: true}
+
+// lyricsLoadingFade holds the loading message back, so lyrics that load
+// at once go straight from the last scene to the lines.
+var lyricsLoadingFade = &ui.Transition{Animation: ui.Animation{Duration: 280 * time.Millisecond, Ease: ui.EaseOut, Delay: 600 * time.Millisecond}, ExitDuration: 140 * time.Millisecond, ExitEase: ui.EaseIn, ExitDelay: -1, AfterExits: true}
+
+const (
+	lyricsSceneNoSong = iota
+	lyricsSceneLoading
+	lyricsSceneEmpty
+	lyricsSceneLines
+)
 
 type lyricsFollowState struct {
 	enabled *ui.Signal[bool]
@@ -181,8 +192,9 @@ func lyricsPanel(store *appstate.Store, audience bool) ui.Element {
 	root.Children(func() {
 		// The outer key changes with the song and what the panel shows of it,
 		// and fades one into the next; the inner one follows every line.
-		ui.DynamicOn(func() lyricsSceneKey { return lyricsSceneOf(currentLyricsKey(store)) }, func(lyricsSceneKey) {
-			fillViewport(ui.Box()).Style(ui.Animate(lyricsSceneFade), style.Enter(style.Opacity(0), style.Y(8)), style.Exit(style.Opacity(0))).Children(func() {
+		ui.DynamicOn(func() lyricsSceneKey { return lyricsSceneOf(currentLyricsKey(store)) }, func(scene lyricsSceneKey) {
+			fade := pick(scene.phase == lyricsSceneLoading, lyricsLoadingFade, lyricsSceneFade)
+			fillViewport(ui.Box()).Style(ui.Animate(fade), style.Enter(style.Opacity(0), style.Y(8)), style.Exit(style.Opacity(0))).Children(func() {
 				ui.DynamicOn(func() lyricsViewKey { return lyricsPanelKey(store, audience, follow.nonce.Get()) }, func(key lyricsViewKey) {
 					switch {
 					case key.songID == "":

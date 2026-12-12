@@ -99,10 +99,12 @@ const (
 	stageYouTube
 )
 
+// stageKey picks what the stage shows. Only a YouTube video starts the
+// stage over with each song: the lyrics stage lives on across songs, so
+// its backdrop and lyrics fade from one song to the next.
 type stageKey struct {
-	mode         stageMode
-	songID       string
-	frameVersion uint64
+	mode   stageMode
+	songID string
 }
 
 func currentStageKey(store *appstate.Store) stageKey {
@@ -111,12 +113,10 @@ func currentStageKey(store *appstate.Store) stageKey {
 		return key
 	}
 	songID := snapshotSongID(store.Playback.Get())
-	key.songID = songID
 	if store.ActiveView.Get() == appstate.ViewYouTube || isYouTubeSongID(songID) {
-		key.mode = stageYouTube
-	} else if frame := store.CdgFrame.Get(); validCdgFrame(frame) {
+		key.mode, key.songID = stageYouTube, songID
+	} else if validCdgFrame(store.CdgFrame.Get()) {
 		key.mode = stageCDG
-		key.frameVersion = frame.FrameVersion
 	}
 	return key
 }
