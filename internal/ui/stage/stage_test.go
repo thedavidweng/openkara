@@ -281,9 +281,9 @@ func TestCenteredWordRomanColumnsExpandWideRomans(t *testing.T) {
 		ui.Box().Style(style.Width(500), style.Height(100)).Children(func() {
 			ui.RichText(func() {
 				for i := range line.Words {
-					views = append(views, lyricWordRomanColumn(store, theme, line.Words[i:i+1], &romans[i], lyricLineFuture, lyricsViewKey{}, 32, 19, style.Center))
+					views = append(views, lyricWordRomanColumn(store, theme, line.Words[i:i+1], &romans[i], lyricLineFuture, lyricsViewKey{}, 32, 19))
 				}
-			}).Style(style.Width(style.Fill), style.TextAlign(style.Center), karaokeTextAttrs(32, style.Center))
+			}).Style(style.Width(style.Fill), style.TextAlign(style.Center), karaokeTextAttrs(32))
 		})
 	}, 500, 100)
 	defer tester.Close()
@@ -1171,13 +1171,11 @@ func TestCenteredLyricsKeepActiveAnchoredWhenLineHeightsChange(t *testing.T) {
 }
 
 func TestAudienceLyricsAlwaysUseCenteredFocusStage(t *testing.T) {
-	store, _ := newStageTestStore(nil)
-	store.LyricsAlign.Set(config.LyricsAlignmentLeft)
-	if got := lyricsPanelKey(store, true, 0).align; got != config.LyricsAlignmentCenter {
-		t.Fatalf("audience lyrics alignment = %q, want center", got)
+	if got := lyricTextAlign(config.LyricsAlignmentLeft, true); got != style.Center {
+		t.Fatalf("audience lyrics alignment = %v, want center", got)
 	}
-	if got := lyricsPanelKey(store, false, 0).align; got != config.LyricsAlignmentLeft {
-		t.Fatalf("main lyrics alignment = %q, want left", got)
+	if got := lyricTextAlign(config.LyricsAlignmentLeft, false); got != style.Start {
+		t.Fatalf("main lyrics alignment = %v, want start", got)
 	}
 }
 
@@ -1195,5 +1193,124 @@ func TestAudienceLyricsColumnCentersWithinWideStage(t *testing.T) {
 	}
 	if access.Bounds.X < 100 {
 		t.Fatalf("audience lyric column is not centered in the stage: %+v", access.Bounds)
+	}
+}
+
+func timedLyricsStage(t *testing.T, align config.LyricsAlignment, texts []string, positionMS uint64) (*appstate.Store, *ui.Tester, func()) {
+	t.Helper()
+	store, _ := newStageTestStore(nil)
+	songID := "song-timed-stage"
+	setPlaying(store, songID, positionMS, 120000)
+	store.PlaybackPositionMS.Set(positionMS)
+	store.LyricsAlign.Set(align)
+	lines := make([]model.LyricLine, 0, len(texts))
+	for i, text := range texts {
+		lines = append(lines, model.LyricLine{TimeMS: uint64(i * 1000), Text: text})
+	}
+	store.Lyrics.Set(&model.LyricsDocument{SongID: songID, Timing: model.LyricsTimingLine, Lines: lines})
+	tt := ui.NewTester(func() { LyricsPanel(store) }, 1000, 700)
+	tt.SetReduceMotion(true)
+	settle := func() {
+		for range 4 {
+			tt.Frame()
+		}
+		tt.Advance(time.Second)
+		tt.Frame()
+	}
+	settle()
+	return store, tt, settle
+}
+
+func numberedLyrics(n int) []string {
+	texts := make([]string, n)
+	for i := range texts {
+		texts[i] = fmt.Sprintf("numbered lyric %02d", i)
+	}
+	return texts
+}
+
+func accessBounds(t *testing.T, tt *ui.Tester, name string) ui.Rect {
+	t.Helper()
+	access, ok := tt.AccessNamed(name)
+	if !ok {
+		t.Fatalf("lyric %q missing: %v", name, tt.Texts())
+	}
+	return ui.Rect{X: float32(access.Bounds.X), Y: float32(access.Bounds.Y), W: float32(access.Bounds.W), H: float32(access.Bounds.H)}
+}
+
+func TestLyricsUserScrollHoldsUntilFollowInBothAlignments(t *testing.T) {
+	for _, align := range []config.LyricsAlignment{config.LyricsAlignmentCenter, config.LyricsAlignmentLeft} {
+		t.Run(string(align), func(t *testing.T) {
+			store, tt, settle := timedLyricsStage(t, align, numberedLyrics(30), 5000)
+			defer tt.Close()
+			tt.Scroll(ui.Point{X: 500, Y: 350}, 0, 250)
+			settle()
+			left := accessBounds(t, tt, "numbered lyric 05").Y
+
+			// A layout change (the stage resizing) and position ticks must not
+			// take the view back while the singer browses.
+			tt.Resize(1000, 690)
+			settle()
+			store.PlaybackPositionMS.Set(6000)
+			settle()
+			store.PlaybackPositionMS.Set(6100)
+			settle()
+			if got := accessBounds(t, tt, "numbered lyric 05").Y; math.Abs(float64(got-left)) > 6 {
+				t.Fatalf("view moved from %v to %v after the user scrolled", left, got)
+			}
+
+			if err := tt.Click("Follow playing lyric"); err != nil {
+				t.Fatal(err)
+			}
+			settle()
+			active := accessBounds(t, tt, "numbered lyric 06")
+			if center := active.Y + active.H/2; center < 690*0.42 || center > 690*0.48 {
+				t.Fatalf("follow did not bring the active line back to the optical centre: %v", center)
+			}
+		})
+	}
+}
+
+func TestLyricsAlignmentSwitchKeepsEveryLineHeight(t *testing.T) {
+	texts := append(numberedLyrics(8), "a much longer lyric line that has to wrap onto a second row in this narrow column of the stage", "", "numbered lyric after")
+	store, tt, settle := timedLyricsStage(t, config.LyricsAlignmentCenter, texts, 6000)
+	defer tt.Close()
+	tt.SetReduceMotion(false)
+	names := []string{"numbered lyric 03", "numbered lyric 06", "numbered lyric 07", texts[8], "numbered lyric after"}
+	before := make([]ui.Rect, len(names))
+	for i, name := range names {
+		before[i] = accessBounds(t, tt, name)
+	}
+	store.ToggleLyricsAlignment()
+	tt.Frame()
+	tt.Advance(lyricAlignGlideTime / 2)
+	mid := accessBounds(t, tt, names[1])
+	settle()
+	for i, name := range names {
+		after := accessBounds(t, tt, name)
+		// Inactive lines are posed smaller around their centre in centred mode.
+		if math.Abs(float64(after.Y+after.H/2-before[i].Y-before[i].H/2)) > 0.01 {
+			t.Fatalf("%q moved vertically on the alignment switch: %+v -> %+v", name, before[i], after)
+		}
+	}
+	if !tt.Checked("Switch to centered lyrics") {
+		t.Fatal("alignment toggle does not show left alignment as on")
+	}
+	after := accessBounds(t, tt, names[1])
+	if !(after.X < mid.X && mid.X < before[1].X) {
+		t.Fatalf("active line does not glide sideways: x %v -> %v -> %v", before[1].X, mid.X, after.X)
+	}
+}
+
+func TestBlankLyricLineKeepsOnlyItsPadding(t *testing.T) {
+	_, tt, _ := timedLyricsStage(t, config.LyricsAlignmentCenter, []string{"first lyric", "second lyric", "", "third lyric"}, 0)
+	defer tt.Close()
+	centerY := func(name string) float32 { r := accessBounds(t, tt, name); return r.Y + r.H/2 }
+	pitch := centerY("second lyric") - centerY("first lyric")
+	overBlank := centerY("third lyric") - centerY("second lyric")
+	// v0.23.1: a blank line is a box of 0.42em padding above and below,
+	// 16 px from its neighbours (32 px type at the default size).
+	if want := float32(2*0.42*32 + 16); math.Abs(float64(overBlank-pitch-want)) > 0.5 {
+		t.Fatalf("blank line adds %v, want %v", overBlank-pitch, want)
 	}
 }
