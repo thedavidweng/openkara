@@ -469,6 +469,9 @@ func TestBannerHostBootstrapStates(t *testing.T) {
 	if !tester.HasText("Separation engine required for AI stem separation.") {
 		t.Fatalf("pending model banner hid the independent runtime banner; texts: %v", tester.Texts())
 	}
+	if _, ok := tester.AccessByRole(ui.RoleStatus, ""); !ok {
+		t.Fatalf("pending banners are not exposed as status live regions")
+	}
 	store.ModelBootstrap.Set(model.ModelBootstrapStatus{State: model.ModelBootstrapOutdated})
 	frame(t, tester)
 	if !tester.HasText("The installed separation model is from an older version of OpenKara and cannot be used.") {

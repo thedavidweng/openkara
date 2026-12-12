@@ -157,7 +157,11 @@ func streamingBannerSpec(store *appstate.Store, theme uikit.Theme) *bannerSpec {
 }
 
 func bannerView(spec bannerSpec) {
-	box := ui.Column().Style(style.Width(style.Fill), style.Gap(6), style.Padding(9, 12), style.Background(style.Palette.Surface), style.BorderWidth(1), style.BorderColor(style.Palette.Border), style.Radius(8))
+	role := ui.RoleStatus
+	if spec.kind == style.Palette.Danger {
+		role = ui.RoleAlert
+	}
+	box := ui.Column().Role(role).Style(style.Width(style.Fill), style.Gap(6), style.Padding(9, 12), style.Background(style.Palette.Surface), style.BorderWidth(1), style.BorderColor(style.Palette.Border), style.Radius(8))
 	box.Children(func() {
 		ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(10)).Children(func() {
 			ui.Box().Style(style.Width(3), style.Height(24), style.Radius(2), style.Background(spec.kind), style.NoShrink(true))
