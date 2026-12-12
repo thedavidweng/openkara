@@ -159,13 +159,16 @@ func (a *App) RootView() ui.Element {
 		}, func() {
 			main := ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill))
 			main.Children(func() {
-				settings.BannerHost(store)
 				shell.WindowChrome(store, shell.ChromeSlots{
 					Window:                 a.Window,
 					AirPlayButton:          func() { windows.AirPlayButton(store, a.Window) },
 					MonitorButton:          func() { windows.MonitorPickerButton(store, a.Monitor) },
 					ToggleFullscreenPlayer: a.toggleFullscreenPlayer,
 				})
+				ui.Show(func() bool {
+					view := store.ActiveView.Get()
+					return view != appstate.ViewOnboarding && view != appstate.ViewMissingLibrary
+				}, func() { settings.BannerHost(store) })
 				ui.Dynamic(func() {
 					switch store.ActiveView.Get() {
 					case appstate.ViewOnboarding:

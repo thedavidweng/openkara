@@ -74,10 +74,7 @@
     "fourStemDetail": "Meer controle over losse instrumenten, ~2× schijfruimte",
     "getStarted": "Aan de slag",
     "back": "Terug",
-    "modelDownloadHint": "Het model en de scheidingsmodule worden automatisch gedownload de eerste keer dat je een nummer scheidt.",
-    "continue": "Ga door",
-    "doneDescription": "Je bibliotheek is klaar. Je kunt nummers importeren, je bronnen beheren en deze keuzes later wijzigen in de instellingen.",
-    "doneTitle": "Je bent klaar om te beginnen"
+    "modelDownloadHint": "Het model en de scheidingsmodule worden automatisch gedownload de eerste keer dat je een nummer scheidt."
   },
   "sidebar": {
     "library": "Bibliotheek",

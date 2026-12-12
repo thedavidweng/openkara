@@ -74,10 +74,7 @@
     "fourStemDetail": "Maggiore controllo sui singoli strumenti, spazio su disco ~2×",
     "getStarted": "Inizia",
     "back": "Indietro",
-    "modelDownloadHint": "Il modello e il motore di separazione vengono scaricati automaticamente la prima volta che separi un brano.",
-    "continue": "Continua",
-    "doneDescription": "La tua libreria è pronta. Puoi importare brani, gestire le fonti e modificare queste scelte in seguito nelle impostazioni.",
-    "doneTitle": "È tutto pronto"
+    "modelDownloadHint": "Il modello e il motore di separazione vengono scaricati automaticamente la prima volta che separi un brano."
   },
   "sidebar": {
     "library": "Libreria",

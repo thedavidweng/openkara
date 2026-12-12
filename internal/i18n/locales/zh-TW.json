@@ -74,10 +74,7 @@
     "fourStemDetail": "可更精細地控制個別樂器，約 2× 磁碟空間",
     "getStarted": "開始使用",
     "back": "返回",
-    "modelDownloadHint": "模型和分離引擎會在你第一次分離歌曲時自動下載。",
-    "continue": "繼續",
-    "doneDescription": "你的曲庫已準備就緒。你可以匯入歌曲、管理音源，也可以稍後在設定中變更這些選項。",
-    "doneTitle": "設定完成"
+    "modelDownloadHint": "模型和分離引擎會在你第一次分離歌曲時自動下載。"
   },
   "sidebar": {
     "library": "曲庫",

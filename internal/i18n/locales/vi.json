@@ -74,10 +74,7 @@
     "fourStemDetail": "Kiểm soát từng nhạc cụ tốt hơn, tốn khoảng 2× dung lượng đĩa",
     "getStarted": "Bắt đầu",
     "back": "Quay lại",
-    "modelDownloadHint": "Mô hình và bộ tách bè sẽ tự động tải xuống khi bạn tách một bài hát lần đầu.",
-    "continue": "Tiếp tục",
-    "doneDescription": "Thư viện của bạn đã sẵn sàng. Bạn có thể nhập bài hát, quản lý các nguồn và thay đổi những lựa chọn này trong Tùy chọn.",
-    "doneTitle": "Thiết lập hoàn tất"
+    "modelDownloadHint": "Mô hình và bộ tách bè sẽ tự động tải xuống khi bạn tách một bài hát lần đầu."
   },
   "sidebar": {
     "library": "Thư viện",

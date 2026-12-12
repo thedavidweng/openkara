@@ -74,10 +74,7 @@
     "fourStemDetail": "Większa kontrola nad poszczególnymi instrumentami, ~2× więcej miejsca na dysku",
     "getStarted": "Rozpocznij",
     "back": "Wstecz",
-    "modelDownloadHint": "Model i moduł rozdzielania pobiorą się automatycznie przy pierwszym rozdzieleniu utworu.",
-    "continue": "Dalej",
-    "doneDescription": "Twoja biblioteka jest gotowa. Możesz importować utwory i zarządzać źródłami. Swoje wybory możesz później zmienić w ustawieniach.",
-    "doneTitle": "Wszystko gotowe"
+    "modelDownloadHint": "Model i moduł rozdzielania pobiorą się automatycznie przy pierwszym rozdzieleniu utworu."
   },
   "sidebar": {
     "library": "Biblioteka",

@@ -262,10 +262,7 @@
     "fourStemDetail": "More control over individual instruments, ~2× disk space",
     "getStarted": "Get Started",
     "back": "Back",
-    "modelDownloadHint": "The model and separation engine download automatically the first time you separate a song.",
-    "continue": "Continue",
-    "doneDescription": "Your library is ready. You can import songs, adjust sources, and change these choices later in Settings.",
-    "doneTitle": "You’re all set"
+    "modelDownloadHint": "The model and separation engine download automatically the first time you separate a song."
   },
   "sidebar": {
     "library": "Library",

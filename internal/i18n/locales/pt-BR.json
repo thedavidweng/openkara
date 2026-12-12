@@ -74,10 +74,7 @@
     "fourStemDetail": "Mais controle sobre instrumentos individuais, ~2× de espaço em disco",
     "getStarted": "Começar",
     "back": "Voltar",
-    "modelDownloadHint": "O modelo e o mecanismo de separação são baixados automaticamente na primeira vez que você separa uma música.",
-    "continue": "Continuar",
-    "doneDescription": "Sua biblioteca está pronta. Você já pode importar músicas, gerenciar fontes e alterar essas opções depois em Preferências.",
-    "doneTitle": "Tudo pronto"
+    "modelDownloadHint": "O modelo e o mecanismo de separação são baixados automaticamente na primeira vez que você separa uma música."
   },
   "sidebar": {
     "library": "Biblioteca",

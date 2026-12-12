@@ -74,10 +74,7 @@
     "fourStemDetail": "Plus de contrôle sur chaque instrument, espace disque ~2×",
     "getStarted": "Commencer",
     "back": "Retour",
-    "modelDownloadHint": "Le modèle et le moteur de séparation se téléchargent automatiquement la première fois que vous séparez un morceau.",
-    "continue": "Continuer",
-    "doneDescription": "Votre bibliothèque est prête. Vous pouvez importer des morceaux, gérer vos sources et modifier vos choix plus tard dans les réglages.",
-    "doneTitle": "Tout est prêt"
+    "modelDownloadHint": "Le modèle et le moteur de séparation se téléchargent automatiquement la première fois que vous séparez un morceau."
   },
   "sidebar": {
     "library": "Bibliothèque",

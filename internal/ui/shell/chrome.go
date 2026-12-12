@@ -295,8 +295,17 @@ func WindowChrome(store *appstate.Store, slots ChromeSlots) ui.Element {
 	if !macChrome {
 		height, background, paddingX = 35.75, background.Alpha(0.96), 9.75
 	}
+	bar := s.Of(s.Background(background), s.BorderWidth(0, 0, 1, 0))
+	// Setup screens have nothing to put in the toolbar, so the bar blends into the page.
+	bare := s.Of(s.Background(theme.Background), s.BorderWidth(0))
 	root := ui.Row().Label(store.TD("a11y.windowChrome")).DragWindow().Style(
-		s.Width(s.Percent(100)), s.Height(height), s.MinHeight(height), s.NoShrink(true), s.Align(s.Center), s.Background(background), s.Padding(0, paddingX), s.BorderWidth(0, 0, 1, 0), s.BorderColor(theme.Border))
+		s.Width(s.Percent(100)), s.Height(height), s.MinHeight(height), s.NoShrink(true), s.Align(s.Center), s.Padding(0, paddingX), s.BorderColor(theme.Border),
+		s.Dynamic(func() s.Attr {
+			if chromeActionsVisible(store) {
+				return bar
+			}
+			return bare
+		}))
 	root.OnWindowDoubleClick(func() {
 		if slots.Window != nil {
 			slots.Window.ToggleMaximize()

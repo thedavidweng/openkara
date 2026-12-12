@@ -74,10 +74,7 @@
     "fourStemDetail": "Lebih banyak kontrol atas tiap instrumen, ~2× ruang disk",
     "getStarted": "Mulai",
     "back": "Kembali",
-    "modelDownloadHint": "Model dan komponen pemisahan diunduh otomatis saat pertama kali Anda memisahkan lagu.",
-    "continue": "Lanjutkan",
-    "doneDescription": "Pustaka Anda sudah siap. Anda dapat mengimpor lagu, mengatur sumber, dan mengubah pilihan ini nanti di Preferensi.",
-    "doneTitle": "Semua sudah siap"
+    "modelDownloadHint": "Model dan komponen pemisahan diunduh otomatis saat pertama kali Anda memisahkan lagu."
   },
   "sidebar": {
     "library": "Pustaka",

@@ -74,10 +74,7 @@
     "fourStemDetail": "Mehr Kontrolle über einzelne Instrumente, ~2× Speicherplatz",
     "getStarted": "Los geht’s",
     "back": "Zurück",
-    "modelDownloadHint": "Das Modell und das Trennmodul werden automatisch geladen, wenn du zum ersten Mal einen Song trennst.",
-    "continue": "Weiter",
-    "doneDescription": "Ihre Bibliothek ist bereit. Sie können Songs importieren, Quellen verwalten und Ihre Auswahl später in den Einstellungen ändern.",
-    "doneTitle": "Alles eingerichtet"
+    "modelDownloadHint": "Das Modell und das Trennmodul werden automatisch geladen, wenn du zum ersten Mal einen Song trennst."
   },
   "sidebar": {
     "library": "Bibliothek",
