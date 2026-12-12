@@ -66,10 +66,11 @@ func generalPage(store *appstate.Store, theme uikit.Theme, statuses *ui.Signal[m
 			return string(status.State) + " · " + version
 		})
 		detailLine(tr(store, "settings.about.executionProvider"), func() string {
-			if provider, ok := cfgValue(store, func(c *config.AppConfig) model.ExecutionProvider { return c.EffectiveExecutionProvider() }); ok {
-				return string(provider)
+			provider := model.ExecutionProviderCPU
+			if configured, ok := cfgValue(store, func(c *config.AppConfig) model.ExecutionProvider { return c.EffectiveExecutionProvider() }); ok {
+				provider = configured
 			}
-			return string(model.ExecutionProviderCPU)
+			return appstate.ExecutionProviderSummary(provider)
 		})
 		detailLine(tr(store, "settings.about.logFile"), logFile.Get)
 		ui.Row().Style(style.Width(style.Fill), style.Gap(12)).Children(func() {

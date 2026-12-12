@@ -89,7 +89,7 @@ func DebugInfoLines(store *Store, statuses map[string]model.ModelStatus) []strin
 		"Model file: " + modelStatus.ModelPath,
 		fmt.Sprintf("%s: %s · %s · %s · %s", store.T("settings.runtime.runtime"), runtimeStatus.State, runtimeVersion, runtimeArtifact, runtimeTriple),
 		"Runtime path: " + runtimePath,
-		fmt.Sprintf("%s: %s", store.T("settings.about.executionProvider"), provider),
+		fmt.Sprintf("%s: %s", store.T("settings.about.executionProvider"), ExecutionProviderSummary(provider)),
 		"UI language: " + store.Locale.Peek(),
 	}
 	if runtimeStatus.Error != nil && runtimeStatus.Error.Message != "" {
@@ -130,4 +130,13 @@ func CopyDebugInfoWithError(store *Store, statuses map[string]model.ModelStatus,
 			write(text)
 		}
 	})
+}
+
+// ExecutionProviderSummary appends why the last model load fell back, as the
+// About page and copied debug info show it.
+func ExecutionProviderSummary(provider model.ExecutionProvider) string {
+	if reason := separator.ProviderFallbackReason(); reason != "" {
+		return string(provider) + " · " + reason
+	}
+	return string(provider)
 }

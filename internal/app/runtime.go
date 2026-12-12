@@ -11,8 +11,6 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
-	"runtime"
-	"runtime/debug"
 	"strings"
 	"sync"
 	"time"
@@ -26,7 +24,6 @@ import (
 	"github.com/thedavidweng/openkara/internal/credentials"
 	"github.com/thedavidweng/openkara/internal/i18n"
 	"github.com/thedavidweng/openkara/internal/library"
-	"github.com/thedavidweng/openkara/internal/logging"
 	"github.com/thedavidweng/openkara/internal/lyrics"
 	"github.com/thedavidweng/openkara/internal/model"
 	"github.com/thedavidweng/openkara/internal/phone"
@@ -40,8 +37,6 @@ import (
 // production and in deterministic end-to-end tests.
 type RuntimeOptions struct {
 	AppDataDir            string
-	AppVersion            string
-	BuildSHA              string
 	LibraryRoot           string
 	Credentials           credentials.Store
 	PlayerFactory         audio.PlayerFactory
@@ -74,8 +69,6 @@ type Runtime struct {
 	Services *Services
 
 	appDataDir string
-	appVersion string
-	buildSHA   string
 	ctx        context.Context
 	cancel     context.CancelFunc
 	once       sync.Once
@@ -111,7 +104,7 @@ func NewRuntime(ctx context.Context, opts RuntimeOptions) (*Runtime, error) {
 		return nil, err
 	}
 	runtimeCtx, cancel := context.WithCancel(ctx)
-	rt := &Runtime{appDataDir: appDataDir, appVersion: opts.AppVersion, buildSHA: opts.BuildSHA, ctx: runtimeCtx, cancel: cancel}
+	rt := &Runtime{appDataDir: appDataDir, ctx: runtimeCtx, cancel: cancel}
 	fail := func(err error) (*Runtime, error) {
 		_ = rt.Close()
 		return nil, err
@@ -287,67 +280,6 @@ func NewRuntime(ctx context.Context, opts RuntimeOptions) (*Runtime, error) {
 	}
 	TraceStartup("runtime created")
 	return rt, nil
-}
-
-func buildRevision() string {
-	info, ok := debug.ReadBuildInfo()
-	if !ok {
-		return "unknown"
-	}
-	for _, setting := range info.Settings {
-		if setting.Key == "vcs.revision" && setting.Value != "" {
-			return setting.Value
-		}
-	}
-	return "unknown"
-}
-
-func (r *Runtime) DebugInfo(ctx context.Context) (model.DebugInfo, error) {
-	if err := ctx.Err(); err != nil {
-		return model.DebugInfo{}, err
-	}
-	if r == nil || r.Services == nil || r.Services.Config == nil || r.Services.Separator == nil {
-		return model.DebugInfo{}, errors.New("debug info services are unavailable")
-	}
-	cfg := r.Services.Config.Config()
-	cat, err := separator.EmbeddedCatalog()
-	if err != nil {
-		return model.DebugInfo{}, err
-	}
-	modelState, err := r.Services.Separator.ModelBootstrapStatus(ctx)
-	if err != nil {
-		return model.DebugInfo{}, err
-	}
-	modelStatus, err := r.Services.Separator.ModelStatus(ctx, nil)
-	if err != nil {
-		return model.DebugInfo{}, err
-	}
-	runtimeStatus, err := r.Services.Separator.RuntimeBootstrapStatus(ctx)
-	if err != nil {
-		return model.DebugInfo{}, err
-	}
-	variant := cfg.EffectiveModelVariant()
-	appVersion, buildSHA := r.appVersion, r.buildSHA
-	if appVersion == "" {
-		appVersion = "unknown"
-	}
-	if buildSHA == "" {
-		buildSHA = buildRevision()
-	}
-	logFile := "unknown"
-	if dir, err := config.LogDir(); err == nil {
-		logFile = logging.LogFileHint(dir)
-	}
-	return model.DebugInfo{
-		AppVersion: appVersion, BuildSHA: buildSHA, OS: runtime.GOOS, Arch: runtime.GOARCH,
-		CatalogGeneration: cat.Generation, CatalogReleaseID: cat.ReleaseID,
-		ModelVariant: string(variant), ModelState: string(modelState.State), ModelInstalled: modelStatus.Downloaded,
-		ModelInstalledVersion: modelStatus.InstalledVersion, ModelPinnedVersion: modelStatus.PinnedVersion,
-		ModelPath:    filepath.Join(r.appDataDir, "models", string(variant)+".onnx"),
-		RuntimeState: string(runtimeStatus.State), RuntimeVersion: runtimeStatus.Version, RuntimeArtifactID: runtimeStatus.ActiveArtifactID,
-		RuntimeTargetTriple: runtimeStatus.TargetTriple, RuntimePath: runtimeStatus.RuntimePath,
-		ExecutionProvider: string(cfg.EffectiveExecutionProvider()), Language: cfg.Language, LogFile: logFile,
-	}, nil
 }
 
 func (r *Runtime) StartDeferredServices() {

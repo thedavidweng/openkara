@@ -8,8 +8,6 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"runtime"
-	"strings"
 	"testing"
 	"time"
 
@@ -95,41 +93,5 @@ func TestLyricsServiceFetchesStreamingPreviewLyrics(t *testing.T) {
 	}
 	if len(doc.Lines) != 1 || doc.Lines[0].Text != "hello" || doc.Source == nil || *doc.Source != model.StreamingLyricsSource("fixture") {
 		t.Fatalf("bad preview lyrics document %+v", doc)
-	}
-}
-
-func TestDebugInfoAssemblesSupportSnapshot(t *testing.T) {
-	dir := t.TempDir()
-	cfg, err := config.Open(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	language := "en"
-	provider := model.ExecutionProviderCPU
-	if err := cfg.Update(func(c *config.AppConfig) { c.Language = &language; c.ExecutionProvider = &provider }); err != nil {
-		t.Fatal(err)
-	}
-	sep := separator.NewService(separator.ServiceOptions{AppDataDir: dir, BackendFactory: func(context.Context, string, model.ExecutionProvider) (separator.InferenceBackend, error) {
-		return nil, errors.New("unused")
-	}})
-	rt := &Runtime{Services: &Services{Separator: sep, Config: cfg}, appDataDir: dir, appVersion: "1.2.3", buildSHA: "abc123"}
-	info, err := rt.DebugInfo(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if info.AppVersion != "1.2.3" || info.BuildSHA != "abc123" || info.OS != runtime.GOOS || info.Arch != runtime.GOARCH {
-		t.Fatalf("bad identity fields %+v", info)
-	}
-	if info.CatalogGeneration == 0 || info.CatalogReleaseID == "" {
-		t.Fatalf("catalog identity missing %+v", info)
-	}
-	if info.ModelVariant != string(model.ModelVariantHtdemucs) || info.ModelState != string(model.ModelBootstrapPending) || info.ModelInstalled || info.ModelPinnedVersion == "" || info.ModelPath == "" {
-		t.Fatalf("bad model fields %+v", info)
-	}
-	if info.RuntimeState != string(model.RuntimeMissing) || info.RuntimeTargetTriple == "" || info.ExecutionProvider != string(model.ExecutionProviderCPU) {
-		t.Fatalf("bad runtime fields %+v", info)
-	}
-	if info.Language == nil || *info.Language != "en" || !strings.HasSuffix(info.LogFile, filepath.Join("openkara.<date>.log")) {
-		t.Fatalf("bad support fields %+v", info)
 	}
 }

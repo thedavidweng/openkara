@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"runtime"
 	"sync"
+	"sync/atomic"
 	"unsafe"
 
 	"github.com/ebitengine/purego"
@@ -561,6 +562,17 @@ func commitORTRuntime(path string, provider model.ExecutionProvider, webgpuPath 
 
 var ErrNoRuntime = errors.New("ONNX Runtime is not installed")
 
+var providerFallbackReason atomic.Pointer[string]
+
+// ProviderFallbackReason is why the last model load left the configured
+// execution provider for a fallback, or "" when it did not.
+func ProviderFallbackReason() string {
+	if reason := providerFallbackReason.Load(); reason != nil {
+		return *reason
+	}
+	return ""
+}
+
 func defaultBackendFactory(appDataDir string) BackendFactory {
 	return func(ctx context.Context, modelPath string, provider model.ExecutionProvider) (InferenceBackend, error) {
 		active := readActiveRuntime(appDataDir)
@@ -580,9 +592,12 @@ func defaultBackendFactory(appDataDir string) BackendFactory {
 			return nil, err
 		}
 		b, err := newORTBackend(rt, modelPath, effective)
+		providerFallbackReason.Store(nil)
 		if err != nil && effective == model.ExecutionProviderWebGPU {
+			reason := err.Error()
 			for _, fallback := range []model.ExecutionProvider{model.ExecutionProviderXNNPACK, model.ExecutionProviderCPU} {
 				if b, err = newORTBackend(rt, modelPath, fallback); err == nil {
+					providerFallbackReason.Store(&reason)
 					break
 				}
 			}
