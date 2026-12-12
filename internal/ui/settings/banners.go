@@ -21,6 +21,7 @@ type bannerSpec struct {
 	secondaryLabel        string
 	actionFn, secondaryFn func()
 	progress              any
+	alert                 bool
 }
 
 // BannerHost renders independent bootstrap and runtime banners together, as
@@ -88,7 +89,7 @@ func bootstrapBannerSpec(store *appstate.Store, theme uikit.Theme) *bannerSpec {
 		if bootstrap.Error != nil {
 			message = bootstrap.Error.Message
 		}
-		spec.kind, spec.title = theme.Danger, tr(store, "bootstrap.downloadFailed", map[string]any{"error": message})
+		spec.kind, spec.title, spec.alert = theme.Danger, tr(store, "bootstrap.downloadFailed", map[string]any{"error": message}), true
 		spec.message = tr(store, "bootstrap.downloadFailedHint")
 		spec.actionLabel = tr(store, "bootstrap.retryDownload")
 		spec.actionFn = func() {
@@ -119,7 +120,7 @@ func runtimeBannerSpec(store *appstate.Store, theme uikit.Theme) *bannerSpec {
 		spec.actionLabel = tr(store, "settings.runtime.restartButton")
 		spec.actionFn = func() { mygo.App.Relaunch() }
 	case model.RuntimeActivationFailedPreviousRestored:
-		spec.kind, spec.title = theme.Warning, tr(store, "settings.runtime.banner.activationFailed")
+		spec.kind, spec.title, spec.alert = theme.Warning, tr(store, "settings.runtime.banner.activationFailed"), true
 	case model.RuntimeMissing:
 		spec.kind, spec.title, spec.message = theme.Accent, tr(store, "settings.runtime.banner.runtimeRequired"), tr(store, "settings.runtime.banner.runtimeRequiredHint")
 	case model.RuntimeDownloading, model.RuntimeDownloadingCandidate:
@@ -133,7 +134,7 @@ func runtimeBannerSpec(store *appstate.Store, theme uikit.Theme) *bannerSpec {
 		if status.Error != nil {
 			message = status.Error.Message
 		}
-		spec.kind, spec.title = theme.Danger, tr(store, "settings.runtime.banner.downloadFailed", map[string]any{"error": message})
+		spec.kind, spec.title, spec.alert = theme.Danger, tr(store, "settings.runtime.banner.downloadFailed", map[string]any{"error": message}), true
 		spec.message = tr(store, "settings.runtime.banner.downloadFailedHint")
 		spec.actionLabel = tr(store, "settings.runtime.banner.retryDownload")
 		spec.actionFn = func() {
@@ -150,7 +151,7 @@ func runtimeBannerSpec(store *appstate.Store, theme uikit.Theme) *bannerSpec {
 func streamingBannerSpec(store *appstate.Store, theme uikit.Theme) *bannerSpec {
 	for _, source := range store.StreamingSources.Get() {
 		if source.LastError != nil && strings.Contains(strings.ToLower(source.LastError.Code), "auth") {
-			return &bannerSpec{kind: theme.Danger, title: tr(store, "catalog.streaming.signInFailed", map[string]any{"message": source.LastError.Message}), message: source.Name}
+			return &bannerSpec{kind: theme.Danger, title: tr(store, "catalog.streaming.signInFailed", map[string]any{"message": source.LastError.Message}), message: source.Name, alert: true}
 		}
 	}
 	return nil
@@ -158,7 +159,7 @@ func streamingBannerSpec(store *appstate.Store, theme uikit.Theme) *bannerSpec {
 
 func bannerView(spec bannerSpec) {
 	role := ui.RoleStatus
-	if spec.kind == style.Palette.Danger {
+	if spec.alert {
 		role = ui.RoleAlert
 	}
 	box := ui.Column().Role(role).Style(style.Width(style.Fill), style.Gap(6), style.Padding(9, 12), style.Background(style.Palette.Surface), style.BorderWidth(1), style.BorderColor(style.Palette.Border), style.Radius(8))

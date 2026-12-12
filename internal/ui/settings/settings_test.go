@@ -549,6 +549,9 @@ func TestBannerHostModelFailureHasRetryAction(t *testing.T) {
 	if !tester.HasText("Retry") {
 		t.Fatalf("model failure retry action missing; texts: %v", tester.Texts())
 	}
+	if _, ok := tester.AccessByRole(ui.RoleAlert, ""); !ok {
+		t.Fatalf("model failure is not exposed as an alert live region")
+	}
 }
 
 func TestBannerHostRuntimeStatesMatchMain(t *testing.T) {
