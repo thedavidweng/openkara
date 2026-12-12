@@ -59,6 +59,18 @@ func (m MapSongResolver) ResolveSong(_ context.Context, songID string) (model.So
 
 type WaveformCacheLoadFunc func(ctx context.Context, songID string, buckets int) (model.WaveformData, bool, error)
 type WaveformCacheSaveFunc func(ctx context.Context, songID string, buckets int, waveform model.WaveformData) error
+
+// VideoTransport drives an external video page for video-source queue items.
+type VideoTransport interface {
+	Play(ctx context.Context, songID string) (model.VideoMediaState, error)
+	Resume(ctx context.Context) (model.VideoMediaState, error)
+	Pause(ctx context.Context) (model.VideoMediaState, error)
+	Seek(ctx context.Context, positionMS uint64) (model.VideoMediaState, error)
+	SetVolume(ctx context.Context, volume float32) (model.VideoMediaState, error)
+	Query(ctx context.Context) (model.VideoMediaState, error)
+	Teardown(ctx context.Context) error
+}
+
 type EngineOption func(*Engine)
 
 func WithWaveformCache(load WaveformCacheLoadFunc, save WaveformCacheSaveFunc) EngineOption {
@@ -72,6 +84,18 @@ func WithRemoteRangeResolver(resolver RemoteRangeResolver) EngineOption {
 }
 func WithStreamingPreviewResolver(resolver StreamingPreviewResolver) EngineOption {
 	return func(e *Engine) { e.streamingPreviewResolver = resolver }
+}
+func WithVideoTransport(transport VideoTransport) EngineOption {
+	return func(e *Engine) { e.videoTransport = transport }
+}
+
+// SetVideoTransport installs the video transport after construction. The
+// composition root uses this because the window-owned webview is created after
+// the engine.
+func (e *Engine) SetVideoTransport(transport VideoTransport) {
+	e.mu.Lock()
+	e.videoTransport = transport
+	e.mu.Unlock()
 }
 func WithPCMTap(callback func(uint32, uint16, []float32)) EngineOption {
 	return func(e *Engine) { e.pcmTap = callback }
@@ -112,6 +136,10 @@ type Engine struct {
 	resolver                 SongResolver
 	remoteRangeResolver      RemoteRangeResolver
 	streamingPreviewResolver StreamingPreviewResolver
+	videoTransport           VideoTransport
+	videoState               model.VideoMediaState
+	videoItem                model.QueueItem
+	videoMonitorRunning      bool
 	stemResolver             StemResolver
 	hooks                    atomic.Value
 	latestPeaks              atomic.Value
@@ -436,6 +464,9 @@ func (e *Engine) shouldCrossfadeLocked() bool {
 	if !e.crossfade.Enabled || e.transitioning || !e.isPlaying || e.mixer == nil || e.media == nil {
 		return false
 	}
+	if next := e.QueueCoordinator.Peek(); next != nil && model.IsYouTubeQueueID(next.SongID) {
+		return false
+	}
 	if e.prepared == nil && (e.preloadPendingEntry != "" || e.QueueCoordinator.Peek() == nil) {
 		return false
 	}
@@ -537,31 +568,214 @@ func (e *Engine) snapshotLocked() model.PlaybackSnapshot {
 	var duration *uint64
 	var title, artist *string
 	state := model.PlaybackIdle
-	if e.media != nil {
+	video := e.videoActiveLocked()
+	if video {
+		duration = ptrCopy(e.videoState.DurationMS)
+		title, artist = ptrCopy(e.videoItem.Title), ptrCopy(e.videoItem.Artist)
+		state = model.PlaybackPlaying
+	} else if e.media != nil {
 		duration = ptrOf(e.media.original.DurationMS())
 		title, artist = ptrCopy(e.media.song.Title), ptrCopy(e.media.song.Artist)
 		state = model.PlaybackPlaying
 	}
 	position := e.positionMSLocked(duration)
+	if video {
+		position = e.videoState.CurrentTimeMS
+		if duration != nil {
+			position = min(position, *duration)
+		}
+	}
 	buffered := uint64(0)
 	if duration != nil {
 		buffered = *duration
 	}
 	stemMode := (*model.StemMode)(nil)
-	if e.media != nil {
+	if !video && e.media != nil {
 		stemMode = e.media.stemMode
 	}
 	previewStems := []model.PreviewStemChannel{}
-	if e.mixer != nil {
+	if !video && e.mixer != nil {
 		previewStems = e.mixer.PreviewStemStates()
 	}
-	return model.PlaybackSnapshot{SongID: ptrCopy(e.songID), Title: title, Artist: artist, TransportGeneration: e.generation, State: state, IsPlaying: e.isPlaying, PositionMS: position, DurationMS: duration, BufferedMS: buffered, Volume: e.levels.Master, StemVolumes: e.levels, HasStems: stemMode != nil, StemMode: ptrCopy(stemMode), PreviewStems: previewStems, PitchSemitones: e.pitchSemitones, TempoRate: e.tempoRate}
+	stemLevels := e.levels
+	pitch, tempo := e.pitchSemitones, e.tempoRate
+	if video {
+		stemLevels = model.DefaultStemLevels()
+		stemLevels.Master = e.levels.Master
+		pitch, tempo = 0, 1
+	}
+	return model.PlaybackSnapshot{SongID: ptrCopy(e.songID), Title: title, Artist: artist, TransportGeneration: e.generation, State: state, IsPlaying: e.isPlaying, PositionMS: position, DurationMS: duration, BufferedMS: buffered, Volume: e.levels.Master, StemVolumes: stemLevels, HasStems: stemMode != nil, StemMode: ptrCopy(stemMode), PreviewStems: previewStems, PitchSemitones: pitch, TempoRate: tempo}
 }
 
 func (e *Engine) publishState(snapshot model.PlaybackSnapshot) {
 	if hook := e.currentHooks().State; hook != nil {
 		hook(snapshot)
 	}
+}
+
+func (e *Engine) videoActiveLocked() bool {
+	return e.songID != nil && model.IsYouTubeQueueID(*e.songID)
+}
+
+func (e *Engine) startVideo(ctx context.Context, item model.QueueItem) (model.PlaybackSnapshot, error) {
+	if err := queueContextReady(ctx); err != nil {
+		return model.PlaybackSnapshot{}, err
+	}
+	transport := locked(&e.mu, func() VideoTransport { return e.videoTransport })
+	if transport == nil {
+		return model.PlaybackSnapshot{}, errors.New("video transport is not available")
+	}
+
+	e.mu.Lock()
+	e.invalidatePreloadLocked()
+	e.stopMonitorLocked()
+	outgoing, outgoingMedia := e.player, e.media
+	e.player, e.mixer, e.media = nil, nil, nil
+	e.songID = nil
+	e.isPlaying = false
+	e.clockSourceMS, e.clockOutputMS, e.clockValid = 0, 0, false
+	e.mu.Unlock()
+	if outgoing != nil {
+		outgoing.Close()
+	}
+	if outgoingMedia != nil {
+		outgoingMedia.Close()
+	}
+
+	state, err := transport.Play(ctx, item.SongID)
+	if err != nil {
+		return model.PlaybackSnapshot{}, err
+	}
+	if volume := locked(&e.mu, func() float32 { return e.levels.Master }); volume != 1 {
+		if volumeState, volumeErr := transport.SetVolume(ctx, volume); volumeErr == nil {
+			state = volumeState
+		}
+	}
+	e.mu.Lock()
+	e.generation++
+	generation := e.generation
+	e.songID = ptrOf(item.SongID)
+	e.videoItem = item
+	e.videoState = state
+	e.isPlaying = true
+	e.pitchSemitones, e.tempoRate = 0, 1
+	snapshot := e.snapshotLocked()
+	e.startVideoMonitorLocked(generation)
+	e.mu.Unlock()
+	e.publishState(snapshot)
+	e.kickPreload()
+	return snapshot, nil
+}
+
+func (e *Engine) startVideoMonitorLocked(generation uint64) {
+	stop := make(chan struct{})
+	e.monitorStop = stop
+	e.videoMonitorRunning = true
+	go func() {
+		ticker := time.NewTicker(500 * time.Millisecond)
+		defer ticker.Stop()
+		defer func() {
+			e.mu.Lock()
+			if e.generation == generation {
+				e.videoMonitorRunning = false
+			}
+			e.mu.Unlock()
+		}()
+		for {
+			select {
+			case <-stop:
+				return
+			case <-ticker.C:
+			}
+			transport := locked(&e.mu, func() VideoTransport {
+				if e.generation != generation || !e.videoActiveLocked() {
+					return nil
+				}
+				return e.videoTransport
+			})
+			if transport == nil {
+				return
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+			state, err := transport.Query(ctx)
+			cancel()
+			if err != nil {
+				continue
+			}
+			e.mu.Lock()
+			if e.generation != generation || !e.videoActiveLocked() {
+				e.mu.Unlock()
+				return
+			}
+			e.videoState = state
+			if state.Ended {
+				e.isPlaying = false
+			}
+			// A recreated webview (audience ownership switch) autoplays even when
+			// the engine is paused; reassert the pause. The reverse direction is
+			// left alone so page-initiated pauses and initial loading are not fought.
+			correctPause := !state.Ended && !e.isPlaying && !state.Paused
+			snapshot := e.snapshotLocked()
+			e.mu.Unlock()
+			if correctPause {
+				ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+				if corrected, err := transport.Pause(ctx); err == nil {
+					e.mu.Lock()
+					if e.generation == generation && e.videoActiveLocked() {
+						e.videoState = corrected
+					}
+					e.mu.Unlock()
+				}
+				cancel()
+			}
+			if hook := e.currentHooks().Position; hook != nil {
+				hook(model.PlaybackPositionEvent{MS: snapshot.PositionMS, TransportGeneration: generation, Snapshot: snapshot})
+			}
+			if state.Ended {
+				_ = e.advanceTrack(context.Background(), true, false)
+				return
+			}
+		}
+	}()
+}
+
+func (e *Engine) teardownVideo(ctx context.Context) error {
+	e.mu.Lock()
+	transport, active := e.videoTransport, e.videoActiveLocked()
+	e.mu.Unlock()
+	if !active || transport == nil {
+		return nil
+	}
+	return transport.Teardown(ctx)
+}
+
+func (e *Engine) controlVideo(ctx context.Context, control func(VideoTransport) (model.VideoMediaState, error), playing bool) (model.PlaybackSnapshot, error) {
+	e.mu.Lock()
+	transport, active := e.videoTransport, e.videoActiveLocked()
+	e.mu.Unlock()
+	if !active {
+		return model.PlaybackSnapshot{}, ErrNoTrack
+	}
+	if transport == nil {
+		return model.PlaybackSnapshot{}, errors.New("video transport is not available")
+	}
+	state, err := control(transport)
+	if err != nil {
+		return model.PlaybackSnapshot{}, err
+	}
+	var snapshot model.PlaybackSnapshot
+	e.mu.Lock()
+	if e.videoActiveLocked() {
+		e.videoState = state
+		e.isPlaying = playing
+		if playing && !e.videoMonitorRunning {
+			e.startVideoMonitorLocked(e.generation)
+		}
+		snapshot = e.snapshotLocked()
+	}
+	e.mu.Unlock()
+	e.publishState(snapshot)
+	return snapshot, nil
 }
 
 func (e *Engine) Snapshot(ctx context.Context) (model.PlaybackSnapshot, error) {
@@ -571,7 +785,7 @@ func (e *Engine) Snapshot(ctx context.Context) (model.PlaybackSnapshot, error) {
 	return locked(&e.mu, func() model.PlaybackSnapshot { return e.snapshotLocked() }), nil
 }
 
-func (e *Engine) Load(ctx context.Context, songID string, startMS uint64, autoplay bool) (model.PlaybackSnapshot, error) {
+func (e *Engine) pushCurrentToHistory() {
 	if current := locked(&e.mu, func() string {
 		if e.songID == nil {
 			return ""
@@ -579,6 +793,16 @@ func (e *Engine) Load(ctx context.Context, songID string, startMS uint64, autopl
 		return *e.songID
 	}); current != "" {
 		e.QueueCoordinator.PushHistory(current)
+	}
+}
+
+func (e *Engine) Load(ctx context.Context, songID string, startMS uint64, autoplay bool) (model.PlaybackSnapshot, error) {
+	if model.IsYouTubeQueueID(songID) {
+		return e.LoadVideo(ctx, model.QueueItem{SongID: songID})
+	}
+	e.pushCurrentToHistory()
+	if err := e.teardownVideo(ctx); err != nil {
+		return model.PlaybackSnapshot{}, err
 	}
 	media, err := e.decodePlaybackSong(ctx, songID)
 	if err != nil {
@@ -593,6 +817,15 @@ func (e *Engine) Load(ctx context.Context, songID string, startMS uint64, autopl
 	e.publishState(snapshot)
 	e.kickPreload()
 	return snapshot, nil
+}
+
+// LoadVideo starts a video-source item whose queue metadata is already known.
+func (e *Engine) LoadVideo(ctx context.Context, item model.QueueItem) (model.PlaybackSnapshot, error) {
+	if !model.IsYouTubeQueueID(item.SongID) {
+		return model.PlaybackSnapshot{}, errors.New("audio: video queue id must use the yt: prefix")
+	}
+	e.pushCurrentToHistory()
+	return e.startVideo(ctx, item)
 }
 
 // mutateSnapshot centralizes the lock/snapshot/publish boilerplate used by control methods.
@@ -616,6 +849,9 @@ var (
 )
 
 func (e *Engine) Play(ctx context.Context) (model.PlaybackSnapshot, error) {
+	if locked(&e.mu, func() bool { return e.videoActiveLocked() }) {
+		return e.controlVideo(ctx, func(transport VideoTransport) (model.VideoMediaState, error) { return transport.Resume(ctx) }, true)
+	}
 	e.mu.Lock()
 	idle := e.media == nil
 	queued := e.QueueCoordinator.Peek() != nil
@@ -630,6 +866,9 @@ func (e *Engine) Play(ctx context.Context) (model.PlaybackSnapshot, error) {
 }
 
 func (e *Engine) Pause(ctx context.Context) (model.PlaybackSnapshot, error) {
+	if locked(&e.mu, func() bool { return e.videoActiveLocked() }) {
+		return e.controlVideo(ctx, func(transport VideoTransport) (model.VideoMediaState, error) { return transport.Pause(ctx) }, false)
+	}
 	return e.mutateSnapshot(func() error { return e.setPlayingLocked(false) })
 }
 
@@ -655,6 +894,12 @@ func (e *Engine) resetClockLocked(positionMS uint64) {
 }
 
 func (e *Engine) Seek(ctx context.Context, positionMS uint64) (model.PlaybackSnapshot, error) {
+	e.mu.Lock()
+	playing, active := e.isPlaying, e.videoActiveLocked()
+	e.mu.Unlock()
+	if active {
+		return e.controlVideo(ctx, func(transport VideoTransport) (model.VideoMediaState, error) { return transport.Seek(ctx, positionMS) }, playing)
+	}
 	return e.mutateSnapshot(func() error {
 		if e.mixer == nil {
 			return ErrNoTrack
@@ -670,14 +915,32 @@ func (e *Engine) Seek(ctx context.Context, positionMS uint64) (model.PlaybackSna
 }
 
 func (e *Engine) SetVolume(ctx context.Context, volume float32) (model.PlaybackSnapshot, error) {
+	volume = clampUnitVolume(volume)
+	e.mu.Lock()
+	playing, active := e.isPlaying, e.videoActiveLocked()
+	e.mu.Unlock()
+	if active {
+		return e.controlVideo(ctx, func(transport VideoTransport) (model.VideoMediaState, error) {
+			state, err := transport.SetVolume(ctx, volume)
+			if err == nil {
+				e.mu.Lock()
+				e.levels.Master = volume
+				e.mu.Unlock()
+			}
+			return state, err
+		}, playing)
+	}
 	return e.mutateSnapshot(func() error {
-		e.levels.Master = clampUnitVolume(volume)
+		e.levels.Master = volume
 		mixerDo(e.mixer, func(m *Mixer) { m.SetStemLevels(e.levels) })
 		return nil
 	})
 }
 
 func (e *Engine) SetStemLevels(ctx context.Context, levels model.StemLevels) (model.PlaybackSnapshot, error) {
+	if locked(&e.mu, func() bool { return e.videoActiveLocked() }) {
+		return e.Snapshot(ctx)
+	}
 	return e.mutateSnapshot(func() error {
 		e.levels = levels
 		mixerDo(e.mixer, func(m *Mixer) { m.SetStemLevels(levels) })
@@ -688,6 +951,9 @@ func (e *Engine) SetStemLevels(ctx context.Context, levels model.StemLevels) (mo
 func (e *Engine) SetPreviewStemState(ctx context.Context, stemID string, volume *float32, muted *bool) (model.PlaybackSnapshot, error) {
 	if err := queueContextReady(ctx); err != nil {
 		return model.PlaybackSnapshot{}, err
+	}
+	if locked(&e.mu, func() bool { return e.videoActiveLocked() }) {
+		return e.Snapshot(ctx)
 	}
 	return e.mutateSnapshot(func() error {
 		if e.mixer == nil {
@@ -706,6 +972,9 @@ func (e *Engine) SetPreviewStemState(ctx context.Context, stemID string, volume 
 func (e *Engine) LoadStems(ctx context.Context) (model.PlaybackSnapshot, error) {
 	if err := queueContextReady(ctx); err != nil {
 		return model.PlaybackSnapshot{}, err
+	}
+	if locked(&e.mu, func() bool { return e.videoActiveLocked() }) {
+		return e.Snapshot(ctx)
 	}
 	e.mu.Lock()
 	songID := ""
@@ -948,6 +1217,7 @@ func (e *Engine) advanceTrack(ctx context.Context, automatic bool, useCrossfade 
 	e.mu.Unlock()
 
 	var err error
+	var videoItem *model.QueueItem
 	for media == nil {
 		if nextItem == nil || nextItem.SongID == "" {
 			e.mu.Lock()
@@ -956,6 +1226,16 @@ func (e *Engine) advanceTrack(ctx context.Context, automatic bool, useCrossfade 
 			return ErrQueueEmpty
 		}
 		nextSong := nextItem.SongID
+		if model.IsYouTubeQueueID(nextSong) {
+			videoItem = nextItem
+			break
+		}
+		if err = e.teardownVideo(ctx); err != nil {
+			e.mu.Lock()
+			e.transitioning = false
+			e.mu.Unlock()
+			return err
+		}
 		media, err = e.decodePlaybackSong(ctx, nextSong)
 		if err == nil {
 			break
@@ -974,6 +1254,28 @@ func (e *Engine) advanceTrack(ctx context.Context, automatic bool, useCrossfade 
 		} else {
 			nextItem = nil
 		}
+	}
+	if videoItem != nil {
+		e.mu.Lock()
+		e.transitioning = false
+		e.mu.Unlock()
+		snapshot, startErr := e.startVideo(ctx, *videoItem)
+		if startErr != nil {
+			return startErr
+		}
+		e.mu.Lock()
+		if fromSong != "" {
+			e.QueueCoordinator.PushHistory(fromSong)
+		}
+		e.transitionSerial++
+		transitionSerial := e.transitionSerial
+		e.mu.Unlock()
+		if automatic && fromSong != "" && snapshot.SongID != nil {
+			if hook := e.currentHooks().TrackTransition; hook != nil {
+				hook(model.TrackTransitionedEvent{TransitionSerial: transitionSerial, FromSongID: fromSong, ToSongID: *snapshot.SongID, State: snapshot})
+			}
+		}
+		return nil
 	}
 	e.mu.Lock()
 	if media.stemMode == nil {
@@ -1005,14 +1307,10 @@ func (e *Engine) Next(ctx context.Context) error { return e.advanceTrack(ctx, fa
 func (e *Engine) Prev(ctx context.Context) error {
 	previous := e.QueueCoordinator.PeekHistory()
 	if previous == nil {
-		if locked(&e.mu, func() bool { return e.player == nil }) {
+		if locked(&e.mu, func() bool { return e.player == nil && !e.videoActiveLocked() }) {
 			return errors.New("audio: no previous track")
 		}
 		_, err := e.Seek(ctx, 0)
-		return err
-	}
-	media, err := e.decodePlaybackSong(ctx, *previous)
-	if err != nil {
 		return err
 	}
 	e.mu.Lock()
@@ -1023,8 +1321,29 @@ func (e *Engine) Prev(ctx context.Context) error {
 		currentItem.SongID = currentSong
 		if e.media != nil {
 			currentItem.Title, currentItem.Artist = e.media.song.Title, e.media.song.Artist
+		} else if e.videoActiveLocked() {
+			currentItem.Title, currentItem.Artist = e.videoItem.Title, e.videoItem.Artist
 		}
 	}
+	e.mu.Unlock()
+	if model.IsYouTubeQueueID(*previous) {
+		_, err := e.startVideo(ctx, model.QueueItem{SongID: *previous})
+		if err == nil {
+			e.QueueCoordinator.PopHistory()
+			if currentSong != "" {
+				e.QueueCoordinator.pushFront(currentItem)
+			}
+		}
+		return err
+	}
+	if err := e.teardownVideo(ctx); err != nil {
+		return err
+	}
+	media, err := e.decodePlaybackSong(ctx, *previous)
+	if err != nil {
+		return err
+	}
+	e.mu.Lock()
 	e.invalidatePreloadLocked()
 	snapshot, installErr := e.installMediaLocked(media, 0, true, false)
 	if installErr == nil {
@@ -1066,7 +1385,7 @@ func (e *Engine) kickPreload() {
 		return
 	}
 	next := e.QueueCoordinator.Peek()
-	if next == nil {
+	if next == nil || model.IsYouTubeQueueID(next.SongID) {
 		e.invalidatePreloadLocked()
 		e.mu.Unlock()
 		return

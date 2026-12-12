@@ -352,7 +352,7 @@ func (e *Engine) prepareQueueItem(ctx context.Context, item model.QueueItem, sin
 	if item.Singer == nil {
 		item.Singer = queueSinger(singer)
 	}
-	if _, _, stream := model.ParseStreamingQueueID(item.SongID); stream {
+	if _, _, stream := model.ParseStreamingQueueID(item.SongID); stream || model.IsYouTubeQueueID(item.SongID) {
 		return item, nil
 	}
 	song, err := e.resolveSong(ctx, item.SongID)
