@@ -11,6 +11,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/thedavidweng/openkara/internal/app"
 	"github.com/thedavidweng/openkara/internal/audio"
@@ -937,30 +938,31 @@ func PlaybackMediaKeyFor(snapshot model.PlaybackSnapshot, positionMS uint64) Pla
 	return PlaybackMediaKey{SongID: stringValue(snapshot.SongID), Generation: snapshot.TransportGeneration, PositionMS: positionMS, State: snapshot.State}
 }
 
+// nativeTheme is MyGo's theme with OpenKara's quieter control edges:
+// hairline borders and 8 px corners, as in modern desktop design systems.
+func nativeTheme(dark bool, prefs ui.Preferences) *ui.Theme {
+	t := *ui.LightTheme()
+	t.Surface, t.SurfaceHover, t.SurfacePressed = style.Hex("#ffffff"), style.Hex("#f4f4f5"), style.Hex("#e9e9ec")
+	t.Border = style.Hex("#e4e4e7")
+	if dark {
+		t = *ui.DarkTheme()
+		t.Border = style.Hex("#323236")
+	}
+	t.Radius = 8
+	return t.WithPreferences(prefs)
+}
+
 // InstallNativeTheme applies the saved appearance to the current window and
 // keeps system mode synchronized with the desktop appearance.
 func InstallNativeTheme(s *Store) {
-	type themeState struct {
-		preference config.ThemePreference
-		dark       bool
-	}
-	ui.Watch(func() themeState {
-		preference := s.ThemePreference.Get()
-		dark := false
-		if preference != config.ThemeSystem {
-			dark = s.DarkMode.Get()
-		}
-		return themeState{preference: preference, dark: dark}
-	}, func(state, _ themeState) {
-		switch state.preference {
+	c := ui.Current()
+	ui.Effect(func() {
+		prefs := c.Preferences()
+		switch s.ThemePreference.Get() {
 		case config.ThemeLight, config.ThemeDark:
-			if state.dark {
-				ui.Current().SetTheme(ui.DarkTheme())
-			} else {
-				ui.Current().SetTheme(ui.LightTheme())
-			}
+			c.SetTheme(nativeTheme(s.DarkMode.Get(), prefs))
 		default:
-			ui.Current().SetTheme(nil)
+			c.SetThemes(nativeTheme(false, prefs), nativeTheme(true, prefs))
 		}
 	})
 	ui.Watch(func() bool { return ui.Current().Theme().Dark }, func(dark, _ bool) {
