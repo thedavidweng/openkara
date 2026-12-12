@@ -6,6 +6,7 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"time"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -685,6 +686,12 @@ func emptyLibrary(store *appstate.Store, theme uikit.Theme) ui.Element {
 	})
 }
 
+var (
+	railEase   = ui.CubicBezier(0.23, 1, 0.32, 1)
+	railFade   = &ui.Transition{Animation: ui.Animation{Duration: 220 * time.Millisecond, Ease: railEase}, Opacity: true}
+	letterGlow = &ui.Transition{Animation: ui.Animation{Duration: 140 * time.Millisecond, Ease: railEase}, Colors: true}
+)
+
 func songList(store *appstate.Store, theme uikit.Theme, playlistTracks *ui.Signal[map[string][]string], libraryFilter *ui.Signal[string]) ui.Element {
 	visible := ui.NewMemoFunc(func() []model.Song {
 		songs := store.Songs.Get()
@@ -718,7 +725,18 @@ func songList(store *appstate.Store, theme uikit.Theme, playlistTracks *ui.Signa
 		return store.ActivePlaylistID.Get() == "" && len(visible.Get()) > 0 && railSortMode(store.SortMode.Get()) != "" && viewport.Get().Width >= 600
 	}
 
-	return ui.Row().Style(s.Grow(1), s.MinHeight(0.01), s.Width(s.Percent(100)), s.Position(s.Relative), s.Overflow(s.Clip)).Children(func() {
+	// The rail stays out of the way: it fades in while the list scrolls, or
+	// under the pointer or keyboard focus, and fades out once scrolling rests.
+	scrolling := ui.NewSignal(false)
+	stopScrolling := func() {}
+	onScroll := func(ui.ScrollEvent) bool {
+		scrolling.Set(true)
+		stopScrolling()
+		stopScrolling = ui.Current().After(900*time.Millisecond, func() { scrolling.Set(false) })
+		return false
+	}
+
+	return ui.Row().OnScroll(onScroll).Style(s.Grow(1), s.MinHeight(0.01), s.Width(s.Percent(100)), s.Position(s.Relative), s.Overflow(s.Clip)).Children(func() {
 		list := ui.List(visible, func(song model.Song) string { return song.Hash }, func(song model.Song, r ui.ListRow) {
 			songRow(store, theme, song, r, playlistTracks)
 		})
@@ -732,25 +750,24 @@ func songList(store *appstate.Store, theme uikit.Theme, playlistTracks *ui.Signa
 			}),
 		)
 
-		activeLetter := ui.NewSignal("")
 		ui.Column().Label(tr(store, "sidebar.alphabetRail.label")).Hidden(func() bool { return !showRail() }).Style(
-			s.Position(s.Absolute), s.Right(2), s.Top(6.5), s.Bottom(6.5), s.Width(22), s.NoShrink(true), s.Align(s.Center), s.Overflow(s.Clip)).Children(func() {
+			s.Position(s.Absolute), s.Right(2), s.Top(6.5), s.Bottom(6.5), s.Width(22), s.NoShrink(true), s.Align(s.Center), s.Overflow(s.Clip),
+			s.Dynamic(func() s.Attr {
+				if scrolling.Get() {
+					return s.Opacity(1)
+				}
+				return s.Opacity(0)
+			}),
+			s.Hover(s.Opacity(1)), s.FocusWithin(s.Opacity(1)), ui.Animate(railFade)).Children(func() {
 			for _, letter := range strings.Split("ABCDEFGHIJKLMNOPQRSTUVWXYZ#", "") {
-				letter := letter
 				ui.Button(letter).Label(tr(store, "sidebar.alphabetRail.jumpTo", map[string]any{"letter": letter})).OnClick(func() {
-					activeLetter.Set(letter)
 					if i, ok := resolveAlphabetIndex(alphabetIndex(visible.Peek(), store.SortMode.Peek()), letter); ok {
 						list.ScrollTo(i, s.Start)
 					}
 				}).Style(s.Width(22), s.Grow(1), s.MinHeight(0.01), s.Padding(0), s.BorderWidth(0), s.FontSize(9), s.LineHeight(1),
-					s.Background(s.Transparent), s.TextColor(theme.TextDim), s.Hover(s.TextColor(theme.Text), s.Background(s.Transparent)),
-					s.Dynamic(func() s.Attr {
-						if activeLetter.Get() == letter {
-							return s.Of(s.Background(theme.AccentSoft), s.TextColor(theme.Accent), s.Radius(theme.Radius.Pill))
-						}
-						return s.Of()
-					}),
-				)
+					s.Background(s.Transparent), s.TextColor(theme.TextDimmer),
+					s.Hover(s.TextColor(theme.Text), s.Background(s.Transparent)),
+					s.FocusVisible(s.TextColor(theme.Accent)), ui.Animate(letterGlow))
 			}
 		})
 
