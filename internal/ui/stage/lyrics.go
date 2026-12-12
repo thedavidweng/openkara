@@ -168,6 +168,9 @@ func lyricsPanel(store *appstate.Store, audience bool) ui.Element {
 				renderLyricsSurface(store, theme, key.doc, key, follow, audience)
 			}
 		})
+		if !audience {
+			lyricsToolbar(store, theme, follow, root)
+		}
 	})
 	return root
 }
@@ -244,16 +247,6 @@ func renderLyricsSurface(store *appstate.Store, theme uikit.Theme, doc *model.Ly
 			renderPlainLyricsPageControls(store, theme, doc, key, plainAudiencePageStarts(doc, size[0], size[1], lyricFontSizeForStep(key.fontStep, true)))
 		})
 	}
-	ui.Show(!audience, func() {
-		cluster := ui.Row().Style(style.Position(style.Absolute), style.Right(12), style.Top(12), style.ZIndex(10), style.Align(style.Center), style.Gap(2), style.Padding(3), style.Radius(10), style.Background(theme.Surface.Alpha(0.88)), style.BorderWidth(1), style.BorderColor(theme.Border.Alpha(0.7)), style.Opacity(0), style.GroupHover(style.Opacity(1)), style.GroupFocusWithin(style.Opacity(1))).Label(tr(store, "a11y.lyricsControls"))
-		cluster.Children(func() {
-			ui.Show(doc.Timing != model.LyricsTimingPlain, func() {
-				compactLyricsButton(theme, tr(store, "lyrics.followPlaying"), "⌾", false, func() { follow.enabled.Set(true); follow.nonce.Set(follow.nonce.Peek() + 1) })
-			})
-			LyricsPanelToolbar(store)
-			lyricsBottomControls(store, theme)
-		})
-	})
 }
 
 func standardLyricsFontSize(step int) float32 { return 24 + float32(step)*4 }
