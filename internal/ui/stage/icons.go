@@ -9,6 +9,9 @@ func lucideSVG(body string) *ui.SVG {
 }
 
 var (
+	lucideMinus         = lucideSVG(`<path d="M5 12h14"/>`)
+	lucidePlus          = lucideSVG(`<path d="M5 12h14"/><path d="M12 5v14"/>`)
+	lucideRotateCcw     = lucideSVG(`<path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/>`)
 	lucideMicVocal      = lucideSVG(`<path d="m11 7.601-5.994 8.19a1 1 0 0 0 .1 1.298l.817.818a1 1 0 0 0 1.314.087L15.09 12"/><path d="M16.5 21.174C15.5 20.5 14.372 20 13 20c-2.058 0-3.928 2.356-6 2s-2.775-3.369-1.5-4.5"/><circle cx="16" cy="7" r="5"/>`)
 	lucideMusic         = lucideSVG(`<path d="M21 16V3a1 1 0 0 0-1.28-.96l-10 2.917a1 1 0 0 0-.72.96V19"/><circle cx="18" cy="16" r="3"/><circle cx="6" cy="19" r="3"/>`)
 	lucideDrum          = lucideSVG(`<path d="m2 2 8 8"/><path d="m22 2-8 8"/><ellipse cx="12" cy="9" rx="10" ry="5"/><path d="M7 13.4v7.9"/><path d="M12 14v8"/><path d="M17 13.4v7.9"/><path d="M2 9v8a10 5 0 0 0 20 0V9"/>`)

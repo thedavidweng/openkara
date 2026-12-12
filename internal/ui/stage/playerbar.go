@@ -574,7 +574,7 @@ func setStemLevels(store *appstate.Store, levels model.StemLevels) {
 }
 
 func keyTempoPopover(store *appstate.Store, theme uikit.Theme) {
-	panel := ui.Column().Style(style.Position(style.Absolute), style.Right(150), style.Bottom(72), style.MinWidth(195), style.Width(style.Auto), style.Background(theme.Sidebar), style.BorderWidth(1), style.BorderColor(theme.Border), style.Radius(theme.Radius.XL), style.Padding(8), style.Gap(5), style.Shadow(theme.Shadow)).Label(tr(store, "a11y.keyTempoControls"))
+	panel := ui.Column().Style(style.Position(style.Absolute), style.Right(150), style.Bottom(72), style.Width(224), style.Background(theme.Surface), style.BorderWidth(1), style.BorderColor(theme.Border), style.Radius(12), style.Padding(6), style.Shadow(theme.Shadow)).Label(tr(store, "a11y.keyTempoControls"))
 	panel.Children(func() {
 		keyStepperRow(store, theme, tr(store, "player.key"), tr(store, "player.lowerKey"), tr(store, "player.raiseKey"), tr(store, "player.resetKey"), func() string { return fmt.Sprintf("%+d st", store.PitchSemitones.Get()) }, func() bool { return store.PitchSemitones.Get() != 0 },
 			func() bool { return store.PitchSemitones.Get() <= audio.MinPitchSemitones }, func() { setPitch(store, store.PitchSemitones.Peek()-1) },
@@ -588,21 +588,20 @@ func keyTempoPopover(store *appstate.Store, theme uikit.Theme) {
 }
 
 func keyStepperRow(store *appstate.Store, theme uikit.Theme, label, decreaseLabel, increaseLabel, resetLabel string, value func() string, changed func() bool, decreaseDisabled func() bool, decrease func(), increaseDisabled func() bool, increase func(), reset func()) {
-	row := ui.Row().Style(style.Height(26), style.Align(style.Center), style.Justify(style.SpaceBetween), style.Gap(8))
-	row.Children(func() {
-		ui.Text(label).Style(style.FontSize(11), style.TextColor(theme.TextDim))
-		controls := ui.Row().Style(style.Align(style.Center), style.Gap(2), style.NoShrink(true))
-		controls.Children(func() {
-			keyStepButton(theme, decreaseLabel, "−", decreaseDisabled, decrease)
-			ui.Text(value).Style(style.MinWidth(52), style.TextAlign(style.Center), style.FontSize(13), style.FontWeight(style.Medium), style.TextColor(func() style.Color { return pick(changed(), theme.Accent, theme.Text) }))
-			keyStepButton(theme, increaseLabel, "+", increaseDisabled, increase)
-			keyStepButton(theme, resetLabel, "↺", func() bool { return !changed() }, reset)
-		})
+	ui.Row().Style(style.Width(style.Fill), style.Height(32), style.Align(style.Center), style.Gap(2), style.Padding(0, 2, 0, 8)).Children(func() {
+		ui.Text(label).Style(style.Grow(1), style.MinWidth(0.01), style.FontSize(12), style.TextColor(theme.TextDim), style.SingleLine(true), style.Ellipsis("…"))
+		keyStepButton(theme, decreaseLabel, lucideMinus, decreaseDisabled, decrease)
+		ui.Text(value).Style(style.Width(56), style.NoShrink(true), style.TextAlign(style.Center), style.FontSize(13), style.FontWeight(style.Medium), style.FontFeatures("tnum"), style.TextColor(func() style.Color { return pick(changed(), theme.Accent, theme.Text) }))
+		keyStepButton(theme, increaseLabel, lucidePlus, increaseDisabled, increase)
+		keyStepButton(theme, resetLabel, lucideRotateCcw, func() bool { return !changed() }, reset)
 	})
 }
 
-func keyStepButton(theme uikit.Theme, label, text string, disabled func() bool, onClick func()) ui.Element {
-	return uikit.Button(theme, text, uikit.ButtonOptions{Variant: uikit.ButtonGhost, Size: uikit.ButtonSmall, AriaLabel: label, Tooltip: label, Disabled: disabled, OnClick: onClick})
+func keyStepButton(theme uikit.Theme, label string, icon *ui.SVG, disabled func() bool, onClick func()) ui.Element {
+	button := stageIconButton(label, 28, 28, 7, style.NoShrink(true), style.TextColor(theme.Text), style.Cursor(style.CursorPointer),
+		style.Hover(style.Background(theme.GhostHover)), style.Disabled(style.TextColor(theme.TextDimmer), style.Background(style.Transparent), style.Cursor(style.CursorDefault)))
+	button.Tooltip(label).Disabled(disabled).OnClick(onClick).Children(func() { uikit.SvgIcon(icon, 15) })
+	return button
 }
 
 func setPitch(store *appstate.Store, semitones int8) {
