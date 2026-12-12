@@ -39,6 +39,7 @@ type ServiceOptions struct {
 	ModelVariant      model.ModelVariant
 	ExecutionProvider model.ExecutionProvider
 	StemStore         StemStore
+	CommitRuntime     func(path string, provider model.ExecutionProvider, webgpuPath string) error
 }
 
 type Hooks struct {
@@ -79,6 +80,12 @@ func NewService(opts ServiceOptions) *Service {
 	}
 	if opts.BackendFactory == nil {
 		opts.BackendFactory = defaultBackendFactory(opts.AppDataDir)
+	}
+	if opts.CommitRuntime == nil {
+		opts.CommitRuntime = func(path string, provider model.ExecutionProvider, webgpuPath string) error {
+			_, err := commitORTRuntime(path, provider, webgpuPath)
+			return err
+		}
 	}
 	return &Service{opts: opts, statuses: map[string]model.SeparationStatus{}, cancels: map[string]context.CancelFunc{}, bootstrap: !customBackend}
 }
@@ -708,7 +715,7 @@ func (s *Service) probeActiveRuntime() error {
 		return nil
 	}
 	_, _, provider := s.separationPrefs()
-	if _, err := commitORTRuntime(active.libraryPath(s.opts.AppDataDir), EffectiveProvider(provider), active.webgpuPath(s.opts.AppDataDir)); err != nil {
+	if err := s.opts.CommitRuntime(active.libraryPath(s.opts.AppDataDir), EffectiveProvider(provider), active.webgpuPath(s.opts.AppDataDir)); err != nil {
 		status := s.CurrentRuntimeStatus()
 		status.State = model.RuntimeFailed
 		status.Error = cmdErr(model.ErrExecutionProviderUnavailable, err)
@@ -727,7 +734,7 @@ func (s *Service) activatePendingCandidate() error {
 		return nil
 	}
 	_, _, provider := s.separationPrefs()
-	if _, err := commitORTRuntime(candidate.libraryPath(s.opts.AppDataDir), EffectiveProvider(provider), candidate.webgpuPath(s.opts.AppDataDir)); err != nil {
+	if err := s.opts.CommitRuntime(candidate.libraryPath(s.opts.AppDataDir), EffectiveProvider(provider), candidate.webgpuPath(s.opts.AppDataDir)); err != nil {
 		_ = os.Remove(candidateRuntimePath(s.opts.AppDataDir))
 		status := s.CurrentRuntimeStatus()
 		status.State = model.RuntimeActivationFailedPreviousRestored
@@ -762,6 +769,11 @@ func (s *Service) installRuntimeWithStatus(ctx context.Context, rt *CatalogRunti
 	}
 	if err := s.activatePendingCandidate(); err != nil {
 		return err
+	}
+	if readCandidateRuntime(s.opts.AppDataDir) == nil {
+		if err := s.probeActiveRuntime(); err != nil {
+			return err
+		}
 	}
 	publishStatus(s.hooks.Runtime, s.CurrentRuntimeStatus())
 	return nil

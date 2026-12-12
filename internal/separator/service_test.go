@@ -468,8 +468,12 @@ func TestRuntimeInstallPublishesProgressAndFinalState(t *testing.T) {
 	server, archiveSHA := serveBytes(t, archive)
 	rt := &CatalogRuntime{ArtifactID: "runtime-test", Filename: "runtime.tar.gz", ByteSize: uint64(len(archive)), ArchiveDigest: archiveSHA, DownloadURL: server.URL, ExtractedFileDigests: map[string]struct{}{libraryPath: {}}}
 	rt.Runtime.Version = "test"
+	probes := 0
 	svc := NewService(ServiceOptions{AppDataDir: t.TempDir(), HTTPClient: server.Client(), BackendFactory: func(context.Context, string, model.ExecutionProvider) (InferenceBackend, error) {
 		return newFakeBackend(4096), nil
+	}, CommitRuntime: func(string, model.ExecutionProvider, string) error {
+		probes++
+		return nil
 	}})
 	var states []model.RuntimeBootstrapState
 	svc.SetHooks(Hooks{Runtime: func(status model.RuntimeStatus) { states = append(states, status.State) }})
@@ -478,6 +482,9 @@ func TestRuntimeInstallPublishesProgressAndFinalState(t *testing.T) {
 	}
 	if len(states) < 2 || states[0] != model.RuntimeDownloading || states[len(states)-1] != model.RuntimeReady {
 		t.Fatalf("runtime states %v", states)
+	}
+	if probes != 1 {
+		t.Fatalf("runtime compatibility probes = %d, want 1", probes)
 	}
 }
 
