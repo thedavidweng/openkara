@@ -65,8 +65,6 @@ func (s *Store) MaybeGenerateRomanization() {
 	if !needed {
 		return
 	}
-	// shortcut: no re-run when a song's language is edited mid-playback,
-	// upgrade if catalog-language edits prove common during playback
 	engine := s.services().Romanizer
 	language := s.romanizationLanguage(doc)
 	texts := make([]string, len(doc.Lines))
