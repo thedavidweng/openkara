@@ -380,20 +380,25 @@ func keyTempoTrigger(store *appstate.Store, theme uikit.Theme, stemOpen, keyOpen
 		}
 	}})
 	button.Style(style.MinWidth(playbackActionWidth), style.Height(playbackActionWidth), style.Radius(14)).Selected(keyOpen.Get)
+	summary := ui.NewMemo(func() string {
+		if width() < playbackKeySummaryMinBarWidth {
+			return ""
+		}
+		parts := []string(nil)
+		if pitch := store.PitchSemitones.Get(); pitch != 0 {
+			parts = append(parts, fmt.Sprintf("%+d", pitch))
+		}
+		if tempo := store.TempoRatio.Get(); math.Abs(float64(tempo-1)) > 0.004 {
+			parts = append(parts, fmt.Sprintf("%.2f×", tempo))
+		}
+		return strings.Join(parts, " · ")
+	})
+	// An empty summary must not be laid out: the button's gap after the
+	// icon would push the icon off the centre of its highlight.
 	button.Children(func() {
-		ui.Text(func() string {
-			if width() < playbackKeySummaryMinBarWidth {
-				return ""
-			}
-			parts := []string(nil)
-			if pitch := store.PitchSemitones.Get(); pitch != 0 {
-				parts = append(parts, fmt.Sprintf("%+d", pitch))
-			}
-			if tempo := store.TempoRatio.Get(); math.Abs(float64(tempo-1)) > 0.004 {
-				parts = append(parts, fmt.Sprintf("%.2f×", tempo))
-			}
-			return strings.Join(parts, " · ")
-		}).Style(style.FontSize(12), style.FontWeight(style.Semibold), style.SingleLine(true), style.MinWidth(0))
+		ui.Show(func() bool { return summary.Get() != "" }, func() {
+			ui.Text(summary).Style(style.FontSize(12), style.FontWeight(style.Semibold), style.SingleLine(true), style.MinWidth(0))
+		})
 	})
 }
 

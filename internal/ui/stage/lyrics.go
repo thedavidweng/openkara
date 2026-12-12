@@ -248,7 +248,7 @@ func renderLyricsSurface(store *appstate.Store, theme uikit.Theme, doc *model.Ly
 		cluster := ui.Row().Style(style.Position(style.Absolute), style.Right(12), style.Top(12), style.ZIndex(10), style.Align(style.Center), style.Gap(2), style.Padding(3), style.Radius(10), style.Background(theme.Surface.Alpha(0.88)), style.BorderWidth(1), style.BorderColor(theme.Border.Alpha(0.7)), style.Opacity(0), style.GroupHover(style.Opacity(1)), style.GroupFocusWithin(style.Opacity(1))).Label(tr(store, "a11y.lyricsControls"))
 		cluster.Children(func() {
 			ui.Show(doc.Timing != model.LyricsTimingPlain, func() {
-				compactLyricsButton(theme, tr(store, "lyrics.followPlaying"), "⌾", false, func() { follow.enabled.Set(true); follow.nonce.Set(follow.nonce.Peek() + 1) })
+				compactLyricsButton(theme, tr(store, "lyrics.followPlaying"), lucideLocateFixed, false, func() { follow.enabled.Set(true); follow.nonce.Set(follow.nonce.Peek() + 1) })
 			})
 			LyricsPanelToolbar(store)
 			lyricsBottomControls(store, theme)
@@ -778,8 +778,12 @@ func renderPlainLyricsPageControls(store *appstate.Store, theme uikit.Theme, doc
 	})
 }
 
-func compactLyricsButton(theme uikit.Theme, label, text string, active bool, onClick func()) ui.Element {
-	return uikit.Button(theme, text, uikit.ButtonOptions{Variant: uikit.ButtonGhost, Size: uikit.ButtonSmall, AriaLabel: label, Tooltip: label, OnClick: onClick}).Selected(active).Style(style.MinWidth(28), style.Width(28), style.Height(28), style.Padding(0), style.Radius(7))
+// compactLyricsButton draws an SVG icon: text glyphs sit off the centre of
+// their line box, which leaves them off the centre of the highlight.
+func compactLyricsButton(theme uikit.Theme, label string, icon *ui.SVG, active bool, onClick func()) ui.Element {
+	button := uikit.Button(theme, "", uikit.ButtonOptions{Variant: uikit.ButtonGhost, Size: uikit.ButtonSmall, AriaLabel: label, Tooltip: label, OnClick: onClick}).Selected(active).Style(style.MinWidth(28), style.Width(28), style.Height(28), style.Padding(0), style.Radius(7))
+	button.Children(func() { uikit.SvgIcon(icon, 14) })
+	return button
 }
 
 // LyricsPanelToolbar exposes the floating lyrics presentation controls.
@@ -787,9 +791,10 @@ func LyricsPanelToolbar(store *appstate.Store) ui.Element {
 	theme := themeFor(store)
 	row := ui.Row().Style(style.Gap(2)).Label(tr(store, "a11y.lyricsControls"))
 	row.Children(func() {
-		compactLyricsButton(theme, tr(store, "lyrics.romanizeTooltip"), "Aa", store.LyricsRomanization.Peek(), store.ToggleLyricsRomanization)
-		compactLyricsButton(theme, tr(store, "lyrics.editTooltip"), "✎", false, func() { openLyricsEditor(store) })
-		compactLyricsButton(theme, tr(store, "lyrics.switchToCentered"), "≡", store.LyricsAlign.Peek() == config.LyricsAlignmentLeft, store.ToggleLyricsAlignment)
+		left := store.LyricsAlign.Peek() == config.LyricsAlignmentLeft
+		compactLyricsButton(theme, tr(store, "lyrics.romanizeTooltip"), lucideLanguages, store.LyricsRomanization.Peek(), store.ToggleLyricsRomanization)
+		compactLyricsButton(theme, tr(store, "lyrics.editTooltip"), lucidePencil, false, func() { openLyricsEditor(store) })
+		compactLyricsButton(theme, pick(left, tr(store, "lyrics.switchToCentered"), tr(store, "lyrics.switchToLeftAligned")), lucideAlignLeft, left, store.ToggleLyricsAlignment)
 	})
 	return row
 }
