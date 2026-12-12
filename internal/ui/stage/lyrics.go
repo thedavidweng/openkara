@@ -13,6 +13,7 @@ import (
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/thedavidweng/openkara/internal/config"
+	lyricengine "github.com/thedavidweng/openkara/internal/lyrics"
 	"github.com/thedavidweng/openkara/internal/model"
 	appstate "github.com/thedavidweng/openkara/internal/ui/state"
 	"github.com/thedavidweng/openkara/internal/ui/uikit"
@@ -278,8 +279,17 @@ func lyricLineView(store *appstate.Store, theme uikit.Theme, line model.LyricLin
 		ui.Show(line.Agent != nil, func() { LyricSingerBadge(theme, line.Agent) })
 		lyricMainText(store, theme, line, state, key, fontSize, align, key.audience)
 		roman := visibleRomanizedText(line.Text, line.Roman)
+		var wordRomans []*string
+		if key.roman && roman != nil && len(line.Words) > 0 && align == style.Center {
+			wordRomans = lyricengine.ResolveWordRomans(line.Words, *roman)
+		}
 		ui.Show(key.roman && roman != nil, func() {
-			ui.Text(*roman).Style(style.Width(style.Fill), style.TextAlign(align), style.FontSize(pick(key.audience, fontSize*0.55, 19+float32(key.fontStep)*3)), style.FontWeight(style.Medium), style.TextColor(lyricStateColorFor(theme, state, key.audience).Alpha(0.65)))
+			romanSize := pick(key.audience, fontSize*0.55, 19+float32(key.fontStep)*3)
+			if wordRomans != nil {
+				lyricWordRomanRow(store, theme, line, state, key, fontSize, romanSize, align, wordRomans, *roman)
+			} else {
+				ui.Text(*roman).Style(style.Width(style.Fill), style.TextAlign(align), style.FontSize(romanSize), style.FontWeight(style.Medium), style.TextColor(lyricStateColorFor(theme, state, key.audience).Alpha(0.65)))
+			}
 		})
 		lyricBackgroundWords(theme, line, state, key, fontSize, align == style.Center, key.audience)
 	}).Style(style.Width(style.Fill), style.MinWidth(0), style.Align(align), style.Blur(blur), style.Cursor(style.CursorPointer))
@@ -328,6 +338,81 @@ func lyricMainText(store *appstate.Store, theme uikit.Theme, line model.LyricLin
 	}
 }
 
+// lyricWordRomanRow renders each word's romanization centered beneath the
+// word, the way main stacks them in centered lyrics. The sweep geometry of the
+// word row above supplies the x centers: both rows fill the same column, so
+// their widths match. shortcut: when the word row wraps to multiple visual
+// lines the romans fall back to a single centered line, matching the left
+// aligned layout; upgrade if word-timed lines ever wrap in practice.
+func lyricWordRomanRow(store *appstate.Store, theme uikit.Theme, line model.LyricLine, state lyricLineVisualState, key lyricsViewKey, fontSize, romanSize float32, align style.Alignment, wordRomans []*string, lineRoman string) {
+	row := ui.Box().Style(style.Width(style.Fill), style.Height(romanSize*1.3))
+	row.DrawOver(func(p *ui.Painter, r ui.Rect) {
+		paintWordRomans(p, r, store, theme, line, state, key, fontSize, romanSize, align, wordRomans, lineRoman)
+	})
+	if state == lyricLineActive && !key.audience {
+		ui.Effect(func() { store.PlaybackPositionMS.Get(); store.LyricsOffsetMs.Get(); row.Repaint() })
+	}
+}
+
+func romanBaseAlpha(state lyricLineVisualState) float32 {
+	return pick(state == lyricLineActive, float32(0.5), float32(0.3))
+}
+
+func paintCenteredRomanLine(p *ui.Painter, r ui.Rect, text string, romanSize float32, color style.Color) {
+	shaped := p.ShapeText(text, style.Of(style.FontSize(romanSize), style.FontWeight(style.Medium)), r.W)
+	if shaped == nil || len(shaped.Lines) == 0 {
+		return
+	}
+	p.Text(shaped, r.X+(r.W-shaped.Lines[0].Width)/2, r.Y, color)
+}
+
+func paintWordRomans(p *ui.Painter, r ui.Rect, store *appstate.Store, theme uikit.Theme, line model.LyricLine, state lyricLineVisualState, key lyricsViewKey, fontSize, romanSize float32, align style.Alignment, wordRomans []*string, lineRoman string) {
+	color := lyricStateColorFor(theme, state, key.audience)
+	entry := cachedKaraokeSweepEntry(p, r.W, line.Words, fontSize, align)
+	if entry == nil || entry.lineCount != 1 {
+		paintCenteredRomanLine(p, r, lineRoman, romanSize, color.Alpha(0.65))
+		return
+	}
+	active := state == lyricLineActive && !key.audience
+	position := int64(store.PlaybackPositionMS.Peek()) + store.LyricsOffsetMs.Peek()
+	fade := romanSize * 1.22 * 0.5
+	for rangeIndex, wordRange := range entry.ranges {
+		wordIndex := wordRange.wordIndex
+		if wordIndex >= len(wordRomans) || wordRomans[wordIndex] == nil || *wordRomans[wordIndex] == "" {
+			continue
+		}
+		geometry := entry.geometry[rangeIndex]
+		if !geometry.ok {
+			continue
+		}
+		text := *wordRomans[wordIndex]
+		shaped := p.ShapeText(text, style.Of(style.FontSize(romanSize), style.FontWeight(style.Medium), style.LetterSpacing(-0.02*romanSize)), r.W)
+		if shaped == nil || len(shaped.Lines) == 0 {
+			continue
+		}
+		width := shaped.Lines[0].Width
+		center := (geometry.start + geometry.end) / 2
+		x := max(0, min(center-width/2, r.W-width))
+		base := color.Alpha(romanBaseAlpha(state))
+		if !active {
+			p.Text(shaped, r.X+x, r.Y, base)
+			continue
+		}
+		progress := float32(wordProgress(wordRange.word, position))
+		p.TextColored(shaped, r.X+x, r.Y, color.Alpha(romanBaseAlpha(state)*0.8), func(runeIndex int) (style.Color, bool) {
+			gx := x
+			for _, glyph := range shaped.Lines[0].Glyphs {
+				if glyph.Cluster == runeIndex {
+					gx = x + glyph.X + glyph.Advance/2
+					break
+				}
+			}
+			alpha := karaokeSweepAlpha(gx, x, width, fade, progress)
+			return color.Alpha(alpha * romanBaseAlpha(state)), true
+		})
+	}
+}
+
 func lyricBackgroundWords(theme uikit.Theme, line model.LyricLine, state lyricLineVisualState, key lyricsViewKey, fontSize float32, centered bool, audience bool) {
 	if state != lyricLineActive || len(line.BgWords) == 0 {
 		return
@@ -350,6 +435,7 @@ func lyricBackgroundWords(theme uikit.Theme, line model.LyricLine, state lyricLi
 type karaokeWordRange struct {
 	start, end int
 	word       model.LyricWord
+	wordIndex  int
 }
 
 type karaokeWordGeometry struct {
@@ -383,7 +469,7 @@ func karaokeWordRuneRanges(words []model.LyricWord) []karaokeWordRange {
 		}
 		start := at
 		at += utf8.RuneCountInString(text)
-		ranges = append(ranges, karaokeWordRange{start: start, end: at, word: word})
+		ranges = append(ranges, karaokeWordRange{start: start, end: at, word: word, wordIndex: i})
 		if i+1 < len(words) {
 			next := words[i+1].Text
 			at += utf8.RuneCountInString(wordTokenGap(word.Text, &next))
@@ -448,6 +534,7 @@ type karaokeSweepEntry struct {
 	geometry  []karaokeWordGeometry
 	glyphs    []karaokeSweepGlyph
 	runeCount int
+	lineCount int
 }
 
 var karaokeSweepCache = struct {
@@ -545,7 +632,7 @@ func buildKaraokeSweepEntry(p *ui.Painter, width float32, words []model.LyricWor
 		}
 	}
 	runeCount := maxCluster + 1
-	entry := &karaokeSweepEntry{text: text, ranges: ranges, geometry: geometry, glyphs: glyphs, runeCount: runeCount}
+	entry := &karaokeSweepEntry{text: text, ranges: ranges, geometry: geometry, glyphs: glyphs, runeCount: runeCount, lineCount: len(shaped.Lines)}
 	entry.paint = func(p *ui.Painter, x, y float32, base style.Color, colorAt func(int) (style.Color, bool)) {
 		p.TextColored(&shaped, x, y, base, colorAt)
 	}
