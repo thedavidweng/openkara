@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -366,7 +367,27 @@ func (r *Runtime) StartDeferredServices() {
 			}()
 		}
 		r.remote.TriggerSync()
+		if r.Services != nil && r.Services.Separator != nil && r.Services.Config != nil {
+			cfg := r.Services.Config.Config()
+			policy := cfg.EffectiveUpdatePolicy()
+			if policy != config.UpdateManual {
+				go r.runRuntimeUpdateCheck(policy)
+			}
+		}
 	})
+}
+
+func (r *Runtime) runRuntimeUpdateCheck(policy config.UpdatePolicy) {
+	timer := time.NewTimer(15 * time.Second)
+	defer timer.Stop()
+	select {
+	case <-r.ctx.Done():
+		return
+	case <-timer.C:
+	}
+	if err := r.Services.Separator.RunRuntimeUpdateCheck(r.ctx, policy == config.UpdateAutoDownload); err != nil {
+		log.Printf("runtime update check skipped: %v", err)
+	}
 }
 
 func (r *Runtime) Close() error {

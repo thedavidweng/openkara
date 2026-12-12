@@ -1117,6 +1117,38 @@ func (s *Service) PrepareRuntime(ctx context.Context) error {
 	}
 	return s.installRuntimeWithStatus(ctx, rt, plugin)
 }
+
+func (s *Service) runRuntimeUpdateCheck(ctx context.Context, catalog *VerifiedCatalog, autoDownload bool) error {
+	rt, err := ResolveRuntime(&catalog.Manifest, CurrentTargetTriple())
+	if err != nil {
+		return err
+	}
+	active := readActiveRuntime(s.opts.AppDataDir)
+	if active == nil || active.ArtifactID == rt.ArtifactID && strings.EqualFold(active.ArchiveSHA256, rt.ArchiveDigest) {
+		return nil
+	}
+	if !autoDownload {
+		status, err := s.RuntimeBootstrapStatus(ctx)
+		if err != nil {
+			return err
+		}
+		if status.State == model.RuntimeReady {
+			status.State = model.RuntimeUpdateAvailable
+			s.publishRuntimeStatus(status)
+		}
+		return nil
+	}
+	return s.installRuntimeWithStatus(ctx, rt, ResolveWebGPUPlugin(&catalog.Manifest, CurrentTargetTriple()))
+}
+
+// RunRuntimeUpdateCheck applies the configured background update policy once.
+func (s *Service) RunRuntimeUpdateCheck(ctx context.Context, autoDownload bool) error {
+	catalog, err := s.stableCatalog()
+	if err != nil {
+		return err
+	}
+	return s.runRuntimeUpdateCheck(ctx, catalog, autoDownload)
+}
 func (s *Service) RuntimeBootstrapStatus(_ context.Context) (model.RuntimeStatus, error) {
 	s.mu.Lock()
 	if s.runtimeStatus.State != "" {
@@ -1154,18 +1186,30 @@ func (s *Service) DeleteRuntime(ctx context.Context) error {
 	return err
 }
 func (s *Service) RuntimeUpdateReport(context.Context) (model.RuntimeUpdateReport, error) {
-	catalog, rt, _, err := s.runtimeArtifact()
+	catalog, err := s.stableCatalog()
+	if err != nil {
+		return model.RuntimeUpdateReport{}, err
+	}
+	return s.runtimeUpdateReport(catalog)
+}
+func (s *Service) runtimeUpdateReport(catalog *VerifiedCatalog) (model.RuntimeUpdateReport, error) {
+	rt, err := ResolveRuntime(&catalog.Manifest, CurrentTargetTriple())
 	if err != nil {
 		return model.RuntimeUpdateReport{}, err
 	}
 	report := model.RuntimeUpdateReport{Generation: catalog.Generation, ReleaseID: catalog.ReleaseID, TargetTriple: CurrentTargetTriple(), State: model.ModelUpdateNotInstalled, AvailableVersion: rt.Runtime.Version, AvailableBytes: rt.ByteSize}
 	if active := readActiveRuntime(s.opts.AppDataDir); active != nil {
 		report.State, report.InstalledVersion = model.ModelUpdateAvailable, &active.Version
+		report.RestartRequired = true
 		if active.ArtifactID == rt.ArtifactID && strings.EqualFold(active.ArchiveSHA256, rt.ArchiveDigest) {
 			report.State = model.ModelUpdateUpToDate
 		}
-		committed := committedRuntimePath()
-		report.RestartRequired = committed != "" && committed != active.libraryPath(s.opts.AppDataDir)
+	}
+	if report.State == model.ModelUpdateAvailable || report.State == model.ModelUpdateInstalledWithoutIdentity {
+		if status, err := s.RuntimeBootstrapStatus(context.Background()); err == nil && status.State == model.RuntimeReady {
+			status.State = model.RuntimeUpdateAvailable
+			s.publishRuntimeStatus(status)
+		}
 	}
 	return report, nil
 }
