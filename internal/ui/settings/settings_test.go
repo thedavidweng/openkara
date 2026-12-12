@@ -395,9 +395,18 @@ func TestOnboardingStartsWithLanguageThenUsesAddLibraryFlow(t *testing.T) {
 		t.Fatalf("choose English: %v", err)
 	}
 	frame(t, tester)
-	for _, text := range []string{"Set up your karaoke library", "Folder on this computer", "Google Drive", "WebDAV"} {
+	for _, text := range []string{"Set up your karaoke library", "Create new library", "Use existing library", "Use remote repository"} {
 		if !tester.HasText(text) {
 			t.Fatalf("library setup text %q missing; texts: %v", text, tester.Texts())
+		}
+	}
+	if err := tester.Click("Use remote repository"); err != nil {
+		t.Fatalf("choose remote setup: %v", err)
+	}
+	frame(t, tester)
+	for _, text := range []string{"Choose a remote provider", "Google Drive", "Dropbox", "WebDAV"} {
+		if !tester.HasText(text) {
+			t.Fatalf("remote setup text %q missing; texts: %v", text, tester.Texts())
 		}
 	}
 }

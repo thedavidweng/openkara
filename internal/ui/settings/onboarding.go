@@ -57,6 +57,7 @@ func centeredView(width float32, body func()) ui.Element {
 // in the same Add library flow used by Settings.
 func LibrarySetupView(store *appstate.Store) ui.Element {
 	step := ui.NewSignal(0)
+	remoteSetup := ui.NewSignal(false)
 	mode := cfgSig(store, string(model.StemModeFour), func(c *config.AppConfig) string { return string(c.EffectiveStemMode()) })
 	return centeredView(520, func() {
 		ui.Dynamic(func() {
@@ -64,11 +65,29 @@ func LibrarySetupView(store *appstate.Store) ui.Element {
 			case 0:
 				setupLanguageStep(store, step)
 			case 1:
-				ui.Text(trd(store, "setup.welcome")).Style(style.FontSize(20), style.FontWeight(style.Semibold))
-				ui.Text(trd(store, "setup.description")).Style(style.FontSize(13), style.TextColor(style.Palette.TextMuted), style.LineHeight(1.35))
-				addLibraryFlowView(store, suggestedLibraryPath(), func() { step.Set(2) })
-				ui.Row().Style(style.Width(style.Fill)).Children(func() {
-					ui.Button(trd(store, "setup.back")).OnClick(func() { step.Set(0) })
+				ui.Dynamic(func() {
+					if remoteSetup.Get() {
+						setupRemoteProviderStep(store, step, remoteSetup)
+						return
+					}
+					ui.Text(trd(store, "setup.welcome")).Style(style.FontSize(20), style.FontWeight(style.Semibold))
+					ui.Text(trd(store, "setup.description")).Style(style.FontSize(13), style.TextColor(style.Palette.TextMuted), style.LineHeight(1.35))
+					ui.Column().Style(style.Width(style.Fill), style.Gap(8)).Children(func() {
+						setupLibraryChoice(store, "setup.createNew", "setup.createNewDescription", func() {
+							pickFolder(store, tr(store, "setup.dialogTitleCreate"), func(path string) {
+								addLocalLibrary(store, path, false, func() { step.Set(2) })
+							})
+						})
+						setupLibraryChoice(store, "setup.openExisting", "setup.openExistingDescription", func() {
+							pickFolder(store, tr(store, "setup.dialogTitleOpen"), func(path string) {
+								addLocalLibrary(store, path, false, func() { step.Set(2) })
+							})
+						})
+						setupLibraryChoice(store, "setup.useRemoteRepository", "setup.openRemoteLibraryDescription", func() { remoteSetup.Set(true) })
+					})
+					ui.Row().Style(style.Width(style.Fill)).Children(func() {
+						ui.Button(trd(store, "setup.back")).OnClick(func() { step.Set(0) })
+					})
 				})
 			case 2:
 				ui.Text(trd(store, "setup.chooseStemMode")).Style(style.FontSize(20), style.FontWeight(style.Semibold))
@@ -101,6 +120,47 @@ func LibrarySetupView(store *appstate.Store) ui.Element {
 				})
 			}
 		})
+	})
+}
+
+func setupLibraryChoice(store *appstate.Store, titleKey, descriptionKey string, onClick func()) {
+	ui.Row().Role(ui.RoleButton).Label(tr(store, titleKey)).Focusable().OnClick(onClick).Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(8), style.Padding(9, 11), style.Radius(8), style.BorderWidth(1), style.BorderColor(style.Palette.Border), style.Background(style.Palette.Surface)).Children(func() {
+		ui.Column().Style(style.Grow(1), style.MinWidth(0.01), style.Gap(1)).Children(func() {
+			ui.Text(trd(store, titleKey)).Style(style.FontSize(13), style.FontWeight(style.Medium), style.TextColor(style.Palette.Text))
+			ui.Text(trd(store, descriptionKey)).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted), style.LineHeight(1.25))
+		})
+	})
+}
+
+func setupRemoteProviderStep(store *appstate.Store, step *ui.Signal[int], remoteSetup *ui.Signal[bool]) {
+	cloud := newCloudLibraryFlow(store, func() { step.Set(2) })
+	selected := ui.NewSignal("")
+	ui.Text(trd(store, "setup.openRemoteLibrary")).Style(style.FontSize(20), style.FontWeight(style.Semibold))
+	ui.Text(trd(store, "setup.openRemoteLibraryDescription")).Style(style.FontSize(13), style.TextColor(style.Palette.TextMuted), style.LineHeight(1.35))
+	ui.Column().Style(style.Width(style.Fill), style.Gap(8)).Children(func() {
+		for _, provider := range []struct {
+			id       model.RemoteProvider
+			title    string
+			describe string
+		}{
+			{model.RemoteProviderGoogleDrive, "setup.remoteProvider.googleDrive.title", "setup.remoteProvider.googleDrive.description"},
+			{model.RemoteProviderDropbox, "setup.remoteProvider.dropbox.title", "setup.remoteProvider.dropbox.description"},
+			{model.RemoteProviderWebDAV, "setup.remoteProvider.webdav.title", "setup.remoteProvider.webdav.description"},
+		} {
+			provider := provider
+			setupLibraryChoice(store, provider.title, provider.describe, func() {
+				selected.Set(string(provider.id))
+				cloud.provider.Set(provider.id)
+			})
+		}
+	})
+	ui.Dynamic(func() {
+		if selected.Get() != "" {
+			cloudLibraryFlowView(store, cloud)
+		}
+	})
+	ui.Row().Style(style.Width(style.Fill)).Children(func() {
+		ui.Button(trd(store, "setup.back")).OnClick(func() { remoteSetup.Set(false) })
 	})
 }
 
