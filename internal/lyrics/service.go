@@ -433,69 +433,6 @@ func optionalString(value string) *string {
 	}
 	return &value
 }
-func fileStemLower(path string) string {
-	base := filepath.Base(filepath.FromSlash(path))
-	return strings.ToLower(strings.TrimSuffix(base, filepath.Ext(base)))
-}
-func (s *Service) ImportFiles(ctx context.Context, paths []string) (model.ImportLyricsResult, error) {
-	songs, err := s.db.ListSongs(ctx)
-	if err != nil {
-		return model.ImportLyricsResult{}, err
-	}
-	result := model.ImportLyricsResult{Matched: []model.LyricsMatch{}, Unmatched: []string{}}
-	for _, path := range paths {
-		data, err := os.ReadFile(path)
-		if err != nil {
-			result.Unmatched = append(result.Unmatched, path)
-			continue
-		}
-		content := string(data)
-		stem := fileStemLower(path)
-		var found *model.Song
-		for i := range songs {
-			song := &songs[i]
-			if song.FilePath != nil && fileStemLower(*song.FilePath) == stem {
-				found = song
-				break
-			}
-		}
-		if found == nil {
-			metadata := ParseLRCMetadata(content)
-			if metadata.Artist != "" && metadata.Title != "" {
-				artist, title := strings.ToLower(metadata.Artist), strings.ToLower(metadata.Title)
-				for i := range songs {
-					song := &songs[i]
-					songArtist, songTitle := "", ""
-					if song.Artist != nil {
-						songArtist = strings.ToLower(*song.Artist)
-					}
-					if song.Title != nil {
-						songTitle = strings.ToLower(*song.Title)
-					}
-					if songArtist == artist && songTitle == title {
-						found = song
-						break
-					}
-				}
-			}
-		}
-		if found == nil {
-			result.Unmatched = append(result.Unmatched, path)
-			continue
-		}
-		if err := s.upsert(ctx, found.Hash, content, model.LyricsSourceManual, OffsetMSForRaw(content), nil); err != nil {
-			result.Unmatched = append(result.Unmatched, path)
-			continue
-		}
-		source := model.LyricsSourceManual
-		if doc, err := documentFromRaw(found.Hash, content, &source, OffsetMSForRaw(content)); err == nil {
-			s.publish(found.Hash, &doc)
-		}
-		result.Matched = append(result.Matched, model.LyricsMatch{SongID: found.Hash, LRCPath: path, SongTitle: found.Title, SongArtist: found.Artist})
-	}
-	return result, nil
-}
-
 func (s *Service) ExtractEmbedded(ctx context.Context, songID string) (model.LyricsDocument, error) {
 	song, err := s.song(ctx, songID)
 	if err != nil {

@@ -632,7 +632,8 @@
       "download": "下載",
       "highQuality": "較高品質",
       "standard": "標準",
-      "model": "模型"
+      "model": "模型",
+      "runtimeRequired": "AI 音軌分離需要分離引擎。"
     },
     "runtime": {
       "label": "分離引擎",
@@ -655,7 +656,10 @@
         "description": "選擇分離引擎更新的處理方式。套用更新一律需要重新啟動。",
         "manual": "手動",
         "notify": "通知",
-        "autoDownload": "自動下載"
+        "autoDownload": "自動下載",
+        "manualDescription": "只在你要求時才檢查更新。",
+        "notifyDescription": "在啟動時檢查，並在有可用更新時通知你。",
+        "autoDownloadDescription": "自動下載更新，並在下次重新啟動時套用。"
       },
       "banner": {
         "updateReady": "分離引擎更新已就緒。重新啟動 OpenKara 以套用。",
@@ -677,7 +681,13 @@
       "updates": "分離引擎更新",
       "updatesDescription": "檢查是否有新的分離引擎。",
       "runtime": "分離引擎",
-      "restartButton": "重新啟動以套用"
+      "restartButton": "重新啟動以套用",
+      "description": "為 AI 音軌分離提供動力的執行環境函式庫。",
+      "statusReadFailed": "無法讀取執行環境狀態。",
+      "version": "版本 {{version}}",
+      "checking": "正在檢查更新...",
+      "checkFailed": "檢查更新失敗。",
+      "candidateReadyRestartRequired": "執行環境更新 {{version}} 已就緒。請重新啟動以套用。"
     },
     "hideBatchSeparate": {
       "hide": "隱藏「全部分離」",
@@ -818,7 +828,13 @@
       "note": "變更將於下次分離時生效。",
       "acceleration": "加速方式",
       "webgpuPlain": "顯示卡",
-      "xnnpackPlain": "最佳化 CPU"
+      "xnnpackPlain": "最佳化 CPU",
+      "cpuDescription": "純軟體——適用於所有裝置，速度最慢",
+      "xnnpack": "XNNPACK",
+      "xnnpackDescription": "SIMD 加速的 CPU——在 Apple Silicon 與現代 x86 上更快",
+      "webgpuDescription": "WebGPU 加速",
+      "incompatible": "不相容",
+      "incompatibleWarning": "選取的提供者與此裝置不相容。請在設定中切換至 CPU。"
     },
     "integrity": {
       "checkButton": "檢查曲庫完整性",
@@ -977,7 +993,8 @@
     "removedFromPlaylistToast": "已從播放清單移除 {{count}} 首歌曲。",
     "section": "播放清單",
     "newPlaylist": "新增播放清單…",
-    "removeFromPlaylist": "從播放清單移除"
+    "removeFromPlaylist": "從播放清單移除",
+    "deleteMessage": "播放清單中的歌曲不會從曲庫中刪除。"
   },
   "rotation": {
     "assignSinger": "指派歌手",

@@ -632,7 +632,8 @@
       "download": "다운로드",
       "highQuality": "고품질",
       "standard": "표준",
-      "model": "모델"
+      "model": "모델",
+      "runtimeRequired": "AI 스템 분리에는분리 엔진이 필요해요."
     },
     "runtime": {
       "label": "분리 엔진",
@@ -655,7 +656,10 @@
         "description": "분리 엔진 업데이트 처리 방법을 선택하세요. 업데이트 적용에는 항상 재시작이 필요해요.",
         "manual": "수동",
         "notify": "알림",
-        "autoDownload": "자동 다운로드"
+        "autoDownload": "자동 다운로드",
+        "manualDescription": "직접 요청할 때만 업데이트를 확인해요.",
+        "notifyDescription": "시작할 때 확인하고 업데이트가 있으면 알려줘요.",
+        "autoDownloadDescription": "업데이트를 자동으로 다운로드하고 다음에 다시 시작할 때 적용해요."
       },
       "banner": {
         "updateReady": "분리 엔진 업데이트가 준비됐어요. 재시작해서 적용하세요.",
@@ -677,7 +681,13 @@
       "updates": "분리 엔진 업데이트",
       "updatesDescription": "새 분리 엔진이 있는지 확인해요.",
       "runtime": "분리 엔진",
-      "restartButton": "다시 시작하여 적용"
+      "restartButton": "다시 시작하여 적용",
+      "description": "AI 스템 분리를 구동하는 런타임 라이브러리예요.",
+      "statusReadFailed": "런타임 상태를 읽지 못했어요.",
+      "version": "버전 {{version}}",
+      "checking": "업데이트 확인 중...",
+      "checkFailed": "업데이트 확인에 실패했어요.",
+      "candidateReadyRestartRequired": "런타임 업데이트 {{version}}이(가) 준비됐어요. 적용하려면 다시 시작하세요."
     },
     "hideBatchSeparate": {
       "hide": "“전체 분리” 숨기기",
@@ -814,7 +824,13 @@
       "note": "변경 사항은 다음 분리부터 적용돼요.",
       "acceleration": "가속",
       "webgpuPlain": "그래픽 카드",
-      "xnnpackPlain": "최적화된 CPU"
+      "xnnpackPlain": "최적화된 CPU",
+      "cpuDescription": "소프트웨어 전용 — 모든 기기에서 작동, 가장 느림",
+      "xnnpack": "XNNPACK",
+      "xnnpackDescription": "SIMD 가속 CPU — Apple Silicon과 최신 x86에서 더 빠름",
+      "webgpuDescription": "WebGPU 가속",
+      "incompatible": "호환되지 않음",
+      "incompatibleWarning": "이 제공자는 이 기기와 호환되지 않습니다. 설정에서 CPU로 전환하세요."
     },
     "integrity": {
       "checkButton": "라이브러리 무결성 검사",
@@ -977,7 +993,8 @@
     "removedFromPlaylistToast": "재생목록에서 노래 {{count}}곡을 제거했어요.",
     "section": "재생목록",
     "newPlaylist": "새 재생목록…",
-    "removeFromPlaylist": "재생목록에서 제거"
+    "removeFromPlaylist": "재생목록에서 제거",
+    "deleteMessage": "재생 목록의 곡은 라이브러리에서 삭제되지 않습니다."
   },
   "rotation": {
     "assignSinger": "가수 지정",

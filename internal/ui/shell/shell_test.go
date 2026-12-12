@@ -399,19 +399,6 @@ func TestSidebarRendersLibraryAndFiltersSongs(t *testing.T) {
 	}
 }
 
-func TestSidebarEmptyPlaylistsUsesCompactCopy(t *testing.T) {
-	store := testStore()
-	tester := ui.NewTester(func() { Sidebar(store) }, 360, 720)
-	defer tester.Close()
-	tester.Frame()
-	if !tester.HasExactText("No playlists") {
-		t.Fatalf("empty playlists section is missing compact copy: %q", tester.Texts())
-	}
-	if tester.HasText("This playlist is empty. Add songs from your library.") {
-		t.Fatalf("playlists section uses the playlist-detail empty copy")
-	}
-}
-
 func TestSongRowLongTitleAndArtistClipBeforeAction(t *testing.T) {
 	store := testStore()
 	title := strings.Repeat("M", 60)
@@ -519,20 +506,6 @@ func TestSidebarShortWindowCollapsesSongListAroundOnlineSources(t *testing.T) {
 		if !ok || rect.Y < 0 || rect.Y > float32(height) {
 			t.Fatalf("%q is not visible in the collapsed sidebar: rect=%#v ok=%v", label, rect, ok)
 		}
-	}
-}
-
-func TestSidebarLibraryActionsReplaceBatchFooter(t *testing.T) {
-	store := testStore()
-	seedSongs(store)
-	tester := ui.NewTester(func() { Sidebar(store) }, 720, 720)
-	defer tester.Close()
-	tester.Frame()
-	if tester.HasText("Separate All") || tester.HasText("Upgrade All to 4-stem") {
-		t.Fatalf("batch separation still renders as a permanent full-width footer")
-	}
-	if _, ok := tester.Find("Library actions"); !ok {
-		t.Fatalf("library actions menu button is missing")
 	}
 }
 
@@ -1031,5 +1004,441 @@ func TestImportDialogExtensionsMatchMain(t *testing.T) {
 	want := []string{"mp3", "flac", "wav", "ogg", "m4a", "aac", "wma", "opus", "aiff", "aif", "cdg", "zip", "lrc"}
 	if !slices.Equal(importDialogExtensions, want) {
 		t.Fatalf("import extensions %v, want %v", importDialogExtensions, want)
+	}
+}
+
+func TestSidebarEmptyPlaylistsSaysNoPlaylists(t *testing.T) {
+	store := testStore()
+	tester := ui.NewTester(func() { Sidebar(store) }, 360, 720)
+	defer tester.Close()
+	tester.Frame()
+	if !tester.HasExactText("No playlists") {
+		t.Fatalf("empty playlists section copy missing: %q", tester.Texts())
+	}
+	if tester.HasExactText("This playlist is empty. Add songs from your library.") {
+		t.Fatalf("sidebar uses the empty-playlist copy when there are no playlists")
+	}
+}
+
+func TestEmptyPlaylistShowsPlaylistEmptyState(t *testing.T) {
+	store := testStore()
+	store.Playlists.Set([]model.Playlist{{ID: "p1", Name: "Favorites"}})
+	store.ActivePlaylistID.Set("p1")
+	tester := ui.NewTester(func() { Sidebar(store) }, 360, 620)
+	defer tester.Close()
+	tester.Frame()
+	if !tester.HasText("This playlist is empty. Add songs from your library.") {
+		t.Fatalf("playlist empty state missing: %q", tester.Texts())
+	}
+	if tester.HasText("Import Music") {
+		t.Fatalf("playlist empty state should not offer library import: %q", tester.Texts())
+	}
+}
+
+func TestConfirmExpandedImportShowsSongCountBeforeImport(t *testing.T) {
+	store := testStore()
+	confirmExpandedImport(store, model.ExpandedImportPaths{Paths: []string{"/music/a.mp3", "/music/a.cdg", "/music/b.wav"}, SongCount: 2})
+	tester := ui.NewTester(func() { DialogHost(store) }, 460, 280)
+	defer tester.Close()
+	tester.Frame()
+	for _, want := range []string{"Confirm import", "Import 2 songs?", "Import"} {
+		if !tester.HasText(want) {
+			t.Fatalf("import confirmation missing %q: %q", want, tester.Texts())
+		}
+	}
+	confirmDialog.Set(nil)
+}
+
+func TestBuildAmbiguousCdgChoiceRequests(t *testing.T) {
+	paths := []string{"/music/song.mp3", "/music/song.wav", "/music/song.cdg", "/music/other.mp3"}
+	requests := buildAmbiguousCdgChoiceRequests(paths)
+	if len(requests) != 1 {
+		t.Fatalf("requests %#v", requests)
+	}
+	if requests[0].CdgPath != "/music/song.cdg" || len(requests[0].AudioCandidates) != 2 || requests[0].Stem != "song" {
+		t.Fatalf("request %#v", requests[0])
+	}
+
+	requests = buildAmbiguousCdgChoiceRequests([]string{"/music/song.mp3", "/music/song.wav"})
+	if len(requests) != 1 || requests[0].CdgPath != "/music/song.cdg" {
+		t.Fatalf("implicit sibling request %#v", requests)
+	}
+	if got := buildAmbiguousCdgChoiceRequests([]string{"/music/song.mp3"}); len(got) != 0 {
+		t.Fatalf("single audio should not prompt: %#v", got)
+	}
+	if got := buildAmbiguousCdgChoiceRequests([]string{"/a/song.mp3", "/b/song.wav"}); len(got) != 0 {
+		t.Fatalf("different directories should not use implicit sibling: %#v", got)
+	}
+}
+
+func TestApplyCdgImportChoicesExcludesUnselectedCandidates(t *testing.T) {
+	paths := []string{"/music/song.mp3", "/music/song.wav", "/music/song.cdg"}
+	requests := buildAmbiguousCdgChoiceRequests(paths)
+	filtered, explicit := applyCdgImportChoice(paths, requests[0], "/music/song.wav")
+	if len(filtered) != 2 || filtered[0] != "/music/song.wav" || filtered[1] != "/music/song.cdg" {
+		t.Fatalf("filtered %#v", filtered)
+	}
+	if explicit["/music/song.wav"] != "/music/song.cdg" {
+		t.Fatalf("explicit %#v", explicit)
+	}
+}
+
+func TestImportCdgChoiceDialogShowsCandidatesAndSkip(t *testing.T) {
+	store := testStore()
+	resolve := make(chan string, 1)
+	importCdgChoiceDialog.Set(&importCdgChoiceRequest{CdgPath: "/music/song.cdg", AudioCandidates: []string{"/music/song.mp3", "/music/song.wav"}, Stem: "song", resolve: resolve})
+	defer importCdgChoiceDialog.Set(nil)
+	tester := ui.NewTester(func() { DialogHost(store) }, 620, 560)
+	defer tester.Close()
+	tester.Frame()
+	for _, want := range []string{"Choose a CD+G audio file", "song.mp3", "song.wav", "Skip CD+G pairing"} {
+		if !tester.HasText(want) {
+			t.Fatalf("CDG choice dialog missing %q: %q", want, tester.Texts())
+		}
+	}
+	if err := tester.Click("Skip CD+G pairing"); err != nil {
+		t.Fatalf("skip CDG pairing: %v", err)
+	}
+	select {
+	case got := <-resolve:
+		if got != "" {
+			t.Fatalf("skip selected %q, want no explicit pairing", got)
+		}
+	default:
+		t.Fatal("skip did not resolve the CDG choice")
+	}
+}
+
+func TestSeparationTaskBarShowsBatchProgressAndCancel(t *testing.T) {
+	store := testStore()
+	current := "a"
+	store.BatchSeparation.Set(model.BatchSeparationStatus{Total: 4, Completed: 1, CurrentSongID: &current, CurrentPercent: 50})
+	tester := ui.NewTester(func() { Sidebar(store) }, 360, 720)
+	defer tester.Close()
+	tester.Frame()
+	for _, want := range []string{"Separating 2/4", "Cancel"} {
+		if !tester.HasText(want) {
+			t.Fatalf("separation task bar missing %q: %q", want, tester.Texts())
+		}
+	}
+	if got := batchProgressFraction(store.BatchSeparation.Peek()); got != 0.375 {
+		t.Fatalf("batch progress fraction %v, want 0.375", got)
+	}
+}
+
+func TestSongPropertiesShowsSeparationStateAndActions(t *testing.T) {
+	store := testStore()
+	title := "Alpha"
+	store.Songs.Set([]model.Song{{Hash: "a", Title: &title}})
+	vocals, accomp := "/stems/a/vocals.wav", "/stems/a/accompaniment.wav"
+	store.SeparationProgress.Set(map[string]model.SeparationStatus{
+		"a": {SongID: "a", State: model.SeparationCompleted, Percent: 100, StemPaths: model.StemPaths{Vocals: &vocals, Accomp: &accomp}},
+	})
+	tester := ui.NewTester(func() { DialogHost(store) }, 560, 640)
+	defer tester.Close()
+	openSongInfo("a", nil, false)
+	tester.Frame()
+	for _, want := range []string{"Separation", "2-stem", "Upgrade to 4-stem", "Re-separate"} {
+		if !tester.HasText(want) {
+			t.Fatalf("song properties missing %q: %q", want, tester.Texts())
+		}
+	}
+	songInfoDialog.Set(nil)
+}
+
+func TestSongPropertiesReSeparateControlsStayInsideNarrowDialog(t *testing.T) {
+	store := testStore()
+	title := "Alpha"
+	store.Songs.Set([]model.Song{{Hash: "a", Title: &title}})
+	vocals, accomp := "/stems/a/vocals.wav", "/stems/a/accompaniment.wav"
+	store.SeparationProgress.Set(map[string]model.SeparationStatus{
+		"a": {SongID: "a", State: model.SeparationCompleted, Percent: 100, StemPaths: model.StemPaths{Vocals: &vocals, Accomp: &accomp}},
+	})
+	tester := ui.NewTester(func() { DialogHost(store) }, 480, 568)
+	defer tester.Close()
+	openSongInfo("a", nil, false)
+	tester.Frame()
+	if err := tester.Click("Re-separate"); err != nil {
+		t.Fatalf("open re-separate controls: %v", err)
+	}
+	tester.Frame()
+	dialog, ok := tester.AccessByRole(ui.RoleDialog, "Song Properties")
+	if !ok {
+		t.Fatalf("song properties dialog missing: %#v", tester.Texts())
+	}
+	controls := []ui.AccessInfo{}
+	for _, target := range []struct {
+		role ui.AccessRole
+		name string
+	}{{ui.RoleRadio, "2-stem"}, {ui.RoleRadio, "4-stem"}, {ui.RoleButton, "Confirm"}} {
+		control, ok := tester.AccessByRole(target.role, target.name)
+		if !ok {
+			t.Fatalf("%s control missing from re-separate row", target.name)
+		}
+		controls = append(controls, control)
+	}
+	for _, control := range controls {
+		bounds := control.Bounds
+		if bounds.X < dialog.Bounds.X || bounds.Y < dialog.Bounds.Y || bounds.X+bounds.W > dialog.Bounds.X+dialog.Bounds.W || bounds.Y+bounds.H > dialog.Bounds.Y+dialog.Bounds.H {
+			t.Fatalf("%q escapes dialog: control %#v dialog %#v", control.Name, bounds, dialog.Bounds)
+		}
+	}
+	songInfoDialog.Set(nil)
+}
+
+func TestPlaylistCreateButtonMatchesMainAccessibleName(t *testing.T) {
+	store := testStore()
+	tester := ui.NewTester(func() { Sidebar(store) }, 720, 720)
+	defer tester.Close()
+	tester.Frame()
+	info, ok := tester.AccessNamed("+ New Playlist…")
+	if !ok || info.Role != ui.RoleButton {
+		t.Fatalf("create playlist button mismatch: %#v", info)
+	}
+}
+
+func TestAlphabetRailKeyboardRovingAndTypeaheadFocus(t *testing.T) {
+	store := testStore()
+	seedSongs(store)
+	store.SortMode.Set(config.LibrarySortTitleAsc)
+	tester := ui.NewTester(func() { Sidebar(store) }, 720, 720)
+	defer tester.Close()
+	tester.Frame()
+	if err := tester.Focus("Jump to A"); err != nil {
+		t.Fatal(err)
+	}
+	tester.Key(0, ui.KeyDown)
+	tester.Frame()
+	if info, _ := tester.AccessNamed("Jump to B"); !info.Focused {
+		t.Fatalf("ArrowDown did not move rail focus to B: %#v", info)
+	}
+	tester.Key(0, ui.KeyEnter)
+	tester.Frame()
+	if info, _ := tester.AccessNamed("Jump to B"); info.Current != ui.CurrentItem {
+		t.Fatalf("Enter did not activate focused B bucket: %#v", info)
+	}
+	tester.Key(0, ui.KeyG)
+	tester.Frame()
+	if info, _ := tester.AccessNamed("Jump to G"); !info.Focused || info.Current != ui.CurrentItem {
+		t.Fatalf("typeahead did not focus and activate G: %#v", info)
+	}
+}
+
+func TestAlphabetRailPointerScrubEndsAtFinalBucket(t *testing.T) {
+	store := testStore()
+	seedSongs(store)
+	store.SortMode.Set(config.LibrarySortTitleAsc)
+	tester := ui.NewTester(func() { Sidebar(store) }, 720, 720)
+	defer tester.Close()
+	tester.Frame()
+	a, ok := tester.Find("Jump to A")
+	if !ok {
+		t.Fatal("rail A missing")
+	}
+	g, ok := tester.Find("Jump to G")
+	if !ok {
+		t.Fatal("rail G missing")
+	}
+	tester.PressButton(a.Center(), 0, 1)
+	tester.MoveTo(g.Center())
+	tester.ReleaseButton(g.Center(), 0)
+	tester.Frame()
+	info, _ := tester.AccessNamed("Jump to G")
+	if info.Current != ui.CurrentItem {
+		t.Fatalf("pointer scrub did not finish at G: %#v", info)
+	}
+	if info, _ := tester.AccessNamed("Jump to A"); info.Current == ui.CurrentItem {
+		t.Fatalf("pointer scrub ended back at A: %#v", info)
+	}
+}
+
+func TestLibraryAccessibilityNamesMatchMain(t *testing.T) {
+	store := testStore()
+	seedSongs(store)
+	tester := ui.NewTester(func() { Sidebar(store) }, 720, 720)
+	defer tester.Close()
+	if info, ok := tester.AccessNamed("Search"); !ok || info.Role != ui.RoleTextField {
+		t.Fatalf("search field accessibility %#v ok %v", info, ok)
+	}
+	if _, ok := tester.AccessNamed("Search library"); ok {
+		t.Fatal("search field uses the old non-main accessible name")
+	}
+	if info, ok := tester.AccessNamed("Sort by"); !ok || info.Role != ui.RolePopUpButton {
+		t.Fatalf("sort selector accessibility %#v ok %v", info, ok)
+	}
+}
+
+func TestSongPropertiesShowsGraphicsAndInstrumentalControl(t *testing.T) {
+	store := testStore()
+	title := "Alpha"
+	kind := model.MediaGPaired
+	store.Songs.Set([]model.Song{{Hash: "a", Title: &title, MediaGContainer: &kind}})
+	tester := ui.NewTester(func() { DialogHost(store) }, 560, 640)
+	defer tester.Close()
+	openSongInfo("a", nil, false)
+	tester.Frame()
+	for _, want := range []string{"Graphics", "CD+G paired files"} {
+		if !tester.HasText(want) {
+			t.Fatalf("song properties missing %q: %q", want, tester.Texts())
+		}
+	}
+	songInfoDialog.Set(nil)
+}
+
+func TestSongPropertiesShowsInstrumentalControl(t *testing.T) {
+	store := testStore()
+	title := "Alpha"
+	store.Songs.Set([]model.Song{{Hash: "a", Title: &title}})
+	tester := ui.NewTester(func() { DialogHost(store) }, 560, 640)
+	defer tester.Close()
+	openSongInfo("a", nil, false)
+	tester.Frame()
+	if !tester.HasText("Instrumental") {
+		t.Fatalf("song properties missing instrumental control: %q", tester.Texts())
+	}
+	info, ok := tester.AccessNamed("Close")
+	if !ok || !info.Focused {
+		t.Fatalf("properties close button is not initially focused: %#v ok %v", info, ok)
+	}
+	songInfoDialog.Set(nil)
+}
+
+func TestChannelCountText(t *testing.T) {
+	store := testStore()
+	if got := channelCountText(store, 1); got != "Mono (1)" {
+		t.Fatalf("mono channels %q", got)
+	}
+	if got := channelCountText(store, 2); got != "Stereo (2)" {
+		t.Fatalf("stereo channels %q", got)
+	}
+	if got := channelCountText(store, 6); got != "6 channels" {
+		t.Fatalf("other channels %q", got)
+	}
+}
+
+func TestLyricsImportHelpers(t *testing.T) {
+	paths := explicitLyricsImportPaths([]string{"/music/a.wav", "/music/a.lrc", "/music/b.TTML", "/music/c.lys", "/music/d.txt"})
+	if len(paths) != 3 || paths[0] != "/music/a.lrc" || paths[1] != "/music/b.TTML" || paths[2] != "/music/c.lys" {
+		t.Fatalf("lyrics paths %#v", paths)
+	}
+	title, artist := "Title", "Artist"
+	match := model.LyricsMatch{SongID: "abcdef123456", SongTitle: &title, SongArtist: &artist}
+	if got := lyricsMatchDisplay(match); got != "Title — Artist" {
+		t.Fatalf("display %q", got)
+	}
+	match.SongTitle, match.SongArtist = nil, nil
+	if got := lyricsMatchDisplay(match); got != "abcdef12" {
+		t.Fatalf("fallback display %q", got)
+	}
+}
+
+func TestPlaylistRowsExposeRenameAndDeleteActions(t *testing.T) {
+	store := testStore()
+	store.Playlists.Set([]model.Playlist{{ID: "p1", Name: "Favorites", SongCount: 2}})
+	tester := ui.NewTester(func() { Sidebar(store) }, 360, 720)
+	defer tester.Close()
+	tester.Frame()
+	if err := tester.RightClick("Favorites"); err != nil {
+		t.Fatalf("open playlist context menu: %v", err)
+	}
+	labels := tester.Menu()
+	if len(labels) == 0 {
+		labels = tester.Texts()
+	}
+	for _, want := range []string{"Rename", "Delete Playlist"} {
+		found := false
+		for _, label := range labels {
+			if label == want {
+				found = true
+			}
+		}
+		if !found {
+			t.Fatalf("playlist context menu missing %q in %#v", want, labels)
+		}
+	}
+}
+
+func TestSidebarShowsMainBatchSeparationFooter(t *testing.T) {
+	store := testStore()
+	seedSongs(store)
+	tester := ui.NewTester(func() { Sidebar(store) }, 720, 720)
+	defer tester.Close()
+	tester.Frame()
+	if !tester.HasText("Separate All (4-stem)") {
+		t.Fatalf("batch separation footer is missing: %#v", tester.Texts())
+	}
+	if _, ok := tester.Find("Library actions"); ok {
+		t.Fatalf("non-main library actions menu is present")
+	}
+}
+
+func TestSidebarShowsBatchSeparationCompletionSummary(t *testing.T) {
+	store := testStore()
+	seedSongs(store)
+	store.BatchSeparation.Set(model.BatchSeparationStatus{Total: 3, Completed: 2, Skipped: 1})
+	tester := ui.NewTester(func() { Sidebar(store) }, 720, 720)
+	defer tester.Close()
+	tester.Frame()
+	if !tester.HasText("Separation complete: 2 done, 1 skipped") {
+		t.Fatalf("batch completion summary mismatch: %#v", tester.Texts())
+	}
+}
+
+func TestAlphabetRailTypeaheadMarksResolvedBucket(t *testing.T) {
+	idx, bucket, ok := resolveAlphabetIndex(map[string]int{"A": 0, "C": 4}, "B")
+	if !ok || idx != 4 || bucket != "C" {
+		t.Fatalf("missing letter resolved to index=%d bucket=%q ok=%v", idx, bucket, ok)
+	}
+
+	store := testStore()
+	seedSongs(store)
+	store.SortMode.Set(config.LibrarySortTitleAsc)
+	tester := ui.NewTester(func() { Sidebar(store) }, 720, 720)
+	defer tester.Close()
+	tester.Frame()
+	if err := tester.Click("Jump to A"); err != nil {
+		t.Fatalf("focus rail button: %v", err)
+	}
+	tester.Key(0, ui.KeyE)
+	tester.Frame()
+	gamma, ok := tester.AccessNamed("Jump to G")
+	if !ok || gamma.Current != ui.CurrentItem {
+		t.Fatalf("resolved G button is not aria-current: %#v", gamma)
+	}
+}
+
+func TestLibrarySortingUsesMainCollationAndHanBuckets(t *testing.T) {
+	title := func(v string) *string { return &v }
+	songs := []model.Song{
+		{Hash: "ten", Title: title("Song 10"), ImportedAt: 10},
+		{Hash: "two", Title: title("Song 2"), ImportedAt: 10},
+		{Hash: "li", Title: title("李四"), ImportedAt: 10},
+		{Hash: "zulu", Title: title("Zulu"), ImportedAt: 10},
+	}
+	sorted := filteredSortedSongs(songs, "", config.LibrarySortTitleAsc)
+	got := []string{sorted[0].Hash, sorted[1].Hash, sorted[2].Hash, sorted[3].Hash}
+	want := []string{"li", "two", "ten", "zulu"}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("sorted order %v, want %v", got, want)
+		}
+	}
+	if bucket := alphabetBucket("张三"); bucket != "Z" {
+		t.Fatalf("Han alphabet bucket %q, want Z", bucket)
+	}
+	if bucket := alphabetBucket("李四"); bucket != "L" {
+		t.Fatalf("Han alphabet bucket %q, want L", bucket)
+	}
+}
+
+func TestLibrarySortingUsesImportedAtAsTieBreaker(t *testing.T) {
+	title := func(v string) *string { return &v }
+	songs := []model.Song{
+		{Hash: "old", Title: title("Same"), ImportedAt: 10},
+		{Hash: "new", Title: title("Same"), ImportedAt: 20},
+	}
+	sorted := filteredSortedSongs(songs, "", config.LibrarySortTitleAsc)
+	if sorted[0].Hash != "new" {
+		t.Fatalf("title tie did not use newest import first: %#v", sorted)
 	}
 }

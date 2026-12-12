@@ -3,12 +3,15 @@ package shell
 import (
 	"context"
 	"fmt"
+	"path/filepath"
 	"strings"
 
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/thedavidweng/openkara/internal/model"
 	appstate "github.com/thedavidweng/openkara/internal/ui/state"
+	textlanguage "golang.org/x/text/language"
+	"golang.org/x/text/message"
 )
 
 type confirmRequest struct {
@@ -19,6 +22,7 @@ type confirmRequest struct {
 
 type inputRequest struct {
 	title, placeholder, submit string
+	initial                    string
 	onSubmit                   func(string)
 }
 
@@ -28,10 +32,18 @@ type songInfoRequest struct {
 	editable bool
 }
 
+type importCdgChoiceRequest struct {
+	CdgPath         string
+	AudioCandidates []string
+	Stem            string
+	resolve         chan string
+}
+
 var (
-	confirmDialog  = ui.NewSignal[*confirmRequest](nil)
-	inputDialog    = ui.NewSignal[*inputRequest](nil)
-	songInfoDialog = ui.NewSignal[*songInfoRequest](nil)
+	confirmDialog         = ui.NewSignal[*confirmRequest](nil)
+	inputDialog           = ui.NewSignal[*inputRequest](nil)
+	songInfoDialog        = ui.NewSignal[*songInfoRequest](nil)
+	importCdgChoiceDialog = ui.NewSignal[*importCdgChoiceRequest](nil)
 )
 
 func askConfirm(title, message, confirm string, danger bool, onConfirm func()) {
@@ -39,7 +51,11 @@ func askConfirm(title, message, confirm string, danger bool, onConfirm func()) {
 }
 
 func askInput(title, placeholder, submit string, onSubmit func(string)) {
-	inputDialog.Set(&inputRequest{title, placeholder, submit, onSubmit})
+	askInputInitial(title, placeholder, submit, "", onSubmit)
+}
+
+func askInputInitial(title, placeholder, submit, initial string, onSubmit func(string)) {
+	inputDialog.Set(&inputRequest{title: title, placeholder: placeholder, submit: submit, initial: initial, onSubmit: onSubmit})
 }
 
 func openSongInfo(songID string, song *model.Song, editable bool) {
@@ -95,7 +111,7 @@ func DialogHost(store *appstate.Store) ui.Element {
 		})
 		ui.DialogFor(inputDialog, func(d *inputRequest, panel ui.Element) {
 			close := func() { inputDialog.Set(nil) }
-			value := ui.NewSignal("")
+			value := ui.NewSignal(d.initial)
 			submit := func() {
 				close()
 				if d.onSubmit != nil {
@@ -110,11 +126,172 @@ func DialogHost(store *appstate.Store) ui.Element {
 				ui.PrimaryButton(d.submit).OnClick(submit)
 			})
 		})
+		ui.DialogFor(importCdgChoiceDialog, func(d *importCdgChoiceRequest, panel ui.Element) {
+			importCdgChoiceSheet(store, d, panel)
+		})
 		ui.DialogFor(songInfoDialog, func(d *songInfoRequest, panel ui.Element) {
 			songInfoSheet(store, d, panel)
 		})
 	})
 	return root
+}
+
+func resolveImportCdgChoice(path string) {
+	d := importCdgChoiceDialog.Peek()
+	if d == nil {
+		return
+	}
+	importCdgChoiceDialog.Set(nil)
+	d.resolve <- path
+}
+
+func importCdgChoiceSheet(store *appstate.Store, d *importCdgChoiceRequest, panel ui.Element) {
+	close := func() { resolveImportCdgChoice("") }
+	details := ui.NewSignalFunc(map[string]model.ImportCandidateDetails{}, nil)
+	if store.Services != nil && store.Services.Library != nil {
+		candidates := append([]string(nil), d.AudioCandidates...)
+		store.RunValue(tr(store, "library.importCdgChoice.title"), func(ctx context.Context) (any, error) {
+			return store.Services.Library.GetImportCandidateDetails(ctx, candidates)
+		}, func(value any) {
+			if list, ok := value.([]model.ImportCandidateDetails); ok {
+				byPath := map[string]model.ImportCandidateDetails{}
+				for _, detail := range list {
+					byPath[detail.Path] = detail
+				}
+				details.Set(byPath)
+			}
+		})
+	}
+	cdgName := filepath.Base(d.CdgPath)
+	dialogShell(510, panel, tr(store, "library.importCdgChoice.title"), func() {
+		ui.Text(tr(store, "library.importCdgChoice.message", map[string]any{"cdgName": cdgName})).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted), style.LineHeight(1.3))
+		ui.Column().Style(style.Width(style.Fill), style.Gap(6), style.Padding(5, 0, 0, 0)).Children(func() {
+			for _, path := range d.AudioCandidates {
+				path := path
+				ui.Button("").Label(filepath.Base(path)).OnClick(func() { resolveImportCdgChoice(path) }).Style(style.Width(style.Fill), style.Align(style.Start), style.Padding(8, 10), style.Gap(3), style.BorderWidth(1), style.BorderColor(style.Palette.Border)).Children(func() {
+					ui.Text(filepath.Base(path)).Style(style.FontSize(12), style.FontWeight(style.Medium))
+					ui.Text(path).Style(style.FontSize(10), style.TextColor(style.Palette.TextMuted), style.Ellipsis("…"))
+					ui.Dynamic(func() {
+						detail, ok := details.Get()[path]
+						if !ok {
+							return
+						}
+						parts := []string{detail.Format, fmtByteCount(detail.FileSizeBytes)}
+						if detail.BitRateBps != nil {
+							parts = append(parts, fmt.Sprintf("%d kbps", *detail.BitRateBps))
+						}
+						if detail.DurationMS != nil {
+							parts = append(parts, fmtDurationMS(*detail.DurationMS))
+						}
+						ui.Text(strings.Join(parts, " · ")).Style(style.FontSize(10), style.TextColor(style.Palette.TextMuted))
+					})
+				})
+			}
+		})
+	}, func() {
+		ui.Button(tr(store, "library.importCdgChoice.skip")).OnClick(close)
+	})
+}
+
+func separationStatusText(store *appstate.Store, song model.Song, status model.SeparationStatus, ok bool) string {
+	if song.IsMediaG() {
+		return tr(store, "songProperties.notApplicable")
+	}
+	if !ok || status.State == model.SeparationIdle {
+		return tr(store, "songProperties.notSeparated")
+	}
+	switch status.State {
+	case model.SeparationRunning:
+		return tr(store, "songProperties.separating")
+	case model.SeparationFailed:
+		return tr(store, "songProperties.separationFailed")
+	case model.SeparationCompleted:
+		if status.StemPaths.Drums != nil {
+			return tr(store, "songProperties.fourStem")
+		}
+		return tr(store, "songProperties.twoStem")
+	default:
+		return tr(store, "songProperties.notSeparated")
+	}
+}
+
+func songSeparationPropertiesRow(store *appstate.Store, song *model.Song) {
+	if song == nil {
+		return
+	}
+	showReSeparate := ui.NewSignal(false)
+	modeIndex := ui.NewSignal(0)
+	ui.Dynamic(func() {
+		store.Locale.Get()
+		status, ok := store.SeparationProgress.Get()[song.Hash]
+		ui.Row().Style(style.Width(style.Fill), style.Gap(12)).Children(func() {
+			ui.Text(tr(store, "songProperties.separation")).Style(style.Width(105), style.FontSize(11), style.TextColor(style.Palette.TextMuted), style.NoShrink(true))
+			ui.Column().Style(style.Grow(1), style.MinWidth(0.01), style.Gap(5)).Children(func() {
+				ui.Text(separationStatusText(store, *song, status, ok)).Style(style.FontSize(11))
+				if ok && status.State == model.SeparationCompleted && song.IsSeparable() && !song.IsMediaG() {
+					ui.Row().Style(style.Align(style.Center), style.Gap(6), style.Wrap(true)).Children(func() {
+						if status.StemPaths.Drums == nil {
+							ui.Button(store.TD("songProperties.upgradeToFourStem")).OnClick(func() { upgradeSongToFourStem(store, *song) })
+						} else {
+							ui.Button(store.TD("songProperties.downgradeToTwoStem")).OnClick(func() { compressSongToTwoStem(store, *song) })
+						}
+						ui.Show(func() bool { return !showReSeparate.Get() }, func() {
+							ui.Button(store.TD("songProperties.reSeparate")).OnClick(func() {
+								if status.StemPaths.Drums != nil {
+									modeIndex.Set(1)
+								} else {
+									modeIndex.Set(0)
+								}
+								showReSeparate.Set(true)
+							})
+						})
+					})
+					ui.Show(showReSeparate.Get, func() {
+						ui.Row().Style(style.Align(style.Center), style.Gap(6), style.Wrap(true)).Children(func() {
+							ui.Text(store.TD("songProperties.reSeparateAs")).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted))
+							ui.Segmented(modeIndex, tr(store, "songProperties.twoStem"), tr(store, "songProperties.fourStem")).Label(tr(store, "songProperties.reSeparateAs"))
+							ui.PrimaryButton(store.TD("songProperties.confirm")).OnClick(func() {
+								mode := model.StemModeTwo
+								if modeIndex.Peek() == 1 {
+									mode = model.StemModeFour
+								}
+								showReSeparate.Set(false)
+								reSeparateSong(store, *song, mode)
+							})
+						})
+					})
+				}
+			})
+		})
+	})
+}
+
+func channelCountText(store *appstate.Store, count uint16) string {
+	switch count {
+	case 1:
+		return tr(store, "songProperties.channelsMono")
+	case 2:
+		return tr(store, "songProperties.channelsStereo")
+	default:
+		return tr(store, "songProperties.channelsOther", map[string]any{"count": count})
+	}
+}
+
+func truncateHash(hash string) string {
+	if len(hash) <= 17 {
+		return hash
+	}
+	return hash[:8] + "…" + hash[len(hash)-8:]
+}
+
+func mediaGPropertiesLabel(store *appstate.Store, song model.Song) string {
+	if song.MediaGContainer == nil {
+		return ""
+	}
+	if *song.MediaGContainer == model.MediaGZip {
+		return tr(store, "songProperties.mediaGZip")
+	}
+	return tr(store, "songProperties.mediaGPaired")
 }
 
 func songInfoSheet(store *appstate.Store, d *songInfoRequest, panel ui.Element) {
@@ -131,10 +308,13 @@ func songInfoSheet(store *appstate.Store, d *songInfoRequest, panel ui.Element) 
 	title, artist, language := ui.NewSignal(""), ui.NewSignal(""), ui.NewSignal("")
 	instrumental := ui.NewSignal(false)
 	if song != nil {
-		title.Set(strv(song.Title, ""))
-		artist.Set(strv(song.Artist, ""))
-		language.Set(strv(song.Language, ""))
-		instrumental.Set(song.Instrumental)
+		title = ui.NewSignal(strv(song.Title, ""))
+		artist = ui.NewSignal(strv(song.Artist, ""))
+		language = ui.NewSignal(strv(song.Language, ""))
+		instrumental = ui.NewSignal(song.Instrumental)
+		if !d.editable && songSupportsInstrumentalFlag(*song) {
+			ui.Watch(instrumental.Get, func(value, _ bool) { setSongsInstrumental(store, []string{song.Hash}, value) })
+		}
 	}
 	properties := ui.NewSignalFunc[*model.SongProperties](nil, nil)
 	if store.Services != nil && store.Services.Library != nil {
@@ -147,7 +327,7 @@ func songInfoSheet(store *appstate.Store, d *songInfoRequest, panel ui.Element) 
 			}
 		})
 	}
-	dialogShell(480, panel, tr(store, "songInfo.title"), func() {
+	dialogShell(480, panel, tr(store, map[bool]string{true: "songEdit.title", false: "songProperties.title"}[d.editable]), func() {
 		if d.editable {
 			fieldRow(tr(store, "songEdit.titleLabel"), title, tr(store, "songEdit.titlePlaceholder"))
 			fieldRow(tr(store, "songEdit.artistLabel"), artist, tr(store, "songEdit.artistPlaceholder"))
@@ -163,6 +343,20 @@ func songInfoSheet(store *appstate.Store, d *songInfoRequest, panel ui.Element) 
 		if song != nil && song.FilePath != nil {
 			detailRow(tr(store, "songInfo.path"), *song.FilePath)
 		}
+		if song != nil {
+			if label := mediaGPropertiesLabel(store, *song); label != "" {
+				detailRow(tr(store, "songProperties.graphics"), label)
+			}
+			if !d.editable && songSupportsInstrumentalFlag(*song) {
+				ui.Row().Style(style.Width(style.Fill), style.Gap(12), style.Align(style.Center)).Children(func() {
+					ui.Text(tr(store, "songProperties.instrumental")).Style(style.Width(105), style.FontSize(11), style.TextColor(style.Palette.TextMuted), style.NoShrink(true))
+					ui.Row().Style(style.Grow(1), style.Justify(style.End)).Children(func() {
+						ui.Switch(instrumental, "").Label(tr(store, "songProperties.instrumental"))
+					})
+				})
+			}
+		}
+		songSeparationPropertiesRow(store, song)
 		ui.Dynamic(func() {
 			props := properties.Get()
 			if props == nil {
@@ -173,12 +367,15 @@ func songInfoSheet(store *appstate.Store, d *songInfoRequest, panel ui.Element) 
 			detailRow(tr(store, "songProperties.duration"), fmtDurationMS(props.DurationMS))
 			detailRow(tr(store, "songProperties.fileSize"), fmtByteCount(props.FileSizeBytes))
 			if props.SampleRateHz != nil {
-				detailRow(tr(store, "songProperties.sampleRate"), fmt.Sprintf("%d Hz", *props.SampleRateHz))
+				detailRow(tr(store, "songProperties.sampleRate"), message.NewPrinter(textlanguage.Make(store.Locale.Get())).Sprintf("%d Hz", *props.SampleRateHz))
+			}
+			if props.Channels != nil {
+				detailRow(tr(store, "songProperties.channels"), channelCountText(store, *props.Channels))
 			}
 			if props.BitRateBps != nil {
-				detailRow(tr(store, "songProperties.bitRate"), fmt.Sprintf("%d kbps", *props.BitRateBps/1000))
+				detailRow(tr(store, "songProperties.bitRate"), fmt.Sprintf("%d kbps", *props.BitRateBps))
 			}
-			detailRow(tr(store, "songProperties.sha256"), props.Hash)
+			detailRow(tr(store, "songProperties.sha256"), truncateHash(props.Hash))
 		})
 	}, func() {
 		if store.Services != nil && store.Services.Library != nil {
@@ -186,7 +383,14 @@ func songInfoSheet(store *appstate.Store, d *songInfoRequest, panel ui.Element) 
 				store.Run(tr(store, "songInfo.title"), func(ctx context.Context) error { return store.Services.Library.RevealSong(ctx, d.songID) })
 			})
 		}
-		ui.Button(store.TD("common.cancel")).OnClick(close)
+		closeLabel := store.TD("common.close")
+		if d.editable {
+			closeLabel = store.TD("common.cancel")
+		}
+		closeButton := ui.Button(closeLabel).OnClick(close)
+		if !d.editable {
+			closeButton.Focus()
+		}
 		if d.editable {
 			ui.PrimaryButton(store.TD("common.save")).OnClick(func() {
 				close()

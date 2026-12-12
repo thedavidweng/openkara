@@ -821,7 +821,8 @@
       "download": "Download",
       "highQuality": "Higher quality",
       "standard": "Standard",
-      "model": "Model"
+      "model": "Model",
+      "runtimeRequired": "Separation engine required for AI stem separation."
     },
     "runtime": {
       "label": "Separation engine",
@@ -844,7 +845,10 @@
         "description": "Choose how engine updates are handled. Applying an update always requires a restart.",
         "manual": "Manual",
         "notify": "Notify",
-        "autoDownload": "Auto-download"
+        "autoDownload": "Auto-download",
+        "manualDescription": "Only check for updates when you ask.",
+        "notifyDescription": "Check on startup and let you know when an update is available.",
+        "autoDownloadDescription": "Download updates automatically; apply them on the next restart."
       },
       "banner": {
         "updateReady": "An engine update is ready. Restart to apply it.",
@@ -866,7 +870,13 @@
       "updates": "Engine updates",
       "updatesDescription": "Check for a newer separation engine.",
       "runtime": "Separation engine",
-      "restartButton": "Restart to apply"
+      "restartButton": "Restart to apply",
+      "description": "The runtime library that powers AI stem separation.",
+      "statusReadFailed": "Couldn't read runtime status.",
+      "version": "Version {{version}}",
+      "checking": "Checking for updates...",
+      "checkFailed": "Update check failed.",
+      "candidateReadyRestartRequired": "Runtime update {{version}} is staged. Restart to apply it."
     },
     "onlineSources": {
       "label": "Video links",
@@ -1013,7 +1023,13 @@
       "note": "Changes take effect on the next separation.",
       "acceleration": "Acceleration",
       "webgpuPlain": "Graphics card",
-      "xnnpackPlain": "Optimized CPU"
+      "xnnpackPlain": "Optimized CPU",
+      "cpuDescription": "Software only. Works on all devices, but slowest.",
+      "xnnpack": "XNNPACK",
+      "xnnpackDescription": "SIMD-accelerated CPU. Faster on Apple Silicon and modern x86.",
+      "webgpuDescription": "WebGPU acceleration",
+      "incompatible": "Not compatible",
+      "incompatibleWarning": "This provider is not compatible with this device. Switch to CPU in Settings."
     },
     "integrity": {
       "checkButton": "Check library integrity",
@@ -1167,7 +1183,8 @@
     "removedFromPlaylistToast": "Removed {{count}} song(s) from playlist.",
     "section": "Playlists",
     "newPlaylist": "New Playlist…",
-    "removeFromPlaylist": "Remove from Playlist"
+    "removeFromPlaylist": "Remove from Playlist",
+    "deleteMessage": "Songs in the playlist will not be removed from your library."
   },
   "rotation": {
     "assignSinger": "Assign Singer",

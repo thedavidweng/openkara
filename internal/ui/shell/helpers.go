@@ -6,9 +6,11 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"runtime"
 	"slices"
 	"strings"
+	"sync"
 	"unicode"
 	"unicode/utf8"
 
@@ -18,6 +20,8 @@ import (
 	"github.com/thedavidweng/openkara/internal/model"
 	appstate "github.com/thedavidweng/openkara/internal/ui/state"
 	"github.com/thedavidweng/openkara/internal/ui/uikit"
+	"golang.org/x/text/collate"
+	"golang.org/x/text/language"
 	"golang.org/x/text/unicode/norm"
 )
 
@@ -73,16 +77,36 @@ func normalizeText(s *string) string {
 	if s == nil {
 		return ""
 	}
-	return strings.ToLower(strings.TrimSpace(*s))
+	return norm.NFC.String(strings.TrimSpace(*s))
+}
+
+var (
+	libraryCollator   = collate.New(language.MustParse("zh-Hans-CN"), collate.Loose, collate.Numeric)
+	libraryCollatorMu sync.Mutex
+)
+
+func compareLibraryText(a, b string) int {
+	libraryCollatorMu.Lock()
+	defer libraryCollatorMu.Unlock()
+	return libraryCollator.CompareString(a, b)
 }
 
 func compareText(a, b *string) int {
+	return compareTextKeys(a, b, false)
+}
+
+func compareTextKeys(a, b *string, useAlphabetBucketOrder bool) int {
 	ak, bk := normalizeText(a), normalizeText(b)
 	if ak == "" || bk == "" {
 		// empty values sort last
 		return cmp.Compare(boolScore(ak == ""), boolScore(bk == ""))
 	}
-	return strings.Compare(ak, bk)
+	if useAlphabetBucketOrder {
+		if c := cmp.Compare(alphabetBucketOrder(ak), alphabetBucketOrder(bk)); c != 0 {
+			return c
+		}
+	}
+	return compareLibraryText(ak, bk)
 }
 
 func boolScore(v bool) int {
@@ -96,18 +120,27 @@ func compareSongs(a, b model.Song, mode config.LibrarySortMode) int {
 	var c int
 	switch mode {
 	case config.LibrarySortTitleAsc, "title":
-		c = compareText(a.Title, b.Title)
+		c = compareTextKeys(a.Title, b.Title, true)
 		if c == 0 {
 			c = compareText(a.Artist, b.Artist)
 		}
 	case config.LibrarySortArtistAsc, "artist":
-		c = compareText(a.Artist, b.Artist)
+		c = compareTextKeys(a.Artist, b.Artist, true)
 		if c == 0 {
 			c = compareText(a.Title, b.Title)
 		}
 	case "duration", "duration_desc":
 		c = cmp.Compare(b.DurationMS, a.DurationMS)
 	default: // recent
+		c = cmp.Compare(b.ImportedAt, a.ImportedAt)
+		if c == 0 {
+			c = compareText(a.Title, b.Title)
+		}
+		if c == 0 {
+			c = compareText(a.Artist, b.Artist)
+		}
+	}
+	if c == 0 && mode != config.LibrarySortRecentlyImported {
 		c = cmp.Compare(b.ImportedAt, a.ImportedAt)
 	}
 	if c == 0 {
@@ -272,7 +305,7 @@ func createPlaylistDialog(store *appstate.Store, addSongIDs []string) {
 	if store.Services == nil || store.Services.Library == nil {
 		return
 	}
-	askInput("Create Playlist", "Playlist name", "Create", func(name string) {
+	askInput(tr(store, "playlist.create"), tr(store, "playlist.name"), tr(store, "common.save"), func(name string) {
 		name = strings.TrimSpace(name)
 		if name == "" {
 			return
@@ -283,11 +316,233 @@ func createPlaylistDialog(store *appstate.Store, addSongIDs []string) {
 				err = store.Services.Library.AddSongsToPlaylist(ctx, playlist.ID, addSongIDs)
 			}
 			if err == nil {
+				if len(addSongIDs) > 0 {
+					store.Notify(appstate.ToastSuccess, tr(store, "playlist.createdAndAddedToast", map[string]any{"count": len(addSongIDs)}), "")
+				}
 				store.RefreshLibrary()
 			}
 			return err
 		})
 	})
+}
+
+func renamePlaylistDialog(store *appstate.Store, playlist model.Playlist) {
+	if store.Services == nil || store.Services.Library == nil {
+		return
+	}
+	askInputInitial(tr(store, "playlist.rename"), tr(store, "playlist.name"), tr(store, "common.save"), playlist.Name, func(name string) {
+		name = strings.TrimSpace(name)
+		if name == "" || name == playlist.Name {
+			return
+		}
+		store.Run(tr(store, "playlist.rename"), func(ctx context.Context) error {
+			if err := store.Services.Library.RenamePlaylist(ctx, playlist.ID, name); err == nil {
+				store.Post(store.RefreshLibrary)
+			} else {
+				return err
+			}
+			return nil
+		})
+	})
+}
+
+func confirmDeletePlaylist(store *appstate.Store, playlist model.Playlist) {
+	if store.Services == nil || store.Services.Library == nil {
+		return
+	}
+	title := func() string {
+		store.Locale.Get()
+		return tr(store, "playlist.delete") + ": " + playlist.Name
+	}()
+	askConfirm(title, tr(store, "playlist.deleteMessage"), tr(store, "playlist.delete"), true, func() {
+		store.Run(tr(store, "playlist.delete"), func(ctx context.Context) error {
+			if err := store.Services.Library.DeletePlaylist(ctx, playlist.ID); err != nil {
+				return err
+			}
+			store.Post(func() {
+				if store.ActivePlaylistID.Peek() == playlist.ID {
+					store.ActivePlaylistID.Set("")
+				}
+				store.RefreshLibrary()
+			})
+			return nil
+		})
+	})
+}
+
+type ambiguousCdgChoice struct {
+	CdgPath         string
+	AudioCandidates []string
+	Stem            string
+}
+
+func pathStem(path string) string {
+	base := filepath.Base(path)
+	ext := filepath.Ext(base)
+	if ext == "" || len(ext) == len(base) {
+		return ""
+	}
+	return strings.ToLower(strings.TrimSuffix(base, ext))
+}
+
+func pathExt(path string) string {
+	return strings.ToLower(strings.TrimPrefix(filepath.Ext(path), "."))
+}
+
+func buildAmbiguousCdgChoiceRequests(paths []string) []ambiguousCdgChoice {
+	audioByStem := map[string][]string{}
+	cdgByStem := map[string][]string{}
+	for _, path := range paths {
+		stem := pathStem(path)
+		if stem == "" {
+			continue
+		}
+		switch pathExt(path) {
+		case "cdg":
+			cdgByStem[stem] = append(cdgByStem[stem], path)
+		case "lrc", "ttml", "lys", "zip":
+		default:
+			audioByStem[stem] = append(audioByStem[stem], path)
+		}
+	}
+	requests := []ambiguousCdgChoice{}
+	for stem, cdgPaths := range cdgByStem {
+		candidates := append([]string(nil), audioByStem[stem]...)
+		if len(candidates) < 2 {
+			continue
+		}
+		slices.Sort(candidates)
+		for _, cdgPath := range cdgPaths {
+			requests = append(requests, ambiguousCdgChoice{CdgPath: cdgPath, AudioCandidates: candidates, Stem: stem})
+		}
+	}
+	for stem, candidates := range audioByStem {
+		if len(candidates) < 2 {
+			continue
+		}
+		dirs := map[string]bool{}
+		for _, candidate := range candidates {
+			dirs[filepath.Dir(candidate)] = true
+		}
+		if len(dirs) != 1 {
+			continue
+		}
+		cdgPath := strings.TrimSuffix(candidates[0], filepath.Ext(candidates[0])) + ".cdg"
+		exists := false
+		for _, request := range requests {
+			if request.CdgPath == cdgPath {
+				exists = true
+				break
+			}
+		}
+		if !exists {
+			sorted := append([]string(nil), candidates...)
+			slices.Sort(sorted)
+			requests = append(requests, ambiguousCdgChoice{CdgPath: cdgPath, AudioCandidates: sorted, Stem: stem})
+		}
+	}
+	slices.SortFunc(requests, func(a, b ambiguousCdgChoice) int { return strings.Compare(a.CdgPath, b.CdgPath) })
+	return requests
+}
+
+func applyCdgImportChoice(paths []string, request ambiguousCdgChoice, selected string) ([]string, map[string]string) {
+	if selected == "" {
+		return paths, map[string]string{}
+	}
+	filtered := paths[:0]
+	for _, path := range paths {
+		excluded := false
+		for _, candidate := range request.AudioCandidates {
+			if path == candidate && candidate != selected {
+				excluded = true
+				break
+			}
+		}
+		if !excluded {
+			filtered = append(filtered, path)
+		}
+	}
+	return filtered, map[string]string{selected: request.CdgPath}
+}
+
+func explicitLyricsImportPaths(paths []string) []string {
+	out := []string{}
+	for _, path := range paths {
+		switch strings.ToLower(strings.TrimPrefix(filepath.Ext(path), ".")) {
+		case "lrc", "ttml", "lys":
+			out = append(out, path)
+		}
+	}
+	return out
+}
+
+func lyricsMatchDisplay(match model.LyricsMatch) string {
+	title, artist := "", ""
+	if match.SongTitle != nil {
+		title = strings.TrimSpace(*match.SongTitle)
+	}
+	if match.SongArtist != nil {
+		artist = strings.TrimSpace(*match.SongArtist)
+	}
+	if title != "" && artist != "" {
+		return title + " — " + artist
+	}
+	if title != "" {
+		return title
+	}
+	if artist != "" {
+		return artist
+	}
+	if len(match.SongID) > 8 {
+		return match.SongID[:8]
+	}
+	return match.SongID
+}
+
+func notifyLyricsImportResult(store *appstate.Store, result model.ImportLyricsResult) {
+	for _, match := range result.Matched {
+		store.Notify(appstate.ToastSuccess,
+			tr(store, "lyrics.matchedToast", map[string]any{"song": lyricsMatchDisplay(match)}),
+			filepath.Base(match.LRCPath))
+	}
+	for _, path := range result.Unmatched {
+		store.Notify(appstate.ToastError,
+			tr(store, "lyrics.unmatchedToast", map[string]any{"file": path}),
+			"")
+	}
+}
+
+func promptImportCdgChoice(store *appstate.Store, choice ambiguousCdgChoice) string {
+	resolve := make(chan string, 1)
+	request := &importCdgChoiceRequest{CdgPath: choice.CdgPath, AudioCandidates: append([]string(nil), choice.AudioCandidates...), Stem: choice.Stem, resolve: resolve}
+	store.Post(func() { importCdgChoiceDialog.Set(request) })
+	return <-resolve
+}
+
+func countImportableSongs(paths []string) int {
+	count := 0
+	for _, path := range paths {
+		switch pathExt(path) {
+		case "", "cdg", "lrc", "ttml", "lys":
+		default:
+			count++
+		}
+	}
+	return count
+}
+
+func confirmExpandedImport(store *appstate.Store, expanded model.ExpandedImportPaths) {
+	count := countImportableSongs(expanded.Paths)
+	if count <= 0 {
+		return
+	}
+	askConfirm(
+		tr(store, "library.importPrompt.confirmTitle"),
+		tr(store, "library.importPrompt.confirmMessage", map[string]any{"songCount": count}),
+		tr(store, "library.importPrompt.confirmOk"),
+		false,
+		func() { ImportPaths(store, append([]string(nil), expanded.Paths...)) },
+	)
 }
 
 func ImportPaths(store *appstate.Store, paths []string) {
@@ -300,14 +555,44 @@ func ImportPaths(store *appstate.Store, paths []string) {
 		if err != nil {
 			return err
 		}
-		if len(expanded.Paths) == 0 {
-			return nil
+		lyricsPaths := explicitLyricsImportPaths(expanded.Paths)
+		imported, matchedLyrics := 0, 0
+		pathsToImport := append([]string(nil), expanded.Paths...)
+		explicitCdg := map[string]string{}
+		for _, choice := range buildAmbiguousCdgChoiceRequests(pathsToImport) {
+			selected := promptImportCdgChoice(store, choice)
+			var one map[string]string
+			pathsToImport, one = applyCdgImportChoice(pathsToImport, choice, selected)
+			for audioPath, cdgPath := range one {
+				explicitCdg[audioPath] = cdgPath
+			}
 		}
-		result, err := library.ImportSongs(ctx, expanded.Paths, model.ImportSongsOptions{})
-		if err == nil && len(result.Imported) > 0 {
-			store.RefreshLibrary()
+		if len(pathsToImport) > 0 {
+			result, err := library.ImportSongs(ctx, pathsToImport, model.ImportSongsOptions{ExplicitCdgByAudioPath: explicitCdg})
+			if err != nil {
+				return err
+			}
+			imported = len(result.Imported)
+			for _, failure := range result.Failed {
+				message := failure.Path
+				if failure.Error != nil {
+					message = failure.Error.Message
+				}
+				store.Notify(appstate.ToastError, "Import songs", message)
+			}
 		}
-		return err
+		if len(lyricsPaths) > 0 {
+			lyricsResult, err := library.ImportLyricsFiles(ctx, lyricsPaths)
+			if err != nil {
+				return err
+			}
+			matchedLyrics = len(lyricsResult.Matched)
+			store.Post(func() { notifyLyricsImportResult(store, lyricsResult) })
+		}
+		if imported > 0 || matchedLyrics > 0 {
+			store.Post(store.RefreshLibrary)
+		}
+		return nil
 	})
 }
 
@@ -360,13 +645,27 @@ func attachContextMenu(el ui.Element, build func(*ui.Menu)) ui.Element {
 	return el.ContextMenu(build)
 }
 
+func alphabetBucketOrder(value string) int {
+	bucket := alphabetBucket(value)
+	if bucket == "#" {
+		return 26
+	}
+	if len(bucket) == 1 && bucket[0] >= 'A' && bucket[0] <= 'Z' {
+		return int(bucket[0] - 'A')
+	}
+	return 26
+}
+
 func alphabetBucket(s string) string {
 	s = strings.TrimSpace(norm.NFC.String(s))
 	if s == "" {
 		return "#"
 	}
 	first, _ := utf8.DecodeRuneInString(s)
-	if first >= 0x4e00 && first <= 0x9fff {
+	if first >= 0x3400 && first <= 0xfaff {
+		if initial := hanPinyinInitial(first); initial >= 'A' && initial <= 'Z' {
+			return string(initial)
+		}
 		return "#"
 	}
 	for _, r := range norm.NFD.String(string(first)) {

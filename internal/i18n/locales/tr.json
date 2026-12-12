@@ -633,7 +633,8 @@
       "download": "İndir",
       "highQuality": "Daha yüksek kalite",
       "standard": "Standart",
-      "model": "Ayırma modeli"
+      "model": "Ayırma modeli",
+      "runtimeRequired": "Yapay zeka katman ayırma için Ayırma modülü gerekli."
     },
     "runtime": {
       "label": "Ayırma modülü",
@@ -656,7 +657,10 @@
         "description": "Ayırma modülü güncellemelerinin nasıl işleneceğini seçin. Güncelleme uygulamak her zaman yeniden başlatma gerektirir.",
         "manual": "Manuel",
         "notify": "Bildir",
-        "autoDownload": "Otomatik indir"
+        "autoDownload": "Otomatik indir",
+        "manualDescription": "Yalnızca istediğinizde güncellemeleri denetler.",
+        "notifyDescription": "Başlangıçta denetler ve bir güncelleme mevcut olduğunda sizi bilgilendirir.",
+        "autoDownloadDescription": "Güncellemeleri otomatik olarak indirir; bir sonraki yeniden başlatmada uygular."
       },
       "banner": {
         "updateReady": "Bir ayırma modülü güncellemesi hazır. Uygulamak için yeniden başlatın.",
@@ -678,7 +682,13 @@
       "updates": "Ayırma modülü güncellemeleri",
       "updatesDescription": "Daha yeni bir ayırma modülü olup olmadığını denetleyin.",
       "runtime": "Ayırma modülü",
-      "restartButton": "Uygulamak için yeniden başlat"
+      "restartButton": "Uygulamak için yeniden başlat",
+      "description": "Yapay zeka katman ayırmayı çalıştıran çalışma zamanı kütüphanesi.",
+      "statusReadFailed": "Çalışma zamanı durumu okunamadı.",
+      "version": "Sürüm {{version}}",
+      "checking": "Güncellemeler denetleniyor...",
+      "checkFailed": "Güncelleme denetimi başarısız oldu.",
+      "candidateReadyRestartRequired": "Çalışma zamanı güncellemesi {{version}} hazırlandı. Uygulamak için yeniden başlatın."
     },
     "hideBatchSeparate": {
       "hide": "“Tümünü Ayır”ı gizle",
@@ -815,7 +825,13 @@
       "note": "Değişiklikler bir sonraki ayırmada geçerli olur.",
       "acceleration": "Hızlandırma",
       "webgpuPlain": "Ekran kartı",
-      "xnnpackPlain": "Optimize edilmiş CPU"
+      "xnnpackPlain": "Optimize edilmiş CPU",
+      "cpuDescription": "Yalnızca yazılım — tüm aygıtlarda çalışır, en yavaş",
+      "xnnpack": "XNNPACK",
+      "xnnpackDescription": "SIMD hızlandırmalı CPU — Apple Silicon ve modern x86'da daha hızlı",
+      "webgpuDescription": "WebGPU hızlandırma",
+      "incompatible": "Uyumlu değil",
+      "incompatibleWarning": "Bu sağlayıcı bu cihazla uyumlu değil. Ayarlar'dan CPU'ya geçin."
     },
     "integrity": {
       "checkButton": "Kitaplık bütünlüğünü denetle",
@@ -979,7 +995,8 @@
     "removedFromPlaylistToast": "Çalma listesinden {{count}} şarkı kaldırıldı.",
     "section": "Çalma listeleri",
     "newPlaylist": "Yeni Çalma Listesi…",
-    "removeFromPlaylist": "Çalma Listesinden Kaldır"
+    "removeFromPlaylist": "Çalma Listesinden Kaldır",
+    "deleteMessage": "Çalma listesindeki şarkılar kitaplığınızdan kaldırılmaz."
   },
   "rotation": {
     "assignSinger": "Şarkıcı Ata",

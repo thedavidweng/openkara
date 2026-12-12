@@ -632,7 +632,8 @@
       "download": "Tải xuống",
       "highQuality": "Chất lượng cao hơn",
       "standard": "Tiêu chuẩn",
-      "model": "Mô hình"
+      "model": "Mô hình",
+      "runtimeRequired": "Cần Bộ tách bè để tách bè bằng AI."
     },
     "runtime": {
       "label": "Bộ tách bè",
@@ -655,7 +656,10 @@
         "description": "Chọn cách xử lý các bản cập nhật bộ tách bè. Áp dụng bản cập nhật luôn cần khởi động lại.",
         "manual": "Thủ công",
         "notify": "Thông báo",
-        "autoDownload": "Tự động tải"
+        "autoDownload": "Tự động tải",
+        "manualDescription": "Chỉ kiểm tra cập nhật khi bạn yêu cầu.",
+        "notifyDescription": "Kiểm tra khi khởi động và báo cho bạn khi có bản cập nhật.",
+        "autoDownloadDescription": "Tự động tải các bản cập nhật; áp dụng trong lần khởi động lại tiếp theo."
       },
       "banner": {
         "updateReady": "Đã có bản cập nhật bộ tách bè. Khởi động lại để áp dụng.",
@@ -677,7 +681,13 @@
       "updates": "Cập nhật bộ tách bè",
       "updatesDescription": "Kiểm tra bộ tách bè mới hơn.",
       "runtime": "Bộ tách bè",
-      "restartButton": "Khởi động lại để áp dụng"
+      "restartButton": "Khởi động lại để áp dụng",
+      "description": "Thư viện runtime vận hành việc tách bè bằng AI.",
+      "statusReadFailed": "Không thể đọc trạng thái runtime.",
+      "version": "Phiên bản {{version}}",
+      "checking": "Đang kiểm tra cập nhật...",
+      "checkFailed": "Kiểm tra cập nhật thất bại.",
+      "candidateReadyRestartRequired": "Bản cập nhật runtime {{version}} đã sẵn sàng. Khởi động lại để áp dụng."
     },
     "hideBatchSeparate": {
       "hide": "Ẩn “Tách tất cả”",
@@ -814,7 +824,13 @@
       "note": "Thay đổi có hiệu lực ở lần tách tiếp theo.",
       "acceleration": "Tăng tốc xử lý",
       "webgpuPlain": "Card đồ họa",
-      "xnnpackPlain": "CPU tối ưu"
+      "xnnpackPlain": "CPU tối ưu",
+      "cpuDescription": "Chỉ phần mềm — chạy trên mọi thiết bị, chậm nhất",
+      "xnnpack": "XNNPACK",
+      "xnnpackDescription": "CPU tăng tốc SIMD — nhanh hơn trên Apple Silicon và x86 hiện đại",
+      "webgpuDescription": "Tăng tốc WebGPU",
+      "incompatible": "Không tương thích",
+      "incompatibleWarning": "Trình thực thi này không tương thích với thiết bị. Hãy chuyển sang CPU trong Cài đặt."
     },
     "integrity": {
       "checkButton": "Kiểm tra tính toàn vẹn thư viện",
@@ -977,7 +993,8 @@
     "removedFromPlaylistToast": "Đã xóa {{count}} bài hát khỏi danh sách phát.",
     "section": "Danh sách phát",
     "newPlaylist": "Danh sách phát mới…",
-    "removeFromPlaylist": "Xóa khỏi danh sách phát"
+    "removeFromPlaylist": "Xóa khỏi danh sách phát",
+    "deleteMessage": "Các bài hát trong danh sách phát sẽ không bị xóa khỏi thư viện của bạn."
   },
   "rotation": {
     "assignSinger": "Gán ca sĩ",

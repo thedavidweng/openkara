@@ -20,22 +20,37 @@ import (
 
 func libraryPage(store *appstate.Store, theme uikit.Theme) {
 	adding := ui.NewSignal(false)
-	removing := ui.NewSignal[*model.RegisteredLibrary](nil)
+	addingKind := ui.NewSignal("folder")
+	deleting := ui.NewSignal[*inputRequest](nil)
 	reauthorizing := ui.NewSignal[*model.RegisteredLibrary](nil)
 	renaming := ui.NewSignal[*inputRequest](nil)
 	confirming := ui.NewSignal[*confirmRequest](nil)
 	integrity := ui.NewSignal[*model.IntegrityReport](nil)
 
 	pageTitle(store, "settings.pages.library")
-	section(store, "", func() {
+	section(store, "settings.library.label", func() {
 		ui.Show(func() bool { return len(store.LibraryStatus.Get().Registry.Libraries) == 0 }, func() {
 			ui.Text(trd(store, "settings.library.noLibrary")).Style(style.FontSize(theme.Type.Body), style.TextColor(theme.TextDim), style.Padding(4, 0))
 		})
 		ui.For(func() []model.RegisteredLibrary { return store.LibraryStatus.Get().Registry.Libraries }, func(lib model.RegisteredLibrary) string { return lib.ID }, func(lib model.RegisteredLibrary) {
-			libraryRow(store, theme, lib, removing, reauthorizing, renaming, integrity)
+			libraryRow(store, theme, lib, deleting, confirming, reauthorizing, renaming, integrity)
 		})
-		ui.Row().Style(style.Width(style.Fill), style.Justify(style.End), style.Padding(8, 0, 0, 0)).Children(func() {
-			ui.PrimaryButton(trd(store, "settings.library.addLibrary")).OnClick(func() { adding.Set(true) }).Style(style.MinHeight(28))
+		ui.Row().Style(style.Width(style.Fill), style.Gap(8), style.Padding(8, 0, 0, 0)).Children(func() {
+			addLocal := func(titleKey string) {
+				pickFolder(store, tr(store, titleKey), func(path string) {
+					addLocalLibrary(store, path, false, nil)
+				})
+			}
+			ui.Button(trd(store, "settings.library.newLibrary")).Label(tr(store, "settings.library.newLibrary")).OnClick(func() {
+				addLocal("setup.dialogTitleCreate")
+			}).Style(style.MinHeight(28))
+			ui.Button(trd(store, "settings.library.openLibrary")).Label(tr(store, "settings.library.openLibrary")).OnClick(func() {
+				addLocal("setup.dialogTitleOpen")
+			}).Style(style.MinHeight(28))
+			ui.Button(trd(store, "settings.library.addRemoteLibrary")).Label(tr(store, "settings.library.addRemoteLibrary")).OnClick(func() {
+				addingKind.Set("google")
+				adding.Set(true)
+			}).Style(style.MinHeight(28))
 		})
 	})
 	if runtime.GOOS == "darwin" && remoteICloudRoot() != "" {
@@ -45,20 +60,35 @@ func libraryPage(store *appstate.Store, theme uikit.Theme) {
 	offlineStorageSection(store, theme, confirming)
 
 	ui.Dialog(adding, func(panel ui.Element) {
-		panel.Label(tr(store, "settings.library.addLibraryTitle")).Style(style.Width(520), style.MaxWidth(520))
-		addLibraryFlowView(store, "", func() { adding.Set(false) })
-		ui.Row().Style(style.Width(style.Fill), style.Justify(style.End), style.Padding(4, 0, 0, 0)).Children(func() {
-			ui.Button(trd(store, "common.cancel")).OnClick(func() { adding.Set(false) })
+		titleKey := "settings.library.addLibraryTitle"
+		if addingKind.Peek() != "folder" {
+			titleKey = "settings.library.addRemoteLibrary"
+		}
+		panel.Label(tr(store, titleKey)).Style(style.Width(520), style.MaxWidth(520))
+		addLibraryFlowView(store, "", addingKind.Peek(), func() { adding.Set(false) })
+		ui.Show(func() bool { return addingKind.Get() == "folder" }, func() {
+			ui.Row().Style(style.Width(style.Fill), style.Justify(style.End), style.Padding(4, 0, 0, 0)).Children(func() {
+				ui.Button(trd(store, "common.close")).OnClick(func() { adding.Set(false) })
+			})
 		})
 	})
-	reauthorizeLibraryDialog(store, reauthorizing)
-	removeLibraryDialog(store, removing, renaming)
+	ui.DialogFor(reauthorizing, func(lib *model.RegisteredLibrary, panel ui.Element) {
+		panel.Label(tr(store, "settings.library.reauthorizeRemoteRepository")).Style(style.Width(520), style.MaxWidth(520), style.Padding(18), style.Gap(12))
+		ui.Text(tr(store, "settings.library.reauthorizeRemoteRepository")).Style(style.FontSize(15), style.FontWeight(style.Semibold))
+		ui.Text(tr(store, "settings.library.reauthorizeRemoteRepositoryDescription")).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted), style.LineHeight(1.3))
+		flow := newReauthorizeCloudLibraryFlow(store, lib, func() { reauthorizing.Set(nil) })
+		cloudLibraryFlowView(store, flow)
+		ui.Row().Style(style.Width(style.Fill), style.Justify(style.End), style.Padding(4, 0, 0, 0)).Children(func() {
+			ui.Button(trd(store, "common.close")).OnClick(func() { reauthorizing.Set(nil) })
+		})
+	})
 	localInputDialog(store, renaming)
+	localInputDialog(store, deleting)
 	localConfirmDialog(store, confirming)
 	integrityReportDialog(store, integrity)
 }
 
-func libraryRow(store *appstate.Store, theme uikit.Theme, lib model.RegisteredLibrary, removing, reauthorizing *ui.Signal[*model.RegisteredLibrary], renaming *ui.Signal[*inputRequest], integrity *ui.Signal[*model.IntegrityReport]) {
+func libraryRow(store *appstate.Store, theme uikit.Theme, lib model.RegisteredLibrary, deleting *ui.Signal[*inputRequest], confirming *ui.Signal[*confirmRequest], reauthorizing *ui.Signal[*model.RegisteredLibrary], renaming *ui.Signal[*inputRequest], integrity *ui.Signal[*model.IntegrityReport]) {
 	active := func() bool {
 		id := store.LibraryStatus.Get().Registry.ActiveLibraryID
 		return id != nil && *id == lib.ID
@@ -92,14 +122,8 @@ func libraryRow(store *appstate.Store, theme uikit.Theme, lib model.RegisteredLi
 		moreButton(store, tr(store, "settings.library.moreActions", map[string]any{"name": lib.DisplayName}), func(m *ui.Menu) {
 			m.Item(tr(store, "settings.library.renameLibrary")).OnClick(func() { renameLibrary(store, lib, renaming) })
 			m.Item(tr(store, "settings.library.reveal")).OnClick(func() { revealLibrary(store, lib) })
-			if lib.Kind == model.LibraryKindRemote || lib.Kind == model.LibraryKindSyncedFolder {
-				m.Item(tr(store, "settings.library.refreshRemoteRepository")).OnClick(func() {
-					if store.Services != nil && store.Services.Remote != nil {
-						svcTask(store, "settings.library.refreshRemoteRepository", func(ctx context.Context) error { return store.Services.Remote.CheckLibrary(ctx, lib.ID) }, store.RefreshRemote)
-					}
-				})
-			}
 			if lib.Kind == model.LibraryKindRemote {
+				m.Item(tr(store, "settings.library.refreshRemoteRepository")).OnClick(func() { refreshRemoteLibrary(store, lib.ID) })
 				m.Item(tr(store, "settings.library.reauthorizeRemoteRepository")).OnClick(func() {
 					copy := lib
 					reauthorizing.Set(&copy)
@@ -109,9 +133,11 @@ func libraryRow(store *appstate.Store, theme uikit.Theme, lib model.RegisteredLi
 				m.Item(tr(store, "settings.integrity.checkButton")).OnClick(func() { checkLibraryIntegrity(store, integrity) })
 			}
 			m.Separator()
-			m.Item(tr(store, "settings.library.removeLibrary")).Danger().OnClick(func() {
-				copy := lib
-				removing.Set(&copy)
+			m.Item(tr(store, "settings.library.removeLibrary")).OnClick(func() {
+				confirmDisconnectLibrary(store, lib, confirming)
+			})
+			m.Item(tr(store, "settings.library.deleteLibrary")).Danger().OnClick(func() {
+				confirmDeleteLibrary(store, lib, deleting, confirming)
 			})
 		})
 	})
@@ -127,8 +153,21 @@ func selectLibrary(store *appstate.Store, id string) {
 	}, func() { store.RefreshLibrary(); store.RefreshRemote() })
 }
 
+func refreshRemoteLibrary(store *appstate.Store, id string) {
+	if store.Services == nil || store.Services.Remote == nil {
+		return
+	}
+	svcTask(store, "settings.library.refreshRemoteRepository", func(ctx context.Context) error {
+		return store.Services.Remote.CheckLibrary(ctx, id)
+	}, store.RefreshRemote)
+}
+
 func renameLibrary(store *appstate.Store, lib model.RegisteredLibrary, renaming *ui.Signal[*inputRequest]) {
-	renaming.Set(&inputRequest{title: tr(store, "settings.library.renameLibrary"), value: lib.DisplayName, submitLabel: tr(store, "common.save"), onSubmit: func(name string) {
+	titleKey := "settings.library.renameLocalLibrary"
+	if lib.Kind == model.LibraryKindRemote {
+		titleKey = "settings.library.renameRemoteRepository"
+	}
+	renaming.Set(&inputRequest{title: tr(store, titleKey), value: lib.DisplayName, submitLabel: tr(store, "common.save"), onSubmit: func(name string) {
 		name = strings.TrimSpace(name)
 		if store.Services == nil || store.Services.Library == nil || name == "" {
 			return
@@ -178,79 +217,89 @@ func checkLibraryIntegrity(store *appstate.Store, integrity *ui.Signal[*model.In
 	})
 }
 
-func libraryProviderName(store *appstate.Store, lib model.RegisteredLibrary) string {
-	if lib.Provider != nil {
-		return remoteProviderName(store, *lib.Provider)
-	}
-	if lib.Kind == model.LibraryKindSyncedFolder {
-		return tr(store, "settings.library.icloudDrive")
-	}
-	return ""
-}
-
 func libraryLocation(lib model.RegisteredLibrary) string {
-	return first_nonempty(lib.RemotePathDisplay, lib.RemoteRootLocator, lib.RootPath)
+	if lib.RootPath != "" {
+		return lib.RootPath
+	}
+	return lib.RemotePathDisplay
 }
 
-func removeLibraryDialog(store *appstate.Store, removing *ui.Signal[*model.RegisteredLibrary], confirmation *ui.Signal[*inputRequest]) {
-	ui.DialogFor(removing, func(lib *model.RegisteredLibrary, panel ui.Element) {
-		title := tr(store, "settings.library.removeLibraryTitle", map[string]any{"name": lib.DisplayName})
-		panel.Label(title).Style(style.Width(430), style.MaxWidth(430))
-		ui.Text(title).Style(style.FontSize(15), style.FontWeight(style.Semibold))
-		message := tr(store, "settings.library.removeLibraryMessage")
-		if lib.Kind == model.LibraryKindRemote || lib.Kind == model.LibraryKindSyncedFolder {
-			message = tr(store, "settings.library.confirmDisconnectRemote", map[string]any{"displayName": lib.DisplayName, "appName": "OpenKara", "provider": libraryProviderName(store, *lib)})
-		}
-		ui.Text(message).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted), style.LineHeight(1.3))
-		ui.Row().Style(style.Width(style.Fill), style.Justify(style.End), style.Gap(8), style.Wrap(true), style.Padding(8, 0, 0, 0)).Children(func() {
-			ui.Button(trd(store, "common.cancel")).OnClick(func() { removing.Set(nil) })
-			ui.Button(trd(store, "settings.library.removeFromList")).OnClick(func() {
-				deleteLibrary(store, *lib, false)
-				removing.Set(nil)
-			})
-			ui.Button(trd(store, "settings.library.deleteFiles")).Style(style.TextColor(style.Palette.Danger)).OnClick(func() {
-				target := *lib
-				removing.Set(nil)
-				vars := map[string]any{"displayName": target.DisplayName}
-				warning := ""
-				if target.Kind == model.LibraryKindRemote || target.Kind == model.LibraryKindSyncedFolder {
-					warning = tr(store, "settings.library.deleteRemoteRepositoryWarning", map[string]any{"provider": libraryProviderName(store, target), "path": libraryLocation(target), "disconnectAction": tr(store, "settings.library.removeLibrary")})
-				}
-				confirmation.Set(&inputRequest{
-					title:       tr(store, "settings.library.typeToConfirmDelete", vars),
-					message:     warning,
-					expected:    target.DisplayName,
-					mismatch:    tr(store, "settings.library.confirmNameMismatch", vars),
-					submitLabel: tr(store, "common.confirm"),
-					onSubmit:    func(string) { deleteLibrary(store, target, true) },
-				})
-			})
+func confirmDisconnectLibrary(store *appstate.Store, lib model.RegisteredLibrary, confirming *ui.Signal[*confirmRequest]) {
+	vars := map[string]any{
+		"appName":     tr(store, "app.name"),
+		"displayName": lib.DisplayName,
+	}
+	key := "settings.library.confirmDisconnectLocal"
+	if lib.Kind == model.LibraryKindRemote && lib.Provider != nil {
+		key = "settings.library.confirmDisconnectRemote"
+		vars["provider"] = remoteProviderName(store, *lib.Provider)
+	}
+	askConfirm(confirming, tr(store, "settings.library.removeLibrary"), tr(store, key, vars), tr(store, "settings.library.removeLibrary"), true, func() {
+		deleteLibrary(store, lib, false)
+	})
+}
+
+func confirmPermanentDeleteLibrary(store *appstate.Store, lib model.RegisteredLibrary, confirming *ui.Signal[*confirmRequest]) {
+	vars := map[string]any{
+		"appName":     tr(store, "app.name"),
+		"displayName": lib.DisplayName,
+	}
+	key := "settings.library.confirmDeleteLocal"
+	if lib.Kind == model.LibraryKindRemote && lib.Provider != nil {
+		key = "settings.library.confirmDeleteRemote"
+		vars["provider"] = remoteProviderName(store, *lib.Provider)
+		vars["path"] = libraryLocation(lib)
+	}
+	askConfirm(confirming, tr(store, "settings.library.deleteLibrary"), tr(store, key, vars), tr(store, "settings.library.deleteLibrary"), true, func() {
+		deleteLibrary(store, lib, true)
+	})
+}
+
+func confirmDeleteLibrary(store *appstate.Store, lib model.RegisteredLibrary, deleting *ui.Signal[*inputRequest], confirming *ui.Signal[*confirmRequest]) {
+	path := libraryLocation(lib)
+	message := ""
+	if lib.Kind == model.LibraryKindRemote && lib.Provider != nil {
+		message = tr(store, "settings.library.deleteRemoteRepositoryWarning", map[string]any{
+			"provider":         remoteProviderName(store, *lib.Provider),
+			"path":             path,
+			"disconnectAction": tr(store, "settings.library.removeLibrary"),
 		})
+	}
+	deleting.Set(&inputRequest{
+		title:         tr(store, "settings.library.typeToConfirmDelete", map[string]any{"displayName": lib.DisplayName}),
+		message:       message,
+		submitLabel:   tr(store, "common.confirm"),
+		expectedValue: lib.DisplayName,
+		mismatchHint:  tr(store, "settings.library.confirmNameMismatch", map[string]any{"displayName": lib.DisplayName}),
+		onSubmit: func(name string) {
+			if name == lib.DisplayName {
+				confirmPermanentDeleteLibrary(store, lib, confirming)
+			}
+		},
 	})
 }
 
 func deleteLibrary(store *appstate.Store, lib model.RegisteredLibrary, deleteFiles bool) {
-	if store.Services == nil {
+	if store.Services == nil || store.Services.Library == nil {
 		return
 	}
 	store.Run(tr(store, "settings.library.removeLibrary"), func(ctx context.Context) error {
-		var result model.DeleteLibraryResult
 		var err error
-		if lib.Kind == model.LibraryKindRemote || lib.Kind == model.LibraryKindSyncedFolder {
-			if store.Services.Remote == nil {
-				return nil
-			}
+		remoteDeleted := true
+		if lib.Kind != model.LibraryKindLocal && store.Services.Remote != nil {
+			var result model.DeleteLibraryResult
 			result, err = store.Services.Remote.DeleteLibrary(ctx, lib.ID, deleteFiles)
+			remoteDeleted = result.RemoteRepositoryDeleted == nil || *result.RemoteRepositoryDeleted
 		} else {
-			if store.Services.Library == nil {
-				return nil
-			}
-			result, err = store.Services.Library.DeleteLibrary(ctx, lib.ID, deleteFiles)
+			_, err = store.Services.Library.DeleteLibrary(ctx, lib.ID, deleteFiles)
 		}
 		if err == nil {
 			store.Post(func() {
-				if deleteFiles && result.RemoteRepositoryDeleted != nil && !*result.RemoteRepositoryDeleted {
-					store.Notify(appstate.ToastWarning, tr(store, "settings.library.removeLibrary"), tr(store, "settings.library.remoteDeletionSkipped", map[string]any{"provider": libraryProviderName(store, lib)}))
+				if deleteFiles && lib.Kind == model.LibraryKindRemote && !remoteDeleted && lib.Provider != nil {
+					store.Notify(appstate.ToastWarning, tr(store, "settings.library.deleteLibrary"), tr(store, "settings.library.remoteDeletionSkipped", map[string]any{
+						"provider":         remoteProviderName(store, *lib.Provider),
+						"disconnectAction": tr(store, "settings.library.removeLibrary"),
+					}))
 				}
 				store.RefreshLibrary()
 				store.RefreshRemote()
@@ -489,14 +538,24 @@ func suggestedLibraryPath() string {
 	return filepath.Join(home, "OpenKara")
 }
 
-func addLibraryFlowView(store *appstate.Store, suggested string, done func()) {
-	kind := ui.NewSignal("folder")
+func addLibraryFlowView(store *appstate.Store, suggested, initialKind string, done func()) {
+	kind := ui.NewSignal(initialKind)
 	localPath := ui.NewSignal(suggested)
 	synced := ui.NewSignal(false)
 	cloud := newCloudLibraryFlow(store, done)
 
-	choice := func(id, titleKey, detailKey string) {
-		row := ui.Row().Role(ui.RoleButton).Label(tr(store, titleKey)).Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(8), style.Padding(7, 8), style.Radius(7)).OnClick(func() { kind.Set(id) })
+	choice := func(id, titleKey, detailKey string, compact bool) {
+		width := []style.Attr{style.Width(style.Fill)}
+		if compact {
+			width = []style.Attr{style.Grow(1), style.MinWidth(0.01)}
+		}
+		row := ui.Row().Role(ui.RoleButton).Label(tr(store, titleKey)).Style(append(width, style.Align(style.Center), style.Gap(8), style.Padding(7, 8), style.Radius(7))...).OnClick(func() {
+			kind.Set(id)
+			providers := map[string]model.RemoteProvider{"google": model.RemoteProviderGoogleDrive, "dropbox": model.RemoteProviderDropbox, "webdav": model.RemoteProviderWebDAV}
+			if provider, ok := providers[id]; ok {
+				cloud.provider.Set(provider)
+			}
+		})
 		row.Style(style.Background(func() style.Color {
 			if kind.Get() == id {
 				return style.Palette.SurfaceHover
@@ -506,7 +565,9 @@ func addLibraryFlowView(store *appstate.Store, suggested string, done func()) {
 		row.Children(func() {
 			ui.Column().Style(style.Grow(1), style.MinWidth(0.01), style.Gap(1)).Children(func() {
 				ui.Text(trd(store, titleKey)).Style(style.FontSize(13), style.TextColor(style.Palette.Text))
-				ui.Text(trd(store, detailKey)).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted))
+				if !compact {
+					ui.Text(trd(store, detailKey)).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted))
+				}
 			})
 			ui.Text(func() string {
 				if kind.Get() == id {
@@ -518,16 +579,43 @@ func addLibraryFlowView(store *appstate.Store, suggested string, done func()) {
 	}
 
 	ui.Column().Style(style.Width(style.Fill), style.Gap(12)).Children(func() {
-		ui.Text(trd(store, "settings.library.addLibraryTitle")).Style(style.FontSize(15), style.FontWeight(style.Semibold))
-		ui.Column().Style(style.Width(style.Fill), style.Gap(2)).Children(func() {
-			choice("folder", "settings.library.addFolder", "settings.library.addFolderDescription")
-			if runtime.GOOS == "darwin" && remoteICloudRoot() != "" {
-				choice("icloud", "settings.library.icloudDrive", "settings.library.addICloudDescription")
-			}
-			choice("google", "setup.remoteProvider.googleDrive.title", "setup.remoteProvider.googleDrive.description")
-			choice("dropbox", "setup.remoteProvider.dropbox.title", "setup.remoteProvider.dropbox.description")
-			choice("webdav", "setup.remoteProvider.webdav.title", "setup.remoteProvider.webdav.description")
-		})
+		titleKey := "settings.library.addLibraryTitle"
+		if initialKind != "folder" {
+			titleKey = "settings.library.addRemoteLibrary"
+		}
+		if initialKind == "folder" {
+			ui.Text(trd(store, titleKey)).Style(style.FontSize(15), style.FontWeight(style.Semibold))
+		} else {
+			ui.Row().Style(style.Width(style.Fill), style.Align(style.Start), style.Gap(8)).Children(func() {
+				ui.Column().Style(style.Grow(1), style.MinWidth(0.01), style.Gap(2)).Children(func() {
+					ui.Text(trd(store, titleKey)).Style(style.FontSize(15), style.FontWeight(style.Semibold))
+					ui.Text(trd(store, "settings.library.addRemoteLibraryDescription")).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted), style.LineHeight(1.3))
+				})
+				close := ui.Button("").Label(tr(store, "common.close")).Style(style.Width(22), style.Height(22), style.Padding(0), style.Justify(style.Center), style.Align(style.Center), style.Radius(4), style.BorderWidth(0), style.Background(style.Transparent), style.TextColor(style.Palette.TextMuted), style.Hover(style.TextColor(style.Palette.Text)), style.NoShrink(true))
+				close.OnClick(func() {
+					if done != nil {
+						done()
+					}
+				}).Children(func() { uikit.Icon(uikit.IconClose, 12) })
+			})
+		}
+		if initialKind == "folder" {
+			ui.Column().Style(style.Width(style.Fill), style.Gap(2)).Children(func() {
+				choice("folder", "settings.library.addFolder", "settings.library.addFolderDescription", false)
+				if runtime.GOOS == "darwin" && remoteICloudRoot() != "" {
+					choice("icloud", "settings.library.icloudDrive", "settings.library.addICloudDescription", false)
+				}
+				choice("google", "setup.remoteProvider.googleDrive.title", "setup.remoteProvider.googleDrive.description", false)
+				choice("dropbox", "setup.remoteProvider.dropbox.title", "setup.remoteProvider.dropbox.description", false)
+				choice("webdav", "setup.remoteProvider.webdav.title", "setup.remoteProvider.webdav.description", false)
+			})
+		} else {
+			ui.Row().Style(style.Width(style.Fill), style.Gap(6)).Children(func() {
+				choice("google", "setup.remoteProvider.googleDrive.title", "setup.remoteProvider.googleDrive.description", true)
+				choice("dropbox", "setup.remoteProvider.dropbox.title", "setup.remoteProvider.dropbox.description", true)
+				choice("webdav", "setup.remoteProvider.webdav.title", "setup.remoteProvider.webdav.description", true)
+			})
+		}
 		ui.Dynamic(func() {
 			switch kind.Get() {
 			case "icloud":
@@ -543,7 +631,6 @@ func addLibraryFlowView(store *appstate.Store, suggested string, done func()) {
 					}
 				}, nil)
 			case "google", "dropbox", "webdav":
-				cloud.provider.Set(model.RemoteProvider(map[string]string{"google": string(model.RemoteProviderGoogleDrive), "dropbox": string(model.RemoteProviderDropbox), "webdav": string(model.RemoteProviderWebDAV)}[kind.Get()]))
 				cloudLibraryFlowView(store, cloud)
 			default:
 				field(store, "settings.library.folder", localPath, suggestedLibraryPath())
@@ -588,34 +675,35 @@ func addLocalLibrary(store *appstate.Store, path string, synced bool, done func(
 }
 
 type cloudLibraryFlow struct {
-	reauthorize *model.RegisteredLibrary
 	provider    *ui.Signal[model.RemoteProvider]
 	displayName *ui.Signal[string]
 	serverURL   *ui.Signal[string]
+	rootPath    *ui.Signal[string]
 	username    *ui.Signal[string]
 	password    *ui.Signal[string]
 	status      *ui.Signal[string]
-	candidates  *ui.Signal[[]model.RemoteLibraryCandidate]
-	selected    *ui.Signal[int]
 	busy        *ui.Signal[bool]
+	mirror      *ui.Signal[bool]
 	done        func()
+	reauthorize *model.RegisteredLibrary
+	confirming  *ui.Signal[*confirmRequest]
 }
 
 func newCloudLibraryFlow(store *appstate.Store, done func()) *cloudLibraryFlow {
 	return &cloudLibraryFlow{
-		provider: ui.NewSignal(model.RemoteProviderGoogleDrive), displayName: ui.NewSignal(""), serverURL: ui.NewSignal(""), username: ui.NewSignal(""), password: ui.NewSignal(""),
-		status: ui.NewSignal(""), candidates: ui.NewSignalFunc[[]model.RemoteLibraryCandidate](nil, nil), selected: ui.NewSignal(-1), busy: ui.NewSignal(false), done: done,
+		provider: ui.NewSignal(model.RemoteProviderGoogleDrive), displayName: ui.NewSignal(""), serverURL: ui.NewSignal(""), rootPath: ui.NewSignal(""), username: ui.NewSignal(""), password: ui.NewSignal(""),
+		status: ui.NewSignal(""), busy: ui.NewSignal(false), mirror: ui.NewSignal(false), done: done,
+		confirming: ui.NewSignal[*confirmRequest](nil),
 	}
 }
 
-func newReauthorizeLibraryFlow(store *appstate.Store, lib model.RegisteredLibrary, done func()) *cloudLibraryFlow {
+func newReauthorizeCloudLibraryFlow(store *appstate.Store, lib *model.RegisteredLibrary, done func()) *cloudLibraryFlow {
 	flow := newCloudLibraryFlow(store, done)
-	copy := lib
-	flow.reauthorize = &copy
+	flow.reauthorize = lib
+	flow.displayName.Set(lib.DisplayName)
 	if lib.Provider != nil {
 		flow.provider.Set(*lib.Provider)
 	}
-	flow.displayName.Set(lib.DisplayName)
 	if lib.ConnectionConfig != nil {
 		flow.serverURL.Set(lib.ConnectionConfig.ServerURL)
 		flow.username.Set(lib.ConnectionConfig.CredentialKey)
@@ -623,27 +711,73 @@ func newReauthorizeLibraryFlow(store *appstate.Store, lib model.RegisteredLibrar
 	return flow
 }
 
-func reauthorizeLibraryDialog(store *appstate.Store, signal *ui.Signal[*model.RegisteredLibrary]) {
-	ui.DialogFor(signal, func(lib *model.RegisteredLibrary, panel ui.Element) {
-		title := tr(store, "settings.library.reauthorizeRemoteRepository")
-		panel.Label(title).Style(style.Width(520), style.MaxWidth(520))
-		ui.Text(title).Style(style.FontSize(15), style.FontWeight(style.Semibold))
-		ui.Text(tr(store, "settings.library.reauthorizeRemoteRepositoryDescription")).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted), style.LineHeight(1.3))
-		cloudLibraryFlowView(store, newReauthorizeLibraryFlow(store, *lib, func() { signal.Set(nil) }))
-		ui.Row().Style(style.Width(style.Fill), style.Justify(style.End), style.Padding(4, 0, 0, 0)).Children(func() {
-			ui.Button(trd(store, "common.cancel")).OnClick(func() { signal.Set(nil) })
-		})
-	})
+func activeLocalLibrary(store *appstate.Store) *model.RegisteredLibrary {
+	registry := store.LibraryStatus.Get().Registry
+	for i := range registry.Libraries {
+		lib := &registry.Libraries[i]
+		if registry.ActiveLibraryID != nil && lib.ID == *registry.ActiveLibraryID && lib.Kind == model.LibraryKindLocal {
+			return lib
+		}
+	}
+	return nil
+}
+
+func remoteConnectLabel(store *appstate.Store, provider model.RemoteProvider) string {
+	switch provider {
+	case model.RemoteProviderGoogleDrive:
+		return tr(store, "settings.library.connectGoogleDrive")
+	case model.RemoteProviderDropbox:
+		return tr(store, "settings.library.connectDropbox")
+	default:
+		return tr(store, "settings.library.connect")
+	}
 }
 
 func cloudLibraryFlowView(store *appstate.Store, flow *cloudLibraryFlow) {
 	provider := flow.provider.Get()
+	if flow.reauthorize == nil {
+		modeCard := func(mirror bool, titleKey, detail string) {
+			row := ui.Row().Role(ui.RoleButton).Label(tr(store, titleKey)).Style(style.Grow(1), style.MinWidth(0.01), style.Gap(8), style.Padding(7, 8), style.Radius(7)).OnClick(func() { flow.mirror.Set(mirror) })
+			row.Style(style.Background(func() style.Color {
+				if flow.mirror.Get() == mirror {
+					return style.Palette.SurfaceHover
+				}
+				return style.Color{}
+			}))
+			row.Children(func() {
+				ui.Column().Style(style.Grow(1), style.MinWidth(0.01), style.Gap(1)).Children(func() {
+					ui.Text(trd(store, titleKey)).Style(style.FontSize(13), style.TextColor(style.Palette.Text))
+					ui.Text(detail).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted), style.LineHeight(1.25))
+				})
+			})
+		}
+		ui.Row().Style(style.Width(style.Fill), style.Gap(6)).Children(func() {
+			modeCard(false, "settings.library.openRemoteLibrary", tr(store, "settings.library.openRemoteLibraryDescription"))
+			mirrorDetail := tr(store, "settings.library.mirrorActiveLocalDescriptionNoLocal")
+			if lib := activeLocalLibrary(store); lib != nil {
+				mirrorDetail = tr(store, "settings.library.mirrorActiveLocalDescriptionWithName", map[string]any{"displayName": lib.DisplayName})
+			}
+			modeCard(true, "settings.library.createAndMirrorActiveLocal", mirrorDetail)
+		})
+	}
+	field(store, "settings.library.displayName", flow.displayName, tr(store, "settings.library.remoteLibraryDisplayName"))
+	if provider == model.RemoteProviderGoogleDrive {
+		ui.Text(trd(store, "settings.library.googleDriveBundledDescription")).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted), style.LineHeight(1.25))
+	} else if provider == model.RemoteProviderDropbox {
+		ui.Text(trd(store, "settings.library.dropboxBundledDescription")).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted), style.LineHeight(1.25))
+	}
 	if provider == model.RemoteProviderWebDAV {
 		field(store, "settings.library.webdavServerUrl", flow.serverURL, "https://")
-		field(store, "settings.library.webdavUsername", flow.username, "")
-		ui.Column().Style(style.Width(style.Fill), style.Gap(3)).Children(func() {
-			ui.Text(trd(store, "settings.library.webdavPassword")).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted))
-			ui.TextInput(flow.password).Password(true).Label(tr(store, "settings.library.webdavPassword")).Style(style.Width(style.Fill))
+		field(store, "settings.library.webdavLibraryPath", flow.rootPath, "/OpenKara")
+		ui.Row().Style(style.Width(style.Fill), style.Gap(8)).Children(func() {
+			ui.Column().Style(style.Grow(1), style.MinWidth(0.01), style.Gap(3)).Children(func() {
+				ui.Text(trd(store, "settings.library.webdavUsername")).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted))
+				ui.TextInput(flow.username).Autofill(ui.AutofillUsername).Label(tr(store, "settings.library.webdavUsername")).Style(style.Width(style.Fill))
+			})
+			ui.Column().Style(style.Grow(1), style.MinWidth(0.01), style.Gap(3)).Children(func() {
+				ui.Text(trd(store, "settings.library.webdavPassword")).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted))
+				ui.TextInput(flow.password).Password(true).Autofill(ui.AutofillPassword).Label(tr(store, "settings.library.webdavPassword")).Style(style.Width(style.Fill))
+			})
 		})
 	}
 	ui.Row().Style(style.Width(style.Fill), style.Justify(style.End)).Children(func() {
@@ -652,84 +786,21 @@ func cloudLibraryFlowView(store *appstate.Store, flow *cloudLibraryFlow) {
 			if flow.busy.Get() {
 				return tr(store, "settings.library.connecting")
 			}
-			return tr(store, "settings.library.connect")
+			if flow.mirror.Get() {
+				return tr(store, "settings.library.createRemoteLibraryAndStartMirror")
+			}
+			return remoteConnectLabel(store, provider)
 		}).Disabled(flow.busy.Get).OnClick(func() { connectCloudLibrary(store, flow) })
 	})
 	ui.Show(func() bool { return flow.status.Get() != "" }, func() {
 		ui.Text(flow.status.Get).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted), style.LineHeight(1.25))
 	})
-	ui.Show(func() bool { return flow.candidates.Get() != nil }, func() {
-		field(store, "settings.library.displayName", flow.displayName, tr(store, "settings.library.remoteLibraryDisplayName"))
-	})
-	ui.For(flow.candidates, func(candidate model.RemoteLibraryCandidate) string {
-		return candidate.RemoteRootLocator + candidate.DisplayName
-	}, func(candidate model.RemoteLibraryCandidate) {
-		index := -1
-		for i, item := range flow.candidates.Peek() {
-			if item.RemoteRootLocator == candidate.RemoteRootLocator && item.DisplayName == candidate.DisplayName {
-				index = i
-			}
-		}
-		row := ui.Row().Role(ui.RoleButton).Label(candidate.DisplayName).Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(8), style.Padding(6, 8), style.Radius(7)).OnClick(func() {
-			flow.selected.Set(index)
-			if flow.displayName.Peek() == "" {
-				flow.displayName.Set(candidate.DisplayName)
-			}
-		})
-		row.Style(style.Background(func() style.Color {
-			if flow.selected.Get() == index {
-				return style.Palette.SurfaceHover
-			}
-			return style.Color{}
-		}))
-		row.Children(func() {
-			ui.Column().Style(style.Grow(1), style.MinWidth(0.01)).Children(func() {
-				ui.Text(candidate.DisplayName).Style(style.FontSize(12), style.TextColor(style.Palette.Text))
-				ui.Text(candidate.RemotePathDisplay).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted))
-			})
-			ui.Text(func() string {
-				if flow.selected.Get() == index {
-					return "✓"
-				}
-				return ""
-			}).Style(style.Width(14), style.TextColor(style.Palette.Accent))
-		})
-	})
-	ui.Show(func() bool { return len(flow.candidates.Get()) > 0 }, func() {
-		ui.Row().Style(style.Width(style.Fill), style.Justify(style.End), style.Gap(8)).Children(func() {
-			ui.Show(func() bool { return flow.reauthorize == nil }, func() {
-				ui.Button(trd(store, "settings.library.createNewFolder")).OnClick(func() {
-					name := strings.TrimSpace(flow.displayName.Peek())
-					if name == "" {
-						name = tr(store, "settings.library.remoteLibraryDisplayName")
-					}
-					addCloudCandidate(store, flow, model.RemoteLibraryCandidate{Provider: flow.provider.Peek(), DisplayName: name})
-				})
-			})
-			ui.PrimaryButton(func() string {
-				store.Locale.Get()
-				if flow.reauthorize != nil {
-					return tr(store, "settings.library.reauthorizeRemoteRepository")
-				}
-				return tr(store, "settings.library.addAction")
-			}).Disabled(func() bool { return flow.selected.Get() < 0 }).OnClick(func() {
-				items := flow.candidates.Peek()
-				if index := flow.selected.Peek(); index >= 0 && index < len(items) {
-					candidate := items[index]
-					if name := strings.TrimSpace(flow.displayName.Peek()); name != "" {
-						candidate.DisplayName = name
-					}
-					addCloudCandidate(store, flow, candidate)
-				}
-			})
-		})
-	})
-
+	localConfirmDialog(store, flow.confirming)
 }
 
 type remoteConnectResult struct {
-	roots []model.RemoteLibraryCandidate
-	err   error
+	sessionID string
+	err       error
 }
 
 func cloudConnection(flow *cloudLibraryFlow) model.RemoteConnectionConfig {
@@ -747,16 +818,25 @@ func connectCloudLibrary(store *appstate.Store, flow *cloudLibraryFlow) {
 		return
 	}
 	cfg := cloudConnection(flow)
-	if cfg.Type == model.RemoteProviderWebDAV && cfg.ServerURL == "" {
-		flow.status.Set(tr(store, "settings.library.webdavEnterServerUrl"))
-		return
+	if cfg.Type == model.RemoteProviderWebDAV {
+		switch {
+		case cfg.ServerURL == "":
+			flow.status.Set(tr(store, "settings.library.webdavEnterServerUrl"))
+			return
+		case cfg.CredentialKey == "":
+			flow.status.Set(tr(store, "settings.library.webdavEnterUsername"))
+			return
+		case cfg.WebDAVPassword == "":
+			flow.status.Set(tr(store, "settings.library.webdavEnterPassword"))
+			return
+		}
 	}
 	flow.busy.Set(true)
 	flow.status.Set(tr(store, "settings.library.connecting"))
 	service := store.Services.Remote
 	store.RunValue(tr(store, "settings.library.addLibrary"), func(ctx context.Context) (any, error) {
-		roots, err := awaitRemoteAuth(ctx, store, service, cfg)
-		return remoteConnectResult{roots, err}, nil
+		sessionID, err := awaitRemoteAuth(ctx, store, service, cfg)
+		return remoteConnectResult{sessionID, err}, nil
 	}, func(value any) {
 		result, _ := value.(remoteConnectResult)
 		flow.busy.Set(false)
@@ -768,20 +848,24 @@ func connectCloudLibrary(store *appstate.Store, flow *cloudLibraryFlow) {
 			}
 			return
 		}
-		flow.candidates.Set(result.roots)
-		flow.selected.Set(-1)
+		name := strings.TrimSpace(flow.displayName.Peek())
+		if name == "" {
+			name = tr(store, "settings.library.remoteLibraryDisplayName")
+		}
+		candidate := model.RemoteLibraryCandidate{Provider: cfg.Type, DisplayName: name}
 		if flow.reauthorize != nil {
-			for i, candidate := range result.roots {
-				if candidate.RemoteRootLocator == flow.reauthorize.RemoteRootLocator {
-					flow.selected.Set(i)
+			candidate.RemoteRootLocator = flow.reauthorize.RemoteRootLocator
+			if cfg.Type == model.RemoteProviderWebDAV {
+				if root := strings.TrimSpace(flow.rootPath.Peek()); root != "" {
+					candidate.RemoteRootLocator = root
 				}
 			}
+		} else if cfg.Type == model.RemoteProviderWebDAV {
+			candidate.RemoteRootLocator = strings.TrimSpace(flow.rootPath.Peek())
+			account := cfg.CredentialKey
+			candidate.AccountID = &account
 		}
-		if len(result.roots) == 0 {
-			flow.status.Set(tr(store, "settings.library.noRemoteFolders"))
-		} else {
-			flow.status.Set(tr(store, "settings.library.chooseRemoteFolder"))
-		}
+		addCloudCandidate(store, flow, candidate)
 	})
 }
 
@@ -802,26 +886,100 @@ func addCloudCandidate(store *appstate.Store, flow *cloudLibraryFlow, candidate 
 		return
 	}
 	cfg := cloudConnection(flow)
-	flow.busy.Set(true)
-	action := tr(store, "settings.library.addLibrary")
-	if flow.reauthorize != nil {
-		action = tr(store, "settings.library.reauthorizeRemoteRepository")
-	}
-	store.RunValue(action, func(ctx context.Context) (any, error) {
-		var err error
-		if flow.reauthorize != nil {
-			_, err = store.Services.Remote.ReauthorizeRemoteLibrary(ctx, flow.reauthorize.ID, candidate, cfg)
+	mirrorSourceID := ""
+	mirrorSourceName := ""
+	if flow.reauthorize == nil && flow.mirror.Peek() {
+		if lib := activeLocalLibrary(store); lib != nil {
+			mirrorSourceID = lib.ID
+			mirrorSourceName = lib.DisplayName
 		} else {
-			_, err = store.Services.Remote.AddRemoteLibrary(ctx, candidate, cfg)
+			flow.status.Set(tr(store, "settings.library.mirrorActiveLocalDescriptionNoLocal"))
+			return
 		}
-		return err, nil
+	}
+	if flow.reauthorize != nil {
+		run := func(relocate bool) {
+			flow.busy.Set(true)
+			store.RunValue(tr(store, "settings.library.reauthorizeRemoteRepository"), func(ctx context.Context) (any, error) {
+				reconnect := store.Services.Remote.ReauthorizeRemoteLibrary
+				if relocate {
+					reconnect = store.Services.Remote.RelocateRemoteLibrary
+				}
+				if _, err := reconnect(ctx, flow.reauthorize.ID, candidate, cfg); err != nil {
+					return err, nil
+				}
+				if store.Services.Library != nil {
+					id := flow.reauthorize.ID
+					_, err := store.Services.Library.SelectLibrary(ctx, &id)
+					return err, nil
+				}
+				return error(nil), nil
+			}, func(value any) {
+				flow.busy.Set(false)
+				if err, _ := value.(error); err != nil {
+					flow.status.Set(tr(store, "settings.library.remoteLibraryMissingId"))
+					return
+				}
+				store.Notify(appstate.ToastSuccess, tr(store, "settings.library.reauthorizeRemoteRepository"), tr(store, "settings.library.remoteLibraryConnected"))
+				store.RefreshLibrary()
+				store.RefreshRemote()
+				if flow.done != nil {
+					flow.done()
+				}
+			})
+		}
+		rootChanged := candidate.RemoteRootLocator != flow.reauthorize.RemoteRootLocator
+		if candidate.Provider == model.RemoteProviderWebDAV {
+			rootChanged = strings.Trim(candidate.RemoteRootLocator, "/") != strings.Trim(flow.reauthorize.RemoteRootLocator, "/")
+		}
+		if rootChanged {
+			askConfirm(flow.confirming,
+				tr(store, "settings.library.reauthorizeRemoteRepository"),
+				tr(store, "settings.library.confirmRemoteRepositoryRelocation", map[string]any{"nextLocation": candidate.RemotePathDisplay}),
+				tr(store, "common.confirm"), false,
+				func() { run(true) })
+			return
+		}
+		run(false)
+		return
+	}
+	flow.busy.Set(true)
+	store.RunValue(tr(store, "settings.library.addLibrary"), func(ctx context.Context) (any, error) {
+		if candidate.Provider != model.RemoteProviderWebDAV {
+			created, err := store.Services.Remote.CreateRemoteLibrary(ctx, candidate.Provider, cfg, candidate.DisplayName)
+			if err != nil {
+				return err, nil
+			}
+			candidate = created
+		}
+		snapshot, err := store.Services.Remote.AddRemoteLibrary(ctx, candidate, cfg)
+		if err != nil {
+			return err, nil
+		}
+		if mirrorSourceID != "" {
+			remoteID := ""
+			if snapshot.ActiveLibraryID != nil {
+				remoteID = *snapshot.ActiveLibraryID
+			}
+			if remoteID == "" {
+				return errors.New("remote library id missing"), nil
+			}
+			if err := store.Services.Remote.MirrorLocalLibrary(ctx, mirrorSourceID, remoteID); err != nil {
+				return err, nil
+			}
+		}
+		return error(nil), nil
 	}, func(value any) {
 		flow.busy.Set(false)
 		if err, _ := value.(error); err != nil {
 			flow.status.Set(tr(store, "settings.library.remoteLibraryMissingId"))
 			return
 		}
-		store.Notify(appstate.ToastSuccess, action, tr(store, "settings.library.remoteLibraryConnected"))
+		message := tr(store, "settings.library.remoteLibraryConnected")
+		if mirrorSourceID != "" {
+			message = tr(store, "settings.library.remoteLibraryCreatedAndMirroring", map[string]any{"displayName": mirrorSourceName})
+		}
+		store.Notify(appstate.ToastSuccess, tr(store, "settings.library.addLibrary"), message)
 		store.RefreshLibrary()
 		store.RefreshRemote()
 		if flow.done != nil {

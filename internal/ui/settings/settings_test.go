@@ -281,7 +281,7 @@ func TestLibraryRowsShowLocationActiveAndUseAction(t *testing.T) {
 	store := testStore(t)
 	libraryFixture(store)
 	tester := openSettings(t, store)
-	for _, text := range []string{"OpenKara", "/music", "Active", "Archive", "/archive", "Use", "Add library…"} {
+	for _, text := range []string{"Libraries", "OpenKara", "/music", "Active", "Archive", "/archive", "Use", "New Library", "Open Library"} {
 		if !tester.HasText(text) {
 			t.Fatalf("library row text %q missing; texts: %v", text, tester.Texts())
 		}
@@ -290,10 +290,8 @@ func TestLibraryRowsShowLocationActiveAndUseAction(t *testing.T) {
 
 func TestUnifiedAddLibraryFlowOffersAllChoices(t *testing.T) {
 	store := testStore(t)
-	tester := openSettings(t, store)
-	if err := tester.Click("Add library…"); err != nil {
-		t.Fatalf("open add-library flow: %v", err)
-	}
+	tester := ui.NewTester(func() { addLibraryFlowView(store, "", "folder", nil) }, 600, 500)
+	t.Cleanup(tester.Close)
 	frame(t, tester)
 	for _, text := range []string{"Folder on this computer", "Google Drive", "Dropbox", "WebDAV", "This folder is synced by another app"} {
 		if !tester.HasText(text) {
@@ -728,7 +726,7 @@ func TestDangerZoneShowsOnlyInstalledModelAndReadyRuntimeDeletion(t *testing.T) 
 func TestInputDialogRequiresExpectedConfirmation(t *testing.T) {
 	store := testStore(t)
 	request := ui.NewSignal[*inputRequest](&inputRequest{
-		title: "Type \"Library\" to confirm permanent deletion.", value: "Wrong", expected: "Library", mismatch: "The name does not match \"Library\".",
+		title: "Type \"Library\" to confirm permanent deletion.", value: "Wrong", expectedValue: "Library", mismatchHint: "The name does not match \"Library\".",
 	})
 	tester := ui.NewTester(func() { localInputDialog(store, request) }, 500, 300)
 	defer tester.Close()
@@ -766,21 +764,6 @@ func TestInvalidRegistryDeepLinkUsesInlineAlert(t *testing.T) {
 	frame(t, tester)
 	if _, ok := tester.AccessByRole(ui.RoleAlert, ""); !ok {
 		t.Fatalf("inline registry alert missing; texts: %v", tester.Texts())
-	}
-}
-
-func TestReauthorizeRemoteLibraryDialogUsesReauthorizationCopy(t *testing.T) {
-	store := testStore(t)
-	provider := model.RemoteProviderWebDAV
-	lib := model.RegisteredLibrary{Kind: model.LibraryKindRemote, ID: "remote", DisplayName: "Cloud", Provider: &provider, RemoteRootLocator: "repo", ConnectionConfig: &model.RemoteConnectionConfig{Type: provider, ServerURL: "https://example.test", CredentialKey: "user"}}
-	signal := ui.NewSignal(&lib)
-	tester := ui.NewTester(func() { reauthorizeLibraryDialog(store, signal) }, 700, 500)
-	defer tester.Close()
-	frame(t, tester)
-	for _, text := range []string{"Reauthorize remote repository", "Renew access to this remote repository."} {
-		if !tester.HasText(text) {
-			t.Fatalf("reauthorization text %q missing; texts: %v", text, tester.Texts())
-		}
 	}
 }
 
@@ -828,5 +811,318 @@ func TestEscapeClosesSettingsWindow(t *testing.T) {
 	frame(t, tester)
 	if store.SettingsOpen.Peek() {
 		t.Fatal("Escape did not close Settings")
+	}
+}
+
+func TestLibraryActionsMatchMainCopyAndDeleteConfirmation(t *testing.T) {
+	store := testStore(t)
+	libraryFixture(store)
+	tester := openSettings(t, store)
+	if err := tester.Click("More actions for OpenKara"); err != nil {
+		t.Fatalf("open library actions: %v", err)
+	}
+	frame(t, tester)
+	labels := tester.Menu()
+	if len(labels) == 0 {
+		labels = tester.Texts()
+	}
+	for _, want := range []string{"Rename", "Remove", "Delete repository"} {
+		found := false
+		for _, label := range labels {
+			if label == want {
+				found = true
+			}
+		}
+		if !found {
+			t.Fatalf("library action %q missing from %v", want, labels)
+		}
+	}
+	if err := tester.Click("Delete repository"); err != nil {
+		t.Fatalf("open delete confirmation: %v", err)
+	}
+	frame(t, tester)
+	if !tester.HasText("Type \"OpenKara\" to confirm permanent deletion.") {
+		t.Fatalf("typed delete confirmation missing; texts: %v", tester.Texts())
+	}
+	confirm, ok := tester.AccessNamed("Confirm")
+	if !ok || !confirm.Disabled {
+		t.Fatalf("confirm should start disabled; access=%+v ok=%v texts=%v", confirm, ok, tester.Texts())
+	}
+}
+
+func TestDisconnectLibraryShowsMainConfirmation(t *testing.T) {
+	store := testStore(t)
+	libraryFixture(store)
+	tester := openSettings(t, store)
+	if err := tester.Click("More actions for OpenKara"); err != nil {
+		t.Fatalf("open library actions: %v", err)
+	}
+	frame(t, tester)
+	if err := tester.Click("Remove"); err != nil {
+		t.Fatalf("open disconnect confirmation: %v", err)
+	}
+	frame(t, tester)
+	if !tester.HasText("Disconnect this library from OpenKara? The library data will stay on disk.") {
+		t.Fatalf("main disconnect confirmation missing; texts: %v", tester.Texts())
+	}
+}
+
+func TestRemoteLibraryRowOffersRefreshAndReauthorize(t *testing.T) {
+	store := testStore(t)
+	active := "lib-active"
+	provider := model.RemoteProviderWebDAV
+	store.LibraryStatus.Set(appstate.LibraryStatus{
+		Ready: true,
+		Registry: model.LibraryRegistrySnapshot{
+			ActiveLibraryID: &active,
+			Libraries: []model.RegisteredLibrary{{
+				Kind: model.LibraryKindRemote, ID: active, DisplayName: "Cloud", Provider: &provider,
+				RemoteRootLocator: "/OpenKara", RemotePathDisplay: "/OpenKara",
+				ConnectionConfig: &model.RemoteConnectionConfig{Type: provider, ServerURL: "https://dav.example.com", CredentialKey: "user"},
+			}},
+		},
+	})
+	tester := openSettings(t, store)
+	if err := tester.Click("More actions for Cloud"); err != nil {
+		t.Fatalf("open remote library actions: %v", err)
+	}
+	frame(t, tester)
+	labels := tester.Menu()
+	if len(labels) == 0 {
+		labels = tester.Texts()
+	}
+	for _, want := range []string{"Refresh remote repository", "Reauthorize remote repository"} {
+		found := false
+		for _, label := range labels {
+			if label == want {
+				found = true
+			}
+		}
+		if !found {
+			t.Fatalf("remote action %q missing from %v", want, labels)
+		}
+	}
+}
+
+func TestReauthorizeCloudFlowPrefillsConnection(t *testing.T) {
+	store := testStore(t)
+	provider := model.RemoteProviderWebDAV
+	lib := &model.RegisteredLibrary{
+		Kind: model.LibraryKindRemote, ID: "remote", DisplayName: "Cloud", Provider: &provider,
+		ConnectionConfig: &model.RemoteConnectionConfig{Type: provider, ServerURL: "https://dav.example.com", CredentialKey: "user"},
+	}
+	flow := newReauthorizeCloudLibraryFlow(store, lib, nil)
+	if flow.displayName.Peek() != "Cloud" || flow.serverURL.Peek() != "https://dav.example.com" || flow.username.Peek() != "user" {
+		t.Fatalf("prefilled flow %#v %#v %#v", flow.displayName.Peek(), flow.serverURL.Peek(), flow.username.Peek())
+	}
+	if flow.reauthorize != lib {
+		t.Fatalf("reauthorization target %#v", flow.reauthorize)
+	}
+}
+
+func TestLibrarySettingsExposeRemoteRepositoryAction(t *testing.T) {
+	store := testStore(t)
+	libraryFixture(store)
+	tester := openSettings(t, store)
+	if !tester.HasText("Add Remote Repository") {
+		t.Fatalf("remote repository action missing; texts: %v", tester.Texts())
+	}
+	if err := tester.Click("Add Remote Repository"); err != nil {
+		t.Fatalf("open remote repository flow: %v", err)
+	}
+	frame(t, tester)
+	if !tester.HasText("Google Drive") || !tester.HasText("Open Remote Repository") {
+		t.Fatalf("remote repository flow missing; texts: %v", tester.Texts())
+	}
+	if !tester.HasText("Open an existing remote repository, or create one and mirror the active local library.") {
+		t.Fatalf("remote repository description missing; texts: %v", tester.Texts())
+	}
+	if _, ok := tester.Find("Display name"); !ok {
+		t.Fatalf("display name field missing before connect; texts: %v", tester.Texts())
+	}
+	if !tester.HasText("Connect Google Drive") || !tester.HasText("Close") {
+		t.Fatalf("main remote connect/close copy missing; texts: %v", tester.Texts())
+	}
+	if !tester.HasText("OpenKara creates a folder with this name in My Drive, or uses it if it already exists.") {
+		t.Fatalf("Google Drive bundled description missing; texts: %v", tester.Texts())
+	}
+	if err := tester.Click("WebDAV"); err != nil {
+		t.Fatalf("select WebDAV: %v", err)
+	}
+	frame(t, tester)
+	for _, want := range []string{"Server URL", "Library path", "Username", "Password", "Connect", "Close"} {
+		if !tester.HasText(want) {
+			t.Fatalf("WebDAV field %q missing; texts: %v", want, tester.Texts())
+		}
+	}
+}
+
+func TestRemoteRepositoryMirrorModeUsesMainActionLabel(t *testing.T) {
+	store := testStore(t)
+	libraryFixture(store)
+	tester := openSettings(t, store)
+	if err := tester.Click("Add Remote Repository"); err != nil {
+		t.Fatal(err)
+	}
+	frame(t, tester)
+	if err := tester.Click("Create And Mirror Active Local"); err != nil {
+		t.Fatalf("select mirror mode: %v", err)
+	}
+	frame(t, tester)
+	if !tester.HasText("Create Remote Repository And Start Mirror") {
+		t.Fatalf("mirror connect action missing; texts: %v", tester.Texts())
+	}
+}
+
+func TestIntegrityReportOffersSelectableCleanup(t *testing.T) {
+	store := testStore(t)
+	report := &model.IntegrityReport{
+		CheckedLocalSongs: 1,
+		MissingPrimaryMedia: []model.ManagedAssetIssue{
+			{SongHash: "abcdef123456", AssetType: "primary_media", Path: "media/missing.mp3"},
+		},
+	}
+	signal := ui.NewSignal[*model.IntegrityReport](nil)
+	tester := ui.NewTester(func() { integrityReportDialog(store, signal) }, 700, 500)
+	t.Cleanup(tester.Close)
+	frame(t, tester)
+	signal.Set(report)
+	frame(t, tester)
+	for _, text := range []string{"Missing Primary Media", "Primary media", "media/missing.mp3", "Remove selected entries"} {
+		if !tester.HasText(text) {
+			t.Fatalf("integrity report text %q missing; texts: %v", text, tester.Texts())
+		}
+	}
+	if err := tester.Click("Primary media · abcdef12"); err != nil {
+		t.Fatalf("select missing primary entry: %v", err)
+	}
+	frame(t, tester)
+	if err := tester.Click("Remove selected entries"); err != nil {
+		t.Fatalf("start integrity cleanup: %v", err)
+	}
+	frame(t, tester)
+	if !tester.HasText("1 entries will be removed from the library. Orphaned files are not deleted.") {
+		t.Fatalf("cleanup confirmation missing; texts: %v", tester.Texts())
+	}
+	if got := countText(tester.Texts(), "Remove entries"); got != 1 {
+		t.Fatalf("cleanup confirmation shows %d confirm buttons; texts: %v", got, tester.Texts())
+	}
+}
+
+func TestMissingLibraryRecoveryOffersOtherLibrariesAsActions(t *testing.T) {
+	store := testStore(t)
+	activeID := "missing"
+	store.LibraryStatus.Set(appstate.LibraryStatus{Ready: true, Registry: model.LibraryRegistrySnapshot{
+		ActiveLibraryID:          &activeID,
+		ActiveLibraryUnavailable: &model.ActiveLibraryUnavailable{Path: "/missing/library", Reason: "not_found"},
+		Libraries: []model.RegisteredLibrary{
+			{Kind: model.LibraryKindLocal, ID: activeID, DisplayName: "Missing", RootPath: "/missing/library"},
+			{Kind: model.LibraryKindLocal, ID: "backup", DisplayName: "Backup Library", RootPath: "/backup"},
+		},
+	}})
+	tester := ui.NewTester(func() { MissingLibraryRecoveryView(store) }, 900, 700)
+	defer tester.Close()
+	frame(t, tester)
+	info, ok := tester.AccessNamed("Backup Library")
+	if !ok || info.Role != ui.RoleButton {
+		t.Fatalf("other library action missing or not a button: %#v", info)
+	}
+}
+
+func TestSeparationSettingsMatchMainCopyAndPersist(t *testing.T) {
+	cfg, err := config.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	store := appstate.NewStore(&app.Services{I18n: i18n.Must("en"), Config: cfg}, func(fn func()) { fn() })
+	tester := openSettings(t, store)
+	if err := tester.Click("Separation"); err != nil {
+		t.Fatal(err)
+	}
+	frame(t, tester)
+	if !tester.HasText("Separation engine required for AI stem separation.") {
+		t.Fatalf("missing runtime gate copy; texts: %v", tester.Texts())
+	}
+	store.RuntimeStatus.Set(model.RuntimeStatus{State: model.RuntimeReady})
+	frame(t, tester)
+	for _, want := range []string{
+		"Default separation",
+		"Choose how new songs are split. Existing separations are not affected.",
+		"2-Stem",
+		"Vocals + Accompaniment",
+		"4-Stem",
+		"Vocals + Drums + Bass + Other",
+		"Hide “Upgrade All to 4-stem”",
+		"Hide the sidebar button that re-separates all songs into 4-stem mode.",
+		"Separation model",
+		"Standard",
+		"Default speed and quality balance",
+		"Fine-tuned (Experimental)",
+		"May produce artifacts in accompaniment tracks",
+		"Not downloaded",
+		"Separation engine",
+		"Computer processor",
+		"Software only. Works on all devices, but slowest.",
+	} {
+		if !tester.HasText(want) {
+			t.Fatalf("separation settings missing %q; texts: %v", want, tester.Texts())
+		}
+	}
+	if err := tester.Click("2-Stem"); err != nil {
+		t.Fatalf("click 2-Stem: %v", err)
+	}
+	frame(t, tester)
+	cfgValue := cfg.Config()
+	if got := cfgValue.EffectiveStemMode(); got != model.StemModeTwo {
+		t.Fatalf("stem mode = %q", got)
+	}
+	if err := tester.Click("Hide “Upgrade All to 4-stem”"); err != nil {
+		t.Fatalf("click hide upgrade: %v", err)
+	}
+	frame(t, tester)
+	cfgValue = cfg.Config()
+	if !cfgValue.EffectiveHideUpgradeAll() || !store.HideUpgradeAll.Peek() {
+		t.Fatalf("hide upgrade not persisted and reflected: cfg=%v store=%v", cfgValue.EffectiveHideUpgradeAll(), store.HideUpgradeAll.Peek())
+	}
+	if err := tester.Click("Fine-tuned (Experimental)"); err != nil {
+		t.Fatalf("click fine-tuned model: %v", err)
+	}
+	frame(t, tester)
+	if !tester.HasText("Experimental Model") {
+		t.Fatalf("fine-tuned warning missing; texts: %v", tester.Texts())
+	}
+	if err := tester.Click("Use Fine-tuned Model"); err != nil {
+		t.Fatalf("confirm fine-tuned model: %v", err)
+	}
+	frame(t, tester)
+	cfgValue = cfg.Config()
+	if got := cfgValue.EffectiveModelVariant(); got != model.ModelVariantHtdemucsFT {
+		t.Fatalf("model variant = %q", got)
+	}
+}
+
+func TestGeneralSettingsHideSeparateAllMatchesMainAndPersists(t *testing.T) {
+	cfg, err := config.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	store := appstate.NewStore(&app.Services{I18n: i18n.Must("en"), Config: cfg}, func(fn func()) { fn() })
+	tester := openSettings(t, store)
+	if err := tester.Click("General"); err != nil {
+		t.Fatal(err)
+	}
+	frame(t, tester)
+	for _, want := range []string{"Hide “Separate All”", "Hide the sidebar button that separates all songs."} {
+		if !tester.HasText(want) {
+			t.Fatalf("general settings missing %q; texts: %v", want, tester.Texts())
+		}
+	}
+	if err := tester.Click("Hide “Separate All”"); err != nil {
+		t.Fatalf("click hide separate all: %v", err)
+	}
+	frame(t, tester)
+	cfgValue := cfg.Config()
+	if !cfgValue.EffectiveHideBatchSeparate() || !store.HideBatchSeparate.Peek() {
+		t.Fatalf("hide separate all not persisted and reflected: cfg=%v store=%v", cfgValue.EffectiveHideBatchSeparate(), store.HideBatchSeparate.Peek())
 	}
 }

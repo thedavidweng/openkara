@@ -680,7 +680,8 @@
       "download": "下载",
       "highQuality": "更高质量",
       "standard": "标准",
-      "model": "模型"
+      "model": "模型",
+      "runtimeRequired": "AI 分离需要分离引擎。"
     },
     "runtime": {
       "label": "分离引擎",
@@ -703,7 +704,10 @@
         "description": "选择分离引擎更新的处理方式。应用更新始终需要重启。",
         "manual": "手动",
         "notify": "提醒",
-        "autoDownload": "自动下载"
+        "autoDownload": "自动下载",
+        "manualDescription": "仅在你手动检查时查找更新。",
+        "notifyDescription": "启动时检查，并在有可用更新时通知你。",
+        "autoDownloadDescription": "自动下载更新，并在下次重启时应用。"
       },
       "banner": {
         "updateReady": "分离引擎更新已就绪。重启 OpenKara 以应用。",
@@ -725,7 +729,13 @@
       "updates": "分离引擎更新",
       "updatesDescription": "检查是否有新的分离引擎。",
       "runtime": "分离引擎",
-      "restartButton": "重启以应用"
+      "restartButton": "重启以应用",
+      "description": "为 AI 音轨分离提供支持的运行时库。",
+      "statusReadFailed": "无法读取运行时状态。",
+      "version": "版本 {{version}}",
+      "checking": "正在检查更新...",
+      "checkFailed": "检查更新失败。",
+      "candidateReadyRestartRequired": "运行时更新 {{version}} 已就绪，请重启以应用。"
     },
     "onlineSources": {
       "label": "视频链接",
@@ -872,7 +882,13 @@
       "note": "更改将在下次分离时生效。",
       "acceleration": "加速方式",
       "webgpuPlain": "显卡",
-      "xnnpackPlain": "优化的 CPU"
+      "xnnpackPlain": "优化的 CPU",
+      "cpuDescription": "纯软件处理，兼容所有设备，但速度最慢。",
+      "xnnpack": "XNNPACK",
+      "xnnpackDescription": "SIMD 加速 CPU，在 Apple Silicon 和现代 x86 上更快。",
+      "webgpuDescription": "WebGPU 加速",
+      "incompatible": "不兼容",
+      "incompatibleWarning": "所选提供程序与此设备不兼容。请在设置中切换到 CPU。"
     },
     "integrity": {
       "checkButton": "检查曲库完整性",
@@ -1015,17 +1031,18 @@
   },
   "playlist": {
     "create": "新建歌单…",
-    "name": "歌单名称",
+    "name": "播放列表名称",
     "rename": "重命名",
-    "delete": "删除歌单",
-    "empty": "这个歌单是空的。请从曲库中添加歌曲。",
-    "addTo": "添加到歌单…",
-    "addedToast": "已添加 {{count}} 首歌曲到歌单。",
-    "createdAndAddedToast": "已创建歌单并添加 {{count}} 首歌曲。",
-    "removedFromPlaylistToast": "已从歌单移除 {{count}} 首歌曲。",
+    "delete": "删除播放列表",
+    "empty": "这个播放列表是空的。请从曲库中添加歌曲。",
+    "addTo": "添加到播放列表…",
+    "addedToast": "已添加 {{count}} 首歌曲到播放列表。",
+    "createdAndAddedToast": "已创建播放列表并添加 {{count}} 首歌曲。",
+    "removedFromPlaylistToast": "已从播放列表移除 {{count}} 首歌曲。",
     "section": "歌单",
     "newPlaylist": "新建歌单…",
-    "removeFromPlaylist": "从歌单中移除"
+    "removeFromPlaylist": "从播放列表中移除",
+    "deleteMessage": "播放列表中的歌曲不会从曲库中删除。"
   },
   "rotation": {
     "assignSinger": "指定歌手",

@@ -233,7 +233,7 @@ type confirmRequest struct {
 
 type inputRequest struct {
 	title, message, value, placeholder, submitLabel string
-	expected, mismatch                              string
+	expectedValue, mismatchHint                     string
 	onSubmit                                        func(string)
 }
 
@@ -244,9 +244,11 @@ func localConfirmDialog(store *appstate.Store, signal *ui.Signal[*confirmRequest
 		ui.Text(request.message).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted), style.LineHeight(1.3))
 		ui.Row().Style(style.Width(style.Fill), style.Justify(style.End), style.Gap(8), style.Padding(6, 0, 0, 0)).Children(func() {
 			ui.Button(trd(store, "common.cancel")).OnClick(func() { signal.Set(nil) })
-			confirm := ui.PrimaryButton(request.confirmLabel)
+			var confirm ui.Element
 			if request.danger {
 				confirm = ui.Button(request.confirmLabel).Style(style.TextColor(style.Palette.Danger))
+			} else {
+				confirm = ui.PrimaryButton(request.confirmLabel)
 			}
 			confirm.OnClick(func() {
 				signal.Set(nil)
@@ -266,29 +268,33 @@ func localInputDialog(store *appstate.Store, signal *ui.Signal[*inputRequest]) {
 			ui.Text(request.message).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted), style.LineHeight(1.3))
 		}
 		value := ui.NewSignal(request.value)
-		valid := func() bool {
-			entered := strings.TrimSpace(value.Get())
-			return entered != "" && (request.expected == "" || entered == request.expected)
+		canSubmit := func() bool {
+			trimmed := strings.TrimSpace(value.Get())
+			if trimmed == "" {
+				return false
+			}
+			return request.expectedValue == "" || trimmed == request.expectedValue
 		}
 		submit := func() {
-			if !valid() {
+			if !canSubmit() {
 				return
 			}
+			input := strings.TrimSpace(value.Peek())
 			signal.Set(nil)
 			if request.onSubmit != nil {
-				request.onSubmit(strings.TrimSpace(value.Peek()))
+				request.onSubmit(input)
 			}
 		}
 		ui.TextInput(value).Placeholder(request.placeholder).OnSubmit(submit).Label(request.title).Style(style.Width(style.Fill)).Focus()
 		ui.Show(func() bool {
-			entered := strings.TrimSpace(value.Get())
-			return request.expected != "" && entered != "" && entered != request.expected && request.mismatch != ""
+			trimmed := strings.TrimSpace(value.Get())
+			return request.expectedValue != "" && trimmed != "" && trimmed != request.expectedValue && request.mismatchHint != ""
 		}, func() {
-			ui.Text(request.mismatch).Style(style.FontSize(11), style.TextColor(style.Palette.Danger), style.LineHeight(1.25))
+			ui.Text(request.mismatchHint).Style(style.FontSize(12), style.TextColor(style.Palette.Danger), style.LineHeight(1.3))
 		})
 		ui.Row().Style(style.Width(style.Fill), style.Justify(style.End), style.Gap(8), style.Padding(6, 0, 0, 0)).Children(func() {
 			ui.Button(trd(store, "common.cancel")).OnClick(func() { signal.Set(nil) })
-			ui.PrimaryButton(strv(&request.submitLabel, tr(store, "common.save"))).Disabled(func() bool { return !valid() }).OnClick(submit)
+			ui.PrimaryButton(strv(&request.submitLabel, tr(store, "common.save"))).Disabled(func() bool { return !canSubmit() }).OnClick(submit)
 		})
 	})
 }

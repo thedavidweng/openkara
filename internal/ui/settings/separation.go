@@ -16,32 +16,48 @@ import (
 func separationPage(store *appstate.Store, theme uikit.Theme, statuses *ui.Signal[map[string]model.ModelStatus], refreshStatuses func()) {
 	pageTitle(store, "settings.pages.separation")
 	section(store, "settings.stemMode.label", func() { stemModeRow(store) })
-	section(store, "", func() { modelRows(store, theme, statuses, refreshStatuses) })
-	section(store, "", func() { runtimeRows(store, theme) })
+	section(store, "settings.modelVariant.label", func() { modelRows(store, theme, statuses, refreshStatuses) })
+	section(store, "settings.runtime.label", func() { runtimeRows(store, theme) })
 	section(store, "settings.executionProvider.label", func() { accelerationRow(store, theme) })
 }
 
 func stemModeRow(store *appstate.Store) {
 	mode := cfgSig(store, string(model.StemModeFour), func(c *config.AppConfig) string { return string(c.EffectiveStemMode()) })
-	index := ui.NewSignal(1)
-	if mode.Peek() == string(model.StemModeTwo) {
-		index.Set(0)
+	theme := themeOf(store)
+	ui.Text(trd(store, "settings.stemMode.description")).Style(style.FontSize(theme.Type.Caption+1), style.TextColor(theme.TextDim), style.LineHeight(1.3))
+	option := func(value model.StemMode, titleKey, descriptionKey string) {
+		row := ui.Row().Role(ui.RoleButton).Label(tr(store, titleKey)).Style(style.Grow(1), style.MinWidth(0.01), style.Gap(3), style.Padding(8), style.Radius(7), style.BorderWidth(1), style.BorderColor(style.Palette.Border)).OnClick(func() {
+			if mode.Peek() == string(value) {
+				return
+			}
+			mode.Set(string(value))
+			persistConfig(store, tr(store, "settings.stemMode.label"), func(c *config.AppConfig) { c.StemMode = &value })
+			if store.Services != nil && store.Services.Separator != nil {
+				store.Services.Separator.SetStemMode(value)
+			}
+		})
+		row.Style(style.Background(func() style.Color {
+			if mode.Get() == string(value) {
+				return setupAccentSoft
+			}
+			return style.Color{}
+		}), style.BorderColor(func() style.Color {
+			if mode.Get() == string(value) {
+				return setupAccent
+			}
+			return style.Palette.Border
+		}))
+		row.Children(func() {
+			ui.Column().Style(style.Grow(1), style.MinWidth(0.01), style.Gap(2)).Children(func() {
+				ui.Text(trd(store, titleKey)).Style(style.FontSize(theme.Type.Body), style.TextColor(theme.Text))
+				ui.Text(trd(store, descriptionKey)).Style(style.FontSize(theme.Type.Caption+1), style.TextColor(theme.TextDim))
+			})
+		})
 	}
-	settingRow(store, "settings.stemMode.mode", "settings.stemMode.description", func() {
-		ui.Segmented(index, tr(store, "settings.stemMode.twoStem"), tr(store, "settings.stemMode.fourStem")).Label(tr(store, "settings.stemMode.label"))
+	ui.Row().Style(style.Width(style.Fill), style.Gap(8), style.Padding(6, 0)).Children(func() {
+		option(model.StemModeTwo, "settings.stemMode.twoStem", "settings.stemMode.twoStemDescription")
+		option(model.StemModeFour, "settings.stemMode.fourStem", "settings.stemMode.fourStemDescription")
 	})
-	watchChanges(index.Get, func(i, _ int) {
-		value := model.StemModeFour
-		if i == 0 {
-			value = model.StemModeTwo
-		}
-		mode.Set(string(value))
-		persistConfig(store, tr(store, "settings.stemMode.label"), func(c *config.AppConfig) { c.StemMode = &value })
-		if store.Services != nil && store.Services.Separator != nil {
-			store.Services.Separator.SetStemMode(value)
-		}
-	})
-
 	hideUpgrade := ui.NewSignal(store.HideUpgradeAll.Peek())
 	settingRow(store, "settings.hideUpgradeAll.hide", "settings.hideUpgradeAll.description", func() {
 		switchControl(store, tr(store, "settings.hideUpgradeAll.hide"), hideUpgrade)
@@ -78,13 +94,19 @@ func runtimeGateText(store *appstate.Store) string {
 	}
 }
 
+func runtimeReadyForModels(state model.RuntimeBootstrapState) bool {
+	switch state {
+	case model.RuntimeReady, model.RuntimeDownloadingCandidate, model.RuntimeCandidateReadyRestartRequired, model.RuntimeActivationFailedPreviousRestored:
+		return true
+	default:
+		return false
+	}
+}
+
 func modelRows(store *appstate.Store, theme uikit.Theme, statuses *ui.Signal[map[string]model.ModelStatus], refreshStatuses func()) {
+	ui.Text(trd(store, "settings.modelVariant.description")).Style(style.FontSize(theme.Type.Caption+1), style.TextColor(theme.TextDim), style.LineHeight(1.3))
 	confirming := ui.NewSignal[*confirmRequest](nil)
 	variant := cfgSig(store, string(model.ModelVariantHtdemucs), func(c *config.AppConfig) string { return string(c.EffectiveModelVariant()) })
-	selected := ui.NewSignal(0)
-	if variant.Peek() == string(model.ModelVariantHtdemucsFT) {
-		selected.Set(1)
-	}
 	apply := func(next model.ModelVariant) {
 		save := func() {
 			variant.Set(string(next))
@@ -103,52 +125,53 @@ func modelRows(store *appstate.Store, theme uikit.Theme, statuses *ui.Signal[map
 		}
 		save()
 	}
-	ui.Show(func() bool { return !runtimeReadyForModelControls(store) }, func() {
-		ui.Text(func() string { return runtimeGateText(store) }).Style(style.FontSize(theme.Type.Caption+1), style.TextColor(theme.TextDim))
-	})
-	settingRow(store, "settings.modelVariant.model", "settings.modelVariant.description", func() {
-		ui.Segmented(selected, tr(store, "settings.modelVariant.standard"), tr(store, "settings.modelVariant.highQuality")).Label(tr(store, "settings.modelVariant.label")).Disabled(func() bool {
-			return !runtimeReadyForModelControls(store) || store.ModelBootstrap.Get().State == model.ModelBootstrapDownloading
-		})
-	})
-	ui.Show(func() bool { return runtimeReadyForModelControls(store) }, func() {
-		ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(8), style.Padding(0, 0, 4, 0)).Children(func() {
-			ui.Text(func() string {
-				store.Locale.Get()
-				current := model.ModelVariantHtdemucs
-				if selected.Get() == 1 {
-					current = model.ModelVariantHtdemucsFT
-				}
-				return modelStatusText(store, statuses.Get()[string(current)])
-			}).Style(style.FontSize(theme.Type.Caption+1), style.TextColor(theme.TextDim), style.Grow(1), style.MinWidth(0.01), style.LineHeight(1.25))
-			ui.Show(func() bool {
-				current := model.ModelVariantHtdemucs
-				if selected.Get() == 1 {
-					current = model.ModelVariantHtdemucsFT
-				}
-				status := statuses.Get()[string(current)]
-				return !status.Downloaded && store.ModelBootstrap.Get().State != model.ModelBootstrapDownloading
-			}, func() {
-				textButton(trd(store, "settings.modelVariant.download"), func() {
-					current := model.ModelVariantHtdemucs
-					if selected.Peek() == 1 {
-						current = model.ModelVariantHtdemucsFT
-					}
-					apply(current)
-				}).Disabled(func() bool { return !runtimeReadyForModelControls(store) })
-			})
-		})
-	})
-	watchChanges(selected.Get, func(i, _ int) {
-		next := model.ModelVariantHtdemucs
-		if i == 1 {
-			next = model.ModelVariantHtdemucsFT
-		}
+	choose := func(next model.ModelVariant) {
 		if next == model.ModelVariantHtdemucsFT {
 			askConfirm(confirming, tr(store, "settings.modelVariant.ftWarningTitle"), tr(store, "settings.modelVariant.ftWarningMessage"), tr(store, "settings.modelVariant.ftWarningConfirm"), true, func() { apply(next) })
 			return
 		}
 		apply(next)
+	}
+	option := func(value model.ModelVariant, titleKey, descriptionKey string) {
+		disabled := func() bool {
+			return store.ModelBootstrap.Get().State == model.ModelBootstrapDownloading || !runtimeReadyForModels(store.RuntimeStatus.Get().State)
+		}
+		row := ui.Row().Role(ui.RoleButton).Label(tr(store, titleKey)).Style(style.Grow(1), style.MinWidth(0.01), style.Gap(3), style.Padding(8), style.Radius(7), style.BorderWidth(1), style.BorderColor(style.Palette.Border)).OnClick(func() {
+			if disabled() || variant.Peek() == string(value) {
+				return
+			}
+			choose(value)
+		})
+		row.Style(style.Background(func() style.Color {
+			if variant.Get() == string(value) {
+				return setupAccentSoft
+			}
+			return style.Color{}
+		}), style.BorderColor(func() style.Color {
+			if variant.Get() == string(value) {
+				return setupAccent
+			}
+			return style.Palette.Border
+		}), style.Opacity(func() float64 {
+			if disabled() {
+				return 0.5
+			}
+			return 1
+		}))
+		row.Children(func() {
+			ui.Column().Style(style.Grow(1), style.MinWidth(0.01), style.Gap(2)).Children(func() {
+				ui.Text(trd(store, titleKey)).Style(style.FontSize(theme.Type.Body), style.TextColor(theme.Text))
+				ui.Text(trd(store, descriptionKey)).Style(style.FontSize(theme.Type.Caption+1), style.TextColor(theme.TextDim))
+				ui.Text(func() string {
+					store.Locale.Get()
+					return modelStatusText(store, statuses.Get()[string(value)], runtimeReadyForModels(store.RuntimeStatus.Get().State))
+				}).Style(style.FontSize(theme.Type.Caption), style.TextColor(theme.TextDim))
+			})
+		})
+	}
+	ui.Row().Style(style.Width(style.Fill), style.Gap(8), style.Padding(6, 0)).Children(func() {
+		option(model.ModelVariantHtdemucs, "settings.modelVariant.htdemucs", "settings.modelVariant.htdemucsDescription")
+		option(model.ModelVariantHtdemucsFT, "settings.modelVariant.htdemucsFt", "settings.modelVariant.htdemucsFtDescription")
 	})
 	ui.Show(func() bool { return store.ModelBootstrap.Get().State == model.ModelBootstrapDownloading }, func() {
 		ui.ProgressBar(func() float64 {
@@ -165,9 +188,9 @@ func modelRows(store *appstate.Store, theme uikit.Theme, statuses *ui.Signal[map
 	localConfirmDialog(store, confirming)
 }
 
-func modelStatusText(store *appstate.Store, status model.ModelStatus) string {
-	if !runtimeReadyForModelControls(store) {
-		return tr(store, "settings.runtime.banner.runtimeRequired")
+func modelStatusText(store *appstate.Store, status model.ModelStatus, runtimeReady bool) string {
+	if !runtimeReady {
+		return tr(store, "settings.modelVariant.runtimeRequired")
 	}
 	if store.ModelBootstrap.Peek().State == model.ModelBootstrapDownloading {
 		return tr(store, "settings.modelVariant.downloading")
@@ -175,12 +198,19 @@ func modelStatusText(store *appstate.Store, status model.ModelStatus) string {
 	if status.Downloaded {
 		text := tr(store, "settings.modelVariant.downloaded")
 		if status.FileSizeBytes != nil {
-			text += " · " + fmtBytes(*status.FileSizeBytes)
+			text += " (" + fmtBytes(*status.FileSizeBytes) + ")"
+		}
+		if status.InstalledVersion != nil && *status.InstalledVersion != "" {
+			text += " · " + *status.InstalledVersion
 		}
 		return text
 	}
 	if status.LegacyInstallPresent {
-		return tr(store, "settings.modelVariant.legacyOnDisk")
+		text := tr(store, "settings.modelVariant.legacyOnDisk")
+		if status.FileSizeBytes != nil {
+			text += " (" + fmtBytes(*status.FileSizeBytes) + ")"
+		}
+		return text
 	}
 	return tr(store, "settings.modelVariant.notDownloaded")
 }
@@ -224,7 +254,7 @@ func modelUpdateRow(store *appstate.Store, refreshStatuses func()) {
 func runtimeRows(store *appstate.Store, theme uikit.Theme) {
 	ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(12), style.Padding(5, 0)).Children(func() {
 		ui.Column().Style(style.Grow(1), style.MinWidth(0.01), style.Gap(1)).Children(func() {
-			rowLabel(store, "settings.runtime.runtime")
+			ui.Text(trd(store, "settings.runtime.description")).Style(style.FontSize(theme.Type.Caption+1), style.TextColor(theme.TextDim), style.LineHeight(1.25))
 			ui.Text(func() string { return runtimeStatusText(store, store.RuntimeStatus.Get()) }).Style(style.FontSize(theme.Type.Caption+1), style.TextColor(theme.TextDim), style.LineHeight(1.25))
 		})
 		ui.Show(func() bool {
@@ -348,32 +378,49 @@ func runtimeAdvanced(store *appstate.Store) {
 
 func accelerationRow(store *appstate.Store, theme uikit.Theme) {
 	providers := config.AvailableExecutionProviders()
-	labels := make([]string, len(providers))
-	initial := 0
 	configured := cfgSig(store, string(config.DefaultExecutionProvider()), func(c *config.AppConfig) string { return string(c.EffectiveExecutionProvider()) })
-	for i, provider := range providers {
-		labels[i] = tr(store, "settings.executionProvider.cpu")
+	ui.Text(trd(store, "settings.executionProvider.description")).Style(style.FontSize(theme.Type.Caption+1), style.TextColor(theme.TextDim), style.LineHeight(1.3))
+	option := func(provider model.ExecutionProvider) {
+		title := tr(store, "settings.executionProvider.cpu")
+		description := tr(store, "settings.executionProvider.cpuDescription")
 		if provider == model.ExecutionProviderWebGPU {
-			labels[i] = tr(store, "settings.executionProvider.webgpuPlain")
+			title = "WebGPU"
+			description = tr(store, "settings.executionProvider.webgpuDescription")
 		} else if provider == model.ExecutionProviderXNNPACK {
-			labels[i] = tr(store, "settings.executionProvider.xnnpackPlain")
+			title = tr(store, "settings.executionProvider.xnnpack")
+			description = tr(store, "settings.executionProvider.xnnpackDescription")
 		}
-		if string(provider) == configured.Peek() {
-			initial = i
-		}
+		row := ui.Row().Role(ui.RoleButton).Label(title).Style(style.Grow(1), style.MinWidth(0.01), style.Gap(3), style.Padding(8), style.Radius(7), style.BorderWidth(1), style.BorderColor(style.Palette.Border)).OnClick(func() {
+			if configured.Peek() == string(provider) {
+				return
+			}
+			persistConfig(store, tr(store, "settings.executionProvider.label"), func(c *config.AppConfig) { c.ExecutionProvider = &provider })
+			configured.Set(string(provider))
+			if store.Services != nil && store.Services.Separator != nil {
+				store.Services.Separator.SetExecutionProvider(provider)
+			}
+		})
+		row.Style(style.Background(func() style.Color {
+			if configured.Get() == string(provider) {
+				return setupAccentSoft
+			}
+			return style.Color{}
+		}), style.BorderColor(func() style.Color {
+			if configured.Get() == string(provider) {
+				return setupAccent
+			}
+			return style.Palette.Border
+		}))
+		row.Children(func() {
+			ui.Column().Style(style.Grow(1), style.MinWidth(0.01), style.Gap(2)).Children(func() {
+				ui.Text(title).Style(style.FontSize(theme.Type.Body), style.TextColor(theme.Text))
+				ui.Text(description).Style(style.FontSize(theme.Type.Caption+1), style.TextColor(theme.TextDim))
+			})
+		})
 	}
-	selected := ui.NewSignal(initial)
-	settingRow(store, "settings.executionProvider.acceleration", "settings.executionProvider.description", func() {
-		ui.Segmented(selected, labels...).Label(tr(store, "settings.executionProvider.acceleration"))
-	})
-	watchChanges(selected.Get, func(i, _ int) {
-		if i < 0 || i >= len(providers) {
-			return
-		}
-		provider := providers[i]
-		persistConfig(store, tr(store, "settings.executionProvider.acceleration"), func(c *config.AppConfig) { c.ExecutionProvider = &provider })
-		if store.Services != nil && store.Services.Separator != nil {
-			store.Services.Separator.SetExecutionProvider(provider)
+	ui.Row().Style(style.Width(style.Fill), style.Gap(8), style.Padding(6, 0)).Children(func() {
+		for _, provider := range providers {
+			option(provider)
 		}
 	})
 	ui.Text(trd(store, "settings.executionProvider.note")).Style(style.FontSize(theme.Type.Caption+1), style.TextColor(theme.TextDim), style.Padding(2, 0))

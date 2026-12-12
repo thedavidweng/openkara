@@ -129,6 +129,7 @@ func TestExpandImportPathsDepthAndKinds(t *testing.T) {
 	writeWAV(t, filepath.Join(root, "one.wav"), 100)
 	os.WriteFile(filepath.Join(root, "one.cdg"), []byte("cdg"), 0o644)
 	os.WriteFile(filepath.Join(root, "notes.lrc"), []byte("[00:00]x"), 0o644)
+	os.WriteFile(filepath.Join(root, "notes.ttml"), []byte("<tt></tt>"), 0o644)
 	os.WriteFile(filepath.Join(root, "bad.txt"), []byte("x"), 0o644)
 	deep := filepath.Join(root, "a", "b", "c")
 	if err := os.MkdirAll(deep, 0o755); err != nil {
@@ -142,7 +143,7 @@ func TestExpandImportPathsDepthAndKinds(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.SongCount != 2 || len(got.Paths) != 4 {
+	if got.SongCount != 2 || len(got.Paths) != 5 {
 		t.Fatalf("unexpected expansion: %#v", got)
 	}
 	for _, p := range got.Paths {
@@ -242,28 +243,11 @@ func TestMetadataFlagsSearchCoverAndProperties(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if props.Format != "wav" || props.DurationMS != 500 || props.SampleRateHz == nil || *props.SampleRateHz != 8000 {
+	if props.Format != "WAV" || props.DurationMS != 500 || props.SampleRateHz == nil || *props.SampleRateHz != 8000 {
 		t.Fatalf("properties: %+v", props)
 	}
 	if cover, err := s.CoverArt(ctx, id, model.CoverArtOriginal); err != nil || cover != nil {
 		t.Fatalf("cover absent should be nil: %v %d", err, len(cover))
-	}
-}
-
-func TestImportCandidateDetails(t *testing.T) {
-	s, _ := testService(t)
-	path := filepath.Join(t.TempDir(), "candidate.wav")
-	writeWAV(t, path, 8000)
-	details, err := s.ImportCandidateDetails(context.Background(), []string{path})
-	if err != nil || len(details) != 1 {
-		t.Fatalf("details %v %#v", err, details)
-	}
-	got := details[0]
-	if got.Path != path || got.Format != "WAV" || got.FileSizeBytes == 0 || got.DurationMS == nil || *got.DurationMS != 1000 || got.BitRateBps == nil {
-		t.Fatalf("candidate detail %#v", got)
-	}
-	if _, err := s.ImportCandidateDetails(context.Background(), []string{filepath.Join(t.TempDir(), "missing.wav")}); err == nil {
-		t.Fatal("missing candidate was accepted")
 	}
 }
 
@@ -441,6 +425,85 @@ func TestRegistrySnapshotRenameAndSelect(t *testing.T) {
 	if _, err := os.Stat(rootA); err != nil {
 		t.Fatal("deleteFiles=false removed library files")
 	}
+	idB := res.Registry.Libraries[0].ID
+	res, err = s.DeleteLibrary(ctx, idB, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Registry.Libraries) != 0 {
+		t.Fatalf("deleteFiles=true registry: %#v", res.Registry)
+	}
+	if _, err := os.Stat(rootB); !os.IsNotExist(err) {
+		t.Fatalf("deleteFiles=true kept library files: %v", err)
+	}
+}
+
+func TestRemoveMissingLibraryEntriesRemovesOnlyStillBrokenRows(t *testing.T) {
+	ctx := context.Background()
+	s, libroot := testService(t)
+	_, db, err := s.active()
+	if err != nil {
+		t.Fatal(err)
+	}
+	missingRel := "media/missing.mp3"
+	healthyRel := "media/healthy.mp3"
+	if err := os.MkdirAll(filepath.Join(libroot, "media"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(libroot, healthyRel), []byte("audio"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, song := range []*model.Song{
+		{Hash: "missing", FilePath: &missingRel, AudioSourceKind: model.AudioSourceOriginal, ImportedAt: 1},
+		{Hash: "healthy", FilePath: &healthyRel, AudioSourceKind: model.AudioSourceOriginal, ImportedAt: 1},
+		{Hash: "remote", FilePath: &missingRel, AudioSourceKind: model.AudioSourceOriginalRemote, ImportedAt: 1},
+	} {
+		if err := db.UpsertSong(ctx, song); err != nil {
+			t.Fatal(err)
+		}
+	}
+	result, err := s.RemoveMissingLibraryEntries(ctx, []string{"missing", "healthy", "remote", "unknown"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.DeletedSongHashes) != 1 || result.DeletedSongHashes[0] != "missing" {
+		t.Fatalf("removed ids: %#v", result)
+	}
+	if len(result.SkippedSongHashes) != 3 {
+		t.Fatalf("skipped ids: %#v", result)
+	}
+	for hash, wantExists := range map[string]bool{"missing": false, "healthy": true, "remote": true} {
+		song, err := db.GetSong(ctx, hash)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if (song != nil) != wantExists {
+			t.Fatalf("song %s exists=%v want %v", hash, song != nil, wantExists)
+		}
+	}
+}
+
+func TestPlaylistRenameAndDeleteService(t *testing.T) {
+	ctx := context.Background()
+	s, _ := testService(t)
+	p, err := s.CreatePlaylist(ctx, "Party")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.RenamePlaylist(ctx, p.ID, "Renamed"); err != nil {
+		t.Fatal(err)
+	}
+	playlists, err := s.ListPlaylists(ctx)
+	if err != nil || len(playlists) != 1 || playlists[0].Name != "Renamed" {
+		t.Fatalf("rename: %v %#v", err, playlists)
+	}
+	if err := s.DeletePlaylist(ctx, p.ID); err != nil {
+		t.Fatal(err)
+	}
+	playlists, err = s.ListPlaylists(ctx)
+	if err != nil || len(playlists) != 0 {
+		t.Fatalf("delete: %v %#v", err, playlists)
+	}
 }
 
 func TestCoverArtDerivativeRepairFromDatabase(t *testing.T) {
@@ -550,6 +613,144 @@ func TestImportAttachesHighestPriorityLyricsSidecarAndOutbox(t *testing.T) {
 	}
 	if entry == nil || entry.Source != "sidecar" || entry.LRC != "[00:01.00] lrc" {
 		t.Fatalf("lyrics %#v", entry)
+	}
+}
+
+func TestImportSongsUsesExplicitCdgChoiceAndExcludesAmbiguousAutomaticMatch(t *testing.T) {
+	ctx := context.Background()
+	s, _ := testService(t)
+	dir := t.TempDir()
+	mp3 := filepath.Join(dir, "song.mp3")
+	wav := filepath.Join(dir, "song.wav")
+	cdg := filepath.Join(dir, "song.cdg")
+	if err := os.WriteFile(mp3, []byte("not really mp3, but unique"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	writeWAV(t, wav, 8000)
+	if err := os.WriteFile(cdg, []byte{1, 2, 3}, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	result, err := s.ImportSongs(ctx, []string{mp3, wav, cdg}, model.ImportSongsOptions{ExplicitCdgByAudioPath: map[string]string{wav: cdg}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Imported) != 2 || len(result.Failed) != 0 {
+		t.Fatalf("result %#v", result)
+	}
+	mediaG, plain := 0, 0
+	for _, song := range result.Imported {
+		if song.IsMediaG() {
+			mediaG++
+		} else {
+			plain++
+		}
+	}
+	if mediaG != 1 || plain != 1 {
+		t.Fatalf("explicit choice imports %#v", result.Imported)
+	}
+}
+
+func TestImportSongsLeavesAmbiguousSameStemAudioUnpairedWithoutChoice(t *testing.T) {
+	ctx := context.Background()
+	s, _ := testService(t)
+	dir := t.TempDir()
+	mp3 := filepath.Join(dir, "song.mp3")
+	wav := filepath.Join(dir, "song.wav")
+	cdg := filepath.Join(dir, "song.cdg")
+	if err := os.WriteFile(mp3, []byte("mp3 unique"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	writeWAV(t, wav, 8000)
+	if err := os.WriteFile(cdg, []byte{1, 2, 3}, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	result, err := s.ImportSongs(ctx, []string{mp3, wav, cdg}, model.ImportSongsOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Imported) != 2 {
+		t.Fatalf("result %#v", result)
+	}
+	for _, song := range result.Imported {
+		if song.IsMediaG() {
+			t.Fatalf("ambiguous CDG was paired without an explicit choice: %#v", result.Imported)
+		}
+	}
+}
+
+func TestImportCandidateDetailsIncludeFormatSizeBitrateAndDuration(t *testing.T) {
+	ctx := context.Background()
+	s, _ := testService(t)
+	audio := filepath.Join(t.TempDir(), "song.wav")
+	writeWAV(t, audio, 8000)
+	details, err := s.GetImportCandidateDetails(ctx, []string{audio})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(details) != 1 {
+		t.Fatalf("details %#v", details)
+	}
+	got := details[0]
+	if got.Path != audio || got.Format != "WAV" || got.FileSizeBytes == 0 {
+		t.Fatalf("basic details %#v", got)
+	}
+	if got.DurationMS == nil || *got.DurationMS != 1000 {
+		t.Fatalf("duration %#v", got.DurationMS)
+	}
+	if got.BitRateBps == nil || *got.BitRateBps != 128 {
+		t.Fatalf("bit rate %#v", got.BitRateBps)
+	}
+}
+
+func TestImportLyricsFilesMatchesStemAndMetadata(t *testing.T) {
+	ctx := context.Background()
+	s, _ := testService(t)
+	src := t.TempDir()
+	audio := filepath.Join(src, "song.wav")
+	writeWAV(t, audio, 8000)
+	res, err := s.ImportSongs(ctx, []string{audio}, model.ImportSongsOptions{})
+	if err != nil || len(res.Imported) != 1 {
+		t.Fatalf("import: %v %#v", err, res)
+	}
+	song := res.Imported[0]
+	lrc := filepath.Join(src, "song.lrc")
+	if err := os.WriteFile(lrc, []byte("[00:01.00] matched\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	unmatched := filepath.Join(src, "unmatched.lrc")
+	if err := os.WriteFile(unmatched, []byte("[00:01.00] nope\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	result, err := s.ImportLyricsFiles(ctx, []string{lrc, unmatched})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Matched) != 1 || result.Matched[0].SongID != song.Hash {
+		t.Fatalf("matched %#v", result.Matched)
+	}
+	if len(result.Unmatched) != 1 || result.Unmatched[0] != unmatched {
+		t.Fatalf("unmatched %#v", result.Unmatched)
+	}
+	_, db, err := s.active()
+	if err != nil {
+		t.Fatal(err)
+	}
+	entry, err := db.GetLyrics(ctx, song.Hash)
+	if err != nil || entry == nil || entry.LRC != "[00:01.00] matched\n" || entry.Source != "sidecar" {
+		t.Fatalf("stored lyrics %#v %v", entry, err)
+	}
+
+	title, artist := "Meta Title", "Meta Artist"
+	if err := s.UpdateSongMetadata(ctx, song.Hash, &title, &artist); err != nil {
+		t.Fatal(err)
+	}
+	metadataLRC := filepath.Join(src, "other-name.lrc")
+	if err := os.WriteFile(metadataLRC, []byte("[ti:Meta Title]\n[ar:Meta Artist]\n[00:02.00] metadata\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	result, err = s.ImportLyricsFiles(ctx, []string{metadataLRC})
+	if err != nil || len(result.Matched) != 1 || result.Matched[0].SongID != song.Hash {
+		t.Fatalf("metadata match: %v %#v", err, result)
 	}
 }
 

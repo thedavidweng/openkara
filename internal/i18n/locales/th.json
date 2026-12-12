@@ -632,7 +632,8 @@
       "download": "ดาวน์โหลด",
       "highQuality": "คุณภาพสูงขึ้น",
       "standard": "มาตรฐาน",
-      "model": "โมเดล"
+      "model": "โมเดล",
+      "runtimeRequired": "ต้องมี โมดูลแยกเสียง สำหรับการแยกสเต็มด้วย AI"
     },
     "runtime": {
       "label": "โมดูลแยกเสียง",
@@ -655,7 +656,10 @@
         "description": "เลือกวิธีจัดการการอัปเดตโมดูลแยกเสียง การใช้การอัปเดตต้องรีสตาร์ททุกครั้ง",
         "manual": "ด้วยตนเอง",
         "notify": "แจ้งเตือน",
-        "autoDownload": "ดาวน์โหลดอัตโนมัติ"
+        "autoDownload": "ดาวน์โหลดอัตโนมัติ",
+        "manualDescription": "ตรวจหาการอัปเดตเฉพาะเมื่อคุณสั่งเท่านั้น",
+        "notifyDescription": "ตรวจสอบเมื่อเริ่มต้นและแจ้งให้คุณทราบเมื่อมีการอัปเดต",
+        "autoDownloadDescription": "ดาวน์โหลดการอัปเดตโดยอัตโนมัติ และใช้เมื่อรีสตาร์ทครั้งถัดไป"
       },
       "banner": {
         "updateReady": "การอัปเดตโมดูลแยกเสียงพร้อมแล้ว รีสตาร์ทเพื่อใช้งาน",
@@ -677,7 +681,13 @@
       "updates": "การอัปเดตโมดูลแยกเสียง",
       "updatesDescription": "ตรวจสอบโมดูลแยกเสียงที่ใหม่กว่า",
       "runtime": "โมดูลแยกเสียง",
-      "restartButton": "รีสตาร์ทเพื่อใช้งาน"
+      "restartButton": "รีสตาร์ทเพื่อใช้งาน",
+      "description": "ไลบรารีรันไทม์ที่ขับเคลื่อนการแยกสเต็มด้วย AI",
+      "statusReadFailed": "ไม่สามารถอ่านสถานะรันไทม์ได้",
+      "version": "เวอร์ชัน {{version}}",
+      "checking": "กำลังตรวจหาการอัปเดต...",
+      "checkFailed": "การตรวจหาการอัปเดตล้มเหลว",
+      "candidateReadyRestartRequired": "เตรียมการอัปเดตรันไทม์ {{version}} ไว้แล้ว รีสตาร์ทเพื่อใช้งาน"
     },
     "hideBatchSeparate": {
       "hide": "ซ่อน “แยกเสียงทั้งหมด”",
@@ -814,7 +824,13 @@
       "note": "การเปลี่ยนแปลงจะมีผลในการแยกเสียงครั้งถัดไป",
       "acceleration": "การเร่งความเร็ว",
       "webgpuPlain": "การ์ดกราฟิก",
-      "xnnpackPlain": "CPU ที่ปรับให้เหมาะสม"
+      "xnnpackPlain": "CPU ที่ปรับให้เหมาะสม",
+      "cpuDescription": "ซอฟต์แวร์เท่านั้น — ใช้ได้กับทุกอุปกรณ์ ช้าที่สุด",
+      "xnnpack": "XNNPACK",
+      "xnnpackDescription": "CPU ที่เร่งด้วย SIMD — เร็วกว่าบน Apple Silicon และ x86 รุ่นใหม่",
+      "webgpuDescription": "การเร่งด้วย WebGPU",
+      "incompatible": "ไม่รองรับ",
+      "incompatibleWarning": "ตัวประมวลผลนี้ไม่รองรับอุปกรณ์นี้ โปรดเปลี่ยนเป็น CPU ในการตั้งค่า"
     },
     "integrity": {
       "checkButton": "ตรวจสอบความสมบูรณ์ของคลังเพลง",
@@ -977,7 +993,8 @@
     "removedFromPlaylistToast": "นำ {{count}} เพลงออกจากเพลย์ลิสต์แล้ว",
     "section": "เพลย์ลิสต์",
     "newPlaylist": "เพลย์ลิสต์ใหม่…",
-    "removeFromPlaylist": "นำออกจากเพลย์ลิสต์"
+    "removeFromPlaylist": "นำออกจากเพลย์ลิสต์",
+    "deleteMessage": "เพลงในเพลย์ลิสต์จะไม่ถูกลบออกจากคลังเพลงของคุณ"
   },
   "rotation": {
     "assignSinger": "กำหนดนักร้อง",

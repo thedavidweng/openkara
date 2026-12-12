@@ -693,9 +693,6 @@ func (d *LyricsService) Save(ctx context.Context, songID, rawLRC string) error {
 func (d *LyricsService) Import(ctx context.Context, songID, sourcePath string) error {
 	return d.withErr(func(svc *lyrics.Service) error { return svc.Import(ctx, songID, sourcePath) })
 }
-func (d *LyricsService) ImportFiles(ctx context.Context, paths []string) (model.ImportLyricsResult, error) {
-	return withLyrics(d, func(svc *lyrics.Service) (model.ImportLyricsResult, error) { return svc.ImportFiles(ctx, paths) })
-}
 func (d *LyricsService) ExtractEmbedded(ctx context.Context, songID string) (model.LyricsDocument, error) {
 	return withLyrics(d, func(svc *lyrics.Service) (model.LyricsDocument, error) { return svc.ExtractEmbedded(ctx, songID) })
 }

@@ -117,3 +117,48 @@ func TestFilesystemConflict(t *testing.T) {
 		t.Fatalf("update %v", err)
 	}
 }
+
+func TestDropboxDeleteShape(t *testing.T) {
+	var body string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost || r.URL.Path != "/2/files/delete_v2" {
+			w.WriteHeader(404)
+			return
+		}
+		data, _ := io.ReadAll(r.Body)
+		body = string(data)
+		_, _ = io.WriteString(w, `{"metadata":{".tag":"folder","name":"repo"}}`)
+	}))
+	defer server.Close()
+	t.Setenv("OPENKARA_DROPBOX_API_BASE", server.URL)
+	p := NewDropboxProvider("/repo", staticTokenProvider("token"), server.Client())
+	if err := p.Delete(context.Background(), ""); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(body, `"path":"/repo"`) {
+		t.Fatalf("delete body %s", body)
+	}
+}
+
+func TestWebDAVDeleteShape(t *testing.T) {
+	deletedPath := ""
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodDelete {
+			deletedPath = r.URL.Path
+			w.WriteHeader(204)
+			return
+		}
+		w.WriteHeader(404)
+	}))
+	defer server.Close()
+	p, err := NewWebDAVProvider(server.URL+"/repo/", "u", "p", server.Client())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := p.Delete(context.Background(), ""); err != nil {
+		t.Fatal(err)
+	}
+	if deletedPath != "/repo" && deletedPath != "/repo/" {
+		t.Fatalf("WebDAV deleted %q", deletedPath)
+	}
+}

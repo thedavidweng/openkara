@@ -19,6 +19,7 @@ func openTest(t *testing.T) *DB {
 	t.Cleanup(func() { _ = db.Close() })
 	return db
 }
+
 func sp(s string) *string { return &s }
 
 func song(hash, title string) *model.Song {
@@ -271,5 +272,24 @@ func TestListSongsHydratesNullDurationAsZero(t *testing.T) {
 	}
 	if len(songs) != 1 || songs[0].DurationMS != 0 {
 		t.Fatalf("null duration should hydrate as zero: %#v", songs)
+	}
+}
+
+func TestBatchImportSongsKeepsPerSongFailuresIsolated(t *testing.T) {
+	ctx := context.Background()
+	db := openTest(t)
+	errs := db.BatchImportSongs(ctx, []ImportBatchItem{
+		{Song: song("batch-ok-1", "First")},
+		{},
+		{Song: song("batch-ok-2", "Second")},
+	})
+	if len(errs) != 3 || errs[0] != nil || errs[1] == nil || errs[2] != nil {
+		t.Fatalf("per-song errors %#v", errs)
+	}
+	for _, hash := range []string{"batch-ok-1", "batch-ok-2"} {
+		got, err := db.GetSong(ctx, hash)
+		if err != nil || got == nil {
+			t.Fatalf("successful song %q was not persisted: %v %#v", hash, err, got)
+		}
 	}
 }

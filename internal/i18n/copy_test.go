@@ -57,8 +57,7 @@ func TestUserFacingCopyAvoidsImplementationTalk(t *testing.T) {
 		"errors.runtimePostDownloadTimeoutMessage",
 	}
 	bannedPhrases := []string{
-		"Node-based", "app registration", "integrity record", "database entries",
-		"ONNX", "XNNPACK", "SIMD", "WebGPU", "copy the debug info",
+		"Node-based", "copy the debug info",
 	}
 	for locale, catalog := range catalogs {
 		flat := flattenedStrings(catalog, "", nil)

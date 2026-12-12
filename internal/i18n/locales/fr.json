@@ -617,7 +617,7 @@
     "modelVariant": {
       "label": "Modèle d'IA",
       "description": "Choisissez entre un traitement plus rapide ou une séparation de meilleure qualité.",
-      "htdemucs": "Qualité standard",
+      "htdemucs": "Standard",
       "htdemucsDescription": "Équilibre par défaut entre vitesse et qualité",
       "htdemucsFt": "Affiné (expérimental)",
       "htdemucsFtDescription": "Peut produire des artefacts dans les pistes d'accompagnement",
@@ -634,7 +634,8 @@
       "download": "Télécharger",
       "highQuality": "Qualité supérieure",
       "standard": "Qualité standard",
-      "model": "Modèle"
+      "model": "Modèle",
+      "runtimeRequired": "Moteur de séparation requis pour la séparation des pistes par IA."
     },
     "runtime": {
       "label": "Moteur de séparation",
@@ -657,7 +658,10 @@
         "description": "Choisissez comment les mises à jour du moteur de séparation sont gérées. L'application d'une mise à jour nécessite toujours un redémarrage.",
         "manual": "Manuel",
         "notify": "Notifier",
-        "autoDownload": "Téléchargement automatique"
+        "autoDownload": "Téléchargement automatique",
+        "manualDescription": "Ne rechercher les mises à jour que sur demande.",
+        "notifyDescription": "Vérifie au démarrage et vous prévient lorsqu'une mise à jour est disponible.",
+        "autoDownloadDescription": "Télécharge les mises à jour automatiquement ; les applique au prochain redémarrage."
       },
       "banner": {
         "updateReady": "Une mise à jour du moteur de séparation est prête. Redémarrez pour l'appliquer.",
@@ -679,7 +683,13 @@
       "updates": "Mises à jour du moteur de séparation",
       "updatesDescription": "Rechercher un moteur de séparation plus récent.",
       "runtime": "Moteur de séparation",
-      "restartButton": "Redémarrer pour appliquer"
+      "restartButton": "Redémarrer pour appliquer",
+      "description": "La bibliothèque runtime qui pilote la séparation des pistes par IA.",
+      "statusReadFailed": "Impossible de lire l'état du runtime.",
+      "version": "Version {{version}}",
+      "checking": "Recherche de mises à jour...",
+      "checkFailed": "Échec de la recherche de mises à jour.",
+      "candidateReadyRestartRequired": "La mise à jour du runtime {{version}} est prête. Redémarrez pour l'appliquer."
     },
     "hideBatchSeparate": {
       "hide": "Masquer « Tout séparer »",
@@ -816,7 +826,13 @@
       "note": "Les modifications prennent effet lors de la prochaine séparation.",
       "acceleration": "Accélération",
       "webgpuPlain": "Carte graphique",
-      "xnnpackPlain": "CPU optimisé"
+      "xnnpackPlain": "CPU optimisé",
+      "cpuDescription": "Logiciel uniquement — fonctionne sur tous les appareils, le plus lent",
+      "xnnpack": "XNNPACK",
+      "xnnpackDescription": "CPU accéléré par SIMD — plus rapide sur Apple Silicon et x86 moderne",
+      "webgpuDescription": "Accélération WebGPU",
+      "incompatible": "Incompatible",
+      "incompatibleWarning": "Ce fournisseur n’est pas compatible avec cet appareil. Passez au CPU dans les réglages."
     },
     "integrity": {
       "checkButton": "Vérifier l'intégrité de la bibliothèque",
@@ -981,7 +997,8 @@
     "removedFromPlaylistToast": "{{count}} chanson(s) retirée(s) de la playlist.",
     "section": "Vos playlists",
     "newPlaylist": "Nouvelle playlist…",
-    "removeFromPlaylist": "Retirer de la playlist"
+    "removeFromPlaylist": "Retirer de la playlist",
+    "deleteMessage": "Les morceaux de la playlist ne seront pas supprimés de votre bibliothèque."
   },
   "rotation": {
     "assignSinger": "Attribuer un chanteur",

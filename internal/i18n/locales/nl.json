@@ -633,7 +633,8 @@
       "download": "Downloaden",
       "highQuality": "Hogere kwaliteit",
       "standard": "Standaard",
-      "model": "Scheidingsmodel"
+      "model": "Scheidingsmodel",
+      "runtimeRequired": "Scheidingsmodule vereist voor AI-sporenscheiding."
     },
     "runtime": {
       "label": "Scheidingsmodule",
@@ -656,7 +657,10 @@
         "description": "Kies hoe scheidingsmodule-updates worden verwerkt. Een update toepassen vereist altijd opnieuw opstarten.",
         "manual": "Handmatig",
         "notify": "Melden",
-        "autoDownload": "Automatisch downloaden"
+        "autoDownload": "Automatisch downloaden",
+        "manualDescription": "Alleen op updates controleren als je daarom vraagt.",
+        "notifyDescription": "Bij het opstarten controleren en je laten weten wanneer er een update is.",
+        "autoDownloadDescription": "Updates automatisch downloaden en toepassen bij de volgende herstart."
       },
       "banner": {
         "updateReady": "Er staat een scheidingsmodule-update klaar. Start opnieuw op om die toe te passen.",
@@ -678,7 +682,13 @@
       "updates": "Scheidingsmodule-updates",
       "updatesDescription": "Controleer op een nieuwere scheidingsmodule.",
       "runtime": "Scheidingsmodule",
-      "restartButton": "Opnieuw opstarten om toe te passen"
+      "restartButton": "Opnieuw opstarten om toe te passen",
+      "description": "De runtimebibliotheek die AI-sporenscheiding aandrijft.",
+      "statusReadFailed": "Kan de status van de runtime niet lezen.",
+      "version": "Versie {{version}}",
+      "checking": "Controleren op updates...",
+      "checkFailed": "Controle op updates mislukt.",
+      "candidateReadyRestartRequired": "Runtime-update {{version}} staat klaar. Start opnieuw op om die toe te passen."
     },
     "hideBatchSeparate": {
       "hide": "“Alles scheiden” verbergen",
@@ -815,7 +825,13 @@
       "note": "Wijzigingen worden van kracht bij de volgende scheiding.",
       "acceleration": "Versnelling",
       "webgpuPlain": "Grafische kaart",
-      "xnnpackPlain": "Geoptimaliseerde CPU"
+      "xnnpackPlain": "Geoptimaliseerde CPU",
+      "cpuDescription": "Alleen software — werkt op alle apparaten, langzaamst",
+      "xnnpack": "XNNPACK",
+      "xnnpackDescription": "SIMD-versnelde CPU — sneller op Apple Silicon en moderne x86",
+      "webgpuDescription": "WebGPU-versnelling",
+      "incompatible": "Niet compatibel",
+      "incompatibleWarning": "Deze provider is niet compatibel met dit apparaat. Schakel in Instellingen over naar CPU."
     },
     "integrity": {
       "checkButton": "Bibliotheekintegriteit controleren",
@@ -979,7 +995,8 @@
     "removedFromPlaylistToast": "{{count}} nummer(s) uit afspeellijst verwijderd.",
     "section": "Afspeellijsten",
     "newPlaylist": "Nieuwe afspeellijst…",
-    "removeFromPlaylist": "Uit afspeellijst verwijderen"
+    "removeFromPlaylist": "Uit afspeellijst verwijderen",
+    "deleteMessage": "Nummers in de afspeellijst worden niet uit je bibliotheek verwijderd."
   },
   "rotation": {
     "assignSinger": "Zanger toewijzen",

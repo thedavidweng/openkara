@@ -172,6 +172,91 @@ func TestSingleAndBatchCancellation(t *testing.T) {
 	})
 }
 
+func TestBatchCancellationStopsRemainingSongs(t *testing.T) {
+	dir := t.TempDir()
+	block := make(chan struct{})
+	backend := newFakeBackend(4096)
+	factory := func(context.Context, string, model.ExecutionProvider) (InferenceBackend, error) { return backend, nil }
+	load := func(ctx context.Context, id string) (PCM, error) {
+		if id == "a" {
+			select {
+			case <-block:
+			case <-ctx.Done():
+				return PCM{}, ctx.Err()
+			}
+		}
+		return testPCM(100), nil
+	}
+	svc := NewService(ServiceOptions{AppDataDir: dir, LoadPCM: load, BackendFactory: factory})
+	if err := svc.StartBatch(context.Background(), []string{"a", "b"}); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, func() bool { return statusOf(svc, "a").State == model.SeparationRunning })
+	if err := svc.CancelBatch(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	close(block)
+	waitFor(t, func() bool {
+		svc.mu.Lock()
+		defer svc.mu.Unlock()
+		return !svc.batchRunning
+	})
+	if statusOf(svc, "b").State == model.SeparationCompleted {
+		t.Fatalf("cancellation still separated remaining song: %#v", statusOf(svc, "b"))
+	}
+	svc.mu.Lock()
+	batch := svc.batch
+	svc.mu.Unlock()
+	if batch.Completed+batch.Skipped+batch.Failed != batch.Total {
+		t.Fatalf("cancelled batch remains active forever: %#v", batch)
+	}
+}
+
+func TestStemModeCanChangeWithoutRestart(t *testing.T) {
+	dir := t.TempDir()
+	backend := newFakeBackend(4096)
+	factory := func(context.Context, string, model.ExecutionProvider) (InferenceBackend, error) { return backend, nil }
+	load := func(context.Context, string) (PCM, error) { return testPCM(1200), nil }
+	svc := NewService(ServiceOptions{AppDataDir: dir, StemMode: model.StemModeTwo, LoadPCM: load, BackendFactory: factory})
+	svc.SetStemMode(model.StemModeFour)
+	if _, err := svc.Separate(context.Background(), "song"); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, func() bool { return statusOf(svc, "song").State == model.SeparationCompleted })
+	if _, err := os.Stat(StemOutputPath(filepath.Join(dir, "stems", "song"), "drums")); err != nil {
+		t.Fatalf("updated stem mode was not used: %v", err)
+	}
+}
+
+func TestReSeparateForcesRequestedStemMode(t *testing.T) {
+	dir := t.TempDir()
+	backend := newFakeBackend(4096)
+	factory := func(context.Context, string, model.ExecutionProvider) (InferenceBackend, error) { return backend, nil }
+	load := func(context.Context, string) (PCM, error) { return testPCM(1200), nil }
+	svc := NewService(ServiceOptions{AppDataDir: dir, StemMode: model.StemModeTwo, LoadPCM: load, BackendFactory: factory})
+	if _, err := svc.Separate(context.Background(), "song"); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, func() bool { return statusOf(svc, "song").State == model.SeparationCompleted })
+	runs := backend.runs.Load()
+	if _, err := svc.ReSeparate(context.Background(), "song", model.StemModeFour); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, func() bool {
+		st := statusOf(svc, "song")
+		return st.State == model.SeparationCompleted && st.StemPaths.Drums != nil
+	})
+	if backend.runs.Load() != runs+1 {
+		t.Fatalf("re-separation used the cache: runs %d -> %d", runs, backend.runs.Load())
+	}
+	if _, err := os.Stat(StemOutputPath(filepath.Join(dir, "stems", "song"), "drums")); err != nil {
+		t.Fatalf("four-stem output missing: %v", err)
+	}
+	if _, err := os.Stat(StemOutputPath(filepath.Join(dir, "stems", "song"), "accompaniment")); !os.IsNotExist(err) {
+		t.Fatalf("old two-stem accompaniment survived re-separation: %v", err)
+	}
+}
+
 func TestBatchSeparationCompletes(t *testing.T) {
 	dir := t.TempDir()
 	backend := newFakeBackend(4096)
@@ -187,6 +272,46 @@ func TestBatchSeparationCompletes(t *testing.T) {
 	if err := svc.StartBatch(context.Background(), nil); err == nil {
 		t.Fatal("expected empty batch error")
 	}
+}
+
+func TestBatchSeparationPreSkipsCachedStemsLikeMain(t *testing.T) {
+	dir := t.TempDir()
+	backend := newFakeBackend(4096)
+	factory := func(context.Context, string, model.ExecutionProvider) (InferenceBackend, error) { return backend, nil }
+	load := func(context.Context, string) (PCM, error) { return testPCM(100), nil }
+	svc := NewService(ServiceOptions{AppDataDir: dir, LoadPCM: load, BackendFactory: factory})
+	batches := make(chan model.BatchSeparationStatus, 32)
+	svc.SetHooks(Hooks{Batch: func(status model.BatchSeparationStatus) { batches <- status }})
+	if err := svc.StartBatch(context.Background(), []string{"a", "b"}); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, func() bool {
+		return statusOf(svc, "a").State == model.SeparationCompleted && statusOf(svc, "b").State == model.SeparationCompleted
+	})
+	runs := backend.runs.Load()
+	for len(batches) > 0 {
+		<-batches
+	}
+	if err := svc.StartBatch(context.Background(), []string{"a", "b", "c"}); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, func() bool { return statusOf(svc, "c").State == model.SeparationCompleted })
+	if backend.runs.Load() != runs+1 {
+		t.Fatalf("cached songs were separated again: runs %d -> %d", runs, backend.runs.Load())
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	var final model.BatchSeparationStatus
+	for time.Now().Before(deadline) {
+		select {
+		case final = <-batches:
+			if final.Total == 1 && final.Completed == 1 && final.Skipped == 2 && final.CurrentSongID == nil {
+				return
+			}
+		default:
+			time.Sleep(time.Millisecond)
+		}
+	}
+	t.Fatalf("final batch status mismatch: %#v", final)
 }
 
 func TestStemSinkAtomicPromotionAndDiscard(t *testing.T) {

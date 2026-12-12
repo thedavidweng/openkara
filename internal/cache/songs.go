@@ -45,42 +45,87 @@ type ImportBatchItem struct {
 	Lyrics *LyricsCacheEntry
 }
 
-func (d *DB) BatchImportSongs(ctx context.Context, items []ImportBatchItem) error {
+type importExecutor interface {
+	ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
+	PrepareContext(ctx context.Context, query string) (*sql.Stmt, error)
+}
+
+func importItemErrors(err error, count int) []error {
+	errs := make([]error, count)
+	for i := range errs {
+		errs[i] = err
+	}
+	return errs
+}
+
+func persistImportItems(ctx context.Context, db importExecutor, items []ImportBatchItem, savepoints bool) []error {
+	songStmt, err := db.PrepareContext(ctx, upsertImportSongSQL)
+	if err != nil {
+		return importItemErrors(err, len(items))
+	}
+	defer songStmt.Close()
+	lyricsStmt, err := db.PrepareContext(ctx, `INSERT INTO lyrics (song_hash,lrc,source,offset_ms,fetched_at,word_timed_checked_at) VALUES (?,?,?,?,?,?) ON CONFLICT(song_hash) DO NOTHING`)
+	if err != nil {
+		return importItemErrors(err, len(items))
+	}
+	defer lyricsStmt.Close()
+
+	errs := make([]error, len(items))
+	for i, item := range items {
+		if savepoints {
+			_, _ = db.ExecContext(ctx, `SAVEPOINT import_song`)
+		}
+		song := item.Song
+		if song == nil {
+			errs[i] = errors.New("batch import item is missing its song")
+		} else if _, err := songStmt.ExecContext(ctx, songArgs(song, true)...); err != nil {
+			errs[i] = err
+		} else if item.Lyrics != nil && strings.TrimSpace(item.Lyrics.LRC) != "" {
+			var checked any
+			if item.Lyrics.WordTimedCheckedAt != nil {
+				checked = *item.Lyrics.WordTimedCheckedAt
+			}
+			_, errs[i] = lyricsStmt.ExecContext(ctx, song.Hash, item.Lyrics.LRC, item.Lyrics.Source, item.Lyrics.OffsetMS, item.Lyrics.FetchedAt, checked)
+		}
+		if savepoints {
+			if errs[i] == nil {
+				_, _ = db.ExecContext(ctx, `RELEASE SAVEPOINT import_song`)
+			} else {
+				_, _ = db.ExecContext(ctx, `ROLLBACK TO SAVEPOINT import_song; RELEASE SAVEPOINT import_song`)
+			}
+		}
+	}
+	return errs
+}
+
+func importBatchSucceeded(errs []error) bool {
+	for _, err := range errs {
+		if err == nil {
+			return true
+		}
+	}
+	return false
+}
+
+func (d *DB) BatchImportSongs(ctx context.Context, items []ImportBatchItem) []error {
 	if len(items) == 0 {
 		return nil
 	}
-	return d.WithTx(ctx, func(tx *sql.Tx) error {
-		songStmt, err := tx.PrepareContext(ctx, upsertImportSongSQL)
-		if err != nil {
-			return err
-		}
-		defer songStmt.Close()
-		lyricsStmt, err := tx.PrepareContext(ctx, `INSERT INTO lyrics (song_hash,lrc,source,offset_ms,fetched_at,word_timed_checked_at) VALUES (?,?,?,?,?,?) ON CONFLICT(song_hash) DO NOTHING`)
-		if err != nil {
-			return err
-		}
-		defer lyricsStmt.Close()
-		for _, item := range items {
-			song := item.Song
-			if song == nil {
-				return errors.New("batch import item is missing its song")
+	if tx, err := d.BeginTx(ctx, nil); err == nil {
+		errs := persistImportItems(ctx, tx, items, true)
+		if err := tx.Commit(); err == nil {
+			if importBatchSucceeded(errs) {
+				d.notifyMutation()
 			}
-			if _, err := songStmt.ExecContext(ctx, songArgs(song, true)...); err != nil {
-				return err
-			}
-			if item.Lyrics != nil && strings.TrimSpace(item.Lyrics.LRC) != "" {
-				var checked any
-				if item.Lyrics.WordTimedCheckedAt != nil {
-					checked = *item.Lyrics.WordTimedCheckedAt
-				}
-				if _, err := lyricsStmt.ExecContext(ctx, song.Hash, item.Lyrics.LRC, item.Lyrics.Source, item.Lyrics.OffsetMS, item.Lyrics.FetchedAt, checked); err != nil {
-					return err
-				}
-			}
+			return errs
 		}
+		_ = tx.Rollback()
+	}
+	errs := persistImportItems(ctx, d.DB, items, false)
+	if importBatchSucceeded(errs) {
 		d.notifyMutation()
-		return nil
-	})
+	}
+	return errs
 }
 
 const songColumns = `hash, file_path, cdg_path, media_g_container, instrumental, language,

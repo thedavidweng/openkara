@@ -362,6 +362,7 @@ func (s *Service) startSeparation(_ context.Context, songID string, mode model.S
 	go s.runSeparation(runCtx, songID, mode)
 	return st, nil
 }
+
 func (s *Service) separationFailed(songID string, code model.ErrorCode, err error) model.SeparationStatus {
 	return model.SeparationStatus{SongID: songID, State: model.SeparationFailed, Error: cmdErr(code, err)}
 }
@@ -455,6 +456,18 @@ func (s *Service) Cancel(_ context.Context, songID string) error {
 	cancel()
 	return nil
 }
+func (s *Service) CancelBatch(_ context.Context) error {
+	s.mu.Lock()
+	cancel := s.batchCancel
+	running := s.batchRunning
+	s.mu.Unlock()
+	if !running || cancel == nil {
+		return errors.New("batch separation is not running")
+	}
+	cancel()
+	return nil
+}
+
 func (s *Service) DeleteStems(ctx context.Context, songID string) error {
 	_ = s.Cancel(ctx, songID)
 	err := os.RemoveAll(s.stemDir(ctx, songID))
@@ -555,21 +568,33 @@ func (s *Service) DowngradeStems(ctx context.Context, songID string) (model.Sepa
 	return st, nil
 }
 
-func (s *Service) StartBatch(_ context.Context, songIDs []string) error {
+func (s *Service) StartBatch(ctx context.Context, songIDs []string) error {
+	if len(songIDs) == 0 {
+		return errors.New("batch song list is empty")
+	}
+	// Main counts songs that already have stems as skipped up front, so the
+	// progress total covers only the songs that will actually run.
+	mode := s.stemMode()
+	toSeparate := make([]string, 0, len(songIDs))
+	skipped := 0
+	for _, id := range songIDs {
+		if _, _, hit, _ := s.cachedStemPaths(ctx, id, mode); hit {
+			skipped++
+		} else {
+			toSeparate = append(toSeparate, id)
+		}
+	}
 	s.mu.Lock()
 	if s.batchRunning {
 		s.mu.Unlock()
 		return errors.New("batch separation already running")
 	}
-	if len(songIDs) == 0 {
-		s.mu.Unlock()
-		return errors.New("batch song list is empty")
-	}
-	ctx, cancel := context.WithCancel(context.Background())
-	s.batchRunning, s.batchCancel, s.batch = true, cancel, model.BatchSeparationStatus{Total: len(songIDs)}
+	runCtx, cancel := context.WithCancel(context.Background())
+	s.batchRunning, s.batchCancel = true, cancel
+	s.batch = model.BatchSeparationStatus{Total: len(toSeparate), Skipped: skipped}
 	initial := s.batch
 	s.mu.Unlock()
-	go s.runBatch(ctx, songIDs)
+	go s.runBatch(runCtx, toSeparate, mode)
 	publishStatus(s.hooks.Batch, initial)
 	return nil
 }
@@ -583,14 +608,14 @@ func (s *Service) batchAdd(fn func(*model.BatchSeparationStatus)) model.BatchSep
 func (s *Service) publishBatch() {
 	publishStatus(s.hooks.Batch, s.batchAdd(func(*model.BatchSeparationStatus) {}))
 }
-func (s *Service) runBatch(ctx context.Context, ids []string) {
+func (s *Service) runBatch(ctx context.Context, ids []string, mode model.StemMode) {
 	for _, id := range ids {
 		if ctx.Err() != nil {
 			break
 		}
 		s.batchAdd(func(b *model.BatchSeparationStatus) { b.CurrentSongID, b.CurrentPercent = &id, 0 })
 		s.publishBatch()
-		_, _, hit, err := s.cachedStemPaths(ctx, id, s.stemMode())
+		_, _, hit, err := s.cachedStemPaths(ctx, id, mode)
 		if hit {
 			s.batchAdd(func(b *model.BatchSeparationStatus) { b.Skipped++ })
 			continue
@@ -599,8 +624,12 @@ func (s *Service) runBatch(ctx context.Context, ids []string) {
 			s.batchAdd(func(b *model.BatchSeparationStatus) { b.Failed++ })
 			continue
 		}
-		s.setStatus(s.separationStatus(id, model.SeparationRunning, stemPathsFor(s.stemDir(ctx, id), s.stemMode())))
-		s.runSeparation(ctx, id, s.stemMode())
+		s.setStatus(s.separationStatus(id, model.SeparationRunning, stemPathsFor(s.stemDir(ctx, id), mode)))
+		songCtx, cancelSong := context.WithCancel(ctx)
+		s.mu.Lock()
+		s.cancels[id] = cancelSong
+		s.mu.Unlock()
+		s.runSeparation(songCtx, id, mode)
 		s.mu.Lock()
 		st := s.statuses[id]
 		s.mu.Unlock()
@@ -616,23 +645,17 @@ func (s *Service) runBatch(ctx context.Context, ids []string) {
 		s.batchAdd(func(b *model.BatchSeparationStatus) { b.CurrentPercent = st.Percent })
 		s.publishBatch()
 	}
-	final := s.batchAdd(func(b *model.BatchSeparationStatus) { b.CurrentSongID, b.CurrentPercent = nil, 0 })
+	final := s.batchAdd(func(b *model.BatchSeparationStatus) {
+		if ctx.Err() != nil {
+			b.Skipped += b.Total - b.Completed - b.Skipped - b.Failed
+		}
+		b.CurrentSongID, b.CurrentPercent = nil, 0
+	})
 	s.mu.Lock()
 	s.batchRunning = false
 	s.batchCancel = nil
 	s.mu.Unlock()
 	publishStatus(s.hooks.Batch, final)
-}
-func (s *Service) CancelBatch(context.Context) error {
-	s.mu.Lock()
-	cancel := s.batchCancel
-	running := s.batchRunning
-	s.mu.Unlock()
-	if !running || cancel == nil {
-		return errors.New("batch separation is not running")
-	}
-	cancel()
-	return nil
 }
 
 func (s *Service) stemsRoot(ctx context.Context) string {

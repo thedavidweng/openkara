@@ -634,7 +634,8 @@
       "download": "Baixar",
       "highQuality": "Qualidade superior",
       "standard": "Padrão",
-      "model": "Modelo"
+      "model": "Modelo",
+      "runtimeRequired": "Mecanismo de separação necessário para a separação de faixas por IA."
     },
     "runtime": {
       "label": "Mecanismo de separação",
@@ -657,7 +658,10 @@
         "description": "Escolha como as atualizações do mecanismo de separação são tratadas. Aplicar uma atualização sempre requer reiniciar.",
         "manual": "Manualmente",
         "notify": "Notificar",
-        "autoDownload": "Download automático"
+        "autoDownload": "Download automático",
+        "manualDescription": "Verificar atualizações somente quando você pedir.",
+        "notifyDescription": "Verificar na inicialização e avisar quando houver uma atualização disponível.",
+        "autoDownloadDescription": "Baixar atualizações automaticamente; aplicá-las na próxima reinicialização."
       },
       "banner": {
         "updateReady": "Uma atualização do mecanismo de separação está pronta. Reinicie para aplicá-la.",
@@ -679,7 +683,13 @@
       "updates": "Atualizações do mecanismo de separação",
       "updatesDescription": "Verificar se há um mecanismo de separação mais recente.",
       "runtime": "Mecanismo de separação",
-      "restartButton": "Reiniciar para aplicar"
+      "restartButton": "Reiniciar para aplicar",
+      "description": "A biblioteca de runtime que viabiliza a separação de faixas por IA.",
+      "statusReadFailed": "Não foi possível ler o status do runtime.",
+      "version": "Versão {{version}}",
+      "checking": "Verificando atualizações...",
+      "checkFailed": "Falha na verificação de atualizações.",
+      "candidateReadyRestartRequired": "A atualização do runtime {{version}} está preparada. Reinicie para aplicá-la."
     },
     "hideBatchSeparate": {
       "hide": "Ocultar “Separar tudo”",
@@ -816,7 +826,13 @@
       "note": "As alterações entram em vigor na próxima separação.",
       "acceleration": "Aceleração",
       "webgpuPlain": "Placa de vídeo",
-      "xnnpackPlain": "CPU otimizada"
+      "xnnpackPlain": "CPU otimizada",
+      "cpuDescription": "Somente software — funciona em todos os dispositivos, mais lento",
+      "xnnpack": "XNNPACK",
+      "xnnpackDescription": "CPU acelerada por SIMD — mais rápido em Apple Silicon e x86 moderno",
+      "webgpuDescription": "Aceleração WebGPU",
+      "incompatible": "Incompatível",
+      "incompatibleWarning": "Este provedor não é compatível com este dispositivo. Mude para CPU em Configurações."
     },
     "integrity": {
       "checkButton": "Verificar integridade da biblioteca",
@@ -981,7 +997,8 @@
     "removedFromPlaylistToast": "{{count}} música(s) removida(s) da playlist.",
     "section": "Suas playlists",
     "newPlaylist": "Nova playlist…",
-    "removeFromPlaylist": "Remover da playlist"
+    "removeFromPlaylist": "Remover da playlist",
+    "deleteMessage": "As músicas da playlist não serão removidas da sua biblioteca."
   },
   "rotation": {
     "assignSinger": "Atribuir cantor",

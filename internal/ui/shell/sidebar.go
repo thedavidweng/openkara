@@ -149,8 +149,12 @@ func playlistRows(store *appstate.Store, theme uikit.Theme, tracks *ui.Signal[ma
 	navSection(true, func() {
 		ui.Row().Style(s.Align(s.Center), s.Padding(0, 6.5, 3.25, 6.5), s.NoShrink(true)).Children(func() {
 			txt(tr(store, "playlist.section"), 11, theme.TextDim, s.FontWeight(s.Medium), s.LetterSpacing(0.2), s.Grow(1))
-			ui.Button("+").Label(tr(store, "a11y.createPlaylist")).Tooltip(tr(store, "playlist.create")).OnClick(func() { createPlaylistDialog(store, nil) }).Style(
-				s.Width(24), s.MinWidth(24), s.Height(24), s.MinHeight(24), s.Padding(0), s.Radius(6), s.BorderWidth(0), s.Background(s.Transparent), s.FontSize(15), s.TextColor(theme.TextDim), s.Cursor(s.CursorPointer),
+			createLabel := func() string {
+				store.Locale.Get()
+				return "+ " + tr(store, "playlist.create")
+			}
+			ui.Button(createLabel).Label(createLabel).Tooltip(tr(store, "playlist.create")).OnClick(func() { createPlaylistDialog(store, nil) }).Style(
+				s.MinWidth(24), s.Height(24), s.MinHeight(24), s.Padding(0, 2), s.Radius(6), s.BorderWidth(0), s.Background(s.Transparent), s.FontSize(11), s.TextColor(theme.Accent), s.Cursor(s.CursorPointer),
 				s.Hover(s.TextColor(theme.Text), s.Background(theme.GhostHover)), s.Pressed(s.TextColor(theme.Text), s.Background(theme.GhostHover)))
 		})
 		ui.Dynamic(func() {
@@ -161,9 +165,13 @@ func playlistRows(store *appstate.Store, theme uikit.Theme, tracks *ui.Signal[ma
 			}
 			for _, playlist := range playlists {
 				playlist := playlist
-				navRow(theme, listMusicSVG, theme.TextDim, playlist.Name, fmt.Sprint(playlist.SongCount), store.ActivePlaylistID.Get() == playlist.ID, nil, func() {
+				row := navRow(theme, listMusicSVG, theme.TextDim, playlist.Name, fmt.Sprint(playlist.SongCount), store.ActivePlaylistID.Get() == playlist.ID, nil, func() {
 					activateContentView(store, appstate.ViewLibrary, "", playlist.ID)
 					loadPlaylistTracks(store, playlist.ID, tracks)
+				})
+				attachContextMenu(row, func(m *ui.Menu) {
+					m.Item(tr(store, "playlist.rename")).OnClick(func() { renamePlaylistDialog(store, playlist) })
+					m.Item(tr(store, "playlist.delete")).Danger().OnClick(func() { confirmDeletePlaylist(store, playlist) })
 				})
 			}
 		})
@@ -316,6 +324,11 @@ func changePlaylistSongs(store *appstate.Store, playlistID string, ids []string,
 		} else if err := store.Services.Library.AddSongsToPlaylist(ctx, playlistID, ids); err != nil {
 			return err
 		}
+		key := "playlist.addedToast"
+		if remove {
+			key = "playlist.removedFromPlaylistToast"
+		}
+		store.Notify(appstate.ToastSuccess, tr(store, key, map[string]any{"count": len(ids)}), "")
 		store.RefreshLibrary()
 		loadAllPlaylistTracks(store, playlistTracks)
 		return nil
@@ -512,6 +525,13 @@ func compressSongToTwoStem(store *appstate.Store, song model.Song) {
 	})
 }
 
+func reSeparateSong(store *appstate.Store, song model.Song, mode model.StemMode) {
+	stemOperation(store, "Re-separate", func(ctx context.Context) error {
+		_, err := store.Services.Separator.ReSeparate(ctx, song.Hash, mode)
+		return err
+	})
+}
+
 func cancelSongSeparation(store *appstate.Store, song model.Song) {
 	stemOperation(store, "Cancel separation", func(ctx context.Context) error { return store.Services.Separator.Cancel(ctx, song.Hash) })
 }
@@ -655,12 +675,12 @@ func railSortMode(mode config.LibrarySortMode) config.LibrarySortMode {
 	return ""
 }
 
-func resolveAlphabetIndex(index map[string]int, requested string) (int, bool) {
+func resolveAlphabetIndex(index map[string]int, requested string) (int, string, bool) {
 	if len(index) == 0 {
-		return 0, false
+		return 0, "", false
 	}
 	if i, ok := index[requested]; ok {
-		return i, true
+		return i, requested, true
 	}
 	buckets := strings.Split("ABCDEFGHIJKLMNOPQRSTUVWXYZ#", "")
 	pos := slices.Index(buckets, requested)
@@ -668,12 +688,12 @@ func resolveAlphabetIndex(index map[string]int, requested string) (int, bool) {
 		for _, try := range []int{pos + d, pos - d} {
 			if try >= 0 && try < len(buckets) {
 				if i, ok := index[buckets[try]]; ok {
-					return i, true
+					return i, buckets[try], true
 				}
 			}
 		}
 	}
-	return 0, false
+	return 0, "", false
 }
 
 func emptyLibrary(store *appstate.Store, theme uikit.Theme) ui.Element {
@@ -691,6 +711,13 @@ var (
 	railFade   = &ui.Transition{Animation: ui.Animation{Duration: 220 * time.Millisecond, Ease: railEase}, Opacity: true}
 	letterGlow = &ui.Transition{Animation: ui.Animation{Duration: 140 * time.Millisecond, Ease: railEase}, Colors: true}
 )
+
+func emptyPlaylist(store *appstate.Store, theme uikit.Theme) ui.Element {
+	return ui.Column().Style(s.Align(s.Center), s.Justify(s.Center), s.Gap(9.75), s.Padding(26, 13), s.Grow(1)).Children(func() {
+		uikit.Icon(uikit.IconMusic, 32).Style(s.TextColor(theme.TextDimmer))
+		txt(tr(store, "playlist.empty"), 12, theme.TextDim, s.TextAlign(s.Center))
+	})
+}
 
 func songList(store *appstate.Store, theme uikit.Theme, playlistTracks *ui.Signal[map[string][]string], libraryFilter *ui.Signal[string]) ui.Element {
 	visible := ui.NewMemoFunc(func() []model.Song {
@@ -750,7 +777,20 @@ func songList(store *appstate.Store, theme uikit.Theme, playlistTracks *ui.Signa
 			}),
 		)
 
-		ui.Column().Label(tr(store, "sidebar.alphabetRail.label")).Hidden(func() bool { return !showRail() }).Style(
+		railButtons := map[string]ui.Element{}
+		jumpToLetter := func(letter string) {
+			if i, bucket, ok := resolveAlphabetIndex(alphabetIndex(visible.Peek(), store.SortMode.Peek()), letter); ok {
+				for railLetter, button := range railButtons {
+					if railLetter == bucket {
+						button.Current(ui.CurrentItem)
+					} else {
+						button.Current(ui.CurrentNone)
+					}
+				}
+				list.ScrollTo(i, s.Start)
+			}
+		}
+		rail := ui.Column().FocusGroup(ui.Vertical).Role(ui.RoleNavigation).Label(tr(store, "sidebar.alphabetRail.label")).Hidden(func() bool { return !showRail() }).Style(
 			s.Position(s.Absolute), s.Right(2), s.Top(6.5), s.Bottom(6.5), s.Width(22), s.NoShrink(true), s.Align(s.Center), s.Overflow(s.Clip),
 			s.Dynamic(func() s.Attr {
 				if scrolling.Get() {
@@ -758,20 +798,84 @@ func songList(store *appstate.Store, theme uikit.Theme, playlistTracks *ui.Signa
 				}
 				return s.Opacity(0)
 			}),
-			s.Hover(s.Opacity(1)), s.FocusWithin(s.Opacity(1)), ui.Animate(railFade)).Children(func() {
+			s.Hover(s.Opacity(1)), s.FocusWithin(s.Opacity(1)), ui.Animate(railFade))
+		scrubbing := false
+		scrubMoved := false
+		suppressClick := false
+		bucketAtWindowY := func(windowY float32) string {
+			bounds := rail.Bounds()
+			if bounds.H <= 0 {
+				return "#"
+			}
+			index := int((windowY - bounds.Y) * 27 / bounds.H)
+			if index < 0 {
+				index = 0
+			}
+			if index > 26 {
+				index = 26
+			}
+			return string("ABCDEFGHIJKLMNOPQRSTUVWXYZ#"[index])
+		}
+		scrubPointer := func(ev ui.PointerEvent) {
+			switch ev.Kind {
+			case ui.PointerPress:
+				if ev.Button == 0 {
+					scrubbing = true
+					scrubMoved = false
+					jumpToLetter(bucketAtWindowY(ev.Window.Y))
+				}
+			case ui.PointerMove:
+				if scrubbing {
+					scrubMoved = true
+					jumpToLetter(bucketAtWindowY(ev.Window.Y))
+				}
+			case ui.PointerRelease:
+				if scrubbing && scrubMoved {
+					suppressClick = true
+				}
+				scrubbing = false
+			case ui.PointerCancel:
+				scrubbing = false
+			}
+		}
+		rail.OnKey(func(k ui.KeyEvent) bool {
+			if k.Mods != 0 || k.Key < ui.KeyA || k.Key > ui.KeyZ {
+				return false
+			}
+			letter := string(rune('A' + int(k.Key-ui.KeyA)))
+			if button, ok := railButtons[letter]; ok {
+				button.Focus()
+			}
+			jumpToLetter(letter)
+			return true
+		})
+		rail.Children(func() {
 			for _, letter := range strings.Split("ABCDEFGHIJKLMNOPQRSTUVWXYZ#", "") {
-				ui.Button(letter).Label(tr(store, "sidebar.alphabetRail.jumpTo", map[string]any{"letter": letter})).OnClick(func() {
-					if i, ok := resolveAlphabetIndex(alphabetIndex(visible.Peek(), store.SortMode.Peek()), letter); ok {
-						list.ScrollTo(i, s.Start)
+				button := ui.Button(letter).Label(tr(store, "sidebar.alphabetRail.jumpTo", map[string]any{"letter": letter})).OnPointer(scrubPointer).OnClick(func() {
+					if suppressClick {
+						suppressClick = false
+						return
 					}
-				}).Style(s.Width(22), s.Grow(1), s.MinHeight(0.01), s.Padding(0), s.BorderWidth(0), s.FontSize(9), s.LineHeight(1),
+					jumpToLetter(letter)
+				}).Style(
+					s.Width(22), s.Grow(1), s.MinHeight(0.01), s.Padding(0), s.BorderWidth(0), s.FontSize(9), s.LineHeight(1),
 					s.Background(s.Transparent), s.TextColor(theme.TextDimmer),
 					s.Hover(s.TextColor(theme.Text), s.Background(s.Transparent)),
 					s.FocusVisible(s.TextColor(theme.Accent)), ui.Animate(letterGlow))
+				railButtons[letter] = button
 			}
 		})
 
-		emptyLibrary(store, theme).Hidden(func() bool { return len(visible.Get()) != 0 }).Style(s.Position(s.Absolute), s.Left(0), s.Right(0), s.Top(0), s.Bottom(0))
+		ui.Dynamic(func() {
+			if len(visible.Get()) != 0 {
+				return
+			}
+			if store.ActivePlaylistID.Get() != "" && strings.TrimSpace(store.SearchQuery.Get()) == "" {
+				emptyPlaylist(store, theme).Style(s.Position(s.Absolute), s.Left(0), s.Right(0), s.Top(0), s.Bottom(0))
+			} else {
+				emptyLibrary(store, theme).Style(s.Position(s.Absolute), s.Left(0), s.Right(0), s.Top(0), s.Bottom(0))
+			}
+		})
 	})
 }
 
@@ -875,6 +979,113 @@ func syncChoiceBanner(store *appstate.Store, theme uikit.Theme) {
 	})
 }
 
+func batchProgressFraction(batch model.BatchSeparationStatus) float64 {
+	if batch.Total <= 0 {
+		return 0
+	}
+	done := float64(batch.Completed + batch.Skipped + batch.Failed)
+	if batch.CurrentSongID != nil {
+		done += float64(batch.CurrentPercent) / 100
+	}
+	return max(0, min(1, done/float64(batch.Total)))
+}
+
+func cancelBatchSeparation(store *appstate.Store) {
+	if store.Services != nil && store.Services.Separator != nil {
+		store.Run("Cancel batch separation", func(ctx context.Context) error { return store.Services.Separator.CancelBatch(ctx) })
+	}
+}
+
+func firstRunningSeparation(store *appstate.Store) (model.SeparationStatus, bool) {
+	statuses := store.SeparationProgress.Get()
+	ids := make([]string, 0, len(statuses))
+	for id := range statuses {
+		ids = append(ids, id)
+	}
+	slices.Sort(ids)
+	for _, id := range ids {
+		if status := statuses[id]; status.State == model.SeparationRunning {
+			return status, true
+		}
+	}
+	return model.SeparationStatus{}, false
+}
+
+func separationBatchButton(store *appstate.Store, theme uikit.Theme, label string, upgrade bool) {
+	ui.Row().Style(s.Width(s.Percent(100)), s.Padding(8, 13), s.BorderWidth(1, 0, 0, 0), s.BorderColor(theme.Border), s.NoShrink(true)).Children(func() {
+		ui.Button(label).Label(label).OnClick(func() {
+			if upgrade {
+				confirmSeparateAll(store, true)
+			} else {
+				separateAllSongs(store)
+			}
+		}).Style(s.Width(s.Percent(100)), s.MinHeight(28), s.FontSize(12))
+	})
+}
+
+func separationTaskBar(store *appstate.Store, theme uikit.Theme) {
+	ui.Dynamic(func() {
+		store.Locale.Get()
+		batch := store.BatchSeparation.Get()
+		plan := batchFooterPlanFor(store)
+		if batchSeparationInProgress(batch) {
+			current := min(batch.Total, batch.Completed+batch.Skipped+batch.Failed+1)
+			ui.Row().Label(tr(store, "sidebar.separating", map[string]any{"current": current, "total": batch.Total})).Style(s.Width(s.Percent(100)), s.Align(s.Center), s.Gap(6.5), s.Padding(8, 13), s.BorderWidth(1, 0, 0, 0), s.BorderColor(theme.Border), s.NoShrink(true)).Children(func() {
+				ui.Column().Style(s.Grow(1), s.MinWidth(0.01), s.Gap(4)).Children(func() {
+					txt(tr(store, "sidebar.separating", map[string]any{"current": current, "total": batch.Total}), 11, theme.Text)
+					ui.ProgressBar(batchProgressFraction(batch)).Style(s.Width(s.Percent(100)), s.Height(3.25))
+				})
+				ui.Button(tr(store, "common.cancel")).Label(tr(store, "common.cancel")).OnClick(func() { cancelBatchSeparation(store) }).Style(s.MinHeight(22), s.FontSize(11))
+			})
+			return
+		}
+		if batch.Total > 0 {
+			label := tr(store, "sidebar.separationComplete", map[string]any{"done": batch.Completed})
+			if batch.Skipped > 0 {
+				label += ", " + tr(store, "sidebar.skipped", map[string]any{"count": batch.Skipped})
+			}
+			if batch.Failed > 0 {
+				label += ", " + tr(store, "sidebar.failed", map[string]any{"count": batch.Failed})
+			}
+			ui.Row().Label(label).Style(s.Width(s.Percent(100)), s.Justify(s.Center), s.Padding(8, 13), s.BorderWidth(1, 0, 0, 0), s.BorderColor(theme.Border), s.NoShrink(true)).Children(func() {
+				txt(label, 11, theme.TextDim, s.TextAlign(s.Center))
+			})
+			return
+		}
+		if !plan.Hide {
+			if plan.ShowUpgrade {
+				separationBatchButton(store, theme, tr(store, "sidebar.upgradeAll"), true)
+			} else {
+				separationBatchButton(store, theme, tr(store, "sidebar.separateAll")+" ("+stemModeLabel(store)+")", false)
+			}
+			return
+		}
+		status, running := firstRunningSeparation(store)
+		if !running {
+			return
+		}
+		title := status.SongID
+		for _, song := range store.Songs.Get() {
+			if song.Hash == status.SongID {
+				title = displayTitle(song)
+				break
+			}
+		}
+		label := tr(store, "songProperties.separating") + " " + title
+		ui.Row().Label(label).Style(s.Width(s.Percent(100)), s.Align(s.Center), s.Gap(6.5), s.Padding(8, 13), s.BorderWidth(1, 0, 0, 0), s.BorderColor(theme.Border), s.NoShrink(true)).Children(func() {
+			ui.Column().Style(s.Grow(1), s.MinWidth(0.01), s.Gap(4)).Children(func() {
+				txt(label, 11, theme.Text, s.Ellipsis("…"))
+				ui.ProgressBar(float64(status.Percent)/100).Style(s.Width(s.Percent(100)), s.Height(3.25))
+			})
+			ui.Button(tr(store, "common.cancel")).Label(tr(store, "common.cancel")).OnClick(func() {
+				if store.Services != nil && store.Services.Separator != nil {
+					store.Run("Cancel separation", func(ctx context.Context) error { return store.Services.Separator.Cancel(ctx, status.SongID) })
+				}
+			}).Style(s.MinHeight(22), s.FontSize(11))
+		})
+	})
+}
+
 func stemModeLabel(store *appstate.Store) string {
 	if currentStemMode(store) == model.StemModeTwo {
 		return tr(store, "sidebar.twoStem")
@@ -889,18 +1100,6 @@ func confirmSeparateAll(store *appstate.Store, upgrade bool) {
 		title, message, confirm = tr(store, "sidebar.confirmUpgrade.title"), tr(store, "sidebar.confirmUpgrade.message"), tr(store, "sidebar.confirmUpgrade.confirm")
 	}
 	askConfirm(title, message, confirm, false, func() { separateAllSongs(store) })
-}
-
-func libraryActionsButton(store *appstate.Store, theme uikit.Theme) ui.Element {
-	button := ui.Button("").Label(tr(store, "a11y.libraryActions")).Tooltip(tr(store, "a11y.libraryActions")).Style(
-		s.Width(24), s.MinWidth(24), s.Height(24), s.MinHeight(24), s.Padding(0), s.Radius(6), s.BorderWidth(0), s.Background(s.Transparent), s.TextColor(theme.TextDim), s.Cursor(s.CursorPointer),
-		s.Hover(s.Background(theme.GhostHover), s.TextColor(theme.Text)))
-	attachContextMenu(button, func(m *ui.Menu) {
-		plan := batchFooterPlanFor(store)
-		label := tr(store, "sidebar.separateAllMenu")
-		m.Item(label).OnClick(func() { confirmSeparateAll(store, plan.ShowUpgrade) }).Disabled(len(filterSongs(store.Songs.Peek(), separable)) == 0)
-	})
-	return button.Children(func() { txt("⋯", 15, theme.TextDim, s.TextAlign(s.Center)) })
 }
 
 func searchCapableSource(source model.StreamingSource) bool {
@@ -921,7 +1120,7 @@ func hasSearchCapableSource(sources []model.StreamingSource) bool {
 func searchBox(store *appstate.Store, theme uikit.Theme) ui.Element {
 	return ui.Column().Style(s.Padding(9.75), s.NoShrink(true), s.Gap(3.25)).Children(func() {
 		field := uikit.ProtectTextInput(ui.SearchField(store.SearchQuery).Placeholder(tr(store, "common.search")))
-		field.Label(tr(store, "a11y.searchLibrary"))
+		field.Label(tr(store, "common.search"))
 		field.Style(s.Width(s.Percent(100)), s.FontSize(13))
 		field.OnSubmit(func() {
 			if strings.TrimSpace(store.SearchQuery.Peek()) != "" && hasSearchCapableSource(store.StreamingSources.Peek()) {
@@ -1009,7 +1208,7 @@ func sortSelector(store *appstate.Store, theme uikit.Theme) ui.Element {
 			update(func() { sortSignal.Set(option) })
 		}
 	})
-	return ui.Select(sortSignal, []string{tr(store, "sidebar.sortMode.recently_imported"), tr(store, "sidebar.sortMode.title_asc"), tr(store, "sidebar.sortMode.artist_asc")}).Style(
+	return ui.Select(sortSignal, []string{tr(store, "sidebar.sortMode.recently_imported"), tr(store, "sidebar.sortMode.title_asc"), tr(store, "sidebar.sortMode.artist_asc")}).Label(tr(store, "sidebar.sortMode.label")).Style(
 		s.Radius(8), s.Padding(1.625, 4.875), s.FontSize(11), s.TextColor(theme.Text), s.NoShrink(true), controlSurface(theme))
 }
 
@@ -1019,7 +1218,6 @@ func localMusicSection(store *appstate.Store, theme uikit.Theme, playlistTracks 
 			ui.Row().Style(s.Align(s.Center), s.Gap(4.875), s.Padding(0, 6.5, 3.25, 6.5), s.NoShrink(true)).Children(func() {
 				txt(tr(store, "sidebar.localMusic"), 11, theme.TextDim, s.FontWeight(s.Medium), s.LetterSpacing(0.2), s.Grow(1))
 				sortSelector(store, theme)
-				libraryActionsButton(store, theme)
 			})
 		})
 		syncChoiceBanner(store, theme)
@@ -1052,6 +1250,7 @@ func Sidebar(store *appstate.Store) ui.Element {
 			streamingSourceRows(store, theme)
 			playlistRows(store, theme, playlistTracks)
 			localMusicSection(store, theme, playlistTracks, libraryFilter)
+			separationTaskBar(store, theme)
 		})
 
 		rail := ui.Box().Label(tr(store, "sidebar.resize")).Focusable().Style(

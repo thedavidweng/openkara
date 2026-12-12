@@ -133,6 +133,11 @@ func (s *Service) AddRemoteLibrary(ctx context.Context, candidate model.RemoteLi
 		_ = db.Close()
 	}
 	lib.CachedDBPath = &dbPath
+	if candidate.Provider == model.RemoteProviderWebDAV {
+		if err := ensureWebDAVRemoteRoot(ctx, connection.ServerURL, candidate.RemoteRootLocator, connection.CredentialKey, connection.WebDAVPassword, s.client); err != nil {
+			return model.LibraryRegistrySnapshot{}, err
+		}
+	}
 	if err := upsertActiveLibrary(s.cfg, lib); err != nil {
 		return model.LibraryRegistrySnapshot{}, err
 	}
@@ -261,15 +266,15 @@ func (s *Service) CreateRemoteLibrary(ctx context.Context, provider model.Remote
 // provider-level recursive delete operation that the snapshot Store boundary
 // does not expose.
 func (s *Service) persistSessionCredentials(libraryID string, provider model.RemoteProvider, connection model.RemoteConnectionConfig) {
+	if provider == model.RemoteProviderWebDAV {
+		_ = saveWebDAVSecret(s.creds, libraryID, connection.CredentialKey, connection.WebDAVPassword)
+		return
+	}
 	for _, session := range s.sessions {
 		if session.provider != provider || session.state != model.RemoteAuthReady {
 			continue
 		}
-		if provider == model.RemoteProviderWebDAV {
-			_ = saveWebDAVSecret(s.creds, libraryID, connection.CredentialKey, connection.WebDAVPassword)
-		} else {
-			_ = saveOAuthSecret(s.creds, libraryID, oauthSecret{AccessToken: session.accessToken, RefreshToken: session.refreshToken, AccessTokenExpiresAtMS: session.expiresTokenMS})
-		}
+		_ = saveOAuthSecret(s.creds, libraryID, oauthSecret{AccessToken: session.accessToken, RefreshToken: session.refreshToken, AccessTokenExpiresAtMS: session.expiresTokenMS})
 	}
 }
 
@@ -318,6 +323,11 @@ func (s *Service) resetRuntime(libraryID string) {
 func (s *Service) RelocateRemoteLibrary(ctx context.Context, libraryID string, candidate model.RemoteLibraryCandidate, connection model.RemoteConnectionConfig) (model.LibraryRegistrySnapshot, error) {
 	if candidate.RemoteRootLocator == "" {
 		return model.LibraryRegistrySnapshot{}, errors.New("new remote root is empty")
+	}
+	if candidate.Provider == model.RemoteProviderWebDAV {
+		if err := ensureWebDAVRemoteRoot(ctx, connection.ServerURL, candidate.RemoteRootLocator, connection.CredentialKey, connection.WebDAVPassword, s.client); err != nil {
+			return model.LibraryRegistrySnapshot{}, err
+		}
 	}
 	updated, err := s.replaceRemoteRegistration(libraryID, candidate, connection)
 	if err != nil {

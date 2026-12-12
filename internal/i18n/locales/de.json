@@ -605,9 +605,9 @@
     "stemMode": {
       "label": "Stem-Trennungsmodus",
       "description": "Legt fest, wie neue Songs getrennt werden. Vier Stems sind der Standard — das Modell gibt bei gleicher Verarbeitungszeit nativ vier Stems aus. Vorhandene Trennungen sind nicht betroffen, und Songs können später auf zwei Stems komprimiert werden, um Speicherplatz zu sparen.",
-      "twoStem": "2 Stems",
+      "twoStem": "2-Stem",
       "twoStemDescription": "Gesang + Begleitung",
-      "fourStem": "4 Stems",
+      "fourStem": "4-Stem",
       "fourStemDescription": "Gesang + Schlagzeug + Bass + Sonstiges",
       "fourStemPlain": "Gesang, Schlagzeug, Bass und Sonstiges",
       "twoStemPlain": "Gesang und Begleitung",
@@ -616,7 +616,7 @@
     "modelVariant": {
       "label": "KI-Modell",
       "description": "Wählen Sie zwischen schnellerer Verarbeitung und höherer Trennungsqualität.",
-      "htdemucs": "Standardqualität",
+      "htdemucs": "Standard",
       "htdemucsDescription": "Standardmäßige Balance aus Geschwindigkeit und Qualität",
       "htdemucsFt": "Feinabgestimmt (experimentell)",
       "htdemucsFtDescription": "Kann Artefakte in Begleitspuren erzeugen",
@@ -633,7 +633,8 @@
       "download": "Herunterladen",
       "highQuality": "Höhere Qualität",
       "standard": "Standardqualität",
-      "model": "Trennmodell"
+      "model": "Trennmodell",
+      "runtimeRequired": "Trennmodul für die KI-Stem-Trennung erforderlich."
     },
     "runtime": {
       "label": "Trennmodul",
@@ -656,7 +657,10 @@
         "description": "Lege fest, wie Trennmodul-Updates gehandhabt werden. Das Anwenden eines Updates erfordert immer einen Neustart.",
         "manual": "Manuell",
         "notify": "Benachrichtigen",
-        "autoDownload": "Automatisch herunterladen"
+        "autoDownload": "Automatisch herunterladen",
+        "manualDescription": "Nur nach Updates suchen, wenn Sie danach fragen.",
+        "notifyDescription": "Beim Start prüfen und Sie informieren, wenn ein Update verfügbar ist.",
+        "autoDownloadDescription": "Updates automatisch herunterladen; beim nächsten Neustart anwenden."
       },
       "banner": {
         "updateReady": "Ein Trennmodul-Update ist bereit. Starte neu, um es anzuwenden.",
@@ -678,7 +682,13 @@
       "updates": "Trennmodul-Updates",
       "updatesDescription": "Prüfe, ob ein neueres Trennmodul verfügbar ist.",
       "runtime": "Trennmodul",
-      "restartButton": "Zum Anwenden neu starten"
+      "restartButton": "Zum Anwenden neu starten",
+      "description": "Die Laufzeitbibliothek, die die KI-Stem-Trennung antreibt.",
+      "statusReadFailed": "Runtime-Status konnte nicht gelesen werden.",
+      "version": "Version {{version}}",
+      "checking": "Nach Updates wird gesucht…",
+      "checkFailed": "Update-Prüfung fehlgeschlagen.",
+      "candidateReadyRestartRequired": "Runtime-Update {{version}} ist bereitgestellt. Starte neu, um es anzuwenden."
     },
     "hideBatchSeparate": {
       "hide": "„Alle trennen“ ausblenden",
@@ -774,7 +784,7 @@
       "deleteLyricsDescription": "Alle abgerufenen und zwischengespeicherten Liedtexte entfernen. Liedtexte werden beim Abspielen der Songs erneut abgerufen.",
       "deleteLyricsButton": "Liedtexte löschen",
       "downgradeStems": "Alle auf 2 Stems herabstufen",
-      "downgradeStemsDescription": "Entfernt Schlagzeug-, Bass- und Sonstiges-Stems aus allen Songs mit 4 Stems. Gesang und Begleitung bleiben erhalten.",
+      "downgradeStemsDescription": "Entfernt Schlagzeug-, Bass- und Sonstiges-Stems aus allen 4-Stem-Songs. Gesang und Begleitung bleiben erhalten.",
       "downgradeStemsButton": "Alle herabstufen",
       "deleteModelStandard": "Standardmodell löschen",
       "deleteModelHQ": "Hochqualitätsmodell löschen",
@@ -815,7 +825,13 @@
       "note": "Änderungen werden bei der nächsten Trennung wirksam.",
       "acceleration": "Beschleunigung",
       "webgpuPlain": "Grafikkarte",
-      "xnnpackPlain": "Optimierte CPU"
+      "xnnpackPlain": "Optimierte CPU",
+      "cpuDescription": "Nur Software — funktioniert auf allen Geräten, am langsamsten",
+      "xnnpack": "XNNPACK",
+      "xnnpackDescription": "SIMD-beschleunigte CPU — schneller auf Apple Silicon und modernem x86",
+      "webgpuDescription": "WebGPU-Beschleunigung",
+      "incompatible": "Nicht kompatibel",
+      "incompatibleWarning": "Dieser Anbieter ist mit diesem Gerät nicht kompatibel. Wechseln Sie in den Einstellungen zu CPU."
     },
     "integrity": {
       "checkButton": "Bibliotheksintegrität prüfen",
@@ -979,7 +995,8 @@
     "removedFromPlaylistToast": "{{count}} Song(s) aus der Playlist entfernt.",
     "section": "Wiedergabelisten",
     "newPlaylist": "Neue Playlist…",
-    "removeFromPlaylist": "Aus Playlist entfernen"
+    "removeFromPlaylist": "Aus Playlist entfernen",
+    "deleteMessage": "Songs in der Playlist werden nicht aus deiner Bibliothek entfernt."
   },
   "rotation": {
     "assignSinger": "Sänger zuweisen",

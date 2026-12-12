@@ -53,6 +53,9 @@ func (p *WebDAVProvider) objectURL(objectPath string) (string, error) {
 	return out.String(), nil
 }
 func (p *WebDAVProvider) request(ctx context.Context, method, objectPath string, body io.Reader, headers map[string]string) (*http.Response, error) {
+	return p.requestWithLength(ctx, method, objectPath, body, headers, -1)
+}
+func (p *WebDAVProvider) requestWithLength(ctx context.Context, method, objectPath string, body io.Reader, headers map[string]string, size int64) (*http.Response, error) {
 	objectURL, err := p.objectURL(objectPath)
 	if err != nil {
 		return nil, err
@@ -60,6 +63,9 @@ func (p *WebDAVProvider) request(ctx context.Context, method, objectPath string,
 	req, err := http.NewRequestWithContext(ctx, method, objectURL, body)
 	if err != nil {
 		return nil, err
+	}
+	if size >= 0 {
+		req.ContentLength = size
 	}
 	if p.Username != "" || p.Password != "" {
 		req.SetBasicAuth(p.Username, p.Password)
@@ -194,7 +200,7 @@ func (p *WebDAVProvider) Put(ctx context.Context, objectPath string, r io.Reader
 		}
 		headers = map[string]string{"If-Match": revision}
 	}
-	resp, err := p.request(ctx, http.MethodPut, objectPath, r, headers)
+	resp, err := p.requestWithLength(ctx, http.MethodPut, objectPath, r, headers, size)
 	if err != nil {
 		return "", err
 	}
@@ -227,6 +233,22 @@ func hrefRelativeToRoot(rootURL, href string) (string, bool) {
 	relative, err := url.PathUnescape(strings.TrimPrefix(parsed.EscapedPath(), rootEscaped))
 	return strings.TrimSuffix(relative, "/"), err == nil
 }
+func (p *WebDAVProvider) Delete(ctx context.Context, objectPath string) error {
+	resp, err := p.request(ctx, http.MethodDelete, objectPath, nil, nil)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusNotFound {
+		return ErrNotFound
+	}
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return mapHTTPStatusError(resp, "WebDAV")
+	}
+	_, _ = io.Copy(io.Discard, resp.Body)
+	return nil
+}
+
 func (p *WebDAVProvider) ListDirs(ctx context.Context, objectPath string) ([]Dir, error) {
 	if err := validatePrefix(objectPath); err != nil {
 		return nil, err
@@ -262,16 +284,27 @@ func (p *WebDAVProvider) TestConnection(ctx context.Context) error {
 	}
 	return err
 }
-func JoinWebDAVRootURL(serverURL, rootPath string) (string, error) {
+func webDAVRelativeRootPath(serverURL, rootPath string) (string, error) {
 	parsed, err := url.Parse(serverURL)
 	if err != nil {
 		return "", err
 	}
 	serverPath := strings.Trim(parsed.Path, "/")
 	trimmed := strings.Trim(rootPath, "/")
-	relative := trimmed
 	if serverPath != "" && (trimmed == serverPath || strings.HasPrefix(trimmed, serverPath+"/")) {
-		relative = strings.TrimPrefix(strings.TrimPrefix(trimmed, serverPath), "/")
+		trimmed = strings.TrimPrefix(strings.TrimPrefix(trimmed, serverPath), "/")
+	}
+	return trimmed, nil
+}
+
+func JoinWebDAVRootURL(serverURL, rootPath string) (string, error) {
+	parsed, err := url.Parse(serverURL)
+	if err != nil {
+		return "", err
+	}
+	relative, err := webDAVRelativeRootPath(serverURL, rootPath)
+	if err != nil {
+		return "", err
 	}
 	out := *parsed
 	out.Path = path.Join(parsed.Path, relative)
@@ -282,17 +315,16 @@ func JoinWebDAVRootURL(serverURL, rootPath string) (string, error) {
 	return out.String(), nil
 }
 
-func (p *WebDAVProvider) Delete(ctx context.Context, objectPath string) error {
-	resp, err := p.request(ctx, http.MethodDelete, objectPath, nil, nil)
+// ensureWebDAVRemoteRoot creates the library folder on the server, so the
+// first upload into a new repository does not fail with 409 Conflict.
+func ensureWebDAVRemoteRoot(ctx context.Context, serverURL, rootPath, username, password string, client *http.Client) error {
+	relative, err := webDAVRelativeRootPath(serverURL, rootPath)
+	if err != nil || relative == "" {
+		return err
+	}
+	provider, err := NewWebDAVProvider(serverURL, username, password, client)
 	if err != nil {
 		return err
 	}
-	defer resp.Body.Close()
-	if resp.StatusCode == http.StatusNotFound {
-		return nil
-	}
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return mapHTTPStatusError(resp, "WebDAV")
-	}
-	return nil
+	return provider.EnsureDir(ctx, relative)
 }

@@ -51,6 +51,17 @@ func (p *queuedPoster) drain() {
 	}
 }
 
+func TestBatchCompletionTextIncludesDoneSkippedAndFailed(t *testing.T) {
+	store := appstate.NewStore(&app.Services{I18n: i18n.Must("en")}, func(fn func()) { fn() })
+	title, message := batchCompletionText(store, model.BatchSeparationStatus{Total: 6, Completed: 3, Skipped: 1, Failed: 2})
+	if title != "Batch separation complete" {
+		t.Fatalf("title %q", title)
+	}
+	if message != "3 done, 2 failed" {
+		t.Fatalf("message %q", message)
+	}
+}
+
 func drainUntil(t *testing.T, poster *queuedPoster, condition func() bool) {
 	t.Helper()
 	deadline := time.Now().Add(3 * time.Second)
@@ -169,7 +180,7 @@ func TestAppEndToEnd(t *testing.T) {
 
 	tester := ui.NewTester(func() { desktop.RootView() }, 1280, 800)
 	frame(t, tester, poster)
-	for _, want := range []string{"OpenKara", "Phase Four E2E", "Playlists", "Songs"} {
+	for _, want := range []string{"OpenKara", "Phase Four E2E", "Playlists", "All Tracks"} {
 		if !tester.HasText(want) {
 			t.Fatalf("root view missing %q; texts: %v", want, tester.Texts())
 		}

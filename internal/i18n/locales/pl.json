@@ -635,7 +635,8 @@
       "download": "Pobierz",
       "highQuality": "Wyższa jakość",
       "standard": "Standardowy",
-      "model": "Model rozdzielania"
+      "model": "Model rozdzielania",
+      "runtimeRequired": "Moduł rozdzielania jest wymagane do rozdzielania ścieżek przez AI."
     },
     "runtime": {
       "label": "Moduł rozdzielania",
@@ -658,7 +659,10 @@
         "description": "Wybierz sposób obsługi aktualizacji modułu rozdzielania. Zastosowanie aktualizacji zawsze wymaga ponownego uruchomienia.",
         "manual": "Ręcznie",
         "notify": "Powiadamiaj",
-        "autoDownload": "Pobieraj automatycznie"
+        "autoDownload": "Pobieraj automatycznie",
+        "manualDescription": "Sprawdzaj aktualizacje tylko na żądanie.",
+        "notifyDescription": "Sprawdzaj przy uruchomieniu i powiadamiaj, gdy dostępna jest aktualizacja.",
+        "autoDownloadDescription": "Pobieraj aktualizacje automatycznie; stosuj je przy następnym uruchomieniu."
       },
       "banner": {
         "updateReady": "Aktualizacja modułu rozdzielania jest gotowa. Uruchom ponownie, aby ją zastosować.",
@@ -680,7 +684,13 @@
       "updates": "Aktualizacje modułu rozdzielania",
       "updatesDescription": "Sprawdź, czy jest nowszy moduł rozdzielania.",
       "runtime": "Moduł rozdzielania",
-      "restartButton": "Uruchom ponownie, aby zastosować"
+      "restartButton": "Uruchom ponownie, aby zastosować",
+      "description": "Biblioteka środowiska uruchomieniowego napędzająca rozdzielanie ścieżek przez AI.",
+      "statusReadFailed": "Nie udało się odczytać stanu środowiska uruchomieniowego.",
+      "version": "Wersja {{version}}",
+      "checking": "Sprawdzanie aktualizacji...",
+      "checkFailed": "Sprawdzanie aktualizacji nie powiodło się.",
+      "candidateReadyRestartRequired": "Aktualizacja środowiska {{version}} jest przygotowana. Uruchom ponownie, aby ją zastosować."
     },
     "hideBatchSeparate": {
       "hide": "Ukryj „Rozdziel wszystkie”",
@@ -817,7 +827,13 @@
       "note": "Zmiany zaczną obowiązywać przy następnym rozdzielaniu.",
       "acceleration": "Przyspieszenie",
       "webgpuPlain": "Karta graficzna",
-      "xnnpackPlain": "Zoptymalizowany CPU"
+      "xnnpackPlain": "Zoptymalizowany CPU",
+      "cpuDescription": "Tylko programowo — działa na wszystkich urządzeniach, najwolniejsze",
+      "xnnpack": "XNNPACK",
+      "xnnpackDescription": "CPU z akceleracją SIMD — szybsze na Apple Silicon i nowoczesnych x86",
+      "webgpuDescription": "Akceleracja WebGPU",
+      "incompatible": "Niezgodne",
+      "incompatibleWarning": "Ten dostawca nie jest zgodny z tym urządzeniem. Przełącz na CPU w Ustawieniach."
     },
     "integrity": {
       "checkButton": "Sprawdź integralność biblioteki",
@@ -983,7 +999,8 @@
     "removedFromPlaylistToast": "Usunięto z playlisty utworów: {{count}}.",
     "section": "Playlisty",
     "newPlaylist": "Nowa playlista…",
-    "removeFromPlaylist": "Usuń z playlisty"
+    "removeFromPlaylist": "Usuń z playlisty",
+    "deleteMessage": "Utwory z playlisty nie zostaną usunięte z biblioteki."
   },
   "rotation": {
     "assignSinger": "Przypisz śpiewającego",

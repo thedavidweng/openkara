@@ -604,9 +604,9 @@
     "stemMode": {
       "label": "Mode Pemisahan Stem",
       "description": "Mengontrol bagaimana lagu baru dipisahkan. Empat-stem adalah default — model menghasilkan empat stem secara native dalam waktu pemrosesan yang sama. Pemisahan yang sudah ada tidak terpengaruh, dan lagu dapat dikompres menjadi dua stem nanti untuk menghemat ruang.",
-      "twoStem": "2 stem",
+      "twoStem": "2-Stem",
       "twoStemDescription": "Vokal + Iringan",
-      "fourStem": "4 stem",
+      "fourStem": "4-Stem",
       "fourStemDescription": "Vokal + Drum + Bass + Lainnya",
       "fourStemPlain": "Vokal, drum, bass, dan lainnya",
       "twoStemPlain": "Vokal dan iringan",
@@ -632,7 +632,8 @@
       "download": "Unduh",
       "highQuality": "Kualitas lebih tinggi",
       "standard": "Kualitas standar",
-      "model": "Model pemisahan"
+      "model": "Model pemisahan",
+      "runtimeRequired": "Komponen pemisahan diperlukan untuk pemisahan stem AI."
     },
     "runtime": {
       "label": "Komponen pemisahan",
@@ -655,7 +656,10 @@
         "description": "Pilih cara pembaruan komponen pemisahan ditangani. Menerapkan pembaruan selalu memerlukan mulai ulang.",
         "manual": "Secara manual",
         "notify": "Beri tahu",
-        "autoDownload": "Unduh otomatis"
+        "autoDownload": "Unduh otomatis",
+        "manualDescription": "Hanya periksa pembaruan saat Anda minta.",
+        "notifyDescription": "Periksa saat mulai dan beri tahu Anda ketika pembaruan tersedia.",
+        "autoDownloadDescription": "Unduh pembaruan otomatis; terapkan pada mulai ulang berikutnya."
       },
       "banner": {
         "updateReady": "Pembaruan komponen pemisahan siap. Mulai ulang untuk menerapkannya.",
@@ -677,7 +681,13 @@
       "updates": "Pembaruan komponen pemisahan",
       "updatesDescription": "Periksa komponen pemisahan yang lebih baru.",
       "runtime": "Komponen pemisahan",
-      "restartButton": "Mulai ulang untuk menerapkan"
+      "restartButton": "Mulai ulang untuk menerapkan",
+      "description": "Pustaka runtime yang menjalankan pemisahan stem AI.",
+      "statusReadFailed": "Tidak dapat membaca status runtime.",
+      "version": "Versi {{version}}",
+      "checking": "Memeriksa pembaruan...",
+      "checkFailed": "Pemeriksaan pembaruan gagal.",
+      "candidateReadyRestartRequired": "Pembaruan runtime {{version}} telah disiapkan. Mulai ulang untuk menerapkannya."
     },
     "hideBatchSeparate": {
       "hide": "Sembunyikan “Pisahkan Semua”",
@@ -814,7 +824,13 @@
       "note": "Perubahan berlaku pada pemisahan berikutnya.",
       "acceleration": "Akselerasi",
       "webgpuPlain": "Kartu grafis",
-      "xnnpackPlain": "CPU Teroptimasi"
+      "xnnpackPlain": "CPU Teroptimasi",
+      "cpuDescription": "Perangkat lunak saja — bekerja di semua perangkat, paling lambat",
+      "xnnpack": "XNNPACK",
+      "xnnpackDescription": "CPU dipercepat SIMD — lebih cepat di Apple Silicon dan x86 modern",
+      "webgpuDescription": "Akselerasi WebGPU",
+      "incompatible": "Tidak kompatibel",
+      "incompatibleWarning": "Penyedia ini tidak kompatibel dengan perangkat ini. Ganti ke CPU di Pengaturan."
     },
     "integrity": {
       "checkButton": "Periksa integritas pustaka",
@@ -977,7 +993,8 @@
     "removedFromPlaylistToast": "Menghapus {{count}} lagu dari daftar putar.",
     "section": "Playlist",
     "newPlaylist": "Daftar Putar Baru…",
-    "removeFromPlaylist": "Hapus dari Daftar Putar"
+    "removeFromPlaylist": "Hapus dari Daftar Putar",
+    "deleteMessage": "Lagu dalam playlist tidak akan dihapus dari pustaka Anda."
   },
   "rotation": {
     "assignSinger": "Tetapkan Penyanyi",

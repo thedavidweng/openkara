@@ -11,6 +11,7 @@ import (
 	"github.com/egoist/mygo"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+	"github.com/thedavidweng/openkara/internal/model"
 	appstate "github.com/thedavidweng/openkara/internal/ui/state"
 	"github.com/thedavidweng/openkara/internal/ui/uikit"
 )
@@ -126,27 +127,14 @@ func promptImport(store *appstate.Store) {
 		Multiple:    true,
 		Filters:     []mygo.FileFilter{{Name: tr(store, "library.importPrompt.audioLyricsFilter"), Extensions: importDialogExtensions}},
 	})
-	if err != nil || len(paths) == 0 {
-		return
-	}
-	expanded, err := store.Services.Library.ExpandImportPaths(context.Background(), paths)
-	if err != nil {
-		store.ReportError(tr(store, "library.importMusic"), err)
-		return
-	}
-	if expanded.SongCount <= 0 {
-		return
-	}
-	confirmed, messageErr := mygo.Dialog.Message(mygo.MessageOptions{
-		Type:          mygo.MessageWarning,
-		Title:         tr(store, "library.importPrompt.confirmTitle"),
-		Message:       tr(store, "library.importPrompt.confirmMessage", map[string]any{"songCount": expanded.SongCount}),
-		Buttons:       []string{tr(store, "library.importPrompt.confirmOk"), tr(store, "common.cancel")},
-		DefaultButton: 0,
-		CancelButton:  1,
-	})
-	if messageErr == nil && confirmed.Button == 0 {
-		ImportPaths(store, paths)
+	if err == nil && len(paths) > 0 {
+		store.RunValue(tr(store, "library.importPrompt.confirmTitle"), func(ctx context.Context) (any, error) {
+			return store.Services.Library.ExpandImportPaths(ctx, paths)
+		}, func(value any) {
+			if expanded, ok := value.(model.ExpandedImportPaths); ok {
+				confirmExpandedImport(store, expanded)
+			}
+		})
 	}
 }
 

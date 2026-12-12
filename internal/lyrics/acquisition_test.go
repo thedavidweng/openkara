@@ -233,46 +233,6 @@ func writeID3LyricsFixture(t *testing.T, path, lyrics string) {
 	}
 }
 
-func TestImportLyricsFilesMatchesStemThenMetadata(t *testing.T) {
-	server := httptest.NewServer(http.NotFoundHandler())
-	defer server.Close()
-	service := newLyricsService(t, server.URL)
-	ctx := context.Background()
-	for _, fixture := range []struct{ id, path, title, artist string }{
-		{"stem-song", "media/Track One.mp3", "Other", "Other"},
-		{"meta-song", "media/random-hash.mp3", "Exact Title", "Exact Artist"},
-	} {
-		if err := EnsureSongForTest(ctx, service.DB(), fixture.id, fixture.path, fixture.title, fixture.artist, 100000); err != nil {
-			t.Fatal(err)
-		}
-	}
-	dir := t.TempDir()
-	byStem := filepath.Join(dir, "track one.lrc")
-	byMeta := filepath.Join(dir, "unrelated-name.lrc")
-	missing := filepath.Join(dir, "missing.lrc")
-	if err := os.WriteFile(byStem, []byte("[offset:120]\n[00:01.00]stem"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(byMeta, []byte("[ti:Exact Title]\n[ar:Exact Artist]\n[offset:-40]\n[00:01.00]meta"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	result, err := service.ImportFiles(ctx, []string{byStem, byMeta, missing})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(result.Matched) != 2 || len(result.Unmatched) != 1 || result.Unmatched[0] != missing {
-		t.Fatalf("import result %#v", result)
-	}
-	stemEntry, err := service.cacheEntry(ctx, "stem-song")
-	if err != nil || stemEntry == nil || stemEntry.offsetMS != 120 || stemEntry.source != "manual" {
-		t.Fatalf("stem cache %#v %v", stemEntry, err)
-	}
-	metaEntry, err := service.cacheEntry(ctx, "meta-song")
-	if err != nil || metaEntry == nil || metaEntry.offsetMS != -40 {
-		t.Fatalf("metadata cache %#v %v", metaEntry, err)
-	}
-}
-
 func TestDeleteAllCachedLyricsReturnsCount(t *testing.T) {
 	server := httptest.NewServer(http.NotFoundHandler())
 	defer server.Close()

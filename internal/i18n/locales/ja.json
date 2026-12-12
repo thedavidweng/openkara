@@ -632,7 +632,8 @@
       "download": "ダウンロード",
       "highQuality": "高品質",
       "standard": "標準",
-      "model": "モデル"
+      "model": "モデル",
+      "runtimeRequired": "AI ステム分離には分離エンジンが必要です。"
     },
     "runtime": {
       "label": "分離エンジン",
@@ -655,7 +656,10 @@
         "description": "分離エンジン更新の処理方法を選びます。更新の適用には常に再起動が必要です。",
         "manual": "手動",
         "notify": "通知",
-        "autoDownload": "自動ダウンロード"
+        "autoDownload": "自動ダウンロード",
+        "manualDescription": "確認したときだけ更新をチェックします。",
+        "notifyDescription": "起動時にチェックし、更新が利用可能になったら知らせます。",
+        "autoDownloadDescription": "更新を自動でダウンロードし、次回の再起動時に適用します。"
       },
       "banner": {
         "updateReady": "分離エンジンの更新の準備ができました。再起動して適用してください。",
@@ -677,7 +681,13 @@
       "updates": "分離エンジンの更新",
       "updatesDescription": "新しい分離エンジンを確認します。",
       "runtime": "分離エンジン",
-      "restartButton": "再起動して適用"
+      "restartButton": "再起動して適用",
+      "description": "AI ステム分離を支えるランタイムライブラリです。",
+      "statusReadFailed": "ランタイムの状態を読み取れませんでした。",
+      "version": "バージョン {{version}}",
+      "checking": "更新を確認中...",
+      "checkFailed": "更新の確認に失敗しました。",
+      "candidateReadyRestartRequired": "ランタイム更新 {{version}} を準備しました。適用するには再起動してください。"
     },
     "hideBatchSeparate": {
       "hide": "「すべて分離」を非表示",
@@ -814,7 +824,13 @@
       "note": "変更は次回の分離から有効になります。",
       "acceleration": "処理の高速化",
       "webgpuPlain": "グラフィックスカード",
-      "xnnpackPlain": "最適化された CPU"
+      "xnnpackPlain": "最適化された CPU",
+      "cpuDescription": "ソフトウェアのみ — すべてのデバイスで動作、最も低速",
+      "xnnpack": "XNNPACK",
+      "xnnpackDescription": "SIMD で高速化された CPU — Apple Silicon や最新の x86 で高速",
+      "webgpuDescription": "WebGPU アクセラレーション",
+      "incompatible": "互換性なし",
+      "incompatibleWarning": "このプロバイダーはこのデバイスと互換性がありません。設定で CPU に切り替えてください。"
     },
     "integrity": {
       "checkButton": "ライブラリの整合性を確認",
@@ -977,7 +993,8 @@
     "removedFromPlaylistToast": "{{count}} 曲をプレイリストから削除しました。",
     "section": "プレイリスト",
     "newPlaylist": "新しいプレイリスト…",
-    "removeFromPlaylist": "プレイリストから削除"
+    "removeFromPlaylist": "プレイリストから削除",
+    "deleteMessage": "プレイリスト内の曲はライブラリから削除されません。"
   },
   "rotation": {
     "assignSinger": "シンガーを割り当て",

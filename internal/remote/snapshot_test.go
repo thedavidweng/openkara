@@ -22,16 +22,19 @@ import (
 type memoryCreds struct{ values map[string]string }
 
 func newMemoryCreds() *memoryCreds { return &memoryCreds{values: map[string]string{}} }
+
 func (m *memoryCreds) Get(service, account string) (string, error) {
 	if v := m.values[service+"/"+account]; v != "" {
 		return v, nil
 	}
 	return "", credentials.ErrNotFound
 }
+
 func (m *memoryCreds) Set(service, account, secret string) error {
 	m.values[service+"/"+account] = secret
 	return nil
 }
+
 func (m *memoryCreds) Delete(service, account string) error {
 	delete(m.values, service+"/"+account)
 	return nil
@@ -55,6 +58,7 @@ func testService(t *testing.T, appData string) *Service {
 	t.Cleanup(func() { _ = svc.Close(); _ = librarySvc.Close() })
 	return svc
 }
+
 func addSong(t *testing.T, dbRoot, mediaRoot, hash, title string) {
 	t.Helper()
 	media := filepath.Join(mediaRoot, "media", hash+".mp3")
@@ -73,7 +77,9 @@ func addSong(t *testing.T, dbRoot, mediaRoot, hash, title string) {
 		t.Fatal(err)
 	}
 }
+
 func strptr(v string) *string { return &v }
+
 func songCount(t *testing.T, dbPath string) int {
 	t.Helper()
 	db, err := sql.Open("sqlite", dbPath)
@@ -87,6 +93,7 @@ func songCount(t *testing.T, dbPath string) int {
 	}
 	return n
 }
+
 func register(t *testing.T, svc *Service, folder string) model.RegisteredLibrary {
 	t.Helper()
 	snap, err := svc.RegisterSyncedFolder(context.Background(), folder, "Shared")
@@ -101,6 +108,7 @@ func register(t *testing.T, svc *Service, folder string) model.RegisteredLibrary
 	t.Fatal("registered library missing")
 	return model.RegisteredLibrary{}
 }
+
 func publish(t *testing.T, svc *Service, lib model.RegisteredLibrary, overwrite bool) error {
 	t.Helper()
 	rt, err := svc.runtimeFor(context.Background(), lib)
@@ -312,6 +320,7 @@ func TestMigrateLegacyManifestFixture(t *testing.T) {
 		t.Fatal("old manifest should remain in place")
 	}
 }
+
 func copyTree(t *testing.T, src, dst string) {
 	t.Helper()
 	if err := filepath.WalkDir(src, func(path string, d os.DirEntry, err error) error {
@@ -640,5 +649,91 @@ func TestUnprojectedTauriOutboxProtectsCachedWorkingCopy(t *testing.T) {
 	}
 	if string(after) != string(before) {
 		t.Fatal("cached working copy was overwritten despite an unprojected Tauri outbox row")
+	}
+}
+
+func TestRemoveCloudLibraryUnregistersAndDropsLocalState(t *testing.T) {
+	ctx := context.Background()
+	folder := t.TempDir()
+	svc := testService(t, t.TempDir())
+	svc.factory = func(context.Context, model.RegisteredLibrary) (Store, error) { return NewFileStore(folder), nil }
+	lib := registerCloud(t, svc, folder)
+	if err := svc.creds.Set(credentialServiceName, lib.ID, "secret"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.runtimeFor(ctx, lib); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(svc.liveRoot(lib.ID), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.DeleteLibrary(ctx, lib.ID, false); err != nil {
+		t.Fatal(err)
+	}
+	cfg := svc.cfg.Config()
+	for _, item := range cfg.Libraries {
+		if item.ID == lib.ID {
+			t.Fatalf("library still registered: %#v", cfg.Libraries)
+		}
+	}
+	if cfg.ActiveLibraryID != nil {
+		t.Fatalf("active library after removal: %#v", cfg.ActiveLibraryID)
+	}
+	if _, err := os.Stat(svc.liveRoot(lib.ID)); !os.IsNotExist(err) {
+		t.Fatalf("local remote working copy still exists: %v", err)
+	}
+	if _, err := svc.creds.Get(credentialServiceName, lib.ID); err == nil {
+		t.Fatal("remote credential still exists")
+	}
+	svc.mu.Lock()
+	_, runtimeExists := svc.libs[lib.ID]
+	svc.mu.Unlock()
+	if runtimeExists {
+		t.Fatal("sync runtime still exists")
+	}
+}
+
+func TestDeleteCloudLibraryDeletesRemoteRootAndReportsResult(t *testing.T) {
+	ctx := context.Background()
+	folder := t.TempDir()
+	if err := os.WriteFile(filepath.Join(folder, "openkara.db"), []byte("db"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	svc := testService(t, t.TempDir())
+	svc.factory = func(context.Context, model.RegisteredLibrary) (Store, error) { return NewFileStore(folder), nil }
+	lib := registerCloud(t, svc, folder)
+	result, err := svc.DeleteLibrary(ctx, lib.ID, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.RemoteRepositoryDeleted == nil || !*result.RemoteRepositoryDeleted {
+		t.Fatalf("remote deletion result %#v", result.RemoteRepositoryDeleted)
+	}
+	if _, err := os.Stat(folder); !os.IsNotExist(err) {
+		t.Fatalf("remote root still exists: %v", err)
+	}
+	for _, item := range result.Registry.Libraries {
+		if item.ID == lib.ID {
+			t.Fatalf("library still registered: %#v", result.Registry.Libraries)
+		}
+	}
+}
+
+func TestDeleteCloudLibraryContinuesWhenRemoteDeleteFails(t *testing.T) {
+	ctx := context.Background()
+	svc := testService(t, t.TempDir())
+	svc.factory = func(context.Context, model.RegisteredLibrary) (Store, error) { return nil, os.ErrPermission }
+	lib := registerCloud(t, svc, t.TempDir())
+	result, err := svc.DeleteLibrary(ctx, lib.ID, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.RemoteRepositoryDeleted == nil || *result.RemoteRepositoryDeleted {
+		t.Fatalf("remote deletion result %#v", result.RemoteRepositoryDeleted)
+	}
+	for _, item := range result.Registry.Libraries {
+		if item.ID == lib.ID {
+			t.Fatalf("library still registered: %#v", result.Registry.Libraries)
+		}
 	}
 }

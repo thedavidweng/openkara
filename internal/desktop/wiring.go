@@ -63,6 +63,14 @@ func mergeUploadStatusSnapshot(existing map[string]model.UploadStatusSnapshot, s
 	return merged
 }
 
+func batchStatusInProgress(status model.BatchSeparationStatus) bool {
+	return status.Total > 0 && status.Completed+status.Skipped+status.Failed < status.Total
+}
+
+func batchCompletionText(store *appstate.Store, status model.BatchSeparationStatus) (string, string) {
+	return store.T("notifications.batchSeparationComplete"), store.T("notifications.batchSeparationSummary", map[string]any{"done": status.Completed, "failed": status.Failed})
+}
+
 // wireEvents is the composition root's service-to-signal wiring. Services stay
 // UI-free and state stays a signal store; this is the one place that knows both.
 func wireEvents(store *appstate.Store) {
@@ -185,7 +193,16 @@ func wireEvents(store *appstate.Store) {
 					store.SeparationProgress.Set(statuses)
 				})
 			},
-			Batch:   func(status model.BatchSeparationStatus) { store.Dispatch(func() { store.BatchSeparation.Set(status) }) },
+			Batch: func(status model.BatchSeparationStatus) {
+				store.Dispatch(func() {
+					wasRunning := batchStatusInProgress(store.BatchSeparation.Peek())
+					store.BatchSeparation.Set(status)
+					if wasRunning && !batchStatusInProgress(status) {
+						title, message := batchCompletionText(store, status)
+						store.Notify(appstate.ToastSuccess, title, message)
+					}
+				})
+			},
 			Model:   func(status model.ModelBootstrapStatus) { store.Dispatch(func() { store.ModelBootstrap.Set(status) }) },
 			Runtime: func(status model.RuntimeStatus) { store.Dispatch(func() { store.RuntimeStatus.Set(status) }) },
 			CatalogUnsupported: func(string) {

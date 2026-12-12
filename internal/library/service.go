@@ -21,6 +21,7 @@ import (
 
 	"github.com/thedavidweng/openkara/internal/cache"
 	"github.com/thedavidweng/openkara/internal/config"
+	"github.com/thedavidweng/openkara/internal/lyrics"
 	"github.com/thedavidweng/openkara/internal/model"
 )
 
@@ -185,6 +186,11 @@ func (s *Service) DeleteLibrary(ctx context.Context, libraryID string, deleteFil
 	if victim.Kind == model.LibraryKindRemote || victim.Kind == model.LibraryKindSyncedFolder {
 		return model.DeleteLibraryResult{}, errors.New("remote library deletion is handled by the remote service")
 	}
+	if deleteFiles && victim.RootPath != "" {
+		if err := os.RemoveAll(victim.RootPath); err != nil {
+			return model.DeleteLibraryResult{}, err
+		}
+	}
 	if err := s.cfg.Update(func(c *config.AppConfig) {
 		out := c.Libraries[:0]
 		for _, l := range c.Libraries {
@@ -203,11 +209,6 @@ func (s *Service) DeleteLibrary(ctx context.Context, libraryID string, deleteFil
 		return model.DeleteLibraryResult{}, err
 	}
 	s.resetActive()
-	if deleteFiles && victim.RootPath != "" {
-		if err := os.RemoveAll(victim.RootPath); err != nil {
-			return model.DeleteLibraryResult{}, err
-		}
-	}
 	snap, err := s.RegistrySnapshot(ctx)
 	return model.DeleteLibraryResult{Registry: snap}, err
 }
@@ -305,22 +306,6 @@ func displayAudioFormat(ext string) string {
 		return ext
 	}
 }
-func (s *Service) ImportCandidateDetails(_ context.Context, paths []string) ([]model.ImportCandidateDetails, error) {
-	out := make([]model.ImportCandidateDetails, 0, len(paths))
-	for _, path := range paths {
-		metadata, err := readMetadata(path)
-		if err != nil {
-			return nil, err
-		}
-		st, err := os.Stat(path)
-		if err != nil {
-			return nil, err
-		}
-		duration := metadata.DurationMS
-		out = append(out, model.ImportCandidateDetails{Path: path, Format: displayAudioFormat(extOf(path)), BitRateBps: metadata.BitRate, FileSizeBytes: uint64(st.Size()), DurationMS: &duration})
-	}
-	return out, nil
-}
 
 func (s *Service) ExpandImportPaths(ctx context.Context, raw []string) (model.ExpandedImportPaths, error) {
 	seen := map[string]bool{}
@@ -331,7 +316,7 @@ func (s *Service) ExpandImportPaths(ctx context.Context, raw []string) (model.Ex
 		if !supportedImportExtensions[ext] || ext == "bin" {
 			return
 		}
-		if ext != "cdg" && ext != "lrc" {
+		if ext != "cdg" && ext != "lrc" && ext != "ttml" && ext != "lys" {
 			songCount++
 		}
 		paths = append(paths, p)
@@ -398,7 +383,16 @@ func cdgLookup(cdgs []string) map[string][]string {
 	}
 	return m
 }
-func matchCDG(audio string, lookup map[string][]string, explicit map[string]string, skip []string) *string {
+func audioStemCounts(paths []string) map[string]int {
+	counts := map[string]int{}
+	for _, path := range paths {
+		stem := strings.ToLower(strings.TrimSuffix(filepath.Base(path), filepath.Ext(path)))
+		counts[stem]++
+	}
+	return counts
+}
+
+func matchCDG(audio string, lookup map[string][]string, audioCounts map[string]int, explicit map[string]string, skip []string) *string {
 	for _, s := range skip {
 		if s == audio {
 			return nil
@@ -410,6 +404,9 @@ func matchCDG(audio string, lookup map[string][]string, explicit map[string]stri
 		}
 	}
 	stem := strings.ToLower(strings.TrimSuffix(filepath.Base(audio), filepath.Ext(audio)))
+	if audioCounts[stem] > 1 {
+		return nil
+	}
 	if c := lookup[stem]; len(c) == 1 {
 		return &c[0]
 	} else if len(c) > 1 {
@@ -546,6 +543,14 @@ func lyricsSidecarForAudio(audioPath string) (raw, source string, ok bool) {
 		}
 	}
 	return "", "", false
+}
+
+func displayBitRateKbps(fileSize uint64, durationMS int64) *uint32 {
+	if durationMS <= 0 {
+		return nil
+	}
+	kbps := uint32((float64(fileSize) * 8 / (float64(durationMS) / 1000) / 1000) + 0.5)
+	return &kbps
 }
 
 func absolutizeArtworkPath(root *Root, path *string) *string {
@@ -743,8 +748,9 @@ func (s *Service) ImportSongs(ctx context.Context, paths []string, options model
 	for _, z := range zips {
 		jobs = append(jobs, importJob{path: z, zip: true})
 	}
+	audioCounts := audioStemCounts(audio)
 	for _, a := range audio {
-		cdg := matchCDG(a, lookup, options.ExplicitCdgByAudioPath, options.SkipCdgForAudioPaths)
+		cdg := matchCDG(a, lookup, audioCounts, options.ExplicitCdgByAudioPath, options.SkipCdgForAudioPaths)
 		if cdg != nil {
 			consumed[*cdg] = true
 		}
@@ -778,14 +784,23 @@ func (s *Service) ImportSongs(ctx context.Context, paths []string, options model
 	}
 
 	items := make([]cache.ImportBatchItem, 0, len(prepared))
+	itemPrepared := make([]int, 0, len(prepared))
 	for i := range prepared {
 		if prepared[i].err == nil && prepared[i].song != nil {
 			items = append(items, cache.ImportBatchItem{Song: prepared[i].song, Lyrics: prepared[i].lyrics})
+			itemPrepared = append(itemPrepared, i)
 		}
 	}
-	var batchErr error
+	batchErrs := map[int]error{}
 	if len(items) > 0 {
-		batchErr = db.BatchImportSongs(ctx, items)
+		errs := db.BatchImportSongs(ctx, items)
+		for i, preparedIndex := range itemPrepared {
+			if i < len(errs) {
+				batchErrs[preparedIndex] = errs[i]
+			} else {
+				batchErrs[preparedIndex] = errors.New("batch import did not return a per-song result")
+			}
+		}
 	}
 	res := model.ImportSongsResult{Imported: []model.Song{}, Failed: []model.ImportFailure{}}
 	for i := range prepared {
@@ -797,8 +812,8 @@ func (s *Service) ImportSongs(ctx context.Context, paths []string, options model
 		if p.song == nil {
 			continue
 		}
-		if batchErr != nil {
-			res.Failed = append(res.Failed, commandFailure(p.source, batchErr))
+		if err := batchErrs[i]; err != nil {
+			res.Failed = append(res.Failed, commandFailure(p.source, err))
 			continue
 		}
 		returned := *p.song
@@ -814,6 +829,112 @@ func (s *Service) ImportSongs(ctx context.Context, paths []string, options model
 		s.publish("import")
 	}
 	return res, nil
+}
+
+func lyricsFileStem(path string) string {
+	return strings.ToLower(strings.TrimSpace(strings.TrimSuffix(filepath.Base(path), filepath.Ext(path))))
+}
+
+func lyricsFileMetadata(raw string) (title, artist string) {
+	for _, line := range strings.Split(raw, "\n") {
+		line = strings.TrimSpace(line)
+		if !strings.HasPrefix(line, "[") {
+			continue
+		}
+		end := strings.IndexByte(line, ']')
+		if end <= 1 {
+			continue
+		}
+		tag := line[1:end]
+		key, value, ok := strings.Cut(tag, ":")
+		if !ok {
+			continue
+		}
+		switch strings.ToLower(strings.TrimSpace(key)) {
+		case "ti", "title":
+			title = strings.TrimSpace(value)
+		case "ar", "artist":
+			artist = strings.TrimSpace(value)
+		}
+	}
+	return title, artist
+}
+
+func lyricsSourceForImport(path string) string {
+	switch extOf(path) {
+	case "ttml":
+		return "sidecar_ttml"
+	case "lys":
+		return "sidecar_lys"
+	default:
+		return "sidecar"
+	}
+}
+
+func matchLyricsSong(songs []model.Song, path, raw string) *model.Song {
+	stem := lyricsFileStem(path)
+	var stemMatches []model.Song
+	for _, song := range songs {
+		if song.Title != nil && strings.ToLower(strings.TrimSpace(*song.Title)) == stem {
+			stemMatches = append(stemMatches, song)
+		}
+	}
+	if len(stemMatches) == 1 {
+		return &stemMatches[0]
+	}
+	title, artist := lyricsFileMetadata(raw)
+	if title == "" || artist == "" {
+		return nil
+	}
+	for _, song := range songs {
+		if song.Title != nil && song.Artist != nil && strings.EqualFold(strings.TrimSpace(*song.Title), title) && strings.EqualFold(strings.TrimSpace(*song.Artist), artist) {
+			copy := song
+			return &copy
+		}
+	}
+	return nil
+}
+
+func (s *Service) ImportLyricsFiles(ctx context.Context, paths []string) (model.ImportLyricsResult, error) {
+	_, db, err := s.active()
+	if err != nil {
+		return model.ImportLyricsResult{}, err
+	}
+	songs, err := db.ListSongs(ctx)
+	if err != nil {
+		return model.ImportLyricsResult{}, err
+	}
+	result := model.ImportLyricsResult{Matched: []model.LyricsMatch{}, Unmatched: []string{}}
+	now := time.Now().Unix()
+	for _, path := range paths {
+		ext := extOf(path)
+		if ext != "lrc" && ext != "ttml" && ext != "lys" {
+			result.Unmatched = append(result.Unmatched, path)
+			continue
+		}
+		data, err := os.ReadFile(path)
+		if err != nil || strings.TrimSpace(string(data)) == "" {
+			result.Unmatched = append(result.Unmatched, path)
+			continue
+		}
+		raw := string(data)
+		song := matchLyricsSong(songs, path, raw)
+		if song == nil {
+			result.Unmatched = append(result.Unmatched, path)
+			continue
+		}
+		if err := db.UpsertLyrics(ctx, cache.LyricsCacheEntry{SongHash: song.Hash, LRC: raw, Source: lyricsSourceForImport(path), OffsetMS: lyrics.OffsetMSForRaw(raw), FetchedAt: now}); err != nil {
+			return result, err
+		}
+		result.Matched = append(result.Matched, model.LyricsMatch{LRCPath: path, SongID: song.Hash, SongTitle: song.Title, SongArtist: song.Artist})
+	}
+	if len(result.Matched) > 0 {
+		if err := db.RecordMutation(ctx); err != nil {
+			return result, err
+		}
+		s.publish("lyrics_import")
+	}
+	return result, nil
 }
 
 func (s *Service) SongMediaPath(ctx context.Context, songHash string) (string, error) {
@@ -1034,6 +1155,31 @@ func readSongMetadata(root *Root, song *model.Song) mediaMetadata {
 	return m
 }
 
+func (s *Service) GetImportCandidateDetails(ctx context.Context, paths []string) ([]model.ImportCandidateDetails, error) {
+	details := make([]model.ImportCandidateDetails, 0, len(paths))
+	for _, path := range paths {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		st, err := os.Stat(path)
+		if err != nil {
+			return nil, err
+		}
+		m, err := readMetadata(path)
+		if err != nil {
+			return nil, err
+		}
+		var duration *int64
+		if m.DurationMS > 0 {
+			d := m.DurationMS
+			duration = &d
+		}
+		size := uint64(st.Size())
+		details = append(details, model.ImportCandidateDetails{Path: path, Format: displayAudioFormat(extOf(path)), BitRateBps: displayBitRateKbps(size, m.DurationMS), FileSizeBytes: size, DurationMS: duration})
+	}
+	return details, nil
+}
+
 func (s *Service) SongProperties(ctx context.Context, id string) (model.SongProperties, error) {
 	root, db, e := s.active()
 	if e != nil {
@@ -1052,11 +1198,21 @@ func (s *Service) SongProperties(ctx context.Context, id string) (model.SongProp
 		return model.SongProperties{}, err
 	}
 	m := readSongMetadata(root, song)
-	format := ""
+	ext := extOf(path)
 	if song.OriginalExt != nil {
-		format = *song.OriginalExt
+		ext = *song.OriginalExt
 	}
-	return model.SongProperties{Format: format, SampleRateHz: m.SampleRate, Channels: m.Channels, BitRateBps: m.BitRate, FileSizeBytes: uint64(st.Size()), DurationMS: song.DurationMS, Hash: song.Hash}, nil
+	format := displayAudioFormat(ext)
+	if song.MediaGContainer != nil {
+		switch *song.MediaGContainer {
+		case model.MediaGPaired:
+			format += "+G"
+		case model.MediaGZip:
+			format += "+G ZIP"
+		}
+	}
+	size := uint64(st.Size())
+	return model.SongProperties{Format: format, SampleRateHz: m.SampleRate, Channels: m.Channels, BitRateBps: displayBitRateKbps(size, song.DurationMS), FileSizeBytes: size, DurationMS: song.DurationMS, Hash: song.Hash}, nil
 }
 func (s *Service) RevealSong(ctx context.Context, id string) error {
 	root, db, e := s.active()
@@ -1323,6 +1479,7 @@ func (s *Service) CheckLibraryIntegrity(ctx context.Context) (model.IntegrityRep
 	sort.Strings(r.OrphanedManagedFiles)
 	return r, nil
 }
+
 func validManagedPath(p string, allowed map[string]bool) bool {
 	if p == "" || strings.Contains(p, "\\") || strings.HasPrefix(p, "/") || len(p) > 1 && p[1] == ':' {
 		return false
@@ -1384,14 +1541,6 @@ func (s *Service) CreatePlaylist(ctx context.Context, name string) (model.Playli
 		return p, err
 	})
 }
-func (s *Service) AddSongsToPlaylist(ctx context.Context, id string, ids []string) error {
-	return s.withDBErr(func(db *cache.DB) error {
-		if err := db.AddSongsToPlaylist(ctx, id, ids); err != nil {
-			return err
-		}
-		return db.RecordMutation(ctx)
-	})
-}
 func (s *Service) RenamePlaylist(ctx context.Context, id, name string) error {
 	return s.withDBErr(func(db *cache.DB) error {
 		if err := db.RenamePlaylist(ctx, id, name); err != nil {
@@ -1403,6 +1552,14 @@ func (s *Service) RenamePlaylist(ctx context.Context, id, name string) error {
 func (s *Service) DeletePlaylist(ctx context.Context, id string) error {
 	return s.withDBErr(func(db *cache.DB) error {
 		if err := db.DeletePlaylist(ctx, id); err != nil {
+			return err
+		}
+		return db.RecordMutation(ctx)
+	})
+}
+func (s *Service) AddSongsToPlaylist(ctx context.Context, id string, ids []string) error {
+	return s.withDBErr(func(db *cache.DB) error {
+		if err := db.AddSongsToPlaylist(ctx, id, ids); err != nil {
 			return err
 		}
 		return db.RecordMutation(ctx)
