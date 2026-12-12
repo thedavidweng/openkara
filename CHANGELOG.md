@@ -5,6 +5,18 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [0.23.1](https://github.com/thedavidweng/openkara/compare/v0.23.0...v0.23.1) (2026-12-11)
+
+
+### Bug Fixes
+
+* **ui:** size the switch thumb in pixels so it reaches the end of the track ([#791](https://github.com/thedavidweng/openkara/issues/791)) ([c4a9325](https://github.com/thedavidweng/openkara/commit/c4a9325b9016073e52b1666f7aad4eb3bbf0ad0e))
+
+
+### Performance
+
+* **separator:** overlap GPU inference with stem composition ([75bdef2](https://github.com/thedavidweng/openkara/commit/75bdef23944e7ff692a4dbe2a2194268f96ea83f))
+
 ## [0.23.0](https://github.com/thedavidweng/openkara/compare/v0.22.1...v0.23.0) (2026-12-11)
 
 
