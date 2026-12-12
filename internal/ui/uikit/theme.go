@@ -252,6 +252,88 @@ func finishTheme(t Theme, sidebarRadius float32) Theme {
 	return t
 }
 
+var adaptiveOpenKaraTheme = adaptiveTheme(LightTheme(), DarkTheme(), "openkara-adaptive")
+var adaptiveOpenKaraSettingsTheme = adaptiveTheme(LightTheme(), SettingsTheme(true), "openkara-settings-adaptive")
+
+// AdaptiveTheme is the app theme whose colors resolve against the window's
+// current light or dark appearance as they paint.
+func AdaptiveTheme() Theme { return adaptiveOpenKaraTheme }
+
+// AdaptiveSettingsTheme is the settings variant of AdaptiveTheme.
+func AdaptiveSettingsTheme() Theme { return adaptiveOpenKaraSettingsTheme }
+
+func adaptiveTheme(light, dark Theme, name string) Theme {
+	out := light
+	out.Name = name
+	pair := style.LightDark
+	out.Background = pair(light.Background, dark.Background)
+	out.Surface = pair(light.Surface, dark.Surface)
+	out.SurfaceMuted = pair(light.SurfaceMuted, dark.SurfaceMuted)
+	out.Sidebar = pair(light.Sidebar, dark.Sidebar)
+	out.Toolbar = pair(light.Toolbar, dark.Toolbar)
+	out.SurfaceRaised = pair(light.SurfaceRaised, dark.SurfaceRaised)
+	out.SurfaceOverlay = pair(light.SurfaceOverlay, dark.SurfaceOverlay)
+	out.SurfaceSunken = pair(light.SurfaceSunken, dark.SurfaceSunken)
+	out.Glass = pair(light.Glass, dark.Glass)
+	out.Ambience = pair(light.Ambience, dark.Ambience)
+	out.Backdrop = pair(light.Backdrop, dark.Backdrop)
+	out.Text = pair(light.Text, dark.Text)
+	out.TextDim = pair(light.TextDim, dark.TextDim)
+	out.TextDimmer = pair(light.TextDimmer, dark.TextDimmer)
+	out.TextMuted = pair(light.TextMuted, dark.TextMuted)
+	out.TextSubtle = pair(light.TextSubtle, dark.TextSubtle)
+	out.ControlPrimary = pair(light.ControlPrimary, dark.ControlPrimary)
+	out.ControlPrimaryFg = pair(light.ControlPrimaryFg, dark.ControlPrimaryFg)
+	out.TextOnAccent = pair(light.TextOnAccent, dark.TextOnAccent)
+	out.Accent = pair(light.Accent, dark.Accent)
+	out.AccentHover = pair(light.AccentHover, dark.AccentHover)
+	out.AccentPressed = pair(light.AccentPressed, dark.AccentPressed)
+	out.AccentSoft = pair(light.AccentSoft, dark.AccentSoft)
+	out.OnAccent = pair(light.OnAccent, dark.OnAccent)
+	out.Secondary = pair(light.Secondary, dark.Secondary)
+	out.SecondaryHover = pair(light.SecondaryHover, dark.SecondaryHover)
+	out.SecondaryPressed = pair(light.SecondaryPressed, dark.SecondaryPressed)
+	out.Border = pair(light.Border, dark.Border)
+	out.BorderLight = pair(light.BorderLight, dark.BorderLight)
+	out.BorderStrong = pair(light.BorderStrong, dark.BorderStrong)
+	out.Hover = pair(light.Hover, dark.Hover)
+	out.Active = pair(light.Active, dark.Active)
+	out.GhostHover = pair(light.GhostHover, dark.GhostHover)
+	out.SelectedBg = pair(light.SelectedBg, dark.SelectedBg)
+	out.SelectedBorder = pair(light.SelectedBorder, dark.SelectedBorder)
+	out.FocusRing = pair(light.FocusRing, dark.FocusRing)
+	out.Destructive = pair(light.Destructive, dark.Destructive)
+	out.DestructiveFg = pair(light.DestructiveFg, dark.DestructiveFg)
+	out.Danger = pair(light.Danger, dark.Danger)
+	out.DangerHover = pair(light.DangerHover, dark.DangerHover)
+	out.DangerPressed = pair(light.DangerPressed, dark.DangerPressed)
+	out.DangerSoft = pair(light.DangerSoft, dark.DangerSoft)
+	out.Warning = pair(light.Warning, dark.Warning)
+	out.WarningSoft = pair(light.WarningSoft, dark.WarningSoft)
+	out.Success = pair(light.Success, dark.Success)
+	out.SuccessSoft = pair(light.SuccessSoft, dark.SuccessSoft)
+	out.Info = pair(light.Info, dark.Info)
+	out.InfoSoft = pair(light.InfoSoft, dark.InfoSoft)
+	out.LyricsActive = pair(light.LyricsActive, dark.LyricsActive)
+	out.LyricsPast = pair(light.LyricsPast, dark.LyricsPast)
+	out.LyricsFuture = pair(light.LyricsFuture, dark.LyricsFuture)
+	out.Karaoke = KaraokeTheme{
+		Active:   pair(light.Karaoke.Active, dark.Karaoke.Active),
+		Past:     pair(light.Karaoke.Past, dark.Karaoke.Past),
+		Swept:    pair(light.Karaoke.Swept, dark.Karaoke.Swept),
+		Upcoming: pair(light.Karaoke.Upcoming, dark.Karaoke.Upcoming),
+	}
+	out.Stem = StemTheme{
+		Vocals:      pair(light.Stem.Vocals, dark.Stem.Vocals),
+		Drums:       pair(light.Stem.Drums, dark.Stem.Drums),
+		Bass:        pair(light.Stem.Bass, dark.Stem.Bass),
+		Instruments: pair(light.Stem.Instruments, dark.Stem.Instruments),
+	}
+	out.Shadow.Color = pair(light.Shadow.Color, dark.Shadow.Color)
+	out.ShadowSM.Color = pair(light.ShadowSM.Color, dark.ShadowSM.Color)
+	return out
+}
+
 func ThemeForMode(dark bool) Theme {
 	if dark {
 		return DarkTheme()

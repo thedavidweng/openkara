@@ -25,15 +25,9 @@ var settingsPages = []settingsPage{
 func View(store *appstate.Store) ui.Element {
 	appstate.InstallNativeTheme(store)
 	ui.Shortcut(0, ui.KeyEscape, func() { store.SettingsOpen.Set(false) })
-	type appearanceKey struct {
-		dark   bool
-		locale string
-	}
 	outer := ui.Box().Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(style.Palette.Background))
 	outer.Children(func() {
-		ui.DynamicOn(func() appearanceKey {
-			return appearanceKey{dark: store.DarkMode.Get(), locale: store.Locale.Get()}
-		}, func(_ appearanceKey) {
+		ui.DynamicOn(func() string { return store.Locale.Get() }, func(_ string) {
 			settingsContent(store)
 		})
 	})

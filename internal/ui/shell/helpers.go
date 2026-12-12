@@ -712,6 +712,6 @@ func selectableAttr(theme uikit.Theme, active func() bool) style.Attr {
 		if active() {
 			return selectedAttr(theme)
 		}
-		return style.Of(style.Background(style.Transparent), style.Hover(style.Background(rowOverlay(theme))))
+		return style.Of(style.Background(style.Transparent), style.Hover(style.Background(rowOverlay())))
 	})
 }

@@ -277,7 +277,7 @@ func renderDesktopChrome(store *appstate.Store, slots ChromeSlots, theme uikit.T
 // window drag region; interactive children remain clickable above it.
 func WindowChrome(store *appstate.Store, slots ChromeSlots) ui.Element {
 	BindShortcuts(store, slots.ToggleFullscreenPlayer)
-	theme := uikit.ThemeForMode(store.DarkMode.Peek())
+	theme := uikit.AdaptiveTheme()
 	macChrome := runtime.GOOS == "darwin" && !slots.ForceCustomBar
 	height, background, paddingX := float32(48), theme.Toolbar, float32(13)
 	if !macChrome {

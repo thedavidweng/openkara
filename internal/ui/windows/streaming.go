@@ -17,7 +17,7 @@ import (
 )
 
 func streamingTheme(store *appstate.Store) uikit.Theme {
-	return uikit.ThemeForMode(store.DarkMode.Peek())
+	return uikit.AdaptiveTheme()
 }
 func sourceReady(source *model.StreamingSource) bool {
 	return source != nil && source.InstalledVersion != nil && source.Enabled && source.Loaded && !slices.Contains([]model.SourceStatus{model.SourceNotInstalled, model.SourceDisabled, model.SourceUpdateRequired, model.SourceUnavailable, model.SourceCancelling}, source.State)

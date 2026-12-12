@@ -16,7 +16,7 @@ import (
 )
 
 func themeOf(store *appstate.Store) uikit.Theme {
-	return uikit.SettingsTheme(store.DarkMode.Peek())
+	return uikit.AdaptiveSettingsTheme()
 }
 
 func tr(store *appstate.Store, key string, vars ...map[string]any) string {

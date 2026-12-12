@@ -21,7 +21,7 @@ func airPlayLabel(store *appstate.Store, state model.AirPlayState) string {
 
 // AirPlayButton is the single route-picker entry point; connection state lives in its tooltip.
 func AirPlayButton(store *appstate.Store, win *mygo.Window) ui.Element {
-	theme := uikit.DarkTheme()
+	theme := uikit.AdaptiveTheme()
 	active := func() bool { return store.AirPlayState.Get().Active }
 	button := ui.ButtonBase().Label(tr(store, "a11y.airplayToggle")).Tooltip(func() string {
 		return airPlayLabel(store, store.AirPlayState.Get())

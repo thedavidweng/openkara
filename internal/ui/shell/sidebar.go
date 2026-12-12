@@ -16,28 +16,19 @@ import (
 	"github.com/thedavidweng/openkara/internal/ui/uikit"
 )
 
-func lightTheme(theme uikit.Theme) bool { return theme.Name == "openkara-light" }
-
-func tint(theme uikit.Theme, light, dark s.Color) s.Color {
-	if lightTheme(theme) {
-		return light
-	}
-	return dark
+func controlBorder() s.Color {
+	return s.LightDark(s.RGBA(29, 29, 31, 0.12), s.RGBA(255, 255, 255, 0.08))
 }
-
-func controlBorder(theme uikit.Theme) s.Color {
-	return tint(theme, s.RGBA(29, 29, 31, 0.12), s.RGBA(255, 255, 255, 0.08))
+func controlBG() s.Color {
+	return s.LightDark(s.RGBA(29, 29, 31, 0.035), s.RGBA(255, 255, 255, 0.045))
 }
-func controlBG(theme uikit.Theme) s.Color {
-	return tint(theme, s.RGBA(29, 29, 31, 0.035), s.RGBA(255, 255, 255, 0.045))
-}
-func rowOverlay(theme uikit.Theme) s.Color {
-	return tint(theme, s.RGBA(0, 0, 0, 0.04), s.RGBA(255, 255, 255, 0.045))
+func rowOverlay() s.Color {
+	return s.LightDark(s.RGBA(0, 0, 0, 0.04), s.RGBA(255, 255, 255, 0.045))
 }
 
 // controlSurface is the shared bordered control background of sidebar inputs and buttons.
-func controlSurface(theme uikit.Theme) s.Attr {
-	return s.Of(s.BorderWidth(1), s.BorderColor(controlBorder(theme)), s.Background(controlBG(theme)))
+func controlSurface() s.Attr {
+	return s.Of(s.BorderWidth(1), s.BorderColor(controlBorder()), s.Background(controlBG()))
 }
 
 func sectionLabel(theme uikit.Theme, label string) ui.Element {
@@ -610,7 +601,7 @@ func songMetaRow(store *appstate.Store, theme uikit.Theme, song model.Song) {
 	ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(6.5), s.MinWidth(0.01), s.NoShrink(true)).Children(func() {
 		txt(songDisplayArtist(store, song), 12, theme.TextDim, s.Grow(1), s.MinWidth(0.01), s.SingleLine(true), s.Ellipsis("…"))
 		if badge := mediaGBadgeLabel(song); badge != "" {
-			txt(badge, 9, theme.TextDim, s.FontWeight(s.Semibold), s.LineHeight(1), s.LetterSpacing(0.72), s.Background(rowOverlay(theme)), s.Padding(1, 4.875), s.Radius(3.25), s.NoShrink(true))
+			txt(badge, 9, theme.TextDim, s.FontWeight(s.Semibold), s.LineHeight(1), s.LetterSpacing(0.72), s.Background(rowOverlay()), s.Padding(1, 4.875), s.Radius(3.25), s.NoShrink(true))
 		}
 		ui.Dynamic(func() {
 			status, hasStatus := songSeparationStatus(store, song)
@@ -1141,7 +1132,7 @@ func searchBox(store *appstate.Store, theme uikit.Theme) ui.Element {
 				activateContentView(store, appstate.ViewGlobalSearch, "", "")
 			}).Style(s.Width(s.Percent(100)), s.MinHeight(22.75), s.Align(s.Center), s.Justify(s.Start), s.Gap(6.5), s.Padding(3.25, 6.5),
 				s.Radius(theme.Radius.SidebarItem), s.BorderWidth(1), s.BorderColor(s.Transparent), s.Background(s.Transparent),
-				s.TextColor(theme.Text), s.FontSize(12), s.Cursor(s.CursorPointer), s.Hover(s.Background(rowOverlay(theme)), s.TextColor(theme.Text))).Children(func() {
+				s.TextColor(theme.Text), s.FontSize(12), s.Cursor(s.CursorPointer), s.Hover(s.Background(rowOverlay()), s.TextColor(theme.Text))).Children(func() {
 				uikit.SvgIcon(globeSVG, 13).Style(s.TextColor(theme.Accent), s.NoShrink(true))
 				txt(func() string {
 					return fmt.Sprintf("Search online sources for “%s”", strings.TrimSpace(store.SearchQuery.Get()))
@@ -1209,7 +1200,7 @@ func sortSelector(store *appstate.Store, theme uikit.Theme) ui.Element {
 		}
 	})
 	return ui.Select(sortSignal, []string{tr(store, "sidebar.sortMode.recently_imported"), tr(store, "sidebar.sortMode.title_asc"), tr(store, "sidebar.sortMode.artist_asc")}).Label(tr(store, "sidebar.sortMode.label")).Style(
-		s.Radius(8), s.Padding(1.625, 4.875), s.FontSize(11), s.TextColor(theme.Text), s.NoShrink(true), controlSurface(theme))
+		s.Radius(8), s.Padding(1.625, 4.875), s.FontSize(11), s.TextColor(theme.Text), s.NoShrink(true), controlSurface())
 }
 
 func localMusicSection(store *appstate.Store, theme uikit.Theme, playlistTracks *ui.Signal[map[string][]string], libraryFilter *ui.Signal[string]) {
@@ -1227,7 +1218,7 @@ func localMusicSection(store *appstate.Store, theme uikit.Theme, playlistTracks 
 
 // Sidebar renders the resizable library navigation column.
 func Sidebar(store *appstate.Store) ui.Element {
-	theme := uikit.ThemeForMode(store.DarkMode.Peek())
+	theme := uikit.AdaptiveTheme()
 	playlistTracks := ui.NewSignalFunc(map[string][]string{}, nil)
 	libraryFilter := ui.NewSignal("all")
 	root := ui.Row().Label(tr(store, "a11y.sidebar"))

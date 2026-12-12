@@ -186,7 +186,7 @@ func (m *MonitorManager) CloseAudience() {
 
 // MonitorPickerButton chooses and opens the audience display.
 func MonitorPickerButton(store *appstate.Store, mgr *MonitorManager) ui.Element {
-	theme := uikit.DarkTheme()
+	theme := uikit.AdaptiveTheme()
 	open := ui.NewSignal(false)
 	button := uikit.IconBtn(theme, uikit.IconMonitor, tr(store, "a11y.chooseDisplay"), func() {
 		mgr.Refresh()
