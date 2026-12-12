@@ -68,8 +68,8 @@ func equalizerSettings(store *appstate.Store, theme uikit.Theme) {
 			byName[names[i]] = item.gains
 		}
 		settingRow(store, "settings.eq.presetLabel", "", func() {
-			ui.Select(preset, names).Label(tr(store, "settings.eq.presetLabel")).Style(style.Width(150))
-			textButton(trd(store, "settings.eq.reset"), func() { applyEqGains(store, [5]float32{}) })
+			ui.Select(preset, names).Label(tr(store, "settings.eq.presetLabel")).Disabled(func() bool { return !enabled.Get() }).Style(style.Width(150))
+			textButton(trd(store, "settings.eq.reset"), func() { applyEqGains(store, [5]float32{}) }).Disabled(func() bool { return !enabled.Get() })
 		})
 		watchChanges(preset.Get, func(name, _ string) {
 			if gains, ok := byName[name]; ok {
@@ -79,12 +79,12 @@ func equalizerSettings(store *appstate.Store, theme uikit.Theme) {
 		bandNames := []string{"settings.eq.bandNameBass", "settings.eq.bandNameLowMid", "settings.eq.bandNameMid", "settings.eq.bandNameHighMid", "settings.eq.bandNameTreble"}
 		bandHz := []string{"settings.eq.band60", "settings.eq.band230", "settings.eq.band910", "settings.eq.band3600", "settings.eq.band14000"}
 		for band := range 5 {
-			eqBandEditor(store, theme, band, bandNames[band], bandHz[band])
+			eqBandEditor(store, theme, enabled, band, bandNames[band], bandHz[band])
 		}
 	})
 }
 
-func eqBandEditor(store *appstate.Store, theme uikit.Theme, band int, nameKey, frequencyKey string) {
+func eqBandEditor(store *appstate.Store, theme uikit.Theme, enabled *ui.Signal[bool], band int, nameKey, frequencyKey string) {
 	gain := ui.NewSignal(float64(store.EqSettings.Peek().Bands[band].GainDB))
 	ui.Watch(func() float32 { return store.EqSettings.Get().Bands[band].GainDB }, func(value, _ float32) {
 		if float64(value) != gain.Peek() {
@@ -117,7 +117,7 @@ func eqBandEditor(store *appstate.Store, theme uikit.Theme, band int, nameKey, f
 				return fmt.Sprintf("%s%.1f dB", sign, value)
 			}).Style(style.FontSize(theme.Type.Caption), style.TextColor(theme.TextDim), style.Width(58), style.TextAlign(style.End))
 		})
-		ui.Slider(gain, -12, 12).Label(tr(store, nameKey)).Style(style.Width(style.Fill), style.MinHeight(24))
+		ui.StepSlider(gain, -12, 12, 0.5).Label(tr(store, nameKey)).Disabled(func() bool { return !enabled.Get() }).Style(style.Width(style.Fill), style.MinHeight(24))
 	})
 }
 
@@ -157,7 +157,7 @@ func crossfadeSettings(store *appstate.Store, theme uikit.Theme) {
 			ui.Text(trd(store, "settings.crossfade.duration")).Style(style.FontSize(theme.Type.Small), style.TextColor(theme.Text), style.Grow(1))
 			ui.Text(func() string { return fmt.Sprintf("%.1f s", duration.Get()/1000) }).Style(style.FontSize(theme.Type.Caption), style.TextColor(theme.TextDim))
 		})
-		ui.Slider(duration, 500, 10000).Label(tr(store, "settings.crossfade.duration")).Style(style.Width(style.Fill), style.MinHeight(24))
+		ui.StepSlider(duration, 500, 10000, 100).Label(tr(store, "settings.crossfade.duration")).Disabled(func() bool { return !enabled.Get() }).Style(style.Width(style.Fill), style.MinHeight(24))
 	})
 	watchChanges(duration.Get, func(value, _ float64) { saveCrossfade(store, enabled.Peek(), uint32(value)) })
 }
