@@ -43,7 +43,7 @@ func PlaybackBar(store *appstate.Store) ui.Element {
 		if status, ok := store.SeparationProgress.Peek()[song.Hash]; ok && status.State == model.SeparationRunning {
 			return
 		}
-		m.Item(tr(store, "library.separateStems")).OnClick(func() { store.SeparateSongs([]string{song.Hash}) }).Disabled(store.ModelPreparing())
+		m.Item(tr(store, "library.separateStems")).OnClick(func() { store.SeparateSongs([]string{song.Hash}) }).Disabled(store.ModelPreparing()).Shortcut(ui.Cmd, ui.KeyS)
 	})
 	root.Children(func() {
 		ui.Show(narrow, func() {
@@ -158,7 +158,8 @@ func PlayControls(store *appstate.Store) ui.Element {
 		transportButton(theme, tr(store, "player.previous"), uikit.IconPrevious, !canChangeTrack(store, true), func() { changeTrack(store, true) })
 		playing := func() bool { return store.Playback.Get().IsPlaying }
 		loading := func() bool { return store.Playback.Get().State == model.PlaybackLoading }
-		play := stageIconButton(func() string { return pick(playing(), tr(store, "player.pause"), tr(store, "player.play")) }, 44, 44, theme.Radius.Circle, style.MinWidth(44), style.MinHeight(44), style.Background(theme.ControlPrimary), style.TextColor(theme.ControlPrimaryFg), style.Hover(style.Background(theme.ControlPrimary.Mix(style.Hex("#ffffff"), 0.10)))).Tooltip(func() string { return pick(playing(), tr(store, "player.pause"), tr(store, "player.play")) })
+		playLabel := func() string { return pick(playing(), tr(store, "player.pause"), tr(store, "player.play")) }
+		play := uikit.ShortcutTooltip(stageIconButton(playLabel, 44, 44, theme.Radius.Circle, style.MinWidth(44), style.MinHeight(44), style.Background(theme.ControlPrimary), style.TextColor(theme.ControlPrimaryFg), style.Hover(style.Background(theme.ControlPrimary.Mix(style.Hex("#ffffff"), 0.10)))), playLabel, 0, ui.KeySpace)
 		play.Disabled(loading).OnClick(func() { togglePlayback(store) }).Children(func() {
 			ui.Show(loading, func() {
 				uikit.Spinner(theme).Style(style.Width(16), style.Height(16), style.TextColor(theme.ControlPrimaryFg))
@@ -324,7 +325,7 @@ func drawPeakMeter(p *ui.Painter, store *appstate.Store, theme uikit.Theme, widt
 }
 
 func queuePlaybackButton(store *appstate.Store, theme uikit.Theme) ui.Element {
-	button := uikit.IconBtn(theme, uikit.IconQueue, tr(store, "queue.title"), func() { store.QueueOpen.Set(!store.QueueOpen.Peek()) }).Tooltip(tr(store, "queue.title"))
+	button := uikit.ShortcutTooltip(uikit.IconBtn(theme, uikit.IconQueue, tr(store, "queue.title"), func() { store.QueueOpen.Set(!store.QueueOpen.Peek()) }), tr(store, "queue.title"), 0, ui.KeyQ)
 	button.Style(style.MinWidth(playbackActionWidth), style.Height(playbackActionWidth), style.Radius(12), style.Background(style.Transparent), style.TextColor(theme.TextDim), style.Hover(style.Background(theme.GhostHover), style.TextColor(theme.Text)), style.Dynamic(func() style.Attr {
 		if store.QueueOpen.Get() {
 			return style.Of(style.Background(theme.Hover), style.TextColor(theme.Text))
@@ -362,7 +363,7 @@ func masterMuteButton(store *appstate.Store, theme uikit.Theme, toggleMute func(
 	muted := func() bool { return store.Playback.Get().Volume <= 0.001 }
 	label := func() string { return pick(muted(), tr(store, "player.unmute"), tr(store, "player.mute")) }
 	fg := func() style.Color { return pick(muted(), theme.TextDimmer, theme.ControlPrimary) }
-	button := stageIconButton(label, playbackActionWidth, playbackActionWidth, 14, style.MinWidth(playbackActionWidth), style.TextColor(fg), style.Hover(style.Background(theme.GhostHover), style.TextColor(theme.Text))).Tooltip(label)
+	button := uikit.ShortcutTooltip(stageIconButton(label, playbackActionWidth, playbackActionWidth, 14, style.MinWidth(playbackActionWidth), style.TextColor(fg), style.Hover(style.Background(theme.GhostHover), style.TextColor(theme.Text))), label, 0, ui.KeyM)
 	button.OnClick(toggleMute).Children(func() {
 		ui.Show(muted, func() { uikit.Icon(uikit.IconMute, 18).Style(style.TextColor(fg)) }, func() { uikit.Icon(uikit.IconVolume, 18).Style(style.TextColor(fg)) })
 	})
