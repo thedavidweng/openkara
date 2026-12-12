@@ -237,9 +237,7 @@ func bannerView(store *appstate.Store, spec bannerSpec) {
 			}
 			if spec.dismissKey != "" {
 				close := tr(store, "common.close")
-				ui.Button("").Label(close).Tooltip(close).OnClick(func() { dismissBanner(store, spec.dismissKey) }).
-					Style(style.Width(24), style.Height(24), style.MinWidth(24), style.MinHeight(24), style.Padding(0), style.Justify(style.Center), style.Align(style.Center), style.NoShrink(true)).
-					Children(func() { uikit.Icon(uikit.IconClose, 12) })
+				uikit.IconBtn(themeOf(store), uikit.IconClose, close, func() { dismissBanner(store, spec.dismissKey) }).Tooltip(close)
 			}
 		})
 		if spec.progress != nil {
