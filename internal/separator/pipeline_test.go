@@ -33,7 +33,7 @@ type cancelAfterLastBackend struct {
 
 func (b *cancelAfterLastBackend) Run(ctx context.Context, in, out map[string][]float32) error {
 	_ = b.fakeBackend.Run(ctx, in, out)
-	if int(b.runs.Load()) == b.cancelAfter {
+	if b.runs.Load() == int64(b.cancelAfter) {
 	}
 
 	if b.runs.Load() == int64(b.cancelAfter) {

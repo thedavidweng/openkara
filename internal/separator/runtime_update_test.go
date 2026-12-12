@@ -146,3 +146,29 @@ func TestRuntimeUpdateReportMarksLifecycleUpdateAvailable(t *testing.T) {
 		t.Fatalf("cached status %#v", status)
 	}
 }
+
+func TestBootstrapModelIfMissingOnlyDownloadsPendingActiveModel(t *testing.T) {
+	for _, tc := range []struct {
+		state model.ModelBootstrapState
+		want  bool
+	}{{model.ModelBootstrapPending, true}, {model.ModelBootstrapReady, false}, {model.ModelBootstrapOutdated, false}} {
+		t.Run(string(tc.state), func(t *testing.T) {
+			svc := NewService(ServiceOptions{AppDataDir: t.TempDir(), ModelVariant: model.ModelVariantHtdemucsFT})
+			svc.publishModelBootstrap(model.ModelBootstrapStatus{State: tc.state})
+			calls := 0
+			err := svc.bootstrapModelIfMissing(context.Background(), func(variant model.ModelVariant) error {
+				calls++
+				if variant != model.ModelVariantHtdemucsFT {
+					t.Fatalf("variant %s", variant)
+				}
+				return nil
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if (calls == 1) != tc.want {
+				t.Fatalf("calls %d, want download %v", calls, tc.want)
+			}
+		})
+	}
+}

@@ -20,7 +20,6 @@ import (
 type fakeBackend struct {
 	segment         int
 	inputs, outputs []TensorSpec
-	runs            atomic.Int32
 	runs            atomic.Int64
 }
 
@@ -272,7 +271,6 @@ type storedStemStore struct {
 	recordingStemStore
 	mu            sync.Mutex
 	recordsBySong map[string]StemCacheRecord
-	mu            sync.Mutex
 }
 
 func (s *storedStemStore) LoadStems(_ context.Context, id string) (*StemCacheRecord, error) {
@@ -353,24 +351,18 @@ func TestUpgradeAndReSeparateBypassExistingTwoStemCache(t *testing.T) {
 	if backend.runs.Load() != 1 {
 		t.Fatalf("upgrade did not run backend: %d", backend.runs.Load())
 	}
-	if record, _ := store.LoadStems(context.Background(), "song"); record == nil || record.Mode != model.StemModeFour {
-		t.Fatalf("upgrade record %#v", record)
-		store.mu.Lock()
-		upgraded := store.recordsBySong["song"]
-		store.mu.Unlock()
-		if upgraded.Mode != model.StemModeFour {
-			t.Fatalf("upgrade record %#v", upgraded)
-		}
-		if _, err := svc.ReSeparate(context.Background(), "song", model.StemModeTwo); err != nil {
-			t.Fatal(err)
-		}
-		waitFor(t, func() bool {
-			return backend.runs.Load() == 2 && statusOf(svc, "song").State == model.SeparationCompleted
-		})
-		if len(store.deleted) == 0 {
-		}
+	store.mu.Lock()
+	upgraded := store.recordsBySong["song"]
+	store.mu.Unlock()
+	if upgraded.Mode != model.StemModeFour {
+		t.Fatalf("upgrade record %#v", upgraded)
 	}
-
+	if _, err := svc.ReSeparate(context.Background(), "song", model.StemModeTwo); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, func() bool {
+		return backend.runs.Load() == 2 && statusOf(svc, "song").State == model.SeparationCompleted
+	})
 	store.recordingStemStore.mu.Lock()
 	deleted := len(store.deleted)
 	store.recordingStemStore.mu.Unlock()

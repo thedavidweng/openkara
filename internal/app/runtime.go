@@ -367,6 +367,13 @@ func (r *Runtime) StartDeferredServices() {
 			}()
 		}
 		r.remote.TriggerSync()
+		if r.Services != nil && r.Services.Separator != nil {
+			go func() {
+				if err := r.Services.Separator.BootstrapModelIfMissing(r.ctx); err != nil {
+					log.Printf("model bootstrap failed: %v", err)
+				}
+			}()
+		}
 		if r.Services != nil && r.Services.Separator != nil && r.Services.Config != nil {
 			cfg := r.Services.Config.Config()
 			policy := cfg.EffectiveUpdatePolicy()

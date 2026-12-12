@@ -924,6 +924,23 @@ func (s *Service) EnsureModel(ctx context.Context, variant model.ModelVariant) e
 	return nil
 }
 
+// BootstrapModelIfMissing performs the startup background download for the
+// active model when no managed model exists. Outdated installs are left for
+// the user-initiated upgrade flow, matching the Tauri startup worker.
+func (s *Service) bootstrapModelIfMissing(ctx context.Context, ensure func(model.ModelVariant) error) error {
+	status, err := s.ModelBootstrapStatus(ctx)
+	if err != nil || status.State != model.ModelBootstrapPending {
+		return err
+	}
+	return ensure(s.modelVariant())
+}
+
+func (s *Service) BootstrapModelIfMissing(ctx context.Context) error {
+	return s.bootstrapModelIfMissing(ctx, func(variant model.ModelVariant) error {
+		return s.EnsureModel(ctx, variant)
+	})
+}
+
 func (s *Service) ModelUpdateReport(context.Context) (model.ModelUpdateReport, error) {
 	catalog, err := s.stableCatalog()
 	if err != nil {
