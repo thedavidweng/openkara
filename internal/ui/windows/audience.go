@@ -255,14 +255,19 @@ func AudienceView(store *appstate.Store) ui.Element {
 		ui.Show(func() bool { return store.Playback.Get().SongID != nil }, func() {
 			stageui.AudiencePlaybackStage(store, func() ui.Element { return AudienceYoutubeStageView(store) }).Style(style.Width(style.Fill), style.Height(style.Fill))
 		})
-		bar := ui.Row().Style(style.Position(style.Absolute), style.Left(0), style.Right(0), style.Bottom(0), style.Align(style.Center), style.Justify(style.Center), style.Gap(14), style.Padding(8, 16), style.Background(style.RGBA(0, 0, 0, 0.72))).Label(tr(store, "a11y.fullscreenControls"))
-		bar.Hidden(func() bool { return !controls.Get() })
-		bar.IgnoreInput(func() bool { return !controls.Get() })
-		bar.Children(func() {
-			stageui.PlayControls(store)
-			stageui.SeekBar(store).Style(style.MaxWidth(620))
-			audienceToggle(store, theme, tr(store, "lyrics.romanizeTooltip"), "Aa", store.LyricsRomanization.Get, store.ToggleLyricsRomanization)
-			audienceToggle(store, theme, tr(store, "lyrics.switchToCentered"), "≡", func() bool { return store.LyricsAlign.Get() == config.LyricsAlignmentLeft }, store.ToggleLyricsAlignment)
+		ui.Show(func() bool {
+			songID := store.Playback.Get().SongID
+			return songID == nil || !model.IsYouTubeQueueID(*songID)
+		}, func() {
+			bar := ui.Row().Style(style.Position(style.Absolute), style.Left(0), style.Right(0), style.Bottom(0), style.Align(style.Center), style.Justify(style.Center), style.Gap(14), style.Padding(8, 16), style.Background(style.RGBA(0, 0, 0, 0.72))).Label(tr(store, "a11y.fullscreenControls"))
+			bar.Hidden(func() bool { return !controls.Get() })
+			bar.IgnoreInput(func() bool { return !controls.Get() })
+			bar.Children(func() {
+				stageui.PlayControls(store)
+				stageui.SeekBar(store).Style(style.MaxWidth(620))
+				audienceToggle(store, theme, tr(store, "lyrics.romanizeTooltip"), "Aa", store.LyricsRomanization.Get, store.ToggleLyricsRomanization)
+				audienceToggle(store, theme, tr(store, "lyrics.switchToCentered"), "≡", func() bool { return store.LyricsAlign.Get() == config.LyricsAlignmentLeft }, store.ToggleLyricsAlignment)
+			})
 		})
 	})
 	ui.Shortcut(0, ui.KeyEscape, func() { store.AudienceOpen.Set(false) })
