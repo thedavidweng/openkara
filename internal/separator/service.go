@@ -714,14 +714,20 @@ func (s *Service) probeActiveRuntime() error {
 	if active == nil || committedRuntimePath() != "" {
 		return nil
 	}
+	status := s.CurrentRuntimeStatus()
+	status.State = model.RuntimeProbing
+	status.DownloadedBytes, status.TotalBytes, status.Error, status.FailurePhase = nil, nil, nil, ""
+	publishStatus(s.hooks.Runtime, status)
 	_, _, provider := s.separationPrefs()
 	if err := s.opts.CommitRuntime(active.libraryPath(s.opts.AppDataDir), EffectiveProvider(provider), active.webgpuPath(s.opts.AppDataDir)); err != nil {
-		status := s.CurrentRuntimeStatus()
+		status = s.CurrentRuntimeStatus()
 		status.State = model.RuntimeFailed
 		status.Error = cmdErr(model.ErrExecutionProviderUnavailable, err)
+		status.FailurePhase = model.RuntimeFailureProbe
 		publishStatus(s.hooks.Runtime, status)
 		return err
 	}
+	publishStatus(s.hooks.Runtime, s.CurrentRuntimeStatus())
 	return nil
 }
 
@@ -733,17 +739,35 @@ func (s *Service) activatePendingCandidate() error {
 	if candidate == nil || committedRuntimePath() != "" {
 		return nil
 	}
-	_, _, provider := s.separationPrefs()
-	if err := s.opts.CommitRuntime(candidate.libraryPath(s.opts.AppDataDir), EffectiveProvider(provider), candidate.webgpuPath(s.opts.AppDataDir)); err != nil {
+	previous := readActiveRuntime(s.opts.AppDataDir)
+	base := s.CurrentRuntimeStatus()
+	base.RuntimePath = candidate.libraryPath(s.opts.AppDataDir)
+	base.Version = candidate.Version
+	base.ActiveArtifactID = &candidate.ArtifactID
+	base.TargetTriple = CurrentTargetTriple()
+	base.DownloadedBytes, base.TotalBytes, base.Error, base.FailurePhase = nil, nil, nil, ""
+	base.State = model.RuntimeProbing
+	publishStatus(s.hooks.Runtime, base)
+	fail := func(err error, phase model.RuntimeBootstrapFailurePhase) error {
 		_ = os.Remove(candidateRuntimePath(s.opts.AppDataDir))
-		status := s.CurrentRuntimeStatus()
-		status.State = model.RuntimeActivationFailedPreviousRestored
+		status := base
+		status.State = model.RuntimeFailed
+		if previous != nil {
+			status.State = model.RuntimeActivationFailedPreviousRestored
+		}
 		status.Error = cmdErr(model.ErrExecutionProviderUnavailable, err)
+		status.FailurePhase = phase
 		publishStatus(s.hooks.Runtime, status)
 		return err
 	}
+	_, _, provider := s.separationPrefs()
+	if err := s.opts.CommitRuntime(candidate.libraryPath(s.opts.AppDataDir), EffectiveProvider(provider), candidate.webgpuPath(s.opts.AppDataDir)); err != nil {
+		return fail(err, model.RuntimeFailureProbe)
+	}
+	base.State = model.RuntimeActivating
+	publishStatus(s.hooks.Runtime, base)
 	if _, err := activateCandidateRuntime(s.opts.AppDataDir); err != nil {
-		return err
+		return fail(err, model.RuntimeFailureActivate)
 	}
 	publishStatus(s.hooks.Runtime, s.CurrentRuntimeStatus())
 	return nil
@@ -752,25 +776,41 @@ func (s *Service) activatePendingCandidate() error {
 func (s *Service) installRuntimeWithStatus(ctx context.Context, rt *CatalogRuntime, plugin *CatalogPlugin) error {
 	s.runtimeInstallMu.Lock()
 	defer s.runtimeInstallMu.Unlock()
+	active := readActiveRuntime(s.opts.AppDataDir)
+	alreadyInstalled := active != nil && active.ArtifactID == rt.ArtifactID && strings.EqualFold(active.ArchiveSHA256, rt.ArchiveDigest)
 	state := model.RuntimeDownloading
-	if readActiveRuntime(s.opts.AppDataDir) != nil {
+	if active != nil {
 		state = model.RuntimeDownloadingCandidate
 	}
 	st := model.RuntimeStatus{State: state, TargetTriple: CurrentTargetTriple(), TotalBytes: &rt.ByteSize, Version: rt.Runtime.Version}
-	publishStatus(s.hooks.Runtime, st)
+	if !alreadyInstalled {
+		publishStatus(s.hooks.Runtime, st)
+	}
+	failurePhase := model.RuntimeFailureDownload
+	installingPublished := false
 	progress := func(done uint64, total *uint64) {
 		st.DownloadedBytes, st.TotalBytes = &done, total
+		if total != nil && *total != 0 && done >= *total {
+			failurePhase = model.RuntimeFailureInstall
+			if !installingPublished && !alreadyInstalled {
+				installingPublished = true
+				st.State = model.RuntimeInstalling
+				st.DownloadedBytes, st.TotalBytes = nil, nil
+			}
+		}
 		publishStatus(s.hooks.Runtime, st)
 	}
 	if _, err := installRuntime(ctx, s.opts.HTTPClient, s.opts.AppDataDir, rt, plugin, progress); err != nil {
 		st.State, st.Error = model.RuntimeFailed, cmdErr(model.ErrRuntimePostDownloadTimeout, err)
+		st.FailurePhase = failurePhase
 		publishStatus(s.hooks.Runtime, st)
 		return err
 	}
+	hadCandidate := readCandidateRuntime(s.opts.AppDataDir) != nil
 	if err := s.activatePendingCandidate(); err != nil {
 		return err
 	}
-	if readCandidateRuntime(s.opts.AppDataDir) == nil {
+	if !hadCandidate && readCandidateRuntime(s.opts.AppDataDir) == nil {
 		if err := s.probeActiveRuntime(); err != nil {
 			return err
 		}

@@ -480,11 +480,47 @@ func TestRuntimeInstallPublishesProgressAndFinalState(t *testing.T) {
 	if err := svc.installRuntimeWithStatus(context.Background(), rt, nil); err != nil {
 		t.Fatal(err)
 	}
-	if len(states) < 2 || states[0] != model.RuntimeDownloading || states[len(states)-1] != model.RuntimeReady {
-		t.Fatalf("runtime states %v", states)
+	want := []model.RuntimeBootstrapState{model.RuntimeDownloading, model.RuntimeInstalling, model.RuntimeProbing, model.RuntimeActivating, model.RuntimeReady}
+	at := 0
+	for _, state := range states {
+		if at < len(want) && state == want[at] {
+			at++
+		}
+	}
+	if at != len(want) {
+		t.Fatalf("runtime states %v do not contain ordered phases %v", states, want)
 	}
 	if probes != 1 {
 		t.Fatalf("runtime compatibility probes = %d, want 1", probes)
+	}
+}
+
+func TestRuntimeInstallProbeFailureReportsProbePhase(t *testing.T) {
+	libraryPath := "root/lib/" + ORTRuntimeFilename()
+	archive := tgzArchive(t, map[string][]byte{libraryPath: []byte("fake ort")})
+	server, archiveSHA := serveBytes(t, archive)
+	rt := &CatalogRuntime{ArtifactID: "runtime-test", Filename: "runtime.tar.gz", ByteSize: uint64(len(archive)), ArchiveDigest: archiveSHA, DownloadURL: server.URL, ExtractedFileDigests: map[string]struct{}{libraryPath: {}}}
+	rt.Runtime.Version = "test"
+	app := t.TempDir()
+	svc := NewService(ServiceOptions{AppDataDir: app, HTTPClient: server.Client(), BackendFactory: func(context.Context, string, model.ExecutionProvider) (InferenceBackend, error) {
+		return newFakeBackend(4096), nil
+	}, CommitRuntime: func(string, model.ExecutionProvider, string) error {
+		return errors.New("incompatible runtime")
+	}})
+	var statuses []model.RuntimeStatus
+	svc.SetHooks(Hooks{Runtime: func(status model.RuntimeStatus) { statuses = append(statuses, status) }})
+	if err := svc.installRuntimeWithStatus(context.Background(), rt, nil); err == nil {
+		t.Fatal("incompatible runtime installed")
+	}
+	if len(statuses) == 0 {
+		t.Fatal("no runtime statuses published")
+	}
+	last := statuses[len(statuses)-1]
+	if last.State != model.RuntimeFailed || last.FailurePhase != model.RuntimeFailureProbe {
+		t.Fatalf("final runtime status = %#v", last)
+	}
+	if readActiveRuntime(app) != nil || readCandidateRuntime(app) != nil {
+		t.Fatal("failed probe left a runtime active or staged")
 	}
 }
 

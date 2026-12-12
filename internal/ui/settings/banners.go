@@ -111,6 +111,17 @@ func bootstrapBannerSpec(store *appstate.Store, theme uikit.Theme) *bannerSpec {
 	return spec
 }
 
+func runtimeFailureBannerKeys(phase model.RuntimeBootstrapFailurePhase) (string, string) {
+	switch phase {
+	case model.RuntimeFailureInstall:
+		return "settings.runtime.banner.installFailed", "settings.runtime.banner.installFailedHint"
+	case model.RuntimeFailureProbe, model.RuntimeFailureActivate:
+		return "settings.runtime.banner.loadFailed", "settings.runtime.banner.loadFailedHint"
+	default:
+		return "settings.runtime.banner.downloadFailed", "settings.runtime.banner.downloadFailedHint"
+	}
+}
+
 func runtimeBannerSpec(store *appstate.Store, theme uikit.Theme) *bannerSpec {
 	status := store.RuntimeStatus.Get()
 	spec := &bannerSpec{}
@@ -129,13 +140,23 @@ func runtimeBannerSpec(store *appstate.Store, theme uikit.Theme) *bannerSpec {
 			titleKey = "settings.runtime.downloadingCandidate"
 		}
 		spec.kind, spec.title, spec.progress = theme.Accent, tr(store, titleKey), byteProgress(status.DownloadedBytes, status.TotalBytes)
+	case model.RuntimeInstalling:
+		spec.kind, spec.title = theme.Accent, tr(store, "settings.runtime.banner.installingRuntime")
+	case model.RuntimeProbing:
+		spec.kind, spec.title = theme.Accent, tr(store, "settings.runtime.banner.checkingCompatibility")
+	case model.RuntimeActivating:
+		spec.kind, spec.title = theme.Accent, tr(store, "settings.runtime.banner.activatingRuntime")
 	case model.RuntimeFailed, model.RuntimeCorrupt:
 		message := ""
 		if status.Error != nil {
 			message = status.Error.Message
 		}
-		spec.kind, spec.title, spec.alert = theme.Danger, tr(store, "settings.runtime.banner.downloadFailed", map[string]any{"error": message}), true
-		spec.message = tr(store, "settings.runtime.banner.downloadFailedHint")
+		messageKey, hintKey := runtimeFailureBannerKeys(status.FailurePhase)
+		if status.State == model.RuntimeCorrupt {
+			messageKey, hintKey = "settings.runtime.banner.downloadFailed", "settings.runtime.banner.downloadFailedHint"
+		}
+		spec.kind, spec.title, spec.alert = theme.Danger, tr(store, messageKey, map[string]any{"error": message}), true
+		spec.message = tr(store, hintKey)
 		spec.actionLabel = tr(store, "settings.runtime.banner.retryDownload")
 		spec.actionFn = func() {
 			if store.Services != nil && store.Services.Separator != nil {

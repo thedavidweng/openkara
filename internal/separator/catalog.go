@@ -627,10 +627,7 @@ func installRuntime(ctx context.Context, client HTTPClient, appDataDir string, r
 	}
 	active := &activeRuntime{ArtifactID: rt.ArtifactID, Version: rt.Runtime.Version, Library: library, ArchiveSHA256: rt.ArchiveDigest}
 	active.WebGPU = installWebGPU(ctx, client, dest, plugin, progress)
-	if previous != nil {
-		return active, writeJSONAtomic(candidateRuntimePath(appDataDir), active)
-	}
-	return active, activateRuntime(appDataDir, active, nil)
+	return active, writeJSONAtomic(candidateRuntimePath(appDataDir), active)
 }
 func deleteRuntimeFiles(appDataDir string) error { return os.RemoveAll(runtimesRoot(appDataDir)) }
 

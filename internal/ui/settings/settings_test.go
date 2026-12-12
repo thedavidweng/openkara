@@ -587,6 +587,29 @@ func TestBannerHostRuntimeStatesMatchMain(t *testing.T) {
 	if !tester.HasText("An engine update is ready. Restart to apply it.") || !tester.HasText("Restart to apply") {
 		t.Fatalf("restart-required runtime banner missing action; texts: %v", tester.Texts())
 	}
+
+	for state, want := range map[model.RuntimeBootstrapState]string{
+		model.RuntimeInstalling: "Installing the separation engine…",
+		model.RuntimeProbing:    "Checking separation engine compatibility…",
+		model.RuntimeActivating: "Activating the separation engine…",
+	} {
+		store.RuntimeStatus.Set(model.RuntimeStatus{State: state})
+		frame(t, tester)
+		if !tester.HasText(want) {
+			t.Fatalf("%s banner text %q missing; texts: %v", state, want, tester.Texts())
+		}
+	}
+
+	store.RuntimeStatus.Set(model.RuntimeStatus{State: model.RuntimeFailed, FailurePhase: model.RuntimeFailureInstall, Error: &model.CommandError{Message: "bad archive"}})
+	frame(t, tester)
+	if !tester.HasText("Separation engine installation failed: bad archive") || !tester.HasText("The download completed, but installation failed. Retrying is safe.") {
+		t.Fatalf("install failure banner copy missing; texts: %v", tester.Texts())
+	}
+	store.RuntimeStatus.Set(model.RuntimeStatus{State: model.RuntimeFailed, FailurePhase: model.RuntimeFailureProbe, Error: &model.CommandError{Message: "incompatible"}})
+	frame(t, tester)
+	if !tester.HasText("Separation engine could not be loaded: incompatible") || tester.HasText("Check your connection") {
+		t.Fatalf("load failure banner copy missing or blames the network; texts: %v", tester.Texts())
+	}
 }
 
 func TestSeparationSettingsRuntimeUpdateAvailableAction(t *testing.T) {

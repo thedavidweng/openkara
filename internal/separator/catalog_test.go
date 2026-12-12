@@ -85,12 +85,16 @@ func TestRuntimeDownloadVerifyExtractAndActivate(t *testing.T) {
 	rt := &CatalogRuntime{ArtifactID: "runtime-test", Filename: "runtime.tar.gz", ByteSize: uint64(len(archive)), ArchiveDigest: archiveSHA, DownloadURL: server.URL, ExtractedFileDigests: map[string]struct{}{libraryPath: {}}}
 	rt.Runtime.Version = "test"
 	app := t.TempDir()
-	active, err := installRuntime(context.Background(), server.Client(), app, rt, nil, nil)
+	candidate, err := installRuntime(context.Background(), server.Client(), app, rt, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if active.ArtifactID != "runtime-test" || readActiveRuntime(app) == nil {
-		t.Fatalf("active %#v", active)
+	if candidate.ArtifactID != "runtime-test" || readCandidateRuntime(app) == nil || readActiveRuntime(app) != nil {
+		t.Fatalf("candidate %#v", candidate)
+	}
+	active, err := activateCandidateRuntime(app)
+	if err != nil || active.ArtifactID != "runtime-test" || readActiveRuntime(app) == nil {
+		t.Fatalf("active %#v err %v", active, err)
 	}
 	if got, err := os.ReadFile(active.libraryPath(app)); err != nil || !bytes.Equal(got, library) {
 		t.Fatalf("library %q %v", got, err)

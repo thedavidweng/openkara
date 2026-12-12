@@ -108,6 +108,9 @@ type RuntimeBootstrapState string
 const (
 	RuntimeMissing                          RuntimeBootstrapState = "missing"
 	RuntimeDownloading                      RuntimeBootstrapState = "downloading"
+	RuntimeInstalling                       RuntimeBootstrapState = "installing"
+	RuntimeProbing                          RuntimeBootstrapState = "probing"
+	RuntimeActivating                       RuntimeBootstrapState = "activating"
 	RuntimeUpdateAvailable                  RuntimeBootstrapState = "update_available"
 	RuntimeReady                            RuntimeBootstrapState = "ready"
 	RuntimeDownloadingCandidate             RuntimeBootstrapState = "downloading_candidate"
@@ -115,6 +118,15 @@ const (
 	RuntimeActivationFailedPreviousRestored RuntimeBootstrapState = "activation_failed_previous_restored"
 	RuntimeCorrupt                          RuntimeBootstrapState = "corrupt"
 	RuntimeFailed                           RuntimeBootstrapState = "failed"
+)
+
+type RuntimeBootstrapFailurePhase string
+
+const (
+	RuntimeFailureDownload RuntimeBootstrapFailurePhase = "download"
+	RuntimeFailureInstall  RuntimeBootstrapFailurePhase = "install"
+	RuntimeFailureProbe    RuntimeBootstrapFailurePhase = "probe"
+	RuntimeFailureActivate RuntimeBootstrapFailurePhase = "activate"
 )
 
 type RuntimeStatus struct {
@@ -128,6 +140,7 @@ type RuntimeStatus struct {
 	CandidateVersion *string
 	RestartRequired  bool
 	Error            *CommandError
+	FailurePhase     RuntimeBootstrapFailurePhase
 }
 
 type RuntimeUpdateReport struct {

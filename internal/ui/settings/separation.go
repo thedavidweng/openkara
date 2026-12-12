@@ -65,6 +65,12 @@ func runtimeGateText(store *appstate.Store) string {
 	switch store.RuntimeStatus.Get().State {
 	case model.RuntimeDownloading:
 		return tr(store, "settings.runtime.downloading")
+	case model.RuntimeInstalling:
+		return tr(store, "settings.runtime.banner.installingRuntime")
+	case model.RuntimeProbing:
+		return tr(store, "settings.runtime.banner.checkingCompatibility")
+	case model.RuntimeActivating:
+		return tr(store, "settings.runtime.banner.activatingRuntime")
 	case model.RuntimeCorrupt:
 		return tr(store, "settings.runtime.corrupt")
 	default:
@@ -257,15 +263,30 @@ func runtimeRows(store *appstate.Store, theme uikit.Theme) {
 	ui.Collapsible(tr(store, "settings.advanced"), open, func() { runtimeAdvanced(store) }).Style(style.Width(style.Fill), style.Padding(4, 0, 0, 0))
 }
 
+func runtimeFailureStatusKey(phase model.RuntimeBootstrapFailurePhase) string {
+	switch phase {
+	case model.RuntimeFailureInstall:
+		return "settings.runtime.installFailed"
+	case model.RuntimeFailureProbe, model.RuntimeFailureActivate:
+		return "settings.runtime.loadFailed"
+	default:
+		return "settings.runtime.downloadFailed"
+	}
+}
+
 func runtimeStatusText(store *appstate.Store, status model.RuntimeStatus) string {
 	keys := map[model.RuntimeBootstrapState]string{
 		model.RuntimeReady: "settings.runtime.statusReady", model.RuntimeMissing: "settings.runtime.statusMissing", model.RuntimeCorrupt: "settings.runtime.corrupt",
 		model.RuntimeDownloading: "settings.runtime.downloading", model.RuntimeDownloadingCandidate: "settings.runtime.downloadingCandidate",
+		model.RuntimeInstalling: "settings.runtime.banner.installingRuntime", model.RuntimeProbing: "settings.runtime.banner.checkingCompatibility", model.RuntimeActivating: "settings.runtime.banner.activatingRuntime",
 		model.RuntimeActivationFailedPreviousRestored: "settings.runtime.activationFailedPreviousRestored",
 	}
 	state := string(status.State)
 	if key, ok := keys[status.State]; ok {
 		state = tr(store, key)
+	}
+	if status.State == model.RuntimeFailed {
+		state = tr(store, runtimeFailureStatusKey(status.FailurePhase))
 	}
 	if status.State == model.RuntimeUpdateAvailable {
 		version := status.Version
