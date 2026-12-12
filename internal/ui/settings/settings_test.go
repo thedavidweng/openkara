@@ -499,6 +499,70 @@ func TestBannerHostBootstrapStates(t *testing.T) {
 	}
 }
 
+func TestBannerHostInformationBannersCloseForGood(t *testing.T) {
+	dir := t.TempDir()
+	cfg, err := config.Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	store := appstate.NewStore(&app.Services{I18n: i18n.Must("en"), Config: cfg}, func(fn func()) { fn() })
+	store.ModelBootstrap.Set(model.ModelBootstrapStatus{State: model.ModelBootstrapReady})
+	tester := ui.NewTester(func() { BannerHost(store) }, 1100, 200)
+	defer tester.Close()
+	frame(t, tester)
+	const missing = "Separation engine required for AI stem separation."
+	if !tester.HasText(missing) {
+		t.Fatalf("missing-engine banner absent; texts: %v", tester.Texts())
+	}
+	if info, ok := tester.AccessNamed("Close"); !ok || info.Role != ui.RoleButton {
+		t.Fatalf("missing-engine banner has no named close button: %#v", info)
+	}
+	if err := tester.Click("Close"); err != nil {
+		t.Fatal(err)
+	}
+	frame(t, tester)
+	if tester.HasText(missing) {
+		t.Fatalf("close did not hide the banner; texts: %v", tester.Texts())
+	}
+
+	store.RuntimeStatus.Set(model.RuntimeStatus{State: model.RuntimeActivationFailedPreviousRestored, Version: "2.0.0"})
+	frame(t, tester)
+	const activation = "The engine update failed to activate; the previous engine was restored."
+	if !tester.HasText(activation) {
+		t.Fatalf("activation failure banner absent; texts: %v", tester.Texts())
+	}
+	if err := tester.Click("Close"); err != nil {
+		t.Fatal(err)
+	}
+	frame(t, tester)
+	if tester.HasText(activation) {
+		t.Fatalf("close did not hide the activation failure banner; texts: %v", tester.Texts())
+	}
+
+	reloaded, err := config.Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fresh := appstate.NewStore(&app.Services{I18n: i18n.Must("en"), Config: reloaded}, func(fn func()) { fn() })
+	fresh.ModelBootstrap.Set(model.ModelBootstrapStatus{State: model.ModelBootstrapReady})
+	freshTester := ui.NewTester(func() { BannerHost(fresh) }, 1100, 200)
+	defer freshTester.Close()
+	frame(t, freshTester)
+	if freshTester.HasText(missing) {
+		t.Fatalf("dismissed missing-engine banner came back after reload; texts: %v", freshTester.Texts())
+	}
+	fresh.RuntimeStatus.Set(model.RuntimeStatus{State: model.RuntimeActivationFailedPreviousRestored, Version: "2.0.0"})
+	frame(t, freshTester)
+	if freshTester.HasText(activation) {
+		t.Fatalf("dismissed activation failure came back after reload; texts: %v", freshTester.Texts())
+	}
+	fresh.RuntimeStatus.Set(model.RuntimeStatus{State: model.RuntimeActivationFailedPreviousRestored, Version: "3.0.0"})
+	frame(t, freshTester)
+	if !freshTester.HasText(activation) {
+		t.Fatalf("a later failed update must still be reported; texts: %v", freshTester.Texts())
+	}
+}
+
 func TestBannerHostReplacementNotice(t *testing.T) {
 	store := testStore(t)
 	store.SourceReplacementNotice.Set([]model.RetiredSource{{SourceID: "one", Name: "One", Version: "1.0.0"}, {SourceID: "two", Name: "Two", Version: "2.0.0"}})

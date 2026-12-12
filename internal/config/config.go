@@ -103,6 +103,7 @@ type AppConfig struct {
 	PendingMirrorRestore                bool                      `json:"pending_mirror_restore,omitempty"`
 	PendingMirrorRestoreActiveLibraryID *string                   `json:"pending_mirror_restore_active_library_id,omitempty"`
 	WindowState                         *WindowState              `json:"window_state,omitempty"`
+	DismissedBanners                    []string                  `json:"dismissed_banners,omitempty"`
 }
 
 func valOr[T any](p *T, def T) T {

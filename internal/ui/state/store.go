@@ -127,6 +127,7 @@ type Store struct {
 	ThemePreference                           *ui.Signal[config.ThemePreference]
 	DarkMode, CoverArtBackdrop                *ui.Signal[bool]
 	HideBatchSeparate, HideUpgradeAll         *ui.Signal[bool]
+	DismissedBanners                          *ui.Signal[[]string]
 	IsFullscreen                              *ui.Signal[bool]
 
 	Songs           *ui.Signal[[]model.Song]
@@ -301,6 +302,7 @@ func newStore(services *app.Services, post MainThreadPoster, watchers bool, syst
 		ActiveMonitorID: ui.NewSignal(""), SearchQuery: ui.NewSignal(""), SortMode: ui.NewSignal(cfg.EffectiveLibrarySortMode()),
 		DarkMode: ui.NewSignal(dark), ThemePreference: ui.NewSignal(themePreference), CoverArtBackdrop: ui.NewSignal(cfg.EffectiveCoverArtBackdrop()),
 		HideBatchSeparate: ui.NewSignal(cfg.EffectiveHideBatchSeparate()), HideUpgradeAll: ui.NewSignal(cfg.EffectiveHideUpgradeAll()),
+		DismissedBanners:  dataSignal(cfg.DismissedBanners),
 		AudioOutputDevice: ui.NewSignal(stringValue(cfg.OutputDeviceID)), IsFullscreen: ui.NewSignal(false),
 		Locale: ui.NewSignal(locale),
 
