@@ -314,6 +314,14 @@ func TestPlaybackPageShowsEQCrossfadeAndOutput(t *testing.T) {
 			t.Fatalf("playback text %q missing; texts: %v", text, tester.Texts())
 		}
 	}
+	bass, ok := tester.AccessByRole(ui.RoleSlider, "Bass")
+	if !ok || !bass.Disabled || bass.Min != -12 || bass.Max != 12 || bass.Step != 0.5 {
+		t.Fatalf("disabled bass slider exposure = %+v, found=%v", bass, ok)
+	}
+	crossfade, ok := tester.AccessByRole(ui.RoleSlider, "Duration")
+	if !ok || !crossfade.Disabled || crossfade.Min != 500 || crossfade.Max != 10000 || crossfade.Step != 100 {
+		t.Fatalf("disabled crossfade duration slider exposure = %+v, found=%v", crossfade, ok)
+	}
 }
 
 func TestPlaybackPageShowsMicrophoneControls(t *testing.T) {
