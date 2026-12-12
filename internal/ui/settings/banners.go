@@ -14,6 +14,8 @@ import (
 	"github.com/thedavidweng/openkara/internal/ui/uikit"
 )
 
+var relaunchApp = mygo.App.Relaunch
+
 type bannerSpec struct {
 	kind                  style.Color
 	title, message        string
@@ -129,7 +131,7 @@ func runtimeBannerSpec(store *appstate.Store, theme uikit.Theme) *bannerSpec {
 	case model.RuntimeCandidateReadyRestartRequired:
 		spec.kind, spec.title = theme.Accent, tr(store, "settings.runtime.banner.updateReady")
 		spec.actionLabel = tr(store, "settings.runtime.restartButton")
-		spec.actionFn = func() { mygo.App.Relaunch() }
+		spec.actionFn = func() { relaunchApp() }
 	case model.RuntimeActivationFailedPreviousRestored:
 		spec.kind, spec.title, spec.alert = theme.Warning, tr(store, "settings.runtime.banner.activationFailed"), true
 	case model.RuntimeMissing:

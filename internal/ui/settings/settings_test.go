@@ -501,6 +501,26 @@ func TestBannerHostBootstrapStates(t *testing.T) {
 	}
 }
 
+func TestBannerHostRuntimeRestartAction(t *testing.T) {
+	store := testStore(t)
+	oldRelaunch := relaunchApp
+	called := false
+	relaunchApp = func(...string) { called = true }
+	defer func() { relaunchApp = oldRelaunch }()
+	tester := ui.NewTester(func() { BannerHost(store) }, 1100, 200)
+	defer tester.Close()
+	frame(t, tester)
+	store.RuntimeStatus.Set(model.RuntimeStatus{State: model.RuntimeCandidateReadyRestartRequired, RestartRequired: true})
+	frame(t, tester)
+	if err := tester.Click("Restart to apply"); err != nil {
+		t.Fatalf("restart action missing: %v; texts: %v", err, tester.Texts())
+	}
+	frame(t, tester)
+	if !called {
+		t.Fatal("restart action did not relaunch the app")
+	}
+}
+
 func TestWatchChangesSkipsInitialValue(t *testing.T) {
 	value := ui.NewSignal(false)
 	calls := 0
