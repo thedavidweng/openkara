@@ -591,7 +591,9 @@ func songBatchProgress(store *appstate.Store, theme uikit.Theme, song model.Song
 		if !batchSeparationInProgress(store.BatchSeparation.Get()) || !hasStatus || status.State != model.SeparationRunning {
 			return
 		}
-		ui.ProgressBar(float64(status.Percent)/100).Style(s.Width(s.Percent(100)), s.Height(3.25), s.Radius(9999), s.Margin(4.875, 0, 0, 0), s.NoShrink(true))
+		// Drawn over the row's bottom edge, under the text column, so the
+		// row keeps its height while a batch runs.
+		ui.ProgressBar(float64(status.Percent)/100).Style(s.Position(s.Absolute), s.Left(52), s.Right(8), s.Bottom(3), s.Height(2), s.Radius(9999))
 	})
 }
 
@@ -620,7 +622,7 @@ func songMetaRow(store *appstate.Store, theme uikit.Theme, song model.Song) {
 }
 
 func songRow(store *appstate.Store, theme uikit.Theme, song model.Song, r ui.ListRow, playlistTracks *ui.Signal[map[string][]string]) {
-	row := r.Element().Label(songDisplayTitle(store, song)).Style(s.Width(s.Percent(100)), s.Padding(6, 8, 6, 6), s.Radius(8), s.Cursor(s.CursorPointer), s.BorderWidth(0), s.TextColor(theme.Text),
+	row := r.Element().Label(songDisplayTitle(store, song)).Style(s.Width(s.Percent(100)), s.Position(s.Relative), s.Padding(6, 8, 6, 6), s.Radius(8), s.Cursor(s.CursorPointer), s.BorderWidth(0), s.TextColor(theme.Text),
 		selectableAttr(theme, func() bool {
 			playback := store.Playback.Get()
 			current := playback.SongID != nil && *playback.SongID == song.Hash
@@ -633,10 +635,10 @@ func songRow(store *appstate.Store, theme uikit.Theme, song model.Song, r ui.Lis
 			songCover(store, theme, song)
 			ui.Column().Style(s.Grow(1), s.MinWidth(0.01), s.Justify(s.Center), s.Gap(1)).Children(func() {
 				songTitleRow(store, theme, song)
-				songBatchProgress(store, theme, song)
 				songMetaRow(store, theme, song)
 			})
 		})
+		songBatchProgress(store, theme, song)
 	})
 }
 

@@ -1467,3 +1467,26 @@ func TestLibrarySortingUsesImportedAtAsTieBreaker(t *testing.T) {
 		t.Fatalf("title tie did not use newest import first: %#v", sorted)
 	}
 }
+
+func TestSongRowKeepsItsHeightWhileABatchSeparates(t *testing.T) {
+	store := testStore()
+	seedSongs(store)
+	tester := ui.NewTester(func() { Sidebar(store) }, 320, 720)
+	defer tester.Close()
+	tester.Frame()
+	before, ok := tester.AccessNamed("Alpha")
+	if !ok {
+		t.Fatal("song row is missing")
+	}
+	current := "a"
+	store.BatchSeparation.Set(model.BatchSeparationStatus{Total: 3, CurrentSongID: &current, CurrentPercent: 46})
+	store.SeparationProgress.Set(map[string]model.SeparationStatus{"a": {SongID: "a", State: model.SeparationRunning, Percent: 46}})
+	tester.Frame()
+	after, _ := tester.AccessNamed("Alpha")
+	if after.Bounds.H != before.Bounds.H {
+		t.Fatalf("row height changed from %v to %v while separating", before.Bounds.H, after.Bounds.H)
+	}
+	if !tester.HasText("46%") {
+		t.Fatal("running separation shows no percentage")
+	}
+}
