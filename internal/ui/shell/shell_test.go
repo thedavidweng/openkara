@@ -246,9 +246,13 @@ func TestWindowChromeRendersAndToolbarActions(t *testing.T) {
 	if airplayOK && airplayRect.X >= monitorRect.X {
 		t.Fatalf("toolbar order is airplay=%#v monitor=%#v, want AirPlay → Monitor", airplayRect, monitorRect)
 	}
-	if _, settingsFound := tester.Find("Settings"); settingsFound {
-		t.Fatalf("chrome duplicates settings, which already lives in the app menu")
+	if _, settingsFound := tester.Find("Settings"); !settingsFound {
+		t.Fatalf("chrome is missing the Settings button")
 	}
+	if err := tester.Click("Settings"); err != nil || !store.SettingsOpen.Peek() {
+		t.Fatalf("settings button click err=%v open=%v", err, store.SettingsOpen.Peek())
+	}
+	store.SettingsOpen.Set(false)
 	if err := tester.Click("Toggle sidebar"); err != nil {
 		t.Fatalf("click sidebar toggle: %v", err)
 	}

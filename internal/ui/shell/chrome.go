@@ -179,6 +179,17 @@ func toggleSidebarButton(theme uikit.Theme, store *appstate.Store, desktop bool)
 	})
 }
 
+func settingsButton(theme uikit.Theme, store *appstate.Store, desktop bool) ui.Element {
+	label := store.TD("toolbar.settings")
+	tooltip := func() string {
+		store.Locale.Get()
+		return tr(store, "toolbar.settings") + " (" + primaryShortcutDisplay(",") + ")"
+	}
+	return chromeIconButton(theme, uikit.IconSettings, nil, label, tooltip, store.SettingsOpen.Get, desktop, func() {
+		store.SettingsOpen.Set(!store.SettingsOpen.Peek())
+	})
+}
+
 func chromeActionsVisible(store *appstate.Store) bool {
 	view := store.ActiveView.Get()
 	return view != appstate.ViewOnboarding && view != appstate.ViewMissingLibrary
@@ -201,6 +212,7 @@ func renderMacChrome(store *appstate.Store, slots ChromeSlots, theme uikit.Theme
 		dragRegion(s.Grow(1), s.MinWidth(0.01), s.Height(s.Percent(100)), s.Padding(0, 13))
 		ui.Row().Style(s.Align(s.Center), s.Gap(3.25), s.NoShrink(true)).Children(func() {
 			ui.Show(func() bool { return chromeActionsVisible(store) }, func() {
+				settingsButton(theme, store, false)
 				if slots.AirPlayButton != nil {
 					slots.AirPlayButton()
 				}
@@ -235,6 +247,7 @@ func renderDesktopChrome(store *appstate.Store, slots ChromeSlots, theme uikit.T
 		dragRegion(s.Grow(1), s.MinWidth(0.01), s.Height(s.Percent(100)))
 		ui.Row().Style(s.Align(s.Center), s.Gap(3.25), s.NoShrink(true)).Children(func() {
 			ui.Show(func() bool { return chromeActionsVisible(store) }, func() {
+				settingsButton(theme, store, true)
 				if slots.AirPlayButton != nil && runtime.GOOS == "darwin" {
 					slots.AirPlayButton()
 				}
