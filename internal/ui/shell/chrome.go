@@ -36,14 +36,14 @@ var openKaraAppIcon = sync.OnceValue(func() *ui.Bitmap {
 	return bitmap
 })
 
-func chromeIconButton[V ui.StringValue](theme uikit.Theme, icon uikit.IconName, svg *ui.SVG, label, tooltip V, active func() bool, desktop bool, onClick func()) ui.Element {
+func chromeIconButton(theme uikit.Theme, icon uikit.IconName, svg *ui.SVG, label func() string, key ui.Key, active func() bool, desktop bool, onClick func()) ui.Element {
 	size, radius, iconSize := float32(29), float32(9.75), float32(16)
 	activeBG := theme.Hover.Alpha(0.86)
 	if desktop {
 		size, radius, iconSize = 24.75, 4.875, 15
 		activeBG = theme.Hover
 	}
-	button := ui.Button("").Label(label).Tooltip(tooltip).OnClick(onClick)
+	button := uikit.ShortcutTooltip(ui.Button("").Label(label).OnClick(onClick), label, ui.Cmd, key)
 	return button.Style(s.Width(size), s.MinWidth(size), s.Height(size), s.MinHeight(size), s.Padding(0), s.Gap(0),
 		s.Radius(radius), s.BorderWidth(0), s.Background(s.Transparent), s.Cursor(s.CursorPointer), s.NoShrink(true),
 		s.Dynamic(func() s.Attr {
@@ -70,11 +70,7 @@ func importButton(store *appstate.Store, theme uikit.Theme, desktop bool, onClic
 		iconSize = 13
 	}
 	label := store.TD("toolbar.import")
-	tooltip := func() string {
-		store.Locale.Get()
-		return tr(store, "toolbar.import") + " (" + primaryShortcutDisplay("O") + ")"
-	}
-	return ui.Button("").Label(label).Tooltip(tooltip).OnClick(onClick).Style(
+	return uikit.ShortcutTooltip(ui.Button("").Label(label).OnClick(onClick), label, ui.Cmd, ui.KeyO).Style(
 		s.Align(s.Center), s.Gap(4.875), s.Padding(3.25, 8.125), s.Radius(4.875), s.BorderWidth(1), s.BorderColor(theme.BorderLight),
 		s.Background(theme.Hover), s.TextColor(theme.Text), s.FontSize(12), s.FontWeight(s.Medium), s.Cursor(s.CursorPointer), s.NoShrink(true),
 		s.Hover(s.Background(theme.Active), s.BorderColor(theme.BorderLight.Mix(theme.Accent, 0.24)), s.TextColor(hoverText)), s.Pressed(s.Background(theme.Active))).Children(func() {
@@ -87,7 +83,7 @@ func chromeDivider(theme uikit.Theme) ui.Element {
 	return ui.Box().Style(s.Width(1), s.Height(13), s.NoShrink(true), s.Background(theme.BorderLight))
 }
 
-func windowControl(theme uikit.Theme, svg *ui.SVG, iconSize float32, label string, danger bool, onClick func()) ui.Element {
+func windowControl(theme uikit.Theme, svg *ui.SVG, iconSize float32, label func() string, danger bool, onClick func()) ui.Element {
 	hoverBG, hoverFG := theme.GhostHover, theme.Text
 	if danger {
 		hoverBG, hoverFG = s.Hex("#c42b1c"), s.Hex("#ffffff")
@@ -157,23 +153,13 @@ func macLeadingControlsSpace(bar ui.Reader[ui.TitleBar]) float32 {
 }
 
 func toggleSidebarButton(theme uikit.Theme, store *appstate.Store, desktop bool) ui.Element {
-	label := store.TD("toolbar.toggleSidebar")
-	tooltip := func() string {
-		store.Locale.Get()
-		return tr(store, "toolbar.toggleSidebar") + " (" + primaryShortcutDisplay("B") + ")"
-	}
-	return chromeIconButton(theme, "", panelLeftSVG, label, tooltip, store.SidebarOpen.Get, desktop, func() {
+	return chromeIconButton(theme, "", panelLeftSVG, store.TD("toolbar.toggleSidebar"), ui.KeyB, store.SidebarOpen.Get, desktop, func() {
 		store.SidebarOpen.Set(!store.SidebarOpen.Peek())
 	})
 }
 
 func settingsButton(theme uikit.Theme, store *appstate.Store, desktop bool) ui.Element {
-	label := store.TD("toolbar.settings")
-	tooltip := func() string {
-		store.Locale.Get()
-		return tr(store, "toolbar.settings") + " (" + primaryShortcutDisplay(",") + ")"
-	}
-	return chromeIconButton(theme, uikit.IconSettings, nil, label, tooltip, store.SettingsOpen.Get, desktop, func() {
+	return chromeIconButton(theme, uikit.IconSettings, nil, store.TD("toolbar.settings"), ui.KeyComma, store.SettingsOpen.Get, desktop, func() {
 		store.SettingsOpen.Set(!store.SettingsOpen.Peek())
 	})
 }
@@ -246,16 +232,16 @@ func renderDesktopChrome(store *appstate.Store, slots ChromeSlots, theme uikit.T
 				chromeDivider(theme)
 			})
 			ui.Row().Style(s.Align(s.Center), s.Gap(1.625), s.NoShrink(true)).Children(func() {
-				windowControl(theme, minusSVG, 14, "Minimize", false, func() {
+				windowControl(theme, minusSVG, 14, store.TD("windowChrome.minimize"), false, func() {
 					if slots.Window != nil {
 						slots.Window.Minimize()
 					}
 				})
 				ui.Dynamic(func() {
 					_ = windowSize.Get()
-					icon, iconSize, label := squareSVG, float32(12), "Maximize"
+					icon, iconSize, label := squareSVG, float32(12), store.TD("windowChrome.maximize")
 					if slots.Window != nil && slots.Window.IsMaximized() {
-						icon, iconSize, label = copySVG, 13, "Restore"
+						icon, iconSize, label = copySVG, 13, store.TD("windowChrome.restore")
 					}
 					windowControl(theme, icon, iconSize, label, false, func() {
 						if slots.Window != nil {
@@ -263,7 +249,7 @@ func renderDesktopChrome(store *appstate.Store, slots ChromeSlots, theme uikit.T
 						}
 					}).MaximizeButton()
 				})
-				windowControl(theme, closeSVG, 14, "Close", true, func() {
+				windowControl(theme, closeSVG, 14, store.TD("windowChrome.close"), true, func() {
 					if slots.Window != nil {
 						slots.Window.Close()
 					}

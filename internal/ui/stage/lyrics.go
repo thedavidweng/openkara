@@ -265,7 +265,7 @@ func renderLyricsSurface(store *appstate.Store, theme uikit.Theme, stage ui.Elem
 		cluster := ui.Row().Style(style.Position(style.Absolute), style.Right(12), style.Top(12), style.ZIndex(10), style.Align(style.Center), style.Gap(2), style.Padding(3), style.Radius(10), style.Background(theme.Surface.Alpha(0.88)), style.BorderWidth(1), style.BorderColor(theme.Border.Alpha(0.7)), style.Opacity(0), style.GroupHover(style.Opacity(1)), style.GroupFocusWithin(style.Opacity(1))).Label(tr(store, "a11y.lyricsControls"))
 		cluster.Children(func() {
 			ui.Show(timed, func() {
-				compactLyricsButton(theme, tr(store, "lyrics.followPlaying"), "⌾", false, func() { follow.enabled.Set(true); follow.nonce.Set(follow.nonce.Peek() + 1) })
+				compactLyricsButton(theme, tr(store, "lyrics.followPlaying"), lucideLocateFixed, false, func() { follow.enabled.Set(true); follow.nonce.Set(follow.nonce.Peek() + 1) })
 			})
 			LyricsPanelToolbar(store)
 			lyricsBottomControls(store, theme)
@@ -810,8 +810,12 @@ func renderPlainLyricsPageControls(store *appstate.Store, theme uikit.Theme, doc
 	})
 }
 
-func compactLyricsButton(theme uikit.Theme, label, text string, active bool, onClick func()) ui.Element {
-	return uikit.Button(theme, text, uikit.ButtonOptions{Variant: uikit.ButtonGhost, Size: uikit.ButtonSmall, AriaLabel: label, Tooltip: label, OnClick: onClick}).Selected(active).Style(style.MinWidth(28), style.Width(28), style.Height(28), style.Padding(0), style.Radius(7))
+// compactLyricsButton draws an SVG icon: text glyphs sit off the centre of
+// their line box, which leaves them off the centre of the highlight.
+func compactLyricsButton(theme uikit.Theme, label string, icon *ui.SVG, active bool, onClick func()) ui.Element {
+	button := uikit.Button(theme, "", uikit.ButtonOptions{Variant: uikit.ButtonGhost, Size: uikit.ButtonSmall, AriaLabel: label, Tooltip: label, OnClick: onClick}).Selected(active).Style(style.MinWidth(28), style.Width(28), style.Height(28), style.Padding(0), style.Radius(7))
+	button.Children(func() { uikit.SvgIcon(icon, 14) })
+	return button
 }
 
 // LyricsPanelToolbar exposes the floating lyrics presentation controls.
@@ -819,9 +823,13 @@ func LyricsPanelToolbar(store *appstate.Store) ui.Element {
 	theme := themeFor(store)
 	row := ui.Row().Style(style.Gap(2)).Label(tr(store, "a11y.lyricsControls"))
 	row.Children(func() {
-		compactLyricsButton(theme, tr(store, "lyrics.romanizeTooltip"), "Aa", store.LyricsRomanization.Peek(), store.ToggleLyricsRomanization)
-		compactLyricsButton(theme, tr(store, "lyrics.editTooltip"), "✎", false, func() { openLyricsEditor(store) })
-		compactLyricsButton(theme, tr(store, "lyrics.switchToCentered"), "≡", false, store.ToggleLyricsAlignment).Selected(func() bool { return store.LyricsAlign.Get() == config.LyricsAlignmentLeft })
+		compactLyricsButton(theme, tr(store, "lyrics.romanizeTooltip"), lucideLanguages, store.LyricsRomanization.Peek(), store.ToggleLyricsRomanization)
+		compactLyricsButton(theme, tr(store, "lyrics.editTooltip"), lucidePencil, false, func() { openLyricsEditor(store) })
+		// Switching alignment no longer rebuilds the lyrics, so this button follows it itself.
+		ui.Dynamic(func() {
+			left := store.LyricsAlign.Get() == config.LyricsAlignmentLeft
+			compactLyricsButton(theme, pick(left, tr(store, "lyrics.switchToCentered"), tr(store, "lyrics.switchToLeftAligned")), lucideAlignLeft, left, store.ToggleLyricsAlignment)
+		})
 	})
 	return row
 }
@@ -840,20 +848,20 @@ func openLyricsEditor(store *appstate.Store) {
 }
 
 func lyricsPillButton(theme uikit.Theme, label string, aria string, onClick func()) ui.Element {
-	return uikit.Button(theme, label, uikit.ButtonOptions{Variant: uikit.ButtonGhost, Size: uikit.ButtonSmall, AriaLabel: aria, Tooltip: aria, OnClick: onClick}).Style(style.MinWidth(26), style.Width(26), style.Height(26), style.Padding(0), style.Radius(7))
+	return uikit.Button(theme, label, uikit.ButtonOptions{Variant: uikit.ButtonGhost, Size: uikit.ButtonSmall, AriaLabel: aria, OnClick: onClick}).Style(style.MinWidth(26), style.Width(26), style.Height(26), style.Padding(0), style.Radius(7))
 }
 
 func lyricsBottomControls(store *appstate.Store, theme uikit.Theme) ui.Element {
 	outer := ui.Row().Style(style.Align(style.Center), style.Gap(1)).Label(tr(store, "a11y.lyricsTimingSize"))
 	outer.Children(func() {
-		lyricsPillButton(theme, "−", tr(store, "lyrics.offsetDecrease"), func() { adjustLyricsOffset(store, -500) })
+		lyricsPillButton(theme, "−", tr(store, "lyrics.offsetDecrease"), func() { adjustLyricsOffset(store, -500) }).Tooltip(tr(store, "lyrics.offsetDecrease"))
 		ui.Text(func() string { return fmt.Sprintf("%+.1fs", float64(store.LyricsOffsetMs.Get())/1000) }).Style(style.MinWidth(40), style.TextAlign(style.Center), style.FontSize(12), style.TextColor(func() style.Color { return pick(store.LyricsOffsetMs.Get() == 0, theme.TextDim, theme.ControlPrimary) }))
-		lyricsPillButton(theme, "+", tr(store, "lyrics.offsetIncrease"), func() { adjustLyricsOffset(store, 500) })
-		lyricsPillButton(theme, "↺", tr(store, "lyrics.offsetReset"), func() { setLyricsOffset(store, 0) })
-		lyricsPillButton(theme, "A-", tr(store, "lyrics.fontSizeDecrease"), func() { adjustLyricsFontStep(store, -1) })
+		lyricsPillButton(theme, "+", tr(store, "lyrics.offsetIncrease"), func() { adjustLyricsOffset(store, 500) }).Tooltip(tr(store, "lyrics.offsetIncrease"))
+		lyricsPillButton(theme, "↺", tr(store, "lyrics.offsetReset"), func() { setLyricsOffset(store, 0) }).Tooltip(tr(store, "lyrics.offsetReset"))
+		uikit.ShortcutTooltip(lyricsPillButton(theme, "A-", tr(store, "lyrics.fontSizeDecrease"), func() { adjustLyricsFontStep(store, -1) }), tr(store, "lyrics.fontSizeDecrease"), ui.Cmd, ui.KeyMinus)
 		ui.Text(func() string { return [5]string{"XS", "S", "M", "L", "XL"}[lyricsFontStep(store)+2] }).Style(style.MinWidth(32), style.TextAlign(style.Center), style.FontSize(12), style.TextColor(func() style.Color { return pick(lyricsFontStep(store) == 0, theme.TextDim, theme.ControlPrimary) }))
-		lyricsPillButton(theme, "A+", tr(store, "lyrics.fontSizeIncrease"), func() { adjustLyricsFontStep(store, 1) })
-		lyricsPillButton(theme, "↺", tr(store, "lyrics.fontSizeReset"), func() { setLyricsFontStep(store, 0) })
+		uikit.ShortcutTooltip(lyricsPillButton(theme, "A+", tr(store, "lyrics.fontSizeIncrease"), func() { adjustLyricsFontStep(store, 1) }), tr(store, "lyrics.fontSizeIncrease"), ui.Cmd, ui.KeyEqual)
+		uikit.ShortcutTooltip(lyricsPillButton(theme, "↺", tr(store, "lyrics.fontSizeReset"), func() { setLyricsFontStep(store, 0) }), tr(store, "lyrics.fontSizeReset"), ui.Cmd, ui.Key0)
 	})
 	return outer
 }

@@ -346,6 +346,31 @@ func TestWindowChromeImportFollowsLocale(t *testing.T) {
 	}
 }
 
+func TestWindowChromeTooltipsShowShortcuts(t *testing.T) {
+	store := testStore()
+	tester := ui.NewTester(func() { WindowChrome(store, ChromeSlots{ForceCustomBar: true}) }, 900, 90)
+	defer tester.Close()
+	tester.Frame()
+	for _, c := range []struct {
+		label string
+		key   ui.Key
+	}{{"Toggle sidebar", ui.KeyB}, {"Import", ui.KeyO}, {"Settings", ui.KeyComma}} {
+		keys := ui.ShortcutText(ui.Cmd, c.key)
+		if err := tester.Hover(c.label); err != nil {
+			t.Fatal(err)
+		}
+		tester.Advance(time.Second)
+		if !tester.HasExactText(keys) {
+			t.Errorf("%s tooltip lacks %q: %v", c.label, keys, tester.Texts())
+		}
+		if access, _ := tester.AccessByRole(ui.RoleButton, c.label); access.KeyShortcuts != keys {
+			t.Errorf("%s key shortcut = %q, want %q", c.label, access.KeyShortcuts, keys)
+		}
+		tester.MoveTo(ui.Point{X: 450, Y: 80})
+		tester.Advance(time.Second)
+	}
+}
+
 func TestWindowChromeMacHasEmptyCenterDragRegion(t *testing.T) {
 	if runtime.GOOS != "darwin" {
 		t.Skip("macOS chrome is only used on darwin")

@@ -261,8 +261,14 @@ func AudienceView(store *appstate.Store) ui.Element {
 		bar.Children(func() {
 			stageui.PlayControls(store)
 			stageui.SeekBar(store).Style(style.MaxWidth(620))
-			audienceToggle(store, theme, tr(store, "lyrics.romanizeTooltip"), "Aa", store.LyricsRomanization.Get, store.ToggleLyricsRomanization)
-			audienceToggle(store, theme, tr(store, "lyrics.switchToCentered"), "≡", func() bool { return store.LyricsAlign.Get() == config.LyricsAlignmentLeft }, store.ToggleLyricsAlignment)
+			left := func() bool { return store.LyricsAlign.Get() == config.LyricsAlignmentLeft }
+			audienceToggle(theme, store.TD("lyrics.romanizeTooltip"), "Aa", store.LyricsRomanization.Get, store.ToggleLyricsRomanization)
+			audienceToggle(theme, func() string {
+				if left() {
+					return tr(store, "lyrics.switchToCentered")
+				}
+				return tr(store, "lyrics.switchToLeftAligned")
+			}, "≡", left, store.ToggleLyricsAlignment)
 		})
 	})
 	ui.Shortcut(0, ui.KeyEscape, func() { store.AudienceOpen.Set(false) })
@@ -277,6 +283,6 @@ func AudienceView(store *appstate.Store) ui.Element {
 	return root
 }
 
-func audienceToggle(store *appstate.Store, theme uikit.Theme, label, text string, active func() bool, onClick func()) ui.Element {
+func audienceToggle(theme uikit.Theme, label func() string, text string, active func() bool, onClick func()) ui.Element {
 	return ui.Button(text).Label(label).Tooltip(label).OnClick(onClick).Selected(active).Style(style.MinWidth(28), style.MinHeight(24), style.Padding(0), style.Background(style.Transparent), style.TextColor(theme.TextDim), style.Hover(style.Background(theme.GhostHover), style.TextColor(theme.Text)), style.Checked(style.TextColor(theme.Accent), style.Background(theme.GhostHover)))
 }

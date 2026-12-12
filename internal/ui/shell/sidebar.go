@@ -112,7 +112,7 @@ func streamingSourceRows(store *appstate.Store, theme uikit.Theme) {
 				})
 			}
 			if youtubeEnabled(store) {
-				navRow(theme, linkSVG, theme.Accent, "YouTube link", primaryShortcutDisplay("L"), false, nil, func() { openYouTubeLinkDialog(store) })
+				navRow(theme, linkSVG, theme.Accent, tr(store, "sidebar.youtubeLink"), primaryShortcutDisplay("L"), false, nil, func() { openYouTubeLinkDialog(store) })
 			}
 		})
 	})
