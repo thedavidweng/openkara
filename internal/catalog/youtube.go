@@ -43,6 +43,14 @@ func ParseYouTubeURL(rawurl string) (YouTubeTarget, error) {
 	if parsed.Path == "/watch" && query.Get("v") != "" {
 		return YouTubeTarget{VideoID: query.Get("v")}, nil
 	}
+	for _, prefix := range []string{"/shorts/", "/live/"} {
+		if strings.HasPrefix(strings.ToLower(parsed.Path), prefix) {
+			id := strings.Trim(parsed.Path[len(prefix):], "/")
+			if id != "" && !strings.Contains(id, "/") {
+				return YouTubeTarget{VideoID: id}, nil
+			}
+		}
+	}
 	return YouTubeTarget{}, errors.New("invalid YouTube URL")
 }
 

@@ -18,6 +18,12 @@ func TestParseYouTubeURLs(t *testing.T) {
 	if err != nil || watch.VideoID != "dQw4w9WgXcQ" {
 		t.Fatalf("bad short %+v %v", watch, err)
 	}
+	for _, rawurl := range []string{"https://www.youtube.com/shorts/dQw4w9WgXcQ", "https://www.youtube.com/live/dQw4w9WgXcQ"} {
+		watch, err = ParseYouTubeURL(rawurl)
+		if err != nil || watch.VideoID != "dQw4w9WgXcQ" {
+			t.Fatalf("bad %s %+v %v", rawurl, watch, err)
+		}
+	}
 	playlist, err := ParseYouTubeURL("https://music.youtube.com/playlist?list=PLabc")
 	if err != nil || playlist.PlaylistID != "PLabc" {
 		t.Fatalf("bad playlist %+v %v", playlist, err)
