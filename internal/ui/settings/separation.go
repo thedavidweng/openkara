@@ -101,32 +101,36 @@ func modelRows(store *appstate.Store, theme uikit.Theme, statuses *ui.Signal[map
 		ui.Text(func() string { return runtimeGateText(store) }).Style(style.FontSize(theme.Type.Caption+1), style.TextColor(theme.TextDim))
 	})
 	settingRow(store, "settings.modelVariant.model", "settings.modelVariant.description", func() {
-		ui.Text(func() string {
-			store.Locale.Get()
-			current := model.ModelVariantHtdemucs
-			if selected.Get() == 1 {
-				current = model.ModelVariantHtdemucsFT
-			}
-			return modelStatusText(store, statuses.Get()[string(current)])
-		}).Style(style.FontSize(theme.Type.Caption+1), style.TextColor(theme.TextDim), style.MaxWidth(150), style.TextAlign(style.End))
-		ui.Show(func() bool {
-			current := model.ModelVariantHtdemucs
-			if selected.Get() == 1 {
-				current = model.ModelVariantHtdemucsFT
-			}
-			status := statuses.Get()[string(current)]
-			return !status.Downloaded && store.ModelBootstrap.Get().State != model.ModelBootstrapDownloading
-		}, func() {
-			textButton(trd(store, "settings.modelVariant.download"), func() {
-				current := model.ModelVariantHtdemucs
-				if selected.Peek() == 1 {
-					current = model.ModelVariantHtdemucsFT
-				}
-				apply(current)
-			}).Disabled(func() bool { return !runtimeReadyForModelControls(store) })
-		})
 		ui.Segmented(selected, tr(store, "settings.modelVariant.standard"), tr(store, "settings.modelVariant.highQuality")).Label(tr(store, "settings.modelVariant.label")).Disabled(func() bool {
 			return !runtimeReadyForModelControls(store) || store.ModelBootstrap.Get().State == model.ModelBootstrapDownloading
+		})
+	})
+	ui.Show(func() bool { return runtimeReadyForModelControls(store) }, func() {
+		ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(8), style.Padding(0, 0, 4, 0)).Children(func() {
+			ui.Text(func() string {
+				store.Locale.Get()
+				current := model.ModelVariantHtdemucs
+				if selected.Get() == 1 {
+					current = model.ModelVariantHtdemucsFT
+				}
+				return modelStatusText(store, statuses.Get()[string(current)])
+			}).Style(style.FontSize(theme.Type.Caption+1), style.TextColor(theme.TextDim), style.Grow(1), style.MinWidth(0.01), style.LineHeight(1.25))
+			ui.Show(func() bool {
+				current := model.ModelVariantHtdemucs
+				if selected.Get() == 1 {
+					current = model.ModelVariantHtdemucsFT
+				}
+				status := statuses.Get()[string(current)]
+				return !status.Downloaded && store.ModelBootstrap.Get().State != model.ModelBootstrapDownloading
+			}, func() {
+				textButton(trd(store, "settings.modelVariant.download"), func() {
+					current := model.ModelVariantHtdemucs
+					if selected.Peek() == 1 {
+						current = model.ModelVariantHtdemucsFT
+					}
+					apply(current)
+				}).Disabled(func() bool { return !runtimeReadyForModelControls(store) })
+			})
 		})
 	})
 	watchChanges(selected.Get, func(i, _ int) {
