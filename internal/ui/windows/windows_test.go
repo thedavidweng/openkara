@@ -776,6 +776,36 @@ func TestAudienceKeepsOnlyPlaybackControlSubset(t *testing.T) {
 	}
 }
 
+func TestAudienceControlsFollowMediaKind(t *testing.T) {
+	store, _ := newTestStore(nil)
+	videoID := "yt:abc"
+	store.Playback.Set(model.PlaybackSnapshot{SongID: &videoID, State: model.PlaybackPlaying, IsPlaying: true})
+	tester := ui.NewTester(func() { AudienceView(store) }, 1000, 700)
+	defer tester.Close()
+	tester.Frame()
+	tester.Advance(3 * time.Second)
+	tester.MoveTo(ui.Point{X: 500, Y: 350})
+	tester.Frame()
+	for _, unwanted := range []string{"Fullscreen playback controls", "Previous", "Pause", "Next", "Seek bar", "Romanized lyrics", "Switch to centered lyrics", "Lyrics controls", "Lyrics timing and size controls"} {
+		if _, ok := tester.AccessNamed(unwanted); ok {
+			t.Fatalf("audience shows lyrics playback control %q over YouTube", unwanted)
+		}
+	}
+
+	tester.Advance(3 * time.Second)
+	songID := "song-audience"
+	store.Playback.Set(model.PlaybackSnapshot{SongID: &songID, State: model.PlaybackPlaying, IsPlaying: true})
+	store.Lyrics.Set(&model.LyricsDocument{SongID: songID, Timing: model.LyricsTimingLine, Lines: []model.LyricLine{{TimeMS: 0, Text: "audience lyric"}}})
+	tester.Frame()
+	tester.MoveTo(ui.Point{X: 500, Y: 350})
+	tester.Frame()
+	for _, want := range []string{"Fullscreen playback controls", "Previous", "Pause", "Next", "Seek bar", "Romanized lyrics", "Switch to centered lyrics"} {
+		if _, ok := tester.AccessNamed(want); !ok {
+			t.Fatalf("audience control %q missing for a normal song", want)
+		}
+	}
+}
+
 func TestAudienceArrowKeysAdjustVolume(t *testing.T) {
 	mediaPath := filepath.Join(t.TempDir(), "audience.wav")
 	writeWindowsTestWAV(t, mediaPath, 64)
