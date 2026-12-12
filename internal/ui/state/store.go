@@ -87,6 +87,7 @@ type ToastNotification struct {
 	Progress           float64
 	Indeterminate      bool
 	CreatedAt          time.Time
+	RetryAction        func()
 }
 
 type Store struct {
@@ -410,15 +411,31 @@ func (s *Store) localizedErrorMessage(err error) (string, bool) {
 }
 
 func (s *Store) ReportError(action string, err error) {
+	s.ReportErrorWithRetry(action, err, nil)
+}
+
+func (s *Store) ReportErrorWithRetry(action string, err error, retry func()) {
 	if err == nil {
 		return
 	}
 	log.Printf("openkara: %s: %v", action, err)
-	message := commandError(err).Message
+	commandErr := commandError(err)
+	message := commandErr.Message
 	if localized, ok := s.localizedErrorMessage(err); ok {
 		message = localized
 	}
-	s.Notify(ToastError, action, message)
+	id := s.Notify(ToastError, action, message)
+	if retry == nil || !commandErr.Retryable || commandErr.Code == model.ErrRemoteContention {
+		return
+	}
+	s.updateToasts(func(items []ToastNotification) []ToastNotification {
+		for i := range items {
+			if items[i].ID == id {
+				items[i].RetryAction = retry
+			}
+		}
+		return items
+	})
 }
 
 func commandError(err error) *model.CommandError {

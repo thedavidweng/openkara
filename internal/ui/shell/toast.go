@@ -59,6 +59,19 @@ func toastCard(store *appstate.Store, theme uikit.Theme, toast appstate.ToastNot
 					ui.ProgressBar(toast.Progress).Style(style.Width(style.Fill), style.Margin(4, 0, 0, 0))
 				}
 			}
+			if toast.Kind == appstate.ToastError {
+				ui.Row().Style(style.Gap(12), style.Padding(3, 0, 0, 0)).Children(func() {
+					if toast.RetryAction != nil {
+						ui.Button(store.TD("common.tryAgain")).Style(style.FontSize(11), style.TextColor(theme.Accent), style.Background(style.Transparent), style.BorderWidth(0), style.Padding(0)).OnClick(func() {
+							toast.RetryAction()
+							store.DismissToast(toast.ID)
+						})
+					}
+					ui.Button(store.TD("settings.about.copyDebugInfo")).Style(style.FontSize(11), style.TextColor(theme.Accent), style.Background(style.Transparent), style.BorderWidth(0), style.Padding(0)).OnClick(func() {
+						appstate.CopyDebugInfoWithError(store, nil, toast.Title, toast.Message)
+					})
+				})
+			}
 		})
 		close := ui.Button("").Label(tr(store, "common.close")).Style(
 			style.Width(20), style.Height(20), style.Padding(0), style.Justify(style.Center), style.Align(style.Center),

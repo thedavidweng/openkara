@@ -175,6 +175,30 @@ func TestToastHostRendersAndDismisses(t *testing.T) {
 	}
 }
 
+func TestErrorToastOffersRetryAndCopyDebugInfo(t *testing.T) {
+	store := testStore()
+	calls := 0
+	store.ReportErrorWithRetry("Playback error", &model.CommandError{Code: model.ErrMediaReadFailed, Message: "decode failed", Retryable: true}, func() { calls++ })
+	tester := ui.NewTester(func() { ToastHost(store) }, 420, 180)
+	defer tester.Close()
+	tester.Frame()
+	if !tester.HasText("Try Again") {
+		t.Fatalf("retry action missing: %q", tester.Texts())
+	}
+	if !tester.HasText("Copy debug info") {
+		t.Fatalf("copy debug action missing: %q", tester.Texts())
+	}
+	if err := tester.Click("Try Again"); err != nil {
+		t.Fatalf("click retry: %v", err)
+	}
+	if calls != 1 {
+		t.Fatalf("retry calls = %d, want 1", calls)
+	}
+	if got := store.Toasts.Peek(); len(got) != 0 {
+		t.Fatalf("retry did not dismiss toast: %+v", got)
+	}
+}
+
 func TestVisibleToastRelocalizesInPlace(t *testing.T) {
 	mygo.App.SetLanguages("en", "zh-CN")
 	t.Cleanup(func() { mygo.App.SetLanguages() })

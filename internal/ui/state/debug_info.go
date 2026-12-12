@@ -99,10 +99,20 @@ func DebugInfoLines(store *Store, statuses map[string]model.ModelStatus) []strin
 }
 
 func CopyDebugInfo(store *Store, statuses map[string]model.ModelStatus) {
+	CopyDebugInfoWithError(store, statuses, "", "")
+}
+
+func CopyDebugInfoWithError(store *Store, statuses map[string]model.ModelStatus, errorTitle, errorMessage string) {
 	info := DebugInfoLines(store, statuses)
 	write := func(text string) {
 		go mygo.Clipboard.WriteText(text)
 		store.Notify(ToastSuccess, store.T("settings.about.copyDebugInfo"), store.T("settings.about.copied"))
+	}
+	if errorTitle != "" {
+		info = append(info, "Error: "+errorTitle)
+		if strings.TrimSpace(errorMessage) != "" {
+			info = append(info, errorMessage)
+		}
 	}
 	base := strings.Join(info, "\n")
 	if store.Services == nil || store.Services.Library == nil {

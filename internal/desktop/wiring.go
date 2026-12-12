@@ -97,7 +97,7 @@ func wireEvents(store *appstate.Store) {
 					store.Notify(appstate.ToastInfo, store.T("catalog.streaming.cantPlayTitle", map[string]any{"title": title}), store.T("catalog.streaming.streamUnavailable"))
 					return
 				}
-				store.ReportError("Playback error", ev.Error)
+				store.ReportErrorWithRetry("Playback error", ev.Error, func() { store.PlaySong(ev.SongID) })
 			},
 			TrackTransition: func(ev model.TrackTransitionedEvent) { store.Dispatch(func() { store.SetCurrentSong(ev.ToSongID) }) },
 			Queue: func(ev audio.QueueUpdate) {
