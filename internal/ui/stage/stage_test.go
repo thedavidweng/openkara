@@ -1444,3 +1444,69 @@ func TestBlankLyricLineKeepsOnlyItsPadding(t *testing.T) {
 		t.Fatalf("blank line adds %v, want %v", overBlank-pitch, want)
 	}
 }
+
+func openStemMixer(t *testing.T, mode model.StemMode, levels model.StemLevels) (*appstate.Store, *queuedPoster, *ui.Tester) {
+	t.Helper()
+	store, poster, _ := newAudioStore(t)
+	setPlaying(store, "song-stems", 0, 10000)
+	snapshot := store.Playback.Peek()
+	snapshot.HasStems = true
+	snapshot.StemMode = &mode
+	store.Playback.Set(snapshot)
+	store.StemLevels.Set(levels)
+	tt := ui.NewTester(func() {
+		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
+			ui.Spacer()
+			PlaybackBar(store)
+		})
+	}, 1100, 480)
+	if err := tt.Click("Vocals & Accompaniment"); err != nil {
+		t.Fatalf("open stem mixer: %v", err)
+	}
+	tt.Frame()
+	return store, poster, tt
+}
+
+func TestStemMixerMutesAccompanimentInTwoStemMode(t *testing.T) {
+	store, poster, tt := openStemMixer(t, model.StemModeTwo, model.StemLevels{Vocals: 1, Accompaniment: 0.8, Drums: 1, Bass: 1, Other: 1})
+	defer tt.Close()
+	if err := tt.Click("Mute Accompaniment"); err != nil {
+		t.Fatal(err)
+	}
+	waitForCondition(t, poster, func() bool { return store.StemLevels.Peek().Accompaniment == 0 })
+	if got := store.StemLevels.Peek().Accompaniment; got != 0 {
+		t.Fatalf("accompaniment after mute = %v, want 0", got)
+	}
+	tt.Frame()
+	if err := tt.Click("Unmute Accompaniment"); err != nil {
+		t.Fatal(err)
+	}
+	waitForCondition(t, poster, func() bool { return store.StemLevels.Peek().Accompaniment > 0 })
+	if got := store.StemLevels.Peek().Accompaniment; got != 0.8 {
+		t.Fatalf("accompaniment after unmute = %v, want 0.8", got)
+	}
+	vocals, ok1 := tt.AccessByRole(ui.RoleSlider, "Vocals")
+	accompaniment, ok2 := tt.AccessByRole(ui.RoleSlider, "Accompaniment")
+	if !ok1 || !ok2 || vocals.Bounds.X != accompaniment.Bounds.X || vocals.Bounds.W != accompaniment.Bounds.W {
+		t.Fatalf("stem sliders are not aligned: vocals %+v accompaniment %+v", vocals.Bounds, accompaniment.Bounds)
+	}
+}
+
+func TestAccompanimentChannelRestoresTheFourStemMix(t *testing.T) {
+	store := appstate.NewStore(nil, func(fn func()) { fn() }, func() bool { return true })
+	mode := model.StemModeFour
+	snapshot := store.Playback.Peek()
+	snapshot.StemMode = &mode
+	store.Playback.Set(snapshot)
+	ch := accompanimentStem(store)
+	mix := model.StemLevels{Vocals: 1, Accompaniment: 1, Drums: 0.9, Bass: 0.5, Other: 0.3}
+	levels := mix
+	ch.write(&levels, 0)
+	if levels.Drums != 0 || levels.Bass != 0 || levels.Other != 0 || ch.read(levels) != 0 {
+		t.Fatalf("muting accompaniment left %+v", levels)
+	}
+	ch.restore(&levels, mix)
+	if levels != mix {
+		t.Fatalf("unmute gave %+v, want the mix back %+v", levels, mix)
+	}
+}
