@@ -135,8 +135,10 @@ func wireEvents(store *appstate.Store) {
 					return
 				}
 				store.Lyrics.Set(ev.Lyrics)
+				store.RomanizedLines.Set(nil)
 				if ev.Lyrics != nil {
 					store.LyricsOffsetMs.Set(ev.Lyrics.OffsetMS)
+					store.MaybeGenerateRomanization()
 				}
 			})
 		})

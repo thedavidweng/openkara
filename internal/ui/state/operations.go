@@ -149,6 +149,9 @@ func (s *Store) ToggleLyricsRomanization() {
 	next := !s.LyricsRomanization.Peek()
 	s.LyricsRomanization.Set(next)
 	s.SaveConfig("Save lyrics settings", func(cfg *config.AppConfig) { cfg.LyricsRomanizationEnabled = &next })
+	if next {
+		s.MaybeGenerateRomanization()
+	}
 }
 
 func (s *Store) ToggleLyricsAlignment() {

@@ -100,6 +100,7 @@ type lyricsViewKey struct {
 	active      int
 	align       config.LyricsAlignment
 	roman       bool
+	generated   *appstate.RomanizationResult
 	blur        bool
 	fontStep    int
 	page        int
@@ -128,7 +129,7 @@ func currentLyricsKey(store *appstate.Store) lyricsViewKey {
 		active = activeLyricLineIndex(doc.Lines, int64(store.PlaybackPositionMS.Get())+store.LyricsOffsetMs.Get())
 		page = store.PlainTextPage.Get().PageIndex
 	}
-	return lyricsViewKey{doc: doc, loading: store.LyricsLoading.Get(), songID: songID, active: active, align: store.LyricsAlign.Get(), roman: store.LyricsRomanization.Get(), blur: store.LyricsBlur.Get(), fontStep: lyricsFontStep(store), page: page}
+	return lyricsViewKey{doc: doc, loading: store.LyricsLoading.Get(), songID: songID, active: active, align: store.LyricsAlign.Get(), roman: store.LyricsRomanization.Get(), generated: store.RomanizedLines.Get(), blur: store.LyricsBlur.Get(), fontStep: lyricsFontStep(store), page: page}
 }
 
 func lyricsPanelKey(store *appstate.Store, audience bool, followNonce int) lyricsViewKey {
@@ -268,6 +269,16 @@ func visibleRomanizedText(originalText string, romanizedText *string) *string {
 	return romanizedText
 }
 
+// effectiveRoman mirrors main's lyric-row precedence: the line's own
+// romanization wins, then the generated overlay for the same index.
+func effectiveRoman(line model.LyricLine, index int, key lyricsViewKey) *string {
+	romanized := line.Roman
+	if (romanized == nil || strings.TrimSpace(*romanized) == "") && key.generated != nil && index < len(key.generated.Lines) && key.generated.Lines[index] != "" {
+		romanized = &key.generated.Lines[index]
+	}
+	return visibleRomanizedText(line.Text, romanized)
+}
+
 func lyricLineView(store *appstate.Store, theme uikit.Theme, line model.LyricLine, index, active int, key lyricsViewKey, follow lyricsFollowState, viewport ui.Element) {
 	state := lyricStateFor(index, active)
 	left := key.align == config.LyricsAlignmentLeft
@@ -278,7 +289,7 @@ func lyricLineView(store *appstate.Store, theme uikit.Theme, line model.LyricLin
 	lineView := uikit.Col(4, func() {
 		ui.Show(line.Agent != nil, func() { LyricSingerBadge(theme, line.Agent) })
 		lyricMainText(store, theme, line, state, key, fontSize, align, key.audience)
-		roman := visibleRomanizedText(line.Text, line.Roman)
+		roman := effectiveRoman(line, index, key)
 		var wordRomans []*string
 		if key.roman && roman != nil && len(line.Words) > 0 && align == style.Center {
 			wordRomans = lyricengine.ResolveWordRomans(line.Words, *roman)

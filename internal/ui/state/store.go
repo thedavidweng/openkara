@@ -132,6 +132,7 @@ type Store struct {
 	PhoneRemote        *ui.Signal[model.PhoneRemoteStatus]
 
 	Lyrics                                        *ui.Signal[*model.LyricsDocument]
+	RomanizedLines                                *ui.Signal[*RomanizationResult]
 	LyricsLoading, LyricsRomanization, LyricsBlur *ui.Signal[bool]
 	LyricsFontSize                                *ui.Signal[float32]
 	LyricsOffsetMs                                *ui.Signal[int64]
@@ -164,6 +165,8 @@ type Store struct {
 
 	muteReturnVolumeBits atomic.Uint64
 
+	romanMu        sync.Mutex
+	romanSeq       uint64
 	lyricsMu       sync.Mutex
 	lyricsCancel   context.CancelFunc
 	lyricsSequence uint64
@@ -281,7 +284,7 @@ func newStore(services *app.Services, post MainThreadPoster, watchers bool, syst
 		Microphone:   dataSignal(microphoneState), MicrophoneLevel: ui.NewSignal(float32(0)),
 		PhoneRemote: dataSignal(model.PhoneRemoteStatus{}),
 
-		Lyrics: dataSignal[*model.LyricsDocument](nil), LyricsLoading: ui.NewSignal(false),
+		Lyrics: dataSignal[*model.LyricsDocument](nil), RomanizedLines: ui.NewSignal[*RomanizationResult](nil), LyricsLoading: ui.NewSignal(false),
 		LyricsFontSize: ui.NewSignal(float32(32 + 4*cfg.EffectiveLyricsFontStep())), LyricsOffsetMs: ui.NewSignal(int64(0)),
 		LyricsAlign: ui.NewSignal(lyricsAlignment), LyricsRomanization: ui.NewSignal(cfg.EffectiveLyricsRomanizationEnabled()),
 		LyricsBlur: ui.NewSignal(cfg.EffectiveLyricsBlurInactive()), PlainTextPage: dataSignal(model.PlainTextPageState{ActiveLineIndex: -1}),
@@ -571,6 +574,7 @@ func (s *Store) startLyricsLoad(songID string) {
 			s.dispatch(func() {
 				s.Lyrics.Set(nil)
 				s.LyricsLoading.Set(false)
+				s.RomanizedLines.Set(nil)
 			})
 		}
 		return
@@ -595,6 +599,8 @@ func (s *Store) startLyricsLoad(songID string) {
 			if err == nil {
 				s.Lyrics.Set(ptr(document))
 				s.LyricsOffsetMs.Set(document.OffsetMS)
+				s.RomanizedLines.Set(nil)
+				s.MaybeGenerateRomanization()
 			}
 		})
 	}()

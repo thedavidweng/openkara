@@ -26,6 +26,7 @@ import (
 	"github.com/thedavidweng/openkara/internal/model"
 	"github.com/thedavidweng/openkara/internal/phone"
 	"github.com/thedavidweng/openkara/internal/remote"
+	"github.com/thedavidweng/openkara/internal/romanize"
 	"github.com/thedavidweng/openkara/internal/separator"
 	"github.com/thedavidweng/openkara/internal/sourcehost"
 )
@@ -53,6 +54,7 @@ type Services struct {
 	Remote     *remote.Service
 	AirPlay    *airplay.Service
 	Microphone *audio.MicMonitor
+	Romanizer  *romanize.Engine
 	Phone      *phone.Service
 
 	Config      *config.Manager
@@ -264,7 +266,7 @@ func NewRuntime(ctx context.Context, opts RuntimeOptions) (*Runtime, error) {
 	rt.Services = &Services{
 		Library: librarySvc, Audio: audioEngine, CDG: cdgSvc, Separator: separatorSvc,
 		Lyrics: rt.lyrics, SourceHost: host, Catalog: catalogSvc, Remote: remoteSvc,
-		AirPlay: rt.airplay, Microphone: microphone, Phone: rt.phone, Config: cfg, I18n: translator, Credentials: store,
+		AirPlay: rt.airplay, Microphone: microphone, Phone: rt.phone, Romanizer: romanize.New(), Config: cfg, I18n: translator, Credentials: store,
 	}
 	TraceStartup("runtime created")
 	return rt, nil

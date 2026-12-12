@@ -1,0 +1,88 @@
+package state
+
+import (
+	"strings"
+
+	lyricsengine "github.com/thedavidweng/openkara/internal/lyrics"
+	"github.com/thedavidweng/openkara/internal/model"
+)
+
+// RomanizationResult is the generated overlay for the current lyrics
+// document: per line, the romanization to show when the line does not carry
+// its own. A new pointer is published per generation, so key comparisons
+// notice the update.
+type RomanizationResult struct {
+	Lines []string
+}
+
+func lineRomanSupplied(line model.LyricLine) bool {
+	return line.Roman != nil && strings.TrimSpace(*line.Roman) != ""
+}
+
+func (s *Store) romanizationLanguage(doc *model.LyricsDocument) string {
+	if song := s.CurrentSong.Peek(); song != nil && song.Hash == doc.SongID && song.Language != nil {
+		return strings.TrimSpace(*song.Language)
+	}
+	for _, song := range s.Songs.Peek() {
+		if song.Hash == doc.SongID && song.Language != nil {
+			return strings.TrimSpace(*song.Language)
+		}
+	}
+	return ""
+}
+
+// MaybeGenerateRomanization mirrors main's romanizeCurrentLyrics: with the
+// overlay on and any non-Latin line missing a supplied romanization, generate
+// romanization for the whole document and overlay it only where lines carry
+// none of their own.
+func (s *Store) MaybeGenerateRomanization() {
+	if !s.LyricsRomanization.Peek() {
+		return
+	}
+	doc := s.Lyrics.Peek()
+	if doc == nil || len(doc.Lines) == 0 || s.services().Romanizer == nil {
+		return
+	}
+	needed := false
+	for _, line := range doc.Lines {
+		if lyricsengine.LineNeedsRomanization(line) && !lineRomanSupplied(line) {
+			needed = true
+			break
+		}
+	}
+	if !needed {
+		return
+	}
+	// shortcut: no re-run when a song's language is edited mid-playback,
+	// upgrade if catalog-language edits prove common during playback
+	engine := s.services().Romanizer
+	language := s.romanizationLanguage(doc)
+	texts := make([]string, len(doc.Lines))
+	for i, line := range doc.Lines {
+		texts[i] = line.Text
+	}
+	s.romanMu.Lock()
+	s.romanSeq++
+	sequence := s.romanSeq
+	s.romanMu.Unlock()
+	go func() {
+		generated, err := engine.RomanizeLines(texts, language)
+		if err != nil || len(generated) != len(texts) {
+			return
+		}
+		s.romanMu.Lock()
+		current := s.romanSeq == sequence
+		s.romanMu.Unlock()
+		if !current || !s.LyricsRomanization.Peek() || s.Lyrics.Peek() != doc {
+			return
+		}
+		overlay := make([]string, len(doc.Lines))
+		for i, line := range doc.Lines {
+			if lineRomanSupplied(line) {
+				continue
+			}
+			overlay[i] = generated[i]
+		}
+		s.dispatch(func() { s.RomanizedLines.Set(&RomanizationResult{Lines: overlay}) })
+	}()
+}

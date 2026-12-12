@@ -208,6 +208,12 @@ func isLatinScriptText(text string) bool {
 	return hasLetter
 }
 
+// LineNeedsRomanization reports whether a line's text is non-Latin and so
+// benefits from generated romanization, mirroring lyric-romanizer's detector.
+func LineNeedsRomanization(line model.LyricLine) bool {
+	return lineNeedsRomanization(line)
+}
+
 func lineNeedsRomanization(line model.LyricLine) bool {
 	text := strings.TrimSpace(line.Text)
 	return text != "" && !isLatinScriptText(text)
