@@ -340,6 +340,7 @@ func newStore(services *app.Services, post MainThreadPoster, watchers bool, syst
 	s.post.Store(post)
 	if watchers {
 		ui.Watch(func() string { return stringValue(s.Playback.Get().SongID) }, s.handlePlaybackSongChange)
+		ui.Watch(s.watchedLyricsLanguage, func(_, _ string) { s.MaybeGenerateRomanization() })
 		ui.Watch(func() uint64 { return s.Playback.Get().PositionMS }, func(positionMS, _ uint64) {
 			s.PlaybackPositionMS.Set(positionMS)
 		})

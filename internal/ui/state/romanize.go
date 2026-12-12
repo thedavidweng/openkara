@@ -19,16 +19,28 @@ func lineRomanSupplied(line model.LyricLine) bool {
 	return line.Roman != nil && strings.TrimSpace(*line.Roman) != ""
 }
 
-func (s *Store) romanizationLanguage(doc *model.LyricsDocument) string {
-	if song := s.CurrentSong.Peek(); song != nil && song.Hash == doc.SongID && song.Language != nil {
-		return strings.TrimSpace(*song.Language)
+func romanizationLanguage(doc *model.LyricsDocument, current *model.Song, songs []model.Song) string {
+	if current != nil && current.Hash == doc.SongID && current.Language != nil {
+		return strings.TrimSpace(*current.Language)
 	}
-	for _, song := range s.Songs.Peek() {
+	for _, song := range songs {
 		if song.Hash == doc.SongID && song.Language != nil {
 			return strings.TrimSpace(*song.Language)
 		}
 	}
 	return ""
+}
+
+func (s *Store) romanizationLanguage(doc *model.LyricsDocument) string {
+	return romanizationLanguage(doc, s.CurrentSong.Peek(), s.Songs.Peek())
+}
+
+func (s *Store) watchedLyricsLanguage() string {
+	doc := s.Lyrics.Get()
+	if doc == nil {
+		return ""
+	}
+	return romanizationLanguage(doc, s.CurrentSong.Get(), s.Songs.Get())
 }
 
 // MaybeGenerateRomanization mirrors main's romanizeCurrentLyrics: with the
