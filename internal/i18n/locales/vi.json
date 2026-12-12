@@ -314,7 +314,8 @@
     "pastePlaceholder": "Dán hoặc nhập lời vào đây...",
     "detectedTtml": "Đã phát hiện định dạng TTML",
     "detectedLys": "Đã phát hiện định dạng Lyricify Syllable",
-    "detectedLrc": "Đã phát hiện: định dạng LRC",
+    "detectedLrc": "Đã phát hiện: LRC định thời theo dòng",
+    "detectedLrcWord": "Đã phát hiện: LRC định thời theo từ",
     "detectedPlain": "Đã phát hiện: văn bản thuần",
     "supportsFormats": "Hỗ trợ các định dạng LRC, TTML và Lyricify Syllable",
     "selectSong": "Chọn một bài hát để bắt đầu",
@@ -348,7 +349,8 @@
     "both": "Cả hai",
     "singer": "Ca sĩ",
     "importFile": "Nhập tệp lời bài hát…",
-    "pageIndicator": "Trang {{page}} / {{pages}}"
+    "pageIndicator": "Trang {{page}} / {{pages}}",
+    "parseError": "Không thể phân tích lời bài hát này. Hãy kiểm tra thẻ thời gian rồi thử lại."
   },
   "songEdit": {
     "title": "Sửa thông tin bài hát",

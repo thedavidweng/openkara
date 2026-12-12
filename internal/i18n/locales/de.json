@@ -315,7 +315,8 @@
     "pastePlaceholder": "Liedtext hier einfügen oder eingeben…",
     "detectedTtml": "TTML-Format erkannt",
     "detectedLys": "Lyricify-Syllable-Format erkannt",
-    "detectedLrc": "Erkannt: LRC-Format",
+    "detectedLrc": "Erkannt: zeilengetaktetes LRC",
+    "detectedLrcWord": "Erkannt: wortgetaktetes LRC",
     "detectedPlain": "Erkannt: Reiner Text",
     "supportsFormats": "Unterstützt die Formate LRC, TTML und Lyricify Syllable",
     "selectSong": "Wählen Sie einen Song, um zu beginnen",
@@ -349,7 +350,8 @@
     "both": "Beide",
     "singer": "Sänger",
     "importFile": "Songtextdatei importieren…",
-    "pageIndicator": "Seite {{page}} von {{pages}}"
+    "pageIndicator": "Seite {{page}} von {{pages}}",
+    "parseError": "Diese Liedtexte können nicht analysiert werden. Prüfe die Timing-Tags und versuche es erneut."
   },
   "songEdit": {
     "title": "Songinfos bearbeiten",

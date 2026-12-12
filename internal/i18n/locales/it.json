@@ -316,7 +316,8 @@
     "pastePlaceholder": "Incolla o digita il testo qui...",
     "detectedTtml": "Formato TTML rilevato",
     "detectedLys": "Formato Lyricify Syllable rilevato",
-    "detectedLrc": "Rilevato: formato LRC",
+    "detectedLrc": "Rilevato: LRC sincronizzato per riga",
+    "detectedLrcWord": "Rilevato: LRC sincronizzato per parola",
     "detectedPlain": "Rilevato: testo semplice",
     "supportsFormats": "Supporta i formati LRC, TTML e Lyricify Syllable",
     "selectSong": "Seleziona una canzone per iniziare",
@@ -350,7 +351,8 @@
     "both": "Entrambi",
     "singer": "Cantante",
     "importFile": "Importa file del testo…",
-    "pageIndicator": "Pagina {{page}} di {{pages}}"
+    "pageIndicator": "Pagina {{page}} di {{pages}}",
+    "parseError": "Impossibile analizzare questo testo. Controlla i tag temporali e riprova."
   },
   "songEdit": {
     "title": "Modifica info brano",

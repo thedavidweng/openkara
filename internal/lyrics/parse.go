@@ -282,17 +282,45 @@ func looksLikeLYS(raw string) bool {
 	return false
 }
 
-func ParseAuto(raw string) ([]model.LyricLine, error) {
+type Format string
+
+const (
+	FormatLRC   Format = "lrc"
+	FormatTTML  Format = "ttml"
+	FormatLYS   Format = "lys"
+	FormatPlain Format = "plain"
+)
+
+type Recognition struct {
+	Format Format
+	Lines  []model.LyricLine
+}
+
+// Recognize parses raw with the same format detection used for saved lyrics.
+func Recognize(raw string) (Recognition, error) {
 	trimmed := strings.TrimSpace(raw)
 	if LooksLikeTTML(trimmed) {
-		return ParseTTML(raw)
+		lines, err := ParseTTML(raw)
+		return Recognition{Format: FormatTTML, Lines: lines}, err
 	}
 	if looksLikeLYS(trimmed) {
 		if lines, err := ParseLYS(raw); err == nil && len(lines) > 0 {
-			return lines, nil
+			return Recognition{Format: FormatLYS, Lines: lines}, nil
 		}
 	}
-	return ParseLRC(raw)
+	lines, err := ParseLRC(raw)
+	if err != nil {
+		return Recognition{Format: FormatLRC}, err
+	}
+	if len(lines) == 0 {
+		return Recognition{Format: FormatPlain}, nil
+	}
+	return Recognition{Format: FormatLRC, Lines: lines}, nil
+}
+
+func ParseAuto(raw string) ([]model.LyricLine, error) {
+	recognized, err := Recognize(raw)
+	return recognized.Lines, err
 }
 
 func LooksLikeTTML(raw string) bool {

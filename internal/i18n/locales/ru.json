@@ -317,7 +317,8 @@
     "pastePlaceholder": "Вставьте или введите текст здесь...",
     "detectedTtml": "Обнаружен формат TTML",
     "detectedLys": "Обнаружен формат Lyricify Syllable",
-    "detectedLrc": "Обнаружено: формат LRC",
+    "detectedLrc": "Обнаружено: LRC с построчной синхронизацией",
+    "detectedLrcWord": "Обнаружено: LRC с пословной синхронизацией",
     "detectedPlain": "Обнаружено: обычный текст",
     "supportsFormats": "Поддерживаются форматы LRC, TTML и Lyricify Syllable",
     "selectSong": "Выберите песню, чтобы начать",
@@ -351,7 +352,8 @@
     "both": "Оба",
     "singer": "Певец",
     "importFile": "Импортировать файл с текстом песни…",
-    "pageIndicator": "Страница {{page}} из {{pages}}"
+    "pageIndicator": "Страница {{page}} из {{pages}}",
+    "parseError": "Не удается разобрать этот текст песни. Проверьте метки времени и попробуйте еще раз."
   },
   "songEdit": {
     "title": "Изменить сведения о песне",

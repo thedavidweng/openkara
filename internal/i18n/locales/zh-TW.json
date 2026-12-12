@@ -314,7 +314,8 @@
     "pastePlaceholder": "在此貼上或輸入歌詞...",
     "detectedTtml": "偵測到 TTML 格式",
     "detectedLys": "偵測到 Lyricify Syllable 格式",
-    "detectedLrc": "已偵測：LRC 格式",
+    "detectedLrc": "已偵測：按行計時的 LRC",
+    "detectedLrcWord": "已偵測：按詞計時的 LRC",
     "detectedPlain": "已偵測：純文字",
     "supportsFormats": "支援 LRC、TTML 和 Lyricify Syllable 格式",
     "selectSong": "選擇一首歌曲開始",
@@ -348,7 +349,8 @@
     "both": "合唱",
     "singer": "歌手",
     "importFile": "匯入歌詞檔案…",
-    "pageIndicator": "第 {{page}} 頁，共 {{pages}} 頁"
+    "pageIndicator": "第 {{page}} 頁，共 {{pages}} 頁",
+    "parseError": "無法解析這些歌詞。請檢查時間標籤，然後重試。"
   },
   "songEdit": {
     "title": "編輯歌曲資訊",

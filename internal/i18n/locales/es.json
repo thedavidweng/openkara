@@ -316,7 +316,8 @@
     "pastePlaceholder": "Pega o escribe la letra aquí...",
     "detectedTtml": "Formato TTML detectado",
     "detectedLys": "Formato Lyricify Syllable detectado",
-    "detectedLrc": "Detectado: formato LRC",
+    "detectedLrc": "Detectado: LRC sincronizado por líneas",
+    "detectedLrcWord": "Detectado: LRC sincronizado por palabras",
     "detectedPlain": "Detectado: texto sin formato",
     "supportsFormats": "Admite los formatos LRC, TTML y Lyricify Syllable",
     "selectSong": "Selecciona una canción para empezar",
@@ -350,7 +351,8 @@
     "both": "Ambos",
     "singer": "Cantante",
     "importFile": "Importar archivo de letras…",
-    "pageIndicator": "Página {{page}} de {{pages}}"
+    "pageIndicator": "Página {{page}} de {{pages}}",
+    "parseError": "No se pueden analizar estas letras. Revisa las etiquetas de tiempo e inténtalo de nuevo."
   },
   "songEdit": {
     "title": "Editar información de la canción",

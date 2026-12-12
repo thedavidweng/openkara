@@ -315,7 +315,8 @@
     "pastePlaceholder": "Sözleri buraya yapıştırın veya yazın...",
     "detectedTtml": "TTML biçimi algılandı",
     "detectedLys": "Lyricify Syllable biçimi algılandı",
-    "detectedLrc": "Algılandı: LRC biçimi",
+    "detectedLrc": "Algılandı: satır zamanlamalı LRC",
+    "detectedLrcWord": "Algılandı: kelime zamanlamalı LRC",
     "detectedPlain": "Algılandı: Düz metin",
     "supportsFormats": "LRC, TTML ve Lyricify Syllable biçimlerini destekler",
     "selectSong": "Başlamak için bir şarkı seçin",
@@ -349,7 +350,8 @@
     "both": "İkisi de",
     "singer": "Şarkıcı",
     "importFile": "Şarkı sözü dosyasını içe aktar…",
-    "pageIndicator": "Sayfa {{page}} / {{pages}}"
+    "pageIndicator": "Sayfa {{page}} / {{pages}}",
+    "parseError": "Bu şarkı sözleri ayrıştırılamadı. Zamanlama etiketlerini kontrol edip yeniden deneyin."
   },
   "songEdit": {
     "title": "Şarkı Bilgisini Düzenle",

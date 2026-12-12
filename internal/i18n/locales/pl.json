@@ -317,7 +317,8 @@
     "pastePlaceholder": "Wklej lub wpisz tekst tutaj...",
     "detectedTtml": "Wykryto format TTML",
     "detectedLys": "Wykryto format Lyricify Syllable",
-    "detectedLrc": "Wykryto: format LRC",
+    "detectedLrc": "Wykryto: LRC z synchronizacją linii",
+    "detectedLrcWord": "Wykryto: LRC z synchronizacją słów",
     "detectedPlain": "Wykryto: zwykły tekst",
     "supportsFormats": "Obsługuje formaty LRC, TTML i Lyricify Syllable",
     "selectSong": "Wybierz utwór, aby rozpocząć",
@@ -351,7 +352,8 @@
     "both": "Oboje",
     "singer": "Wokalista",
     "importFile": "Importuj plik z tekstem…",
-    "pageIndicator": "Strona {{page}} z {{pages}}"
+    "pageIndicator": "Strona {{page}} z {{pages}}",
+    "parseError": "Nie można przeanalizować tych słów. Sprawdź znaczniki czasu i spróbuj ponownie."
   },
   "songEdit": {
     "title": "Edytuj informacje o utworze",

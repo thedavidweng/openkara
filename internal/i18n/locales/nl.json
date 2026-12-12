@@ -315,7 +315,8 @@
     "pastePlaceholder": "Plak of typ hier de songtekst...",
     "detectedTtml": "TTML-formaat gedetecteerd",
     "detectedLys": "Lyricify Syllable-formaat gedetecteerd",
-    "detectedLrc": "Gedetecteerd: LRC-formaat",
+    "detectedLrc": "Gedetecteerd: regelgetimed LRC",
+    "detectedLrcWord": "Gedetecteerd: woordgetimed LRC",
     "detectedPlain": "Gedetecteerd: platte tekst",
     "supportsFormats": "Ondersteunt LRC-, TTML- en Lyricify Syllable-formaten",
     "selectSong": "Selecteer een nummer om te beginnen",
@@ -349,7 +350,8 @@
     "both": "Beide",
     "singer": "Zanger",
     "importFile": "Songtekstbestand importeren…",
-    "pageIndicator": "Pagina {{page}} / {{pages}}"
+    "pageIndicator": "Pagina {{page}} / {{pages}}",
+    "parseError": "Deze songtekst kan niet worden verwerkt. Controleer de timingtags en probeer het opnieuw."
   },
   "songEdit": {
     "title": "Nummerinfo bewerken",

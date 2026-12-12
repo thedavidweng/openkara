@@ -343,6 +343,60 @@ func TestAudienceLyricsPanelStatesPagingAndDialogTrigger(t *testing.T) {
 	lyricsEditDialog.Set(nil)
 }
 
+func TestLyricsEditDialogDetectsFormat(t *testing.T) {
+	ttml := `<tt xmlns="http://www.w3.org/ns/ttml"><body><div><p begin="00:01.000" end="00:03.000"><span begin="00:01.000" end="00:02.000">Hello</span><span begin="00:02.000" end="00:03.000">world</span></p></div></body></tt>`
+	tests := []struct {
+		name, raw, want string
+	}{
+		{"LRC line timed", "[00:01.00]Hello\n[00:02.00]World", "Detected: line-timed LRC"},
+		{"LRC word timed", "[00:01.00]<00:01.00>Hel<00:01.25>lo <00:01.50>world", "Detected: word-timed LRC"},
+		{"TTML", ttml, "TTML format detected"},
+		{"Lyricify Syllable", "[1]Hello(100,500) world(600,500)", "Lyricify Syllable format detected"},
+		{"plain text", "hello\nthis is not timed", "Detected: Plain text"},
+		{"garbage text", "not lyrics at all $$%", "Detected: Plain text"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			store, _ := newStageTestStore(nil)
+			lyricsEditDialog.Set(&lyricsEditRequest{songID: "song-1", text: tc.raw})
+			t.Cleanup(func() { lyricsEditDialog.Set(nil) })
+			tt := ui.NewTester(func() { LyricsDialogHost(store) }, 720, 520)
+			defer tt.Close()
+			tt.Frame()
+			if !tt.HasExactText(tc.want) {
+				t.Fatalf("missing format label %q; texts: %v", tc.want, tt.Texts())
+			}
+		})
+	}
+}
+
+func TestLyricsEditDialogUpdatesFormatAndDisablesInvalidSave(t *testing.T) {
+	store, _ := newStageTestStore(nil)
+	lyricsEditDialog.Set(&lyricsEditRequest{songID: "song-1", text: "[00:01.00]Hello"})
+	t.Cleanup(func() { lyricsEditDialog.Set(nil) })
+	tt := ui.NewTester(func() { LyricsDialogHost(store) }, 720, 520)
+	defer tt.Close()
+	tt.Frame()
+	if !tt.HasExactText("Detected: line-timed LRC") {
+		t.Fatalf("missing initial LRC label; texts: %v", tt.Texts())
+	}
+	field, ok := tt.AccessByRole(ui.RoleTextField, "Edit Lyrics")
+	if !ok {
+		t.Fatalf("lyrics editor field missing; access: %+v", tt.AccessAll())
+	}
+	tt.ClickAt(field.Bounds.Center())
+	tt.Key(ui.Cmd, ui.KeyA)
+	tt.Type("[00:99.00]broken")
+	tt.Frame()
+	if !tt.HasExactText("These lyrics cannot be parsed. Check the timing tags and try again.") {
+		t.Fatalf("missing parse error; texts: %v", tt.Texts())
+	}
+	save, ok := tt.AccessByRole(ui.RoleButton, "Save")
+	if !ok || !save.Disabled {
+		t.Fatalf("invalid lyrics should disable Save: %+v", save)
+	}
+}
+
 func TestLyricsStageEmptyStatesHideToolbar(t *testing.T) {
 	store, _ := newStageTestStore(nil)
 	tt := ui.NewTester(func() { PlaybackStage(store, nil) }, 800, 600)

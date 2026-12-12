@@ -314,7 +314,8 @@
     "pastePlaceholder": "여기에 가사를 붙여넣거나 입력하세요...",
     "detectedTtml": "TTML 형식 감지됨",
     "detectedLys": "Lyricify Syllable 형식 감지됨",
-    "detectedLrc": "감지됨: LRC 형식",
+    "detectedLrc": "감지됨: 줄 단위 LRC",
+    "detectedLrcWord": "감지됨: 단어 단위 LRC",
     "detectedPlain": "감지됨: 일반 텍스트",
     "supportsFormats": "LRC, TTML, Lyricify Syllable 형식을 지원해요",
     "selectSong": "시작하려면 노래를 선택하세요",
@@ -348,7 +349,8 @@
     "both": "둘 다",
     "singer": "가수",
     "importFile": "가사 파일 가져오기…",
-    "pageIndicator": "페이지 {{page}} / {{pages}}"
+    "pageIndicator": "페이지 {{page}} / {{pages}}",
+    "parseError": "이 가사를 분석할 수 없어요. 시간 태그를 확인하고 다시 시도해요."
   },
   "songEdit": {
     "title": "노래 정보 편집",
