@@ -139,6 +139,32 @@ func lyricsPanelKey(store *appstate.Store, audience bool, followNonce int) lyric
 	return key
 }
 
+// lyricsSceneKey is what the lyrics panel shows, apart from where in it
+// playback is: a change of it fades the panel over.
+type lyricsSceneKey struct {
+	songID string
+	doc    *model.LyricsDocument
+	phase  int
+}
+
+func lyricsSceneOf(key lyricsViewKey) lyricsSceneKey {
+	scene := lyricsSceneKey{songID: key.songID}
+	switch {
+	case key.songID == "":
+	case key.loading:
+		scene.phase = 1
+	case key.doc == nil || len(key.doc.Lines) == 0:
+		scene.phase = 2
+	default:
+		scene.phase, scene.doc = 3, key.doc
+	}
+	return scene
+}
+
+// lyricsSceneFade lets the old lyrics go before the new ones come: two
+// songs' lines crossfading in the same place read as a smudge.
+var lyricsSceneFade = &ui.Transition{Animation: ui.Animation{Duration: 280 * time.Millisecond, Ease: ui.EaseOut}, ExitDuration: 140 * time.Millisecond, ExitEase: ui.EaseIn, AfterExits: true}
+
 type lyricsFollowState struct {
 	enabled *ui.Signal[bool]
 	nonce   *ui.Signal[int]
@@ -153,17 +179,23 @@ func lyricsPanel(store *appstate.Store, audience bool) ui.Element {
 	follow := lyricsFollowState{enabled: ui.NewSignal(true), nonce: ui.NewSignal(0), scroll: ui.NewScrollState()}
 	root := ui.Box().Style(style.Width(style.Fill), style.Height(style.Fill), style.Grow(1), style.Position(style.Relative), style.Overflow(style.Clip)).Label(tr(store, "a11y.lyricsPanel")).Group()
 	root.Children(func() {
-		ui.DynamicOn(func() lyricsViewKey { return lyricsPanelKey(store, audience, follow.nonce.Get()) }, func(key lyricsViewKey) {
-			switch {
-			case key.songID == "":
-				lyricsStatusMessage(theme, tr(store, "lyrics.selectSong"), theme.TextDimmer)
-			case key.loading:
-				lyricsStatusMessage(theme, tr(store, "lyrics.loadingLyrics"), theme.TextDim)
-			case key.doc == nil || len(key.doc.Lines) == 0:
-				lyricsEmptyState(store, theme, key.songID)
-			default:
-				renderLyricsSurface(store, theme, root, key.doc, key, follow, audience)
-			}
+		// The outer key changes with the song and what the panel shows of it,
+		// and fades one into the next; the inner one follows every line.
+		ui.DynamicOn(func() lyricsSceneKey { return lyricsSceneOf(currentLyricsKey(store)) }, func(lyricsSceneKey) {
+			fillViewport(ui.Box()).Style(ui.Animate(lyricsSceneFade), style.Enter(style.Opacity(0), style.Y(8)), style.Exit(style.Opacity(0))).Children(func() {
+				ui.DynamicOn(func() lyricsViewKey { return lyricsPanelKey(store, audience, follow.nonce.Get()) }, func(key lyricsViewKey) {
+					switch {
+					case key.songID == "":
+						lyricsStatusMessage(theme, tr(store, "lyrics.selectSong"), theme.TextDimmer)
+					case key.loading:
+						lyricsStatusMessage(theme, tr(store, "lyrics.loadingLyrics"), theme.TextDim)
+					case key.doc == nil || len(key.doc.Lines) == 0:
+						lyricsEmptyState(store, theme, key.songID)
+					default:
+						renderLyricsSurface(store, theme, root, key.doc, key, follow, audience)
+					}
+				})
+			})
 		})
 		if !audience {
 			lyricsToolbar(store, theme, follow, root)
@@ -840,23 +872,33 @@ func openLyricsEditor(store *appstate.Store) {
 	}
 }
 
-func lyricsPillButton(theme uikit.Theme, label string, aria string, onClick func()) ui.Element {
-	return uikit.Button(theme, label, uikit.ButtonOptions{Variant: uikit.ButtonGhost, Size: uikit.ButtonSmall, AriaLabel: aria, OnClick: onClick}).Style(style.MinWidth(26), style.Width(26), style.Height(26), style.Padding(0), style.Radius(7))
-}
+var lucideALargeSmall = lucideSVG(`<path d="M21 14h-5"/><path d="M16 16v-3.5a2.5 2.5 0 0 1 5 0V16"/><path d="M4.5 13h6"/><path d="m3 16 4.5-9 4.5 9"/>`)
 
-func lyricsBottomControls(store *appstate.Store, theme uikit.Theme) ui.Element {
-	outer := ui.Row().Style(style.Align(style.Center), style.Gap(1)).Label(tr(store, "a11y.lyricsTimingSize"))
-	outer.Children(func() {
-		lyricsPillButton(theme, "−", tr(store, "lyrics.offsetDecrease"), func() { adjustLyricsOffset(store, -500) }).Tooltip(tr(store, "lyrics.offsetDecrease"))
-		ui.Text(func() string { return fmt.Sprintf("%+.1fs", float64(store.LyricsOffsetMs.Get())/1000) }).Style(style.MinWidth(40), style.TextAlign(style.Center), style.FontSize(12), style.TextColor(func() style.Color { return pick(store.LyricsOffsetMs.Get() == 0, theme.TextDim, theme.ControlPrimary) }))
-		lyricsPillButton(theme, "+", tr(store, "lyrics.offsetIncrease"), func() { adjustLyricsOffset(store, 500) }).Tooltip(tr(store, "lyrics.offsetIncrease"))
-		lyricsPillButton(theme, "↺", tr(store, "lyrics.offsetReset"), func() { setLyricsOffset(store, 0) }).Tooltip(tr(store, "lyrics.offsetReset"))
-		uikit.ShortcutTooltip(lyricsPillButton(theme, "A-", tr(store, "lyrics.fontSizeDecrease"), func() { adjustLyricsFontStep(store, -1) }), tr(store, "lyrics.fontSizeDecrease"), ui.Cmd, ui.KeyMinus)
-		ui.Text(func() string { return [5]string{"XS", "S", "M", "L", "XL"}[lyricsFontStep(store)+2] }).Style(style.MinWidth(32), style.TextAlign(style.Center), style.FontSize(12), style.TextColor(func() style.Color { return pick(lyricsFontStep(store) == 0, theme.TextDim, theme.ControlPrimary) }))
-		uikit.ShortcutTooltip(lyricsPillButton(theme, "A+", tr(store, "lyrics.fontSizeIncrease"), func() { adjustLyricsFontStep(store, 1) }), tr(store, "lyrics.fontSizeIncrease"), ui.Cmd, ui.KeyEqual)
-		uikit.ShortcutTooltip(lyricsPillButton(theme, "↺", tr(store, "lyrics.fontSizeReset"), func() { setLyricsFontStep(store, 0) }), tr(store, "lyrics.fontSizeReset"), ui.Cmd, ui.Key0)
-	})
-	return outer
+// lyricsAdjustButton opens the panel of lyrics timing and size, the
+// steppers the toolbar keeps out of its row.
+func lyricsAdjustButton(store *appstate.Store, theme uikit.Theme) {
+	open := ui.NewSignal(false)
+	button := compactLyricsButton(theme, tr(store, "lyrics.adjustTooltip"), lucideALargeSmall, false, func() { open.Set(!open.Peek()) })
+	button.Style(style.Checked(style.Background(theme.SelectedBg), style.TextColor(theme.Text))).Checked(open.Get)
+	ui.PopoverBase(button, open, func(panel ui.Element) {
+		panel.Style(stepperPanel(theme)).Label(tr(store, "a11y.lyricsTimingSize"))
+		stepperRow(theme, stepper{label: tr(store, "lyrics.offsetLabel"), decrease: tr(store, "lyrics.offsetDecrease"), increase: tr(store, "lyrics.offsetIncrease"), reset: tr(store, "lyrics.offsetReset"),
+			value:   func() string { return fmt.Sprintf("%+.1fs", float64(store.LyricsOffsetMs.Get())/1000) },
+			changed: func() bool { return store.LyricsOffsetMs.Get() != 0 },
+			atMin:   func() bool { return false },
+			atMax:   func() bool { return false },
+			step:    func(d int) { adjustLyricsOffset(store, int64(d)*500) },
+			restore: func() { setLyricsOffset(store, 0) }})
+		step := func() int { _ = store.LyricsFontSize.Get(); return lyricsFontStep(store) }
+		stepperRow(theme, stepper{label: tr(store, "lyrics.sizeLabel"), decrease: tr(store, "lyrics.fontSizeDecrease"), increase: tr(store, "lyrics.fontSizeIncrease"), reset: tr(store, "lyrics.fontSizeReset"),
+			value:   func() string { return [5]string{"XS", "S", "M", "L", "XL"}[step()+2] },
+			changed: func() bool { return step() != 0 },
+			atMin:   func() bool { return step() <= -2 },
+			atMax:   func() bool { return step() >= 2 },
+			step:    func(d int) { adjustLyricsFontStep(store, d) },
+			restore: func() { setLyricsFontStep(store, 0) },
+			mods:    ui.Cmd, keys: [3]ui.Key{ui.KeyMinus, ui.KeyEqual, ui.Key0}})
+	}, ui.Placement{Side: ui.SideBottom, Align: style.End, Offset: 6})
 }
 
 func adjustLyricsFontStep(store *appstate.Store, delta int) {

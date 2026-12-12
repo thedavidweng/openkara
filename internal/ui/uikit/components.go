@@ -149,6 +149,12 @@ func IconBtn(theme Theme, icon IconName, label string, onClick func()) ui.Elemen
 // technology that key. The key must be handled elsewhere (ui.Shortcut).
 func ShortcutTooltip[V ui.StringValue](el ui.Element, label V, mods ui.Modifiers, key ui.Key) ui.Element {
 	el.KeyShortcuts(mods, key)
+	return ShortcutHint(el, label, mods, key)
+}
+
+// ShortcutHint gives el a tooltip naming its shortcut, which something
+// else handles.
+func ShortcutHint[V ui.StringValue](el ui.Element, label V, mods ui.Modifiers, key ui.Key) ui.Element {
 	ui.TooltipBase(el, label, func(tip ui.Element) {
 		tip.Style(style.Direction(style.Horizontal), style.Align(style.Center), style.Gap(8), style.MaxWidth(320), style.Padding(4, 8), style.Radius(5),
 			style.Background(style.Palette.Inverse), style.TextColor(style.Palette.InverseText), style.FontSize(ui.Current().Theme().FontSize-1),

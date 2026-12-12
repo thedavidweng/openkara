@@ -126,3 +126,20 @@ func TestLyricsToolbarDoubleClickReturnsHome(t *testing.T) {
 		t.Fatalf("store position = %+v, want home", got)
 	}
 }
+
+func TestLyricsTimingAndSizeLiveInTheToolbarPopover(t *testing.T) {
+	store, _, tt := lyricsToolbarTester(t, nil, 1000, 700)
+	if _, ok := tt.Find("Move lyrics forward 0.5 s"); ok {
+		t.Fatal("timing steppers should stay out of the toolbar row until asked for")
+	}
+	if err := tt.Click("Timing and size"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if err := tt.Click("Move lyrics forward 0.5 s"); err != nil {
+		t.Fatal(err)
+	}
+	if got := store.LyricsOffsetMs.Peek(); got != 500 {
+		t.Fatalf("offset = %d, want 500", got)
+	}
+}

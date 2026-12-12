@@ -59,7 +59,7 @@ func lyricsToolbar(store *appstate.Store, theme uikit.Theme, follow lyricsFollow
 				compactLyricsButton(theme, tr(store, "lyrics.followPlaying"), lucideLocateFixed, false, func() { follow.enabled.Set(true); follow.nonce.Set(follow.nonce.Peek() + 1) })
 			})
 			LyricsPanelToolbar(store)
-			lyricsBottomControls(store, theme)
+			lyricsAdjustButton(store, theme)
 		})
 	})
 }

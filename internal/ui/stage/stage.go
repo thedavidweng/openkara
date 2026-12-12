@@ -6,6 +6,7 @@ import (
 	"image"
 	"math"
 	"strings"
+	"time"
 
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -166,7 +167,12 @@ type stageAmbienceKey struct {
 	enabled bool
 	cdg     bool
 	playing bool
+	cover   int
 }
+
+// ambienceFade crossfades the cover backdrop as songs change and playback
+// starts or stops: slow enough to read as ambience, not as a cut.
+var ambienceFade = &ui.Transition{Animation: ui.Animation{Duration: 600 * time.Millisecond, Ease: ui.EaseInOut}, Opacity: true}
 
 func fillViewport(el ui.Element) ui.Element {
 	return el.Style(style.Position(style.Absolute), style.Left(0), style.Top(0), style.Right(0), style.Bottom(0), style.Width(style.Fill), style.Height(style.Fill))
@@ -180,23 +186,35 @@ func lyricsStage(store *appstate.Store, theme uikit.Theme, audience bool) {
 	root := ui.Box().Style(style.Width(style.Fill), style.Height(style.Fill), style.Position(style.Relative), style.Background(background), style.Overflow(style.Clip))
 	root.Children(func() {
 		ui.Show(!audience, func() {
-			ui.DynamicOn(func() stageAmbienceKey {
+			// The backdrop changes only when its picture does: covers loading
+			// elsewhere in the library leave it alone, so it never fades to itself.
+			shown := ui.NewSignal[*ui.Bitmap](nil)
+			ui.Watch(func() stageAmbienceKey {
 				song := store.CurrentSong.Get()
-				key := stageAmbienceKey{enabled: store.CoverArtBackdrop.Get(), playing: store.Playback.Get().SongID != nil}
-				_ = appstate.CoverArtVersion.Get()
+				key := stageAmbienceKey{enabled: store.CoverArtBackdrop.Get(), playing: store.Playback.Get().SongID != nil, cover: appstate.CoverArtVersion.Get()}
 				if song != nil {
 					key.songID, key.cdg = song.Hash, song.IsMediaG()
 				}
 				key.cdg = key.cdg || validCdgFrame(store.CdgFrame.Get())
 				return key
-			}, func(key stageAmbienceKey) {
+			}, func(key stageAmbienceKey, _ stageAmbienceKey) {
 				bitmap := ambientCoverBitmap(store, store.CurrentSong.Peek())
-				if !key.enabled || !key.playing || key.cdg || bitmap == nil {
+				if !key.enabled || !key.playing || key.cdg {
+					bitmap = nil
+				}
+				if bitmap != shown.Peek() {
+					shown.Set(bitmap)
+				}
+			})
+			ui.DynamicOn(shown.Get, func(bitmap *ui.Bitmap) {
+				if bitmap == nil {
 					return
 				}
-				fillViewport(ui.Image(bitmap).Fit(ui.Cover).Element).Style(style.Scale(1.25), style.Origin(0.5, 0.5))
-				scrim := style.LightDark(style.RGBA(248, 248, 250, 0.82), style.RGBA(12, 12, 14, 0.78))
-				fillViewport(ui.Box()).Style(style.Background(scrim))
+				fillViewport(ui.Box()).Style(ui.Animate(ambienceFade), style.Enter(style.Opacity(0)), style.Exit(style.Opacity(0))).Children(func() {
+					fillViewport(ui.Image(bitmap).Fit(ui.Cover).Element).Style(style.Scale(1.25), style.Origin(0.5, 0.5))
+					scrim := style.LightDark(style.RGBA(248, 248, 250, 0.82), style.RGBA(12, 12, 14, 0.78))
+					fillViewport(ui.Box()).Style(style.Background(scrim))
+				})
 			})
 		})
 		lyricsPanel(store, audience).Style(style.Position(style.Relative), style.Width(style.Fill), style.Height(style.Fill), style.ZIndex(10))

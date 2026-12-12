@@ -574,33 +574,63 @@ func setStemLevels(store *appstate.Store, levels model.StemLevels) {
 }
 
 func keyTempoPopover(store *appstate.Store, theme uikit.Theme) {
-	panel := ui.Column().Style(style.Position(style.Absolute), style.Right(150), style.Bottom(72), style.Width(224), style.Background(theme.Surface), style.BorderWidth(1), style.BorderColor(theme.Border), style.Radius(12), style.Padding(6), style.Shadow(theme.Shadow)).Label(tr(store, "a11y.keyTempoControls"))
+	panel := ui.Column().Style(style.Position(style.Absolute), style.Right(150), style.Bottom(72), stepperPanel(theme)).Label(tr(store, "a11y.keyTempoControls"))
 	panel.Children(func() {
-		keyStepperRow(store, theme, tr(store, "player.key"), tr(store, "player.lowerKey"), tr(store, "player.raiseKey"), tr(store, "player.resetKey"), func() string { return fmt.Sprintf("%+d st", store.PitchSemitones.Get()) }, func() bool { return store.PitchSemitones.Get() != 0 },
-			func() bool { return store.PitchSemitones.Get() <= audio.MinPitchSemitones }, func() { setPitch(store, store.PitchSemitones.Peek()-1) },
-			func() bool { return store.PitchSemitones.Get() >= audio.MaxPitchSemitones }, func() { setPitch(store, store.PitchSemitones.Peek()+1) },
-			func() { setPitch(store, 0) })
-		keyStepperRow(store, theme, tr(store, "player.tempo"), tr(store, "player.decreaseTempo"), tr(store, "player.increaseTempo"), tr(store, "player.resetTempo"), func() string { return fmt.Sprintf("%.2f×", store.TempoRatio.Get()) }, func() bool { return math.Abs(float64(store.TempoRatio.Get()-1)) > 0.004 },
-			func() bool { return store.TempoRatio.Get() <= audio.MinTempoRate }, func() { setTempo(store, store.TempoRatio.Peek()-audio.TempoStep) },
-			func() bool { return store.TempoRatio.Get() >= audio.MaxTempoRate }, func() { setTempo(store, store.TempoRatio.Peek()+audio.TempoStep) },
-			func() { setTempo(store, 1) })
+		stepperRow(theme, stepper{label: tr(store, "player.key"), decrease: tr(store, "player.lowerKey"), increase: tr(store, "player.raiseKey"), reset: tr(store, "player.resetKey"),
+			value:   func() string { return fmt.Sprintf("%+d st", store.PitchSemitones.Get()) },
+			changed: func() bool { return store.PitchSemitones.Get() != 0 },
+			atMin:   func() bool { return store.PitchSemitones.Get() <= audio.MinPitchSemitones },
+			atMax:   func() bool { return store.PitchSemitones.Get() >= audio.MaxPitchSemitones },
+			step:    func(d int) { setPitch(store, store.PitchSemitones.Peek()+int8(d)) },
+			restore: func() { setPitch(store, 0) }})
+		stepperRow(theme, stepper{label: tr(store, "player.tempo"), decrease: tr(store, "player.decreaseTempo"), increase: tr(store, "player.increaseTempo"), reset: tr(store, "player.resetTempo"),
+			value:   func() string { return fmt.Sprintf("%.2f×", store.TempoRatio.Get()) },
+			changed: func() bool { return math.Abs(float64(store.TempoRatio.Get()-1)) > 0.004 },
+			atMin:   func() bool { return store.TempoRatio.Get() <= audio.MinTempoRate },
+			atMax:   func() bool { return store.TempoRatio.Get() >= audio.MaxTempoRate },
+			step:    func(d int) { setTempo(store, store.TempoRatio.Peek()+float32(d)*audio.TempoStep) },
+			restore: func() { setTempo(store, 1) }})
 	})
 }
 
-func keyStepperRow(store *appstate.Store, theme uikit.Theme, label, decreaseLabel, increaseLabel, resetLabel string, value func() string, changed func() bool, decreaseDisabled func() bool, decrease func(), increaseDisabled func() bool, increase func(), reset func()) {
+// stepperPanel is the look of the small panels of steppers: key and tempo,
+// lyrics timing and size.
+func stepperPanel(theme uikit.Theme) style.Attr {
+	return style.Of(style.Width(224), style.Background(theme.Surface), style.BorderWidth(1), style.BorderColor(theme.Border), style.Radius(12), style.Padding(6), style.Shadow(theme.Shadow))
+}
+
+// stepper is one row of a stepper panel: a value stepped down and up, and
+// reset. keys, when set, are the shortcuts its tooltips show for the three
+// buttons; something else handles them.
+type stepper struct {
+	label, decrease, increase, reset string
+	value                            func() string
+	changed, atMin, atMax            func() bool
+	step                             func(delta int)
+	restore                          func()
+	mods                             ui.Modifiers
+	keys                             [3]ui.Key
+}
+
+func stepperRow(theme uikit.Theme, st stepper) {
 	ui.Row().Style(style.Width(style.Fill), style.Height(32), style.Align(style.Center), style.Gap(2), style.Padding(0, 2, 0, 8)).Children(func() {
-		ui.Text(label).Style(style.Grow(1), style.MinWidth(0.01), style.FontSize(12), style.TextColor(theme.TextDim), style.SingleLine(true), style.Ellipsis("…"))
-		keyStepButton(theme, decreaseLabel, lucideMinus, decreaseDisabled, decrease)
-		ui.Text(value).Style(style.Width(56), style.NoShrink(true), style.TextAlign(style.Center), style.FontSize(13), style.FontWeight(style.Medium), style.FontFeatures("tnum"), style.TextColor(func() style.Color { return pick(changed(), theme.Accent, theme.Text) }))
-		keyStepButton(theme, increaseLabel, lucidePlus, increaseDisabled, increase)
-		keyStepButton(theme, resetLabel, lucideRotateCcw, func() bool { return !changed() }, reset)
+		ui.Text(st.label).Style(style.Grow(1), style.MinWidth(0.01), style.FontSize(12), style.TextColor(theme.TextDim), style.SingleLine(true), style.Ellipsis("…"))
+		stepButton(theme, st.decrease, lucideMinus, st.atMin, func() { st.step(-1) }, st.mods, st.keys[0])
+		ui.Text(st.value).Style(style.Width(56), style.NoShrink(true), style.TextAlign(style.Center), style.FontSize(13), style.FontWeight(style.Medium), style.FontFeatures("tnum"), style.TextColor(func() style.Color { return pick(st.changed(), theme.Accent, theme.Text) }))
+		stepButton(theme, st.increase, lucidePlus, st.atMax, func() { st.step(1) }, st.mods, st.keys[1])
+		stepButton(theme, st.reset, lucideRotateCcw, func() bool { return !st.changed() }, st.restore, st.mods, st.keys[2])
 	})
 }
 
-func keyStepButton(theme uikit.Theme, label string, icon *ui.SVG, disabled func() bool, onClick func()) ui.Element {
+func stepButton(theme uikit.Theme, label string, icon *ui.SVG, disabled func() bool, onClick func(), mods ui.Modifiers, key ui.Key) ui.Element {
 	button := stageIconButton(label, 28, 28, 7, style.NoShrink(true), style.TextColor(theme.Text), style.Cursor(style.CursorPointer),
 		style.Hover(style.Background(theme.GhostHover)), style.Disabled(style.TextColor(theme.TextDimmer), style.Background(style.Transparent), style.Cursor(style.CursorDefault)))
-	button.Tooltip(label).Disabled(disabled).OnClick(onClick).Children(func() { uikit.SvgIcon(icon, 15) })
+	if key == ui.KeyUnknown {
+		button.Tooltip(label)
+	} else {
+		uikit.ShortcutHint(button, label, mods, key)
+	}
+	button.Disabled(disabled).OnClick(onClick).Children(func() { uikit.SvgIcon(icon, 15) })
 	return button
 }
 
