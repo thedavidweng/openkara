@@ -1,5 +1,7 @@
 package model
 
+import "strings"
+
 type PlaybackState string
 
 const (
@@ -22,6 +24,17 @@ type PreviewStemChannel struct {
 	Label  *string
 	Volume float32
 	Muted  bool
+}
+
+// IsYouTubeQueueID reports the video-source queue identity reserved by ADR 0036.
+func IsYouTubeQueueID(songID string) bool { return strings.HasPrefix(songID, "yt:") }
+
+// VideoMediaState is the transport state read from a video page.
+type VideoMediaState struct {
+	Ended         bool
+	Paused        bool
+	CurrentTimeMS uint64
+	DurationMS    *uint64
 }
 
 type PlaybackSnapshot struct {
