@@ -939,18 +939,29 @@ func PlaybackMediaKeyFor(snapshot model.PlaybackSnapshot, positionMS uint64) Pla
 // InstallNativeTheme applies the saved appearance to the current window and
 // keeps system mode synchronized with the desktop appearance.
 func InstallNativeTheme(s *Store) {
-	apply := func(preference config.ThemePreference) {
-		switch preference {
-		case config.ThemeLight:
-			ui.Current().SetTheme(ui.LightTheme())
-		case config.ThemeDark:
-			ui.Current().SetTheme(ui.DarkTheme())
+	type themeState struct {
+		preference config.ThemePreference
+		dark       bool
+	}
+	ui.Watch(func() themeState {
+		preference := s.ThemePreference.Get()
+		dark := false
+		if preference != config.ThemeSystem {
+			dark = s.DarkMode.Get()
+		}
+		return themeState{preference: preference, dark: dark}
+	}, func(state, _ themeState) {
+		switch state.preference {
+		case config.ThemeLight, config.ThemeDark:
+			if state.dark {
+				ui.Current().SetTheme(ui.DarkTheme())
+			} else {
+				ui.Current().SetTheme(ui.LightTheme())
+			}
 		default:
 			ui.Current().SetTheme(nil)
 		}
-	}
-	apply(s.ThemePreference.Peek())
-	ui.Watch(s.ThemePreference.Get, func(preference, _ config.ThemePreference) { apply(preference) })
+	})
 	ui.Watch(func() bool { return ui.Current().Theme().Dark }, func(dark, _ bool) {
 		if s.ThemePreference.Peek() == config.ThemeSystem && s.DarkMode.Peek() != dark {
 			s.DarkMode.Set(dark)
