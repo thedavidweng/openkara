@@ -756,7 +756,8 @@ func songList(store *appstate.Store, theme uikit.Theme, playlistTracks *ui.Signa
 		list := ui.List(visible, func(song model.Song) string { return song.Hash }, func(song model.Song, r ui.ListRow) {
 			songRow(store, theme, song, r, playlistTracks)
 		})
-		list.EstimatedRowHeight(68).Overscan(8).SelectMany(selected).OnActivate(func(song model.Song) { playSong(store, song.Hash) })
+		// The rows paint their own selected look; the list adds none of its own.
+		list.EstimatedRowHeight(48).Overscan(8).SelectMany(selected).SelectionColor(s.Transparent).OnActivate(func(song model.Song) { playSong(store, song.Hash) })
 		list.Style(s.Grow(1), s.MinHeight(0.01), s.Width(s.Percent(100)), s.Height(s.Percent(100)), s.Gap(4),
 			s.Dynamic(func() s.Attr {
 				if showRail() {
