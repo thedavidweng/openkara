@@ -171,6 +171,30 @@ func TestReportErrorUsesLocalizedPlaybackAndSourceMessages(t *testing.T) {
 	}
 }
 
+func TestRemotePlaybackEventsProjectReconnectState(t *testing.T) {
+	poster := &queuedPoster{}
+	store := NewStore(nil, poster.post)
+	songID := model.StreamingQueueID("source", "remote")
+
+	store.ApplyRemotePlaybackReconnect(model.RemotePlaybackReconnectEvent{SongID: songID, Attempt: 2, MaxAttempts: 3, Reason: "network"})
+	if got := store.RemotePlayback.Peek(); got.State != RemotePlaybackReconnecting || got.SongID != songID || got.Attempt != 2 || got.MaxAttempts != 3 || got.Reason != "network" {
+		t.Fatalf("reconnect projection wrong: %+v", got)
+	}
+	store.ApplyRemotePlaybackResync(model.RemotePlaybackResyncEvent{SongID: songID, RequestedPositionMS: 5000, ActualPositionMS: 4800})
+	if got := store.RemotePlayback.Peek(); got.State != RemotePlaybackResynced || got.ResyncDeltaMS == nil || *got.ResyncDeltaMS != 200 {
+		t.Fatalf("resync projection wrong: %+v", got)
+	}
+	store.ApplyRemotePlaybackFailed(model.RemotePlaybackFailedEvent{SongID: songID, Reason: "permanent"})
+	if got := store.RemotePlayback.Peek(); got.State != RemotePlaybackFailed || got.Reason != "permanent" {
+		t.Fatalf("failure projection wrong: %+v", got)
+	}
+
+	store.handlePlaybackSongChange("", songID)
+	if got := store.RemotePlayback.Peek(); got.State != RemotePlaybackIdle || got.SongID != "" {
+		t.Fatalf("playback end did not reset remote state: %+v", got)
+	}
+}
+
 func TestToastCapAndSidebarClamp(t *testing.T) {
 	poster := &queuedPoster{}
 	store := NewStore(nil, poster.post)

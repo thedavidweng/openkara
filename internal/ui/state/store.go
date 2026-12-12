@@ -72,6 +72,23 @@ type StreamingImportState struct {
 	Result           *model.StreamingImportProgress
 }
 
+type RemotePlaybackStateKind string
+
+const (
+	RemotePlaybackIdle         RemotePlaybackStateKind = "idle"
+	RemotePlaybackReconnecting RemotePlaybackStateKind = "reconnecting"
+	RemotePlaybackResynced     RemotePlaybackStateKind = "resync"
+	RemotePlaybackFailed       RemotePlaybackStateKind = "failed"
+)
+
+type RemotePlaybackState struct {
+	State                RemotePlaybackStateKind
+	SongID               string
+	Attempt, MaxAttempts uint32
+	Reason               string
+	ResyncDeltaMS        *int64
+}
+
 type ToastKind string
 
 const (
@@ -119,6 +136,7 @@ type Store struct {
 
 	Playback           *ui.Signal[model.PlaybackSnapshot]
 	PlaybackPositionMS *ui.Signal[uint64]
+	RemotePlayback     *ui.Signal[RemotePlaybackState]
 	Peaks              *ui.Signal[model.PeakLevels]
 	StemLevels         *ui.Signal[model.StemLevels]
 	PitchSemitones     *ui.Signal[int8]
@@ -288,7 +306,8 @@ func newStore(services *app.Services, post MainThreadPoster, watchers bool, syst
 		LibraryStatus: dataSignal(LibraryStatus{}), IntegrityReport: dataSignal[*model.IntegrityReport](nil),
 
 		Playback:           dataSignal(model.PlaybackSnapshot{State: model.PlaybackIdle, Volume: 1, StemVolumes: model.DefaultStemLevels(), TempoRate: 1}),
-		PlaybackPositionMS: ui.NewSignal(uint64(0)), Peaks: dataSignal(model.PeakLevels{}), StemLevels: ui.NewSignal(model.DefaultStemLevels()),
+		PlaybackPositionMS: ui.NewSignal(uint64(0)), RemotePlayback: dataSignal(RemotePlaybackState{State: RemotePlaybackIdle}),
+		Peaks: dataSignal(model.PeakLevels{}), StemLevels: ui.NewSignal(model.DefaultStemLevels()),
 		PitchSemitones: ui.NewSignal(int8(0)), TempoRatio: ui.NewSignal(float32(1)), EqSettings: ui.NewSignal(eq),
 		CrossfadeSettings: ui.NewSignal(model.CrossfadeSettings{Enabled: cfg.EffectiveCrossfadeEnabled(), DurationMS: cfg.EffectiveCrossfadeDurationMS()}),
 		Queue:             dataSignal[[]model.QueueItem](nil), QueueHistory: dataSignal[[]string](nil), Rotation: dataSignal(model.RotationState{Mode: model.RotationRoundRobin}),
@@ -674,6 +693,23 @@ func (s *Store) handlePlaybackSongChange(songID, previousSongID string) {
 	if songID != "" || previousSongID != "" {
 		s.startLyricsLoad(songID)
 	}
+	remoteState := s.RemotePlayback.Peek()
+	if remoteState.SongID != "" && remoteState.SongID != songID {
+		s.RemotePlayback.Set(RemotePlaybackState{State: RemotePlaybackIdle})
+	}
+}
+
+func (s *Store) ApplyRemotePlaybackReconnect(event model.RemotePlaybackReconnectEvent) {
+	s.RemotePlayback.Set(RemotePlaybackState{State: RemotePlaybackReconnecting, SongID: event.SongID, Attempt: event.Attempt, MaxAttempts: event.MaxAttempts, Reason: event.Reason})
+}
+
+func (s *Store) ApplyRemotePlaybackResync(event model.RemotePlaybackResyncEvent) {
+	delta := int64(event.RequestedPositionMS) - int64(event.ActualPositionMS)
+	s.RemotePlayback.Set(RemotePlaybackState{State: RemotePlaybackResynced, SongID: event.SongID, ResyncDeltaMS: &delta})
+}
+
+func (s *Store) ApplyRemotePlaybackFailed(event model.RemotePlaybackFailedEvent) {
+	s.RemotePlayback.Set(RemotePlaybackState{State: RemotePlaybackFailed, SongID: event.SongID, Reason: event.Reason})
 }
 
 func (s *Store) HandlePlaybackMediaKey(key, previousKey PlaybackMediaKey) {

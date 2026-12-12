@@ -123,6 +123,15 @@ func wireEvents(store *appstate.Store) {
 					}
 				})
 			},
+			RemotePlaybackReconnect: func(ev model.RemotePlaybackReconnectEvent) {
+				store.Dispatch(func() { store.ApplyRemotePlaybackReconnect(ev) })
+			},
+			RemotePlaybackResync: func(ev model.RemotePlaybackResyncEvent) {
+				store.Dispatch(func() { store.ApplyRemotePlaybackResync(ev) })
+			},
+			RemotePlaybackFailed: func(ev model.RemotePlaybackFailedEvent) {
+				store.Dispatch(func() { store.ApplyRemotePlaybackFailed(ev) })
+			},
 		})
 	}
 	if libraryService := services.Library; libraryService != nil {
