@@ -11,7 +11,6 @@ import (
 
 	"github.com/thedavidweng/openkara/internal/cache"
 	"github.com/thedavidweng/openkara/internal/config"
-	"github.com/thedavidweng/openkara/internal/credentials"
 	librarypkg "github.com/thedavidweng/openkara/internal/library"
 	"github.com/thedavidweng/openkara/internal/model"
 )
@@ -261,68 +260,6 @@ func (s *Service) CreateRemoteLibrary(ctx context.Context, provider model.Remote
 // delete the remote repository objects; destructive cloud deletion needs a
 // provider-level recursive delete operation that the snapshot Store boundary
 // does not expose.
-func (s *Service) RemoveRemoteLibrary(ctx context.Context, libraryID string) (model.LibraryRegistrySnapshot, error) {
-	if err := ctx.Err(); err != nil {
-		return model.LibraryRegistrySnapshot{}, err
-	}
-	current := s.cfg.Config()
-	var found, wasActive bool
-	for _, lib := range current.Libraries {
-		if lib.ID == libraryID && lib.Kind == model.LibraryKindRemote {
-			found = true
-			wasActive = current.ActiveLibraryID != nil && *current.ActiveLibraryID == libraryID
-			break
-		}
-	}
-	if !found {
-		return model.LibraryRegistrySnapshot{}, errors.New("remote library not found")
-	}
-	if wasActive && s.library.CloseActive != nil {
-		s.library.CloseActive()
-	}
-	if err := s.cfg.Update(func(c *config.AppConfig) {
-		kept := c.Libraries[:0]
-		for _, lib := range c.Libraries {
-			if lib.ID != libraryID {
-				kept = append(kept, lib)
-			}
-		}
-		c.Libraries = kept
-		if c.ActiveLibraryID != nil && *c.ActiveLibraryID == libraryID {
-			c.ActiveLibraryID = nil
-			if len(kept) > 0 {
-				id := kept[0].ID
-				c.ActiveLibraryID = &id
-			}
-		}
-	}); err != nil {
-		return model.LibraryRegistrySnapshot{}, err
-	}
-	if s.creds != nil {
-		if err := s.creds.Delete(credentialServiceName, libraryID); err != nil && !errors.Is(err, credentials.ErrNotFound) {
-			return model.LibraryRegistrySnapshot{}, err
-		}
-	}
-	s.mu.Lock()
-	rt := s.libs[libraryID]
-	delete(s.libs, libraryID)
-	s.mu.Unlock()
-	if rt != nil {
-		rt.mu.Lock()
-		rt.mu.Unlock()
-	}
-	if err := os.RemoveAll(s.liveRoot(libraryID)); err != nil {
-		return model.LibraryRegistrySnapshot{}, err
-	}
-	cfgValue := s.cfg.Config()
-	if wasActive && cfgValue.ActiveLibraryID != nil && s.library.OpenActive != nil {
-		if err := s.library.OpenActive(); err != nil {
-			return model.LibraryRegistrySnapshot{}, err
-		}
-	}
-	return model.LibraryRegistrySnapshot{ActiveLibraryID: cfgValue.ActiveLibraryID, Libraries: cfgValue.Libraries}, nil
-}
-
 func (s *Service) persistSessionCredentials(libraryID string, provider model.RemoteProvider, connection model.RemoteConnectionConfig) {
 	for _, session := range s.sessions {
 		if session.provider != provider || session.state != model.RemoteAuthReady {
