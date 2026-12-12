@@ -380,7 +380,7 @@ func keyTempoTrigger(store *appstate.Store, theme uikit.Theme, stemOpen, keyOpen
 			stemOpen.Set(false)
 		}
 	}})
-	button.Style(style.MinWidth(playbackActionWidth), style.Height(playbackActionWidth), style.Radius(14)).Selected(keyOpen.Get)
+	button.Style(style.MinWidth(playbackActionWidth), style.Height(playbackActionWidth), style.Radius(14), style.Checked(style.Background(theme.SelectedBg), style.TextColor(theme.Text))).Checked(keyOpen.Get)
 	summary := ui.NewMemo(func() string {
 		if width() < playbackKeySummaryMinBarWidth {
 			return ""

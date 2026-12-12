@@ -203,9 +203,8 @@ func main() {
 			desktopApp.Window.Show()
 			desktopApp.Window.Focus()
 		}
-		if len(args) > 1 {
-			handleArgs(args[1:])
-		}
+		// MyGo forwards os.Args[1:], so every entry is a real argument.
+		handleArgs(args)
 	})
 
 	mygo.App.WhenReady(func() {
