@@ -14,6 +14,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/thedavidweng/openkara/internal/catalog"
+
 	"github.com/thedavidweng/openkara/internal/model"
 )
 
@@ -24,68 +26,28 @@ func unavailable(format string, args ...any) error {
 	return fmt.Errorf("%w: %s", ErrVideoUnavailable, fmt.Sprintf(format, args...))
 }
 
-var videoIDChars = func() func(rune) bool {
-	return func(r rune) bool {
-		return r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '-' || r == '_'
-	}
-}
-
 func validVideoID(id string) bool {
-	if id == "" {
-		return false
-	}
-	check := videoIDChars()
-	for _, r := range id {
-		if !check(r) {
-			return false
-		}
-	}
-	return true
+	return id != "" && !strings.ContainsFunc(id, func(r rune) bool {
+		return !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '-' || r == '_')
+	})
 }
 
-func youtubeHost(host string) bool {
-	switch strings.ToLower(host) {
-	case "youtube.com", "www.youtube.com", "m.youtube.com", "music.youtube.com":
-		return true
-	}
-	return false
-}
-
-// NormalizeWatchURL validates a public YouTube video URL in any of the input
-// forms the catalog accepts (watch, shorts, live, youtu.be) and canonicalizes
-// it to the https watch page the transport drives. /player stream URLs are
-// never accepted.
+// NormalizeWatchURL accepts the single-video forms the catalog parses (watch,
+// shorts, live, youtu.be) over https and canonicalizes them to the watch page
+// the transport drives. /player stream URLs are never accepted.
 func NormalizeWatchURL(raw string) (string, error) {
 	raw = strings.TrimSpace(raw)
 	if strings.Contains(raw, "/player") {
 		return "", unavailable("YouTube /player stream URLs are not used")
 	}
-	u, err := url.Parse(raw)
-	if err != nil || u.Scheme != "https" {
+	if u, err := url.Parse(raw); err != nil || u.Scheme != "https" {
 		return "", unavailable("YouTube watch URL must be a public https watch page")
 	}
-	host := strings.ToLower(u.Hostname())
-	id := ""
-	if host == "youtu.be" {
-		id = strings.Trim(strings.TrimPrefix(u.Path, "/"), "/")
-		if strings.Contains(id, "/") {
-			id = ""
-		}
-	} else if youtubeHost(host) {
-		path := strings.ToLower(u.Path)
-		switch {
-		case path == "/watch":
-			id = u.Query().Get("v")
-		case strings.HasPrefix(path, "/shorts/"):
-			id = strings.Trim(u.Path[len("/shorts/"):], "/")
-		case strings.HasPrefix(path, "/live/"):
-			id = strings.Trim(u.Path[len("/live/"):], "/")
-		}
-	}
-	if !validVideoID(id) {
+	target, err := catalog.ParseYouTubeURL(raw)
+	if err != nil || !validVideoID(target.VideoID) {
 		return "", unavailable("YouTube watch URL is missing a public video id")
 	}
-	return "https://www.youtube.com/watch?v=" + id, nil
+	return "https://www.youtube.com/watch?v=" + target.VideoID, nil
 }
 
 // WatchURLForQueueID canonicalizes a yt: queue id to its public watch page.
