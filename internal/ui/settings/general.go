@@ -4,15 +4,11 @@ import (
 	"context"
 	"fmt"
 	"runtime"
-	"runtime/debug"
-	"strings"
 
-	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/thedavidweng/openkara/internal/config"
 	"github.com/thedavidweng/openkara/internal/model"
-	"github.com/thedavidweng/openkara/internal/separator"
 	appstate "github.com/thedavidweng/openkara/internal/ui/state"
 	"github.com/thedavidweng/openkara/internal/ui/uikit"
 )
@@ -176,116 +172,24 @@ func preferenceToggleRows(store *appstate.Store) {
 	})
 }
 
-func appVersionWithBuild(store *appstate.Store) string {
-	version := mygo.App.Version()
-	if version == "" {
-		version = "dev"
-	}
-	if info, ok := debug.ReadBuildInfo(); ok {
-		for _, setting := range info.Settings {
-			if setting.Key == "vcs.revision" && setting.Value != "" {
-				revision := setting.Value
-				if len(revision) > 12 {
-					revision = revision[:12]
-				}
-				return version + " (" + tr(store, "settings.about.build") + " " + revision + ")"
-			}
-		}
-	}
-	return version
-}
+func appVersionWithBuild(store *appstate.Store) string { return appstate.AppVersionWithBuild(store) }
 
-func catalogIdentity(store *appstate.Store) (uint64, string) {
-	if store.Services != nil && store.Services.Separator != nil {
-		return store.Services.Separator.CatalogIdentity()
-	}
-	catalog, err := separator.EmbeddedCatalog()
-	if err != nil || catalog == nil {
-		return 0, ""
-	}
-	return catalog.Generation, catalog.ReleaseID
-}
+func catalogIdentity(store *appstate.Store) (uint64, string) { return appstate.CatalogIdentity(store) }
 
 func debugInfoLines(store *appstate.Store, statuses *ui.Signal[map[string]model.ModelStatus]) []string {
-	version := appVersionWithBuild(store)
-	system := runtime.GOOS + " · " + runtime.GOARCH
-	generation, releaseID := catalogIdentity(store)
-	variant := model.ModelVariantHtdemucs
-	provider := model.ExecutionProviderCPU
-	if store.Services != nil && store.Services.Config != nil {
-		cfg := store.Services.Config.Config()
-		variant = cfg.EffectiveModelVariant()
-		provider = cfg.EffectiveExecutionProvider()
-	}
-	modelStatus := store.ModelBootstrap.Peek()
-	if modelStatus.State == "" {
-		modelStatus.State = model.ModelBootstrapPending
-	}
-	installedVersion, pinnedVersion := "—", "—"
+	var values map[string]model.ModelStatus
 	if statuses != nil {
-		if status, ok := statuses.Peek()[string(variant)]; ok {
-			if status.InstalledVersion != nil && *status.InstalledVersion != "" {
-				installedVersion = *status.InstalledVersion
-			}
-			if status.PinnedVersion != "" {
-				pinnedVersion = status.PinnedVersion
-			}
-		}
+		values = statuses.Peek()
 	}
-	runtimeStatus := store.RuntimeStatus.Peek()
-	runtimeVersion, runtimeArtifact, runtimeTriple, runtimePath := runtimeStatus.Version, "—", "—", "—"
-	if runtimeVersion == "" {
-		runtimeVersion = "—"
-	}
-	if runtimeStatus.ActiveArtifactID != nil && *runtimeStatus.ActiveArtifactID != "" {
-		runtimeArtifact = *runtimeStatus.ActiveArtifactID
-	}
-	if runtimeStatus.TargetTriple != "" {
-		runtimeTriple = runtimeStatus.TargetTriple
-	}
-	if runtimeStatus.RuntimePath != "" {
-		runtimePath = runtimeStatus.RuntimePath
-	}
-	lines := []string{
-		"OpenKara · " + tr(store, "settings.about.label"),
-		tr(store, "settings.about.version") + ": " + version,
-		tr(store, "settings.about.system") + ": " + system,
-		tr(store, "settings.about.catalog") + ": " + fmt.Sprintf("%d · %s", generation, releaseID),
-		tr(store, "settings.about.model") + ": " + string(variant) + " · " + string(modelStatus.State) + " · " + installedVersion + " · " + pinnedVersion,
-		"Model file: " + modelStatus.ModelPath,
-		tr(store, "settings.runtime.runtime") + ": " + string(runtimeStatus.State) + " · " + runtimeVersion + " · " + runtimeArtifact + " · " + runtimeTriple,
-		"Runtime path: " + runtimePath,
-		tr(store, "settings.about.executionProvider") + ": " + string(provider),
-		"UI language: " + store.Locale.Peek(),
-	}
-	if runtimeStatus.Error != nil && runtimeStatus.Error.Message != "" {
-		lines = append(lines, "Error: "+runtimeStatus.Error.Message)
-	}
-	return lines
+	return appstate.DebugInfoLines(store, values)
 }
 
 func copyDebugInfo(store *appstate.Store, statuses *ui.Signal[map[string]model.ModelStatus]) {
-	info := debugInfoLines(store, statuses)
-	write := func(text string) {
-		go mygo.Clipboard.WriteText(text)
-		store.Notify(appstate.ToastSuccess, tr(store, "settings.about.copyDebugInfo"), tr(store, "settings.about.copied"))
+	var values map[string]model.ModelStatus
+	if statuses != nil {
+		values = statuses.Peek()
 	}
-	base := strings.Join(info, "\n")
-	if store.Services == nil || store.Services.Library == nil {
-		write(base)
-		return
-	}
-	store.RunValue(tr(store, "settings.about.copyDebugInfo"), func(ctx context.Context) (any, error) {
-		logs, err := store.Services.Library.CopyDebugLogs(ctx)
-		if err != nil {
-			return base, nil
-		}
-		return base + "\n" + tr(store, "settings.about.logFile") + ": " + logs, nil
-	}, func(value any) {
-		if text, ok := value.(string); ok {
-			write(text)
-		}
-	})
+	appstate.CopyDebugInfo(store, values)
 }
 
 func formatBytes(bytes uint64) string {
