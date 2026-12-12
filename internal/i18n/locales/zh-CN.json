@@ -90,7 +90,7 @@
     "createNew": "创建新曲库",
     "createNewDescription": "选择一个文件夹，应用会在其中自动创建“OpenKara”文件夹。",
     "openExisting": "打开已有曲库",
-    "openExistingDescription": "选择一个包含 OpenKara 曲库的文件夹",
+    "openExistingDescription": "选择一个包含 OpenKara 曲库的文件夹。",
     "settingUp": "正在设置曲库…",
     "dialogTitleCreate": "选择卡拉 OK 曲库的存放位置",
     "dialogTitleOpen": "打开已有的卡拉 OK 曲库",

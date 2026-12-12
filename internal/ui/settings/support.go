@@ -172,7 +172,7 @@ func settingRowDetail(store *appstate.Store, labelKey string, detail func() stri
 	}
 	row := ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Justify(style.SpaceBetween), style.Gap(16), style.Padding(5, 0), style.MinHeight(28))
 	row.Children(func() {
-		ui.Column().Style(style.Width(190), style.NoShrink(true), style.Gap(1)).Children(func() {
+		ui.Column().Style(style.Grow(1), style.MinWidth(0.01), style.Gap(1)).Children(func() {
 			rowLabel(store, labelKey)
 			ui.Show(func() bool { return detail() != "" }, func() {
 				ui.Text(detail).Style(style.FontSize(theme.Type.Caption+1), style.TextColor(theme.TextDim), style.LineHeight(1.25))
