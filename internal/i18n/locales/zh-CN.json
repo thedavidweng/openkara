@@ -360,7 +360,8 @@
     "pastePlaceholder": "在此粘贴或输入歌词...",
     "detectedTtml": "检测到 TTML 格式",
     "detectedLys": "检测到 Lyricify Syllable 格式",
-    "detectedLrc": "检测到：LRC 格式",
+    "detectedLrc": "检测到：按行计时的 LRC",
+    "detectedLrcWord": "检测到：按词计时的 LRC",
     "detectedPlain": "检测到：纯文本",
     "supportsFormats": "支持 LRC、TTML 和 Lyricify Syllable 格式",
     "selectSong": "选择一首歌曲开始",
@@ -394,7 +395,8 @@
     "both": "合唱",
     "singer": "歌手",
     "importFile": "导入歌词文件…",
-    "pageIndicator": "第 {{page}} / {{pages}} 页"
+    "pageIndicator": "第 {{page}} / {{pages}} 页",
+    "parseError": "无法解析这些歌词。请检查时间标签，然后重试。"
   },
   "songEdit": {
     "title": "编辑歌曲信息",

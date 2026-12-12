@@ -312,7 +312,8 @@
     "pastePlaceholder": "Tempel atau ketik lirik di sini...",
     "detectedTtml": "Format TTML terdeteksi",
     "detectedLys": "Format Lyricify Syllable terdeteksi",
-    "detectedLrc": "Terdeteksi: format LRC",
+    "detectedLrc": "Terdeteksi: LRC berwaktu per baris",
+    "detectedLrcWord": "Terdeteksi: LRC berwaktu per kata",
     "detectedPlain": "Terdeteksi: teks biasa",
     "supportsFormats": "Mendukung format LRC, TTML, dan Lyricify Syllable",
     "selectSong": "Pilih lagu untuk memulai",
@@ -346,7 +347,8 @@
     "both": "Keduanya",
     "singer": "Penyanyi",
     "importFile": "Impor file lirik…",
-    "pageIndicator": "Halaman {{page}} / {{pages}}"
+    "pageIndicator": "Halaman {{page}} / {{pages}}",
+    "parseError": "Lirik ini tidak dapat diurai. Periksa tag waktunya, lalu coba lagi."
   },
   "songEdit": {
     "title": "Edit Info Lagu",

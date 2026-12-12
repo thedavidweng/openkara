@@ -501,7 +501,8 @@
     "pastePlaceholder": "Paste or type lyrics here...",
     "detectedTtml": "TTML format detected",
     "detectedLys": "Lyricify Syllable format detected",
-    "detectedLrc": "Detected: LRC format",
+    "detectedLrc": "Detected: line-timed LRC",
+    "detectedLrcWord": "Detected: word-timed LRC",
     "detectedPlain": "Detected: Plain text",
     "supportsFormats": "Supports LRC, TTML, and Lyricify Syllable formats",
     "selectSong": "Select a song to start",
@@ -535,7 +536,8 @@
     "both": "Both",
     "singer": "Singer",
     "importFile": "Import lyrics file…",
-    "pageIndicator": "Page {{page}} / {{pages}}"
+    "pageIndicator": "Page {{page}} / {{pages}}",
+    "parseError": "These lyrics cannot be parsed. Check the timing tags and try again."
   },
   "songEdit": {
     "title": "Edit Song Info",

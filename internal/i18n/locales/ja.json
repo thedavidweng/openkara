@@ -312,7 +312,8 @@
     "pastePlaceholder": "ここに歌詞を貼り付けるか入力してください...",
     "detectedTtml": "TTML 形式を検出しました",
     "detectedLys": "Lyricify Syllable 形式を検出しました",
-    "detectedLrc": "検出: LRC 形式",
+    "detectedLrc": "検出: 行単位の LRC",
+    "detectedLrcWord": "検出: 単語単位の LRC",
     "detectedPlain": "検出: プレーンテキスト",
     "supportsFormats": "LRC、TTML、Lyricify Syllable 形式に対応",
     "selectSong": "曲を選択して開始",
@@ -346,7 +347,8 @@
     "both": "両方",
     "singer": "歌手",
     "importFile": "歌詞ファイルを取り込む…",
-    "pageIndicator": "{{page}} / {{pages}} ページ"
+    "pageIndicator": "{{page}} / {{pages}} ページ",
+    "parseError": "この歌詞を解析できません。タイミングタグを確認してもう一度お試しください。"
   },
   "songEdit": {
     "title": "曲情報を編集",

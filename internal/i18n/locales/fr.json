@@ -314,7 +314,8 @@
     "pastePlaceholder": "Collez ou saisissez les paroles ici...",
     "detectedTtml": "Format TTML détecté",
     "detectedLys": "Format Lyricify Syllable détecté",
-    "detectedLrc": "Détecté : format LRC",
+    "detectedLrc": "Détecté : LRC synchronisé par ligne",
+    "detectedLrcWord": "Détecté : LRC synchronisé par mot",
     "detectedPlain": "Détecté : texte brut",
     "supportsFormats": "Prend en charge les formats LRC, TTML et Lyricify Syllable",
     "selectSong": "Sélectionnez une chanson pour commencer",
@@ -348,7 +349,8 @@
     "both": "Les deux",
     "singer": "Chanteur",
     "importFile": "Importer un fichier de paroles…",
-    "pageIndicator": "Page {{page}} sur {{pages}}"
+    "pageIndicator": "Page {{page}} sur {{pages}}",
+    "parseError": "Ces paroles ne peuvent pas être analysées. Vérifie les balises de temps, puis réessaie."
   },
   "songEdit": {
     "title": "Modifier les infos de la chanson",

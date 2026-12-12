@@ -312,7 +312,8 @@
     "pastePlaceholder": "วางหรือพิมพ์เนื้อเพลงที่นี่...",
     "detectedTtml": "ตรวจพบรูปแบบ TTML",
     "detectedLys": "ตรวจพบรูปแบบ Lyricify Syllable",
-    "detectedLrc": "ตรวจพบ: รูปแบบ LRC",
+    "detectedLrc": "ตรวจพบ: LRC ที่ตั้งเวลาเป็นบรรทัด",
+    "detectedLrcWord": "ตรวจพบ: LRC ที่ตั้งเวลาเป็นคำ",
     "detectedPlain": "ตรวจพบ: ข้อความธรรมดา",
     "supportsFormats": "รองรับรูปแบบ LRC, TTML และ Lyricify Syllable",
     "selectSong": "เลือกเพลงเพื่อเริ่มต้น",
@@ -346,7 +347,8 @@
     "both": "ทั้งคู่",
     "singer": "นักร้อง",
     "importFile": "นำเข้าไฟล์เนื้อเพลง…",
-    "pageIndicator": "หน้า {{page}} / {{pages}}"
+    "pageIndicator": "หน้า {{page}} / {{pages}}",
+    "parseError": "ไม่สามารถวิเคราะห์เนื้อเพลงนี้ได้ ตรวจสอบแท็กเวลาแล้วลองอีกครั้ง"
   },
   "songEdit": {
     "title": "แก้ไขข้อมูลเพลง",
