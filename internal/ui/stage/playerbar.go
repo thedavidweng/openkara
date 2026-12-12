@@ -43,7 +43,7 @@ func PlaybackBar(store *appstate.Store) ui.Element {
 		if status, ok := store.SeparationProgress.Peek()[song.Hash]; ok && status.State == model.SeparationRunning {
 			return
 		}
-		m.Item(tr(store, "library.separateStems")).OnClick(func() { store.SeparateSongs([]string{song.Hash}) })
+		m.Item(tr(store, "library.separateStems")).OnClick(func() { store.SeparateSongs([]string{song.Hash}) }).Disabled(store.ModelPreparing())
 	})
 	root.Children(func() {
 		ui.Show(narrow, func() {

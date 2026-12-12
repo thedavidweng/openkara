@@ -16,6 +16,7 @@ import (
 	"github.com/thedavidweng/openkara/internal/config"
 	"github.com/thedavidweng/openkara/internal/i18n"
 	"github.com/thedavidweng/openkara/internal/model"
+	"github.com/thedavidweng/openkara/internal/separator"
 	"github.com/thedavidweng/openkara/internal/sourcehost"
 )
 
@@ -260,5 +261,39 @@ func TestInitialPlaybackUsesAudibleDefaultVolume(t *testing.T) {
 	store := NewStore(nil, func(fn func()) { fn() })
 	if got := store.Playback.Peek().Volume; got != 1 {
 		t.Fatalf("initial playback volume = %v, want 1", got)
+	}
+}
+
+func TestSeparateSongsWaitsForModelBootstrap(t *testing.T) {
+	batches := make(chan model.BatchSeparationStatus, 4)
+	svc := separator.NewService(separator.ServiceOptions{
+		AppDataDir: t.TempDir(),
+		BackendFactory: func(context.Context, string, model.ExecutionProvider) (separator.InferenceBackend, error) {
+			return nil, errors.New("no backend")
+		},
+	})
+	svc.SetHooks(separator.Hooks{Batch: func(status model.BatchSeparationStatus) { batches <- status }})
+	poster := &queuedPoster{}
+	store := NewStore(&app.Services{Separator: svc}, poster.post)
+
+	store.ModelBootstrap.Set(model.ModelBootstrapStatus{State: model.ModelBootstrapDownloading})
+	store.SeparateSongs([]string{"song"})
+	poster.drain()
+	select {
+	case batch := <-batches:
+		t.Fatalf("separation started while the model was downloading: %+v", batch)
+	case <-time.After(30 * time.Millisecond):
+	}
+
+	store.ModelBootstrap.Set(model.ModelBootstrapStatus{State: model.ModelBootstrapReady})
+	store.SeparateSongs([]string{"song"})
+	poster.drain()
+	select {
+	case batch := <-batches:
+		if batch.Total != 1 {
+			t.Fatalf("batch total = %+v", batch)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("separation did not start after the model became ready")
 	}
 }

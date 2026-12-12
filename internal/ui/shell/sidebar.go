@@ -394,7 +394,7 @@ func songContextMenu(store *appstate.Store, song model.Song, playlistTracks *ui.
 				counted("library.markInstrumentalSelected", func() { setSongsInstrumental(store, instrumentalIDs, state != "checked") }).Checked(state == "checked")
 			}
 			if slices.ContainsFunc(songs, separable) {
-				counted("library.separateAllSelected", func() { separateSongs(store, ids) })
+				counted("library.separateAllSelected", func() { separateSongs(store, ids) }).Disabled(store.ModelPreparing())
 			}
 			lyricsLanguageMenu(store, m, ids, songs)
 			counted("library.extractEmbeddedCoverArtSelected", func() { extractEmbeddedCoverArt(store, ids) })
@@ -424,7 +424,7 @@ func songContextMenu(store *appstate.Store, song model.Song, playlistTracks *ui.
 		case song.IsSeparable() && fourStem:
 			m.Item(tr(store, "library.compressToTwoStem")).OnClick(func() { compressSongToTwoStem(store, song) })
 		case song.IsSeparable() && !running:
-			m.Item(tr(store, "library.separateStems")).OnClick(func() { separateSongs(store, []string{song.Hash}) })
+			m.Item(tr(store, "library.separateStems")).OnClick(func() { separateSongs(store, []string{song.Hash}) }).Disabled(store.ModelPreparing())
 		}
 		if running {
 			item("library.cancelSeparation", func() { cancelSongSeparation(store, song) })
