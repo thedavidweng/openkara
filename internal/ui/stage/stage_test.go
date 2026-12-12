@@ -266,6 +266,44 @@ func TestAudienceLyricsPresentationUsesHighContrastScale(t *testing.T) {
 	}
 }
 
+func TestCenteredWordRomanColumnsExpandWideRomans(t *testing.T) {
+	store, _ := newStageTestStore(nil)
+	theme := themeFor(store)
+	line := model.LyricLine{Words: []model.LyricWord{
+		{Text: "君", TimeMS: 0, EndMS: 1000},
+		{Text: "の", TimeMS: 1000, EndMS: 1500},
+		{Text: "物語", TimeMS: 1500, EndMS: 3000},
+		{Text: "を", TimeMS: 3000, EndMS: 3500},
+	}}
+	romans := []string{"kimi", "no", "monogatari", "o"}
+	views := make([]lyricWordRomanColumnElements, 0, len(line.Words))
+	tester := ui.NewTester(func() {
+		ui.Box().Style(style.Width(500), style.Height(100)).Children(func() {
+			ui.RichText(func() {
+				for i := range line.Words {
+					views = append(views, lyricWordRomanColumn(store, theme, line.Words[i:i+1], &romans[i], lyricLineFuture, lyricsViewKey{}, 32, 19, style.Center))
+				}
+			}).Style(style.Width(style.Fill), style.TextAlign(style.Center), karaokeTextAttrs(32, style.Center))
+		})
+	}, 500, 100)
+	defer tester.Close()
+	tester.Frame()
+	if len(views) != len(line.Words) {
+		t.Fatalf("columns=%d", len(views))
+	}
+	noRoman := views[1].roman.Bounds()
+	monoRoman := views[2].roman.Bounds()
+	if noRoman.X+noRoman.W > monoRoman.X+0.5 {
+		t.Fatalf("wide romans overlap: no=%+v monogatari=%+v", noRoman, monoRoman)
+	}
+	monoGlyph := views[2].glyph.Bounds()
+	glyphCenter := monoGlyph.X + monoGlyph.W/2
+	romanCenter := monoRoman.X + monoRoman.W/2
+	if diff := float32(math.Abs(float64(glyphCenter - romanCenter))); diff > 1 {
+		t.Fatalf("roman is not centered under its word: glyph=%+v roman=%+v diff=%v", monoGlyph, monoRoman, diff)
+	}
+}
+
 func TestAudienceLyricsPanelStatesPagingAndDialogTrigger(t *testing.T) {
 	store, poster := newStageTestStore(nil)
 	songID := "song-plain"
