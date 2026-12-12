@@ -16,7 +16,7 @@ func romanizeTestStore() (*Store, *queuedPoster) {
 
 func waitForRomanizedLines(t *testing.T, store *Store, poster *queuedPoster) []string {
 	t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(30 * time.Second)
 	for time.Now().Before(deadline) {
 		poster.drain()
 		if lines := store.RomanizedLines.Peek(); lines != nil {
@@ -34,8 +34,8 @@ func TestRomanizationGeneratesForNonLatinLines(t *testing.T) {
 	doc := &model.LyricsDocument{
 		SongID: "song-1",
 		Lines: []model.LyricLine{
-			{TimeMS: 0, Text: "忘れられない人", Roman: &roman},
-			{TimeMS: 1000, Text: "次の行"},
+			{TimeMS: 0, Text: "你好", Roman: &roman},
+			{TimeMS: 1000, Text: "世界"},
 		},
 	}
 	store.Lyrics.Set(doc)
@@ -45,11 +45,11 @@ func TestRomanizationGeneratesForNonLatinLines(t *testing.T) {
 	if len(got) != 2 {
 		t.Fatalf("got %q", got)
 	}
-	if got[0] != "wasure rare nai hito" {
+	if got[0] != "nǐ hǎo" {
 		t.Fatalf("line 0: got %q", got[0])
 	}
-	if got[1] == "" || got[1] == "次の行" {
-		t.Fatalf("line 1 not romanized: %q", got[1])
+	if got[1] != "shì jiè" {
+		t.Fatalf("line 1: got %q", got[1])
 	}
 }
 

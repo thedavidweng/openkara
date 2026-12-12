@@ -2,6 +2,7 @@ package desktop
 
 import (
 	"context"
+	"sync"
 	"testing"
 	"time"
 
@@ -11,6 +12,34 @@ import (
 	"github.com/thedavidweng/openkara/internal/model"
 	appstate "github.com/thedavidweng/openkara/internal/ui/state"
 )
+
+// transportPoster queues dispatched UI updates so tests drain them on the
+// test goroutine: playback commands complete on background goroutines and a
+// signal written there races the test's reads when the poster runs inline.
+type transportPoster struct {
+	mu    sync.Mutex
+	queue []func()
+}
+
+func (p *transportPoster) post(fn func()) {
+	p.mu.Lock()
+	p.queue = append(p.queue, fn)
+	p.mu.Unlock()
+}
+
+func (p *transportPoster) drain() {
+	for {
+		p.mu.Lock()
+		if len(p.queue) == 0 {
+			p.mu.Unlock()
+			return
+		}
+		fn := p.queue[0]
+		p.queue = p.queue[1:]
+		p.mu.Unlock()
+		fn()
+	}
+}
 
 func TestNowPlayingPublisherMetadataAndPlayback(t *testing.T) {
 	defer mygo.NowPlaying.Clear()
@@ -100,27 +129,28 @@ func TestNowPlayingCommandsDriveTransport(t *testing.T) {
 		"song": {Hash: "song", FilePath: &mediaPath, Title: &title, AudioSourceKind: model.AudioSourceOriginal},
 	}, audio.WithPlayerFactory(factory))
 	defer engine.Close()
-	store := appstate.NewStore(&app.Services{Audio: engine}, func(fn func()) { fn() })
+	poster := &transportPoster{}
+	store := appstate.NewStore(&app.Services{Audio: engine}, poster.post)
 	snapshot, err := engine.Load(context.Background(), "song", 0, true)
 	if err != nil {
 		t.Fatalf("load: %v", err)
 	}
 	store.ApplyPlaybackSnapshot(snapshot)
-	waitForTransport(t, store, func(snapshot model.PlaybackSnapshot) bool { return snapshot.IsPlaying })
+	waitForTransport(t, store, poster, func(snapshot model.PlaybackSnapshot) bool { return snapshot.IsPlaying })
 
 	handleNowPlayingCommand(store, mygo.MediaPause, 0)
-	waitForTransport(t, store, func(snapshot model.PlaybackSnapshot) bool { return !snapshot.IsPlaying })
+	waitForTransport(t, store, poster, func(snapshot model.PlaybackSnapshot) bool { return !snapshot.IsPlaying })
 
 	handleNowPlayingCommand(store, mygo.MediaSeek, 150*time.Millisecond)
-	waitForTransport(t, store, func(snapshot model.PlaybackSnapshot) bool {
+	waitForTransport(t, store, poster, func(snapshot model.PlaybackSnapshot) bool {
 		return snapshot.PositionMS >= 140 && snapshot.PositionMS <= 170
 	})
 
 	handleNowPlayingCommand(store, mygo.MediaPlay, 0)
-	waitForTransport(t, store, func(snapshot model.PlaybackSnapshot) bool { return snapshot.IsPlaying })
+	waitForTransport(t, store, poster, func(snapshot model.PlaybackSnapshot) bool { return snapshot.IsPlaying })
 
 	handleNowPlayingCommand(store, mygo.MediaStop, 0)
-	waitForTransport(t, store, func(snapshot model.PlaybackSnapshot) bool { return !snapshot.IsPlaying && snapshot.PositionMS == 0 })
+	waitForTransport(t, store, poster, func(snapshot model.PlaybackSnapshot) bool { return !snapshot.IsPlaying && snapshot.PositionMS == 0 })
 }
 
 func TestNowPlayingCommandsChangeTracks(t *testing.T) {
@@ -134,7 +164,8 @@ func TestNowPlayingCommandsChangeTracks(t *testing.T) {
 		"second": {Hash: "second", FilePath: &secondPath, AudioSourceKind: model.AudioSourceOriginal},
 	}, audio.WithPlayerFactory(factory))
 	defer engine.Close()
-	store := appstate.NewStore(&app.Services{Audio: engine}, func(fn func()) { fn() })
+	poster := &transportPoster{}
+	store := appstate.NewStore(&app.Services{Audio: engine}, poster.post)
 	snapshot, err := engine.Load(context.Background(), "first", 0, true)
 	if err != nil {
 		t.Fatalf("load first: %v", err)
@@ -145,20 +176,21 @@ func TestNowPlayingCommandsChangeTracks(t *testing.T) {
 	}
 
 	handleNowPlayingCommand(store, mygo.MediaNext, 0)
-	waitForTransport(t, store, func(snapshot model.PlaybackSnapshot) bool {
+	waitForTransport(t, store, poster, func(snapshot model.PlaybackSnapshot) bool {
 		return snapshot.SongID != nil && *snapshot.SongID == "second"
 	})
 
 	handleNowPlayingCommand(store, mygo.MediaPrevious, 0)
-	waitForTransport(t, store, func(snapshot model.PlaybackSnapshot) bool {
+	waitForTransport(t, store, poster, func(snapshot model.PlaybackSnapshot) bool {
 		return snapshot.SongID != nil && *snapshot.SongID == "first"
 	})
 }
 
-func waitForTransport(t *testing.T, store *appstate.Store, condition func(model.PlaybackSnapshot) bool) {
+func waitForTransport(t *testing.T, store *appstate.Store, poster *transportPoster, condition func(model.PlaybackSnapshot) bool) {
 	t.Helper()
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
+		poster.drain()
 		if condition(store.Playback.Peek()) {
 			return
 		}
