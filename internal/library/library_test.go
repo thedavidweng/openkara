@@ -849,3 +849,61 @@ func TestIntegrityCleanupDoesNotFollowManagedSymlinks(t *testing.T) {
 }
 
 func strptr(v string) *string { return &v }
+
+func TestRevealTargetsResolveMediaAndStemAvailability(t *testing.T) {
+	svc, libroot := testService(t)
+	ctx := context.Background()
+	mediaRel := "media/song.wav"
+	writeWAV(t, filepath.Join(libroot, filepath.FromSlash(mediaRel)), 100)
+	_, db, err := svc.active()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.UpsertSong(ctx, &model.Song{Hash: "song", FilePath: strptr(mediaRel), AudioSourceKind: model.AudioSourceOriginal, ImportedAt: 1}); err != nil {
+		t.Fatal(err)
+	}
+
+	targets, err := svc.RevealTargets(ctx, "song")
+	if err != nil {
+		t.Fatal(err)
+	}
+	mediaAbs := filepath.Join(libroot, "media", "song.wav")
+	if !targets.SongFile.Available || targets.SongFile.Path == nil || *targets.SongFile.Path != mediaAbs {
+		t.Fatalf("song target %#v, want %s", targets.SongFile, mediaAbs)
+	}
+	stemAbs := filepath.Join(libroot, "stems", "song")
+	if targets.Stems.Available || targets.Stems.Path == nil || *targets.Stems.Path != stemAbs {
+		t.Fatalf("initial stem target %#v", targets.Stems)
+	}
+	if err := os.MkdirAll(stemAbs, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	targets, err = svc.RevealTargets(ctx, "song")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !targets.Stems.Available {
+		t.Fatalf("stem target %#v", targets.Stems)
+	}
+	if err := os.Remove(mediaAbs); err != nil {
+		t.Fatal(err)
+	}
+	targets, err = svc.RevealTargets(ctx, "song")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if targets.SongFile.Available || targets.SongFile.Path == nil {
+		t.Fatalf("missing song target %#v", targets.SongFile)
+	}
+
+	if err := db.UpsertSong(ctx, &model.Song{Hash: "remote", AudioSourceKind: model.AudioSourceOriginalRemote, ImportedAt: 1}); err != nil {
+		t.Fatal(err)
+	}
+	targets, err = svc.RevealTargets(ctx, "remote")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if targets.SongFile.Available || targets.SongFile.Path != nil {
+		t.Fatalf("remote song target %#v", targets.SongFile)
+	}
+}

@@ -49,6 +49,16 @@ func (s *Song) IsSeparable() bool   { return !s.IsMediaG() && !s.Instrumental }
 func (s *Song) IsRemote() bool      { return s.AudioSourceKind != AudioSourceOriginal }
 func (s *Song) IsRemoteStems() bool { return s.AudioSourceKind == AudioSourceStemsRemote }
 
+type RevealTarget struct {
+	Available bool
+	Path      *string
+}
+
+type RevealTargets struct {
+	SongFile RevealTarget
+	Stems    RevealTarget
+}
+
 type ImportCandidateDetails struct {
 	Path          string
 	Format        string

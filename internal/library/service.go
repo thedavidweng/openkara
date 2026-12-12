@@ -831,6 +831,32 @@ func (s *Service) SongMediaPath(ctx context.Context, songHash string) (string, e
 	return path.String, nil
 }
 
+func (s *Service) RevealTargets(ctx context.Context, songID string) (model.RevealTargets, error) {
+	root, db, err := s.active()
+	if err != nil {
+		return model.RevealTargets{}, err
+	}
+	song, err := db.GetSongSummary(ctx, songID)
+	if err != nil {
+		return model.RevealTargets{}, err
+	}
+	if song == nil {
+		return model.RevealTargets{}, os.ErrNotExist
+	}
+	var out model.RevealTargets
+	if song.FilePath != nil && *song.FilePath != "" {
+		absolute := root.Resolve(*song.FilePath)
+		out.SongFile.Path = &absolute
+		_, err := os.Stat(absolute)
+		out.SongFile.Available = err == nil
+	}
+	stems := filepath.Join(root.Path(), "stems", songID)
+	out.Stems.Path = &stems
+	_, err = os.Stat(stems)
+	out.Stems.Available = err == nil
+	return out, nil
+}
+
 func (s *Service) GetSong(ctx context.Context, hash string) (*model.Song, error) {
 	root, db, e := s.active()
 	if e != nil {
