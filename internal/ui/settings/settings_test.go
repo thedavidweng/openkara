@@ -461,6 +461,14 @@ func TestBannerHostBootstrapStates(t *testing.T) {
 	tester := ui.NewTester(func() { BannerHost(store) }, 1100, 200)
 	defer tester.Close()
 	frame(t, tester)
+	store.ModelBootstrap.Set(model.ModelBootstrapStatus{State: model.ModelBootstrapPending})
+	frame(t, tester)
+	if !tester.HasText("AI separation model required for karaoke mode.") || !tester.HasText("Downloading in background...") {
+		t.Fatalf("pending model banner missing; texts: %v", tester.Texts())
+	}
+	if !tester.HasText("Separation engine required for AI stem separation.") {
+		t.Fatalf("pending model banner hid the independent runtime banner; texts: %v", tester.Texts())
+	}
 	store.ModelBootstrap.Set(model.ModelBootstrapStatus{State: model.ModelBootstrapOutdated})
 	frame(t, tester)
 	if !tester.HasText("The installed separation model is from an older version of OpenKara and cannot be used.") {
