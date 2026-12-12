@@ -195,19 +195,7 @@ func sortModeOption(store *appstate.Store, mode config.LibrarySortMode) string {
 	}
 }
 
-func librarySortMode(store *appstate.Store, option string) config.LibrarySortMode {
-	switch option {
-	case tr(store, "sidebar.sortMode.title_asc"):
-		return config.LibrarySortTitleAsc
-	case tr(store, "sidebar.sortMode.artist_asc"):
-		return config.LibrarySortArtistAsc
-	default:
-		return config.LibrarySortRecentlyImported
-	}
-}
-
-func setSortMode(store *appstate.Store, option string) {
-	mode := librarySortMode(store, option)
+func setSortMode(store *appstate.Store, mode config.LibrarySortMode) {
 	store.SortMode.Set(mode)
 	if store.Services != nil && store.Services.Config != nil {
 		_ = store.Services.Config.Update(func(cfg *config.AppConfig) { cfg.LibrarySortMode = &mode })

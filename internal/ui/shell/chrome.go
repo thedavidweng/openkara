@@ -63,17 +63,13 @@ func chromeIconButton(theme uikit.Theme, icon uikit.IconName, svg *ui.SVG, label
 }
 
 func importButton(store *appstate.Store, theme uikit.Theme, desktop bool, onClick func()) ui.Element {
-	hoverText, iconSize := theme.Text, float32(14)
-	if !desktop {
-		hoverText = s.Hex("#ffffff")
-	} else {
+	iconSize := float32(14)
+	if desktop {
 		iconSize = 13
 	}
 	label := store.TD("toolbar.import")
 	return uikit.ShortcutTooltip(ui.Button("").Label(label).OnClick(onClick), label, ui.Cmd, ui.KeyO).Style(
-		s.Align(s.Center), s.Gap(4.875), s.Padding(3.25, 8.125), s.Radius(4.875), s.BorderWidth(1), s.BorderColor(theme.BorderLight),
-		s.Background(theme.Hover), s.TextColor(theme.Text), s.FontSize(12), s.FontWeight(s.Medium), s.Cursor(s.CursorPointer), s.NoShrink(true),
-		s.Hover(s.Background(theme.Active), s.BorderColor(theme.BorderLight.Mix(theme.Accent, 0.24)), s.TextColor(hoverText)), s.Pressed(s.Background(theme.Active))).Children(func() {
+		s.Align(s.Center), s.Gap(6), s.Height(28), s.Padding(0, 10), s.FontSize(12), s.FontWeight(s.Medium), s.NoShrink(true), softButton(theme)).Children(func() {
 		uikit.SvgIcon(uploadCloudSVG, iconSize)
 		txt(label, 12, theme.Text, s.FontWeight(s.Medium), s.NoShrink(true))
 	})

@@ -556,8 +556,8 @@ func TestAlphabetRailRenderConditions(t *testing.T) {
 	if !ok {
 		t.Fatalf("beta row is missing")
 	}
-	if alpha.H < 54.5 || alpha.H > 55.5 {
-		t.Fatalf("song row height = %v, want the measured 55px compact row", alpha.H)
+	if alpha.H < 47.5 || alpha.H > 48.5 {
+		t.Fatalf("song row height = %v, want the 48px row (36px artwork + 6px padding)", alpha.H)
 	}
 	if gap := beta.Y - (alpha.Y + alpha.H); gap < 3.5 || gap > 4.5 {
 		t.Fatalf("song row gap = %v, want 4px", gap)
@@ -1216,7 +1216,7 @@ func TestPlaylistCreateButtonMatchesMainAccessibleName(t *testing.T) {
 	tester := ui.NewTester(func() { Sidebar(store) }, 720, 720)
 	defer tester.Close()
 	tester.Frame()
-	info, ok := tester.AccessNamed("+ New Playlist…")
+	info, ok := tester.AccessNamed("New Playlist…")
 	if !ok || info.Role != ui.RoleButton {
 		t.Fatalf("create playlist button mismatch: %#v", info)
 	}
