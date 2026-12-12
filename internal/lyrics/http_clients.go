@@ -374,6 +374,32 @@ func amllTitleSimilar(songTitle, candidateTitle string) bool {
 	return similarTokens(normalizeAMLLName(songTitle), normalizeAMLLName(candidateTitle))
 }
 
+func TitleSimilar(songTitle, candidateTitle string) bool {
+	return amllTitleSimilar(songTitle, candidateTitle)
+}
+
+func ArtistsOverlap(songArtist string, candidateArtists []string) bool {
+	return amllArtistsOverlap(songArtist, candidateArtists)
+}
+
+func ExactTitleArtist(trackName, artistName string, musicNames, artistNames []string) bool {
+	title := normalizeAMLLName(trackName)
+	exact := false
+	for _, candidate := range musicNames {
+		exact = exact || title != "" && normalizeAMLLName(candidate) == title
+	}
+	left, right := artistSet([]string{artistName}), artistSet(artistNames)
+	if !exact || len(left) != len(right) {
+		return false
+	}
+	for token := range left {
+		if !right[token] {
+			return false
+		}
+	}
+	return true
+}
+
 func amllArtistsOverlap(songArtist string, candidateArtists []string) bool {
 	var candidates []string
 	for _, artist := range candidateArtists {
@@ -404,21 +430,7 @@ func artistSet(parts []string) map[string]bool {
 }
 
 func exactAMLLTitleArtist(query LookupQuery, item amllSongItem) bool {
-	title := normalizeAMLLName(query.TrackName)
-	exact := false
-	for _, candidate := range item.MusicNames {
-		exact = exact || title != "" && normalizeAMLLName(candidate) == title
-	}
-	left, right := artistSet([]string{query.ArtistName}), artistSet(item.ArtistNames)
-	if !exact || len(left) != len(right) {
-		return false
-	}
-	for token := range left {
-		if !right[token] {
-			return false
-		}
-	}
-	return true
+	return ExactTitleArtist(query.TrackName, query.ArtistName, item.MusicNames, item.ArtistNames)
 }
 
 func selectConfidentAMLLIndex(query LookupQuery, items []amllSongItem) int {

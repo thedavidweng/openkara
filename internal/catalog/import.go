@@ -36,6 +36,7 @@ type importJob struct {
 	paused           *pausedImport
 	failures         []model.StreamingImportFailure
 	importedIDs      []string
+	createdSeq       uint64
 }
 
 type pausedImport struct {
@@ -144,7 +145,11 @@ func (s *Service) importTracksDetails(ctx context.Context, sourceID string, trac
 }
 
 func (s *Service) newJob(sourceID string, items []model.StreamingTrack, playlistID *string, playlistName string) *importJob {
-	job := &importJob{sourceID: sourceID, jobID: uuid.NewString(), remotePlaylistID: playlistID, playlistName: playlistName, items: items, states: map[string]model.StreamingImportTrackState{}, phase: "running"}
+	s.mu.Lock()
+	s.jobSeq++
+	seq := s.jobSeq
+	s.mu.Unlock()
+	job := &importJob{sourceID: sourceID, jobID: uuid.NewString(), remotePlaylistID: playlistID, playlistName: playlistName, items: items, states: map[string]model.StreamingImportTrackState{}, phase: "running", createdSeq: seq}
 	for _, item := range items {
 		job.states[item.RemoteTrackID] = stateKind("queued")
 	}
@@ -626,6 +631,57 @@ func (s *Service) ImportPlaylist(ctx context.Context, sourceID, playlistID strin
 		return model.StreamingImportProgress{}, err
 	}
 	return s.runJob(ctx, s.newJob(sourceID, items, &playlistID, playlistName), 0, nil)
+}
+
+func snapshotImportJob(job *importJob) model.StreamingImportJob {
+	job.mu.Lock()
+	defer job.mu.Unlock()
+	tracks := make([]model.StreamingImportTrackSnapshot, len(job.items))
+	for i, track := range job.items {
+		tracks[i] = model.StreamingImportTrackSnapshot{RemoteTrackID: track.RemoteTrackID, Title: track.Title, Artist: track.Artist, State: job.states[track.RemoteTrackID]}
+	}
+	return model.StreamingImportJob{SourceID: job.sourceID, JobID: job.jobID, Phase: job.phase, Completed: job.completed, Total: uint32(len(job.items)), Tracks: tracks}
+}
+
+func (s *Service) CurrentImportStatus(ctx context.Context) (*model.StreamingImportJob, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	s.mu.Lock()
+	jobs := make([]*importJob, 0, len(s.jobs))
+	for _, job := range s.jobs {
+		jobs = append(jobs, job)
+	}
+	s.mu.Unlock()
+	var selected *importJob
+	var selectedSeq uint64
+	selectedActive := false
+	for _, job := range jobs {
+		job.mu.Lock()
+		phase, seq := job.phase, job.createdSeq
+		job.mu.Unlock()
+		active := phase != "completed"
+		if selected == nil || active && !selectedActive || active == selectedActive && seq > selectedSeq {
+			selected, selectedSeq, selectedActive = job, seq, active
+		}
+	}
+	if selected == nil {
+		return nil, nil
+	}
+	snapshot := snapshotImportJob(selected)
+	return &snapshot, nil
+}
+
+func (s *Service) PlaylistLibraryID(ctx context.Context, sourceID, remotePlaylistID string) (*string, error) {
+	db, _, err := s.openLibraryDatabase()
+	if err != nil {
+		return nil, err
+	}
+	playlistID, ok, err := lookupPlaylistOrigin(ctx, db, sourceID, remotePlaylistID)
+	if err != nil || !ok {
+		return nil, err
+	}
+	return &playlistID, nil
 }
 
 func (s *Service) importJobFor(sourceID, jobID string) (*importJob, error) {

@@ -180,15 +180,12 @@ func TestImportSuccessAndRefusal(t *testing.T) {
 	if len(library.songs) != 1 || library.songs[0].Hash != hashBytes([]byte("media-data")) {
 		t.Fatalf("bad library %+v", library.songs)
 	}
-	jobs := []model.StreamingImportJob{}
-	// The job id is event-facing rather than in progress; inspect through the service map for this unit test.
-	service.mu.Lock()
-	for _, job := range service.jobs {
-		jobs = append(jobs, model.StreamingImportJob{Phase: job.phase, Completed: job.completed})
+	job, err := service.CurrentImportStatus(ctx)
+	if err != nil {
+		t.Fatal(err)
 	}
-	service.mu.Unlock()
-	if len(jobs) != 1 || jobs[0].Completed != 2 || jobs[0].Phase != "completed" {
-		t.Fatalf("bad job %+v", jobs)
+	if job == nil || job.Completed != 2 || job.Total != 2 || job.Phase != "completed" || len(job.Tracks) != 2 {
+		t.Fatalf("bad job %+v", job)
 	}
 }
 

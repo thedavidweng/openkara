@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"database/sql"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -14,6 +15,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -37,6 +39,10 @@ type SourceLister interface {
 type SourceCaller interface {
 	CallSource(ctx context.Context, sourceID, method string, params any, out any) error
 }
+
+type sourceSessioner interface {
+	Session(context.Context, string) (model.StreamingSession, error)
+}
 type TrackImporter interface {
 	ImportSongs(ctx context.Context, paths []string, options model.ImportSongsOptions) (model.ImportSongsResult, error)
 	ListSongs(ctx context.Context) ([]model.Song, error)
@@ -53,11 +59,14 @@ type Options struct {
 	YouTubeFetch func(ctx context.Context, url string) (string, error)
 }
 
+const trackMetadataCapacity = 20000
+
 type Service struct {
 	mu           sync.Mutex
 	libraryDBMu  sync.Mutex
 	libraryDBs   map[string]libraryDatabaseHandle
 	source       SourceCaller
+	host         SourceLister
 	library      TrackImporter
 	config       *config.Manager
 	hooks        Hooks
@@ -65,7 +74,10 @@ type Service struct {
 	youtubeFetch func(ctx context.Context, url string) (string, error)
 	artwork      *ArtworkCache
 	identities   map[string]streamIdentity
+	trackCache   map[string]model.StreamingTrack
+	trackOrder   []string
 	jobs         map[string]*importJob
+	jobSeq       uint64
 }
 
 type streamIdentity struct {
@@ -90,10 +102,10 @@ func New(opts Options) (*Service, error) {
 		return nil, err
 	}
 	s := &Service{
-		source: opts.Source, library: opts.Library,
+		source: opts.Source, host: opts.Host, library: opts.Library,
 		config: opts.Config, http: opts.HTTP, youtubeFetch: opts.YouTubeFetch,
 		libraryDBs: map[string]libraryDatabaseHandle{},
-		identities: map[string]streamIdentity{}, jobs: map[string]*importJob{},
+		identities: map[string]streamIdentity{}, trackCache: map[string]model.StreamingTrack{}, jobs: map[string]*importJob{},
 	}
 	s.artwork = NewArtworkCache(opts.ArtworkRoot, 20000, opts.HTTP)
 	return s, nil
@@ -201,7 +213,25 @@ func (s *Service) tracksFrom(ctx context.Context, sourceID string, raw []pluginT
 		}
 		out[i] = track
 	}
+	s.cacheTrackMetadata(sourceID, out)
 	return out, nil
+}
+
+func (s *Service) cacheTrackMetadata(sourceID string, tracks []model.StreamingTrack) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, track := range tracks {
+		trackKey := key(sourceID, track.RemoteTrackID)
+		if _, exists := s.trackCache[trackKey]; !exists {
+			s.trackOrder = append(s.trackOrder, trackKey)
+		}
+		s.trackCache[trackKey] = track
+	}
+	for len(s.trackCache) > trackMetadataCapacity && len(s.trackOrder) > 0 {
+		oldest := s.trackOrder[0]
+		s.trackOrder = s.trackOrder[1:]
+		delete(s.trackCache, oldest)
+	}
 }
 
 func (s *Service) trackPage(ctx context.Context, sourceID, method string, params map[string]any) (model.StreamingTrackListing, error) {
@@ -585,6 +615,99 @@ func (s *Service) findSong(ctx context.Context, songID string) (model.Song, erro
 	return model.Song{}, errors.New("song not found")
 }
 
+func sourceCapabilityAllows(ctx context.Context, caller any, source model.StreamingSource, capability string) bool {
+	if !source.Enabled || source.Manifest == nil || !slices.Contains(source.Manifest.Capabilities, capability) {
+		return false
+	}
+	operation := capability
+	if capability == "import" {
+		operation = "media.resolve"
+	}
+	if !slices.Contains(source.Manifest.RequiresAuthentication, operation) {
+		return true
+	}
+	sessions, ok := caller.(sourceSessioner)
+	if !ok {
+		return false
+	}
+	session, err := sessions.Session(ctx, source.SourceID)
+	return err == nil && session.SignedIn && !session.Expired
+}
+
+func lookupPlayableMatch(ctx context.Context, q sqlExecutor, sourceID, remoteTrackID string) (model.PlayableMatchTarget, bool, error) {
+	var matchSource, matchRemote string
+	err := q.QueryRowContext(ctx, `SELECT match_source,match_remote_track_id FROM playable_matches WHERE source=? AND remote_track_id=?`, sourceID, remoteTrackID).Scan(&matchSource, &matchRemote)
+	if errors.Is(err, sql.ErrNoRows) {
+		return model.PlayableMatchTarget{}, false, nil
+	}
+	if err != nil {
+		return model.PlayableMatchTarget{}, false, err
+	}
+	return model.PlayableMatchTarget{SourceID: matchSource, RemoteTrackID: matchRemote}, true, nil
+}
+
+func (s *Service) FindPlayableMatches(ctx context.Context, sourceID, remoteTrackID string) (model.PlayableMatch, error) {
+	if err := ctx.Err(); err != nil {
+		return model.PlayableMatch{}, err
+	}
+	if s.host == nil {
+		return model.PlayableMatch{}, errors.New("source host is not configured")
+	}
+	s.mu.Lock()
+	original, ok := s.trackCache[key(sourceID, remoteTrackID)]
+	s.mu.Unlock()
+	if !ok {
+		return model.PlayableMatch{}, errors.New("not_found: the track is no longer available; reload the source listing")
+	}
+	sources, err := s.host.ListSources(ctx)
+	if err != nil {
+		return model.PlayableMatch{}, err
+	}
+	db, _, err := s.openLibraryDatabase()
+	if err != nil {
+		return model.PlayableMatch{}, err
+	}
+	if remembered, ok, err := lookupPlayableMatch(ctx, db, sourceID, remoteTrackID); err != nil {
+		return model.PlayableMatch{}, err
+	} else if ok {
+		for _, source := range sources {
+			if source.SourceID == remembered.SourceID && sourceCapabilityAllows(ctx, s.host, source, "import") {
+				return model.PlayableMatch{Remembered: &remembered, Candidates: []model.StreamingTrack{}}, nil
+			}
+		}
+	}
+	firstArtist, _, _ := strings.Cut(original.Artist, ", ")
+	query := strings.TrimSpace(original.Title + " " + firstArtist)
+	searchable := []model.StreamingSource{}
+	for _, source := range sources {
+		if source.SourceID != sourceID && sourceCapabilityAllows(ctx, s.host, source, "search") {
+			searchable = append(searchable, source)
+		}
+	}
+	type result struct {
+		tracks []model.StreamingTrack
+	}
+	results := make(chan result, len(searchable))
+	var wg sync.WaitGroup
+	for _, source := range searchable {
+		wg.Add(1)
+		go func(sourceID string) {
+			defer wg.Done()
+			listing, err := s.Search(ctx, sourceID, query, nil)
+			if err == nil {
+				results <- result{tracks: listing.Tracks}
+			}
+		}(source.SourceID)
+	}
+	wg.Wait()
+	close(results)
+	candidates := []model.StreamingTrack{}
+	for result := range results {
+		candidates = append(candidates, result.tracks...)
+	}
+	return model.PlayableMatch{Candidates: rankPlayableCandidates(original, candidates)}, nil
+}
+
 func (s *Service) RememberPlayableMatch(ctx context.Context, sourceID, remoteTrackID, matchSourceID, matchRemoteTrackID string) error {
 	if err := ctx.Err(); err != nil {
 		return err
@@ -592,9 +715,13 @@ func (s *Service) RememberPlayableMatch(ctx context.Context, sourceID, remoteTra
 	if remoteTrackID == "" || matchSourceID == "" || matchRemoteTrackID == "" {
 		return errors.New("match subject and target are required")
 	}
-	target := model.PlayableMatchTarget{SourceID: matchSourceID, RemoteTrackID: matchRemoteTrackID}
-	if db, _, err := s.openLibraryDatabase(); err == nil {
-		_ = storePlayableMatch(ctx, db, sourceID, remoteTrackID, target)
+	if sourceID == matchSourceID {
+		return errors.New("a playable match must come from another source")
 	}
-	return nil
+	target := model.PlayableMatchTarget{SourceID: matchSourceID, RemoteTrackID: matchRemoteTrackID}
+	db, _, err := s.openLibraryDatabase()
+	if err != nil {
+		return err
+	}
+	return storePlayableMatch(ctx, db, sourceID, remoteTrackID, target)
 }
