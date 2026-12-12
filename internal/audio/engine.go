@@ -24,12 +24,15 @@ type QueueUpdate struct {
 }
 
 type Hooks struct {
-	Position        func(model.PlaybackPositionEvent)
-	State           func(model.PlaybackSnapshot)
-	Peaks           func(model.PeakLevels)
-	Error           func(model.PlaybackErrorEvent)
-	TrackTransition func(model.TrackTransitionedEvent)
-	Queue           func(QueueUpdate)
+	Position                func(model.PlaybackPositionEvent)
+	State                   func(model.PlaybackSnapshot)
+	Peaks                   func(model.PeakLevels)
+	Error                   func(model.PlaybackErrorEvent)
+	TrackTransition         func(model.TrackTransitionedEvent)
+	Queue                   func(QueueUpdate)
+	RemotePlaybackReconnect func(model.RemotePlaybackReconnectEvent)
+	RemotePlaybackResync    func(model.RemotePlaybackResyncEvent)
+	RemotePlaybackFailed    func(model.RemotePlaybackFailedEvent)
 }
 
 type SongResolver interface {
@@ -174,6 +177,12 @@ func (e *Engine) currentHooks() Hooks {
 		return hooks.(Hooks)
 	}
 	return Hooks{}
+}
+
+func (e *Engine) playbackRequestID() uint64 {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.generation
 }
 
 func (e *Engine) CurrentPeaks() model.PeakLevels {

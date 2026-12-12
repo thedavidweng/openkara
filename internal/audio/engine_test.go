@@ -1244,7 +1244,11 @@ func TestEngineFailedStreamSkippedToNextQueueEntry(t *testing.T) {
 	engine := NewEngine(resolver, WithPlayerFactory(factory), WithStreamingPreviewResolver(previewResolver))
 	defer engine.Close()
 	errorsSeen := make(chan model.PlaybackErrorEvent, 4)
-	engine.SetHooks(Hooks{Error: func(event model.PlaybackErrorEvent) { errorsSeen <- event }})
+	remoteFailed := make(chan model.RemotePlaybackFailedEvent, 1)
+	engine.SetHooks(Hooks{
+		Error:                func(event model.PlaybackErrorEvent) { errorsSeen <- event },
+		RemotePlaybackFailed: func(event model.RemotePlaybackFailedEvent) { remoteFailed <- event },
+	})
 
 	badID := model.StreamingQueueID("source", "bad")
 	goodID := model.StreamingQueueID("source", "good")
@@ -1266,6 +1270,14 @@ func TestEngineFailedStreamSkippedToNextQueueEntry(t *testing.T) {
 		}
 	case <-time.After(time.Second):
 		t.Fatal("failed stream did not publish a skip notification")
+	}
+	select {
+	case event := <-remoteFailed:
+		if event.SongID != badID || event.Reason == "" {
+			t.Fatalf("unexpected remote failure event: %+v", event)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("failed stream did not publish a remote playback failure")
 	}
 	if got := badCalls.Load(); got != 2 {
 		t.Fatalf("bad stream resolutions = %d, want initial plus one refresh", got)

@@ -169,6 +169,26 @@ type PlaybackPositionEvent struct {
 	Snapshot            PlaybackSnapshot
 }
 
+type RemotePlaybackReconnectEvent struct {
+	SongID      string
+	RequestID   uint64
+	Attempt     uint32
+	MaxAttempts uint32
+	Reason      string
+}
+
+type RemotePlaybackResyncEvent struct {
+	SongID              string
+	RequestedPositionMS uint64
+	ActualPositionMS    uint64
+}
+
+type RemotePlaybackFailedEvent struct {
+	SongID    string
+	RequestID uint64
+	Reason    string
+}
+
 type PlaybackErrorEvent struct {
 	SongID string
 	Title  string

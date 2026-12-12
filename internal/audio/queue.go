@@ -482,7 +482,20 @@ func (e *Engine) decodeStreamingPreview(ctx context.Context, preview model.Strea
 			return e.refreshStreamingPreview(ctx, sourceID, remoteTrackID)
 		}
 	}
+	options.OnReconnecting = func(attempt, maxAttempts int, reason string) {
+		if attempt > 1 {
+			reason = "retry after transient failure"
+		}
+		if hook := e.currentHooks().RemotePlaybackReconnect; hook != nil {
+			event := model.RemotePlaybackReconnectEvent{SongID: songID, RequestID: e.playbackRequestID(), Attempt: uint32(attempt), MaxAttempts: uint32(maxAttempts), Reason: reason}
+			go hook(event)
+		}
+	}
 	options.OnFailed = func(reason string) {
+		if hook := e.currentHooks().RemotePlaybackFailed; hook != nil {
+			event := model.RemotePlaybackFailedEvent{SongID: songID, RequestID: e.playbackRequestID(), Reason: reason}
+			go hook(event)
+		}
 		go e.handleStreamPlaybackFailure(songID, reason)
 	}
 	reader, err := NewHTTPRangeReader(ctx, preview.StreamURL, options)
