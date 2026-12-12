@@ -11,13 +11,11 @@ import (
 	"github.com/thedavidweng/openkara/internal/model"
 	"github.com/thedavidweng/openkara/internal/remote"
 	appstate "github.com/thedavidweng/openkara/internal/ui/state"
-	"github.com/thedavidweng/openkara/internal/ui/uikit"
 )
 
 var relaunchApp = mygo.App.Relaunch
 
 type bannerSpec struct {
-	kind                  style.Color
 	title, message        string
 	actionLabel           string
 	secondaryLabel        string
@@ -29,13 +27,12 @@ type bannerSpec struct {
 // BannerHost renders independent bootstrap and runtime banners together, as
 // the React shell does, plus at most one higher-priority library/remote banner.
 func BannerHost(store *appstate.Store) ui.Element {
-	theme := themeOf(store)
-	root := ui.Column().Style(style.Width(style.Fill), style.Gap(4))
+	root := ui.Column().Style(style.Width(style.Fill))
 	root.Children(func() {
-		renderBannerDynamic(func() *bannerSpec { return priorityBannerSpec(store, theme) })
-		renderBannerDynamic(func() *bannerSpec { return bootstrapBannerSpec(store, theme) })
-		renderBannerDynamic(func() *bannerSpec { return runtimeBannerSpec(store, theme) })
-		renderBannerDynamic(func() *bannerSpec { return streamingBannerSpec(store, theme) })
+		renderBannerDynamic(func() *bannerSpec { return priorityBannerSpec(store) })
+		renderBannerDynamic(func() *bannerSpec { return bootstrapBannerSpec(store) })
+		renderBannerDynamic(func() *bannerSpec { return runtimeBannerSpec(store) })
+		renderBannerDynamic(func() *bannerSpec { return streamingBannerSpec(store) })
 	})
 	return root
 }
@@ -48,9 +45,9 @@ func renderBannerDynamic(spec func() *bannerSpec) {
 	})
 }
 
-func priorityBannerSpec(store *appstate.Store, theme uikit.Theme) *bannerSpec {
+func priorityBannerSpec(store *appstate.Store) *bannerSpec {
 	if store.CatalogUpgradeRequired.Get() {
-		spec := &bannerSpec{kind: theme.Danger, title: tr(store, "updater.catalogUpgradeRequired"), alert: true}
+		spec := &bannerSpec{title: tr(store, "updater.catalogUpgradeRequired"), alert: true}
 		if store.CheckUpdates != nil {
 			spec.actionLabel = tr(store, "settings.runtime.checkButton")
 			spec.actionFn = store.CheckUpdates
@@ -63,7 +60,7 @@ func priorityBannerSpec(store *appstate.Store, theme uikit.Theme) *bannerSpec {
 			keepKey, useKey = "settings.remoteStatus.conflictKeepComputer", "settings.remoteStatus.conflictUseOther"
 		}
 		return &bannerSpec{
-			kind: theme.Warning, title: tr(store, "settings.remoteStatus.choiceNeeded"), message: tr(store, "settings.remoteDiagnostics.conflictBody"),
+			title: tr(store, "settings.remoteStatus.choiceNeeded"), message: tr(store, "settings.remoteDiagnostics.conflictBody"),
 			actionLabel: tr(store, keepKey), actionFn: func() { resolveRemoteConflict(store, true) },
 			secondaryLabel: tr(store, useKey), secondaryFn: func() { resolveRemoteConflict(store, false) },
 		}
@@ -71,7 +68,7 @@ func priorityBannerSpec(store *appstate.Store, theme uikit.Theme) *bannerSpec {
 	return nil
 }
 
-func bootstrapBannerSpec(store *appstate.Store, theme uikit.Theme) *bannerSpec {
+func bootstrapBannerSpec(store *appstate.Store) *bannerSpec {
 	bootstrap := store.ModelBootstrap.Get()
 	if bootstrap.State == "" || bootstrap.State == model.ModelBootstrapReady {
 		return nil
@@ -79,11 +76,11 @@ func bootstrapBannerSpec(store *appstate.Store, theme uikit.Theme) *bannerSpec {
 	spec := &bannerSpec{}
 	switch bootstrap.State {
 	case model.ModelBootstrapPending:
-		spec.kind, spec.title, spec.message = theme.Accent, tr(store, "bootstrap.modelRequired"), tr(store, "bootstrap.downloadingBackground")
+		spec.title, spec.message = tr(store, "bootstrap.modelRequired"), tr(store, "bootstrap.downloadingBackground")
 	case model.ModelBootstrapDownloading:
-		spec.kind, spec.title, spec.progress = theme.Accent, tr(store, "bootstrap.downloadingModel"), byteProgress(bootstrap.DownloadedBytes, bootstrap.TotalBytes)
+		spec.title, spec.progress = tr(store, "bootstrap.downloadingModel"), byteProgress(bootstrap.DownloadedBytes, bootstrap.TotalBytes)
 	case model.ModelBootstrapOutdated:
-		spec.kind, spec.title, spec.message = theme.Warning, tr(store, "bootstrap.outdatedModel"), tr(store, "bootstrap.outdatedModelHint")
+		spec.title, spec.message = tr(store, "bootstrap.outdatedModel"), tr(store, "bootstrap.outdatedModelHint")
 		spec.actionLabel = tr(store, "bootstrap.openSettingsToUpgrade")
 		spec.actionFn = func() { store.SettingsTab.Set(appstate.SettingsTabSeparation); store.SettingsOpen.Set(true) }
 	case model.ModelBootstrapFailed:
@@ -91,7 +88,7 @@ func bootstrapBannerSpec(store *appstate.Store, theme uikit.Theme) *bannerSpec {
 		if bootstrap.Error != nil {
 			message = bootstrap.Error.Message
 		}
-		spec.kind, spec.title, spec.alert = theme.Danger, tr(store, "bootstrap.downloadFailed", map[string]any{"error": message}), true
+		spec.title, spec.alert = tr(store, "bootstrap.downloadFailed", map[string]any{"error": message}), true
 		spec.message = tr(store, "bootstrap.downloadFailedHint")
 		spec.actionLabel = tr(store, "bootstrap.retryDownload")
 		spec.actionFn = func() {
@@ -124,30 +121,30 @@ func runtimeFailureBannerKeys(phase model.RuntimeBootstrapFailurePhase) (string,
 	}
 }
 
-func runtimeBannerSpec(store *appstate.Store, theme uikit.Theme) *bannerSpec {
+func runtimeBannerSpec(store *appstate.Store) *bannerSpec {
 	status := store.RuntimeStatus.Get()
 	spec := &bannerSpec{}
 	switch status.State {
 	case model.RuntimeCandidateReadyRestartRequired:
-		spec.kind, spec.title = theme.Accent, tr(store, "settings.runtime.banner.updateReady")
+		spec.title = tr(store, "settings.runtime.banner.updateReady")
 		spec.actionLabel = tr(store, "settings.runtime.restartButton")
 		spec.actionFn = func() { relaunchApp() }
 	case model.RuntimeActivationFailedPreviousRestored:
-		spec.kind, spec.title, spec.alert = theme.Warning, tr(store, "settings.runtime.banner.activationFailed"), true
+		spec.title, spec.alert = tr(store, "settings.runtime.banner.activationFailed"), true
 	case model.RuntimeMissing:
-		spec.kind, spec.title, spec.message = theme.Accent, tr(store, "settings.runtime.banner.runtimeRequired"), tr(store, "settings.runtime.banner.runtimeRequiredHint")
+		spec.title, spec.message = tr(store, "settings.runtime.banner.runtimeRequired"), tr(store, "settings.runtime.banner.runtimeRequiredHint")
 	case model.RuntimeDownloading, model.RuntimeDownloadingCandidate:
 		titleKey := "settings.runtime.banner.downloadingRuntime"
 		if status.State == model.RuntimeDownloadingCandidate {
 			titleKey = "settings.runtime.downloadingCandidate"
 		}
-		spec.kind, spec.title, spec.progress = theme.Accent, tr(store, titleKey), byteProgress(status.DownloadedBytes, status.TotalBytes)
+		spec.title, spec.progress = tr(store, titleKey), byteProgress(status.DownloadedBytes, status.TotalBytes)
 	case model.RuntimeInstalling:
-		spec.kind, spec.title = theme.Accent, tr(store, "settings.runtime.banner.installingRuntime")
+		spec.title = tr(store, "settings.runtime.banner.installingRuntime")
 	case model.RuntimeProbing:
-		spec.kind, spec.title = theme.Accent, tr(store, "settings.runtime.banner.checkingCompatibility")
+		spec.title = tr(store, "settings.runtime.banner.checkingCompatibility")
 	case model.RuntimeActivating:
-		spec.kind, spec.title = theme.Accent, tr(store, "settings.runtime.banner.activatingRuntime")
+		spec.title = tr(store, "settings.runtime.banner.activatingRuntime")
 	case model.RuntimeFailed, model.RuntimeCorrupt:
 		message := ""
 		if status.Error != nil {
@@ -157,7 +154,7 @@ func runtimeBannerSpec(store *appstate.Store, theme uikit.Theme) *bannerSpec {
 		if status.State == model.RuntimeCorrupt {
 			messageKey, hintKey = "settings.runtime.banner.downloadFailed", "settings.runtime.banner.downloadFailedHint"
 		}
-		spec.kind, spec.title, spec.alert = theme.Danger, tr(store, messageKey, map[string]any{"error": message}), true
+		spec.title, spec.alert = tr(store, messageKey, map[string]any{"error": message}), true
 		spec.message = tr(store, hintKey)
 		spec.actionLabel = tr(store, "settings.runtime.banner.retryDownload")
 		spec.actionFn = func() {
@@ -171,10 +168,10 @@ func runtimeBannerSpec(store *appstate.Store, theme uikit.Theme) *bannerSpec {
 	return spec
 }
 
-func streamingBannerSpec(store *appstate.Store, theme uikit.Theme) *bannerSpec {
+func streamingBannerSpec(store *appstate.Store) *bannerSpec {
 	for _, source := range store.StreamingSources.Get() {
 		if source.LastError != nil && strings.Contains(strings.ToLower(source.LastError.Code), "auth") {
-			return &bannerSpec{kind: theme.Danger, title: tr(store, "catalog.streaming.signInFailed", map[string]any{"message": source.LastError.Message}), message: source.Name, alert: true}
+			return &bannerSpec{title: tr(store, "catalog.streaming.signInFailed", map[string]any{"message": source.LastError.Message}), message: source.Name, alert: true}
 		}
 	}
 	return nil
@@ -185,10 +182,9 @@ func bannerView(spec bannerSpec) {
 	if spec.alert {
 		role = ui.RoleAlert
 	}
-	box := ui.Column().Role(role).Style(style.Width(style.Fill), style.Gap(6), style.Padding(9, 12), style.Background(style.Palette.Surface), style.BorderWidth(1), style.BorderColor(style.Palette.Border), style.Radius(8))
+	box := ui.Column().Role(role).Style(style.Width(style.Fill), style.Gap(6), style.Padding(12, 16), style.Background(style.Palette.Surface), style.BorderWidth(0, 0, 1, 0), style.BorderColor(style.Palette.Border))
 	box.Children(func() {
 		ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(10)).Children(func() {
-			ui.Box().Style(style.Width(3), style.Height(24), style.Radius(2), style.Background(spec.kind), style.NoShrink(true))
 			ui.Column().Style(style.Grow(1), style.MinWidth(0.01), style.Gap(1)).Children(func() {
 				ui.Text(spec.title).Style(style.FontSize(12), style.FontWeight(style.Semibold), style.TextColor(style.Palette.Text))
 				if spec.message != "" {

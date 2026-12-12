@@ -56,7 +56,7 @@ func navSection(marginTop bool, children func()) ui.Element {
 
 func navRow(theme uikit.Theme, icon *ui.SVG, iconColor s.Color, label string, count string, active bool, accessory func(), onClick func()) ui.Element {
 	return ui.Button("").Label(label).Focusable().OnClick(onClick).Style(s.Width(s.Percent(100)), s.Align(s.Center), s.Justify(s.Start), s.Gap(6.5), s.Padding(4.875, 6.5),
-		s.Radius(theme.Radius.SidebarItem), s.Cursor(s.CursorPointer), s.BorderWidth(1), s.FontSize(13), s.TextColor(theme.Text), s.NoShrink(true),
+		s.Radius(theme.Radius.SidebarItem), s.Cursor(s.CursorPointer), s.BorderWidth(0), s.FontSize(13), s.TextColor(theme.Text), s.NoShrink(true),
 		selectableAttr(theme, func() bool { return active })).Children(func() {
 		uikit.SvgIcon(icon, 14).Style(s.TextColor(iconColor), s.NoShrink(true))
 		txt(label, 13, theme.Text, s.Grow(1), s.MinWidth(0.01), s.Ellipsis("…"), s.TextAlign(s.Start))
