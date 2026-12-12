@@ -673,20 +673,65 @@ func TestYoutubeLinkModalOpensAndClosesWithStoreDialog(t *testing.T) {
 	tester.Close()
 }
 
+type testVideoTransport struct {
+	played chan string
+	state  model.VideoMediaState
+}
+
+func newTestVideoTransport() *testVideoTransport {
+	return &testVideoTransport{played: make(chan string, 4), state: model.VideoMediaState{Paused: false}}
+}
+
+func (f *testVideoTransport) Play(_ context.Context, songID string) (model.VideoMediaState, error) {
+	f.played <- songID
+	return f.state, nil
+}
+func (f *testVideoTransport) Resume(context.Context) (model.VideoMediaState, error) {
+	return f.state, nil
+}
+func (f *testVideoTransport) Pause(context.Context) (model.VideoMediaState, error) {
+	return f.state, nil
+}
+func (f *testVideoTransport) Seek(context.Context, uint64) (model.VideoMediaState, error) {
+	return f.state, nil
+}
+func (f *testVideoTransport) SetVolume(context.Context, float32) (model.VideoMediaState, error) {
+	return f.state, nil
+}
+func (f *testVideoTransport) Query(context.Context) (model.VideoMediaState, error) {
+	return f.state, nil
+}
+func (f *testVideoTransport) Teardown(context.Context) error { return nil }
+
 func TestQueueYoutubeItemsPlaysFirstAndQueuesRest(t *testing.T) {
-	store, _ := newTestStore(nil)
+	transport := newTestVideoTransport()
+	engine := newQueueTestEngine(t)
+	engine.SetVideoTransport(transport)
+	store, _ := newTestStore(&app.Services{Audio: engine})
 	items := []model.VideoQueueItem{
 		{ID: "yt:one", Title: "One", Channel: "Channel", WatchURL: "https://www.youtube.com/watch?v=one"},
 		{ID: "yt:two", Title: "Two", Channel: "Channel", WatchURL: "https://www.youtube.com/watch?v=two"},
 	}
 	queueYoutubeItems(store, items, true)
+	waitForTestCondition(t, "first YouTube video did not start through the engine", func() bool {
+		snapshot, err := engine.Snapshot(context.Background())
+		return err == nil && snapshot.SongID != nil && *snapshot.SongID == "yt:one"
+	})
+	select {
+	case played := <-transport.played:
+		if played != "yt:one" {
+			t.Fatalf("transport played %q", played)
+		}
+	default:
+		t.Fatal("video transport was not asked to play")
+	}
 	if got := store.ActiveYoutubeURL.Peek(); got != items[0].WatchURL {
 		t.Fatalf("active YouTube URL = %q", got)
 	}
-	queue := store.Queue.Peek()
-	if len(queue) != 1 || queue[0].SongID != "yt:two" {
-		t.Fatalf("queued YouTube items = %#v", queue)
-	}
+	waitForTestCondition(t, "second YouTube video was not queued", func() bool {
+		queued, _ := engine.QueueCoordinator.Snapshot()
+		return len(queued) == 1 && queued[0].SongID == "yt:two"
+	})
 }
 
 func TestAirPlayLabel(t *testing.T) {

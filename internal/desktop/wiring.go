@@ -13,6 +13,8 @@ import (
 	"github.com/thedavidweng/openkara/internal/remote"
 	"github.com/thedavidweng/openkara/internal/separator"
 	appstate "github.com/thedavidweng/openkara/internal/ui/state"
+	"github.com/thedavidweng/openkara/internal/ui/windows"
+	"github.com/thedavidweng/openkara/internal/video"
 )
 
 func sameOptionalValue[T comparable](a, b *T) bool {
@@ -79,6 +81,12 @@ func wireEvents(store *appstate.Store) {
 		return
 	}
 	if audioService := services.Audio; audioService != nil {
+		audioService.SetVideoTransport(video.NewYouTubeTransport(func() video.Page {
+			if page := windows.YoutubePage(); page != nil {
+				return page
+			}
+			return nil
+		}, windows.LoadYoutubeURL))
 		audioService.SetHooks(audio.Hooks{
 			Position: func(ev model.PlaybackPositionEvent) {
 				if services.CDG != nil {

@@ -18,6 +18,7 @@ import (
 	"github.com/thedavidweng/openkara/internal/model"
 	"github.com/thedavidweng/openkara/internal/remote"
 	"github.com/thedavidweng/openkara/internal/sourcehost"
+	"github.com/thedavidweng/openkara/internal/video"
 )
 
 type ViewID string
@@ -863,17 +864,36 @@ func (s *Store) setPlaybackState(snapshot model.PlaybackSnapshot) {
 	}
 	if snapshot.SongID != nil {
 		songID := *snapshot.SongID
-		if _, _, stream := model.ParseStreamingQueueID(songID); stream {
+		if model.IsYouTubeQueueID(songID) {
 			duration := int64(0)
 			if snapshot.DurationMS != nil {
 				duration = int64(*snapshot.DurationMS)
 			}
 			s.CurrentSong.Set(&model.Song{Hash: songID, Title: snapshot.Title, Artist: snapshot.Artist, DurationMS: duration})
-		} else if current := s.CurrentSong.Peek(); current == nil || current.Hash != songID {
-			s.setCurrentSong(songID)
+			if watchURL, err := video.WatchURLForQueueID(songID); err == nil && s.ActiveYoutubeURL.Peek() != watchURL {
+				s.ActiveYoutubeURL.Set(watchURL)
+			}
+		} else {
+			if s.ActiveYoutubeURL.Peek() != "" {
+				s.ActiveYoutubeURL.Set("")
+			}
+			if _, _, stream := model.ParseStreamingQueueID(songID); stream {
+				duration := int64(0)
+				if snapshot.DurationMS != nil {
+					duration = int64(*snapshot.DurationMS)
+				}
+				s.CurrentSong.Set(&model.Song{Hash: songID, Title: snapshot.Title, Artist: snapshot.Artist, DurationMS: duration})
+			} else if current := s.CurrentSong.Peek(); current == nil || current.Hash != songID {
+				s.setCurrentSong(songID)
+			}
 		}
-	} else if s.CurrentSong.Peek() != nil {
-		s.CurrentSong.Set(nil)
+	} else {
+		if s.ActiveYoutubeURL.Peek() != "" {
+			s.ActiveYoutubeURL.Set("")
+		}
+		if s.CurrentSong.Peek() != nil {
+			s.CurrentSong.Set(nil)
+		}
 	}
 }
 

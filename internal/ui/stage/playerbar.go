@@ -86,8 +86,8 @@ func loadWaveformForPlayback(store *appstate.Store) {
 		if songID == "" || store.Services == nil || store.Services.Audio == nil {
 			return
 		}
-		if _, _, stream := model.ParseStreamingQueueID(songID); stream {
-			// shortcut: stream previews have no waveform rail; compute one from decoded PCM if needed.
+		if _, _, stream := model.ParseStreamingQueueID(songID); stream || model.IsYouTubeQueueID(songID) {
+			// shortcut: stream previews and video sources have no waveform rail; compute one from decoded PCM if needed.
 			return
 		}
 		store.RunValue("Load waveform", func(ctx context.Context) (any, error) {

@@ -14,6 +14,7 @@ import (
 	"github.com/thedavidweng/openkara/internal/model"
 	appstate "github.com/thedavidweng/openkara/internal/ui/state"
 	"github.com/thedavidweng/openkara/internal/ui/uikit"
+	"github.com/thedavidweng/openkara/internal/video"
 )
 
 var youtubeWebViews = ui.NewSignal[ui.NativeWebView](nil).OwnedWrite()
@@ -49,6 +50,24 @@ func AttachYoutubeWindow(store *appstate.Store, win *mygo.Window) error {
 	if err != nil {
 		return err
 	}
+	// The webview is a playback surface for one queued video, not a browser:
+	// block in-page navigation away from its video, as YouTube's autoplay-next
+	// countdown or a clicked suggestion would otherwise steal the page (and
+	// keep playing audio nobody queued). Our own loads — the watch page of
+	// the same video, and the about:blank teardown — stay allowed.
+	view.Page().OnWillNavigate(func(e *mygo.NavigateEvent) {
+		if e.URL == "about:blank" {
+			return
+		}
+		youtubeRuntime.mu.Lock()
+		loaded := youtubeRuntime.loadedRaw
+		youtubeRuntime.mu.Unlock()
+		target, targetErr := video.NormalizeWatchURL(e.URL)
+		current, currentErr := video.NormalizeWatchURL(loaded)
+		if targetErr != nil || currentErr != nil || target != current {
+			e.PreventDefault()
+		}
+	})
 	youtubeRuntime.mu.Lock()
 	youtubeRuntime.owner, youtubeRuntime.view, youtubeRuntime.loadedRaw = win, view, rawURL
 	youtubeRuntime.mu.Unlock()
@@ -69,6 +88,35 @@ func DetachYoutubeWindow(win *mygo.Window) {
 	if view != nil && !view.IsDestroyed() {
 		view.Destroy()
 	}
+}
+
+// YoutubePage returns the window-owned watch webview page for the video
+// transport, or nil when no live webview exists.
+func YoutubePage() *mygo.Page {
+	youtubeRuntime.mu.Lock()
+	view := youtubeRuntime.view
+	youtubeRuntime.mu.Unlock()
+	if view == nil || view.IsDestroyed() {
+		return nil
+	}
+	return view.Page()
+}
+
+// LoadYoutubeURL navigates the window-owned webview and records the loaded URL
+// so the stage view's sync does not reload over the transport's navigation.
+// The URL is recorded before the load starts because the navigation guard
+// compares against it while the load is in flight.
+func LoadYoutubeURL(rawURL string) error {
+	youtubeRuntime.mu.Lock()
+	view := youtubeRuntime.view
+	if view != nil && !view.IsDestroyed() {
+		youtubeRuntime.loadedRaw = rawURL
+	}
+	youtubeRuntime.mu.Unlock()
+	if view == nil || view.IsDestroyed() {
+		return fmt.Errorf("youtube webview is not available")
+	}
+	return view.Page().LoadURL(rawURL)
 }
 
 func syncYouTubeRuntime(rawURL string, positionMS uint64) {
@@ -164,27 +212,39 @@ func youtubeInputIsPlaylist(raw string) bool {
 	return err == nil && (strings.EqualFold(u.Path, "/playlist") || u.Query().Get("list") != "")
 }
 
+func youtubeQueueItem(item model.VideoQueueItem, index int) model.QueueItem {
+	source := "YouTube"
+	title, artist := item.Title, item.Channel
+	return model.QueueItem{ID: fmt.Sprintf("youtube-%s-%d", strings.TrimPrefix(item.ID, "yt:"), index), SongID: item.ID, Title: &title, Artist: &artist, Source: &source}
+}
+
 func queueYoutubeItems(store *appstate.Store, items []model.VideoQueueItem, playFirst bool) {
-	if len(items) == 0 {
+	if len(items) == 0 || store.Services == nil || store.Services.Audio == nil {
 		return
 	}
-	if playFirst {
-		if store.Services != nil && store.Services.Audio != nil {
-			store.Run("Pause local playback", func(ctx context.Context) error {
-				_, err := store.Services.Audio.Pause(ctx)
-				return err
-			})
-		}
-		store.ActiveYoutubeURL.Set(items[0].WatchURL)
-		store.ActiveView.Set(appstate.ViewYouTube)
-		items = items[1:]
-	}
-	queue := append([]model.QueueItem(nil), store.Queue.Peek()...)
+	engine := store.Services.Audio
+	queueItems := make([]model.QueueItem, len(items))
 	for i, item := range items {
-		source := "YouTube"
-		queue = append(queue, model.QueueItem{ID: fmt.Sprintf("youtube-%s-%d", strings.TrimPrefix(item.ID, "yt:"), i), SongID: item.ID, Title: &item.Title, Artist: &item.Channel, Source: &source})
+		queueItems[i] = youtubeQueueItem(item, i)
 	}
-	store.Queue.Set(queue)
+	if !playFirst {
+		store.Run("Add YouTube videos to queue", func(ctx context.Context) error {
+			_, err := engine.EnqueueItems(ctx, queueItems, "")
+			return err
+		})
+		return
+	}
+	first, rest := queueItems[0], queueItems[1:]
+	store.ActiveYoutubeURL.Set(items[0].WatchURL)
+	store.ActiveView.Set(appstate.ViewYouTube)
+	store.RunPlayback("Play YouTube video", func(ctx context.Context) (model.PlaybackSnapshot, error) {
+		if len(rest) > 0 {
+			if _, err := engine.EnqueueItems(ctx, rest, ""); err != nil {
+				return model.PlaybackSnapshot{}, err
+			}
+		}
+		return engine.LoadVideo(ctx, first)
+	})
 }
 
 func youtubeUnavailableKey(reason *model.VideoUnavailableReason) string {
