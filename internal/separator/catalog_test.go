@@ -9,14 +9,114 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/thedavidweng/openkara/internal/model"
 )
+
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (fn roundTripFunc) RoundTrip(req *http.Request) (*http.Response, error) { return fn(req) }
+
+func TestParseStablePointerReportsUnsupportedSchema(t *testing.T) {
+	_, err := ParseStablePointer([]byte(`{"schema_version":"openkara.catalog/channel-v3"}`))
+	var unsupported *UnsupportedCatalogFormatError
+	if !errors.As(err, &unsupported) || unsupported.Schema != "openkara.catalog/channel-v3" {
+		t.Fatalf("error %v %#v", err, unsupported)
+	}
+}
+
+func TestStableCatalogNotifiesUnsupportedSchema(t *testing.T) {
+	client := &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		return &http.Response{StatusCode: http.StatusOK, Status: "200 OK", Body: io.NopCloser(strings.NewReader(`{"schema_version":"openkara.catalog/channel-v3"}`)), Header: make(http.Header)}, nil
+	})}
+	svc := NewService(ServiceOptions{AppDataDir: t.TempDir(), HTTPClient: client})
+	notified := make(chan string, 1)
+	svc.SetHooks(Hooks{CatalogUnsupported: func(schema string) { notified <- schema }})
+	catalog, err := svc.stableCatalog()
+	if err != nil || catalog == nil {
+		t.Fatalf("embedded fallback catalog=%#v err=%v", catalog, err)
+	}
+	select {
+	case schema := <-notified:
+		if schema != "openkara.catalog/channel-v3" {
+			t.Fatalf("schema %q", schema)
+		}
+	default:
+		t.Fatal("unsupported catalog schema was not reported")
+	}
+}
+
+func catalogRuntimeFixture(artifactID, target string, providers []string, deprecated bool) CatalogRuntime {
+	rt := CatalogRuntime{ArtifactID: artifactID, TargetTriple: target}
+	rt.Runtime.ExecutionProviders = providers
+	rt.Deprecation.Deprecated = deprecated
+	return rt
+}
+
+func runtimeManifest(runtimes ...CatalogRuntime) *ReleaseManifest {
+	var m ReleaseManifest
+	m.Artifacts.Runtimes = runtimes
+	return &m
+}
+
+func TestResolveRuntimeSkipsDeprecatedAndUnsupportedProviders(t *testing.T) {
+	manifest := runtimeManifest(
+		catalogRuntimeFixture("rt-legacy", "x86_64-pc-windows-msvc", []string{"cpu", "legacy-gpu"}, false),
+		catalogRuntimeFixture("rt-deprecated", "x86_64-pc-windows-msvc", []string{"cpu"}, true),
+		catalogRuntimeFixture("rt-cpu", "x86_64-pc-windows-msvc", []string{"cpu"}, false),
+	)
+	rt, err := ResolveRuntime(manifest, "x86_64-pc-windows-msvc")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rt.ArtifactID != "rt-cpu" {
+		t.Fatalf("runtime %#v", rt)
+	}
+	if _, err := ResolveRuntime(runtimeManifest(catalogRuntimeFixture("rt-legacy", "target", []string{"legacy-gpu"}, false)), "target"); err == nil {
+		t.Fatal("unsupported legacy provider runtime resolved")
+	}
+}
+
+func catalogModelFixture(artifactID, variant, tensor string, size uint64, deprecated bool) CatalogModel {
+	m := CatalogModel{Variant: variant}
+	m.ArtifactID = artifactID
+	m.ByteSize = size
+	m.Model.TensorInterface = tensor
+	m.Deprecation.Deprecated = deprecated
+	return m
+}
+
+func TestResolveModelSelectsSmallestActiveLoadableDelivery(t *testing.T) {
+	var manifest ReleaseManifest
+	manifest.Artifacts.Models = []CatalogModel{
+		catalogModelFixture("waveform-smaller", "htdemucs", "waveform", 10, false),
+		catalogModelFixture("spectral-deprecated", "htdemucs", "spectral-core", 20, true),
+		catalogModelFixture("spectral-large", "htdemucs", "spectral-core", 40, false),
+		catalogModelFixture("spectral-small", "htdemucs", "spectral-core", 30, false),
+	}
+	m, err := ResolveModel(&manifest, model.ModelVariantHtdemucs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m.ArtifactID != "spectral-small" {
+		t.Fatalf("model %#v", m)
+	}
+}
+
+func TestParseStablePointerAcceptsV1AndV2Schemas(t *testing.T) {
+	for _, schema := range []string{"openkara.catalog/channel-v1", "openkara.catalog/channel-v2"} {
+		if _, err := ParseStablePointer([]byte(`{"schema_version":"` + schema + `","channel":"stable","generation":1,"release_id":"r","release_manifest_url":"https://example.com/m.json","release_manifest_sha256":"` + digestBytes([]byte("m")) + `","release_manifest_size":1}`)); err != nil {
+			t.Fatalf("%s: %v", schema, err)
+		}
+	}
+}
 
 func TestEmbeddedCatalogResolvesLoadableModels(t *testing.T) {
 	c, err := EmbeddedCatalog()

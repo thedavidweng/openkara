@@ -80,15 +80,38 @@ type catalogArtifact struct {
 	DownloadURL          string              `json:"download_url"`
 	ExtractedFileDigests map[string]struct{} `json:"extracted_file_digests"`
 }
+type CatalogDeprecation struct {
+	Deprecated            bool    `json:"deprecated"`
+	ReplacementArtifactID *string `json:"replacement_artifact_id"`
+	SunsetGeneration      *uint64 `json:"sunset_generation"`
+}
+
+type CatalogModelMetadata struct {
+	Format               string   `json:"format"`
+	TensorInterface      string   `json:"tensor_interface"`
+	CompatibleRuntimeIDs []string `json:"compatible_runtime_ids"`
+}
+
+type CatalogRuntimeMetadata struct {
+	Version            string   `json:"version"`
+	ORTCAPILevel       string   `json:"ort_c_api_level"`
+	ExecutionProviders []string `json:"execution_providers"`
+	SupportedModelIDs  []string `json:"supported_model_artifact_ids"`
+	CompanionFiles     []string `json:"companion_files"`
+}
+
 type CatalogModel struct {
 	catalogArtifact
-	Variant  string               `json:"variant"`
-	Upstream struct{ Tag string } `json:"upstream"`
+	Variant     string               `json:"variant"`
+	Upstream    struct{ Tag string } `json:"upstream"`
+	Model       CatalogModelMetadata `json:"model"`
+	Deprecation CatalogDeprecation   `json:"deprecation"`
 }
 type CatalogRuntime struct {
 	catalogArtifact
-	TargetTriple string                   `json:"target_triple"`
-	Runtime      struct{ Version string } `json:"runtime"`
+	TargetTriple string                 `json:"target_triple"`
+	Runtime      CatalogRuntimeMetadata `json:"runtime"`
+	Deprecation  CatalogDeprecation     `json:"deprecation"`
 }
 type CatalogPlugin struct {
 	catalogArtifact
@@ -239,22 +262,51 @@ func CurrentTargetTriple() string {
 	return runtime.GOARCH + "-unknown-" + runtime.GOOS
 }
 func ResolveRuntime(m *ReleaseManifest, target string) (*CatalogRuntime, error) {
+	matches := make([]*CatalogRuntime, 0, len(m.Artifacts.Runtimes))
 	for i := range m.Artifacts.Runtimes {
 		rt := &m.Artifacts.Runtimes[i]
-		if rt.TargetTriple == target {
+		if rt.TargetTriple != target || rt.Deprecation.Deprecated {
+			continue
+		}
+		supported := true
+		for _, provider := range rt.Runtime.ExecutionProviders {
+			if provider != "cpu" && provider != "coreml" && provider != "xnnpack" {
+				supported = false
+				break
+			}
+		}
+		if supported {
+			matches = append(matches, rt)
+		}
+	}
+	if len(matches) == 0 {
+		return nil, fmt.Errorf("catalog has no active runtime for target %s", target)
+	}
+	if len(matches) == 1 {
+		return matches[0], nil
+	}
+	for _, rt := range matches {
+		if len(rt.Runtime.ExecutionProviders) == 1 && rt.Runtime.ExecutionProviders[0] == "cpu" {
 			return rt, nil
 		}
 	}
-	return nil, fmt.Errorf("catalog has no runtime for target %s", target)
+	return matches[0], nil
 }
 func ResolveModel(m *ReleaseManifest, variant model.ModelVariant) (*CatalogModel, error) {
+	var selected *CatalogModel
 	for i := range m.Artifacts.Models {
 		mm := &m.Artifacts.Models[i]
-		if mm.Variant == string(variant) {
-			return mm, nil
+		if mm.Variant != string(variant) || mm.Deprecation.Deprecated || mm.Model.TensorInterface != "spectral-core" {
+			continue
+		}
+		if selected == nil || mm.ByteSize < selected.ByteSize {
+			selected = mm
 		}
 	}
-	return nil, fmt.Errorf("catalog has no model for variant %s", variant)
+	if selected == nil {
+		return nil, fmt.Errorf("catalog has no loadable spectral-core model for variant %s", variant)
+	}
+	return selected, nil
 }
 func ResolveWebGPUPlugin(m *ReleaseManifest, target string) *CatalogPlugin {
 	for i := range m.Artifacts.Plugins {
