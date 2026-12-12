@@ -48,7 +48,7 @@ func renderBannerDynamic(spec func() *bannerSpec) {
 
 func priorityBannerSpec(store *appstate.Store, theme uikit.Theme) *bannerSpec {
 	if store.CatalogUpgradeRequired.Get() {
-		spec := &bannerSpec{kind: theme.Danger, title: tr(store, "updater.catalogUpgradeRequired")}
+		spec := &bannerSpec{kind: theme.Danger, title: tr(store, "updater.catalogUpgradeRequired"), alert: true}
 		if store.CheckUpdates != nil {
 			spec.actionLabel = tr(store, "settings.runtime.checkButton")
 			spec.actionFn = store.CheckUpdates
