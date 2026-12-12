@@ -365,6 +365,9 @@ func (r *Runtime) Close() error {
 		if r.library != nil {
 			result = errors.Join(result, r.library.Close())
 		}
+		if r.Services != nil && r.Services.Catalog != nil {
+			result = errors.Join(result, r.Services.Catalog.Close())
+		}
 	})
 	return result
 }

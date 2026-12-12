@@ -795,6 +795,18 @@ func (s *Service) openLibraryDatabase() (*cache.DB, string, error) {
 	return db, root, nil
 }
 
+// Close releases the cached library database handles.
+func (s *Service) Close() error {
+	s.libraryDBMu.Lock()
+	defer s.libraryDBMu.Unlock()
+	var result error
+	for path, handle := range s.libraryDBs {
+		result = errors.Join(result, handle.db.Close())
+		delete(s.libraryDBs, path)
+	}
+	return result
+}
+
 func lookupOne(ctx context.Context, q sqlExecutor, query string, args ...any) (string, bool, error) {
 	var value string
 	err := q.QueryRowContext(ctx, query, args...).Scan(&value)

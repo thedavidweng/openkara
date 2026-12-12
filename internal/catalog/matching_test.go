@@ -100,6 +100,7 @@ func TestFindPlayableMatchesSearchesOtherSourcesAndRanks(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = service.Close() })
 	if _, err := service.Search(context.Background(), "broken", "Sunny Day", nil); err != nil {
 		t.Fatal(err)
 	}

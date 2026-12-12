@@ -5,7 +5,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"path/filepath"
+	urlpath "path"
 	"strconv"
 	"testing"
 
@@ -47,18 +47,18 @@ func TestAddRemoteLibraryCreatesWebDAVRoot(t *testing.T) {
 			w.WriteHeader(207)
 			_, _ = io.WriteString(w, `<?xml version="1.0"?><D:multistatus xmlns:D="DAV:">`)
 			if file, ok := files[path]; ok {
-				_, _ = io.WriteString(w, writeProp(path, filepath.Base(path), file, false))
+				_, _ = io.WriteString(w, writeProp(path, urlpath.Base(path), file, false))
 			} else {
-				_, _ = io.WriteString(w, writeProp(path, filepath.Base(path), webdavFile{}, true))
+				_, _ = io.WriteString(w, writeProp(path, urlpath.Base(path), webdavFile{}, true))
 				if r.Header.Get("Depth") == "1" {
 					for child := range dirs {
-						if filepath.Dir(child) == path && child != path {
-							_, _ = io.WriteString(w, writeProp(child, filepath.Base(child), webdavFile{}, true))
+						if urlpath.Dir(child) == path && child != path {
+							_, _ = io.WriteString(w, writeProp(child, urlpath.Base(child), webdavFile{}, true))
 						}
 					}
 					for child, file := range files {
-						if filepath.Dir(child) == path {
-							_, _ = io.WriteString(w, writeProp(child, filepath.Base(child), file, false))
+						if urlpath.Dir(child) == path {
+							_, _ = io.WriteString(w, writeProp(child, urlpath.Base(child), file, false))
 						}
 					}
 				}
@@ -69,14 +69,14 @@ func TestAddRemoteLibraryCreatesWebDAVRoot(t *testing.T) {
 				w.WriteHeader(http.StatusMethodNotAllowed)
 				return
 			}
-			if parent := filepath.Dir(path); !dirs[parent] {
+			if parent := urlpath.Dir(path); !dirs[parent] {
 				w.WriteHeader(http.StatusConflict)
 				return
 			}
 			dirs[path] = true
 			w.WriteHeader(http.StatusCreated)
 		case http.MethodPut:
-			if parent := filepath.Dir(path); !dirs[parent] {
+			if parent := urlpath.Dir(path); !dirs[parent] {
 				w.WriteHeader(http.StatusConflict)
 				return
 			}
