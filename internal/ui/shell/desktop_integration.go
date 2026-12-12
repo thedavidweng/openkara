@@ -8,6 +8,7 @@ import (
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/plugins/updater"
 	"github.com/egoist/mygo/ui"
+	"github.com/thedavidweng/openkara/internal/model"
 	appstate "github.com/thedavidweng/openkara/internal/ui/state"
 )
 
@@ -95,7 +96,12 @@ func HandleKeyEvent(store *appstate.Store, ev ui.KeyEvent, fullscreen ...func())
 			stopPlayback(store)
 		case ui.KeyS:
 			if id := store.Playback.Peek().SongID; id != nil && *id != "" {
-				separateSongs(store, []string{*id})
+				for _, song := range store.Songs.Peek() {
+					if song.Hash == *id && !song.IsMediaG() && !song.Instrumental && song.AudioSourceKind == model.AudioSourceOriginal {
+						separateSongs(store, []string{*id})
+						break
+					}
+				}
 			}
 		case ui.KeyLeft:
 			seekBy(store, -int64(seekStepMS))

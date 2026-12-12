@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/binary"
+	"errors"
 	"math"
 	"os"
 	"runtime"
@@ -19,6 +20,7 @@ import (
 	"github.com/thedavidweng/openkara/internal/config"
 	"github.com/thedavidweng/openkara/internal/i18n"
 	"github.com/thedavidweng/openkara/internal/model"
+	"github.com/thedavidweng/openkara/internal/separator"
 	appstate "github.com/thedavidweng/openkara/internal/ui/state"
 	"github.com/thedavidweng/openkara/internal/ui/uikit"
 )
@@ -863,6 +865,37 @@ func TestVolumeShortcutDefaultsToFullBeforeFirstSnapshot(t *testing.T) {
 		snapshot, err := engine.Snapshot(context.Background())
 		return err == nil && snapshot.Volume > 0.94 && snapshot.Volume < 0.96
 	}, "ArrowDown did not treat the initial volume as 1")
+}
+
+func TestSeparateShortcutIgnoresNonSeparableSongs(t *testing.T) {
+	cdgPath := "/tmp/song.cdg"
+	cases := map[string]model.Song{
+		"instrumental": {Hash: "instrumental", Instrumental: true, AudioSourceKind: model.AudioSourceOriginal},
+		"cdg":          {Hash: "cdg", AudioSourceKind: model.AudioSourceOriginal, CdgPath: &cdgPath},
+		"remote":       {Hash: "remote", AudioSourceKind: model.AudioSourceOriginalRemote},
+	}
+	for name, song := range cases {
+		t.Run(name, func(t *testing.T) {
+			store := testStore()
+			batches := make(chan model.BatchSeparationStatus, 1)
+			service := separator.NewService(separator.ServiceOptions{
+				BackendFactory: func(context.Context, string, model.ExecutionProvider) (separator.InferenceBackend, error) {
+					return nil, errors.New("separation backend unavailable in test")
+				},
+			})
+			service.SetHooks(separator.Hooks{Batch: func(status model.BatchSeparationStatus) { batches <- status }})
+			store.Services.Separator = service
+			songID := song.Hash
+			store.Songs.Set([]model.Song{song})
+			store.Playback.Set(model.PlaybackSnapshot{SongID: &songID})
+			HandleKeyEvent(store, ui.KeyEvent{Key: ui.KeyS, Mods: ui.Cmd | ui.Shift})
+			select {
+			case status := <-batches:
+				t.Fatalf("separation started for a non-separable song: %+v", status)
+			case <-time.After(100 * time.Millisecond):
+			}
+		})
+	}
 }
 
 func TestYouTubeShortcutFollowsRuntimeEnablement(t *testing.T) {
