@@ -404,7 +404,7 @@
       "registryRemoved": "Het bronnenregister is verwijderd. Deze bron blijft werken, maar kan niet worden bijgewerkt.",
       "replacementNotice": {
         "title": "Streamingbronnen moeten worden vervangen",
-        "body": "Deze versie van OpenKara kan oudere streamingbronnen niet uitvoeren. Daarom zijn {{names}} en de opgeslagen aanmelding verwijderd. Nummers en afspeellijsten in je bibliotheek blijven bestaan. Installeer de vervanger in Instellingen en meld je opnieuw aan om een bron te blijven gebruiken.",
+        "body": "OpenKara voert geen op Node gebaseerde streamingbronnen meer uit. {{names}} en de opgeslagen aanmelding zijn verwijderd. Nummers en afspeellijsten in je bibliotheek blijven bestaan. Installeer de vervanger in Instellingen en meld je opnieuw aan om een bron te blijven gebruiken.",
         "openSettings": "Instellingen openen",
         "dismiss": "Sluiten"
       },

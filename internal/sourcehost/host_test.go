@@ -13,6 +13,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"io"
 	"math/big"
 	"net/http"
 	"net/http/httptest"
@@ -457,5 +458,126 @@ func TestCancelInstallSourceCancelsActiveDownload(t *testing.T) {
 		}
 	case <-time.After(2 * time.Second):
 		t.Fatal("cancelled install did not finish")
+	}
+}
+
+type slowPackageDoer struct {
+	base  HTTPDoer
+	chunk int
+	delay time.Duration
+}
+
+func (d *slowPackageDoer) Do(req *http.Request) (*http.Response, error) {
+	res, err := d.base.Do(req)
+	if err != nil || !strings.HasSuffix(req.URL.Path, "/package.tgz") {
+		return res, err
+	}
+	data, readErr := io.ReadAll(res.Body)
+	_ = res.Body.Close()
+	if readErr != nil {
+		return nil, readErr
+	}
+	reader, writer := io.Pipe()
+	go func() {
+		for len(data) > 0 {
+			n := min(d.chunk, len(data))
+			if _, err := writer.Write(data[:n]); err != nil {
+				return
+			}
+			data = data[n:]
+			time.Sleep(d.delay)
+		}
+		_ = writer.Close()
+	}()
+	res.Body = reader
+	return res, nil
+}
+
+func TestInstallSourceReportsContinuousDownloadProgress(t *testing.T) {
+	fixture := startRegistry(t, pluginSource, nil)
+	h := newTestHost(t)
+	h.http = &slowPackageDoer{base: http.DefaultClient, chunk: 48, delay: 3 * time.Millisecond}
+	type update struct {
+		completed, total uint64
+	}
+	updates := make(chan update, 128)
+	h.SetSnapshotHook(func(source model.StreamingSource) {
+		if source.Progress != nil && source.Progress.Phase == "package" && source.Progress.Total != nil {
+			updates <- update{completed: source.Progress.Completed, total: *source.Progress.Total}
+		}
+	})
+	ctx := context.Background()
+	if _, err := h.AddRegistry(ctx, fixture.server.URL+"/registry.json"); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() { done <- h.InstallSource(ctx, fixture.registryID, fixture.manifest.PackageID, "", nil) }()
+	deadline := time.After(3 * time.Second)
+	var progress []update
+	finished := false
+	for !finished {
+		select {
+		case item := <-updates:
+			progress = append(progress, item)
+		case err := <-done:
+			finished = true
+			if err != nil {
+				t.Fatal(err)
+			}
+		case <-deadline:
+			t.Fatal("install did not finish")
+		}
+	}
+	for len(updates) > 0 {
+		progress = append(progress, <-updates)
+	}
+	if len(progress) < 3 {
+		t.Fatalf("progress was not continuous: %+v", progress)
+	}
+	if progress[0].completed != 0 {
+		t.Fatalf("download did not start at zero: %+v", progress)
+	}
+	intermediate := false
+	last := uint64(0)
+	for _, item := range progress {
+		if item.total == 0 || item.completed > item.total || item.completed < last {
+			t.Fatalf("invalid progress sequence: %+v", progress)
+		}
+		intermediate = intermediate || (item.completed > 0 && item.completed < item.total)
+		last = item.completed
+	}
+	if !intermediate || progress[len(progress)-1].completed != progress[len(progress)-1].total {
+		t.Fatalf("progress jumps instead of advancing byte by byte: %+v", progress)
+	}
+}
+
+func TestInstallingSourceIsListedBeforeActivation(t *testing.T) {
+	fixture := startRegistry(t, pluginSource, nil)
+	h := newTestHost(t)
+	doer := &blockingPackageDoer{base: http.DefaultClient, started: make(chan struct{})}
+	h.http = doer
+	ctx := context.Background()
+	if _, err := h.AddRegistry(ctx, fixture.server.URL+"/registry.json"); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() { done <- h.InstallSource(ctx, fixture.registryID, fixture.manifest.PackageID, "", nil) }()
+	select {
+	case <-doer.started:
+	case <-time.After(2 * time.Second):
+		t.Fatal("package download did not start")
+	}
+	sources, err := h.ListSources(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(sources) != 1 || sources[0].SourceID != "fixture" || sources[0].State != model.SourceInstalling || sources[0].Progress == nil || sources[0].Progress.Phase != "package" || sources[0].Name != fixture.manifest.Name {
+		t.Fatalf("installing source is not visible: %+v", sources)
+	}
+	if err := h.CancelInstallSource(ctx, "fixture"); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-done; err == nil {
+		t.Fatal("cancelled install succeeded")
 	}
 }

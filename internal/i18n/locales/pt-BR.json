@@ -405,7 +405,7 @@
       "registryRemoved": "O registro de fontes dela foi removido. Esta fonte continua funcionando, mas não pode ser atualizada.",
       "replacementNotice": {
         "title": "Fontes de streaming precisam de substituição",
-        "body": "Esta versão do OpenKara não consegue executar fontes de streaming antigas, por isso {{names}} e o login salvo foram removidos. As músicas e playlists da sua biblioteca permanecem. Para continuar usando uma fonte, instale a substituta em Ajustes e entre novamente.",
+        "body": "O OpenKara não executa mais fontes de streaming baseadas em Node. {{names}} e o login salvo foram removidos. As músicas e playlists da sua biblioteca permanecem. Para continuar usando uma fonte, instale a substituta em Ajustes e entre novamente.",
         "openSettings": "Abrir Ajustes",
         "dismiss": "Dispensar"
       },

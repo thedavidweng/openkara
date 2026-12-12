@@ -1917,6 +1917,9 @@ func (h *Host) CallSource(ctx context.Context, sourceID, method string, params a
 	if err != nil {
 		return err
 	}
+	if params == nil {
+		params = map[string]any{}
+	}
 	raw, err := p.call(ctx, method, params, false)
 	if err != nil {
 		return err

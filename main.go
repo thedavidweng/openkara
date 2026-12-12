@@ -26,6 +26,7 @@ import (
 )
 
 var instanceName = "OpenKara"
+var sourcehostAllowLoopbackHTTP = false
 
 func init() {
 	if name := os.Getenv("OPENKARA_INSTANCE_NAME"); name != "" {
@@ -160,7 +161,7 @@ func main() {
 			return
 		}
 		openkara.TraceStartup("single instance lock acquired")
-		rt, err := openkara.NewRuntime(context.Background(), openkara.RuntimeOptions{AppDataDir: os.Getenv("OPENKARA_DATA_DIR"), AppVersion: mygo.App.Version(), LibraryRoot: os.Getenv("OPENKARA_LIBRARY_ROOT")})
+		rt, err := openkara.NewRuntime(context.Background(), openkara.RuntimeOptions{AppDataDir: os.Getenv("OPENKARA_DATA_DIR"), AppVersion: mygo.App.Version(), LibraryRoot: os.Getenv("OPENKARA_LIBRARY_ROOT"), AllowLoopbackHTTP: sourcehostAllowLoopbackHTTP})
 		if err == nil {
 			openkara.TraceStartup("runtime created")
 		}

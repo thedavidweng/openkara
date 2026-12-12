@@ -76,6 +76,12 @@ type SourceManifest struct {
 	MediaOrigins           []string            `json:"media_origins"`
 }
 
+type RetiredSource struct {
+	SourceID string `json:"source_id"`
+	Name     string `json:"name"`
+	Version  string `json:"version"`
+}
+
 type StreamingSource struct {
 	SourceID         string             `json:"source_id"`
 	OwnerBinding     string             `json:"owner_binding"`

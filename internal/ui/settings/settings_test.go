@@ -499,6 +499,34 @@ func TestBannerHostBootstrapStates(t *testing.T) {
 	}
 }
 
+func TestBannerHostReplacementNotice(t *testing.T) {
+	store := testStore(t)
+	store.SourceReplacementNotice.Set([]model.RetiredSource{{SourceID: "one", Name: "One", Version: "1.0.0"}, {SourceID: "two", Name: "Two", Version: "2.0.0"}})
+	tester := ui.NewTester(func() { BannerHost(store) }, 1100, 240)
+	defer tester.Close()
+	frame(t, tester)
+	if !tester.HasText("Streaming Sources need replacement") || !tester.HasText("OpenKara no longer runs Node-based Streaming Sources. It removed One, Two and the saved sign-in.") {
+		t.Fatalf("replacement notice copy missing; texts: %v", tester.Texts())
+	}
+	if err := tester.Click("Open Settings"); err != nil {
+		t.Fatalf("open settings action missing: %v", err)
+	}
+	frame(t, tester)
+	if !store.SettingsOpen.Peek() || store.SettingsTab.Peek() != appstate.SettingsTabOnlineSources {
+		t.Fatalf("open settings action did not open online sources: open=%v tab=%v", store.SettingsOpen.Peek(), store.SettingsTab.Peek())
+	}
+	if len(store.SourceReplacementNotice.Peek()) != 2 {
+		t.Fatal("open settings must not dismiss the notice")
+	}
+	if err := tester.Click("Dismiss"); err != nil {
+		t.Fatalf("dismiss action missing: %v", err)
+	}
+	frame(t, tester)
+	if len(store.SourceReplacementNotice.Peek()) != 0 || tester.HasText("Streaming Sources need replacement") {
+		t.Fatalf("dismiss did not hide the notice; texts: %v", tester.Texts())
+	}
+}
+
 func TestBannerHostRuntimeRestartAction(t *testing.T) {
 	store := testStore(t)
 	oldRelaunch := relaunchApp
@@ -516,6 +544,23 @@ func TestBannerHostRuntimeRestartAction(t *testing.T) {
 	frame(t, tester)
 	if !called {
 		t.Fatal("restart action did not relaunch the app")
+	}
+}
+
+func TestSourceRowShowsContinuousInstallProgress(t *testing.T) {
+	store := testStore(t)
+	total := uint64(1024)
+	source := model.StreamingSource{SourceID: "fixture", Name: "Fixture", State: model.SourceInstalling, Progress: &model.InstallProgress{Phase: "package", Completed: 512, Total: &total}}
+	details := ui.NewSignal[*model.StreamingSource](nil)
+	confirming := ui.NewSignal[*confirmRequest](nil)
+	tester := ui.NewTester(func() { sourceRow(store, themeOf(store), source, details, confirming) }, 700, 120)
+	defer tester.Close()
+	frame(t, tester)
+	if !tester.HasText("package · 50%") {
+		t.Fatalf("byte and percent progress missing; texts: %v", tester.Texts())
+	}
+	if _, ok := tester.AccessByRole(ui.RoleProgress, "package"); !ok {
+		t.Fatal("install progress is not exposed as a progress bar")
 	}
 }
 

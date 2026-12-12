@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log"
 	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -169,6 +170,7 @@ type Store struct {
 	RuntimeStatus      *ui.Signal[model.RuntimeStatus]
 
 	StreamingSources                                                 *ui.Signal[[]model.StreamingSource]
+	SourceReplacementNotice                                          *ui.Signal[[]model.RetiredSource]
 	StreamingSessions                                                *ui.Signal[map[string]model.StreamingSession]
 	StreamingTracks                                                  *ui.Signal[[]model.StreamingTrack]
 	StreamingPlaylists                                               *ui.Signal[[]model.StreamingPlaylist]
@@ -326,8 +328,9 @@ func newStore(services *app.Services, post MainThreadPoster, watchers bool, syst
 		ModelBootstrap: dataSignal(model.ModelBootstrapStatus{State: model.ModelBootstrapPending}),
 		RuntimeStatus:  dataSignal(model.RuntimeStatus{State: model.RuntimeMissing}),
 
-		StreamingSources: dataSignal[[]model.StreamingSource](nil), StreamingSessions: dataSignal(map[string]model.StreamingSession{}),
-		StreamingTracks: dataSignal[[]model.StreamingTrack](nil), StreamingPlaylists: dataSignal[[]model.StreamingPlaylist](nil),
+		StreamingSources: dataSignal[[]model.StreamingSource](nil), SourceReplacementNotice: dataSignal[[]model.RetiredSource](nil),
+		StreamingSessions: dataSignal(map[string]model.StreamingSession{}),
+		StreamingTracks:   dataSignal[[]model.StreamingTrack](nil), StreamingPlaylists: dataSignal[[]model.StreamingPlaylist](nil),
 		StreamingImport: dataSignal[*StreamingImportState](nil), ActiveSignInChallenge: dataSignal[*model.SignInChallenge](nil),
 		ActiveYoutubeURL: ui.NewSignal(""), PendingRegistryURL: ui.NewSignal(""), PendingInvalidRegistryLink: ui.NewSignal(""),
 
@@ -578,6 +581,8 @@ func (s *Store) RefreshStreaming() {
 	if host == nil {
 		return
 	}
+	notice := host.ReplacementNotice()
+	s.dispatch(func() { s.SourceReplacementNotice.Set(notice) })
 	fetchValue(s, "Refresh streaming sources", func(ctx context.Context) ([]model.StreamingSource, error) {
 		return host.ListSources(ctx)
 	}, func(sources []model.StreamingSource) {
@@ -590,6 +595,23 @@ func (s *Store) RefreshStreaming() {
 		}
 		s.StreamingSessions.Set(sessions)
 	})
+}
+
+func (s *Store) UpsertStreamingSource(source model.StreamingSource) {
+	items := append([]model.StreamingSource(nil), s.StreamingSources.Get()...)
+	replaced := false
+	for i := range items {
+		if items[i].SourceID == source.SourceID {
+			items[i] = source
+			replaced = true
+			break
+		}
+	}
+	if !replaced {
+		items = append(items, source)
+	}
+	slices.SortFunc(items, func(a, b model.StreamingSource) int { return strings.Compare(a.SourceID, b.SourceID) })
+	s.StreamingSources.Set(items)
 }
 
 func (s *Store) RefreshRemote() {

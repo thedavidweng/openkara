@@ -403,7 +403,7 @@
       "registryRemoved": "Kho nguồn của nguồn này đã bị gỡ. Nguồn vẫn hoạt động nhưng không thể cập nhật.",
       "replacementNotice": {
         "title": "Cần thay thế Nguồn phát trực tuyến",
-        "body": "Phiên bản OpenKara này không chạy được các nguồn phát trực tuyến cũ, nên đã xóa {{names}} và thông tin đăng nhập đã lưu. Bài hát và danh sách phát trong thư viện vẫn được giữ. Để tiếp tục dùng một nguồn, hãy cài bản thay thế trong Cài đặt và đăng nhập lại.",
+        "body": "OpenKara không còn chạy các nguồn phát trực tuyến dựa trên Node. Đã xóa {{names}} và thông tin đăng nhập đã lưu. Bài hát và danh sách phát trong thư viện vẫn được giữ. Để tiếp tục dùng một nguồn, hãy cài bản thay thế trong Cài đặt và đăng nhập lại.",
         "openSettings": "Mở Cài đặt",
         "dismiss": "Bỏ qua"
       },

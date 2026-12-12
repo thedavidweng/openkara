@@ -406,7 +406,7 @@
       "registryRemoved": "Jego rejestr źródeł został usunięty. To źródło nadal działa, ale nie może się aktualizować.",
       "replacementNotice": {
         "title": "Źródła strumieniowe wymagają zamiennika",
-        "body": "Ta wersja OpenKara nie może uruchamiać starszych źródeł strumieniowych, dlatego usunięto {{names}} i zapisane logowanie. Utwory i playlisty w bibliotece pozostają. Aby dalej korzystać ze źródła, zainstaluj jego zamiennik w Ustawieniach i zaloguj się ponownie.",
+        "body": "OpenKara nie uruchamia już źródeł strumieniowych opartych na Node. Usunięto {{names}} i zapisane logowanie. Utwory i playlisty w bibliotece pozostają. Aby dalej korzystać ze źródła, zainstaluj jego zamiennik w Ustawieniach i zaloguj się ponownie.",
         "openSettings": "Otwórz Ustawienia",
         "dismiss": "Zamknij"
       },

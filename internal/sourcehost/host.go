@@ -37,17 +37,25 @@ type Options struct {
 	AllowLoopbackHTTP bool
 }
 
+type installingPackage struct {
+	RegistryID string
+	Package    registryPackage
+}
+
 type Host struct {
-	mu             sync.RWMutex
-	dataRoot       string
-	http           HTTPDoer
-	credentials    credentials.Store
-	onSignIn       func(model.StreamingSession)
-	loopback       bool
-	state          hostState
-	runtimes       map[string]*pluginRuntime
-	installCancels map[string]context.CancelFunc
-	relocating     bool
+	mu                 sync.RWMutex
+	dataRoot           string
+	http               HTTPDoer
+	credentials        credentials.Store
+	onSignIn           func(model.StreamingSession)
+	onSnapshot         func(model.StreamingSource)
+	loopback           bool
+	state              hostState
+	runtimes           map[string]*pluginRuntime
+	installCancels     map[string]context.CancelFunc
+	installingPackages map[string]installingPackage
+	installProgress    map[string]model.InstallProgress
+	relocating         bool
 }
 
 func New(opts Options) (*Host, error) {
@@ -60,7 +68,7 @@ func New(opts Options) (*Host, error) {
 	if opts.HTTP == nil {
 		opts.HTTP = &http.Client{Timeout: 10 * time.Second}
 	}
-	h := &Host{dataRoot: opts.DataRoot, http: opts.HTTP, credentials: opts.Credentials, loopback: opts.AllowLoopbackHTTP, runtimes: map[string]*pluginRuntime{}, installCancels: map[string]context.CancelFunc{}}
+	h := &Host{dataRoot: opts.DataRoot, http: opts.HTTP, credentials: opts.Credentials, loopback: opts.AllowLoopbackHTTP, runtimes: map[string]*pluginRuntime{}, installCancels: map[string]context.CancelFunc{}, installingPackages: map[string]installingPackage{}, installProgress: map[string]model.InstallProgress{}}
 	for _, dir := range []string{"packages", "source-storage"} {
 		if err := os.MkdirAll(filepath.Join(opts.DataRoot, dir), 0o755); err != nil {
 			return nil, err
@@ -74,9 +82,36 @@ func New(opts Options) (*Host, error) {
 
 func (h *Host) SetSignInHook(hook func(model.StreamingSession)) { h.onSignIn = hook }
 
+func (h *Host) SetSnapshotHook(hook func(model.StreamingSource)) { h.onSnapshot = hook }
+
 func (h *Host) publishSignIn(session model.StreamingSession) {
 	if h.onSignIn != nil {
 		h.onSignIn(session)
+	}
+}
+
+func (h *Host) setInstallProgress(sourceID, phase string, completed uint64, total *uint64) {
+	h.mu.Lock()
+	h.installProgress[sourceID] = model.InstallProgress{Phase: phase, Completed: completed, Total: total}
+	snapshot := h.streamingSourceLocked(sourceID, h.state.Sources[sourceID])
+	hook := h.onSnapshot
+	h.mu.Unlock()
+	if hook != nil {
+		hook(snapshot)
+	}
+}
+
+func (h *Host) finishInstall(sourceID string) {
+	h.mu.Lock()
+	delete(h.installCancels, sourceID)
+	delete(h.installingPackages, sourceID)
+	delete(h.installProgress, sourceID)
+	_, visible := h.state.Sources[sourceID]
+	snapshot := h.streamingSourceLocked(sourceID, h.state.Sources[sourceID])
+	hook := h.onSnapshot
+	h.mu.Unlock()
+	if visible && hook != nil {
+		hook(snapshot)
 	}
 }
 
@@ -84,9 +119,22 @@ func (h *Host) statePath() string { return filepath.Join(h.dataRoot, "state.json
 
 func (h *Host) load() error {
 	h.state = hostState{Generation: 4, Sources: map[string]storedSource{}}
+	legacySlots := map[string][]string{}
 	data, err := os.ReadFile(h.statePath())
 	if err == nil {
-		if err := json.Unmarshal(data, &h.state); err != nil {
+		var probe struct {
+			Generation *int `json:"generation"`
+		}
+		if err := json.Unmarshal(data, &probe); err != nil {
+			return fmt.Errorf("sourcehost state: %w", err)
+		}
+		if probe.Generation == nil || *probe.Generation < 4 {
+			var err error
+			legacySlots, err = h.adoptTauriState(data)
+			if err != nil {
+				return fmt.Errorf("sourcehost state: %w", err)
+			}
+		} else if err := json.Unmarshal(data, &h.state); err != nil {
 			return fmt.Errorf("sourcehost state: %w", err)
 		}
 	} else if !errors.Is(err, os.ErrNotExist) {
@@ -106,7 +154,15 @@ func (h *Host) load() error {
 	if !foundOfficial {
 		h.state.Registries = append([]registryEntry{{URL: OfficialRegistryURL, RegistryID: OfficialRegistryID, Official: true}}, h.state.Registries...)
 	}
-	return h.saveLocked()
+	h.restoreRegistryCacheLocked()
+	h.retireNodeInstallsLocked()
+	h.repairInstalledPackagesLocked(legacySlots)
+	h.activateStagedLocked()
+	if err := h.saveLocked(); err != nil {
+		return err
+	}
+	removeTauriNodeFiles(h.dataRoot)
+	return nil
 }
 
 func (h *Host) saveLocked() error {
@@ -176,6 +232,27 @@ func validateRemoteEndpoint(u *url.URL, allowLoopback bool) error {
 }
 
 func (h *Host) fetchBytes(ctx context.Context, rawurl string, limit int64) ([]byte, error) {
+	return h.fetchBytesProgress(ctx, rawurl, limit, nil)
+}
+
+type downloadProgressReader struct {
+	reader   io.Reader
+	report   func(uint64)
+	complete uint64
+}
+
+func (r *downloadProgressReader) Read(p []byte) (int, error) {
+	n, err := r.reader.Read(p)
+	if n > 0 {
+		r.complete += uint64(n)
+		if r.report != nil {
+			r.report(r.complete)
+		}
+	}
+	return n, err
+}
+
+func (h *Host) fetchBytesProgress(ctx context.Context, rawurl string, limit int64, report func(uint64)) ([]byte, error) {
 	if !validRemoteURL(rawurl, h.loopback) {
 		return nil, errors.New("URL must be HTTPS")
 	}
@@ -216,7 +293,7 @@ func (h *Host) fetchBytes(ctx context.Context, rawurl string, limit int64) ([]by
 	if res.StatusCode < 200 || res.StatusCode >= 300 {
 		return nil, fmt.Errorf("HTTP %d", res.StatusCode)
 	}
-	return io.ReadAll(io.LimitReader(res.Body, limit+1))
+	return io.ReadAll(io.LimitReader(&downloadProgressReader{reader: res.Body, report: report}, limit+1))
 }
 
 var (
@@ -433,8 +510,18 @@ func manifestCompatible(manifest *model.SourceManifest) bool {
 	return manifest != nil && protocolSupported(manifest.Protocol.Majors) && manifest.Runtime.Kind == runtimeKind && manifest.Runtime.Major == runtimeMajor && compareVersions(hostVersion, manifest.MinimumHostVersion) >= 0
 }
 
+func replacementRequired() *model.HostError {
+	return &model.HostError{Code: "replacement_required", Message: "This source used the retired Node runtime and was removed. Add a Source Registry, install its replacement, and sign in again."}
+}
+
 func (h *Host) streamingSourceLocked(sourceID string, stored storedSource) model.StreamingSource {
-	out := model.StreamingSource{SourceID: sourceID, OwnerBinding: stored.OwnerBinding, Enabled: stored.Enabled, PinnedVersion: stored.PinnedVersion, RegistryID: &stored.RegistryID, PackageID: &stored.PackageID, State: model.SourceNotInstalled}
+	out := model.StreamingSource{SourceID: sourceID, OwnerBinding: stored.OwnerBinding, Enabled: stored.Enabled, PinnedVersion: stored.PinnedVersion, State: model.SourceNotInstalled}
+	if stored.RegistryID != "" {
+		out.RegistryID = &stored.RegistryID
+	}
+	if stored.PackageID != "" {
+		out.PackageID = &stored.PackageID
+	}
 	if stored.Active != nil {
 		manifest := cloneJSON(stored.Active.Manifest)
 		out.Manifest = &manifest
@@ -452,17 +539,53 @@ func (h *Host) streamingSourceLocked(sourceID string, stored storedSource) model
 			out.State = model.SourceUpdateRequired
 			out.Running = false
 		}
+		if !stored.Enabled {
+			out.State = model.SourceDisabled
+			out.Running = false
+		}
 	}
-	if !stored.Enabled {
-		out.State = model.SourceDisabled
-		out.Running = false
+	if stored.Staged != nil {
+		version := stored.Staged.Manifest.Version
+		out.StagedVersion = &version
+		out.State = model.SourceWaitingForIdle
 	}
 	if entry, pkg := h.findPackageLocked(stored.RegistryID, stored.PackageID); entry != nil && pkg != nil {
+		if out.Name == "" {
+			out.Name = pkg.Name
+			out.Description = pkg.Description
+			out.License = pkg.License
+		}
 		if selected := selectVersion(pkg, nil); selected != nil {
 			out.AvailableVersion = &selected.Version
 			if stored.Active != nil && compareVersions(selected.Version, stored.Active.Manifest.Version) > 0 && stored.PinnedVersion == nil {
 				out.State = model.SourceUpdateRequired
 			}
+		}
+	}
+	if stored.Retired != nil {
+		if out.Name == "" {
+			out.Name = stored.Retired.Name
+		}
+		if stored.PackageID == "" {
+			out.State = model.SourceUpdateRequired
+			out.Loaded = false
+			out.Running = false
+			out.LastError = replacementRequired()
+		}
+	}
+	if install, installing := h.installingPackages[sourceID]; installing {
+		out.State = model.SourceInstalling
+		out.RegistryID = &install.RegistryID
+		out.PackageID = &install.Package.PackageID
+		out.OwnerBinding = "registry:" + install.RegistryID + "/" + install.Package.PackageID
+		if out.Name == "" {
+			out.Name = install.Package.Name
+			out.Description = install.Package.Description
+			out.License = install.Package.License
+		}
+		if progress, ok := h.installProgress[sourceID]; ok {
+			copy := progress
+			out.Progress = &copy
 		}
 	}
 	return out
@@ -471,8 +594,15 @@ func (h *Host) streamingSourceLocked(sourceID string, stored storedSource) model
 func (h *Host) ListSources(ctx context.Context) ([]model.StreamingSource, error) {
 	h.mu.RLock()
 	defer h.mu.RUnlock()
-	ids := make([]string, 0, len(h.state.Sources))
+	seen := map[string]bool{}
 	for id := range h.state.Sources {
+		seen[id] = true
+	}
+	for id := range h.installingPackages {
+		seen[id] = true
+	}
+	ids := make([]string, 0, len(seen))
+	for id := range seen {
 		ids = append(ids, id)
 	}
 	sort.Strings(ids)
@@ -667,13 +797,23 @@ type storedRelease struct {
 	PackageDir    string               `json:"package_dir"`
 }
 
+type retiredInstall struct {
+	Name                 string  `json:"name"`
+	Version              string  `json:"version"`
+	CredentialsRemoved   bool    `json:"credentials_removed"`
+	NoticeDismissed      bool    `json:"notice_dismissed"`
+	PreviousOwnerBinding *string `json:"previous_owner_binding,omitempty"`
+}
+
 type storedSource struct {
-	OwnerBinding  string         `json:"owner_binding"`
-	Enabled       bool           `json:"enabled"`
-	PinnedVersion *string        `json:"pinned_version,omitempty"`
-	Active        *storedRelease `json:"active,omitempty"`
-	RegistryID    string         `json:"registry_id"`
-	PackageID     string         `json:"package_id"`
+	OwnerBinding  string          `json:"owner_binding"`
+	Enabled       bool            `json:"enabled"`
+	PinnedVersion *string         `json:"pinned_version,omitempty"`
+	Active        *storedRelease  `json:"active,omitempty"`
+	Staged        *storedRelease  `json:"staged,omitempty"`
+	RegistryID    string          `json:"registry_id"`
+	PackageID     string          `json:"package_id"`
+	Retired       *retiredInstall `json:"retired,omitempty"`
 }
 
 type hostState struct {
@@ -751,8 +891,8 @@ func (h *Host) migrateTauriCredential(sourceID, ownerBinding string) {
 	if _, err := h.credentials.Get("openkara-streaming", sourceID); err == nil {
 		return
 	}
-	service := "org.openkara.streaming-source"
-	legacyAccount := service + ":" + ownerBinding
+	service := tauriCredentialService
+	legacyAccount := tauriCredentialAccount(ownerBinding)
 	legacy, err := h.credentials.Get(service, legacyAccount)
 	if err != nil || legacy == "" {
 		return

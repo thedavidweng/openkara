@@ -405,7 +405,7 @@
       "registryRemoved": "Son registre de sources a été supprimé. Cette source continue de fonctionner mais ne peut plus être mise à jour.",
       "replacementNotice": {
         "title": "Des sources de streaming doivent être remplacées",
-        "body": "Cette version d’OpenKara ne peut pas exécuter les anciennes sources de streaming : {{names}} et la connexion enregistrée ont donc été supprimés. Les morceaux et playlists de votre bibliothèque sont conservés. Pour continuer à utiliser une source, installez son remplaçant dans les Réglages et reconnectez-vous.",
+        "body": "OpenKara n’exécute plus les sources de streaming basées sur Node. {{names}} et la connexion enregistrée ont été supprimés. Les morceaux et playlists de votre bibliothèque sont conservés. Pour continuer à utiliser une source, installez son remplaçant dans les Réglages et reconnectez-vous.",
         "openSettings": "Ouvrir les Réglages",
         "dismiss": "Ignorer"
       },

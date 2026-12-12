@@ -261,11 +261,10 @@ func (h *Host) InstallSource(ctx context.Context, registryID, packageID, version
 		return fmt.Errorf("source install already running: %s", pkgCopy.SourceID)
 	}
 	h.installCancels[pkgCopy.SourceID] = cancel
+	h.installingPackages[pkgCopy.SourceID] = installingPackage{RegistryID: registryID, Package: pkgCopy}
 	h.mu.Unlock()
 	defer func() {
-		h.mu.Lock()
-		delete(h.installCancels, pkgCopy.SourceID)
-		h.mu.Unlock()
+		h.finishInstall(pkgCopy.SourceID)
 		cancel()
 	}()
 	ctx = installCtx
@@ -279,8 +278,15 @@ func (h *Host) InstallSource(ctx context.Context, registryID, packageID, version
 	}
 	var body []byte
 	var lastErr error
+	total := selected.Size
 	for _, rawurl := range selected.URLs {
-		body, lastErr = h.fetchBytes(ctx, rawurl, maxPackageBytes)
+		h.setInstallProgress(pkgCopy.SourceID, "package", 0, &total)
+		body, lastErr = h.fetchBytesProgress(ctx, rawurl, int64(selected.Size), func(completed uint64) {
+			if completed > total {
+				completed = total
+			}
+			h.setInstallProgress(pkgCopy.SourceID, "package", completed, &total)
+		})
 		if lastErr == nil {
 			break
 		}
@@ -298,6 +304,7 @@ func (h *Host) InstallSource(ctx context.Context, registryID, packageID, version
 		if manifest.PackageID != packageID || manifest.SourceID != pkgCopy.SourceID || manifest.Version != selected.Version {
 			return errors.New("package manifest does not match registry")
 		}
+		h.setInstallProgress(pkgCopy.SourceID, "describe", 0, nil)
 		if err := h.validateCandidateDescribe(ctx, manifest, packageDir, owner); err != nil {
 			return err
 		}
@@ -342,14 +349,26 @@ func (h *Host) activateInstalledSource(registryID string, pkg registryPackage, v
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	existing, exists := h.state.Sources[pkg.SourceID]
-	if exists && existing.OwnerBinding != "" && existing.PackageID != pkg.PackageID {
+	owner := "registry:" + registryID + "/" + pkg.PackageID
+	replaceableRetired := exists && existing.Active == nil && existing.Staged == nil && existing.PackageID == "" && existing.Retired != nil
+	if exists && existing.OwnerBinding != "" && existing.PackageID != pkg.PackageID && !replaceableRetired {
 		return errors.New("source id is already owned by another package")
 	}
 	enabled := false
 	if exists {
 		enabled = existing.Enabled
 	}
-	h.state.Sources[pkg.SourceID] = storedSource{OwnerBinding: "registry:" + registryID + "/" + pkg.PackageID, Enabled: enabled, PinnedVersion: pinnedVersion, Active: &storedRelease{Manifest: manifest, ArchiveSHA256: filepath.Base(packageDir), PackageDir: packageDir}, RegistryID: registryID, PackageID: pkg.PackageID}
+	var retired *retiredInstall
+	if exists && existing.Retired != nil && !existing.Retired.CredentialsRemoved {
+		carried := *existing.Retired
+		carried.NoticeDismissed = true
+		if carried.PreviousOwnerBinding == nil && existing.OwnerBinding != "" && existing.OwnerBinding != owner {
+			previous := existing.OwnerBinding
+			carried.PreviousOwnerBinding = &previous
+		}
+		retired = &carried
+	}
+	h.state.Sources[pkg.SourceID] = storedSource{OwnerBinding: owner, Enabled: enabled, PinnedVersion: pinnedVersion, Active: &storedRelease{Manifest: manifest, ArchiveSHA256: filepath.Base(packageDir), PackageDir: packageDir}, RegistryID: registryID, PackageID: pkg.PackageID, Retired: retired}
 	if runtime := h.runtimes[pkg.SourceID]; runtime != nil {
 		delete(h.runtimes, pkg.SourceID)
 		runtime.abort()

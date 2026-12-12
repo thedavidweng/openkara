@@ -30,6 +30,7 @@ func BannerHost(store *appstate.Store) ui.Element {
 	root := ui.Column().Style(style.Width(style.Fill))
 	root.Children(func() {
 		renderBannerDynamic(func() *bannerSpec { return priorityBannerSpec(store) })
+		renderBannerDynamic(func() *bannerSpec { return replacementBannerSpec(store) })
 		renderBannerDynamic(func() *bannerSpec { return bootstrapBannerSpec(store) })
 		renderBannerDynamic(func() *bannerSpec { return runtimeBannerSpec(store) })
 		renderBannerDynamic(func() *bannerSpec { return streamingBannerSpec(store) })
@@ -66,6 +67,36 @@ func priorityBannerSpec(store *appstate.Store) *bannerSpec {
 		}
 	}
 	return nil
+}
+
+func replacementBannerSpec(store *appstate.Store) *bannerSpec {
+	retired := store.SourceReplacementNotice.Get()
+	if len(retired) == 0 {
+		return nil
+	}
+	names := make([]string, 0, len(retired))
+	for _, source := range retired {
+		names = append(names, source.Name)
+	}
+	return &bannerSpec{
+		title:       tr(store, "settings.streaming.replacementNotice.title"),
+		message:     tr(store, "settings.streaming.replacementNotice.body", map[string]any{"names": strings.Join(names, ", ")}),
+		actionLabel: tr(store, "settings.streaming.replacementNotice.openSettings"),
+		actionFn: func() {
+			store.SettingsTab.Set(appstate.SettingsTabOnlineSources)
+			store.SettingsOpen.Set(true)
+		},
+		secondaryLabel: tr(store, "settings.streaming.replacementNotice.dismiss"),
+		secondaryFn: func() {
+			store.SourceReplacementNotice.Set(nil)
+			if store.Services == nil || store.Services.SourceHost == nil {
+				return
+			}
+			store.Run(tr(store, "settings.streaming.replacementNotice.dismiss"), func(ctx context.Context) error {
+				return store.Services.SourceHost.DismissReplacementNotice()
+			})
+		},
+	}
 }
 
 func bootstrapBannerSpec(store *appstate.Store) *bannerSpec {

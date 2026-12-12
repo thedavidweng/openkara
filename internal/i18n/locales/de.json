@@ -404,7 +404,7 @@
       "registryRemoved": "Die zugehörige Quellen-Registry wurde entfernt. Diese Quelle funktioniert weiter, kann aber nicht aktualisiert werden.",
       "replacementNotice": {
         "title": "Streaming-Quellen müssen ersetzt werden",
-        "body": "Diese Version von OpenKara kann ältere Streaming-Quellen nicht ausführen. Daher wurden {{names}} und die gespeicherte Anmeldung entfernt. Songs und Playlists in deiner Bibliothek bleiben erhalten. Um eine Quelle weiter zu nutzen, installiere ihren Ersatz in den Einstellungen und melde dich erneut an.",
+        "body": "OpenKara führt keine Node-basierten Streaming-Quellen mehr aus. {{names}} und die gespeicherte Anmeldung wurden entfernt. Songs und Playlists in deiner Bibliothek bleiben erhalten. Um eine Quelle weiter zu nutzen, installiere ihren Ersatz in den Einstellungen und melde dich erneut an.",
         "openSettings": "Einstellungen öffnen",
         "dismiss": "Schließen"
       },

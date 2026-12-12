@@ -233,6 +233,9 @@ func wireEvents(store *appstate.Store) {
 				}
 			})
 		})
+		host.SetSnapshotHook(func(source model.StreamingSource) {
+			store.Dispatch(func() { store.UpsertStreamingSource(source) })
+		})
 	}
 	if catalogService := services.Catalog; catalogService != nil {
 		catalogService.SetHooks(catalog.Hooks{

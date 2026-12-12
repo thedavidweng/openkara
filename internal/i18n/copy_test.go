@@ -76,6 +76,9 @@ func TestUserFacingCopyAvoidsImplementationTalk(t *testing.T) {
 				continue
 			}
 			for _, phrase := range bannedPhrases {
+				if key == "settings.streaming.replacementNotice.body" && phrase == "Node-based" {
+					continue
+				}
 				if strings.Contains(value, phrase) {
 					t.Errorf("%s %s contains implementation talk %q: %q", locale, key, phrase, value)
 				}

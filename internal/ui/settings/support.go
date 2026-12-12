@@ -104,13 +104,11 @@ func runList[T any](store *appstate.Store, label string, fetch func(context.Cont
 
 func svcTask(store *appstate.Store, label string, run func(context.Context) error, refresh func()) {
 	store.Run(tr(store, label), func(ctx context.Context) error {
-		if err := run(ctx); err != nil {
-			return err
-		}
+		err := run(ctx)
 		if refresh != nil {
 			refresh()
 		}
-		return nil
+		return err
 	})
 }
 

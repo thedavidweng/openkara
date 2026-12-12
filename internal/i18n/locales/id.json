@@ -403,7 +403,7 @@
       "registryRemoved": "Registri Sumber-nya telah dihapus. Sumber ini tetap berfungsi tetapi tidak dapat diperbarui.",
       "replacementNotice": {
         "title": "Sumber Streaming perlu diganti",
-        "body": "Versi OpenKara ini tidak dapat menjalankan Sumber Streaming lama, jadi {{names}} dan info masuk yang tersimpan telah dihapus. Lagu dan playlist di pustaka tetap ada. Untuk terus memakai sumber, pasang penggantinya di Pengaturan lalu masuk lagi.",
+        "body": "OpenKara tidak lagi menjalankan Sumber Streaming berbasis Node. {{names}} dan info masuk yang tersimpan telah dihapus. Lagu dan playlist di pustaka tetap ada. Untuk terus memakai sumber, pasang penggantinya di Pengaturan lalu masuk lagi.",
         "openSettings": "Buka Pengaturan",
         "dismiss": "Tutup"
       },

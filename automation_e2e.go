@@ -9,6 +9,7 @@ import (
 )
 
 func init() {
+	sourcehostAllowLoopbackHTTP = true
 	if name := os.Getenv("OPENKARA_INSTANCE_NAME"); name != "" {
 		instanceName = name
 	}

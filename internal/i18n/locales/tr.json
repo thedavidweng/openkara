@@ -404,7 +404,7 @@
       "registryRemoved": "Kaynak Dizini kaldırıldı. Bu kaynak çalışmaya devam eder ama güncellenemez.",
       "replacementNotice": {
         "title": "Akış Kaynaklarının değiştirilmesi gerekiyor",
-        "body": "OpenKara'nın bu sürümü eski akış kaynaklarını çalıştıramıyor, bu yüzden {{names}} ve kayıtlı oturum kaldırıldı. Kitaplığındaki şarkılar ve çalma listeleri kalır. Bir kaynağı kullanmaya devam etmek için Ayarlar'da yerine geçen sürümü yükle ve yeniden oturum aç.",
+        "body": "OpenKara artık Node tabanlı akış kaynaklarını çalıştırmıyor. {{names}} ve kayıtlı oturum kaldırıldı. Kitaplığındaki şarkılar ve çalma listeleri kalır. Bir kaynağı kullanmaya devam etmek için Ayarlar'da yerine geçen sürümü yükle ve yeniden oturum aç.",
         "openSettings": "Ayarları aç",
         "dismiss": "Kapat"
       },
