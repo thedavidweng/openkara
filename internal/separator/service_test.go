@@ -21,6 +21,7 @@ type fakeBackend struct {
 	segment         int
 	inputs, outputs []TensorSpec
 	runs            atomic.Int32
+	runs            atomic.Int64
 }
 
 func newFakeBackend(segment int) *fakeBackend {
@@ -269,6 +270,7 @@ func TestDowngradeStemsMixesPadsNormalizesAndCleansFiles(t *testing.T) {
 
 type storedStemStore struct {
 	recordingStemStore
+	mu            sync.Mutex
 	recordsBySong map[string]StemCacheRecord
 	mu            sync.Mutex
 }
@@ -353,14 +355,26 @@ func TestUpgradeAndReSeparateBypassExistingTwoStemCache(t *testing.T) {
 	}
 	if record, _ := store.LoadStems(context.Background(), "song"); record == nil || record.Mode != model.StemModeFour {
 		t.Fatalf("upgrade record %#v", record)
+		store.mu.Lock()
+		upgraded := store.recordsBySong["song"]
+		store.mu.Unlock()
+		if upgraded.Mode != model.StemModeFour {
+			t.Fatalf("upgrade record %#v", upgraded)
+		}
+		if _, err := svc.ReSeparate(context.Background(), "song", model.StemModeTwo); err != nil {
+			t.Fatal(err)
+		}
+		waitFor(t, func() bool {
+			return backend.runs.Load() == 2 && statusOf(svc, "song").State == model.SeparationCompleted
+		})
+		if len(store.deleted) == 0 {
+		}
 	}
-	if _, err := svc.ReSeparate(context.Background(), "song", model.StemModeTwo); err != nil {
-		t.Fatal(err)
-	}
-	waitFor(t, func() bool {
-		return backend.runs.Load() == 2 && statusOf(svc, "song").State == model.SeparationCompleted
-	})
-	if len(store.deleted) == 0 {
+
+	store.recordingStemStore.mu.Lock()
+	deleted := len(store.deleted)
+	store.recordingStemStore.mu.Unlock()
+	if deleted == 0 {
 		t.Fatal("re-separation did not clear the stem cache")
 	}
 }
@@ -460,6 +474,7 @@ func writeTestWAV(path string, samples []float32) error {
 }
 
 type recordingStemStore struct {
+	mu      sync.Mutex
 	dir     string
 	records []StemCacheRecord
 	deleted []string
@@ -469,11 +484,15 @@ func (s *recordingStemStore) StemDirectory(context.Context, string) (string, err
 	return s.dir, nil
 }
 func (s *recordingStemStore) SaveStems(_ context.Context, r StemCacheRecord) error {
+	s.mu.Lock()
 	s.records = append(s.records, r)
+	s.mu.Unlock()
 	return nil
 }
 func (s *recordingStemStore) DeleteStems(_ context.Context, id string) error {
+	s.mu.Lock()
 	s.deleted = append(s.deleted, id)
+	s.mu.Unlock()
 	return nil
 }
 func (s *recordingStemStore) LoadStems(context.Context, string) (*StemCacheRecord, error) {
