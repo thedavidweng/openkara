@@ -54,6 +54,15 @@ func airPlayAudienceMode(store *appstate.Store) model.AirPlayAudienceMode {
 	return model.AirPlayAudienceLyrics
 }
 
+func mergeUploadStatusSnapshot(existing map[string]model.UploadStatusSnapshot, snapshot model.UploadStatusSnapshot) map[string]model.UploadStatusSnapshot {
+	merged := make(map[string]model.UploadStatusSnapshot, len(existing)+1)
+	for songID, status := range existing {
+		merged[songID] = status
+	}
+	merged[snapshot.SongID] = snapshot
+	return merged
+}
+
 // wireEvents is the composition root's service-to-signal wiring. Services stay
 // UI-free and state stays a signal store; this is the one place that knows both.
 func wireEvents(store *appstate.Store) {
@@ -221,17 +230,22 @@ func wireEvents(store *appstate.Store) {
 		})
 	}
 	if remoteService := services.Remote; remoteService != nil {
-		remoteService.SetHooks(remote.Hooks{Status: func(libraryID string, state remote.State, lastError string) {
-			store.Dispatch(func() {
-				if services.Config != nil {
-					cfg := services.Config.Config()
-					if cfg.ActiveLibraryID != nil && *cfg.ActiveLibraryID == libraryID {
-						store.RemoteState.Set(state)
-						store.RemoteError.Set(lastError)
+		remoteService.SetHooks(remote.Hooks{
+			Status: func(libraryID string, state remote.State, lastError string) {
+				store.Dispatch(func() {
+					if services.Config != nil {
+						cfg := services.Config.Config()
+						if cfg.ActiveLibraryID != nil && *cfg.ActiveLibraryID == libraryID {
+							store.RemoteState.Set(state)
+							store.RemoteError.Set(lastError)
+						}
 					}
-				}
-			})
-		}})
+				})
+			},
+			Upload: func(snapshot model.UploadStatusSnapshot) {
+				store.Dispatch(func() { store.UploadStatuses.Set(mergeUploadStatusSnapshot(store.UploadStatuses.Peek(), snapshot)) })
+			},
+		})
 	}
 	if airplayService := services.AirPlay; airplayService != nil {
 		airplayService.SetStateHook(func(state model.AirPlayState) { store.Dispatch(func() { store.AirPlayState.Set(state) }) })

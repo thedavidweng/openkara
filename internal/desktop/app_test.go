@@ -546,3 +546,17 @@ func TestInvalidRegistryDeepLinkOpensSettingsAndReportsError(t *testing.T) {
 		t.Fatalf("invalid link used a toast instead of inline feedback: %#v", toasts)
 	}
 }
+
+func TestMergeUploadStatusSnapshotReplacesPerSongState(t *testing.T) {
+	existing := map[string]model.UploadStatusSnapshot{
+		"song-a": {SongID: "song-a", State: model.UploadRunning, Percent: 40},
+		"song-b": {SongID: "song-b", State: model.UploadCompleted, Percent: 100},
+	}
+	merged := mergeUploadStatusSnapshot(existing, model.UploadStatusSnapshot{SongID: "song-a", State: model.UploadCompleted, Percent: 100})
+	if len(merged) != 2 || merged["song-a"].State != model.UploadCompleted || merged["song-b"].State != model.UploadCompleted {
+		t.Fatalf("merged %#v", merged)
+	}
+	if existing["song-a"].State != model.UploadRunning {
+		t.Fatalf("input map mutated: %#v", existing)
+	}
+}

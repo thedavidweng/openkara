@@ -61,6 +61,7 @@ type remoteStatusSnapshot struct {
 	state     remote.State
 	lastError string
 	stats     model.RemoteCacheStats
+	uploads   []model.UploadStatusSnapshot
 }
 
 type StreamingImportState struct {
@@ -158,6 +159,7 @@ type Store struct {
 
 	RemoteLibraries  *ui.Signal[[]model.RegisteredLibrary]
 	RemoteCacheStats *ui.Signal[model.RemoteCacheStats]
+	UploadStatuses   *ui.Signal[map[string]model.UploadStatusSnapshot]
 	RemoteState      *ui.Signal[remote.State]
 	RemoteError      *ui.Signal[string]
 
@@ -310,7 +312,8 @@ func newStore(services *app.Services, post MainThreadPoster, watchers bool, syst
 		ActiveYoutubeURL: ui.NewSignal(""), PendingRegistryURL: ui.NewSignal(""), PendingInvalidRegistryLink: ui.NewSignal(""),
 
 		RemoteLibraries: dataSignal[[]model.RegisteredLibrary](nil), RemoteCacheStats: ui.NewSignal(model.RemoteCacheStats{}),
-		RemoteState: ui.NewSignal(remote.State("")), RemoteError: ui.NewSignal(""),
+		UploadStatuses: dataSignal(map[string]model.UploadStatusSnapshot{}),
+		RemoteState:    ui.NewSignal(remote.State("")), RemoteError: ui.NewSignal(""),
 
 		YoutubeLinkOpen: dataSignal(false), Toasts: dataSignal[[]ToastNotification](nil),
 		CatalogUpgradeRequired: dataSignal(false),
@@ -578,7 +581,11 @@ func (s *Store) RefreshRemote() {
 		if err != nil {
 			return remoteStatusSnapshot{}, err
 		}
-		out := remoteStatusSnapshot{stats: stats}
+		uploads, err := service.UploadStatuses(ctx)
+		if err != nil {
+			return remoteStatusSnapshot{}, err
+		}
+		out := remoteStatusSnapshot{stats: stats, uploads: uploads}
 		if cfg := s.services().Config; cfg != nil {
 			cfgValue := cfg.Config()
 			if active := cfgValue.ActiveLibrary(); active != nil && (active.Kind == model.LibraryKindRemote || active.Kind == model.LibraryKindSyncedFolder) {
@@ -590,6 +597,11 @@ func (s *Store) RefreshRemote() {
 		s.RemoteState.Set(status.state)
 		s.RemoteError.Set(status.lastError)
 		s.RemoteCacheStats.Set(status.stats)
+		uploads := map[string]model.UploadStatusSnapshot{}
+		for _, upload := range status.uploads {
+			uploads[upload.SongID] = upload
+		}
+		s.UploadStatuses.Set(uploads)
 	})
 }
 
