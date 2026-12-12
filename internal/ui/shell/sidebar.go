@@ -622,23 +622,27 @@ func songMetaRow(store *appstate.Store, theme uikit.Theme, song model.Song) {
 }
 
 func songRow(store *appstate.Store, theme uikit.Theme, song model.Song, r ui.ListRow, playlistTracks *ui.Signal[map[string][]string]) {
-	row := r.Element().Label(songDisplayTitle(store, song)).Style(s.Width(s.Percent(100)), s.Position(s.Relative), s.Padding(6, 8, 6, 6), s.Radius(8), s.Cursor(s.CursorPointer), s.BorderWidth(0), s.TextColor(theme.Text),
-		selectableAttr(theme, func() bool {
-			playback := store.Playback.Get()
-			current := playback.SongID != nil && *playback.SongID == song.Hash
-			return current || slices.Contains(store.SelectedSongIDs.Get(), song.Hash)
-		}),
-	)
+	// The list sets the row element's style itself as rows are chosen and
+	// the focus moves, so the row's look lives on a box inside it.
+	row := r.Element().Label(songDisplayTitle(store, song))
 	attachContextMenu(row, songContextMenu(store, song, playlistTracks))
 	row.Children(func() {
-		ui.Row().Style(s.Width(s.Percent(100)), s.Align(s.Center), s.Gap(10)).Children(func() {
-			songCover(store, theme, song)
-			ui.Column().Style(s.Grow(1), s.MinWidth(0.01), s.Justify(s.Center), s.Gap(1)).Children(func() {
-				songTitleRow(store, theme, song)
-				songMetaRow(store, theme, song)
+		ui.Box().Style(s.Width(s.Percent(100)), s.Position(s.Relative), s.Padding(6, 8, 6, 6), s.Radius(8), s.Cursor(s.CursorPointer), s.TextColor(theme.Text),
+			selectableAttr(theme, func() bool {
+				playback := store.Playback.Get()
+				current := playback.SongID != nil && *playback.SongID == song.Hash
+				return current || slices.Contains(store.SelectedSongIDs.Get(), song.Hash)
+			}),
+		).Children(func() {
+			ui.Row().Style(s.Width(s.Percent(100)), s.Align(s.Center), s.Gap(10)).Children(func() {
+				songCover(store, theme, song)
+				ui.Column().Style(s.Grow(1), s.MinWidth(0.01), s.Justify(s.Center), s.Gap(1)).Children(func() {
+					songTitleRow(store, theme, song)
+					songMetaRow(store, theme, song)
+				})
 			})
+			songBatchProgress(store, theme, song)
 		})
-		songBatchProgress(store, theme, song)
 	})
 }
 

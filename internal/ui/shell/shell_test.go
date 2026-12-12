@@ -1490,3 +1490,24 @@ func TestSongRowKeepsItsHeightWhileABatchSeparates(t *testing.T) {
 		t.Fatal("running separation shows no percentage")
 	}
 }
+
+// The list restyles a chosen row as the focus comes and goes; the row's
+// own look must outlive that, or it jumps as the focus leaves.
+func TestChosenSongRowKeepsItsLookAsTheFocusLeaves(t *testing.T) {
+	store := testStore()
+	seedSongs(store)
+	tester := ui.NewTester(func() { Sidebar(store) }, 320, 720)
+	defer tester.Close()
+	tester.Frame()
+	before, _ := tester.Find("2:00")
+	if err := tester.Click("Alpha"); err != nil {
+		t.Fatal(err)
+	}
+	if err := tester.Focus("Search"); err != nil {
+		t.Fatal(err)
+	}
+	tester.Frame()
+	if after, _ := tester.Find("2:00"); after != before {
+		t.Fatalf("duration moved from %+v to %+v as the focus left the list", before, after)
+	}
+}
