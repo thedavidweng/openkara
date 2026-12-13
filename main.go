@@ -128,17 +128,70 @@ func appendPendingLaunchURL(pending []string, raw string) []string {
 // also forwards command-line files of these types through OnOpenFile.
 var launchOpenFileExtensions = []string{"mp3", "flac", "wav", "ogg", "m4a", "aac", "wma", "opus", "aiff", "aif", "zip"}
 
-// withoutForwardedFiles drops the media files MyGo already delivers through
-// OnOpenFile, so HandleLaunchArgs imports each launch file only once.
-func withoutForwardedFiles(args []string) []string {
-	var rest []string
-	for _, arg := range args {
-		ext := strings.ToLower(strings.TrimPrefix(filepath.Ext(arg), "."))
-		if strings.HasPrefix(arg, "-") || strings.Contains(arg, "://") || !slices.Contains(launchOpenFileExtensions, ext) {
-			rest = append(rest, arg)
-		}
+type launchFileDedupe struct {
+	mu     sync.Mutex
+	counts map[string]int
+}
+
+func newLaunchFileDedupe() *launchFileDedupe {
+	return &launchFileDedupe{counts: map[string]int{}}
+}
+
+func forwardedLaunchFile(arg, workingDir string) (string, bool) {
+	if arg == "" || strings.HasPrefix(arg, "-") || strings.Contains(arg, "://") {
+		return "", false
 	}
-	return rest
+	ext := strings.ToLower(strings.TrimPrefix(filepath.Ext(arg), "."))
+	if !slices.Contains(launchOpenFileExtensions, ext) {
+		return "", false
+	}
+	path := arg
+	if !filepath.IsAbs(path) {
+		if workingDir == "" {
+			return "", false
+		}
+		path = filepath.Join(workingDir, path)
+	}
+	info, err := os.Stat(path)
+	if err != nil || !info.Mode().IsRegular() {
+		return "", false
+	}
+	return filepath.Clean(path), true
+}
+
+func (d *launchFileDedupe) remember(args []string, workingDir string) {
+	for _, arg := range args {
+		path, ok := forwardedLaunchFile(arg, workingDir)
+		if !ok {
+			continue
+		}
+		d.mu.Lock()
+		d.counts[path]++
+		d.mu.Unlock()
+	}
+}
+
+func (d *launchFileDedupe) consume(path string) bool {
+	path = filepath.Clean(path)
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.counts[path] == 0 {
+		return false
+	}
+	d.counts[path]--
+	if d.counts[path] == 0 {
+		delete(d.counts, path)
+	}
+	return true
+}
+
+func handleSecondInstanceArgs(args []string, workingDir string, ready bool, dedupe *launchFileDedupe, handleArgs func([]string)) {
+	args = resolveLaunchArgs(args, workingDir)
+	if !ready {
+		return
+	}
+	dedupe.remember(args, workingDir)
+	handleArgs(args)
 }
 
 func resolveLaunchArgs(args []string, workingDir string) []string {
@@ -200,6 +253,8 @@ func main() {
 	var desktopApp *desktopui.App
 	var pendingURLs, pendingFiles []string
 	launchArgs := append([]string(nil), os.Args...)
+	launchWorkingDir, _ := os.Getwd()
+	forwardedLaunchFiles := newLaunchFileDedupe()
 
 	handleURL := func(raw string) {
 		if desktopApp != nil {
@@ -223,6 +278,9 @@ func main() {
 		handleURL(raw)
 	})
 	mygo.App.OnOpenFile(func(path string) {
+		if forwardedLaunchFiles.consume(path) {
+			return
+		}
 		mu.Lock()
 		if desktopApp == nil {
 			pendingFiles = append(pendingFiles, path)
@@ -238,7 +296,7 @@ func main() {
 			desktopApp.Window.Focus()
 		}
 		// MyGo forwards os.Args[1:], so every entry is a real argument.
-		handleArgs(withoutForwardedFiles(resolveLaunchArgs(args, workingDir)))
+		handleSecondInstanceArgs(args, workingDir, desktopApp != nil, forwardedLaunchFiles, handleArgs)
 	})
 
 	mygo.App.WhenReady(func() {
@@ -288,7 +346,7 @@ func main() {
 		desktopApp.AttachWindow(win)
 		openkara.TraceStartup("window integration attached")
 		if len(launchArgs) > 1 {
-			handleArgs(withoutForwardedFiles(launchArgs[1:]))
+			handleArgs(launchArgs[1:])
 		}
 		mu.Lock()
 		pending := append([]string(nil), pendingURLs...)
@@ -299,8 +357,14 @@ func main() {
 		for _, raw := range pending {
 			handleURL(raw)
 		}
+		launchArgFiles := map[string]bool{}
+		for _, arg := range launchArgs[1:] {
+			launchArgFiles[arg] = true
+		}
 		for _, path := range files {
-			handleArgs([]string{path})
+			if !launchArgFiles[path] {
+				handleArgs([]string{path})
+			}
 		}
 	})
 
@@ -314,6 +378,7 @@ func main() {
 	mygo.App.OnBeforeQuit(closeDesktop)
 	mygo.App.OnWillQuit(closeDesktop)
 
+	forwardedLaunchFiles.remember(launchArgs[1:], launchWorkingDir)
 	if err := mygo.App.Run(); err != nil {
 		log.Fatal(err)
 	}
