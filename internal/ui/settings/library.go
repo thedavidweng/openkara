@@ -106,25 +106,24 @@ func libraryRow(store *appstate.Store, theme uikit.Theme, lib model.RegisteredLi
 				if lib.Kind == model.LibraryKindRemote && lib.Provider != nil {
 					location = remoteProviderName(store, *lib.Provider) + " · " + location
 				}
-				if active() && (lib.Kind == model.LibraryKindRemote || lib.Kind == model.LibraryKindSyncedFolder) {
+				if remoteDriveReauthorizationNeeded(store, lib, active()) {
+					location += "\n" + tr(store, "settings.library.driveNeedsAllFilesAccess")
+				} else if active() && (lib.Kind == model.LibraryKindRemote || lib.Kind == model.LibraryKindSyncedFolder) {
 					if sync := syncStateText(store, store.RemoteState.Get()); sync != "" {
 						location += "\n" + sync
 					}
 				}
-				if remoteDriveReauthorizationNeeded(store, lib, active()) {
-					location += "\n" + tr(store, "settings.library.driveNeedsAllFilesAccess")
-				}
 				return location
 			}).Style(style.FontSize(theme.Type.Caption+1), style.TextColor(theme.TextDim), style.LineHeight(1.25))
 			ui.Show(func() bool { return len(remoteSnapshotChoicesFor(store, lib, active())) != 0 }, func() {
-				ui.Column().Style(style.Width(style.Fill), style.Gap(6), style.Padding(5, 0, 0, 0)).Children(func() {
+				ui.Column().Style(style.Width(style.Fill), style.Gap(6), style.Padding(6, 0, 0, 0)).Children(func() {
 					ui.Text(trd(store, "settings.library.snapshotChoiceNeeded")).Style(style.FontSize(theme.Type.Caption+1), style.TextColor(theme.Text), style.LineHeight(1.25))
-					ui.For(func() []remote.ObjectChoice { return remoteSnapshotChoicesFor(store, lib, active()) }, func(choice remote.ObjectChoice) string { return choice.ID }, func(choice remote.ObjectChoice) {
-						details := snapshotChoiceDetails(choice)
-						action := tr(store, "settings.library.useSnapshotCopy")
-						label := action + " · " + details
-						ui.Button("").Label(label).OnClick(func() { chooseRemoteSnapshot(store, lib.ID, choice.ID) }).Style(style.Width(style.Fill), style.Align(style.Start), style.Padding(7, 9), style.BorderWidth(1), style.BorderColor(style.Palette.Border)).Children(func() {
-							ui.Text(label).Style(style.FontSize(theme.Type.Caption+1), style.TextColor(theme.Text))
+					ui.Column().Style(style.Width(style.Fill), style.BorderWidth(1), style.BorderColor(theme.Border), style.Radius(8)).Children(func() {
+						ui.For(func() []remote.ObjectChoice { return remoteSnapshotChoicesFor(store, lib, active()) }, func(choice remote.ObjectChoice) string { return choice.ID }, func(choice remote.ObjectChoice) {
+							ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(12), style.Padding(4, 4, 4, 10)).Children(func() {
+								ui.Text(snapshotChoiceDetails(choice)).Style(style.Grow(1), style.FontSize(theme.Type.Caption+1), style.TextColor(theme.Text))
+								textButton(trd(store, "settings.library.useSnapshotCopy"), func() { chooseRemoteSnapshot(store, lib.ID, choice.ID) }).Label(tr(store, "settings.library.useSnapshotCopy") + " · " + snapshotChoiceDetails(choice))
+							})
 						})
 					})
 				})
@@ -489,7 +488,12 @@ func syncStatusSection(store *appstate.Store, theme uikit.Theme, integrity *ui.S
 			row := ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(12), style.Padding(5, 0))
 			row.Children(func() {
 				ui.Column().Style(style.Grow(1), style.MinWidth(0.01), style.Gap(1)).Children(func() {
-					ui.Text(func() string { return syncStateText(store, store.RemoteState.Get()) }).Style(style.FontSize(theme.Type.Body), style.TextColor(theme.Text))
+					ui.Text(func() string {
+						if store.RemoteReauthorizationNeeded.Get() {
+							return tr(store, "settings.library.driveNeedsAllFilesAccess")
+						}
+						return syncStateText(store, store.RemoteState.Get())
+					}).Style(style.FontSize(theme.Type.Body), style.TextColor(theme.Text), style.LineHeight(1.25))
 					ui.Show(func() bool { return store.RemoteReconcile.Get().Running }, func() {
 						ui.Text(func() string {
 							store.Locale.Get()
