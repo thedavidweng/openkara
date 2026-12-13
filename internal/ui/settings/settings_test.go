@@ -984,6 +984,36 @@ func TestRemoteLibraryRowOffersRefreshAndReauthorize(t *testing.T) {
 	}
 }
 
+func TestSyncedFolderLibraryRowOffersRefresh(t *testing.T) {
+	store := testStore(t)
+	active := "lib-active"
+	store.LibraryStatus.Set(appstate.LibraryStatus{
+		Ready: true,
+		Registry: model.LibraryRegistrySnapshot{
+			ActiveLibraryID: &active,
+			Libraries:       []model.RegisteredLibrary{{Kind: model.LibraryKindSyncedFolder, ID: active, DisplayName: "Synced", RootPath: t.TempDir()}},
+		},
+	})
+	tester := openSettings(t, store)
+	if err := tester.Click("More actions for Synced"); err != nil {
+		t.Fatalf("open synced folder actions: %v", err)
+	}
+	frame(t, tester)
+	labels := tester.Menu()
+	if len(labels) == 0 {
+		labels = tester.Texts()
+	}
+	found := false
+	for _, label := range labels {
+		if label == "Refresh remote repository" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("synced folder refresh action missing from %v", labels)
+	}
+}
+
 func TestReauthorizeCloudFlowPrefillsConnection(t *testing.T) {
 	store := testStore(t)
 	provider := model.RemoteProviderWebDAV
