@@ -255,6 +255,7 @@ func (c *AppConfig) ActiveLibrary() *model.RegisteredLibrary {
 
 func cloneConfig(c AppConfig) AppConfig {
 	c.Libraries = append([]model.RegisteredLibrary(nil), c.Libraries...)
+	c.DismissedBanners = append([]string(nil), c.DismissedBanners...)
 	for i := range c.Libraries {
 		if c.Libraries[i].ConnectionConfig != nil {
 			connection := *c.Libraries[i].ConnectionConfig
@@ -303,8 +304,13 @@ func (m *Manager) Config() AppConfig {
 func (m *Manager) Update(fn func(*AppConfig)) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	fn(&m.cfg)
-	return saveLocked(m.dir, &m.cfg)
+	next := cloneConfig(m.cfg)
+	fn(&next)
+	if err := saveLocked(m.dir, &next); err != nil {
+		return err
+	}
+	m.cfg = next
+	return nil
 }
 func (m *Manager) Save() error {
 	m.mu.Lock()

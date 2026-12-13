@@ -591,6 +591,23 @@ func TestBannerHostCloseReturnsWhenPersistenceFails(t *testing.T) {
 	if !tester.HasText(missing) {
 		t.Fatal("failed dismissal hid the banner without a way to retry")
 	}
+	if err := os.Remove(dir); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	marker := true
+	if err := cfg.Update(func(c *config.AppConfig) { c.HideUpgradeAll = &marker }); err != nil {
+		t.Fatal(err)
+	}
+	reloaded, err := config.Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := reloaded.Config().DismissedBanners; len(got) != 0 {
+		t.Fatalf("later settings save persisted the failed dismissal: %+v", got)
+	}
 }
 
 func TestBannerHostReplacementNotice(t *testing.T) {
