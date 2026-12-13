@@ -419,6 +419,9 @@ func TestReauthorizeWebDAVLibraryRenewsCredentials(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
+	if err := saveState(svc.statePath("remote"), libraryState{ObjectIDs: map[string]string{snapshotObject: "picked-under-old-grant"}}); err != nil {
+		t.Fatal(err)
+	}
 	auth, err := svc.BeginAuth(ctx, provider, model.RemoteConnectionConfig{Type: provider, ServerURL: server.URL, CredentialKey: "new", WebDAVPassword: "new-pass"})
 	if err != nil || auth.SessionID == "" {
 		t.Fatalf("begin auth %#v %v", auth, err)
@@ -434,6 +437,9 @@ func TestReauthorizeWebDAVLibraryRenewsCredentials(t *testing.T) {
 	updated := cfg.Config().Libraries[0]
 	if updated.AccountID != "new" || updated.ConnectionConfig.CredentialKey != "new" {
 		t.Fatalf("updated library %#v", updated)
+	}
+	if ids := loadState(svc.statePath("remote")).ObjectIDs; len(ids) != 0 {
+		t.Fatalf("copies remembered under the old grant survived reauthorization: %v", ids)
 	}
 }
 

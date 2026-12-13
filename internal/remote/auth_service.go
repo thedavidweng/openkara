@@ -217,7 +217,14 @@ func (s *Service) ReauthorizeRemoteLibrary(ctx context.Context, libraryID string
 	if candidate.Provider != model.RemoteProviderWebDAV && current.AccountID != "" && account != current.AccountID {
 		return model.LibraryRegistrySnapshot{}, errors.New("remote authorization used a different account")
 	}
-	if _, _, err := store.Stat(ctx, snapshotObject); err != nil {
+	if _, _, err := store.Stat(ctx, snapshotObject); err != nil && !errors.Is(err, ErrChoiceNeeded) {
+		return model.LibraryRegistrySnapshot{}, err
+	}
+	// Copies remembered under the old grant were picked without seeing the
+	// whole folder, so the new grant chooses again.
+	state := loadState(s.statePath(libraryID))
+	state.ObjectIDs = nil
+	if err := saveState(s.statePath(libraryID), state); err != nil {
 		return model.LibraryRegistrySnapshot{}, err
 	}
 	if candidate.Provider == model.RemoteProviderWebDAV {
