@@ -285,6 +285,15 @@ func TestGoogleDriveListFilesRecursiveDuplicatesAndPages(t *testing.T) {
 			t.Fatalf("page too large: %#v", page)
 		}
 	}
+
+	mediaFiles, _ := collectListedFiles(t, provider, "media", 2)
+	mediaCounts := map[string]int{}
+	for _, file := range mediaFiles {
+		mediaCounts[file.Path]++
+	}
+	if mediaCounts["media/x.mp3"] != 2 || mediaCounts["media/sub/deep.flac"] != 1 || len(mediaFiles) != 3 {
+		t.Fatalf("media listing %#v", mediaFiles)
+	}
 }
 
 func TestListedFilesRejectInvalidFolder(t *testing.T) {
