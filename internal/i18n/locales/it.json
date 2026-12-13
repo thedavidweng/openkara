@@ -277,7 +277,7 @@
     "clearAll": "Svuota tutto",
     "empty": "La coda è vuota",
     "reorder": "Riordina {{title}}",
-    "dragToReorder": "Trascina per riordinare",
+    "dragToReorder": "Fai clic, poi usa i tasti freccia per riordinare.",
     "remove": "Rimuovi {{title}} dalla coda",
     "moveUp": "Sposta su",
     "moveDown": "Sposta giù",

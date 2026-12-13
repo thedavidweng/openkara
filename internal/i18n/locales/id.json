@@ -275,7 +275,7 @@
     "clearAll": "Kosongkan Semua",
     "empty": "Antrean kosong",
     "reorder": "Susun ulang {{title}}",
-    "dragToReorder": "Seret untuk menyusun ulang",
+    "dragToReorder": "Klik, lalu gunakan tombol panah untuk menyusun ulang.",
     "remove": "Hapus {{title}} dari antrean",
     "moveUp": "Naik",
     "moveDown": "Turun",

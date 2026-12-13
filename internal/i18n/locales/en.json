@@ -465,7 +465,7 @@
     "clearAll": "Clear All",
     "empty": "Queue is empty",
     "reorder": "Reorder {{title}}",
-    "dragToReorder": "Drag to reorder",
+    "dragToReorder": "Click, then use arrow keys to reorder.",
     "remove": "Remove {{title}} from queue",
     "moveUp": "Move Up",
     "moveDown": "Move Down",

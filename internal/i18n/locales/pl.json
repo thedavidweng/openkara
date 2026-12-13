@@ -278,7 +278,7 @@
     "clearAll": "Wyczyść wszystko",
     "empty": "Kolejka jest pusta",
     "reorder": "Zmień kolejność: {{title}}",
-    "dragToReorder": "Przeciągnij, aby zmienić kolejność",
+    "dragToReorder": "Kliknij, a następnie użyj klawiszy strzałek, aby zmienić kolejność.",
     "remove": "Usuń {{title}} z kolejki",
     "moveUp": "W górę",
     "moveDown": "W dół",

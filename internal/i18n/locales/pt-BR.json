@@ -277,7 +277,7 @@
     "clearAll": "Limpar tudo",
     "empty": "A fila está vazia",
     "reorder": "Reordenar {{title}}",
-    "dragToReorder": "Arraste para reordenar",
+    "dragToReorder": "Clique e use as setas para reordenar.",
     "remove": "Remover {{title}} da fila",
     "moveUp": "Mover para cima",
     "moveDown": "Mover para baixo",

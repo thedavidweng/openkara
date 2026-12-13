@@ -276,7 +276,7 @@
     "clearAll": "Tümünü Temizle",
     "empty": "Kuyruk boş",
     "reorder": "{{title}} sırasını değiştir",
-    "dragToReorder": "Sıralamak için sürükleyin",
+    "dragToReorder": "Tıklayın, ardından yeniden sıralamak için ok tuşlarını kullanın.",
     "remove": "{{title}} parçasını kuyruktan çıkar",
     "moveUp": "Yukarı Taşı",
     "moveDown": "Aşağı Taşı",

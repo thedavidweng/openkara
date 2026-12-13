@@ -275,7 +275,7 @@
     "clearAll": "Xóa tất cả",
     "empty": "Hàng chờ trống",
     "reorder": "Sắp xếp lại {{title}}",
-    "dragToReorder": "Kéo để sắp xếp",
+    "dragToReorder": "Nhấp, rồi dùng phím mũi tên để sắp xếp lại.",
     "remove": "Xóa {{title}} khỏi hàng chờ",
     "moveUp": "Chuyển lên",
     "moveDown": "Chuyển xuống",

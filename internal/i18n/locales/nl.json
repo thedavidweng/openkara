@@ -276,7 +276,7 @@
     "clearAll": "Alles wissen",
     "empty": "Wachtrij is leeg",
     "reorder": "{{title}} verplaatsen",
-    "dragToReorder": "Sleep om te verplaatsen",
+    "dragToReorder": "Klik en gebruik daarna de pijltjestoetsen om te verplaatsen.",
     "remove": "{{title}} uit wachtrij verwijderen",
     "moveUp": "Omhoog",
     "moveDown": "Omlaag",

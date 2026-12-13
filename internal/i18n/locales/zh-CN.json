@@ -324,7 +324,7 @@
     "clearAll": "清空",
     "empty": "队列为空",
     "reorder": "重新排序 {{title}}",
-    "dragToReorder": "拖动排序",
+    "dragToReorder": "点击后使用方向键重新排序。",
     "remove": "将 {{title}} 从队列中移除",
     "moveUp": "上移",
     "moveDown": "下移",

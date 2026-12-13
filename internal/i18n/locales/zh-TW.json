@@ -275,7 +275,7 @@
     "clearAll": "全部清除",
     "empty": "佇列是空的",
     "reorder": "重新排序 {{title}}",
-    "dragToReorder": "拖曳排序",
+    "dragToReorder": "點擊後使用方向鍵重新排序。",
     "remove": "從佇列移除 {{title}}",
     "moveUp": "上移",
     "moveDown": "下移",

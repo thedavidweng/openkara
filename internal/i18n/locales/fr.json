@@ -277,7 +277,7 @@
     "clearAll": "Tout effacer",
     "empty": "La file d'attente est vide",
     "reorder": "Réorganiser {{title}}",
-    "dragToReorder": "Faites glisser pour réorganiser",
+    "dragToReorder": "Cliquez, puis utilisez les flèches pour réorganiser.",
     "remove": "Retirer {{title}} de la file",
     "moveUp": "Monter",
     "moveDown": "Descendre",

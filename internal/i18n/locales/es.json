@@ -277,7 +277,7 @@
     "clearAll": "Vaciar todo",
     "empty": "La cola está vacía",
     "reorder": "Reordenar {{title}}",
-    "dragToReorder": "Arrastra para reordenar",
+    "dragToReorder": "Haz clic y usa las flechas para reordenar.",
     "remove": "Quitar {{title}} de la cola",
     "moveUp": "Subir",
     "moveDown": "Bajar",

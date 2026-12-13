@@ -275,7 +275,7 @@
     "clearAll": "모두 지우기",
     "empty": "대기열이 비어 있어요",
     "reorder": "{{title}} 순서 변경",
-    "dragToReorder": "드래그하여 순서 변경",
+    "dragToReorder": "클릭한 후 방향 키로 순서 변경",
     "remove": "{{title}}을(를) 대기열에서 제거",
     "moveUp": "위로",
     "moveDown": "아래로",
