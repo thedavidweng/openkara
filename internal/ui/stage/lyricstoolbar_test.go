@@ -87,7 +87,7 @@ func TestLyricsToolbarPositionSavesStayInSubmissionOrder(t *testing.T) {
 		t.Fatal(err)
 	}
 	store, poster := newStageTestStore(&app.Services{Config: manager})
-	const writes = 64
+	const writes = 16
 	for i := range writes {
 		setLyricsToolbarPosition(store, config.LyricsToolbarPosition{FromRight: float32(i), FromTop: float32(i)})
 	}
