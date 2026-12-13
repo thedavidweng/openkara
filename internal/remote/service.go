@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -919,6 +920,76 @@ type objectDeleter interface {
 	Delete(ctx context.Context, path string) error
 }
 
+type emptyFolderDeleter interface {
+	DeleteFolderIfEmpty(ctx context.Context, path string) error
+}
+
+func remoteOwnedObjectPaths(dbPath string) []string {
+	paths := []string{snapshotObject, ".openkara-library"}
+	if media, err := referencedMedia(dbPath); err == nil {
+		seen := map[string]bool{snapshotObject: true, ".openkara-library": true}
+		for _, ref := range media {
+			if !seen[ref.Path] {
+				seen[ref.Path] = true
+				paths = append(paths, ref.Path)
+			}
+		}
+	}
+	return paths
+}
+
+func remoteDeletionFolders(paths []string) []string {
+	set := map[string]bool{"media": true, "media-g": true, "stems": true, "artwork": true}
+	for _, objectPath := range paths {
+		for _, dir := range directoryChain(pathDir(objectPath)) {
+			set[dir] = true
+		}
+	}
+	out := make([]string, 0, len(set))
+	for dir := range set {
+		out = append(out, dir)
+	}
+	sort.Slice(out, func(i, j int) bool {
+		idepth, jdepth := strings.Count(out[i], "/"), strings.Count(out[j], "/")
+		if idepth != jdepth {
+			return idepth > jdepth
+		}
+		return out[i] < out[j]
+	})
+	return append(out, "")
+}
+
+func pathDir(objectPath string) string {
+	dir := filepath.ToSlash(filepath.Dir(filepath.FromSlash(objectPath)))
+	if dir == "." {
+		return ""
+	}
+	return dir
+}
+
+func deleteRemoteOwnedObjects(ctx context.Context, store Store, dbPath string) error {
+	deleter, ok := store.(objectDeleter)
+	if !ok {
+		return errors.New("remote provider does not support deletion")
+	}
+	var firstErr error
+	remember := func(err error) {
+		if err != nil && !errors.Is(err, ErrNotFound) && firstErr == nil {
+			firstErr = err
+		}
+	}
+	paths := remoteOwnedObjectPaths(dbPath)
+	for _, objectPath := range paths {
+		remember(deleter.Delete(ctx, objectPath))
+	}
+	if folders, ok := store.(emptyFolderDeleter); ok {
+		for _, dir := range remoteDeletionFolders(paths) {
+			remember(folders.DeleteFolderIfEmpty(ctx, dir))
+		}
+	}
+	return firstErr
+}
+
 // DeleteLibrary unregisters a synced repository. deleteRemote also asks the
 // provider to delete the hosted repository contents; access failures do not
 // block local cleanup and are reported through RemoteRepositoryDeleted=false.
@@ -949,9 +1020,7 @@ func (s *Service) DeleteLibrary(ctx context.Context, libraryID string, deleteRem
 			store, err = s.providerFor(ctx, *victim)
 		}
 		if err == nil {
-			if deleter, ok := store.(objectDeleter); ok {
-				remoteDeleted = deleter.Delete(ctx, "") == nil
-			}
+			remoteDeleted = deleteRemoteOwnedObjects(ctx, store, liveDBPath(s.dbRootFor(*victim))) == nil
 		}
 		deleted = &remoteDeleted
 	}

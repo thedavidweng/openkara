@@ -118,16 +118,24 @@ func TestFilesystemConflict(t *testing.T) {
 	}
 }
 
-func TestDropboxDeleteShape(t *testing.T) {
-	var body string
+func TestDropboxDeleteEmptyRootShape(t *testing.T) {
+	var listBody, deleteBody string
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodPost || r.URL.Path != "/2/files/delete_v2" {
+		if r.Method != http.MethodPost {
 			w.WriteHeader(404)
 			return
 		}
 		data, _ := io.ReadAll(r.Body)
-		body = string(data)
-		_, _ = io.WriteString(w, `{"metadata":{".tag":"folder","name":"repo"}}`)
+		switch r.URL.Path {
+		case "/2/files/list_folder":
+			listBody = string(data)
+			_, _ = io.WriteString(w, `{"entries":[],"cursor":"","has_more":false}`)
+		case "/2/files/delete_v2":
+			deleteBody = string(data)
+			_, _ = io.WriteString(w, `{"metadata":{".tag":"folder","name":"repo"}}`)
+		default:
+			w.WriteHeader(404)
+		}
 	}))
 	defer server.Close()
 	t.Setenv("OPENKARA_DROPBOX_API_BASE", server.URL)
@@ -135,20 +143,55 @@ func TestDropboxDeleteShape(t *testing.T) {
 	if err := p.Delete(context.Background(), ""); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(body, `"path":"/repo"`) {
-		t.Fatalf("delete body %s", body)
+	if !strings.Contains(listBody, `"path":"/repo"`) {
+		t.Fatalf("list body %s", listBody)
+	}
+	if !strings.Contains(deleteBody, `"path":"/repo"`) {
+		t.Fatalf("delete body %s", deleteBody)
 	}
 }
 
-func TestWebDAVDeleteShape(t *testing.T) {
-	deletedPath := ""
+func TestDropboxDeleteRootKeepsUnknownEntries(t *testing.T) {
+	deletes := 0
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method == http.MethodDelete {
-			deletedPath = r.URL.Path
-			w.WriteHeader(204)
+		if r.Method != http.MethodPost {
+			w.WriteHeader(404)
 			return
 		}
-		w.WriteHeader(404)
+		switch r.URL.Path {
+		case "/2/files/list_folder":
+			_, _ = io.WriteString(w, `{"entries":[{".tag":"file","name":"keep.txt"}],"cursor":"","has_more":false}`)
+		case "/2/files/delete_v2":
+			deletes++
+			_, _ = io.WriteString(w, `{"metadata":{".tag":"folder","name":"repo"}}`)
+		default:
+			w.WriteHeader(404)
+		}
+	}))
+	defer server.Close()
+	t.Setenv("OPENKARA_DROPBOX_API_BASE", server.URL)
+	p := NewDropboxProvider("/repo", staticTokenProvider("token"), server.Client())
+	if err := p.Delete(context.Background(), ""); err != nil {
+		t.Fatal(err)
+	}
+	if deletes != 0 {
+		t.Fatal("non-empty Dropbox root was deleted")
+	}
+}
+
+func TestWebDAVDeleteEmptyRootShape(t *testing.T) {
+	deletedPath := ""
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method {
+		case "PROPFIND":
+			w.WriteHeader(207)
+			_, _ = io.WriteString(w, `<?xml version="1.0"?><multistatus xmlns="DAV:"><response><href>/repo/</href></response></multistatus>`)
+		case http.MethodDelete:
+			deletedPath = r.URL.Path
+			w.WriteHeader(204)
+		default:
+			w.WriteHeader(404)
+		}
 	}))
 	defer server.Close()
 	p, err := NewWebDAVProvider(server.URL+"/repo/", "u", "p", server.Client())
@@ -160,5 +203,32 @@ func TestWebDAVDeleteShape(t *testing.T) {
 	}
 	if deletedPath != "/repo" && deletedPath != "/repo/" {
 		t.Fatalf("WebDAV deleted %q", deletedPath)
+	}
+}
+
+func TestWebDAVDeleteRootKeepsUnknownEntries(t *testing.T) {
+	deletes := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method {
+		case "PROPFIND":
+			w.WriteHeader(207)
+			_, _ = io.WriteString(w, `<?xml version="1.0"?><multistatus xmlns="DAV:"><response><href>/repo/</href></response><response><href>/repo/keep.txt</href></response></multistatus>`)
+		case http.MethodDelete:
+			deletes++
+			w.WriteHeader(204)
+		default:
+			w.WriteHeader(404)
+		}
+	}))
+	defer server.Close()
+	p, err := NewWebDAVProvider(server.URL+"/repo/", "u", "p", server.Client())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := p.Delete(context.Background(), ""); err != nil {
+		t.Fatal(err)
+	}
+	if deletes != 0 {
+		t.Fatal("non-empty WebDAV root was deleted")
 	}
 }
