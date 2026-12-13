@@ -251,8 +251,11 @@ func bannerView(store *appstate.Store, spec bannerSpec) {
 }
 
 func dismissBanner(store *appstate.Store, key string) {
-	store.DismissedBanners.Set(append(slices.Clone(store.DismissedBanners.Peek()), key))
-	persistConfig(store, tr(store, "common.close"), func(c *config.AppConfig) { c.DismissedBanners = append(c.DismissedBanners, key) })
+	before := slices.Clone(store.DismissedBanners.Peek())
+	store.DismissedBanners.Set(append(slices.Clone(before), key))
+	if err := persistConfig(store, tr(store, "common.close"), func(c *config.AppConfig) { c.DismissedBanners = append(c.DismissedBanners, key) }); err != nil {
+		store.DismissedBanners.Set(before)
+	}
 }
 
 func resolveRemoteConflict(store *appstate.Store, keepLocal bool) {

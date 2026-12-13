@@ -85,13 +85,15 @@ func cfgSig[T comparable](store *appstate.Store, fallback T, read func(*config.A
 	return ui.NewSignal(fallback)
 }
 
-func persistConfig(store *appstate.Store, action string, mutate func(*config.AppConfig)) {
+func persistConfig(store *appstate.Store, action string, mutate func(*config.AppConfig)) error {
 	if store.Services == nil || store.Services.Config == nil {
-		return
+		return nil
 	}
 	if err := store.Services.Config.Update(mutate); err != nil {
 		store.ReportError(action, err)
+		return err
 	}
+	return nil
 }
 
 func runList[T any](store *appstate.Store, label string, fetch func(context.Context) ([]T, error), set func([]T)) {

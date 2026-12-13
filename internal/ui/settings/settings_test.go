@@ -563,6 +563,36 @@ func TestBannerHostInformationBannersCloseForGood(t *testing.T) {
 	}
 }
 
+func TestBannerHostCloseReturnsWhenPersistenceFails(t *testing.T) {
+	dir := t.TempDir()
+	cfg, err := config.Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	store := appstate.NewStore(&app.Services{I18n: i18n.Must("en"), Config: cfg}, func(fn func()) { fn() })
+	store.ModelBootstrap.Set(model.ModelBootstrapStatus{State: model.ModelBootstrapReady})
+	tester := ui.NewTester(func() { BannerHost(store) }, 1100, 200)
+	defer tester.Close()
+	frame(t, tester)
+	const missing = "Separation engine required for AI stem separation."
+	if !tester.HasText(missing) {
+		t.Fatalf("missing-engine banner absent; texts: %v", tester.Texts())
+	}
+	if err := os.RemoveAll(dir); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(dir, []byte("not a directory"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := tester.Click("Close"); err != nil {
+		t.Fatal(err)
+	}
+	frame(t, tester)
+	if !tester.HasText(missing) {
+		t.Fatal("failed dismissal hid the banner without a way to retry")
+	}
+}
+
 func TestBannerHostReplacementNotice(t *testing.T) {
 	store := testStore(t)
 	store.SourceReplacementNotice.Set([]model.RetiredSource{{SourceID: "one", Name: "One", Version: "1.0.0"}, {SourceID: "two", Name: "Two", Version: "2.0.0"}})
