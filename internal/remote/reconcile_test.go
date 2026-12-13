@@ -113,6 +113,15 @@ func TestRemoteReconcileReportsMissingPrimaryWithoutPublishing(t *testing.T) {
 	if got := store.snapshotPuts.Load(); got != 0 {
 		t.Fatalf("snapshot publishes %d, want 0", got)
 	}
+	db := openRuntimeDBForTest(t, svc, lib)
+	defer db.Close()
+	song, err := db.GetSong(ctx, "missing-song")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if song == nil {
+		t.Fatal("missing media song was deleted automatically")
+	}
 }
 
 func TestRemoteMissingEntriesCanBeRemoved(t *testing.T) {
