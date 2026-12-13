@@ -51,3 +51,25 @@ func TestResolveLaunchArgsUsesSenderWorkingDirectory(t *testing.T) {
 		t.Fatalf("resolved launch args = %#v", got)
 	}
 }
+
+func TestLaunchFileDedupeConsumesForwardedFilesOnce(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.Mkdir(filepath.Join(dir, "music"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	song := filepath.Join(dir, "music", "song.mp3")
+	if err := os.WriteFile(song, []byte("audio"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	dedupe := newLaunchFileDedupe()
+	dedupe.remember([]string{filepath.Join("music", "song.mp3"), filepath.Join("music", "missing.mp3"), filepath.Join("music", "song.cdg")}, dir)
+	if !dedupe.consume(song) {
+		t.Fatal("forwarded song was not deduplicated")
+	}
+	if dedupe.consume(song) {
+		t.Fatal("forwarded song was deduplicated twice")
+	}
+	if dedupe.consume(filepath.Join(dir, "music", "missing.mp3")) || dedupe.consume(filepath.Join(dir, "music", "song.cdg")) {
+		t.Fatal("unforwarded files were deduplicated")
+	}
+}
