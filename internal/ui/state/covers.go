@@ -75,9 +75,6 @@ func CoverBytesFromSong(store *Store, song *model.Song, size model.CoverArtSize)
 	if song == nil {
 		return nil
 	}
-	if len(song.CoverArt) != 0 {
-		return song.CoverArt
-	}
 	path := ""
 	if size == model.CoverArtThumb && song.ArtworkThumbPath != nil {
 		path = *song.ArtworkThumbPath
@@ -97,11 +94,10 @@ func CoverBytesFromSong(store *Store, song *model.Song, size model.CoverArtSize)
 }
 
 // CoverBitmap returns cached artwork and loads missing disk/service artwork in
-// the background. Embedded bytes are decoded synchronously because they are
-// already in memory; negative results stay marked so scrolling does not retry
+// the background. Negative results stay marked so scrolling does not retry
 // missing files every frame.
 func (s *Store) CoverBitmap(song *model.Song, size model.CoverArtSize) *ui.Bitmap {
-	if s == nil || song == nil || (!song.HasCoverArt && len(song.CoverArt) == 0 && song.ArtworkThumbPath == nil && song.ArtworkPreviewPath == "") {
+	if s == nil || song == nil || (!song.HasCoverArt && song.ArtworkThumbPath == nil && song.ArtworkPreviewPath == "") {
 		return nil
 	}
 	key := coverCacheKey{hash: song.Hash, size: size}
@@ -110,12 +106,6 @@ func (s *Store) CoverBitmap(song *model.Song, size model.CoverArtSize) *ui.Bitma
 	coverCache.Unlock()
 	if bitmap != nil {
 		return bitmap
-	}
-	if len(song.CoverArt) != 0 {
-		if bitmap := decodeCoverBitmap(song.CoverArt, size); bitmap != nil {
-			s.storeCoverBitmap(key, bitmap)
-			return bitmap
-		}
 	}
 	coverCache.Lock()
 	if _, ok := coverCache.items[key]; ok {

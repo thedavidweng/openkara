@@ -449,6 +449,28 @@ func (s *Service) ManagedObjectExists(ctx context.Context, objectPath string) (b
 	return true, nil
 }
 
+// ReadArtwork fetches an artwork object of the active remote library through
+// the media cache.
+func (s *Service) ReadArtwork(ctx context.Context, objectPath string) ([]byte, error) {
+	if err := ValidateObjectPath(objectPath); err != nil || !strings.HasPrefix(objectPath, "artwork/") {
+		return nil, ErrIntegrity
+	}
+	lib := s.findLibrary(s.activeLibraryID())
+	if lib == nil || lib.Kind != model.LibraryKindRemote {
+		return nil, errors.New("no active cloud remote library")
+	}
+	rt, err := s.runtimeFor(ctx, *lib)
+	if err != nil {
+		return nil, err
+	}
+	reader, err := s.cache.OpenRangeReader(ctx, rt.store, lib.ID, objectPath, 0)
+	if err != nil {
+		return nil, err
+	}
+	defer reader.Close()
+	return io.ReadAll(reader)
+}
+
 func (s *Service) CheckLibrary(ctx context.Context, libraryID string) error {
 	lib := s.findLibrary(libraryID)
 	if lib == nil {

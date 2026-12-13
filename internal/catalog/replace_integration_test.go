@@ -28,7 +28,7 @@ func (f *sqlImportLibrary) ImportSongs(ctx context.Context, paths []string, opti
 		if err != nil {
 			return out, err
 		}
-		_, err = db.ExecContext(ctx, `INSERT OR REPLACE INTO songs(hash,file_path,title,artist,album,duration_ms,cover_art,imported_at,original_ext) VALUES(?,?,?,?,?,?,?,?,?)`, hash, "media/"+hash+".bin", nil, nil, nil, 0, nil, 1, "bin")
+		_, err = db.ExecContext(ctx, `INSERT OR REPLACE INTO songs(hash,file_path,title,artist,album,duration_ms,imported_at,original_ext) VALUES(?,?,?,?,?,?,?,?)`, hash, "media/"+hash+".bin", nil, nil, nil, 0, 1, "bin")
 		_ = db.Close()
 		if err != nil {
 			return out, err

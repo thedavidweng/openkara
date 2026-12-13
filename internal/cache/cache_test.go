@@ -99,31 +99,6 @@ func TestLegacyNotNullSongSchemaRebuildKeepsArtworkColumns(t *testing.T) {
 	}
 }
 
-func TestWaveformValidation(t *testing.T) {
-	ctx := context.Background()
-	db := openTest(t)
-	if err := db.UpsertSong(ctx, song("w", "Wave")); err != nil {
-		t.Fatal(err)
-	}
-	peaks := make([]float32, 24)
-	for i := range peaks {
-		peaks[i] = float32(i) / 23
-	}
-	if err := db.SaveWaveform(ctx, "w", 24, peaks); err != nil {
-		t.Fatal(err)
-	}
-	got, err := db.GetWaveform(ctx, "w", 24)
-	if err != nil || len(got) != 24 || got[23] != 1 {
-		t.Fatalf("get waveform: %v %#v", err, got)
-	}
-	if err := db.SaveWaveform(ctx, "w", 24, peaks[:23]); err == nil {
-		t.Fatal("mismatched peaks accepted")
-	}
-	if got, err := db.GetWaveform(ctx, "w", 23); err != nil || got != nil {
-		t.Fatal("invalid bucket count must miss cache")
-	}
-}
-
 func TestPlaylistAndRotation(t *testing.T) {
 	ctx := context.Background()
 	db := openTest(t)

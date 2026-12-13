@@ -261,9 +261,8 @@ func TestAppEndToEnd(t *testing.T) {
 	if err != nil || len(waveform.Peaks) != 24 {
 		t.Fatalf("waveform: %v %+v", err, waveform)
 	}
-	cachedPeaks, err := rt.Services.Library.GetWaveformCache(ctx, song.Hash, 24)
-	if err != nil || len(cachedPeaks) != 24 {
-		t.Fatalf("runtime did not save waveform cache: %v %d", err, len(cachedPeaks))
+	if st, err := os.Stat(filepath.Join(appDataDir, "waveforms", song.Hash+"-24.f32")); err != nil || st.Size() != 24*4 {
+		t.Fatalf("runtime did not save waveform cache: %v", err)
 	}
 	if len(players()) != 1 {
 		t.Fatalf("headless players after load = %d", len(players()))

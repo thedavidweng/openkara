@@ -4,6 +4,7 @@ import (
 	"archive/zip"
 	"bytes"
 	"context"
+	"database/sql"
 	"encoding/binary"
 	"image"
 	"image/color"
@@ -246,7 +247,7 @@ func TestMetadataFlagsSearchCoverAndProperties(t *testing.T) {
 	if props.Format != "WAV" || props.DurationMS != 500 || props.SampleRateHz == nil || *props.SampleRateHz != 8000 {
 		t.Fatalf("properties: %+v", props)
 	}
-	if cover, err := s.CoverArt(ctx, id, model.CoverArtOriginal); err != nil || cover != nil {
+	if cover, err := s.CoverArt(ctx, id, model.CoverArtPreview); err != nil || cover != nil {
 		t.Fatalf("cover absent should be nil: %v %d", err, len(cover))
 	}
 }
@@ -506,7 +507,7 @@ func TestPlaylistRenameAndDeleteService(t *testing.T) {
 	}
 }
 
-func TestCoverArtDerivativeRepairFromDatabase(t *testing.T) {
+func TestOpenMovesDatabaseCoverArtToFiles(t *testing.T) {
 	ctx := context.Background()
 	cfgDir := t.TempDir()
 	libroot := filepath.Join(t.TempDir(), "library")
@@ -531,9 +532,25 @@ func TestCoverArtDerivativeRepairFromDatabase(t *testing.T) {
 	}
 	rel := "media/" + hash + ".wav"
 	ext := "wav"
-	err = cdb.UpsertSong(ctx, &model.Song{Hash: hash, FilePath: &rel, AudioSourceKind: model.AudioSourceOriginal, Title: &rel, DurationMS: 1, CoverArt: cover, ImportedAt: 1, OriginalExt: &ext})
+	err = cdb.UpsertSong(ctx, &model.Song{Hash: hash, FilePath: &rel, AudioSourceKind: model.AudioSourceOriginal, Title: &rel, DurationMS: 1, ImportedAt: 1, OriginalExt: &ext})
 	if err != nil {
 		t.Fatal(err)
+	}
+	// Recreate the schema 7 layout: covers as blobs, waveforms in a table,
+	// and pages freed by deleted rows.
+	if _, err := cdb.ExecContext(ctx, `PRAGMA auto_vacuum = NONE; VACUUM;
+		ALTER TABLE songs ADD COLUMN cover_art BLOB;
+		CREATE TABLE waveforms (song_hash TEXT NOT NULL, buckets INTEGER NOT NULL, peaks BLOB NOT NULL, PRIMARY KEY (song_hash, buckets));
+		CREATE TABLE filler (data BLOB); INSERT INTO filler VALUES (zeroblob(200000)); DROP TABLE filler;
+		PRAGMA user_version = 7`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := cdb.ExecContext(ctx, `UPDATE songs SET cover_art=? WHERE hash=?`, cover, hash); err != nil {
+		t.Fatal(err)
+	}
+	var free int
+	if err := cdb.QueryRowContext(ctx, `PRAGMA freelist_count`).Scan(&free); err != nil || free == 0 {
+		t.Fatalf("fixture should have free pages: %v %d", err, free)
 	}
 	cdb.Close()
 	cfg, err := config.Open(cfgDir)
@@ -564,9 +581,24 @@ func TestCoverArtDerivativeRepairFromDatabase(t *testing.T) {
 	if err != nil || cfgImg.Width != PreviewSize {
 		t.Fatalf("preview: %v %#v", err, cfgImg)
 	}
-	original, err := s.CoverArt(ctx, hash, model.CoverArtOriginal)
-	if err != nil || !bytes.Equal(original, cover) {
-		t.Fatalf("original changed: %v", err)
+	raw, err := sql.Open("sqlite", cache.SQLiteDSN(r.DBPath()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer raw.Close()
+	var version, blobs, autoVacuum int
+	for query, target := range map[string]*int{
+		`PRAGMA user_version`:   &version,
+		`PRAGMA freelist_count`: &free,
+		`PRAGMA auto_vacuum`:    &autoVacuum,
+		`SELECT (SELECT COUNT(*) FROM pragma_table_info('songs') WHERE name='cover_art') + (SELECT COUNT(*) FROM sqlite_master WHERE name='waveforms')`: &blobs,
+	} {
+		if err := raw.QueryRow(query).Scan(target); err != nil {
+			t.Fatalf("%s: %v", query, err)
+		}
+	}
+	if version != 8 || blobs != 0 || free != 0 || autoVacuum != 1 {
+		t.Fatalf("migrated database: version=%d blobs=%d free=%d auto_vacuum=%d", version, blobs, free, autoVacuum)
 	}
 }
 
@@ -1106,5 +1138,52 @@ func TestRevealTargetsResolveMediaAndStemAvailability(t *testing.T) {
 	}
 	if targets.SongFile.Available || targets.SongFile.Path != nil {
 		t.Fatalf("remote song target %#v", targets.SongFile)
+	}
+}
+
+func TestCoverArtFetchesMissingArtworkFile(t *testing.T) {
+	ctx := context.Background()
+	libroot := filepath.Join(t.TempDir(), "library")
+	r, err := CreateRoot(libroot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cdb, err := cache.Open(r.DBPath())
+	if err != nil {
+		t.Fatal(err)
+	}
+	thumb, preview := "artwork/ab/thumb_ab_80.jpg", "artwork/ab/preview_ab_256.jpg"
+	if err := cdb.UpsertSong(ctx, &model.Song{Hash: "h", AudioSourceKind: model.AudioSourceOriginal, ImportedAt: 1}); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := cdb.ReplaceArtworkPaths(ctx, "h", &thumb, &preview); err != nil {
+		t.Fatal(err)
+	}
+	cdb.Close()
+	cfg, err := config.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := NewService(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	if _, err := s.AddLocalLibrary(ctx, libroot); err != nil {
+		t.Fatal(err)
+	}
+	var asked []string
+	s.SetRemoteObjectReader(func(_ context.Context, rel string) ([]byte, error) {
+		asked = append(asked, rel)
+		return []byte("jpeg"), nil
+	})
+	for range 2 {
+		got, err := s.CoverArt(ctx, "h", model.CoverArtThumb)
+		if err != nil || string(got) != "jpeg" {
+			t.Fatalf("cover: %v %q", err, got)
+		}
+	}
+	if len(asked) != 1 || asked[0] != thumb {
+		t.Fatalf("remote reads %v, want one read of %s", asked, thumb)
 	}
 }

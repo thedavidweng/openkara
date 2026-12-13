@@ -152,6 +152,7 @@ func NewRuntime(ctx context.Context, opts RuntimeOptions) (*Runtime, error) {
 	})
 	librarySvc.SetMutationHook(remoteSvc.MarkDirty)
 	librarySvc.SetRemoteObjectExistsHook(remoteSvc.ManagedObjectExists)
+	librarySvc.SetRemoteObjectReader(remoteSvc.ReadArtwork)
 
 	sourcesRoot := filepath.Join(appDataDir, config.StreamingSourcesDirName)
 	if cfg.Config().StreamingSourcesICloud {
@@ -216,18 +217,7 @@ func NewRuntime(ctx context.Context, opts RuntimeOptions) (*Runtime, error) {
 			paths := stemPathsFromCacheEntry(entry, activeLibraryRoot(cfg.Config()))
 			return paths, usableStemPaths(paths), nil
 		})),
-		audio.WithWaveformCache(
-			func(ctx context.Context, songID string, buckets int) (model.WaveformData, bool, error) {
-				peaks, err := librarySvc.GetWaveformCache(ctx, songID, buckets)
-				if err != nil || len(peaks) != buckets {
-					return model.WaveformData{}, false, err
-				}
-				return model.WaveformData{Peaks: peaks, Buckets: buckets}, true, nil
-			},
-			func(ctx context.Context, songID string, buckets int, wf model.WaveformData) error {
-				return librarySvc.SaveWaveformCache(ctx, songID, buckets, wf.Peaks)
-			},
-		),
+		audio.WithWaveformCache(audio.WaveformFileCache(filepath.Join(appDataDir, "waveforms"))),
 	}
 	if opts.PlayerFactory != nil {
 		playerOpts = append(playerOpts, audio.WithPlayerFactory(opts.PlayerFactory))

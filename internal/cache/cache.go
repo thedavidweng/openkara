@@ -4,6 +4,7 @@ package cache
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -35,7 +36,9 @@ func Open(path string) (*DB, error) {
 	}
 	raw.SetMaxOpenConns(1)
 	raw.SetMaxIdleConns(1)
-	pragma := `PRAGMA foreign_keys = ON; PRAGMA temp_store = MEMORY; PRAGMA cache_size = -32000; PRAGMA busy_timeout = 5000;`
+	// auto_vacuum only takes effect on a new file; MigrateCoverArtOut applies it
+	// to older libraries with a VACUUM.
+	pragma := `PRAGMA auto_vacuum = FULL; PRAGMA foreign_keys = ON; PRAGMA temp_store = MEMORY; PRAGMA cache_size = -32000; PRAGMA busy_timeout = 5000;`
 	if path != ":memory:" {
 		pragma += ` PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL;`
 	}
@@ -51,7 +54,10 @@ func Open(path string) (*DB, error) {
 	return db, nil
 }
 
-const currentSchemaVersion = 7
+// Schema 8 keeps only text and numbers: cover art lives in artwork/ files and
+// waveforms in a local file cache. Schema 7 libraries reach 8 through
+// MigrateCoverArtOut, which needs the library root to write the artwork.
+const currentSchemaVersion = 8
 
 func (d *DB) columnInfo(ctx context.Context, table, column string) (exists, notNull bool, err error) {
 	rows, err := d.QueryContext(ctx, `PRAGMA table_info("`+table+`")`)
@@ -91,11 +97,10 @@ func (d *DB) Migrate(ctx context.Context) error {
 		d.ftsAvailable = true
 		return nil
 	}
-	base := `CREATE TABLE IF NOT EXISTS songs (hash TEXT PRIMARY KEY, file_path TEXT, title TEXT, artist TEXT, album TEXT, duration_ms INTEGER, cover_art BLOB, imported_at INTEGER NOT NULL);
+	base := `CREATE TABLE IF NOT EXISTS songs (hash TEXT PRIMARY KEY, file_path TEXT, title TEXT, artist TEXT, album TEXT, duration_ms INTEGER, imported_at INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS stems (song_hash TEXT PRIMARY KEY REFERENCES songs(hash), vocals_path TEXT NOT NULL, accomp_path TEXT NOT NULL, separated_at INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS lyrics (song_hash TEXT PRIMARY KEY REFERENCES songs(hash), lrc TEXT NOT NULL, source TEXT NOT NULL, offset_ms INTEGER NOT NULL DEFAULT 0, fetched_at INTEGER NOT NULL);
-CREATE TABLE IF NOT EXISTS library_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
-CREATE TABLE IF NOT EXISTS waveforms (song_hash TEXT NOT NULL, buckets INTEGER NOT NULL CHECK (buckets BETWEEN 24 AND 1000), peaks BLOB NOT NULL, PRIMARY KEY (song_hash, buckets), FOREIGN KEY (song_hash) REFERENCES songs(hash) ON DELETE CASCADE);`
+CREATE TABLE IF NOT EXISTS library_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);`
 	if _, err := d.ExecContext(ctx, base); err != nil {
 		return fmt.Errorf("apply base migration: %w", err)
 	}
@@ -146,8 +151,84 @@ CREATE TABLE IF NOT EXISTS playable_matches (source TEXT NOT NULL, remote_track_
 	if err := d.addColumn(ctx, `ALTER TABLE lyrics ADD COLUMN word_timed_checked_at INTEGER`); err != nil {
 		return err
 	}
-	_, err := d.ExecContext(ctx, `PRAGMA user_version = 7`)
+	legacy, err := d.hasLegacyBlobs(ctx)
+	if err != nil {
+		return err
+	}
+	version = currentSchemaVersion
+	if legacy {
+		version = 7
+	}
+	_, err = d.ExecContext(ctx, fmt.Sprintf(`PRAGMA user_version = %d`, version))
 	return err
+}
+
+func (d *DB) hasLegacyBlobs(ctx context.Context) (bool, error) {
+	cover, _, err := d.columnInfo(ctx, "songs", "cover_art")
+	if err != nil || cover {
+		return cover, err
+	}
+	var n int
+	err = d.QueryRowContext(ctx, `SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='waveforms'`).Scan(&n)
+	return n > 0, err
+}
+
+// MigrateCoverArtOut hands every embedded cover of a schema 7 library to
+// export, stores the artwork paths it returns, drops the blob storage and
+// compacts the file. It reports whether anything changed. An export error
+// stops the migration with the blobs intact.
+func (d *DB) MigrateCoverArtOut(ctx context.Context, export func(cover []byte) (thumb, preview *string, err error)) (bool, error) {
+	legacy, err := d.hasLegacyBlobs(ctx)
+	if err != nil || !legacy {
+		return false, err
+	}
+	if cover, _, err := d.columnInfo(ctx, "songs", "cover_art"); err != nil {
+		return false, err
+	} else if cover {
+		var hashes []string
+		rows, err := d.QueryContext(ctx, `SELECT hash FROM songs WHERE cover_art IS NOT NULL AND length(cover_art) > 0`)
+		if err != nil {
+			return false, err
+		}
+		for rows.Next() {
+			var h string
+			if err := rows.Scan(&h); err != nil {
+				rows.Close()
+				return false, err
+			}
+			hashes = append(hashes, h)
+		}
+		if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+			return false, err
+		}
+		for _, h := range hashes {
+			var blob []byte
+			if err := d.QueryRowContext(ctx, `SELECT cover_art FROM songs WHERE hash=?`, h).Scan(&blob); err != nil {
+				return false, err
+			}
+			thumb, preview, err := export(blob)
+			if err != nil {
+				return false, err
+			}
+			if thumb == nil && preview == nil {
+				continue
+			}
+			if _, err := d.ExecContext(ctx, `UPDATE songs SET artwork_thumb_path=?, artwork_preview_path=? WHERE hash=?`, thumb, preview, h); err != nil {
+				return false, err
+			}
+		}
+		if _, err := d.ExecContext(ctx, `ALTER TABLE songs DROP COLUMN cover_art`); err != nil {
+			return false, err
+		}
+	}
+	if _, err := d.ExecContext(ctx, `DROP TABLE IF EXISTS waveforms`); err != nil {
+		return false, err
+	}
+	if _, err := d.ExecContext(ctx, fmt.Sprintf(`PRAGMA user_version = %d; PRAGMA auto_vacuum = FULL`, currentSchemaVersion)); err != nil {
+		return false, err
+	}
+	_, err = d.ExecContext(ctx, `VACUUM`)
+	return true, err
 }
 
 func (d *DB) WithTx(ctx context.Context, fn func(*sql.Tx) error) error {

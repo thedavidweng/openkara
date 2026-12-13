@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"hash"
 	"io"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -30,6 +31,7 @@ type Service struct {
 	onUpdate           func(string)
 	onMutation         func(string)
 	remoteObjectExists func(context.Context, string) (bool, error)
+	remoteObjectReader func(context.Context, string) ([]byte, error)
 	mu                 sync.Mutex
 	root               *Root
 	db                 *cache.DB
@@ -47,6 +49,9 @@ func (s *Service) SetUpdateHook(hook func(string))   { s.onUpdate = hook }
 func (s *Service) SetMutationHook(hook func(string)) { s.onMutation = hook }
 func (s *Service) SetRemoteObjectExistsHook(hook func(context.Context, string) (bool, error)) {
 	s.remoteObjectExists = hook
+}
+func (s *Service) SetRemoteObjectReader(read func(context.Context, string) ([]byte, error)) {
+	s.remoteObjectReader = read
 }
 func (s *Service) notifyMutation(libraryID string) {
 	if s.onMutation != nil {
@@ -284,8 +289,34 @@ func (s *Service) active() (root *Root, db *cache.DB, err error) {
 	}
 	libraryID := active.ID
 	db.SetMutationHook(func() { s.notifyMutation(libraryID) })
+	if err := migrateCoverArtOut(root, db); err != nil {
+		_ = db.Close()
+		return nil, nil, &model.CommandError{Code: model.ErrDatabaseUnavailable, Message: err.Error(), Retryable: true, Fallback: model.FallbackRefreshLibrary}
+	}
 	s.root, s.db, s.activeKey = root, db, key
 	return root, db, nil
+}
+
+// migrateCoverArtOut writes the covers an older library kept in its database
+// to artwork/ files. Covers that do not decode are dropped; write failures
+// stop the migration so no cover is lost.
+func migrateCoverArtOut(root *Root, db *cache.DB) error {
+	ctx := context.Background()
+	changed, err := db.MigrateCoverArtOut(ctx, func(cover []byte) (*string, *string, error) {
+		d, err := GenerateArtworkDerivatives(root, cover)
+		var pathErr *fs.PathError
+		if errors.As(err, &pathErr) {
+			return nil, nil, err
+		}
+		if err != nil {
+			return nil, nil, nil
+		}
+		return &d.ThumbPath, &d.PreviewPath, nil
+	})
+	if err != nil || !changed {
+		return err
+	}
+	return db.RecordMutation(ctx)
 }
 
 var supportedImportExtensions = map[string]bool{"mp3": true, "flac": true, "wav": true, "ogg": true, "m4a": true, "aac": true, "wma": true, "opus": true, "aiff": true, "aif": true, "cdg": true, "zip": true, "lrc": true, "ttml": true, "lys": true}
@@ -664,8 +695,8 @@ func finishImportSong(song *model.Song, source string, m mediaMetadata, root *Ro
 }
 
 func finishImportSongWithSidecars(song *model.Song, source string, m mediaMetadata, root *Root, covers *artworkDedupe, now int64, sidecars bool) preparedImport {
-	if song.CoverArt != nil {
-		if d, err := covers.Generate(root, song.CoverArt); err == nil {
+	if m.CoverArt != nil {
+		if d, err := covers.Generate(root, m.CoverArt); err == nil {
 			song.ArtworkThumbPath = &d.ThumbPath
 			song.ArtworkPreviewPath = d.PreviewPath
 		}
@@ -681,7 +712,7 @@ func finishImportSongWithSidecars(song *model.Song, source string, m mediaMetada
 }
 
 func importedSong(hash string, m mediaMetadata, title *string, now int64, ext string) model.Song {
-	return model.Song{Hash: hash, AudioSourceKind: model.AudioSourceOriginal, Title: title, Artist: m.Artist, Album: m.Album, DurationMS: m.DurationMS, CoverArt: m.CoverArt, HasCoverArt: m.CoverArt != nil, ImportedAt: now, OriginalExt: &ext}
+	return model.Song{Hash: hash, AudioSourceKind: model.AudioSourceOriginal, Title: title, Artist: m.Artist, Album: m.Album, DurationMS: m.DurationMS, ImportedAt: now, OriginalExt: &ext}
 }
 
 func prepareImportItem(job importJob, root *Root, covers *artworkDedupe, now int64) preparedImport {
@@ -1015,7 +1046,7 @@ func (s *Service) RevealTargets(ctx context.Context, songID string) (model.Revea
 	if err != nil {
 		return model.RevealTargets{}, err
 	}
-	song, err := db.GetSongSummary(ctx, songID)
+	song, err := db.GetSong(ctx, songID)
 	if err != nil {
 		return model.RevealTargets{}, err
 	}
@@ -1041,7 +1072,7 @@ func (s *Service) GetSong(ctx context.Context, hash string) (*model.Song, error)
 	if e != nil {
 		return nil, e
 	}
-	song, err := db.GetSongSummary(ctx, hash)
+	song, err := db.GetSong(ctx, hash)
 	if err != nil || song == nil {
 		return nil, err
 	}
@@ -1121,32 +1152,27 @@ func (s *Service) CoverArt(ctx context.Context, id string, size model.CoverArtSi
 	if rec == nil {
 		return nil, &model.CommandError{Code: model.ErrSongNotFound, Message: "song not found", Fallback: model.FallbackRefreshLibrary}
 	}
-	if len(rec.CoverArt) == 0 {
-		return nil, nil
-	}
-	if size == model.CoverArtOriginal {
-		return rec.CoverArt, nil
-	}
 	rel := rec.ArtworkPreviewPath
 	if size == model.CoverArtThumb {
 		rel = rec.ArtworkThumbPath
 	}
-	if rel != nil {
-		if b, err := os.ReadFile(root.Resolve(*rel)); err == nil {
-			return b, nil
-		}
+	if rel == nil {
+		return nil, nil
 	}
-	d, err := GenerateArtworkDerivatives(root, rec.CoverArt)
+	path := root.Resolve(*rel)
+	b, err := os.ReadFile(path)
+	if !errors.Is(err, os.ErrNotExist) || s.remoteObjectReader == nil {
+		return b, err
+	}
+	// Remote libraries sync artwork as files; fetch the one this view needs.
+	b, err = s.remoteObjectReader(ctx, filepath.ToSlash(*rel))
 	if err != nil {
-		return rec.CoverArt, nil
+		return nil, err
 	}
-	if ok, _ := db.UpdateArtworkDerivativePathsIfCoverMatches(ctx, id, &d.ThumbPath, &d.PreviewPath, rec.CoverArt); ok {
-		_ = db.RecordMutation(ctx)
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return nil, err
 	}
-	if size == model.CoverArtThumb {
-		return os.ReadFile(root.Resolve(d.ThumbPath))
-	}
-	return os.ReadFile(root.Resolve(d.PreviewPath))
+	return b, writeDerivativeBytes(path, b)
 }
 
 func (s *Service) ExtractEmbeddedCoverArt(ctx context.Context, id string) ([]model.Song, error) {
@@ -1182,7 +1208,7 @@ func (s *Service) ExtractEmbeddedCoverArt(ctx context.Context, id string) ([]mod
 	if d != nil {
 		thumb, preview = &d.ThumbPath, &d.PreviewPath
 	}
-	oldT, oldP, err := db.ReplaceCoverArtAndDerivatives(ctx, id, m.CoverArt, thumb, preview)
+	oldT, oldP, err := db.ReplaceArtworkPaths(ctx, id, thumb, preview)
 	if err != nil {
 		return nil, err
 	}
@@ -1700,12 +1726,6 @@ func (s *Service) AssignSingerToQueueEntry(ctx context.Context, entryID string, 
 }
 
 // Extra cache helpers exposed for sibling subsystems.
-func (s *Service) GetWaveformCache(ctx context.Context, songID string, buckets int) ([]float32, error) {
-	return withDB(s, func(db *cache.DB) ([]float32, error) { return db.GetWaveform(ctx, songID, buckets) })
-}
-func (s *Service) SaveWaveformCache(ctx context.Context, songID string, buckets int, peaks []float32) error {
-	return s.withDBErr(func(db *cache.DB) error { return db.SaveWaveform(ctx, songID, buckets, peaks) })
-}
 func (s *Service) GetStemsCache(ctx context.Context, songID string) (*cache.StemCacheEntry, error) {
 	return withDB(s, func(db *cache.DB) (*cache.StemCacheEntry, error) { return db.GetStems(ctx, songID) })
 }
