@@ -17,7 +17,6 @@ type dropboxMetadata struct {
 	Rev         string `json:"rev"`
 	Size        int64  `json:"size"`
 	PathDisplay string `json:"path_display"`
-	PathLower   string `json:"path_lower"`
 }
 type dropboxListResponse struct {
 	Entries []dropboxMetadata `json:"entries"`
