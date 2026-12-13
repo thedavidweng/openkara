@@ -449,10 +449,10 @@ func (s *Service) ManagedObjectExists(ctx context.Context, objectPath string) (b
 	return true, nil
 }
 
-// ReadArtwork fetches an artwork object of the active remote library through
-// the media cache.
-func (s *Service) ReadArtwork(ctx context.Context, objectPath string) ([]byte, error) {
-	if err := ValidateObjectPath(objectPath); err != nil || !strings.HasPrefix(objectPath, "artwork/") {
+// OpenObject streams an artwork or stem object of the active remote library
+// through the media cache.
+func (s *Service) OpenObject(ctx context.Context, objectPath string) (*RangeReader, error) {
+	if err := ValidateObjectPath(objectPath); err != nil || !(strings.HasPrefix(objectPath, "artwork/") || strings.HasPrefix(objectPath, "stems/")) {
 		return nil, ErrIntegrity
 	}
 	lib := s.findLibrary(s.activeLibraryID())
@@ -463,11 +463,18 @@ func (s *Service) ReadArtwork(ctx context.Context, objectPath string) ([]byte, e
 	if err != nil {
 		return nil, err
 	}
-	reader, err := s.cache.OpenRangeReader(ctx, rt.store, lib.ID, objectPath, 0)
+	return s.cache.OpenRangeReader(ctx, rt.store, lib.ID, objectPath, 0)
+}
+
+// ReadArtwork fetches a whole artwork object of the active remote library.
+func (s *Service) ReadArtwork(ctx context.Context, objectPath string) ([]byte, error) {
+	if !strings.HasPrefix(objectPath, "artwork/") {
+		return nil, ErrIntegrity
+	}
+	reader, err := s.OpenObject(ctx, objectPath)
 	if err != nil {
 		return nil, err
 	}
-	defer reader.Close()
 	return io.ReadAll(reader)
 }
 

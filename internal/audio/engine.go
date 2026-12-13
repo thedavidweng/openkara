@@ -141,6 +141,7 @@ type Engine struct {
 	videoItem                model.QueueItem
 	videoMonitorRunning      bool
 	stemResolver             StemResolver
+	stemOpener               StemOpener
 	hooks                    atomic.Value
 	latestPeaks              atomic.Value
 	peakSeq                  atomic.Uint64
@@ -334,7 +335,7 @@ func (e *Engine) decodeSong(ctx context.Context, songID string) (*loadedMedia, e
 	media := &loadedMedia{song: song, original: pcm, originalTrack: originalTrack, stemTracks: []StemTrack{originalTrack}}
 	if e.stemResolver != nil {
 		if stems, ok, resolveErr := e.stemResolver.ResolveStems(ctx, songID); resolveErr == nil && ok {
-			if tracks, mode, stemErr := decodeStemTracks(stems); stemErr == nil {
+			if tracks, mode, stemErr := decodeStemTracks(ctx, e.stemOpener, stems); stemErr == nil {
 				if tracks, alignErr := alignStemTracksToOriginal(tracks, pcm); alignErr == nil {
 					media.stemTracks, media.stemMode = tracks, &mode
 				}
@@ -1013,7 +1014,7 @@ func (e *Engine) AttachStems(ctx context.Context, songID string, stems model.Ste
 	if !loaded {
 		return model.PlaybackSnapshot{}, errors.New("audio: stems do not belong to the loaded song")
 	}
-	tracks, mode, err := decodeStemTracks(stems)
+	tracks, mode, err := decodeStemTracks(ctx, e.stemOpener, stems)
 	if err == nil {
 		tracks, err = alignStemTracksToOriginal(tracks, original)
 	}

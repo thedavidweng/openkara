@@ -632,10 +632,11 @@ func TestEngineWaveformCacheAndSingleflightUseCompositeKeys(t *testing.T) {
 	}
 }
 
-func TestEngineWaveformRefusesRemoteSongs(t *testing.T) {
+func TestEngineWaveformRefusesHTTPStreamedSongs(t *testing.T) {
 	resolver, factory, _ := engineFixture(t, 64)
 	song := resolver["song1"]
-	song.AudioSourceKind = model.AudioSourceOriginalRemote
+	url := "https://example.com/song.mp3"
+	song.FilePath = &url
 	resolver["remote"] = song
 	engine := NewEngine(resolver, WithPlayerFactory(factory))
 	defer engine.Close()

@@ -121,8 +121,10 @@ func (e *Engine) finishWaveformFlight(key waveformKey, flight *waveformFlight, d
 	close(flight.done)
 }
 
+// remoteWaveformSong reports a song streamed over HTTP, which would have to be
+// downloaded whole. Cloud library media reads through the media cache.
 func remoteWaveformSong(song model.Song) bool {
-	return song.IsRemote() || (song.FilePath != nil && (strings.HasPrefix(*song.FilePath, "http://") || strings.HasPrefix(*song.FilePath, "https://")))
+	return song.FilePath != nil && (strings.HasPrefix(*song.FilePath, "http://") || strings.HasPrefix(*song.FilePath, "https://"))
 }
 
 func (e *Engine) computeWaveform(ctx context.Context, songID string, buckets int) (model.WaveformData, error) {

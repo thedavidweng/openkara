@@ -27,6 +27,16 @@ func WithStemResolver(resolver StemResolver) EngineOption {
 	return func(engine *Engine) { engine.stemResolver = resolver }
 }
 
+// StemOpener opens a stem path from a StemResolver. Without one, stems are
+// local files.
+type StemOpener func(ctx context.Context, path string) (io.ReadSeekCloser, error)
+
+func WithStemOpener(open StemOpener) EngineOption {
+	return func(engine *Engine) { engine.stemOpener = open }
+}
+
+func openLocalStem(_ context.Context, path string) (io.ReadSeekCloser, error) { return os.Open(path) }
+
 func closeStemTrack(track StemTrack) {
 	if closer, ok := track.Stream.(interface{ Close() error }); ok {
 		_ = closer.Close()
@@ -59,7 +69,11 @@ func stemTrackFromDecoder(role StemRole, decoder mygoaudio.Decoder, closer io.Cl
 }
 
 func decodeStemFile(path string, role StemRole) (StemTrack, error) {
-	file, err := os.Open(path)
+	return decodeStem(context.Background(), openLocalStem, path, role)
+}
+
+func decodeStem(ctx context.Context, open StemOpener, path string, role StemRole) (StemTrack, error) {
+	file, err := open(ctx, path)
 	if err != nil {
 		return StemTrack{}, err
 	}
@@ -75,7 +89,10 @@ func decodeStemFile(path string, role StemRole) (StemTrack, error) {
 	return track, err
 }
 
-func decodeStemTracks(stems model.StemPaths) ([]StemTrack, model.StemMode, error) {
+func decodeStemTracks(ctx context.Context, open StemOpener, stems model.StemPaths) ([]StemTrack, model.StemMode, error) {
+	if open == nil {
+		open = openLocalStem
+	}
 	type ref struct {
 		path *string
 		role StemRole
@@ -92,7 +109,7 @@ func decodeStemTracks(stems model.StemPaths) ([]StemTrack, model.StemMode, error
 	}
 	tracks := make([]StemTrack, 0, len(refs))
 	for _, ref := range refs {
-		track, err := decodeStemFile(*ref.path, ref.role)
+		track, err := decodeStem(ctx, open, *ref.path, ref.role)
 		if err != nil {
 			closeStemTracks(tracks)
 			return nil, "", err
