@@ -537,8 +537,13 @@ func TestAddRemoteLibraryWithDuplicateSnapshotsEntersChoiceState(t *testing.T) {
 	if err != nil || len(choices) != 2 {
 		t.Fatalf("snapshot choices %#v err=%v", choices, err)
 	}
+	adopted := ""
+	svc.SetHooks(Hooks{Adopted: func(id string) { adopted = id }})
 	if err := svc.ChooseSnapshot(context.Background(), *snap.ActiveLibraryID, right); err != nil {
 		t.Fatal(err)
+	}
+	if adopted != *snap.ActiveLibraryID {
+		t.Fatalf("choosing a snapshot did not announce the adopted library: %q", adopted)
 	}
 	state, _ = svc.Status(*snap.ActiveLibraryID)
 	if state != StateUpToDate {

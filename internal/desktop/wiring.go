@@ -283,6 +283,7 @@ func wireEvents(store *appstate.Store) {
 			Upload: func(snapshot model.UploadStatusSnapshot) {
 				store.Dispatch(func() { store.UploadStatuses.Set(mergeUploadStatusSnapshot(store.UploadStatuses.Peek(), snapshot)) })
 			},
+			Adopted: func(string) { store.RefreshLibrary() },
 			Reconcile: func(progress model.RemoteReconcileProgress) {
 				store.Dispatch(func() {
 					if services.Config != nil {

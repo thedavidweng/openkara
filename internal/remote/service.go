@@ -40,6 +40,8 @@ type Hooks struct {
 	Status    func(libraryID string, state State, lastError string)
 	Upload    func(snapshot model.UploadStatusSnapshot)
 	Reconcile func(progress model.RemoteReconcileProgress)
+	// Adopted reports that the active library now holds a downloaded snapshot.
+	Adopted func(libraryID string)
 }
 
 type LibraryHooks struct {
@@ -878,6 +880,9 @@ func (s *Service) adoptRemoteLocked(ctx context.Context, rt *libraryRuntime, exp
 		if err := s.library.OpenActive(); err != nil {
 			return fail(err)
 		}
+	}
+	if hook := s.hooks.Adopted; active && hook != nil {
+		hook(id)
 	}
 	rt.state.PublishedRev = expectedRev
 	rt.state.Dirty = false
