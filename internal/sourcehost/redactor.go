@@ -158,6 +158,9 @@ var sensitiveFieldParts = []string{"authorization", "cookie", "credential", "csr
 
 func asciiLowercased(name string) string {
 	for i := 0; i < len(name); i++ {
+		if name[i] >= 0x80 {
+			return strings.ToLower(name)
+		}
 		if c := name[i]; c >= 'A' && c <= 'Z' {
 			lower := []byte(name)
 			for j := i; j < len(lower); j++ {
