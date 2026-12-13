@@ -313,9 +313,6 @@ func (p *DropboxProvider) ListFiles(ctx context.Context, objectPath string, page
 		}
 		var decoded dropboxListResponse
 		if err = dropboxResponse(resp, &decoded); err != nil {
-			if err == ErrNotFound {
-				return nil
-			}
 			return err
 		}
 		page := make([]ListedFile, 0, min(pageSize, len(decoded.Entries)))

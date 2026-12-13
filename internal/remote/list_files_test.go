@@ -3,6 +3,7 @@ package remote
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -196,6 +197,35 @@ func TestWebDAVListFilesRecursiveAndPaged(t *testing.T) {
 		if file.Size == 0 || file.Revision == "" {
 			t.Fatalf("file lacks size/revision: %+v", file)
 		}
+	}
+}
+
+func TestListFilesReportsMissingRoots(t *testing.T) {
+	if err := NewFileStore(filepath.Join(t.TempDir(), "missing")).ListFiles(context.Background(), "", 10, func([]ListedFile) error { return nil }); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("filesystem missing root error %v", err)
+	}
+
+	dropboxServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusConflict)
+		_, _ = io.WriteString(w, `not_found`)
+	}))
+	defer dropboxServer.Close()
+	t.Setenv("OPENKARA_DROPBOX_API_BASE", dropboxServer.URL)
+	dropbox := NewDropboxProvider("/repo", staticTokenProvider("token"), dropboxServer.Client())
+	if err := dropbox.ListFiles(context.Background(), "", 10, func([]ListedFile) error { return nil }); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("dropbox missing root error %v", err)
+	}
+
+	webdavServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusNotFound)
+	}))
+	defer webdavServer.Close()
+	webdav, err := NewWebDAVProvider(webdavServer.URL+"/repo/", "u", "p", webdavServer.Client())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := webdav.ListFiles(context.Background(), "", 10, func([]ListedFile) error { return nil }); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("webdav missing root error %v", err)
 	}
 }
 

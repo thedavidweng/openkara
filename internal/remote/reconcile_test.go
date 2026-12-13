@@ -149,6 +149,43 @@ func TestRemoteReconcileReportsMissingPrimaryWithoutPublishing(t *testing.T) {
 	}
 }
 
+func TestRemoteReconcileDoesNotImportTombstonedDeletedMedia(t *testing.T) {
+	ctx := context.Background()
+	svc, lib, folder, store := setupReconcileLibrary(t)
+	fixture, err := os.ReadFile("testdata/tagged-song.mp3")
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeRemoteFile(t, folder, "media/x.mp3", fixture)
+	db := openRuntimeDBForTest(t, svc, lib)
+	if err := db.ExcludeMedia(ctx, "media/x.mp3"); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	writeReconcileSnapshot(t, svc, lib, folder)
+
+	if err := svc.CheckLibrary(ctx, lib.ID); err != nil {
+		t.Fatal(err)
+	}
+	db = openRuntimeDBForTest(t, svc, lib)
+	defer db.Close()
+	songs, err := db.ListSongs(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(songs) != 0 {
+		t.Fatalf("tombstoned media imported %#v", songs)
+	}
+	if got := store.snapshotPuts.Load(); got != 0 {
+		t.Fatalf("snapshot publishes %d, want 0", got)
+	}
+	if _, err := os.Stat(filepath.Join(folder, "media", "x.mp3")); err != nil {
+		t.Fatalf("unowned remote media removed: %v", err)
+	}
+}
+
 func TestRemoteMissingEntriesCanBeRemoved(t *testing.T) {
 	ctx := context.Background()
 	svc, lib, folder, _ := setupReconcileLibrary(t)
@@ -683,6 +720,47 @@ func TestReconcileStemRowsDoesNotResurrectDowngradedFourStemSet(t *testing.T) {
 	}
 }
 
+func TestManagedObjectExistsUsesCapturedLibrary(t *testing.T) {
+	ctx := context.Background()
+	svc := testService(t, t.TempDir())
+	firstFolder, secondFolder := t.TempDir(), t.TempDir()
+	first := registerCloud(t, svc, firstFolder)
+	second := registerCloud(t, svc, secondFolder)
+	roots := map[string]string{first.ID: firstFolder, second.ID: secondFolder}
+	svc.factory = func(_ context.Context, lib model.RegisteredLibrary) (Store, error) {
+		return NewFileStore(roots[lib.ID]), nil
+	}
+	writeRemoteFile(t, firstFolder, "media/one.mp3", []byte("audio"))
+	exists, err := svc.ManagedObjectExists(ctx, first.ID, "media/one.mp3")
+	if err != nil || !exists {
+		t.Fatalf("captured library exists=%v err=%v", exists, err)
+	}
+	exists, err = svc.ManagedObjectExists(ctx, second.ID, "media/one.mp3")
+	if err != nil || exists {
+		t.Fatalf("other library exists=%v err=%v", exists, err)
+	}
+}
+
+func TestQueueRemoteObjectDeletionUsesCapturedLibrary(t *testing.T) {
+	ctx := context.Background()
+	svc := testService(t, t.TempDir())
+	svc.factory = func(context.Context, model.RegisteredLibrary) (Store, error) { return NewFileStore(t.TempDir()), nil }
+	first := registerCloud(t, svc, t.TempDir())
+	second := registerCloud(t, svc, t.TempDir())
+	if svc.activeLibraryID() != second.ID {
+		t.Fatalf("active library %q, want second", svc.activeLibraryID())
+	}
+	if err := svc.QueueRemoteObjectDeletion(ctx, first.ID, []string{"media/one.mp3"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := loadState(svc.statePath(first.ID)).PendingDeletes["media/one.mp3"]; !got {
+		t.Fatal("captured library lacks pending deletion")
+	}
+	if got := loadState(svc.statePath(second.ID)).PendingDeletes["media/one.mp3"]; got {
+		t.Fatal("active library received another library's deletion")
+	}
+}
+
 func TestPublishProcessesQueuedDeletedSongMedia(t *testing.T) {
 	ctx := context.Background()
 	folder := t.TempDir()
@@ -690,7 +768,8 @@ func TestPublishProcessesQueuedDeletedSongMedia(t *testing.T) {
 	svc.factory = func(context.Context, model.RegisteredLibrary) (Store, error) { return NewFileStore(folder), nil }
 	lib := registerCloud(t, svc, folder)
 	seedReconcileSong(t, svc, lib, "one", "media/one.mp3")
-	if err := svc.QueueRemoteObjectDeletion(ctx, []string{"media/one.mp3"}); err != nil {
+	writeRemoteFile(t, folder, "media/one.mp3", []byte("audio"))
+	if err := svc.QueueRemoteObjectDeletion(ctx, lib.ID, []string{"media/one.mp3"}); err != nil {
 		t.Fatal(err)
 	}
 	db := openRuntimeDBForTest(t, svc, lib)

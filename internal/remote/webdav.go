@@ -338,6 +338,7 @@ func (p *WebDAVProvider) ListFiles(ctx context.Context, objectPath string, pageS
 		}
 		return nil
 	}
+	rootDir := strings.TrimSuffix(objectPath, "/")
 	var walk func(string) error
 	walk = func(dir string) error {
 		if err := ctx.Err(); err != nil {
@@ -345,6 +346,9 @@ func (p *WebDAVProvider) ListFiles(ctx context.Context, objectPath string, pageS
 		}
 		responses, err := p.propfind(ctx, dir, "1")
 		if errors.Is(err, ErrNotFound) {
+			if dir == rootDir {
+				return err
+			}
 			return nil
 		}
 		if err != nil {

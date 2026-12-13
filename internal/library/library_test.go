@@ -1250,7 +1250,10 @@ func TestDeleteSongsQueuesCloudObjectsBeforeDeletingRows(t *testing.T) {
 		t.Fatal(err)
 	}
 	var queued []string
-	svc.SetRemoteObjectDeletionQueue(func(_ context.Context, paths []string) error {
+	svc.SetRemoteObjectDeletionQueue(func(_ context.Context, libraryID string, paths []string) error {
+		if libraryID != "remote" {
+			t.Fatalf("deletion library %q", libraryID)
+		}
 		queued = append([]string(nil), paths...)
 		return nil
 	})
@@ -1275,6 +1278,10 @@ func TestDeleteSongsQueuesCloudObjectsBeforeDeletingRows(t *testing.T) {
 	song, err := db.GetSong(ctx, "song")
 	if err != nil || song != nil {
 		t.Fatalf("song still present %#v err %v", song, err)
+	}
+	deletedMedia, err := db.DeletedMediaPaths(ctx)
+	if err != nil || !deletedMedia[filePath] {
+		t.Fatalf("deleted media tombstones %#v err %v", deletedMedia, err)
 	}
 }
 
@@ -1319,7 +1326,7 @@ func TestDeleteSongsKeepsLocalMediaWhenCloudDeletionCannotQueue(t *testing.T) {
 	if err := db.UpsertSong(ctx, &model.Song{Hash: "song", FilePath: &filePath, CdgPath: &cdgPath, AudioSourceKind: model.AudioSourceOriginalRemote, ImportedAt: 1}); err != nil {
 		t.Fatal(err)
 	}
-	svc.SetRemoteObjectDeletionQueue(func(context.Context, []string) error {
+	svc.SetRemoteObjectDeletionQueue(func(context.Context, string, []string) error {
 		return errors.New("google drive authorization needs access to all files")
 	})
 

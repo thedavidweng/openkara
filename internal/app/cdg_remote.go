@@ -7,7 +7,9 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
+	"time"
 
 	"github.com/thedavidweng/openkara/internal/cdg"
 	"github.com/thedavidweng/openkara/internal/model"
@@ -22,6 +24,11 @@ type remoteCDGObject interface {
 
 type remoteCDGOpenFunc func(context.Context, string) (remoteCDGObject, error)
 
+const (
+	remoteCDGCacheMaxBytes = 128 << 20
+	remoteCDGCacheMinAge   = 10 * time.Minute
+)
+
 func cdgPortablePath(root, absolute string) (string, bool) {
 	if root == "" || absolute == "" {
 		return "", false
@@ -31,6 +38,47 @@ func cdgPortablePath(root, absolute string) (string, bool) {
 		return "", false
 	}
 	return filepath.ToSlash(rel), true
+}
+
+func pruneRemoteCDGCache(cacheDir, keepPath string, maxBytes int64, minAge time.Duration) {
+	entries, err := os.ReadDir(cacheDir)
+	if err != nil {
+		return
+	}
+	type cachedFile struct {
+		path    string
+		size    int64
+		modTime time.Time
+	}
+	files := []cachedFile{}
+	var total int64
+	for _, entry := range entries {
+		if entry.IsDir() || filepath.Ext(entry.Name()) != ".cdg" {
+			continue
+		}
+		info, err := entry.Info()
+		if err != nil {
+			continue
+		}
+		files = append(files, cachedFile{path: filepath.Join(cacheDir, entry.Name()), size: info.Size(), modTime: info.ModTime()})
+		total += info.Size()
+	}
+	if total <= maxBytes {
+		return
+	}
+	sort.Slice(files, func(i, j int) bool { return files[i].modTime.Before(files[j].modTime) })
+	cutoff := time.Now().Add(-minAge)
+	for _, file := range files {
+		if total <= maxBytes {
+			return
+		}
+		if file.path == keepPath || file.modTime.After(cutoff) {
+			continue
+		}
+		if err := os.Remove(file.path); err == nil {
+			total -= file.size
+		}
+	}
 }
 
 func writeRemoteCDGCache(cacheDir, objectPath, revision string, data []byte) (string, error) {
@@ -61,6 +109,7 @@ func writeRemoteCDGCache(cacheDir, objectPath, revision string, data []byte) (st
 		_ = os.Remove(tmpName)
 		return "", err
 	}
+	pruneRemoteCDGCache(cacheDir, path, remoteCDGCacheMaxBytes, remoteCDGCacheMinAge)
 	return path, nil
 }
 

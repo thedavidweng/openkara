@@ -196,7 +196,7 @@ func (s *FileStore) ListFiles(ctx context.Context, objectPath string, pageSize i
 		return nil
 	})
 	if os.IsNotExist(walkErr) {
-		return nil
+		return ErrNotFound
 	}
 	if walkErr != nil {
 		return walkErr

@@ -261,6 +261,48 @@ func (d *DB) CountCDGPathReferences(ctx context.Context, path string) (int, erro
 	return n, err
 }
 
+const deletedMediaMetaPrefix = "deleted_media/"
+
+func (d *DB) ExcludeMedia(ctx context.Context, objectPath string) error {
+	_, err := d.ExecContext(ctx, `INSERT OR REPLACE INTO library_meta(key,value) VALUES(?,?)`, deletedMediaMetaPrefix+objectPath, "1")
+	return err
+}
+
+func (d *DB) DeleteSongRowExcludingMedia(ctx context.Context, hash, objectPath string) error {
+	return d.WithTx(ctx, func(tx *sql.Tx) error {
+		if objectPath != "" {
+			if _, err := tx.ExecContext(ctx, `INSERT OR REPLACE INTO library_meta(key,value) VALUES(?,?)`, deletedMediaMetaPrefix+objectPath, "1"); err != nil {
+				return err
+			}
+		}
+		if _, err := tx.ExecContext(ctx, `DELETE FROM stems WHERE song_hash=?`, hash); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `DELETE FROM lyrics WHERE song_hash=?`, hash); err != nil {
+			return err
+		}
+		_, err := tx.ExecContext(ctx, `DELETE FROM songs WHERE hash=?`, hash)
+		return err
+	})
+}
+
+func (d *DB) DeletedMediaPaths(ctx context.Context) (map[string]bool, error) {
+	rows, err := d.QueryContext(ctx, `SELECT key FROM library_meta WHERE key LIKE ?`, deletedMediaMetaPrefix+"%")
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]bool{}
+	for rows.Next() {
+		var key string
+		if err := rows.Scan(&key); err != nil {
+			return nil, err
+		}
+		out[strings.TrimPrefix(key, deletedMediaMetaPrefix)] = true
+	}
+	return out, rows.Err()
+}
+
 func (d *DB) DeleteSongRow(ctx context.Context, hash string) error {
 	if _, err := d.ExecContext(ctx, `DELETE FROM stems WHERE song_hash=?`, hash); err != nil {
 		return err

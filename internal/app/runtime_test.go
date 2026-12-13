@@ -11,10 +11,13 @@ import (
 	"testing"
 	"time"
 
+	"github.com/thedavidweng/openkara/internal/cache"
 	"github.com/thedavidweng/openkara/internal/catalog"
 	"github.com/thedavidweng/openkara/internal/config"
 	"github.com/thedavidweng/openkara/internal/credentials"
+	"github.com/thedavidweng/openkara/internal/library"
 	"github.com/thedavidweng/openkara/internal/model"
+	"github.com/thedavidweng/openkara/internal/remote"
 	"github.com/thedavidweng/openkara/internal/separator"
 )
 
@@ -24,6 +27,57 @@ func TestActiveLibraryRootUsesSyncedFolderForPlayback(t *testing.T) {
 	cfg.ActiveLibraryID = &cfg.Libraries[0].ID
 	if got := activeLibraryRoot(cfg); got != "/tmp/openkara-icloud" {
 		t.Fatalf("activeLibraryRoot() = %q, want synced library root", got)
+	}
+}
+
+func TestStartupSchemaMigrationMarksRemoteLibraryDirty(t *testing.T) {
+	dir := t.TempDir()
+	cfg, err := config.Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	libraryRoot := filepath.Join(dir, "cached-library")
+	if _, err := library.CreateRoot(libraryRoot); err != nil {
+		t.Fatal(err)
+	}
+	dbPath := filepath.Join(libraryRoot, cache.LibraryDatabaseFilename)
+	db, err := cache.Open(dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`PRAGMA auto_vacuum = NONE; VACUUM; PRAGMA user_version = 7`); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	provider := model.RemoteProviderDropbox
+	if err := cfg.Update(func(app *config.AppConfig) {
+		app.Libraries = append(app.Libraries, model.RegisteredLibrary{Kind: model.LibraryKindRemote, ID: "remote", DisplayName: "Remote", Provider: &provider, CachedDBPath: &dbPath})
+		app.ActiveLibraryID = &app.Libraries[0].ID
+	}); err != nil {
+		t.Fatal(err)
+	}
+	remoteRoot := t.TempDir()
+	rt, err := NewRuntime(context.Background(), RuntimeOptions{
+		AppDataDir: dir, Credentials: credentials.NewMemoryStore(), PlayerFactory: nil, AllowLoopbackHTTP: true,
+		RemoteProviderFactory: func(context.Context, model.RegisteredLibrary) (remote.Store, error) {
+			return remote.NewFileStore(remoteRoot), nil
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rt.Close()
+	deadline := time.Now().Add(3 * time.Second)
+	for {
+		if _, err := os.Stat(filepath.Join(remoteRoot, "openkara.db")); err == nil {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("startup schema migration was not published")
+		}
+		time.Sleep(20 * time.Millisecond)
 	}
 }
 

@@ -121,7 +121,6 @@ func NewRuntime(ctx context.Context, opts RuntimeOptions) (*Runtime, error) {
 			return fail(err)
 		}
 	}
-	_ = librarySvc.OpenActive()
 
 	language := "en"
 	if configured := cfg.Config().Language; configured != nil && *configured != "" {
@@ -154,6 +153,7 @@ func NewRuntime(ctx context.Context, opts RuntimeOptions) (*Runtime, error) {
 	librarySvc.SetRemoteObjectExistsHook(remoteSvc.ManagedObjectExists)
 	librarySvc.SetRemoteObjectReader(remoteSvc.ReadArtwork)
 	librarySvc.SetRemoteObjectDeletionQueue(remoteSvc.QueueRemoteObjectDeletion)
+	_ = librarySvc.OpenActive()
 
 	sourcesRoot := filepath.Join(appDataDir, config.StreamingSourcesDirName)
 	if cfg.Config().StreamingSourcesICloud {

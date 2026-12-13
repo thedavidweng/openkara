@@ -461,13 +461,13 @@ func (s *Service) Status(libraryID string) (State, string) {
 	return rt.state.effectiveStatus(), rt.state.LastError
 }
 
-func (s *Service) ManagedObjectExists(ctx context.Context, objectPath string) (bool, error) {
+func (s *Service) ManagedObjectExists(ctx context.Context, libraryID, objectPath string) (bool, error) {
 	if err := ValidateObjectPath(objectPath); err != nil {
 		return false, err
 	}
-	lib := s.findLibrary(s.activeLibraryID())
+	lib := s.findLibrary(libraryID)
 	if lib == nil || lib.Kind != model.LibraryKindRemote {
-		return false, errors.New("no active cloud remote library")
+		return false, errors.New("cloud remote library not found")
 	}
 	rt, err := s.runtimeFor(ctx, *lib)
 	if err != nil {
@@ -779,13 +779,12 @@ func deletableRemoteObjectPath(objectPath string) bool {
 	return false
 }
 
-func (s *Service) queueRemoteObjectDeletion(ctx context.Context, objectPaths []string, valid func(string) bool) error {
-	cfgValue := s.cfg.Config()
-	active := cfgValue.ActiveLibrary()
-	if active == nil || active.Kind != model.LibraryKindRemote {
+func (s *Service) queueRemoteObjectDeletion(ctx context.Context, libraryID string, objectPaths []string, valid func(string) bool) error {
+	lib := s.findLibrary(libraryID)
+	if lib == nil || lib.Kind != model.LibraryKindRemote {
 		return os.ErrNotExist
 	}
-	rt, err := s.runtimeFor(ctx, *active)
+	rt, err := s.runtimeFor(ctx, *lib)
 	if err != nil {
 		return err
 	}
@@ -812,8 +811,9 @@ func (s *Service) queueRemoteObjectDeletion(ctx context.Context, objectPaths []s
 // references them, so a failed or interrupted downgrade cannot remove files
 // still needed by the remote library.
 func (s *Service) QueueStemObjectDeletion(ctx context.Context, songID string, objectPaths []string) error {
+	libraryID := s.activeLibraryID()
 	prefix := "stems/" + songID + "/"
-	return s.queueRemoteObjectDeletion(ctx, objectPaths, func(rel string) bool {
+	return s.queueRemoteObjectDeletion(ctx, libraryID, objectPaths, func(rel string) bool {
 		return strings.HasPrefix(rel, prefix) && deletableRemoteObjectPath(rel)
 	})
 }
@@ -821,8 +821,8 @@ func (s *Service) QueueStemObjectDeletion(ctx context.Context, songID string, ob
 // QueueRemoteObjectDeletion records managed objects made obsolete by deleting
 // a song. They are removed only after a published snapshot no longer references
 // them, so other devices never lose media before they receive the deletion.
-func (s *Service) QueueRemoteObjectDeletion(ctx context.Context, objectPaths []string) error {
-	return s.queueRemoteObjectDeletion(ctx, objectPaths, deletableRemoteObjectPath)
+func (s *Service) QueueRemoteObjectDeletion(ctx context.Context, libraryID string, objectPaths []string) error {
+	return s.queueRemoteObjectDeletion(ctx, libraryID, objectPaths, deletableRemoteObjectPath)
 }
 
 func (s *Service) processPendingDeletesLocked(ctx context.Context, rt *libraryRuntime, referenced []mediaReference) error {

@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/thedavidweng/openkara/internal/cdg"
 	"github.com/thedavidweng/openkara/internal/model"
@@ -135,5 +136,27 @@ func TestResolveCDGPathRejectsOversizedRemoteGraphics(t *testing.T) {
 	entries, readErr := os.ReadDir(cacheDir)
 	if readErr != nil || len(entries) != 0 {
 		t.Fatalf("cache entries=%d err=%v", len(entries), readErr)
+	}
+}
+
+func TestPruneRemoteCDGCacheRemovesOnlyOldFilesBeyondBudget(t *testing.T) {
+	dir := t.TempDir()
+	old := filepath.Join(dir, "old.cdg")
+	recent := filepath.Join(dir, "recent.cdg")
+	for _, path := range []string{old, recent} {
+		if err := os.WriteFile(path, make([]byte, 100), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	oldTime := time.Now().Add(-time.Hour)
+	if err := os.Chtimes(old, oldTime, oldTime); err != nil {
+		t.Fatal(err)
+	}
+	pruneRemoteCDGCache(dir, recent, 150, 10*time.Minute)
+	if _, err := os.Stat(old); !os.IsNotExist(err) {
+		t.Fatalf("old cache file remains: %v", err)
+	}
+	if _, err := os.Stat(recent); err != nil {
+		t.Fatalf("recent cache file removed: %v", err)
 	}
 }

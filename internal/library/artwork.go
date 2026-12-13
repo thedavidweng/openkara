@@ -3,6 +3,7 @@ package library
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"image"
 	"image/draw"
 	"image/jpeg"
@@ -20,6 +21,8 @@ const (
 	PreviewSize = 256
 )
 
+var ErrInvalidCoverArt = errors.New("invalid cover art")
+
 type ArtworkDerivatives struct {
 	ThumbPath   string
 	PreviewPath string
@@ -28,10 +31,10 @@ type ArtworkDerivatives struct {
 func GenerateArtworkDerivatives(root *Root, cover []byte) (*ArtworkDerivatives, error) {
 	cfg, _, err := image.DecodeConfig(bytes.NewReader(cover))
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("%w: %v", ErrInvalidCoverArt, err)
 	}
 	if cfg.Width < 1 || cfg.Height < 1 || cfg.Width > 8000 || cfg.Height > 8000 || int64(cfg.Width)*int64(cfg.Height) > 40000000 {
-		return nil, errors.New("cover art dimensions exceed maximum")
+		return nil, fmt.Errorf("%w: dimensions exceed maximum", ErrInvalidCoverArt)
 	}
 	digest := SHA256Bytes(cover)
 	dir := root.ArtworkPath(digest[:2])
@@ -54,7 +57,7 @@ func GenerateArtworkDerivatives(root *Root, cover []byte) (*ArtworkDerivatives, 
 	}
 	img, _, err := image.Decode(bytes.NewReader(cover))
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("%w: %v", ErrInvalidCoverArt, err)
 	}
 	preview := squareFill(img, PreviewSize)
 	if err := writeDerivative(root.Resolve(previewRel), preview); err != nil {
