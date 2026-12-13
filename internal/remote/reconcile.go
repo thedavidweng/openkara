@@ -45,10 +45,6 @@ func (s *Service) reconcileStatusLocked(rt *libraryRuntime, err error) error {
 	return err
 }
 
-func normalizeRemoteObjectPath(path string) string {
-	return strings.ReplaceAll(path, "\\", "/")
-}
-
 func remoteStreamingSong(song model.Song) bool {
 	return song.AudioSourceKind != "" && song.IsRemote()
 }
@@ -58,7 +54,7 @@ func collectRemoteFiles(ctx context.Context, store Store) (map[string]ListedFile
 	order := []string{}
 	err := store.ListFiles(ctx, "", 256, func(page []ListedFile) error {
 		for _, file := range page {
-			path := normalizeRemoteObjectPath(file.Path)
+			path := file.Path
 			if ValidateObjectPath(path) != nil {
 				continue
 			}
@@ -211,7 +207,7 @@ func (s *Service) reconcileRuntime(ctx context.Context, rt *libraryRuntime) erro
 		if remoteStreamingSong(song) || song.FilePath == nil || *song.FilePath == "" {
 			continue
 		}
-		knownPrimary[normalizeRemoteObjectPath(*song.FilePath)] = true
+		knownPrimary[*song.FilePath] = true
 	}
 
 	progress := model.RemoteReconcileProgress{LibraryID: rt.library.ID, Running: true, Total: len(order)}
@@ -262,7 +258,7 @@ func (s *Service) reconcileRuntime(ctx context.Context, rt *libraryRuntime) erro
 		if song.FilePath == nil || *song.FilePath == "" {
 			continue
 		}
-		path := normalizeRemoteObjectPath(*song.FilePath)
+		path := *song.FilePath
 		if _, ok := files[path]; !ok {
 			report.MissingPrimaryMedia = append(report.MissingPrimaryMedia, model.ManagedAssetIssue{SongHash: song.Hash, AssetType: "primary_media", Path: path})
 		}
