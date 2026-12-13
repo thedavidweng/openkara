@@ -1401,6 +1401,28 @@ func TestLyricsUserScrollHoldsUntilFollowInBothAlignments(t *testing.T) {
 	}
 }
 
+func TestLyricsFollowResetsForNextSong(t *testing.T) {
+	texts := numberedLyrics(30)
+	store, tt, settle := timedLyricsStage(t, config.LyricsAlignmentCenter, texts, 5000)
+	defer tt.Close()
+	tt.Scroll(ui.Point{X: 500, Y: 350}, 0, 250)
+	settle()
+
+	lines := make([]model.LyricLine, 0, len(texts))
+	for i, text := range texts {
+		lines = append(lines, model.LyricLine{TimeMS: uint64(i * 1000), Text: text})
+	}
+	setPlaying(store, "song-next", 6000, 120000)
+	store.PlaybackPositionMS.Set(6000)
+	store.Lyrics.Set(&model.LyricsDocument{SongID: "song-next", Timing: model.LyricsTimingLine, Lines: lines})
+	settle()
+
+	active := accessBounds(t, tt, "numbered lyric 06")
+	if center := active.Y + active.H/2; center < 700*0.42 || center > 700*0.48 {
+		t.Fatalf("next song did not start by following its active line: centre %v in %+v", center, active)
+	}
+}
+
 func TestLyricsAlignmentSwitchKeepsEveryLineHeight(t *testing.T) {
 	texts := append(numberedLyrics(8), "a much longer lyric line that has to wrap onto a second row in this narrow column of the stage", "", "numbered lyric after")
 	store, tt, settle := timedLyricsStage(t, config.LyricsAlignmentCenter, texts, 6000)

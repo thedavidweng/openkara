@@ -116,14 +116,19 @@ func snapshotSongID(snapshot model.PlaybackSnapshot) string { return stringOr(sn
 
 func playbackSongID(store *appstate.Store) string { return snapshotSongID(store.Playback.Peek()) }
 
-func currentLyricsKey(store *appstate.Store) lyricsViewKey {
-	doc := store.Lyrics.Get()
+func displayedLyricsSongID(store *appstate.Store) string {
 	songID := snapshotSongID(store.Playback.Get())
 	if songID == "" {
 		if song := store.CurrentSong.Get(); song != nil {
 			songID = song.Hash
 		}
 	}
+	return songID
+}
+
+func currentLyricsKey(store *appstate.Store) lyricsViewKey {
+	doc := store.Lyrics.Get()
+	songID := displayedLyricsSongID(store)
 	active, page := -1, 0
 	if doc != nil {
 		active = activeLyricLineIndex(doc.Lines, int64(store.PlaybackPositionMS.Get())+store.LyricsOffsetMs.Get())
@@ -188,6 +193,12 @@ func LyricsPanel(store *appstate.Store) ui.Element { return lyricsPanel(store, f
 func lyricsPanel(store *appstate.Store, audience bool) ui.Element {
 	theme := themeFor(store)
 	follow := lyricsFollowState{enabled: ui.NewSignal(true), nonce: ui.NewSignal(0), scroll: ui.NewScrollState()}
+	ui.Watch(func() string { return displayedLyricsSongID(store) }, func(songID, previous string) {
+		if previous != "" && songID != previous {
+			follow.enabled.Set(true)
+			follow.nonce.Set(follow.nonce.Peek() + 1)
+		}
+	})
 	root := ui.Box().Style(style.Width(style.Fill), style.Height(style.Fill), style.Grow(1), style.Position(style.Relative), style.Overflow(style.Clip)).Label(tr(store, "a11y.lyricsPanel")).Group()
 	root.Children(func() {
 		// The outer key changes with the song and what the panel shows of it,
