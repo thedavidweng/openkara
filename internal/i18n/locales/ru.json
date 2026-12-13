@@ -602,7 +602,11 @@
       "folder": "Папка",
       "icloudSection": "Синхронизация",
       "addLibraryTitle": "Добавить библиотеку",
-      "addAction": "Добавить"
+      "addAction": "Добавить",
+      "googleDriveSignInNotConfigured": "В этой сборке не настроен вход в Google Drive.",
+      "driveNeedsAllFilesAccess": "Этой библиотеке нужен доступ ко всем файлам в её папке Google Drive. Повторно авторизуйте её, чтобы продолжить синхронизацию.",
+      "snapshotChoiceNeeded": "В этой папке Google Drive несколько файлов openkara.db. Выберите копию, которую должна использовать эта библиотека.",
+      "useSnapshotCopy": "Использовать эту копию"
     },
     "stemMode": {
       "label": "Режим разделения на дорожки",

@@ -601,7 +601,11 @@
       "folder": "Carpeta",
       "icloudSection": "Sincronización",
       "addLibraryTitle": "Añadir biblioteca",
-      "addAction": "Añadir"
+      "addAction": "Añadir",
+      "googleDriveSignInNotConfigured": "Esta compilación no tiene configurado el inicio de sesión de Google Drive.",
+      "driveNeedsAllFilesAccess": "Esta biblioteca necesita acceso a todos los archivos de su carpeta de Google Drive. Vuelve a autorizarla para seguir sincronizando.",
+      "snapshotChoiceNeeded": "Google Drive contiene más de un openkara.db en esta carpeta. Elige qué copia debe usar esta biblioteca.",
+      "useSnapshotCopy": "Usar esta copia"
     },
     "stemMode": {
       "label": "Modo de separación de pistas",

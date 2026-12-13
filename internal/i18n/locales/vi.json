@@ -599,7 +599,11 @@
       "folder": "Thư mục",
       "icloudSection": "Đồng bộ",
       "addLibraryTitle": "Thêm thư viện",
-      "addAction": "Thêm"
+      "addAction": "Thêm",
+      "googleDriveSignInNotConfigured": "Bản dựng này chưa cấu hình đăng nhập Google Drive.",
+      "driveNeedsAllFilesAccess": "Thư viện này cần truy cập mọi tệp trong thư mục Google Drive của nó. Hãy cấp lại quyền để tiếp tục đồng bộ.",
+      "snapshotChoiceNeeded": "Google Drive có nhiều tệp openkara.db trong thư mục này. Hãy chọn bản sao mà thư viện này sẽ dùng.",
+      "useSnapshotCopy": "Dùng bản sao này"
     },
     "stemMode": {
       "label": "Chế độ tách bè",

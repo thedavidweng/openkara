@@ -599,7 +599,11 @@
       "folder": "Folder pustaka",
       "icloudSection": "Sinkronisasi",
       "addLibraryTitle": "Tambahkan pustaka",
-      "addAction": "Tambahkan"
+      "addAction": "Tambahkan",
+      "googleDriveSignInNotConfigured": "Build ini tidak memiliki konfigurasi masuk Google Drive.",
+      "driveNeedsAllFilesAccess": "Pustaka ini memerlukan akses ke semua file di folder Google Drive-nya. Otorisasi ulang untuk terus menyinkronkan.",
+      "snapshotChoiceNeeded": "Google Drive berisi lebih dari satu openkara.db di folder ini. Pilih salinan yang harus dipakai pustaka ini.",
+      "useSnapshotCopy": "Pakai salinan ini"
     },
     "stemMode": {
       "label": "Mode Pemisahan Stem",

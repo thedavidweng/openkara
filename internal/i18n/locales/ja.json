@@ -599,7 +599,11 @@
       "folder": "フォルダ",
       "icloudSection": "同期",
       "addLibraryTitle": "ライブラリを追加",
-      "addAction": "追加"
+      "addAction": "追加",
+      "googleDriveSignInNotConfigured": "このビルドには Google Drive サインインが設定されていません。",
+      "driveNeedsAllFilesAccess": "このライブラリは Google Drive フォルダ内のすべてのファイルにアクセスする必要があります。同期を続けるには再認証してください。",
+      "snapshotChoiceNeeded": "このフォルダには複数の openkara.db が Google Drive にあります。このライブラリで使うコピーを選んでください。",
+      "useSnapshotCopy": "このコピーを使う"
     },
     "stemMode": {
       "label": "ステム分離モード",

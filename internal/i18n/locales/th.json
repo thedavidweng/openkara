@@ -599,7 +599,11 @@
       "folder": "โฟลเดอร์",
       "icloudSection": "การซิงค์",
       "addLibraryTitle": "เพิ่มคลังเพลง",
-      "addAction": "เพิ่ม"
+      "addAction": "เพิ่ม",
+      "googleDriveSignInNotConfigured": "บิลด์นี้ไม่ได้ตั้งค่าการเข้าสู่ระบบ Google Drive",
+      "driveNeedsAllFilesAccess": "คลังนี้ต้องเข้าถึงไฟล์ทั้งหมดในโฟลเดอร์ Google Drive ของตน อนุญาตอีกครั้งเพื่อซิงก์ต่อ",
+      "snapshotChoiceNeeded": "Google Drive มี openkara.db มากกว่าหนึ่งไฟล์ในโฟลเดอร์นี้ เลือกสำเนาที่คลังนี้ควรใช้",
+      "useSnapshotCopy": "ใช้สำเนานี้"
     },
     "stemMode": {
       "label": "โหมดการแยกสเต็ม",
