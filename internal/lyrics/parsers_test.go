@@ -140,3 +140,30 @@ func TestDocumentFromRawKeepsGenuineEnglishLyricAfterUnpairedLine(t *testing.T) 
 		t.Fatalf("genuine English lyric was absorbed or misordered: %+v", doc.Lines)
 	}
 }
+
+func TestTTMLPreservesCDATALineBreakInsideText(t *testing.T) {
+	raw := `<?xml version="1.0"?><tt xmlns="http://www.w3.org/ns/ttml"><body><div>` +
+		"<p begin=\"00:01.000\" end=\"00:04.000\"><span begin=\"00:01.000\" end=\"00:02.000\">line one<![CDATA[\n]]>line two</span></p>" +
+		`</div></body></tt>`
+	lines, err := ParseTTML(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(lines) != 1 {
+		t.Fatalf("want 1 line, got %+v", lines)
+	}
+	if lines[0].Words[0].Text != "line one\nline two" {
+		t.Fatalf("CDATA line break lost: %q", lines[0].Words[0].Text)
+	}
+}
+
+func TestTTMLDropsPrettyPrintWhitespace(t *testing.T) {
+	raw := "<?xml version=\"1.0\"?><tt xmlns=\"http://www.w3.org/ns/ttml\">\n  <body>\n    <div>\n      <p begin=\"00:01.000\" end=\"00:04.000\">Hello</p>\n    </div>\n  </body>\n</tt>"
+	lines, err := ParseTTML(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(lines) != 1 || lines[0].Text != "Hello" {
+		t.Fatalf("bad parse: %+v", lines)
+	}
+}
