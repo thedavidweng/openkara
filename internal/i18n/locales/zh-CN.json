@@ -894,6 +894,7 @@
       "checkButton": "检查曲库完整性",
       "reportTitle": "媒体库完整性报告",
       "checkedLocal": "已检查 {{count}} 首本地歌曲",
+      "checkedRemote": "已检查 {{count}} 首远程歌曲",
       "skippedRemote": "已跳过 {{count}} 首远程歌曲",
       "allClean": "未发现问题",
       "missingPrimary": "缺失的主媒体文件",
@@ -996,6 +997,8 @@
     "remoteStatus": {
       "label": "同步状态",
       "refresh": "刷新",
+      "checkingFiles": "正在检查文件… {{checked}}/{{total}}",
+      "reconcileResult": "已添加 {{added}} 首歌曲，{{missing}} 首缺失",
       "upToDate": "已是最新",
       "publishing": "正在发布…",
       "offline": "离线。修改已保存在这台设备上。",

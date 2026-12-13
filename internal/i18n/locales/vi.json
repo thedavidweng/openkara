@@ -836,6 +836,7 @@
       "checkButton": "Kiểm tra tính toàn vẹn thư viện",
       "reportTitle": "Báo cáo tính toàn vẹn thư viện",
       "checkedLocal": "Đã kiểm tra {{count}} bài hát cục bộ",
+      "checkedRemote": "Đã kiểm tra {{count}} bài hát từ xa",
       "skippedRemote": "Đã bỏ qua {{count}} bài hát từ xa",
       "allClean": "Không phát hiện vấn đề",
       "missingPrimary": "Thiếu media chính",
@@ -948,6 +949,8 @@
     "remoteStatus": {
       "label": "Trạng thái đồng bộ",
       "refresh": "Làm mới",
+      "checkingFiles": "Đang kiểm tra tệp… {{checked}} trên {{total}}",
+      "reconcileResult": "Đã thêm {{added}} bài hát, thiếu {{missing}}",
       "upToDate": "Đã đồng bộ",
       "publishing": "Đang đồng bộ…",
       "offline": "Ngoại tuyến – đã lưu thay đổi trên thiết bị này",

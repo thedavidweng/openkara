@@ -945,7 +945,16 @@ func librarySyncStatus(store *appstate.Store, theme uikit.Theme) {
 			case "choice_needed":
 				key, color = "sidebar.sync.choiceNeeded", theme.Warning
 			}
-			txt(tr(store, key), 11, color, s.Padding(0, 6.5, 4.875, 6.5))
+			label := tr(store, key)
+			progress := store.RemoteReconcile.Get()
+			store.Locale.Get()
+			if progress.Running {
+				label = tr(store, "settings.remoteStatus.checkingFiles", map[string]any{"checked": progress.Checked, "total": progress.Total})
+				color = theme.TextDim
+			} else if progress.Finished {
+				label = tr(store, "settings.remoteStatus.reconcileResult", map[string]any{"added": progress.AddedSongs, "missing": progress.MissingEntries})
+			}
+			txt(label, 11, color, s.Padding(0, 6.5, 4.875, 6.5))
 		})
 	})
 }

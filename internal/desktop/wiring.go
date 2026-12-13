@@ -282,6 +282,16 @@ func wireEvents(store *appstate.Store) {
 			Upload: func(snapshot model.UploadStatusSnapshot) {
 				store.Dispatch(func() { store.UploadStatuses.Set(mergeUploadStatusSnapshot(store.UploadStatuses.Peek(), snapshot)) })
 			},
+			Reconcile: func(progress model.RemoteReconcileProgress) {
+				store.Dispatch(func() {
+					if services.Config != nil {
+						cfg := services.Config.Config()
+						if cfg.ActiveLibraryID != nil && *cfg.ActiveLibraryID == progress.LibraryID {
+							store.RemoteReconcile.Set(progress)
+						}
+					}
+				})
+			},
 		})
 	}
 	if airplayService := services.AirPlay; airplayService != nil {

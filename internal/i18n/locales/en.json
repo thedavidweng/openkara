@@ -1035,6 +1035,7 @@
       "checkButton": "Check library integrity",
       "reportTitle": "Library Integrity Report",
       "checkedLocal": "{{count}} local songs checked",
+      "checkedRemote": "{{count}} remote songs checked",
       "skippedRemote": "{{count}} remote songs skipped",
       "allClean": "No issues found",
       "missingPrimary": "Missing Primary Media",
@@ -1137,6 +1138,8 @@
     "remoteStatus": {
       "label": "Sync Status",
       "refresh": "Refresh",
+      "checkingFiles": "Checking files… {{checked}} of {{total}}",
+      "reconcileResult": "Added {{added}} songs, {{missing}} missing",
       "upToDate": "Up to date",
       "publishing": "Publishing…",
       "offline": "Offline – changes saved on this device",

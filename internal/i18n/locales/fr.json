@@ -838,6 +838,7 @@
       "checkButton": "Vérifier l'intégrité de la bibliothèque",
       "reportTitle": "Rapport d'intégrité de la bibliothèque",
       "checkedLocal": "{{count}} chansons locales vérifiées",
+      "checkedRemote": "{{count}} chansons distantes vérifiées",
       "skippedRemote": "{{count}} chansons distantes ignorées",
       "allClean": "Aucun problème détecté",
       "missingPrimary": "Média principal manquant",
@@ -950,6 +951,8 @@
     "remoteStatus": {
       "label": "État de la synchronisation",
       "refresh": "Actualiser",
+      "checkingFiles": "Vérification des fichiers… {{checked}} sur {{total}}",
+      "reconcileResult": "{{added}} chansons ajoutées, {{missing}} manquantes",
       "upToDate": "À jour",
       "publishing": "Envoi des modifications…",
       "offline": "Hors ligne – modifications enregistrées sur cet appareil",

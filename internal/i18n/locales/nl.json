@@ -837,6 +837,7 @@
       "checkButton": "Bibliotheekintegriteit controleren",
       "reportTitle": "Rapport bibliotheekintegriteit",
       "checkedLocal": "{{count}} lokale nummers gecontroleerd",
+      "checkedRemote": "{{count}} externe nummers gecontroleerd",
       "skippedRemote": "{{count}} externe nummers overgeslagen",
       "allClean": "Geen problemen gevonden",
       "missingPrimary": "Ontbrekende primaire media",
@@ -949,6 +950,8 @@
     "remoteStatus": {
       "label": "Synchronisatiestatus",
       "refresh": "Vernieuwen",
+      "checkingFiles": "Bestanden controleren… {{checked}} van {{total}}",
+      "reconcileResult": "{{added}} nummers toegevoegd, {{missing}} ontbreken",
       "upToDate": "Bijgewerkt",
       "publishing": "Wijzigingen uploaden…",
       "offline": "Geen verbinding – wijzigingen op dit apparaat opgeslagen",

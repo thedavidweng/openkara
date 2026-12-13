@@ -840,6 +840,7 @@
       "checkButton": "檢查曲庫完整性",
       "reportTitle": "曲庫完整性報告",
       "checkedLocal": "已檢查 {{count}} 首本機歌曲",
+      "checkedRemote": "已檢查 {{count}} 首遠端歌曲",
       "skippedRemote": "已跳過 {{count}} 首遠端歌曲",
       "allClean": "未發現問題",
       "missingPrimary": "缺少主要媒體",
@@ -948,6 +949,8 @@
     "remoteStatus": {
       "label": "同步狀態",
       "refresh": "重新整理",
+      "checkingFiles": "正在檢查檔案… {{checked}}/{{total}}",
+      "reconcileResult": "已新增 {{added}} 首歌曲，{{missing}} 首遺失",
       "upToDate": "已同步",
       "publishing": "正在上傳…",
       "offline": "離線，變更已儲存在這部裝置上",

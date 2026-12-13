@@ -64,6 +64,7 @@ type remoteStatusSnapshot struct {
 	lastError string
 	stats     model.RemoteCacheStats
 	uploads   []model.UploadStatusSnapshot
+	reconcile model.RemoteReconcileProgress
 }
 
 type StreamingImportState struct {
@@ -183,6 +184,7 @@ type Store struct {
 	UploadStatuses   *ui.Signal[map[string]model.UploadStatusSnapshot]
 	RemoteState      *ui.Signal[remote.State]
 	RemoteError      *ui.Signal[string]
+	RemoteReconcile  *ui.Signal[model.RemoteReconcileProgress]
 
 	YoutubeLinkOpen *ui.Signal[bool]
 	Toasts          *ui.Signal[[]ToastNotification]
@@ -337,6 +339,7 @@ func newStore(services *app.Services, post MainThreadPoster, watchers bool, syst
 		RemoteLibraries: dataSignal[[]model.RegisteredLibrary](nil), RemoteCacheStats: ui.NewSignal(model.RemoteCacheStats{}),
 		UploadStatuses: dataSignal(map[string]model.UploadStatusSnapshot{}),
 		RemoteState:    ui.NewSignal(remote.State("")), RemoteError: ui.NewSignal(""),
+		RemoteReconcile: ui.NewSignal(model.RemoteReconcileProgress{}),
 
 		YoutubeLinkOpen: dataSignal(false), Toasts: dataSignal[[]ToastNotification](nil),
 		CatalogUpgradeRequired: dataSignal(false),
@@ -633,12 +636,14 @@ func (s *Store) RefreshRemote() {
 			cfgValue := cfg.Config()
 			if active := cfgValue.ActiveLibrary(); active != nil && (active.Kind == model.LibraryKindRemote || active.Kind == model.LibraryKindSyncedFolder) {
 				out.state, out.lastError = service.Status(active.ID)
+				out.reconcile, _ = service.ReconcileStatus(active.ID)
 			}
 		}
 		return out, nil
 	}, func(status remoteStatusSnapshot) {
 		s.RemoteState.Set(status.state)
 		s.RemoteError.Set(status.lastError)
+		s.RemoteReconcile.Set(status.reconcile)
 		s.RemoteCacheStats.Set(status.stats)
 		uploads := map[string]model.UploadStatusSnapshot{}
 		for _, upload := range status.uploads {

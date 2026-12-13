@@ -34,7 +34,13 @@ func integrityReportDialog(store *appstate.Store, signal *ui.Signal[*model.Integ
 		ui.Column().Style(style.Width(style.Fill), style.Gap(9)).Children(func() {
 			ui.Text(func() string {
 				store.Locale.Get()
-				return tr(store, "settings.integrity.checkedLocal", map[string]any{"count": report.CheckedLocalSongs}) + " · " + tr(store, "settings.integrity.skippedRemote", map[string]any{"count": report.SkippedRemoteSongs})
+				checkedKey := "settings.integrity.checkedLocal"
+				checked := report.CheckedLocalSongs
+				if report.CheckedRemoteSongs > 0 {
+					checkedKey = "settings.integrity.checkedRemote"
+					checked = report.CheckedRemoteSongs
+				}
+				return tr(store, checkedKey, map[string]any{"count": checked}) + " · " + tr(store, "settings.integrity.skippedRemote", map[string]any{"count": report.SkippedRemoteSongs})
 			}).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted))
 			if integrityIssueCount(report) == 0 {
 				ui.Text(store.TD("settings.integrity.allClean")).Style(style.FontSize(12), style.TextColor(style.Palette.Accent))

@@ -836,6 +836,7 @@
       "checkButton": "Periksa integritas pustaka",
       "reportTitle": "Laporan Integritas Pustaka",
       "checkedLocal": "{{count}} lagu lokal diperiksa",
+      "checkedRemote": "{{count}} lagu remote diperiksa",
       "skippedRemote": "{{count}} lagu jarak jauh dilewati",
       "allClean": "Tidak ada masalah ditemukan",
       "missingPrimary": "Media Utama Hilang",
@@ -948,6 +949,8 @@
     "remoteStatus": {
       "label": "Status sinkronisasi",
       "refresh": "Muat ulang",
+      "checkingFiles": "Memeriksa file… {{checked}} dari {{total}}",
+      "reconcileResult": "{{added}} lagu ditambahkan, {{missing}} hilang",
       "upToDate": "Sudah tersinkron",
       "publishing": "Mengunggah perubahan…",
       "offline": "Sedang offline. Perubahan tersimpan di perangkat ini.",

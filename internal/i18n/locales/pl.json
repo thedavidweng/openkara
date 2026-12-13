@@ -839,6 +839,7 @@
       "checkButton": "Sprawdź integralność biblioteki",
       "reportTitle": "Raport integralności biblioteki",
       "checkedLocal": "Sprawdzono lokalnych utworów: {{count}}",
+      "checkedRemote": "Sprawdzono {{count}} zdalnych utworów",
       "skippedRemote": "Pominięto zdalnych utworów: {{count}}",
       "allClean": "Nie znaleziono problemów",
       "missingPrimary": "Brak głównego pliku multimedialnego",
@@ -951,6 +952,8 @@
     "remoteStatus": {
       "label": "Stan synchronizacji",
       "refresh": "Odśwież",
+      "checkingFiles": "Sprawdzanie plików… {{checked}} z {{total}}",
+      "reconcileResult": "Dodano {{added}} utworów, brakuje {{missing}}",
       "upToDate": "Zsynchronizowano",
       "publishing": "Wysyłanie zmian…",
       "offline": "Brak połączenia – zmiany zapisano na tym urządzeniu",

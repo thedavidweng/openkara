@@ -836,6 +836,7 @@
       "checkButton": "ライブラリの整合性を確認",
       "reportTitle": "ライブラリ整合性レポート",
       "checkedLocal": "{{count}} 件のローカル楽曲を確認しました",
+      "checkedRemote": "{{count}} 曲のリモート曲を確認済み",
       "skippedRemote": "{{count}} 件のリモート楽曲をスキップしました",
       "allClean": "問題は見つかりませんでした",
       "missingPrimary": "主要メディアが見つかりません",
@@ -948,6 +949,8 @@
     "remoteStatus": {
       "label": "同期状況",
       "refresh": "更新",
+      "checkingFiles": "ファイルを確認中… {{checked}}/{{total}}",
+      "reconcileResult": "追加 {{added}} 曲、不足 {{missing}} 件",
       "upToDate": "最新の状態",
       "publishing": "変更を同期中…",
       "offline": "オフライン（変更はこのデバイスに保存済み）",

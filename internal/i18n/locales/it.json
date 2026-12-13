@@ -838,6 +838,7 @@
       "checkButton": "Controlla l'integrità della libreria",
       "reportTitle": "Report di integrità della libreria",
       "checkedLocal": "{{count}} canzoni locali controllate",
+      "checkedRemote": "{{count}} brani remoti controllati",
       "skippedRemote": "{{count}} canzoni remote ignorate",
       "allClean": "Nessun problema rilevato",
       "missingPrimary": "Media primario mancante",
@@ -950,6 +951,8 @@
     "remoteStatus": {
       "label": "Stato della sincronizzazione",
       "refresh": "Aggiorna",
+      "checkingFiles": "Controllo dei file… {{checked}} di {{total}}",
+      "reconcileResult": "{{added}} brani aggiunti, {{missing}} mancanti",
       "upToDate": "Sincronizzata",
       "publishing": "Pubblicazione in corso…",
       "offline": "Senza connessione. Modifiche salvate su questo dispositivo",
