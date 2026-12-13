@@ -1630,37 +1630,38 @@ func TestStemMixerSliderEditSupersedesMuteSnapshot(t *testing.T) {
 	}
 }
 
-func TestStemMixerSliderEditSupersedesOverlappingMuteSnapshots(t *testing.T) {
-	newRowTest := func(t *testing.T) (*appstate.Store, *queuedPoster, *ui.Tester, map[string]model.StemLevels) {
-		t.Helper()
-		store, poster := newStageTestStore(nil)
-		mode := model.StemModeFour
-		snapshot := store.Playback.Peek()
-		snapshot.StemMode = &mode
-		store.Playback.Set(snapshot)
-		store.StemLevels.Set(model.StemLevels{Vocals: 1, Accompaniment: 1, Drums: 0.7, Bass: 0.6, Other: 0.5})
-		unmutedStems := map[string]model.StemLevels{}
-		theme := uikit.ThemeForMode(false)
-		tt := ui.NewTester(func() {
-			ui.Column().Children(func() {
-				stemChannelRow(store, theme, accompanimentStem(store), unmutedStems)
-				stemChannelRow(store, theme, singleStem("stems.drums", lucideDrum, func(l *model.StemLevels) *float32 { return &l.Drums }), unmutedStems)
-			})
-		}, 400, 100)
-		return store, poster, tt, unmutedStems
-	}
-	clickSliderRight := func(t *testing.T, tt *ui.Tester, label string) {
-		t.Helper()
-		access, ok := tt.AccessByRole(ui.RoleSlider, label)
-		if !ok {
-			t.Fatalf("%s slider missing", label)
-		}
-		x, y, w := float32(access.Bounds.X), float32(access.Bounds.Y), float32(access.Bounds.W)
-		tt.ClickAt(ui.Point{X: x + w - 1, Y: y + 10})
-	}
+func newStemMixerRowTest(t *testing.T, levels model.StemLevels) (*appstate.Store, *queuedPoster, *ui.Tester, map[string]model.StemLevels) {
+	t.Helper()
+	store, poster := newStageTestStore(nil)
+	mode := model.StemModeFour
+	snapshot := store.Playback.Peek()
+	snapshot.StemMode = &mode
+	store.Playback.Set(snapshot)
+	store.StemLevels.Set(levels)
+	unmutedStems := map[string]model.StemLevels{}
+	theme := uikit.ThemeForMode(false)
+	tt := ui.NewTester(func() {
+		ui.Column().Children(func() {
+			stemChannelRow(store, theme, accompanimentStem(store), unmutedStems)
+			stemChannelRow(store, theme, singleStem("stems.drums", lucideDrum, func(l *model.StemLevels) *float32 { return &l.Drums }), unmutedStems)
+		})
+	}, 400, 100)
+	return store, poster, tt, unmutedStems
+}
 
+func clickStemSliderRight(t *testing.T, tt *ui.Tester, label string) {
+	t.Helper()
+	access, ok := tt.AccessByRole(ui.RoleSlider, label)
+	if !ok {
+		t.Fatalf("%s slider missing", label)
+	}
+	x, y, w := float32(access.Bounds.X), float32(access.Bounds.Y), float32(access.Bounds.W)
+	tt.ClickAt(ui.Point{X: x + w - 1, Y: y + 10})
+}
+
+func TestStemMixerSliderEditSupersedesOverlappingMuteSnapshots(t *testing.T) {
 	t.Run("drums edit supersedes accompaniment", func(t *testing.T) {
-		store, poster, tt, unmutedStems := newRowTest(t)
+		store, poster, tt, unmutedStems := newStemMixerRowTest(t, model.StemLevels{Vocals: 1, Accompaniment: 1, Drums: 0.7, Bass: 0.6, Other: 0.5})
 		defer tt.Close()
 		if err := tt.Click("Mute Accompaniment"); err != nil {
 			t.Fatal(err)
@@ -1671,7 +1672,7 @@ func TestStemMixerSliderEditSupersedesOverlappingMuteSnapshots(t *testing.T) {
 			t.Fatal("muting accompaniment did not save a snapshot")
 		}
 		tt.Frame()
-		clickSliderRight(t, tt, "Drums")
+		clickStemSliderRight(t, tt, "Drums")
 		waitForCondition(t, poster, func() bool { return store.StemLevels.Peek().Drums > 0.5 })
 		if _, ok := unmutedStems[key]; ok {
 			t.Fatal("editing drums left the overlapping accompaniment snapshot in place")
@@ -1679,7 +1680,7 @@ func TestStemMixerSliderEditSupersedesOverlappingMuteSnapshots(t *testing.T) {
 	})
 
 	t.Run("accompaniment edit supersedes drums", func(t *testing.T) {
-		store, poster, tt, unmutedStems := newRowTest(t)
+		store, poster, tt, unmutedStems := newStemMixerRowTest(t, model.StemLevels{Vocals: 1, Accompaniment: 1, Drums: 0.7})
 		defer tt.Close()
 		if err := tt.Click("Mute Drums"); err != nil {
 			t.Fatal(err)
@@ -1689,12 +1690,34 @@ func TestStemMixerSliderEditSupersedesOverlappingMuteSnapshots(t *testing.T) {
 			t.Fatal("muting drums did not save a snapshot")
 		}
 		tt.Frame()
-		clickSliderRight(t, tt, "Accompaniment")
-		waitForCondition(t, poster, func() bool { return store.StemLevels.Peek().Bass > 0.9 })
+		clickStemSliderRight(t, tt, "Accompaniment")
+		waitForCondition(t, poster, func() bool { return store.StemLevels.Peek().Drums > 0.5 })
 		if _, ok := unmutedStems["stems.drums"]; ok {
 			t.Fatal("editing accompaniment left the overlapping drums snapshot in place")
 		}
 	})
+}
+
+func TestStemMixerAccompanimentEditKeepsUntouchedMuteSnapshot(t *testing.T) {
+	store, poster, tt, unmutedStems := newStemMixerRowTest(t, model.StemLevels{Vocals: 1, Accompaniment: 1, Drums: 0.3, Bass: 0.6, Other: 0.5})
+	defer tt.Close()
+	if err := tt.Click("Mute Drums"); err != nil {
+		t.Fatal(err)
+	}
+	waitForCondition(t, poster, func() bool { return store.StemLevels.Peek().Drums == 0 })
+	if _, ok := unmutedStems["stems.drums"]; !ok {
+		t.Fatal("muting drums did not save a snapshot")
+	}
+	tt.Frame()
+	clickStemSliderRight(t, tt, "Accompaniment")
+	waitForCondition(t, poster, func() bool { return store.StemLevels.Peek().Bass > 0.9 })
+	if err := tt.Click("Unmute Drums"); err != nil {
+		t.Fatal(err)
+	}
+	waitForCondition(t, poster, func() bool { return store.StemLevels.Peek().Drums > 0 })
+	if got := store.StemLevels.Peek().Drums; got != 0.3 {
+		t.Fatalf("unmute after untouched accompaniment edit = %v, want the saved 0.3", got)
+	}
 }
 
 func TestAccompanimentChannelRestoresTheFourStemMix(t *testing.T) {

@@ -507,15 +507,21 @@ func singleStem(labelKey string, icon *ui.SVG, field func(*model.StemLevels) *fl
 		restore: func(dst *model.StemLevels, src model.StemLevels) { *field(dst) = read(src) }}
 }
 
-func clearSupersededMuteSnapshots(store *appstate.Store, ch stemChannel, unmutedStems map[string]model.StemLevels) {
+func clearSupersededMuteSnapshots(store *appstate.Store, ch stemChannel, unmutedStems map[string]model.StemLevels, before, after model.StemLevels) {
 	delete(unmutedStems, ch.muteKey(store))
 	if currentStemMode(store) != model.StemModeFour {
 		return
 	}
 	if ch.labelKey == "stems.accompaniment" {
-		delete(unmutedStems, "stems.drums")
-		delete(unmutedStems, "stems.bass")
-		delete(unmutedStems, "stems.other")
+		if before.Drums != after.Drums {
+			delete(unmutedStems, "stems.drums")
+		}
+		if before.Bass != after.Bass {
+			delete(unmutedStems, "stems.bass")
+		}
+		if before.Other != after.Other {
+			delete(unmutedStems, "stems.other")
+		}
 		return
 	}
 	if ch.labelKey == "stems.drums" || ch.labelKey == "stems.bass" || ch.labelKey == "stems.other" {
@@ -567,9 +573,10 @@ func stemChannelRow(store *appstate.Store, theme uikit.Theme, ch stemChannel, un
 		ui.Text(label).Style(style.Width(96), style.NoShrink(true), style.FontSize(12), style.TextColor(theme.TextDim), style.SingleLine(true), style.Ellipsis("…"))
 		value := ui.NewSignal(float64(ch.read(store.StemLevels.Peek())))
 		bindSliderToValue(value, func() float32 { return ch.read(store.StemLevels.Get()) }, func(v float32) {
-			clearSupersededMuteSnapshots(store, ch, unmutedStems)
 			levels := store.StemLevels.Peek()
+			before := levels
 			ch.write(&levels, v)
+			clearSupersededMuteSnapshots(store, ch, unmutedStems, before, levels)
 			setStemLevels(store, levels)
 		})
 		audioLevelSlider(theme, value, label, 112, nil)
