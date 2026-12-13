@@ -262,6 +262,13 @@ func TestSyncedFolderReconcileImportsUnknownAudio(t *testing.T) {
 	if song == nil || song.FilePath == nil || *song.FilePath != "media/x.mp3" {
 		t.Fatalf("imported synced folder song %+v", song)
 	}
+	stats, err := svc.CacheStats(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stats.UsedBytes < uint64(len(fixture)) {
+		t.Fatalf("cached bytes %d, want at least %d", stats.UsedBytes, len(fixture))
+	}
 }
 
 func TestRemoteReconcileUpdatesAppearingAndDisappearingStems(t *testing.T) {
