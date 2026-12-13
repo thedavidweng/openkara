@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"math"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -22,14 +23,56 @@ type LyricsCacheEntry struct {
 	WordTimedCheckedAt *int64
 }
 
-func (d *DB) UpsertLyrics(ctx context.Context, e LyricsCacheEntry) error {
-	var checked any
+func upsertLyricsSQLRows(count int) string {
+	values := strings.TrimSuffix(strings.Repeat("(?,?,?,?,?,?),", count), ",")
+	return `INSERT INTO lyrics (song_hash,lrc,source,offset_ms,fetched_at,word_timed_checked_at) VALUES ` + values + ` ON CONFLICT(song_hash) DO UPDATE SET lrc=excluded.lrc,source=excluded.source,offset_ms=excluded.offset_ms,fetched_at=excluded.fetched_at,word_timed_checked_at=excluded.word_timed_checked_at`
+}
+
+var upsertLyricsSQL = upsertLyricsSQLRows(1)
+
+func lyricsCheckedAt(e LyricsCacheEntry) any {
 	if e.WordTimedCheckedAt != nil {
-		checked = *e.WordTimedCheckedAt
+		return *e.WordTimedCheckedAt
 	}
-	_, err := d.ExecContext(ctx, `INSERT INTO lyrics (song_hash,lrc,source,offset_ms,fetched_at,word_timed_checked_at) VALUES (?,?,?,?,?,?) ON CONFLICT(song_hash) DO UPDATE SET lrc=excluded.lrc,source=excluded.source,offset_ms=excluded.offset_ms,fetched_at=excluded.fetched_at,word_timed_checked_at=excluded.word_timed_checked_at`,
-		e.SongHash, e.LRC, e.Source, e.OffsetMS, e.FetchedAt, checked)
+	return nil
+}
+
+func (d *DB) UpsertLyrics(ctx context.Context, e LyricsCacheEntry) error {
+	_, err := d.ExecContext(ctx, upsertLyricsSQL, e.SongHash, e.LRC, e.Source, e.OffsetMS, e.FetchedAt, lyricsCheckedAt(e))
 	return err
+}
+
+func (d *DB) BatchUpsertLyrics(ctx context.Context, entries []LyricsCacheEntry) error {
+	if len(entries) == 0 {
+		return nil
+	}
+	tx, err := d.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	last := make(map[string]int, len(entries))
+	for i, e := range entries {
+		last[e.SongHash] = i
+	}
+	unique := make([]LyricsCacheEntry, 0, len(entries))
+	for i, e := range entries {
+		if last[e.SongHash] == i {
+			unique = append(unique, e)
+		}
+	}
+	const chunkSize = 100
+	for start := 0; start < len(unique); start += chunkSize {
+		chunk := unique[start:min(start+chunkSize, len(unique))]
+		args := make([]any, 0, len(chunk)*6)
+		for _, e := range chunk {
+			args = append(args, e.SongHash, e.LRC, e.Source, e.OffsetMS, e.FetchedAt, lyricsCheckedAt(e))
+		}
+		if _, err := tx.ExecContext(ctx, upsertLyricsSQLRows(len(chunk)), args...); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
 }
 func (d *DB) GetLyrics(ctx context.Context, hash string) (*LyricsCacheEntry, error) {
 	var e LyricsCacheEntry
@@ -133,11 +176,20 @@ func (d *DB) GetWaveform(ctx context.Context, hash string, buckets int) ([]float
 	_, _ = d.ExecContext(ctx, `DELETE FROM waveforms WHERE song_hash=? AND buckets=?`, hash, buckets)
 	return nil, nil
 }
+func validatePeaks(peaks []float32) bool {
+	for _, v := range peaks {
+		if math.IsNaN(float64(v)) || math.IsInf(float64(v), 0) || v < 0 || v > 1 {
+			return false
+		}
+	}
+	return true
+}
+
 func (d *DB) SaveWaveform(ctx context.Context, hash string, buckets int, peaks []float32) error {
 	if len(peaks) != buckets {
 		return errors.New("waveform peak count does not match buckets")
 	}
-	if _, ok := decodePeaks(encodePeaks(peaks), buckets); !ok {
+	if !validatePeaks(peaks) {
 		return errors.New("waveform peaks must be finite values in [0,1]")
 	}
 	_, err := d.ExecContext(ctx, `INSERT INTO waveforms(song_hash,buckets,peaks) VALUES(?,?,?) ON CONFLICT(song_hash,buckets) DO UPDATE SET peaks=excluded.peaks`, hash, buckets, encodePeaks(peaks))

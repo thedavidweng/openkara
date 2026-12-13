@@ -128,9 +128,34 @@ func (d *DB) BatchImportSongs(ctx context.Context, items []ImportBatchItem) []er
 	return errs
 }
 
-const songColumns = `hash, file_path, cdg_path, media_g_container, instrumental, language,
-	audio_source_kind, title, artist, album, duration_ms, cover_art, imported_at,
-	original_ext, artwork_thumb_path, artwork_preview_path`
+func qualifiedSongColumn(alias, column string) string {
+	if alias == "" {
+		return column
+	}
+	return alias + "." + column
+}
+
+func buildSongColumns(alias string, withBlob bool) string {
+	columns := []string{"hash", "file_path", "cdg_path", "media_g_container", "instrumental", "language", "audio_source_kind", "title", "artist", "album", "duration_ms"}
+	for i := range columns {
+		columns[i] = qualifiedSongColumn(alias, columns[i])
+	}
+	cover := qualifiedSongColumn(alias, "cover_art")
+	if !withBlob {
+		cover = "CASE WHEN " + cover + " IS NOT NULL THEN 1 ELSE 0 END"
+	}
+	columns = append(columns, cover)
+	for _, column := range []string{"imported_at", "original_ext", "artwork_thumb_path", "artwork_preview_path"} {
+		columns = append(columns, qualifiedSongColumn(alias, column))
+	}
+	return strings.Join(columns, ", ")
+}
+
+var (
+	songBlobColumns        = buildSongColumns("", true)
+	songSummaryColumns     = buildSongColumns("", false)
+	aliasedSongSummaryCols = buildSongColumns("s", false)
+)
 
 func scanSong(sc interface{ Scan(...any) error }, withBlob bool) (model.Song, error) {
 	var s model.Song
@@ -185,10 +210,24 @@ func (d *DB) querySongs(ctx context.Context, query string, withBlob bool, args .
 }
 
 func (d *DB) ListSongs(ctx context.Context) ([]model.Song, error) {
-	return d.querySongs(ctx, `SELECT hash, file_path, cdg_path, media_g_container, instrumental,
-	language, audio_source_kind, title, artist, album, duration_ms,
-	CASE WHEN cover_art IS NOT NULL THEN 1 ELSE 0 END, imported_at, original_ext, artwork_thumb_path, artwork_preview_path
-	FROM songs ORDER BY imported_at DESC, title COLLATE NOCASE ASC, hash ASC`, false)
+	return d.querySongs(ctx, `SELECT `+songSummaryColumns+` FROM songs ORDER BY imported_at DESC, title COLLATE NOCASE ASC, hash ASC`, false)
+}
+
+func (d *DB) ListSongTitleArtists(ctx context.Context) ([]model.Song, error) {
+	rows, err := d.QueryContext(ctx, `SELECT hash, title, artist FROM songs ORDER BY imported_at DESC, title COLLATE NOCASE ASC, hash ASC`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []model.Song{}
+	for rows.Next() {
+		var song model.Song
+		if err := rows.Scan(&song.Hash, &song.Title, &song.Artist); err != nil {
+			return nil, err
+		}
+		out = append(out, song)
+	}
+	return out, rows.Err()
 }
 
 func FTSQuery(query string) string {
@@ -199,9 +238,7 @@ func FTSQuery(query string) string {
 }
 
 func (d *DB) SearchSongs(ctx context.Context, query string) ([]model.Song, error) {
-	selectCols := `s.hash, s.file_path, s.cdg_path, s.media_g_container, s.instrumental,
-	s.language, s.audio_source_kind, s.title, s.artist, s.album, s.duration_ms,
-	CASE WHEN s.cover_art IS NOT NULL THEN 1 ELSE 0 END, s.imported_at, s.original_ext, s.artwork_thumb_path, s.artwork_preview_path`
+	selectCols := aliasedSongSummaryCols
 	if d.ftsAvailable {
 		songs, err := d.querySongs(ctx, `SELECT `+selectCols+` FROM songs s
 		INNER JOIN songs_fts fts ON fts.rowid = s.rowid WHERE songs_fts MATCH ?
@@ -218,7 +255,7 @@ func (d *DB) SearchSongs(ctx context.Context, query string) ([]model.Song, error
 }
 
 func (d *DB) GetSong(ctx context.Context, hash string) (*model.Song, error) {
-	songs, err := d.querySongs(ctx, `SELECT `+songColumns+` FROM songs WHERE hash = ? LIMIT 1`, true, hash)
+	songs, err := d.querySongs(ctx, `SELECT `+songBlobColumns+` FROM songs WHERE hash = ? LIMIT 1`, true, hash)
 	if err != nil || len(songs) == 0 {
 		return nil, err
 	}
@@ -226,10 +263,7 @@ func (d *DB) GetSong(ctx context.Context, hash string) (*model.Song, error) {
 }
 
 func (d *DB) GetSongSummary(ctx context.Context, hash string) (*model.Song, error) {
-	songs, err := d.querySongs(ctx, `SELECT hash, file_path, cdg_path, media_g_container, instrumental,
-	language, audio_source_kind, title, artist, album, duration_ms,
-	CASE WHEN cover_art IS NOT NULL THEN 1 ELSE 0 END, imported_at, original_ext, artwork_thumb_path, artwork_preview_path
-	FROM songs WHERE hash = ? LIMIT 1`, false, hash)
+	songs, err := d.querySongs(ctx, `SELECT `+songSummaryColumns+` FROM songs WHERE hash = ? LIMIT 1`, false, hash)
 	if err != nil || len(songs) == 0 {
 		return nil, err
 	}
@@ -270,6 +304,60 @@ func (d *DB) UpdateSongInstrumental(ctx context.Context, hash string, instrument
 }
 func (d *DB) UpdateSongLanguage(ctx context.Context, hash string, language *string) (int64, error) {
 	return affected(d.ExecContext(ctx, `UPDATE songs SET language=? WHERE hash=?`, language, hash))
+}
+
+func updateSongsColumnSQL(column string, count int) string {
+	placeholders := strings.TrimSuffix(strings.Repeat("?,", count), ",")
+	return `UPDATE songs SET ` + column + `=? WHERE hash IN (` + placeholders + `)`
+}
+
+func (d *DB) updateSongsColumn(ctx context.Context, ids []string, column string, value any) (int64, error) {
+	if len(ids) == 0 {
+		return 0, nil
+	}
+	seen := make(map[string]bool, len(ids))
+	unique := make([]string, 0, len(ids))
+	for _, id := range ids {
+		if !seen[id] {
+			seen[id] = true
+			unique = append(unique, id)
+		}
+	}
+	tx, err := d.BeginTx(ctx, nil)
+	if err != nil {
+		return 0, err
+	}
+	defer tx.Rollback()
+	var total int64
+	const chunkSize = 200
+	for start := 0; start < len(unique); start += chunkSize {
+		chunk := unique[start:min(start+chunkSize, len(unique))]
+		args := make([]any, 0, len(chunk)+1)
+		args = append(args, value)
+		for _, id := range chunk {
+			args = append(args, id)
+		}
+		n, err := affected(tx.ExecContext(ctx, updateSongsColumnSQL(column, len(chunk)), args...))
+		if err != nil {
+			return 0, err
+		}
+		if int(n) != len(chunk) {
+			return 0, sql.ErrNoRows
+		}
+		total += n
+	}
+	if err := tx.Commit(); err != nil {
+		return 0, err
+	}
+	return total, nil
+}
+
+func (d *DB) UpdateSongsInstrumental(ctx context.Context, ids []string, instrumental bool) (int64, error) {
+	return d.updateSongsColumn(ctx, ids, "instrumental", instrumental)
+}
+
+func (d *DB) UpdateSongsLanguage(ctx context.Context, ids []string, language *string) (int64, error) {
+	return d.updateSongsColumn(ctx, ids, "language", language)
 }
 func (d *DB) ReplaceCoverArtAndDerivatives(ctx context.Context, hash string, cover []byte, thumb, preview *string) (*string, *string, error) {
 	var ot, op *string

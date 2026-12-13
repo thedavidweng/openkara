@@ -1108,3 +1108,32 @@ func TestRevealTargetsResolveMediaAndStemAvailability(t *testing.T) {
 		t.Fatalf("remote song target %#v", targets.SongFile)
 	}
 }
+
+func TestSetSongsInstrumentalBatchesMutationNotification(t *testing.T) {
+	ctx := context.Background()
+	svc, _ := testService(t)
+	_, db, err := svc.active()
+	if err != nil {
+		t.Fatal(err)
+	}
+	ids := []string{"batch-one", "batch-two"}
+	for i, id := range ids {
+		if err := db.UpsertSong(ctx, &model.Song{Hash: id, ImportedAt: int64(i + 1)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var updates []string
+	svc.SetUpdateHook(func(reason string) { updates = append(updates, reason) })
+	if err := svc.SetSongsInstrumental(ctx, ids, true); err != nil {
+		t.Fatal(err)
+	}
+	if len(updates) != 1 || updates[0] != "metadata" {
+		t.Fatalf("batched update notifications %v", updates)
+	}
+	for _, id := range ids {
+		got, err := db.GetSong(ctx, id)
+		if err != nil || got == nil || !got.Instrumental {
+			t.Fatalf("instrumental not updated for %s: %v %#v", id, err, got)
+		}
+	}
+}

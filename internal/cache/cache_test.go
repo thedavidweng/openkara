@@ -51,6 +51,10 @@ func TestOpenMigrateIdempotentAndSongCRUD(t *testing.T) {
 	if *got.Title != "Hello Again" {
 		t.Fatalf("upsert did not replace title: %+v", got)
 	}
+	matches, err := db.ListSongTitleArtists(ctx)
+	if err != nil || len(matches) != 1 || matches[0].Hash != "abc" || matches[0].Title == nil || *matches[0].Title != "Hello Again" {
+		t.Fatalf("title/artist matches: %v %#v", err, matches)
+	}
 	if err := db.Close(); err != nil {
 		t.Fatal(err)
 	}
@@ -291,5 +295,70 @@ func TestBatchImportSongsKeepsPerSongFailuresIsolated(t *testing.T) {
 		if err != nil || got == nil {
 			t.Fatalf("successful song %q was not persisted: %v %#v", hash, err, got)
 		}
+	}
+}
+
+func TestBatchUpsertLyrics(t *testing.T) {
+	ctx := context.Background()
+	db := openTest(t)
+	for _, hash := range []string{"lyrics-a", "lyrics-b"} {
+		if err := db.UpsertSong(ctx, song(hash, hash)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	entries := []LyricsCacheEntry{
+		{SongHash: "lyrics-a", LRC: "[00:01.00]a", Source: "sidecar", FetchedAt: 10},
+		{SongHash: "lyrics-b", LRC: "[00:02.00]b", Source: "sidecar_ttml", FetchedAt: 11},
+	}
+	if err := db.BatchUpsertLyrics(ctx, entries); err != nil {
+		t.Fatal(err)
+	}
+	entries[0].LRC = "[00:03.00]updated"
+	if err := db.BatchUpsertLyrics(ctx, []LyricsCacheEntry{entries[0], {SongHash: entries[0].SongHash, LRC: "[00:04.00]last", Source: entries[0].Source, FetchedAt: entries[0].FetchedAt}}); err != nil {
+		t.Fatal(err)
+	}
+	entries[0].LRC = "[00:04.00]last"
+	got, err := db.GetLyrics(ctx, "lyrics-a")
+	if err != nil || got == nil || got.LRC != entries[0].LRC {
+		t.Fatalf("batch lyrics update: %v %#v", err, got)
+	}
+	got, err = db.GetLyrics(ctx, "lyrics-b")
+	if err != nil || got == nil || got.Source != "sidecar_ttml" {
+		t.Fatalf("batch lyrics insert: %v %#v", err, got)
+	}
+}
+
+func TestUpdateSongsFieldsAreAtomic(t *testing.T) {
+	ctx := context.Background()
+	db := openTest(t)
+	for _, hash := range []string{"batch-a", "batch-b"} {
+		if err := db.UpsertSong(ctx, song(hash, hash)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	n, err := db.UpdateSongsInstrumental(ctx, []string{"batch-a", "batch-b"}, true)
+	if err != nil || n != 2 {
+		t.Fatalf("batch instrumental update n=%d err=%v", n, err)
+	}
+	for _, hash := range []string{"batch-a", "batch-b"} {
+		got, err := db.GetSong(ctx, hash)
+		if err != nil || got == nil || !got.Instrumental {
+			t.Fatalf("instrumental not updated for %s: %v %#v", hash, err, got)
+		}
+	}
+	if _, err := db.UpdateSongsInstrumental(ctx, []string{"batch-a", "missing", "batch-b"}, false); err != sql.ErrNoRows {
+		t.Fatalf("missing song error = %v", err)
+	}
+	got, err := db.GetSong(ctx, "batch-a")
+	if err != nil || got == nil || !got.Instrumental {
+		t.Fatalf("missing song update was not atomic: %v %#v", err, got)
+	}
+	language := "zh"
+	if _, err := db.UpdateSongsLanguage(ctx, []string{"batch-a", "batch-b"}, &language); err != nil {
+		t.Fatal(err)
+	}
+	got, err = db.GetSong(ctx, "batch-b")
+	if err != nil || got == nil || got.Language == nil || *got.Language != language {
+		t.Fatalf("language not updated: %v %#v", err, got)
 	}
 }
