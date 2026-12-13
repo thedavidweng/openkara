@@ -2,8 +2,6 @@ package remote
 
 import (
 	"context"
-	"io"
-	"os"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -223,13 +221,7 @@ func (s *Service) reconcileRuntime(ctx context.Context, rt *libraryRuntime) erro
 	var importErr error
 	for i, path := range order {
 		if isRemoteAudioFile(path) && !knownPrimary[path] {
-			var reader io.ReadSeekCloser
-			var err error
-			if rt.library.Kind == model.LibraryKindSyncedFolder {
-				reader, err = os.Open(filepath.Join(libraryRoot, filepath.FromSlash(path)))
-			} else {
-				reader, err = s.cache.OpenRangeReader(ctx, rt.store, rt.library.ID, path, uint64(files[path].Size))
-			}
+			reader, err := s.cache.OpenRangeReader(ctx, rt.store, rt.library.ID, path, uint64(files[path].Size))
 			if err == nil {
 				_, err = librarypkg.ImportRemoteAudioObject(ctx, root, db, reader, path)
 				_ = reader.Close()
