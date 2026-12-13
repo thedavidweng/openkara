@@ -919,17 +919,17 @@ func lyricsAdjustButton(store *appstate.Store, theme uikit.Theme) {
 			changed: func() bool { return step() != 0 },
 			atMin:   func() bool { return step() <= -2 },
 			atMax:   func() bool { return step() >= 2 },
-			step:    func(d int) { adjustLyricsFontStep(store, d) },
-			restore: func() { setLyricsFontStep(store, 0) },
+			step:    func(d int) { AdjustLyricsFontStep(store, d) },
+			restore: func() { SetLyricsFontStep(store, 0) },
 			mods:    ui.Cmd, keys: [3]ui.Key{ui.KeyMinus, ui.KeyEqual, ui.Key0}})
 	}, ui.Placement{Side: ui.SideBottom, Align: style.End, Offset: 6})
 }
 
-func adjustLyricsFontStep(store *appstate.Store, delta int) {
-	setLyricsFontStep(store, lyricsFontStep(store)+delta)
+func AdjustLyricsFontStep(store *appstate.Store, delta int) {
+	SetLyricsFontStep(store, lyricsFontStep(store)+delta)
 }
 
-func setLyricsFontStep(store *appstate.Store, step int) {
+func SetLyricsFontStep(store *appstate.Store, step int) {
 	setLyricsFontSize(store, float32(32+4*max(-2, min(2, step))))
 }
 

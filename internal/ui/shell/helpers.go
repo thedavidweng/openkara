@@ -588,10 +588,6 @@ func separateSongs(store *appstate.Store, ids []string) { store.SeparateSongs(id
 
 func toggleMute(store *appstate.Store) { store.ToggleMute() }
 
-func adjustLyricsFont(store *appstate.Store, delta float32) {
-	store.LyricsFontSize.Set(max(20, min(64, store.LyricsFontSize.Peek()+delta)))
-}
-
 func pageLyrics(store *appstate.Store, delta int) {
 	state := store.PlainTextPage.Peek()
 	if state.PageCount <= 0 {

@@ -780,6 +780,45 @@ func TestShiftedLyricsFontShortcutIsBound(t *testing.T) {
 	}
 }
 
+func TestLyricsFontShortcutsUseStepperLimitsAndPersist(t *testing.T) {
+	store := testStore()
+	manager, err := config.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	store.Services.Config = manager
+	store.LyricsFontSize.Set(24)
+	key := func(k ui.Key) bool {
+		return HandleKeyEvent(store, ui.KeyEvent{Key: k, Mods: ui.Cmd})
+	}
+	if !key(ui.KeyMinus) || store.LyricsFontSize.Peek() != 24 {
+		t.Fatalf("decrease at XS = %v, want the size to stay at 24", store.LyricsFontSize.Peek())
+	}
+	if !key(ui.KeyEqual) || store.LyricsFontSize.Peek() != 28 {
+		t.Fatalf("increase from XS = %v, want 28", store.LyricsFontSize.Peek())
+	}
+	waitForSavedStep := func(want int8) {
+		t.Helper()
+		deadline := time.Now().Add(2 * time.Second)
+		for time.Now().Before(deadline) {
+			cfg := manager.Config()
+			if cfg.EffectiveLyricsFontStep() == want {
+				return
+			}
+			time.Sleep(time.Millisecond)
+		}
+		cfg := manager.Config()
+		if got := cfg.EffectiveLyricsFontStep(); got != want {
+			t.Fatalf("saved lyrics font step = %d, want %d", got, want)
+		}
+	}
+	waitForSavedStep(-1)
+	if !key(ui.Key0) || store.LyricsFontSize.Peek() != 32 {
+		t.Fatalf("reset = %v, want 32", store.LyricsFontSize.Peek())
+	}
+	waitForSavedStep(0)
+}
+
 func TestSpaceDoesNothingWithoutATrackOrQueue(t *testing.T) {
 	store, poster, engine := shortcutAudioStore(t)
 	if !HandleKeyEvent(store, ui.KeyEvent{Key: ui.KeySpace}) {
