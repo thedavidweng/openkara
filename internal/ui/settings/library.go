@@ -56,7 +56,7 @@ func libraryPage(store *appstate.Store, theme uikit.Theme) {
 	if runtime.GOOS == "darwin" && remoteICloudRoot() != "" {
 		iCloudSection(store, theme)
 	}
-	syncStatusSection(store, theme)
+	syncStatusSection(store, theme, integrity)
 	offlineStorageSection(store, theme, confirming)
 
 	ui.Dialog(adding, func(panel ui.Element) {
@@ -144,8 +144,10 @@ func libraryRow(store *appstate.Store, theme uikit.Theme, lib model.RegisteredLi
 		moreButton(store, tr(store, "settings.library.moreActions", map[string]any{"name": lib.DisplayName}), func(m *ui.Menu) {
 			m.Item(tr(store, "settings.library.renameLibrary")).OnClick(func() { renameLibrary(store, lib, renaming) })
 			m.Item(tr(store, "settings.library.reveal")).OnClick(func() { revealLibrary(store, lib) })
+			if lib.Kind == model.LibraryKindRemote || lib.Kind == model.LibraryKindSyncedFolder {
+				m.Item(tr(store, "settings.library.refreshRemoteRepository")).OnClick(func() { refreshRemoteLibrary(store, lib.ID, integrity) })
+			}
 			if lib.Kind == model.LibraryKindRemote {
-				m.Item(tr(store, "settings.library.refreshRemoteRepository")).OnClick(func() { refreshRemoteLibrary(store, lib.ID) })
 				m.Item(tr(store, "settings.library.reauthorizeRemoteRepository")).OnClick(func() {
 					copy := lib
 					reauthorizing.Set(&copy)
@@ -212,13 +214,33 @@ func selectLibrary(store *appstate.Store, id string) {
 	}, func() { store.RefreshLibrary(); store.RefreshRemote() })
 }
 
-func refreshRemoteLibrary(store *appstate.Store, id string) {
+func refreshRemoteLibrary(store *appstate.Store, id string, integrity *ui.Signal[*model.IntegrityReport]) {
 	if store.Services == nil || store.Services.Remote == nil {
 		return
 	}
+	service := store.Services.Remote
 	svcTask(store, "settings.library.refreshRemoteRepository", func(ctx context.Context) error {
-		return store.Services.Remote.CheckLibrary(ctx, id)
-	}, store.RefreshRemote)
+		return service.CheckLibrary(ctx, id)
+	}, func() {
+		_, report := service.ReconcileStatus(id)
+		if report != nil {
+			store.Post(func() {
+				store.IntegrityReport.Set(report)
+				if len(report.MissingPrimaryMedia) != 0 {
+					integrity.Set(report)
+				}
+			})
+		}
+		store.RefreshLibrary()
+		store.RefreshRemote()
+	})
+}
+
+func refreshActiveRemoteLibrary(store *appstate.Store, integrity *ui.Signal[*model.IntegrityReport]) {
+	registry := store.LibraryStatus.Get().Registry
+	if registry.ActiveLibraryID != nil {
+		refreshRemoteLibrary(store, *registry.ActiveLibraryID, integrity)
+	}
 }
 
 func renameLibrary(store *appstate.Store, lib model.RegisteredLibrary, renaming *ui.Signal[*inputRequest]) {
@@ -450,7 +472,7 @@ func setICloudDriveEnabled(store *appstate.Store, enabled bool, moveActive bool)
 	})
 }
 
-func syncStatusSection(store *appstate.Store, theme uikit.Theme) {
+func syncStatusSection(store *appstate.Store, theme uikit.Theme, integrity *ui.Signal[*model.IntegrityReport]) {
 	ui.Show(func() bool {
 		registry := store.LibraryStatus.Get().Registry
 		if registry.ActiveLibraryID == nil || store.RemoteState.Get() == "" {
@@ -468,6 +490,20 @@ func syncStatusSection(store *appstate.Store, theme uikit.Theme) {
 			row.Children(func() {
 				ui.Column().Style(style.Grow(1), style.MinWidth(0.01), style.Gap(1)).Children(func() {
 					ui.Text(func() string { return syncStateText(store, store.RemoteState.Get()) }).Style(style.FontSize(theme.Type.Body), style.TextColor(theme.Text))
+					ui.Show(func() bool { return store.RemoteReconcile.Get().Running }, func() {
+						ui.Text(func() string {
+							store.Locale.Get()
+							progress := store.RemoteReconcile.Get()
+							return tr(store, "settings.remoteStatus.checkingFiles", map[string]any{"checked": progress.Checked, "total": progress.Total})
+						}).Style(style.FontSize(theme.Type.Caption+1), style.TextColor(theme.TextDim))
+					})
+					ui.Show(func() bool { return store.RemoteReconcile.Get().Finished && !store.RemoteReconcile.Get().Running }, func() {
+						ui.Text(func() string {
+							store.Locale.Get()
+							progress := store.RemoteReconcile.Get()
+							return trCount(store, "settings.remoteStatus.reconcileResult", progress.AddedSongs, map[string]any{"missing": progress.MissingEntries})
+						}).Style(style.FontSize(theme.Type.Caption+1), style.TextColor(theme.TextDim))
+					})
 					ui.Show(func() bool {
 						return store.RemoteError.Get() != "" || store.RemoteState.Get() == remote.StateChoiceNeeded
 					}, func() {
@@ -489,7 +525,7 @@ func syncStatusSection(store *appstate.Store, theme uikit.Theme) {
 					textButton(trd(store, "settings.remoteStatus.conflictKeepComputer"), func() { resolveRemoteConflict(store, true) })
 					textButton(trd(store, "settings.remoteStatus.conflictUseOther"), func() { resolveRemoteConflict(store, false) })
 				}, func() {
-					textButton(trd(store, "settings.remoteStatus.refresh"), store.RefreshRemote)
+					textButton(trd(store, "settings.remoteStatus.refresh"), func() { refreshActiveRemoteLibrary(store, integrity) })
 				})
 			})
 		})

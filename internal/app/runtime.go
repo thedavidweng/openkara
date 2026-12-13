@@ -151,6 +151,7 @@ func NewRuntime(ctx context.Context, opts RuntimeOptions) (*Runtime, error) {
 		SongMediaPath: librarySvc.SongMediaPath,
 	})
 	librarySvc.SetMutationHook(remoteSvc.MarkDirty)
+	librarySvc.SetRemoteObjectExistsHook(remoteSvc.ManagedObjectExists)
 
 	sourcesRoot := filepath.Join(appDataDir, config.StreamingSourcesDirName)
 	if cfg.Config().StreamingSourcesICloud {

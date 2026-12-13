@@ -66,6 +66,7 @@ type remoteStatusSnapshot struct {
 	uploads               []model.UploadStatusSnapshot
 	reauthorizationNeeded bool
 	snapshotChoices       *RemoteSnapshotChoiceSet
+	reconcile             model.RemoteReconcileProgress
 }
 
 // RemoteSnapshotChoiceSet is the active library's pending duplicate snapshot choice.
@@ -193,6 +194,7 @@ type Store struct {
 	RemoteError                 *ui.Signal[string]
 	RemoteReauthorizationNeeded *ui.Signal[bool]
 	RemoteSnapshotChoices       *ui.Signal[*RemoteSnapshotChoiceSet]
+	RemoteReconcile             *ui.Signal[model.RemoteReconcileProgress]
 
 	YoutubeLinkOpen *ui.Signal[bool]
 	Toasts          *ui.Signal[[]ToastNotification]
@@ -348,6 +350,7 @@ func newStore(services *app.Services, post MainThreadPoster, watchers bool, syst
 		UploadStatuses: dataSignal(map[string]model.UploadStatusSnapshot{}),
 		RemoteState:    ui.NewSignal(remote.State("")), RemoteError: ui.NewSignal(""), RemoteReauthorizationNeeded: ui.NewSignal(false),
 		RemoteSnapshotChoices: dataSignal[*RemoteSnapshotChoiceSet](nil),
+		RemoteReconcile:       ui.NewSignal(model.RemoteReconcileProgress{}),
 
 		YoutubeLinkOpen: dataSignal(false), Toasts: dataSignal[[]ToastNotification](nil),
 		CatalogUpgradeRequired: dataSignal(false),
@@ -650,6 +653,7 @@ func (s *Store) RefreshRemote() {
 						out.snapshotChoices = &RemoteSnapshotChoiceSet{LibraryID: active.ID, Choices: choices}
 					}
 				}
+				out.reconcile, _ = service.ReconcileStatus(active.ID)
 			}
 		}
 		return out, nil
@@ -658,6 +662,7 @@ func (s *Store) RefreshRemote() {
 		s.RemoteError.Set(status.lastError)
 		s.RemoteReauthorizationNeeded.Set(status.reauthorizationNeeded)
 		s.RemoteSnapshotChoices.Set(status.snapshotChoices)
+		s.RemoteReconcile.Set(status.reconcile)
 		s.RemoteCacheStats.Set(status.stats)
 		uploads := map[string]model.UploadStatusSnapshot{}
 		for _, upload := range status.uploads {

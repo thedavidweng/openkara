@@ -840,6 +840,7 @@
       "checkButton": "ตรวจสอบความสมบูรณ์ของคลังเพลง",
       "reportTitle": "รายงานความสมบูรณ์ของคลังเพลง",
       "checkedLocal": "ตรวจสอบเพลงในเครื่องแล้ว {{count}} เพลง",
+      "checkedRemote_other": "ตรวจสอบเพลงระยะไกลแล้ว {{count}} เพลง",
       "skippedRemote": "ข้ามเพลงระยะไกล {{count}} เพลง",
       "allClean": "ไม่พบปัญหา",
       "missingPrimary": "ไฟล์สื่อหลักหายไป",
@@ -952,6 +953,8 @@
     "remoteStatus": {
       "label": "สถานะการซิงค์",
       "refresh": "รีเฟรช",
+      "checkingFiles": "กำลังตรวจสอบไฟล์… {{checked}} จาก {{total}}",
+      "reconcileResult_other": "เพิ่ม {{count}} เพลง ขาด {{missing}} รายการ",
       "upToDate": "ซิงค์เป็นปัจจุบันแล้ว",
       "publishing": "กำลังส่งการเปลี่ยนแปลง…",
       "offline": "ออฟไลน์ (บันทึกการเปลี่ยนแปลงไว้บนอุปกรณ์นี้แล้ว)",

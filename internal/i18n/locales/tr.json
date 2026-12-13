@@ -841,6 +841,8 @@
       "checkButton": "Kitaplık bütünlüğünü denetle",
       "reportTitle": "Kitaplık Bütünlük Raporu",
       "checkedLocal": "{{count}} yerel şarkı denetlendi",
+      "checkedRemote_one": "{{count}} uzak şarkı denetlendi",
+      "checkedRemote_other": "{{count}} uzak şarkı denetlendi",
       "skippedRemote": "{{count}} uzak şarkı atlandı",
       "allClean": "Sorun bulunamadı",
       "missingPrimary": "Eksik Birincil Medya",
@@ -953,6 +955,9 @@
     "remoteStatus": {
       "label": "Eşzamanlama durumu",
       "refresh": "Yenile",
+      "checkingFiles": "Dosyalar denetleniyor… {{checked}}/{{total}}",
+      "reconcileResult_one": "{{count}} şarkı eklendi, {{missing}} eksik",
+      "reconcileResult_other": "{{count}} şarkı eklendi, {{missing}} eksik",
       "upToDate": "Güncel",
       "publishing": "Değişiklikler gönderiliyor…",
       "offline": "Çevrimdışı · Değişiklikler bu aygıta kaydedildi",

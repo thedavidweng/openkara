@@ -1,0 +1,371 @@
+package remote
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"io"
+	"os"
+	"path/filepath"
+	"sync/atomic"
+	"testing"
+
+	"github.com/thedavidweng/openkara/internal/cache"
+	librarypkg "github.com/thedavidweng/openkara/internal/library"
+	"github.com/thedavidweng/openkara/internal/model"
+)
+
+type reconcileStore struct {
+	Store
+	snapshotPuts atomic.Int64
+	readBytes    atomic.Int64
+	readCalls    atomic.Int64
+	watchRead    string
+}
+
+func (s *reconcileStore) Put(ctx context.Context, path string, r io.Reader, size int64, ifRev string) (string, error) {
+	if path == snapshotObject {
+		s.snapshotPuts.Add(1)
+	}
+	return s.Store.Put(ctx, path, r, size, ifRev)
+}
+
+func (s *reconcileStore) ReadRange(ctx context.Context, path string, off, n int64) (io.ReadCloser, error) {
+	reader, err := s.Store.ReadRange(ctx, path, off, n)
+	if err == nil && path == s.watchRead {
+		s.readCalls.Add(1)
+		s.readBytes.Add(n)
+	}
+	return reader, err
+}
+
+func setupReconcileLibrary(t *testing.T) (*Service, model.RegisteredLibrary, string, *reconcileStore) {
+	t.Helper()
+	folder := t.TempDir()
+	svc := testService(t, t.TempDir())
+	store := &reconcileStore{Store: NewFileStore(folder)}
+	svc.factory = func(context.Context, model.RegisteredLibrary) (Store, error) { return store, nil }
+	lib := registerCloud(t, svc, folder)
+	return svc, lib, folder, store
+}
+
+func writeReconcileSnapshot(t *testing.T, svc *Service, lib model.RegisteredLibrary, folder string) {
+	t.Helper()
+	dbPath := liveDBPath(svc.dbRootFor(lib))
+	data, err := os.ReadFile(dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(folder, snapshotObject), data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func openRuntimeDBForTest(t *testing.T, svc *Service, lib model.RegisteredLibrary) *cache.DB {
+	t.Helper()
+	db, err := cache.Open(liveDBPath(svc.dbRootFor(lib)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return db
+}
+
+func seedReconcileSong(t *testing.T, svc *Service, lib model.RegisteredLibrary, hash, path string) {
+	t.Helper()
+	db := openRuntimeDBForTest(t, svc, lib)
+	defer db.Close()
+	if err := db.UpsertSong(context.Background(), &model.Song{Hash: hash, FilePath: strptr(path), AudioSourceKind: model.AudioSourceOriginal, Title: strptr(hash), ImportedAt: 1}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func writeRemoteFile(t *testing.T, folder, rel string, data []byte) {
+	t.Helper()
+	path := filepath.Join(folder, filepath.FromSlash(rel))
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestRemoteReconcileReportsMissingPrimaryWithoutPublishing(t *testing.T) {
+	ctx := context.Background()
+	svc, lib, folder, store := setupReconcileLibrary(t)
+	seedReconcileSong(t, svc, lib, "missing-song", "media/gone.mp3")
+	writeReconcileSnapshot(t, svc, lib, folder)
+
+	if err := svc.CheckLibrary(ctx, lib.ID); err != nil {
+		t.Fatal(err)
+	}
+	progress, report := svc.ReconcileStatus(lib.ID)
+	if report == nil || len(report.MissingPrimaryMedia) != 1 {
+		t.Fatalf("missing report %#v", report)
+	}
+	issue := report.MissingPrimaryMedia[0]
+	if issue.SongHash != "missing-song" || issue.Path != "media/gone.mp3" || issue.AssetType != "primary_media" {
+		t.Fatalf("wrong missing issue %+v", issue)
+	}
+	if !progress.Finished || progress.MissingEntries != 1 || progress.AddedSongs != 0 {
+		t.Fatalf("wrong progress %+v", progress)
+	}
+	if got := store.snapshotPuts.Load(); got != 0 {
+		t.Fatalf("snapshot publishes %d, want 0", got)
+	}
+	db := openRuntimeDBForTest(t, svc, lib)
+	defer db.Close()
+	song, err := db.GetSong(ctx, "missing-song")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if song == nil {
+		t.Fatal("missing media song was deleted automatically")
+	}
+}
+
+func TestRemoteMissingEntriesCanBeRemoved(t *testing.T) {
+	ctx := context.Background()
+	svc, lib, folder, _ := setupReconcileLibrary(t)
+	seedReconcileSong(t, svc, lib, "missing-song", "media/gone.mp3")
+	writeReconcileSnapshot(t, svc, lib, folder)
+	if err := svc.CheckLibrary(ctx, lib.ID); err != nil {
+		t.Fatal(err)
+	}
+	_, report := svc.ReconcileStatus(lib.ID)
+	if report == nil || len(report.MissingPrimaryMedia) != 1 {
+		t.Fatalf("missing report %#v", report)
+	}
+	writeRemoteFile(t, svc.dbRootFor(lib), "media/gone.mp3", []byte("stale local copy"))
+	librarySvc, err := librarypkg.NewService(svc.cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer librarySvc.Close()
+	librarySvc.SetRemoteObjectExistsHook(svc.ManagedObjectExists)
+	result, err := librarySvc.RemoveMissingLibraryEntries(ctx, []string{"missing-song"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.DeletedSongHashes) != 1 || result.DeletedSongHashes[0] != "missing-song" || len(result.SkippedSongHashes) != 0 {
+		t.Fatalf("cleanup result %+v", result)
+	}
+}
+
+func TestRemoteReconcileImportsUnknownAudioOnceAndPublishesOnce(t *testing.T) {
+	ctx := context.Background()
+	svc, lib, folder, store := setupReconcileLibrary(t)
+	db := openRuntimeDBForTest(t, svc, lib)
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	fixture, err := os.ReadFile("../../fixtures/reconcile/x.mp3")
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeRemoteFile(t, folder, "media/x.mp3", fixture)
+	writeRemoteFile(t, folder, "media/ignored.txt", []byte("not audio"))
+	writeReconcileSnapshot(t, svc, lib, folder)
+	store.watchRead = "media/x.mp3"
+
+	if err := svc.CheckLibrary(ctx, lib.ID); err != nil {
+		t.Fatal(err)
+	}
+	if got := store.snapshotPuts.Load(); got != 1 {
+		t.Fatalf("snapshot publishes %d, want 1", got)
+	}
+	if got := store.readCalls.Load(); got != 1 {
+		t.Fatalf("media read calls %d, want 1", got)
+	}
+	if got := store.readBytes.Load(); got != int64(len(fixture)) {
+		t.Fatalf("downloaded bytes %d, want %d", got, len(fixture))
+	}
+	sum := sha256.Sum256(fixture)
+	hash := hex.EncodeToString(sum[:])
+	db = openRuntimeDBForTest(t, svc, lib)
+	defer db.Close()
+	song, err := db.GetSong(ctx, hash)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if song == nil {
+		t.Fatal("imported song missing")
+	}
+	if song.FilePath == nil || *song.FilePath != "media/x.mp3" {
+		t.Fatalf("file path %#v", song.FilePath)
+	}
+	if song.Title == nil || *song.Title != "Reconciled Title" || song.Artist == nil || *song.Artist != "Reconciled Artist" || song.Album == nil || *song.Album != "Reconciled Album" {
+		t.Fatalf("wrong tags %+v", song)
+	}
+	if song.DurationMS < 900 || song.DurationMS > 1100 {
+		t.Fatalf("duration %d, want about 1000", song.DurationMS)
+	}
+	songs, err := db.ListSongs(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(songs) != 1 {
+		t.Fatalf("unsupported media import produced songs %#v", songs)
+	}
+	progress, _ := svc.ReconcileStatus(lib.ID)
+	if !progress.Finished || progress.AddedSongs != 1 || progress.MissingEntries != 0 {
+		t.Fatalf("wrong progress %+v", progress)
+	}
+}
+
+func TestRemoteReconcilePublishesAddedSongsDespiteMissingEntries(t *testing.T) {
+	ctx := context.Background()
+	svc, lib, folder, store := setupReconcileLibrary(t)
+	seedReconcileSong(t, svc, lib, "missing-song", "media/gone.mp3")
+	fixture, err := os.ReadFile("../../fixtures/reconcile/x.mp3")
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeRemoteFile(t, folder, "media/x.mp3", fixture)
+	writeReconcileSnapshot(t, svc, lib, folder)
+
+	if err := svc.CheckLibrary(ctx, lib.ID); err != nil {
+		t.Fatal(err)
+	}
+	if got := store.snapshotPuts.Load(); got != 1 {
+		t.Fatalf("snapshot publishes %d, want 1", got)
+	}
+	progress, report := svc.ReconcileStatus(lib.ID)
+	if progress.AddedSongs != 1 || progress.MissingEntries != 1 || report == nil || len(report.MissingPrimaryMedia) != 1 {
+		t.Fatalf("progress %+v report %#v", progress, report)
+	}
+}
+
+func TestSyncedFolderReconcileImportsUnknownAudio(t *testing.T) {
+	ctx := context.Background()
+	folder := t.TempDir()
+	svc := testService(t, t.TempDir())
+	lib := register(t, svc, folder)
+	fixture, err := os.ReadFile("../../fixtures/reconcile/x.mp3")
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeRemoteFile(t, folder, "media/x.mp3", fixture)
+	writeReconcileSnapshot(t, svc, lib, folder)
+
+	if err := svc.CheckLibrary(ctx, lib.ID); err != nil {
+		t.Fatal(err)
+	}
+	sum := sha256.Sum256(fixture)
+	db := openRuntimeDBForTest(t, svc, lib)
+	defer db.Close()
+	song, err := db.GetSong(ctx, hex.EncodeToString(sum[:]))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if song == nil || song.FilePath == nil || *song.FilePath != "media/x.mp3" {
+		t.Fatalf("imported synced folder song %+v", song)
+	}
+	stats, err := svc.CacheStats(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stats.UsedBytes < uint64(len(fixture)) {
+		t.Fatalf("cached bytes %d, want at least %d", stats.UsedBytes, len(fixture))
+	}
+}
+
+func TestRemoteReconcileUpdatesAppearingAndDisappearingStems(t *testing.T) {
+	ctx := context.Background()
+	svc, lib, folder, store := setupReconcileLibrary(t)
+	seedReconcileSong(t, svc, lib, "one", "media/one.mp3")
+	seedReconcileSong(t, svc, lib, "two", "media/two.mp3")
+	seedReconcileSong(t, svc, lib, "four", "media/four.mp3")
+	db := openRuntimeDBForTest(t, svc, lib)
+	vocals, accomp := "stems/two/vocals.wav", "stems/two/accompaniment.wav"
+	if err := db.UpsertStems(ctx, cache.StemCacheEntry{SongHash: "two", VocalsPath: vocals, AccompPath: accomp, SeparatedAt: 1, ModelVariant: string(model.ModelVariantHtdemucs)}); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	writeRemoteFile(t, folder, "media/one.mp3", []byte("one"))
+	writeRemoteFile(t, folder, "media/two.mp3", []byte("two"))
+	writeRemoteFile(t, folder, "media/four.mp3", []byte("four"))
+	writeRemoteFile(t, folder, "stems/one/vocals.wav", []byte("vocals"))
+	writeRemoteFile(t, folder, "stems/one/accompaniment.wav", []byte("accomp"))
+	for _, stem := range []string{"vocals", "drums", "bass", "other"} {
+		writeRemoteFile(t, folder, "stems/four/"+stem+".ogg", []byte(stem))
+	}
+	writeReconcileSnapshot(t, svc, lib, folder)
+
+	if err := svc.CheckLibrary(ctx, lib.ID); err != nil {
+		t.Fatal(err)
+	}
+	if got := store.snapshotPuts.Load(); got != 1 {
+		t.Fatalf("snapshot publishes %d, want 1", got)
+	}
+	db = openRuntimeDBForTest(t, svc, lib)
+	defer db.Close()
+	one, err := db.GetStems(ctx, "one")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if one == nil || one.VocalsPath != "stems/one/vocals.wav" || one.AccompPath != "stems/one/accompaniment.wav" {
+		t.Fatalf("appearing stems %#v", one)
+	}
+	two, err := db.GetStems(ctx, "two")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if two != nil {
+		t.Fatalf("disappearing stems still present %#v", two)
+	}
+	four, err := db.GetStems(ctx, "four")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if four == nil || four.AccompPath != "" || four.DrumsPath == nil || *four.DrumsPath != "stems/four/drums.ogg" || four.BassPath == nil || four.OtherPath == nil {
+		t.Fatalf("four-stem entry %#v", four)
+	}
+}
+
+func TestRemoteReconcileStopsProgressWhenCancelled(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	svc, lib, folder, _ := setupReconcileLibrary(t)
+	seedReconcileSong(t, svc, lib, "stable", "media/x.mp3")
+	writeRemoteFile(t, folder, "media/x.mp3", []byte("x"))
+	writeReconcileSnapshot(t, svc, lib, folder)
+	svc.hooks.Reconcile = func(progress model.RemoteReconcileProgress) {
+		if progress.Running && progress.Checked == 1 {
+			cancel()
+		}
+	}
+
+	if err := svc.CheckLibrary(ctx, lib.ID); !errors.Is(err, context.Canceled) {
+		t.Fatalf("reconcile error %v, want context cancellation", err)
+	}
+	progress, _ := svc.ReconcileStatus(lib.ID)
+	if progress.Running || progress.Finished {
+		t.Fatalf("cancelled progress %+v", progress)
+	}
+}
+
+func TestRemoteReconcileNoChangesDoesNotPublish(t *testing.T) {
+	ctx := context.Background()
+	svc, lib, folder, store := setupReconcileLibrary(t)
+	seedReconcileSong(t, svc, lib, "stable", "media/stable.mp3")
+	writeRemoteFile(t, folder, "media/stable.mp3", []byte("stable"))
+	writeReconcileSnapshot(t, svc, lib, folder)
+
+	if err := svc.CheckLibrary(ctx, lib.ID); err != nil {
+		t.Fatal(err)
+	}
+	if got := store.snapshotPuts.Load(); got != 0 {
+		t.Fatalf("snapshot publishes %d, want 0", got)
+	}
+	progress, report := svc.ReconcileStatus(lib.ID)
+	if !progress.Finished || progress.AddedSongs != 0 || progress.MissingEntries != 0 {
+		t.Fatalf("wrong progress %+v", progress)
+	}
+	if report == nil || len(report.MissingPrimaryMedia) != 0 {
+		t.Fatalf("wrong report %#v", report)
+	}
+}

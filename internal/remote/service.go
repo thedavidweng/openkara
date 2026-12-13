@@ -37,8 +37,9 @@ const (
 type ProviderFactoryFunc func(ctx context.Context, library model.RegisteredLibrary) (Store, error)
 
 type Hooks struct {
-	Status func(libraryID string, state State, lastError string)
-	Upload func(snapshot model.UploadStatusSnapshot)
+	Status    func(libraryID string, state State, lastError string)
+	Upload    func(snapshot model.UploadStatusSnapshot)
+	Reconcile func(progress model.RemoteReconcileProgress)
 }
 
 type LibraryHooks struct {
@@ -80,10 +81,14 @@ func (s libraryState) effectiveStatus() State {
 }
 
 type libraryRuntime struct {
-	mu      sync.Mutex
-	library model.RegisteredLibrary
-	store   Store
-	state   libraryState
+	mu          sync.Mutex
+	reconcileMu sync.Mutex
+	library     model.RegisteredLibrary
+	store       Store
+	state       libraryState
+
+	reconcileProgress model.RemoteReconcileProgress
+	reconcileReport   *model.IntegrityReport
 }
 
 type Service struct {
@@ -420,6 +425,28 @@ func (s *Service) Status(libraryID string) (State, string) {
 	return rt.state.effectiveStatus(), rt.state.LastError
 }
 
+func (s *Service) ManagedObjectExists(ctx context.Context, objectPath string) (bool, error) {
+	if err := ValidateObjectPath(objectPath); err != nil {
+		return false, err
+	}
+	lib := s.findLibrary(s.activeLibraryID())
+	if lib == nil || lib.Kind != model.LibraryKindRemote {
+		return false, errors.New("no active cloud remote library")
+	}
+	rt, err := s.runtimeFor(ctx, *lib)
+	if err != nil {
+		return false, err
+	}
+	_, _, err = rt.store.Stat(ctx, objectPath)
+	if err == ErrNotFound {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
 func (s *Service) CheckLibrary(ctx context.Context, libraryID string) error {
 	lib := s.findLibrary(libraryID)
 	if lib == nil {
@@ -429,11 +456,22 @@ func (s *Service) CheckLibrary(ctx context.Context, libraryID string) error {
 	if err != nil {
 		return err
 	}
+	rt.reconcileMu.Lock()
+	defer rt.reconcileMu.Unlock()
+	if err := s.prepareRuntimeForReconcile(ctx, rt); err != nil {
+		if errors.Is(err, errReconcileDeferred) {
+			return nil
+		}
+		return err
+	}
+	return s.reconcileRuntime(ctx, rt)
+}
+
+var errReconcileDeferred = errors.New("remote reconciliation deferred until the sync conflict is resolved")
+
+func (s *Service) prepareRuntimeForReconcile(ctx context.Context, rt *libraryRuntime) error {
 	rt.mu.Lock()
 	defer rt.mu.Unlock()
-	return s.checkRuntimeLocked(ctx, rt)
-}
-func (s *Service) checkRuntimeLocked(ctx context.Context, rt *libraryRuntime) error {
 	rev, _, err := rt.store.Stat(ctx, snapshotObject)
 	if err == ErrNotFound {
 		if rt.state.Dirty {
@@ -465,7 +503,7 @@ func (s *Service) checkRuntimeLocked(ctx context.Context, rt *libraryRuntime) er
 	if rt.state.Dirty || rt.state.ChoiceNeeded {
 		rt.state.ChoiceNeeded = true
 		s.setStatusLocked(rt, StateChoiceNeeded, nil)
-		return nil
+		return errReconcileDeferred
 	}
 	return s.adoptRemoteLocked(ctx, rt, rev)
 }
@@ -481,6 +519,8 @@ func (s *Service) publishLibrary(ctx context.Context, id string, overwrite bool)
 	return s.publishRuntime(ctx, rt, overwrite)
 }
 func (s *Service) publishRuntime(ctx context.Context, rt *libraryRuntime, overwrite bool) error {
+	rt.reconcileMu.Lock()
+	defer rt.reconcileMu.Unlock()
 	rt.mu.Lock()
 	defer rt.mu.Unlock()
 	return s.publishRuntimeLocked(ctx, rt, overwrite)
@@ -579,6 +619,7 @@ func vacuumSnapshot(liveDB string) (string, error) {
 	}
 	return path, nil
 }
+
 func uploadFile(ctx context.Context, store Store, root, rel string) error {
 	if _, _, err := store.Stat(ctx, rel); err == nil {
 		return nil
@@ -586,6 +627,9 @@ func uploadFile(ctx context.Context, store Store, root, rel string) error {
 		return err
 	}
 	f, err := os.Open(filepath.Join(root, filepath.FromSlash(rel)))
+	if os.IsNotExist(err) {
+		return ErrNotFound
+	}
 	if err != nil {
 		return err
 	}
@@ -699,6 +743,9 @@ func (s *Service) publishRuntimeFromMediaRootLocked(ctx context.Context, rt *lib
 		var uploadErr error
 		for _, rel := range groups[songID] {
 			if err := uploadFile(ctx, rt.store, mediaRoot, rel); err != nil {
+				if errors.Is(err, ErrNotFound) {
+					continue
+				}
 				s.recordUploadLocked(rt, model.UploadStatusSnapshot{SongID: songID, State: model.UploadFailed, Percent: 0, RemoteLibraryID: &remoteID, Error: uploadFailure(err)})
 				uploadErr = err
 				break
@@ -778,6 +825,8 @@ func (s *Service) activeLibraryID() string {
 	return *cfgValue.ActiveLibraryID
 }
 func (s *Service) adoptRemote(ctx context.Context, rt *libraryRuntime, expectedRev string) error {
+	rt.reconcileMu.Lock()
+	defer rt.reconcileMu.Unlock()
 	rt.mu.Lock()
 	defer rt.mu.Unlock()
 	return s.adoptRemoteLocked(ctx, rt, expectedRev)
@@ -903,6 +952,8 @@ func (s *Service) Resolve(ctx context.Context, libraryID string, keepLocal bool)
 	if err != nil {
 		return err
 	}
+	rt.reconcileMu.Lock()
+	defer rt.reconcileMu.Unlock()
 	rt.mu.Lock()
 	defer rt.mu.Unlock()
 	if keepLocal {
@@ -1106,6 +1157,8 @@ func (s *Service) MirrorLocalLibrary(ctx context.Context, localLibraryID, remote
 	}
 	defer os.Remove(snapshot)
 
+	rt.reconcileMu.Lock()
+	defer rt.reconcileMu.Unlock()
 	rt.mu.Lock()
 	defer rt.mu.Unlock()
 	active := s.activeLibraryID() == target.ID

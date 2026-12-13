@@ -913,6 +913,40 @@ func TestDisconnectLibraryShowsMainConfirmation(t *testing.T) {
 	}
 }
 
+func TestSyncStatusShowsReconcileProgressAndResult(t *testing.T) {
+	store := testStore(t)
+	manager, err := config.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	store.Services.Config = manager
+	active := "lib-remote"
+	lib := model.RegisteredLibrary{Kind: model.LibraryKindSyncedFolder, ID: active, DisplayName: "Cloud", RootPath: t.TempDir()}
+	if err := manager.Update(func(cfg *config.AppConfig) {
+		cfg.Libraries = []model.RegisteredLibrary{lib}
+		cfg.ActiveLibraryID = &active
+	}); err != nil {
+		t.Fatal(err)
+	}
+	store.LibraryStatus.Set(appstate.LibraryStatus{Ready: true, Registry: model.LibraryRegistrySnapshot{ActiveLibraryID: &active, Libraries: []model.RegisteredLibrary{lib}}})
+	store.RemoteState.Set(remote.StateUpToDate)
+	store.RemoteReconcile.Set(model.RemoteReconcileProgress{LibraryID: active, Running: true, Checked: 120, Total: 900})
+	tester := openSettings(t, store)
+	if !tester.HasText("Checking files… 120 of 900") {
+		t.Fatalf("reconcile progress missing; texts: %v", tester.Texts())
+	}
+	store.RemoteReconcile.Set(model.RemoteReconcileProgress{LibraryID: active, Finished: true, Checked: 900, Total: 900, AddedSongs: 3, MissingEntries: 2})
+	frame(t, tester)
+	if !tester.HasText("Added 3 songs, 2 missing") {
+		t.Fatalf("reconcile result missing; texts: %v", tester.Texts())
+	}
+	store.RemoteReconcile.Set(model.RemoteReconcileProgress{LibraryID: active, Finished: true, Checked: 900, Total: 900, AddedSongs: 1, MissingEntries: 1})
+	frame(t, tester)
+	if !tester.HasText("Added 1 song, 1 missing") {
+		t.Fatalf("singular reconcile result missing; texts: %v", tester.Texts())
+	}
+}
+
 func TestRemoteLibraryRowOffersRefreshAndReauthorize(t *testing.T) {
 	store := testStore(t)
 	active := "lib-active"
@@ -947,6 +981,36 @@ func TestRemoteLibraryRowOffersRefreshAndReauthorize(t *testing.T) {
 		if !found {
 			t.Fatalf("remote action %q missing from %v", want, labels)
 		}
+	}
+}
+
+func TestSyncedFolderLibraryRowOffersRefresh(t *testing.T) {
+	store := testStore(t)
+	active := "lib-active"
+	store.LibraryStatus.Set(appstate.LibraryStatus{
+		Ready: true,
+		Registry: model.LibraryRegistrySnapshot{
+			ActiveLibraryID: &active,
+			Libraries:       []model.RegisteredLibrary{{Kind: model.LibraryKindSyncedFolder, ID: active, DisplayName: "Synced", RootPath: t.TempDir()}},
+		},
+	})
+	tester := openSettings(t, store)
+	if err := tester.Click("More actions for Synced"); err != nil {
+		t.Fatalf("open synced folder actions: %v", err)
+	}
+	frame(t, tester)
+	labels := tester.Menu()
+	if len(labels) == 0 {
+		labels = tester.Texts()
+	}
+	found := false
+	for _, label := range labels {
+		if label == "Refresh remote repository" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("synced folder refresh action missing from %v", labels)
 	}
 }
 
