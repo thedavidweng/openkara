@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"io"
 	"os"
 	"path/filepath"
@@ -315,6 +316,28 @@ func TestRemoteReconcileUpdatesAppearingAndDisappearingStems(t *testing.T) {
 	}
 	if four == nil || four.AccompPath != "" || four.DrumsPath == nil || *four.DrumsPath != "stems/four/drums.ogg" || four.BassPath == nil || four.OtherPath == nil {
 		t.Fatalf("four-stem entry %#v", four)
+	}
+}
+
+func TestRemoteReconcileStopsProgressWhenCancelled(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	svc, lib, folder, _ := setupReconcileLibrary(t)
+	seedReconcileSong(t, svc, lib, "stable", "media/x.mp3")
+	writeRemoteFile(t, folder, "media/x.mp3", []byte("x"))
+	writeReconcileSnapshot(t, svc, lib, folder)
+	svc.hooks.Reconcile = func(progress model.RemoteReconcileProgress) {
+		if progress.Running && progress.Checked == 1 {
+			cancel()
+		}
+	}
+
+	if err := svc.CheckLibrary(ctx, lib.ID); !errors.Is(err, context.Canceled) {
+		t.Fatalf("reconcile error %v, want context cancellation", err)
+	}
+	progress, _ := svc.ReconcileStatus(lib.ID)
+	if progress.Running || progress.Finished {
+		t.Fatalf("cancelled progress %+v", progress)
 	}
 }
 

@@ -212,6 +212,12 @@ func (s *Service) reconcileRuntime(ctx context.Context, rt *libraryRuntime) erro
 
 	progress := model.RemoteReconcileProgress{LibraryID: rt.library.ID, Running: true, Total: len(order)}
 	s.recordReconcile(rt, progress, nil)
+	defer func() {
+		if progress.Running {
+			progress.Running = false
+			s.recordReconcile(rt, progress, nil)
+		}
+	}()
 	added := 0
 	changed := false
 	var importErr error
