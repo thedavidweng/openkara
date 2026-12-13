@@ -228,7 +228,7 @@ func TestLegacySongsTableRebuild(t *testing.T) {
 	if err := db.QueryRow(`PRAGMA user_version`).Scan(&userVersion); err != nil {
 		t.Fatal(err)
 	}
-	if userVersion != 7 {
+	if userVersion != 8 {
 		t.Fatalf("migrated user_version = %d", userVersion)
 	}
 }

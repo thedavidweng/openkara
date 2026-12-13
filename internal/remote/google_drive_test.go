@@ -678,6 +678,13 @@ func TestGoogleDriveRefreshReportsMissingSongsWhenNamedRootIsGone(t *testing.T) 
 	if err := publish(t, svc, lib, false); err != nil {
 		t.Fatal(err)
 	}
+	db := openRuntimeDBForTest(t, svc, lib)
+	if err := db.UpsertStems(context.Background(), cache.StemCacheEntry{SongHash: "song", VocalsPath: "stems/song/vocals.wav", AccompPath: "stems/song/accompaniment.wav", SeparatedAt: 2, ModelVariant: string(model.ModelVariantHtdemucs)}); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
 	rootID := driveFileIDByNameParent(fake, "OpenKara", "root")
 	if rootID == "" {
 		t.Fatal("library root missing")
@@ -695,6 +702,12 @@ func TestGoogleDriveRefreshReportsMissingSongsWhenNamedRootIsGone(t *testing.T) 
 	}
 	if got := driveFileIDByNameParent(fake, "OpenKara", "root"); got != "" {
 		t.Fatal("refresh recreated the missing library root")
+	}
+	db = openRuntimeDBForTest(t, svc, lib)
+	defer db.Close()
+	stems, err := db.GetStems(context.Background(), "song")
+	if err != nil || stems == nil {
+		t.Fatalf("missing-root refresh deleted cloud stem record %#v: %v", stems, err)
 	}
 }
 

@@ -1,0 +1,107 @@
+package app
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"github.com/thedavidweng/openkara/internal/cdg"
+	"github.com/thedavidweng/openkara/internal/model"
+)
+
+type remoteCDGObject interface {
+	io.ReaderAt
+	Size() uint64
+	Revision() string
+	Close() error
+}
+
+type remoteCDGOpenFunc func(context.Context, string) (remoteCDGObject, error)
+
+func cdgPortablePath(root, absolute string) (string, bool) {
+	if root == "" || absolute == "" {
+		return "", false
+	}
+	rel, err := filepath.Rel(root, absolute)
+	if err != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) || filepath.IsAbs(rel) {
+		return "", false
+	}
+	return filepath.ToSlash(rel), true
+}
+
+func writeRemoteCDGCache(cacheDir, objectPath, revision string, data []byte) (string, error) {
+	if err := os.MkdirAll(cacheDir, 0o755); err != nil {
+		return "", err
+	}
+	sum := sha256.Sum256([]byte(objectPath + "\x00" + revision))
+	path := filepath.Join(cacheDir, hex.EncodeToString(sum[:])+".cdg")
+	tmp, err := os.CreateTemp(cacheDir, ".cdg-*")
+	if err != nil {
+		return "", err
+	}
+	tmpName := tmp.Name()
+	_, writeErr := tmp.Write(data)
+	syncErr := tmp.Sync()
+	closeErr := tmp.Close()
+	if writeErr == nil {
+		writeErr = syncErr
+	}
+	if writeErr == nil {
+		writeErr = closeErr
+	}
+	if writeErr != nil {
+		_ = os.Remove(tmpName)
+		return "", writeErr
+	}
+	if err := os.Rename(tmpName, path); err != nil {
+		_ = os.Remove(tmpName)
+		return "", err
+	}
+	return path, nil
+}
+
+func materializeRemoteCDG(object remoteCDGObject, cacheDir, objectPath string) (string, error) {
+	defer object.Close()
+	var data []byte
+	var err error
+	if strings.EqualFold(filepath.Ext(objectPath), ".zip") {
+		data, err = cdg.ExtractCDGZipReader(object, int64(object.Size()))
+		if err != nil {
+			err = cdg.ZipError{Err: err}
+		}
+	} else {
+		data, err = io.ReadAll(io.NewSectionReader(object, 0, int64(object.Size())))
+	}
+	if err != nil {
+		return "", err
+	}
+	return writeRemoteCDGCache(cacheDir, objectPath, object.Revision(), data)
+}
+
+func resolveCDGPath(ctx context.Context, song model.Song, root string, cloudRemote bool, openRemote remoteCDGOpenFunc, cacheDir string) (string, error) {
+	source := ""
+	if song.IsMediaGZip() && song.FilePath != nil {
+		source = *song.FilePath
+	} else if song.CdgPath != nil {
+		source = *song.CdgPath
+	}
+	if source == "" {
+		return "", os.ErrNotExist
+	}
+	if existingRegularFile(&source) || !cloudRemote {
+		return source, nil
+	}
+	objectPath, ok := cdgPortablePath(root, source)
+	if !ok {
+		return source, nil
+	}
+	object, err := openRemote(ctx, objectPath)
+	if err != nil {
+		return "", err
+	}
+	return materializeRemoteCDG(object, cacheDir, objectPath)
+}

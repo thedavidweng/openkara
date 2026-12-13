@@ -486,7 +486,7 @@ func (s *Service) ManagedObjectExists(ctx context.Context, objectPath string) (b
 // OpenObject streams an artwork or stem object of the active remote library
 // through the media cache.
 func (s *Service) OpenObject(ctx context.Context, objectPath string) (*RangeReader, error) {
-	if err := ValidateObjectPath(objectPath); err != nil || !(strings.HasPrefix(objectPath, "artwork/") || strings.HasPrefix(objectPath, "stems/")) {
+	if err := ValidateObjectPath(objectPath); err != nil || !(strings.HasPrefix(objectPath, "artwork/") || strings.HasPrefix(objectPath, "stems/") || strings.HasPrefix(objectPath, "media/") || strings.HasPrefix(objectPath, "media-g/")) {
 		return nil, ErrIntegrity
 	}
 	lib := s.findLibrary(s.activeLibraryID())
@@ -767,11 +767,19 @@ func (s *Service) UploadStatuses(ctx context.Context) ([]model.UploadStatusSnaps
 	return out, nil
 }
 
-// QueueStemObjectDeletion records remote stem objects made obsolete by a
-// downgrade. They are deleted only after a published snapshot no longer
-// references them, so a failed or interrupted downgrade cannot remove files
-// still needed by the remote library.
-func (s *Service) QueueStemObjectDeletion(ctx context.Context, songID string, objectPaths []string) error {
+func deletableRemoteObjectPath(objectPath string) bool {
+	if err := ValidateObjectPath(objectPath); err != nil {
+		return false
+	}
+	for _, prefix := range []string{"media/", "media-g/", "stems/", "artwork/"} {
+		if strings.HasPrefix(objectPath, prefix) {
+			return true
+		}
+	}
+	return false
+}
+
+func (s *Service) queueRemoteObjectDeletion(ctx context.Context, objectPaths []string, valid func(string) bool) error {
 	cfgValue := s.cfg.Config()
 	active := cfgValue.ActiveLibrary()
 	if active == nil || active.Kind != model.LibraryKindRemote {
@@ -781,7 +789,6 @@ func (s *Service) QueueStemObjectDeletion(ctx context.Context, songID string, ob
 	if err != nil {
 		return err
 	}
-	prefix := "stems/" + songID + "/"
 	rt.mu.Lock()
 	defer rt.mu.Unlock()
 	if rt.retired {
@@ -792,12 +799,30 @@ func (s *Service) QueueStemObjectDeletion(ctx context.Context, songID string, ob
 	}
 	for _, objectPath := range objectPaths {
 		rel := strings.ReplaceAll(objectPath, "\\", "/")
-		if err := ValidateObjectPath(rel); err != nil || !strings.HasPrefix(rel, prefix) {
+		if !valid(rel) {
 			return ErrIntegrity
 		}
 		rt.state.PendingDeletes[rel] = true
 	}
 	return saveState(s.statePath(rt.library.ID), rt.state)
+}
+
+// QueueStemObjectDeletion records remote stem objects made obsolete by a
+// downgrade. They are deleted only after a published snapshot no longer
+// references them, so a failed or interrupted downgrade cannot remove files
+// still needed by the remote library.
+func (s *Service) QueueStemObjectDeletion(ctx context.Context, songID string, objectPaths []string) error {
+	prefix := "stems/" + songID + "/"
+	return s.queueRemoteObjectDeletion(ctx, objectPaths, func(rel string) bool {
+		return strings.HasPrefix(rel, prefix) && deletableRemoteObjectPath(rel)
+	})
+}
+
+// QueueRemoteObjectDeletion records managed objects made obsolete by deleting
+// a song. They are removed only after a published snapshot no longer references
+// them, so other devices never lose media before they receive the deletion.
+func (s *Service) QueueRemoteObjectDeletion(ctx context.Context, objectPaths []string) error {
+	return s.queueRemoteObjectDeletion(ctx, objectPaths, deletableRemoteObjectPath)
 }
 
 func (s *Service) processPendingDeletesLocked(ctx context.Context, rt *libraryRuntime, referenced []mediaReference) error {

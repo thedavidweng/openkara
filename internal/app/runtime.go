@@ -153,6 +153,7 @@ func NewRuntime(ctx context.Context, opts RuntimeOptions) (*Runtime, error) {
 	librarySvc.SetMutationHook(remoteSvc.MarkDirty)
 	librarySvc.SetRemoteObjectExistsHook(remoteSvc.ManagedObjectExists)
 	librarySvc.SetRemoteObjectReader(remoteSvc.ReadArtwork)
+	librarySvc.SetRemoteObjectDeletionQueue(remoteSvc.QueueRemoteObjectDeletion)
 
 	sourcesRoot := filepath.Join(appDataDir, config.StreamingSourcesDirName)
 	if cfg.Config().StreamingSourcesICloud {
@@ -189,13 +190,16 @@ func NewRuntime(ctx context.Context, opts RuntimeOptions) (*Runtime, error) {
 		if err != nil {
 			return "", err
 		}
-		if song.IsMediaGZip() && song.FilePath != nil {
-			return *song.FilePath, nil
-		}
-		if song.CdgPath != nil && *song.CdgPath != "" {
-			return *song.CdgPath, nil
-		}
-		return "", os.ErrNotExist
+		appCfg := cfg.Config()
+		active := appCfg.ActiveLibrary()
+		cloudRemote := active != nil && active.Kind == model.LibraryKindRemote
+		return resolveCDGPath(ctx, song, activeLibraryRoot(appCfg), cloudRemote, func(ctx context.Context, objectPath string) (remoteCDGObject, error) {
+			object, err := remoteSvc.OpenObject(ctx, objectPath)
+			if errors.Is(err, remote.ErrNotFound) {
+				err = os.ErrNotExist
+			}
+			return object, err
+		}, filepath.Join(appDataDir, "cdg-cache"))
 	})))
 	rt.cdg = cdgSvc
 

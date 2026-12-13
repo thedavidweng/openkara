@@ -1,10 +1,15 @@
 package app
 
 import (
+	"archive/zip"
+	"bytes"
+	"context"
+	"io"
 	"os"
 	"path/filepath"
 	"testing"
 
+	"github.com/thedavidweng/openkara/internal/cdg"
 	"github.com/thedavidweng/openkara/internal/model"
 )
 
@@ -29,5 +34,82 @@ func TestStreamMissingCloudMedia(t *testing.T) {
 	streamMissingCloudMedia(&dirCloud)
 	if local.IsRemote() || !cloud.IsRemote() || !emptyCloud.IsRemote() || !dirCloud.IsRemote() {
 		t.Fatalf("local remote=%v, missing=%v empty=%v dir=%v", local.IsRemote(), cloud.IsRemote(), emptyCloud.IsRemote(), dirCloud.IsRemote())
+	}
+}
+
+type testRemoteCDGObject struct {
+	data []byte
+}
+
+func (r *testRemoteCDGObject) ReadAt(p []byte, off int64) (int, error) {
+	if off >= int64(len(r.data)) {
+		return 0, io.EOF
+	}
+	n := copy(p, r.data[off:])
+	if n < len(p) {
+		return n, io.EOF
+	}
+	return n, nil
+}
+func (r *testRemoteCDGObject) Size() uint64     { return uint64(len(r.data)) }
+func (r *testRemoteCDGObject) Revision() string { return "rev1" }
+func (r *testRemoteCDGObject) Close() error     { return nil }
+
+func TestResolveCDGPathMaterializesRemoteZipGraphics(t *testing.T) {
+	var zipBytes bytes.Buffer
+	zw := zip.NewWriter(&zipBytes)
+	member, err := zw.Create("song.cdg")
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw := make([]byte, cdg.PacketSize)
+	raw[0], raw[1] = cdg.CommandCDG, 1
+	if _, err := member.Write(raw); err != nil {
+		t.Fatal(err)
+	}
+	if err := zw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	root := t.TempDir()
+	mediaPath := filepath.Join(root, "media", "song.zip")
+	container := model.MediaGZip
+	song := model.Song{FilePath: &mediaPath, MediaGContainer: &container}
+	opened := ""
+	path, err := resolveCDGPath(context.Background(), song, root, true, func(_ context.Context, objectPath string) (remoteCDGObject, error) {
+		opened = objectPath
+		return &testRemoteCDGObject{data: zipBytes.Bytes()}, nil
+	}, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if opened != "media/song.zip" {
+		t.Fatalf("remote object %q", opened)
+	}
+	packets, err := cdg.ParseFileOrZip(context.Background(), path)
+	if err != nil || len(packets) != 1 || !packets[0].IsCDG() {
+		t.Fatalf("materialized packets len=%d err=%v", len(packets), err)
+	}
+}
+
+func TestResolveCDGPathMaterializesRemotePairedGraphics(t *testing.T) {
+	raw := make([]byte, cdg.PacketSize)
+	raw[0], raw[1] = cdg.CommandCDG, 1
+	root := t.TempDir()
+	cdgPath := filepath.Join(root, "media-g", "song.cdg")
+	song := model.Song{CdgPath: &cdgPath}
+	opened := ""
+	path, err := resolveCDGPath(context.Background(), song, root, true, func(_ context.Context, objectPath string) (remoteCDGObject, error) {
+		opened = objectPath
+		return &testRemoteCDGObject{data: raw}, nil
+	}, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if opened != "media-g/song.cdg" {
+		t.Fatalf("remote object %q", opened)
+	}
+	got, err := os.ReadFile(path)
+	if err != nil || !bytes.Equal(got, raw) {
+		t.Fatalf("materialized cdg len=%d err=%v", len(got), err)
 	}
 }

@@ -3,6 +3,7 @@ package cdg
 import (
 	"archive/zip"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -51,27 +52,45 @@ func ParseBytes(raw []byte) []Packet {
 }
 
 func ExtractCDGZip(path string) ([]byte, error) {
-	archive, err := zip.OpenReader(path)
+	file, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer file.Close()
+	info, err := file.Stat()
+	if err != nil {
+		return nil, err
+	}
+	data, err := ExtractCDGZipReader(file, info.Size())
 	if err != nil {
 		return nil, fmt.Errorf("open CDG zip %s: %w", path, err)
 	}
-	defer archive.Close()
+	return data, nil
+}
+
+// ExtractCDGZipReader extracts the first CDG member from a zip opened through
+// any random-access reader, including a remote object cache reader.
+func ExtractCDGZipReader(reader io.ReaderAt, size int64) ([]byte, error) {
+	archive, err := zip.NewReader(reader, size)
+	if err != nil {
+		return nil, err
+	}
 	for _, file := range archive.File {
 		if file.FileInfo().IsDir() || !strings.EqualFold(filepath.Ext(file.Name), ".cdg") {
 			continue
 		}
-		reader, err := file.Open()
+		member, err := file.Open()
 		if err != nil {
-			return nil, fmt.Errorf("open %s in %s: %w", file.Name, path, err)
+			return nil, fmt.Errorf("open %s in CDG zip: %w", file.Name, err)
 		}
-		data, readErr := io.ReadAll(reader)
-		_ = reader.Close()
+		data, readErr := io.ReadAll(member)
+		_ = member.Close()
 		if readErr != nil {
-			return nil, fmt.Errorf("read %s in %s: %w", file.Name, path, readErr)
+			return nil, fmt.Errorf("read %s in CDG zip: %w", file.Name, readErr)
 		}
 		return data, nil
 	}
-	return nil, fmt.Errorf("zip %s contains no .cdg member", path)
+	return nil, errors.New("zip contains no .cdg member")
 }
 
 func ParseFileOrZip(ctx context.Context, path string) ([]Packet, error) {

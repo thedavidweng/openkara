@@ -326,7 +326,8 @@ type RangeReader struct {
 	size, offset                      uint64
 }
 
-func (r *RangeReader) Size() uint64 { return r.size }
+func (r *RangeReader) Size() uint64     { return r.size }
+func (r *RangeReader) Revision() string { return r.revision }
 func (r *RangeReader) ReadAt(p []byte, offset int64) (int, error) {
 	if offset < 0 {
 		return 0, fmt.Errorf("negative remote read offset")

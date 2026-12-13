@@ -285,10 +285,15 @@ func (s *Service) reconcileRuntime(ctx context.Context, rt *libraryRuntime) erro
 	defer db.Close()
 
 	files, order, err := collectRemoteFiles(ctx, rt.store)
-	if err != nil {
+	listingMissing := errors.Is(err, ErrNotFound)
+	if err != nil && !listingMissing {
 		rt.mu.Lock()
 		defer rt.mu.Unlock()
 		return s.reconcileStatusLocked(rt, err)
+	}
+	if listingMissing {
+		files = map[string]ListedFile{}
+		order = nil
 	}
 	songs, err := db.ListSongs(ctx)
 	if err != nil {
@@ -388,7 +393,7 @@ func (s *Service) reconcileRuntime(ctx context.Context, rt *libraryRuntime) erro
 			report.MissingPrimaryMedia = append(report.MissingPrimaryMedia, model.ManagedAssetIssue{SongHash: song.Hash, AssetType: "primary_media", Path: path})
 		}
 	}
-	if scanErr == nil {
+	if scanErr == nil && !listingMissing {
 		rt.mu.Lock()
 		uploaded := make(map[string]bool, len(rt.state.MediaUploaded))
 		for path, done := range rt.state.MediaUploaded {
@@ -413,6 +418,14 @@ func (s *Service) reconcileRuntime(ctx context.Context, rt *libraryRuntime) erro
 	progress.Finished = false
 	progress.AddedSongs = added
 	progress.MissingEntries = len(report.MissingPrimaryMedia)
+	if listingMissing {
+		// A missing repository root is an empty view for the integrity report,
+		// not authoritative remote state. Report what is absent without deleting
+		// local rows or publishing an empty replacement library.
+		progress.Finished = true
+		s.recordReconcile(rt, progress, &report)
+		return nil
+	}
 	s.recordReconcile(rt, progress, &report)
 
 	if changed {

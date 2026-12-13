@@ -536,16 +536,17 @@ func TestOpenMovesDatabaseCoverArtToFiles(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Recreate the schema 7 layout: covers as blobs, waveforms in a table,
-	// and pages freed by deleted rows.
+	// Recreate the schema 7 contents: covers as blobs, waveforms in the legacy
+	// table, and pages freed by deleted rows.
 	if _, err := cdb.ExecContext(ctx, `PRAGMA auto_vacuum = NONE; VACUUM;
-		ALTER TABLE songs ADD COLUMN cover_art BLOB;
-		CREATE TABLE waveforms (song_hash TEXT NOT NULL, buckets INTEGER NOT NULL, peaks BLOB NOT NULL, PRIMARY KEY (song_hash, buckets));
 		CREATE TABLE filler (data BLOB); INSERT INTO filler VALUES (zeroblob(200000)); DROP TABLE filler;
 		PRAGMA user_version = 7`); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := cdb.ExecContext(ctx, `UPDATE songs SET cover_art=? WHERE hash=?`, cover, hash); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := cdb.ExecContext(ctx, `INSERT INTO waveforms(song_hash,buckets,peaks) VALUES(?,24,?)`, hash, []byte{1}); err != nil {
 		t.Fatal(err)
 	}
 	var free int
@@ -586,19 +587,27 @@ func TestOpenMovesDatabaseCoverArtToFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer raw.Close()
-	var version, blobs, autoVacuum int
+	var version, blobData, legacyShells, autoVacuum int
 	for query, target := range map[string]*int{
 		`PRAGMA user_version`:   &version,
 		`PRAGMA freelist_count`: &free,
 		`PRAGMA auto_vacuum`:    &autoVacuum,
-		`SELECT (SELECT COUNT(*) FROM pragma_table_info('songs') WHERE name='cover_art') + (SELECT COUNT(*) FROM sqlite_master WHERE name='waveforms')`: &blobs,
+		`SELECT (SELECT COUNT(*) FROM songs WHERE cover_art IS NOT NULL AND length(cover_art) > 0) + (SELECT COUNT(*) FROM waveforms)`:                  &blobData,
+		`SELECT (SELECT COUNT(*) FROM pragma_table_info('songs') WHERE name='cover_art') + (SELECT COUNT(*) FROM sqlite_master WHERE name='waveforms')`: &legacyShells,
 	} {
 		if err := raw.QueryRow(query).Scan(target); err != nil {
 			t.Fatalf("%s: %v", query, err)
 		}
 	}
-	if version != 8 || blobs != 0 || free != 0 || autoVacuum != 1 {
-		t.Fatalf("migrated database: version=%d blobs=%d free=%d auto_vacuum=%d", version, blobs, free, autoVacuum)
+	if version != 8 || blobData != 0 || legacyShells != 2 || free != 0 || autoVacuum != 1 {
+		t.Fatalf("migrated database: version=%d blobData=%d shells=%d free=%d auto_vacuum=%d", version, blobData, legacyShells, free, autoVacuum)
+	}
+	var legacyCover sql.NullString
+	if err := raw.QueryRow(`SELECT hex(cover_art) FROM songs WHERE hash=?`, hash).Scan(&legacyCover); err != nil {
+		t.Fatalf("schema 7 cover-art query fails: %v", err)
+	}
+	if _, err := raw.Exec(`INSERT INTO waveforms(song_hash,buckets,peaks) VALUES(?,24,?)`, hash, []byte{1}); err != nil {
+		t.Fatalf("schema 7 waveform write fails: %v", err)
 	}
 }
 
@@ -1138,6 +1147,133 @@ func TestRevealTargetsResolveMediaAndStemAvailability(t *testing.T) {
 	}
 	if targets.SongFile.Available || targets.SongFile.Path != nil {
 		t.Fatalf("remote song target %#v", targets.SongFile)
+	}
+}
+
+func writeMP3WithInvalidCover(t *testing.T, path string) {
+	t.Helper()
+	picture := []byte("not an image")
+	frameBody := append([]byte{0}, []byte("image/jpeg")...)
+	frameBody = append(frameBody, 0, 3, 0)
+	frameBody = append(frameBody, picture...)
+	frame := append([]byte("APIC"), 0, 0, 0, byte(len(frameBody)), 0, 0)
+	binary.BigEndian.PutUint32(frame[4:8], uint32(len(frameBody)))
+	frame = append(frame, frameBody...)
+	size := len(frame)
+	header := []byte{'I', 'D', '3', 3, 0, 0, byte(size >> 21 & 0x7f), byte(size >> 14 & 0x7f), byte(size >> 7 & 0x7f), byte(size & 0x7f)}
+	if err := os.WriteFile(path, append(header, frame...), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestExtractEmbeddedCoverArtFailureKeepsExistingCover(t *testing.T) {
+	ctx := context.Background()
+	svc, root := testService(t)
+	rel := "media/bad-cover.mp3"
+	path := filepath.Join(root, filepath.FromSlash(rel))
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	writeMP3WithInvalidCover(t, path)
+	_, db, err := svc.active()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.UpsertSong(ctx, &model.Song{Hash: "bad-cover", FilePath: &rel, AudioSourceKind: model.AudioSourceOriginal, ImportedAt: 1}); err != nil {
+		t.Fatal(err)
+	}
+	oldThumb, oldPreview := "artwork/aa/thumb.jpg", "artwork/aa/preview.jpg"
+	for _, rel := range []string{oldThumb, oldPreview} {
+		artPath := filepath.Join(root, filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(artPath), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(artPath, []byte("old"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, _, err := db.ReplaceArtworkPaths(ctx, "bad-cover", &oldThumb, &oldPreview); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := svc.ExtractEmbeddedCoverArt(ctx, "bad-cover"); err == nil {
+		t.Fatal("invalid embedded cover extracted successfully")
+	}
+	rec, err := db.GetArtworkRecord(ctx, "bad-cover")
+	if err != nil || rec == nil || rec.ArtworkThumbPath == nil || *rec.ArtworkThumbPath != oldThumb || rec.ArtworkPreviewPath == nil || *rec.ArtworkPreviewPath != oldPreview {
+		t.Fatalf("existing cover paths changed %#v: %v", rec, err)
+	}
+	for _, rel := range []string{oldThumb, oldPreview} {
+		if _, err := os.Stat(filepath.Join(root, filepath.FromSlash(rel))); err != nil {
+			t.Fatalf("existing cover file removed: %v", err)
+		}
+	}
+}
+
+func TestDeleteSongsQueuesCloudObjectsBeforeDeletingRows(t *testing.T) {
+	ctx := context.Background()
+	cfg, err := config.Open(filepath.Join(t.TempDir(), "config"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc, err := NewService(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = svc.Close() })
+	remoteRoot := filepath.Join(t.TempDir(), "remote")
+	if _, err := CreateRoot(remoteRoot); err != nil {
+		t.Fatal(err)
+	}
+	cachedDB := filepath.Join(remoteRoot, "openkara.db")
+	if err := cfg.Update(func(app *config.AppConfig) {
+		app.Libraries = append(app.Libraries, model.RegisteredLibrary{Kind: model.LibraryKindRemote, ID: "remote", DisplayName: "Remote", CachedDBPath: &cachedDB})
+		app.ActiveLibraryID = &app.Libraries[len(app.Libraries)-1].ID
+	}); err != nil {
+		t.Fatal(err)
+	}
+	_, db, err := svc.active()
+	if err != nil {
+		t.Fatal(err)
+	}
+	filePath := "media/song.mp3"
+	cdgPath := "media-g/song.cdg"
+	if err := db.UpsertSong(ctx, &model.Song{Hash: "song", FilePath: &filePath, CdgPath: &cdgPath, AudioSourceKind: model.AudioSourceOriginalRemote, ImportedAt: 1}); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.UpsertStems(ctx, cache.StemCacheEntry{SongHash: "song", VocalsPath: "stems/song/vocals.wav", AccompPath: "stems/song/accompaniment.wav", SeparatedAt: 1}); err != nil {
+		t.Fatal(err)
+	}
+	thumb, preview := "artwork/aa/thumb.jpg", "artwork/aa/preview.jpg"
+	if _, _, err := db.ReplaceArtworkPaths(ctx, "song", &thumb, &preview); err != nil {
+		t.Fatal(err)
+	}
+	var queued []string
+	svc.SetRemoteObjectDeletionQueue(func(_ context.Context, paths []string) error {
+		queued = append([]string(nil), paths...)
+		return nil
+	})
+
+	res, err := svc.DeleteSongs(ctx, []string{"song"})
+	if err != nil || len(res.DeletedSongIDs) != 1 || len(res.Failed) != 0 {
+		t.Fatalf("delete result %#v err %v", res, err)
+	}
+	want := map[string]bool{filePath: true, cdgPath: true, "stems/song/vocals.wav": true, "stems/song/accompaniment.wav": true, thumb: true, preview: true}
+	if len(queued) != len(want) {
+		t.Fatalf("queued paths %v", queued)
+	}
+	for _, path := range queued {
+		if !want[path] {
+			t.Fatalf("unexpected queued path %v in %v", path, queued)
+		}
+		delete(want, path)
+	}
+	if len(want) != 0 {
+		t.Fatalf("missing queued paths %v from %v", want, queued)
+	}
+	song, err := db.GetSong(ctx, "song")
+	if err != nil || song != nil {
+		t.Fatalf("song still present %#v err %v", song, err)
 	}
 }
 

@@ -683,6 +683,35 @@ func TestReconcileStemRowsDoesNotResurrectDowngradedFourStemSet(t *testing.T) {
 	}
 }
 
+func TestPublishProcessesQueuedDeletedSongMedia(t *testing.T) {
+	ctx := context.Background()
+	folder := t.TempDir()
+	svc := testService(t, t.TempDir())
+	svc.factory = func(context.Context, model.RegisteredLibrary) (Store, error) { return NewFileStore(folder), nil }
+	lib := registerCloud(t, svc, folder)
+	seedReconcileSong(t, svc, lib, "one", "media/one.mp3")
+	if err := svc.QueueRemoteObjectDeletion(ctx, []string{"media/one.mp3"}); err != nil {
+		t.Fatal(err)
+	}
+	db := openRuntimeDBForTest(t, svc, lib)
+	if err := db.DeleteSongRow(ctx, "one"); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := publish(t, svc, lib, false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(folder, "media", "one.mp3")); !os.IsNotExist(err) {
+		t.Fatalf("deleted song media remains: %v", err)
+	}
+	state := loadState(svc.statePath(lib.ID))
+	if len(state.PendingDeletes) != 0 {
+		t.Fatalf("pending deletes remain %#v", state.PendingDeletes)
+	}
+}
+
 func TestPublishProcessesPendingStemDeletes(t *testing.T) {
 	ctx := context.Background()
 	folder := t.TempDir()

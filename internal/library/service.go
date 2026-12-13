@@ -27,15 +27,16 @@ import (
 )
 
 type Service struct {
-	cfg                *config.Manager
-	onUpdate           func(string)
-	onMutation         func(string)
-	remoteObjectExists func(context.Context, string) (bool, error)
-	remoteObjectReader func(context.Context, string) ([]byte, error)
-	mu                 sync.Mutex
-	root               *Root
-	db                 *cache.DB
-	activeKey          string
+	cfg                       *config.Manager
+	onUpdate                  func(string)
+	onMutation                func(string)
+	remoteObjectExists        func(context.Context, string) (bool, error)
+	remoteObjectReader        func(context.Context, string) ([]byte, error)
+	remoteObjectDeletionQueue func(context.Context, []string) error
+	mu                        sync.Mutex
+	root                      *Root
+	db                        *cache.DB
+	activeKey                 string
 }
 
 func NewService(cfg *config.Manager) (*Service, error) {
@@ -52,6 +53,9 @@ func (s *Service) SetRemoteObjectExistsHook(hook func(context.Context, string) (
 }
 func (s *Service) SetRemoteObjectReader(read func(context.Context, string) ([]byte, error)) {
 	s.remoteObjectReader = read
+}
+func (s *Service) SetRemoteObjectDeletionQueue(queue func(context.Context, []string) error) {
+	s.remoteObjectDeletionQueue = queue
 }
 func (s *Service) notifyMutation(libraryID string) {
 	if s.onMutation != nil {
@@ -1216,7 +1220,10 @@ func (s *Service) ExtractEmbeddedCoverArt(ctx context.Context, id string) ([]mod
 	if len(m.CoverArt) == 0 {
 		return nil, errors.New("no embedded cover art")
 	}
-	d, _ := GenerateArtworkDerivatives(root, m.CoverArt)
+	d, err := GenerateArtworkDerivatives(root, m.CoverArt)
+	if err != nil {
+		return nil, err
+	}
 	var thumb, preview *string
 	if d != nil {
 		thumb, preview = &d.ThumbPath, &d.PreviewPath
@@ -1333,6 +1340,36 @@ func (s *Service) RevealSong(ctx context.Context, id string) error {
 	return exec.Command("xdg-open", filepath.Dir(path)).Start()
 }
 
+func appendPortableObjectPath(out []string, seen map[string]bool, value *string) []string {
+	if value == nil || *value == "" {
+		return out
+	}
+	rel := strings.ReplaceAll(*value, "\\", "/")
+	if !seen[rel] {
+		seen[rel] = true
+		out = append(out, rel)
+	}
+	return out
+}
+
+func remoteDeletionPathsForSong(ctx context.Context, db *cache.DB, song *model.Song) []string {
+	seen := map[string]bool{}
+	out := appendPortableObjectPath(nil, seen, song.FilePath)
+	out = appendPortableObjectPath(out, seen, song.CdgPath)
+	if stems, err := db.GetStems(ctx, song.Hash); err == nil && stems != nil {
+		out = appendPortableObjectPath(out, seen, &stems.VocalsPath)
+		out = appendPortableObjectPath(out, seen, &stems.AccompPath)
+		out = appendPortableObjectPath(out, seen, stems.DrumsPath)
+		out = appendPortableObjectPath(out, seen, stems.BassPath)
+		out = appendPortableObjectPath(out, seen, stems.OtherPath)
+	}
+	if art, err := db.GetArtworkRecord(ctx, song.Hash); err == nil && art != nil {
+		out = appendPortableObjectPath(out, seen, art.ArtworkThumbPath)
+		out = appendPortableObjectPath(out, seen, art.ArtworkPreviewPath)
+	}
+	return out
+}
+
 func (s *Service) DeleteSongs(ctx context.Context, ids []string) (model.DeleteSongsResult, error) {
 	root, db, e := s.active()
 	if e != nil {
@@ -1351,6 +1388,14 @@ func (s *Service) DeleteSongs(ctx context.Context, ids []string) (model.DeleteSo
 		}
 		if song.CdgPath != nil {
 			_ = os.Remove(root.Resolve(*song.CdgPath))
+		}
+		cfgValue := s.cfg.Config()
+		active := cfgValue.ActiveLibrary()
+		if active != nil && active.Kind == model.LibraryKindRemote && s.remoteObjectDeletionQueue != nil {
+			if err := s.remoteObjectDeletionQueue(ctx, remoteDeletionPathsForSong(ctx, db, song)); err != nil {
+				res.Failed = append(res.Failed, model.DeleteSongsFailure{SongID: id, Error: &model.CommandError{Code: model.ErrRemoteRepositoryUnavailable, Message: err.Error(), Retryable: true, Fallback: model.FallbackRefreshLibrary}})
+				continue
+			}
 		}
 		if err := db.DeleteSongRow(ctx, id); err != nil {
 			res.Failed = append(res.Failed, model.DeleteSongsFailure{SongID: id, Error: &model.CommandError{Code: model.ErrDatabaseUnavailable, Message: err.Error(), Retryable: true, Fallback: model.FallbackRefreshLibrary}})

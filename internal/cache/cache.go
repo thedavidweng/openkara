@@ -54,9 +54,11 @@ func Open(path string) (*DB, error) {
 	return db, nil
 }
 
-// Schema 8 keeps only text and numbers: cover art lives in artwork/ files and
-// waveforms in a local file cache. Schema 7 libraries reach 8 through
-// MigrateCoverArtOut, which needs the library root to write the artwork.
+// Schema 8 stores no cover-art or waveform blobs: cover art lives in artwork/
+// files and waveforms in a local file cache. The legacy column and table remain
+// as empty compatibility shells so devices running schema 7 can still open a
+// shared library. Schema 7 libraries reach 8 through MigrateCoverArtOut, which
+// needs the library root to write the artwork.
 const currentSchemaVersion = 8
 
 func (d *DB) columnInfo(ctx context.Context, table, column string) (exists, notNull bool, err error) {
@@ -131,6 +133,12 @@ CREATE TABLE IF NOT EXISTS library_meta (key TEXT PRIMARY KEY, value TEXT NOT NU
 			return err
 		}
 	}
+	if err := d.addColumn(ctx, `ALTER TABLE songs ADD COLUMN cover_art BLOB`); err != nil {
+		return err
+	}
+	if _, err := d.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS waveforms (song_hash TEXT NOT NULL, buckets INTEGER NOT NULL CHECK (buckets BETWEEN 24 AND 1000), peaks BLOB NOT NULL, PRIMARY KEY (song_hash, buckets), FOREIGN KEY (song_hash) REFERENCES songs(hash) ON DELETE CASCADE)`); err != nil {
+		return err
+	}
 	if err := d.migrateFTS(ctx); err != nil {
 		// FTS5 may be unavailable in a downstream SQLite build; LIKE search remains.
 		if isFTSUnavailable(err) {
@@ -165,12 +173,27 @@ CREATE TABLE IF NOT EXISTS playable_matches (source TEXT NOT NULL, remote_track_
 
 func (d *DB) hasLegacyBlobs(ctx context.Context) (bool, error) {
 	cover, _, err := d.columnInfo(ctx, "songs", "cover_art")
-	if err != nil || cover {
-		return cover, err
+	if err != nil {
+		return false, err
 	}
-	var n int
-	err = d.QueryRowContext(ctx, `SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='waveforms'`).Scan(&n)
-	return n > 0, err
+	if cover {
+		var n int
+		if err := d.QueryRowContext(ctx, `SELECT COUNT(*) FROM songs WHERE cover_art IS NOT NULL AND length(cover_art) > 0`).Scan(&n); err != nil {
+			return false, err
+		}
+		if n > 0 {
+			return true, nil
+		}
+	}
+	var tables int
+	if err := d.QueryRowContext(ctx, `SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='waveforms'`).Scan(&tables); err != nil || tables == 0 {
+		return false, err
+	}
+	var rows int
+	if err := d.QueryRowContext(ctx, `SELECT COUNT(*) FROM waveforms`).Scan(&rows); err != nil {
+		return false, err
+	}
+	return rows > 0, nil
 }
 
 // MigrateCoverArtOut hands every embedded cover of a schema 7 library to
@@ -249,12 +272,18 @@ func (d *DB) MigrateCoverArtOut(ctx context.Context, export func(cover []byte) (
 				return false, err
 			}
 		}
-		if _, err := d.ExecContext(ctx, `ALTER TABLE songs DROP COLUMN cover_art`); err != nil {
+		if _, err := d.ExecContext(ctx, `UPDATE songs SET cover_art=NULL`); err != nil {
 			return false, err
 		}
 	}
-	if _, err := d.ExecContext(ctx, `DROP TABLE IF EXISTS waveforms`); err != nil {
+	var waveformTables int
+	if err := d.QueryRowContext(ctx, `SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='waveforms'`).Scan(&waveformTables); err != nil {
 		return false, err
+	}
+	if waveformTables != 0 {
+		if _, err := d.ExecContext(ctx, `DELETE FROM waveforms`); err != nil {
+			return false, err
+		}
 	}
 	if _, err := d.ExecContext(ctx, fmt.Sprintf(`PRAGMA user_version = %d; PRAGMA auto_vacuum = FULL`, currentSchemaVersion)); err != nil {
 		return false, err
