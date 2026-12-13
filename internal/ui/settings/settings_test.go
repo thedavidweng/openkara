@@ -20,6 +20,7 @@ import (
 	"github.com/thedavidweng/openkara/internal/i18n"
 	"github.com/thedavidweng/openkara/internal/library"
 	"github.com/thedavidweng/openkara/internal/model"
+	"github.com/thedavidweng/openkara/internal/remote"
 	"github.com/thedavidweng/openkara/internal/sourcehost"
 	appstate "github.com/thedavidweng/openkara/internal/ui/state"
 )
@@ -909,6 +910,35 @@ func TestDisconnectLibraryShowsMainConfirmation(t *testing.T) {
 	frame(t, tester)
 	if !tester.HasText("Disconnect this library from OpenKara? The library data will stay on disk.") {
 		t.Fatalf("main disconnect confirmation missing; texts: %v", tester.Texts())
+	}
+}
+
+func TestSyncStatusShowsReconcileProgressAndResult(t *testing.T) {
+	store := testStore(t)
+	manager, err := config.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	store.Services.Config = manager
+	active := "lib-remote"
+	lib := model.RegisteredLibrary{Kind: model.LibraryKindSyncedFolder, ID: active, DisplayName: "Cloud", RootPath: t.TempDir()}
+	if err := manager.Update(func(cfg *config.AppConfig) {
+		cfg.Libraries = []model.RegisteredLibrary{lib}
+		cfg.ActiveLibraryID = &active
+	}); err != nil {
+		t.Fatal(err)
+	}
+	store.LibraryStatus.Set(appstate.LibraryStatus{Ready: true, Registry: model.LibraryRegistrySnapshot{ActiveLibraryID: &active, Libraries: []model.RegisteredLibrary{lib}}})
+	store.RemoteState.Set(remote.StateUpToDate)
+	store.RemoteReconcile.Set(model.RemoteReconcileProgress{LibraryID: active, Running: true, Checked: 120, Total: 900})
+	tester := openSettings(t, store)
+	if !tester.HasText("Checking files… 120 of 900") {
+		t.Fatalf("reconcile progress missing; texts: %v", tester.Texts())
+	}
+	store.RemoteReconcile.Set(model.RemoteReconcileProgress{LibraryID: active, Finished: true, Checked: 900, Total: 900, AddedSongs: 3, MissingEntries: 2})
+	frame(t, tester)
+	if !tester.HasText("Added 3 songs, 2 missing") {
+		t.Fatalf("reconcile result missing; texts: %v", tester.Texts())
 	}
 }
 
