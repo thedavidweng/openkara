@@ -275,6 +275,7 @@ func wireEvents(store *appstate.Store) {
 						if cfg.ActiveLibraryID != nil && *cfg.ActiveLibraryID == libraryID {
 							store.RemoteState.Set(state)
 							store.RemoteError.Set(lastError)
+							store.RefreshRemote()
 						}
 					}
 				})

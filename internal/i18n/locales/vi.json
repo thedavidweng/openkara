@@ -118,11 +118,7 @@
     "sync": {
       "upToDate": "Đã đồng bộ",
       "publishing": "Đang đồng bộ",
-      "offline": "Ngoại tuyến",
-      "choiceNeeded": "Cần chọn phiên bản",
-      "keepThisMac": "Giữ thay đổi trên máy Mac này",
-      "keepThisComputer": "Giữ thay đổi trên máy tính này",
-      "useOtherDevice": "Dùng thư viện trên thiết bị kia"
+      "offline": "Ngoại tuyến"
     }
   },
   "toolbar": {

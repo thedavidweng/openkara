@@ -118,11 +118,7 @@
     "sync": {
       "upToDate": "已同步",
       "publishing": "正在上傳",
-      "offline": "離線",
-      "choiceNeeded": "請選擇要保留的版本",
-      "keepThisMac": "保留這部 Mac 的變更",
-      "keepThisComputer": "保留這部電腦的變更",
-      "useOtherDevice": "使用另一部裝置的曲庫"
+      "offline": "離線"
     }
   },
   "toolbar": {

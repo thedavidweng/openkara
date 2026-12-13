@@ -118,11 +118,7 @@
     "sync": {
       "upToDate": "Güncel",
       "publishing": "Değişiklikler gönderiliyor",
-      "offline": "Çevrimdışı",
-      "choiceNeeded": "Seçim gerekiyor",
-      "keepThisMac": "Bu Mac’teki değişiklikleri sakla",
-      "keepThisComputer": "Bu bilgisayardaki değişiklikleri sakla",
-      "useOtherDevice": "Diğer aygıttaki kitaplığı kullan"
+      "offline": "Çevrimdışı"
     }
   },
   "toolbar": {

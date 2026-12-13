@@ -118,11 +118,7 @@
     "sync": {
       "upToDate": "Bijgewerkt",
       "publishing": "Wijzigingen uploaden",
-      "offline": "Geen verbinding",
-      "choiceNeeded": "Maak een keuze",
-      "keepThisMac": "Wijzigingen op deze Mac behouden",
-      "keepThisComputer": "Wijzigingen op deze computer behouden",
-      "useOtherDevice": "Bibliotheek van het andere apparaat gebruiken"
+      "offline": "Geen verbinding"
     }
   },
   "toolbar": {

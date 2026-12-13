@@ -118,11 +118,7 @@
     "sync": {
       "upToDate": "Al día",
       "publishing": "Publicando cambios",
-      "offline": "Sin conexión",
-      "choiceNeeded": "Elige una versión",
-      "keepThisMac": "Conservar los cambios de este Mac",
-      "keepThisComputer": "Conservar los cambios de este equipo",
-      "useOtherDevice": "Usar la biblioteca del otro dispositivo"
+      "offline": "Sin conexión"
     }
   },
   "toolbar": {

@@ -118,11 +118,7 @@
     "sync": {
       "upToDate": "Sudah tersinkron",
       "publishing": "Mengunggah perubahan",
-      "offline": "Sedang offline",
-      "choiceNeeded": "Perlu memilih versi",
-      "keepThisMac": "Pertahankan perubahan di Mac ini",
-      "keepThisComputer": "Pertahankan perubahan di komputer ini",
-      "useOtherDevice": "Gunakan pustaka dari perangkat lain"
+      "offline": "Sedang offline"
     }
   },
   "toolbar": {

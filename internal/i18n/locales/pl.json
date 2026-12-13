@@ -118,11 +118,7 @@
     "sync": {
       "upToDate": "Zsynchronizowano",
       "publishing": "Wysyłanie zmian",
-      "offline": "Brak połączenia",
-      "choiceNeeded": "Wybierz wersję biblioteki",
-      "keepThisMac": "Zachowaj zmiany z tego Maca",
-      "keepThisComputer": "Zachowaj zmiany z tego komputera",
-      "useOtherDevice": "Użyj biblioteki z drugiego urządzenia"
+      "offline": "Brak połączenia"
     }
   },
   "toolbar": {

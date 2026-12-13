@@ -512,15 +512,12 @@ func syncStatusSection(store *appstate.Store, theme uikit.Theme, integrity *ui.S
 						}).Style(style.FontSize(theme.Type.Caption+1), style.TextColor(theme.TextDim))
 					})
 					ui.Show(func() bool {
-						return store.RemoteError.Get() != "" || store.RemoteState.Get() == remote.StateChoiceNeeded
+						return store.RemoteError.Get() != "" || store.RemoteState.Get() == remote.StateChoiceNeeded && !remoteSnapshotChoicePending(store)
 					}, func() {
 						ui.Text(func() string {
 							store.Locale.Get()
 							if err := strings.TrimSpace(store.RemoteError.Get()); err != "" {
 								return err
-							}
-							if remoteSnapshotChoicePending(store) {
-								return tr(store, "settings.library.snapshotChoiceNeeded")
 							}
 							return tr(store, "settings.remoteDiagnostics.conflictBody")
 						}).Style(style.FontSize(theme.Type.Caption+1), style.TextColor(theme.TextDim), style.LineHeight(1.25))

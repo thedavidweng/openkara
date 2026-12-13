@@ -166,11 +166,7 @@
     "sync": {
       "upToDate": "已同步",
       "publishing": "正在发布",
-      "offline": "离线",
-      "choiceNeeded": "需要选择",
-      "keepThisMac": "保留这台 Mac 的更改",
-      "keepThisComputer": "保留这台电脑的更改",
-      "useOtherDevice": "使用另一台设备的曲库"
+      "offline": "离线"
     }
   },
   "toolbar": {

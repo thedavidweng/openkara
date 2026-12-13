@@ -306,11 +306,7 @@
     "sync": {
       "upToDate": "Up to date",
       "publishing": "Publishing",
-      "offline": "Offline",
-      "choiceNeeded": "Choice needed",
-      "keepThisMac": "Keep this Mac’s changes",
-      "keepThisComputer": "Keep this computer’s changes",
-      "useOtherDevice": "Use the other device’s library"
+      "offline": "Offline"
     }
   },
   "toolbar": {

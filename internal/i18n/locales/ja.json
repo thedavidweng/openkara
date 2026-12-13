@@ -118,11 +118,7 @@
     "sync": {
       "upToDate": "最新の状態",
       "publishing": "変更を同期中",
-      "offline": "オフライン",
-      "choiceNeeded": "選択が必要",
-      "keepThisMac": "この Mac の変更を残す",
-      "keepThisComputer": "このコンピュータの変更を残す",
-      "useOtherDevice": "もう一方のデバイスのライブラリを使用"
+      "offline": "オフライン"
     }
   },
   "toolbar": {
