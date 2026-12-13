@@ -822,6 +822,13 @@ func ImportRemoteAudioObject(ctx context.Context, root *Root, db *cache.DB, audi
 	}
 	now := time.Now().Unix()
 	hash := hex.EncodeToString(h.Sum(nil))
+	deletedHash, err := db.DeletedMediaHash(ctx, objectPath)
+	if err != nil {
+		return nil, err
+	}
+	if deletedHash == "1" || deletedHash == hash {
+		return nil, nil
+	}
 	if existing, err := db.GetSong(ctx, hash); err != nil {
 		return nil, err
 	} else if existing != nil {

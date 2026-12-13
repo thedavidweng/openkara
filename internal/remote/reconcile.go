@@ -328,7 +328,7 @@ func (s *Service) reconcileRuntime(ctx context.Context, rt *libraryRuntime) erro
 			scanErr = err
 			break
 		}
-		if isRemoteAudioFile(path) && !knownPrimary[path] && !deletedMedia[path] {
+		if isRemoteAudioFile(path) && !knownPrimary[path] && deletedMedia[path] != "1" {
 			var imported *model.Song
 			reader, err := s.cache.OpenRangeReader(ctx, rt.store, rt.library.ID, path, uint64(files[path].Size))
 			if err != nil {

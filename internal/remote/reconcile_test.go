@@ -158,7 +158,8 @@ func TestRemoteReconcileDoesNotImportTombstonedDeletedMedia(t *testing.T) {
 	}
 	writeRemoteFile(t, folder, "media/x.mp3", fixture)
 	db := openRuntimeDBForTest(t, svc, lib)
-	if err := db.ExcludeMedia(ctx, "media/x.mp3"); err != nil {
+	sum := sha256.Sum256(fixture)
+	if err := db.ExcludeMedia(ctx, "media/x.mp3", hex.EncodeToString(sum[:])); err != nil {
 		t.Fatal(err)
 	}
 	if err := db.Close(); err != nil {
@@ -183,6 +184,24 @@ func TestRemoteReconcileDoesNotImportTombstonedDeletedMedia(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(folder, "media", "x.mp3")); err != nil {
 		t.Fatalf("unowned remote media removed: %v", err)
+	}
+
+	replacement, err := os.ReadFile("testdata/old-manifest-library/media/fixture-song.mp3")
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeRemoteFile(t, folder, "media/x.mp3", replacement)
+	if err := svc.CheckLibrary(ctx, lib.ID); err != nil {
+		t.Fatal(err)
+	}
+	songs, err = db.ListSongs(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	replacementSum := sha256.Sum256(replacement)
+	replacementHash := hex.EncodeToString(replacementSum[:])
+	if len(songs) != 1 || songs[0].Hash != replacementHash {
+		t.Fatalf("replacement media import %#v, want hash %s", songs, replacementHash)
 	}
 }
 

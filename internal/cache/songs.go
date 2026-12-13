@@ -263,15 +263,15 @@ func (d *DB) CountCDGPathReferences(ctx context.Context, path string) (int, erro
 
 const deletedMediaMetaPrefix = "deleted_media/"
 
-func (d *DB) ExcludeMedia(ctx context.Context, objectPath string) error {
-	_, err := d.ExecContext(ctx, `INSERT OR REPLACE INTO library_meta(key,value) VALUES(?,?)`, deletedMediaMetaPrefix+objectPath, "1")
+func (d *DB) ExcludeMedia(ctx context.Context, objectPath, hash string) error {
+	_, err := d.ExecContext(ctx, `INSERT OR REPLACE INTO library_meta(key,value) VALUES(?,?)`, deletedMediaMetaPrefix+objectPath, hash)
 	return err
 }
 
 func (d *DB) DeleteSongRowExcludingMedia(ctx context.Context, hash, objectPath string) error {
 	return d.WithTx(ctx, func(tx *sql.Tx) error {
 		if objectPath != "" {
-			if _, err := tx.ExecContext(ctx, `INSERT OR REPLACE INTO library_meta(key,value) VALUES(?,?)`, deletedMediaMetaPrefix+objectPath, "1"); err != nil {
+			if _, err := tx.ExecContext(ctx, `INSERT OR REPLACE INTO library_meta(key,value) VALUES(?,?)`, deletedMediaMetaPrefix+objectPath, hash); err != nil {
 				return err
 			}
 		}
@@ -286,19 +286,28 @@ func (d *DB) DeleteSongRowExcludingMedia(ctx context.Context, hash, objectPath s
 	})
 }
 
-func (d *DB) DeletedMediaPaths(ctx context.Context) (map[string]bool, error) {
-	rows, err := d.QueryContext(ctx, `SELECT key FROM library_meta WHERE key LIKE ?`, deletedMediaMetaPrefix+"%")
+func (d *DB) DeletedMediaHash(ctx context.Context, objectPath string) (string, error) {
+	var hash string
+	err := d.QueryRowContext(ctx, `SELECT value FROM library_meta WHERE key=?`, deletedMediaMetaPrefix+objectPath).Scan(&hash)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	return hash, err
+}
+
+func (d *DB) DeletedMediaPaths(ctx context.Context) (map[string]string, error) {
+	rows, err := d.QueryContext(ctx, `SELECT key,value FROM library_meta WHERE key LIKE ?`, deletedMediaMetaPrefix+"%")
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	out := map[string]bool{}
+	out := map[string]string{}
 	for rows.Next() {
-		var key string
-		if err := rows.Scan(&key); err != nil {
+		var key, hash string
+		if err := rows.Scan(&key, &hash); err != nil {
 			return nil, err
 		}
-		out[strings.TrimPrefix(key, deletedMediaMetaPrefix)] = true
+		out[strings.TrimPrefix(key, deletedMediaMetaPrefix)] = hash
 	}
 	return out, rows.Err()
 }
