@@ -519,9 +519,10 @@ func (p *GoogleDriveProvider) upload(ctx context.Context, objectPath string, dat
 	var file driveFile
 	var err error
 	if len(data) < 5<<20 {
-		file, err = p.uploadMultipart(ctx, method, base+pathname+"?uploadType=multipart&fields=id,name,size,md5Checksum,modifiedTime,headRevisionId&supportsAllDrives=true", metadata, data)
+		file, err = p.uploadMultipart(ctx, method, base+pathname+"?uploadType=multipart&fields="+driveFileFields+"&supportsAllDrives=true", metadata, data)
 	} else {
-		query := url.Values{"uploadType": {"resumable"}, "supportsAllDrives": {"true"}}
+		// The fields named here shape the response to the final upload request.
+		query := url.Values{"uploadType": {"resumable"}, "fields": {driveFileFields}, "supportsAllDrives": {"true"}}
 		startResp, startErr := doJSON(ctx, p.client, p.tokens, method, base+pathname+"?"+query.Encode(), metadata, nil)
 		if startErr != nil {
 			return driveFile{}, startErr

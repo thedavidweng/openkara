@@ -35,10 +35,11 @@ type fakeDriveFile struct {
 }
 
 type fakeDrive struct {
-	mu    sync.Mutex
-	files map[string]*fakeDriveFile
-	order []string
-	next  int
+	mu       sync.Mutex
+	files    map[string]*fakeDriveFile
+	order    []string
+	next     int
+	sessions map[string]fakeDriveUpload
 }
 
 func newFakeDrive() *fakeDrive {
@@ -196,24 +197,54 @@ func (f *fakeDrive) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewEncoder(w).Encode(f.fileJSON(file))
 		return
 	}
-	if strings.HasPrefix(r.URL.Path, "/upload/drive/v3/files") {
+	if strings.HasPrefix(r.URL.Path, "/upload/") {
 		f.upload(w, r)
 		return
 	}
 	w.WriteHeader(http.StatusNotFound)
 }
 
+type fakeDriveUpload struct {
+	method, path, fields string
+	metadata             fakeDriveMetadata
+}
+
+type fakeDriveMetadata struct {
+	Name    string   `json:"name"`
+	Parents []string `json:"parents"`
+}
+
+// upload serves multipart uploads and both steps of a resumable upload. Like
+// Drive, a response carries only id, name and mimeType unless the request
+// named its fields.
 func (f *fakeDrive) upload(w http.ResponseWriter, r *http.Request) {
+	if session, ok := strings.CutPrefix(r.URL.Path, "/upload/session/"); ok {
+		f.mu.Lock()
+		pending := f.sessions[session]
+		f.mu.Unlock()
+		data, _ := io.ReadAll(r.Body)
+		f.storeUpload(w, pending, data)
+		return
+	}
+	pending := fakeDriveUpload{method: r.Method, path: r.URL.Path, fields: r.URL.Query().Get("fields")}
+	if r.URL.Query().Get("uploadType") == "resumable" {
+		_ = json.NewDecoder(r.Body).Decode(&pending.metadata)
+		f.mu.Lock()
+		if f.sessions == nil {
+			f.sessions = map[string]fakeDriveUpload{}
+		}
+		id := strconv.Itoa(len(f.sessions) + 1)
+		f.sessions[id] = pending
+		f.mu.Unlock()
+		w.Header().Set("Location", "http://"+r.Host+"/upload/session/"+id)
+		return
+	}
 	mediaType, params, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
 	if err != nil || !strings.HasPrefix(mediaType, "multipart/") {
 		w.WriteHeader(http.StatusBadRequest)
 		return
 	}
 	reader := multipart.NewReader(r.Body, params["boundary"])
-	var metadata struct {
-		Name    string   `json:"name"`
-		Parents []string `json:"parents"`
-	}
 	var data []byte
 	for partIndex := 0; ; partIndex++ {
 		part, err := reader.NextPart()
@@ -226,22 +257,26 @@ func (f *fakeDrive) upload(w http.ResponseWriter, r *http.Request) {
 		}
 		payload, _ := io.ReadAll(part)
 		if partIndex == 0 {
-			_ = json.Unmarshal(payload, &metadata)
+			_ = json.Unmarshal(payload, &pending.metadata)
 		} else {
 			data = payload
 		}
 	}
+	f.storeUpload(w, pending, data)
+}
+
+func (f *fakeDrive) storeUpload(w http.ResponseWriter, pending fakeDriveUpload, data []byte) {
 	f.mu.Lock()
 	var file *fakeDriveFile
-	if r.Method == http.MethodPost {
+	if pending.method == http.MethodPost {
 		parent := "root"
-		if len(metadata.Parents) != 0 {
-			parent = metadata.Parents[0]
+		if len(pending.metadata.Parents) != 0 {
+			parent = pending.metadata.Parents[0]
 		}
-		id := f.addFileLocked(parent, metadata.Name, data, "2025-01-02T00:00:00.000Z", "2025-01-02T00:00:00.000Z")
+		id := f.addFileLocked(parent, pending.metadata.Name, data, "2025-01-02T00:00:00.000Z", "2025-01-02T00:00:00.000Z")
 		file = f.files[id]
 	} else {
-		id, _ := url.PathUnescape(strings.TrimPrefix(r.URL.Path, "/upload/drive/v3/files/"))
+		id, _ := url.PathUnescape(strings.TrimPrefix(pending.path, "/upload/drive/v3/files/"))
 		file = f.files[id]
 		if file != nil {
 			file.data = append([]byte(nil), data...)
@@ -254,8 +289,18 @@ func (f *fakeDrive) upload(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusNotFound)
 		return
 	}
-	response := f.fileJSON(file)
+	full := f.fileJSON(file)
 	f.mu.Unlock()
+	fields := pending.fields
+	if fields == "" {
+		fields = "id,name,mimeType"
+	}
+	response := map[string]any{}
+	for _, field := range strings.Split(fields, ",") {
+		if v, ok := full[field]; ok {
+			response[field] = v
+		}
+	}
 	_ = json.NewEncoder(w).Encode(response)
 }
 
@@ -596,5 +641,28 @@ func TestGoogleDriveRootFolderDuplicatesStayOpenToLaterMatches(t *testing.T) {
 	fake.mu.Unlock()
 	if createdParent == "" || createdParent != mediaInFirst {
 		t.Fatalf("new file parent %q, want media folder %q in the oldest duplicate root", createdParent, mediaInFirst)
+	}
+}
+
+func TestGoogleDriveLargePutReturnsTheStoredRevision(t *testing.T) {
+	fake, provider := testDriveProvider(t)
+	ctx := context.Background()
+	large := strings.Repeat("x", 5<<20)
+	rev, err := provider.Put(ctx, "openkara.db", strings.NewReader(large), int64(len(large)), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stat, _, err := provider.Stat(ctx, "openkara.db"); err != nil || stat != rev {
+		t.Fatalf("created revision %q, stat %q %v", rev, stat, err)
+	}
+	rev, err = provider.Put(ctx, "openkara.db", strings.NewReader(large), int64(len(large)), rev)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stat, _, err := provider.Stat(ctx, "openkara.db"); err != nil || stat != rev {
+		t.Fatalf("updated revision %q, stat %q %v", rev, stat, err)
+	}
+	if len(fake.sessions) != 2 {
+		t.Fatalf("large puts should use resumable uploads, got %d sessions", len(fake.sessions))
 	}
 }
