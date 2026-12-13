@@ -35,6 +35,16 @@ func TestRecognizeTrimsLikeSaveBeforeDetectingLRC(t *testing.T) {
 	}
 }
 
+func TestAcceptsAsTimedTrimsLikeRecognize(t *testing.T) {
+	raw := " [00:99.00]bad\n[00:01.00]good"
+	if AcceptsAsTimed(model.LyricsSourceLRCLib, raw) {
+		t.Fatal("accepted lyrics that fail to parse after recognition trims them")
+	}
+	if _, err := Recognize(raw); err == nil {
+		t.Fatal("recognize unexpectedly parsed the invalid first line")
+	}
+}
+
 func TestEnhancedWordTimedLRC(t *testing.T) {
 	lines, err := ParseLRC("[00:01.00]<00:01.00>Hel<00:01.25>lo <00:01.50>world")
 	if err != nil {

@@ -350,7 +350,7 @@ func AcceptsAsTimed(source model.LyricsSource, raw string) bool {
 		lines, err := ParseTTML(raw)
 		return err == nil && len(lines) > 0
 	}
-	lines, err := ParseLRC(raw)
+	lines, err := ParseLRC(strings.TrimSpace(raw))
 	return err == nil && len(lines) > 0
 }
 
