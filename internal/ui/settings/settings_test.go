@@ -940,6 +940,11 @@ func TestSyncStatusShowsReconcileProgressAndResult(t *testing.T) {
 	if !tester.HasText("Added 3 songs, 2 missing") {
 		t.Fatalf("reconcile result missing; texts: %v", tester.Texts())
 	}
+	store.RemoteReconcile.Set(model.RemoteReconcileProgress{LibraryID: active, Finished: true, Checked: 900, Total: 900, AddedSongs: 1, MissingEntries: 1})
+	frame(t, tester)
+	if !tester.HasText("Added 1 song, 1 missing") {
+		t.Fatalf("singular reconcile result missing; texts: %v", tester.Texts())
+	}
 }
 
 func TestRemoteLibraryRowOffersRefreshAndReauthorize(t *testing.T) {
