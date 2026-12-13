@@ -143,7 +143,7 @@ func webdavResponseXML(href string, collection bool, size int, etag string) stri
 	if collection {
 		resource = "<collection/>"
 	}
-	return fmt.Sprintf(`<response><href>%s</href><propstat><prop><displayname>x</displayname><getcontentlength>%d</getcontentlength><getetag>%s</getetag><resourcetype>%s</resourcetype></prop></propstat></response>`, href, size, etag, resource)
+	return fmt.Sprintf(`<response><href>%s</href><propstat><prop><displayname>x</displayname><getcontentlength>%d</getcontentlength><getetag>%s</getetag><getlastmodified>Wed, 01 Jan 2025 00:00:00 GMT</getlastmodified><resourcetype>%s</resourcetype></prop></propstat></response>`, href, size, etag, resource)
 }
 
 func TestWebDAVListFilesRecursiveAndPaged(t *testing.T) {
@@ -170,7 +170,7 @@ func TestWebDAVListFilesRecursiveAndPaged(t *testing.T) {
 		case "/repo/media/nested/", "/repo/media/nested":
 			responses = append(responses,
 				webdavResponseXML("/repo/media/nested/", true, 0, ""),
-				webdavResponseXML("/repo/media/nested/b.wav", false, 30, "rev-b"),
+				webdavResponseXML("/repo/media/nested/b.wav", false, 30, ""),
 			)
 		default:
 			w.WriteHeader(404)

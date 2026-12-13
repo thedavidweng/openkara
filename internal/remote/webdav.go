@@ -94,6 +94,7 @@ type davProp struct {
 	DisplayName   string          `xml:"displayname"`
 	ContentLength string          `xml:"getcontentlength"`
 	ETag          string          `xml:"getetag"`
+	LastModified  string          `xml:"getlastmodified"`
 	ResourceType  davResourceType `xml:"resourcetype"`
 }
 
@@ -129,7 +130,11 @@ func firstProp(response davResponse) davProp {
 }
 func davRevSize(prop davProp) (string, int64) {
 	size, _ := strconv.ParseInt(strings.TrimSpace(prop.ContentLength), 10, 64)
-	return normalizeETag(prop.ETag), size
+	rev := normalizeETag(prop.ETag)
+	if rev == "" {
+		rev = strings.TrimSpace(prop.LastModified)
+	}
+	return rev, size
 }
 func (p *WebDAVProvider) Stat(ctx context.Context, objectPath string) (string, int64, error) {
 	responses, err := p.propfind(ctx, objectPath, "0")
