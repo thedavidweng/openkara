@@ -95,6 +95,11 @@ func (d *DB) Migrate(ctx context.Context) error {
 	if err := d.QueryRowContext(ctx, `PRAGMA user_version`).Scan(&version); err != nil {
 		return err
 	}
+	var songTables int
+	if err := d.QueryRowContext(ctx, `SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='songs'`).Scan(&songTables); err != nil {
+		return err
+	}
+	hadSongsTable := songTables != 0
 	if version == currentSchemaVersion {
 		d.ftsAvailable = true
 		return nil
@@ -163,6 +168,15 @@ CREATE TABLE IF NOT EXISTS playable_matches (source TEXT NOT NULL, remote_track_
 	if err != nil {
 		return err
 	}
+	var autoVacuum int
+	if err := d.QueryRowContext(ctx, `PRAGMA auto_vacuum`).Scan(&autoVacuum); err != nil {
+		return err
+	}
+	if legacy || (hadSongsTable && autoVacuum != 1) {
+		if err := d.setCoverArtVacuumPending(ctx, true); err != nil {
+			return err
+		}
+	}
 	version = currentSchemaVersion
 	if legacy {
 		version = 7
@@ -197,8 +211,8 @@ func (d *DB) hasLegacyBlobs(ctx context.Context) (bool, error) {
 }
 
 // MigrateCoverArtOut hands every embedded cover of a schema 7 library to
-// export, stores the artwork paths it returns, drops the blob storage and
-// compacts the file. It reports whether anything changed. An export error
+// export, stores the artwork paths it returns, empties the legacy blob storage
+// and compacts the file. It reports whether anything changed. An export error
 // stops the migration with the blobs intact.
 const coverArtVacuumPendingKey = "cover_art_vacuum_pending"
 

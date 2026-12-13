@@ -1383,12 +1383,6 @@ func (s *Service) DeleteSongs(ctx context.Context, ids []string) (model.DeleteSo
 			continue
 		}
 		art, _ := db.GetArtworkRecord(ctx, id)
-		if song.FilePath != nil {
-			_ = os.Remove(root.Resolve(*song.FilePath))
-		}
-		if song.CdgPath != nil {
-			_ = os.Remove(root.Resolve(*song.CdgPath))
-		}
 		cfgValue := s.cfg.Config()
 		active := cfgValue.ActiveLibrary()
 		if active != nil && active.Kind == model.LibraryKindRemote && s.remoteObjectDeletionQueue != nil {
@@ -1396,6 +1390,12 @@ func (s *Service) DeleteSongs(ctx context.Context, ids []string) (model.DeleteSo
 				res.Failed = append(res.Failed, model.DeleteSongsFailure{SongID: id, Error: &model.CommandError{Code: model.ErrRemoteRepositoryUnavailable, Message: err.Error(), Retryable: true, Fallback: model.FallbackRefreshLibrary}})
 				continue
 			}
+		}
+		if song.FilePath != nil {
+			_ = os.Remove(root.Resolve(*song.FilePath))
+		}
+		if song.CdgPath != nil {
+			_ = os.Remove(root.Resolve(*song.CdgPath))
 		}
 		if err := db.DeleteSongRow(ctx, id); err != nil {
 			res.Failed = append(res.Failed, model.DeleteSongsFailure{SongID: id, Error: &model.CommandError{Code: model.ErrDatabaseUnavailable, Message: err.Error(), Retryable: true, Fallback: model.FallbackRefreshLibrary}})

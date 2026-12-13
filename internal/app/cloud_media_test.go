@@ -4,6 +4,7 @@ import (
 	"archive/zip"
 	"bytes"
 	"context"
+	"errors"
 	"io"
 	"os"
 	"path/filepath"
@@ -39,6 +40,7 @@ func TestStreamMissingCloudMedia(t *testing.T) {
 
 type testRemoteCDGObject struct {
 	data []byte
+	size uint64
 }
 
 func (r *testRemoteCDGObject) ReadAt(p []byte, off int64) (int, error) {
@@ -51,7 +53,12 @@ func (r *testRemoteCDGObject) ReadAt(p []byte, off int64) (int, error) {
 	}
 	return n, nil
 }
-func (r *testRemoteCDGObject) Size() uint64     { return uint64(len(r.data)) }
+func (r *testRemoteCDGObject) Size() uint64 {
+	if r.size != 0 {
+		return r.size
+	}
+	return uint64(len(r.data))
+}
 func (r *testRemoteCDGObject) Revision() string { return "rev1" }
 func (r *testRemoteCDGObject) Close() error     { return nil }
 
@@ -111,5 +118,22 @@ func TestResolveCDGPathMaterializesRemotePairedGraphics(t *testing.T) {
 	got, err := os.ReadFile(path)
 	if err != nil || !bytes.Equal(got, raw) {
 		t.Fatalf("materialized cdg len=%d err=%v", len(got), err)
+	}
+}
+
+func TestResolveCDGPathRejectsOversizedRemoteGraphics(t *testing.T) {
+	root := t.TempDir()
+	cdgPath := filepath.Join(root, "media-g", "song.cdg")
+	song := model.Song{CdgPath: &cdgPath}
+	cacheDir := t.TempDir()
+	_, err := resolveCDGPath(context.Background(), song, root, true, func(context.Context, string) (remoteCDGObject, error) {
+		return &testRemoteCDGObject{data: []byte{1}, size: uint64(cdg.MaxGraphicsBytes + 1)}, nil
+	}, cacheDir)
+	if !errors.Is(err, cdg.ErrGraphicsTooLarge) {
+		t.Fatalf("oversized remote graphics error %v", err)
+	}
+	entries, readErr := os.ReadDir(cacheDir)
+	if readErr != nil || len(entries) != 0 {
+		t.Fatalf("cache entries=%d err=%v", len(entries), readErr)
 	}
 }

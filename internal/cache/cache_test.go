@@ -301,3 +301,45 @@ func TestCoverArtMigrationRetriesInterruptedVacuum(t *testing.T) {
 		t.Fatal("vacuum completion marker remains")
 	}
 }
+
+func TestSchema7WithoutBlobsIsStillCompacted(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "library.db")
+	db, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.ExecContext(ctx, `PRAGMA auto_vacuum = NONE; VACUUM; PRAGMA user_version = 7;
+		CREATE TABLE filler(data BLOB); INSERT INTO filler VALUES (zeroblob(100000)); DROP TABLE filler`); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	db, err = Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	changed, err := db.MigrateCoverArtOut(ctx, func([]byte) (*string, *string, error) {
+		t.Fatal("unexpected cover export")
+		return nil, nil, nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !changed {
+		t.Fatal("schema 7 database without blobs was not compacted")
+	}
+	var autoVacuum, version int
+	if err := db.QueryRowContext(ctx, `PRAGMA auto_vacuum`).Scan(&autoVacuum); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.QueryRowContext(ctx, `PRAGMA user_version`).Scan(&version); err != nil {
+		t.Fatal(err)
+	}
+	if autoVacuum != 1 || version != 8 {
+		t.Fatalf("auto_vacuum=%d user_version=%d", autoVacuum, version)
+	}
+}

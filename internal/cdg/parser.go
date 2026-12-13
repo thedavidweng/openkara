@@ -14,7 +14,12 @@ import (
 const (
 	PacketSize = 24
 	CommandCDG = 0x09
+	// MaxGraphicsBytes bounds one CD+G stream. At 300 packets per second this
+	// still covers more than an hour of graphics.
+	MaxGraphicsBytes int64 = 32 << 20
 )
+
+var ErrGraphicsTooLarge = errors.New("CD+G graphics exceed 32 MiB")
 
 // Packet is one CD+G subcode packet. Non-CDG packets are preserved because
 // every packet occupies 1/300 second of the graphics timeline.
@@ -51,6 +56,24 @@ func ParseBytes(raw []byte) []Packet {
 	return packets
 }
 
+func readGraphicsLimited(reader io.Reader, size int64) ([]byte, error) {
+	if size > MaxGraphicsBytes {
+		return nil, ErrGraphicsTooLarge
+	}
+	data, err := io.ReadAll(io.LimitReader(reader, MaxGraphicsBytes+1))
+	if err != nil {
+		return nil, err
+	}
+	if int64(len(data)) > MaxGraphicsBytes {
+		return nil, ErrGraphicsTooLarge
+	}
+	return data, nil
+}
+
+func readGraphicsFileLimited(file *os.File, size int64) ([]byte, error) {
+	return readGraphicsLimited(file, size)
+}
+
 func ExtractCDGZip(path string) ([]byte, error) {
 	file, err := os.Open(path)
 	if err != nil {
@@ -79,11 +102,14 @@ func ExtractCDGZipReader(reader io.ReaderAt, size int64) ([]byte, error) {
 		if file.FileInfo().IsDir() || !strings.EqualFold(filepath.Ext(file.Name), ".cdg") {
 			continue
 		}
+		if int64(file.UncompressedSize64) > MaxGraphicsBytes {
+			return nil, fmt.Errorf("%s in CDG zip: %w", file.Name, ErrGraphicsTooLarge)
+		}
 		member, err := file.Open()
 		if err != nil {
 			return nil, fmt.Errorf("open %s in CDG zip: %w", file.Name, err)
 		}
-		data, readErr := io.ReadAll(member)
+		data, readErr := readGraphicsLimited(member, int64(file.UncompressedSize64))
 		_ = member.Close()
 		if readErr != nil {
 			return nil, fmt.Errorf("read %s in CDG zip: %w", file.Name, readErr)
@@ -104,7 +130,20 @@ func ParseFileOrZip(ctx context.Context, path string) ([]Packet, error) {
 			err = ZipError{Err: err}
 		}
 	} else {
-		raw, err = os.ReadFile(path)
+		var file *os.File
+		file, err = os.Open(path)
+		if err == nil {
+			var info os.FileInfo
+			info, err = file.Stat()
+			if err == nil {
+				if !info.Mode().IsRegular() {
+					err = fmt.Errorf("CDG path %s is not a regular file", path)
+				} else {
+					raw, err = readGraphicsFileLimited(file, info.Size())
+				}
+			}
+			_ = file.Close()
+		}
 	}
 	if err != nil {
 		return nil, err

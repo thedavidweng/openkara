@@ -6,6 +6,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/binary"
+	"errors"
 	"image"
 	"image/color"
 	"image/png"
@@ -1274,6 +1275,69 @@ func TestDeleteSongsQueuesCloudObjectsBeforeDeletingRows(t *testing.T) {
 	song, err := db.GetSong(ctx, "song")
 	if err != nil || song != nil {
 		t.Fatalf("song still present %#v err %v", song, err)
+	}
+}
+
+func TestDeleteSongsKeepsLocalMediaWhenCloudDeletionCannotQueue(t *testing.T) {
+	ctx := context.Background()
+	cfg, err := config.Open(filepath.Join(t.TempDir(), "config"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc, err := NewService(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = svc.Close() })
+	remoteRoot := filepath.Join(t.TempDir(), "remote")
+	root, err := CreateRoot(remoteRoot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cachedDB := filepath.Join(remoteRoot, "openkara.db")
+	if err := cfg.Update(func(app *config.AppConfig) {
+		app.Libraries = append(app.Libraries, model.RegisteredLibrary{Kind: model.LibraryKindRemote, ID: "remote", DisplayName: "Remote", CachedDBPath: &cachedDB})
+		app.ActiveLibraryID = &app.Libraries[len(app.Libraries)-1].ID
+	}); err != nil {
+		t.Fatal(err)
+	}
+	_, db, err := svc.active()
+	if err != nil {
+		t.Fatal(err)
+	}
+	filePath := "media/song.mp3"
+	cdgPath := "media-g/song.cdg"
+	for _, rel := range []string{filePath, cdgPath} {
+		abs := root.Resolve(rel)
+		if err := os.MkdirAll(filepath.Dir(abs), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(abs, []byte("media"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := db.UpsertSong(ctx, &model.Song{Hash: "song", FilePath: &filePath, CdgPath: &cdgPath, AudioSourceKind: model.AudioSourceOriginalRemote, ImportedAt: 1}); err != nil {
+		t.Fatal(err)
+	}
+	svc.SetRemoteObjectDeletionQueue(func(context.Context, []string) error {
+		return errors.New("google drive authorization needs access to all files")
+	})
+
+	res, err := svc.DeleteSongs(ctx, []string{"song"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.DeletedSongIDs) != 0 || len(res.Failed) != 1 {
+		t.Fatalf("delete result %#v", res)
+	}
+	for _, rel := range []string{filePath, cdgPath} {
+		if _, err := os.Stat(root.Resolve(rel)); err != nil {
+			t.Fatalf("local %s missing after failed queue: %v", rel, err)
+		}
+	}
+	song, err := db.GetSong(ctx, "song")
+	if err != nil || song == nil {
+		t.Fatalf("song missing after failed queue %#v err %v", song, err)
 	}
 }
 

@@ -64,6 +64,20 @@ func writeRemoteCDGCache(cacheDir, objectPath, revision string, data []byte) (st
 	return path, nil
 }
 
+func readRemoteCDG(object remoteCDGObject) ([]byte, error) {
+	if int64(object.Size()) > cdg.MaxGraphicsBytes {
+		return nil, cdg.ErrGraphicsTooLarge
+	}
+	data, err := io.ReadAll(io.LimitReader(io.NewSectionReader(object, 0, int64(object.Size())), cdg.MaxGraphicsBytes+1))
+	if err != nil {
+		return nil, err
+	}
+	if int64(len(data)) > cdg.MaxGraphicsBytes {
+		return nil, cdg.ErrGraphicsTooLarge
+	}
+	return data, nil
+}
+
 func materializeRemoteCDG(object remoteCDGObject, cacheDir, objectPath string) (string, error) {
 	defer object.Close()
 	var data []byte
@@ -74,7 +88,7 @@ func materializeRemoteCDG(object remoteCDGObject, cacheDir, objectPath string) (
 			err = cdg.ZipError{Err: err}
 		}
 	} else {
-		data, err = io.ReadAll(io.NewSectionReader(object, 0, int64(object.Size())))
+		data, err = readRemoteCDG(object)
 	}
 	if err != nil {
 		return "", err
