@@ -18,6 +18,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 
 	"github.com/thedavidweng/openkara/internal/cache"
 	"github.com/thedavidweng/openkara/internal/lyrics"
@@ -549,7 +550,7 @@ func (s *Service) ImportSongs(ctx context.Context, paths []string, options model
 }
 
 func lyricsFileStem(path string) string {
-	return strings.ToLower(strings.TrimSpace(strings.TrimSuffix(filepath.Base(path), filepath.Ext(path))))
+	return normalizedLyricsText(strings.TrimSuffix(filepath.Base(path), filepath.Ext(path)))
 }
 
 func lyricsFileMetadata(raw string) (title, artist string) {
@@ -598,8 +599,18 @@ type lyricsSongIndex struct {
 	byTitleArtist map[string]model.Song
 }
 
+func foldLyricsRune(r rune) rune {
+	folded := r
+	for next := unicode.SimpleFold(r); next != r; next = unicode.SimpleFold(next) {
+		if next < folded {
+			folded = next
+		}
+	}
+	return folded
+}
+
 func normalizedLyricsText(value string) string {
-	return strings.ToLower(strings.TrimSpace(value))
+	return strings.Map(foldLyricsRune, strings.TrimSpace(value))
 }
 
 func lyricsTitleArtistKey(title, artist string) string {
