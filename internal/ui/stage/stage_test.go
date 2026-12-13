@@ -1511,6 +1511,29 @@ func TestAccompanimentChannelRestoresTheFourStemMix(t *testing.T) {
 	}
 }
 
+func TestAccompanimentRestoreLeavesOtherStemModeFieldsAlone(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		mode   model.StemMode
+		levels model.StemLevels
+	}{
+		{name: "two stem", mode: model.StemModeTwo, levels: model.StemLevels{Accompaniment: 0, Drums: 0.7, Bass: 0.6, Other: 0.5}},
+		{name: "four stem", mode: model.StemModeFour, levels: model.StemLevels{Accompaniment: 0.4, Drums: 0, Bass: 0, Other: 0}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			store := appstate.NewStore(nil, func(fn func()) { fn() }, func() bool { return true })
+			snapshot := store.Playback.Peek()
+			snapshot.StemMode = &tc.mode
+			store.Playback.Set(snapshot)
+			levels := tc.levels
+			accompanimentStem(store).restore(&levels, model.StemLevels{})
+			if levels != tc.levels {
+				t.Fatalf("restore touched fields outside the current stem mode: %+v -> %+v", tc.levels, levels)
+			}
+		})
+	}
+}
+
 // The lyrics stage lives on from no song to a song and across songs, so
 // its backdrop and lyrics can fade; a YouTube video starts it over.
 func TestLyricsStageOutlivesSongChanges(t *testing.T) {

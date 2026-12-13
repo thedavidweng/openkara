@@ -498,7 +498,11 @@ func accompanimentStem(store *appstate.Store) stemChannel {
 		read:  func(l model.StemLevels) float32 { return accompanimentValue(l, currentStemMode(store)) },
 		write: func(l *model.StemLevels, v float32) { setAccompanimentValue(l, currentStemMode(store), v) },
 		restore: func(dst *model.StemLevels, src model.StemLevels) {
-			dst.Accompaniment, dst.Drums, dst.Bass, dst.Other = src.Accompaniment, src.Drums, src.Bass, src.Other
+			if currentStemMode(store) == model.StemModeTwo {
+				dst.Accompaniment = src.Accompaniment
+			} else {
+				dst.Drums, dst.Bass, dst.Other = src.Drums, src.Bass, src.Other
+			}
 		}}
 }
 
