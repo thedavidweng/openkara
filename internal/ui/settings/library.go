@@ -122,7 +122,10 @@ func libraryRow(store *appstate.Store, theme uikit.Theme, lib model.RegisteredLi
 						ui.For(func() []remote.ObjectChoice { return remoteSnapshotChoicesFor(store, lib, active()) }, func(choice remote.ObjectChoice) string { return choice.ID }, func(choice remote.ObjectChoice) {
 							ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(12), style.Padding(4, 4, 4, 10)).Children(func() {
 								ui.Text(snapshotChoiceDetails(choice)).Style(style.Grow(1), style.FontSize(theme.Type.Caption+1), style.TextColor(theme.Text))
-								textButton(trd(store, "settings.library.useSnapshotCopy"), func() { chooseRemoteSnapshot(store, lib.ID, choice.ID) }).Label(tr(store, "settings.library.useSnapshotCopy") + " · " + snapshotChoiceDetails(choice))
+								textButton(trd(store, "settings.library.useSnapshotCopy"), func() { chooseRemoteSnapshot(store, lib.ID, choice.ID) }).Label(func() string {
+									store.Locale.Get()
+									return tr(store, "settings.library.useSnapshotCopy") + " · " + snapshotChoiceDetails(choice)
+								})
 							})
 						})
 					})

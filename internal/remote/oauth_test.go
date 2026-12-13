@@ -67,6 +67,9 @@ func TestGoogleDriveScopeReauthorizationDetection(t *testing.T) {
 	if !googleDriveSecretNeedsReauthorization(limited) {
 		t.Fatal("drive.file token was not reported as needing reauthorization")
 	}
+	if !googleDriveSecretNeedsReauthorization(oauthSecret{AccessToken: "saved before scopes were recorded"}) {
+		t.Fatal("token without a recorded scope was trusted as full-drive access")
+	}
 	full := oauthSecret{Scope: "openid email https://www.googleapis.com/auth/drive"}
 	if googleDriveSecretNeedsReauthorization(full) {
 		t.Fatal("full-drive token prompted for reauthorization")

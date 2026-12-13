@@ -397,7 +397,7 @@ func oauthScopeGranted(granted, wanted string) bool {
 }
 
 func googleDriveSecretNeedsReauthorization(secret oauthSecret) bool {
-	return strings.TrimSpace(secret.Scope) != "" && !oauthScopeGranted(secret.Scope, googleDriveFullScope)
+	return !oauthScopeGranted(secret.Scope, googleDriveFullScope)
 }
 
 func oauthSecretFromEnv(name string) *string {
