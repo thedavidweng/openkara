@@ -6,6 +6,7 @@ import (
 	"errors"
 	"math"
 	"os"
+	"path/filepath"
 	"sync"
 	"testing"
 	"time"
@@ -15,6 +16,7 @@ import (
 	"github.com/thedavidweng/openkara/internal/cdg"
 	"github.com/thedavidweng/openkara/internal/config"
 	"github.com/thedavidweng/openkara/internal/i18n"
+	"github.com/thedavidweng/openkara/internal/library"
 	"github.com/thedavidweng/openkara/internal/model"
 	"github.com/thedavidweng/openkara/internal/separator"
 	"github.com/thedavidweng/openkara/internal/sourcehost"
@@ -320,4 +322,52 @@ func TestSeparateSongsWaitsForModelBootstrap(t *testing.T) {
 	case <-time.After(time.Second):
 		t.Fatal("separation did not start after the model became ready")
 	}
+}
+
+func TestRefreshLibraryLoadsStoredSeparations(t *testing.T) {
+	ctx := context.Background()
+	cfg, err := config.Open(filepath.Join(t.TempDir(), "config"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	librarySvc, err := library.NewService(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer librarySvc.Close()
+	root := filepath.Join(t.TempDir(), "library")
+	if _, err := librarySvc.AddLocalLibrary(ctx, root); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := librarySvc.ImportSongs(ctx, []string{"../../remote/testdata/old-manifest-library/media/fixture-song.mp3"}, model.ImportSongsOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	songs, err := librarySvc.ListSongs(ctx)
+	if err != nil || len(songs) != 1 {
+		t.Fatalf("imported songs %#v %v", songs, err)
+	}
+	song := songs[0].Hash
+	vocals, accomp := filepath.Join(root, "stems", song, "vocals.ogg"), filepath.Join(root, "stems", song, "accompaniment.ogg")
+	for _, path := range []string{vocals, accomp} {
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte("stem"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := librarySvc.SeparatorStemStore().SaveStems(ctx, separator.StemCacheRecord{SongID: song, Mode: model.StemModeTwo, Paths: model.StemPaths{Vocals: &vocals, Accomp: &accomp}}); err != nil {
+		t.Fatal(err)
+	}
+	sep := separator.NewService(separator.ServiceOptions{AppDataDir: t.TempDir(), StemStore: librarySvc.SeparatorStemStore()})
+	poster := &queuedPoster{}
+	store := NewStore(&app.Services{Library: librarySvc, Separator: sep}, poster.post)
+	store.RefreshLibrary()
+	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+		poster.drain()
+		if store.SeparationProgress.Peek()[song].State == model.SeparationCompleted {
+			return
+		}
+	}
+	t.Fatalf("stored separations were not loaded: %#v", store.SeparationProgress.Peek())
 }

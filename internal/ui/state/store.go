@@ -551,6 +551,10 @@ func (s *Store) RefreshLibrary() {
 		if err == nil {
 			rotation, err = library.RotationState(ctx)
 		}
+		var separations map[string]model.SeparationStatus
+		if separator := s.services().Separator; err == nil && separator != nil {
+			separations, err = separator.AllStatuses(ctx)
+		}
 		if err == nil {
 			if audioService := s.services().Audio; audioService != nil {
 				audioService.SetRotationState(rotation)
@@ -558,6 +562,9 @@ func (s *Store) RefreshLibrary() {
 			s.dispatch(func() {
 				setSlice(s.Songs, songs)
 				setSlice(s.Playlists, playlists)
+				if separations != nil {
+					s.SeparationProgress.Set(separations)
+				}
 				s.Rotation.Set(rotation)
 				s.RemoteLibraries.Set(remoteLibraries(registry.Libraries))
 				s.LibraryStatus.Set(LibraryStatus{Ready: true, Registry: registry})
