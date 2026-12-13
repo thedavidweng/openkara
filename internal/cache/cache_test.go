@@ -322,6 +322,13 @@ func TestSchema7WithoutBlobsIsStillCompacted(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
+	var freeBefore int
+	if err := db.QueryRowContext(ctx, `PRAGMA freelist_count`).Scan(&freeBefore); err != nil {
+		t.Fatal(err)
+	}
+	if freeBefore == 0 {
+		t.Fatal("fixture did not create free pages")
+	}
 	changed, err := db.MigrateCoverArtOut(ctx, func([]byte) (*string, *string, error) {
 		t.Fatal("unexpected cover export")
 		return nil, nil, nil
@@ -339,7 +346,11 @@ func TestSchema7WithoutBlobsIsStillCompacted(t *testing.T) {
 	if err := db.QueryRowContext(ctx, `PRAGMA user_version`).Scan(&version); err != nil {
 		t.Fatal(err)
 	}
-	if autoVacuum != 1 || version != 8 {
-		t.Fatalf("auto_vacuum=%d user_version=%d", autoVacuum, version)
+	var freeAfter int
+	if err := db.QueryRowContext(ctx, `PRAGMA freelist_count`).Scan(&freeAfter); err != nil {
+		t.Fatal(err)
+	}
+	if autoVacuum != 1 || version != 8 || freeAfter != 0 {
+		t.Fatalf("auto_vacuum=%d user_version=%d freelist=%d", autoVacuum, version, freeAfter)
 	}
 }
