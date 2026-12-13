@@ -26,13 +26,14 @@ import (
 )
 
 type Service struct {
-	cfg        *config.Manager
-	onUpdate   func(string)
-	onMutation func(string)
-	mu         sync.Mutex
-	root       *Root
-	db         *cache.DB
-	activeKey  string
+	cfg                *config.Manager
+	onUpdate           func(string)
+	onMutation         func(string)
+	remoteObjectExists func(context.Context, string) (bool, error)
+	mu                 sync.Mutex
+	root               *Root
+	db                 *cache.DB
+	activeKey          string
 }
 
 func NewService(cfg *config.Manager) (*Service, error) {
@@ -44,6 +45,9 @@ func NewService(cfg *config.Manager) (*Service, error) {
 
 func (s *Service) SetUpdateHook(hook func(string))   { s.onUpdate = hook }
 func (s *Service) SetMutationHook(hook func(string)) { s.onMutation = hook }
+func (s *Service) SetRemoteObjectExistsHook(hook func(context.Context, string) (bool, error)) {
+	s.remoteObjectExists = hook
+}
 func (s *Service) notifyMutation(libraryID string) {
 	if s.onMutation != nil {
 		s.onMutation(libraryID)
@@ -1364,6 +1368,9 @@ func (s *Service) RemoveMissingLibraryEntries(ctx context.Context, hashes []stri
 	if e != nil {
 		return model.IntegrityCleanupResult{}, e
 	}
+	cfgValue := s.cfg.Config()
+	active := cfgValue.ActiveLibrary()
+	cloudRemote := active != nil && active.Kind == model.LibraryKindRemote && s.remoteObjectExists != nil
 	unique := append([]string(nil), hashes...)
 	sort.Strings(unique)
 	result := model.IntegrityCleanupResult{DeletedSongHashes: []string{}, SkippedSongHashes: []string{}}
@@ -1385,12 +1392,20 @@ func (s *Service) RemoveMissingLibraryEntries(ctx context.Context, hashes []stri
 		}
 		broken := song.FilePath == nil || !validManagedPath(*song.FilePath, primary)
 		if !broken {
-			path, err := resolveManagedPathNoSymlinks(root, *song.FilePath, primary)
-			if err != nil {
-				broken = true
+			if cloudRemote {
+				exists, err := s.remoteObjectExists(ctx, *song.FilePath)
+				if err != nil {
+					return result, err
+				}
+				broken = !exists
 			} else {
-				st, err := os.Lstat(path)
-				broken = err != nil || !st.Mode().IsRegular() || st.Mode()&os.ModeSymlink != 0 || st.Size() == 0
+				path, err := resolveManagedPathNoSymlinks(root, *song.FilePath, primary)
+				if err != nil {
+					broken = true
+				} else {
+					st, err := os.Lstat(path)
+					broken = err != nil || !st.Mode().IsRegular() || st.Mode()&os.ModeSymlink != 0 || st.Size() == 0
+				}
 			}
 		}
 		if !broken {

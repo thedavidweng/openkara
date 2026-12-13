@@ -398,6 +398,28 @@ func (s *Service) Status(libraryID string) (State, string) {
 	return rt.state.effectiveStatus(), rt.state.LastError
 }
 
+func (s *Service) ManagedObjectExists(ctx context.Context, objectPath string) (bool, error) {
+	if err := ValidateObjectPath(objectPath); err != nil {
+		return false, err
+	}
+	lib := s.findLibrary(s.activeLibraryID())
+	if lib == nil || lib.Kind != model.LibraryKindRemote {
+		return false, errors.New("no active cloud remote library")
+	}
+	rt, err := s.runtimeFor(ctx, *lib)
+	if err != nil {
+		return false, err
+	}
+	_, _, err = rt.store.Stat(ctx, objectPath)
+	if err == ErrNotFound {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
 func (s *Service) CheckLibrary(ctx context.Context, libraryID string) error {
 	lib := s.findLibrary(libraryID)
 	if lib == nil {

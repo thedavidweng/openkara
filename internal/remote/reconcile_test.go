@@ -127,11 +127,13 @@ func TestRemoteMissingEntriesCanBeRemoved(t *testing.T) {
 	if report == nil || len(report.MissingPrimaryMedia) != 1 {
 		t.Fatalf("missing report %#v", report)
 	}
+	writeRemoteFile(t, svc.dbRootFor(lib), "media/gone.mp3", []byte("stale local copy"))
 	librarySvc, err := librarypkg.NewService(svc.cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer librarySvc.Close()
+	librarySvc.SetRemoteObjectExistsHook(svc.ManagedObjectExists)
 	result, err := librarySvc.RemoveMissingLibraryEntries(ctx, []string{"missing-song"})
 	if err != nil {
 		t.Fatal(err)
