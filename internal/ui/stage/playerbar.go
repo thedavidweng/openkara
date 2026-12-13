@@ -26,6 +26,11 @@ const (
 func PlaybackBar(store *appstate.Store) ui.Element {
 	theme := themeFor(store)
 	stemOpen, keyOpen := ui.NewSignal(false), ui.NewSignal(false)
+	ui.Watch(func() bool { return stemAvailable(store) }, func(available, _ bool) {
+		if !available {
+			stemOpen.Set(false)
+		}
+	})
 	root := ui.Box().Style(style.Width(style.Fill), style.Position(style.Relative), style.Background(theme.Sidebar), style.BorderWidth(1, 0, 0, 0), style.BorderColor(theme.Border), style.Padding(0, playbackOuterPadding), style.NoShrink(true)).Label(tr(store, "a11y.playbackBar"))
 	barSize := root.Size()
 	narrow := func() bool { return barSize.Get().Width > 0 && barSize.Get().Width < 700 }

@@ -1498,6 +1498,18 @@ func openStemMixer(t *testing.T, mode model.StemMode, levels model.StemLevels) (
 	return store, poster, tt
 }
 
+func TestStemMixerClosesWhenStemsBecomeUnavailable(t *testing.T) {
+	store, _, tt := openStemMixer(t, model.StemModeTwo, model.DefaultStemLevels())
+	defer tt.Close()
+	snapshot := store.Playback.Peek()
+	snapshot.HasStems = false
+	store.Playback.Set(snapshot)
+	tt.Frame()
+	if _, ok := tt.AccessByRole(ui.RoleSlider, "Accompaniment"); ok {
+		t.Fatal("stem mixer stayed open after stems became unavailable")
+	}
+}
+
 func TestStemMixerMutesAccompanimentInTwoStemMode(t *testing.T) {
 	store, poster, tt := openStemMixer(t, model.StemModeTwo, model.StemLevels{Vocals: 1, Accompaniment: 0.8, Drums: 1, Bass: 1, Other: 1})
 	defer tt.Close()
