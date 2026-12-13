@@ -751,9 +751,6 @@ func prepareImportItem(job importJob, root *Root, covers *artworkDedupe, now int
 // root's database without copying or renaming that object. Metadata, hashing,
 // embedded lyrics and artwork use the same import helpers as local imports.
 func ImportRemoteAudioObject(ctx context.Context, root *Root, db *cache.DB, audio io.ReadSeeker, objectPath string) (*model.Song, error) {
-	if root == nil || db == nil || audio == nil {
-		return nil, errors.New("remote audio import is incomplete")
-	}
 	if !validManagedPath(objectPath, map[string]bool{"media": true}) {
 		return nil, fmt.Errorf("invalid remote media object path %q", objectPath)
 	}
@@ -785,9 +782,6 @@ func ImportRemoteAudioObject(ctx context.Context, root *Root, db *cache.DB, audi
 	song.FilePath = sptr(objectPath)
 	prepared := finishImportSongWithSidecars(&song, objectPath, m, root, newArtworkDedupe(), now, false)
 	errs := db.BatchImportSongs(ctx, []cache.ImportBatchItem{{Song: prepared.song, Lyrics: prepared.lyrics}})
-	if len(errs) != 1 {
-		return nil, errors.New("remote audio import did not return a result")
-	}
 	if errs[0] != nil {
 		return nil, errs[0]
 	}
