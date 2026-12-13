@@ -8,8 +8,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-
-	_ "modernc.org/sqlite"
 )
 
 const (
@@ -31,7 +29,7 @@ func Open(path string) (*DB, error) {
 			return nil, err
 		}
 	}
-	raw, err := sql.Open("sqlite", path)
+	raw, err := sql.Open("sqlite", SQLiteDSN(path))
 	if err != nil {
 		return nil, err
 	}

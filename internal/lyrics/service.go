@@ -13,7 +13,6 @@ import (
 	"github.com/dhowden/tag"
 	"github.com/thedavidweng/openkara/internal/cache"
 	"github.com/thedavidweng/openkara/internal/model"
-	_ "modernc.org/sqlite"
 )
 
 type Update struct {

@@ -116,8 +116,12 @@ func (a *App) AttachWindow(win *mygo.Window) {
 	win.OnShow(func() {
 		a.StartBackground()
 		app.TraceStartup("youtube window attach start")
-		if err := windows.AttachYoutubeWindow(a.Store, win); err != nil {
-			a.Store.ReportError("Attach YouTube player", err)
+		// Browsers cannot host the YouTube web view, and the website preview
+		// should not surface that as an error.
+		if runtime.GOOS != "js" {
+			if err := windows.AttachYoutubeWindow(a.Store, win); err != nil {
+				a.Store.ReportError("Attach YouTube player", err)
+			}
 		}
 		app.TraceStartup("youtube window attach done")
 	})

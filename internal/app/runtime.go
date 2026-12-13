@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"time"
@@ -287,6 +288,14 @@ func (r *Runtime) StartDeferredServices() {
 		return
 	}
 	r.bgOnce.Do(func() {
+		// The website preview has no network-installed engine or models and
+		// must not reach GitHub from visitors' browsers.
+		if runtime.GOOS == "js" {
+			if r.Services != nil && r.Services.Separator != nil {
+				r.Services.Separator.PublishLocalBootstrapStatus()
+			}
+			return
+		}
 		if r.Services != nil && r.Services.Separator != nil {
 			separatorSvc := r.Services.Separator
 			go func() { _ = separatorSvc.BootstrapStartup(r.ctx) }()
