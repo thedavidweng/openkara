@@ -849,7 +849,7 @@ func renderPlainLyricsPageControls(store *appstate.Store, theme uikit.Theme, doc
 
 // compactLyricsButton draws an SVG icon: text glyphs sit off the centre of
 // their line box, which leaves them off the centre of the highlight.
-func compactLyricsButton(theme uikit.Theme, label string, icon *ui.SVG, active bool, onClick func()) ui.Element {
+func compactLyricsButton[V ui.BoolValue](theme uikit.Theme, label string, icon *ui.SVG, active V, onClick func()) ui.Element {
 	button := uikit.Button(theme, "", uikit.ButtonOptions{Variant: uikit.ButtonGhost, Size: uikit.ButtonSmall, AriaLabel: label, Tooltip: label, OnClick: onClick}).Selected(active).Style(style.MinWidth(28), style.Width(28), style.Height(28), style.Padding(0), style.Radius(7))
 	button.Children(func() { uikit.SvgIcon(icon, 14) })
 	return button
@@ -860,7 +860,7 @@ func LyricsPanelToolbar(store *appstate.Store) ui.Element {
 	theme := themeFor(store)
 	row := ui.Row().Style(style.Gap(2)).Label(tr(store, "a11y.lyricsControls"))
 	row.Children(func() {
-		compactLyricsButton(theme, tr(store, "lyrics.romanizeTooltip"), lucideLanguages, store.LyricsRomanization.Peek(), store.ToggleLyricsRomanization)
+		compactLyricsButton(theme, tr(store, "lyrics.romanizeTooltip"), lucideLanguages, store.LyricsRomanization.Get, store.ToggleLyricsRomanization)
 		compactLyricsButton(theme, tr(store, "lyrics.editTooltip"), lucidePencil, false, func() { openLyricsEditor(store) })
 		// Switching alignment no longer rebuilds the lyrics, so this button follows it itself.
 		ui.Dynamic(func() {

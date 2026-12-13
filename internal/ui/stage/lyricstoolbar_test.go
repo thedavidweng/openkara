@@ -127,6 +127,20 @@ func TestLyricsToolbarDoubleClickReturnsHome(t *testing.T) {
 	}
 }
 
+func TestRomanizationButtonFollowsItsToggle(t *testing.T) {
+	_, _, tt := lyricsToolbarTester(t, nil, 1000, 700)
+	if tt.Checked("Romanized lyrics") {
+		t.Fatal("romanization starts checked")
+	}
+	if err := tt.Click("Romanized lyrics"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if !tt.Checked("Romanized lyrics") {
+		t.Fatal("romanization button does not show the enabled state")
+	}
+}
+
 func TestLyricsTimingAndSizeLiveInTheToolbarPopover(t *testing.T) {
 	store, _, tt := lyricsToolbarTester(t, nil, 1000, 700)
 	if _, ok := tt.Find("Move lyrics forward 0.5 s"); ok {
