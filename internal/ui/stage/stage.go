@@ -6,6 +6,7 @@ import (
 	"image"
 	"math"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/egoist/mygo/style"
@@ -83,12 +84,30 @@ func updatePlayback(store *appstate.Store, action string, fn func(context.Contex
 	})
 }
 
+var (
+	stageConfigSaveMu   sync.Mutex
+	stageConfigSaveTail = func() chan struct{} {
+		ch := make(chan struct{})
+		close(ch)
+		return ch
+	}()
+)
+
 func saveConfig(store *appstate.Store, mutate func(*config.AppConfig)) {
 	if store == nil || store.Services == nil || store.Services.Config == nil || mutate == nil {
 		return
 	}
 	manager := store.Services.Config
-	store.Run("Save settings", func(context.Context) error { return manager.Update(mutate) })
+	stageConfigSaveMu.Lock()
+	previous := stageConfigSaveTail
+	done := make(chan struct{})
+	stageConfigSaveTail = done
+	stageConfigSaveMu.Unlock()
+	store.Run("Save settings", func(context.Context) error {
+		<-previous
+		defer close(done)
+		return manager.Update(mutate)
+	})
 }
 
 type stageMode int

@@ -81,6 +81,28 @@ func TestLyricsToolbarDragsWithinStageAndRemembersItsPlace(t *testing.T) {
 	}
 }
 
+func TestLyricsToolbarPositionSavesStayInSubmissionOrder(t *testing.T) {
+	manager, err := config.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	store, poster := newStageTestStore(&app.Services{Config: manager})
+	const writes = 64
+	for i := range writes {
+		setLyricsToolbarPosition(store, config.LyricsToolbarPosition{FromRight: float32(i), FromTop: float32(i)})
+	}
+	marker := true
+	saveConfig(store, func(cfg *config.AppConfig) { cfg.HideUpgradeAll = &marker })
+	waitForCondition(t, poster, func() bool {
+		cfg := manager.Config()
+		return cfg.HideUpgradeAll != nil && *cfg.HideUpgradeAll
+	})
+	want := config.LyricsToolbarPosition{FromRight: writes - 1, FromTop: writes - 1}
+	if cfg := manager.Config(); cfg.EffectiveLyricsToolbarPosition() != want {
+		t.Fatalf("saved toolbar position = %+v, want the last submitted %+v", cfg.EffectiveLyricsToolbarPosition(), want)
+	}
+}
+
 func TestLyricsToolbarStaysInsideShrunkStage(t *testing.T) {
 	manager, err := config.Open(t.TempDir())
 	if err != nil {
