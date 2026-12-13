@@ -167,7 +167,9 @@ func refreshRemoteLibrary(store *appstate.Store, id string, integrity *ui.Signal
 		if report != nil {
 			store.Post(func() {
 				store.IntegrityReport.Set(report)
-				integrity.Set(report)
+				if len(report.MissingPrimaryMedia) != 0 {
+					integrity.Set(report)
+				}
 			})
 		}
 		store.RefreshLibrary()
