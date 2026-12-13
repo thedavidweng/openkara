@@ -1193,7 +1193,14 @@ func TestDowngradeMaterializesPortableRemoteStemPaths(t *testing.T) {
 	store := &storedStemStore{recordsBySong: map[string]StemCacheRecord{}, recordingStemStore: recordingStemStore{dir: stemDir}}
 	store.recordsBySong["song"] = StemCacheRecord{SongID: "song", Mode: model.StemModeFour, ModelVariant: model.ModelVariantHtdemucs, Paths: model.StemPaths{Vocals: portable("stems/song/vocals.ogg"), Drums: portable("stems/song/drums.ogg"), Bass: portable("stems/song/bass.ogg"), Other: portable("stems/song/other.ogg")}}
 	materialized := map[string]int{}
-	svc := NewService(ServiceOptions{AppDataDir: dir, StemStore: store, MaterializeStem: func(_ context.Context, songID, path string) (string, error) {
+	queued := []string{}
+	svc := NewService(ServiceOptions{AppDataDir: dir, StemStore: store, QueueStemDelete: func(_ context.Context, songID string, paths []string) error {
+		if songID != "song" {
+			t.Fatalf("queue song %q", songID)
+		}
+		queued = append(queued, paths...)
+		return nil
+	}, MaterializeStem: func(_ context.Context, songID, path string) (string, error) {
 		if songID != "song" {
 			t.Fatalf("materialize song %q", songID)
 		}
@@ -1219,5 +1226,14 @@ func TestDowngradeMaterializesPortableRemoteStemPaths(t *testing.T) {
 	}
 	if _, err := os.Stat(local["stems/song/vocals.ogg"]); err != nil {
 		t.Fatalf("materialized vocals were removed: %v", err)
+	}
+	wantQueued := map[string]bool{"stems/song/drums.ogg": true, "stems/song/bass.ogg": true, "stems/song/other.ogg": true}
+	if len(queued) != len(wantQueued) {
+		t.Fatalf("queued deletions %#v", queued)
+	}
+	for _, path := range queued {
+		if !wantQueued[path] {
+			t.Fatalf("unexpected queued deletion %#v", queued)
+		}
 	}
 }

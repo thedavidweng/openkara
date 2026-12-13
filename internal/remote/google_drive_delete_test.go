@@ -60,6 +60,11 @@ func TestGoogleDriveDeleteLibraryKeepsEmptyLibraryRoot(t *testing.T) {
 	if err := publish(t, svc, lib, false); err != nil {
 		t.Fatal(err)
 	}
+	mediaFolderID := driveFileIDByNameParent(fake, "media", rootID)
+	mediaFileID := driveFileIDByNameParent(fake, "owned-empty.mp3", mediaFolderID)
+	if mediaFileID == "" {
+		t.Fatal("nested media file missing before deletion")
+	}
 
 	if _, err := svc.DeleteLibrary(context.Background(), lib.ID, true); err != nil {
 		t.Fatal(err)
@@ -71,6 +76,9 @@ func TestGoogleDriveDeleteLibraryKeepsEmptyLibraryRoot(t *testing.T) {
 	// racing a concurrent upload into that folder.
 	if fake.files[rootID] == nil {
 		t.Fatal("empty Google Drive library root was deleted")
+	}
+	if fake.files[mediaFileID] != nil {
+		t.Fatal("nested owned media file was not deleted")
 	}
 	for id, file := range fake.files {
 		if id != rootID && id != "root" && file.parent == rootID && file.mimeType != "application/vnd.google-apps.folder" {
@@ -129,6 +137,11 @@ func TestGoogleDriveDeleteLibraryUsesRememberedObjectIDs(t *testing.T) {
 	duplicateSnapshot := fake.addFile(rootID, snapshotObject, []byte("duplicate snapshot"), "2024-01-03T00:00:00.000Z", "2026-01-01T00:00:00.000Z")
 	duplicateMedia := fake.addFile(mediaID, "owned-remembered.mp3", []byte("duplicate media"), "2024-01-03T00:00:00.000Z", "2026-01-01T00:00:00.000Z")
 
+	// Recreate the provider so deletion relies on ownership ids persisted in
+	// sync state, not ids still held by the uploading provider process.
+	restartedProvider := NewGoogleDriveProvider("OpenKara", staticTokenProvider("token"), rootProvider.client)
+	svc.factory = func(context.Context, model.RegisteredLibrary) (Store, error) { return restartedProvider, nil }
+	svc.resetRuntime(lib.ID)
 	if _, err := svc.DeleteLibrary(context.Background(), lib.ID, true); err != nil {
 		t.Fatal(err)
 	}
@@ -139,6 +152,44 @@ func TestGoogleDriveDeleteLibraryUsesRememberedObjectIDs(t *testing.T) {
 	}
 	if fake.files[duplicateSnapshot] == nil || fake.files[duplicateMedia] == nil {
 		t.Fatal("unselected duplicate objects were deleted")
+	}
+}
+
+func TestGoogleDriveDeleteLibraryDoesNotDeleteReadOnlyReplacement(t *testing.T) {
+	fake, rootProvider := testDriveProvider(t)
+	rootID := fake.addFolder("root", "OpenKara", "2024-01-01T00:00:00.000Z")
+	provider := NewGoogleDriveProvider("OpenKara", staticTokenProvider("token"), rootProvider.client)
+	svc := testService(t, t.TempDir())
+	svc.factory = func(context.Context, model.RegisteredLibrary) (Store, error) { return provider, nil }
+	lib := registerCloud(t, svc, "drive-delete-replacement")
+	setDriveRegistration(t, svc, lib.ID, "OpenKara")
+	addSong(t, svc.liveRoot(lib.ID), svc.liveRoot(lib.ID), "owned-replaced", "Owned")
+	if err := publish(t, svc, lib, false); err != nil {
+		t.Fatal(err)
+	}
+	mediaFolderID := driveFileIDByNameParent(fake, "media", rootID)
+	originalMediaID := driveFileIDByNameParent(fake, "owned-replaced.mp3", mediaFolderID)
+	if originalMediaID == "" {
+		t.Fatal("original media object missing")
+	}
+	fake.mu.Lock()
+	delete(fake.files, originalMediaID)
+	fake.mu.Unlock()
+	replacementID := fake.addFile(mediaFolderID, "owned-replaced.mp3", []byte("replacement"), "2024-01-03T00:00:00.000Z", "2026-01-01T00:00:00.000Z")
+	if _, _, err := provider.Stat(context.Background(), "media/owned-replaced.mp3"); err != nil {
+		t.Fatal(err)
+	}
+	if provider.RememberedObjectIDs()["media/owned-replaced.mp3"] != replacementID {
+		t.Fatal("test setup did not pin the replacement for reads")
+	}
+
+	if _, err := svc.DeleteLibrary(context.Background(), lib.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	fake.mu.Lock()
+	defer fake.mu.Unlock()
+	if fake.files[replacementID] == nil {
+		t.Fatal("read-only replacement object was deleted")
 	}
 }
 

@@ -42,6 +42,7 @@ type ServiceOptions struct {
 	ExecutionProvider model.ExecutionProvider
 	StemStore         StemStore
 	MaterializeStem   func(ctx context.Context, songID, path string) (string, error)
+	QueueStemDelete   func(ctx context.Context, songID string, paths []string) error
 	CommitRuntime     func(path string, provider model.ExecutionProvider, webgpuPath string) error
 }
 
@@ -585,6 +586,17 @@ func (s *Service) DowngradeStems(ctx context.Context, songID string) (model.Sepa
 	accomp := StemOutputPath(dir, "accompaniment")
 	vocals := localVocals
 	twoStemPaths := model.StemPaths{Vocals: &vocals, Accomp: &accomp}
+	remoteOptional := []string{}
+	for _, path := range []*string{paths.Drums, paths.Bass, paths.Other} {
+		if path != nil && !filepath.IsAbs(*path) {
+			remoteOptional = append(remoteOptional, *path)
+		}
+	}
+	if len(remoteOptional) != 0 && s.opts.QueueStemDelete != nil {
+		if err := s.opts.QueueStemDelete(ctx, songID, remoteOptional); err != nil {
+			return model.SeparationStatus{}, err
+		}
+	}
 	if err := s.saveStemRecord(ctx, songID, model.StemModeTwo, twoStemPaths); err != nil {
 		return model.SeparationStatus{}, err
 	}

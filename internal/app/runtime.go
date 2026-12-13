@@ -269,6 +269,7 @@ func NewRuntime(ctx context.Context, opts RuntimeOptions) (*Runtime, error) {
 		ExecutionProvider: appCfg.EffectiveExecutionProvider(),
 		StemStore:         librarySvc.SeparatorStemStore(),
 		MaterializeStem:   remoteSvc.MaterializeStem,
+		QueueStemDelete:   remoteSvc.QueueStemObjectDeletion,
 	})
 	rt.lyrics = &LyricsService{config: cfg, catalog: catalogSvc, onMutation: func() {
 		if id := cfg.Config().ActiveLibraryID; id != nil {

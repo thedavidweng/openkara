@@ -218,6 +218,14 @@ func reconcileStemRows(ctx context.Context, db *cache.DB, songs []model.Song, or
 			continue
 		}
 		if !sameStemEntry(existing, desired) {
+			if existing != nil && existing.AccompPath != "" && existing.DrumsPath == nil && existing.BassPath == nil && existing.OtherPath == nil && desired.DrumsPath != nil {
+				// Optional objects left by an earlier four-stem separation must not
+				// resurrect that row after the authoritative record was downgraded.
+				continue
+			}
+			if stemEntryHasUnpublishedLocalFiles(libraryRoot, existing, uploaded) {
+				continue
+			}
 			if err := db.UpsertStems(ctx, *desired); err != nil {
 				return false, err
 			}
@@ -298,25 +306,42 @@ func (s *Service) reconcileRuntime(ctx context.Context, rt *libraryRuntime) erro
 		if isRemoteAudioFile(path) && !knownPrimary[path] {
 			var imported *model.Song
 			reader, err := s.cache.OpenRangeReader(ctx, rt.store, rt.library.ID, path, uint64(files[path].Size))
-			if err == nil {
-				imported, err = librarypkg.ImportRemoteAudioObject(ctx, root, db, reader, path)
-				_ = reader.Close()
-			}
 			if err != nil {
-				// Importing can commit part of a per-song batch and still report that
-				// song as failed. Publish conservatively so no committed row is left
-				// only in the local working copy.
-				s.markRuntimeLocalMutation(rt)
-				changed = true
+				// Opening the reader happens before the import can write anything.
 				if importErr == nil {
 					importErr = err
 				}
 			} else {
-				knownPrimary[path] = true
-				if imported != nil && imported.FilePath != nil && *imported.FilePath == path {
+				imported, err = librarypkg.ImportRemoteAudioObject(ctx, root, db, reader, path)
+				_ = reader.Close()
+				if err != nil {
+					// Importing can commit part of a per-song batch and still report that
+					// song as failed. Publish conservatively so no committed row is left
+					// only in the local working copy.
 					s.markRuntimeLocalMutation(rt)
-					added++
 					changed = true
+					if importErr == nil {
+						importErr = err
+					}
+				}
+			}
+			if err == nil {
+				knownPrimary[path] = true
+				if imported != nil && imported.FilePath != nil {
+					if *imported.FilePath == path {
+						s.markRuntimeLocalMutation(rt)
+						added++
+						changed = true
+					} else if _, oldExists := files[*imported.FilePath]; !oldExists {
+						if updateErr := db.UpdateSongFilePath(ctx, imported.Hash, path); updateErr != nil {
+							if importErr == nil {
+								importErr = updateErr
+							}
+						} else {
+							s.markRuntimeLocalMutation(rt)
+							changed = true
+						}
+					}
 				}
 			}
 		}
@@ -375,12 +400,17 @@ func (s *Service) reconcileRuntime(ctx context.Context, rt *libraryRuntime) erro
 	s.recordReconcile(rt, progress, &report)
 
 	if changed {
+		pubCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		rt.mu.Lock()
 		rt.state.MutationSeq++
 		rt.state.Dirty = true
-		err = s.publishRuntimeLocked(context.WithoutCancel(ctx), rt, false)
+		err = s.publishRuntimeLocked(pubCtx, rt, false)
 		rt.mu.Unlock()
+		cancel()
 		if err != nil {
+			if scanErr != nil {
+				return scanErr
+			}
 			return err
 		}
 	}

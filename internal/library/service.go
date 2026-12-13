@@ -247,29 +247,34 @@ func (s *Service) OpenActive() error {
 }
 
 func (s *Service) active() (root *Root, db *cache.DB, err error) {
+	root, db, _, err = s.activeWithID()
+	return root, db, err
+}
+
+func (s *Service) activeWithID() (root *Root, db *cache.DB, libraryID string, err error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	c := s.cfg.Config()
 	active := c.ActiveLibrary()
 	if active == nil {
 		s.clearActiveLocked()
-		return nil, nil, &model.CommandError{Code: model.ErrLibraryUnavailable, Message: "no active library", Retryable: false, Fallback: model.FallbackShowEmptyState}
+		return nil, nil, "", &model.CommandError{Code: model.ErrLibraryUnavailable, Message: "no active library", Retryable: false, Fallback: model.FallbackShowEmptyState}
 	}
 	rootPath := active.RootPath
 	dbPath := ""
 	if active.Kind == model.LibraryKindRemote || active.Kind == model.LibraryKindSyncedFolder {
 		if active.CachedDBPath == nil || *active.CachedDBPath == "" {
 			s.clearActiveLocked()
-			return nil, nil, &model.CommandError{Code: model.ErrRemoteRepositoryUnavailable, Message: "remote repository is missing a cached working copy", Retryable: true, Fallback: model.FallbackShowEmptyState}
+			return nil, nil, "", &model.CommandError{Code: model.ErrRemoteRepositoryUnavailable, Message: "remote repository is missing a cached working copy", Retryable: true, Fallback: model.FallbackShowEmptyState}
 		}
 		dbPath = *active.CachedDBPath
 		if active.Kind == model.LibraryKindRemote {
 			rootPath = filepath.Dir(dbPath)
 		}
 	}
-	key := string(active.Kind) + "\x00" + rootPath + "\x00" + dbPath
+	key := active.ID + "\x00" + string(active.Kind) + "\x00" + rootPath + "\x00" + dbPath
 	if s.db != nil && s.root != nil && s.activeKey == key {
-		return s.root, s.db, nil
+		return s.root, s.db, active.ID, nil
 	}
 	s.clearActiveLocked()
 	root, err = OpenRoot(rootPath)
@@ -281,20 +286,20 @@ func (s *Service) active() (root *Root, db *cache.DB, err error) {
 		if active.Kind == model.LibraryKindRemote || active.Kind == model.LibraryKindSyncedFolder {
 			code = model.ErrRemoteRepositoryUnavailable
 		}
-		return nil, nil, &model.CommandError{Code: code, Message: err.Error(), Retryable: active.Kind == model.LibraryKindRemote, Fallback: model.FallbackShowEmptyState}
+		return nil, nil, "", &model.CommandError{Code: code, Message: err.Error(), Retryable: active.Kind == model.LibraryKindRemote, Fallback: model.FallbackShowEmptyState}
 	}
 	db, err = cache.Open(root.DBPath())
 	if err != nil {
-		return nil, nil, &model.CommandError{Code: model.ErrDatabaseUnavailable, Message: err.Error(), Retryable: true, Fallback: model.FallbackRefreshLibrary}
+		return nil, nil, "", &model.CommandError{Code: model.ErrDatabaseUnavailable, Message: err.Error(), Retryable: true, Fallback: model.FallbackRefreshLibrary}
 	}
-	libraryID := active.ID
-	db.SetMutationHook(func() { s.notifyMutation(libraryID) })
+	openedLibraryID := active.ID
+	db.SetMutationHook(func() { s.notifyMutation(openedLibraryID) })
 	if err := migrateCoverArtOut(root, db); err != nil {
 		_ = db.Close()
-		return nil, nil, &model.CommandError{Code: model.ErrDatabaseUnavailable, Message: err.Error(), Retryable: true, Fallback: model.FallbackRefreshLibrary}
+		return nil, nil, "", &model.CommandError{Code: model.ErrDatabaseUnavailable, Message: err.Error(), Retryable: true, Fallback: model.FallbackRefreshLibrary}
 	}
 	s.root, s.db, s.activeKey = root, db, key
-	return root, db, nil
+	return root, db, active.ID, nil
 }
 
 // migrateCoverArtOut writes the covers an older library kept in its database
@@ -1493,18 +1498,13 @@ func isSafeStemHash(s string) bool {
 }
 
 func (s *Service) CheckLibraryIntegrity(ctx context.Context) (model.IntegrityReport, error) {
-	root, db, e := s.active()
+	root, db, libraryID, e := s.activeWithID()
 	if e != nil {
 		return model.IntegrityReport{}, e
 	}
 	songs, err := db.ListSongs(ctx)
 	if err != nil {
 		return model.IntegrityReport{}, err
-	}
-	libraryID := ""
-	cfgValue := s.cfg.Config()
-	if active := cfgValue.ActiveLibrary(); active != nil {
-		libraryID = active.ID
 	}
 	r := model.IntegrityReport{LibraryID: libraryID, MissingPrimaryMedia: []model.ManagedAssetIssue{}, EmptyPrimaryMedia: []model.ManagedAssetIssue{}, MissingOptionalAssets: []model.ManagedAssetIssue{}, EmptyOptionalAssets: []model.ManagedAssetIssue{}, OrphanedManagedFiles: []string{}}
 	refs := map[string]bool{}

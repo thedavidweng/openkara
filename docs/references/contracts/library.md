@@ -499,7 +499,8 @@ Publish Song 在 WebDAV 资料库上经 Remote Repository core 执行，只上�
 **Semantics**
 
 1. Returns the current upload status for all songs that have an active or recent upload
-2. `state` is one of `idle`, `running`, `completed`, `failed`
+2. `state` is one of `idle`, `running`, `completed`, `failed`, `skipped`
+3. `skipped` means referenced media is missing both locally and remotely, so snapshot publication can finish without that song's media upload completing
 3. The frontend uses this to show upload progress indicators in the library
 
 ### Shared type: `RemoteAuthStart`

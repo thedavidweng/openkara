@@ -220,6 +220,11 @@ func (d *DB) GetArtworkRecord(ctx context.Context, hash string) (*ArtworkRecord,
 	return &ArtworkRecord{ArtworkThumbPath: thumb, ArtworkPreviewPath: preview}, nil
 }
 
+func (d *DB) UpdateSongFilePath(ctx context.Context, hash, filePath string) error {
+	_, err := d.ExecContext(ctx, `UPDATE songs SET file_path=? WHERE hash=?`, filePath, hash)
+	return err
+}
+
 func (d *DB) UpdateSongTitleArtist(ctx context.Context, hash string, title, artist *string) error {
 	_, err := d.ExecContext(ctx, `UPDATE songs SET title=?, artist=? WHERE hash=?`, title, artist, hash)
 	return err

@@ -214,6 +214,40 @@ func TestRemoteReconcileImportsUnknownAudioOnceAndPublishesOnce(t *testing.T) {
 	}
 }
 
+func TestRemoteReconcileRelinksMovedMatchingAudio(t *testing.T) {
+	ctx := context.Background()
+	svc, lib, folder, store := setupReconcileLibrary(t)
+	fixture, err := os.ReadFile("testdata/tagged-song.mp3")
+	if err != nil {
+		t.Fatal(err)
+	}
+	sum := sha256.Sum256(fixture)
+	hash := hex.EncodeToString(sum[:])
+	seedReconcileSong(t, svc, lib, hash, "media/old.mp3")
+	writeRemoteFile(t, folder, "media/new.mp3", fixture)
+	writeReconcileSnapshot(t, svc, lib, folder)
+
+	if err := svc.CheckLibrary(ctx, lib.ID); err != nil {
+		t.Fatal(err)
+	}
+	if got := store.snapshotPuts.Load(); got != 1 {
+		t.Fatalf("snapshot publishes %d, want 1", got)
+	}
+	db := openRuntimeDBForTest(t, svc, lib)
+	defer db.Close()
+	song, err := db.GetSong(ctx, hash)
+	if err != nil || song == nil {
+		t.Fatalf("song %#v err %v", song, err)
+	}
+	if song.FilePath == nil || *song.FilePath != "media/new.mp3" {
+		t.Fatalf("moved song path %#v", song.FilePath)
+	}
+	_, report := svc.ReconcileStatus(lib.ID)
+	if report == nil || len(report.MissingPrimaryMedia) != 0 {
+		t.Fatalf("relinked song still reported missing %#v", report)
+	}
+}
+
 func TestRemoteReconcilePublishesAddedSongsDespiteMissingEntries(t *testing.T) {
 	ctx := context.Background()
 	svc, lib, folder, store := setupReconcileLibrary(t)
@@ -465,6 +499,107 @@ func TestRemoteReconcilePublishesCommittedImportBeforeReturningCancellation(t *t
 	state := loadState(svc.statePath(lib.ID))
 	if state.Dirty {
 		t.Fatal("committed import remained dirty after its publish finished")
+	}
+}
+
+func TestReconcileStemRowsKeepsUnpublishedDowngrade(t *testing.T) {
+	ctx := context.Background()
+	svc, lib, _, _ := setupReconcileLibrary(t)
+	seedReconcileSong(t, svc, lib, "one", "media/one.mp3")
+	root := svc.dbRootFor(lib)
+	writeRemoteFile(t, root, "stems/one/vocals.wav", []byte("vocals"))
+	writeRemoteFile(t, root, "stems/one/accompaniment.wav", []byte("accomp"))
+	db := openRuntimeDBForTest(t, svc, lib)
+	defer db.Close()
+	entry := cache.StemCacheEntry{SongHash: "one", VocalsPath: "stems/one/vocals.wav", AccompPath: "stems/one/accompaniment.wav", SeparatedAt: 2, ModelVariant: string(model.ModelVariantHtdemucs)}
+	if err := db.UpsertStems(ctx, entry); err != nil {
+		t.Fatal(err)
+	}
+	order := []string{"stems/one/vocals.wav", "stems/one/drums.wav", "stems/one/bass.wav", "stems/one/other.wav"}
+	uploaded := map[string]bool{"stems/one/vocals.wav": true}
+	changed, err := reconcileStemRows(ctx, db, []model.Song{{Hash: "one"}}, order, root, uploaded, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if changed {
+		t.Fatal("unpublished downgrade was replaced from a stale remote listing")
+	}
+	got, err := db.GetStems(ctx, "one")
+	if err != nil || got == nil {
+		t.Fatalf("stems %#v err %v", got, err)
+	}
+	if got.AccompPath != entry.AccompPath || got.DrumsPath != nil || got.BassPath != nil || got.OtherPath != nil {
+		t.Fatalf("downgrade replaced by four-stem row %#v", got)
+	}
+}
+
+func TestReconcileStemRowsDoesNotResurrectDowngradedFourStemSet(t *testing.T) {
+	ctx := context.Background()
+	svc, lib, _, _ := setupReconcileLibrary(t)
+	seedReconcileSong(t, svc, lib, "one", "media/one.mp3")
+	root := svc.dbRootFor(lib)
+	writeRemoteFile(t, root, "stems/one/vocals.wav", []byte("vocals"))
+	writeRemoteFile(t, root, "stems/one/accompaniment.wav", []byte("accomp"))
+	db := openRuntimeDBForTest(t, svc, lib)
+	defer db.Close()
+	entry := cache.StemCacheEntry{SongHash: "one", VocalsPath: "stems/one/vocals.wav", AccompPath: "stems/one/accompaniment.wav", SeparatedAt: 2, ModelVariant: string(model.ModelVariantHtdemucs)}
+	if err := db.UpsertStems(ctx, entry); err != nil {
+		t.Fatal(err)
+	}
+	order := []string{"stems/one/vocals.wav", "stems/one/drums.wav", "stems/one/bass.wav", "stems/one/other.wav"}
+	uploaded := map[string]bool{"stems/one/vocals.wav": true, "stems/one/accompaniment.wav": true}
+	changed, err := reconcileStemRows(ctx, db, []model.Song{{Hash: "one"}}, order, root, uploaded, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if changed {
+		t.Fatal("stale optional remote objects resurrected a downgraded row")
+	}
+	got, err := db.GetStems(ctx, "one")
+	if err != nil || got == nil || got.DrumsPath != nil || got.BassPath != nil || got.OtherPath != nil {
+		t.Fatalf("wrong stem row %#v err %v", got, err)
+	}
+}
+
+func TestPublishProcessesPendingStemDeletes(t *testing.T) {
+	ctx := context.Background()
+	folder := t.TempDir()
+	svc := testService(t, t.TempDir())
+	svc.factory = func(context.Context, model.RegisteredLibrary) (Store, error) { return NewFileStore(folder), nil }
+	lib := registerCloud(t, svc, folder)
+	seedReconcileSong(t, svc, lib, "one", "media/one.mp3")
+	root := svc.dbRootFor(lib)
+	writeRemoteFile(t, root, "stems/one/vocals.wav", []byte("vocals"))
+	writeRemoteFile(t, root, "stems/one/accompaniment.wav", []byte("accomp"))
+	db := openRuntimeDBForTest(t, svc, lib)
+	entry := cache.StemCacheEntry{SongHash: "one", VocalsPath: "stems/one/vocals.wav", AccompPath: "stems/one/accompaniment.wav", SeparatedAt: 2, ModelVariant: string(model.ModelVariantHtdemucs)}
+	if err := db.UpsertStems(ctx, entry); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	for _, rel := range []string{"stems/one/drums.wav", "stems/one/bass.wav", "stems/one/other.wav"} {
+		writeRemoteFile(t, folder, rel, []byte("old"))
+	}
+	if err := svc.QueueStemObjectDeletion(ctx, "one", []string{"stems/one/drums.wav", "stems/one/bass.wav", "stems/one/other.wav"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := publish(t, svc, lib, false); err != nil {
+		t.Fatal(err)
+	}
+	for _, rel := range []string{"stems/one/drums.wav", "stems/one/bass.wav", "stems/one/other.wav"} {
+		if _, err := os.Stat(filepath.Join(folder, filepath.FromSlash(rel))); !os.IsNotExist(err) {
+			t.Fatalf("pending remote stem %s remains: %v", rel, err)
+		}
+	}
+	for _, rel := range []string{"stems/one/vocals.wav", "stems/one/accompaniment.wav"} {
+		if _, err := os.Stat(filepath.Join(folder, filepath.FromSlash(rel))); err != nil {
+			t.Fatalf("referenced remote stem %s missing: %v", rel, err)
+		}
+	}
+	if state := loadState(svc.statePath(lib.ID)); len(state.PendingDeletes) != 0 {
+		t.Fatalf("pending deletes remain %#v", state.PendingDeletes)
 	}
 }
 

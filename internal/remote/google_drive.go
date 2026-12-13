@@ -52,12 +52,13 @@ type GoogleDriveProvider struct {
 	apiBase, uploadBase string
 	client              *http.Client
 
-	stateMu   sync.Mutex
-	objectIDs map[string]string
+	stateMu        sync.Mutex
+	objectIDs      map[string]string
+	ownedObjectIDs map[string]string
 }
 
 func NewGoogleDriveProvider(rootFolder string, tokens tokenProvider, client *http.Client) *GoogleDriveProvider {
-	return &GoogleDriveProvider{rootFolder: rootFolder, tokens: tokens, apiBase: endpointEnv("OPENKARA_GOOGLE_DRIVE_API_BASE", driveAPIBase), uploadBase: endpointEnv("OPENKARA_GOOGLE_DRIVE_UPLOAD_BASE", driveUploadBase), client: httpClientOrDefault(client), objectIDs: map[string]string{}}
+	return &GoogleDriveProvider{rootFolder: rootFolder, tokens: tokens, apiBase: endpointEnv("OPENKARA_GOOGLE_DRIVE_API_BASE", driveAPIBase), uploadBase: endpointEnv("OPENKARA_GOOGLE_DRIVE_UPLOAD_BASE", driveUploadBase), client: httpClientOrDefault(client), objectIDs: map[string]string{}, ownedObjectIDs: map[string]string{}}
 }
 func (p *GoogleDriveProvider) apiURL(pathname string, query url.Values) string {
 	base := strings.TrimRight(p.apiBase, "/") + pathname
@@ -335,6 +336,45 @@ func (p *GoogleDriveProvider) RememberedObjectIDs() map[string]string {
 	return out
 }
 
+func (p *GoogleDriveProvider) rememberedOwnedObjectID(objectPath string) string {
+	p.stateMu.Lock()
+	defer p.stateMu.Unlock()
+	return p.ownedObjectIDs[objectPath]
+}
+func (p *GoogleDriveProvider) rememberOwnedObjectID(objectPath, id string) {
+	if id == "" {
+		return
+	}
+	p.stateMu.Lock()
+	p.ownedObjectIDs[objectPath] = id
+	p.stateMu.Unlock()
+}
+
+// SetOwnedObjectIDs restores the Drive files created or overwritten by OpenKara.
+func (p *GoogleDriveProvider) SetOwnedObjectIDs(ids map[string]string) {
+	copy := map[string]string{}
+	for path, id := range ids {
+		if path != "" && id != "" {
+			copy[path] = id
+		}
+	}
+	p.stateMu.Lock()
+	p.ownedObjectIDs = copy
+	p.stateMu.Unlock()
+}
+
+// OwnedObjectIDs returns the files deletion may remove. Lookup-only duplicate
+// selections deliberately do not enter this map.
+func (p *GoogleDriveProvider) OwnedObjectIDs() map[string]string {
+	p.stateMu.Lock()
+	defer p.stateMu.Unlock()
+	out := make(map[string]string, len(p.ownedObjectIDs))
+	for path, id := range p.ownedObjectIDs {
+		out[path] = id
+	}
+	return out
+}
+
 func (p *GoogleDriveProvider) selectFile(objectPath string, candidates []driveFile) (driveFile, error) {
 	if len(candidates) == 0 {
 		return driveFile{}, ErrNotFound
@@ -540,6 +580,7 @@ func (p *GoogleDriveProvider) upload(ctx context.Context, objectPath string, dat
 	}
 	if err == nil {
 		p.rememberObjectID(objectPath, file.ID)
+		p.rememberOwnedObjectID(objectPath, file.ID)
 	}
 	return file, err
 }
@@ -824,12 +865,11 @@ func (p *GoogleDriveProvider) Delete(ctx context.Context, objectPath string) err
 	if objectPath == "" {
 		return p.DeleteFolderIfEmpty(ctx, objectPath)
 	}
-	file, err := p.findFile(ctx, objectPath)
-	if err == ErrNotFound {
+	// Reading a replacement at the same path must never make that replacement
+	// owned. Only files OpenKara created or deliberately overwrote are deleted.
+	id := p.rememberedOwnedObjectID(objectPath)
+	if id == "" {
 		return nil
 	}
-	if err != nil {
-		return err
-	}
-	return p.deleteByID(ctx, file.ID)
+	return p.deleteByID(ctx, id)
 }
