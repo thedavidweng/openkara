@@ -484,7 +484,7 @@ func (s *Service) prepareRuntimeForReconcile(ctx context.Context, rt *libraryRun
 		if errors.Is(err, ErrChoiceNeeded) {
 			rt.state.ChoiceNeeded = true
 			s.setStatusLocked(rt, StateChoiceNeeded, nil)
-			return nil
+			return errReconcileDeferred
 		}
 		s.setStatusLocked(rt, StateOffline, err)
 		return err

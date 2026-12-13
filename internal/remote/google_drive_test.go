@@ -525,6 +525,14 @@ func TestAddRemoteLibraryWithDuplicateSnapshotsEntersChoiceState(t *testing.T) {
 	if state != StateChoiceNeeded {
 		t.Fatalf("state=%q, want choice_needed", state)
 	}
+	media := fake.addFolder("root", "media", "2024-01-03T00:00:00.000Z")
+	fake.addFile(media, "song.mp3", []byte("audio"), "2024-01-03T00:00:00.000Z", "2024-01-03T00:00:00.000Z")
+	if err := svc.CheckLibrary(context.Background(), *snap.ActiveLibraryID); err != nil {
+		t.Fatal(err)
+	}
+	if progress, _ := svc.ReconcileStatus(*snap.ActiveLibraryID); progress.Total != 0 || progress.AddedSongs != 0 {
+		t.Fatalf("refresh scanned files against an unchosen snapshot: %#v", progress)
+	}
 	choices, err := svc.SnapshotChoices(context.Background(), *snap.ActiveLibraryID)
 	if err != nil || len(choices) != 2 {
 		t.Fatalf("snapshot choices %#v err=%v", choices, err)
