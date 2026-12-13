@@ -76,7 +76,7 @@ func collectRemoteFiles(ctx context.Context, store Store) (map[string]ListedFile
 }
 
 var remoteAudioExtensions = map[string]bool{
-	"mp3": true, "flac": true, "wav": true, "wave": true, "ogg": true, "m4a": true,
+	"mp3": true, "flac": true, "wav": true, "ogg": true, "m4a": true,
 	"aac": true, "wma": true, "opus": true, "aiff": true, "aif": true,
 }
 
