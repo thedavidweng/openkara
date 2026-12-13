@@ -185,6 +185,15 @@ func (d *launchFileDedupe) consume(path string) bool {
 	return true
 }
 
+func handleSecondInstanceArgs(args []string, workingDir string, ready bool, dedupe *launchFileDedupe, handleArgs func([]string)) {
+	args = resolveLaunchArgs(args, workingDir)
+	if !ready {
+		return
+	}
+	dedupe.remember(args, workingDir)
+	handleArgs(args)
+}
+
 func resolveLaunchArgs(args []string, workingDir string) []string {
 	resolved := append([]string(nil), args...)
 	if workingDir == "" {
@@ -287,9 +296,7 @@ func main() {
 			desktopApp.Window.Focus()
 		}
 		// MyGo forwards os.Args[1:], so every entry is a real argument.
-		args = resolveLaunchArgs(args, workingDir)
-		forwardedLaunchFiles.remember(args, workingDir)
-		handleArgs(args)
+		handleSecondInstanceArgs(args, workingDir, desktopApp != nil, forwardedLaunchFiles, handleArgs)
 	})
 
 	mygo.App.WhenReady(func() {
