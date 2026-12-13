@@ -588,8 +588,6 @@ func vacuumSnapshot(liveDB string) (string, error) {
 	return path, nil
 }
 
-var errMediaUnavailable = errors.New("referenced media is unavailable locally and remotely")
-
 func uploadFile(ctx context.Context, store Store, root, rel string) error {
 	if _, _, err := store.Stat(ctx, rel); err == nil {
 		return nil
@@ -598,7 +596,7 @@ func uploadFile(ctx context.Context, store Store, root, rel string) error {
 	}
 	f, err := os.Open(filepath.Join(root, filepath.FromSlash(rel)))
 	if os.IsNotExist(err) {
-		return errMediaUnavailable
+		return ErrNotFound
 	}
 	if err != nil {
 		return err
@@ -712,7 +710,7 @@ func (s *Service) publishRuntimeFromMediaRootLocked(ctx context.Context, rt *lib
 		var uploadErr error
 		for _, rel := range groups[songID] {
 			if err := uploadFile(ctx, rt.store, mediaRoot, rel); err != nil {
-				if errors.Is(err, errMediaUnavailable) {
+				if errors.Is(err, ErrNotFound) {
 					continue
 				}
 				s.recordUploadLocked(rt, model.UploadStatusSnapshot{SongID: songID, State: model.UploadFailed, Percent: 0, RemoteLibraryID: &remoteID, Error: uploadFailure(err)})
