@@ -193,7 +193,7 @@ func (s *Service) CheckLibraryIntegrity(ctx context.Context) (model.IntegrityRep
 	if e != nil {
 		return model.IntegrityReport{}, e
 	}
-	songs, err := db.ListSongs(ctx)
+	songs, err := db.ListSongManagedAssets(ctx)
 	if err != nil {
 		return model.IntegrityReport{}, err
 	}

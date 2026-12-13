@@ -213,6 +213,29 @@ func (d *DB) ListSongs(ctx context.Context) ([]model.Song, error) {
 	return d.querySongs(ctx, `SELECT `+songSummaryColumns+` FROM songs ORDER BY imported_at DESC, title COLLATE NOCASE ASC, hash ASC`, false)
 }
 
+func (d *DB) ListSongManagedAssets(ctx context.Context) ([]model.Song, error) {
+	rows, err := d.QueryContext(ctx, `SELECT hash, file_path, cdg_path, audio_source_kind, artwork_thumb_path, artwork_preview_path FROM songs ORDER BY imported_at DESC, title COLLATE NOCASE ASC, hash ASC`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []model.Song{}
+	for rows.Next() {
+		var song model.Song
+		var kind string
+		var preview *string
+		if err := rows.Scan(&song.Hash, &song.FilePath, &song.CdgPath, &kind, &song.ArtworkThumbPath, &preview); err != nil {
+			return nil, err
+		}
+		song.AudioSourceKind = model.AudioSourceKind(kind)
+		if preview != nil {
+			song.ArtworkPreviewPath = *preview
+		}
+		out = append(out, song)
+	}
+	return out, rows.Err()
+}
+
 func (d *DB) ListSongTitleArtists(ctx context.Context) ([]model.Song, error) {
 	rows, err := d.QueryContext(ctx, `SELECT hash, title, artist FROM songs ORDER BY imported_at DESC, title COLLATE NOCASE ASC, hash ASC`)
 	if err != nil {
