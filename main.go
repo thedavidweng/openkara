@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"sync"
 
 	"github.com/egoist/mygo"
@@ -122,6 +123,20 @@ func appendPendingLaunchURL(pending []string, raw string) []string {
 	return pending
 }
 
+func resolveLaunchArgs(args []string, workingDir string) []string {
+	resolved := append([]string(nil), args...)
+	if workingDir == "" {
+		return resolved
+	}
+	for i, arg := range resolved {
+		if arg == "" || filepath.IsAbs(arg) || strings.HasPrefix(arg, "-") || strings.Contains(arg, "://") {
+			continue
+		}
+		resolved[i] = filepath.Join(workingDir, arg)
+	}
+	return resolved
+}
+
 func main() {
 	if logDir, err := config.LogDir(); err == nil {
 		_ = openkaralog.Init(logDir)
@@ -198,13 +213,13 @@ func main() {
 		mu.Unlock()
 		handleArgs([]string{path})
 	})
-	mygo.App.OnSecondInstance(func(args []string, _ string) {
+	mygo.App.OnSecondInstance(func(args []string, workingDir string) {
 		if desktopApp != nil && desktopApp.Window != nil && !desktopApp.Window.IsDestroyed() {
 			desktopApp.Window.Show()
 			desktopApp.Window.Focus()
 		}
 		// MyGo forwards os.Args[1:], so every entry is a real argument.
-		handleArgs(args)
+		handleArgs(resolveLaunchArgs(args, workingDir))
 	})
 
 	mygo.App.WhenReady(func() {

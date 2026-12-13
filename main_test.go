@@ -39,3 +39,15 @@ func TestPendingLaunchURLsKeepNewestEight(t *testing.T) {
 		t.Fatalf("pending launch URLs = %#v", pending)
 	}
 }
+
+func TestResolveLaunchArgsUsesSenderWorkingDirectory(t *testing.T) {
+	absolute, err := filepath.Abs("already")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := resolveLaunchArgs([]string{"music/song.mp3", absolute, "openkara://add-registry?x=1", "--flag"}, filepath.Join(string(filepath.Separator), "sender"))
+	want := filepath.Join(string(filepath.Separator), "sender", "music", "song.mp3")
+	if got[0] != want || got[1] != absolute || got[2] != "openkara://add-registry?x=1" || got[3] != "--flag" {
+		t.Fatalf("resolved launch args = %#v", got)
+	}
+}
