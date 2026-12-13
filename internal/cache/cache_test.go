@@ -268,3 +268,36 @@ func TestBatchImportSongsKeepsPerSongFailuresIsolated(t *testing.T) {
 		}
 	}
 }
+
+func TestCoverArtMigrationRetriesInterruptedVacuum(t *testing.T) {
+	db, err := Open(filepath.Join(t.TempDir(), "library.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	ctx := context.Background()
+	if err := db.setCoverArtVacuumPending(ctx, true); err != nil {
+		t.Fatal(err)
+	}
+	exported := false
+	changed, err := db.MigrateCoverArtOut(ctx, func([]byte) (*string, *string, error) {
+		exported = true
+		return nil, nil, nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !changed {
+		t.Fatal("pending vacuum was not retried")
+	}
+	if exported {
+		t.Fatal("cover export ran for a database with no legacy blobs")
+	}
+	pending, err := db.coverArtVacuumPending(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pending {
+		t.Fatal("vacuum completion marker remains")
+	}
+}

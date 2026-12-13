@@ -177,10 +177,42 @@ func (d *DB) hasLegacyBlobs(ctx context.Context) (bool, error) {
 // export, stores the artwork paths it returns, drops the blob storage and
 // compacts the file. It reports whether anything changed. An export error
 // stops the migration with the blobs intact.
+const coverArtVacuumPendingKey = "cover_art_vacuum_pending"
+
+func (d *DB) coverArtVacuumPending(ctx context.Context) (bool, error) {
+	var value string
+	err := d.QueryRowContext(ctx, `SELECT value FROM library_meta WHERE key=?`, coverArtVacuumPendingKey).Scan(&value)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	return err == nil && value == "1", err
+}
+
+func (d *DB) setCoverArtVacuumPending(ctx context.Context, pending bool) error {
+	if pending {
+		_, err := d.ExecContext(ctx, `INSERT OR REPLACE INTO library_meta(key,value) VALUES(?,'1')`, coverArtVacuumPendingKey)
+		return err
+	}
+	_, err := d.ExecContext(ctx, `DELETE FROM library_meta WHERE key=?`, coverArtVacuumPendingKey)
+	return err
+}
+
 func (d *DB) MigrateCoverArtOut(ctx context.Context, export func(cover []byte) (thumb, preview *string, err error)) (bool, error) {
 	legacy, err := d.hasLegacyBlobs(ctx)
-	if err != nil || !legacy {
+	if err != nil {
 		return false, err
+	}
+	vacuumPending, err := d.coverArtVacuumPending(ctx)
+	if err != nil {
+		return false, err
+	}
+	if !legacy && !vacuumPending {
+		return false, nil
+	}
+	if legacy {
+		if err := d.setCoverArtVacuumPending(ctx, true); err != nil {
+			return false, err
+		}
 	}
 	if cover, _, err := d.columnInfo(ctx, "songs", "cover_art"); err != nil {
 		return false, err
@@ -227,8 +259,13 @@ func (d *DB) MigrateCoverArtOut(ctx context.Context, export func(cover []byte) (
 	if _, err := d.ExecContext(ctx, fmt.Sprintf(`PRAGMA user_version = %d; PRAGMA auto_vacuum = FULL`, currentSchemaVersion)); err != nil {
 		return false, err
 	}
-	_, err = d.ExecContext(ctx, `VACUUM`)
-	return true, err
+	if _, err := d.ExecContext(ctx, `VACUUM`); err != nil {
+		return true, err
+	}
+	if err := d.setCoverArtVacuumPending(ctx, false); err != nil {
+		return true, err
+	}
+	return true, nil
 }
 
 func (d *DB) WithTx(ctx context.Context, fn func(*sql.Tx) error) error {

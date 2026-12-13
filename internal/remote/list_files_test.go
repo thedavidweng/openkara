@@ -272,13 +272,18 @@ func TestGoogleDriveListFilesRecursiveDuplicatesAndPages(t *testing.T) {
 		counts[file.Path]++
 		revisions[file.Path] = append(revisions[file.Path], file.Revision)
 	}
-	for path, count := range map[string]int{"root.txt": 1, "media/x.mp3": 2, "media/sub/deep.flac": 1, "dup/a.txt": 2} {
+	for path, count := range map[string]int{"root.txt": 1, "media/x.mp3": 1, "media/sub/deep.flac": 1, "dup/a.txt": 1} {
 		if counts[path] != count {
 			t.Fatalf("%s count %d, want %d; all %#v", path, counts[path], count, files)
 		}
 	}
-	if got := strings.Join(revisions["media/x.mp3"], ","); got != "rev-x2,rev-x1" {
-		t.Fatalf("duplicate file revisions %q, want provider order preserved", got)
+	// Duplicate Drive objects collapse to one selected object so reconciliation,
+	// Stat and playback all see the same copy.
+	if revisions["media/x.mp3"][0] != "rev-x2" || revisions["dup/a.txt"][0] == "" {
+		t.Fatalf("selected duplicate revisions %#v", revisions)
+	}
+	if statRev, _, err := provider.Stat(context.Background(), "media/x.mp3"); err != nil || statRev != revisions["media/x.mp3"][0] {
+		t.Fatalf("stat revision %q err %v, listed %#v", statRev, err, revisions["media/x.mp3"])
 	}
 	for _, page := range pages {
 		if len(page) > 2 {
@@ -291,7 +296,7 @@ func TestGoogleDriveListFilesRecursiveDuplicatesAndPages(t *testing.T) {
 	for _, file := range mediaFiles {
 		mediaCounts[file.Path]++
 	}
-	if mediaCounts["media/x.mp3"] != 2 || mediaCounts["media/sub/deep.flac"] != 1 || len(mediaFiles) != 3 {
+	if mediaCounts["media/x.mp3"] != 1 || mediaCounts["media/sub/deep.flac"] != 1 || len(mediaFiles) != 2 {
 		t.Fatalf("media listing %#v", mediaFiles)
 	}
 }

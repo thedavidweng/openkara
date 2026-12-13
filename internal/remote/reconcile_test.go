@@ -369,3 +369,131 @@ func TestRemoteReconcileNoChangesDoesNotPublish(t *testing.T) {
 		t.Fatalf("wrong report %#v", report)
 	}
 }
+
+func TestRemoteReconcileDuplicateAudioConverges(t *testing.T) {
+	ctx := context.Background()
+	svc, lib, folder, store := setupReconcileLibrary(t)
+	db := openRuntimeDBForTest(t, svc, lib)
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	fixture, err := os.ReadFile("testdata/tagged-song.mp3")
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeRemoteFile(t, folder, "media/a.mp3", fixture)
+	writeRemoteFile(t, folder, "media/b.mp3", fixture)
+	writeReconcileSnapshot(t, svc, lib, folder)
+
+	if err := svc.CheckLibrary(ctx, lib.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.CheckLibrary(ctx, lib.ID); err != nil {
+		t.Fatal(err)
+	}
+	if got := store.snapshotPuts.Load(); got != 1 {
+		t.Fatalf("snapshot publishes %d, want 1", got)
+	}
+	sum := sha256.Sum256(fixture)
+	db = openRuntimeDBForTest(t, svc, lib)
+	defer db.Close()
+	song, err := db.GetSong(ctx, hex.EncodeToString(sum[:]))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if song == nil || song.FilePath == nil || *song.FilePath != "media/a.mp3" {
+		t.Fatalf("duplicate import did not converge on first path: %+v", song)
+	}
+}
+
+func TestReconcileStemRowsKeepsCompleteLocalRowsAbsentFromRemoteListing(t *testing.T) {
+	ctx := context.Background()
+	svc, lib, _, _ := setupReconcileLibrary(t)
+	seedReconcileSong(t, svc, lib, "one", "media/one.mp3")
+	root := svc.dbRootFor(lib)
+	writeRemoteFile(t, root, "stems/one/vocals.wav", []byte("vocals"))
+	writeRemoteFile(t, root, "stems/one/accompaniment.wav", []byte("accomp"))
+	db := openRuntimeDBForTest(t, svc, lib)
+	defer db.Close()
+	entry := cache.StemCacheEntry{SongHash: "one", VocalsPath: "stems/one/vocals.wav", AccompPath: "stems/one/accompaniment.wav", SeparatedAt: 1, ModelVariant: string(model.ModelVariantHtdemucs)}
+	if err := db.UpsertStems(ctx, entry); err != nil {
+		t.Fatal(err)
+	}
+
+	changed, err := reconcileStemRows(ctx, db, []model.Song{{Hash: "one"}}, nil, root, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if changed {
+		t.Fatal("local stem completion was treated as a remote deletion")
+	}
+	got, err := db.GetStems(ctx, "one")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got == nil {
+		t.Fatal("complete local stem row was deleted")
+	}
+}
+
+func TestRemoteReconcilePublishesCommittedImportBeforeReturningCancellation(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	svc, lib, folder, store := setupReconcileLibrary(t)
+	db := openRuntimeDBForTest(t, svc, lib)
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	fixture, err := os.ReadFile("testdata/tagged-song.mp3")
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeRemoteFile(t, folder, "media/x.mp3", fixture)
+	writeReconcileSnapshot(t, svc, lib, folder)
+	svc.hooks.Reconcile = func(progress model.RemoteReconcileProgress) {
+		if progress.Running && progress.Checked == 1 {
+			cancel()
+		}
+	}
+
+	if err := svc.CheckLibrary(ctx, lib.ID); !errors.Is(err, context.Canceled) {
+		t.Fatalf("reconcile error %v, want cancellation", err)
+	}
+	if got := store.snapshotPuts.Load(); got != 1 {
+		t.Fatalf("committed import published %d snapshots, want 1", got)
+	}
+	state := loadState(svc.statePath(lib.ID))
+	if state.Dirty {
+		t.Fatal("committed import remained dirty after its publish finished")
+	}
+}
+
+func TestReconcileStemRowsDeletesUploadedRowsAbsentFromRemoteListing(t *testing.T) {
+	ctx := context.Background()
+	svc, lib, _, _ := setupReconcileLibrary(t)
+	seedReconcileSong(t, svc, lib, "one", "media/one.mp3")
+	root := svc.dbRootFor(lib)
+	writeRemoteFile(t, root, "stems/one/vocals.wav", []byte("vocals"))
+	writeRemoteFile(t, root, "stems/one/accompaniment.wav", []byte("accomp"))
+	db := openRuntimeDBForTest(t, svc, lib)
+	defer db.Close()
+	entry := cache.StemCacheEntry{SongHash: "one", VocalsPath: "stems/one/vocals.wav", AccompPath: "stems/one/accompaniment.wav", SeparatedAt: 1, ModelVariant: string(model.ModelVariantHtdemucs)}
+	if err := db.UpsertStems(ctx, entry); err != nil {
+		t.Fatal(err)
+	}
+	uploaded := map[string]bool{"stems/one/vocals.wav": true, "stems/one/accompaniment.wav": true}
+	changed, err := reconcileStemRows(ctx, db, []model.Song{{Hash: "one"}}, nil, root, uploaded, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !changed {
+		t.Fatal("uploaded remote-deleted stem row was preserved")
+	}
+	got, err := db.GetStems(ctx, "one")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != nil {
+		t.Fatalf("uploaded remote-deleted stem row remains %#v", got)
+	}
+}

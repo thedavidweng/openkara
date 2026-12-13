@@ -7,6 +7,7 @@ import (
 	"io"
 	"math"
 	"os"
+	"sync"
 
 	mygoaudio "github.com/egoist/mygo/audio"
 	"github.com/thedavidweng/openkara/internal/model"
@@ -216,4 +217,75 @@ func alignStemTracksToOriginal(tracks []StemTrack, original PCM) ([]StemTrack, e
 	}
 	failed = false
 	return aligned, nil
+}
+
+type playbackCancelGroup struct {
+	mu        sync.Mutex
+	remaining int
+	cancel    context.CancelFunc
+}
+
+func (g *playbackCancelGroup) closeOne() {
+	g.mu.Lock()
+	g.remaining--
+	remaining := g.remaining
+	g.mu.Unlock()
+	if remaining == 0 {
+		g.cancel()
+	}
+}
+
+type playbackCancelCloser struct {
+	closer io.Closer
+	group  *playbackCancelGroup
+	once   sync.Once
+}
+
+func (c *playbackCancelCloser) Close() error {
+	var err error
+	if c.closer != nil {
+		err = c.closer.Close()
+	}
+	c.once.Do(func() { c.group.closeOne() })
+	return err
+}
+
+// decodePlaybackStemTracks decodes stems with a context that follows request
+// cancellation during setup, then survives the request for as long as the
+// decoded tracks are installed. Closing the full track set releases that context.
+func decodePlaybackStemTracks(ctx context.Context, open StemOpener, stems model.StemPaths) ([]StemTrack, model.StemMode, error) {
+	playbackCtx, cancel := context.WithCancel(context.Background())
+	stopWatching := context.AfterFunc(ctx, cancel)
+	tracks, mode, err := decodeStemTracks(playbackCtx, open, stems)
+	if err != nil {
+		stopWatching()
+		cancel()
+		return nil, "", err
+	}
+	if ctx.Err() != nil {
+		stopWatching()
+		cancel()
+		closeStemTracks(tracks)
+		return nil, "", ctx.Err()
+	}
+	if !stopWatching() || playbackCtx.Err() != nil {
+		cancel()
+		closeStemTracks(tracks)
+		if err := ctx.Err(); err != nil {
+			return nil, "", err
+		}
+		return nil, "", context.Canceled
+	}
+	if len(tracks) == 0 {
+		cancel()
+		return tracks, mode, nil
+	}
+	// Tracks can be converted to memory while they are aligned. Cancel the
+	// playback context only after every original track handle has been closed,
+	// regardless of the order those conversions happen in.
+	group := &playbackCancelGroup{remaining: len(tracks), cancel: cancel}
+	for i := range tracks {
+		tracks[i].Closer = &playbackCancelCloser{closer: tracks[i].Closer, group: group}
+	}
+	return tracks, mode, nil
 }

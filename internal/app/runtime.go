@@ -268,6 +268,7 @@ func NewRuntime(ctx context.Context, opts RuntimeOptions) (*Runtime, error) {
 		ModelVariant:      appCfg.EffectiveModelVariant(),
 		ExecutionProvider: appCfg.EffectiveExecutionProvider(),
 		StemStore:         librarySvc.SeparatorStemStore(),
+		MaterializeStem:   remoteSvc.MaterializeStem,
 	})
 	rt.lyrics = &LyricsService{config: cfg, catalog: catalogSvc, onMutation: func() {
 		if id := cfg.Config().ActiveLibraryID; id != nil {
@@ -454,7 +455,7 @@ func streamMissingCloudMedia(song *model.Song) {
 	if song.AudioSourceKind != model.AudioSourceOriginal || song.FilePath == nil {
 		return
 	}
-	if _, err := os.Stat(*song.FilePath); errors.Is(err, os.ErrNotExist) {
+	if !existingRegularFile(song.FilePath) {
 		song.AudioSourceKind = model.AudioSourceOriginalRemote
 	}
 }

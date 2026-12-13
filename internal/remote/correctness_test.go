@@ -533,3 +533,84 @@ func TestCloseWaitsForARunningCheck(t *testing.T) {
 		t.Fatal("Close returned while a background check was still running")
 	}
 }
+
+func TestAdoptMutationHookDoesNotDeadlockOrClearDirty(t *testing.T) {
+	ctx := context.Background()
+	folder := t.TempDir()
+	a := testService(t, t.TempDir())
+	a.factory = func(context.Context, model.RegisteredLibrary) (Store, error) { return NewFileStore(folder), nil }
+	lib := registerCloud(t, a, folder)
+	writeSnapshotFile(t, folder, "remote")
+	rt, err := a.runtimeFor(ctx, lib)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rev, _, err := rt.store.Stat(ctx, snapshotObject)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.SetLibraryHooks(LibraryHooks{CloseActive: func() {}, OpenActive: func() error {
+		a.MarkDirty(lib.ID)
+		return nil
+	}})
+	done := make(chan error, 1)
+	go func() { done <- a.adoptRemote(ctx, rt, rev) }()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("adoption deadlocked when reopening marked the library dirty")
+	}
+	state := stateOf(rt)
+	if !state.Dirty {
+		t.Fatal("mutation during reopen was cleared by adoption")
+	}
+}
+
+func TestPublishReportsMissingEverywhereMediaAsSkipped(t *testing.T) {
+	ctx := context.Background()
+	folder := t.TempDir()
+	a := testService(t, t.TempDir())
+	a.factory = func(context.Context, model.RegisteredLibrary) (Store, error) { return NewFileStore(folder), nil }
+	lib := registerCloud(t, a, folder)
+	addSong(t, a.liveRoot(lib.ID), a.liveRoot(lib.ID), "missing-upload", "Missing")
+	if err := os.Remove(filepath.Join(a.liveRoot(lib.ID), "media", "missing-upload.mp3")); err != nil {
+		t.Fatal(err)
+	}
+	rt, err := a.runtimeFor(ctx, lib)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := a.publishRuntime(ctx, rt, false); err != nil {
+		t.Fatal(err)
+	}
+	if rt.state.MediaUploaded["media/missing-upload.mp3"] {
+		t.Fatal("missing media was recorded as uploaded")
+	}
+	status := rt.state.UploadStatuses["missing-upload"]
+	if status.State != model.UploadSkipped || status.Detail == nil || *status.Detail == "" {
+		t.Fatalf("missing upload status %+v", status)
+	}
+}
+
+func TestRetiredRuntimeRejectsLateWork(t *testing.T) {
+	ctx := context.Background()
+	folder := t.TempDir()
+	a := testService(t, t.TempDir())
+	a.factory = func(context.Context, model.RegisteredLibrary) (Store, error) { return NewFileStore(folder), nil }
+	lib := registerCloud(t, a, folder)
+	rt, err := a.runtimeFor(ctx, lib)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.retireRuntime(lib.ID)
+	if err := a.publishRuntime(ctx, rt, false); !errors.Is(err, errRuntimeRetired) {
+		t.Fatalf("publish on retired runtime %v", err)
+	}
+	a.markRuntimeDirty(rt)
+	if stateOf(rt).Dirty {
+		t.Fatal("retired runtime accepted a late dirty mark")
+	}
+}

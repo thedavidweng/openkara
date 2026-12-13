@@ -809,7 +809,15 @@ func ImportRemoteAudioObject(ctx context.Context, root *Root, db *cache.DB, audi
 		title = &v
 	}
 	now := time.Now().Unix()
-	song := importedSong(hex.EncodeToString(h.Sum(nil)), m, title, now, ext)
+	hash := hex.EncodeToString(h.Sum(nil))
+	if existing, err := db.GetSong(ctx, hash); err != nil {
+		return nil, err
+	} else if existing != nil {
+		returned := *existing
+		absolutizeSongArtwork(root, &returned)
+		return &returned, nil
+	}
+	song := importedSong(hash, m, title, now, ext)
 	song.FilePath = sptr(objectPath)
 	prepared := finishImportSongWithSidecars(&song, objectPath, m, root, newArtworkDedupe(), now, false)
 	errs := db.BatchImportSongs(ctx, []cache.ImportBatchItem{{Song: prepared.song, Lyrics: prepared.lyrics}})
@@ -1493,7 +1501,12 @@ func (s *Service) CheckLibraryIntegrity(ctx context.Context) (model.IntegrityRep
 	if err != nil {
 		return model.IntegrityReport{}, err
 	}
-	r := model.IntegrityReport{MissingPrimaryMedia: []model.ManagedAssetIssue{}, EmptyPrimaryMedia: []model.ManagedAssetIssue{}, MissingOptionalAssets: []model.ManagedAssetIssue{}, EmptyOptionalAssets: []model.ManagedAssetIssue{}, OrphanedManagedFiles: []string{}}
+	libraryID := ""
+	cfgValue := s.cfg.Config()
+	if active := cfgValue.ActiveLibrary(); active != nil {
+		libraryID = active.ID
+	}
+	r := model.IntegrityReport{LibraryID: libraryID, MissingPrimaryMedia: []model.ManagedAssetIssue{}, EmptyPrimaryMedia: []model.ManagedAssetIssue{}, MissingOptionalAssets: []model.ManagedAssetIssue{}, EmptyOptionalAssets: []model.ManagedAssetIssue{}, OrphanedManagedFiles: []string{}}
 	refs := map[string]bool{}
 	add := func(dst *[]model.ManagedAssetIssue, hash, typ, path string) {
 		*dst = append(*dst, model.ManagedAssetIssue{SongHash: hash, AssetType: typ, Path: reportPath(path)})

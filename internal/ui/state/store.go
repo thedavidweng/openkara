@@ -656,7 +656,11 @@ func (s *Store) RefreshRemote() {
 				out.state, out.lastError = service.Status(active.ID)
 				out.reauthorizationNeeded = service.ReauthorizationNeeded(active.ID)
 				if out.state == remote.StateChoiceNeeded {
-					if choices, err := service.SnapshotChoices(ctx, active.ID); err == nil && len(choices) > 1 {
+					choices, choicesErr := service.SnapshotChoices(ctx, active.ID)
+					if choicesErr != nil {
+						out.state = remote.StateOffline
+						out.lastError = choicesErr.Error()
+					} else if len(choices) > 1 {
 						out.snapshotChoices = &RemoteSnapshotChoiceSet{LibraryID: active.ID, Choices: choices}
 					}
 				}

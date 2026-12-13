@@ -62,7 +62,7 @@ func coverLibraryRoot(cfg config.AppConfig) string {
 	if active == nil {
 		return ""
 	}
-	if active.Kind == model.LibraryKindLocal {
+	if active.Kind == model.LibraryKindLocal || active.Kind == model.LibraryKindSyncedFolder {
 		return active.RootPath
 	}
 	if active.CachedDBPath != nil {

@@ -85,6 +85,7 @@ func (s libraryState) effectiveStatus() State {
 type libraryRuntime struct {
 	mu          sync.Mutex
 	reconcileMu sync.Mutex
+	retired     bool
 	library     model.RegisteredLibrary
 	store       Store
 	state       libraryState
@@ -363,6 +364,10 @@ func markDirtyState(state *libraryState) {
 }
 func (s *Service) markRuntimeDirty(rt *libraryRuntime) {
 	rt.mu.Lock()
+	if rt.retired {
+		rt.mu.Unlock()
+		return
+	}
 	markDirtyState(&rt.state)
 	_ = saveState(s.statePath(rt.library.ID), rt.state)
 	if hook := s.hooks.Status; hook != nil {
@@ -485,6 +490,14 @@ func (s *Service) ReadArtwork(ctx context.Context, objectPath string) ([]byte, e
 	return io.ReadAll(reader)
 }
 
+var errRuntimeRetired = errors.New("remote library runtime was retired")
+
+func runtimeRetired(rt *libraryRuntime) bool {
+	rt.mu.Lock()
+	defer rt.mu.Unlock()
+	return rt.retired
+}
+
 func (s *Service) CheckLibrary(ctx context.Context, libraryID string) error {
 	lib := s.findLibrary(libraryID)
 	if lib == nil {
@@ -496,6 +509,9 @@ func (s *Service) CheckLibrary(ctx context.Context, libraryID string) error {
 	}
 	rt.reconcileMu.Lock()
 	defer rt.reconcileMu.Unlock()
+	if runtimeRetired(rt) {
+		return errRuntimeRetired
+	}
 	if err := s.prepareRuntimeForReconcile(ctx, rt); err != nil {
 		if errors.Is(err, errReconcileDeferred) {
 			return nil
@@ -559,6 +575,9 @@ func (s *Service) publishLibrary(ctx context.Context, id string, overwrite bool)
 func (s *Service) publishRuntime(ctx context.Context, rt *libraryRuntime, overwrite bool) error {
 	rt.reconcileMu.Lock()
 	defer rt.reconcileMu.Unlock()
+	if runtimeRetired(rt) {
+		return errRuntimeRetired
+	}
 	rt.mu.Lock()
 	defer rt.mu.Unlock()
 	return s.publishRuntimeLocked(ctx, rt, overwrite)
@@ -779,9 +798,11 @@ func (s *Service) publishRuntimeFromMediaRootLocked(ctx context.Context, rt *lib
 		remoteID := rt.library.ID
 		s.recordUploadLocked(rt, model.UploadStatusSnapshot{SongID: songID, State: model.UploadRunning, Percent: 0, RemoteLibraryID: &remoteID})
 		var uploadErr error
+		missing := 0
 		for _, rel := range groups[songID] {
 			if err := uploadFile(ctx, rt.store, mediaRoot, rel); err != nil {
 				if errors.Is(err, ErrNotFound) {
+					missing++
 					continue
 				}
 				s.recordUploadLocked(rt, model.UploadStatusSnapshot{SongID: songID, State: model.UploadFailed, Percent: 0, RemoteLibraryID: &remoteID, Error: uploadFailure(err)})
@@ -792,6 +813,11 @@ func (s *Service) publishRuntimeFromMediaRootLocked(ctx context.Context, rt *lib
 		}
 		if uploadErr != nil {
 			return fail(uploadErr)
+		}
+		if missing != 0 {
+			detail := fmt.Sprintf("%d referenced media file(s) are missing locally and remotely", missing)
+			s.recordUploadLocked(rt, model.UploadStatusSnapshot{SongID: songID, State: model.UploadSkipped, Percent: 0, RemoteLibraryID: &remoteID, Detail: &detail})
+			continue
 		}
 		s.recordUploadLocked(rt, model.UploadStatusSnapshot{SongID: songID, State: model.UploadCompleted, Percent: 100, RemoteLibraryID: &remoteID})
 	}
@@ -844,6 +870,7 @@ func syncDir(path string) error {
 	closeErr := dir.Close()
 	return firstError(syncErr, closeErr)
 }
+
 func removeSQLiteSidecars(dbPath string) error {
 	for _, suffix := range []string{"-wal", "-shm"} {
 		if err := os.Remove(dbPath + suffix); err != nil && !os.IsNotExist(err) {
@@ -865,6 +892,9 @@ func (s *Service) activeLibraryID() string {
 func (s *Service) adoptRemote(ctx context.Context, rt *libraryRuntime, expectedRev string) error {
 	rt.reconcileMu.Lock()
 	defer rt.reconcileMu.Unlock()
+	if runtimeRetired(rt) {
+		return errRuntimeRetired
+	}
 	rt.mu.Lock()
 	defer rt.mu.Unlock()
 	return s.adoptRemoteLocked(ctx, rt, expectedRev)
@@ -912,18 +942,32 @@ func (s *Service) adoptRemoteLocked(ctx context.Context, rt *libraryRuntime, exp
 	if err := syncDir(filepath.Dir(dbPath)); err != nil {
 		return fail(err)
 	}
+	mutationSeq := rt.state.MutationSeq
 	if active && s.library.OpenActive != nil {
-		if err := s.library.OpenActive(); err != nil {
-			return fail(err)
+		// Opening the adopted database can run the schema-7 migration. That
+		// migration records a mutation, whose hook re-enters MarkDirty and needs
+		// rt.mu; keep the adoption serialized by reconcileMu but do not hold rt.mu
+		// across the reopen.
+		rt.mu.Unlock()
+		openErr := s.library.OpenActive()
+		rt.mu.Lock()
+		if openErr != nil {
+			return fail(openErr)
 		}
 	}
 	if hook := s.hooks.Adopted; active && hook != nil {
 		hook(id)
 	}
 	rt.state.PublishedRev = expectedRev
-	rt.state.Dirty = false
 	rt.state.ChoiceNeeded = false
-	s.setStatusLocked(rt, StateUpToDate, nil)
+	if rt.state.MutationSeq == mutationSeq {
+		rt.state.Dirty = false
+		s.setStatusLocked(rt, StateUpToDate, nil)
+	} else {
+		rt.state.Dirty = true
+		s.setStatusLocked(rt, StatePublishing, nil)
+		s.enqueueDirty(id)
+	}
 	return nil
 }
 
@@ -970,18 +1014,45 @@ func (s *Service) ChooseSnapshot(ctx context.Context, libraryID, fileID string) 
 	if !ok {
 		return errors.New("remote provider does not expose object choices")
 	}
+	var remembered rememberedObjectIDsStore
+	beforeIDs := map[string]string(nil)
+	if store, ok := rt.store.(rememberedObjectIDsStore); ok {
+		remembered = store
+		beforeIDs = store.RememberedObjectIDs()
+	}
 	if err := chooser.ChooseObject(ctx, snapshotObject, fileID); err != nil {
 		return err
 	}
+	restoreChoice := func() {
+		if remembered != nil {
+			remembered.SetRememberedObjectIDs(beforeIDs)
+		}
+		rt.mu.Lock()
+		rt.state.ObjectIDs = beforeIDs
+		rt.state.ChoiceNeeded = true
+		_ = saveState(s.statePath(rt.library.ID), rt.state)
+		rt.mu.Unlock()
+	}
 	rt.mu.Lock()
-	captureObjectIDs(rt.store, &rt.state)
+	beforeRev := rt.state.PublishedRev
 	rt.state.ChoiceNeeded = false
 	saveErr := saveState(s.statePath(rt.library.ID), rt.state)
 	rt.mu.Unlock()
 	if saveErr != nil {
+		restoreChoice()
 		return saveErr
 	}
-	return s.CheckLibrary(ctx, libraryID)
+	checkErr := s.CheckLibrary(ctx, libraryID)
+	if checkErr == nil {
+		return nil
+	}
+	rt.mu.Lock()
+	adopted := rt.state.PublishedRev != beforeRev
+	rt.mu.Unlock()
+	if !adopted {
+		restoreChoice()
+	}
+	return checkErr
 }
 
 func (s *Service) Resolve(ctx context.Context, libraryID string, keepLocal bool) error {
@@ -995,6 +1066,9 @@ func (s *Service) Resolve(ctx context.Context, libraryID string, keepLocal bool)
 	}
 	rt.reconcileMu.Lock()
 	defer rt.reconcileMu.Unlock()
+	if runtimeRetired(rt) {
+		return errRuntimeRetired
+	}
 	rt.mu.Lock()
 	defer rt.mu.Unlock()
 	if keepLocal {
@@ -1074,9 +1148,14 @@ func deleteRemoteOwnedObjects(ctx context.Context, store Store, dbPath string) e
 	for _, objectPath := range paths {
 		remember(deleter.Delete(ctx, objectPath))
 	}
-	if folders, ok := store.(emptyFolderDeleter); ok {
-		for _, dir := range remoteDeletionFolders(paths) {
-			remember(folders.DeleteFolderIfEmpty(ctx, dir))
+	// Cloud folder deletes are unconditional recursive deletes after a separate
+	// emptiness check, so a concurrent upload can be destroyed. Only the local
+	// filesystem has an atomic empty-directory remove; leave empty cloud folders behind.
+	if _, local := store.(*FileStore); local {
+		if folders, ok := store.(emptyFolderDeleter); ok {
+			for _, dir := range remoteDeletionFolders(paths) {
+				remember(folders.DeleteFolderIfEmpty(ctx, dir))
+			}
 		}
 	}
 	return firstErr
@@ -1106,12 +1185,17 @@ func (s *Service) DeleteLibrary(ctx context.Context, libraryID string, deleteRem
 		remoteDeleted := false
 		var store Store
 		var err error
+		unsafeDriveRoot := victim.Provider != nil && *victim.Provider == model.RemoteProviderGoogleDrive && (victim.RemoteRootLocator == "" || victim.RemoteRootLocator == "root")
 		if victim.Kind == model.LibraryKindSyncedFolder {
 			store = NewFileStore(victim.RootPath)
-		} else {
-			store, err = s.providerFor(ctx, *victim)
+		} else if !unsafeDriveRoot {
+			var rt *libraryRuntime
+			rt, err = s.runtimeFor(ctx, *victim)
+			if rt != nil {
+				store = rt.store
+			}
 		}
-		if err == nil {
+		if err == nil && store != nil {
 			remoteDeleted = deleteRemoteOwnedObjects(ctx, store, liveDBPath(s.dbRootFor(*victim))) == nil
 		}
 		deleted = &remoteDeleted
@@ -1141,9 +1225,7 @@ func (s *Service) DeleteLibrary(ctx context.Context, libraryID string, deleteRem
 	if s.creds != nil {
 		_ = s.creds.Delete(credentialServiceName, libraryID)
 	}
-	s.mu.Lock()
-	delete(s.libs, libraryID)
-	s.mu.Unlock()
+	s.retireRuntime(libraryID)
 	_ = os.RemoveAll(s.liveRoot(libraryID))
 	if wasActive && s.library.OpenActive != nil {
 		_ = s.library.OpenActive()
@@ -1326,6 +1408,62 @@ func (s *Service) portableMediaPath(ctx context.Context, songHash string) (strin
 	}
 	return rel, nil
 }
+
+func validRegularLocalFile(path string) bool {
+	info, err := os.Stat(path)
+	return err == nil && info.Mode().IsRegular() && info.Size() > 0
+}
+
+// MaterializeStem downloads a portable cloud stem object into the library's
+// local working copy and returns that local path. It is used by operations
+// such as four-to-two-stem downgrading, which must decode bytes rather than
+// stream playback.
+func (s *Service) MaterializeStem(ctx context.Context, songID, objectPath string) (string, error) {
+	cfgValue := s.cfg.Config()
+	active := cfgValue.ActiveLibrary()
+	if active == nil || active.Kind != model.LibraryKindRemote {
+		return "", os.ErrNotExist
+	}
+	rel := strings.ReplaceAll(objectPath, "\\", "/")
+	prefix := "stems/" + songID + "/"
+	if err := ValidateObjectPath(rel); err != nil || !strings.HasPrefix(rel, prefix) {
+		return "", ErrIntegrity
+	}
+	rt, err := s.runtimeFor(ctx, *active)
+	if err != nil {
+		return "", err
+	}
+	local := filepath.Join(s.liveRoot(active.ID), filepath.FromSlash(rel))
+	if validRegularLocalFile(local) {
+		return local, nil
+	}
+	reader, err := s.cache.OpenRangeReader(ctx, rt.store, active.ID, rel, 0)
+	if err != nil {
+		return "", err
+	}
+	defer reader.Close()
+	if err := os.MkdirAll(filepath.Dir(local), 0o755); err != nil {
+		return "", err
+	}
+	tmp := local + ".download"
+	out, err := os.Create(tmp)
+	if err != nil {
+		return "", err
+	}
+	_, copyErr := io.Copy(out, reader)
+	syncErr := out.Sync()
+	closeErr := out.Close()
+	if err := firstError(copyErr, syncErr, closeErr); err != nil {
+		_ = os.Remove(tmp)
+		return "", err
+	}
+	if err := os.Rename(tmp, local); err != nil {
+		_ = os.Remove(tmp)
+		return "", err
+	}
+	return local, nil
+}
+
 func (s *Service) OpenRangeReader(ctx context.Context, songID string) (io.ReadSeekCloser, int64, error) {
 	cfgValue := s.cfg.Config()
 	active := cfgValue.ActiveLibrary()

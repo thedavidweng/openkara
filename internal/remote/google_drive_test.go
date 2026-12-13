@@ -666,3 +666,39 @@ func TestGoogleDriveLargePutReturnsTheStoredRevision(t *testing.T) {
 		t.Fatalf("large puts should use resumable uploads, got %d sessions", len(fake.sessions))
 	}
 }
+
+func TestGoogleDriveFailedChoiceRestoresSnapshotAlternatives(t *testing.T) {
+	fake, provider := testDriveProvider(t)
+	ctx := context.Background()
+	fake.addFile("root", snapshotObject, []byte("wrong"), "2024-01-01T00:00:00.000Z", "2025-01-01T00:00:00.000Z")
+	right := fake.addFile("root", snapshotObject, validSnapshotBytes(t), "2024-01-02T00:00:00.000Z", "2024-01-02T00:00:00.000Z")
+	svc := testService(t, t.TempDir())
+	svc.factory = func(context.Context, model.RegisteredLibrary) (Store, error) { return provider, nil }
+	lib := registerCloud(t, svc, "drive-choice-rollback")
+	if err := svc.CheckLibrary(ctx, lib.ID); err != nil {
+		t.Fatal(err)
+	}
+	openErr := errors.New("chosen snapshot does not open")
+	svc.SetLibraryHooks(LibraryHooks{CloseActive: func() {}, OpenActive: func() error { return openErr }})
+
+	if err := svc.ChooseSnapshot(ctx, lib.ID, right); !errors.Is(err, openErr) {
+		t.Fatalf("choose error %v, want open error", err)
+	}
+	state := loadState(svc.statePath(lib.ID))
+	if !state.ChoiceNeeded {
+		t.Fatal("failed choice was persisted as resolved")
+	}
+	if state.ObjectIDs[snapshotObject] == right {
+		t.Fatalf("failed choice remains pinned in state %#v", state.ObjectIDs)
+	}
+	if provider.RememberedObjectIDs()[snapshotObject] == right {
+		t.Fatal("failed choice remains pinned in provider")
+	}
+	choices, err := svc.SnapshotChoices(ctx, lib.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(choices) != 2 {
+		t.Fatalf("snapshot choices after rollback %#v", choices)
+	}
+}

@@ -109,6 +109,7 @@ const (
 	UploadRunning   UploadState = "running"
 	UploadCompleted UploadState = "completed"
 	UploadFailed    UploadState = "failed"
+	UploadSkipped   UploadState = "skipped"
 )
 
 type UploadStatusSnapshot struct {

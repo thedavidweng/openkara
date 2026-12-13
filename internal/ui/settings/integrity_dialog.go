@@ -64,15 +64,21 @@ func integrityReportDialog(store *appstate.Store, signal *ui.Signal[*model.Integ
 					tr(store, "settings.integrity.confirmCleanupMessage", map[string]any{"count": len(hashes)}),
 					tr(store, "settings.integrity.confirmCleanupButton"),
 					true,
-					func() { runIntegrityCleanup(store, signal, hashes) })
+					func() { runIntegrityCleanup(store, signal, report, hashes) })
 			})
 		})
 		localConfirmDialog(store, confirming)
 	})
 }
 
-func runIntegrityCleanup(store *appstate.Store, signal *ui.Signal[*model.IntegrityReport], hashes []string) {
-	if store.Services == nil || store.Services.Library == nil || len(hashes) == 0 {
+func runIntegrityCleanup(store *appstate.Store, signal *ui.Signal[*model.IntegrityReport], report *model.IntegrityReport, hashes []string) {
+	if store.Services == nil || store.Services.Library == nil || len(hashes) == 0 || report == nil {
+		return
+	}
+	registry := store.LibraryStatus.Get().Registry
+	if registry.ActiveLibraryID == nil || *registry.ActiveLibraryID != report.LibraryID {
+		// The report is a snapshot of one library. Never apply its cleanup to a
+		// different library that became active after the dialog opened.
 		return
 	}
 	store.RunValue(tr(store, "settings.integrity.confirmCleanupButton"), func(ctx context.Context) (any, error) {

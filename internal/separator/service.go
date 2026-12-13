@@ -41,6 +41,7 @@ type ServiceOptions struct {
 	ModelVariant      model.ModelVariant
 	ExecutionProvider model.ExecutionProvider
 	StemStore         StemStore
+	MaterializeStem   func(ctx context.Context, songID, path string) (string, error)
 	CommitRuntime     func(path string, provider model.ExecutionProvider, webgpuPath string) error
 }
 
@@ -205,11 +206,19 @@ func stemPathsFor(dir string, mode model.StemMode) model.StemPaths {
 }
 func stemFilesExist(paths model.StemPaths) bool {
 	for _, name := range []*string{paths.Vocals, paths.Accomp, paths.Drums, paths.Bass, paths.Other} {
-		if name != nil {
-			st, err := os.Stat(*name)
-			if err != nil || st.Size() == 0 {
-				return false
-			}
+		if name == nil {
+			continue
+		}
+		if !filepath.IsAbs(*name) {
+			// Cloud stem cache records can point at portable remote objects that are
+			// intentionally absent locally. The stem store validated them when it
+			// returned the record; treat them as available rather than separating
+			// the song again.
+			continue
+		}
+		st, err := os.Stat(*name)
+		if err != nil || !st.Mode().IsRegular() || st.Size() == 0 {
+			return false
 		}
 	}
 	return true
@@ -515,6 +524,16 @@ func mixAccompaniment(drums, bass, other PCM) ([]float32, error) {
 	return mixed, nil
 }
 
+func (s *Service) localStemPath(ctx context.Context, songID, path string) (string, error) {
+	if filepath.IsAbs(path) {
+		return path, nil
+	}
+	if s.opts.MaterializeStem == nil {
+		return "", fmt.Errorf("stem %s is remote-only and no remote cache is configured", path)
+	}
+	return s.opts.MaterializeStem(ctx, songID, path)
+}
+
 func (s *Service) DowngradeStems(ctx context.Context, songID string) (model.SeparationStatus, error) {
 	if songID == "" {
 		return model.SeparationStatus{}, errors.New("song id is empty")
@@ -532,9 +551,19 @@ func (s *Service) DowngradeStems(ctx context.Context, songID string) (model.Sepa
 	if !hit {
 		return model.SeparationStatus{}, errors.New("four-stem cache is missing or incomplete")
 	}
+	localVocals, err := s.localStemPath(ctx, songID, *paths.Vocals)
+	if err != nil {
+		return model.SeparationStatus{}, fmt.Errorf("vocals stem is unavailable: %w", err)
+	}
 	decoded := map[string]PCM{}
+	localOptional := map[string]string{}
 	for stem, path := range map[string]*string{"drums": paths.Drums, "bass": paths.Bass, "other": paths.Other} {
-		pcm, err := decodeStem(*path)
+		localPath, err := s.localStemPath(ctx, songID, *path)
+		if err != nil {
+			return model.SeparationStatus{}, fmt.Errorf("%s stem is unavailable: %w", stem, err)
+		}
+		localOptional[stem] = localPath
+		pcm, err := decodeStem(localPath)
 		if err != nil {
 			return model.SeparationStatus{}, fmt.Errorf("%s stem is missing or invalid: %w", stem, err)
 		}
@@ -554,13 +583,13 @@ func (s *Service) DowngradeStems(ctx context.Context, songID string) (model.Sepa
 		return model.SeparationStatus{}, err
 	}
 	accomp := StemOutputPath(dir, "accompaniment")
-	vocals := *paths.Vocals
+	vocals := localVocals
 	twoStemPaths := model.StemPaths{Vocals: &vocals, Accomp: &accomp}
 	if err := s.saveStemRecord(ctx, songID, model.StemModeTwo, twoStemPaths); err != nil {
 		return model.SeparationStatus{}, err
 	}
-	for _, path := range []*string{paths.Drums, paths.Bass, paths.Other} {
-		_ = os.Remove(*path)
+	for _, path := range localOptional {
+		_ = os.Remove(path)
 	}
 	st := model.SeparationStatus{SongID: songID, State: model.SeparationCompleted, Percent: 100, StemPaths: twoStemPaths, ModelVariant: ptr(variant)}
 	s.setStatus(st)

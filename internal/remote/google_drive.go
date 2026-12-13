@@ -13,6 +13,7 @@ import (
 	"net/textproto"
 	"net/url"
 	"path"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -685,7 +686,7 @@ func joinListedPath(prefix, name string) string {
 	return strings.TrimSuffix(prefix, "/") + "/" + name
 }
 
-func (p *GoogleDriveProvider) listDriveFiles(ctx context.Context, parentID, prefix string, pageSize int, add func(ListedFile) error) error {
+func (p *GoogleDriveProvider) collectDriveFiles(ctx context.Context, parentID, prefix string, pageSize int, files map[string][]driveFile) error {
 	pageToken := ""
 	for {
 		if err := ctx.Err(); err != nil {
@@ -698,15 +699,12 @@ func (p *GoogleDriveProvider) listDriveFiles(ctx context.Context, parentID, pref
 		for _, file := range page.Files {
 			relative := joinListedPath(prefix, file.Name)
 			if file.MIMEType == "application/vnd.google-apps.folder" {
-				if err := p.listDriveFiles(ctx, file.ID, relative, pageSize, add); err != nil {
+				if err := p.collectDriveFiles(ctx, file.ID, relative, pageSize, files); err != nil {
 					return err
 				}
 				continue
 			}
-			size, _ := strconv.ParseInt(file.Size, 10, 64)
-			if err := add(ListedFile{Path: relative, Size: size, Revision: driveRevision(file)}); err != nil {
-				return err
-			}
+			files[relative] = append(files[relative], file)
 		}
 		pageToken = page.NextPageToken
 		if pageToken == "" {
@@ -741,8 +739,27 @@ func (p *GoogleDriveProvider) ListFiles(ctx context.Context, objectPath string, 
 		return nil
 	}
 	prefix := strings.Trim(objectPath, "/")
+	candidates := map[string][]driveFile{}
 	for _, rootID := range roots {
-		if err := p.listDriveFiles(ctx, rootID, prefix, pageSize, add); err != nil {
+		if err := p.collectDriveFiles(ctx, rootID, prefix, pageSize, candidates); err != nil {
+			return err
+		}
+	}
+	paths := make([]string, 0, len(candidates))
+	for objectPath := range candidates {
+		paths = append(paths, objectPath)
+	}
+	sort.Strings(paths)
+	for _, objectPath := range paths {
+		// Reconciliation, Stat and playback must all resolve the same duplicate
+		// Drive copy. Run the shared selection rules instead of exposing whichever
+		// duplicate the Drive list API happened to return first.
+		selected, err := p.selectFile(objectPath, dedupeDriveFiles(candidates[objectPath]))
+		if err != nil {
+			return err
+		}
+		size, _ := strconv.ParseInt(selected.Size, 10, 64)
+		if err := add(ListedFile{Path: objectPath, Size: size, Revision: driveRevision(selected)}); err != nil {
 			return err
 		}
 	}

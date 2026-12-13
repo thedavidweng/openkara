@@ -224,7 +224,9 @@ func refreshRemoteLibrary(store *appstate.Store, id string, integrity *ui.Signal
 		if report != nil {
 			store.Post(func() {
 				store.IntegrityReport.Set(report)
-				if len(report.MissingPrimaryMedia) != 0 {
+				registry := store.LibraryStatus.Get().Registry
+				activeForCleanup := registry.ActiveLibraryID != nil && *registry.ActiveLibraryID == id
+				if activeForCleanup && len(report.MissingPrimaryMedia) != 0 {
 					integrity.Set(report)
 				}
 			})
