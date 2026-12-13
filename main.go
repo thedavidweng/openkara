@@ -185,13 +185,14 @@ func (d *launchFileDedupe) consume(path string) bool {
 	return true
 }
 
-func handleSecondInstanceArgs(args []string, workingDir string, ready bool, dedupe *launchFileDedupe, handleArgs func([]string)) {
-	args = resolveLaunchArgs(args, workingDir)
+func handleSecondInstanceArgs(args []string, workingDir string, ready bool, dedupe *launchFileDedupe, queuePending func([]string), handleArgs func([]string)) {
+	resolved := resolveLaunchArgs(args, workingDir)
+	dedupe.remember(resolved, workingDir)
 	if !ready {
+		queuePending(resolved)
 		return
 	}
-	dedupe.remember(args, workingDir)
-	handleArgs(args)
+	handleArgs(resolved)
 }
 
 func resolveLaunchArgs(args []string, workingDir string) []string {
@@ -252,6 +253,7 @@ func main() {
 	var mu sync.Mutex
 	var desktopApp *desktopui.App
 	var pendingURLs, pendingFiles []string
+	var pendingArgBatches [][]string
 	launchArgs := append([]string(nil), os.Args...)
 	launchWorkingDir, _ := os.Getwd()
 	forwardedLaunchFiles := newLaunchFileDedupe()
@@ -296,7 +298,11 @@ func main() {
 			desktopApp.Window.Focus()
 		}
 		// MyGo forwards os.Args[1:], so every entry is a real argument.
-		handleSecondInstanceArgs(args, workingDir, desktopApp != nil, forwardedLaunchFiles, handleArgs)
+		handleSecondInstanceArgs(args, workingDir, desktopApp != nil, forwardedLaunchFiles, func(batch []string) {
+			mu.Lock()
+			pendingArgBatches = append(pendingArgBatches, batch)
+			mu.Unlock()
+		}, handleArgs)
 	})
 
 	mygo.App.WhenReady(func() {
@@ -349,11 +355,16 @@ func main() {
 			handleArgs(launchArgs[1:])
 		}
 		mu.Lock()
+		argBatches := append([][]string(nil), pendingArgBatches...)
+		pendingArgBatches = nil
 		pending := append([]string(nil), pendingURLs...)
 		pendingURLs = nil
 		files := append([]string(nil), pendingFiles...)
 		pendingFiles = nil
 		mu.Unlock()
+		for _, batch := range argBatches {
+			handleArgs(batch)
+		}
 		for _, raw := range pending {
 			handleURL(raw)
 		}
