@@ -402,6 +402,10 @@ func TestTriggerSyncDoesNotBlockCaller(t *testing.T) {
 	case <-time.After(time.Second):
 		t.Fatal("background sync did not reach the store")
 	}
+	// done fires inside the background check's rt.mu critical section, so a
+	// synchronous check only returns after that iteration has fully drained;
+	// without it t.TempDir cleanup can race the worker's writes.
+	_ = a.CheckLibrary(context.Background(), lib.ID)
 }
 
 func TestMarkDirtyReportsPublishing(t *testing.T) {
