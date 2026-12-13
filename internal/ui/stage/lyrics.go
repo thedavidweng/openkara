@@ -197,6 +197,7 @@ func lyricsPanel(store *appstate.Store, audience bool) ui.Element {
 		if previous != "" && songID != previous {
 			follow.enabled.Set(true)
 			follow.nonce.Set(follow.nonce.Peek() + 1)
+			follow.scroll.ScrollTo(0, 0)
 		}
 	})
 	root := ui.Box().Style(style.Width(style.Fill), style.Height(style.Fill), style.Grow(1), style.Position(style.Relative), style.Overflow(style.Clip)).Label(tr(store, "a11y.lyricsPanel")).Group()

@@ -1410,6 +1410,44 @@ func TestLyricsUserScrollHoldsUntilFollowInBothAlignments(t *testing.T) {
 	}
 }
 
+func TestPlainLyricsScrollResetsForNextSong(t *testing.T) {
+	plainDoc := func(songID, prefix string) *model.LyricsDocument {
+		lines := make([]model.LyricLine, 40)
+		for i := range lines {
+			lines[i] = model.LyricLine{Text: fmt.Sprintf("%s %02d", prefix, i)}
+		}
+		return &model.LyricsDocument{SongID: songID, Timing: model.LyricsTimingPlain, Lines: lines}
+	}
+	store, _ := newStageTestStore(nil)
+	setPlaying(store, "song-plain-one", 0, 10000)
+	store.Lyrics.Set(plainDoc("song-plain-one", "first plain"))
+	tt := ui.NewTester(func() { LyricsPanel(store) }, 800, 500)
+	defer tt.Close()
+	tt.SetReduceMotion(true)
+	settle := func() {
+		for range 4 {
+			tt.Frame()
+		}
+		tt.Advance(time.Second)
+		tt.Frame()
+	}
+	settle()
+	startY := accessBounds(t, tt, "first plain 00").Y
+	tt.Scroll(ui.Point{X: 400, Y: 250}, 0, 400)
+	settle()
+	scrolledY := accessBounds(t, tt, "first plain 00").Y
+	if startY-scrolledY < 100 {
+		t.Fatalf("plain lyrics did not scroll down: start y %v, scrolled y %v", startY, scrolledY)
+	}
+
+	setPlaying(store, "song-plain-two", 0, 10000)
+	store.Lyrics.Set(plainDoc("song-plain-two", "second plain"))
+	settle()
+	if got := accessBounds(t, tt, "second plain 00").Y; math.Abs(float64(got-startY)) > 1 {
+		t.Fatalf("next plain lyric kept the old scroll position: first line y %v, want %v", got, startY)
+	}
+}
+
 func TestLyricsFollowResetsForNextSong(t *testing.T) {
 	texts := numberedLyrics(30)
 	store, tt, settle := timedLyricsStage(t, config.LyricsAlignmentCenter, texts, 5000)
