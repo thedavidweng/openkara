@@ -3,14 +3,17 @@ package settings
 import (
 	"context"
 	"runtime"
+	"slices"
 	"strings"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+	"github.com/thedavidweng/openkara/internal/config"
 	"github.com/thedavidweng/openkara/internal/model"
 	"github.com/thedavidweng/openkara/internal/remote"
 	appstate "github.com/thedavidweng/openkara/internal/ui/state"
+	"github.com/thedavidweng/openkara/internal/ui/uikit"
 )
 
 var relaunchApp = mygo.App.Relaunch
@@ -22,6 +25,8 @@ type bannerSpec struct {
 	actionFn, secondaryFn func()
 	progress              any
 	alert                 bool
+	// dismissKey marks an information-only banner the user can close for good.
+	dismissKey string
 }
 
 // BannerHost renders independent bootstrap and runtime banners together, as
@@ -29,19 +34,19 @@ type bannerSpec struct {
 func BannerHost(store *appstate.Store) ui.Element {
 	root := ui.Column().Style(style.Width(style.Fill))
 	root.Children(func() {
-		renderBannerDynamic(func() *bannerSpec { return priorityBannerSpec(store) })
-		renderBannerDynamic(func() *bannerSpec { return replacementBannerSpec(store) })
-		renderBannerDynamic(func() *bannerSpec { return bootstrapBannerSpec(store) })
-		renderBannerDynamic(func() *bannerSpec { return runtimeBannerSpec(store) })
-		renderBannerDynamic(func() *bannerSpec { return streamingBannerSpec(store) })
+		renderBannerDynamic(store, func() *bannerSpec { return priorityBannerSpec(store) })
+		renderBannerDynamic(store, func() *bannerSpec { return replacementBannerSpec(store) })
+		renderBannerDynamic(store, func() *bannerSpec { return bootstrapBannerSpec(store) })
+		renderBannerDynamic(store, func() *bannerSpec { return runtimeBannerSpec(store) })
+		renderBannerDynamic(store, func() *bannerSpec { return streamingBannerSpec(store) })
 	})
 	return root
 }
 
-func renderBannerDynamic(spec func() *bannerSpec) {
+func renderBannerDynamic(store *appstate.Store, spec func() *bannerSpec) {
 	ui.Dynamic(func() {
-		if value := spec(); value != nil {
-			bannerView(*value)
+		if value := spec(); value != nil && !slices.Contains(store.DismissedBanners.Get(), value.dismissKey) {
+			bannerView(store, *value)
 		}
 	})
 }
@@ -162,8 +167,10 @@ func runtimeBannerSpec(store *appstate.Store) *bannerSpec {
 		spec.actionFn = func() { relaunchApp() }
 	case model.RuntimeActivationFailedPreviousRestored:
 		spec.title, spec.alert = tr(store, "settings.runtime.banner.activationFailed"), true
+		spec.dismissKey = "runtime_activation_failed:" + status.Version
 	case model.RuntimeMissing:
 		spec.title, spec.message = tr(store, "settings.runtime.banner.runtimeRequired"), tr(store, "settings.runtime.banner.runtimeRequiredHint")
+		spec.dismissKey = "runtime_required"
 	case model.RuntimeDownloading, model.RuntimeDownloadingCandidate:
 		titleKey := "settings.runtime.banner.downloadingRuntime"
 		if status.State == model.RuntimeDownloadingCandidate {
@@ -208,7 +215,7 @@ func streamingBannerSpec(store *appstate.Store) *bannerSpec {
 	return nil
 }
 
-func bannerView(spec bannerSpec) {
+func bannerView(store *appstate.Store, spec bannerSpec) {
 	role := ui.RoleStatus
 	if spec.alert {
 		role = ui.RoleAlert
@@ -228,6 +235,10 @@ func bannerView(spec bannerSpec) {
 			if spec.actionLabel != "" {
 				ui.PrimaryButton(spec.actionLabel).OnClick(spec.actionFn).Style(style.MinHeight(24))
 			}
+			if spec.dismissKey != "" {
+				close := tr(store, "common.close")
+				uikit.IconBtn(themeOf(store), uikit.IconClose, close, func() { dismissBanner(store, spec.dismissKey) }).Tooltip(close)
+			}
 		})
 		if spec.progress != nil {
 			if value, ok := spec.progress.(func() float64); ok {
@@ -237,6 +248,14 @@ func bannerView(spec bannerSpec) {
 			}
 		}
 	})
+}
+
+func dismissBanner(store *appstate.Store, key string) {
+	before := slices.Clone(store.DismissedBanners.Peek())
+	store.DismissedBanners.Set(append(slices.Clone(before), key))
+	if err := persistConfig(store, tr(store, "common.close"), func(c *config.AppConfig) { c.DismissedBanners = append(c.DismissedBanners, key) }); err != nil {
+		store.DismissedBanners.Set(before)
+	}
 }
 
 func resolveRemoteConflict(store *appstate.Store, keepLocal bool) {

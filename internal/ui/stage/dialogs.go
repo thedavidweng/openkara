@@ -7,6 +7,7 @@ import (
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+	lyricengine "github.com/thedavidweng/openkara/internal/lyrics"
 	"github.com/thedavidweng/openkara/internal/model"
 	appstate "github.com/thedavidweng/openkara/internal/ui/state"
 )
@@ -17,6 +18,34 @@ type singerRequest struct {
 	singer  *string
 }
 type queueConfirm struct{ onConfirm func() }
+
+type lyricsEditFormatStatus struct {
+	key               string
+	saveable, invalid bool
+}
+
+func lyricsEditStatus(raw string) lyricsEditFormatStatus {
+	if strings.TrimSpace(raw) == "" {
+		return lyricsEditFormatStatus{key: "lyrics.supportsFormats"}
+	}
+	recognized, err := lyricengine.Recognize(raw)
+	if err != nil {
+		return lyricsEditFormatStatus{key: "lyrics.parseError", invalid: true}
+	}
+	status := lyricsEditFormatStatus{key: "lyrics.detectedPlain", saveable: true}
+	switch recognized.Format {
+	case lyricengine.FormatTTML:
+		status.key = "lyrics.detectedTtml"
+	case lyricengine.FormatLYS:
+		status.key = "lyrics.detectedLys"
+	case lyricengine.FormatLRC:
+		status.key = "lyrics.detectedLrc"
+		if lyricengine.HasWordTokens(recognized.Lines) {
+			status.key = "lyrics.detectedLrcWord"
+		}
+	}
+	return status
+}
 
 var (
 	lyricsEditDialog   = ui.NewSignal[*lyricsEditRequest](nil)
@@ -45,16 +74,29 @@ func LyricsDialogHost(store *appstate.Store) ui.Element {
 					}
 				})
 			}
+			status := ui.NewMemo(func() lyricsEditFormatStatus { return lyricsEditStatus(text.Get()) })
 			stageDialogPanel(panel, tr(store, "lyrics.editLyrics"), 680, func() {
-				ui.Text(store.TD("lyrics.supportsFormats")).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted))
 				ui.TextArea(text).Label(tr(store, "lyrics.editLyrics")).Style(style.Width(style.Fill), style.Height(260))
+				ui.Text(func() string {
+					store.Locale.Get()
+					return tr(store, status.Get().key)
+				}).Style(style.FontSize(11), style.TextColor(func() style.Color { return pick(!status.Get().invalid, style.Palette.TextMuted, style.Palette.Danger) }))
 				ui.Row().Style(style.Gap(8)).Children(func() {
 					ui.Button(store.TD("lyrics.importFile")).OnClick(func() {
 						go func() {
 							paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{Title: tr(store, "lyrics.importFile")})
 							if err == nil && len(paths) > 0 && store.Services != nil && store.Services.Lyrics != nil {
 								path := paths[0]
-								store.Run(tr(store, "lyrics.importFile"), func(ctx context.Context) error { return store.Services.Lyrics.Import(ctx, d.songID, path) })
+								store.RunValue(tr(store, "lyrics.importFile"), func(ctx context.Context) (any, error) {
+									if err := store.Services.Lyrics.Import(ctx, d.songID, path); err != nil {
+										return nil, err
+									}
+									return store.Services.Lyrics.Lyrics(ctx, d.songID, nil)
+								}, func(value any) {
+									if doc, ok := value.(model.LyricsDocument); ok {
+										text.Set(doc.RawLRC)
+									}
+								})
 							}
 						}()
 					})
@@ -67,7 +109,7 @@ func LyricsDialogHost(store *appstate.Store) ui.Element {
 				})
 			}, func() {
 				ui.Button(store.TD("common.cancel")).OnClick(close)
-				ui.PrimaryButton(store.TD("common.save")).OnClick(func() {
+				ui.PrimaryButton(store.TD("common.save")).Disabled(func() bool { return !status.Get().saveable }).OnClick(func() {
 					close()
 					if store.Services != nil && store.Services.Lyrics != nil {
 						raw := text.Peek()

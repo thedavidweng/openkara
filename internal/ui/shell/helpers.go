@@ -195,19 +195,7 @@ func sortModeOption(store *appstate.Store, mode config.LibrarySortMode) string {
 	}
 }
 
-func librarySortMode(store *appstate.Store, option string) config.LibrarySortMode {
-	switch option {
-	case tr(store, "sidebar.sortMode.title_asc"):
-		return config.LibrarySortTitleAsc
-	case tr(store, "sidebar.sortMode.artist_asc"):
-		return config.LibrarySortArtistAsc
-	default:
-		return config.LibrarySortRecentlyImported
-	}
-}
-
-func setSortMode(store *appstate.Store, option string) {
-	mode := librarySortMode(store, option)
+func setSortMode(store *appstate.Store, mode config.LibrarySortMode) {
 	store.SortMode.Set(mode)
 	if store.Services != nil && store.Services.Config != nil {
 		_ = store.Services.Config.Update(func(cfg *config.AppConfig) { cfg.LibrarySortMode = &mode })
@@ -600,10 +588,6 @@ func separateSongs(store *appstate.Store, ids []string) { store.SeparateSongs(id
 
 func toggleMute(store *appstate.Store) { store.ToggleMute() }
 
-func adjustLyricsFont(store *appstate.Store, delta float32) {
-	store.LyricsFontSize.Set(max(20, min(64, store.LyricsFontSize.Peek()+delta)))
-}
-
 func pageLyrics(store *appstate.Store, delta int) {
 	state := store.PlainTextPage.Peek()
 	if state.PageCount <= 0 {
@@ -712,6 +696,6 @@ func selectableAttr(theme uikit.Theme, active func() bool) style.Attr {
 		if active() {
 			return selectedAttr(theme)
 		}
-		return style.Of(style.Background(style.Transparent), style.Hover(style.Background(rowOverlay(theme))))
+		return style.Of(style.Background(style.Transparent), style.Hover(style.Background(rowOverlay())))
 	})
 }

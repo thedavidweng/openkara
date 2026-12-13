@@ -265,7 +265,7 @@ func youtubeUnavailableKey(reason *model.VideoUnavailableReason) string {
 
 // YoutubeLinkModal resolves a pasted watch/playlist URL and starts or queues its videos.
 func YoutubeLinkModal(store *appstate.Store) ui.Element {
-	theme := uikit.DarkTheme()
+	theme := uikit.AdaptiveTheme()
 	open := ui.NewSignal(false)
 	input := ui.NewSignal("")
 	errorText := ui.NewSignal("")

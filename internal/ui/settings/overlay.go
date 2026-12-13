@@ -25,15 +25,9 @@ var settingsPages = []settingsPage{
 func View(store *appstate.Store) ui.Element {
 	appstate.InstallNativeTheme(store)
 	ui.Shortcut(0, ui.KeyEscape, func() { store.SettingsOpen.Set(false) })
-	type appearanceKey struct {
-		dark   bool
-		locale string
-	}
 	outer := ui.Box().Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(style.Palette.Background))
 	outer.Children(func() {
-		ui.DynamicOn(func() appearanceKey {
-			return appearanceKey{dark: store.DarkMode.Get(), locale: store.Locale.Get()}
-		}, func(_ appearanceKey) {
+		ui.DynamicOn(func() string { return store.Locale.Get() }, func(_ string) {
 			settingsContent(store)
 		})
 	})
@@ -56,13 +50,13 @@ func settingsContent(store *appstate.Store) {
 	root := ui.Row().Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(theme.Background))
 	root.Children(func() {
 		pendingRegistryDialog(store)
-		side := ui.Column().Style(style.Width(178), style.Height(style.Fill), style.NoShrink(true), style.Background(theme.Sidebar), style.Padding(12, 8))
+		side := ui.Column().Style(style.Width(178), style.Height(style.Fill), style.NoShrink(true), style.Background(theme.Sidebar), style.Padding(12, 8), style.BorderWidth(0, 1, 0, 0), style.BorderColor(theme.Border))
 		side.Children(func() {
 			ui.Sidebar(selected, func() {
 				for _, page := range settingsPages {
 					ui.SidebarItem(string(page.tab), nil, tr(store, page.labelKey))
 				}
-			}).Label(tr(store, "settings.pagesLabel")).Style(style.Width(style.Fill), style.Height(style.Fill))
+			}).Label(tr(store, "settings.pagesLabel")).Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(style.Transparent))
 		})
 
 		scroll := ui.ScrollView().Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(theme.Background))

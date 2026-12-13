@@ -5,6 +5,8 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"image"
+	"image/color"
 	"math"
 	"os"
 	"path/filepath"
@@ -281,9 +283,9 @@ func TestCenteredWordRomanColumnsExpandWideRomans(t *testing.T) {
 		ui.Box().Style(style.Width(500), style.Height(100)).Children(func() {
 			ui.RichText(func() {
 				for i := range line.Words {
-					views = append(views, lyricWordRomanColumn(store, theme, line.Words[i:i+1], &romans[i], lyricLineFuture, lyricsViewKey{}, 32, 19, style.Center))
+					views = append(views, lyricWordRomanColumn(store, theme, line.Words[i:i+1], &romans[i], lyricLineFuture, lyricsViewKey{}, 32, 19))
 				}
-			}).Style(style.Width(style.Fill), style.TextAlign(style.Center), karaokeTextAttrs(32, style.Center))
+			}).Style(style.Width(style.Fill), style.TextAlign(style.Center), karaokeTextAttrs(32))
 		})
 	}, 500, 100)
 	defer tester.Close()
@@ -339,6 +341,60 @@ func TestAudienceLyricsPanelStatesPagingAndDialogTrigger(t *testing.T) {
 		t.Fatalf("lyrics edit dialog not opened: %+v", dialog)
 	}
 	lyricsEditDialog.Set(nil)
+}
+
+func TestLyricsEditDialogDetectsFormat(t *testing.T) {
+	ttml := `<tt xmlns="http://www.w3.org/ns/ttml"><body><div><p begin="00:01.000" end="00:03.000"><span begin="00:01.000" end="00:02.000">Hello</span><span begin="00:02.000" end="00:03.000">world</span></p></div></body></tt>`
+	tests := []struct {
+		name, raw, want string
+	}{
+		{"LRC line timed", "[00:01.00]Hello\n[00:02.00]World", "Detected: line-timed LRC"},
+		{"LRC word timed", "[00:01.00]<00:01.00>Hel<00:01.25>lo <00:01.50>world", "Detected: word-timed LRC"},
+		{"TTML", ttml, "TTML format detected"},
+		{"Lyricify Syllable", "[1]Hello(100,500) world(600,500)", "Lyricify Syllable format detected"},
+		{"plain text", "hello\nthis is not timed", "Detected: Plain text"},
+		{"garbage text", "not lyrics at all $$%", "Detected: Plain text"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			store, _ := newStageTestStore(nil)
+			lyricsEditDialog.Set(&lyricsEditRequest{songID: "song-1", text: tc.raw})
+			t.Cleanup(func() { lyricsEditDialog.Set(nil) })
+			tt := ui.NewTester(func() { LyricsDialogHost(store) }, 720, 520)
+			defer tt.Close()
+			tt.Frame()
+			if !tt.HasExactText(tc.want) {
+				t.Fatalf("missing format label %q; texts: %v", tc.want, tt.Texts())
+			}
+		})
+	}
+}
+
+func TestLyricsEditDialogUpdatesFormatAndDisablesInvalidSave(t *testing.T) {
+	store, _ := newStageTestStore(nil)
+	lyricsEditDialog.Set(&lyricsEditRequest{songID: "song-1", text: "[00:01.00]Hello"})
+	t.Cleanup(func() { lyricsEditDialog.Set(nil) })
+	tt := ui.NewTester(func() { LyricsDialogHost(store) }, 720, 520)
+	defer tt.Close()
+	tt.Frame()
+	if !tt.HasExactText("Detected: line-timed LRC") {
+		t.Fatalf("missing initial LRC label; texts: %v", tt.Texts())
+	}
+	field, ok := tt.AccessByRole(ui.RoleTextField, "Edit Lyrics")
+	if !ok {
+		t.Fatalf("lyrics editor field missing; access: %+v", tt.AccessAll())
+	}
+	tt.ClickAt(field.Bounds.Center())
+	tt.Key(ui.Cmd, ui.KeyA)
+	tt.Type("[00:99.00]broken")
+	tt.Frame()
+	if !tt.HasExactText("These lyrics cannot be parsed. Check the timing tags and try again.") {
+		t.Fatalf("missing parse error; texts: %v", tt.Texts())
+	}
+	save, ok := tt.AccessByRole(ui.RoleButton, "Save")
+	if !ok || !save.Disabled {
+		t.Fatalf("invalid lyrics should disable Save: %+v", save)
+	}
 }
 
 func TestLyricsStageEmptyStatesHideToolbar(t *testing.T) {
@@ -412,7 +468,7 @@ func TestPlaybackBarLayoutDoesNotOverlapAtCompactWidths(t *testing.T) {
 			if !ok {
 				t.Fatal("key/tempo control missing")
 			}
-			stems, ok := tt.Find("Stem mixer")
+			stems, ok := tt.Find("Vocals & Accompaniment")
 			if !ok {
 				t.Fatal("stem mixer popover control missing")
 			}
@@ -602,7 +658,7 @@ func TestStemMixerPopoverRendersFourStemControls(t *testing.T) {
 			PlaybackBar(store)
 		})
 	}, 1100, 420)
-	if err := tt.Click("Stem mixer"); err != nil {
+	if err := tt.Click("Vocals & Accompaniment"); err != nil {
 		t.Fatalf("open stem mixer: %v", err)
 	}
 	tt.Frame()
@@ -895,17 +951,91 @@ func TestKeyTempoControlsWorkByKeyboard(t *testing.T) {
 	}
 }
 
-func TestStemMixerExplainsWhyDisabledWithoutStems(t *testing.T) {
+func showTooltip(t *testing.T, tt *ui.Tester, label string) {
+	t.Helper()
+	if err := tt.Hover(label); err != nil {
+		t.Fatal(err)
+	}
+	tt.Advance(time.Second)
+}
+
+func TestStemMixerTooltipIsShortLabelWithReasonInDescription(t *testing.T) {
 	store, _, _ := newAudioStore(t)
 	setPlaying(store, "song-1", 0, 10000)
 	tt := ui.NewTester(func() { PlaybackBar(store) }, 1100, 120)
-	access, ok := tt.AccessByRole(ui.RoleButton, "Stem mixer")
+	reason := "Separate this song to adjust vocals and accompaniment"
+	access, ok := tt.AccessByRole(ui.RoleButton, "Vocals & Accompaniment")
 	if !ok || !access.Disabled {
 		t.Fatalf("stem mixer should be disabled without stems: %+v", access)
 	}
-	want := "Separate this song to adjust vocals and accompaniment"
-	if access.Description != want {
-		t.Fatalf("stem mixer description = %q, want %q", access.Description, want)
+	if !strings.Contains(access.Description, reason) {
+		t.Fatalf("stem mixer description = %q, want it to explain %q", access.Description, reason)
+	}
+	showTooltip(t, tt, "Vocals & Accompaniment")
+	if _, ok := tt.AccessByRole(ui.RoleTooltip, ""); !ok {
+		t.Fatal("stem mixer shows no tooltip")
+	}
+	if tt.HasExactText(reason) {
+		t.Fatal("the reason belongs in the accessible description, not the tooltip")
+	}
+}
+
+func TestPlaybackBarTooltipsShowShortcuts(t *testing.T) {
+	store, _, _ := newAudioStore(t)
+	setPlaying(store, "song-1", 0, 10000)
+	tt := ui.NewTester(func() { PlaybackBar(store) }, 1100, 120)
+	for _, c := range []struct{ label, keys string }{
+		{"Pause", ui.ShortcutText(0, ui.KeySpace)},
+		{"Queue", ui.ShortcutText(0, ui.KeyQ)},
+		{"Mute", ui.ShortcutText(0, ui.KeyM)},
+	} {
+		showTooltip(t, tt, c.label)
+		if !tt.HasExactText(c.keys) {
+			t.Errorf("%s tooltip lacks shortcut %q: %v", c.label, c.keys, tt.Texts())
+		}
+		if access, _ := tt.AccessByRole(ui.RoleButton, c.label); access.KeyShortcuts != c.keys {
+			t.Errorf("%s tells assistive technology shortcut %q, want %q", c.label, access.KeyShortcuts, c.keys)
+		}
+		tt.MoveTo(ui.Point{})
+		tt.Advance(time.Second)
+	}
+}
+
+// iconOffset returns how far the centre of the ink drawn inside r sits from
+// the centre of r, on a frame whose background shows at r's left edge.
+func iconOffset(img *image.RGBA, r ui.Rect) (dx, dy float32) {
+	bg := img.RGBAAt(int(r.X)+2, int(r.Y+r.H/2))
+	far := func(c color.RGBA) bool {
+		d := func(a, b uint8) int { return max(int(a), int(b)) - min(int(a), int(b)) }
+		return d(c.R, bg.R)+d(c.G, bg.G)+d(c.B, bg.B) > 60
+	}
+	var ink image.Rectangle
+	for y := int(r.Y) + 1; y < int(r.Y+r.H)-1; y++ {
+		for x := int(r.X) + 1; x < int(r.X+r.W)-1; x++ {
+			if far(img.RGBAAt(x, y)) {
+				ink = ink.Union(image.Rect(x, y, x+1, y+1))
+			}
+		}
+	}
+	return float32(ink.Min.X+ink.Max.X)/2 - (r.X + r.W/2), float32(ink.Min.Y+ink.Max.Y)/2 - (r.Y + r.H/2)
+}
+
+func TestPlaybackBarIconsAreCentredInTheirButtons(t *testing.T) {
+	store, _, _ := newAudioStore(t)
+	setPlaying(store, "song-1", 0, 10000)
+	snapshot := store.Playback.Peek()
+	snapshot.HasStems = true
+	store.Playback.Set(snapshot)
+	tt := ui.NewTester(func() { PlaybackBar(store) }, 1100, 120)
+	tt.Frame()
+	for _, label := range []string{"Queue", "Key and tempo", "Vocals & Accompaniment", "Mute"} {
+		r, ok := tt.Find(label)
+		if !ok {
+			t.Fatalf("%s missing", label)
+		}
+		if dx, dy := iconOffset(tt.Image(), r); max(dx, -dx) > 1 || max(dy, -dy) > 1 {
+			t.Errorf("%s icon is %.1f,%.1f off the centre of %+v", label, dx, dy, r)
+		}
 	}
 }
 
@@ -1171,13 +1301,11 @@ func TestCenteredLyricsKeepActiveAnchoredWhenLineHeightsChange(t *testing.T) {
 }
 
 func TestAudienceLyricsAlwaysUseCenteredFocusStage(t *testing.T) {
-	store, _ := newStageTestStore(nil)
-	store.LyricsAlign.Set(config.LyricsAlignmentLeft)
-	if got := lyricsPanelKey(store, true, 0).align; got != config.LyricsAlignmentCenter {
-		t.Fatalf("audience lyrics alignment = %q, want center", got)
+	if got := lyricTextAlign(config.LyricsAlignmentLeft, true); got != style.Center {
+		t.Fatalf("audience lyrics alignment = %v, want center", got)
 	}
-	if got := lyricsPanelKey(store, false, 0).align; got != config.LyricsAlignmentLeft {
-		t.Fatalf("main lyrics alignment = %q, want left", got)
+	if got := lyricTextAlign(config.LyricsAlignmentLeft, false); got != style.Start {
+		t.Fatalf("main lyrics alignment = %v, want start", got)
 	}
 }
 
@@ -1195,5 +1323,460 @@ func TestAudienceLyricsColumnCentersWithinWideStage(t *testing.T) {
 	}
 	if access.Bounds.X < 100 {
 		t.Fatalf("audience lyric column is not centered in the stage: %+v", access.Bounds)
+	}
+}
+
+func timedLyricsStage(t *testing.T, align config.LyricsAlignment, texts []string, positionMS uint64) (*appstate.Store, *ui.Tester, func()) {
+	t.Helper()
+	store, _ := newStageTestStore(nil)
+	songID := "song-timed-stage"
+	setPlaying(store, songID, positionMS, 120000)
+	store.PlaybackPositionMS.Set(positionMS)
+	store.LyricsAlign.Set(align)
+	lines := make([]model.LyricLine, 0, len(texts))
+	for i, text := range texts {
+		lines = append(lines, model.LyricLine{TimeMS: uint64(i * 1000), Text: text})
+	}
+	store.Lyrics.Set(&model.LyricsDocument{SongID: songID, Timing: model.LyricsTimingLine, Lines: lines})
+	tt := ui.NewTester(func() { LyricsPanel(store) }, 1000, 700)
+	tt.SetReduceMotion(true)
+	settle := func() {
+		for range 4 {
+			tt.Frame()
+		}
+		tt.Advance(time.Second)
+		tt.Frame()
+	}
+	settle()
+	return store, tt, settle
+}
+
+func numberedLyrics(n int) []string {
+	texts := make([]string, n)
+	for i := range texts {
+		texts[i] = fmt.Sprintf("numbered lyric %02d", i)
+	}
+	return texts
+}
+
+func accessBounds(t *testing.T, tt *ui.Tester, name string) ui.Rect {
+	t.Helper()
+	access, ok := tt.AccessNamed(name)
+	if !ok {
+		t.Fatalf("lyric %q missing: %v", name, tt.Texts())
+	}
+	return ui.Rect{X: float32(access.Bounds.X), Y: float32(access.Bounds.Y), W: float32(access.Bounds.W), H: float32(access.Bounds.H)}
+}
+
+func visualBounds(t *testing.T, tt *ui.Tester, name string) ui.Rect {
+	t.Helper()
+	r, ok := tt.Find(name)
+	if !ok {
+		t.Fatalf("lyric %q missing: %v", name, tt.Texts())
+	}
+	return r
+}
+
+func TestLyricsUserScrollHoldsUntilFollowInBothAlignments(t *testing.T) {
+	for _, align := range []config.LyricsAlignment{config.LyricsAlignmentCenter, config.LyricsAlignmentLeft} {
+		t.Run(string(align), func(t *testing.T) {
+			store, tt, settle := timedLyricsStage(t, align, numberedLyrics(30), 5000)
+			defer tt.Close()
+			tt.Scroll(ui.Point{X: 500, Y: 350}, 0, 250)
+			settle()
+			left := accessBounds(t, tt, "numbered lyric 05").Y
+
+			// A layout change (the stage resizing) and position ticks must not
+			// take the view back while the singer browses.
+			tt.Resize(1000, 690)
+			settle()
+			store.PlaybackPositionMS.Set(6000)
+			settle()
+			store.PlaybackPositionMS.Set(6100)
+			settle()
+			if got := accessBounds(t, tt, "numbered lyric 05").Y; math.Abs(float64(got-left)) > 6 {
+				t.Fatalf("view moved from %v to %v after the user scrolled", left, got)
+			}
+
+			if err := tt.Click("Follow playing lyric"); err != nil {
+				t.Fatal(err)
+			}
+			settle()
+			active := accessBounds(t, tt, "numbered lyric 06")
+			if center := active.Y + active.H/2; center < 690*0.42 || center > 690*0.48 {
+				t.Fatalf("follow did not bring the active line back to the optical centre: %v", center)
+			}
+		})
+	}
+}
+
+func TestPlainLyricsScrollResetsForNextSong(t *testing.T) {
+	plainDoc := func(songID, prefix string) *model.LyricsDocument {
+		lines := make([]model.LyricLine, 40)
+		for i := range lines {
+			lines[i] = model.LyricLine{Text: fmt.Sprintf("%s %02d", prefix, i)}
+		}
+		return &model.LyricsDocument{SongID: songID, Timing: model.LyricsTimingPlain, Lines: lines}
+	}
+	store, _ := newStageTestStore(nil)
+	setPlaying(store, "song-plain-one", 0, 10000)
+	store.Lyrics.Set(plainDoc("song-plain-one", "first plain"))
+	tt := ui.NewTester(func() { LyricsPanel(store) }, 800, 500)
+	defer tt.Close()
+	tt.SetReduceMotion(true)
+	settle := func() {
+		for range 4 {
+			tt.Frame()
+		}
+		tt.Advance(time.Second)
+		tt.Frame()
+	}
+	settle()
+	startY := accessBounds(t, tt, "first plain 00").Y
+	tt.Scroll(ui.Point{X: 400, Y: 250}, 0, 400)
+	settle()
+	scrolledY := accessBounds(t, tt, "first plain 00").Y
+	if startY-scrolledY < 100 {
+		t.Fatalf("plain lyrics did not scroll down: start y %v, scrolled y %v", startY, scrolledY)
+	}
+
+	setPlaying(store, "song-plain-two", 0, 10000)
+	store.Lyrics.Set(plainDoc("song-plain-two", "second plain"))
+	settle()
+	if got := accessBounds(t, tt, "second plain 00").Y; math.Abs(float64(got-startY)) > 1 {
+		t.Fatalf("next plain lyric kept the old scroll position: first line y %v, want %v", got, startY)
+	}
+}
+
+func TestLyricsFollowResetsForNextSong(t *testing.T) {
+	texts := numberedLyrics(30)
+	store, tt, settle := timedLyricsStage(t, config.LyricsAlignmentCenter, texts, 5000)
+	defer tt.Close()
+	tt.Scroll(ui.Point{X: 500, Y: 350}, 0, 250)
+	settle()
+
+	lines := make([]model.LyricLine, 0, len(texts))
+	for i, text := range texts {
+		lines = append(lines, model.LyricLine{TimeMS: uint64(i * 1000), Text: text})
+	}
+	setPlaying(store, "song-next", 6000, 120000)
+	store.PlaybackPositionMS.Set(6000)
+	store.Lyrics.Set(&model.LyricsDocument{SongID: "song-next", Timing: model.LyricsTimingLine, Lines: lines})
+	settle()
+
+	active := accessBounds(t, tt, "numbered lyric 06")
+	if center := active.Y + active.H/2; center < 700*0.42 || center > 700*0.48 {
+		t.Fatalf("next song did not start by following its active line: centre %v in %+v", center, active)
+	}
+}
+
+func TestLyricsAlignmentSwitchKeepsEveryLineHeight(t *testing.T) {
+	texts := append(numberedLyrics(8), "a much longer lyric line that has to wrap onto a second row in this narrow column of the stage", "", "numbered lyric after")
+	store, tt, settle := timedLyricsStage(t, config.LyricsAlignmentCenter, texts, 6000)
+	defer tt.Close()
+	tt.SetReduceMotion(false)
+	names := []string{"numbered lyric 03", "numbered lyric 06", "numbered lyric 07", texts[8], "numbered lyric after"}
+	before := make([]ui.Rect, len(names))
+	for i, name := range names {
+		before[i] = visualBounds(t, tt, name)
+	}
+	store.ToggleLyricsAlignment()
+	tt.Frame()
+	tt.Advance(lyricAlignGlideTime / 2)
+	mid := visualBounds(t, tt, names[1])
+	settle()
+	for i, name := range names {
+		after := visualBounds(t, tt, name)
+		// Inactive lines are posed smaller around their centre in centred mode.
+		if math.Abs(float64(after.Y+after.H/2-before[i].Y-before[i].H/2)) > 0.01 {
+			t.Fatalf("%q moved vertically on the alignment switch: %+v -> %+v", name, before[i], after)
+		}
+	}
+	if !tt.Checked("Switch to centered lyrics") {
+		t.Fatal("alignment toggle does not show left alignment as on")
+	}
+	after := visualBounds(t, tt, names[1])
+	if !(after.X < mid.X && mid.X < before[1].X) {
+		t.Fatalf("active line does not glide sideways: x %v -> %v -> %v", before[1].X, mid.X, after.X)
+	}
+}
+
+func TestBlankLyricLineKeepsOnlyItsPadding(t *testing.T) {
+	_, tt, _ := timedLyricsStage(t, config.LyricsAlignmentCenter, []string{"first lyric", "second lyric", "", "third lyric"}, 0)
+	defer tt.Close()
+	centerY := func(name string) float32 { r := accessBounds(t, tt, name); return r.Y + r.H/2 }
+	pitch := centerY("second lyric") - centerY("first lyric")
+	overBlank := centerY("third lyric") - centerY("second lyric")
+	// v0.23.1: a blank line is a box of 0.42em padding above and below,
+	// 16 px from its neighbours (32 px type at the default size).
+	if want := float32(2*0.42*32 + 16); math.Abs(float64(overBlank-pitch-want)) > 0.5 {
+		t.Fatalf("blank line adds %v, want %v", overBlank-pitch, want)
+	}
+}
+
+func openStemMixer(t *testing.T, mode model.StemMode, levels model.StemLevels) (*appstate.Store, *queuedPoster, *ui.Tester) {
+	t.Helper()
+	store, poster := newStageTestStore(nil)
+	setPlaying(store, "song-stems", 0, 10000)
+	snapshot := store.Playback.Peek()
+	snapshot.HasStems = true
+	snapshot.StemMode = &mode
+	store.Playback.Set(snapshot)
+	store.StemLevels.Set(levels)
+	tt := ui.NewTester(func() {
+		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
+			ui.Spacer()
+			PlaybackBar(store)
+		})
+	}, 1100, 480)
+	if err := tt.Click("Vocals & Accompaniment"); err != nil {
+		t.Fatalf("open stem mixer: %v", err)
+	}
+	tt.Frame()
+	return store, poster, tt
+}
+
+func TestStemMixerClosesWhenStemsBecomeUnavailable(t *testing.T) {
+	store, _, tt := openStemMixer(t, model.StemModeTwo, model.DefaultStemLevels())
+	defer tt.Close()
+	snapshot := store.Playback.Peek()
+	snapshot.HasStems = false
+	store.Playback.Set(snapshot)
+	tt.Frame()
+	if _, ok := tt.AccessByRole(ui.RoleSlider, "Accompaniment"); ok {
+		t.Fatal("stem mixer stayed open after stems became unavailable")
+	}
+}
+
+func TestStemMixerMutesAccompanimentInTwoStemMode(t *testing.T) {
+	store, poster, tt := openStemMixer(t, model.StemModeTwo, model.StemLevels{Vocals: 1, Accompaniment: 0.8, Drums: 1, Bass: 1, Other: 1})
+	defer tt.Close()
+	if err := tt.Click("Mute Accompaniment"); err != nil {
+		t.Fatal(err)
+	}
+	waitForCondition(t, poster, func() bool { return store.StemLevels.Peek().Accompaniment == 0 })
+	if got := store.StemLevels.Peek().Accompaniment; got != 0 {
+		t.Fatalf("accompaniment after mute = %v, want 0", got)
+	}
+	tt.Frame()
+	if err := tt.Click("Unmute Accompaniment"); err != nil {
+		t.Fatal(err)
+	}
+	waitForCondition(t, poster, func() bool { return store.StemLevels.Peek().Accompaniment > 0 })
+	if got := store.StemLevels.Peek().Accompaniment; got != 0.8 {
+		t.Fatalf("accompaniment after unmute = %v, want 0.8", got)
+	}
+	vocals, ok1 := tt.AccessByRole(ui.RoleSlider, "Vocals")
+	accompaniment, ok2 := tt.AccessByRole(ui.RoleSlider, "Accompaniment")
+	if !ok1 || !ok2 || vocals.Bounds.X != accompaniment.Bounds.X || vocals.Bounds.W != accompaniment.Bounds.W {
+		t.Fatalf("stem sliders are not aligned: vocals %+v accompaniment %+v", vocals.Bounds, accompaniment.Bounds)
+	}
+}
+
+func TestStemMixerUnmuteRestoresLevelAfterReopen(t *testing.T) {
+	store, poster, tt := openStemMixer(t, model.StemModeTwo, model.StemLevels{Vocals: 1, Accompaniment: 0.3, Drums: 1, Bass: 1, Other: 1})
+	defer tt.Close()
+	if err := tt.Click("Mute Accompaniment"); err != nil {
+		t.Fatal(err)
+	}
+	waitForCondition(t, poster, func() bool { return store.StemLevels.Peek().Accompaniment == 0 })
+	if err := tt.Click("Vocals & Accompaniment"); err != nil {
+		t.Fatalf("close stem mixer: %v", err)
+	}
+	tt.Frame()
+	if err := tt.Click("Vocals & Accompaniment"); err != nil {
+		t.Fatalf("reopen stem mixer: %v", err)
+	}
+	tt.Frame()
+	if err := tt.Click("Unmute Accompaniment"); err != nil {
+		t.Fatal(err)
+	}
+	waitForCondition(t, poster, func() bool { return store.StemLevels.Peek().Accompaniment > 0 })
+	if got := store.StemLevels.Peek().Accompaniment; got != 0.3 {
+		t.Fatalf("accompaniment after reopen and unmute = %v, want 0.3", got)
+	}
+}
+
+func TestStemMixerSliderEditSupersedesMuteSnapshot(t *testing.T) {
+	store, poster, tt := openStemMixer(t, model.StemModeTwo, model.StemLevels{Vocals: 1, Accompaniment: 0.3, Drums: 1, Bass: 1, Other: 1})
+	defer tt.Close()
+	if err := tt.Click("Mute Accompaniment"); err != nil {
+		t.Fatal(err)
+	}
+	waitForCondition(t, poster, func() bool { return store.StemLevels.Peek().Accompaniment == 0 })
+	if err := tt.Click("Vocals & Accompaniment"); err != nil {
+		t.Fatalf("close stem mixer: %v", err)
+	}
+	tt.Frame()
+	if err := tt.Click("Vocals & Accompaniment"); err != nil {
+		t.Fatalf("reopen stem mixer: %v", err)
+	}
+	tt.Frame()
+	access, ok := tt.AccessByRole(ui.RoleSlider, "Accompaniment")
+	if !ok {
+		t.Fatal("accompaniment slider missing")
+	}
+	x, y, w := float32(access.Bounds.X), float32(access.Bounds.Y), float32(access.Bounds.W)
+	tt.ClickAt(ui.Point{X: x + w - 1, Y: y + 10})
+	waitForCondition(t, poster, func() bool { return store.StemLevels.Peek().Accompaniment > 0.5 })
+	tt.ClickAt(ui.Point{X: x + 1, Y: y + 10})
+	waitForCondition(t, poster, func() bool { return store.StemLevels.Peek().Accompaniment == 0 })
+	if err := tt.Click("Unmute Accompaniment"); err != nil {
+		t.Fatal(err)
+	}
+	waitForCondition(t, poster, func() bool { return store.StemLevels.Peek().Accompaniment > 0 })
+	if got := store.StemLevels.Peek().Accompaniment; got != 1 {
+		t.Fatalf("unmute after manual slider edits = %v, want the 1 fallback", got)
+	}
+}
+
+func newStemMixerRowTest(t *testing.T, levels model.StemLevels) (*appstate.Store, *queuedPoster, *ui.Tester, map[string]model.StemLevels) {
+	t.Helper()
+	store, poster := newStageTestStore(nil)
+	mode := model.StemModeFour
+	snapshot := store.Playback.Peek()
+	snapshot.StemMode = &mode
+	store.Playback.Set(snapshot)
+	store.StemLevels.Set(levels)
+	unmutedStems := map[string]model.StemLevels{}
+	theme := uikit.ThemeForMode(false)
+	tt := ui.NewTester(func() {
+		ui.Column().Children(func() {
+			stemChannelRow(store, theme, accompanimentStem(store), unmutedStems)
+			stemChannelRow(store, theme, singleStem("stems.drums", lucideDrum, func(l *model.StemLevels) *float32 { return &l.Drums }), unmutedStems)
+		})
+	}, 400, 100)
+	return store, poster, tt, unmutedStems
+}
+
+func clickStemSliderRight(t *testing.T, tt *ui.Tester, label string) {
+	t.Helper()
+	access, ok := tt.AccessByRole(ui.RoleSlider, label)
+	if !ok {
+		t.Fatalf("%s slider missing", label)
+	}
+	x, y, w := float32(access.Bounds.X), float32(access.Bounds.Y), float32(access.Bounds.W)
+	tt.ClickAt(ui.Point{X: x + w - 1, Y: y + 10})
+}
+
+func TestStemMixerSliderEditSupersedesOverlappingMuteSnapshots(t *testing.T) {
+	t.Run("drums edit supersedes accompaniment", func(t *testing.T) {
+		store, poster, tt, unmutedStems := newStemMixerRowTest(t, model.StemLevels{Vocals: 1, Accompaniment: 1, Drums: 0.7, Bass: 0.6, Other: 0.5})
+		defer tt.Close()
+		if err := tt.Click("Mute Accompaniment"); err != nil {
+			t.Fatal(err)
+		}
+		waitForCondition(t, poster, func() bool { return store.StemLevels.Peek().Drums == 0 })
+		key := accompanimentStem(store).muteKey(store)
+		if _, ok := unmutedStems[key]; !ok {
+			t.Fatal("muting accompaniment did not save a snapshot")
+		}
+		tt.Frame()
+		clickStemSliderRight(t, tt, "Drums")
+		waitForCondition(t, poster, func() bool { return store.StemLevels.Peek().Drums > 0.5 })
+		if _, ok := unmutedStems[key]; ok {
+			t.Fatal("editing drums left the overlapping accompaniment snapshot in place")
+		}
+	})
+
+	t.Run("accompaniment edit supersedes drums", func(t *testing.T) {
+		store, poster, tt, unmutedStems := newStemMixerRowTest(t, model.StemLevels{Vocals: 1, Accompaniment: 1, Drums: 0.7})
+		defer tt.Close()
+		if err := tt.Click("Mute Drums"); err != nil {
+			t.Fatal(err)
+		}
+		waitForCondition(t, poster, func() bool { return store.StemLevels.Peek().Drums == 0 })
+		if _, ok := unmutedStems["stems.drums"]; !ok {
+			t.Fatal("muting drums did not save a snapshot")
+		}
+		tt.Frame()
+		clickStemSliderRight(t, tt, "Accompaniment")
+		waitForCondition(t, poster, func() bool { return store.StemLevels.Peek().Drums > 0.5 })
+		if _, ok := unmutedStems["stems.drums"]; ok {
+			t.Fatal("editing accompaniment left the overlapping drums snapshot in place")
+		}
+	})
+}
+
+func TestStemMixerAccompanimentEditKeepsUntouchedMuteSnapshot(t *testing.T) {
+	store, poster, tt, unmutedStems := newStemMixerRowTest(t, model.StemLevels{Vocals: 1, Accompaniment: 1, Drums: 0.3, Bass: 0.6, Other: 0.5})
+	defer tt.Close()
+	if err := tt.Click("Mute Drums"); err != nil {
+		t.Fatal(err)
+	}
+	waitForCondition(t, poster, func() bool { return store.StemLevels.Peek().Drums == 0 })
+	if _, ok := unmutedStems["stems.drums"]; !ok {
+		t.Fatal("muting drums did not save a snapshot")
+	}
+	tt.Frame()
+	clickStemSliderRight(t, tt, "Accompaniment")
+	waitForCondition(t, poster, func() bool { return store.StemLevels.Peek().Bass > 0.9 })
+	if err := tt.Click("Unmute Drums"); err != nil {
+		t.Fatal(err)
+	}
+	waitForCondition(t, poster, func() bool { return store.StemLevels.Peek().Drums > 0 })
+	if got := store.StemLevels.Peek().Drums; got != 0.3 {
+		t.Fatalf("unmute after untouched accompaniment edit = %v, want the saved 0.3", got)
+	}
+}
+
+func TestAccompanimentChannelRestoresTheFourStemMix(t *testing.T) {
+	store := appstate.NewStore(nil, func(fn func()) { fn() }, func() bool { return true })
+	mode := model.StemModeFour
+	snapshot := store.Playback.Peek()
+	snapshot.StemMode = &mode
+	store.Playback.Set(snapshot)
+	ch := accompanimentStem(store)
+	mix := model.StemLevels{Vocals: 1, Accompaniment: 1, Drums: 0.9, Bass: 0.5, Other: 0.3}
+	levels := mix
+	ch.write(&levels, 0)
+	if levels.Drums != 0 || levels.Bass != 0 || levels.Other != 0 || ch.read(levels) != 0 {
+		t.Fatalf("muting accompaniment left %+v", levels)
+	}
+	ch.restore(&levels, mix)
+	if levels != mix {
+		t.Fatalf("unmute gave %+v, want the mix back %+v", levels, mix)
+	}
+}
+
+func TestAccompanimentRestoreLeavesOtherStemModeFieldsAlone(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		mode   model.StemMode
+		levels model.StemLevels
+	}{
+		{name: "two stem", mode: model.StemModeTwo, levels: model.StemLevels{Accompaniment: 0, Drums: 0.7, Bass: 0.6, Other: 0.5}},
+		{name: "four stem", mode: model.StemModeFour, levels: model.StemLevels{Accompaniment: 0.4, Drums: 0, Bass: 0, Other: 0}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			store := appstate.NewStore(nil, func(fn func()) { fn() }, func() bool { return true })
+			snapshot := store.Playback.Peek()
+			snapshot.StemMode = &tc.mode
+			store.Playback.Set(snapshot)
+			levels := tc.levels
+			accompanimentStem(store).restore(&levels, model.StemLevels{})
+			if levels != tc.levels {
+				t.Fatalf("restore touched fields outside the current stem mode: %+v -> %+v", tc.levels, levels)
+			}
+		})
+	}
+}
+
+// The lyrics stage lives on from no song to a song and across songs, so
+// its backdrop and lyrics can fade; a YouTube video starts it over.
+func TestLyricsStageOutlivesSongChanges(t *testing.T) {
+	store, _ := newStageTestStore(&app.Services{})
+	idle := currentStageKey(store)
+	setPlaying(store, "song-1", 0, 10000)
+	first := currentStageKey(store)
+	setPlaying(store, "song-2", 0, 10000)
+	if second := currentStageKey(store); idle != first || first != second {
+		t.Fatalf("stage keys %+v → %+v → %+v rebuild the lyrics stage", idle, first, second)
+	}
+	setPlaying(store, "yt:a", 0, 10000)
+	a := currentStageKey(store)
+	setPlaying(store, "yt:b", 0, 10000)
+	if a == currentStageKey(store) {
+		t.Fatal("a new YouTube video should start the stage over")
 	}
 }

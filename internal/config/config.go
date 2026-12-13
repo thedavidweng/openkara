@@ -59,6 +59,15 @@ const (
 	LyricsAlignmentLeft   LyricsAlignment = "left"
 )
 
+// LyricsToolbarPosition places the lyrics toolbar within the room the
+// stage leaves it, as fractions of that room: 0, 0 is the top right corner
+// and 1, 1 the bottom left, so the toolbar keeps its corner as the stage
+// resizes.
+type LyricsToolbarPosition struct {
+	FromRight float32 `json:"from_right"`
+	FromTop   float32 `json:"from_top"`
+}
+
 type WindowState struct {
 	X          *int `json:"x,omitempty"`
 	Y          *int `json:"y,omitempty"`
@@ -82,6 +91,7 @@ type AppConfig struct {
 	HideUpgradeAll                      *bool                     `json:"hide_upgrade_all,omitempty"`
 	ModelVariant                        *model.ModelVariant       `json:"model_variant,omitempty"`
 	LyricsFontStep                      *int8                     `json:"lyrics_font_step,omitempty"`
+	LyricsToolbarPosition               *LyricsToolbarPosition    `json:"lyrics_toolbar_position,omitempty"`
 	ExecutionProvider                   *model.ExecutionProvider  `json:"execution_provider,omitempty"`
 	EqEnabled                           *bool                     `json:"eq_enabled,omitempty"`
 	EqGainsDB                           *[5]float32               `json:"eq_gains_db,omitempty"`
@@ -103,6 +113,7 @@ type AppConfig struct {
 	PendingMirrorRestore                bool                      `json:"pending_mirror_restore,omitempty"`
 	PendingMirrorRestoreActiveLibraryID *string                   `json:"pending_mirror_restore_active_library_id,omitempty"`
 	WindowState                         *WindowState              `json:"window_state,omitempty"`
+	DismissedBanners                    []string                  `json:"dismissed_banners,omitempty"`
 }
 
 func valOr[T any](p *T, def T) T {
@@ -118,6 +129,9 @@ func (c *AppConfig) EffectiveModelVariant() model.ModelVariant {
 }
 func (c *AppConfig) EffectiveLyricsFontStep() int8 {
 	return min(2, max(-2, valOr(c.LyricsFontStep, 0)))
+}
+func (c *AppConfig) EffectiveLyricsToolbarPosition() LyricsToolbarPosition {
+	return valOr(c.LyricsToolbarPosition, LyricsToolbarPosition{})
 }
 func (c *AppConfig) EffectiveEqEnabled() bool            { return valOr(c.EqEnabled, false) }
 func (c *AppConfig) EffectiveYoutubeSourceEnabled() bool { return valOr(c.YoutubeSourceEnabled, false) }
@@ -241,6 +255,7 @@ func (c *AppConfig) ActiveLibrary() *model.RegisteredLibrary {
 
 func cloneConfig(c AppConfig) AppConfig {
 	c.Libraries = append([]model.RegisteredLibrary(nil), c.Libraries...)
+	c.DismissedBanners = append([]string(nil), c.DismissedBanners...)
 	for i := range c.Libraries {
 		if c.Libraries[i].ConnectionConfig != nil {
 			connection := *c.Libraries[i].ConnectionConfig
@@ -289,8 +304,13 @@ func (m *Manager) Config() AppConfig {
 func (m *Manager) Update(fn func(*AppConfig)) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	fn(&m.cfg)
-	return saveLocked(m.dir, &m.cfg)
+	next := cloneConfig(m.cfg)
+	fn(&next)
+	if err := saveLocked(m.dir, &next); err != nil {
+		return err
+	}
+	m.cfg = next
+	return nil
 }
 func (m *Manager) Save() error {
 	m.mu.Lock()

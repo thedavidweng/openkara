@@ -6,6 +6,8 @@ import (
 	"image"
 	"math"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -19,7 +21,7 @@ func themeFor(store *appstate.Store) uikit.Theme {
 	if store == nil || store.DarkMode == nil {
 		return uikit.DarkTheme()
 	}
-	return uikit.ThemeForMode(store.DarkMode.Peek())
+	return uikit.AdaptiveTheme()
 }
 
 func isYouTubeSongID(songID string) bool { return strings.HasPrefix(songID, "yt:") }
@@ -82,12 +84,30 @@ func updatePlayback(store *appstate.Store, action string, fn func(context.Contex
 	})
 }
 
+var (
+	stageConfigSaveMu   sync.Mutex
+	stageConfigSaveTail = func() chan struct{} {
+		ch := make(chan struct{})
+		close(ch)
+		return ch
+	}()
+)
+
 func saveConfig(store *appstate.Store, mutate func(*config.AppConfig)) {
 	if store == nil || store.Services == nil || store.Services.Config == nil || mutate == nil {
 		return
 	}
 	manager := store.Services.Config
-	store.Run("Save settings", func(context.Context) error { return manager.Update(mutate) })
+	stageConfigSaveMu.Lock()
+	previous := stageConfigSaveTail
+	done := make(chan struct{})
+	stageConfigSaveTail = done
+	stageConfigSaveMu.Unlock()
+	store.Run("Save settings", func(context.Context) error {
+		<-previous
+		defer close(done)
+		return manager.Update(mutate)
+	})
 }
 
 type stageMode int
@@ -98,10 +118,12 @@ const (
 	stageYouTube
 )
 
+// stageKey picks what the stage shows. Only a YouTube video starts the
+// stage over with each song: the lyrics stage lives on across songs, so
+// its backdrop and lyrics fade from one song to the next.
 type stageKey struct {
-	mode         stageMode
-	songID       string
-	frameVersion uint64
+	mode   stageMode
+	songID string
 }
 
 func currentStageKey(store *appstate.Store) stageKey {
@@ -110,12 +132,10 @@ func currentStageKey(store *appstate.Store) stageKey {
 		return key
 	}
 	songID := snapshotSongID(store.Playback.Get())
-	key.songID = songID
 	if store.ActiveView.Get() == appstate.ViewYouTube || isYouTubeSongID(songID) {
-		key.mode = stageYouTube
-	} else if frame := store.CdgFrame.Get(); validCdgFrame(frame) {
+		key.mode, key.songID = stageYouTube, songID
+	} else if validCdgFrame(store.CdgFrame.Get()) {
 		key.mode = stageCDG
-		key.frameVersion = frame.FrameVersion
 	}
 	return key
 }
@@ -166,7 +186,12 @@ type stageAmbienceKey struct {
 	enabled bool
 	cdg     bool
 	playing bool
+	cover   int
 }
+
+// ambienceFade crossfades the cover backdrop as songs change and playback
+// starts or stops: slow enough to read as ambience, not as a cut.
+var ambienceFade = &ui.Transition{Animation: ui.Animation{Duration: 600 * time.Millisecond, Ease: ui.EaseInOut}, Opacity: true}
 
 func fillViewport(el ui.Element) ui.Element {
 	return el.Style(style.Position(style.Absolute), style.Left(0), style.Top(0), style.Right(0), style.Bottom(0), style.Width(style.Fill), style.Height(style.Fill))
@@ -180,26 +205,35 @@ func lyricsStage(store *appstate.Store, theme uikit.Theme, audience bool) {
 	root := ui.Box().Style(style.Width(style.Fill), style.Height(style.Fill), style.Position(style.Relative), style.Background(background), style.Overflow(style.Clip))
 	root.Children(func() {
 		ui.Show(!audience, func() {
-			ui.DynamicOn(func() stageAmbienceKey {
+			// The backdrop changes only when its picture does: covers loading
+			// elsewhere in the library leave it alone, so it never fades to itself.
+			shown := ui.NewSignal[*ui.Bitmap](nil)
+			ui.Watch(func() stageAmbienceKey {
 				song := store.CurrentSong.Get()
-				key := stageAmbienceKey{enabled: store.CoverArtBackdrop.Get(), playing: store.Playback.Get().SongID != nil}
-				_ = appstate.CoverArtVersion.Get()
+				key := stageAmbienceKey{enabled: store.CoverArtBackdrop.Get(), playing: store.Playback.Get().SongID != nil, cover: appstate.CoverArtVersion.Get()}
 				if song != nil {
 					key.songID, key.cdg = song.Hash, song.IsMediaG()
 				}
 				key.cdg = key.cdg || validCdgFrame(store.CdgFrame.Get())
 				return key
-			}, func(key stageAmbienceKey) {
+			}, func(key stageAmbienceKey, _ stageAmbienceKey) {
 				bitmap := ambientCoverBitmap(store, store.CurrentSong.Peek())
-				if !key.enabled || !key.playing || key.cdg || bitmap == nil {
+				if !key.enabled || !key.playing || key.cdg {
+					bitmap = nil
+				}
+				if bitmap != shown.Peek() {
+					shown.Set(bitmap)
+				}
+			})
+			ui.DynamicOn(shown.Get, func(bitmap *ui.Bitmap) {
+				if bitmap == nil {
 					return
 				}
-				fillViewport(ui.Image(bitmap).Fit(ui.Cover).Element).Style(style.Scale(1.25), style.Origin(0.5, 0.5))
-				scrim := style.RGBA(248, 248, 250, 0.82)
-				if theme.Name == "openkara-dark" {
-					scrim = style.RGBA(12, 12, 14, 0.78)
-				}
-				fillViewport(ui.Box()).Style(style.Background(scrim))
+				fillViewport(ui.Box()).Style(ui.Animate(ambienceFade), style.Enter(style.Opacity(0)), style.Exit(style.Opacity(0))).Children(func() {
+					fillViewport(ui.Image(bitmap).Fit(ui.Cover).Element).Style(style.Scale(1.25), style.Origin(0.5, 0.5))
+					scrim := style.LightDark(style.RGBA(248, 248, 250, 0.82), style.RGBA(12, 12, 14, 0.78))
+					fillViewport(ui.Box()).Style(style.Background(scrim))
+				})
 			})
 		})
 		lyricsPanel(store, audience).Style(style.Position(style.Relative), style.Width(style.Fill), style.Height(style.Fill), style.ZIndex(10))

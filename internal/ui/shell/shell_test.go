@@ -346,6 +346,31 @@ func TestWindowChromeImportFollowsLocale(t *testing.T) {
 	}
 }
 
+func TestWindowChromeTooltipsShowShortcuts(t *testing.T) {
+	store := testStore()
+	tester := ui.NewTester(func() { WindowChrome(store, ChromeSlots{ForceCustomBar: true}) }, 900, 90)
+	defer tester.Close()
+	tester.Frame()
+	for _, c := range []struct {
+		label string
+		key   ui.Key
+	}{{"Toggle sidebar", ui.KeyB}, {"Import", ui.KeyO}, {"Settings", ui.KeyComma}} {
+		keys := ui.ShortcutText(ui.Cmd, c.key)
+		if err := tester.Hover(c.label); err != nil {
+			t.Fatal(err)
+		}
+		tester.Advance(time.Second)
+		if !tester.HasExactText(keys) {
+			t.Errorf("%s tooltip lacks %q: %v", c.label, keys, tester.Texts())
+		}
+		if access, _ := tester.AccessByRole(ui.RoleButton, c.label); access.KeyShortcuts != keys {
+			t.Errorf("%s key shortcut = %q, want %q", c.label, access.KeyShortcuts, keys)
+		}
+		tester.MoveTo(ui.Point{X: 450, Y: 80})
+		tester.Advance(time.Second)
+	}
+}
+
 func TestWindowChromeMacHasEmptyCenterDragRegion(t *testing.T) {
 	if runtime.GOOS != "darwin" {
 		t.Skip("macOS chrome is only used on darwin")
@@ -531,8 +556,8 @@ func TestAlphabetRailRenderConditions(t *testing.T) {
 	if !ok {
 		t.Fatalf("beta row is missing")
 	}
-	if alpha.H < 54.5 || alpha.H > 55.5 {
-		t.Fatalf("song row height = %v, want the measured 55px compact row", alpha.H)
+	if alpha.H < 47.5 || alpha.H > 48.5 {
+		t.Fatalf("song row height = %v, want the 48px row (36px artwork + 6px padding)", alpha.H)
 	}
 	if gap := beta.Y - (alpha.Y + alpha.H); gap < 3.5 || gap > 4.5 {
 		t.Fatalf("song row gap = %v, want 4px", gap)
@@ -753,6 +778,45 @@ func TestShiftedLyricsFontShortcutIsBound(t *testing.T) {
 	if got := store.LyricsFontSize.Peek(); got != 36 {
 		t.Fatalf("Cmd/Ctrl+Shift+= lyrics font size = %v, want 36", got)
 	}
+}
+
+func TestLyricsFontShortcutsUseStepperLimitsAndPersist(t *testing.T) {
+	store := testStore()
+	manager, err := config.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	store.Services.Config = manager
+	store.LyricsFontSize.Set(24)
+	key := func(k ui.Key) bool {
+		return HandleKeyEvent(store, ui.KeyEvent{Key: k, Mods: ui.Cmd})
+	}
+	if !key(ui.KeyMinus) || store.LyricsFontSize.Peek() != 24 {
+		t.Fatalf("decrease at XS = %v, want the size to stay at 24", store.LyricsFontSize.Peek())
+	}
+	if !key(ui.KeyEqual) || store.LyricsFontSize.Peek() != 28 {
+		t.Fatalf("increase from XS = %v, want 28", store.LyricsFontSize.Peek())
+	}
+	waitForSavedStep := func(want int8) {
+		t.Helper()
+		deadline := time.Now().Add(2 * time.Second)
+		for time.Now().Before(deadline) {
+			cfg := manager.Config()
+			if cfg.EffectiveLyricsFontStep() == want {
+				return
+			}
+			time.Sleep(time.Millisecond)
+		}
+		cfg := manager.Config()
+		if got := cfg.EffectiveLyricsFontStep(); got != want {
+			t.Fatalf("saved lyrics font step = %d, want %d", got, want)
+		}
+	}
+	waitForSavedStep(-1)
+	if !key(ui.Key0) || store.LyricsFontSize.Peek() != 32 {
+		t.Fatalf("reset = %v, want 32", store.LyricsFontSize.Peek())
+	}
+	waitForSavedStep(0)
 }
 
 func TestSpaceDoesNothingWithoutATrackOrQueue(t *testing.T) {
@@ -1191,7 +1255,7 @@ func TestPlaylistCreateButtonMatchesMainAccessibleName(t *testing.T) {
 	tester := ui.NewTester(func() { Sidebar(store) }, 720, 720)
 	defer tester.Close()
 	tester.Frame()
-	info, ok := tester.AccessNamed("+ New Playlist…")
+	info, ok := tester.AccessNamed("New Playlist…")
 	if !ok || info.Role != ui.RoleButton {
 		t.Fatalf("create playlist button mismatch: %#v", info)
 	}
@@ -1440,5 +1504,49 @@ func TestLibrarySortingUsesImportedAtAsTieBreaker(t *testing.T) {
 	sorted := filteredSortedSongs(songs, "", config.LibrarySortTitleAsc)
 	if sorted[0].Hash != "new" {
 		t.Fatalf("title tie did not use newest import first: %#v", sorted)
+	}
+}
+
+func TestSongRowKeepsItsHeightWhileABatchSeparates(t *testing.T) {
+	store := testStore()
+	seedSongs(store)
+	tester := ui.NewTester(func() { Sidebar(store) }, 320, 720)
+	defer tester.Close()
+	tester.Frame()
+	before, ok := tester.AccessNamed("Alpha")
+	if !ok {
+		t.Fatal("song row is missing")
+	}
+	current := "a"
+	store.BatchSeparation.Set(model.BatchSeparationStatus{Total: 3, CurrentSongID: &current, CurrentPercent: 46})
+	store.SeparationProgress.Set(map[string]model.SeparationStatus{"a": {SongID: "a", State: model.SeparationRunning, Percent: 46}})
+	tester.Frame()
+	after, _ := tester.AccessNamed("Alpha")
+	if after.Bounds.H != before.Bounds.H {
+		t.Fatalf("row height changed from %v to %v while separating", before.Bounds.H, after.Bounds.H)
+	}
+	if !tester.HasText("46%") {
+		t.Fatal("running separation shows no percentage")
+	}
+}
+
+// The list restyles a chosen row as the focus comes and goes; the row's
+// own look must outlive that, or it jumps as the focus leaves.
+func TestChosenSongRowKeepsItsLookAsTheFocusLeaves(t *testing.T) {
+	store := testStore()
+	seedSongs(store)
+	tester := ui.NewTester(func() { Sidebar(store) }, 320, 720)
+	defer tester.Close()
+	tester.Frame()
+	before, _ := tester.Find("2:00")
+	if err := tester.Click("Alpha"); err != nil {
+		t.Fatal(err)
+	}
+	if err := tester.Focus("Search"); err != nil {
+		t.Fatal(err)
+	}
+	tester.Frame()
+	if after, _ := tester.Find("2:00"); after != before {
+		t.Fatalf("duration moved from %+v to %+v as the focus left the list", before, after)
 	}
 }

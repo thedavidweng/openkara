@@ -11,6 +11,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/thedavidweng/openkara/internal/app"
 	"github.com/thedavidweng/openkara/internal/audio"
@@ -127,6 +128,7 @@ type Store struct {
 	ThemePreference                           *ui.Signal[config.ThemePreference]
 	DarkMode, CoverArtBackdrop                *ui.Signal[bool]
 	HideBatchSeparate, HideUpgradeAll         *ui.Signal[bool]
+	DismissedBanners                          *ui.Signal[[]string]
 	IsFullscreen                              *ui.Signal[bool]
 
 	Songs           *ui.Signal[[]model.Song]
@@ -162,6 +164,7 @@ type Store struct {
 	LyricsFontSize                                *ui.Signal[float32]
 	LyricsOffsetMs                                *ui.Signal[int64]
 	LyricsAlign                                   *ui.Signal[config.LyricsAlignment]
+	LyricsToolbarPosition                         *ui.Signal[config.LyricsToolbarPosition]
 	PlainTextPage                                 *ui.Signal[model.PlainTextPageState]
 
 	SeparationProgress *ui.Signal[map[string]model.SeparationStatus]
@@ -301,6 +304,7 @@ func newStore(services *app.Services, post MainThreadPoster, watchers bool, syst
 		ActiveMonitorID: ui.NewSignal(""), SearchQuery: ui.NewSignal(""), SortMode: ui.NewSignal(cfg.EffectiveLibrarySortMode()),
 		DarkMode: ui.NewSignal(dark), ThemePreference: ui.NewSignal(themePreference), CoverArtBackdrop: ui.NewSignal(cfg.EffectiveCoverArtBackdrop()),
 		HideBatchSeparate: ui.NewSignal(cfg.EffectiveHideBatchSeparate()), HideUpgradeAll: ui.NewSignal(cfg.EffectiveHideUpgradeAll()),
+		DismissedBanners:  dataSignal(cfg.DismissedBanners),
 		AudioOutputDevice: ui.NewSignal(stringValue(cfg.OutputDeviceID)), IsFullscreen: ui.NewSignal(false),
 		Locale: ui.NewSignal(locale),
 
@@ -322,7 +326,7 @@ func newStore(services *app.Services, post MainThreadPoster, watchers bool, syst
 		Lyrics: dataSignal[*model.LyricsDocument](nil), RomanizedLines: ui.NewSignal[*RomanizationResult](nil), LyricsLoading: ui.NewSignal(false),
 		LyricsFontSize: ui.NewSignal(float32(32 + 4*cfg.EffectiveLyricsFontStep())), LyricsOffsetMs: ui.NewSignal(int64(0)),
 		LyricsAlign: ui.NewSignal(lyricsAlignment), LyricsRomanization: ui.NewSignal(cfg.EffectiveLyricsRomanizationEnabled()),
-		LyricsBlur: ui.NewSignal(cfg.EffectiveLyricsBlurInactive()), PlainTextPage: dataSignal(model.PlainTextPageState{ActiveLineIndex: -1}),
+		LyricsBlur: ui.NewSignal(cfg.EffectiveLyricsBlurInactive()), LyricsToolbarPosition: ui.NewSignal(cfg.EffectiveLyricsToolbarPosition()), PlainTextPage: dataSignal(model.PlainTextPageState{ActiveLineIndex: -1}),
 
 		SeparationProgress: dataSignal(map[string]model.SeparationStatus{}), BatchSeparation: dataSignal(model.BatchSeparationStatus{}),
 		ModelBootstrap: dataSignal(model.ModelBootstrapStatus{State: model.ModelBootstrapPending}),
@@ -934,21 +938,33 @@ func PlaybackMediaKeyFor(snapshot model.PlaybackSnapshot, positionMS uint64) Pla
 	return PlaybackMediaKey{SongID: stringValue(snapshot.SongID), Generation: snapshot.TransportGeneration, PositionMS: positionMS, State: snapshot.State}
 }
 
+// nativeTheme is MyGo's theme with OpenKara's quieter control edges:
+// hairline borders and 8 px corners, as in modern desktop design systems.
+func nativeTheme(dark bool, prefs ui.Preferences) *ui.Theme {
+	t := *ui.LightTheme()
+	t.Surface, t.SurfaceHover, t.SurfacePressed = style.Hex("#ffffff"), style.Hex("#f4f4f5"), style.Hex("#e9e9ec")
+	t.Border = style.Hex("#e4e4e7")
+	if dark {
+		t = *ui.DarkTheme()
+		t.Border = style.Hex("#323236")
+	}
+	t.Radius = 8
+	return t.WithPreferences(prefs)
+}
+
 // InstallNativeTheme applies the saved appearance to the current window and
 // keeps system mode synchronized with the desktop appearance.
 func InstallNativeTheme(s *Store) {
-	apply := func(preference config.ThemePreference) {
-		switch preference {
-		case config.ThemeLight:
-			ui.Current().SetTheme(ui.LightTheme())
-		case config.ThemeDark:
-			ui.Current().SetTheme(ui.DarkTheme())
+	c := ui.Current()
+	ui.Effect(func() {
+		prefs := c.Preferences()
+		switch s.ThemePreference.Get() {
+		case config.ThemeLight, config.ThemeDark:
+			c.SetTheme(nativeTheme(s.DarkMode.Get(), prefs))
 		default:
-			ui.Current().SetTheme(nil)
+			c.SetThemes(nativeTheme(false, prefs), nativeTheme(true, prefs))
 		}
-	}
-	apply(s.ThemePreference.Peek())
-	ui.Watch(s.ThemePreference.Get, func(preference, _ config.ThemePreference) { apply(preference) })
+	})
 	ui.Watch(func() bool { return ui.Current().Theme().Dark }, func(dark, _ bool) {
 		if s.ThemePreference.Peek() == config.ThemeSystem && s.DarkMode.Peek() != dark {
 			s.DarkMode.Set(dark)
