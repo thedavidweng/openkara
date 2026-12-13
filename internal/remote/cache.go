@@ -132,8 +132,13 @@ func readStoreRange(ctx context.Context, store Store, path string, off, n int64)
 	return io.ReadAll(r)
 }
 
+// cacheBlock is the unit a cache miss fetches. Decoders read small, scattered
+// pieces (an Ogg reader walks back from the end in 50-byte steps); fetching
+// whole aligned blocks turns hundreds of remote round trips into a few.
+const cacheBlock = 1 << 20
+
 // Read returns cached bytes when they fully cover the request, otherwise it
-// fetches and durably caches the missing window.
+// fetches and durably caches the aligned blocks around the missing window.
 func (c *MediaCache) Read(ctx context.Context, provider Store, libraryID, relativePath, revision string, expectedSize uint64, offset, length uint64) ([]byte, error) {
 	if length == 0 {
 		return []byte{}, nil
@@ -154,8 +159,9 @@ func (c *MediaCache) Read(ctx context.Context, provider Store, libraryID, relati
 			n, readErr := file.ReadAt(data, int64(offset))
 			_ = file.Close()
 			if readErr == nil || errors.Is(readErr, io.EOF) {
+				// Persisted with the next fetch; a lost access time only ages
+				// the entry for eviction.
 				entry.LastAccessMS = time.Now().UnixMilli()
-				_ = c.saveLocked()
 				c.mu.Unlock()
 				return data[:n], nil
 			}
@@ -166,15 +172,20 @@ func (c *MediaCache) Read(ctx context.Context, provider Store, libraryID, relati
 	}
 	c.mu.Unlock()
 
-	chunk, err := readStoreRange(ctx, provider, relativePath, int64(offset), int64(length))
+	start, end := offset, offset+length
+	if expectedSize != 0 {
+		start = offset / cacheBlock * cacheBlock
+		end = min((end+cacheBlock-1)/cacheBlock*cacheBlock, expectedSize)
+	}
+	chunk, err := readStoreRange(ctx, provider, relativePath, int64(start), int64(end-start))
 	if err != nil {
 		return nil, err
 	}
-	if uint64(len(chunk)) > length {
+	if uint64(len(chunk)) > end-start {
 		return nil, fmt.Errorf("%w: provider returned too many range bytes", ErrIntegrity)
 	}
 	if expectedSize == 0 {
-		expectedSize = offset + uint64(len(chunk))
+		expectedSize = start + uint64(len(chunk))
 		key = cacheKey(libraryID, relativePath, revision, expectedSize)
 	}
 	c.mu.Lock()
@@ -186,7 +197,7 @@ func (c *MediaCache) Read(ctx context.Context, provider Store, libraryID, relati
 	}
 	file, err := c.ensureFile(entry)
 	if err == nil && len(chunk) != 0 {
-		_, err = file.WriteAt(chunk, int64(offset))
+		_, err = file.WriteAt(chunk, int64(start))
 	}
 	if file != nil {
 		_ = file.Close()
@@ -194,13 +205,16 @@ func (c *MediaCache) Read(ctx context.Context, provider Store, libraryID, relati
 	if err != nil {
 		return nil, err
 	}
-	entry.Ranges = normalizeRanges(append(entry.Ranges, [2]uint64{offset, offset + uint64(len(chunk))}))
+	entry.Ranges = normalizeRanges(append(entry.Ranges, [2]uint64{start, start + uint64(len(chunk))}))
 	entry.LastAccessMS = time.Now().UnixMilli()
 	if err := c.saveLocked(); err != nil {
 		return nil, err
 	}
 	c.evictLocked()
-	return chunk, nil
+	if uint64(len(chunk)) <= offset-start {
+		return []byte{}, nil
+	}
+	return chunk[offset-start : min(uint64(len(chunk)), offset-start+length)], nil
 }
 func (c *MediaCache) setPinned(ctx context.Context, libraryID, relativePath string, pinned bool) error {
 	if err := ctx.Err(); err != nil {
