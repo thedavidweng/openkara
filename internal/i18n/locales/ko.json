@@ -950,7 +950,7 @@
       "label": "동기화 상태",
       "refresh": "새로 고침",
       "checkingFiles": "파일 확인 중… {{checked}}/{{total}}",
-      "reconcileResult": "노래 {{added}}곡 추가, {{missing}}개 누락",
+      "reconcileResult_other": "노래 {{count}}곡 추가, {{missing}}개 누락",
       "upToDate": "동기화 완료",
       "publishing": "동기화 중…",
       "offline": "오프라인 · 변경 사항이 이 기기에 저장됨",

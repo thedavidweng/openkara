@@ -952,7 +952,7 @@ func librarySyncStatus(store *appstate.Store, theme uikit.Theme) {
 				label = tr(store, "settings.remoteStatus.checkingFiles", map[string]any{"checked": progress.Checked, "total": progress.Total})
 				color = theme.TextDim
 			} else if progress.Finished {
-				label = tr(store, "settings.remoteStatus.reconcileResult", map[string]any{"added": progress.AddedSongs, "missing": progress.MissingEntries})
+				label = trCount(store, "settings.remoteStatus.reconcileResult", progress.AddedSongs, map[string]any{"missing": progress.MissingEntries})
 			}
 			txt(label, 11, color, s.Padding(0, 6.5, 4.875, 6.5))
 		})

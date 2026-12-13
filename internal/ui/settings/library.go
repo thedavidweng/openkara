@@ -442,7 +442,7 @@ func syncStatusSection(store *appstate.Store, theme uikit.Theme, integrity *ui.S
 						ui.Text(func() string {
 							store.Locale.Get()
 							progress := store.RemoteReconcile.Get()
-							return tr(store, "settings.remoteStatus.reconcileResult", map[string]any{"added": progress.AddedSongs, "missing": progress.MissingEntries})
+							return trCount(store, "settings.remoteStatus.reconcileResult", progress.AddedSongs, map[string]any{"missing": progress.MissingEntries})
 						}).Style(style.FontSize(theme.Type.Caption+1), style.TextColor(theme.TextDim))
 					})
 					ui.Show(func() bool {

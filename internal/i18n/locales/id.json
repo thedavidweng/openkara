@@ -950,7 +950,7 @@
       "label": "Status sinkronisasi",
       "refresh": "Muat ulang",
       "checkingFiles": "Memeriksa file… {{checked}} dari {{total}}",
-      "reconcileResult": "{{added}} lagu ditambahkan, {{missing}} hilang",
+      "reconcileResult_other": "{{count}} lagu ditambahkan, {{missing}} hilang",
       "upToDate": "Sudah tersinkron",
       "publishing": "Mengunggah perubahan…",
       "offline": "Sedang offline. Perubahan tersimpan di perangkat ini.",

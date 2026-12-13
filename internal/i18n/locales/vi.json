@@ -950,7 +950,7 @@
       "label": "Trạng thái đồng bộ",
       "refresh": "Làm mới",
       "checkingFiles": "Đang kiểm tra tệp… {{checked}} trên {{total}}",
-      "reconcileResult": "Đã thêm {{added}} bài hát, thiếu {{missing}}",
+      "reconcileResult_other": "Đã thêm {{count}} bài hát, thiếu {{missing}}",
       "upToDate": "Đã đồng bộ",
       "publishing": "Đang đồng bộ…",
       "offline": "Ngoại tuyến – đã lưu thay đổi trên thiết bị này",

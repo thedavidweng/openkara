@@ -950,7 +950,7 @@
       "label": "同期状況",
       "refresh": "更新",
       "checkingFiles": "ファイルを確認中… {{checked}}/{{total}}",
-      "reconcileResult": "追加 {{added}} 曲、不足 {{missing}} 件",
+      "reconcileResult_other": "追加 {{count}} 曲、不足 {{missing}} 件",
       "upToDate": "最新の状態",
       "publishing": "変更を同期中…",
       "offline": "オフライン（変更はこのデバイスに保存済み）",

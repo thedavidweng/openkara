@@ -950,7 +950,7 @@
       "label": "同步狀態",
       "refresh": "重新整理",
       "checkingFiles": "正在檢查檔案… {{checked}}/{{total}}",
-      "reconcileResult": "已新增 {{added}} 首歌曲，{{missing}} 首遺失",
+      "reconcileResult_other": "已新增 {{count}} 首歌曲，{{missing}} 首遺失",
       "upToDate": "已同步",
       "publishing": "正在上傳…",
       "offline": "離線，變更已儲存在這部裝置上",

@@ -950,7 +950,7 @@
       "label": "สถานะการซิงค์",
       "refresh": "รีเฟรช",
       "checkingFiles": "กำลังตรวจสอบไฟล์… {{checked}} จาก {{total}}",
-      "reconcileResult": "เพิ่ม {{added}} เพลง ขาด {{missing}} รายการ",
+      "reconcileResult_other": "เพิ่ม {{count}} เพลง ขาด {{missing}} รายการ",
       "upToDate": "ซิงค์เป็นปัจจุบันแล้ว",
       "publishing": "กำลังส่งการเปลี่ยนแปลง…",
       "offline": "ออฟไลน์ (บันทึกการเปลี่ยนแปลงไว้บนอุปกรณ์นี้แล้ว)",

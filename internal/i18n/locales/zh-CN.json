@@ -998,7 +998,7 @@
       "label": "同步状态",
       "refresh": "刷新",
       "checkingFiles": "正在检查文件… {{checked}}/{{total}}",
-      "reconcileResult": "已添加 {{added}} 首歌曲，{{missing}} 首缺失",
+      "reconcileResult_other": "已添加 {{count}} 首歌曲，{{missing}} 首缺失",
       "upToDate": "已是最新",
       "publishing": "正在发布…",
       "offline": "离线。修改已保存在这台设备上。",
