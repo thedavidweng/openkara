@@ -41,7 +41,12 @@ func parseXMLTree(raw string) (*xmlNode, error) {
 	var textNode *xmlNode
 	flushText := func() {
 		if textNode != nil {
-			textNode.parts = append(textNode.parts, xmlPart{text: textBuf.String()})
+			// Whitespace-only runs containing a line break are pretty-print
+			// indentation; dropping them at flush time keeps the parts list
+			// lean while preserving line breaks embedded in real text.
+			if text := textBuf.String(); !isPrettyPrintSpace(text) {
+				textNode.parts = append(textNode.parts, xmlPart{text: text})
+			}
 			textBuf.Reset()
 			textNode = nil
 		}
@@ -67,9 +72,6 @@ func parseXMLTree(raw string) (*xmlNode, error) {
 			stack = append(stack, node)
 		case xml.CharData:
 			if len(stack) == 0 {
-				continue
-			}
-			if isPrettyPrintSpace(string(token)) {
 				continue
 			}
 			node := stack[len(stack)-1]
