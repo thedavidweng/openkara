@@ -180,6 +180,9 @@ func (s *Service) providerFor(ctx context.Context, lib model.RegisteredLibrary) 
 		if err != nil {
 			return nil, err
 		}
+		if *lib.Provider == model.RemoteProviderGoogleDrive && googleDriveSecretNeedsReauthorization(secret) {
+			return nil, errors.New("google drive authorization needs access to all files in the library folder")
+		}
 		clientSecret := oauthClientSecret(*lib.Provider, secret)
 		if clientSecret == nil {
 			clientSecret = bundledSecret
