@@ -656,11 +656,22 @@ func importLyrics(source, embedded, songHash string, now int64) *cache.LyricsCac
 }
 
 func finishImportSong(song *model.Song, source string, m mediaMetadata, root *Root, covers *artworkDedupe, now int64) preparedImport {
+	return finishImportSongWithSidecars(song, source, m, root, covers, now, true)
+}
+
+func finishImportSongWithSidecars(song *model.Song, source string, m mediaMetadata, root *Root, covers *artworkDedupe, now int64, sidecars bool) preparedImport {
 	if song.CoverArt != nil {
 		if d, err := covers.Generate(root, song.CoverArt); err == nil {
 			song.ArtworkThumbPath = &d.ThumbPath
 			song.ArtworkPreviewPath = d.PreviewPath
 		}
+	}
+	if !sidecars {
+		var lyrics *cache.LyricsCacheEntry
+		if strings.TrimSpace(m.Lyrics) != "" {
+			lyrics = &cache.LyricsCacheEntry{SongHash: song.Hash, LRC: m.Lyrics, Source: "embedded", FetchedAt: now}
+		}
+		return preparedImport{source: source, song: song, lyrics: lyrics}
 	}
 	return preparedImport{source: source, song: song, lyrics: importLyrics(source, m.Lyrics, song.Hash, now)}
 }
@@ -730,6 +741,55 @@ func prepareImportItem(job importJob, root *Root, covers *artworkDedupe, now int
 	song := importedSong(audioHash, m, title, now, ext)
 	song.FilePath = sptr("media/" + audioHash + "." + ext)
 	return finishImportSong(&song, a, m, root, covers, now)
+}
+
+// ImportRemoteAudioObject imports one already-present remote audio object into
+// root's database without copying or renaming that object. Metadata, hashing,
+// embedded lyrics and artwork use the same import helpers as local imports.
+func ImportRemoteAudioObject(ctx context.Context, root *Root, db *cache.DB, audio io.ReadSeeker, objectPath string) (*model.Song, error) {
+	if root == nil || db == nil || audio == nil {
+		return nil, errors.New("remote audio import is incomplete")
+	}
+	if !validManagedPath(objectPath, map[string]bool{"media": true}) {
+		return nil, fmt.Errorf("invalid remote media object path %q", objectPath)
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if _, err := audio.Seek(0, io.SeekStart); err != nil {
+		return nil, err
+	}
+	h := sha256.New()
+	if _, err := io.Copy(h, audio); err != nil {
+		return nil, err
+	}
+	if _, err := audio.Seek(0, io.SeekStart); err != nil {
+		return nil, err
+	}
+	ext := extOf(objectPath)
+	m, err := readMetadataReader(audio, ext)
+	if err != nil {
+		return nil, err
+	}
+	title := m.Title
+	if title == nil {
+		v := strings.TrimSuffix(filepath.Base(objectPath), filepath.Ext(objectPath))
+		title = &v
+	}
+	now := time.Now().Unix()
+	song := importedSong(hex.EncodeToString(h.Sum(nil)), m, title, now, ext)
+	song.FilePath = sptr(objectPath)
+	prepared := finishImportSongWithSidecars(&song, objectPath, m, root, newArtworkDedupe(), now, false)
+	errs := db.BatchImportSongs(ctx, []cache.ImportBatchItem{{Song: prepared.song, Lyrics: prepared.lyrics}})
+	if len(errs) != 1 {
+		return nil, errors.New("remote audio import did not return a result")
+	}
+	if errs[0] != nil {
+		return nil, errs[0]
+	}
+	returned := *prepared.song
+	absolutizeSongArtwork(root, &returned)
+	return &returned, nil
 }
 
 func (s *Service) ImportSongs(ctx context.Context, paths []string, options model.ImportSongsOptions) (model.ImportSongsResult, error) {
