@@ -157,6 +157,23 @@ func (s *FileStore) Delete(ctx context.Context, objectPath string) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
+	if objectPath == "" {
+		return s.DeleteFolderIfEmpty(ctx, objectPath)
+	}
+	p, err := s.path(objectPath)
+	if err != nil {
+		return err
+	}
+	if err := os.Remove(p); err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	return nil
+}
+
+func (s *FileStore) DeleteFolderIfEmpty(ctx context.Context, objectPath string) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	p, err := s.path(objectPath)
 	if err != nil {
 		return err
@@ -164,7 +181,13 @@ func (s *FileStore) Delete(ctx context.Context, objectPath string) error {
 	if objectPath == "" {
 		p = s.Root
 	}
-	if err := os.RemoveAll(p); err != nil {
+	if err := os.Remove(p); err != nil {
+		if os.IsNotExist(err) {
+			return nil
+		}
+		if entries, readErr := os.ReadDir(p); readErr == nil && len(entries) != 0 {
+			return nil
+		}
 		return err
 	}
 	return nil

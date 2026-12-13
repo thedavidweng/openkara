@@ -599,7 +599,11 @@
       "folder": "폴더",
       "icloudSection": "동기화",
       "addLibraryTitle": "라이브러리 추가",
-      "addAction": "추가"
+      "addAction": "추가",
+      "googleDriveSignInNotConfigured": "이 빌드에는 Google Drive 로그인이 설정되어 있지 않아요.",
+      "driveNeedsAllFilesAccess": "이 라이브러리는 Google Drive 폴더 안의 모든 파일에 접근해야 해요. 동기화를 계속하려면 다시 승인해 주세요.",
+      "snapshotChoiceNeeded": "이 폴더의 Google Drive에 openkara.db가 여러 개 있어요. 이 라이브러리가 사용할 복사본을 선택해 주세요.",
+      "useSnapshotCopy": "이 복사본 사용"
     },
     "stemMode": {
       "label": "스템 분리 모드",

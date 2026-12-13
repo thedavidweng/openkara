@@ -600,7 +600,11 @@
       "folder": "Map",
       "icloudSection": "Synchronisatie",
       "addLibraryTitle": "Bibliotheek toevoegen",
-      "addAction": "Toevoegen"
+      "addAction": "Toevoegen",
+      "googleDriveSignInNotConfigured": "Deze build heeft geen Google Drive-login geconfigureerd.",
+      "driveNeedsAllFilesAccess": "Deze bibliotheek heeft toegang nodig tot alle bestanden in de bijbehorende Google Drive-map. Autoriseer opnieuw om te blijven synchroniseren.",
+      "snapshotChoiceNeeded": "Google Drive bevat meer dan één openkara.db in deze map. Kies welke kopie deze bibliotheek moet gebruiken.",
+      "useSnapshotCopy": "Deze kopie gebruiken"
     },
     "stemMode": {
       "label": "Sporenscheidingsmodus",

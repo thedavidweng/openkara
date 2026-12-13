@@ -55,7 +55,7 @@ func priorityBannerSpec(store *appstate.Store) *bannerSpec {
 		}
 		return spec
 	}
-	if store.RemoteState.Get() == remote.StateChoiceNeeded {
+	if store.RemoteState.Get() == remote.StateChoiceNeeded && !remoteSnapshotChoicePending(store) {
 		keepKey, useKey := "settings.remoteDiagnostics.conflictKeepLocal", "settings.remoteDiagnostics.conflictUseRemote"
 		if runtime.GOOS != "darwin" {
 			keepKey, useKey = "settings.remoteStatus.conflictKeepComputer", "settings.remoteStatus.conflictUseOther"

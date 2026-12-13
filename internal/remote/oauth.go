@@ -24,7 +24,8 @@ import (
 )
 
 const (
-	googleDriveScope        = "openid email https://www.googleapis.com/auth/drive.file"
+	googleDriveFullScope    = "https://www.googleapis.com/auth/drive"
+	googleDriveScope        = "openid email " + googleDriveFullScope
 	googleDriveAuthURL      = "https://accounts.google.com/o/oauth2/v2/auth"
 	googleDriveTokenURL     = "https://oauth2.googleapis.com/token"
 	dropboxAuthURL          = "https://www.dropbox.com/oauth2/authorize"
@@ -77,6 +78,7 @@ type oauthSecret struct {
 	AccessToken            string  `json:"access_token"`
 	RefreshToken           string  `json:"refresh_token"`
 	AccessTokenExpiresAtMS *int64  `json:"access_token_expires_at_ms"`
+	Scope                  string  `json:"scope,omitempty"`
 }
 
 func oauthClientSecret(provider model.RemoteProvider, secret oauthSecret) *string {
@@ -114,6 +116,7 @@ type oauthTokenResponse struct {
 	RefreshToken string `json:"refresh_token"`
 	ExpiresIn    int64  `json:"expires_in"`
 	AccountID    string `json:"account_id"`
+	Scope        string `json:"scope"`
 	Error        string `json:"error"`
 	ErrorDesc    string `json:"error_description"`
 }
@@ -228,6 +231,9 @@ func (m *oauthTokenManager) token(ctx context.Context) (string, error) {
 		m.secret.RefreshToken = response.RefreshToken
 	}
 	m.secret.AccessTokenExpiresAtMS = tokenExpiryMS(response.ExpiresIn)
+	if response.Scope != "" {
+		m.secret.Scope = response.Scope
+	}
 	if err := saveOAuthSecret(m.store, m.libraryID, m.secret); err != nil {
 		return "", err
 	}
@@ -242,6 +248,7 @@ type authSession struct {
 	authorizationURL          string
 	accessToken, refreshToken string
 	expiresTokenMS            *int64
+	scope                     string
 	accountID                 string
 	err                       error
 	server                    *http.Server
@@ -264,6 +271,7 @@ func (s *authSession) complete(result oauthTokenResponse, accountID string) {
 		s.refreshToken = result.RefreshToken
 	}
 	s.expiresTokenMS = tokenExpiryMS(result.ExpiresIn)
+	s.scope = result.Scope
 	s.accountID = firstNonempty(accountID, result.AccountID, s.sessionID)
 	s.state = model.RemoteAuthReady
 }
@@ -377,6 +385,19 @@ func startLoopbackOAuthSession(ctx context.Context, provider model.RemoteProvide
 	}
 	session.authorizationURL = endpointEnv(spec.authEnv, spec.authURL) + separator + query.Encode()
 	return session, nil
+}
+
+func oauthScopeGranted(granted, wanted string) bool {
+	for _, scope := range strings.Fields(granted) {
+		if scope == wanted {
+			return true
+		}
+	}
+	return false
+}
+
+func googleDriveSecretNeedsReauthorization(secret oauthSecret) bool {
+	return strings.TrimSpace(secret.Scope) != "" && !oauthScopeGranted(secret.Scope, googleDriveFullScope)
 }
 
 func oauthSecretFromEnv(name string) *string {

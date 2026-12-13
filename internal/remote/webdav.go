@@ -233,7 +233,7 @@ func hrefRelativeToRoot(rootURL, href string) (string, bool) {
 	relative, err := url.PathUnescape(strings.TrimPrefix(parsed.EscapedPath(), rootEscaped))
 	return strings.TrimSuffix(relative, "/"), err == nil
 }
-func (p *WebDAVProvider) Delete(ctx context.Context, objectPath string) error {
+func (p *WebDAVProvider) deleteObject(ctx context.Context, objectPath string) error {
 	resp, err := p.request(ctx, http.MethodDelete, objectPath, nil, nil)
 	if err != nil {
 		return err
@@ -247,6 +247,39 @@ func (p *WebDAVProvider) Delete(ctx context.Context, objectPath string) error {
 	}
 	_, _ = io.Copy(io.Discard, resp.Body)
 	return nil
+}
+
+func (p *WebDAVProvider) DeleteFolderIfEmpty(ctx context.Context, objectPath string) error {
+	if err := validatePrefix(objectPath); err != nil {
+		return err
+	}
+	responses, err := p.propfind(ctx, objectPath, "1")
+	if errors.Is(err, ErrNotFound) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	self := strings.TrimSuffix(objectPath, "/")
+	children := 0
+	for _, response := range responses {
+		relative, ok := hrefRelativeToRoot(p.RootURL, response.Href)
+		if ok && relative == self {
+			continue
+		}
+		children++
+	}
+	if children != 0 {
+		return nil
+	}
+	return p.deleteObject(ctx, objectPath)
+}
+
+func (p *WebDAVProvider) Delete(ctx context.Context, objectPath string) error {
+	if objectPath == "" {
+		return p.DeleteFolderIfEmpty(ctx, objectPath)
+	}
+	return p.deleteObject(ctx, objectPath)
 }
 
 func (p *WebDAVProvider) ListDirs(ctx context.Context, objectPath string) ([]Dir, error) {

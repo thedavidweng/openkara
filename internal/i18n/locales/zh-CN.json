@@ -647,7 +647,11 @@
       "folder": "文件夹",
       "icloudSection": "同步",
       "addLibraryTitle": "添加曲库",
-      "addAction": "添加"
+      "addAction": "添加",
+      "googleDriveSignInNotConfigured": "此构建未配置 Google Drive 登录。",
+      "driveNeedsAllFilesAccess": "此曲库需要访问其 Google Drive 文件夹中的所有文件。重新授权后才能继续同步。",
+      "snapshotChoiceNeeded": "这个 Google Drive 文件夹中有多个 openkara.db。请选择这个曲库要使用的副本。",
+      "useSnapshotCopy": "使用这个副本"
     },
     "stemMode": {
       "label": "默认分离方式",

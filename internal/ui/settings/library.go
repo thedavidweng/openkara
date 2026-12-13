@@ -111,8 +111,30 @@ func libraryRow(store *appstate.Store, theme uikit.Theme, lib model.RegisteredLi
 						location += "\n" + sync
 					}
 				}
+				if remoteDriveReauthorizationNeeded(store, lib, active()) {
+					location += "\n" + tr(store, "settings.library.driveNeedsAllFilesAccess")
+				}
 				return location
 			}).Style(style.FontSize(theme.Type.Caption+1), style.TextColor(theme.TextDim), style.LineHeight(1.25))
+			ui.Show(func() bool { return len(remoteSnapshotChoicesFor(store, lib, active())) != 0 }, func() {
+				ui.Column().Style(style.Width(style.Fill), style.Gap(6), style.Padding(5, 0, 0, 0)).Children(func() {
+					ui.Text(trd(store, "settings.library.snapshotChoiceNeeded")).Style(style.FontSize(theme.Type.Caption+1), style.TextColor(theme.Text), style.LineHeight(1.25))
+					ui.For(func() []remote.ObjectChoice { return remoteSnapshotChoicesFor(store, lib, active()) }, func(choice remote.ObjectChoice) string { return choice.ID }, func(choice remote.ObjectChoice) {
+						details := snapshotChoiceDetails(choice)
+						action := tr(store, "settings.library.useSnapshotCopy")
+						label := action + " · " + details
+						ui.Button("").Label(label).OnClick(func() { chooseRemoteSnapshot(store, lib.ID, choice.ID) }).Style(style.Width(style.Fill), style.Align(style.Start), style.Padding(7, 9), style.BorderWidth(1), style.BorderColor(style.Palette.Border)).Children(func() {
+							ui.Text(label).Style(style.FontSize(theme.Type.Caption+1), style.TextColor(theme.Text))
+						})
+					})
+				})
+			})
+		})
+		ui.Show(func() bool { return remoteDriveReauthorizationNeeded(store, lib, active()) }, func() {
+			textButton(trd(store, "settings.library.reauthorizeRemoteRepository"), func() {
+				copy := lib
+				reauthorizing.Set(&copy)
+			})
 		})
 		ui.Show(active, func() {
 			ui.Text(trd(store, "settings.library.active")).Style(style.FontSize(theme.Type.Caption+1), style.TextColor(theme.Accent), style.NoShrink(true))
@@ -141,6 +163,43 @@ func libraryRow(store *appstate.Store, theme uikit.Theme, lib model.RegisteredLi
 			})
 		})
 	})
+}
+
+func remoteSnapshotChoicesFor(store *appstate.Store, lib model.RegisteredLibrary, active bool) []remote.ObjectChoice {
+	if !active || store.RemoteState.Get() != remote.StateChoiceNeeded {
+		return nil
+	}
+	set := store.RemoteSnapshotChoices.Get()
+	if set == nil || set.LibraryID != lib.ID {
+		return nil
+	}
+	return set.Choices
+}
+
+func snapshotChoiceDetails(choice remote.ObjectChoice) string {
+	parts := []string{formatBytes(uint64(max(choice.Size, 0)))}
+	if !choice.ModifiedTime.IsZero() {
+		parts = append(parts, choice.ModifiedTime.Local().Format("2006-01-02 15:04"))
+	}
+	return strings.Join(parts, " · ")
+}
+
+func chooseRemoteSnapshot(store *appstate.Store, libraryID, fileID string) {
+	if store.Services == nil || store.Services.Remote == nil {
+		return
+	}
+	svcTask(store, "settings.library.useSnapshotCopy", func(ctx context.Context) error {
+		return store.Services.Remote.ChooseSnapshot(ctx, libraryID, fileID)
+	}, func() { store.RefreshRemote(); store.RefreshLibrary() })
+}
+
+func remoteSnapshotChoicePending(store *appstate.Store) bool {
+	set := store.RemoteSnapshotChoices.Get()
+	return set != nil && len(set.Choices) != 0
+}
+
+func remoteDriveReauthorizationNeeded(store *appstate.Store, lib model.RegisteredLibrary, active bool) bool {
+	return active && lib.Kind == model.LibraryKindRemote && lib.Provider != nil && *lib.Provider == model.RemoteProviderGoogleDrive && store.RemoteReauthorizationNeeded.Get()
 }
 
 func selectLibrary(store *appstate.Store, id string) {
@@ -417,11 +476,16 @@ func syncStatusSection(store *appstate.Store, theme uikit.Theme) {
 							if err := strings.TrimSpace(store.RemoteError.Get()); err != "" {
 								return err
 							}
+							if remoteSnapshotChoicePending(store) {
+								return tr(store, "settings.library.snapshotChoiceNeeded")
+							}
 							return tr(store, "settings.remoteDiagnostics.conflictBody")
 						}).Style(style.FontSize(theme.Type.Caption+1), style.TextColor(theme.TextDim), style.LineHeight(1.25))
 					})
 				})
-				ui.Show(func() bool { return store.RemoteState.Get() == remote.StateChoiceNeeded }, func() {
+				ui.Show(func() bool {
+					return store.RemoteState.Get() == remote.StateChoiceNeeded && !remoteSnapshotChoicePending(store)
+				}, func() {
 					textButton(trd(store, "settings.remoteStatus.conflictKeepComputer"), func() { resolveRemoteConflict(store, true) })
 					textButton(trd(store, "settings.remoteStatus.conflictUseOther"), func() { resolveRemoteConflict(store, false) })
 				}, func() {
@@ -844,7 +908,7 @@ func connectCloudLibrary(store *appstate.Store, flow *cloudLibraryFlow) {
 			if cfg.Type == model.RemoteProviderWebDAV {
 				flow.status.Set(webDAVErrorText(store, result.err))
 			} else {
-				flow.status.Set(tr(store, "settings.library.remoteLibraryMissingId"))
+				flow.status.Set(remoteConnectErrorText(store, cfg.Type, result.err))
 			}
 			return
 		}
@@ -867,6 +931,13 @@ func connectCloudLibrary(store *appstate.Store, flow *cloudLibraryFlow) {
 		}
 		addCloudCandidate(store, flow, candidate)
 	})
+}
+
+func remoteConnectErrorText(store *appstate.Store, provider model.RemoteProvider, err error) string {
+	if provider == model.RemoteProviderGoogleDrive && strings.Contains(strings.ToLower(err.Error()), "oauth client id is missing") {
+		return tr(store, "settings.library.googleDriveSignInNotConfigured")
+	}
+	return tr(store, "settings.library.remoteLibraryMissingId")
 }
 
 func webDAVErrorText(store *appstate.Store, err error) string {

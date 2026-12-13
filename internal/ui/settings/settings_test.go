@@ -20,6 +20,7 @@ import (
 	"github.com/thedavidweng/openkara/internal/i18n"
 	"github.com/thedavidweng/openkara/internal/library"
 	"github.com/thedavidweng/openkara/internal/model"
+	"github.com/thedavidweng/openkara/internal/remote"
 	"github.com/thedavidweng/openkara/internal/sourcehost"
 	appstate "github.com/thedavidweng/openkara/internal/ui/state"
 )
@@ -1169,5 +1170,82 @@ func TestGeneralSettingsHideSeparateAllMatchesMainAndPersists(t *testing.T) {
 	cfgValue := cfg.Config()
 	if !cfgValue.EffectiveHideBatchSeparate() || !store.HideBatchSeparate.Peek() {
 		t.Fatalf("hide separate all not persisted and reflected: cfg=%v store=%v", cfgValue.EffectiveHideBatchSeparate(), store.HideBatchSeparate.Peek())
+	}
+}
+
+func TestRemoteConnectErrorTextExplainsMissingGoogleClient(t *testing.T) {
+	store := testStore(t)
+	err := fmt.Errorf("remote authorization required: OAuth client id is missing")
+	if got := remoteConnectErrorText(store, model.RemoteProviderGoogleDrive, err); got != "This build has no Google Drive sign-in configured." {
+		t.Fatalf("missing-client message %q", got)
+	}
+	if got := remoteConnectErrorText(store, model.RemoteProviderDropbox, err); got == "This build has no Google Drive sign-in configured." {
+		t.Fatal("Dropbox error used the Google missing-client message")
+	}
+}
+
+func TestGoogleDriveReauthorizationMessageOpensExistingFlow(t *testing.T) {
+	store := testStore(t)
+	active := "drive-lib"
+	provider := model.RemoteProviderGoogleDrive
+	store.LibraryStatus.Set(appstate.LibraryStatus{
+		Ready: true,
+		Registry: model.LibraryRegistrySnapshot{
+			ActiveLibraryID: &active,
+			Libraries: []model.RegisteredLibrary{{
+				Kind: model.LibraryKindRemote, ID: active, DisplayName: "Drive", Provider: &provider,
+				RemoteRootLocator: "OpenKara", RemotePathDisplay: "OpenKara",
+				ConnectionConfig: &model.RemoteConnectionConfig{Type: provider},
+			}},
+		},
+	})
+	store.RemoteReauthorizationNeeded.Set(true)
+	tester := openSettings(t, store)
+	if !tester.HasText("This library needs access to all files in its Google Drive folder. Reauthorize it to keep syncing.") {
+		t.Fatalf("Drive reauthorization message missing; texts: %v", tester.Texts())
+	}
+	if err := tester.Click("Reauthorize remote repository"); err != nil {
+		t.Fatalf("open reauthorization flow: %v", err)
+	}
+	frame(t, tester)
+	if !tester.HasText("Renew access to this remote repository. If the repository was moved, OpenKara will ask before replacing the saved location.") {
+		t.Fatalf("existing reauthorization flow did not open; texts: %v", tester.Texts())
+	}
+}
+
+func TestSnapshotChoiceRowListsDriveCopies(t *testing.T) {
+	store := testStore(t)
+	active := "drive-choice"
+	provider := model.RemoteProviderGoogleDrive
+	store.LibraryStatus.Set(appstate.LibraryStatus{
+		Ready: true,
+		Registry: model.LibraryRegistrySnapshot{
+			ActiveLibraryID: &active,
+			Libraries: []model.RegisteredLibrary{{
+				Kind: model.LibraryKindRemote, ID: active, DisplayName: "Drive", Provider: &provider,
+				RemoteRootLocator: "OpenKara", RemotePathDisplay: "OpenKara",
+				ConnectionConfig: &model.RemoteConnectionConfig{Type: provider},
+			}},
+		},
+	})
+	store.RemoteState.Set(remote.StateChoiceNeeded)
+	modified := time.Date(2024, 1, 2, 15, 4, 0, 0, time.UTC)
+	choices := []remote.ObjectChoice{{ID: "newer", Size: 1536, ModifiedTime: modified}, {ID: "older", Size: 5, ModifiedTime: modified.Add(-24 * time.Hour)}}
+	store.RemoteSnapshotChoices.Set(&appstate.RemoteSnapshotChoiceSet{LibraryID: active, Choices: choices})
+	tester := openSettings(t, store)
+	if !tester.HasText("Google Drive contains more than one openkara.db in this folder. Choose which copy this library should use.") {
+		t.Fatalf("snapshot choice explanation missing; texts: %v", tester.Texts())
+	}
+	for _, choice := range choices {
+		if !tester.HasText(snapshotChoiceDetails(choice)) {
+			t.Fatalf("snapshot choice details %q missing; texts: %v", snapshotChoiceDetails(choice), tester.Texts())
+		}
+	}
+	if tester.HasText("Keep this computer's changes") || tester.HasText("Choose which version to keep. Neither choice affects playback.") {
+		t.Fatalf("conflict copy shown for duplicate snapshot choice; texts: %v", tester.Texts())
+	}
+	label := "Use this copy · " + snapshotChoiceDetails(choices[0])
+	if err := tester.Click(label); err != nil {
+		t.Fatalf("choose snapshot copy %q: %v", label, err)
 	}
 }

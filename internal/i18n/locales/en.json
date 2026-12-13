@@ -788,7 +788,11 @@
       "folder": "Folder",
       "icloudSection": "Syncing",
       "addLibraryTitle": "Add library",
-      "addAction": "Add"
+      "addAction": "Add",
+      "googleDriveSignInNotConfigured": "This build has no Google Drive sign-in configured.",
+      "driveNeedsAllFilesAccess": "This library needs access to all files in its Google Drive folder. Reauthorize it to keep syncing.",
+      "snapshotChoiceNeeded": "Google Drive contains more than one openkara.db in this folder. Choose which copy this library should use.",
+      "useSnapshotCopy": "Use this copy"
     },
     "stemMode": {
       "label": "Default separation",

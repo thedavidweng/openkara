@@ -599,7 +599,11 @@
       "folder": "資料夾",
       "icloudSection": "同步",
       "addLibraryTitle": "加入曲庫",
-      "addAction": "加入"
+      "addAction": "加入",
+      "googleDriveSignInNotConfigured": "此建置未設定 Google Drive 登入。",
+      "driveNeedsAllFilesAccess": "此曲庫需要存取其 Google Drive 資料夾中的所有檔案。重新授權後才能繼續同步。",
+      "snapshotChoiceNeeded": "這個 Google Drive 資料夾中有多個 openkara.db。請選擇這個儲存庫要使用的副本。",
+      "useSnapshotCopy": "使用這個副本"
     },
     "stemMode": {
       "label": "音軌分離模式",

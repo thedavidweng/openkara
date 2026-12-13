@@ -18,6 +18,7 @@ var (
 	ErrConflict     = errors.New("remote object conflict")
 	ErrAuthRequired = errors.New("remote authorization required")
 	ErrIntegrity    = errors.New("remote integrity check failed")
+	ErrChoiceNeeded = errors.New("remote choice needed")
 )
 
 type tokenProvider interface {
