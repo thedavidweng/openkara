@@ -538,6 +538,7 @@ func stemChannelRow(store *appstate.Store, theme uikit.Theme, ch stemChannel, un
 				ch.write(&levels, 0)
 			} else {
 				ch.restore(&levels, unmutedStems[key])
+				delete(unmutedStems, key)
 				if ch.read(levels) <= 0.001 {
 					ch.write(&levels, 1)
 				}
@@ -550,6 +551,7 @@ func stemChannelRow(store *appstate.Store, theme uikit.Theme, ch stemChannel, un
 		ui.Text(label).Style(style.Width(96), style.NoShrink(true), style.FontSize(12), style.TextColor(theme.TextDim), style.SingleLine(true), style.Ellipsis("…"))
 		value := ui.NewSignal(float64(ch.read(store.StemLevels.Peek())))
 		bindSliderToValue(value, func() float32 { return ch.read(store.StemLevels.Get()) }, func(v float32) {
+			delete(unmutedStems, ch.muteKey(store))
 			levels := store.StemLevels.Peek()
 			ch.write(&levels, v)
 			setStemLevels(store, levels)

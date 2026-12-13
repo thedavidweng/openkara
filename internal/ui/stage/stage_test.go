@@ -1597,6 +1597,39 @@ func TestStemMixerUnmuteRestoresLevelAfterReopen(t *testing.T) {
 	}
 }
 
+func TestStemMixerSliderEditSupersedesMuteSnapshot(t *testing.T) {
+	store, poster, tt := openStemMixer(t, model.StemModeTwo, model.StemLevels{Vocals: 1, Accompaniment: 0.3, Drums: 1, Bass: 1, Other: 1})
+	defer tt.Close()
+	if err := tt.Click("Mute Accompaniment"); err != nil {
+		t.Fatal(err)
+	}
+	waitForCondition(t, poster, func() bool { return store.StemLevels.Peek().Accompaniment == 0 })
+	if err := tt.Click("Vocals & Accompaniment"); err != nil {
+		t.Fatalf("close stem mixer: %v", err)
+	}
+	tt.Frame()
+	if err := tt.Click("Vocals & Accompaniment"); err != nil {
+		t.Fatalf("reopen stem mixer: %v", err)
+	}
+	tt.Frame()
+	access, ok := tt.AccessByRole(ui.RoleSlider, "Accompaniment")
+	if !ok {
+		t.Fatal("accompaniment slider missing")
+	}
+	x, y, w := float32(access.Bounds.X), float32(access.Bounds.Y), float32(access.Bounds.W)
+	tt.ClickAt(ui.Point{X: x + w - 1, Y: y + 10})
+	waitForCondition(t, poster, func() bool { return store.StemLevels.Peek().Accompaniment > 0.5 })
+	tt.ClickAt(ui.Point{X: x + 1, Y: y + 10})
+	waitForCondition(t, poster, func() bool { return store.StemLevels.Peek().Accompaniment == 0 })
+	if err := tt.Click("Unmute Accompaniment"); err != nil {
+		t.Fatal(err)
+	}
+	waitForCondition(t, poster, func() bool { return store.StemLevels.Peek().Accompaniment > 0 })
+	if got := store.StemLevels.Peek().Accompaniment; got != 1 {
+		t.Fatalf("unmute after manual slider edits = %v, want the 1 fallback", got)
+	}
+}
+
 func TestAccompanimentChannelRestoresTheFourStemMix(t *testing.T) {
 	store := appstate.NewStore(nil, func(fn func()) { fn() }, func() bool { return true })
 	mode := model.StemModeFour
