@@ -1069,10 +1069,8 @@ func (s *Service) adoptRemoteLocked(ctx context.Context, rt *libraryRuntime, exp
 	}
 	mutationSeq := rt.state.MutationSeq
 	if active && s.library.OpenActive != nil {
-		// Opening the adopted database can run the schema-7 migration. That
-		// migration records a mutation, whose hook re-enters MarkDirty and needs
-		// rt.mu; keep the adoption serialized by reconcileMu but do not hold rt.mu
-		// across the reopen.
+		// Opening the adopted database can run the schema-7 migration. Keep the
+		// adoption serialized by reconcileMu but do not hold rt.mu across the reopen.
 		rt.mu.Unlock()
 		openErr := s.library.OpenActive()
 		rt.mu.Lock()

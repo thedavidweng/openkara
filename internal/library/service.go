@@ -318,7 +318,7 @@ func (s *Service) activeWithLibrary() (root *Root, db *cache.DB, library model.R
 // stop the migration so no cover is lost.
 func migrateCoverArtOut(root *Root, db *cache.DB) error {
 	ctx := context.Background()
-	changed, err := db.MigrateCoverArtOut(ctx, func(cover []byte) (*string, *string, error) {
+	_, err := db.MigrateCoverArtOut(ctx, func(cover []byte) (*string, *string, error) {
 		d, err := GenerateArtworkDerivatives(root, cover)
 		if errors.Is(err, ErrInvalidCoverArt) {
 			return nil, nil, nil
@@ -328,10 +328,7 @@ func migrateCoverArtOut(root *Root, db *cache.DB) error {
 		}
 		return &d.ThumbPath, &d.PreviewPath, nil
 	})
-	if err != nil || !changed {
-		return err
-	}
-	return db.RecordMutation(ctx)
+	return err
 }
 
 var supportedImportExtensions = map[string]bool{"mp3": true, "flac": true, "wav": true, "ogg": true, "m4a": true, "aac": true, "wma": true, "opus": true, "aiff": true, "aif": true, "cdg": true, "zip": true, "lrc": true, "ttml": true, "lys": true}

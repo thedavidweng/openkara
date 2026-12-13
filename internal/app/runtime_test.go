@@ -30,7 +30,7 @@ func TestActiveLibraryRootUsesSyncedFolderForPlayback(t *testing.T) {
 	}
 }
 
-func TestStartupSchemaMigrationMarksRemoteLibraryDirty(t *testing.T) {
+func TestStartupSchemaMigrationDoesNotBlockRemoteAdoption(t *testing.T) {
 	dir := t.TempDir()
 	cfg, err := config.Open(dir)
 	if err != nil {
@@ -59,6 +59,17 @@ func TestStartupSchemaMigrationMarksRemoteLibraryDirty(t *testing.T) {
 		t.Fatal(err)
 	}
 	remoteRoot := t.TempDir()
+	remoteDB, err := cache.Open(filepath.Join(remoteRoot, cache.LibraryDatabaseFilename))
+	if err != nil {
+		t.Fatal(err)
+	}
+	title := "remote song"
+	if err := remoteDB.UpsertSong(context.Background(), &model.Song{Hash: "remote-song", Title: &title, ImportedAt: 1}); err != nil {
+		t.Fatal(err)
+	}
+	if err := remoteDB.Close(); err != nil {
+		t.Fatal(err)
+	}
 	rt, err := NewRuntime(context.Background(), RuntimeOptions{
 		AppDataDir: dir, Credentials: credentials.NewMemoryStore(), PlayerFactory: nil, AllowLoopbackHTTP: true,
 		RemoteProviderFactory: func(context.Context, model.RegisteredLibrary) (remote.Store, error) {
@@ -69,15 +80,16 @@ func TestStartupSchemaMigrationMarksRemoteLibraryDirty(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer rt.Close()
-	deadline := time.Now().Add(3 * time.Second)
-	for {
-		if _, err := os.Stat(filepath.Join(remoteRoot, "openkara.db")); err == nil {
-			return
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("startup schema migration was not published")
-		}
-		time.Sleep(20 * time.Millisecond)
+	if err := rt.Services.Remote.CheckLibrary(context.Background(), "remote"); err != nil {
+		t.Fatal(err)
+	}
+	state, lastError := rt.Services.Remote.Status("remote")
+	if state == remote.StateChoiceNeeded {
+		t.Fatalf("schema migration caused a sync conflict: %s", lastError)
+	}
+	song, err := rt.Services.Library.GetSong(context.Background(), "remote-song")
+	if err != nil || song == nil {
+		t.Fatalf("remote snapshot was not adopted: %#v %v", song, err)
 	}
 }
 
