@@ -1,4 +1,5 @@
 import { useLayoutEffect, useState } from "react";
+import { AppPreview } from "./AppPreview";
 import {
   Code,
   Download,
@@ -150,26 +151,6 @@ export function LandingPage() {
       ?.setAttribute("content", theme === "dark" ? "#08090a" : "#f7f7f5");
   }, [language, theme]);
 
-  const previewLink = (
-    <a
-      className="preview-start"
-      href="https://youtu.be/OznVDmp9igk"
-      target="_blank"
-      rel="noreferrer"
-    >
-      <img
-        src={withBase(`/img/preview/${language}-${theme}.webp`)}
-        alt=""
-        width="1426"
-        height="803"
-      />
-      <span>
-        <Play size={13} fill="currentColor" />
-        {copy.secondary}
-      </span>
-    </a>
-  );
-
   return (
     <div className="landing-site">
       <header className="site-header">
@@ -228,9 +209,7 @@ export function LandingPage() {
             </a>
             <a
               className="pill pill-secondary"
-              href="https://youtu.be/OznVDmp9igk"
-              target="_blank"
-              rel="noreferrer"
+              href="#preview"
             >
               <span className="pill-label">
                 <Play size={15} fill="currentColor" /> {copy.secondary}
@@ -241,7 +220,9 @@ export function LandingPage() {
         </section>
 
         <section className="preview-section" aria-label="OpenKara preview">
-          <div className="preview-stage">{previewLink}</div>
+          <div className="preview-stage">
+            <AppPreview language={language} theme={theme} />
+          </div>
         </section>
 
         {copy.sections.map((section, sectionIndex) => {

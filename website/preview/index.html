@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="robots" content="noindex" />
+    <title>OpenKara preview</title>
+    <style>
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+        overflow: hidden;
+        background: #1e1e1e;
+      }
+      html[data-theme="light"],
+      html[data-theme="light"] body {
+        background: #f5f5f5;
+      }
+      #mygo {
+        position: absolute;
+        inset: 0;
+      }
+    </style>
+    <script src="memfs.js"></script>
+    <script src="tar.js"></script>
+    <script src="wasm_exec.js"></script>
+  </head>
+  <body>
+    <div id="mygo"></div>
+    <script src="boot.js"></script>
+  </body>
+</html>

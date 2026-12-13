@@ -6,6 +6,10 @@ on:
     branches: ["main"]
     paths:
       - "website/**"
+      - "**.go"
+      - "go.mod"
+      - "go.sum"
+      - "scripts/build-website-preview.sh"
       - "package.json"
       - "pnpm-lock.yaml"
       - ".github/workflows/pages.yml"
@@ -24,7 +28,7 @@ env:
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     permissions:
       contents: read
 
@@ -47,6 +51,14 @@ jobs:
 
       - name: Build landing page
         run: node --run docs:build
+
+      - name: Setup Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+
+      - name: Build scroll demo preview
+        run: bash scripts/build-website-preview.sh
 
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0

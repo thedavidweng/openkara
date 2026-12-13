@@ -7,6 +7,5 @@ import (
 	_ "github.com/dhowden/tag"
 	_ "golang.org/x/image/webp"
 	_ "golang.org/x/text/language"
-	_ "modernc.org/sqlite"
 	_ "rsc.io/qr"
 )

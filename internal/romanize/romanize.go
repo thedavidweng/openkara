@@ -1,3 +1,5 @@
+//go:build !js
+
 // Package romanize embeds lyric-romanizer — the same JavaScript romanization
 // engine the Rust/Tauri app runs in a worker — and evaluates it with moejs,
 // so runtime romanization of lyrics matches main exactly. The kuromoji

@@ -1,0 +1,132 @@
+//go:build js
+
+package main
+
+import (
+	"context"
+	"log"
+	"os"
+	"strconv"
+	"syscall/js"
+	"time"
+
+	"github.com/egoist/mygo"
+	_ "github.com/egoist/mygo/locales/zh-Hans"
+	"github.com/egoist/mygo/ui"
+	openkara "github.com/thedavidweng/openkara/internal/app"
+	desktopui "github.com/thedavidweng/openkara/internal/desktop"
+)
+
+func queryParam(name string) string {
+	v := js.Global().Get("URLSearchParams").New(js.Global().Get("location").Get("search")).Call("get", name)
+	if v.IsNull() || v.IsUndefined() {
+		return ""
+	}
+	return v.String()
+}
+
+func notifyParent(kind string) {
+	parent := js.Global().Get("parent")
+	if parent.IsUndefined() || parent.IsNull() {
+		return
+	}
+	msg := js.Global().Get("Object").New()
+	msg.Set("type", kind)
+	parent.Call("postMessage", msg, js.Global().Get("location").Get("origin"))
+}
+
+// The website preview runs the real app against the sample library that the
+// preview page unpacks into the in-memory filesystem before start. The song
+// from ?song= is loaded paused at ?t= milliseconds, so the first frame matches
+// the poster; the host page then starts and pauses playback as the demo
+// scrolls into and out of view through window.openkaraPreview.
+func main() {
+	mygo.App.SetName("OpenKara")
+	if locale := queryParam("lang"); locale != "" {
+		mygo.App.SetLocale(locale)
+	}
+	mygo.App.WhenReady(func() {
+		rt, err := openkara.NewRuntime(context.Background(), openkara.RuntimeOptions{
+			AppDataDir:  os.Getenv("OPENKARA_DATA_DIR"),
+			LibraryRoot: os.Getenv("OPENKARA_LIBRARY_ROOT"),
+		})
+		if err != nil {
+			log.Printf("openkara preview: start runtime: %v", err)
+			return
+		}
+		desktopApp := desktopui.NewApp(rt, mygo.RunOnMain)
+		win := mygo.NewWindow(mygo.WindowOptions{
+			Title:     "OpenKara",
+			Width:     1280,
+			Height:    800,
+			Frameless: true,
+			Content:   ui.View(func() { desktopApp.RootView() }),
+		})
+		desktopApp.AttachWindow(win)
+		desktopApp.StartBackground()
+		go runPreview(rt, desktopApp)
+	})
+	if err := mygo.App.Run(); err != nil {
+		log.Fatal(err)
+	}
+}
+
+func runPreview(rt *openkara.Runtime, desktopApp *desktopui.App) {
+	store := desktopApp.Store
+	ctx := context.Background()
+
+	// The sidebar's Separated count reads statuses that the desktop fills in
+	// as separations finish; publish the cached stems of the sample library.
+	if rt.Services != nil && rt.Services.Separator != nil {
+		if statuses, err := rt.Services.Separator.AllStatuses(ctx); err == nil {
+			store.Dispatch(func() { store.SeparationProgress.Set(statuses) })
+		}
+	}
+
+	song := queryParam("song")
+	if song != "" && rt.Services != nil && rt.Services.Audio != nil {
+		var start uint64
+		if t, err := strconv.ParseUint(queryParam("t"), 10, 64); err == nil {
+			start = t
+		}
+		engine := rt.Services.Audio
+		for attempt := 0; attempt < 50; attempt++ {
+			if _, err := engine.Load(ctx, song, start, false); err == nil {
+				break
+			}
+			time.Sleep(200 * time.Millisecond)
+		}
+	}
+
+	playing := false
+	setPlaying := func(want bool) {
+		if rt.Services == nil || rt.Services.Audio == nil || want == playing {
+			return
+		}
+		engine := rt.Services.Audio
+		var err error
+		if want {
+			_, err = engine.Play(ctx)
+		} else {
+			_, err = engine.Pause(ctx)
+		}
+		if err != nil {
+			log.Printf("openkara preview: playback: %v", err)
+			return
+		}
+		playing = want
+	}
+	commands := make(chan bool, 8)
+	api := js.Global().Get("Object").New()
+	api.Set("play", js.FuncOf(func(js.Value, []js.Value) any { commands <- true; return nil }))
+	api.Set("pause", js.FuncOf(func(js.Value, []js.Value) any { commands <- false; return nil }))
+	js.Global().Set("openkaraPreview", api)
+
+	// Give the first frame a moment to paint before the poster fades out.
+	time.Sleep(400 * time.Millisecond)
+	notifyParent("openkara-preview-ready")
+
+	for want := range commands {
+		setPlaying(want)
+	}
+}

@@ -242,7 +242,7 @@ func hasUnprojectedTauriOutbox(dbPath string) bool {
 	if dbPath == "" {
 		return false
 	}
-	db, err := sql.Open("sqlite", dbPath)
+	db, err := sql.Open("sqlite", cache.SQLiteDSN(dbPath))
 	if err != nil {
 		return false
 	}
@@ -492,7 +492,7 @@ func scanMediaReferences(rows *sql.Rows, out []mediaReference, seen map[string]b
 }
 
 func referencedMedia(dbPath string) ([]mediaReference, error) {
-	db, err := sql.Open("sqlite", dbPath)
+	db, err := sql.Open("sqlite", cache.SQLiteDSN(dbPath))
 	if err != nil {
 		return nil, err
 	}
@@ -530,7 +530,7 @@ func vacuumSnapshot(liveDB string) (string, error) {
 	path := tmp.Name()
 	_ = tmp.Close()
 	_ = os.Remove(path)
-	db, err := sql.Open("sqlite", liveDB)
+	db, err := sql.Open("sqlite", cache.SQLiteDSN(liveDB))
 	if err != nil {
 		return "", err
 	}

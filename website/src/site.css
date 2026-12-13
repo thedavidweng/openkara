@@ -401,11 +401,12 @@ a {
   filter: blur(14px);
 }
 
-.preview-start {
+.preview-window {
+  --preview-scale: 1;
   position: relative;
   z-index: 1;
   width: min(1880px, calc(100% - clamp(48px, 5vw, 112px)));
-  aspect-ratio: 16 / 9;
+  aspect-ratio: 1426 / 803;
   margin-inline: auto;
   overflow: hidden;
   border-radius: clamp(16px, 1.35vw, 22px);
@@ -415,52 +416,42 @@ a {
     0 18px 44px var(--preview-window-shadow),
     0 10px 36px color-mix(in srgb, var(--preview-halo) 28%, transparent);
   corner-shape: squircle;
+  scroll-margin-top: 88px;
 }
 
-.preview-start {
+/* The live app renders at the poster's size and is scaled to the stage. */
+.preview-frame {
+  position: absolute;
+  top: 0;
+  left: 0;
   display: block;
-  padding: 0;
+  width: 1426px;
+  height: 803px;
   border: 0;
-  cursor: pointer;
+  transform: scale(var(--preview-scale));
+  transform-origin: 0 0;
 }
-.preview-start img {
+
+/* The poster covers the frame until the app has painted its first frame, so
+   the demo never shows a blank frame, spinner, or loading flash. */
+.preview-poster {
+  position: absolute;
+  inset: 0;
   display: block;
   width: 100%;
   height: 100%;
   object-fit: cover;
+  opacity: 1;
+  transition: opacity 320ms ease;
+  pointer-events: none;
 }
-.preview-start span {
-  position: absolute;
-  top: 50%;
-  left: 50%;
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  padding: 11px 20px;
-  border-radius: 999px;
-  color: #111;
-  background: rgba(255, 255, 255, 0.92);
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28);
-  -webkit-backdrop-filter: blur(12px);
-  backdrop-filter: blur(12px);
-  font-size: 15px;
-  font-weight: 600;
-  white-space: nowrap;
-  transform: translate(-50%, -50%);
-  transition:
-    transform 180ms ease,
-    box-shadow 180ms ease;
+
+.preview-window[data-preview-ready="true"] .preview-poster {
+  opacity: 0;
 }
-.preview-start:hover span {
-  transform: translate(-50%, -50%) scale(1.04);
-  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.34);
-}
-.preview-start:focus-visible {
-  outline: 3px solid var(--landing-text);
-  outline-offset: -4px;
-}
+
 @media (prefers-reduced-motion: reduce) {
-  .preview-start span {
+  .preview-poster {
     transition: none;
   }
 }
