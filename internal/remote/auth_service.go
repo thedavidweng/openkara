@@ -183,6 +183,17 @@ func (s *Service) authenticatedStore(provider model.RemoteProvider, cfg model.Re
 	return nil, "", nil, fmt.Errorf("unsupported provider %q", provider)
 }
 
+// ReauthorizationNeeded reports whether a Google Drive library credential is
+// known to lack the full-folder access current sync operations require.
+func (s *Service) ReauthorizationNeeded(libraryID string) bool {
+	lib := s.findLibrary(libraryID)
+	if lib == nil || lib.Provider == nil || *lib.Provider != model.RemoteProviderGoogleDrive {
+		return false
+	}
+	secret, err := loadOAuthSecret(s.creds, libraryID)
+	return err == nil && googleDriveSecretNeedsReauthorization(secret)
+}
+
 // ReauthorizeRemoteLibrary replaces the credentials of an existing remote
 // repository without changing its account or location.
 func (s *Service) ReauthorizeRemoteLibrary(ctx context.Context, libraryID string, candidate model.RemoteLibraryCandidate, connection model.RemoteConnectionConfig) (model.LibraryRegistrySnapshot, error) {
@@ -214,7 +225,7 @@ func (s *Service) ReauthorizeRemoteLibrary(ctx context.Context, libraryID string
 			return model.LibraryRegistrySnapshot{}, err
 		}
 	} else if session != nil {
-		if err := saveOAuthSecret(s.creds, libraryID, oauthSecret{AccessToken: session.accessToken, RefreshToken: session.refreshToken, AccessTokenExpiresAtMS: session.expiresTokenMS}); err != nil {
+		if err := saveOAuthSecret(s.creds, libraryID, oauthSecret{AccessToken: session.accessToken, RefreshToken: session.refreshToken, AccessTokenExpiresAtMS: session.expiresTokenMS, Scope: session.scope}); err != nil {
 			return model.LibraryRegistrySnapshot{}, err
 		}
 	}
@@ -274,7 +285,7 @@ func (s *Service) persistSessionCredentials(libraryID string, provider model.Rem
 		if session.provider != provider || session.state != model.RemoteAuthReady {
 			continue
 		}
-		_ = saveOAuthSecret(s.creds, libraryID, oauthSecret{AccessToken: session.accessToken, RefreshToken: session.refreshToken, AccessTokenExpiresAtMS: session.expiresTokenMS})
+		_ = saveOAuthSecret(s.creds, libraryID, oauthSecret{AccessToken: session.accessToken, RefreshToken: session.refreshToken, AccessTokenExpiresAtMS: session.expiresTokenMS, Scope: session.scope})
 	}
 }
 
