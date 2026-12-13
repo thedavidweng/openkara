@@ -622,6 +622,39 @@ func TestReconcileStemRowsKeepsExactListedAccompanimentWhenAliasSortsFirst(t *te
 	}
 }
 
+func TestReconcileStemRowsReplacesTwoStemRowWhenVocalsMissing(t *testing.T) {
+	ctx := context.Background()
+	svc, lib, _, _ := setupReconcileLibrary(t)
+	seedReconcileSong(t, svc, lib, "one", "media/one.mp3")
+	db := openRuntimeDBForTest(t, svc, lib)
+	defer db.Close()
+	entry := cache.StemCacheEntry{SongHash: "one", VocalsPath: "stems/one/vocals.wav", AccompPath: "stems/one/accompaniment.ogg", SeparatedAt: 2, ModelVariant: string(model.ModelVariantHtdemucs)}
+	if err := db.UpsertStems(ctx, entry); err != nil {
+		t.Fatal(err)
+	}
+	order := []string{
+		"stems/one/accompaniment.ogg",
+		"stems/one/bass.flac",
+		"stems/one/drums.flac",
+		"stems/one/other.flac",
+		"stems/one/vocals.flac",
+	}
+	changed, err := reconcileStemRows(ctx, db, []model.Song{{Hash: "one"}}, order, svc.dbRootFor(lib), nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !changed {
+		t.Fatal("broken two-stem row with missing vocals was preserved")
+	}
+	got, err := db.GetStems(ctx, "one")
+	if err != nil || got == nil {
+		t.Fatalf("stems %#v err %v", got, err)
+	}
+	if got.VocalsPath != "stems/one/vocals.flac" || got.DrumsPath == nil || got.AccompPath != "" {
+		t.Fatalf("complete remote set not adopted %#v", got)
+	}
+}
+
 func TestReconcileStemRowsDoesNotResurrectDowngradedFourStemSet(t *testing.T) {
 	ctx := context.Background()
 	svc, lib, _, _ := setupReconcileLibrary(t)
@@ -674,6 +707,18 @@ func TestPublishProcessesPendingStemDeletes(t *testing.T) {
 	if err := svc.QueueStemObjectDeletion(ctx, "one", []string{"stems/one/drums.wav", "stems/one/bass.wav", "stems/one/other.wav"}); err != nil {
 		t.Fatal(err)
 	}
+	rt, err := svc.runtimeFor(ctx, lib)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rt.mu.Lock()
+	if rt.state.MediaUploaded == nil {
+		rt.state.MediaUploaded = map[string]bool{}
+	}
+	for _, rel := range []string{"stems/one/drums.wav", "stems/one/bass.wav", "stems/one/other.wav"} {
+		rt.state.MediaUploaded[rel] = true
+	}
+	rt.mu.Unlock()
 	if err := publish(t, svc, lib, false); err != nil {
 		t.Fatal(err)
 	}

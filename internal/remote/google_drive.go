@@ -687,6 +687,9 @@ func (p *GoogleDriveProvider) driveChildrenPage(ctx context.Context, parentID, p
 // still sees the files in each of them.
 func (p *GoogleDriveProvider) driveListingFolderIDs(ctx context.Context, objectPath string) ([]string, error) {
 	root, err := p.resolveRootSet(ctx, false)
+	if errors.Is(err, ErrNotFound) {
+		return []string{}, nil
+	}
 	if err != nil {
 		return nil, err
 	}

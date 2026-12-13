@@ -167,6 +167,10 @@ func stemPathListed(order []string, portable string) bool {
 	return false
 }
 
+func stemPathAvailable(libraryRoot string, order []string, portable string) bool {
+	return localStemFile(libraryRoot, portable) || stemPathListed(order, portable)
+}
+
 func stemEntryPaths(entry *cache.StemCacheEntry) []string {
 	if entry == nil || entry.VocalsPath == "" {
 		return nil
@@ -230,9 +234,8 @@ func reconcileStemRows(ctx context.Context, db *cache.DB, songs []model.Song, or
 			if existing != nil && existing.AccompPath != "" && existing.DrumsPath == nil && existing.BassPath == nil && existing.OtherPath == nil && desired.DrumsPath != nil {
 				// Optional objects left by an earlier four-stem separation must not
 				// resurrect that row after the authoritative record was downgraded.
-				// A broken two-stem row is different: when its accompaniment exists
-				// neither locally nor remotely, the complete listed set is usable.
-				if localStemFile(libraryRoot, existing.AccompPath) || stemPathListed(order, existing.AccompPath) {
+				// Keep the two-stem row only while both of its files remain usable.
+				if stemPathAvailable(libraryRoot, order, existing.VocalsPath) && stemPathAvailable(libraryRoot, order, existing.AccompPath) {
 					continue
 				}
 			}

@@ -667,6 +667,37 @@ func TestGoogleDriveLargePutReturnsTheStoredRevision(t *testing.T) {
 	}
 }
 
+func TestGoogleDriveRefreshReportsMissingSongsWhenNamedRootIsGone(t *testing.T) {
+	fake, rootProvider := testDriveProvider(t)
+	provider := NewGoogleDriveProvider("OpenKara", staticTokenProvider("token"), rootProvider.client)
+	svc := testService(t, t.TempDir())
+	svc.factory = func(context.Context, model.RegisteredLibrary) (Store, error) { return provider, nil }
+	lib := registerCloud(t, svc, "drive-refresh-missing-root")
+	setDriveRegistration(t, svc, lib.ID, "OpenKara")
+	addSong(t, svc.liveRoot(lib.ID), svc.liveRoot(lib.ID), "song", "Song")
+	if err := publish(t, svc, lib, false); err != nil {
+		t.Fatal(err)
+	}
+	rootID := driveFileIDByNameParent(fake, "OpenKara", "root")
+	if rootID == "" {
+		t.Fatal("library root missing")
+	}
+	fake.mu.Lock()
+	fake.files[rootID].name = "Archive"
+	fake.mu.Unlock()
+
+	if err := svc.CheckLibrary(context.Background(), lib.ID); err != nil {
+		t.Fatal(err)
+	}
+	_, report := svc.ReconcileStatus(lib.ID)
+	if report == nil || len(report.MissingPrimaryMedia) != 1 || report.MissingPrimaryMedia[0].Path != "media/song.mp3" {
+		t.Fatalf("missing-song report %#v", report)
+	}
+	if got := driveFileIDByNameParent(fake, "OpenKara", "root"); got != "" {
+		t.Fatal("refresh recreated the missing library root")
+	}
+}
+
 func TestGoogleDriveChoiceWithDirtyLibraryKeepsPinForConflictResolution(t *testing.T) {
 	fake, provider := testDriveProvider(t)
 	ctx := context.Background()
