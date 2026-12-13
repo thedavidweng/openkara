@@ -110,6 +110,7 @@ type Service struct {
 	checkCh   chan struct{}
 	publishCh chan string
 	cancel    context.CancelFunc
+	loopDone  chan struct{}
 }
 
 func NewService(appData string, cfg *config.Manager, creds credentials.Store, opts ...ServiceOption) (*Service, error) {
@@ -124,6 +125,7 @@ func NewService(appData string, cfg *config.Manager, creds credentials.Store, op
 		appData: appData, cfg: cfg, creds: creds, client: &http.Client{Timeout: 30 * time.Second},
 		cache: NewMediaCache(cacheDir, limit), sessions: map[string]*authSession{}, libs: map[string]*libraryRuntime{},
 		dirtyCh: make(chan string, 32), checkCh: make(chan struct{}, 1), publishCh: make(chan string, 32), cancel: cancel,
+		loopDone: make(chan struct{}),
 	}
 	for _, opt := range opts {
 		opt(s)
@@ -144,8 +146,12 @@ func (s *Service) dbRootFor(lib model.RegisteredLibrary) string {
 	return s.liveRoot(lib.ID)
 }
 func liveDBPath(root string) string { return filepath.Join(root, cache.LibraryDatabaseFilename) }
+
+// Close stops background sync and waits for a running check or publish to
+// return, so nothing writes to the library folders afterwards.
 func (s *Service) Close() error {
 	s.cancel()
+	<-s.loopDone
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for _, session := range s.sessions {
@@ -284,6 +290,7 @@ func (s *Service) remoteLibraries() []model.RegisteredLibrary {
 }
 
 func (s *Service) loop(ctx context.Context) {
+	defer close(s.loopDone)
 	ticker := time.NewTicker(5 * time.Minute)
 	defer ticker.Stop()
 	timers := map[string]*time.Timer{}

@@ -492,3 +492,44 @@ func TestPublishProjectsDurablePerSongUploadStatus(t *testing.T) {
 		t.Fatalf("already-uploaded media emitted duplicate events %+v", events)
 	}
 }
+
+type blockingStatStore struct {
+	Store
+	entered  chan struct{}
+	returned atomic.Bool
+}
+
+func (s *blockingStatStore) Stat(ctx context.Context, path string) (string, int64, error) {
+	if path != snapshotObject {
+		return s.Store.Stat(ctx, path)
+	}
+	close(s.entered)
+	<-ctx.Done()
+	time.Sleep(20 * time.Millisecond)
+	s.returned.Store(true)
+	return "", 0, ctx.Err()
+}
+
+func TestCloseWaitsForARunningCheck(t *testing.T) {
+	folder := t.TempDir()
+	a := testService(t, t.TempDir())
+	lib := register(t, a, folder)
+	rt, err := a.runtimeFor(context.Background(), lib)
+	if err != nil {
+		t.Fatal(err)
+	}
+	blocking := &blockingStatStore{Store: rt.store, entered: make(chan struct{})}
+	rt.store = blocking
+	a.TriggerSync()
+	select {
+	case <-blocking.entered:
+	case <-time.After(time.Second):
+		t.Fatal("background check did not start")
+	}
+	if err := a.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if !blocking.returned.Load() {
+		t.Fatal("Close returned while a background check was still running")
+	}
+}
