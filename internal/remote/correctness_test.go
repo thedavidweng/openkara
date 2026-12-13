@@ -613,9 +613,16 @@ func TestRetiredRuntimeRejectsLateWork(t *testing.T) {
 	if err := a.publishRuntime(ctx, rt, false); !errors.Is(err, errRuntimeRetired) {
 		t.Fatalf("publish on retired runtime %v", err)
 	}
+	replacement, err := a.runtimeFor(ctx, lib)
+	if err != nil {
+		t.Fatal(err)
+	}
 	a.markRuntimeDirty(rt)
 	if stateOf(rt).Dirty {
 		t.Fatal("retired runtime accepted a late dirty mark")
+	}
+	if !stateOf(replacement).Dirty {
+		t.Fatal("late dirty mark was not transferred to the replacement runtime")
 	}
 	if persisted := loadState(a.statePath(lib.ID)); !persisted.Dirty {
 		t.Fatal("late dirty mark was not transferred to the replacement runtime state")

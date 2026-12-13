@@ -257,6 +257,15 @@ func (s *Service) runtimeFor(ctx context.Context, lib model.RegisteredLibrary) (
 	if rt := s.libs[lib.ID]; rt != nil {
 		return rt, nil
 	}
+	latest := loadState(statePath)
+	if latest.Dirty {
+		state.Dirty = true
+		state.Status = latest.Status
+		state.LastError = latest.LastError
+		if latest.MutationSeq > state.MutationSeq {
+			state.MutationSeq = latest.MutationSeq
+		}
+	}
 	if _, err := os.Stat(statePath); os.IsNotExist(err) && hasUnprojectedTauriOutbox(liveDBPath(s.dbRootFor(lib))) {
 		markDirtyState(&state)
 	}
@@ -379,23 +388,34 @@ func markDirtyState(state *libraryState) {
 	state.LastError = ""
 }
 func (s *Service) markRuntimeDirty(rt *libraryRuntime) {
-	rt.mu.Lock()
-	if rt.retired {
+	for {
+		rt.mu.Lock()
+		if !rt.retired {
+			markDirtyState(&rt.state)
+			_ = saveState(s.statePath(rt.library.ID), rt.state)
+			if hook := s.hooks.Status; hook != nil {
+				hook(rt.library.ID, StatePublishing, "")
+			}
+			rt.mu.Unlock()
+			return
+		}
+		libraryID := rt.library.ID
 		rt.mu.Unlock()
-		state := loadState(s.statePath(rt.library.ID))
+		s.mu.Lock()
+		state := loadState(s.statePath(libraryID))
 		markDirtyState(&state)
-		_ = saveState(s.statePath(rt.library.ID), state)
+		_ = saveState(s.statePath(libraryID), state)
+		current := s.libs[libraryID]
+		s.mu.Unlock()
+		if current != nil && current != rt {
+			rt = current
+			continue
+		}
 		if hook := s.hooks.Status; hook != nil {
-			hook(rt.library.ID, StatePublishing, "")
+			hook(libraryID, StatePublishing, "")
 		}
 		return
 	}
-	markDirtyState(&rt.state)
-	_ = saveState(s.statePath(rt.library.ID), rt.state)
-	if hook := s.hooks.Status; hook != nil {
-		hook(rt.library.ID, StatePublishing, "")
-	}
-	rt.mu.Unlock()
 }
 func (s *Service) enqueueDirty(libraryID string) {
 	select {
