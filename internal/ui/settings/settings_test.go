@@ -1275,6 +1275,9 @@ func TestGoogleDriveReauthorizationMessageOpensExistingFlow(t *testing.T) {
 	if !tester.HasText("Renew access to this remote repository. If the repository was moved, OpenKara will ask before replacing the saved location.") {
 		t.Fatalf("existing reauthorization flow did not open; texts: %v", tester.Texts())
 	}
+	if tester.HasText("Display name") {
+		t.Fatalf("reauthorization should keep the library name without asking; texts: %v", tester.Texts())
+	}
 }
 
 func TestSnapshotChoiceRowListsDriveCopies(t *testing.T) {
@@ -1311,5 +1314,32 @@ func TestSnapshotChoiceRowListsDriveCopies(t *testing.T) {
 	label := "Use this copy · " + snapshotChoiceDetails(choices[0])
 	if err := tester.Click(label); err != nil {
 		t.Fatalf("choose snapshot copy %q: %v", label, err)
+	}
+}
+
+func TestSyncStateShowsOnceInLibrarySettings(t *testing.T) {
+	store := testStore(t)
+	active := "drive-synced"
+	provider := model.RemoteProviderGoogleDrive
+	store.LibraryStatus.Set(appstate.LibraryStatus{
+		Ready: true,
+		Registry: model.LibraryRegistrySnapshot{
+			ActiveLibraryID: &active,
+			Libraries: []model.RegisteredLibrary{{
+				Kind: model.LibraryKindRemote, ID: active, DisplayName: "Drive", Provider: &provider,
+				RemoteRootLocator: "OpenKara", RemotePathDisplay: "OpenKara",
+				ConnectionConfig: &model.RemoteConnectionConfig{Type: provider},
+			}},
+		},
+	})
+	store.RemoteState.Set(remote.StateUpToDate)
+	tester := openSettings(t, store)
+	want := tr(store, "settings.remoteStatus.upToDate")
+	count := 0
+	for _, text := range tester.Texts() {
+		count += strings.Count(text, want)
+	}
+	if count != 1 {
+		t.Fatalf("%q shown %d times; texts: %v", want, count, tester.Texts())
 	}
 }

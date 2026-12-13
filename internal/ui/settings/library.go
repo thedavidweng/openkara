@@ -77,10 +77,8 @@ func libraryPage(store *appstate.Store, theme uikit.Theme) {
 		ui.Text(tr(store, "settings.library.reauthorizeRemoteRepository")).Style(style.FontSize(15), style.FontWeight(style.Semibold))
 		ui.Text(tr(store, "settings.library.reauthorizeRemoteRepositoryDescription")).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted), style.LineHeight(1.3))
 		flow := newReauthorizeCloudLibraryFlow(store, lib, func() { reauthorizing.Set(nil) })
+		flow.cancel = func() { reauthorizing.Set(nil) }
 		cloudLibraryFlowView(store, flow)
-		ui.Row().Style(style.Width(style.Fill), style.Justify(style.End), style.Padding(4, 0, 0, 0)).Children(func() {
-			ui.Button(trd(store, "common.close")).OnClick(func() { reauthorizing.Set(nil) })
-		})
 	})
 	localInputDialog(store, renaming)
 	localInputDialog(store, deleting)
@@ -106,12 +104,10 @@ func libraryRow(store *appstate.Store, theme uikit.Theme, lib model.RegisteredLi
 				if lib.Kind == model.LibraryKindRemote && lib.Provider != nil {
 					location = remoteProviderName(store, *lib.Provider) + " · " + location
 				}
+				// The sync state has its own section below; only the access
+				// notice belongs to the row, beside its Reauthorize button.
 				if remoteDriveReauthorizationNeeded(store, lib, active()) {
 					location += "\n" + tr(store, "settings.library.driveNeedsAllFilesAccess")
-				} else if active() && (lib.Kind == model.LibraryKindRemote || lib.Kind == model.LibraryKindSyncedFolder) {
-					if sync := syncStateText(store, store.RemoteState.Get()); sync != "" {
-						location += "\n" + sync
-					}
 				}
 				return location
 			}).Style(style.FontSize(theme.Type.Caption+1), style.TextColor(theme.TextDim), style.LineHeight(1.25))
@@ -491,12 +487,7 @@ func syncStatusSection(store *appstate.Store, theme uikit.Theme, integrity *ui.S
 			row := ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(12), style.Padding(5, 0))
 			row.Children(func() {
 				ui.Column().Style(style.Grow(1), style.MinWidth(0.01), style.Gap(1)).Children(func() {
-					ui.Text(func() string {
-						if store.RemoteReauthorizationNeeded.Get() {
-							return tr(store, "settings.library.driveNeedsAllFilesAccess")
-						}
-						return syncStateText(store, store.RemoteState.Get())
-					}).Style(style.FontSize(theme.Type.Body), style.TextColor(theme.Text), style.LineHeight(1.25))
+					ui.Text(func() string { return syncStateText(store, store.RemoteState.Get()) }).Style(style.FontSize(theme.Type.Body), style.TextColor(theme.Text), style.LineHeight(1.25))
 					ui.Show(func() bool { return store.RemoteReconcile.Get().Running }, func() {
 						ui.Text(func() string {
 							store.Locale.Get()
@@ -789,9 +780,11 @@ type cloudLibraryFlow struct {
 	username    *ui.Signal[string]
 	password    *ui.Signal[string]
 	status      *ui.Signal[string]
+	authURL     *ui.Signal[string]
 	busy        *ui.Signal[bool]
 	mirror      *ui.Signal[bool]
 	done        func()
+	cancel      func()
 	reauthorize *model.RegisteredLibrary
 	confirming  *ui.Signal[*confirmRequest]
 }
@@ -799,7 +792,7 @@ type cloudLibraryFlow struct {
 func newCloudLibraryFlow(store *appstate.Store, done func()) *cloudLibraryFlow {
 	return &cloudLibraryFlow{
 		provider: ui.NewSignal(model.RemoteProviderGoogleDrive), displayName: ui.NewSignal(""), serverURL: ui.NewSignal(""), rootPath: ui.NewSignal(""), username: ui.NewSignal(""), password: ui.NewSignal(""),
-		status: ui.NewSignal(""), busy: ui.NewSignal(false), mirror: ui.NewSignal(false), done: done,
+		status: ui.NewSignal(""), authURL: ui.NewSignal(""), busy: ui.NewSignal(false), mirror: ui.NewSignal(false), done: done,
 		confirming: ui.NewSignal[*confirmRequest](nil),
 	}
 }
@@ -867,11 +860,17 @@ func cloudLibraryFlowView(store *appstate.Store, flow *cloudLibraryFlow) {
 			modeCard(true, "settings.library.createAndMirrorActiveLocal", mirrorDetail)
 		})
 	}
-	field(store, "settings.library.displayName", flow.displayName, tr(store, "settings.library.remoteLibraryDisplayName"))
-	if provider == model.RemoteProviderGoogleDrive {
-		ui.Text(trd(store, "settings.library.googleDriveBundledDescription")).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted), style.LineHeight(1.25))
-	} else if provider == model.RemoteProviderDropbox {
-		ui.Text(trd(store, "settings.library.dropboxBundledDescription")).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted), style.LineHeight(1.25))
+	if flow.reauthorize == nil {
+		field(store, "settings.library.displayName", flow.displayName, tr(store, "settings.library.remoteLibraryDisplayName"))
+	}
+	// Reauthorizing reuses the saved folder, so the folder notes do not apply.
+	if flow.reauthorize == nil {
+		switch provider {
+		case model.RemoteProviderGoogleDrive:
+			ui.Text(trd(store, "settings.library.googleDriveBundledDescription")).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted), style.LineHeight(1.25))
+		case model.RemoteProviderDropbox:
+			ui.Text(trd(store, "settings.library.dropboxBundledDescription")).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted), style.LineHeight(1.25))
+		}
 	}
 	if provider == model.RemoteProviderWebDAV {
 		field(store, "settings.library.webdavServerUrl", flow.serverURL, "https://")
@@ -887,7 +886,10 @@ func cloudLibraryFlowView(store *appstate.Store, flow *cloudLibraryFlow) {
 			})
 		})
 	}
-	ui.Row().Style(style.Width(style.Fill), style.Justify(style.End)).Children(func() {
+	ui.Row().Style(style.Width(style.Fill), style.Justify(style.End), style.Gap(8)).Children(func() {
+		if flow.cancel != nil {
+			ui.Button(trd(store, "common.close")).OnClick(flow.cancel)
+		}
 		ui.PrimaryButton(func() string {
 			store.Locale.Get()
 			if flow.busy.Get() {
@@ -902,7 +904,37 @@ func cloudLibraryFlowView(store *appstate.Store, flow *cloudLibraryFlow) {
 	ui.Show(func() bool { return flow.status.Get() != "" }, func() {
 		ui.Text(flow.status.Get).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted), style.LineHeight(1.25))
 	})
+	ui.Show(func() bool { return flow.busy.Get() && flow.authURL.Get() != "" }, func() {
+		textButton(trd(store, reopenSignInKey(provider)), func() {
+			url := flow.authURL.Peek()
+			store.Run(tr(store, reopenSignInKey(provider)), func(ctx context.Context) error {
+				return store.Services.Remote.OpenAuthorizationURL(ctx, url)
+			})
+		})
+	})
 	localConfirmDialog(store, flow.confirming)
+}
+
+func reopenSignInKey(provider model.RemoteProvider) string {
+	switch provider {
+	case model.RemoteProviderGoogleDrive:
+		return "settings.library.openGoogleBrowserSignInAgain"
+	case model.RemoteProviderDropbox:
+		return "settings.library.openDropboxBrowserSignInAgain"
+	default:
+		return "settings.library.openBrowserSignInAgain"
+	}
+}
+
+func signInOpenedText(store *appstate.Store, provider model.RemoteProvider) string {
+	switch provider {
+	case model.RemoteProviderGoogleDrive:
+		return tr(store, "settings.library.googleSignInOpened")
+	case model.RemoteProviderDropbox:
+		return tr(store, "settings.library.dropboxSignInOpened")
+	default:
+		return tr(store, "settings.library.connecting")
+	}
 }
 
 type remoteConnectResult struct {
@@ -942,11 +974,18 @@ func connectCloudLibrary(store *appstate.Store, flow *cloudLibraryFlow) {
 	flow.status.Set(tr(store, "settings.library.connecting"))
 	service := store.Services.Remote
 	store.RunValue(tr(store, "settings.library.addLibrary"), func(ctx context.Context) (any, error) {
-		sessionID, err := awaitRemoteAuth(ctx, store, service, cfg)
+		sessionID, err := awaitRemoteAuth(ctx, store, service, cfg, func(url string) {
+			store.Post(func() {
+				flow.authURL.Set(url)
+				flow.status.Set(signInOpenedText(store, cfg.Type))
+			})
+		})
 		return remoteConnectResult{sessionID, err}, nil
 	}, func(value any) {
 		result, _ := value.(remoteConnectResult)
 		flow.busy.Set(false)
+		flow.authURL.Set("")
+		flow.status.Set("")
 		if result.err != nil {
 			if cfg.Type == model.RemoteProviderWebDAV {
 				flow.status.Set(webDAVErrorText(store, result.err))
