@@ -60,10 +60,18 @@ type LibraryStatus struct {
 }
 
 type remoteStatusSnapshot struct {
-	state     remote.State
-	lastError string
-	stats     model.RemoteCacheStats
-	uploads   []model.UploadStatusSnapshot
+	state                 remote.State
+	lastError             string
+	stats                 model.RemoteCacheStats
+	uploads               []model.UploadStatusSnapshot
+	reauthorizationNeeded bool
+	snapshotChoices       *RemoteSnapshotChoiceSet
+}
+
+// RemoteSnapshotChoiceSet is the active library's pending duplicate snapshot choice.
+type RemoteSnapshotChoiceSet struct {
+	LibraryID string
+	Choices   []remote.ObjectChoice
 }
 
 type StreamingImportState struct {
@@ -178,11 +186,13 @@ type Store struct {
 	ActiveSignInChallenge                                            *ui.Signal[*model.SignInChallenge]
 	ActiveYoutubeURL, PendingRegistryURL, PendingInvalidRegistryLink *ui.Signal[string]
 
-	RemoteLibraries  *ui.Signal[[]model.RegisteredLibrary]
-	RemoteCacheStats *ui.Signal[model.RemoteCacheStats]
-	UploadStatuses   *ui.Signal[map[string]model.UploadStatusSnapshot]
-	RemoteState      *ui.Signal[remote.State]
-	RemoteError      *ui.Signal[string]
+	RemoteLibraries             *ui.Signal[[]model.RegisteredLibrary]
+	RemoteCacheStats            *ui.Signal[model.RemoteCacheStats]
+	UploadStatuses              *ui.Signal[map[string]model.UploadStatusSnapshot]
+	RemoteState                 *ui.Signal[remote.State]
+	RemoteError                 *ui.Signal[string]
+	RemoteReauthorizationNeeded *ui.Signal[bool]
+	RemoteSnapshotChoices       *ui.Signal[*RemoteSnapshotChoiceSet]
 
 	YoutubeLinkOpen *ui.Signal[bool]
 	Toasts          *ui.Signal[[]ToastNotification]
@@ -336,7 +346,8 @@ func newStore(services *app.Services, post MainThreadPoster, watchers bool, syst
 
 		RemoteLibraries: dataSignal[[]model.RegisteredLibrary](nil), RemoteCacheStats: ui.NewSignal(model.RemoteCacheStats{}),
 		UploadStatuses: dataSignal(map[string]model.UploadStatusSnapshot{}),
-		RemoteState:    ui.NewSignal(remote.State("")), RemoteError: ui.NewSignal(""),
+		RemoteState:    ui.NewSignal(remote.State("")), RemoteError: ui.NewSignal(""), RemoteReauthorizationNeeded: ui.NewSignal(false),
+		RemoteSnapshotChoices: dataSignal[*RemoteSnapshotChoiceSet](nil),
 
 		YoutubeLinkOpen: dataSignal(false), Toasts: dataSignal[[]ToastNotification](nil),
 		CatalogUpgradeRequired: dataSignal(false),
@@ -633,12 +644,20 @@ func (s *Store) RefreshRemote() {
 			cfgValue := cfg.Config()
 			if active := cfgValue.ActiveLibrary(); active != nil && (active.Kind == model.LibraryKindRemote || active.Kind == model.LibraryKindSyncedFolder) {
 				out.state, out.lastError = service.Status(active.ID)
+				out.reauthorizationNeeded = service.ReauthorizationNeeded(active.ID)
+				if out.state == remote.StateChoiceNeeded {
+					if choices, err := service.SnapshotChoices(ctx, active.ID); err == nil && len(choices) > 1 {
+						out.snapshotChoices = &RemoteSnapshotChoiceSet{LibraryID: active.ID, Choices: choices}
+					}
+				}
 			}
 		}
 		return out, nil
 	}, func(status remoteStatusSnapshot) {
 		s.RemoteState.Set(status.state)
 		s.RemoteError.Set(status.lastError)
+		s.RemoteReauthorizationNeeded.Set(status.reauthorizationNeeded)
+		s.RemoteSnapshotChoices.Set(status.snapshotChoices)
 		s.RemoteCacheStats.Set(status.stats)
 		uploads := map[string]model.UploadStatusSnapshot{}
 		for _, upload := range status.uploads {
