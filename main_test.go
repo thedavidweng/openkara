@@ -3,6 +3,7 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/egoist/mygo"
@@ -52,50 +53,10 @@ func TestResolveLaunchArgsUsesSenderWorkingDirectory(t *testing.T) {
 	}
 }
 
-func TestSecondInstanceLaunchFilesAreNotConsumedBeforeStartup(t *testing.T) {
-	dir := t.TempDir()
-	song := filepath.Join(dir, "song.mp3")
-	if err := os.WriteFile(song, []byte("audio"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	dedupe := newLaunchFileDedupe()
-	handled := 0
-	handleArgs := func([]string) { handled++ }
-	handleSecondInstanceArgs([]string{song}, dir, false, dedupe, handleArgs)
-	if handled != 0 {
-		t.Fatal("second-instance args were handled before the app existed")
-	}
-	if dedupe.consume(song) {
-		t.Fatal("open-file callback was suppressed before the args were handled")
-	}
-
-	handleSecondInstanceArgs([]string{song}, dir, true, dedupe, handleArgs)
-	if handled != 1 {
-		t.Fatalf("second-instance args handled %d times, want 1", handled)
-	}
-	if !dedupe.consume(song) {
-		t.Fatal("handled second-instance file was not deduplicated")
-	}
-}
-
-func TestLaunchFileDedupeConsumesForwardedFilesOnce(t *testing.T) {
-	dir := t.TempDir()
-	if err := os.Mkdir(filepath.Join(dir, "music"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	song := filepath.Join(dir, "music", "song.mp3")
-	if err := os.WriteFile(song, []byte("audio"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	dedupe := newLaunchFileDedupe()
-	dedupe.remember([]string{filepath.Join("music", "song.mp3"), filepath.Join("music", "missing.mp3"), filepath.Join("music", "song.cdg")}, dir)
-	if !dedupe.consume(song) {
-		t.Fatal("forwarded song was not deduplicated")
-	}
-	if dedupe.consume(song) {
-		t.Fatal("forwarded song was deduplicated twice")
-	}
-	if dedupe.consume(filepath.Join(dir, "music", "missing.mp3")) || dedupe.consume(filepath.Join(dir, "music", "song.cdg")) {
-		t.Fatal("unforwarded files were deduplicated")
+func TestLaunchArgsLeaveForwardedMediaToOpenFile(t *testing.T) {
+	got := withoutForwardedFiles([]string{"music/song.MP3", "/music/album", "lyrics.lrc", "openkara://add-registry?x=1", "--flag", "pack.zip"})
+	want := []string{"/music/album", "lyrics.lrc", "openkara://add-registry?x=1", "--flag"}
+	if !slices.Equal(got, want) {
+		t.Fatalf("launch args = %#v, want %#v", got, want)
 	}
 }
