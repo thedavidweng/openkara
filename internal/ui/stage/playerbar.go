@@ -26,6 +26,7 @@ const (
 func PlaybackBar(store *appstate.Store) ui.Element {
 	theme := themeFor(store)
 	stemOpen, keyOpen := ui.NewSignal(false), ui.NewSignal(false)
+	unmutedStems := map[string]model.StemLevels{}
 	ui.Watch(func() bool { return stemAvailable(store) }, func(available, _ bool) {
 		if !available {
 			stemOpen.Set(false)
@@ -78,7 +79,7 @@ func PlaybackBar(store *appstate.Store) ui.Element {
 				SoundControls(store, stemOpen, keyOpen, func() float32 { return barSize.Get().Width })
 			})
 		})
-		ui.Show(stemOpen, func() { stemMixerPopover(store, theme) })
+		ui.Show(stemOpen, func() { stemMixerPopover(store, theme, unmutedStems) })
 		ui.Show(keyOpen, func() { keyTempoPopover(store, theme) })
 	})
 	loadWaveformForPlayback(store)
@@ -484,11 +485,19 @@ func bindSliderToValue(signal *ui.Signal[float64], read func() float32, apply fu
 // stemChannel is one row of the stem mixer: how it reads and writes its
 // level, and how unmuting puts back what muting took away.
 type stemChannel struct {
-	labelKey string
-	icon     *ui.SVG
-	read     func(model.StemLevels) float32
-	write    func(*model.StemLevels, float32)
-	restore  func(dst *model.StemLevels, src model.StemLevels)
+	labelKey   string
+	icon       *ui.SVG
+	modeScoped bool
+	read       func(model.StemLevels) float32
+	write      func(*model.StemLevels, float32)
+	restore    func(dst *model.StemLevels, src model.StemLevels)
+}
+
+func (ch stemChannel) muteKey(store *appstate.Store) string {
+	if ch.modeScoped {
+		return ch.labelKey + ":" + string(currentStemMode(store))
+	}
+	return ch.labelKey
 }
 
 func singleStem(labelKey string, icon *ui.SVG, field func(*model.StemLevels) *float32) stemChannel {
@@ -499,7 +508,7 @@ func singleStem(labelKey string, icon *ui.SVG, field func(*model.StemLevels) *fl
 }
 
 func accompanimentStem(store *appstate.Store) stemChannel {
-	return stemChannel{labelKey: "stems.accompaniment", icon: lucideMusic,
+	return stemChannel{labelKey: "stems.accompaniment", icon: lucideMusic, modeScoped: true,
 		read:  func(l model.StemLevels) float32 { return accompanimentValue(l, currentStemMode(store)) },
 		write: func(l *model.StemLevels, v float32) { setAccompanimentValue(l, currentStemMode(store), v) },
 		restore: func(dst *model.StemLevels, src model.StemLevels) {
@@ -513,22 +522,22 @@ func accompanimentStem(store *appstate.Store) stemChannel {
 
 // stemChannelRow lays a channel out as the Rust mixer did: a mute button,
 // the name, the slider and the level, in fixed columns so rows line up.
-func stemChannelRow(store *appstate.Store, theme uikit.Theme, ch stemChannel) {
+func stemChannelRow(store *appstate.Store, theme uikit.Theme, ch stemChannel, unmutedStems map[string]model.StemLevels) {
 	label := tr(store, ch.labelKey)
 	audible := func() bool { return ch.read(store.StemLevels.Get()) > 0.001 }
 	ui.Row().Style(style.Width(style.Fill), style.Height(32), style.Align(style.Center), style.Gap(8), style.Padding(0, 8, 0, 2)).Children(func() {
-		var unmuted model.StemLevels
 		muteLabel := func() string {
 			return tr(store, pick(audible(), "stems.mute", "stems.unmute"), map[string]any{"stem": label})
 		}
 		fg := func() style.Color { return pick(audible(), theme.Text, theme.TextDimmer) }
 		ui.Button("").Label(muteLabel).Tooltip(muteLabel).OnClick(func() {
 			levels := store.StemLevels.Peek()
+			key := ch.muteKey(store)
 			if ch.read(levels) > 0.001 {
-				unmuted = levels
+				unmutedStems[key] = levels
 				ch.write(&levels, 0)
 			} else {
-				ch.restore(&levels, unmuted)
+				ch.restore(&levels, unmutedStems[key])
 				if ch.read(levels) <= 0.001 {
 					ch.write(&levels, 1)
 				}
@@ -551,19 +560,19 @@ func stemChannelRow(store *appstate.Store, theme uikit.Theme, ch stemChannel) {
 	})
 }
 
-func stemMixerPopover(store *appstate.Store, theme uikit.Theme) {
+func stemMixerPopover(store *appstate.Store, theme uikit.Theme, unmutedStems map[string]model.StemLevels) {
 	panel := ui.Column().Style(style.Position(style.Absolute), style.Right(150), style.Bottom(72), style.Width(320), style.Background(theme.Surface), style.BorderWidth(1), style.BorderColor(theme.Border), style.Radius(12), style.Padding(6), style.Shadow(theme.Shadow)).Label(tr(store, "a11y.stemMixer"))
 	panel.Children(func() {
-		stemChannelRow(store, theme, singleStem("stems.vocals", lucideMicVocal, func(l *model.StemLevels) *float32 { return &l.Vocals }))
-		stemChannelRow(store, theme, accompanimentStem(store))
+		stemChannelRow(store, theme, singleStem("stems.vocals", lucideMicVocal, func(l *model.StemLevels) *float32 { return &l.Vocals }), unmutedStems)
+		stemChannelRow(store, theme, accompanimentStem(store), unmutedStems)
 		ui.Show(func() bool {
 			mode := store.Playback.Get().StemMode
 			return stemAvailable(store) && mode != nil && *mode == model.StemModeFour
 		}, func() {
 			ui.Box().Style(style.Height(1), style.Margin(4, 8), style.Background(theme.Border))
-			stemChannelRow(store, theme, singleStem("stems.drums", lucideDrum, func(l *model.StemLevels) *float32 { return &l.Drums }))
-			stemChannelRow(store, theme, singleStem("stems.bass", lucideGuitar, func(l *model.StemLevels) *float32 { return &l.Bass }))
-			stemChannelRow(store, theme, singleStem("stems.other", lucideAudioWaveform, func(l *model.StemLevels) *float32 { return &l.Other }))
+			stemChannelRow(store, theme, singleStem("stems.drums", lucideDrum, func(l *model.StemLevels) *float32 { return &l.Drums }), unmutedStems)
+			stemChannelRow(store, theme, singleStem("stems.bass", lucideGuitar, func(l *model.StemLevels) *float32 { return &l.Bass }), unmutedStems)
+			stemChannelRow(store, theme, singleStem("stems.other", lucideAudioWaveform, func(l *model.StemLevels) *float32 { return &l.Other }), unmutedStems)
 		})
 	})
 }

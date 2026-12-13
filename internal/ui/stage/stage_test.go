@@ -1478,7 +1478,7 @@ func TestBlankLyricLineKeepsOnlyItsPadding(t *testing.T) {
 
 func openStemMixer(t *testing.T, mode model.StemMode, levels model.StemLevels) (*appstate.Store, *queuedPoster, *ui.Tester) {
 	t.Helper()
-	store, poster, _ := newAudioStore(t)
+	store, poster := newStageTestStore(nil)
 	setPlaying(store, "song-stems", 0, 10000)
 	snapshot := store.Playback.Peek()
 	snapshot.HasStems = true
@@ -1532,6 +1532,30 @@ func TestStemMixerMutesAccompanimentInTwoStemMode(t *testing.T) {
 	accompaniment, ok2 := tt.AccessByRole(ui.RoleSlider, "Accompaniment")
 	if !ok1 || !ok2 || vocals.Bounds.X != accompaniment.Bounds.X || vocals.Bounds.W != accompaniment.Bounds.W {
 		t.Fatalf("stem sliders are not aligned: vocals %+v accompaniment %+v", vocals.Bounds, accompaniment.Bounds)
+	}
+}
+
+func TestStemMixerUnmuteRestoresLevelAfterReopen(t *testing.T) {
+	store, poster, tt := openStemMixer(t, model.StemModeTwo, model.StemLevels{Vocals: 1, Accompaniment: 0.3, Drums: 1, Bass: 1, Other: 1})
+	defer tt.Close()
+	if err := tt.Click("Mute Accompaniment"); err != nil {
+		t.Fatal(err)
+	}
+	waitForCondition(t, poster, func() bool { return store.StemLevels.Peek().Accompaniment == 0 })
+	if err := tt.Click("Vocals & Accompaniment"); err != nil {
+		t.Fatalf("close stem mixer: %v", err)
+	}
+	tt.Frame()
+	if err := tt.Click("Vocals & Accompaniment"); err != nil {
+		t.Fatalf("reopen stem mixer: %v", err)
+	}
+	tt.Frame()
+	if err := tt.Click("Unmute Accompaniment"); err != nil {
+		t.Fatal(err)
+	}
+	waitForCondition(t, poster, func() bool { return store.StemLevels.Peek().Accompaniment > 0 })
+	if got := store.StemLevels.Peek().Accompaniment; got != 0.3 {
+		t.Fatalf("accompaniment after reopen and unmute = %v, want 0.3", got)
 	}
 }
 
