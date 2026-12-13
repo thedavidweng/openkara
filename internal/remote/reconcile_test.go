@@ -155,6 +155,7 @@ func TestRemoteReconcileImportsUnknownAudioOnceAndPublishesOnce(t *testing.T) {
 		t.Fatal(err)
 	}
 	writeRemoteFile(t, folder, "media/x.mp3", fixture)
+	writeRemoteFile(t, folder, "media/ignored.txt", []byte("not audio"))
 	writeReconcileSnapshot(t, svc, lib, folder)
 	store.watchRead = "media/x.mp3"
 
@@ -189,6 +190,13 @@ func TestRemoteReconcileImportsUnknownAudioOnceAndPublishesOnce(t *testing.T) {
 	}
 	if song.DurationMS < 900 || song.DurationMS > 1100 {
 		t.Fatalf("duration %d, want about 1000", song.DurationMS)
+	}
+	songs, err := db.ListSongs(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(songs) != 1 {
+		t.Fatalf("unsupported media import produced songs %#v", songs)
 	}
 	progress, _ := svc.ReconcileStatus(lib.ID)
 	if !progress.Finished || progress.AddedSongs != 1 || progress.MissingEntries != 0 {
