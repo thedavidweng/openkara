@@ -253,7 +253,6 @@ func (s *Service) ReauthorizeRemoteLibrary(ctx context.Context, libraryID string
 	// repopulate them afterwards.
 	state := loadState(s.statePath(libraryID))
 	state.ObjectIDs = nil
-	state.OwnedObjectIDs = nil
 	if err := saveState(s.statePath(libraryID), state); err != nil {
 		return model.LibraryRegistrySnapshot{}, err
 	}

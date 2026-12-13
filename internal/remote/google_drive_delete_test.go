@@ -193,6 +193,38 @@ func TestGoogleDriveDeleteLibraryDoesNotDeleteReadOnlyReplacement(t *testing.T) 
 	}
 }
 
+func TestGoogleDriveDeleteLibraryKeepsOwnedFileMovedOutOfLibrary(t *testing.T) {
+	fake, rootProvider := testDriveProvider(t)
+	rootID := fake.addFolder("root", "OpenKara", "2024-01-01T00:00:00.000Z")
+	provider := NewGoogleDriveProvider("OpenKara", staticTokenProvider("token"), rootProvider.client)
+	svc := testService(t, t.TempDir())
+	svc.factory = func(context.Context, model.RegisteredLibrary) (Store, error) { return provider, nil }
+	lib := registerCloud(t, svc, "drive-delete-moved")
+	setDriveRegistration(t, svc, lib.ID, "OpenKara")
+	addSong(t, svc.liveRoot(lib.ID), svc.liveRoot(lib.ID), "owned-moved", "Owned")
+	if err := publish(t, svc, lib, false); err != nil {
+		t.Fatal(err)
+	}
+	mediaFolderID := driveFileIDByNameParent(fake, "media", rootID)
+	mediaFileID := driveFileIDByNameParent(fake, "owned-moved.mp3", mediaFolderID)
+	if mediaFileID == "" {
+		t.Fatal("uploaded media file missing")
+	}
+	archiveID := fake.addFolder("root", "Archive", "2024-01-03T00:00:00.000Z")
+	fake.mu.Lock()
+	fake.files[mediaFileID].parent = archiveID
+	fake.mu.Unlock()
+
+	if _, err := svc.DeleteLibrary(context.Background(), lib.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	fake.mu.Lock()
+	defer fake.mu.Unlock()
+	if fake.files[mediaFileID] == nil {
+		t.Fatal("owned file moved outside the library was deleted")
+	}
+}
+
 func TestGoogleDriveDeleteLibraryRejectsMyDriveRootAlias(t *testing.T) {
 	fake, rootProvider := testDriveProvider(t)
 	rootID := fake.addFolder("root", "OpenKara", "2024-01-01T00:00:00.000Z")

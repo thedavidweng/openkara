@@ -40,6 +40,30 @@ func (s *reconcileStore) ReadRange(ctx context.Context, path string, off, n int6
 	return reader, err
 }
 
+type deleteFailStore struct {
+	Store
+	failPath string
+}
+
+func (s deleteFailStore) Delete(ctx context.Context, objectPath string) error {
+	if objectPath == s.failPath {
+		return errors.New("delete failed")
+	}
+	return s.Store.(objectDeleter).Delete(ctx, objectPath)
+}
+
+type putNotFoundStore struct {
+	Store
+	failPath string
+}
+
+func (s putNotFoundStore) Put(ctx context.Context, objectPath string, r io.Reader, size int64, ifRev string) (string, error) {
+	if objectPath == s.failPath {
+		return "", ErrNotFound
+	}
+	return s.Store.Put(ctx, objectPath, r, size, ifRev)
+}
+
 func setupReconcileLibrary(t *testing.T) (*Service, model.RegisteredLibrary, string, *reconcileStore) {
 	t.Helper()
 	folder := t.TempDir()
@@ -533,6 +557,35 @@ func TestReconcileStemRowsKeepsUnpublishedDowngrade(t *testing.T) {
 	}
 }
 
+func TestReconcileStemRowsReplacesBrokenTwoStemRowWithCompleteRemoteSet(t *testing.T) {
+	ctx := context.Background()
+	svc, lib, _, _ := setupReconcileLibrary(t)
+	seedReconcileSong(t, svc, lib, "one", "media/one.mp3")
+	root := svc.dbRootFor(lib)
+	writeRemoteFile(t, root, "stems/one/vocals.wav", []byte("vocals"))
+	db := openRuntimeDBForTest(t, svc, lib)
+	defer db.Close()
+	entry := cache.StemCacheEntry{SongHash: "one", VocalsPath: "stems/one/vocals.wav", AccompPath: "stems/one/accompaniment.wav", SeparatedAt: 2, ModelVariant: string(model.ModelVariantHtdemucs)}
+	if err := db.UpsertStems(ctx, entry); err != nil {
+		t.Fatal(err)
+	}
+	order := []string{"stems/one/vocals.wav", "stems/one/drums.wav", "stems/one/bass.wav", "stems/one/other.wav"}
+	changed, err := reconcileStemRows(ctx, db, []model.Song{{Hash: "one"}}, order, root, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !changed {
+		t.Fatal("broken two-stem row was not replaced")
+	}
+	got, err := db.GetStems(ctx, "one")
+	if err != nil || got == nil {
+		t.Fatalf("stems %#v err %v", got, err)
+	}
+	if got.DrumsPath == nil || got.BassPath == nil || got.OtherPath == nil || got.AccompPath != "" {
+		t.Fatalf("complete remote set not adopted %#v", got)
+	}
+}
+
 func TestReconcileStemRowsDoesNotResurrectDowngradedFourStemSet(t *testing.T) {
 	ctx := context.Background()
 	svc, lib, _, _ := setupReconcileLibrary(t)
@@ -598,8 +651,82 @@ func TestPublishProcessesPendingStemDeletes(t *testing.T) {
 			t.Fatalf("referenced remote stem %s missing: %v", rel, err)
 		}
 	}
-	if state := loadState(svc.statePath(lib.ID)); len(state.PendingDeletes) != 0 {
+	state := loadState(svc.statePath(lib.ID))
+	if len(state.PendingDeletes) != 0 {
 		t.Fatalf("pending deletes remain %#v", state.PendingDeletes)
+	}
+	for _, rel := range []string{"stems/one/drums.wav", "stems/one/bass.wav", "stems/one/other.wav"} {
+		if state.MediaUploaded[rel] {
+			t.Fatalf("deleted stem remains marked uploaded: %s", rel)
+		}
+	}
+}
+
+func TestPublishAttemptsRemainingPendingStemDeletesAfterFailure(t *testing.T) {
+	ctx := context.Background()
+	folder := t.TempDir()
+	svc := testService(t, t.TempDir())
+	store := deleteFailStore{Store: NewFileStore(folder), failPath: "stems/one/drums.wav"}
+	svc.factory = func(context.Context, model.RegisteredLibrary) (Store, error) { return store, nil }
+	lib := registerCloud(t, svc, folder)
+	seedReconcileSong(t, svc, lib, "one", "media/one.mp3")
+	root := svc.dbRootFor(lib)
+	writeRemoteFile(t, root, "stems/one/vocals.wav", []byte("vocals"))
+	writeRemoteFile(t, root, "stems/one/accompaniment.wav", []byte("accomp"))
+	db := openRuntimeDBForTest(t, svc, lib)
+	entry := cache.StemCacheEntry{SongHash: "one", VocalsPath: "stems/one/vocals.wav", AccompPath: "stems/one/accompaniment.wav", SeparatedAt: 2, ModelVariant: string(model.ModelVariantHtdemucs)}
+	if err := db.UpsertStems(ctx, entry); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	for _, rel := range []string{"stems/one/drums.wav", "stems/one/bass.wav", "stems/one/other.wav"} {
+		writeRemoteFile(t, folder, rel, []byte("old"))
+	}
+	if err := svc.QueueStemObjectDeletion(ctx, "one", []string{"stems/one/drums.wav", "stems/one/bass.wav", "stems/one/other.wav"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := publish(t, svc, lib, false); err == nil {
+		t.Fatal("publish succeeded despite a queued deletion failure")
+	}
+	if _, err := os.Stat(filepath.Join(folder, "stems/one/drums.wav")); err != nil {
+		t.Fatalf("failed object missing after delete attempt: %v", err)
+	}
+	for _, rel := range []string{"stems/one/bass.wav", "stems/one/other.wav"} {
+		if _, err := os.Stat(filepath.Join(folder, filepath.FromSlash(rel))); !os.IsNotExist(err) {
+			t.Fatalf("independent deletion %s was not attempted", rel)
+		}
+	}
+	state := loadState(svc.statePath(lib.ID))
+	if !state.PendingDeletes["stems/one/drums.wav"] || len(state.PendingDeletes) != 1 {
+		t.Fatalf("remaining deletion queue %#v", state.PendingDeletes)
+	}
+}
+
+func TestPublishDoesNotTreatProviderPutNotFoundAsMissingLocalMedia(t *testing.T) {
+	folder := t.TempDir()
+	svc := testService(t, t.TempDir())
+	store := putNotFoundStore{Store: NewFileStore(folder), failPath: "media/song.mp3"}
+	svc.factory = func(context.Context, model.RegisteredLibrary) (Store, error) { return store, nil }
+	lib := registerCloud(t, svc, folder)
+	addSong(t, svc.liveRoot(lib.ID), svc.liveRoot(lib.ID), "song", "Song")
+	svc.MarkDirty(lib.ID)
+
+	err := publish(t, svc, lib, false)
+	if !errors.Is(err, ErrNotFound) || errors.Is(err, errLocalMediaNotFound) {
+		t.Fatalf("publish error %v, want provider not-found", err)
+	}
+	state := loadState(svc.statePath(lib.ID))
+	if !state.Dirty {
+		t.Fatal("provider upload failure cleared dirty state")
+	}
+	status := state.UploadStatuses["song"]
+	if status.State == model.UploadSkipped {
+		t.Fatalf("provider failure was classified as skipped %#v", status)
+	}
+	if _, err := os.Stat(filepath.Join(folder, snapshotObject)); !os.IsNotExist(err) {
+		t.Fatalf("snapshot published after media upload failure: %v", err)
 	}
 }
 

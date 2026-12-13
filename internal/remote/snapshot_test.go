@@ -419,7 +419,7 @@ func TestReauthorizeWebDAVLibraryRenewsCredentials(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if err := saveState(svc.statePath("remote"), libraryState{ObjectIDs: map[string]string{snapshotObject: "picked-under-old-grant"}}); err != nil {
+	if err := saveState(svc.statePath("remote"), libraryState{ObjectIDs: map[string]string{snapshotObject: "picked-under-old-grant"}, OwnedObjectIDs: map[string]string{"media/song.mp3": "owned-upload"}}); err != nil {
 		t.Fatal(err)
 	}
 	auth, err := svc.BeginAuth(ctx, provider, model.RemoteConnectionConfig{Type: provider, ServerURL: server.URL, CredentialKey: "new", WebDAVPassword: "new-pass"})
@@ -438,8 +438,12 @@ func TestReauthorizeWebDAVLibraryRenewsCredentials(t *testing.T) {
 	if updated.AccountID != "new" || updated.ConnectionConfig.CredentialKey != "new" {
 		t.Fatalf("updated library %#v", updated)
 	}
-	if ids := loadState(svc.statePath("remote")).ObjectIDs; len(ids) != 0 {
+	state := loadState(svc.statePath("remote"))
+	if ids := state.ObjectIDs; len(ids) != 0 {
 		t.Fatalf("copies remembered under the old grant survived reauthorization: %v", ids)
+	}
+	if state.OwnedObjectIDs["media/song.mp3"] != "owned-upload" {
+		t.Fatalf("ownership ids were forgotten: %#v", state.OwnedObjectIDs)
 	}
 }
 

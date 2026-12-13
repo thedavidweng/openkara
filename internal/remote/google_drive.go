@@ -871,5 +871,17 @@ func (p *GoogleDriveProvider) Delete(ctx context.Context, objectPath string) err
 	if id == "" {
 		return nil
 	}
-	return p.deleteByID(ctx, id)
+	candidates, err := p.fileCandidates(ctx, objectPath)
+	if errors.Is(err, ErrNotFound) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	for _, file := range candidates {
+		if file.ID == id {
+			return p.deleteByID(ctx, id)
+		}
+	}
+	return nil
 }

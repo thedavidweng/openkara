@@ -667,6 +667,33 @@ func TestGoogleDriveLargePutReturnsTheStoredRevision(t *testing.T) {
 	}
 }
 
+func TestGoogleDriveChoiceWithDirtyLibraryKeepsPinForConflictResolution(t *testing.T) {
+	fake, provider := testDriveProvider(t)
+	ctx := context.Background()
+	fake.addFile("root", snapshotObject, validSnapshotBytes(t), "2024-01-01T00:00:00.000Z", "2025-01-01T00:00:00.000Z")
+	right := fake.addFile("root", snapshotObject, validSnapshotBytes(t), "2024-01-02T00:00:00.000Z", "2024-01-02T00:00:00.000Z")
+	svc := testService(t, t.TempDir())
+	svc.factory = func(context.Context, model.RegisteredLibrary) (Store, error) { return provider, nil }
+	lib := registerCloud(t, svc, "drive-choice-dirty")
+	if err := saveState(svc.statePath(lib.ID), libraryState{PublishedRev: "old-revision", Dirty: true, MutationSeq: 1}); err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.CheckLibrary(ctx, lib.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := svc.ChooseSnapshot(ctx, lib.ID, right); err != nil {
+		t.Fatalf("dirty choice error %v", err)
+	}
+	if provider.RememberedObjectIDs()[snapshotObject] != right {
+		t.Fatal("conflict choice pin was rolled back")
+	}
+	state := loadState(svc.statePath(lib.ID))
+	if state.ObjectIDs[snapshotObject] != right || !state.ChoiceNeeded || !state.Dirty {
+		t.Fatalf("wrong conflict state %#v", state)
+	}
+}
+
 func TestGoogleDriveFailedChoiceRestoresSnapshotAlternatives(t *testing.T) {
 	fake, provider := testDriveProvider(t)
 	ctx := context.Background()

@@ -221,7 +221,11 @@ func reconcileStemRows(ctx context.Context, db *cache.DB, songs []model.Song, or
 			if existing != nil && existing.AccompPath != "" && existing.DrumsPath == nil && existing.BassPath == nil && existing.OtherPath == nil && desired.DrumsPath != nil {
 				// Optional objects left by an earlier four-stem separation must not
 				// resurrect that row after the authoritative record was downgraded.
-				continue
+				// A broken two-stem row is different: when its accompaniment exists
+				// neither locally nor remotely, the complete listed set is usable.
+				if localStemFile(libraryRoot, existing.AccompPath) || stemFiles[song.Hash]["accomp"] == existing.AccompPath {
+					continue
+				}
 			}
 			if stemEntryHasUnpublishedLocalFiles(libraryRoot, existing, uploaded) {
 				continue

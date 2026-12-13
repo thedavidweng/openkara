@@ -699,6 +699,8 @@ func vacuumSnapshot(liveDB string) (string, error) {
 	return path, nil
 }
 
+var errLocalMediaNotFound = errors.New("local media file not found")
+
 func uploadFile(ctx context.Context, store Store, root, rel string) error {
 	if _, _, err := store.Stat(ctx, rel); err == nil {
 		return nil
@@ -707,7 +709,7 @@ func uploadFile(ctx context.Context, store Store, root, rel string) error {
 	}
 	f, err := os.Open(filepath.Join(root, filepath.FromSlash(rel)))
 	if os.IsNotExist(err) {
-		return ErrNotFound
+		return errLocalMediaNotFound
 	}
 	if err != nil {
 		return err
@@ -815,20 +817,27 @@ func (s *Service) processPendingDeletesLocked(ctx context.Context, rt *libraryRu
 		paths = append(paths, objectPath)
 	}
 	sort.Strings(paths)
+	var firstErr error
 	for _, objectPath := range paths {
 		if referencedPaths[objectPath] {
 			continue
 		}
 		if err := deleter.Delete(ctx, objectPath); err != nil && !errors.Is(err, ErrNotFound) {
-			_ = saveState(s.statePath(rt.library.ID), rt.state)
-			return err
+			if firstErr == nil {
+				firstErr = err
+			}
+			continue
 		}
 		delete(rt.state.PendingDeletes, objectPath)
+		if rt.state.MediaUploaded != nil {
+			delete(rt.state.MediaUploaded, objectPath)
+		}
 	}
 	if len(rt.state.PendingDeletes) == 0 {
 		rt.state.PendingDeletes = nil
 	}
-	return saveState(s.statePath(rt.library.ID), rt.state)
+	_ = saveState(s.statePath(rt.library.ID), rt.state)
+	return firstErr
 }
 
 func (s *Service) publishRuntimeLocked(ctx context.Context, rt *libraryRuntime, overwrite bool) error {
@@ -889,7 +898,7 @@ func (s *Service) publishRuntimeFromMediaRootLocked(ctx context.Context, rt *lib
 		missing := 0
 		for _, rel := range groups[songID] {
 			if err := uploadFile(ctx, rt.store, mediaRoot, rel); err != nil {
-				if errors.Is(err, ErrNotFound) {
+				if errors.Is(err, errLocalMediaNotFound) {
 					missing++
 					continue
 				}
@@ -1144,7 +1153,9 @@ func (s *Service) ChooseSnapshot(ctx context.Context, libraryID, fileID string) 
 		return saveErr
 	}
 	checkErr := s.prepareRuntimeForReconcile(ctx, rt)
-	if checkErr == nil {
+	if errors.Is(checkErr, errReconcileDeferred) {
+		checkErr = nil
+	} else if checkErr == nil {
 		checkErr = s.reconcileRuntime(ctx, rt)
 	}
 	if checkErr == nil {
