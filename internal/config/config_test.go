@@ -134,6 +134,26 @@ func TestSaveLoadRoundTripAndAtomicCleanup(t *testing.T) {
 	}
 }
 
+func TestFailedUpdateLeavesMemoryUnchanged(t *testing.T) {
+	dir := t.TempDir()
+	manager, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.RemoveAll(dir); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(dir, []byte("not a directory"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := manager.Update(func(c *AppConfig) { c.DismissedBanners = append(c.DismissedBanners, "runtime_required") }); err == nil {
+		t.Fatal("update unexpectedly saved into a file")
+	}
+	if got := manager.Config().DismissedBanners; len(got) != 0 {
+		t.Fatalf("failed update left dismissed banners in memory: %+v", got)
+	}
+}
+
 func TestCorruptConfigIsQuarantined(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, ConfigFilename)

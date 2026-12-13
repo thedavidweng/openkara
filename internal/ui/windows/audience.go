@@ -186,7 +186,7 @@ func (m *MonitorManager) CloseAudience() {
 
 // MonitorPickerButton chooses and opens the audience display.
 func MonitorPickerButton(store *appstate.Store, mgr *MonitorManager) ui.Element {
-	theme := uikit.DarkTheme()
+	theme := uikit.AdaptiveTheme()
 	open := ui.NewSignal(false)
 	button := uikit.IconBtn(theme, uikit.IconMonitor, tr(store, "a11y.chooseDisplay"), func() {
 		mgr.Refresh()
@@ -255,14 +255,25 @@ func AudienceView(store *appstate.Store) ui.Element {
 		ui.Show(func() bool { return store.Playback.Get().SongID != nil }, func() {
 			stageui.AudiencePlaybackStage(store, func() ui.Element { return AudienceYoutubeStageView(store) }).Style(style.Width(style.Fill), style.Height(style.Fill))
 		})
-		bar := ui.Row().Style(style.Position(style.Absolute), style.Left(0), style.Right(0), style.Bottom(0), style.Align(style.Center), style.Justify(style.Center), style.Gap(14), style.Padding(8, 16), style.Background(style.RGBA(0, 0, 0, 0.72))).Label(tr(store, "a11y.fullscreenControls"))
-		bar.Hidden(func() bool { return !controls.Get() })
-		bar.IgnoreInput(func() bool { return !controls.Get() })
-		bar.Children(func() {
-			stageui.PlayControls(store)
-			stageui.SeekBar(store).Style(style.MaxWidth(620))
-			audienceToggle(store, theme, tr(store, "lyrics.romanizeTooltip"), "Aa", store.LyricsRomanization.Get, store.ToggleLyricsRomanization)
-			audienceToggle(store, theme, tr(store, "lyrics.switchToCentered"), "≡", func() bool { return store.LyricsAlign.Get() == config.LyricsAlignmentLeft }, store.ToggleLyricsAlignment)
+		ui.Show(func() bool {
+			songID := store.Playback.Get().SongID
+			return songID == nil || !model.IsYouTubeQueueID(*songID)
+		}, func() {
+			bar := ui.Row().Style(style.Position(style.Absolute), style.Left(0), style.Right(0), style.Bottom(0), style.Align(style.Center), style.Justify(style.Center), style.Gap(14), style.Padding(8, 16), style.Background(style.RGBA(0, 0, 0, 0.72))).Label(tr(store, "a11y.fullscreenControls"))
+			bar.Hidden(func() bool { return !controls.Get() })
+			bar.IgnoreInput(func() bool { return !controls.Get() })
+			bar.Children(func() {
+				stageui.PlayControls(store)
+				stageui.SeekBar(store).Style(style.MaxWidth(620))
+				left := func() bool { return store.LyricsAlign.Get() == config.LyricsAlignmentLeft }
+				audienceToggle(theme, store.TD("lyrics.romanizeTooltip"), "Aa", store.LyricsRomanization.Get, store.ToggleLyricsRomanization)
+				audienceToggle(theme, func() string {
+					if left() {
+						return tr(store, "lyrics.switchToCentered")
+					}
+					return tr(store, "lyrics.switchToLeftAligned")
+				}, "≡", left, store.ToggleLyricsAlignment)
+			})
 		})
 	})
 	ui.Shortcut(0, ui.KeyEscape, func() { store.AudienceOpen.Set(false) })
@@ -277,6 +288,6 @@ func AudienceView(store *appstate.Store) ui.Element {
 	return root
 }
 
-func audienceToggle(store *appstate.Store, theme uikit.Theme, label, text string, active func() bool, onClick func()) ui.Element {
+func audienceToggle(theme uikit.Theme, label func() string, text string, active func() bool, onClick func()) ui.Element {
 	return ui.Button(text).Label(label).Tooltip(label).OnClick(onClick).Selected(active).Style(style.MinWidth(28), style.MinHeight(24), style.Padding(0), style.Background(style.Transparent), style.TextColor(theme.TextDim), style.Hover(style.Background(theme.GhostHover), style.TextColor(theme.Text)), style.Checked(style.TextColor(theme.Accent), style.Background(theme.GhostHover)))
 }

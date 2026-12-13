@@ -26,6 +26,12 @@ const (
 func PlaybackBar(store *appstate.Store) ui.Element {
 	theme := themeFor(store)
 	stemOpen, keyOpen := ui.NewSignal(false), ui.NewSignal(false)
+	unmutedStems := map[string]model.StemLevels{}
+	ui.Watch(func() bool { return stemAvailable(store) }, func(available, _ bool) {
+		if !available {
+			stemOpen.Set(false)
+		}
+	})
 	root := ui.Box().Style(style.Width(style.Fill), style.Position(style.Relative), style.Background(theme.Sidebar), style.BorderWidth(1, 0, 0, 0), style.BorderColor(theme.Border), style.Padding(0, playbackOuterPadding), style.NoShrink(true)).Label(tr(store, "a11y.playbackBar"))
 	barSize := root.Size()
 	narrow := func() bool { return barSize.Get().Width > 0 && barSize.Get().Width < 700 }
@@ -43,7 +49,7 @@ func PlaybackBar(store *appstate.Store) ui.Element {
 		if status, ok := store.SeparationProgress.Peek()[song.Hash]; ok && status.State == model.SeparationRunning {
 			return
 		}
-		m.Item(tr(store, "library.separateStems")).OnClick(func() { store.SeparateSongs([]string{song.Hash}) }).Disabled(store.ModelPreparing())
+		m.Item(tr(store, "library.separateStems")).OnClick(func() { store.SeparateSongs([]string{song.Hash}) }).Disabled(store.ModelPreparing()).Shortcut(ui.Cmd, ui.KeyS)
 	})
 	root.Children(func() {
 		ui.Show(narrow, func() {
@@ -73,7 +79,7 @@ func PlaybackBar(store *appstate.Store) ui.Element {
 				SoundControls(store, stemOpen, keyOpen, func() float32 { return barSize.Get().Width })
 			})
 		})
-		ui.Show(stemOpen, func() { stemMixerPopover(store, theme) })
+		ui.Show(stemOpen, func() { stemMixerPopover(store, theme, unmutedStems) })
 		ui.Show(keyOpen, func() { keyTempoPopover(store, theme) })
 	})
 	loadWaveformForPlayback(store)
@@ -158,7 +164,8 @@ func PlayControls(store *appstate.Store) ui.Element {
 		transportButton(theme, tr(store, "player.previous"), uikit.IconPrevious, !canChangeTrack(store, true), func() { changeTrack(store, true) })
 		playing := func() bool { return store.Playback.Get().IsPlaying }
 		loading := func() bool { return store.Playback.Get().State == model.PlaybackLoading }
-		play := stageIconButton(func() string { return pick(playing(), tr(store, "player.pause"), tr(store, "player.play")) }, 44, 44, theme.Radius.Circle, style.MinWidth(44), style.MinHeight(44), style.Background(theme.ControlPrimary), style.TextColor(theme.ControlPrimaryFg), style.Hover(style.Background(theme.ControlPrimary.Mix(style.Hex("#ffffff"), 0.10)))).Tooltip(func() string { return pick(playing(), tr(store, "player.pause"), tr(store, "player.play")) })
+		playLabel := func() string { return pick(playing(), tr(store, "player.pause"), tr(store, "player.play")) }
+		play := uikit.ShortcutTooltip(stageIconButton(playLabel, 44, 44, theme.Radius.Circle, style.MinWidth(44), style.MinHeight(44), style.Background(theme.ControlPrimary), style.TextColor(theme.ControlPrimaryFg), style.Hover(style.Background(theme.ControlPrimary.Mix(style.Hex("#ffffff"), 0.10)))), playLabel, 0, ui.KeySpace)
 		play.Disabled(loading).OnClick(func() { togglePlayback(store) }).Children(func() {
 			ui.Show(loading, func() {
 				uikit.Spinner(theme).Style(style.Width(16), style.Height(16), style.TextColor(theme.ControlPrimaryFg))
@@ -324,7 +331,7 @@ func drawPeakMeter(p *ui.Painter, store *appstate.Store, theme uikit.Theme, widt
 }
 
 func queuePlaybackButton(store *appstate.Store, theme uikit.Theme) ui.Element {
-	button := uikit.IconBtn(theme, uikit.IconQueue, tr(store, "queue.title"), func() { store.QueueOpen.Set(!store.QueueOpen.Peek()) }).Tooltip(tr(store, "queue.title"))
+	button := uikit.ShortcutTooltip(uikit.IconBtn(theme, uikit.IconQueue, tr(store, "queue.title"), func() { store.QueueOpen.Set(!store.QueueOpen.Peek()) }), tr(store, "queue.title"), 0, ui.KeyQ)
 	button.Style(style.MinWidth(playbackActionWidth), style.Height(playbackActionWidth), style.Radius(12), style.Background(style.Transparent), style.TextColor(theme.TextDim), style.Hover(style.Background(theme.GhostHover), style.TextColor(theme.Text)), style.Dynamic(func() style.Attr {
 		if store.QueueOpen.Get() {
 			return style.Of(style.Background(theme.Hover), style.TextColor(theme.Text))
@@ -362,7 +369,7 @@ func masterMuteButton(store *appstate.Store, theme uikit.Theme, toggleMute func(
 	muted := func() bool { return store.Playback.Get().Volume <= 0.001 }
 	label := func() string { return pick(muted(), tr(store, "player.unmute"), tr(store, "player.mute")) }
 	fg := func() style.Color { return pick(muted(), theme.TextDimmer, theme.ControlPrimary) }
-	button := stageIconButton(label, playbackActionWidth, playbackActionWidth, 14, style.MinWidth(playbackActionWidth), style.TextColor(fg), style.Hover(style.Background(theme.GhostHover), style.TextColor(theme.Text))).Tooltip(label)
+	button := uikit.ShortcutTooltip(stageIconButton(label, playbackActionWidth, playbackActionWidth, 14, style.MinWidth(playbackActionWidth), style.TextColor(fg), style.Hover(style.Background(theme.GhostHover), style.TextColor(theme.Text))), label, 0, ui.KeyM)
 	button.OnClick(toggleMute).Children(func() {
 		ui.Show(muted, func() { uikit.Icon(uikit.IconMute, 18).Style(style.TextColor(fg)) }, func() { uikit.Icon(uikit.IconVolume, 18).Style(style.TextColor(fg)) })
 	})
@@ -379,21 +386,26 @@ func keyTempoTrigger(store *appstate.Store, theme uikit.Theme, stemOpen, keyOpen
 			stemOpen.Set(false)
 		}
 	}})
-	button.Style(style.MinWidth(playbackActionWidth), style.Height(playbackActionWidth), style.Radius(14)).Selected(keyOpen.Get)
+	button.Style(style.MinWidth(playbackActionWidth), style.Height(playbackActionWidth), style.Radius(14), style.Checked(style.Background(theme.SelectedBg), style.TextColor(theme.Text))).Checked(keyOpen.Get)
+	summary := ui.NewMemo(func() string {
+		if width() < playbackKeySummaryMinBarWidth {
+			return ""
+		}
+		parts := []string(nil)
+		if pitch := store.PitchSemitones.Get(); pitch != 0 {
+			parts = append(parts, fmt.Sprintf("%+d", pitch))
+		}
+		if tempo := store.TempoRatio.Get(); math.Abs(float64(tempo-1)) > 0.004 {
+			parts = append(parts, fmt.Sprintf("%.2f×", tempo))
+		}
+		return strings.Join(parts, " · ")
+	})
+	// An empty summary must not be laid out: the button's gap after the
+	// icon would push the icon off the centre of its highlight.
 	button.Children(func() {
-		ui.Text(func() string {
-			if width() < playbackKeySummaryMinBarWidth {
-				return ""
-			}
-			parts := []string(nil)
-			if pitch := store.PitchSemitones.Get(); pitch != 0 {
-				parts = append(parts, fmt.Sprintf("%+d", pitch))
-			}
-			if tempo := store.TempoRatio.Get(); math.Abs(float64(tempo-1)) > 0.004 {
-				parts = append(parts, fmt.Sprintf("%.2f×", tempo))
-			}
-			return strings.Join(parts, " · ")
-		}).Style(style.FontSize(12), style.FontWeight(style.Semibold), style.SingleLine(true), style.MinWidth(0))
+		ui.Show(func() bool { return summary.Get() != "" }, func() {
+			ui.Text(summary).Style(style.FontSize(12), style.FontWeight(style.Semibold), style.SingleLine(true), style.MinWidth(0))
+		})
 	})
 }
 
@@ -402,25 +414,14 @@ func stemAvailable(store *appstate.Store) bool {
 	return snapshot.HasStems && (snapshot.SongID == nil || !isYouTubeSongID(snapshotSongID(snapshot)))
 }
 
-func stemMuteButton(store *appstate.Store, theme uikit.Theme, label string, icon *ui.SVG, audible func() bool, disabled func() bool, onClick func()) {
-	if disabled == nil {
-		disabled = func() bool { return false }
-	}
-	fg := func() style.Color { return pick(disabled() || !audible(), theme.TextDimmer, theme.ControlPrimary) }
-	stemLabel := func(key string) string { return tr(store, key, map[string]any{"stem": label}) }
-	ariaLabel := func() string { return pick(audible(), stemLabel("stems.mute"), stemLabel("stems.unmute")) }
-	button := stageIconButton(ariaLabel, playbackActionWidth, playbackActionWidth, 14, style.MinWidth(playbackActionWidth), style.TextColor(fg), style.Hover(style.Background(theme.GhostHover), style.TextColor(theme.Text))).Tooltip(ariaLabel)
-	button.Disabled(disabled).OnClick(onClick).Children(func() { uikit.SvgIcon(icon, 18).Style(style.TextColor(fg)) })
-}
-
 func stemVolumeControls(store *appstate.Store, theme uikit.Theme, stemOpen *ui.Signal[bool]) {
 	disabled := func() bool { return !stemAvailable(store) }
-	tooltip := func() string {
-		return pick(disabled(), tr(store, "stems.separateToAdjust"), tr(store, "a11y.stemMixer"))
-	}
-	button := stageIconButton(tr(store, "a11y.stemMixer"), playbackActionWidth, playbackActionWidth, 12, style.MinWidth(playbackActionWidth), style.TextColor(func() style.Color {
+	label := tr(store, "stems.mixer")
+	button := stageIconButton(label, playbackActionWidth, playbackActionWidth, 12, style.MinWidth(playbackActionWidth), style.TextColor(func() style.Color {
 		return pick(disabled(), theme.TextDimmer, pick(stemOpen.Get(), theme.Text, theme.TextDim))
-	}), style.Hover(style.Background(theme.GhostHover), style.TextColor(theme.Text))).Tooltip(tooltip)
+	}), style.Hover(style.Background(theme.GhostHover), style.TextColor(theme.Text))).Tooltip(label).Description(func() string {
+		return pick(disabled(), tr(store, "stems.separateToAdjust"), "")
+	})
 	button.Disabled(disabled).OnClick(func() { stemOpen.Set(!stemOpen.Peek()) }).Children(func() {
 		uikit.SvgIcon(lucideAudioWaveform, 18).Style(style.TextColor(func() style.Color { return pick(disabled(), theme.TextDimmer, theme.TextDim) }))
 	})
@@ -433,25 +434,6 @@ func toggledMuteValue(current float32, lastAudible *float32) float32 {
 	}
 	*lastAudible = pick(*lastAudible <= 0, float32(1), *lastAudible)
 	return *lastAudible
-}
-
-func stemLevelRow(store *appstate.Store, theme uikit.Theme, label string, icon *ui.SVG, read func(model.StemLevels) float32, write func(*model.StemLevels, float32), gap, width float32, disabled func() bool) {
-	row := ui.Row().Style(style.Align(style.Center), style.Gap(gap), style.NoShrink(true))
-	row.Children(func() {
-		lastAudible := float32(1)
-		stemMuteButton(store, theme, label, icon, func() bool { return read(store.StemLevels.Get()) > 0.001 }, disabled, func() {
-			levels := store.StemLevels.Peek()
-			write(&levels, toggledMuteValue(read(levels), &lastAudible))
-			setStemLevels(store, levels)
-		})
-		value := ui.NewSignal(float64(read(store.StemLevels.Peek())))
-		bindSliderToValue(value, func() float32 { return read(store.StemLevels.Get()) }, func(v float32) {
-			levels := store.StemLevels.Peek()
-			write(&levels, v)
-			setStemLevels(store, levels)
-		})
-		audioLevelSlider(theme, value, label, width, disabled)
-	})
 }
 
 func accompanimentValue(levels model.StemLevels, mode model.StemMode) float32 {
@@ -478,31 +460,6 @@ func currentStemMode(store *appstate.Store) model.StemMode {
 	return valueOr(store.Playback.Peek().StemMode, model.StemModeTwo)
 }
 
-func accompanimentStemSlider(store *appstate.Store, theme uikit.Theme) {
-	row := ui.Row().Style(style.Align(style.Center), style.Gap(6), style.NoShrink(true))
-	row.Children(func() {
-		previous := [3]float32{1, 1, 1}
-		disabled := func() bool { return !stemAvailable(store) }
-		stemMuteButton(store, theme, tr(store, "stems.accompaniment"), lucideMusic, func() bool { return accompanimentValue(store.StemLevels.Get(), currentStemMode(store)) > 0.001 }, disabled, func() {
-			levels := store.StemLevels.Peek()
-			if accompanimentValue(levels, currentStemMode(store)) > 0.001 {
-				previous = [3]float32{levels.Drums, levels.Bass, levels.Other}
-				levels.Drums, levels.Bass, levels.Other = 0, 0, 0
-			} else {
-				levels.Drums, levels.Bass, levels.Other = previous[0], previous[1], previous[2]
-			}
-			setStemLevels(store, levels)
-		})
-		value := ui.NewSignal(float64(accompanimentValue(store.StemLevels.Peek(), currentStemMode(store))))
-		bindSliderToValue(value, func() float32 { return accompanimentValue(store.StemLevels.Get(), currentStemMode(store)) }, func(v float32) {
-			levels := store.StemLevels.Peek()
-			setAccompanimentValue(&levels, currentStemMode(store), v)
-			setStemLevels(store, levels)
-		})
-		audioLevelSlider(theme, value, tr(store, "stems.accompaniment"), playbackSliderWidth, disabled)
-	})
-}
-
 func audioLevelSlider(theme uikit.Theme, value *ui.Signal[float64], label string, width float32, disabled func() bool) ui.Element {
 	el := ui.Slider(value, 0, 1).Label(label).Style(style.Width(width), style.Height(20), style.NoShrink(true), style.TextColor(theme.Accent))
 	if disabled != nil {
@@ -525,32 +482,122 @@ func bindSliderToValue(signal *ui.Signal[float64], read func() float32, apply fu
 	})
 }
 
-func stemMixerPopover(store *appstate.Store, theme uikit.Theme) {
-	panel := ui.Column().Style(style.Position(style.Absolute), style.Right(150), style.Bottom(72), style.Width(260), style.Background(theme.Surface), style.BorderWidth(1), style.BorderColor(theme.Border), style.Radius(theme.Radius.LG), style.Padding(10), style.Gap(8), style.Shadow(theme.Shadow)).Label(tr(store, "a11y.stemMixer"))
-	row := func(label string, render func()) {
-		ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(8)).Children(func() {
-			ui.Text(label).Style(style.Width(92), style.FontSize(12), style.TextColor(theme.TextDim), style.SingleLine(true))
-			render()
-		})
+// stemChannel is one row of the stem mixer: how it reads and writes its
+// level, and how unmuting puts back what muting took away.
+type stemChannel struct {
+	labelKey   string
+	icon       *ui.SVG
+	modeScoped bool
+	read       func(model.StemLevels) float32
+	write      func(*model.StemLevels, float32)
+	restore    func(dst *model.StemLevels, src model.StemLevels)
+}
+
+func (ch stemChannel) muteKey(store *appstate.Store) string {
+	if ch.modeScoped {
+		return ch.labelKey + ":" + string(currentStemMode(store))
 	}
-	panel.Children(func() {
-		row(tr(store, "stems.vocals"), func() {
-			stemLevelRow(store, theme, tr(store, "stems.vocals"), lucideMicVocal, func(l model.StemLevels) float32 { return l.Vocals }, func(l *model.StemLevels, v float32) { l.Vocals = v }, 4, 78, nil)
+	return ch.labelKey
+}
+
+func singleStem(labelKey string, icon *ui.SVG, field func(*model.StemLevels) *float32) stemChannel {
+	read := func(l model.StemLevels) float32 { return *field(&l) }
+	return stemChannel{labelKey: labelKey, icon: icon, read: read,
+		write:   func(l *model.StemLevels, v float32) { *field(l) = v },
+		restore: func(dst *model.StemLevels, src model.StemLevels) { *field(dst) = read(src) }}
+}
+
+func clearSupersededMuteSnapshots(store *appstate.Store, ch stemChannel, unmutedStems map[string]model.StemLevels, before, after model.StemLevels) {
+	delete(unmutedStems, ch.muteKey(store))
+	if currentStemMode(store) != model.StemModeFour {
+		return
+	}
+	if ch.labelKey == "stems.accompaniment" {
+		if before.Drums != after.Drums {
+			delete(unmutedStems, "stems.drums")
+		}
+		if before.Bass != after.Bass {
+			delete(unmutedStems, "stems.bass")
+		}
+		if before.Other != after.Other {
+			delete(unmutedStems, "stems.other")
+		}
+		return
+	}
+	if ch.labelKey == "stems.drums" || ch.labelKey == "stems.bass" || ch.labelKey == "stems.other" {
+		delete(unmutedStems, "stems.accompaniment:"+string(model.StemModeFour))
+	}
+}
+
+func accompanimentStem(store *appstate.Store) stemChannel {
+	return stemChannel{labelKey: "stems.accompaniment", icon: lucideMusic, modeScoped: true,
+		read:  func(l model.StemLevels) float32 { return accompanimentValue(l, currentStemMode(store)) },
+		write: func(l *model.StemLevels, v float32) { setAccompanimentValue(l, currentStemMode(store), v) },
+		restore: func(dst *model.StemLevels, src model.StemLevels) {
+			if currentStemMode(store) == model.StemModeTwo {
+				dst.Accompaniment = src.Accompaniment
+			} else {
+				dst.Drums, dst.Bass, dst.Other = src.Drums, src.Bass, src.Other
+			}
+		}}
+}
+
+// stemChannelRow lays a channel out as the Rust mixer did: a mute button,
+// the name, the slider and the level, in fixed columns so rows line up.
+func stemChannelRow(store *appstate.Store, theme uikit.Theme, ch stemChannel, unmutedStems map[string]model.StemLevels) {
+	label := tr(store, ch.labelKey)
+	audible := func() bool { return ch.read(store.StemLevels.Get()) > 0.001 }
+	ui.Row().Style(style.Width(style.Fill), style.Height(32), style.Align(style.Center), style.Gap(8), style.Padding(0, 8, 0, 2)).Children(func() {
+		muteLabel := func() string {
+			return tr(store, pick(audible(), "stems.mute", "stems.unmute"), map[string]any{"stem": label})
+		}
+		fg := func() style.Color { return pick(audible(), theme.Text, theme.TextDimmer) }
+		ui.Button("").Label(muteLabel).Tooltip(muteLabel).OnClick(func() {
+			levels := store.StemLevels.Peek()
+			key := ch.muteKey(store)
+			if ch.read(levels) > 0.001 {
+				unmutedStems[key] = levels
+				ch.write(&levels, 0)
+			} else {
+				ch.restore(&levels, unmutedStems[key])
+				delete(unmutedStems, key)
+				if ch.read(levels) <= 0.001 {
+					ch.write(&levels, 1)
+				}
+			}
+			setStemLevels(store, levels)
+		}).Style(style.Width(28), style.Height(28), style.Padding(0), style.Radius(7), style.Justify(style.Center), style.Align(style.Center), style.NoShrink(true),
+			style.BorderWidth(0), style.Background(style.Transparent), style.TextColor(fg), style.Cursor(style.CursorPointer), style.Hover(style.Background(theme.GhostHover))).Children(func() {
+			uikit.SvgIcon(ch.icon, 16)
 		})
-		row(tr(store, "stems.accompaniment"), func() { accompanimentStemSlider(store, theme) })
+		ui.Text(label).Style(style.Width(96), style.NoShrink(true), style.FontSize(12), style.TextColor(theme.TextDim), style.SingleLine(true), style.Ellipsis("…"))
+		value := ui.NewSignal(float64(ch.read(store.StemLevels.Peek())))
+		bindSliderToValue(value, func() float32 { return ch.read(store.StemLevels.Get()) }, func(v float32) {
+			levels := store.StemLevels.Peek()
+			before := levels
+			ch.write(&levels, v)
+			clearSupersededMuteSnapshots(store, ch, unmutedStems, before, levels)
+			setStemLevels(store, levels)
+		})
+		audioLevelSlider(theme, value, label, 112, nil)
+		ui.Text(func() string { return fmt.Sprintf("%d%%", int(math.Round(value.Get()*100))) }).Style(
+			style.Width(36), style.NoShrink(true), style.TextAlign(style.End), style.FontSize(11), style.FontFeatures("tnum"), style.TextColor(theme.TextDim))
+	})
+}
+
+func stemMixerPopover(store *appstate.Store, theme uikit.Theme, unmutedStems map[string]model.StemLevels) {
+	panel := ui.Column().Style(style.Position(style.Absolute), style.Right(150), style.Bottom(72), style.Width(320), style.Background(theme.Surface), style.BorderWidth(1), style.BorderColor(theme.Border), style.Radius(12), style.Padding(6), style.Shadow(theme.Shadow)).Label(tr(store, "a11y.stemMixer"))
+	panel.Children(func() {
+		stemChannelRow(store, theme, singleStem("stems.vocals", lucideMicVocal, func(l *model.StemLevels) *float32 { return &l.Vocals }), unmutedStems)
+		stemChannelRow(store, theme, accompanimentStem(store), unmutedStems)
 		ui.Show(func() bool {
 			mode := store.Playback.Get().StemMode
 			return stemAvailable(store) && mode != nil && *mode == model.StemModeFour
 		}, func() {
-			row(tr(store, "stems.drums"), func() {
-				stemLevelRow(store, theme, tr(store, "stems.drums"), lucideDrum, func(l model.StemLevels) float32 { return l.Drums }, func(l *model.StemLevels, v float32) { l.Drums = v }, 4, 78, nil)
-			})
-			row(tr(store, "stems.bass"), func() {
-				stemLevelRow(store, theme, tr(store, "stems.bass"), lucideGuitar, func(l model.StemLevels) float32 { return l.Bass }, func(l *model.StemLevels, v float32) { l.Bass = v }, 4, 78, nil)
-			})
-			row(tr(store, "stems.other"), func() {
-				stemLevelRow(store, theme, tr(store, "stems.other"), lucideAudioWaveform, func(l model.StemLevels) float32 { return l.Other }, func(l *model.StemLevels, v float32) { l.Other = v }, 4, 78, nil)
-			})
+			ui.Box().Style(style.Height(1), style.Margin(4, 8), style.Background(theme.Border))
+			stemChannelRow(store, theme, singleStem("stems.drums", lucideDrum, func(l *model.StemLevels) *float32 { return &l.Drums }), unmutedStems)
+			stemChannelRow(store, theme, singleStem("stems.bass", lucideGuitar, func(l *model.StemLevels) *float32 { return &l.Bass }), unmutedStems)
+			stemChannelRow(store, theme, singleStem("stems.other", lucideAudioWaveform, func(l *model.StemLevels) *float32 { return &l.Other }), unmutedStems)
 		})
 	})
 }
@@ -570,35 +617,64 @@ func setStemLevels(store *appstate.Store, levels model.StemLevels) {
 }
 
 func keyTempoPopover(store *appstate.Store, theme uikit.Theme) {
-	panel := ui.Column().Style(style.Position(style.Absolute), style.Right(150), style.Bottom(72), style.MinWidth(195), style.Width(style.Auto), style.Background(theme.Sidebar), style.BorderWidth(1), style.BorderColor(theme.Border), style.Radius(theme.Radius.XL), style.Padding(8), style.Gap(5), style.Shadow(theme.Shadow)).Label(tr(store, "a11y.keyTempoControls"))
+	panel := ui.Column().Style(style.Position(style.Absolute), style.Right(150), style.Bottom(72), stepperPanel(theme)).Label(tr(store, "a11y.keyTempoControls"))
 	panel.Children(func() {
-		keyStepperRow(store, theme, tr(store, "player.key"), tr(store, "player.lowerKey"), tr(store, "player.raiseKey"), tr(store, "player.resetKey"), func() string { return fmt.Sprintf("%+d st", store.PitchSemitones.Get()) }, func() bool { return store.PitchSemitones.Get() != 0 },
-			func() bool { return store.PitchSemitones.Get() <= audio.MinPitchSemitones }, func() { setPitch(store, store.PitchSemitones.Peek()-1) },
-			func() bool { return store.PitchSemitones.Get() >= audio.MaxPitchSemitones }, func() { setPitch(store, store.PitchSemitones.Peek()+1) },
-			func() { setPitch(store, 0) })
-		keyStepperRow(store, theme, tr(store, "player.tempo"), tr(store, "player.decreaseTempo"), tr(store, "player.increaseTempo"), tr(store, "player.resetTempo"), func() string { return fmt.Sprintf("%.2f×", store.TempoRatio.Get()) }, func() bool { return math.Abs(float64(store.TempoRatio.Get()-1)) > 0.004 },
-			func() bool { return store.TempoRatio.Get() <= audio.MinTempoRate }, func() { setTempo(store, store.TempoRatio.Peek()-audio.TempoStep) },
-			func() bool { return store.TempoRatio.Get() >= audio.MaxTempoRate }, func() { setTempo(store, store.TempoRatio.Peek()+audio.TempoStep) },
-			func() { setTempo(store, 1) })
+		stepperRow(theme, stepper{label: tr(store, "player.key"), decrease: tr(store, "player.lowerKey"), increase: tr(store, "player.raiseKey"), reset: tr(store, "player.resetKey"),
+			value:   func() string { return fmt.Sprintf("%+d st", store.PitchSemitones.Get()) },
+			changed: func() bool { return store.PitchSemitones.Get() != 0 },
+			atMin:   func() bool { return store.PitchSemitones.Get() <= audio.MinPitchSemitones },
+			atMax:   func() bool { return store.PitchSemitones.Get() >= audio.MaxPitchSemitones },
+			step:    func(d int) { setPitch(store, store.PitchSemitones.Peek()+int8(d)) },
+			restore: func() { setPitch(store, 0) }})
+		stepperRow(theme, stepper{label: tr(store, "player.tempo"), decrease: tr(store, "player.decreaseTempo"), increase: tr(store, "player.increaseTempo"), reset: tr(store, "player.resetTempo"),
+			value:   func() string { return fmt.Sprintf("%.2f×", store.TempoRatio.Get()) },
+			changed: func() bool { return math.Abs(float64(store.TempoRatio.Get()-1)) > 0.004 },
+			atMin:   func() bool { return store.TempoRatio.Get() <= audio.MinTempoRate },
+			atMax:   func() bool { return store.TempoRatio.Get() >= audio.MaxTempoRate },
+			step:    func(d int) { setTempo(store, store.TempoRatio.Peek()+float32(d)*audio.TempoStep) },
+			restore: func() { setTempo(store, 1) }})
 	})
 }
 
-func keyStepperRow(store *appstate.Store, theme uikit.Theme, label, decreaseLabel, increaseLabel, resetLabel string, value func() string, changed func() bool, decreaseDisabled func() bool, decrease func(), increaseDisabled func() bool, increase func(), reset func()) {
-	row := ui.Row().Style(style.Height(26), style.Align(style.Center), style.Justify(style.SpaceBetween), style.Gap(8))
-	row.Children(func() {
-		ui.Text(label).Style(style.FontSize(11), style.TextColor(theme.TextDim))
-		controls := ui.Row().Style(style.Align(style.Center), style.Gap(2), style.NoShrink(true))
-		controls.Children(func() {
-			keyStepButton(theme, decreaseLabel, "−", decreaseDisabled, decrease)
-			ui.Text(value).Style(style.MinWidth(52), style.TextAlign(style.Center), style.FontSize(13), style.FontWeight(style.Medium), style.TextColor(func() style.Color { return pick(changed(), theme.Accent, theme.Text) }))
-			keyStepButton(theme, increaseLabel, "+", increaseDisabled, increase)
-			keyStepButton(theme, resetLabel, "↺", func() bool { return !changed() }, reset)
-		})
+// stepperPanel is the look of the small panels of steppers: key and tempo,
+// lyrics timing and size.
+func stepperPanel(theme uikit.Theme) style.Attr {
+	return style.Of(style.Width(224), style.Background(theme.Surface), style.BorderWidth(1), style.BorderColor(theme.Border), style.Radius(12), style.Padding(6), style.Shadow(theme.Shadow))
+}
+
+// stepper is one row of a stepper panel: a value stepped down and up, and
+// reset. keys, when set, are the shortcuts its tooltips show for the three
+// buttons; something else handles them.
+type stepper struct {
+	label, decrease, increase, reset string
+	value                            func() string
+	changed, atMin, atMax            func() bool
+	step                             func(delta int)
+	restore                          func()
+	mods                             ui.Modifiers
+	keys                             [3]ui.Key
+}
+
+func stepperRow(theme uikit.Theme, st stepper) {
+	ui.Row().Style(style.Width(style.Fill), style.Height(32), style.Align(style.Center), style.Gap(2), style.Padding(0, 2, 0, 8)).Children(func() {
+		ui.Text(st.label).Style(style.Grow(1), style.MinWidth(0.01), style.FontSize(12), style.TextColor(theme.TextDim), style.SingleLine(true), style.Ellipsis("…"))
+		stepButton(theme, st.decrease, lucideMinus, st.atMin, func() { st.step(-1) }, st.mods, st.keys[0])
+		ui.Text(st.value).Style(style.Width(56), style.NoShrink(true), style.TextAlign(style.Center), style.FontSize(13), style.FontWeight(style.Medium), style.FontFeatures("tnum"), style.TextColor(func() style.Color { return pick(st.changed(), theme.Accent, theme.Text) }))
+		stepButton(theme, st.increase, lucidePlus, st.atMax, func() { st.step(1) }, st.mods, st.keys[1])
+		stepButton(theme, st.reset, lucideRotateCcw, func() bool { return !st.changed() }, st.restore, st.mods, st.keys[2])
 	})
 }
 
-func keyStepButton(theme uikit.Theme, label, text string, disabled func() bool, onClick func()) ui.Element {
-	return uikit.Button(theme, text, uikit.ButtonOptions{Variant: uikit.ButtonGhost, Size: uikit.ButtonSmall, AriaLabel: label, Tooltip: label, Disabled: disabled, OnClick: onClick})
+func stepButton(theme uikit.Theme, label string, icon *ui.SVG, disabled func() bool, onClick func(), mods ui.Modifiers, key ui.Key) ui.Element {
+	button := stageIconButton(label, 28, 28, 7, style.NoShrink(true), style.TextColor(theme.Text), style.Cursor(style.CursorPointer),
+		style.Hover(style.Background(theme.GhostHover)), style.Disabled(style.TextColor(theme.TextDimmer), style.Background(style.Transparent), style.Cursor(style.CursorDefault)))
+	if key == ui.KeyUnknown {
+		button.Tooltip(label)
+	} else {
+		uikit.ShortcutHint(button, label, mods, key)
+	}
+	button.Disabled(disabled).OnClick(onClick).Children(func() { uikit.SvgIcon(icon, 15) })
+	return button
 }
 
 func setPitch(store *appstate.Store, semitones int8) {

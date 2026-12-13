@@ -8,6 +8,7 @@ import (
 	"github.com/egoist/mygo/plugins/updater"
 	"github.com/egoist/mygo/ui"
 	"github.com/thedavidweng/openkara/internal/model"
+	"github.com/thedavidweng/openkara/internal/ui/stage"
 	appstate "github.com/thedavidweng/openkara/internal/ui/state"
 )
 
@@ -107,11 +108,11 @@ func HandleKeyEvent(store *appstate.Store, ev ui.KeyEvent, fullscreen ...func())
 		case ui.KeyRight:
 			seekBy(store, int64(seekStepMS))
 		case ui.KeyEqual:
-			adjustLyricsFont(store, 4)
+			stage.AdjustLyricsFontStep(store, 1)
 		case ui.KeyMinus:
-			adjustLyricsFont(store, -4)
+			stage.AdjustLyricsFontStep(store, -1)
 		case ui.Key0:
-			store.LyricsFontSize.Set(32)
+			stage.SetLyricsFontStep(store, 0)
 		default:
 			handled = false
 		}

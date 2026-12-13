@@ -25,6 +25,26 @@ func TestLRCMetadataAndMultiTimestamp(t *testing.T) {
 	}
 }
 
+func TestRecognizeTrimsLikeSaveBeforeDetectingLRC(t *testing.T) {
+	recognized, err := Recognize(" [00:01.00]Hello\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if recognized.Format != FormatLRC || len(recognized.Lines) != 1 {
+		t.Fatalf("trimmed LRC recognized as %v with %+v", recognized.Format, recognized.Lines)
+	}
+}
+
+func TestAcceptsAsTimedTrimsLikeRecognize(t *testing.T) {
+	raw := " [00:99.00]bad\n[00:01.00]good"
+	if AcceptsAsTimed(model.LyricsSourceLRCLib, raw) {
+		t.Fatal("accepted lyrics that fail to parse after recognition trims them")
+	}
+	if _, err := Recognize(raw); err == nil {
+		t.Fatal("recognize unexpectedly parsed the invalid first line")
+	}
+}
+
 func TestEnhancedWordTimedLRC(t *testing.T) {
 	lines, err := ParseLRC("[00:01.00]<00:01.00>Hel<00:01.25>lo <00:01.50>world")
 	if err != nil {
@@ -118,5 +138,32 @@ func TestDocumentFromRawKeepsGenuineEnglishLyricAfterUnpairedLine(t *testing.T) 
 	}
 	if len(doc.Lines) != 5 || doc.Lines[4].Text != "I love you" {
 		t.Fatalf("genuine English lyric was absorbed or misordered: %+v", doc.Lines)
+	}
+}
+
+func TestTTMLPreservesCDATALineBreakInsideText(t *testing.T) {
+	raw := `<?xml version="1.0"?><tt xmlns="http://www.w3.org/ns/ttml"><body><div>` +
+		"<p begin=\"00:01.000\" end=\"00:04.000\"><span begin=\"00:01.000\" end=\"00:02.000\">line one<![CDATA[\n]]>line two</span></p>" +
+		`</div></body></tt>`
+	lines, err := ParseTTML(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(lines) != 1 {
+		t.Fatalf("want 1 line, got %+v", lines)
+	}
+	if lines[0].Words[0].Text != "line one\nline two" {
+		t.Fatalf("CDATA line break lost: %q", lines[0].Words[0].Text)
+	}
+}
+
+func TestTTMLDropsPrettyPrintWhitespace(t *testing.T) {
+	raw := "<?xml version=\"1.0\"?><tt xmlns=\"http://www.w3.org/ns/ttml\">\n  <body>\n    <div>\n      <p begin=\"00:01.000\" end=\"00:04.000\">Hello</p>\n    </div>\n  </body>\n</tt>"
+	lines, err := ParseTTML(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(lines) != 1 || lines[0].Text != "Hello" {
+		t.Fatalf("bad parse: %+v", lines)
 	}
 }

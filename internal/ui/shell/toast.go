@@ -10,12 +10,12 @@ import (
 // ToastHost renders store notifications in the same bottom-right surface the
 // web UI used for calm, dismissible messages.
 func ToastHost(store *appstate.Store) ui.Element {
+	theme := uikit.AdaptiveTheme()
 	root := ui.Column().Style(
 		style.Position(style.Absolute), style.Right(16), style.Bottom(96), style.Width(320), style.Gap(8), style.ZIndex(100),
 	)
 	root.Children(func() {
 		ui.Dynamic(func() {
-			theme := uikit.ThemeForMode(store.DarkMode.Get())
 			for _, toast := range store.Toasts.Get() {
 				toastCard(store, theme, toast)
 			}

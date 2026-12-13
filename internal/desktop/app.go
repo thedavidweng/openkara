@@ -13,6 +13,7 @@ import (
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/thedavidweng/openkara/internal/app"
+	"github.com/thedavidweng/openkara/internal/config"
 	"github.com/thedavidweng/openkara/internal/ui/settings"
 	"github.com/thedavidweng/openkara/internal/ui/shell"
 	"github.com/thedavidweng/openkara/internal/ui/stage"
@@ -90,6 +91,18 @@ func (a *App) AttachWindow(win *mygo.Window) {
 		a.Monitor.SetMainWindow(win)
 	}
 	app.TraceStartup("attach monitor configured")
+	applyThemeSource := func(preference config.ThemePreference) {
+		switch preference {
+		case config.ThemeLight:
+			mygo.Theme.SetSource(mygo.ThemeLight)
+		case config.ThemeDark:
+			mygo.Theme.SetSource(mygo.ThemeDark)
+		default:
+			mygo.Theme.SetSource(mygo.ThemeSystem)
+		}
+	}
+	applyThemeSource(a.Store.ThemePreference.Peek())
+	ui.Watch(a.Store.ThemePreference.Get, func(preference, _ config.ThemePreference) { applyThemeSource(preference) })
 	installMenu := func() {
 		menu := shell.BuildAppMenu(a.Store, win)
 		if runtime.GOOS == "darwin" {
@@ -132,7 +145,7 @@ func (a *App) AttachWindow(win *mygo.Window) {
 // overlays and global dialog/modal hosts.
 func (a *App) RootView() ui.Element {
 	store := a.Store
-	theme := uikit.ThemeForMode(store.DarkMode.Peek())
+	theme := uikit.AdaptiveTheme()
 	if runtime.GOOS == "darwin" {
 		ui.Current().SetMenuPresentation(ui.PopoverMenus)
 	}
@@ -341,7 +354,7 @@ func (a *App) showSettingsWindow() {
 
 func (a *App) workspace() ui.Element {
 	store := a.Store
-	theme := uikit.ThemeForMode(store.DarkMode.Peek())
+	theme := uikit.AdaptiveTheme()
 	row := ui.Row().Style(style.Width(style.Fill), style.Grow(1), style.MinHeight(0.01), style.Background(theme.Background))
 	row.Children(func() {
 		shell.Sidebar(store)

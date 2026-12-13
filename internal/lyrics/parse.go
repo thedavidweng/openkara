@@ -2,7 +2,7 @@ package lyrics
 
 import (
 	"fmt"
-	"regexp"
+	"math"
 	"sort"
 	"strconv"
 	"strings"
@@ -16,20 +16,32 @@ type LRCMetadata struct {
 	OffsetMS             *int64
 }
 
+// eachLine invokes fn for every line in s without allocating a slice of the
+// input; returning false stops the iteration early.
+func eachLine(s string, fn func(line string) bool) {
+	for {
+		line, rest, found := strings.Cut(s, "\n")
+		if !fn(line) || !found {
+			return
+		}
+		s = rest
+	}
+}
+
 func ParseLRCMetadata(lrc string) LRCMetadata {
 	var meta LRCMetadata
-	for _, line := range strings.Split(lrc, "\n") {
+	eachLine(lrc, func(line string) bool {
 		line = strings.TrimSpace(strings.TrimSuffix(line, "\r"))
 		if !strings.HasPrefix(line, "[") {
-			continue
+			return true
 		}
 		end := findTagClose(line[1:])
 		if end < 0 {
-			continue
+			return true
 		}
 		key, value, ok := strings.Cut(line[1:1+end], ":")
 		if !ok {
-			continue
+			return true
 		}
 		value = strings.TrimSpace(value)
 		switch key {
@@ -44,7 +56,8 @@ func ParseLRCMetadata(lrc string) LRCMetadata {
 				meta.OffsetMS = &offset
 			}
 		}
-	}
+		return true
+	})
 	return meta
 }
 
@@ -66,17 +79,20 @@ func findTagClose(s string) int {
 
 func ParseLRC(lrc string) ([]model.LyricLine, error) {
 	var out []model.LyricLine
-	for _, rawLine := range strings.Split(lrc, "\n") {
+	var parseErr error
+	eachLine(lrc, func(rawLine string) bool {
 		cursor := strings.TrimSuffix(rawLine, "\r")
 		var stamps []uint64
 		for strings.HasPrefix(cursor, "[") {
 			end := strings.IndexByte(cursor[1:], ']')
 			if end < 0 {
-				return nil, fmt.Errorf("missing closing ] in LRC line: %s", rawLine)
+				parseErr = fmt.Errorf("missing closing ] in LRC line: %s", rawLine)
+				return false
 			}
 			stamp, ok, err := parseTimestampTag(cursor[1 : 1+end])
 			if err != nil {
-				return nil, err
+				parseErr = err
+				return false
 			}
 			if !ok {
 				stamps = nil
@@ -86,12 +102,20 @@ func ParseLRC(lrc string) ([]model.LyricLine, error) {
 			cursor = cursor[end+2:]
 		}
 		if len(stamps) == 0 {
-			continue
+			return true
 		}
 		plain, words := ParseWordTokens(strings.TrimSpace(cursor))
+		if len(stamps) == 1 {
+			out = append(out, model.LyricLine{TimeMS: stamps[0], Text: plain, Words: words})
+			return true
+		}
 		for _, stamp := range stamps {
 			out = append(out, model.LyricLine{TimeMS: stamp, Text: plain, Words: cloneWords(words)})
 		}
+		return true
+	})
+	if parseErr != nil {
+		return nil, parseErr
 	}
 	sort.SliceStable(out, func(i, j int) bool { return out[i].TimeMS < out[j].TimeMS })
 	return out, nil
@@ -152,6 +176,24 @@ func ParseWordTokens(text string) (string, []model.LyricWord) {
 	return plain.String(), tokens
 }
 
+// parseUintFast parses a short all-digit ASCII string without strconv's
+// overhead, falling back to strconv for anything unusual so the behavior for
+// signs, overflow and invalid input is identical.
+func parseUintFast(s string) (uint64, error) {
+	if n := len(s); n > 0 && n <= 18 {
+		var v uint64
+		for i := 0; i < n; i++ {
+			c := s[i]
+			if c < '0' || c > '9' {
+				return strconv.ParseUint(s, 10, 64)
+			}
+			v = v*10 + uint64(c-'0')
+		}
+		return v, nil
+	}
+	return strconv.ParseUint(s, 10, 64)
+}
+
 func parseTimestampTag(tag string) (uint64, bool, error) {
 	minuteText, rest, ok := strings.Cut(tag, ":")
 	if !ok {
@@ -161,8 +203,8 @@ func parseTimestampTag(tag string) (uint64, bool, error) {
 	if !hasFraction {
 		secondText, fractionText, hasFraction = strings.Cut(rest, ":")
 	}
-	minutes, err1 := strconv.ParseUint(minuteText, 10, 64)
-	seconds, err2 := strconv.ParseUint(secondText, 10, 64)
+	minutes, err1 := parseUintFast(minuteText)
+	seconds, err2 := parseUintFast(secondText)
 	if err1 != nil || err2 != nil {
 		return 0, false, nil
 	}
@@ -171,7 +213,7 @@ func parseTimestampTag(tag string) (uint64, bool, error) {
 	}
 	var fractionMS uint64
 	if hasFraction {
-		frac, err := strconv.ParseUint(fractionText, 10, 64)
+		frac, err := parseUintFast(fractionText)
 		if err != nil || len(fractionText) > 3 || len(fractionText) == 0 {
 			return 0, false, nil
 		}
@@ -183,13 +225,18 @@ func parseTimestampTag(tag string) (uint64, bool, error) {
 	return minutes*60_000 + seconds*1_000 + fractionMS, true, nil
 }
 
+var nonLatinScriptSpans = [][2]rune{
+	{0x3040, 0x30ff}, {0x4e00, 0x9fff}, {0xac00, 0xd7af}, {0x0400, 0x04ff},
+	{0x0900, 0x097f}, {0x0a80, 0x0aff}, {0x0a00, 0x0a7f}, {0x0c00, 0x0c7f},
+	{0x0c80, 0x0cff}, {0x0b00, 0x0b7f}, {0x0b80, 0x0bff}, {0x0d00, 0x0d7f},
+	{0x0980, 0x09ff}, {0x0600, 0x06ff}, {0x0590, 0x05ff}, {0x0e00, 0x0e7f},
+}
+
 func nonLatinScriptRune(r rune) bool {
-	for _, span := range [][2]rune{
-		{0x3040, 0x30ff}, {0x4e00, 0x9fff}, {0xac00, 0xd7af}, {0x0400, 0x04ff},
-		{0x0900, 0x097f}, {0x0a80, 0x0aff}, {0x0a00, 0x0a7f}, {0x0c00, 0x0c7f},
-		{0x0c80, 0x0cff}, {0x0b00, 0x0b7f}, {0x0b80, 0x0bff}, {0x0d00, 0x0d7f},
-		{0x0980, 0x09ff}, {0x0600, 0x06ff}, {0x0590, 0x05ff}, {0x0e00, 0x0e7f},
-	} {
+	if r < 0x0400 {
+		return false
+	}
+	for _, span := range nonLatinScriptSpans {
 		if r >= span[0] && r <= span[1] {
 			return true
 		}
@@ -274,25 +321,56 @@ func HasWordTokens(lines []model.LyricLine) bool {
 }
 
 func looksLikeLYS(raw string) bool {
-	for _, line := range strings.Split(raw, "\n") {
+	looks := false
+	eachLine(raw, func(line string) bool {
 		if line = strings.TrimSpace(line); line != "" {
-			return len(line) >= 3 && line[0] == '[' && unicode.IsDigit(rune(line[1])) && line[2] == ']'
+			looks = len(line) >= 3 && line[0] == '[' && unicode.IsDigit(rune(line[1])) && line[2] == ']'
+			return false
 		}
-	}
-	return false
+		return true
+	})
+	return looks
 }
 
-func ParseAuto(raw string) ([]model.LyricLine, error) {
+type Format string
+
+const (
+	FormatLRC   Format = "lrc"
+	FormatTTML  Format = "ttml"
+	FormatLYS   Format = "lys"
+	FormatPlain Format = "plain"
+)
+
+type Recognition struct {
+	Format Format
+	Lines  []model.LyricLine
+}
+
+// Recognize parses raw with the same format detection used for saved lyrics.
+func Recognize(raw string) (Recognition, error) {
 	trimmed := strings.TrimSpace(raw)
 	if LooksLikeTTML(trimmed) {
-		return ParseTTML(raw)
+		lines, err := ParseTTML(raw)
+		return Recognition{Format: FormatTTML, Lines: lines}, err
 	}
 	if looksLikeLYS(trimmed) {
 		if lines, err := ParseLYS(raw); err == nil && len(lines) > 0 {
-			return lines, nil
+			return Recognition{Format: FormatLYS, Lines: lines}, nil
 		}
 	}
-	return ParseLRC(raw)
+	lines, err := ParseLRC(trimmed)
+	if err != nil {
+		return Recognition{Format: FormatLRC}, err
+	}
+	if len(lines) == 0 {
+		return Recognition{Format: FormatPlain}, nil
+	}
+	return Recognition{Format: FormatLRC, Lines: lines}, nil
+}
+
+func ParseAuto(raw string) ([]model.LyricLine, error) {
+	recognized, err := Recognize(raw)
+	return recognized.Lines, err
 }
 
 func LooksLikeTTML(raw string) bool {
@@ -322,39 +400,93 @@ func AcceptsAsTimed(source model.LyricsSource, raw string) bool {
 		lines, err := ParseTTML(raw)
 		return err == nil && len(lines) > 0
 	}
-	lines, err := ParseLRC(raw)
+	lines, err := ParseLRC(strings.TrimSpace(raw))
 	return err == nil && len(lines) > 0
 }
 
-var (
-	lysPropRE = regexp.MustCompile(`^\[(\d)\]`)
-	lysWordRE = regexp.MustCompile(`(.*?)\((\d+),(\d+)\)`)
-)
+func isDigitByte(c byte) bool { return c >= '0' && c <= '9' }
+
+// scanLYSLine scans content for `text(start,duration)` tokens with the same
+// left-to-right, lazy-text semantics as the former `(.*?)\((\d+),(\d+)\)`
+// regex: text is whatever precedes the first valid timing group, invalid
+// parenthesized runs stay part of the text, and a ')' immediately after a
+// token is appended to its text.
+func scanLYSLine(content string) []model.LyricWord {
+	var words []model.LyricWord
+	pos := 0
+	for pos <= len(content) {
+		open := -1
+		var startMS, durMS uint64
+		closeIdx := 0
+		for i := pos; i < len(content); i++ {
+			if content[i] != '(' {
+				continue
+			}
+			j := i + 1
+			numStart := j
+			var sv uint64
+			sv, j = scanLYSDigits(content, j)
+			if j == numStart || j >= len(content) || content[j] != ',' {
+				continue
+			}
+			j++
+			numStart = j
+			var dv uint64
+			dv, j = scanLYSDigits(content, j)
+			if j == numStart || j >= len(content) || content[j] != ')' {
+				continue
+			}
+			open, startMS, durMS, closeIdx = i, sv, dv, j
+			break
+		}
+		if open < 0 {
+			break
+		}
+		text := content[pos:open]
+		end := closeIdx + 1
+		if end < len(content) && content[end] == ')' {
+			text += ")"
+		}
+		words = append(words, model.LyricWord{TimeMS: startMS, EndMS: startMS + durMS, Text: strings.TrimSpace(text)})
+		pos = end
+	}
+	return words
+}
+
+// scanLYSDigits consumes ASCII digits starting at i and returns the value with
+// strconv.ParseUint-compatible overflow clamping.
+func scanLYSDigits(s string, i int) (uint64, int) {
+	var v uint64
+	overflow := false
+	for i < len(s) && isDigitByte(s[i]) {
+		if !overflow {
+			d := uint64(s[i] - '0')
+			if v > (math.MaxUint64-d)/10 {
+				overflow = true
+			} else {
+				v = v*10 + d
+			}
+		}
+		i++
+	}
+	if overflow {
+		v = math.MaxUint64
+	}
+	return v, i
+}
 
 func ParseLYS(lys string) ([]model.LyricLine, error) {
 	var lines []model.LyricLine
-	for _, rawLine := range strings.Split(lys, "\n") {
+	eachLine(lys, func(rawLine string) bool {
 		rawLine = strings.TrimSpace(rawLine)
-		propMatch := lysPropRE.FindStringSubmatchIndex(rawLine)
-		if rawLine == "" || propMatch == nil {
-			continue
+		if len(rawLine) < 3 || rawLine[0] != '[' || !isDigitByte(rawLine[1]) || rawLine[2] != ']' {
+			return true
 		}
-		prop, _ := strconv.Atoi(rawLine[propMatch[2]:propMatch[3]])
-		content := rawLine[propMatch[1]:]
-		matches := lysWordRE.FindAllStringSubmatchIndex(content, -1)
-		if len(matches) == 0 {
-			continue
-		}
-		words := make([]model.LyricWord, 0, len(matches))
-		for i, match := range matches {
-			text := content[match[2]:match[3]]
-			start, _ := strconv.ParseUint(content[match[4]:match[5]], 10, 64)
-			duration, _ := strconv.ParseUint(content[match[6]:match[7]], 10, 64)
-			if match[1] < len(content) && content[match[1]] == ')' {
-				text += ")"
-			}
-			words = append(words, model.LyricWord{TimeMS: start, EndMS: start + duration, Text: strings.TrimSpace(text)})
-			_ = i
+		prop := int(rawLine[1] - '0')
+		content := rawLine[3:]
+		words := scanLYSLine(content)
+		if len(words) == 0 {
+			return true
 		}
 		line := model.LyricLine{TimeMS: words[0].TimeMS}
 		for _, word := range words[1:] {
@@ -371,7 +503,8 @@ func ParseLYS(lys string) ([]model.LyricLine, error) {
 		}
 		line.Text = lysDisplayText(words)
 		lines = append(lines, line)
-	}
+		return true
+	})
 	return lines, nil
 }
 

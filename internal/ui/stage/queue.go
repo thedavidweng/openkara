@@ -319,7 +319,7 @@ func queueRow(store *appstate.Store, theme uikit.Theme, item model.QueueItem, li
 		}
 	}
 	row.Children(func() {
-		handle := ui.Button("⋮⋮").Label(tr(store, "queue.reorder", map[string]any{"title": title()})).Tooltip(tr(store, "queue.dragInstructions")).Style(
+		handle := ui.Button("⋮⋮").Label(tr(store, "queue.reorder", map[string]any{"title": title()})).Tooltip(tr(store, "queue.dragToReorder")).Description(tr(store, "queue.dragInstructions")).Style(
 			style.Width(24), style.MinWidth(24), style.Height(36), style.MinHeight(36), style.Padding(0), style.BorderWidth(0), style.Background(style.Transparent), style.TextColor(theme.TextDimmer), style.FontSize(12), style.Cursor(style.CursorPointer), style.NoShrink(true),
 			style.Hover(style.TextColor(theme.Text)), style.Dynamic(func() style.Attr {
 				if lifted() {

@@ -581,3 +581,16 @@ func TestInstallingSourceIsListedBeforeActivation(t *testing.T) {
 		t.Fatal("cancelled install succeeded")
 	}
 }
+
+func TestSensitiveFieldNameUnicode(t *testing.T) {
+	for _, name := range []string{" authorization ", "Cookie", "Key", "passphrase", "session_id", "csrfToken"} {
+		if !sensitiveFieldName(name) {
+			t.Fatalf("sensitive field %q not detected", name)
+		}
+	}
+	for _, name := range []string{"note", "query", ""} {
+		if sensitiveFieldName(name) {
+			t.Fatalf("non-sensitive field %q flagged", name)
+		}
+	}
+}

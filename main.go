@@ -11,6 +11,8 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
+	"strings"
 	"sync"
 
 	"github.com/egoist/mygo"
@@ -124,6 +126,91 @@ func appendPendingLaunchURL(pending []string, raw string) []string {
 	return pending
 }
 
+// launchOpenFileExtensions mirrors fileAssociations in mygo.config.ts: MyGo
+// also forwards command-line files of these types through OnOpenFile.
+var launchOpenFileExtensions = []string{"mp3", "flac", "wav", "ogg", "m4a", "aac", "wma", "opus", "aiff", "aif", "zip"}
+
+type launchFileDedupe struct {
+	mu     sync.Mutex
+	counts map[string]int
+}
+
+func newLaunchFileDedupe() *launchFileDedupe {
+	return &launchFileDedupe{counts: map[string]int{}}
+}
+
+func forwardedLaunchFile(arg, workingDir string) (string, bool) {
+	if arg == "" || strings.HasPrefix(arg, "-") || strings.Contains(arg, "://") {
+		return "", false
+	}
+	ext := strings.ToLower(strings.TrimPrefix(filepath.Ext(arg), "."))
+	if !slices.Contains(launchOpenFileExtensions, ext) {
+		return "", false
+	}
+	path := arg
+	if !filepath.IsAbs(path) {
+		if workingDir == "" {
+			return "", false
+		}
+		path = filepath.Join(workingDir, path)
+	}
+	info, err := os.Stat(path)
+	if err != nil || !info.Mode().IsRegular() {
+		return "", false
+	}
+	return filepath.Clean(path), true
+}
+
+func (d *launchFileDedupe) remember(args []string, workingDir string) {
+	for _, arg := range args {
+		path, ok := forwardedLaunchFile(arg, workingDir)
+		if !ok {
+			continue
+		}
+		d.mu.Lock()
+		d.counts[path]++
+		d.mu.Unlock()
+	}
+}
+
+func (d *launchFileDedupe) consume(path string) bool {
+	path = filepath.Clean(path)
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.counts[path] == 0 {
+		return false
+	}
+	d.counts[path]--
+	if d.counts[path] == 0 {
+		delete(d.counts, path)
+	}
+	return true
+}
+
+func handleSecondInstanceArgs(args []string, workingDir string, ready bool, dedupe *launchFileDedupe, queuePending func([]string), handleArgs func([]string)) {
+	resolved := resolveLaunchArgs(args, workingDir)
+	dedupe.remember(resolved, workingDir)
+	if !ready {
+		queuePending(resolved)
+		return
+	}
+	handleArgs(resolved)
+}
+
+func resolveLaunchArgs(args []string, workingDir string) []string {
+	resolved := append([]string(nil), args...)
+	if workingDir == "" {
+		return resolved
+	}
+	for i, arg := range resolved {
+		if arg == "" || filepath.IsAbs(arg) || strings.HasPrefix(arg, "-") || strings.Contains(arg, "://") {
+			continue
+		}
+		resolved[i] = filepath.Join(workingDir, arg)
+	}
+	return resolved
+}
+
 func main() {
 	if logDir, err := config.LogDir(); err == nil {
 		_ = openkaralog.Init(logDir)
@@ -144,6 +231,7 @@ func main() {
 	mygo.App.SetName(instanceName)
 	openkara.TraceStartup("app metadata configured")
 	mygo.Use(updater.New(updater.Options{}))
+	mygo.App.SetOpenFileExtensions(launchOpenFileExtensions...)
 
 	type startupResult struct {
 		lockOK bool
@@ -167,7 +255,10 @@ func main() {
 	var mu sync.Mutex
 	var desktopApp *desktopui.App
 	var pendingURLs, pendingFiles []string
+	var pendingArgBatches [][]string
 	launchArgs := append([]string(nil), os.Args...)
+	launchWorkingDir, _ := os.Getwd()
+	forwardedLaunchFiles := newLaunchFileDedupe()
 
 	handleURL := func(raw string) {
 		if desktopApp != nil {
@@ -191,6 +282,9 @@ func main() {
 		handleURL(raw)
 	})
 	mygo.App.OnOpenFile(func(path string) {
+		if forwardedLaunchFiles.consume(path) {
+			return
+		}
 		mu.Lock()
 		if desktopApp == nil {
 			pendingFiles = append(pendingFiles, path)
@@ -200,14 +294,17 @@ func main() {
 		mu.Unlock()
 		handleArgs([]string{path})
 	})
-	mygo.App.OnSecondInstance(func(args []string, _ string) {
+	mygo.App.OnSecondInstance(func(args []string, workingDir string) {
 		if desktopApp != nil && desktopApp.Window != nil && !desktopApp.Window.IsDestroyed() {
 			desktopApp.Window.Show()
 			desktopApp.Window.Focus()
 		}
-		if len(args) > 1 {
-			handleArgs(args[1:])
-		}
+		// MyGo forwards os.Args[1:], so every entry is a real argument.
+		handleSecondInstanceArgs(args, workingDir, desktopApp != nil, forwardedLaunchFiles, func(batch []string) {
+			mu.Lock()
+			pendingArgBatches = append(pendingArgBatches, batch)
+			mu.Unlock()
+		}, handleArgs)
 	})
 
 	mygo.App.WhenReady(func() {
@@ -260,11 +357,16 @@ func main() {
 			handleArgs(launchArgs[1:])
 		}
 		mu.Lock()
+		argBatches := append([][]string(nil), pendingArgBatches...)
+		pendingArgBatches = nil
 		pending := append([]string(nil), pendingURLs...)
 		pendingURLs = nil
 		files := append([]string(nil), pendingFiles...)
 		pendingFiles = nil
 		mu.Unlock()
+		for _, batch := range argBatches {
+			handleArgs(batch)
+		}
 		for _, raw := range pending {
 			handleURL(raw)
 		}
@@ -289,6 +391,7 @@ func main() {
 	mygo.App.OnBeforeQuit(closeDesktop)
 	mygo.App.OnWillQuit(closeDesktop)
 
+	forwardedLaunchFiles.remember(launchArgs[1:], launchWorkingDir)
 	if err := mygo.App.Run(); err != nil {
 		log.Fatal(err)
 	}
