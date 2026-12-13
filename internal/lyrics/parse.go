@@ -308,7 +308,7 @@ func Recognize(raw string) (Recognition, error) {
 			return Recognition{Format: FormatLYS, Lines: lines}, nil
 		}
 	}
-	lines, err := ParseLRC(raw)
+	lines, err := ParseLRC(trimmed)
 	if err != nil {
 		return Recognition{Format: FormatLRC}, err
 	}
