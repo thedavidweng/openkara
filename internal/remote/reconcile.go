@@ -200,16 +200,6 @@ func (s *Service) reconcileRuntime(ctx context.Context, rt *libraryRuntime) erro
 		defer rt.mu.Unlock()
 		return s.reconcileStatusLocked(rt, err)
 	}
-	progress := model.RemoteReconcileProgress{LibraryID: rt.library.ID, Running: true, Total: len(order)}
-	s.recordReconcile(rt, progress, nil)
-	for i := range order {
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		progress.Checked = i + 1
-		s.recordReconcile(rt, progress, nil)
-	}
-
 	songs, err := db.ListSongs(ctx)
 	if err != nil {
 		return err
@@ -222,26 +212,32 @@ func (s *Service) reconcileRuntime(ctx context.Context, rt *libraryRuntime) erro
 		knownPrimary[normalizeRemoteObjectPath(*song.FilePath)] = true
 	}
 
+	progress := model.RemoteReconcileProgress{LibraryID: rt.library.ID, Running: true, Total: len(order)}
+	s.recordReconcile(rt, progress, nil)
 	added := 0
 	changed := false
 	var importErr error
-	for _, path := range order {
-		if !isRemoteAudioFile(path) || knownPrimary[path] {
-			continue
-		}
-		reader, err := s.cache.OpenRangeReader(ctx, rt.store, rt.library.ID, path, uint64(files[path].Size))
-		if err == nil {
-			_, err = librarypkg.ImportRemoteAudioObject(ctx, root, db, reader, path)
-			_ = reader.Close()
-		}
-		if err != nil {
-			if importErr == nil {
-				importErr = err
+	for i, path := range order {
+		if isRemoteAudioFile(path) && !knownPrimary[path] {
+			reader, err := s.cache.OpenRangeReader(ctx, rt.store, rt.library.ID, path, uint64(files[path].Size))
+			if err == nil {
+				_, err = librarypkg.ImportRemoteAudioObject(ctx, root, db, reader, path)
+				_ = reader.Close()
 			}
-			continue
+			if err != nil {
+				if importErr == nil {
+					importErr = err
+				}
+			} else {
+				added++
+				changed = true
+			}
 		}
-		added++
-		changed = true
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		progress.Checked = i + 1
+		s.recordReconcile(rt, progress, nil)
 	}
 
 	songs, err = db.ListSongs(ctx)
