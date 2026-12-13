@@ -54,6 +54,7 @@ func WithProviderFactory(factory ProviderFactoryFunc) ServiceOption {
 
 type libraryState struct {
 	PublishedRev   string                                `json:"published_rev"`
+	ObjectIDs      map[string]string                     `json:"object_ids,omitempty"`
 	Dirty          bool                                  `json:"dirty"`
 	MutationSeq    uint64                                `json:"mutation_seq"`
 	ChoiceNeeded   bool                                  `json:"choice_needed"`
@@ -223,6 +224,11 @@ func (s *Service) runtimeFor(ctx context.Context, lib model.RegisteredLibrary) (
 	if err != nil {
 		return nil, err
 	}
+	statePath := s.statePath(lib.ID)
+	state := loadState(statePath)
+	if remembered, ok := store.(rememberedObjectIDsStore); ok {
+		remembered.SetRememberedObjectIDs(state.ObjectIDs)
+	}
 	if err := MigrateLegacyManifest(ctx, store); err != nil {
 		return nil, err
 	}
@@ -231,8 +237,6 @@ func (s *Service) runtimeFor(ctx context.Context, lib model.RegisteredLibrary) (
 	if rt := s.libs[lib.ID]; rt != nil {
 		return rt, nil
 	}
-	statePath := s.statePath(lib.ID)
-	state := loadState(statePath)
 	if _, err := os.Stat(statePath); os.IsNotExist(err) && hasUnprojectedTauriOutbox(liveDBPath(s.dbRootFor(lib))) {
 		markDirtyState(&state)
 	}
@@ -318,6 +322,24 @@ func (s *Service) TriggerSync() {
 	}
 }
 
+type rememberedObjectIDsStore interface {
+	SetRememberedObjectIDs(map[string]string)
+	RememberedObjectIDs() map[string]string
+}
+
+func captureObjectIDs(store Store, state *libraryState) {
+	remembered, ok := store.(rememberedObjectIDsStore)
+	if !ok {
+		return
+	}
+	ids := remembered.RememberedObjectIDs()
+	if len(ids) == 0 {
+		state.ObjectIDs = nil
+		return
+	}
+	state.ObjectIDs = ids
+}
+
 func markDirtyState(state *libraryState) {
 	state.Dirty = true
 	state.MutationSeq++
@@ -372,6 +394,7 @@ func (s *Service) findLibrary(id string) *model.RegisteredLibrary {
 }
 
 func (s *Service) setStatusLocked(rt *libraryRuntime, status State, cause error) {
+	captureObjectIDs(rt.store, &rt.state)
 	rt.state.Status = status
 	if cause != nil {
 		rt.state.LastError = cause.Error()
@@ -419,6 +442,11 @@ func (s *Service) checkRuntimeLocked(ctx context.Context, rt *libraryRuntime) er
 		return nil
 	}
 	if err != nil {
+		if errors.Is(err, ErrChoiceNeeded) {
+			rt.state.ChoiceNeeded = true
+			s.setStatusLocked(rt, StateChoiceNeeded, nil)
+			return nil
+		}
 		s.setStatusLocked(rt, StateOffline, err)
 		return err
 	}
@@ -574,6 +602,7 @@ func uploadFile(ctx context.Context, store Store, root, rel string) error {
 }
 
 func (s *Service) recordUploadLocked(rt *libraryRuntime, snapshot model.UploadStatusSnapshot) {
+	captureObjectIDs(rt.store, &rt.state)
 	if rt.state.UploadStatuses == nil {
 		rt.state.UploadStatuses = map[string]model.UploadStatusSnapshot{}
 	}
@@ -807,6 +836,63 @@ func (s *Service) adoptRemoteLocked(ctx context.Context, rt *libraryRuntime, exp
 	return nil
 }
 
+type objectChoiceStore interface {
+	ObjectChoices(context.Context, string) ([]ObjectChoice, error)
+	ChooseObject(context.Context, string, string) error
+}
+
+// SnapshotChoices lists the duplicate snapshot objects that need a user choice.
+func (s *Service) SnapshotChoices(ctx context.Context, libraryID string) ([]ObjectChoice, error) {
+	lib := s.findLibrary(libraryID)
+	if lib == nil {
+		return nil, errors.New("synced library not found")
+	}
+	rt, err := s.runtimeFor(ctx, *lib)
+	if err != nil {
+		return nil, err
+	}
+	chooser, ok := rt.store.(objectChoiceStore)
+	if !ok {
+		return nil, nil
+	}
+	_, _, statErr := rt.store.Stat(ctx, snapshotObject)
+	if statErr == nil || errors.Is(statErr, ErrNotFound) {
+		return nil, nil
+	}
+	if !errors.Is(statErr, ErrChoiceNeeded) {
+		return nil, statErr
+	}
+	return chooser.ObjectChoices(ctx, snapshotObject)
+}
+
+// ChooseSnapshot remembers one duplicate Drive snapshot and retries synchronization.
+func (s *Service) ChooseSnapshot(ctx context.Context, libraryID, fileID string) error {
+	lib := s.findLibrary(libraryID)
+	if lib == nil {
+		return errors.New("synced library not found")
+	}
+	rt, err := s.runtimeFor(ctx, *lib)
+	if err != nil {
+		return err
+	}
+	chooser, ok := rt.store.(objectChoiceStore)
+	if !ok {
+		return errors.New("remote provider does not expose object choices")
+	}
+	if err := chooser.ChooseObject(ctx, snapshotObject, fileID); err != nil {
+		return err
+	}
+	rt.mu.Lock()
+	captureObjectIDs(rt.store, &rt.state)
+	rt.state.ChoiceNeeded = false
+	saveErr := saveState(s.statePath(rt.library.ID), rt.state)
+	rt.mu.Unlock()
+	if saveErr != nil {
+		return saveErr
+	}
+	return s.CheckLibrary(ctx, libraryID)
+}
+
 func (s *Service) Resolve(ctx context.Context, libraryID string, keepLocal bool) error {
 	lib := s.findLibrary(libraryID)
 	if lib == nil {
@@ -1016,6 +1102,12 @@ func (s *Service) initializeLibrary(ctx context.Context, lib model.RegisteredLib
 	}
 	if rev, _, err := rt.store.Stat(ctx, snapshotObject); err == nil {
 		return s.adoptRemote(ctx, rt, rev)
+	} else if errors.Is(err, ErrChoiceNeeded) {
+		rt.mu.Lock()
+		rt.state.ChoiceNeeded = true
+		s.setStatusLocked(rt, StateChoiceNeeded, nil)
+		rt.mu.Unlock()
+		return nil
 	} else if err != ErrNotFound {
 		return err
 	}
