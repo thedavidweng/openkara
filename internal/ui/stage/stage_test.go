@@ -1368,6 +1368,15 @@ func accessBounds(t *testing.T, tt *ui.Tester, name string) ui.Rect {
 	return ui.Rect{X: float32(access.Bounds.X), Y: float32(access.Bounds.Y), W: float32(access.Bounds.W), H: float32(access.Bounds.H)}
 }
 
+func visualBounds(t *testing.T, tt *ui.Tester, name string) ui.Rect {
+	t.Helper()
+	r, ok := tt.Find(name)
+	if !ok {
+		t.Fatalf("lyric %q missing: %v", name, tt.Texts())
+	}
+	return r
+}
+
 func TestLyricsUserScrollHoldsUntilFollowInBothAlignments(t *testing.T) {
 	for _, align := range []config.LyricsAlignment{config.LyricsAlignmentCenter, config.LyricsAlignmentLeft} {
 		t.Run(string(align), func(t *testing.T) {
@@ -1431,15 +1440,15 @@ func TestLyricsAlignmentSwitchKeepsEveryLineHeight(t *testing.T) {
 	names := []string{"numbered lyric 03", "numbered lyric 06", "numbered lyric 07", texts[8], "numbered lyric after"}
 	before := make([]ui.Rect, len(names))
 	for i, name := range names {
-		before[i] = accessBounds(t, tt, name)
+		before[i] = visualBounds(t, tt, name)
 	}
 	store.ToggleLyricsAlignment()
 	tt.Frame()
 	tt.Advance(lyricAlignGlideTime / 2)
-	mid := accessBounds(t, tt, names[1])
+	mid := visualBounds(t, tt, names[1])
 	settle()
 	for i, name := range names {
-		after := accessBounds(t, tt, name)
+		after := visualBounds(t, tt, name)
 		// Inactive lines are posed smaller around their centre in centred mode.
 		if math.Abs(float64(after.Y+after.H/2-before[i].Y-before[i].H/2)) > 0.01 {
 			t.Fatalf("%q moved vertically on the alignment switch: %+v -> %+v", name, before[i], after)
@@ -1448,7 +1457,7 @@ func TestLyricsAlignmentSwitchKeepsEveryLineHeight(t *testing.T) {
 	if !tt.Checked("Switch to centered lyrics") {
 		t.Fatal("alignment toggle does not show left alignment as on")
 	}
-	after := accessBounds(t, tt, names[1])
+	after := visualBounds(t, tt, names[1])
 	if !(after.X < mid.X && mid.X < before[1].X) {
 		t.Fatalf("active line does not glide sideways: x %v -> %v -> %v", before[1].X, mid.X, after.X)
 	}
