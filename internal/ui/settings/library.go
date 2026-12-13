@@ -504,7 +504,10 @@ func syncStatusSection(store *appstate.Store, theme uikit.Theme, integrity *ui.S
 							return tr(store, "settings.remoteStatus.checkingFiles", map[string]any{"checked": progress.Checked, "total": progress.Total})
 						}).Style(style.FontSize(theme.Type.Caption+1), style.TextColor(theme.TextDim))
 					})
-					ui.Show(func() bool { return store.RemoteReconcile.Get().Finished && !store.RemoteReconcile.Get().Running }, func() {
+					ui.Show(func() bool {
+						progress := store.RemoteReconcile.Get()
+						return progress.Finished && !progress.Running && (progress.AddedSongs > 0 || progress.MissingEntries > 0)
+					}, func() {
 						ui.Text(func() string {
 							store.Locale.Get()
 							progress := store.RemoteReconcile.Get()
