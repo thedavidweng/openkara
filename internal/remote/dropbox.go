@@ -11,11 +11,13 @@ import (
 )
 
 type dropboxMetadata struct {
-	Tag  string `json:".tag"`
-	ID   string `json:"id"`
-	Name string `json:"name"`
-	Rev  string `json:"rev"`
-	Size int64  `json:"size"`
+	Tag         string `json:".tag"`
+	ID          string `json:"id"`
+	Name        string `json:"name"`
+	Rev         string `json:"rev"`
+	Size        int64  `json:"size"`
+	PathDisplay string `json:"path_display"`
+	PathLower   string `json:"path_lower"`
 }
 type dropboxListResponse struct {
 	Entries []dropboxMetadata `json:"entries"`
@@ -276,6 +278,71 @@ func (p *DropboxProvider) ListDirs(ctx context.Context, objectPath string) ([]Di
 		endpoint, arg = "/2/files/list_folder/continue", map[string]any{"cursor": decoded.Cursor}
 	}
 }
+
+func dropboxRelativePath(root, display string) (string, bool) {
+	if len(display) <= len(root) || !strings.EqualFold(display[:len(root)], root) || display[len(root)] != '/' {
+		return "", false
+	}
+	return display[len(root)+1:], true
+}
+
+func (p *DropboxProvider) ListFiles(ctx context.Context, objectPath string, pageSize int, yield func([]ListedFile) error) error {
+	if err := validatePrefix(objectPath); err != nil {
+		return err
+	}
+	full, err := p.fullPath(objectPath)
+	if err != nil {
+		return err
+	}
+	pageSize = listFilesPageSize(pageSize)
+	endpoint := "/2/files/list_folder"
+	arg := map[string]any{"path": full, "recursive": true, "include_deleted": false, "include_mounted_folders": true, "limit": pageSize}
+	for {
+		resp, err := p.rpc(ctx, endpoint, arg)
+		if err != nil {
+			return err
+		}
+		var decoded dropboxListResponse
+		if err = dropboxResponse(resp, &decoded); err != nil {
+			if err == ErrNotFound {
+				return nil
+			}
+			return err
+		}
+		page := make([]ListedFile, 0, min(pageSize, len(decoded.Entries)))
+		flush := func() error {
+			if len(page) == 0 {
+				return nil
+			}
+			out := append([]ListedFile(nil), page...)
+			page = page[:0]
+			return yield(out)
+		}
+		for _, entry := range decoded.Entries {
+			if entry.Tag != "file" {
+				continue
+			}
+			relative, ok := dropboxRelativePath(p.RootPath, entry.PathDisplay)
+			if !ok {
+				continue
+			}
+			page = append(page, ListedFile{Path: relative, Size: entry.Size, Revision: entry.Rev})
+			if len(page) == pageSize {
+				if err := flush(); err != nil {
+					return err
+				}
+			}
+		}
+		if err := flush(); err != nil {
+			return err
+		}
+		if !decoded.HasMore {
+			return nil
+		}
+		endpoint, arg = "/2/files/list_folder/continue", map[string]any{"cursor": decoded.Cursor}
+	}
+}
+
 func dropboxAccountID(ctx context.Context, client *http.Client, token string) (string, error) {
 	provider := NewDropboxProvider("/probe", staticTokenProvider(token), client)
 	resp, err := provider.rpc(ctx, "/2/users/get_current_account", nil)
