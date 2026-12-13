@@ -158,6 +158,15 @@ func localStemFile(root, portable string) bool {
 	return err == nil && info.Mode().IsRegular() && info.Size() > 0
 }
 
+func stemPathListed(order []string, portable string) bool {
+	for _, objectPath := range order {
+		if objectPath == portable {
+			return true
+		}
+	}
+	return false
+}
+
 func stemEntryPaths(entry *cache.StemCacheEntry) []string {
 	if entry == nil || entry.VocalsPath == "" {
 		return nil
@@ -223,7 +232,7 @@ func reconcileStemRows(ctx context.Context, db *cache.DB, songs []model.Song, or
 				// resurrect that row after the authoritative record was downgraded.
 				// A broken two-stem row is different: when its accompaniment exists
 				// neither locally nor remotely, the complete listed set is usable.
-				if localStemFile(libraryRoot, existing.AccompPath) || stemFiles[song.Hash]["accomp"] == existing.AccompPath {
+				if localStemFile(libraryRoot, existing.AccompPath) || stemPathListed(order, existing.AccompPath) {
 					continue
 				}
 			}

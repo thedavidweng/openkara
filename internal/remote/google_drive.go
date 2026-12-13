@@ -215,7 +215,7 @@ func (p *GoogleDriveProvider) createFolder(ctx context.Context, parentID, name s
 	}
 	return file.ID, nil
 }
-func (p *GoogleDriveProvider) resolveRootSet(ctx context.Context) (driveFolderSet, error) {
+func (p *GoogleDriveProvider) resolveRootSet(ctx context.Context, createMissing bool) (driveFolderSet, error) {
 	if p.rootFolder == "" || p.rootFolder == "root" {
 		return singleFolderSet("root"), nil
 	}
@@ -223,7 +223,7 @@ func (p *GoogleDriveProvider) resolveRootSet(ctx context.Context) (driveFolderSe
 	if err := p.driveGet(ctx, "/drive/v3/files/"+url.PathEscape(p.rootFolder), url.Values{"fields": {"id,mimeType,trashed"}, "supportsAllDrives": {"true"}}, &file); err == nil && file.ID != "" {
 		return singleFolderSet(file.ID), nil
 	}
-	return p.resolveNamedFolderSet(ctx, singleFolderSet("root"), p.rootFolder, true)
+	return p.resolveNamedFolderSet(ctx, singleFolderSet("root"), p.rootFolder, createMissing)
 }
 
 func (p *GoogleDriveProvider) resolveNamedFolderSet(ctx context.Context, parent driveFolderSet, folderPath string, createMissing bool) (driveFolderSet, error) {
@@ -254,7 +254,7 @@ func (p *GoogleDriveProvider) objectID(ctx context.Context, objectPath string, c
 	if err := ValidateObjectPath(objectPath); err != nil {
 		return driveFolderSet{}, "", err
 	}
-	parent, err := p.resolveRootSet(ctx)
+	parent, err := p.resolveRootSet(ctx, createParents)
 	if err != nil {
 		return driveFolderSet{}, "", err
 	}
@@ -622,7 +622,7 @@ func (p *GoogleDriveProvider) childFolders(ctx context.Context, parentIDs []stri
 	return dedupeDriveFiles(out), nil
 }
 func (p *GoogleDriveProvider) resolveObjectFolder(ctx context.Context, objectPath string) (driveFolderSet, error) {
-	parent, err := p.resolveRootSet(ctx)
+	parent, err := p.resolveRootSet(ctx, false)
 	if err != nil {
 		return driveFolderSet{}, err
 	}
@@ -686,7 +686,7 @@ func (p *GoogleDriveProvider) driveChildrenPage(ctx context.Context, parentID, p
 // paths cannot distinguish duplicate Drive folders, but recursive reconciliation
 // still sees the files in each of them.
 func (p *GoogleDriveProvider) driveListingFolderIDs(ctx context.Context, objectPath string) ([]string, error) {
-	root, err := p.resolveRootSet(ctx)
+	root, err := p.resolveRootSet(ctx, false)
 	if err != nil {
 		return nil, err
 	}

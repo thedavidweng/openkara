@@ -225,6 +225,36 @@ func TestGoogleDriveDeleteLibraryKeepsOwnedFileMovedOutOfLibrary(t *testing.T) {
 	}
 }
 
+func TestGoogleDriveDeleteLibraryDoesNotRecreateRenamedRoot(t *testing.T) {
+	fake, rootProvider := testDriveProvider(t)
+	provider := NewGoogleDriveProvider("OpenKara", staticTokenProvider("token"), rootProvider.client)
+	svc := testService(t, t.TempDir())
+	svc.factory = func(context.Context, model.RegisteredLibrary) (Store, error) { return provider, nil }
+	lib := registerCloud(t, svc, "drive-delete-renamed-root")
+	setDriveRegistration(t, svc, lib.ID, "OpenKara")
+	addSong(t, svc.liveRoot(lib.ID), svc.liveRoot(lib.ID), "song", "Song")
+	if err := publish(t, svc, lib, false); err != nil {
+		t.Fatal(err)
+	}
+	rootID := driveFileIDByNameParent(fake, "OpenKara", "root")
+	if rootID == "" {
+		t.Fatal("library root missing")
+	}
+	fake.mu.Lock()
+	fake.files[rootID].name = "Archive"
+	fake.mu.Unlock()
+
+	if _, err := svc.DeleteLibrary(context.Background(), lib.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	if got := driveFileIDByNameParent(fake, "OpenKara", "root"); got != "" {
+		t.Fatal("permanent deletion recreated the renamed library root")
+	}
+	if got := driveFileIDByNameParent(fake, "Archive", "root"); got == "" {
+		t.Fatal("renamed library root disappeared")
+	}
+}
+
 func TestGoogleDriveDeleteLibraryRejectsMyDriveRootAlias(t *testing.T) {
 	fake, rootProvider := testDriveProvider(t)
 	rootID := fake.addFolder("root", "OpenKara", "2024-01-01T00:00:00.000Z")

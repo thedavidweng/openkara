@@ -586,6 +586,42 @@ func TestReconcileStemRowsReplacesBrokenTwoStemRowWithCompleteRemoteSet(t *testi
 	}
 }
 
+func TestReconcileStemRowsKeepsExactListedAccompanimentWhenAliasSortsFirst(t *testing.T) {
+	ctx := context.Background()
+	svc, lib, _, _ := setupReconcileLibrary(t)
+	seedReconcileSong(t, svc, lib, "one", "media/one.mp3")
+	root := svc.dbRootFor(lib)
+	writeRemoteFile(t, root, "stems/one/vocals.wav", []byte("vocals"))
+	db := openRuntimeDBForTest(t, svc, lib)
+	defer db.Close()
+	entry := cache.StemCacheEntry{SongHash: "one", VocalsPath: "stems/one/vocals.wav", AccompPath: "stems/one/accompaniment.ogg", SeparatedAt: 2, ModelVariant: string(model.ModelVariantHtdemucs)}
+	if err := db.UpsertStems(ctx, entry); err != nil {
+		t.Fatal(err)
+	}
+	order := []string{
+		"stems/one/accomp.ogg",
+		"stems/one/accompaniment.ogg",
+		"stems/one/bass.wav",
+		"stems/one/drums.wav",
+		"stems/one/other.wav",
+		"stems/one/vocals.wav",
+	}
+	changed, err := reconcileStemRows(ctx, db, []model.Song{{Hash: "one"}}, order, root, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if changed {
+		t.Fatal("exact listed accompaniment was treated as missing")
+	}
+	got, err := db.GetStems(ctx, "one")
+	if err != nil || got == nil {
+		t.Fatalf("stems %#v err %v", got, err)
+	}
+	if got.AccompPath != "stems/one/accompaniment.ogg" || got.DrumsPath != nil {
+		t.Fatalf("valid two-stem row was replaced %#v", got)
+	}
+}
+
 func TestReconcileStemRowsDoesNotResurrectDowngradedFourStemSet(t *testing.T) {
 	ctx := context.Background()
 	svc, lib, _, _ := setupReconcileLibrary(t)
