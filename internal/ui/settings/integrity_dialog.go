@@ -40,7 +40,11 @@ func integrityReportDialog(store *appstate.Store, signal *ui.Signal[*model.Integ
 					checkedKey = "settings.integrity.checkedRemote"
 					checked = report.CheckedRemoteSongs
 				}
-				return tr(store, checkedKey, map[string]any{"count": checked}) + " · " + tr(store, "settings.integrity.skippedRemote", map[string]any{"count": report.SkippedRemoteSongs})
+				checkedText := tr(store, checkedKey, map[string]any{"count": checked})
+				if checkedKey == "settings.integrity.checkedRemote" {
+					checkedText = trCount(store, checkedKey, checked)
+				}
+				return checkedText + " · " + tr(store, "settings.integrity.skippedRemote", map[string]any{"count": report.SkippedRemoteSongs})
 			}).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted))
 			if integrityIssueCount(report) == 0 {
 				ui.Text(store.TD("settings.integrity.allClean")).Style(style.FontSize(12), style.TextColor(style.Palette.Accent))

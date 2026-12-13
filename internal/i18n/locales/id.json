@@ -836,7 +836,7 @@
       "checkButton": "Periksa integritas pustaka",
       "reportTitle": "Laporan Integritas Pustaka",
       "checkedLocal": "{{count}} lagu lokal diperiksa",
-      "checkedRemote": "{{count}} lagu remote diperiksa",
+      "checkedRemote_other": "{{count}} lagu remote diperiksa",
       "skippedRemote": "{{count}} lagu jarak jauh dilewati",
       "allClean": "Tidak ada masalah ditemukan",
       "missingPrimary": "Media Utama Hilang",

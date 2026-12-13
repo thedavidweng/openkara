@@ -840,7 +840,7 @@
       "checkButton": "檢查曲庫完整性",
       "reportTitle": "曲庫完整性報告",
       "checkedLocal": "已檢查 {{count}} 首本機歌曲",
-      "checkedRemote": "已檢查 {{count}} 首遠端歌曲",
+      "checkedRemote_other": "已檢查 {{count}} 首遠端歌曲",
       "skippedRemote": "已跳過 {{count}} 首遠端歌曲",
       "allClean": "未發現問題",
       "missingPrimary": "缺少主要媒體",

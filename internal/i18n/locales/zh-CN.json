@@ -894,7 +894,7 @@
       "checkButton": "检查曲库完整性",
       "reportTitle": "媒体库完整性报告",
       "checkedLocal": "已检查 {{count}} 首本地歌曲",
-      "checkedRemote": "已检查 {{count}} 首远程歌曲",
+      "checkedRemote_other": "已检查 {{count}} 首远程歌曲",
       "skippedRemote": "已跳过 {{count}} 首远程歌曲",
       "allClean": "未发现问题",
       "missingPrimary": "缺失的主媒体文件",

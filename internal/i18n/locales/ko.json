@@ -836,7 +836,7 @@
       "checkButton": "라이브러리 무결성 검사",
       "reportTitle": "라이브러리 무결성 보고서",
       "checkedLocal": "로컬 노래 {{count}}곡 검사함",
-      "checkedRemote": "원격 노래 {{count}}곡 확인됨",
+      "checkedRemote_other": "원격 노래 {{count}}곡 확인됨",
       "skippedRemote": "원격 노래 {{count}}곡 건너뜀",
       "allClean": "발견된 문제 없음",
       "missingPrimary": "누락된 기본 미디어",

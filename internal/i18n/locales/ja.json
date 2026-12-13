@@ -836,7 +836,7 @@
       "checkButton": "ライブラリの整合性を確認",
       "reportTitle": "ライブラリ整合性レポート",
       "checkedLocal": "{{count}} 件のローカル楽曲を確認しました",
-      "checkedRemote": "{{count}} 曲のリモート曲を確認済み",
+      "checkedRemote_other": "{{count}} 曲のリモート曲を確認済み",
       "skippedRemote": "{{count}} 件のリモート楽曲をスキップしました",
       "allClean": "問題は見つかりませんでした",
       "missingPrimary": "主要メディアが見つかりません",
