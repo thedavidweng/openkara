@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [0.24.1](https://github.com/thedavidweng/openkara/compare/v0.24.0...v0.24.1) (2026-12-13)
+
+
+### Bug Fixes
+
+* **ui:** polish the MyGo build after hands-on review ([#813](https://github.com/thedavidweng/openkara/issues/813)) ([87373e4](https://github.com/thedavidweng/openkara/commit/87373e44ae565a336712eff63f9cf9036f1d4a34))
+
 ## [0.24.0](https://github.com/thedavidweng/openkara/compare/v0.23.1...v0.24.0) (2026-12-13)
 
 
