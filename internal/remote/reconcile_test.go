@@ -150,7 +150,7 @@ func TestRemoteReconcileImportsUnknownAudioOnceAndPublishesOnce(t *testing.T) {
 	if err := db.Close(); err != nil {
 		t.Fatal(err)
 	}
-	fixture, err := os.ReadFile("testdata/reconcile/x.mp3")
+	fixture, err := os.ReadFile("../../fixtures/reconcile/x.mp3")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -208,7 +208,7 @@ func TestRemoteReconcilePublishesAddedSongsDespiteMissingEntries(t *testing.T) {
 	ctx := context.Background()
 	svc, lib, folder, store := setupReconcileLibrary(t)
 	seedReconcileSong(t, svc, lib, "missing-song", "media/gone.mp3")
-	fixture, err := os.ReadFile("testdata/reconcile/x.mp3")
+	fixture, err := os.ReadFile("../../fixtures/reconcile/x.mp3")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -232,7 +232,7 @@ func TestSyncedFolderReconcileImportsUnknownAudio(t *testing.T) {
 	folder := t.TempDir()
 	svc := testService(t, t.TempDir())
 	lib := register(t, svc, folder)
-	fixture, err := os.ReadFile("testdata/reconcile/x.mp3")
+	fixture, err := os.ReadFile("../../fixtures/reconcile/x.mp3")
 	if err != nil {
 		t.Fatal(err)
 	}
