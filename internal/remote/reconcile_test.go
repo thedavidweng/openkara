@@ -217,6 +217,33 @@ func TestRemoteReconcilePublishesAddedSongsDespiteMissingEntries(t *testing.T) {
 	}
 }
 
+func TestSyncedFolderReconcileImportsUnknownAudio(t *testing.T) {
+	ctx := context.Background()
+	folder := t.TempDir()
+	svc := testService(t, t.TempDir())
+	lib := register(t, svc, folder)
+	fixture, err := os.ReadFile("testdata/reconcile/x.mp3")
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeRemoteFile(t, folder, "media/x.mp3", fixture)
+	writeReconcileSnapshot(t, svc, lib, folder)
+
+	if err := svc.CheckLibrary(ctx, lib.ID); err != nil {
+		t.Fatal(err)
+	}
+	sum := sha256.Sum256(fixture)
+	db := openRuntimeDBForTest(t, svc, lib)
+	defer db.Close()
+	song, err := db.GetSong(ctx, hex.EncodeToString(sum[:]))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if song == nil || song.FilePath == nil || *song.FilePath != "media/x.mp3" {
+		t.Fatalf("imported synced folder song %+v", song)
+	}
+}
+
 func TestRemoteReconcileUpdatesAppearingAndDisappearingStems(t *testing.T) {
 	ctx := context.Background()
 	svc, lib, folder, store := setupReconcileLibrary(t)

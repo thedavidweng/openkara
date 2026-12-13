@@ -12,12 +12,12 @@ import (
 	"github.com/thedavidweng/openkara/internal/model"
 )
 
-func openReconcileDB(dbRoot string) (*librarypkg.Root, *cache.DB, error) {
-	root, err := librarypkg.OpenRoot(dbRoot)
+func openReconcileDB(libraryRoot, dbPath string) (*librarypkg.Root, *cache.DB, error) {
+	root, err := librarypkg.OpenRoot(libraryRoot)
 	if err != nil {
 		return nil, nil, err
 	}
-	db, err := cache.Open(liveDBPath(dbRoot))
+	db, err := cache.Open(dbPath)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -182,7 +182,11 @@ func reconcileStemRows(ctx context.Context, db *cache.DB, songs []model.Song, or
 
 func (s *Service) reconcileRuntime(ctx context.Context, rt *libraryRuntime) error {
 	dbRoot := s.dbRootFor(rt.library)
-	root, db, err := openReconcileDB(dbRoot)
+	libraryRoot := dbRoot
+	if rt.library.Kind == model.LibraryKindSyncedFolder && rt.library.RootPath != "" {
+		libraryRoot = rt.library.RootPath
+	}
+	root, db, err := openReconcileDB(libraryRoot, liveDBPath(dbRoot))
 	if err != nil {
 		rt.mu.Lock()
 		defer rt.mu.Unlock()
