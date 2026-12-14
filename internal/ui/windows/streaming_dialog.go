@@ -40,7 +40,7 @@ func importDecisionDialog(store *appstate.Store, signal *ui.Signal[*model.Import
 			decisionRow(tr(store, "library.decision.librarySong"), decisionMeta(store, conflict.Library))
 			decisionRow(tr(store, "library.decision.incoming"), decisionMeta(store, conflict.Incoming))
 			ui.Row().Style(style.Align(style.Center), style.Gap(8)).Children(func() {
-				uikit.Switch(uikit.AdaptiveTheme(), applyRemaining, tr(store, "library.decision.applyToRemaining"))
+				uikit.Switch(uikit.AdaptiveTheme(), applyRemaining, tr(store, "library.decision.applyToRemaining"), nil)
 				ui.Text(store.TD("library.decision.applyToRemaining")).Style(style.FontSize(12))
 			})
 		})

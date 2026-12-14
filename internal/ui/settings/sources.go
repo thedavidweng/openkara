@@ -165,7 +165,7 @@ func sourceRow(store *appstate.Store, theme uikit.Theme, initial model.Streaming
 					return strings.Join(parts, " · ")
 				}).Style(style.FontSize(theme.Type.Caption+1), style.TextColor(theme.TextDim), style.LineHeight(1.25))
 			})
-			switchControl(store, tr(store, "settings.streaming.enable"), enabled).OnChange(func() { store.SetSourceEnabled(sourceID, enabled.Peek()) })
+			uikit.Switch(theme, enabled, tr(store, "settings.streaming.enable"), func() { store.SetSourceEnabled(sourceID, enabled.Peek()) })
 			moreButton(store, tr(store, "settings.streaming.moreActionsFor", map[string]any{"name": initial.Name}), func(m *ui.Menu) {
 				source := current()
 				if source.AvailableVersion != nil {

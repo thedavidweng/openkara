@@ -334,7 +334,7 @@ func songInfoSheet(store *appstate.Store, d *songInfoRequest, panel ui.Element) 
 			fieldRow(tr(store, "songEdit.artistLabel"), artist, tr(store, "songEdit.artistPlaceholder"))
 			fieldRow(tr(store, "settings.language.label"), language, "")
 			ui.Row().Style(style.Align(style.Center), style.Gap(8)).Children(func() {
-				uikit.Switch(uikit.AdaptiveTheme(), instrumental, tr(store, "songProperties.instrumental"))
+				uikit.Switch(uikit.AdaptiveTheme(), instrumental, tr(store, "songProperties.instrumental"), nil)
 				ui.Text(store.TD("songProperties.instrumental")).Style(style.FontSize(12))
 			})
 		} else if song != nil {
@@ -352,7 +352,7 @@ func songInfoSheet(store *appstate.Store, d *songInfoRequest, panel ui.Element) 
 				ui.Row().Style(style.Width(style.Fill), style.Gap(12), style.Align(style.Center)).Children(func() {
 					ui.Text(tr(store, "songProperties.instrumental")).Style(style.Width(105), style.FontSize(11), style.TextColor(style.Palette.TextMuted), style.NoShrink(true))
 					ui.Row().Style(style.Grow(1), style.Justify(style.End)).Children(func() {
-						uikit.Switch(uikit.AdaptiveTheme(), instrumental, tr(store, "songProperties.instrumental"))
+						uikit.Switch(uikit.AdaptiveTheme(), instrumental, tr(store, "songProperties.instrumental"), nil)
 					})
 				})
 			}

@@ -26,15 +26,16 @@ var (
 	switchKnobOn = style.Of(style.Left(18))
 )
 
-// Switch is a labelled on/off switch.
-func Switch(theme Theme, on *ui.Signal[bool], label string) {
+// Switch is a labelled on/off switch. onChange, when not nil, runs only for
+// the user's own toggles.
+func Switch(theme Theme, on *ui.Signal[bool], label string, onChange func()) {
 	ui.Show(Tactile, func() {
-		track := ui.SwitchBase(on).Label(label).Style(switchTrack, style.Checked(EmphasisFace(theme.Accent)))
+		track := ui.SwitchBase(on).Label(label).Style(switchTrack, style.Checked(EmphasisFace(theme.Accent))).OnChange(onChange)
 		track.Children(func() {
 			ui.Box().Style(switchKnob, style.When(on, switchKnobOn))
 		})
 	}, func() {
-		ui.Switch(on, "").Label(label).Style(style.Padding(2, 0), style.MinHeight(24))
+		ui.Switch(on, "").Label(label).Style(style.Padding(2, 0), style.MinHeight(24)).OnChange(onChange)
 	})
 }
 

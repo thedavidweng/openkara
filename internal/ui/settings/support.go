@@ -187,7 +187,7 @@ func settingRowDetail(store *appstate.Store, labelKey string, detail func() stri
 }
 
 func switchControl(store *appstate.Store, label string, on *ui.Signal[bool]) {
-	uikit.Switch(themeOf(store), on, label)
+	uikit.Switch(themeOf(store), on, label, nil)
 }
 
 func textButton[V ui.StringValue](label V, onClick func()) ui.Element {
