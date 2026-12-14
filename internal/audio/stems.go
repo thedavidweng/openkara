@@ -34,7 +34,12 @@ func WithStemResolver(resolver StemResolver) EngineOption {
 type StemOpener func(ctx context.Context, path string) (io.ReadSeekCloser, error)
 
 func WithStemOpener(open StemOpener) EngineOption {
-	return func(engine *Engine) { engine.stemOpener = open }
+	return func(engine *Engine) { engine.stemOpener, engine.parallelStemOpen = open, false }
+}
+
+// WithParallelStemOpener installs a thread-safe stem opener and opens stems concurrently.
+func WithParallelStemOpener(open StemOpener) EngineOption {
+	return func(engine *Engine) { engine.stemOpener, engine.parallelStemOpen = open, true }
 }
 
 func openLocalStem(_ context.Context, path string) (io.ReadSeekCloser, error) { return os.Open(path) }
@@ -148,7 +153,7 @@ func decodeStem(ctx context.Context, open StemOpener, path string, role StemRole
 	return decodeOpenedStem(ctx, file, role)
 }
 
-func decodeStemTracks(ctx context.Context, open StemOpener, stems model.StemPaths) ([]StemTrack, model.StemMode, error) {
+func decodeStemTracks(ctx context.Context, open StemOpener, stems model.StemPaths, parallelOpener ...bool) ([]StemTrack, model.StemMode, error) {
 	if open == nil {
 		open = openLocalStem
 	}
@@ -168,8 +173,9 @@ func decodeStemTracks(ctx context.Context, open StemOpener, stems model.StemPath
 	}
 
 	// StemOpener is not required to be thread-safe (and tests use capturing
-	// openers), so invoke it in manifest order. Each worker starts decoder setup
-	// as soon as its own open returns, so media probing and decoding overlap.
+	// openers), so by default invoke it in manifest order. Each worker starts
+	// decoder setup as soon as its own open returns; a thread-safe parallel
+	// opener also overlaps the open calls themselves.
 	type result struct {
 		track StemTrack
 		err   error
@@ -185,13 +191,14 @@ func decodeStemTracks(ctx context.Context, open StemOpener, stems model.StemPath
 		openCond.Broadcast()
 		openMu.Unlock()
 	}
+	parallel := len(parallelOpener) != 0 && parallelOpener[0]
 	var wg sync.WaitGroup
 	for i := range refs {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
 			openMu.Lock()
-			for i != nextOpen && decodeCtx.Err() == nil {
+			for !parallel && i != nextOpen && decodeCtx.Err() == nil {
 				openCond.Wait()
 			}
 			if err := decodeCtx.Err(); err != nil {
@@ -199,10 +206,17 @@ func decodeStemTracks(ctx context.Context, open StemOpener, stems model.StemPath
 				results[i] = result{err: err}
 				return
 			}
-			file, err := open(ctx, *refs[i].path)
-			nextOpen++
-			openCond.Broadcast()
-			openMu.Unlock()
+			var file io.ReadSeekCloser
+			var err error
+			if parallel {
+				openMu.Unlock()
+				file, err = open(decodeCtx, *refs[i].path)
+			} else {
+				file, err = open(ctx, *refs[i].path)
+				nextOpen++
+				openCond.Broadcast()
+				openMu.Unlock()
+			}
 			var track StemTrack
 			if err == nil {
 				track, err = decodeOpenedStem(decodeCtx, file, refs[i].role)
@@ -330,6 +344,48 @@ func alignStemTracksToOriginal(tracks []StemTrack, original PCM) ([]StemTrack, e
 	return aligned, nil
 }
 
+// alignStemTracksToDuration validates separated stems against the duration in
+// library metadata when the original media has not been opened yet.
+func alignStemTracksToDuration(tracks []StemTrack, durationMS int64) ([]StemTrack, error) {
+	if len(tracks) == 0 {
+		return nil, errors.New("audio: at least one stem track is required")
+	}
+	if durationMS <= 0 {
+		return nil, errors.New("audio: song duration must be positive")
+	}
+	failed := true
+	defer func() {
+		if failed {
+			closeStemTracks(tracks)
+		}
+	}()
+	for _, track := range tracks {
+		if err := validateOneStemTrack(track); err != nil {
+			return nil, err
+		}
+	}
+	targetRate := stemTrackRate(tracks[0])
+	targetFrames := stemTrackFrames(tracks[0])
+	if targetRate <= 0 {
+		return nil, errors.New("audio: stem sample rate must be positive")
+	}
+	duration := uint64(targetFrames) * 1000 / uint64(targetRate)
+	wantDuration := uint64(durationMS)
+	if duration > wantDuration+stemTimelineToleranceMS || duration+stemTimelineToleranceMS < wantDuration {
+		return nil, fmt.Errorf("stem timeline mismatch: stems duration %dms != song duration %dms", duration, wantDuration)
+	}
+	tolerance := float64(max(2, targetRate*stemTimelineToleranceMS/1000))
+	aligned := make([]StemTrack, len(tracks))
+	for i, track := range tracks {
+		var err error
+		if aligned[i], err = alignStemTrack(track, targetRate, targetFrames, tolerance); err != nil {
+			return nil, err
+		}
+	}
+	failed = false
+	return aligned, nil
+}
+
 type playbackCancelGroup struct {
 	mu        sync.Mutex
 	remaining int
@@ -364,10 +420,10 @@ func (c *playbackCancelCloser) Close() error {
 // decodePlaybackStemTracks decodes stems with a context that follows request
 // cancellation during setup, then survives the request for as long as the
 // decoded tracks are installed. Closing the full track set releases that context.
-func decodePlaybackStemTracks(ctx context.Context, open StemOpener, stems model.StemPaths) ([]StemTrack, model.StemMode, error) {
+func decodePlaybackStemTracks(ctx context.Context, open StemOpener, stems model.StemPaths, parallelOpener ...bool) ([]StemTrack, model.StemMode, error) {
 	playbackCtx, cancel := context.WithCancel(context.Background())
 	stopWatching := context.AfterFunc(ctx, cancel)
-	tracks, mode, err := decodeStemTracks(playbackCtx, open, stems)
+	tracks, mode, err := decodeStemTracks(playbackCtx, open, stems, parallelOpener...)
 	if err != nil {
 		stopWatching()
 		cancel()

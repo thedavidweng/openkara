@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -40,6 +41,10 @@ type SongResolver interface {
 
 type RemoteRangeResolver interface {
 	OpenRangeReader(ctx context.Context, songID string) (io.ReadSeekCloser, int64, error)
+}
+
+type remoteSongWarmer interface {
+	WarmMedia(ctx context.Context, songID string, stemPaths []string, bytes uint64)
 }
 
 type StreamingPreviewResolver interface {
@@ -106,6 +111,7 @@ type loadedMedia struct {
 	originalTrack StemTrack
 	stemTracks    []StemTrack
 	stemMode      *model.StemMode
+	playbackCtx   context.Context
 	cleanup       func()
 }
 
@@ -143,6 +149,7 @@ type Engine struct {
 	videoMonitorRunning      bool
 	stemResolver             StemResolver
 	stemOpener               StemOpener
+	parallelStemOpen         bool
 	hooks                    atomic.Value
 	latestPeaks              atomic.Value
 	peakSeq                  atomic.Uint64
@@ -174,6 +181,10 @@ type Engine struct {
 	preloadPendingEntry      string
 	preloadCancel            context.CancelFunc
 	preloadDone              chan struct{}
+	prefetchTimer            *time.Timer
+	prefetchCancel           context.CancelFunc
+	prefetchDone             chan struct{}
+	prefetchSeq              uint64
 	waveformCacheLoad        WaveformCacheLoadFunc
 	waveformCacheSave        WaveformCacheSaveFunc
 	waveformFlightMu         sync.Mutex
@@ -250,11 +261,22 @@ func (e *Engine) forwardPeaks() {
 func (e *Engine) Close() {
 	e.closeCancel()
 	e.mu.Lock()
-	defer e.mu.Unlock()
 	if e.preloadCancel != nil {
 		e.preloadCancel()
 		e.preloadCancel = nil
 	}
+	preloadDone := e.preloadDone
+	e.preloadPendingEntry, e.preloadDone = "", nil
+	if e.prefetchTimer != nil {
+		e.prefetchTimer.Stop()
+		e.prefetchTimer = nil
+	}
+	if e.prefetchCancel != nil {
+		e.prefetchCancel()
+		e.prefetchCancel = nil
+	}
+	prefetchDone := e.prefetchDone
+	e.prefetchDone = nil
 	e.stopMonitorLocked()
 	if e.player != nil {
 		e.player.Close()
@@ -267,6 +289,13 @@ func (e *Engine) Close() {
 	if e.media != nil {
 		e.media.Close()
 		e.media = nil
+	}
+	e.mu.Unlock()
+	if preloadDone != nil {
+		<-preloadDone
+	}
+	if prefetchDone != nil {
+		<-prefetchDone
 	}
 }
 
@@ -292,6 +321,56 @@ func (e *Engine) openSongReader(ctx context.Context, song model.Song) (io.ReadSe
 	}
 	file, err := os.Open(path)
 	return file, file, err
+}
+
+func (e *Engine) decodeOriginalTrack(ctx, playbackCtx context.Context, song model.Song, songID string) (PCM, StemTrack, bool, error) {
+	reader, closer, err := e.openSongReader(playbackCtx, song)
+	if err != nil {
+		return PCM{}, StemTrack{}, false, err
+	}
+	owned := true
+	defer func() {
+		if owned && closer != nil {
+			_ = closer.Close()
+		}
+	}()
+	isZip := song.IsMediaGZip()
+	if isZip {
+		if reader, err = extractMediaGZipAudio(reader); err != nil {
+			return PCM{}, StemTrack{}, false, fmt.Errorf("decode song %s: %w", songID, err)
+		}
+	}
+	select {
+	case <-ctx.Done():
+		return PCM{}, StemTrack{}, false, ctx.Err()
+	default:
+	}
+	remote := isRemoteReader(reader)
+	hintDurationMS := uint64(0)
+	if song.DurationMS > 0 {
+		hintDurationMS = uint64(song.DurationMS)
+	}
+	decoder, _, err := openAudioDecoder(reader, remote, hintDurationMS)
+	if err != nil {
+		return PCM{}, StemTrack{}, false, fmt.Errorf("decode song %s: %w", songID, err)
+	}
+	trackCloser := io.Closer(nil)
+	if decoder.Len() > 0 && !isZip {
+		trackCloser = closer
+		owned = closer == nil
+	}
+	pcm, originalTrack, err := stemTrackFromDecoder(StemRoleOriginal, decoder, trackCloser)
+	if err != nil {
+		if closer != nil {
+			_ = closer.Close()
+			owned = false
+		}
+		if streamCloser, closeOK := decoder.(interface{ Close() error }); closeOK {
+			_ = streamCloser.Close()
+		}
+		return PCM{}, StemTrack{}, false, fmt.Errorf("decode song %s: %w", songID, err)
+	}
+	return pcm, originalTrack, remote, nil
 }
 
 func (e *Engine) decodeSong(ctx context.Context, songID string) (*loadedMedia, error) {
@@ -334,7 +413,7 @@ func (e *Engine) decodeSong(ctx context.Context, songID string) (*loadedMedia, e
 		stemCancel = cancel
 		stemResults = make(chan stemDecodeResult, 1)
 		go func() {
-			tracks, mode, err := decodePlaybackStemTracks(stemCtx, e.stemOpener, stemPaths)
+			tracks, mode, err := decodePlaybackStemTracks(stemCtx, e.stemOpener, stemPaths, e.parallelStemOpen)
 			stemResults <- stemDecodeResult{tracks: tracks, mode: mode, err: err}
 		}()
 	}
@@ -351,54 +430,38 @@ func (e *Engine) decodeSong(ctx context.Context, songID string) (*loadedMedia, e
 	}
 
 	decodeOriginal := func() (*loadedMedia, bool, error) {
-		reader, closer, err := e.openSongReader(playbackCtx, song)
+		pcm, originalTrack, remote, err := e.decodeOriginalTrack(ctx, playbackCtx, song, songID)
 		if err != nil {
 			return nil, false, err
 		}
-		owned := true
-		defer func() {
-			if owned && closer != nil {
-				_ = closer.Close()
-			}
-		}()
-		isZip := song.IsMediaGZip()
-		if isZip {
-			if reader, err = extractMediaGZipAudio(reader); err != nil {
-				return nil, false, fmt.Errorf("decode song %s: %w", songID, err)
-			}
-		}
-		select {
-		case <-ctx.Done():
-			return nil, false, ctx.Err()
-		default:
-		}
-		remote := isRemoteReader(reader)
-		hintDurationMS := uint64(0)
-		if song.DurationMS > 0 {
-			hintDurationMS = uint64(song.DurationMS)
-		}
-		decoder, _, err := openAudioDecoder(reader, remote, hintDurationMS)
-		if err != nil {
-			return nil, false, fmt.Errorf("decode song %s: %w", songID, err)
-		}
-		trackCloser := io.Closer(nil)
-		if decoder.Len() > 0 && !isZip {
-			trackCloser = closer
-			owned = closer == nil
-		}
-		pcm, originalTrack, err := stemTrackFromDecoder(StemRoleOriginal, decoder, trackCloser)
-		if err != nil {
-			playbackCancel()
-			if closer != nil {
-				_ = closer.Close()
-				owned = false
-			}
-			if streamCloser, closeOK := decoder.(interface{ Close() error }); closeOK {
-				_ = streamCloser.Close()
-			}
-			return nil, false, fmt.Errorf("decode song %s: %w", songID, err)
-		}
 		return &loadedMedia{song: song, original: pcm, originalTrack: originalTrack, stemTracks: []StemTrack{originalTrack}}, remote, nil
+	}
+
+	if song.IsRemote() && stemsAvailable && song.DurationMS > 0 {
+		stemResult := finishStems(false)
+		stemResults = nil
+		if stemResult.err == nil {
+			if aligned, alignErr := alignStemTracksToDuration(stemResult.tracks, song.DurationMS); alignErr == nil {
+				mode := stemResult.mode
+				original := PCM{SampleRate: aligned[0].PCM.SampleRate, Channels: 2, DeclaredFrames: int64(aligned[0].PCM.Frames())}
+				media := &loadedMedia{song: song, original: original, originalTrack: StemTrack{}, stemTracks: aligned, stemMode: &mode}
+				if err := ctx.Err(); err != nil {
+					media.Close()
+					return nil, err
+				}
+				if !stopWatching() || playbackCtx.Err() != nil {
+					media.Close()
+					if err := ctx.Err(); err != nil {
+						return nil, err
+					}
+					return nil, context.Canceled
+				}
+				media.cleanup = playbackCancel
+				media.playbackCtx = playbackCtx
+				playbackReady = true
+				return media, nil
+			}
+		}
 	}
 
 	media, originalRemote, err := decodeOriginal()
@@ -431,6 +494,7 @@ func (e *Engine) decodeSong(ctx context.Context, songID string) (*loadedMedia, e
 		return nil, context.Canceled
 	}
 	media.cleanup = playbackCancel
+	media.playbackCtx = playbackCtx
 	playbackReady = true
 	return media, nil
 }
@@ -1104,7 +1168,7 @@ func (e *Engine) AttachStems(ctx context.Context, songID string, stems model.Ste
 	if !loaded {
 		return model.PlaybackSnapshot{}, errors.New("audio: stems do not belong to the loaded song")
 	}
-	tracks, mode, err := decodePlaybackStemTracks(ctx, e.stemOpener, stems)
+	tracks, mode, err := decodePlaybackStemTracks(ctx, e.stemOpener, stems, e.parallelStemOpen)
 	if err == nil {
 		tracks, err = alignStemTracksToOriginal(tracks, original)
 	}
@@ -1143,7 +1207,119 @@ func (e *Engine) AttachStems(ctx context.Context, songID string, stems model.Ste
 	})
 }
 
+func stemTrackIsEmpty(track StemTrack) bool {
+	return track.Stream == nil && len(track.PCM.Samples) == 0
+}
+
+func (e *Engine) decodeLazyOriginal(ctx context.Context, media *loadedMedia) (PCM, StemTrack, context.CancelFunc, error) {
+	parent := media.playbackCtx
+	if parent == nil {
+		parent = context.Background()
+	}
+	lazyCtx, lazyCancel := context.WithCancel(parent)
+	stopWatching := context.AfterFunc(ctx, lazyCancel)
+	keep := false
+	defer func() {
+		if !keep {
+			stopWatching()
+			lazyCancel()
+		}
+	}()
+	pcm, track, remote, err := e.decodeOriginalTrack(ctx, lazyCtx, media.song, media.song.Hash)
+	if err != nil {
+		return PCM{}, StemTrack{}, nil, err
+	}
+	closeOnError := true
+	defer func() {
+		if closeOnError {
+			closeStemTrack(track)
+		}
+	}()
+	if err := ctx.Err(); err != nil {
+		return PCM{}, StemTrack{}, nil, err
+	}
+	if !stopWatching() || lazyCtx.Err() != nil {
+		if err := ctx.Err(); err != nil {
+			return PCM{}, StemTrack{}, nil, err
+		}
+		return PCM{}, StemTrack{}, nil, context.Canceled
+	}
+	if remote && track.Stream != nil {
+		track.Stream = newBufferedDecoder(track.Stream)
+	}
+	closeOnError = false
+	keep = true
+	return pcm, track, lazyCancel, nil
+}
+
+// DisableStems switches playback back to the original mix.
+func (e *Engine) DisableStems(ctx context.Context) (model.PlaybackSnapshot, error) {
+	return e.DetachStems(ctx)
+}
+
 func (e *Engine) DetachStems(ctx context.Context) (model.PlaybackSnapshot, error) {
+	e.mu.Lock()
+	media := e.media
+	generation := e.generation
+	lazyOriginal := media != nil && stemTrackIsEmpty(media.originalTrack)
+	e.mu.Unlock()
+
+	var pcm PCM
+	var lazyTrack StemTrack
+	var lazyCancel context.CancelFunc
+	if lazyOriginal {
+		var err error
+		pcm, lazyTrack, lazyCancel, err = e.decodeLazyOriginal(ctx, media)
+		if err != nil {
+			return model.PlaybackSnapshot{}, err
+		}
+		installed := false
+		defer func() {
+			if !installed {
+				lazyCancel()
+				closeStemTrack(lazyTrack)
+			}
+		}()
+		return e.mutateSnapshot(func() error {
+			if e.media == nil {
+				return ErrNoTrack
+			}
+			if e.media != media || e.generation != generation {
+				return errors.New("audio: playback changed while loading original")
+			}
+			if stemTrackIsEmpty(e.media.originalTrack) {
+				e.media.original, e.media.originalTrack = pcm, lazyTrack
+				previousCleanup := e.media.cleanup
+				e.media.cleanup = func() {
+					lazyCancel()
+					if previousCleanup != nil {
+						previousCleanup()
+					}
+				}
+				installed = true
+			}
+			originalTracks := []StemTrack{e.media.originalTrack}
+			positionMS := e.positionMSLocked(nil)
+			if e.mixer != nil {
+				frame := int64(positionMS) * int64(e.mixer.SampleRate()) / 1000
+				if err := e.mixer.SetStemTracksAtFrame(originalTracks, frame); err != nil {
+					return err
+				}
+				if e.player != nil {
+					e.player.Seek(time.Duration(positionMS) * time.Millisecond)
+				}
+				e.mixer.SetStemLevels(e.levels)
+			}
+			oldTracks, hadStems := e.media.stemTracks, e.media.stemMode != nil
+			e.media.stemTracks, e.media.stemMode = originalTracks, nil
+			if hadStems {
+				closeStemTracks(oldTracks)
+			}
+			e.resetClockLocked(positionMS)
+			return nil
+		})
+	}
+
 	return e.mutateSnapshot(func() error {
 		if e.media == nil {
 			return ErrNoTrack
@@ -1454,6 +1630,146 @@ func (e *Engine) Prev(ctx context.Context) error {
 // Mixer returns the active decoder for tests and output integration wiring.
 func (e *Engine) Mixer() *Mixer { return locked(&e.mu, func() *Mixer { return e.mixer }) }
 
+// PrefetchSong debounces selection-driven remote warmup. It is best-effort and
+// never blocks the UI thread.
+func (e *Engine) PrefetchSong(songID string) {
+	if songID == "" || model.IsYouTubeQueueID(songID) {
+		return
+	}
+	if _, _, streaming := model.ParseStreamingQueueID(songID); streaming {
+		return
+	}
+	e.mu.Lock()
+	if e.closeCtx.Err() != nil ||
+		(e.songID != nil && *e.songID == songID) ||
+		(e.media != nil && e.media.song.Hash == songID) ||
+		(e.prepared != nil && e.prepared.requestSong == songID) {
+		e.mu.Unlock()
+		return
+	}
+	if e.prefetchTimer != nil {
+		e.prefetchTimer.Stop()
+		e.prefetchTimer = nil
+	}
+	if e.prefetchCancel != nil {
+		e.prefetchCancel()
+		e.prefetchCancel = nil
+	}
+	e.prefetchSeq++
+	seq := e.prefetchSeq
+	e.prefetchTimer = time.AfterFunc(120*time.Millisecond, func() { e.startPrefetch(seq, songID) })
+	e.mu.Unlock()
+}
+
+func (e *Engine) startPrefetch(seq uint64, songID string) {
+	e.mu.Lock()
+	if seq != e.prefetchSeq || e.closeCtx.Err() != nil {
+		e.mu.Unlock()
+		return
+	}
+	e.prefetchTimer = nil
+	ctx, cancel := context.WithCancel(e.closeCtx)
+	done := make(chan struct{})
+	previousDone := e.prefetchDone
+	e.prefetchCancel, e.prefetchDone = cancel, done
+	e.mu.Unlock()
+
+	go func() {
+		defer close(done)
+		if previousDone != nil {
+			<-previousDone
+		}
+		if ctx.Err() == nil {
+			e.runPrefetch(ctx, songID)
+		}
+		e.mu.Lock()
+		if e.prefetchDone == done {
+			e.prefetchCancel, e.prefetchDone = nil, nil
+		}
+		e.mu.Unlock()
+	}()
+}
+
+func appendStemPath(paths []string, path *string) []string {
+	if path != nil && *path != "" {
+		return append(paths, *path)
+	}
+	return paths
+}
+
+func warmReaderHead(reader io.Reader) {
+	if warmer, ok := reader.(interface{ WarmAhead(uint64) }); ok {
+		warmer.WarmAhead(256 << 10)
+	}
+	_, _ = io.ReadFull(reader, make([]byte, 64<<10))
+}
+
+func (e *Engine) warmStemHead(ctx context.Context, path string) {
+	if path == "" || filepath.IsAbs(path) {
+		return
+	}
+	open := e.stemOpener
+	if open == nil {
+		open = openLocalStem
+	}
+	warmCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	reader, err := open(warmCtx, path)
+	if err != nil {
+		return
+	}
+	defer reader.Close()
+	warmReaderHead(reader)
+}
+
+func (e *Engine) warmOriginalHead(ctx context.Context, song model.Song) {
+	if e.remoteRangeResolver == nil {
+		return
+	}
+	warmCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	var reader io.ReadSeekCloser
+	var err error
+	if background, ok := e.remoteRangeResolver.(backgroundRangeResolver); ok {
+		reader, _, err = background.OpenBackgroundRangeReader(warmCtx, song.Hash)
+	} else {
+		reader, _, err = e.remoteRangeResolver.OpenRangeReader(warmCtx, song.Hash)
+	}
+	if err != nil {
+		return
+	}
+	defer reader.Close()
+	warmReaderHead(reader)
+}
+
+func (e *Engine) runPrefetch(ctx context.Context, songID string) {
+	song, err := e.resolveSong(ctx, songID)
+	if err != nil || !song.IsRemote() {
+		return
+	}
+	stemPaths := []string{}
+	if e.stemResolver != nil {
+		if stems, ok, resolveErr := e.stemResolver.ResolveStems(ctx, songID); resolveErr == nil && ok {
+			stemPaths = appendStemPath(stemPaths, stems.Vocals)
+			stemPaths = appendStemPath(stemPaths, stems.Accomp)
+			stemPaths = appendStemPath(stemPaths, stems.Drums)
+			stemPaths = appendStemPath(stemPaths, stems.Bass)
+			stemPaths = appendStemPath(stemPaths, stems.Other)
+		}
+	}
+	if warmer, ok := e.remoteRangeResolver.(remoteSongWarmer); ok {
+		warmer.WarmMedia(ctx, songID, stemPaths, 256<<10)
+		return
+	}
+	if len(stemPaths) != 0 {
+		for _, path := range stemPaths {
+			e.warmStemHead(ctx, path)
+		}
+		return
+	}
+	e.warmOriginalHead(ctx, song)
+}
+
 func (e *Engine) invalidatePreloadLocked() {
 	e.preloadToken++
 	if e.preloadCancel != nil {
@@ -1471,7 +1787,7 @@ func (e *Engine) invalidatePreloadLocked() {
 // kickPreload keeps the queue head decoded before the crossfade window.
 func (e *Engine) kickPreload() {
 	e.mu.Lock()
-	if e.media == nil || e.closeCtx.Err() != nil {
+	if e.closeCtx.Err() != nil {
 		e.mu.Unlock()
 		return
 	}
