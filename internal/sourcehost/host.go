@@ -495,12 +495,12 @@ func (h *Host) RefreshRegistries(ctx context.Context) ([]model.SourceRegistry, e
 		}
 	}
 	h.mu.Lock()
-	byID := make(map[string]registryEntry, len(snapshot))
+	byURL := make(map[string]registryEntry, len(snapshot))
 	for _, entry := range snapshot {
-		byID[entry.RegistryID] = entry
+		byURL[entry.URL] = entry
 	}
 	for i := range h.state.Registries {
-		if updated, ok := byID[h.state.Registries[i].RegistryID]; ok {
+		if updated, ok := byURL[h.state.Registries[i].URL]; ok {
 			h.state.Registries[i] = updated
 		}
 	}

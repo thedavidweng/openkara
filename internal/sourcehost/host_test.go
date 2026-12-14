@@ -20,6 +20,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -601,6 +603,13 @@ func TestRefreshRegistriesDoesNotBlockSetSourceEnabled(t *testing.T) {
 	fixture := startRegistry(t, pluginSource, nil)
 	h := newTestHost(t)
 	installFixture(t, h, fixture)
+	// Keep only the fixture registry so the refresh never leaves the test server.
+	h.mu.Lock()
+	h.state.Registries = h.state.Registries[1:]
+	h.mu.Unlock()
+	var releaseOnce sync.Once
+	releaseRequests := func() { releaseOnce.Do(func() { close(release) }) }
+	t.Cleanup(releaseRequests)
 	// Replace HTTP doer with one that blocks on registry refresh.
 	h.http = &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
 		select {
@@ -639,11 +648,54 @@ func TestRefreshRegistriesDoesNotBlockSetSourceEnabled(t *testing.T) {
 			t.Fatalf("SetSourceEnabled/ListSources failed during RefreshRegistries: %v", err)
 		}
 	case <-time.After(500 * time.Millisecond):
-		close(release)
 		t.Fatal("SetSourceEnabled/ListSources blocked while RefreshRegistries held mutex over HTTP")
 	}
-	close(release)
-	<-refreshDone
+	releaseRequests()
+	select {
+	case err := <-refreshDone:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("RefreshRegistries did not finish")
+	}
+}
+
+func TestRefreshRegistriesAppliesDocumentWhenRegistryIDChanges(t *testing.T) {
+	fixture := startRegistry(t, pluginSource, nil)
+	var failing atomic.Bool
+	failing.Store(true)
+	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if failing.Load() {
+			http.Error(w, "down", http.StatusInternalServerError)
+			return
+		}
+		fixture.server.Config.Handler.ServeHTTP(w, r)
+	}))
+	t.Cleanup(proxy.Close)
+	h := newTestHost(t)
+	ctx := context.Background()
+	url := proxy.URL + "/registry.json"
+	if _, err := h.AddRegistry(ctx, url); err != nil {
+		t.Fatal(err)
+	}
+	failing.Store(false)
+	h.mu.Lock()
+	h.state.Registries = h.state.Registries[1:]
+	h.mu.Unlock()
+	list, err := h.RefreshRegistries(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, reg := range list {
+		if reg.URL == url {
+			if reg.RegistryID != fixture.registryID || reg.LastError != nil || reg.DisplayName != "Test Registry" {
+				t.Fatalf("refresh result was discarded: %+v", reg)
+			}
+			return
+		}
+	}
+	t.Fatal("registry missing")
 }
 
 type roundTripFunc func(*http.Request) (*http.Response, error)
