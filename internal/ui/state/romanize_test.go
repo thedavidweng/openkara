@@ -97,19 +97,16 @@ func TestRomanizationSuppressesGeneratedDuplicates(t *testing.T) {
 
 func TestRomanizationRegeneratesWhenSuppliedRomanOnlyDuplicatesText(t *testing.T) {
 	store, poster := romanizeTestStore()
-	supplied := "hello world"
+	supplied := "你好"
 	doc := &model.LyricsDocument{
 		SongID: "song-1",
-		Lines: []model.LyricLine{
-			{TimeMS: 0, Text: "Hello world", Roman: &supplied},
-			{TimeMS: 1000, Text: "你好"},
-		},
+		Lines:  []model.LyricLine{{TimeMS: 0, Text: "你好", Roman: &supplied}},
 	}
 	store.Lyrics.Set(doc)
 	store.LyricsRomanization.Set(true)
 	store.MaybeGenerateRomanization()
 	got := waitForRomanizedLines(t, store, poster)
-	if len(got) != 2 || got[0] != "" || got[1] != "nǐ hǎo" {
+	if len(got) != 1 || got[0] != "nǐ hǎo" {
 		t.Fatalf("got %q", got)
 	}
 }

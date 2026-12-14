@@ -80,10 +80,14 @@ func (s *Store) MaybeGenerateRomanization() {
 		if err != nil || len(generated) != len(texts) {
 			return
 		}
-		s.romanMu.Lock()
-		current := s.romanSeq == sequence
-		s.romanMu.Unlock()
-		if !current || !s.LyricsRomanization.Peek() || s.Lyrics.Peek() != doc {
+		// A new document can load between the worker and the UI thread, so the
+		// check repeats where the overlay is installed.
+		stale := func() bool {
+			s.romanMu.Lock()
+			defer s.romanMu.Unlock()
+			return s.romanSeq != sequence || !s.LyricsRomanization.Peek() || s.Lyrics.Peek() != doc
+		}
+		if stale() {
 			return
 		}
 		overlay := make([]string, len(doc.Lines))
@@ -95,6 +99,10 @@ func (s *Store) MaybeGenerateRomanization() {
 				overlay[i] = *roman
 			}
 		}
-		s.dispatch(func() { s.RomanizedLines.Set(&RomanizationResult{Lines: overlay}) })
+		s.dispatch(func() {
+			if !stale() {
+				s.RomanizedLines.Set(&RomanizationResult{Lines: overlay})
+			}
+		})
 	}()
 }
