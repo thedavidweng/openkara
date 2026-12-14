@@ -9,7 +9,6 @@ import (
 	"strings"
 	"sync"
 
-	mygoaudio "github.com/egoist/mygo/audio"
 	"github.com/thedavidweng/openkara/internal/model"
 )
 
@@ -167,7 +166,7 @@ func (e *Engine) computeWaveform(ctx context.Context, songID string, buckets int
 				return model.WaveformData{}, err
 			}
 		}
-		decoder, _, decodeErr := mygoaudio.NewDecoder(reader)
+		decoder, _, decodeErr := openAudioDecoder(reader, isRemoteReader(reader), uint64(max(song.DurationMS, 0)))
 		if decodeErr != nil {
 			return model.WaveformData{}, decodeErr
 		}
