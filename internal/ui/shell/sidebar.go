@@ -564,7 +564,7 @@ func songDisplayArtist(store *appstate.Store, song model.Song) string {
 func songStemBadge(store *appstate.Store, theme uikit.Theme, status model.SeparationStatus) {
 	fourStem := status.StemPaths.Drums != nil
 	digits, key := "2", "sidebar.twoStem"
-	fg, bg := theme.TextDim, rowOverlay()
+	fg, bg := theme.Success, theme.SuccessSoft
 	if fourStem {
 		digits, key = "4", "sidebar.fourStem"
 		fg, bg = theme.Accent, theme.AccentSoft
