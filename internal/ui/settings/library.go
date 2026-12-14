@@ -94,9 +94,10 @@ func libraryRow(store *appstate.Store, theme uikit.Theme, lib model.RegisteredLi
 	// Network mounts can stall os.Stat, so probe off the UI thread.
 	missing := ui.NewSignal(false)
 	if lib.Kind == model.LibraryKindLocal && lib.RootPath != "" {
+		window := ui.Current()
 		go func() {
 			_, err := os.Stat(lib.RootPath)
-			store.Dispatch(func() { missing.Set(err != nil) })
+			window.Post(func() { missing.Set(err != nil) })
 		}()
 	}
 	row := ui.Column().Style(style.Width(style.Fill), style.Padding(7, 0))

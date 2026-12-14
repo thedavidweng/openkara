@@ -313,6 +313,10 @@ func TestLibraryRowMarksMissingLocalPathUnavailable(t *testing.T) {
 		},
 	}})
 	tester := openSettings(t, store)
+	// The paths are probed off the UI thread.
+	for deadline := time.Now().Add(time.Second); !tester.HasExactText(missing+" · Unavailable") && time.Now().Before(deadline); {
+		tester.Frame()
+	}
 	if !tester.HasExactText(existing) {
 		t.Fatalf("existing library path was marked unavailable or missing; texts: %v", tester.Texts())
 	}
