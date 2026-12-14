@@ -160,7 +160,7 @@ func canPlay(store *appstate.Store) bool {
 	if store == nil {
 		return false
 	}
-	return store.CurrentSong.Get() != nil || snapshotSongID(store.Playback.Get()) != "" || len(store.Queue.Get()) > 0
+	return snapshotSongID(store.Playback.Get()) != "" || len(store.Queue.Get()) > 0
 }
 
 // PlayControls contains previous, play/pause and next transport buttons.
@@ -205,13 +205,14 @@ func SeekBar(store *appstate.Store) ui.Element {
 	dragging := ui.NewSignal(false)
 	dragFraction := ui.NewSignal(float64(0))
 	seekProgress := func() float64 {
+		duration := valueOr(store.Playback.Get().DurationMS, 0)
+		if duration == 0 {
+			return 0
+		}
 		if dragging.Get() {
 			return clamp01(dragFraction.Get()) * 100
 		}
-		if duration := store.Playback.Get().DurationMS; duration != nil && *duration > 0 {
-			return clamp01(float64(store.PlaybackPositionMS.Get())/float64(*duration)) * 100
-		}
-		return 0
+		return clamp01(float64(store.PlaybackPositionMS.Get())/float64(duration)) * 100
 	}
 	seekValue := func() string {
 		duration := valueOr(store.Playback.Get().DurationMS, 0)

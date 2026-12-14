@@ -49,20 +49,14 @@ func TestPlayButtonDisabledWhenEmptyAndEnabledWithTrackOrQueue(t *testing.T) {
 		t.Fatalf("Play button should be enabled when queue has items: ok=%v play=%+v", ok, play)
 	}
 
-	// Clearing queue disables Play again; setting CurrentSong enables it.
+	// Clearing queue disables Play again.
 	store.Queue.Set(nil)
 	tt.Frame()
 	if play, ok := tt.AccessByRole(ui.RoleButton, "Play"); !ok || !play.Disabled {
 		t.Fatalf("Play button should be disabled after clearing queue: ok=%v play=%+v", ok, play)
 	}
-	store.CurrentSong.Set(testSong("song-current"))
-	tt.Frame()
-	if play, ok := tt.AccessByRole(ui.RoleButton, "Play"); !ok || play.Disabled {
-		t.Fatalf("Play button should be enabled when CurrentSong is set: ok=%v play=%+v", ok, play)
-	}
 
 	// Loaded playback snapshot enables Pause with full ControlPrimary brightness.
-	store.CurrentSong.Set(nil)
 	setPlaying(store, "song-playing", 1000, 10000)
 	tt.Frame()
 	pause, ok := tt.AccessByRole(ui.RoleButton, "Pause")

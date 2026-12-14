@@ -86,15 +86,18 @@ func libraryPage(store *appstate.Store, theme uikit.Theme) {
 	integrityReportDialog(store, integrity)
 }
 
-var localLibraryPathExists = func(path string) bool {
-	_, err := os.Stat(path)
-	return err == nil
-}
-
 func libraryRow(store *appstate.Store, theme uikit.Theme, lib model.RegisteredLibrary, deleting *ui.Signal[*inputRequest], confirming *ui.Signal[*confirmRequest], reauthorizing *ui.Signal[*model.RegisteredLibrary], renaming *ui.Signal[*inputRequest], integrity *ui.Signal[*model.IntegrityReport]) {
 	active := func() bool {
 		id := store.LibraryStatus.Get().Registry.ActiveLibraryID
 		return id != nil && *id == lib.ID
+	}
+	// Network mounts can stall os.Stat, so probe off the UI thread.
+	missing := ui.NewSignal(false)
+	if lib.Kind == model.LibraryKindLocal && lib.RootPath != "" {
+		go func() {
+			_, err := os.Stat(lib.RootPath)
+			store.Dispatch(func() { missing.Set(err != nil) })
+		}()
 	}
 	row := ui.Column().Style(style.Width(style.Fill), style.Padding(7, 0))
 	row.Children(func() {
@@ -111,7 +114,7 @@ func libraryRow(store *appstate.Store, theme uikit.Theme, lib model.RegisteredLi
 					if lib.Kind == model.LibraryKindRemote && lib.Provider != nil {
 						location = remoteProviderName(store, *lib.Provider) + " · " + location
 					}
-					if lib.Kind == model.LibraryKindLocal && lib.RootPath != "" && !localLibraryPathExists(lib.RootPath) {
+					if missing.Get() {
 						location += " · " + tr(store, "settings.streaming.states.unavailable")
 					}
 					// The sync state has its own section below; only the access

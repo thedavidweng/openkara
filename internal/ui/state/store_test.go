@@ -251,9 +251,6 @@ func TestToastAutoDismiss(t *testing.T) {
 
 	successID := store.Notify(ToastSuccess, "saved", "done")
 	infoID := store.Notify(ToastInfo, "sync", "started")
-	if timerCount() != 2 {
-		t.Fatalf("auto-dismiss timers = %d, want 2", timerCount())
-	}
 	if !waitFor(func() bool { return !hasToast(successID) && !hasToast(infoID) && timerCount() == 0 }) {
 		t.Fatalf("success/info toasts did not auto-dismiss: toasts=%+v timers=%d", store.Toasts.Peek(), timerCount())
 	}

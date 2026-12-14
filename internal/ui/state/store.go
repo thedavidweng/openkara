@@ -476,12 +476,13 @@ func (s *Store) Notify(kind ToastKind, title, message string) string {
 	if kind == ToastProgress {
 		entry.Indeterminate = true
 	}
-	if (kind == ToastInfo || kind == ToastSuccess) && toastAutoDismissDelay > 0 {
-		s.scheduleToastDismiss(id, toastAutoDismissDelay)
-	}
 	s.updateToasts(func(items []ToastNotification) []ToastNotification {
 		return append(items, entry)
 	})
+	// Queued after the append, so the dismissal always finds the toast.
+	if (kind == ToastInfo || kind == ToastSuccess) && toastAutoDismissDelay > 0 {
+		s.scheduleToastDismiss(id, toastAutoDismissDelay)
+	}
 	return id
 }
 
