@@ -7,10 +7,13 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math/rand/v2"
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
+	"time"
 )
 
 var (
@@ -93,24 +96,141 @@ func httpClientOrDefault(client *http.Client) *http.Client {
 	}
 	return http.DefaultClient
 }
+
+func newRemoteHTTPClient() *http.Client {
+	transport, ok := http.DefaultTransport.(*http.Transport)
+	if !ok {
+		transport = &http.Transport{}
+	}
+	clone := transport.Clone()
+	clone.MaxIdleConns = 64
+	clone.MaxIdleConnsPerHost = 32
+	clone.MaxConnsPerHost = 32
+	clone.IdleConnTimeout = 90 * time.Second
+	clone.ForceAttemptHTTP2 = true
+	clone.TLSHandshakeTimeout = 10 * time.Second
+	clone.ResponseHeaderTimeout = 20 * time.Second
+	return &http.Client{Transport: clone}
+}
+
+func transientHTTPStatus(status int) bool {
+	switch status {
+	case http.StatusTooManyRequests, http.StatusInternalServerError, http.StatusBadGateway, http.StatusServiceUnavailable, http.StatusGatewayTimeout:
+		return true
+	}
+	return false
+}
+
+func retryAfterDelay(resp *http.Response) time.Duration {
+	if resp == nil {
+		return 0
+	}
+	value := strings.TrimSpace(resp.Header.Get("Retry-After"))
+	if value == "" {
+		return 0
+	}
+	var delay time.Duration
+	if seconds, err := strconv.Atoi(value); err == nil {
+		delay = time.Duration(seconds) * time.Second
+	} else if at, err := http.ParseTime(value); err == nil {
+		delay = time.Until(at)
+	}
+	if delay > 2*time.Second {
+		delay = 2 * time.Second
+	}
+	return delay
+}
+
+func transientRetryDelay(retry int, resp *http.Response) time.Duration {
+	backoff := []time.Duration{50 * time.Millisecond, 150 * time.Millisecond, 350 * time.Millisecond}
+	index := retry - 1
+	if index >= len(backoff) {
+		index = len(backoff) - 1
+	}
+	if index < 0 {
+		index = 0
+	}
+	delay := backoff[index]
+	jitter := delay / 4
+	if jitter > 0 {
+		delay += time.Duration(rand.Int64N(int64(2*jitter)+1)) - jitter
+	}
+	if retryAfter := retryAfterDelay(resp); retryAfter > delay {
+		delay = retryAfter
+	}
+	if delay > 2*time.Second {
+		delay = 2 * time.Second
+	}
+	return delay
+}
+
+func waitForRetry(ctx context.Context, delay time.Duration) bool {
+	timer := time.NewTimer(delay)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return false
+	case <-timer.C:
+		return true
+	}
+}
+
+func closeRetryResponse(resp *http.Response) {
+	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 1<<20))
+	_ = resp.Body.Close()
+}
+
 func doAuthorized(ctx context.Context, client *http.Client, tokens tokenProvider, method, url string, body io.Reader, headers map[string]string) (*http.Response, error) {
 	if tokens == nil {
 		return nil, ErrAuthRequired
 	}
-	token, err := tokens.token(ctx)
-	if err != nil {
-		return nil, err
+	retryable := body == nil && (method == http.MethodGet || method == http.MethodHead)
+	transientRetries := 0
+	authRetried := false
+	for {
+		token, err := tokens.token(ctx)
+		if err != nil {
+			return nil, err
+		}
+		req, err := http.NewRequestWithContext(ctx, method, url, body)
+		if err != nil {
+			return nil, err
+		}
+		req.Header.Set("Authorization", "Bearer "+token)
+		req.Header.Set("Accept", "application/json")
+		for key, value := range headers {
+			req.Header.Set(key, value)
+		}
+		resp, err := httpClientOrDefault(client).Do(req)
+		if err != nil {
+			if retryable && transientRetries < 2 && ctx.Err() == nil {
+				transientRetries++
+				if waitForRetry(ctx, transientRetryDelay(transientRetries, nil)) {
+					continue
+				}
+				return nil, ctx.Err()
+			}
+			return nil, err
+		}
+		if retryable && resp.StatusCode == http.StatusUnauthorized && !authRetried {
+			if invalidator, ok := tokens.(interface{ invalidate(string) }); ok {
+				authRetried = true
+				closeRetryResponse(resp)
+				invalidator.invalidate(token)
+				continue
+			}
+		}
+		if retryable && transientHTTPStatus(resp.StatusCode) && transientRetries < 2 {
+			transientRetries++
+			delay := transientRetryDelay(transientRetries, resp)
+			closeRetryResponse(resp)
+			if waitForRetry(ctx, delay) {
+				continue
+			}
+			return nil, ctx.Err()
+		}
+		return resp, nil
 	}
-	req, err := http.NewRequestWithContext(ctx, method, url, body)
-	if err != nil {
-		return nil, err
-	}
-	req.Header.Set("Authorization", "Bearer "+token)
-	req.Header.Set("Accept", "application/json")
-	for key, value := range headers {
-		req.Header.Set(key, value)
-	}
-	return httpClientOrDefault(client).Do(req)
 }
 func doJSON(ctx context.Context, client *http.Client, tokens tokenProvider, method, url string, payload any, headers map[string]string) (*http.Response, error) {
 	var body io.Reader

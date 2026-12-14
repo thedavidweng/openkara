@@ -113,7 +113,10 @@ type Service struct {
 	checkCh   chan struct{}
 	publishCh chan string
 	cancel    context.CancelFunc
+	loopCtx   context.Context
 	loopDone  chan struct{}
+	warmWG    sync.WaitGroup
+	closed    bool
 }
 
 func NewService(appData string, cfg *config.Manager, creds credentials.Store, opts ...ServiceOption) (*Service, error) {
@@ -125,10 +128,10 @@ func NewService(appData string, cfg *config.Manager, creds credentials.Store, op
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	s := &Service{
-		appData: appData, cfg: cfg, creds: creds, client: &http.Client{Timeout: 30 * time.Second},
+		appData: appData, cfg: cfg, creds: creds, client: newRemoteHTTPClient(),
 		cache: NewMediaCache(cacheDir, limit), sessions: map[string]*authSession{}, libs: map[string]*libraryRuntime{},
 		dirtyCh: make(chan string, 32), checkCh: make(chan struct{}, 1), publishCh: make(chan string, 32), cancel: cancel,
-		loopDone: make(chan struct{}),
+		loopCtx: ctx, loopDone: make(chan struct{}),
 	}
 	for _, opt := range opts {
 		opt(s)
@@ -154,7 +157,11 @@ func liveDBPath(root string) string { return filepath.Join(root, cache.LibraryDa
 // return, so nothing writes to the library folders afterwards.
 func (s *Service) Close() error {
 	s.cancel()
+	s.mu.Lock()
+	s.closed = true
+	s.mu.Unlock()
 	<-s.loopDone
+	s.warmWG.Wait()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for _, session := range s.sessions {
@@ -253,8 +260,8 @@ func (s *Service) runtimeFor(ctx context.Context, lib model.RegisteredLibrary) (
 		return nil, err
 	}
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	if rt := s.libs[lib.ID]; rt != nil {
+		s.mu.Unlock()
 		return rt, nil
 	}
 	latest := loadState(statePath)
@@ -271,6 +278,19 @@ func (s *Service) runtimeFor(ctx context.Context, lib model.RegisteredLibrary) (
 	}
 	rt := &libraryRuntime{library: lib, store: store, state: state}
 	s.libs[lib.ID] = rt
+	warmer, warm := store.(interface{ WarmMediaIndex(context.Context) })
+	warm = warm && !s.closed
+	if warm {
+		s.warmWG.Add(1)
+	}
+	warmCtx := s.loopCtx
+	s.mu.Unlock()
+	if warm {
+		go func() {
+			defer s.warmWG.Done()
+			warmer.WarmMediaIndex(warmCtx)
+		}()
+	}
 	return rt, nil
 }
 
