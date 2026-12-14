@@ -92,3 +92,29 @@ func TestComponentsMountInTester(t *testing.T) {
 	tester.Frame()
 	tester.Close()
 }
+
+func TestSwitchOnChangeRunsOnlyForUserToggles(t *testing.T) {
+	for _, tactile := range []bool{false, true} {
+		Tactile.Set(tactile)
+		on := ui.NewSignal(false)
+		changes := 0
+		tt := ui.NewTester(func() { Switch(DarkTheme(), on, "Enable", func() { changes++ }) }, 200, 80)
+		tt.Frame()
+		on.Set(true)
+		tt.Frame()
+		if changes != 0 {
+			t.Fatalf("tactile=%v: app-set value ran onChange %d times", tactile, changes)
+		}
+		sw, ok := tt.AccessByRole(ui.RoleSwitch, "Enable")
+		if !ok {
+			t.Fatalf("tactile=%v: switch not found", tactile)
+		}
+		tt.ClickAt(ui.Point{X: sw.Bounds.X + sw.Bounds.W/2, Y: sw.Bounds.Y + sw.Bounds.H/2})
+		tt.Frame()
+		if changes != 1 || on.Peek() {
+			t.Fatalf("tactile=%v: click gave changes=%d on=%v, want 1 and false", tactile, changes, on.Peek())
+		}
+		tt.Close()
+	}
+	Tactile.Set(false)
+}

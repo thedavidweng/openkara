@@ -311,7 +311,12 @@
     "separationComplete": "分离完成",
     "separationFailed": "分离失败",
     "batchSeparationComplete": "批量分离完成",
-    "batchSeparationSummary": "{{done}} 首完成，{{failed}} 首失败"
+    "batchSeparationSummary": "{{done}} 首完成，{{failed}} 首失败",
+    "tactileIntro": {
+      "title": "试试全新的质感设计",
+      "message": "控件更有层次和光泽，随时可在 设置 › 通用 里切换回来。",
+      "action": "立即体验"
+    }
   },
   "queue": {
     "shuffle": "随机打乱",
@@ -768,6 +773,12 @@
       "system": "跟随系统",
       "light": "浅色",
       "dark": "深色"
+    },
+    "uiStyle": {
+      "label": "界面风格",
+      "description": "经典为扁平样式；质感为控件加入光泽、层次和柔和阴影。",
+      "classic": "经典",
+      "tactile": "质感"
     },
     "outputDevice": {
       "label": "输出设备",

@@ -41,13 +41,13 @@ func libraryPage(store *appstate.Store, theme uikit.Theme) {
 					addLocalLibrary(store, path, false, nil)
 				})
 			}
-			ui.Button(trd(store, "settings.library.newLibrary")).Label(tr(store, "settings.library.newLibrary")).OnClick(func() {
+			uikit.PlainButton(trd(store, "settings.library.newLibrary")).Label(tr(store, "settings.library.newLibrary")).OnClick(func() {
 				addLocal("setup.dialogTitleCreate")
 			}).Style(style.MinHeight(28))
-			ui.Button(trd(store, "settings.library.openLibrary")).Label(tr(store, "settings.library.openLibrary")).OnClick(func() {
+			uikit.PlainButton(trd(store, "settings.library.openLibrary")).Label(tr(store, "settings.library.openLibrary")).OnClick(func() {
 				addLocal("setup.dialogTitleOpen")
 			}).Style(style.MinHeight(28))
-			ui.Button(trd(store, "settings.library.addRemoteLibrary")).Label(tr(store, "settings.library.addRemoteLibrary")).OnClick(func() {
+			uikit.PlainButton(trd(store, "settings.library.addRemoteLibrary")).Label(tr(store, "settings.library.addRemoteLibrary")).OnClick(func() {
 				addingKind.Set("google")
 				adding.Set(true)
 			}).Style(style.MinHeight(28))
@@ -64,16 +64,16 @@ func libraryPage(store *appstate.Store, theme uikit.Theme) {
 		if addingKind.Peek() != "folder" {
 			titleKey = "settings.library.addRemoteLibrary"
 		}
-		panel.Label(tr(store, titleKey)).Style(style.Width(520), style.MaxWidth(520))
+		panel.Label(tr(store, titleKey)).Style(style.Width(520), style.MaxWidth(520), uikit.Dialog)
 		addLibraryFlowView(store, "", addingKind.Peek(), func() { adding.Set(false) })
 		ui.Show(func() bool { return addingKind.Get() == "folder" }, func() {
 			ui.Row().Style(style.Width(style.Fill), style.Justify(style.End), style.Padding(4, 0, 0, 0)).Children(func() {
-				ui.Button(trd(store, "common.close")).OnClick(func() { adding.Set(false) })
+				uikit.PlainButton(trd(store, "common.close")).OnClick(func() { adding.Set(false) })
 			})
 		})
 	})
 	ui.DialogFor(reauthorizing, func(lib *model.RegisteredLibrary, panel ui.Element) {
-		panel.Label(tr(store, "settings.library.reauthorizeRemoteRepository")).Style(style.Width(520), style.MaxWidth(520), style.Padding(18), style.Gap(12))
+		panel.Label(tr(store, "settings.library.reauthorizeRemoteRepository")).Style(style.Width(520), style.MaxWidth(520), style.Padding(18), style.Gap(12), uikit.Dialog)
 		ui.Text(tr(store, "settings.library.reauthorizeRemoteRepository")).Style(style.FontSize(15), style.FontWeight(style.Semibold))
 		ui.Text(tr(store, "settings.library.reauthorizeRemoteRepositoryDescription")).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted), style.LineHeight(1.3))
 		flow := newReauthorizeCloudLibraryFlow(store, lib, func() { reauthorizing.Set(nil) })
@@ -593,7 +593,7 @@ func offlineStorageSection(store *appstate.Store, theme uikit.Theme, confirming 
 				return tr(store, "settings.remoteCache.usage", map[string]any{"used": fmtBytes(stats.UsedBytes), "limit": fmtBytes(stats.LimitBytes)})
 			}).Style(style.FontSize(theme.Type.Body), style.TextColor(theme.Text), style.Padding(0, 0, 4, 0))
 			settingRow(store, "settings.remoteCache.limit", "", func() {
-				ui.Select(selected, labels).Label(tr(store, "settings.remoteCache.limit")).Style(style.Width(110))
+				ui.Select(selected, labels).Label(tr(store, "settings.remoteCache.limit")).Style(style.Width(110), uikit.Tactilely(uikit.Raised))
 			})
 			ui.Row().Style(style.Width(style.Fill), style.Justify(style.End), style.Padding(4, 0, 0, 0)).Children(func() {
 				destructiveButton(trd(store, "settings.remoteCache.clearButton"), func() {
@@ -737,7 +737,7 @@ func addLibraryFlowView(store *appstate.Store, suggested, initialKind string, do
 				choosing := ui.NewSignal(false)
 				ui.Text(trd(store, "settings.library.icloudDescription")).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted), style.LineHeight(1.3))
 				ui.Row().Style(style.Width(style.Fill), style.Justify(style.End), style.Gap(8)).Children(func() {
-					ui.PrimaryButton(trd(store, "settings.library.addAction")).OnClick(func() { requestEnableICloud(store, choosing) })
+					uikit.PrimaryButton(trd(store, "settings.library.addAction")).OnClick(func() { requestEnableICloud(store, choosing) })
 				})
 				iCloudChoiceDialog(store, choosing, func(move bool) {
 					setICloudDriveEnabled(store, true, move)
@@ -751,12 +751,12 @@ func addLibraryFlowView(store *appstate.Store, suggested, initialKind string, do
 				field(store, "settings.library.folder", localPath, suggestedLibraryPath())
 				ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(8)).Children(func() {
 					ui.Checkbox(synced, tr(store, "settings.library.syncedByOtherApp")).Style(style.Padding(2, 0), style.MinHeight(24), style.Grow(1))
-					ui.Button(trd(store, "settings.library.browse")).OnClick(func() {
+					uikit.PlainButton(trd(store, "settings.library.browse")).OnClick(func() {
 						pickFolder(store, tr(store, "settings.library.chooseFolder"), func(path string) { localPath.Set(path) })
 					})
 				})
 				ui.Row().Style(style.Width(style.Fill), style.Justify(style.End), style.Gap(8)).Children(func() {
-					ui.PrimaryButton(trd(store, "settings.library.addAction")).Disabled(func() bool { return strings.TrimSpace(localPath.Get()) == "" }).OnClick(func() {
+					uikit.PrimaryButton(trd(store, "settings.library.addAction")).Disabled(func() bool { return strings.TrimSpace(localPath.Get()) == "" }).OnClick(func() {
 						addLocalLibrary(store, strings.TrimSpace(localPath.Peek()), synced.Peek(), done)
 					})
 				})
@@ -860,6 +860,11 @@ func cloudLibraryFlowView(store *appstate.Store, flow *cloudLibraryFlow) {
 					return style.Palette.SurfaceHover
 				}
 				return style.Color{}
+			}), style.Dynamic(func() style.Attr {
+				if uikit.Tactile.Get() && flow.mirror.Get() == mirror {
+					return uikit.RaisedFace
+				}
+				return style.Of()
 			}))
 			row.Children(func() {
 				ui.Column().Style(style.Grow(1), style.MinWidth(0.01), style.Gap(1)).Children(func() {
@@ -868,7 +873,7 @@ func cloudLibraryFlowView(store *appstate.Store, flow *cloudLibraryFlow) {
 				})
 			})
 		}
-		ui.Row().Style(style.Width(style.Fill), style.Gap(6)).Children(func() {
+		ui.Row().Style(style.Width(style.Fill), style.Gap(6), uikit.Tactilely(uikit.Well, style.Padding(3), style.Radius(10), style.Gap(3))).Children(func() {
 			modeCard(false, "settings.library.openRemoteLibrary", tr(store, "settings.library.openRemoteLibraryDescription"))
 			mirrorDetail := tr(store, "settings.library.mirrorActiveLocalDescriptionNoLocal")
 			if lib := activeLocalLibrary(store); lib != nil {
@@ -905,9 +910,9 @@ func cloudLibraryFlowView(store *appstate.Store, flow *cloudLibraryFlow) {
 	}
 	ui.Row().Style(style.Width(style.Fill), style.Justify(style.End), style.Gap(8)).Children(func() {
 		if flow.cancel != nil {
-			ui.Button(trd(store, "common.close")).OnClick(flow.cancel)
+			uikit.PlainButton(trd(store, "common.close")).OnClick(flow.cancel)
 		}
-		ui.PrimaryButton(func() string {
+		uikit.PrimaryButton(func() string {
 			store.Locale.Get()
 			if flow.busy.Get() {
 				return tr(store, "settings.library.connecting")

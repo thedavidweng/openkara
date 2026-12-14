@@ -265,7 +265,12 @@
     "separationComplete": "Separación completada",
     "separationFailed": "Error en la separación",
     "batchSeparationComplete": "Separación por lotes completada",
-    "batchSeparationSummary": "{{done}} completadas, {{failed}} con error"
+    "batchSeparationSummary": "{{done}} completadas, {{failed}} con error",
+    "tactileIntro": {
+      "title": "Prueba el nuevo diseño táctil",
+      "message": "Los controles ganan profundidad y luz. Vuelve cuando quieras en Ajustes › General.",
+      "action": "Probar"
+    }
   },
   "queue": {
     "title": "Cola",
@@ -712,6 +717,12 @@
       "system": "Sistema",
       "light": "Claro",
       "dark": "Oscuro"
+    },
+    "uiStyle": {
+      "label": "Estilo de interfaz",
+      "description": "Clásico es plano. Táctil añade luz, profundidad y sombras suaves a los controles.",
+      "classic": "Clásico",
+      "tactile": "Táctil"
     },
     "outputDevice": {
       "label": "Dispositivo de salida",

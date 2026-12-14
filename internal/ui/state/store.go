@@ -20,6 +20,7 @@ import (
 	"github.com/thedavidweng/openkara/internal/model"
 	"github.com/thedavidweng/openkara/internal/remote"
 	"github.com/thedavidweng/openkara/internal/sourcehost"
+	"github.com/thedavidweng/openkara/internal/ui/uikit"
 	"github.com/thedavidweng/openkara/internal/video"
 )
 
@@ -120,6 +121,10 @@ type ToastNotification struct {
 	Indeterminate      bool
 	CreatedAt          time.Time
 	RetryAction        func()
+	ActionLabel        string
+	Action             func()
+	OnDismiss          func()
+	Sticky             bool
 }
 
 type Store struct {
@@ -289,6 +294,8 @@ func newStore(services *app.Services, post MainThreadPoster, watchers bool, syst
 	cfg := config.AppConfig{}
 	if services != nil && services.Config != nil {
 		cfg = services.Config.Config()
+		// A mirror store has no config of its own and must not reset the look.
+		uikit.Tactile.Set(cfg.EffectiveUIStyle() == config.UIStyleTactile)
 	}
 	themePreference := cfg.EffectiveThemePreference()
 	dark := themePreference != config.ThemeLight
@@ -466,13 +473,26 @@ func (s *Store) cancelToastTimer(id string) {
 func (s *Store) DismissToast(id string) {
 	s.cancelToastTimer(id)
 	s.updateToasts(func(items []ToastNotification) []ToastNotification {
-		return slices.DeleteFunc(items, func(item ToastNotification) bool { return item.ID == id })
+		return slices.DeleteFunc(items, func(item ToastNotification) bool {
+			if item.ID != id {
+				return false
+			}
+			if item.OnDismiss != nil {
+				item.OnDismiss()
+			}
+			return true
+		})
 	})
 }
 
 func (s *Store) Notify(kind ToastKind, title, message string) string {
+	return s.notify(ToastNotification{Kind: kind, Title: title, Message: message})
+}
+
+func (s *Store) notify(entry ToastNotification) string {
 	id := fmt.Sprintf("toast-%d", s.toastSeq.Add(1))
-	entry := ToastNotification{ID: id, Kind: kind, Title: title, Message: message, CreatedAt: time.Now()}
+	entry.ID, entry.CreatedAt = id, time.Now()
+	kind := entry.Kind
 	if kind == ToastProgress {
 		entry.Indeterminate = true
 	}
@@ -480,10 +500,47 @@ func (s *Store) Notify(kind ToastKind, title, message string) string {
 		return append(items, entry)
 	})
 	// Queued after the append, so the dismissal always finds the toast.
-	if (kind == ToastInfo || kind == ToastSuccess) && toastAutoDismissDelay > 0 {
+	if (kind == ToastInfo || kind == ToastSuccess) && !entry.Sticky && toastAutoDismissDelay > 0 {
 		s.scheduleToastDismiss(id, toastAutoDismissDelay)
 	}
 	return id
+}
+
+// markTactileIntroSeen applies mutate and remembers the intro as seen.
+func (s *Store) markTactileIntroSeen(mutate func(*config.AppConfig)) {
+	seen := true
+	err := s.Services.Config.Update(func(c *config.AppConfig) {
+		mutate(c)
+		c.TactileIntroSeen = &seen
+	})
+	if err != nil {
+		s.ReportError(s.T("settings.uiStyle.label"), err)
+	}
+}
+
+// ShowTactileIntro offers the tactile look once to users still on the classic
+// style. It stays until the user tries it or closes it; either way it is
+// remembered as seen.
+func (s *Store) ShowTactileIntro() {
+	if s.Services == nil || s.Services.Config == nil {
+		return
+	}
+	cfg := s.Services.Config.Config()
+	if cfg.EffectiveUIStyle() != config.UIStyleClassic || cfg.EffectiveTactileIntroSeen() {
+		return
+	}
+	style := config.UIStyleTactile
+	s.notify(ToastNotification{
+		Kind: ToastInfo, Sticky: true,
+		Title:       s.T("notifications.tactileIntro.title"),
+		Message:     s.T("notifications.tactileIntro.message"),
+		ActionLabel: s.T("notifications.tactileIntro.action"),
+		Action: func() {
+			uikit.Tactile.Set(true)
+			s.markTactileIntroSeen(func(c *config.AppConfig) { c.UIStyle = &style })
+		},
+		OnDismiss: func() { s.markTactileIntroSeen(func(*config.AppConfig) {}) },
+	})
 }
 
 func (s *Store) localizedErrorMessage(err error) (string, bool) {

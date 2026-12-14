@@ -264,7 +264,12 @@
     "separationComplete": "Trennung abgeschlossen",
     "separationFailed": "Trennung fehlgeschlagen",
     "batchSeparationComplete": "Stapeltrennung abgeschlossen",
-    "batchSeparationSummary": "{{done}} fertig, {{failed}} fehlgeschlagen"
+    "batchSeparationSummary": "{{done}} fertig, {{failed}} fehlgeschlagen",
+    "tactileIntro": {
+      "title": "Neues taktiles Design ausprobieren",
+      "message": "Steuerelemente erhalten Tiefe und Licht. Wechseln Sie jederzeit in Einstellungen › Allgemein zurück.",
+      "action": "Ausprobieren"
+    }
   },
   "queue": {
     "title": "Warteschlange",
@@ -711,6 +716,12 @@
       "system": "Systemeinstellung",
       "light": "Hell",
       "dark": "Dunkel"
+    },
+    "uiStyle": {
+      "label": "Oberflächenstil",
+      "description": "Klassisch ist flach. Taktil verleiht Steuerelementen Licht, Tiefe und weiche Schatten.",
+      "classic": "Klassisch",
+      "tactile": "Taktil"
     },
     "outputDevice": {
       "label": "Ausgabegerät",

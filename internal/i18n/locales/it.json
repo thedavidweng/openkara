@@ -265,7 +265,12 @@
     "separationComplete": "Separazione completata",
     "separationFailed": "Separazione non riuscita",
     "batchSeparationComplete": "Separazione in blocco completata",
-    "batchSeparationSummary": "{{done}} completate, {{failed}} non riuscite"
+    "batchSeparationSummary": "{{done}} completate, {{failed}} non riuscite",
+    "tactileIntro": {
+      "title": "Prova il nuovo design tattile",
+      "message": "I controlli acquistano profondità e luce. Torna indietro quando vuoi in Impostazioni › Generali.",
+      "action": "Prova"
+    }
   },
   "queue": {
     "title": "Coda",
@@ -712,6 +717,12 @@
       "system": "Sistema",
       "light": "Chiaro",
       "dark": "Scuro"
+    },
+    "uiStyle": {
+      "label": "Stile dell'interfaccia",
+      "description": "Classico è piatto. Tattile dona ai controlli luce, profondità e ombre morbide.",
+      "classic": "Classico",
+      "tactile": "Tattile"
     },
     "outputDevice": {
       "label": "Dispositivo di uscita",

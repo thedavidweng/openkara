@@ -10,6 +10,7 @@ import (
 	lyricengine "github.com/thedavidweng/openkara/internal/lyrics"
 	"github.com/thedavidweng/openkara/internal/model"
 	appstate "github.com/thedavidweng/openkara/internal/ui/state"
+	"github.com/thedavidweng/openkara/internal/ui/uikit"
 )
 
 type lyricsEditRequest struct{ songID, text string }
@@ -54,7 +55,7 @@ var (
 )
 
 func stageDialogPanel(panel ui.Element, title string, width float32, body, footer func()) {
-	panel.Label(title).Style(style.Width(width), style.MaxWidth(width), style.Padding(18), style.Gap(12))
+	panel.Label(title).Style(style.Width(width), style.MaxWidth(width), style.Padding(18), style.Gap(12), uikit.Dialog)
 	ui.Text(title).Style(style.FontSize(15), style.FontWeight(style.Semibold))
 	ui.Column().Style(style.Width(style.Fill), style.Gap(10)).Children(body)
 	ui.Row().Style(style.Width(style.Fill), style.Justify(style.End), style.Gap(8), style.Padding(6, 0, 0, 0)).Children(footer)
@@ -82,7 +83,7 @@ func LyricsDialogHost(store *appstate.Store) ui.Element {
 					return tr(store, status.Get().key)
 				}).Style(style.FontSize(11), style.TextColor(func() style.Color { return pick(!status.Get().invalid, style.Palette.TextMuted, style.Palette.Danger) }))
 				ui.Row().Style(style.Gap(8)).Children(func() {
-					ui.Button(store.TD("lyrics.importFile")).OnClick(func() {
+					uikit.PlainButton(store.TD("lyrics.importFile")).OnClick(func() {
 						go func() {
 							paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{Title: tr(store, "lyrics.importFile")})
 							if err == nil && len(paths) > 0 && store.Services != nil && store.Services.Lyrics != nil {
@@ -100,7 +101,7 @@ func LyricsDialogHost(store *appstate.Store) ui.Element {
 							}
 						}()
 					})
-					ui.Button(store.TD("library.delete")).Style(style.TextColor(style.Palette.Danger)).OnClick(func() {
+					uikit.PlainButton(store.TD("library.delete")).Style(style.TextColor(style.Palette.Danger)).OnClick(func() {
 						close()
 						if store.Services != nil && store.Services.Lyrics != nil {
 							store.Run(tr(store, "lyrics.editLyrics"), func(ctx context.Context) error { return store.Services.Lyrics.Delete(ctx, d.songID) })
@@ -108,8 +109,8 @@ func LyricsDialogHost(store *appstate.Store) ui.Element {
 					})
 				})
 			}, func() {
-				ui.Button(store.TD("common.cancel")).OnClick(close)
-				ui.PrimaryButton(store.TD("common.save")).Disabled(func() bool { return !status.Get().saveable }).OnClick(func() {
+				uikit.PlainButton(store.TD("common.cancel")).OnClick(close)
+				uikit.PrimaryButton(store.TD("common.save")).Disabled(func() bool { return !status.Get().saveable }).OnClick(func() {
 					close()
 					if store.Services != nil && store.Services.Lyrics != nil {
 						raw := text.Peek()
@@ -152,8 +153,8 @@ func QueueDialogHost(store *appstate.Store) ui.Element {
 			stageDialogPanel(panel, tr(store, "rotation.confirmRemoveSinger"), 380, func() {
 				ui.Text(store.TD("rotation.confirmRemoveSingerMessage")).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
 			}, func() {
-				ui.Button(store.TD("common.cancel")).OnClick(close)
-				ui.Button(store.TD("rotation.removeSinger")).Style(style.TextColor(style.Palette.Danger)).OnClick(func() { close(); d.onConfirm() })
+				uikit.PlainButton(store.TD("common.cancel")).OnClick(close)
+				uikit.PlainButton(store.TD("rotation.removeSinger")).Style(uikit.Destructive).OnClick(func() { close(); d.onConfirm() })
 			})
 		})
 		ui.DialogFor(singerDialog, func(d *singerRequest, panel ui.Element) {
@@ -166,11 +167,11 @@ func QueueDialogHost(store *appstate.Store) ui.Element {
 			stageDialogPanel(panel, tr(store, "rotation.singer"), 340, func() {
 				ui.TextInput(name).Label(tr(store, "rotation.singerName")).Style(style.Width(style.Fill)).Focus()
 				ui.For(func() []string { return store.Rotation.Get().SingerNames }, func(s string) string { return s }, func(singer string) {
-					ui.Button(singer).OnClick(func() { assign(&singer) }).Style(style.MinHeight(24))
+					uikit.PlainButton(singer).OnClick(func() { assign(&singer) }).Style(style.MinHeight(24))
 				})
 			}, func() {
-				ui.Button(store.TD("common.cancel")).OnClick(close)
-				ui.PrimaryButton(store.TD("common.save")).OnClick(func() {
+				uikit.PlainButton(store.TD("common.cancel")).OnClick(close)
+				uikit.PrimaryButton(store.TD("common.save")).OnClick(func() {
 					trimmed := strings.TrimSpace(name.Peek())
 					if trimmed == "" {
 						assign(nil)

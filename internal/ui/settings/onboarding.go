@@ -110,6 +110,7 @@ func (c setupCard) render() {
 			}
 			return setupCardIdle
 		}),
+		uikit.Choice(selected, setupAccent),
 	).Children(func() {
 		if c.leading != nil {
 			c.leading()
@@ -242,7 +243,7 @@ func setupRemoteProviderStep(store *appstate.Store, remoteSetup *ui.Signal[bool]
 	setupCards(cards...)
 	ui.Dynamic(func() {
 		if selected.Get() != "" {
-			ui.Column().Style(style.Width(style.Fill), style.Gap(12), style.Padding(16), style.Radius(8), style.BorderWidth(1), style.BorderColor(style.Palette.Border), style.Background(style.Palette.Surface)).Children(func() { cloudLibraryFlowView(store, cloud) })
+			ui.Column().Style(style.Width(style.Fill), style.Gap(12), style.Padding(16), style.Radius(8), style.BorderWidth(1), style.BorderColor(style.Palette.Border), style.Background(style.Palette.Surface), uikit.Tactilely(uikit.Panel)).Children(func() { cloudLibraryFlowView(store, cloud) })
 		}
 	})
 	setupBack(store, func() { remoteSetup.Set(false) })
@@ -259,7 +260,7 @@ func setupStemModeStep(store *appstate.Store, step *ui.Signal[int]) {
 			selected: func() bool { return choice.Get() == model.StemModeFour }, onClick: func() { choice.Set(model.StemModeFour) }},
 	)
 	ui.Text(trd(store, "setup.modelDownloadHint")).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted), style.TextAlign(style.Center), style.LineHeight(1.4))
-	ui.PrimaryButton(trd(store, "setup.getStarted")).OnClick(func() {
+	uikit.PrimaryButton(trd(store, "setup.getStarted")).OnClick(func() {
 		value := choice.Peek()
 		persistConfig(store, tr(store, "setup.chooseStemMode"), func(c *config.AppConfig) { c.StemMode = &value })
 		if store.Services != nil && store.Services.Separator != nil {
@@ -276,9 +277,9 @@ func setupLanguageStep(store *appstate.Store, step *ui.Signal[int]) {
 	setupHeader(store, uikit.IconGlobe, "setup.chooseLanguage", "")
 	ui.Column().Style(style.Width(style.Fill), style.Gap(12)).Children(func() {
 		if len(locales) > 6 {
-			ui.TextInput(search).Placeholder(tr(store, "common.search")).Label(tr(store, "common.search")).Style(style.Width(style.Fill), style.Height(40), style.FontSize(14))
+			ui.TextInput(search).Placeholder(tr(store, "common.search")).Label(tr(store, "common.search")).Style(style.Width(style.Fill), style.Height(40), style.FontSize(14), uikit.Tactilely(uikit.Well))
 		}
-		ui.ScrollView().Style(style.Width(style.Fill), style.MaxHeight(420), style.Radius(10), style.BorderWidth(1), style.BorderColor(style.Palette.Border), style.Background(style.Palette.Surface)).Children(func() {
+		ui.ScrollView().Style(style.Width(style.Fill), style.MaxHeight(420), style.Radius(10), style.BorderWidth(1), style.BorderColor(style.Palette.Border), style.Background(style.Palette.Surface), uikit.Tactilely(uikit.Panel)).Children(func() {
 			ui.Column().Style(style.Width(style.Fill)).Children(func() {
 				ui.For(func() []onboardingLocale {
 					query := strings.ToLower(strings.TrimSpace(search.Get()))

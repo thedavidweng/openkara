@@ -26,7 +26,7 @@ func rowOverlay() s.Color {
 // outline, a soft fill that deepens on hover.
 func softButton(theme uikit.Theme) s.Attr {
 	return s.Of(s.BorderWidth(0), s.Radius(8), s.Background(controlBG()), s.TextColor(theme.Text), s.Cursor(s.CursorPointer),
-		s.Hover(s.Background(theme.SelectedBg)), s.Pressed(s.Background(theme.SelectedBg)))
+		s.Hover(s.Background(theme.SelectedBg)), s.Pressed(s.Background(theme.SelectedBg)), uikit.Tactilely(uikit.Raised))
 }
 
 func sectionLabel(theme uikit.Theme, label string) ui.Element {
@@ -537,7 +537,7 @@ func songCover(store *appstate.Store, theme uikit.Theme, song model.Song) {
 	ui.Dynamic(func() {
 		appstate.CoverArtVersion.Get()
 		ui.Box().Style(s.Width(36), s.Height(36), s.NoShrink(true), s.Radius(6),
-			s.Background(rowOverlay()), s.Align(s.Center), s.Justify(s.Center), s.Overflow(s.Clip)).Children(func() {
+			s.Background(rowOverlay()), s.Align(s.Center), s.Justify(s.Center), s.Overflow(s.Clip), uikit.Artwork).Children(func() {
 			if bitmap := store.CoverBitmap(&song, model.CoverArtThumb); bitmap != nil {
 				ui.Image(bitmap).Fit(ui.Cover).Style(s.Width(36), s.Height(36))
 			} else {
@@ -572,7 +572,7 @@ func songStemBadge(store *appstate.Store, theme uikit.Theme, status model.Separa
 	label := tr(store, key)
 	ui.Box().Role(ui.RoleImage).Label(label).Tooltip(label).Style(
 		s.Width(18), s.Height(18), s.MinWidth(18), s.Radius(4), s.Background(bg),
-		s.Justify(s.Center), s.Align(s.Center), s.NoShrink(true),
+		s.Justify(s.Center), s.Align(s.Center), s.NoShrink(true), uikit.Tactilely(uikit.Chip(fg)),
 	).Children(func() {
 		txt(digits, 10, fg, s.FontWeight(s.Semibold), s.LineHeight(1))
 	})
@@ -1007,7 +1007,7 @@ func firstRunningSeparation(store *appstate.Store) (model.SeparationStatus, bool
 
 func separationBatchButton(store *appstate.Store, theme uikit.Theme, label string, upgrade bool) {
 	ui.Row().Style(s.Width(s.Percent(100)), s.Padding(10, 16), s.BorderWidth(1, 0, 0, 0), s.BorderColor(theme.Border), s.NoShrink(true)).Children(func() {
-		ui.Button(label).Label(label).OnClick(func() {
+		uikit.PlainButton(label).Label(label).OnClick(func() {
 			if upgrade {
 				confirmSeparateAll(store, true)
 			} else {
@@ -1029,7 +1029,7 @@ func separationTaskBar(store *appstate.Store, theme uikit.Theme) {
 					txt(tr(store, "sidebar.separating", map[string]any{"current": current, "total": batch.Total}), 11, theme.Text)
 					ui.ProgressBar(batchProgressFraction(batch)).Style(s.Width(s.Percent(100)), s.Height(3.25))
 				})
-				ui.Button(tr(store, "common.cancel")).Label(tr(store, "common.cancel")).OnClick(func() { cancelBatchSeparation(store) }).Style(s.MinHeight(22), s.FontSize(11))
+				uikit.PlainButton(tr(store, "common.cancel")).Label(tr(store, "common.cancel")).OnClick(func() { cancelBatchSeparation(store) }).Style(s.MinHeight(22), s.FontSize(11))
 			})
 			return
 		}
@@ -1071,7 +1071,7 @@ func separationTaskBar(store *appstate.Store, theme uikit.Theme) {
 				txt(label, 11, theme.Text, s.Ellipsis("…"))
 				ui.ProgressBar(float64(status.Percent)/100).Style(s.Width(s.Percent(100)), s.Height(3.25))
 			})
-			ui.Button(tr(store, "common.cancel")).Label(tr(store, "common.cancel")).OnClick(func() {
+			uikit.PlainButton(tr(store, "common.cancel")).Label(tr(store, "common.cancel")).OnClick(func() {
 				if store.Services != nil && store.Services.Separator != nil {
 					store.Run("Cancel separation", func(ctx context.Context) error { return store.Services.Separator.Cancel(ctx, status.SongID) })
 				}
@@ -1115,7 +1115,7 @@ func searchBox(store *appstate.Store, theme uikit.Theme) ui.Element {
 	return ui.Column().Style(s.Padding(12, 8), s.NoShrink(true), s.Gap(4)).Children(func() {
 		field := uikit.ProtectTextInput(ui.SearchField(store.SearchQuery).Placeholder(tr(store, "common.search")))
 		field.Label(tr(store, "common.search"))
-		field.Style(s.Width(s.Percent(100)), s.Height(30), s.FontSize(13), s.Radius(8), s.BorderWidth(0), s.Background(controlBG()))
+		field.Style(s.Width(s.Percent(100)), s.Height(30), s.FontSize(13), s.Radius(8), s.BorderWidth(0), s.Background(controlBG()), uikit.Tactilely(uikit.Well))
 		field.OnSubmit(func() {
 			if strings.TrimSpace(store.SearchQuery.Peek()) != "" && hasSearchCapableSource(store.StreamingSources.Peek()) {
 				activateContentView(store, appstate.ViewGlobalSearch, "", "")

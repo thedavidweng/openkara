@@ -68,7 +68,7 @@ func equalizerSettings(store *appstate.Store, theme uikit.Theme) {
 			byName[names[i]] = item.gains
 		}
 		settingRow(store, "settings.eq.presetLabel", "", func() {
-			ui.Select(preset, names).Label(tr(store, "settings.eq.presetLabel")).Disabled(func() bool { return !enabled.Get() }).Style(style.Width(150))
+			ui.Select(preset, names).Label(tr(store, "settings.eq.presetLabel")).Disabled(func() bool { return !enabled.Get() }).Style(style.Width(150), uikit.Tactilely(uikit.Raised))
 			textButton(trd(store, "settings.eq.reset"), func() { applyEqGains(store, [5]float32{}) }).Disabled(func() bool { return !enabled.Get() })
 		})
 		watchChanges(preset.Get, func(name, _ string) {
@@ -117,7 +117,7 @@ func eqBandEditor(store *appstate.Store, theme uikit.Theme, enabled *ui.Signal[b
 				return fmt.Sprintf("%s%.1f dB", sign, value)
 			}).Style(style.FontSize(theme.Type.Caption), style.TextColor(theme.TextDim), style.Width(58), style.TextAlign(style.End))
 		})
-		ui.StepSlider(gain, -12, 12, 0.5).Label(tr(store, nameKey)).Disabled(func() bool { return !enabled.Get() }).Style(style.Width(style.Fill), style.MinHeight(24))
+		uikit.Slider(theme.Accent, gain, -12, 12, tr(store, nameKey), uikit.SliderOptions{Step: 0.5, Disabled: func() bool { return !enabled.Get() }}, style.Width(style.Fill), style.MinHeight(24))
 	})
 }
 
@@ -157,7 +157,7 @@ func crossfadeSettings(store *appstate.Store, theme uikit.Theme) {
 			ui.Text(trd(store, "settings.crossfade.duration")).Style(style.FontSize(theme.Type.Small), style.TextColor(theme.Text), style.Grow(1))
 			ui.Text(func() string { return fmt.Sprintf("%.1f s", duration.Get()/1000) }).Style(style.FontSize(theme.Type.Caption), style.TextColor(theme.TextDim))
 		})
-		ui.StepSlider(duration, 500, 10000, 100).Label(tr(store, "settings.crossfade.duration")).Disabled(func() bool { return !enabled.Get() }).Style(style.Width(style.Fill), style.MinHeight(24))
+		uikit.Slider(theme.Accent, duration, 500, 10000, tr(store, "settings.crossfade.duration"), uikit.SliderOptions{Step: 100, Disabled: func() bool { return !enabled.Get() }}, style.Width(style.Fill), style.MinHeight(24))
 	})
 	watchChanges(duration.Get, func(value, _ float64) { saveCrossfade(store, enabled.Peek(), uint32(value)) })
 }
@@ -182,7 +182,7 @@ func outputDeviceRow(store *appstate.Store) {
 	defaultLabel := tr(store, "settings.outputDevice.systemDefault")
 	selected := ui.NewSignal(defaultLabel)
 	settingRow(store, "settings.outputDevice.output", "settings.outputDevice.description", func() {
-		ui.Select(selected, []string{defaultLabel}).Label(tr(store, "settings.outputDevice.label")).Style(style.Width(170))
+		ui.Select(selected, []string{defaultLabel}).Label(tr(store, "settings.outputDevice.label")).Style(style.Width(170), uikit.Tactilely(uikit.Raised))
 	})
 	watchChanges(selected.Get, func(string, string) {
 		store.AudioOutputDevice.Set("")
@@ -284,7 +284,7 @@ func microphoneDeviceControls(store *appstate.Store, theme uikit.Theme, state mo
 	selected := ui.NewSignal(selectedLabel)
 	syncing := false
 	settingRow(store, "settings.microphone.device", "settings.microphone.deviceHint", func() {
-		ui.Select(selected, labels).Label(tr(store, "settings.microphone.device")).Style(style.Width(190))
+		ui.Select(selected, labels).Label(tr(store, "settings.microphone.device")).Style(style.Width(190), uikit.Tactilely(uikit.Raised))
 	})
 	ui.Watch(func() string { return store.Microphone.Get().DeviceID }, func(id, _ string) {
 		for label, candidate := range ids {
@@ -328,6 +328,6 @@ func microphoneLevelSlider(store *appstate.Store, theme uikit.Theme, labelKey st
 			ui.Text(trd(store, labelKey)).Style(style.FontSize(theme.Type.Small), style.TextColor(theme.Text), style.Grow(1))
 			ui.Text(func() string { return fmt.Sprintf("%.0f%%", value.Get()*100) }).Style(style.FontSize(theme.Type.Caption), style.TextColor(theme.TextDim), style.Width(46), style.TextAlign(style.End))
 		})
-		ui.Slider(value, 0, maximum).Label(tr(store, labelKey)).Style(style.Width(style.Fill), style.MinHeight(24))
+		uikit.Slider(theme.Accent, value, 0, maximum, tr(store, labelKey), uikit.SliderOptions{}, style.Width(style.Fill), style.MinHeight(24))
 	})
 }

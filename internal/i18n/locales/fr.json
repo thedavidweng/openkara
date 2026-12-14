@@ -265,7 +265,12 @@
     "separationComplete": "Séparation terminée",
     "separationFailed": "Échec de la séparation",
     "batchSeparationComplete": "Séparation par lot terminée",
-    "batchSeparationSummary": "{{done}} terminées, {{failed}} en échec"
+    "batchSeparationSummary": "{{done}} terminées, {{failed}} en échec",
+    "tactileIntro": {
+      "title": "Essayez le nouveau design en relief",
+      "message": "Les contrôles gagnent en profondeur et en lumière. Revenez à tout moment dans Réglages › Général.",
+      "action": "Essayer"
+    }
   },
   "queue": {
     "title": "File d'attente",
@@ -712,6 +717,12 @@
       "system": "Système",
       "light": "Clair",
       "dark": "Sombre"
+    },
+    "uiStyle": {
+      "label": "Style d'interface",
+      "description": "Classique est plat. Relief donne aux contrôles lumière, profondeur et ombres douces.",
+      "classic": "Classique",
+      "tactile": "Relief"
     },
     "outputDevice": {
       "label": "Périphérique de sortie",

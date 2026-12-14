@@ -452,7 +452,12 @@
     "separationComplete": "Separation complete",
     "separationFailed": "Separation failed",
     "batchSeparationComplete": "Batch separation complete",
-    "batchSeparationSummary": "{{done}} done, {{failed}} failed"
+    "batchSeparationSummary": "{{done}} done, {{failed}} failed",
+    "tactileIntro": {
+      "title": "Try the new tactile design",
+      "message": "Controls gain depth and light. Switch back anytime in Settings › General.",
+      "action": "Try it"
+    }
   },
   "queue": {
     "shuffle": "Shuffle",
@@ -909,6 +914,12 @@
       "system": "System",
       "light": "Light",
       "dark": "Dark"
+    },
+    "uiStyle": {
+      "label": "Interface style",
+      "description": "Classic is flat. Tactile gives controls light, depth and soft shadows.",
+      "classic": "Classic",
+      "tactile": "Tactile"
     },
     "outputDevice": {
       "label": "Output device",

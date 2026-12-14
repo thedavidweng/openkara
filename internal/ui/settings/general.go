@@ -18,6 +18,7 @@ func generalPage(store *appstate.Store, theme uikit.Theme, statuses *ui.Signal[m
 	section(store, "settings.general.label", func() {
 		languageRow(store)
 		appearanceRow(store)
+		uiStyleRow(store)
 		preferenceToggleRows(store)
 	})
 	section(store, "settings.about.label", func() {
@@ -99,7 +100,7 @@ func languageRow(store *appstate.Store) {
 		selected.Set(names[0])
 	}
 	settingRow(store, "settings.language.label", "settings.language.description", func() {
-		ui.Select(selected, names).Label(tr(store, "settings.language.label")).Style(style.Width(170))
+		ui.Select(selected, names).Label(tr(store, "settings.language.label")).Style(style.Width(170), uikit.Tactilely(uikit.Raised))
 	})
 	watchChanges(selected.Get, func(name, _ string) {
 		if code := byName[name]; code != "" && code != store.Locale.Peek() {
@@ -131,7 +132,7 @@ func appearanceRow(store *appstate.Store) {
 	}
 	index := ui.NewSignal(initial)
 	settingRow(store, "settings.appearance.label", "settings.appearance.description", func() {
-		ui.Segmented(index, labels...).Label(tr(store, "settings.appearance.label"))
+		uikit.Segmented(themeOf(store), index, tr(store, "settings.appearance.label"), labels...)
 	})
 	watchChanges(index.Get, func(i, _ int) {
 		if i < 0 || i >= len(preferences) {
@@ -141,6 +142,34 @@ func appearanceRow(store *appstate.Store) {
 		applyThemePreference(store, preference)
 		persistConfig(store, tr(store, "settings.appearance.label"), func(c *config.AppConfig) { c.ThemePreference = &preference })
 	})
+}
+
+func uiStyleRow(store *appstate.Store) {
+	styles := []config.UIStyle{config.UIStyleClassic, config.UIStyleTactile}
+	labels := []string{tr(store, "settings.uiStyle.classic"), tr(store, "settings.uiStyle.tactile")}
+	index := ui.NewSignal(tactileIndex(uikit.Tactile.Peek()))
+	settingRow(store, "settings.uiStyle.label", "settings.uiStyle.description", func() {
+		uikit.Segmented(themeOf(store), index, tr(store, "settings.uiStyle.label"), labels...)
+	})
+	watchChanges(index.Get, func(i, _ int) {
+		chosen := styles[i]
+		// Tactile already matching means the change came from elsewhere, such
+		// as the intro toast, which saves its own choice.
+		if uikit.Tactile.Peek() == (chosen == config.UIStyleTactile) {
+			return
+		}
+		uikit.Tactile.Set(chosen == config.UIStyleTactile)
+		seen := true
+		persistConfig(store, tr(store, "settings.uiStyle.label"), func(c *config.AppConfig) { c.UIStyle, c.TactileIntroSeen = &chosen, &seen })
+	})
+	watchChanges(uikit.Tactile.Get, func(tactile, _ bool) { index.Set(tactileIndex(tactile)) })
+}
+
+func tactileIndex(tactile bool) int {
+	if tactile {
+		return 1
+	}
+	return 0
 }
 
 func preferenceToggleRows(store *appstate.Store) {

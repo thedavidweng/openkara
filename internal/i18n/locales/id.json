@@ -263,7 +263,12 @@
     "separationComplete": "Pemisahan selesai",
     "separationFailed": "Pemisahan gagal",
     "batchSeparationComplete": "Pemisahan massal selesai",
-    "batchSeparationSummary": "{{done}} selesai, {{failed}} gagal"
+    "batchSeparationSummary": "{{done}} selesai, {{failed}} gagal",
+    "tactileIntro": {
+      "title": "Coba desain taktil baru",
+      "message": "Kontrol mendapat kedalaman dan cahaya. Beralih kembali kapan saja di Pengaturan › Umum.",
+      "action": "Coba"
+    }
   },
   "queue": {
     "title": "Antrean",
@@ -710,6 +715,12 @@
       "system": "Sistem",
       "light": "Terang",
       "dark": "Gelap"
+    },
+    "uiStyle": {
+      "label": "Gaya antarmuka",
+      "description": "Klasik itu datar. Taktil memberi kontrol cahaya, kedalaman, dan bayangan lembut.",
+      "classic": "Klasik",
+      "tactile": "Taktil"
     },
     "outputDevice": {
       "label": "Perangkat Keluaran",

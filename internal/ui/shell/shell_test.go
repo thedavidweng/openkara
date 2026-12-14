@@ -1605,3 +1605,18 @@ func TestSongRowShowsCompactTwoAndFourStemBadges(t *testing.T) {
 		t.Fatalf("expected compact 2 and 4 stem digits; texts=%v", tester.Texts())
 	}
 }
+
+func TestToastActionRunsAndDismisses(t *testing.T) {
+	store := testStore()
+	calls := 0
+	store.Toasts.Set([]appstate.ToastNotification{{ID: "t", Kind: appstate.ToastInfo, Title: "Hello", ActionLabel: "Do it", Action: func() { calls++ }}})
+	tester := ui.NewTester(func() { ToastHost(store) }, 420, 180)
+	defer tester.Close()
+	tester.Frame()
+	if err := tester.Click("Do it"); err != nil {
+		t.Fatalf("click toast action: %v", err)
+	}
+	if calls != 1 || len(store.Toasts.Peek()) != 0 {
+		t.Fatalf("calls = %d, toasts = %+v", calls, store.Toasts.Peek())
+	}
+}

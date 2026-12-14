@@ -39,6 +39,9 @@ func TestDefaults(t *testing.T) {
 	if c.EffectiveThemePreference() != ThemeDark {
 		t.Fatal("theme default")
 	}
+	if c.EffectiveUIStyle() != UIStyleClassic || c.EffectiveTactileIntroSeen() {
+		t.Fatal("ui style defaults")
+	}
 	if c.EffectiveUpdatePolicy() != UpdateNotify {
 		t.Fatal("update default")
 	}
@@ -324,6 +327,8 @@ func TestTauriConfigSchemaRoundTrip(t *testing.T) {
 	  "crossfade_duration_ms":2500,
 	  "library_sort_mode":"title_asc",
 	  "theme_preference":"system",
+	  "ui_style":"tactile",
+	  "tactile_intro_seen":true,
 	  "update_policy":"auto_download",
 	  "youtube_source_enabled":true,
 	  "remote_cache_bytes_limit":12345,
@@ -344,7 +349,7 @@ func TestTauriConfigSchemaRoundTrip(t *testing.T) {
 	if !cfg.EffectiveLyricsBlurInactive() || !cfg.EffectiveHideBatchSeparate() || !cfg.EffectiveHideUpgradeAll() || !cfg.EffectiveYoutubeSourceEnabled() {
 		t.Fatalf("boolean preferences not preserved: %+v", cfg)
 	}
-	if cfg.EffectiveLyricsFontStep() != 1 || cfg.EffectiveCrossfadeDurationMS() != 2500 || cfg.EffectiveLibrarySortMode() != LibrarySortTitleAsc || cfg.EffectiveThemePreference() != ThemeSystem {
+	if cfg.EffectiveLyricsFontStep() != 1 || cfg.EffectiveCrossfadeDurationMS() != 2500 || cfg.EffectiveLibrarySortMode() != LibrarySortTitleAsc || cfg.EffectiveThemePreference() != ThemeSystem || cfg.EffectiveUIStyle() != UIStyleTactile || !cfg.EffectiveTactileIntroSeen() {
 		t.Fatalf("scalar preferences not preserved: %+v", cfg)
 	}
 	if err := manager.Save(); err != nil {

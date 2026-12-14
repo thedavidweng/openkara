@@ -263,7 +263,12 @@
     "separationComplete": "分離完成",
     "separationFailed": "分離失敗",
     "batchSeparationComplete": "批次分離完成",
-    "batchSeparationSummary": "{{done}} 首完成，{{failed}} 首失敗"
+    "batchSeparationSummary": "{{done}} 首完成，{{failed}} 首失敗",
+    "tactileIntro": {
+      "title": "試試全新的質感設計",
+      "message": "控制項更有層次與光澤，隨時可在 設定 › 一般 切換回來。",
+      "action": "立即體驗"
+    }
   },
   "queue": {
     "title": "佇列",
@@ -714,6 +719,12 @@
       "system": "跟隨系統",
       "light": "淺色",
       "dark": "深色"
+    },
+    "uiStyle": {
+      "label": "介面風格",
+      "description": "經典為平面樣式；質感為控制項加入光澤、層次與柔和陰影。",
+      "classic": "經典",
+      "tactile": "質感"
     },
     "outputDevice": {
       "label": "輸出裝置",

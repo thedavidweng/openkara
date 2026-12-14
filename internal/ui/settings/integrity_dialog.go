@@ -9,12 +9,13 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/thedavidweng/openkara/internal/model"
 	appstate "github.com/thedavidweng/openkara/internal/ui/state"
+	"github.com/thedavidweng/openkara/internal/ui/uikit"
 )
 
 func integrityReportDialog(store *appstate.Store, signal *ui.Signal[*model.IntegrityReport]) {
 	ui.DialogFor(signal, func(report *model.IntegrityReport, panel ui.Element) {
 		title := tr(store, "settings.integrity.reportTitle")
-		panel.Label(title).Style(style.Width(620), style.MaxWidth(620), style.Padding(18), style.Gap(12))
+		panel.Label(title).Style(style.Width(620), style.MaxWidth(620), style.Padding(18), style.Gap(12), uikit.Dialog)
 		ui.Text(title).Style(style.FontSize(15), style.FontWeight(style.Semibold))
 
 		selected := map[string]*ui.Signal[bool]{}
@@ -56,8 +57,8 @@ func integrityReportDialog(store *appstate.Store, signal *ui.Signal[*model.Integ
 			}
 		})
 		ui.Row().Style(style.Width(style.Fill), style.Justify(style.End), style.Gap(8)).Children(func() {
-			ui.Button(store.TD("common.close")).OnClick(func() { signal.Set(nil) })
-			ui.Button(store.TD("settings.integrity.removeSelected")).Disabled(func() bool { return len(selectedHashes()) == 0 }).Style(style.TextColor(style.Palette.Danger)).OnClick(func() {
+			uikit.PlainButton(store.TD("common.close")).OnClick(func() { signal.Set(nil) })
+			uikit.PlainButton(store.TD("settings.integrity.removeSelected")).Disabled(func() bool { return len(selectedHashes()) == 0 }).Style(uikit.Destructive).OnClick(func() {
 				hashes := selectedHashes()
 				askConfirm(confirming,
 					tr(store, "settings.integrity.confirmCleanupTitle"),

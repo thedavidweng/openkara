@@ -263,7 +263,12 @@
     "separationComplete": "Đã tách xong",
     "separationFailed": "Tách thất bại",
     "batchSeparationComplete": "Đã tách hàng loạt xong",
-    "batchSeparationSummary": "{{done}} xong, {{failed}} thất bại"
+    "batchSeparationSummary": "{{done}} xong, {{failed}} thất bại",
+    "tactileIntro": {
+      "title": "Thử thiết kế nổi mới",
+      "message": "Các điều khiển có thêm chiều sâu và ánh sáng. Chuyển lại bất cứ lúc nào trong Cài đặt › Chung.",
+      "action": "Thử ngay"
+    }
   },
   "queue": {
     "title": "Hàng chờ",
@@ -710,6 +715,12 @@
       "system": "Theo hệ thống",
       "light": "Sáng",
       "dark": "Tối"
+    },
+    "uiStyle": {
+      "label": "Kiểu giao diện",
+      "description": "Cổ điển là kiểu phẳng. Nổi thêm ánh sáng, chiều sâu và bóng mềm cho các điều khiển.",
+      "classic": "Cổ điển",
+      "tactile": "Nổi"
     },
     "outputDevice": {
       "label": "Thiết bị đầu ra",
