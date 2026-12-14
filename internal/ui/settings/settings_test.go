@@ -609,7 +609,8 @@ func TestBannerHostOutdatedModelDeleteAndSettingsActions(t *testing.T) {
 		return nil, errors.New("offline test")
 	})}
 	sep := separator.NewService(separator.ServiceOptions{AppDataDir: appData, HTTPClient: offlineClient})
-	store := appstate.NewStore(&app.Services{I18n: i18n.Must("en"), Config: cfg, Separator: sep}, func(fn func()) { fn() })
+	poster := &settingsPoster{}
+	store := appstate.NewStore(&app.Services{I18n: i18n.Must("en"), Config: cfg, Separator: sep}, poster.post)
 	store.ModelBootstrap.Set(model.ModelBootstrapStatus{State: model.ModelBootstrapOutdated})
 	tester := ui.NewTester(func() { BannerHost(store) }, 1100, 200)
 	defer tester.Close()
@@ -630,6 +631,7 @@ func TestBannerHostOutdatedModelDeleteAndSettingsActions(t *testing.T) {
 	if err := tester.Click("Open Settings"); err != nil {
 		t.Fatalf("open settings action missing: %v", err)
 	}
+	poster.drain()
 	frame(t, tester)
 	if !store.SettingsOpen.Peek() || store.SettingsTab.Peek() != appstate.SettingsTabSeparation {
 		t.Fatalf("secondary action did not open separation settings: open=%v tab=%v", store.SettingsOpen.Peek(), store.SettingsTab.Peek())
