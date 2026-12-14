@@ -43,7 +43,10 @@ type installingPackage struct {
 }
 
 type Host struct {
-	mu                 sync.RWMutex
+	mu sync.RWMutex
+	// refreshMu serializes registry refreshes, so an older snapshot never
+	// overwrites a newer refresh's result. Network work stays outside mu.
+	refreshMu          sync.Mutex
 	dataRoot           string
 	http               HTTPDoer
 	credentials        credentials.Store
@@ -482,6 +485,8 @@ func (h *Host) RemoveRegistry(ctx context.Context, registryID string) ([]model.S
 }
 
 func (h *Host) RefreshRegistries(ctx context.Context) ([]model.SourceRegistry, error) {
+	h.refreshMu.Lock()
+	defer h.refreshMu.Unlock()
 	h.mu.RLock()
 	snapshot := make([]registryEntry, len(h.state.Registries))
 	for i, entry := range h.state.Registries {
