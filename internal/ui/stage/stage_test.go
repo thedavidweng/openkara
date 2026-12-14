@@ -1219,6 +1219,29 @@ func TestAudiencePlainLyricsRenderRomanization(t *testing.T) {
 	}
 }
 
+func TestAudiencePlainLyricsStorePageCount(t *testing.T) {
+	store, _ := newStageTestStore(nil)
+	songID := "song-audience-plain-pages"
+	setPlaying(store, songID, 0, 10000)
+	roman := "nǐ hǎo"
+	lines := make([]model.LyricLine, 12)
+	for i := range lines {
+		lines[i] = model.LyricLine{Text: "你好", Roman: &roman}
+	}
+	store.Lyrics.Set(&model.LyricsDocument{SongID: songID, Timing: model.LyricsTimingPlain, Lines: lines})
+	store.LyricsRomanization.Set(false)
+	tt := ui.NewTester(func() { lyricsPanel(store, true) }, 800, 500)
+	defer tt.Close()
+	tt.Frame()
+	without := store.PlainTextPage.Peek().PageCount
+	store.LyricsRomanization.Set(true)
+	tt.Frame()
+	with := store.PlainTextPage.Peek().PageCount
+	if without < 2 || with <= without {
+		t.Fatalf("stored page count = %d without pronunciation and %d with it, want at least 2 and more with it", without, with)
+	}
+}
+
 func TestNowPlayingReturnsToLyricsWithoutSelectingSong(t *testing.T) {
 	store, _ := newStageTestStore(nil)
 	setPlaying(store, "song-1", 0, 10000)

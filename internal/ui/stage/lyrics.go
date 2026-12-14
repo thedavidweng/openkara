@@ -875,6 +875,12 @@ func renderPlainLyrics(store *appstate.Store, theme uikit.Theme, doc *model.Lyri
 func renderPlainLyricsPageControls(store *appstate.Store, theme uikit.Theme, doc *model.LyricsDocument, key lyricsViewKey, starts []int) {
 	page := min(max(key.page, 0), len(starts)-1)
 	pages := len(starts)
+	// Keyboard paging reads the stored count, so keep it in step with the
+	// partition, which pronunciation rows and the window size change.
+	if state := store.PlainTextPage.Peek(); state.PageCount != pages {
+		state.PageCount = pages
+		store.PlainTextPage.Set(state)
+	}
 	overlay := ui.Box().Style(style.Position(style.Absolute), style.Right(16), style.Top(0), style.Width(48), style.Height(style.Fill), style.Justify(style.Center), style.ZIndex(10))
 	overlay.Children(func() {
 		uikit.Col(12, func() {
