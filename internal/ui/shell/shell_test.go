@@ -1580,3 +1580,26 @@ func TestChosenSongRowKeepsItsLookAsTheFocusLeaves(t *testing.T) {
 		t.Fatalf("duration moved from %+v to %+v as the focus left the list", before, after)
 	}
 }
+
+func TestSongRowShowsCompactTwoAndFourStemBadges(t *testing.T) {
+	store := testStore()
+	seedSongs(store)
+	drums := "/stems/b/drums.ogg"
+	store.SeparationProgress.Set(map[string]model.SeparationStatus{
+		"a": {SongID: "a", State: model.SeparationCompleted},
+		"b": {SongID: "b", State: model.SeparationCompleted, StemPaths: model.StemPaths{Drums: &drums}},
+	})
+	tester := ui.NewTester(func() { Sidebar(store) }, 320, 720)
+	defer tester.Close()
+	tester.Frame()
+
+	if _, ok := tester.AccessByRole(ui.RoleImage, "2-stem"); !ok {
+		t.Fatalf("missing accessible 2-stem badge; access=%+v", tester.AccessAll())
+	}
+	if _, ok := tester.AccessByRole(ui.RoleImage, "4-stem"); !ok {
+		t.Fatalf("missing accessible 4-stem badge; access=%+v", tester.AccessAll())
+	}
+	if !tester.HasText("2") || !tester.HasText("4") {
+		t.Fatalf("expected compact 2 and 4 stem digits; texts=%v", tester.Texts())
+	}
+}
