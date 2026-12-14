@@ -73,7 +73,9 @@ type lyricsState struct {
 type lyricLine struct {
 	TimeMS uint64 `json:"timeMs"`
 	Text   string `json:"text"`
-	Roman  string `json:"roman,omitempty"`
+	// Roman is display pronunciation, trimmed and omitted when it only repeats
+	// Text. It is derived for the payload and never stored.
+	Roman string `json:"roman,omitempty"`
 }
 
 type queueState struct {
