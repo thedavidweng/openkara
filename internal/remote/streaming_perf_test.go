@@ -11,6 +11,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/thedavidweng/openkara/internal/model"
 )
 
 type latencyDriveMetrics struct {
@@ -188,5 +190,61 @@ func TestGoogleDriveStreamingEndToEndLatencyAndStalls(t *testing.T) {
 	}
 	if warmMeta != 0 || warmMedia != 0 {
 		t.Fatalf("warm replay made meta=%d media=%d network requests, want 0/0", warmMeta, warmMedia)
+	}
+}
+
+func TestGoogleDriveWarmMediaEnablesZeroRTTStemClickToPlay(t *testing.T) {
+	const rtt = 60 * time.Millisecond
+	const bw = 10 * 1024 * 1024
+
+	fake, provider, metrics := newLatencyDrive(t, rtt, bw)
+	root := fake.addFolder("root", "OpenKara", "2025-01-01T00:00:00Z")
+	libFolder := fake.addFolder(root, "Library", "2025-01-01T00:00:00Z")
+	stemsRoot := fake.addFolder(libFolder, "stems", "2025-01-01T00:00:00Z")
+	songStems := fake.addFolder(stemsRoot, "song1", "2025-01-01T00:00:00Z")
+
+	payload := make([]byte, 1<<20) // 1 MiB Ogg stem
+	for i := range payload {
+		payload[i] = byte((i * 19) & 0xff)
+	}
+	fake.addFile(songStems, "vocals.ogg", payload, "2025-01-01T00:00:00Z", "2025-01-01T00:00:00Z")
+	fake.addFile(songStems, "accompaniment.ogg", payload, "2025-01-01T00:00:00Z", "2025-01-01T00:00:00Z")
+
+	svc := testService(t, t.TempDir())
+	svc.factory = func(context.Context, model.RegisteredLibrary) (Store, error) { return provider, nil }
+	lib := registerCloud(t, svc, "drive-warm-click")
+	setDriveRegistration(t, svc, lib.ID, "OpenKara/Library")
+
+	ctx := context.Background()
+	provider.WarmMediaIndex(ctx)
+
+	stemPaths := []string{"stems/song1/vocals.ogg", "stems/song1/accompaniment.ogg"}
+	svc.WarmMedia(ctx, "song1", stemPaths, cacheBlock)
+
+	// Clicking Play after selection warm-up must hit RAM for both head and OGG tail with 0 HTTP requests.
+	metrics.metaRequests.Store(0)
+	metrics.mediaRequests.Store(0)
+	start := time.Now()
+	head := make([]byte, 32<<10)
+	tail := make([]byte, 128)
+	for _, p := range stemPaths {
+		r, err := svc.OpenObject(ctx, p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := io.ReadFull(r, head); err != nil {
+			_ = r.Close()
+			t.Fatal(err)
+		}
+		if _, err := r.ReadAt(tail, int64(len(payload)-len(tail))); err != nil {
+			_ = r.Close()
+			t.Fatal(err)
+		}
+		_ = r.Close()
+	}
+	clickTTFA := time.Since(start)
+	t.Logf("SELECTION-WARMED 2-STEM OGG CLICK-TO-PLAY TTFA: %v (meta=%d, media=%d)", clickTTFA, metrics.metaRequests.Load(), metrics.mediaRequests.Load())
+	if metrics.metaRequests.Load() != 0 || metrics.mediaRequests.Load() != 0 {
+		t.Fatalf("click-to-play after WarmMedia made meta=%d media=%d requests, want 0/0", metrics.metaRequests.Load(), metrics.mediaRequests.Load())
 	}
 }

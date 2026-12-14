@@ -356,7 +356,7 @@ func (s *Service) runtimeFor(ctx context.Context, lib model.RegisteredLibrary) (
 			s.mu.Lock()
 			closed := s.closed
 			s.mu.Unlock()
-			if !closed {
+			if !closed && !runtimeRetired(rt) {
 				_ = saveDriveIndex(s.driveIndexPath(lib.ID), exporter.ExportMediaIndex())
 			}
 		}()
@@ -1712,7 +1712,7 @@ func (s *Service) MaterializeStem(ctx context.Context, songID, objectPath string
 	return local, nil
 }
 
-func (s *Service) OpenRangeReader(ctx context.Context, songID string) (io.ReadSeekCloser, int64, error) {
+func (s *Service) openRangeReaderMode(ctx context.Context, songID string, background bool) (io.ReadSeekCloser, int64, error) {
 	cfgValue := s.cfg.Config()
 	active := cfgValue.ActiveLibrary()
 	if active == nil || active.Kind != model.LibraryKindRemote {
@@ -1726,9 +1726,94 @@ func (s *Service) OpenRangeReader(ctx context.Context, songID string) (io.ReadSe
 	if err != nil {
 		return nil, 0, err
 	}
-	reader, err := s.cache.OpenRangeReader(ctx, rt.store, active.ID, rel, 0)
+	var reader *RangeReader
+	if background {
+		reader, err = s.cache.OpenBackgroundRangeReader(ctx, rt.store, active.ID, rel, 0)
+	} else {
+		reader, err = s.cache.OpenRangeReader(ctx, rt.store, active.ID, rel, 0)
+	}
 	if err != nil {
 		return nil, 0, err
 	}
 	return reader, int64(reader.Size()), nil
+}
+
+func (s *Service) OpenRangeReader(ctx context.Context, songID string) (io.ReadSeekCloser, int64, error) {
+	return s.openRangeReaderMode(ctx, songID, false)
+}
+
+// OpenBackgroundRangeReader opens a low-priority media stream (for waveforms
+// and background pre-warming) that yields to foreground playback demand.
+func (s *Service) OpenBackgroundRangeReader(ctx context.Context, songID string) (io.ReadSeekCloser, int64, error) {
+	return s.openRangeReaderMode(ctx, songID, true)
+}
+
+// WarmMedia prefetches the leading bytes (and tail probe block for OGG/M4A) of
+// a remote song's stems or original audio into MediaCache at low priority so
+// clicking Play starts with zero network round trips.
+func (s *Service) WarmMedia(ctx context.Context, songID string, stemPaths []string, bytes uint64) {
+	if bytes == 0 {
+		bytes = cacheBlock
+	}
+	cfgValue := s.cfg.Config()
+	active := cfgValue.ActiveLibrary()
+	if active == nil || active.Kind != model.LibraryKindRemote {
+		return
+	}
+	rt, err := s.runtimeFor(ctx, *active)
+	if err != nil {
+		return
+	}
+	targets := make([]string, 0, max(1, len(stemPaths)))
+	for _, p := range stemPaths {
+		if p == "" || filepath.IsAbs(p) {
+			continue
+		}
+		rel := strings.ReplaceAll(p, "\\", "/")
+		if ValidateObjectPath(rel) == nil && isImmutableMediaPath(rel) {
+			targets = append(targets, rel)
+		}
+	}
+	if len(targets) == 0 {
+		rel, err := s.portableMediaPath(ctx, songID)
+		if err != nil {
+			return
+		}
+		targets = append(targets, rel)
+	}
+	var wg sync.WaitGroup
+	for _, rel := range targets {
+		wg.Add(1)
+		go func(objectPath string) {
+			defer wg.Done()
+			reader, err := s.cache.OpenBackgroundRangeReader(ctx, rt.store, active.ID, objectPath, 0)
+			if err != nil {
+				return
+			}
+			size, rev := reader.Size(), reader.Revision()
+			_ = reader.Close()
+			if size == 0 {
+				return
+			}
+			headEnd := min(bytes, size)
+			var objWG sync.WaitGroup
+			objWG.Add(1)
+			go func() {
+				defer objWG.Done()
+				_ = s.cache.prefetchRangeMode(ctx, rt.store, active.ID, objectPath, rev, size, 0, headEnd, true)
+			}()
+			if needsTailProbe(objectPath) && size > headEnd {
+				tailStart := rangeStart(size - 1)
+				if tailStart >= headEnd {
+					objWG.Add(1)
+					go func() {
+						defer objWG.Done()
+						_ = s.cache.prefetchRangeMode(ctx, rt.store, active.ID, objectPath, rev, size, tailStart, size, true)
+					}()
+				}
+			}
+			objWG.Wait()
+		}(rel)
+	}
+	wg.Wait()
 }
