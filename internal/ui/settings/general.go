@@ -153,6 +153,11 @@ func uiStyleRow(store *appstate.Store) {
 	})
 	watchChanges(index.Get, func(i, _ int) {
 		chosen := styles[i]
+		// Tactile already matching means the change came from elsewhere, such
+		// as the intro toast, which saves its own choice.
+		if uikit.Tactile.Peek() == (chosen == config.UIStyleTactile) {
+			return
+		}
 		uikit.Tactile.Set(chosen == config.UIStyleTactile)
 		seen := true
 		persistConfig(store, tr(store, "settings.uiStyle.label"), func(c *config.AppConfig) { c.UIStyle, c.TactileIntroSeen = &chosen, &seen })
