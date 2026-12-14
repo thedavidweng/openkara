@@ -181,14 +181,20 @@ type Engine struct {
 	preloadPendingEntry      string
 	preloadCancel            context.CancelFunc
 	preloadDone              chan struct{}
-	prefetchTimer            *time.Timer
-	prefetchCancel           context.CancelFunc
-	prefetchDone             chan struct{}
-	prefetchSeq              uint64
-	waveformCacheLoad        WaveformCacheLoadFunc
-	waveformCacheSave        WaveformCacheSaveFunc
-	waveformFlightMu         sync.Mutex
-	waveformFlights          map[waveformKey]*waveformFlight
+	// preloadFailure keeps a failed preload's error so advancing to that entry
+	// skips it without fetching a dead stream a second time.
+	preloadFailure struct {
+		entryID string
+		err     error
+	}
+	prefetchTimer     *time.Timer
+	prefetchCancel    context.CancelFunc
+	prefetchDone      chan struct{}
+	prefetchSeq       uint64
+	waveformCacheLoad WaveformCacheLoadFunc
+	waveformCacheSave WaveformCacheSaveFunc
+	waveformFlightMu  sync.Mutex
+	waveformFlights   map[waveformKey]*waveformFlight
 }
 
 func NewEngine(resolver SongResolver, options ...EngineOption) *Engine {
@@ -1480,6 +1486,7 @@ func (e *Engine) advanceTrack(ctx context.Context, automatic bool, useCrossfade 
 		item := *next
 		nextItem = &item
 	}
+	preloadFailure := e.preloadFailure
 	e.invalidatePreloadLocked()
 	e.mu.Unlock()
 
@@ -1503,7 +1510,11 @@ func (e *Engine) advanceTrack(ctx context.Context, automatic bool, useCrossfade 
 			e.mu.Unlock()
 			return err
 		}
-		media, err = e.decodePlaybackSong(ctx, nextSong)
+		if nextItem.ID != "" && nextItem.ID == preloadFailure.entryID {
+			err = preloadFailure.err
+		} else {
+			media, err = e.decodePlaybackSong(ctx, nextSong)
+		}
 		if err == nil {
 			break
 		}
@@ -1778,6 +1789,7 @@ func (e *Engine) invalidatePreloadLocked() {
 	}
 	e.preloadPendingEntry = ""
 	e.preloadDone = nil
+	e.preloadFailure.entryID, e.preloadFailure.err = "", nil
 	if e.prepared != nil {
 		e.prepared.media.Close()
 		e.prepared = nil
@@ -1801,7 +1813,7 @@ func (e *Engine) kickPreload() {
 		e.mu.Unlock()
 		return
 	}
-	if e.preloadPendingEntry == next.ID {
+	if e.preloadPendingEntry == next.ID || e.preloadFailure.entryID == next.ID {
 		e.mu.Unlock()
 		return
 	}
@@ -1821,7 +1833,9 @@ func (e *Engine) kickPreload() {
 		e.mu.Lock()
 		if token == e.preloadToken && e.preloadPendingEntry == entryID {
 			e.preloadPendingEntry, e.preloadCancel, e.preloadDone = "", nil, nil
-			if err == nil {
+			if err != nil {
+				e.preloadFailure.entryID, e.preloadFailure.err = entryID, err
+			} else {
 				head := e.QueueCoordinator.Peek()
 				if head != nil && head.ID == entryID {
 					if e.prepared != nil {
