@@ -1663,7 +1663,8 @@ func startWebDAVConnect(store *appstate.Store, serverURL string, done func()) *c
 }
 
 func drainSettingsUntil(poster *settingsPoster, condition func() bool) bool {
-	deadline := time.Now().Add(2 * time.Second)
+	// Generous for race-enabled Windows runners; it only bounds a failure.
+	deadline := time.Now().Add(10 * time.Second)
 	for time.Now().Before(deadline) {
 		poster.drain()
 		if condition() {
