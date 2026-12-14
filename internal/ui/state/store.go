@@ -692,6 +692,12 @@ func (s *Store) RefreshStreaming() {
 		if err != nil {
 			return err
 		}
+		// The list shows before the slower session probes finish.
+		s.dispatch(func() {
+			if s.streamingSessionSeq.Load() == seq {
+				setSlice(s.StreamingSources, sources)
+			}
+		})
 		// Probe enabled source sessions concurrently OFF the main UI thread so
 		// plugin runtime boot / network session.restore never freezes UI frames.
 		var wg sync.WaitGroup
@@ -718,7 +724,6 @@ func (s *Store) RefreshStreaming() {
 		wg.Wait()
 		s.dispatch(func() {
 			if s.streamingSessionSeq.Load() == seq {
-				setSlice(s.StreamingSources, sources)
 				s.StreamingSessions.Set(sessions)
 			}
 		})
