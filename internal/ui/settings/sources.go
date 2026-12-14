@@ -142,14 +142,7 @@ func sourceRow(store *appstate.Store, theme uikit.Theme, initial model.Streaming
 	sourceID := initial.SourceID
 	current := func() model.StreamingSource { return sourceByID(store, sourceID, initial) }
 	enabled := ui.NewSignal(initial.Enabled)
-	syncing := false
-	ui.Watch(func() bool { return current().Enabled }, func(value, _ bool) {
-		if enabled.Peek() != value {
-			syncing = true
-			enabled.Set(value)
-			syncing = false
-		}
-	})
+	ui.Watch(func() bool { return current().Enabled }, func(value, _ bool) { enabled.Set(value) })
 	container := ui.Column().Style(style.Width(style.Fill), style.Gap(2))
 	container.Children(func() {
 		row := ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(12), style.Padding(7, 0), style.MinHeight(32))
@@ -172,7 +165,7 @@ func sourceRow(store *appstate.Store, theme uikit.Theme, initial model.Streaming
 					return strings.Join(parts, " · ")
 				}).Style(style.FontSize(theme.Type.Caption+1), style.TextColor(theme.TextDim), style.LineHeight(1.25))
 			})
-			switchControl(store, tr(store, "settings.streaming.enable"), enabled)
+			switchControl(store, tr(store, "settings.streaming.enable"), enabled).OnChange(func() { store.SetSourceEnabled(sourceID, enabled.Peek()) })
 			moreButton(store, tr(store, "settings.streaming.moreActionsFor", map[string]any{"name": initial.Name}), func(m *ui.Menu) {
 				source := current()
 				if source.AvailableVersion != nil {
@@ -209,12 +202,6 @@ func sourceRow(store *appstate.Store, theme uikit.Theme, initial model.Streaming
 			ui.Text(label).Role(ui.RoleStatus).Style(style.FontSize(theme.Type.Caption+1), style.TextColor(theme.TextDim), style.Padding(0, 0, 4, 0))
 			ui.ProgressBar(fraction).Label(progress.Phase).Style(style.Width(style.Fill), style.Padding(0, 0, 4, 0))
 		})
-	})
-	watchChanges(enabled.Get, func(value, _ bool) {
-		if syncing {
-			return
-		}
-		store.SetSourceEnabled(sourceID, value)
 	})
 }
 
