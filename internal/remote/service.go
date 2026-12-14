@@ -113,7 +113,10 @@ type Service struct {
 	checkCh   chan struct{}
 	publishCh chan string
 	cancel    context.CancelFunc
+	loopCtx   context.Context
 	loopDone  chan struct{}
+	warmWG    sync.WaitGroup
+	closed    bool
 }
 
 func NewService(appData string, cfg *config.Manager, creds credentials.Store, opts ...ServiceOption) (*Service, error) {
@@ -125,10 +128,10 @@ func NewService(appData string, cfg *config.Manager, creds credentials.Store, op
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	s := &Service{
-		appData: appData, cfg: cfg, creds: creds, client: &http.Client{Timeout: 30 * time.Second},
+		appData: appData, cfg: cfg, creds: creds, client: newRemoteHTTPClient(),
 		cache: NewMediaCache(cacheDir, limit), sessions: map[string]*authSession{}, libs: map[string]*libraryRuntime{},
 		dirtyCh: make(chan string, 32), checkCh: make(chan struct{}, 1), publishCh: make(chan string, 32), cancel: cancel,
-		loopDone: make(chan struct{}),
+		loopCtx: ctx, loopDone: make(chan struct{}),
 	}
 	for _, opt := range opts {
 		opt(s)
@@ -140,6 +143,9 @@ func (s *Service) SetHooks(h Hooks)               { s.hooks = h }
 func (s *Service) SetLibraryHooks(h LibraryHooks) { s.library = h }
 func (s *Service) statePath(id string) string {
 	return filepath.Join(s.appData, "libraries", id, "sync-state.json")
+}
+func (s *Service) driveIndexPath(id string) string {
+	return filepath.Join(s.appData, "libraries", id, "drive-index.json")
 }
 func (s *Service) liveRoot(id string) string { return filepath.Join(s.appData, "libraries", id) }
 func (s *Service) dbRootFor(lib model.RegisteredLibrary) string {
@@ -154,7 +160,21 @@ func liveDBPath(root string) string { return filepath.Join(root, cache.LibraryDa
 // return, so nothing writes to the library folders afterwards.
 func (s *Service) Close() error {
 	s.cancel()
+	s.mu.Lock()
+	s.closed = true
+	s.mu.Unlock()
 	<-s.loopDone
+	s.warmWG.Wait()
+	s.mu.Lock()
+	runtimes := make([]*libraryRuntime, 0, len(s.libs))
+	for _, rt := range s.libs {
+		runtimes = append(runtimes, rt)
+	}
+	s.mu.Unlock()
+	for _, rt := range runtimes {
+		s.saveDriveIndexAtClose(rt)
+	}
+	_ = s.cache.Close()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for _, session := range s.sessions {
@@ -176,6 +196,38 @@ func saveState(path string, state libraryState) error {
 		return err
 	}
 	return writeFileAtomic(path, append(data, '\n'), 0o600)
+}
+
+func saveDriveIndex(path string, entries map[string]DriveIndexEntry) error {
+	if len(entries) == 0 {
+		return nil
+	}
+	data, err := json.Marshal(entries)
+	if err != nil {
+		return err
+	}
+	return writeFileAtomic(path, append(data, '\n'), 0o600)
+}
+
+func (s *Service) saveDriveIndexAtClose(rt *libraryRuntime) {
+	exporter, ok := rt.store.(interface {
+		ExportMediaIndex() map[string]DriveIndexEntry
+	})
+	if !ok {
+		return
+	}
+	rt.mu.Lock()
+	defer rt.mu.Unlock()
+	if rt.retired {
+		return
+	}
+	libraryID := rt.library.ID
+	_, liveErr := os.Stat(s.liveRoot(libraryID))
+	_, stateErr := os.Stat(filepath.Dir(s.statePath(libraryID)))
+	if liveErr != nil && stateErr != nil {
+		return
+	}
+	_ = saveDriveIndex(s.driveIndexPath(libraryID), exporter.ExportMediaIndex())
 }
 
 func (s *Service) providerFor(ctx context.Context, lib model.RegisteredLibrary) (Store, error) {
@@ -249,12 +301,22 @@ func (s *Service) runtimeFor(ctx context.Context, lib model.RegisteredLibrary) (
 	if owned, ok := store.(ownedObjectIDsStore); ok {
 		owned.SetOwnedObjectIDs(state.OwnedObjectIDs)
 	}
+	if importer, ok := store.(interface {
+		ImportMediaIndex(map[string]DriveIndexEntry)
+	}); ok {
+		if data, err := os.ReadFile(s.driveIndexPath(lib.ID)); err == nil {
+			entries := map[string]DriveIndexEntry{}
+			if json.Unmarshal(data, &entries) == nil {
+				importer.ImportMediaIndex(entries)
+			}
+		}
+	}
 	if err := MigrateLegacyManifest(ctx, store); err != nil {
 		return nil, err
 	}
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	if rt := s.libs[lib.ID]; rt != nil {
+		s.mu.Unlock()
 		return rt, nil
 	}
 	latest := loadState(statePath)
@@ -271,6 +333,34 @@ func (s *Service) runtimeFor(ctx context.Context, lib model.RegisteredLibrary) (
 	}
 	rt := &libraryRuntime{library: lib, store: store, state: state}
 	s.libs[lib.ID] = rt
+	warmer, warm := store.(interface{ WarmMediaIndex(context.Context) })
+	warm = warm && !s.closed
+	if warm {
+		s.warmWG.Add(1)
+	}
+	warmCtx := s.loopCtx
+	s.mu.Unlock()
+	if warm {
+		go func() {
+			defer s.warmWG.Done()
+			warmer.WarmMediaIndex(warmCtx)
+			if warmCtx.Err() != nil {
+				return
+			}
+			exporter, ok := store.(interface {
+				ExportMediaIndex() map[string]DriveIndexEntry
+			})
+			if !ok {
+				return
+			}
+			s.mu.Lock()
+			closed := s.closed
+			s.mu.Unlock()
+			if !closed && !runtimeRetired(rt) {
+				_ = saveDriveIndex(s.driveIndexPath(lib.ID), exporter.ExportMediaIndex())
+			}
+		}()
+	}
 	return rt, nil
 }
 
@@ -1622,7 +1712,7 @@ func (s *Service) MaterializeStem(ctx context.Context, songID, objectPath string
 	return local, nil
 }
 
-func (s *Service) OpenRangeReader(ctx context.Context, songID string) (io.ReadSeekCloser, int64, error) {
+func (s *Service) openRangeReaderMode(ctx context.Context, songID string, background bool) (io.ReadSeekCloser, int64, error) {
 	cfgValue := s.cfg.Config()
 	active := cfgValue.ActiveLibrary()
 	if active == nil || active.Kind != model.LibraryKindRemote {
@@ -1636,9 +1726,94 @@ func (s *Service) OpenRangeReader(ctx context.Context, songID string) (io.ReadSe
 	if err != nil {
 		return nil, 0, err
 	}
-	reader, err := s.cache.OpenRangeReader(ctx, rt.store, active.ID, rel, 0)
+	var reader *RangeReader
+	if background {
+		reader, err = s.cache.OpenBackgroundRangeReader(ctx, rt.store, active.ID, rel, 0)
+	} else {
+		reader, err = s.cache.OpenRangeReader(ctx, rt.store, active.ID, rel, 0)
+	}
 	if err != nil {
 		return nil, 0, err
 	}
 	return reader, int64(reader.Size()), nil
+}
+
+func (s *Service) OpenRangeReader(ctx context.Context, songID string) (io.ReadSeekCloser, int64, error) {
+	return s.openRangeReaderMode(ctx, songID, false)
+}
+
+// OpenBackgroundRangeReader opens a low-priority media stream (for waveforms
+// and background pre-warming) that yields to foreground playback demand.
+func (s *Service) OpenBackgroundRangeReader(ctx context.Context, songID string) (io.ReadSeekCloser, int64, error) {
+	return s.openRangeReaderMode(ctx, songID, true)
+}
+
+// WarmMedia prefetches the leading bytes (and tail probe block for OGG/M4A) of
+// a remote song's stems or original audio into MediaCache at low priority so
+// clicking Play starts with zero network round trips.
+func (s *Service) WarmMedia(ctx context.Context, songID string, stemPaths []string, bytes uint64) {
+	if bytes == 0 {
+		bytes = cacheBlock
+	}
+	cfgValue := s.cfg.Config()
+	active := cfgValue.ActiveLibrary()
+	if active == nil || active.Kind != model.LibraryKindRemote {
+		return
+	}
+	rt, err := s.runtimeFor(ctx, *active)
+	if err != nil {
+		return
+	}
+	targets := make([]string, 0, max(1, len(stemPaths)))
+	for _, p := range stemPaths {
+		if p == "" || filepath.IsAbs(p) {
+			continue
+		}
+		rel := strings.ReplaceAll(p, "\\", "/")
+		if ValidateObjectPath(rel) == nil && isImmutableMediaPath(rel) {
+			targets = append(targets, rel)
+		}
+	}
+	if len(targets) == 0 {
+		rel, err := s.portableMediaPath(ctx, songID)
+		if err != nil {
+			return
+		}
+		targets = append(targets, rel)
+	}
+	var wg sync.WaitGroup
+	for _, rel := range targets {
+		wg.Add(1)
+		go func(objectPath string) {
+			defer wg.Done()
+			reader, err := s.cache.OpenBackgroundRangeReader(ctx, rt.store, active.ID, objectPath, 0)
+			if err != nil {
+				return
+			}
+			size, rev := reader.Size(), reader.Revision()
+			_ = reader.Close()
+			if size == 0 {
+				return
+			}
+			headEnd := min(bytes, size)
+			var objWG sync.WaitGroup
+			objWG.Add(1)
+			go func() {
+				defer objWG.Done()
+				_ = s.cache.prefetchRangeMode(ctx, rt.store, active.ID, objectPath, rev, size, 0, headEnd, true)
+			}()
+			if needsTailProbe(objectPath) && size > headEnd {
+				tailStart := rangeStart(size - 1)
+				if tailStart >= headEnd {
+					objWG.Add(1)
+					go func() {
+						defer objWG.Done()
+						_ = s.cache.prefetchRangeMode(ctx, rt.store, active.ID, objectPath, rev, size, tailStart, size, true)
+					}()
+				}
+			}
+			objWG.Wait()
+		}(rel)
+	}
+	wg.Wait()
 }

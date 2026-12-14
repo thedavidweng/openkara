@@ -34,10 +34,13 @@ func TestScatteredSmallReadsFetchWholeBlocks(t *testing.T) {
 		t.Fatal(err)
 	}
 	store := &rangeCountingStore{Store: NewFileStore(root)}
-	reader, err := NewMediaCache(t.TempDir(), 0).OpenRangeReader(ctx, store, "lib", "stems/h/vocals.ogg", 0)
+	cache := NewMediaCache(t.TempDir(), 0)
+	t.Cleanup(func() { _ = cache.Close() })
+	reader, err := cache.OpenRangeReader(ctx, store, "lib", "stems/h/vocals.ogg", 0)
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = reader.Close() })
 	// Walk back from the end in small steps, as an Ogg length probe does.
 	buf := make([]byte, 51)
 	for off := int64(len(data)) - 51; off > int64(len(data))-200000; off -= 4500 {

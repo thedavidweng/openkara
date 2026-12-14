@@ -16,6 +16,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/egoist/mygo"
@@ -161,13 +162,14 @@ func tokenExpiryMS(expiresIn int64) *int64 {
 // oauthTokenManager owns one stored OAuth credential. Refresh is serialized
 // per manager and the updated secret is persisted before use.
 type oauthTokenManager struct {
-	mu                  sync.Mutex
+	mu                  sync.RWMutex
 	store               credentials.Store
 	libraryID, clientID string
 	clientSecret        *string
 	tokenURL            string
 	client              *http.Client
 	secret              oauthSecret
+	refreshInflight     atomic.Bool
 }
 
 func newOAuthTokenManager(store credentials.Store, libraryID, clientID string, clientSecret *string, tokenURL string, client *http.Client, secret oauthSecret) *oauthTokenManager {
@@ -209,10 +211,103 @@ func saveWebDAVSecret(store credentials.Store, libraryID, username, password str
 func loadWebDAVSecret(store credentials.Store, libraryID string) (webdavSecret, error) {
 	return loadCredential[webdavSecret](store, libraryID, "parse stored WebDAV credential")
 }
+func oauthAccessTokenValid(secret oauthSecret, nowMS int64) bool {
+	return secret.AccessToken != "" && (secret.AccessTokenExpiresAtMS == nil || *secret.AccessTokenExpiresAtMS > nowMS+60_000)
+}
+
+func oauthAccessTokenRefreshDue(secret oauthSecret, nowMS int64) bool {
+	if secret.AccessTokenExpiresAtMS == nil {
+		return false
+	}
+	remaining := *secret.AccessTokenExpiresAtMS - nowMS
+	return remaining > 60_000 && remaining <= 5*time.Minute.Milliseconds()
+}
+
 func (m *oauthTokenManager) token(ctx context.Context) (string, error) {
+	nowMS := time.Now().UnixMilli()
+	m.mu.RLock()
+	if oauthAccessTokenValid(m.secret, nowMS) {
+		token := m.secret.AccessToken
+		refreshDue := oauthAccessTokenRefreshDue(m.secret, nowMS)
+		m.mu.RUnlock()
+		if refreshDue {
+			m.startProactiveRefresh()
+		}
+		return token, nil
+	}
+	m.mu.RUnlock()
+	return m.refreshAccessToken(ctx, false)
+}
+
+func (m *oauthTokenManager) startProactiveRefresh() {
+	if !m.refreshInflight.CompareAndSwap(false, true) {
+		return
+	}
+	go func() {
+		defer m.refreshInflight.Store(false)
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		defer cancel()
+		m.proactiveRefresh(ctx)
+	}()
+}
+
+// proactiveRefresh exchanges the refresh token without holding m.mu across
+// network I/O so concurrent playback token reads never block.
+func (m *oauthTokenManager) proactiveRefresh(ctx context.Context) {
+	nowMS := time.Now().UnixMilli()
+	m.mu.RLock()
+	if !oauthAccessTokenRefreshDue(m.secret, nowMS) || m.secret.RefreshToken == "" {
+		m.mu.RUnlock()
+		return
+	}
+	refreshToken := m.secret.RefreshToken
+	clientID := m.clientID
+	clientSecret := m.clientSecret
+	tokenURL := m.tokenURL
+	client := m.client
+	m.mu.RUnlock()
+
+	values := url.Values{"client_id": {clientID}, "refresh_token": {refreshToken}, "grant_type": {"refresh_token"}}
+	if clientSecret != nil && *clientSecret != "" {
+		values.Set("client_secret", *clientSecret)
+	}
+	response, err := exchangeOAuthCode(ctx, client, tokenURL, values)
+	if err != nil {
+		return
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if m.secret.AccessToken != "" && (m.secret.AccessTokenExpiresAtMS == nil || *m.secret.AccessTokenExpiresAtMS > time.Now().UnixMilli()+60_000) {
+	if m.secret.RefreshToken != refreshToken {
+		return
+	}
+	m.secret.AccessToken = response.AccessToken
+	if response.RefreshToken != "" {
+		m.secret.RefreshToken = response.RefreshToken
+	}
+	m.secret.AccessTokenExpiresAtMS = tokenExpiryMS(response.ExpiresIn)
+	if response.Scope != "" {
+		m.secret.Scope = response.Scope
+	}
+	_ = saveOAuthSecret(m.store, m.libraryID, m.secret)
+}
+
+func (m *oauthTokenManager) invalidate(failedToken string) {
+	if failedToken == "" {
+		return
+	}
+	m.mu.Lock()
+	if m.secret.AccessToken == failedToken {
+		m.secret.AccessToken = ""
+		m.secret.AccessTokenExpiresAtMS = nil
+	}
+	m.mu.Unlock()
+}
+
+func (m *oauthTokenManager) refreshAccessToken(ctx context.Context, proactive bool) (string, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	nowMS := time.Now().UnixMilli()
+	if oauthAccessTokenValid(m.secret, nowMS) && (!proactive || !oauthAccessTokenRefreshDue(m.secret, nowMS)) {
 		return m.secret.AccessToken, nil
 	}
 	if m.secret.RefreshToken == "" {

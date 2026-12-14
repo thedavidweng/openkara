@@ -4,12 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"math"
 	"runtime"
 	"strings"
 	"sync"
 
-	mygoaudio "github.com/egoist/mygo/audio"
 	"github.com/thedavidweng/openkara/internal/model"
 )
 
@@ -88,6 +88,10 @@ func validWaveformData(data model.WaveformData, buckets int) bool {
 	return true
 }
 
+type backgroundRangeResolver interface {
+	OpenBackgroundRangeReader(ctx context.Context, songID string) (io.ReadSeekCloser, int64, error)
+}
+
 type waveformKey struct {
 	songID  string
 	buckets int
@@ -155,7 +159,20 @@ func (e *Engine) computeWaveform(ctx context.Context, songID string, buckets int
 		if song, err = e.resolveSong(ctx, songID); err != nil {
 			return model.WaveformData{}, err
 		}
-		reader, closer, openErr := e.openSongReader(ctx, song)
+		var reader io.ReadSeeker
+		var closer io.Closer
+		var openErr error
+		if song.IsRemote() && e.remoteRangeResolver != nil {
+			if background, ok := e.remoteRangeResolver.(backgroundRangeResolver); ok {
+				var remoteReader io.ReadSeekCloser
+				remoteReader, _, openErr = background.OpenBackgroundRangeReader(ctx, song.Hash)
+				reader, closer = remoteReader, remoteReader
+			} else {
+				reader, closer, openErr = e.openSongReader(ctx, song)
+			}
+		} else {
+			reader, closer, openErr = e.openSongReader(ctx, song)
+		}
 		if openErr != nil {
 			return model.WaveformData{}, openErr
 		}
@@ -167,7 +184,7 @@ func (e *Engine) computeWaveform(ctx context.Context, songID string, buckets int
 				return model.WaveformData{}, err
 			}
 		}
-		decoder, _, decodeErr := mygoaudio.NewDecoder(reader)
+		decoder, _, decodeErr := openAudioDecoder(reader, isRemoteReader(reader), uint64(max(song.DurationMS, 0)))
 		if decodeErr != nil {
 			return model.WaveformData{}, decodeErr
 		}

@@ -17,6 +17,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -32,6 +33,7 @@ type driveFile struct {
 	ModifiedTime   string `json:"modifiedTime"`
 	HeadRevisionID string `json:"headRevisionId"`
 	MIMEType       string `json:"mimeType"`
+	Trashed        bool   `json:"trashed"`
 }
 
 // ObjectChoice is one duplicate remote object a user can explicitly adopt.
@@ -46,6 +48,26 @@ type driveFolderSet struct {
 	ids      []string
 }
 
+type cachedDriveMeta struct {
+	id        string
+	rev       string
+	size      int64
+	expiresAt time.Time
+}
+
+// DriveIndexEntry is the persistent metadata needed to reopen an immutable
+// media object directly by Drive ID after an app restart.
+type DriveIndexEntry struct {
+	ID   string `json:"id"`
+	Rev  string `json:"rev"`
+	Size int64  `json:"size"`
+}
+
+type cachedFolderSet struct {
+	set       driveFolderSet
+	expiresAt time.Time
+}
+
 type GoogleDriveProvider struct {
 	rootFolder          string
 	tokens              tokenProvider
@@ -55,10 +77,13 @@ type GoogleDriveProvider struct {
 	stateMu        sync.Mutex
 	objectIDs      map[string]string
 	ownedObjectIDs map[string]string
+	metaCache      map[string]cachedDriveMeta
+	folderCache    map[string]cachedFolderSet
+	rootIsNamed    atomic.Bool
 }
 
 func NewGoogleDriveProvider(rootFolder string, tokens tokenProvider, client *http.Client) *GoogleDriveProvider {
-	return &GoogleDriveProvider{rootFolder: rootFolder, tokens: tokens, apiBase: endpointEnv("OPENKARA_GOOGLE_DRIVE_API_BASE", driveAPIBase), uploadBase: endpointEnv("OPENKARA_GOOGLE_DRIVE_UPLOAD_BASE", driveUploadBase), client: httpClientOrDefault(client), objectIDs: map[string]string{}, ownedObjectIDs: map[string]string{}}
+	return &GoogleDriveProvider{rootFolder: rootFolder, tokens: tokens, apiBase: endpointEnv("OPENKARA_GOOGLE_DRIVE_API_BASE", driveAPIBase), uploadBase: endpointEnv("OPENKARA_GOOGLE_DRIVE_UPLOAD_BASE", driveUploadBase), client: httpClientOrDefault(client), objectIDs: map[string]string{}, ownedObjectIDs: map[string]string{}, metaCache: map[string]cachedDriveMeta{}, folderCache: map[string]cachedFolderSet{}}
 }
 func (p *GoogleDriveProvider) apiURL(pathname string, query url.Values) string {
 	base := strings.TrimRight(p.apiBase, "/") + pathname
@@ -215,22 +240,106 @@ func (p *GoogleDriveProvider) createFolder(ctx context.Context, parentID, name s
 	}
 	return file.ID, nil
 }
+func cloneDriveFolderSet(set driveFolderSet) driveFolderSet {
+	return driveFolderSet{createID: set.createID, ids: append([]string(nil), set.ids...)}
+}
+
+func folderCacheKey(parentIDs []string, segment string) string {
+	ids := append([]string(nil), parentIDs...)
+	sort.Strings(ids)
+	return strings.Join(ids, "\x01") + "\x02" + segment
+}
+
+func markFolderCacheUsed(usedCache *bool) {
+	if usedCache != nil {
+		*usedCache = true
+	}
+}
+
+func (p *GoogleDriveProvider) cachedFolderSet(key string) (driveFolderSet, bool) {
+	p.stateMu.Lock()
+	defer p.stateMu.Unlock()
+	cached, ok := p.folderCache[key]
+	if !ok || !cached.expiresAt.After(time.Now()) {
+		return driveFolderSet{}, false
+	}
+	return cloneDriveFolderSet(cached.set), true
+}
+
+func (p *GoogleDriveProvider) rememberFolderSet(key string, set driveFolderSet) {
+	if key == "" || set.createID == "" {
+		return
+	}
+	p.stateMu.Lock()
+	if p.folderCache == nil {
+		p.folderCache = map[string]cachedFolderSet{}
+	}
+	p.folderCache[key] = cachedFolderSet{set: cloneDriveFolderSet(set), expiresAt: time.Now().Add(time.Minute)}
+	p.stateMu.Unlock()
+}
+
+func (p *GoogleDriveProvider) invalidateFolderCache() {
+	p.stateMu.Lock()
+	p.folderCache = map[string]cachedFolderSet{}
+	p.stateMu.Unlock()
+}
+
 func (p *GoogleDriveProvider) resolveRootSet(ctx context.Context, createMissing bool) (driveFolderSet, error) {
+	return p.resolveRootSetMode(ctx, createMissing, true, nil)
+}
+
+func (p *GoogleDriveProvider) resolveRootSetMode(ctx context.Context, createMissing, useCache bool, usedCache *bool) (driveFolderSet, error) {
 	if p.rootFolder == "" || p.rootFolder == "root" {
 		return singleFolderSet("root"), nil
 	}
-	var file driveFile
-	if err := p.driveGet(ctx, "/drive/v3/files/"+url.PathEscape(p.rootFolder), url.Values{"fields": {"id,mimeType,trashed"}, "supportsAllDrives": {"true"}}, &file); err == nil && file.ID != "" {
-		return singleFolderSet(file.ID), nil
+	cacheKey := "root\x00" + p.rootFolder
+	if useCache {
+		if cached, ok := p.cachedFolderSet(cacheKey); ok {
+			markFolderCacheUsed(usedCache)
+			return cached, nil
+		}
 	}
-	return p.resolveNamedFolderSet(ctx, singleFolderSet("root"), p.rootFolder, createMissing)
+	if strings.Contains(p.rootFolder, "/") {
+		p.rootIsNamed.Store(true)
+	}
+	if !p.rootIsNamed.Load() {
+		var file driveFile
+		err := p.driveGet(ctx, "/drive/v3/files/"+url.PathEscape(p.rootFolder), url.Values{"fields": {"id,mimeType,trashed"}, "supportsAllDrives": {"true"}}, &file)
+		if err == nil && file.ID != "" {
+			set := singleFolderSet(file.ID)
+			if useCache {
+				p.rememberFolderSet(cacheKey, set)
+			}
+			return set, nil
+		}
+		if errors.Is(err, ErrNotFound) {
+			p.rootIsNamed.Store(true)
+		}
+	}
+	set, err := p.resolveNamedFolderSetMode(ctx, singleFolderSet("root"), p.rootFolder, createMissing, useCache, usedCache)
+	if err == nil && useCache {
+		p.rememberFolderSet(cacheKey, set)
+	}
+	return set, err
 }
 
 func (p *GoogleDriveProvider) resolveNamedFolderSet(ctx context.Context, parent driveFolderSet, folderPath string, createMissing bool) (driveFolderSet, error) {
+	return p.resolveNamedFolderSetMode(ctx, parent, folderPath, createMissing, true, nil)
+}
+
+func (p *GoogleDriveProvider) resolveNamedFolderSetMode(ctx context.Context, parent driveFolderSet, folderPath string, createMissing, useCache bool, usedCache *bool) (driveFolderSet, error) {
 	current := parent
 	for _, part := range strings.Split(strings.Trim(folderPath, "/"), "/") {
 		if part == "" {
 			continue
+		}
+		cacheKey := folderCacheKey(current.ids, part)
+		if useCache {
+			if cached, ok := p.cachedFolderSet(cacheKey); ok {
+				markFolderCacheUsed(usedCache)
+				current = cached
+				continue
+			}
 		}
 		matches, err := p.lookupChildren(ctx, current.ids, part, true)
 		if err != nil {
@@ -247,14 +356,21 @@ func (p *GoogleDriveProvider) resolveNamedFolderSet(ctx context.Context, parent 
 			matches = []driveFile{{ID: id, Name: part}}
 		}
 		current = folderSetFromMatches(matches)
+		if useCache {
+			p.rememberFolderSet(cacheKey, current)
+		}
 	}
 	return current, nil
 }
 func (p *GoogleDriveProvider) objectID(ctx context.Context, objectPath string, createParents bool) (driveFolderSet, string, error) {
+	return p.objectIDMode(ctx, objectPath, createParents, true, nil)
+}
+
+func (p *GoogleDriveProvider) objectIDMode(ctx context.Context, objectPath string, createParents, useCache bool, usedCache *bool) (driveFolderSet, string, error) {
 	if err := ValidateObjectPath(objectPath); err != nil {
 		return driveFolderSet{}, "", err
 	}
-	parent, err := p.resolveRootSet(ctx, createParents)
+	parent, err := p.resolveRootSetMode(ctx, createParents, useCache, usedCache)
 	if err != nil {
 		return driveFolderSet{}, "", err
 	}
@@ -262,7 +378,7 @@ func (p *GoogleDriveProvider) objectID(ctx context.Context, objectPath string, c
 	if dir == "." || dir == "/" {
 		return parent, path.Base(objectPath), nil
 	}
-	parent, err = p.resolveNamedFolderSet(ctx, parent, dir, createParents)
+	parent, err = p.resolveNamedFolderSetMode(ctx, parent, dir, createParents, useCache, usedCache)
 	if err != nil {
 		return driveFolderSet{}, "", err
 	}
@@ -310,6 +426,100 @@ func (p *GoogleDriveProvider) rememberObjectID(objectPath, id string) {
 	p.stateMu.Lock()
 	p.objectIDs[objectPath] = id
 	p.stateMu.Unlock()
+}
+
+func isImmutableDrivePath(objectPath string) bool {
+	for _, prefix := range []string{"media/", "media-g/", "stems/", "artwork/"} {
+		if strings.HasPrefix(objectPath, prefix) {
+			return true
+		}
+	}
+	return false
+}
+
+func (p *GoogleDriveProvider) cacheDriveMeta(objectPath string, file driveFile) {
+	if objectPath == snapshotObject || file.ID == "" {
+		return
+	}
+	size, _ := strconv.ParseInt(file.Size, 10, 64)
+	p.stateMu.Lock()
+	if p.metaCache == nil {
+		p.metaCache = map[string]cachedDriveMeta{}
+	}
+	ttl := 5 * time.Minute
+	if isImmutableDrivePath(objectPath) {
+		ttl = 30 * time.Minute
+	}
+	p.metaCache[objectPath] = cachedDriveMeta{id: file.ID, rev: driveRevision(file), size: size, expiresAt: time.Now().Add(ttl)}
+	p.stateMu.Unlock()
+}
+
+func (p *GoogleDriveProvider) invalidateObjectMeta(objectPath string) {
+	p.stateMu.Lock()
+	delete(p.metaCache, objectPath)
+	p.stateMu.Unlock()
+}
+
+func (p *GoogleDriveProvider) forgetObjectID(objectPath, id string) {
+	p.stateMu.Lock()
+	if id == "" || p.objectIDs[objectPath] == id {
+		delete(p.objectIDs, objectPath)
+	}
+	delete(p.metaCache, objectPath)
+	p.stateMu.Unlock()
+}
+
+// ExportMediaIndex returns the immutable media metadata that can be reused after a restart.
+func (p *GoogleDriveProvider) ExportMediaIndex() map[string]DriveIndexEntry {
+	p.stateMu.Lock()
+	defer p.stateMu.Unlock()
+	out := make(map[string]DriveIndexEntry, len(p.metaCache))
+	for objectPath, meta := range p.metaCache {
+		if !isImmutableDrivePath(objectPath) || meta.id == "" || meta.rev == "" {
+			continue
+		}
+		out[objectPath] = DriveIndexEntry{ID: meta.id, Rev: meta.rev, Size: meta.size}
+	}
+	return out
+}
+
+// ImportMediaIndex restores immutable media metadata persisted by an earlier run.
+func (p *GoogleDriveProvider) ImportMediaIndex(entries map[string]DriveIndexEntry) {
+	if len(entries) == 0 {
+		return
+	}
+	expiresAt := time.Now().Add(30 * time.Minute)
+	p.stateMu.Lock()
+	if p.objectIDs == nil {
+		p.objectIDs = map[string]string{}
+	}
+	if p.metaCache == nil {
+		p.metaCache = map[string]cachedDriveMeta{}
+	}
+	for objectPath, entry := range entries {
+		if ValidateObjectPath(objectPath) != nil || !isImmutableDrivePath(objectPath) || entry.ID == "" || entry.Rev == "" {
+			continue
+		}
+		if _, exists := p.objectIDs[objectPath]; !exists {
+			p.objectIDs[objectPath] = entry.ID
+		}
+		p.metaCache[objectPath] = cachedDriveMeta{id: entry.ID, rev: entry.Rev, size: entry.Size, expiresAt: expiresAt}
+	}
+	p.stateMu.Unlock()
+}
+
+// CachedStat returns fresh cached metadata for immutable media objects.
+func (p *GoogleDriveProvider) CachedStat(objectPath string) (rev string, size int64, ok bool) {
+	if !isImmutableDrivePath(objectPath) {
+		return "", 0, false
+	}
+	p.stateMu.Lock()
+	defer p.stateMu.Unlock()
+	cached, ok := p.metaCache[objectPath]
+	if !ok || !cached.expiresAt.After(time.Now()) {
+		return "", 0, false
+	}
+	return cached.rev, cached.size, true
 }
 
 // SetRememberedObjectIDs restores the per-path Drive file choices persisted in sync state.
@@ -406,16 +616,35 @@ func (p *GoogleDriveProvider) selectFile(objectPath string, candidates []driveFi
 	return chosen, nil
 }
 func (p *GoogleDriveProvider) fileCandidates(ctx context.Context, objectPath string) ([]driveFile, error) {
-	parent, name, err := p.objectID(ctx, objectPath, false)
+	return p.fileCandidatesMode(ctx, objectPath, true)
+}
+
+func (p *GoogleDriveProvider) fileCandidatesMode(ctx context.Context, objectPath string, useFolderCache bool) ([]driveFile, error) {
+	lookup := func(useCache bool) ([]driveFile, bool, error) {
+		usedCache := false
+		parent, name, err := p.objectIDMode(ctx, objectPath, false, useCache, &usedCache)
+		if err != nil {
+			return nil, usedCache, err
+		}
+		files, err := p.lookupChildren(ctx, parent.ids, name, false)
+		if err != nil {
+			return nil, usedCache, err
+		}
+		if len(files) == 0 {
+			return nil, usedCache, ErrNotFound
+		}
+		return files, usedCache, nil
+	}
+	files, usedCache, err := lookup(useFolderCache)
+	if errors.Is(err, ErrNotFound) && useFolderCache && usedCache {
+		p.invalidateFolderCache()
+		files, _, err = lookup(true)
+	}
+	if errors.Is(err, ErrNotFound) {
+		p.invalidateObjectMeta(objectPath)
+	}
 	if err != nil {
 		return nil, err
-	}
-	files, err := p.lookupChildren(ctx, parent.ids, name, false)
-	if err != nil {
-		return nil, err
-	}
-	if len(files) == 0 {
-		return nil, ErrNotFound
 	}
 	return files, nil
 }
@@ -424,7 +653,11 @@ func (p *GoogleDriveProvider) findFile(ctx context.Context, objectPath string) (
 	if err != nil {
 		return driveFile{}, err
 	}
-	return p.selectFile(objectPath, files)
+	file, err := p.selectFile(objectPath, files)
+	if err == nil {
+		p.cacheDriveMeta(objectPath, file)
+	}
+	return file, err
 }
 func driveObjectChoice(file driveFile) ObjectChoice {
 	size, _ := strconv.ParseInt(file.Size, 10, 64)
@@ -466,6 +699,28 @@ func (p *GoogleDriveProvider) ChooseObject(ctx context.Context, objectPath, id s
 	return ErrNotFound
 }
 func (p *GoogleDriveProvider) Stat(ctx context.Context, objectPath string) (string, int64, error) {
+	if err := ValidateObjectPath(objectPath); err != nil {
+		return "", 0, err
+	}
+	if objectPath != snapshotObject {
+		if id := p.rememberedObjectID(objectPath); id != "" {
+			var file driveFile
+			err := p.driveGet(ctx, "/drive/v3/files/"+url.PathEscape(id), url.Values{
+				"fields":            {"id,name,size,md5Checksum,createdTime,modifiedTime,headRevisionId,trashed"},
+				"supportsAllDrives": {"true"},
+			}, &file)
+			if err == nil && !file.Trashed {
+				size, _ := strconv.ParseInt(file.Size, 10, 64)
+				p.cacheDriveMeta(objectPath, file)
+				return driveRevision(file), size, nil
+			}
+			if errors.Is(err, ErrNotFound) || (err == nil && file.Trashed) {
+				p.forgetObjectID(objectPath, id)
+			} else if err != nil {
+				return "", 0, err
+			}
+		}
+	}
 	file, err := p.findFile(ctx, objectPath)
 	if err != nil {
 		return "", 0, err
@@ -473,16 +728,19 @@ func (p *GoogleDriveProvider) Stat(ctx context.Context, objectPath string) (stri
 	size, _ := strconv.ParseInt(file.Size, 10, 64)
 	return driveRevision(file), size, nil
 }
-func (p *GoogleDriveProvider) ReadRange(ctx context.Context, objectPath string, off, n int64) (io.ReadCloser, error) {
-	if n == 0 {
-		return emptyRangeReader(), nil
+
+func driveRangeHeaders(off, n int64) map[string]string {
+	headers := rangeHeader(off, n)
+	if headers == nil {
+		headers = map[string]string{}
 	}
-	file, err := p.findFile(ctx, objectPath)
-	if err != nil {
-		return nil, err
-	}
-	url := p.apiURL("/drive/v3/files/"+url.PathEscape(file.ID), url.Values{"alt": {"media"}, "supportsAllDrives": {"true"}})
-	resp, err := doAuthorized(ctx, p.client, p.tokens, http.MethodGet, url, nil, rangeHeader(off, n))
+	headers["Accept-Encoding"] = "identity"
+	return headers
+}
+
+func (p *GoogleDriveProvider) readRangeByID(ctx context.Context, id string, off, n int64) (io.ReadCloser, error) {
+	requestURL := p.apiURL("/drive/v3/files/"+url.PathEscape(id), url.Values{"alt": {"media"}, "supportsAllDrives": {"true"}})
+	resp, err := doAuthorized(ctx, p.client, p.tokens, http.MethodGet, requestURL, nil, driveRangeHeaders(off, n))
 	if err != nil {
 		return nil, err
 	}
@@ -491,6 +749,30 @@ func (p *GoogleDriveProvider) ReadRange(ctx context.Context, objectPath string, 
 		return nil, mapHTTPStatusError(resp, "Google Drive")
 	}
 	return resp.Body, nil
+}
+
+func (p *GoogleDriveProvider) ReadRange(ctx context.Context, objectPath string, off, n int64) (io.ReadCloser, error) {
+	if n == 0 {
+		return emptyRangeReader(), nil
+	}
+	if err := ValidateObjectPath(objectPath); err != nil {
+		return nil, err
+	}
+	if id := p.rememberedObjectID(objectPath); id != "" {
+		reader, err := p.readRangeByID(ctx, id, off, n)
+		if err == nil {
+			return reader, nil
+		}
+		if !errors.Is(err, ErrNotFound) {
+			return nil, err
+		}
+		p.forgetObjectID(objectPath, id)
+	}
+	file, err := p.findFile(ctx, objectPath)
+	if err != nil {
+		return nil, err
+	}
+	return p.readRangeByID(ctx, file.ID, off, n)
 }
 func multipartBody(metadata map[string]any, data []byte) (*bytes.Buffer, string, error) {
 	var body bytes.Buffer
@@ -581,6 +863,7 @@ func (p *GoogleDriveProvider) upload(ctx context.Context, objectPath string, dat
 	if err == nil {
 		p.rememberObjectID(objectPath, file.ID)
 		p.rememberOwnedObjectID(objectPath, file.ID)
+		p.cacheDriveMeta(objectPath, file)
 	}
 	return file, err
 }
@@ -598,6 +881,9 @@ func (p *GoogleDriveProvider) Put(ctx context.Context, objectPath string, r io.R
 			return "", statErr
 		}
 		file, err := p.upload(ctx, objectPath, data, true, "")
+		if err != nil {
+			p.invalidateObjectMeta(objectPath)
+		}
 		return driveRevision(file), err
 	}
 	if statErr != nil {
@@ -608,6 +894,9 @@ func (p *GoogleDriveProvider) Put(ctx context.Context, objectPath string, r io.R
 		return "", ErrConflict
 	}
 	file, err := p.upload(ctx, objectPath, data, false, existing.ID)
+	if err != nil {
+		p.invalidateObjectMeta(objectPath)
+	}
 	return driveRevision(file), err
 }
 func (p *GoogleDriveProvider) childFolders(ctx context.Context, parentIDs []string) ([]driveFile, error) {
@@ -622,14 +911,24 @@ func (p *GoogleDriveProvider) childFolders(ctx context.Context, parentIDs []stri
 	return dedupeDriveFiles(out), nil
 }
 func (p *GoogleDriveProvider) resolveObjectFolder(ctx context.Context, objectPath string) (driveFolderSet, error) {
-	parent, err := p.resolveRootSet(ctx, false)
-	if err != nil {
-		return driveFolderSet{}, err
+	resolve := func() (driveFolderSet, bool, error) {
+		usedCache := false
+		parent, err := p.resolveRootSetMode(ctx, false, true, &usedCache)
+		if err != nil {
+			return driveFolderSet{}, usedCache, err
+		}
+		if strings.Trim(objectPath, "/") == "" {
+			return parent, usedCache, nil
+		}
+		folder, err := p.resolveNamedFolderSetMode(ctx, parent, objectPath, false, true, &usedCache)
+		return folder, usedCache, err
 	}
-	if strings.Trim(objectPath, "/") == "" {
-		return parent, nil
+	folder, usedCache, err := resolve()
+	if errors.Is(err, ErrNotFound) && usedCache {
+		p.invalidateFolderCache()
+		folder, _, err = resolve()
 	}
-	return p.resolveNamedFolderSet(ctx, parent, objectPath, false)
+	return folder, err
 }
 func (p *GoogleDriveProvider) ListDirs(ctx context.Context, objectPath string) ([]Dir, error) {
 	parent, err := p.resolveObjectFolder(ctx, objectPath)
@@ -686,7 +985,7 @@ func (p *GoogleDriveProvider) driveChildrenPage(ctx context.Context, parentID, p
 // paths cannot distinguish duplicate Drive folders, but recursive reconciliation
 // still sees the files in each of them.
 func (p *GoogleDriveProvider) driveListingFolderIDs(ctx context.Context, objectPath string) ([]string, error) {
-	root, err := p.resolveRootSet(ctx, false)
+	root, err := p.resolveRootSetMode(ctx, false, false, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -758,6 +1057,7 @@ func (p *GoogleDriveProvider) ListFiles(ctx context.Context, objectPath string, 
 	if err := validatePrefix(objectPath); err != nil {
 		return err
 	}
+	p.invalidateFolderCache()
 	roots, err := p.driveListingFolderIDs(ctx, objectPath)
 	if err != nil {
 		return err
@@ -799,12 +1099,183 @@ func (p *GoogleDriveProvider) ListFiles(ctx context.Context, objectPath string, 
 		if err != nil {
 			return err
 		}
+		p.cacheDriveMeta(objectPath, selected)
 		size, _ := strconv.ParseInt(selected.Size, 10, 64)
 		if err := add(ListedFile{Path: objectPath, Size: size, Revision: driveRevision(selected)}); err != nil {
 			return err
 		}
 	}
 	return flush()
+}
+
+type driveWarmFolder struct {
+	id     string
+	prefix string
+}
+
+func runDriveWarmJobs(ctx context.Context, count int, run func(int)) {
+	if count == 0 {
+		return
+	}
+	workers := min(8, count)
+	var next atomic.Int64
+	var wg sync.WaitGroup
+	for worker := 0; worker < workers; worker++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for {
+				if ctx.Err() != nil {
+					return
+				}
+				index := int(next.Add(1) - 1)
+				if index >= count {
+					return
+				}
+				run(index)
+			}
+		}()
+	}
+	wg.Wait()
+}
+
+func (p *GoogleDriveProvider) warmFolderChildren(ctx context.Context, parentID string) ([]driveFile, error) {
+	out := []driveFile{}
+	pageToken := ""
+	for {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		page, err := p.driveChildrenPage(ctx, parentID, pageToken, 1000, "", false)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, page.Files...)
+		pageToken = page.NextPageToken
+		if pageToken == "" {
+			return out, nil
+		}
+	}
+}
+
+func (p *GoogleDriveProvider) warmTopLevelFolders(ctx context.Context, root driveFolderSet, names []string) (map[string][]driveFile, error) {
+	type lookup struct {
+		parentID string
+		name     string
+	}
+	type result struct {
+		name  string
+		files []driveFile
+		err   error
+	}
+	lookups := []lookup{}
+	for _, parentID := range root.ids {
+		for _, name := range names {
+			lookups = append(lookups, lookup{parentID: parentID, name: name})
+		}
+	}
+	results := make([]result, len(lookups))
+	runDriveWarmJobs(ctx, len(lookups), func(index int) {
+		lookup := lookups[index]
+		files, err := p.lookupChildren(ctx, []string{lookup.parentID}, lookup.name, true)
+		results[index] = result{name: lookup.name, files: files, err: err}
+	})
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	out := map[string][]driveFile{}
+	for _, result := range results {
+		if result.err != nil {
+			return nil, result.err
+		}
+		out[result.name] = append(out[result.name], result.files...)
+	}
+	for name, files := range out {
+		out[name] = dedupeDriveFiles(files)
+	}
+	return out, nil
+}
+
+func (p *GoogleDriveProvider) warmDriveTrees(ctx context.Context, folders []string, rootsByFolder map[string][]driveFile) error {
+	pending := []driveWarmFolder{}
+	seen := map[string]bool{}
+	for _, folder := range folders {
+		for _, root := range rootsByFolder[folder] {
+			key := root.ID + "\x00" + folder
+			if root.ID == "" || seen[key] {
+				continue
+			}
+			seen[key] = true
+			pending = append(pending, driveWarmFolder{id: root.ID, prefix: folder})
+		}
+	}
+	if len(pending) == 0 {
+		return nil
+	}
+	candidates := map[string][]driveFile{}
+	for len(pending) != 0 {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		type result struct {
+			folder driveWarmFolder
+			files  []driveFile
+			err    error
+		}
+		results := make([]result, len(pending))
+		runDriveWarmJobs(ctx, len(pending), func(index int) {
+			folder := pending[index]
+			files, err := p.warmFolderChildren(ctx, folder.id)
+			results[index] = result{folder: folder, files: files, err: err}
+		})
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		pending = nil
+		for _, result := range results {
+			if result.err != nil {
+				return result.err
+			}
+			for _, file := range result.files {
+				relative := joinListedPath(result.folder.prefix, file.Name)
+				if file.MIMEType == driveFolderMIME {
+					key := file.ID + "\x00" + relative
+					if file.ID != "" && !seen[key] {
+						seen[key] = true
+						pending = append(pending, driveWarmFolder{id: file.ID, prefix: relative})
+					}
+					continue
+				}
+				if ValidateObjectPath(relative) == nil && isImmutableDrivePath(relative) {
+					candidates[relative] = append(candidates[relative], file)
+				}
+			}
+		}
+	}
+	for objectPath, files := range candidates {
+		selected, err := p.selectFile(objectPath, dedupeDriveFiles(files))
+		if err == nil {
+			p.cacheDriveMeta(objectPath, selected)
+		}
+	}
+	return nil
+}
+
+// WarmMediaIndex indexes the immutable media trees so later playback can use
+// remembered Drive IDs without folder traversal. Missing trees are simply absent.
+func (p *GoogleDriveProvider) WarmMediaIndex(ctx context.Context) {
+	root, err := p.resolveRootSetMode(ctx, false, true, nil)
+	if err != nil {
+		return
+	}
+	folders, err := p.warmTopLevelFolders(ctx, root, []string{"media", "media-g", "stems", "artwork"})
+	if err != nil {
+		return
+	}
+	if err := p.warmDriveTrees(ctx, []string{"media"}, folders); err != nil {
+		return
+	}
+	_ = p.warmDriveTrees(ctx, []string{"media-g", "stems", "artwork"}, folders)
 }
 
 func driveAccountID(ctx context.Context, client *http.Client, token string) (string, error) {
@@ -836,6 +1307,7 @@ func (p *GoogleDriveProvider) deleteByID(ctx context.Context, id string) error {
 // DeleteFolderIfEmpty deletes every Drive folder represented by a logical path,
 // but only when that individual folder has no remaining children.
 func (p *GoogleDriveProvider) DeleteFolderIfEmpty(ctx context.Context, objectPath string) error {
+	p.invalidateFolderCache()
 	if objectPath == "" && (p.rootFolder == "" || p.rootFolder == "root") {
 		return fmt.Errorf("refusing to delete the Google Drive root")
 	}
@@ -858,6 +1330,7 @@ func (p *GoogleDriveProvider) DeleteFolderIfEmpty(ctx context.Context, objectPat
 			return err
 		}
 	}
+	p.invalidateFolderCache()
 	return nil
 }
 
@@ -865,14 +1338,17 @@ func (p *GoogleDriveProvider) Delete(ctx context.Context, objectPath string) err
 	if objectPath == "" {
 		return p.DeleteFolderIfEmpty(ctx, objectPath)
 	}
+	p.invalidateFolderCache()
+	p.invalidateObjectMeta(objectPath)
 	// Reading a replacement at the same path must never make that replacement
 	// owned. Only files OpenKara created or deliberately overwrote are deleted.
 	id := p.rememberedOwnedObjectID(objectPath)
 	if id == "" {
 		return nil
 	}
-	candidates, err := p.fileCandidates(ctx, objectPath)
+	candidates, err := p.fileCandidatesMode(ctx, objectPath, false)
 	if errors.Is(err, ErrNotFound) {
+		p.forgetObjectID(objectPath, id)
 		return nil
 	}
 	if err != nil {
@@ -880,7 +1356,11 @@ func (p *GoogleDriveProvider) Delete(ctx context.Context, objectPath string) err
 	}
 	for _, file := range candidates {
 		if file.ID == id {
-			return p.deleteByID(ctx, id)
+			err := p.deleteByID(ctx, id)
+			if err == nil {
+				p.forgetObjectID(objectPath, id)
+			}
+			return err
 		}
 	}
 	return nil

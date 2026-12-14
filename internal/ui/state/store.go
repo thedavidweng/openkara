@@ -370,6 +370,17 @@ func newStore(services *app.Services, post MainThreadPoster, watchers bool, syst
 			playback := s.Playback.Get()
 			return PlaybackMediaKeyFor(playback, playback.PositionMS)
 		}, s.handlePlaybackMediaKey)
+		ui.Watch(func() string {
+			ids := s.SelectedSongIDs.Get()
+			if len(ids) == 1 {
+				return ids[0]
+			}
+			return ""
+		}, func(songID, _ string) {
+			if songID != "" && s.Services != nil && s.Services.Audio != nil {
+				s.Services.Audio.PrefetchSong(songID)
+			}
+		})
 	}
 	return s
 }
