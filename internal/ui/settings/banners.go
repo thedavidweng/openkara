@@ -135,7 +135,7 @@ func bootstrapBannerSpec(store *appstate.Store) *bannerSpec {
 		spec.title, spec.progress = tr(store, "bootstrap.downloadingModel"), byteProgress(bootstrap.DownloadedBytes, bootstrap.TotalBytes)
 	case model.ModelBootstrapOutdated:
 		spec.title, spec.message = tr(store, "bootstrap.outdatedModel"), tr(store, "bootstrap.outdatedModelHint")
-		spec.actionLabel = tr(store, "settings.dangerZone.deleteModelButton")
+		spec.actionLabel = tr(store, "settings.modelUpdate.updateButton")
 		spec.actionFn = func() {
 			if store.Services == nil || store.Services.Separator == nil {
 				return
@@ -145,15 +145,11 @@ func bootstrapBannerSpec(store *appstate.Store) *bannerSpec {
 				cfg := store.Services.Config.Config()
 				variant = cfg.EffectiveModelVariant()
 			}
-			runtimeReady := store.RuntimeStatus.Peek().State == model.RuntimeReady
-			store.Run(tr(store, "settings.dangerZone.deleteModelButton"), func(ctx context.Context) error {
+			store.Run(tr(store, "settings.modelUpdate.updateButton"), func(ctx context.Context) error {
 				if err := store.Services.Separator.DeleteModel(ctx, variant); err != nil {
 					return err
 				}
-				if runtimeReady {
-					return store.Services.Separator.EnsureModel(ctx, variant)
-				}
-				return nil
+				return store.Services.Separator.EnsureModel(ctx, variant)
 			})
 		}
 		spec.secondaryLabel = tr(store, "settings.streaming.replacementNotice.openSettings")
@@ -207,9 +203,6 @@ func runtimeBannerSpec(store *appstate.Store) *bannerSpec {
 	case model.RuntimeActivationFailedPreviousRestored:
 		spec.title, spec.alert = tr(store, "settings.runtime.banner.activationFailed"), true
 		spec.dismissKey = "runtime_activation_failed:" + status.Version
-	case model.RuntimeMissing:
-		spec.title, spec.message = tr(store, "settings.runtime.banner.runtimeRequired"), tr(store, "settings.runtime.banner.runtimeRequiredHint")
-		spec.dismissKey = "runtime_required"
 	case model.RuntimeDownloading, model.RuntimeDownloadingCandidate:
 		titleKey := "settings.runtime.banner.downloadingRuntime"
 		if status.State == model.RuntimeDownloadingCandidate {

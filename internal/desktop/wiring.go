@@ -211,8 +211,19 @@ func wireEvents(store *appstate.Store) {
 					}
 				})
 			},
-			Model:   func(status model.ModelBootstrapStatus) { store.Dispatch(func() { store.ModelBootstrap.Set(status) }) },
-			Runtime: func(status model.RuntimeStatus) { store.Dispatch(func() { store.RuntimeStatus.Set(status) }) },
+			Model: func(status model.ModelBootstrapStatus) { store.Dispatch(func() { store.ModelBootstrap.Set(status) }) },
+			Runtime: func() func(model.RuntimeStatus) {
+				notifiedMissing := false
+				return func(status model.RuntimeStatus) {
+					store.Dispatch(func() {
+						store.RuntimeStatus.Set(status)
+						if status.State == model.RuntimeMissing && !notifiedMissing && !slices.Contains(store.DismissedBanners.Peek(), "runtime_required") {
+							notifiedMissing = true
+							store.Notify(appstate.ToastInfo, store.T("settings.runtime.banner.runtimeRequired"), store.T("settings.runtime.banner.runtimeRequiredHint"))
+						}
+					})
+				}
+			}(),
 			CatalogUnsupported: func(string) {
 				store.Dispatch(func() { store.CatalogUpgradeRequired.Set(true) })
 			},

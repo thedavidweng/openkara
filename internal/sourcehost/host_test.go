@@ -594,3 +594,58 @@ func TestSensitiveFieldNameUnicode(t *testing.T) {
 		}
 	}
 }
+
+func TestRefreshRegistriesDoesNotBlockSetSourceEnabled(t *testing.T) {
+	started := make(chan struct{}, 1)
+	release := make(chan struct{})
+	fixture := startRegistry(t, pluginSource, nil)
+	h := newTestHost(t)
+	installFixture(t, h, fixture)
+	// Replace HTTP doer with one that blocks on registry refresh.
+	h.http = &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		select {
+		case started <- struct{}{}:
+		default:
+		}
+		<-release
+		return http.DefaultTransport.RoundTrip(req)
+	})}
+
+	ctx := context.Background()
+	refreshDone := make(chan error, 1)
+	go func() {
+		_, err := h.RefreshRegistries(ctx)
+		refreshDone <- err
+	}()
+	select {
+	case <-started:
+	case <-time.After(2 * time.Second):
+		t.Fatal("RefreshRegistries did not start HTTP request")
+	}
+
+	// SetSourceEnabled and ListSources must complete immediately while RefreshRegistries is mid-HTTP.
+	done := make(chan error, 1)
+	go func() {
+		if err := h.SetSourceEnabled(ctx, "fixture", false); err != nil {
+			done <- err
+			return
+		}
+		_, err := h.ListSources(ctx)
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("SetSourceEnabled/ListSources failed during RefreshRegistries: %v", err)
+		}
+	case <-time.After(500 * time.Millisecond):
+		close(release)
+		t.Fatal("SetSourceEnabled/ListSources blocked while RefreshRegistries held mutex over HTTP")
+	}
+	close(release)
+	<-refreshDone
+}
+
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (fn roundTripFunc) RoundTrip(req *http.Request) (*http.Response, error) { return fn(req) }

@@ -16,6 +16,7 @@ import (
 	"github.com/thedavidweng/openkara/internal/audio"
 	"github.com/thedavidweng/openkara/internal/cdg"
 	"github.com/thedavidweng/openkara/internal/config"
+	"github.com/thedavidweng/openkara/internal/credentials"
 	"github.com/thedavidweng/openkara/internal/i18n"
 	"github.com/thedavidweng/openkara/internal/library"
 	"github.com/thedavidweng/openkara/internal/model"
@@ -448,4 +449,39 @@ func TestRefreshLibraryLoadsStoredSeparations(t *testing.T) {
 		}
 	}
 	t.Fatalf("stored separations were not loaded: %#v", store.SeparationProgress.Peek())
+}
+
+func TestSetSourceEnabledUpdatesOptimistically(t *testing.T) {
+	host, err := sourcehost.New(sourcehost.Options{
+		DataRoot:    t.TempDir(),
+		Credentials: credentials.NewMemoryStore(),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	poster := &queuedPoster{}
+	store := NewStore(&app.Services{SourceHost: host}, poster.post)
+	store.StreamingSources.Set([]model.StreamingSource{
+		{SourceID: "demo", Name: "Demo", Enabled: false, State: model.SourceDisabled},
+	})
+	store.StreamingSessions.Set(map[string]model.StreamingSession{
+		"demo": {SourceID: "demo", SignedIn: true},
+	})
+
+	store.SetSourceEnabled("demo", true)
+	poster.drain()
+	got := store.StreamingSources.Peek()
+	if len(got) != 1 || !got[0].Enabled || got[0].State != model.SourceReady {
+		t.Fatalf("expected immediate optimistic enable, got %+v", got)
+	}
+
+	store.SetSourceEnabled("demo", false)
+	poster.drain()
+	got = store.StreamingSources.Peek()
+	if len(got) != 1 || got[0].Enabled || got[0].State != model.SourceDisabled {
+		t.Fatalf("expected immediate optimistic disable, got %+v", got)
+	}
+	if sess := store.StreamingSessions.Peek()["demo"]; sess.SignedIn {
+		t.Fatalf("expected session cleared immediately on disable, got %+v", sess)
+	}
 }

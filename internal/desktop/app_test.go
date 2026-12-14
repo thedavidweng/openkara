@@ -594,3 +594,37 @@ func TestSettingsViewExposesAccessibilityTree(t *testing.T) {
 		t.Fatalf("settings view untracked signal reads: %v", got)
 	}
 }
+
+func TestRuntimeMissingNotifiesOnceViaInfoToast(t *testing.T) {
+	appData := t.TempDir()
+	// Pre-create a model file so BootstrapStartup stays in Outdated without hitting the network.
+	modelPath := filepath.Join(appData, "models", string(model.ModelVariantHtdemucs)+".onnx")
+	if err := os.MkdirAll(filepath.Dir(modelPath), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(modelPath, []byte("legacy"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	sep := separator.NewService(separator.ServiceOptions{AppDataDir: appData})
+	services := &app.Services{I18n: i18n.Must("en"), Separator: sep}
+	store := appstate.NewStore(services, func(fn func()) { fn() })
+	wireEvents(store)
+
+	if err := sep.BootstrapStartup(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	// Running BootstrapStartup a second time must not duplicate the info toast.
+	if err := sep.BootstrapStartup(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	toasts := store.Toasts.Peek()
+	found := 0
+	for _, toast := range toasts {
+		if toast.Kind == appstate.ToastInfo && toast.Title == store.T("settings.runtime.banner.runtimeRequired") {
+			found++
+		}
+	}
+	if found != 1 {
+		t.Fatalf("expected exactly 1 RuntimeMissing info toast, got %d (%+v)", found, toasts)
+	}
+}

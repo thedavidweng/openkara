@@ -954,6 +954,9 @@ func (s *Service) DeleteModel(ctx context.Context, variant model.ModelVariant) e
 	if err := os.Remove(modelMetaPath(path)); err != nil && !os.IsNotExist(err) {
 		return err
 	}
+	if err := os.Remove(path + ".verified.json"); err != nil && !os.IsNotExist(err) {
+		return err
+	}
 	if variant == s.modelVariant() {
 		s.publishModelBootstrap(s.CurrentModelBootstrapStatus())
 	}

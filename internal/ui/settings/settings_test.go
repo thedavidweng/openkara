@@ -3,6 +3,7 @@ package settings
 import (
 	"context"
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -26,6 +27,10 @@ import (
 	"github.com/thedavidweng/openkara/internal/sourcehost"
 	appstate "github.com/thedavidweng/openkara/internal/ui/state"
 )
+
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (fn roundTripFunc) RoundTrip(req *http.Request) (*http.Response, error) { return fn(req) }
 
 func testStore(t *testing.T) *appstate.Store {
 	t.Helper()
@@ -513,6 +518,7 @@ func TestMissingLibraryRetryShowsInlineError(t *testing.T) {
 
 func TestBannerHostBootstrapStates(t *testing.T) {
 	store := testStore(t)
+	store.RuntimeStatus.Set(model.RuntimeStatus{State: model.RuntimeActivationFailedPreviousRestored, Version: "1.0.0"})
 	tester := ui.NewTester(func() { BannerHost(store) }, 1100, 200)
 	defer tester.Close()
 	frame(t, tester)
@@ -521,7 +527,8 @@ func TestBannerHostBootstrapStates(t *testing.T) {
 	if !tester.HasText("AI separation model required for karaoke mode.") || !tester.HasText("Downloading in background...") {
 		t.Fatalf("pending model banner missing; texts: %v", tester.Texts())
 	}
-	if tester.HasText("Separation engine required for AI stem separation.") {
+	const activation = "The engine update failed to activate; the previous engine was restored."
+	if tester.HasText(activation) {
 		t.Fatalf("pending model banner stacked with the lower-priority runtime banner; texts: %v", tester.Texts())
 	}
 	if _, ok := tester.AccessByRole(ui.RoleStatus, ""); !ok {
@@ -537,7 +544,7 @@ func TestBannerHostBootstrapStates(t *testing.T) {
 	if tester.HasText("The installed separation model is from an older version of OpenKara and cannot be used.") {
 		t.Fatalf("model banner should clear once ready")
 	}
-	if !tester.HasText("Separation engine required for AI stem separation.") {
+	if !tester.HasText(activation) {
 		t.Fatalf("lower-priority runtime banner should appear once the model banner clears; texts: %v", tester.Texts())
 	}
 }
@@ -546,6 +553,7 @@ func TestBannerHostSinglePriorityAndDismissalRevealsNext(t *testing.T) {
 	store := testStore(t)
 	store.CatalogUpgradeRequired.Set(true)
 	store.StreamingSources.Set([]model.StreamingSource{{SourceID: "one", Name: "One", LastError: &model.HostError{Code: "auth_expired", Message: "expired"}}})
+	store.RuntimeStatus.Set(model.RuntimeStatus{State: model.RuntimeActivationFailedPreviousRestored, Version: "2.0.0"})
 	store.SourceReplacementNotice.Set([]model.RetiredSource{{SourceID: "old", Name: "Old", Version: "1.0.0"}})
 	tester := ui.NewTester(func() { BannerHost(store) }, 1100, 240)
 	defer tester.Close()
@@ -554,11 +562,11 @@ func TestBannerHostSinglePriorityAndDismissalRevealsNext(t *testing.T) {
 	const catalog = "This catalog requires a newer OpenKara version. Update OpenKara to continue."
 	const streaming = "Sign-in failed: expired"
 	const pending = "AI separation model required for karaoke mode."
-	const runtimeRequired = "Separation engine required for AI stem separation."
+	const runtimeAlert = "The engine update failed to activate; the previous engine was restored."
 	const replacement = "Streaming Sources need replacement"
 	assertOnly := func(want string) {
 		t.Helper()
-		for _, text := range []string{catalog, streaming, pending, runtimeRequired, replacement} {
+		for _, text := range []string{catalog, streaming, pending, runtimeAlert, replacement} {
 			if text == want && !tester.HasText(text) {
 				t.Fatalf("banner %q missing; texts: %v", text, tester.Texts())
 			}
@@ -576,7 +584,7 @@ func TestBannerHostSinglePriorityAndDismissalRevealsNext(t *testing.T) {
 	assertOnly(pending)
 	store.ModelBootstrap.Set(model.ModelBootstrapStatus{State: model.ModelBootstrapReady})
 	frame(t, tester)
-	assertOnly(runtimeRequired)
+	assertOnly(runtimeAlert)
 	if err := tester.Click("Close"); err != nil {
 		t.Fatalf("dismiss runtime banner: %v", err)
 	}
@@ -597,14 +605,17 @@ func TestBannerHostOutdatedModelDeleteAndSettingsActions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	sep := separator.NewService(separator.ServiceOptions{AppDataDir: appData})
+	offlineClient := &http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
+		return nil, errors.New("offline test")
+	})}
+	sep := separator.NewService(separator.ServiceOptions{AppDataDir: appData, HTTPClient: offlineClient})
 	store := appstate.NewStore(&app.Services{I18n: i18n.Must("en"), Config: cfg, Separator: sep}, func(fn func()) { fn() })
 	store.ModelBootstrap.Set(model.ModelBootstrapStatus{State: model.ModelBootstrapOutdated})
 	tester := ui.NewTester(func() { BannerHost(store) }, 1100, 200)
 	defer tester.Close()
 	frame(t, tester)
-	if err := tester.Click("Delete Model"); err != nil {
-		t.Fatalf("delete model action missing: %v; texts: %v", err, tester.Texts())
+	if err := tester.Click("Update"); err != nil {
+		t.Fatalf("update model action missing: %v; texts: %v", err, tester.Texts())
 	}
 	deleted := false
 	for deadline := time.Now().Add(time.Second); time.Now().Before(deadline); time.Sleep(time.Millisecond) {
@@ -614,7 +625,7 @@ func TestBannerHostOutdatedModelDeleteAndSettingsActions(t *testing.T) {
 		}
 	}
 	if !deleted {
-		t.Fatal("delete model action did not remove the outdated model")
+		t.Fatal("update model action did not remove the outdated model")
 	}
 	if err := tester.Click("Open Settings"); err != nil {
 		t.Fatalf("open settings action missing: %v", err)
@@ -633,29 +644,16 @@ func TestBannerHostInformationBannersCloseForGood(t *testing.T) {
 	}
 	store := appstate.NewStore(&app.Services{I18n: i18n.Must("en"), Config: cfg}, func(fn func()) { fn() })
 	store.ModelBootstrap.Set(model.ModelBootstrapStatus{State: model.ModelBootstrapReady})
+	store.RuntimeStatus.Set(model.RuntimeStatus{State: model.RuntimeActivationFailedPreviousRestored, Version: "2.0.0"})
 	tester := ui.NewTester(func() { BannerHost(store) }, 1100, 200)
 	defer tester.Close()
-	frame(t, tester)
-	const missing = "Separation engine required for AI stem separation."
-	if !tester.HasText(missing) {
-		t.Fatalf("missing-engine banner absent; texts: %v", tester.Texts())
-	}
-	if info, ok := tester.AccessNamed("Close"); !ok || info.Role != ui.RoleButton {
-		t.Fatalf("missing-engine banner has no named close button: %#v", info)
-	}
-	if err := tester.Click("Close"); err != nil {
-		t.Fatal(err)
-	}
-	frame(t, tester)
-	if tester.HasText(missing) {
-		t.Fatalf("close did not hide the banner; texts: %v", tester.Texts())
-	}
-
-	store.RuntimeStatus.Set(model.RuntimeStatus{State: model.RuntimeActivationFailedPreviousRestored, Version: "2.0.0"})
 	frame(t, tester)
 	const activation = "The engine update failed to activate; the previous engine was restored."
 	if !tester.HasText(activation) {
 		t.Fatalf("activation failure banner absent; texts: %v", tester.Texts())
+	}
+	if info, ok := tester.AccessNamed("Close"); !ok || info.Role != ui.RoleButton {
+		t.Fatalf("activation failure banner has no named close button: %#v", info)
 	}
 	if err := tester.Click("Close"); err != nil {
 		t.Fatal(err)
@@ -673,10 +671,6 @@ func TestBannerHostInformationBannersCloseForGood(t *testing.T) {
 	fresh.ModelBootstrap.Set(model.ModelBootstrapStatus{State: model.ModelBootstrapReady})
 	freshTester := ui.NewTester(func() { BannerHost(fresh) }, 1100, 200)
 	defer freshTester.Close()
-	frame(t, freshTester)
-	if freshTester.HasText(missing) {
-		t.Fatalf("dismissed missing-engine banner came back after reload; texts: %v", freshTester.Texts())
-	}
 	fresh.RuntimeStatus.Set(model.RuntimeStatus{State: model.RuntimeActivationFailedPreviousRestored, Version: "2.0.0"})
 	frame(t, freshTester)
 	if freshTester.HasText(activation) {
@@ -697,12 +691,13 @@ func TestBannerHostCloseReturnsWhenPersistenceFails(t *testing.T) {
 	}
 	store := appstate.NewStore(&app.Services{I18n: i18n.Must("en"), Config: cfg}, func(fn func()) { fn() })
 	store.ModelBootstrap.Set(model.ModelBootstrapStatus{State: model.ModelBootstrapReady})
+	store.RuntimeStatus.Set(model.RuntimeStatus{State: model.RuntimeActivationFailedPreviousRestored, Version: "2.0.0"})
 	tester := ui.NewTester(func() { BannerHost(store) }, 1100, 200)
 	defer tester.Close()
 	frame(t, tester)
-	const missing = "Separation engine required for AI stem separation."
-	if !tester.HasText(missing) {
-		t.Fatalf("missing-engine banner absent; texts: %v", tester.Texts())
+	const activation = "The engine update failed to activate; the previous engine was restored."
+	if !tester.HasText(activation) {
+		t.Fatalf("activation failure banner absent; texts: %v", tester.Texts())
 	}
 	if err := os.RemoveAll(dir); err != nil {
 		t.Fatal(err)
@@ -714,7 +709,7 @@ func TestBannerHostCloseReturnsWhenPersistenceFails(t *testing.T) {
 		t.Fatal(err)
 	}
 	frame(t, tester)
-	if !tester.HasText(missing) {
+	if !tester.HasText(activation) {
 		t.Fatal("failed dismissal hid the banner without a way to retry")
 	}
 	if err := os.Remove(dir); err != nil {
@@ -882,8 +877,8 @@ func TestBannerHostRuntimeStatesMatchMain(t *testing.T) {
 
 	store.RuntimeStatus.Set(model.RuntimeStatus{State: model.RuntimeMissing})
 	frame(t, tester)
-	if !tester.HasText("Separation engine required for AI stem separation.") {
-		t.Fatalf("missing runtime copy missing; texts: %v", tester.Texts())
+	if tester.HasText("Separation engine required for AI stem separation.") {
+		t.Fatalf("missing runtime should not render a persistent top banner; texts: %v", tester.Texts())
 	}
 
 	store.RuntimeStatus.Set(model.RuntimeStatus{State: model.RuntimeCandidateReadyRestartRequired})
