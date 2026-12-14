@@ -3,14 +3,19 @@ package remote
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/thedavidweng/openkara/internal/config"
+	"github.com/thedavidweng/openkara/internal/model"
 )
 
 type drivePerfRequests struct {
@@ -20,6 +25,11 @@ type drivePerfRequests struct {
 	list           int
 	acceptEncoding []string
 	ranges         []string
+	listDelayNanos atomic.Int64
+}
+
+func (c *drivePerfRequests) setListDelay(delay time.Duration) {
+	c.listDelayNanos.Store(int64(delay))
 }
 
 func (c *drivePerfRequests) handler(fake *fakeDrive, beforeMedia func(http.ResponseWriter, *http.Request) bool) http.Handler {
@@ -39,6 +49,40 @@ func (c *drivePerfRequests) handler(fake *fakeDrive, beforeMedia func(http.Respo
 		}
 		c.mu.Unlock()
 		if isMedia && beforeMedia != nil && beforeMedia(w, r) {
+			return
+		}
+		if r.Method == http.MethodGet && r.URL.Path == "/drive/v3/files" {
+			if delay := time.Duration(c.listDelayNanos.Load()); delay != 0 {
+				timer := time.NewTimer(delay)
+				select {
+				case <-timer.C:
+				case <-r.Context().Done():
+					timer.Stop()
+					return
+				}
+			}
+			recorder := httptest.NewRecorder()
+			fake.serveHTTP(recorder, r)
+			if recorder.Code == http.StatusOK {
+				var payload map[string]any
+				if json.Unmarshal(recorder.Body.Bytes(), &payload) == nil {
+					if files, ok := payload["files"].([]any); ok {
+						fake.mu.Lock()
+						for _, value := range files {
+							file, _ := value.(map[string]any)
+							id, _ := file["id"].(string)
+							if source := fake.files[id]; source != nil {
+								file["mimeType"] = source.mimeType
+							}
+						}
+						fake.mu.Unlock()
+					}
+					_ = json.NewEncoder(w).Encode(payload)
+					return
+				}
+			}
+			w.WriteHeader(recorder.Code)
+			_, _ = w.Write(recorder.Body.Bytes())
 			return
 		}
 		fake.serveHTTP(w, r)
@@ -402,5 +446,178 @@ func TestNewRemoteHTTPClientTransportTune(t *testing.T) {
 	}
 	if transport.MaxIdleConns != 64 || transport.MaxIdleConnsPerHost != 32 || transport.MaxConnsPerHost != 32 || transport.IdleConnTimeout != 90*time.Second || !transport.ForceAttemptHTTP2 || transport.TLSHandshakeTimeout != 10*time.Second || transport.ResponseHeaderTimeout != 20*time.Second {
 		t.Fatalf("untuned transport %+v", transport)
+	}
+}
+
+func TestGoogleDriveMediaIndexExportImportRoundTrip(t *testing.T) {
+	fake, provider, counts := newPerfDriveProvider(t, nil)
+	_, id := addPerfSong(fake)
+	provider.WarmMediaIndex(context.Background())
+	entries := provider.ExportMediaIndex()
+	entry, ok := entries["media/song.mp3"]
+	if !ok || entry.ID != id || entry.Rev != "rev-"+id || entry.Size != int64(len("song-data")) {
+		t.Fatalf("exported entry %+v ok=%v, want id %s", entry, ok, id)
+	}
+
+	restarted := NewGoogleDriveProvider("root", staticTokenProvider("token"), provider.client)
+	restarted.ImportMediaIndex(entries)
+	counts.reset()
+	rev, size, ok := restarted.CachedStat("media/song.mp3")
+	if !ok || rev != entry.Rev || size != entry.Size {
+		t.Fatalf("imported cached stat rev=%q size=%d ok=%v", rev, size, ok)
+	}
+	reader, err := restarted.ReadRange(context.Background(), "media/song.mp3", 0, 4)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = reader.Close()
+	metadata, media, list := counts.counts()
+	if metadata != 0 || list != 0 || media != 1 {
+		t.Fatalf("post-import requests metadata=%d list=%d media=%d, want 0/0/1", metadata, list, media)
+	}
+}
+
+func addPerfStems(fake *fakeDrive, count int) []string {
+	stems := fake.addFolder("root", "stems", "2024-01-01T00:00:00.000Z")
+	paths := make([]string, 0, count)
+	for index := 0; index < count; index++ {
+		hash := fmt.Sprintf("song%02d", index)
+		folder := fake.addFolder(stems, hash, "2024-01-02T00:00:00.000Z")
+		fake.addFile(folder, "vocals.ogg", []byte("stem-"+hash), "2024-01-03T00:00:00.000Z", "2024-01-03T00:00:00.000Z")
+		paths = append(paths, "stems/"+hash+"/vocals.ogg")
+	}
+	return paths
+}
+
+func TestGoogleDriveWarmMediaIndexParallelStems(t *testing.T) {
+	fake, provider, counts := newPerfDriveProvider(t, nil)
+	_, mediaID := addPerfSong(fake)
+	stemPaths := addPerfStems(fake, 24)
+	counts.setListDelay(20 * time.Millisecond)
+
+	started := time.Now()
+	provider.WarmMediaIndex(context.Background())
+	elapsed := time.Since(started)
+	if elapsed >= 240*time.Millisecond {
+		t.Fatalf("parallel warm took %v, want well below serial 480ms", elapsed)
+	}
+	if rev, _, ok := provider.CachedStat("media/song.mp3"); !ok || rev != "rev-"+mediaID {
+		t.Fatalf("media cached stat rev=%q ok=%v", rev, ok)
+	}
+	for _, objectPath := range stemPaths {
+		if _, _, ok := provider.CachedStat(objectPath); !ok {
+			t.Fatalf("missing warmed cached stat for %s", objectPath)
+		}
+		if provider.RememberedObjectIDs()[objectPath] == "" {
+			t.Fatalf("missing warmed object id for %s", objectPath)
+		}
+	}
+	t.Logf("parallel warm completed in %v", elapsed)
+}
+
+func TestGoogleDriveWarmMediaIndexCancellation(t *testing.T) {
+	fake, provider, counts := newPerfDriveProvider(t, nil)
+	addPerfStems(fake, 24)
+	counts.setListDelay(20 * time.Millisecond)
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		provider.WarmMediaIndex(ctx)
+		close(done)
+	}()
+	time.Sleep(5 * time.Millisecond)
+	cancel()
+	select {
+	case <-done:
+	case <-time.After(300 * time.Millisecond):
+		t.Fatal("cancelled warm did not exit promptly")
+	}
+}
+
+func waitForDriveIndex(t *testing.T, path string, wantID string) {
+	t.Helper()
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		data, err := os.ReadFile(path)
+		if err == nil {
+			entries := map[string]DriveIndexEntry{}
+			if json.Unmarshal(data, &entries) == nil && entries["media/song.mp3"].ID == wantID {
+				return
+			}
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	t.Fatalf("drive index %s did not contain media/song.mp3 id %s", path, wantID)
+}
+
+type noWarmGoogleDriveProvider struct {
+	*GoogleDriveProvider
+}
+
+func (p noWarmGoogleDriveProvider) WarmMediaIndex(context.Context) {}
+
+func TestServiceRestoresDriveMediaIndexAcrossRestart(t *testing.T) {
+	ctx := context.Background()
+	fake, provider, counts := newPerfDriveProvider(t, nil)
+	_, id := addPerfSong(fake)
+	counts.setListDelay(20 * time.Millisecond)
+	appData := t.TempDir()
+	cfg, err := config.Open(appData)
+	if err != nil {
+		t.Fatal(err)
+	}
+	first, err := NewService(appData, cfg, newMemoryCreds())
+	if err != nil {
+		t.Fatal(err)
+	}
+	first.factory = func(context.Context, model.RegisteredLibrary) (Store, error) { return provider, nil }
+	lib := registerCloud(t, first, "drive-index-restart")
+	if _, err := first.runtimeFor(ctx, lib); err != nil {
+		t.Fatal(err)
+	}
+	indexPath := first.driveIndexPath(lib.ID)
+	waitForDriveIndex(t, indexPath, id)
+	if err := first.Close(); err != nil {
+		t.Fatal(err)
+	}
+	restartedProvider := NewGoogleDriveProvider("root", staticTokenProvider("token"), provider.client)
+	restartedConfig, err := config.Open(appData)
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := NewService(appData, restartedConfig, newMemoryCreds())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer second.Close()
+	second.factory = func(context.Context, model.RegisteredLibrary) (Store, error) {
+		return noWarmGoogleDriveProvider{restartedProvider}, nil
+	}
+	if _, err := second.runtimeFor(ctx, lib); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, ok := restartedProvider.CachedStat("media/song.mp3"); !ok {
+		t.Fatal("restart did not import cached media metadata")
+	}
+	if got := restartedProvider.RememberedObjectIDs()["media/song.mp3"]; got != id {
+		t.Fatalf("restart imported object id %q, want %q", got, id)
+	}
+
+	counts.reset()
+	reader, err := second.OpenObject(ctx, "media/song.mp3")
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := io.ReadAll(reader)
+	_ = reader.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(data) != "song-data" {
+		t.Fatalf("restarted media body %q", data)
+	}
+	metadata, media, list := counts.counts()
+	if metadata != 0 || list != 0 || media == 0 {
+		t.Fatalf("restarted open requests metadata=%d list=%d media=%d, want 0/0/>0", metadata, list, media)
 	}
 }

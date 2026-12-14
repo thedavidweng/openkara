@@ -144,6 +144,9 @@ func (s *Service) SetLibraryHooks(h LibraryHooks) { s.library = h }
 func (s *Service) statePath(id string) string {
 	return filepath.Join(s.appData, "libraries", id, "sync-state.json")
 }
+func (s *Service) driveIndexPath(id string) string {
+	return filepath.Join(s.appData, "libraries", id, "drive-index.json")
+}
 func (s *Service) liveRoot(id string) string { return filepath.Join(s.appData, "libraries", id) }
 func (s *Service) dbRootFor(lib model.RegisteredLibrary) string {
 	if lib.CachedDBPath != nil && *lib.CachedDBPath != "" {
@@ -162,6 +165,15 @@ func (s *Service) Close() error {
 	s.mu.Unlock()
 	<-s.loopDone
 	s.warmWG.Wait()
+	s.mu.Lock()
+	runtimes := make([]*libraryRuntime, 0, len(s.libs))
+	for _, rt := range s.libs {
+		runtimes = append(runtimes, rt)
+	}
+	s.mu.Unlock()
+	for _, rt := range runtimes {
+		s.saveDriveIndexAtClose(rt)
+	}
 	_ = s.cache.Close()
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -184,6 +196,38 @@ func saveState(path string, state libraryState) error {
 		return err
 	}
 	return writeFileAtomic(path, append(data, '\n'), 0o600)
+}
+
+func saveDriveIndex(path string, entries map[string]DriveIndexEntry) error {
+	if len(entries) == 0 {
+		return nil
+	}
+	data, err := json.Marshal(entries)
+	if err != nil {
+		return err
+	}
+	return writeFileAtomic(path, append(data, '\n'), 0o600)
+}
+
+func (s *Service) saveDriveIndexAtClose(rt *libraryRuntime) {
+	exporter, ok := rt.store.(interface {
+		ExportMediaIndex() map[string]DriveIndexEntry
+	})
+	if !ok {
+		return
+	}
+	rt.mu.Lock()
+	defer rt.mu.Unlock()
+	if rt.retired {
+		return
+	}
+	libraryID := rt.library.ID
+	_, liveErr := os.Stat(s.liveRoot(libraryID))
+	_, stateErr := os.Stat(filepath.Dir(s.statePath(libraryID)))
+	if liveErr != nil && stateErr != nil {
+		return
+	}
+	_ = saveDriveIndex(s.driveIndexPath(libraryID), exporter.ExportMediaIndex())
 }
 
 func (s *Service) providerFor(ctx context.Context, lib model.RegisteredLibrary) (Store, error) {
@@ -257,6 +301,16 @@ func (s *Service) runtimeFor(ctx context.Context, lib model.RegisteredLibrary) (
 	if owned, ok := store.(ownedObjectIDsStore); ok {
 		owned.SetOwnedObjectIDs(state.OwnedObjectIDs)
 	}
+	if importer, ok := store.(interface {
+		ImportMediaIndex(map[string]DriveIndexEntry)
+	}); ok {
+		if data, err := os.ReadFile(s.driveIndexPath(lib.ID)); err == nil {
+			entries := map[string]DriveIndexEntry{}
+			if json.Unmarshal(data, &entries) == nil {
+				importer.ImportMediaIndex(entries)
+			}
+		}
+	}
 	if err := MigrateLegacyManifest(ctx, store); err != nil {
 		return nil, err
 	}
@@ -290,6 +344,21 @@ func (s *Service) runtimeFor(ctx context.Context, lib model.RegisteredLibrary) (
 		go func() {
 			defer s.warmWG.Done()
 			warmer.WarmMediaIndex(warmCtx)
+			if warmCtx.Err() != nil {
+				return
+			}
+			exporter, ok := store.(interface {
+				ExportMediaIndex() map[string]DriveIndexEntry
+			})
+			if !ok {
+				return
+			}
+			s.mu.Lock()
+			closed := s.closed
+			s.mu.Unlock()
+			if !closed {
+				_ = saveDriveIndex(s.driveIndexPath(lib.ID), exporter.ExportMediaIndex())
+			}
 		}()
 	}
 	return rt, nil
