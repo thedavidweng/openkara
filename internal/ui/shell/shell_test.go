@@ -205,8 +205,10 @@ func TestVisibleToastRelocalizesInPlace(t *testing.T) {
 	t.Cleanup(func() { mygo.App.SetLanguages() })
 	store := testStore()
 	tester := ui.NewTester(func() { ToastHost(store) }, 420, 180)
-	store.Notify(appstate.ToastSuccess, store.T("settings.about.copyDebugInfo"), store.T("settings.about.copied"))
+	id := store.Notify(appstate.ToastSuccess, store.T("settings.about.copyDebugInfo"), store.T("settings.about.copied"))
 	t.Cleanup(func() {
+		// Cancels the auto-dismiss timer so it cannot fire during a later test.
+		store.DismissToast(id)
 		tester.SetLocale("")
 		tester.Close()
 	})
