@@ -1120,6 +1120,105 @@ func TestRomanizationRowHiddenWhenItMatchesLatinLyrics(t *testing.T) {
 	}
 }
 
+func countExactText(tt *ui.Tester, want string) int {
+	count := 0
+	for _, text := range tt.Texts() {
+		if text == want {
+			count++
+		}
+	}
+	return count
+}
+
+func TestRomanizationRowHiddenWhenOnlyQuotesAndPunctuationMatch(t *testing.T) {
+	store, _ := newStageTestStore(nil)
+	songID := "song-smart-quotes"
+	setPlaying(store, songID, 1500, 10000)
+	store.PlaybackPositionMS.Set(1500)
+	roman := "don't stop"
+	store.Lyrics.Set(&model.LyricsDocument{SongID: songID, Timing: model.LyricsTimingLine, Lines: []model.LyricLine{{TimeMS: 1000, Text: "Don’t stop!", Roman: &roman}}})
+	store.LyricsRomanization.Set(true)
+	tt := ui.NewTester(func() { LyricsPanel(store) }, 800, 500)
+	defer tt.Close()
+	tt.Frame()
+	if !tt.HasExactText("Don’t stop!") {
+		t.Fatalf("lyric missing: %v", tt.Texts())
+	}
+	if tt.HasExactText(roman) {
+		t.Fatalf("punctuation-only romanization duplicate rendered: %v", tt.Texts())
+	}
+}
+
+func TestMixedLatinAndCJKWordRomansSuppressOnlyLatinEchoes(t *testing.T) {
+	store, _ := newStageTestStore(nil)
+	songID := "song-mixed-word-roman"
+	setPlaying(store, songID, 1500, 10000)
+	store.PlaybackPositionMS.Set(1500)
+	roman := "I love ni hao"
+	store.Lyrics.Set(&model.LyricsDocument{SongID: songID, Timing: model.LyricsTimingWord, Lines: []model.LyricLine{{
+		TimeMS: 1000,
+		Text:   "I love 你好",
+		Roman:  &roman,
+		Words: []model.LyricWord{
+			{TimeMS: 1000, EndMS: 2000, Text: "I"},
+			{TimeMS: 2000, EndMS: 2500, Text: "love"},
+			{TimeMS: 2500, EndMS: 3000, Text: "你好"},
+		},
+	}}})
+	store.LyricsRomanization.Set(true)
+	tt := ui.NewTester(func() { LyricsPanel(store) }, 800, 500)
+	defer tt.Close()
+	tt.Frame()
+	store.PlaybackPositionMS.Set(2600)
+	tt.Frame()
+	if count := countExactText(tt, "I"); count != 1 {
+		t.Fatalf("Latin word rendered %d times; texts=%v", count, tt.Texts())
+	}
+	if count := countExactText(tt, "love"); count != 1 {
+		t.Fatalf("Latin word rendered %d times; texts=%v", count, tt.Texts())
+	}
+	if count := countExactText(tt, "ni hao"); count != 1 {
+		t.Fatalf("CJK romanization rendered %d times; texts=%v", count, tt.Texts())
+	}
+}
+
+func TestPlainLyricsRenderRomanization(t *testing.T) {
+	store, _ := newStageTestStore(nil)
+	songID := "song-plain-roman"
+	setPlaying(store, songID, 0, 10000)
+	roman := "nǐ hǎo"
+	duplicate := "don't stop"
+	store.Lyrics.Set(&model.LyricsDocument{SongID: songID, Timing: model.LyricsTimingPlain, Lines: []model.LyricLine{
+		{TimeMS: 0, Text: "你好", Roman: &roman},
+		{TimeMS: 0, Text: "Don’t stop!", Roman: &duplicate},
+	}})
+	store.LyricsRomanization.Set(true)
+	tt := ui.NewTester(func() { LyricsPanel(store) }, 800, 500)
+	defer tt.Close()
+	tt.Frame()
+	if !tt.HasExactText("你好") || !tt.HasExactText(roman) {
+		t.Fatalf("plain lyrics romanization missing: %v", tt.Texts())
+	}
+	if tt.HasExactText(duplicate) {
+		t.Fatalf("duplicate plain lyrics romanization rendered: %v", tt.Texts())
+	}
+}
+
+func TestAudiencePlainLyricsRenderRomanization(t *testing.T) {
+	store, _ := newStageTestStore(nil)
+	songID := "song-audience-plain-roman"
+	setPlaying(store, songID, 0, 10000)
+	roman := "nǐ hǎo"
+	store.Lyrics.Set(&model.LyricsDocument{SongID: songID, Timing: model.LyricsTimingPlain, Lines: []model.LyricLine{{TimeMS: 0, Text: "你好", Roman: &roman}}})
+	store.LyricsRomanization.Set(true)
+	tt := ui.NewTester(func() { lyricsPanel(store, true) }, 800, 500)
+	defer tt.Close()
+	tt.Frame()
+	if !tt.HasExactText("你好") || !tt.HasExactText(roman) {
+		t.Fatalf("audience plain lyrics romanization missing: %v", tt.Texts())
+	}
+}
+
 func TestNowPlayingReturnsToLyricsWithoutSelectingSong(t *testing.T) {
 	store, _ := newStageTestStore(nil)
 	setPlaying(store, "song-1", 0, 10000)
@@ -1246,6 +1345,7 @@ func TestCenteredLyricsKeepActiveAnchoredWhenLineHeightsChange(t *testing.T) {
 		lines = append(lines, line)
 	}
 	store.Lyrics.Set(&model.LyricsDocument{SongID: songID, Timing: model.LyricsTimingLine, Lines: lines})
+	store.LyricsRomanization.Set(false)
 	tt := ui.NewTester(func() { LyricsPanel(store) }, 1000, 700)
 	defer tt.Close()
 	tt.SetReduceMotion(true)

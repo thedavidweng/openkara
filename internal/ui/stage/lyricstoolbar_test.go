@@ -159,8 +159,15 @@ func TestLyricsToolbarDoubleClickReturnsHome(t *testing.T) {
 
 func TestRomanizationButtonFollowsItsToggle(t *testing.T) {
 	_, _, tt := lyricsToolbarTester(t, nil, 1000, 700)
+	if !tt.Checked("Romanized lyrics") {
+		t.Fatal("romanization does not start checked")
+	}
+	if err := tt.Click("Romanized lyrics"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
 	if tt.Checked("Romanized lyrics") {
-		t.Fatal("romanization starts checked")
+		t.Fatal("romanization button does not show the disabled state")
 	}
 	if err := tt.Click("Romanized lyrics"); err != nil {
 		t.Fatal(err)

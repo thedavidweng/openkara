@@ -324,25 +324,16 @@ func renderLyricsSurface(store *appstate.Store, theme uikit.Theme, stage ui.Elem
 
 func standardLyricsFontSize(step int) float32 { return 24 + float32(step)*4 }
 
-func visibleRomanizedText(originalText string, romanizedText *string) *string {
-	if romanizedText == nil {
-		return nil
-	}
-	normalize := func(text string) string { return strings.ToLower(strings.Join(strings.Fields(text), " ")) }
-	if normalize(originalText) == normalize(*romanizedText) || normalize(*romanizedText) == "" {
-		return nil
-	}
-	return romanizedText
-}
-
 // effectiveRoman mirrors main's lyric-row precedence: the line's own
 // romanization wins, then the generated overlay for the same index.
 func effectiveRoman(line model.LyricLine, index int, key lyricsViewKey) *string {
-	romanized := line.Roman
-	if (romanized == nil || strings.TrimSpace(*romanized) == "") && key.generated != nil && index < len(key.generated.Lines) && key.generated.Lines[index] != "" {
-		romanized = &key.generated.Lines[index]
+	if romanized := lyricengine.VisibleRomanization(line.Text, line.Roman); romanized != nil {
+		return romanized
 	}
-	return visibleRomanizedText(line.Text, romanized)
+	if key.generated != nil && index < len(key.generated.Lines) && key.generated.Lines[index] != "" {
+		return lyricengine.VisibleRomanization(line.Text, &key.generated.Lines[index])
+	}
+	return nil
 }
 
 // lyricSidewaysStyle lets a part of a line glide between the alignments:
@@ -433,6 +424,7 @@ func lyricMainText(store *appstate.Store, theme uikit.Theme, line model.LyricLin
 
 type lyricWordRomanColumnElements struct {
 	column, glyph, roman ui.Element
+	hasRoman             bool
 }
 
 func centeredRomanTextAttrs(romanSize float32) style.Attr {
@@ -448,8 +440,9 @@ func romanBaseAlpha(state lyricLineVisualState) float32 {
 func lyricWordRomanColumn(store *appstate.Store, theme uikit.Theme, wordSlice []model.LyricWord, roman *string, state lyricLineVisualState, key lyricsViewKey, fontSize, romanSize float32) lyricWordRomanColumnElements {
 	var out lyricWordRomanColumnElements
 	active := state == lyricLineActive && !key.audience
+	word := wordSlice[0]
+	roman = lyricengine.VisibleRomanization(word.Text, roman)
 	out.column = ui.Column().Style(style.Align(style.Center)).Children(func() {
-		word := wordSlice[0]
 		out.glyph = ui.Text(displayWordText(word.Text)).Style(style.Of(karaokeTextAttrs(fontSize), style.TextColor(lyricWordBaseColor(theme, state, key.audience))))
 		if active && displayWordText(word.Text) != "" {
 			out.glyph.DrawOver(func(p *ui.Painter, r ui.Rect) {
@@ -457,7 +450,7 @@ func lyricWordRomanColumn(store *appstate.Store, theme uikit.Theme, wordSlice []
 				paintKaraokeWordSweep(p, r, theme, wordSlice, position, fontSize, style.Center)
 			})
 		}
-		if roman == nil || *roman == "" {
+		if roman == nil {
 			return
 		}
 		romanColor := lyricStateColorFor(theme, state, key.audience).Alpha(romanBaseAlpha(state))
@@ -465,6 +458,7 @@ func lyricWordRomanColumn(store *appstate.Store, theme uikit.Theme, wordSlice []
 			romanColor = romanColor.Alpha(0)
 		}
 		out.roman = ui.Text(*roman).Style(style.Of(centeredRomanTextAttrs(romanSize), style.TextColor(romanColor)))
+		out.hasRoman = true
 		if active {
 			out.roman.DrawOver(func(p *ui.Painter, r ui.Rect) {
 				position := int64(store.PlaybackPositionMS.Peek()) + store.LyricsOffsetMs.Peek()
@@ -486,7 +480,10 @@ func lyricWordRomanColumns(store *appstate.Store, theme uikit.Theme, line model.
 			}
 			view := lyricWordRomanColumn(store, theme, line.Words[i:i+1], roman, state, key, fontSize, romanSize)
 			if active {
-				repaint = append(repaint, view.glyph, view.roman)
+				repaint = append(repaint, view.glyph)
+				if view.hasRoman {
+					repaint = append(repaint, view.roman)
+				}
 			}
 			if i+1 < len(line.Words) {
 				if gap := wordTokenGap(word.Text, &line.Words[i+1].Text); gap != "" {
@@ -830,8 +827,19 @@ func paintKaraokeWordSweep(p *ui.Painter, r ui.Rect, theme uikit.Theme, words []
 func renderPlainLyricsLines(theme uikit.Theme, doc *model.LyricsDocument, key lyricsViewKey) {
 	fontSize := standardLyricsFontSize(key.fontStep) * 0.72
 	uikit.Col(14, func() {
-		for _, line := range doc.Lines {
-			ui.Text(line.Text).Style(style.Width(style.Fill), style.TextAlign(style.Center), style.FontSize(fontSize), style.FontWeight(style.Medium), style.TextColor(theme.Text))
+		for i, line := range doc.Lines {
+			var roman *string
+			if key.roman {
+				roman = effectiveRoman(line, i, key)
+			}
+			if roman == nil {
+				ui.Text(line.Text).Style(style.Width(style.Fill), style.TextAlign(style.Center), style.FontSize(fontSize), style.FontWeight(style.Medium), style.TextColor(theme.Text))
+				continue
+			}
+			uikit.Col(2, func() {
+				ui.Text(line.Text).Style(style.Width(style.Fill), style.TextAlign(style.Center), style.FontSize(fontSize), style.FontWeight(style.Medium), style.TextColor(theme.Text))
+				ui.Text(*roman).Style(style.Width(style.Fill), style.TextAlign(style.Center), style.FontSize(fontSize*0.78), style.FontWeight(style.Medium), style.TextColor(theme.Text.Alpha(0.65)))
+			}).Style(style.Width(style.Fill))
 		}
 	}).Style(style.Width(style.Fill), style.Align(style.Center))
 }
@@ -842,7 +850,18 @@ func renderPlainLyrics(store *appstate.Store, theme uikit.Theme, doc *model.Lyri
 	uikit.Col(40, func() {
 		for _, index := range plainPageIndices(len(doc.Lines), page, starts) {
 			line := doc.Lines[index]
-			ui.Text(line.Text).Style(style.Width(style.Fill), style.TextAlign(style.Center), style.FontSize(fontSize), style.FontWeight(style.Medium), style.LineHeight(1.08), style.TextColor(style.Hex("#ffffff")))
+			var roman *string
+			if key.roman {
+				roman = effectiveRoman(line, index, key)
+			}
+			if roman == nil {
+				ui.Text(line.Text).Style(style.Width(style.Fill), style.TextAlign(style.Center), style.FontSize(fontSize), style.FontWeight(style.Medium), style.LineHeight(1.08), style.TextColor(style.Hex("#ffffff")))
+				continue
+			}
+			uikit.Col(4, func() {
+				ui.Text(line.Text).Style(style.Width(style.Fill), style.TextAlign(style.Center), style.FontSize(fontSize), style.FontWeight(style.Medium), style.LineHeight(1.08), style.TextColor(style.Hex("#ffffff")))
+				ui.Text(*roman).Style(style.Width(style.Fill), style.TextAlign(style.Center), style.FontSize(fontSize*0.55), style.FontWeight(style.Medium), style.LineHeight(1.08), style.TextColor(style.Hex("#ffffff").Alpha(0.65)))
+			}).Style(style.Width(style.Fill))
 		}
 	}).Style(style.Width(style.Fill), style.Align(style.Center))
 }

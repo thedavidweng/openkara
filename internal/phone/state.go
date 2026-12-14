@@ -3,6 +3,7 @@ package phone
 import (
 	"context"
 
+	lyricsengine "github.com/thedavidweng/openkara/internal/lyrics"
 	"github.com/thedavidweng/openkara/internal/model"
 )
 
@@ -152,7 +153,7 @@ func buildState(ctx context.Context, backend Backend, language string, micActive
 	if document, err := backend.Lyrics(ctx, songID); err == nil && document.SongID != "" {
 		lines := make([]lyricLine, 0, len(document.Lines))
 		for _, line := range document.Lines {
-			lines = append(lines, lyricLine{TimeMS: line.TimeMS, Text: line.Text, Roman: optionalString(line.Roman)})
+			lines = append(lines, lyricLine{TimeMS: line.TimeMS, Text: line.Text, Roman: optionalString(lyricsengine.VisibleRomanization(line.Text, line.Roman))})
 		}
 		state.Lyrics = &lyricsState{SongID: document.SongID, OffsetMS: document.OffsetMS, Timing: string(document.Timing), Lines: lines}
 	}

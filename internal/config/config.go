@@ -139,7 +139,7 @@ func (c *AppConfig) EffectiveHideBatchSeparate() bool    { return valOr(c.HideBa
 func (c *AppConfig) EffectiveCoverArtBackdrop() bool     { return valOr(c.CoverArtBackdrop, true) }
 func (c *AppConfig) EffectiveLyricsBlurInactive() bool   { return valOr(c.LyricsBlurInactive, false) }
 func (c *AppConfig) EffectiveLyricsRomanizationEnabled() bool {
-	return valOr(c.LyricsRomanizationEnabled, false)
+	return valOr(c.LyricsRomanizationEnabled, true)
 }
 func (c *AppConfig) EffectiveHideUpgradeAll() bool { return valOr(c.HideUpgradeAll, false) }
 func (c *AppConfig) EffectiveLyricsAlignment() LyricsAlignment {
