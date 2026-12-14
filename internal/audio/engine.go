@@ -181,8 +181,8 @@ type Engine struct {
 	preloadPendingEntry      string
 	preloadCancel            context.CancelFunc
 	preloadDone              chan struct{}
-	// preloadFailure keeps a failed preload's error so advancing to that entry
-	// skips it without fetching a dead stream a second time.
+	// preloadFailure keeps a failed stream preload's error so advancing to
+	// that entry skips it without fetching the dead stream a second time.
 	preloadFailure struct {
 		entryID string
 		err     error
@@ -1834,7 +1834,10 @@ func (e *Engine) kickPreload() {
 		if token == e.preloadToken && e.preloadPendingEntry == entryID {
 			e.preloadPendingEntry, e.preloadCancel, e.preloadDone = "", nil, nil
 			if err != nil {
-				e.preloadFailure.entryID, e.preloadFailure.err = entryID, err
+				// Only a dead stream is skipped; a library song retries when played.
+				if _, _, stream := model.ParseStreamingQueueID(songID); stream {
+					e.preloadFailure.entryID, e.preloadFailure.err = entryID, err
+				}
 			} else {
 				head := e.QueueCoordinator.Peek()
 				if head != nil && head.ID == entryID {
