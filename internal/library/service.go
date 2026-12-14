@@ -826,7 +826,7 @@ func ImportRemoteAudioObject(ctx context.Context, root *Root, db *cache.DB, audi
 	if err != nil {
 		return nil, err
 	}
-	if deletedHash == "1" || deletedHash == hash {
+	if deletedHash == hash {
 		return nil, nil
 	}
 	if existing, err := db.GetSong(ctx, hash); err != nil {

@@ -159,7 +159,7 @@ func TestRemoteReconcileDoesNotImportTombstonedDeletedMedia(t *testing.T) {
 	writeRemoteFile(t, folder, "media/x.mp3", fixture)
 	db := openRuntimeDBForTest(t, svc, lib)
 	sum := sha256.Sum256(fixture)
-	if err := db.ExcludeMedia(ctx, "media/x.mp3", hex.EncodeToString(sum[:])); err != nil {
+	if err := db.DeleteSongRowExcludingMedia(ctx, hex.EncodeToString(sum[:]), "media/x.mp3"); err != nil {
 		t.Fatal(err)
 	}
 	if err := db.Close(); err != nil {

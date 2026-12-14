@@ -1279,9 +1279,9 @@ func TestDeleteSongsQueuesCloudObjectsBeforeDeletingRows(t *testing.T) {
 	if err != nil || song != nil {
 		t.Fatalf("song still present %#v err %v", song, err)
 	}
-	deletedMedia, err := db.DeletedMediaPaths(ctx)
-	if err != nil || deletedMedia[filePath] != "song" {
-		t.Fatalf("deleted media tombstones %#v err %v", deletedMedia, err)
+	deletedHash, err := db.DeletedMediaHash(ctx, filePath)
+	if err != nil || deletedHash != "song" {
+		t.Fatalf("deleted media tombstone %q err %v", deletedHash, err)
 	}
 }
 

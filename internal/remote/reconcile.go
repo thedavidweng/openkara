@@ -299,10 +299,6 @@ func (s *Service) reconcileRuntime(ctx context.Context, rt *libraryRuntime) erro
 	if err != nil {
 		return err
 	}
-	deletedMedia, err := db.DeletedMediaPaths(ctx)
-	if err != nil {
-		return err
-	}
 	knownPrimary := map[string]bool{}
 	for _, song := range songs {
 		if remoteStreamingSong(song) || song.FilePath == nil || *song.FilePath == "" {
@@ -328,7 +324,7 @@ func (s *Service) reconcileRuntime(ctx context.Context, rt *libraryRuntime) erro
 			scanErr = err
 			break
 		}
-		if isRemoteAudioFile(path) && !knownPrimary[path] && deletedMedia[path] != "1" {
+		if isRemoteAudioFile(path) && !knownPrimary[path] {
 			var imported *model.Song
 			reader, err := s.cache.OpenRangeReader(ctx, rt.store, rt.library.ID, path, uint64(files[path].Size))
 			if err != nil {
