@@ -17,10 +17,12 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/thedavidweng/openkara/internal/app"
 	"github.com/thedavidweng/openkara/internal/config"
+	"github.com/thedavidweng/openkara/internal/credentials"
 	"github.com/thedavidweng/openkara/internal/i18n"
 	"github.com/thedavidweng/openkara/internal/library"
 	"github.com/thedavidweng/openkara/internal/model"
 	"github.com/thedavidweng/openkara/internal/remote"
+	"github.com/thedavidweng/openkara/internal/separator"
 	"github.com/thedavidweng/openkara/internal/sourcehost"
 	appstate "github.com/thedavidweng/openkara/internal/ui/state"
 )
@@ -263,7 +265,10 @@ func TestPhoneRemoteStatusIsOneLineAndPlural(t *testing.T) {
 	}
 }
 
-func libraryFixture(store *appstate.Store) {
+func libraryFixture(t *testing.T, store *appstate.Store) (string, string) {
+	t.Helper()
+	musicRoot := t.TempDir()
+	archiveRoot := t.TempDir()
 	active := "lib-active"
 	other := "lib-other"
 	store.LibraryStatus.Set(appstate.LibraryStatus{
@@ -271,21 +276,46 @@ func libraryFixture(store *appstate.Store) {
 		Registry: model.LibraryRegistrySnapshot{
 			ActiveLibraryID: &active,
 			Libraries: []model.RegisteredLibrary{
-				{Kind: model.LibraryKindLocal, ID: active, DisplayName: "OpenKara", RootPath: "/music"},
-				{Kind: model.LibraryKindLocal, ID: other, DisplayName: "Archive", RootPath: "/archive"},
+				{Kind: model.LibraryKindLocal, ID: active, DisplayName: "OpenKara", RootPath: musicRoot},
+				{Kind: model.LibraryKindLocal, ID: other, DisplayName: "Archive", RootPath: archiveRoot},
 			},
 		},
 	})
+	return musicRoot, archiveRoot
 }
 
 func TestLibraryRowsShowLocationActiveAndUseAction(t *testing.T) {
 	store := testStore(t)
-	libraryFixture(store)
+	musicRoot, archiveRoot := libraryFixture(t, store)
 	tester := openSettings(t, store)
-	for _, text := range []string{"Libraries", "OpenKara", "/music", "Active", "Archive", "/archive", "Use", "New Library", "Open Library"} {
+	for _, text := range []string{"Libraries", "OpenKara", musicRoot, "Active", "Archive", archiveRoot, "Use", "New Library", "Open Library"} {
 		if !tester.HasText(text) {
 			t.Fatalf("library row text %q missing; texts: %v", text, tester.Texts())
 		}
+	}
+}
+
+func TestLibraryRowMarksMissingLocalPathUnavailable(t *testing.T) {
+	store := testStore(t)
+	existing := t.TempDir()
+	missing := filepath.Join(t.TempDir(), "missing-library")
+	active := "valid"
+	store.LibraryStatus.Set(appstate.LibraryStatus{Ready: true, Registry: model.LibraryRegistrySnapshot{
+		ActiveLibraryID: &active,
+		Libraries: []model.RegisteredLibrary{
+			{Kind: model.LibraryKindLocal, ID: active, DisplayName: "Valid", RootPath: existing},
+			{Kind: model.LibraryKindLocal, ID: "missing", DisplayName: "Missing", RootPath: missing},
+		},
+	}})
+	tester := openSettings(t, store)
+	if !tester.HasExactText(existing) {
+		t.Fatalf("existing library path was marked unavailable or missing; texts: %v", tester.Texts())
+	}
+	if tester.HasExactText(existing + " · Unavailable") {
+		t.Fatalf("existing local path incorrectly marked unavailable; texts: %v", tester.Texts())
+	}
+	if !tester.HasExactText(missing + " · Unavailable") {
+		t.Fatalf("missing local path lacks unavailable suffix; texts: %v", tester.Texts())
 	}
 }
 
@@ -491,8 +521,8 @@ func TestBannerHostBootstrapStates(t *testing.T) {
 	if !tester.HasText("AI separation model required for karaoke mode.") || !tester.HasText("Downloading in background...") {
 		t.Fatalf("pending model banner missing; texts: %v", tester.Texts())
 	}
-	if !tester.HasText("Separation engine required for AI stem separation.") {
-		t.Fatalf("pending model banner hid the independent runtime banner; texts: %v", tester.Texts())
+	if tester.HasText("Separation engine required for AI stem separation.") {
+		t.Fatalf("pending model banner stacked with the lower-priority runtime banner; texts: %v", tester.Texts())
 	}
 	if _, ok := tester.AccessByRole(ui.RoleStatus, ""); !ok {
 		t.Fatalf("pending banners are not exposed as status live regions")
@@ -506,6 +536,92 @@ func TestBannerHostBootstrapStates(t *testing.T) {
 	frame(t, tester)
 	if tester.HasText("The installed separation model is from an older version of OpenKara and cannot be used.") {
 		t.Fatalf("model banner should clear once ready")
+	}
+	if !tester.HasText("Separation engine required for AI stem separation.") {
+		t.Fatalf("lower-priority runtime banner should appear once the model banner clears; texts: %v", tester.Texts())
+	}
+}
+
+func TestBannerHostSinglePriorityAndDismissalRevealsNext(t *testing.T) {
+	store := testStore(t)
+	store.CatalogUpgradeRequired.Set(true)
+	store.StreamingSources.Set([]model.StreamingSource{{SourceID: "one", Name: "One", LastError: &model.HostError{Code: "auth_expired", Message: "expired"}}})
+	store.SourceReplacementNotice.Set([]model.RetiredSource{{SourceID: "old", Name: "Old", Version: "1.0.0"}})
+	tester := ui.NewTester(func() { BannerHost(store) }, 1100, 240)
+	defer tester.Close()
+	frame(t, tester)
+
+	const catalog = "This catalog requires a newer OpenKara version. Update OpenKara to continue."
+	const streaming = "Sign-in failed: expired"
+	const pending = "AI separation model required for karaoke mode."
+	const runtimeRequired = "Separation engine required for AI stem separation."
+	const replacement = "Streaming Sources need replacement"
+	assertOnly := func(want string) {
+		t.Helper()
+		for _, text := range []string{catalog, streaming, pending, runtimeRequired, replacement} {
+			if text == want && !tester.HasText(text) {
+				t.Fatalf("banner %q missing; texts: %v", text, tester.Texts())
+			}
+			if text != want && tester.HasText(text) {
+				t.Fatalf("banner %q stacked over %q; texts: %v", text, want, tester.Texts())
+			}
+		}
+	}
+	assertOnly(catalog)
+	store.CatalogUpgradeRequired.Set(false)
+	frame(t, tester)
+	assertOnly(streaming)
+	store.StreamingSources.Set(nil)
+	frame(t, tester)
+	assertOnly(pending)
+	store.ModelBootstrap.Set(model.ModelBootstrapStatus{State: model.ModelBootstrapReady})
+	frame(t, tester)
+	assertOnly(runtimeRequired)
+	if err := tester.Click("Close"); err != nil {
+		t.Fatalf("dismiss runtime banner: %v", err)
+	}
+	frame(t, tester)
+	assertOnly(replacement)
+}
+
+func TestBannerHostOutdatedModelDeleteAndSettingsActions(t *testing.T) {
+	appData := t.TempDir()
+	modelPath := filepath.Join(appData, "models", string(model.ModelVariantHtdemucs)+".onnx")
+	if err := os.MkdirAll(filepath.Dir(modelPath), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(modelPath, []byte("old model"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := config.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	sep := separator.NewService(separator.ServiceOptions{AppDataDir: appData})
+	store := appstate.NewStore(&app.Services{I18n: i18n.Must("en"), Config: cfg, Separator: sep}, func(fn func()) { fn() })
+	store.ModelBootstrap.Set(model.ModelBootstrapStatus{State: model.ModelBootstrapOutdated})
+	tester := ui.NewTester(func() { BannerHost(store) }, 1100, 200)
+	defer tester.Close()
+	frame(t, tester)
+	if err := tester.Click("Delete Model"); err != nil {
+		t.Fatalf("delete model action missing: %v; texts: %v", err, tester.Texts())
+	}
+	deleted := false
+	for deadline := time.Now().Add(time.Second); time.Now().Before(deadline); time.Sleep(time.Millisecond) {
+		if _, err := os.Stat(modelPath); os.IsNotExist(err) {
+			deleted = true
+			break
+		}
+	}
+	if !deleted {
+		t.Fatal("delete model action did not remove the outdated model")
+	}
+	if err := tester.Click("Open Settings"); err != nil {
+		t.Fatalf("open settings action missing: %v", err)
+	}
+	frame(t, tester)
+	if !store.SettingsOpen.Peek() || store.SettingsTab.Peek() != appstate.SettingsTabSeparation {
+		t.Fatalf("secondary action did not open separation settings: open=%v tab=%v", store.SettingsOpen.Peek(), store.SettingsTab.Peek())
 	}
 }
 
@@ -622,6 +738,8 @@ func TestBannerHostCloseReturnsWhenPersistenceFails(t *testing.T) {
 
 func TestBannerHostReplacementNotice(t *testing.T) {
 	store := testStore(t)
+	store.ModelBootstrap.Set(model.ModelBootstrapStatus{State: model.ModelBootstrapReady})
+	store.RuntimeStatus.Set(model.RuntimeStatus{State: model.RuntimeReady})
 	store.SourceReplacementNotice.Set([]model.RetiredSource{{SourceID: "one", Name: "One", Version: "1.0.0"}, {SourceID: "two", Name: "Two", Version: "2.0.0"}})
 	tester := ui.NewTester(func() { BannerHost(store) }, 1100, 240)
 	defer tester.Close()
@@ -650,6 +768,7 @@ func TestBannerHostReplacementNotice(t *testing.T) {
 
 func TestBannerHostRuntimeRestartAction(t *testing.T) {
 	store := testStore(t)
+	store.ModelBootstrap.Set(model.ModelBootstrapStatus{State: model.ModelBootstrapReady})
 	oldRelaunch := relaunchApp
 	called := false
 	relaunchApp = func(...string) { called = true }
@@ -757,6 +876,7 @@ func TestBannerHostModelFailureHasRetryAction(t *testing.T) {
 
 func TestBannerHostRuntimeStatesMatchMain(t *testing.T) {
 	store := testStore(t)
+	store.ModelBootstrap.Set(model.ModelBootstrapStatus{State: model.ModelBootstrapReady})
 	tester := ui.NewTester(func() { BannerHost(store) }, 1100, 240)
 	defer tester.Close()
 
@@ -982,7 +1102,7 @@ func TestEscapeClosesSettingsWindow(t *testing.T) {
 
 func TestLibraryActionsMatchMainCopyAndDeleteConfirmation(t *testing.T) {
 	store := testStore(t)
-	libraryFixture(store)
+	libraryFixture(t, store)
 	tester := openSettings(t, store)
 	if err := tester.Click("More actions for OpenKara"); err != nil {
 		t.Fatalf("open library actions: %v", err)
@@ -1018,7 +1138,7 @@ func TestLibraryActionsMatchMainCopyAndDeleteConfirmation(t *testing.T) {
 
 func TestDisconnectLibraryShowsMainConfirmation(t *testing.T) {
 	store := testStore(t)
-	libraryFixture(store)
+	libraryFixture(t, store)
 	tester := openSettings(t, store)
 	if err := tester.Click("More actions for OpenKara"); err != nil {
 		t.Fatalf("open library actions: %v", err)
@@ -1152,7 +1272,7 @@ func TestReauthorizeCloudFlowPrefillsConnection(t *testing.T) {
 
 func TestLibrarySettingsExposeRemoteRepositoryAction(t *testing.T) {
 	store := testStore(t)
-	libraryFixture(store)
+	libraryFixture(t, store)
 	tester := openSettings(t, store)
 	if !tester.HasText("Add Remote Repository") {
 		t.Fatalf("remote repository action missing; texts: %v", tester.Texts())
@@ -1189,7 +1309,7 @@ func TestLibrarySettingsExposeRemoteRepositoryAction(t *testing.T) {
 
 func TestRemoteRepositoryMirrorModeUsesMainActionLabel(t *testing.T) {
 	store := testStore(t)
-	libraryFixture(store)
+	libraryFixture(t, store)
 	tester := openSettings(t, store)
 	if err := tester.Click("Add Remote Repository"); err != nil {
 		t.Fatal(err)
@@ -1431,6 +1551,28 @@ func TestSnapshotChoiceRowListsDriveCopies(t *testing.T) {
 	if tester.HasText("Keep this computer's changes") || tester.HasText("Choose which version to keep. Neither choice affects playback.") {
 		t.Fatalf("conflict copy shown for duplicate snapshot choice; texts: %v", tester.Texts())
 	}
+	titleBounds, ok := tester.Find("Drive")
+	if !ok {
+		t.Fatalf("library title bounds missing")
+	}
+	activeBounds, ok := tester.Find("Active")
+	if !ok {
+		t.Fatalf("active bounds missing")
+	}
+	moreBounds, ok := tester.Find("More actions for Drive")
+	if !ok {
+		t.Fatalf("more-action bounds missing")
+	}
+	choiceBounds, ok := tester.Find(snapshotChoiceDetails(choices[0]))
+	if !ok {
+		t.Fatalf("snapshot choice bounds missing")
+	}
+	if activeBounds.Y-titleBounds.Y > 32 || moreBounds.Y-titleBounds.Y > 32 {
+		t.Fatalf("header controls moved down with snapshot choices: title=%v active=%v more=%v", titleBounds, activeBounds, moreBounds)
+	}
+	if choiceBounds.Y < moreBounds.Y+moreBounds.H {
+		t.Fatalf("snapshot choices are not below the header row: choice=%v more=%v", choiceBounds, moreBounds)
+	}
 	label := "Use this copy · " + snapshotChoiceDetails(choices[0])
 	if err := tester.Click(label); err != nil {
 		t.Fatalf("choose snapshot copy %q: %v", label, err)
@@ -1461,5 +1603,135 @@ func TestSyncStateShowsOnceInLibrarySettings(t *testing.T) {
 	}
 	if count != 1 {
 		t.Fatalf("%q shown %d times; texts: %v", want, count, tester.Texts())
+	}
+}
+
+type snapshotChoiceStore struct {
+	*remote.FileStore
+	choices []remote.ObjectChoice
+}
+
+func (s *snapshotChoiceStore) Stat(ctx context.Context, objectPath string) (string, int64, error) {
+	if objectPath == "openkara.db" {
+		return "", 0, remote.ErrChoiceNeeded
+	}
+	return s.FileStore.Stat(ctx, objectPath)
+}
+
+func (s *snapshotChoiceStore) ObjectChoices(context.Context, string) ([]remote.ObjectChoice, error) {
+	return s.choices, nil
+}
+
+func (s *snapshotChoiceStore) ChooseObject(context.Context, string, string) error { return nil }
+
+func remoteConnectFixture(t *testing.T, backing remote.Store) (*appstate.Store, *settingsPoster, string) {
+	t.Helper()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == "MKCOL" {
+			w.WriteHeader(http.StatusCreated)
+			return
+		}
+		http.NotFound(w, r)
+	}))
+	t.Cleanup(server.Close)
+	cfg, err := config.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	remoteSvc, err := remote.NewService(t.TempDir(), cfg, credentials.NewMemoryStore(), remote.WithProviderFactory(func(context.Context, model.RegisteredLibrary) (remote.Store, error) {
+		return backing, nil
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = remoteSvc.Close() })
+	poster := &settingsPoster{}
+	store := appstate.NewStore(&app.Services{I18n: i18n.Must("en"), Config: cfg, Remote: remoteSvc}, poster.post)
+	return store, poster, server.URL
+}
+
+func startWebDAVConnect(store *appstate.Store, serverURL string, done func()) *cloudLibraryFlow {
+	flow := newCloudLibraryFlow(store, done)
+	flow.provider.Set(model.RemoteProviderWebDAV)
+	flow.serverURL.Set(serverURL)
+	flow.rootPath.Set("repo")
+	flow.username.Set("user")
+	flow.password.Set("pass")
+	addCloudCandidate(store, flow, model.RemoteLibraryCandidate{Provider: model.RemoteProviderWebDAV, RemoteRootLocator: "repo", DisplayName: "Cloud"})
+	return flow
+}
+
+func drainSettingsUntil(poster *settingsPoster, condition func() bool) bool {
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		poster.drain()
+		if condition() {
+			return true
+		}
+		time.Sleep(time.Millisecond)
+	}
+	poster.drain()
+	return condition()
+}
+
+func TestRemoteConnectChoiceNeededOpensLibrarySettingsWithoutSuccessToast(t *testing.T) {
+	modified := time.Date(2024, 1, 2, 15, 4, 0, 0, time.UTC)
+	choices := []remote.ObjectChoice{
+		{ID: "newer", Size: 1536, ModifiedTime: modified},
+		{ID: "older", Size: 512, ModifiedTime: modified.Add(-24 * time.Hour)},
+	}
+	backing := &snapshotChoiceStore{FileStore: remote.NewFileStore(t.TempDir()), choices: choices}
+	store, poster, serverURL := remoteConnectFixture(t, backing)
+	done := make(chan struct{})
+	flow := startWebDAVConnect(store, serverURL, func() { close(done) })
+	doneClosed := func() bool {
+		select {
+		case <-done:
+			return true
+		default:
+			return false
+		}
+	}
+	if !drainSettingsUntil(poster, doneClosed) {
+		t.Fatalf("remote connect did not finish; status=%q", flow.status.Peek())
+	}
+	for _, toast := range store.Toasts.Peek() {
+		if toast.Kind == appstate.ToastSuccess {
+			t.Fatalf("choice-needed connect emitted a success toast: %+v", toast)
+		}
+	}
+	if !store.SettingsOpen.Peek() || store.SettingsTab.Peek() != appstate.SettingsTabLibrary {
+		t.Fatalf("choice-needed connect did not open library settings: open=%v tab=%v", store.SettingsOpen.Peek(), store.SettingsTab.Peek())
+	}
+	if store.RemoteState.Peek() != remote.StateChoiceNeeded {
+		t.Fatalf("remote state = %q, want %q", store.RemoteState.Peek(), remote.StateChoiceNeeded)
+	}
+	set := store.RemoteSnapshotChoices.Peek()
+	if set == nil || len(set.Choices) != 2 || set.Choices[0].ID != "newer" {
+		t.Fatalf("snapshot choices not populated: %+v", set)
+	}
+}
+
+func TestRemoteConnectSuccessToastUsesAddLibraryTitle(t *testing.T) {
+	store, poster, serverURL := remoteConnectFixture(t, remote.NewFileStore(t.TempDir()))
+	done := make(chan struct{})
+	flow := startWebDAVConnect(store, serverURL, func() { close(done) })
+	doneClosed := func() bool {
+		select {
+		case <-done:
+			return true
+		default:
+			return false
+		}
+	}
+	if !drainSettingsUntil(poster, doneClosed) {
+		t.Fatalf("remote connect did not finish; status=%q", flow.status.Peek())
+	}
+	toasts := store.Toasts.Peek()
+	if len(toasts) != 1 || toasts[0].Kind != appstate.ToastSuccess || toasts[0].Title != "Add library" || toasts[0].Message != "Remote repository connected." {
+		t.Fatalf("success toast mismatch: %+v", toasts)
+	}
+	if toasts[0].Title == "Add library…" {
+		t.Fatalf("success toast used the ellipsis action title: %+v", toasts[0])
 	}
 }

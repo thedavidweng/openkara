@@ -54,6 +54,8 @@ const (
 	SidebarDefaultWidth = float32(260)
 )
 
+var toastAutoDismissDelay = 4 * time.Second
+
 type LibraryStatus struct {
 	Loading, Ready bool
 	Registry       model.LibraryRegistrySnapshot
@@ -207,6 +209,9 @@ type Store struct {
 
 	post     atomic.Value // stores MainThreadPoster
 	toastSeq atomic.Uint64
+
+	toastTimersMu sync.Mutex
+	toastTimers   map[string]*time.Timer
 
 	muteReturnVolumeBits atomic.Uint64
 
@@ -414,10 +419,48 @@ func (s *Store) SetSidebarWidth(width float32) {
 }
 
 func (s *Store) updateToasts(update func([]ToastNotification) []ToastNotification) {
-	s.dispatch(func() { s.Toasts.Set(update(append([]ToastNotification(nil), s.Toasts.Peek()...))) })
+	s.dispatch(func() {
+		items := update(append([]ToastNotification(nil), s.Toasts.Peek()...))
+		if len(items) > 5 {
+			for _, old := range items[:len(items)-5] {
+				s.cancelToastTimer(old.ID)
+			}
+			items = items[len(items)-5:]
+		}
+		s.Toasts.Set(items)
+	})
+}
+
+func (s *Store) scheduleToastDismiss(id string, delay time.Duration) {
+	s.toastTimersMu.Lock()
+	if s.toastTimers == nil {
+		s.toastTimers = map[string]*time.Timer{}
+	}
+	var timer *time.Timer
+	timer = time.AfterFunc(delay, func() {
+		s.toastTimersMu.Lock()
+		if s.toastTimers[id] == timer {
+			delete(s.toastTimers, id)
+		}
+		s.toastTimersMu.Unlock()
+		s.DismissToast(id)
+	})
+	s.toastTimers[id] = timer
+	s.toastTimersMu.Unlock()
+}
+
+func (s *Store) cancelToastTimer(id string) {
+	s.toastTimersMu.Lock()
+	timer := s.toastTimers[id]
+	if timer != nil {
+		timer.Stop()
+		delete(s.toastTimers, id)
+	}
+	s.toastTimersMu.Unlock()
 }
 
 func (s *Store) DismissToast(id string) {
+	s.cancelToastTimer(id)
 	s.updateToasts(func(items []ToastNotification) []ToastNotification {
 		return slices.DeleteFunc(items, func(item ToastNotification) bool { return item.ID == id })
 	})
@@ -429,9 +472,11 @@ func (s *Store) Notify(kind ToastKind, title, message string) string {
 	if kind == ToastProgress {
 		entry.Indeterminate = true
 	}
+	if (kind == ToastInfo || kind == ToastSuccess) && toastAutoDismissDelay > 0 {
+		s.scheduleToastDismiss(id, toastAutoDismissDelay)
+	}
 	s.updateToasts(func(items []ToastNotification) []ToastNotification {
-		items = append(items, entry)
-		return items[max(0, len(items)-5):]
+		return append(items, entry)
 	})
 	return id
 }

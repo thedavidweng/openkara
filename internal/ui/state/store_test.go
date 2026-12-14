@@ -7,6 +7,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -216,6 +217,83 @@ func TestToastCapAndSidebarClamp(t *testing.T) {
 	poster.drain()
 	if got := store.SidebarWidth.Get(); got != SidebarMinWidth {
 		t.Fatalf("sidebar width = %v", got)
+	}
+}
+
+func TestToastAutoDismiss(t *testing.T) {
+	oldDelay := toastAutoDismissDelay
+	toastAutoDismissDelay = 25 * time.Millisecond
+	defer func() { toastAutoDismissDelay = oldDelay }()
+
+	poster := &queuedPoster{}
+	store := NewStore(nil, poster.post)
+	timerCount := func() int {
+		store.toastTimersMu.Lock()
+		defer store.toastTimersMu.Unlock()
+		return len(store.toastTimers)
+	}
+	hasToast := func(id string) bool {
+		return slices.ContainsFunc(store.Toasts.Peek(), func(toast ToastNotification) bool { return toast.ID == id })
+	}
+	waitFor := func(condition func() bool) bool {
+		deadline := time.Now().Add(time.Second)
+		for time.Now().Before(deadline) {
+			poster.drain()
+			if condition() {
+				return true
+			}
+			time.Sleep(time.Millisecond)
+		}
+		poster.drain()
+		return condition()
+	}
+
+	successID := store.Notify(ToastSuccess, "saved", "done")
+	infoID := store.Notify(ToastInfo, "sync", "started")
+	if timerCount() != 2 {
+		t.Fatalf("auto-dismiss timers = %d, want 2", timerCount())
+	}
+	if !waitFor(func() bool { return !hasToast(successID) && !hasToast(infoID) && timerCount() == 0 }) {
+		t.Fatalf("success/info toasts did not auto-dismiss: toasts=%+v timers=%d", store.Toasts.Peek(), timerCount())
+	}
+
+	persistent := []string{
+		store.Notify(ToastError, "error", "keep"),
+		store.Notify(ToastWarning, "warning", "keep"),
+		store.Notify(ToastProgress, "progress", "keep"),
+	}
+	time.Sleep(2 * toastAutoDismissDelay)
+	poster.drain()
+	for _, id := range persistent {
+		if !hasToast(id) {
+			t.Fatalf("persistent toast %s auto-dismissed: %+v", id, store.Toasts.Peek())
+		}
+	}
+	for _, id := range persistent {
+		store.DismissToast(id)
+	}
+	poster.drain()
+
+	manualID := store.Notify(ToastSuccess, "manual", "dismiss")
+	store.DismissToast(manualID)
+	poster.drain()
+	if timerCount() != 0 {
+		t.Fatalf("manual dismiss left %d toast timers", timerCount())
+	}
+
+	firstID := store.Notify(ToastInfo, "first", "evicted")
+	for range 5 {
+		store.Notify(ToastInfo, "next", "toast")
+	}
+	poster.drain()
+	store.toastTimersMu.Lock()
+	_, firstTimerLingering := store.toastTimers[firstID]
+	store.toastTimersMu.Unlock()
+	if firstTimerLingering || hasToast(firstID) {
+		t.Fatalf("evicted toast still present or timed: present=%v timer=%v", hasToast(firstID), firstTimerLingering)
+	}
+	if !waitFor(func() bool { return len(store.Toasts.Peek()) == 0 && timerCount() == 0 }) {
+		t.Fatalf("remaining timed toasts did not clean up: toasts=%+v timers=%d", store.Toasts.Peek(), timerCount())
 	}
 }
 
