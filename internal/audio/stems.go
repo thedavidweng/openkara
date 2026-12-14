@@ -8,6 +8,7 @@ import (
 	"math"
 	"os"
 	"sync"
+	"sync/atomic"
 
 	mygoaudio "github.com/egoist/mygo/audio"
 	"github.com/thedavidweng/openkara/internal/model"
@@ -39,17 +40,29 @@ func WithStemOpener(open StemOpener) EngineOption {
 func openLocalStem(_ context.Context, path string) (io.ReadSeekCloser, error) { return os.Open(path) }
 
 func closeStemTrack(track StemTrack) {
-	if closer, ok := track.Stream.(interface{ Close() error }); ok {
-		_ = closer.Close()
-	}
+	// Close the storage handle first: for a remote playback context this cancels
+	// any network read the stream producer is currently blocked in.
 	if track.Closer != nil {
 		_ = track.Closer.Close()
+	}
+	if closer, ok := track.Stream.(interface{ Close() error }); ok {
+		_ = closer.Close()
 	}
 }
 
 func closeStemTracks(tracks []StemTrack) {
+	// Close storage handles as a group before waiting for stream producers. The
+	// playback cancel closer for separated stems releases their shared context
+	// only after every handle has been closed.
 	for _, track := range tracks {
-		closeStemTrack(track)
+		if track.Closer != nil {
+			_ = track.Closer.Close()
+		}
+	}
+	for _, track := range tracks {
+		if closer, ok := track.Stream.(interface{ Close() error }); ok {
+			_ = closer.Close()
+		}
 	}
 }
 
@@ -73,21 +86,66 @@ func decodeStemFile(path string, role StemRole) (StemTrack, error) {
 	return decodeStem(context.Background(), openLocalStem, path, role)
 }
 
+type setupContextReadSeekCloser struct {
+	ctx      context.Context
+	file     io.ReadSeekCloser
+	detached atomic.Bool
+}
+
+func (r *setupContextReadSeekCloser) setupErr() error {
+	if !r.detached.Load() && r.ctx != nil {
+		return r.ctx.Err()
+	}
+	return nil
+}
+
+func (r *setupContextReadSeekCloser) Read(p []byte) (int, error) {
+	if err := r.setupErr(); err != nil {
+		return 0, err
+	}
+	return r.file.Read(p)
+}
+
+func (r *setupContextReadSeekCloser) Seek(offset int64, whence int) (int64, error) {
+	if err := r.setupErr(); err != nil {
+		return 0, err
+	}
+	return r.file.Seek(offset, whence)
+}
+
+func (r *setupContextReadSeekCloser) Close() error { return r.file.Close() }
+func (r *setupContextReadSeekCloser) detach()      { r.detached.Store(true) }
+
+func decodeOpenedStem(ctx context.Context, file io.ReadSeekCloser, role StemRole) (StemTrack, error) {
+	remote := isRemoteReader(file)
+	setup := &setupContextReadSeekCloser{ctx: ctx, file: file}
+	decoder, _, err := openAudioDecoder(setup, remote, 0)
+	if err != nil {
+		_ = file.Close()
+		return StemTrack{}, err
+	}
+	if remote && decoder.Len() > 0 {
+		decoder = newBufferedDecoder(decoder)
+	}
+	_, track, err := stemTrackFromDecoder(role, decoder, file)
+	if err == nil {
+		setup.detach()
+	}
+	if err != nil || track.Stream == nil {
+		_ = file.Close()
+		if closer, ok := decoder.(interface{ Close() error }); ok {
+			_ = closer.Close()
+		}
+	}
+	return track, err
+}
+
 func decodeStem(ctx context.Context, open StemOpener, path string, role StemRole) (StemTrack, error) {
 	file, err := open(ctx, path)
 	if err != nil {
 		return StemTrack{}, err
 	}
-	decoder, _, err := mygoaudio.NewDecoder(file)
-	if err != nil {
-		_ = file.Close()
-		return StemTrack{}, err
-	}
-	_, track, err := stemTrackFromDecoder(role, decoder, file)
-	if err != nil || track.Stream == nil {
-		_ = file.Close()
-	}
-	return track, err
+	return decodeOpenedStem(ctx, file, role)
 }
 
 func decodeStemTracks(ctx context.Context, open StemOpener, stems model.StemPaths) ([]StemTrack, model.StemMode, error) {
@@ -108,14 +166,67 @@ func decodeStemTracks(ctx context.Context, open StemOpener, stems model.StemPath
 	} else {
 		return nil, "", errors.New("audio: stems must be either vocals+accompaniment or vocals+drums+bass+other")
 	}
-	tracks := make([]StemTrack, 0, len(refs))
-	for _, ref := range refs {
-		track, err := decodeStem(ctx, open, *ref.path, ref.role)
-		if err != nil {
-			closeStemTracks(tracks)
-			return nil, "", err
+
+	// StemOpener is not required to be thread-safe (and tests use capturing
+	// openers), so invoke it in manifest order. Each worker starts decoder setup
+	// as soon as its own open returns, so media probing and decoding overlap.
+	type result struct {
+		track StemTrack
+		err   error
+	}
+	decodeCtx, cancel := context.WithCancel(ctx)
+	results := make([]result, len(refs))
+	var openMu sync.Mutex
+	openCond := sync.NewCond(&openMu)
+	nextOpen := 0
+	cancelDecode := func() {
+		cancel()
+		openMu.Lock()
+		openCond.Broadcast()
+		openMu.Unlock()
+	}
+	var wg sync.WaitGroup
+	for i := range refs {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			openMu.Lock()
+			for i != nextOpen && decodeCtx.Err() == nil {
+				openCond.Wait()
+			}
+			if err := decodeCtx.Err(); err != nil {
+				openMu.Unlock()
+				results[i] = result{err: err}
+				return
+			}
+			file, err := open(ctx, *refs[i].path)
+			nextOpen++
+			openCond.Broadcast()
+			openMu.Unlock()
+			var track StemTrack
+			if err == nil {
+				track, err = decodeOpenedStem(decodeCtx, file, refs[i].role)
+			}
+			results[i] = result{track: track, err: err}
+			if err != nil {
+				cancelDecode()
+			}
+		}()
+	}
+	wg.Wait()
+	cancelDecode()
+	tracks := make([]StemTrack, len(refs))
+	failed := false
+	var firstErr error
+	for i, result := range results {
+		tracks[i] = result.track
+		if result.err != nil && !failed {
+			failed, firstErr = true, result.err
 		}
-		tracks = append(tracks, track)
+	}
+	if failed {
+		closeStemTracks(tracks)
+		return nil, "", firstErr
 	}
 	return tracks, mode, nil
 }

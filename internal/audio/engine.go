@@ -13,7 +13,6 @@ import (
 	"sync/atomic"
 	"time"
 
-	mygoaudio "github.com/egoist/mygo/audio"
 	"github.com/thedavidweng/openkara/internal/model"
 )
 
@@ -114,12 +113,14 @@ func (m *loadedMedia) Close() {
 	if m == nil {
 		return
 	}
+	// Cancel playback-lifetime remote readers before waiting on buffered stream
+	// producers; a producer may be blocked inside one of those readers.
+	if m.cleanup != nil {
+		m.cleanup()
+	}
 	closeStemTrack(m.originalTrack)
 	if m.stemMode != nil {
 		closeStemTracks(m.stemTracks)
-	}
-	if m.cleanup != nil {
-		m.cleanup()
 	}
 }
 
@@ -298,6 +299,15 @@ func (e *Engine) decodeSong(ctx context.Context, songID string) (*loadedMedia, e
 	if err != nil {
 		return nil, err
 	}
+	// Cached stem metadata is a fast local lookup. Resolve it before touching
+	// the original so stem media can be opened in parallel with it.
+	var stemPaths model.StemPaths
+	stemsAvailable := false
+	if e.stemResolver != nil {
+		if stems, ok, resolveErr := e.stemResolver.ResolveStems(ctx, songID); resolveErr == nil && ok {
+			stemPaths, stemsAvailable = stems, true
+		}
+	}
 	// Remote readers can remain installed in the player after this command
 	// returns. Give them a playback-lifetime context that still follows request
 	// cancellation throughout decoder setup, then detach it only once the media
@@ -311,48 +321,98 @@ func (e *Engine) decodeSong(ctx context.Context, songID string) (*loadedMedia, e
 			playbackCancel()
 		}
 	}()
-	reader, closer, err := e.openSongReader(playbackCtx, song)
-	if err != nil {
-		return nil, err
+
+	type stemDecodeResult struct {
+		tracks []StemTrack
+		mode   model.StemMode
+		err    error
 	}
-	owned := true
-	defer func() {
-		if owned && closer != nil {
-			_ = closer.Close()
+	var stemResults chan stemDecodeResult
+	stemCancel := context.CancelFunc(nil)
+	if stemsAvailable {
+		stemCtx, cancel := context.WithCancel(ctx)
+		stemCancel = cancel
+		stemResults = make(chan stemDecodeResult, 1)
+		go func() {
+			tracks, mode, err := decodePlaybackStemTracks(stemCtx, e.stemOpener, stemPaths)
+			stemResults <- stemDecodeResult{tracks: tracks, mode: mode, err: err}
+		}()
+	}
+	finishStems := func(cancelFirst bool) stemDecodeResult {
+		if stemResults == nil {
+			return stemDecodeResult{}
 		}
-	}()
-	isZip := song.IsMediaGZip()
-	if isZip {
-		if reader, err = extractMediaGZipAudio(reader); err != nil {
+		if cancelFirst {
+			stemCancel()
+		}
+		result := <-stemResults
+		stemCancel()
+		return result
+	}
+
+	decodeOriginal := func() (*loadedMedia, error) {
+		reader, closer, err := e.openSongReader(playbackCtx, song)
+		if err != nil {
+			return nil, err
+		}
+		owned := true
+		defer func() {
+			if owned && closer != nil {
+				_ = closer.Close()
+			}
+		}()
+		isZip := song.IsMediaGZip()
+		if isZip {
+			if reader, err = extractMediaGZipAudio(reader); err != nil {
+				return nil, fmt.Errorf("decode song %s: %w", songID, err)
+			}
+		}
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		default:
+		}
+		remote := isRemoteReader(reader)
+		hintDurationMS := uint64(0)
+		if song.DurationMS > 0 {
+			hintDurationMS = uint64(song.DurationMS)
+		}
+		decoder, _, err := openAudioDecoder(reader, remote, hintDurationMS)
+		if err != nil {
 			return nil, fmt.Errorf("decode song %s: %w", songID, err)
 		}
-	}
-	select {
-	case <-ctx.Done():
-		return nil, ctx.Err()
-	default:
-	}
-	decoder, _, err := mygoaudio.NewDecoder(reader)
-	if err != nil {
-		return nil, fmt.Errorf("decode song %s: %w", songID, err)
-	}
-	trackCloser := io.Closer(nil)
-	if decoder.Len() > 0 && !isZip {
-		trackCloser = closer
-		owned = closer == nil
-	}
-	pcm, originalTrack, err := stemTrackFromDecoder(StemRoleOriginal, decoder, trackCloser)
-	if err != nil {
-		return nil, fmt.Errorf("decode song %s: %w", songID, err)
-	}
-	media := &loadedMedia{song: song, original: pcm, originalTrack: originalTrack, stemTracks: []StemTrack{originalTrack}}
-	if e.stemResolver != nil {
-		if stems, ok, resolveErr := e.stemResolver.ResolveStems(ctx, songID); resolveErr == nil && ok {
-			if tracks, mode, stemErr := decodePlaybackStemTracks(ctx, e.stemOpener, stems); stemErr == nil {
-				if aligned, alignErr := alignStemTracksToOriginal(tracks, pcm); alignErr == nil {
-					media.stemTracks, media.stemMode = aligned, &mode
-				}
+		if remote && decoder.Len() > 0 {
+			decoder = newBufferedDecoder(decoder)
+		}
+		trackCloser := io.Closer(nil)
+		if decoder.Len() > 0 && !isZip {
+			trackCloser = closer
+			owned = closer == nil
+		}
+		pcm, originalTrack, err := stemTrackFromDecoder(StemRoleOriginal, decoder, trackCloser)
+		if err != nil {
+			playbackCancel()
+			if closer != nil {
+				_ = closer.Close()
+				owned = false
 			}
+			if streamCloser, closeOK := decoder.(interface{ Close() error }); closeOK {
+				_ = streamCloser.Close()
+			}
+			return nil, fmt.Errorf("decode song %s: %w", songID, err)
+		}
+		return &loadedMedia{song: song, original: pcm, originalTrack: originalTrack, stemTracks: []StemTrack{originalTrack}}, nil
+	}
+
+	media, err := decodeOriginal()
+	stemResult := finishStems(err != nil)
+	if err != nil {
+		closeStemTracks(stemResult.tracks)
+		return nil, err
+	}
+	if stemsAvailable && stemResult.err == nil {
+		if aligned, alignErr := alignStemTracksToOriginal(stemResult.tracks, media.original); alignErr == nil {
+			media.stemTracks, media.stemMode = aligned, &stemResult.mode
 		}
 	}
 	if err := ctx.Err(); err != nil {
