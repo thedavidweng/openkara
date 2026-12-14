@@ -399,7 +399,7 @@ func TestFreshStartupChoosesOnboarding(t *testing.T) {
 		t.Fatalf("NewRuntime: %v", err)
 	}
 	defer func() { _ = rt.Close() }()
-	desktop := NewApp(rt, func(fn func()) { fn() })
+	desktop := NewApp(rt, (&queuedPoster{}).post)
 	if got := desktop.Store.ActiveView.Peek(); got != appstate.ViewOnboarding {
 		t.Fatalf("fresh startup view = %q, want %q", got, appstate.ViewOnboarding)
 	}
