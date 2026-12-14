@@ -293,7 +293,7 @@ func renderLyricsSurface(store *appstate.Store, theme uikit.Theme, stage ui.Elem
 		if !timed {
 			if audience {
 				ui.DynamicOn(func() [2]float32 { s := scroll.Size().Get(); return [2]float32{s.Width, s.Height} }, func(size [2]float32) {
-					renderPlainLyrics(store, theme, doc, key, plainAudiencePageStarts(doc, size[0], size[1], lyricFontSizeForStep(key.fontStep, true)))
+					renderPlainLyrics(store, theme, doc, key, plainAudiencePageStarts(doc, key, size[0], size[1], lyricFontSizeForStep(key.fontStep, true)))
 				})
 			} else {
 				renderPlainLyricsLines(theme, doc, key)
@@ -317,7 +317,7 @@ func renderLyricsSurface(store *appstate.Store, theme uikit.Theme, stage ui.Elem
 	})
 	if audience && !timed {
 		ui.DynamicOn(func() [2]float32 { s := scroll.Size().Get(); return [2]float32{s.Width, s.Height} }, func(size [2]float32) {
-			renderPlainLyricsPageControls(store, theme, doc, key, plainAudiencePageStarts(doc, size[0], size[1], lyricFontSizeForStep(key.fontStep, true)))
+			renderPlainLyricsPageControls(store, theme, doc, key, plainAudiencePageStarts(doc, key, size[0], size[1], lyricFontSizeForStep(key.fontStep, true)))
 		})
 	}
 }
@@ -354,8 +354,14 @@ func lyricLineView(store *appstate.Store, theme uikit.Theme, line model.LyricLin
 		ui.Show(line.Agent != nil, func() { LyricSingerBadge(theme, line.Agent).Style(ui.Animate(lyricAlignGlide)) })
 		roman := effectiveRoman(line, index, key)
 		var wordRomans []*string
-		if key.roman && roman != nil && len(line.Words) > 0 {
-			wordRomans = lyricengine.ResolveWordRomans(line.Words, *roman)
+		if key.roman && len(line.Words) > 0 {
+			// Word pronunciation supplied by the source shows even when the
+			// line's own romanization is hidden as a duplicate.
+			lineRoman := ""
+			if roman != nil {
+				lineRoman = *roman
+			}
+			wordRomans = lyricengine.ResolveWordRomans(line.Words, lineRoman)
 		}
 		romanSize := pick(key.audience, fontSize*0.55, 19+float32(key.fontStep)*3)
 		if wordRomans != nil {
@@ -858,9 +864,9 @@ func renderPlainLyrics(store *appstate.Store, theme uikit.Theme, doc *model.Lyri
 				ui.Text(line.Text).Style(style.Width(style.Fill), style.TextAlign(style.Center), style.FontSize(fontSize), style.FontWeight(style.Medium), style.LineHeight(1.08), style.TextColor(style.Hex("#ffffff")))
 				continue
 			}
-			uikit.Col(4, func() {
+			uikit.Col(plainRomanGap, func() {
 				ui.Text(line.Text).Style(style.Width(style.Fill), style.TextAlign(style.Center), style.FontSize(fontSize), style.FontWeight(style.Medium), style.LineHeight(1.08), style.TextColor(style.Hex("#ffffff")))
-				ui.Text(*roman).Style(style.Width(style.Fill), style.TextAlign(style.Center), style.FontSize(fontSize*0.55), style.FontWeight(style.Medium), style.LineHeight(1.08), style.TextColor(style.Hex("#ffffff").Alpha(0.65)))
+				ui.Text(*roman).Style(style.Width(style.Fill), style.TextAlign(style.Center), style.FontSize(fontSize*plainRomanScale), style.FontWeight(style.Medium), style.LineHeight(1.08), style.TextColor(style.Hex("#ffffff").Alpha(0.65)))
 			}).Style(style.Width(style.Fill))
 		}
 	}).Style(style.Width(style.Fill), style.Align(style.Center))
