@@ -230,7 +230,7 @@ func NewRuntime(ctx context.Context, opts RuntimeOptions) (*Runtime, error) {
 			paths = stemPathsFromCacheEntry(entry, "")
 			return paths, paths.Vocals != nil && (paths.Accomp != nil || paths.Drums != nil && paths.Bass != nil && paths.Other != nil), nil
 		})),
-		audio.WithStemOpener(func(ctx context.Context, path string) (io.ReadSeekCloser, error) {
+		audio.WithParallelStemOpener(func(ctx context.Context, path string) (io.ReadSeekCloser, error) {
 			if filepath.IsAbs(path) {
 				return os.Open(path)
 			}

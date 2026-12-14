@@ -419,28 +419,80 @@ func TestDecodeStemTracksDecodesFourStemsInParallel(t *testing.T) {
 	}
 }
 
-func TestDecodeSongOpensOriginalAndStemsInParallel(t *testing.T) {
+func TestDecodeSongRemoteSeparatedDefersOriginalUntilDetach(t *testing.T) {
 	wav := wavBytesForTest(t, PCM{SampleRate: 8000, Channels: 2, Samples: make([]float32, 1600)})
-	newLatencyReader := func() io.ReadSeekCloser {
-		reader := &latencyReadSeekCloser{reader: bytes.NewReader(wav), delay: 80 * time.Millisecond}
-		reader.first.Store(true)
-		return reader
+	path := "remote-song"
+	resolver := songResolverFunc(func(context.Context, string) (model.Song, error) {
+		return model.Song{Hash: "remote-song", FilePath: &path, AudioSourceKind: model.AudioSourceOriginalRemote, DurationMS: 100}, nil
+	})
+	var originalOpens atomic.Int64
+	remote := remoteRangeResolverFunc(func(context.Context, string) (io.ReadSeekCloser, int64, error) {
+		originalOpens.Add(1)
+		return nopSeekCloser{bytes.NewReader(wav)}, int64(len(wav)), nil
+	})
+	vocals, accomp := "stems/remote-song/vocals.wav", "stems/remote-song/accompaniment.wav"
+	stems := model.StemPaths{Vocals: &vocals, Accomp: &accomp}
+	stemResolver := StemResolverFunc(func(context.Context, string) (model.StemPaths, bool, error) {
+		return stems, true, nil
+	})
+	var stemOpens atomic.Int64
+	factory, _ := NewHeadlessPlayerFactory()
+	engine := NewEngine(resolver, WithPlayerFactory(factory), WithRemoteRangeResolver(remote), WithStemResolver(stemResolver), WithParallelStemOpener(func(context.Context, string) (io.ReadSeekCloser, error) {
+		stemOpens.Add(1)
+		return nopSeekCloser{bytes.NewReader(wav)}, nil
+	}))
+	defer engine.Close()
+	if _, err := engine.Load(context.Background(), "remote-song", 0, false); err != nil {
+		t.Fatal(err)
+	}
+	if got := originalOpens.Load(); got != 0 {
+		t.Fatalf("remote original opened %d times before stems were disabled", got)
+	}
+	if got := stemOpens.Load(); got != 2 {
+		t.Fatalf("stem opens=%d, want 2", got)
+	}
+	engine.mu.Lock()
+	lazy := stemTrackIsEmpty(engine.media.originalTrack)
+	hasStems := engine.media.stemMode != nil
+	engine.mu.Unlock()
+	if !lazy || !hasStems {
+		t.Fatalf("original was not lazy or stems missing: lazy=%v stems=%v", lazy, hasStems)
+	}
+	if _, err := engine.DisableStems(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if got := originalOpens.Load(); got != 1 {
+		t.Fatalf("remote original opens after detach=%d, want 1", got)
+	}
+	engine.mu.Lock()
+	installed := engine.media.originalTrack.Stream != nil || len(engine.media.originalTrack.PCM.Samples) != 0
+	engine.mu.Unlock()
+	if !installed {
+		t.Fatal("lazy original was not installed after detach")
+	}
+}
+
+func TestParallelStemOpenerOpensConcurrently(t *testing.T) {
+	wav := wavBytesForTest(t, PCM{SampleRate: 8000, Channels: 2, Samples: make([]float32, 1600)})
+	var opens atomic.Int64
+	open := func(context.Context, string) (io.ReadSeekCloser, error) {
+		opens.Add(1)
+		time.Sleep(60 * time.Millisecond)
+		return nopSeekCloser{bytes.NewReader(wav)}, nil
 	}
 	path := "remote-song"
 	resolver := songResolverFunc(func(context.Context, string) (model.Song, error) {
 		return model.Song{Hash: "remote-song", FilePath: &path, AudioSourceKind: model.AudioSourceOriginalRemote, DurationMS: 100}, nil
 	})
-	remote := remoteRangeResolverFunc(func(context.Context, string) (io.ReadSeekCloser, int64, error) {
-		return newLatencyReader(), int64(len(wav)), nil
-	})
-	vocals, accomp := "vocals.wav", "accompaniment.wav"
-	stems := model.StemPaths{Vocals: &vocals, Accomp: &accomp}
+	vocals, drums, bass, other := "vocals.wav", "drums.wav", "bass.wav", "other.wav"
 	stemResolver := StemResolverFunc(func(context.Context, string) (model.StemPaths, bool, error) {
-		return stems, true, nil
+		return model.StemPaths{Vocals: &vocals, Drums: &drums, Bass: &bass, Other: &other}, true, nil
 	})
-	engine := NewEngine(resolver, WithRemoteRangeResolver(remote), WithStemResolver(stemResolver), WithStemOpener(func(context.Context, string) (io.ReadSeekCloser, error) {
-		return newLatencyReader(), nil
-	}))
+	remote := remoteRangeResolverFunc(func(context.Context, string) (io.ReadSeekCloser, int64, error) {
+		return nil, 0, errors.New("original must not open for a separated remote song")
+	})
+	engine := NewEngine(resolver, WithRemoteRangeResolver(remote), WithStemResolver(stemResolver), WithParallelStemOpener(open))
+	defer engine.Close()
 	started := time.Now()
 	media, err := engine.decodeSong(context.Background(), "remote-song")
 	elapsed := time.Since(started)
@@ -448,13 +500,144 @@ func TestDecodeSongOpensOriginalAndStemsInParallel(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer media.Close()
-	if media.stemMode == nil || *media.stemMode != model.StemModeTwo {
-		t.Fatalf("stems were not attached: %+v", media.stemMode)
+	if media.stemMode == nil || *media.stemMode != model.StemModeFour || len(media.stemTracks) != 4 {
+		t.Fatalf("mode=%v tracks=%d", media.stemMode, len(media.stemTracks))
 	}
-	if elapsed >= 200*time.Millisecond {
-		t.Fatalf("original plus two 80ms stems decoded in %v; serial would take at least 240ms", elapsed)
+	if got := opens.Load(); got != 4 {
+		t.Fatalf("stem opens=%d, want 4", got)
 	}
-	if elapsed < 60*time.Millisecond {
-		t.Fatalf("test did not exercise the injected latency: %v", elapsed)
+	if elapsed >= 150*time.Millisecond {
+		t.Fatalf("four 60ms stem opens took %v; serial would take at least 240ms", elapsed)
+	}
+	if elapsed < 50*time.Millisecond {
+		t.Fatalf("test did not exercise opener latency: %v", elapsed)
+	}
+}
+
+type backgroundWaveformResolver struct {
+	data            []byte
+	regularOpens    atomic.Int64
+	backgroundOpens atomic.Int64
+}
+
+func (r *backgroundWaveformResolver) open() io.ReadSeekCloser {
+	return nopSeekCloser{bytes.NewReader(r.data)}
+}
+
+func (r *backgroundWaveformResolver) OpenRangeReader(context.Context, string) (io.ReadSeekCloser, int64, error) {
+	r.regularOpens.Add(1)
+	return r.open(), int64(len(r.data)), nil
+}
+
+func (r *backgroundWaveformResolver) OpenBackgroundRangeReader(context.Context, string) (io.ReadSeekCloser, int64, error) {
+	r.backgroundOpens.Add(1)
+	return r.open(), int64(len(r.data)), nil
+}
+
+func TestWaveformUsesBackgroundRangeReaderForRemoteSongs(t *testing.T) {
+	wav := wavBytesForTest(t, PCM{SampleRate: 8000, Channels: 2, Samples: make([]float32, 1600)})
+	path := "remote-song"
+	resolver := songResolverFunc(func(context.Context, string) (model.Song, error) {
+		return model.Song{Hash: "remote-song", FilePath: &path, AudioSourceKind: model.AudioSourceOriginalRemote, DurationMS: 100}, nil
+	})
+	remote := &backgroundWaveformResolver{data: wav}
+	engine := NewEngine(resolver, WithRemoteRangeResolver(remote))
+	defer engine.Close()
+	if _, err := engine.Waveform(context.Background(), "remote-song", 24); err != nil {
+		t.Fatal(err)
+	}
+	if got := remote.backgroundOpens.Load(); got != 1 {
+		t.Fatalf("background opens=%d, want 1", got)
+	}
+	if got := remote.regularOpens.Load(); got != 0 {
+		t.Fatalf("waveform used the playback-priority reader %d times", got)
+	}
+}
+
+type warmMediaCall struct {
+	songID    string
+	stemPaths []string
+	bytes     uint64
+}
+
+type recordingRemoteWarmer struct {
+	mu    sync.Mutex
+	calls []warmMediaCall
+}
+
+func (r *recordingRemoteWarmer) OpenRangeReader(context.Context, string) (io.ReadSeekCloser, int64, error) {
+	return nil, 0, errors.New("playback reader should not be used by prefetch")
+}
+
+func (r *recordingRemoteWarmer) WarmMedia(_ context.Context, songID string, stemPaths []string, bytes uint64) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.calls = append(r.calls, warmMediaCall{songID: songID, stemPaths: append([]string(nil), stemPaths...), bytes: bytes})
+}
+
+func (r *recordingRemoteWarmer) recorded() []warmMediaCall {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return append([]warmMediaCall(nil), r.calls...)
+}
+
+func TestPrefetchSongDebouncesSelectionsAndCloseDrains(t *testing.T) {
+	pathA, pathB := "remote-a", "remote-b"
+	resolver := MapSongResolver{
+		"remote-a": {Hash: "remote-a", FilePath: &pathA, AudioSourceKind: model.AudioSourceOriginalRemote, DurationMS: 100},
+		"remote-b": {Hash: "remote-b", FilePath: &pathB, AudioSourceKind: model.AudioSourceOriginalRemote, DurationMS: 100},
+	}
+	remote := &recordingRemoteWarmer{}
+	engine := NewEngine(resolver, WithRemoteRangeResolver(remote))
+	engine.PrefetchSong("remote-a")
+	engine.PrefetchSong("remote-b")
+	engine.PrefetchSong("remote-b")
+	waitForCondition(t, 500*time.Millisecond, "prefetch warm", func() bool {
+		return len(remote.recorded()) == 1
+	})
+	calls := remote.recorded()
+	if calls[0].songID != "remote-b" {
+		t.Fatalf("warmed song %q, want only remote-b", calls[0].songID)
+	}
+	if calls[0].bytes != 256<<10 {
+		t.Fatalf("warm bytes=%d", calls[0].bytes)
+	}
+	engine.Close()
+	if len(remote.recorded()) != 1 {
+		t.Fatalf("Close triggered extra prefetch calls: %+v", remote.recorded())
+	}
+}
+
+type blockingRemoteWarmer struct {
+	started   chan struct{}
+	cancelled chan struct{}
+}
+
+func (r *blockingRemoteWarmer) OpenRangeReader(context.Context, string) (io.ReadSeekCloser, int64, error) {
+	return nil, 0, errors.New("playback reader should not be used by prefetch")
+}
+
+func (r *blockingRemoteWarmer) WarmMedia(ctx context.Context, _ string, _ []string, _ uint64) {
+	close(r.started)
+	<-ctx.Done()
+	close(r.cancelled)
+}
+
+func TestPrefetchSongCloseCancelsAndDrainsInFlightWarm(t *testing.T) {
+	path := "remote-song"
+	resolver := MapSongResolver{"remote-song": {Hash: "remote-song", FilePath: &path, AudioSourceKind: model.AudioSourceOriginalRemote, DurationMS: 100}}
+	remote := &blockingRemoteWarmer{started: make(chan struct{}), cancelled: make(chan struct{})}
+	engine := NewEngine(resolver, WithRemoteRangeResolver(remote))
+	engine.PrefetchSong("remote-song")
+	select {
+	case <-remote.started:
+	case <-time.After(500 * time.Millisecond):
+		t.Fatal("prefetch did not start")
+	}
+	engine.Close()
+	select {
+	case <-remote.cancelled:
+	default:
+		t.Fatal("Close returned without cancelling and draining the in-flight prefetch")
 	}
 }
