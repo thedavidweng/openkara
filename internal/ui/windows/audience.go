@@ -193,7 +193,7 @@ func MonitorPickerButton(store *appstate.Store, mgr *MonitorManager) ui.Element 
 		open.Set(!open.Peek())
 	}).Tooltip(tr(store, "a11y.chooseDisplay"))
 	ui.Popover(button, open, func(panel ui.Element) {
-		panel.Style(style.MinWidth(220), style.Padding(6), style.Gap(3), style.Background(theme.Sidebar), style.BorderColor(theme.Border), style.Radius(theme.Radius.MD), style.Shadow(theme.ShadowSM))
+		panel.Style(style.MinWidth(220), style.Padding(6), style.Gap(3), style.Background(theme.Sidebar), style.BorderColor(theme.Border), style.Radius(theme.Radius.MD), style.Shadow(theme.ShadowSM), uikit.Popover)
 		ui.Text(tr(store, "player.localDisplayOutput")).Style(style.FontSize(11), style.FontWeight(style.Semibold), style.TextColor(theme.TextDim), style.Padding(3, 6))
 		monitors := store.Monitors.Peek()
 		if len(monitors) <= 1 {

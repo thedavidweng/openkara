@@ -32,7 +32,7 @@ func PlaybackBar(store *appstate.Store) ui.Element {
 			stemOpen.Set(false)
 		}
 	})
-	root := ui.Box().Style(style.Width(style.Fill), style.Position(style.Relative), style.Background(theme.Sidebar), style.BorderWidth(1, 0, 0, 0), style.BorderColor(theme.Border), style.Padding(0, playbackOuterPadding), style.NoShrink(true)).Label(tr(store, "a11y.playbackBar"))
+	root := ui.Box().Style(style.Width(style.Fill), style.Position(style.Relative), style.Background(theme.Sidebar), style.BorderWidth(1, 0, 0, 0), style.BorderColor(theme.Border), style.Padding(0, playbackOuterPadding), style.NoShrink(true), uikit.Bar).Label(tr(store, "a11y.playbackBar"))
 	barSize := root.Size()
 	narrow := func() bool { return barSize.Get().Width > 0 && barSize.Get().Width < 700 }
 	root.Style(style.Dynamic(func() style.Attr {
@@ -179,6 +179,7 @@ func PlayControls(store *appstate.Store) ui.Element {
 			style.Background(theme.ControlPrimary), style.TextColor(theme.ControlPrimaryFg),
 			style.Hover(style.Background(theme.ControlPrimary.Mix(style.Hex("#ffffff"), 0.10))),
 			style.Disabled(style.Background(theme.SurfaceMuted), style.TextColor(theme.TextDimmer), style.Opacity(0.5), style.Cursor(style.CursorDefault)),
+			uikit.Tactilely(uikit.Pearl),
 		), playLabel, 0, ui.KeySpace)
 		play.Disabled(playDisabled).OnClick(func() { togglePlayback(store) }).Children(func() {
 			ui.Show(loading, func() {
@@ -225,7 +226,7 @@ func SeekBar(store *appstate.Store) ui.Element {
 	root := ui.Row().Style(style.Grow(1), style.MinWidth(110), style.Align(style.Center), style.Gap(5), style.FontSize(11), style.TextColor(theme.TextDim), style.Overflow(style.ClipX)).Label(tr(store, "a11y.seekBar"))
 	root.Children(func() {
 		seekTimeLabel(theme, func() string { return formatMS(store.PlaybackPositionMS.Get()) })
-		rail := ui.Box().Style(style.Grow(1), style.MinWidth(20), style.Height(5), style.Radius(theme.Radius.Pill), style.Background(theme.Border), style.Overflow(style.Clip), style.Position(style.Relative), style.Cursor(style.CursorPointer)).Label(tr(store, "a11y.seekWaveform")).Group().Focusable().Role(ui.RoleSlider).Range(0, 100, seekProgress).Value(seekValue)
+		rail := ui.Box().Style(style.Grow(1), style.MinWidth(20), style.Height(5), style.Radius(theme.Radius.Pill), style.Background(theme.Border), style.Overflow(style.Clip), style.Position(style.Relative), style.Cursor(style.CursorPointer), uikit.Tactilely(style.Height(18), style.Background(style.Transparent))).Label(tr(store, "a11y.seekWaveform")).Group().Focusable().Role(ui.RoleSlider).Range(0, 100, seekProgress).Value(seekValue)
 		rail.Draw(func(p *ui.Painter, r ui.Rect) {
 			bounds = r
 			drawSeekRail(p, r, store, theme, dragging.Peek(), dragFraction.Peek())
@@ -287,6 +288,7 @@ func SeekBar(store *appstate.Store) ui.Element {
 			store.Waveform.Get()
 			dragging.Get()
 			dragFraction.Get()
+			uikit.Tactile.Get()
 			rail.Repaint()
 		})
 		seekTimeLabel(theme, func() string { return formatMS(valueOr(store.Playback.Get().DurationMS, 0)) })
@@ -295,14 +297,18 @@ func SeekBar(store *appstate.Store) ui.Element {
 }
 
 func drawSeekRail(p *ui.Painter, r ui.Rect, store *appstate.Store, theme uikit.Theme, dragging bool, dragFraction float64) {
+	progress := float64(0)
+	if duration := store.Playback.Peek().DurationMS; duration != nil && *duration > 0 {
+		progress = clamp01(float64(store.PlaybackPositionMS.Peek()) / float64(*duration))
+	}
+	if dragging {
+		progress = dragFraction
+	}
+	if uikit.Tactile.Peek() {
+		drawTactileSeekRail(p, r, store, theme, progress, dragging)
+		return
+	}
 	p.Clip(r, r.H/2, func() {
-		progress := float64(0)
-		if duration := store.Playback.Peek().DurationMS; duration != nil && *duration > 0 {
-			progress = clamp01(float64(store.PlaybackPositionMS.Peek()) / float64(*duration))
-		}
-		if dragging {
-			progress = dragFraction
-		}
 		if waveform := store.Waveform.Peek(); waveform != nil && len(waveform.Peaks) > 0 {
 			barWidth, midY := r.W/float32(len(waveform.Peaks)), r.Y+r.H/2
 			for i, peak := range waveform.Peaks {
@@ -322,6 +328,25 @@ func drawSeekRail(p *ui.Painter, r ui.Rect, store *appstate.Store, theme uikit.T
 			p.Fill(ui.Rect{X: x - 5, Y: r.Y + r.H/2 - 5, W: 10, H: 10}, theme.ControlPrimary, 5)
 		}
 	})
+}
+
+// drawTactileSeekRail lays the waveform behind a tactile track: its peaks
+// rise above and below the track, those already played in the accent.
+func drawTactileSeekRail(p *ui.Painter, r ui.Rect, store *appstate.Store, theme uikit.Theme, progress float64, dragging bool) {
+	track := uikit.TrackRect(r)
+	if waveform := store.Waveform.Peek(); waveform != nil && len(waveform.Peaks) > 0 && track.W > 0 {
+		step := max(track.W/float32(len(waveform.Peaks)), 2.5)
+		count := int(track.W / step)
+		midY, playedX := track.Y+track.H/2, track.X+track.W*float32(progress)
+		for i := range count {
+			peak := waveform.Peaks[i*len(waveform.Peaks)/count]
+			h := max(1, float32(clamp01(float64(peak)))*r.H/2)
+			x := track.X + float32(i)*step
+			p.Fill(ui.Rect{X: x, Y: midY - h, W: step - 1, H: h * 2}, pick(x < playedX, theme.Accent.Alpha(0.38), theme.Text.Alpha(0.12)), 0.75)
+		}
+	}
+	duration := store.Playback.Peek().DurationMS
+	uikit.DrawTrack(p, r, 0, float32(progress), theme.Accent, duration != nil && *duration > 0, dragging || p.Hovered())
 }
 
 // PeakMeter renders stereo peak levels and approximate RMS zones on a canvas.
@@ -378,6 +403,9 @@ func queuePlaybackButton(store *appstate.Store, theme uikit.Theme) ui.Element {
 	button := uikit.ShortcutTooltip(uikit.IconBtn(theme, uikit.IconQueue, tr(store, "queue.title"), func() { store.QueueOpen.Set(!store.QueueOpen.Peek()) }), tr(store, "queue.title"), 0, ui.KeyQ)
 	button.Style(style.MinWidth(playbackActionWidth), style.Height(playbackActionWidth), style.Radius(12), style.Background(style.Transparent), style.TextColor(theme.TextDim), style.Hover(style.Background(theme.GhostHover), style.TextColor(theme.Text)), style.Dynamic(func() style.Attr {
 		if store.QueueOpen.Get() {
+			if uikit.Tactile.Get() {
+				return style.Of(style.TextColor(theme.Text), uikit.Selected)
+			}
 			return style.Of(style.Background(theme.Hover), style.TextColor(theme.Text))
 		}
 		return style.Of()
@@ -403,7 +431,7 @@ func SoundControls(store *appstate.Store, stemOpen, keyOpen *ui.Signal[bool], wi
 		ui.Show(func() bool { return width() >= 760 }, func() {
 			volume := ui.NewSignal(float64(store.Playback.Peek().Volume))
 			bindSliderToValue(volume, func() float32 { return store.Playback.Get().Volume }, func(v float32) { setMasterVolume(store, v) })
-			audioLevelSlider(theme, volume, tr(store, "player.volume"), playbackSliderWidth, nil)
+			audioLevelSlider(theme, theme.Accent, volume, tr(store, "player.volume"), playbackSliderWidth)
 		})
 	})
 	return root
@@ -430,7 +458,7 @@ func keyTempoTrigger(store *appstate.Store, theme uikit.Theme, stemOpen, keyOpen
 			stemOpen.Set(false)
 		}
 	}})
-	button.Style(style.MinWidth(playbackActionWidth), style.Height(playbackActionWidth), style.Radius(14), style.Checked(style.Background(theme.SelectedBg), style.TextColor(theme.Text))).Checked(keyOpen.Get)
+	button.Style(style.MinWidth(playbackActionWidth), style.Height(playbackActionWidth), style.Radius(14), style.Checked(style.Background(theme.SelectedBg), style.TextColor(theme.Text)), uikit.Tactilely(style.Checked(uikit.Selected))).Checked(keyOpen.Get)
 	summary := ui.NewMemo(func() string {
 		if width() < playbackKeySummaryMinBarWidth {
 			return ""
@@ -504,13 +532,9 @@ func currentStemMode(store *appstate.Store) model.StemMode {
 	return valueOr(store.Playback.Peek().StemMode, model.StemModeTwo)
 }
 
-func audioLevelSlider(theme uikit.Theme, value *ui.Signal[float64], label string, width float32, disabled func() bool) ui.Element {
-	el := ui.Slider(value, 0, 1).Label(label).Style(style.Width(width), style.Height(20), style.NoShrink(true), style.TextColor(theme.Accent))
-	if disabled != nil {
-		el.Disabled(disabled).Style(style.Opacity(func() float32 { return pick(disabled(), float32(0.5), float32(1)) }))
-	}
-	el.Tooltip(func() string { return fmt.Sprintf("%s %d%%", label, int(math.Round(value.Get()*100))) })
-	return el
+func audioLevelSlider(theme uikit.Theme, fill style.Color, value *ui.Signal[float64], label string, width float32) {
+	uikit.Slider(fill, value, 0, 1, label, uikit.SliderOptions{Tooltip: func() string { return fmt.Sprintf("%s %d%%", label, int(math.Round(value.Get()*100))) }},
+		style.Width(width), style.Height(20), style.NoShrink(true), style.TextColor(theme.Accent))
 }
 
 func bindSliderToValue(signal *ui.Signal[float64], read func() float32, apply func(float32)) {
@@ -586,6 +610,20 @@ func accompanimentStem(store *appstate.Store) stemChannel {
 		}}
 }
 
+// stemTint is the color a stem's level fills with in the tactile look, so
+// each row of the mixer reads as its own instrument.
+func stemTint(theme uikit.Theme, labelKey string) style.Color {
+	switch labelKey {
+	case "stems.vocals":
+		return theme.Stem.Vocals
+	case "stems.drums":
+		return theme.Stem.Drums
+	case "stems.bass":
+		return theme.Stem.Bass
+	}
+	return theme.Stem.Instruments
+}
+
 // stemChannelRow lays a channel out as the Rust mixer did: a mute button,
 // the name, the slider and the level, in fixed columns so rows line up.
 func stemChannelRow(store *appstate.Store, theme uikit.Theme, ch stemChannel, unmutedStems map[string]model.StemLevels) {
@@ -623,14 +661,14 @@ func stemChannelRow(store *appstate.Store, theme uikit.Theme, ch stemChannel, un
 			clearSupersededMuteSnapshots(store, ch, unmutedStems, before, levels)
 			setStemLevels(store, levels)
 		})
-		audioLevelSlider(theme, value, label, 112, nil)
+		audioLevelSlider(theme, stemTint(theme, ch.labelKey), value, label, 112)
 		ui.Text(func() string { return fmt.Sprintf("%d%%", int(math.Round(value.Get()*100))) }).Style(
 			style.Width(36), style.NoShrink(true), style.TextAlign(style.End), style.FontSize(11), style.FontFeatures("tnum"), style.TextColor(theme.TextDim))
 	})
 }
 
 func stemMixerPopover(store *appstate.Store, theme uikit.Theme, unmutedStems map[string]model.StemLevels) {
-	panel := ui.Column().Style(style.Position(style.Absolute), style.Right(150), style.Bottom(72), style.Width(320), style.Background(theme.Surface), style.BorderWidth(1), style.BorderColor(theme.Border), style.Radius(12), style.Padding(6), style.Shadow(theme.Shadow)).Label(tr(store, "a11y.stemMixer"))
+	panel := ui.Column().Style(style.Position(style.Absolute), style.Right(150), style.Bottom(72), style.Width(320), style.Background(theme.Surface), style.BorderWidth(1), style.BorderColor(theme.Border), style.Radius(12), style.Padding(6), style.Shadow(theme.Shadow), uikit.Popover).Label(tr(store, "a11y.stemMixer"))
 	panel.Children(func() {
 		stemChannelRow(store, theme, singleStem("stems.vocals", lucideMicVocal, func(l *model.StemLevels) *float32 { return &l.Vocals }), unmutedStems)
 		stemChannelRow(store, theme, accompanimentStem(store), unmutedStems)
@@ -683,7 +721,7 @@ func keyTempoPopover(store *appstate.Store, theme uikit.Theme) {
 // stepperPanel is the look of the small panels of steppers: key and tempo,
 // lyrics timing and size.
 func stepperPanel(theme uikit.Theme) style.Attr {
-	return style.Of(style.Width(224), style.Background(theme.Surface), style.BorderWidth(1), style.BorderColor(theme.Border), style.Radius(12), style.Padding(6), style.Shadow(theme.Shadow))
+	return style.Of(style.Width(224), style.Background(theme.Surface), style.BorderWidth(1), style.BorderColor(theme.Border), style.Radius(12), style.Padding(6), style.Shadow(theme.Shadow), uikit.Popover)
 }
 
 // stepper is one row of a stepper panel: a value stepped down and up, and
@@ -703,7 +741,8 @@ func stepperRow(theme uikit.Theme, st stepper) {
 	ui.Row().Style(style.Width(style.Fill), style.Height(32), style.Align(style.Center), style.Gap(2), style.Padding(0, 2, 0, 8)).Children(func() {
 		ui.Text(st.label).Style(style.Grow(1), style.MinWidth(0.01), style.FontSize(12), style.TextColor(theme.TextDim), style.SingleLine(true), style.Ellipsis("…"))
 		stepButton(theme, st.decrease, lucideMinus, st.atMin, func() { st.step(-1) }, st.mods, st.keys[0])
-		ui.Text(st.value).Style(style.Width(56), style.NoShrink(true), style.TextAlign(style.Center), style.FontSize(13), style.FontWeight(style.Medium), style.FontFeatures("tnum"), style.TextColor(func() style.Color { return pick(st.changed(), theme.Accent, theme.Text) }))
+		ui.Text(st.value).Style(style.Width(56), style.NoShrink(true), style.TextAlign(style.Center), style.FontSize(13), style.FontWeight(style.Medium), style.FontFeatures("tnum"), style.TextColor(func() style.Color { return pick(st.changed(), theme.Accent, theme.Text) }),
+			uikit.Tactilely(uikit.Well, style.Padding(4, 0), style.Radius(7), style.Margin(0, 2)))
 		stepButton(theme, st.increase, lucidePlus, st.atMax, func() { st.step(1) }, st.mods, st.keys[1])
 		stepButton(theme, st.reset, lucideRotateCcw, func() bool { return !st.changed() }, st.restore, st.mods, st.keys[2])
 	})

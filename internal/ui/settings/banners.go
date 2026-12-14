@@ -262,10 +262,10 @@ func bannerView(store *appstate.Store, spec bannerSpec) {
 				}
 			})
 			if spec.secondaryLabel != "" {
-				ui.Button(spec.secondaryLabel).OnClick(spec.secondaryFn).Style(style.MinHeight(24))
+				uikit.PlainButton(spec.secondaryLabel).OnClick(spec.secondaryFn).Style(style.MinHeight(24))
 			}
 			if spec.actionLabel != "" {
-				ui.PrimaryButton(spec.actionLabel).OnClick(spec.actionFn).Style(style.MinHeight(24))
+				uikit.PrimaryButton(spec.actionLabel).OnClick(spec.actionFn).Style(style.MinHeight(24))
 			}
 			if spec.dismissKey != "" {
 				close := tr(store, "common.close")

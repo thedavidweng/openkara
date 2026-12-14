@@ -101,7 +101,7 @@ func onlineSourcesPage(store *appstate.Store, theme uikit.Theme) {
 		checkUpdates()
 	})
 	ui.Row().Style(style.Width(style.Fill), style.Justify(style.Center), style.Padding(2, 0, 8, 0)).Children(func() {
-		ui.Segmented(tab, tr(store, "settings.streaming.tabs.installedPlain"), tr(store, "settings.streaming.tabs.discover")).Label(tr(store, "settings.streaming.tabsLabel"))
+		uikit.Segmented(themeOf(store), tab, tr(store, "settings.streaming.tabsLabel"), tr(store, "settings.streaming.tabs.installedPlain"), tr(store, "settings.streaming.tabs.discover"))
 	})
 	ui.Dynamic(func() {
 		if tab.Get() == 0 {
@@ -214,7 +214,7 @@ func runSourceTask(store *appstate.Store, run func(context.Context) error) {
 
 func sourceDetailsDialog(store *appstate.Store, details *ui.Signal[*model.StreamingSource]) {
 	ui.DialogFor(details, func(source *model.StreamingSource, panel ui.Element) {
-		panel.Label(source.Name).Style(style.Width(440), style.MaxWidth(440))
+		panel.Label(source.Name).Style(style.Width(440), style.MaxWidth(440), uikit.Dialog)
 		ui.Text(source.Name).Style(style.FontSize(15), style.FontWeight(style.Semibold))
 		ui.Column().Style(style.Width(style.Fill), style.Gap(7)).Children(func() {
 			if source.Description != "" {
@@ -240,7 +240,7 @@ func sourceDetailsDialog(store *appstate.Store, details *ui.Signal[*model.Stream
 			}
 		})
 		ui.Row().Style(style.Width(style.Fill), style.Justify(style.End), style.Padding(8, 0, 0, 0)).Children(func() {
-			ui.Button(trd(store, "common.close")).OnClick(func() { details.Set(nil) })
+			uikit.PlainButton(trd(store, "common.close")).OnClick(func() { details.Set(nil) })
 		})
 	})
 }
@@ -384,7 +384,7 @@ func confirmRegistryAdd(store *appstate.Store, confirming *ui.Signal[*confirmReq
 func localSourceMarketDialog(store *appstate.Store, installing *ui.Signal[*model.SourceMarketEntry], installedRefresh func()) {
 	ui.DialogFor(installing, func(entry *model.SourceMarketEntry, panel ui.Element) {
 		title := tr(store, "settings.streaming.market.installTitle", map[string]any{"name": entry.Name})
-		panel.Label(title).Style(style.Width(470), style.MaxWidth(470), style.Padding(18), style.Gap(12))
+		panel.Label(title).Style(style.Width(470), style.MaxWidth(470), style.Padding(18), style.Gap(12), uikit.Dialog)
 		ui.Text(title).Style(style.FontSize(15), style.FontWeight(style.Semibold))
 		ui.Text(trd(store, "settings.streaming.market.installBody")).Style(style.FontSize(12), style.LineHeight(1.3))
 		detailLine(tr(store, "settings.streaming.market.packageId"), entry.PackageID)
@@ -403,8 +403,8 @@ func localSourceMarketDialog(store *appstate.Store, installing *ui.Signal[*model
 			}
 		}
 		ui.Row().Style(style.Width(style.Fill), style.Justify(style.End), style.Gap(8), style.Padding(6, 0, 0, 0)).Children(func() {
-			ui.Button(trd(store, "common.cancel")).OnClick(func() { installing.Set(nil) })
-			ui.PrimaryButton(trd(store, "settings.streaming.market.installConfirm")).OnClick(func() {
+			uikit.PlainButton(trd(store, "common.cancel")).OnClick(func() { installing.Set(nil) })
+			uikit.PrimaryButton(trd(store, "settings.streaming.market.installConfirm")).OnClick(func() {
 				installing.Set(nil)
 				if store.Services == nil || store.Services.SourceHost == nil {
 					return

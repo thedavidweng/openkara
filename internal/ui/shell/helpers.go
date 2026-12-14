@@ -639,6 +639,7 @@ func revealFolderPath(path string) error {
 }
 
 func attachContextMenu(el ui.Element, build func(*ui.Menu)) ui.Element {
+	build = uikit.StyledMenu(build)
 	if runtime.GOOS == "darwin" {
 		// shortcut: beta.6's system popup path is unreliable on macOS in the
 		// live app; use the in-window menu there until MyGo's popup is fixed.
@@ -712,6 +713,9 @@ func selectedAttr(theme uikit.Theme) style.Attr {
 func selectableAttr(theme uikit.Theme, active func() bool) style.Attr {
 	return style.Dynamic(func() style.Attr {
 		if active() {
+			if uikit.Tactile.Get() {
+				return style.Of(selectedAttr(theme), uikit.Selected)
+			}
 			return selectedAttr(theme)
 		}
 		return style.Of(style.Background(style.Transparent), style.Hover(style.Background(rowOverlay())))
