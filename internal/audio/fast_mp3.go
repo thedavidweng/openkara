@@ -483,7 +483,8 @@ func openFastMP3Decoder(reader io.ReadSeeker, start int64, head [16]byte, hintDu
 }
 
 // openAudioDecoder opens MP3 streams without go-mp3's seeker-triggered full-file
-// scan. Non-MP3 and tiny streams use the normal registered decoders.
+// scan and Ogg Vorbis streams with O(log N) page-bisection seeking. Other formats
+// and tiny streams use the normal registered decoders.
 func openAudioDecoder(reader io.ReadSeeker, remote bool, hintDurationMS uint64) (mygoaudio.Decoder, string, error) {
 	start, err := reader.Seek(0, io.SeekCurrent)
 	if err != nil {
@@ -502,7 +503,11 @@ func openAudioDecoder(reader io.ReadSeeker, remote bool, hintDurationMS uint64) 
 		var head [16]byte
 		n, headErr := io.ReadFull(reader, head[:])
 		if headErr == nil || (headErr == io.ErrUnexpectedEOF && n >= 4) {
-			if decoder, fastErr := openFastMP3Decoder(reader, start, head, hintDurationMS); fastErr == nil {
+			if string(head[:4]) == "OggS" {
+				if decoder, fastErr := openFastOggVorbisDecoder(reader, start); fastErr == nil {
+					return decoder, "vorbis", nil
+				}
+			} else if decoder, fastErr := openFastMP3Decoder(reader, start, head, hintDurationMS); fastErr == nil {
 				return decoder, "mp3", nil
 			}
 		}

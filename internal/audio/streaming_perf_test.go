@@ -7,11 +7,16 @@ import (
 	"encoding/hex"
 	"errors"
 	"io"
+	"math"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	mygovorbis "github.com/egoist/mygo/audio/vorbis"
+	gxaudio "github.com/faide/goxiph/audio"
+	gxvorbis "github.com/faide/goxiph/vorbis"
+	"github.com/faide/goxiph/vorbiscomment"
 	"github.com/thedavidweng/openkara/internal/model"
 )
 
@@ -639,5 +644,155 @@ func TestPrefetchSongCloseCancelsAndDrainsInFlightWarm(t *testing.T) {
 	case <-remote.cancelled:
 	default:
 		t.Fatal("Close returned without cancelling and draining the in-flight prefetch")
+	}
+}
+
+func TestParallelStemOpenerKeepsPlaybackContextAliveAfterSetup(t *testing.T) {
+	wav := wavBytesForTest(t, PCM{SampleRate: 8000, Channels: 2, Samples: make([]float32, 32000)})
+	open := func(ctx context.Context, _ string) (io.ReadSeekCloser, error) {
+		return contextCheckingSeekCloser{ctx: ctx, Reader: bytes.NewReader(wav)}, nil
+	}
+	vocals, accomp := "stems/h/vocals.wav", "stems/h/accompaniment.wav"
+	reqCtx, reqCancel := context.WithCancel(context.Background())
+	tracks, mode, err := decodePlaybackStemTracks(reqCtx, open, model.StemPaths{Vocals: &vocals, Accomp: &accomp}, true)
+	if err != nil || mode != model.StemModeTwo || len(tracks) != 2 {
+		t.Fatalf("decodePlaybackStemTracks(parallel): %v %s %d", err, mode, len(tracks))
+	}
+	defer closeStemTracks(tracks)
+	reqCancel()
+
+	buf := make([]float32, 2048)
+	for i, track := range tracks {
+		if err := track.Stream.SetPosition(8000); err != nil {
+			t.Fatalf("stem %d seek after setup: %v", i, err)
+		}
+		n, err := track.Stream.Read(buf)
+		if err != nil || n == 0 {
+			t.Fatalf("stem %d read after setup: n=%d err=%v", i, n, err)
+		}
+	}
+}
+
+type blockTrackingReadSeeker struct {
+	data   []byte
+	pos    int64
+	blocks map[int64]bool
+}
+
+func (r *blockTrackingReadSeeker) Seek(offset int64, whence int) (int64, error) {
+	var next int64
+	switch whence {
+	case io.SeekStart:
+		next = offset
+	case io.SeekCurrent:
+		next = r.pos + offset
+	case io.SeekEnd:
+		next = int64(len(r.data)) + offset
+	}
+	if next < 0 {
+		return 0, errors.New("negative seek")
+	}
+	r.pos = next
+	return next, nil
+}
+
+func (r *blockTrackingReadSeeker) Read(p []byte) (int, error) {
+	if r.pos >= int64(len(r.data)) {
+		return 0, io.EOF
+	}
+	n := copy(p, r.data[r.pos:])
+	for b := r.pos / (256 * 1024); b <= (r.pos+int64(n)-1)/(256*1024); b++ {
+		r.blocks[b] = true
+	}
+	r.pos += int64(n)
+	return n, nil
+}
+
+func TestFastOggVorbisSeekMatchesStockAndSkipsMiddle(t *testing.T) {
+	const rate = 44100
+	const frames = rate * 18 // 18s broadband signal at quality 9 -> >700 KiB Ogg Vorbis
+	left := make([]float32, frames)
+	right := make([]float32, frames)
+	state := uint64(0x9e3779b97f4a7c15)
+	nextNoise := func() float32 {
+		state ^= state << 13
+		state ^= state >> 7
+		state ^= state << 17
+		return (float32(state&0xffff)/32768.0 - 1.0) * 0.4
+	}
+	for i := 0; i < frames; i++ {
+		phase := float64(i) / rate
+		left[i] = float32(0.4*math.Sin(2*math.Pi*440*phase)) + nextNoise()
+		right[i] = float32(0.4*math.Sin(2*math.Pi*660*phase)) + nextNoise()
+	}
+	enc, err := gxvorbis.NewEncoder(gxaudio.Format{SampleRate: rate, Channels: 2}, vorbiscomment.Tags{}, gxvorbis.EncoderOptions{Quality: 9})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var oggBuf bytes.Buffer
+	if err := enc.Encode(&oggBuf, [][]float32{left, right}, 1); err != nil {
+		t.Fatal(err)
+	}
+	data := oggBuf.Bytes()
+	if len(data) <= 512*1024 {
+		t.Fatalf("encoded test ogg too small (%d bytes) to trigger fast seek", len(data))
+	}
+
+	tracker := &blockTrackingReadSeeker{data: data, blocks: map[int64]bool{}}
+	fastDec, format, err := openAudioDecoder(tracker, true, 0)
+	if err != nil || format != "vorbis" {
+		t.Fatalf("openAudioDecoder(ogg): format=%q err=%v", format, err)
+	}
+	if _, ok := fastDec.(*fastOggVorbisDecoder); !ok {
+		t.Fatalf("expected *fastOggVorbisDecoder, got %T", fastDec)
+	}
+	stockDec, err := mygovorbis.NewDecoder(bytes.NewReader(data))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Reset block tracker after open, then seek to 75% and verify O(log N) sparse read + exact PCM match.
+	tracker.blocks = map[int64]bool{}
+	target := fastDec.Len() * 3 / 4
+	if err := fastDec.SetPosition(target); err != nil {
+		t.Fatalf("fast seek to %d: %v", target, err)
+	}
+	if err := stockDec.SetPosition(target); err != nil {
+		t.Fatalf("stock seek to %d: %v", target, err)
+	}
+	// Middle block 1 (256..512 KiB) must be skipped when jumping straight to 75%.
+	if tracker.blocks[1] && len(data) > 768*1024 {
+		t.Fatalf("fast ogg seek touched early middle block 1; blocks=%v", tracker.blocks)
+	}
+
+	fastSamples := make([]float32, 4096)
+	stockSamples := make([]float32, 4096)
+	fn, ferr := fastDec.Read(fastSamples)
+	sn, serr := stockDec.Read(stockSamples)
+	if ferr != nil || serr != nil || fn != sn || fn == 0 {
+		t.Fatalf("read after 75%% seek: fast=(%d,%v) stock=(%d,%v)", fn, ferr, sn, serr)
+	}
+	for i := 0; i < fn; i++ {
+		if math.Abs(float64(fastSamples[i]-stockSamples[i])) > 1e-4 {
+			t.Fatalf("sample %d mismatch after seek: fast=%v stock=%v", i, fastSamples[i], stockSamples[i])
+		}
+	}
+
+	// Verify seeking back to 0 works cleanly after an oggSeekWindow seek.
+	if err := fastDec.SetPosition(0); err != nil {
+		t.Fatalf("fast seek back to 0: %v", err)
+	}
+	if err := stockDec.SetPosition(0); err != nil {
+		t.Fatalf("stock seek back to 0: %v", err)
+	}
+	fn, ferr = fastDec.Read(fastSamples)
+	sn, serr = stockDec.Read(stockSamples)
+	if ferr != nil || serr != nil || fn != sn || fn == 0 {
+		t.Fatalf("read after seek-to-0: fast=(%d,%v) stock=(%d,%v)", fn, ferr, sn, serr)
+	}
+	for i := 0; i < fn; i++ {
+		if math.Abs(float64(fastSamples[i]-stockSamples[i])) > 1e-4 {
+			t.Fatalf("sample %d mismatch after seek-to-0: fast=%v stock=%v", i, fastSamples[i], stockSamples[i])
+		}
 	}
 }

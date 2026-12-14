@@ -210,7 +210,7 @@ func decodeStemTracks(ctx context.Context, open StemOpener, stems model.StemPath
 			var err error
 			if parallel {
 				openMu.Unlock()
-				file, err = open(decodeCtx, *refs[i].path)
+				file, err = open(ctx, *refs[i].path)
 			} else {
 				file, err = open(ctx, *refs[i].path)
 				nextOpen++
