@@ -11,10 +11,11 @@ require (
 	github.com/egoist/mygo v1.0.0-beta.6
 	github.com/faide/goxiph v0.0.0-20260823211529-da6c86de389d
 	github.com/google/uuid v1.6.0
+	github.com/hajimehoshi/go-mp3 v0.3.4
 	github.com/ncruces/go-sqlite3 v0.39.0
 	github.com/ulikunitz/xz v0.5.18
 	golang.org/x/image v0.48.0
-	golang.org/x/net v0.63.0
+	golang.org/x/net v0.64.0
 	golang.org/x/sys v0.51.0
 	golang.org/x/text v0.44.0
 	modernc.org/sqlite v1.64.0
@@ -27,7 +28,6 @@ require (
 	github.com/cloudflare/circl v1.6.3 // indirect
 	github.com/dustin/go-humanize v1.1.0 // indirect
 	github.com/go-text/typesetting v0.3.5 // indirect
-	github.com/hajimehoshi/go-mp3 v0.3.4 // indirect
 	github.com/icza/bitio v1.1.0 // indirect
 	github.com/jfreymuth/oggvorbis v1.0.6 // indirect
 	github.com/klauspost/compress v1.20.2 // indirect
