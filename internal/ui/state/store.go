@@ -692,7 +692,6 @@ func (s *Store) RefreshStreaming() {
 		if err != nil {
 			return err
 		}
-		s.dispatch(func() { setSlice(s.StreamingSources, sources) })
 		// Probe enabled source sessions concurrently OFF the main UI thread so
 		// plugin runtime boot / network session.restore never freezes UI frames.
 		var wg sync.WaitGroup
@@ -700,7 +699,9 @@ func (s *Store) RefreshStreaming() {
 		sessions := make(map[string]model.StreamingSession, len(sources))
 		for _, source := range sources {
 			if !source.Enabled {
+				mu.Lock()
 				sessions[source.SourceID] = model.StreamingSession{SourceID: source.SourceID}
+				mu.Unlock()
 				continue
 			}
 			sourceID := source.SourceID
@@ -715,11 +716,9 @@ func (s *Store) RefreshStreaming() {
 			}()
 		}
 		wg.Wait()
-		if s.streamingSessionSeq.Load() != seq {
-			return nil
-		}
 		s.dispatch(func() {
 			if s.streamingSessionSeq.Load() == seq {
+				setSlice(s.StreamingSources, sources)
 				s.StreamingSessions.Set(sessions)
 			}
 		})
@@ -770,31 +769,8 @@ func (s *Store) SetSourceEnabled(sourceID string, enabled bool) {
 			}
 			return
 		}
-		if !s.isLatestSourceToggleSeq(sourceID, toggleSeq) {
-			return
-		}
-		if sources, err := host.ListSources(ctx); err == nil && s.isLatestSourceToggleSeq(sourceID, toggleSeq) {
-			s.dispatch(func() {
-				if s.isLatestSourceToggleSeq(sourceID, toggleSeq) {
-					setSlice(s.StreamingSources, sources)
-				}
-			})
-		}
-		if !enabled {
-			return
-		}
-		if session, err := host.Session(ctx, sourceID); err == nil && s.isLatestSourceToggleSeq(sourceID, toggleSeq) {
-			s.dispatch(func() {
-				if !s.isLatestSourceToggleSeq(sourceID, toggleSeq) {
-					return
-				}
-				sessions := map[string]model.StreamingSession{}
-				for id, old := range s.StreamingSessions.Peek() {
-					sessions[id] = old
-				}
-				sessions[sourceID] = session
-				s.StreamingSessions.Set(sessions)
-			})
+		if s.isLatestSourceToggleSeq(sourceID, toggleSeq) {
+			s.RefreshStreaming()
 		}
 	}()
 }

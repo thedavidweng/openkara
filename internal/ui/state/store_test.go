@@ -449,8 +449,13 @@ func TestRefreshLibraryLoadsStoredSeparations(t *testing.T) {
 }
 
 func TestSetSourceEnabledUpdatesOptimistically(t *testing.T) {
+	dataRoot := t.TempDir()
+	seed := `{"generation":4,"sources":{"demo":{"enabled":false,"active":{"manifest":{"source_id":"demo","name":"Demo","version":"1.0.0"},"package_dir":"missing"}}}}`
+	if err := os.WriteFile(filepath.Join(dataRoot, "state.json"), []byte(seed), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	host, err := sourcehost.New(sourcehost.Options{
-		DataRoot:    t.TempDir(),
+		DataRoot:    dataRoot,
 		Credentials: credentials.NewMemoryStore(),
 	})
 	if err != nil {
@@ -465,12 +470,25 @@ func TestSetSourceEnabledUpdatesOptimistically(t *testing.T) {
 		"demo": {SourceID: "demo", SignedIn: true},
 	})
 
+	// The host persists the toggle off the UI thread; once it reports the new
+	// value no background write to the data root remains.
+	persisted := func(enabled bool) {
+		t.Helper()
+		for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+			if sources, err := host.ListSources(context.Background()); err == nil && len(sources) == 1 && sources[0].Enabled == enabled {
+				return
+			}
+		}
+		t.Fatalf("host did not persist enabled=%v", enabled)
+	}
+
 	store.SetSourceEnabled("demo", true)
 	poster.drain()
 	got := store.StreamingSources.Peek()
 	if len(got) != 1 || !got[0].Enabled || got[0].State != model.SourceReady {
 		t.Fatalf("expected immediate optimistic enable, got %+v", got)
 	}
+	persisted(true)
 
 	store.SetSourceEnabled("demo", false)
 	poster.drain()
@@ -478,6 +496,7 @@ func TestSetSourceEnabledUpdatesOptimistically(t *testing.T) {
 	if len(got) != 1 || got[0].Enabled || got[0].State != model.SourceDisabled {
 		t.Fatalf("expected immediate optimistic disable, got %+v", got)
 	}
+	persisted(false)
 	if sess := store.StreamingSessions.Peek()["demo"]; sess.SignedIn {
 		t.Fatalf("expected session cleared immediately on disable, got %+v", sess)
 	}
