@@ -247,8 +247,48 @@ func (m *oauthTokenManager) startProactiveRefresh() {
 		defer m.refreshInflight.Store(false)
 		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 		defer cancel()
-		_, _ = m.refreshAccessToken(ctx, true)
+		m.proactiveRefresh(ctx)
 	}()
+}
+
+// proactiveRefresh exchanges the refresh token without holding m.mu across
+// network I/O so concurrent playback token reads never block.
+func (m *oauthTokenManager) proactiveRefresh(ctx context.Context) {
+	nowMS := time.Now().UnixMilli()
+	m.mu.RLock()
+	if !oauthAccessTokenRefreshDue(m.secret, nowMS) || m.secret.RefreshToken == "" {
+		m.mu.RUnlock()
+		return
+	}
+	refreshToken := m.secret.RefreshToken
+	clientID := m.clientID
+	clientSecret := m.clientSecret
+	tokenURL := m.tokenURL
+	client := m.client
+	m.mu.RUnlock()
+
+	values := url.Values{"client_id": {clientID}, "refresh_token": {refreshToken}, "grant_type": {"refresh_token"}}
+	if clientSecret != nil && *clientSecret != "" {
+		values.Set("client_secret", *clientSecret)
+	}
+	response, err := exchangeOAuthCode(ctx, client, tokenURL, values)
+	if err != nil {
+		return
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.secret.RefreshToken != refreshToken {
+		return
+	}
+	m.secret.AccessToken = response.AccessToken
+	if response.RefreshToken != "" {
+		m.secret.RefreshToken = response.RefreshToken
+	}
+	m.secret.AccessTokenExpiresAtMS = tokenExpiryMS(response.ExpiresIn)
+	if response.Scope != "" {
+		m.secret.Scope = response.Scope
+	}
+	_ = saveOAuthSecret(m.store, m.libraryID, m.secret)
 }
 
 func (m *oauthTokenManager) invalidate(failedToken string) {

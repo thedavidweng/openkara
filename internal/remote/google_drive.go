@@ -683,9 +683,6 @@ func driveRangeHeaders(off, n int64) map[string]string {
 	if headers == nil {
 		headers = map[string]string{}
 	}
-	if n < 0 && headers["Range"] == "" {
-		headers["Range"] = fmt.Sprintf("bytes=%d-", off)
-	}
 	headers["Accept-Encoding"] = "identity"
 	return headers
 }

@@ -350,10 +350,10 @@ func (e *Engine) decodeSong(ctx context.Context, songID string) (*loadedMedia, e
 		return result
 	}
 
-	decodeOriginal := func() (*loadedMedia, error) {
+	decodeOriginal := func() (*loadedMedia, bool, error) {
 		reader, closer, err := e.openSongReader(playbackCtx, song)
 		if err != nil {
-			return nil, err
+			return nil, false, err
 		}
 		owned := true
 		defer func() {
@@ -364,12 +364,12 @@ func (e *Engine) decodeSong(ctx context.Context, songID string) (*loadedMedia, e
 		isZip := song.IsMediaGZip()
 		if isZip {
 			if reader, err = extractMediaGZipAudio(reader); err != nil {
-				return nil, fmt.Errorf("decode song %s: %w", songID, err)
+				return nil, false, fmt.Errorf("decode song %s: %w", songID, err)
 			}
 		}
 		select {
 		case <-ctx.Done():
-			return nil, ctx.Err()
+			return nil, false, ctx.Err()
 		default:
 		}
 		remote := isRemoteReader(reader)
@@ -379,10 +379,7 @@ func (e *Engine) decodeSong(ctx context.Context, songID string) (*loadedMedia, e
 		}
 		decoder, _, err := openAudioDecoder(reader, remote, hintDurationMS)
 		if err != nil {
-			return nil, fmt.Errorf("decode song %s: %w", songID, err)
-		}
-		if remote && decoder.Len() > 0 {
-			decoder = newBufferedDecoder(decoder)
+			return nil, false, fmt.Errorf("decode song %s: %w", songID, err)
 		}
 		trackCloser := io.Closer(nil)
 		if decoder.Len() > 0 && !isZip {
@@ -399,12 +396,12 @@ func (e *Engine) decodeSong(ctx context.Context, songID string) (*loadedMedia, e
 			if streamCloser, closeOK := decoder.(interface{ Close() error }); closeOK {
 				_ = streamCloser.Close()
 			}
-			return nil, fmt.Errorf("decode song %s: %w", songID, err)
+			return nil, false, fmt.Errorf("decode song %s: %w", songID, err)
 		}
-		return &loadedMedia{song: song, original: pcm, originalTrack: originalTrack, stemTracks: []StemTrack{originalTrack}}, nil
+		return &loadedMedia{song: song, original: pcm, originalTrack: originalTrack, stemTracks: []StemTrack{originalTrack}}, remote, nil
 	}
 
-	media, err := decodeOriginal()
+	media, originalRemote, err := decodeOriginal()
 	stemResult := finishStems(err != nil)
 	if err != nil {
 		closeStemTracks(stemResult.tracks)
@@ -414,6 +411,13 @@ func (e *Engine) decodeSong(ctx context.Context, songID string) (*loadedMedia, e
 		if aligned, alignErr := alignStemTracksToOriginal(stemResult.tracks, media.original); alignErr == nil {
 			media.stemTracks, media.stemMode = aligned, &stemResult.mode
 		}
+	}
+	// Only start an async PCM lookahead producer for originalTrack when the
+	// original track is actually the active playback stream; when cached stems
+	// are active, avoid wasting remote bandwidth buffering the unused original.
+	if media.stemMode == nil && originalRemote && media.originalTrack.Stream != nil {
+		media.originalTrack.Stream = newBufferedDecoder(media.originalTrack.Stream)
+		media.stemTracks = []StemTrack{media.originalTrack}
 	}
 	if err := ctx.Err(); err != nil {
 		media.Close()

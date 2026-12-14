@@ -162,6 +162,7 @@ func (s *Service) Close() error {
 	s.mu.Unlock()
 	<-s.loopDone
 	s.warmWG.Wait()
+	_ = s.cache.Close()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for _, session := range s.sessions {

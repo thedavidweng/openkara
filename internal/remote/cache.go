@@ -856,7 +856,7 @@ func (c *MediaCache) OpenRangeReader(ctx context.Context, provider Store, librar
 				continue
 			}
 			_, fileErr := os.Stat(c.dataPath(entry.Key))
-			if fileErr != nil && len(entry.Ranges) == 0 {
+			if fileErr != nil {
 				continue
 			}
 			if best == nil || entry.LastAccessMS > best.LastAccessMS {
@@ -975,7 +975,12 @@ func (r *RangeReader) Seek(offset int64, whence int) (int64, error) {
 	if absolute < 0 {
 		return 0, fmt.Errorf("negative remote seek position")
 	}
-	r.offset = uint64(absolute)
+	next := uint64(absolute)
+	if next != r.offset {
+		r.offset = next
+		r.lastReadEnd = next
+		r.prefetchNext = rangeStart(next) + cacheBlock
+	}
 	return absolute, nil
 }
 
