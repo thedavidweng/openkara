@@ -419,9 +419,18 @@ func TestMissingLibraryRecoveryNamesPathAndActions(t *testing.T) {
 	tester := ui.NewTester(func() { MissingLibraryRecoveryView(store) }, 900, 700)
 	defer tester.Close()
 	frame(t, tester)
-	for _, text := range []string{"Your library could not be found", path, "Try again", "Locate library…", "Create new library…"} {
+	for _, text := range []string{"Your library could not be found", path, "Try again", "Locate library…", "Create new library…", "Use remote repository"} {
 		if !tester.HasText(text) {
 			t.Fatalf("recovery text %q missing; texts: %v", text, tester.Texts())
+		}
+	}
+	if err := tester.Click("Use remote repository"); err != nil {
+		t.Fatalf("choose remote recovery: %v", err)
+	}
+	frame(t, tester)
+	for _, text := range []string{"Choose a remote provider", "Google Drive", "Dropbox", "WebDAV"} {
+		if !tester.HasText(text) {
+			t.Fatalf("remote recovery text %q missing; texts: %v", text, tester.Texts())
 		}
 	}
 }
