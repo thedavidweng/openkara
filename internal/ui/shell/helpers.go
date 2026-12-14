@@ -3,6 +3,7 @@ package shell
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -29,6 +30,13 @@ const seekStepMS uint64 = 5000
 
 func tr(store *appstate.Store, key string, vars ...map[string]any) string {
 	return store.T(key, vars...)
+}
+
+func trCount(store *appstate.Store, key string, count int, vars ...map[string]any) string {
+	if store.Services != nil && store.Services.I18n != nil {
+		return store.Services.I18n.TCount(key, count, vars...)
+	}
+	return key
 }
 
 // txt renders text with a size and color plus extra attributes.
@@ -274,17 +282,27 @@ func deleteSongs(store *appstate.Store, ids []string) {
 	}
 	askConfirm(label, "This removes the selected music from the library.", "Delete", true, func() {
 		store.Run("Delete songs", func(ctx context.Context) error {
-			if _, err := store.Services.Library.DeleteSongs(ctx, ids); err != nil {
+			res, err := store.Services.Library.DeleteSongs(ctx, ids)
+			if err != nil {
 				return err
 			}
-			var err error
+			deleted := res.DeletedSongIDs
 			for _, svc := range []deletionInvalidator{store.Services.Audio, store.Services.CDG, store.Services.Lyrics} {
 				if svc != nil && err == nil {
-					err = svc.InvalidateDeletedSongs(ctx, ids)
+					err = svc.InvalidateDeletedSongs(ctx, deleted)
 				}
 			}
 			store.RefreshLibrary()
-			return err
+			if err != nil {
+				return err
+			}
+			if len(res.Failed) != 0 {
+				if failure := res.Failed[0].Error; failure != nil && failure.Message != "" {
+					return errors.New(failure.Message)
+				}
+				return fmt.Errorf("failed to delete %d songs", len(res.Failed))
+			}
+			return nil
 		})
 	})
 }

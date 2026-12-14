@@ -60,6 +60,15 @@ func priorityBannerSpec(store *appstate.Store) *bannerSpec {
 		}
 		return spec
 	}
+	if store.RemoteState.Get() == remote.StateChoiceNeeded && remoteSnapshotChoicePending(store) {
+		return &bannerSpec{
+			title: tr(store, "settings.remoteStatus.choiceNeeded"), message: tr(store, "settings.library.snapshotChoiceNeeded"),
+			actionLabel: tr(store, "settings.streaming.replacementNotice.openSettings"), actionFn: func() {
+				store.SettingsTab.Set(appstate.SettingsTabLibrary)
+				store.SettingsOpen.Set(true)
+			},
+		}
+	}
 	if store.RemoteState.Get() == remote.StateChoiceNeeded {
 		keepKey, useKey := "settings.remoteDiagnostics.conflictKeepLocal", "settings.remoteDiagnostics.conflictUseRemote"
 		if runtime.GOOS != "darwin" {

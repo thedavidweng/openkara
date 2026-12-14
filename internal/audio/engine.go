@@ -141,6 +141,7 @@ type Engine struct {
 	videoItem                model.QueueItem
 	videoMonitorRunning      bool
 	stemResolver             StemResolver
+	stemOpener               StemOpener
 	hooks                    atomic.Value
 	latestPeaks              atomic.Value
 	peakSeq                  atomic.Uint64
@@ -297,7 +298,20 @@ func (e *Engine) decodeSong(ctx context.Context, songID string) (*loadedMedia, e
 	if err != nil {
 		return nil, err
 	}
-	reader, closer, err := e.openSongReader(ctx, song)
+	// Remote readers can remain installed in the player after this command
+	// returns. Give them a playback-lifetime context that still follows request
+	// cancellation throughout decoder setup, then detach it only once the media
+	// is ready; loadedMedia.Close releases it.
+	playbackCtx, playbackCancel := context.WithCancel(context.Background())
+	stopWatching := context.AfterFunc(ctx, playbackCancel)
+	playbackReady := false
+	defer func() {
+		if !playbackReady {
+			stopWatching()
+			playbackCancel()
+		}
+	}()
+	reader, closer, err := e.openSongReader(playbackCtx, song)
 	if err != nil {
 		return nil, err
 	}
@@ -334,13 +348,26 @@ func (e *Engine) decodeSong(ctx context.Context, songID string) (*loadedMedia, e
 	media := &loadedMedia{song: song, original: pcm, originalTrack: originalTrack, stemTracks: []StemTrack{originalTrack}}
 	if e.stemResolver != nil {
 		if stems, ok, resolveErr := e.stemResolver.ResolveStems(ctx, songID); resolveErr == nil && ok {
-			if tracks, mode, stemErr := decodeStemTracks(stems); stemErr == nil {
-				if tracks, alignErr := alignStemTracksToOriginal(tracks, pcm); alignErr == nil {
-					media.stemTracks, media.stemMode = tracks, &mode
+			if tracks, mode, stemErr := decodePlaybackStemTracks(ctx, e.stemOpener, stems); stemErr == nil {
+				if aligned, alignErr := alignStemTracksToOriginal(tracks, pcm); alignErr == nil {
+					media.stemTracks, media.stemMode = aligned, &mode
 				}
 			}
 		}
 	}
+	if err := ctx.Err(); err != nil {
+		media.Close()
+		return nil, err
+	}
+	if !stopWatching() || playbackCtx.Err() != nil {
+		media.Close()
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		return nil, context.Canceled
+	}
+	media.cleanup = playbackCancel
+	playbackReady = true
 	return media, nil
 }
 
@@ -1013,7 +1040,7 @@ func (e *Engine) AttachStems(ctx context.Context, songID string, stems model.Ste
 	if !loaded {
 		return model.PlaybackSnapshot{}, errors.New("audio: stems do not belong to the loaded song")
 	}
-	tracks, mode, err := decodeStemTracks(stems)
+	tracks, mode, err := decodePlaybackStemTracks(ctx, e.stemOpener, stems)
 	if err == nil {
 		tracks, err = alignStemTracksToOriginal(tracks, original)
 	}

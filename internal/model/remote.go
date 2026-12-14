@@ -76,6 +76,16 @@ type RemoteCacheStats struct {
 	PinnedCount int    `json:"pinned_count"`
 }
 
+type RemoteReconcileProgress struct {
+	LibraryID      string `json:"library_id"`
+	Running        bool   `json:"running"`
+	Finished       bool   `json:"finished"`
+	Checked        int    `json:"checked"`
+	Total          int    `json:"total"`
+	AddedSongs     int    `json:"added_songs"`
+	MissingEntries int    `json:"missing_entries"`
+}
+
 type LibraryRegistrySnapshot struct {
 	ActiveLibraryID          *string                   `json:"active_library_id"`
 	Libraries                []RegisteredLibrary       `json:"libraries"`
@@ -99,6 +109,7 @@ const (
 	UploadRunning   UploadState = "running"
 	UploadCompleted UploadState = "completed"
 	UploadFailed    UploadState = "failed"
+	UploadSkipped   UploadState = "skipped"
 )
 
 type UploadStatusSnapshot struct {

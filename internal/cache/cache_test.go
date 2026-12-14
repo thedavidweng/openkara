@@ -99,31 +99,6 @@ func TestLegacyNotNullSongSchemaRebuildKeepsArtworkColumns(t *testing.T) {
 	}
 }
 
-func TestWaveformValidation(t *testing.T) {
-	ctx := context.Background()
-	db := openTest(t)
-	if err := db.UpsertSong(ctx, song("w", "Wave")); err != nil {
-		t.Fatal(err)
-	}
-	peaks := make([]float32, 24)
-	for i := range peaks {
-		peaks[i] = float32(i) / 23
-	}
-	if err := db.SaveWaveform(ctx, "w", 24, peaks); err != nil {
-		t.Fatal(err)
-	}
-	got, err := db.GetWaveform(ctx, "w", 24)
-	if err != nil || len(got) != 24 || got[23] != 1 {
-		t.Fatalf("get waveform: %v %#v", err, got)
-	}
-	if err := db.SaveWaveform(ctx, "w", 24, peaks[:23]); err == nil {
-		t.Fatal("mismatched peaks accepted")
-	}
-	if got, err := db.GetWaveform(ctx, "w", 23); err != nil || got != nil {
-		t.Fatal("invalid bucket count must miss cache")
-	}
-}
-
 func TestPlaylistAndRotation(t *testing.T) {
 	ctx := context.Background()
 	db := openTest(t)
@@ -253,7 +228,7 @@ func TestLegacySongsTableRebuild(t *testing.T) {
 	if err := db.QueryRow(`PRAGMA user_version`).Scan(&userVersion); err != nil {
 		t.Fatal(err)
 	}
-	if userVersion != 7 {
+	if userVersion != 8 {
 		t.Fatalf("migrated user_version = %d", userVersion)
 	}
 }
@@ -291,5 +266,91 @@ func TestBatchImportSongsKeepsPerSongFailuresIsolated(t *testing.T) {
 		if err != nil || got == nil {
 			t.Fatalf("successful song %q was not persisted: %v %#v", hash, err, got)
 		}
+	}
+}
+
+func TestCoverArtMigrationRetriesInterruptedVacuum(t *testing.T) {
+	db, err := Open(filepath.Join(t.TempDir(), "library.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	ctx := context.Background()
+	if err := db.setCoverArtVacuumPending(ctx, true); err != nil {
+		t.Fatal(err)
+	}
+	exported := false
+	changed, err := db.MigrateCoverArtOut(ctx, func([]byte) (*string, *string, error) {
+		exported = true
+		return nil, nil, nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !changed {
+		t.Fatal("pending vacuum was not retried")
+	}
+	if exported {
+		t.Fatal("cover export ran for a database with no legacy blobs")
+	}
+	pending, err := db.coverArtVacuumPending(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pending {
+		t.Fatal("vacuum completion marker remains")
+	}
+}
+
+func TestSchema7WithoutBlobsIsStillCompacted(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "library.db")
+	db, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.ExecContext(ctx, `PRAGMA auto_vacuum = NONE; VACUUM; PRAGMA user_version = 7;
+		CREATE TABLE filler(data BLOB); INSERT INTO filler VALUES (zeroblob(100000)); DROP TABLE filler`); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	db, err = Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	var freeBefore int
+	if err := db.QueryRowContext(ctx, `PRAGMA freelist_count`).Scan(&freeBefore); err != nil {
+		t.Fatal(err)
+	}
+	if freeBefore == 0 {
+		t.Fatal("fixture did not create free pages")
+	}
+	changed, err := db.MigrateCoverArtOut(ctx, func([]byte) (*string, *string, error) {
+		t.Fatal("unexpected cover export")
+		return nil, nil, nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !changed {
+		t.Fatal("schema 7 database without blobs was not compacted")
+	}
+	var autoVacuum, version int
+	if err := db.QueryRowContext(ctx, `PRAGMA auto_vacuum`).Scan(&autoVacuum); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.QueryRowContext(ctx, `PRAGMA user_version`).Scan(&version); err != nil {
+		t.Fatal(err)
+	}
+	var freeAfter int
+	if err := db.QueryRowContext(ctx, `PRAGMA freelist_count`).Scan(&freeAfter); err != nil {
+		t.Fatal(err)
+	}
+	if autoVacuum != 1 || version != 8 || freeAfter != 0 {
+		t.Fatalf("auto_vacuum=%d user_version=%d freelist=%d", autoVacuum, version, freeAfter)
 	}
 }

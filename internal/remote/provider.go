@@ -18,6 +18,7 @@ var (
 	ErrConflict     = errors.New("remote object conflict")
 	ErrAuthRequired = errors.New("remote authorization required")
 	ErrIntegrity    = errors.New("remote integrity check failed")
+	ErrChoiceNeeded = errors.New("remote choice needed")
 )
 
 type tokenProvider interface {
@@ -33,12 +34,33 @@ type Dir struct {
 	Path string
 }
 
+// ListedFile is one regular file below a remote folder. Path is relative to
+// the store root and uses slashes.
+type ListedFile struct {
+	Path     string
+	Size     int64
+	Revision string
+}
+
+const defaultListFilesPageSize = 256
+
+func listFilesPageSize(size int) int {
+	if size > 0 {
+		return size
+	}
+	return defaultListFilesPageSize
+}
+
 // Store is the revision-checked object boundary shared by cloud providers and synced folders.
 type Store interface {
 	Stat(ctx context.Context, path string) (rev string, size int64, err error)
 	ReadRange(ctx context.Context, path string, off, n int64) (io.ReadCloser, error)
 	Put(ctx context.Context, path string, r io.Reader, size int64, ifRev string) (newRev string, err error)
 	ListDirs(ctx context.Context, path string) ([]Dir, error)
+	// ListFiles streams regular files below folder recursively in pages. The
+	// page size is a best-effort maximum because some providers batch folders
+	// and files differently.
+	ListFiles(ctx context.Context, folder string, pageSize int, yield func([]ListedFile) error) error
 }
 
 func ValidateObjectPath(path string) error {

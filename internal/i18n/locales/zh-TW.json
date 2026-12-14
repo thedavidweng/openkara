@@ -118,11 +118,7 @@
     "sync": {
       "upToDate": "已同步",
       "publishing": "正在上傳",
-      "offline": "離線",
-      "choiceNeeded": "請選擇要保留的版本",
-      "keepThisMac": "保留這部 Mac 的變更",
-      "keepThisComputer": "保留這部電腦的變更",
-      "useOtherDevice": "使用另一部裝置的曲庫"
+      "offline": "離線"
     }
   },
   "toolbar": {
@@ -606,7 +602,11 @@
       "folder": "資料夾",
       "icloudSection": "同步",
       "addLibraryTitle": "加入曲庫",
-      "addAction": "加入"
+      "addAction": "加入",
+      "googleDriveSignInNotConfigured": "此建置未設定 Google Drive 登入。",
+      "driveNeedsAllFilesAccess": "此曲庫需要存取其 Google Drive 資料夾中的所有檔案。重新授權後才能繼續同步。",
+      "snapshotChoiceNeeded": "這個 Google Drive 資料夾中有多個 openkara.db。請選擇這個儲存庫要使用的副本。",
+      "useSnapshotCopy": "使用這個副本"
     },
     "stemMode": {
       "label": "音軌分離模式",
@@ -847,6 +847,7 @@
       "checkButton": "檢查曲庫完整性",
       "reportTitle": "曲庫完整性報告",
       "checkedLocal": "已檢查 {{count}} 首本機歌曲",
+      "checkedRemote_other": "已檢查 {{count}} 首遠端歌曲",
       "skippedRemote": "已跳過 {{count}} 首遠端歌曲",
       "allClean": "未發現問題",
       "missingPrimary": "缺少主要媒體",
@@ -955,6 +956,8 @@
     "remoteStatus": {
       "label": "同步狀態",
       "refresh": "重新整理",
+      "checkingFiles": "正在檢查檔案… {{checked}}/{{total}}",
+      "reconcileResult_other": "已新增 {{count}} 首歌曲，{{missing}} 首遺失",
       "upToDate": "已同步",
       "publishing": "正在上傳…",
       "offline": "離線，變更已儲存在這部裝置上",

@@ -21,6 +21,7 @@ import (
 	"github.com/thedavidweng/openkara/internal/config"
 	"github.com/thedavidweng/openkara/internal/i18n"
 	"github.com/thedavidweng/openkara/internal/model"
+	"github.com/thedavidweng/openkara/internal/remote"
 	"github.com/thedavidweng/openkara/internal/separator"
 	appstate "github.com/thedavidweng/openkara/internal/ui/state"
 	"github.com/thedavidweng/openkara/internal/ui/uikit"
@@ -400,6 +401,35 @@ func TestWindowChromeMacHasEmptyCenterDragRegion(t *testing.T) {
 		if err := tester.Click(label); err != nil {
 			t.Fatalf("mac chrome missing clickable %q: %v", label, err)
 		}
+	}
+}
+
+func TestSidebarShowsRemoteReconcileProgressAndResult(t *testing.T) {
+	store := testStore()
+	manager, err := config.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	store.Services.Config = manager
+	active := "lib-remote"
+	if err := manager.Update(func(cfg *config.AppConfig) {
+		cfg.Libraries = []model.RegisteredLibrary{{Kind: model.LibraryKindSyncedFolder, ID: active, DisplayName: "Cloud", RootPath: t.TempDir()}}
+		cfg.ActiveLibraryID = &active
+	}); err != nil {
+		t.Fatal(err)
+	}
+	store.RemoteState.Set(remote.StateUpToDate)
+	store.RemoteReconcile.Set(model.RemoteReconcileProgress{LibraryID: active, Running: true, Checked: 120, Total: 900})
+	tester := ui.NewTester(func() { Sidebar(store) }, 360, 720)
+	defer tester.Close()
+	tester.Frame()
+	if !tester.HasText("Checking files… 120 of 900") {
+		t.Fatalf("sidebar reconcile progress missing; texts: %v", tester.Texts())
+	}
+	store.RemoteReconcile.Set(model.RemoteReconcileProgress{LibraryID: active, Finished: true, Checked: 900, Total: 900, AddedSongs: 3, MissingEntries: 2})
+	tester.Frame()
+	if !tester.HasText("Added 3 songs, 2 missing") {
+		t.Fatalf("sidebar reconcile result missing; texts: %v", tester.Texts())
 	}
 }
 

@@ -118,11 +118,7 @@
     "sync": {
       "upToDate": "Sudah tersinkron",
       "publishing": "Mengunggah perubahan",
-      "offline": "Sedang offline",
-      "choiceNeeded": "Perlu memilih versi",
-      "keepThisMac": "Pertahankan perubahan di Mac ini",
-      "keepThisComputer": "Pertahankan perubahan di komputer ini",
-      "useOtherDevice": "Gunakan pustaka dari perangkat lain"
+      "offline": "Sedang offline"
     }
   },
   "toolbar": {
@@ -606,7 +602,11 @@
       "folder": "Folder pustaka",
       "icloudSection": "Sinkronisasi",
       "addLibraryTitle": "Tambahkan pustaka",
-      "addAction": "Tambahkan"
+      "addAction": "Tambahkan",
+      "googleDriveSignInNotConfigured": "Build ini tidak memiliki konfigurasi masuk Google Drive.",
+      "driveNeedsAllFilesAccess": "Pustaka ini memerlukan akses ke semua file di folder Google Drive-nya. Otorisasi ulang untuk terus menyinkronkan.",
+      "snapshotChoiceNeeded": "Google Drive berisi lebih dari satu openkara.db di folder ini. Pilih salinan yang harus dipakai pustaka ini.",
+      "useSnapshotCopy": "Pakai salinan ini"
     },
     "stemMode": {
       "label": "Mode Pemisahan Stem",
@@ -843,6 +843,7 @@
       "checkButton": "Periksa integritas pustaka",
       "reportTitle": "Laporan Integritas Pustaka",
       "checkedLocal": "{{count}} lagu lokal diperiksa",
+      "checkedRemote_other": "{{count}} lagu remote diperiksa",
       "skippedRemote": "{{count}} lagu jarak jauh dilewati",
       "allClean": "Tidak ada masalah ditemukan",
       "missingPrimary": "Media Utama Hilang",
@@ -955,6 +956,8 @@
     "remoteStatus": {
       "label": "Status sinkronisasi",
       "refresh": "Muat ulang",
+      "checkingFiles": "Memeriksa file… {{checked}} dari {{total}}",
+      "reconcileResult_other": "{{count}} lagu ditambahkan, {{missing}} hilang",
       "upToDate": "Sudah tersinkron",
       "publishing": "Mengunggah perubahan…",
       "offline": "Sedang offline. Perubahan tersimpan di perangkat ini.",

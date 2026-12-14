@@ -118,11 +118,7 @@
     "sync": {
       "upToDate": "Em dia",
       "publishing": "Enviando alterações",
-      "offline": "Sem conexão",
-      "choiceNeeded": "Escolha uma versão",
-      "keepThisMac": "Manter as alterações deste Mac",
-      "keepThisComputer": "Manter as alterações deste computador",
-      "useOtherDevice": "Usar a biblioteca do outro dispositivo"
+      "offline": "Sem conexão"
     }
   },
   "toolbar": {
@@ -608,7 +604,11 @@
       "folder": "Pasta",
       "icloudSection": "Sincronização",
       "addLibraryTitle": "Adicionar biblioteca",
-      "addAction": "Adicionar"
+      "addAction": "Adicionar",
+      "googleDriveSignInNotConfigured": "Esta compilação não tem login do Google Drive configurado.",
+      "driveNeedsAllFilesAccess": "Esta biblioteca precisa de acesso a todos os arquivos na pasta do Google Drive. Reautorize-a para continuar sincronizando.",
+      "snapshotChoiceNeeded": "O Google Drive contém mais de um openkara.db nesta pasta. Escolha qual cópia esta biblioteca deve usar.",
+      "useSnapshotCopy": "Usar esta cópia"
     },
     "stemMode": {
       "label": "Modo de separação de faixas",
@@ -845,6 +845,9 @@
       "checkButton": "Verificar integridade da biblioteca",
       "reportTitle": "Relatório de integridade da biblioteca",
       "checkedLocal": "{{count}} músicas locais verificadas",
+      "checkedRemote_one": "{{count}} músicas remotas verificadas",
+      "checkedRemote_many": "{{count}} músicas remotas verificadas",
+      "checkedRemote_other": "{{count}} músicas remotas verificadas",
       "skippedRemote": "{{count}} músicas remotas ignoradas",
       "allClean": "Nenhum problema encontrado",
       "missingPrimary": "Mídia principal ausente",
@@ -957,6 +960,10 @@
     "remoteStatus": {
       "label": "Status da sincronização",
       "refresh": "Atualizar",
+      "checkingFiles": "Verificando arquivos… {{checked}} de {{total}}",
+      "reconcileResult_one": "{{count}} músicas adicionadas, {{missing}} ausentes",
+      "reconcileResult_many": "{{count}} músicas adicionadas, {{missing}} ausentes",
+      "reconcileResult_other": "{{count}} músicas adicionadas, {{missing}} ausentes",
       "upToDate": "Em dia",
       "publishing": "Enviando alterações…",
       "offline": "Sem conexão. Alterações salvas neste dispositivo.",

@@ -3,10 +3,8 @@ package cache
 import (
 	"context"
 	"database/sql"
-	"encoding/binary"
 	"encoding/json"
 	"errors"
-	"math"
 	"time"
 
 	"github.com/google/uuid"
@@ -88,59 +86,6 @@ func (d *DB) ListStems(ctx context.Context) ([]StemCacheEntry, error) {
 }
 func (d *DB) DeleteStems(ctx context.Context, hash string) error {
 	_, err := d.ExecContext(ctx, `DELETE FROM stems WHERE song_hash=?`, hash)
-	return err
-}
-
-const MinWaveformBuckets = 24
-const MaxWaveformBuckets = 1000
-
-func encodePeaks(peaks []float32) []byte {
-	b := make([]byte, 4*len(peaks))
-	for i, p := range peaks {
-		binary.LittleEndian.PutUint32(b[i*4:], math.Float32bits(p))
-	}
-	return b
-}
-func decodePeaks(blob []byte, buckets int) ([]float32, bool) {
-	if len(blob) != buckets*4 {
-		return nil, false
-	}
-	out := make([]float32, buckets)
-	for i := range out {
-		v := math.Float32frombits(binary.LittleEndian.Uint32(blob[i*4:]))
-		if math.IsNaN(float64(v)) || math.IsInf(float64(v), 0) || v < 0 || v > 1 {
-			return nil, false
-		}
-		out[i] = v
-	}
-	return out, true
-}
-func (d *DB) GetWaveform(ctx context.Context, hash string, buckets int) ([]float32, error) {
-	if buckets < MinWaveformBuckets || buckets > MaxWaveformBuckets {
-		return nil, nil
-	}
-	var blob []byte
-	err := d.QueryRowContext(ctx, `SELECT peaks FROM waveforms WHERE song_hash=? AND buckets=?`, hash, buckets).Scan(&blob)
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	if peaks, ok := decodePeaks(blob, buckets); ok {
-		return peaks, nil
-	}
-	_, _ = d.ExecContext(ctx, `DELETE FROM waveforms WHERE song_hash=? AND buckets=?`, hash, buckets)
-	return nil, nil
-}
-func (d *DB) SaveWaveform(ctx context.Context, hash string, buckets int, peaks []float32) error {
-	if len(peaks) != buckets {
-		return errors.New("waveform peak count does not match buckets")
-	}
-	if _, ok := decodePeaks(encodePeaks(peaks), buckets); !ok {
-		return errors.New("waveform peaks must be finite values in [0,1]")
-	}
-	_, err := d.ExecContext(ctx, `INSERT INTO waveforms(song_hash,buckets,peaks) VALUES(?,?,?) ON CONFLICT(song_hash,buckets) DO UPDATE SET peaks=excluded.peaks`, hash, buckets, encodePeaks(peaks))
 	return err
 }
 

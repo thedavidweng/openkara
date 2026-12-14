@@ -102,7 +102,7 @@ func blurredAmbientBitmap(key string, data []byte) *ui.Bitmap {
 
 // ambientCoverBitmap returns the pre-blurred 48×48 ambience image for song.
 func ambientCoverBitmap(store *appstate.Store, song *model.Song) *ui.Bitmap {
-	if song == nil || song.Hash == "" || (!song.HasCoverArt && len(song.CoverArt) == 0 && song.ArtworkThumbPath == nil && song.ArtworkPreviewPath == "") {
+	if song == nil || song.Hash == "" || (!song.HasCoverArt && song.ArtworkThumbPath == nil && song.ArtworkPreviewPath == "") {
 		return nil
 	}
 	key := song.Hash

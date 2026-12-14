@@ -118,11 +118,7 @@
     "sync": {
       "upToDate": "Bijgewerkt",
       "publishing": "Wijzigingen uploaden",
-      "offline": "Geen verbinding",
-      "choiceNeeded": "Maak een keuze",
-      "keepThisMac": "Wijzigingen op deze Mac behouden",
-      "keepThisComputer": "Wijzigingen op deze computer behouden",
-      "useOtherDevice": "Bibliotheek van het andere apparaat gebruiken"
+      "offline": "Geen verbinding"
     }
   },
   "toolbar": {
@@ -607,7 +603,11 @@
       "folder": "Map",
       "icloudSection": "Synchronisatie",
       "addLibraryTitle": "Bibliotheek toevoegen",
-      "addAction": "Toevoegen"
+      "addAction": "Toevoegen",
+      "googleDriveSignInNotConfigured": "Deze build heeft geen Google Drive-login geconfigureerd.",
+      "driveNeedsAllFilesAccess": "Deze bibliotheek heeft toegang nodig tot alle bestanden in de bijbehorende Google Drive-map. Autoriseer opnieuw om te blijven synchroniseren.",
+      "snapshotChoiceNeeded": "Google Drive bevat meer dan één openkara.db in deze map. Kies welke kopie deze bibliotheek moet gebruiken.",
+      "useSnapshotCopy": "Deze kopie gebruiken"
     },
     "stemMode": {
       "label": "Sporenscheidingsmodus",
@@ -844,6 +844,8 @@
       "checkButton": "Bibliotheekintegriteit controleren",
       "reportTitle": "Rapport bibliotheekintegriteit",
       "checkedLocal": "{{count}} lokale nummers gecontroleerd",
+      "checkedRemote_one": "{{count}} externe nummers gecontroleerd",
+      "checkedRemote_other": "{{count}} externe nummers gecontroleerd",
       "skippedRemote": "{{count}} externe nummers overgeslagen",
       "allClean": "Geen problemen gevonden",
       "missingPrimary": "Ontbrekende primaire media",
@@ -956,6 +958,9 @@
     "remoteStatus": {
       "label": "Synchronisatiestatus",
       "refresh": "Vernieuwen",
+      "checkingFiles": "Bestanden controleren… {{checked}} van {{total}}",
+      "reconcileResult_one": "{{count}} nummers toegevoegd, {{missing}} ontbreken",
+      "reconcileResult_other": "{{count}} nummers toegevoegd, {{missing}} ontbreken",
       "upToDate": "Bijgewerkt",
       "publishing": "Wijzigingen uploaden…",
       "offline": "Geen verbinding – wijzigingen op dit apparaat opgeslagen",

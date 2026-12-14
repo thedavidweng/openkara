@@ -275,12 +275,24 @@ func wireEvents(store *appstate.Store) {
 						if cfg.ActiveLibraryID != nil && *cfg.ActiveLibraryID == libraryID {
 							store.RemoteState.Set(state)
 							store.RemoteError.Set(lastError)
+							store.RefreshRemote()
 						}
 					}
 				})
 			},
 			Upload: func(snapshot model.UploadStatusSnapshot) {
 				store.Dispatch(func() { store.UploadStatuses.Set(mergeUploadStatusSnapshot(store.UploadStatuses.Peek(), snapshot)) })
+			},
+			Adopted: func(string) { store.RefreshLibrary() },
+			Reconcile: func(progress model.RemoteReconcileProgress) {
+				store.Dispatch(func() {
+					if services.Config != nil {
+						cfg := services.Config.Config()
+						if cfg.ActiveLibraryID != nil && *cfg.ActiveLibraryID == progress.LibraryID {
+							store.RemoteReconcile.Set(progress)
+						}
+					}
+				})
 			},
 		})
 	}

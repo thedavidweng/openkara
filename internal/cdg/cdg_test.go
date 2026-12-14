@@ -2,7 +2,9 @@ package cdg
 
 import (
 	"archive/zip"
+	"bytes"
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -168,5 +170,45 @@ func TestZipExtraction(t *testing.T) {
 	}
 	if len(packets) != 1 || !packets[0].IsCDGCommand() {
 		t.Fatalf("unexpected zip packets %+v", packets)
+	}
+}
+
+func TestParseFileOrZipRejectsOversizedLocalGraphics(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "song.cdg")
+	file, err := os.Create(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := file.Truncate(MaxGraphicsBytes + 1); err != nil {
+		t.Fatal(err)
+	}
+	if err := file.Close(); err != nil {
+		t.Fatal(err)
+	}
+	_, err = ParseFileOrZip(context.Background(), path)
+	if !errors.Is(err, ErrGraphicsTooLarge) {
+		t.Fatalf("oversized local graphics error %v", err)
+	}
+}
+
+func TestExtractCDGZipRejectsOversizedMember(t *testing.T) {
+	var zipBytes bytes.Buffer
+	zw := zip.NewWriter(&zipBytes)
+	member, err := zw.Create("song.cdg")
+	if err != nil {
+		t.Fatal(err)
+	}
+	chunk := make([]byte, 1<<20)
+	for written := int64(0); written < MaxGraphicsBytes+1; written += int64(len(chunk)) {
+		if _, err := member.Write(chunk); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := zw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	_, err = ExtractCDGZipReader(bytes.NewReader(zipBytes.Bytes()), int64(zipBytes.Len()))
+	if !errors.Is(err, ErrGraphicsTooLarge) {
+		t.Fatalf("oversized zip member error %v", err)
 	}
 }

@@ -17,8 +17,8 @@ type remoteAuthService interface {
 }
 
 // awaitRemoteAuth completes provider sign-in, opens consent in the browser,
-// and polls for completion.
-func awaitRemoteAuth(ctx context.Context, store *appstate.Store, service remoteAuthService, cfg model.RemoteConnectionConfig) (string, error) {
+// reports the opened page to opened, and polls for completion.
+func awaitRemoteAuth(ctx context.Context, store *appstate.Store, service remoteAuthService, cfg model.RemoteConnectionConfig, opened func(string)) (string, error) {
 	start, err := service.BeginAuth(ctx, cfg.Type, cfg)
 	if err != nil {
 		return "", err
@@ -27,6 +27,7 @@ func awaitRemoteAuth(ctx context.Context, store *appstate.Store, service remoteA
 		if err := service.OpenAuthorizationURL(ctx, *start.AuthorizationURL); err != nil {
 			return "", err
 		}
+		opened(*start.AuthorizationURL)
 	}
 	deadline := time.Now().Add(5 * time.Minute)
 	for {

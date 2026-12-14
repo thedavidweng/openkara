@@ -496,3 +496,135 @@ func TestPublishProjectsDurablePerSongUploadStatus(t *testing.T) {
 		t.Fatalf("already-uploaded media emitted duplicate events %+v", events)
 	}
 }
+
+type blockingStatStore struct {
+	Store
+	entered  chan struct{}
+	returned atomic.Bool
+}
+
+func (s *blockingStatStore) Stat(ctx context.Context, path string) (string, int64, error) {
+	if path != snapshotObject {
+		return s.Store.Stat(ctx, path)
+	}
+	close(s.entered)
+	<-ctx.Done()
+	time.Sleep(20 * time.Millisecond)
+	s.returned.Store(true)
+	return "", 0, ctx.Err()
+}
+
+func TestCloseWaitsForARunningCheck(t *testing.T) {
+	folder := t.TempDir()
+	a := testService(t, t.TempDir())
+	lib := register(t, a, folder)
+	rt, err := a.runtimeFor(context.Background(), lib)
+	if err != nil {
+		t.Fatal(err)
+	}
+	blocking := &blockingStatStore{Store: rt.store, entered: make(chan struct{})}
+	rt.store = blocking
+	a.TriggerSync()
+	select {
+	case <-blocking.entered:
+	case <-time.After(time.Second):
+		t.Fatal("background check did not start")
+	}
+	if err := a.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if !blocking.returned.Load() {
+		t.Fatal("Close returned while a background check was still running")
+	}
+}
+
+func TestAdoptMutationHookDoesNotDeadlockOrClearDirty(t *testing.T) {
+	ctx := context.Background()
+	folder := t.TempDir()
+	a := testService(t, t.TempDir())
+	a.factory = func(context.Context, model.RegisteredLibrary) (Store, error) { return NewFileStore(folder), nil }
+	lib := registerCloud(t, a, folder)
+	writeSnapshotFile(t, folder, "remote")
+	rt, err := a.runtimeFor(ctx, lib)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rev, _, err := rt.store.Stat(ctx, snapshotObject)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.SetLibraryHooks(LibraryHooks{CloseActive: func() {}, OpenActive: func() error {
+		a.MarkDirty(lib.ID)
+		return nil
+	}})
+	done := make(chan error, 1)
+	go func() { done <- a.adoptRemote(ctx, rt, rev) }()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("adoption deadlocked when reopening marked the library dirty")
+	}
+	state := stateOf(rt)
+	if !state.Dirty {
+		t.Fatal("mutation during reopen was cleared by adoption")
+	}
+}
+
+func TestPublishReportsMissingEverywhereMediaAsSkipped(t *testing.T) {
+	ctx := context.Background()
+	folder := t.TempDir()
+	a := testService(t, t.TempDir())
+	a.factory = func(context.Context, model.RegisteredLibrary) (Store, error) { return NewFileStore(folder), nil }
+	lib := registerCloud(t, a, folder)
+	addSong(t, a.liveRoot(lib.ID), a.liveRoot(lib.ID), "missing-upload", "Missing")
+	if err := os.Remove(filepath.Join(a.liveRoot(lib.ID), "media", "missing-upload.mp3")); err != nil {
+		t.Fatal(err)
+	}
+	rt, err := a.runtimeFor(ctx, lib)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := a.publishRuntime(ctx, rt, false); err != nil {
+		t.Fatal(err)
+	}
+	if rt.state.MediaUploaded["media/missing-upload.mp3"] {
+		t.Fatal("missing media was recorded as uploaded")
+	}
+	status := rt.state.UploadStatuses["missing-upload"]
+	if status.State != model.UploadSkipped || status.Detail == nil || *status.Detail == "" {
+		t.Fatalf("missing upload status %+v", status)
+	}
+}
+
+func TestRetiredRuntimeRejectsLateWork(t *testing.T) {
+	ctx := context.Background()
+	folder := t.TempDir()
+	a := testService(t, t.TempDir())
+	a.factory = func(context.Context, model.RegisteredLibrary) (Store, error) { return NewFileStore(folder), nil }
+	lib := registerCloud(t, a, folder)
+	rt, err := a.runtimeFor(ctx, lib)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.retireRuntime(lib.ID)
+	if err := a.publishRuntime(ctx, rt, false); !errors.Is(err, errRuntimeRetired) {
+		t.Fatalf("publish on retired runtime %v", err)
+	}
+	replacement, err := a.runtimeFor(ctx, lib)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.markRuntimeDirty(rt)
+	if stateOf(rt).Dirty {
+		t.Fatal("retired runtime accepted a late dirty mark")
+	}
+	if !stateOf(replacement).Dirty {
+		t.Fatal("late dirty mark was not transferred to the replacement runtime")
+	}
+	if persisted := loadState(a.statePath(lib.ID)); !persisted.Dirty {
+		t.Fatal("late dirty mark was not transferred to the replacement runtime state")
+	}
+}

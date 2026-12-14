@@ -118,11 +118,7 @@
     "sync": {
       "upToDate": "Güncel",
       "publishing": "Değişiklikler gönderiliyor",
-      "offline": "Çevrimdışı",
-      "choiceNeeded": "Seçim gerekiyor",
-      "keepThisMac": "Bu Mac’teki değişiklikleri sakla",
-      "keepThisComputer": "Bu bilgisayardaki değişiklikleri sakla",
-      "useOtherDevice": "Diğer aygıttaki kitaplığı kullan"
+      "offline": "Çevrimdışı"
     }
   },
   "toolbar": {
@@ -607,7 +603,11 @@
       "folder": "Klasör",
       "icloudSection": "Eşzamanlama",
       "addLibraryTitle": "Kitaplık ekle",
-      "addAction": "Ekle"
+      "addAction": "Ekle",
+      "googleDriveSignInNotConfigured": "Bu derlemede Google Drive oturum açma yapılandırılmamış.",
+      "driveNeedsAllFilesAccess": "Bu kitaplığın Google Drive klasöründeki tüm dosyalara erişmesi gerekiyor. Eşitlemeye devam etmek için yeniden yetkilendirin.",
+      "snapshotChoiceNeeded": "Google Drive bu klasörde birden fazla openkara.db içeriyor. Bu kitaplığın hangi kopyayı kullanacağını seçin.",
+      "useSnapshotCopy": "Bu kopyayı kullan"
     },
     "stemMode": {
       "label": "Katman Ayırma Modu",
@@ -844,6 +844,8 @@
       "checkButton": "Kitaplık bütünlüğünü denetle",
       "reportTitle": "Kitaplık Bütünlük Raporu",
       "checkedLocal": "{{count}} yerel şarkı denetlendi",
+      "checkedRemote_one": "{{count}} uzak şarkı denetlendi",
+      "checkedRemote_other": "{{count}} uzak şarkı denetlendi",
       "skippedRemote": "{{count}} uzak şarkı atlandı",
       "allClean": "Sorun bulunamadı",
       "missingPrimary": "Eksik Birincil Medya",
@@ -956,6 +958,9 @@
     "remoteStatus": {
       "label": "Eşzamanlama durumu",
       "refresh": "Yenile",
+      "checkingFiles": "Dosyalar denetleniyor… {{checked}}/{{total}}",
+      "reconcileResult_one": "{{count}} şarkı eklendi, {{missing}} eksik",
+      "reconcileResult_other": "{{count}} şarkı eklendi, {{missing}} eksik",
       "upToDate": "Güncel",
       "publishing": "Değişiklikler gönderiliyor…",
       "offline": "Çevrimdışı · Değişiklikler bu aygıta kaydedildi",

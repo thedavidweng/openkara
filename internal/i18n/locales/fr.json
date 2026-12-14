@@ -118,11 +118,7 @@
     "sync": {
       "upToDate": "À jour",
       "publishing": "Envoi des modifications",
-      "offline": "Hors ligne",
-      "choiceNeeded": "Choix requis",
-      "keepThisMac": "Conserver les modifications de ce Mac",
-      "keepThisComputer": "Conserver les modifications de cet ordinateur",
-      "useOtherDevice": "Utiliser la bibliothèque de l’autre appareil"
+      "offline": "Hors ligne"
     }
   },
   "toolbar": {
@@ -608,7 +604,11 @@
       "folder": "Dossier",
       "icloudSection": "Synchronisation",
       "addLibraryTitle": "Ajouter une bibliothèque",
-      "addAction": "Ajouter"
+      "addAction": "Ajouter",
+      "googleDriveSignInNotConfigured": "Cette version n’a pas de connexion Google Drive configurée.",
+      "driveNeedsAllFilesAccess": "Cette bibliothèque doit accéder à tous les fichiers de son dossier Google Drive. Réautorisez-la pour continuer la synchronisation.",
+      "snapshotChoiceNeeded": "Google Drive contient plusieurs fichiers openkara.db dans ce dossier. Choisissez la copie que cette bibliothèque doit utiliser.",
+      "useSnapshotCopy": "Utiliser cette copie"
     },
     "stemMode": {
       "label": "Mode de séparation des pistes",
@@ -845,6 +845,9 @@
       "checkButton": "Vérifier l'intégrité de la bibliothèque",
       "reportTitle": "Rapport d'intégrité de la bibliothèque",
       "checkedLocal": "{{count}} chansons locales vérifiées",
+      "checkedRemote_one": "{{count}} chansons distantes vérifiées",
+      "checkedRemote_many": "{{count}} chansons distantes vérifiées",
+      "checkedRemote_other": "{{count}} chansons distantes vérifiées",
       "skippedRemote": "{{count}} chansons distantes ignorées",
       "allClean": "Aucun problème détecté",
       "missingPrimary": "Média principal manquant",
@@ -957,6 +960,10 @@
     "remoteStatus": {
       "label": "État de la synchronisation",
       "refresh": "Actualiser",
+      "checkingFiles": "Vérification des fichiers… {{checked}} sur {{total}}",
+      "reconcileResult_one": "{{count}} chansons ajoutées, {{missing}} manquantes",
+      "reconcileResult_many": "{{count}} chansons ajoutées, {{missing}} manquantes",
+      "reconcileResult_other": "{{count}} chansons ajoutées, {{missing}} manquantes",
       "upToDate": "À jour",
       "publishing": "Envoi des modifications…",
       "offline": "Hors ligne – modifications enregistrées sur cet appareil",

@@ -7,6 +7,7 @@ import (
 	"io"
 	"math"
 	"os"
+	"sync"
 
 	mygoaudio "github.com/egoist/mygo/audio"
 	"github.com/thedavidweng/openkara/internal/model"
@@ -26,6 +27,16 @@ func (f StemResolverFunc) ResolveStems(ctx context.Context, songID string) (mode
 func WithStemResolver(resolver StemResolver) EngineOption {
 	return func(engine *Engine) { engine.stemResolver = resolver }
 }
+
+// StemOpener opens a stem path from a StemResolver. Without one, stems are
+// local files.
+type StemOpener func(ctx context.Context, path string) (io.ReadSeekCloser, error)
+
+func WithStemOpener(open StemOpener) EngineOption {
+	return func(engine *Engine) { engine.stemOpener = open }
+}
+
+func openLocalStem(_ context.Context, path string) (io.ReadSeekCloser, error) { return os.Open(path) }
 
 func closeStemTrack(track StemTrack) {
 	if closer, ok := track.Stream.(interface{ Close() error }); ok {
@@ -59,7 +70,11 @@ func stemTrackFromDecoder(role StemRole, decoder mygoaudio.Decoder, closer io.Cl
 }
 
 func decodeStemFile(path string, role StemRole) (StemTrack, error) {
-	file, err := os.Open(path)
+	return decodeStem(context.Background(), openLocalStem, path, role)
+}
+
+func decodeStem(ctx context.Context, open StemOpener, path string, role StemRole) (StemTrack, error) {
+	file, err := open(ctx, path)
 	if err != nil {
 		return StemTrack{}, err
 	}
@@ -75,7 +90,10 @@ func decodeStemFile(path string, role StemRole) (StemTrack, error) {
 	return track, err
 }
 
-func decodeStemTracks(stems model.StemPaths) ([]StemTrack, model.StemMode, error) {
+func decodeStemTracks(ctx context.Context, open StemOpener, stems model.StemPaths) ([]StemTrack, model.StemMode, error) {
+	if open == nil {
+		open = openLocalStem
+	}
 	type ref struct {
 		path *string
 		role StemRole
@@ -92,7 +110,7 @@ func decodeStemTracks(stems model.StemPaths) ([]StemTrack, model.StemMode, error
 	}
 	tracks := make([]StemTrack, 0, len(refs))
 	for _, ref := range refs {
-		track, err := decodeStemFile(*ref.path, ref.role)
+		track, err := decodeStem(ctx, open, *ref.path, ref.role)
 		if err != nil {
 			closeStemTracks(tracks)
 			return nil, "", err
@@ -199,4 +217,75 @@ func alignStemTracksToOriginal(tracks []StemTrack, original PCM) ([]StemTrack, e
 	}
 	failed = false
 	return aligned, nil
+}
+
+type playbackCancelGroup struct {
+	mu        sync.Mutex
+	remaining int
+	cancel    context.CancelFunc
+}
+
+func (g *playbackCancelGroup) closeOne() {
+	g.mu.Lock()
+	g.remaining--
+	remaining := g.remaining
+	g.mu.Unlock()
+	if remaining == 0 {
+		g.cancel()
+	}
+}
+
+type playbackCancelCloser struct {
+	closer io.Closer
+	group  *playbackCancelGroup
+	once   sync.Once
+}
+
+func (c *playbackCancelCloser) Close() error {
+	var err error
+	if c.closer != nil {
+		err = c.closer.Close()
+	}
+	c.once.Do(func() { c.group.closeOne() })
+	return err
+}
+
+// decodePlaybackStemTracks decodes stems with a context that follows request
+// cancellation during setup, then survives the request for as long as the
+// decoded tracks are installed. Closing the full track set releases that context.
+func decodePlaybackStemTracks(ctx context.Context, open StemOpener, stems model.StemPaths) ([]StemTrack, model.StemMode, error) {
+	playbackCtx, cancel := context.WithCancel(context.Background())
+	stopWatching := context.AfterFunc(ctx, cancel)
+	tracks, mode, err := decodeStemTracks(playbackCtx, open, stems)
+	if err != nil {
+		stopWatching()
+		cancel()
+		return nil, "", err
+	}
+	if ctx.Err() != nil {
+		stopWatching()
+		cancel()
+		closeStemTracks(tracks)
+		return nil, "", ctx.Err()
+	}
+	if !stopWatching() || playbackCtx.Err() != nil {
+		cancel()
+		closeStemTracks(tracks)
+		if err := ctx.Err(); err != nil {
+			return nil, "", err
+		}
+		return nil, "", context.Canceled
+	}
+	if len(tracks) == 0 {
+		cancel()
+		return tracks, mode, nil
+	}
+	// Tracks can be converted to memory while they are aligned. Cancel the
+	// playback context only after every original track handle has been closed,
+	// regardless of the order those conversions happen in.
+	group := &playbackCancelGroup{remaining: len(tracks), cancel: cancel}
+	for i := range tracks {
+		tracks[i].Closer = &playbackCancelCloser{closer: tracks[i].Closer, group: group}
+	}
+	return tracks, mode, nil
 }

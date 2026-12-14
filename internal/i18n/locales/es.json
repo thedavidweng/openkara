@@ -118,11 +118,7 @@
     "sync": {
       "upToDate": "Al día",
       "publishing": "Publicando cambios",
-      "offline": "Sin conexión",
-      "choiceNeeded": "Elige una versión",
-      "keepThisMac": "Conservar los cambios de este Mac",
-      "keepThisComputer": "Conservar los cambios de este equipo",
-      "useOtherDevice": "Usar la biblioteca del otro dispositivo"
+      "offline": "Sin conexión"
     }
   },
   "toolbar": {
@@ -608,7 +604,11 @@
       "folder": "Carpeta",
       "icloudSection": "Sincronización",
       "addLibraryTitle": "Añadir biblioteca",
-      "addAction": "Añadir"
+      "addAction": "Añadir",
+      "googleDriveSignInNotConfigured": "Esta compilación no tiene configurado el inicio de sesión de Google Drive.",
+      "driveNeedsAllFilesAccess": "Esta biblioteca necesita acceso a todos los archivos de su carpeta de Google Drive. Vuelve a autorizarla para seguir sincronizando.",
+      "snapshotChoiceNeeded": "Google Drive contiene más de un openkara.db en esta carpeta. Elige qué copia debe usar esta biblioteca.",
+      "useSnapshotCopy": "Usar esta copia"
     },
     "stemMode": {
       "label": "Modo de separación de pistas",
@@ -845,6 +845,9 @@
       "checkButton": "Comprobar la integridad de la biblioteca",
       "reportTitle": "Informe de integridad de la biblioteca",
       "checkedLocal": "{{count}} canciones locales comprobadas",
+      "checkedRemote_one": "{{count}} canciones remotas comprobadas",
+      "checkedRemote_many": "{{count}} canciones remotas comprobadas",
+      "checkedRemote_other": "{{count}} canciones remotas comprobadas",
       "skippedRemote": "{{count}} canciones remotas omitidas",
       "allClean": "No se encontraron problemas",
       "missingPrimary": "Medio principal faltante",
@@ -957,6 +960,10 @@
     "remoteStatus": {
       "label": "Estado de sincronización",
       "refresh": "Actualizar",
+      "checkingFiles": "Comprobando archivos… {{checked}} de {{total}}",
+      "reconcileResult_one": "{{count}} canciones añadidas, {{missing}} faltan",
+      "reconcileResult_many": "{{count}} canciones añadidas, {{missing}} faltan",
+      "reconcileResult_other": "{{count}} canciones añadidas, {{missing}} faltan",
       "upToDate": "Al día",
       "publishing": "Publicando cambios…",
       "offline": "Sin conexión. Los cambios se han guardado en este dispositivo",

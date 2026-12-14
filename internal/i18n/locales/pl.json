@@ -118,11 +118,7 @@
     "sync": {
       "upToDate": "Zsynchronizowano",
       "publishing": "Wysyłanie zmian",
-      "offline": "Brak połączenia",
-      "choiceNeeded": "Wybierz wersję biblioteki",
-      "keepThisMac": "Zachowaj zmiany z tego Maca",
-      "keepThisComputer": "Zachowaj zmiany z tego komputera",
-      "useOtherDevice": "Użyj biblioteki z drugiego urządzenia"
+      "offline": "Brak połączenia"
     }
   },
   "toolbar": {
@@ -609,7 +605,11 @@
       "folder": "Folder biblioteki",
       "icloudSection": "Synchronizacja",
       "addLibraryTitle": "Dodaj bibliotekę",
-      "addAction": "Dodaj"
+      "addAction": "Dodaj",
+      "googleDriveSignInNotConfigured": "Ta kompilacja nie ma skonfigurowanego logowania do Google Drive.",
+      "driveNeedsAllFilesAccess": "Ta biblioteka potrzebuje dostępu do wszystkich plików w swoim folderze Google Drive. Autoryzuj ją ponownie, aby kontynuować synchronizację.",
+      "snapshotChoiceNeeded": "Google Drive zawiera więcej niż jeden plik openkara.db w tym folderze. Wybierz kopię, której ma używać ta biblioteka.",
+      "useSnapshotCopy": "Użyj tej kopii"
     },
     "stemMode": {
       "label": "Tryb rozdzielania ścieżek",
@@ -846,6 +846,10 @@
       "checkButton": "Sprawdź integralność biblioteki",
       "reportTitle": "Raport integralności biblioteki",
       "checkedLocal": "Sprawdzono lokalnych utworów: {{count}}",
+      "checkedRemote_one": "Sprawdzono {{count}} zdalnych utworów",
+      "checkedRemote_few": "Sprawdzono {{count}} zdalnych utworów",
+      "checkedRemote_many": "Sprawdzono {{count}} zdalnych utworów",
+      "checkedRemote_other": "Sprawdzono {{count}} zdalnych utworów",
       "skippedRemote": "Pominięto zdalnych utworów: {{count}}",
       "allClean": "Nie znaleziono problemów",
       "missingPrimary": "Brak głównego pliku multimedialnego",
@@ -958,6 +962,11 @@
     "remoteStatus": {
       "label": "Stan synchronizacji",
       "refresh": "Odśwież",
+      "checkingFiles": "Sprawdzanie plików… {{checked}} z {{total}}",
+      "reconcileResult_one": "Dodano {{count}} utworów, brakuje {{missing}}",
+      "reconcileResult_few": "Dodano {{count}} utworów, brakuje {{missing}}",
+      "reconcileResult_many": "Dodano {{count}} utworów, brakuje {{missing}}",
+      "reconcileResult_other": "Dodano {{count}} utworów, brakuje {{missing}}",
       "upToDate": "Zsynchronizowano",
       "publishing": "Wysyłanie zmian…",
       "offline": "Brak połączenia – zmiany zapisano na tym urządzeniu",
