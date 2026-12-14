@@ -44,6 +44,13 @@ const (
 	ThemeDark   ThemePreference = "dark"
 )
 
+type UIStyle string
+
+const (
+	UIStyleClassic UIStyle = "classic"
+	UIStyleTactile UIStyle = "tactile"
+)
+
 type UpdatePolicy string
 
 const (
@@ -106,6 +113,8 @@ type AppConfig struct {
 	MicrophoneExclusive                 *bool                     `json:"microphone_exclusive,omitempty"`
 	LibrarySortMode                     *LibrarySortMode          `json:"library_sort_mode,omitempty"`
 	ThemePreference                     *ThemePreference          `json:"theme_preference,omitempty"`
+	UIStyle                             *UIStyle                  `json:"ui_style,omitempty"`
+	TactileIntroSeen                    *bool                     `json:"tactile_intro_seen,omitempty"`
 	UpdatePolicy                        *UpdatePolicy             `json:"update_policy,omitempty"`
 	YoutubeSourceEnabled                *bool                     `json:"youtube_source_enabled,omitempty"`
 	RemoteCacheBytesLimit               *uint64                   `json:"remote_cache_bytes_limit,omitempty"`
@@ -183,6 +192,8 @@ func (c *AppConfig) EffectiveLibrarySortMode() LibrarySortMode {
 func (c *AppConfig) EffectiveThemePreference() ThemePreference {
 	return valOr(c.ThemePreference, ThemeDark)
 }
+func (c *AppConfig) EffectiveUIStyle() UIStyle           { return valOr(c.UIStyle, UIStyleClassic) }
+func (c *AppConfig) EffectiveTactileIntroSeen() bool     { return valOr(c.TactileIntroSeen, false) }
 func (c *AppConfig) EffectiveUpdatePolicy() UpdatePolicy { return valOr(c.UpdatePolicy, UpdateNotify) }
 func (c *AppConfig) EffectiveRemoteCacheBytesLimit() uint64 {
 	return valOr(c.RemoteCacheBytesLimit, DefaultRemoteCacheBytesLimit)

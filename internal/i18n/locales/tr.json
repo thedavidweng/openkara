@@ -264,7 +264,12 @@
     "separationComplete": "Ayırma tamamlandı",
     "separationFailed": "Ayırma başarısız oldu",
     "batchSeparationComplete": "Toplu ayırma tamamlandı",
-    "batchSeparationSummary": "{{done}} tamamlandı, {{failed}} başarısız"
+    "batchSeparationSummary": "{{done}} tamamlandı, {{failed}} başarısız",
+    "tactileIntro": {
+      "title": "Yeni dokunsal tasarımı deneyin",
+      "message": "Denetimler derinlik ve ışık kazanır. Ayarlar › Genel yolundan istediğiniz zaman geri dönebilirsiniz.",
+      "action": "Dene"
+    }
   },
   "queue": {
     "title": "Kuyruk",
@@ -711,6 +716,12 @@
       "system": "Sistem",
       "light": "Açık",
       "dark": "Koyu"
+    },
+    "uiStyle": {
+      "label": "Arayüz stili",
+      "description": "Klasik düzdür. Dokunsal, denetimlere ışık, derinlik ve yumuşak gölgeler katar.",
+      "classic": "Klasik",
+      "tactile": "Dokunsal"
     },
     "outputDevice": {
       "label": "Çıkış Aygıtı",

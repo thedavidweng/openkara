@@ -22,6 +22,7 @@ import (
 	"github.com/thedavidweng/openkara/internal/model"
 	"github.com/thedavidweng/openkara/internal/separator"
 	"github.com/thedavidweng/openkara/internal/sourcehost"
+	"github.com/thedavidweng/openkara/internal/ui/uikit"
 )
 
 type queuedPoster struct {
@@ -499,5 +500,75 @@ func TestSetSourceEnabledUpdatesOptimistically(t *testing.T) {
 	persisted(false)
 	if sess := store.StreamingSessions.Peek()["demo"]; sess.SignedIn {
 		t.Fatalf("expected session cleared immediately on disable, got %+v", sess)
+	}
+}
+
+func TestTactileStyleInitializesFromConfig(t *testing.T) {
+	defer uikit.Tactile.Set(false)
+	manager, err := config.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	tactile := config.UIStyleTactile
+	if err := manager.Update(func(c *config.AppConfig) { c.UIStyle = &tactile }); err != nil {
+		t.Fatal(err)
+	}
+	NewStore(&app.Services{Config: manager}, func(fn func()) { fn() })
+	if !uikit.Tactile.Peek() {
+		t.Fatal("tactile config should enable uikit.Tactile")
+	}
+	NewMirrorStore()
+	if !uikit.Tactile.Peek() {
+		t.Fatal("a mirror store must not reset the look")
+	}
+	defaults, err := config.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	NewStore(&app.Services{Config: defaults}, func(fn func()) { fn() })
+	if uikit.Tactile.Peek() {
+		t.Fatal("default config should be classic")
+	}
+}
+
+func TestTactileIntroShowsOnceAndPersists(t *testing.T) {
+	defer uikit.Tactile.Set(false)
+	manager, err := config.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	store := NewStore(&app.Services{Config: manager}, func(fn func()) { fn() })
+
+	store.ShowTactileIntro()
+	toasts := store.Toasts.Peek()
+	if len(toasts) != 1 || !toasts[0].Sticky || toasts[0].Action == nil {
+		t.Fatalf("intro toast = %+v", toasts)
+	}
+	toasts[0].Action()
+	store.DismissToast(toasts[0].ID)
+	cfg := manager.Config()
+	if !uikit.Tactile.Peek() || cfg.EffectiveUIStyle() != config.UIStyleTactile || !cfg.EffectiveTactileIntroSeen() {
+		t.Fatalf("action did not apply and persist: tactile=%v cfg=%+v", uikit.Tactile.Peek(), cfg)
+	}
+	store.ShowTactileIntro()
+	if len(store.Toasts.Peek()) != 0 {
+		t.Fatal("intro shown again in tactile style")
+	}
+}
+
+func TestTactileIntroCloseMarksSeen(t *testing.T) {
+	manager, err := config.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	store := NewStore(&app.Services{Config: manager}, func(fn func()) { fn() })
+	store.ShowTactileIntro()
+	store.DismissToast(store.Toasts.Peek()[0].ID)
+	if cfg := manager.Config(); !cfg.EffectiveTactileIntroSeen() || cfg.EffectiveUIStyle() != config.UIStyleClassic {
+		t.Fatalf("close should only mark seen: %+v", cfg)
+	}
+	store.ShowTactileIntro()
+	if len(store.Toasts.Peek()) != 0 {
+		t.Fatal("intro came back after being closed")
 	}
 }

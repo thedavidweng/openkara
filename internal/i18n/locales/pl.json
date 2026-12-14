@@ -266,7 +266,12 @@
     "separationComplete": "Separacja zakończona",
     "separationFailed": "Separacja nie powiodła się",
     "batchSeparationComplete": "Separacja wsadowa zakończona",
-    "batchSeparationSummary": "Ukończono: {{done}}, niepowodzenia: {{failed}}"
+    "batchSeparationSummary": "Ukończono: {{done}}, niepowodzenia: {{failed}}",
+    "tactileIntro": {
+      "title": "Wypróbuj nowy taktylny wygląd",
+      "message": "Kontrolki zyskują głębię i światło. W każdej chwili możesz wrócić w Ustawienia › Ogólne.",
+      "action": "Wypróbuj"
+    }
   },
   "queue": {
     "title": "Kolejka",
@@ -713,6 +718,12 @@
       "system": "Systemowy",
       "light": "Jasny",
       "dark": "Ciemny"
+    },
+    "uiStyle": {
+      "label": "Styl interfejsu",
+      "description": "Klasyczny jest płaski. Taktylny nadaje kontrolkom światło, głębię i miękkie cienie.",
+      "classic": "Klasyczny",
+      "tactile": "Taktylny"
     },
     "outputDevice": {
       "label": "Urządzenie wyjściowe",

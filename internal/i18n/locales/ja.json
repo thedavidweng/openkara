@@ -263,7 +263,12 @@
     "separationComplete": "分離が完了しました",
     "separationFailed": "分離に失敗しました",
     "batchSeparationComplete": "一括分離が完了しました",
-    "batchSeparationSummary": "{{done}} 件完了、{{failed}} 件失敗"
+    "batchSeparationSummary": "{{done}} 件完了、{{failed}} 件失敗",
+    "tactileIntro": {
+      "title": "新しい質感デザインを試してみましょう",
+      "message": "コントロールに奥行きと光が加わります。設定 › 一般 からいつでも戻せます。",
+      "action": "試してみる"
+    }
   },
   "queue": {
     "title": "キュー",
@@ -710,6 +715,12 @@
       "system": "システム",
       "light": "ライト",
       "dark": "ダーク"
+    },
+    "uiStyle": {
+      "label": "UIスタイル",
+      "description": "クラシックはフラットな見た目です。質感はコントロールに光と奥行き、柔らかな影を加えます。",
+      "classic": "クラシック",
+      "tactile": "質感"
     },
     "outputDevice": {
       "label": "出力デバイス",

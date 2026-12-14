@@ -265,7 +265,12 @@
     "separationComplete": "Separação concluída",
     "separationFailed": "Falha na separação",
     "batchSeparationComplete": "Separação em lote concluída",
-    "batchSeparationSummary": "{{done}} concluídas, {{failed}} com falha"
+    "batchSeparationSummary": "{{done}} concluídas, {{failed}} com falha",
+    "tactileIntro": {
+      "title": "Experimente o novo design tátil",
+      "message": "Os controles ganham profundidade e luz. Volte quando quiser em Ajustes › Geral.",
+      "action": "Experimentar"
+    }
   },
   "queue": {
     "title": "Fila",
@@ -712,6 +717,12 @@
       "system": "Sistema",
       "light": "Claro",
       "dark": "Escuro"
+    },
+    "uiStyle": {
+      "label": "Estilo da interface",
+      "description": "Clássico é plano. Tátil dá aos controles luz, profundidade e sombras suaves.",
+      "classic": "Clássico",
+      "tactile": "Tátil"
     },
     "outputDevice": {
       "label": "Dispositivo de saída",

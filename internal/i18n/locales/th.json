@@ -263,7 +263,12 @@
     "separationComplete": "แยกเสียงเสร็จแล้ว",
     "separationFailed": "แยกเสียงไม่สำเร็จ",
     "batchSeparationComplete": "แยกเสียงเป็นชุดเสร็จแล้ว",
-    "batchSeparationSummary": "สำเร็จ {{done}} ล้มเหลว {{failed}}"
+    "batchSeparationSummary": "สำเร็จ {{done}} ล้มเหลว {{failed}}",
+    "tactileIntro": {
+      "title": "ลองดีไซน์แบบมีมิติใหม่",
+      "message": "ตัวควบคุมมีความลึกและแสงมากขึ้น สลับกลับได้ทุกเมื่อใน การตั้งค่า › ทั่วไป",
+      "action": "ลองเลย"
+    }
   },
   "queue": {
     "title": "คิว",
@@ -710,6 +715,12 @@
       "system": "ตามระบบ",
       "light": "สว่าง",
       "dark": "มืด"
+    },
+    "uiStyle": {
+      "label": "รูปแบบอินเทอร์เฟซ",
+      "description": "คลาสสิกเป็นแบบเรียบ แบบมีมิติเพิ่มแสง ความลึก และเงานุ่มนวลให้ตัวควบคุม",
+      "classic": "คลาสสิก",
+      "tactile": "มีมิติ"
     },
     "outputDevice": {
       "label": "อุปกรณ์เอาต์พุต",

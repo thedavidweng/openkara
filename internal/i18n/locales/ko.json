@@ -263,7 +263,12 @@
     "separationComplete": "분리 완료",
     "separationFailed": "분리 실패",
     "batchSeparationComplete": "일괄 분리 완료",
-    "batchSeparationSummary": "{{done}}개 완료, {{failed}}개 실패"
+    "batchSeparationSummary": "{{done}}개 완료, {{failed}}개 실패",
+    "tactileIntro": {
+      "title": "새로운 입체 디자인을 사용해 보세요",
+      "message": "컨트롤에 깊이와 빛이 생겨요. 설정 › 일반에서 언제든 다시 전환할 수 있어요.",
+      "action": "사용해 보기"
+    }
   },
   "queue": {
     "title": "대기열",
@@ -710,6 +715,12 @@
       "system": "시스템",
       "light": "라이트",
       "dark": "다크"
+    },
+    "uiStyle": {
+      "label": "인터페이스 스타일",
+      "description": "클래식은 플랫한 스타일이에요. 입체는 컨트롤에 빛과 깊이, 부드러운 그림자를 더해요.",
+      "classic": "클래식",
+      "tactile": "입체"
     },
     "outputDevice": {
       "label": "출력 장치",

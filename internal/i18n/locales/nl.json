@@ -264,7 +264,12 @@
     "separationComplete": "Scheiding voltooid",
     "separationFailed": "Scheiding mislukt",
     "batchSeparationComplete": "Batchscheiding voltooid",
-    "batchSeparationSummary": "{{done}} voltooid, {{failed}} mislukt"
+    "batchSeparationSummary": "{{done}} voltooid, {{failed}} mislukt",
+    "tactileIntro": {
+      "title": "Probeer het nieuwe tactiele ontwerp",
+      "message": "Bedieningselementen krijgen diepte en licht. Schakel op elk moment terug in Instellingen › Algemeen.",
+      "action": "Proberen"
+    }
   },
   "queue": {
     "title": "Wachtrij",
@@ -711,6 +716,12 @@
       "system": "Systeem",
       "light": "Licht",
       "dark": "Donker"
+    },
+    "uiStyle": {
+      "label": "Interfacestijl",
+      "description": "Klassiek is vlak. Tactiel geeft bedieningselementen licht, diepte en zachte schaduwen.",
+      "classic": "Klassiek",
+      "tactile": "Tactiel"
     },
     "outputDevice": {
       "label": "Uitvoerapparaat",

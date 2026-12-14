@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/egoist/mygo"
 	_ "github.com/egoist/mygo/locales/ja"
@@ -353,6 +354,7 @@ func main() {
 		win.OnShow(func() { openkara.TraceStartup("window shown") })
 		desktopApp.AttachWindow(win)
 		openkara.TraceStartup("window integration attached")
+		time.AfterFunc(2500*time.Millisecond, desktopApp.Store.ShowTactileIntro)
 		if len(launchArgs) > 1 {
 			handleArgs(launchArgs[1:])
 		}
