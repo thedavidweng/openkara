@@ -45,8 +45,36 @@ func TestDefaults(t *testing.T) {
 	if c.EffectiveLyricsAlignment() != LyricsAlignmentCenter {
 		t.Fatal("alignment default")
 	}
+	if !c.EffectiveLyricsRomanizationEnabled() {
+		t.Fatal("romanization default")
+	}
 	if c.EffectiveRemoteCacheBytesLimit() != DefaultRemoteCacheBytesLimit {
 		t.Fatal("cache default")
+	}
+}
+
+func TestLyricsRomanizationExplicitFalseOverridesDefault(t *testing.T) {
+	off := false
+	c := AppConfig{LyricsRomanizationEnabled: &off}
+	if c.EffectiveLyricsRomanizationEnabled() {
+		t.Fatal("explicit false did not disable romanization")
+	}
+
+	dir := t.TempDir()
+	manager, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := manager.Update(func(c *AppConfig) { c.LyricsRomanizationEnabled = &off }); err != nil {
+		t.Fatal(err)
+	}
+	loaded, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := loaded.Config()
+	if cfg.LyricsRomanizationEnabled == nil || *cfg.LyricsRomanizationEnabled || cfg.EffectiveLyricsRomanizationEnabled() {
+		t.Fatalf("explicit false did not round-trip: %+v", cfg.LyricsRomanizationEnabled)
 	}
 }
 

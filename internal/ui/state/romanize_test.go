@@ -71,6 +71,46 @@ func TestRomanizationSkippedWhenRomanSupplied(t *testing.T) {
 	}
 }
 
+func TestRomanizationSuppressesGeneratedDuplicates(t *testing.T) {
+	store, poster := romanizeTestStore()
+	doc := &model.LyricsDocument{
+		SongID: "song-1",
+		Lines: []model.LyricLine{
+			{TimeMS: 0, Text: "Hello world"},
+			{TimeMS: 1000, Text: "你好"},
+		},
+	}
+	store.Lyrics.Set(doc)
+	store.LyricsRomanization.Set(true)
+	store.MaybeGenerateRomanization()
+	got := waitForRomanizedLines(t, store, poster)
+	if len(got) != 2 {
+		t.Fatalf("got %q", got)
+	}
+	if got[0] != "" {
+		t.Fatalf("Latin echo was not suppressed: %q", got[0])
+	}
+	if got[1] != "nǐ hǎo" {
+		t.Fatalf("CJK romanization = %q", got[1])
+	}
+}
+
+func TestRomanizationRegeneratesWhenSuppliedRomanOnlyDuplicatesText(t *testing.T) {
+	store, poster := romanizeTestStore()
+	supplied := "你好"
+	doc := &model.LyricsDocument{
+		SongID: "song-1",
+		Lines:  []model.LyricLine{{TimeMS: 0, Text: "你好", Roman: &supplied}},
+	}
+	store.Lyrics.Set(doc)
+	store.LyricsRomanization.Set(true)
+	store.MaybeGenerateRomanization()
+	got := waitForRomanizedLines(t, store, poster)
+	if len(got) != 1 || got[0] != "nǐ hǎo" {
+		t.Fatalf("got %q", got)
+	}
+}
+
 func TestRomanizationUsesSongLanguagePin(t *testing.T) {
 	store, poster := romanizeTestStore()
 	language := "cantonese"

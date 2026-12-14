@@ -561,6 +561,23 @@ func songDisplayArtist(store *appstate.Store, song model.Song) string {
 	return tr(store, "common.unknownArtist")
 }
 
+func songStemBadge(store *appstate.Store, theme uikit.Theme, status model.SeparationStatus) {
+	fourStem := status.StemPaths.Drums != nil
+	digits, key := "2", "sidebar.twoStem"
+	fg, bg := theme.Success, theme.SuccessSoft
+	if fourStem {
+		digits, key = "4", "sidebar.fourStem"
+		fg, bg = theme.Accent, theme.AccentSoft
+	}
+	label := tr(store, key)
+	ui.Box().Role(ui.RoleImage).Label(label).Tooltip(label).Style(
+		s.Width(18), s.Height(18), s.MinWidth(18), s.Radius(4), s.Background(bg),
+		s.Justify(s.Center), s.Align(s.Center), s.NoShrink(true),
+	).Children(func() {
+		txt(digits, 10, fg, s.FontWeight(s.Semibold), s.LineHeight(1))
+	})
+}
+
 func songTitleRow(store *appstate.Store, theme uikit.Theme, song model.Song) {
 	ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(6), s.MinWidth(0.01), s.NoShrink(true)).Children(func() {
 		ui.Dynamic(func() {
@@ -579,7 +596,7 @@ func songTitleRow(store *appstate.Store, theme uikit.Theme, song model.Song) {
 			if !hasStatus || status.State != model.SeparationCompleted {
 				return
 			}
-			txt(tr(store, "sidebar.separated"), 10, theme.Accent, s.FontWeight(s.Medium), s.LineHeight(1), s.Background(theme.AccentSoft), s.Padding(2, 5), s.Radius(4), s.NoShrink(true))
+			songStemBadge(store, theme, status)
 		})
 	})
 }

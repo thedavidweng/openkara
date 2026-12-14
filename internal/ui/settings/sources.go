@@ -129,21 +129,34 @@ func installedSources(store *appstate.Store, theme uikit.Theme, checkUpdates fun
 	sourceDetailsDialog(store, details)
 }
 
-func sourceRow(store *appstate.Store, theme uikit.Theme, source model.StreamingSource, details *ui.Signal[*model.StreamingSource], confirming *ui.Signal[*confirmRequest]) {
-	enabled := ui.NewSignal(source.Enabled)
+func sourceByID(store *appstate.Store, sourceID string, fallback model.StreamingSource) model.StreamingSource {
+	for _, item := range store.StreamingSources.Get() {
+		if item.SourceID == sourceID {
+			return item
+		}
+	}
+	return fallback
+}
+
+func sourceRow(store *appstate.Store, theme uikit.Theme, initial model.StreamingSource, details *ui.Signal[*model.StreamingSource], confirming *ui.Signal[*confirmRequest]) {
+	sourceID := initial.SourceID
+	current := func() model.StreamingSource { return sourceByID(store, sourceID, initial) }
+	enabled := ui.NewSignal(initial.Enabled)
+	ui.Watch(func() bool { return current().Enabled }, func(value, _ bool) { enabled.Set(value) })
 	container := ui.Column().Style(style.Width(style.Fill), style.Gap(2))
 	container.Children(func() {
 		row := ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(12), style.Padding(7, 0), style.MinHeight(32))
 		row.Children(func() {
 			ui.Column().Style(style.Grow(1), style.MinWidth(0.01), style.Gap(1)).Children(func() {
-				ui.Text(source.Name).Style(style.FontSize(theme.Type.Body), style.TextColor(theme.Text), style.MaxLines(1))
+				ui.Text(func() string { return current().Name }).Style(style.FontSize(theme.Type.Body), style.TextColor(theme.Text), style.MaxLines(1))
 				ui.Text(func() string {
 					store.Locale.Get()
+					source := current()
 					parts := []string{tr(store, "settings.streaming.states."+string(source.State))}
 					if source.InstalledVersion != nil {
 						parts = append(parts, tr(store, "settings.streaming.installed")+" "+*source.InstalledVersion)
 					}
-					if source.AvailableVersion != nil && source.AvailableVersion != source.InstalledVersion {
+					if source.AvailableVersion != nil && (source.InstalledVersion == nil || *source.AvailableVersion != *source.InstalledVersion) {
 						parts = append(parts, tr(store, "settings.streaming.available")+" "+*source.AvailableVersion)
 					}
 					if source.LastError != nil {
@@ -152,8 +165,9 @@ func sourceRow(store *appstate.Store, theme uikit.Theme, source model.StreamingS
 					return strings.Join(parts, " · ")
 				}).Style(style.FontSize(theme.Type.Caption+1), style.TextColor(theme.TextDim), style.LineHeight(1.25))
 			})
-			switchControl(store, tr(store, "settings.streaming.enable"), enabled)
-			moreButton(store, tr(store, "settings.streaming.moreActionsFor", map[string]any{"name": source.Name}), func(m *ui.Menu) {
+			switchControl(store, tr(store, "settings.streaming.enable"), enabled).OnChange(func() { store.SetSourceEnabled(sourceID, enabled.Peek()) })
+			moreButton(store, tr(store, "settings.streaming.moreActionsFor", map[string]any{"name": initial.Name}), func(m *ui.Menu) {
+				source := current()
 				if source.AvailableVersion != nil {
 					m.Item(tr(store, "settings.streaming.update")).OnClick(func() {
 						runSourceTask(store, func(ctx context.Context) error { return store.Services.SourceHost.UpdateSource(ctx, source.SourceID) })
@@ -171,7 +185,11 @@ func sourceRow(store *appstate.Store, theme uikit.Theme, source model.StreamingS
 				})
 			})
 		})
-		if progress := source.Progress; progress != nil {
+		ui.Dynamic(func() {
+			progress := current().Progress
+			if progress == nil {
+				return
+			}
 			fraction := 0.0
 			label := progress.Phase
 			if progress.Total != nil && *progress.Total > 0 {
@@ -183,11 +201,6 @@ func sourceRow(store *appstate.Store, theme uikit.Theme, source model.StreamingS
 			}
 			ui.Text(label).Role(ui.RoleStatus).Style(style.FontSize(theme.Type.Caption+1), style.TextColor(theme.TextDim), style.Padding(0, 0, 4, 0))
 			ui.ProgressBar(fraction).Label(progress.Phase).Style(style.Width(style.Fill), style.Padding(0, 0, 4, 0))
-		}
-	})
-	watchChanges(enabled.Get, func(value, _ bool) {
-		runSourceTask(store, func(ctx context.Context) error {
-			return store.Services.SourceHost.SetSourceEnabled(ctx, source.SourceID, value)
 		})
 	})
 }

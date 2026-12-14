@@ -43,7 +43,10 @@ type installingPackage struct {
 }
 
 type Host struct {
-	mu                 sync.RWMutex
+	mu sync.RWMutex
+	// refreshMu serializes registry refreshes, so an older snapshot never
+	// overwrites a newer refresh's result. Network work stays outside mu.
+	refreshMu          sync.Mutex
 	dataRoot           string
 	http               HTTPDoer
 	credentials        credentials.Store
@@ -440,15 +443,23 @@ func (h *Host) AddRegistry(ctx context.Context, rawurl string) ([]model.SourceRe
 	if !validRemoteURL(rawurl, h.loopback) {
 		return nil, errors.New("registry URL must be HTTPS")
 	}
-	h.mu.Lock()
+	h.mu.RLock()
 	for _, entry := range h.state.Registries {
 		if entry.URL == rawurl {
+			h.mu.RUnlock()
+			return h.ListRegistries(ctx)
+		}
+	}
+	h.mu.RUnlock()
+	entry := registryEntry{URL: rawurl, RegistryID: registryKey(rawurl)}
+	_ = h.refreshOne(ctx, &entry)
+	h.mu.Lock()
+	for _, existing := range h.state.Registries {
+		if existing.URL == rawurl {
 			h.mu.Unlock()
 			return h.ListRegistries(ctx)
 		}
 	}
-	entry := registryEntry{URL: rawurl, RegistryID: registryKey(rawurl)}
-	_ = h.refreshOne(ctx, &entry)
 	h.state.Registries = append(h.state.Registries, entry)
 	_ = h.saveLocked()
 	h.mu.Unlock()
@@ -474,11 +485,28 @@ func (h *Host) RemoveRegistry(ctx context.Context, registryID string) ([]model.S
 }
 
 func (h *Host) RefreshRegistries(ctx context.Context) ([]model.SourceRegistry, error) {
-	h.mu.Lock()
+	h.refreshMu.Lock()
+	defer h.refreshMu.Unlock()
+	h.mu.RLock()
+	snapshot := make([]registryEntry, len(h.state.Registries))
+	for i, entry := range h.state.Registries {
+		snapshot[i] = cloneJSON(entry)
+	}
+	h.mu.RUnlock()
 	var firstErr error
-	for i := range h.state.Registries {
-		if err := h.refreshOne(ctx, &h.state.Registries[i]); err != nil && firstErr == nil {
+	for i := range snapshot {
+		if err := h.refreshOne(ctx, &snapshot[i]); err != nil && firstErr == nil {
 			firstErr = err
+		}
+	}
+	h.mu.Lock()
+	byURL := make(map[string]registryEntry, len(snapshot))
+	for _, entry := range snapshot {
+		byURL[entry.URL] = entry
+	}
+	for i := range h.state.Registries {
+		if updated, ok := byURL[h.state.Registries[i].URL]; ok {
+			h.state.Registries[i] = updated
 		}
 	}
 	_ = h.saveLocked()

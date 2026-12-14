@@ -558,3 +558,23 @@ func TestStateShowsSingerInputWhenRotationHasSingers(t *testing.T) {
 		t.Fatal("rotation with singers did not enable the phone singer input")
 	}
 }
+
+func TestStateSuppressesRomanizationThatDuplicatesLyrics(t *testing.T) {
+	backend := newFakeBackend()
+	duplicate := " Don't STOP "
+	useful := "  nǐ hǎo  "
+	backend.lyricsDoc.Lines = []model.LyricLine{
+		{TimeMS: 0, Text: "Don’t stop!", Roman: &duplicate},
+		{TimeMS: 1000, Text: "你好", Roman: &useful},
+	}
+	state := buildState(context.Background(), backend, "en", false)
+	if state.Lyrics == nil || len(state.Lyrics.Lines) != 2 {
+		t.Fatalf("lyrics state = %#v", state.Lyrics)
+	}
+	if state.Lyrics.Lines[0].Roman != "" {
+		t.Fatalf("duplicate romanization was sent to the phone: %q", state.Lyrics.Lines[0].Roman)
+	}
+	if state.Lyrics.Lines[1].Roman != "nǐ hǎo" {
+		t.Fatalf("useful romanization = %q", state.Lyrics.Lines[1].Roman)
+	}
+}

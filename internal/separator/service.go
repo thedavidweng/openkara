@@ -954,6 +954,9 @@ func (s *Service) DeleteModel(ctx context.Context, variant model.ModelVariant) e
 	if err := os.Remove(modelMetaPath(path)); err != nil && !os.IsNotExist(err) {
 		return err
 	}
+	if err := os.Remove(path + ".verified.json"); err != nil && !os.IsNotExist(err) {
+		return err
+	}
 	if variant == s.modelVariant() {
 		s.publishModelBootstrap(s.CurrentModelBootstrapStatus())
 	}
@@ -963,25 +966,28 @@ func (s *Service) DeleteModel(ctx context.Context, variant model.ModelVariant) e
 func (s *Service) EnsureModel(ctx context.Context, variant model.ModelVariant) error {
 	s.modelInstallMu.Lock()
 	defer s.modelInstallMu.Unlock()
+	st := model.ModelBootstrapStatus{ModelPath: managedModelPath(s.opts.AppDataDir, variant)}
+	fail := func(err error) error {
+		st.State, st.Error = model.ModelBootstrapFailed, cmdErr(model.ErrModelUnavailable, err)
+		s.publishModelBootstrap(st)
+		return err
+	}
 	catalog, err := s.stableCatalog()
 	if err != nil {
-		return err
+		return fail(err)
 	}
 	d, err := modelDownloadFromCatalog(catalog, variant)
 	if err != nil {
-		return err
+		return fail(err)
 	}
-	name := managedModelPath(s.opts.AppDataDir, variant)
-	st := model.ModelBootstrapStatus{State: model.ModelBootstrapDownloading, ModelPath: name, TotalBytes: &d.Size}
+	st.State, st.TotalBytes = model.ModelBootstrapDownloading, &d.Size
 	s.publishModelBootstrap(st)
 	progress := func(done uint64, total *uint64) {
 		st.DownloadedBytes, st.TotalBytes = &done, total
 		s.publishModelBootstrap(st)
 	}
 	if err := installModel(ctx, s.opts.HTTPClient, s.opts.AppDataDir, d, catalog.Generation, progress); err != nil {
-		st.State, st.Error = model.ModelBootstrapFailed, cmdErr(model.ErrModelUnavailable, err)
-		s.publishModelBootstrap(st)
-		return err
+		return fail(err)
 	}
 	st.State = model.ModelBootstrapReady
 	s.publishModelBootstrap(st)

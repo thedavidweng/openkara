@@ -205,8 +205,10 @@ func TestVisibleToastRelocalizesInPlace(t *testing.T) {
 	t.Cleanup(func() { mygo.App.SetLanguages() })
 	store := testStore()
 	tester := ui.NewTester(func() { ToastHost(store) }, 420, 180)
-	store.Notify(appstate.ToastSuccess, store.T("settings.about.copyDebugInfo"), store.T("settings.about.copied"))
+	id := store.Notify(appstate.ToastSuccess, store.T("settings.about.copyDebugInfo"), store.T("settings.about.copied"))
 	t.Cleanup(func() {
+		// Cancels the auto-dismiss timer so it cannot fire during a later test.
+		store.DismissToast(id)
 		tester.SetLocale("")
 		tester.Close()
 	})
@@ -1578,5 +1580,28 @@ func TestChosenSongRowKeepsItsLookAsTheFocusLeaves(t *testing.T) {
 	tester.Frame()
 	if after, _ := tester.Find("2:00"); after != before {
 		t.Fatalf("duration moved from %+v to %+v as the focus left the list", before, after)
+	}
+}
+
+func TestSongRowShowsCompactTwoAndFourStemBadges(t *testing.T) {
+	store := testStore()
+	seedSongs(store)
+	drums := "/stems/b/drums.ogg"
+	store.SeparationProgress.Set(map[string]model.SeparationStatus{
+		"a": {SongID: "a", State: model.SeparationCompleted},
+		"b": {SongID: "b", State: model.SeparationCompleted, StemPaths: model.StemPaths{Drums: &drums}},
+	})
+	tester := ui.NewTester(func() { Sidebar(store) }, 320, 720)
+	defer tester.Close()
+	tester.Frame()
+
+	if _, ok := tester.AccessByRole(ui.RoleImage, "2-stem"); !ok {
+		t.Fatalf("missing accessible 2-stem badge; access=%+v", tester.AccessAll())
+	}
+	if _, ok := tester.AccessByRole(ui.RoleImage, "4-stem"); !ok {
+		t.Fatalf("missing accessible 4-stem badge; access=%+v", tester.AccessAll())
+	}
+	if !tester.HasText("2") || !tester.HasText("4") {
+		t.Fatalf("expected compact 2 and 4 stem digits; texts=%v", tester.Texts())
 	}
 }
