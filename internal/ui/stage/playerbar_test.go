@@ -1,0 +1,166 @@
+package stage
+
+import (
+	"math"
+	"testing"
+
+	"github.com/egoist/mygo/ui"
+	"github.com/thedavidweng/openkara/internal/model"
+	appstate "github.com/thedavidweng/openkara/internal/ui/state"
+)
+
+func TestPlayButtonDisabledWhenEmptyAndEnabledWithTrackOrQueue(t *testing.T) {
+	store, _, _ := newAudioStore(t)
+	store.DarkMode.Set(true)
+	tt := ui.NewTester(func() {
+		appstate.InstallNativeTheme(store)
+		PlaybackBar(store)
+	}, 1100, 120)
+	defer tt.Close()
+	tt.Frame()
+
+	play, ok := tt.AccessByRole(ui.RoleButton, "Play")
+	if !ok {
+		t.Fatalf("empty playback bar missing Play button; access=%+v", tt.AccessAll())
+	}
+	if !play.Disabled {
+		t.Fatalf("Play button should be disabled when no track is loaded and queue is empty: %+v", play)
+	}
+
+	// Verify the disabled empty-state button background is dimmed (not glaring white ControlPrimary).
+	img := tt.Image()
+	bgPixel := img.RGBAAt(int(play.Bounds.X+4), int(play.Bounds.Y+play.Bounds.H/2))
+	if bgPixel.R > 120 || bgPixel.G > 120 || bgPixel.B > 120 {
+		t.Fatalf("disabled empty Play button should be dimmed, got bright pixel %+v", bgPixel)
+	}
+
+	// Clicking disabled Play must be a safe no-op.
+	tt.ClickAt(play.Bounds.Center())
+	tt.Frame()
+	if toasts := store.Toasts.Peek(); len(toasts) != 0 {
+		t.Fatalf("clicking disabled Play emitted toasts: %+v", toasts)
+	}
+
+	// Non-empty queue enables Play even before a track is loaded.
+	store.Queue.Set([]model.QueueItem{{ID: "q-1", SongID: "song-1"}})
+	tt.Frame()
+	play, ok = tt.AccessByRole(ui.RoleButton, "Play")
+	if !ok || play.Disabled {
+		t.Fatalf("Play button should be enabled when queue has items: ok=%v play=%+v", ok, play)
+	}
+
+	// Clearing queue disables Play again; setting CurrentSong enables it.
+	store.Queue.Set(nil)
+	tt.Frame()
+	if play, ok := tt.AccessByRole(ui.RoleButton, "Play"); !ok || !play.Disabled {
+		t.Fatalf("Play button should be disabled after clearing queue: ok=%v play=%+v", ok, play)
+	}
+	store.CurrentSong.Set(testSong("song-current"))
+	tt.Frame()
+	if play, ok := tt.AccessByRole(ui.RoleButton, "Play"); !ok || play.Disabled {
+		t.Fatalf("Play button should be enabled when CurrentSong is set: ok=%v play=%+v", ok, play)
+	}
+
+	// Loaded playback snapshot enables Pause with full ControlPrimary brightness.
+	store.CurrentSong.Set(nil)
+	setPlaying(store, "song-playing", 1000, 10000)
+	tt.Frame()
+	pause, ok := tt.AccessByRole(ui.RoleButton, "Pause")
+	if !ok || pause.Disabled {
+		t.Fatalf("Pause button should be enabled while playing: ok=%v pause=%+v", ok, pause)
+	}
+	activePixel := tt.Image().RGBAAt(int(pause.Bounds.X+4), int(pause.Bounds.Y+pause.Bounds.H/2))
+	if activePixel.R < 200 || activePixel.G < 200 || activePixel.B < 200 {
+		t.Fatalf("enabled Play/Pause button in dark mode should use bright ControlPrimary, got %+v", activePixel)
+	}
+
+	// Loading state disables the transport button even when a song is present.
+	loadingSnap := store.Playback.Peek()
+	loadingSnap.State = model.PlaybackLoading
+	loadingSnap.IsPlaying = false
+	store.Playback.Set(loadingSnap)
+	tt.Frame()
+	if play, ok := tt.AccessByRole(ui.RoleButton, "Play"); !ok || !play.Disabled {
+		t.Fatalf("Play button should be disabled while loading: ok=%v play=%+v", ok, play)
+	}
+
+	assertNoReactiveInvariantWarnings(t, tt)
+}
+
+func TestSeekBarAccessibilityRangeValueAndTimeLabels(t *testing.T) {
+	store, _ := newStageTestStore(nil)
+	tt := ui.NewTester(func() { PlaybackBar(store) }, 1100, 120)
+	defer tt.Close()
+	tt.Frame()
+
+	// Empty state exposes 0..100 slider at 0 with "0:00 / 0:00" and accessible time text.
+	slider, ok := tt.AccessByRole(ui.RoleSlider, "Seek waveform")
+	if !ok {
+		t.Fatalf("Seek waveform slider missing; access=%+v", tt.AccessAll())
+	}
+	if slider.Min != 0 || slider.Max != 100 || slider.Now != 0 || slider.Value != "0:00 / 0:00" {
+		t.Fatalf("empty seek slider = min:%v max:%v now:%v value:%q", slider.Min, slider.Max, slider.Now, slider.Value)
+	}
+	if _, ok := tt.AccessByRole(ui.RoleText, "0:00"); !ok {
+		t.Fatalf("empty seek time text missing; access=%+v", tt.AccessAll())
+	}
+
+	// Loaded track (4:16 = 256000ms) starts at 0:00 / 4:16.
+	setPlaying(store, "song-seek-a11y", 0, 256000)
+	store.PlaybackPositionMS.Set(0)
+	tt.Frame()
+
+	slider, ok = tt.AccessByRole(ui.RoleSlider, "Seek waveform")
+	if !ok {
+		t.Fatalf("Seek waveform slider missing after load")
+	}
+	if slider.Min != 0 || slider.Max != 100 || slider.Now != 0 || slider.Value != "0:00 / 4:16" {
+		t.Fatalf("initial seek slider = min:%v max:%v now:%v value:%q", slider.Min, slider.Max, slider.Now, slider.Value)
+	}
+	if _, ok := tt.AccessByRole(ui.RoleText, "0:00"); !ok {
+		t.Fatalf("elapsed time text 0:00 missing from AX tree")
+	}
+	if _, ok := tt.AccessByRole(ui.RoleText, "4:16"); !ok {
+		t.Fatalf("duration time text 4:16 missing from AX tree")
+	}
+
+	// Advancing PlaybackPositionMS updates Range.Now, Value, and elapsed RoleText live.
+	store.PlaybackPositionMS.Set(83000) // 1:23
+	tt.Frame()
+	slider, ok = tt.AccessByRole(ui.RoleSlider, "Seek waveform")
+	if !ok {
+		t.Fatalf("Seek waveform slider missing after position update")
+	}
+	wantNow := (83000.0 / 256000.0) * 100.0
+	if math.Abs(slider.Now-wantNow) > 0.01 {
+		t.Fatalf("slider.Now = %v, want %v", slider.Now, wantNow)
+	}
+	if slider.Value != "1:23 / 4:16" {
+		t.Fatalf("slider.Value = %q, want %q", slider.Value, "1:23 / 4:16")
+	}
+	if _, ok := tt.AccessByRole(ui.RoleText, "1:23"); !ok {
+		t.Fatalf("updated elapsed time text 1:23 missing from AX tree")
+	}
+	if _, ok := tt.AccessByRole(ui.RoleText, "4:16"); !ok {
+		t.Fatalf("duration time text 4:16 missing from AX tree")
+	}
+
+	// Dragging the seek rail updates Range.Now and Value live before release.
+	mid := ui.Point{X: slider.Bounds.X + slider.Bounds.W/2, Y: slider.Bounds.Y + slider.Bounds.H/2}
+	tt.PressButton(mid, 0, 1)
+	tt.Frame()
+	dragSlider, ok := tt.AccessByRole(ui.RoleSlider, "Seek waveform")
+	if !ok {
+		t.Fatalf("Seek waveform slider missing during drag")
+	}
+	if math.Abs(dragSlider.Now-50) > 1.0 {
+		t.Fatalf("dragging midpoint slider.Now = %v, want ~50", dragSlider.Now)
+	}
+	if dragSlider.Value != "2:08 / 4:16" {
+		t.Fatalf("dragging midpoint slider.Value = %q, want %q", dragSlider.Value, "2:08 / 4:16")
+	}
+	tt.ReleaseButton(mid, 0)
+	tt.Frame()
+
+	assertNoReactiveInvariantWarnings(t, tt)
+}

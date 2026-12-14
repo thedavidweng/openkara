@@ -156,6 +156,13 @@ func transportButton(theme uikit.Theme, label string, icon uikit.IconName, disab
 	return uikit.IconBtn(theme, icon, label, onClick).Style(style.Width(44), style.Height(44), style.MinWidth(44), style.Radius(theme.Radius.Circle)).Tooltip(label).Disabled(disabled)
 }
 
+func canPlay(store *appstate.Store) bool {
+	if store == nil {
+		return false
+	}
+	return store.CurrentSong.Get() != nil || snapshotSongID(store.Playback.Get()) != "" || len(store.Queue.Get()) > 0
+}
+
 // PlayControls contains previous, play/pause and next transport buttons.
 func PlayControls(store *appstate.Store) ui.Element {
 	theme := themeFor(store)
@@ -164,14 +171,21 @@ func PlayControls(store *appstate.Store) ui.Element {
 		transportButton(theme, tr(store, "player.previous"), uikit.IconPrevious, !canChangeTrack(store, true), func() { changeTrack(store, true) })
 		playing := func() bool { return store.Playback.Get().IsPlaying }
 		loading := func() bool { return store.Playback.Get().State == model.PlaybackLoading }
+		playDisabled := func() bool { return loading() || !canPlay(store) }
+		playFg := func() style.Color { return pick(playDisabled(), theme.TextDimmer, theme.ControlPrimaryFg) }
 		playLabel := func() string { return pick(playing(), tr(store, "player.pause"), tr(store, "player.play")) }
-		play := uikit.ShortcutTooltip(stageIconButton(playLabel, 44, 44, theme.Radius.Circle, style.MinWidth(44), style.MinHeight(44), style.Background(theme.ControlPrimary), style.TextColor(theme.ControlPrimaryFg), style.Hover(style.Background(theme.ControlPrimary.Mix(style.Hex("#ffffff"), 0.10)))), playLabel, 0, ui.KeySpace)
-		play.Disabled(loading).OnClick(func() { togglePlayback(store) }).Children(func() {
+		play := uikit.ShortcutTooltip(stageIconButton(playLabel, 44, 44, theme.Radius.Circle,
+			style.MinWidth(44), style.MinHeight(44),
+			style.Background(theme.ControlPrimary), style.TextColor(theme.ControlPrimaryFg),
+			style.Hover(style.Background(theme.ControlPrimary.Mix(style.Hex("#ffffff"), 0.10))),
+			style.Disabled(style.Background(theme.SurfaceMuted), style.TextColor(theme.TextDimmer), style.Opacity(0.5), style.Cursor(style.CursorDefault)),
+		), playLabel, 0, ui.KeySpace)
+		play.Disabled(playDisabled).OnClick(func() { togglePlayback(store) }).Children(func() {
 			ui.Show(loading, func() {
-				uikit.Spinner(theme).Style(style.Width(16), style.Height(16), style.TextColor(theme.ControlPrimaryFg))
+				uikit.Spinner(theme).Style(style.Width(16), style.Height(16), style.TextColor(playFg))
 			}, func() {
-				ui.Show(playing, func() { uikit.Icon(uikit.IconPause, 16).Style(style.TextColor(theme.ControlPrimaryFg)) }, func() {
-					uikit.Icon(uikit.IconPlay, 16).Style(style.TextColor(theme.ControlPrimaryFg), style.Margin(0, 0, 0, 1))
+				ui.Show(playing, func() { uikit.Icon(uikit.IconPause, 16).Style(style.TextColor(playFg)) }, func() {
+					uikit.Icon(uikit.IconPlay, 16).Style(style.TextColor(playFg), style.Margin(0, 0, 0, 1))
 				})
 			})
 		})
@@ -188,13 +202,33 @@ func seekTimeLabel(theme uikit.Theme, text func() string) {
 func SeekBar(store *appstate.Store) ui.Element {
 	theme := themeFor(store)
 	var bounds ui.Rect
-	dragging := false
-	dragFraction := float64(0)
+	dragging := ui.NewSignal(false)
+	dragFraction := ui.NewSignal(float64(0))
+	seekProgress := func() float64 {
+		if dragging.Get() {
+			return clamp01(dragFraction.Get()) * 100
+		}
+		if duration := store.Playback.Get().DurationMS; duration != nil && *duration > 0 {
+			return clamp01(float64(store.PlaybackPositionMS.Get())/float64(*duration)) * 100
+		}
+		return 0
+	}
+	seekValue := func() string {
+		duration := valueOr(store.Playback.Get().DurationMS, 0)
+		elapsed := store.PlaybackPositionMS.Get()
+		if dragging.Get() && duration > 0 {
+			elapsed = uint64(math.Round(clamp01(dragFraction.Get()) * float64(duration)))
+		}
+		return fmt.Sprintf("%s / %s", formatMS(elapsed), formatMS(duration))
+	}
 	root := ui.Row().Style(style.Grow(1), style.MinWidth(110), style.Align(style.Center), style.Gap(5), style.FontSize(11), style.TextColor(theme.TextDim), style.Overflow(style.ClipX)).Label(tr(store, "a11y.seekBar"))
 	root.Children(func() {
 		seekTimeLabel(theme, func() string { return formatMS(store.PlaybackPositionMS.Get()) })
-		rail := ui.Box().Style(style.Grow(1), style.MinWidth(20), style.Height(5), style.Radius(theme.Radius.Pill), style.Background(theme.Border), style.Overflow(style.Clip), style.Position(style.Relative), style.Cursor(style.CursorPointer)).Label(tr(store, "a11y.seekWaveform")).Group().Focusable().Role(ui.RoleSlider)
-		rail.Draw(func(p *ui.Painter, r ui.Rect) { bounds = r; drawSeekRail(p, r, store, theme, dragging, dragFraction) })
+		rail := ui.Box().Style(style.Grow(1), style.MinWidth(20), style.Height(5), style.Radius(theme.Radius.Pill), style.Background(theme.Border), style.Overflow(style.Clip), style.Position(style.Relative), style.Cursor(style.CursorPointer)).Label(tr(store, "a11y.seekWaveform")).Group().Focusable().Role(ui.RoleSlider).Range(0, 100, seekProgress).Value(seekValue)
+		rail.Draw(func(p *ui.Painter, r ui.Rect) {
+			bounds = r
+			drawSeekRail(p, r, store, theme, dragging.Peek(), dragFraction.Peek())
+		})
 		rail.OnKey(func(k ui.KeyEvent) bool {
 			if k.Mods != 0 || store.Playback.Peek().DurationMS == nil {
 				return false
@@ -224,27 +258,36 @@ func SeekBar(store *appstate.Store) ui.Element {
 			switch ev.Kind {
 			case ui.PointerPress:
 				if ev.Button == 0 {
-					dragging, dragFraction = true, fraction
+					dragging.Set(true)
+					dragFraction.Set(fraction)
 					rail.Repaint()
 				}
 			case ui.PointerMove:
-				if dragging {
-					dragFraction = fraction
+				if dragging.Peek() {
+					dragFraction.Set(fraction)
 					rail.Repaint()
 				}
 			case ui.PointerRelease, ui.PointerCancel:
-				if dragging {
-					dragFraction, dragging = fraction, false
+				if dragging.Peek() {
+					dragFraction.Set(fraction)
+					dragging.Set(false)
 					if ev.Kind == ui.PointerRelease {
 						if duration := store.Playback.Peek().DurationMS; duration != nil && *duration != 0 && bounds.W > 0 {
-							seekTo(store, uint64(dragFraction*float64(*duration)))
+							seekTo(store, uint64(fraction*float64(*duration)))
 						}
 					}
 					rail.Repaint()
 				}
 			}
 		})
-		ui.Effect(func() { store.PlaybackPositionMS.Get(); store.Playback.Get(); store.Waveform.Get(); rail.Repaint() })
+		ui.Effect(func() {
+			store.PlaybackPositionMS.Get()
+			store.Playback.Get()
+			store.Waveform.Get()
+			dragging.Get()
+			dragFraction.Get()
+			rail.Repaint()
+		})
 		seekTimeLabel(theme, func() string { return formatMS(valueOr(store.Playback.Get().DurationMS, 0)) })
 	})
 	return root

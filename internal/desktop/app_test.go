@@ -23,6 +23,7 @@ import (
 	"github.com/thedavidweng/openkara/internal/library"
 	"github.com/thedavidweng/openkara/internal/model"
 	"github.com/thedavidweng/openkara/internal/separator"
+	"github.com/thedavidweng/openkara/internal/ui/settings"
 	appstate "github.com/thedavidweng/openkara/internal/ui/state"
 )
 
@@ -568,5 +569,28 @@ func TestMergeUploadStatusSnapshotReplacesPerSongState(t *testing.T) {
 	}
 	if existing["song-a"].State != model.UploadRunning {
 		t.Fatalf("input map mutated: %#v", existing)
+	}
+}
+
+func TestSettingsViewExposesAccessibilityTree(t *testing.T) {
+	store := appstate.NewStore(&app.Services{I18n: i18n.Must("en")}, func(fn func()) { fn() })
+	tt := ui.NewTester(func() { settings.View(store) }, 720, 560)
+	defer tt.Close()
+	tt.Frame()
+
+	if _, ok := tt.AccessNamed("Settings sections"); !ok {
+		t.Fatalf("settings view missing accessible sidebar; access=%+v", tt.AccessAll())
+	}
+	if _, ok := tt.AccessByRole(ui.RoleTreeItem, "Library"); !ok {
+		t.Fatalf("settings view missing accessible Library page item; access=%+v", tt.AccessAll())
+	}
+	if _, ok := tt.AccessByRole(ui.RoleTreeItem, "General"); !ok {
+		t.Fatalf("settings view missing accessible General page item; access=%+v", tt.AccessAll())
+	}
+	if got := tt.OwnedWrites(); len(got) != 0 {
+		t.Fatalf("settings view owned signal writes: %v", got)
+	}
+	if got := tt.Untracked(); len(got) != 0 {
+		t.Fatalf("settings view untracked signal reads: %v", got)
 	}
 }
