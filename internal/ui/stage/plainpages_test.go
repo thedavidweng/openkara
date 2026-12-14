@@ -3,6 +3,8 @@ package stage
 import (
 	"reflect"
 	"testing"
+
+	"github.com/thedavidweng/openkara/internal/model"
 )
 
 func TestBuildPlainTextPageStartIndices(t *testing.T) {
@@ -28,5 +30,17 @@ func TestBuildPlainTextPageStartIndices(t *testing.T) {
 				t.Fatalf("got %v, want %v", got, tc.want)
 			}
 		})
+	}
+}
+
+func TestPlainAudiencePageStartsCountsRomanizationRow(t *testing.T) {
+	roman := "ni hao"
+	doc := &model.LyricsDocument{Lines: []model.LyricLine{
+		{Text: "你好", Roman: &roman}, {Text: "你好", Roman: &roman}, {Text: "你好", Roman: &roman},
+	}}
+	plain := plainAudiencePageStarts(doc, lyricsViewKey{}, 1000, 400, 48)
+	withRoman := plainAudiencePageStarts(doc, lyricsViewKey{roman: true}, 1000, 400, 48)
+	if len(withRoman) <= len(plain) {
+		t.Fatalf("romanization rows did not add pages: %v vs %v", withRoman, plain)
 	}
 }

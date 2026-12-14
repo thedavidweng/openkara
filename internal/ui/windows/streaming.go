@@ -353,7 +353,7 @@ func StreamingBrowser(store *appstate.Store, signIn *SignInManager) ui.Element {
 			for i, tab := range tabs {
 				labels[i] = streamingTabLabel(store, tab)
 			}
-			ui.Segmented(tabIndex, labels...).Label(tr(store, "catalog.streaming.tabsLabel"))
+			uikit.Segmented(uikit.AdaptiveTheme(), tabIndex, tr(store, "catalog.streaming.tabsLabel"), labels...)
 			if active := store.ActiveSignInChallenge.Get(); active != nil && active.SourceID == source.SourceID {
 				SignInChallengeView(store, signIn)
 				return
@@ -568,7 +568,7 @@ func StreamingAccountMenu(store *appstate.Store, signIn *SignInManager) ui.Eleme
 		}
 	}})
 	ui.Popover(button, open, func(panel ui.Element) {
-		panel.Style(style.MinWidth(140), style.Padding(4), style.Background(theme.SurfaceOverlay), style.BorderColor(theme.Border), style.Radius(theme.Radius.MD))
+		panel.Style(style.MinWidth(140), style.Padding(4), style.Background(theme.SurfaceOverlay), style.BorderColor(theme.Border), style.Radius(theme.Radius.MD), uikit.Popover)
 		uikit.Button(theme, tr(store, "catalog.streaming.signOut"), uikit.ButtonOptions{Variant: uikit.ButtonGhost, Size: uikit.ButtonSmall, OnClick: func() {
 			open.Set(false)
 			if source != nil && store.Services != nil && store.Services.SourceHost != nil {
@@ -624,7 +624,7 @@ func StreamingImportBar(store *appstate.Store) ui.Element {
 			ui.Column().Style(style.Width(style.Fill), style.Gap(5), style.Padding(8, 10), style.Background(theme.SurfaceRaised), style.BorderWidth(1), style.BorderColor(theme.Border), style.Radius(theme.Radius.MD)).Children(func() {
 				ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(10)).Children(func() {
 					ui.Text(title).Style(style.FontSize(12), style.FontWeight(style.Medium), style.TextColor(theme.Text), style.Grow(1), style.MinWidth(0.01))
-					ui.Button(actionLabel).OnClick(action).Style(style.MinHeight(24))
+					uikit.PlainButton(actionLabel).OnClick(action).Style(style.MinHeight(24))
 				})
 				if state.Active {
 					progress := -1.0

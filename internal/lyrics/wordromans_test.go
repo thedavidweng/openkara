@@ -120,3 +120,49 @@ func TestResolveRomanFillUnitsNilWithoutRoman(t *testing.T) {
 		t.Fatalf("expected nil, got %+v", units)
 	}
 }
+
+func TestResolveWordRomansAlignsMixedLatinAndCJKRegardlessOfDuration(t *testing.T) {
+	got := ResolveWordRomans([]model.LyricWord{
+		{Text: "I", TimeMS: 0, EndMS: 1000},
+		{Text: "love", TimeMS: 1000, EndMS: 1500},
+		{Text: "你好", TimeMS: 1500, EndMS: 2000},
+	}, "I love ni hao")
+	want := []string{"I", "love", "ni hao"}
+	if !reflect.DeepEqual(romanPtrs(got), want) {
+		t.Fatalf("got %v want %v", romanPtrs(got), want)
+	}
+
+	gotJP := ResolveWordRomans([]model.LyricWord{
+		{Text: "I", TimeMS: 0, EndMS: 1000},
+		{Text: "love", TimeMS: 1000, EndMS: 1500},
+		{Text: "東京", TimeMS: 1500, EndMS: 2000},
+		{Text: "の", TimeMS: 2000, EndMS: 2200},
+	}, "I love to kyo no")
+	wantJP := []string{"I", "love", "to kyo", "no"}
+	if !reflect.DeepEqual(romanPtrs(gotJP), wantJP) {
+		t.Fatalf("got %v want %v", romanPtrs(gotJP), wantJP)
+	}
+
+	gotNoLatinEcho := ResolveWordRomans([]model.LyricWord{
+		{Text: "I", TimeMS: 0, EndMS: 1000},
+		{Text: "love", TimeMS: 1000, EndMS: 1500},
+		{Text: "你好", TimeMS: 1500, EndMS: 2000},
+	}, "ni hao")
+	wantNoLatinEcho := []string{"", "", "ni hao"}
+	if !reflect.DeepEqual(romanPtrs(gotNoLatinEcho), wantNoLatinEcho) {
+		t.Fatalf("got %v want %v", romanPtrs(gotNoLatinEcho), wantNoLatinEcho)
+	}
+}
+
+func TestResolveWordRomansReservesPartsOnlyForEchoedLatinWords(t *testing.T) {
+	got := ResolveWordRomans([]model.LyricWord{
+		{Text: "a", TimeMS: 0, EndMS: 500},
+		{Text: "love", TimeMS: 500, EndMS: 1000},
+		{Text: "朝焼け", TimeMS: 1000, EndMS: 2000},
+		{Text: "の", TimeMS: 2000, EndMS: 2200},
+	}, "a sa ya ke no")
+	want := []string{"", "", "a sa ya ke", "no"}
+	if !reflect.DeepEqual(romanPtrs(got), want) {
+		t.Fatalf("got %v want %v", romanPtrs(got), want)
+	}
+}

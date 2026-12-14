@@ -211,8 +211,19 @@ func wireEvents(store *appstate.Store) {
 					}
 				})
 			},
-			Model:   func(status model.ModelBootstrapStatus) { store.Dispatch(func() { store.ModelBootstrap.Set(status) }) },
-			Runtime: func(status model.RuntimeStatus) { store.Dispatch(func() { store.RuntimeStatus.Set(status) }) },
+			Model: func(status model.ModelBootstrapStatus) { store.Dispatch(func() { store.ModelBootstrap.Set(status) }) },
+			Runtime: func() func(model.RuntimeStatus) {
+				notifiedMissing := false
+				return func(status model.RuntimeStatus) {
+					store.Dispatch(func() {
+						store.RuntimeStatus.Set(status)
+						if status.State == model.RuntimeMissing && !notifiedMissing && !slices.Contains(store.DismissedBanners.Peek(), "runtime_required") {
+							notifiedMissing = true
+							store.Notify(appstate.ToastInfo, store.T("settings.runtime.banner.runtimeRequired"), store.T("settings.runtime.banner.runtimeRequiredHint"))
+						}
+					})
+				}
+			}(),
 			CatalogUnsupported: func(string) {
 				store.Dispatch(func() { store.CatalogUpgradeRequired.Set(true) })
 			},
@@ -275,12 +286,24 @@ func wireEvents(store *appstate.Store) {
 						if cfg.ActiveLibraryID != nil && *cfg.ActiveLibraryID == libraryID {
 							store.RemoteState.Set(state)
 							store.RemoteError.Set(lastError)
+							store.RefreshRemote()
 						}
 					}
 				})
 			},
 			Upload: func(snapshot model.UploadStatusSnapshot) {
 				store.Dispatch(func() { store.UploadStatuses.Set(mergeUploadStatusSnapshot(store.UploadStatuses.Peek(), snapshot)) })
+			},
+			Adopted: func(string) { store.RefreshLibrary() },
+			Reconcile: func(progress model.RemoteReconcileProgress) {
+				store.Dispatch(func() {
+					if services.Config != nil {
+						cfg := services.Config.Config()
+						if cfg.ActiveLibraryID != nil && *cfg.ActiveLibraryID == progress.LibraryID {
+							store.RemoteReconcile.Set(progress)
+						}
+					}
+				})
 			},
 		})
 	}

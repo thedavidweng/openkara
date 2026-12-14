@@ -121,7 +121,6 @@ func NewRuntime(ctx context.Context, opts RuntimeOptions) (*Runtime, error) {
 			return fail(err)
 		}
 	}
-	_ = librarySvc.OpenActive()
 
 	language := "en"
 	if configured := cfg.Config().Language; configured != nil && *configured != "" {
@@ -151,6 +150,10 @@ func NewRuntime(ctx context.Context, opts RuntimeOptions) (*Runtime, error) {
 		SongMediaPath: librarySvc.SongMediaPath,
 	})
 	librarySvc.SetMutationHook(remoteSvc.MarkDirty)
+	librarySvc.SetRemoteObjectExistsHook(remoteSvc.ManagedObjectExists)
+	librarySvc.SetRemoteObjectReader(remoteSvc.ReadArtwork)
+	librarySvc.SetRemoteObjectDeletionQueue(remoteSvc.QueueRemoteObjectDeletion)
+	_ = librarySvc.OpenActive()
 
 	sourcesRoot := filepath.Join(appDataDir, config.StreamingSourcesDirName)
 	if cfg.Config().StreamingSourcesICloud {
@@ -187,13 +190,16 @@ func NewRuntime(ctx context.Context, opts RuntimeOptions) (*Runtime, error) {
 		if err != nil {
 			return "", err
 		}
-		if song.IsMediaGZip() && song.FilePath != nil {
-			return *song.FilePath, nil
-		}
-		if song.CdgPath != nil && *song.CdgPath != "" {
-			return *song.CdgPath, nil
-		}
-		return "", os.ErrNotExist
+		appCfg := cfg.Config()
+		active := appCfg.ActiveLibrary()
+		cloudRemote := active != nil && active.Kind == model.LibraryKindRemote
+		return resolveCDGPath(ctx, song, activeLibraryRoot(appCfg), cloudRemote, func(ctx context.Context, objectPath string) (remoteCDGObject, error) {
+			object, err := remoteSvc.OpenObject(ctx, objectPath)
+			if errors.Is(err, remote.ErrNotFound) {
+				err = os.ErrNotExist
+			}
+			return object, err
+		}, filepath.Join(appDataDir, "cdg-cache"))
 	})))
 	rt.cdg = cdgSvc
 
@@ -212,21 +218,25 @@ func NewRuntime(ctx context.Context, opts RuntimeOptions) (*Runtime, error) {
 			if err != nil || entry == nil {
 				return model.StemPaths{}, false, err
 			}
-			paths := stemPathsFromCacheEntry(entry, activeLibraryRoot(cfg.Config()))
-			return paths, usableStemPaths(paths), nil
+			appCfg := cfg.Config()
+			paths := stemPathsFromCacheEntry(entry, activeLibraryRoot(appCfg))
+			if usableStemPaths(paths) {
+				return paths, true, nil
+			}
+			if active := appCfg.ActiveLibrary(); active == nil || active.Kind != model.LibraryKindRemote {
+				return paths, false, nil
+			}
+			// Stems of a cloud library stay on the remote; the opener streams them.
+			paths = stemPathsFromCacheEntry(entry, "")
+			return paths, paths.Vocals != nil && (paths.Accomp != nil || paths.Drums != nil && paths.Bass != nil && paths.Other != nil), nil
 		})),
-		audio.WithWaveformCache(
-			func(ctx context.Context, songID string, buckets int) (model.WaveformData, bool, error) {
-				peaks, err := librarySvc.GetWaveformCache(ctx, songID, buckets)
-				if err != nil || len(peaks) != buckets {
-					return model.WaveformData{}, false, err
-				}
-				return model.WaveformData{Peaks: peaks, Buckets: buckets}, true, nil
-			},
-			func(ctx context.Context, songID string, buckets int, wf model.WaveformData) error {
-				return librarySvc.SaveWaveformCache(ctx, songID, buckets, wf.Peaks)
-			},
-		),
+		audio.WithParallelStemOpener(func(ctx context.Context, path string) (io.ReadSeekCloser, error) {
+			if filepath.IsAbs(path) {
+				return os.Open(path)
+			}
+			return remoteSvc.OpenObject(ctx, path)
+		}),
+		audio.WithWaveformCache(audio.WaveformFileCache(filepath.Join(appDataDir, "waveforms"))),
 	}
 	if opts.PlayerFactory != nil {
 		playerOpts = append(playerOpts, audio.WithPlayerFactory(opts.PlayerFactory))
@@ -257,11 +267,13 @@ func NewRuntime(ctx context.Context, opts RuntimeOptions) (*Runtime, error) {
 
 	separatorSvc := separator.NewService(separator.ServiceOptions{
 		AppDataDir:        appDataDir,
-		LoadPCM:           pcmLoader(resolver),
+		LoadPCM:           pcmLoader(resolver, remoteSvc),
 		StemMode:          appCfg.EffectiveStemMode(),
 		ModelVariant:      appCfg.EffectiveModelVariant(),
 		ExecutionProvider: appCfg.EffectiveExecutionProvider(),
 		StemStore:         librarySvc.SeparatorStemStore(),
+		MaterializeStem:   remoteSvc.MaterializeStem,
+		QueueStemDelete:   remoteSvc.QueueStemObjectDeletion,
 	})
 	rt.lyrics = &LyricsService{config: cfg, catalog: catalogSvc, onMutation: func() {
 		if id := cfg.Config().ActiveLibraryID; id != nil {
@@ -381,14 +393,13 @@ func (r *Runtime) Close() error {
 	return result
 }
 
+// cacheStemPath resolves a stored stem path against root; with no root it
+// keeps the portable library path.
 func cacheStemPath(root, path string) *string {
 	if path == "" {
 		return nil
 	}
-	if !filepath.IsAbs(path) {
-		if root == "" {
-			return nil
-		}
+	if !filepath.IsAbs(path) && root != "" {
 		path = filepath.Join(root, filepath.FromSlash(path))
 	}
 	return &path
@@ -433,10 +444,25 @@ func (r *librarySongResolver) ResolveSong(ctx context.Context, songID string) (m
 	if song == nil {
 		return model.Song{}, fmt.Errorf("song %s not found", songID)
 	}
-	root := activeLibraryRoot(r.config.Config())
+	appCfg := r.config.Config()
+	root := activeLibraryRoot(appCfg)
 	song.FilePath = absolutizeMediaPath(root, song.FilePath)
 	song.CdgPath = absolutizeMediaPath(root, song.CdgPath)
+	if active := appCfg.ActiveLibrary(); active != nil && active.Kind == model.LibraryKindRemote {
+		streamMissingCloudMedia(song)
+	}
 	return *song, nil
+}
+
+// streamMissingCloudMedia marks a cloud library song whose media is not on
+// this computer, so playback and separation stream it from the remote.
+func streamMissingCloudMedia(song *model.Song) {
+	if song.AudioSourceKind != model.AudioSourceOriginal || song.FilePath == nil {
+		return
+	}
+	if !existingRegularFile(song.FilePath) {
+		song.AudioSourceKind = model.AudioSourceOriginalRemote
+	}
 }
 
 func activeLibraryRoot(cfg config.AppConfig) string {
@@ -464,13 +490,13 @@ func absolutizeMediaPath(root string, path *string) *string {
 	return &resolved
 }
 
-func pcmLoader(resolver audio.SongResolver) separator.LoadPCMFunc {
+func pcmLoader(resolver audio.SongResolver, remote audio.RemoteRangeResolver) separator.LoadPCMFunc {
 	return func(ctx context.Context, songID string) (separator.PCM, error) {
 		song, err := resolver.ResolveSong(ctx, songID)
 		if err != nil {
 			return separator.PCM{}, err
 		}
-		pcm, err := decodeSongPCM(ctx, song)
+		pcm, err := decodeSongPCM(ctx, song, remote)
 		if err != nil {
 			return separator.PCM{}, err
 		}
@@ -478,12 +504,32 @@ func pcmLoader(resolver audio.SongResolver) separator.LoadPCMFunc {
 	}
 }
 
-func decodeSongPCM(ctx context.Context, song model.Song) (audio.PCM, error) {
+func decodeSongPCM(ctx context.Context, song model.Song, remote audio.RemoteRangeResolver) (audio.PCM, error) {
 	if song.FilePath == nil || *song.FilePath == "" {
 		return audio.PCM{}, fmt.Errorf("song %s has no audio path", song.Hash)
 	}
 	if err := ctx.Err(); err != nil {
 		return audio.PCM{}, err
+	}
+	if song.IsRemote() {
+		reader, size, err := remote.OpenRangeReader(ctx, song.Hash)
+		if err != nil {
+			return audio.PCM{}, err
+		}
+		defer reader.Close()
+		if !song.IsMediaGZip() {
+			pcm, _, err := audio.DecodeReadSeeker(reader)
+			return pcm, err
+		}
+		at, ok := reader.(io.ReaderAt)
+		if !ok {
+			return audio.PCM{}, errors.New("remote reader cannot read a zip archive")
+		}
+		archive, err := zip.NewReader(at, size)
+		if err != nil {
+			return audio.PCM{}, err
+		}
+		return decodeZipPCM(archive, song)
 	}
 	if !song.IsMediaGZip() {
 		return audio.DecodeFile(*song.FilePath)
@@ -493,6 +539,10 @@ func decodeSongPCM(ctx context.Context, song model.Song) (audio.PCM, error) {
 		return audio.PCM{}, err
 	}
 	defer archive.Close()
+	return decodeZipPCM(&archive.Reader, song)
+}
+
+func decodeZipPCM(archive *zip.Reader, song model.Song) (audio.PCM, error) {
 	for _, member := range archive.File {
 		switch strings.ToLower(strings.TrimPrefix(filepath.Ext(member.Name), ".")) {
 		case "mp3", "flac", "wav", "ogg", "m4a", "aac", "opus", "aiff", "aif":

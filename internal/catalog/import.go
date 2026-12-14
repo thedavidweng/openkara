@@ -17,6 +17,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/thedavidweng/openkara/internal/cache"
+	"github.com/thedavidweng/openkara/internal/library"
 	lyricslib "github.com/thedavidweng/openkara/internal/lyrics"
 	"github.com/thedavidweng/openkara/internal/model"
 )
@@ -367,7 +368,7 @@ func (s *Service) addSongToImportPlaylist(ctx context.Context, job *importJob, s
 }
 
 func (s *Service) applyImportedDetails(ctx context.Context, job *importJob, track model.StreamingTrack, songID string) {
-	db, _, err := s.openLibraryDatabase()
+	db, rootPath, err := s.openLibraryDatabase()
 	if err != nil {
 		// Narrow test doubles cannot describe albums/artwork, but still honor the
 		// public title/artist update operation when they implement it.
@@ -386,7 +387,11 @@ func (s *Service) applyImportedDetails(ctx context.Context, job *importJob, trac
 	_, _ = db.ExecContext(ctx, `UPDATE songs SET title=COALESCE(NULLIF(title,''),?),artist=COALESCE(NULLIF(artist,''),?),album=COALESCE(NULLIF(album,''),?) WHERE hash=?`, track.Title, track.Artist, album, songID)
 	if track.CoverURL != nil {
 		if data, _, artErr := s.artwork.Load(ctx, *track.CoverURL); artErr == nil && len(data) > 0 {
-			_, _ = db.ExecContext(ctx, `UPDATE songs SET cover_art=? WHERE hash=? AND cover_art IS NULL`, data, songID)
+			if root, rootErr := library.OpenRoot(rootPath); rootErr == nil {
+				if d, genErr := library.GenerateArtworkDerivatives(root, data); genErr == nil {
+					_, _ = db.ExecContext(ctx, `UPDATE songs SET artwork_thumb_path=?,artwork_preview_path=? WHERE hash=? AND artwork_thumb_path IS NULL AND artwork_preview_path IS NULL`, d.ThumbPath, d.PreviewPath, songID)
+				}
+			}
 		}
 	}
 	// Preserve manual/sidecar lyrics. Otherwise cache the source's timed lyrics
@@ -427,7 +432,6 @@ func (s *Service) replaceExistingSong(ctx context.Context, job *importJob, track
 			{`INSERT OR REPLACE INTO lyrics(song_hash,lrc,source,offset_ms,fetched_at,word_timed_checked_at) SELECT ?,lrc,source,offset_ms,fetched_at,word_timed_checked_at FROM lyrics WHERE song_hash=?`, []any{newID, oldID}},
 			{`UPDATE OR IGNORE playlist_songs SET song_hash=? WHERE song_hash=?`, []any{newID, oldID}},
 			{`DELETE FROM playlist_songs WHERE song_hash=?`, []any{oldID}},
-			{`DELETE FROM waveforms WHERE song_hash=?`, []any{oldID}},
 			{`DELETE FROM stems WHERE song_hash=?`, []any{oldID}},
 			{`DELETE FROM lyrics WHERE song_hash=?`, []any{oldID}},
 			{`DELETE FROM streaming_track_identities WHERE song_hash=?`, []any{oldID}},

@@ -84,10 +84,7 @@ func (p *nowPlayingPublisher) infoFor(source nowPlayingSource) (mygo.NowPlayingI
 		if durationMS == 0 && song.DurationMS > 0 {
 			durationMS = uint64(song.DurationMS)
 		}
-		artwork = song.CoverArt
-		if len(artwork) == 0 {
-			artwork = appstate.CoverBytesFromSong(p.store, song, model.CoverArtPreview)
-		}
+		artwork = appstate.CoverBytesFromSong(p.store, song, model.CoverArtPreview)
 	}
 	if title == "" && song != nil && song.FilePath != nil {
 		title = filepath.Base(strings.TrimSpace(*song.FilePath))
@@ -156,7 +153,7 @@ func sameSongForNowPlaying(a, b *model.Song) bool {
 		return true
 	}
 	return a.Hash == b.Hash && a.DurationMS == b.DurationMS && a.HasCoverArt == b.HasCoverArt &&
-		len(a.CoverArt) == len(b.CoverArt) && a.ArtworkPreviewPath == b.ArtworkPreviewPath &&
+		a.ArtworkPreviewPath == b.ArtworkPreviewPath &&
 		sameOptionalValue(a.Title, b.Title) && sameOptionalValue(a.Artist, b.Artist) &&
 		sameOptionalValue(a.Album, b.Album) && sameOptionalValue(a.FilePath, b.FilePath) &&
 		sameOptionalValue(a.ArtworkThumbPath, b.ArtworkThumbPath)

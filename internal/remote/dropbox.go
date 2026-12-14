@@ -11,11 +11,12 @@ import (
 )
 
 type dropboxMetadata struct {
-	Tag  string `json:".tag"`
-	ID   string `json:"id"`
-	Name string `json:"name"`
-	Rev  string `json:"rev"`
-	Size int64  `json:"size"`
+	Tag         string `json:".tag"`
+	ID          string `json:"id"`
+	Name        string `json:"name"`
+	Rev         string `json:"rev"`
+	Size        int64  `json:"size"`
+	PathDisplay string `json:"path_display"`
 }
 type dropboxListResponse struct {
 	Entries []dropboxMetadata `json:"entries"`
@@ -241,7 +242,7 @@ func (p *DropboxProvider) Put(ctx context.Context, objectPath string, r io.Reade
 	meta, err := p.uploadSession(ctx, objectPath, data, mode)
 	return meta.Rev, err
 }
-func (p *DropboxProvider) ListDirs(ctx context.Context, objectPath string) ([]Dir, error) {
+func (p *DropboxProvider) listEntries(ctx context.Context, objectPath string) ([]dropboxMetadata, error) {
 	if err := validatePrefix(objectPath); err != nil {
 		return nil, err
 	}
@@ -249,7 +250,7 @@ func (p *DropboxProvider) ListDirs(ctx context.Context, objectPath string) ([]Di
 	if err != nil {
 		return nil, err
 	}
-	out := []Dir{}
+	entries := []dropboxMetadata{}
 	endpoint := "/2/files/list_folder"
 	arg := map[string]any{"path": full, "recursive": false, "include_deleted": false, "include_mounted_folders": true}
 	for {
@@ -259,19 +260,90 @@ func (p *DropboxProvider) ListDirs(ctx context.Context, objectPath string) ([]Di
 		}
 		var decoded dropboxListResponse
 		if err = dropboxResponse(resp, &decoded); err != nil {
-			if err == ErrNotFound {
-				return out, nil
-			}
 			return nil, err
 		}
+		entries = append(entries, decoded.Entries...)
+		if !decoded.HasMore {
+			return entries, nil
+		}
+		endpoint, arg = "/2/files/list_folder/continue", map[string]any{"cursor": decoded.Cursor}
+	}
+}
+
+func (p *DropboxProvider) ListDirs(ctx context.Context, objectPath string) ([]Dir, error) {
+	entries, err := p.listEntries(ctx, objectPath)
+	if err == ErrNotFound {
+		return []Dir{}, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	out := []Dir{}
+	for _, entry := range entries {
+		if entry.Tag == "folder" {
+			name := entry.Name
+			out = append(out, Dir{Name: name, Path: strings.Trim(strings.TrimSuffix(objectPath, "/")+"/"+name, "/")})
+		}
+	}
+	return out, nil
+}
+
+func dropboxRelativePath(root, display string) (string, bool) {
+	if len(display) <= len(root) || !strings.EqualFold(display[:len(root)], root) || display[len(root)] != '/' {
+		return "", false
+	}
+	return display[len(root)+1:], true
+}
+
+func (p *DropboxProvider) ListFiles(ctx context.Context, objectPath string, pageSize int, yield func([]ListedFile) error) error {
+	if err := validatePrefix(objectPath); err != nil {
+		return err
+	}
+	full, err := p.fullPath(objectPath)
+	if err != nil {
+		return err
+	}
+	pageSize = listFilesPageSize(pageSize)
+	endpoint := "/2/files/list_folder"
+	arg := map[string]any{"path": full, "recursive": true, "include_deleted": false, "include_mounted_folders": true, "limit": pageSize}
+	for {
+		resp, err := p.rpc(ctx, endpoint, arg)
+		if err != nil {
+			return err
+		}
+		var decoded dropboxListResponse
+		if err = dropboxResponse(resp, &decoded); err != nil {
+			return err
+		}
+		page := make([]ListedFile, 0, min(pageSize, len(decoded.Entries)))
+		flush := func() error {
+			if len(page) == 0 {
+				return nil
+			}
+			out := append([]ListedFile(nil), page...)
+			page = page[:0]
+			return yield(out)
+		}
 		for _, entry := range decoded.Entries {
-			if entry.Tag == "folder" {
-				name := entry.Name
-				out = append(out, Dir{Name: name, Path: strings.Trim(strings.TrimSuffix(objectPath, "/")+"/"+name, "/")})
+			if entry.Tag != "file" {
+				continue
+			}
+			relative, ok := dropboxRelativePath(p.RootPath, entry.PathDisplay)
+			if !ok {
+				continue
+			}
+			page = append(page, ListedFile{Path: relative, Size: entry.Size, Revision: entry.Rev})
+			if len(page) == pageSize {
+				if err := flush(); err != nil {
+					return err
+				}
 			}
 		}
+		if err := flush(); err != nil {
+			return err
+		}
 		if !decoded.HasMore {
-			return out, nil
+			return nil
 		}
 		endpoint, arg = "/2/files/list_folder/continue", map[string]any{"cursor": decoded.Cursor}
 	}
@@ -295,7 +367,7 @@ func dropboxAccountID(ctx context.Context, client *http.Client, token string) (s
 	return decoded.Email, nil
 }
 
-func (p *DropboxProvider) Delete(ctx context.Context, objectPath string) error {
+func (p *DropboxProvider) deleteObject(ctx context.Context, objectPath string) error {
 	full, err := p.fullPath(objectPath)
 	if err != nil {
 		return err
@@ -313,4 +385,25 @@ func (p *DropboxProvider) Delete(ctx context.Context, objectPath string) error {
 	}
 	_, _ = io.Copy(io.Discard, resp.Body)
 	return nil
+}
+
+func (p *DropboxProvider) DeleteFolderIfEmpty(ctx context.Context, objectPath string) error {
+	entries, err := p.listEntries(ctx, objectPath)
+	if err == ErrNotFound {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if len(entries) != 0 {
+		return nil
+	}
+	return p.deleteObject(ctx, objectPath)
+}
+
+func (p *DropboxProvider) Delete(ctx context.Context, objectPath string) error {
+	if objectPath == "" {
+		return p.DeleteFolderIfEmpty(ctx, objectPath)
+	}
+	return p.deleteObject(ctx, objectPath)
 }

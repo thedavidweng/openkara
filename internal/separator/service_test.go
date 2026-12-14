@@ -1179,3 +1179,61 @@ func TestSeparationRuntimeSettingsUpdateFutureJobs(t *testing.T) {
 		}
 	}
 }
+
+func TestDowngradeMaterializesPortableRemoteStemPaths(t *testing.T) {
+	dir := t.TempDir()
+	stemDir := filepath.Join(dir, "library-stems", "song")
+	local := map[string]string{
+		"stems/song/vocals.ogg": stemFile(t, filepath.Join(stemDir, "vocals.ogg"), []float32{0.1, 0.1}),
+		"stems/song/drums.ogg":  stemFile(t, filepath.Join(stemDir, "drums.ogg"), []float32{0.2, 0.2}),
+		"stems/song/bass.ogg":   stemFile(t, filepath.Join(stemDir, "bass.ogg"), []float32{0.3, 0.3}),
+		"stems/song/other.ogg":  stemFile(t, filepath.Join(stemDir, "other.ogg"), []float32{0.4, 0.4}),
+	}
+	portable := func(path string) *string { return &path }
+	store := &storedStemStore{recordsBySong: map[string]StemCacheRecord{}, recordingStemStore: recordingStemStore{dir: stemDir}}
+	store.recordsBySong["song"] = StemCacheRecord{SongID: "song", Mode: model.StemModeFour, ModelVariant: model.ModelVariantHtdemucs, Paths: model.StemPaths{Vocals: portable("stems/song/vocals.ogg"), Drums: portable("stems/song/drums.ogg"), Bass: portable("stems/song/bass.ogg"), Other: portable("stems/song/other.ogg")}}
+	materialized := map[string]int{}
+	queued := []string{}
+	svc := NewService(ServiceOptions{AppDataDir: dir, StemStore: store, QueueStemDelete: func(_ context.Context, songID string, paths []string) error {
+		if songID != "song" {
+			t.Fatalf("queue song %q", songID)
+		}
+		queued = append(queued, paths...)
+		return nil
+	}, MaterializeStem: func(_ context.Context, songID, path string) (string, error) {
+		if songID != "song" {
+			t.Fatalf("materialize song %q", songID)
+		}
+		materialized[path]++
+		return local[path], nil
+	}})
+	st, err := svc.DowngradeStems(context.Background(), "song")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st.State != model.SeparationCompleted {
+		t.Fatalf("status %#v", st)
+	}
+	for _, path := range []string{"stems/song/vocals.ogg", "stems/song/drums.ogg", "stems/song/bass.ogg", "stems/song/other.ogg"} {
+		if materialized[path] == 0 {
+			t.Fatalf("%s was not materialized: %#v", path, materialized)
+		}
+	}
+	for _, path := range []string{local["stems/song/drums.ogg"], local["stems/song/bass.ogg"], local["stems/song/other.ogg"]} {
+		if _, err := os.Stat(path); !os.IsNotExist(err) {
+			t.Fatalf("materialized optional stem %s was not removed", path)
+		}
+	}
+	if _, err := os.Stat(local["stems/song/vocals.ogg"]); err != nil {
+		t.Fatalf("materialized vocals were removed: %v", err)
+	}
+	wantQueued := map[string]bool{"stems/song/drums.ogg": true, "stems/song/bass.ogg": true, "stems/song/other.ogg": true}
+	if len(queued) != len(wantQueued) {
+		t.Fatalf("queued deletions %#v", queued)
+	}
+	for _, path := range queued {
+		if !wantQueued[path] {
+			t.Fatalf("unexpected queued deletion %#v", queued)
+		}
+	}
+}

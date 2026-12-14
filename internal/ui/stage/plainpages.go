@@ -38,20 +38,34 @@ func buildPlainTextPageStartIndices(lineHeights []float32, availableHeight, gap 
 	return starts
 }
 
+// Plain audience lines show their romanization at plainRomanScale of the
+// lyric size, plainRomanGap below it; the renderer and the paging share them.
+const (
+	plainRomanScale = float32(0.55)
+	plainRomanGap   = float32(4)
+)
+
 // plainAudiencePageStarts measures every line at the width it renders at and
 // packs the pages by cumulative height, as main's measurement layer does:
 // wrapped lines count for every row they occupy. width and height are the
-// lyrics viewport's; 80 is its horizontal padding and 112 the room the page
+// lyrics viewport's; a line with a visible romanization also counts its
+// romanization row. 80 is its horizontal padding and 112 the room the page
 // controls overlay takes.
-func plainAudiencePageStarts(doc *model.LyricsDocument, width, height, fontSize float32) []int {
+func plainAudiencePageStarts(doc *model.LyricsDocument, key lyricsViewKey, width, height, fontSize float32) []int {
 	if doc == nil || len(doc.Lines) == 0 {
 		return []int{0}
 	}
 	attrs := style.Of(style.FontSize(fontSize), style.FontWeight(style.Medium), style.LineHeight(1.08))
+	romanAttrs := style.Of(style.FontSize(fontSize*plainRomanScale), style.FontWeight(style.Medium), style.LineHeight(1.08))
 	measureWidth := max(float32(1), width-80)
 	heights := make([]float32, len(doc.Lines))
 	for i, line := range doc.Lines {
 		heights[i] = ui.ShapeText(line.Text, attrs, measureWidth).Height
+		if key.roman {
+			if roman := effectiveRoman(line, i, key); roman != nil {
+				heights[i] += plainRomanGap + ui.ShapeText(*roman, romanAttrs, measureWidth).Height
+			}
+		}
 	}
 	return buildPlainTextPageStartIndices(heights, height-112, 40)
 }

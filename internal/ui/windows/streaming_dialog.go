@@ -9,6 +9,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/thedavidweng/openkara/internal/model"
 	appstate "github.com/thedavidweng/openkara/internal/ui/state"
+	"github.com/thedavidweng/openkara/internal/ui/uikit"
 )
 
 func importDecisionDialog(store *appstate.Store, signal *ui.Signal[*model.ImportConflictPrompt]) {
@@ -32,20 +33,20 @@ func importDecisionDialog(store *appstate.Store, signal *ui.Signal[*model.Import
 			})
 		}
 		title := tr(store, "library.decision.title")
-		panel.Label(title).Style(style.Width(470), style.MaxWidth(470), style.Padding(18), style.Gap(12))
+		panel.Label(title).Style(style.Width(470), style.MaxWidth(470), style.Padding(18), style.Gap(12), uikit.Dialog)
 		ui.Text(title).Style(style.FontSize(15), style.FontWeight(style.Semibold))
 		ui.Column().Style(style.Width(style.Fill), style.Gap(10)).Children(func() {
 			ui.Text(store.TD("library.decision.importConflict")).Style(style.FontSize(12), style.LineHeight(1.3))
 			decisionRow(tr(store, "library.decision.librarySong"), decisionMeta(store, conflict.Library))
 			decisionRow(tr(store, "library.decision.incoming"), decisionMeta(store, conflict.Incoming))
 			ui.Row().Style(style.Align(style.Center), style.Gap(8)).Children(func() {
-				ui.Switch(applyRemaining, "").Label(tr(store, "library.decision.applyToRemaining"))
+				uikit.Switch(uikit.AdaptiveTheme(), applyRemaining, tr(store, "library.decision.applyToRemaining"), nil)
 				ui.Text(store.TD("library.decision.applyToRemaining")).Style(style.FontSize(12))
 			})
 		})
 		ui.Row().Style(style.Width(style.Fill), style.Justify(style.End), style.Gap(8), style.Padding(6, 0, 0, 0)).Children(func() {
-			ui.Button(store.TD("library.decision.keep")).OnClick(func() { resolve(false) })
-			ui.PrimaryButton(store.TD("library.decision.replace")).OnClick(func() { resolve(true) })
+			uikit.PlainButton(store.TD("library.decision.keep")).OnClick(func() { resolve(false) })
+			uikit.PrimaryButton(store.TD("library.decision.replace")).OnClick(func() { resolve(true) })
 		})
 	})
 }

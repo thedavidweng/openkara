@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/thedavidweng/openkara/internal/config"
@@ -153,7 +154,7 @@ func TestTauriEraLibraryConfigAndCachesRemainReadableAndEditable(t *testing.T) {
 		byID[song.Hash] = song
 	}
 	regular := byID["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"]
-	if regular.Title == nil || *regular.Title != "Tauri Song" || regular.Language == nil || *regular.Language != "ja" || regular.ArtworkThumbPath == nil || regular.ArtworkPreviewPath != filepath.Join(root, "artwork", "preview_test_640.webp") || len(regular.CoverArt) == 0 && !regular.HasCoverArt {
+	if regular.Title == nil || *regular.Title != "Tauri Song" || regular.Language == nil || *regular.Language != "ja" || regular.ArtworkThumbPath == nil || !regular.HasCoverArt {
 		t.Fatalf("regular song did not survive: %#v", regular)
 	}
 	paired := byID["bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"]
@@ -164,7 +165,18 @@ func TestTauriEraLibraryConfigAndCachesRemainReadableAndEditable(t *testing.T) {
 	if zipped.MediaGContainer == nil || *zipped.MediaGContainer != model.MediaGZip || !zipped.Instrumental {
 		t.Fatalf("zip media+g song did not survive: %#v", zipped)
 	}
-	for portable := range map[string]bool{"artwork/thumb_test_80.webp": true, "artwork/preview_test_640.webp": true, *regular.FilePath: true, *paired.CdgPath: true, *paired.FilePath: true, *zipped.FilePath: true} {
+	for _, path := range []string{*regular.ArtworkThumbPath, regular.ArtworkPreviewPath} {
+		if !strings.HasSuffix(path, ".jpg") {
+			t.Fatalf("embedded cover was not moved to an artwork file: %s", path)
+		}
+		if st, err := os.Stat(path); err != nil || st.Size() == 0 {
+			t.Fatalf("artwork file %s missing: %v", path, err)
+		}
+	}
+	if cover, err := librarySvc.CoverArt(ctx, regular.Hash, model.CoverArtThumb); err != nil || len(cover) == 0 {
+		t.Fatalf("cover art from file: %v %d", err, len(cover))
+	}
+	for portable := range map[string]bool{*regular.FilePath: true, *paired.CdgPath: true, *paired.FilePath: true, *zipped.FilePath: true} {
 		if st, err := os.Stat(filepath.Join(root, filepath.FromSlash(portable))); err != nil || st.Size() == 0 {
 			t.Fatalf("media artifact %s missing: %v", portable, err)
 		}
@@ -203,16 +215,6 @@ func TestTauriEraLibraryConfigAndCachesRemainReadableAndEditable(t *testing.T) {
 		t.Fatalf("word-timed probe state did not survive: %#v", probe)
 	}
 
-	waveform, err := librarySvc.GetWaveformCache(ctx, regular.Hash, 24)
-	if err != nil || len(waveform) != 24 {
-		t.Fatalf("waveform cache did not survive: %v %#v", err, waveform)
-	}
-	for _, peak := range waveform {
-		if peak < 0 || peak > 1 {
-			t.Fatalf("waveform peak outside Tauri contract: %v", waveform)
-		}
-	}
-
 	playlists, err := librarySvc.ListPlaylists(ctx)
 	if err != nil || len(playlists) != 1 || playlists[0].Name != "Tauri Playlist" {
 		t.Fatalf("playlists did not survive: %v %#v", err, playlists)
@@ -248,7 +250,7 @@ func TestTauriEraLibraryConfigAndCachesRemainReadableAndEditable(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer rawDB.Close()
-	var versionAfter, streamingRows, playlistStampRows, playableRows, legacyOutboxRows int
+	var versionAfter, streamingRows, playlistStampRows, playableRows, legacyOutboxRows, blobTables, freePages, autoVacuum int
 	if err := rawDB.QueryRow(`PRAGMA user_version`).Scan(&versionAfter); err != nil {
 		t.Fatal(err)
 	}
@@ -257,12 +259,18 @@ func TestTauriEraLibraryConfigAndCachesRemainReadableAndEditable(t *testing.T) {
 		`SELECT COUNT(*) FROM playlist_origin_stamps`:     &playlistStampRows,
 		`SELECT COUNT(*) FROM playable_matches`:           &playableRows,
 		`SELECT COUNT(*) FROM remote_publish_outbox`:      &legacyOutboxRows,
+		`SELECT COUNT(*) FROM pragma_table_info('songs') WHERE name='cover_art'` + ` + (SELECT COUNT(*) FROM sqlite_master WHERE name='waveforms')`: &blobTables,
+		`PRAGMA freelist_count`: &freePages,
+		`PRAGMA auto_vacuum`:    &autoVacuum,
 	} {
 		if err := rawDB.QueryRow(query).Scan(target); err != nil {
 			t.Fatalf("%s: %v", query, err)
 		}
 	}
-	if versionAfter != 7 || streamingRows != 1 || playlistStampRows != 1 || playableRows != 1 || legacyOutboxRows != 0 {
+	if blobTables != 0 || freePages != 0 || autoVacuum != 1 {
+		t.Fatalf("database still holds blobs or free pages: blobs=%d free=%d auto_vacuum=%d", blobTables, freePages, autoVacuum)
+	}
+	if versionAfter != 8 || streamingRows != 1 || playlistStampRows != 1 || playableRows != 1 || legacyOutboxRows != 0 {
 		t.Fatalf("schema migration or legacy rows changed unexpectedly: version=%d streaming=%d stamps=%d matches=%d outbox=%d", versionAfter, streamingRows, playlistStampRows, playableRows, legacyOutboxRows)
 	}
 }

@@ -60,7 +60,7 @@ func pick[T any](cond bool, yes, no T) T {
 func stageIconButton[V ui.StringValue](label V, width, height, radius float32, attrs ...style.Attr) ui.Element {
 	return ui.Button("").Label(label).Style(
 		style.Width(width), style.Height(height), style.Padding(0), style.Justify(style.Center), style.Align(style.Center),
-		style.Radius(radius), style.BorderWidth(0), style.Background(style.Transparent),
+		style.Radius(radius), style.BorderWidth(0), style.Background(style.Transparent), uikit.Pressable,
 	).Style(attrs...)
 }
 

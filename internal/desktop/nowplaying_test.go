@@ -2,6 +2,8 @@ package desktop
 
 import (
 	"context"
+	"os"
+	"path/filepath"
 	"sync"
 	"testing"
 	"time"
@@ -50,7 +52,11 @@ func TestNowPlayingPublisherMetadataAndPlayback(t *testing.T) {
 	title, artist, album := "Spring", "Vivaldi", "The Four Seasons"
 	duration := uint64(180_000)
 	artwork := []byte("\x89PNG-test")
-	song := &model.Song{Hash: songID, Title: &title, Artist: &artist, Album: &album, DurationMS: int64(duration), CoverArt: artwork, HasCoverArt: true}
+	artworkPath := filepath.Join(t.TempDir(), "preview.jpg")
+	if err := os.WriteFile(artworkPath, artwork, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	song := &model.Song{Hash: songID, Title: &title, Artist: &artist, Album: &album, DurationMS: int64(duration), HasCoverArt: true, ArtworkPreviewPath: artworkPath}
 	snapshot := model.PlaybackSnapshot{SongID: &songID, Title: &title, Artist: &artist, TransportGeneration: 7, State: model.PlaybackPlaying, IsPlaying: true, PositionMS: 42_000, DurationMS: &duration, TempoRate: 1.25}
 	publisher.Publish(nowPlayingSource{snapshot: snapshot, song: song})
 

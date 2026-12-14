@@ -16,7 +16,7 @@ type RomanizationResult struct {
 }
 
 func lineRomanSupplied(line model.LyricLine) bool {
-	return line.Roman != nil && strings.TrimSpace(*line.Roman) != ""
+	return lyricsengine.VisibleRomanization(line.Text, line.Roman) != nil
 }
 
 func romanizationLanguage(doc *model.LyricsDocument, current *model.Song, songs []model.Song) string {
@@ -80,10 +80,14 @@ func (s *Store) MaybeGenerateRomanization() {
 		if err != nil || len(generated) != len(texts) {
 			return
 		}
-		s.romanMu.Lock()
-		current := s.romanSeq == sequence
-		s.romanMu.Unlock()
-		if !current || !s.LyricsRomanization.Peek() || s.Lyrics.Peek() != doc {
+		// A new document can load between the worker and the UI thread, so the
+		// check repeats where the overlay is installed.
+		stale := func() bool {
+			s.romanMu.Lock()
+			defer s.romanMu.Unlock()
+			return s.romanSeq != sequence || !s.LyricsRomanization.Peek() || s.Lyrics.Peek() != doc
+		}
+		if stale() {
 			return
 		}
 		overlay := make([]string, len(doc.Lines))
@@ -91,8 +95,14 @@ func (s *Store) MaybeGenerateRomanization() {
 			if lineRomanSupplied(line) {
 				continue
 			}
-			overlay[i] = generated[i]
+			if roman := lyricsengine.VisibleRomanization(line.Text, &generated[i]); roman != nil {
+				overlay[i] = *roman
+			}
 		}
-		s.dispatch(func() { s.RomanizedLines.Set(&RomanizationResult{Lines: overlay}) })
+		s.dispatch(func() {
+			if !stale() {
+				s.RomanizedLines.Set(&RomanizationResult{Lines: overlay})
+			}
+		})
 	}()
 }

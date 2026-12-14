@@ -118,11 +118,7 @@
     "sync": {
       "upToDate": "동기화 완료",
       "publishing": "동기화 중",
-      "offline": "오프라인",
-      "choiceNeeded": "선택 필요",
-      "keepThisMac": "이 Mac의 변경 사항 유지",
-      "keepThisComputer": "이 컴퓨터의 변경 사항 유지",
-      "useOtherDevice": "다른 기기의 라이브러리 사용"
+      "offline": "오프라인"
     }
   },
   "toolbar": {
@@ -267,7 +263,12 @@
     "separationComplete": "분리 완료",
     "separationFailed": "분리 실패",
     "batchSeparationComplete": "일괄 분리 완료",
-    "batchSeparationSummary": "{{done}}개 완료, {{failed}}개 실패"
+    "batchSeparationSummary": "{{done}}개 완료, {{failed}}개 실패",
+    "tactileIntro": {
+      "title": "새로운 입체 디자인을 사용해 보세요",
+      "message": "컨트롤에 깊이와 빛이 생겨요. 설정 › 일반에서 언제든 다시 전환할 수 있어요.",
+      "action": "사용해 보기"
+    }
   },
   "queue": {
     "title": "대기열",
@@ -606,7 +607,11 @@
       "folder": "폴더",
       "icloudSection": "동기화",
       "addLibraryTitle": "라이브러리 추가",
-      "addAction": "추가"
+      "addAction": "추가",
+      "googleDriveSignInNotConfigured": "이 빌드에는 Google Drive 로그인이 설정되어 있지 않아요.",
+      "driveNeedsAllFilesAccess": "이 라이브러리는 Google Drive 폴더 안의 모든 파일에 접근해야 해요. 동기화를 계속하려면 다시 승인해 주세요.",
+      "snapshotChoiceNeeded": "이 폴더의 Google Drive에 openkara.db가 여러 개 있어요. 이 라이브러리가 사용할 복사본을 선택해 주세요.",
+      "useSnapshotCopy": "이 복사본 사용"
     },
     "stemMode": {
       "label": "스템 분리 모드",
@@ -710,6 +715,12 @@
       "system": "시스템",
       "light": "라이트",
       "dark": "다크"
+    },
+    "uiStyle": {
+      "label": "인터페이스 스타일",
+      "description": "클래식은 플랫한 스타일이에요. 입체는 컨트롤에 빛과 깊이, 부드러운 그림자를 더해요.",
+      "classic": "클래식",
+      "tactile": "입체"
     },
     "outputDevice": {
       "label": "출력 장치",
@@ -843,6 +854,7 @@
       "checkButton": "라이브러리 무결성 검사",
       "reportTitle": "라이브러리 무결성 보고서",
       "checkedLocal": "로컬 노래 {{count}}곡 검사함",
+      "checkedRemote_other": "원격 노래 {{count}}곡 확인됨",
       "skippedRemote": "원격 노래 {{count}}곡 건너뜀",
       "allClean": "발견된 문제 없음",
       "missingPrimary": "누락된 기본 미디어",
@@ -955,6 +967,8 @@
     "remoteStatus": {
       "label": "동기화 상태",
       "refresh": "새로 고침",
+      "checkingFiles": "파일 확인 중… {{checked}}/{{total}}",
+      "reconcileResult_other": "노래 {{count}}곡 추가, {{missing}}개 누락",
       "upToDate": "동기화 완료",
       "publishing": "동기화 중…",
       "offline": "오프라인 · 변경 사항이 이 기기에 저장됨",

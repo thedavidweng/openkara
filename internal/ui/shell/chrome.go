@@ -45,9 +45,12 @@ func chromeIconButton(theme uikit.Theme, icon uikit.IconName, svg *ui.SVG, label
 	}
 	button := uikit.ShortcutTooltip(ui.Button("").Label(label).OnClick(onClick), label, ui.Cmd, key)
 	return button.Style(s.Width(size), s.MinWidth(size), s.Height(size), s.MinHeight(size), s.Padding(0), s.Gap(0),
-		s.Radius(radius), s.BorderWidth(0), s.Background(s.Transparent), s.Cursor(s.CursorPointer), s.NoShrink(true),
+		s.Radius(radius), s.BorderWidth(0), s.Background(s.Transparent), s.Cursor(s.CursorPointer), s.NoShrink(true), uikit.Pressable,
 		s.Dynamic(func() s.Attr {
 			if active != nil && active() {
+				if uikit.Tactile.Get() {
+					return s.Of(s.Background(activeBG), s.TextColor(theme.Text), uikit.Selected)
+				}
 				return s.Of(s.Background(activeBG), s.TextColor(theme.Text))
 			}
 			return s.Of(s.Background(s.Transparent), s.TextColor(theme.TextDim), s.Hover(s.Background(theme.GhostHover), s.TextColor(theme.Text)),
@@ -272,6 +275,9 @@ func WindowChrome(store *appstate.Store, slots ChromeSlots) ui.Element {
 		s.Width(s.Percent(100)), s.Height(height), s.MinHeight(height), s.NoShrink(true), s.Align(s.Center), s.Padding(0, paddingX), s.BorderColor(theme.Border),
 		s.Dynamic(func() s.Attr {
 			if chromeActionsVisible(store) {
+				if uikit.Tactile.Get() {
+					return s.Of(bar, uikit.BarFace)
+				}
 				return bar
 			}
 			return bare

@@ -6,6 +6,8 @@ import (
 	"errors"
 	"math"
 	"os"
+	"path/filepath"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -14,10 +16,13 @@ import (
 	"github.com/thedavidweng/openkara/internal/audio"
 	"github.com/thedavidweng/openkara/internal/cdg"
 	"github.com/thedavidweng/openkara/internal/config"
+	"github.com/thedavidweng/openkara/internal/credentials"
 	"github.com/thedavidweng/openkara/internal/i18n"
+	"github.com/thedavidweng/openkara/internal/library"
 	"github.com/thedavidweng/openkara/internal/model"
 	"github.com/thedavidweng/openkara/internal/separator"
 	"github.com/thedavidweng/openkara/internal/sourcehost"
+	"github.com/thedavidweng/openkara/internal/ui/uikit"
 )
 
 type queuedPoster struct {
@@ -217,6 +222,80 @@ func TestToastCapAndSidebarClamp(t *testing.T) {
 	}
 }
 
+func TestToastAutoDismiss(t *testing.T) {
+	oldDelay := toastAutoDismissDelay
+	toastAutoDismissDelay = 25 * time.Millisecond
+	defer func() { toastAutoDismissDelay = oldDelay }()
+
+	poster := &queuedPoster{}
+	store := NewStore(nil, poster.post)
+	timerCount := func() int {
+		store.toastTimersMu.Lock()
+		defer store.toastTimersMu.Unlock()
+		return len(store.toastTimers)
+	}
+	hasToast := func(id string) bool {
+		return slices.ContainsFunc(store.Toasts.Peek(), func(toast ToastNotification) bool { return toast.ID == id })
+	}
+	waitFor := func(condition func() bool) bool {
+		deadline := time.Now().Add(time.Second)
+		for time.Now().Before(deadline) {
+			poster.drain()
+			if condition() {
+				return true
+			}
+			time.Sleep(time.Millisecond)
+		}
+		poster.drain()
+		return condition()
+	}
+
+	successID := store.Notify(ToastSuccess, "saved", "done")
+	infoID := store.Notify(ToastInfo, "sync", "started")
+	if !waitFor(func() bool { return !hasToast(successID) && !hasToast(infoID) && timerCount() == 0 }) {
+		t.Fatalf("success/info toasts did not auto-dismiss: toasts=%+v timers=%d", store.Toasts.Peek(), timerCount())
+	}
+
+	persistent := []string{
+		store.Notify(ToastError, "error", "keep"),
+		store.Notify(ToastWarning, "warning", "keep"),
+		store.Notify(ToastProgress, "progress", "keep"),
+	}
+	time.Sleep(2 * toastAutoDismissDelay)
+	poster.drain()
+	for _, id := range persistent {
+		if !hasToast(id) {
+			t.Fatalf("persistent toast %s auto-dismissed: %+v", id, store.Toasts.Peek())
+		}
+	}
+	for _, id := range persistent {
+		store.DismissToast(id)
+	}
+	poster.drain()
+
+	manualID := store.Notify(ToastSuccess, "manual", "dismiss")
+	store.DismissToast(manualID)
+	poster.drain()
+	if timerCount() != 0 {
+		t.Fatalf("manual dismiss left %d toast timers", timerCount())
+	}
+
+	firstID := store.Notify(ToastInfo, "first", "evicted")
+	for range 5 {
+		store.Notify(ToastInfo, "next", "toast")
+	}
+	poster.drain()
+	store.toastTimersMu.Lock()
+	_, firstTimerLingering := store.toastTimers[firstID]
+	store.toastTimersMu.Unlock()
+	if firstTimerLingering || hasToast(firstID) {
+		t.Fatalf("evicted toast still present or timed: present=%v timer=%v", hasToast(firstID), firstTimerLingering)
+	}
+	if !waitFor(func() bool { return len(store.Toasts.Peek()) == 0 && timerCount() == 0 }) {
+		t.Fatalf("remaining timed toasts did not clean up: toasts=%+v timers=%d", store.Toasts.Peek(), timerCount())
+	}
+}
+
 func TestThemePreferenceInitializesDarkMode(t *testing.T) {
 	manager, err := config.Open(t.TempDir())
 	if err != nil {
@@ -319,5 +398,177 @@ func TestSeparateSongsWaitsForModelBootstrap(t *testing.T) {
 		}
 	case <-time.After(time.Second):
 		t.Fatal("separation did not start after the model became ready")
+	}
+}
+
+func TestRefreshLibraryLoadsStoredSeparations(t *testing.T) {
+	ctx := context.Background()
+	cfg, err := config.Open(filepath.Join(t.TempDir(), "config"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	librarySvc, err := library.NewService(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer librarySvc.Close()
+	root := filepath.Join(t.TempDir(), "library")
+	if _, err := librarySvc.AddLocalLibrary(ctx, root); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := librarySvc.ImportSongs(ctx, []string{"../../remote/testdata/old-manifest-library/media/fixture-song.mp3"}, model.ImportSongsOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	songs, err := librarySvc.ListSongs(ctx)
+	if err != nil || len(songs) != 1 {
+		t.Fatalf("imported songs %#v %v", songs, err)
+	}
+	song := songs[0].Hash
+	vocals, accomp := filepath.Join(root, "stems", song, "vocals.ogg"), filepath.Join(root, "stems", song, "accompaniment.ogg")
+	for _, path := range []string{vocals, accomp} {
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte("stem"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := librarySvc.SeparatorStemStore().SaveStems(ctx, separator.StemCacheRecord{SongID: song, Mode: model.StemModeTwo, Paths: model.StemPaths{Vocals: &vocals, Accomp: &accomp}}); err != nil {
+		t.Fatal(err)
+	}
+	sep := separator.NewService(separator.ServiceOptions{AppDataDir: t.TempDir(), StemStore: librarySvc.SeparatorStemStore()})
+	poster := &queuedPoster{}
+	store := NewStore(&app.Services{Library: librarySvc, Separator: sep}, poster.post)
+	store.RefreshLibrary()
+	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+		poster.drain()
+		if store.SeparationProgress.Peek()[song].State == model.SeparationCompleted {
+			return
+		}
+	}
+	t.Fatalf("stored separations were not loaded: %#v", store.SeparationProgress.Peek())
+}
+
+func TestSetSourceEnabledUpdatesOptimistically(t *testing.T) {
+	dataRoot := t.TempDir()
+	seed := `{"generation":4,"sources":{"demo":{"enabled":false,"active":{"manifest":{"source_id":"demo","name":"Demo","version":"1.0.0"},"package_dir":"missing"}}}}`
+	if err := os.WriteFile(filepath.Join(dataRoot, "state.json"), []byte(seed), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	host, err := sourcehost.New(sourcehost.Options{
+		DataRoot:    dataRoot,
+		Credentials: credentials.NewMemoryStore(),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	poster := &queuedPoster{}
+	store := NewStore(&app.Services{SourceHost: host}, poster.post)
+	store.StreamingSources.Set([]model.StreamingSource{
+		{SourceID: "demo", Name: "Demo", Enabled: false, State: model.SourceDisabled},
+	})
+	store.StreamingSessions.Set(map[string]model.StreamingSession{
+		"demo": {SourceID: "demo", SignedIn: true},
+	})
+
+	// The host persists the toggle off the UI thread; once it reports the new
+	// value no background write to the data root remains.
+	persisted := func(enabled bool) {
+		t.Helper()
+		for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+			if sources, err := host.ListSources(context.Background()); err == nil && len(sources) == 1 && sources[0].Enabled == enabled {
+				return
+			}
+		}
+		t.Fatalf("host did not persist enabled=%v", enabled)
+	}
+
+	store.SetSourceEnabled("demo", true)
+	poster.drain()
+	got := store.StreamingSources.Peek()
+	if len(got) != 1 || !got[0].Enabled || got[0].State != model.SourceReady {
+		t.Fatalf("expected immediate optimistic enable, got %+v", got)
+	}
+	persisted(true)
+
+	store.SetSourceEnabled("demo", false)
+	poster.drain()
+	got = store.StreamingSources.Peek()
+	if len(got) != 1 || got[0].Enabled || got[0].State != model.SourceDisabled {
+		t.Fatalf("expected immediate optimistic disable, got %+v", got)
+	}
+	persisted(false)
+	if sess := store.StreamingSessions.Peek()["demo"]; sess.SignedIn {
+		t.Fatalf("expected session cleared immediately on disable, got %+v", sess)
+	}
+}
+
+func TestTactileStyleInitializesFromConfig(t *testing.T) {
+	defer uikit.Tactile.Set(false)
+	manager, err := config.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	tactile := config.UIStyleTactile
+	if err := manager.Update(func(c *config.AppConfig) { c.UIStyle = &tactile }); err != nil {
+		t.Fatal(err)
+	}
+	NewStore(&app.Services{Config: manager}, func(fn func()) { fn() })
+	if !uikit.Tactile.Peek() {
+		t.Fatal("tactile config should enable uikit.Tactile")
+	}
+	NewMirrorStore()
+	if !uikit.Tactile.Peek() {
+		t.Fatal("a mirror store must not reset the look")
+	}
+	defaults, err := config.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	NewStore(&app.Services{Config: defaults}, func(fn func()) { fn() })
+	if uikit.Tactile.Peek() {
+		t.Fatal("default config should be classic")
+	}
+}
+
+func TestTactileIntroShowsOnceAndPersists(t *testing.T) {
+	defer uikit.Tactile.Set(false)
+	manager, err := config.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	store := NewStore(&app.Services{Config: manager}, func(fn func()) { fn() })
+
+	store.ShowTactileIntro()
+	toasts := store.Toasts.Peek()
+	if len(toasts) != 1 || !toasts[0].Sticky || toasts[0].Action == nil {
+		t.Fatalf("intro toast = %+v", toasts)
+	}
+	toasts[0].Action()
+	store.DismissToast(toasts[0].ID)
+	cfg := manager.Config()
+	if !uikit.Tactile.Peek() || cfg.EffectiveUIStyle() != config.UIStyleTactile || !cfg.EffectiveTactileIntroSeen() {
+		t.Fatalf("action did not apply and persist: tactile=%v cfg=%+v", uikit.Tactile.Peek(), cfg)
+	}
+	store.ShowTactileIntro()
+	if len(store.Toasts.Peek()) != 0 {
+		t.Fatal("intro shown again in tactile style")
+	}
+}
+
+func TestTactileIntroCloseMarksSeen(t *testing.T) {
+	manager, err := config.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	store := NewStore(&app.Services{Config: manager}, func(fn func()) { fn() })
+	store.ShowTactileIntro()
+	store.DismissToast(store.Toasts.Peek()[0].ID)
+	if cfg := manager.Config(); !cfg.EffectiveTactileIntroSeen() || cfg.EffectiveUIStyle() != config.UIStyleClassic {
+		t.Fatalf("close should only mark seen: %+v", cfg)
+	}
+	store.ShowTactileIntro()
+	if len(store.Toasts.Peek()) != 0 {
+		t.Fatal("intro came back after being closed")
 	}
 }

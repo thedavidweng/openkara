@@ -306,11 +306,7 @@
     "sync": {
       "upToDate": "Up to date",
       "publishing": "Publishing",
-      "offline": "Offline",
-      "choiceNeeded": "Choice needed",
-      "keepThisMac": "Keep this Mac’s changes",
-      "keepThisComputer": "Keep this computer’s changes",
-      "useOtherDevice": "Use the other device’s library"
+      "offline": "Offline"
     }
   },
   "toolbar": {
@@ -456,7 +452,12 @@
     "separationComplete": "Separation complete",
     "separationFailed": "Separation failed",
     "batchSeparationComplete": "Batch separation complete",
-    "batchSeparationSummary": "{{done}} done, {{failed}} failed"
+    "batchSeparationSummary": "{{done}} done, {{failed}} failed",
+    "tactileIntro": {
+      "title": "Try the new tactile design",
+      "message": "Controls gain depth and light. Switch back anytime in Settings › General.",
+      "action": "Try it"
+    }
   },
   "queue": {
     "shuffle": "Shuffle",
@@ -795,7 +796,11 @@
       "folder": "Folder",
       "icloudSection": "Syncing",
       "addLibraryTitle": "Add library",
-      "addAction": "Add"
+      "addAction": "Add",
+      "googleDriveSignInNotConfigured": "This build has no Google Drive sign-in configured.",
+      "driveNeedsAllFilesAccess": "This library needs access to all files in its Google Drive folder. Reauthorize it to keep syncing.",
+      "snapshotChoiceNeeded": "Google Drive contains more than one openkara.db in this folder. Choose which copy this library should use.",
+      "useSnapshotCopy": "Use this copy"
     },
     "stemMode": {
       "label": "Default separation",
@@ -909,6 +914,12 @@
       "system": "System",
       "light": "Light",
       "dark": "Dark"
+    },
+    "uiStyle": {
+      "label": "Interface style",
+      "description": "Classic is flat. Tactile gives controls light, depth and soft shadows.",
+      "classic": "Classic",
+      "tactile": "Tactile"
     },
     "outputDevice": {
       "label": "Output device",
@@ -1042,6 +1053,8 @@
       "checkButton": "Check library integrity",
       "reportTitle": "Library Integrity Report",
       "checkedLocal": "{{count}} local songs checked",
+      "checkedRemote_one": "{{count}} remote song checked",
+      "checkedRemote_other": "{{count}} remote songs checked",
       "skippedRemote": "{{count}} remote songs skipped",
       "allClean": "No issues found",
       "missingPrimary": "Missing Primary Media",
@@ -1144,6 +1157,9 @@
     "remoteStatus": {
       "label": "Sync Status",
       "refresh": "Refresh",
+      "checkingFiles": "Checking files… {{checked}} of {{total}}",
+      "reconcileResult_one": "Added {{count}} song, {{missing}} missing",
+      "reconcileResult_other": "Added {{count}} songs, {{missing}} missing",
       "upToDate": "Up to date",
       "publishing": "Publishing…",
       "offline": "Offline – changes saved on this device",

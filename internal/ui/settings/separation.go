@@ -46,7 +46,7 @@ func stemModeRow(store *appstate.Store) {
 				return setupAccent
 			}
 			return style.Palette.Border
-		}))
+		}), uikit.Choice(func() bool { return mode.Get() == string(value) }, setupAccent))
 		row.Children(func() {
 			ui.Column().Style(style.Grow(1), style.MinWidth(0.01), style.Gap(2)).Children(func() {
 				ui.Text(trd(store, titleKey)).Style(style.FontSize(theme.Type.Body), style.TextColor(theme.Text))
@@ -152,7 +152,7 @@ func modelRows(store *appstate.Store, theme uikit.Theme, statuses *ui.Signal[map
 				return setupAccent
 			}
 			return style.Palette.Border
-		}), style.Opacity(func() float64 {
+		}), uikit.Choice(func() bool { return variant.Get() == string(value) }, setupAccent), style.Opacity(func() float64 {
 			if disabled() {
 				return 0.5
 			}
@@ -365,7 +365,7 @@ func runtimeAdvanced(store *appstate.Store) {
 		}
 	}
 	settingRow(store, "settings.runtime.updatePolicy.label", "settings.runtime.updatePolicy.description", func() {
-		ui.Segmented(index, labels...).Label(tr(store, "settings.runtime.updatePolicy.label"))
+		uikit.Segmented(themeOf(store), index, tr(store, "settings.runtime.updatePolicy.label"), labels...)
 	})
 	watchChanges(index.Get, func(i, _ int) {
 		if i < 0 || i >= len(policies) {
@@ -410,7 +410,7 @@ func accelerationRow(store *appstate.Store, theme uikit.Theme) {
 				return setupAccent
 			}
 			return style.Palette.Border
-		}))
+		}), uikit.Choice(func() bool { return configured.Get() == string(provider) }, setupAccent))
 		row.Children(func() {
 			ui.Column().Style(style.Grow(1), style.MinWidth(0.01), style.Gap(2)).Children(func() {
 				ui.Text(title).Style(style.FontSize(theme.Type.Body), style.TextColor(theme.Text))

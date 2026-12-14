@@ -51,7 +51,10 @@ func stemCacheRelative(root *Root, path *string, required bool) (string, error) 
 	return relative, nil
 }
 
-func stemCacheAbsolute(root *Root, path *string, required bool) (string, error) {
+// stemCacheAbsolute resolves a stored stem path to a local file. Stems of a
+// cloud library may live only on the remote, so there a missing file keeps
+// its portable path.
+func stemCacheAbsolute(root *Root, path *string, required, cloud bool) (string, error) {
 	if path == nil || *path == "" {
 		if required {
 			return "", errors.New("required stem path is missing")
@@ -63,14 +66,17 @@ func stemCacheAbsolute(root *Root, path *string, required bool) (string, error) 
 		absolute = root.Resolve(absolute)
 	}
 	info, err := os.Stat(absolute)
+	if cloud && errors.Is(err, os.ErrNotExist) && !filepath.IsAbs(*path) {
+		return filepath.ToSlash(*path), nil
+	}
 	if err != nil || !info.Mode().IsRegular() || info.Size() == 0 {
 		return "", fmt.Errorf("stem file is missing or empty: %s", absolute)
 	}
 	return absolute, nil
 }
 
-func cachedStemRecord(root *Root, entry cache.StemCacheEntry) (*separator.StemCacheRecord, error) {
-	vocals, err := stemCacheAbsolute(root, &entry.VocalsPath, true)
+func cachedStemRecord(root *Root, entry cache.StemCacheEntry, cloud bool) (*separator.StemCacheRecord, error) {
+	vocals, err := stemCacheAbsolute(root, &entry.VocalsPath, true, cloud)
 	if err != nil {
 		return nil, err
 	}
@@ -82,7 +88,7 @@ func cachedStemRecord(root *Root, entry cache.StemCacheEntry) (*separator.StemCa
 	if fourStem {
 		record.Mode = model.StemModeFour
 		for i, path := range []*string{entry.DrumsPath, entry.BassPath, entry.OtherPath} {
-			absolute, err := stemCacheAbsolute(root, path, true)
+			absolute, err := stemCacheAbsolute(root, path, true, cloud)
 			if err != nil {
 				return nil, err
 			}
@@ -97,7 +103,7 @@ func cachedStemRecord(root *Root, entry cache.StemCacheEntry) (*separator.StemCa
 		}
 		return record, nil
 	}
-	accomp, err := stemCacheAbsolute(root, &entry.AccompPath, true)
+	accomp, err := stemCacheAbsolute(root, &entry.AccompPath, true, cloud)
 	if err != nil {
 		return nil, err
 	}
@@ -160,7 +166,7 @@ func (s separatorStemStore) LoadStems(ctx context.Context, songID string) (*sepa
 	if err != nil || entry == nil {
 		return nil, err
 	}
-	record, err := cachedStemRecord(root, *entry)
+	record, err := cachedStemRecord(root, *entry, s.service.activeIsCloud())
 	if err != nil {
 		return nil, nil
 	}
@@ -175,11 +181,18 @@ func (s separatorStemStore) ListStems(ctx context.Context) ([]separator.StemCach
 	if err != nil {
 		return nil, err
 	}
+	cloud := s.service.activeIsCloud()
 	out := make([]separator.StemCacheRecord, 0, len(entries))
 	for _, entry := range entries {
-		if record, err := cachedStemRecord(root, entry); err == nil && record != nil {
+		if record, err := cachedStemRecord(root, entry, cloud); err == nil && record != nil {
 			out = append(out, *record)
 		}
 	}
 	return out, nil
+}
+
+func (s *Service) activeIsCloud() bool {
+	cfg := s.cfg.Config()
+	active := cfg.ActiveLibrary()
+	return active != nil && active.Kind == model.LibraryKindRemote
 }

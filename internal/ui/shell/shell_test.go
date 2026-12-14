@@ -21,6 +21,7 @@ import (
 	"github.com/thedavidweng/openkara/internal/config"
 	"github.com/thedavidweng/openkara/internal/i18n"
 	"github.com/thedavidweng/openkara/internal/model"
+	"github.com/thedavidweng/openkara/internal/remote"
 	"github.com/thedavidweng/openkara/internal/separator"
 	appstate "github.com/thedavidweng/openkara/internal/ui/state"
 	"github.com/thedavidweng/openkara/internal/ui/uikit"
@@ -204,8 +205,10 @@ func TestVisibleToastRelocalizesInPlace(t *testing.T) {
 	t.Cleanup(func() { mygo.App.SetLanguages() })
 	store := testStore()
 	tester := ui.NewTester(func() { ToastHost(store) }, 420, 180)
-	store.Notify(appstate.ToastSuccess, store.T("settings.about.copyDebugInfo"), store.T("settings.about.copied"))
+	id := store.Notify(appstate.ToastSuccess, store.T("settings.about.copyDebugInfo"), store.T("settings.about.copied"))
 	t.Cleanup(func() {
+		// Cancels the auto-dismiss timer so it cannot fire during a later test.
+		store.DismissToast(id)
 		tester.SetLocale("")
 		tester.Close()
 	})
@@ -400,6 +403,35 @@ func TestWindowChromeMacHasEmptyCenterDragRegion(t *testing.T) {
 		if err := tester.Click(label); err != nil {
 			t.Fatalf("mac chrome missing clickable %q: %v", label, err)
 		}
+	}
+}
+
+func TestSidebarShowsRemoteReconcileProgressAndResult(t *testing.T) {
+	store := testStore()
+	manager, err := config.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	store.Services.Config = manager
+	active := "lib-remote"
+	if err := manager.Update(func(cfg *config.AppConfig) {
+		cfg.Libraries = []model.RegisteredLibrary{{Kind: model.LibraryKindSyncedFolder, ID: active, DisplayName: "Cloud", RootPath: t.TempDir()}}
+		cfg.ActiveLibraryID = &active
+	}); err != nil {
+		t.Fatal(err)
+	}
+	store.RemoteState.Set(remote.StateUpToDate)
+	store.RemoteReconcile.Set(model.RemoteReconcileProgress{LibraryID: active, Running: true, Checked: 120, Total: 900})
+	tester := ui.NewTester(func() { Sidebar(store) }, 360, 720)
+	defer tester.Close()
+	tester.Frame()
+	if !tester.HasText("Checking files… 120 of 900") {
+		t.Fatalf("sidebar reconcile progress missing; texts: %v", tester.Texts())
+	}
+	store.RemoteReconcile.Set(model.RemoteReconcileProgress{LibraryID: active, Finished: true, Checked: 900, Total: 900, AddedSongs: 3, MissingEntries: 2})
+	tester.Frame()
+	if !tester.HasText("Added 3 songs, 2 missing") {
+		t.Fatalf("sidebar reconcile result missing; texts: %v", tester.Texts())
 	}
 }
 
@@ -1548,5 +1580,43 @@ func TestChosenSongRowKeepsItsLookAsTheFocusLeaves(t *testing.T) {
 	tester.Frame()
 	if after, _ := tester.Find("2:00"); after != before {
 		t.Fatalf("duration moved from %+v to %+v as the focus left the list", before, after)
+	}
+}
+
+func TestSongRowShowsCompactTwoAndFourStemBadges(t *testing.T) {
+	store := testStore()
+	seedSongs(store)
+	drums := "/stems/b/drums.ogg"
+	store.SeparationProgress.Set(map[string]model.SeparationStatus{
+		"a": {SongID: "a", State: model.SeparationCompleted},
+		"b": {SongID: "b", State: model.SeparationCompleted, StemPaths: model.StemPaths{Drums: &drums}},
+	})
+	tester := ui.NewTester(func() { Sidebar(store) }, 320, 720)
+	defer tester.Close()
+	tester.Frame()
+
+	if _, ok := tester.AccessByRole(ui.RoleImage, "2-stem"); !ok {
+		t.Fatalf("missing accessible 2-stem badge; access=%+v", tester.AccessAll())
+	}
+	if _, ok := tester.AccessByRole(ui.RoleImage, "4-stem"); !ok {
+		t.Fatalf("missing accessible 4-stem badge; access=%+v", tester.AccessAll())
+	}
+	if !tester.HasText("2") || !tester.HasText("4") {
+		t.Fatalf("expected compact 2 and 4 stem digits; texts=%v", tester.Texts())
+	}
+}
+
+func TestToastActionRunsAndDismisses(t *testing.T) {
+	store := testStore()
+	calls := 0
+	store.Toasts.Set([]appstate.ToastNotification{{ID: "t", Kind: appstate.ToastInfo, Title: "Hello", ActionLabel: "Do it", Action: func() { calls++ }}})
+	tester := ui.NewTester(func() { ToastHost(store) }, 420, 180)
+	defer tester.Close()
+	tester.Frame()
+	if err := tester.Click("Do it"); err != nil {
+		t.Fatalf("click toast action: %v", err)
+	}
+	if calls != 1 || len(store.Toasts.Peek()) != 0 {
+		t.Fatalf("calls = %d, toasts = %+v", calls, store.Toasts.Peek())
 	}
 }

@@ -4,6 +4,7 @@ import (
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	appstate "github.com/thedavidweng/openkara/internal/ui/state"
+	"github.com/thedavidweng/openkara/internal/ui/uikit"
 )
 
 type settingsPage struct {
@@ -54,7 +55,13 @@ func settingsContent(store *appstate.Store) {
 		side.Children(func() {
 			ui.Sidebar(selected, func() {
 				for _, page := range settingsPages {
-					ui.SidebarItem(string(page.tab), nil, tr(store, page.labelKey))
+					id := string(page.tab)
+					ui.SidebarItem(id, nil, tr(store, page.labelKey)).Style(style.Dynamic(func() style.Attr {
+						if uikit.Tactile.Get() && selected.Get() == id {
+							return style.Of(uikit.Selected, style.TextColor(theme.Text), style.Hover(style.Background(style.Transparent)))
+						}
+						return style.Of()
+					}))
 				}
 			}).Label(tr(store, "settings.pagesLabel")).Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(style.Transparent))
 		})

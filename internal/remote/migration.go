@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 )
 
@@ -15,6 +16,8 @@ type legacyManifest struct {
 // to the root snapshot. Old generation files are deliberately left untouched.
 func MigrateLegacyManifest(ctx context.Context, store Store) error {
 	if _, _, err := store.Stat(ctx, snapshotObject); err == nil {
+		return nil
+	} else if errors.Is(err, ErrChoiceNeeded) {
 		return nil
 	} else if err != ErrNotFound {
 		return err

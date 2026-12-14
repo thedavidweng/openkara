@@ -110,6 +110,7 @@ func (c setupCard) render() {
 			}
 			return setupCardIdle
 		}),
+		uikit.Choice(selected, setupAccent),
 	).Children(func() {
 		if c.leading != nil {
 			c.leading()
@@ -242,7 +243,7 @@ func setupRemoteProviderStep(store *appstate.Store, remoteSetup *ui.Signal[bool]
 	setupCards(cards...)
 	ui.Dynamic(func() {
 		if selected.Get() != "" {
-			ui.Column().Style(style.Width(style.Fill), style.Gap(12), style.Padding(16), style.Radius(8), style.BorderWidth(1), style.BorderColor(style.Palette.Border), style.Background(style.Palette.Surface)).Children(func() { cloudLibraryFlowView(store, cloud) })
+			ui.Column().Style(style.Width(style.Fill), style.Gap(12), style.Padding(16), style.Radius(8), style.BorderWidth(1), style.BorderColor(style.Palette.Border), style.Background(style.Palette.Surface), uikit.Tactilely(uikit.Panel)).Children(func() { cloudLibraryFlowView(store, cloud) })
 		}
 	})
 	setupBack(store, func() { remoteSetup.Set(false) })
@@ -259,7 +260,7 @@ func setupStemModeStep(store *appstate.Store, step *ui.Signal[int]) {
 			selected: func() bool { return choice.Get() == model.StemModeFour }, onClick: func() { choice.Set(model.StemModeFour) }},
 	)
 	ui.Text(trd(store, "setup.modelDownloadHint")).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted), style.TextAlign(style.Center), style.LineHeight(1.4))
-	ui.PrimaryButton(trd(store, "setup.getStarted")).OnClick(func() {
+	uikit.PrimaryButton(trd(store, "setup.getStarted")).OnClick(func() {
 		value := choice.Peek()
 		persistConfig(store, tr(store, "setup.chooseStemMode"), func(c *config.AppConfig) { c.StemMode = &value })
 		if store.Services != nil && store.Services.Separator != nil {
@@ -276,9 +277,9 @@ func setupLanguageStep(store *appstate.Store, step *ui.Signal[int]) {
 	setupHeader(store, uikit.IconGlobe, "setup.chooseLanguage", "")
 	ui.Column().Style(style.Width(style.Fill), style.Gap(12)).Children(func() {
 		if len(locales) > 6 {
-			ui.TextInput(search).Placeholder(tr(store, "common.search")).Label(tr(store, "common.search")).Style(style.Width(style.Fill), style.Height(40), style.FontSize(14))
+			ui.TextInput(search).Placeholder(tr(store, "common.search")).Label(tr(store, "common.search")).Style(style.Width(style.Fill), style.Height(40), style.FontSize(14), uikit.Tactilely(uikit.Well))
 		}
-		ui.ScrollView().Style(style.Width(style.Fill), style.MaxHeight(420), style.Radius(10), style.BorderWidth(1), style.BorderColor(style.Palette.Border), style.Background(style.Palette.Surface)).Children(func() {
+		ui.ScrollView().Style(style.Width(style.Fill), style.MaxHeight(420), style.Radius(10), style.BorderWidth(1), style.BorderColor(style.Palette.Border), style.Background(style.Palette.Surface), uikit.Tactilely(uikit.Panel)).Children(func() {
 			ui.Column().Style(style.Width(style.Fill)).Children(func() {
 				ui.For(func() []onboardingLocale {
 					query := strings.ToLower(strings.TrimSpace(search.Get()))
@@ -345,91 +346,101 @@ func recoveryAction(icon uikit.IconName, title, description string, onClick func
 // without making the user inspect configuration files.
 func MissingLibraryRecoveryView(store *appstate.Store) ui.Element {
 	recoveryError := ui.NewSignal("")
+	remoteSetup := ui.NewSignal(false)
 	library := func() model.LibraryRegistrySnapshot { return store.LibraryStatus.Get().Registry }
 	run := func(action func(context.Context) error) { runMissingLibraryRecovery(store, recoveryError, action) }
 	return setupPage(func() {
-		ui.Column().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(16)).Children(func() {
-			setupHeader(store, uikit.IconWarning, "libraryRecovery.title", "")
-			ui.Text(func() string {
-				if unavailable := library().ActiveLibraryUnavailable; unavailable != nil {
-					return unavailable.Path
-				}
-				return ""
-			}).Style(style.FontSize(12), style.TextColor(style.Palette.Text), style.Padding(6, 10), style.Background(style.Palette.Surface), style.Radius(6), style.TextAlign(style.Center))
-			ui.Text(func() string {
-				key := "libraryRecovery.descriptionNotFound"
-				if unavailable := library().ActiveLibraryUnavailable; unavailable != nil && unavailable.Reason == "not_openable" {
-					key = "libraryRecovery.descriptionNotOpenable"
-				}
-				return tr(store, key)
-			}).Style(style.FontSize(14), style.TextColor(style.Palette.TextMuted), style.LineHeight(1.6), style.TextAlign(style.Center))
-		})
-		setupMessage(recoveryError.Get, true)
-		setupCards(
-			recoveryAction(uikit.IconRefresh, tr(store, "libraryRecovery.retry"), tr(store, "libraryRecovery.retryDescription"), func() {
-				if store.Services == nil || store.Services.Library == nil {
-					return
-				}
-				if id := store.LibraryStatus.Peek().Registry.ActiveLibraryID; id != nil {
-					run(func(ctx context.Context) error {
-						_, err := store.Services.Library.SelectLibrary(ctx, id)
-						return err
-					})
-				}
-			}),
-			recoveryAction(uikit.IconFolder, tr(store, "libraryRecovery.locate"), tr(store, "libraryRecovery.locateDescription"), func() {
-				pickFolder(store, tr(store, "libraryRecovery.dialogTitleLocate"), func(path string) {
-					run(func(ctx context.Context) error {
-						if store.Services == nil || store.Services.Library == nil {
-							return nil
-						}
-						snap, err := store.Services.Library.AddLocalLibrary(ctx, path)
-						if err != nil {
-							return err
-						}
-						missingID := store.LibraryStatus.Peek().Registry.ActiveLibraryID
-						if missingID != nil && snap.ActiveLibraryID != nil && *snap.ActiveLibraryID != *missingID {
-							_, _ = store.Services.Library.DeleteLibrary(ctx, *missingID, false)
-						}
-						return nil
-					})
-				})
-			}),
-			recoveryAction(uikit.IconPlus, tr(store, "libraryRecovery.createNew"), tr(store, "setup.createNewDescription"), func() {
-				pickFolder(store, tr(store, "setup.dialogTitleCreate"), func(path string) {
-					run(func(ctx context.Context) error {
-						if store.Services == nil || store.Services.Library == nil {
-							return nil
-						}
-						_, err := store.Services.Library.AddLocalLibrary(ctx, path)
-						return err
-					})
-				})
-			}),
-		)
 		ui.Dynamic(func() {
-			registry := library()
-			var others []setupCard
-			for _, lib := range registry.Libraries {
-				if registry.ActiveLibraryID != nil && lib.ID == *registry.ActiveLibraryID {
-					continue
-				}
-				others = append(others, recoveryAction(uikit.IconMusic, lib.DisplayName, first_nonempty(lib.RootPath, lib.RemotePathDisplay), func() {
-					run(func(ctx context.Context) error {
-						if store.Services == nil || store.Services.Library == nil {
-							return nil
-						}
-						_, err := store.Services.Library.SelectLibrary(ctx, &lib.ID)
-						return err
-					})
-				}))
-			}
-			if len(others) == 0 {
+			if remoteSetup.Get() {
+				setupRemoteProviderStep(store, remoteSetup, func() { remoteSetup.Set(false) })
 				return
 			}
-			ui.Column().Style(style.Width(style.Fill), style.Gap(12)).Children(func() {
-				ui.Text(trd(store, "libraryRecovery.otherLibraries")).Style(style.FontSize(12), style.FontWeight(style.Semibold), style.TextColor(style.Palette.TextMuted))
-				setupCards(others...)
+			ui.Column().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(16)).Children(func() {
+				setupHeader(store, uikit.IconWarning, "libraryRecovery.title", "")
+				ui.Text(func() string {
+					if unavailable := library().ActiveLibraryUnavailable; unavailable != nil {
+						return unavailable.Path
+					}
+					return ""
+				}).Style(style.FontSize(12), style.TextColor(style.Palette.Text), style.Padding(6, 10), style.Background(style.Palette.Surface), style.Radius(6), style.TextAlign(style.Center))
+				ui.Text(func() string {
+					key := "libraryRecovery.descriptionNotFound"
+					if unavailable := library().ActiveLibraryUnavailable; unavailable != nil && unavailable.Reason == "not_openable" {
+						key = "libraryRecovery.descriptionNotOpenable"
+					}
+					return tr(store, key)
+				}).Style(style.FontSize(14), style.TextColor(style.Palette.TextMuted), style.LineHeight(1.6), style.TextAlign(style.Center))
+			})
+			setupMessage(recoveryError.Get, true)
+			setupCards(
+				recoveryAction(uikit.IconRefresh, tr(store, "libraryRecovery.retry"), tr(store, "libraryRecovery.retryDescription"), func() {
+					if store.Services == nil || store.Services.Library == nil {
+						return
+					}
+					if id := store.LibraryStatus.Peek().Registry.ActiveLibraryID; id != nil {
+						run(func(ctx context.Context) error {
+							_, err := store.Services.Library.SelectLibrary(ctx, id)
+							return err
+						})
+					}
+				}),
+				recoveryAction(uikit.IconFolder, tr(store, "libraryRecovery.locate"), tr(store, "libraryRecovery.locateDescription"), func() {
+					pickFolder(store, tr(store, "libraryRecovery.dialogTitleLocate"), func(path string) {
+						run(func(ctx context.Context) error {
+							if store.Services == nil || store.Services.Library == nil {
+								return nil
+							}
+							snap, err := store.Services.Library.AddLocalLibrary(ctx, path)
+							if err != nil {
+								return err
+							}
+							missingID := store.LibraryStatus.Peek().Registry.ActiveLibraryID
+							if missingID != nil && snap.ActiveLibraryID != nil && *snap.ActiveLibraryID != *missingID {
+								_, _ = store.Services.Library.DeleteLibrary(ctx, *missingID, false)
+							}
+							return nil
+						})
+					})
+				}),
+				recoveryAction(uikit.IconPlus, tr(store, "libraryRecovery.createNew"), tr(store, "setup.createNewDescription"), func() {
+					pickFolder(store, tr(store, "setup.dialogTitleCreate"), func(path string) {
+						run(func(ctx context.Context) error {
+							if store.Services == nil || store.Services.Library == nil {
+								return nil
+							}
+							_, err := store.Services.Library.AddLocalLibrary(ctx, path)
+							return err
+						})
+					})
+				}),
+				recoveryAction(uikit.IconCloud, tr(store, "setup.useRemoteRepository"), tr(store, "setup.openRemoteLibraryDescription"), func() {
+					remoteSetup.Set(true)
+				}),
+			)
+			ui.Dynamic(func() {
+				registry := library()
+				var others []setupCard
+				for _, lib := range registry.Libraries {
+					if registry.ActiveLibraryID != nil && lib.ID == *registry.ActiveLibraryID {
+						continue
+					}
+					others = append(others, recoveryAction(uikit.IconMusic, lib.DisplayName, first_nonempty(lib.RootPath, lib.RemotePathDisplay), func() {
+						run(func(ctx context.Context) error {
+							if store.Services == nil || store.Services.Library == nil {
+								return nil
+							}
+							_, err := store.Services.Library.SelectLibrary(ctx, &lib.ID)
+							return err
+						})
+					}))
+				}
+				if len(others) == 0 {
+					return
+				}
+				ui.Column().Style(style.Width(style.Fill), style.Gap(12)).Children(func() {
+					ui.Text(trd(store, "libraryRecovery.otherLibraries")).Style(style.FontSize(12), style.FontWeight(style.Semibold), style.TextColor(style.Palette.TextMuted))
+					setupCards(others...)
+				})
 			})
 		})
 	})

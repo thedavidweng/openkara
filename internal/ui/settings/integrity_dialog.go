@@ -9,12 +9,13 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/thedavidweng/openkara/internal/model"
 	appstate "github.com/thedavidweng/openkara/internal/ui/state"
+	"github.com/thedavidweng/openkara/internal/ui/uikit"
 )
 
 func integrityReportDialog(store *appstate.Store, signal *ui.Signal[*model.IntegrityReport]) {
 	ui.DialogFor(signal, func(report *model.IntegrityReport, panel ui.Element) {
 		title := tr(store, "settings.integrity.reportTitle")
-		panel.Label(title).Style(style.Width(620), style.MaxWidth(620), style.Padding(18), style.Gap(12))
+		panel.Label(title).Style(style.Width(620), style.MaxWidth(620), style.Padding(18), style.Gap(12), uikit.Dialog)
 		ui.Text(title).Style(style.FontSize(15), style.FontWeight(style.Semibold))
 
 		selected := map[string]*ui.Signal[bool]{}
@@ -34,7 +35,11 @@ func integrityReportDialog(store *appstate.Store, signal *ui.Signal[*model.Integ
 		ui.Column().Style(style.Width(style.Fill), style.Gap(9)).Children(func() {
 			ui.Text(func() string {
 				store.Locale.Get()
-				return tr(store, "settings.integrity.checkedLocal", map[string]any{"count": report.CheckedLocalSongs}) + " · " + tr(store, "settings.integrity.skippedRemote", map[string]any{"count": report.SkippedRemoteSongs})
+				checkedText := tr(store, "settings.integrity.checkedLocal", map[string]any{"count": report.CheckedLocalSongs})
+				if report.CheckedRemoteSongs > 0 {
+					checkedText = trCount(store, "settings.integrity.checkedRemote", report.CheckedRemoteSongs)
+				}
+				return checkedText + " · " + tr(store, "settings.integrity.skippedRemote", map[string]any{"count": report.SkippedRemoteSongs})
 			}).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted))
 			if integrityIssueCount(report) == 0 {
 				ui.Text(store.TD("settings.integrity.allClean")).Style(style.FontSize(12), style.TextColor(style.Palette.Accent))
@@ -52,23 +57,29 @@ func integrityReportDialog(store *appstate.Store, signal *ui.Signal[*model.Integ
 			}
 		})
 		ui.Row().Style(style.Width(style.Fill), style.Justify(style.End), style.Gap(8)).Children(func() {
-			ui.Button(store.TD("common.close")).OnClick(func() { signal.Set(nil) })
-			ui.Button(store.TD("settings.integrity.removeSelected")).Disabled(func() bool { return len(selectedHashes()) == 0 }).Style(style.TextColor(style.Palette.Danger)).OnClick(func() {
+			uikit.PlainButton(store.TD("common.close")).OnClick(func() { signal.Set(nil) })
+			uikit.PlainButton(store.TD("settings.integrity.removeSelected")).Disabled(func() bool { return len(selectedHashes()) == 0 }).Style(uikit.Destructive).OnClick(func() {
 				hashes := selectedHashes()
 				askConfirm(confirming,
 					tr(store, "settings.integrity.confirmCleanupTitle"),
 					tr(store, "settings.integrity.confirmCleanupMessage", map[string]any{"count": len(hashes)}),
 					tr(store, "settings.integrity.confirmCleanupButton"),
 					true,
-					func() { runIntegrityCleanup(store, signal, hashes) })
+					func() { runIntegrityCleanup(store, signal, report, hashes) })
 			})
 		})
 		localConfirmDialog(store, confirming)
 	})
 }
 
-func runIntegrityCleanup(store *appstate.Store, signal *ui.Signal[*model.IntegrityReport], hashes []string) {
-	if store.Services == nil || store.Services.Library == nil || len(hashes) == 0 {
+func runIntegrityCleanup(store *appstate.Store, signal *ui.Signal[*model.IntegrityReport], report *model.IntegrityReport, hashes []string) {
+	if store.Services == nil || store.Services.Library == nil || len(hashes) == 0 || report == nil {
+		return
+	}
+	registry := store.LibraryStatus.Get().Registry
+	if registry.ActiveLibraryID == nil || *registry.ActiveLibraryID != report.LibraryID {
+		// The report is a snapshot of one library. Never apply its cleanup to a
+		// different library that became active after the dialog opened.
 		return
 	}
 	store.RunValue(tr(store, "settings.integrity.confirmCleanupButton"), func(ctx context.Context) (any, error) {
