@@ -14,6 +14,7 @@ func TestSameRomanizationAsOriginalSuppressesDuplicates(t *testing.T) {
 		{"Ｈｅｌｌｏ！", "hello"},
 		{"", ""},
 		{"   ", ""},
+		{"\u00e9", "e\u0301"},
 		{"“Hello”", "\"hello\""},
 		{"Ｈｅｌｌｏ　ｗｏｒｌｄ", "hello world"},
 	}
@@ -35,6 +36,8 @@ func TestSameRomanizationAsOriginalKeepsRealRomanization(t *testing.T) {
 		{"hello", "helloo"},
 		{"hello", "hell0"},
 		{"...", "…"},
+		{"e", "\u00e9"},
+		{"e", "e\u0301"},
 	}
 	for _, test := range tests {
 		if SameRomanizationAsOriginal(test.original, test.roman) {

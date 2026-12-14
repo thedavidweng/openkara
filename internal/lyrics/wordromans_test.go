@@ -153,3 +153,16 @@ func TestResolveWordRomansAlignsMixedLatinAndCJKRegardlessOfDuration(t *testing.
 		t.Fatalf("got %v want %v", romanPtrs(gotNoLatinEcho), wantNoLatinEcho)
 	}
 }
+
+func TestResolveWordRomansReservesPartsOnlyForEchoedLatinWords(t *testing.T) {
+	got := ResolveWordRomans([]model.LyricWord{
+		{Text: "a", TimeMS: 0, EndMS: 500},
+		{Text: "love", TimeMS: 500, EndMS: 1000},
+		{Text: "朝焼け", TimeMS: 1000, EndMS: 2000},
+		{Text: "の", TimeMS: 2000, EndMS: 2200},
+	}, "a sa ya ke no")
+	want := []string{"", "", "a sa ya ke", "no"}
+	if !reflect.DeepEqual(romanPtrs(got), want) {
+		t.Fatalf("got %v want %v", romanPtrs(got), want)
+	}
+}

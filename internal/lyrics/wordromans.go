@@ -2,6 +2,7 @@ package lyrics
 
 import (
 	"math"
+	"slices"
 	"sort"
 	"strings"
 	"unicode"
@@ -128,7 +129,11 @@ func latinWordTokenCount(text string) int {
 	return count
 }
 
-func partsContainLatinWord(words []model.LyricWord, parts []string) bool {
+// partsCoverLatinWords reports whether every Latin token in the words has a
+// matching romanized part, so a part is reserved only for tokens the
+// romanization actually carries.
+func partsCoverLatinWords(words []model.LyricWord, parts []string) bool {
+	found := false
 	for _, word := range words {
 		if len(phoneticGlyphs(word.Text)) > 0 {
 			continue
@@ -137,14 +142,13 @@ func partsContainLatinWord(words []model.LyricWord, parts []string) bool {
 			if latinWordTokenCount(field) == 0 {
 				continue
 			}
-			for _, part := range parts {
-				if SameRomanizationAsOriginal(field, part) {
-					return true
-				}
+			found = true
+			if !slices.ContainsFunc(parts, func(part string) bool { return SameRomanizationAsOriginal(field, part) }) {
+				return false
 			}
 		}
 	}
-	return false
+	return found
 }
 
 func assignPartsToWords(words []model.LyricWord, parts []string) []int {
@@ -206,7 +210,7 @@ func assignPartsToWords(words []model.LyricWord, parts []string) []int {
 	}
 	if len(unknownIndexes) > 0 {
 		base, baseTotal := known, knownTotal
-		if knownWithLatinTotal > knownTotal && partCount >= knownWithLatinTotal+len(unknownIndexes) && partsContainLatinWord(words, parts) {
+		if knownWithLatinTotal > knownTotal && partCount >= knownWithLatinTotal+len(unknownIndexes) && partsCoverLatinWords(words, parts) {
 			base, baseTotal = knownWithLatin, knownWithLatinTotal
 		}
 		if partCount >= baseTotal+len(unknownIndexes) {

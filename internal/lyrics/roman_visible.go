@@ -3,6 +3,8 @@ package lyrics
 import (
 	"strings"
 	"unicode"
+
+	"golang.org/x/text/unicode/norm"
 )
 
 func romanizationComparableText(text string) string {
@@ -21,7 +23,7 @@ func romanizationComparableText(text string) string {
 		}
 		out.WriteRune(r)
 	}
-	return strings.Join(strings.Fields(strings.ToLower(out.String())), " ")
+	return strings.Join(strings.Fields(strings.ToLower(norm.NFC.String(out.String()))), " ")
 }
 
 func romanizationAlnumText(text string) string {
@@ -37,7 +39,8 @@ func romanizationAlnumText(text string) string {
 
 // SameRomanizationAsOriginal reports whether romanization adds no information
 // beyond the original lyric text: case, whitespace, full-width Latin forms,
-// quote style, and punctuation do not count as differences.
+// quote style, and punctuation do not count as differences. Diacritics do,
+// in either composed or decomposed form.
 func SameRomanizationAsOriginal(original, roman string) bool {
 	originalText := romanizationComparableText(original)
 	romanText := romanizationComparableText(roman)
