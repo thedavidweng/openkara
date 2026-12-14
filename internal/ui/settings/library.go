@@ -1159,6 +1159,13 @@ func addCloudCandidate(store *appstate.Store, flow *cloudLibraryFlow, candidate 
 		if remoteID != "" {
 			choiceNeeded, choices = remoteConnectSnapshotChoices(ctx, store.Services.Remote, remoteID)
 		}
+		// The user may have switched libraries while this ran; the choices
+		// then belong to a library that is no longer active.
+		if choiceNeeded && store.Services.Library != nil {
+			if registry, err := store.Services.Library.RegistrySnapshot(ctx); err == nil && (registry.ActiveLibraryID == nil || *registry.ActiveLibraryID != remoteID) {
+				choiceNeeded, choices = false, nil
+			}
+		}
 		return addCloudCandidateResult{remoteID: remoteID, choiceNeeded: choiceNeeded, choices: choices}, nil
 	}, func(value any) {
 		flow.busy.Set(false)
