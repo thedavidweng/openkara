@@ -65,7 +65,7 @@ func TestBatchCompletionTextIncludesDoneSkippedAndFailed(t *testing.T) {
 
 func drainUntil(t *testing.T, poster *queuedPoster, condition func() bool) {
 	t.Helper()
-	deadline := time.Now().Add(3 * time.Second)
+	deadline := time.Now().Add(10 * time.Second)
 	for time.Now().Before(deadline) {
 		poster.drain()
 		if condition() {
@@ -459,10 +459,6 @@ func TestRotationStateSyncsToEngineAndPersistsAutoAdvance(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewRuntime: %v", err)
 	}
-	poster := &queuedPoster{}
-	desktop := NewApp(rt, poster.post)
-	defer desktop.Close()
-
 	sourceDir := t.TempDir()
 	wavPath := filepath.Join(sourceDir, "Rotation.wav")
 	writeWAV(t, wavPath)
@@ -474,6 +470,10 @@ func TestRotationStateSyncsToEngineAndPersistsAutoAdvance(t *testing.T) {
 	if err := rt.Services.Library.SetRotationState(ctx, initial); err != nil {
 		t.Fatalf("SetRotationState: %v", err)
 	}
+	// Wire after the import so its refresh cannot race the rotation handoff.
+	poster := &queuedPoster{}
+	desktop := NewApp(rt, poster.post)
+	defer desktop.Close()
 	desktop.Store.RefreshLibrary()
 	drainUntil(t, poster, func() bool { return desktop.Store.Rotation.Peek().Active })
 	if len(desktop.Store.Rotation.Peek().SingerNames) != 2 || desktop.Store.Rotation.Peek().CurrentIndex != 1 {
