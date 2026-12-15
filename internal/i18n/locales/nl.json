@@ -291,7 +291,9 @@
     "filterSinger": "Filteren op {{singer}}",
     "removeSinger": "Zanger {{singer}} verwijderen",
     "item": "{{title}} in de wachtrij",
-    "shuffle": "Wachtrij husselen"
+    "shuffle": "Wachtrij husselen",
+    "addedToast": "‘{{title}}’ toegevoegd aan Volgende",
+    "addedToastHint": "Dubbelklikken zet nummers in de wachtrij, zodat wie zingt niet wordt onderbroken. Wil je nu wisselen, klik dan met rechts en kies Nu afspelen."
   },
   "stems": {
     "vocals": "Zang",

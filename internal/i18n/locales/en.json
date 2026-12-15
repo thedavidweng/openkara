@@ -479,7 +479,9 @@
     "dragCancel": "Queue reordering canceled.",
     "filterSinger": "Filter singer {{singer}}",
     "removeSinger": "Remove singer {{singer}}",
-    "item": "Queue item {{title}}"
+    "item": "Queue item {{title}}",
+    "addedToast": "“{{title}}” added to Up Next",
+    "addedToastHint": "Double-click queues songs so whoever is singing isn't cut off. To switch now, right-click and choose Play Now."
   },
   "stems": {
     "vocals": "Vocals",

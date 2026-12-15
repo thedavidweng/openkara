@@ -290,7 +290,9 @@
     "filterSinger": "Lọc theo người hát {{singer}}",
     "removeSinger": "Xóa người hát {{singer}}",
     "item": "Bài trong hàng đợi {{title}}",
-    "shuffle": "Xáo trộn"
+    "shuffle": "Xáo trộn",
+    "addedToast": "Đã thêm \"{{title}}\" vào Tiếp theo",
+    "addedToastHint": "Nhấp đúp sẽ đưa bài vào hàng đợi để người đang hát không bị ngắt. Muốn đổi bài ngay, hãy nhấp chuột phải và chọn Phát ngay."
   },
   "stems": {
     "vocals": "Giọng hát",

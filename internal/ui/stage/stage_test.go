@@ -784,6 +784,10 @@ func TestPlaySongWithAnotherSongLoadedQueuesInsteadOfReplacing(t *testing.T) {
 	if snapshot.SongID == nil || *snapshot.SongID != "song-seek" {
 		t.Fatalf("play activation replaced the loaded song: %+v", snapshot)
 	}
+	waitForCondition(t, poster, func() bool {
+		toasts := store.Toasts.Peek()
+		return len(toasts) == 1 && toasts[0].Message == store.T("queue.addedToastHint")
+	})
 }
 
 func TestQueueAssignSingerDialogUpdatesAudioQueueEntry(t *testing.T) {

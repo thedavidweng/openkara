@@ -292,7 +292,9 @@
     "filterSinger": "Afficher les morceaux de {{singer}}",
     "removeSinger": "Retirer {{singer}}",
     "item": "« {{title}} » dans la file d’attente",
-    "shuffle": "Mélanger la file d’attente"
+    "shuffle": "Mélanger la file d’attente",
+    "addedToast": "« {{title}} » ajouté à À suivre",
+    "addedToastHint": "Un double-clic met le morceau en file pour ne pas couper la personne qui chante. Pour changer tout de suite, faites un clic droit et choisissez Lire maintenant."
   },
   "stems": {
     "vocals": "Voix",

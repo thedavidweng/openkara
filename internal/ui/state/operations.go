@@ -71,10 +71,24 @@ func (s *Store) PlaySong(songID string) {
 	}
 	if current := s.PlaybackSnapshot().SongID; current != nil && *current != songID {
 		engine := s.Services.Audio
-		s.RunValue(s.T("library.addToQueue"), func(ctx context.Context) (any, error) { return engine.Enqueue(ctx, []string{songID}, "") }, nil)
+		s.RunValue(s.T("library.addToQueue"), func(ctx context.Context) (any, error) { return engine.Enqueue(ctx, []string{songID}, "") }, func(value any) {
+			s.notifyQueued(songID, value.([]model.QueueItem))
+		})
 		return
 	}
 	s.PlayNow(songID)
+}
+
+// notifyQueued tells the user the song waits in Up Next and why: activating a
+// song never cuts off the one being sung.
+func (s *Store) notifyQueued(songID string, queue []model.QueueItem) {
+	title := s.T("common.unknownTitle")
+	for _, item := range queue {
+		if item.SongID == songID && item.Title != nil && *item.Title != "" {
+			title = *item.Title
+		}
+	}
+	s.Notify(ToastSuccess, s.T("queue.addedToast", map[string]any{"title": title}), s.T("queue.addedToastHint"))
 }
 
 func (s *Store) PlayNow(songID string) {

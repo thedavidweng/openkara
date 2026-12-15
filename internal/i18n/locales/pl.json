@@ -293,7 +293,9 @@
     "filterSinger": "Pokaż utwory osoby: {{singer}}",
     "removeSinger": "Usuń osobę: {{singer}}",
     "item": "Utwór w kolejce: {{title}}",
-    "shuffle": "Wymieszaj kolejkę"
+    "shuffle": "Wymieszaj kolejkę",
+    "addedToast": "Dodano „{{title}}” do Następne",
+    "addedToastHint": "Dwukrotne kliknięcie dodaje utwór do kolejki, by nie przerywać osobie, która śpiewa. Aby zmienić od razu, kliknij prawym przyciskiem i wybierz Odtwórz teraz."
   },
   "stems": {
     "vocals": "Wokal",
