@@ -574,7 +574,7 @@ func TestMergeUploadStatusSnapshotReplacesPerSongState(t *testing.T) {
 
 func TestSettingsViewExposesAccessibilityTree(t *testing.T) {
 	store := appstate.NewStore(&app.Services{I18n: i18n.Must("en")}, func(fn func()) { fn() })
-	tt := ui.NewTester(func() { settings.View(store) }, 720, 560)
+	tt := ui.NewTester(func() { settings.View(store, false) }, 720, 560)
 	defer tt.Close()
 	tt.Frame()
 

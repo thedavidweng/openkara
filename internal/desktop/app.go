@@ -341,7 +341,8 @@ func (a *App) showSettingsWindow() {
 		MinWidth:  720,
 		MinHeight: 480,
 		MaxWidth:  720,
-		Content:   ui.View(func() { settings.View(a.Store) }),
+		// Browser windows are page layers without chrome to close them.
+		Content: ui.View(func() { settings.View(a.Store, runtime.GOOS == "js") }),
 	})
 	a.settingsWin = win
 	win.OnClosed(func() {
