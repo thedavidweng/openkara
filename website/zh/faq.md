@@ -13,7 +13,9 @@ description: OpenKara 常见问题解答。
 
 ### 1. 先备份
 
-在所有设备上退出 OpenKara。把每个曲库完整复制一份，保留隐藏标记 `.openkara-library`、数据库 `openkara.db`、媒体文件和分轨。云端曲库要在云端另做备份，不能只复制本地缓存。也请备份当前用户的应用数据目录：
+在所有设备上退出 OpenKara。如果曲库放在同步文件夹里，请在每台设备的同步客户端里暂停同步，完成第 3 步的检查后再恢复。
+
+把每个曲库完整复制一份，保留隐藏标记 `.openkara-library`、数据库 `openkara.db`、媒体文件和分轨。云端曲库要在云端另做备份，不能只复制本地缓存。也请备份当前用户的应用数据目录：
 
 - macOS：`~/Library/Application Support/com.openkara.desktop`
 - Windows：`%APPDATA%\com.openkara.desktop`

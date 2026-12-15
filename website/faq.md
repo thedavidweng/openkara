@@ -13,7 +13,9 @@ Only the app needs a one-time manual upgrade from Tauri to MyGo. **Your existing
 
 ### 1. Back up before installing
 
-Quit OpenKara on all devices. Keep a separate copy of each complete library, including the hidden `.openkara-library` marker, `openkara.db`, media and stems. Back up cloud libraries at the source, not just the local cache. Also copy the app data folder for your account:
+Quit OpenKara on all devices. If your library is in a synced folder, pause syncing in the provider's app on every device. Leave it paused until you finish the checks in step 3.
+
+Keep a separate copy of each complete library, including the hidden `.openkara-library` marker, `openkara.db`, media and stems. Back up cloud libraries at the source, not just the local cache. Also copy the app data folder for your account:
 
 - macOS: `~/Library/Application Support/com.openkara.desktop`
 - Windows: `%APPDATA%\com.openkara.desktop`
