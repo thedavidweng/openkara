@@ -291,7 +291,10 @@
     "filterSinger": "Nach {{singer}} filtern",
     "removeSinger": "{{singer}} entfernen",
     "item": "Warteschlangeneintrag {{title}}",
-    "shuffle": "Reihenfolge mischen"
+    "shuffle": "Reihenfolge mischen",
+    "addedToast": "„{{title}}“ zu „Als Nächstes“ hinzugefügt",
+    "alreadyQueuedToast": "„{{title}}“ ist schon in „Als Nächstes“",
+    "addedToastHint": "Zum sofortigen Wechseln Rechtsklick und „Jetzt abspielen“ wählen."
   },
   "stems": {
     "vocals": "Gesang",

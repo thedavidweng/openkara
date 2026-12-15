@@ -290,7 +290,10 @@
     "filterSinger": "歌い手「{{singer}}」で絞り込む",
     "removeSinger": "歌い手「{{singer}}」を削除",
     "item": "再生キューの曲「{{title}}」",
-    "shuffle": "シャッフル"
+    "shuffle": "シャッフル",
+    "addedToast": "「{{title}}」を次に再生に追加しました",
+    "alreadyQueuedToast": "「{{title}}」はすでに次に再生にあります",
+    "addedToastHint": "すぐに切り替えるには、右クリックして「今すぐ再生」を選んでください。"
   },
   "stems": {
     "vocals": "ボーカル",
