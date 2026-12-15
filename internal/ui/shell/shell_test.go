@@ -2,9 +2,11 @@ package shell
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/binary"
 	"errors"
+	"fmt"
 	"math"
 	"os"
 	"runtime"
@@ -40,6 +42,127 @@ func testStore() *appstate.Store {
 }
 
 func strptr(s string) *string { return &s }
+
+func legacyCompareText(a, b *string, useAlphabetBucketOrder bool) int {
+	ak, bk := normalizeText(a), normalizeText(b)
+	if ak == "" || bk == "" {
+		return cmp.Compare(boolScore(ak == ""), boolScore(bk == ""))
+	}
+	if useAlphabetBucketOrder {
+		if c := cmp.Compare(alphabetBucketOrder(ak), alphabetBucketOrder(bk)); c != 0 {
+			return c
+		}
+	}
+	return compareLibraryText(ak, bk)
+}
+
+func legacyCompareSongs(a, b model.Song, mode config.LibrarySortMode) int {
+	var c int
+	switch mode {
+	case config.LibrarySortTitleAsc, "title":
+		c = legacyCompareText(a.Title, b.Title, true)
+		if c == 0 {
+			c = legacyCompareText(a.Artist, b.Artist, false)
+		}
+	case config.LibrarySortArtistAsc, "artist":
+		c = legacyCompareText(a.Artist, b.Artist, true)
+		if c == 0 {
+			c = legacyCompareText(a.Title, b.Title, false)
+		}
+	case "duration", "duration_desc":
+		c = cmp.Compare(b.DurationMS, a.DurationMS)
+	default:
+		c = cmp.Compare(b.ImportedAt, a.ImportedAt)
+		if c == 0 {
+			c = legacyCompareText(a.Title, b.Title, false)
+		}
+		if c == 0 {
+			c = legacyCompareText(a.Artist, b.Artist, false)
+		}
+	}
+	if c == 0 && mode != config.LibrarySortRecentlyImported {
+		c = cmp.Compare(b.ImportedAt, a.ImportedAt)
+	}
+	if c == 0 {
+		c = legacyCompareText(a.Title, b.Title, false)
+	}
+	if c == 0 {
+		c = strings.Compare(a.Hash, b.Hash)
+	}
+	return c
+}
+
+func legacySongMatchesQuery(song model.Song, query string) bool {
+	query = strings.ToLower(strings.TrimSpace(query))
+	if query == "" {
+		return true
+	}
+	if strings.Contains(strings.ToLower(displayTitle(song)), query) || strings.Contains(strings.ToLower(displayArtist(song)), query) {
+		return true
+	}
+	for _, field := range []*string{song.Album, song.FilePath} {
+		if field != nil && strings.Contains(strings.ToLower(*field), query) {
+			return true
+		}
+	}
+	return false
+}
+
+func TestSongMatchesQueryMatchesLegacySemantics(t *testing.T) {
+	album := "Live Át Omega"
+	path := "/music/AΩ/Track 10.flac"
+	songs := []model.Song{
+		{Hash: "unicode-title", Title: strptr("AΩmega"), Artist: strptr("Artist"), Album: &album, FilePath: &path},
+		{Hash: "ascii-title", Title: strptr("Alpha Bravo"), Artist: strptr("Adele"), Album: strptr("Greatest Hits"), FilePath: strptr("/Music/Adele/Alpha.flac")},
+		{Hash: "fallback-path", Artist: strptr("郑州"), FilePath: strptr("/Media/北京/Song.MP3")},
+		{Hash: "empty-fields"},
+	}
+	queries := []string{"", "  ", "alpha", "ALPHA", "aω", "AΩ", "郑州", "北京", "track 10", "omega", "Ω", "missing", "  ALPHA  "}
+	for _, song := range songs {
+		for _, query := range queries {
+			if got, want := songMatchesQuery(song, query), legacySongMatchesQuery(song, query); got != want {
+				t.Errorf("songMatchesQuery(%q, %q) = %v, want %v", song.Hash, query, got, want)
+			}
+		}
+	}
+}
+
+func TestFilteredSortedSongsMatchesLegacyOrdering(t *testing.T) {
+	titles := []*string{nil, strptr(""), strptr("  "), strptr("Alpha"), strptr("alpha"), strptr("Álpha"), strptr("北京"), strptr("上海"), strptr("10cc"), strptr("2 Unlimited"), strptr("Alpha")}
+	artists := []*string{nil, strptr(""), strptr("Adele"), strptr("adele"), strptr("Özlem"), strptr("陈奕迅"), strptr("周杰伦"), strptr("10cc"), strptr("Adele")}
+	songs := make([]model.Song, 0, len(titles)*len(artists))
+	for i, title := range titles {
+		for j, artist := range artists {
+			path := strptr("/music/file" + strings.Repeat("x", i+j) + ".flac")
+			songs = append(songs, model.Song{
+				Hash:       fmt.Sprintf("hash-%02d-%02d", i, j),
+				Title:      title,
+				Artist:     artist,
+				FilePath:   path,
+				DurationMS: int64(120_000 + (i%3)*1000),
+				ImportedAt: int64(100 + j%4),
+			})
+		}
+	}
+	for i := len(songs) - 1; i > 0; i-- {
+		j := (i*37 + 11) % (i + 1)
+		songs[i], songs[j] = songs[j], songs[i]
+	}
+	modes := []config.LibrarySortMode{config.LibrarySortTitleAsc, config.LibrarySortArtistAsc, config.LibrarySortRecentlyImported, config.LibrarySortMode("duration"), config.LibrarySortMode("duration_desc")}
+	for _, mode := range modes {
+		want := append([]model.Song(nil), songs...)
+		slices.SortStableFunc(want, func(a, b model.Song) int { return legacyCompareSongs(a, b, mode) })
+		got := filteredSortedSongs(songs, "", mode)
+		if len(got) != len(want) {
+			t.Fatalf("%s: got %d songs, want %d", mode, len(got), len(want))
+		}
+		for i := range want {
+			if got[i].Hash != want[i].Hash {
+				t.Fatalf("%s: order differs at %d: got %s, want %s", mode, i, got[i].Hash, want[i].Hash)
+			}
+		}
+	}
+}
 
 type shellPoster struct {
 	mu    sync.Mutex
