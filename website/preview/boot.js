@@ -7,6 +7,17 @@
   const lang = params.get("lang") === "zh-CN" ? "zh-CN" : "en";
   const theme = params.get("theme") === "light" ? "light" : "dark";
   document.documentElement.dataset.theme = theme;
+
+  // The landing page shows this fixed-size frame scaled to its stage. MyGo
+  // sizes its canvas from devicePixelRatio on every frame, so report the
+  // density the frame is shown at and the app stays sharp at any scale.
+  if (frameElement) {
+    Object.defineProperty(window, "devicePixelRatio", {
+      get: () =>
+        parent.devicePixelRatio *
+        (frameElement.getBoundingClientRect().width / innerWidth),
+    });
+  }
   document.documentElement.lang = lang;
 
   const fail = (error) => {
@@ -38,6 +49,7 @@
         JSON.stringify({
           language: lang,
           theme_preference: theme,
+          ui_style: "tactile",
           stem_mode: "four_stem",
           update_policy: "manual",
         }),

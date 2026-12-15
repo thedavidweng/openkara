@@ -291,7 +291,10 @@
     "filterSinger": "Sırada yalnızca {{singer}} için eklenen şarkıları göster",
     "removeSinger": "Söyleyenler listesinden {{singer}} adlı kişiyi çıkar",
     "item": "Çalma sırasında {{title}}",
-    "shuffle": "Sırayı karıştır"
+    "shuffle": "Sırayı karıştır",
+    "addedToast": "\"{{title}}\" Sıradaki listesine eklendi",
+    "alreadyQueuedToast": "\"{{title}}\" zaten Sıradaki listesinde",
+    "addedToastHint": "Hemen değiştirmek için sağ tıklayıp Şimdi Çal'ı seçin."
   },
   "stems": {
     "vocals": "Vokal",

@@ -338,7 +338,10 @@
     "dragCancel": "已取消队列重排。",
     "filterSinger": "筛选歌手{{singer}}",
     "removeSinger": "移除歌手{{singer}}",
-    "item": "队列项目{{title}}"
+    "item": "队列项目{{title}}",
+    "addedToast": "《{{title}}》已加入即将播放",
+    "alreadyQueuedToast": "《{{title}}》已在即将播放中",
+    "addedToastHint": "想马上切歌，请右键选择「立即播放」。"
   },
   "stems": {
     "vocals": "人声",

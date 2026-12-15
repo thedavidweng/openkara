@@ -479,7 +479,10 @@
     "dragCancel": "Queue reordering canceled.",
     "filterSinger": "Filter singer {{singer}}",
     "removeSinger": "Remove singer {{singer}}",
-    "item": "Queue item {{title}}"
+    "item": "Queue item {{title}}",
+    "addedToast": "“{{title}}” added to Up Next",
+    "alreadyQueuedToast": "“{{title}}” is already in Up Next",
+    "addedToastHint": "To switch now, right-click and choose Play Now."
   },
   "stems": {
     "vocals": "Vocals",

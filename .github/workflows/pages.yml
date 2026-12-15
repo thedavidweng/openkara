@@ -7,9 +7,11 @@ on:
     paths:
       - "website/**"
       - "**.go"
+      - "internal/**"
       - "go.mod"
       - "go.sum"
       - "scripts/build-website-preview.sh"
+      - "scripts/website-posters.mjs"
       - "package.json"
       - "pnpm-lock.yaml"
       - ".github/workflows/pages.yml"
@@ -27,7 +29,9 @@ env:
 
 jobs:
   build:
-    runs-on: ubuntu-latest
+    # macOS keeps the posters in the macOS system fonts they have always been
+    # shot with; the app uses system fonts in the browser too.
+    runs-on: macos-latest
     timeout-minutes: 20
     permissions:
       contents: read
@@ -57,8 +61,18 @@ jobs:
         with:
           go-version-file: go.mod
 
+      - name: Use GNU tar
+        run: echo "$(brew --prefix gnu-tar)/libexec/gnubin" >> "$GITHUB_PATH"
+
       - name: Build scroll demo preview
         run: bash scripts/build-website-preview.sh
+
+      # The posters are shot from the preview just built, so they always match
+      # the app's current UI instead of a committed screenshot.
+      - name: Capture demo posters
+        run: |
+          pnpm exec playwright-core install --only-shell chromium
+          node --run docs:posters -- website/dist/img/preview
 
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0

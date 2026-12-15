@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"math"
+	"slices"
 
 	"github.com/thedavidweng/openkara/internal/config"
 	"github.com/thedavidweng/openkara/internal/model"
@@ -70,11 +71,29 @@ func (s *Store) PlaySong(songID string) {
 		return
 	}
 	if current := s.PlaybackSnapshot().SongID; current != nil && *current != songID {
+		if queue := s.Queue.Peek(); slices.ContainsFunc(queue, func(item model.QueueItem) bool { return item.SongID == songID }) {
+			s.notifyQueued("queue.alreadyQueuedToast", songID, queue)
+			return
+		}
 		engine := s.Services.Audio
-		s.RunValue(s.T("library.addToQueue"), func(ctx context.Context) (any, error) { return engine.Enqueue(ctx, []string{songID}, "") }, nil)
+		s.RunValue(s.T("library.addToQueue"), func(ctx context.Context) (any, error) { return engine.Enqueue(ctx, []string{songID}, "") }, func(value any) {
+			s.notifyQueued("queue.addedToast", songID, value.([]model.QueueItem))
+		})
 		return
 	}
 	s.PlayNow(songID)
+}
+
+// notifyQueued tells the user the song waits in Up Next: activating a song
+// never cuts off the one being sung.
+func (s *Store) notifyQueued(key, songID string, queue []model.QueueItem) {
+	title := s.T("common.unknownTitle")
+	for _, item := range queue {
+		if item.SongID == songID && item.Title != nil && *item.Title != "" {
+			title = *item.Title
+		}
+	}
+	s.Notify(ToastSuccess, s.T(key, map[string]any{"title": title}), s.T("queue.addedToastHint"))
 }
 
 func (s *Store) PlayNow(songID string) {
