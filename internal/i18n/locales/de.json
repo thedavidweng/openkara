@@ -293,6 +293,7 @@
     "item": "Warteschlangeneintrag {{title}}",
     "shuffle": "Reihenfolge mischen",
     "addedToast": "„{{title}}“ zu „Als Nächstes“ hinzugefügt",
+    "alreadyQueuedToast": "„{{title}}“ ist schon in „Als Nächstes“",
     "addedToastHint": "Zum sofortigen Wechseln Rechtsklick und „Jetzt abspielen“ wählen."
   },
   "stems": {

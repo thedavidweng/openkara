@@ -294,6 +294,7 @@
     "item": "« {{title}} » dans la file d’attente",
     "shuffle": "Mélanger la file d’attente",
     "addedToast": "« {{title}} » ajouté à À suivre",
+    "alreadyQueuedToast": "« {{title}} » est déjà dans À suivre",
     "addedToastHint": "Pour changer tout de suite, faites un clic droit et choisissez Lire maintenant."
   },
   "stems": {

@@ -294,6 +294,7 @@
     "item": "Música na fila: {{title}}",
     "shuffle": "Embaralhar",
     "addedToast": "“{{title}}” adicionada em A seguir",
+    "alreadyQueuedToast": "“{{title}}” já está em A seguir",
     "addedToastHint": "Para trocar agora, clique com o botão direito e escolha Reproduzir agora."
   },
   "stems": {

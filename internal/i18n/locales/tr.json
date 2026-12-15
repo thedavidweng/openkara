@@ -293,6 +293,7 @@
     "item": "Çalma sırasında {{title}}",
     "shuffle": "Sırayı karıştır",
     "addedToast": "\"{{title}}\" Sıradaki listesine eklendi",
+    "alreadyQueuedToast": "\"{{title}}\" zaten Sıradaki listesinde",
     "addedToastHint": "Hemen değiştirmek için sağ tıklayıp Şimdi Çal'ı seçin."
   },
   "stems": {

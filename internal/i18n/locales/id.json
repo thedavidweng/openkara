@@ -292,6 +292,7 @@
     "item": "Lagu dalam antrean: {{title}}",
     "shuffle": "Acak antrean",
     "addedToast": "\"{{title}}\" ditambahkan ke Berikutnya",
+    "alreadyQueuedToast": "\"{{title}}\" sudah ada di Berikutnya",
     "addedToastHint": "Untuk ganti sekarang, klik kanan lalu pilih Putar Sekarang."
   },
   "stems": {

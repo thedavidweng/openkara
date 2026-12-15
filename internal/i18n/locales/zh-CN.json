@@ -340,6 +340,7 @@
     "removeSinger": "移除歌手{{singer}}",
     "item": "队列项目{{title}}",
     "addedToast": "《{{title}}》已加入即将播放",
+    "alreadyQueuedToast": "《{{title}}》已在即将播放中",
     "addedToastHint": "想马上切歌，请右键选择「立即播放」。"
   },
   "stems": {

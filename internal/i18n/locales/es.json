@@ -294,6 +294,7 @@
     "item": "En cola, {{title}}",
     "shuffle": "Mezclar la cola",
     "addedToast": "«{{title}}» añadida a la cola",
+    "alreadyQueuedToast": "«{{title}}» ya está en la cola",
     "addedToastHint": "Para cambiar ya, haz clic derecho y elige Reproducir ahora."
   },
   "stems": {

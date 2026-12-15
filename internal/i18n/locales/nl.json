@@ -293,6 +293,7 @@
     "item": "{{title}} in de wachtrij",
     "shuffle": "Wachtrij husselen",
     "addedToast": "‘{{title}}’ toegevoegd aan Volgende",
+    "alreadyQueuedToast": "‘{{title}}’ staat al in Volgende",
     "addedToastHint": "Wil je nu wisselen, klik dan met rechts en kies Nu afspelen."
   },
   "stems": {

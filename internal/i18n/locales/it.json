@@ -294,6 +294,7 @@
     "item": "Brano in coda: {{title}}",
     "shuffle": "Mescola",
     "addedToast": "«{{title}}» aggiunto in A seguire",
+    "alreadyQueuedToast": "«{{title}}» è già in A seguire",
     "addedToastHint": "Per cambiare subito, fai clic destro e scegli Riproduci ora."
   },
   "stems": {

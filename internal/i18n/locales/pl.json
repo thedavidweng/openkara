@@ -295,6 +295,7 @@
     "item": "Utwór w kolejce: {{title}}",
     "shuffle": "Wymieszaj kolejkę",
     "addedToast": "Dodano „{{title}}” do Następne",
+    "alreadyQueuedToast": "„{{title}}” jest już w Następne",
     "addedToastHint": "Aby zmienić od razu, kliknij prawym przyciskiem i wybierz Odtwórz teraz."
   },
   "stems": {
