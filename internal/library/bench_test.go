@@ -124,3 +124,104 @@ func BenchmarkImportSongs_20Files(b *testing.B) {
 		_ = svc.Close()
 	}
 }
+
+func benchmarkService(tb testing.TB) (*Service, *Root, *cache.DB) {
+	tb.Helper()
+	cfg, err := config.Open(tb.TempDir())
+	if err != nil {
+		tb.Fatal(err)
+	}
+	svc, err := NewService(cfg)
+	if err != nil {
+		tb.Fatal(err)
+	}
+	tb.Cleanup(func() { _ = svc.Close() })
+	if _, err := svc.AddLocalLibrary(context.Background(), tb.TempDir()); err != nil {
+		tb.Fatal(err)
+	}
+	root, db, err := svc.active()
+	if err != nil {
+		tb.Fatal(err)
+	}
+	return svc, root, db
+}
+
+func BenchmarkCheckLibraryIntegrity_500Songs(b *testing.B) {
+	svc, root, db := benchmarkService(b)
+	ctx := context.Background()
+	for i := 0; i < 500; i++ {
+		hash := fmt.Sprintf("song-%03d", i)
+		mediaRel := "media/" + hash + ".wav"
+		vocalsRel := "stems/" + hash + "/vocals.wav"
+		accompRel := "stems/" + hash + "/accompaniment.wav"
+		for _, rel := range []string{mediaRel, vocalsRel, accompRel} {
+			path := root.Resolve(rel)
+			if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+				b.Fatal(err)
+			}
+			if err := os.WriteFile(path, []byte{byte(i + 1)}, 0o644); err != nil {
+				b.Fatal(err)
+			}
+		}
+		if err := db.UpsertSong(ctx, &model.Song{Hash: hash, FilePath: &mediaRel, ImportedAt: int64(i + 1)}); err != nil {
+			b.Fatal(err)
+		}
+		if err := db.UpsertStems(ctx, cache.StemCacheEntry{SongHash: hash, VocalsPath: vocalsRel, AccompPath: accompRel, SeparatedAt: 1}); err != nil {
+			b.Fatal(err)
+		}
+	}
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		if _, err := svc.CheckLibraryIntegrity(ctx); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
+func BenchmarkImportLyricsFiles_100Files_500Songs(b *testing.B) {
+	svc, _, db := benchmarkService(b)
+	ctx := context.Background()
+	dir := b.TempDir()
+	paths := make([]string, 100)
+	for i := 0; i < 500; i++ {
+		hash := fmt.Sprintf("song-%03d", i)
+		title := fmt.Sprintf("Benchmark Song %03d", i)
+		if err := db.UpsertSong(ctx, &model.Song{Hash: hash, Title: &title, ImportedAt: int64(i + 1)}); err != nil {
+			b.Fatal(err)
+		}
+		if i < 100 {
+			path := filepath.Join(dir, title+".lrc")
+			if err := os.WriteFile(path, []byte("[00:01.00] benchmark lyrics"), 0o644); err != nil {
+				b.Fatal(err)
+			}
+			paths[i] = path
+		}
+	}
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		if _, err := svc.ImportLyricsFiles(ctx, paths); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
+func BenchmarkSetSongsInstrumental_200Songs(b *testing.B) {
+	svc, _, db := benchmarkService(b)
+	ctx := context.Background()
+	ids := make([]string, 200)
+	for i := range ids {
+		ids[i] = fmt.Sprintf("song-%03d", i)
+		if err := db.UpsertSong(ctx, &model.Song{Hash: ids[i], ImportedAt: int64(i + 1)}); err != nil {
+			b.Fatal(err)
+		}
+	}
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		if err := svc.SetSongsInstrumental(ctx, ids, i%2 == 0); err != nil {
+			b.Fatal(err)
+		}
+	}
+}

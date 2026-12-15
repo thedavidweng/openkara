@@ -1,7 +1,6 @@
 package shell
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -11,19 +10,12 @@ import (
 	"runtime"
 	"slices"
 	"strings"
-	"sync"
-	"unicode"
-	"unicode/utf8"
 
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
-	"github.com/thedavidweng/openkara/internal/config"
 	"github.com/thedavidweng/openkara/internal/model"
 	appstate "github.com/thedavidweng/openkara/internal/ui/state"
 	"github.com/thedavidweng/openkara/internal/ui/uikit"
-	"golang.org/x/text/collate"
-	"golang.org/x/text/language"
-	"golang.org/x/text/unicode/norm"
 )
 
 const seekStepMS uint64 = 5000
@@ -54,23 +46,6 @@ func dot(size float32, color style.Color, attrs ...style.Attr) ui.Element {
 	return ui.Box().Style(append([]style.Attr{style.Width(size), style.Height(size), style.Radius(9999), style.Background(color), style.NoShrink(true)}, attrs...)...)
 }
 
-func displayTitle(song model.Song) string {
-	if song.Title != nil && strings.TrimSpace(*song.Title) != "" {
-		return strings.TrimSpace(*song.Title)
-	}
-	if song.FilePath != nil && *song.FilePath != "" {
-		return *song.FilePath
-	}
-	return ""
-}
-
-func displayArtist(song model.Song) string {
-	if song.Artist != nil && strings.TrimSpace(*song.Artist) != "" {
-		return strings.TrimSpace(*song.Artist)
-	}
-	return ""
-}
-
 func formatDuration(ms int64) string {
 	seconds := max(ms, 0) / 1000
 	minutes := seconds / 60
@@ -79,135 +54,6 @@ func formatDuration(ms int64) string {
 		return fmt.Sprintf("%d:%02d:%02d", minutes/60, minutes%60, seconds)
 	}
 	return fmt.Sprintf("%d:%02d", minutes, seconds)
-}
-
-func normalizeText(s *string) string {
-	if s == nil {
-		return ""
-	}
-	return norm.NFC.String(strings.TrimSpace(*s))
-}
-
-var (
-	libraryCollator   = collate.New(language.MustParse("zh-Hans-CN"), collate.Loose, collate.Numeric)
-	libraryCollatorMu sync.Mutex
-)
-
-func compareLibraryText(a, b string) int {
-	libraryCollatorMu.Lock()
-	defer libraryCollatorMu.Unlock()
-	return libraryCollator.CompareString(a, b)
-}
-
-func compareText(a, b *string) int {
-	return compareTextKeys(a, b, false)
-}
-
-func compareTextKeys(a, b *string, useAlphabetBucketOrder bool) int {
-	ak, bk := normalizeText(a), normalizeText(b)
-	if ak == "" || bk == "" {
-		// empty values sort last
-		return cmp.Compare(boolScore(ak == ""), boolScore(bk == ""))
-	}
-	if useAlphabetBucketOrder {
-		if c := cmp.Compare(alphabetBucketOrder(ak), alphabetBucketOrder(bk)); c != 0 {
-			return c
-		}
-	}
-	return compareLibraryText(ak, bk)
-}
-
-func boolScore(v bool) int {
-	if v {
-		return 1
-	}
-	return 0
-}
-
-func compareSongs(a, b model.Song, mode config.LibrarySortMode) int {
-	var c int
-	switch mode {
-	case config.LibrarySortTitleAsc, "title":
-		c = compareTextKeys(a.Title, b.Title, true)
-		if c == 0 {
-			c = compareText(a.Artist, b.Artist)
-		}
-	case config.LibrarySortArtistAsc, "artist":
-		c = compareTextKeys(a.Artist, b.Artist, true)
-		if c == 0 {
-			c = compareText(a.Title, b.Title)
-		}
-	case "duration", "duration_desc":
-		c = cmp.Compare(b.DurationMS, a.DurationMS)
-	default: // recent
-		c = cmp.Compare(b.ImportedAt, a.ImportedAt)
-		if c == 0 {
-			c = compareText(a.Title, b.Title)
-		}
-		if c == 0 {
-			c = compareText(a.Artist, b.Artist)
-		}
-	}
-	if c == 0 && mode != config.LibrarySortRecentlyImported {
-		c = cmp.Compare(b.ImportedAt, a.ImportedAt)
-	}
-	if c == 0 {
-		c = compareText(a.Title, b.Title)
-	}
-	if c == 0 {
-		c = strings.Compare(a.Hash, b.Hash)
-	}
-	return c
-}
-
-func songMatchesQuery(song model.Song, query string) bool {
-	query = strings.ToLower(strings.TrimSpace(query))
-	if query == "" {
-		return true
-	}
-	if strings.Contains(strings.ToLower(displayTitle(song)), query) || strings.Contains(strings.ToLower(displayArtist(song)), query) {
-		return true
-	}
-	for _, field := range []*string{song.Album, song.FilePath} {
-		if field != nil && strings.Contains(strings.ToLower(*field), query) {
-			return true
-		}
-	}
-	return false
-}
-
-func filterSongs(songs []model.Song, keep func(model.Song) bool) []model.Song {
-	filtered := make([]model.Song, 0, len(songs))
-	for _, song := range songs {
-		if keep(song) {
-			filtered = append(filtered, song)
-		}
-	}
-	return filtered
-}
-
-func filteredSortedSongs(songs []model.Song, query string, mode config.LibrarySortMode) []model.Song {
-	out := filterSongs(songs, func(song model.Song) bool { return songMatchesQuery(song, query) })
-	slices.SortStableFunc(out, func(a, b model.Song) int { return compareSongs(a, b, mode) })
-	return out
-}
-
-func sortModeOption(store *appstate.Store, mode config.LibrarySortMode) string {
-	switch mode {
-	case config.LibrarySortTitleAsc:
-		return tr(store, "sidebar.sortMode.title_asc")
-	case config.LibrarySortArtistAsc:
-		return tr(store, "sidebar.sortMode.artist_asc")
-	default:
-		return tr(store, "sidebar.sortMode.recently_imported")
-	}
-}
-
-func setSortMode(store *appstate.Store, mode config.LibrarySortMode) {
-	store.SortMode.Set(mode)
-	if store.Services != nil && store.Services.Config != nil {
-		_ = store.Services.Config.Update(func(cfg *config.AppConfig) { cfg.LibrarySortMode = &mode })
-	}
 }
 
 func youtubeEnabled(store *appstate.Store) bool {
@@ -646,59 +492,6 @@ func attachContextMenu(el ui.Element, build func(*ui.Menu)) ui.Element {
 		return el.PopoverMenu(build)
 	}
 	return el.ContextMenu(build)
-}
-
-func alphabetBucketOrder(value string) int {
-	bucket := alphabetBucket(value)
-	if bucket == "#" {
-		return 26
-	}
-	if len(bucket) == 1 && bucket[0] >= 'A' && bucket[0] <= 'Z' {
-		return int(bucket[0] - 'A')
-	}
-	return 26
-}
-
-func alphabetBucket(s string) string {
-	s = strings.TrimSpace(norm.NFC.String(s))
-	if s == "" {
-		return "#"
-	}
-	first, _ := utf8.DecodeRuneInString(s)
-	if first >= 0x3400 && first <= 0xfaff {
-		if initial := hanPinyinInitial(first); initial >= 'A' && initial <= 'Z' {
-			return string(initial)
-		}
-		return "#"
-	}
-	for _, r := range norm.NFD.String(string(first)) {
-		if unicode.Is(unicode.Mn, r) || unicode.Is(unicode.Mc, r) || unicode.Is(unicode.Me, r) {
-			continue
-		}
-		if r >= 'a' && r <= 'z' {
-			return string(r - 'a' + 'A')
-		}
-		if r >= 'A' && r <= 'Z' {
-			return string(r)
-		}
-		break
-	}
-	return "#"
-}
-
-func alphabetIndex(songs []model.Song, mode config.LibrarySortMode) map[string]int {
-	out := map[string]int{}
-	for i, song := range songs {
-		key := displayTitle(song)
-		if mode == config.LibrarySortArtistAsc {
-			key = displayArtist(song)
-		}
-		bucket := alphabetBucket(key)
-		if _, ok := out[bucket]; !ok {
-			out[bucket] = i
-		}
-	}
-	return out
 }
 
 var searchFocusRequest = ui.NewSignal(0)
