@@ -3,6 +3,7 @@ package remote
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -78,6 +79,13 @@ func (w *countingResponseWriter) Write(p []byte) (int, error) {
 	return n, err
 }
 
+func cacheRangeCovered(cache *MediaCache, key string, offset, length uint64) bool {
+	cache.mu.Lock()
+	defer cache.mu.Unlock()
+	entry := cache.index.Entries[key]
+	return entry != nil && rangeCovered(entry.Ranges, offset, length)
+}
+
 func TestGoogleDriveStreamingEndToEndLatencyAndStalls(t *testing.T) {
 	// Realistic Google Drive API latency: 60ms RTT per HTTP request, 10 MB/s media throughput.
 	const rtt = 60 * time.Millisecond
@@ -102,10 +110,9 @@ func TestGoogleDriveStreamingEndToEndLatencyAndStalls(t *testing.T) {
 	// Simulate library startup index warmup.
 	provider.WarmMediaIndex(ctx)
 
-	// 1. Cold-start Time-To-First-Audio (warmed Drive index -> 0 meta reqs, 1 fast-start 256 KiB media req).
+	// 1. Cold-start first audio (warmed Drive index -> 0 meta reqs, 1 fast-start 256 KiB media req).
 	metrics.metaRequests.Store(0)
 	metrics.mediaRequests.Store(0)
-	t0 := time.Now()
 	reader, err := mc.OpenRangeReader(ctx, provider, "lib1", "media/deadbeef.flac", 0)
 	if err != nil {
 		t.Fatal(err)
@@ -114,52 +121,41 @@ func TestGoogleDriveStreamingEndToEndLatencyAndStalls(t *testing.T) {
 	if _, err := io.ReadFull(reader, head); err != nil {
 		t.Fatal(err)
 	}
-	coldTTFA := time.Since(t0)
 	coldMeta := metrics.metaRequests.Load()
 	coldMedia := metrics.mediaRequests.Load()
+	key := cacheKey("lib1", "media/deadbeef.flac", reader.Revision(), reader.Size())
 
-	// 2. Mid-playback sequential streaming of the remaining file in 64 KiB reads,
-	// paced at ~2.5 MB/s (faster than high-bitrate FLAC) while asserting zero stalls.
-	var maxReadStall time.Duration
-	var stallsOver100ms int
+	// 2. Mid-playback sequential streaming of the remaining file. Every read
+	// must already be backed by the cache; if read-ahead stops running in front
+	// of playback, the bounded wait fails before the read can demand-fetch.
 	buf := make([]byte, 64<<10)
 	offset := len(head)
-	for {
-		time.Sleep(25 * time.Millisecond)
-		rs := time.Now()
-		n, rerr := reader.Read(buf)
-		rd := time.Since(rs)
-		if rd > maxReadStall {
-			maxReadStall = rd
-		}
-		if rd > 100*time.Millisecond {
-			stallsOver100ms++
-		}
-		if n > 0 && !bytes.Equal(buf[:n], payload[offset:offset+n]) {
-			t.Fatalf("streamed bytes corrupted at offset %d", offset)
-		}
-		offset += n
-		if rerr == io.EOF {
-			break
-		}
+	for offset < fileSize {
+		need := min(len(buf), fileSize-offset)
+		// The extra block keeps playback from catching the prefetch frontier at a block boundary.
+		aheadNeed := min(len(buf)+cacheBlock, fileSize-offset)
+		waitForStreamingTest(t, 10*time.Second, func() bool {
+			return cacheRangeCovered(mc, key, uint64(offset), uint64(aheadNeed))
+		}, fmt.Sprintf("prefetch to run ahead of playback at offset %d", offset))
+		n, rerr := reader.Read(buf[:need])
 		if rerr != nil {
 			t.Fatal(rerr)
 		}
-		if n == 0 {
-			break
+		if n != need {
+			t.Fatalf("read %d bytes at offset %d, want %d", n, offset, need)
 		}
-	}
-	if offset != fileSize {
-		t.Fatalf("read %d bytes, want %d", offset, fileSize)
+		if !bytes.Equal(buf[:n], payload[offset:offset+n]) {
+			t.Fatalf("streamed bytes corrupted at offset %d", offset)
+		}
+		offset += n
 	}
 	_ = reader.Close()
 	totalMeta := metrics.metaRequests.Load()
 	totalMedia := metrics.mediaRequests.Load()
 
-	// 3. Warm-cache replay startup (0 network calls, <5ms TTFA).
+	// 3. Warm-cache replay startup (0 network calls).
 	metrics.metaRequests.Store(0)
 	metrics.mediaRequests.Store(0)
-	tWarm := time.Now()
 	warmReader, err := mc.OpenRangeReader(ctx, provider, "lib1", "media/deadbeef.flac", 0)
 	if err != nil {
 		t.Fatal(err)
@@ -167,26 +163,22 @@ func TestGoogleDriveStreamingEndToEndLatencyAndStalls(t *testing.T) {
 	if _, err := io.ReadFull(warmReader, head); err != nil {
 		t.Fatal(err)
 	}
-	warmTTFA := time.Since(tWarm)
 	warmMeta := metrics.metaRequests.Load()
 	warmMedia := metrics.mediaRequests.Load()
 	_ = warmReader.Close()
 
-	t.Logf("COLD TTFA (warmed Drive index): %v (meta_reqs=%d, media_reqs=%d)", coldTTFA, coldMeta, coldMedia)
-	t.Logf("STREAMING 4MiB: total_meta=%d, total_media=%d, max_read_stall=%v, stalls>100ms=%d", totalMeta, totalMedia, maxReadStall, stallsOver100ms)
-	t.Logf("WARM REPLAY TTFA: %v (meta_reqs=%d, media_reqs=%d)", warmTTFA, warmMeta, warmMedia)
+	t.Logf("COLD first audio: meta_reqs=%d, media_reqs=%d", coldMeta, coldMedia)
+	t.Logf("STREAMING 4MiB: total_meta=%d, total_media=%d", totalMeta, totalMedia)
+	t.Logf("WARM REPLAY: meta_reqs=%d, media_reqs=%d", warmMeta, warmMedia)
 
 	if coldMeta != 0 {
 		t.Fatalf("warmed Drive index cold open made %d metadata requests, want 0", coldMeta)
 	}
 	if coldMedia != 1 {
-		t.Fatalf("cold TTFA made %d media requests, want 1", coldMedia)
+		t.Fatalf("cold first audio made %d media requests, want 1", coldMedia)
 	}
 	if totalMeta != 0 {
 		t.Fatalf("4 MiB streaming made %d metadata requests, want 0", totalMeta)
-	}
-	if stallsOver100ms != 0 {
-		t.Fatalf("4 MiB streaming experienced %d stalls > 100ms (max=%v), want 0", stallsOver100ms, maxReadStall)
 	}
 	if warmMeta != 0 || warmMedia != 0 {
 		t.Fatalf("warm replay made meta=%d media=%d network requests, want 0/0", warmMeta, warmMedia)

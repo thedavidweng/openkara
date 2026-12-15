@@ -24,6 +24,11 @@ type streamingTestStore struct {
 	inFlight    atomic.Int64
 	maxInFlight atomic.Int64
 
+	gateOffset  int64
+	gateStarted chan struct{}
+	gateRelease chan struct{}
+	gateOnce    sync.Once
+
 	rangesMu sync.Mutex
 	ranges   [][2]int64
 }
@@ -53,6 +58,14 @@ func (s *streamingTestStore) ReadRange(ctx context.Context, path string, off, n 
 	s.rangesMu.Lock()
 	s.ranges = append(s.ranges, [2]int64{off, n})
 	s.rangesMu.Unlock()
+	if s.gateStarted != nil && off == s.gateOffset {
+		s.gateOnce.Do(func() { close(s.gateStarted) })
+		select {
+		case <-s.gateRelease:
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	}
 	if s.latency != 0 {
 		timer := time.NewTimer(s.latency)
 		select {
@@ -79,6 +92,18 @@ func (s *streamingTestStore) readRangeAt(index int) (int64, int64) {
 		return -1, -1
 	}
 	return s.ranges[index][0], s.ranges[index][1]
+}
+
+func (s *streamingTestStore) rangeRequestsAt(offset int64) int {
+	s.rangesMu.Lock()
+	defer s.rangesMu.Unlock()
+	count := 0
+	for _, r := range s.ranges {
+		if r[0] == offset {
+			count++
+		}
+	}
+	return count
 }
 
 type cachedStatTestStore struct {
@@ -269,7 +294,10 @@ func TestWarmAheadIncludesCurrentFirstBlock(t *testing.T) {
 func TestPlaybackAwaitsInFlightPrefetch(t *testing.T) {
 	ctx := context.Background()
 	data := streamingTestData(2 << 20)
-	store := newStreamingTestStore(data, 80*time.Millisecond)
+	store := newStreamingTestStore(data, 0)
+	store.gateOffset = cacheBlock
+	store.gateStarted = make(chan struct{})
+	store.gateRelease = make(chan struct{})
 	cache := NewMediaCache(t.TempDir(), 0)
 	defer cache.Close()
 	if _, err := cache.Read(ctx, store, "lib", "media/song.mp3", store.revision, uint64(len(data)), 0, 16); err != nil {
@@ -284,18 +312,29 @@ func TestPlaybackAwaitsInFlightPrefetch(t *testing.T) {
 	if _, err := reader.Read(buf); err != nil {
 		t.Fatal(err)
 	}
-	waitForStreamingTest(t, time.Second, func() bool {
-		return store.inFlight.Load() != 0
-	}, "read-ahead request to start")
-	before := store.readCalls.Load()
+	select {
+	case <-store.gateStarted:
+	case <-time.After(10 * time.Second):
+		t.Fatal("timed out waiting for the read-ahead request to start")
+	}
+	before := store.rangeRequestsAt(cacheBlock)
 	if _, err := reader.Seek(cacheBlock, io.SeekStart); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := reader.Read(buf); err != nil {
+	readDone := make(chan error, 1)
+	go func() {
+		_, err := reader.Read(buf)
+		readDone <- err
+	}()
+	waitForStreamingTest(t, 10*time.Second, func() bool {
+		return cache.activeDemand.Load() != 0
+	}, "playback to await the in-flight prefetch")
+	close(store.gateRelease)
+	if err := <-readDone; err != nil {
 		t.Fatal(err)
 	}
-	if got := store.readCalls.Load(); got != before {
-		t.Fatalf("playback started a duplicate range request: calls %d -> %d", before, got)
+	if got := store.rangeRequestsAt(cacheBlock); got != before {
+		t.Fatalf("playback started a duplicate range request: requests at playback offset %d -> %d", before, got)
 	}
 	if !bytes.Equal(buf, data[cacheBlock:cacheBlock+len(buf)]) {
 		t.Fatal("playback bytes from awaited prefetch differ")
