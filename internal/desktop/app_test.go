@@ -607,7 +607,9 @@ func TestRuntimeMissingNotifiesOnceViaInfoToast(t *testing.T) {
 	}
 	sep := separator.NewService(separator.ServiceOptions{AppDataDir: appData})
 	services := &app.Services{I18n: i18n.Must("en"), Separator: sep}
-	store := appstate.NewStore(services, func(fn func()) { fn() })
+	// Queued, so the toast's dismiss timer cannot write the store after the test.
+	poster := &queuedPoster{}
+	store := appstate.NewStore(services, poster.post)
 	wireEvents(store)
 
 	if err := sep.BootstrapStartup(context.Background()); err != nil {
@@ -617,6 +619,7 @@ func TestRuntimeMissingNotifiesOnceViaInfoToast(t *testing.T) {
 	if err := sep.BootstrapStartup(context.Background()); err != nil {
 		t.Fatal(err)
 	}
+	poster.drain()
 	toasts := store.Toasts.Peek()
 	found := 0
 	for _, toast := range toasts {
