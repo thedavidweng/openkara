@@ -8,7 +8,8 @@
     "docs:check": "tsc -p website/tsconfig.json",
     "docs:dev": "vp dev --config website/vite.config.ts",
     "docs:build": "vp build --config website/vite.config.ts",
-    "docs:preview": "vp preview --config website/vite.config.ts"
+    "docs:preview": "vp preview --config website/vite.config.ts",
+    "docs:posters": "node scripts/website-posters.mjs"
   },
   "dependencies": {
     "lucide-react": "^1.84.0",
@@ -20,6 +21,7 @@
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.1",
+    "playwright-core": "^1.65.2",
     "typescript": "^7.0.2",
     "vite": "catalog:",
     "vite-plus": "catalog:"
