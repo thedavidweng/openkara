@@ -166,11 +166,7 @@
     "sync": {
       "upToDate": "已同步",
       "publishing": "正在发布",
-      "offline": "离线",
-      "choiceNeeded": "需要选择",
-      "keepThisMac": "保留这台 Mac 的更改",
-      "keepThisComputer": "保留这台电脑的更改",
-      "useOtherDevice": "使用另一台设备的曲库"
+      "offline": "离线"
     }
   },
   "toolbar": {
@@ -315,7 +311,12 @@
     "separationComplete": "分离完成",
     "separationFailed": "分离失败",
     "batchSeparationComplete": "批量分离完成",
-    "batchSeparationSummary": "{{done}} 首完成，{{failed}} 首失败"
+    "batchSeparationSummary": "{{done}} 首完成，{{failed}} 首失败",
+    "tactileIntro": {
+      "title": "试试全新的质感设计",
+      "message": "控件更有层次和光泽，随时可在 设置 › 通用 里切换回来。",
+      "action": "立即体验"
+    }
   },
   "queue": {
     "shuffle": "随机打乱",
@@ -654,7 +655,11 @@
       "folder": "文件夹",
       "icloudSection": "同步",
       "addLibraryTitle": "添加曲库",
-      "addAction": "添加"
+      "addAction": "添加",
+      "googleDriveSignInNotConfigured": "此构建未配置 Google Drive 登录。",
+      "driveNeedsAllFilesAccess": "此曲库需要访问其 Google Drive 文件夹中的所有文件。重新授权后才能继续同步。",
+      "snapshotChoiceNeeded": "这个 Google Drive 文件夹中有多个 openkara.db。请选择这个曲库要使用的副本。",
+      "useSnapshotCopy": "使用这个副本"
     },
     "stemMode": {
       "label": "默认分离方式",
@@ -768,6 +773,12 @@
       "system": "跟随系统",
       "light": "浅色",
       "dark": "深色"
+    },
+    "uiStyle": {
+      "label": "界面风格",
+      "description": "经典为扁平样式；质感为控件加入光泽、层次和柔和阴影。",
+      "classic": "经典",
+      "tactile": "质感"
     },
     "outputDevice": {
       "label": "输出设备",
@@ -901,6 +912,7 @@
       "checkButton": "检查曲库完整性",
       "reportTitle": "媒体库完整性报告",
       "checkedLocal": "已检查 {{count}} 首本地歌曲",
+      "checkedRemote_other": "已检查 {{count}} 首远程歌曲",
       "skippedRemote": "已跳过 {{count}} 首远程歌曲",
       "allClean": "未发现问题",
       "missingPrimary": "缺失的主媒体文件",
@@ -1003,6 +1015,8 @@
     "remoteStatus": {
       "label": "同步状态",
       "refresh": "刷新",
+      "checkingFiles": "正在检查文件… {{checked}}/{{total}}",
+      "reconcileResult_other": "已添加 {{count}} 首歌曲，{{missing}} 首缺失",
       "upToDate": "已是最新",
       "publishing": "正在发布…",
       "offline": "离线。修改已保存在这台设备上。",

@@ -41,7 +41,7 @@ func toastCard(store *appstate.Store, theme uikit.Theme, toast appstate.ToastNot
 	card := ui.Row().Role(role).Label(toast.Title).Style(
 		style.Width(style.Fill), style.Align(style.Start), style.Gap(10), style.Padding(10, 12),
 		style.Background(theme.SurfaceOverlay), style.BorderWidth(1), style.BorderColor(theme.Border),
-		style.Radius(theme.Radius.LG), style.Shadow(theme.Shadow),
+		style.Radius(theme.Radius.LG), style.Shadow(theme.Shadow), uikit.Notice,
 	)
 	card.Children(func() {
 		ui.Box().Style(style.Width(14), style.Align(style.Center)).Children(func() {
@@ -58,6 +58,16 @@ func toastCard(store *appstate.Store, theme uikit.Theme, toast appstate.ToastNot
 				} else {
 					ui.ProgressBar(toast.Progress).Style(style.Width(style.Fill), style.Margin(4, 0, 0, 0))
 				}
+			}
+			if toast.Action != nil {
+				// The action wears the tactile face in either look: it is the
+				// one thing on the card to press, and it previews the tactile
+				// design the intro offers.
+				ui.Button(toast.ActionLabel).Style(style.AlignSelf(style.Start), style.MinHeight(24), style.Padding(0, 10), style.Margin(6, 0, 0, 0), style.Radius(6),
+					style.FontSize(11), style.FontWeight(style.Medium), style.TextColor(style.Hex("#ffffff")), uikit.Emphasis(theme.Accent)).OnClick(func() {
+					toast.Action()
+					store.DismissToast(toast.ID)
+				})
 			}
 			if toast.Kind == appstate.ToastError {
 				ui.Row().Style(style.Gap(12), style.Padding(3, 0, 0, 0)).Children(func() {

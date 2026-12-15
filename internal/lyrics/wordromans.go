@@ -2,8 +2,10 @@ package lyrics
 
 import (
 	"math"
+	"slices"
 	"sort"
 	"strings"
+	"unicode"
 
 	"github.com/thedavidweng/openkara/internal/model"
 )
@@ -114,7 +116,43 @@ func distributeProportionally(weights []int, total int) []int {
 	return counts
 }
 
-func assignPartsToWords(words []model.LyricWord, partCount int) []int {
+func latinWordTokenCount(text string) int {
+	count := 0
+	for _, field := range strings.Fields(text) {
+		for _, r := range field {
+			if unicode.IsLetter(r) || unicode.IsNumber(r) {
+				count++
+				break
+			}
+		}
+	}
+	return count
+}
+
+// partsCoverLatinWords reports whether every Latin token in the words has a
+// matching romanized part, so a part is reserved only for tokens the
+// romanization actually carries.
+func partsCoverLatinWords(words []model.LyricWord, parts []string) bool {
+	found := false
+	for _, word := range words {
+		if len(phoneticGlyphs(word.Text)) > 0 {
+			continue
+		}
+		for _, field := range strings.Fields(word.Text) {
+			if latinWordTokenCount(field) == 0 {
+				continue
+			}
+			found = true
+			if !slices.ContainsFunc(parts, func(part string) bool { return SameRomanizationAsOriginal(field, part) }) {
+				return false
+			}
+		}
+	}
+	return found
+}
+
+func assignPartsToWords(words []model.LyricWord, parts []string) []int {
+	partCount := len(parts)
 	if partCount == len(words) {
 		ones := make([]int, len(words))
 		for i := range ones {
@@ -135,16 +173,23 @@ func assignPartsToWords(words []model.LyricWord, partCount int) []int {
 		}
 	}
 	known := make([]int, len(words))
+	knownWithLatin := make([]int, len(words))
 	unknown := make([]bool, len(words))
 	unknownIndexes := []int{}
 	knownTotal := 0
+	knownWithLatinTotal := 0
 	for i, word := range words {
 		if kana, ok := kanaMoraCount(word.Text); ok {
 			known[i] = kana
+			knownWithLatin[i] = kana
+			if kana == 0 {
+				knownWithLatin[i] = latinWordTokenCount(word.Text)
+			}
 		} else if japaneseLine {
 			unknown[i] = true
 		} else if count, ok := chineseGlyphCount(word.Text); ok {
 			known[i] = count
+			knownWithLatin[i] = count
 		} else {
 			unknown[i] = true
 		}
@@ -152,28 +197,40 @@ func assignPartsToWords(words []model.LyricWord, partCount int) []int {
 			unknownIndexes = append(unknownIndexes, i)
 		} else {
 			knownTotal += known[i]
+			knownWithLatinTotal += knownWithLatin[i]
 		}
 	}
-	if len(unknownIndexes) == 0 && knownTotal == partCount {
-		return known
-	}
-	if len(unknownIndexes) > 0 && partCount >= knownTotal+len(unknownIndexes) {
-		leftover := partCount - knownTotal
-		extras := leftover - len(unknownIndexes)
-		durations := make([]int, len(unknownIndexes))
-		for slot, index := range unknownIndexes {
-			durations[slot] = max(1, int(words[index].EndMS)-int(words[index].TimeMS))
+	if len(unknownIndexes) == 0 {
+		if knownTotal == partCount {
+			return known
 		}
-		extraCounts := distributeProportionally(durations, extras)
-		assigned := append([]int(nil), known...)
-		for slot, wordIndex := range unknownIndexes {
-			count := 1
-			if slot < len(extraCounts) {
-				count += extraCounts[slot]
+		if knownWithLatinTotal == partCount {
+			return knownWithLatin
+		}
+	}
+	if len(unknownIndexes) > 0 {
+		base, baseTotal := known, knownTotal
+		if knownWithLatinTotal > knownTotal && partCount >= knownWithLatinTotal+len(unknownIndexes) && partsCoverLatinWords(words, parts) {
+			base, baseTotal = knownWithLatin, knownWithLatinTotal
+		}
+		if partCount >= baseTotal+len(unknownIndexes) {
+			leftover := partCount - baseTotal
+			extras := leftover - len(unknownIndexes)
+			durations := make([]int, len(unknownIndexes))
+			for slot, index := range unknownIndexes {
+				durations[slot] = max(1, int(words[index].EndMS)-int(words[index].TimeMS))
 			}
-			assigned[wordIndex] = count
+			extraCounts := distributeProportionally(durations, extras)
+			assigned := append([]int(nil), base...)
+			for slot, wordIndex := range unknownIndexes {
+				count := 1
+				if slot < len(extraCounts) {
+					count += extraCounts[slot]
+				}
+				assigned[wordIndex] = count
+			}
+			return assigned
 		}
-		return assigned
 	}
 	weights := make([]int, len(words))
 	for i, word := range words {
@@ -217,7 +274,7 @@ func ResolveRomanFillUnits(words []model.LyricWord, lineRoman string) []RomanFil
 		return nil
 	}
 	if parts := splitRomanParts(lineRoman); len(parts) > 0 {
-		return expandFillUnits(words, parts, assignPartsToWords(words, len(parts)))
+		return expandFillUnits(words, parts, assignPartsToWords(words, parts))
 	}
 	supplied := []RomanFillUnit{}
 	for _, word := range words {
@@ -274,7 +331,7 @@ func ResolveWordRomans(words []model.LyricWord, lineRoman string) []*string {
 		}
 		return out
 	}
-	counts := assignPartsToWords(words, len(parts))
+	counts := assignPartsToWords(words, parts)
 	total := 0
 	for _, count := range counts {
 		total += count

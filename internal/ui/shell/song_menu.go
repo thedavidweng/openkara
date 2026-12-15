@@ -2,7 +2,6 @@ package shell
 
 import (
 	"context"
-	"runtime"
 	"slices"
 
 	s "github.com/egoist/mygo/style"
@@ -426,7 +425,11 @@ func activeSyncedLibraryID(store *appstate.Store) string {
 }
 
 func librarySyncStatus(store *appstate.Store, theme uikit.Theme) {
-	ui.Show(func() bool { return activeSyncedLibraryID(store) != "" && store.RemoteState.Get() != "" }, func() {
+	// A pending choice is shown once, in the window banner.
+	ui.Show(func() bool {
+		state := store.RemoteState.Get()
+		return activeSyncedLibraryID(store) != "" && state != "" && state != "choice_needed"
+	}, func() {
 		ui.Dynamic(func() {
 			key := "sidebar.sync.upToDate"
 			color := theme.TextDimmer
@@ -435,39 +438,17 @@ func librarySyncStatus(store *appstate.Store, theme uikit.Theme) {
 				key, color = "sidebar.sync.publishing", theme.TextDim
 			case "offline":
 				key, color = "sidebar.sync.offline", theme.Warning
-			case "choice_needed":
-				key, color = "sidebar.sync.choiceNeeded", theme.Warning
 			}
-			txt(tr(store, key), 11, color, s.Padding(0, 6.5, 4.875, 6.5))
-		})
-	})
-}
-
-func resolveRemoteChoice(store *appstate.Store, keepLocal bool) {
-	id := activeSyncedLibraryID(store)
-	if id == "" || store.Services == nil || store.Services.Remote == nil {
-		return
-	}
-	store.Run("Resolve library sync", func(ctx context.Context) error {
-		if err := store.Services.Remote.Resolve(ctx, id, keepLocal); err != nil {
-			return err
-		}
-		store.RefreshLibrary()
-		return nil
-	})
-}
-
-func syncChoiceBanner(store *appstate.Store, theme uikit.Theme) {
-	ui.Show(func() bool { return activeSyncedLibraryID(store) != "" && store.RemoteState.Get() == "choice_needed" }, func() {
-		ui.Row().Label(tr(store, "sidebar.sync.choiceNeeded")).Style(s.Width(s.Percent(100)), s.Align(s.Center), s.Gap(6.5), s.Padding(8, 10), s.Background(theme.Warning.Alpha(0.12)), s.BorderWidth(0, 0, 1, 0), s.BorderColor(theme.Warning.Alpha(0.35)), s.NoShrink(true)).Children(func() {
-			uikit.Icon(uikit.IconWarning, 14).Style(s.TextColor(theme.Warning), s.NoShrink(true))
-			txt(tr(store, "sidebar.sync.choiceNeeded"), 12, theme.Text, s.Grow(1), s.MinWidth(0.01))
-			keepKey := "sidebar.sync.keepThisComputer"
-			if runtime.GOOS == "darwin" {
-				keepKey = "sidebar.sync.keepThisMac"
+			label := tr(store, key)
+			progress := store.RemoteReconcile.Get()
+			store.Locale.Get()
+			if progress.Running {
+				label = tr(store, "settings.remoteStatus.checkingFiles", map[string]any{"checked": progress.Checked, "total": progress.Total})
+				color = theme.TextDim
+			} else if progress.Finished && (progress.AddedSongs > 0 || progress.MissingEntries > 0) {
+				label = trCount(store, "settings.remoteStatus.reconcileResult", progress.AddedSongs, map[string]any{"missing": progress.MissingEntries})
 			}
-			uikit.Button(theme, tr(store, keepKey), uikit.ButtonOptions{Variant: uikit.ButtonPrimary, Size: uikit.ButtonSmall, AriaLabel: tr(store, keepKey), OnClick: func() { resolveRemoteChoice(store, true) }})
-			uikit.Button(theme, tr(store, "sidebar.sync.useOtherDevice"), uikit.ButtonOptions{Variant: uikit.ButtonSecondary, Size: uikit.ButtonSmall, AriaLabel: tr(store, "sidebar.sync.useOtherDevice"), OnClick: func() { resolveRemoteChoice(store, false) }})
+			txt(label, 11, color, s.Padding(0, 6.5, 4.875, 6.5))
 		})
 	})
 }
@@ -506,7 +487,7 @@ func firstRunningSeparation(store *appstate.Store) (model.SeparationStatus, bool
 
 func separationBatchButton(store *appstate.Store, theme uikit.Theme, label string, upgrade bool) {
 	ui.Row().Style(s.Width(s.Percent(100)), s.Padding(10, 16), s.BorderWidth(1, 0, 0, 0), s.BorderColor(theme.Border), s.NoShrink(true)).Children(func() {
-		ui.Button(label).Label(label).OnClick(func() {
+		uikit.PlainButton(label).Label(label).OnClick(func() {
 			if upgrade {
 				confirmSeparateAll(store, true)
 			} else {
@@ -528,7 +509,7 @@ func separationTaskBar(store *appstate.Store, theme uikit.Theme) {
 					txt(tr(store, "sidebar.separating", map[string]any{"current": current, "total": batch.Total}), 11, theme.Text)
 					ui.ProgressBar(batchProgressFraction(batch)).Style(s.Width(s.Percent(100)), s.Height(3.25))
 				})
-				ui.Button(tr(store, "common.cancel")).Label(tr(store, "common.cancel")).OnClick(func() { cancelBatchSeparation(store) }).Style(s.MinHeight(22), s.FontSize(11))
+				uikit.PlainButton(tr(store, "common.cancel")).Label(tr(store, "common.cancel")).OnClick(func() { cancelBatchSeparation(store) }).Style(s.MinHeight(22), s.FontSize(11))
 			})
 			return
 		}
@@ -570,7 +551,7 @@ func separationTaskBar(store *appstate.Store, theme uikit.Theme) {
 				txt(label, 11, theme.Text, s.Ellipsis("…"))
 				ui.ProgressBar(float64(status.Percent)/100).Style(s.Width(s.Percent(100)), s.Height(3.25))
 			})
-			ui.Button(tr(store, "common.cancel")).Label(tr(store, "common.cancel")).OnClick(func() {
+			uikit.PlainButton(tr(store, "common.cancel")).Label(tr(store, "common.cancel")).OnClick(func() {
 				if store.Services != nil && store.Services.Separator != nil {
 					store.Run("Cancel separation", func(ctx context.Context) error { return store.Services.Separator.Cancel(ctx, status.SongID) })
 				}

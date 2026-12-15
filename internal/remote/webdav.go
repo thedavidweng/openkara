@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/url"
 	"path"
+	"sort"
 	"strconv"
 	"strings"
 )
@@ -93,6 +94,7 @@ type davProp struct {
 	DisplayName   string          `xml:"displayname"`
 	ContentLength string          `xml:"getcontentlength"`
 	ETag          string          `xml:"getetag"`
+	LastModified  string          `xml:"getlastmodified"`
 	ResourceType  davResourceType `xml:"resourcetype"`
 }
 
@@ -128,7 +130,11 @@ func firstProp(response davResponse) davProp {
 }
 func davRevSize(prop davProp) (string, int64) {
 	size, _ := strconv.ParseInt(strings.TrimSpace(prop.ContentLength), 10, 64)
-	return normalizeETag(prop.ETag), size
+	rev := normalizeETag(prop.ETag)
+	if rev == "" {
+		rev = strings.TrimSpace(prop.LastModified)
+	}
+	return rev, size
 }
 func (p *WebDAVProvider) Stat(ctx context.Context, objectPath string) (string, int64, error) {
 	responses, err := p.propfind(ctx, objectPath, "0")
@@ -233,7 +239,7 @@ func hrefRelativeToRoot(rootURL, href string) (string, bool) {
 	relative, err := url.PathUnescape(strings.TrimPrefix(parsed.EscapedPath(), rootEscaped))
 	return strings.TrimSuffix(relative, "/"), err == nil
 }
-func (p *WebDAVProvider) Delete(ctx context.Context, objectPath string) error {
+func (p *WebDAVProvider) deleteObject(ctx context.Context, objectPath string) error {
 	resp, err := p.request(ctx, http.MethodDelete, objectPath, nil, nil)
 	if err != nil {
 		return err
@@ -247,6 +253,39 @@ func (p *WebDAVProvider) Delete(ctx context.Context, objectPath string) error {
 	}
 	_, _ = io.Copy(io.Discard, resp.Body)
 	return nil
+}
+
+func (p *WebDAVProvider) DeleteFolderIfEmpty(ctx context.Context, objectPath string) error {
+	if err := validatePrefix(objectPath); err != nil {
+		return err
+	}
+	responses, err := p.propfind(ctx, objectPath, "1")
+	if errors.Is(err, ErrNotFound) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	self := strings.TrimSuffix(objectPath, "/")
+	children := 0
+	for _, response := range responses {
+		relative, ok := hrefRelativeToRoot(p.RootURL, response.Href)
+		if ok && relative == self {
+			continue
+		}
+		children++
+	}
+	if children != 0 {
+		return nil
+	}
+	return p.deleteObject(ctx, objectPath)
+}
+
+func (p *WebDAVProvider) Delete(ctx context.Context, objectPath string) error {
+	if objectPath == "" {
+		return p.DeleteFolderIfEmpty(ctx, objectPath)
+	}
+	return p.deleteObject(ctx, objectPath)
 }
 
 func (p *WebDAVProvider) ListDirs(ctx context.Context, objectPath string) ([]Dir, error) {
@@ -277,6 +316,75 @@ func (p *WebDAVProvider) ListDirs(ctx context.Context, objectPath string) ([]Dir
 	}
 	return out, nil
 }
+
+func (p *WebDAVProvider) ListFiles(ctx context.Context, objectPath string, pageSize int, yield func([]ListedFile) error) error {
+	if err := validatePrefix(objectPath); err != nil {
+		return err
+	}
+	pageSize = listFilesPageSize(pageSize)
+	page := make([]ListedFile, 0, pageSize)
+	flush := func() error {
+		if len(page) == 0 {
+			return nil
+		}
+		out := append([]ListedFile(nil), page...)
+		page = page[:0]
+		return yield(out)
+	}
+	add := func(file ListedFile) error {
+		page = append(page, file)
+		if len(page) == pageSize {
+			return flush()
+		}
+		return nil
+	}
+	rootDir := strings.TrimSuffix(objectPath, "/")
+	var walk func(string) error
+	walk = func(dir string) error {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		responses, err := p.propfind(ctx, dir, "1")
+		if errors.Is(err, ErrNotFound) {
+			if dir == rootDir {
+				return err
+			}
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		self := strings.TrimSuffix(dir, "/")
+		dirs := []string{}
+		for _, response := range responses {
+			relative, ok := hrefRelativeToRoot(p.RootURL, response.Href)
+			if !ok || relative == self || relative == "" {
+				continue
+			}
+			prop := firstProp(response)
+			if prop.collection() {
+				dirs = append(dirs, relative)
+				continue
+			}
+			rev, size := davRevSize(prop)
+			if err := add(ListedFile{Path: relative, Size: size, Revision: rev}); err != nil {
+				return err
+			}
+		}
+		sort.Strings(dirs)
+		for _, child := range dirs {
+			if err := walk(child); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	if err := walk(strings.TrimSuffix(objectPath, "/")); err != nil {
+		return err
+	}
+	return flush()
+}
+
 func (p *WebDAVProvider) TestConnection(ctx context.Context) error {
 	_, err := p.propfind(ctx, "", "0")
 	if errors.Is(err, ErrNotFound) {

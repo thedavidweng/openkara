@@ -25,7 +25,7 @@ func rowOverlay() s.Color {
 // outline, a soft fill that deepens on hover.
 func softButton(theme uikit.Theme) s.Attr {
 	return s.Of(s.BorderWidth(0), s.Radius(8), s.Background(controlBG()), s.TextColor(theme.Text), s.Cursor(s.CursorPointer),
-		s.Hover(s.Background(theme.SelectedBg)), s.Pressed(s.Background(theme.SelectedBg)))
+		s.Hover(s.Background(theme.SelectedBg)), s.Pressed(s.Background(theme.SelectedBg)), uikit.Tactilely(uikit.Raised))
 }
 
 func sectionLabel(theme uikit.Theme, label string) ui.Element {
@@ -188,7 +188,7 @@ func searchBox(store *appstate.Store, theme uikit.Theme) ui.Element {
 	return ui.Column().Style(s.Padding(12, 8), s.NoShrink(true), s.Gap(4)).Children(func() {
 		field := uikit.ProtectTextInput(ui.SearchField(store.SearchQuery).Placeholder(tr(store, "common.search")))
 		field.Label(tr(store, "common.search"))
-		field.Style(s.Width(s.Percent(100)), s.Height(30), s.FontSize(13), s.Radius(8), s.BorderWidth(0), s.Background(controlBG()))
+		field.Style(s.Width(s.Percent(100)), s.Height(30), s.FontSize(13), s.Radius(8), s.BorderWidth(0), s.Background(controlBG()), uikit.Tactilely(uikit.Well))
 		field.OnSubmit(func() {
 			if strings.TrimSpace(store.SearchQuery.Peek()) != "" && hasSearchCapableSource(store.StreamingSources.Peek()) {
 				activateContentView(store, appstate.ViewGlobalSearch, "", "")
@@ -286,7 +286,6 @@ func localMusicSection(store *appstate.Store, theme uikit.Theme, playlistTracks 
 				sortSelector(store, theme)
 			})
 		})
-		syncChoiceBanner(store, theme)
 		songList(store, theme, playlistTracks, libraryFilter)
 	})
 }

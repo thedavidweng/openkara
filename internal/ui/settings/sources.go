@@ -101,7 +101,7 @@ func onlineSourcesPage(store *appstate.Store, theme uikit.Theme) {
 		checkUpdates()
 	})
 	ui.Row().Style(style.Width(style.Fill), style.Justify(style.Center), style.Padding(2, 0, 8, 0)).Children(func() {
-		ui.Segmented(tab, tr(store, "settings.streaming.tabs.installedPlain"), tr(store, "settings.streaming.tabs.discover")).Label(tr(store, "settings.streaming.tabsLabel"))
+		uikit.Segmented(themeOf(store), tab, tr(store, "settings.streaming.tabsLabel"), tr(store, "settings.streaming.tabs.installedPlain"), tr(store, "settings.streaming.tabs.discover"))
 	})
 	ui.Dynamic(func() {
 		if tab.Get() == 0 {
@@ -129,21 +129,34 @@ func installedSources(store *appstate.Store, theme uikit.Theme, checkUpdates fun
 	sourceDetailsDialog(store, details)
 }
 
-func sourceRow(store *appstate.Store, theme uikit.Theme, source model.StreamingSource, details *ui.Signal[*model.StreamingSource], confirming *ui.Signal[*confirmRequest]) {
-	enabled := ui.NewSignal(source.Enabled)
+func sourceByID(store *appstate.Store, sourceID string, fallback model.StreamingSource) model.StreamingSource {
+	for _, item := range store.StreamingSources.Get() {
+		if item.SourceID == sourceID {
+			return item
+		}
+	}
+	return fallback
+}
+
+func sourceRow(store *appstate.Store, theme uikit.Theme, initial model.StreamingSource, details *ui.Signal[*model.StreamingSource], confirming *ui.Signal[*confirmRequest]) {
+	sourceID := initial.SourceID
+	current := func() model.StreamingSource { return sourceByID(store, sourceID, initial) }
+	enabled := ui.NewSignal(initial.Enabled)
+	ui.Watch(func() bool { return current().Enabled }, func(value, _ bool) { enabled.Set(value) })
 	container := ui.Column().Style(style.Width(style.Fill), style.Gap(2))
 	container.Children(func() {
 		row := ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(12), style.Padding(7, 0), style.MinHeight(32))
 		row.Children(func() {
 			ui.Column().Style(style.Grow(1), style.MinWidth(0.01), style.Gap(1)).Children(func() {
-				ui.Text(source.Name).Style(style.FontSize(theme.Type.Body), style.TextColor(theme.Text), style.MaxLines(1))
+				ui.Text(func() string { return current().Name }).Style(style.FontSize(theme.Type.Body), style.TextColor(theme.Text), style.MaxLines(1))
 				ui.Text(func() string {
 					store.Locale.Get()
+					source := current()
 					parts := []string{tr(store, "settings.streaming.states."+string(source.State))}
 					if source.InstalledVersion != nil {
 						parts = append(parts, tr(store, "settings.streaming.installed")+" "+*source.InstalledVersion)
 					}
-					if source.AvailableVersion != nil && source.AvailableVersion != source.InstalledVersion {
+					if source.AvailableVersion != nil && (source.InstalledVersion == nil || *source.AvailableVersion != *source.InstalledVersion) {
 						parts = append(parts, tr(store, "settings.streaming.available")+" "+*source.AvailableVersion)
 					}
 					if source.LastError != nil {
@@ -152,8 +165,9 @@ func sourceRow(store *appstate.Store, theme uikit.Theme, source model.StreamingS
 					return strings.Join(parts, " · ")
 				}).Style(style.FontSize(theme.Type.Caption+1), style.TextColor(theme.TextDim), style.LineHeight(1.25))
 			})
-			switchControl(store, tr(store, "settings.streaming.enable"), enabled)
-			moreButton(store, tr(store, "settings.streaming.moreActionsFor", map[string]any{"name": source.Name}), func(m *ui.Menu) {
+			uikit.Switch(theme, enabled, tr(store, "settings.streaming.enable"), func() { store.SetSourceEnabled(sourceID, enabled.Peek()) })
+			moreButton(store, tr(store, "settings.streaming.moreActionsFor", map[string]any{"name": initial.Name}), func(m *ui.Menu) {
+				source := current()
 				if source.AvailableVersion != nil {
 					m.Item(tr(store, "settings.streaming.update")).OnClick(func() {
 						runSourceTask(store, func(ctx context.Context) error { return store.Services.SourceHost.UpdateSource(ctx, source.SourceID) })
@@ -171,7 +185,11 @@ func sourceRow(store *appstate.Store, theme uikit.Theme, source model.StreamingS
 				})
 			})
 		})
-		if progress := source.Progress; progress != nil {
+		ui.Dynamic(func() {
+			progress := current().Progress
+			if progress == nil {
+				return
+			}
 			fraction := 0.0
 			label := progress.Phase
 			if progress.Total != nil && *progress.Total > 0 {
@@ -183,11 +201,6 @@ func sourceRow(store *appstate.Store, theme uikit.Theme, source model.StreamingS
 			}
 			ui.Text(label).Role(ui.RoleStatus).Style(style.FontSize(theme.Type.Caption+1), style.TextColor(theme.TextDim), style.Padding(0, 0, 4, 0))
 			ui.ProgressBar(fraction).Label(progress.Phase).Style(style.Width(style.Fill), style.Padding(0, 0, 4, 0))
-		}
-	})
-	watchChanges(enabled.Get, func(value, _ bool) {
-		runSourceTask(store, func(ctx context.Context) error {
-			return store.Services.SourceHost.SetSourceEnabled(ctx, source.SourceID, value)
 		})
 	})
 }
@@ -201,7 +214,7 @@ func runSourceTask(store *appstate.Store, run func(context.Context) error) {
 
 func sourceDetailsDialog(store *appstate.Store, details *ui.Signal[*model.StreamingSource]) {
 	ui.DialogFor(details, func(source *model.StreamingSource, panel ui.Element) {
-		panel.Label(source.Name).Style(style.Width(440), style.MaxWidth(440))
+		panel.Label(source.Name).Style(style.Width(440), style.MaxWidth(440), uikit.Dialog)
 		ui.Text(source.Name).Style(style.FontSize(15), style.FontWeight(style.Semibold))
 		ui.Column().Style(style.Width(style.Fill), style.Gap(7)).Children(func() {
 			if source.Description != "" {
@@ -227,7 +240,7 @@ func sourceDetailsDialog(store *appstate.Store, details *ui.Signal[*model.Stream
 			}
 		})
 		ui.Row().Style(style.Width(style.Fill), style.Justify(style.End), style.Padding(8, 0, 0, 0)).Children(func() {
-			ui.Button(trd(store, "common.close")).OnClick(func() { details.Set(nil) })
+			uikit.PlainButton(trd(store, "common.close")).OnClick(func() { details.Set(nil) })
 		})
 	})
 }
@@ -371,7 +384,7 @@ func confirmRegistryAdd(store *appstate.Store, confirming *ui.Signal[*confirmReq
 func localSourceMarketDialog(store *appstate.Store, installing *ui.Signal[*model.SourceMarketEntry], installedRefresh func()) {
 	ui.DialogFor(installing, func(entry *model.SourceMarketEntry, panel ui.Element) {
 		title := tr(store, "settings.streaming.market.installTitle", map[string]any{"name": entry.Name})
-		panel.Label(title).Style(style.Width(470), style.MaxWidth(470), style.Padding(18), style.Gap(12))
+		panel.Label(title).Style(style.Width(470), style.MaxWidth(470), style.Padding(18), style.Gap(12), uikit.Dialog)
 		ui.Text(title).Style(style.FontSize(15), style.FontWeight(style.Semibold))
 		ui.Text(trd(store, "settings.streaming.market.installBody")).Style(style.FontSize(12), style.LineHeight(1.3))
 		detailLine(tr(store, "settings.streaming.market.packageId"), entry.PackageID)
@@ -390,8 +403,8 @@ func localSourceMarketDialog(store *appstate.Store, installing *ui.Signal[*model
 			}
 		}
 		ui.Row().Style(style.Width(style.Fill), style.Justify(style.End), style.Gap(8), style.Padding(6, 0, 0, 0)).Children(func() {
-			ui.Button(trd(store, "common.cancel")).OnClick(func() { installing.Set(nil) })
-			ui.PrimaryButton(trd(store, "settings.streaming.market.installConfirm")).OnClick(func() {
+			uikit.PlainButton(trd(store, "common.cancel")).OnClick(func() { installing.Set(nil) })
+			uikit.PrimaryButton(trd(store, "settings.streaming.market.installConfirm")).OnClick(func() {
 				installing.Set(nil)
 				if store.Services == nil || store.Services.SourceHost == nil {
 					return

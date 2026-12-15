@@ -118,11 +118,7 @@
     "sync": {
       "upToDate": "Đã đồng bộ",
       "publishing": "Đang đồng bộ",
-      "offline": "Ngoại tuyến",
-      "choiceNeeded": "Cần chọn phiên bản",
-      "keepThisMac": "Giữ thay đổi trên máy Mac này",
-      "keepThisComputer": "Giữ thay đổi trên máy tính này",
-      "useOtherDevice": "Dùng thư viện trên thiết bị kia"
+      "offline": "Ngoại tuyến"
     }
   },
   "toolbar": {
@@ -267,7 +263,12 @@
     "separationComplete": "Đã tách xong",
     "separationFailed": "Tách thất bại",
     "batchSeparationComplete": "Đã tách hàng loạt xong",
-    "batchSeparationSummary": "{{done}} xong, {{failed}} thất bại"
+    "batchSeparationSummary": "{{done}} xong, {{failed}} thất bại",
+    "tactileIntro": {
+      "title": "Thử thiết kế nổi mới",
+      "message": "Các điều khiển có thêm chiều sâu và ánh sáng. Chuyển lại bất cứ lúc nào trong Cài đặt › Chung.",
+      "action": "Thử ngay"
+    }
   },
   "queue": {
     "title": "Hàng chờ",
@@ -606,7 +607,11 @@
       "folder": "Thư mục",
       "icloudSection": "Đồng bộ",
       "addLibraryTitle": "Thêm thư viện",
-      "addAction": "Thêm"
+      "addAction": "Thêm",
+      "googleDriveSignInNotConfigured": "Bản dựng này chưa cấu hình đăng nhập Google Drive.",
+      "driveNeedsAllFilesAccess": "Thư viện này cần truy cập mọi tệp trong thư mục Google Drive của nó. Hãy cấp lại quyền để tiếp tục đồng bộ.",
+      "snapshotChoiceNeeded": "Google Drive có nhiều tệp openkara.db trong thư mục này. Hãy chọn bản sao mà thư viện này sẽ dùng.",
+      "useSnapshotCopy": "Dùng bản sao này"
     },
     "stemMode": {
       "label": "Chế độ tách bè",
@@ -710,6 +715,12 @@
       "system": "Theo hệ thống",
       "light": "Sáng",
       "dark": "Tối"
+    },
+    "uiStyle": {
+      "label": "Kiểu giao diện",
+      "description": "Cổ điển là kiểu phẳng. Nổi thêm ánh sáng, chiều sâu và bóng mềm cho các điều khiển.",
+      "classic": "Cổ điển",
+      "tactile": "Nổi"
     },
     "outputDevice": {
       "label": "Thiết bị đầu ra",
@@ -843,6 +854,7 @@
       "checkButton": "Kiểm tra tính toàn vẹn thư viện",
       "reportTitle": "Báo cáo tính toàn vẹn thư viện",
       "checkedLocal": "Đã kiểm tra {{count}} bài hát cục bộ",
+      "checkedRemote_other": "Đã kiểm tra {{count}} bài hát từ xa",
       "skippedRemote": "Đã bỏ qua {{count}} bài hát từ xa",
       "allClean": "Không phát hiện vấn đề",
       "missingPrimary": "Thiếu media chính",
@@ -955,6 +967,8 @@
     "remoteStatus": {
       "label": "Trạng thái đồng bộ",
       "refresh": "Làm mới",
+      "checkingFiles": "Đang kiểm tra tệp… {{checked}} trên {{total}}",
+      "reconcileResult_other": "Đã thêm {{count}} bài hát, thiếu {{missing}}",
       "upToDate": "Đã đồng bộ",
       "publishing": "Đang đồng bộ…",
       "offline": "Ngoại tuyến – đã lưu thay đổi trên thiết bị này",

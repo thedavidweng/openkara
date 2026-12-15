@@ -24,8 +24,10 @@ func phoneRemoteSettings(store *appstate.Store, theme uikit.Theme) {
 			syncing = false
 		}
 	})
-	settingRow(store, "settings.phoneRemote.enable", "settings.phoneRemote.description", func() {
-		switchControl(store, tr(store, "settings.phoneRemote.enable"), enabled)
+	section(store, "", func() {
+		settingRow(store, "settings.phoneRemote.enable", "settings.phoneRemote.description", func() {
+			switchControl(store, tr(store, "settings.phoneRemote.enable"), enabled)
+		})
 	})
 	watchChanges(enabled.Get, func(value, _ bool) {
 		if !syncing {

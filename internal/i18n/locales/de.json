@@ -118,11 +118,7 @@
     "sync": {
       "upToDate": "Auf dem neuesten Stand",
       "publishing": "Wird hochgeladen",
-      "offline": "Nicht verbunden",
-      "choiceNeeded": "Auswahl erforderlich",
-      "keepThisMac": "Änderungen auf diesem Mac behalten",
-      "keepThisComputer": "Änderungen auf diesem Computer behalten",
-      "useOtherDevice": "Bibliothek des anderen Geräts verwenden"
+      "offline": "Nicht verbunden"
     }
   },
   "toolbar": {
@@ -268,7 +264,12 @@
     "separationComplete": "Trennung abgeschlossen",
     "separationFailed": "Trennung fehlgeschlagen",
     "batchSeparationComplete": "Stapeltrennung abgeschlossen",
-    "batchSeparationSummary": "{{done}} fertig, {{failed}} fehlgeschlagen"
+    "batchSeparationSummary": "{{done}} fertig, {{failed}} fehlgeschlagen",
+    "tactileIntro": {
+      "title": "Neues taktiles Design ausprobieren",
+      "message": "Steuerelemente erhalten Tiefe und Licht. Wechseln Sie jederzeit in Einstellungen › Allgemein zurück.",
+      "action": "Ausprobieren"
+    }
   },
   "queue": {
     "title": "Warteschlange",
@@ -607,7 +608,11 @@
       "folder": "Ordner",
       "icloudSection": "Synchronisierung",
       "addLibraryTitle": "Bibliothek hinzufügen",
-      "addAction": "Hinzufügen"
+      "addAction": "Hinzufügen",
+      "googleDriveSignInNotConfigured": "Dieser Build enthält keine Google-Drive-Anmeldung.",
+      "driveNeedsAllFilesAccess": "Diese Bibliothek benötigt Zugriff auf alle Dateien in ihrem Google-Drive-Ordner. Autorisieren Sie sie neu, um die Synchronisation fortzusetzen.",
+      "snapshotChoiceNeeded": "Google Drive enthält in diesem Ordner mehrere openkara.db-Dateien. Wählen Sie aus, welche Kopie diese Bibliothek verwenden soll.",
+      "useSnapshotCopy": "Diese Kopie verwenden"
     },
     "stemMode": {
       "label": "Stem-Trennungsmodus",
@@ -711,6 +716,12 @@
       "system": "Systemeinstellung",
       "light": "Hell",
       "dark": "Dunkel"
+    },
+    "uiStyle": {
+      "label": "Oberflächenstil",
+      "description": "Klassisch ist flach. Taktil verleiht Steuerelementen Licht, Tiefe und weiche Schatten.",
+      "classic": "Klassisch",
+      "tactile": "Taktil"
     },
     "outputDevice": {
       "label": "Ausgabegerät",
@@ -844,6 +855,8 @@
       "checkButton": "Bibliotheksintegrität prüfen",
       "reportTitle": "Bericht zur Bibliotheksintegrität",
       "checkedLocal": "{{count}} lokale Songs geprüft",
+      "checkedRemote_one": "{{count}} Remote-Songs geprüft",
+      "checkedRemote_other": "{{count}} Remote-Songs geprüft",
       "skippedRemote": "{{count}} Remote-Songs übersprungen",
       "allClean": "Keine Probleme gefunden",
       "missingPrimary": "Fehlende primäre Medien",
@@ -956,6 +969,9 @@
     "remoteStatus": {
       "label": "Synchronisierungsstatus",
       "refresh": "Aktualisieren",
+      "checkingFiles": "Dateien werden geprüft… {{checked}} von {{total}}",
+      "reconcileResult_one": "{{count}} Songs hinzugefügt, {{missing}} fehlen",
+      "reconcileResult_other": "{{count}} Songs hinzugefügt, {{missing}} fehlen",
       "upToDate": "Auf dem neuesten Stand",
       "publishing": "Wird hochgeladen…",
       "offline": "Offline – Änderungen auf diesem Gerät gespeichert",

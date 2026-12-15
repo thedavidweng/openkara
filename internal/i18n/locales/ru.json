@@ -118,11 +118,7 @@
     "sync": {
       "upToDate": "Синхронизировано",
       "publishing": "Отправка изменений",
-      "offline": "Нет подключения",
-      "choiceNeeded": "Выберите версию",
-      "keepThisMac": "Сохранить изменения с этого Mac",
-      "keepThisComputer": "Сохранить изменения с этого компьютера",
-      "useOtherDevice": "Использовать библиотеку с другого устройства"
+      "offline": "Нет подключения"
     }
   },
   "toolbar": {
@@ -270,7 +266,12 @@
     "separationComplete": "Разделение завершено",
     "separationFailed": "Не удалось разделить",
     "batchSeparationComplete": "Пакетное разделение завершено",
-    "batchSeparationSummary": "Готово: {{done}}, с ошибкой: {{failed}}"
+    "batchSeparationSummary": "Готово: {{done}}, с ошибкой: {{failed}}",
+    "tactileIntro": {
+      "title": "Попробуйте новый тактильный дизайн",
+      "message": "Элементы управления обретают глубину и свет. Вернуться можно в любой момент: Настройки › Основные.",
+      "action": "Попробовать"
+    }
   },
   "queue": {
     "title": "Очередь",
@@ -609,7 +610,11 @@
       "folder": "Папка",
       "icloudSection": "Синхронизация",
       "addLibraryTitle": "Добавить библиотеку",
-      "addAction": "Добавить"
+      "addAction": "Добавить",
+      "googleDriveSignInNotConfigured": "В этой сборке не настроен вход в Google Drive.",
+      "driveNeedsAllFilesAccess": "Этой библиотеке нужен доступ ко всем файлам в её папке Google Drive. Повторно авторизуйте её, чтобы продолжить синхронизацию.",
+      "snapshotChoiceNeeded": "В этой папке Google Drive несколько файлов openkara.db. Выберите копию, которую должна использовать эта библиотека.",
+      "useSnapshotCopy": "Использовать эту копию"
     },
     "stemMode": {
       "label": "Режим разделения на дорожки",
@@ -713,6 +718,12 @@
       "system": "Системная",
       "light": "Светлая",
       "dark": "Тёмная"
+    },
+    "uiStyle": {
+      "label": "Стиль интерфейса",
+      "description": "Классический — плоский. Тактильный добавляет элементам управления свет, глубину и мягкие тени.",
+      "classic": "Классический",
+      "tactile": "Тактильный"
     },
     "outputDevice": {
       "label": "Устройство вывода",
@@ -846,6 +857,10 @@
       "checkButton": "Проверить целостность библиотеки",
       "reportTitle": "Отчёт о целостности библиотеки",
       "checkedLocal": "Проверено локальных песен: {{count}}",
+      "checkedRemote_one": "Проверено удалённых песен: {{count}}",
+      "checkedRemote_few": "Проверено удалённых песен: {{count}}",
+      "checkedRemote_many": "Проверено удалённых песен: {{count}}",
+      "checkedRemote_other": "Проверено удалённых песен: {{count}}",
       "skippedRemote": "Пропущено удалённых песен: {{count}}",
       "allClean": "Проблем не найдено",
       "missingPrimary": "Отсутствует основной медиафайл",
@@ -958,6 +973,11 @@
     "remoteStatus": {
       "label": "Состояние синхронизации",
       "refresh": "Обновить",
+      "checkingFiles": "Проверка файлов… {{checked}} из {{total}}",
+      "reconcileResult_one": "Добавлено песен: {{count}}, отсутствует: {{missing}}",
+      "reconcileResult_few": "Добавлено песен: {{count}}, отсутствует: {{missing}}",
+      "reconcileResult_many": "Добавлено песен: {{count}}, отсутствует: {{missing}}",
+      "reconcileResult_other": "Добавлено песен: {{count}}, отсутствует: {{missing}}",
       "upToDate": "Синхронизировано",
       "publishing": "Отправка изменений…",
       "offline": "Нет подключения. Изменения сохранены на этом устройстве",

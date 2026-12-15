@@ -118,11 +118,7 @@
     "sync": {
       "upToDate": "Güncel",
       "publishing": "Değişiklikler gönderiliyor",
-      "offline": "Çevrimdışı",
-      "choiceNeeded": "Seçim gerekiyor",
-      "keepThisMac": "Bu Mac’teki değişiklikleri sakla",
-      "keepThisComputer": "Bu bilgisayardaki değişiklikleri sakla",
-      "useOtherDevice": "Diğer aygıttaki kitaplığı kullan"
+      "offline": "Çevrimdışı"
     }
   },
   "toolbar": {
@@ -268,7 +264,12 @@
     "separationComplete": "Ayırma tamamlandı",
     "separationFailed": "Ayırma başarısız oldu",
     "batchSeparationComplete": "Toplu ayırma tamamlandı",
-    "batchSeparationSummary": "{{done}} tamamlandı, {{failed}} başarısız"
+    "batchSeparationSummary": "{{done}} tamamlandı, {{failed}} başarısız",
+    "tactileIntro": {
+      "title": "Yeni dokunsal tasarımı deneyin",
+      "message": "Denetimler derinlik ve ışık kazanır. Ayarlar › Genel yolundan istediğiniz zaman geri dönebilirsiniz.",
+      "action": "Dene"
+    }
   },
   "queue": {
     "title": "Kuyruk",
@@ -607,7 +608,11 @@
       "folder": "Klasör",
       "icloudSection": "Eşzamanlama",
       "addLibraryTitle": "Kitaplık ekle",
-      "addAction": "Ekle"
+      "addAction": "Ekle",
+      "googleDriveSignInNotConfigured": "Bu derlemede Google Drive oturum açma yapılandırılmamış.",
+      "driveNeedsAllFilesAccess": "Bu kitaplığın Google Drive klasöründeki tüm dosyalara erişmesi gerekiyor. Eşitlemeye devam etmek için yeniden yetkilendirin.",
+      "snapshotChoiceNeeded": "Google Drive bu klasörde birden fazla openkara.db içeriyor. Bu kitaplığın hangi kopyayı kullanacağını seçin.",
+      "useSnapshotCopy": "Bu kopyayı kullan"
     },
     "stemMode": {
       "label": "Katman Ayırma Modu",
@@ -711,6 +716,12 @@
       "system": "Sistem",
       "light": "Açık",
       "dark": "Koyu"
+    },
+    "uiStyle": {
+      "label": "Arayüz stili",
+      "description": "Klasik düzdür. Dokunsal, denetimlere ışık, derinlik ve yumuşak gölgeler katar.",
+      "classic": "Klasik",
+      "tactile": "Dokunsal"
     },
     "outputDevice": {
       "label": "Çıkış Aygıtı",
@@ -844,6 +855,8 @@
       "checkButton": "Kitaplık bütünlüğünü denetle",
       "reportTitle": "Kitaplık Bütünlük Raporu",
       "checkedLocal": "{{count}} yerel şarkı denetlendi",
+      "checkedRemote_one": "{{count}} uzak şarkı denetlendi",
+      "checkedRemote_other": "{{count}} uzak şarkı denetlendi",
       "skippedRemote": "{{count}} uzak şarkı atlandı",
       "allClean": "Sorun bulunamadı",
       "missingPrimary": "Eksik Birincil Medya",
@@ -956,6 +969,9 @@
     "remoteStatus": {
       "label": "Eşzamanlama durumu",
       "refresh": "Yenile",
+      "checkingFiles": "Dosyalar denetleniyor… {{checked}}/{{total}}",
+      "reconcileResult_one": "{{count}} şarkı eklendi, {{missing}} eksik",
+      "reconcileResult_other": "{{count}} şarkı eklendi, {{missing}} eksik",
       "upToDate": "Güncel",
       "publishing": "Değişiklikler gönderiliyor…",
       "offline": "Çevrimdışı · Değişiklikler bu aygıta kaydedildi",
