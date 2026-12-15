@@ -29,26 +29,35 @@ type bannerSpec struct {
 	dismissKey string
 }
 
-// BannerHost renders independent bootstrap and runtime banners together, as
-// the React shell does, plus at most one higher-priority library/remote banner.
+// BannerHost renders the single highest-priority banner that is currently
+// applicable and not dismissed.
 func BannerHost(store *appstate.Store) ui.Element {
 	root := ui.Column().Style(style.Width(style.Fill))
 	root.Children(func() {
-		renderBannerDynamic(store, func() *bannerSpec { return priorityBannerSpec(store) })
-		renderBannerDynamic(store, func() *bannerSpec { return replacementBannerSpec(store) })
-		renderBannerDynamic(store, func() *bannerSpec { return bootstrapBannerSpec(store) })
-		renderBannerDynamic(store, func() *bannerSpec { return runtimeBannerSpec(store) })
-		renderBannerDynamic(store, func() *bannerSpec { return streamingBannerSpec(store) })
+		ui.Dynamic(func() {
+			if spec := activeBannerSpec(store); spec != nil {
+				bannerView(store, *spec)
+			}
+		})
 	})
 	return root
 }
 
-func renderBannerDynamic(store *appstate.Store, spec func() *bannerSpec) {
-	ui.Dynamic(func() {
-		if value := spec(); value != nil && !slices.Contains(store.DismissedBanners.Get(), value.dismissKey) {
-			bannerView(store, *value)
+func activeBannerSpec(store *appstate.Store) *bannerSpec {
+	dismissed := store.DismissedBanners.Get()
+	for _, candidate := range []func(*appstate.Store) *bannerSpec{
+		priorityBannerSpec,
+		streamingBannerSpec,
+		bootstrapBannerSpec,
+		runtimeBannerSpec,
+		replacementBannerSpec,
+	} {
+		spec := candidate(store)
+		if spec != nil && !(spec.dismissKey != "" && slices.Contains(dismissed, spec.dismissKey)) {
+			return spec
 		}
-	})
+	}
+	return nil
 }
 
 func priorityBannerSpec(store *appstate.Store) *bannerSpec {
@@ -59,6 +68,15 @@ func priorityBannerSpec(store *appstate.Store) *bannerSpec {
 			spec.actionFn = store.CheckUpdates
 		}
 		return spec
+	}
+	if store.RemoteState.Get() == remote.StateChoiceNeeded && remoteSnapshotChoicePending(store) {
+		return &bannerSpec{
+			title: tr(store, "settings.remoteStatus.choiceNeeded"), message: tr(store, "settings.library.snapshotChoiceNeeded"),
+			actionLabel: tr(store, "settings.streaming.replacementNotice.openSettings"), actionFn: func() {
+				store.SettingsTab.Set(appstate.SettingsTabLibrary)
+				store.SettingsOpen.Set(true)
+			},
+		}
 	}
 	if store.RemoteState.Get() == remote.StateChoiceNeeded {
 		keepKey, useKey := "settings.remoteDiagnostics.conflictKeepLocal", "settings.remoteDiagnostics.conflictUseRemote"
@@ -117,8 +135,25 @@ func bootstrapBannerSpec(store *appstate.Store) *bannerSpec {
 		spec.title, spec.progress = tr(store, "bootstrap.downloadingModel"), byteProgress(bootstrap.DownloadedBytes, bootstrap.TotalBytes)
 	case model.ModelBootstrapOutdated:
 		spec.title, spec.message = tr(store, "bootstrap.outdatedModel"), tr(store, "bootstrap.outdatedModelHint")
-		spec.actionLabel = tr(store, "bootstrap.openSettingsToUpgrade")
-		spec.actionFn = func() { store.SettingsTab.Set(appstate.SettingsTabSeparation); store.SettingsOpen.Set(true) }
+		spec.actionLabel = tr(store, "settings.modelUpdate.updateButton")
+		spec.actionFn = func() {
+			if store.Services == nil || store.Services.Separator == nil {
+				return
+			}
+			variant := model.ModelVariantHtdemucs
+			if store.Services.Config != nil {
+				cfg := store.Services.Config.Config()
+				variant = cfg.EffectiveModelVariant()
+			}
+			store.Run(tr(store, "settings.modelUpdate.updateButton"), func(ctx context.Context) error {
+				if err := store.Services.Separator.DeleteModel(ctx, variant); err != nil {
+					return err
+				}
+				return store.Services.Separator.EnsureModel(ctx, variant)
+			})
+		}
+		spec.secondaryLabel = tr(store, "settings.streaming.replacementNotice.openSettings")
+		spec.secondaryFn = func() { store.SettingsTab.Set(appstate.SettingsTabSeparation); store.SettingsOpen.Set(true) }
 	case model.ModelBootstrapFailed:
 		message := tr(store, "bootstrap.unknownError")
 		if bootstrap.Error != nil {
@@ -168,9 +203,6 @@ func runtimeBannerSpec(store *appstate.Store) *bannerSpec {
 	case model.RuntimeActivationFailedPreviousRestored:
 		spec.title, spec.alert = tr(store, "settings.runtime.banner.activationFailed"), true
 		spec.dismissKey = "runtime_activation_failed:" + status.Version
-	case model.RuntimeMissing:
-		spec.title, spec.message = tr(store, "settings.runtime.banner.runtimeRequired"), tr(store, "settings.runtime.banner.runtimeRequiredHint")
-		spec.dismissKey = "runtime_required"
 	case model.RuntimeDownloading, model.RuntimeDownloadingCandidate:
 		titleKey := "settings.runtime.banner.downloadingRuntime"
 		if status.State == model.RuntimeDownloadingCandidate {
@@ -230,10 +262,10 @@ func bannerView(store *appstate.Store, spec bannerSpec) {
 				}
 			})
 			if spec.secondaryLabel != "" {
-				ui.Button(spec.secondaryLabel).OnClick(spec.secondaryFn).Style(style.MinHeight(24))
+				uikit.PlainButton(spec.secondaryLabel).OnClick(spec.secondaryFn).Style(style.MinHeight(24))
 			}
 			if spec.actionLabel != "" {
-				ui.PrimaryButton(spec.actionLabel).OnClick(spec.actionFn).Style(style.MinHeight(24))
+				uikit.PrimaryButton(spec.actionLabel).OnClick(spec.actionFn).Style(style.MinHeight(24))
 			}
 			if spec.dismissKey != "" {
 				close := tr(store, "common.close")

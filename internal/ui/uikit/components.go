@@ -30,7 +30,7 @@ func Col(gap float32, children ...Child) ui.Element {
 func Card(theme Theme, children ...Child) ui.Element {
 	card := ui.Column().Style(
 		style.Background(theme.Surface), style.BorderWidth(1), style.BorderColor(theme.Border),
-		style.Radius(theme.Radius.LG), style.Padding(theme.Spacing.LG), style.Gap(theme.Spacing.MD),
+		style.Radius(theme.Radius.LG), style.Padding(theme.Spacing.LG), style.Gap(theme.Spacing.MD), Tactilely(Panel),
 	)
 	return card.Children(emit(children))
 }
@@ -133,7 +133,21 @@ func buttonStyle(theme Theme, variant ButtonVariant, size ButtonSize) style.Attr
 	case ButtonIcon:
 		base = append(base, style.Width(height), style.Padding(0), style.Justify(style.Center), style.Background(style.Transparent), style.TextColor(theme.TextDim), style.Hover(style.Background(theme.GhostHover), style.TextColor(theme.Text)))
 	}
-	return style.Of(base...)
+	return style.Of(append(base, tactileButton(theme, variant))...)
+}
+
+func tactileButton(theme Theme, variant ButtonVariant) style.Attr {
+	switch variant {
+	case ButtonPrimary:
+		return Tactilely(Emphasis(theme.ControlPrimary))
+	case ButtonSecondary:
+		return Tactilely(Raised)
+	case ButtonAccent:
+		return Tactilely(Emphasis(theme.Accent))
+	case ButtonDanger:
+		return Tactilely(Emphasis(theme.Danger))
+	}
+	return Pressable
 }
 
 func Btn[V ui.StringValue](theme Theme, label V, variant ButtonVariant, onClick func()) ui.Element {
@@ -292,7 +306,7 @@ func Badge[V ui.StringValue](theme Theme, label V, variant BadgeVariant) ui.Elem
 	case BadgeDanger:
 		fg, bg = theme.Danger, theme.DangerSoft
 	}
-	return ui.Text(label).Style(style.FontSize(theme.Type.Caption), style.FontWeight(style.Medium), style.TextColor(fg), style.Background(bg), style.Padding(2, 7), style.Radius(theme.Radius.Pill), style.NoShrink(true))
+	return ui.Text(label).Style(style.FontSize(theme.Type.Caption), style.FontWeight(style.Medium), style.TextColor(fg), style.Background(bg), style.Padding(2, 7), style.Radius(theme.Radius.Pill), style.NoShrink(true), Tactilely(Chip(fg)))
 }
 
 func EmptyState(theme Theme, icon IconName, title, body string) ui.Element {
@@ -307,18 +321,9 @@ func EmptyState(theme Theme, icon IconName, title, body string) ui.Element {
 
 func Spinner(theme Theme) ui.Element { return ui.Spinner().Style(style.TextColor(theme.Accent)) }
 
-type SliderOptions struct {
-	Orientation ui.Orientation
-	Step        float64
-	LargeStep   float64
-	Label       string
-	Width       float32
-	Height      float32
-}
-
 func TextField(theme Theme, value *ui.Signal[string], placeholder string) *ui.TextInputElement {
 	field := ProtectTextInput(ui.TextInput(value).Placeholder(placeholder))
-	field.Style(style.Background(theme.SurfaceRaised), style.TextColor(theme.Text), style.BorderColor(theme.Border), style.Radius(theme.Radius.MD), style.FontSize(theme.Type.Body), style.Padding(5, 8))
+	field.Style(style.Background(theme.SurfaceRaised), style.TextColor(theme.Text), style.BorderColor(theme.Border), style.Radius(theme.Radius.MD), style.FontSize(theme.Type.Body), style.Padding(5, 8), Tactilely(Well))
 	return field
 }
 

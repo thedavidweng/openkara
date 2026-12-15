@@ -10,6 +10,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/thedavidweng/openkara/internal/model"
 	appstate "github.com/thedavidweng/openkara/internal/ui/state"
+	"github.com/thedavidweng/openkara/internal/ui/uikit"
 	textlanguage "golang.org/x/text/language"
 	"golang.org/x/text/message"
 )
@@ -63,7 +64,7 @@ func openSongInfo(songID string, song *model.Song, editable bool) {
 }
 
 func dialogShell(width float32, panel ui.Element, title string, body, footer func()) {
-	panel.Label(title).Style(style.Width(width), style.MaxWidth(width), style.Padding(18), style.Gap(12))
+	panel.Label(title).Style(style.Width(width), style.MaxWidth(width), style.Padding(18), style.Gap(12), uikit.Dialog)
 	ui.Text(title).Style(style.FontSize(15), style.FontWeight(style.Semibold))
 	if body != nil {
 		ui.Column().Style(style.Width(style.Fill), style.Gap(9)).Children(body)
@@ -97,15 +98,15 @@ func DialogHost(store *appstate.Store) ui.Element {
 			dialogShell(390, panel, d.title, func() {
 				ui.Text(d.message).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted), style.LineHeight(1.3))
 			}, func() {
-				ui.Button(tr(store, "common.cancel")).OnClick(close)
-				button := ui.Button(d.confirm).OnClick(func() {
+				uikit.PlainButton(tr(store, "common.cancel")).OnClick(close)
+				button := uikit.PlainButton(d.confirm).OnClick(func() {
 					close()
 					if d.onConfirm != nil {
 						d.onConfirm()
 					}
 				})
 				if d.danger {
-					button.Style(style.TextColor(style.Palette.Danger))
+					button.Style(uikit.Destructive)
 				}
 			})
 		})
@@ -122,8 +123,8 @@ func DialogHost(store *appstate.Store) ui.Element {
 				input := ui.TextInput(value).Placeholder(d.placeholder).OnSubmit(submit)
 				input.Label(d.title).Style(style.Width(style.Fill)).Focus()
 			}, func() {
-				ui.Button(tr(store, "common.cancel")).OnClick(close)
-				ui.PrimaryButton(d.submit).OnClick(submit)
+				uikit.PlainButton(tr(store, "common.cancel")).OnClick(close)
+				uikit.PrimaryButton(d.submit).OnClick(submit)
 			})
 		})
 		ui.DialogFor(importCdgChoiceDialog, func(d *importCdgChoiceRequest, panel ui.Element) {
@@ -189,7 +190,7 @@ func importCdgChoiceSheet(store *appstate.Store, d *importCdgChoiceRequest, pane
 			}
 		})
 	}, func() {
-		ui.Button(tr(store, "library.importCdgChoice.skip")).OnClick(close)
+		uikit.PlainButton(tr(store, "library.importCdgChoice.skip")).OnClick(close)
 	})
 }
 
@@ -231,12 +232,12 @@ func songSeparationPropertiesRow(store *appstate.Store, song *model.Song) {
 				if ok && status.State == model.SeparationCompleted && song.IsSeparable() && !song.IsMediaG() {
 					ui.Row().Style(style.Align(style.Center), style.Gap(6), style.Wrap(true)).Children(func() {
 						if status.StemPaths.Drums == nil {
-							ui.Button(store.TD("songProperties.upgradeToFourStem")).OnClick(func() { upgradeSongToFourStem(store, *song) })
+							uikit.PlainButton(store.TD("songProperties.upgradeToFourStem")).OnClick(func() { upgradeSongToFourStem(store, *song) })
 						} else {
-							ui.Button(store.TD("songProperties.downgradeToTwoStem")).OnClick(func() { compressSongToTwoStem(store, *song) })
+							uikit.PlainButton(store.TD("songProperties.downgradeToTwoStem")).OnClick(func() { compressSongToTwoStem(store, *song) })
 						}
 						ui.Show(func() bool { return !showReSeparate.Get() }, func() {
-							ui.Button(store.TD("songProperties.reSeparate")).OnClick(func() {
+							uikit.PlainButton(store.TD("songProperties.reSeparate")).OnClick(func() {
 								if status.StemPaths.Drums != nil {
 									modeIndex.Set(1)
 								} else {
@@ -249,8 +250,8 @@ func songSeparationPropertiesRow(store *appstate.Store, song *model.Song) {
 					ui.Show(showReSeparate.Get, func() {
 						ui.Row().Style(style.Align(style.Center), style.Gap(6), style.Wrap(true)).Children(func() {
 							ui.Text(store.TD("songProperties.reSeparateAs")).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted))
-							ui.Segmented(modeIndex, tr(store, "songProperties.twoStem"), tr(store, "songProperties.fourStem")).Label(tr(store, "songProperties.reSeparateAs"))
-							ui.PrimaryButton(store.TD("songProperties.confirm")).OnClick(func() {
+							uikit.Segmented(uikit.AdaptiveTheme(), modeIndex, tr(store, "songProperties.reSeparateAs"), tr(store, "songProperties.twoStem"), tr(store, "songProperties.fourStem"))
+							uikit.PrimaryButton(store.TD("songProperties.confirm")).OnClick(func() {
 								mode := model.StemModeTwo
 								if modeIndex.Peek() == 1 {
 									mode = model.StemModeFour
@@ -333,7 +334,7 @@ func songInfoSheet(store *appstate.Store, d *songInfoRequest, panel ui.Element) 
 			fieldRow(tr(store, "songEdit.artistLabel"), artist, tr(store, "songEdit.artistPlaceholder"))
 			fieldRow(tr(store, "settings.language.label"), language, "")
 			ui.Row().Style(style.Align(style.Center), style.Gap(8)).Children(func() {
-				ui.Switch(instrumental, "").Label(tr(store, "songProperties.instrumental"))
+				uikit.Switch(uikit.AdaptiveTheme(), instrumental, tr(store, "songProperties.instrumental"), nil)
 				ui.Text(store.TD("songProperties.instrumental")).Style(style.FontSize(12))
 			})
 		} else if song != nil {
@@ -351,7 +352,7 @@ func songInfoSheet(store *appstate.Store, d *songInfoRequest, panel ui.Element) 
 				ui.Row().Style(style.Width(style.Fill), style.Gap(12), style.Align(style.Center)).Children(func() {
 					ui.Text(tr(store, "songProperties.instrumental")).Style(style.Width(105), style.FontSize(11), style.TextColor(style.Palette.TextMuted), style.NoShrink(true))
 					ui.Row().Style(style.Grow(1), style.Justify(style.End)).Children(func() {
-						ui.Switch(instrumental, "").Label(tr(store, "songProperties.instrumental"))
+						uikit.Switch(uikit.AdaptiveTheme(), instrumental, tr(store, "songProperties.instrumental"), nil)
 					})
 				})
 			}
@@ -379,7 +380,7 @@ func songInfoSheet(store *appstate.Store, d *songInfoRequest, panel ui.Element) 
 		})
 	}, func() {
 		if store.Services != nil && store.Services.Library != nil {
-			ui.Button(store.TD("library.revealSongFile")).OnClick(func() {
+			uikit.PlainButton(store.TD("library.revealSongFile")).OnClick(func() {
 				store.Run(tr(store, "songInfo.title"), func(ctx context.Context) error { return store.Services.Library.RevealSong(ctx, d.songID) })
 			})
 		}
@@ -387,12 +388,12 @@ func songInfoSheet(store *appstate.Store, d *songInfoRequest, panel ui.Element) 
 		if d.editable {
 			closeLabel = store.TD("common.cancel")
 		}
-		closeButton := ui.Button(closeLabel).OnClick(close)
+		closeButton := uikit.PlainButton(closeLabel).OnClick(close)
 		if !d.editable {
 			closeButton.Focus()
 		}
 		if d.editable {
-			ui.PrimaryButton(store.TD("common.save")).OnClick(func() {
+			uikit.PrimaryButton(store.TD("common.save")).OnClick(func() {
 				close()
 				saveSongInfo(store, d.songID, title.Peek(), artist.Peek(), language.Peek(), instrumental.Peek())
 			})

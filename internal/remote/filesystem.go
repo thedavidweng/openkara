@@ -153,7 +153,75 @@ func (s *FileStore) ListDirs(ctx context.Context, objectPath string) ([]Dir, err
 	return out, nil
 }
 
+func (s *FileStore) ListFiles(ctx context.Context, objectPath string, pageSize int, yield func([]ListedFile) error) error {
+	if err := validatePrefix(objectPath); err != nil {
+		return err
+	}
+	p, err := s.path(objectPath)
+	if err != nil {
+		return err
+	}
+	pageSize = listFilesPageSize(pageSize)
+	page := make([]ListedFile, 0, pageSize)
+	flush := func() error {
+		if len(page) == 0 {
+			return nil
+		}
+		out := append([]ListedFile(nil), page...)
+		page = page[:0]
+		return yield(out)
+	}
+	walkErr := filepath.WalkDir(p, func(path string, entry os.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if !entry.Type().IsRegular() {
+			return nil
+		}
+		info, err := entry.Info()
+		if err != nil {
+			return err
+		}
+		rel, err := filepath.Rel(s.Root, path)
+		if err != nil {
+			return err
+		}
+		page = append(page, ListedFile{Path: filepath.ToSlash(rel), Size: info.Size(), Revision: fileRev(info.Size(), info.ModTime().UnixNano())})
+		if len(page) == pageSize {
+			return flush()
+		}
+		return nil
+	})
+	if os.IsNotExist(walkErr) {
+		return ErrNotFound
+	}
+	if walkErr != nil {
+		return walkErr
+	}
+	return flush()
+}
+
 func (s *FileStore) Delete(ctx context.Context, objectPath string) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if objectPath == "" {
+		return s.DeleteFolderIfEmpty(ctx, objectPath)
+	}
+	p, err := s.path(objectPath)
+	if err != nil {
+		return err
+	}
+	if err := os.Remove(p); err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	return nil
+}
+
+func (s *FileStore) DeleteFolderIfEmpty(ctx context.Context, objectPath string) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -164,7 +232,13 @@ func (s *FileStore) Delete(ctx context.Context, objectPath string) error {
 	if objectPath == "" {
 		p = s.Root
 	}
-	if err := os.RemoveAll(p); err != nil {
+	if err := os.Remove(p); err != nil {
+		if os.IsNotExist(err) {
+			return nil
+		}
+		if entries, readErr := os.ReadDir(p); readErr == nil && len(entries) != 0 {
+			return nil
+		}
 		return err
 	}
 	return nil

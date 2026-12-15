@@ -118,11 +118,7 @@
     "sync": {
       "upToDate": "最新の状態",
       "publishing": "変更を同期中",
-      "offline": "オフライン",
-      "choiceNeeded": "選択が必要",
-      "keepThisMac": "この Mac の変更を残す",
-      "keepThisComputer": "このコンピュータの変更を残す",
-      "useOtherDevice": "もう一方のデバイスのライブラリを使用"
+      "offline": "オフライン"
     }
   },
   "toolbar": {
@@ -267,7 +263,12 @@
     "separationComplete": "分離が完了しました",
     "separationFailed": "分離に失敗しました",
     "batchSeparationComplete": "一括分離が完了しました",
-    "batchSeparationSummary": "{{done}} 件完了、{{failed}} 件失敗"
+    "batchSeparationSummary": "{{done}} 件完了、{{failed}} 件失敗",
+    "tactileIntro": {
+      "title": "新しい質感デザインを試してみましょう",
+      "message": "コントロールに奥行きと光が加わります。設定 › 一般 からいつでも戻せます。",
+      "action": "試してみる"
+    }
   },
   "queue": {
     "title": "キュー",
@@ -606,7 +607,11 @@
       "folder": "フォルダ",
       "icloudSection": "同期",
       "addLibraryTitle": "ライブラリを追加",
-      "addAction": "追加"
+      "addAction": "追加",
+      "googleDriveSignInNotConfigured": "このビルドには Google Drive サインインが設定されていません。",
+      "driveNeedsAllFilesAccess": "このライブラリは Google Drive フォルダ内のすべてのファイルにアクセスする必要があります。同期を続けるには再認証してください。",
+      "snapshotChoiceNeeded": "このフォルダには複数の openkara.db が Google Drive にあります。このライブラリで使うコピーを選んでください。",
+      "useSnapshotCopy": "このコピーを使う"
     },
     "stemMode": {
       "label": "ステム分離モード",
@@ -710,6 +715,12 @@
       "system": "システム",
       "light": "ライト",
       "dark": "ダーク"
+    },
+    "uiStyle": {
+      "label": "UIスタイル",
+      "description": "クラシックはフラットな見た目です。質感はコントロールに光と奥行き、柔らかな影を加えます。",
+      "classic": "クラシック",
+      "tactile": "質感"
     },
     "outputDevice": {
       "label": "出力デバイス",
@@ -843,6 +854,7 @@
       "checkButton": "ライブラリの整合性を確認",
       "reportTitle": "ライブラリ整合性レポート",
       "checkedLocal": "{{count}} 件のローカル楽曲を確認しました",
+      "checkedRemote_other": "{{count}} 曲のリモート曲を確認済み",
       "skippedRemote": "{{count}} 件のリモート楽曲をスキップしました",
       "allClean": "問題は見つかりませんでした",
       "missingPrimary": "主要メディアが見つかりません",
@@ -955,6 +967,8 @@
     "remoteStatus": {
       "label": "同期状況",
       "refresh": "更新",
+      "checkingFiles": "ファイルを確認中… {{checked}}/{{total}}",
+      "reconcileResult_other": "追加 {{count}} 曲、不足 {{missing}} 件",
       "upToDate": "最新の状態",
       "publishing": "変更を同期中…",
       "offline": "オフライン（変更はこのデバイスに保存済み）",

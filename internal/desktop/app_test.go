@@ -23,6 +23,7 @@ import (
 	"github.com/thedavidweng/openkara/internal/library"
 	"github.com/thedavidweng/openkara/internal/model"
 	"github.com/thedavidweng/openkara/internal/separator"
+	"github.com/thedavidweng/openkara/internal/ui/settings"
 	appstate "github.com/thedavidweng/openkara/internal/ui/state"
 )
 
@@ -261,9 +262,8 @@ func TestAppEndToEnd(t *testing.T) {
 	if err != nil || len(waveform.Peaks) != 24 {
 		t.Fatalf("waveform: %v %+v", err, waveform)
 	}
-	cachedPeaks, err := rt.Services.Library.GetWaveformCache(ctx, song.Hash, 24)
-	if err != nil || len(cachedPeaks) != 24 {
-		t.Fatalf("runtime did not save waveform cache: %v %d", err, len(cachedPeaks))
+	if st, err := os.Stat(filepath.Join(appDataDir, "waveforms", song.Hash+"-24.f32")); err != nil || st.Size() != 24*4 {
+		t.Fatalf("runtime did not save waveform cache: %v", err)
 	}
 	if len(players()) != 1 {
 		t.Fatalf("headless players after load = %d", len(players()))
@@ -399,7 +399,7 @@ func TestFreshStartupChoosesOnboarding(t *testing.T) {
 		t.Fatalf("NewRuntime: %v", err)
 	}
 	defer func() { _ = rt.Close() }()
-	desktop := NewApp(rt, func(fn func()) { fn() })
+	desktop := NewApp(rt, (&queuedPoster{}).post)
 	if got := desktop.Store.ActiveView.Peek(); got != appstate.ViewOnboarding {
 		t.Fatalf("fresh startup view = %q, want %q", got, appstate.ViewOnboarding)
 	}
@@ -569,5 +569,62 @@ func TestMergeUploadStatusSnapshotReplacesPerSongState(t *testing.T) {
 	}
 	if existing["song-a"].State != model.UploadRunning {
 		t.Fatalf("input map mutated: %#v", existing)
+	}
+}
+
+func TestSettingsViewExposesAccessibilityTree(t *testing.T) {
+	store := appstate.NewStore(&app.Services{I18n: i18n.Must("en")}, func(fn func()) { fn() })
+	tt := ui.NewTester(func() { settings.View(store) }, 720, 560)
+	defer tt.Close()
+	tt.Frame()
+
+	if _, ok := tt.AccessNamed("Settings sections"); !ok {
+		t.Fatalf("settings view missing accessible sidebar; access=%+v", tt.AccessAll())
+	}
+	if _, ok := tt.AccessByRole(ui.RoleTreeItem, "Library"); !ok {
+		t.Fatalf("settings view missing accessible Library page item; access=%+v", tt.AccessAll())
+	}
+	if _, ok := tt.AccessByRole(ui.RoleTreeItem, "General"); !ok {
+		t.Fatalf("settings view missing accessible General page item; access=%+v", tt.AccessAll())
+	}
+	if got := tt.OwnedWrites(); len(got) != 0 {
+		t.Fatalf("settings view owned signal writes: %v", got)
+	}
+	if got := tt.Untracked(); len(got) != 0 {
+		t.Fatalf("settings view untracked signal reads: %v", got)
+	}
+}
+
+func TestRuntimeMissingNotifiesOnceViaInfoToast(t *testing.T) {
+	appData := t.TempDir()
+	// Pre-create a model file so BootstrapStartup stays in Outdated without hitting the network.
+	modelPath := filepath.Join(appData, "models", string(model.ModelVariantHtdemucs)+".onnx")
+	if err := os.MkdirAll(filepath.Dir(modelPath), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(modelPath, []byte("legacy"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	sep := separator.NewService(separator.ServiceOptions{AppDataDir: appData})
+	services := &app.Services{I18n: i18n.Must("en"), Separator: sep}
+	store := appstate.NewStore(services, func(fn func()) { fn() })
+	wireEvents(store)
+
+	if err := sep.BootstrapStartup(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	// Running BootstrapStartup a second time must not duplicate the info toast.
+	if err := sep.BootstrapStartup(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	toasts := store.Toasts.Peek()
+	found := 0
+	for _, toast := range toasts {
+		if toast.Kind == appstate.ToastInfo && toast.Title == store.T("settings.runtime.banner.runtimeRequired") {
+			found++
+		}
+	}
+	if found != 1 {
+		t.Fatalf("expected exactly 1 RuntimeMissing info toast, got %d (%+v)", found, toasts)
 	}
 }

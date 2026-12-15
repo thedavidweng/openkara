@@ -183,6 +183,17 @@ func (s *Service) authenticatedStore(provider model.RemoteProvider, cfg model.Re
 	return nil, "", nil, fmt.Errorf("unsupported provider %q", provider)
 }
 
+// ReauthorizationNeeded reports whether a Google Drive library credential is
+// known to lack the full-folder access current sync operations require.
+func (s *Service) ReauthorizationNeeded(libraryID string) bool {
+	lib := s.findLibrary(libraryID)
+	if lib == nil || lib.Provider == nil || *lib.Provider != model.RemoteProviderGoogleDrive {
+		return false
+	}
+	secret, err := loadOAuthSecret(s.creds, libraryID)
+	return err == nil && googleDriveSecretNeedsReauthorization(secret)
+}
+
 // ReauthorizeRemoteLibrary replaces the credentials of an existing remote
 // repository without changing its account or location.
 func (s *Service) ReauthorizeRemoteLibrary(ctx context.Context, libraryID string, candidate model.RemoteLibraryCandidate, connection model.RemoteConnectionConfig) (model.LibraryRegistrySnapshot, error) {
@@ -206,15 +217,19 @@ func (s *Service) ReauthorizeRemoteLibrary(ctx context.Context, libraryID string
 	if candidate.Provider != model.RemoteProviderWebDAV && current.AccountID != "" && account != current.AccountID {
 		return model.LibraryRegistrySnapshot{}, errors.New("remote authorization used a different account")
 	}
-	if _, _, err := store.Stat(ctx, snapshotObject); err != nil {
+	if _, _, err := store.Stat(ctx, snapshotObject); err != nil && !errors.Is(err, ErrChoiceNeeded) {
 		return model.LibraryRegistrySnapshot{}, err
 	}
+	// Retire the old runtime before replacing its state or credentials; an
+	// in-flight refresh must finish first, and late work on it must not restore
+	// object choices made under the old grant.
+	s.retireRuntime(libraryID)
 	if candidate.Provider == model.RemoteProviderWebDAV {
 		if err := saveWebDAVSecret(s.creds, libraryID, connection.CredentialKey, connection.WebDAVPassword); err != nil {
 			return model.LibraryRegistrySnapshot{}, err
 		}
 	} else if session != nil {
-		if err := saveOAuthSecret(s.creds, libraryID, oauthSecret{AccessToken: session.accessToken, RefreshToken: session.refreshToken, AccessTokenExpiresAtMS: session.expiresTokenMS}); err != nil {
+		if err := saveOAuthSecret(s.creds, libraryID, oauthSecret{AccessToken: session.accessToken, RefreshToken: session.refreshToken, AccessTokenExpiresAtMS: session.expiresTokenMS, Scope: session.scope}); err != nil {
 			return model.LibraryRegistrySnapshot{}, err
 		}
 	}
@@ -229,9 +244,18 @@ func (s *Service) ReauthorizeRemoteLibrary(ctx context.Context, libraryID string
 	}); err != nil {
 		return model.LibraryRegistrySnapshot{}, err
 	}
-	s.mu.Lock()
-	delete(s.libs, libraryID)
-	s.mu.Unlock()
+	// A background sync could have recreated a runtime with the old credentials
+	// while the registration update was in flight. Retire that runtime too.
+	s.retireRuntime(libraryID)
+	// Copies remembered under the old grant were picked without seeing the
+	// whole folder, so the new grant chooses again. Clear them only after the
+	// second retirement so a runtime recreated in the registration window cannot
+	// repopulate them afterwards.
+	state := loadState(s.statePath(libraryID))
+	state.ObjectIDs = nil
+	if err := saveState(s.statePath(libraryID), state); err != nil {
+		return model.LibraryRegistrySnapshot{}, err
+	}
 	return model.LibraryRegistrySnapshot{ActiveLibraryID: s.cfg.Config().ActiveLibraryID, Libraries: s.cfg.Config().Libraries}, nil
 }
 
@@ -274,7 +298,7 @@ func (s *Service) persistSessionCredentials(libraryID string, provider model.Rem
 		if session.provider != provider || session.state != model.RemoteAuthReady {
 			continue
 		}
-		_ = saveOAuthSecret(s.creds, libraryID, oauthSecret{AccessToken: session.accessToken, RefreshToken: session.refreshToken, AccessTokenExpiresAtMS: session.expiresTokenMS})
+		_ = saveOAuthSecret(s.creds, libraryID, oauthSecret{AccessToken: session.accessToken, RefreshToken: session.refreshToken, AccessTokenExpiresAtMS: session.expiresTokenMS, Scope: session.scope})
 	}
 }
 
@@ -314,10 +338,26 @@ func (s *Service) replaceRemoteRegistration(libraryID string, candidate model.Re
 	return updated, nil
 }
 
-func (s *Service) resetRuntime(libraryID string) {
+func (s *Service) retireRuntime(libraryID string) {
 	s.mu.Lock()
+	rt := s.libs[libraryID]
 	delete(s.libs, libraryID)
 	s.mu.Unlock()
+	if rt == nil {
+		return
+	}
+	// Serialize retirement with any check or publish already using the old
+	// credentials, then prevent late callers that already captured this runtime
+	// from committing its Drive choices or sync state.
+	rt.reconcileMu.Lock()
+	rt.mu.Lock()
+	rt.retired = true
+	rt.mu.Unlock()
+	rt.reconcileMu.Unlock()
+}
+
+func (s *Service) resetRuntime(libraryID string) {
+	s.retireRuntime(libraryID)
 }
 
 func (s *Service) RelocateRemoteLibrary(ctx context.Context, libraryID string, candidate model.RemoteLibraryCandidate, connection model.RemoteConnectionConfig) (model.LibraryRegistrySnapshot, error) {

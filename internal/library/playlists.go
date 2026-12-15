@@ -109,12 +109,6 @@ func (s *Service) AssignSingerToQueueEntry(ctx context.Context, entryID string, 
 }
 
 // Extra cache helpers exposed for sibling subsystems.
-func (s *Service) GetWaveformCache(ctx context.Context, songID string, buckets int) ([]float32, error) {
-	return withDB(s, func(db *cache.DB) ([]float32, error) { return db.GetWaveform(ctx, songID, buckets) })
-}
-func (s *Service) SaveWaveformCache(ctx context.Context, songID string, buckets int, peaks []float32) error {
-	return s.withDBErr(func(db *cache.DB) error { return db.SaveWaveform(ctx, songID, buckets, peaks) })
-}
 func (s *Service) GetStemsCache(ctx context.Context, songID string) (*cache.StemCacheEntry, error) {
 	return withDB(s, func(db *cache.DB) (*cache.StemCacheEntry, error) { return db.GetStems(ctx, songID) })
 }

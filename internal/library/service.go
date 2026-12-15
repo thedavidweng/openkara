@@ -16,13 +16,16 @@ import (
 )
 
 type Service struct {
-	cfg        *config.Manager
-	onUpdate   func(string)
-	onMutation func(string)
-	mu         sync.Mutex
-	root       *Root
-	db         *cache.DB
-	activeKey  string
+	cfg                       *config.Manager
+	onUpdate                  func(string)
+	onMutation                func(string)
+	remoteObjectExists        func(context.Context, string, string) (bool, error)
+	remoteObjectReader        func(context.Context, string) ([]byte, error)
+	remoteObjectDeletionQueue func(context.Context, string, []string) error
+	mu                        sync.Mutex
+	root                      *Root
+	db                        *cache.DB
+	activeKey                 string
 }
 
 func NewService(cfg *config.Manager) (*Service, error) {
@@ -34,6 +37,15 @@ func NewService(cfg *config.Manager) (*Service, error) {
 
 func (s *Service) SetUpdateHook(hook func(string))   { s.onUpdate = hook }
 func (s *Service) SetMutationHook(hook func(string)) { s.onMutation = hook }
+func (s *Service) SetRemoteObjectExistsHook(hook func(context.Context, string, string) (bool, error)) {
+	s.remoteObjectExists = hook
+}
+func (s *Service) SetRemoteObjectReader(read func(context.Context, string) ([]byte, error)) {
+	s.remoteObjectReader = read
+}
+func (s *Service) SetRemoteObjectDeletionQueue(queue func(context.Context, string, []string) error) {
+	s.remoteObjectDeletionQueue = queue
+}
 func (s *Service) notifyMutation(libraryID string) {
 	if s.onMutation != nil {
 		s.onMutation(libraryID)
@@ -228,29 +240,42 @@ func (s *Service) OpenActive() error {
 }
 
 func (s *Service) active() (root *Root, db *cache.DB, err error) {
+	root, db, _, err = s.activeWithID()
+	return root, db, err
+}
+
+func (s *Service) activeWithID() (root *Root, db *cache.DB, libraryID string, err error) {
+	root, db, library, err := s.activeWithLibrary()
+	if err != nil {
+		return nil, nil, "", err
+	}
+	return root, db, library.ID, nil
+}
+
+func (s *Service) activeWithLibrary() (root *Root, db *cache.DB, library model.RegisteredLibrary, err error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	c := s.cfg.Config()
 	active := c.ActiveLibrary()
 	if active == nil {
 		s.clearActiveLocked()
-		return nil, nil, &model.CommandError{Code: model.ErrLibraryUnavailable, Message: "no active library", Retryable: false, Fallback: model.FallbackShowEmptyState}
+		return nil, nil, model.RegisteredLibrary{}, &model.CommandError{Code: model.ErrLibraryUnavailable, Message: "no active library", Retryable: false, Fallback: model.FallbackShowEmptyState}
 	}
 	rootPath := active.RootPath
 	dbPath := ""
 	if active.Kind == model.LibraryKindRemote || active.Kind == model.LibraryKindSyncedFolder {
 		if active.CachedDBPath == nil || *active.CachedDBPath == "" {
 			s.clearActiveLocked()
-			return nil, nil, &model.CommandError{Code: model.ErrRemoteRepositoryUnavailable, Message: "remote repository is missing a cached working copy", Retryable: true, Fallback: model.FallbackShowEmptyState}
+			return nil, nil, model.RegisteredLibrary{}, &model.CommandError{Code: model.ErrRemoteRepositoryUnavailable, Message: "remote repository is missing a cached working copy", Retryable: true, Fallback: model.FallbackShowEmptyState}
 		}
 		dbPath = *active.CachedDBPath
 		if active.Kind == model.LibraryKindRemote {
 			rootPath = filepath.Dir(dbPath)
 		}
 	}
-	key := string(active.Kind) + "\x00" + rootPath + "\x00" + dbPath
+	key := active.ID + "\x00" + string(active.Kind) + "\x00" + rootPath + "\x00" + dbPath
 	if s.db != nil && s.root != nil && s.activeKey == key {
-		return s.root, s.db, nil
+		return s.root, s.db, *active, nil
 	}
 	s.clearActiveLocked()
 	root, err = OpenRoot(rootPath)
@@ -262,16 +287,38 @@ func (s *Service) active() (root *Root, db *cache.DB, err error) {
 		if active.Kind == model.LibraryKindRemote || active.Kind == model.LibraryKindSyncedFolder {
 			code = model.ErrRemoteRepositoryUnavailable
 		}
-		return nil, nil, &model.CommandError{Code: code, Message: err.Error(), Retryable: active.Kind == model.LibraryKindRemote, Fallback: model.FallbackShowEmptyState}
+		return nil, nil, model.RegisteredLibrary{}, &model.CommandError{Code: code, Message: err.Error(), Retryable: active.Kind == model.LibraryKindRemote, Fallback: model.FallbackShowEmptyState}
 	}
 	db, err = cache.Open(root.DBPath())
 	if err != nil {
-		return nil, nil, &model.CommandError{Code: model.ErrDatabaseUnavailable, Message: err.Error(), Retryable: true, Fallback: model.FallbackRefreshLibrary}
+		return nil, nil, model.RegisteredLibrary{}, &model.CommandError{Code: model.ErrDatabaseUnavailable, Message: err.Error(), Retryable: true, Fallback: model.FallbackRefreshLibrary}
 	}
-	libraryID := active.ID
-	db.SetMutationHook(func() { s.notifyMutation(libraryID) })
+	openedLibraryID := active.ID
+	db.SetMutationHook(func() { s.notifyMutation(openedLibraryID) })
+	if err := migrateCoverArtOut(root, db); err != nil {
+		_ = db.Close()
+		return nil, nil, model.RegisteredLibrary{}, &model.CommandError{Code: model.ErrDatabaseUnavailable, Message: err.Error(), Retryable: true, Fallback: model.FallbackRefreshLibrary}
+	}
 	s.root, s.db, s.activeKey = root, db, key
-	return root, db, nil
+	return root, db, *active, nil
+}
+
+// migrateCoverArtOut writes the covers an older library kept in its database
+// to artwork/ files. Covers that do not decode are dropped; write failures
+// stop the migration so no cover is lost.
+func migrateCoverArtOut(root *Root, db *cache.DB) error {
+	ctx := context.Background()
+	_, err := db.MigrateCoverArtOut(ctx, func(cover []byte) (*string, *string, error) {
+		d, err := GenerateArtworkDerivatives(root, cover)
+		if errors.Is(err, ErrInvalidCoverArt) {
+			return nil, nil, nil
+		}
+		if err != nil {
+			return nil, nil, err
+		}
+		return &d.ThumbPath, &d.PreviewPath, nil
+	})
+	return err
 }
 
 var supportedImportExtensions = map[string]bool{"mp3": true, "flac": true, "wav": true, "ogg": true, "m4a": true, "aac": true, "wma": true, "opus": true, "aiff": true, "aif": true, "cdg": true, "zip": true, "lrc": true, "ttml": true, "lys": true}
@@ -317,7 +364,7 @@ func (s *Service) RevealTargets(ctx context.Context, songID string) (model.Revea
 	if err != nil {
 		return model.RevealTargets{}, err
 	}
-	song, err := db.GetSongSummary(ctx, songID)
+	song, err := db.GetSong(ctx, songID)
 	if err != nil {
 		return model.RevealTargets{}, err
 	}
@@ -343,7 +390,7 @@ func (s *Service) GetSong(ctx context.Context, hash string) (*model.Song, error)
 	if e != nil {
 		return nil, e
 	}
-	song, err := db.GetSongSummary(ctx, hash)
+	song, err := db.GetSong(ctx, hash)
 	if err != nil || song == nil {
 		return nil, err
 	}

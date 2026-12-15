@@ -18,9 +18,8 @@ const (
 type CoverArtSize string
 
 const (
-	CoverArtThumb    CoverArtSize = "thumb"
-	CoverArtPreview  CoverArtSize = "preview"
-	CoverArtOriginal CoverArtSize = "original"
+	CoverArtThumb   CoverArtSize = "thumb"
+	CoverArtPreview CoverArtSize = "preview"
 )
 
 type Song struct {
@@ -35,7 +34,6 @@ type Song struct {
 	Artist             *string
 	Album              *string
 	DurationMS         int64
-	CoverArt           []byte
 	HasCoverArt        bool
 	ArtworkThumbPath   *string
 	ArtworkPreviewPath string

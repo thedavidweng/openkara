@@ -3,7 +3,6 @@ package shell
 import (
 	"context"
 	"fmt"
-	"runtime"
 	"slices"
 	"strings"
 	"time"
@@ -27,7 +26,7 @@ func rowOverlay() s.Color {
 // outline, a soft fill that deepens on hover.
 func softButton(theme uikit.Theme) s.Attr {
 	return s.Of(s.BorderWidth(0), s.Radius(8), s.Background(controlBG()), s.TextColor(theme.Text), s.Cursor(s.CursorPointer),
-		s.Hover(s.Background(theme.SelectedBg)), s.Pressed(s.Background(theme.SelectedBg)))
+		s.Hover(s.Background(theme.SelectedBg)), s.Pressed(s.Background(theme.SelectedBg)), uikit.Tactilely(uikit.Raised))
 }
 
 func sectionLabel(theme uikit.Theme, label string) ui.Element {
@@ -538,7 +537,7 @@ func songCover(store *appstate.Store, theme uikit.Theme, song model.Song) {
 	ui.Dynamic(func() {
 		appstate.CoverArtVersion.Get()
 		ui.Box().Style(s.Width(36), s.Height(36), s.NoShrink(true), s.Radius(6),
-			s.Background(rowOverlay()), s.Align(s.Center), s.Justify(s.Center), s.Overflow(s.Clip)).Children(func() {
+			s.Background(rowOverlay()), s.Align(s.Center), s.Justify(s.Center), s.Overflow(s.Clip), uikit.Artwork).Children(func() {
 			if bitmap := store.CoverBitmap(&song, model.CoverArtThumb); bitmap != nil {
 				ui.Image(bitmap).Fit(ui.Cover).Style(s.Width(36), s.Height(36))
 			} else {
@@ -562,6 +561,23 @@ func songDisplayArtist(store *appstate.Store, song model.Song) string {
 	return tr(store, "common.unknownArtist")
 }
 
+func songStemBadge(store *appstate.Store, theme uikit.Theme, status model.SeparationStatus) {
+	fourStem := status.StemPaths.Drums != nil
+	digits, key := "2", "sidebar.twoStem"
+	fg, bg := theme.Success, theme.SuccessSoft
+	if fourStem {
+		digits, key = "4", "sidebar.fourStem"
+		fg, bg = theme.Accent, theme.AccentSoft
+	}
+	label := tr(store, key)
+	ui.Box().Role(ui.RoleImage).Label(label).Tooltip(label).Style(
+		s.Width(18), s.Height(18), s.MinWidth(18), s.Radius(4), s.Background(bg),
+		s.Justify(s.Center), s.Align(s.Center), s.NoShrink(true), uikit.Tactilely(uikit.Chip(fg)),
+	).Children(func() {
+		txt(digits, 10, fg, s.FontWeight(s.Semibold), s.LineHeight(1))
+	})
+}
+
 func songTitleRow(store *appstate.Store, theme uikit.Theme, song model.Song) {
 	ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(6), s.MinWidth(0.01), s.NoShrink(true)).Children(func() {
 		ui.Dynamic(func() {
@@ -580,7 +596,7 @@ func songTitleRow(store *appstate.Store, theme uikit.Theme, song model.Song) {
 			if !hasStatus || status.State != model.SeparationCompleted {
 				return
 			}
-			txt(tr(store, "sidebar.separated"), 10, theme.Accent, s.FontWeight(s.Medium), s.LineHeight(1), s.Background(theme.AccentSoft), s.Padding(2, 5), s.Radius(4), s.NoShrink(true))
+			songStemBadge(store, theme, status)
 		})
 	})
 }
@@ -929,7 +945,11 @@ func activeSyncedLibraryID(store *appstate.Store) string {
 }
 
 func librarySyncStatus(store *appstate.Store, theme uikit.Theme) {
-	ui.Show(func() bool { return activeSyncedLibraryID(store) != "" && store.RemoteState.Get() != "" }, func() {
+	// A pending choice is shown once, in the window banner.
+	ui.Show(func() bool {
+		state := store.RemoteState.Get()
+		return activeSyncedLibraryID(store) != "" && state != "" && state != "choice_needed"
+	}, func() {
 		ui.Dynamic(func() {
 			key := "sidebar.sync.upToDate"
 			color := theme.TextDimmer
@@ -938,39 +958,17 @@ func librarySyncStatus(store *appstate.Store, theme uikit.Theme) {
 				key, color = "sidebar.sync.publishing", theme.TextDim
 			case "offline":
 				key, color = "sidebar.sync.offline", theme.Warning
-			case "choice_needed":
-				key, color = "sidebar.sync.choiceNeeded", theme.Warning
 			}
-			txt(tr(store, key), 11, color, s.Padding(0, 6.5, 4.875, 6.5))
-		})
-	})
-}
-
-func resolveRemoteChoice(store *appstate.Store, keepLocal bool) {
-	id := activeSyncedLibraryID(store)
-	if id == "" || store.Services == nil || store.Services.Remote == nil {
-		return
-	}
-	store.Run("Resolve library sync", func(ctx context.Context) error {
-		if err := store.Services.Remote.Resolve(ctx, id, keepLocal); err != nil {
-			return err
-		}
-		store.RefreshLibrary()
-		return nil
-	})
-}
-
-func syncChoiceBanner(store *appstate.Store, theme uikit.Theme) {
-	ui.Show(func() bool { return activeSyncedLibraryID(store) != "" && store.RemoteState.Get() == "choice_needed" }, func() {
-		ui.Row().Label(tr(store, "sidebar.sync.choiceNeeded")).Style(s.Width(s.Percent(100)), s.Align(s.Center), s.Gap(6.5), s.Padding(8, 10), s.Background(theme.Warning.Alpha(0.12)), s.BorderWidth(0, 0, 1, 0), s.BorderColor(theme.Warning.Alpha(0.35)), s.NoShrink(true)).Children(func() {
-			uikit.Icon(uikit.IconWarning, 14).Style(s.TextColor(theme.Warning), s.NoShrink(true))
-			txt(tr(store, "sidebar.sync.choiceNeeded"), 12, theme.Text, s.Grow(1), s.MinWidth(0.01))
-			keepKey := "sidebar.sync.keepThisComputer"
-			if runtime.GOOS == "darwin" {
-				keepKey = "sidebar.sync.keepThisMac"
+			label := tr(store, key)
+			progress := store.RemoteReconcile.Get()
+			store.Locale.Get()
+			if progress.Running {
+				label = tr(store, "settings.remoteStatus.checkingFiles", map[string]any{"checked": progress.Checked, "total": progress.Total})
+				color = theme.TextDim
+			} else if progress.Finished && (progress.AddedSongs > 0 || progress.MissingEntries > 0) {
+				label = trCount(store, "settings.remoteStatus.reconcileResult", progress.AddedSongs, map[string]any{"missing": progress.MissingEntries})
 			}
-			uikit.Button(theme, tr(store, keepKey), uikit.ButtonOptions{Variant: uikit.ButtonPrimary, Size: uikit.ButtonSmall, AriaLabel: tr(store, keepKey), OnClick: func() { resolveRemoteChoice(store, true) }})
-			uikit.Button(theme, tr(store, "sidebar.sync.useOtherDevice"), uikit.ButtonOptions{Variant: uikit.ButtonSecondary, Size: uikit.ButtonSmall, AriaLabel: tr(store, "sidebar.sync.useOtherDevice"), OnClick: func() { resolveRemoteChoice(store, false) }})
+			txt(label, 11, color, s.Padding(0, 6.5, 4.875, 6.5))
 		})
 	})
 }
@@ -1009,7 +1007,7 @@ func firstRunningSeparation(store *appstate.Store) (model.SeparationStatus, bool
 
 func separationBatchButton(store *appstate.Store, theme uikit.Theme, label string, upgrade bool) {
 	ui.Row().Style(s.Width(s.Percent(100)), s.Padding(10, 16), s.BorderWidth(1, 0, 0, 0), s.BorderColor(theme.Border), s.NoShrink(true)).Children(func() {
-		ui.Button(label).Label(label).OnClick(func() {
+		uikit.PlainButton(label).Label(label).OnClick(func() {
 			if upgrade {
 				confirmSeparateAll(store, true)
 			} else {
@@ -1031,7 +1029,7 @@ func separationTaskBar(store *appstate.Store, theme uikit.Theme) {
 					txt(tr(store, "sidebar.separating", map[string]any{"current": current, "total": batch.Total}), 11, theme.Text)
 					ui.ProgressBar(batchProgressFraction(batch)).Style(s.Width(s.Percent(100)), s.Height(3.25))
 				})
-				ui.Button(tr(store, "common.cancel")).Label(tr(store, "common.cancel")).OnClick(func() { cancelBatchSeparation(store) }).Style(s.MinHeight(22), s.FontSize(11))
+				uikit.PlainButton(tr(store, "common.cancel")).Label(tr(store, "common.cancel")).OnClick(func() { cancelBatchSeparation(store) }).Style(s.MinHeight(22), s.FontSize(11))
 			})
 			return
 		}
@@ -1073,7 +1071,7 @@ func separationTaskBar(store *appstate.Store, theme uikit.Theme) {
 				txt(label, 11, theme.Text, s.Ellipsis("…"))
 				ui.ProgressBar(float64(status.Percent)/100).Style(s.Width(s.Percent(100)), s.Height(3.25))
 			})
-			ui.Button(tr(store, "common.cancel")).Label(tr(store, "common.cancel")).OnClick(func() {
+			uikit.PlainButton(tr(store, "common.cancel")).Label(tr(store, "common.cancel")).OnClick(func() {
 				if store.Services != nil && store.Services.Separator != nil {
 					store.Run("Cancel separation", func(ctx context.Context) error { return store.Services.Separator.Cancel(ctx, status.SongID) })
 				}
@@ -1117,7 +1115,7 @@ func searchBox(store *appstate.Store, theme uikit.Theme) ui.Element {
 	return ui.Column().Style(s.Padding(12, 8), s.NoShrink(true), s.Gap(4)).Children(func() {
 		field := uikit.ProtectTextInput(ui.SearchField(store.SearchQuery).Placeholder(tr(store, "common.search")))
 		field.Label(tr(store, "common.search"))
-		field.Style(s.Width(s.Percent(100)), s.Height(30), s.FontSize(13), s.Radius(8), s.BorderWidth(0), s.Background(controlBG()))
+		field.Style(s.Width(s.Percent(100)), s.Height(30), s.FontSize(13), s.Radius(8), s.BorderWidth(0), s.Background(controlBG()), uikit.Tactilely(uikit.Well))
 		field.OnSubmit(func() {
 			if strings.TrimSpace(store.SearchQuery.Peek()) != "" && hasSearchCapableSource(store.StreamingSources.Peek()) {
 				activateContentView(store, appstate.ViewGlobalSearch, "", "")
@@ -1215,7 +1213,6 @@ func localMusicSection(store *appstate.Store, theme uikit.Theme, playlistTracks 
 				sortSelector(store, theme)
 			})
 		})
-		syncChoiceBanner(store, theme)
 		songList(store, theme, playlistTracks, libraryFilter)
 	})
 }

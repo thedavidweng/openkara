@@ -209,7 +209,9 @@ type IntegrityCleanupResult struct {
 }
 
 type IntegrityReport struct {
+	LibraryID             string
 	CheckedLocalSongs     int
+	CheckedRemoteSongs    int
 	SkippedRemoteSongs    int
 	MissingPrimaryMedia   []ManagedAssetIssue
 	EmptyPrimaryMedia     []ManagedAssetIssue

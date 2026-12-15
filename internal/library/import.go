@@ -374,17 +374,11 @@ func importLyrics(source, embedded, songHash string, now int64) *cache.LyricsCac
 }
 
 func finishImportSong(song *model.Song, source string, m mediaMetadata, root *Root, covers *artworkDedupe, now int64) preparedImport {
-	if song.CoverArt != nil {
-		if d, err := covers.Generate(root, song.CoverArt); err == nil {
-			song.ArtworkThumbPath = &d.ThumbPath
-			song.ArtworkPreviewPath = d.PreviewPath
-		}
-	}
-	return preparedImport{source: source, song: song, lyrics: importLyrics(source, m.Lyrics, song.Hash, now)}
+	return finishImportSongWithSidecars(song, source, m, root, covers, now, true)
 }
 
 func importedSong(hash string, m mediaMetadata, title *string, now int64, ext string) model.Song {
-	return model.Song{Hash: hash, AudioSourceKind: model.AudioSourceOriginal, Title: title, Artist: m.Artist, Album: m.Album, DurationMS: m.DurationMS, CoverArt: m.CoverArt, HasCoverArt: m.CoverArt != nil, ImportedAt: now, OriginalExt: &ext}
+	return model.Song{Hash: hash, AudioSourceKind: model.AudioSourceOriginal, Title: title, Artist: m.Artist, Album: m.Album, DurationMS: m.DurationMS, ImportedAt: now, OriginalExt: &ext}
 }
 
 func prepareImportItem(job importJob, root *Root, covers *artworkDedupe, now int64) preparedImport {
@@ -739,32 +733,27 @@ func (s *Service) CoverArt(ctx context.Context, id string, size model.CoverArtSi
 	if rec == nil {
 		return nil, &model.CommandError{Code: model.ErrSongNotFound, Message: "song not found", Fallback: model.FallbackRefreshLibrary}
 	}
-	if len(rec.CoverArt) == 0 {
-		return nil, nil
-	}
-	if size == model.CoverArtOriginal {
-		return rec.CoverArt, nil
-	}
 	rel := rec.ArtworkPreviewPath
 	if size == model.CoverArtThumb {
 		rel = rec.ArtworkThumbPath
 	}
-	if rel != nil {
-		if b, err := os.ReadFile(root.Resolve(*rel)); err == nil {
-			return b, nil
-		}
+	if rel == nil {
+		return nil, nil
 	}
-	d, err := GenerateArtworkDerivatives(root, rec.CoverArt)
+	path := root.Resolve(*rel)
+	b, err := os.ReadFile(path)
+	if !errors.Is(err, os.ErrNotExist) || s.remoteObjectReader == nil {
+		return b, err
+	}
+	// Remote libraries sync artwork as files; fetch the one this view needs.
+	b, err = s.remoteObjectReader(ctx, filepath.ToSlash(*rel))
 	if err != nil {
-		return rec.CoverArt, nil
+		return nil, err
 	}
-	if ok, _ := db.UpdateArtworkDerivativePathsIfCoverMatches(ctx, id, &d.ThumbPath, &d.PreviewPath, rec.CoverArt); ok {
-		_ = db.RecordMutation(ctx)
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return nil, err
 	}
-	if size == model.CoverArtThumb {
-		return os.ReadFile(root.Resolve(d.ThumbPath))
-	}
-	return os.ReadFile(root.Resolve(d.PreviewPath))
+	return b, writeDerivativeBytes(path, b)
 }
 
 func (s *Service) ExtractEmbeddedCoverArt(ctx context.Context, id string) ([]model.Song, error) {
@@ -795,12 +784,15 @@ func (s *Service) ExtractEmbeddedCoverArt(ctx context.Context, id string) ([]mod
 	if len(m.CoverArt) == 0 {
 		return nil, errors.New("no embedded cover art")
 	}
-	d, _ := GenerateArtworkDerivatives(root, m.CoverArt)
+	d, err := GenerateArtworkDerivatives(root, m.CoverArt)
+	if err != nil {
+		return nil, err
+	}
 	var thumb, preview *string
 	if d != nil {
 		thumb, preview = &d.ThumbPath, &d.PreviewPath
 	}
-	oldT, oldP, err := db.ReplaceCoverArtAndDerivatives(ctx, id, m.CoverArt, thumb, preview)
+	oldT, oldP, err := db.ReplaceArtworkPaths(ctx, id, thumb, preview)
 	if err != nil {
 		return nil, err
 	}
@@ -910,4 +902,79 @@ func (s *Service) RevealSong(ctx context.Context, id string) error {
 		return exec.Command("explorer", "/select,", path).Start()
 	}
 	return exec.Command("xdg-open", filepath.Dir(path)).Start()
+}
+
+func finishImportSongWithSidecars(song *model.Song, source string, m mediaMetadata, root *Root, covers *artworkDedupe, now int64, sidecars bool) preparedImport {
+	if m.CoverArt != nil {
+		if d, err := covers.Generate(root, m.CoverArt); err == nil {
+			song.ArtworkThumbPath = &d.ThumbPath
+			song.ArtworkPreviewPath = d.PreviewPath
+		}
+	}
+	if !sidecars {
+		var lyrics *cache.LyricsCacheEntry
+		if strings.TrimSpace(m.Lyrics) != "" {
+			lyrics = &cache.LyricsCacheEntry{SongHash: song.Hash, LRC: m.Lyrics, Source: "embedded", FetchedAt: now}
+		}
+		return preparedImport{source: source, song: song, lyrics: lyrics}
+	}
+	return preparedImport{source: source, song: song, lyrics: importLyrics(source, m.Lyrics, song.Hash, now)}
+}
+
+// ImportRemoteAudioObject imports one already-present remote audio object into
+// root's database without copying or renaming that object. Metadata, hashing,
+// embedded lyrics and artwork use the same import helpers as local imports.
+func ImportRemoteAudioObject(ctx context.Context, root *Root, db *cache.DB, audio io.ReadSeeker, objectPath string) (*model.Song, error) {
+	if !validManagedPath(objectPath, map[string]bool{"media": true}) {
+		return nil, fmt.Errorf("invalid remote media object path %q", objectPath)
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if _, err := audio.Seek(0, io.SeekStart); err != nil {
+		return nil, err
+	}
+	h := sha256.New()
+	if _, err := io.Copy(h, audio); err != nil {
+		return nil, err
+	}
+	if _, err := audio.Seek(0, io.SeekStart); err != nil {
+		return nil, err
+	}
+	ext := extOf(objectPath)
+	m, err := readMetadataReader(audio, ext)
+	if err != nil {
+		return nil, err
+	}
+	title := m.Title
+	if title == nil {
+		v := strings.TrimSuffix(filepath.Base(objectPath), filepath.Ext(objectPath))
+		title = &v
+	}
+	now := time.Now().Unix()
+	hash := hex.EncodeToString(h.Sum(nil))
+	deletedHash, err := db.DeletedMediaHash(ctx, objectPath)
+	if err != nil {
+		return nil, err
+	}
+	if deletedHash == hash {
+		return nil, nil
+	}
+	if existing, err := db.GetSong(ctx, hash); err != nil {
+		return nil, err
+	} else if existing != nil {
+		returned := *existing
+		absolutizeSongArtwork(root, &returned)
+		return &returned, nil
+	}
+	song := importedSong(hash, m, title, now, ext)
+	song.FilePath = sptr(objectPath)
+	prepared := finishImportSongWithSidecars(&song, objectPath, m, root, newArtworkDedupe(), now, false)
+	errs := db.BatchImportSongs(ctx, []cache.ImportBatchItem{{Song: prepared.song, Lyrics: prepared.lyrics}})
+	if errs[0] != nil {
+		return nil, errs[0]
+	}
+	returned := *prepared.song
+	absolutizeSongArtwork(root, &returned)
+	return &returned, nil
 }

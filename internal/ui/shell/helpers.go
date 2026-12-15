@@ -3,6 +3,7 @@ package shell
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -29,6 +30,13 @@ const seekStepMS uint64 = 5000
 
 func tr(store *appstate.Store, key string, vars ...map[string]any) string {
 	return store.T(key, vars...)
+}
+
+func trCount(store *appstate.Store, key string, count int, vars ...map[string]any) string {
+	if store.Services != nil && store.Services.I18n != nil {
+		return store.Services.I18n.TCount(key, count, vars...)
+	}
+	return key
 }
 
 // txt renders text with a size and color plus extra attributes.
@@ -274,17 +282,27 @@ func deleteSongs(store *appstate.Store, ids []string) {
 	}
 	askConfirm(label, "This removes the selected music from the library.", "Delete", true, func() {
 		store.Run("Delete songs", func(ctx context.Context) error {
-			if _, err := store.Services.Library.DeleteSongs(ctx, ids); err != nil {
+			res, err := store.Services.Library.DeleteSongs(ctx, ids)
+			if err != nil {
 				return err
 			}
-			var err error
+			deleted := res.DeletedSongIDs
 			for _, svc := range []deletionInvalidator{store.Services.Audio, store.Services.CDG, store.Services.Lyrics} {
 				if svc != nil && err == nil {
-					err = svc.InvalidateDeletedSongs(ctx, ids)
+					err = svc.InvalidateDeletedSongs(ctx, deleted)
 				}
 			}
 			store.RefreshLibrary()
-			return err
+			if err != nil {
+				return err
+			}
+			if len(res.Failed) != 0 {
+				if failure := res.Failed[0].Error; failure != nil && failure.Message != "" {
+					return errors.New(failure.Message)
+				}
+				return fmt.Errorf("failed to delete %d songs", len(res.Failed))
+			}
+			return nil
 		})
 	})
 }
@@ -621,6 +639,7 @@ func revealFolderPath(path string) error {
 }
 
 func attachContextMenu(el ui.Element, build func(*ui.Menu)) ui.Element {
+	build = uikit.StyledMenu(build)
 	if runtime.GOOS == "darwin" {
 		// shortcut: beta.6's system popup path is unreliable on macOS in the
 		// live app; use the in-window menu there until MyGo's popup is fixed.
@@ -694,6 +713,9 @@ func selectedAttr(theme uikit.Theme) style.Attr {
 func selectableAttr(theme uikit.Theme, active func() bool) style.Attr {
 	return style.Dynamic(func() style.Attr {
 		if active() {
+			if uikit.Tactile.Get() {
+				return style.Of(selectedAttr(theme), uikit.Selected)
+			}
 			return selectedAttr(theme)
 		}
 		return style.Of(style.Background(style.Transparent), style.Hover(style.Background(rowOverlay())))

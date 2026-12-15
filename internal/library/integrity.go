@@ -13,7 +13,7 @@ import (
 )
 
 func (s *Service) DeleteSongs(ctx context.Context, ids []string) (model.DeleteSongsResult, error) {
-	root, db, e := s.active()
+	root, db, library, e := s.activeWithLibrary()
 	if e != nil {
 		return model.DeleteSongsResult{}, e
 	}
@@ -25,15 +25,27 @@ func (s *Service) DeleteSongs(ctx context.Context, ids []string) (model.DeleteSo
 			continue
 		}
 		art, _ := db.GetArtworkRecord(ctx, id)
+		if library.Kind == model.LibraryKindRemote && s.remoteObjectDeletionQueue != nil {
+			if err := s.remoteObjectDeletionQueue(ctx, library.ID, remoteDeletionPathsForSong(ctx, db, song)); err != nil {
+				res.Failed = append(res.Failed, model.DeleteSongsFailure{SongID: id, Error: &model.CommandError{Code: model.ErrRemoteRepositoryUnavailable, Message: err.Error(), Retryable: true, Fallback: model.FallbackRefreshLibrary}})
+				continue
+			}
+		}
+		var deleteErr error
+		if library.Kind == model.LibraryKindRemote && song.FilePath != nil && strings.HasPrefix(*song.FilePath, "media/") {
+			deleteErr = db.DeleteSongRowExcludingMedia(ctx, id, *song.FilePath)
+		} else {
+			deleteErr = db.DeleteSongRow(ctx, id)
+		}
+		if deleteErr != nil {
+			res.Failed = append(res.Failed, model.DeleteSongsFailure{SongID: id, Error: &model.CommandError{Code: model.ErrDatabaseUnavailable, Message: deleteErr.Error(), Retryable: true, Fallback: model.FallbackRefreshLibrary}})
+			continue
+		}
 		if song.FilePath != nil {
 			_ = os.Remove(root.Resolve(*song.FilePath))
 		}
 		if song.CdgPath != nil {
 			_ = os.Remove(root.Resolve(*song.CdgPath))
-		}
-		if err := db.DeleteSongRow(ctx, id); err != nil {
-			res.Failed = append(res.Failed, model.DeleteSongsFailure{SongID: id, Error: &model.CommandError{Code: model.ErrDatabaseUnavailable, Message: err.Error(), Retryable: true, Fallback: model.FallbackRefreshLibrary}})
-			continue
 		}
 		if isSafeStemHash(id) {
 			_ = os.RemoveAll(filepath.Join(root.Path(), "stems", id))
@@ -106,10 +118,11 @@ func cleanupUnreferencedArtwork(ctx context.Context, root *Root, db *cache.DB, a
 }
 
 func (s *Service) RemoveMissingLibraryEntries(ctx context.Context, hashes []string) (model.IntegrityCleanupResult, error) {
-	root, db, e := s.active()
+	root, db, library, e := s.activeWithLibrary()
 	if e != nil {
 		return model.IntegrityCleanupResult{}, e
 	}
+	cloudRemote := library.Kind == model.LibraryKindRemote && s.remoteObjectExists != nil
 	unique := append([]string(nil), hashes...)
 	sort.Strings(unique)
 	result := model.IntegrityCleanupResult{DeletedSongHashes: []string{}, SkippedSongHashes: []string{}}
@@ -131,12 +144,20 @@ func (s *Service) RemoveMissingLibraryEntries(ctx context.Context, hashes []stri
 		}
 		broken := song.FilePath == nil || !validManagedPath(*song.FilePath, primary)
 		if !broken {
-			path, err := resolveManagedPathNoSymlinks(root, *song.FilePath, primary)
-			if err != nil {
-				broken = true
+			if cloudRemote {
+				exists, err := s.remoteObjectExists(ctx, library.ID, *song.FilePath)
+				if err != nil {
+					return result, err
+				}
+				broken = !exists
 			} else {
-				st, err := os.Lstat(path)
-				broken = err != nil || !st.Mode().IsRegular() || st.Mode()&os.ModeSymlink != 0 || st.Size() == 0
+				path, err := resolveManagedPathNoSymlinks(root, *song.FilePath, primary)
+				if err != nil {
+					broken = true
+				} else {
+					st, err := os.Lstat(path)
+					broken = err != nil || !st.Mode().IsRegular() || st.Mode()&os.ModeSymlink != 0 || st.Size() == 0
+				}
 			}
 		}
 		if !broken {
@@ -189,7 +210,7 @@ func isSafeStemHash(s string) bool {
 }
 
 func (s *Service) CheckLibraryIntegrity(ctx context.Context) (model.IntegrityReport, error) {
-	root, db, e := s.active()
+	root, db, libraryID, e := s.activeWithID()
 	if e != nil {
 		return model.IntegrityReport{}, e
 	}
@@ -206,7 +227,7 @@ func (s *Service) CheckLibraryIntegrity(ctx context.Context) (model.IntegrityRep
 		stemsByHash[entry.SongHash] = entry
 	}
 	lstatCache := managedPathLstatCache{}
-	r := model.IntegrityReport{MissingPrimaryMedia: []model.ManagedAssetIssue{}, EmptyPrimaryMedia: []model.ManagedAssetIssue{}, MissingOptionalAssets: []model.ManagedAssetIssue{}, EmptyOptionalAssets: []model.ManagedAssetIssue{}, OrphanedManagedFiles: []string{}}
+	r := model.IntegrityReport{LibraryID: libraryID, MissingPrimaryMedia: []model.ManagedAssetIssue{}, EmptyPrimaryMedia: []model.ManagedAssetIssue{}, MissingOptionalAssets: []model.ManagedAssetIssue{}, EmptyOptionalAssets: []model.ManagedAssetIssue{}, OrphanedManagedFiles: []string{}}
 	refs := map[string]bool{}
 	add := func(dst *[]model.ManagedAssetIssue, hash, typ, path string) {
 		*dst = append(*dst, model.ManagedAssetIssue{SongHash: hash, AssetType: typ, Path: reportPath(path)})
@@ -320,4 +341,34 @@ func reportPath(p string) string {
 		return "<invalid path>"
 	}
 	return p
+}
+
+func appendPortableObjectPath(out []string, seen map[string]bool, value *string) []string {
+	if value == nil || *value == "" {
+		return out
+	}
+	rel := strings.ReplaceAll(*value, "\\", "/")
+	if !seen[rel] {
+		seen[rel] = true
+		out = append(out, rel)
+	}
+	return out
+}
+
+func remoteDeletionPathsForSong(ctx context.Context, db *cache.DB, song *model.Song) []string {
+	seen := map[string]bool{}
+	out := appendPortableObjectPath(nil, seen, song.FilePath)
+	out = appendPortableObjectPath(out, seen, song.CdgPath)
+	if stems, err := db.GetStems(ctx, song.Hash); err == nil && stems != nil {
+		out = appendPortableObjectPath(out, seen, &stems.VocalsPath)
+		out = appendPortableObjectPath(out, seen, &stems.AccompPath)
+		out = appendPortableObjectPath(out, seen, stems.DrumsPath)
+		out = appendPortableObjectPath(out, seen, stems.BassPath)
+		out = appendPortableObjectPath(out, seen, stems.OtherPath)
+	}
+	if art, err := db.GetArtworkRecord(ctx, song.Hash); err == nil && art != nil {
+		out = appendPortableObjectPath(out, seen, art.ArtworkThumbPath)
+		out = appendPortableObjectPath(out, seen, art.ArtworkPreviewPath)
+	}
+	return out
 }

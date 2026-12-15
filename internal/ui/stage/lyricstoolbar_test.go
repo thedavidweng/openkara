@@ -86,19 +86,27 @@ func TestLyricsToolbarPositionSavesStayInSubmissionOrder(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	store, poster := newStageTestStore(&app.Services{Config: manager})
+	store, _ := newStageTestStore(&app.Services{Config: manager})
 	const writes = 64
 	for i := range writes {
 		setLyricsToolbarPosition(store, config.LyricsToolbarPosition{FromRight: float32(i), FromTop: float32(i)})
 	}
 	marker := true
 	saveConfig(store, func(cfg *config.AppConfig) { cfg.HideUpgradeAll = &marker })
-	waitForCondition(t, poster, func() bool {
-		cfg := manager.Config()
-		return cfg.HideUpgradeAll != nil && *cfg.HideUpgradeAll
-	})
+	stageConfigSaveMu.Lock()
+	done := stageConfigSaveTail
+	stageConfigSaveMu.Unlock()
+	select {
+	case <-done:
+	case <-time.After(15 * time.Second):
+		t.Fatal("timed out waiting for the ordered config saves")
+	}
+	cfg := manager.Config()
+	if cfg.HideUpgradeAll == nil || !*cfg.HideUpgradeAll {
+		t.Fatal("marker config write did not complete")
+	}
 	want := config.LyricsToolbarPosition{FromRight: writes - 1, FromTop: writes - 1}
-	if cfg := manager.Config(); cfg.EffectiveLyricsToolbarPosition() != want {
+	if cfg.EffectiveLyricsToolbarPosition() != want {
 		t.Fatalf("saved toolbar position = %+v, want the last submitted %+v", cfg.EffectiveLyricsToolbarPosition(), want)
 	}
 }
@@ -151,8 +159,15 @@ func TestLyricsToolbarDoubleClickReturnsHome(t *testing.T) {
 
 func TestRomanizationButtonFollowsItsToggle(t *testing.T) {
 	_, _, tt := lyricsToolbarTester(t, nil, 1000, 700)
+	if !tt.Checked("Romanized lyrics") {
+		t.Fatal("romanization does not start checked")
+	}
+	if err := tt.Click("Romanized lyrics"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
 	if tt.Checked("Romanized lyrics") {
-		t.Fatal("romanization starts checked")
+		t.Fatal("romanization button does not show the disabled state")
 	}
 	if err := tt.Click("Romanized lyrics"); err != nil {
 		t.Fatal(err)

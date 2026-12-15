@@ -419,6 +419,9 @@ func TestReauthorizeWebDAVLibraryRenewsCredentials(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
+	if err := saveState(svc.statePath("remote"), libraryState{ObjectIDs: map[string]string{snapshotObject: "picked-under-old-grant"}, OwnedObjectIDs: map[string]string{"media/song.mp3": "owned-upload"}}); err != nil {
+		t.Fatal(err)
+	}
 	auth, err := svc.BeginAuth(ctx, provider, model.RemoteConnectionConfig{Type: provider, ServerURL: server.URL, CredentialKey: "new", WebDAVPassword: "new-pass"})
 	if err != nil || auth.SessionID == "" {
 		t.Fatalf("begin auth %#v %v", auth, err)
@@ -434,6 +437,13 @@ func TestReauthorizeWebDAVLibraryRenewsCredentials(t *testing.T) {
 	updated := cfg.Config().Libraries[0]
 	if updated.AccountID != "new" || updated.ConnectionConfig.CredentialKey != "new" {
 		t.Fatalf("updated library %#v", updated)
+	}
+	state := loadState(svc.statePath("remote"))
+	if ids := state.ObjectIDs; len(ids) != 0 {
+		t.Fatalf("copies remembered under the old grant survived reauthorization: %v", ids)
+	}
+	if state.OwnedObjectIDs["media/song.mp3"] != "owned-upload" {
+		t.Fatalf("ownership ids were forgotten: %#v", state.OwnedObjectIDs)
 	}
 }
 
@@ -735,5 +745,57 @@ func TestDeleteCloudLibraryContinuesWhenRemoteDeleteFails(t *testing.T) {
 		if item.ID == lib.ID {
 			t.Fatalf("library still registered: %#v", result.Registry.Libraries)
 		}
+	}
+}
+
+func TestDeleteSyncedLibraryPreservesUnknownFiles(t *testing.T) {
+	ctx := context.Background()
+	root := t.TempDir()
+	svc := testService(t, t.TempDir())
+	snap, err := svc.RegisterSyncedFolder(ctx, root, "Shared")
+	if err != nil {
+		t.Fatal(err)
+	}
+	libID := *snap.ActiveLibraryID
+	var lib model.RegisteredLibrary
+	for _, item := range snap.Libraries {
+		if item.ID == libID {
+			lib = item
+		}
+	}
+	addSong(t, svc.liveRoot(lib.ID), root, "owned", "Owned")
+	svc.MarkDirty(lib.ID)
+	if err := publish(t, svc, lib, false); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "keep.txt"), []byte("not openkara"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "media", "keep-in-media.txt"), []byte("not openkara"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	result, err := svc.DeleteLibrary(ctx, lib.ID, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.RemoteRepositoryDeleted == nil || !*result.RemoteRepositoryDeleted {
+		t.Fatalf("remote deletion result %#v", result.RemoteRepositoryDeleted)
+	}
+	for _, rel := range []string{"keep.txt", "media/keep-in-media.txt"} {
+		if _, err := os.Stat(filepath.Join(root, filepath.FromSlash(rel))); err != nil {
+			t.Fatalf("unknown file %s was deleted: %v", rel, err)
+		}
+	}
+	for _, rel := range []string{"openkara.db", "media/owned.mp3"} {
+		if _, err := os.Stat(filepath.Join(root, filepath.FromSlash(rel))); !os.IsNotExist(err) {
+			t.Fatalf("OpenKara file %s remains: %v", rel, err)
+		}
+	}
+	if _, err := os.Stat(root); err != nil {
+		t.Fatalf("library root with unknown files was deleted: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(root, "media")); err != nil {
+		t.Fatalf("media folder with an unknown file was deleted: %v", err)
 	}
 }

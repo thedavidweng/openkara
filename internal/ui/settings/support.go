@@ -147,7 +147,7 @@ func section(store *appstate.Store, titleKey string, body func()) {
 		if titleKey != "" {
 			ui.Text(trd(store, titleKey)).Style(style.FontSize(theme.Type.Small), style.FontWeight(style.Semibold), style.TextColor(theme.TextDim), style.Padding(0, 0, 6, 0))
 		}
-		ui.Column().Style(style.Width(style.Fill), style.Gap(2)).Children(body)
+		ui.Column().Style(style.Width(style.Fill), style.Gap(2), uikit.Tactilely(uikit.Panel, style.Padding(8, 14), style.Radius(10))).Children(body)
 	})
 }
 
@@ -186,27 +186,27 @@ func settingRowDetail(store *appstate.Store, labelKey string, detail func() stri
 	})
 }
 
-func switchControl(store *appstate.Store, label string, on *ui.Signal[bool]) ui.Element {
-	return ui.Switch(on, "").Label(label).Style(style.Padding(2, 0), style.MinHeight(24))
+func switchControl(store *appstate.Store, label string, on *ui.Signal[bool]) {
+	uikit.Switch(themeOf(store), on, label, nil)
 }
 
 func textButton[V ui.StringValue](label V, onClick func()) ui.Element {
-	return ui.Button(label).OnClick(onClick).Style(style.MinHeight(24))
+	return uikit.PlainButton(label).OnClick(onClick).Style(style.MinHeight(24))
 }
 
 func destructiveButton[V ui.StringValue](label V, onClick func()) ui.Element {
-	return ui.Button(label).OnClick(onClick).Style(style.MinHeight(24), style.TextColor(style.Palette.Danger))
+	return uikit.PlainButton(label).OnClick(onClick).Style(style.MinHeight(24), style.TextColor(style.Palette.Danger))
 }
 
 func moreButton(store *appstate.Store, label string, build func(*ui.Menu)) ui.Element {
-	return ui.Button("…").PopoverMenuButton(build).Label(label).Tooltip(tr(store, "settings.more")).Style(style.MinWidth(28), style.MinHeight(24))
+	return ui.Button("…").PopoverMenuButton(build).Label(label).Tooltip(tr(store, "settings.more")).Style(style.MinWidth(28), style.MinHeight(24), uikit.Tactilely(uikit.Raised))
 }
 
 func field(store *appstate.Store, labelKey string, value *ui.Signal[string], placeholder string) {
 	theme := themeOf(store)
 	ui.Column().Style(style.Width(style.Fill), style.Gap(3)).Children(func() {
 		ui.Text(trd(store, labelKey)).Style(style.FontSize(theme.Type.Small), style.TextColor(theme.TextDim))
-		ui.TextInput(value).Placeholder(placeholder).Label(tr(store, labelKey)).Style(style.Width(style.Fill))
+		ui.TextInput(value).Placeholder(placeholder).Label(tr(store, labelKey)).Style(style.Width(style.Fill), uikit.Tactilely(uikit.Well))
 	})
 }
 
@@ -239,16 +239,16 @@ type inputRequest struct {
 
 func localConfirmDialog(store *appstate.Store, signal *ui.Signal[*confirmRequest]) {
 	ui.DialogFor(signal, func(request *confirmRequest, panel ui.Element) {
-		panel.Label(request.title).Style(style.Width(400), style.MaxWidth(400), style.Padding(18), style.Gap(12))
+		panel.Label(request.title).Style(style.Width(400), style.MaxWidth(400), style.Padding(18), style.Gap(12), uikit.Dialog)
 		ui.Text(request.title).Style(style.FontSize(15), style.FontWeight(style.Semibold))
 		ui.Text(request.message).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted), style.LineHeight(1.3))
 		ui.Row().Style(style.Width(style.Fill), style.Justify(style.End), style.Gap(8), style.Padding(6, 0, 0, 0)).Children(func() {
-			ui.Button(trd(store, "common.cancel")).OnClick(func() { signal.Set(nil) })
+			uikit.PlainButton(trd(store, "common.cancel")).OnClick(func() { signal.Set(nil) })
 			var confirm ui.Element
 			if request.danger {
-				confirm = ui.Button(request.confirmLabel).Style(style.TextColor(style.Palette.Danger))
+				confirm = uikit.PlainButton(request.confirmLabel).Style(uikit.Destructive)
 			} else {
-				confirm = ui.PrimaryButton(request.confirmLabel)
+				confirm = uikit.PrimaryButton(request.confirmLabel)
 			}
 			confirm.OnClick(func() {
 				signal.Set(nil)
@@ -262,7 +262,7 @@ func localConfirmDialog(store *appstate.Store, signal *ui.Signal[*confirmRequest
 
 func localInputDialog(store *appstate.Store, signal *ui.Signal[*inputRequest]) {
 	ui.DialogFor(signal, func(request *inputRequest, panel ui.Element) {
-		panel.Label(request.title).Style(style.Width(380), style.MaxWidth(380), style.Padding(18), style.Gap(12))
+		panel.Label(request.title).Style(style.Width(380), style.MaxWidth(380), style.Padding(18), style.Gap(12), uikit.Dialog)
 		ui.Text(request.title).Style(style.FontSize(15), style.FontWeight(style.Semibold))
 		if request.message != "" {
 			ui.Text(request.message).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted), style.LineHeight(1.3))
@@ -293,8 +293,8 @@ func localInputDialog(store *appstate.Store, signal *ui.Signal[*inputRequest]) {
 			ui.Text(request.mismatchHint).Style(style.FontSize(12), style.TextColor(style.Palette.Danger), style.LineHeight(1.3))
 		})
 		ui.Row().Style(style.Width(style.Fill), style.Justify(style.End), style.Gap(8), style.Padding(6, 0, 0, 0)).Children(func() {
-			ui.Button(trd(store, "common.cancel")).OnClick(func() { signal.Set(nil) })
-			ui.PrimaryButton(strv(&request.submitLabel, tr(store, "common.save"))).Disabled(func() bool { return !canSubmit() }).OnClick(submit)
+			uikit.PlainButton(trd(store, "common.cancel")).OnClick(func() { signal.Set(nil) })
+			uikit.PrimaryButton(strv(&request.submitLabel, tr(store, "common.save"))).Disabled(func() bool { return !canSubmit() }).OnClick(submit)
 		})
 	})
 }

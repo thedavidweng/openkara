@@ -9,17 +9,10 @@ import (
 	"github.com/thedavidweng/openkara/internal/model"
 )
 
-func nb(v []byte) any {
-	if v == nil {
-		return nil
-	}
-	return v
-}
-
 func songArgs(s *model.Song, withArtwork bool) []any {
 	args := []any{s.Hash, s.FilePath, s.CdgPath, s.MediaGContainer, s.Instrumental,
 		s.Language, string(s.AudioSourceKind), s.Title, s.Artist, s.Album,
-		s.DurationMS, nb(s.CoverArt), s.ImportedAt, s.OriginalExt}
+		s.DurationMS, s.ImportedAt, s.OriginalExt}
 	if withArtwork {
 		var preview *string
 		if s.ArtworkPreviewPath != "" {
@@ -30,10 +23,10 @@ func songArgs(s *model.Song, withArtwork bool) []any {
 	return args
 }
 
-const upsertSongSQL = `INSERT INTO songs (hash,file_path,cdg_path,media_g_container,instrumental,language,audio_source_kind,title,artist,album,duration_ms,cover_art,imported_at,original_ext) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)
-ON CONFLICT(hash) DO UPDATE SET file_path=excluded.file_path,cdg_path=excluded.cdg_path,media_g_container=excluded.media_g_container,instrumental=excluded.instrumental,language=excluded.language,audio_source_kind=excluded.audio_source_kind,title=excluded.title,artist=excluded.artist,album=excluded.album,duration_ms=excluded.duration_ms,cover_art=excluded.cover_art,imported_at=excluded.imported_at,original_ext=excluded.original_ext`
-const upsertImportSongSQL = `INSERT INTO songs (hash,file_path,cdg_path,media_g_container,instrumental,language,audio_source_kind,title,artist,album,duration_ms,cover_art,imported_at,original_ext,artwork_thumb_path,artwork_preview_path) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
-ON CONFLICT(hash) DO UPDATE SET file_path=excluded.file_path,cdg_path=excluded.cdg_path,media_g_container=excluded.media_g_container,instrumental=excluded.instrumental,language=excluded.language,audio_source_kind=excluded.audio_source_kind,title=excluded.title,artist=excluded.artist,album=excluded.album,duration_ms=excluded.duration_ms,cover_art=excluded.cover_art,imported_at=excluded.imported_at,original_ext=excluded.original_ext,artwork_thumb_path=excluded.artwork_thumb_path,artwork_preview_path=excluded.artwork_preview_path`
+const upsertSongSQL = `INSERT INTO songs (hash,file_path,cdg_path,media_g_container,instrumental,language,audio_source_kind,title,artist,album,duration_ms,imported_at,original_ext) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)
+ON CONFLICT(hash) DO UPDATE SET file_path=excluded.file_path,cdg_path=excluded.cdg_path,media_g_container=excluded.media_g_container,instrumental=excluded.instrumental,language=excluded.language,audio_source_kind=excluded.audio_source_kind,title=excluded.title,artist=excluded.artist,album=excluded.album,duration_ms=excluded.duration_ms,imported_at=excluded.imported_at,original_ext=excluded.original_ext`
+const upsertImportSongSQL = `INSERT INTO songs (hash,file_path,cdg_path,media_g_container,instrumental,language,audio_source_kind,title,artist,album,duration_ms,imported_at,original_ext,artwork_thumb_path,artwork_preview_path) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+ON CONFLICT(hash) DO UPDATE SET file_path=excluded.file_path,cdg_path=excluded.cdg_path,media_g_container=excluded.media_g_container,instrumental=excluded.instrumental,language=excluded.language,audio_source_kind=excluded.audio_source_kind,title=excluded.title,artist=excluded.artist,album=excluded.album,duration_ms=excluded.duration_ms,imported_at=excluded.imported_at,original_ext=excluded.original_ext,artwork_thumb_path=excluded.artwork_thumb_path,artwork_preview_path=excluded.artwork_preview_path`
 
 func (d *DB) UpsertSong(ctx context.Context, s *model.Song) error {
 	_, err := d.ExecContext(ctx, upsertSongSQL, songArgs(s, false)...)
@@ -128,51 +121,18 @@ func (d *DB) BatchImportSongs(ctx context.Context, items []ImportBatchItem) []er
 	return errs
 }
 
-func qualifiedSongColumn(alias, column string) string {
-	if alias == "" {
-		return column
-	}
-	return alias + "." + column
-}
+const songColumns = `hash, file_path, cdg_path, media_g_container, instrumental, language,
+	audio_source_kind, title, artist, album, duration_ms, imported_at,
+	original_ext, artwork_thumb_path, artwork_preview_path`
 
-func buildSongColumns(alias string, withBlob bool) string {
-	columns := []string{"hash", "file_path", "cdg_path", "media_g_container", "instrumental", "language", "audio_source_kind", "title", "artist", "album", "duration_ms"}
-	for i := range columns {
-		columns[i] = qualifiedSongColumn(alias, columns[i])
-	}
-	cover := qualifiedSongColumn(alias, "cover_art")
-	if !withBlob {
-		cover = "CASE WHEN " + cover + " IS NOT NULL THEN 1 ELSE 0 END"
-	}
-	columns = append(columns, cover)
-	for _, column := range []string{"imported_at", "original_ext", "artwork_thumb_path", "artwork_preview_path"} {
-		columns = append(columns, qualifiedSongColumn(alias, column))
-	}
-	return strings.Join(columns, ", ")
-}
-
-var (
-	songBlobColumns        = buildSongColumns("", true)
-	songSummaryColumns     = buildSongColumns("", false)
-	aliasedSongSummaryCols = buildSongColumns("s", false)
-)
-
-func scanSong(sc interface{ Scan(...any) error }, withBlob bool) (model.Song, error) {
+func scanSong(sc interface{ Scan(...any) error }) (model.Song, error) {
 	var s model.Song
 	var kind string
 	var preview *string
 	var instrumental bool
 	var duration sql.NullInt64
 	var imported int64
-	var blob []byte
-	var has bool
-	var err error
-	if withBlob {
-		err = sc.Scan(&s.Hash, &s.FilePath, &s.CdgPath, &s.MediaGContainer, &instrumental, &s.Language, &kind, &s.Title, &s.Artist, &s.Album, &duration, &blob, &imported, &s.OriginalExt, &s.ArtworkThumbPath, &preview)
-	} else {
-		err = sc.Scan(&s.Hash, &s.FilePath, &s.CdgPath, &s.MediaGContainer, &instrumental, &s.Language, &kind, &s.Title, &s.Artist, &s.Album, &duration, &has, &imported, &s.OriginalExt, &s.ArtworkThumbPath, &preview)
-	}
-	if err != nil {
+	if err := sc.Scan(&s.Hash, &s.FilePath, &s.CdgPath, &s.MediaGContainer, &instrumental, &s.Language, &kind, &s.Title, &s.Artist, &s.Album, &duration, &imported, &s.OriginalExt, &s.ArtworkThumbPath, &preview); err != nil {
 		return s, err
 	}
 	s.Instrumental, s.AudioSourceKind = instrumental, model.AudioSourceKind(kind)
@@ -183,16 +143,11 @@ func scanSong(sc interface{ Scan(...any) error }, withBlob bool) (model.Song, er
 	if preview != nil {
 		s.ArtworkPreviewPath = *preview
 	}
-	if withBlob {
-		s.CoverArt = blob
-		s.HasCoverArt = blob != nil
-	} else {
-		s.HasCoverArt = has
-	}
+	s.HasCoverArt = s.ArtworkThumbPath != nil || preview != nil
 	return s, nil
 }
 
-func (d *DB) querySongs(ctx context.Context, query string, withBlob bool, args ...any) ([]model.Song, error) {
+func (d *DB) querySongs(ctx context.Context, query string, args ...any) ([]model.Song, error) {
 	rows, err := d.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err
@@ -200,7 +155,7 @@ func (d *DB) querySongs(ctx context.Context, query string, withBlob bool, args .
 	defer rows.Close()
 	out := []model.Song{}
 	for rows.Next() {
-		s, err := scanSong(rows, withBlob)
+		s, err := scanSong(rows)
 		if err != nil {
 			return nil, err
 		}
@@ -210,7 +165,8 @@ func (d *DB) querySongs(ctx context.Context, query string, withBlob bool, args .
 }
 
 func (d *DB) ListSongs(ctx context.Context) ([]model.Song, error) {
-	return d.querySongs(ctx, `SELECT `+songSummaryColumns+` FROM songs ORDER BY imported_at DESC, title COLLATE NOCASE ASC, hash ASC`, false)
+	return d.querySongs(ctx, `SELECT `+songColumns+`
+	FROM songs ORDER BY imported_at DESC, title COLLATE NOCASE ASC, hash ASC`)
 }
 
 func (d *DB) ListSongManagedAssets(ctx context.Context) ([]model.Song, error) {
@@ -261,11 +217,13 @@ func FTSQuery(query string) string {
 }
 
 func (d *DB) SearchSongs(ctx context.Context, query string) ([]model.Song, error) {
-	selectCols := aliasedSongSummaryCols
+	selectCols := `s.hash, s.file_path, s.cdg_path, s.media_g_container, s.instrumental,
+	s.language, s.audio_source_kind, s.title, s.artist, s.album, s.duration_ms,
+	s.imported_at, s.original_ext, s.artwork_thumb_path, s.artwork_preview_path`
 	if d.ftsAvailable {
 		songs, err := d.querySongs(ctx, `SELECT `+selectCols+` FROM songs s
 		INNER JOIN songs_fts fts ON fts.rowid = s.rowid WHERE songs_fts MATCH ?
-		ORDER BY s.imported_at DESC, s.title COLLATE NOCASE ASC, s.hash ASC`, false, FTSQuery(query))
+		ORDER BY s.imported_at DESC, s.title COLLATE NOCASE ASC, s.hash ASC`, FTSQuery(query))
 		if err == nil {
 			return songs, nil
 		}
@@ -274,19 +232,11 @@ func (d *DB) SearchSongs(ctx context.Context, query string) ([]model.Song, error
 	return d.querySongs(ctx, `SELECT `+selectCols+` FROM songs s
 	WHERE lower(COALESCE(s.title,'')) LIKE ? OR lower(COALESCE(s.artist,'')) LIKE ?
 	   OR lower(COALESCE(s.album,'')) LIKE ? OR lower(COALESCE(s.file_path,'')) LIKE ?
-	ORDER BY s.imported_at DESC, s.title COLLATE NOCASE ASC, s.hash ASC`, false, like, like, like, like)
+	ORDER BY s.imported_at DESC, s.title COLLATE NOCASE ASC, s.hash ASC`, like, like, like, like)
 }
 
 func (d *DB) GetSong(ctx context.Context, hash string) (*model.Song, error) {
-	songs, err := d.querySongs(ctx, `SELECT `+songBlobColumns+` FROM songs WHERE hash = ? LIMIT 1`, true, hash)
-	if err != nil || len(songs) == 0 {
-		return nil, err
-	}
-	return &songs[0], nil
-}
-
-func (d *DB) GetSongSummary(ctx context.Context, hash string) (*model.Song, error) {
-	songs, err := d.querySongs(ctx, `SELECT `+songSummaryColumns+` FROM songs WHERE hash = ? LIMIT 1`, false, hash)
+	songs, err := d.querySongs(ctx, `SELECT `+songColumns+` FROM songs WHERE hash = ? LIMIT 1`, hash)
 	if err != nil || len(songs) == 0 {
 		return nil, err
 	}
@@ -294,22 +244,25 @@ func (d *DB) GetSongSummary(ctx context.Context, hash string) (*model.Song, erro
 }
 
 type ArtworkRecord struct {
-	CoverArt           []byte
 	ArtworkThumbPath   *string
 	ArtworkPreviewPath *string
 }
 
 func (d *DB) GetArtworkRecord(ctx context.Context, hash string) (*ArtworkRecord, error) {
-	var blob []byte
 	var thumb, preview *string
-	err := d.QueryRowContext(ctx, `SELECT cover_art, artwork_thumb_path, artwork_preview_path FROM songs WHERE hash=?`, hash).Scan(&blob, &thumb, &preview)
+	err := d.QueryRowContext(ctx, `SELECT artwork_thumb_path, artwork_preview_path FROM songs WHERE hash=?`, hash).Scan(&thumb, &preview)
 	if err == sql.ErrNoRows {
 		return nil, nil
 	}
 	if err != nil {
 		return nil, err
 	}
-	return &ArtworkRecord{CoverArt: blob, ArtworkThumbPath: thumb, ArtworkPreviewPath: preview}, nil
+	return &ArtworkRecord{ArtworkThumbPath: thumb, ArtworkPreviewPath: preview}, nil
+}
+
+func (d *DB) UpdateSongFilePath(ctx context.Context, hash, filePath string) error {
+	_, err := d.ExecContext(ctx, `UPDATE songs SET file_path=? WHERE hash=?`, filePath, hash)
+	return err
 }
 
 func (d *DB) UpdateSongTitleArtist(ctx context.Context, hash string, title, artist *string) error {
@@ -382,22 +335,14 @@ func (d *DB) UpdateSongsInstrumental(ctx context.Context, ids []string, instrume
 func (d *DB) UpdateSongsLanguage(ctx context.Context, ids []string, language *string) (int64, error) {
 	return d.updateSongsColumn(ctx, ids, "language", language)
 }
-func (d *DB) ReplaceCoverArtAndDerivatives(ctx context.Context, hash string, cover []byte, thumb, preview *string) (*string, *string, error) {
+func (d *DB) ReplaceArtworkPaths(ctx context.Context, hash string, thumb, preview *string) (*string, *string, error) {
 	var ot, op *string
 	err := d.QueryRowContext(ctx, `SELECT artwork_thumb_path, artwork_preview_path FROM songs WHERE hash=?`, hash).Scan(&ot, &op)
 	if err != nil && err != sql.ErrNoRows {
 		return nil, nil, err
 	}
-	_, err = d.ExecContext(ctx, `UPDATE songs SET cover_art=?, artwork_thumb_path=?, artwork_preview_path=? WHERE hash=?`, nb(cover), thumb, preview, hash)
+	_, err = d.ExecContext(ctx, `UPDATE songs SET artwork_thumb_path=?, artwork_preview_path=? WHERE hash=?`, thumb, preview, hash)
 	return ot, op, err
-}
-func (d *DB) UpdateArtworkDerivativePathsIfCoverMatches(ctx context.Context, hash string, thumb, preview *string, expected []byte) (bool, error) {
-	r, err := d.ExecContext(ctx, `UPDATE songs SET artwork_thumb_path=?, artwork_preview_path=? WHERE hash=? AND cover_art=?`, thumb, preview, hash, expected)
-	if err != nil {
-		return false, err
-	}
-	n, err := r.RowsAffected()
-	return n > 0, err
 }
 func (d *DB) CountArtworkPathReferences(ctx context.Context, path string) (int, error) {
 	var n int
@@ -408,6 +353,35 @@ func (d *DB) CountCDGPathReferences(ctx context.Context, path string) (int, erro
 	var n int
 	err := d.QueryRowContext(ctx, `SELECT COUNT(*) FROM songs WHERE cdg_path=?`, path).Scan(&n)
 	return n, err
+}
+
+const deletedMediaMetaPrefix = "deleted_media/"
+
+func (d *DB) DeleteSongRowExcludingMedia(ctx context.Context, hash, objectPath string) error {
+	return d.WithTx(ctx, func(tx *sql.Tx) error {
+		if objectPath != "" {
+			if _, err := tx.ExecContext(ctx, `INSERT OR REPLACE INTO library_meta(key,value) VALUES(?,?)`, deletedMediaMetaPrefix+objectPath, hash); err != nil {
+				return err
+			}
+		}
+		if _, err := tx.ExecContext(ctx, `DELETE FROM stems WHERE song_hash=?`, hash); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `DELETE FROM lyrics WHERE song_hash=?`, hash); err != nil {
+			return err
+		}
+		_, err := tx.ExecContext(ctx, `DELETE FROM songs WHERE hash=?`, hash)
+		return err
+	})
+}
+
+func (d *DB) DeletedMediaHash(ctx context.Context, objectPath string) (string, error) {
+	var hash string
+	err := d.QueryRowContext(ctx, `SELECT value FROM library_meta WHERE key=?`, deletedMediaMetaPrefix+objectPath).Scan(&hash)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	return hash, err
 }
 
 func (d *DB) DeleteSongRow(ctx context.Context, hash string) error {

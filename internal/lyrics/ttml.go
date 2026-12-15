@@ -37,6 +37,20 @@ func parseXMLTree(raw string) (*xmlNode, error) {
 	decoder := xml.NewDecoder(strings.NewReader(raw))
 	var root *xmlNode
 	var stack []*xmlNode
+	var textBuf strings.Builder
+	var textNode *xmlNode
+	flushText := func() {
+		if textNode != nil {
+			// Whitespace-only runs containing a line break are pretty-print
+			// indentation; dropping them at flush time keeps the parts list
+			// lean while preserving line breaks embedded in real text.
+			if text := textBuf.String(); !isPrettyPrintSpace(text) {
+				textNode.parts = append(textNode.parts, xmlPart{text: text})
+			}
+			textBuf.Reset()
+			textNode = nil
+		}
+	}
 	for {
 		token, err := decoder.Token()
 		if errors.Is(err, io.EOF) {
@@ -47,6 +61,7 @@ func parseXMLTree(raw string) (*xmlNode, error) {
 		}
 		switch token := token.(type) {
 		case xml.StartElement:
+			flushText()
 			node := &xmlNode{name: token.Name, attrs: token.Attr}
 			if len(stack) > 0 {
 				parent := stack[len(stack)-1]
@@ -60,18 +75,19 @@ func parseXMLTree(raw string) (*xmlNode, error) {
 				continue
 			}
 			node := stack[len(stack)-1]
-			text := string(token)
-			if len(node.parts) > 0 && node.parts[len(node.parts)-1].node == nil {
-				node.parts[len(node.parts)-1].text += text
-			} else {
-				node.parts = append(node.parts, xmlPart{text: text})
+			if textNode != node {
+				flushText()
+				textNode = node
 			}
+			textBuf.WriteString(string(token))
 		case xml.EndElement:
+			flushText()
 			if len(stack) > 0 {
 				stack = stack[:len(stack)-1]
 			}
 		}
 	}
+	flushText()
 	if root == nil {
 		return nil, errors.New("not valid TTML XML: no XML tags found")
 	}
@@ -113,43 +129,39 @@ type lyricAgents struct {
 	personCount int
 }
 
-func collectLyricAgents(root *xmlNode) *lyricAgents {
-	agents := &lyricAgents{declared: map[string]model.LyricAgent{}}
-	walkNodes(root, func(node *xmlNode) {
-		if node.name.Space != ttmlMetadataNS || node.name.Local != "agent" {
-			return
+func collectAgent(agents *lyricAgents, node *xmlNode) {
+	if node.name.Space != ttmlMetadataNS {
+		return
+	}
+	id, _ := xmlAttr(node.attrs, "id")
+	if id = strings.TrimSpace(id); id == "" {
+		return
+	}
+	if _, exists := agents.declared[id]; exists {
+		return
+	}
+	kind, _ := xmlAttr(node.attrs, "type")
+	slot := model.LyricAgentOther
+	switch kind {
+	case "person":
+		agents.personCount++
+		if agents.personCount == 1 {
+			slot = model.LyricAgentSinger1
+		} else if agents.personCount == 2 {
+			slot = model.LyricAgentSinger2
 		}
-		id, _ := xmlAttr(node.attrs, "id")
-		if id = strings.TrimSpace(id); id == "" {
-			return
-		}
-		if _, exists := agents.declared[id]; exists {
-			return
-		}
-		kind, _ := xmlAttr(node.attrs, "type")
-		slot := model.LyricAgentOther
-		switch kind {
-		case "person":
-			agents.personCount++
-			if agents.personCount == 1 {
-				slot = model.LyricAgentSinger1
-			} else if agents.personCount == 2 {
-				slot = model.LyricAgentSinger2
+	case "group":
+		slot = model.LyricAgentGroup
+	}
+	agent := model.LyricAgent{ID: id, Slot: slot}
+	walkNodes(node, func(child *xmlNode) {
+		if agent.Label == nil && child.name.Space == ttmlMetadataNS && child.name.Local == "name" {
+			if label, ok := nonemptyTrimmed(elementText(child)); ok {
+				agent.Label = &label
 			}
-		case "group":
-			slot = model.LyricAgentGroup
 		}
-		agent := model.LyricAgent{ID: id, Slot: slot}
-		walkNodes(node, func(child *xmlNode) {
-			if agent.Label == nil && child.name.Space == ttmlMetadataNS && child.name.Local == "name" {
-				if label, ok := nonemptyTrimmed(elementText(child)); ok {
-					agent.Label = &label
-				}
-			}
-		})
-		agents.declared[id] = agent
 	})
-	return agents
+	agents.declared[id] = agent
 }
 
 func (a *lyricAgents) resolve(refs string) *model.LyricAgent {
@@ -227,11 +239,16 @@ func sidecarText(node *xmlNode, inBG bool) (string, []string) {
 	return line.String(), parts
 }
 
-func collectTransliterationSidecar(root *xmlNode) map[string]sidecarRoman {
+// scanTTMLMetadata collects the declared agents and the transliteration
+// sidecar in a single tree walk, replacing what used to be two full passes.
+func scanTTMLMetadata(root *xmlNode) (*lyricAgents, map[string]sidecarRoman) {
+	agents := &lyricAgents{declared: map[string]model.LyricAgent{}}
 	chosen := map[string]sidecarRoman{}
 	var walk func(*xmlNode, bool)
 	walk = func(node *xmlNode, inTranslations bool) {
 		switch node.name.Local {
+		case "agent":
+			collectAgent(agents, node)
 		case "translations":
 			inTranslations = true
 		case "transliteration", "transcription":
@@ -260,7 +277,7 @@ func collectTransliterationSidecar(root *xmlNode) map[string]sidecarRoman {
 		}
 	}
 	walk(root, false)
-	return chosen
+	return agents, chosen
 }
 
 func appendWordRoman(word *model.LyricWord, text string) {
@@ -431,7 +448,7 @@ func ParseTTML(ttml string) ([]model.LyricLine, error) {
 	if err != nil {
 		return nil, err
 	}
-	agents := collectLyricAgents(root)
+	agents, sidecar := scanTTMLMetadata(root)
 	var lines []model.LyricLine
 	var keys []string
 	var walk func(*xmlNode, *string, bool)
@@ -458,7 +475,6 @@ func ParseTTML(ttml string) ([]model.LyricLine, error) {
 	}
 	walk(root, nil, false)
 	sort.SliceStable(lines, func(i, j int) bool { return lines[i].TimeMS < lines[j].TimeMS })
-	sidecar := collectTransliterationSidecar(root)
 	for i := range lines {
 		if i >= len(keys) || keys[i] == "" {
 			continue

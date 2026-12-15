@@ -289,13 +289,16 @@ func queueMenuText(store *appstate.Store, key, fallback string) string {
 }
 
 func attachQueueContextMenu(row ui.Element, build func(*ui.Menu)) {
-	pick(runtime.GOOS == "darwin", row.PopoverMenu, row.ContextMenu)(build)
+	pick(runtime.GOOS == "darwin", row.PopoverMenu, row.ContextMenu)(uikit.StyledMenu(build))
 }
 
 func queueRow(store *appstate.Store, theme uikit.Theme, item model.QueueItem, liftedID *ui.Signal[string]) {
 	lifted := func() bool { return liftedID.Get() == item.ID }
 	row := ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(5), style.Padding(5, 8), style.Radius(theme.Radius.MD), style.Hover(style.Background(theme.Hover)), style.Dynamic(func() style.Attr {
 		if lifted() {
+			if uikit.Tactile.Get() {
+				return style.Of(style.BorderWidth(1), style.BorderColor(style.Transparent), uikit.Chip(theme.Accent), style.Shadow(style.BoxShadow{Spread: 1, Color: theme.Accent.Alpha(0.45), Inset: true}, style.BoxShadow{Y: 8, Blur: 20, Spread: -6, Color: style.RGBA(0, 0, 0, 0.5)}))
+			}
 			return style.Of(style.Background(theme.AccentSoft), style.BorderWidth(1), style.BorderColor(theme.Accent.Alpha(0.45)))
 		}
 		return style.Of(style.BorderWidth(1), style.BorderColor(style.Transparent))
