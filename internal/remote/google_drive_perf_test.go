@@ -26,6 +26,8 @@ type drivePerfRequests struct {
 	acceptEncoding []string
 	ranges         []string
 	listDelayNanos atomic.Int64
+	activeLists    atomic.Int64
+	maxActiveLists atomic.Int64
 }
 
 func (c *drivePerfRequests) setListDelay(delay time.Duration) {
@@ -52,6 +54,14 @@ func (c *drivePerfRequests) handler(fake *fakeDrive, beforeMedia func(http.Respo
 			return
 		}
 		if r.Method == http.MethodGet && r.URL.Path == "/drive/v3/files" {
+			active := c.activeLists.Add(1)
+			defer c.activeLists.Add(-1)
+			for {
+				peak := c.maxActiveLists.Load()
+				if active <= peak || c.maxActiveLists.CompareAndSwap(peak, active) {
+					break
+				}
+			}
 			if delay := time.Duration(c.listDelayNanos.Load()); delay != 0 {
 				timer := time.NewTimer(delay)
 				select {
@@ -495,11 +505,11 @@ func TestGoogleDriveWarmMediaIndexParallelStems(t *testing.T) {
 	stemPaths := addPerfStems(fake, 24)
 	counts.setListDelay(20 * time.Millisecond)
 
-	started := time.Now()
 	provider.WarmMediaIndex(context.Background())
-	elapsed := time.Since(started)
-	if elapsed >= 240*time.Millisecond {
-		t.Fatalf("parallel warm took %v, want well below serial 480ms", elapsed)
+	// Assert overlap directly: wall-clock limits flake on busy runners even when
+	// the folder listings still run in parallel.
+	if peak := counts.maxActiveLists.Load(); peak < 2 {
+		t.Fatalf("warm index ran at most %d folder listing at a time, want parallel listings", peak)
 	}
 	if rev, _, ok := provider.CachedStat("media/song.mp3"); !ok || rev != "rev-"+mediaID {
 		t.Fatalf("media cached stat rev=%q ok=%v", rev, ok)
@@ -512,7 +522,6 @@ func TestGoogleDriveWarmMediaIndexParallelStems(t *testing.T) {
 			t.Fatalf("missing warmed object id for %s", objectPath)
 		}
 	}
-	t.Logf("parallel warm completed in %v", elapsed)
 }
 
 func TestGoogleDriveWarmMediaIndexCancellation(t *testing.T) {
