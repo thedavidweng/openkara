@@ -169,6 +169,46 @@ func (d *DB) ListSongs(ctx context.Context) ([]model.Song, error) {
 	FROM songs ORDER BY imported_at DESC, title COLLATE NOCASE ASC, hash ASC`)
 }
 
+func (d *DB) ListSongManagedAssets(ctx context.Context) ([]model.Song, error) {
+	rows, err := d.QueryContext(ctx, `SELECT hash, file_path, cdg_path, audio_source_kind, artwork_thumb_path, artwork_preview_path FROM songs ORDER BY imported_at DESC, title COLLATE NOCASE ASC, hash ASC`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []model.Song{}
+	for rows.Next() {
+		var song model.Song
+		var kind string
+		var preview *string
+		if err := rows.Scan(&song.Hash, &song.FilePath, &song.CdgPath, &kind, &song.ArtworkThumbPath, &preview); err != nil {
+			return nil, err
+		}
+		song.AudioSourceKind = model.AudioSourceKind(kind)
+		if preview != nil {
+			song.ArtworkPreviewPath = *preview
+		}
+		out = append(out, song)
+	}
+	return out, rows.Err()
+}
+
+func (d *DB) ListSongTitleArtists(ctx context.Context) ([]model.Song, error) {
+	rows, err := d.QueryContext(ctx, `SELECT hash, title, artist FROM songs ORDER BY imported_at DESC, title COLLATE NOCASE ASC, hash ASC`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []model.Song{}
+	for rows.Next() {
+		var song model.Song
+		if err := rows.Scan(&song.Hash, &song.Title, &song.Artist); err != nil {
+			return nil, err
+		}
+		out = append(out, song)
+	}
+	return out, rows.Err()
+}
+
 func FTSQuery(query string) string {
 	if strings.HasSuffix(query, "*") {
 		return strings.ReplaceAll(strings.TrimSuffix(query, "*"), `"`, "") + "*"
@@ -240,6 +280,60 @@ func (d *DB) UpdateSongInstrumental(ctx context.Context, hash string, instrument
 }
 func (d *DB) UpdateSongLanguage(ctx context.Context, hash string, language *string) (int64, error) {
 	return affected(d.ExecContext(ctx, `UPDATE songs SET language=? WHERE hash=?`, language, hash))
+}
+
+func updateSongsColumnSQL(column string, count int) string {
+	placeholders := strings.TrimSuffix(strings.Repeat("?,", count), ",")
+	return `UPDATE songs SET ` + column + `=? WHERE hash IN (` + placeholders + `)`
+}
+
+func (d *DB) updateSongsColumn(ctx context.Context, ids []string, column string, value any) (int64, error) {
+	if len(ids) == 0 {
+		return 0, nil
+	}
+	seen := make(map[string]bool, len(ids))
+	unique := make([]string, 0, len(ids))
+	for _, id := range ids {
+		if !seen[id] {
+			seen[id] = true
+			unique = append(unique, id)
+		}
+	}
+	tx, err := d.BeginTx(ctx, nil)
+	if err != nil {
+		return 0, err
+	}
+	defer tx.Rollback()
+	var total int64
+	const chunkSize = 200
+	for start := 0; start < len(unique); start += chunkSize {
+		chunk := unique[start:min(start+chunkSize, len(unique))]
+		args := make([]any, 0, len(chunk)+1)
+		args = append(args, value)
+		for _, id := range chunk {
+			args = append(args, id)
+		}
+		n, err := affected(tx.ExecContext(ctx, updateSongsColumnSQL(column, len(chunk)), args...))
+		if err != nil {
+			return 0, err
+		}
+		if int(n) != len(chunk) {
+			return 0, sql.ErrNoRows
+		}
+		total += n
+	}
+	if err := tx.Commit(); err != nil {
+		return 0, err
+	}
+	return total, nil
+}
+
+func (d *DB) UpdateSongsInstrumental(ctx context.Context, ids []string, instrumental bool) (int64, error) {
+	return d.updateSongsColumn(ctx, ids, "instrumental", instrumental)
+}
+
+func (d *DB) UpdateSongsLanguage(ctx context.Context, ids []string, language *string) (int64, error) {
+	return d.updateSongsColumn(ctx, ids, "language", language)
 }
 func (d *DB) ReplaceArtworkPaths(ctx context.Context, hash string, thumb, preview *string) (*string, *string, error) {
 	var ot, op *string

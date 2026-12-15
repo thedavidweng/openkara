@@ -796,6 +796,39 @@ func TestImportLyricsFilesMatchesStemAndMetadata(t *testing.T) {
 	}
 }
 
+func TestImportLyricsFilesMetadataMatchUsesUnicodeSimpleFold(t *testing.T) {
+	ctx := context.Background()
+	s, _ := testService(t)
+	_, db, err := s.active()
+	if err != nil {
+		t.Fatal(err)
+	}
+	artist := "Artist"
+	dottedTitle, undottedTitle := "İz", "Iz"
+	for i, song := range []struct {
+		hash  string
+		title *string
+	}{
+		{hash: "undotted-title", title: &undottedTitle},
+		{hash: "dotted-title", title: &dottedTitle},
+	} {
+		if err := db.UpsertSong(ctx, &model.Song{Hash: song.hash, Title: song.title, Artist: &artist, ImportedAt: int64(i + 1)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	path := filepath.Join(t.TempDir(), "other-name.lrc")
+	if err := os.WriteFile(path, []byte("[ti:iz]\n[ar:artist]\n[00:01.00] lyrics\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	result, err := s.ImportLyricsFiles(ctx, []string{path})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Matched) != 1 || result.Matched[0].SongID != "undotted-title" {
+		t.Fatalf("unicode metadata match %#v", result.Matched)
+	}
+}
+
 func TestListSongsAbsolutizesArtworkWhileDatabaseStaysRelative(t *testing.T) {
 	ctx := context.Background()
 	s, libroot := testService(t)
@@ -1148,6 +1181,35 @@ func TestRevealTargetsResolveMediaAndStemAvailability(t *testing.T) {
 	}
 	if targets.SongFile.Available || targets.SongFile.Path != nil {
 		t.Fatalf("remote song target %#v", targets.SongFile)
+	}
+}
+
+func TestSetSongsInstrumentalBatchesMutationNotification(t *testing.T) {
+	ctx := context.Background()
+	svc, _ := testService(t)
+	_, db, err := svc.active()
+	if err != nil {
+		t.Fatal(err)
+	}
+	ids := []string{"batch-one", "batch-two"}
+	for i, id := range ids {
+		if err := db.UpsertSong(ctx, &model.Song{Hash: id, ImportedAt: int64(i + 1)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var updates []string
+	svc.SetUpdateHook(func(reason string) { updates = append(updates, reason) })
+	if err := svc.SetSongsInstrumental(ctx, ids, true); err != nil {
+		t.Fatal(err)
+	}
+	if len(updates) != 1 || updates[0] != "metadata" {
+		t.Fatalf("batched update notifications %v", updates)
+	}
+	for _, id := range ids {
+		got, err := db.GetSong(ctx, id)
+		if err != nil || got == nil || !got.Instrumental {
+			t.Fatalf("instrumental not updated for %s: %v %#v", id, err, got)
+		}
 	}
 }
 
