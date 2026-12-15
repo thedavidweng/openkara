@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
+	"fmt"
 	"math"
 	"os"
 	"runtime"
@@ -134,7 +135,7 @@ func TestFilteredSortedSongsMatchesLegacyOrdering(t *testing.T) {
 		for j, artist := range artists {
 			path := strptr("/music/file" + strings.Repeat("x", i+j) + ".flac")
 			songs = append(songs, model.Song{
-				Hash:       string(rune('a'+(i*len(artists)+j)%26)) + string(rune('a'+(i+j*3)%26)),
+				Hash:       fmt.Sprintf("hash-%02d-%02d", i, j),
 				Title:      title,
 				Artist:     artist,
 				FilePath:   path,
