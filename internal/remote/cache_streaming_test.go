@@ -94,18 +94,6 @@ func (s *streamingTestStore) readRangeAt(index int) (int64, int64) {
 	return s.ranges[index][0], s.ranges[index][1]
 }
 
-func (s *streamingTestStore) rangeRequestsAt(offset int64) int {
-	s.rangesMu.Lock()
-	defer s.rangesMu.Unlock()
-	count := 0
-	for _, r := range s.ranges {
-		if r[0] == offset {
-			count++
-		}
-	}
-	return count
-}
-
 type cachedStatTestStore struct {
 	*streamingTestStore
 }
@@ -308,6 +296,8 @@ func TestPlaybackAwaitsInFlightPrefetch(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer reader.Close()
+	releasePrefetch := sync.OnceFunc(func() { close(store.gateRelease) })
+	defer releasePrefetch()
 	buf := make([]byte, 16)
 	if _, err := reader.Read(buf); err != nil {
 		t.Fatal(err)
@@ -317,7 +307,6 @@ func TestPlaybackAwaitsInFlightPrefetch(t *testing.T) {
 	case <-time.After(10 * time.Second):
 		t.Fatal("timed out waiting for the read-ahead request to start")
 	}
-	before := store.rangeRequestsAt(cacheBlock)
 	if _, err := reader.Seek(cacheBlock, io.SeekStart); err != nil {
 		t.Fatal(err)
 	}
@@ -329,12 +318,27 @@ func TestPlaybackAwaitsInFlightPrefetch(t *testing.T) {
 	waitForStreamingTest(t, 10*time.Second, func() bool {
 		return cache.activeDemand.Load() != 0
 	}, "playback to await the in-flight prefetch")
-	close(store.gateRelease)
-	if err := <-readDone; err != nil {
-		t.Fatal(err)
+	releasePrefetch()
+	select {
+	case err := <-readDone:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("playback did not resume after the prefetch completed")
 	}
-	if got := store.rangeRequestsAt(cacheBlock); got != before {
-		t.Fatalf("playback started a duplicate range request: requests at playback offset %d -> %d", before, got)
+	// The prefetch worker may legitimately continue with the next chunk after
+	// the awaited one, so count only requests that overlap the awaited block.
+	awaited := 0
+	store.rangesMu.Lock()
+	for _, r := range store.ranges {
+		if r[0] < int64(cacheBlock)+int64(len(buf)) && r[0]+r[1] > int64(cacheBlock) {
+			awaited++
+		}
+	}
+	store.rangesMu.Unlock()
+	if awaited != 1 {
+		t.Fatalf("playback started a duplicate range request: %d requests overlap the awaited block", awaited)
 	}
 	if !bytes.Equal(buf, data[cacheBlock:cacheBlock+len(buf)]) {
 		t.Fatal("playback bytes from awaited prefetch differ")

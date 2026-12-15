@@ -66,12 +66,25 @@ func (s *Service) RotationState(ctx context.Context) (model.RotationState, error
 	return withDB(s, func(db *cache.DB) (model.RotationState, error) { return db.RotationState(ctx) })
 }
 func (s *Service) SetRotationState(ctx context.Context, state model.RotationState) error {
-	return s.withDBErr(func(db *cache.DB) error {
-		if err := db.SetRotationState(ctx, state); err != nil {
-			return err
-		}
-		return db.RecordMutation(ctx)
-	})
+	return s.withDBErr(func(db *cache.DB) error { return saveRotationState(ctx, db, state) })
+}
+
+// SetRotationStateIfActive discards a deferred save after a library switch.
+// Resolve the ID and the handle together: checking the config and then calling
+// SetRotationState could select a different database between the two calls.
+func (s *Service) SetRotationStateIfActive(ctx context.Context, libraryID string, state model.RotationState) error {
+	_, db, activeID, err := s.activeWithID()
+	if err != nil || activeID != libraryID {
+		return err
+	}
+	return saveRotationState(ctx, db, state)
+}
+
+func saveRotationState(ctx context.Context, db *cache.DB, state model.RotationState) error {
+	if err := db.SetRotationState(ctx, state); err != nil {
+		return err
+	}
+	return db.RecordMutation(ctx)
 }
 func (s *Service) AdvanceRotation(ctx context.Context) (model.RotationState, error) {
 	return withDB(s, func(db *cache.DB) (model.RotationState, error) {

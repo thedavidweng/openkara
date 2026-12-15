@@ -784,6 +784,20 @@ func TestPlaySongWithAnotherSongLoadedQueuesInsteadOfReplacing(t *testing.T) {
 	if snapshot.SongID == nil || *snapshot.SongID != "song-seek" {
 		t.Fatalf("play activation replaced the loaded song: %+v", snapshot)
 	}
+	waitForCondition(t, poster, func() bool {
+		toasts := store.Toasts.Peek()
+		return len(toasts) == 1 && toasts[0].Message == store.T("queue.addedToastHint")
+	})
+	queue, _ := audio.QueueCoordinator.Snapshot()
+	store.Queue.Set(queue)
+	store.PlaySong("song-1")
+	waitForCondition(t, poster, func() bool {
+		toasts := store.Toasts.Peek()
+		return len(toasts) == 2 && toasts[1].Title == store.T("queue.alreadyQueuedToast", map[string]any{"title": store.T("common.unknownTitle")})
+	})
+	if queue, _ := audio.QueueCoordinator.Snapshot(); len(queue) != 1 {
+		t.Fatalf("activating a queued song queued it again: %+v", queue)
+	}
 }
 
 func TestQueueAssignSingerDialogUpdatesAudioQueueEntry(t *testing.T) {

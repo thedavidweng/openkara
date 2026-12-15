@@ -73,6 +73,43 @@ func testService(t *testing.T) (*Service, string) {
 	return s, root
 }
 
+func TestDeferredRotationDoesNotFollowLibrarySwitch(t *testing.T) {
+	ctx := t.Context()
+	svc, _ := testService(t)
+	_, _, firstID, err := svc.activeWithID()
+	if err != nil {
+		t.Fatal(err)
+	}
+	advance := model.RotationState{SingerNames: []string{"A", "B"}, CurrentIndex: 1, Mode: model.RotationRoundRobin, Active: true}
+	save := func() error { return svc.SetRotationStateIfActive(ctx, firstID, advance) }
+	second, err := svc.AddLocalLibrary(ctx, t.TempDir())
+	if err != nil || second.ActiveLibraryID == nil || *second.ActiveLibraryID == firstID {
+		t.Fatalf("second library: %+v, %v", second, err)
+	}
+	if err := svc.SetRotationState(ctx, model.RotationState{SingerNames: []string{"C"}, Mode: model.RotationSingle}); err != nil {
+		t.Fatal(err)
+	}
+	var mutations []string
+	svc.SetMutationHook(func(id string) { mutations = append(mutations, id) })
+	if err := save(); err != nil {
+		t.Fatal(err)
+	}
+	got, err := svc.RotationState(ctx)
+	if err != nil || len(got.SingerNames) != 1 || got.SingerNames[0] != "C" || len(mutations) != 0 {
+		t.Fatalf("stale save changed second library: %+v, mutations=%v, err=%v", got, mutations, err)
+	}
+	if _, err := svc.SelectLibrary(ctx, &firstID); err != nil {
+		t.Fatal(err)
+	}
+	if err := save(); err != nil {
+		t.Fatal(err)
+	}
+	got, err = svc.RotationState(ctx)
+	if err != nil || got.CurrentIndex != 1 || len(mutations) != 1 || mutations[0] != firstID {
+		t.Fatalf("active save missing: %+v, mutations=%v, err=%v", got, mutations, err)
+	}
+}
+
 func TestMutationHookCarriesMutatedLibraryID(t *testing.T) {
 	svc, _ := testService(t)
 	snap, err := svc.RegistrySnapshot(context.Background())

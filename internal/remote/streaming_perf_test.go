@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/thedavidweng/openkara/internal/model"
@@ -183,6 +184,57 @@ func TestGoogleDriveStreamingEndToEndLatencyAndStalls(t *testing.T) {
 	if warmMeta != 0 || warmMedia != 0 {
 		t.Fatalf("warm replay made meta=%d media=%d network requests, want 0/0", warmMeta, warmMedia)
 	}
+}
+
+// Exercise the original playback budget independently of the host scheduler.
+// The Drive integration test above checks real HTTP and cache coverage. This
+// in-memory transport also charges for each chunk before returning its bytes.
+type pacedStreamingStore struct{ *streamingTestStore }
+
+func (s pacedStreamingStore) ReadRange(ctx context.Context, path string, off, n int64) (io.ReadCloser, error) {
+	body, err := s.streamingTestStore.ReadRange(ctx, path, off, n)
+	if err != nil {
+		return nil, err
+	}
+	return pacedStreamingBody{body}, nil
+}
+
+type pacedStreamingBody struct{ io.ReadCloser }
+
+func (b pacedStreamingBody) Read(p []byte) (int, error) {
+	n, err := b.ReadCloser.Read(p)
+	time.Sleep(time.Duration(n) * time.Second / (10 << 20)) // 10 MiB/s
+	return n, err
+}
+
+func TestStreamingReadStallBudget(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		data := streamingTestData(4 << 20)
+		store := pacedStreamingStore{newStreamingTestStore(data, 60*time.Millisecond)}
+		cache := NewMediaCache(t.TempDir(), 0)
+		defer cache.Close()
+		reader, err := cache.OpenRangeReader(t.Context(), store, "lib", "media/song.flac", uint64(len(data)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer reader.Close()
+		buf := make([]byte, 64<<10)
+		for offset := 0; offset < len(data); offset += len(buf) {
+			if offset != 0 {
+				time.Sleep(25 * time.Millisecond)
+			}
+			start := time.Now()
+			if _, err := io.ReadFull(reader, buf); err != nil {
+				t.Fatal(err)
+			}
+			if stall := time.Since(start); offset != 0 && stall > 100*time.Millisecond {
+				t.Fatalf("playback stalled %v at offset %d, want <= 100ms", stall, offset)
+			}
+			if !bytes.Equal(buf, data[offset:offset+len(buf)]) {
+				t.Fatalf("incorrect playback bytes at offset %d", offset)
+			}
+		}
+	})
 }
 
 func TestGoogleDriveWarmMediaEnablesZeroRTTStemClickToPlay(t *testing.T) {

@@ -27,9 +27,7 @@ type QueueCoordinator struct {
 }
 
 func NewQueueCoordinator() *QueueCoordinator {
-	published := make(chan struct{})
-	close(published)
-	return &QueueCoordinator{rotation: model.RotationState{Mode: model.RotationRoundRobin}, publishTail: published}
+	return &QueueCoordinator{rotation: model.RotationState{Mode: model.RotationRoundRobin}}
 }
 
 func (q *QueueCoordinator) SetOnChange(callback func([]model.QueueItem, []string, model.RotationState)) {
@@ -57,7 +55,9 @@ func (q *QueueCoordinator) publishLocked() {
 	q.publishTail = done
 	go func() {
 		defer close(done)
-		<-previous
+		if previous != nil {
+			<-previous
+		}
 		onChange(items, history, rotation)
 	}()
 }

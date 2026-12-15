@@ -290,7 +290,10 @@
     "filterSinger": "กรองคิวตามนักร้อง {{singer}}",
     "removeSinger": "นำนักร้อง {{singer}} ออก",
     "item": "เพลงในคิว {{title}}",
-    "shuffle": "สลับลำดับเพลง"
+    "shuffle": "สลับลำดับเพลง",
+    "addedToast": "เพิ่ม \"{{title}}\" ไปยังเล่นถัดไปแล้ว",
+    "alreadyQueuedToast": "\"{{title}}\" อยู่ในเล่นถัดไปแล้ว",
+    "addedToastHint": "หากต้องการเปลี่ยนทันที ให้คลิกขวาแล้วเลือกเล่นทันที"
   },
   "stems": {
     "vocals": "เสียงร้อง",

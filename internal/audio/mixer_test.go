@@ -141,6 +141,23 @@ func TestQueueCoordinatorRotationAndOrdering(t *testing.T) {
 	}
 }
 
+func TestZeroQueueCoordinatorPublishes(t *testing.T) {
+	var queue QueueCoordinator
+	published := make(chan []model.QueueItem, 1)
+	queue.SetOnChange(func(items []model.QueueItem, _ []string, _ model.RotationState) {
+		published <- items
+	})
+	queue.Add(model.QueueItem{SongID: "first"})
+	select {
+	case items := <-published:
+		if len(items) != 1 || items[0].SongID != "first" {
+			t.Fatalf("first zero-value queue update: %+v", items)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("first callback waited for a nonexistent predecessor")
+	}
+}
+
 func TestQueueCoordinatorPublishesInMutationOrder(t *testing.T) {
 	queue := NewQueueCoordinator()
 	entered := make(chan int, 2)

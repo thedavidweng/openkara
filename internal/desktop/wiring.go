@@ -136,7 +136,8 @@ func wireEvents(store *appstate.Store) {
 					store.Queue.Set(append([]model.QueueItem(nil), ev.Queue...))
 					store.QueueHistory.Set(append([]string(nil), ev.History...))
 					store.Rotation.Set(cloneRotationState(ev.Rotation))
-					if rotationChanged && services.Library != nil {
+					if id := store.LibraryStatus.Peek().Registry.ActiveLibraryID; rotationChanged && services.Library != nil && id != nil {
+						libraryID := *id
 						rotation := cloneRotationState(ev.Rotation)
 						rotationSaveMu.Lock()
 						previous := rotationSaveTail
@@ -146,7 +147,7 @@ func wireEvents(store *appstate.Store) {
 						store.Run("Save rotation", func(ctx context.Context) error {
 							<-previous
 							defer close(done)
-							return services.Library.SetRotationState(ctx, rotation)
+							return services.Library.SetRotationStateIfActive(ctx, libraryID, rotation)
 						})
 					}
 				})
