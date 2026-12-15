@@ -217,7 +217,7 @@ jobs:
           count="$(printf '%s\n' "$manifests" | sed '/^$/d' | wc -l | tr -d ' ')"
           test "$count" -eq 2
           printf '%s\n' "$manifests" | while read -r manifest; do
-            jq -e '(.version | type == "string") and (.signature | type == "string") and (.signature | length >= 32)' "$manifest" >/dev/null || exit 1
+            jq -e --arg version "$VERSION" '.version == $version and (.signature | type == "string") and (.signature | length >= 32)' "$manifest" >/dev/null || exit 1
           done
           case "$MATRIX_NAME" in
             macOS)
@@ -234,23 +234,6 @@ jobs:
               test "$(find "$dist" -type f -name '*-linux-*.tar.gz' | wc -l)" -eq 2
               ;;
           esac
-
-      - name: Build Tauri updater bridge
-        if: matrix.name == 'macOS'
-        env:
-          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
-        run: node scripts/build-tauri-bridge.mjs "$RUNNER_TEMP/mygo-dist" "$RUNNER_TEMP/tauri-bridge"
-
-      - name: Upload Tauri updater bridge
-        if: matrix.name == 'macOS' && needs.prepare.outputs.upload == 'true'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          find "$RUNNER_TEMP/tauri-bridge" -type f -print0 | while IFS= read -r -d '' file; do
-            gh release upload "$TAG" "$file" --clobber
-          done
 
   publish:
     name: Publish release

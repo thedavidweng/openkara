@@ -92,7 +92,9 @@ OpenKara 0.21 及更高版本可通过官方 `karafun-quickjs` 软件包播放 K
 
 ### 从 Release 安装
 
-从 [GitHub Releases](https://github.com/thedavidweng/OpenKara/releases) 下载对应平台的构建：
+**还在用 0.23.1 或更早版本？** 只需手动升级一次应用，新版打开旧曲库时会自动原地升级曲库。请先按[升级指南](./website/zh/faq.md)备份。
+
+首次安装请从[最新稳定版](https://github.com/thedavidweng/OpenKara/releases/latest)下载对应平台的安装包：
 
 | 平台                  | 格式                 |
 | --------------------- | -------------------- |
@@ -119,7 +121,7 @@ winget install thedavidweng.OpenKara
 
 **Windows SmartScreen 提示：** OpenKara 目前还没有代码签名，Windows 首次运行时可能会弹出"Windows 已保护你的电脑"提示。点击**更多信息**，再点击**仍要运行**即可启动。
 
-首次启动时，OpenKara 会引导你创建 Karaoke 曲库，并在后台开始下载默认 AI 模型。
+全新安装后，OpenKara 会引导你创建 Karaoke 曲库，并在后台开始下载默认 AI 模型。
 
 ### 从源码构建
 

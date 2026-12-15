@@ -96,11 +96,22 @@ func TestTauriEraLibraryConfigAndCachesRemainReadableAndEditable(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var versionBefore int
+	const embeddedCovers = `SELECT COUNT(*) FROM songs WHERE length(cover_art) > 0`
+	const cachedWaveforms = `SELECT COUNT(*) FROM waveforms`
+	var versionBefore, covers, waveforms int
 	if err := rawDB.QueryRow(`PRAGMA user_version`).Scan(&versionBefore); err != nil {
 		t.Fatal(err)
 	}
+	if err := rawDB.QueryRow(embeddedCovers).Scan(&covers); err != nil {
+		t.Fatal(err)
+	}
+	if err := rawDB.QueryRow(cachedWaveforms).Scan(&waveforms); err != nil {
+		t.Fatal(err)
+	}
 	rawDB.Close()
+	if covers == 0 || waveforms == 0 {
+		t.Fatalf("fixture must exercise both legacy payloads: covers=%d waveforms=%d", covers, waveforms)
+	}
 	if versionBefore != 0 {
 		t.Fatalf("fixture should exercise unversioned Tauri migration state, got user_version %d", versionBefore)
 	}
@@ -250,7 +261,7 @@ func TestTauriEraLibraryConfigAndCachesRemainReadableAndEditable(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer rawDB.Close()
-	var versionAfter, streamingRows, playlistStampRows, playableRows, legacyOutboxRows, blobTables, freePages, autoVacuum int
+	var versionAfter, streamingRows, playlistStampRows, playableRows, legacyOutboxRows, freePages, autoVacuum int
 	if err := rawDB.QueryRow(`PRAGMA user_version`).Scan(&versionAfter); err != nil {
 		t.Fatal(err)
 	}
@@ -259,7 +270,8 @@ func TestTauriEraLibraryConfigAndCachesRemainReadableAndEditable(t *testing.T) {
 		`SELECT COUNT(*) FROM playlist_origin_stamps`:     &playlistStampRows,
 		`SELECT COUNT(*) FROM playable_matches`:           &playableRows,
 		`SELECT COUNT(*) FROM remote_publish_outbox`:      &legacyOutboxRows,
-		`SELECT COUNT(*) FROM pragma_table_info('songs') WHERE name='cover_art'` + ` + (SELECT COUNT(*) FROM sqlite_master WHERE name='waveforms')`: &blobTables,
+		embeddedCovers:          &covers,
+		cachedWaveforms:         &waveforms,
 		`PRAGMA freelist_count`: &freePages,
 		`PRAGMA auto_vacuum`:    &autoVacuum,
 	} {
@@ -267,8 +279,8 @@ func TestTauriEraLibraryConfigAndCachesRemainReadableAndEditable(t *testing.T) {
 			t.Fatalf("%s: %v", query, err)
 		}
 	}
-	if blobTables != 0 || freePages != 0 || autoVacuum != 1 {
-		t.Fatalf("database still holds blobs or free pages: blobs=%d free=%d auto_vacuum=%d", blobTables, freePages, autoVacuum)
+	if covers != 0 || waveforms != 0 || freePages != 0 || autoVacuum != 1 {
+		t.Fatalf("upgraded database: covers=%d waveforms=%d free=%d auto_vacuum=%d", covers, waveforms, freePages, autoVacuum)
 	}
 	if versionAfter != 8 || streamingRows != 1 || playlistStampRows != 1 || playableRows != 1 || legacyOutboxRows != 0 {
 		t.Fatalf("schema migration or legacy rows changed unexpectedly: version=%d streaming=%d stamps=%d matches=%d outbox=%d", versionAfter, streamingRows, playlistStampRows, playableRows, legacyOutboxRows)
