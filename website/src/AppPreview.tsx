@@ -71,6 +71,8 @@ export function AppPreview({
         "--preview-scale",
         String(stage.clientWidth / DESIGN_WIDTH),
       );
+      // The app re-reads its pixel density on resize (see preview/boot.js).
+      frameRef.current?.contentWindow?.dispatchEvent(new Event("resize"));
     };
     update();
     const observer = new ResizeObserver(update);
