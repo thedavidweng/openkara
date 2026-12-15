@@ -287,15 +287,24 @@ func TestPlaybackAwaitsInFlightPrefetch(t *testing.T) {
 	waitForStreamingTest(t, time.Second, func() bool {
 		return store.inFlight.Load() != 0
 	}, "read-ahead request to start")
-	before := store.readCalls.Load()
 	if _, err := reader.Seek(cacheBlock, io.SeekStart); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := reader.Read(buf); err != nil {
 		t.Fatal(err)
 	}
-	if got := store.readCalls.Load(); got != before {
-		t.Fatalf("playback started a duplicate range request: calls %d -> %d", before, got)
+	// The prefetch worker may legitimately continue with the next chunk after
+	// the awaited one, so count only requests that overlap the awaited block.
+	awaited := 0
+	store.rangesMu.Lock()
+	for _, r := range store.ranges {
+		if r[0] < int64(cacheBlock)+int64(len(buf)) && r[0]+r[1] > int64(cacheBlock) {
+			awaited++
+		}
+	}
+	store.rangesMu.Unlock()
+	if awaited != 1 {
+		t.Fatalf("playback started a duplicate range request: %d requests overlap the awaited block", awaited)
 	}
 	if !bytes.Equal(buf, data[cacheBlock:cacheBlock+len(buf)]) {
 		t.Fatal("playback bytes from awaited prefetch differ")
