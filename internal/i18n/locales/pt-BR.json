@@ -294,7 +294,7 @@
     "item": "Música na fila: {{title}}",
     "shuffle": "Embaralhar",
     "addedToast": "“{{title}}” adicionada em A seguir",
-    "addedToastHint": "O clique duplo coloca a música na fila para não interromper quem está cantando. Para trocar agora, clique com o botão direito e escolha Reproduzir agora."
+    "addedToastHint": "Para trocar agora, clique com o botão direito e escolha Reproduzir agora."
   },
   "stems": {
     "vocals": "Vocal",

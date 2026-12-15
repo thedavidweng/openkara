@@ -292,7 +292,7 @@
     "item": "Lagu dalam antrean: {{title}}",
     "shuffle": "Acak antrean",
     "addedToast": "\"{{title}}\" ditambahkan ke Berikutnya",
-    "addedToastHint": "Klik dua kali memasukkan lagu ke antrean agar yang sedang bernyanyi tidak terpotong. Untuk ganti sekarang, klik kanan lalu pilih Putar Sekarang."
+    "addedToastHint": "Untuk ganti sekarang, klik kanan lalu pilih Putar Sekarang."
   },
   "stems": {
     "vocals": "Vokal",

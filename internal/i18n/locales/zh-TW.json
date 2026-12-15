@@ -292,7 +292,7 @@
     "item": "待播歌曲 {{title}}",
     "shuffle": "隨機排序",
     "addedToast": "《{{title}}》已加入即將播放",
-    "addedToastHint": "為了不打斷正在唱的人，按兩下會把歌排進佇列。想立刻切歌，請按右鍵選擇「立即播放」。"
+    "addedToastHint": "想立刻切歌，請按右鍵選擇「立即播放」。"
   },
   "stems": {
     "vocals": "人聲",

@@ -481,7 +481,7 @@
     "removeSinger": "Remove singer {{singer}}",
     "item": "Queue item {{title}}",
     "addedToast": "“{{title}}” added to Up Next",
-    "addedToastHint": "Double-click queues songs so whoever is singing isn't cut off. To switch now, right-click and choose Play Now."
+    "addedToastHint": "To switch now, right-click and choose Play Now."
   },
   "stems": {
     "vocals": "Vocals",

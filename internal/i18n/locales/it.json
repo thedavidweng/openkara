@@ -294,7 +294,7 @@
     "item": "Brano in coda: {{title}}",
     "shuffle": "Mescola",
     "addedToast": "«{{title}}» aggiunto in A seguire",
-    "addedToastHint": "Il doppio clic mette il brano in coda per non interrompere chi sta cantando. Per cambiare subito, fai clic destro e scegli Riproduci ora."
+    "addedToastHint": "Per cambiare subito, fai clic destro e scegli Riproduci ora."
   },
   "stems": {
     "vocals": "Voce",

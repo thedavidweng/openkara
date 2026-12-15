@@ -294,7 +294,7 @@
     "item": "En cola, {{title}}",
     "shuffle": "Mezclar la cola",
     "addedToast": "«{{title}}» añadida a la cola",
-    "addedToastHint": "Al hacer doble clic, la canción entra en la cola para no cortar a quien está cantando. Para cambiar ya, haz clic derecho y elige Reproducir ahora."
+    "addedToastHint": "Para cambiar ya, haz clic derecho y elige Reproducir ahora."
   },
   "stems": {
     "vocals": "Voz",
