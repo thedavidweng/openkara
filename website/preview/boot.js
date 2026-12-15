@@ -38,6 +38,7 @@
         JSON.stringify({
           language: lang,
           theme_preference: theme,
+          ui_style: "tactile",
           stem_mode: "four_stem",
           update_policy: "manual",
         }),
