@@ -21,10 +21,15 @@ type QueueCoordinator struct {
 	rotation model.RotationState
 	nextID   uint64
 	onChange func(queue []model.QueueItem, history []string, rotation model.RotationState)
+
+	// publishTail keeps asynchronous queue callbacks in mutation order.
+	publishTail chan struct{}
 }
 
 func NewQueueCoordinator() *QueueCoordinator {
-	return &QueueCoordinator{rotation: model.RotationState{Mode: model.RotationRoundRobin}}
+	published := make(chan struct{})
+	close(published)
+	return &QueueCoordinator{rotation: model.RotationState{Mode: model.RotationRoundRobin}, publishTail: published}
 }
 
 func (q *QueueCoordinator) SetOnChange(callback func([]model.QueueItem, []string, model.RotationState)) {
@@ -41,11 +46,20 @@ func (q *QueueCoordinator) snapshotLocked() ([]model.QueueItem, []string) {
 }
 
 func (q *QueueCoordinator) publishLocked() {
-	if q.onChange != nil {
-		items, history := q.snapshotLocked()
-		rotation := cloneRotation(q.rotation)
-		go q.onChange(items, history, rotation)
+	if q.onChange == nil {
+		return
 	}
+	items, history := q.snapshotLocked()
+	rotation := cloneRotation(q.rotation)
+	onChange := q.onChange
+	previous := q.publishTail
+	done := make(chan struct{})
+	q.publishTail = done
+	go func() {
+		defer close(done)
+		<-previous
+		onChange(items, history, rotation)
+	}()
 }
 
 func (q *QueueCoordinator) prepareItemLocked(item model.QueueItem, useRotation bool) model.QueueItem {
