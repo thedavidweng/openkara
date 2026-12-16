@@ -983,7 +983,7 @@ func (f streamingPreviewResolverFunc) Preview(ctx context.Context, sourceID, rem
 
 func waitForEngineSong(t *testing.T, engine *Engine, want string) model.PlaybackSnapshot {
 	t.Helper()
-	deadline := time.Now().Add(2 * time.Second)
+	deadline := time.Now().Add(10 * time.Second)
 	for time.Now().Before(deadline) {
 		snapshot, _ := engine.Snapshot(context.Background())
 		if snapshot.SongID != nil && *snapshot.SongID == want {
@@ -1234,10 +1234,19 @@ func TestEngineFailedStreamSkippedToNextQueueEntry(t *testing.T) {
 	}))
 	defer server.Close()
 	badCalls := atomic.Int32{}
-	previewResolver := streamingPreviewResolverFunc(func(_ context.Context, sourceID, remoteTrackID string) (model.StreamingPreview, error) {
+	badPreviewStarted := make(chan struct{})
+	releaseBadPreview := make(chan struct{})
+	var badPreviewOnce sync.Once
+	previewResolver := streamingPreviewResolverFunc(func(ctx context.Context, sourceID, remoteTrackID string) (model.StreamingPreview, error) {
 		url := server.URL + "/good.wav"
 		if remoteTrackID == "bad" {
 			badCalls.Add(1)
+			badPreviewOnce.Do(func() { close(badPreviewStarted) })
+			select {
+			case <-releaseBadPreview:
+			case <-ctx.Done():
+				return model.StreamingPreview{}, ctx.Err()
+			}
 			url = server.URL + "/bad.wav"
 		}
 		return model.StreamingPreview{SourceID: sourceID, RemoteTrackID: remoteTrackID, Title: remoteTrackID, StreamURL: url, DurationMs: 64}, nil
@@ -1257,8 +1266,22 @@ func TestEngineFailedStreamSkippedToNextQueueEntry(t *testing.T) {
 	if _, err := engine.EnqueueItems(context.Background(), []model.QueueItem{{SongID: badID, Title: &badTitle}, {SongID: goodID, Title: &goodTitle}}, ""); err != nil {
 		t.Fatal(err)
 	}
-	if err := engine.Next(context.Background()); err != nil {
-		t.Fatal(err)
+	select {
+	case <-badPreviewStarted:
+	case <-time.After(10 * time.Second):
+		t.Fatal("queue-head preload did not start")
+	}
+	nextDone := make(chan error, 1)
+	go func() { nextDone <- engine.Next(context.Background()) }()
+	waitForEngineTransition(t, engine)
+	close(releaseBadPreview)
+	select {
+	case err := <-nextDone:
+		if err != nil {
+			t.Fatalf("Next past the failed stream: %v", err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("timed out advancing past the failed stream")
 	}
 	snapshot := waitForEngineSong(t, engine, goodID)
 	if !snapshot.IsPlaying {
@@ -1269,7 +1292,7 @@ func TestEngineFailedStreamSkippedToNextQueueEntry(t *testing.T) {
 		if event.Error == nil || event.Error.Code != model.ErrStreamUnavailable || event.Title != "Bad Stream" {
 			t.Fatalf("unexpected skip event: %+v", event)
 		}
-	case <-time.After(time.Second):
+	case <-time.After(10 * time.Second):
 		t.Fatal("failed stream did not publish a skip notification")
 	}
 	select {
@@ -1277,7 +1300,7 @@ func TestEngineFailedStreamSkippedToNextQueueEntry(t *testing.T) {
 		if event.SongID != badID || event.Reason == "" {
 			t.Fatalf("unexpected remote failure event: %+v", event)
 		}
-	case <-time.After(time.Second):
+	case <-time.After(10 * time.Second):
 		t.Fatal("failed stream did not publish a remote playback failure")
 	}
 	if got := badCalls.Load(); got != 2 {
@@ -1287,6 +1310,21 @@ func TestEngineFailedStreamSkippedToNextQueueEntry(t *testing.T) {
 	if len(items) != 0 {
 		t.Fatalf("queue still has entries after skip/advance: %+v", items)
 	}
+}
+
+func waitForEngineTransition(t *testing.T, engine *Engine) {
+	t.Helper()
+	deadline := time.Now().Add(10 * time.Second)
+	for time.Now().Before(deadline) {
+		engine.mu.Lock()
+		transitioning := engine.transitioning
+		engine.mu.Unlock()
+		if transitioning {
+			return
+		}
+		time.Sleep(time.Millisecond)
+	}
+	t.Fatal("timed out waiting for queue advancement to start")
 }
 
 func buildKitMuxV1(entries map[uint8][]byte, chunkSize int) []byte {

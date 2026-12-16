@@ -24,6 +24,11 @@ type streamingTestStore struct {
 	inFlight    atomic.Int64
 	maxInFlight atomic.Int64
 
+	gateOffset  int64
+	gateStarted chan struct{}
+	gateRelease chan struct{}
+	gateOnce    sync.Once
+
 	rangesMu sync.Mutex
 	ranges   [][2]int64
 }
@@ -53,6 +58,14 @@ func (s *streamingTestStore) ReadRange(ctx context.Context, path string, off, n 
 	s.rangesMu.Lock()
 	s.ranges = append(s.ranges, [2]int64{off, n})
 	s.rangesMu.Unlock()
+	if s.gateStarted != nil && off == s.gateOffset {
+		s.gateOnce.Do(func() { close(s.gateStarted) })
+		select {
+		case <-s.gateRelease:
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	}
 	if s.latency != 0 {
 		timer := time.NewTimer(s.latency)
 		select {
@@ -269,7 +282,10 @@ func TestWarmAheadIncludesCurrentFirstBlock(t *testing.T) {
 func TestPlaybackAwaitsInFlightPrefetch(t *testing.T) {
 	ctx := context.Background()
 	data := streamingTestData(2 << 20)
-	store := newStreamingTestStore(data, 80*time.Millisecond)
+	store := newStreamingTestStore(data, 0)
+	store.gateOffset = cacheBlock
+	store.gateStarted = make(chan struct{})
+	store.gateRelease = make(chan struct{})
 	cache := NewMediaCache(t.TempDir(), 0)
 	defer cache.Close()
 	if _, err := cache.Read(ctx, store, "lib", "media/song.mp3", store.revision, uint64(len(data)), 0, 16); err != nil {
@@ -280,18 +296,36 @@ func TestPlaybackAwaitsInFlightPrefetch(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer reader.Close()
+	releasePrefetch := sync.OnceFunc(func() { close(store.gateRelease) })
+	defer releasePrefetch()
 	buf := make([]byte, 16)
 	if _, err := reader.Read(buf); err != nil {
 		t.Fatal(err)
 	}
-	waitForStreamingTest(t, time.Second, func() bool {
-		return store.inFlight.Load() != 0
-	}, "read-ahead request to start")
+	select {
+	case <-store.gateStarted:
+	case <-time.After(10 * time.Second):
+		t.Fatal("timed out waiting for the read-ahead request to start")
+	}
 	if _, err := reader.Seek(cacheBlock, io.SeekStart); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := reader.Read(buf); err != nil {
-		t.Fatal(err)
+	readDone := make(chan error, 1)
+	go func() {
+		_, err := reader.Read(buf)
+		readDone <- err
+	}()
+	waitForStreamingTest(t, 10*time.Second, func() bool {
+		return cache.activeDemand.Load() != 0
+	}, "playback to await the in-flight prefetch")
+	releasePrefetch()
+	select {
+	case err := <-readDone:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("playback did not resume after the prefetch completed")
 	}
 	// The prefetch worker may legitimately continue with the next chunk after
 	// the awaited one, so count only requests that overlap the awaited block.

@@ -3,7 +3,9 @@ package audio
 import (
 	"io"
 	"math"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/thedavidweng/openkara/internal/model"
 )
@@ -136,6 +138,61 @@ func TestQueueCoordinatorRotationAndOrdering(t *testing.T) {
 	items, _ = queue.Snapshot()
 	if len(items) != 0 {
 		t.Fatalf("clear left %+v", items)
+	}
+}
+
+func TestZeroQueueCoordinatorPublishes(t *testing.T) {
+	var queue QueueCoordinator
+	published := make(chan []model.QueueItem, 1)
+	queue.SetOnChange(func(update QueueUpdate) {
+		published <- update.Queue
+	})
+	queue.Add(model.QueueItem{SongID: "first"})
+	select {
+	case items := <-published:
+		if len(items) != 1 || items[0].SongID != "first" {
+			t.Fatalf("first zero-value queue update: %+v", items)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("first callback waited for a nonexistent predecessor")
+	}
+}
+
+func TestQueueCoordinatorPublishesInMutationOrder(t *testing.T) {
+	queue := NewQueueCoordinator()
+	entered := make(chan int, 2)
+	release := make(chan struct{})
+	lengths := make(chan int, 2)
+	var first atomic.Bool
+	queue.SetOnChange(func(update QueueUpdate) {
+		entered <- len(update.Queue)
+		if first.CompareAndSwap(false, true) {
+			<-release
+		}
+		lengths <- len(update.Queue)
+	})
+	queue.Add(model.QueueItem{SongID: "one"})
+	if got := <-entered; got != 1 {
+		t.Fatalf("first queue callback saw %d items, want 1", got)
+	}
+	queue.Add(model.QueueItem{SongID: "two"})
+	// The later callback must not start while the earlier one is still running.
+	// Ordered publication never enters here, so the wait cannot fail correct code.
+	select {
+	case got := <-entered:
+		t.Fatalf("queue callback for %d items started before the earlier one finished", got)
+	case <-time.After(100 * time.Millisecond):
+	}
+	close(release)
+	for _, want := range []int{1, 2} {
+		select {
+		case got := <-lengths:
+			if got != want {
+				t.Fatalf("queue callback length=%d, want %d", got, want)
+			}
+		case <-time.After(10 * time.Second):
+			t.Fatalf("timed out waiting for queue callback length %d", want)
+		}
 	}
 }
 

@@ -4,6 +4,7 @@ import (
 	"context"
 	"slices"
 	"strings"
+	"sync"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/thedavidweng/openkara/internal/audio"
@@ -80,6 +81,10 @@ func wireEvents(store *appstate.Store) {
 	if services == nil {
 		return
 	}
+	// Auto-advance writes must not overtake one another.
+	rotationSaveTail := make(chan struct{})
+	close(rotationSaveTail)
+	var rotationSaveMu sync.Mutex
 	if audioService := services.Audio; audioService != nil {
 		audioService.SetVideoTransport(video.NewYouTubeTransport(func() video.Page {
 			if page := windows.YoutubePage(); page != nil {
@@ -127,14 +132,28 @@ func wireEvents(store *appstate.Store) {
 			TrackTransition: func(ev model.TrackTransitionedEvent) { store.Dispatch(func() { store.SetCurrentSong(ev.ToSongID) }) },
 			Queue: func(ev audio.QueueUpdate) {
 				store.Dispatch(func() {
-					rotationChanged := !sameRotationState(store.Rotation.Peek(), ev.Rotation)
 					store.Queue.Set(append([]model.QueueItem(nil), ev.Queue...))
 					store.QueueHistory.Set(append([]string(nil), ev.History...))
+					libraryID := ""
+					if id := store.LibraryStatus.Peek().Registry.ActiveLibraryID; id != nil {
+						libraryID = *id
+					}
+					if ev.RotationLibraryID != libraryID {
+						return
+					}
+					rotationChanged := !sameRotationState(store.Rotation.Peek(), ev.Rotation)
 					store.Rotation.Set(cloneRotationState(ev.Rotation))
-					if rotationChanged && services.Library != nil {
+					if rotationChanged && services.Library != nil && libraryID != "" {
 						rotation := cloneRotationState(ev.Rotation)
+						rotationSaveMu.Lock()
+						previous := rotationSaveTail
+						done := make(chan struct{})
+						rotationSaveTail = done
+						rotationSaveMu.Unlock()
 						store.Run("Save rotation", func(ctx context.Context) error {
-							return services.Library.SetRotationState(ctx, rotation)
+							<-previous
+							defer close(done)
+							return services.Library.SetRotationStateIfActive(ctx, libraryID, rotation)
 						})
 					}
 				})
