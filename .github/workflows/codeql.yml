@@ -29,6 +29,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          - language: actions
+            build_mode: none
           - language: go
             build_mode: autobuild
           - language: javascript-typescript
