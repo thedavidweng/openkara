@@ -34,11 +34,11 @@
           </div>
 
           <div class="progress-block">
-            <input id="seek" type="range" min="0" max="1" step="1" aria-label="Seek">
+            <input id="seek" class="remote-only" type="range" min="0" max="1" step="1" aria-label="Seek">
             <div class="times"><span id="position">0:00</span><span id="duration">0:00</span></div>
           </div>
 
-          <div class="transport">
+          <div class="transport remote-only">
             <button id="play-pause" class="transport-main" type="button" aria-label="Play"><span id="play-icon"></span></button>
             <button id="next" class="transport-side" type="button" aria-label="Next">⏭</button>
           </div>
@@ -46,7 +46,7 @@
           <div class="lyrics-card card">
             <div class="section-title" data-i18n="phone.lyrics">Lyrics</div>
             <div id="lyrics-list" class="lyrics-list"></div>
-            <div id="lyrics-offset" class="stepper-row">
+            <div id="lyrics-offset" class="stepper-row remote-only">
               <span data-i18n="phone.lyricsOffset">Lyric timing</span>
               <div class="stepper">
                 <button id="offset-down" type="button" data-i18n-aria-label="lyrics.offsetDecrease" aria-label="Move lyrics earlier">−</button>
@@ -57,7 +57,7 @@
             </div>
           </div>
 
-          <div class="card sound-card">
+          <div class="card sound-card remote-only">
             <div class="section-title" data-i18n="phone.sound">Sound</div>
             <label class="slider-row"><span data-i18n="player.volume">Volume</span><input id="volume" type="range" min="0" max="1" step="0.01"><b id="volume-value"></b></label>
             <div id="stem-controls">
@@ -84,7 +84,7 @@
         <div id="queue-list" class="queue-list"></div>
       </section>
 
-      <section id="panel-mic" class="panel mic-panel" hidden>
+      <section id="panel-mic" class="panel mic-panel remote-only" hidden>
         <div class="mic-center">
           <button id="mic-toggle" class="mic-button" type="button"><span id="mic-icon"></span><i id="mic-meter"></i></button>
           <h2 id="mic-title"></h2>
@@ -102,15 +102,15 @@
 
     <div id="mini-player" class="mini-player" hidden>
       <button id="mini-open" type="button" class="mini-meta"><span class="mini-disc">♪</span><span id="mini-title"></span></button>
-      <button id="mini-play" type="button" aria-label="Play"></button>
-      <button id="mini-next" type="button" aria-label="Next">⏭</button>
+      <button id="mini-play" class="remote-only" type="button" aria-label="Play"></button>
+      <button id="mini-next" class="remote-only" type="button" aria-label="Next">⏭</button>
     </div>
 
     <nav class="tabs" data-i18n-aria-label="phone.tabs" aria-label="Phone controls">
       <button data-tab="now" type="button"><span>♪</span><b data-i18n="phone.tab.now">Now</b></button>
       <button data-tab="browse" type="button"><span>⌕</span><b data-i18n="phone.tab.browse">Songs</b></button>
       <button data-tab="queue" type="button"><span>☰</span><b data-i18n="phone.tab.queue">Queue</b><em id="queue-badge" hidden></em></button>
-      <button data-tab="mic" type="button"><span>◉</span><b data-i18n="phone.tab.mic">Mic</b></button>
+      <button data-tab="mic" class="remote-only" type="button"><span>◉</span><b data-i18n="phone.tab.mic">Mic</b></button>
     </nav>
   </div>
   <script src="/app.js" defer></script>

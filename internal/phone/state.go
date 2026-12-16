@@ -38,14 +38,15 @@ func setAccompanimentValue(levels *model.StemLevels, mode model.StemMode, value 
 }
 
 type stateSnapshot struct {
-	Version    int             `json:"version"`
-	Language   string          `json:"language"`
-	Now        *nowState       `json:"now"`
-	Lyrics     *lyricsState    `json:"lyrics"`
-	Queue      []queueState    `json:"queue"`
-	Rotation   rotationState   `json:"rotation"`
-	Microphone microphoneState `json:"microphone"`
-	MicActive  bool            `json:"micActive"`
+	Guest      bool             `json:"guest"`
+	Version    int              `json:"version"`
+	Language   string           `json:"language"`
+	Now        *nowState        `json:"now"`
+	Lyrics     *lyricsState     `json:"lyrics"`
+	Queue      []queueState     `json:"queue"`
+	Rotation   rotationState    `json:"rotation"`
+	Microphone *microphoneState `json:"microphone,omitempty"`
+	MicActive  bool             `json:"micActive"`
 }
 
 type nowState struct {
@@ -126,7 +127,7 @@ func buildState(ctx context.Context, backend Backend, language string, micActive
 		Language: language,
 		Queue:    make([]queueState, 0, len(queue)),
 		Rotation: rotationState{Active: rotationActive, Singers: append([]string(nil), rotation.SingerNames...)},
-		Microphone: microphoneState{
+		Microphone: &microphoneState{
 			Enabled: mic.Enabled, Running: mic.Running, Gain: mic.Gain, Reverb: mic.Reverb,
 			PopFilter: mic.PopFilter, Level: backend.MicrophoneLevel(ctx), Error: string(mic.Error),
 		},

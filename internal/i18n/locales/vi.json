@@ -986,6 +986,12 @@
     },
     "more": "Thêm tùy chọn",
     "phoneRemote": {
+      "guestScan": "Quét mã để yêu cầu bài hát",
+      "guestRequests": "Yêu cầu của khách",
+      "guestDescription": "Khách dùng chung mạng Wi-Fi có thể quét mã trên màn hình lời bài hát để thêm bài vào hàng chờ.",
+      "showGuestQR": "Hiện mã QR cho khách",
+      "guestVisible": "Đang hiện mã QR trên sân khấu",
+      "guestStartFailed": "Không thể hiện mã QR cho khách. Hãy kết nối với mạng cục bộ rồi thử lại.",
       "description": "Quét để chọn bài, điều khiển phát hoặc hát bằng điện thoại.",
       "enable": "Cho phép điện thoại kết nối",
       "startFailed": "Không thể bật điều khiển bằng điện thoại: {{error}}",

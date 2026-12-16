@@ -992,6 +992,12 @@
     },
     "more": "Altro",
     "phoneRemote": {
+      "guestScan": "Scansiona per richiedere un brano",
+      "guestRequests": "Richieste degli ospiti",
+      "guestDescription": "Gli ospiti sulla tua rete Wi-Fi possono scansionare il codice sullo schermo dei testi per aggiungere brani alla coda.",
+      "showGuestQR": "Mostra QR ospiti",
+      "guestVisible": "QR visibile sul palco",
+      "guestStartFailed": "Impossibile mostrare il codice QR degli ospiti. Connettiti a una rete locale e riprova.",
       "description": "Scansiona per scegliere brani, controllare la riproduzione o cantare dal telefono.",
       "enable": "Consenti ai telefoni di connettersi",
       "startFailed": "Impossibile avviare il telecomando: {{error}}",

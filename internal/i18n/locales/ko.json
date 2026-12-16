@@ -986,6 +986,12 @@
     },
     "more": "더 보기",
     "phoneRemote": {
+      "guestScan": "QR 코드를 스캔해 곡 신청하기",
+      "guestRequests": "게스트 신청곡",
+      "guestDescription": "같은 Wi-Fi에 연결된 게스트가 가사 화면의 QR 코드를 스캔해 대기열에 곡을 추가할 수 있습니다.",
+      "showGuestQR": "게스트 QR 코드 표시",
+      "guestVisible": "무대에 QR 코드 표시 중",
+      "guestStartFailed": "게스트 QR 코드를 표시할 수 없습니다. 로컬 네트워크에 연결하고 다시 시도하세요.",
       "description": "QR을 스캔해 휴대폰으로 선곡, 재생 조작, 노래를 하세요.",
       "enable": "휴대폰 연결 허용",
       "startFailed": "휴대폰 리모컨을 시작하지 못했습니다: {{error}}",

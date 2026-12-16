@@ -992,6 +992,12 @@
     },
     "more": "Plus d’options",
     "phoneRemote": {
+      "guestScan": "Scannez pour demander une chanson",
+      "guestRequests": "Demandes des invités",
+      "guestDescription": "Les invités connectés à votre Wi-Fi peuvent scanner le code sur l’écran des paroles pour ajouter des chansons à la file.",
+      "showGuestQR": "Afficher le QR des invités",
+      "guestVisible": "QR visible sur scène",
+      "guestStartFailed": "Impossible d’afficher le code QR des invités. Connectez-vous à un réseau local et réessayez.",
       "description": "Scannez pour choisir des chansons, piloter la lecture ou chanter avec le téléphone.",
       "enable": "Autoriser les téléphones à se connecter",
       "startFailed": "Impossible de démarrer la télécommande : {{error}}",

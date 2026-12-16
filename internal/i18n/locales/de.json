@@ -989,6 +989,12 @@
     },
     "more": "Mehr",
     "phoneRemote": {
+      "guestScan": "Scannen und einen Song wünschen",
+      "guestRequests": "Gästewünsche",
+      "guestDescription": "Gäste im selben WLAN können den Code auf der Liedtextanzeige scannen und Songs zur Warteschlange hinzufügen.",
+      "showGuestQR": "Gäste-QR-Code zeigen",
+      "guestVisible": "QR-Code auf der Bühne sichtbar",
+      "guestStartFailed": "Der Gäste-QR-Code kann nicht angezeigt werden. Verbinde dich mit einem lokalen Netzwerk und versuche es erneut.",
       "description": "Scannen, um am Handy Songs zu wählen, die Wiedergabe zu steuern oder zu singen.",
       "enable": "Smartphones verbinden lassen",
       "startFailed": "Smartphone-Fernbedienung konnte nicht starten: {{error}}",

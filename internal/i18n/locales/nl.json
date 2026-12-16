@@ -989,6 +989,12 @@
     },
     "more": "Meer",
     "phoneRemote": {
+      "guestScan": "Scan om een nummer aan te vragen",
+      "guestRequests": "Verzoeknummers",
+      "guestDescription": "Gasten op je wifi-netwerk kunnen de code op het songtekstscherm scannen om nummers aan de wachtrij toe te voegen.",
+      "showGuestQR": "QR-code voor gasten tonen",
+      "guestVisible": "QR-code zichtbaar op het podium",
+      "guestStartFailed": "De QR-code voor gasten kan niet worden getoond. Maak verbinding met een lokaal netwerk en probeer het opnieuw.",
       "description": "Scan om met je telefoon nummers te kiezen, het afspelen te bedienen of te zingen.",
       "enable": "Telefoons laten verbinden",
       "startFailed": "Telefoonafstandsbediening kon niet starten: {{error}}",

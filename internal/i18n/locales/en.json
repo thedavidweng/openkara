@@ -1177,6 +1177,12 @@
     },
     "more": "More",
     "phoneRemote": {
+      "guestScan": "Scan to request a song",
+      "guestRequests": "Guest requests",
+      "guestDescription": "Guests on your Wi-Fi can scan the lyrics stage to add songs to the queue.",
+      "showGuestQR": "Show guest QR",
+      "guestVisible": "QR shown on stage",
+      "guestStartFailed": "Couldn't show the guest QR. Connect to a local network and try again.",
       "description": "Scan to pick songs, control playback, or sing from your phone.",
       "enable": "Allow phones to connect",
       "startFailed": "Couldn't start Phone Remote: {{error}}",

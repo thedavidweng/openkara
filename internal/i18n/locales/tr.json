@@ -989,6 +989,12 @@
     },
     "more": "Daha fazla",
     "phoneRemote": {
+      "guestScan": "Şarkı istemek için tarayın",
+      "guestRequests": "Misafir istekleri",
+      "guestDescription": "Aynı Wi-Fi ağına bağlı misafirler şarkı sözü ekranındaki kodu tarayarak kuyruğa şarkı ekleyebilir.",
+      "showGuestQR": "Misafir QR kodunu göster",
+      "guestVisible": "QR kodu sahnede görünüyor",
+      "guestStartFailed": "Misafir QR kodu gösterilemedi. Yerel bir ağa bağlanıp tekrar deneyin.",
       "description": "Telefondan şarkı seçmek, çalmayı yönetmek veya söylemek için tarayın.",
       "enable": "Telefonların bağlanmasına izin ver",
       "startFailed": "Telefon kumandası başlatılamadı: {{error}}",

@@ -1,6 +1,8 @@
 package settings
 
 import (
+	"runtime"
+
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -15,6 +17,24 @@ func phoneRemotePage(store *appstate.Store, theme uikit.Theme) {
 
 func phoneRemoteSettings(store *appstate.Store, theme uikit.Theme) {
 	ui.Current().After(0, store.RefreshPhoneRemote)
+	if runtime.GOOS != "js" {
+		section(store, "", func() {
+			settingRowDetail(store, "settings.phoneRemote.guestRequests", func() string {
+				if store.PhoneRemote.Get().GuestUnavailable {
+					return tr(store, "settings.phoneRemote.guestStartFailed")
+				}
+				return tr(store, "settings.phoneRemote.guestDescription")
+			}, func() {
+				ui.DynamicOn(func() bool { return store.PhoneRemote.Get().GuestURL != "" }, func(visible bool) {
+					if visible {
+						ui.Text(trd(store, "settings.phoneRemote.guestVisible")).Style(style.FontSize(theme.Type.Small), style.TextColor(theme.TextDim))
+					} else {
+						textButton(trd(store, "settings.phoneRemote.showGuestQR"), store.ShowGuestQR)
+					}
+				})
+			})
+		})
+	}
 	enabled := ui.NewSignal(store.PhoneRemote.Peek().Enabled)
 	syncing := false
 	ui.Watch(func() bool { return store.PhoneRemote.Get().Enabled }, func(value, _ bool) {

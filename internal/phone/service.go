@@ -25,13 +25,15 @@ type Options struct {
 }
 
 type Service struct {
-	backend    Backend
-	certPath   string
-	translator *i18n.Translator
+	backend      Backend
+	certPath     string
+	translator   *i18n.Translator
+	lanAddresses func() []net.IP
 
-	mu      sync.Mutex
-	running *runningPhoneServer
-	hook    func(model.PhoneRemoteStatus)
+	mu               sync.Mutex
+	running          *runningPhoneServer
+	guestUnavailable bool
+	hook             func(model.PhoneRemoteStatus)
 }
 
 type runningPhoneServer struct {
@@ -41,10 +43,11 @@ type runningPhoneServer struct {
 	addresses []net.IP
 	port      int
 	urls      []string
+	guestURL  string
 }
 
 func NewService(options Options) *Service {
-	return &Service{backend: options.Backend, certPath: options.CertPath, translator: options.Translator}
+	return &Service{backend: options.Backend, certPath: options.CertPath, translator: options.Translator, lanAddresses: lanAddresses}
 }
 
 func NewBackend(library libraryBackend, player *audio.Engine, lyrics lyricsBackend, mic *audio.MicMonitor) Backend {
@@ -65,13 +68,15 @@ func (s *Service) Status() model.PhoneRemoteStatus {
 
 func (s *Service) statusLocked() model.PhoneRemoteStatus {
 	if s.running == nil {
-		return model.PhoneRemoteStatus{}
+		return model.PhoneRemoteStatus{GuestUnavailable: s.guestUnavailable}
 	}
 	return model.PhoneRemoteStatus{
-		Enabled:   true,
-		URLs:      append([]string(nil), s.running.urls...),
-		Clients:   s.running.server.clientCount(),
-		MicActive: s.running.server.micConnected(),
+		Enabled:          len(s.running.urls) != 0,
+		GuestURL:         s.running.guestURL,
+		GuestUnavailable: s.guestUnavailable,
+		URLs:             append([]string(nil), s.running.urls...),
+		Clients:          s.running.server.clientCount(),
+		MicActive:        s.running.server.micConnected(),
 	}
 }
 
@@ -86,37 +91,67 @@ func (s *Service) notify() {
 }
 
 func (s *Service) Start() (model.PhoneRemoteStatus, error) {
-	s.mu.Lock()
-	if s.running != nil {
-		status := s.statusLocked()
-		s.mu.Unlock()
-		return status, nil
-	}
-	s.mu.Unlock()
+	return s.start(false)
+}
 
-	addresses := lanAddresses()
+// ShowGuestQR makes a request-only link available without enabling Settings pairing.
+func (s *Service) ShowGuestQR() (model.PhoneRemoteStatus, error) {
+	return s.start(true)
+}
+
+func (s *Service) start(guest bool) (model.PhoneRemoteStatus, error) {
+	s.mu.Lock()
+	err := s.startLocked(guest)
+	if guest {
+		s.guestUnavailable = err != nil
+	}
+	status := s.statusLocked()
+	s.mu.Unlock()
+	s.notify()
+	return status, err
+}
+
+func (s *Service) startLocked(guest bool) error {
+	token, err := randomToken()
+	if err != nil {
+		return err
+	}
+	if s.running == nil {
+		if err := s.listenLocked(); err != nil {
+			return err
+		}
+	}
+	r := s.running
+	if guest && r.guestURL == "" {
+		r.server.setToken(&r.server.guest, token)
+		r.guestURL = fmt.Sprintf("https://%s:%d%s#%s", r.addresses[0], r.port, guestPath, token)
+	} else if !guest && len(r.urls) == 0 {
+		r.server.setToken(&r.server.trusted, token)
+		r.urls = phoneURLs(r.addresses, r.port, token)
+	}
+	return nil
+}
+
+func (s *Service) listenLocked() error {
+	addresses := s.lanAddresses()
 	if len(addresses) == 0 {
-		return model.PhoneRemoteStatus{}, errors.New("this computer is not on a local network")
+		return errors.New("this computer is not on a local network")
 	}
 	if s.backend == nil {
-		return model.PhoneRemoteStatus{}, errors.New("phone backend is unavailable")
+		return errors.New("phone backend is unavailable")
 	}
 	certificate, err := loadOrCreateCertificate(s.certPath, addresses)
 	if err != nil {
-		return model.PhoneRemoteStatus{}, err
-	}
-	token, err := randomToken()
-	if err != nil {
-		return model.PhoneRemoteStatus{}, err
+		return err
 	}
 	language := func() string { return "en" }
 	if s.translator != nil {
 		language = s.translator.Locale
 	}
-	server := newPhoneServer(s.backend, token, language, s.notify)
+	server := newPhoneServer(s.backend, "", language, s.notify)
 	listeners, err := bindListeners(addresses)
 	if err != nil {
-		return model.PhoneRemoteStatus{}, err
+		return err
 	}
 	tlsConfig := &tls.Config{
 		Certificates: []tls.Certificate{certificate},
@@ -138,63 +173,61 @@ func (s *Service) Start() (model.PhoneRemoteStatus, error) {
 			}
 		}()
 	}
-	running.urls = phoneURLs(addresses, port, server.token())
-
-	s.mu.Lock()
-	if s.running != nil {
-		s.mu.Unlock()
-		server.close()
-		_ = httpServer.Close()
-		for _, listener := range listeners {
-			_ = listener.Close()
-		}
-		return s.Status(), nil
-	}
 	s.running = running
+	return nil
+}
+
+// Stop disables the trusted Settings remote. The shared listener remains up
+// while guests are using it, even when no trusted phones are connected.
+func (s *Service) Stop() model.PhoneRemoteStatus {
+	s.mu.Lock()
+	if r := s.running; r != nil {
+		if r.guestURL == "" {
+			s.closeLocked()
+		} else {
+			r.server.setToken(&r.server.trusted, "")
+			r.urls = nil
+		}
+	}
 	status := s.statusLocked()
 	s.mu.Unlock()
 	s.notify()
-	return status, nil
-}
-
-func (s *Service) Stop() model.PhoneRemoteStatus {
-	s.mu.Lock()
-	running := s.running
-	s.running = nil
-	s.mu.Unlock()
-	if running != nil {
-		running.server.close()
-		_ = running.http.Close()
-		for _, listener := range running.listeners {
-			_ = listener.Close()
-		}
-	}
-	s.notify()
-	return s.Status()
+	return status
 }
 
 func (s *Service) Renew() (model.PhoneRemoteStatus, error) {
 	s.mu.Lock()
-	running := s.running
-	s.mu.Unlock()
-	if running == nil {
-		return s.Status(), nil
-	}
-	token, err := running.server.renewToken()
-	if err != nil {
-		return s.Status(), err
-	}
-	s.mu.Lock()
-	if s.running == running {
-		s.running.urls = phoneURLs(running.addresses, running.port, token)
+	var err error
+	if r := s.running; r != nil && len(r.urls) != 0 {
+		var token string
+		if token, err = randomToken(); err == nil {
+			r.server.setToken(&r.server.trusted, token)
+			r.urls = phoneURLs(r.addresses, r.port, token)
+		}
 	}
 	status := s.statusLocked()
 	s.mu.Unlock()
 	s.notify()
-	return status, nil
+	return status, err
 }
 
-func (s *Service) Close() { s.Stop() }
+func (s *Service) closeLocked() {
+	if r := s.running; r != nil {
+		r.server.close()
+		_ = r.http.Close()
+		for _, listener := range r.listeners {
+			_ = listener.Close()
+		}
+		s.running = nil
+	}
+}
+
+func (s *Service) Close() {
+	s.mu.Lock()
+	s.closeLocked()
+	s.mu.Unlock()
+	s.notify()
+}
 
 func randomToken() (string, error) {
 	data := make([]byte, 16)
@@ -264,7 +297,13 @@ func defaultRouteIPv4() net.IP {
 }
 
 func bindListeners(addresses []net.IP) ([]net.Listener, error) {
-	bindAddresses := append([]net.IP{net.ParseIP("127.0.0.1")}, addresses...)
+	loopback := net.ParseIP("127.0.0.1")
+	bindAddresses := []net.IP{loopback}
+	for _, address := range addresses {
+		if !address.Equal(loopback) {
+			bindAddresses = append(bindAddresses, address)
+		}
+	}
 	if listeners, err := bindAll(bindAddresses, defaultPort); err == nil {
 		return listeners, nil
 	}
@@ -276,7 +315,7 @@ func bindListeners(addresses []net.IP) ([]net.Listener, error) {
 		port := first.Addr().(*net.TCPAddr).Port
 		listeners := []net.Listener{first}
 		failed := false
-		for _, address := range addresses {
+		for _, address := range bindAddresses[1:] {
 			listener, err := net.Listen("tcp4", fmt.Sprintf("%s:%d", address.String(), port))
 			if err != nil {
 				failed = true

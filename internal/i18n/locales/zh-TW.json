@@ -986,6 +986,12 @@
     },
     "more": "更多",
     "phoneRemote": {
+      "guestScan": "掃碼點歌",
+      "guestRequests": "來賓點歌",
+      "guestDescription": "連上同一個 Wi-Fi 的來賓可掃描歌詞舞台上的 QR 碼，將歌曲加入佇列。",
+      "showGuestQR": "顯示來賓 QR 碼",
+      "guestVisible": "舞台上已顯示 QR 碼",
+      "guestStartFailed": "無法顯示來賓 QR 碼。請連上區域網路後再試一次。",
       "description": "掃碼用手機點歌、控制播放、當麥克風。",
       "enable": "允許手機連線",
       "startFailed": "無法啟動手機點歌台：{{error}}",

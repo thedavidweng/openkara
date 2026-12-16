@@ -120,7 +120,7 @@
   async function loadI18n() {
     const wanted = preferredLanguage();
     const query = wanted ? `?lang=${encodeURIComponent(wanted)}` : "";
-    const response = await fetch(`/api/i18n${query}`);
+    const response = await fetch(`api/i18n${query}`);
     if (!response.ok) return;
     const data = await response.json();
     strings = data.strings || {};
@@ -160,20 +160,23 @@
 
   async function pairIfNeeded() {
     if (pairingToken) {
-      await post("/api/pair", { token: pairingToken }, false);
+      await post("api/pair", { token: pairingToken }, false);
       history.replaceState(null, "", location.pathname);
       return true;
     }
-    const response = await fetch("/api/state");
+    const response = await fetch("api/state");
     return response.ok;
   }
 
   function connectEvents() {
     if (eventSource) eventSource.close();
-    eventSource = new EventSource("/api/events");
+    eventSource = new EventSource("api/events");
     eventSource.onmessage = (event) => {
+      const first = !snapshot;
       const previousLanguage = snapshot?.language;
       snapshot = JSON.parse(event.data);
+      document.body.classList.toggle("trusted", snapshot.guest === false);
+      if (first && snapshot.guest) setTab("browse");
       receivedAt = performance.now();
       showBanner(null);
       const saved = localStorage.getItem("openkara.phone.lang") || "follow";
@@ -224,7 +227,7 @@
     if (!now) return;
     els.nowTitle.textContent = now.title || "";
     els.nowArtist.textContent = now.artist || t("common.unknownArtist");
-    const cover = `/api/art/${encodeURIComponent(now.songId)}`;
+    const cover = `api/art/${encodeURIComponent(now.songId)}`;
     els.nowArt.onerror = () => els.nowArt.removeAttribute("src");
     if (els.nowArt.dataset.song !== now.songId) {
       els.nowArt.dataset.song = now.songId;
@@ -374,7 +377,7 @@
       actions.className = "row-actions";
       actions.append(
         actionButton(t("library.addToQueue"), "primary", () => requestSong(song, false), "+"),
-        actionButton(t("phone.playNext"), "", () => requestSong(song, true), "↥"),
+        actionButton(t("phone.playNext"), "remote-only", () => requestSong(song, true), "↥"),
       );
       row.append(rowArt(song.cover), rowMeta(song.title, song.artist, fmtTime(song.durationMs)), actions);
       els.results.append(row);
@@ -384,7 +387,7 @@
   function requestSong(song, playNext) {
     const singer = els.singer.value.trim();
     localStorage.setItem("openkara.phone.singer", els.singer.value);
-    action(post("/api/request", { songId: song.id, singer, playNext }).then(() => {
+    action(post("api/request", { songId: song.id, singer, playNext }).then(() => {
       showToast(playNext ? t("phone.playNext") : t("phone.requested", { title: song.title }));
     }));
   }
@@ -395,7 +398,7 @@
     searchLoaded = true;
     els.searchStatus.textContent = t("common.loading");
     try {
-      const response = await fetch(`/api/search?q=${encodeURIComponent(query)}`);
+      const response = await fetch(`api/search?q=${encodeURIComponent(query)}`);
       if (!response.ok) throw await parseError(response);
       const data = await response.json();
       if (sequence !== searchSequence) return;
@@ -425,16 +428,16 @@
       const row = document.createElement("div");
       row.className = "queue-row";
       const actions = document.createElement("span");
-      actions.className = "row-actions";
-      const play = actionButton(t("player.play"), "", () => action(post("/api/queue", { action: "play", id: item.id })), "▶");
-      const up = actionButton(t("queue.moveUp"), "", () => action(post("/api/queue", { action: "move", id: item.id, delta: -1 })), "↑");
-      const down = actionButton(t("queue.moveDown"), "", () => action(post("/api/queue", { action: "move", id: item.id, delta: 1 })), "↓");
-      const remove = actionButton(t("phone.remove"), "danger", () => action(post("/api/queue", { action: "remove", id: item.id })), "×");
+      actions.className = "row-actions remote-only";
+      const play = actionButton(t("player.play"), "", () => action(post("api/queue", { action: "play", id: item.id })), "▶");
+      const up = actionButton(t("queue.moveUp"), "", () => action(post("api/queue", { action: "move", id: item.id, delta: -1 })), "↑");
+      const down = actionButton(t("queue.moveDown"), "", () => action(post("api/queue", { action: "move", id: item.id, delta: 1 })), "↓");
+      const remove = actionButton(t("phone.remove"), "danger", () => action(post("api/queue", { action: "remove", id: item.id })), "×");
       up.disabled = index === 0;
       down.disabled = index === queue.length - 1;
       actions.append(play, up, down, remove);
       const meta = rowMeta(item.title, item.artist, item.singer || "");
-      row.append(rowArt(item.songId ? `/api/art/${encodeURIComponent(item.songId)}` : ""), meta, actions);
+      row.append(rowArt(item.songId ? `api/art/${encodeURIComponent(item.songId)}` : ""), meta, actions);
       els.queueList.append(row);
     });
   }
@@ -496,7 +499,7 @@
       void current.context?.close();
       void current.wakeLock?.release();
     }
-    if (disableMonitor) post("/api/mic/control", { enabled: false }).catch(() => undefined);
+    if (disableMonitor) post("api/mic/control", { enabled: false }).catch(() => undefined);
     renderMic();
   }
 
@@ -571,7 +574,7 @@
       return;
     }
     try {
-      await post("/api/mic/control", { enabled: true });
+      await post("api/mic/control", { enabled: true });
     } catch (error) {
       audio.stream.getTracks().forEach((track) => track.stop());
       void audio.context.close();
@@ -590,15 +593,15 @@
 
   function bindControls() {
     document.querySelectorAll(".tabs button").forEach((button) => button.addEventListener("click", () => setTab(button.dataset.tab)));
-    els.playPause.addEventListener("click", () => action(post("/api/player", { action: "toggle" })));
-    els.next.addEventListener("click", () => action(post("/api/player", { action: "next" })));
-    els.miniPlay.addEventListener("click", () => action(post("/api/player", { action: "toggle" })));
-    els.miniNext.addEventListener("click", () => action(post("/api/player", { action: "next" })));
+    els.playPause.addEventListener("click", () => action(post("api/player", { action: "toggle" })));
+    els.next.addEventListener("click", () => action(post("api/player", { action: "next" })));
+    els.miniPlay.addEventListener("click", () => action(post("api/player", { action: "toggle" })));
+    els.miniNext.addEventListener("click", () => action(post("api/player", { action: "next" })));
     els.miniOpen.addEventListener("click", () => setTab("now"));
 
-    els.seek.addEventListener("change", () => action(post("/api/player", { action: "seek", ms: Math.round(Number(els.seek.value)) })));
-    els.volume.addEventListener("change", () => action(post("/api/player", { action: "volume", level: Number(els.volume.value) })));
-    const sendStems = () => action(post("/api/player", { action: "stems", vocals: Number(els.vocals.value), accompaniment: Number(els.accompaniment.value) }));
+    els.seek.addEventListener("change", () => action(post("api/player", { action: "seek", ms: Math.round(Number(els.seek.value)) })));
+    els.volume.addEventListener("change", () => action(post("api/player", { action: "volume", level: Number(els.volume.value) })));
+    const sendStems = () => action(post("api/player", { action: "stems", vocals: Number(els.vocals.value), accompaniment: Number(els.accompaniment.value) }));
     els.vocals.addEventListener("change", sendStems);
     els.accompaniment.addEventListener("change", sendStems);
     for (const input of [els.seek, els.volume, els.vocals, els.accompaniment, els.micGain, els.micReverb]) {
@@ -607,18 +610,18 @@
     }
 
     const pitch = () => snapshot?.now?.pitch || 0;
-    $("pitch-down").addEventListener("click", () => action(post("/api/player", { action: "pitch", semitones: pitch() - 1 })));
-    $("pitch-up").addEventListener("click", () => action(post("/api/player", { action: "pitch", semitones: pitch() + 1 })));
-    $("pitch-reset").addEventListener("click", () => action(post("/api/player", { action: "pitch", semitones: 0 })));
+    $("pitch-down").addEventListener("click", () => action(post("api/player", { action: "pitch", semitones: pitch() - 1 })));
+    $("pitch-up").addEventListener("click", () => action(post("api/player", { action: "pitch", semitones: pitch() + 1 })));
+    $("pitch-reset").addEventListener("click", () => action(post("api/player", { action: "pitch", semitones: 0 })));
     const tempo = () => snapshot?.now?.tempo || 1;
     const tempoStep = (delta) => Math.round((tempo() + delta) * 100) / 100;
-    $("tempo-down").addEventListener("click", () => action(post("/api/player", { action: "tempo", rate: tempoStep(-0.05) })));
-    $("tempo-up").addEventListener("click", () => action(post("/api/player", { action: "tempo", rate: tempoStep(0.05) })));
-    $("tempo-reset").addEventListener("click", () => action(post("/api/player", { action: "tempo", rate: 1 })));
+    $("tempo-down").addEventListener("click", () => action(post("api/player", { action: "tempo", rate: tempoStep(-0.05) })));
+    $("tempo-up").addEventListener("click", () => action(post("api/player", { action: "tempo", rate: tempoStep(0.05) })));
+    $("tempo-reset").addEventListener("click", () => action(post("api/player", { action: "tempo", rate: 1 })));
 
-    $("offset-down").addEventListener("click", () => action(post("/api/lyrics/offset", { deltaMs: -500 })));
-    $("offset-up").addEventListener("click", () => action(post("/api/lyrics/offset", { deltaMs: 500 })));
-    $("offset-reset").addEventListener("click", () => action(post("/api/lyrics/offset", { reset: true, deltaMs: 0 })));
+    $("offset-down").addEventListener("click", () => action(post("api/lyrics/offset", { deltaMs: -500 })));
+    $("offset-up").addEventListener("click", () => action(post("api/lyrics/offset", { deltaMs: 500 })));
+    $("offset-reset").addEventListener("click", () => action(post("api/lyrics/offset", { reset: true, deltaMs: 0 })));
 
     els.search.addEventListener("input", () => {
       clearTimeout(searchTimer);
@@ -630,10 +633,10 @@
       if (micPhase === "live" || micPhase === "starting") stopSinging();
       else void startSinging();
     });
-    const micLevels = () => action(post("/api/mic/control", { gain: Number(els.micGain.value), reverb: Number(els.micReverb.value) }));
+    const micLevels = () => action(post("api/mic/control", { gain: Number(els.micGain.value), reverb: Number(els.micReverb.value) }));
     els.micGain.addEventListener("change", micLevels);
     els.micReverb.addEventListener("change", micLevels);
-    els.popFilter.addEventListener("change", () => action(post("/api/mic/control", { popFilter: els.popFilter.checked })));
+    els.popFilter.addEventListener("change", () => action(post("api/mic/control", { popFilter: els.popFilter.checked })));
 
     els.language.addEventListener("change", () => {
       localStorage.setItem("openkara.phone.lang", els.language.value);

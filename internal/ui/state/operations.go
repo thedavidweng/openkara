@@ -267,6 +267,20 @@ func (s *Store) RefreshPhoneRemote() {
 	s.dispatch(func() { s.PhoneRemote.Set(s.Services.Phone.Status()) })
 }
 
+func (s *Store) ShowGuestQR() {
+	if s == nil || s.Services == nil || s.Services.Phone == nil {
+		return
+	}
+	s.Run(s.T("settings.phoneRemote.showGuestQR"), func(context.Context) error {
+		_, err := s.Services.Phone.ShowGuestQR()
+		s.RefreshPhoneRemote()
+		if err != nil {
+			return errors.New(s.T("settings.phoneRemote.guestStartFailed"))
+		}
+		return nil
+	})
+}
+
 func (s *Store) SetPhoneRemoteEnabled(enabled bool) {
 	if s == nil || s.Services == nil || s.Services.Phone == nil {
 		return

@@ -992,6 +992,12 @@
     },
     "more": "Mais",
     "phoneRemote": {
+      "guestScan": "Escaneie para pedir uma música",
+      "guestRequests": "Pedidos dos convidados",
+      "guestDescription": "Os convidados na sua rede Wi-Fi podem escanear o código na tela da letra para adicionar músicas à fila.",
+      "showGuestQR": "Mostrar QR dos convidados",
+      "guestVisible": "QR visível no palco",
+      "guestStartFailed": "Não foi possível mostrar o código QR dos convidados. Conecte-se a uma rede local e tente novamente.",
       "description": "Escaneie para escolher músicas, controlar a reprodução ou cantar pelo celular.",
       "enable": "Permitir que celulares se conectem",
       "startFailed": "Não foi possível iniciar o controle pelo celular: {{error}}",

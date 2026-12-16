@@ -986,6 +986,12 @@
     },
     "more": "その他",
     "phoneRemote": {
+      "guestScan": "QRコードを読み取って曲をリクエスト",
+      "guestRequests": "ゲストのリクエスト",
+      "guestDescription": "同じWi-Fiに接続したゲストは、歌詞画面のQRコードを読み取ってキューに曲を追加できます。",
+      "showGuestQR": "ゲスト用QRコードを表示",
+      "guestVisible": "ステージにQRコードを表示中",
+      "guestStartFailed": "ゲスト用QRコードを表示できませんでした。ローカルネットワークに接続して、もう一度お試しください。",
       "description": "QRコードを読み取ると、スマホで選曲・再生操作・歌唱ができます。",
       "enable": "スマートフォンの接続を許可",
       "startFailed": "スマホリモコンを開始できませんでした：{{error}}",

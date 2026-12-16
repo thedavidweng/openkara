@@ -1034,6 +1034,12 @@
     },
     "more": "更多",
     "phoneRemote": {
+      "guestScan": "扫码点歌",
+      "guestRequests": "来宾点歌",
+      "guestDescription": "连接同一 Wi-Fi 的来宾可扫描歌词舞台上的二维码，将歌曲添加到队列。",
+      "showGuestQR": "显示来宾二维码",
+      "guestVisible": "舞台上已显示二维码",
+      "guestStartFailed": "无法显示来宾二维码。请连接局域网后重试。",
       "description": "扫码用手机点歌、控制播放、当话筒。",
       "enable": "允许手机连接",
       "startFailed": "无法启动手机点歌台：{{error}}",
