@@ -144,8 +144,8 @@ func TestQueueCoordinatorRotationAndOrdering(t *testing.T) {
 func TestZeroQueueCoordinatorPublishes(t *testing.T) {
 	var queue QueueCoordinator
 	published := make(chan []model.QueueItem, 1)
-	queue.SetOnChange(func(items []model.QueueItem, _ []string, _ model.RotationState) {
-		published <- items
+	queue.SetOnChange(func(update QueueUpdate) {
+		published <- update.Queue
 	})
 	queue.Add(model.QueueItem{SongID: "first"})
 	select {
@@ -164,12 +164,12 @@ func TestQueueCoordinatorPublishesInMutationOrder(t *testing.T) {
 	release := make(chan struct{})
 	lengths := make(chan int, 2)
 	var first atomic.Bool
-	queue.SetOnChange(func(items []model.QueueItem, _ []string, _ model.RotationState) {
-		entered <- len(items)
+	queue.SetOnChange(func(update QueueUpdate) {
+		entered <- len(update.Queue)
 		if first.CompareAndSwap(false, true) {
 			<-release
 		}
-		lengths <- len(items)
+		lengths <- len(update.Queue)
 	})
 	queue.Add(model.QueueItem{SongID: "one"})
 	if got := <-entered; got != 1 {

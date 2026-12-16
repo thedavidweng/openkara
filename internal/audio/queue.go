@@ -15,12 +15,13 @@ import (
 )
 
 type QueueCoordinator struct {
-	mu       sync.Mutex
-	items    []model.QueueItem
-	history  []string
-	rotation model.RotationState
-	nextID   uint64
-	onChange func(queue []model.QueueItem, history []string, rotation model.RotationState)
+	mu                sync.Mutex
+	items             []model.QueueItem
+	history           []string
+	rotation          model.RotationState
+	nextID            uint64
+	rotationLibraryID string
+	onChange          func(QueueUpdate)
 
 	// publishTail keeps asynchronous queue callbacks in mutation order.
 	publishTail chan struct{}
@@ -30,7 +31,7 @@ func NewQueueCoordinator() *QueueCoordinator {
 	return &QueueCoordinator{rotation: model.RotationState{Mode: model.RotationRoundRobin}}
 }
 
-func (q *QueueCoordinator) SetOnChange(callback func([]model.QueueItem, []string, model.RotationState)) {
+func (q *QueueCoordinator) SetOnChange(callback func(QueueUpdate)) {
 	lockDo(&q.mu, func() { q.onChange = callback })
 }
 
@@ -48,7 +49,7 @@ func (q *QueueCoordinator) publishLocked() {
 		return
 	}
 	items, history := q.snapshotLocked()
-	rotation := cloneRotation(q.rotation)
+	update := QueueUpdate{Queue: items, History: history, Rotation: cloneRotation(q.rotation), RotationLibraryID: q.rotationLibraryID}
 	onChange := q.onChange
 	previous := q.publishTail
 	done := make(chan struct{})
@@ -58,7 +59,7 @@ func (q *QueueCoordinator) publishLocked() {
 		if previous != nil {
 			<-previous
 		}
-		onChange(items, history, rotation)
+		onChange(update)
 	}()
 }
 
@@ -256,7 +257,20 @@ func (q *QueueCoordinator) Rotation() model.RotationState {
 }
 
 func (q *QueueCoordinator) SetRotationState(state model.RotationState) {
+	q.setRotationState(state, nil)
+}
+
+// SetLibraryRotationState replaces both the state and its owner so queued
+// updates retain the originating library even when delivery is deferred.
+func (q *QueueCoordinator) SetLibraryRotationState(libraryID string, state model.RotationState) {
+	q.setRotationState(state, &libraryID)
+}
+
+func (q *QueueCoordinator) setRotationState(state model.RotationState, libraryID *string) {
 	lockDo(&q.mu, func() {
+		if libraryID != nil {
+			q.rotationLibraryID = *libraryID
+		}
 		state.SingerNames = slices.Clone(state.SingerNames)
 		if len(state.SingerNames) == 0 {
 			state.CurrentIndex = 0
