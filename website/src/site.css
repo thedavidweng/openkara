@@ -292,6 +292,11 @@ a {
   font-size: 12px;
 }
 
+.hero-actions > span a {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
 .preview-section {
   width: 100%;
   background: var(--landing-bg);
@@ -721,6 +726,7 @@ a {
 }
 
 .document-content code {
+  overflow-wrap: anywhere;
   padding: 0.12em 0.34em;
   border: 1px solid var(--landing-line);
   border-radius: 5px;

@@ -105,7 +105,9 @@ The shared philosophy is simple: music tools should be local-first, ownership-fr
 
 ### Install from Release
 
-Download the latest build for your platform from [GitHub Releases](https://github.com/thedavidweng/OpenKara/releases):
+**On 0.23.1 or earlier?** Upgrade the app manually once. The new app upgrades your library in place when you open it. [Back up before upgrading](./website/faq.md).
+
+For a new installation, download the [latest stable release](https://github.com/thedavidweng/OpenKara/releases/latest) for your platform:
 
 | Platform              | Format                  |
 | --------------------- | ----------------------- |
@@ -132,7 +134,7 @@ Official macOS releases from v0.16.2 are signed with Developer ID and notarized 
 
 **Windows SmartScreen note:** OpenKara isn't code-signed yet, so Windows may show a "Windows protected your PC" screen on first run. Click **More info**, then **Run anyway** to launch it.
 
-On first launch, OpenKara will prompt you to create a Karaoke Library and start downloading the default AI model in the background.
+On a fresh install, OpenKara will prompt you to create a Karaoke Library and start downloading the default AI model in the background.
 
 ### Build from Source
 

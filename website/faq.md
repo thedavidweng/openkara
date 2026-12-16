@@ -7,6 +7,36 @@ description: Answers to common questions about OpenKara.
 
 Everything you need to know before you start singing.
 
+## Upgrading from 0.23.1 or earlier
+
+Only the app needs a one-time manual upgrade from Tauri to MyGo. **Your existing library upgrades automatically in place when the new app opens it.** No conversion tool or reimport is needed. The old in-app updater cannot make the switch. Go straight to the [latest stable release](https://github.com/thedavidweng/OpenKara/releases/latest). If it still shows 0.23.1 or lacks a package for your system, wait.
+
+### 1. Back up before installing
+
+Quit OpenKara on all devices. If your library is in a synced folder, pause syncing in the provider's app on every device. Leave it paused until you finish the checks in step 3.
+
+Keep a separate copy of each complete library, including the hidden `.openkara-library` marker, `openkara.db`, media and stems. Back up cloud libraries at the source, not just the local cache. Also copy the app data folder for your account:
+
+- macOS: `~/Library/Application Support/com.openkara.desktop`
+- Windows: `%APPDATA%\com.openkara.desktop`
+- Linux: `~/.local/share/com.openkara.desktop` and, if present, `~/.config/com.openkara.desktop`. If you set `XDG_DATA_HOME` or `XDG_CONFIG_HOME`, look under those directories instead.
+
+### 2. Install without uninstalling first
+
+If you used a package manager such as Homebrew or WinGet, upgrade through it when it offers the new build. Don't mix installation methods. For a direct download, use the same user account:
+
+- macOS 14 or later: open the `arm64` (Apple silicon) or `amd64` (Intel) DMG and drag OpenKara into Applications.
+- Windows: run the `openkara-setup` installer for `amd64` (x64) or `arm64` and use its default location, not your library.
+- Linux: choose the matching `.deb`, `.rpm` or Linux `.tar.gz` for your system. If you used an AppImage, switch to one of these formats.
+
+### 3. Open your existing library
+
+Check the version in Settings → About. An old shortcut may still launch the previous app. If prompted, open the existing library instead of creating a new one. You may need to sign in again.
+
+Let the upgrade finish. OpenKara saves readable embedded covers as artwork files, clears the old cover copies and waveform cache from the database, and compacts the database. Check songs, playlists, covers, lyrics, stems and settings before resuming sync. If something is missing, stop and keep your backup. To go back, restore a separate pre-upgrade copy instead of opening the upgraded database with the old app.
+
+For later updates, use the new in-app updater when available or your original package manager.
+
 ## Getting started
 
 ### What is OpenKara?

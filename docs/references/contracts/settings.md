@@ -148,13 +148,18 @@ plain-text formatting.
 
 ## Self-update probe
 
-`self_update_supported() -> bool`
+Starting with the first stable MyGo release after 0.23.1, new releases no
+longer publish the Tauri bridge at `releases/latest/download/latest.json`.
+The old `self_update_supported()` probe cannot tell a Tauri 0.23.x client
+whether that feed still exists. Even on macOS, switching to MyGo requires a
+[one-time manual app upgrade](../../../website/faq.md). Opening the existing
+library upgrades it in place.
 
-Returns whether the running install can self-update through
-`tauri-plugin-updater`. Only bundles that emit signed updater artifacts are
-updatable: the AppImage on Linux, the `.app`/DMG on macOS, and the NSIS
-installer on Windows. A Linux `.deb`, Flatpak, or an unbundled dev binary
-returns `false`. The frontend gates its launch update check on this probe.
+MyGo checks per-target `update-<os>-<arch>.json` manifests instead. The
+[release workflow](../../../.github/workflows/release.yml) requires each
+manifest's `version` to equal the release version without the tag's `v`
+prefix and its `signature` to be a string of at least 32 characters. The
+signature covers the update archive; see [Releasing](../../RELEASING.md).
 
 ## Remote streaming cache
 

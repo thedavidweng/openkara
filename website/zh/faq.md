@@ -7,6 +7,36 @@ description: OpenKara 常见问题解答。
 
 开始唱歌前你可能想知道的事。
 
+## 从 0.23.1 或更早版本升级
+
+从 Tauri 切换到 MyGo，只有应用需要手动升级一次，旧版应用内更新无法完成这一步。**新版打开旧曲库时会自动原地升级曲库**，无需手动转换或重新导入歌曲。可以直接安装[最新稳定版](https://github.com/thedavidweng/OpenKara/releases/latest)，不用逐版升级。如果页面仍是 0.23.1，或还没有适合你系统的安装包，请先等一等。
+
+### 1. 先备份
+
+在所有设备上退出 OpenKara。如果曲库放在同步文件夹里，请在每台设备的同步客户端里暂停同步，完成第 3 步的检查后再恢复。
+
+把每个曲库完整复制一份，保留隐藏标记 `.openkara-library`、数据库 `openkara.db`、媒体文件和分轨。云端曲库要在云端另做备份，不能只复制本地缓存。也请备份当前用户的应用数据目录：
+
+- macOS：`~/Library/Application Support/com.openkara.desktop`
+- Windows：`%APPDATA%\com.openkara.desktop`
+- Linux：`~/.local/share/com.openkara.desktop`，以及 `~/.config/com.openkara.desktop`（如有）。如果设置了 `XDG_DATA_HOME` 或 `XDG_CONFIG_HOME`，请在对应目录下查找。
+
+### 2. 安装新版，不要先卸载旧版
+
+如果原来用 Homebrew、WinGet 等包管理器安装，请等原渠道提供新版后再通过它升级，不要混用安装方式。自行下载安装的用户请用原来的系统账号操作：
+
+- macOS 14 及以上：Apple 芯片选 `arm64`，Intel 选 `amd64`。打开 DMG，把 OpenKara 拖到“应用程序”。
+- Windows：按架构选择 `amd64`（x64）或 `arm64` 的 `openkara-setup` 安装程序。使用默认安装位置，不要装进曲库。
+- Linux：选适合系统和架构的 `.deb`、`.rpm` 或 Linux `.tar.gz`。原来用 AppImage 的用户也请改用其中一种。
+
+### 3. 打开已有曲库
+
+先在“设置 → 关于”确认打开的是新版，旧快捷方式可能仍指向旧版。如需选择曲库，请打开已有曲库，不要新建空库。部分服务可能需要重新登录。
+
+请等待曲库升级完成。OpenKara 会把可读取的内嵌封面另存为图片文件，清掉数据库中的旧封面副本和波形缓存，再压实数据库。恢复同步前，检查歌曲、歌单、封面、歌词、分轨和设置。如果发现缺失，请先停下并保留备份。如需退回旧版，请从升级前的备份另行恢复，不要用旧版打开已经升级的数据库。
+
+以后可使用新版提供的应用内更新，或继续通过原来的包管理器更新。
+
 ## 入门
 
 ### OpenKara 是什么？

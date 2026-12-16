@@ -26,6 +26,7 @@ const COPY = {
     primary: "Download free",
     secondary: "Watch demo",
     platform: "For macOS, Windows, and Linux",
+    upgrade: "Upgrade guide",
     sections: [
       {
         title: "Turn every song into karaoke.",
@@ -77,6 +78,7 @@ const COPY = {
     primary: "免费下载",
     secondary: "观看演示",
     platform: "支持 macOS、Windows 和 Linux",
+    upgrade: "升级指南",
     sections: [
       {
         title: "每首歌都能唱。",
@@ -215,7 +217,9 @@ export function LandingPage() {
                 <Play size={15} fill="currentColor" /> {copy.secondary}
               </span>
             </a>
-            <span>{copy.platform}</span>
+            <span>
+              {copy.platform} · <a href={documentHref(language, "faq")}>{copy.upgrade}</a>
+            </span>
           </div>
         </section>
 
