@@ -290,7 +290,10 @@
     "filterSinger": "{{singer}} 님의 곡만 보기",
     "removeSinger": "{{singer}} 님 제거",
     "item": "재생 대기열 항목 {{title}}",
-    "shuffle": "순서 섞기"
+    "shuffle": "순서 섞기",
+    "addedToast": "'{{title}}'을(를) 다음 곡에 추가했습니다",
+    "alreadyQueuedToast": "'{{title}}'은(는) 이미 다음 곡에 있습니다",
+    "addedToastHint": "바로 바꾸려면 마우스 오른쪽 버튼을 눌러 '지금 재생'을 선택하세요."
   },
   "stems": {
     "vocals": "보컬",

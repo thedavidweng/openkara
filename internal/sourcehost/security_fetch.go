@@ -437,3 +437,22 @@ func decodeFetchRequest(rt *moejs.Runtime, r *moejs.Realm, value moejs.Value) (p
 	body, err := bytesValue(r, bodyValue)
 	return request, body, err
 }
+
+// localNameIP stands for a name that needs no lookup to be known as local:
+// localhost names map to loopback, and single-label names and local-network
+// suffixes to a private address. Other names return nil.
+func localNameIP(host string) net.IP {
+	host = strings.ToLower(strings.TrimSuffix(host, "."))
+	if host == "localhost" || strings.HasSuffix(host, ".localhost") {
+		return net.IPv4(127, 0, 0, 1)
+	}
+	if !strings.Contains(host, ".") {
+		return net.IPv4(10, 0, 0, 1)
+	}
+	for _, suffix := range []string{".local", ".lan", ".internal", ".home.arpa"} {
+		if strings.HasSuffix(host, suffix) {
+			return net.IPv4(10, 0, 0, 1)
+		}
+	}
+	return nil
+}

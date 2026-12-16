@@ -701,3 +701,19 @@ func TestRefreshRegistriesAppliesDocumentWhenRegistryIDChanges(t *testing.T) {
 type roundTripFunc func(*http.Request) (*http.Response, error)
 
 func (fn roundTripFunc) RoundTrip(req *http.Request) (*http.Response, error) { return fn(req) }
+
+func TestLocalNameIPClassifiesLocalNamesWithoutLookup(t *testing.T) {
+	for host, want := range map[string]string{
+		"localhost": "127.0.0.1", "LOCALHOST.": "127.0.0.1", "api.localhost": "127.0.0.1",
+		"router": "10.0.0.1", "nas.local": "10.0.0.1", "box.lan": "10.0.0.1", "db.internal": "10.0.0.1", "printer.home.arpa": "10.0.0.1",
+		"raw.githubusercontent.com": "", "example.org": "",
+	} {
+		got := localNameIP(host)
+		if (want == "" && got != nil) || (want != "" && (got == nil || got.String() != want)) {
+			t.Errorf("localNameIP(%q) = %v, want %q", host, got, want)
+		}
+		if want != "" && !privateIP(got) {
+			t.Errorf("localNameIP(%q) = %v, not refused as private", host, got)
+		}
+	}
+}

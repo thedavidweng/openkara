@@ -1,6 +1,6 @@
 // Shoots the landing page posters from the built preview (website/dist, after
 // "docs:build" and scripts/build-website-preview.sh), so they show the app's
-// current UI. Writes {en,zh-CN}-{dark,light}.webp into the directory given as
+// current UI, at 2x for high-density screens. Writes {en,zh-CN}-{dark,light}.webp into the directory given as
 // the first argument, website/public/img/preview by default.
 import { createServer } from "node:http";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
@@ -34,7 +34,7 @@ await mkdir(out, { recursive: true });
 const browser = await chromium.launch();
 for (const lang of ["en", "zh-CN"]) {
   for (const theme of ["dark", "light"]) {
-    const page = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: 1 });
+    const page = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: 2 });
     // The preview reports to its parent, which is itself when opened directly.
     await page.addInitScript(() =>
       window.addEventListener("message", (event) => {

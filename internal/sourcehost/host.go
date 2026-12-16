@@ -222,7 +222,7 @@ func validateRemoteEndpoint(u *url.URL, allowLoopback bool) error {
 		}
 		return nil
 	}
-	addresses, err := net.LookupIP(host)
+	addresses, err := lookupIP(host)
 	if err != nil {
 		return err
 	}

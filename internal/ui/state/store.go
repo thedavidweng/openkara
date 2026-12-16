@@ -649,6 +649,9 @@ func (s *Store) RefreshLibrary() {
 	s.Run("Refresh library", func(ctx context.Context) error {
 		registry, err := library.RegistrySnapshot(ctx)
 		if err == nil && (registry.ActiveLibraryID == nil || registry.ActiveLibraryUnavailable != nil) {
+			if audioService := s.services().Audio; audioService != nil {
+				audioService.SetLibraryRotationState("", model.RotationState{})
+			}
 			s.dispatch(func() {
 				setSlice(s.Songs, nil)
 				setSlice(s.Playlists, nil)
@@ -679,7 +682,7 @@ func (s *Store) RefreshLibrary() {
 		}
 		if err == nil {
 			if audioService := s.services().Audio; audioService != nil {
-				audioService.SetRotationState(rotation)
+				audioService.SetLibraryRotationState(*registry.ActiveLibraryID, rotation)
 			}
 			s.dispatch(func() {
 				setSlice(s.Songs, songs)

@@ -69,6 +69,25 @@ func (s *delayedStatStore) Stat(ctx context.Context, path string) (string, int64
 	return s.Store.Stat(ctx, path)
 }
 
+type gatedStatStore struct {
+	Store
+	entered chan struct{}
+	release chan struct{}
+	once    sync.Once
+}
+
+func (s *gatedStatStore) Stat(ctx context.Context, path string) (string, int64, error) {
+	if path == snapshotObject {
+		s.once.Do(func() { close(s.entered) })
+		select {
+		case <-s.release:
+		case <-ctx.Done():
+			return "", 0, ctx.Err()
+		}
+	}
+	return s.Store.Stat(ctx, path)
+}
+
 func writeSnapshotFile(t *testing.T, folder string, rows ...string) {
 	t.Helper()
 	dbPath := filepath.Join(t.TempDir(), "snapshot.db")
@@ -390,21 +409,26 @@ func TestTriggerSyncDoesNotBlockCaller(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	delayed := &delayedStatStore{Store: rt.store, delay: 150 * time.Millisecond, done: make(chan struct{})}
-	rt.store = delayed
-	start := time.Now()
-	a.TriggerSync()
-	if elapsed := time.Since(start); elapsed > 50*time.Millisecond {
-		t.Fatalf("TriggerSync blocked for %v", elapsed)
-	}
+	gated := &gatedStatStore{Store: rt.store, entered: make(chan struct{}), release: make(chan struct{})}
+	rt.store = gated
+	triggerReturned := make(chan struct{})
+	go func() {
+		a.TriggerSync()
+		close(triggerReturned)
+	}()
 	select {
-	case <-delayed.done:
-	case <-time.After(time.Second):
+	case <-gated.entered:
+	case <-time.After(10 * time.Second):
 		t.Fatal("background sync did not reach the store")
 	}
-	// done fires inside the background check's rt.mu critical section, so a
-	// synchronous check only returns after that iteration has fully drained;
-	// without it t.TempDir cleanup can race the worker's writes.
+	select {
+	case <-triggerReturned:
+	case <-time.After(10 * time.Second):
+		t.Fatal("TriggerSync blocked while a sync was in flight")
+	}
+	close(gated.release)
+	// entered fires inside the background check's critical section, so this
+	// serialized check only returns after that iteration has fully drained.
 	_ = a.CheckLibrary(context.Background(), lib.ID)
 }
 

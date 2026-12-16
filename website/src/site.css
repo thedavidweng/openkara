@@ -8,7 +8,6 @@
   --landing-soft-line: #17181c;
   --landing-accent: #f2f3f5;
   --landing-gutter: 24px;
-  --preview-design-width: 920px;
   --preview-stage-top: #08090b;
   /* Keep the stage nearly flat so the under-glow comes from the halo, not a
      tall stage brightening that reads as bloom past the mock tail. */

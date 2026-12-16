@@ -69,7 +69,7 @@ func frame(t *testing.T, tester *ui.Tester) {
 
 func openSettings(t *testing.T, store *appstate.Store) *ui.Tester {
 	t.Helper()
-	tester := ui.NewTester(func() { View(store) }, 1100, 800)
+	tester := ui.NewTester(func() { View(store, false) }, 1100, 800)
 	t.Cleanup(tester.Close)
 	frame(t, tester)
 	if !tester.HasText("Library") {
@@ -1091,7 +1091,7 @@ func TestDevelopmentAboutVersionHasVersionText(t *testing.T) {
 func TestEscapeClosesSettingsWindow(t *testing.T) {
 	store := testStore(t)
 	store.SettingsOpen.Set(true)
-	tester := ui.NewTester(func() { View(store) }, 720, 560)
+	tester := ui.NewTester(func() { View(store, false) }, 720, 560)
 	defer tester.Close()
 	frame(t, tester)
 	tester.Key(0, ui.KeyEscape)
@@ -1735,5 +1735,23 @@ func TestRemoteConnectSuccessToastUsesAddLibraryTitle(t *testing.T) {
 	}
 	if toasts[0].Title == "Add library…" {
 		t.Fatalf("success toast used the ellipsis action title: %+v", toasts[0])
+	}
+}
+
+func TestClosableSettingsShowsCloseButton(t *testing.T) {
+	store := testStore(t)
+	if _, ok := openSettings(t, store).Find("Close"); ok {
+		t.Fatal("settings in a native window drew its own close button")
+	}
+
+	store.SettingsOpen.Set(true)
+	tester := ui.NewTester(func() { View(store, true) }, 1100, 800)
+	t.Cleanup(tester.Close)
+	frame(t, tester)
+	if err := tester.Click("Close"); err != nil {
+		t.Fatal(err)
+	}
+	if store.SettingsOpen.Peek() {
+		t.Fatal("close button left settings open")
 	}
 }

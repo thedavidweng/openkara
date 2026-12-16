@@ -11,6 +11,7 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -65,7 +66,7 @@ func TestBatchCompletionTextIncludesDoneSkippedAndFailed(t *testing.T) {
 
 func drainUntil(t *testing.T, poster *queuedPoster, condition func() bool) {
 	t.Helper()
-	deadline := time.Now().Add(3 * time.Second)
+	deadline := time.Now().Add(10 * time.Second)
 	for time.Now().Before(deadline) {
 		poster.drain()
 		if condition() {
@@ -459,10 +460,6 @@ func TestRotationStateSyncsToEngineAndPersistsAutoAdvance(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewRuntime: %v", err)
 	}
-	poster := &queuedPoster{}
-	desktop := NewApp(rt, poster.post)
-	defer desktop.Close()
-
 	sourceDir := t.TempDir()
 	wavPath := filepath.Join(sourceDir, "Rotation.wav")
 	writeWAV(t, wavPath)
@@ -474,6 +471,10 @@ func TestRotationStateSyncsToEngineAndPersistsAutoAdvance(t *testing.T) {
 	if err := rt.Services.Library.SetRotationState(ctx, initial); err != nil {
 		t.Fatalf("SetRotationState: %v", err)
 	}
+	// Wire after the import so its refresh cannot race the rotation handoff.
+	poster := &queuedPoster{}
+	desktop := NewApp(rt, poster.post)
+	defer desktop.Close()
 	desktop.Store.RefreshLibrary()
 	drainUntil(t, poster, func() bool { return desktop.Store.Rotation.Peek().Active })
 	if len(desktop.Store.Rotation.Peek().SingerNames) != 2 || desktop.Store.Rotation.Peek().CurrentIndex != 1 {
@@ -491,6 +492,98 @@ func TestRotationStateSyncsToEngineAndPersistsAutoAdvance(t *testing.T) {
 		state, err := rt.Services.Library.RotationState(ctx)
 		return err == nil && state.CurrentIndex == 0
 	})
+}
+
+func TestQueuedRotationEventDoesNotOverwriteNewLibrary(t *testing.T) {
+	ctx := t.Context()
+	cfg, err := config.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	lib, err := library.NewService(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer lib.Close()
+
+	add := func(state model.RotationState) string {
+		t.Helper()
+		snapshot, err := lib.AddLocalLibrary(ctx, t.TempDir())
+		if err != nil || snapshot.ActiveLibraryID == nil {
+			t.Fatalf("add library: %+v, %v", snapshot, err)
+		}
+		if err := lib.SetRotationState(ctx, state); err != nil {
+			t.Fatal(err)
+		}
+		return *snapshot.ActiveLibraryID
+	}
+	first := add(model.RotationState{SingerNames: []string{"Aiko", "Ben"}, Mode: model.RotationRoundRobin, Active: true})
+	second := add(model.RotationState{SingerNames: []string{"Chen"}, Mode: model.RotationSingle, Active: true})
+	if _, err := lib.SelectLibrary(ctx, &first); err != nil {
+		t.Fatal(err)
+	}
+	engine := audio.NewEngine(audio.MapSongResolver{})
+	defer engine.Close()
+	poster := &queuedPoster{}
+	var holdNext atomic.Bool
+	held, release := make(chan struct{}), make(chan struct{})
+	resume := sync.OnceFunc(func() { close(release) })
+	defer resume()
+	store := appstate.NewStore(&app.Services{Library: lib, Audio: engine, I18n: i18n.Must("en")}, func(fn func()) {
+		if holdNext.Swap(false) {
+			close(held)
+			<-release
+		}
+		poster.post(fn)
+	})
+	wireEvents(store)
+	store.RefreshLibrary()
+	drainUntil(t, poster, func() bool { return len(store.Rotation.Peek().SingerNames) == 2 })
+	// Observe a queue event to ensure the first library's initial publication
+	// has drained before arming the next one.
+	singer := "explicit singer"
+	engine.QueueCoordinator.Add(model.QueueItem{SongID: "first", Singer: &singer})
+	drainUntil(t, poster, func() bool { return len(store.Queue.Peek()) == 1 })
+
+	holdNext.Store(true)
+	engine.QueueCoordinator.Add(model.QueueItem{SongID: "delayed"})
+	select {
+	case <-held:
+	case <-time.After(10 * time.Second):
+		t.Fatal("old queue event never reached the UI poster")
+	}
+	if _, err := lib.SelectLibrary(ctx, &second); err != nil {
+		t.Fatal(err)
+	}
+	store.RefreshLibrary()
+	drainUntil(t, poster, func() bool {
+		got := store.LibraryStatus.Peek().Registry.ActiveLibraryID
+		return got != nil && *got == second
+	})
+	resume()
+
+	// Don't drain the later refresh event first: it can mask the stale
+	// callback's momentary UI overwrite and the incorrectly queued write.
+	deadline := time.Now().Add(10 * time.Second)
+	for time.Now().Before(deadline) {
+		poster.mu.Lock()
+		if len(poster.queue) == 0 {
+			poster.mu.Unlock()
+			time.Sleep(time.Millisecond)
+			continue
+		}
+		fn := poster.queue[0]
+		poster.queue = poster.queue[1:]
+		poster.mu.Unlock()
+		fn()
+		if len(store.Queue.Peek()) == 2 {
+			if got := store.Rotation.Peek().SingerNames; len(got) != 1 || got[0] != "Chen" {
+				t.Fatalf("delayed first-library callback overwrote the new rotation: %v", got)
+			}
+			return
+		}
+	}
+	t.Fatal("delayed queue update was not delivered")
 }
 
 func TestRegistryDeepLinkValidationMatchesMain(t *testing.T) {
@@ -574,7 +667,7 @@ func TestMergeUploadStatusSnapshotReplacesPerSongState(t *testing.T) {
 
 func TestSettingsViewExposesAccessibilityTree(t *testing.T) {
 	store := appstate.NewStore(&app.Services{I18n: i18n.Must("en")}, func(fn func()) { fn() })
-	tt := ui.NewTester(func() { settings.View(store) }, 720, 560)
+	tt := ui.NewTester(func() { settings.View(store, false) }, 720, 560)
 	defer tt.Close()
 	tt.Frame()
 
@@ -607,7 +700,9 @@ func TestRuntimeMissingNotifiesOnceViaInfoToast(t *testing.T) {
 	}
 	sep := separator.NewService(separator.ServiceOptions{AppDataDir: appData})
 	services := &app.Services{I18n: i18n.Must("en"), Separator: sep}
-	store := appstate.NewStore(services, func(fn func()) { fn() })
+	// Queued, so the toast's dismiss timer cannot write the store after the test.
+	poster := &queuedPoster{}
+	store := appstate.NewStore(services, poster.post)
 	wireEvents(store)
 
 	if err := sep.BootstrapStartup(context.Background()); err != nil {
@@ -617,6 +712,7 @@ func TestRuntimeMissingNotifiesOnceViaInfoToast(t *testing.T) {
 	if err := sep.BootstrapStartup(context.Background()); err != nil {
 		t.Fatal(err)
 	}
+	poster.drain()
 	toasts := store.Toasts.Peek()
 	found := 0
 	for _, toast := range toasts {
