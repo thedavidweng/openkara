@@ -117,6 +117,8 @@ jobs:
       contents: write
     strategy:
       fail-fast: false
+      # MyGo reads, merges, and replaces the release's shared SHA256SUMS.
+      max-parallel: ${{ needs.prepare.outputs.upload == 'false' && 3 || 1 }}
       matrix:
         include:
           - name: macOS
