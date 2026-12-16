@@ -5,6 +5,38 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [0.25.0](https://github.com/thedavidweng/openkara/compare/v0.24.1...v0.25.0) (2026-12-16)
+
+
+### Features
+
+* **playback:** explain queued songs with a toast ([#841](https://github.com/thedavidweng/openkara/issues/841)) ([754ce93](https://github.com/thedavidweng/openkara/commit/754ce93642bd61c80ddd60e05498bf54fd3ba4d9))
+* **ui,lyrics:** default-on deduplicated romanization and desktop UI/a11y polish ([#830](https://github.com/thedavidweng/openkara/issues/830)) ([9af5ba8](https://github.com/thedavidweng/openkara/commit/9af5ba8982e4786edadee107d6fdf8573a5c9820))
+* **ui:** optional Tactile interface style ([#831](https://github.com/thedavidweng/openkara/issues/831)) ([4a38af9](https://github.com/thedavidweng/openkara/commit/4a38af9953947a7fe637fc9a3de8ef3dbcffb238))
+* **website:** Tactile demo with posters shot at deploy ([#835](https://github.com/thedavidweng/openkara/issues/835)) ([f77f833](https://github.com/thedavidweng/openkara/commit/f77f8334d790665fb041ebb1b197afcdd838eb70))
+
+
+### Bug Fixes
+
+* closable settings and working source registry in the web demo ([#838](https://github.com/thedavidweng/openkara/issues/838)) ([8fd174b](https://github.com/thedavidweng/openkara/commit/8fd174bb16a4e5d5282657a3856cb7452cc1d414))
+* **release:** use a one-time manual install for the MyGo upgrade ([#839](https://github.com/thedavidweng/openkara/issues/839)) ([2cbd791](https://github.com/thedavidweng/openkara/commit/2cbd791b3b3d810a9280908ffd6dcc920c821065))
+* **remote:** drain the sync loop in Close so tests do not race TempDir cleanup ([#822](https://github.com/thedavidweng/openkara/issues/822)) ([94c3222](https://github.com/thedavidweng/openkara/commit/94c3222157dec0a9debfeaf5fd4ecb2c6acaebe8))
+* **remote:** make Google Drive libraries work with existing Drive content ([#820](https://github.com/thedavidweng/openkara/issues/820)) ([7107b44](https://github.com/thedavidweng/openkara/commit/7107b44bdcc804c54398a2a89b9b465626d5fff2))
+* **website:** sharp demo and posters on high-density screens ([#837](https://github.com/thedavidweng/openkara/issues/837)) ([93a2a1e](https://github.com/thedavidweng/openkara/commit/93a2a1e2e758f248c321f3808ccc739b6bbd3340))
+
+
+### Performance
+
+* **library:** batch SQLite hot paths and decompose service ([209a1db](https://github.com/thedavidweng/openkara/commit/209a1db6dee3828ff5c70a504f7cd084dfe2667f))
+* **lyrics:** regex-free LYS scanner, zero-copy LRC lines, leaner TTML decode ([#825](https://github.com/thedavidweng/openkara/issues/825)) ([4e2ac23](https://github.com/thedavidweng/openkara/commit/4e2ac234385614c9655f613ff0df0c0cef4ef4d0))
+* **remote,audio:** eliminate Google Drive streaming latency and mid-playback stalls ([#829](https://github.com/thedavidweng/openkara/issues/829)) ([005b280](https://github.com/thedavidweng/openkara/commit/005b280d4e501d776596b486bbd32712a64d3e40))
+* **shell:** accelerate library song sorting ([673e2ce](https://github.com/thedavidweng/openkara/commit/673e2ce48804b6373384a8a054353d9064e3d105))
+
+
+### Refactoring
+
+* **sourcehost:** split runtime.go and make the redactor lock-free ([#824](https://github.com/thedavidweng/openkara/issues/824)) ([cc7bcaa](https://github.com/thedavidweng/openkara/commit/cc7bcaad666384a9dc3d6e8b050327413d56f15c))
+
 ## [0.24.1](https://github.com/thedavidweng/openkara/compare/v0.24.0...v0.24.1) (2026-12-13)
 
 
