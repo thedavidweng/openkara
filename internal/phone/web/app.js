@@ -176,6 +176,7 @@
       const previousLanguage = snapshot?.language;
       snapshot = JSON.parse(event.data);
       document.body.classList.toggle("trusted", snapshot.guest === false);
+      document.body.classList.toggle("guest-control", snapshot.guest && snapshot.guestFullControl);
       if (first && snapshot.guest) setTab("browse");
       receivedAt = performance.now();
       showBanner(null);
@@ -185,8 +186,26 @@
       }
       render();
     };
-    eventSource.onerror = () => showBanner(t("phone.lost"));
+    eventSource.onerror = connectionLost;
   }
+
+  function connectionLost() {
+    // Wait for a fresh server snapshot before restoring guest controls.
+    document.body.classList.remove("guest-control");
+    showBanner(t("phone.lost"));
+  }
+
+  // An idle EventSource can stay open while a phone goes offline. Discard
+  // it so a buffered event cannot reinstate the old permission on return.
+  window.addEventListener("offline", () => {
+    if (!snapshot?.guest) return;
+    eventSource?.close();
+    eventSource = null;
+    connectionLost();
+  });
+  window.addEventListener("online", () => {
+    if (snapshot?.guest && !eventSource) connectEvents();
+  });
 
   function setTab(tab) {
     activeTab = tab;
@@ -377,7 +396,7 @@
       actions.className = "row-actions";
       actions.append(
         actionButton(t("library.addToQueue"), "primary", () => requestSong(song, false), "+"),
-        actionButton(t("phone.playNext"), "remote-only", () => requestSong(song, true), "↥"),
+        actionButton(t("phone.playNext"), "playback-control", () => requestSong(song, true), "↥"),
       );
       row.append(rowArt(song.cover), rowMeta(song.title, song.artist, fmtTime(song.durationMs)), actions);
       els.results.append(row);
@@ -428,7 +447,7 @@
       const row = document.createElement("div");
       row.className = "queue-row";
       const actions = document.createElement("span");
-      actions.className = "row-actions remote-only";
+      actions.className = "row-actions playback-control";
       const play = actionButton(t("player.play"), "", () => action(post("api/queue", { action: "play", id: item.id })), "▶");
       const up = actionButton(t("queue.moveUp"), "", () => action(post("api/queue", { action: "move", id: item.id, delta: -1 })), "↑");
       const down = actionButton(t("queue.moveDown"), "", () => action(post("api/queue", { action: "move", id: item.id, delta: 1 })), "↓");

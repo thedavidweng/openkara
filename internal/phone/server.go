@@ -54,10 +54,11 @@ type phoneServer struct {
 	language func() string
 	notify   func()
 
-	mu      sync.Mutex
-	trusted pairing
-	guest   pairing
-	micConn *websocket.Conn
+	mu               sync.Mutex
+	trusted          pairing
+	guest            pairing
+	guestFullControl bool
+	micConn          *websocket.Conn
 
 	micActive atomic.Bool
 	closed    chan struct{}
@@ -81,6 +82,20 @@ func (s *phoneServer) setToken(p *pairing, token string) {
 	s.mu.Unlock()
 	if p == &s.trusted && conn != nil {
 		_ = conn.Close()
+	}
+}
+
+func (s *phoneServer) setGuestFullControl(full bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.guestFullControl = full
+	// Wake each guest stream immediately. A pending update will also pick
+	// up the latest permission, so a slow phone never blocks the host.
+	for stream := range s.guest.streams {
+		select {
+		case stream <- struct{}{}:
+		default:
+		}
 	}
 }
 
@@ -216,11 +231,34 @@ func (s *phoneServer) withAuth(w http.ResponseWriter, r *http.Request, mutation 
 		writeError(w, http.StatusUnauthorized, "token", nil)
 		return
 	}
-	if mutation && isGuestRequest(r) && r.URL.Path != guestPath+"api/request" {
-		writeError(w, http.StatusForbidden, "forbidden", nil)
-		return
+	if mutation && isGuestRequest(r) {
+		switch r.URL.Path {
+		case guestPath + "api/request", guestPath + "api/player", guestPath + "api/queue":
+			// These endpoints also check the decoded action against live policy.
+		default:
+			writeError(w, http.StatusForbidden, "forbidden", nil)
+			return
+		}
 	}
 	handler(w, r)
+}
+
+// Recheck the session and permission at the point of use. The host can
+// change either while this phone is still uploading its request body.
+func (s *phoneServer) authorizeAction(w http.ResponseWriter, r *http.Request, needsControl bool) bool {
+	s.mu.Lock()
+	valid := s.sessionValidLocked(r)
+	allowed := !isGuestRequest(r) || !needsControl || s.guestFullControl
+	s.mu.Unlock()
+	if !valid {
+		writeError(w, http.StatusUnauthorized, "token", nil)
+		return false
+	}
+	if !allowed {
+		writeError(w, http.StatusForbidden, "forbidden", nil)
+		return false
+	}
+	return true
 }
 
 func isGuestRequest(r *http.Request) bool {
@@ -292,6 +330,9 @@ func (s *phoneServer) snapshot(r *http.Request) stateSnapshot {
 	state := buildState(r.Context(), s.backend, language, s.micConnected())
 	if isGuestRequest(r) {
 		state.Guest = true
+		s.mu.Lock()
+		state.GuestFullControl = s.guestFullControl
+		s.mu.Unlock()
 		state.Microphone = nil
 		state.MicActive = false
 	}
@@ -304,7 +345,7 @@ func (s *phoneServer) handleEvents(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "action", errors.New("streaming is unavailable"))
 		return
 	}
-	closeCh := make(chan struct{})
+	stream := make(chan struct{}, 1)
 	p, _, _ := s.pairingFor(r)
 	s.mu.Lock()
 	if !s.sessionValidLocked(r) {
@@ -312,14 +353,14 @@ func (s *phoneServer) handleEvents(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnauthorized, "token", nil)
 		return
 	}
-	p.streams[closeCh] = struct{}{}
+	p.streams[stream] = struct{}{}
 	s.mu.Unlock()
 	if s.notify != nil {
 		s.notify()
 	}
 	defer func() {
 		s.mu.Lock()
-		delete(p.streams, closeCh)
+		delete(p.streams, stream)
 		s.mu.Unlock()
 		if s.notify != nil {
 			s.notify()
@@ -358,8 +399,10 @@ func (s *phoneServer) handleEvents(w http.ResponseWriter, r *http.Request) {
 		select {
 		case <-r.Context().Done():
 			return
-		case <-closeCh:
-			return
+		case _, open := <-stream:
+			if !open || !s.sessionValid(r) || !send() {
+				return
+			}
 		case <-s.closed:
 			return
 		case <-ticker.C:
@@ -435,12 +478,11 @@ func (s *phoneServer) handleRequest(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "format", errMissing("songId"))
 		return
 	}
-	if payload.PlayNext && isGuestRequest(r) {
-		writeError(w, http.StatusForbidden, "forbidden", nil)
-		return
-	}
 	if len([]rune(payload.Singer)) > maxSingerRunes {
 		writeError(w, http.StatusBadRequest, "format", errors.New("singer is too long"))
+		return
+	}
+	if !s.authorizeAction(w, r, payload.PlayNext) {
 		return
 	}
 	if err := s.backend.RequestSong(r.Context(), payload.SongID, payload.Singer, payload.PlayNext); err != nil {
@@ -466,6 +508,13 @@ func (s *phoneServer) handleQueue(w http.ResponseWriter, r *http.Request) {
 	}
 	if payload.Delta < -1000 || payload.Delta > 1000 {
 		writeError(w, http.StatusBadRequest, "format", errors.New("delta is out of range"))
+		return
+	}
+	if isGuestRequest(r) && payload.Action != "play" && payload.Action != "remove" && payload.Action != "move" {
+		writeError(w, http.StatusForbidden, "forbidden", nil)
+		return
+	}
+	if !s.authorizeAction(w, r, true) {
 		return
 	}
 	var err error
@@ -501,6 +550,13 @@ func (s *phoneServer) handlePlayer(w http.ResponseWriter, r *http.Request) {
 	}
 	if err := decodeJSON(w, r, &payload); err != nil {
 		writeError(w, http.StatusBadRequest, "format", err)
+		return
+	}
+	if isGuestRequest(r) && payload.Action != "toggle" && payload.Action != "next" && payload.Action != "seek" {
+		writeError(w, http.StatusForbidden, "forbidden", nil)
+		return
+	}
+	if !s.authorizeAction(w, r, true) {
 		return
 	}
 	var err error

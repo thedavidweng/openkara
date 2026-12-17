@@ -281,6 +281,18 @@ func (s *Store) ShowGuestQR() {
 	})
 }
 
+func (s *Store) SetGuestFullControl(full bool) {
+	if s == nil || s.Services == nil || s.Services.Phone == nil {
+		return
+	}
+	// Apply changes in click order so a late upgrade cannot undo a downgrade.
+	service := s.Services.Phone
+	if err := service.SetGuestFullControl(full); err != nil {
+		s.ReportError(s.T("settings.phoneRemote.guestPermission"), errors.New(s.T("settings.phoneRemote.guestSaveFailed")))
+	}
+	s.PhoneRemote.Set(service.Status())
+}
+
 func (s *Store) SetPhoneRemoteEnabled(enabled bool) {
 	if s == nil || s.Services == nil || s.Services.Phone == nil {
 		return

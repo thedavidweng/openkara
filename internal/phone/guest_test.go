@@ -3,6 +3,7 @@ package phone
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/json"
@@ -268,16 +269,32 @@ func TestGuestBrowser(t *testing.T) {
 	if err != nil {
 		t.Fatal("cannot prepare links")
 	}
-	cmd := exec.Command("node", "testdata/guest.cjs")
+	ctx, cancel := context.WithTimeout(t.Context(), 45*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "node", "testdata/guest.cjs")
 	cmd.Stdin = bytes.NewReader(links)
-	if out, err := cmd.Output(); err != nil {
-		// Browser diagnostics can contain sensitive URLs. Only report known checkpoints.
-		step := strings.TrimSpace(string(out))
+	out, err := cmd.StdoutPipe()
+	if err != nil || cmd.Start() != nil {
+		t.Fatal("phone browser check failed to start")
+	}
+	// Browser diagnostics can contain sensitive URLs. Only accept known
+	// checkpoints and permission requests from the browser driver.
+	lines := bufio.NewScanner(out)
+	for lines.Scan() {
+		step := lines.Text()
 		switch step {
-		case "open browser", "pair from the stage and show songs", "search and add to queue", "check request-only queue", "check request-only now playing", "pair Settings remote in a second tab", "reopen guest tab without trusted controls":
-			t.Fatalf("phone browser check failed at %s", step)
+		case "grant", "restrict":
+			if err := service.SetGuestFullControl(step == "grant"); err != nil {
+				t.Error("host could not change guest permission")
+			}
+		case "open browser", "pair from the stage and show songs", "search and add to queue", "check request-only queue", "check request-only now playing", "pair Settings remote in a second tab", "reopen guest tab without trusted controls",
+			"grant guest controls", "check guest queue controls", "check guest transport", "reject stale guest tap", "downgrade guest", "request after downgrade", "recover guest stream", "hide controls offline", "restore controls online":
+			t.Errorf("phone browser check failed at %s", step)
 		default:
-			t.Fatal("phone browser check failed to run")
+			t.Error("unexpected phone browser output")
 		}
+	}
+	if err := cmd.Wait(); err != nil || lines.Err() != nil {
+		t.Fatal("phone browser check failed")
 	}
 }

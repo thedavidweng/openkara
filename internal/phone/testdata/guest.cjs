@@ -41,6 +41,56 @@ async function main() {
     await page.reload();
     await page.getByRole("searchbox").waitFor();
     if (await page.locator('[data-tab="mic"]:visible, #mini-next:visible').count()) throw Error();
+    step = "grant guest controls";
+    process.stdout.write("grant\n");
+    await page.locator("#mini-play").waitFor();
+    await page.locator("#mini-next").waitFor();
+    await page.locator("#results button:visible").nth(1).waitFor();
+    if (await page.locator('[data-tab="mic"]:visible').count()) throw Error();
+    step = "check guest queue controls";
+    await page.locator('[data-tab="queue"]').click();
+    await page.locator("#queue-list .queue-row").first().locator("button:visible").nth(3).waitFor();
+    step = "check guest transport";
+    await page.locator('[data-tab="now"]').click();
+    for (const id of ["seek", "play-pause", "next"]) await page.locator("#" + id).waitFor();
+    if (await page.locator('#lyrics-offset:visible, #volume:visible, [data-tab="mic"]:visible').count()) throw Error();
+    // The tap is already in flight when the host revokes control.
+    step = "reject stale guest tap";
+    await page.route("**/guest/api/player", async (route) => {
+      process.stdout.write("restrict\n");
+      await page.waitForFunction(async () => {
+        const state = await (await fetch("api/state")).json();
+        return state.guestFullControl === false;
+      }, null, { polling: 100 });
+      await route.continue();
+    }, { times: 1 });
+    const response = page.waitForResponse("**/guest/api/player");
+    await page.locator("#play-pause").click();
+    if ((await response).status() !== 403) throw Error();
+    step = "downgrade guest";
+    await page.locator("#play-pause").waitFor({ state: "hidden" });
+    if (await page.locator("#next:visible, #seek:visible").count()) throw Error();
+    await page.locator('[data-tab="queue"]').click();
+    if (await page.locator("#queue-list button:visible, #mini-play:visible, #mini-next:visible").count()) throw Error();
+    await host.locator("#volume").waitFor();
+    step = "request after downgrade";
+    await page.locator('[data-tab="browse"]').click();
+    if (await page.locator("#results button:visible").count() !== 1) throw Error();
+    await page.locator("#results button:visible").click();
+    await page.locator('[data-tab="queue"]').click();
+    await page.locator("#queue-list .queue-row").nth(2).waitFor();
+    step = "recover guest stream";
+    process.stdout.write("grant\n");
+    await page.locator("#mini-play").waitFor();
+    step = "hide controls offline";
+    await context.setOffline(true);
+    await page.locator("#banner").waitFor();
+    if (await page.locator("#mini-play:visible, #queue-list button:visible").count()) throw Error();
+    step = "restore controls online";
+    await context.setOffline(false);
+    await page.locator("#banner").waitFor({ state: "hidden", timeout: 9000 });
+    await page.locator("#mini-play").waitFor();
+    await page.locator("#queue-list .queue-row").first().locator("button:visible").nth(3).waitFor();
   } finally {
     await browser.close();
   }

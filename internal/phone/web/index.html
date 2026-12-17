@@ -34,11 +34,11 @@
           </div>
 
           <div class="progress-block">
-            <input id="seek" class="remote-only" type="range" min="0" max="1" step="1" aria-label="Seek">
+            <input id="seek" class="playback-control" type="range" min="0" max="1" step="1" aria-label="Seek">
             <div class="times"><span id="position">0:00</span><span id="duration">0:00</span></div>
           </div>
 
-          <div class="transport remote-only">
+          <div class="transport playback-control">
             <button id="play-pause" class="transport-main" type="button" aria-label="Play"><span id="play-icon"></span></button>
             <button id="next" class="transport-side" type="button" aria-label="Next">⏭</button>
           </div>
@@ -102,8 +102,8 @@
 
     <div id="mini-player" class="mini-player" hidden>
       <button id="mini-open" type="button" class="mini-meta"><span class="mini-disc">♪</span><span id="mini-title"></span></button>
-      <button id="mini-play" class="remote-only" type="button" aria-label="Play"></button>
-      <button id="mini-next" class="remote-only" type="button" aria-label="Next">⏭</button>
+      <button id="mini-play" class="playback-control" type="button" aria-label="Play"></button>
+      <button id="mini-next" class="playback-control" type="button" aria-label="Next">⏭</button>
     </div>
 
     <nav class="tabs" data-i18n-aria-label="phone.tabs" aria-label="Phone controls">

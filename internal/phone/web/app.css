@@ -54,7 +54,9 @@ button, input, select { font: inherit; color: inherit; }
 button { -webkit-tap-highlight-color: transparent; }
 button:active { transform: scale(0.97); }
 button:disabled { opacity: 0.38; }
-[hidden], body:not(.trusted) .remote-only { display: none !important; }
+[hidden],
+body:not(.trusted) .remote-only,
+body:not(.trusted):not(.guest-control) .playback-control { display: none !important; }
 
 #app {
   height: 100dvh;

@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/thedavidweng/openkara/internal/audio"
+	"github.com/thedavidweng/openkara/internal/config"
 	"github.com/thedavidweng/openkara/internal/i18n"
 	"github.com/thedavidweng/openkara/internal/model"
 )
@@ -19,12 +20,14 @@ import (
 const defaultPort = 38475
 
 type Options struct {
+	Config     *config.Manager
 	CertPath   string
 	Backend    Backend
 	Translator *i18n.Translator
 }
 
 type Service struct {
+	config       *config.Manager
 	backend      Backend
 	certPath     string
 	translator   *i18n.Translator
@@ -33,6 +36,7 @@ type Service struct {
 	mu               sync.Mutex
 	running          *runningPhoneServer
 	guestUnavailable bool
+	guestFullControl bool
 	hook             func(model.PhoneRemoteStatus)
 }
 
@@ -47,7 +51,11 @@ type runningPhoneServer struct {
 }
 
 func NewService(options Options) *Service {
-	return &Service{backend: options.Backend, certPath: options.CertPath, translator: options.Translator, lanAddresses: lanAddresses}
+	s := &Service{backend: options.Backend, certPath: options.CertPath, translator: options.Translator, lanAddresses: lanAddresses, config: options.Config}
+	if s.config != nil {
+		s.guestFullControl = s.config.Config().GuestFullControl
+	}
+	return s
 }
 
 func NewBackend(library libraryBackend, player *audio.Engine, lyrics lyricsBackend, mic *audio.MicMonitor) Backend {
@@ -67,17 +75,18 @@ func (s *Service) Status() model.PhoneRemoteStatus {
 }
 
 func (s *Service) statusLocked() model.PhoneRemoteStatus {
-	if s.running == nil {
-		return model.PhoneRemoteStatus{GuestUnavailable: s.guestUnavailable}
-	}
-	return model.PhoneRemoteStatus{
-		Enabled:          len(s.running.urls) != 0,
-		GuestURL:         s.running.guestURL,
+	status := model.PhoneRemoteStatus{
 		GuestUnavailable: s.guestUnavailable,
-		URLs:             append([]string(nil), s.running.urls...),
-		Clients:          s.running.server.clientCount(),
-		MicActive:        s.running.server.micConnected(),
+		GuestFullControl: s.guestFullControl,
 	}
+	if r := s.running; r != nil {
+		status.Enabled = len(r.urls) != 0
+		status.GuestURL = r.guestURL
+		status.URLs = append([]string(nil), r.urls...)
+		status.Clients = r.server.clientCount()
+		status.MicActive = r.server.micConnected()
+	}
+	return status
 }
 
 func (s *Service) notify() {
@@ -94,7 +103,24 @@ func (s *Service) Start() (model.PhoneRemoteStatus, error) {
 	return s.start(false)
 }
 
-// ShowGuestQR makes a request-only link available without enabling Settings pairing.
+// SetGuestFullControl updates every paired guest without rotating credentials.
+func (s *Service) SetGuestFullControl(full bool) error {
+	s.mu.Lock()
+	s.guestFullControl = full
+	if s.running != nil {
+		s.running.server.setGuestFullControl(full)
+	}
+	// A failed preference save must not undo a live downgrade.
+	var err error
+	if s.config != nil {
+		err = s.config.Update(func(cfg *config.AppConfig) { cfg.GuestFullControl = full })
+	}
+	s.mu.Unlock()
+	s.notify()
+	return err
+}
+
+// ShowGuestQR makes a guest link available without enabling Settings pairing.
 func (s *Service) ShowGuestQR() (model.PhoneRemoteStatus, error) {
 	return s.start(true)
 }
@@ -149,6 +175,7 @@ func (s *Service) listenLocked() error {
 		language = s.translator.Locale
 	}
 	server := newPhoneServer(s.backend, "", language, s.notify)
+	server.guestFullControl = s.guestFullControl
 	listeners, err := bindListeners(addresses)
 	if err != nil {
 		return err

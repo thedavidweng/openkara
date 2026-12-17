@@ -41,3 +41,27 @@ func TestHostCanStartGuestRequestsSeparatelyAndRetryUnavailableService(t *testin
 	}
 	t.Fatal("no actionable guest startup error in Settings")
 }
+
+func TestHostChangesGuestPermissionWithoutEnablingPairing(t *testing.T) {
+	poster := &settingsPoster{}
+	service := phone.NewService(phone.Options{})
+	t.Cleanup(service.Close)
+	store := appstate.NewStore(&app.Services{Phone: service, I18n: i18n.Must("en")}, poster.post)
+	tester := openSettings(t, store)
+	if err := tester.Click("Phone Remote"); err != nil {
+		t.Fatal(err)
+	}
+	frame(t, tester)
+	poster.drain()
+	for _, label := range []string{"Full Control", "Requests Only"} {
+		if err := tester.Click(label); err != nil {
+			t.Fatalf("missing %s in Phone Remote settings", label)
+		}
+		frame(t, tester)
+		poster.drain()
+		status := service.Status()
+		if status.GuestFullControl != (label == "Full Control") || status.GuestURL != "" || status.Enabled {
+			t.Fatalf("selecting %s should change only guest permission", label)
+		}
+	}
+}

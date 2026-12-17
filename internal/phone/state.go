@@ -38,15 +38,16 @@ func setAccompanimentValue(levels *model.StemLevels, mode model.StemMode, value 
 }
 
 type stateSnapshot struct {
-	Guest      bool             `json:"guest"`
-	Version    int              `json:"version"`
-	Language   string           `json:"language"`
-	Now        *nowState        `json:"now"`
-	Lyrics     *lyricsState     `json:"lyrics"`
-	Queue      []queueState     `json:"queue"`
-	Rotation   rotationState    `json:"rotation"`
-	Microphone *microphoneState `json:"microphone,omitempty"`
-	MicActive  bool             `json:"micActive"`
+	Guest            bool             `json:"guest"`
+	GuestFullControl bool             `json:"guestFullControl"`
+	Version          int              `json:"version"`
+	Language         string           `json:"language"`
+	Now              *nowState        `json:"now"`
+	Lyrics           *lyricsState     `json:"lyrics"`
+	Queue            []queueState     `json:"queue"`
+	Rotation         rotationState    `json:"rotation"`
+	Microphone       *microphoneState `json:"microphone,omitempty"`
+	MicActive        bool             `json:"micActive"`
 }
 
 type nowState struct {

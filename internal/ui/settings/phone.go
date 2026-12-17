@@ -33,6 +33,7 @@ func phoneRemoteSettings(store *appstate.Store, theme uikit.Theme) {
 					}
 				})
 			})
+			guestPermissionRow(store, theme)
 		})
 	}
 	enabled := ui.NewSignal(store.PhoneRemote.Peek().Enabled)
@@ -88,5 +89,26 @@ func phoneRemoteSettings(store *appstate.Store, theme uikit.Theme) {
 			ui.Text(trd(store, "settings.microphone.phoneCertHint")).Style(style.FontSize(theme.Type.Caption+1), style.TextColor(theme.TextDim), style.LineHeight(1.35))
 			ui.Text(trd(store, "settings.microphone.phoneNetworkHint")).Style(style.FontSize(theme.Type.Caption+1), style.TextColor(theme.TextDim), style.LineHeight(1.35))
 		})
+	})
+}
+
+func guestPermissionRow(store *appstate.Store, theme uikit.Theme) {
+	const key = "settings.phoneRemote.guestPermission"
+	selected := ui.NewSignal(0)
+	ui.Watch(func() bool { return store.PhoneRemote.Get().GuestFullControl }, func(full, _ bool) {
+		if full {
+			selected.Set(1)
+		} else {
+			selected.Set(0)
+		}
+	})
+	settingRow(store, key, "settings.phoneRemote.guestControlDescription", func() {
+		uikit.Segmented(theme, selected, tr(store, key), tr(store, "settings.phoneRemote.requestsOnly"), tr(store, "settings.phoneRemote.fullControl"))
+	})
+	watchChanges(selected.Get, func(index, _ int) {
+		full := index == 1
+		if store.PhoneRemote.Peek().GuestFullControl != full {
+			store.SetGuestFullControl(full)
+		}
 	})
 }
