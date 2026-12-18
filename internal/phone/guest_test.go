@@ -24,15 +24,30 @@ import (
 
 func guestService(t *testing.T) (*Service, *http.Client, *fakeBackend) {
 	t.Helper()
+	service, client, backend, _ := guestServiceConfigured(t, nil, true)
+	return service, client, backend
+}
+
+func guestServiceConfigured(t *testing.T, configure func(*Service), requireStart bool) (*Service, *http.Client, *fakeBackend, error) {
+	t.Helper()
 	backend := newFakeBackend()
 	backend.queue = []model.QueueItem{{ID: "before", SongID: "song2", Title: ptr("Already queued")}}
 	path := filepath.Join(t.TempDir(), "cert.json")
 	service := NewService(Options{Backend: backend, CertPath: path})
 	t.Cleanup(service.Close)
 	service.lanAddresses = func() []net.IP { return []net.IP{net.IPv4(127, 0, 0, 1)} }
-	if _, err := service.ShowGuestQR(); err != nil {
-		t.Fatal(err)
+	if configure != nil {
+		configure(service)
 	}
+	_, startErr := service.ShowGuestQR()
+	if requireStart && startErr != nil {
+		t.Fatal(startErr)
+	}
+	return service, phoneClientForCertificate(t, path), backend, startErr
+}
+
+func phoneClientForCertificate(t *testing.T, path string) *http.Client {
+	t.Helper()
 	stored, err := readStoredCertificate(path)
 	if err != nil {
 		t.Fatal(err)
@@ -50,7 +65,7 @@ func guestService(t *testing.T) (*Service, *http.Client, *fakeBackend) {
 		Timeout:   5 * time.Second, Jar: jar,
 	}
 	t.Cleanup(client.CloseIdleConnections)
-	return service, client, backend
+	return client
 }
 
 func pairLink(t *testing.T, client *http.Client, link string) string {
