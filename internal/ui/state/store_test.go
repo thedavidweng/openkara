@@ -10,6 +10,7 @@ import (
 	"slices"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/thedavidweng/openkara/internal/app"
@@ -42,17 +43,21 @@ func (p *queuedPoster) pending() bool {
 	return len(p.queue) != 0
 }
 
-func (p *queuedPoster) drain() {
-	for {
-		p.mu.Lock()
-		if len(p.queue) == 0 {
-			p.mu.Unlock()
-			return
-		}
-		fn := p.queue[0]
-		p.queue = p.queue[1:]
+func (p *queuedPoster) runNext() bool {
+	p.mu.Lock()
+	if len(p.queue) == 0 {
 		p.mu.Unlock()
-		fn()
+		return false
+	}
+	fn := p.queue[0]
+	p.queue = p.queue[1:]
+	p.mu.Unlock()
+	fn()
+	return true
+}
+
+func (p *queuedPoster) drain() {
+	for p.runNext() {
 	}
 }
 
@@ -467,40 +472,42 @@ func TestSetSourceEnabledUpdatesOptimistically(t *testing.T) {
 	store.StreamingSources.Set([]model.StreamingSource{
 		{SourceID: "demo", Name: "Demo", Enabled: false, State: model.SourceDisabled},
 	})
-	store.StreamingSessions.Set(map[string]model.StreamingSession{
-		"demo": {SourceID: "demo", SignedIn: true},
-	})
-
-	// The host persists the toggle off the UI thread; once it reports the new
-	// value no background write to the data root remains.
-	persisted := func(enabled bool) {
-		t.Helper()
-		for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
-			if sources, err := host.ListSources(context.Background()); err == nil && len(sources) == 1 && sources[0].Enabled == enabled {
-				return
+	synctest.Test(t, func(t *testing.T) {
+		check := func(phase string, got []model.StreamingSource, enabled bool, state model.SourceStatus) {
+			t.Helper()
+			if len(got) != 1 || got[0].SourceID != "demo" || got[0].Enabled != enabled || got[0].State != state {
+				t.Fatalf("%s: expected demo enabled=%v state=%s, got %+v", phase, enabled, state, got)
 			}
 		}
-		t.Fatalf("host did not persist enabled=%v", enabled)
-	}
+		toggle := func(enabled bool, optimistic, refreshed model.SourceStatus) {
+			t.Helper()
+			store.SetSourceEnabled("demo", enabled)
+			// The host refresh may already be queued behind the optimistic update.
+			if !poster.runNext() {
+				t.Fatalf("no immediate UI update for enabled=%v", enabled)
+			}
+			check("optimistic UI", store.StreamingSources.Peek(), enabled, optimistic)
+			if !enabled && store.StreamingSessions.Peek()["demo"].SignedIn {
+				t.Fatal("expected session cleared immediately on disable")
+			}
 
-	store.SetSourceEnabled("demo", true)
-	poster.drain()
-	got := store.StreamingSources.Peek()
-	if len(got) != 1 || !got[0].Enabled || got[0].State != model.SourceReady {
-		t.Fatalf("expected immediate optimistic enable, got %+v", got)
-	}
-	persisted(true)
+			synctest.Wait()
+			poster.drain()
+			sources, err := host.ListSources(t.Context())
+			if err != nil {
+				t.Fatal(err)
+			}
+			check("host", sources, enabled, refreshed)
+			check("refreshed UI", store.StreamingSources.Peek(), enabled, refreshed)
+		}
 
-	store.SetSourceEnabled("demo", false)
-	poster.drain()
-	got = store.StreamingSources.Peek()
-	if len(got) != 1 || got[0].Enabled || got[0].State != model.SourceDisabled {
-		t.Fatalf("expected immediate optimistic disable, got %+v", got)
-	}
-	persisted(false)
-	if sess := store.StreamingSessions.Peek()["demo"]; sess.SignedIn {
-		t.Fatalf("expected session cleared immediately on disable, got %+v", sess)
-	}
+		// The fixture lacks a compatible runtime and protocol.
+		toggle(true, model.SourceReady, model.SourceUpdateRequired)
+		store.StreamingSessions.Set(map[string]model.StreamingSession{
+			"demo": {SourceID: "demo", SignedIn: true},
+		})
+		toggle(false, model.SourceDisabled, model.SourceDisabled)
+	})
 }
 
 func TestTactileStyleInitializesFromConfig(t *testing.T) {
