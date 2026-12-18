@@ -8,7 +8,9 @@ import (
 	"net/http"
 	"net/http/httptrace"
 	"net/url"
+	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -508,6 +510,78 @@ func TestGuestQRFollowsLANAddress(t *testing.T) {
 	if currentTrustedToken != trustedToken {
 		t.Fatal("LAN reconciliation rotated the trusted token")
 	}
+}
+
+func TestNewLANAddressWaitsForCertificate(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("read-only directory permissions are not reliable on Windows")
+	}
+	if os.Geteuid() == 0 {
+		t.Skip("root can write in a read-only directory")
+	}
+	probe, err := net.Listen("tcp4", "127.0.0.2:0")
+	if err != nil {
+		t.Skipf("127.0.0.2 is not bindable on this host: %v", err)
+	}
+	_ = probe.Close()
+
+	loopback := net.IPv4(127, 0, 0, 1)
+	second := net.IPv4(127, 0, 0, 2)
+	lan := &controlledLAN{}
+	lan.set(loopback)
+	service, client, _, _ := guestServiceConfigured(t, func(service *Service) {
+		service.lanAddresses = lan.get
+		service.lanPoll = 20 * time.Millisecond
+	}, true)
+	base := pairLink(t, client, service.Status().GuestURL)
+	u, err := url.Parse(base)
+	if err != nil || u.Port() == "" {
+		t.Fatal("missing guest port")
+	}
+	port := u.Port()
+	service.mu.Lock()
+	certPath := service.certPath
+	service.mu.Unlock()
+
+	blockedDir := t.TempDir()
+	if err := os.Chmod(blockedDir, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(blockedDir, 0o700) })
+	service.mu.Lock()
+	service.certPath = filepath.Join(blockedDir, "cert.json")
+	service.mu.Unlock()
+	lan.set(second, loopback)
+
+	dialSecond := func() error {
+		conn, err := net.DialTimeout("tcp4", net.JoinHostPort(second.String(), port), 20*time.Millisecond)
+		if err == nil {
+			_ = conn.Close()
+		}
+		return err
+	}
+	deadline := time.Now().Add(150 * time.Millisecond)
+	for time.Now().Before(deadline) {
+		if guestURL := service.Status().GuestURL; strings.Contains(guestURL, second.String()) {
+			t.Fatalf("uncertified address was advertised in %q", guestURL)
+		}
+		if err := dialSecond(); err == nil {
+			t.Fatal("uncertified address accepted a connection")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+
+	service.mu.Lock()
+	service.certPath = certPath
+	service.mu.Unlock()
+	waitForCondition(t, 2*time.Second, "certified LAN address to be advertised", func() bool {
+		return strings.Contains(service.Status().GuestURL, second.String())
+	})
+	waitForCondition(t, 2*time.Second, "certified LAN address to accept connections", func() bool {
+		return dialSecond() == nil
+	})
+	var state stateSnapshot
+	phoneGet(t, client, base+"api/state", &state)
 }
 
 func TestGuestShownOfflineAppearsWhenNetworkReturns(t *testing.T) {

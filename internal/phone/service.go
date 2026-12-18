@@ -501,6 +501,7 @@ func (s *Service) reconcileLANLocked() bool {
 		listeners = append(listeners, listener)
 	}
 	r.listeners = listeners
+	var opened []*phoneListener
 	for _, address := range desired {
 		if sharesLoopbackListener(address) || hasLANListener(r.listeners, address) {
 			continue
@@ -511,17 +512,52 @@ func (s *Service) reconcileLANLocked() bool {
 		}
 		listener := &phoneListener{listener: raw, address: copyIP(address)}
 		r.listeners = append(r.listeners, listener)
+		opened = append(opened, listener)
 		r.serve(listener)
 	}
-	r.addresses = boundLANAddresses(r.listeners, desired)
-	changed := !sameIPs(oldAddresses, r.addresses)
-	if changed {
-		if certificate, err := loadOrCreateCertificate(s.certPath, certificateAddresses(r.addresses)); err == nil {
+	candidate := boundLANAddresses(r.listeners, desired)
+	if !sameIPs(oldAddresses, candidate) {
+		if certificate, err := loadOrCreateCertificate(s.certPath, certificateAddresses(candidate)); err == nil {
 			r.certificate.Store(&certificate)
+			r.addresses = candidate
+		} else {
+			current := r.certificate.Load()
+			for _, listener := range opened {
+				if certificateCovers(current, listener.address) {
+					continue
+				}
+				closePhoneListener(listener)
+				r.listeners = removePhoneListener(r.listeners, listener)
+			}
+			r.addresses = boundLANAddresses(r.listeners, desired)
 		}
+	} else {
+		r.addresses = candidate
 	}
 	s.refreshURLsLocked()
+	changed := !sameIPs(oldAddresses, r.addresses)
 	return changed || !slices.Equal(oldURLs, r.urls) || oldGuestURL != r.guestURL
+}
+
+func certificateCovers(certificate *tls.Certificate, address net.IP) bool {
+	if certificate == nil || certificate.Leaf == nil {
+		return false
+	}
+	for _, covered := range certificate.Leaf.IPAddresses {
+		if covered.Equal(address) {
+			return true
+		}
+	}
+	return false
+}
+
+func removePhoneListener(listeners []*phoneListener, target *phoneListener) []*phoneListener {
+	for index, listener := range listeners {
+		if listener == target {
+			return append(listeners[:index], listeners[index+1:]...)
+		}
+	}
+	return listeners
 }
 
 func closePhoneListener(listener *phoneListener) {
