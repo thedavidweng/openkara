@@ -1,0 +1,347 @@
+package phone
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"crypto/tls"
+	"crypto/x509"
+	"encoding/json"
+	"net"
+	"net/http"
+	"net/http/cookiejar"
+	"net/url"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/thedavidweng/openkara/internal/model"
+)
+
+func guestService(t *testing.T) (*Service, *http.Client, *fakeBackend) {
+	t.Helper()
+	service, client, backend, _ := guestServiceConfigured(t, nil, true)
+	return service, client, backend
+}
+
+func guestServiceConfigured(t *testing.T, configure func(*Service), requireStart bool) (*Service, *http.Client, *fakeBackend, error) {
+	t.Helper()
+	backend := newFakeBackend()
+	backend.queue = []model.QueueItem{{ID: "before", SongID: "song2", Title: ptr("Already queued")}}
+	path := filepath.Join(t.TempDir(), "cert.json")
+	service := NewService(Options{Backend: backend, CertPath: path})
+	t.Cleanup(service.Close)
+	service.lanAddresses = func() []net.IP { return []net.IP{net.IPv4(127, 0, 0, 1)} }
+	if configure != nil {
+		configure(service)
+	}
+	_, startErr := service.ShowGuestQR()
+	if requireStart && startErr != nil {
+		t.Fatal(startErr)
+	}
+	return service, phoneClientForCertificate(t, path), backend, startErr
+}
+
+func phoneClientForCertificate(t *testing.T, path string) *http.Client {
+	t.Helper()
+	stored, err := readStoredCertificate(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	roots := x509.NewCertPool()
+	if !roots.AppendCertsFromPEM([]byte(stored.CertPEM)) {
+		t.Fatal("invalid phone certificate")
+	}
+	jar, err := cookiejar.New(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	client := &http.Client{
+		Transport: &http.Transport{TLSClientConfig: &tls.Config{RootCAs: roots}},
+		Timeout:   5 * time.Second, Jar: jar,
+	}
+	t.Cleanup(client.CloseIdleConnections)
+	return client
+}
+
+func pairLink(t *testing.T, client *http.Client, link string) string {
+	t.Helper()
+	u, err := url.Parse(link)
+	if err != nil || u.Scheme != "https" || u.Fragment == "" {
+		t.Fatal("missing phone pairing link")
+	}
+	token := u.Fragment
+	u.Fragment = ""
+	base := u.String()
+	response, err := client.Post(base+"api/pair", "application/json", strings.NewReader(`{"token":`+strconvQuote(token)+`}`))
+	if err != nil {
+		t.Fatal("phone pairing failed")
+	}
+	defer response.Body.Close()
+	if response.StatusCode != http.StatusOK {
+		t.Fatalf("pairing status = %d", response.StatusCode)
+	}
+	return base
+}
+
+func phoneGet(t *testing.T, client *http.Client, endpoint string, result any) {
+	t.Helper()
+	response, err := client.Get(endpoint)
+	if err != nil {
+		t.Fatal("phone GET failed")
+	}
+	defer response.Body.Close()
+	if response.StatusCode != http.StatusOK {
+		t.Fatalf("GET status = %d", response.StatusCode)
+	}
+	if err := json.NewDecoder(response.Body).Decode(result); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestGuestCanSearchAndAppendWithoutStartingTrustedRemote(t *testing.T) {
+	service, client, _ := guestService(t)
+	status := service.Status()
+	if status.Enabled || len(status.URLs) != 0 {
+		t.Fatal("showing the stage QR enabled trusted pairing")
+	}
+	base := pairLink(t, client, status.GuestURL)
+	var search struct{ Results []struct{ ID string } }
+	phoneGet(t, client, base+"api/search?q=song", &search)
+	if len(search.Results) != 1 || search.Results[0].ID != "song1" {
+		t.Fatal("guest could not find Song One")
+	}
+	response, err := postJSON(client, base+"api/request", nil, `{"songId":"song1","singer":"Alex"}`, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	response.Body.Close()
+	if response.StatusCode != http.StatusOK {
+		t.Fatalf("add to queue status = %d", response.StatusCode)
+	}
+	var state stateSnapshot
+	phoneGet(t, client, base+"api/state", &state)
+	if state.Now == nil || state.Now.SongID != "song1" || !state.Now.Playing || len(state.Queue) != 2 ||
+		state.Queue[0].ID != "before" || state.Queue[1].SongID != "song1" || state.Queue[1].Singer != "Alex" {
+		t.Fatal("guest request changed playback or did not append after the existing entry")
+	}
+}
+
+func TestGuestCannotRequestSongsOutsideTheLibrary(t *testing.T) {
+	service, client, backend := guestService(t)
+	base := pairLink(t, client, service.Status().GuestURL)
+	response, err := postJSON(client, base+"api/request", nil, `{"songId":"missing","singer":"Alex"}`, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var failure map[string]string
+	if err := json.NewDecoder(response.Body).Decode(&failure); err != nil {
+		t.Fatal(err)
+	}
+	response.Body.Close()
+	if response.StatusCode != http.StatusNotFound || failure["error"] != "song" {
+		t.Fatalf("outside-library request status = %d body = %#v", response.StatusCode, failure)
+	}
+	backend.mu.Lock()
+	unchanged := len(backend.requests) == 0 && len(backend.queue) == 1 && backend.queue[0].ID == "before"
+	backend.mu.Unlock()
+	if !unchanged {
+		t.Fatal("outside-library request changed the queue")
+	}
+
+	response, err = postJSON(client, base+"api/request", nil, `{"songId":"song1","singer":"Alex"}`, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	response.Body.Close()
+	if response.StatusCode != http.StatusOK {
+		t.Fatalf("library request status = %d", response.StatusCode)
+	}
+}
+
+func TestGuestCannotControlPlaybackOrChangeExistingQueue(t *testing.T) {
+	service, client, backend := guestService(t)
+	base := pairLink(t, client, service.Status().GuestURL)
+	var before, after stateSnapshot
+	phoneGet(t, client, base+"api/state", &before)
+	for _, action := range []struct{ route, payload string }{
+		{"request", `{"songId":"song1","playNext":true}`},
+		{"queue", `{"action":"play","id":"before"}`},
+		{"queue", `{"action":"remove","id":"before"}`},
+		{"queue", `{"action":"move","id":"before","delta":1}`},
+		{"player", `{"action":"toggle"}`},
+		{"player", `{"action":"next"}`},
+		{"player", `{"action":"seek","ms":2000}`},
+		{"player", `{"action":"volume","level":0.1}`},
+		{"player", `{"action":"pitch","semitones":2}`},
+		{"player", `{"action":"tempo","rate":1.2}`},
+		{"player", `{"action":"stems","vocals":0.4,"accompaniment":0.8}`},
+		{"lyrics/offset", `{"deltaMs":500}`},
+		{"mic/control", `{"enabled":true}`},
+	} {
+		response, err := postJSON(client, base+"api/"+action.route, nil, action.payload, true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		response.Body.Close()
+		if response.StatusCode != http.StatusForbidden {
+			t.Errorf("%s %s status = %d, want forbidden", action.route, action.payload, response.StatusCode)
+		}
+	}
+	response, err := client.Get(base + "ws/mic")
+	if err != nil {
+		t.Fatal(err)
+	}
+	response.Body.Close()
+	if response.StatusCode != http.StatusForbidden {
+		t.Errorf("mic socket status = %d, want forbidden", response.StatusCode)
+	}
+	phoneGet(t, client, base+"api/state", &after)
+	if !reflect.DeepEqual(before, after) {
+		t.Error("denied actions changed phone state")
+	}
+	backend.mu.Lock()
+	defer backend.mu.Unlock()
+	if len(backend.calls) != 0 || len(backend.requests) != 0 {
+		t.Error("denied commands reached the player or queue")
+	}
+}
+
+func TestTrustedAndGuestPairingsStayIndependentInOneBrowser(t *testing.T) {
+	service, client, _ := guestService(t)
+	guestLink := service.Status().GuestURL
+	guestBase := pairLink(t, client, guestLink)
+	status, err := service.Start()
+	if err != nil || !status.Enabled || len(status.URLs) == 0 || status.GuestURL != guestLink {
+		t.Fatal("starting the trusted remote changed the stage link")
+	}
+	trustedBase := pairLink(t, client, status.URLs[0])
+	guest, _ := url.Parse(guestLink)
+	trusted, _ := url.Parse(status.URLs[0])
+	if guest.Host != trusted.Host || guest.Fragment == trusted.Fragment {
+		t.Fatal("pairings must share the listener but have separate credentials")
+	}
+	response, err := client.Post(trustedBase+"api/pair", "application/json", strings.NewReader(`{"token":`+strconvQuote(guest.Fragment)+`}`))
+	if err != nil {
+		t.Fatal("trusted pairing failed")
+	}
+	response.Body.Close()
+	if response.StatusCode != http.StatusUnauthorized {
+		t.Error("the stage token paired a trusted browser")
+	}
+	for _, tc := range []struct {
+		base string
+		want int
+	}{{guestBase, http.StatusForbidden}, {trustedBase, http.StatusOK}} {
+		response, err := postJSON(client, tc.base+"api/player", nil, `{"action":"next"}`, true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		response.Body.Close()
+		if response.StatusCode != tc.want {
+			t.Fatalf("player status = %d, want %d", response.StatusCode, tc.want)
+		}
+	}
+	if status := service.Stop(); status.Enabled || len(status.URLs) != 0 || status.GuestURL != guestLink {
+		t.Fatal("turning off trusted remote ended guest pairing")
+	}
+	var state stateSnapshot
+	phoneGet(t, client, guestBase+"api/state", &state)
+}
+
+func TestGuestSearchCoverOpensWithGuestCookie(t *testing.T) {
+	service, client, _ := guestService(t)
+	base := pairLink(t, client, service.Status().GuestURL)
+	var search struct{ Results []struct{ Cover string } }
+	phoneGet(t, client, base+"api/search?q=song", &search)
+	if len(search.Results) != 1 || search.Results[0].Cover == "" {
+		t.Fatal("expected one song with artwork")
+	}
+	u, _ := url.Parse(base)
+	cover, err := u.Parse(search.Results[0].Cover)
+	if err != nil || cover.Host != u.Host {
+		t.Fatal("invalid guest cover location")
+	}
+	response, err := client.Get(cover.String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer response.Body.Close()
+	if response.StatusCode != http.StatusOK || response.Header.Get("Content-Type") != "image/jpeg" {
+		t.Fatalf("guest cover request failed with status %d", response.StatusCode)
+	}
+}
+
+func TestGuestStreamIdentifiesGuestWithoutMicData(t *testing.T) {
+	service, client, _ := guestService(t)
+	base := pairLink(t, client, service.Status().GuestURL)
+	response, err := client.Get(base + "api/events")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer response.Body.Close()
+	first := readSSEData(t, bufio.NewReader(response.Body))
+	var event struct {
+		Guest      bool
+		Microphone *microphoneState
+		Queue      []queueState
+	}
+	if err := json.Unmarshal([]byte(first), &event); err != nil {
+		t.Fatal(err)
+	}
+	if !event.Guest || event.Microphone != nil || len(event.Queue) != 1 || event.Queue[0].ID != "before" {
+		t.Fatal("guest state did not identify the guest and its queue separately from the trusted microphone")
+	}
+	if service.Status().Clients != 0 {
+		t.Fatal("guest appeared in the trusted remote connection count")
+	}
+}
+
+// Set OPENKARA_TEST_CHROMIUM to a headless Chromium executable and install
+// the project's playwright-core dependency to exercise the embedded browser UI.
+func TestGuestBrowser(t *testing.T) {
+	if os.Getenv("OPENKARA_TEST_CHROMIUM") == "" {
+		t.Skip("requires OPENKARA_TEST_CHROMIUM and playwright-core")
+	}
+	service, _, _ := guestService(t)
+	status, err := service.Start()
+	if err != nil || len(status.URLs) == 0 {
+		t.Fatal("trusted remote unavailable")
+	}
+	links, err := json.Marshal(map[string]string{"guest": status.GuestURL, "trusted": status.URLs[0]})
+	if err != nil {
+		t.Fatal("cannot prepare links")
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 45*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "node", "testdata/guest.cjs")
+	cmd.Stdin = bytes.NewReader(links)
+	out, err := cmd.StdoutPipe()
+	if err != nil || cmd.Start() != nil {
+		t.Fatal("phone browser check failed to start")
+	}
+	// Browser diagnostics can contain sensitive URLs. Only accept known
+	// checkpoints and permission requests from the browser driver.
+	lines := bufio.NewScanner(out)
+	for lines.Scan() {
+		step := lines.Text()
+		switch step {
+		case "grant", "restrict":
+			if err := service.SetGuestFullControl(step == "grant"); err != nil {
+				t.Error("host could not change guest permission")
+			}
+		case "open browser", "pair from the stage and show songs", "search and add to queue", "check request-only queue", "check request-only now playing", "pair Settings remote in a second tab", "reopen guest tab without trusted controls",
+			"grant guest controls", "check guest queue controls", "check guest transport", "reject stale guest tap", "downgrade guest", "request after downgrade", "recover guest stream", "hide controls offline", "restore controls online":
+			t.Errorf("phone browser check failed at %s", step)
+		default:
+			t.Error("unexpected phone browser output")
+		}
+	}
+	if err := cmd.Wait(); err != nil || lines.Err() != nil {
+		t.Fatal("phone browser check failed")
+	}
+}
