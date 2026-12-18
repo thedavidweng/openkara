@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [0.25.1](https://github.com/thedavidweng/openkara/compare/v0.25.0...v0.25.1) (2026-12-18)
+
+
+### Bug Fixes
+
+* **ci:** serialize uploads of release checksums ([#844](https://github.com/thedavidweng/openkara/issues/844)) ([352cfdd](https://github.com/thedavidweng/openkara/commit/352cfdd0dfb01e910031ad14fa1a7dbd887f92cf))
+
 ## [0.25.0](https://github.com/thedavidweng/openkara/compare/v0.24.1...v0.25.0) (2026-12-16)
 
 
