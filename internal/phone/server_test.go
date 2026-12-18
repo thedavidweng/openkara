@@ -55,6 +55,16 @@ func (f *fakeBackend) record(call string) {
 func (f *fakeBackend) SearchLibrary(context.Context, string) ([]model.Song, error) {
 	return f.songs, nil
 }
+func (f *fakeBackend) HasSong(_ context.Context, id string) (bool, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for _, song := range f.songs {
+		if song.Hash == id {
+			return true, nil
+		}
+	}
+	return false, nil
+}
 func (f *fakeBackend) CoverArt(context.Context, string) ([]byte, error) {
 	return []byte{0xff, 0xd8, 0xff, 0xd9}, nil
 }
@@ -529,6 +539,9 @@ func (l *browseLibraryStub) ListSongs(context.Context) ([]model.Song, error) {
 }
 func (l *browseLibraryStub) SearchLibrary(context.Context, string) ([]model.Song, error) {
 	l.searched = true
+	return nil, nil
+}
+func (l *browseLibraryStub) GetSong(context.Context, string) (*model.Song, error) {
 	return nil, nil
 }
 func (l *browseLibraryStub) CoverArt(context.Context, string, model.CoverArtSize) ([]byte, error) {

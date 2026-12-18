@@ -40,6 +40,7 @@ JSON errors have the form `{"error":"<code>"}`. Some responses also include a sh
 | `rate` | `429` | Rate limit exceeded |
 | `format` | `400` | Malformed JSON, unknown fields, invalid identifiers, or values outside their ranges |
 | `forbidden` | `403` | A valid guest session is not allowed to use this endpoint or action |
+| `song` | `404` | A guest requested a song that is not in the local library |
 | `action` | `500` or `502` | The server or app backend could not complete the requested action |
 
 Unknown paths return HTTP `404`. Missing cover art also returns HTTP `404` without a JSON error.

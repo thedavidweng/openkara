@@ -491,6 +491,17 @@ func (s *phoneServer) handleRequest(w http.ResponseWriter, r *http.Request) {
 	if !s.authorizeAction(w, r, payload.PlayNext) {
 		return
 	}
+	if isGuestRequest(r) {
+		hasSong, err := s.backend.HasSong(r.Context(), payload.SongID)
+		if err != nil {
+			writeError(w, http.StatusBadGateway, "action", err)
+			return
+		}
+		if !hasSong {
+			writeError(w, http.StatusNotFound, "song", nil)
+			return
+		}
+	}
 	if err := s.backend.RequestSong(r.Context(), payload.SongID, payload.Singer, payload.PlayNext); err != nil {
 		writeError(w, http.StatusBadGateway, "action", err)
 		return

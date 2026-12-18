@@ -131,6 +131,38 @@ func TestGuestCanSearchAndAppendWithoutStartingTrustedRemote(t *testing.T) {
 	}
 }
 
+func TestGuestCannotRequestSongsOutsideTheLibrary(t *testing.T) {
+	service, client, backend := guestService(t)
+	base := pairLink(t, client, service.Status().GuestURL)
+	response, err := postJSON(client, base+"api/request", nil, `{"songId":"missing","singer":"Alex"}`, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var failure map[string]string
+	if err := json.NewDecoder(response.Body).Decode(&failure); err != nil {
+		t.Fatal(err)
+	}
+	response.Body.Close()
+	if response.StatusCode != http.StatusNotFound || failure["error"] != "song" {
+		t.Fatalf("outside-library request status = %d body = %#v", response.StatusCode, failure)
+	}
+	backend.mu.Lock()
+	unchanged := len(backend.requests) == 0 && len(backend.queue) == 1 && backend.queue[0].ID == "before"
+	backend.mu.Unlock()
+	if !unchanged {
+		t.Fatal("outside-library request changed the queue")
+	}
+
+	response, err = postJSON(client, base+"api/request", nil, `{"songId":"song1","singer":"Alex"}`, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	response.Body.Close()
+	if response.StatusCode != http.StatusOK {
+		t.Fatalf("library request status = %d", response.StatusCode)
+	}
+}
+
 func TestGuestCannotControlPlaybackOrChangeExistingQueue(t *testing.T) {
 	service, client, backend := guestService(t)
 	base := pairLink(t, client, service.Status().GuestURL)

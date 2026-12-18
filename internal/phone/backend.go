@@ -13,6 +13,7 @@ import (
 type libraryBackend interface {
 	ListSongs(context.Context) ([]model.Song, error)
 	SearchLibrary(context.Context, string) ([]model.Song, error)
+	GetSong(context.Context, string) (*model.Song, error)
 	CoverArt(context.Context, string, model.CoverArtSize) ([]byte, error)
 	RotationState(context.Context) (model.RotationState, error)
 }
@@ -26,6 +27,7 @@ type lyricsBackend interface {
 // with a fake app; production adapts the wired services once here.
 type Backend interface {
 	SearchLibrary(context.Context, string) ([]model.Song, error)
+	HasSong(context.Context, string) (bool, error)
 	CoverArt(context.Context, string) ([]byte, error)
 	PlayerSnapshot(context.Context) (model.PlaybackSnapshot, error)
 	QueueSnapshot(context.Context) ([]model.QueueItem, error)
@@ -63,6 +65,14 @@ func (b *appBackend) SearchLibrary(ctx context.Context, query string) ([]model.S
 		return b.library.ListSongs(ctx)
 	}
 	return b.library.SearchLibrary(ctx, query)
+}
+
+func (b *appBackend) HasSong(ctx context.Context, songID string) (bool, error) {
+	song, err := b.library.GetSong(ctx, songID)
+	if err != nil {
+		return false, err
+	}
+	return song != nil, nil
 }
 
 func (b *appBackend) CoverArt(ctx context.Context, songID string) ([]byte, error) {
