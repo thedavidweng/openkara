@@ -2,6 +2,7 @@ package phone
 
 import (
 	"bufio"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -422,6 +423,30 @@ func (c *controlledLAN) set(addresses ...net.IP) {
 	c.mu.Lock()
 	c.addresses = copyIPs(addresses)
 	c.mu.Unlock()
+}
+
+func TestLANBindConflictFallsBackToSharedPort(t *testing.T) {
+	occupied, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = occupied.Close() })
+	oldDefaultPort := defaultPort
+	defaultPort = occupied.Addr().(*net.TCPAddr).Port
+	t.Cleanup(func() { defaultPort = oldDefaultPort })
+
+	service, client, _, startErr := guestServiceConfigured(t, nil, true)
+	if startErr != nil {
+		t.Fatal(startErr)
+	}
+	u, err := url.Parse(service.Status().GuestURL)
+	if err != nil || u.Port() == "" {
+		t.Fatal("missing guest URL port")
+	}
+	if u.Port() == fmt.Sprint(occupied.Addr().(*net.TCPAddr).Port) {
+		t.Fatal("guest URL reused the occupied default port")
+	}
+	pairLink(t, client, service.Status().GuestURL)
 }
 
 func TestGuestQRFollowsLANAddress(t *testing.T) {

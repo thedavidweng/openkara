@@ -19,7 +19,7 @@ import (
 	"github.com/thedavidweng/openkara/internal/model"
 )
 
-const defaultPort = 38475
+var defaultPort = 38475
 
 var (
 	errClosed = errors.New("phone remote is closed")
@@ -530,25 +530,53 @@ func closePhoneListener(listener *phoneListener) {
 }
 
 func openListeners(addresses []net.IP) ([]*phoneListener, error) {
-	loopback, err := net.Listen("tcp4", fmt.Sprintf("127.0.0.1:%d", defaultPort))
-	if err != nil {
-		loopback, err = net.Listen("tcp4", "127.0.0.1:0")
+	listeners, missing, err := bindListeners(defaultPort, addresses)
+	if err == nil && !missing {
+		return listeners, nil
 	}
-	if err != nil {
-		return nil, err
+	closeListeners(listeners)
+	for attempt := 0; attempt < 5; attempt++ {
+		listeners, missing, err = bindListeners(0, addresses)
+		if err != nil {
+			return nil, err
+		}
+		if !missing {
+			return listeners, nil
+		}
+		if attempt == 4 {
+			return listeners, nil
+		}
+		closeListeners(listeners)
 	}
-	port := loopback.Addr().(*net.TCPAddr).Port
+	return nil, errors.New("unreachable listener fallback")
+}
+
+func bindListeners(port int, addresses []net.IP) ([]*phoneListener, bool, error) {
+	loopback, err := net.Listen("tcp4", fmt.Sprintf("127.0.0.1:%d", port))
+	if err != nil {
+		return nil, false, err
+	}
+	port = loopback.Addr().(*net.TCPAddr).Port
 	listeners := []*phoneListener{{listener: loopback}}
+	missing := false
 	for _, address := range addresses {
 		if sharesLoopbackListener(address) {
 			continue
 		}
 		raw, err := net.Listen("tcp4", fmt.Sprintf("%s:%d", address.String(), port))
-		if err == nil {
-			listeners = append(listeners, &phoneListener{listener: raw, address: copyIP(address)})
+		if err != nil {
+			missing = true
+			continue
 		}
+		listeners = append(listeners, &phoneListener{listener: raw, address: copyIP(address)})
 	}
-	return listeners, nil
+	return listeners, missing, nil
+}
+
+func closeListeners(listeners []*phoneListener) {
+	for _, listener := range listeners {
+		_ = listener.listener.Close()
+	}
 }
 
 func sharesLoopbackListener(address net.IP) bool {
