@@ -75,6 +75,12 @@ func newPhoneServer(backend Backend, token string, language func() string, notif
 	return s
 }
 
+func (s *phoneServer) token(p *pairing) string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return p.token
+}
+
 func (s *phoneServer) setToken(p *pairing, token string) {
 	s.mu.Lock()
 	p.reset(token)
