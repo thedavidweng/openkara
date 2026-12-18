@@ -571,10 +571,13 @@ func openListeners(addresses []net.IP) ([]*phoneListener, error) {
 		return listeners, nil
 	}
 	closeListeners(listeners)
-	for attempt := 0; attempt < 5; attempt++ {
+	for attempt := 0; ; attempt++ {
 		listeners, missing, err = bindListeners(0, addresses)
 		if err != nil {
-			return nil, err
+			if attempt == 4 {
+				return nil, err
+			}
+			continue
 		}
 		if !missing {
 			return listeners, nil
@@ -584,7 +587,6 @@ func openListeners(addresses []net.IP) ([]*phoneListener, error) {
 		}
 		closeListeners(listeners)
 	}
-	return nil, errors.New("unreachable listener fallback")
 }
 
 func bindListeners(port int, addresses []net.IP) ([]*phoneListener, bool, error) {
