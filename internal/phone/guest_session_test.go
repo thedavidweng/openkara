@@ -107,6 +107,7 @@ func openEventStream(t *testing.T, client *http.Client, base string) (*http.Resp
 		response.Body.Close()
 		t.Fatalf("events status = %d", response.StatusCode)
 	}
+	t.Cleanup(func() { _ = response.Body.Close() })
 	reader := bufio.NewReader(response.Body)
 	_ = readSSEEventWithin(t, reader, 2*time.Second)
 	return response, reader
@@ -226,6 +227,8 @@ func TestEndGuestSessionRevokesGuestsButNotSettingsPairing(t *testing.T) {
 	defer trustedResponse.Body.Close()
 
 	bodyReader, bodyWriter := io.Pipe()
+	t.Cleanup(func() { _ = bodyReader.Close() })
+	t.Cleanup(func() { _ = bodyWriter.Close() })
 	request, err := http.NewRequest(http.MethodPost, phones[0].base+"api/queue", bodyReader)
 	if err != nil {
 		t.Fatal(err)
@@ -276,10 +279,10 @@ func TestEndGuestSessionRevokesGuestsButNotSettingsPairing(t *testing.T) {
 		if result.err != nil {
 			t.Fatal(result.err)
 		}
+		defer result.response.Body.Close()
 		if result.response.StatusCode != http.StatusUnauthorized {
 			t.Fatalf("pending guest queue action status = %d, want 401", result.response.StatusCode)
 		}
-		result.response.Body.Close()
 	case <-time.After(2 * time.Second):
 		t.Fatal("pending guest queue action did not finish")
 	}
@@ -468,6 +471,12 @@ func TestGuestPreferencesRestoreAfterRestart(t *testing.T) {
 				response.Body.Close()
 				if response.StatusCode != http.StatusUnauthorized {
 					t.Fatalf("old guest cookie status = %d, want 401", response.StatusCode)
+				}
+				freshBase := pairLink(t, freshClient, status.GuestURL)
+				var state stateSnapshot
+				phoneGet(t, freshClient, freshBase+"api/state", &state)
+				if state.GuestFullControl != full {
+					t.Fatalf("restored guest snapshot full control = %t, want %t", state.GuestFullControl, full)
 				}
 			})
 		}
@@ -668,6 +677,18 @@ func TestGuestShownOfflineAppearsWhenNetworkReturns(t *testing.T) {
 	pairLink(t, client, service.Status().GuestURL)
 }
 
+type closeNotifyingListener struct {
+	net.Listener
+	closed    chan struct{}
+	closeOnce sync.Once
+}
+
+func (l *closeNotifyingListener) Close() error {
+	err := l.Listener.Close()
+	l.closeOnce.Do(func() { close(l.closed) })
+	return err
+}
+
 func TestDroppingAVanishedLANListenerKeepsPairings(t *testing.T) {
 	service, client, _, _ := guestServiceConfigured(t, func(service *Service) {
 		service.lanPoll = 20 * time.Millisecond
@@ -678,7 +699,8 @@ func TestDroppingAVanishedLANListenerKeepsPairings(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	vanished := &phoneListener{listener: raw, address: net.ParseIP("192.0.2.7")}
+	wrapped := &closeNotifyingListener{Listener: raw, closed: make(chan struct{})}
+	vanished := &phoneListener{listener: wrapped, address: net.ParseIP("192.0.2.7")}
 	service.mu.Lock()
 	service.running.listeners = append(service.running.listeners, vanished)
 	service.running.serve(vanished)
@@ -688,7 +710,19 @@ func TestDroppingAVanishedLANListenerKeepsPairings(t *testing.T) {
 		defer service.mu.Unlock()
 		return !hasLANListener(service.running.listeners, vanished.address)
 	})
-	time.Sleep(50 * time.Millisecond) // let the closed listener's Serve return
+	select {
+	case <-wrapped.closed:
+	case <-time.After(2 * time.Second):
+		t.Fatal("vanished listener was not closed")
+	}
+	waitForCondition(t, 2*time.Second, "dialing the vanished listener to fail", func() bool {
+		conn, err := net.DialTimeout("tcp4", raw.Addr().String(), 20*time.Millisecond)
+		if err != nil {
+			return true
+		}
+		_ = conn.Close()
+		return false
+	})
 	var state stateSnapshot
 	phoneGet(t, client, base+"api/state", &state)
 	if service.Status().GuestURL == "" {
