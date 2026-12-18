@@ -78,3 +78,56 @@ func TestGuestQRHasItsOwnSpaceOnBothLyricsStages(t *testing.T) {
 		})
 	}
 }
+
+func TestHiddenGuestSessionShowsNoStageQR(t *testing.T) {
+	for _, tc := range []struct {
+		name          string
+		width, height float32
+		audience      bool
+	}{
+		{"playback", 800, 600, false},
+		{"audience", 1280, 720, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			store, _ := newStageTestStore(nil)
+			setPlaying(store, "song", 1000, 90000)
+			store.Lyrics.Set(&model.LyricsDocument{SongID: "song", Timing: model.LyricsTimingLine, Lines: []model.LyricLine{
+				{TimeMS: 0, Text: "A line of lyrics"},
+			}})
+			store.PhoneRemote.Set(model.PhoneRemoteStatus{GuestActive: true, GuestVisible: false, GuestURL: ""})
+			tt := ui.NewTester(func() {
+				if tc.audience {
+					AudiencePlaybackStage(store, nil)
+				} else {
+					PlaybackStage(store, nil)
+				}
+			}, tc.width, tc.height)
+			defer tt.Close()
+			tt.SetReduceMotion(true)
+			tt.Advance(time.Second)
+			const label = "Scan to request a song"
+			if _, ok := tt.Find(label); ok {
+				t.Fatal("hidden guest session put a code on stage")
+			}
+			panel, ok := tt.Find("Lyrics panel")
+			if !ok || panel.X != 0 || panel.W != tc.width {
+				t.Fatalf("hidden guest session reserved QR space, panel %+v width %v", panel, tc.width)
+			}
+			status := store.PhoneRemote.Peek()
+			status.GuestVisible = true
+			status.GuestURL = "https://192.0.2.10:38475/guest/#stage-test"
+			store.PhoneRemote.Set(status)
+			appeared := false
+			for range 3 {
+				tt.Frame()
+				if _, ok := tt.Find(label); ok {
+					appeared = true
+					break
+				}
+			}
+			if !appeared {
+				t.Fatal("showing the guest session did not bring back the stage QR within three frames")
+			}
+		})
+	}
+}
