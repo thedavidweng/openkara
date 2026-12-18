@@ -20,17 +20,35 @@ func phoneRemoteSettings(store *appstate.Store, theme uikit.Theme) {
 	if runtime.GOOS != "js" {
 		section(store, "", func() {
 			settingRowDetail(store, "settings.phoneRemote.guestRequests", func() string {
-				if store.PhoneRemote.Get().GuestUnavailable {
+				status := store.PhoneRemote.Get()
+				if status.GuestUnavailable {
 					return tr(store, "settings.phoneRemote.guestStartFailed")
+				}
+				if status.GuestActive && !status.GuestVisible {
+					return tr(store, "settings.phoneRemote.guestHidden")
 				}
 				return tr(store, "settings.phoneRemote.guestDescription")
 			}, func() {
-				ui.DynamicOn(func() bool { return store.PhoneRemote.Get().GuestURL != "" }, func(visible bool) {
-					if visible {
-						ui.Text(trd(store, "settings.phoneRemote.guestVisible")).Style(style.FontSize(theme.Type.Small), style.TextColor(theme.TextDim))
+				ui.DynamicOn(func() string {
+					status := store.PhoneRemote.Get()
+					if !status.GuestActive {
+						return "inactive"
+					}
+					if status.GuestVisible {
+						return "visible"
+					}
+					return "hidden"
+				}, func(mode string) {
+					if mode == "inactive" {
+						textButton(trd(store, "settings.phoneRemote.showGuestQR"), store.ShowGuestQR)
+						return
+					}
+					if mode == "visible" {
+						textButton(trd(store, "settings.phoneRemote.hideGuestQR"), store.HideGuestQR)
 					} else {
 						textButton(trd(store, "settings.phoneRemote.showGuestQR"), store.ShowGuestQR)
 					}
+					uikit.PlainButton(trd(store, "settings.phoneRemote.endGuestSession")).OnClick(store.EndGuestSession).Style(style.MinHeight(24), uikit.Destructive)
 				})
 			})
 			guestPermissionRow(store, theme)

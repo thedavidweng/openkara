@@ -281,6 +281,29 @@ func (s *Store) ShowGuestQR() {
 	})
 }
 
+func (s *Store) HideGuestQR() {
+	if s == nil || s.Services == nil || s.Services.Phone == nil {
+		return
+	}
+	s.Run(s.T("settings.phoneRemote.hideGuestQR"), func(context.Context) error {
+		s.Services.Phone.HideGuestQR()
+		s.RefreshPhoneRemote()
+		return nil
+	})
+}
+
+func (s *Store) EndGuestSession() {
+	if s == nil || s.Services == nil || s.Services.Phone == nil {
+		return
+	}
+	s.Run(s.T("settings.phoneRemote.endGuestSession"), func(context.Context) error {
+		s.Services.Phone.EndGuestSession()
+		s.RefreshPhoneRemote()
+		s.Notify(ToastSuccess, s.T("settings.phoneRemote.endGuestSession"), s.T("settings.phoneRemote.guestEnded"))
+		return nil
+	})
+}
+
 func (s *Store) SetGuestFullControl(full bool) {
 	if s == nil || s.Services == nil || s.Services.Phone == nil {
 		return
