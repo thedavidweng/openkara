@@ -994,6 +994,7 @@
       "requestsOnly": "Chỉ yêu cầu bài hát",
       "fullControl": "Toàn quyền điều khiển",
       "guestSaveFailed": "Thay đổi đã có hiệu lực nhưng không thể lưu cho lần sau.",
+      "guestHideSaveFailed": "QR đã được ẩn nhưng không thể lưu. Mã có thể hiển thị lại sau khi khởi động lại.",
       "showGuestQR": "Hiện mã QR cho khách",
       "hideGuestQR": "Ẩn mã QR cho khách",
       "endGuestSession": "Kết thúc phiên dành cho khách",

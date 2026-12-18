@@ -1003,6 +1003,7 @@
       "requestsOnly": "Tylko życzenia",
       "fullControl": "Pełna kontrola",
       "guestSaveFailed": "Zmiana już działa, ale nie udało się jej zapisać na przyszłość.",
+      "guestHideSaveFailed": "Kod QR jest ukryty, ale nie udało się tego zapisać. Może pojawić się ponownie po restarcie.",
       "showGuestQR": "Pokaż kod QR dla gości",
       "hideGuestQR": "Ukryj kod QR dla gości",
       "endGuestSession": "Zakończ sesję gości",

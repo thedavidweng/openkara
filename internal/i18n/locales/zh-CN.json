@@ -1042,6 +1042,7 @@
       "requestsOnly": "仅点歌",
       "fullControl": "完全控制",
       "guestSaveFailed": "更改已生效，但未能保存，下次启动时需重新设置。",
+      "guestHideSaveFailed": "二维码已隐藏，但未能保存。重启后可能会再次显示。",
       "showGuestQR": "显示来宾二维码",
       "hideGuestQR": "隐藏来宾二维码",
       "endGuestSession": "结束来宾会话",

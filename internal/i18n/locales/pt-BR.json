@@ -1000,6 +1000,7 @@
       "requestsOnly": "Só pedidos",
       "fullControl": "Controle total",
       "guestSaveFailed": "A alteração está ativa, mas não foi possível salvá-la para a próxima vez.",
+      "guestHideSaveFailed": "O QR está oculto, mas não foi possível salvar isso. Ele pode aparecer novamente após reiniciar.",
       "showGuestQR": "Mostrar QR dos convidados",
       "hideGuestQR": "Ocultar QR dos convidados",
       "endGuestSession": "Encerrar sessão dos convidados",

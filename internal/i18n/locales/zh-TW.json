@@ -994,6 +994,7 @@
       "requestsOnly": "僅限點歌",
       "fullControl": "完整控制",
       "guestSaveFailed": "變更已生效，但無法儲存，下次啟動時需重新設定。",
+      "guestHideSaveFailed": "QR 碼已隱藏，但無法儲存。重新啟動後可能會再次顯示。",
       "showGuestQR": "顯示來賓 QR 碼",
       "hideGuestQR": "隱藏來賓 QR 碼",
       "endGuestSession": "結束來賓工作階段",

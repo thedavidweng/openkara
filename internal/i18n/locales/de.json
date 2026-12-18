@@ -997,6 +997,7 @@
       "requestsOnly": "Nur Wünsche",
       "fullControl": "Volle Steuerung",
       "guestSaveFailed": "Die Änderung ist aktiv, konnte aber nicht für das nächste Mal gespeichert werden.",
+      "guestHideSaveFailed": "Der QR-Code ist ausgeblendet, aber das konnte nicht gespeichert werden. Er kann nach einem Neustart wieder angezeigt werden.",
       "showGuestQR": "Gäste-QR-Code zeigen",
       "hideGuestQR": "Gäste-QR-Code ausblenden",
       "endGuestSession": "Gästesitzung beenden",

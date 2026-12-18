@@ -168,7 +168,10 @@ func TestGuestHideAndShowKeepLinkAndStreams(t *testing.T) {
 		phones = append(phones, guestPhone{client: client, base: base, stream: stream})
 	}
 
-	hidden := service.HideGuestQR()
+	hidden, err := service.HideGuestQR()
+	if err != nil {
+		t.Fatal(err)
+	}
 	if hidden.GuestURL != "" || !hidden.GuestActive || hidden.GuestVisible {
 		t.Fatalf("hidden status = %#v", hidden)
 	}
@@ -249,7 +252,10 @@ func TestEndGuestSessionRevokesGuestsButNotSettingsPairing(t *testing.T) {
 		t.Fatal("server did not start reading the guest request body")
 	}
 
-	ended := service.EndGuestSession()
+	ended, err := service.EndGuestSession()
+	if err != nil {
+		t.Fatal(err)
+	}
 	writeDone := make(chan error, 1)
 	go func() {
 		_, writeErr := bodyWriter.Write([]byte(`{"action":"remove","id":"before"}`))
@@ -326,6 +332,60 @@ func TestEndGuestSessionRevokesGuestsButNotSettingsPairing(t *testing.T) {
 	}
 }
 
+func TestHideAndEndReportFailedSave(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("read-only directory permissions are not reliable on Windows")
+	}
+	if os.Geteuid() == 0 {
+		t.Skip("root can write in a read-only directory")
+	}
+	dir := t.TempDir()
+	cfg, err := config.Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	certPath := filepath.Join(t.TempDir(), "cert.json")
+	service := NewService(Options{Config: cfg, Backend: newFakeBackend(), CertPath: certPath})
+	t.Cleanup(service.Close)
+	service.lanAddresses = func() []net.IP { return []net.IP{net.IPv4(127, 0, 0, 1)} }
+	shown, err := service.ShowGuestQR()
+	if err != nil {
+		t.Fatal(err)
+	}
+	client := phoneClientForCertificate(t, certPath)
+	base := pairLink(t, client, shown.GuestURL)
+	if _, err := service.Start(); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(dir, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
+
+	hidden, hideErr := service.HideGuestQR()
+	if hideErr == nil {
+		t.Fatal("HideGuestQR did not report the failed save")
+	}
+	if hidden.GuestURL != "" {
+		t.Fatalf("hidden guest URL = %q", hidden.GuestURL)
+	}
+	ended, endErr := service.EndGuestSession()
+	if endErr == nil {
+		t.Fatal("EndGuestSession did not report the failed save")
+	}
+	if ended.GuestURL != "" {
+		t.Fatalf("ended guest URL = %q", ended.GuestURL)
+	}
+	response, err := client.Get(base + "api/state")
+	if err != nil {
+		t.Fatal(err)
+	}
+	response.Body.Close()
+	if response.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("old guest cookie status = %d, want 401", response.StatusCode)
+	}
+}
+
 func TestGuestPreferencesRestoreAfterRestart(t *testing.T) {
 	for _, full := range []bool{false, true} {
 		for _, mode := range []string{"visible", "hidden", "ended"} {
@@ -357,9 +417,13 @@ func TestGuestPreferencesRestoreAfterRestart(t *testing.T) {
 				_, oldToken := linkParts(t, shown.GuestURL)
 				switch mode {
 				case "hidden":
-					first.HideGuestQR()
+					if _, err := first.HideGuestQR(); err != nil {
+						t.Fatal(err)
+					}
 				case "ended":
-					first.EndGuestSession()
+					if _, err := first.EndGuestSession(); err != nil {
+						t.Fatal(err)
+					}
 				}
 				first.Close()
 

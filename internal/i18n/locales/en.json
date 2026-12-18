@@ -1185,6 +1185,7 @@
       "requestsOnly": "Requests Only",
       "fullControl": "Full Control",
       "guestSaveFailed": "The change is active, but couldn't be saved for next time.",
+      "guestHideSaveFailed": "The QR is hidden, but this couldn't be saved. It may show again after a restart.",
       "showGuestQR": "Show guest QR",
       "hideGuestQR": "Hide guest QR",
       "endGuestSession": "End guest session",

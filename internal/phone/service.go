@@ -173,20 +173,20 @@ func (s *Service) ShowGuestQR() (model.PhoneRemoteStatus, error) {
 }
 
 // HideGuestQR removes the stage badge without revoking paired guests.
-func (s *Service) HideGuestQR() model.PhoneRemoteStatus {
+func (s *Service) HideGuestQR() (model.PhoneRemoteStatus, error) {
 	s.mu.Lock()
-	_ = s.setGuestVisibleLocked(false)
+	err := s.setGuestVisibleLocked(false)
 	status := s.statusLocked()
 	s.mu.Unlock()
 	s.notify()
-	return status
+	return status, err
 }
 
 // EndGuestSession revokes every guest credential while leaving the trusted
 // pairing and its microphone socket alone.
-func (s *Service) EndGuestSession() model.PhoneRemoteStatus {
+func (s *Service) EndGuestSession() (model.PhoneRemoteStatus, error) {
 	s.mu.Lock()
-	_ = s.setGuestVisibleLocked(false)
+	err := s.setGuestVisibleLocked(false)
 	s.guestToken = ""
 	if s.running != nil {
 		s.syncPairingTokensLocked()
@@ -198,7 +198,7 @@ func (s *Service) EndGuestSession() model.PhoneRemoteStatus {
 	status := s.statusLocked()
 	s.mu.Unlock()
 	s.notify()
-	return status
+	return status, err
 }
 
 // RestoreGuestQR reopens a guest session for the persisted stage preference.

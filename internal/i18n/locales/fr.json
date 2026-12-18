@@ -1000,6 +1000,7 @@
       "requestsOnly": "Demandes seules",
       "fullControl": "Contrôle total",
       "guestSaveFailed": "La modification est active, mais n’a pas pu être enregistrée pour la prochaine fois.",
+      "guestHideSaveFailed": "Le QR est masqué, mais cela n’a pas pu être enregistré. Il peut réapparaître après un redémarrage.",
       "showGuestQR": "Afficher le QR des invités",
       "hideGuestQR": "Masquer le QR des invités",
       "endGuestSession": "Terminer la session des invités",

@@ -997,6 +997,7 @@
       "requestsOnly": "Alleen verzoekjes",
       "fullControl": "Volledige bediening",
       "guestSaveFailed": "De wijziging is actief, maar kon niet worden opgeslagen voor de volgende keer.",
+      "guestHideSaveFailed": "De QR-code is verborgen, maar dit kon niet worden opgeslagen. Hij kan na een herstart opnieuw verschijnen.",
       "showGuestQR": "QR-code voor gasten tonen",
       "hideGuestQR": "QR-code voor gasten verbergen",
       "endGuestSession": "Gastensessie beëindigen",

@@ -286,8 +286,11 @@ func (s *Store) HideGuestQR() {
 		return
 	}
 	s.Run(s.T("settings.phoneRemote.hideGuestQR"), func(context.Context) error {
-		s.Services.Phone.HideGuestQR()
+		_, err := s.Services.Phone.HideGuestQR()
 		s.RefreshPhoneRemote()
+		if err != nil {
+			return errors.New(s.T("settings.phoneRemote.guestHideSaveFailed"))
+		}
 		return nil
 	})
 }
@@ -297,8 +300,11 @@ func (s *Store) EndGuestSession() {
 		return
 	}
 	s.Run(s.T("settings.phoneRemote.endGuestSession"), func(context.Context) error {
-		s.Services.Phone.EndGuestSession()
+		_, err := s.Services.Phone.EndGuestSession()
 		s.RefreshPhoneRemote()
+		if err != nil {
+			return errors.New(s.T("settings.phoneRemote.guestHideSaveFailed"))
+		}
 		s.Notify(ToastSuccess, s.T("settings.phoneRemote.endGuestSession"), s.T("settings.phoneRemote.guestEnded"))
 		return nil
 	})

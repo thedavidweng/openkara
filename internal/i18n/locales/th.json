@@ -994,6 +994,7 @@
       "requestsOnly": "ขอเพลงเท่านั้น",
       "fullControl": "ควบคุมเต็มรูปแบบ",
       "guestSaveFailed": "การเปลี่ยนแปลงมีผลแล้ว แต่บันทึกไว้ใช้ครั้งถัดไปไม่ได้",
+      "guestHideSaveFailed": "ซ่อน QR แล้ว แต่บันทึกไม่ได้ อาจแสดงอีกครั้งหลังรีสตาร์ท",
       "showGuestQR": "แสดง QR สำหรับแขก",
       "hideGuestQR": "ซ่อน QR สำหรับแขก",
       "endGuestSession": "จบเซสชันของแขก",

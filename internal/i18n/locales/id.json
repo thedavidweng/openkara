@@ -994,6 +994,7 @@
       "requestsOnly": "Hanya permintaan",
       "fullControl": "Kontrol penuh",
       "guestSaveFailed": "Perubahan sudah berlaku, tetapi tidak dapat disimpan untuk penggunaan berikutnya.",
+      "guestHideSaveFailed": "QR disembunyikan, tetapi tidak dapat disimpan. QR mungkin muncul lagi setelah mulai ulang.",
       "showGuestQR": "Tampilkan QR tamu",
       "hideGuestQR": "Sembunyikan QR tamu",
       "endGuestSession": "Akhiri sesi tamu",

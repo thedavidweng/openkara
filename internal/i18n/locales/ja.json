@@ -994,6 +994,7 @@
       "requestsOnly": "リクエストのみ",
       "fullControl": "フル操作",
       "guestSaveFailed": "変更は反映されましたが、次回用に保存できませんでした。",
+      "guestHideSaveFailed": "QRコードは非表示になりましたが、保存できませんでした。再起動後に再び表示されることがあります。",
       "showGuestQR": "ゲスト用QRコードを表示",
       "hideGuestQR": "ゲスト用QRコードを隠す",
       "endGuestSession": "ゲストセッションを終了",

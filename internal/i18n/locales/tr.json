@@ -997,6 +997,7 @@
       "requestsOnly": "Yalnızca istek",
       "fullControl": "Tam denetim",
       "guestSaveFailed": "Değişiklik uygulandı ancak bir sonraki kullanım için kaydedilemedi.",
+      "guestHideSaveFailed": "QR kod gizlendi ancak kaydedilemedi. Yeniden başlatmanın ardından tekrar gösterilebilir.",
       "showGuestQR": "Misafir QR kodunu göster",
       "hideGuestQR": "Misafir QR kodunu gizle",
       "endGuestSession": "Misafir oturumunu bitir",
