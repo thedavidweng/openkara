@@ -8,7 +8,9 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"slices"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/thedavidweng/openkara/internal/audio"
@@ -18,6 +20,8 @@ import (
 )
 
 const defaultPort = 38475
+
+var errNoLAN = errors.New("this computer is not on a local network")
 
 type Options struct {
 	Config     *config.Manager
@@ -32,28 +36,51 @@ type Service struct {
 	certPath     string
 	translator   *i18n.Translator
 	lanAddresses func() []net.IP
+	lanPoll      time.Duration
 
 	mu               sync.Mutex
 	running          *runningPhoneServer
-	guestUnavailable bool
+	guestVisible     bool
 	guestFullControl bool
+	guestToken       string
+	trustedToken     string
 	hook             func(model.PhoneRemoteStatus)
+	watcherStop      chan struct{}
+	watcherDone      chan struct{}
+	closed           bool
 }
 
 type runningPhoneServer struct {
-	server    *phoneServer
-	http      *http.Server
-	listeners []net.Listener
-	addresses []net.IP
-	port      int
-	urls      []string
-	guestURL  string
+	server      *phoneServer
+	http        *http.Server
+	listeners   []*phoneListener
+	addresses   []net.IP
+	port        int
+	urls        []string
+	guestURL    string
+	tlsConfig   *tls.Config
+	certificate *atomic.Pointer[tls.Certificate]
+}
+
+type phoneListener struct {
+	listener      net.Listener
+	address       net.IP
+	closeExpected atomic.Bool
 }
 
 func NewService(options Options) *Service {
-	s := &Service{backend: options.Backend, certPath: options.CertPath, translator: options.Translator, lanAddresses: lanAddresses, config: options.Config}
+	s := &Service{
+		backend:      options.Backend,
+		certPath:     options.CertPath,
+		translator:   options.Translator,
+		lanAddresses: lanAddresses,
+		lanPoll:      3 * time.Second,
+		config:       options.Config,
+	}
 	if s.config != nil {
-		s.guestFullControl = s.config.Config().GuestFullControl
+		cfg := s.config.Config()
+		s.guestFullControl = cfg.GuestFullControl
+		s.guestVisible = cfg.GuestQRVisible
 	}
 	return s
 }
@@ -76,16 +103,20 @@ func (s *Service) Status() model.PhoneRemoteStatus {
 
 func (s *Service) statusLocked() model.PhoneRemoteStatus {
 	status := model.PhoneRemoteStatus{
-		GuestUnavailable: s.guestUnavailable,
+		Enabled:          s.trustedToken != "",
+		GuestVisible:     s.guestVisible,
 		GuestFullControl: s.guestFullControl,
 	}
 	if r := s.running; r != nil {
-		status.Enabled = len(r.urls) != 0
-		status.GuestURL = r.guestURL
+		status.GuestActive = s.guestToken != "" && r.server.token(&r.server.guest) != ""
+		if status.GuestActive && s.guestVisible {
+			status.GuestURL = r.guestURL
+		}
 		status.URLs = append([]string(nil), r.urls...)
 		status.Clients = r.server.clientCount()
 		status.MicActive = r.server.micConnected()
 	}
+	status.GuestUnavailable = s.guestVisible && (s.running == nil || len(s.running.addresses) == 0)
 	return status
 }
 
@@ -122,15 +153,67 @@ func (s *Service) SetGuestFullControl(full bool) error {
 
 // ShowGuestQR makes a guest link available without enabling Settings pairing.
 func (s *Service) ShowGuestQR() (model.PhoneRemoteStatus, error) {
-	return s.start(true)
+	s.mu.Lock()
+	saveErr := s.setGuestVisibleLocked(true)
+	startErr := s.startLocked(true)
+	s.ensureWatcherLocked()
+	status := s.statusLocked()
+	s.mu.Unlock()
+	s.notify()
+	return status, errors.Join(saveErr, startErr)
+}
+
+// HideGuestQR removes the stage badge without revoking paired guests.
+func (s *Service) HideGuestQR() model.PhoneRemoteStatus {
+	s.mu.Lock()
+	_ = s.setGuestVisibleLocked(false)
+	status := s.statusLocked()
+	s.mu.Unlock()
+	s.notify()
+	return status
+}
+
+// EndGuestSession revokes every guest credential while leaving the trusted
+// pairing and its microphone socket alone.
+func (s *Service) EndGuestSession() model.PhoneRemoteStatus {
+	s.mu.Lock()
+	_ = s.setGuestVisibleLocked(false)
+	s.guestToken = ""
+	if s.running != nil {
+		s.syncPairingTokensLocked()
+		s.refreshURLsLocked()
+		if s.trustedToken == "" {
+			s.closeLocked()
+		}
+	}
+	status := s.statusLocked()
+	s.mu.Unlock()
+	s.notify()
+	return status
+}
+
+// RestoreGuestQR reopens a guest session for the persisted stage preference.
+// Credentials are deliberately memory-only, so a restored session gets a fresh
+// token on every application start.
+func (s *Service) RestoreGuestQR() (model.PhoneRemoteStatus, error) {
+	if s.config == nil || !s.config.Config().GuestQRVisible {
+		return s.Status(), nil
+	}
+	return s.ShowGuestQR()
+}
+
+func (s *Service) setGuestVisibleLocked(visible bool) error {
+	s.guestVisible = visible
+	if s.config == nil {
+		return nil
+	}
+	return s.config.Update(func(cfg *config.AppConfig) { cfg.GuestQRVisible = visible })
 }
 
 func (s *Service) start(guest bool) (model.PhoneRemoteStatus, error) {
 	s.mu.Lock()
 	err := s.startLocked(guest)
-	if guest {
-		s.guestUnavailable = err != nil
-	}
+	s.ensureWatcherLocked()
 	status := s.statusLocked()
 	s.mu.Unlock()
 	s.notify()
@@ -138,36 +221,91 @@ func (s *Service) start(guest bool) (model.PhoneRemoteStatus, error) {
 }
 
 func (s *Service) startLocked(guest bool) error {
-	token, err := randomToken()
-	if err != nil {
-		return err
-	}
-	if s.running == nil {
-		if err := s.listenLocked(); err != nil {
+	hadTrusted := s.trustedToken != ""
+	if guest && s.guestToken == "" {
+		token, err := randomToken()
+		if err != nil {
 			return err
 		}
+		s.guestToken = token
 	}
+	if !guest && s.trustedToken == "" {
+		token, err := randomToken()
+		if err != nil {
+			return err
+		}
+		s.trustedToken = token
+	}
+	var err error
+	if s.running == nil {
+		err = s.listenLocked()
+	}
+	if err == nil {
+		s.syncPairingTokensLocked()
+		s.refreshURLsLocked()
+		if len(s.running.addresses) == 0 {
+			err = errNoLAN
+		}
+	}
+	if err != nil && !guest && !hadTrusted {
+		// Starting trusted pairing offline still reports an error, as before;
+		// only an already-enabled pairing survives a later network loss.
+		s.trustedToken = ""
+		s.syncPairingTokensLocked()
+		s.refreshURLsLocked()
+		if s.guestToken == "" {
+			s.closeLocked()
+		}
+	}
+	return err
+}
+
+func (s *Service) syncPairingTokensLocked() {
+	if s.running == nil {
+		return
+	}
+	server := s.running.server
+	if server.token(&server.trusted) != s.trustedToken {
+		server.setToken(&server.trusted, s.trustedToken)
+	}
+	if server.token(&server.guest) != s.guestToken {
+		server.setToken(&server.guest, s.guestToken)
+	}
+}
+
+func (s *Service) refreshURLsLocked() {
 	r := s.running
-	if guest && r.guestURL == "" {
-		r.server.setToken(&r.server.guest, token)
-		r.guestURL = fmt.Sprintf("https://%s:%d%s#%s", r.addresses[0], r.port, guestPath, token)
-	} else if !guest && len(r.urls) == 0 {
-		r.server.setToken(&r.server.trusted, token)
-		r.urls = phoneURLs(r.addresses, r.port, token)
+	if r == nil {
+		return
 	}
-	return nil
+	r.urls = nil
+	r.guestURL = ""
+	if len(r.addresses) == 0 {
+		return
+	}
+	if s.trustedToken != "" {
+		r.urls = phoneURLs(r.addresses, r.port, s.trustedToken)
+	}
+	if s.guestToken != "" {
+		r.guestURL = fmt.Sprintf("https://%s:%d%s#%s", r.addresses[0], r.port, guestPath, s.guestToken)
+	}
 }
 
 func (s *Service) listenLocked() error {
-	addresses := s.lanAddresses()
-	if len(addresses) == 0 {
-		return errors.New("this computer is not on a local network")
-	}
 	if s.backend == nil {
 		return errors.New("phone backend is unavailable")
 	}
-	certificate, err := loadOrCreateCertificate(s.certPath, addresses)
+	desired := uniqueIPs(s.lanAddresses())
+	listeners, err := openListeners(desired)
 	if err != nil {
+		return err
+	}
+	bound := boundLANAddresses(listeners, desired)
+	certificate, err := loadOrCreateCertificate(s.certPath, certificateAddresses(bound))
+	if err != nil {
+		for _, listener := range listeners {
+			_ = listener.listener.Close()
+		}
 		return err
 	}
 	language := func() string { return "en" }
@@ -176,44 +314,57 @@ func (s *Service) listenLocked() error {
 	}
 	server := newPhoneServer(s.backend, "", language, s.notify)
 	server.guestFullControl = s.guestFullControl
-	listeners, err := bindListeners(addresses)
-	if err != nil {
-		return err
-	}
+	certificates := &atomic.Pointer[tls.Certificate]{}
+	certificates.Store(&certificate)
 	tlsConfig := &tls.Config{
-		Certificates: []tls.Certificate{certificate},
-		MinVersion:   tls.VersionTLS12,
-		NextProtos:   []string{"http/1.1"},
+		GetCertificate: func(*tls.ClientHelloInfo) (*tls.Certificate, error) {
+			return certificates.Load(), nil
+		},
+		MinVersion: tls.VersionTLS12,
+		NextProtos: []string{"http/1.1"},
 	}
 	httpServer := &http.Server{
 		Handler:           server,
 		ReadHeaderTimeout: 5 * time.Second,
 		IdleTimeout:       60 * time.Second,
 	}
-	port := listenersPort(listeners)
-	running := &runningPhoneServer{server: server, http: httpServer, listeners: listeners, addresses: append([]net.IP(nil), addresses...), port: port}
+	port := listeners[0].listener.Addr().(*net.TCPAddr).Port
+	running := &runningPhoneServer{
+		server:      server,
+		http:        httpServer,
+		listeners:   listeners,
+		addresses:   bound,
+		port:        port,
+		tlsConfig:   tlsConfig,
+		certificate: certificates,
+	}
 	for _, listener := range listeners {
-		secured := tls.NewListener(listener, tlsConfig)
-		go func() {
-			if err := httpServer.Serve(secured); err != nil && !errors.Is(err, http.ErrServerClosed) {
-				server.close()
-			}
-		}()
+		running.serve(listener)
 	}
 	s.running = running
 	return nil
+}
+
+func (r *runningPhoneServer) serve(listener *phoneListener) {
+	secured := tls.NewListener(listener.listener, r.tlsConfig)
+	go func() {
+		if err := r.http.Serve(secured); err != nil && !errors.Is(err, http.ErrServerClosed) && !listener.closeExpected.Load() {
+			r.server.close()
+		}
+	}()
 }
 
 // Stop disables the trusted Settings remote. The shared listener remains up
 // while guests are using it, even when no trusted phones are connected.
 func (s *Service) Stop() model.PhoneRemoteStatus {
 	s.mu.Lock()
-	if r := s.running; r != nil {
-		if r.guestURL == "" {
+	s.trustedToken = ""
+	if s.running != nil {
+		if s.guestToken == "" {
 			s.closeLocked()
 		} else {
-			r.server.setToken(&r.server.trusted, "")
-			r.urls = nil
+			s.syncPairingTokensLocked()
+			s.refreshURLsLocked()
 		}
 	}
 	status := s.statusLocked()
@@ -225,11 +376,12 @@ func (s *Service) Stop() model.PhoneRemoteStatus {
 func (s *Service) Renew() (model.PhoneRemoteStatus, error) {
 	s.mu.Lock()
 	var err error
-	if r := s.running; r != nil && len(r.urls) != 0 {
+	if s.trustedToken != "" {
 		var token string
 		if token, err = randomToken(); err == nil {
-			r.server.setToken(&r.server.trusted, token)
-			r.urls = phoneURLs(r.addresses, r.port, token)
+			s.trustedToken = token
+			s.syncPairingTokensLocked()
+			s.refreshURLsLocked()
 		}
 	}
 	status := s.statusLocked()
@@ -240,10 +392,13 @@ func (s *Service) Renew() (model.PhoneRemoteStatus, error) {
 
 func (s *Service) closeLocked() {
 	if r := s.running; r != nil {
+		for _, listener := range r.listeners {
+			listener.closeExpected.Store(true)
+		}
 		r.server.close()
 		_ = r.http.Close()
 		for _, listener := range r.listeners {
-			_ = listener.Close()
+			_ = listener.listener.Close()
 		}
 		s.running = nil
 	}
@@ -251,9 +406,216 @@ func (s *Service) closeLocked() {
 
 func (s *Service) Close() {
 	s.mu.Lock()
+	s.closed = true
 	s.closeLocked()
+	s.trustedToken = ""
+	s.guestToken = ""
+	stop := s.watcherStop
+	done := s.watcherDone
+	s.watcherStop = nil
+	s.watcherDone = nil
+	if stop != nil {
+		close(stop)
+	}
 	s.mu.Unlock()
+	if done != nil {
+		<-done
+	}
 	s.notify()
+}
+
+func (s *Service) ensureWatcherLocked() {
+	if s.closed || s.watcherDone != nil || s.running == nil && !s.guestVisible {
+		return
+	}
+	interval := s.lanPoll
+	if interval <= 0 {
+		interval = 3 * time.Second
+	}
+	stop := make(chan struct{})
+	done := make(chan struct{})
+	s.watcherStop = stop
+	s.watcherDone = done
+	go s.watchLAN(stop, done, interval)
+}
+
+func (s *Service) watchLAN(stop <-chan struct{}, done chan<- struct{}, interval time.Duration) {
+	defer close(done)
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-stop:
+			return
+		case <-ticker.C:
+		}
+		s.mu.Lock()
+		if s.closed {
+			s.mu.Unlock()
+			return
+		}
+		changed := s.reconcileLANLocked()
+		s.mu.Unlock()
+		if changed {
+			s.notify()
+		}
+	}
+}
+
+func (s *Service) reconcileLANLocked() bool {
+	desired := uniqueIPs(s.lanAddresses())
+	if s.running == nil {
+		if !s.guestVisible || len(desired) == 0 {
+			return false
+		}
+		if err := s.listenLocked(); err != nil {
+			return false
+		}
+		s.syncPairingTokensLocked()
+		s.refreshURLsLocked()
+		return true
+	}
+
+	r := s.running
+	oldAddresses := copyIPs(r.addresses)
+	oldURLs := slices.Clone(r.urls)
+	oldGuestURL := r.guestURL
+	listeners := r.listeners[:0]
+	for _, listener := range r.listeners {
+		if listener.address != nil && !containsIP(desired, listener.address) {
+			closePhoneListener(listener)
+			continue
+		}
+		listeners = append(listeners, listener)
+	}
+	r.listeners = listeners
+	for _, address := range desired {
+		if sharesLoopbackListener(address) || hasLANListener(r.listeners, address) {
+			continue
+		}
+		raw, err := net.Listen("tcp4", fmt.Sprintf("%s:%d", address.String(), r.port))
+		if err != nil {
+			continue
+		}
+		listener := &phoneListener{listener: raw, address: copyIP(address)}
+		r.listeners = append(r.listeners, listener)
+		r.serve(listener)
+	}
+	r.addresses = boundLANAddresses(r.listeners, desired)
+	changed := !sameIPs(oldAddresses, r.addresses)
+	if changed {
+		if certificate, err := loadOrCreateCertificate(s.certPath, certificateAddresses(r.addresses)); err == nil {
+			r.certificate.Store(&certificate)
+		}
+	}
+	s.refreshURLsLocked()
+	return changed || !slices.Equal(oldURLs, r.urls) || oldGuestURL != r.guestURL
+}
+
+func closePhoneListener(listener *phoneListener) {
+	listener.closeExpected.Store(true)
+	_ = listener.listener.Close()
+}
+
+func openListeners(addresses []net.IP) ([]*phoneListener, error) {
+	loopback, err := net.Listen("tcp4", fmt.Sprintf("127.0.0.1:%d", defaultPort))
+	if err != nil {
+		loopback, err = net.Listen("tcp4", "127.0.0.1:0")
+	}
+	if err != nil {
+		return nil, err
+	}
+	port := loopback.Addr().(*net.TCPAddr).Port
+	listeners := []*phoneListener{{listener: loopback}}
+	for _, address := range addresses {
+		if sharesLoopbackListener(address) {
+			continue
+		}
+		raw, err := net.Listen("tcp4", fmt.Sprintf("%s:%d", address.String(), port))
+		if err == nil {
+			listeners = append(listeners, &phoneListener{listener: raw, address: copyIP(address)})
+		}
+	}
+	return listeners, nil
+}
+
+func sharesLoopbackListener(address net.IP) bool {
+	return address.Equal(net.IPv4(127, 0, 0, 1))
+}
+
+func boundLANAddresses(listeners []*phoneListener, desired []net.IP) []net.IP {
+	bound := make([]net.IP, 0, len(desired))
+	for _, address := range desired {
+		if sharesLoopbackListener(address) || hasLANListener(listeners, address) {
+			bound = append(bound, copyIP(address))
+		}
+	}
+	return bound
+}
+
+func hasLANListener(listeners []*phoneListener, address net.IP) bool {
+	for _, listener := range listeners {
+		if listener.address != nil && listener.address.Equal(address) {
+			return true
+		}
+	}
+	return false
+}
+
+func certificateAddresses(addresses []net.IP) []net.IP {
+	out := make([]net.IP, 0, len(addresses))
+	for _, address := range addresses {
+		if !sharesLoopbackListener(address) {
+			out = append(out, copyIP(address))
+		}
+	}
+	return out
+}
+
+func uniqueIPs(addresses []net.IP) []net.IP {
+	seen := map[string]bool{}
+	out := make([]net.IP, 0, len(addresses))
+	for _, address := range addresses {
+		if address == nil || seen[address.String()] {
+			continue
+		}
+		seen[address.String()] = true
+		out = append(out, copyIP(address))
+	}
+	return out
+}
+
+func copyIP(address net.IP) net.IP {
+	return append(net.IP(nil), address...)
+}
+
+func copyIPs(addresses []net.IP) []net.IP {
+	out := make([]net.IP, 0, len(addresses))
+	for _, address := range addresses {
+		out = append(out, copyIP(address))
+	}
+	return out
+}
+
+func containsIP(addresses []net.IP, needle net.IP) bool {
+	for _, address := range addresses {
+		if address.Equal(needle) {
+			return true
+		}
+	}
+	return false
+}
+
+func sameIPs(first, second []net.IP) bool {
+	if len(first) != len(second) {
+		return false
+	}
+	for index := range first {
+		if !first[index].Equal(second[index]) {
+			return false
+		}
+	}
+	return true
 }
 
 func randomToken() (string, error) {
@@ -321,65 +683,6 @@ func defaultRouteIPv4() net.IP {
 		return address.IP
 	}
 	return nil
-}
-
-func bindListeners(addresses []net.IP) ([]net.Listener, error) {
-	loopback := net.ParseIP("127.0.0.1")
-	bindAddresses := []net.IP{loopback}
-	for _, address := range addresses {
-		if !address.Equal(loopback) {
-			bindAddresses = append(bindAddresses, address)
-		}
-	}
-	if listeners, err := bindAll(bindAddresses, defaultPort); err == nil {
-		return listeners, nil
-	}
-	for range 5 {
-		first, err := net.Listen("tcp4", "127.0.0.1:0")
-		if err != nil {
-			return nil, err
-		}
-		port := first.Addr().(*net.TCPAddr).Port
-		listeners := []net.Listener{first}
-		failed := false
-		for _, address := range bindAddresses[1:] {
-			listener, err := net.Listen("tcp4", fmt.Sprintf("%s:%d", address.String(), port))
-			if err != nil {
-				failed = true
-				break
-			}
-			listeners = append(listeners, listener)
-		}
-		if !failed {
-			return listeners, nil
-		}
-		for _, listener := range listeners {
-			_ = listener.Close()
-		}
-	}
-	return nil, errors.New("failed to open a network port")
-}
-
-func bindAll(addresses []net.IP, port int) ([]net.Listener, error) {
-	listeners := make([]net.Listener, 0, len(addresses))
-	for _, address := range addresses {
-		listener, err := net.Listen("tcp4", fmt.Sprintf("%s:%d", address.String(), port))
-		if err != nil {
-			for _, open := range listeners {
-				_ = open.Close()
-			}
-			return nil, err
-		}
-		listeners = append(listeners, listener)
-	}
-	return listeners, nil
-}
-
-func listenersPort(listeners []net.Listener) int {
-	if len(listeners) == 0 {
-		return 0
-	}
-	return listeners[0].Addr().(*net.TCPAddr).Port
 }
 
 func phoneURLs(addresses []net.IP, port int, token string) []string {

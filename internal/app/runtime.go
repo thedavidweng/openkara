@@ -286,6 +286,7 @@ func NewRuntime(ctx context.Context, opts RuntimeOptions) (*Runtime, error) {
 		Backend:    phone.NewBackend(librarySvc, audioEngine, rt.lyrics, microphone),
 		Translator: translator,
 	})
+	_, _ = rt.phone.RestoreGuestQR()
 
 	rt.Services = &Services{
 		Library: librarySvc, Audio: audioEngine, CDG: cdgSvc, Separator: separatorSvc,

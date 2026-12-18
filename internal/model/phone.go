@@ -1,6 +1,8 @@
 package model
 
 type PhoneRemoteStatus struct {
+	GuestActive      bool     `json:"-"`
+	GuestVisible     bool     `json:"-"`
 	GuestFullControl bool     `json:"-"`
 	GuestUnavailable bool     `json:"-"`
 	GuestURL         string   `json:"-"`
