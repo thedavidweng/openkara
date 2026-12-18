@@ -504,3 +504,12 @@ func TestDroppingAVanishedLANListenerKeepsPairings(t *testing.T) {
 		t.Fatal("closing one LAN listener ended the guest session")
 	}
 }
+
+func TestStateHookReceivesGuestSessionOpenedBeforeSubscribing(t *testing.T) {
+	service, _, _ := guestService(t)
+	var got model.PhoneRemoteStatus
+	service.SetStateHook(func(status model.PhoneRemoteStatus) { got = status })
+	if got.GuestURL == "" || got.GuestURL != service.Status().GuestURL {
+		t.Fatal("a late subscriber did not receive the restored guest QR")
+	}
+}

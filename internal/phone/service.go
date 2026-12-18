@@ -89,10 +89,13 @@ func NewBackend(library libraryBackend, player *audio.Engine, lyrics lyricsBacke
 	return &appBackend{library: library, player: player, lyrics: lyrics, mic: mic}
 }
 
+// SetStateHook delivers the current status at once, since RestoreGuestQR can
+// open a session before the UI subscribes.
 func (s *Service) SetStateHook(hook func(model.PhoneRemoteStatus)) {
 	s.mu.Lock()
 	s.hook = hook
 	s.mu.Unlock()
+	s.notify()
 }
 
 func (s *Service) Status() model.PhoneRemoteStatus {
