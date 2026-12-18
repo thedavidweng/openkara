@@ -35,6 +35,19 @@ func TestHostCanStartGuestRequestsSeparatelyAndRetryUnavailableService(t *testin
 			if status := store.PhoneRemote.Peek(); status.GuestURL != "" || status.Enabled {
 				t.Error("failed start showed a QR or enabled the trusted remote")
 			}
+			if _, ok := tester.Find("Hide guest QR"); !ok {
+				t.Error("host cannot cancel the pending guest start")
+				return
+			}
+			if err := tester.Click("Hide guest QR"); err != nil {
+				t.Error(err)
+				return
+			}
+			if !drainSettingsUntil(poster, func() bool { return !store.PhoneRemote.Peek().GuestVisible }) {
+				t.Error("canceling the pending guest start did not reach Settings")
+				return
+			}
+			frame(t, tester)
 			if _, ok := tester.Find("Show guest QR"); !ok {
 				t.Error("host cannot retry opening guest requests")
 			}
