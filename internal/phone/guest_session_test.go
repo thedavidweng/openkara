@@ -120,6 +120,34 @@ func linkParts(t *testing.T, link string) (base, token string) {
 	return u.String(), token
 }
 
+func TestClosedServiceDoesNotReopen(t *testing.T) {
+	dir := t.TempDir()
+	cfg, err := config.Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	service := NewService(Options{Config: cfg, Backend: newFakeBackend(), CertPath: filepath.Join(t.TempDir(), "cert.json")})
+	service.lanAddresses = func() []net.IP { return []net.IP{net.IPv4(127, 0, 0, 1)} }
+	service.Close()
+
+	if _, err := service.ShowGuestQR(); err == nil {
+		t.Fatal("ShowGuestQR on a closed service did not fail")
+	}
+	if _, err := service.Start(); err == nil {
+		t.Fatal("Start on a closed service did not fail")
+	}
+	if service.running != nil {
+		t.Fatal("closed service reopened its listeners")
+	}
+	reopened, err := config.Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if reopened.Config().GuestQRVisible {
+		t.Fatal("closed service saved guest_qr_visible")
+	}
+}
+
 func TestGuestHideAndShowKeepLinkAndStreams(t *testing.T) {
 	service, first, backend := guestService(t)
 	second := otherPhone(t, first)

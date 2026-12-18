@@ -21,7 +21,10 @@ import (
 
 const defaultPort = 38475
 
-var errNoLAN = errors.New("this computer is not on a local network")
+var (
+	errClosed = errors.New("phone remote is closed")
+	errNoLAN  = errors.New("this computer is not on a local network")
+)
 
 type Options struct {
 	Config     *config.Manager
@@ -157,7 +160,10 @@ func (s *Service) SetGuestFullControl(full bool) error {
 // ShowGuestQR makes a guest link available without enabling Settings pairing.
 func (s *Service) ShowGuestQR() (model.PhoneRemoteStatus, error) {
 	s.mu.Lock()
-	saveErr := s.setGuestVisibleLocked(true)
+	var saveErr error
+	if !s.closed {
+		saveErr = s.setGuestVisibleLocked(true)
+	}
 	startErr := s.startLocked(true)
 	s.ensureWatcherLocked()
 	status := s.statusLocked()
@@ -224,6 +230,9 @@ func (s *Service) start(guest bool) (model.PhoneRemoteStatus, error) {
 }
 
 func (s *Service) startLocked(guest bool) error {
+	if s.closed {
+		return errClosed
+	}
 	hadTrusted := s.trustedToken != ""
 	if guest && s.guestToken == "" {
 		token, err := randomToken()
