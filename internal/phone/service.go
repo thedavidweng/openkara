@@ -253,6 +253,9 @@ func (s *Service) startLocked(guest bool) error {
 		s.trustedToken = ""
 		s.syncPairingTokensLocked()
 		s.refreshURLsLocked()
+		if s.guestToken == "" {
+			s.closeLocked()
+		}
 	}
 	return err
 }
@@ -487,7 +490,7 @@ func (s *Service) reconcileLANLocked() bool {
 	}
 	r.listeners = listeners
 	for _, address := range desired {
-		if address.IsLoopback() || hasLANListener(r.listeners, address) {
+		if sharesLoopbackListener(address) || hasLANListener(r.listeners, address) {
 			continue
 		}
 		raw, err := net.Listen("tcp4", fmt.Sprintf("%s:%d", address.String(), r.port))
@@ -525,7 +528,7 @@ func openListeners(addresses []net.IP) ([]*phoneListener, error) {
 	port := loopback.Addr().(*net.TCPAddr).Port
 	listeners := []*phoneListener{{listener: loopback}}
 	for _, address := range addresses {
-		if address.IsLoopback() {
+		if sharesLoopbackListener(address) {
 			continue
 		}
 		raw, err := net.Listen("tcp4", fmt.Sprintf("%s:%d", address.String(), port))
@@ -536,10 +539,14 @@ func openListeners(addresses []net.IP) ([]*phoneListener, error) {
 	return listeners, nil
 }
 
+func sharesLoopbackListener(address net.IP) bool {
+	return address.Equal(net.IPv4(127, 0, 0, 1))
+}
+
 func boundLANAddresses(listeners []*phoneListener, desired []net.IP) []net.IP {
 	bound := make([]net.IP, 0, len(desired))
 	for _, address := range desired {
-		if address.IsLoopback() || hasLANListener(listeners, address) {
+		if sharesLoopbackListener(address) || hasLANListener(listeners, address) {
 			bound = append(bound, copyIP(address))
 		}
 	}
@@ -558,7 +565,7 @@ func hasLANListener(listeners []*phoneListener, address net.IP) bool {
 func certificateAddresses(addresses []net.IP) []net.IP {
 	out := make([]net.IP, 0, len(addresses))
 	for _, address := range addresses {
-		if !address.IsLoopback() {
+		if !sharesLoopbackListener(address) {
 			out = append(out, copyIP(address))
 		}
 	}
