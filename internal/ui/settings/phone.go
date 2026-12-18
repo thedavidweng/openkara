@@ -32,6 +32,9 @@ func phoneRemoteSettings(store *appstate.Store, theme uikit.Theme) {
 				ui.DynamicOn(func() string {
 					status := store.PhoneRemote.Get()
 					if !status.GuestActive {
+						if status.GuestVisible {
+							return "starting"
+						}
 						return "inactive"
 					}
 					if status.GuestVisible {
@@ -41,6 +44,10 @@ func phoneRemoteSettings(store *appstate.Store, theme uikit.Theme) {
 				}, func(mode string) {
 					if mode == "inactive" {
 						textButton(trd(store, "settings.phoneRemote.showGuestQR"), store.ShowGuestQR)
+						return
+					}
+					if mode == "starting" {
+						textButton(trd(store, "settings.phoneRemote.hideGuestQR"), store.HideGuestQR)
 						return
 					}
 					if mode == "visible" {
