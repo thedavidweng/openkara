@@ -476,3 +476,31 @@ func TestGuestShownOfflineAppearsWhenNetworkReturns(t *testing.T) {
 	})
 	pairLink(t, client, service.Status().GuestURL)
 }
+
+func TestDroppingAVanishedLANListenerKeepsPairings(t *testing.T) {
+	service, client, _, _ := guestServiceConfigured(t, func(service *Service) {
+		service.lanPoll = 20 * time.Millisecond
+	}, true)
+	base := pairLink(t, client, service.Status().GuestURL)
+	// A real listener labelled with an address the next poll no longer reports.
+	raw, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	vanished := &phoneListener{listener: raw, address: net.ParseIP("192.0.2.7")}
+	service.mu.Lock()
+	service.running.listeners = append(service.running.listeners, vanished)
+	service.running.serve(vanished)
+	service.mu.Unlock()
+	waitForCondition(t, 2*time.Second, "vanished listener to close", func() bool {
+		service.mu.Lock()
+		defer service.mu.Unlock()
+		return !hasLANListener(service.running.listeners, vanished.address)
+	})
+	time.Sleep(50 * time.Millisecond) // let the closed listener's Serve return
+	var state stateSnapshot
+	phoneGet(t, client, base+"api/state", &state)
+	if service.Status().GuestURL == "" {
+		t.Fatal("closing one LAN listener ended the guest session")
+	}
+}
