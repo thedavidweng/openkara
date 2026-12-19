@@ -8,6 +8,8 @@
   --landing-soft-line: #17181c;
   --landing-accent: #f2f3f5;
   --landing-gutter: 24px;
+  --site-header-height: 66px;
+  --site-header-scroll-clearance: 16px;
   --preview-stage-top: #08090b;
   /* Keep the stage nearly flat so the under-glow comes from the halo, not a
      tall stage brightening that reads as bloom past the mock tail. */
@@ -47,11 +49,14 @@ body,
   height: auto;
   margin: 0;
   overflow: visible;
-  scroll-behavior: smooth;
 }
 
 html {
   background: var(--landing-bg);
+  scroll-behavior: smooth;
+  scroll-padding-top: calc(
+    var(--site-header-height) + var(--site-header-scroll-clearance)
+  );
 }
 
 body {
@@ -113,7 +118,7 @@ a {
   position: sticky;
   top: 0;
   z-index: 50;
-  height: 66px;
+  height: var(--site-header-height);
   border-bottom: 1px solid
     color-mix(in srgb, var(--landing-line) 78%, transparent);
   background: color-mix(in srgb, var(--landing-bg) 88%, transparent);
@@ -420,7 +425,6 @@ a {
     0 18px 44px var(--preview-window-shadow),
     0 10px 36px color-mix(in srgb, var(--preview-halo) 28%, transparent);
   corner-shape: squircle;
-  scroll-margin-top: 88px;
 }
 
 /* The live app renders at the poster's size and is scaled to the stage. */
@@ -883,10 +887,7 @@ a {
 @media (max-width: 640px) {
   :root {
     --landing-gutter: 20px;
-  }
-
-  .site-header {
-    height: 56px;
+    --site-header-height: 56px;
   }
 
   .hero-copy {
