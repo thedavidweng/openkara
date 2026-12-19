@@ -19,6 +19,16 @@
     });
   }
   document.documentElement.lang = lang;
+  const canvasHost = document.getElementById("mygo");
+  if (canvasHost) {
+    canvasHost.setAttribute("role", "img");
+    canvasHost.setAttribute(
+      "aria-label",
+      lang === "zh-CN"
+        ? "OpenKara 桌面应用演示，展示同步歌词、分轨混音滑块和播放控制"
+        : "OpenKara desktop app preview showing synced lyrics, stem mixer sliders, and playback controls",
+    );
+  }
 
   const fail = (error) => {
     console.error("openkara preview:", error);

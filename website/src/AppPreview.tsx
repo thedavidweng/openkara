@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from "react";
+import { Pause, Play } from "lucide-react";
 import { withBase, type SiteLanguage } from "./document-route";
 
 type Theme = "light" | "dark";
+type PlaybackOverride = "play" | "pause" | null;
 
 // The preview renders the app at the poster's pixel size and scales it to the
 // stage, so the live first frame lines up with the poster image.
@@ -11,6 +13,23 @@ const DESIGN_HEIGHT = 803;
 const DEMO_SONG =
   "497e71c2f63afd026ce1fb70b4d309471f06bdea1e65bc2be9a898dd0e55ff45";
 const DEMO_POSITION_MS = 63000;
+
+const PREVIEW_COPY = {
+  en: {
+    frameTitle: "OpenKara app demo",
+    posterAlt:
+      "OpenKara desktop app showing synced lyrics, stem mixer sliders, and playback controls",
+    pause: "Pause preview",
+    play: "Play preview",
+  },
+  "zh-CN": {
+    frameTitle: "OpenKara 应用演示",
+    posterAlt:
+      "OpenKara 桌面应用界面，展示同步歌词、分轨混音滑块和播放控制",
+    pause: "暂停演示",
+    play: "播放演示",
+  },
+} as const;
 
 type PreviewHandle = {
   play: () => void;
@@ -32,7 +51,7 @@ function previewHandle(frame: HTMLIFrameElement | null) {
  * before the visitor scrolls to it, so it never pops in mid-scroll. The poster
  * stays on top until the app reports its first frame, then cross-fades away.
  * Playback starts when the stage is in view, pauses when it scrolls away, and
- * stays paused for visitors who prefer reduced motion.
+ * stays paused for visitors who prefer reduced motion unless manually played.
  */
 export function AppPreview({
   language,
@@ -46,9 +65,21 @@ export function AppPreview({
   const [mounted, setMounted] = useState(false);
   const [readyKey, setReadyKey] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
-  const visibleRef = useRef(false);
+  const [visible, setVisible] = useState(false);
+  const [userOverride, setUserOverride] = useState<PlaybackOverride>(null);
+  const [reducedMotion, setReducedMotion] = useState(
+    () =>
+      typeof window !== "undefined" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches,
+  );
   const key = `${language}-${theme}`;
   const ready = readyKey === key;
+  const copy = PREVIEW_COPY[language];
+  const shouldPlay =
+    visible &&
+    ready &&
+    !failed &&
+    (userOverride === "play" || (userOverride === null && !reducedMotion));
 
   // Mount the iframe right after the landing page's first paint.
   useEffect(() => {
@@ -93,43 +124,46 @@ export function AppPreview({
     return () => window.removeEventListener("message", onMessage);
   }, [key]);
 
-  // Start playback while the stage is in view; pause when it leaves.
+  // Track stage visibility and the visitor's reduced-motion preference.
   useEffect(() => {
     const stage = stageRef.current;
     if (!stage) return;
-    const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
-    const sync = () => {
-      const handle = previewHandle(frameRef.current);
-      if (!handle) return;
-      if (visibleRef.current && ready && !reducedMotion.matches) handle.play();
-      else handle.pause();
-    };
+    const mediaQuery = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const onMotionChange = () => setReducedMotion(mediaQuery.matches);
     const observer = new IntersectionObserver(
       ([entry]) => {
-        visibleRef.current =
-          entry.isIntersecting && entry.intersectionRatio >= 0.35;
-        sync();
+        setVisible(entry.isIntersecting && entry.intersectionRatio >= 0.35);
       },
       { threshold: [0, 0.35, 0.6] },
     );
     observer.observe(stage);
-    reducedMotion.addEventListener("change", sync);
-    sync();
+    mediaQuery.addEventListener("change", onMotionChange);
+    onMotionChange();
     return () => {
       observer.disconnect();
-      reducedMotion.removeEventListener("change", sync);
+      mediaQuery.removeEventListener("change", onMotionChange);
     };
-  }, [ready]);
+  }, []);
+
+  // Sync iframe playback with visibility, reduced motion, and user override.
+  useEffect(() => {
+    const handle = previewHandle(frameRef.current);
+    if (!handle) return;
+    if (shouldPlay) handle.play();
+    else handle.pause();
+  }, [ready, shouldPlay]);
 
   const src = withBase(
     `/preview/?lang=${language}&theme=${theme}&song=${DEMO_SONG}&t=${DEMO_POSITION_MS}`,
   );
+  const toggleLabel = shouldPlay ? copy.pause : copy.play;
 
   return (
     <div
       className="preview-window"
       id="preview"
       ref={stageRef}
+      tabIndex={-1}
       data-preview-ready={ready ? "true" : "false"}
     >
       {mounted && !failed ? (
@@ -138,22 +172,36 @@ export function AppPreview({
           ref={frameRef}
           className="preview-frame"
           src={src}
-          title={
-            language === "zh-CN" ? "OpenKara 应用演示" : "OpenKara app demo"
-          }
+          title={copy.frameTitle}
           width={DESIGN_WIDTH}
           height={DESIGN_HEIGHT}
           tabIndex={-1}
+          aria-hidden="true"
           loading="eager"
         />
       ) : null}
       <img
         className="preview-poster"
         src={withBase(`/img/preview/${language}-${theme}.webp`)}
-        alt=""
+        alt={copy.posterAlt}
         width={DESIGN_WIDTH}
         height={DESIGN_HEIGHT}
       />
+      {ready && !failed ? (
+        <button
+          type="button"
+          className="icon-button preview-playback-button"
+          onClick={() => setUserOverride(shouldPlay ? "pause" : "play")}
+          aria-label={toggleLabel}
+          title={toggleLabel}
+        >
+          {shouldPlay ? (
+            <Pause size={15} aria-hidden="true" />
+          ) : (
+            <Play size={15} fill="currentColor" aria-hidden="true" />
+          )}
+        </button>
+      ) : null}
     </div>
   );
 }
