@@ -569,6 +569,7 @@ type LyricsService struct {
 	mu         sync.Mutex
 	key        string
 	svc        *lyrics.Service
+	generation uint64
 	closed     bool
 }
 
@@ -631,7 +632,22 @@ func (d *LyricsService) active() (*lyrics.Service, error) {
 		return nil, err
 	}
 	d.key, d.svc = key, svc
+	d.generation++
 	return svc, nil
+}
+
+// Version returns a monotonic token that changes whenever the active lyrics
+// database switches or any lyrics mutation occurs.
+func (d *LyricsService) Version() uint64 {
+	d.mu.Lock()
+	gen := d.generation
+	svc := d.svc
+	d.mu.Unlock()
+	var svcVer uint64
+	if svc != nil {
+		svcVer = svc.Version()
+	}
+	return (gen << 32) | (svcVer & 0xffffffff)
 }
 
 func (d *LyricsService) SetUpdateHook(hook func(lyrics.Update)) {
@@ -652,6 +668,7 @@ func (d *LyricsService) Close() error {
 	}
 	err := d.svc.Close()
 	d.svc = nil
+	d.generation++
 	return err
 }
 

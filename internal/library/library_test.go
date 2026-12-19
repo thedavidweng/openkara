@@ -1493,3 +1493,76 @@ func TestCoverArtFetchesMissingArtworkFile(t *testing.T) {
 		t.Fatalf("remote reads %v, want one read of %s", asked, thumb)
 	}
 }
+
+func TestRotationStateCacheAndInvalidation(t *testing.T) {
+	ctx := t.Context()
+	svc, _ := testService(t)
+	_, _, firstID, err := svc.activeWithID()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if err := svc.SetRotationState(ctx, model.RotationState{
+		SingerNames: []string{"Aiko", "Ben"}, CurrentIndex: 0, Mode: model.RotationRoundRobin, Active: true,
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	// First read hits cache populated by SetRotationState; mutating returned slice must not corrupt cache.
+	got, err := svc.RotationState(ctx)
+	if err != nil || len(got.SingerNames) != 2 || got.SingerNames[0] != "Aiko" {
+		t.Fatalf("initial rotation = %+v, err = %v", got, err)
+	}
+	got.SingerNames[0] = "Mutated"
+
+	// Mutate SQLite directly behind the service to prove RotationState is served from memory cache.
+	_, db, err := svc.active()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.SetRotationState(ctx, model.RotationState{SingerNames: []string{"SQLiteDirect"}, Active: true}); err != nil {
+		t.Fatal(err)
+	}
+	cached, err := svc.RotationState(ctx)
+	if err != nil || len(cached.SingerNames) != 2 || cached.SingerNames[0] != "Aiko" {
+		t.Fatalf("expected cached rotation without SQLite query, got %+v err=%v", cached, err)
+	}
+
+	// SetRotationSingers updates cache.
+	if err := svc.SetRotationSingers(ctx, []string{"Chen", "Dana"}); err != nil {
+		t.Fatal(err)
+	}
+	got, err = svc.RotationState(ctx)
+	if err != nil || len(got.SingerNames) != 2 || got.SingerNames[0] != "Chen" {
+		t.Fatalf("after SetRotationSingers = %+v, err = %v", got, err)
+	}
+
+	// AdvanceRotation updates cache.
+	advanced, err := svc.AdvanceRotation(ctx)
+	if err != nil || advanced.CurrentIndex != 1 {
+		t.Fatalf("AdvanceRotation = %+v, err = %v", advanced, err)
+	}
+	got, err = svc.RotationState(ctx)
+	if err != nil || got.CurrentIndex != 1 {
+		t.Fatalf("cached after AdvanceRotation = %+v, err = %v", got, err)
+	}
+
+	// Switching active library invalidates cache and reads the new library's rotation state.
+	second, err := svc.AddLocalLibrary(ctx, t.TempDir())
+	if err != nil || second.ActiveLibraryID == nil {
+		t.Fatalf("AddLocalLibrary: %+v, %v", second, err)
+	}
+	got, err = svc.RotationState(ctx)
+	if err != nil || len(got.SingerNames) != 0 || got.Active {
+		t.Fatalf("new library rotation leaked previous cache: %+v, err = %v", got, err)
+	}
+
+	// Switching back to first library reloads first library's rotation state.
+	if _, err := svc.SelectLibrary(ctx, &firstID); err != nil {
+		t.Fatal(err)
+	}
+	got, err = svc.RotationState(ctx)
+	if err != nil || len(got.SingerNames) != 2 || got.SingerNames[0] != "Chen" || got.CurrentIndex != 1 {
+		t.Fatalf("first library rotation after switch back = %+v, err = %v", got, err)
+	}
+}

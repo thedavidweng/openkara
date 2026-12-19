@@ -317,3 +317,115 @@ func TestLyricsMutationsNotifyHook(t *testing.T) {
 		t.Fatalf("mutation calls %d", calls)
 	}
 }
+
+func TestLyricsMemCacheAndInvalidation(t *testing.T) {
+	server := httptest.NewServer(http.NotFoundHandler())
+	defer server.Close()
+	service := newLyricsService(t, server.URL)
+	ctx := context.Background()
+	for _, id := range []string{"song1", "song2"} {
+		if err := EnsureSongForTest(ctx, service.DB(), id, "x.mp3", "Title", "Artist", 100000); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	v0 := service.Version()
+	if err := service.Save(ctx, "song1", "[00:01.00]first"); err != nil {
+		t.Fatal(err)
+	}
+	v1 := service.Version()
+	if v1 <= v0 {
+		t.Fatalf("version did not advance on Save: %d -> %d", v0, v1)
+	}
+
+	// Subsequent read should hit in-memory cache without re-querying SQLite.
+	doc, err := service.Lyrics(ctx, "song1", nil)
+	if err != nil || len(doc.Lines) != 1 || doc.Lines[0].Text != "first" {
+		t.Fatalf("cached doc = %+v, err = %v", doc, err)
+	}
+	if _, ok := service.getMemCache("song1"); !ok {
+		t.Fatal("song1 should be present in memCache")
+	}
+	// Mutating DB behind the service would not be seen while cached, proving cache hit.
+	if _, err := service.DB().ExecContext(ctx, `UPDATE lyrics SET offset_ms=999 WHERE song_hash='song1'`); err != nil {
+		t.Fatal(err)
+	}
+	doc, err = service.Lyrics(ctx, "song1", nil)
+	if err != nil || doc.OffsetMS != 0 {
+		t.Fatalf("expected memCache hit with offset 0, got %+v err=%v", doc, err)
+	}
+
+	// SetOffset invalidates and updates cache + increments version.
+	if err := service.SetOffset(ctx, "song1", 350); err != nil {
+		t.Fatal(err)
+	}
+	v2 := service.Version()
+	if v2 <= v1 {
+		t.Fatalf("version did not advance on SetOffset: %d -> %d", v1, v2)
+	}
+	doc, err = service.Lyrics(ctx, "song1", nil)
+	if err != nil || doc.OffsetMS != 350 {
+		t.Fatalf("after SetOffset doc = %+v err=%v", doc, err)
+	}
+
+	// Save overwrites cache + increments version.
+	if err := service.Save(ctx, "song1", "[00:02.00]second"); err != nil {
+		t.Fatal(err)
+	}
+	v3 := service.Version()
+	if v3 <= v2 {
+		t.Fatalf("version did not advance on second Save: %d -> %d", v2, v3)
+	}
+	doc, err = service.Lyrics(ctx, "song1", nil)
+	if err != nil || len(doc.Lines) != 1 || doc.Lines[0].Text != "second" {
+		t.Fatalf("after second Save doc = %+v err=%v", doc, err)
+	}
+
+	// Delete evicts from memCache + increments version.
+	if err := service.Delete(ctx, "song1"); err != nil {
+		t.Fatal(err)
+	}
+	v4 := service.Version()
+	if v4 <= v3 {
+		t.Fatalf("version did not advance on Delete: %d -> %d", v3, v4)
+	}
+	if _, ok := service.getMemCache("song1"); ok {
+		t.Fatal("song1 should be evicted after Delete")
+	}
+
+	// DeleteAll clears memCache + increments version.
+	if err := service.Save(ctx, "song1", "[00:01.00]a"); err != nil {
+		t.Fatal(err)
+	}
+	if err := service.Save(ctx, "song2", "[00:01.00]b"); err != nil {
+		t.Fatal(err)
+	}
+	vBeforeDelAll := service.Version()
+	if _, err := service.DeleteAll(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if service.Version() <= vBeforeDelAll {
+		t.Fatal("version did not advance on DeleteAll")
+	}
+	if _, ok := service.getMemCache("song1"); ok {
+		t.Fatal("song1 should be evicted after DeleteAll")
+	}
+	if _, ok := service.getMemCache("song2"); ok {
+		t.Fatal("song2 should be evicted after DeleteAll")
+	}
+
+	// InvalidateDeletedSongs evicts from memCache + increments version.
+	if err := service.Save(ctx, "song2", "[00:01.00]b"); err != nil {
+		t.Fatal(err)
+	}
+	vBeforeInv := service.Version()
+	if err := service.InvalidateDeletedSongs(ctx, []string{"song2"}); err != nil {
+		t.Fatal(err)
+	}
+	if service.Version() <= vBeforeInv {
+		t.Fatal("version did not advance on InvalidateDeletedSongs")
+	}
+	if _, ok := service.getMemCache("song2"); ok {
+		t.Fatal("song2 should be evicted after InvalidateDeletedSongs")
+	}
+}
