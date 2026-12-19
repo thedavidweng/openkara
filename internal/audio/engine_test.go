@@ -798,10 +798,14 @@ func TestEngineStemPlaybackPositionUsesSongTimeAtTempo(t *testing.T) {
 	pumpOneOutputSecondAtHalfTempo(t, engine, players)
 }
 
+func loopbackTestMediaClient(server *httptest.Server) EngineOption {
+	return WithStreamingMediaClientProvider(StreamingMediaClientProviderFunc(func(string) (*http.Client, error) {
+		return server.Client(), nil
+	}))
+}
+
 func TestEngineStreamingPreviewPositionUsesSongTimeAtTempo(t *testing.T) {
 	_, factory, players := tempoEngineFixture(t)
-	engine := NewEngine(MapSongResolver{}, WithPlayerFactory(factory))
-	defer engine.Close()
 	dir := t.TempDir()
 	path := filepath.Join(dir, "stream.wav")
 	pcm := constantPCM(16000, 0.2, 0.15)
@@ -811,6 +815,8 @@ func TestEngineStreamingPreviewPositionUsesSongTimeAtTempo(t *testing.T) {
 		http.ServeFile(w, r, path)
 	}))
 	defer server.Close()
+	engine := NewEngine(MapSongResolver{}, WithPlayerFactory(factory), loopbackTestMediaClient(server))
+	defer engine.Close()
 	err := engine.PlayStream(context.Background(), model.StreamingPreview{
 		SourceID: "source", RemoteTrackID: "track", Title: "Streamed", StreamURL: server.URL + "/stream.wav", DurationMs: 2000,
 	})
@@ -937,8 +943,6 @@ func TestEngineLiveAttachStemsChangesOutputSamples(t *testing.T) {
 
 func TestEnginePlayStreamUsesPreviewHeaders(t *testing.T) {
 	resolver, factory, players := engineFixture(t, 200)
-	engine := NewEngine(resolver, WithPlayerFactory(factory))
-	defer engine.Close()
 	path := resolver["song1"].FilePath
 	if path == nil {
 		t.Fatal("fixture path missing")
@@ -952,6 +956,8 @@ func TestEnginePlayStreamUsesPreviewHeaders(t *testing.T) {
 		http.ServeFile(w, r, *path)
 	}))
 	defer server.Close()
+	engine := NewEngine(resolver, WithPlayerFactory(factory), loopbackTestMediaClient(server))
+	defer engine.Close()
 
 	err := engine.PlayStream(context.Background(), model.StreamingPreview{
 		SourceID: "source", RemoteTrackID: "track", Title: "Streamed", StreamURL: server.URL + "/media.wav",
@@ -1008,7 +1014,7 @@ func TestEngineStreamingQueueAdvancesWithSingerPitchAndTempo(t *testing.T) {
 	previewResolver := streamingPreviewResolverFunc(func(_ context.Context, sourceID, remoteTrackID string) (model.StreamingPreview, error) {
 		return model.StreamingPreview{SourceID: sourceID, RemoteTrackID: remoteTrackID, Title: "Stream " + remoteTrackID, Artist: "Remote Artist", StreamURL: server.URL + "/media.wav", DurationMs: 64}, nil
 	})
-	engine := NewEngine(resolver, WithPlayerFactory(factory), WithStreamingPreviewResolver(previewResolver))
+	engine := NewEngine(resolver, WithPlayerFactory(factory), WithStreamingPreviewResolver(previewResolver), loopbackTestMediaClient(server))
 	defer engine.Close()
 	engine.QueueCoordinator.SetRotationSingers([]string{"Singer"})
 	engine.QueueCoordinator.SetRotationActive(true)
@@ -1114,7 +1120,7 @@ func TestEngineStreamingURLRefreshesOnce(t *testing.T) {
 		}
 		return model.StreamingPreview{SourceID: sourceID, RemoteTrackID: remoteTrackID, Title: "Refreshed", StreamURL: url, DurationMs: 64}, nil
 	})
-	engine := NewEngine(resolver, WithPlayerFactory(factory), WithStreamingPreviewResolver(previewResolver))
+	engine := NewEngine(resolver, WithPlayerFactory(factory), WithStreamingPreviewResolver(previewResolver), loopbackTestMediaClient(server))
 	defer engine.Close()
 	streamID := model.StreamingQueueID("source", "remote")
 	snapshot, err := engine.Load(context.Background(), streamID, 0, true)
@@ -1152,7 +1158,7 @@ func TestEngineStreamingExpiredDescriptorResolvesOnce(t *testing.T) {
 		}
 		return preview, nil
 	})
-	engine := NewEngine(resolver, WithPlayerFactory(factory), WithStreamingPreviewResolver(previewResolver))
+	engine := NewEngine(resolver, WithPlayerFactory(factory), WithStreamingPreviewResolver(previewResolver), loopbackTestMediaClient(server))
 	defer engine.Close()
 	streamID := model.StreamingQueueID("source", "remote")
 	if _, err := engine.Load(context.Background(), streamID, 0, true); err != nil {
@@ -1187,7 +1193,7 @@ func TestEngineNextDoesNotCancelMatchingStreamPreload(t *testing.T) {
 		}
 		return model.StreamingPreview{SourceID: sourceID, RemoteTrackID: remoteTrackID, Title: remoteTrackID, StreamURL: server.URL + "/media.wav", DurationMs: 64}, nil
 	})
-	engine := NewEngine(resolver, WithPlayerFactory(factory), WithStreamingPreviewResolver(previewResolver))
+	engine := NewEngine(resolver, WithPlayerFactory(factory), WithStreamingPreviewResolver(previewResolver), loopbackTestMediaClient(server))
 	defer engine.Close()
 	firstID := model.StreamingQueueID("source", "one")
 	secondID := model.StreamingQueueID("source", "two")
@@ -1251,7 +1257,7 @@ func TestEngineFailedStreamSkippedToNextQueueEntry(t *testing.T) {
 		}
 		return model.StreamingPreview{SourceID: sourceID, RemoteTrackID: remoteTrackID, Title: remoteTrackID, StreamURL: url, DurationMs: 64}, nil
 	})
-	engine := NewEngine(resolver, WithPlayerFactory(factory), WithStreamingPreviewResolver(previewResolver))
+	engine := NewEngine(resolver, WithPlayerFactory(factory), WithStreamingPreviewResolver(previewResolver), loopbackTestMediaClient(server))
 	defer engine.Close()
 	errorsSeen := make(chan model.PlaybackErrorEvent, 4)
 	remoteFailed := make(chan model.RemotePlaybackFailedEvent, 1)
@@ -1373,8 +1379,6 @@ func wavBytesForTest(t *testing.T, pcm PCM) []byte {
 
 func TestEngineMultitrackPreviewPlaysAndControlsDynamicStems(t *testing.T) {
 	factory, players := NewHeadlessPlayerFactory()
-	engine := NewEngine(MapSongResolver{}, WithPlayerFactory(factory))
-	defer engine.Close()
 	accompPCM := constantPCM(4800, 0.4, 0.4)
 	accompPCM.SampleRate = 48000
 	leadPCM := constantPCM(4800, 0.2, 0.2)
@@ -1391,6 +1395,8 @@ func TestEngineMultitrackPreviewPlaysAndControlsDynamicStems(t *testing.T) {
 		_, _ = w.Write(container)
 	}))
 	defer server.Close()
+	engine := NewEngine(MapSongResolver{}, WithPlayerFactory(factory), loopbackTestMediaClient(server))
+	defer engine.Close()
 	label := "Singer 1"
 	size2, size3 := uint64(len(accomp)), uint64(len(lead))
 	preview := model.StreamingPreview{SourceID: "source", RemoteTrackID: "track", Title: "Multitrack", DurationMs: 100, Multitrack: &model.ResolvedMultitrack{
@@ -1548,7 +1554,7 @@ func TestEngineMultitrackPreviewRefreshesExpiredContainerOnce(t *testing.T) {
 		}}
 	}
 	resolver := streamingPreviewResolverFunc(func(context.Context, string, string) (model.StreamingPreview, error) { return makePreview(), nil })
-	engine := NewEngine(MapSongResolver{}, WithPlayerFactory(factory), WithStreamingPreviewResolver(resolver))
+	engine := NewEngine(MapSongResolver{}, WithPlayerFactory(factory), WithStreamingPreviewResolver(resolver), loopbackTestMediaClient(server))
 	defer engine.Close()
 	if err := engine.PlayStream(context.Background(), makePreview()); err != nil {
 		t.Fatal(err)

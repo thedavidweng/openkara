@@ -22,6 +22,7 @@ import (
 
 	"github.com/thedavidweng/openkara/internal/config"
 	"github.com/thedavidweng/openkara/internal/model"
+	"github.com/thedavidweng/openkara/internal/sourcehost"
 )
 
 type Hooks struct {
@@ -40,6 +41,14 @@ type SourceCaller interface {
 	CallSource(ctx context.Context, sourceID, method string, params any, out any) error
 }
 
+type MediaClientProvider interface {
+	MediaClient(sourceID string) (*http.Client, error)
+}
+
+type MediaRequestValidator interface {
+	ValidateMediaRequest(sourceID, rawURL string, headers map[string]string) error
+}
+
 type sourceSessioner interface {
 	Session(context.Context, string) (model.StreamingSession, error)
 }
@@ -49,35 +58,41 @@ type TrackImporter interface {
 }
 
 type Options struct {
-	DataRoot     string
-	ArtworkRoot  string
-	Source       SourceCaller
-	Host         SourceLister
-	Library      TrackImporter
-	Config       *config.Manager
-	HTTP         *http.Client
-	YouTubeFetch func(ctx context.Context, url string) (string, error)
+	DataRoot          string
+	ArtworkRoot       string
+	Source            SourceCaller
+	Host              SourceLister
+	MediaClient       MediaClientProvider
+	Library           TrackImporter
+	Config            *config.Manager
+	HTTP              *http.Client
+	AllowLoopbackHTTP bool
+	YouTubeFetch      func(ctx context.Context, url string) (string, error)
 }
 
 const trackMetadataCapacity = 20000
 
 type Service struct {
-	mu           sync.Mutex
-	libraryDBMu  sync.Mutex
-	libraryDBs   map[string]libraryDatabaseHandle
-	source       SourceCaller
-	host         SourceLister
-	library      TrackImporter
-	config       *config.Manager
-	hooks        Hooks
-	http         *http.Client
-	youtubeFetch func(ctx context.Context, url string) (string, error)
-	artwork      *ArtworkCache
-	identities   map[string]streamIdentity
-	trackCache   map[string]model.StreamingTrack
-	trackOrder   []string
-	jobs         map[string]*importJob
-	jobSeq       uint64
+	mu                 sync.Mutex
+	libraryDBMu        sync.Mutex
+	libraryDBs         map[string]libraryDatabaseHandle
+	source             SourceCaller
+	host               SourceLister
+	mediaClient        MediaClientProvider
+	mediaValidator     MediaRequestValidator
+	defaultMediaClient *http.Client
+	allowLoopbackHTTP  bool
+	library            TrackImporter
+	config             *config.Manager
+	hooks              Hooks
+	http               *http.Client
+	youtubeFetch       func(ctx context.Context, url string) (string, error)
+	artwork            *ArtworkCache
+	identities         map[string]streamIdentity
+	trackCache         map[string]model.StreamingTrack
+	trackOrder         []string
+	jobs               map[string]*importJob
+	jobSeq             uint64
 }
 
 type streamIdentity struct {
@@ -101,14 +116,47 @@ func New(opts Options) (*Service, error) {
 	if err := os.MkdirAll(opts.DataRoot, 0o755); err != nil {
 		return nil, err
 	}
+	mediaClient := opts.MediaClient
+	if mediaClient == nil {
+		if provider, ok := opts.Host.(MediaClientProvider); ok {
+			mediaClient = provider
+		} else if provider, ok := opts.Source.(MediaClientProvider); ok {
+			mediaClient = provider
+		}
+	}
+	var mediaValidator MediaRequestValidator
+	if validator, ok := mediaClient.(MediaRequestValidator); ok {
+		mediaValidator = validator
+	} else if validator, ok := opts.Host.(MediaRequestValidator); ok {
+		mediaValidator = validator
+	} else if validator, ok := opts.Source.(MediaRequestValidator); ok {
+		mediaValidator = validator
+	}
 	s := &Service{
-		source: opts.Source, host: opts.Host, library: opts.Library,
-		config: opts.Config, http: opts.HTTP, youtubeFetch: opts.YouTubeFetch,
+		source: opts.Source, host: opts.Host, mediaClient: mediaClient, mediaValidator: mediaValidator,
+		defaultMediaClient: sourcehost.NewMediaHTTPClient(nil, false, opts.AllowLoopbackHTTP),
+		allowLoopbackHTTP:  opts.AllowLoopbackHTTP,
+		library:            opts.Library,
+		config:             opts.Config, http: opts.HTTP, youtubeFetch: opts.YouTubeFetch,
 		libraryDBs: map[string]libraryDatabaseHandle{},
 		identities: map[string]streamIdentity{}, trackCache: map[string]model.StreamingTrack{}, jobs: map[string]*importJob{},
 	}
 	s.artwork = NewArtworkCache(opts.ArtworkRoot, 20000, opts.HTTP)
 	return s, nil
+}
+
+func (s *Service) mediaClientFor(sourceID string) (*http.Client, error) {
+	if s.mediaClient != nil {
+		return s.mediaClient.MediaClient(sourceID)
+	}
+	return s.defaultMediaClient, nil
+}
+
+func (s *Service) validateMediaRequest(sourceID, rawURL string, headers map[string]string) error {
+	if s.mediaValidator != nil {
+		return s.mediaValidator.ValidateMediaRequest(sourceID, rawURL, headers)
+	}
+	return sourcehost.ValidateMediaRequest(rawURL, headers, nil, false, s.allowLoopbackHTTP)
 }
 
 func key(sourceID, remoteID string) string { return sourceID + "\x00" + remoteID }
@@ -557,12 +605,17 @@ func (s *Service) Preview(ctx context.Context, sourceID, remoteTrackID string) (
 			return model.StreamingPreview{}, errInvalidMultitrack
 		}
 		multitrack = &model.ResolvedMultitrack{Container: *resolution.Container, Stems: append([]model.PreviewStemSpec(nil), resolution.StemSpecs...)}
-		if err := validateMultitrack(multitrack); err != nil {
+		if err := validateMultitrack(multitrack, func(rawURL string, headers map[string]string) error {
+			return s.validateMediaRequest(sourceID, rawURL, headers)
+		}); err != nil {
 			return model.StreamingPreview{}, err
 		}
 	} else {
 		if resolution.Kind != "media" || resolution.Media == nil || resolution.Media.URL == "" {
 			return model.StreamingPreview{}, fmt.Errorf("source returned unsupported preview resolution %q", resolution.Kind)
+		}
+		if err := s.validateMediaRequest(sourceID, resolution.Media.URL, resolution.Media.Headers); err != nil {
+			return model.StreamingPreview{}, err
 		}
 		media = resolution.Media
 	}

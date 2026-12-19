@@ -90,6 +90,9 @@ func WithRemoteRangeResolver(resolver RemoteRangeResolver) EngineOption {
 func WithStreamingPreviewResolver(resolver StreamingPreviewResolver) EngineOption {
 	return func(e *Engine) { e.streamingPreviewResolver = resolver }
 }
+func WithStreamingMediaClientProvider(provider StreamingMediaClientProvider) EngineOption {
+	return func(e *Engine) { e.streamingMediaClientProvider = provider }
+}
 func WithVideoTransport(transport VideoTransport) EngineOption {
 	return func(e *Engine) { e.videoTransport = transport }
 }
@@ -140,48 +143,51 @@ type preparedMedia struct {
 // Engine serializes decode/control state; Mixer is the real-time decoder boundary.
 type Engine struct {
 	*QueueCoordinator
-	mu                       sync.Mutex
-	resolver                 SongResolver
-	remoteRangeResolver      RemoteRangeResolver
-	streamingPreviewResolver StreamingPreviewResolver
-	videoTransport           VideoTransport
-	videoState               model.VideoMediaState
-	videoItem                model.QueueItem
-	videoMonitorRunning      bool
-	stemResolver             StemResolver
-	stemOpener               StemOpener
-	parallelStemOpen         bool
-	hooks                    atomic.Value
-	latestPeaks              atomic.Value
-	peakSeq                  atomic.Uint64
-	peakForwardOnce          sync.Once
-	playerFactory            PlayerFactory
-	pcmTap                   func(uint32, uint16, []float32)
-	player                   PlayerHandle
-	mixer                    *Mixer
-	media                    *loadedMedia
-	songID                   *string
-	isPlaying                bool
-	levels                   model.StemLevels
-	pitchSemitones           int8
-	tempoRate                float32
-	eqEnabled                bool
-	eqGains                  [5]float32
-	crossfade                model.CrossfadeSettings
-	generation               uint64
-	transitionSerial         uint64
-	prepared                 *preparedMedia
-	monitorStop              chan struct{}
-	transitioning            bool
-	clockSourceMS            float64
-	clockOutputMS            float64
-	clockValid               bool
-	closeCtx                 context.Context
-	closeCancel              context.CancelFunc
-	preloadToken             uint64
-	preloadPendingEntry      string
-	preloadCancel            context.CancelFunc
-	preloadDone              chan struct{}
+	mu                           sync.Mutex
+	resolver                     SongResolver
+	remoteRangeResolver          RemoteRangeResolver
+	streamingPreviewResolver     StreamingPreviewResolver
+	streamingMediaClientProvider StreamingMediaClientProvider
+	defaultStreamingMediaOnce    sync.Once
+	defaultStreamingMediaClient  *http.Client
+	videoTransport               VideoTransport
+	videoState                   model.VideoMediaState
+	videoItem                    model.QueueItem
+	videoMonitorRunning          bool
+	stemResolver                 StemResolver
+	stemOpener                   StemOpener
+	parallelStemOpen             bool
+	hooks                        atomic.Value
+	latestPeaks                  atomic.Value
+	peakSeq                      atomic.Uint64
+	peakForwardOnce              sync.Once
+	playerFactory                PlayerFactory
+	pcmTap                       func(uint32, uint16, []float32)
+	player                       PlayerHandle
+	mixer                        *Mixer
+	media                        *loadedMedia
+	songID                       *string
+	isPlaying                    bool
+	levels                       model.StemLevels
+	pitchSemitones               int8
+	tempoRate                    float32
+	eqEnabled                    bool
+	eqGains                      [5]float32
+	crossfade                    model.CrossfadeSettings
+	generation                   uint64
+	transitionSerial             uint64
+	prepared                     *preparedMedia
+	monitorStop                  chan struct{}
+	transitioning                bool
+	clockSourceMS                float64
+	clockOutputMS                float64
+	clockValid                   bool
+	closeCtx                     context.Context
+	closeCancel                  context.CancelFunc
+	preloadToken                 uint64
+	preloadPendingEntry          string
+	preloadCancel                context.CancelFunc
+	preloadDone                  chan struct{}
 	// preloadFailure keeps a failed stream preload's error so advancing to
 	// that entry skips it without fetching the dead stream a second time.
 	preloadFailure struct {

@@ -174,6 +174,13 @@ func (s *Service) downloadMedia(ctx context.Context, job *importJob, track model
 	if media.URL == "" {
 		return "", "", errors.New("source returned an empty media URL")
 	}
+	if err := s.validateMediaRequest(job.sourceID, media.URL, media.Headers); err != nil {
+		return "", "", err
+	}
+	client, err := s.mediaClientFor(job.sourceID)
+	if err != nil {
+		return "", "", err
+	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, media.URL, nil)
 	if err != nil {
 		return "", "", err
@@ -181,7 +188,7 @@ func (s *Service) downloadMedia(ctx context.Context, job *importJob, track model
 	for name, value := range media.Headers {
 		req.Header.Set(name, value)
 	}
-	res, err := s.http.Do(req)
+	res, err := client.Do(req)
 	if err != nil {
 		return "", "", err
 	}
