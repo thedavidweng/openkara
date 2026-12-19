@@ -578,3 +578,237 @@ func TestStateSuppressesRomanizationThatDuplicatesLyrics(t *testing.T) {
 		t.Fatalf("useful romanization = %q", state.Lyrics.Lines[1].Roman)
 	}
 }
+
+type sseMessage struct {
+	event string
+	data  string
+}
+
+func readSSEMessage(t *testing.T, reader *bufio.Reader) sseMessage {
+	t.Helper()
+	var msg sseMessage
+	for {
+		line, err := reader.ReadString('\n')
+		if err != nil {
+			t.Fatal(err)
+		}
+		line = strings.TrimRight(line, "\r\n")
+		if line == "" {
+			if msg.data != "" {
+				return msg
+			}
+			continue
+		}
+		if strings.HasPrefix(line, "event: ") {
+			msg.event = strings.TrimPrefix(line, "event: ")
+		} else if strings.HasPrefix(line, "data: ") {
+			msg.data = strings.TrimPrefix(line, "data: ")
+		}
+	}
+}
+
+func TestSSESharedBroadcasterLifecycle(t *testing.T) {
+	backend := newFakeBackend()
+	ps := newPhoneServer(backend, testToken, func() string { return "en" }, nil)
+	ps.sseInterval = 20 * time.Millisecond
+	server := httptest.NewServer(ps)
+	t.Cleanup(func() {
+		ps.close()
+		server.Close()
+	})
+
+	client, cookies, err := pairClient(t, server, testToken)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	openStream := func() (context.CancelFunc, *http.Response, *bufio.Reader) {
+		ctx, cancel := context.WithCancel(context.Background())
+		req, _ := http.NewRequestWithContext(ctx, http.MethodGet, server.URL+"/api/events", nil)
+		req.Header.Set("Cookie", cookieHeader(cookies))
+		resp, err := client.Do(req)
+		if err != nil {
+			cancel()
+			t.Fatal(err)
+		}
+		reader := bufio.NewReader(resp.Body)
+		_ = readSSEMessage(t, reader)
+		return cancel, resp, reader
+	}
+
+	cancel1, resp1, _ := openStream()
+	ps.mu.Lock()
+	stop1 := ps.broadcasterStop
+	ps.mu.Unlock()
+	if stop1 == nil {
+		t.Fatal("broadcaster did not start for first client")
+	}
+
+	cancel2, resp2, _ := openStream()
+	ps.mu.Lock()
+	stop2 := ps.broadcasterStop
+	ps.mu.Unlock()
+	if stop2 != stop1 {
+		t.Fatal("second client started a duplicate broadcaster")
+	}
+
+	// Closing client 1 keeps the shared broadcaster alive for client 2.
+	cancel1()
+	resp1.Body.Close()
+	deadline := time.Now().Add(time.Second)
+	for ps.clientCount() != 1 && time.Now().Before(deadline) {
+		time.Sleep(5 * time.Millisecond)
+	}
+	if ps.clientCount() != 1 {
+		t.Fatalf("clientCount = %d, want 1", ps.clientCount())
+	}
+	ps.mu.Lock()
+	stillRunning := ps.broadcasterStop != nil
+	ps.mu.Unlock()
+	if !stillRunning {
+		t.Fatal("broadcaster stopped while second client was still connected")
+	}
+
+	// Closing the last client stops the broadcaster cleanly.
+	cancel2()
+	resp2.Body.Close()
+	deadline = time.Now().Add(time.Second)
+	for time.Now().Before(deadline) {
+		ps.mu.Lock()
+		stopped := ps.broadcasterStop == nil && len(ps.sseClients) == 0
+		ps.mu.Unlock()
+		if stopped {
+			break
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	ps.mu.Lock()
+	if ps.broadcasterStop != nil {
+		ps.mu.Unlock()
+		t.Fatal("broadcaster did not stop after last client disconnected")
+	}
+	ps.mu.Unlock()
+
+	done := make(chan struct{})
+	go func() {
+		ps.broadcasterWG.Wait()
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(time.Second):
+		t.Fatal("broadcaster goroutine did not exit cleanly")
+	}
+}
+
+func TestSSESplitEventsTickVsState(t *testing.T) {
+	backend := newFakeBackend()
+	ps := newPhoneServer(backend, testToken, func() string { return "en" }, nil)
+	ps.sseInterval = 25 * time.Millisecond
+	server := httptest.NewServer(ps)
+	t.Cleanup(func() {
+		ps.close()
+		server.Close()
+	})
+
+	client, cookies, err := pairClient(t, server, testToken)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, server.URL+"/api/events", nil)
+	req.Header.Set("Cookie", cookieHeader(cookies))
+	resp, err := client.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+
+	reader := bufio.NewReader(resp.Body)
+	first := readSSEMessage(t, reader)
+	if first.event != "" || !strings.Contains(first.data, `"songId":"song1"`) || !strings.Contains(first.data, `"lyrics":`) {
+		t.Fatalf("expected full initial state snapshot, got event=%q data=%s", first.event, first.data)
+	}
+
+	// Steady-state playback change (position only) emits a lightweight tick event.
+	backend.mu.Lock()
+	backend.playback.PositionMS = 2500
+	backend.mu.Unlock()
+	tickMsg := readSSEMessage(t, reader)
+	if tickMsg.event != "tick" {
+		t.Fatalf("expected tick event, got event=%q data=%s", tickMsg.event, tickMsg.data)
+	}
+	if strings.Contains(tickMsg.data, `"lyrics"`) || strings.Contains(tickMsg.data, `"queue"`) {
+		t.Fatalf("tick event leaked structural fields: %s", tickMsg.data)
+	}
+	var tick tickPayload
+	if err := json.Unmarshal([]byte(tickMsg.data), &tick); err != nil {
+		t.Fatal(err)
+	}
+	if !tick.HasNow || tick.PositionMS != 2500 || !tick.Playing {
+		t.Fatalf("unexpected tick payload: %+v", tick)
+	}
+
+	// Structural change (queue update) emits a full state snapshot.
+	backend.mu.Lock()
+	backend.queue = append(backend.queue, model.QueueItem{ID: "q99", SongID: "song1", Title: ptr("Song One")})
+	backend.mu.Unlock()
+	stateMsg := readSSEMessage(t, reader)
+	if stateMsg.event != "" || !strings.Contains(stateMsg.data, `"id":"q99"`) {
+		t.Fatalf("expected full state snapshot on queue change, got event=%q data=%s", stateMsg.event, stateMsg.data)
+	}
+}
+
+func TestSSESlowClientIsolationAndCoalescing(t *testing.T) {
+	c := newSSEClient()
+	defer c.close()
+
+	// Deliver a state frame followed by many ticks without draining:
+	// the state frame must not be evicted, ticks coalesce to the latest one,
+	// and deliver must never block.
+	state1 := []byte("data: {\"v\":1}\n\n")
+	tick1 := []byte("event: tick\ndata: {\"positionMs\":100}\n\n")
+	tick2 := []byte("event: tick\ndata: {\"positionMs\":200}\n\n")
+	c.deliver(state1, true)
+	c.deliver(tick1, false)
+	c.deliver(tick2, false)
+
+	gotState, gotTick := c.takePending()
+	if string(gotState) != string(state1) {
+		t.Fatalf("pending state = %q, want %q", gotState, state1)
+	}
+	if string(gotTick) != string(tick2) {
+		t.Fatalf("pending tick = %q, want %q", gotTick, tick2)
+	}
+
+	// A newer state frame supersedes an older tick frame.
+	c.deliver(tick1, false)
+	state2 := []byte("data: {\"v\":2}\n\n")
+	c.deliver(state2, true)
+	gotState, gotTick = c.takePending()
+	if string(gotState) != string(state2) || gotTick != nil {
+		t.Fatalf("after state supersede: state=%q tick=%q", gotState, gotTick)
+	}
+}
+
+func TestPhoneWebTickHandlerSkipsLyricsAndQueue(t *testing.T) {
+	data, err := webFiles.ReadFile("web/app.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	js := string(data)
+	if !strings.Contains(js, `eventSource.addEventListener("tick"`) {
+		t.Fatal("app.js missing tick SSE event listener")
+	}
+	start := strings.Index(js, "function applyTick(")
+	end := strings.Index(js, "function connectEvents()")
+	if start < 0 || end <= start {
+		t.Fatal("applyTick implementation missing")
+	}
+	body := js[start:end]
+	if strings.Contains(body, "renderLyrics") || strings.Contains(body, "renderQueue") || strings.Contains(body, "JSON.stringify") {
+		t.Fatalf("applyTick must not run lyrics or queue rendering: %s", body)
+	}
+}
