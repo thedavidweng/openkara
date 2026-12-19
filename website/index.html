@@ -54,6 +54,9 @@
               ? "zh-CN"
               : "en";
         document.documentElement.lang = lang;
+        if (lang === "zh-CN") {
+          document.title = "OpenKara | 你的音乐，你的舞台";
+        }
       })();
     </script>
   </head>
