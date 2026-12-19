@@ -29,9 +29,14 @@ func validPreviewStemExtension(ext string) bool {
 	}
 }
 
-func validateMultitrack(resolved *model.ResolvedMultitrack) error {
+func validateMultitrack(resolved *model.ResolvedMultitrack, validateMedia func(rawURL string, headers map[string]string) error) error {
 	if resolved == nil || resolved.Container.Format != "kit_mux_v1" || resolved.Container.URL == "" || len(resolved.Stems) < 1 || len(resolved.Stems) > 8 {
 		return errInvalidMultitrack
+	}
+	if validateMedia != nil {
+		if err := validateMedia(resolved.Container.URL, resolved.Container.Headers); err != nil {
+			return err
+		}
 	}
 	ids := map[string]bool{}
 	entries := map[uint8]bool{}

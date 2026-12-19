@@ -131,6 +131,11 @@ func validatePluginURL(u *url.URL, allowLoopback bool) error {
 	if ip != nil && !publicIP(ip) && !(allowLoopback && ip.IsLoopback()) {
 		return errors.New("private network addresses are not allowed")
 	}
+	if ip == nil {
+		if localIP := localNameIP(host); localIP != nil && !(allowLoopback && localIP.IsLoopback()) {
+			return errors.New("private network addresses are not allowed")
+		}
+	}
 	return nil
 }
 
@@ -198,6 +203,164 @@ func validatePluginHeaders(headers map[string]string) error {
 		}
 	}
 	return nil
+}
+
+func validateHTTPHeader(headers http.Header, allowLoopback bool) error {
+	for name, values := range headers {
+		lower := strings.ToLower(name)
+		if !validHeaderName(name) || forbiddenHeader(lower) {
+			return errors.New("request headers are invalid")
+		}
+		for _, value := range values {
+			if strings.ContainsAny(value, "\r\n\x00") {
+				return errors.New("request headers are invalid")
+			}
+			if lower == "referer" || lower == "origin" {
+				u, err := url.Parse(value)
+				if err != nil || u.Host == "" || u.User != nil {
+					return errors.New("Referer and Origin must be HTTPS URLs without userinfo")
+				}
+				if u.Scheme != "https" && !(allowLoopback && u.Scheme == "http" && loopbackIPOrName(u.Hostname(), net.ParseIP(u.Hostname()))) {
+					return errors.New("Referer and Origin must be HTTPS URLs without userinfo")
+				}
+			}
+		}
+	}
+	return nil
+}
+
+// ValidateMediaRequest validates a media fetch URL and header map against the
+// plugin security policy. When enforceOrigins is true, the URL's exact origin
+// must appear in origins.
+func ValidateMediaRequest(rawURL string, headers map[string]string, origins []string, enforceOrigins, allowLoopback bool) error {
+	u, err := url.Parse(rawURL)
+	if err != nil {
+		return invalidResourceFetchError()
+	}
+	if err := validatePluginURL(u, allowLoopback); err != nil {
+		return invalidResourceFetchError()
+	}
+	if enforceOrigins && !originAllowed(rawURL, origins) {
+		return invalidResourceFetchError()
+	}
+	if err := validatePluginHeaders(headers); err != nil {
+		return invalidResourceFetchError()
+	}
+	return nil
+}
+
+func newMediaTransport(allowLoopback bool) *http.Transport {
+	return &http.Transport{
+		Proxy:                 nil,
+		DialContext:           secureDialContext(allowLoopback),
+		TLSHandshakeTimeout:   15 * time.Second,
+		ResponseHeaderTimeout: 30 * time.Second,
+		ExpectContinueTimeout: 5 * time.Second,
+	}
+}
+
+func mediaCheckRedirect(origins []string, enforceOrigins, allowLoopback bool) func(*http.Request, []*http.Request) error {
+	return func(req *http.Request, via []*http.Request) error {
+		if len(via) > maxRedirectHops {
+			return newFetchError("network", "Source request exceeded the redirect limit.")
+		}
+		if err := validatePluginURL(req.URL, allowLoopback); err != nil {
+			return invalidResourceFetchError()
+		}
+		if enforceOrigins && !originAllowed(req.URL.String(), origins) {
+			return invalidResourceFetchError()
+		}
+		if len(via) > 0 && !sameOrigin(req.URL, via[len(via)-1].URL) {
+			req.Header.Del("Authorization")
+			req.Header.Del("Cookie")
+		}
+		return nil
+	}
+}
+
+type mediaRoundTripper struct {
+	base           http.RoundTripper
+	origins        []string
+	enforceOrigins bool
+	allowLoopback  bool
+}
+
+func (m mediaRoundTripper) RoundTrip(req *http.Request) (*http.Response, error) {
+	if req == nil || req.URL == nil {
+		return nil, invalidResourceFetchError()
+	}
+	if err := validatePluginURL(req.URL, m.allowLoopback); err != nil {
+		return nil, invalidResourceFetchError()
+	}
+	if req.Host != "" && !strings.EqualFold(req.Host, req.URL.Host) {
+		return nil, invalidResourceFetchError()
+	}
+	if m.enforceOrigins && !originAllowed(req.URL.String(), m.origins) {
+		return nil, invalidResourceFetchError()
+	}
+	if err := validateHTTPHeader(req.Header, m.allowLoopback); err != nil {
+		return nil, invalidResourceFetchError()
+	}
+	return m.base.RoundTrip(req)
+}
+
+// NewMediaHTTPClient returns a hardened HTTP client suitable for streaming
+// large media downloads and progressive range requests without applying the
+// JS fetch response size cap.
+func NewMediaHTTPClient(origins []string, enforceOrigins, allowLoopback bool) *http.Client {
+	return newMediaHTTPClientWithTransport(newMediaTransport(allowLoopback), origins, enforceOrigins, allowLoopback)
+}
+
+func newMediaHTTPClientWithTransport(base http.RoundTripper, origins []string, enforceOrigins, allowLoopback bool) *http.Client {
+	copied := append([]string(nil), origins...)
+	return &http.Client{
+		Transport: mediaRoundTripper{
+			base:           base,
+			origins:        copied,
+			enforceOrigins: enforceOrigins,
+			allowLoopback:  allowLoopback,
+		},
+		CheckRedirect: mediaCheckRedirect(copied, enforceOrigins, allowLoopback),
+	}
+}
+
+func (h *Host) mediaOriginsFor(sourceID string) ([]string, bool, error) {
+	h.mu.RLock()
+	stored, ok := h.state.Sources[sourceID]
+	allowLoopback := h.loopback
+	h.mu.RUnlock()
+	if !ok || stored.Active == nil {
+		return nil, false, invalidResourceFetchError()
+	}
+	if !stored.Enabled {
+		return nil, false, newProtocolError("source_disabled", "Source is disabled.")
+	}
+	return append([]string(nil), stored.Active.Manifest.MediaOrigins...), allowLoopback, nil
+}
+
+// MediaClient returns a hardened per-source HTTP client that enforces the
+// source's declared media_origins, public-IP dialing, redirect validation,
+// cross-origin credential stripping, and header restrictions.
+func (h *Host) MediaClient(sourceID string) (*http.Client, error) {
+	origins, allowLoopback, err := h.mediaOriginsFor(sourceID)
+	if err != nil {
+		return nil, err
+	}
+	transport := h.mediaTransport
+	if transport == nil {
+		transport = newMediaTransport(allowLoopback)
+	}
+	return newMediaHTTPClientWithTransport(transport, origins, true, allowLoopback), nil
+}
+
+// ValidateMediaRequest validates a resolved media URL and headers against the
+// installed source's declared media_origins and security policy.
+func (h *Host) ValidateMediaRequest(sourceID, rawURL string, headers map[string]string) error {
+	origins, allowLoopback, err := h.mediaOriginsFor(sourceID)
+	if err != nil {
+		return err
+	}
+	return ValidateMediaRequest(rawURL, headers, origins, true, allowLoopback)
 }
 
 func secureDialContext(allowLoopback bool) func(context.Context, string, string) (net.Conn, error) {

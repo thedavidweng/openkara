@@ -177,6 +177,7 @@ func NewRuntime(ctx context.Context, opts RuntimeOptions) (*Runtime, error) {
 		ArtworkRoot: filepath.Join(appDataDir, config.SourceArtworkDirName),
 		Source:      host,
 		Host:        host,
+		MediaClient: host,
 		Library:     librarySvc,
 		Config:      cfg,
 	})
@@ -213,6 +214,7 @@ func NewRuntime(ctx context.Context, opts RuntimeOptions) (*Runtime, error) {
 		audio.WithPCMTap(tap.PushInterleaved),
 		audio.WithRemoteRangeResolver(remoteSvc),
 		audio.WithStreamingPreviewResolver(catalogSvc),
+		audio.WithStreamingMediaClientProvider(host),
 		audio.WithStemResolver(audio.StemResolverFunc(func(ctx context.Context, songID string) (model.StemPaths, bool, error) {
 			entry, err := librarySvc.GetStemsCache(ctx, songID)
 			if err != nil || entry == nil {

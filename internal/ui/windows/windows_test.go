@@ -1073,12 +1073,19 @@ func TestStreamingQueueIntegrationAdvancesAcrossPreviewOnlyTracks(t *testing.T) 
 	sourceCaller := newFakeSource()
 	sourceCaller.mediaURL = mediaServer.URL + "/stream.wav"
 	library := &countingTrackLibrary{}
-	catalogService, err := catalog.New(catalog.Options{DataRoot: t.TempDir(), Source: sourceCaller, Library: library})
+	catalogService, err := catalog.New(catalog.Options{DataRoot: t.TempDir(), Source: sourceCaller, Library: library, AllowLoopbackHTTP: true})
 	if err != nil {
 		t.Fatal(err)
 	}
 	factory, players := audio.NewHeadlessPlayerFactory()
-	engine := audio.NewEngine(audio.MapSongResolver{}, audio.WithPlayerFactory(factory), audio.WithStreamingPreviewResolver(catalogService))
+	engine := audio.NewEngine(
+		audio.MapSongResolver{},
+		audio.WithPlayerFactory(factory),
+		audio.WithStreamingPreviewResolver(catalogService),
+		audio.WithStreamingMediaClientProvider(audio.StreamingMediaClientProviderFunc(func(string) (*http.Client, error) {
+			return mediaServer.Client(), nil
+		})),
+	)
 	defer engine.Close()
 	store, _ := newTestStore(&app.Services{Catalog: catalogService, Audio: engine})
 	source := streamingPreviewOnlyTestSource()
