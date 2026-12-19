@@ -1,4 +1,5 @@
 :root {
+  color-scheme: dark;
   --landing-bg: #08090a;
   --landing-panel: #0d0e10;
   --landing-raised: #121316;
@@ -6,6 +7,10 @@
   --landing-muted: #94969d;
   --landing-line: #202126;
   --landing-soft-line: #17181c;
+  --control-border: #6d7078;
+  --control-border-hover: #94969d;
+  --focus-ring: #7cb7ff;
+  --focus-ring-offset: #08090a;
   --landing-accent: #f2f3f5;
   --landing-gutter: 24px;
   --preview-stage-top: #08090b;
@@ -19,6 +24,7 @@
 }
 
 :root[data-theme="light"] {
+  color-scheme: light;
   --landing-bg: #f7f7f5;
   --landing-panel: #ffffff;
   --landing-raised: #f0f0ed;
@@ -26,6 +32,10 @@
   --landing-muted: #61636a;
   --landing-line: #dedfda;
   --landing-soft-line: #e8e8e4;
+  --control-border: #73757c;
+  --control-border-hover: #505259;
+  --focus-ring: #005fcc;
+  --focus-ring-offset: #ffffff;
   --landing-accent: #111214;
   /* Match landing-bg at the stage entry so hero → preview is seamless. */
   --preview-stage-top: #f7f7f5;
@@ -104,6 +114,13 @@ a {
   text-decoration: none;
 }
 
+.landing-site :is(a, button, [tabindex]:not([tabindex="-1"])):focus-visible,
+.document-site :is(a, button, [tabindex]:not([tabindex="-1"])):focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+  box-shadow: 0 0 0 2px var(--focus-ring-offset);
+}
+
 .content-width {
   width: min(1180px, calc(100% - var(--landing-gutter) * 2));
   margin-inline: auto;
@@ -167,7 +184,7 @@ a {
 
 .icon-button {
   height: 34px;
-  border: 1px solid var(--landing-line);
+  border: 1px solid var(--control-border);
   border-radius: 999px;
   display: inline-flex;
   align-items: center;
@@ -190,11 +207,7 @@ a {
 
 .icon-button:hover {
   color: var(--landing-text);
-  border-color: color-mix(
-    in srgb,
-    var(--landing-muted) 50%,
-    var(--landing-line)
-  );
+  border-color: var(--control-border-hover);
 }
 
 .pill {
@@ -242,9 +255,13 @@ a {
 }
 
 .pill-secondary {
-  border-color: var(--landing-line);
+  border-color: var(--control-border);
   color: var(--landing-text) !important;
   background: var(--landing-panel);
+}
+
+.pill-secondary:hover {
+  border-color: var(--control-border-hover);
 }
 
 .hero-copy {
@@ -1028,5 +1045,21 @@ a {
 
   .pill {
     transition: none;
+  }
+}
+
+@media (forced-colors: active) {
+  .landing-site :is(a, button, [tabindex]:not([tabindex="-1"])):focus-visible,
+  .document-site :is(a, button, [tabindex]:not([tabindex="-1"])):focus-visible {
+    outline: 2px solid Highlight;
+    outline-offset: 2px;
+    box-shadow: none;
+  }
+
+  .icon-button,
+  .icon-button:hover,
+  .pill-secondary,
+  .pill-secondary:hover {
+    border-color: ButtonBorder;
   }
 }
