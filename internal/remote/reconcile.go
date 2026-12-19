@@ -40,8 +40,8 @@ func (s *Service) recordReconcile(rt *libraryRuntime, progress model.RemoteRecon
 	}
 }
 
-func (s *Service) reconcileStatusLocked(rt *libraryRuntime, err error) error {
-	s.setStatusLocked(rt, StateOffline, err)
+func (s *Service) reconcileStatus(rt *libraryRuntime, err error) error {
+	s.setStatus(rt, StateOffline, err)
 	return err
 }
 
@@ -278,18 +278,14 @@ func (s *Service) reconcileRuntime(ctx context.Context, rt *libraryRuntime) erro
 	}
 	root, db, err := openReconcileDB(libraryRoot, liveDBPath(dbRoot))
 	if err != nil {
-		rt.mu.Lock()
-		defer rt.mu.Unlock()
-		return s.reconcileStatusLocked(rt, err)
+		return s.reconcileStatus(rt, err)
 	}
 	defer db.Close()
 
 	files, order, err := collectRemoteFiles(ctx, rt.store)
 	listingMissing := errors.Is(err, ErrNotFound)
 	if err != nil && !listingMissing {
-		rt.mu.Lock()
-		defer rt.mu.Unlock()
-		return s.reconcileStatusLocked(rt, err)
+		return s.reconcileStatus(rt, err)
 	}
 	if listingMissing {
 		files = map[string]ListedFile{}
@@ -433,8 +429,8 @@ func (s *Service) reconcileRuntime(ctx context.Context, rt *libraryRuntime) erro
 		rt.mu.Lock()
 		rt.state.MutationSeq++
 		rt.state.Dirty = true
-		err = s.publishRuntimeLocked(pubCtx, rt, false)
 		rt.mu.Unlock()
+		err = s.publishRuntimeSerialized(pubCtx, rt, false)
 		cancel()
 		if err != nil {
 			if scanErr != nil {
@@ -447,9 +443,7 @@ func (s *Service) reconcileRuntime(ctx context.Context, rt *libraryRuntime) erro
 		return scanErr
 	}
 	if importErr != nil {
-		rt.mu.Lock()
-		defer rt.mu.Unlock()
-		return s.reconcileStatusLocked(rt, importErr)
+		return s.reconcileStatus(rt, importErr)
 	}
 	progress.Finished = true
 	s.recordReconcile(rt, progress, &report)
