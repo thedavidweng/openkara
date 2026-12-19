@@ -399,7 +399,34 @@ func (h *Host) validateRegistryDocument(doc *registryDocument) error {
 	return nil
 }
 
-func (h *Host) refreshOne(ctx context.Context, entry *registryEntry) error {
+var errRegistryIdentity = errors.New("registry identity conflict")
+
+func registryBound(entry registryEntry) bool {
+	if entry.Official || entry.Document != nil || entry.RefreshedAt != nil {
+		return true
+	}
+	return entry.RegistryID != "" && entry.RegistryID != registryKey(entry.URL)
+}
+
+func validateRegistryIdentity(entry registryEntry, docRegistryID string, others []registryEntry) error {
+	if docRegistryID == OfficialRegistryID && (!entry.Official || entry.URL != OfficialRegistryURL) {
+		return fmt.Errorf("%w: registry_id %q is reserved for the official registry", errRegistryIdentity, OfficialRegistryID)
+	}
+	if entry.Official && docRegistryID != OfficialRegistryID {
+		return fmt.Errorf("%w: official registry must use registry_id %q", errRegistryIdentity, OfficialRegistryID)
+	}
+	if registryBound(entry) && docRegistryID != entry.RegistryID {
+		return fmt.Errorf("%w: registry_id changed from %q to %q", errRegistryIdentity, entry.RegistryID, docRegistryID)
+	}
+	for _, other := range others {
+		if other.URL != entry.URL && other.RegistryID == docRegistryID {
+			return fmt.Errorf("%w: registry_id %q is already registered by another registry", errRegistryIdentity, docRegistryID)
+		}
+	}
+	return nil
+}
+
+func (h *Host) refreshOne(ctx context.Context, entry *registryEntry, others []registryEntry) error {
 	body, err := h.fetchBytes(ctx, entry.URL, maxRegistryBytes)
 	if err == nil && int64(len(body)) > maxRegistryBytes {
 		err = errors.New("registry document too large")
@@ -408,6 +435,14 @@ func (h *Host) refreshOne(ctx context.Context, entry *registryEntry) error {
 		var doc registryDocument
 		if err = json.Unmarshal(body, &doc); err == nil {
 			err = h.validateRegistryDocument(&doc)
+		}
+		if err == nil {
+			if others == nil {
+				h.mu.RLock()
+				others = append([]registryEntry(nil), h.state.Registries...)
+				h.mu.RUnlock()
+			}
+			err = validateRegistryIdentity(*entry, doc.RegistryID, others)
 		}
 		if err == nil {
 			entry.Document = &doc
@@ -452,12 +487,20 @@ func (h *Host) AddRegistry(ctx context.Context, rawurl string) ([]model.SourceRe
 	}
 	h.mu.RUnlock()
 	entry := registryEntry{URL: rawurl, RegistryID: registryKey(rawurl)}
-	_ = h.refreshOne(ctx, &entry)
+	if err := h.refreshOne(ctx, &entry, nil); errors.Is(err, errRegistryIdentity) {
+		return nil, err
+	}
 	h.mu.Lock()
 	for _, existing := range h.state.Registries {
 		if existing.URL == rawurl {
 			h.mu.Unlock()
 			return h.ListRegistries(ctx)
+		}
+	}
+	if entry.Document != nil {
+		if err := validateRegistryIdentity(registryEntry{URL: rawurl, RegistryID: registryKey(rawurl)}, entry.Document.RegistryID, h.state.Registries); err != nil {
+			h.mu.Unlock()
+			return nil, err
 		}
 	}
 	h.state.Registries = append(h.state.Registries, entry)
@@ -495,7 +538,7 @@ func (h *Host) RefreshRegistries(ctx context.Context) ([]model.SourceRegistry, e
 	h.mu.RUnlock()
 	var firstErr error
 	for i := range snapshot {
-		if err := h.refreshOne(ctx, &snapshot[i]); err != nil && firstErr == nil {
+		if err := h.refreshOne(ctx, &snapshot[i], snapshot); err != nil && firstErr == nil {
 			firstErr = err
 		}
 	}
@@ -506,6 +549,15 @@ func (h *Host) RefreshRegistries(ctx context.Context) ([]model.SourceRegistry, e
 	}
 	for i := range h.state.Registries {
 		if updated, ok := byURL[h.state.Registries[i].URL]; ok {
+			if updated.Document != nil {
+				if err := validateRegistryIdentity(h.state.Registries[i], updated.Document.RegistryID, h.state.Registries); err != nil {
+					h.state.Registries[i].LastError = hostError("registry_unavailable", err.Error(), true)
+					if firstErr == nil {
+						firstErr = err
+					}
+					continue
+				}
+			}
 			h.state.Registries[i] = updated
 		}
 	}
@@ -723,7 +775,8 @@ func (h *Host) MarketEntries(ctx context.Context) ([]model.SourceMarketEntry, er
 					}
 				}
 			}
-			if stored, ok := h.state.Sources[pkg.SourceID]; ok && stored.PackageID == pkg.PackageID && stored.Active != nil {
+			expectedOwner := "registry:" + entry.RegistryID + "/" + pkg.PackageID
+			if stored, ok := h.state.Sources[pkg.SourceID]; ok && stored.RegistryID == entry.RegistryID && stored.PackageID == pkg.PackageID && stored.OwnerBinding == expectedOwner && stored.Active != nil {
 				item.Installed = &model.MarketInstall{Version: stored.Active.Manifest.Version, PinnedVersion: stored.PinnedVersion}
 				if stored.PinnedVersion == nil {
 					if selected := selectVersion(&pkg, nil); selected != nil && compareVersions(selected.Version, stored.Active.Manifest.Version) > 0 {
@@ -912,6 +965,66 @@ func sessionModel(sourceID string, session *pluginSession) model.StreamingSessio
 	return out
 }
 
+type storedCredentialEnvelope struct {
+	OwnerBinding string          `json:"owner_binding"`
+	Credentials  json.RawMessage `json:"credentials"`
+}
+
+func (h *Host) saveCredential(sourceID, ownerBinding string, raw json.RawMessage) error {
+	if ownerBinding == "" {
+		return errors.New("source has no owner binding")
+	}
+	if !json.Valid(raw) {
+		return errors.New("invalid credentials payload")
+	}
+	encoded, err := json.Marshal(storedCredentialEnvelope{
+		OwnerBinding: ownerBinding,
+		Credentials:  raw,
+	})
+	if err != nil {
+		return err
+	}
+	return h.credentials.Set("openkara-streaming", sourceID, string(encoded))
+}
+
+func (h *Host) loadCredential(sourceID string, stored storedSource) (any, bool) {
+	if stored.OwnerBinding == "" {
+		return nil, false
+	}
+	secret, err := h.credentials.Get("openkara-streaming", sourceID)
+	if err != nil || secret == "" {
+		return nil, false
+	}
+	var rawObj map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(secret), &rawObj); err == nil {
+		if _, hasOwner := rawObj["owner_binding"]; hasOwner {
+			var env storedCredentialEnvelope
+			if err := json.Unmarshal([]byte(secret), &env); err != nil || env.OwnerBinding == "" || env.OwnerBinding != stored.OwnerBinding {
+				_ = h.credentials.Delete("openkara-streaming", sourceID)
+				return nil, false
+			}
+			var creds any
+			if err := json.Unmarshal(env.Credentials, &creds); err != nil {
+				return nil, false
+			}
+			return creds, true
+		}
+	}
+	// Legacy un-enveloped credential from an older Go host: accept only if the
+	// installed source has not replaced a retired source with a different owner,
+	// and rewrite it into the owner-bound envelope format.
+	if stored.Retired != nil && stored.Retired.PreviousOwnerBinding != nil && *stored.Retired.PreviousOwnerBinding != stored.OwnerBinding {
+		_ = h.credentials.Delete("openkara-streaming", sourceID)
+		return nil, false
+	}
+	var creds any
+	if err := json.Unmarshal([]byte(secret), &creds); err != nil {
+		return nil, false
+	}
+	_ = h.saveCredential(sourceID, stored.OwnerBinding, json.RawMessage(secret))
+	return creds, true
+}
+
 func (h *Host) migrateTauriCredential(sourceID, ownerBinding string) {
 	if ownerBinding == "" {
 		return
@@ -942,7 +1055,7 @@ func (h *Host) migrateTauriCredential(sourceID, ownerBinding string) {
 	}
 	payload, err := json.Marshal(legacyCredentials)
 	if err == nil {
-		_ = h.credentials.Set("openkara-streaming", sourceID, string(payload))
+		_ = h.saveCredential(sourceID, ownerBinding, payload)
 	}
 }
 
@@ -954,15 +1067,15 @@ func (h *Host) Session(ctx context.Context, sourceID string) (model.StreamingSes
 	if !stored.Enabled {
 		return model.StreamingSession{SourceID: sourceID}, nil
 	}
-	h.migrateTauriCredential(sourceID, stored.OwnerBinding)
-	secret, err := h.credentials.Get("openkara-streaming", sourceID)
-	if err == nil && secret != "" {
-		var credentials any
-		if err := json.Unmarshal([]byte(secret), &credentials); err == nil {
-			var session pluginSession
-			if err := h.CallSource(ctx, sourceID, "session.restore", map[string]any{"credentials": credentials}, &session); err == nil {
-				return sessionModel(sourceID, &session), nil
-			}
+	creds, ok := h.loadCredential(sourceID, stored)
+	if !ok {
+		h.migrateTauriCredential(sourceID, stored.OwnerBinding)
+		creds, ok = h.loadCredential(sourceID, stored)
+	}
+	if ok {
+		var session pluginSession
+		if err := h.CallSource(ctx, sourceID, "session.restore", map[string]any{"credentials": creds}, &session); err == nil {
+			return sessionModel(sourceID, &session), nil
 		}
 	}
 	var described struct {
@@ -1013,7 +1126,11 @@ func (h *Host) PollSignIn(ctx context.Context, sourceID, challengeID string) (mo
 		session := sessionModel(sourceID, poll.Session)
 		result.Session = &session
 		if len(poll.Credentials) > 0 && string(poll.Credentials) != "null" {
-			if err := h.credentials.Set("openkara-streaming", sourceID, string(poll.Credentials)); err != nil {
+			stored, err := h.StoredSource(sourceID)
+			if err != nil {
+				return result, err
+			}
+			if err := h.saveCredential(sourceID, stored.OwnerBinding, poll.Credentials); err != nil {
 				return result, err
 			}
 		}
@@ -1063,7 +1180,11 @@ func (h *Host) CompleteWebSignIn(ctx context.Context, sourceID, challengeID stri
 		return model.StreamingSession{}, err
 	}
 	if len(completion.Credentials) > 0 && string(completion.Credentials) != "null" {
-		if err := h.credentials.Set("openkara-streaming", sourceID, string(completion.Credentials)); err != nil {
+		stored, err := h.StoredSource(sourceID)
+		if err != nil {
+			return model.StreamingSession{}, err
+		}
+		if err := h.saveCredential(sourceID, stored.OwnerBinding, completion.Credentials); err != nil {
 			return model.StreamingSession{}, err
 		}
 	}
