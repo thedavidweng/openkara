@@ -243,6 +243,46 @@ func (d *DB) GetSong(ctx context.Context, hash string) (*model.Song, error) {
 	return &songs[0], nil
 }
 
+func uniqueStrings(values []string) []string {
+	seen := make(map[string]bool, len(values))
+	unique := make([]string, 0, len(values))
+	for _, v := range values {
+		if !seen[v] {
+			seen[v] = true
+			unique = append(unique, v)
+		}
+	}
+	return unique
+}
+
+func sqlPlaceholders(count int) string {
+	return strings.TrimSuffix(strings.Repeat("?,", count), ",")
+}
+
+func (d *DB) GetSongsByHash(ctx context.Context, hashes []string) (map[string]model.Song, error) {
+	out := make(map[string]model.Song, len(hashes))
+	if len(hashes) == 0 {
+		return out, nil
+	}
+	unique := uniqueStrings(hashes)
+	const chunkSize = 200
+	for start := 0; start < len(unique); start += chunkSize {
+		chunk := unique[start:min(start+chunkSize, len(unique))]
+		args := make([]any, len(chunk))
+		for i, h := range chunk {
+			args[i] = h
+		}
+		songs, err := d.querySongs(ctx, `SELECT `+songColumns+` FROM songs WHERE hash IN (`+sqlPlaceholders(len(chunk))+`)`, args...)
+		if err != nil {
+			return nil, err
+		}
+		for _, s := range songs {
+			out[s.Hash] = s
+		}
+	}
+	return out, nil
+}
+
 type ArtworkRecord struct {
 	ArtworkThumbPath   *string
 	ArtworkPreviewPath *string
@@ -355,6 +395,80 @@ func (d *DB) CountCDGPathReferences(ctx context.Context, path string) (int, erro
 	return n, err
 }
 
+func (d *DB) ReferencedArtworkPaths(ctx context.Context, paths []string) (map[string]bool, error) {
+	referenced := make(map[string]bool)
+	if len(paths) == 0 {
+		return referenced, nil
+	}
+	unique := uniqueStrings(paths)
+	const chunkSize = 200
+	for start := 0; start < len(unique); start += chunkSize {
+		chunk := unique[start:min(start+chunkSize, len(unique))]
+		placeholders := sqlPlaceholders(len(chunk))
+		args := make([]any, 0, len(chunk)*2)
+		for _, p := range chunk {
+			args = append(args, p)
+		}
+		for _, p := range chunk {
+			args = append(args, p)
+		}
+		rows, err := d.QueryContext(ctx,
+			`SELECT artwork_thumb_path FROM songs WHERE artwork_thumb_path IN (`+placeholders+`)
+			UNION
+			SELECT artwork_preview_path FROM songs WHERE artwork_preview_path IN (`+placeholders+`)`,
+			args...,
+		)
+		if err != nil {
+			return nil, err
+		}
+		for rows.Next() {
+			var p string
+			if err := rows.Scan(&p); err != nil {
+				_ = rows.Close()
+				return nil, err
+			}
+			referenced[p] = true
+		}
+		if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+			return nil, err
+		}
+	}
+	return referenced, nil
+}
+
+func (d *DB) ReferencedCDGPaths(ctx context.Context, paths []string) (map[string]bool, error) {
+	referenced := make(map[string]bool)
+	if len(paths) == 0 {
+		return referenced, nil
+	}
+	unique := uniqueStrings(paths)
+	const chunkSize = 200
+	for start := 0; start < len(unique); start += chunkSize {
+		chunk := unique[start:min(start+chunkSize, len(unique))]
+		placeholders := sqlPlaceholders(len(chunk))
+		args := make([]any, len(chunk))
+		for i, p := range chunk {
+			args[i] = p
+		}
+		rows, err := d.QueryContext(ctx, `SELECT DISTINCT cdg_path FROM songs WHERE cdg_path IN (`+placeholders+`)`, args...)
+		if err != nil {
+			return nil, err
+		}
+		for rows.Next() {
+			var p string
+			if err := rows.Scan(&p); err != nil {
+				_ = rows.Close()
+				return nil, err
+			}
+			referenced[p] = true
+		}
+		if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+			return nil, err
+		}
+	}
+	return referenced, nil
+}
+
 const deletedMediaMetaPrefix = "deleted_media/"
 
 func (d *DB) DeleteSongRowExcludingMedia(ctx context.Context, hash, objectPath string) error {
@@ -385,12 +499,81 @@ func (d *DB) DeletedMediaHash(ctx context.Context, objectPath string) (string, e
 }
 
 func (d *DB) DeleteSongRow(ctx context.Context, hash string) error {
-	if _, err := d.ExecContext(ctx, `DELETE FROM stems WHERE song_hash=?`, hash); err != nil {
+	return d.WithTx(ctx, func(tx *sql.Tx) error {
+		if _, err := tx.ExecContext(ctx, `DELETE FROM stems WHERE song_hash=?`, hash); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `DELETE FROM lyrics WHERE song_hash=?`, hash); err != nil {
+			return err
+		}
+		_, err := tx.ExecContext(ctx, `DELETE FROM songs WHERE hash=?`, hash)
 		return err
+	})
+}
+
+type DeleteSongRowItem struct {
+	Hash              string
+	ExcludedMediaPath string
+}
+
+func deleteSongHashesTx(ctx context.Context, tx *sql.Tx, uniqueHashes []string) error {
+	const chunkSize = 200
+	for start := 0; start < len(uniqueHashes); start += chunkSize {
+		chunk := uniqueHashes[start:min(start+chunkSize, len(uniqueHashes))]
+		placeholders := sqlPlaceholders(len(chunk))
+		args := make([]any, len(chunk))
+		for i, h := range chunk {
+			args[i] = h
+		}
+		if _, err := tx.ExecContext(ctx, `DELETE FROM stems WHERE song_hash IN (`+placeholders+`)`, args...); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `DELETE FROM lyrics WHERE song_hash IN (`+placeholders+`)`, args...); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `DELETE FROM songs WHERE hash IN (`+placeholders+`)`, args...); err != nil {
+			return err
+		}
 	}
-	if _, err := d.ExecContext(ctx, `DELETE FROM lyrics WHERE song_hash=?`, hash); err != nil {
-		return err
+	return nil
+}
+
+func (d *DB) DeleteSongRows(ctx context.Context, hashes []string) error {
+	if len(hashes) == 0 {
+		return nil
 	}
-	_, err := d.ExecContext(ctx, `DELETE FROM songs WHERE hash=?`, hash)
-	return err
+	unique := uniqueStrings(hashes)
+	return d.WithTx(ctx, func(tx *sql.Tx) error {
+		return deleteSongHashesTx(ctx, tx, unique)
+	})
+}
+
+func (d *DB) DeleteSongRowsBatch(ctx context.Context, items []DeleteSongRowItem) error {
+	if len(items) == 0 {
+		return nil
+	}
+	hashes := make([]string, 0, len(items))
+	excluded := make([]DeleteSongRowItem, 0)
+	for _, item := range items {
+		hashes = append(hashes, item.Hash)
+		if item.ExcludedMediaPath != "" {
+			excluded = append(excluded, item)
+		}
+	}
+	unique := uniqueStrings(hashes)
+	return d.WithTx(ctx, func(tx *sql.Tx) error {
+		const chunkSize = 200
+		for start := 0; start < len(excluded); start += chunkSize {
+			chunk := excluded[start:min(start+chunkSize, len(excluded))]
+			values := strings.TrimSuffix(strings.Repeat("(?,?),", len(chunk)), ",")
+			args := make([]any, 0, len(chunk)*2)
+			for _, item := range chunk {
+				args = append(args, deletedMediaMetaPrefix+item.ExcludedMediaPath, item.Hash)
+			}
+			if _, err := tx.ExecContext(ctx, `INSERT OR REPLACE INTO library_meta(key,value) VALUES `+values, args...); err != nil {
+				return err
+			}
+		}
+		return deleteSongHashesTx(ctx, tx, unique)
+	})
 }

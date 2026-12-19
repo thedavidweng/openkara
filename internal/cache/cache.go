@@ -95,15 +95,18 @@ func (d *DB) Migrate(ctx context.Context) error {
 	if err := d.QueryRowContext(ctx, `PRAGMA user_version`).Scan(&version); err != nil {
 		return err
 	}
+	if version == currentSchemaVersion {
+		if err := d.ensureAssetPathIndexesIfMissing(ctx); err != nil {
+			return err
+		}
+		d.ftsAvailable = true
+		return nil
+	}
 	var songTables int
 	if err := d.QueryRowContext(ctx, `SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='songs'`).Scan(&songTables); err != nil {
 		return err
 	}
 	hadSongsTable := songTables != 0
-	if version == currentSchemaVersion {
-		d.ftsAvailable = true
-		return nil
-	}
 	base := `CREATE TABLE IF NOT EXISTS songs (hash TEXT PRIMARY KEY, file_path TEXT, title TEXT, artist TEXT, album TEXT, duration_ms INTEGER, imported_at INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS stems (song_hash TEXT PRIMARY KEY REFERENCES songs(hash), vocals_path TEXT NOT NULL, accomp_path TEXT NOT NULL, separated_at INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS lyrics (song_hash TEXT PRIMARY KEY REFERENCES songs(hash), lrc TEXT NOT NULL, source TEXT NOT NULL, offset_ms INTEGER NOT NULL DEFAULT 0, fetched_at INTEGER NOT NULL);
@@ -162,6 +165,9 @@ CREATE TABLE IF NOT EXISTS playable_matches (source TEXT NOT NULL, remote_track_
 		return fmt.Errorf("apply later migration: %w", err)
 	}
 	if err := d.addColumn(ctx, `ALTER TABLE lyrics ADD COLUMN word_timed_checked_at INTEGER`); err != nil {
+		return err
+	}
+	if err := d.ensureAssetPathIndexes(ctx); err != nil {
 		return err
 	}
 	legacy, err := d.hasLegacyBlobs(ctx)
@@ -366,4 +372,27 @@ func (d *DB) migrateLegacySongs(ctx context.Context) error {
 		_, _ = d.ExecContext(context.Background(), `ROLLBACK; PRAGMA foreign_keys = ON;`)
 	}
 	return err
+}
+
+const assetPathIndexesSQL = `CREATE INDEX IF NOT EXISTS idx_songs_artwork_thumb_path ON songs(artwork_thumb_path) WHERE artwork_thumb_path IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_songs_artwork_preview_path ON songs(artwork_preview_path) WHERE artwork_preview_path IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_songs_cdg_path ON songs(cdg_path) WHERE cdg_path IS NOT NULL;`
+
+func (d *DB) ensureAssetPathIndexes(ctx context.Context) error {
+	if _, err := d.ExecContext(ctx, assetPathIndexesSQL); err != nil {
+		return fmt.Errorf("create song asset path indexes: %w", err)
+	}
+	return nil
+}
+
+func (d *DB) ensureAssetPathIndexesIfMissing(ctx context.Context) error {
+	var count int
+	err := d.QueryRowContext(ctx, `SELECT COUNT(*) FROM sqlite_master WHERE type='index' AND name IN ('idx_songs_artwork_thumb_path','idx_songs_artwork_preview_path','idx_songs_cdg_path')`).Scan(&count)
+	if err != nil {
+		return err
+	}
+	if count == 3 {
+		return nil
+	}
+	return d.ensureAssetPathIndexes(ctx)
 }

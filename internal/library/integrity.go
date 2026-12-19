@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync"
 
 	"github.com/thedavidweng/openkara/internal/cache"
 	"github.com/thedavidweng/openkara/internal/model"
@@ -18,40 +19,84 @@ func (s *Service) DeleteSongs(ctx context.Context, ids []string) (model.DeleteSo
 		return model.DeleteSongsResult{}, e
 	}
 	res := model.DeleteSongsResult{DeletedSongIDs: []string{}, Failed: []model.DeleteSongsFailure{}}
+	if len(ids) == 0 {
+		return res, nil
+	}
+	songsByHash, err := db.GetSongsByHash(ctx, ids)
+	if err != nil {
+		for _, id := range ids {
+			res.Failed = append(res.Failed, model.DeleteSongsFailure{SongID: id, Error: &model.CommandError{Code: model.ErrDatabaseUnavailable, Message: err.Error(), Retryable: true, Fallback: model.FallbackRefreshLibrary}})
+		}
+		return res, nil
+	}
+
+	foundSongs := make([]model.Song, 0, len(ids))
+	foundHashes := make([]string, 0, len(ids))
+	seen := make(map[string]bool, len(ids))
 	for _, id := range ids {
-		song, err := db.GetSong(ctx, id)
-		if err != nil || song == nil {
+		if seen[id] {
 			res.Failed = append(res.Failed, model.DeleteSongsFailure{SongID: id, Error: &model.CommandError{Code: model.ErrSongNotFound, Message: "song not found", Fallback: model.FallbackRefreshLibrary}})
 			continue
 		}
-		art, _ := db.GetArtworkRecord(ctx, id)
+		song, ok := songsByHash[id]
+		if !ok {
+			res.Failed = append(res.Failed, model.DeleteSongsFailure{SongID: id, Error: &model.CommandError{Code: model.ErrSongNotFound, Message: "song not found", Fallback: model.FallbackRefreshLibrary}})
+			continue
+		}
+		seen[id] = true
+		foundSongs = append(foundSongs, song)
+		foundHashes = append(foundHashes, id)
+	}
+
+	var stemsByHash map[string]cache.StemCacheEntry
+	if library.Kind == model.LibraryKindRemote && s.remoteObjectDeletionQueue != nil && len(foundHashes) > 0 {
+		stemsByHash, _ = db.GetStemsBySongHashes(ctx, foundHashes)
+	}
+
+	eligible := make([]model.Song, 0, len(foundSongs))
+	batchItems := make([]cache.DeleteSongRowItem, 0, len(foundSongs))
+	for _, song := range foundSongs {
 		if library.Kind == model.LibraryKindRemote && s.remoteObjectDeletionQueue != nil {
-			if err := s.remoteObjectDeletionQueue(ctx, library.ID, remoteDeletionPathsForSong(ctx, db, song)); err != nil {
-				res.Failed = append(res.Failed, model.DeleteSongsFailure{SongID: id, Error: &model.CommandError{Code: model.ErrRemoteRepositoryUnavailable, Message: err.Error(), Retryable: true, Fallback: model.FallbackRefreshLibrary}})
+			var stems *cache.StemCacheEntry
+			if st, ok := stemsByHash[song.Hash]; ok {
+				stems = &st
+			}
+			if err := s.remoteObjectDeletionQueue(ctx, library.ID, remoteDeletionPathsForSong(&song, stems)); err != nil {
+				res.Failed = append(res.Failed, model.DeleteSongsFailure{SongID: song.Hash, Error: &model.CommandError{Code: model.ErrRemoteRepositoryUnavailable, Message: err.Error(), Retryable: true, Fallback: model.FallbackRefreshLibrary}})
 				continue
 			}
 		}
-		var deleteErr error
+		item := cache.DeleteSongRowItem{Hash: song.Hash}
 		if library.Kind == model.LibraryKindRemote && song.FilePath != nil && strings.HasPrefix(*song.FilePath, "media/") {
-			deleteErr = db.DeleteSongRowExcludingMedia(ctx, id, *song.FilePath)
-		} else {
-			deleteErr = db.DeleteSongRow(ctx, id)
+			item.ExcludedMediaPath = *song.FilePath
 		}
-		if deleteErr != nil {
-			res.Failed = append(res.Failed, model.DeleteSongsFailure{SongID: id, Error: &model.CommandError{Code: model.ErrDatabaseUnavailable, Message: deleteErr.Error(), Retryable: true, Fallback: model.FallbackRefreshLibrary}})
-			continue
+		eligible = append(eligible, song)
+		batchItems = append(batchItems, item)
+	}
+
+	if len(batchItems) > 0 {
+		if deleteErr := db.DeleteSongRowsBatch(ctx, batchItems); deleteErr != nil {
+			for _, song := range eligible {
+				res.Failed = append(res.Failed, model.DeleteSongsFailure{SongID: song.Hash, Error: &model.CommandError{Code: model.ErrDatabaseUnavailable, Message: deleteErr.Error(), Retryable: true, Fallback: model.FallbackRefreshLibrary}})
+			}
+			return res, nil
 		}
-		if song.FilePath != nil {
-			_ = os.Remove(root.Resolve(*song.FilePath))
+		artworkPaths := make([]string, 0, len(eligible)*2)
+		seenArtwork := make(map[string]bool, len(eligible)*2)
+		for _, song := range eligible {
+			if song.FilePath != nil {
+				_ = os.Remove(root.Resolve(*song.FilePath))
+			}
+			if song.CdgPath != nil {
+				_ = os.Remove(root.Resolve(*song.CdgPath))
+			}
+			if isSafeStemHash(song.Hash) {
+				_ = os.RemoveAll(filepath.Join(root.Path(), "stems", song.Hash))
+			}
+			artworkPaths = appendUniqueSongArtworkPaths(artworkPaths, seenArtwork, &song)
+			res.DeletedSongIDs = append(res.DeletedSongIDs, song.Hash)
 		}
-		if song.CdgPath != nil {
-			_ = os.Remove(root.Resolve(*song.CdgPath))
-		}
-		if isSafeStemHash(id) {
-			_ = os.RemoveAll(filepath.Join(root.Path(), "stems", id))
-		}
-		cleanupUnreferencedArtwork(ctx, root, db, art)
-		res.DeletedSongIDs = append(res.DeletedSongIDs, id)
+		cleanupUnreferencedArtworkPaths(ctx, root, db, artworkPaths)
 	}
 	if len(res.DeletedSongIDs) > 0 {
 		_ = db.RecordMutation(ctx)
@@ -105,17 +150,40 @@ func resolveManagedPathNoSymlinksCached(root *Root, rel string, allowed map[stri
 	return current, nil
 }
 
-func cleanupUnreferencedArtwork(ctx context.Context, root *Root, db *cache.DB, art *cache.ArtworkRecord) {
-	if art == nil {
-		return
+func appendUniqueSongArtworkPaths(out []string, seen map[string]bool, song *model.Song) []string {
+	if song == nil {
+		return out
 	}
-	for _, p := range []*string{art.ArtworkThumbPath, art.ArtworkPreviewPath} {
-		if p != nil {
-			n, _ := db.CountArtworkPathReferences(ctx, *p)
-			_ = DeleteArtworkIfUnreferenced(root, *p, n > 0)
+	if song.ArtworkThumbPath != nil {
+		if p := *song.ArtworkThumbPath; strings.TrimSpace(p) != "" && !seen[p] {
+			seen[p] = true
+			out = append(out, p)
 		}
 	}
+	if strings.TrimSpace(song.ArtworkPreviewPath) != "" && !seen[song.ArtworkPreviewPath] {
+		seen[song.ArtworkPreviewPath] = true
+		out = append(out, song.ArtworkPreviewPath)
+	}
+	return out
 }
+
+func cleanupUnreferencedArtworkPaths(ctx context.Context, root *Root, db *cache.DB, paths []string) {
+	if len(paths) == 0 {
+		return
+	}
+	referenced, err := db.ReferencedArtworkPaths(ctx, paths)
+	if err != nil {
+		return
+	}
+	for _, p := range paths {
+		if strings.TrimSpace(p) == "" {
+			continue
+		}
+		_ = DeleteArtworkIfUnreferenced(root, p, referenced[p])
+	}
+}
+
+const maxRemoteExistsWorkers = 8
 
 func (s *Service) RemoveMissingLibraryEntries(ctx context.Context, hashes []string) (model.IntegrityCleanupResult, error) {
 	root, db, library, e := s.activeWithLibrary()
@@ -123,67 +191,139 @@ func (s *Service) RemoveMissingLibraryEntries(ctx context.Context, hashes []stri
 		return model.IntegrityCleanupResult{}, e
 	}
 	cloudRemote := library.Kind == model.LibraryKindRemote && s.remoteObjectExists != nil
-	unique := append([]string(nil), hashes...)
-	sort.Strings(unique)
 	result := model.IntegrityCleanupResult{DeletedSongHashes: []string{}, SkippedSongHashes: []string{}}
-	seen := map[string]bool{}
-	primary := map[string]bool{"media": true, "media-g": true}
-	cdgdirs := map[string]bool{"media-g": true}
-	for _, hash := range unique {
+	seen := make(map[string]bool, len(hashes))
+	unique := make([]string, 0, len(hashes))
+	for _, hash := range hashes {
 		if hash == "" || seen[hash] {
 			continue
 		}
 		seen[hash] = true
-		song, err := db.GetSong(ctx, hash)
-		if err != nil {
-			return result, err
-		}
-		if song == nil || song.IsRemote() {
-			result.SkippedSongHashes = append(result.SkippedSongHashes, hash)
-			continue
-		}
-		broken := song.FilePath == nil || !validManagedPath(*song.FilePath, primary)
-		if !broken {
-			if cloudRemote {
-				exists, err := s.remoteObjectExists(ctx, library.ID, *song.FilePath)
-				if err != nil {
-					return result, err
-				}
-				broken = !exists
-			} else {
-				path, err := resolveManagedPathNoSymlinks(root, *song.FilePath, primary)
-				if err != nil {
-					broken = true
-				} else {
-					st, err := os.Lstat(path)
-					broken = err != nil || !st.Mode().IsRegular() || st.Mode()&os.ModeSymlink != 0 || st.Size() == 0
-				}
-			}
-		}
-		if !broken {
-			result.SkippedSongHashes = append(result.SkippedSongHashes, hash)
-			continue
-		}
-		art, _ := db.GetArtworkRecord(ctx, hash)
-		cdgPath := ""
-		if song.CdgPath != nil {
-			cdgPath = *song.CdgPath
-		}
-		if err := db.DeleteSongRow(ctx, hash); err != nil {
-			return result, err
-		}
-		if isSafeStemHash(hash) {
-			_ = os.RemoveAll(filepath.Join(root.Path(), "stems", hash))
-		}
-		cleanupUnreferencedArtwork(ctx, root, db, art)
-		if cdgPath != "" && validManagedPath(cdgPath, cdgdirs) {
-			if n, err := db.CountCDGPathReferences(ctx, cdgPath); err == nil && n == 0 {
-				_ = removeOptionalManagedFile(root, cdgPath, cdgdirs)
-			}
-		}
-		result.DeletedSongHashes = append(result.DeletedSongHashes, hash)
+		unique = append(unique, hash)
 	}
-	if len(result.DeletedSongHashes) > 0 {
+	sort.Strings(unique)
+	if len(unique) == 0 {
+		return result, nil
+	}
+
+	songsByHash, err := db.GetSongsByHash(ctx, unique)
+	if err != nil {
+		return result, err
+	}
+
+	primary := map[string]bool{"media": true, "media-g": true}
+	cdgdirs := map[string]bool{"media-g": true}
+	broken := make([]bool, len(unique))
+	type remoteCheckJob struct {
+		index    int
+		filePath string
+	}
+	var remoteJobs []remoteCheckJob
+	lstatCache := managedPathLstatCache{}
+
+	for i, hash := range unique {
+		song, ok := songsByHash[hash]
+		if !ok || song.IsRemote() {
+			continue
+		}
+		if song.FilePath == nil || !validManagedPath(*song.FilePath, primary) {
+			broken[i] = true
+			continue
+		}
+		if cloudRemote {
+			remoteJobs = append(remoteJobs, remoteCheckJob{index: i, filePath: *song.FilePath})
+			continue
+		}
+		path, err := resolveManagedPathNoSymlinksCached(root, *song.FilePath, primary, lstatCache)
+		if err != nil {
+			broken[i] = true
+			continue
+		}
+		st, err := lstatManagedPath(lstatCache, path)
+		broken[i] = err != nil || !st.Mode().IsRegular() || st.Mode()&os.ModeSymlink != 0 || st.Size() == 0
+	}
+
+	if len(remoteJobs) > 0 {
+		checkCtx, cancel := context.WithCancel(ctx)
+		defer cancel()
+		workers := min(maxRemoteExistsWorkers, len(remoteJobs))
+		jobsCh := make(chan remoteCheckJob, len(remoteJobs))
+		for _, job := range remoteJobs {
+			jobsCh <- job
+		}
+		close(jobsCh)
+
+		var (
+			wg       sync.WaitGroup
+			errOnce  sync.Once
+			firstErr error
+		)
+		wg.Add(workers)
+		for range workers {
+			go func() {
+				defer wg.Done()
+				for job := range jobsCh {
+					if checkCtx.Err() != nil {
+						return
+					}
+					exists, err := s.remoteObjectExists(checkCtx, library.ID, job.filePath)
+					if err != nil {
+						errOnce.Do(func() {
+							firstErr = err
+							cancel()
+						})
+						return
+					}
+					broken[job.index] = !exists
+				}
+			}()
+		}
+		wg.Wait()
+		if firstErr != nil {
+			return result, firstErr
+		}
+	}
+
+	brokenHashes := make([]string, 0)
+	brokenSongs := make([]model.Song, 0)
+	for i, hash := range unique {
+		if broken[i] {
+			brokenHashes = append(brokenHashes, hash)
+			brokenSongs = append(brokenSongs, songsByHash[hash])
+		} else {
+			result.SkippedSongHashes = append(result.SkippedSongHashes, hash)
+		}
+	}
+
+	if len(brokenHashes) > 0 {
+		if err := db.DeleteSongRows(ctx, brokenHashes); err != nil {
+			return result, err
+		}
+		artworkPaths := make([]string, 0, len(brokenSongs)*2)
+		seenArtwork := make(map[string]bool, len(brokenSongs)*2)
+		cdgPaths := make([]string, 0)
+		seenCDG := make(map[string]bool)
+		for _, song := range brokenSongs {
+			if isSafeStemHash(song.Hash) {
+				_ = os.RemoveAll(filepath.Join(root.Path(), "stems", song.Hash))
+			}
+			artworkPaths = appendUniqueSongArtworkPaths(artworkPaths, seenArtwork, &song)
+			if song.CdgPath != nil && *song.CdgPath != "" && validManagedPath(*song.CdgPath, cdgdirs) && !seenCDG[*song.CdgPath] {
+				seenCDG[*song.CdgPath] = true
+				cdgPaths = append(cdgPaths, *song.CdgPath)
+			}
+		}
+		cleanupUnreferencedArtworkPaths(ctx, root, db, artworkPaths)
+		if len(cdgPaths) > 0 {
+			if referencedCDG, err := db.ReferencedCDGPaths(ctx, cdgPaths); err == nil {
+				for _, cdgPath := range cdgPaths {
+					if !referencedCDG[cdgPath] {
+						_ = removeOptionalManagedFile(root, cdgPath, cdgdirs)
+					}
+				}
+			}
+		}
+		result.DeletedSongHashes = brokenHashes
 		_ = db.RecordMutation(ctx)
 		s.publish("integrity-cleanup")
 	}
@@ -355,20 +495,18 @@ func appendPortableObjectPath(out []string, seen map[string]bool, value *string)
 	return out
 }
 
-func remoteDeletionPathsForSong(ctx context.Context, db *cache.DB, song *model.Song) []string {
+func remoteDeletionPathsForSong(song *model.Song, stems *cache.StemCacheEntry) []string {
 	seen := map[string]bool{}
 	out := appendPortableObjectPath(nil, seen, song.FilePath)
 	out = appendPortableObjectPath(out, seen, song.CdgPath)
-	if stems, err := db.GetStems(ctx, song.Hash); err == nil && stems != nil {
+	if stems != nil {
 		out = appendPortableObjectPath(out, seen, &stems.VocalsPath)
 		out = appendPortableObjectPath(out, seen, &stems.AccompPath)
 		out = appendPortableObjectPath(out, seen, stems.DrumsPath)
 		out = appendPortableObjectPath(out, seen, stems.BassPath)
 		out = appendPortableObjectPath(out, seen, stems.OtherPath)
 	}
-	if art, err := db.GetArtworkRecord(ctx, song.Hash); err == nil && art != nil {
-		out = appendPortableObjectPath(out, seen, art.ArtworkThumbPath)
-		out = appendPortableObjectPath(out, seen, art.ArtworkPreviewPath)
-	}
+	out = appendPortableObjectPath(out, seen, song.ArtworkThumbPath)
+	out = appendPortableObjectPath(out, seen, &song.ArtworkPreviewPath)
 	return out
 }

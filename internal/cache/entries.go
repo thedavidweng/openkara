@@ -111,6 +111,37 @@ func (d *DB) GetStems(ctx context.Context, hash string) (*StemCacheEntry, error)
 	}
 	return &e, nil
 }
+func (d *DB) GetStemsBySongHashes(ctx context.Context, hashes []string) (map[string]StemCacheEntry, error) {
+	out := make(map[string]StemCacheEntry, len(hashes))
+	if len(hashes) == 0 {
+		return out, nil
+	}
+	unique := uniqueStrings(hashes)
+	const chunkSize = 200
+	for start := 0; start < len(unique); start += chunkSize {
+		chunk := unique[start:min(start+chunkSize, len(unique))]
+		args := make([]any, len(chunk))
+		for i, h := range chunk {
+			args[i] = h
+		}
+		rows, err := d.QueryContext(ctx, `SELECT song_hash,vocals_path,accomp_path,separated_at,drums_path,bass_path,other_path,COALESCE(model_variant,'htdemucs') FROM stems WHERE song_hash IN (`+sqlPlaceholders(len(chunk))+`)`, args...)
+		if err != nil {
+			return nil, err
+		}
+		for rows.Next() {
+			var e StemCacheEntry
+			if err := rows.Scan(&e.SongHash, &e.VocalsPath, &e.AccompPath, &e.SeparatedAt, &e.DrumsPath, &e.BassPath, &e.OtherPath, &e.ModelVariant); err != nil {
+				_ = rows.Close()
+				return nil, err
+			}
+			out[e.SongHash] = e
+		}
+		if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+			return nil, err
+		}
+	}
+	return out, nil
+}
 func (d *DB) ListStems(ctx context.Context) ([]StemCacheEntry, error) {
 	rows, err := d.QueryContext(ctx, `SELECT song_hash,vocals_path,accomp_path,separated_at,drums_path,bass_path,other_path,COALESCE(model_variant,'htdemucs') FROM stems`)
 	if err != nil {
