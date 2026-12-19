@@ -283,7 +283,7 @@ func TestCenteredWordRomanColumnsExpandWideRomans(t *testing.T) {
 		ui.Box().Style(style.Width(500), style.Height(100)).Children(func() {
 			ui.RichText(func() {
 				for i := range line.Words {
-					views = append(views, lyricWordRomanColumn(store, theme, line.Words[i:i+1], &romans[i], lyricLineFuture, lyricsViewKey{}, 32, 19))
+					views = append(views, lyricWordRomanColumn(theme, line.Words[i:i+1], &romans[i], func() lyricLineVisualState { return lyricLineFuture }, lyricsViewKey{}, 32, 19))
 				}
 			}).Style(style.Width(style.Fill), style.TextAlign(style.Center), karaokeTextAttrs(32))
 		})
@@ -1648,6 +1648,285 @@ func TestBlankLyricLineKeepsOnlyItsPadding(t *testing.T) {
 	// 16 px from its neighbours (32 px type at the default size).
 	if want := float32(2*0.42*32 + 16); math.Abs(float64(overBlank-pitch-want)) > 0.5 {
 		t.Fatalf("blank line adds %v, want %v", overBlank-pitch, want)
+	}
+}
+
+func cropPixels(img *image.RGBA, r ui.Rect) []byte {
+	b := img.Bounds()
+	x0 := max(b.Min.X, int(math.Floor(float64(r.X))))
+	y0 := max(b.Min.Y, int(math.Floor(float64(r.Y))))
+	x1 := min(b.Max.X, int(math.Ceil(float64(r.X+r.W))))
+	y1 := min(b.Max.Y, int(math.Ceil(float64(r.Y+r.H))))
+	if x1 <= x0 || y1 <= y0 {
+		return nil
+	}
+	out := make([]byte, 0, (x1-x0)*(y1-y0)*4)
+	for y := y0; y < y1; y++ {
+		off := img.PixOffset(x0, y)
+		out = append(out, img.Pix[off:off+(x1-x0)*4]...)
+	}
+	return out
+}
+
+func TestLyricsTransitionsKeepScrollMountedAndUpdateInPlace(t *testing.T) {
+	store, _ := newStageTestStore(nil)
+	songID := "song-mounted-transitions"
+	setPlaying(store, songID, 0, 30000)
+	store.PlaybackPositionMS.Set(0)
+	store.LyricsAlign.Set(config.LyricsAlignmentCenter)
+	store.LyricsBlur.Set(true)
+	store.LyricsRomanization.Set(false)
+
+	lines := []model.LyricLine{
+		{
+			TimeMS: 1000,
+			Text:   "first swept lyric",
+			Words: []model.LyricWord{
+				{TimeMS: 1000, EndMS: 1300, Text: "first"},
+				{TimeMS: 1300, EndMS: 1650, Text: "swept"},
+				{TimeMS: 1650, EndMS: 2000, Text: "lyric"},
+			},
+		},
+		{
+			TimeMS: 2000,
+			Text:   "second backed lyric",
+			Words: []model.LyricWord{
+				{TimeMS: 2000, EndMS: 2300, Text: "second"},
+				{TimeMS: 2300, EndMS: 2650, Text: "backed"},
+				{TimeMS: 2650, EndMS: 3000, Text: "lyric"},
+			},
+			BgWords: []model.LyricWord{
+				{TimeMS: 2100, EndMS: 2400, Text: "echo"},
+				{TimeMS: 2400, EndMS: 2800, Text: "backing"},
+			},
+		},
+		{TimeMS: 3000, Text: "third plain timed lyric"},
+		{TimeMS: 4000, Text: "fourth plain timed lyric"},
+		{TimeMS: 5000, Text: "fifth plain timed lyric"},
+		{TimeMS: 6000, Text: "sixth plain timed lyric"},
+	}
+	store.Lyrics.Set(&model.LyricsDocument{SongID: songID, Timing: model.LyricsTimingWord, Lines: lines})
+
+	tt := ui.NewTester(func() { LyricsPanel(store) }, 1000, 700)
+	defer tt.Close()
+	tt.SetReduceMotion(true)
+	settle := func() {
+		t.Helper()
+		for range 4 {
+			tt.Frame()
+		}
+		tt.Advance(time.Second)
+		tt.Frame()
+	}
+	settle()
+
+	// Before first timed line (active == -1): no background words mounted and line 0 is inactive (scaled 0.97).
+	if tt.HasExactText("echo backing") {
+		t.Fatal("background words mounted before any line is active")
+	}
+	line0FutureWidth := visualBounds(t, tt, "first swept lyric").W
+
+	// Transition -1 -> 0: scroll container and line widgets stay mounted (0 new nodes).
+	madeBefore := tt.Stats().Made
+	store.PlaybackPositionMS.Set(1050)
+	settle()
+	if got := tt.Stats().Made; got != madeBefore {
+		t.Fatalf("line transition -1 -> 0 rebuilt widgets: made %d -> %d", madeBefore, got)
+	}
+	line0Active := visualBounds(t, tt, "first swept lyric")
+	if line0Active.W <= line0FutureWidth*1.01 {
+		t.Fatalf("active line did not scale up from inactive 0.97: future width %v, active width %v", line0FutureWidth, line0Active.W)
+	}
+	if center := line0Active.Y + line0Active.H/2; center < 700*0.42 || center > 700*0.48 {
+		t.Fatalf("line 0 active center y = %v, want optical-center band 294…336", center)
+	}
+
+	// Word sweep updates line 0 pixels in place without creating nodes.
+	sweepStartPixels := cropPixels(tt.Image(), line0Active)
+	store.PlaybackPositionMS.Set(1950)
+	tt.Frame()
+	if got := tt.Stats().Made; got != madeBefore {
+		t.Fatalf("word sweep tick created nodes: made %d -> %d", madeBefore, got)
+	}
+	sweepEndPixels := cropPixels(tt.Image(), line0Active)
+	if string(sweepStartPixels) == string(sweepEndPixels) {
+		t.Fatal("active word-timed line did not update pixels during karaoke word sweep")
+	}
+
+	// Transition 0 -> 1 (line 1 has BgWords): only the single BgWords text node mounts.
+	madeBeforeBg := tt.Stats().Made
+	layersBefore := tt.Stats().Layers
+	store.PlaybackPositionMS.Set(2050)
+	settle()
+	if !tt.HasExactText("echo backing") {
+		t.Fatal("background words did not mount when line 1 became active")
+	}
+	if delta := tt.Stats().Made - madeBeforeBg; delta > 2 {
+		t.Fatalf("line transition 0 -> 1 rebuilt scroll/lines instead of only mounting BgWords: made delta %d", delta)
+	}
+	if tt.Stats().Layers <= layersBefore {
+		t.Fatalf("expected blur layers to update on active line transition: layers %d -> %d", layersBefore, tt.Stats().Layers)
+	}
+	line0Past := visualBounds(t, tt, "first swept lyric")
+	if line0Past.W >= line0Active.W*0.99 {
+		t.Fatalf("past line 0 did not scale back down: active width %v, past width %v", line0Active.W, line0Past.W)
+	}
+	line1Active := visualBounds(t, tt, "second backed lyric")
+	if center := line1Active.Y + line1Active.H/2; center < 700*0.42 || center > 700*0.48 {
+		t.Fatalf("line 1 active center y = %v, want optical-center band 294…336", center)
+	}
+
+	// Advancing playback within line 1 updates line 1's sweep, while past line 0 stays static (DrawOver cleared).
+	line0PastBefore := cropPixels(tt.Image(), line0Past)
+	line1Before := cropPixels(tt.Image(), line1Active)
+	store.PlaybackPositionMS.Set(2950)
+	tt.Frame()
+	line0PastAfter := cropPixels(tt.Image(), line0Past)
+	line1After := cropPixels(tt.Image(), line1Active)
+	if string(line0PastBefore) != string(line0PastAfter) {
+		t.Fatal("past line 0 repainted during line 1 playback (stale DrawOver or repaint subscription)")
+	}
+	if string(line1Before) == string(line1After) {
+		t.Fatal("active line 1 did not update pixels during karaoke word sweep")
+	}
+
+	// Transition 1 -> 2: BgWords unmount and zero new nodes are created.
+	madeBefore2 := tt.Stats().Made
+	store.PlaybackPositionMS.Set(3100)
+	settle()
+	if tt.HasExactText("echo backing") {
+		t.Fatal("background words stayed mounted after line 1 left active state")
+	}
+	if got := tt.Stats().Made; got != madeBefore2 {
+		t.Fatalf("line transition 1 -> 2 created nodes: made %d -> %d", madeBefore2, got)
+	}
+	line2Active := accessBounds(t, tt, "third plain timed lyric")
+	if center := line2Active.Y + line2Active.H/2; center < 700*0.42 || center > 700*0.48 {
+		t.Fatalf("line 2 active center y = %v, want optical-center band 294…336", center)
+	}
+
+	// User scroll holds until "Follow playing lyric" is clicked, and follow preserves the scroll container.
+	tt.Scroll(ui.Point{X: 500, Y: 350}, 0, 220)
+	settle()
+	scrolledY := accessBounds(t, tt, "third plain timed lyric").Y
+	store.PlaybackPositionMS.Set(4100)
+	settle()
+	if got := accessBounds(t, tt, "third plain timed lyric").Y; math.Abs(float64(got-scrolledY)) > 6 {
+		t.Fatalf("view moved from %v to %v while user scroll was held", scrolledY, got)
+	}
+	madeBeforeFollow := tt.Stats().Made
+	if err := tt.Click("Follow playing lyric"); err != nil {
+		t.Fatalf("click follow playing lyric: %v", err)
+	}
+	settle()
+	if got := tt.Stats().Made; got != madeBeforeFollow {
+		t.Fatalf("follow action rebuilt scroll container: made %d -> %d", madeBeforeFollow, got)
+	}
+	line3Active := accessBounds(t, tt, "fourth plain timed lyric")
+	if center := line3Active.Y + line3Active.H/2; center < 700*0.42 || center > 700*0.48 {
+		t.Fatalf("follow did not restore line 3 to optical center: %v", center)
+	}
+
+	if got := tt.OwnedWrites(); len(got) > 0 {
+		t.Fatalf("unexpected owned writes: %v", got)
+	}
+	if got := tt.StaticEffects(); len(got) > 0 {
+		t.Fatalf("unexpected static effects: %v", got)
+	}
+	if got := tt.Untracked(); len(got) > 0 {
+		t.Fatalf("unexpected untracked reads: %v", got)
+	}
+}
+
+func TestLyricsWordRomanTransitionsKeepScrollMounted(t *testing.T) {
+	store, _ := newStageTestStore(nil)
+	songID := "song-word-roman-mounted"
+	setPlaying(store, songID, 0, 20000)
+	store.PlaybackPositionMS.Set(1050)
+	store.LyricsAlign.Set(config.LyricsAlignmentCenter)
+	store.LyricsRomanization.Set(true)
+	store.LyricsBlur.Set(true)
+
+	r1, r2, r3, r4 := "kimi", "no", "uta", "wo"
+	lines := []model.LyricLine{
+		{
+			TimeMS: 1000,
+			Text:   "君の",
+			Words: []model.LyricWord{
+				{TimeMS: 1000, EndMS: 1500, Text: "君", Roman: &r1},
+				{TimeMS: 1500, EndMS: 2000, Text: "の", Roman: &r2},
+			},
+		},
+		{
+			TimeMS: 2000,
+			Text:   "歌を",
+			Words: []model.LyricWord{
+				{TimeMS: 2000, EndMS: 2500, Text: "歌", Roman: &r3},
+				{TimeMS: 2500, EndMS: 3000, Text: "を", Roman: &r4},
+			},
+		},
+	}
+	store.Lyrics.Set(&model.LyricsDocument{SongID: songID, Timing: model.LyricsTimingWord, Lines: lines})
+
+	tt := ui.NewTester(func() { LyricsPanel(store) }, 1000, 700)
+	defer tt.Close()
+	tt.SetReduceMotion(true)
+	settle := func() {
+		t.Helper()
+		for range 4 {
+			tt.Frame()
+		}
+		tt.Advance(time.Second)
+		tt.Frame()
+	}
+	settle()
+
+	madeBefore := tt.Stats().Made
+	word0Bounds := visualBounds(t, tt, "君")
+	roman0Bounds := visualBounds(t, tt, "kimi")
+	word0Start := cropPixels(tt.Image(), word0Bounds)
+	roman0Start := cropPixels(tt.Image(), roman0Bounds)
+
+	store.PlaybackPositionMS.Set(1950)
+	tt.Frame()
+	if got := tt.Stats().Made; got != madeBefore {
+		t.Fatalf("word-roman sweep tick created nodes: made %d -> %d", madeBefore, got)
+	}
+	if string(word0Start) == string(cropPixels(tt.Image(), word0Bounds)) {
+		t.Fatal("active word-roman glyph did not update during karaoke sweep")
+	}
+	if string(roman0Start) == string(cropPixels(tt.Image(), roman0Bounds)) {
+		t.Fatal("active word-roman pronunciation did not update during karaoke sweep")
+	}
+
+	// Transition line 0 -> line 1: zero nodes created, line 0 stops sweeping, line 1 sweeps.
+	store.PlaybackPositionMS.Set(2050)
+	settle()
+	if got := tt.Stats().Made; got != madeBefore {
+		t.Fatalf("word-roman line transition rebuilt widgets: made %d -> %d", madeBefore, got)
+	}
+	word0PastBounds := visualBounds(t, tt, "君")
+	word1ActiveBounds := visualBounds(t, tt, "歌")
+	word0PastBefore := cropPixels(tt.Image(), word0PastBounds)
+	word1Before := cropPixels(tt.Image(), word1ActiveBounds)
+
+	store.PlaybackPositionMS.Set(2950)
+	tt.Frame()
+	if string(word0PastBefore) != string(cropPixels(tt.Image(), word0PastBounds)) {
+		t.Fatal("past word-roman line repainted during next line playback (stale DrawOver)")
+	}
+	if string(word1Before) == string(cropPixels(tt.Image(), word1ActiveBounds)) {
+		t.Fatal("newly active word-roman line did not update during karaoke sweep")
+	}
+
+	if got := tt.OwnedWrites(); len(got) > 0 {
+		t.Fatalf("unexpected owned writes: %v", got)
+	}
+	if got := tt.StaticEffects(); len(got) > 0 {
+		t.Fatalf("unexpected static effects: %v", got)
+	}
+	if got := tt.Untracked(); len(got) > 0 {
+		t.Fatalf("unexpected untracked reads: %v", got)
 	}
 }
 
