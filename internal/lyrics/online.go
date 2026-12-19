@@ -4,9 +4,12 @@ import (
 	"context"
 	"errors"
 	"strings"
+	"time"
 
 	"github.com/thedavidweng/openkara/internal/model"
 )
+
+const onlineFetchTimeout = 10 * time.Second
 
 type onlineResult struct {
 	raw                string
@@ -55,25 +58,96 @@ func cachedDocument(songID string, entry *cachedLyrics) (model.LyricsDocument, e
 // streaming source first unless it supplied the current lyrics, then AMLL. Only
 // word-timed results may replace line-timed online lyrics.
 func (s *Service) fetchWordTimedUpgrade(ctx context.Context, query LookupQuery, current model.LyricsSource) (string, model.LyricsSource, bool, error) {
-	var trackErr error
-	if s.track != nil && !strings.HasPrefix(string(current), "streaming:") {
-		raw, ok, err := s.track.Fetch(ctx)
-		if err != nil {
-			trackErr = err
-		} else if ok && isWordTimedRaw(raw) {
-			return raw, model.StreamingLyricsSource(s.track.SourceID()), true, nil
+	runTrack := s.track != nil && !strings.HasPrefix(string(current), "streaming:")
+	runAMLL := s.amll != nil
+	if !runTrack && !runAMLL {
+		return "", "", false, nil
+	}
+
+	fetchCtx, fetchCancel := context.WithTimeout(ctx, onlineFetchTimeout)
+	defer fetchCancel()
+
+	type upgradeOutcome struct {
+		isTrack bool
+		raw     string
+		source  model.LyricsSource
+		found   bool
+		err     error
+	}
+
+	results := make(chan upgradeOutcome, 2)
+	var trackCancel, amllCancel context.CancelFunc
+	pending := 0
+
+	if runTrack {
+		var trackCtx context.Context
+		trackCtx, trackCancel = context.WithCancel(fetchCtx)
+		defer trackCancel()
+		pending++
+		track := s.track
+		go func() {
+			raw, ok, err := track.Fetch(trackCtx)
+			if err != nil {
+				results <- upgradeOutcome{isTrack: true, err: err}
+				return
+			}
+			if ok && isWordTimedRaw(raw) {
+				results <- upgradeOutcome{isTrack: true, raw: raw, source: model.StreamingLyricsSource(track.SourceID()), found: true}
+				return
+			}
+			results <- upgradeOutcome{isTrack: true}
+		}()
+	}
+
+	if runAMLL {
+		var amllCtx context.Context
+		amllCtx, amllCancel = context.WithCancel(fetchCtx)
+		defer amllCancel()
+		pending++
+		amll := s.amll
+		go func() {
+			raw, err := amll.FetchByTrack(amllCtx, query)
+			if err != nil {
+				results <- upgradeOutcome{isTrack: false, err: err}
+				return
+			}
+			if raw != "" && isWordTimedRaw(raw) {
+				results <- upgradeOutcome{isTrack: false, raw: raw, source: model.LyricsSourceAMLL, found: true}
+				return
+			}
+			results <- upgradeOutcome{isTrack: false}
+		}()
+	}
+
+	var trackRes, amllRes upgradeOutcome
+	trackDone := !runTrack
+	amllDone := !runAMLL
+
+	for i := 0; i < pending; i++ {
+		res := <-results
+		if res.isTrack {
+			trackRes, trackDone = res, true
+			if res.found {
+				if amllCancel != nil {
+					amllCancel()
+				}
+				return res.raw, res.source, true, nil
+			}
+			if amllDone && amllRes.found {
+				return amllRes.raw, amllRes.source, true, nil
+			}
+		} else {
+			amllRes, amllDone = res, true
+			if res.found && trackDone {
+				return res.raw, res.source, true, nil
+			}
 		}
 	}
-	if s.amll != nil {
-		raw, err := s.amll.FetchByTrack(ctx, query)
-		if err != nil {
-			return "", "", false, err
-		}
-		if raw != "" && isWordTimedRaw(raw) {
-			return raw, model.LyricsSourceAMLL, true, nil
-		}
+
+	if amllRes.err != nil {
+		return "", "", false, amllRes.err
 	}
-	return "", "", false, trackErr
+	return "", "", false, trackRes.err
 }
 
 func (s *Service) upgradeWordTimed(ctx context.Context, song songRow, entry *cachedLyrics) (*cachedLyrics, error) {
@@ -157,50 +231,165 @@ func FetchPreviewDocument(ctx context.Context, songID string, query LookupQuery,
 }
 
 func fetchOnlineTimed(ctx context.Context, query LookupQuery, track TrackFetcher, amll *AMLLClient, lrclib *LRCLIBClient, lrcapi *LrcAPIClient) (onlineResult, error) {
-	var lastErr error
+	const (
+		slotTrack = iota
+		slotAMLL
+		slotLRCLIB
+		slotLRCAPI
+		slotCount
+	)
+
+	fetchCtx, fetchCancel := context.WithTimeout(ctx, onlineFetchTimeout)
+	defer fetchCancel()
+
+	type slotOutcome struct {
+		slot   int
+		raw    string
+		source model.LyricsSource
+		found  bool
+		err    error
+	}
+
+	var configured [slotCount]bool
+	var done [slotCount]bool
+	var outcomes [slotCount]slotOutcome
+	var cancels [slotCount]context.CancelFunc
+
+	results := make(chan slotOutcome, slotCount)
+	pending := 0
+
+	start := func(slot int, fn func(context.Context) slotOutcome) {
+		configured[slot] = true
+		slotCtx, cancel := context.WithCancel(fetchCtx)
+		cancels[slot] = cancel
+		pending++
+		go func() {
+			out := fn(slotCtx)
+			out.slot = slot
+			results <- out
+		}()
+	}
+
+	defer func() {
+		for _, cancel := range cancels {
+			if cancel != nil {
+				cancel()
+			}
+		}
+	}()
+
 	if track != nil {
-		raw, ok, err := track.Fetch(ctx)
-		if err != nil {
-			lastErr = err
-		} else if source := model.StreamingLyricsSource(track.SourceID()); ok && strings.TrimSpace(raw) != "" && AcceptsAsTimed(source, raw) {
-			return onlineResult{raw: raw, source: source, found: true}, nil
-		}
+		start(slotTrack, func(slotCtx context.Context) slotOutcome {
+			raw, ok, err := track.Fetch(slotCtx)
+			if err != nil {
+				return slotOutcome{err: err}
+			}
+			if source := model.StreamingLyricsSource(track.SourceID()); ok && strings.TrimSpace(raw) != "" && AcceptsAsTimed(source, raw) {
+				return slotOutcome{raw: raw, source: source, found: true}
+			}
+			return slotOutcome{}
+		})
 	}
-	var probe *int64
+
 	if amll != nil {
-		raw, err := amll.FetchByTrack(ctx, query)
-		if err != nil {
-			lastErr = err
-		} else if raw != "" {
-			return onlineResult{raw: raw, source: model.LyricsSourceAMLL, found: true}, nil
-		} else {
-			now := unixNow()
-			probe = &now
-		}
+		start(slotAMLL, func(slotCtx context.Context) slotOutcome {
+			raw, err := amll.FetchByTrack(slotCtx, query)
+			if err != nil {
+				return slotOutcome{err: err}
+			}
+			if raw != "" {
+				return slotOutcome{raw: raw, source: model.LyricsSourceAMLL, found: true}
+			}
+			return slotOutcome{}
+		})
 	}
+
 	if lrclib != nil {
-		lyrics, err := lrclib.FetchByTrack(ctx, query)
-		if err != nil {
-			lastErr = err
-		} else if lyrics != nil && lyrics.SyncedLyrics != nil && strings.TrimSpace(*lyrics.SyncedLyrics) != "" && AcceptsAsTimed(model.LyricsSourceLRCLib, *lyrics.SyncedLyrics) {
-			return onlineResult{raw: *lyrics.SyncedLyrics, source: model.LyricsSourceLRCLib, wordTimedCheckedAt: probe, found: true}, nil
+		start(slotLRCLIB, func(slotCtx context.Context) slotOutcome {
+			lyrics, err := lrclib.FetchByTrack(slotCtx, query)
+			if err != nil {
+				return slotOutcome{err: err}
+			}
+			if lyrics != nil && lyrics.SyncedLyrics != nil && strings.TrimSpace(*lyrics.SyncedLyrics) != "" && AcceptsAsTimed(model.LyricsSourceLRCLib, *lyrics.SyncedLyrics) {
+				return slotOutcome{raw: *lyrics.SyncedLyrics, source: model.LyricsSourceLRCLib, found: true}
+			}
+			return slotOutcome{}
+		})
+	}
+
+	if lrcapi != nil {
+		start(slotLRCAPI, func(slotCtx context.Context) slotOutcome {
+			lyrics, err := lrcapi.FetchByTrack(slotCtx, query)
+			if err != nil {
+				return slotOutcome{err: err}
+			}
+			if lyrics != nil {
+				raw, source := strings.TrimSpace(lyrics.LRC), model.LyricsSourceLRCAPI
+				if raw != "" && LooksLikeTTML(raw) {
+					source = model.LyricsSourceLRCAPITTML
+				}
+				if raw == "" && lyrics.LRCTTML != nil {
+					raw, source = strings.TrimSpace(*lyrics.LRCTTML), model.LyricsSourceLRCAPITTML
+				}
+				if raw != "" && AcceptsAsTimed(source, raw) {
+					return slotOutcome{raw: raw, source: source, found: true}
+				}
+			}
+			return slotOutcome{}
+		})
+	}
+
+	if pending == 0 {
+		return onlineResult{definiteMissing: true}, nil
+	}
+
+	selectWinner := func() (onlineResult, bool) {
+		for slot := 0; slot < slotCount; slot++ {
+			if !configured[slot] {
+				continue
+			}
+			if !done[slot] {
+				return onlineResult{}, false
+			}
+			if outcomes[slot].found {
+				var probe *int64
+				if slot > slotAMLL && configured[slotAMLL] && done[slotAMLL] && !outcomes[slotAMLL].found && outcomes[slotAMLL].err == nil {
+					now := unixNow()
+					probe = &now
+				}
+				return onlineResult{
+					raw:                outcomes[slot].raw,
+					source:             outcomes[slot].source,
+					wordTimedCheckedAt: probe,
+					found:              true,
+				}, true
+			}
+		}
+		return onlineResult{}, false
+	}
+
+	for received := 0; received < pending; received++ {
+		out := <-results
+		done[out.slot] = true
+		outcomes[out.slot] = out
+
+		if out.found {
+			for lower := out.slot + 1; lower < slotCount; lower++ {
+				if cancels[lower] != nil {
+					cancels[lower]()
+				}
+			}
+		}
+
+		if winner, ok := selectWinner(); ok {
+			return winner, nil
 		}
 	}
-	if lrcapi != nil {
-		lyrics, err := lrcapi.FetchByTrack(ctx, query)
-		if err != nil {
-			lastErr = err
-		} else if lyrics != nil {
-			raw, source := strings.TrimSpace(lyrics.LRC), model.LyricsSourceLRCAPI
-			if raw != "" && LooksLikeTTML(raw) {
-				source = model.LyricsSourceLRCAPITTML
-			}
-			if raw == "" && lyrics.LRCTTML != nil {
-				raw, source = strings.TrimSpace(*lyrics.LRCTTML), model.LyricsSourceLRCAPITTML
-			}
-			if raw != "" && AcceptsAsTimed(source, raw) {
-				return onlineResult{raw: raw, source: source, wordTimedCheckedAt: probe, found: true}, nil
-			}
+
+	var lastErr error
+	for slot := 0; slot < slotCount; slot++ {
+		if configured[slot] && outcomes[slot].err != nil {
+			lastErr = outcomes[slot].err
 		}
 	}
 	if lastErr != nil {
