@@ -210,18 +210,71 @@ func (c *AMLLClient) FetchByTrack(ctx context.Context, query LookupQuery) (strin
 }
 
 func (c *AMLLClient) searchConfidentItem(ctx context.Context, query LookupQuery) (*amllSongItem, error) {
-	withAlbum := strings.TrimSpace(query.AlbumName) != ""
-	items, err := c.searchPage(ctx, query, withAlbum)
-	if err != nil {
-		return nil, err
-	}
-	if len(items) == 0 && withAlbum {
-		if items, err = c.searchPage(ctx, query, false); err != nil {
+	if strings.TrimSpace(query.AlbumName) == "" {
+		items, err := c.searchPage(ctx, query, false)
+		if err != nil {
 			return nil, err
 		}
+		if index := selectConfidentAMLLIndex(query, items); index >= 0 {
+			return &items[index], nil
+		}
+		return nil, nil
 	}
-	if index := selectConfidentAMLLIndex(query, items); index >= 0 {
-		return &items[index], nil
+
+	type searchOutcome struct {
+		withAlbum bool
+		items     []amllSongItem
+		err       error
+	}
+
+	albumCtx, albumCancel := context.WithCancel(ctx)
+	plainCtx, plainCancel := context.WithCancel(ctx)
+	defer albumCancel()
+	defer plainCancel()
+
+	results := make(chan searchOutcome, 2)
+	go func() {
+		items, err := c.searchPage(albumCtx, query, true)
+		results <- searchOutcome{withAlbum: true, items: items, err: err}
+	}()
+	go func() {
+		items, err := c.searchPage(plainCtx, query, false)
+		results <- searchOutcome{withAlbum: false, items: items, err: err}
+	}()
+
+	var albumRes, plainRes searchOutcome
+	var haveAlbum, havePlain bool
+	for i := 0; i < 2; i++ {
+		res := <-results
+		if res.withAlbum {
+			albumRes, haveAlbum = res, true
+			if res.err == nil {
+				if index := selectConfidentAMLLIndex(query, res.items); index >= 0 {
+					plainCancel()
+					return &res.items[index], nil
+				}
+			}
+			if havePlain {
+				break
+			}
+		} else {
+			plainRes, havePlain = res, true
+			if haveAlbum {
+				break
+			}
+		}
+	}
+
+	if plainRes.err == nil {
+		if index := selectConfidentAMLLIndex(query, plainRes.items); index >= 0 {
+			return &plainRes.items[index], nil
+		}
+	}
+	if albumRes.err != nil {
+		return nil, albumRes.err
+	}
+	if plainRes.err != nil {
+		return nil, plainRes.err
 	}
 	return nil, nil
 }
