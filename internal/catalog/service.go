@@ -22,6 +22,7 @@ import (
 
 	"github.com/thedavidweng/openkara/internal/config"
 	"github.com/thedavidweng/openkara/internal/model"
+	"github.com/thedavidweng/openkara/internal/sourcehost"
 )
 
 type Hooks struct {
@@ -92,6 +93,7 @@ func New(opts Options) (*Service, error) {
 	if opts.Source == nil {
 		return nil, errors.New("catalog: Source is required")
 	}
+	artworkClient := opts.HTTP
 	if opts.HTTP == nil {
 		opts.HTTP = &http.Client{Timeout: 30 * time.Second}
 	}
@@ -107,7 +109,7 @@ func New(opts Options) (*Service, error) {
 		libraryDBs: map[string]libraryDatabaseHandle{},
 		identities: map[string]streamIdentity{}, trackCache: map[string]model.StreamingTrack{}, jobs: map[string]*importJob{},
 	}
-	s.artwork = NewArtworkCache(opts.ArtworkRoot, 20000, opts.HTTP)
+	s.artwork = NewArtworkCache(opts.ArtworkRoot, 20000, artworkClient)
 	return s, nil
 }
 
@@ -354,11 +356,27 @@ func NewArtworkCache(dir string, capacity int, client *http.Client) *ArtworkCach
 	if capacity <= 0 {
 		capacity = 20000
 	}
-	if client == nil {
-		client = http.DefaultClient
-	}
 	_ = os.MkdirAll(dir, 0o755)
-	return &ArtworkCache{dir: dir, capacity: capacity, client: client, entries: map[string]*artworkEntry{}}
+	cache := &ArtworkCache{dir: dir, capacity: capacity, entries: map[string]*artworkEntry{}}
+	if client == nil {
+		client = &http.Client{
+			Timeout: 30 * time.Second,
+			Transport: &http.Transport{
+				Proxy:                 nil,
+				DialContext:           sourcehost.SecureDialContextFunc(cache.allowsLoopback),
+				TLSHandshakeTimeout:   15 * time.Second,
+				ExpectContinueTimeout: 5 * time.Second,
+			},
+		}
+	}
+	cache.client = client
+	return cache
+}
+
+func (c *ArtworkCache) allowsLoopback() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.allowLoopback
 }
 
 func artworkKey(sourceID, rawurl string, headers map[string]string) string {
@@ -403,26 +421,32 @@ func ParseArtworkURL(rawurl string) (string, bool) {
 }
 
 func (c *ArtworkCache) validateArtworkURL(u *url.URL) error {
+	if u == nil || (u.Scheme != "https" && u.Scheme != "http") {
+		return errors.New("invalid artwork resource URL")
+	}
+	if u.User != nil {
+		return errors.New("artwork URL userinfo is not allowed")
+	}
 	host := u.Hostname()
 	if host == "" {
 		return errors.New("artwork URL has no host")
 	}
-	c.mu.Lock()
-	allowLoopback := c.allowLoopback
-	c.mu.Unlock()
+	allowLoopback := c.allowsLoopback()
 	blocked := func(ip net.IP) bool {
-		private := ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip.IsUnspecified() || ip.IsMulticast()
-		return private && !(allowLoopback && ip.IsLoopback())
+		return !sourcehost.PublicIP(ip) && !(allowLoopback && ip.IsLoopback())
 	}
-	addresses := []net.IP{}
+	var addresses []net.IP
 	if ip := net.ParseIP(host); ip != nil {
-		addresses = append(addresses, ip)
+		addresses = []net.IP{ip}
 	} else {
 		resolved, err := net.LookupIP(host)
 		if err != nil {
 			return err
 		}
 		addresses = resolved
+	}
+	if len(addresses) == 0 {
+		return errors.New("artwork host did not resolve")
 	}
 	for _, ip := range addresses {
 		if blocked(ip) {

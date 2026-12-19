@@ -69,7 +69,15 @@ func New(opts Options) (*Host, error) {
 		opts.Credentials = credentials.NewMemoryStore()
 	}
 	if opts.HTTP == nil {
-		opts.HTTP = &http.Client{Timeout: 10 * time.Second}
+		opts.HTTP = &http.Client{
+			Timeout: 10 * time.Second,
+			Transport: &http.Transport{
+				Proxy:                 nil,
+				DialContext:           SecureDialContext(opts.AllowLoopbackHTTP),
+				TLSHandshakeTimeout:   15 * time.Second,
+				ExpectContinueTimeout: 5 * time.Second,
+			},
+		}
 	}
 	h := &Host{dataRoot: opts.DataRoot, http: opts.HTTP, credentials: opts.Credentials, loopback: opts.AllowLoopbackHTTP, runtimes: map[string]*pluginRuntime{}, installCancels: map[string]context.CancelFunc{}, installingPackages: map[string]installingPackage{}, installProgress: map[string]model.InstallProgress{}}
 	for _, dir := range []string{"packages", "source-storage"} {
