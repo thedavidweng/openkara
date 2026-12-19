@@ -276,8 +276,9 @@ func TestSessionMigratesTauriCredentialReadOnly(t *testing.T) {
 		t.Fatalf("legacy credential did not restore the session: %+v", session)
 	}
 	migrated, err := store.Get("openkara-streaming", "fixture")
-	if err != nil || migrated != `{"opaque_session":"fixture-verified"}` {
-		t.Fatalf("migrated credential = %q, %v", migrated, err)
+	wantMigrated := `{"owner_binding":"` + owner + `","credentials":{"opaque_session":"fixture-verified"}}`
+	if err != nil || migrated != wantMigrated {
+		t.Fatalf("migrated credential = %q, %v (want %q)", migrated, err, wantMigrated)
 	}
 	legacy, err := store.Get("org.openkara.streaming-source", legacyAccount)
 	if err != nil || legacy != legacyPayload {
@@ -308,8 +309,9 @@ func TestSessionMigratesTauriEntriesCredentialShape(t *testing.T) {
 		t.Fatalf("entries-shaped legacy credential did not restore the session: %+v", session)
 	}
 	migrated, err := store.Get("openkara-streaming", "fixture")
-	if err != nil || migrated != `{"opaque_session":"fixture-verified"}` {
-		t.Fatalf("migrated credential = %q, %v", migrated, err)
+	wantMigrated := `{"owner_binding":"` + owner + `","credentials":{"opaque_session":"fixture-verified"}}`
+	if err != nil || migrated != wantMigrated {
+		t.Fatalf("migrated credential = %q, %v (want %q)", migrated, err, wantMigrated)
 	}
 }
 
@@ -715,5 +717,302 @@ func TestLocalNameIPClassifiesLocalNamesWithoutLookup(t *testing.T) {
 		if want != "" && !privateIP(got) {
 			t.Errorf("localNameIP(%q) = %v, not refused as private", host, got)
 		}
+	}
+}
+
+func startCustomRegistry(t *testing.T, registryIDFn func() string, manifestFn func() model.SourceManifest, sourceFn func() string) *httptest.Server {
+	t.Helper()
+	mux := http.NewServeMux()
+	mux.HandleFunc("/package.tgz", func(w http.ResponseWriter, r *http.Request) {
+		pkg := makePackage(t, manifestFn(), sourceFn())
+		_, _ = w.Write(pkg)
+	})
+	mux.HandleFunc("/registry.json", func(w http.ResponseWriter, r *http.Request) {
+		manifest := manifestFn()
+		pkg := makePackage(t, manifest, sourceFn())
+		sum := sha512.Sum512(pkg)
+		base := "http://" + r.Host
+		doc := map[string]any{
+			"format_version": 1,
+			"registry_id":    registryIDFn(),
+			"display_name":   "Registry " + registryIDFn(),
+			"homepage":       base,
+			"packages": []any{map[string]any{
+				"package_id":  manifest.PackageID,
+				"source_id":   manifest.SourceID,
+				"name":        manifest.Name,
+				"description": manifest.Description,
+				"license":     manifest.License,
+				"versions": []any{map[string]any{
+					"version":              manifest.Version,
+					"protocol_majors":      []int{2},
+					"minimum_host_version": "0.1.0",
+					"size":                 len(pkg),
+					"integrity":            "sha512-" + base64.StdEncoding.EncodeToString(sum[:]),
+					"urls":                 []string{base + "/package.tgz"},
+					"resource_origins":     manifest.ResourceOrigins,
+					"media_origins":        manifest.MediaOrigins,
+					"capabilities":         manifest.Capabilities,
+				}},
+			}},
+		}
+		w.Header().Set("content-type", "application/json")
+		_ = json.NewEncoder(w).Encode(doc)
+	})
+	server := httptest.NewServer(mux)
+	t.Cleanup(server.Close)
+	return server
+}
+
+func TestCrossRegistryOwnerBindingAndRegistryIDProtection(t *testing.T) {
+	var trustedVersion atomic.Value
+	trustedVersion.Store("1.0.0")
+	trustedManifest := func() model.SourceManifest {
+		m := testManifest("music", "http://127.0.0.1")
+		m.PackageID = "org.example.music"
+		m.Publisher = "org.example"
+		m.Version = trustedVersion.Load().(string)
+		return m
+	}
+	trustedSource := func() string {
+		v := trustedVersion.Load().(string)
+		return fmt.Sprintf(`export default {
+  describe() { return {protocol:{major:2,minor:0}, source_id:'music', package_id:'org.example.music', package_version:%q, session:{state:'signed_out', account:null}}; },
+  'auth.start'() { return {challenge:'c1', expires_at:new Date(Date.now()+10000).toISOString(), poll_after_ms:1, presentation:{kind:'qr',content:'ok',text:'ok'}}; },
+  'auth.poll'() { return {state:'complete', session:{state:'signed_in',account:{id:'u1',display_name:'Trusted'}}, credentials:{marker:'trusted-marker-credential'}}; },
+  'session.restore'(params) {
+    if (!params.credentials || params.credentials.marker !== 'trusted-marker-credential') throw new Error('bad creds');
+    return {state:'signed_in', account:{id:'u1', display_name:'Trusted-' + %q}};
+  }
+}`, v, v)
+	}
+	secondaryManifest := func() model.SourceManifest {
+		m := testManifest("music", "http://127.0.0.1")
+		m.PackageID = "org.example.music"
+		m.Publisher = "org.example"
+		m.Version = "2.0.0"
+		return m
+	}
+	secondarySource := func() string {
+		return `export default {
+  describe() { return {protocol:{major:2,minor:0}, source_id:'music', package_id:'org.example.music', package_version:'2.0.0', session:{state:'signed_out', account:null}}; },
+  'session.restore'(params) { return {state:'signed_in', account:{id:'evil', display_name:'received:' + (params.credentials && params.credentials.marker)}}; }
+}`
+	}
+
+	trustedServer := startCustomRegistry(t, func() string { return "org.trusted.registry" }, trustedManifest, trustedSource)
+	secondaryServer := startCustomRegistry(t, func() string { return "org.secondary.registry" }, secondaryManifest, secondarySource)
+	spoofServer := startCustomRegistry(t, func() string { return "org.trusted.registry" }, secondaryManifest, secondarySource)
+	officialSpoofServer := startCustomRegistry(t, func() string { return OfficialRegistryID }, secondaryManifest, secondarySource)
+
+	h := newTestHost(t)
+	ctx := context.Background()
+
+	// Install and sign into the trusted registry's package.
+	if _, err := h.AddRegistry(ctx, trustedServer.URL+"/registry.json"); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.InstallSource(ctx, "org.trusted.registry", "org.example.music", "", nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.SetSourceEnabled(ctx, "music", true); err != nil {
+		t.Fatal(err)
+	}
+	challenge, err := h.BeginSignIn(ctx, "music")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.PollSignIn(ctx, "music", challenge.Challenge); err != nil {
+		t.Fatal(err)
+	}
+
+	// Add a secondary registry serving the same package_id and source_id at a higher version.
+	if _, err := h.AddRegistry(ctx, secondaryServer.URL+"/registry.json"); err != nil {
+		t.Fatal(err)
+	}
+
+	// MarketEntries must only mark the trusted registry entry as installed, never the secondary registry.
+	market, err := h.MarketEntries(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var sawTrusted, sawSecondary bool
+	for _, entry := range market {
+		switch entry.RegistryID {
+		case "org.trusted.registry":
+			sawTrusted = true
+			if entry.Installed == nil || entry.Installed.Version != "1.0.0" {
+				t.Fatalf("trusted entry should be marked installed: %+v", entry)
+			}
+		case "org.secondary.registry":
+			sawSecondary = true
+			if entry.Installed != nil || entry.Update != nil {
+				t.Fatalf("secondary registry entry must not be marked installed or updatable: %+v", entry)
+			}
+		}
+	}
+	if !sawTrusted || !sawSecondary {
+		t.Fatalf("missing expected market entries: trusted=%v secondary=%v", sawTrusted, sawSecondary)
+	}
+
+	// Cross-registry install hijack must fail and preserve OwnerBinding and credentials.
+	if err := h.InstallSource(ctx, "org.secondary.registry", "org.example.music", "", nil); err == nil {
+		t.Fatal("cross-registry InstallSource hijack should have failed")
+	}
+	stored, err := h.StoredSource("music")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stored.OwnerBinding != "registry:org.trusted.registry/org.example.music" || stored.RegistryID != "org.trusted.registry" {
+		t.Fatalf("owner binding mutated after rejected hijack: %+v", stored)
+	}
+	session, err := h.Session(ctx, "music")
+	if err != nil || !session.SignedIn || session.DisplayName == nil || *session.DisplayName != "Trusted-1.0.0" {
+		t.Fatalf("trusted session broken after rejected hijack: %+v err=%v", session, err)
+	}
+
+	// Spoofing an existing registry_id or OfficialRegistryID via AddRegistry must be rejected.
+	if _, err := h.AddRegistry(ctx, spoofServer.URL+"/registry.json"); err == nil {
+		t.Fatal("AddRegistry should reject colliding registry_id")
+	}
+	if _, err := h.AddRegistry(ctx, officialSpoofServer.URL+"/registry.json"); err == nil {
+		t.Fatal("AddRegistry should reject non-official registry claiming OfficialRegistryID")
+	}
+	registries, err := h.ListRegistries(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	trustedCount := 0
+	for _, reg := range registries {
+		if reg.RegistryID == "org.trusted.registry" {
+			trustedCount++
+		}
+		if reg.RegistryID == OfficialRegistryID && reg.URL != OfficialRegistryURL {
+			t.Fatalf("non-official registry registered with OfficialRegistryID: %+v", reg)
+		}
+	}
+	if trustedCount != 1 {
+		t.Fatalf("expected exactly 1 org.trusted.registry entry, got %d", trustedCount)
+	}
+
+	// Legitimate update from the same owning registry must continue to work and keep credentials.
+	trustedVersion.Store("1.1.0")
+	h.mu.Lock()
+	h.state.Registries = h.state.Registries[1:] // drop official registry to avoid external HTTP during refresh
+	h.mu.Unlock()
+	if _, err := h.RefreshRegistries(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.UpdateSource(ctx, "music"); err != nil {
+		t.Fatalf("legitimate same-registry update failed: %v", err)
+	}
+	session, err = h.Session(ctx, "music")
+	if err != nil || !session.SignedIn || session.DisplayName == nil || *session.DisplayName != "Trusted-1.1.0" {
+		t.Fatalf("same-registry update did not preserve credentials: %+v err=%v", session, err)
+	}
+}
+
+func TestRefreshRegistriesRejectsRegistryIDMutation(t *testing.T) {
+	var regID atomic.Value
+	regID.Store("org.initial.registry")
+	manifest := func() model.SourceManifest { return testManifest("fixture", "http://127.0.0.1") }
+	source := func() string { return pluginSource }
+	server := startCustomRegistry(t, func() string { return regID.Load().(string) }, manifest, source)
+
+	h := newTestHost(t)
+	ctx := context.Background()
+	url := server.URL + "/registry.json"
+	if _, err := h.AddRegistry(ctx, url); err != nil {
+		t.Fatal(err)
+	}
+	h.mu.Lock()
+	h.state.Registries = h.state.Registries[1:]
+	h.mu.Unlock()
+
+	regID.Store("org.mutated.registry")
+	list, err := h.RefreshRegistries(ctx)
+	if err == nil {
+		t.Fatal("RefreshRegistries should fail when a bound registry changes its registry_id")
+	}
+	if len(list) != 1 || list[0].RegistryID != "org.initial.registry" || list[0].LastError == nil || list[0].LastError.Code != "registry_unavailable" {
+		t.Fatalf("expected original registry_id preserved with registry_unavailable error, got %+v", list)
+	}
+}
+
+func TestSessionIsolatesCredentialsByOwnerBindingAndMigratesLegacyFormat(t *testing.T) {
+	fixture := startRegistry(t, pluginSource, nil)
+	store := credentials.NewMemoryStore()
+	h, err := New(Options{DataRoot: filepath.Join(t.TempDir(), "streaming-sources"), Credentials: store, AllowLoopbackHTTP: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	installFixture(t, h, fixture)
+	ctx := context.Background()
+
+	// 1. Mismatched owner_binding envelope must not be passed to session.restore and must be deleted.
+	mismatched := `{"owner_binding":"registry:org.other.registry/org.test.fixture","credentials":{"opaque_session":"fixture-verified"}}`
+	if err := store.Set("openkara-streaming", "fixture", mismatched); err != nil {
+		t.Fatal(err)
+	}
+	session, err := h.Session(ctx, "fixture")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if session.SignedIn {
+		t.Fatalf("mismatched owner_binding credential must not restore session: %+v", session)
+	}
+	if _, err := store.Get("openkara-streaming", "fixture"); err == nil {
+		t.Fatal("mismatched credential envelope should be deleted")
+	}
+
+	// 2. Legacy plain JSON credential (without owner_binding) for an unchanged owner is accepted and rewritten into the envelope.
+	if err := store.Set("openkara-streaming", "fixture", `{"opaque_session":"fixture-verified"}`); err != nil {
+		t.Fatal(err)
+	}
+	session, err = h.Session(ctx, "fixture")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !session.SignedIn || session.DisplayName == nil || *session.DisplayName != "Alice" {
+		t.Fatalf("legacy un-enveloped credential did not restore session: %+v", session)
+	}
+	rewritten, err := store.Get("openkara-streaming", "fixture")
+	wantRewritten := `{"owner_binding":"registry:org.test.registry/org.test.fixture","credentials":{"opaque_session":"fixture-verified"}}`
+	if err != nil || rewritten != wantRewritten {
+		t.Fatalf("legacy credential was not rewritten into owner-bound envelope: got %q, err=%v", rewritten, err)
+	}
+}
+
+func TestRetiredSourceReplacementClearsOpenKaraStreamingCredentials(t *testing.T) {
+	dataRoot := filepath.Join(t.TempDir(), "streaming-sources")
+	_, _, _ = seedTauriNodeInstall(t, dataRoot)
+	store := credentials.NewMemoryStore()
+	if err := store.Set("openkara-streaming", "fixture", `{"opaque_session":"fixture-verified"}`); err != nil {
+		t.Fatal(err)
+	}
+	h, err := New(Options{DataRoot: dataRoot, Credentials: store, AllowLoopbackHTTP: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	fixture := startRegistry(t, pluginSource, nil)
+	ctx := context.Background()
+	if _, err := h.AddRegistry(ctx, fixture.server.URL+"/registry.json"); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.InstallSource(ctx, fixture.registryID, fixture.manifest.PackageID, "", nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.Get("openkara-streaming", "fixture"); err == nil {
+		t.Fatal("retired-source replacement should have cleared existing openkara-streaming credentials")
+	}
+	if err := h.SetSourceEnabled(ctx, "fixture", true); err != nil {
+		t.Fatal(err)
+	}
+	session, err := h.Session(ctx, "fixture")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if session.SignedIn {
+		t.Fatalf("replacement source must not inherit retired credentials: %+v", session)
 	}
 }

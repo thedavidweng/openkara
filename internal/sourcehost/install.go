@@ -351,8 +351,11 @@ func (h *Host) activateInstalledSource(registryID string, pkg registryPackage, v
 	existing, exists := h.state.Sources[pkg.SourceID]
 	owner := "registry:" + registryID + "/" + pkg.PackageID
 	replaceableRetired := exists && existing.Active == nil && existing.Staged == nil && existing.PackageID == "" && existing.Retired != nil
-	if exists && existing.OwnerBinding != "" && existing.PackageID != pkg.PackageID && !replaceableRetired {
+	if exists && existing.OwnerBinding != "" && existing.OwnerBinding != owner && !replaceableRetired {
 		return errors.New("source id is already owned by another package")
+	}
+	if replaceableRetired && existing.OwnerBinding != owner {
+		_ = h.credentials.Delete("openkara-streaming", pkg.SourceID)
 	}
 	enabled := false
 	if exists {
