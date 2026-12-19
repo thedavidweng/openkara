@@ -68,6 +68,7 @@ const COPY = {
     footerTerms: "Terms of Service",
     themeDark: "Switch to dark theme",
     themeLight: "Switch to light theme",
+    previewLabel: "OpenKara preview",
   },
   "zh-CN": {
     nav: ["功能", "流程"],
@@ -108,6 +109,7 @@ const COPY = {
     footerTerms: "服务条款",
     themeDark: "切换到深色主题",
     themeLight: "切换到浅色主题",
+    previewLabel: "OpenKara 演示",
   },
 } as const;
 
@@ -223,7 +225,7 @@ export function LandingPage() {
           </div>
         </section>
 
-        <section className="preview-section" aria-label="OpenKara preview">
+        <section className="preview-section" aria-label={copy.previewLabel}>
           <div className="preview-stage">
             <AppPreview language={language} theme={theme} />
           </div>
