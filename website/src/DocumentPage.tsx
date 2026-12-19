@@ -1,4 +1,4 @@
-import { Moon, Sun, Languages } from "lucide-react";
+import { Moon, Sun } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import faqEn from "../faq.md?raw";
 import privacyEn from "../privacy.md?raw";
@@ -13,8 +13,10 @@ import {
   type DocumentSlug,
   type SiteLanguage,
 } from "./document-route";
+import { LanguageSwitcher } from "./LanguageSwitcher";
+import { SITE_CHROME, syncDocumentMeta, type SiteTheme } from "./site-locale";
 
-type Theme = "dark" | "light";
+type Theme = SiteTheme;
 
 type MarkdownBlock =
   | { type: "heading"; level: 1 | 2 | 3; value: string }
@@ -164,29 +166,27 @@ export function DocumentPage({ language, slug }: DocumentRoute) {
       : "light";
   });
   const label = LABELS[slug][language];
+  const chrome = SITE_CHROME[language];
   const otherLanguage = language === "en" ? "zh-CN" : "en";
   const blocks = parseMarkdown(CONTENT[slug][language]);
 
   useEffect(() => {
-    document.documentElement.dataset.theme = theme;
-    document.documentElement.lang = language;
-    document.title = `${label} | OpenKara`;
-    localStorage.setItem("openkara-site-theme", theme);
     // Persist the language so the landing page picks it up on the next
     // visit — a visitor who switches a doc page to Chinese should land on
     // the Chinese home page next time, even if their browser is set to
     // English.
-    localStorage.setItem("openkara-site-language", language);
-    document
-      .querySelector('meta[name="theme-color"]')
-      ?.setAttribute("content", theme === "dark" ? "#08090a" : "#f7f7f5");
+    syncDocumentMeta({
+      language,
+      theme,
+      title: `${label} | OpenKara`,
+    });
   }, [label, language, theme]);
 
   return (
     <div className="document-site">
       <header className="site-header">
-        <nav className="site-nav" aria-label="Document navigation">
-          <a className="brand" href={withBase("/")} aria-label="OpenKara home">
+        <nav className="site-nav" aria-label={chrome.documentNavigation}>
+          <a className="brand" href={withBase("/")} aria-label={chrome.homeLink}>
             <img src={withBase("/img/openkara-app-icon.png")} alt="" />
             <span>OpenKara</span>
           </a>
@@ -194,29 +194,15 @@ export function DocumentPage({ language, slug }: DocumentRoute) {
             {language === "en" ? "Back to home" : "返回首页"}
           </a>
           <div className="nav-actions">
-            <a
-              className="icon-button language-button"
+            <LanguageSwitcher
+              language={language}
               href={documentHref(otherLanguage, slug)}
-              aria-label={
-                language === "en" ? "切换到中文" : "Switch to English"
-              }
-            >
-              <Languages size={16} />
-              <span>{language === "en" ? "中文" : "EN"}</span>
-            </a>
+            />
             <button
               className="icon-button theme-button"
               type="button"
               onClick={() => setTheme(theme === "dark" ? "light" : "dark")}
-              aria-label={
-                theme === "dark"
-                  ? language === "en"
-                    ? "Switch to light theme"
-                    : "切换到浅色主题"
-                  : language === "en"
-                    ? "Switch to dark theme"
-                    : "切换到深色主题"
-              }
+              aria-label={theme === "dark" ? chrome.themeLight : chrome.themeDark}
             >
               {theme === "dark" ? <Moon size={17} /> : <Sun size={17} />}
             </button>
@@ -225,7 +211,7 @@ export function DocumentPage({ language, slug }: DocumentRoute) {
       </header>
 
       <main className="document-main content-width">
-        <div className="document-breadcrumb" aria-label="Breadcrumb">
+        <div className="document-breadcrumb" aria-label={chrome.breadcrumb}>
           <a href={withBase("/")}>OpenKara</a>
           <span>/</span>
           <span>{label}</span>

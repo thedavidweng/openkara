@@ -12,9 +12,11 @@ import {
   Sun,
 } from "lucide-react";
 import { documentHref, withBase, type SiteLanguage } from "./document-route";
+import { LanguageSwitcher } from "./LanguageSwitcher";
+import { SITE_CHROME, syncDocumentMeta, type SiteTheme } from "./site-locale";
 
 type Language = SiteLanguage;
-type Theme = "dark" | "light";
+type Theme = SiteTheme;
 
 const COPY = {
   en: {
@@ -66,8 +68,6 @@ const COPY = {
     footerLicense: "AGPL-3.0-only License",
     footerPrivacy: "Privacy Policy",
     footerTerms: "Terms of Service",
-    themeDark: "Switch to dark theme",
-    themeLight: "Switch to light theme",
   },
   "zh-CN": {
     nav: ["功能", "流程"],
@@ -106,8 +106,6 @@ const COPY = {
     footerLicense: "AGPL-3.0-only 许可",
     footerPrivacy: "隐私政策",
     footerTerms: "服务条款",
-    themeDark: "切换到深色主题",
-    themeLight: "切换到浅色主题",
   },
 } as const;
 
@@ -137,6 +135,7 @@ export function LandingPage() {
       : "light";
   });
   const copy = COPY[language];
+  const chrome = SITE_CHROME[language];
 
   // Apply the theme before paint so there is no dark→light flash when the
   // OS prefers light. The inline script in index.html covers the pre-JS
@@ -144,20 +143,18 @@ export function LandingPage() {
   // language so a visitor who switches to English stays in English on
   // return visits even if their browser is set to Chinese.
   useLayoutEffect(() => {
-    document.documentElement.dataset.theme = theme;
-    document.documentElement.lang = language;
-    localStorage.setItem("openkara-site-theme", theme);
-    localStorage.setItem("openkara-site-language", language);
-    document
-      .querySelector('meta[name="theme-color"]')
-      ?.setAttribute("content", theme === "dark" ? "#08090a" : "#f7f7f5");
-  }, [language, theme]);
+    syncDocumentMeta({
+      language,
+      theme,
+      title: chrome.landingTitle,
+    });
+  }, [chrome.landingTitle, language, theme]);
 
   return (
     <div className="landing-site">
       <header className="site-header">
-        <nav className="site-nav" aria-label="Primary navigation">
-          <a className="brand" href="#top" aria-label="OpenKara home">
+        <nav className="site-nav" aria-label={chrome.primaryNavigation}>
+          <a className="brand" href="#top" aria-label={chrome.homeLink}>
             <img src={withBase("/img/openkara-app-icon.png")} alt="" />
             <span>OpenKara</span>
           </a>
@@ -166,23 +163,16 @@ export function LandingPage() {
             <a href="#workflow">{copy.nav[1]}</a>
           </div>
           <div className="nav-actions">
-            <button
-              className="icon-button language-button"
-              type="button"
-              onClick={() => setLanguage(language === "en" ? "zh-CN" : "en")}
-              aria-label={
-                language === "en" ? "切换到中文" : "Switch to English"
-              }
-            >
-              <Languages size={16} />
-              <span>{language === "en" ? "中文" : "EN"}</span>
-            </button>
+            <LanguageSwitcher
+              language={language}
+              onToggle={() => setLanguage(language === "en" ? "zh-CN" : "en")}
+            />
             <button
               className="icon-button theme-button"
               type="button"
               onClick={() => setTheme(theme === "dark" ? "light" : "dark")}
-              aria-label={theme === "dark" ? copy.themeLight : copy.themeDark}
-              title={theme === "dark" ? copy.themeLight : copy.themeDark}
+              aria-label={theme === "dark" ? chrome.themeLight : chrome.themeDark}
+              title={theme === "dark" ? chrome.themeLight : chrome.themeDark}
             >
               {theme === "dark" ? <Moon size={17} /> : <Sun size={17} />}
             </button>
@@ -223,7 +213,7 @@ export function LandingPage() {
           </div>
         </section>
 
-        <section className="preview-section" aria-label="OpenKara preview">
+        <section className="preview-section" aria-label={chrome.previewSection}>
           <div className="preview-stage">
             <AppPreview language={language} theme={theme} />
           </div>
