@@ -5,16 +5,16 @@ import {
   Download,
   HardDrive,
   Languages,
-  Moon,
   Play,
   SlidersHorizontal,
   Sparkles,
-  Sun,
 } from "lucide-react";
+import { SiteHeader, type SiteTheme } from "./components/SiteHeader";
+import { SkipLink } from "./components/SkipLink";
 import { documentHref, withBase, type SiteLanguage } from "./document-route";
 
 type Language = SiteLanguage;
-type Theme = "dark" | "light";
+type Theme = SiteTheme;
 
 const COPY = {
   en: {
@@ -66,8 +66,6 @@ const COPY = {
     footerLicense: "AGPL-3.0-only License",
     footerPrivacy: "Privacy Policy",
     footerTerms: "Terms of Service",
-    themeDark: "Switch to dark theme",
-    themeLight: "Switch to light theme",
   },
   "zh-CN": {
     nav: ["功能", "流程"],
@@ -106,8 +104,6 @@ const COPY = {
     footerLicense: "AGPL-3.0-only 许可",
     footerPrivacy: "隐私政策",
     footerTerms: "服务条款",
-    themeDark: "切换到深色主题",
-    themeLight: "切换到浅色主题",
   },
 } as const;
 
@@ -154,49 +150,44 @@ export function LandingPage() {
   }, [language, theme]);
 
   return (
-    <div className="landing-site">
-      <header className="site-header">
-        <nav className="site-nav" aria-label="Primary navigation">
-          <a className="brand" href="#top" aria-label="OpenKara home">
-            <img src={withBase("/img/openkara-app-icon.png")} alt="" />
-            <span>OpenKara</span>
-          </a>
+    <div className="landing-site" id="top">
+      <SkipLink language={language} />
+      <SiteHeader
+        brandHref="#top"
+        navLabel="Primary navigation"
+        language={language}
+        theme={theme}
+        onToggleTheme={() => setTheme(theme === "dark" ? "light" : "dark")}
+        center={
           <div className="nav-links">
             <a href="#features">{copy.nav[0]}</a>
             <a href="#workflow">{copy.nav[1]}</a>
           </div>
-          <div className="nav-actions">
-            <button
-              className="icon-button language-button"
-              type="button"
-              onClick={() => setLanguage(language === "en" ? "zh-CN" : "en")}
-              aria-label={
-                language === "en" ? "切换到中文" : "Switch to English"
-              }
-            >
-              <Languages size={16} />
-              <span>{language === "en" ? "中文" : "EN"}</span>
-            </button>
-            <button
-              className="icon-button theme-button"
-              type="button"
-              onClick={() => setTheme(theme === "dark" ? "light" : "dark")}
-              aria-label={theme === "dark" ? copy.themeLight : copy.themeDark}
-              title={theme === "dark" ? copy.themeLight : copy.themeDark}
-            >
-              {theme === "dark" ? <Moon size={17} /> : <Sun size={17} />}
-            </button>
-            <a
-              className="pill pill-primary pill-small"
-              href="https://github.com/thedavidweng/OpenKara/releases/latest"
-            >
-              <span className="pill-label">{copy.download}</span>
-            </a>
-          </div>
-        </nav>
-      </header>
+        }
+        languageControl={
+          <button
+            className="icon-button language-button"
+            type="button"
+            onClick={() => setLanguage(language === "en" ? "zh-CN" : "en")}
+            aria-label={
+              language === "en" ? "切换到中文" : "Switch to English"
+            }
+          >
+            <Languages size={16} aria-hidden="true" />
+            <span>{language === "en" ? "中文" : "EN"}</span>
+          </button>
+        }
+        action={
+          <a
+            className="pill pill-primary pill-small"
+            href="https://github.com/thedavidweng/OpenKara/releases/latest"
+          >
+            <span className="pill-label">{copy.download}</span>
+          </a>
+        }
+      />
 
-      <main id="top">
+      <main id="main-content" tabIndex={-1}>
         <section className="hero-copy content-width">
           <h1>{copy.heroTitle}</h1>
           <p>{copy.heroBody}</p>

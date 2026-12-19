@@ -1,4 +1,4 @@
-import { Moon, Sun, Languages } from "lucide-react";
+import { Languages } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import faqEn from "../faq.md?raw";
 import privacyEn from "../privacy.md?raw";
@@ -6,6 +6,9 @@ import termsEn from "../terms.md?raw";
 import faqZh from "../zh/faq.md?raw";
 import privacyZh from "../zh/privacy.md?raw";
 import termsZh from "../zh/terms.md?raw";
+import { Breadcrumb } from "./components/Breadcrumb";
+import { SiteHeader, type SiteTheme } from "./components/SiteHeader";
+import { SkipLink } from "./components/SkipLink";
 import {
   documentHref,
   withBase,
@@ -14,7 +17,7 @@ import {
   type SiteLanguage,
 } from "./document-route";
 
-type Theme = "dark" | "light";
+type Theme = SiteTheme;
 
 type MarkdownBlock =
   | { type: "heading"; level: 1 | 2 | 3; value: string }
@@ -184,52 +187,37 @@ export function DocumentPage({ language, slug }: DocumentRoute) {
 
   return (
     <div className="document-site">
-      <header className="site-header">
-        <nav className="site-nav" aria-label="Document navigation">
-          <a className="brand" href={withBase("/")} aria-label="OpenKara home">
-            <img src={withBase("/img/openkara-app-icon.png")} alt="" />
-            <span>OpenKara</span>
-          </a>
+      <SkipLink language={language} />
+      <SiteHeader
+        brandHref={withBase("/")}
+        navLabel="Document navigation"
+        language={language}
+        theme={theme}
+        onToggleTheme={() => setTheme(theme === "dark" ? "light" : "dark")}
+        center={
           <a className="document-home-link" href={withBase("/")}>
             {language === "en" ? "Back to home" : "返回首页"}
           </a>
-          <div className="nav-actions">
-            <a
-              className="icon-button language-button"
-              href={documentHref(otherLanguage, slug)}
-              aria-label={
-                language === "en" ? "切换到中文" : "Switch to English"
-              }
-            >
-              <Languages size={16} />
-              <span>{language === "en" ? "中文" : "EN"}</span>
-            </a>
-            <button
-              className="icon-button theme-button"
-              type="button"
-              onClick={() => setTheme(theme === "dark" ? "light" : "dark")}
-              aria-label={
-                theme === "dark"
-                  ? language === "en"
-                    ? "Switch to light theme"
-                    : "切换到浅色主题"
-                  : language === "en"
-                    ? "Switch to dark theme"
-                    : "切换到深色主题"
-              }
-            >
-              {theme === "dark" ? <Moon size={17} /> : <Sun size={17} />}
-            </button>
-          </div>
-        </nav>
-      </header>
+        }
+        languageControl={
+          <a
+            className="icon-button language-button"
+            href={documentHref(otherLanguage, slug)}
+            aria-label={
+              language === "en" ? "切换到中文" : "Switch to English"
+            }
+          >
+            <Languages size={16} aria-hidden="true" />
+            <span>{language === "en" ? "中文" : "EN"}</span>
+          </a>
+        }
+      />
 
-      <main className="document-main content-width">
-        <div className="document-breadcrumb" aria-label="Breadcrumb">
-          <a href={withBase("/")}>OpenKara</a>
-          <span>/</span>
-          <span>{label}</span>
-        </div>
+      <main id="main-content" tabIndex={-1} className="document-main content-width">
+        <Breadcrumb
+          language={language}
+          items={[{ label: "OpenKara", href: withBase("/") }, { label }]}
+        />
         <article className="document-content">
           {blocks.map((block, index) => {
             if (block.type === "heading") {
