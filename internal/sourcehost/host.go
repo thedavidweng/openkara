@@ -42,6 +42,66 @@ type installingPackage struct {
 	Package    registryPackage
 }
 
+var (
+	ErrSourceChanged            = errors.New("source changed while operation was pending")
+	ErrUnknownSignInChallenge   = errors.New("unknown sign-in challenge")
+	ErrSignInChallengeExpired   = errors.New("sign-in challenge expired")
+	ErrSignInChallengeCompleted = errors.New("sign-in challenge already completed")
+)
+
+type signInChallengeKey struct {
+	sourceID    string
+	challengeID string
+}
+
+type signInChallengeState uint8
+
+const (
+	signInChallengePending signInChallengeState = iota
+	signInChallengeCompleted
+	signInChallengeExpired
+	signInChallengeCancelled
+)
+
+type signInChallengeRecord struct {
+	identity  sourceIdentity
+	expiresAt time.Time
+	hasExpiry bool
+	state     signInChallengeState
+}
+
+type sourceIdentity struct {
+	generation   uint64
+	ownerBinding string
+	registryID   string
+	packageDir   string
+	archiveSHA   string
+	version      string
+	packageID    string
+}
+
+type sourceInstance struct {
+	sourceID   string
+	generation uint64
+	stored     storedSource
+	runtime    *pluginRuntime
+}
+
+func (i sourceInstance) identity() sourceIdentity {
+	id := sourceIdentity{
+		generation:   i.generation,
+		ownerBinding: i.stored.OwnerBinding,
+		registryID:   i.stored.RegistryID,
+	}
+	if i.stored.Active != nil {
+		id.packageDir = i.stored.Active.PackageDir
+		id.archiveSHA = i.stored.Active.ArchiveSHA256
+		id.version = i.stored.Active.Manifest.Version
+		id.packageID = i.stored.Active.Manifest.PackageID
+	}
+	return id
+}
+
 type Host struct {
 	mu sync.RWMutex
 	// refreshMu serializes registry refreshes, so an older snapshot never
@@ -56,6 +116,8 @@ type Host struct {
 	loopback           bool
 	state              hostState
 	runtimes           map[string]*pluginRuntime
+	sourceGenerations  map[string]uint64
+	signInChallenges   map[signInChallengeKey]signInChallengeRecord
 	installCancels     map[string]context.CancelFunc
 	installingPackages map[string]installingPackage
 	installProgress    map[string]model.InstallProgress
@@ -76,7 +138,7 @@ func New(opts Options) (*Host, error) {
 			Transport: mediaTransport,
 		}
 	}
-	h := &Host{dataRoot: opts.DataRoot, http: opts.HTTP, mediaTransport: mediaTransport, credentials: opts.Credentials, loopback: opts.AllowLoopbackHTTP, runtimes: map[string]*pluginRuntime{}, installCancels: map[string]context.CancelFunc{}, installingPackages: map[string]installingPackage{}, installProgress: map[string]model.InstallProgress{}}
+	h := &Host{dataRoot: opts.DataRoot, http: opts.HTTP, mediaTransport: mediaTransport, credentials: opts.Credentials, loopback: opts.AllowLoopbackHTTP, runtimes: map[string]*pluginRuntime{}, sourceGenerations: map[string]uint64{}, signInChallenges: map[signInChallengeKey]signInChallengeRecord{}, installCancels: map[string]context.CancelFunc{}, installingPackages: map[string]installingPackage{}, installProgress: map[string]model.InstallProgress{}}
 	for _, dir := range []string{"packages", "source-storage"} {
 		if err := os.MkdirAll(filepath.Join(opts.DataRoot, dir), 0o755); err != nil {
 			return nil, err
@@ -88,14 +150,58 @@ func New(opts Options) (*Host, error) {
 	return h, nil
 }
 
-func (h *Host) SetSignInHook(hook func(model.StreamingSession)) { h.onSignIn = hook }
+func (h *Host) SetSignInHook(hook func(model.StreamingSession)) {
+	h.mu.Lock()
+	h.onSignIn = hook
+	h.mu.Unlock()
+}
 
 func (h *Host) SetSnapshotHook(hook func(model.StreamingSource)) { h.onSnapshot = hook }
 
 func (h *Host) publishSignIn(session model.StreamingSession) {
-	if h.onSignIn != nil {
-		h.onSignIn(session)
+	h.mu.RLock()
+	hook := h.onSignIn
+	h.mu.RUnlock()
+	if hook != nil {
+		hook(session)
 	}
+}
+
+func (h *Host) bumpSourceGenerationLocked(sourceID string) {
+	h.sourceGenerations[sourceID]++
+}
+
+func (h *Host) bumpAllSourceGenerationsLocked() {
+	seen := map[string]bool{}
+	for id := range h.state.Sources {
+		h.sourceGenerations[id]++
+		seen[id] = true
+	}
+	for id := range h.sourceGenerations {
+		if !seen[id] {
+			h.sourceGenerations[id]++
+		}
+	}
+}
+
+func (h *Host) sourceInstanceCurrentLocked(inst sourceInstance) bool {
+	if h.relocating {
+		return false
+	}
+	if h.sourceGenerations[inst.sourceID] != inst.generation {
+		return false
+	}
+	current, ok := h.state.Sources[inst.sourceID]
+	if !ok || !current.Enabled || current.Active == nil {
+		return false
+	}
+	return sameActiveRelease(current, inst.stored)
+}
+
+func (h *Host) sourceInstanceCurrent(inst sourceInstance) bool {
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	return h.sourceInstanceCurrentLocked(inst)
 }
 
 func (h *Host) setInstallProgress(sourceID, phase string, completed uint64, total *uint64) {
@@ -161,6 +267,25 @@ func (h *Host) load() error {
 	}
 	if !foundOfficial {
 		h.state.Registries = append([]registryEntry{{URL: OfficialRegistryURL, RegistryID: OfficialRegistryID, Official: true}}, h.state.Registries...)
+	}
+	// Older builds could save several URLs that published the same registry
+	// ID. Keeping both deadlocks refreshes (each rejects the other as an
+	// identity conflict) without any way to remove just one, so drop later
+	// duplicates at startup. Both entries already served the same ID, so this
+	// picks no new owner — it only removes redundant aliases.
+	{
+		seenIDs := map[string]bool{}
+		kept := h.state.Registries[:0]
+		for _, entry := range h.state.Registries {
+			if registryBound(entry) && entry.RegistryID != "" {
+				if seenIDs[entry.RegistryID] {
+					continue
+				}
+				seenIDs[entry.RegistryID] = true
+			}
+			kept = append(kept, entry)
+		}
+		h.state.Registries = kept
 	}
 	h.restoreRegistryCacheLocked()
 	h.retireNodeInstallsLocked()
@@ -404,7 +529,34 @@ func (h *Host) validateRegistryDocument(doc *registryDocument) error {
 	return nil
 }
 
-func (h *Host) refreshOne(ctx context.Context, entry *registryEntry) error {
+var errRegistryIdentity = errors.New("registry identity conflict")
+
+func registryBound(entry registryEntry) bool {
+	if entry.Official || entry.Document != nil || entry.RefreshedAt != nil {
+		return true
+	}
+	return entry.RegistryID != "" && entry.RegistryID != registryKey(entry.URL)
+}
+
+func validateRegistryIdentity(entry registryEntry, docRegistryID string, others []registryEntry) error {
+	if docRegistryID == OfficialRegistryID && (!entry.Official || entry.URL != OfficialRegistryURL) {
+		return fmt.Errorf("%w: registry_id %q is reserved for the official registry", errRegistryIdentity, OfficialRegistryID)
+	}
+	if entry.Official && docRegistryID != OfficialRegistryID {
+		return fmt.Errorf("%w: official registry must use registry_id %q", errRegistryIdentity, OfficialRegistryID)
+	}
+	if registryBound(entry) && docRegistryID != entry.RegistryID {
+		return fmt.Errorf("%w: registry_id changed from %q to %q", errRegistryIdentity, entry.RegistryID, docRegistryID)
+	}
+	for _, other := range others {
+		if other.URL != entry.URL && other.RegistryID == docRegistryID {
+			return fmt.Errorf("%w: registry_id %q is already registered by another registry", errRegistryIdentity, docRegistryID)
+		}
+	}
+	return nil
+}
+
+func (h *Host) refreshOne(ctx context.Context, entry *registryEntry, others []registryEntry) error {
 	body, err := h.fetchBytes(ctx, entry.URL, maxRegistryBytes)
 	if err == nil && int64(len(body)) > maxRegistryBytes {
 		err = errors.New("registry document too large")
@@ -413,6 +565,14 @@ func (h *Host) refreshOne(ctx context.Context, entry *registryEntry) error {
 		var doc registryDocument
 		if err = json.Unmarshal(body, &doc); err == nil {
 			err = h.validateRegistryDocument(&doc)
+		}
+		if err == nil {
+			if others == nil {
+				h.mu.RLock()
+				others = append([]registryEntry(nil), h.state.Registries...)
+				h.mu.RUnlock()
+			}
+			err = validateRegistryIdentity(*entry, doc.RegistryID, others)
 		}
 		if err == nil {
 			entry.Document = &doc
@@ -457,12 +617,20 @@ func (h *Host) AddRegistry(ctx context.Context, rawurl string) ([]model.SourceRe
 	}
 	h.mu.RUnlock()
 	entry := registryEntry{URL: rawurl, RegistryID: registryKey(rawurl)}
-	_ = h.refreshOne(ctx, &entry)
+	if err := h.refreshOne(ctx, &entry, nil); errors.Is(err, errRegistryIdentity) {
+		return nil, err
+	}
 	h.mu.Lock()
 	for _, existing := range h.state.Registries {
 		if existing.URL == rawurl {
 			h.mu.Unlock()
 			return h.ListRegistries(ctx)
+		}
+	}
+	if entry.Document != nil {
+		if err := validateRegistryIdentity(registryEntry{URL: rawurl, RegistryID: registryKey(rawurl)}, entry.Document.RegistryID, h.state.Registries); err != nil {
+			h.mu.Unlock()
+			return nil, err
 		}
 	}
 	h.state.Registries = append(h.state.Registries, entry)
@@ -484,6 +652,14 @@ func (h *Host) RemoveRegistry(ctx context.Context, registryID string) ([]model.S
 		}
 	}
 	h.state.Registries = kept
+	// Sources installed from this registry keep their owner binding, but they
+	// must not carry credentials into a different registry that later reuses
+	// the ID: dropping the sign-in here breaks that inheritance chain.
+	for sourceID, stored := range h.state.Sources {
+		if stored.RegistryID == registryID {
+			_ = h.credentials.Delete("openkara-streaming", sourceID)
+		}
+	}
 	_ = h.saveLocked()
 	h.mu.Unlock()
 	return h.ListRegistries(ctx)
@@ -500,7 +676,7 @@ func (h *Host) RefreshRegistries(ctx context.Context) ([]model.SourceRegistry, e
 	h.mu.RUnlock()
 	var firstErr error
 	for i := range snapshot {
-		if err := h.refreshOne(ctx, &snapshot[i]); err != nil && firstErr == nil {
+		if err := h.refreshOne(ctx, &snapshot[i], snapshot); err != nil && firstErr == nil {
 			firstErr = err
 		}
 	}
@@ -511,6 +687,15 @@ func (h *Host) RefreshRegistries(ctx context.Context) ([]model.SourceRegistry, e
 	}
 	for i := range h.state.Registries {
 		if updated, ok := byURL[h.state.Registries[i].URL]; ok {
+			if updated.Document != nil {
+				if err := validateRegistryIdentity(h.state.Registries[i], updated.Document.RegistryID, h.state.Registries); err != nil {
+					h.state.Registries[i].LastError = hostError("registry_unavailable", err.Error(), true)
+					if firstErr == nil {
+						firstErr = err
+					}
+					continue
+				}
+			}
 			h.state.Registries[i] = updated
 		}
 	}
@@ -728,7 +913,8 @@ func (h *Host) MarketEntries(ctx context.Context) ([]model.SourceMarketEntry, er
 					}
 				}
 			}
-			if stored, ok := h.state.Sources[pkg.SourceID]; ok && stored.PackageID == pkg.PackageID && stored.Active != nil {
+			expectedOwner := "registry:" + entry.RegistryID + "/" + pkg.PackageID
+			if stored, ok := h.state.Sources[pkg.SourceID]; ok && stored.RegistryID == entry.RegistryID && stored.PackageID == pkg.PackageID && stored.OwnerBinding == expectedOwner && stored.Active != nil {
 				item.Installed = &model.MarketInstall{Version: stored.Active.Manifest.Version, PinnedVersion: stored.PinnedVersion}
 				if stored.PinnedVersion == nil {
 					if selected := selectVersion(&pkg, nil); selected != nil && compareVersions(selected.Version, stored.Active.Manifest.Version) > 0 {
@@ -917,6 +1103,66 @@ func sessionModel(sourceID string, session *pluginSession) model.StreamingSessio
 	return out
 }
 
+type storedCredentialEnvelope struct {
+	OwnerBinding string          `json:"owner_binding"`
+	Credentials  json.RawMessage `json:"credentials"`
+}
+
+func (h *Host) saveCredential(sourceID, ownerBinding string, raw json.RawMessage) error {
+	if ownerBinding == "" {
+		return errors.New("source has no owner binding")
+	}
+	if !json.Valid(raw) {
+		return errors.New("invalid credentials payload")
+	}
+	encoded, err := json.Marshal(storedCredentialEnvelope{
+		OwnerBinding: ownerBinding,
+		Credentials:  raw,
+	})
+	if err != nil {
+		return err
+	}
+	return h.credentials.Set("openkara-streaming", sourceID, string(encoded))
+}
+
+func (h *Host) loadCredential(sourceID string, stored storedSource) (any, bool) {
+	if stored.OwnerBinding == "" {
+		return nil, false
+	}
+	secret, err := h.credentials.Get("openkara-streaming", sourceID)
+	if err != nil || secret == "" {
+		return nil, false
+	}
+	var rawObj map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(secret), &rawObj); err == nil {
+		if _, hasOwner := rawObj["owner_binding"]; hasOwner {
+			var env storedCredentialEnvelope
+			if err := json.Unmarshal([]byte(secret), &env); err != nil || env.OwnerBinding == "" || env.OwnerBinding != stored.OwnerBinding {
+				_ = h.credentials.Delete("openkara-streaming", sourceID)
+				return nil, false
+			}
+			var creds any
+			if err := json.Unmarshal(env.Credentials, &creds); err != nil {
+				return nil, false
+			}
+			return creds, true
+		}
+	}
+	// Legacy un-enveloped credential from an older Go host: accept only if the
+	// installed source has not replaced a retired source with a different owner,
+	// and rewrite it into the owner-bound envelope format.
+	if stored.Retired != nil && stored.Retired.PreviousOwnerBinding != nil && *stored.Retired.PreviousOwnerBinding != stored.OwnerBinding {
+		_ = h.credentials.Delete("openkara-streaming", sourceID)
+		return nil, false
+	}
+	var creds any
+	if err := json.Unmarshal([]byte(secret), &creds); err != nil {
+		return nil, false
+	}
+	_ = h.saveCredential(sourceID, stored.OwnerBinding, json.RawMessage(secret))
+	return creds, true
+}
+
 func (h *Host) migrateTauriCredential(sourceID, ownerBinding string) {
 	if ownerBinding == "" {
 		return
@@ -947,34 +1193,101 @@ func (h *Host) migrateTauriCredential(sourceID, ownerBinding string) {
 	}
 	payload, err := json.Marshal(legacyCredentials)
 	if err == nil {
-		_ = h.credentials.Set("openkara-streaming", sourceID, string(payload))
+		_ = h.saveCredential(sourceID, ownerBinding, payload)
 	}
 }
 
+func (h *Host) loadCredentialForInstance(inst sourceInstance) (any, bool, error) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if !h.sourceInstanceCurrentLocked(inst) {
+		return nil, false, ErrSourceChanged
+	}
+	creds, ok := h.loadCredential(inst.sourceID, inst.stored)
+	return creds, ok, nil
+}
+
+func (h *Host) migrateTauriCredentialForInstance(inst sourceInstance) error {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if !h.sourceInstanceCurrentLocked(inst) {
+		return ErrSourceChanged
+	}
+	h.migrateTauriCredential(inst.sourceID, inst.stored.OwnerBinding)
+	return nil
+}
+
+func (h *Host) acquireSessionInstance(ctx context.Context, sourceID string) (sourceInstance, bool, error) {
+	h.mu.RLock()
+	stored, ok := h.state.Sources[sourceID]
+	startGen := h.sourceGenerations[sourceID]
+	h.mu.RUnlock()
+	if !ok {
+		return sourceInstance{}, false, fmt.Errorf("source not installed: %s", sourceID)
+	}
+	if !stored.Enabled {
+		return sourceInstance{}, false, nil
+	}
+	inst, err := h.runtimeInstanceLocked(ctx, sourceID)
+	if err != nil {
+		h.mu.RLock()
+		changed := h.sourceGenerations[sourceID] != startGen
+		h.mu.RUnlock()
+		if changed {
+			return sourceInstance{}, false, ErrSourceChanged
+		}
+		return sourceInstance{}, false, err
+	}
+	if inst.generation != startGen {
+		return sourceInstance{}, false, ErrSourceChanged
+	}
+	return inst, true, nil
+}
+
 func (h *Host) Session(ctx context.Context, sourceID string) (model.StreamingSession, error) {
-	stored, err := h.StoredSource(sourceID)
+	inst, enabled, err := h.acquireSessionInstance(ctx, sourceID)
 	if err != nil {
 		return model.StreamingSession{}, err
 	}
-	if !stored.Enabled {
+	if !enabled {
 		return model.StreamingSession{SourceID: sourceID}, nil
 	}
-	h.migrateTauriCredential(sourceID, stored.OwnerBinding)
-	secret, err := h.credentials.Get("openkara-streaming", sourceID)
-	if err == nil && secret != "" {
-		var credentials any
-		if err := json.Unmarshal([]byte(secret), &credentials); err == nil {
-			var session pluginSession
-			if err := h.CallSource(ctx, sourceID, "session.restore", map[string]any{"credentials": credentials}, &session); err == nil {
-				return sessionModel(sourceID, &session), nil
+	creds, ok, err := h.loadCredentialForInstance(inst)
+	if err != nil {
+		return model.StreamingSession{}, err
+	}
+	if !ok {
+		if err := h.migrateTauriCredentialForInstance(inst); err != nil {
+			return model.StreamingSession{}, err
+		}
+		creds, ok, err = h.loadCredentialForInstance(inst)
+		if err != nil {
+			return model.StreamingSession{}, err
+		}
+	}
+	if ok {
+		var session pluginSession
+		if err := h.callInstance(ctx, inst, "session.restore", map[string]any{"credentials": creds}, &session); err == nil {
+			if !h.sourceInstanceCurrent(inst) {
+				return model.StreamingSession{}, ErrSourceChanged
 			}
+			return sessionModel(sourceID, &session), nil
+		}
+		if !h.sourceInstanceCurrent(inst) {
+			return model.StreamingSession{}, ErrSourceChanged
 		}
 	}
 	var described struct {
 		Session pluginSession `json:"session"`
 	}
-	if err := h.CallSource(ctx, sourceID, "describe", nil, &described); err != nil {
+	if err := h.callInstance(ctx, inst, "describe", nil, &described); err != nil {
+		if !h.sourceInstanceCurrent(inst) {
+			return model.StreamingSession{}, ErrSourceChanged
+		}
 		return model.StreamingSession{SourceID: sourceID}, nil
+	}
+	if !h.sourceInstanceCurrent(inst) {
+		return model.StreamingSession{}, ErrSourceChanged
 	}
 	return sessionModel(sourceID, &described.Session), nil
 }
@@ -989,11 +1302,56 @@ func (h *Host) StoredSource(sourceID string) (storedSource, error) {
 	return cloneJSON(stored), nil
 }
 
+func parseSignInChallengeExpiry(raw string) (time.Time, bool) {
+	if raw == "" {
+		return time.Time{}, false
+	}
+	expires, err := time.Parse(time.RFC3339Nano, raw)
+	if err != nil {
+		return time.Time{}, false
+	}
+	return expires, true
+}
+
+func (h *Host) pruneSignInChallengesLocked(now time.Time) {
+	if len(h.signInChallenges) < 256 {
+		return
+	}
+	for key, rec := range h.signInChallenges {
+		if rec.state != signInChallengePending || (rec.hasExpiry && !now.Before(rec.expiresAt)) {
+			delete(h.signInChallenges, key)
+		}
+	}
+}
+
 func (h *Host) BeginSignIn(ctx context.Context, sourceID string) (model.SignInChallenge, error) {
-	var started pluginAuthStart
-	if err := h.CallSource(ctx, sourceID, "auth.start", map[string]any{}, &started); err != nil {
+	inst, err := h.runtimeInstanceLocked(ctx, sourceID)
+	if err != nil {
 		return model.SignInChallenge{}, err
 	}
+	var started pluginAuthStart
+	if err := h.callInstance(ctx, inst, "auth.start", map[string]any{}, &started); err != nil {
+		if !h.sourceInstanceCurrent(inst) {
+			return model.SignInChallenge{}, ErrSourceChanged
+		}
+		return model.SignInChallenge{}, err
+	}
+	expiresAt, hasExpiry := parseSignInChallengeExpiry(started.ExpiresAt)
+	h.mu.Lock()
+	if !h.sourceInstanceCurrentLocked(inst) {
+		h.mu.Unlock()
+		return model.SignInChallenge{}, ErrSourceChanged
+	}
+	if started.Challenge != "" {
+		h.pruneSignInChallengesLocked(time.Now())
+		h.signInChallenges[signInChallengeKey{sourceID: sourceID, challengeID: started.Challenge}] = signInChallengeRecord{
+			identity:  inst.identity(),
+			expiresAt: expiresAt,
+			hasExpiry: hasExpiry,
+			state:     signInChallengePending,
+		}
+	}
+	h.mu.Unlock()
 	kind := model.SignInChallengeText
 	switch started.Presentation.Kind {
 	case "web", "webview":
@@ -1004,9 +1362,59 @@ func (h *Host) BeginSignIn(ctx context.Context, sourceID string) (model.SignInCh
 	return model.SignInChallenge{SourceID: sourceID, Challenge: started.Challenge, ExpiresAt: started.ExpiresAt, PollAfterMS: started.PollAfterMS, Kind: kind, Content: started.Presentation.Content, Text: started.Presentation.Text}, nil
 }
 
+func (h *Host) checkSignInChallengeLocked(key signInChallengeKey, inst sourceInstance) error {
+	if key.challengeID == "" {
+		return ErrUnknownSignInChallenge
+	}
+	rec, ok := h.signInChallenges[key]
+	if !ok {
+		return ErrUnknownSignInChallenge
+	}
+	if rec.identity != inst.identity() {
+		delete(h.signInChallenges, key)
+		return ErrSourceChanged
+	}
+	switch rec.state {
+	case signInChallengeCompleted:
+		return ErrSignInChallengeCompleted
+	case signInChallengeExpired:
+		return ErrSignInChallengeExpired
+	case signInChallengeCancelled:
+		return ErrUnknownSignInChallenge
+	}
+	if rec.hasExpiry && !time.Now().Before(rec.expiresAt) {
+		rec.state = signInChallengeExpired
+		h.signInChallenges[key] = rec
+		return ErrSignInChallengeExpired
+	}
+	return nil
+}
+
 func (h *Host) PollSignIn(ctx context.Context, sourceID, challengeID string) (model.AuthPollResult, error) {
+	inst, err := h.runtimeInstanceLocked(ctx, sourceID)
+	if err != nil {
+		return model.AuthPollResult{}, err
+	}
+	key := signInChallengeKey{sourceID: sourceID, challengeID: challengeID}
+	h.mu.Lock()
+	if err := h.checkSignInChallengeLocked(key, inst); err != nil {
+		h.mu.Unlock()
+		// An expired challenge is a terminal result, not an error: callers
+		// polling until a terminal state must clear their prompt.
+		if errors.Is(err, ErrSignInChallengeExpired) {
+			return model.AuthPollResult{State: model.AuthPollExpired}, nil
+		}
+		return model.AuthPollResult{}, err
+	}
+	h.mu.Unlock()
 	var poll pluginAuthPoll
-	if err := h.CallSource(ctx, sourceID, "auth.poll", map[string]any{"challenge": challengeID}, &poll); err != nil {
+	if err := h.callInstance(ctx, inst, "auth.poll", map[string]any{"challenge": challengeID}, &poll); err != nil {
+		if !h.sourceInstanceCurrent(inst) {
+			h.mu.Lock()
+			delete(h.signInChallenges, key)
+			h.mu.Unlock()
+			return model.AuthPollResult{}, ErrSourceChanged
+		}
 		return model.AuthPollResult{}, err
 	}
 	result := model.AuthPollResult{PollAfterMS: poll.PollAfterMS}
@@ -1017,35 +1425,105 @@ func (h *Host) PollSignIn(ctx context.Context, sourceID, challengeID string) (mo
 		result.State = model.AuthPollComplete
 		session := sessionModel(sourceID, poll.Session)
 		result.Session = &session
-		if len(poll.Credentials) > 0 && string(poll.Credentials) != "null" {
-			if err := h.credentials.Set("openkara-streaming", sourceID, string(poll.Credentials)); err != nil {
-				return result, err
-			}
-		}
-		h.publishSignIn(session)
 	case "expired":
 		result.State = model.AuthPollExpired
 	case "cancelled":
 		result.State = model.AuthPollCancelled
 	default:
+		if !h.sourceInstanceCurrent(inst) {
+			return model.AuthPollResult{}, ErrSourceChanged
+		}
 		return result, fmt.Errorf("unknown auth state %q", poll.State)
+	}
+	h.mu.Lock()
+	if !h.sourceInstanceCurrentLocked(inst) {
+		delete(h.signInChallenges, key)
+		h.mu.Unlock()
+		return model.AuthPollResult{}, ErrSourceChanged
+	}
+	if err := h.checkSignInChallengeLocked(key, inst); err != nil {
+		h.mu.Unlock()
+		// The challenge expired while the plugin call was in flight: discard
+		// the plugin's result and report the terminal expired state so callers
+		// stop polling and clear their prompt.
+		if errors.Is(err, ErrSignInChallengeExpired) {
+			return model.AuthPollResult{State: model.AuthPollExpired}, nil
+		}
+		return model.AuthPollResult{}, err
+	}
+	rec := h.signInChallenges[key]
+	switch result.State {
+	case model.AuthPollComplete:
+		if len(poll.Credentials) > 0 && string(poll.Credentials) != "null" {
+			if err := h.saveCredential(sourceID, inst.stored.OwnerBinding, poll.Credentials); err != nil {
+				h.mu.Unlock()
+				return model.AuthPollResult{}, err
+			}
+		}
+		rec.state = signInChallengeCompleted
+		h.signInChallenges[key] = rec
+	case model.AuthPollExpired:
+		rec.state = signInChallengeExpired
+		h.signInChallenges[key] = rec
+	case model.AuthPollCancelled:
+		rec.state = signInChallengeCancelled
+		h.signInChallenges[key] = rec
+	}
+	h.mu.Unlock()
+	if result.State == model.AuthPollComplete && result.Session != nil {
+		h.publishSignIn(*result.Session)
 	}
 	return result, nil
 }
 
 func (h *Host) CancelSignIn(ctx context.Context, sourceID, challengeID string) error {
-	return h.CallSource(ctx, sourceID, "auth.cancel", map[string]any{"challenge": challengeID}, nil)
+	inst, err := h.runtimeInstanceLocked(ctx, sourceID)
+	if err != nil {
+		return err
+	}
+	key := signInChallengeKey{sourceID: sourceID, challengeID: challengeID}
+	h.mu.Lock()
+	if err := h.checkSignInChallengeLocked(key, inst); err != nil {
+		h.mu.Unlock()
+		return err
+	}
+	rec := h.signInChallenges[key]
+	rec.state = signInChallengeCancelled
+	h.signInChallenges[key] = rec
+	h.mu.Unlock()
+	if err := h.callInstance(ctx, inst, "auth.cancel", map[string]any{"challenge": challengeID}, nil); err != nil {
+		if !h.sourceInstanceCurrent(inst) {
+			return ErrSourceChanged
+		}
+		return err
+	}
+	return nil
 }
 
 func (h *Host) SignOut(ctx context.Context, sourceID string) error {
-	callErr := h.CallSource(ctx, sourceID, "auth.sign_out", map[string]any{}, nil)
-	h.mu.RLock()
-	if runtime := h.runtimes[sourceID]; runtime != nil {
-		runtime.resetCookies()
-	}
-	h.mu.RUnlock()
-	if err := h.credentials.Delete("openkara-streaming", sourceID); err != nil {
+	inst, err := h.runtimeInstanceLocked(ctx, sourceID)
+	if err != nil {
+		h.mu.Lock()
+		if _, exists := h.state.Sources[sourceID]; exists {
+			if delErr := h.credentials.Delete("openkara-streaming", sourceID); delErr != nil {
+				h.mu.Unlock()
+				return delErr
+			}
+		}
+		h.mu.Unlock()
 		return err
+	}
+	callErr := h.callInstance(ctx, inst, "auth.sign_out", map[string]any{}, nil)
+	h.mu.Lock()
+	if !h.sourceInstanceCurrentLocked(inst) {
+		h.mu.Unlock()
+		return ErrSourceChanged
+	}
+	inst.runtime.resetCookies()
+	delErr := h.credentials.Delete("openkara-streaming", sourceID)
+	h.mu.Unlock()
+	if delErr != nil {
+		return delErr
 	}
 	if callErr != nil {
 		return callErr
@@ -1063,15 +1541,47 @@ func (h *Host) CompleteWebSignIn(ctx context.Context, sourceID, challengeID stri
 	if len(cookieCredentials) == 0 {
 		return model.StreamingSession{}, errors.New("cookie credentials are required")
 	}
+	inst, err := h.runtimeInstanceLocked(ctx, sourceID)
+	if err != nil {
+		return model.StreamingSession{}, err
+	}
+	key := signInChallengeKey{sourceID: sourceID, challengeID: challengeID}
+	h.mu.Lock()
+	if err := h.checkSignInChallengeLocked(key, inst); err != nil {
+		h.mu.Unlock()
+		return model.StreamingSession{}, err
+	}
+	h.mu.Unlock()
 	var completion WebSignInCompletion
-	if err := h.CallSource(ctx, sourceID, "auth.complete", map[string]any{"challenge": challengeID, "credentials": cookieCredentials}, &completion); err != nil {
+	if err := h.callInstance(ctx, inst, "auth.complete", map[string]any{"challenge": challengeID, "credentials": cookieCredentials}, &completion); err != nil {
+		if !h.sourceInstanceCurrent(inst) {
+			h.mu.Lock()
+			delete(h.signInChallenges, key)
+			h.mu.Unlock()
+			return model.StreamingSession{}, ErrSourceChanged
+		}
+		return model.StreamingSession{}, err
+	}
+	h.mu.Lock()
+	if !h.sourceInstanceCurrentLocked(inst) {
+		delete(h.signInChallenges, key)
+		h.mu.Unlock()
+		return model.StreamingSession{}, ErrSourceChanged
+	}
+	if err := h.checkSignInChallengeLocked(key, inst); err != nil {
+		h.mu.Unlock()
 		return model.StreamingSession{}, err
 	}
 	if len(completion.Credentials) > 0 && string(completion.Credentials) != "null" {
-		if err := h.credentials.Set("openkara-streaming", sourceID, string(completion.Credentials)); err != nil {
+		if err := h.saveCredential(sourceID, inst.stored.OwnerBinding, completion.Credentials); err != nil {
+			h.mu.Unlock()
 			return model.StreamingSession{}, err
 		}
 	}
+	rec := h.signInChallenges[key]
+	rec.state = signInChallengeCompleted
+	h.signInChallenges[key] = rec
+	h.mu.Unlock()
 	session := sessionModel(sourceID, &completion.Session)
 	h.publishSignIn(session)
 	return session, nil
