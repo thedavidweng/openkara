@@ -463,15 +463,25 @@ func (p *ttmlStreamParser) startElement(space, local string, attrs []scanAttr) {
 			default:
 				if !p.line.state.lineTiming {
 					if begin, ok := attrValue(attrs, "begin"); ok {
-						if ts, ok := parseTTMLTimestamp(begin); ok {
+						if ts, valid := parseTTMLTimestamp(begin); valid {
 							child.begin = ts
 							child.hasBegin = true
+						} else {
+							// An unsupported timestamp drops the inherited
+							// timing instead of silently reusing the parent's,
+							// matching the reference parser, where the failed
+							// parse overwrote the inherited value with nil.
+							child.begin = 0
+							child.hasBegin = false
 						}
 					}
 					if end, ok := attrValue(attrs, "end"); ok {
-						if ts, ok := parseTTMLTimestamp(end); ok {
+						if ts, valid := parseTTMLTimestamp(end); valid {
 							child.end = ts
 							child.hasEnd = true
+						} else {
+							child.end = 0
+							child.hasEnd = false
 						}
 					}
 				}
