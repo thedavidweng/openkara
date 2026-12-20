@@ -196,3 +196,43 @@ func TestHostMediaClientBlocksRedirectsAndStripsCrossOriginCredentials(t *testin
 		t.Fatalf("loopback server received %d hits under production policy, want 0", hits)
 	}
 }
+
+func TestHostSharesHardenedTransportAcrossHTTPAndMediaClient(t *testing.T) {
+	h := newTestHostWithMediaSource(t, "plugin", nil, []string{"https://cdn.example.com"}, false)
+
+	httpClient, ok := h.http.(*http.Client)
+	if !ok || httpClient == nil {
+		t.Fatalf("host.http = %T, want *http.Client", h.http)
+	}
+	if httpClient == http.DefaultClient {
+		t.Fatal("host.http must not use http.DefaultClient")
+	}
+	transport, ok := httpClient.Transport.(*http.Transport)
+	if !ok || transport == nil {
+		t.Fatalf("host.http.Transport = %T, want *http.Transport", httpClient.Transport)
+	}
+	if transport == http.DefaultTransport {
+		t.Fatal("host.http.Transport must not use http.DefaultTransport")
+	}
+	if transport != h.mediaTransport {
+		t.Fatal("host.http.Transport should share host.mediaTransport")
+	}
+	if transport.Proxy != nil {
+		t.Fatal("shared transport Proxy must be nil")
+	}
+	if transport.DialContext == nil {
+		t.Fatal("shared transport DialContext must be set")
+	}
+
+	mediaClient, err := h.MediaClient("plugin")
+	if err != nil {
+		t.Fatalf("MediaClient: %v", err)
+	}
+	rt, ok := mediaClient.Transport.(mediaRoundTripper)
+	if !ok {
+		t.Fatalf("mediaClient.Transport = %T, want mediaRoundTripper", mediaClient.Transport)
+	}
+	if rt.base != h.mediaTransport {
+		t.Fatal("mediaClient transport should share host.mediaTransport")
+	}
+}

@@ -86,7 +86,8 @@ var (
 	documentationv6 = netip.MustParsePrefix("2001:db8::/32")
 )
 
-func publicIP(ip net.IP) bool {
+// PublicIP reports whether ip is a globally routable public IP address.
+func PublicIP(ip net.IP) bool {
 	addr, ok := netip.AddrFromSlice(ip)
 	if !ok {
 		return false
@@ -102,6 +103,8 @@ func publicIP(ip net.IP) bool {
 	}
 	return globalIPv6.Contains(addr) && !reservedIPv6.Contains(addr) && !documentationv6.Contains(addr)
 }
+
+func publicIP(ip net.IP) bool { return PublicIP(ip) }
 
 func privateIP(ip net.IP) bool { return !publicIP(ip) }
 
@@ -252,7 +255,7 @@ func ValidateMediaRequest(rawURL string, headers map[string]string, origins []st
 func newMediaTransport(allowLoopback bool) *http.Transport {
 	return &http.Transport{
 		Proxy:                 nil,
-		DialContext:           secureDialContext(allowLoopback),
+		DialContext:           SecureDialContext(allowLoopback),
 		TLSHandshakeTimeout:   15 * time.Second,
 		ResponseHeaderTimeout: 30 * time.Second,
 		ExpectContinueTimeout: 5 * time.Second,
@@ -363,7 +366,15 @@ func (h *Host) ValidateMediaRequest(sourceID, rawURL string, headers map[string]
 	return ValidateMediaRequest(rawURL, headers, origins, true, allowLoopback)
 }
 
-func secureDialContext(allowLoopback bool) func(context.Context, string, string) (net.Conn, error) {
+// SecureDialContext returns a DialContext function that resolves the target
+// host and dials only validated public IP addresses (plus loopback when allowed).
+func SecureDialContext(allowLoopback bool) func(context.Context, string, string) (net.Conn, error) {
+	return SecureDialContextFunc(func() bool { return allowLoopback })
+}
+
+// SecureDialContextFunc returns a DialContext function like SecureDialContext,
+// evaluating allowLoopback dynamically on each dial attempt.
+func SecureDialContextFunc(allowLoopback func() bool) func(context.Context, string, string) (net.Conn, error) {
 	return func(ctx context.Context, network, address string) (net.Conn, error) {
 		host, port, err := net.SplitHostPort(address)
 		if err != nil {
@@ -383,8 +394,9 @@ func secureDialContext(allowLoopback bool) func(context.Context, string, string)
 		if len(addresses) == 0 {
 			return nil, errors.New("source host did not resolve")
 		}
+		loopbackAllowed := allowLoopback != nil && allowLoopback()
 		for _, ip := range addresses {
-			if !publicIP(ip) && !(allowLoopback && ip.IsLoopback()) {
+			if !PublicIP(ip) && !(loopbackAllowed && ip.IsLoopback()) {
 				return nil, errors.New("source host resolves to a non-public address")
 			}
 		}
@@ -399,6 +411,10 @@ func secureDialContext(allowLoopback bool) func(context.Context, string, string)
 		}
 		return nil, lastErr
 	}
+}
+
+func secureDialContext(allowLoopback bool) func(context.Context, string, string) (net.Conn, error) {
+	return SecureDialContext(allowLoopback)
 }
 
 func (p *pluginRuntime) checkRedirect(req *http.Request, via []*http.Request) error {

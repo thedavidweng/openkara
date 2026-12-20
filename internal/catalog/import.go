@@ -34,10 +34,18 @@ type importJob struct {
 	completed        uint32
 	phase            string
 	cancelled        bool
+	cancelJob        context.CancelFunc
+	cancelDownload   context.CancelFunc
 	paused           *pausedImport
 	failures         []model.StreamingImportFailure
 	importedIDs      []string
 	createdSeq       uint64
+}
+
+func (j *importJob) isCancelled() bool {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	return j.cancelled
 }
 
 type pausedImport struct {
@@ -170,6 +178,19 @@ func (s *Service) resolveMedia(ctx context.Context, sourceID, remoteID string) (
 	return s.resolveMediaPurpose(ctx, sourceID, remoteID, "import")
 }
 
+func sanitizeDownloadExtension(ext string) string {
+	ext = strings.ToLower(strings.TrimPrefix(ext, "."))
+	if len(ext) == 0 || len(ext) > 8 {
+		return "bin"
+	}
+	for _, c := range []byte(ext) {
+		if !((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9')) {
+			return "bin"
+		}
+	}
+	return ext
+}
+
 func (s *Service) downloadMedia(ctx context.Context, job *importJob, track model.StreamingTrack, media resolvedMedia) (string, string, error) {
 	if media.URL == "" {
 		return "", "", errors.New("source returned an empty media URL")
@@ -181,7 +202,21 @@ func (s *Service) downloadMedia(ctx context.Context, job *importJob, track model
 	if err != nil {
 		return "", "", err
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, media.URL, nil)
+	downloadCtx, cancel := context.WithTimeout(ctx, s.importDownloadTimeout())
+	defer cancel()
+	job.mu.Lock()
+	if job.cancelled {
+		job.mu.Unlock()
+		return "", "", context.Canceled
+	}
+	job.cancelDownload = cancel
+	job.mu.Unlock()
+	defer func() {
+		job.mu.Lock()
+		job.cancelDownload = nil
+		job.mu.Unlock()
+	}()
+	req, err := http.NewRequestWithContext(downloadCtx, http.MethodGet, media.URL, nil)
 	if err != nil {
 		return "", "", err
 	}
@@ -190,34 +225,39 @@ func (s *Service) downloadMedia(ctx context.Context, job *importJob, track model
 	}
 	res, err := client.Do(req)
 	if err != nil {
+		if job.isCancelled() {
+			return "", "", context.Canceled
+		}
 		return "", "", err
 	}
 	defer res.Body.Close()
 	if res.StatusCode < 200 || res.StatusCode >= 300 {
 		return "", "", errors.New("media upstream returned " + res.Status)
 	}
-	ext := strings.TrimPrefix(media.FileExtension, ".")
-	if ext == "" {
-		ext = "bin"
-	}
-	path := filepath.Join(os.TempDir(), "openkara-stream-"+job.jobID+"-"+track.RemoteTrackID+"."+ext)
-	file, err := os.OpenFile(path, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600)
+	ext := sanitizeDownloadExtension(media.FileExtension)
+	file, err := os.CreateTemp("", "openkara-stream-*."+ext)
 	if err != nil {
 		return "", "", err
 	}
+	path := file.Name()
+	keepFile := false
+	defer func() {
+		if !keepFile {
+			_ = file.Close()
+			_ = os.Remove(path)
+		}
+	}()
 	hash, written, total, lastPercent := sha256.New(), int64(0), res.ContentLength, -1
 	buf := make([]byte, 128*1024)
 	for {
 		n, readErr := res.Body.Read(buf)
 		if n > 0 {
 			if _, err := file.Write(buf[:n]); err != nil {
-				file.Close()
 				return "", "", err
 			}
 			hash.Write(buf[:n])
 			written += int64(n)
 			if written > 1024<<20 {
-				file.Close()
 				return "", "", errors.New("downloaded media exceeds 1 GiB")
 			}
 			if total > 0 {
@@ -232,20 +272,19 @@ func (s *Service) downloadMedia(ctx context.Context, job *importJob, track model
 			break
 		}
 		if readErr != nil {
-			file.Close()
+			if job.isCancelled() {
+				return "", "", context.Canceled
+			}
 			return "", "", readErr
 		}
-		job.mu.Lock()
-		cancelled := job.cancelled
-		job.mu.Unlock()
-		if cancelled {
-			file.Close()
+		if job.isCancelled() {
 			return "", "", context.Canceled
 		}
 	}
 	if err := file.Close(); err != nil {
 		return "", "", err
 	}
+	keepFile = true
 	return path, hex.EncodeToString(hash.Sum(nil)), nil
 }
 
@@ -568,17 +607,29 @@ func (s *Service) processImportTrack(ctx context.Context, job *importJob, track 
 }
 
 func (s *Service) runJob(ctx context.Context, job *importJob, start int, overwrite *bool) (model.StreamingImportProgress, error) {
+	jobCtx, cancelJob := context.WithCancel(ctx)
+	defer cancelJob()
+	job.mu.Lock()
+	if job.cancelled {
+		job.mu.Unlock()
+		cancelJob()
+	} else {
+		job.cancelJob = cancelJob
+		job.mu.Unlock()
+	}
+	defer func() {
+		job.mu.Lock()
+		job.cancelJob = nil
+		job.mu.Unlock()
+	}()
 	if start == 0 {
-		_ = s.ensureImportPlaylist(ctx, job)
+		_ = s.ensureImportPlaylist(jobCtx, job)
 	}
 	for i := start; i < len(job.items); i++ {
-		job.mu.Lock()
-		cancelled := job.cancelled
-		job.mu.Unlock()
-		if cancelled {
+		if job.isCancelled() {
 			break
 		}
-		cont, err := s.processImportTrack(ctx, job, job.items[i], overwrite)
+		cont, err := s.processImportTrack(jobCtx, job, job.items[i], overwrite)
 		if err != nil && !errors.Is(err, context.Canceled) {
 			job.mu.Lock()
 			job.phase = "completed"
@@ -712,11 +763,19 @@ func (s *Service) CancelImport(ctx context.Context, sourceID, jobID string) erro
 	}
 	job.mu.Lock()
 	job.cancelled = true
+	cancelJob := job.cancelJob
+	cancelDownload := job.cancelDownload
 	if job.paused != nil {
 		_ = os.Remove(job.paused.path)
 		job.paused = nil
 	}
 	job.mu.Unlock()
+	if cancelDownload != nil {
+		cancelDownload()
+	}
+	if cancelJob != nil {
+		cancelJob()
+	}
 	return nil
 }
 
