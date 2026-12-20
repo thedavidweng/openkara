@@ -1,14 +1,10 @@
 import type { SiteLanguage } from "../document-route";
+import { SITE_CHROME } from "../site-locale";
 
 export interface BreadcrumbItem {
   label: string;
   href?: string;
 }
-
-const BREADCRUMB_LABELS: Record<SiteLanguage, string> = {
-  en: "Breadcrumb",
-  "zh-CN": "面包屑导航",
-};
 
 interface BreadcrumbProps {
   items: BreadcrumbItem[];
@@ -19,7 +15,7 @@ export function Breadcrumb({ items, language }: BreadcrumbProps) {
   return (
     <nav
       className="document-breadcrumb"
-      aria-label={BREADCRUMB_LABELS[language]}
+      aria-label={SITE_CHROME[language].breadcrumb}
     >
       <ol>
         {items.map((item, index) => {

@@ -9,9 +9,11 @@ import {
   SlidersHorizontal,
   Sparkles,
 } from "lucide-react";
-import { SiteHeader, type SiteTheme } from "./components/SiteHeader";
+import { LanguageSwitcher } from "./components/LanguageSwitcher";
+import { SiteHeader } from "./components/SiteHeader";
 import { SkipLink } from "./components/SkipLink";
 import { documentHref, withBase, type SiteLanguage } from "./document-route";
+import { SITE_CHROME, syncDocumentMeta, type SiteTheme } from "./site-locale";
 
 type Language = SiteLanguage;
 type Theme = SiteTheme;
@@ -133,6 +135,7 @@ export function LandingPage() {
       : "light";
   });
   const copy = COPY[language];
+  const chrome = SITE_CHROME[language];
 
   // Apply the theme before paint so there is no dark→light flash when the
   // OS prefers light. The inline script in index.html covers the pre-JS
@@ -140,21 +143,20 @@ export function LandingPage() {
   // language so a visitor who switches to English stays in English on
   // return visits even if their browser is set to Chinese.
   useLayoutEffect(() => {
-    document.documentElement.dataset.theme = theme;
-    document.documentElement.lang = language;
-    localStorage.setItem("openkara-site-theme", theme);
-    localStorage.setItem("openkara-site-language", language);
-    document
-      .querySelector('meta[name="theme-color"]')
-      ?.setAttribute("content", theme === "dark" ? "#08090a" : "#f7f7f5");
-  }, [language, theme]);
+    syncDocumentMeta({
+      language,
+      theme,
+      title: chrome.landingTitle,
+    });
+  }, [chrome.landingTitle, language, theme]);
 
   return (
     <div className="landing-site" id="top">
       <SkipLink language={language} />
       <SiteHeader
         brandHref="#top"
-        navLabel="Primary navigation"
+        brandAriaLabel={chrome.homeLink}
+        navLabel={chrome.primaryNavigation}
         language={language}
         theme={theme}
         onToggleTheme={() => setTheme(theme === "dark" ? "light" : "dark")}
@@ -165,17 +167,10 @@ export function LandingPage() {
           </div>
         }
         languageControl={
-          <button
-            className="icon-button language-button"
-            type="button"
-            onClick={() => setLanguage(language === "en" ? "zh-CN" : "en")}
-            aria-label={
-              language === "en" ? "切换到中文" : "Switch to English"
-            }
-          >
-            <Languages size={16} aria-hidden="true" />
-            <span>{language === "en" ? "中文" : "EN"}</span>
-          </button>
+          <LanguageSwitcher
+            language={language}
+            onToggle={() => setLanguage(language === "en" ? "zh-CN" : "en")}
+          />
         }
         action={
           <a
@@ -214,7 +209,7 @@ export function LandingPage() {
           </div>
         </section>
 
-        <section className="preview-section" aria-label="OpenKara preview">
+        <section className="preview-section" aria-label={chrome.previewSection}>
           <div className="preview-stage">
             <AppPreview language={language} theme={theme} />
           </div>

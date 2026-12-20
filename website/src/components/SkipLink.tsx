@@ -1,9 +1,5 @@
 import type { SiteLanguage } from "../document-route";
-
-const SKIP_LINK_LABELS: Record<SiteLanguage, string> = {
-  en: "Skip to main content",
-  "zh-CN": "跳至主要内容",
-};
+import { SITE_CHROME } from "../site-locale";
 
 interface SkipLinkProps {
   language: SiteLanguage;
@@ -16,7 +12,7 @@ export function SkipLink({
 }: SkipLinkProps) {
   return (
     <a className="skip-link" href={`#${targetId}`}>
-      {SKIP_LINK_LABELS[language]}
+      {SITE_CHROME[language].skipToMain}
     </a>
   );
 }
