@@ -350,6 +350,53 @@ func TestProtocolCancellationKeepsSharedRuntime(t *testing.T) {
 	}
 }
 
+func TestProtocolCancelledCallsKeepTheirSlotUntilSettled(t *testing.T) {
+	source := conformanceSource(`
+  wait() { return new Promise(() => {}); },
+  ping() { return {ok: true}; }
+`)
+	h := installConformanceSource(t, source, nil)
+	ctx, cancel := context.WithCancel(context.Background())
+	const calls = maxConcurrentCalls
+	errs := make(chan error, calls)
+	var wg sync.WaitGroup
+	for i := 0; i < calls; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			errs <- h.CallSource(ctx, "fixture", "wait", nil, nil)
+		}()
+	}
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		h.mu.RLock()
+		runtime := h.runtimes["fixture"]
+		h.mu.RUnlock()
+		if runtime != nil && runtime.pendingCount.Load() == calls {
+			break
+		}
+		time.Sleep(time.Millisecond)
+	}
+	cancel()
+	wg.Wait()
+	close(errs)
+	// Every wait call returned cancelled to its caller, but the module code
+	// never settles, so the slots must stay occupied: the source is still
+	// working on them and cannot admit new calls.
+	h.mu.RLock()
+	runtime := h.runtimes["fixture"]
+	h.mu.RUnlock()
+	if runtime == nil {
+		t.Fatal("cancellation stopped the shared runtime")
+	}
+	if got := runtime.pendingCount.Load(); got != calls {
+		t.Fatalf("pending count after cancellation = %d, want %d", got, calls)
+	}
+	if err := h.CallSource(context.Background(), "fixture", "ping", nil, nil); protocolErrorCode(t, err) != "busy" {
+		t.Fatalf("call beyond still-occupied slots error = %v", err)
+	}
+}
+
 func TestProtocolInFlightRequestLimit(t *testing.T) {
 	release := make(chan struct{})
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

@@ -411,7 +411,13 @@ func (p *pluginRuntime) call(ctx context.Context, method string, params any, con
 	if err != nil {
 		return nil, err
 	}
-	defer p.unregisterCall(call)
+	// The slot stays occupied until the module code settles, not until the
+	// caller stops waiting: a cancelled call still runs inside the source,
+	// so freeing it early would admit more concurrent work than the cap.
+	go func() {
+		<-call.settled
+		p.unregisterCall(call)
+	}()
 	paramsRaw, err := json.Marshal(params)
 	if err != nil {
 		call.finish(nil, protoErr("invalid_request"))
