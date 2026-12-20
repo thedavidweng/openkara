@@ -202,6 +202,42 @@ func (d *DB) DeletePlaylist(ctx context.Context, id string) error {
 	return requireAffected(d.ExecContext(ctx, `DELETE FROM playlists WHERE id=?`, id))
 }
 
+func playlistInsertSQL(rows int) string {
+	values := strings.TrimSuffix(strings.Repeat("(?,?,?,?),", rows), ",")
+	return `INSERT OR IGNORE INTO playlist_songs(playlist_id,song_hash,added_at,sort_order) VALUES ` + values
+}
+
+func playlistInsertArgs(playlistID string, hashes []string, maxSort, addedAt int64, start int) []any {
+	args := make([]any, 0, len(hashes)*4)
+	for i, hash := range hashes {
+		args = append(args, playlistID, hash, addedAt, maxSort+1+int64(start+i))
+	}
+	return args
+}
+
+func insertPlaylistSongs(ctx context.Context, tx *sql.Tx, playlistID string, hashes []string, maxSort, addedAt int64) error {
+	const chunkSize = 100
+	if len(hashes) >= chunkSize {
+		stmt, err := tx.PrepareContext(ctx, playlistInsertSQL(chunkSize))
+		if err != nil {
+			return err
+		}
+		defer stmt.Close()
+		for start := 0; start+chunkSize <= len(hashes); start += chunkSize {
+			if _, err := stmt.ExecContext(ctx, playlistInsertArgs(playlistID, hashes[start:start+chunkSize], maxSort, addedAt, start)...); err != nil {
+				return err
+			}
+		}
+	}
+	if start := len(hashes) / chunkSize * chunkSize; start < len(hashes) {
+		chunk := hashes[start:]
+		if _, err := tx.ExecContext(ctx, playlistInsertSQL(len(chunk)), playlistInsertArgs(playlistID, chunk, maxSort, addedAt, start)...); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func (d *DB) AddSongsToPlaylist(ctx context.Context, id string, hashes []string) error {
 	return d.WithTx(ctx, func(tx *sql.Tx) error {
 		var maxSort int64
@@ -209,10 +245,8 @@ func (d *DB) AddSongsToPlaylist(ctx context.Context, id string, hashes []string)
 			return err
 		}
 		ts := time.Now().Unix()
-		for i, h := range hashes {
-			if _, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO playlist_songs(playlist_id,song_hash,added_at,sort_order) VALUES(?,?,?,?)`, id, h, ts, maxSort+1+int64(i)); err != nil {
-				return err
-			}
+		if err := insertPlaylistSongs(ctx, tx, id, hashes, maxSort, ts); err != nil {
+			return err
 		}
 		_, err := tx.ExecContext(ctx, `UPDATE playlists SET updated_at=? WHERE id=?`, ts, id)
 		return err
