@@ -1,4 +1,3 @@
-import { Moon, Sun } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import faqEn from "../faq.md?raw";
 import privacyEn from "../privacy.md?raw";
@@ -6,6 +5,10 @@ import termsEn from "../terms.md?raw";
 import faqZh from "../zh/faq.md?raw";
 import privacyZh from "../zh/privacy.md?raw";
 import termsZh from "../zh/terms.md?raw";
+import { Breadcrumb } from "./components/Breadcrumb";
+import { LanguageSwitcher } from "./components/LanguageSwitcher";
+import { SiteHeader } from "./components/SiteHeader";
+import { SkipLink } from "./components/SkipLink";
 import {
   documentHref,
   withBase,
@@ -13,7 +16,6 @@ import {
   type DocumentSlug,
   type SiteLanguage,
 } from "./document-route";
-import { LanguageSwitcher } from "./LanguageSwitcher";
 import { SITE_CHROME, syncDocumentMeta, type SiteTheme } from "./site-locale";
 
 type Theme = SiteTheme;
@@ -184,38 +186,36 @@ export function DocumentPage({ language, slug }: DocumentRoute) {
 
   return (
     <div className="document-site">
-      <header className="site-header">
-        <nav className="site-nav" aria-label={chrome.documentNavigation}>
-          <a className="brand" href={withBase("/")} aria-label={chrome.homeLink}>
-            <img src={withBase("/img/openkara-app-icon.png")} alt="" />
-            <span>OpenKara</span>
-          </a>
+      <SkipLink language={language} />
+      <SiteHeader
+        brandHref={withBase("/")}
+        brandAriaLabel={chrome.homeLink}
+        navLabel={chrome.documentNavigation}
+        language={language}
+        theme={theme}
+        onToggleTheme={() => setTheme(theme === "dark" ? "light" : "dark")}
+        center={
           <a className="document-home-link" href={withBase("/")}>
             {language === "en" ? "Back to home" : "返回首页"}
           </a>
-          <div className="nav-actions">
-            <LanguageSwitcher
-              language={language}
-              href={documentHref(otherLanguage, slug)}
-            />
-            <button
-              className="icon-button theme-button"
-              type="button"
-              onClick={() => setTheme(theme === "dark" ? "light" : "dark")}
-              aria-label={theme === "dark" ? chrome.themeLight : chrome.themeDark}
-            >
-              {theme === "dark" ? <Moon size={17} /> : <Sun size={17} />}
-            </button>
-          </div>
-        </nav>
-      </header>
+        }
+        languageControl={
+          <LanguageSwitcher
+            language={language}
+            href={documentHref(otherLanguage, slug)}
+          />
+        }
+      />
 
-      <main className="document-main content-width">
-        <div className="document-breadcrumb" aria-label={chrome.breadcrumb}>
-          <a href={withBase("/")}>OpenKara</a>
-          <span>/</span>
-          <span>{label}</span>
-        </div>
+      <main
+        id="main-content"
+        tabIndex={-1}
+        className="document-main content-width"
+      >
+        <Breadcrumb
+          language={language}
+          items={[{ label: "OpenKara", href: withBase("/") }, { label }]}
+        />
         <article className="document-content">
           {blocks.map((block, index) => {
             if (block.type === "heading") {

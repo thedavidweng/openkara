@@ -5,6 +5,7 @@ export type SiteTheme = "dark" | "light";
 export const SITE_CHROME = {
   en: {
     landingTitle: "OpenKara | Your music, on your stage",
+    skipToMain: "Skip to main content",
     primaryNavigation: "Primary navigation",
     documentNavigation: "Document navigation",
     homeLink: "OpenKara home",
@@ -15,6 +16,7 @@ export const SITE_CHROME = {
   },
   "zh-CN": {
     landingTitle: "OpenKara | 你的音乐，你的舞台",
+    skipToMain: "跳至主要内容",
     primaryNavigation: "主导航",
     documentNavigation: "文档导航",
     homeLink: "OpenKara 首页",
@@ -27,6 +29,7 @@ export const SITE_CHROME = {
   SiteLanguage,
   {
     landingTitle: string;
+    skipToMain: string;
     primaryNavigation: string;
     documentNavigation: string;
     homeLink: string;

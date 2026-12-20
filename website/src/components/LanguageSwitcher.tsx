@@ -1,5 +1,5 @@
 import { Languages } from "lucide-react";
-import type { SiteLanguage } from "./document-route";
+import type { SiteLanguage } from "../document-route";
 
 type LanguageSwitcherProps =
   | {

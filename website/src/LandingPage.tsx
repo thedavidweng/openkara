@@ -5,14 +5,14 @@ import {
   Download,
   HardDrive,
   Languages,
-  Moon,
   Play,
   SlidersHorizontal,
   Sparkles,
-  Sun,
 } from "lucide-react";
+import { LanguageSwitcher } from "./components/LanguageSwitcher";
+import { SiteHeader } from "./components/SiteHeader";
+import { SkipLink } from "./components/SkipLink";
 import { documentHref, withBase, type SiteLanguage } from "./document-route";
-import { LanguageSwitcher } from "./LanguageSwitcher";
 import { SITE_CHROME, syncDocumentMeta, type SiteTheme } from "./site-locale";
 
 type Language = SiteLanguage;
@@ -151,42 +151,38 @@ export function LandingPage() {
   }, [chrome.landingTitle, language, theme]);
 
   return (
-    <div className="landing-site">
-      <header className="site-header">
-        <nav className="site-nav" aria-label={chrome.primaryNavigation}>
-          <a className="brand" href="#top" aria-label={chrome.homeLink}>
-            <img src={withBase("/img/openkara-app-icon.png")} alt="" />
-            <span>OpenKara</span>
-          </a>
+    <div className="landing-site" id="top">
+      <SkipLink language={language} />
+      <SiteHeader
+        brandHref="#top"
+        brandAriaLabel={chrome.homeLink}
+        navLabel={chrome.primaryNavigation}
+        language={language}
+        theme={theme}
+        onToggleTheme={() => setTheme(theme === "dark" ? "light" : "dark")}
+        center={
           <div className="nav-links">
             <a href="#features">{copy.nav[0]}</a>
             <a href="#workflow">{copy.nav[1]}</a>
           </div>
-          <div className="nav-actions">
-            <LanguageSwitcher
-              language={language}
-              onToggle={() => setLanguage(language === "en" ? "zh-CN" : "en")}
-            />
-            <button
-              className="icon-button theme-button"
-              type="button"
-              onClick={() => setTheme(theme === "dark" ? "light" : "dark")}
-              aria-label={theme === "dark" ? chrome.themeLight : chrome.themeDark}
-              title={theme === "dark" ? chrome.themeLight : chrome.themeDark}
-            >
-              {theme === "dark" ? <Moon size={17} /> : <Sun size={17} />}
-            </button>
-            <a
-              className="pill pill-primary pill-small"
-              href="https://github.com/thedavidweng/OpenKara/releases/latest"
-            >
-              <span className="pill-label">{copy.download}</span>
-            </a>
-          </div>
-        </nav>
-      </header>
+        }
+        languageControl={
+          <LanguageSwitcher
+            language={language}
+            onToggle={() => setLanguage(language === "en" ? "zh-CN" : "en")}
+          />
+        }
+        action={
+          <a
+            className="pill pill-primary pill-small"
+            href="https://github.com/thedavidweng/OpenKara/releases/latest"
+          >
+            <span className="pill-label">{copy.download}</span>
+          </a>
+        }
+      />
 
-      <main id="top">
+      <main id="main-content" tabIndex={-1}>
         <section className="hero-copy content-width">
           <h1>{copy.heroTitle}</h1>
           <p>{copy.heroBody}</p>
