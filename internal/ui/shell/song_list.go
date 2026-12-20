@@ -174,7 +174,7 @@ func resolveAlphabetIndex(index map[string]int, requested string) (int, string, 
 	if i, ok := index[requested]; ok {
 		return i, requested, true
 	}
-	buckets := strings.Split("ABCDEFGHIJKLMNOPQRSTUVWXYZ#", "")
+	buckets := alphabetLetters[:]
 	pos := slices.Index(buckets, requested)
 	for d := 1; d < len(buckets); d++ {
 		for _, try := range []int{pos + d, pos - d} {
@@ -211,17 +211,16 @@ func emptyPlaylist(store *appstate.Store, theme uikit.Theme) ui.Element {
 	})
 }
 
-func songList(store *appstate.Store, theme uikit.Theme, playlistTracks *ui.Signal[map[string][]string], libraryFilter *ui.Signal[string]) ui.Element {
+func songList(store *appstate.Store, theme uikit.Theme, playlistTracks *ui.Signal[map[string][]string], libraryFilter *ui.Signal[string], libraryIndex *LibraryIndex) ui.Element {
+	libraryView := useSidebarLibraryIndex(store, libraryIndex, libraryFilter)
 	visible := ui.NewMemoFunc(func() []model.Song {
 		songs := store.Songs.Get()
 		playlistID := store.ActivePlaylistID.Get()
 		if playlistID != "" {
 			songs = orderedPlaylistSongs(songs, playlistTracks.Get()[playlistID])
 			return filterSongsByQuery(songs, store.SearchQuery.Get())
-		} else if libraryFilter.Get() == "separated" {
-			songs = filterSongs(songs, func(song model.Song) bool { return songSeparated(store, song) })
 		}
-		return filteredSortedSongs(songs, store.SearchQuery.Get(), store.SortMode.Get())
+		return libraryView.Get().Songs
 	}, nil)
 
 	selected := ui.NewSet(store.SelectedSongIDs.Peek()...)
@@ -272,7 +271,7 @@ func songList(store *appstate.Store, theme uikit.Theme, playlistTracks *ui.Signa
 
 		railButtons := map[string]ui.Element{}
 		jumpToLetter := func(letter string) {
-			if i, bucket, ok := resolveAlphabetIndex(alphabetIndex(visible.Peek(), store.SortMode.Peek()), letter); ok {
+			if i, bucket, ok := resolveAlphabetIndex(libraryView.Get().AlphabetIndex, letter); ok {
 				for railLetter, button := range railButtons {
 					if railLetter == bucket {
 						button.Current(ui.CurrentItem)
