@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/thedavidweng/openkara/internal/cache"
@@ -29,6 +30,14 @@ type Options struct {
 	OnMutation   func()
 }
 
+type inflightLookup struct {
+	done    chan struct{}
+	cancel  context.CancelFunc
+	waiters int
+	doc     model.LyricsDocument
+	err     error
+}
+
 type Service struct {
 	db          *cache.DB
 	libraryRoot string
@@ -38,6 +47,14 @@ type Service struct {
 	track       TrackFetcher
 	onUpdate    func(Update)
 	onMutation  func()
+
+	mu        sync.Mutex
+	closed    bool
+	bgCtx     context.Context
+	bgCancel  context.CancelFunc
+	bgWG      sync.WaitGroup
+	upgrading map[string]struct{}
+	inflight  map[string]*inflightLookup
 }
 
 func New(opts Options) (*Service, error) {
@@ -48,13 +65,33 @@ func New(opts Options) (*Service, error) {
 	if err != nil {
 		return nil, err
 	}
-	s := &Service{db: db, libraryRoot: opts.LibraryRoot, track: opts.TrackFetcher, onUpdate: opts.OnUpdate, onMutation: opts.OnMutation}
+	bgCtx, bgCancel := context.WithCancel(context.Background())
+	s := &Service{
+		db:          db,
+		libraryRoot: opts.LibraryRoot,
+		track:       opts.TrackFetcher,
+		onUpdate:    opts.OnUpdate,
+		onMutation:  opts.OnMutation,
+		bgCtx:       bgCtx,
+		bgCancel:    bgCancel,
+		upgrading:   make(map[string]struct{}),
+		inflight:    make(map[string]*inflightLookup),
+	}
 	s.amll, s.lrclib, s.lrcapi = NewAMLLClient(opts.AMLLBaseURL), NewLRCLIBClient(opts.LRCLIBURL), NewLrcAPIClient(opts.LrcAPIURL)
 	s.amll.HTTP, s.lrclib.HTTP, s.lrcapi.HTTP = opts.HTTP, opts.HTTP, opts.HTTP
 	return s, nil
 }
 
-func (s *Service) Close() error { return s.db.Close() }
+func (s *Service) Close() error {
+	s.mu.Lock()
+	if !s.closed {
+		s.closed = true
+		s.bgCancel()
+	}
+	s.mu.Unlock()
+	s.bgWG.Wait()
+	return s.db.Close()
+}
 
 type cachedLyrics struct {
 	raw                string
@@ -133,6 +170,40 @@ func (s *Service) upsert(ctx context.Context, songID, raw string, source model.L
 	return nil
 }
 
+func (s *Service) replaceCachedLyrics(ctx context.Context, songID string, expected *cachedLyrics, raw string, source model.LyricsSource, offsetMS int64, probe *int64) (bool, int64, error) {
+	if expected == nil {
+		return false, 0, nil
+	}
+	fetchedAt := unixNow()
+	var expectedProbe any
+	if expected.wordTimedCheckedAt != nil {
+		expectedProbe = *expected.wordTimedCheckedAt
+	}
+	var newProbe any
+	if probe != nil {
+		newProbe = *probe
+	}
+	result, err := s.db.ExecContext(
+		ctx,
+		`UPDATE lyrics SET lrc=?, source=?, offset_ms=?, fetched_at=?, word_timed_checked_at=?
+		 WHERE song_hash=? AND lrc=? AND source=? AND offset_ms=? AND fetched_at=? AND word_timed_checked_at IS ?`,
+		raw, dbSource(source), offsetMS, fetchedAt, newProbe,
+		songID, expected.raw, expected.source, expected.offsetMS, expected.fetchedAt, expectedProbe,
+	)
+	if err != nil {
+		return false, 0, err
+	}
+	affected, err := result.RowsAffected()
+	if err != nil {
+		return false, 0, err
+	}
+	if affected == 0 {
+		return false, 0, nil
+	}
+	s.notifyMutation()
+	return true, fetchedAt, nil
+}
+
 func (s *Service) markAbsent(ctx context.Context, songID string) {
 	_ = s.upsert(ctx, songID, "", model.LyricsSource("absent"), 0, nil)
 }
@@ -156,11 +227,18 @@ func emptyDocument(songID string) model.LyricsDocument {
 	return model.LyricsDocument{SongID: songID, Lines: []model.LyricLine{}, Timing: model.LyricsTimingPlain}
 }
 
-func (s *Service) SetUpdateHook(hook func(Update)) { s.onUpdate = hook }
+func (s *Service) SetUpdateHook(hook func(Update)) {
+	s.mu.Lock()
+	s.onUpdate = hook
+	s.mu.Unlock()
+}
 
 func (s *Service) publish(songID string, doc *model.LyricsDocument) {
-	if s.onUpdate != nil {
-		s.onUpdate(Update{SongID: songID, Lyrics: doc})
+	s.mu.Lock()
+	hook := s.onUpdate
+	s.mu.Unlock()
+	if hook != nil {
+		hook(Update{SongID: songID, Lyrics: doc})
 	}
 }
 
@@ -203,25 +281,36 @@ func (s *Service) cachedOrAbsent(ctx context.Context, songID string, entry *cach
 	return doc, err == nil, err
 }
 
-func (s *Service) Lyrics(ctx context.Context, songID string, positionMS *uint64) (model.LyricsDocument, error) {
-	_ = positionMS
-	entry, err := s.cacheEntry(ctx, songID)
-	if err != nil {
-		return model.LyricsDocument{}, err
+func (s *Service) scheduleWordTimedUpgrade(songID string, entry *cachedLyrics) {
+	s.mu.Lock()
+	if s.closed {
+		s.mu.Unlock()
+		return
 	}
-	if doc, ok, err := s.cachedOrAbsent(ctx, songID, entry); ok || err != nil {
-		if err == nil && entry != nil && entry.source != "absent" && isOnlineLineTimedSource(ipcSource(entry.source)) && !wordTimedProbeFresh(entry) {
-			if song, songErr := s.song(ctx, songID); songErr == nil {
-				if upgraded, upgradeErr := s.upgradeWordTimed(ctx, song, entry); upgradeErr == nil && upgraded != nil {
-					source := ipcSource(upgraded.source)
-					if upgradedDoc, docErr := documentFromRaw(songID, upgraded.raw, &source, upgraded.offsetMS); docErr == nil {
-						return upgradedDoc, nil
-					}
-				}
-			}
+	if _, exists := s.upgrading[songID]; exists {
+		s.mu.Unlock()
+		return
+	}
+	s.upgrading[songID] = struct{}{}
+	s.bgWG.Add(1)
+	s.mu.Unlock()
+
+	go func() {
+		defer func() {
+			s.mu.Lock()
+			delete(s.upgrading, songID)
+			s.mu.Unlock()
+			s.bgWG.Done()
+		}()
+		song, err := s.song(s.bgCtx, songID)
+		if err != nil {
+			return
 		}
-		return doc, err
-	}
+		_, _ = s.upgradeWordTimed(s.bgCtx, song, entry)
+	}()
+}
+
+func (s *Service) fetchUncached(ctx context.Context, songID string) (model.LyricsDocument, error) {
 	song, err := s.song(ctx, songID)
 	if err != nil {
 		return model.LyricsDocument{}, err
@@ -244,6 +333,78 @@ func (s *Service) Lyrics(ctx context.Context, songID string, positionMS *uint64)
 		s.markAbsent(ctx, songID)
 	}
 	return emptyDocument(songID), nil
+}
+
+func (s *Service) fetchUncachedCoalesced(ctx context.Context, songID string) (model.LyricsDocument, error) {
+	if err := ctx.Err(); err != nil {
+		return model.LyricsDocument{}, err
+	}
+
+	s.mu.Lock()
+	if s.closed {
+		s.mu.Unlock()
+		return model.LyricsDocument{}, context.Canceled
+	}
+	call, ok := s.inflight[songID]
+	if ok {
+		call.waiters++
+		s.mu.Unlock()
+	} else {
+		lookupCtx, cancel := context.WithCancel(s.bgCtx)
+		call = &inflightLookup{
+			done:    make(chan struct{}),
+			cancel:  cancel,
+			waiters: 1,
+		}
+		s.inflight[songID] = call
+		s.bgWG.Add(1)
+		s.mu.Unlock()
+
+		go func() {
+			defer func() {
+				cancel()
+				s.mu.Lock()
+				if s.inflight[songID] == call {
+					delete(s.inflight, songID)
+				}
+				s.mu.Unlock()
+				close(call.done)
+				s.bgWG.Done()
+			}()
+			call.doc, call.err = s.fetchUncached(lookupCtx, songID)
+		}()
+	}
+
+	select {
+	case <-call.done:
+		return call.doc, call.err
+	case <-ctx.Done():
+		s.mu.Lock()
+		call.waiters--
+		if call.waiters == 0 {
+			if s.inflight[songID] == call {
+				delete(s.inflight, songID)
+			}
+			call.cancel()
+		}
+		s.mu.Unlock()
+		return model.LyricsDocument{}, ctx.Err()
+	}
+}
+
+func (s *Service) Lyrics(ctx context.Context, songID string, positionMS *uint64) (model.LyricsDocument, error) {
+	_ = positionMS
+	entry, err := s.cacheEntry(ctx, songID)
+	if err != nil {
+		return model.LyricsDocument{}, err
+	}
+	if doc, ok, err := s.cachedOrAbsent(ctx, songID, entry); ok || err != nil {
+		if err == nil && entry != nil && entry.source != "absent" && isOnlineLineTimedSource(ipcSource(entry.source)) && !wordTimedProbeFresh(entry) {
+			s.scheduleWordTimedUpgrade(songID, entry)
+		}
+		return doc, err
+	}
+	return s.fetchUncachedCoalesced(ctx, songID)
 }
 
 func (s *Service) Delete(ctx context.Context, songID string) error {

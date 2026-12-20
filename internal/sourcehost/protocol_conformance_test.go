@@ -314,25 +314,39 @@ func TestProtocolErrorsResultCapUnsupportedAndStartupDescribe(t *testing.T) {
 	}
 }
 
-func TestProtocolCancellationRecreatesRuntime(t *testing.T) {
+func TestProtocolCancellationKeepsSharedRuntime(t *testing.T) {
 	source := conformanceSource(`
-  spin() { for (;;) {} },
+  wait() { return new Promise(() => {}); },
   state() { return {fresh: true}; }
 `)
 	h := installConformanceSource(t, source, nil)
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Millisecond)
-	defer cancel()
-	if err := h.CallSource(ctx, "fixture", "spin", nil, nil); protocolErrorCode(t, err) != "cancelled" {
+	ctx, cancel := context.WithCancel(context.Background())
+	waitErr := make(chan error, 1)
+	go func() {
+		waitErr <- h.CallSource(ctx, "fixture", "wait", nil, nil)
+	}()
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		h.mu.RLock()
+		runtime := h.runtimes["fixture"]
+		h.mu.RUnlock()
+		if runtime != nil && runtime.pendingCount.Load() == 1 {
+			break
+		}
+		time.Sleep(time.Millisecond)
+	}
+	cancel()
+	if err := <-waitErr; protocolErrorCode(t, err) != "cancelled" {
 		t.Fatalf("wrong cancellation error: %v", err)
 	}
 	var out struct {
 		Fresh bool `json:"fresh"`
 	}
 	if err := h.CallSource(context.Background(), "fixture", "state", nil, &out); err != nil {
-		t.Fatalf("runtime was not recreated after cancellation: %v", err)
+		t.Fatalf("cancellation stopped the shared runtime: %v", err)
 	}
 	if !out.Fresh {
-		t.Fatal("fresh runtime returned bad state")
+		t.Fatal("shared runtime returned bad state")
 	}
 }
 
