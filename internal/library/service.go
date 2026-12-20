@@ -247,6 +247,16 @@ func (s *Service) OpenActive() error {
 	return err
 }
 
+// ActiveLibraryDatabase returns the live database handle for the active
+// library. Callers must not close it; the library service owns its lifecycle.
+func (s *Service) ActiveLibraryDatabase() (*cache.DB, string, error) {
+	root, db, _, err := s.activeWithLibrary()
+	if err != nil {
+		return nil, "", err
+	}
+	return db, root.Path(), nil
+}
+
 func (s *Service) active() (root *Root, db *cache.DB, err error) {
 	root, db, _, err = s.activeWithID()
 	return root, db, err

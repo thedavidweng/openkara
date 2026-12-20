@@ -236,11 +236,14 @@ func (d *DB) SearchSongs(ctx context.Context, query string) ([]model.Song, error
 }
 
 func (d *DB) GetSong(ctx context.Context, hash string) (*model.Song, error) {
-	songs, err := d.querySongs(ctx, `SELECT `+songColumns+` FROM songs WHERE hash = ? LIMIT 1`, hash)
-	if err != nil || len(songs) == 0 {
+	song, err := scanSong(d.QueryRowContext(ctx, `SELECT `+songColumns+` FROM songs WHERE hash = ? LIMIT 1`, hash))
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
 		return nil, err
 	}
-	return &songs[0], nil
+	return &song, nil
 }
 
 func uniqueStrings(values []string) []string {
