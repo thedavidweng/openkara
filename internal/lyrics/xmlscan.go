@@ -106,6 +106,15 @@ func (s *xmlScanner) skipDeclaration() bool {
 			if c == quote {
 				quote = 0
 			}
+		case c == '<' && strings.HasPrefix(s.data[pos:], "<!--"):
+			// Comments inside the internal subset suspend quote scanning:
+			// an apostrophe in prose must not start a quoted literal.
+			end := strings.Index(s.data[pos+4:], "-->")
+			if end < 0 {
+				return false
+			}
+			pos += 4 + end + 3
+			continue
 		case c == '"' || c == '\'':
 			quote = c
 		case c == '[':

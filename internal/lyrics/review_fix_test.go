@@ -53,3 +53,25 @@ func TestStreamingTTMLUnsupportedSpanTimestampDropsTiming(t *testing.T) {
 		}
 	}
 }
+
+func TestDoctypeCommentApostrophe(t *testing.T) {
+	ttml := `<!DOCTYPE tt [ <!-- don't --> ]><tt xmlns="http://www.w3.org/ns/ttml"><body><div><p begin="00:01.000" end="00:02.000">hi</p></div></body></tt>`
+	lines, err := ParseTTML(ttml)
+	if err != nil {
+		t.Fatalf("parse failed: %v", err)
+	}
+	if len(lines) != 1 {
+		t.Fatalf("lines=%d", len(lines))
+	}
+}
+
+func TestDoctypeSubsetQuotedGt(t *testing.T) {
+	ttml := `<!DOCTYPE tt [ <!ENTITY x "y>z"> ]><tt xmlns="http://www.w3.org/ns/ttml"><body><div><p begin="00:01.000" end="00:02.000">hi</p></div></body></tt>`
+	lines, err := ParseTTML(ttml)
+	if err != nil {
+		t.Fatalf("parse failed: %v", err)
+	}
+	if len(lines) != 1 {
+		t.Fatalf("lines=%d", len(lines))
+	}
+}
