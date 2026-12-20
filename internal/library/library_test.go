@@ -1987,3 +1987,66 @@ func TestRemoveMissingLibraryEntriesCancelsWhileRemoteChecksQueued(t *testing.T)
 		t.Fatalf("rows modified despite cancellation: remaining=%d want=%d", len(remaining), total)
 	}
 }
+
+func TestRemoveMissingLibraryEntriesSkipsRowsRepairedDuringRemoteChecks(t *testing.T) {
+	ctx := context.Background()
+	cfg, err := config.Open(filepath.Join(t.TempDir(), "config"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc, err := NewService(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = svc.Close() })
+	remoteRoot := filepath.Join(t.TempDir(), "remote")
+	if _, err := CreateRoot(remoteRoot); err != nil {
+		t.Fatal(err)
+	}
+	cachedDB := filepath.Join(remoteRoot, "openkara.db")
+	if err := cfg.Update(func(app *config.AppConfig) {
+		app.Libraries = append(app.Libraries, model.RegisteredLibrary{Kind: model.LibraryKindRemote, ID: "remote", DisplayName: "Remote", CachedDBPath: &cachedDB})
+		app.ActiveLibraryID = &app.Libraries[len(app.Libraries)-1].ID
+	}); err != nil {
+		t.Fatal(err)
+	}
+	_, db, err := svc.active()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for hash, rel := range map[string]string{
+		"repaired": "media/repaired-old.mp3",
+		"stale":    "media/stale.mp3",
+	} {
+		if err := db.UpsertSong(ctx, &model.Song{Hash: hash, FilePath: strptr(rel), AudioSourceKind: model.AudioSourceOriginal, ImportedAt: 1}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	svc.SetRemoteObjectExistsHook(func(_ context.Context, _ string, objectPath string) (bool, error) {
+		if objectPath == "media/repaired-old.mp3" {
+			if err := db.UpdateSongFilePath(ctx, "repaired", "media/repaired-new.mp3"); err != nil {
+				return false, err
+			}
+		}
+		return false, nil
+	})
+
+	res, err := svc.RemoveMissingLibraryEntries(ctx, []string{"repaired", "stale"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(res.DeletedSongHashes, []string{"stale"}) {
+		t.Fatalf("DeletedSongHashes = %v, want [stale]", res.DeletedSongHashes)
+	}
+	if !reflect.DeepEqual(res.SkippedSongHashes, []string{"repaired"}) {
+		t.Fatalf("SkippedSongHashes = %v, want [repaired]", res.SkippedSongHashes)
+	}
+	repaired, err := db.GetSong(ctx, "repaired")
+	if err != nil || repaired == nil || repaired.FilePath == nil || *repaired.FilePath != "media/repaired-new.mp3" {
+		t.Fatalf("repaired row %#v, %v", repaired, err)
+	}
+	if stale, err := db.GetSong(ctx, "stale"); err != nil || stale != nil {
+		t.Fatalf("stale row %#v, %v", stale, err)
+	}
+}

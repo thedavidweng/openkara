@@ -302,36 +302,63 @@ func (s *Service) RemoveMissingLibraryEntries(ctx context.Context, hashes []stri
 	}
 
 	if len(brokenHashes) > 0 {
-		if err := db.DeleteSongRows(ctx, brokenHashes); err != nil {
+		deleteItems := make([]cache.DeleteSongFilePathItem, 0, len(brokenSongs))
+		for _, song := range brokenSongs {
+			deleteItems = append(deleteItems, cache.DeleteSongFilePathItem{Hash: song.Hash, FilePath: song.FilePath})
+		}
+		deletedHashes, err := db.DeleteSongRowsIfFilePaths(ctx, deleteItems)
+		if err != nil {
 			return result, err
 		}
-		artworkPaths := make([]string, 0, len(brokenSongs)*2)
-		seenArtwork := make(map[string]bool, len(brokenSongs)*2)
-		cdgPaths := make([]string, 0)
-		seenCDG := make(map[string]bool)
+		deletedSet := make(map[string]bool, len(deletedHashes))
+		for _, hash := range deletedHashes {
+			deletedSet[hash] = true
+		}
+		deletedSongs := make([]model.Song, 0, len(deletedHashes))
 		for _, song := range brokenSongs {
-			if isSafeStemHash(song.Hash) {
-				_ = os.RemoveAll(filepath.Join(root.Path(), "stems", song.Hash))
-			}
-			artworkPaths = appendUniqueSongArtworkPaths(artworkPaths, seenArtwork, &song)
-			if song.CdgPath != nil && *song.CdgPath != "" && validManagedPath(*song.CdgPath, cdgdirs) && !seenCDG[*song.CdgPath] {
-				seenCDG[*song.CdgPath] = true
-				cdgPaths = append(cdgPaths, *song.CdgPath)
+			if deletedSet[song.Hash] {
+				deletedSongs = append(deletedSongs, song)
 			}
 		}
-		cleanupUnreferencedArtworkPaths(ctx, root, db, artworkPaths)
-		if len(cdgPaths) > 0 {
-			if referencedCDG, err := db.ReferencedCDGPaths(ctx, cdgPaths); err == nil {
-				for _, cdgPath := range cdgPaths {
-					if !referencedCDG[cdgPath] {
-						_ = removeOptionalManagedFile(root, cdgPath, cdgdirs)
+
+		if len(deletedSongs) > 0 {
+			artworkPaths := make([]string, 0, len(deletedSongs)*2)
+			seenArtwork := make(map[string]bool, len(deletedSongs)*2)
+			cdgPaths := make([]string, 0)
+			seenCDG := make(map[string]bool)
+			for _, song := range deletedSongs {
+				if isSafeStemHash(song.Hash) {
+					_ = os.RemoveAll(filepath.Join(root.Path(), "stems", song.Hash))
+				}
+				artworkPaths = appendUniqueSongArtworkPaths(artworkPaths, seenArtwork, &song)
+				if song.CdgPath != nil && *song.CdgPath != "" && validManagedPath(*song.CdgPath, cdgdirs) && !seenCDG[*song.CdgPath] {
+					seenCDG[*song.CdgPath] = true
+					cdgPaths = append(cdgPaths, *song.CdgPath)
+				}
+			}
+			cleanupUnreferencedArtworkPaths(ctx, root, db, artworkPaths)
+			if len(cdgPaths) > 0 {
+				if referencedCDG, err := db.ReferencedCDGPaths(ctx, cdgPaths); err == nil {
+					for _, cdgPath := range cdgPaths {
+						if !referencedCDG[cdgPath] {
+							_ = removeOptionalManagedFile(root, cdgPath, cdgdirs)
+						}
 					}
 				}
 			}
+			_ = db.RecordMutation(ctx)
+			s.publish("integrity-cleanup")
 		}
-		result.DeletedSongHashes = brokenHashes
-		_ = db.RecordMutation(ctx)
-		s.publish("integrity-cleanup")
+
+		result.DeletedSongHashes = result.DeletedSongHashes[:0]
+		result.SkippedSongHashes = result.SkippedSongHashes[:0]
+		for i, hash := range unique {
+			if broken[i] && deletedSet[hash] {
+				result.DeletedSongHashes = append(result.DeletedSongHashes, hash)
+			} else {
+				result.SkippedSongHashes = append(result.SkippedSongHashes, hash)
+			}
+		}
 	}
 	return result, nil
 }

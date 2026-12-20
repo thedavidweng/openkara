@@ -638,3 +638,47 @@ func TestBatchSongLookupAndDeletionAcrossChunkBoundaries(t *testing.T) {
 		t.Fatalf("unexpected ReferencedCDGPaths: %#v", refCDG)
 	}
 }
+
+func TestDeleteSongRowsIfFilePathsSkipsRepairedRows(t *testing.T) {
+	ctx := context.Background()
+	db := openTest(t)
+	for _, hash := range []string{"unchanged", "repaired"} {
+		if err := db.UpsertSong(ctx, song(hash, hash)); err != nil {
+			t.Fatal(err)
+		}
+		if err := db.UpsertStems(ctx, StemCacheEntry{SongHash: hash, VocalsPath: "stems/v.wav", AccompPath: "stems/a.wav", SeparatedAt: 1}); err != nil {
+			t.Fatal(err)
+		}
+		if err := db.BatchUpsertLyrics(ctx, []LyricsCacheEntry{{SongHash: hash, LRC: "[00:01.00]hi", Source: "sidecar", FetchedAt: 1}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := db.UpdateSongFilePath(ctx, "repaired", "media/repaired-new-location.mp3"); err != nil {
+		t.Fatal(err)
+	}
+
+	deleted, err := db.DeleteSongRowsIfFilePaths(ctx, []DeleteSongFilePathItem{
+		{Hash: "unchanged", FilePath: sp("media/unchanged.mp3")},
+		{Hash: "repaired", FilePath: sp("media/repaired.mp3")},
+		{Hash: "missing", FilePath: sp("media/missing.mp3")},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(deleted) != 1 || deleted[0] != "unchanged" {
+		t.Fatalf("deleted %v, want [unchanged]", deleted)
+	}
+	if got, err := db.GetSong(ctx, "unchanged"); err != nil || got != nil {
+		t.Fatalf("unchanged row %#v, %v", got, err)
+	}
+	got, err := db.GetSong(ctx, "repaired")
+	if err != nil || got == nil || got.FilePath == nil || *got.FilePath != "media/repaired-new-location.mp3" {
+		t.Fatalf("repaired row %#v, %v", got, err)
+	}
+	if stems, err := db.GetStems(ctx, "repaired"); err != nil || stems == nil {
+		t.Fatalf("repaired stems %#v, %v", stems, err)
+	}
+	if lyrics, err := db.GetLyrics(ctx, "repaired"); err != nil || lyrics == nil {
+		t.Fatalf("repaired lyrics %#v, %v", lyrics, err)
+	}
+}
