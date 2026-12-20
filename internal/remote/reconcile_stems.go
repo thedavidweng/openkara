@@ -160,6 +160,42 @@ func stemEntryHasUnpublishedLocalFiles(root string, entry *cache.StemCacheEntry,
 	return unpublished
 }
 
+func stemSnapshotCompareArgs(snapshot *cache.StemCacheEntry) []any {
+	return []any{snapshot.VocalsPath, snapshot.AccompPath, snapshot.SeparatedAt, snapshot.DrumsPath, snapshot.BassPath, snapshot.OtherPath, snapshot.ModelVariant}
+}
+
+const stemSnapshotMatchSQL = `song_hash=? AND vocals_path IS ? AND accomp_path IS ? AND separated_at IS ? AND drums_path IS ? AND bass_path IS ? AND other_path IS ? AND COALESCE(model_variant,'htdemucs') IS ?`
+
+func deleteStemIfUnchanged(ctx context.Context, db *cache.DB, hash string, snapshot *cache.StemCacheEntry) (bool, error) {
+	args := append([]any{hash}, stemSnapshotCompareArgs(snapshot)...)
+	result, err := db.ExecContext(ctx, `DELETE FROM stems WHERE `+stemSnapshotMatchSQL, args...)
+	if err != nil {
+		return false, err
+	}
+	rows, err := result.RowsAffected()
+	return rows == 1, err
+}
+
+func upsertStemIfUnchanged(ctx context.Context, db *cache.DB, desired cache.StemCacheEntry, snapshot *cache.StemCacheEntry) (bool, error) {
+	if snapshot == nil {
+		result, err := db.ExecContext(ctx, `INSERT INTO stems (song_hash,vocals_path,accomp_path,separated_at,drums_path,bass_path,other_path,model_variant) VALUES (?,?,?,?,?,?,?,?) ON CONFLICT(song_hash) DO NOTHING`,
+			desired.SongHash, desired.VocalsPath, desired.AccompPath, desired.SeparatedAt, desired.DrumsPath, desired.BassPath, desired.OtherPath, desired.ModelVariant)
+		if err != nil {
+			return false, err
+		}
+		rows, err := result.RowsAffected()
+		return rows == 1, err
+	}
+	args := []any{desired.VocalsPath, desired.AccompPath, desired.SeparatedAt, desired.DrumsPath, desired.BassPath, desired.OtherPath, desired.ModelVariant, desired.SongHash}
+	args = append(args, stemSnapshotCompareArgs(snapshot)...)
+	result, err := db.ExecContext(ctx, `UPDATE stems SET vocals_path=?,accomp_path=?,separated_at=?,drums_path=?,bass_path=?,other_path=?,model_variant=? WHERE `+stemSnapshotMatchSQL, args...)
+	if err != nil {
+		return false, err
+	}
+	rows, err := result.RowsAffected()
+	return rows == 1, err
+}
+
 func reconcileStemRows(ctx context.Context, db *cache.DB, songs []model.Song, order []string, libraryRoot string, uploaded map[string]bool, mutation func()) (bool, error) {
 	stemFiles := collectStemFiles(order)
 	listed := make(map[string]bool, len(order))
@@ -191,8 +227,12 @@ func reconcileStemRows(ctx context.Context, db *cache.DB, songs []model.Song, or
 				if stemEntryHasUnpublishedLocalFiles(libraryRoot, existing, uploaded) {
 					continue
 				}
-				if err := db.DeleteStems(ctx, song.Hash); err != nil {
+				deleted, err := deleteStemIfUnchanged(ctx, db, song.Hash, existing)
+				if err != nil {
 					return false, err
+				}
+				if !deleted {
+					continue
 				}
 				if mutation != nil {
 					mutation()
@@ -213,8 +253,12 @@ func reconcileStemRows(ctx context.Context, db *cache.DB, songs []model.Song, or
 			if stemEntryHasUnpublishedLocalFiles(libraryRoot, existing, uploaded) {
 				continue
 			}
-			if err := db.UpsertStems(ctx, *desired); err != nil {
+			upserted, err := upsertStemIfUnchanged(ctx, db, *desired, existing)
+			if err != nil {
 				return false, err
+			}
+			if !upserted {
+				continue
 			}
 			if mutation != nil {
 				mutation()
