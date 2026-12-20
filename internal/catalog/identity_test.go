@@ -3,7 +3,14 @@ package catalog
 import (
 	"context"
 	"fmt"
+	"os"
+	"path/filepath"
 	"testing"
+
+	"github.com/thedavidweng/openkara/internal/cache"
+	"github.com/thedavidweng/openkara/internal/config"
+	librarylib "github.com/thedavidweng/openkara/internal/library"
+	"github.com/thedavidweng/openkara/internal/model"
 )
 
 func TestTracksFromBatchHydratesImportedIdentities(t *testing.T) {
@@ -59,5 +66,78 @@ func TestTracksFromDoesNotHydrateDeletedSongFromMemory(t *testing.T) {
 	}
 	if tracks[0].LibrarySongID != nil {
 		t.Fatalf("deleted song was hydrated from memory: %#v", tracks[0].LibrarySongID)
+	}
+}
+
+func TestFindSongUsesReopenedLibraryDatabase(t *testing.T) {
+	ctx := context.Background()
+	root := t.TempDir()
+	libraryRoot := filepath.Join(root, "library")
+	if _, err := librarylib.CreateRoot(libraryRoot); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := config.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	libraryID := "replacement-library"
+	if err := cfg.Update(func(c *config.AppConfig) {
+		c.Libraries = []model.RegisteredLibrary{{Kind: model.LibraryKindLocal, ID: libraryID, RootPath: libraryRoot}}
+		c.ActiveLibraryID = &libraryID
+	}); err != nil {
+		t.Fatal(err)
+	}
+	librarySvc, err := librarylib.NewService(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = librarySvc.Close() })
+	if err := librarySvc.OpenActive(); err != nil {
+		t.Fatal(err)
+	}
+	db, _, err := librarySvc.ActiveLibraryDatabase()
+	if err != nil {
+		t.Fatal(err)
+	}
+	title := "Removed"
+	song := &model.Song{Hash: "removed-song", Title: &title, DurationMS: 1000, ImportedAt: 1}
+	if errs := db.BatchImportSongs(ctx, []cache.ImportBatchItem{{Song: song}}); errs[0] != nil {
+		t.Fatal(errs[0])
+	}
+	service, err := New(Options{DataRoot: t.TempDir(), Source: &fakeSource{handlers: map[string]func(any) (any, error){}}, Library: librarySvc, Config: cfg})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = service.Close() })
+	if _, err := service.findSong(ctx, "removed-song"); err != nil {
+		t.Fatal(err)
+	}
+
+	librarySvc.CloseActive()
+	databasePath := filepath.Join(libraryRoot, cache.LibraryDatabaseFilename)
+	replacementPath := filepath.Join(t.TempDir(), cache.LibraryDatabaseFilename)
+	replacement, err := cache.Open(replacementPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := replacement.ExecContext(ctx, `PRAGMA wal_checkpoint(TRUNCATE)`); err != nil {
+		t.Fatal(err)
+	}
+	if err := replacement.Close(); err != nil {
+		t.Fatal(err)
+	}
+	for _, suffix := range []string{"", "-wal", "-shm"} {
+		if err := os.Remove(databasePath + suffix); err != nil && !os.IsNotExist(err) {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Rename(replacementPath, databasePath); err != nil {
+		t.Fatal(err)
+	}
+	if err := librarySvc.OpenActive(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.findSong(ctx, "removed-song"); err == nil {
+		t.Fatal("replaced database still returned the removed song")
 	}
 }

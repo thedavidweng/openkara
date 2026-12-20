@@ -262,6 +262,11 @@ type libraryDatabaseHandle struct {
 }
 
 func (s *Service) openLibraryDatabase() (*cache.DB, string, error) {
+	if provider, ok := s.library.(interface {
+		ActiveLibraryDatabase() (*cache.DB, string, error)
+	}); ok {
+		return provider.ActiveLibraryDatabase()
+	}
 	root, database, ok := s.activeLibraryLocation()
 	if !ok {
 		return nil, "", errLibraryDatabaseUnavailable
