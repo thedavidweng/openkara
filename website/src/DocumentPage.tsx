@@ -207,11 +207,7 @@ export function DocumentPage({ language, slug }: DocumentRoute) {
         }
       />
 
-      <main
-        id="main-content"
-        tabIndex={-1}
-        className="document-main content-width"
-      >
+      <main id="main-content" tabIndex={-1} className="document-main content-width">
         <Breadcrumb
           language={language}
           items={[{ label: "OpenKara", href: withBase("/") }, { label }]}

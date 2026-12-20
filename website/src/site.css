@@ -8,6 +8,8 @@
   --landing-soft-line: #17181c;
   --landing-accent: #f2f3f5;
   --landing-gutter: 24px;
+  --site-header-height: 66px;
+  --site-header-scroll-clearance: 16px;
   --preview-stage-top: #08090b;
   /* Keep the stage nearly flat so the under-glow comes from the halo, not a
      tall stage brightening that reads as bloom past the mock tail. */
@@ -47,11 +49,14 @@ body,
   height: auto;
   margin: 0;
   overflow: visible;
-  scroll-behavior: smooth;
 }
 
 html {
   background: var(--landing-bg);
+  scroll-behavior: smooth;
+  scroll-padding-top: calc(
+    var(--site-header-height) + var(--site-header-scroll-clearance)
+  );
 }
 
 body {
@@ -144,19 +149,20 @@ a {
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28);
 }
 
-#main-content {
-  scroll-margin-top: 66px;
+#main-content:focus:not(:focus-visible) {
+  outline: none;
 }
 
-#main-content:focus {
-  outline: none;
+#main-content:focus-visible {
+  outline: 2px solid var(--landing-accent);
+  outline-offset: -4px;
 }
 
 .site-header {
   position: sticky;
   top: 0;
   z-index: 50;
-  height: 66px;
+  height: var(--site-header-height);
   border-bottom: 1px solid
     color-mix(in srgb, var(--landing-line) 78%, transparent);
   background: color-mix(in srgb, var(--landing-bg) 88%, transparent);
@@ -463,7 +469,6 @@ a {
     0 18px 44px var(--preview-window-shadow),
     0 10px 36px color-mix(in srgb, var(--preview-halo) 28%, transparent);
   corner-shape: squircle;
-  scroll-margin-top: 88px;
 }
 
 /* The live app renders at the poster's size and is scaled to the stage. */
@@ -695,8 +700,9 @@ a {
 }
 
 .document-main {
-  width: min(760px, calc(100% - var(--landing-gutter) * 2));
+  width: min(784px, calc(100% - (var(--landing-gutter) - 12px) * 2));
   flex: 1;
+  padding-inline: 12px;
   padding-block: clamp(64px, 9vw, 124px);
 }
 
@@ -939,14 +945,7 @@ a {
 @media (max-width: 640px) {
   :root {
     --landing-gutter: 20px;
-  }
-
-  .site-header {
-    height: 56px;
-  }
-
-  #main-content {
-    scroll-margin-top: 56px;
+    --site-header-height: 56px;
   }
 
   .hero-copy {
