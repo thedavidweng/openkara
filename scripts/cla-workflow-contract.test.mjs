@@ -19,7 +19,7 @@ const script = name => {
   const AsyncFunction = Object.getPrototypeOf(async () => {}).constructor;
   return new AsyncFunction('github', 'context', 'core', 'process', body.map(line => line.slice(12)).join('\n'));
 };
-const mark = script('Mark the PR commit pending');
+const mark = script('Classify the PR and mark ordinary CLA pending');
 const publish = script('Publish the CLA result on the checked commit');
 const phrase = 'I have read the CLA Document and I hereby sign the CLA';
 const app = { id: 315546542, login: 'google-labs-stitch[bot]', type: 'Bot' };
@@ -44,21 +44,26 @@ function fixture({
   opener = app, ref = branch, headRepo = repo, baseRef = 'main', commits = [appCommit],
   count = commits.length, getFailure = false, after = {}, commitFailure = false,
   eventName = 'pull_request_target', action = 'opened', sender = app, eventPR = association,
-  historical = [], runFailure = false, comment, checkedPR = {},
+  historical = [], runFailure = false, comment, checkedPR = {}, prNumber = 23,
 } = {}) {
   const pr = {
-    state: 'open', user: opener, commits: count, base: { repo, ref: baseRef, sha: base },
+    number: prNumber, state: 'open', draft: false, user: opener, commits: count, base: { repo, ref: baseRef, sha: base },
     head: { sha: head, repo: headRepo, ref }, ...checkedPR,
   };
   const context = {
-    repo: { owner: 'thedavidweng', repo: 'openkara' }, issue: { number: 23 },
+    repo: { owner: 'thedavidweng', repo: 'openkara' }, issue: { number: prNumber },
     serverUrl: 'https://github.com', runId: 31, eventName,
     payload: { action, sender, pull_request: eventPR, comment: { body: comment } },
   };
   const output = {};
   const statuses = [];
   const comments = [];
-  const failures = [];
+  const advisory = [];
+  const summary = {
+    addHeading: text => { advisory.push(text); return summary; },
+    addRaw: text => { advisory.push(text); return summary; },
+    write: async () => summary,
+  };
   const runLookups = [];
   let lookups = 0;
   let pages = 0;
@@ -97,19 +102,21 @@ function fixture({
   };
   const core = {
     setOutput: (key, value) => { output[key] = value; },
-    setFailed: message => failures.push(message),
+    summary,
   };
   return {
-    output, statuses, comments, failures, runLookups, pages: () => pages,
+    output, statuses, comments, advisory, runLookups, pages: () => pages,
     mark: () => mark(github, context, core, { env: {} }),
-    publish: (env = {}) => publish(github, context, core, {
-      env: {
-        CHECKED_HEAD: head, PR_CHECK_RESULT: 'success', AGREEMENT_RESULT: 'success',
-        CLA_DOCUMENT_URL: 'https://github.com/thedavidweng/openkara/blob/main/CLA.md',
-        CLA_SIGN_PHRASE: phrase, STITCH_WAIVER: output['stitch-waiver'],
-        STITCH_BASE: output['stitch-base'], STITCH_BRANCH: output['stitch-branch'], ...env,
-      },
-    }),
+    publish: async (env = {}) => {
+      if (output['stitch-waiver'] === 'true' || !output.head) return;
+      return publish(github, context, core, {
+        env: {
+          CHECKED_HEAD: output.head, AGREEMENT_RESULT: 'success',
+          CLA_DOCUMENT_URL: 'https://github.com/thedavidweng/openkara/blob/main/CLA.md',
+          CLA_SIGN_PHRASE: phrase, ...env,
+        },
+      });
+    },
   };
 }
 
@@ -120,7 +127,7 @@ test('trust boundary and existing signature action wiring', () => {
   assert.match(action, /^          allowlist: thedavidweng,dependabot\[bot\],github-actions\[bot\],thedavidweng-release\[bot\]$/m);
   assert.ok(action.includes('custom-pr-sign-comment: ' + phrase));
   assert.ok(action.includes('CLA check runs again automatically after you comment.'));
-  assert.ok(workflow.includes("if: always() && steps.pr.outputs.head != ''"));
+  assert.ok(workflow.includes("if: always() && steps.pr.outputs.stitch-waiver != 'true' && steps.pr.outputs.head != ''"));
   assert.doesNotMatch(workflow, /uses: actions\/checkout/);
 });
 
@@ -129,23 +136,20 @@ for (const [label, params] of [
   ['App synchronize event', { action: 'synchronize' }],
   ['explicit recheck', { eventName: 'issue_comment', comment: 'recheck', sender: human, historical: [appRun] }],
 ]) {
-  test(label + ' is approved only as an exception on the exact head', async () => {
+  test(label + ' produces only a PR-and-head-specific advisory', async () => {
     const f = fixture(params);
     await f.mark();
-    assert.deepEqual(f.output, { head, 'stitch-base': base, 'stitch-branch': branch, 'stitch-waiver': 'true' });
-    assert.equal(f.statuses[0].state, 'pending');
+    assert.deepEqual(f.output, { 'stitch-waiver': 'true' });
     assert.equal(f.pages(), 1);
     assert.deepEqual(f.runLookups, params.eventName === 'issue_comment'
       ? [{ owner: 'thedavidweng', repo: 'openkara', event: 'pull_request', branch, head_sha: head, per_page: 100 }]
       : []);
     await f.publish({ AGREEMENT_RESULT: 'skipped' });
-    assert.deepEqual(f.statuses.map(({ sha, context, state }) => ({ sha, context, state })), [
-      { sha: head, context: 'CLA', state: 'pending' }, { sha: head, context: 'CLA', state: 'success' },
-    ]);
-    assert.deepEqual(f.failures, []);
-    assert.match(f.statuses[1].description, /no signature recorded/);
-    assert.match(f.comments[0].body, /No signature was recorded/);
-    assert.doesNotMatch(f.comments[0].body, /Signatures have been recorded/);
+    assert.deepEqual(f.statuses, []);
+    assert.deepEqual(f.comments, []);
+    assert.match(f.advisory[0], /advisory/);
+    assert.ok(f.advisory[1].includes('PR #23, head ' + head + ', base ' + base));
+    assert.match(f.advisory[2], /No signature or commit-wide CLA status was written/);
   });
 }
 
@@ -155,6 +159,7 @@ for (const [label, params] of [
   ['different GitHub repo', { headRepo: { ...repo, id: 22 } }],
   ['different target branch', { baseRef: 'release' }],
   ['closed pull request', { checkedPR: { state: 'closed' } }],
+  ['draft pull request', { checkedPR: { draft: true } }],
   ['ordinary source branch', { ref: 'feature/a' }],
   ['explicit signature event', { eventName: 'issue_comment', comment: phrase }],
   ['unknown author metadata', { commits: [{ ...appCommit, author: null }] }],
@@ -171,6 +176,7 @@ for (const [label, params] of [
   ['historical run is a rerun', { action: 'reopened', historical: [{ ...appRun, run_attempt: 2 }] }],
   ['historical run from another workflow', { action: 'reopened', historical: [{ ...appRun, path: '.github/workflows/other.yml' }] }],
   ['historical run lacks a PR binding', { action: 'reopened', historical: [{ ...appRun, pull_requests: [] }] }],
+  ['historical run belongs to a different PR with the same head', { action: 'reopened', prNumber: 24, historical: [appRun] }],
   ['historical run belongs to a different head', { action: 'reopened', historical: [{ ...appRun, head_sha: changedHead }] }],
 ]) {
   test(label + ' still uses the existing signature action', async () => {
@@ -179,7 +185,7 @@ for (const [label, params] of [
     assert.deepEqual(f.output, { head });
     await f.publish({ AGREEMENT_RESULT: 'failure' });
     assert.equal(f.statuses.at(-1).state, 'failure');
-    assert.deepEqual(f.failures, []);
+    assert.deepEqual(f.advisory, []);
     assert.ok(f.comments[0].body.includes('```\n' + phrase + '\n```'));
   });
 }
@@ -197,43 +203,50 @@ test('linked signed human follows normal success; unlinked human cannot pass', a
   assert.equal(missing.statuses.at(-1).state, 'failure');
 });
 
-test('missing API data/errors cannot be approved', async () => {
+test('missing API data/errors cannot produce an advisory or mutate statuses', async () => {
   const missing = fixture({ getFailure: true });
   await assert.rejects(missing.mark(), /read unavailable/);
-  assert.deepEqual(missing.statuses, []);
   const unavailable = fixture({ commitFailure: true });
   await assert.rejects(unavailable.mark(), /commits unavailable/);
-  assert.deepEqual(unavailable.output, { head });
-  await unavailable.publish({ PR_CHECK_RESULT: 'failure', AGREEMENT_RESULT: 'skipped' });
-  assert.equal(unavailable.statuses.at(-1).state, 'failure');
   const missingOrigin = fixture({ action: 'reopened', runFailure: true });
   await assert.rejects(missingOrigin.mark(), /runs unavailable/);
-  assert.deepEqual(missingOrigin.output, { head });
-  await missingOrigin.publish({ PR_CHECK_RESULT: 'failure', AGREEMENT_RESULT: 'skipped' });
-  assert.equal(missingOrigin.statuses.at(-1).state, 'failure');
-  const wrongOutcome = fixture();
-  await wrongOutcome.mark();
-  await wrongOutcome.publish({ PR_CHECK_RESULT: 'failure', AGREEMENT_RESULT: 'skipped' });
-  assert.equal(wrongOutcome.statuses.at(-1).state, 'failure');
-  assert.equal(wrongOutcome.failures.length, 1);
+  for (const f of [missing, unavailable, missingOrigin]) {
+    await f.publish({ AGREEMENT_RESULT: 'skipped' });
+    assert.deepEqual(f.output, {});
+    assert.deepEqual(f.statuses, []);
+    assert.deepEqual(f.comments, []);
+    assert.deepEqual(f.advisory, []);
+  }
 });
 
-test('stale head during qualification or result cannot be approved', async () => {
-  const f = fixture({ after: { head: { sha: changedHead, repo, ref: branch } } });
-  await assert.rejects(f.mark(), /head changed/);
-  assert.deepEqual(f.output, { head });
-  await f.publish({ PR_CHECK_RESULT: 'failure', AGREEMENT_RESULT: 'skipped' });
-  assert.equal(f.statuses.at(-1).state, 'failure');
-  const possibleWaiver = { STITCH_WAIVER: 'true', STITCH_BASE: base, STITCH_BRANCH: branch, AGREEMENT_RESULT: 'skipped' };
-  for (const checkedPR of [
+test('the advisory fails closed and writes nothing if PR identity changes during lookup', async () => {
+  for (const after of [
     { head: { sha: changedHead, repo, ref: branch } },
     { base: { repo, sha: changedHead, ref: 'main' } },
+    { base: { repo, sha: base, ref: 'release' } },
     { state: 'closed' },
+    { draft: true },
+    { commits: 2 },
+    { number: 24 },
   ]) {
-    const stale = fixture({ checkedPR });
-    await stale.publish(possibleWaiver);
-    assert.equal(stale.statuses[0].state, 'failure');
-    assert.equal(stale.statuses[0].sha, head);
-    assert.equal(stale.failures.length, 1, 'native CLA Assistant must fail too');
+    const f = fixture({ after });
+    await assert.rejects(f.mark(), /pull request changed/);
+    await f.publish({ AGREEMENT_RESULT: 'skipped' });
+    assert.deepEqual(f.output, {});
+    assert.deepEqual(f.statuses, []);
+    assert.deepEqual(f.comments, []);
+    assert.deepEqual(f.advisory, []);
   }
+});
+
+test('ordinary CLA still fails the original commit status when its checked head moves', async () => {
+  const f = fixture({
+    opener: human, commits: [{ ...appCommit, author: human }],
+    after: { head: { sha: changedHead, repo, ref: branch } },
+  });
+  await f.mark();
+  await f.publish();
+  assert.equal(f.statuses.at(-1).state, 'failure');
+  assert.equal(f.statuses.at(-1).sha, head);
+  assert.deepEqual(f.advisory, []);
 });
