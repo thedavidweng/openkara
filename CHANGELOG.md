@@ -5,6 +5,29 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [0.27.0](https://github.com/thedavidweng/openkara/compare/v0.26.0...v0.27.0) (2026-12-20)
+
+
+### Features
+
+* **website:** add preview pause control, descriptive alt text, and focusable target ([#858](https://github.com/thedavidweng/openkara/issues/858)) ([82d4e8d](https://github.com/thedavidweng/openkara/commit/82d4e8ddfbc536a5f4e7d39b5050af9ec34d4a43))
+
+
+### Bug Fixes
+
+* **remote:** release rt.mu across remote sync I/O and hooks ([#864](https://github.com/thedavidweng/openkara/issues/864)) ([3bbaad9](https://github.com/thedavidweng/openkara/commit/3bbaad966481e0377065316296e7bb6b94a61902))
+* **security:** enforce dial-time IP validation in registry and artwork fetchers ([#863](https://github.com/thedavidweng/openkara/issues/863)) ([db909f7](https://github.com/thedavidweng/openkara/commit/db909f72a3b2acc927de7864c4914e3f3358185d))
+* **security:** enforce sourcehost media client on plugin fetches ([#853](https://github.com/thedavidweng/openkara/issues/853)) ([f38e60d](https://github.com/thedavidweng/openkara/commit/f38e60dadc1cf30436699f8ab9efadaaa268a2fc))
+* **sourcehost:** enforce registry-scoped owner binding and credential isolation ([#859](https://github.com/thedavidweng/openkara/issues/859)) ([0ecacbc](https://github.com/thedavidweng/openkara/commit/0ecacbc463fc1edf27b32142e72e1ab9e1a29852))
+* **website:** centralize header height token and root scroll-padding-top ([#856](https://github.com/thedavidweng/openkara/issues/856)) ([97a8660](https://github.com/thedavidweng/openkara/commit/97a866077e8ee77c5e91f176b1446eccb7d835d3))
+
+
+### Performance
+
+* **library:** batch song deletions in one transaction with secondary indexes ([#861](https://github.com/thedavidweng/openkara/issues/861)) ([695ee5b](https://github.com/thedavidweng/openkara/commit/695ee5b6957ffe614d4d7c659c08a37d2195d592))
+* **lyrics:** parallelize online provider fetch and async cache upgrades ([#860](https://github.com/thedavidweng/openkara/issues/860)) ([7df1edd](https://github.com/thedavidweng/openkara/commit/7df1edd919c4a4ebc24ef77fa91c5d32697a3d21))
+* **phone:** share SSE hub, split tick frames, and cache lyrics/rotation state ([#865](https://github.com/thedavidweng/openkara/issues/865)) ([c113332](https://github.com/thedavidweng/openkara/commit/c1133325041325543965aa5346865187201741fa))
+
 ## [0.26.0](https://github.com/thedavidweng/openkara/compare/v0.25.0...v0.26.0) (2026-12-20)
 
 
