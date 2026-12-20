@@ -277,9 +277,9 @@ func NewRuntime(ctx context.Context, opts RuntimeOptions) (*Runtime, error) {
 		MaterializeStem:   remoteSvc.MaterializeStem,
 		QueueStemDelete:   remoteSvc.QueueStemObjectDeletion,
 	})
-	rt.lyrics = &LyricsService{config: cfg, catalog: catalogSvc, onMutation: func() {
-		if id := cfg.Config().ActiveLibraryID; id != nil {
-			remoteSvc.MarkDirty(*id)
+	rt.lyrics = &LyricsService{config: cfg, catalog: catalogSvc, onMutation: func(libraryID *string) {
+		if libraryID != nil {
+			remoteSvc.MarkDirty(*libraryID)
 		}
 	}}
 	librarySvc.SetMutationHook(func(libraryID string) {
@@ -571,7 +571,7 @@ type LyricsService struct {
 	config     *config.Manager
 	catalog    *catalog.Service
 	onUpdate   func(lyrics.Update)
-	onMutation func()
+	onMutation func(libraryID *string)
 	mu         sync.Mutex
 	key        string
 	versionKey string
@@ -629,9 +629,22 @@ func (d *LyricsService) configuredKey() string {
 }
 
 func (d *LyricsService) active() (*lyrics.Service, error) {
-	key := d.configuredKey()
-	if key == "" {
+	if d.config == nil {
 		return nil, &model.CommandError{Code: model.ErrLibraryUnavailable, Message: "no active library", Fallback: model.FallbackShowEmptyState}
+	}
+	cfgSnapshot := d.config.Config()
+	root := activeLibraryRoot(cfgSnapshot)
+	if root == "" {
+		return nil, &model.CommandError{Code: model.ErrLibraryUnavailable, Message: "no active library", Fallback: model.FallbackShowEmptyState}
+	}
+	key := filepath.Join(root, "openkara.db")
+	// Capture the owning library alongside the database path so background
+	// writes to this database mark its own library dirty even after the user
+	// switches to another library mid-upgrade.
+	var libraryID *string
+	if id := cfgSnapshot.ActiveLibraryID; id != nil {
+		idCopy := *id
+		libraryID = &idCopy
 	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
@@ -644,8 +657,11 @@ func (d *LyricsService) active() (*lyrics.Service, error) {
 	if d.svc != nil {
 		_ = d.svc.Close()
 	}
-	root := filepath.Dir(key)
-	svc, err := lyrics.New(lyrics.Options{DBPath: key, LibraryRoot: root, OnUpdate: d.onUpdate, OnMutation: d.onMutation})
+	svc, err := lyrics.New(lyrics.Options{DBPath: key, LibraryRoot: root, OnUpdate: d.onUpdate, OnMutation: func() {
+		if d.onMutation != nil {
+			d.onMutation(libraryID)
+		}
+	}})
 	if err != nil {
 		return nil, err
 	}

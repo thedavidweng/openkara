@@ -119,15 +119,20 @@ type pluginRuntime struct {
 }
 
 type pendingCall struct {
-	done   chan struct{}
-	once   sync.Once
-	ctx    context.Context
-	method string
-	raw    []byte
-	err    error
+	done       chan struct{}
+	settled    chan struct{}
+	once       sync.Once
+	settleOnce sync.Once
+	ctx        context.Context
+	method     string
+	raw        []byte
+	err        error
 }
 
+// finish records the caller-visible result. It also marks the call settled:
+// the module code produced a final result, so no deadline watchdog is needed.
 func (c *pendingCall) finish(raw []byte, err error) bool {
+	c.settleOnce.Do(func() { close(c.settled) })
 	first := false
 	c.once.Do(func() {
 		c.raw, c.err = raw, err
@@ -135,6 +140,32 @@ func (c *pendingCall) finish(raw []byte, err error) bool {
 		first = true
 	})
 	return first
+}
+
+// finishWithoutSettling ends the caller-visible wait while the module code is
+// still running. Per the source protocol, a cancelled call keeps its deadline
+// until it settles; only a call that never settles stops the source.
+func (c *pendingCall) finishWithoutSettling(err error) bool {
+	first := false
+	c.once.Do(func() {
+		c.err = err
+		close(c.done)
+		first = true
+	})
+	return first
+}
+
+func (c *pendingCall) settle() {
+	c.settleOnce.Do(func() { close(c.settled) })
+}
+
+func (c *pendingCall) settledYet() bool {
+	select {
+	case <-c.settled:
+		return true
+	default:
+		return false
+	}
 }
 
 func (c *pendingCall) finished() bool {
@@ -345,7 +376,7 @@ func (p *pluginRuntime) registerCall(ctx context.Context, control bool, method s
 	if !exempt && p.pendingCount.Load() >= maxConcurrentCalls {
 		return nil, protoErr("busy")
 	}
-	call := &pendingCall{done: make(chan struct{}), ctx: ctx, method: method}
+	call := &pendingCall{done: make(chan struct{}), settled: make(chan struct{}), ctx: ctx, method: method}
 	p.pendingMu.Lock()
 	if p.stopped.Load() {
 		p.pendingMu.Unlock()
@@ -380,7 +411,13 @@ func (p *pluginRuntime) call(ctx context.Context, method string, params any, con
 	if err != nil {
 		return nil, err
 	}
-	defer p.unregisterCall(call)
+	// The slot stays occupied until the module code settles, not until the
+	// caller stops waiting: a cancelled call still runs inside the source,
+	// so freeing it early would admit more concurrent work than the cap.
+	go func() {
+		<-call.settled
+		p.unregisterCall(call)
+	}()
 	paramsRaw, err := json.Marshal(params)
 	if err != nil {
 		call.finish(nil, protoErr("invalid_request"))
@@ -396,15 +433,26 @@ func (p *pluginRuntime) call(ctx context.Context, method string, params any, con
 		go func() {
 			timer := time.NewTimer(deadline)
 			defer timer.Stop()
-			select {
-			case <-call.done:
-			case <-ctx.Done():
-				if call.finish(nil, protoErr("cancelled")) {
+			ctxDone := ctx.Done()
+			for {
+				select {
+				case <-call.settled:
+					return
+				case <-ctxDone:
+					// The host owns cancellation: the caller stops waiting
+					// here, but the module code keeps running until it
+					// settles. Only a call still unsettled at the deadline
+					// stops the source, so one cancelled call never takes
+					// down the shared instance for the others.
+					call.finishWithoutSettling(protoErr("cancelled"))
+					ctxDone = nil
+				case <-timer.C:
+					if call.settledYet() {
+						return
+					}
+					call.finishWithoutSettling(stoppedAtLimitError())
 					p.abort()
-				}
-			case <-timer.C:
-				if call.finish(nil, stoppedAtLimitError()) {
-					p.abort()
+					return
 				}
 			}
 		}()
@@ -469,6 +517,9 @@ func (p *pluginRuntime) errorFromThrown(rt *moejs.Runtime, method string, thrown
 
 func (p *pluginRuntime) finishValue(rt *moejs.Runtime, call *pendingCall, value moejs.Value) {
 	if call.finished() {
+		// The caller already left (cancellation or deadline), but the module
+		// code did produce its final result here, so the call has settled.
+		call.settle()
 		return
 	}
 	raw, err := rt.AppendJSON(nil, value)
@@ -515,6 +566,9 @@ func (p *pluginRuntime) attachThen(rt *moejs.Runtime, result moejs.Value, call *
 
 func (p *pluginRuntime) invoke(rt *moejs.Runtime, call *pendingCall, method string, paramsRaw []byte) {
 	if call.finished() {
+		// Cancelled before reaching the loop: no module code ever ran, so
+		// nothing can outlive the deadline.
+		call.settle()
 		return
 	}
 	fn, err := rt.Get(p.exports, method)
