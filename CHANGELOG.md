@@ -5,6 +5,25 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [0.26.0](https://github.com/thedavidweng/openkara/compare/v0.25.0...v0.26.0) (2026-12-20)
+
+
+### Features
+
+* **website:** extract shared SiteHeader, SkipLink, and Breadcrumb components ([#854](https://github.com/thedavidweng/openkara/issues/854)) ([379d159](https://github.com/thedavidweng/openkara/commit/379d1594daf98d631f59a14446bcd13cc7e763ec))
+
+
+### Bug Fixes
+
+* **catalog:** use os.CreateTemp and sanitized extensions in downloadMedia ([#852](https://github.com/thedavidweng/openkara/issues/852)) ([78cc504](https://github.com/thedavidweng/openkara/commit/78cc504c46eac5e095fbc2431ebb5d2f9a12f305))
+* **ci:** serialize uploads of release checksums ([#844](https://github.com/thedavidweng/openkara/issues/844)) ([352cfdd](https://github.com/thedavidweng/openkara/commit/352cfdd0dfb01e910031ad14fa1a7dbd887f92cf))
+* **website:** add two-color focus ring and high-contrast border tokens ([#855](https://github.com/thedavidweng/openkara/issues/855)) ([3212e27](https://github.com/thedavidweng/openkara/commit/3212e27bd34c5a6d19a1d5d8fb322a954ddebd88))
+
+
+### Performance
+
+* **stage:** keep lyrics widgets mounted across active line transitions ([#862](https://github.com/thedavidweng/openkara/issues/862)) ([28fe2f4](https://github.com/thedavidweng/openkara/commit/28fe2f47e5635a0292bc4b73ded7b2b6393db3df))
+
 ## [0.25.0](https://github.com/thedavidweng/openkara/compare/v0.24.1...v0.25.0) (2026-12-16)
 
 
