@@ -21,6 +21,7 @@ const PREVIEW_COPY = {
       "OpenKara desktop app showing synced lyrics, stem mixer sliders, and playback controls",
     pause: "Pause preview",
     play: "Play preview",
+    loading: "Loading preview",
   },
   "zh-CN": {
     frameTitle: "OpenKara 应用演示",
@@ -28,6 +29,7 @@ const PREVIEW_COPY = {
       "OpenKara 桌面应用界面，展示同步歌词、分轨混音滑块和播放控制",
     pause: "暂停演示",
     play: "播放演示",
+    loading: "正在加载演示",
   },
 } as const;
 
@@ -67,6 +69,7 @@ export function AppPreview({
   const [mounted, setMounted] = useState(false);
   const [readyKey, setReadyKey] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
+  const [intersecting, setIntersecting] = useState(false);
   const [visible, setVisible] = useState(false);
   const [userOverride, setUserOverride] = useState<PlaybackOverride>(null);
   const [reducedMotion, setReducedMotion] = useState(
@@ -77,11 +80,15 @@ export function AppPreview({
   const key = `${language}-${theme}`;
   const ready = readyKey === key;
   const copy = PREVIEW_COPY[language];
+  // The 35% threshold gates autoplay only; an explicit Play is honored
+  // whenever any part of the preview intersects the viewport, and scrolling
+  // completely away still pauses playback.
   const shouldPlay =
-    visible &&
+    intersecting &&
     ready &&
     !failed &&
-    (userOverride === "play" || (userOverride === null && !reducedMotion));
+    (userOverride === "play" ||
+      (userOverride === null && visible && !reducedMotion));
 
   // Mount the iframe right after the landing page's first paint.
   useEffect(() => {
@@ -134,6 +141,7 @@ export function AppPreview({
     const onMotionChange = () => setReducedMotion(mediaQuery.matches);
     const observer = new IntersectionObserver(
       ([entry]) => {
+        setIntersecting(entry.isIntersecting);
         setVisible(entry.isIntersecting && entry.intersectionRatio >= 0.35);
       },
       { threshold: [0, 0.35, 0.6] },
@@ -159,6 +167,11 @@ export function AppPreview({
     `/preview/?lang=${language}&theme=${theme}&song=${DEMO_SONG}&t=${DEMO_POSITION_MS}`,
   );
   const toggleLabel = shouldPlay ? copy.pause : copy.play;
+
+  // Keep one focusable control in the tab order while the demo loads: it is
+  // the same DOM node before and after readiness, so keyboard focus never
+  // skips past the demo.
+  const playbackLabel = !ready ? copy.loading : toggleLabel;
 
   return (
     <div
@@ -190,15 +203,19 @@ export function AppPreview({
         width={DESIGN_WIDTH}
         height={DESIGN_HEIGHT}
       />
-      {ready && !failed ? (
+      {!failed ? (
         <button
           type="button"
           className="icon-button preview-playback-button"
-          onClick={() => setUserOverride(shouldPlay ? "pause" : "play")}
-          aria-label={toggleLabel}
-          title={toggleLabel}
+          onClick={() => {
+            if (!ready) return;
+            setUserOverride(shouldPlay ? "pause" : "play");
+          }}
+          aria-label={playbackLabel}
+          aria-disabled={!ready}
+          title={playbackLabel}
         >
-          {shouldPlay ? (
+          {ready && shouldPlay ? (
             <Pause size={15} aria-hidden="true" />
           ) : (
             <Play size={15} fill="currentColor" aria-hidden="true" />
