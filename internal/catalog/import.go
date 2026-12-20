@@ -170,6 +170,19 @@ func (s *Service) resolveMedia(ctx context.Context, sourceID, remoteID string) (
 	return s.resolveMediaPurpose(ctx, sourceID, remoteID, "import")
 }
 
+func sanitizeDownloadExtension(ext string) string {
+	ext = strings.ToLower(strings.TrimPrefix(ext, "."))
+	if len(ext) == 0 || len(ext) > 8 {
+		return "bin"
+	}
+	for _, c := range []byte(ext) {
+		if !((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9')) {
+			return "bin"
+		}
+	}
+	return ext
+}
+
 func (s *Service) downloadMedia(ctx context.Context, job *importJob, track model.StreamingTrack, media resolvedMedia) (string, string, error) {
 	if media.URL == "" {
 		return "", "", errors.New("source returned an empty media URL")
@@ -189,28 +202,30 @@ func (s *Service) downloadMedia(ctx context.Context, job *importJob, track model
 	if res.StatusCode < 200 || res.StatusCode >= 300 {
 		return "", "", errors.New("media upstream returned " + res.Status)
 	}
-	ext := strings.TrimPrefix(media.FileExtension, ".")
-	if ext == "" {
-		ext = "bin"
-	}
-	path := filepath.Join(os.TempDir(), "openkara-stream-"+job.jobID+"-"+track.RemoteTrackID+"."+ext)
-	file, err := os.OpenFile(path, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600)
+	ext := sanitizeDownloadExtension(media.FileExtension)
+	file, err := os.CreateTemp("", "openkara-stream-*."+ext)
 	if err != nil {
 		return "", "", err
 	}
+	path := file.Name()
+	keepFile := false
+	defer func() {
+		if !keepFile {
+			_ = file.Close()
+			_ = os.Remove(path)
+		}
+	}()
 	hash, written, total, lastPercent := sha256.New(), int64(0), res.ContentLength, -1
 	buf := make([]byte, 128*1024)
 	for {
 		n, readErr := res.Body.Read(buf)
 		if n > 0 {
 			if _, err := file.Write(buf[:n]); err != nil {
-				file.Close()
 				return "", "", err
 			}
 			hash.Write(buf[:n])
 			written += int64(n)
 			if written > 1024<<20 {
-				file.Close()
 				return "", "", errors.New("downloaded media exceeds 1 GiB")
 			}
 			if total > 0 {
@@ -225,20 +240,19 @@ func (s *Service) downloadMedia(ctx context.Context, job *importJob, track model
 			break
 		}
 		if readErr != nil {
-			file.Close()
 			return "", "", readErr
 		}
 		job.mu.Lock()
 		cancelled := job.cancelled
 		job.mu.Unlock()
 		if cancelled {
-			file.Close()
 			return "", "", context.Canceled
 		}
 	}
 	if err := file.Close(); err != nil {
 		return "", "", err
 	}
+	keepFile = true
 	return path, hex.EncodeToString(hash.Sum(nil)), nil
 }
 
