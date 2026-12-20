@@ -351,8 +351,11 @@ func (h *Host) activateInstalledSource(registryID string, pkg registryPackage, v
 	existing, exists := h.state.Sources[pkg.SourceID]
 	owner := "registry:" + registryID + "/" + pkg.PackageID
 	replaceableRetired := exists && existing.Active == nil && existing.Staged == nil && existing.PackageID == "" && existing.Retired != nil
-	if exists && existing.OwnerBinding != "" && existing.PackageID != pkg.PackageID && !replaceableRetired {
+	if exists && existing.OwnerBinding != "" && existing.OwnerBinding != owner && !replaceableRetired {
 		return errors.New("source id is already owned by another package")
+	}
+	if replaceableRetired && existing.OwnerBinding != owner {
+		_ = h.credentials.Delete("openkara-streaming", pkg.SourceID)
 	}
 	enabled := false
 	if exists {
@@ -369,6 +372,7 @@ func (h *Host) activateInstalledSource(registryID string, pkg registryPackage, v
 		retired = &carried
 	}
 	h.state.Sources[pkg.SourceID] = storedSource{OwnerBinding: owner, Enabled: enabled, PinnedVersion: pinnedVersion, Active: &storedRelease{Manifest: manifest, ArchiveSHA256: filepath.Base(packageDir), PackageDir: packageDir}, RegistryID: registryID, PackageID: pkg.PackageID, Retired: retired}
+	h.bumpSourceGenerationLocked(pkg.SourceID)
 	if runtime := h.runtimes[pkg.SourceID]; runtime != nil {
 		delete(h.runtimes, pkg.SourceID)
 		runtime.abort()
@@ -393,6 +397,7 @@ func (h *Host) RemoveSource(ctx context.Context, sourceID string) error {
 		return fmt.Errorf("source not installed: %s", sourceID)
 	}
 	delete(h.state.Sources, sourceID)
+	h.bumpSourceGenerationLocked(sourceID)
 	if runtime := h.runtimes[sourceID]; runtime != nil {
 		delete(h.runtimes, sourceID)
 		runtime.abort()
@@ -450,8 +455,12 @@ func (h *Host) SetSourceEnabled(ctx context.Context, sourceID string, enabled bo
 	if stored.Active == nil {
 		return errors.New("source has no active package")
 	}
+	changed := stored.Enabled != enabled
 	stored.Enabled = enabled
 	h.state.Sources[sourceID] = stored
+	if changed {
+		h.bumpSourceGenerationLocked(sourceID)
+	}
 	if !enabled {
 		if runtime := h.runtimes[sourceID]; runtime != nil {
 			delete(h.runtimes, sourceID)

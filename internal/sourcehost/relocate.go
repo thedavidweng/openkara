@@ -40,6 +40,7 @@ func (h *Host) MoveDataRoot(target string, adoptExisting bool) error {
 		runtimes = append(runtimes, p)
 	}
 	h.runtimes = map[string]*pluginRuntime{}
+	h.bumpAllSourceGenerationsLocked()
 	h.mu.Unlock()
 
 	for _, p := range runtimes {
