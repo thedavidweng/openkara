@@ -154,7 +154,7 @@ func (s *Service) runJob(ctx context.Context, job *importJob, start int, overwri
 	}()
 	if start == 0 {
 		if db, _, err := s.openLibraryDatabase(); err == nil {
-			_ = s.ensureImportPlaylist(jobCtx, db, job)
+			_, _ = s.ensureImportPlaylist(jobCtx, db, job)
 		}
 	}
 	for i := start; i < len(job.items); i++ {

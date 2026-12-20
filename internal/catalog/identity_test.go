@@ -141,3 +141,29 @@ func TestFindSongUsesReopenedLibraryDatabase(t *testing.T) {
 		t.Fatal("replaced database still returned the removed song")
 	}
 }
+
+func TestFinishImportedTrackReportsPlaylistWriteFailure(t *testing.T) {
+	ctx := context.Background()
+	service, db := benchmarkCatalogService(t, 1)
+	if _, err := db.ExecContext(ctx, `DROP TABLE playlist_songs`); err != nil {
+		t.Fatal(err)
+	}
+	remotePlaylistID := "remote-playlist"
+	job := &importJob{
+		sourceID:         "bench",
+		remotePlaylistID: &remotePlaylistID,
+		playlistName:     "Playlist",
+		states:           map[string]model.StreamingImportTrackState{"remote-0": stateKind("queued")},
+	}
+	track := model.StreamingTrack{SourceID: "bench", RemoteTrackID: "remote-0", Title: "One", Artist: "Artist"}
+	cont, err := service.finishImportedTrack(ctx, job, track, "song-00000", "sha")
+	if err == nil {
+		t.Fatal("playlist write failure was not reported")
+	}
+	if !cont {
+		t.Fatal("track processing should continue after reporting the failure")
+	}
+	if got := job.states["remote-0"].Kind; got != "failed" {
+		t.Fatalf("track state %q, want failed", got)
+	}
+}

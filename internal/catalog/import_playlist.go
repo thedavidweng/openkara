@@ -10,20 +10,23 @@ import (
 	"github.com/thedavidweng/openkara/internal/cache"
 )
 
-func (s *Service) ensureImportPlaylist(ctx context.Context, db *cache.DB, job *importJob) string {
+func (s *Service) ensureImportPlaylist(ctx context.Context, db *cache.DB, job *importJob) (string, error) {
 	job.mu.Lock()
 	if job.playlistID != nil {
 		id := *job.playlistID
 		job.mu.Unlock()
-		return id
+		return id, nil
 	}
 	remote, name := "", job.playlistName
 	if job.remotePlaylistID != nil {
 		remote = *job.remotePlaylistID
 	}
 	job.mu.Unlock()
-	if remote == "" || db == nil {
-		return ""
+	if remote == "" {
+		return "", nil
+	}
+	if db == nil {
+		return "", errLibraryDatabaseUnavailable
 	}
 	var id string
 	err := db.WithTx(ctx, func(tx *sql.Tx) error {
@@ -32,27 +35,33 @@ func (s *Service) ensureImportPlaylist(ctx context.Context, db *cache.DB, job *i
 		return txErr
 	})
 	if err != nil {
-		return ""
+		return "", err
 	}
 	job.mu.Lock()
 	job.playlistID = &id
 	job.mu.Unlock()
-	return id
+	return id, nil
 }
 
-func (s *Service) addSongToImportPlaylist(ctx context.Context, unit importCommitUnit, job *importJob, songID string) {
+func (s *Service) addSongToImportPlaylist(ctx context.Context, unit importCommitUnit, job *importJob, songID string) error {
 	// The song has already been committed to the library when this runs. Keep
 	// the short playlist writes alive even if the import was cancelled while
 	// optional metadata such as artwork was still being fetched.
 	writeCtx := context.WithoutCancel(ctx)
-	playlistID := s.ensureImportPlaylist(writeCtx, unit.db, job)
-	if playlistID == "" || unit.db == nil {
-		return
+	playlistID, err := s.ensureImportPlaylist(writeCtx, unit.db, job)
+	if err != nil {
+		return err
 	}
-	err := unit.db.WithTx(writeCtx, func(tx *sql.Tx) error { return addSongToPlaylistTx(writeCtx, tx, playlistID, songID) })
-	if err == nil && s.hooks.LibraryChanged != nil {
+	if playlistID == "" || unit.db == nil {
+		return nil
+	}
+	if err := unit.db.WithTx(writeCtx, func(tx *sql.Tx) error { return addSongToPlaylistTx(writeCtx, tx, playlistID, songID) }); err != nil {
+		return err
+	}
+	if s.hooks.LibraryChanged != nil {
 		s.hooks.LibraryChanged("streaming-import-playlist")
 	}
+	return nil
 }
 
 func (s *Service) PlaylistLibraryID(ctx context.Context, sourceID, remotePlaylistID string) (*string, error) {

@@ -159,9 +159,13 @@ func (s *Service) finishImportedTrack(ctx context.Context, job *importJob, track
 	// artwork/lyrics fetches in applyImportedDetails.
 	commitCtx := context.WithoutCancel(ctx)
 	unit := s.newImportCommitUnit()
-	s.storeImportedSongID(commitCtx, unit.db, job.sourceID, track.RemoteTrackID, songID, sha)
+	identityErr := s.storeImportedSongID(commitCtx, unit.db, job.sourceID, track.RemoteTrackID, songID, sha)
 	s.applyImportedDetails(ctx, unit, job, track, songID)
-	s.addSongToImportPlaylist(commitCtx, unit, job, songID)
+	playlistErr := s.addSongToImportPlaylist(commitCtx, unit, job, songID)
+	if err := errors.Join(identityErr, playlistErr); err != nil {
+		s.failTrack(job, track, model.StreamingImportFailureImportFailed)
+		return true, err
+	}
 	s.report(job, track, model.StreamingImportTrackState{Kind: "imported", SongID: songID})
 	job.mu.Lock()
 	job.importedIDs = append(job.importedIDs, songID)
@@ -314,11 +318,13 @@ func storeIdentity(ctx context.Context, q sqlExecutor, sourceID, remoteTrackID, 
 	return err
 }
 
-func (s *Service) storeImportedSongID(ctx context.Context, db *cache.DB, sourceID, remoteTrackID, songID, sha256 string) {
+func (s *Service) storeImportedSongID(ctx context.Context, db *cache.DB, sourceID, remoteTrackID, songID, sha256 string) error {
+	var err error
 	if db != nil {
-		_ = storeIdentity(ctx, db, sourceID, remoteTrackID, songID)
+		err = storeIdentity(ctx, db, sourceID, remoteTrackID, songID)
 	}
 	s.mu.Lock()
 	s.identities[key(sourceID, remoteTrackID)] = streamIdentity{SongID: songID, SHA256: sha256}
 	s.mu.Unlock()
+	return err
 }
