@@ -9,7 +9,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"sync"
 )
 
 const (
@@ -23,11 +22,6 @@ type DB struct {
 	*sql.DB
 	mutationHook func()
 	ftsAvailable bool
-	getSongOnce  sync.Once
-	getSongStmt  *sql.Stmt
-	getSongErr   error
-	stmtsMu      sync.Mutex
-	stmts        map[string]*sql.Stmt
 }
 
 func Open(path string) (*DB, error) {
@@ -58,53 +52,6 @@ func Open(path string) (*DB, error) {
 		return nil, err
 	}
 	return db, nil
-}
-
-func (d *DB) Close() error {
-	d.stmtsMu.Lock()
-	statements := make([]*sql.Stmt, 0, len(d.stmts)+1)
-	if d.getSongStmt != nil {
-		statements = append(statements, d.getSongStmt)
-		d.getSongStmt = nil
-	}
-	for _, stmt := range d.stmts {
-		statements = append(statements, stmt)
-	}
-	d.stmts = nil
-	d.stmtsMu.Unlock()
-	var result error
-	for _, stmt := range statements {
-		result = errors.Join(result, stmt.Close())
-	}
-	return errors.Join(result, d.DB.Close())
-}
-
-// PrepareOnce returns a shared prepared statement for a repeated query.
-// The cache is intentionally small; dynamic queries beyond it fall back to a
-// normal uncached prepare at the database/sql layer.
-func (d *DB) PrepareOnce(ctx context.Context, query string) (*sql.Stmt, error) {
-	d.stmtsMu.Lock()
-	if d.stmts == nil {
-		d.stmts = make(map[string]*sql.Stmt)
-	} else if stmt, ok := d.stmts[query]; ok {
-		d.stmtsMu.Unlock()
-		return stmt, nil
-	}
-	cacheable := len(d.stmts) < 16
-	d.stmtsMu.Unlock()
-	stmt, err := d.PrepareContext(ctx, query)
-	if err != nil || !cacheable {
-		return stmt, err
-	}
-	d.stmtsMu.Lock()
-	if prior, ok := d.stmts[query]; ok {
-		d.stmtsMu.Unlock()
-		_ = stmt.Close()
-		return prior, nil
-	}
-	d.stmts[query] = stmt
-	d.stmtsMu.Unlock()
-	return stmt, nil
 }
 
 // Schema 8 stores no cover-art or waveform blobs: cover art lives in artwork/
