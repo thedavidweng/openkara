@@ -129,6 +129,8 @@ type pendingCall struct {
 	method     string
 	raw        []byte
 	err        error
+	wdMu       sync.Mutex
+	wdDisarmed bool
 	watchdog   *time.Timer
 	stopCancel func() bool
 }
@@ -137,12 +139,37 @@ type pendingCall struct {
 // settles: the concurrency slot is held until then, never just until the
 // caller stops waiting.
 func (c *pendingCall) releaseWatchdogs() {
-	if c.watchdog != nil {
-		c.watchdog.Stop()
+	c.wdMu.Lock()
+	c.wdDisarmed = true
+	watchdog, stopCancel := c.watchdog, c.stopCancel
+	c.watchdog, c.stopCancel = nil, nil
+	c.wdMu.Unlock()
+	if watchdog != nil {
+		watchdog.Stop()
 	}
-	if c.stopCancel != nil {
-		c.stopCancel()
+	if stopCancel != nil {
+		stopCancel()
 	}
+}
+
+// armWatchdogs installs the call's watchdogs, or disarms them itself when
+// the call already settled — shutdown can settle a call whose setup is still
+// in progress, and timers registered after that settlement must not leak.
+func (c *pendingCall) armWatchdogs(watchdog *time.Timer, stopCancel func() bool) {
+	c.wdMu.Lock()
+	if c.wdDisarmed {
+		c.wdMu.Unlock()
+		if watchdog != nil {
+			watchdog.Stop()
+		}
+		if stopCancel != nil {
+			stopCancel()
+		}
+		return
+	}
+	c.watchdog = watchdog
+	c.stopCancel = stopCancel
+	c.wdMu.Unlock()
 }
 
 // finish records the caller-visible result. It also marks the call settled:
@@ -450,8 +477,9 @@ func (p *pluginRuntime) call(ctx context.Context, method string, params any, con
 		// call never takes down the shared instance for the others. Both
 		// watchdogs are timer registrations rather than per-call goroutines;
 		// settle() disarms them.
+		var stopCancel func() bool
 		if ctxDone := ctx.Done(); ctxDone != nil {
-			call.stopCancel = context.AfterFunc(ctx, func() {
+			stopCancel = context.AfterFunc(ctx, func() {
 				// Direct, not through the event loop: a runaway invoke
 				// blocking the loop must still unblock its caller, and the
 				// caller-visible result is independent of module execution,
@@ -459,13 +487,14 @@ func (p *pluginRuntime) call(ctx context.Context, method string, params any, con
 				call.finishWithoutSettling(protoErr("cancelled"))
 			})
 		}
-		call.watchdog = time.AfterFunc(deadline, func() {
+		watchdog := time.AfterFunc(deadline, func() {
 			if call.settledYet() {
 				return
 			}
 			call.finishWithoutSettling(stoppedAtLimitError())
 			p.abort()
 		})
+		call.armWatchdogs(watchdog, stopCancel)
 		if !p.loop.RunOnLoop(func(rt *moejs.Runtime) {
 			p.invoke(rt, call, method, paramsRaw)
 		}) {

@@ -17,7 +17,7 @@ func TestStreamingTTMLEscapedMetadataNamespace(t *testing.T) {
 	if lines[0].Agent == nil || lines[0].Agent.Label == nil || *lines[0].Agent.Label != "Alice" {
 		t.Fatalf("agent not resolved: %+v", lines[0].Agent)
 	}
-	
+
 }
 
 func TestStreamingTTMLRejectsControlCharacters(t *testing.T) {
