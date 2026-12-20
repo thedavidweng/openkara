@@ -35,9 +35,8 @@ jobs:
         with:
           script: |
             const { owner, repo } = context.repo;
-            const { data: pr } = await github.rest.pulls.get({
-              owner, repo, pull_number: context.issue.number,
-            });
+            const pull = { owner, repo, pull_number: context.issue.number };
+            const { data: pr } = await github.rest.pulls.get(pull);
             core.setOutput('head', pr.head.sha);
             await github.rest.repos.createCommitStatus({
               owner, repo, sha: pr.head.sha, context: 'CLA', state: 'pending',
@@ -46,17 +45,73 @@ jobs:
             if (pr.commits > 100) {
               throw new Error('CLA Assistant supports at most 100 commits per PR. Split this PR.');
             }
-            if (pr.user.type === 'User' && pr.user.id !== 95214375) {
-              const commits = await github.paginate(github.rest.pulls.listCommits, {
-                owner, repo, pull_number: context.issue.number, per_page: 100,
-              });
-              if (!commits.some(commit => commit.author?.id === pr.user.id)) {
-                throw new Error('The PR opener must be a linked commit author for this CLA check.');
-              }
+            const isStitchBot = user => user?.id === 315546542 &&
+              user.login === 'google-labs-stitch[bot]' && user.type === 'Bot';
+            const isOpenKara = repo => repo?.id === 1180404522 &&
+              repo.full_name?.toLowerCase() === 'thedavidweng/openkara';
+            const isStitchPR = pull => pull.state === 'open' && isStitchBot(pull.user) && pull.base.ref === 'main' &&
+              isOpenKara(pull.base.repo) && isOpenKara(pull.head.repo) &&
+              pull.head.ref?.startsWith('stitch/');
+            const checkEvent = context.eventName === 'pull_request_target' ||
+              (context.eventName === 'issue_comment' && context.payload.comment?.body === 'recheck');
+            const evaluateWaiver = checkEvent && isStitchPR(pr);
+            const requireLinkedOpener = pr.user.type === 'User' && pr.user.id !== 95214375;
+            if (!evaluateWaiver && !requireLinkedOpener) return;
+
+            const commits = await github.paginate(github.rest.pulls.listCommits, {
+              ...pull, per_page: 100,
+            });
+            if (requireLinkedOpener && !commits.some(commit => commit.author?.id === pr.user.id)) {
+              throw new Error('The PR opener must be a linked commit author for this CLA check.');
             }
+
+            // The owner-approved exception covers a single App-originated commit, not its ancestry.
+            if (!evaluateWaiver || pr.commits !== 1 || commits.length !== 1) return;
+            const [{ sha, author, committer, commit }] = commits;
+            if (sha !== pr.head.sha || !isStitchBot(author) || !isStitchBot(committer) ||
+                typeof commit?.message !== 'string' ||
+                /^[ \t]*(?:co-authored-by|co-committed-by):/im.test(commit.message)) return;
+
+            // Linked author and committer identities alone are attribution, not event origin.
+            const matchesPR = candidate => candidate?.number === pull.pull_number &&
+              candidate.head?.sha === pr.head.sha && candidate.head?.ref === pr.head.ref &&
+              candidate.head?.repo?.id === pr.head.repo.id && candidate.base?.ref === 'main' &&
+              candidate.base?.repo?.id === pr.base.repo.id;
+            const { action, sender, pull_request: eventPR } = context.payload;
+            const fromAppEvent = context.eventName === 'pull_request_target' &&
+              (action === 'opened' || action === 'synchronize') &&
+              isStitchBot(sender) && matchesPR(eventPR);
+            if (!fromAppEvent) {
+              const { data } = await github.rest.actions.listWorkflowRunsForRepo({
+                owner, repo, event: 'pull_request', branch: pr.head.ref, head_sha: pr.head.sha, per_page: 100,
+              });
+              const allowedWorkflows = new Set([
+                '.github/workflows/ci.yml',
+                '.github/workflows/workflow-lint.yml',
+                '.github/workflows/codeql.yml',
+              ]);
+              const fromAppRun = data.workflow_runs?.some(run => run.event === 'pull_request' &&
+                allowedWorkflows.has(run.path) && run.run_attempt === 1 &&
+                run.head_sha === pr.head.sha && run.head_branch === pr.head.ref &&
+                isOpenKara(run.repository) && isOpenKara(run.head_repository) &&
+                isStitchBot(run.actor) && isStitchBot(run.triggering_actor) &&
+                run.pull_requests?.some(matchesPR));
+              if (!fromAppRun) return;
+            }
+
+            const { data: current } = await github.rest.pulls.get(pull);
+            if (current.head.sha !== pr.head.sha) {
+              throw new Error('The head changed while validating the Stitch CLA exception.');
+            }
+            if (!isStitchPR(current) || current.base.sha !== pr.base.sha ||
+                current.commits !== pr.commits || current.head.ref !== pr.head.ref) return;
+            core.setOutput('stitch-base', pr.base.sha);
+            core.setOutput('stitch-branch', pr.head.ref);
+            core.setOutput('stitch-waiver', 'true');
 
       - name: Record and check signatures
         id: agreement
+        if: steps.pr.outputs.stitch-waiver != 'true'
         uses: contributor-license/cla-action@2e483ec09841118c52af4716e8875eb9832d1dd2 # v1.0.1
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -67,7 +122,7 @@ jobs:
           allowlist: thedavidweng,dependabot[bot],github-actions[bot],thedavidweng-release[bot]
           custom-pr-sign-comment: I have read the CLA Document and I hereby sign the CLA
           # Keep this prompt in sync with signingInstructions in the result step
-          # below; tests/ci/cla-workflow-contract.test.ts checks both.
+          # below; scripts/cla-workflow-contract.test.mjs checks both paths.
           custom-notsigned-prcomment: |-
             Thank you for your contribution! Before it can be merged, $you need to sign the [Contributor License Agreement](https://github.com/thedavidweng/OpenKara/blob/cc7a3e1b7e24d9bbe10c2fc9f6b39ff84328d2f1/CLA.md).
 
@@ -86,7 +141,11 @@ jobs:
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         env:
           CHECKED_HEAD: ${{ steps.pr.outputs.head }}
+          PR_CHECK_RESULT: ${{ steps.pr.outcome }}
           AGREEMENT_RESULT: ${{ steps.agreement.outcome }}
+          STITCH_WAIVER: ${{ steps.pr.outputs.stitch-waiver }}
+          STITCH_BASE: ${{ steps.pr.outputs.stitch-base }}
+          STITCH_BRANCH: ${{ steps.pr.outputs.stitch-branch }}
           CLA_DOCUMENT_URL: https://github.com/thedavidweng/OpenKara/blob/cc7a3e1b7e24d9bbe10c2fc9f6b39ff84328d2f1/CLA.md
           CLA_SIGN_PHRASE: I have read the CLA Document and I hereby sign the CLA
         with:
@@ -96,15 +155,25 @@ jobs:
               owner, repo, pull_number: context.issue.number,
             });
             const checkedHead = process.env.CHECKED_HEAD;
-            const stale = pr.head.sha !== checkedHead;
-            const passed = process.env.AGREEMENT_RESULT === 'success' && !stale;
+            const waived = process.env.STITCH_WAIVER === 'true';
+            const stale = pr.head.sha !== checkedHead || (waived &&
+              (pr.state !== 'open' || pr.base.sha !== process.env.STITCH_BASE ||
+                pr.head.ref !== process.env.STITCH_BRANCH ||
+                pr.base.ref !== 'main' || pr.base.repo?.id !== 1180404522 || pr.head.repo?.id !== 1180404522));
+            const expectedOutcome = waived ? 'skipped' : 'success';
+            const passed = process.env.PR_CHECK_RESULT === 'success' &&
+              process.env.AGREEMENT_RESULT === expectedOutcome && !stale;
             const runUrl = `${context.serverUrl}/${owner}/${repo}/actions/runs/${context.runId}`;
             await github.rest.repos.createCommitStatus({
               owner, repo, sha: checkedHead, context: 'CLA',
               state: passed ? 'success' : 'failure',
-              description: passed ? 'Contributor agreements verified' : 'Contributor agreements not verified',
+              description: !passed ? 'Contributor agreements not verified' : waived ?
+                'Approved Google Stitch bot exception; no signature recorded' : 'Contributor agreements verified',
               target_url: runUrl,
             });
+            if (waived && !passed) {
+              core.setFailed('The Stitch CLA exception did not verify for the current open pull request.');
+            }
             const comments = await github.paginate(github.rest.issues.listComments, {
               owner, repo, issue_number: context.issue.number, per_page: 100,
             });
@@ -115,7 +184,9 @@ jobs:
             if (passed) {
               await github.rest.issues.updateComment({
                 owner, repo, comment_id: prompt.id,
-                body: 'All contributors have signed the CLA. Signatures have been recorded. ✍️ ✅\n\n<sub>CLA Assistant Lite bot</sub>',
+                body: waived
+                  ? 'This PR meets the approved Google Stitch bot CLA exception. No signature was recorded.\n\n<sub>CLA Assistant Lite bot</sub>'
+                  : 'All contributors have signed the CLA. Signatures have been recorded. ✍️ ✅\n\n<sub>CLA Assistant Lite bot</sub>',
               });
               return;
             }
@@ -146,7 +217,7 @@ jobs:
             const instructions = existing.includes(fenced) ? existing : signingInstructions;
             const shortHead = checkedHead.slice(0, 7);
             const note = stale
-              ? `The pull request head moved after commit \`${shortHead}\` was checked, so the CLA check runs again for the new head. See the [CLA check](${runUrl}).`
+              ? `The pull request changed after commit \`${shortHead}\` was checked, so the CLA check runs again for the new head. See the [CLA check](${runUrl}).`
               : `CLA signatures could not be verified for commit \`${shortHead}\`. See the [CLA check](${runUrl}).`;
             await github.rest.issues.updateComment({
               owner, repo, comment_id: prompt.id,
