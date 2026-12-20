@@ -3,7 +3,6 @@ package lyrics
 import (
 	"encoding/xml"
 	"errors"
-	"io"
 	"sort"
 	"strconv"
 	"strings"
@@ -13,85 +12,22 @@ import (
 
 const ttmlMetadataNS = "http://www.w3.org/ns/ttml#metadata"
 
-type xmlPart struct {
-	text string
-	node *xmlNode
-}
-
-type xmlNode struct {
-	name  xml.Name
-	attrs []xml.Attr
-	parts []xmlPart
-}
-
-func xmlAttr(attrs []xml.Attr, local string) (string, bool) {
-	for _, attr := range attrs {
-		if attr.Name.Local == local {
-			return attr.Value, true
+func attrValue(attrs []scanAttr, local string) (string, bool) {
+	for i := range attrs {
+		if attrs[i].local == local {
+			return attrs[i].value, true
 		}
 	}
 	return "", false
 }
 
-func parseXMLTree(raw string) (*xmlNode, error) {
-	decoder := xml.NewDecoder(strings.NewReader(raw))
-	var root *xmlNode
-	var stack []*xmlNode
-	var textBuf strings.Builder
-	var textNode *xmlNode
-	flushText := func() {
-		if textNode != nil {
-			// Whitespace-only runs containing a line break are pretty-print
-			// indentation; dropping them at flush time keeps the parts list
-			// lean while preserving line breaks embedded in real text.
-			if text := textBuf.String(); !isPrettyPrintSpace(text) {
-				textNode.parts = append(textNode.parts, xmlPart{text: text})
-			}
-			textBuf.Reset()
-			textNode = nil
+func xmlAttr(attrs []xml.Attr, local string) (string, bool) {
+	for i := range attrs {
+		if attrs[i].Name.Local == local {
+			return attrs[i].Value, true
 		}
 	}
-	for {
-		token, err := decoder.Token()
-		if errors.Is(err, io.EOF) {
-			break
-		}
-		if err != nil {
-			return nil, err
-		}
-		switch token := token.(type) {
-		case xml.StartElement:
-			flushText()
-			node := &xmlNode{name: token.Name, attrs: token.Attr}
-			if len(stack) > 0 {
-				parent := stack[len(stack)-1]
-				parent.parts = append(parent.parts, xmlPart{node: node})
-			} else if root == nil {
-				root = node
-			}
-			stack = append(stack, node)
-		case xml.CharData:
-			if len(stack) == 0 {
-				continue
-			}
-			node := stack[len(stack)-1]
-			if textNode != node {
-				flushText()
-				textNode = node
-			}
-			textBuf.WriteString(string(token))
-		case xml.EndElement:
-			flushText()
-			if len(stack) > 0 {
-				stack = stack[:len(stack)-1]
-			}
-		}
-	}
-	flushText()
-	if root == nil {
-		return nil, errors.New("not valid TTML XML: no XML tags found")
-	}
-	return root, nil
+	return "", false
 }
 
 func nonemptyTrimmed(text string) (string, bool) {
@@ -103,65 +39,33 @@ func isPrettyPrintSpace(text string) bool {
 	return strings.TrimSpace(text) == "" && strings.ContainsAny(text, "\n\r")
 }
 
-func elementText(node *xmlNode) string {
-	var out strings.Builder
-	for _, part := range node.parts {
-		if part.node != nil {
-			out.WriteString(elementText(part.node))
-		} else {
-			out.WriteString(part.text)
+func isPrettyPrintSpaceBytes(text []byte) bool {
+	hasBreak := false
+	asciiOnly := true
+	for _, c := range text {
+		switch c {
+		case '\n', '\r':
+			hasBreak = true
+		case ' ', '\t':
+		default:
+			if c >= 0x80 {
+				asciiOnly = false
+			} else {
+				return false
+			}
 		}
 	}
-	return out.String()
-}
-
-func walkNodes(node *xmlNode, fn func(*xmlNode)) {
-	fn(node)
-	for _, part := range node.parts {
-		if part.node != nil {
-			walkNodes(part.node, fn)
-		}
+	if !asciiOnly {
+		// Non-ASCII whitespace (e.g. ideographic space) still counts as
+		// whitespace for pretty-print detection; defer to the exact check.
+		return isPrettyPrintSpace(string(text))
 	}
+	return hasBreak
 }
 
 type lyricAgents struct {
 	declared    map[string]model.LyricAgent
 	personCount int
-}
-
-func collectAgent(agents *lyricAgents, node *xmlNode) {
-	if node.name.Space != ttmlMetadataNS {
-		return
-	}
-	id, _ := xmlAttr(node.attrs, "id")
-	if id = strings.TrimSpace(id); id == "" {
-		return
-	}
-	if _, exists := agents.declared[id]; exists {
-		return
-	}
-	kind, _ := xmlAttr(node.attrs, "type")
-	slot := model.LyricAgentOther
-	switch kind {
-	case "person":
-		agents.personCount++
-		if agents.personCount == 1 {
-			slot = model.LyricAgentSinger1
-		} else if agents.personCount == 2 {
-			slot = model.LyricAgentSinger2
-		}
-	case "group":
-		slot = model.LyricAgentGroup
-	}
-	agent := model.LyricAgent{ID: id, Slot: slot}
-	walkNodes(node, func(child *xmlNode) {
-		if agent.Label == nil && child.name.Space == ttmlMetadataNS && child.name.Local == "name" {
-			if label, ok := nonemptyTrimmed(elementText(child)); ok {
-				agent.Label = &label
-			}
-		}
-	})
-	agents.declared[id] = agent
 }
 
 func (a *lyricAgents) resolve(refs string) *model.LyricAgent {
@@ -212,72 +116,58 @@ func langIsLatn(lang string) bool {
 	return false
 }
 
-func sidecarText(node *xmlNode, inBG bool) (string, []string) {
-	if node.name.Local == "span" {
-		if role, _ := xmlAttr(node.attrs, "role"); role == "x-bg" {
-			inBG = true
-		}
-	}
-	var line strings.Builder
-	var parts []string
-	for _, part := range node.parts {
-		text := part.text
-		if part.node != nil {
-			childLine, childParts := sidecarText(part.node, inBG)
-			line.WriteString(childLine)
-			parts = append(parts, childParts...)
-			continue
-		}
-		if inBG || isPrettyPrintSpace(text) {
-			continue
-		}
-		line.WriteString(text)
-		if trimmed := strings.TrimSpace(text); trimmed != "" {
-			parts = append(parts, trimmed)
-		}
-	}
-	return line.String(), parts
+type spanContext struct {
+	begin, end                       uint64
+	hasBegin, hasEnd                 bool
+	bg, translation, roman, rubyText bool
 }
 
-// scanTTMLMetadata collects the declared agents and the transliteration
-// sidecar in a single tree walk, replacing what used to be two full passes.
-func scanTTMLMetadata(root *xmlNode) (*lyricAgents, map[string]sidecarRoman) {
-	agents := &lyricAgents{declared: map[string]model.LyricAgent{}}
-	chosen := map[string]sidecarRoman{}
-	var walk func(*xmlNode, bool)
-	walk = func(node *xmlNode, inTranslations bool) {
-		switch node.name.Local {
-		case "agent":
-			collectAgent(agents, node)
-		case "translations":
-			inTranslations = true
-		case "transliteration", "transcription":
-			if !inTranslations {
-				lang, _ := xmlAttr(node.attrs, "lang")
-				trackLatn := langIsLatn(lang)
-				walkNodes(node, func(parent *xmlNode) {
-					if parent.name.Local != "text" {
-						return
-					}
-					key, _ := xmlAttr(parent.attrs, "for")
-					line, parts := sidecarText(parent, false)
-					key, line = strings.TrimSpace(key), strings.TrimSpace(line)
-					if key != "" && line != "" {
-						if existing, ok := chosen[key]; !ok || !existing.isLatn && trackLatn {
-							chosen[key] = sidecarRoman{isLatn: trackLatn, line: line, parts: parts}
-						}
-					}
-				})
-			}
-		}
-		for _, part := range node.parts {
-			if part.node != nil {
-				walk(part.node, inTranslations)
-			}
-		}
+type lyricLineState struct {
+	lineTiming   bool
+	words        []model.LyricWord
+	bgWords      []model.LyricWord
+	explicitEnds []bool
+	textBuf      strings.Builder
+	romanBuf     strings.Builder
+}
+
+func (s *lyricLineState) pushText(text string, ctx spanContext) {
+	if ctx.translation || ctx.rubyText || isPrettyPrintSpace(text) {
+		return
 	}
-	walk(root, false)
-	return agents, chosen
+	if ctx.roman {
+		if ctx.bg {
+			if len(s.bgWords) > 0 {
+				appendWordRoman(&s.bgWords[len(s.bgWords)-1], text)
+			}
+		} else if ctx.hasBegin && len(s.words) > 0 {
+			appendWordRoman(&s.words[len(s.words)-1], text)
+		} else {
+			s.romanBuf.WriteString(text)
+		}
+		return
+	}
+	if ctx.bg {
+		if ctx.hasBegin {
+			end := uint64(500)
+			if ctx.hasEnd {
+				end = ctx.end
+			} else {
+				end += ctx.begin
+			}
+			s.bgWords = append(s.bgWords, model.LyricWord{TimeMS: ctx.begin, EndMS: end, Text: strings.TrimSpace(text)})
+		}
+		return
+	}
+	s.textBuf.WriteString(text)
+	if !s.lineTiming && ctx.hasBegin {
+		end := ctx.begin + 500
+		if ctx.hasEnd {
+			end = ctx.end
+		}
+		s.words = append(s.words, model.LyricWord{TimeMS: ctx.begin, EndMS: end, Text: strings.TrimSpace(text)})
+		s.explicitEnds = append(s.explicitEnds, ctx.hasEnd)
+	}
 }
 
 func appendWordRoman(word *model.LyricWord, text string) {
@@ -306,70 +196,261 @@ func joinedWordRomans(words []model.LyricWord) (string, bool) {
 	return strings.Join(parts, " "), true
 }
 
-type spanContext struct {
-	begin, end                       *uint64
-	bg, translation, roman, rubyText bool
+// ttmlStreamParser compiles TTML directly from the decoder token stream,
+// without materializing a DOM: element context (div sections, span roles,
+// transliteration sidecars) is carried on explicit stacks as tokens arrive.
+type ttmlStreamParser struct {
+	agents  *lyricAgents
+	sidecar map[string]sidecarRoman
+
+	records           []ttmlLineRecord
+	translationsDepth int
+
+	section    string
+	hasSection bool
+	timing     bool
+
+	depth    int
+	rootSeen bool
+	rootDone bool
+	divs     []divFrame
+
+	// per-node text run accumulation, flushed at element boundaries; a
+	// single-token run stays a zero-copy slice of the input
+	runSingle string
+	runMulti  bool
+	textRun   []byte
+
+	// pooled scratch reused across lines; contents never escape because
+	// finishLine copies what it keeps
+	ctxPool  []spanContext
+	wordPool []model.LyricWord
+	bgPool   []model.LyricWord
+	endsPool []bool
+
+	// open line state (nil outside <p>)
+	line *ttmlLineParse
+
+	// agent metadata collection
+	agentDepth      int
+	agent           model.LyricAgent
+	agentID         string
+	agentName       strings.Builder
+	inAgentName     bool
+	agentLabelFound bool
+
+	// transliteration sidecar collection
+	transDepth   int
+	transIsLatn  bool
+	sidecarKey   string
+	inSidecar    bool
+	sidecarLine  strings.Builder
+	sidecarPart  []string
+	sidecarBG    int
+	sidecarSpans []bool
 }
 
-type lyricLineState struct {
-	lineTiming   bool
-	words        []model.LyricWord
-	bgWords      []model.LyricWord
-	explicitEnds []bool
-	textBuf      strings.Builder
-	romanBuf     strings.Builder
+type ttmlLineRecord struct {
+	line     model.LyricLine
+	key      string
+	agentRef string
 }
 
-func (s *lyricLineState) pushText(text string, ctx spanContext) {
-	if ctx.translation || ctx.rubyText || isPrettyPrintSpace(text) {
+type ttmlLineParse struct {
+	state     lyricLineState
+	begin     uint64
+	end       uint64
+	hasEnd    bool
+	section   *string
+	key       string
+	agent     string
+	valid     bool
+	lineDepth int
+	ctxs      []spanContext // stack parallel to open elements inside the line
+}
+
+type divFrame struct {
+	section    string
+	hasSection bool
+	timing     bool
+	hasTiming  bool
+}
+
+func (p *ttmlStreamParser) appendText(text string) {
+	if text == "" {
 		return
 	}
-	if ctx.roman {
-		if ctx.bg {
-			if len(s.bgWords) > 0 {
-				appendWordRoman(&s.bgWords[len(s.bgWords)-1], text)
+	if p.runSingle == "" && !p.runMulti {
+		p.runSingle = text
+		return
+	}
+	if !p.runMulti {
+		p.textRun = append(p.textRun[:0], p.runSingle...)
+		p.runMulti = true
+		p.runSingle = ""
+	}
+	p.textRun = append(p.textRun, text...)
+}
+
+func (p *ttmlStreamParser) flushTextRun() {
+	var text string
+	if p.runMulti {
+		if len(p.textRun) == 0 {
+			return
+		}
+		text = string(p.textRun)
+		p.textRun = p.textRun[:0]
+		p.runMulti = false
+	} else {
+		if p.runSingle == "" {
+			return
+		}
+		text = p.runSingle
+		p.runSingle = ""
+	}
+	active := (p.line != nil && len(p.line.ctxs) > 0) || p.inAgentName || p.inSidecar
+	if !active {
+		return
+	}
+	// Whitespace-only runs containing a line break are pretty-print
+	// indentation and never reach any consumer.
+	if isPrettyPrintSpace(text) {
+		return
+	}
+	if p.line != nil && len(p.line.ctxs) > 0 {
+		p.line.state.pushText(text, p.line.ctxs[len(p.line.ctxs)-1])
+	}
+	if p.inAgentName {
+		p.agentName.WriteString(text)
+	}
+	if p.inSidecar {
+		if p.sidecarBG == 0 {
+			p.sidecarLine.WriteString(text)
+			if trimmed := strings.TrimSpace(text); trimmed != "" {
+				p.sidecarPart = append(p.sidecarPart, trimmed)
 			}
-		} else if ctx.begin != nil && len(s.words) > 0 {
-			appendWordRoman(&s.words[len(s.words)-1], text)
-		} else {
-			s.romanBuf.WriteString(text)
 		}
-		return
-	}
-	if ctx.bg {
-		if ctx.begin != nil {
-			end := uint64(500)
-			if ctx.end != nil {
-				end = *ctx.end
-			} else {
-				end += *ctx.begin
-			}
-			s.bgWords = append(s.bgWords, model.LyricWord{TimeMS: *ctx.begin, EndMS: end, Text: strings.TrimSpace(text)})
-		}
-		return
-	}
-	s.textBuf.WriteString(text)
-	if !s.lineTiming && ctx.begin != nil {
-		end := *ctx.begin + 500
-		if ctx.end != nil {
-			end = *ctx.end
-		}
-		s.words = append(s.words, model.LyricWord{TimeMS: *ctx.begin, EndMS: end, Text: strings.TrimSpace(text)})
-		s.explicitEnds = append(s.explicitEnds, ctx.end != nil)
 	}
 }
 
-func (s *lyricLineState) walk(parts []xmlPart, ctx spanContext) {
-	for _, part := range parts {
-		if part.node == nil {
-			s.pushText(part.text, ctx)
-			continue
+func (p *ttmlStreamParser) startElement(space, local string, attrs []scanAttr) {
+	p.flushTextRun()
+	p.depth++
+	if !p.rootSeen {
+		p.rootSeen = true
+	}
+
+	if local == "translations" {
+		p.translationsDepth++
+	}
+
+	// div context for section/timing inheritance
+	if local == "div" {
+		frame := divFrame{section: p.section, hasSection: p.hasSection, timing: p.timing, hasTiming: true}
+		if value, ok := attrValue(attrs, "song-part"); ok {
+			p.section = value
+			p.hasSection = true
 		}
-		node := part.node
-		child := ctx
-		if node.name.Local == "span" {
-			role, _ := xmlAttr(node.attrs, "role")
-			if ruby, ok := xmlAttr(node.attrs, "ruby"); ok && (ruby == "text" || ruby == "textContainer") {
+		if value, ok := attrValue(attrs, "timing"); ok {
+			p.timing = value == "Line"
+		}
+		p.divs = append(p.divs, frame)
+	}
+
+	// agent metadata
+	if p.agentDepth == 0 && space == ttmlMetadataNS && local == "agent" {
+		id, _ := attrValue(attrs, "id")
+		id = strings.TrimSpace(id)
+		if id != "" {
+			if _, exists := p.agents.declared[id]; !exists {
+				p.agentDepth = p.depth
+				p.agentID = id
+				kind, _ := attrValue(attrs, "type")
+				slot := model.LyricAgentOther
+				switch kind {
+				case "person":
+					p.agents.personCount++
+					if p.agents.personCount == 1 {
+						slot = model.LyricAgentSinger1
+					} else if p.agents.personCount == 2 {
+						slot = model.LyricAgentSinger2
+					}
+				case "group":
+					slot = model.LyricAgentGroup
+				}
+				p.agent = model.LyricAgent{ID: id, Slot: slot}
+				p.agentName.Reset()
+				p.inAgentName = false
+				p.agentLabelFound = false
+			}
+		}
+	} else if p.agentDepth > 0 && space == ttmlMetadataNS && local == "name" {
+		p.inAgentName = true
+		p.agentName.Reset()
+	}
+
+	// transliteration sidecar
+	if p.translationsDepth == 0 && (local == "transliteration" || local == "transcription") && p.transDepth == 0 {
+		lang, _ := attrValue(attrs, "lang")
+		p.transDepth = p.depth
+		p.transIsLatn = langIsLatn(lang)
+	} else if p.transDepth > 0 && local == "text" && !p.inSidecar {
+		key, _ := attrValue(attrs, "for")
+		p.inSidecar = true
+		p.sidecarKey = key
+		p.sidecarLine.Reset()
+		p.sidecarPart = p.sidecarPart[:0]
+		p.sidecarBG = 0
+	}
+	if p.inSidecar && local == "span" {
+		role, _ := attrValue(attrs, "role")
+		bg := role == "x-bg"
+		p.sidecarSpans = append(p.sidecarSpans, bg)
+		if bg {
+			p.sidecarBG++
+		}
+	}
+
+	// lyric line
+	if local == "p" && p.line == nil {
+		timing := p.timing
+		if value, ok := attrValue(attrs, "timing"); ok {
+			timing = value == "Line"
+		}
+		lp := &ttmlLineParse{lineDepth: p.depth}
+		lp.ctxs = p.ctxPool[:0]
+		lp.state.words = p.wordPool[:0]
+		lp.state.bgWords = p.bgPool[:0]
+		lp.state.explicitEnds = p.endsPool[:0]
+		lp.state.lineTiming = timing
+		lp.valid = false
+		if beginValue, ok := attrValue(attrs, "begin"); ok {
+			if begin, ok := parseTTMLTimestamp(beginValue); ok {
+				lp.begin = begin
+				lp.valid = true
+			}
+		}
+		if value, ok := attrValue(attrs, "end"); ok {
+			if end, ok := parseTTMLTimestamp(value); ok {
+				lp.end = end
+				lp.hasEnd = true
+			}
+		}
+		if p.hasSection {
+			section := p.section
+			lp.section = &section
+		}
+		lp.key, _ = attrValue(attrs, "key")
+		lp.agent, _ = attrValue(attrs, "agent")
+		lp.ctxs = append(lp.ctxs, spanContext{})
+		p.line = lp
+	} else if p.line != nil {
+		// element inside the line: derive the child span context
+		parent := p.line.ctxs[len(p.line.ctxs)-1]
+		child := parent
+		if local == "span" {
+			role, _ := attrValue(attrs, "role")
+			if ruby, ok := attrValue(attrs, "ruby"); ok && (ruby == "text" || ruby == "textContainer") {
 				child.rubyText = true
 			}
 			switch role {
@@ -380,51 +461,112 @@ func (s *lyricLineState) walk(parts []xmlPart, ctx spanContext) {
 			case "x-bg":
 				child.bg = true
 			default:
-				if !s.lineTiming {
-					if begin, ok := xmlAttr(node.attrs, "begin"); ok {
-						child.begin = parseTTMLTimestamp(begin)
+				if !p.line.state.lineTiming {
+					if begin, ok := attrValue(attrs, "begin"); ok {
+						if ts, ok := parseTTMLTimestamp(begin); ok {
+							child.begin = ts
+							child.hasBegin = true
+						}
 					}
-					if end, ok := xmlAttr(node.attrs, "end"); ok {
-						child.end = parseTTMLTimestamp(end)
+					if end, ok := attrValue(attrs, "end"); ok {
+						if ts, ok := parseTTMLTimestamp(end); ok {
+							child.end = ts
+							child.hasEnd = true
+						}
 					}
 				}
 			}
 		}
-		s.walk(node.parts, child)
+		p.line.ctxs = append(p.line.ctxs, child)
 	}
 }
 
-func parseTTMLLine(node *xmlNode, section *string, inheritedTiming bool, agents *lyricAgents) (model.LyricLine, string, bool) {
-	beginValue, ok := xmlAttr(node.attrs, "begin")
-	if !ok {
-		return model.LyricLine{}, "", false
+func (p *ttmlStreamParser) endElement(space, local string) {
+	p.flushTextRun()
+
+	if p.line != nil {
+		if len(p.line.ctxs) > 1 {
+			p.line.ctxs = p.line.ctxs[:len(p.line.ctxs)-1]
+		}
+		if p.line.lineDepth == p.depth && local == "p" {
+			p.finishLine()
+		}
 	}
-	begin := parseTTMLTimestamp(beginValue)
-	if begin == nil {
-		return model.LyricLine{}, "", false
+	if p.agentDepth > 0 {
+		if space == ttmlMetadataNS && local == "name" && p.inAgentName {
+			if !p.agentLabelFound {
+				if label, ok := nonemptyTrimmed(p.agentName.String()); ok {
+					p.agent.Label = &label
+					p.agentLabelFound = true
+				}
+			}
+			p.inAgentName = false
+		}
+		if p.agentDepth == p.depth && local == "agent" {
+			p.agents.declared[p.agentID] = p.agent
+			p.agentDepth = 0
+			p.inAgentName = false
+			p.agentLabelFound = false
+		}
 	}
-	timing := inheritedTiming
-	if value, ok := xmlAttr(node.attrs, "timing"); ok {
-		timing = value == "Line"
+	if p.inSidecar && local == "span" && len(p.sidecarSpans) > 0 {
+		top := p.sidecarSpans[len(p.sidecarSpans)-1]
+		p.sidecarSpans = p.sidecarSpans[:len(p.sidecarSpans)-1]
+		if top {
+			p.sidecarBG--
+		}
 	}
-	state := lyricLineState{lineTiming: timing}
-	state.walk(node.parts, spanContext{})
+	if p.transDepth > 0 {
+		if p.inSidecar && local == "text" {
+			key, line := strings.TrimSpace(p.sidecarKey), strings.TrimSpace(p.sidecarLine.String())
+			if key != "" && line != "" {
+				if existing, ok := p.sidecar[key]; !ok || !existing.isLatn && p.transIsLatn {
+					parts := append([]string(nil), p.sidecarPart...)
+					p.sidecar[key] = sidecarRoman{isLatn: p.transIsLatn, line: line, parts: parts}
+				}
+			}
+			p.inSidecar = false
+		}
+		if p.transDepth == p.depth && (local == "transliteration" || local == "transcription") {
+			p.transDepth = 0
+		}
+	}
+	if local == "div" && len(p.divs) > 0 {
+		frame := p.divs[len(p.divs)-1]
+		p.divs = p.divs[:len(p.divs)-1]
+		p.section = frame.section
+		p.hasSection = frame.hasSection
+		p.timing = frame.timing
+	}
+	if local == "translations" {
+		p.translationsDepth--
+	}
+	p.depth--
+	if p.depth == 0 {
+		p.rootDone = true
+	}
+}
+
+func (p *ttmlStreamParser) finishLine() {
+	lp := p.line
+	p.line = nil
+	p.ctxPool = lp.ctxs[:0]
+	p.wordPool = lp.state.words[:0]
+	p.bgPool = lp.state.bgWords[:0]
+	p.endsPool = lp.state.explicitEnds[:0]
+	if !lp.valid {
+		return
+	}
+	state := &lp.state
 	text := strings.TrimSpace(state.textBuf.String())
 	if text == "" {
-		return model.LyricLine{}, "", false
+		return
 	}
-	var end *uint64
-	if value, ok := xmlAttr(node.attrs, "end"); ok {
-		end = parseTTMLTimestamp(value)
+	if lp.hasEnd && len(state.words) > 0 && len(state.explicitEnds) == len(state.words) && !state.explicitEnds[len(state.explicitEnds)-1] {
+		state.words[len(state.words)-1].EndMS = lp.end
 	}
-	if end != nil && len(state.words) > 0 && len(state.explicitEnds) == len(state.words) && !state.explicitEnds[len(state.explicitEnds)-1] {
-		state.words[len(state.words)-1].EndMS = *end
-	}
-	line := model.LyricLine{TimeMS: *begin, Text: text, Section: section}
-	if timingValue, ok := xmlAttr(node.attrs, "agent"); ok {
-		line.Agent = agents.resolve(timingValue)
-	}
-	if len(state.words) > 0 && !timing {
+	line := model.LyricLine{TimeMS: lp.begin, Text: text, Section: lp.section}
+	if len(state.words) > 0 && !state.lineTiming {
 		line.Words = cloneWords(state.words)
 	}
 	if len(state.bgWords) > 0 {
@@ -435,8 +577,7 @@ func parseTTMLLine(node *xmlNode, section *string, inheritedTiming bool, agents 
 	} else if roman, ok := joinedWordRomans(state.words); ok {
 		line.Roman = &roman
 	}
-	key, _ := xmlAttr(node.attrs, "key")
-	return line, strings.TrimSpace(key), true
+	p.records = append(p.records, ttmlLineRecord{line: line, key: strings.TrimSpace(lp.key), agentRef: lp.agent})
 }
 
 func ParseTTML(ttml string) ([]model.LyricLine, error) {
@@ -444,42 +585,63 @@ func ParseTTML(ttml string) ([]model.LyricLine, error) {
 	if !strings.Contains(trimmed, "<") {
 		return nil, errors.New("not valid TTML XML: no XML tags found")
 	}
-	root, err := parseXMLTree(ttml)
-	if err != nil {
-		return nil, err
+	parser := &ttmlStreamParser{
+		agents:  &lyricAgents{declared: map[string]model.LyricAgent{}},
+		sidecar: map[string]sidecarRoman{},
 	}
-	agents, sidecar := scanTTMLMetadata(root)
-	var lines []model.LyricLine
-	var keys []string
-	var walk func(*xmlNode, *string, bool)
-	walk = func(node *xmlNode, section *string, timing bool) {
-		if node.name.Local == "div" {
-			if value, ok := xmlAttr(node.attrs, "song-part"); ok {
-				section = &value
-			}
-			if value, ok := xmlAttr(node.attrs, "timing"); ok {
-				timing = value == "Line"
-			}
+	scanner := newXMLScanner(ttml)
+	rootClosed := false
+	for {
+		tok := scanner.next()
+		if tok.kind == scanEOF {
+			break
 		}
-		if node.name.Local == "p" {
-			if line, key, ok := parseTTMLLine(node, section, timing, agents); ok {
-				lines = append(lines, line)
-				keys = append(keys, key)
+		switch tok.kind {
+		case scanStart:
+			if !rootClosed {
+				parser.startElement(tok.space, tok.local, tok.attrs)
+				if tok.selfClosing {
+					parser.endElement(tok.space, tok.local)
+					if parser.rootDone {
+						rootClosed = true
+					}
+				}
 			}
-		}
-		for _, part := range node.parts {
-			if part.node != nil {
-				walk(part.node, section, timing)
+		case scanEnd:
+			if !rootClosed {
+				parser.endElement(tok.space, tok.local)
+				if parser.rootDone {
+					rootClosed = true
+				}
+			}
+		case scanText:
+			if parser.depth > 0 && !rootClosed {
+				parser.appendText(tok.text)
 			}
 		}
 	}
-	walk(root, nil, false)
-	sort.SliceStable(lines, func(i, j int) bool { return lines[i].TimeMS < lines[j].TimeMS })
-	for i := range lines {
-		if i >= len(keys) || keys[i] == "" {
+	if scanner.err != nil {
+		return nil, scanner.err
+	}
+	parser.flushTextRun()
+	if !parser.rootSeen {
+		return nil, errors.New("not valid TTML XML: no XML tags found")
+	}
+	records := parser.records
+	for i := range records {
+		if ref := strings.TrimSpace(records[i].agentRef); ref != "" {
+			records[i].line.Agent = parser.agents.resolve(ref)
+		}
+	}
+	sort.SliceStable(records, func(i, j int) bool { return records[i].line.TimeMS < records[j].line.TimeMS })
+	lines := make([]model.LyricLine, len(records))
+	for i := range records {
+		lines[i] = records[i].line
+		key := records[i].key
+		if key == "" {
 			continue
 		}
-		roman, ok := sidecar[keys[i]]
+		roman, ok := parser.sidecar[key]
 		if !ok {
 			continue
 		}
@@ -527,33 +689,43 @@ func ParseTTMLDeclaredOffsetMS(raw string) (int64, bool) {
 	}
 }
 
-func parseTTMLTimestamp(ts string) *uint64 {
+func parseTTMLTimestamp(ts string) (uint64, bool) {
 	ts = strings.TrimSpace(ts)
 	if strings.HasSuffix(ts, "s") && !strings.Contains(ts, ":") {
 		seconds, err := strconv.ParseFloat(strings.TrimSuffix(ts, "s"), 64)
 		if err != nil {
-			return nil
+			return 0, false
 		}
-		ms := uint64(seconds * 1000)
-		return &ms
+		return uint64(seconds * 1000), true
 	}
-	parts := strings.Split(ts, ":")
-	if len(parts) > 3 {
-		return nil
-	}
-	var total, multiplier uint64 = 0, 1
-	for i := len(parts) - 1; i >= 0; i-- {
-		secs, ms, err := parseTTMLSecondsAndMS(parts[i])
+	// mm:ss.mmm or hh:mm:ss.mmm, parsed without slicing allocations
+	first := strings.IndexByte(ts, ':')
+	if first < 0 {
+		secs, ms, err := parseTTMLSecondsAndMS(ts)
 		if err != nil {
-			return nil
+			return 0, false
 		}
-		total += (secs*1000 + ms) * multiplier
-		multiplier *= 60
-		if len(parts) == 3 && i == 1 {
-			multiplier = 3600
-		}
+		return secs*1000 + ms, true
 	}
-	return &total
+	second := strings.IndexByte(ts[first+1:], ':')
+	if second < 0 {
+		m, err1 := strconv.ParseUint(ts[:first], 10, 64)
+		secs, ms, err2 := parseTTMLSecondsAndMS(ts[first+1:])
+		if err1 != nil || err2 != nil {
+			return 0, false
+		}
+		return (m*60+secs)*1000 + ms, true
+	}
+	if strings.IndexByte(ts[first+1+second+1:], ':') >= 0 {
+		return 0, false
+	}
+	h, err1 := strconv.ParseUint(ts[:first], 10, 64)
+	m, err2 := strconv.ParseUint(ts[first+1:first+1+second], 10, 64)
+	secs, ms, err3 := parseTTMLSecondsAndMS(ts[first+1+second+1:])
+	if err1 != nil || err2 != nil || err3 != nil {
+		return 0, false
+	}
+	return (h*3600+m*60+secs)*1000 + ms, true
 }
 
 func parseTTMLSecondsAndMS(s string) (uint64, uint64, error) {

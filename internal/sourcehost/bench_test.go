@@ -1,6 +1,7 @@
 package sourcehost
 
 import (
+	"context"
 	"fmt"
 	"testing"
 )
@@ -48,5 +49,48 @@ func BenchmarkRedactURLs_PlainText(b *testing.B) {
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
 		redactURLs(text)
+	}
+}
+
+func benchHostWithSource(b *testing.B) (*Host, func()) {
+	b.Helper()
+	fixture := startRegistry(b, pluginSource, nil)
+	h := newTestHost(b)
+	installFixture(b, h, fixture)
+	return h, fixture.server.Close
+}
+
+func BenchmarkHostCallSource_NoOp(b *testing.B) {
+	h, cleanup := benchHostWithSource(b)
+	defer cleanup()
+	ctx := context.Background()
+	var out struct {
+		Value int `json:"value"`
+	}
+	params := map[string]any{"value": 1}
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		if err := h.CallSource(ctx, "fixture", "ping", params, &out); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
+func BenchmarkRuntimeInstanceLocked_ExistingSource(b *testing.B) {
+	h, cleanup := benchHostWithSource(b)
+	defer cleanup()
+	ctx := context.Background()
+	if _, err := h.runtimeInstanceLocked(ctx, "fixture"); err != nil {
+		b.Fatal(err)
+	}
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		inst, err := h.runtimeInstanceLocked(ctx, "fixture")
+		if err != nil {
+			b.Fatal(err)
+		}
+		_ = inst
 	}
 }

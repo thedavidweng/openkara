@@ -30,7 +30,7 @@ import (
 	"github.com/thedavidweng/openkara/internal/model"
 )
 
-func makePackage(t *testing.T, manifest model.SourceManifest, source string) []byte {
+func makePackage(t testing.TB, manifest model.SourceManifest, source string) []byte {
 	t.Helper()
 	var tarBuf bytes.Buffer
 	tw := tar.NewWriter(&tarBuf)
@@ -72,7 +72,7 @@ type registryFixture struct {
 	registryID string
 }
 
-func startRegistry(t *testing.T, source string, upstream *httptest.Server) *registryFixture {
+func startRegistry(t testing.TB, source string, upstream *httptest.Server) *registryFixture {
 	t.Helper()
 	mux := http.NewServeMux()
 	fixture := &registryFixture{registryID: "org.test.registry"}
@@ -107,7 +107,7 @@ func startRegistry(t *testing.T, source string, upstream *httptest.Server) *regi
 	return fixture
 }
 
-func newTestHost(t *testing.T) *Host {
+func newTestHost(t testing.TB) *Host {
 	t.Helper()
 	h, err := New(Options{DataRoot: filepath.Join(t.TempDir(), "streaming-sources"), Credentials: credentials.NewMemoryStore(), AllowLoopbackHTTP: true})
 	if err != nil {
@@ -116,7 +116,7 @@ func newTestHost(t *testing.T) *Host {
 	return h
 }
 
-func installFixture(t *testing.T, h *Host, fixture *registryFixture) {
+func installFixture(t testing.TB, h *Host, fixture *registryFixture) {
 	t.Helper()
 	ctx := context.Background()
 	if _, err := h.AddRegistry(ctx, fixture.server.URL+"/registry.json"); err != nil {
