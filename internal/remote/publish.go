@@ -437,6 +437,10 @@ func (s *Service) publishRuntimeFromMediaRoot(ctx context.Context, rt *libraryRu
 							result.err = err
 							break
 						}
+						if err := s.journalStoreObjectIDs(rt); err != nil {
+							result.err = err
+							break
+						}
 						result.uploaded = append(result.uploaded, rel)
 					}
 					results <- result

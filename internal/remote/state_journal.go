@@ -2,6 +2,7 @@ package remote
 
 import (
 	"encoding/json"
+	"maps"
 	"os"
 	"time"
 )
@@ -65,6 +66,27 @@ func (s *Service) flushStateJournal(rt *libraryRuntime) {
 	}
 	rt.stateJournalDirty = false
 	_ = saveState(s.statePath(rt.library.ID), rt.state)
+}
+
+// journalStoreObjectIDs synchronously persists provider object ownership as
+// soon as an upload finishes. Unlike upload progress, these ids are deletion
+// safety state: losing them can make a later cleanup treat an OpenKara object
+// as foreign. MediaUploaded and upload statuses still commit in publish order.
+func (s *Service) journalStoreObjectIDs(rt *libraryRuntime) error {
+	if _, ok := rt.store.(rememberedObjectIDsStore); !ok {
+		if _, ok := rt.store.(ownedObjectIDsStore); !ok {
+			return nil
+		}
+	}
+	rt.mu.Lock()
+	defer rt.mu.Unlock()
+	beforeObjectIDs := rt.state.ObjectIDs
+	beforeOwnedIDs := rt.state.OwnedObjectIDs
+	captureObjectIDs(rt.store, &rt.state)
+	if maps.Equal(beforeObjectIDs, rt.state.ObjectIDs) && maps.Equal(beforeOwnedIDs, rt.state.OwnedObjectIDs) {
+		return nil
+	}
+	return s.writeStateJournalLocked(rt, critical)
 }
 
 func (s *Service) mutateStateJournal(rt *libraryRuntime, durability stateDurability, mutate func(*libraryState)) error {
