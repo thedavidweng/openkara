@@ -86,6 +86,20 @@ func TestLibraryIndexMatchesLegacyAcrossDeterministicMetadataMix(t *testing.T) {
 	}
 }
 
+func TestLibraryIndexAlphabetUsesDisplayTitleFallback(t *testing.T) {
+	path := "music/untitled.flac"
+	songs := []model.Song{{Hash: "untitled", FilePath: &path, ImportedAt: 1}}
+	index := NewLibraryIndex()
+	index.UpdateSongs(songs)
+	view := index.View("", config.LibrarySortTitleAsc, false)
+	if view.AlphabetIndex["M"] != 0 {
+		t.Fatalf("untitled song did not use its display path for the rail: %#v", view.AlphabetIndex)
+	}
+	if !reflect.DeepEqual(view.AlphabetIndex, alphabetIndex(view.Songs, config.LibrarySortTitleAsc)) {
+		t.Fatalf("alphabet fallback mismatch: got %#v want %#v", view.AlphabetIndex, alphabetIndex(view.Songs, config.LibrarySortTitleAsc))
+	}
+}
+
 func TestLibraryIndexAlphabetMatchesLegacyIndex(t *testing.T) {
 	songs := benchmarkSongs(256)
 	index := NewLibraryIndex()

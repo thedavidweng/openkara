@@ -97,12 +97,14 @@ func fingerprintSongMetadata(song *model.Song) songMetadataFingerprint {
 }
 
 type libraryIndexRow struct {
-	song        model.Song
-	fingerprint songMetadataFingerprint
-	fields      songSortFields
-	ordinal     int
-	present     bool
-	separated   bool
+	song             model.Song
+	fingerprint      songMetadataFingerprint
+	fields           songSortFields
+	ordinal          int
+	present          bool
+	separated        bool
+	titleRailBucket  byte
+	artistRailBucket byte
 
 	searchTitleLower  string
 	searchArtistLower string
@@ -145,15 +147,25 @@ func (row *libraryIndexRow) rebuild() {
 	row.separated = row.song.IsRemoteStems()
 }
 
+func alphabetRailOrder(value string) byte {
+	bucket := alphabetBucket(value)
+	if bucket == "#" {
+		return 26
+	}
+	return bucket[0] - 'A'
+}
+
 func (row *libraryIndexRow) ensureSortText(title, artist bool) {
 	if title && !row.titleTextReady {
 		row.fields.sortTitle = normalizeText(row.song.Title)
 		row.fields.titleBucket = alphabetBucketOrderNormalized(row.fields.sortTitle)
+		row.titleRailBucket = alphabetRailOrder(displayTitle(row.song))
 		row.titleTextReady = true
 	}
 	if artist && !row.artistTextReady {
 		row.fields.sortArtist = normalizeText(row.song.Artist)
 		row.fields.artistBucket = alphabetBucketOrderNormalized(row.fields.sortArtist)
+		row.artistRailBucket = alphabetRailOrder(displayArtist(row.song))
 		row.artistTextReady = true
 	}
 }
@@ -455,9 +467,9 @@ func buildLibraryAlphabetIndex(rows []*libraryIndexRow, mode config.LibrarySortM
 		return out
 	}
 	for i, row := range rows {
-		bucket := row.fields.titleBucket
+		bucket := row.titleRailBucket
 		if mode == config.LibrarySortArtistAsc {
-			bucket = row.fields.artistBucket
+			bucket = row.artistRailBucket
 		}
 		letter := alphabetLetterFromOrder(bucket)
 		if _, ok := out[letter]; !ok {
