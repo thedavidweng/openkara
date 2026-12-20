@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/thedavidweng/openkara/internal/cache"
@@ -55,6 +56,18 @@ type Service struct {
 	bgWG      sync.WaitGroup
 	upgrading map[string]struct{}
 	inflight  map[string]*inflightLookup
+
+	cacheMu  sync.RWMutex
+	memCache map[string]memLyricsEntry
+	version  atomic.Uint64
+}
+
+type memLyricsEntry struct {
+	doc                model.LyricsDocument
+	absent             bool
+	fetchedAt          int64
+	source             model.LyricsSource
+	wordTimedCheckedAt *int64
 }
 
 func New(opts Options) (*Service, error) {
@@ -76,6 +89,7 @@ func New(opts Options) (*Service, error) {
 		bgCancel:    bgCancel,
 		upgrading:   make(map[string]struct{}),
 		inflight:    make(map[string]*inflightLookup),
+		memCache:    map[string]memLyricsEntry{},
 	}
 	s.amll, s.lrclib, s.lrcapi = NewAMLLClient(opts.AMLLBaseURL), NewLRCLIBClient(opts.LRCLIBURL), NewLrcAPIClient(opts.LrcAPIURL)
 	s.amll.HTTP, s.lrclib.HTTP, s.lrcapi.HTTP = opts.HTTP, opts.HTTP, opts.HTTP
@@ -90,7 +104,56 @@ func (s *Service) Close() error {
 	}
 	s.mu.Unlock()
 	s.bgWG.Wait()
+	s.clearMemCache()
 	return s.db.Close()
+}
+
+// Version returns a monotonic counter incremented on every lyrics mutation.
+func (s *Service) Version() uint64 { return s.version.Load() }
+
+// InvalidateMemory discards lyrics materialized in memory after writes that
+// bypass this service, such as bulk library imports or song metadata edits.
+func (s *Service) InvalidateMemory() {
+	s.clearMemCache()
+	s.version.Add(1)
+}
+
+func (s *Service) getMemCache(songID string) (memLyricsEntry, bool) {
+	s.cacheMu.RLock()
+	entry, ok := s.memCache[songID]
+	s.cacheMu.RUnlock()
+	return entry, ok
+}
+
+func (s *Service) setMemCache(songID string, entry memLyricsEntry) {
+	s.cacheMu.Lock()
+	if s.memCache == nil {
+		s.memCache = map[string]memLyricsEntry{}
+	}
+	s.memCache[songID] = entry
+	s.cacheMu.Unlock()
+}
+
+func (s *Service) deleteMemCache(songID string) {
+	s.cacheMu.Lock()
+	delete(s.memCache, songID)
+	s.cacheMu.Unlock()
+}
+
+func (s *Service) clearMemCache() {
+	s.cacheMu.Lock()
+	clear(s.memCache)
+	s.cacheMu.Unlock()
+}
+
+func (s *Service) stampMemProbe(songID string, now int64) {
+	s.cacheMu.Lock()
+	if entry, ok := s.memCache[songID]; ok {
+		ts := now
+		entry.wordTimedCheckedAt = &ts
+		s.memCache[songID] = entry
+	}
+	s.cacheMu.Unlock()
 }
 
 type cachedLyrics struct {
@@ -153,8 +216,12 @@ func isWordTimedRaw(raw string) bool {
 	return err == nil && HasWordTokens(lines)
 }
 
+func wordTimedProbeFreshAt(checkedAt *int64) bool {
+	return checkedAt != nil && unixNow()-*checkedAt <= 7*24*60*60
+}
+
 func wordTimedProbeFresh(entry *cachedLyrics) bool {
-	return entry != nil && entry.wordTimedCheckedAt != nil && unixNow()-*entry.wordTimedCheckedAt <= 7*24*60*60
+	return entry != nil && wordTimedProbeFreshAt(entry.wordTimedCheckedAt)
 }
 
 func (s *Service) notifyMutation() {
@@ -166,6 +233,8 @@ func (s *Service) upsert(ctx context.Context, songID, raw string, source model.L
 	if err := s.db.UpsertLyrics(ctx, cache.LyricsCacheEntry{SongHash: songID, LRC: raw, Source: dbSource(source), OffsetMS: offsetMS, FetchedAt: unixNow(), WordTimedCheckedAt: probe}); err != nil {
 		return err
 	}
+	s.deleteMemCache(songID)
+	s.version.Add(1)
 	s.notifyMutation()
 	return nil
 }
@@ -200,12 +269,16 @@ func (s *Service) replaceCachedLyrics(ctx context.Context, songID string, expect
 	if affected == 0 {
 		return false, 0, nil
 	}
+	s.deleteMemCache(songID)
+	s.version.Add(1)
 	s.notifyMutation()
 	return true, fetchedAt, nil
 }
 
 func (s *Service) markAbsent(ctx context.Context, songID string) {
-	_ = s.upsert(ctx, songID, "", model.LyricsSource("absent"), 0, nil)
+	if err := s.upsert(ctx, songID, "", model.LyricsSource("absent"), 0, nil); err == nil {
+		s.setMemCache(songID, memLyricsEntry{absent: true, fetchedAt: unixNow()})
+	}
 }
 
 func documentFromRaw(songID, raw string, source *model.LyricsSource, offsetMS int64) (model.LyricsDocument, error) {
@@ -249,6 +322,12 @@ func (s *Service) storeDocument(ctx context.Context, songID, raw string, source 
 	}
 	doc, err := documentFromRaw(songID, raw, &source, offset)
 	if err == nil {
+		s.setMemCache(songID, memLyricsEntry{
+			doc:                doc,
+			fetchedAt:          unixNow(),
+			source:             source,
+			wordTimedCheckedAt: probe,
+		})
 		s.publish(songID, &doc)
 	}
 	return doc, err
@@ -306,7 +385,7 @@ func (s *Service) scheduleWordTimedUpgrade(songID string, entry *cachedLyrics) {
 		if err != nil {
 			return
 		}
-		_, _ = s.upgradeWordTimed(s.bgCtx, song, entry)
+		_, _, _ = s.upgradeWordTimed(s.bgCtx, song, entry)
 	}()
 }
 
@@ -394,13 +473,36 @@ func (s *Service) fetchUncachedCoalesced(ctx context.Context, songID string) (mo
 
 func (s *Service) Lyrics(ctx context.Context, songID string, positionMS *uint64) (model.LyricsDocument, error) {
 	_ = positionMS
+	if cached, ok := s.getMemCache(songID); ok {
+		if cached.absent {
+			if unixNow()-cached.fetchedAt < 7*24*60*60 {
+				return emptyDocument(songID), nil
+			}
+			s.deleteMemCache(songID)
+		} else if !isOnlineLineTimedSource(cached.source) || wordTimedProbeFreshAt(cached.wordTimedCheckedAt) {
+			return cached.doc, nil
+		}
+	}
 	entry, err := s.cacheEntry(ctx, songID)
 	if err != nil {
 		return model.LyricsDocument{}, err
 	}
 	if doc, ok, err := s.cachedOrAbsent(ctx, songID, entry); ok || err != nil {
-		if err == nil && entry != nil && entry.source != "absent" && isOnlineLineTimedSource(ipcSource(entry.source)) && !wordTimedProbeFresh(entry) {
-			s.scheduleWordTimedUpgrade(songID, entry)
+		if err == nil && entry != nil {
+			if entry.source == "absent" {
+				s.setMemCache(songID, memLyricsEntry{absent: true, fetchedAt: entry.fetchedAt})
+				return doc, nil
+			}
+			source := ipcSource(entry.source)
+			if isOnlineLineTimedSource(source) && !wordTimedProbeFresh(entry) {
+				s.scheduleWordTimedUpgrade(songID, entry)
+			}
+			s.setMemCache(songID, memLyricsEntry{
+				doc:                doc,
+				fetchedAt:          entry.fetchedAt,
+				source:             source,
+				wordTimedCheckedAt: entry.wordTimedCheckedAt,
+			})
 		}
 		return doc, err
 	}
@@ -410,6 +512,8 @@ func (s *Service) Lyrics(ctx context.Context, songID string, positionMS *uint64)
 func (s *Service) Delete(ctx context.Context, songID string) error {
 	_, err := s.db.ExecContext(ctx, `DELETE FROM lyrics WHERE song_hash=?`, songID)
 	if err == nil {
+		s.deleteMemCache(songID)
+		s.version.Add(1)
 		s.notifyMutation()
 		s.publish(songID, nil)
 	}
@@ -440,6 +544,8 @@ func (s *Service) DeleteAll(ctx context.Context) (int, error) {
 	}
 	affected, _ := result.RowsAffected()
 	if affected > 0 {
+		s.clearMemCache()
+		s.version.Add(1)
 		s.notifyMutation()
 		for _, id := range ids {
 			s.publish(id, nil)
@@ -456,10 +562,18 @@ func (s *Service) SetOffset(ctx context.Context, songID string, offsetMS int64) 
 	if affected, _ := result.RowsAffected(); affected == 0 {
 		return fmt.Errorf("lyrics not found: %s", songID)
 	}
+	s.deleteMemCache(songID)
+	s.version.Add(1)
 	s.notifyMutation()
 	if entry, err := s.cacheEntry(ctx, songID); err == nil && entry != nil && entry.source != "absent" {
 		source := ipcSource(entry.source)
 		if doc, err := documentFromRaw(songID, entry.raw, &source, offsetMS); err == nil {
+			s.setMemCache(songID, memLyricsEntry{
+				doc:                doc,
+				fetchedAt:          entry.fetchedAt,
+				source:             source,
+				wordTimedCheckedAt: entry.wordTimedCheckedAt,
+			})
 			s.publish(songID, &doc)
 		}
 	}
@@ -471,8 +585,10 @@ func (s *Service) InvalidateDeletedSongs(ctx context.Context, songIDs []string) 
 		if _, err := s.db.ExecContext(ctx, `DELETE FROM lyrics WHERE song_hash=?`, songID); err != nil {
 			return err
 		}
+		s.deleteMemCache(songID)
 	}
 	if len(songIDs) > 0 {
+		s.version.Add(1)
 		s.notifyMutation()
 	}
 	return nil

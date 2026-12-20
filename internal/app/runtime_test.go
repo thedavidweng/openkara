@@ -217,3 +217,32 @@ func TestLyricsServiceMutationHookMarksOwningLibrary(t *testing.T) {
 		t.Fatalf("mutation must mark the database's owning library lib-a, got %v", marked)
 	}
 }
+
+func TestLyricsServiceVersionChangesWhenConfiguredLibrarySwitches(t *testing.T) {
+	dir := t.TempDir()
+	cfg, err := config.Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rootA := filepath.Join(dir, "library-a")
+	rootB := filepath.Join(dir, "library-b")
+	if err := cfg.Update(func(app *config.AppConfig) {
+		app.Libraries = []model.RegisteredLibrary{
+			{Kind: model.LibraryKindLocal, ID: "library-a", RootPath: rootA},
+			{Kind: model.LibraryKindLocal, ID: "library-b", RootPath: rootB},
+		}
+		app.ActiveLibraryID = &app.Libraries[0].ID
+	}); err != nil {
+		t.Fatal(err)
+	}
+	svc := &LyricsService{config: cfg}
+	first := svc.Version()
+	if err := cfg.Update(func(app *config.AppConfig) {
+		app.ActiveLibraryID = &app.Libraries[1].ID
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if second := svc.Version(); second == first {
+		t.Fatalf("version did not change across library switch: %d", first)
+	}
+}

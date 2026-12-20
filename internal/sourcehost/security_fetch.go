@@ -10,7 +10,6 @@ import (
 	"net/http/cookiejar"
 	"net/netip"
 	"net/url"
-	"runtime"
 	"strings"
 	"time"
 
@@ -253,29 +252,13 @@ func ValidateMediaRequest(rawURL string, headers map[string]string, origins []st
 	return nil
 }
 
-func newMediaTransport(allowLoopback bool) *http.Transport {
-	t := &http.Transport{
-		Proxy:                 nil,
-		TLSHandshakeTimeout:   15 * time.Second,
-		ResponseHeaderTimeout: 30 * time.Second,
-		ExpectContinueTimeout: 5 * time.Second,
-	}
-	// On js/wasm a custom dialer disables the browser's fetch-based transport,
-	// which is the only working network path there; the browser enforces the
-	// network policy instead. URL/header validation in mediaRoundTripper still
-	// applies.
-	if runtime.GOOS != "js" {
-		t.DialContext = SecureDialContext(allowLoopback)
-	}
-	return t
-}
-
-func mediaCheckRedirect(origins []string, enforceOrigins, allowLoopback bool) func(*http.Request, []*http.Request) error {
+func secureCheckRedirect(origins []string, enforceOrigins bool, allowLoopback func() bool) func(*http.Request, []*http.Request) error {
 	return func(req *http.Request, via []*http.Request) error {
 		if len(via) > maxRedirectHops {
 			return newFetchError("network", "Source request exceeded the redirect limit.")
 		}
-		if err := validatePluginURL(req.URL, allowLoopback); err != nil {
+		loopback := allowLoopback != nil && allowLoopback()
+		if err := validatePluginURL(req.URL, loopback); err != nil {
 			return invalidResourceFetchError()
 		}
 		if enforceOrigins && !originAllowed(req.URL.String(), origins) {
@@ -289,50 +272,99 @@ func mediaCheckRedirect(origins []string, enforceOrigins, allowLoopback bool) fu
 	}
 }
 
-type mediaRoundTripper struct {
+type secureRoundTripper struct {
 	base           http.RoundTripper
 	origins        []string
 	enforceOrigins bool
-	allowLoopback  bool
+	allowLoopback  func() bool
 }
 
-func (m mediaRoundTripper) RoundTrip(req *http.Request) (*http.Response, error) {
+func (s secureRoundTripper) RoundTrip(req *http.Request) (*http.Response, error) {
 	if req == nil || req.URL == nil {
 		return nil, invalidResourceFetchError()
 	}
-	if err := validatePluginURL(req.URL, m.allowLoopback); err != nil {
+	loopback := s.allowLoopback != nil && s.allowLoopback()
+	if err := validatePluginURL(req.URL, loopback); err != nil {
 		return nil, invalidResourceFetchError()
 	}
 	if req.Host != "" && !strings.EqualFold(req.Host, req.URL.Host) {
 		return nil, invalidResourceFetchError()
 	}
-	if m.enforceOrigins && !originAllowed(req.URL.String(), m.origins) {
+	if s.enforceOrigins && !originAllowed(req.URL.String(), s.origins) {
 		return nil, invalidResourceFetchError()
 	}
-	if err := validateHTTPHeader(req.Header, m.allowLoopback); err != nil {
+	if err := validateHTTPHeader(req.Header, loopback); err != nil {
 		return nil, invalidResourceFetchError()
 	}
-	return m.base.RoundTrip(req)
+	return s.base.RoundTrip(req)
+}
+
+func newSecureHTTPClient(base http.RoundTripper, timeout time.Duration, origins []string, enforceOrigins bool, allowLoopback func() bool) *http.Client {
+	if allowLoopback == nil {
+		allowLoopback = func() bool { return false }
+	}
+	if base == nil {
+		base = newSecureTransport(allowLoopback)
+	}
+	copied := append([]string(nil), origins...)
+	return &http.Client{
+		Timeout: timeout,
+		Transport: secureRoundTripper{
+			base:           base,
+			origins:        copied,
+			enforceOrigins: enforceOrigins,
+			allowLoopback:  allowLoopback,
+		},
+		CheckRedirect: secureCheckRedirect(copied, enforceOrigins, allowLoopback),
+	}
+}
+
+// NewSecureHTTPClient returns a hardened HTTP client enforcing the shared URL,
+// header, redirect, and dial-time IP validation policy.
+func NewSecureHTTPClient(timeout time.Duration, allowLoopback func() bool) *http.Client {
+	return newSecureHTTPClient(nil, timeout, nil, false, allowLoopback)
+}
+
+// WrapSecureHTTPClient returns a shallow copy of client whose Transport and
+// CheckRedirect enforce the shared URL, header, and redirect policy before
+// delegating to the caller's underlying transport and redirect handler.
+func WrapSecureHTTPClient(client *http.Client, allowLoopback func() bool) *http.Client {
+	if allowLoopback == nil {
+		allowLoopback = func() bool { return false }
+	}
+	if client == nil {
+		return NewSecureHTTPClient(0, allowLoopback)
+	}
+	wrapped := *client
+	base := wrapped.Transport
+	if base == nil {
+		base = newSecureTransport(allowLoopback)
+	}
+	if _, already := base.(secureRoundTripper); !already {
+		wrapped.Transport = secureRoundTripper{
+			base:          base,
+			allowLoopback: allowLoopback,
+		}
+	}
+	previous := wrapped.CheckRedirect
+	check := secureCheckRedirect(nil, false, allowLoopback)
+	wrapped.CheckRedirect = func(req *http.Request, via []*http.Request) error {
+		if err := check(req, via); err != nil {
+			return err
+		}
+		if previous != nil {
+			return previous(req, via)
+		}
+		return nil
+	}
+	return &wrapped
 }
 
 // NewMediaHTTPClient returns a hardened HTTP client suitable for streaming
 // large media downloads and progressive range requests without applying the
 // JS fetch response size cap.
 func NewMediaHTTPClient(origins []string, enforceOrigins, allowLoopback bool) *http.Client {
-	return newMediaHTTPClientWithTransport(newMediaTransport(allowLoopback), origins, enforceOrigins, allowLoopback)
-}
-
-func newMediaHTTPClientWithTransport(base http.RoundTripper, origins []string, enforceOrigins, allowLoopback bool) *http.Client {
-	copied := append([]string(nil), origins...)
-	return &http.Client{
-		Transport: mediaRoundTripper{
-			base:           base,
-			origins:        copied,
-			enforceOrigins: enforceOrigins,
-			allowLoopback:  allowLoopback,
-		},
-		CheckRedirect: mediaCheckRedirect(copied, enforceOrigins, allowLoopback),
-	}
+	return newSecureHTTPClient(nil, 0, origins, enforceOrigins, func() bool { return allowLoopback })
 }
 
 func (h *Host) mediaOriginsFor(sourceID string) ([]string, bool, error) {
@@ -359,9 +391,9 @@ func (h *Host) MediaClient(sourceID string) (*http.Client, error) {
 	}
 	transport := h.mediaTransport
 	if transport == nil {
-		transport = newMediaTransport(allowLoopback)
+		transport = newSecureTransport(func() bool { return allowLoopback })
 	}
-	return newMediaHTTPClientWithTransport(transport, origins, true, allowLoopback), nil
+	return newSecureHTTPClient(transport, 0, origins, true, func() bool { return allowLoopback }), nil
 }
 
 // ValidateMediaRequest validates a resolved media URL and headers against the

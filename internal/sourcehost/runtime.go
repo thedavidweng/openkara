@@ -597,64 +597,81 @@ func (p *pluginRuntime) invoke(rt *moejs.Runtime, call *pendingCall, method stri
 }
 
 func sameActiveRelease(a, b storedSource) bool {
+	if a.OwnerBinding != b.OwnerBinding || a.RegistryID != b.RegistryID {
+		return false
+	}
 	if a.Active == nil || b.Active == nil {
 		return a.Active == b.Active
 	}
 	return a.Active.PackageDir == b.Active.PackageDir && a.Active.ArchiveSHA256 == b.Active.ArchiveSHA256 && a.Active.Manifest.Version == b.Active.Manifest.Version && a.Active.Manifest.PackageID == b.Active.Manifest.PackageID
 }
 
-func (h *Host) runtimeLocked(ctx context.Context, sourceID string) (*pluginRuntime, error) {
+func (h *Host) runtimeInstanceLocked(ctx context.Context, sourceID string) (sourceInstance, error) {
 	for {
 		h.mu.RLock()
 		if h.relocating {
 			h.mu.RUnlock()
-			return nil, ErrRelocating
-		}
-		if p := h.runtimes[sourceID]; p != nil && !p.stopped.Load() {
-			h.mu.RUnlock()
-			return p, nil
+			return sourceInstance{}, ErrRelocating
 		}
 		stored, ok := h.state.Sources[sourceID]
+		gen := h.sourceGenerations[sourceID]
+		if ok && stored.Active != nil && stored.Enabled {
+			if p := h.runtimes[sourceID]; p != nil && !p.stopped.Load() {
+				inst := sourceInstance{sourceID: sourceID, generation: gen, stored: cloneJSON(stored), runtime: p}
+				h.mu.RUnlock()
+				return inst, nil
+			}
+		}
 		h.mu.RUnlock()
 		if !ok || stored.Active == nil {
-			return nil, fmt.Errorf("source not installed: %s", sourceID)
+			return sourceInstance{}, fmt.Errorf("source not installed: %s", sourceID)
 		}
 		if !stored.Enabled {
-			return nil, newProtocolError("source_disabled", "Source is disabled.")
+			return sourceInstance{}, newProtocolError("source_disabled", "Source is disabled.")
 		}
 		manifest := stored.Active.Manifest
 		p, err := newPluginRuntime(ctx, h, sourceID, stored.Active.PackageDir, manifest, stored.OwnerBinding)
 		if err != nil {
-			return nil, err
+			return sourceInstance{}, err
 		}
 		h.mu.Lock()
 		current := h.runtimes[sourceID]
 		latest, stillInstalled := h.state.Sources[sourceID]
+		latestGen := h.sourceGenerations[sourceID]
 		if current != nil && !current.stopped.Load() {
+			inst := sourceInstance{sourceID: sourceID, generation: latestGen, stored: cloneJSON(latest), runtime: current}
 			h.mu.Unlock()
 			p.closeAndWait()
-			return current, nil
+			if !stillInstalled || latest.Active == nil || !latest.Enabled {
+				continue
+			}
+			return inst, nil
 		}
-		if !stillInstalled || !sameActiveRelease(stored, latest) || !latest.Enabled {
+		if !stillInstalled || latestGen != gen || !sameActiveRelease(stored, latest) || !latest.Enabled {
 			h.mu.Unlock()
 			p.closeAndWait()
 			continue
 		}
 		h.runtimes[sourceID] = p
+		inst := sourceInstance{sourceID: sourceID, generation: latestGen, stored: cloneJSON(latest), runtime: p}
 		h.mu.Unlock()
-		return p, nil
+		return inst, nil
 	}
 }
 
-func (h *Host) CallSource(ctx context.Context, sourceID, method string, params any, out any) error {
-	p, err := h.runtimeLocked(ctx, sourceID)
+func (h *Host) runtimeLocked(ctx context.Context, sourceID string) (*pluginRuntime, error) {
+	inst, err := h.runtimeInstanceLocked(ctx, sourceID)
 	if err != nil {
-		return err
+		return nil, err
 	}
+	return inst.runtime, nil
+}
+
+func (h *Host) callInstance(ctx context.Context, inst sourceInstance, method string, params any, out any) error {
 	if params == nil {
 		params = map[string]any{}
 	}
-	raw, err := p.call(ctx, method, params, false)
+	raw, err := inst.runtime.call(ctx, method, params, false)
 	if err != nil {
 		return err
 	}
@@ -662,4 +679,12 @@ func (h *Host) CallSource(ctx context.Context, sourceID, method string, params a
 		return nil
 	}
 	return json.Unmarshal(raw, out)
+}
+
+func (h *Host) CallSource(ctx context.Context, sourceID, method string, params any, out any) error {
+	inst, err := h.runtimeInstanceLocked(ctx, sourceID)
+	if err != nil {
+		return err
+	}
+	return h.callInstance(ctx, inst, method, params, out)
 }

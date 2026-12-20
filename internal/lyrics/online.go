@@ -66,6 +66,7 @@ func (s *Service) stampWordTimedProbeIfCurrent(ctx context.Context, songID strin
 	if affected == 0 {
 		return nil, false, nil
 	}
+	s.stampMemProbe(songID, now)
 	return &now, true, nil
 }
 
@@ -182,18 +183,21 @@ func (s *Service) fetchWordTimedUpgrade(ctx context.Context, query LookupQuery, 
 	return "", "", false, trackRes.err
 }
 
-func (s *Service) upgradeWordTimed(ctx context.Context, song songRow, entry *cachedLyrics) (*cachedLyrics, error) {
+func (s *Service) upgradeWordTimed(ctx context.Context, song songRow, entry *cachedLyrics) (*cachedLyrics, *int64, error) {
 	query, ok := lookupQuery(song)
 	if !ok {
-		return nil, nil
+		return nil, nil, nil
 	}
 	raw, source, found, err := s.fetchWordTimedUpgrade(ctx, query, ipcSource(entry.source))
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if !found {
-		_, _, _ = s.stampWordTimedProbeIfCurrent(ctx, song.hash, entry)
-		return nil, nil
+		probe, stamped, _ := s.stampWordTimedProbeIfCurrent(ctx, song.hash, entry)
+		if stamped {
+			return nil, probe, nil
+		}
+		return nil, nil, nil
 	}
 	// Only overwrite if the exact cache entry that triggered this upgrade is
 	// still current. If the user cleared or replaced lyrics while the lookup
@@ -201,15 +205,21 @@ func (s *Service) upgradeWordTimed(ctx context.Context, song songRow, entry *cac
 	offset := OffsetMSForRaw(raw)
 	updated, fetchedAt, err := s.replaceCachedLyrics(ctx, song.hash, entry, raw, source, offset, nil)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if !updated {
-		return nil, nil
+		return nil, nil, nil
 	}
 	if doc, err := documentFromRaw(song.hash, raw, &source, offset); err == nil {
+		s.setMemCache(song.hash, memLyricsEntry{
+			doc:                doc,
+			fetchedAt:          fetchedAt,
+			source:             source,
+			wordTimedCheckedAt: nil,
+		})
 		s.publish(song.hash, &doc)
 	}
-	return &cachedLyrics{raw: raw, source: dbSource(source), offsetMS: offset, fetchedAt: fetchedAt}, nil
+	return &cachedLyrics{raw: raw, source: dbSource(source), offsetMS: offset, fetchedAt: fetchedAt}, nil, nil
 }
 
 func (s *Service) RetryWordTimed(ctx context.Context, songID string) (model.LyricsFetchResult, error) {
@@ -228,7 +238,7 @@ func (s *Service) RetryWordTimed(ctx context.Context, songID string) (model.Lyri
 			if err != nil {
 				return model.LyricsFetchResult{}, err
 			}
-			upgraded, err := s.upgradeWordTimed(ctx, song, entry)
+			upgraded, _, err := s.upgradeWordTimed(ctx, song, entry)
 			if err != nil {
 				return model.LyricsFetchResult{}, err
 			}

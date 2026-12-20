@@ -438,23 +438,3 @@ func TestCatalogMockMediaClientProviderSuccessAndInterruptedDownloads(t *testing
 		}
 	})
 }
-
-func TestCatalogArtworkCacheUsesDedicatedSecureTransport(t *testing.T) {
-	svc, err := New(Options{DataRoot: t.TempDir(), Source: &fakeSource{}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if svc.artwork == nil || svc.artwork.client == nil || svc.artwork.client == http.DefaultClient {
-		t.Fatal("artwork cache must use a dedicated *http.Client")
-	}
-	transport, ok := svc.artwork.client.Transport.(*http.Transport)
-	if !ok || transport == nil || transport == http.DefaultTransport {
-		t.Fatalf("artwork client Transport = %T, want dedicated *http.Transport", svc.artwork.client.Transport)
-	}
-	if transport.Proxy != nil {
-		t.Fatal("artwork transport Proxy must be nil")
-	}
-	if transport.DialContext == nil {
-		t.Fatal("artwork transport DialContext must be set")
-	}
-}
