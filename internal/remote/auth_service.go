@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -302,6 +303,116 @@ func (s *Service) persistSessionCredentials(libraryID string, provider model.Rem
 	}
 }
 
+func relocatedRegistration(lib model.RegisteredLibrary, candidate model.RemoteLibraryCandidate, connection model.RemoteConnectionConfig) model.RegisteredLibrary {
+	lib.Provider = &candidate.Provider
+	if candidate.AccountID != nil {
+		lib.AccountID = *candidate.AccountID
+	}
+	if candidate.RemoteRootLocator != "" {
+		lib.RemoteRootLocator = candidate.RemoteRootLocator
+	}
+	if candidate.RemotePathDisplay != "" {
+		lib.RemotePathDisplay = candidate.RemotePathDisplay
+	}
+	if candidate.DisplayName != "" {
+		lib.DisplayName = candidate.DisplayName
+	}
+	lib.ConnectionConfig = &connection
+	return lib
+}
+
+type relocationSnapshotPlan struct {
+	present      bool
+	choiceNeeded bool
+	rev          string
+	path         string
+}
+
+func (s *Service) relocationStore(ctx context.Context, lib model.RegisteredLibrary, connection model.RemoteConnectionConfig) (Store, error) {
+	if s.factory != nil {
+		return s.factory(ctx, lib)
+	}
+	if lib.Provider == nil {
+		return nil, errors.New("remote library connection is incomplete")
+	}
+	if spec, ok := oauthProviders[*lib.Provider]; ok {
+		s.mu.Lock()
+		var accessToken string
+		for _, session := range s.sessions {
+			session.mu.Lock()
+			ready := session.provider == *lib.Provider && session.state == model.RemoteAuthReady
+			if ready {
+				accessToken = session.accessToken
+			}
+			session.mu.Unlock()
+			if ready {
+				break
+			}
+		}
+		s.mu.Unlock()
+		if accessToken == "" {
+			return nil, errors.New("sign in first")
+		}
+		return spec.newStore(lib.RemoteRootLocator, staticTokenProvider(accessToken), s.client), nil
+	}
+	if *lib.Provider == model.RemoteProviderWebDAV {
+		root, err := JoinWebDAVRootURL(connection.ServerURL, lib.RemoteRootLocator)
+		if err != nil {
+			return nil, err
+		}
+		return NewWebDAVProvider(root, connection.CredentialKey, connection.WebDAVPassword, s.client)
+	}
+	return nil, fmt.Errorf("unsupported remote provider %q", *lib.Provider)
+}
+
+func prepareRelocationSnapshot(ctx context.Context, store Store, path string) (relocationSnapshotPlan, error) {
+	var plan relocationSnapshotPlan
+	if err := MigrateLegacyManifest(ctx, store); err != nil {
+		return plan, err
+	}
+	rev, _, err := store.Stat(ctx, snapshotObject)
+	if errors.Is(err, ErrNotFound) {
+		return plan, nil
+	}
+	if errors.Is(err, ErrChoiceNeeded) {
+		plan.choiceNeeded = true
+		return plan, nil
+	}
+	if err != nil {
+		return plan, err
+	}
+	reader, err := store.ReadRange(ctx, snapshotObject, 0, -1)
+	if err != nil {
+		return plan, err
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		_ = reader.Close()
+		return plan, err
+	}
+	out, err := os.Create(path)
+	if err != nil {
+		_ = reader.Close()
+		return plan, err
+	}
+	_, copyErr := io.Copy(out, reader)
+	readerCloseErr := reader.Close()
+	syncErr := out.Sync()
+	closeErr := out.Close()
+	if err := firstError(copyErr, readerCloseErr, syncErr, closeErr); err != nil {
+		_ = os.Remove(path)
+		return plan, err
+	}
+	if err := validateSnapshotDatabase(path); err != nil {
+		_ = os.Remove(path)
+		_ = removeSQLiteSidecars(path)
+		return plan, err
+	}
+	plan.present = true
+	plan.rev = rev
+	plan.path = path
+	return plan, nil
+}
+
 func (s *Service) replaceRemoteRegistration(libraryID string, candidate model.RemoteLibraryCandidate, connection model.RemoteConnectionConfig) (*model.RegisteredLibrary, error) {
 	var updated *model.RegisteredLibrary
 	err := s.cfg.Update(func(c *config.AppConfig) {
@@ -310,20 +421,7 @@ func (s *Service) replaceRemoteRegistration(libraryID string, candidate model.Re
 				continue
 			}
 			lib := &c.Libraries[i]
-			lib.Provider = &candidate.Provider
-			if candidate.AccountID != nil {
-				lib.AccountID = *candidate.AccountID
-			}
-			if candidate.RemoteRootLocator != "" {
-				lib.RemoteRootLocator = candidate.RemoteRootLocator
-			}
-			if candidate.RemotePathDisplay != "" {
-				lib.RemotePathDisplay = candidate.RemotePathDisplay
-			}
-			if candidate.DisplayName != "" {
-				lib.DisplayName = candidate.DisplayName
-			}
-			lib.ConnectionConfig = &connection
+			*lib = relocatedRegistration(*lib, candidate, connection)
 			copy := *lib
 			updated = &copy
 			return
@@ -360,6 +458,29 @@ func (s *Service) resetRuntime(libraryID string) {
 	s.retireRuntime(libraryID)
 }
 
+type relocationSyncBaseline struct {
+	mutationSeq  uint64
+	pendingEdits bool
+}
+
+func (s *Service) captureRelocationSyncBaseline(libraryID string) relocationSyncBaseline {
+	state := loadState(s.statePath(libraryID))
+	baseline := relocationSyncBaseline{
+		mutationSeq:  state.MutationSeq,
+		pendingEdits: state.Dirty,
+	}
+	s.mu.Lock()
+	rt := s.libs[libraryID]
+	s.mu.Unlock()
+	if rt != nil {
+		rt.mu.Lock()
+		baseline.mutationSeq = rt.state.MutationSeq
+		baseline.pendingEdits = baseline.pendingEdits || rt.state.Dirty || rt.pendingMutationSignals.Load() != 0
+		rt.mu.Unlock()
+	}
+	return baseline
+}
+
 func (s *Service) RelocateRemoteLibrary(ctx context.Context, libraryID string, candidate model.RemoteLibraryCandidate, connection model.RemoteConnectionConfig) (model.LibraryRegistrySnapshot, error) {
 	if candidate.RemoteRootLocator == "" {
 		return model.LibraryRegistrySnapshot{}, errors.New("new remote root is empty")
@@ -369,6 +490,33 @@ func (s *Service) RelocateRemoteLibrary(ctx context.Context, libraryID string, c
 			return model.LibraryRegistrySnapshot{}, err
 		}
 	}
+	current := s.findLibrary(libraryID)
+	if current == nil || current.Kind != model.LibraryKindRemote {
+		return model.LibraryRegistrySnapshot{}, errors.New("remote library not found")
+	}
+	syncBaseline := s.captureRelocationSyncBaseline(libraryID)
+	provisional := relocatedRegistration(*current, candidate, connection)
+	store, err := s.relocationStore(ctx, provisional, connection)
+	if err != nil {
+		return model.LibraryRegistrySnapshot{}, err
+	}
+	dbPath := liveDBPath(s.liveRoot(libraryID))
+	if current.CachedDBPath != nil {
+		dbPath = *current.CachedDBPath
+	}
+	// Download and validate the destination before changing the registration.
+	// The same validated bytes are then adopted, so a corrupt or changing remote
+	// snapshot can never leave the library pointed at a rejected repository.
+	plan, err := prepareRelocationSnapshot(ctx, store, dbPath+".relocation")
+	if err != nil {
+		return model.LibraryRegistrySnapshot{}, err
+	}
+	defer func() {
+		if plan.path != "" {
+			_ = os.Remove(plan.path)
+			_ = removeSQLiteSidecars(plan.path)
+		}
+	}()
 	updated, err := s.replaceRemoteRegistration(libraryID, candidate, connection)
 	if err != nil {
 		return model.LibraryRegistrySnapshot{}, err
@@ -377,19 +525,26 @@ func (s *Service) RelocateRemoteLibrary(ctx context.Context, libraryID string, c
 	s.resetRuntime(libraryID)
 	statePath := s.statePath(libraryID)
 	state := loadState(statePath)
+	pendingLocalEdits := syncBaseline.pendingEdits || state.Dirty || state.MutationSeq != syncBaseline.mutationSeq
 	state.PublishedRev = ""
+	state.ObjectIDs = nil
+	state.OwnedObjectIDs = nil
 	state.MediaUploaded = nil
-	state.Dirty = true
+	state.PendingDeletes = nil
+	state.UploadStatuses = nil
 	state.MutationSeq++
 	state.ChoiceNeeded = false
+	state.Dirty = pendingLocalEdits
+	if state.Dirty {
+		state.Status = StatePublishing
+	} else {
+		state.Status = StateUpToDate
+	}
+	state.LastError = ""
 	if err := saveState(statePath, state); err != nil {
 		return model.LibraryRegistrySnapshot{}, err
 	}
-	dbPath := liveDBPath(s.liveRoot(libraryID))
-	if updated.CachedDBPath != nil {
-		dbPath = *updated.CachedDBPath
-	}
-	if err := s.initializeLibrary(ctx, *updated, dbPath); err != nil {
+	if err := s.initializeLibraryWithRelocation(ctx, *updated, dbPath, plan); err != nil {
 		return model.LibraryRegistrySnapshot{}, err
 	}
 	cfgValue := s.cfg.Config()

@@ -75,11 +75,25 @@ func (s *Service) DeleteSongs(ctx context.Context, ids []string) (model.DeleteSo
 	}
 
 	if len(batchItems) > 0 {
+		// Announce the mutation before the batch transaction commits. Remote
+		// snapshot adoption uses that signal as an in-flight-edit guard; announcing
+		// only after file cleanup would let a downloaded snapshot restore rows
+		// already deleted here.
+		if err := db.RecordMutation(ctx); err != nil {
+			return res, err
+		}
 		if deleteErr := db.DeleteSongRowsBatch(ctx, batchItems); deleteErr != nil {
 			for _, song := range eligible {
 				res.Failed = append(res.Failed, model.DeleteSongsFailure{SongID: song.Hash, Error: &model.CommandError{Code: model.ErrDatabaseUnavailable, Message: deleteErr.Error(), Retryable: true, Fallback: model.FallbackRefreshLibrary}})
 			}
 			return res, nil
+		}
+		// A publish that snapshots the pre-commit transaction must see another
+		// mutation after the commit; otherwise it can upload the stale rows and
+		// mark the library clean. The committed write is already durable, so this
+		// signal must survive cancellation of the caller's context.
+		if err := db.RecordMutation(context.WithoutCancel(ctx)); err != nil {
+			return res, err
 		}
 		artworkPaths := make([]string, 0, len(eligible)*2)
 		seenArtwork := make(map[string]bool, len(eligible)*2)
@@ -99,7 +113,6 @@ func (s *Service) DeleteSongs(ctx context.Context, ids []string) (model.DeleteSo
 		cleanupUnreferencedArtworkPaths(ctx, root, db, artworkPaths)
 	}
 	if len(res.DeletedSongIDs) > 0 {
-		_ = db.RecordMutation(ctx)
 		s.publish("delete")
 	}
 	return res, nil

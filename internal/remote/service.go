@@ -14,6 +14,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/thedavidweng/openkara/internal/cache"
@@ -87,10 +88,14 @@ func (s libraryState) effectiveStatus() State {
 type libraryRuntime struct {
 	mu          sync.Mutex
 	reconcileMu sync.Mutex
-	retired     bool
-	library     model.RegisteredLibrary
-	store       Store
-	state       libraryState
+	// pendingMutationSignals is nonzero while a mutation notification is
+	// entering markRuntimeDirty. Adoption checks it so a mutation that has been
+	// announced but is still waiting on rt.mu cannot slip past the swap guard.
+	pendingMutationSignals atomic.Int64
+	retired                bool
+	library                model.RegisteredLibrary
+	store                  Store
+	state                  libraryState
 
 	reconcileProgress model.RemoteReconcileProgress
 	reconcileReport   *model.IntegrityReport
@@ -478,15 +483,17 @@ func markDirtyState(state *libraryState) {
 	state.LastError = ""
 }
 func (s *Service) markRuntimeDirty(rt *libraryRuntime) {
+	rt.pendingMutationSignals.Add(1)
+	defer rt.pendingMutationSignals.Add(-1)
 	for {
 		rt.mu.Lock()
 		if !rt.retired {
 			markDirtyState(&rt.state)
 			_ = saveState(s.statePath(rt.library.ID), rt.state)
-			if hook := s.hooks.Status; hook != nil {
-				hook(rt.library.ID, StatePublishing, "")
-			}
+			hook := s.hooks.Status
+			libraryID := rt.library.ID
 			rt.mu.Unlock()
+			invokeStatusHook(hook, libraryID, StatePublishing, "")
 			return
 		}
 		libraryID := rt.library.ID
@@ -545,7 +552,7 @@ func (s *Service) findLibrary(id string) *model.RegisteredLibrary {
 	return nil
 }
 
-func (s *Service) setStatusLocked(rt *libraryRuntime, status State, cause error) {
+func (s *Service) applyStatusLocked(rt *libraryRuntime, status State, cause error) (func(string, State, string), string, State, string) {
 	captureObjectIDs(rt.store, &rt.state)
 	rt.state.Status = status
 	if cause != nil {
@@ -554,9 +561,20 @@ func (s *Service) setStatusLocked(rt *libraryRuntime, status State, cause error)
 		rt.state.LastError = ""
 	}
 	_ = saveState(s.statePath(rt.library.ID), rt.state)
-	if hook := s.hooks.Status; hook != nil {
-		hook(rt.library.ID, status, rt.state.LastError)
+	return s.hooks.Status, rt.library.ID, status, rt.state.LastError
+}
+
+func invokeStatusHook(hook func(string, State, string), libraryID string, status State, lastError string) {
+	if hook != nil {
+		hook(libraryID, status, lastError)
 	}
+}
+
+func (s *Service) setStatus(rt *libraryRuntime, status State, cause error) {
+	rt.mu.Lock()
+	hook, libraryID, st, lastError := s.applyStatusLocked(rt, status, cause)
+	rt.mu.Unlock()
+	invokeStatusHook(hook, libraryID, st, lastError)
 }
 func (s *Service) Status(libraryID string) (State, string) {
 	s.mu.Lock()
@@ -656,42 +674,65 @@ func (s *Service) CheckLibrary(ctx context.Context, libraryID string) error {
 var errReconcileDeferred = errors.New("remote reconciliation deferred until the sync conflict is resolved")
 
 func (s *Service) prepareRuntimeForReconcile(ctx context.Context, rt *libraryRuntime) error {
-	rt.mu.Lock()
-	defer rt.mu.Unlock()
 	rev, _, err := rt.store.Stat(ctx, snapshotObject)
 	if err == ErrNotFound {
+		rt.mu.Lock()
 		if rt.state.Dirty {
-			return s.publishRuntimeLocked(ctx, rt, false)
+			rt.mu.Unlock()
+			return s.publishRuntimeSerialized(ctx, rt, false)
 		}
-		s.setStatusLocked(rt, StateUpToDate, nil)
+		hook, libraryID, status, lastError := s.applyStatusLocked(rt, StateUpToDate, nil)
+		rt.mu.Unlock()
+		invokeStatusHook(hook, libraryID, status, lastError)
 		return nil
 	}
 	if err != nil {
 		if errors.Is(err, ErrChoiceNeeded) {
+			rt.mu.Lock()
 			rt.state.ChoiceNeeded = true
-			s.setStatusLocked(rt, StateChoiceNeeded, nil)
+			hook, libraryID, status, lastError := s.applyStatusLocked(rt, StateChoiceNeeded, nil)
+			rt.mu.Unlock()
+			invokeStatusHook(hook, libraryID, status, lastError)
 			return errReconcileDeferred
 		}
-		s.setStatusLocked(rt, StateOffline, err)
+		s.setStatus(rt, StateOffline, err)
 		return err
 	}
+	rt.mu.Lock()
 	if rev == rt.state.PublishedRev {
 		if rt.state.Dirty {
-			return s.publishRuntimeLocked(ctx, rt, false)
+			rt.mu.Unlock()
+			return s.publishRuntimeSerialized(ctx, rt, false)
 		}
+		var (
+			hook      func(string, State, string)
+			libraryID string
+			status    State
+			lastError string
+		)
 		if rt.state.ChoiceNeeded {
-			s.setStatusLocked(rt, StateChoiceNeeded, nil)
+			hook, libraryID, status, lastError = s.applyStatusLocked(rt, StateChoiceNeeded, nil)
 		} else {
-			s.setStatusLocked(rt, StateUpToDate, nil)
+			hook, libraryID, status, lastError = s.applyStatusLocked(rt, StateUpToDate, nil)
 		}
+		rt.mu.Unlock()
+		invokeStatusHook(hook, libraryID, status, lastError)
 		return nil
 	}
 	if rt.state.Dirty || rt.state.ChoiceNeeded {
 		rt.state.ChoiceNeeded = true
-		s.setStatusLocked(rt, StateChoiceNeeded, nil)
+		hook, libraryID, status, lastError := s.applyStatusLocked(rt, StateChoiceNeeded, nil)
+		rt.mu.Unlock()
+		invokeStatusHook(hook, libraryID, status, lastError)
 		return errReconcileDeferred
 	}
-	return s.adoptRemoteLocked(ctx, rt, rev)
+	expectedSeq := rt.state.MutationSeq
+	rt.mu.Unlock()
+	if err := s.adoptRemoteSerialized(ctx, rt, rev, &adoptLocalGuard{expectedSeq: expectedSeq}); errors.Is(err, ErrChoiceNeeded) {
+		return errReconcileDeferred
+	} else {
+		return err
+	}
 }
 func (s *Service) publishLibrary(ctx context.Context, id string, overwrite bool) error {
 	lib := s.findLibrary(id)
@@ -710,9 +751,7 @@ func (s *Service) publishRuntime(ctx context.Context, rt *libraryRuntime, overwr
 	if runtimeRetired(rt) {
 		return errRuntimeRetired
 	}
-	rt.mu.Lock()
-	defer rt.mu.Unlock()
-	return s.publishRuntimeLocked(ctx, rt, overwrite)
+	return s.publishRuntimeSerialized(ctx, rt, overwrite)
 }
 
 type mediaReference struct {
@@ -837,14 +876,17 @@ func uploadFile(ctx context.Context, store Store, root, rel string) error {
 	return err
 }
 
-func (s *Service) recordUploadLocked(rt *libraryRuntime, snapshot model.UploadStatusSnapshot) {
+func (s *Service) recordUpload(rt *libraryRuntime, snapshot model.UploadStatusSnapshot) {
+	rt.mu.Lock()
 	captureObjectIDs(rt.store, &rt.state)
 	if rt.state.UploadStatuses == nil {
 		rt.state.UploadStatuses = map[string]model.UploadStatusSnapshot{}
 	}
 	rt.state.UploadStatuses[snapshot.SongID] = snapshot
 	_ = saveState(s.statePath(rt.library.ID), rt.state)
-	if hook := s.hooks.Upload; hook != nil {
+	hook := s.hooks.Upload
+	rt.mu.Unlock()
+	if hook != nil {
 		hook(snapshot)
 	}
 }
@@ -935,10 +977,17 @@ func (s *Service) QueueRemoteObjectDeletion(ctx context.Context, libraryID strin
 	return s.queueRemoteObjectDeletion(ctx, libraryID, objectPaths, deletableRemoteObjectPath)
 }
 
-func (s *Service) processPendingDeletesLocked(ctx context.Context, rt *libraryRuntime, referenced []mediaReference) error {
+func (s *Service) processPendingDeletes(ctx context.Context, rt *libraryRuntime, referenced []mediaReference) error {
+	rt.mu.Lock()
 	if len(rt.state.PendingDeletes) == 0 {
+		rt.mu.Unlock()
 		return nil
 	}
+	paths := make([]string, 0, len(rt.state.PendingDeletes))
+	for objectPath := range rt.state.PendingDeletes {
+		paths = append(paths, objectPath)
+	}
+	rt.mu.Unlock()
 	deleter, ok := rt.store.(objectDeleter)
 	if !ok {
 		return errors.New("remote provider does not support deletion")
@@ -947,12 +996,9 @@ func (s *Service) processPendingDeletesLocked(ctx context.Context, rt *libraryRu
 	for _, ref := range referenced {
 		referencedPaths[ref.Path] = true
 	}
-	paths := make([]string, 0, len(rt.state.PendingDeletes))
-	for objectPath := range rt.state.PendingDeletes {
-		paths = append(paths, objectPath)
-	}
 	sort.Strings(paths)
 	var firstErr error
+	deleted := make([]string, 0, len(paths))
 	for _, objectPath := range paths {
 		if referencedPaths[objectPath] {
 			continue
@@ -963,6 +1009,10 @@ func (s *Service) processPendingDeletesLocked(ctx context.Context, rt *libraryRu
 			}
 			continue
 		}
+		deleted = append(deleted, objectPath)
+	}
+	rt.mu.Lock()
+	for _, objectPath := range deleted {
 		delete(rt.state.PendingDeletes, objectPath)
 		if rt.state.MediaUploaded != nil {
 			delete(rt.state.MediaUploaded, objectPath)
@@ -972,20 +1022,21 @@ func (s *Service) processPendingDeletesLocked(ctx context.Context, rt *libraryRu
 		rt.state.PendingDeletes = nil
 	}
 	_ = saveState(s.statePath(rt.library.ID), rt.state)
+	rt.mu.Unlock()
 	return firstErr
 }
 
-func (s *Service) publishRuntimeLocked(ctx context.Context, rt *libraryRuntime, overwrite bool) error {
-	return s.publishRuntimeFromMediaRootLocked(ctx, rt, overwrite, "")
+func (s *Service) publishRuntimeSerialized(ctx context.Context, rt *libraryRuntime, overwrite bool) error {
+	return s.publishRuntimeFromMediaRoot(ctx, rt, overwrite, "")
 }
 
-func (s *Service) publishRuntimeFromMediaRootLocked(ctx context.Context, rt *libraryRuntime, overwrite bool, mediaRootOverride string) error {
+func (s *Service) publishRuntimeFromMediaRoot(ctx context.Context, rt *libraryRuntime, overwrite bool, mediaRootOverride string) error {
 	id := rt.library.ID
 	fail := func(err error) error {
-		s.setStatusLocked(rt, StateOffline, err)
+		s.setStatus(rt, StateOffline, err)
 		return err
 	}
-	s.setStatusLocked(rt, StatePublishing, nil)
+	s.setStatus(rt, StatePublishing, nil)
 	dbRoot := s.dbRootFor(rt.library)
 	mediaRoot := dbRoot
 	if rt.library.Kind == model.LibraryKindSyncedFolder && rt.library.RootPath != "" {
@@ -998,7 +1049,14 @@ func (s *Service) publishRuntimeFromMediaRootLocked(ctx context.Context, rt *lib
 	if _, err := os.Stat(liveDB); err != nil {
 		return fail(err)
 	}
+	rt.mu.Lock()
 	mutationSeq := rt.state.MutationSeq
+	publishedRev := rt.state.PublishedRev
+	mediaUploaded := make(map[string]bool, len(rt.state.MediaUploaded))
+	for path, uploaded := range rt.state.MediaUploaded {
+		mediaUploaded[path] = uploaded
+	}
+	rt.mu.Unlock()
 	snapshot, err := vacuumSnapshot(liveDB)
 	if err != nil {
 		return fail(err)
@@ -1008,13 +1066,10 @@ func (s *Service) publishRuntimeFromMediaRootLocked(ctx context.Context, rt *lib
 	if err != nil {
 		return fail(err)
 	}
-	if rt.state.MediaUploaded == nil {
-		rt.state.MediaUploaded = map[string]bool{}
-	}
 	groups := map[string][]string{}
 	order := []string{}
 	for _, ref := range media {
-		if rt.state.MediaUploaded[ref.Path] {
+		if mediaUploaded[ref.Path] {
 			continue
 		}
 		songID := ref.SongID
@@ -1028,7 +1083,7 @@ func (s *Service) publishRuntimeFromMediaRootLocked(ctx context.Context, rt *lib
 	}
 	for _, songID := range order {
 		remoteID := rt.library.ID
-		s.recordUploadLocked(rt, model.UploadStatusSnapshot{SongID: songID, State: model.UploadRunning, Percent: 0, RemoteLibraryID: &remoteID})
+		s.recordUpload(rt, model.UploadStatusSnapshot{SongID: songID, State: model.UploadRunning, Percent: 0, RemoteLibraryID: &remoteID})
 		var uploadErr error
 		missing := 0
 		for _, rel := range groups[songID] {
@@ -1037,28 +1092,33 @@ func (s *Service) publishRuntimeFromMediaRootLocked(ctx context.Context, rt *lib
 					missing++
 					continue
 				}
-				s.recordUploadLocked(rt, model.UploadStatusSnapshot{SongID: songID, State: model.UploadFailed, Percent: 0, RemoteLibraryID: &remoteID, Error: uploadFailure(err)})
+				s.recordUpload(rt, model.UploadStatusSnapshot{SongID: songID, State: model.UploadFailed, Percent: 0, RemoteLibraryID: &remoteID, Error: uploadFailure(err)})
 				uploadErr = err
 				break
 			}
+			rt.mu.Lock()
+			if rt.state.MediaUploaded == nil {
+				rt.state.MediaUploaded = map[string]bool{}
+			}
 			rt.state.MediaUploaded[rel] = true
+			rt.mu.Unlock()
 		}
 		if uploadErr != nil {
 			return fail(uploadErr)
 		}
 		if missing != 0 {
 			detail := fmt.Sprintf("%d referenced media file(s) are missing locally and remotely", missing)
-			s.recordUploadLocked(rt, model.UploadStatusSnapshot{SongID: songID, State: model.UploadSkipped, Percent: 0, RemoteLibraryID: &remoteID, Detail: &detail})
+			s.recordUpload(rt, model.UploadStatusSnapshot{SongID: songID, State: model.UploadSkipped, Percent: 0, RemoteLibraryID: &remoteID, Detail: &detail})
 			continue
 		}
-		s.recordUploadLocked(rt, model.UploadStatusSnapshot{SongID: songID, State: model.UploadCompleted, Percent: 100, RemoteLibraryID: &remoteID})
+		s.recordUpload(rt, model.UploadStatusSnapshot{SongID: songID, State: model.UploadCompleted, Percent: 100, RemoteLibraryID: &remoteID})
 	}
 	f, err := os.Open(snapshot)
 	if err != nil {
 		return fail(err)
 	}
 	st, _ := f.Stat()
-	ifRev := rt.state.PublishedRev
+	ifRev := publishedRev
 	if overwrite {
 		rev, _, statErr := rt.store.Stat(ctx, snapshotObject)
 		if statErr != nil && statErr != ErrNotFound {
@@ -1070,24 +1130,41 @@ func (s *Service) publishRuntimeFromMediaRootLocked(ctx context.Context, rt *lib
 	newRev, putErr := rt.store.Put(ctx, snapshotObject, f, st.Size(), ifRev)
 	_ = f.Close()
 	if putErr == ErrConflict {
+		rt.mu.Lock()
 		rt.state.ChoiceNeeded = true
-		s.setStatusLocked(rt, StateChoiceNeeded, nil)
+		hook, libraryID, status, lastError := s.applyStatusLocked(rt, StateChoiceNeeded, nil)
+		rt.mu.Unlock()
+		invokeStatusHook(hook, libraryID, status, lastError)
 		return putErr
 	}
 	if putErr != nil {
 		return fail(putErr)
 	}
+	rt.mu.Lock()
 	rt.state.PublishedRev = newRev
 	rt.state.ChoiceNeeded = false
-	if err := s.processPendingDeletesLocked(ctx, rt, media); err != nil {
+	rt.mu.Unlock()
+	if err := s.processPendingDeletes(ctx, rt, media); err != nil {
 		return fail(err)
 	}
-	if rt.state.MutationSeq == mutationSeq {
+	rt.mu.Lock()
+	stillDirty := rt.state.MutationSeq != mutationSeq
+	var (
+		hook      func(string, State, string)
+		libraryID string
+		status    State
+		lastError string
+	)
+	if !stillDirty {
 		rt.state.Dirty = false
-		s.setStatusLocked(rt, StateUpToDate, nil)
+		hook, libraryID, status, lastError = s.applyStatusLocked(rt, StateUpToDate, nil)
 	} else {
 		rt.state.Dirty = true
-		s.setStatusLocked(rt, StatePublishing, nil)
+		hook, libraryID, status, lastError = s.applyStatusLocked(rt, StatePublishing, nil)
+	}
+	rt.mu.Unlock()
+	invokeStatusHook(hook, libraryID, status, lastError)
+	if stillDirty {
 		s.enqueueDirty(id)
 	}
 	return nil
@@ -1114,6 +1191,26 @@ func removeSQLiteSidecars(dbPath string) error {
 	}
 	return nil
 }
+
+func validateSnapshotDatabase(path string) error {
+	db, err := sql.Open("sqlite", cache.SQLiteDSN(path))
+	if err != nil {
+		return fmt.Errorf("%w: invalid downloaded library snapshot: %v", ErrIntegrity, err)
+	}
+	var quickCheck string
+	quickErr := db.QueryRow(`PRAGMA quick_check`).Scan(&quickCheck)
+	closeErr := db.Close()
+	if quickErr != nil {
+		return fmt.Errorf("%w: invalid downloaded library snapshot: %v", ErrIntegrity, quickErr)
+	}
+	if closeErr != nil {
+		return fmt.Errorf("%w: invalid downloaded library snapshot: %v", ErrIntegrity, closeErr)
+	}
+	if quickCheck != "ok" {
+		return fmt.Errorf("%w: invalid downloaded library snapshot", ErrIntegrity)
+	}
+	return nil
+}
 func (s *Service) activeLibraryID() string {
 	if s.cfg == nil {
 		return ""
@@ -1124,81 +1221,138 @@ func (s *Service) activeLibraryID() string {
 	}
 	return *cfgValue.ActiveLibraryID
 }
+
+type adoptLocalGuard struct {
+	expectedSeq uint64
+}
+
 func (s *Service) adoptRemote(ctx context.Context, rt *libraryRuntime, expectedRev string) error {
+	return s.adoptRemoteSnapshot(ctx, rt, expectedRev, "")
+}
+
+func (s *Service) adoptRemoteSnapshot(ctx context.Context, rt *libraryRuntime, expectedRev, snapshotPath string) error {
 	rt.reconcileMu.Lock()
 	defer rt.reconcileMu.Unlock()
 	if runtimeRetired(rt) {
 		return errRuntimeRetired
 	}
 	rt.mu.Lock()
-	defer rt.mu.Unlock()
-	return s.adoptRemoteLocked(ctx, rt, expectedRev)
+	if rt.state.Dirty || rt.state.ChoiceNeeded {
+		rt.state.ChoiceNeeded = true
+		hook, libraryID, status, lastError := s.applyStatusLocked(rt, StateChoiceNeeded, nil)
+		rt.mu.Unlock()
+		invokeStatusHook(hook, libraryID, status, lastError)
+		return ErrChoiceNeeded
+	}
+	expectedSeq := rt.state.MutationSeq
+	rt.mu.Unlock()
+	return s.adoptRemoteSerializedSnapshot(ctx, rt, expectedRev, &adoptLocalGuard{expectedSeq: expectedSeq}, snapshotPath)
 }
-func (s *Service) adoptRemoteLocked(ctx context.Context, rt *libraryRuntime, expectedRev string) error {
+func (s *Service) adoptRemoteSerialized(ctx context.Context, rt *libraryRuntime, expectedRev string, guard *adoptLocalGuard) error {
+	return s.adoptRemoteSerializedSnapshot(ctx, rt, expectedRev, guard, "")
+}
+
+func (s *Service) adoptRemoteSerializedSnapshot(ctx context.Context, rt *libraryRuntime, expectedRev string, guard *adoptLocalGuard, snapshotPath string) error {
 	id := rt.library.ID
 	fail := func(err error) error {
-		s.setStatusLocked(rt, StateOffline, err)
+		s.setStatus(rt, StateOffline, err)
 		return err
 	}
-	reader, err := rt.store.ReadRange(ctx, snapshotObject, 0, -1)
-	if err != nil {
-		return fail(err)
-	}
-	defer reader.Close()
 	root := s.dbRootFor(rt.library)
 	if err := os.MkdirAll(root, 0o755); err != nil {
 		return fail(err)
 	}
 	dbPath := liveDBPath(root)
-	tmp := dbPath + ".incoming"
-	out, err := os.Create(tmp)
-	if err != nil {
+	tmp := snapshotPath
+	if tmp == "" {
+		tmp = dbPath + ".incoming"
+		reader, err := rt.store.ReadRange(ctx, snapshotObject, 0, -1)
+		if err != nil {
+			return fail(err)
+		}
+		out, err := os.Create(tmp)
+		if err != nil {
+			_ = reader.Close()
+			return fail(err)
+		}
+		_, copyErr := io.Copy(out, reader)
+		readerCloseErr := reader.Close()
+		syncErr := out.Sync()
+		closeErr := out.Close()
+		if err := firstError(copyErr, readerCloseErr, syncErr, closeErr); err != nil {
+			_ = os.Remove(tmp)
+			return fail(err)
+		}
+		if err := validateSnapshotDatabase(tmp); err != nil {
+			_ = os.Remove(tmp)
+			_ = removeSQLiteSidecars(tmp)
+			return fail(err)
+		}
+	} else if _, err := os.Stat(tmp); err != nil {
 		return fail(err)
 	}
-	_, copyErr := io.Copy(out, reader)
-	syncErr := out.Sync()
-	closeErr := out.Close()
-	if err := firstError(copyErr, syncErr, closeErr); err != nil {
+	rt.mu.Lock()
+	if guard != nil && (rt.state.Dirty || rt.state.ChoiceNeeded || rt.state.MutationSeq != guard.expectedSeq || rt.pendingMutationSignals.Load() != 0) {
+		rt.state.ChoiceNeeded = true
+		hook, libraryID, status, lastError := s.applyStatusLocked(rt, StateChoiceNeeded, nil)
+		rt.mu.Unlock()
 		_ = os.Remove(tmp)
-		return fail(err)
+		invokeStatusHook(hook, libraryID, status, lastError)
+		return ErrChoiceNeeded
+	}
+	failSwapLocked := func(err error, removeTmp bool) error {
+		hook, libraryID, status, lastError := s.applyStatusLocked(rt, StateOffline, err)
+		rt.mu.Unlock()
+		if removeTmp {
+			_ = os.Remove(tmp)
+		}
+		invokeStatusHook(hook, libraryID, status, lastError)
+		return err
 	}
 	active := s.activeLibraryID() == id
 	if active && s.library.CloseActive != nil {
 		s.library.CloseActive()
 	}
 	if err := removeSQLiteSidecars(dbPath); err != nil {
-		_ = os.Remove(tmp)
-		return fail(err)
+		return failSwapLocked(err, true)
 	}
 	if err := os.Rename(tmp, dbPath); err != nil {
-		_ = os.Remove(tmp)
-		return fail(err)
+		return failSwapLocked(err, true)
 	}
 	if err := syncDir(filepath.Dir(dbPath)); err != nil {
-		return fail(err)
+		return failSwapLocked(err, false)
 	}
 	mutationSeq := rt.state.MutationSeq
+	rt.mu.Unlock()
 	if active && s.library.OpenActive != nil {
-		// Opening the adopted database can run the schema-7 migration. Keep the
-		// adoption serialized by reconcileMu but do not hold rt.mu across the reopen.
-		rt.mu.Unlock()
-		openErr := s.library.OpenActive()
-		rt.mu.Lock()
-		if openErr != nil {
+		if openErr := s.library.OpenActive(); openErr != nil {
 			return fail(openErr)
 		}
 	}
-	if hook := s.hooks.Adopted; active && hook != nil {
-		hook(id)
-	}
+	rt.mu.Lock()
 	rt.state.PublishedRev = expectedRev
 	rt.state.ChoiceNeeded = false
-	if rt.state.MutationSeq == mutationSeq {
+	stillDirty := rt.state.MutationSeq != mutationSeq
+	var (
+		hook      func(string, State, string)
+		libraryID string
+		status    State
+		lastError string
+	)
+	if !stillDirty {
 		rt.state.Dirty = false
-		s.setStatusLocked(rt, StateUpToDate, nil)
+		hook, libraryID, status, lastError = s.applyStatusLocked(rt, StateUpToDate, nil)
 	} else {
 		rt.state.Dirty = true
-		s.setStatusLocked(rt, StatePublishing, nil)
+		hook, libraryID, status, lastError = s.applyStatusLocked(rt, StatePublishing, nil)
+	}
+	adoptedHook := s.hooks.Adopted
+	rt.mu.Unlock()
+	if active && adoptedHook != nil {
+		adoptedHook(id)
+	}
+	invokeStatusHook(hook, libraryID, status, lastError)
+	if stillDirty {
 		s.enqueueDirty(id)
 	}
 	return nil
@@ -1317,17 +1471,15 @@ func (s *Service) Resolve(ctx context.Context, libraryID string, keepLocal bool)
 	if runtimeRetired(rt) {
 		return errRuntimeRetired
 	}
-	rt.mu.Lock()
-	defer rt.mu.Unlock()
 	if keepLocal {
-		return s.publishRuntimeLocked(ctx, rt, true)
+		return s.publishRuntimeSerialized(ctx, rt, true)
 	}
 	rev, _, err := rt.store.Stat(ctx, snapshotObject)
 	if err != nil {
-		s.setStatusLocked(rt, StateOffline, err)
+		s.setStatus(rt, StateOffline, err)
 		return err
 	}
-	return s.adoptRemoteLocked(ctx, rt, rev)
+	return s.adoptRemoteSerialized(ctx, rt, rev, nil)
 }
 
 type objectDeleter interface {
@@ -1530,8 +1682,9 @@ func (s *Service) MirrorLocalLibrary(ctx context.Context, localLibraryID, remote
 
 	rt.reconcileMu.Lock()
 	defer rt.reconcileMu.Unlock()
-	rt.mu.Lock()
-	defer rt.mu.Unlock()
+	if runtimeRetired(rt) {
+		return errRuntimeRetired
+	}
 	active := s.activeLibraryID() == target.ID
 	closed := false
 	if active && s.library.CloseActive != nil {
@@ -1583,9 +1736,31 @@ func (s *Service) MirrorLocalLibrary(ctx context.Context, localLibraryID, remote
 	if err := syncDir(filepath.Dir(dbPath)); err != nil {
 		return err
 	}
+	rt.mu.Lock()
 	rt.state.MediaUploaded = map[string]bool{}
 	rt.state.MutationSeq++
-	return s.publishRuntimeFromMediaRootLocked(ctx, rt, true, mediaRoot)
+	rt.mu.Unlock()
+	return s.publishRuntimeFromMediaRoot(ctx, rt, true, mediaRoot)
+}
+
+func (s *Service) markRuntimeChoiceNeeded(rt *libraryRuntime) {
+	rt.mu.Lock()
+	rt.state.ChoiceNeeded = true
+	hook, libraryID, status, lastError := s.applyStatusLocked(rt, StateChoiceNeeded, nil)
+	rt.mu.Unlock()
+	invokeStatusHook(hook, libraryID, status, lastError)
+}
+
+func (s *Service) publishInitializedLocal(ctx context.Context, rt *libraryRuntime, dbPath string) error {
+	db, err := cache.Open(dbPath)
+	if err != nil {
+		return err
+	}
+	if err := db.Close(); err != nil {
+		return err
+	}
+	s.markRuntimeDirty(rt)
+	return s.publishRuntime(ctx, rt, false)
 }
 
 func (s *Service) initializeLibrary(ctx context.Context, lib model.RegisteredLibrary, dbPath string) error {
@@ -1596,23 +1771,27 @@ func (s *Service) initializeLibrary(ctx context.Context, lib model.RegisteredLib
 	if rev, _, err := rt.store.Stat(ctx, snapshotObject); err == nil {
 		return s.adoptRemote(ctx, rt, rev)
 	} else if errors.Is(err, ErrChoiceNeeded) {
-		rt.mu.Lock()
-		rt.state.ChoiceNeeded = true
-		s.setStatusLocked(rt, StateChoiceNeeded, nil)
-		rt.mu.Unlock()
+		s.markRuntimeChoiceNeeded(rt)
 		return nil
 	} else if err != ErrNotFound {
 		return err
 	}
-	db, err := cache.Open(dbPath)
+	return s.publishInitializedLocal(ctx, rt, dbPath)
+}
+
+func (s *Service) initializeLibraryWithRelocation(ctx context.Context, lib model.RegisteredLibrary, dbPath string, plan relocationSnapshotPlan) error {
+	rt, err := s.runtimeFor(ctx, lib)
 	if err != nil {
 		return err
 	}
-	if err := db.Close(); err != nil {
-		return err
+	if plan.choiceNeeded {
+		s.markRuntimeChoiceNeeded(rt)
+		return nil
 	}
-	s.markRuntimeDirty(rt)
-	return s.publishRuntime(ctx, rt, false)
+	if plan.present {
+		return s.adoptRemoteSnapshot(ctx, rt, plan.rev, plan.path)
+	}
+	return s.publishInitializedLocal(ctx, rt, dbPath)
 }
 
 func (s *Service) CacheStats(ctx context.Context) (model.RemoteCacheStats, error) {
