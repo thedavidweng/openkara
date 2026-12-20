@@ -376,12 +376,22 @@ func TestAddRegistrySucceedsThroughDefaultClient(t *testing.T) {
 		t.Fatalf("added registry %q not found in list", registryURL)
 	}
 
-	// Also verify a valid redirect through the default client succeeds.
+	// Also verify a valid redirect through the default client succeeds. A
+	// second host is required because adding the same registry ID under a
+	// second URL is rejected as an identity conflict by design.
 	redirector := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, registryURL, http.StatusFound)
 	}))
 	t.Cleanup(redirector.Close)
 
+	host, err = New(Options{
+		DataRoot:          filepath.Join(t.TempDir(), "streaming-sources"),
+		Credentials:       credentials.NewMemoryStore(),
+		AllowLoopbackHTTP: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
 	redirectURL := redirector.URL + "/redirect.json"
 	registries, err = host.AddRegistry(context.Background(), redirectURL)
 	if err != nil {
