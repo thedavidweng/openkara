@@ -503,9 +503,14 @@ func (s *Service) replaceExistingSong(ctx context.Context, job *importJob, track
 }
 
 func (s *Service) finishImportedTrack(ctx context.Context, job *importJob, track model.StreamingTrack, songID, sha string) (bool, error) {
-	s.storeImportedSongID(ctx, job.sourceID, track.RemoteTrackID, songID, sha)
+	// The song is already committed to the library at this point, so the
+	// required identity and playlist writes must finish even when the user
+	// cancels the job mid-track; cancellation still applies to the optional
+	// artwork/lyrics fetches in applyImportedDetails.
+	commitCtx := context.WithoutCancel(ctx)
+	s.storeImportedSongID(commitCtx, job.sourceID, track.RemoteTrackID, songID, sha)
 	s.applyImportedDetails(ctx, job, track, songID)
-	s.addSongToImportPlaylist(ctx, job, songID)
+	s.addSongToImportPlaylist(commitCtx, job, songID)
 	s.report(job, track, model.StreamingImportTrackState{Kind: "imported", SongID: songID})
 	job.mu.Lock()
 	job.importedIDs = append(job.importedIDs, songID)

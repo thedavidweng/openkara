@@ -10,6 +10,7 @@ import (
 	"net/http/cookiejar"
 	"net/netip"
 	"net/url"
+	"runtime"
 	"strings"
 	"time"
 
@@ -253,13 +254,20 @@ func ValidateMediaRequest(rawURL string, headers map[string]string, origins []st
 }
 
 func newMediaTransport(allowLoopback bool) *http.Transport {
-	return &http.Transport{
+	t := &http.Transport{
 		Proxy:                 nil,
-		DialContext:           SecureDialContext(allowLoopback),
 		TLSHandshakeTimeout:   15 * time.Second,
 		ResponseHeaderTimeout: 30 * time.Second,
 		ExpectContinueTimeout: 5 * time.Second,
 	}
+	// On js/wasm a custom dialer disables the browser's fetch-based transport,
+	// which is the only working network path there; the browser enforces the
+	// network policy instead. URL/header validation in mediaRoundTripper still
+	// applies.
+	if runtime.GOOS != "js" {
+		t.DialContext = SecureDialContext(allowLoopback)
+	}
+	return t
 }
 
 func mediaCheckRedirect(origins []string, enforceOrigins, allowLoopback bool) func(*http.Request, []*http.Request) error {
