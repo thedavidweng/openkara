@@ -1026,3 +1026,74 @@ func TestAMLLCleanEmptyAlbumSearchAllowsAlbumlessFallback(t *testing.T) {
 		t.Fatalf("clean empty album search should allow the album-less match, got %+v", item)
 	}
 }
+
+func TestUpgradePublishesCurrentOffsetAfterConcurrentEdit(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("content-type", "application/json")
+		switch r.URL.Path {
+		case "/v1/lyrics/search":
+			fmt.Fprint(w, `{"status":200,"data":{"items":[{"id":1,"filename":"a.ttml","musicNames":["Song"],"artistNames":["Artist"]}]}}`)
+		case "/v1/lyrics/get":
+			fmt.Fprintf(w, `{"status":200,"data":{"id":1,"musicNames":["Song"],"artistNames":["Artist"],"lyrics":"%s"}}`, quotedTestTTML("hello"))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+
+	service := newLyricsService(t, server.URL)
+	ctx := context.Background()
+	if err := EnsureSongForTest(ctx, service.DB(), "song1", "x.mp3", "Song", "Artist", 180000); err != nil {
+		t.Fatal(err)
+	}
+	if err := service.upsert(ctx, "song1", "[00:01.00]hello", model.LyricsSourceLRCLib, 0, nil); err != nil {
+		t.Fatal(err)
+	}
+
+	var publishedMu sync.Mutex
+	var published []model.LyricsDocument
+	service.onUpdate = func(update Update) {
+		if update.Lyrics == nil {
+			return
+		}
+		publishedMu.Lock()
+		published = append(published, *update.Lyrics)
+		publishedMu.Unlock()
+	}
+	// A timing edit lands inside the upgrade's own mutation notification —
+	// after the write commits but before it publishes.
+	var editDone atomic.Bool
+	service.onMutation = func() {
+		if editDone.CompareAndSwap(false, true) {
+			if err := service.SetOffset(ctx, "song1", 500); err != nil {
+				t.Errorf("concurrent SetOffset: %v", err)
+			}
+		}
+	}
+
+	entry, err := service.cacheEntry(ctx, "song1")
+	if err != nil || entry == nil {
+		t.Fatalf("missing cache entry: %+v err=%v", entry, err)
+	}
+	song, err := service.song(ctx, "song1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	upgraded, _, err := service.upgradeWordTimed(ctx, song, entry)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if upgraded == nil {
+		t.Fatal("upgrade did not produce word-timed lyrics")
+	}
+
+	publishedMu.Lock()
+	defer publishedMu.Unlock()
+	if len(published) == 0 {
+		t.Fatal("upgrade published nothing")
+	}
+	last := published[len(published)-1]
+	if last.OffsetMS != 500 {
+		t.Fatalf("published document offset = %d, want the concurrent edit's 500", last.OffsetMS)
+	}
+}

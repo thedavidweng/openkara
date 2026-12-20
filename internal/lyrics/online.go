@@ -210,14 +210,21 @@ func (s *Service) upgradeWordTimed(ctx context.Context, song songRow, entry *cac
 	if !updated {
 		return nil, nil, nil
 	}
-	if doc, err := documentFromRaw(song.hash, raw, &source, offset); err == nil {
-		s.setMemCache(song.hash, memLyricsEntry{
-			doc:                doc,
-			fetchedAt:          fetchedAt,
-			source:             source,
-			wordTimedCheckedAt: nil,
-		})
-		s.publish(song.hash, &doc)
+	// Fill the cache and publish what SQLite actually holds now rather than
+	// the pre-write document: a timing edit landing between the write and
+	// this step must not be overwritten on consumers by the older offset.
+	if current, readErr := s.cacheEntry(ctx, song.hash); readErr == nil && current != nil {
+		currentSource := ipcSource(current.source)
+		if doc, err := documentFromRaw(song.hash, current.raw, &currentSource, current.offsetMS); err == nil {
+			s.setMemCache(song.hash, memLyricsEntry{
+				doc:                doc,
+				fetchedAt:          current.fetchedAt,
+				source:             currentSource,
+				wordTimedCheckedAt: current.wordTimedCheckedAt,
+			})
+			s.publish(song.hash, &doc)
+		}
+
 	}
 	return &cachedLyrics{raw: raw, source: dbSource(source), offsetMS: offset, fetchedAt: fetchedAt}, nil, nil
 }
