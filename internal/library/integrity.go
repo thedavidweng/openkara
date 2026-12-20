@@ -279,9 +279,15 @@ func (s *Service) RemoveMissingLibraryEntries(ctx context.Context, hashes []stri
 			}()
 		}
 		wg.Wait()
+		if err := ctx.Err(); err != nil {
+			return result, err
+		}
 		if firstErr != nil {
 			return result, firstErr
 		}
+	}
+	if err := ctx.Err(); err != nil {
+		return result, err
 	}
 
 	brokenHashes := make([]string, 0)

@@ -1906,3 +1906,84 @@ func TestRemoveMissingLibraryEntriesBoundedConcurrentRemoteChecks(t *testing.T) 
 		t.Fatalf("rows modified despite remote stat error: remaining=%d want=%d", len(remaining), len(wantSkipped))
 	}
 }
+
+func TestRemoveMissingLibraryEntriesCancelsWhileRemoteChecksQueued(t *testing.T) {
+	ctx := context.Background()
+	cfg, err := config.Open(filepath.Join(t.TempDir(), "config"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc, err := NewService(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = svc.Close() })
+	remoteRoot := filepath.Join(t.TempDir(), "remote")
+	if _, err := CreateRoot(remoteRoot); err != nil {
+		t.Fatal(err)
+	}
+	cachedDB := filepath.Join(remoteRoot, "openkara.db")
+	if err := cfg.Update(func(app *config.AppConfig) {
+		app.Libraries = append(app.Libraries, model.RegisteredLibrary{Kind: model.LibraryKindRemote, ID: "remote", DisplayName: "Remote", CachedDBPath: &cachedDB})
+		app.ActiveLibraryID = &app.Libraries[len(app.Libraries)-1].ID
+	}); err != nil {
+		t.Fatal(err)
+	}
+	_, db, err := svc.active()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	const total = maxRemoteExistsWorkers + 8
+	hashes := make([]string, total)
+	for i := 0; i < total; i++ {
+		h := fmt.Sprintf("song-%02d", i)
+		hashes[i] = h
+		rel := "media/" + h + ".mp3"
+		if err := db.UpsertSong(ctx, &model.Song{Hash: h, FilePath: &rel, AudioSourceKind: model.AudioSourceOriginal, ImportedAt: int64(i + 1)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	runCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+
+	started := make(chan struct{}, maxRemoteExistsWorkers)
+	release := make(chan struct{})
+	var checked atomic.Int32
+	svc.SetRemoteObjectExistsHook(func(_ context.Context, _ string, _ string) (bool, error) {
+		if checked.Add(1) <= maxRemoteExistsWorkers {
+			started <- struct{}{}
+			<-release
+		}
+		// Return missing with no error so workers only stop due to context cancellation
+		// on subsequent queued jobs without recording firstErr.
+		return false, nil
+	})
+
+	go func() {
+		for range maxRemoteExistsWorkers {
+			<-started
+		}
+		cancel()
+		close(release)
+	}()
+
+	res, err := svc.RemoveMissingLibraryEntries(runCtx, hashes)
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("expected context.Canceled, got %v", err)
+	}
+	if len(res.DeletedSongHashes) != 0 || len(res.SkippedSongHashes) != 0 {
+		t.Fatalf("expected empty result on cancellation, got deleted=%v skipped=%v", res.DeletedSongHashes, res.SkippedSongHashes)
+	}
+	if got := checked.Load(); got != maxRemoteExistsWorkers {
+		t.Fatalf("checked = %d, want %d (queued checks should not start after cancellation)", got, maxRemoteExistsWorkers)
+	}
+	remaining, err := db.ListSongs(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(remaining) != total {
+		t.Fatalf("rows modified despite cancellation: remaining=%d want=%d", len(remaining), total)
+	}
+}
