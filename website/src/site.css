@@ -54,6 +54,8 @@ body,
 html {
   background: var(--landing-bg);
   scroll-behavior: smooth;
+  /* Single scroll offset for all anchor, deep-link, and skip-link targets;
+     avoid adding target-level scroll-margin-top so offsets do not stack. */
   scroll-padding-top: calc(
     var(--site-header-height) + var(--site-header-scroll-clearance)
   );
