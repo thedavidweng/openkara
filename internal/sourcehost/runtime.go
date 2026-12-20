@@ -517,6 +517,9 @@ func (p *pluginRuntime) errorFromThrown(rt *moejs.Runtime, method string, thrown
 
 func (p *pluginRuntime) finishValue(rt *moejs.Runtime, call *pendingCall, value moejs.Value) {
 	if call.finished() {
+		// The caller already left (cancellation or deadline), but the module
+		// code did produce its final result here, so the call has settled.
+		call.settle()
 		return
 	}
 	raw, err := rt.AppendJSON(nil, value)

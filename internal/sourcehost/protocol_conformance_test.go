@@ -397,6 +397,44 @@ func TestProtocolCancelledCallsKeepTheirSlotUntilSettled(t *testing.T) {
 	}
 }
 
+func TestProtocolCancelledCallFreesSlotWhenItSettles(t *testing.T) {
+	source := conformanceSource(`
+  slow() { return new Promise(resolve => setTimeout(() => resolve({ok: true}), 30)); },
+  ping() { return {ok: true}; }
+`)
+	h := installConformanceSource(t, source, nil)
+	ctx, cancel := context.WithCancel(context.Background())
+	errs := make(chan error, 1)
+	go func() {
+		errs <- h.CallSource(ctx, "fixture", "slow", nil, nil)
+	}()
+	time.Sleep(10 * time.Millisecond)
+	cancel()
+	if err := <-errs; protocolErrorCode(t, err) != "cancelled" {
+		t.Fatalf("wrong cancellation error: %v", err)
+	}
+	// The promise settles shortly after the cancellation; the slot must be
+	// freed once it does rather than being held until shutdown.
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		h.mu.RLock()
+		runtime := h.runtimes["fixture"]
+		h.mu.RUnlock()
+		if runtime != nil && runtime.pendingCount.Load() == 0 {
+			return
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	h.mu.RLock()
+	runtime := h.runtimes["fixture"]
+	h.mu.RUnlock()
+	var got int64 = -1
+	if runtime != nil {
+		got = runtime.pendingCount.Load()
+	}
+	t.Fatalf("settled cancelled call never freed its slot: pending=%d", got)
+}
+
 func TestProtocolInFlightRequestLimit(t *testing.T) {
 	release := make(chan struct{})
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
