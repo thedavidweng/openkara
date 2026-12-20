@@ -235,8 +235,19 @@ func (d *DB) SearchSongs(ctx context.Context, query string) ([]model.Song, error
 	ORDER BY s.imported_at DESC, s.title COLLATE NOCASE ASC, s.hash ASC`, like, like, like, like)
 }
 
+func (d *DB) getSongStatement() (*sql.Stmt, error) {
+	d.getSongOnce.Do(func() {
+		d.getSongStmt, d.getSongErr = d.PrepareContext(context.Background(), `SELECT `+songColumns+` FROM songs WHERE hash = ? LIMIT 1`)
+	})
+	return d.getSongStmt, d.getSongErr
+}
+
 func (d *DB) GetSong(ctx context.Context, hash string) (*model.Song, error) {
-	song, err := scanSong(d.QueryRowContext(ctx, `SELECT `+songColumns+` FROM songs WHERE hash = ? LIMIT 1`, hash))
+	stmt, err := d.getSongStatement()
+	if err != nil {
+		return nil, err
+	}
+	song, err := scanSong(stmt.QueryRowContext(ctx, hash))
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}

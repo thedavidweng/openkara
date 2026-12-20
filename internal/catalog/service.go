@@ -82,8 +82,8 @@ type Service struct {
 	http               *http.Client
 	youtubeFetch       func(ctx context.Context, url string) (string, error)
 	artwork            *ArtworkCache
-	identities         map[string]streamIdentity
-	trackCache         map[string]model.StreamingTrack
+	identities         map[catalogKey]streamIdentity
+	trackCache         map[catalogKey]model.StreamingTrack
 	trackOrder         *insertionOrderRing
 	jobs               map[string]*importJob
 	jobSeq             uint64
@@ -134,7 +134,7 @@ func New(opts Options) (*Service, error) {
 		library:            opts.Library,
 		config:             opts.Config, http: opts.HTTP, youtubeFetch: opts.YouTubeFetch,
 		libraryDBs: map[string]libraryDatabaseHandle{},
-		identities: map[string]streamIdentity{}, trackCache: map[string]model.StreamingTrack{}, trackOrder: newInsertionOrderRing(trackMetadataCapacity), jobs: map[string]*importJob{},
+		identities: map[catalogKey]streamIdentity{}, trackCache: map[catalogKey]model.StreamingTrack{}, trackOrder: newInsertionOrderRing(trackMetadataCapacity), jobs: map[string]*importJob{},
 	}
 	s.artwork = NewArtworkCache(opts.ArtworkRoot, 20000, artworkClient)
 	s.artwork.allowLoopback = opts.AllowLoopbackHTTP
@@ -162,7 +162,14 @@ func (s *Service) validateMediaRequest(sourceID, rawURL string, headers map[stri
 	return sourcehost.ValidateMediaRequest(rawURL, headers, nil, false, s.allowLoopbackHTTP)
 }
 
-func key(sourceID, remoteID string) string { return sourceID + "\x00" + remoteID }
+type catalogKey struct {
+	sourceID string
+	remoteID string
+}
+
+func key(sourceID, remoteID string) catalogKey {
+	return catalogKey{sourceID: sourceID, remoteID: remoteID}
+}
 
 func (s *Service) Lyrics(ctx context.Context, sourceID, remoteTrackID string) (string, error) {
 	var answer struct {

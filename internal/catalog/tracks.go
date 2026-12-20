@@ -2,6 +2,7 @@ package catalog
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"strings"
@@ -156,7 +157,20 @@ func lookupIdentities(ctx context.Context, q sqlExecutor, sourceID string, remot
 		for _, id := range chunk {
 			args = append(args, id)
 		}
-		rows, err := q.QueryContext(ctx, `SELECT i.remote_track_id,i.song_hash FROM streaming_track_identities i JOIN songs s ON s.hash=i.song_hash WHERE i.source=? AND i.remote_track_id IN (`+sqlPlaceholders(len(chunk))+`)`, args...)
+		query := `SELECT remote_track_id,song_hash FROM streaming_track_identities WHERE source=? AND remote_track_id IN (` + sqlPlaceholders(len(chunk)) + `)`
+		var rows *sql.Rows
+		var err error
+		if preparer, ok := q.(interface {
+			PrepareOnce(context.Context, string) (*sql.Stmt, error)
+		}); ok {
+			var stmt *sql.Stmt
+			stmt, err = preparer.PrepareOnce(ctx, query)
+			if err == nil {
+				rows, err = stmt.QueryContext(ctx, args...)
+			}
+		} else {
+			rows, err = q.QueryContext(ctx, query, args...)
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -252,9 +266,11 @@ func (s *Service) hydrateImportedSongIDs(ctx context.Context, sourceID string, t
 			}
 		}
 	}
+	hydratedSongIDs := make([]string, len(tracks))
 	for i := range tracks {
 		if songID := found[tracks[i].RemoteTrackID]; songID != "" {
-			tracks[i].LibrarySongID = &songID
+			hydratedSongIDs[i] = songID
+			tracks[i].LibrarySongID = &hydratedSongIDs[i]
 		}
 	}
 }
