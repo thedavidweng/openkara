@@ -3,8 +3,6 @@ package remote
 import (
 	"context"
 	"errors"
-	"os"
-	"path/filepath"
 	"sort"
 	"strings"
 	"time"
@@ -73,185 +71,8 @@ func collectRemoteFiles(ctx context.Context, store Store) (map[string]ListedFile
 	return files, order, nil
 }
 
-var remoteAudioExtensions = map[string]bool{
-	"mp3": true, "flac": true, "wav": true, "ogg": true, "m4a": true,
-	"aac": true, "wma": true, "opus": true, "aiff": true, "aif": true,
-}
-
-func remoteFileExt(path string) string {
-	ext := strings.TrimPrefix(strings.ToLower(filepath.Ext(path)), ".")
-	return ext
-}
-
 func isRemoteAudioFile(path string) bool {
 	return strings.HasPrefix(path, "media/") && remoteAudioExtensions[remoteFileExt(path)]
-}
-
-func collectStemFiles(order []string) map[string]map[string]string {
-	out := map[string]map[string]string{}
-	for _, path := range order {
-		parts := strings.Split(path, "/")
-		if len(parts) != 3 || parts[0] != "stems" || !remoteAudioExtensions[remoteFileExt(path)] {
-			continue
-		}
-		stem := strings.TrimSuffix(parts[2], filepath.Ext(parts[2]))
-		if stem == "accompaniment" {
-			stem = "accomp"
-		}
-		switch stem {
-		case "vocals", "accomp", "drums", "bass", "other":
-		default:
-			continue
-		}
-		if out[parts[1]] == nil {
-			out[parts[1]] = map[string]string{}
-		}
-		if _, exists := out[parts[1]][stem]; !exists {
-			out[parts[1]][stem] = path
-		}
-	}
-	return out
-}
-
-func desiredStemEntry(hash string, files map[string]string, existing *cache.StemCacheEntry, now int64) *cache.StemCacheEntry {
-	vocals := files["vocals"]
-	if vocals == "" {
-		return nil
-	}
-	entry := &cache.StemCacheEntry{SongHash: hash, VocalsPath: vocals, SeparatedAt: now, ModelVariant: string(model.ModelVariantHtdemucs)}
-	if existing != nil {
-		entry.SeparatedAt = existing.SeparatedAt
-		entry.ModelVariant = existing.ModelVariant
-	}
-	if drums, bass, other := files["drums"], files["bass"], files["other"]; drums != "" && bass != "" && other != "" {
-		entry.DrumsPath = &drums
-		entry.BassPath = &bass
-		entry.OtherPath = &other
-		return entry
-	}
-	if files["accomp"] == "" {
-		return nil
-	}
-	entry.AccompPath = files["accomp"]
-	return entry
-}
-
-func sameStemEntry(a, b *cache.StemCacheEntry) bool {
-	if a == nil || b == nil {
-		return a == b
-	}
-	optionalEqual := func(x, y *string) bool {
-		if x == nil || y == nil {
-			return x == y
-		}
-		return *x == *y
-	}
-	return a.VocalsPath == b.VocalsPath && a.AccompPath == b.AccompPath && optionalEqual(a.DrumsPath, b.DrumsPath) && optionalEqual(a.BassPath, b.BassPath) && optionalEqual(a.OtherPath, b.OtherPath)
-}
-
-func localStemFile(root, portable string) bool {
-	if portable == "" {
-		return false
-	}
-	path := filepath.Join(root, filepath.FromSlash(portable))
-	info, err := os.Stat(path)
-	return err == nil && info.Mode().IsRegular() && info.Size() > 0
-}
-
-func stemPathListed(order []string, portable string) bool {
-	for _, objectPath := range order {
-		if objectPath == portable {
-			return true
-		}
-	}
-	return false
-}
-
-func stemPathAvailable(libraryRoot string, order []string, portable string) bool {
-	return localStemFile(libraryRoot, portable) || stemPathListed(order, portable)
-}
-
-func stemEntryPaths(entry *cache.StemCacheEntry) []string {
-	if entry == nil || entry.VocalsPath == "" {
-		return nil
-	}
-	paths := []string{entry.VocalsPath}
-	if entry.DrumsPath != nil && entry.BassPath != nil && entry.OtherPath != nil {
-		return append(paths, *entry.DrumsPath, *entry.BassPath, *entry.OtherPath)
-	}
-	if entry.AccompPath == "" {
-		return nil
-	}
-	return append(paths, entry.AccompPath)
-}
-
-func stemEntryHasUnpublishedLocalFiles(root string, entry *cache.StemCacheEntry, uploaded map[string]bool) bool {
-	paths := stemEntryPaths(entry)
-	if len(paths) == 0 {
-		return false
-	}
-	unpublished := false
-	for _, path := range paths {
-		if !localStemFile(root, path) {
-			return false
-		}
-		if !uploaded[path] {
-			unpublished = true
-		}
-	}
-	return unpublished
-}
-
-func reconcileStemRows(ctx context.Context, db *cache.DB, songs []model.Song, order []string, libraryRoot string, uploaded map[string]bool, mutation func()) (bool, error) {
-	stemFiles := collectStemFiles(order)
-	changed := false
-	now := time.Now().Unix()
-	for _, song := range songs {
-		existing, err := db.GetStems(ctx, song.Hash)
-		if err != nil {
-			return false, err
-		}
-		desired := desiredStemEntry(song.Hash, stemFiles[song.Hash], existing, now)
-		if desired == nil {
-			if existing != nil {
-				// A separation that finishes after the remote listing is absent from
-				// that listing. Its files are local and must not be deleted by stale
-				// remote state; publishing uploads them instead.
-				if stemEntryHasUnpublishedLocalFiles(libraryRoot, existing, uploaded) {
-					continue
-				}
-				if err := db.DeleteStems(ctx, song.Hash); err != nil {
-					return false, err
-				}
-				if mutation != nil {
-					mutation()
-				}
-				changed = true
-			}
-			continue
-		}
-		if !sameStemEntry(existing, desired) {
-			if existing != nil && existing.AccompPath != "" && existing.DrumsPath == nil && existing.BassPath == nil && existing.OtherPath == nil && desired.DrumsPath != nil {
-				// Optional objects left by an earlier four-stem separation must not
-				// resurrect that row after the authoritative record was downgraded.
-				// Keep the two-stem row only while both of its files remain usable.
-				if stemPathAvailable(libraryRoot, order, existing.VocalsPath) && stemPathAvailable(libraryRoot, order, existing.AccompPath) {
-					continue
-				}
-			}
-			if stemEntryHasUnpublishedLocalFiles(libraryRoot, existing, uploaded) {
-				continue
-			}
-			if err := db.UpsertStems(ctx, *desired); err != nil {
-				return false, err
-			}
-			if mutation != nil {
-				mutation()
-			}
-			changed = true
-		}
-	}
-	return changed, nil
 }
 
 // markRuntimeLocalMutation durably records a commit made directly in the
@@ -266,7 +87,7 @@ func (s *Service) markRuntimeLocalMutation(rt *libraryRuntime) {
 	}
 	rt.state.MutationSeq++
 	rt.state.Dirty = true
-	_ = saveState(s.statePath(rt.library.ID), rt.state)
+	_ = s.writeStateJournalLocked(rt, critical)
 	rt.mu.Unlock()
 }
 

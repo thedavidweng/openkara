@@ -1,0 +1,226 @@
+package remote
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/thedavidweng/openkara/internal/cache"
+	"github.com/thedavidweng/openkara/internal/model"
+)
+
+var remoteAudioExtensions = map[string]bool{
+	"mp3": true, "flac": true, "wav": true, "ogg": true, "m4a": true,
+	"aac": true, "wma": true, "opus": true, "aiff": true, "aif": true,
+}
+
+func remoteFileExt(path string) string {
+	ext := strings.TrimPrefix(strings.ToLower(filepath.Ext(path)), ".")
+	return ext
+}
+
+type remoteStemFiles struct {
+	vocals string
+	accomp string
+	drums  string
+	bass   string
+	other  string
+}
+
+func collectStemFiles(order []string) map[string]remoteStemFiles {
+	out := make(map[string]remoteStemFiles, len(order)/2)
+	for _, path := range order {
+		if !strings.HasPrefix(path, "stems/") || !remoteAudioExtensions[remoteFileExt(path)] {
+			continue
+		}
+		rest := strings.TrimPrefix(path, "stems/")
+		slash := strings.IndexByte(rest, '/')
+		if slash <= 0 || strings.IndexByte(rest[slash+1:], '/') >= 0 {
+			continue
+		}
+		filename := rest[slash+1:]
+		stem := strings.TrimSuffix(filename, filepath.Ext(filename))
+		entry := out[rest[:slash]]
+		switch stem {
+		case "vocals":
+			if entry.vocals == "" {
+				entry.vocals = path
+			}
+		case "accompaniment":
+			if entry.accomp == "" {
+				entry.accomp = path
+			}
+		case "accomp":
+			if entry.accomp == "" {
+				entry.accomp = path
+			}
+		case "drums":
+			if entry.drums == "" {
+				entry.drums = path
+			}
+		case "bass":
+			if entry.bass == "" {
+				entry.bass = path
+			}
+		case "other":
+			if entry.other == "" {
+				entry.other = path
+			}
+		default:
+			continue
+		}
+		out[rest[:slash]] = entry
+	}
+	return out
+}
+
+func desiredStemEntry(hash string, files remoteStemFiles, existing *cache.StemCacheEntry, now int64) *cache.StemCacheEntry {
+	vocals := files.vocals
+	if vocals == "" {
+		return nil
+	}
+	entry := &cache.StemCacheEntry{SongHash: hash, VocalsPath: vocals, SeparatedAt: now, ModelVariant: string(model.ModelVariantHtdemucs)}
+	if existing != nil {
+		entry.SeparatedAt = existing.SeparatedAt
+		entry.ModelVariant = existing.ModelVariant
+	}
+	if drums, bass, other := files.drums, files.bass, files.other; drums != "" && bass != "" && other != "" {
+		entry.DrumsPath = &drums
+		entry.BassPath = &bass
+		entry.OtherPath = &other
+		return entry
+	}
+	if files.accomp == "" {
+		return nil
+	}
+	entry.AccompPath = files.accomp
+	return entry
+}
+
+func sameStemEntry(a, b *cache.StemCacheEntry) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	optionalEqual := func(x, y *string) bool {
+		if x == nil || y == nil {
+			return x == y
+		}
+		return *x == *y
+	}
+	return a.VocalsPath == b.VocalsPath && a.AccompPath == b.AccompPath && optionalEqual(a.DrumsPath, b.DrumsPath) && optionalEqual(a.BassPath, b.BassPath) && optionalEqual(a.OtherPath, b.OtherPath)
+}
+
+func localStemFile(root, portable string) bool {
+	if portable == "" {
+		return false
+	}
+	path := filepath.Join(root, filepath.FromSlash(portable))
+	info, err := os.Stat(path)
+	return err == nil && info.Mode().IsRegular() && info.Size() > 0
+}
+
+func stemPathListed(listed map[string]bool, portable string) bool {
+	return listed[portable]
+}
+
+func stemPathAvailable(libraryRoot string, listed map[string]bool, portable string) bool {
+	return localStemFile(libraryRoot, portable) || stemPathListed(listed, portable)
+}
+
+func stemEntryPaths(entry *cache.StemCacheEntry) []string {
+	if entry == nil || entry.VocalsPath == "" {
+		return nil
+	}
+	paths := []string{entry.VocalsPath}
+	if entry.DrumsPath != nil && entry.BassPath != nil && entry.OtherPath != nil {
+		return append(paths, *entry.DrumsPath, *entry.BassPath, *entry.OtherPath)
+	}
+	if entry.AccompPath == "" {
+		return nil
+	}
+	return append(paths, entry.AccompPath)
+}
+
+func stemEntryHasUnpublishedLocalFiles(root string, entry *cache.StemCacheEntry, uploaded map[string]bool) bool {
+	paths := stemEntryPaths(entry)
+	if len(paths) == 0 {
+		return false
+	}
+	unpublished := false
+	for _, path := range paths {
+		if !localStemFile(root, path) {
+			return false
+		}
+		if !uploaded[path] {
+			unpublished = true
+		}
+	}
+	return unpublished
+}
+
+func reconcileStemRows(ctx context.Context, db *cache.DB, songs []model.Song, order []string, libraryRoot string, uploaded map[string]bool, mutation func()) (bool, error) {
+	stemFiles := collectStemFiles(order)
+	listed := make(map[string]bool, len(order))
+	for _, objectPath := range order {
+		listed[objectPath] = true
+	}
+	stemRows, err := db.ListStems(ctx)
+	if err != nil {
+		return false, err
+	}
+	existingRows := make(map[string]cache.StemCacheEntry, len(stemRows))
+	for _, row := range stemRows {
+		existingRows[row.SongHash] = row
+	}
+	changed := false
+	now := time.Now().Unix()
+	for _, song := range songs {
+		var existing *cache.StemCacheEntry
+		if row, ok := existingRows[song.Hash]; ok {
+			row := row
+			existing = &row
+		}
+		desired := desiredStemEntry(song.Hash, stemFiles[song.Hash], existing, now)
+		if desired == nil {
+			if existing != nil {
+				// A separation that finishes after the remote listing is absent from
+				// that listing. Its files are local and must not be deleted by stale
+				// remote state; publishing uploads them instead.
+				if stemEntryHasUnpublishedLocalFiles(libraryRoot, existing, uploaded) {
+					continue
+				}
+				if err := db.DeleteStems(ctx, song.Hash); err != nil {
+					return false, err
+				}
+				if mutation != nil {
+					mutation()
+				}
+				changed = true
+			}
+			continue
+		}
+		if !sameStemEntry(existing, desired) {
+			if existing != nil && existing.AccompPath != "" && existing.DrumsPath == nil && existing.BassPath == nil && existing.OtherPath == nil && desired.DrumsPath != nil {
+				// Optional objects left by an earlier four-stem separation must not
+				// resurrect that row after the authoritative record was downgraded.
+				// Keep the two-stem row only while both of its files remain usable.
+				if stemPathAvailable(libraryRoot, listed, existing.VocalsPath) && stemPathAvailable(libraryRoot, listed, existing.AccompPath) {
+					continue
+				}
+			}
+			if stemEntryHasUnpublishedLocalFiles(libraryRoot, existing, uploaded) {
+				continue
+			}
+			if err := db.UpsertStems(ctx, *desired); err != nil {
+				return false, err
+			}
+			if mutation != nil {
+				mutation()
+			}
+			changed = true
+		}
+	}
+	return changed, nil
+}
