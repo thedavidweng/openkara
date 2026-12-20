@@ -172,13 +172,14 @@ func NewRuntime(ctx context.Context, opts RuntimeOptions) (*Runtime, error) {
 		log.Printf("openkara: could not remove retired streaming source credentials: %v", err)
 	}
 	catalogSvc, err := catalog.New(catalog.Options{
-		DataRoot:    filepath.Join(appDataDir, "catalog"),
-		ArtworkRoot: filepath.Join(appDataDir, config.SourceArtworkDirName),
-		Source:      host,
-		Host:        host,
-		MediaClient: host,
-		Library:     librarySvc,
-		Config:      cfg,
+		DataRoot:          filepath.Join(appDataDir, "catalog"),
+		ArtworkRoot:       filepath.Join(appDataDir, config.SourceArtworkDirName),
+		Source:            host,
+		Host:              host,
+		MediaClient:       host,
+		Library:           librarySvc,
+		Config:            cfg,
+		AllowLoopbackHTTP: opts.AllowLoopbackHTTP,
 	})
 	if err != nil {
 		return fail(err)

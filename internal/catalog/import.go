@@ -399,7 +399,11 @@ func (s *Service) ensureImportPlaylist(ctx context.Context, job *importJob) stri
 }
 
 func (s *Service) addSongToImportPlaylist(ctx context.Context, job *importJob, songID string) {
-	playlistID := s.ensureImportPlaylist(ctx, job)
+	// The song has already been committed to the library when this runs. Keep
+	// the short playlist writes alive even if the import was cancelled while
+	// optional metadata such as artwork was still being fetched.
+	writeCtx := context.WithoutCancel(ctx)
+	playlistID := s.ensureImportPlaylist(writeCtx, job)
 	if playlistID == "" {
 		return
 	}
@@ -407,7 +411,7 @@ func (s *Service) addSongToImportPlaylist(ctx context.Context, job *importJob, s
 	if err != nil {
 		return
 	}
-	err = db.WithTx(ctx, func(tx *sql.Tx) error { return addSongToPlaylistTx(ctx, tx, playlistID, songID) })
+	err = db.WithTx(writeCtx, func(tx *sql.Tx) error { return addSongToPlaylistTx(writeCtx, tx, playlistID, songID) })
 	if err == nil && s.hooks.LibraryChanged != nil {
 		s.hooks.LibraryChanged("streaming-import-playlist")
 	}
@@ -565,7 +569,7 @@ func (s *Service) processDownloadedImport(ctx context.Context, job *importJob, t
 
 func (s *Service) importFailure(job *importJob, track model.StreamingTrack, err error) (bool, error) {
 	reason := model.StreamingImportFailureImportFailed
-	if errors.Is(err, context.Canceled) {
+	if errors.Is(err, context.Canceled) || job.isCancelled() {
 		reason = model.StreamingImportFailureCancelled
 	}
 	s.failTrack(job, track, reason)
@@ -635,7 +639,10 @@ func (s *Service) runJob(ctx context.Context, job *importJob, start int, overwri
 			break
 		}
 		cont, err := s.processImportTrack(jobCtx, job, job.items[i], overwrite)
-		if err != nil && !errors.Is(err, context.Canceled) {
+		if err != nil {
+			if errors.Is(err, context.Canceled) || job.isCancelled() {
+				break
+			}
 			job.mu.Lock()
 			job.phase = "completed"
 			job.mu.Unlock()
