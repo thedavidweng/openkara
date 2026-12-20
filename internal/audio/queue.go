@@ -441,6 +441,31 @@ func queueOp(ctx context.Context, ok bool, err error) error {
 func (e *Engine) SetQueueOrder(ctx context.Context, entryIDs []string) error {
 	return queueOp(ctx, e.QueueCoordinator.SetOrder(entryIDs), errors.New("audio: queue order does not match the current entries"))
 }
+func (e *Engine) streamingMediaClient(sourceID string) (*http.Client, error) {
+	if e.streamingMediaClientProvider != nil {
+		return e.streamingMediaClientProvider.MediaClient(sourceID)
+	}
+	e.defaultStreamingMediaOnce.Do(func() {
+		e.defaultStreamingMediaClient = newDefaultStreamingMediaClient()
+	})
+	return e.defaultStreamingMediaClient, nil
+}
+
+func (e *Engine) validatedPreviewHeaders(sourceID, rawURL string, headers map[string]string) (http.Header, error) {
+	if e.streamingMediaClientProvider != nil {
+		if validator, ok := e.streamingMediaClientProvider.(streamingMediaRequestValidator); ok {
+			if err := validator.ValidateMediaRequest(sourceID, rawURL, headers); err != nil {
+				return nil, err
+			}
+		} else if err := validateMediaHeaders(headers); err != nil {
+			return nil, err
+		}
+	} else if err := validateDefaultMediaRequest(rawURL, headers); err != nil {
+		return nil, err
+	}
+	return e.previewHeaders(headers), nil
+}
+
 func (e *Engine) previewHeaders(headers map[string]string) http.Header {
 	out := http.Header{}
 	for key, value := range headers {
@@ -463,7 +488,11 @@ func (e *Engine) refreshStreamingPreview(ctx context.Context, sourceID, remoteTr
 	if preview.ExpiresAtMs > 0 && time.Now().UnixMilli() >= preview.ExpiresAtMs {
 		return HTTPRangeRefresh{}, errors.New("audio: streaming preview URL has expired")
 	}
-	return HTTPRangeRefresh{URL: preview.StreamURL, Headers: e.previewHeaders(preview.Headers)}, nil
+	headers, err := e.validatedPreviewHeaders(sourceID, preview.StreamURL, preview.Headers)
+	if err != nil {
+		return HTTPRangeRefresh{}, err
+	}
+	return HTTPRangeRefresh{URL: preview.StreamURL, Headers: headers}, nil
 }
 
 func (e *Engine) publishStreamSkipped(songID, title string, cause error) {
@@ -502,8 +531,16 @@ func (e *Engine) decodeStreamingPreview(ctx context.Context, preview model.Strea
 	if streamingPreviewExpired(preview) {
 		return nil, errors.New("audio: streaming preview URL has expired")
 	}
+	client, err := e.streamingMediaClient(preview.SourceID)
+	if err != nil {
+		return nil, err
+	}
+	headers, err := e.validatedPreviewHeaders(preview.SourceID, preview.StreamURL, preview.Headers)
+	if err != nil {
+		return nil, err
+	}
 	songID := model.StreamingQueueID(preview.SourceID, preview.RemoteTrackID)
-	options := HTTPRangeOptions{Client: http.DefaultClient, Headers: e.previewHeaders(preview.Headers)}
+	options := HTTPRangeOptions{Client: client, Headers: headers}
 	if allowRefresh && e.streamingPreviewResolver != nil {
 		sourceID, remoteTrackID := preview.SourceID, preview.RemoteTrackID
 		options.RefreshURL = func(ctx context.Context) (HTTPRangeRefresh, error) {

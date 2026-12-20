@@ -49,6 +49,7 @@ type Host struct {
 	refreshMu          sync.Mutex
 	dataRoot           string
 	http               HTTPDoer
+	mediaTransport     *http.Transport
 	credentials        credentials.Store
 	onSignIn           func(model.StreamingSession)
 	onSnapshot         func(model.StreamingSource)
@@ -68,10 +69,14 @@ func New(opts Options) (*Host, error) {
 	if opts.Credentials == nil {
 		opts.Credentials = credentials.NewMemoryStore()
 	}
+	mediaTransport := newMediaTransport(opts.AllowLoopbackHTTP)
 	if opts.HTTP == nil {
-		opts.HTTP = &http.Client{Timeout: 10 * time.Second}
+		opts.HTTP = &http.Client{
+			Timeout:   10 * time.Second,
+			Transport: mediaTransport,
+		}
 	}
-	h := &Host{dataRoot: opts.DataRoot, http: opts.HTTP, credentials: opts.Credentials, loopback: opts.AllowLoopbackHTTP, runtimes: map[string]*pluginRuntime{}, installCancels: map[string]context.CancelFunc{}, installingPackages: map[string]installingPackage{}, installProgress: map[string]model.InstallProgress{}}
+	h := &Host{dataRoot: opts.DataRoot, http: opts.HTTP, mediaTransport: mediaTransport, credentials: opts.Credentials, loopback: opts.AllowLoopbackHTTP, runtimes: map[string]*pluginRuntime{}, installCancels: map[string]context.CancelFunc{}, installingPackages: map[string]installingPackage{}, installProgress: map[string]model.InstallProgress{}}
 	for _, dir := range []string{"packages", "source-storage"} {
 		if err := os.MkdirAll(filepath.Join(opts.DataRoot, dir), 0o755); err != nil {
 			return nil, err

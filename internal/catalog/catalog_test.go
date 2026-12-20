@@ -109,7 +109,7 @@ func catalogFixture(t *testing.T, media http.Handler) (*Service, *fakeSource, *f
 		return map[string]any{"kind": "media", "media": map[string]any{"url": mediaServer.URL + "/media.bin", "headers": map[string]string{}, "file_extension": "bin"}}, nil
 	}
 	library := &fakeLibrary{}
-	service, err := New(Options{DataRoot: t.TempDir(), Source: source, Host: fakeHost{sources: []model.StreamingSource{{SourceID: "fixture", Enabled: true, State: model.SourceReady}}}, Library: library})
+	service, err := New(Options{DataRoot: t.TempDir(), Source: source, Host: fakeHost{sources: []model.StreamingSource{{SourceID: "fixture", Enabled: true, State: model.SourceReady}}}, Library: library, AllowLoopbackHTTP: true})
 	if err != nil {
 		t.Fatal(err)
 	}
