@@ -237,7 +237,7 @@ func playlistHeader(store *appstate.Store, theme uikit.Theme) {
 	})
 }
 
-func librarySection(store *appstate.Store, theme uikit.Theme, libraryFilter *ui.Signal[string]) {
+func librarySection(store *appstate.Store, theme uikit.Theme, libraryFilter *ui.Signal[string], libraryIndex *LibraryIndex) {
 	ui.Dynamic(func() {
 		if store.ActivePlaylistID.Get() != "" {
 			return
@@ -250,7 +250,9 @@ func librarySection(store *appstate.Store, theme uikit.Theme, libraryFilter *ui.
 				libraryFilter.Set("all")
 				activateContentView(store, appstate.ViewLibrary, "", "")
 			})
-			separated := len(filterSongs(store.Songs.Get(), func(song model.Song) bool { return songSeparated(store, song) }))
+			libraryIndex.UpdateSongs(store.Songs.Get())
+			libraryIndex.UpdateSeparations(store.SeparationProgress.Get())
+			separated := libraryIndex.SeparatedCount()
 			navRow(theme, checkCircleSVG, theme.Accent, tr(store, "sidebar.separated"), fmt.Sprint(separated), libraryActive && libraryFilter.Get() == "separated", nil, func() {
 				libraryFilter.Set("separated")
 				activateContentView(store, appstate.ViewLibrary, "", "")
@@ -278,7 +280,7 @@ func sortSelector(store *appstate.Store, theme uikit.Theme) ui.Element {
 	})
 }
 
-func localMusicSection(store *appstate.Store, theme uikit.Theme, playlistTracks *ui.Signal[map[string][]string], libraryFilter *ui.Signal[string]) {
+func localMusicSection(store *appstate.Store, theme uikit.Theme, playlistTracks *ui.Signal[map[string][]string], libraryFilter *ui.Signal[string], libraryIndex *LibraryIndex) {
 	ui.Column().Style(s.Grow(1), s.MinHeight(0.01), s.Overflow(s.Clip), s.Padding(0, 8), s.Margin(16, 0, 0, 0)).Children(func() {
 		ui.Show(func() bool { return store.ActivePlaylistID.Get() == "" }, func() {
 			ui.Row().Style(s.Align(s.Center), s.Gap(4), s.Padding(0, 2, 4, 8), s.NoShrink(true)).Children(func() {
@@ -286,13 +288,14 @@ func localMusicSection(store *appstate.Store, theme uikit.Theme, playlistTracks 
 				sortSelector(store, theme)
 			})
 		})
-		songList(store, theme, playlistTracks, libraryFilter)
+		songList(store, theme, playlistTracks, libraryFilter, libraryIndex)
 	})
 }
 
 // Sidebar renders the resizable library navigation column.
 func Sidebar(store *appstate.Store) ui.Element {
 	theme := uikit.AdaptiveTheme()
+	libraryIndex := NewLibraryIndex()
 	playlistTracks := ui.NewSignalFunc(map[string][]string{}, nil)
 	libraryFilter := ui.NewSignal("all")
 	root := ui.Row().Label(tr(store, "a11y.sidebar"))
@@ -311,10 +314,10 @@ func Sidebar(store *appstate.Store) ui.Element {
 		ui.Column().Style(s.Grow(1), s.MinWidth(0.01), s.Height(s.Percent(100))).Children(func() {
 			searchBox(store, theme)
 			playlistHeader(store, theme)
-			librarySection(store, theme, libraryFilter)
+			librarySection(store, theme, libraryFilter, libraryIndex)
 			streamingSourceRows(store, theme)
 			playlistRows(store, theme, playlistTracks)
-			localMusicSection(store, theme, playlistTracks, libraryFilter)
+			localMusicSection(store, theme, playlistTracks, libraryFilter, libraryIndex)
 			separationTaskBar(store, theme)
 		})
 
