@@ -452,15 +452,11 @@ func (p *pluginRuntime) call(ctx context.Context, method string, params any, con
 		// settle() disarms them.
 		if ctxDone := ctx.Done(); ctxDone != nil {
 			call.stopCancel = context.AfterFunc(ctx, func() {
-				// The cancellation is delivered through the event loop so it
-				// stays FIFO-ordered behind invokes already submitted: a call
-				// whose module code started keeps its slot until the code
-				// settles, exactly like one that was never cancelled.
-				if !p.loop.RunOnLoop(func(rt *moejs.Runtime) {
-					call.finishWithoutSettling(protoErr("cancelled"))
-				}) {
-					call.finishWithoutSettling(protoErr("cancelled"))
-				}
+				// Direct, not through the event loop: a runaway invoke
+				// blocking the loop must still unblock its caller, and the
+				// caller-visible result is independent of module execution,
+				// which settles and frees the slot on its own.
+				call.finishWithoutSettling(protoErr("cancelled"))
 			})
 		}
 		call.watchdog = time.AfterFunc(deadline, func() {
