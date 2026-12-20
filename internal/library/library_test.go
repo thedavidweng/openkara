@@ -2123,3 +2123,33 @@ func TestRotationStateCacheAndInvalidation(t *testing.T) {
 		t.Fatalf("first library rotation after switch back = %+v, err = %v", got, err)
 	}
 }
+
+func TestDeleteSongsAnnouncesMutationBeforeAndAfterRowDeletion(t *testing.T) {
+	ctx := context.Background()
+	svc, _ := testService(t)
+	_, db, err := svc.active()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.UpsertSong(ctx, &model.Song{Hash: "delete-me", ImportedAt: 1}); err != nil {
+		t.Fatal(err)
+	}
+	rowPresentAtMutation := make([]bool, 0, 2)
+	svc.SetMutationHook(func(string) {
+		song, err := db.GetSong(ctx, "delete-me")
+		rowPresentAtMutation = append(rowPresentAtMutation, err == nil && song != nil)
+	})
+	result, err := svc.DeleteSongs(ctx, []string{"delete-me"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.DeletedSongIDs) != 1 || len(rowPresentAtMutation) < 2 {
+		t.Fatalf("delete result %+v mutation row states %v", result, rowPresentAtMutation)
+	}
+	if !rowPresentAtMutation[0] {
+		t.Fatal("mutation was not announced before the first row deletion")
+	}
+	if rowPresentAtMutation[len(rowPresentAtMutation)-1] {
+		t.Fatal("mutation was not announced after the row deletion committed")
+	}
+}
