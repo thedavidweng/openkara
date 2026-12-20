@@ -156,7 +156,7 @@ func lookupIdentities(ctx context.Context, q sqlExecutor, sourceID string, remot
 		for _, id := range chunk {
 			args = append(args, id)
 		}
-		rows, err := q.QueryContext(ctx, `SELECT remote_track_id,song_hash FROM streaming_track_identities WHERE source=? AND remote_track_id IN (`+sqlPlaceholders(len(chunk))+`)`, args...)
+		rows, err := q.QueryContext(ctx, `SELECT i.remote_track_id,i.song_hash FROM streaming_track_identities i JOIN songs s ON s.hash=i.song_hash WHERE i.source=? AND i.remote_track_id IN (`+sqlPlaceholders(len(chunk))+`)`, args...)
 		if err != nil {
 			return nil, err
 		}
@@ -175,6 +175,37 @@ func lookupIdentities(ctx context.Context, q sqlExecutor, sourceID string, remot
 	return out, nil
 }
 
+func lookupExistingSongIDs(ctx context.Context, q sqlExecutor, songIDs []string) (map[string]bool, error) {
+	out := make(map[string]bool, len(songIDs))
+	if len(songIDs) == 0 {
+		return out, nil
+	}
+	const chunkSize = 200
+	for start := 0; start < len(songIDs); start += chunkSize {
+		chunk := songIDs[start:min(start+chunkSize, len(songIDs))]
+		args := make([]any, len(chunk))
+		for i, id := range chunk {
+			args[i] = id
+		}
+		rows, err := q.QueryContext(ctx, `SELECT hash FROM songs WHERE hash IN (`+sqlPlaceholders(len(chunk))+`)`, args...)
+		if err != nil {
+			return nil, err
+		}
+		for rows.Next() {
+			var songID string
+			if err := rows.Scan(&songID); err != nil {
+				_ = rows.Close()
+				return nil, err
+			}
+			out[songID] = true
+		}
+		if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+			return nil, err
+		}
+	}
+	return out, nil
+}
+
 func (s *Service) hydrateImportedSongIDs(ctx context.Context, sourceID string, tracks []model.StreamingTrack) {
 	if len(tracks) == 0 {
 		return
@@ -184,18 +215,43 @@ func (s *Service) hydrateImportedSongIDs(ctx context.Context, sourceID string, t
 		ids[i] = track.RemoteTrackID
 	}
 	found := map[string]string{}
-	if db, _, err := s.openLibraryDatabase(); err == nil {
+	db, _, dbErr := s.openLibraryDatabase()
+	if dbErr == nil {
 		if identities, lookupErr := lookupIdentities(ctx, db, sourceID, ids); lookupErr == nil {
 			found = identities
 		}
 	}
+	memory := map[string]string{}
 	s.mu.Lock()
 	for _, id := range ids {
 		if identity, ok := s.identities[key(sourceID, id)]; ok && identity.SongID != "" {
-			found[id] = identity.SongID
+			memory[id] = identity.SongID
 		}
 	}
 	s.mu.Unlock()
+	if len(memory) > 0 {
+		songIDs := make([]string, 0, len(memory))
+		seenSongIDs := make(map[string]bool, len(memory))
+		for _, songID := range memory {
+			if !seenSongIDs[songID] {
+				seenSongIDs[songID] = true
+				songIDs = append(songIDs, songID)
+			}
+		}
+		existing := map[string]bool{}
+		validated := false
+		if dbErr == nil {
+			if foundSongs, lookupErr := lookupExistingSongIDs(ctx, db, songIDs); lookupErr == nil {
+				existing = foundSongs
+				validated = true
+			}
+		}
+		for id, songID := range memory {
+			if !validated || existing[songID] {
+				found[id] = songID
+			}
+		}
+	}
 	for i := range tracks {
 		if songID := found[tracks[i].RemoteTrackID]; songID != "" {
 			tracks[i].LibrarySongID = &songID

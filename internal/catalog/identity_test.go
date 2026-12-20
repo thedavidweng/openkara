@@ -45,3 +45,19 @@ func TestFindSongUsesOpenLibraryDatabase(t *testing.T) {
 		t.Fatalf("wrong song %q", song.Hash)
 	}
 }
+
+func TestTracksFromDoesNotHydrateDeletedSongFromMemory(t *testing.T) {
+	ctx := context.Background()
+	service, db := benchmarkCatalogService(t, 1)
+	service.storeImportedSongID(ctx, db, "bench", "remote-0", "song-00000", "sha")
+	if err := db.DeleteSongRows(ctx, []string{"song-00000"}); err != nil {
+		t.Fatal(err)
+	}
+	tracks, err := service.tracksFrom(ctx, "bench", []pluginTrack{{ID: "remote-0", Title: "One", Artists: []string{"Artist"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tracks[0].LibrarySongID != nil {
+		t.Fatalf("deleted song was hydrated from memory: %#v", tracks[0].LibrarySongID)
+	}
+}
