@@ -1847,22 +1847,22 @@ func TestLyricsWordRomanTransitionsKeepScrollMounted(t *testing.T) {
 	store.LyricsRomanization.Set(true)
 	store.LyricsBlur.Set(true)
 
-	r1, r2, r3, r4 := "kimi", "no", "uta", "wo"
+	r1, r2, r3, r4 := "nait", "sawng", "lait", "vois"
 	lines := []model.LyricLine{
 		{
 			TimeMS: 1000,
-			Text:   "君の",
+			Text:   "night song",
 			Words: []model.LyricWord{
-				{TimeMS: 1000, EndMS: 1500, Text: "君", Roman: &r1},
-				{TimeMS: 1500, EndMS: 2000, Text: "の", Roman: &r2},
+				{TimeMS: 1000, EndMS: 1500, Text: "night", Roman: &r1},
+				{TimeMS: 1500, EndMS: 2000, Text: "song", Roman: &r2},
 			},
 		},
 		{
 			TimeMS: 2000,
-			Text:   "歌を",
+			Text:   "light voice",
 			Words: []model.LyricWord{
-				{TimeMS: 2000, EndMS: 2500, Text: "歌", Roman: &r3},
-				{TimeMS: 2500, EndMS: 3000, Text: "を", Roman: &r4},
+				{TimeMS: 2000, EndMS: 2500, Text: "light", Roman: &r3},
+				{TimeMS: 2500, EndMS: 3000, Text: "voice", Roman: &r4},
 			},
 		},
 	}
@@ -1882,8 +1882,8 @@ func TestLyricsWordRomanTransitionsKeepScrollMounted(t *testing.T) {
 	settle()
 
 	madeBefore := tt.Stats().Made
-	word0Bounds := visualBounds(t, tt, "君")
-	roman0Bounds := visualBounds(t, tt, "kimi")
+	word0Bounds := visualBounds(t, tt, "night")
+	roman0Bounds := visualBounds(t, tt, "nait")
 	word0Start := cropPixels(tt.Image(), word0Bounds)
 	roman0Start := cropPixels(tt.Image(), roman0Bounds)
 
@@ -1905,18 +1905,28 @@ func TestLyricsWordRomanTransitionsKeepScrollMounted(t *testing.T) {
 	if got := tt.Stats().Made; got != madeBefore {
 		t.Fatalf("word-roman line transition rebuilt widgets: made %d -> %d", madeBefore, got)
 	}
-	word0PastBounds := visualBounds(t, tt, "君")
-	word1ActiveBounds := visualBounds(t, tt, "歌")
+	word0PastBounds := visualBounds(t, tt, "night")
+	roman0PastBounds := visualBounds(t, tt, "nait")
+	word1ActiveBounds := visualBounds(t, tt, "light")
+	roman1ActiveBounds := visualBounds(t, tt, "lait")
 	word0PastBefore := cropPixels(tt.Image(), word0PastBounds)
+	roman0PastBefore := cropPixels(tt.Image(), roman0PastBounds)
 	word1Before := cropPixels(tt.Image(), word1ActiveBounds)
+	roman1Before := cropPixels(tt.Image(), roman1ActiveBounds)
 
 	store.PlaybackPositionMS.Set(2950)
 	tt.Frame()
 	if string(word0PastBefore) != string(cropPixels(tt.Image(), word0PastBounds)) {
 		t.Fatal("past word-roman line repainted during next line playback (stale DrawOver)")
 	}
+	if string(roman0PastBefore) != string(cropPixels(tt.Image(), roman0PastBounds)) {
+		t.Fatal("past word-roman pronunciation repainted during next line playback (stale DrawOver)")
+	}
 	if string(word1Before) == string(cropPixels(tt.Image(), word1ActiveBounds)) {
 		t.Fatal("newly active word-roman line did not update during karaoke sweep")
+	}
+	if string(roman1Before) == string(cropPixels(tt.Image(), roman1ActiveBounds)) {
+		t.Fatal("newly active word-roman pronunciation did not update during karaoke sweep")
 	}
 
 	if got := tt.OwnedWrites(); len(got) > 0 {

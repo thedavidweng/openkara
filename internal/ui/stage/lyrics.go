@@ -579,7 +579,7 @@ func lyricWordRomanColumns(store *appstate.Store, theme uikit.Theme, line model.
 }
 
 func paintRomanWordSweep(p *ui.Painter, r ui.Rect, text string, color style.Color, romanSize, progress float32) {
-	shaped := p.ShapeText(text, centeredRomanTextAttrs(romanSize), r.W)
+	shaped := p.ShapeText(text, centeredRomanTextAttrs(romanSize), 0)
 	if shaped == nil || len(shaped.Lines) == 0 {
 		return
 	}
