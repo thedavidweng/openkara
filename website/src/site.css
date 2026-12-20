@@ -8,6 +8,8 @@
   --landing-soft-line: #17181c;
   --landing-accent: #f2f3f5;
   --landing-gutter: 24px;
+  --site-header-height: 66px;
+  --site-header-scroll-clearance: 16px;
   --preview-stage-top: #08090b;
   /* Keep the stage nearly flat so the under-glow comes from the halo, not a
      tall stage brightening that reads as bloom past the mock tail. */
@@ -47,11 +49,14 @@ body,
   height: auto;
   margin: 0;
   overflow: visible;
-  scroll-behavior: smooth;
 }
 
 html {
   background: var(--landing-bg);
+  scroll-behavior: smooth;
+  scroll-padding-top: calc(
+    var(--site-header-height) + var(--site-header-scroll-clearance)
+  );
 }
 
 body {
@@ -109,11 +114,55 @@ a {
   margin-inline: auto;
 }
 
+.skip-link {
+  position: fixed;
+  top: 12px;
+  left: 12px;
+  z-index: 60;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
+.skip-link:focus,
+.skip-link:focus-visible {
+  width: auto;
+  height: auto;
+  margin: 0;
+  padding: 10px 16px;
+  overflow: visible;
+  clip-path: none;
+  border-radius: 999px;
+  background: var(--landing-accent);
+  color: var(--landing-bg);
+  font-size: 13px;
+  font-weight: 620;
+  line-height: 1;
+  text-decoration: none;
+  outline: 2px solid var(--landing-accent);
+  outline-offset: 2px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28);
+}
+
+#main-content:focus:not(:focus-visible) {
+  outline: none;
+}
+
+#main-content:focus-visible {
+  outline: 2px solid var(--landing-accent);
+  outline-offset: -4px;
+}
+
 .site-header {
   position: sticky;
   top: 0;
   z-index: 50;
-  height: 66px;
+  height: var(--site-header-height);
   border-bottom: 1px solid
     color-mix(in srgb, var(--landing-line) 78%, transparent);
   background: color-mix(in srgb, var(--landing-bg) 88%, transparent);
@@ -420,7 +469,6 @@ a {
     0 18px 44px var(--preview-window-shadow),
     0 10px 36px color-mix(in srgb, var(--preview-halo) 28%, transparent);
   corner-shape: squircle;
-  scroll-margin-top: 88px;
 }
 
 /* The live app renders at the poster's size and is scaled to the stage. */
@@ -652,18 +700,32 @@ a {
 }
 
 .document-main {
-  width: min(760px, calc(100% - var(--landing-gutter) * 2));
+  width: min(784px, calc(100% - (var(--landing-gutter) - 12px) * 2));
   flex: 1;
+  padding-inline: 12px;
   padding-block: clamp(64px, 9vw, 124px);
 }
 
 .document-breadcrumb {
-  display: flex;
-  align-items: center;
-  gap: 8px;
   margin-bottom: 32px;
   color: var(--landing-muted);
   font-size: 13px;
+}
+
+.document-breadcrumb ol {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.document-breadcrumb li {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
 }
 
 .document-breadcrumb a:hover,
@@ -883,10 +945,7 @@ a {
 @media (max-width: 640px) {
   :root {
     --landing-gutter: 20px;
-  }
-
-  .site-header {
-    height: 56px;
+    --site-header-height: 56px;
   }
 
   .hero-copy {
