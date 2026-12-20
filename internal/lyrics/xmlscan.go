@@ -78,6 +78,51 @@ func isXMLNameByte(c byte) bool {
 	return c == ':' || c == '_' || c == '-' || c == '.' || c >= '0' && c <= '9' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= 0x80
 }
 
+// validXMLChars reports whether s is free of the control characters XML 1.0
+// forbids in character data and attribute values, matching encoding/xml,
+// which rejects documents containing them.
+func validXMLChars(s string) bool {
+	for i := 0; i < len(s); i++ {
+		b := s[i]
+		if b < 0x20 && b != '\t' && b != '\n' && b != '\r' {
+			return false
+		}
+	}
+	return true
+}
+
+// skipDeclaration advances past a `<!...>` declaration such as DOCTYPE,
+// honoring quoted literals and the bracketed internal subset so a '>' inside
+// either does not end the declaration early. Reports whether the closing
+// '>' was found.
+func (s *xmlScanner) skipDeclaration() bool {
+	pos := s.pos + 2
+	var quote byte
+	depth := 0
+	for pos < len(s.data) {
+		c := s.data[pos]
+		switch {
+		case quote != 0:
+			if c == quote {
+				quote = 0
+			}
+		case c == '"' || c == '\'':
+			quote = c
+		case c == '[':
+			depth++
+		case c == ']':
+			if depth > 0 {
+				depth--
+			}
+		case c == '>' && depth == 0:
+			s.pos = pos + 1
+			return true
+		}
+		pos++
+	}
+	return false
+}
+
 // decodeEntities decodes entity references in raw, appending to scratch; it
 // reports whether decoding was needed at all, so callers can keep the
 // zero-copy slice when the input is clean.
@@ -349,11 +394,16 @@ func (s *xmlScanner) parseStartTag() scanToken {
 		// Namespace declarations apply to the element being parsed, so
 		// collect them before resolving any names.
 		if attrName == "xmlns" {
-			s.ns = append(s.ns, nsBinding{prefix: "", uri: rawValue})
+			s.ns = append(s.ns, nsBinding{prefix: "", uri: s.decodeAttrValue(rawValue)})
 		} else if strings.HasPrefix(attrName, "xmlns:") {
-			s.ns = append(s.ns, nsBinding{prefix: attrName[6:], uri: rawValue})
+			s.ns = append(s.ns, nsBinding{prefix: attrName[6:], uri: s.decodeAttrValue(rawValue)})
 		} else {
-			s.attrs = append(s.attrs, scanAttr{raw: attrName, value: s.decodeAttrValue(rawValue)})
+			value := s.decodeAttrValue(rawValue)
+			if !validXMLChars(value) {
+				s.syntaxError("invalid character in attribute value")
+				return scanToken{kind: scanEOF}
+			}
+			s.attrs = append(s.attrs, scanAttr{raw: attrName, value: value})
 		}
 	}
 	prefix, local := splitQName(name)
@@ -427,6 +477,10 @@ func (s *xmlScanner) parseText() scanToken {
 	}
 	raw := s.data[start:s.pos]
 	text, _ := s.decodeEntities(raw, true)
+	if !validXMLChars(text) {
+		s.syntaxError("invalid character in character data")
+		return scanToken{kind: scanEOF}
+	}
 	return scanToken{kind: scanText, text: text}
 }
 
@@ -467,15 +521,18 @@ func (s *xmlScanner) next() scanToken {
 				}
 				raw := s.data[s.pos+9 : s.pos+9+end]
 				s.pos = s.pos + 9 + end + 3
+				if !validXMLChars(raw) {
+					s.syntaxError("invalid character in CDATA section")
+					return scanToken{kind: scanEOF}
+				}
 				return scanToken{kind: scanText, text: raw}
 			}
-			// DOCTYPE and other declarations: skip to '>'
-			idx := strings.IndexByte(s.data[s.pos:], '>')
-			if idx < 0 {
+			// DOCTYPE and other declarations: skip to the closing '>',
+			// ignoring '>' inside quoted literals and the internal subset.
+			if !s.skipDeclaration() {
 				s.syntaxError("unterminated declaration")
 				return scanToken{kind: scanEOF}
 			}
-			s.pos += idx + 1
 			return s.next()
 		}
 		s.pos++
