@@ -6,6 +6,7 @@ import (
 
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+	"github.com/thedavidweng/openkara/internal/config"
 	"github.com/thedavidweng/openkara/internal/model"
 	"github.com/thedavidweng/openkara/internal/ui/uikit"
 )
@@ -19,6 +20,67 @@ func BenchmarkActiveLyricLineIndex_200Lines(b *testing.B) {
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
 		_ = activeLyricLineIndex(lines, int64((i%200)*1500+500))
+	}
+}
+
+func BenchmarkLyricsActiveLineTransition_200WordRomanLines(b *testing.B) {
+	store, _ := newStageTestStore(nil)
+	songID := "bench-word-roman-200"
+	setPlaying(store, songID, 0, 400000)
+	store.LyricsAlign.Set(config.LyricsAlignmentCenter)
+	store.LyricsRomanization.Set(true)
+	store.LyricsBlur.Set(true)
+
+	syllables := []struct {
+		text  string
+		roman string
+	}{
+		{"君", "kimi"},
+		{"の", "no"},
+		{"物", "mono"},
+		{"語", "gatari"},
+		{"を", "o"},
+		{"歌", "uta"},
+	}
+	lines := make([]model.LyricLine, 200)
+	for i := range lines {
+		start := uint64(i * 1500)
+		words := make([]model.LyricWord, len(syllables))
+		for j, s := range syllables {
+			roman := s.roman
+			wStart := start + uint64(j*200)
+			words[j] = model.LyricWord{
+				TimeMS: wStart,
+				EndMS:  wStart + 200,
+				Text:   s.text,
+				Roman:  &roman,
+			}
+		}
+		lines[i] = model.LyricLine{
+			TimeMS: start,
+			Text:   "君の物語を歌",
+			Words:  words,
+		}
+	}
+	store.Lyrics.Set(&model.LyricsDocument{
+		SongID: songID,
+		Timing: model.LyricsTimingWord,
+		Lines:  lines,
+	})
+	store.PlaybackPositionMS.Set(100)
+
+	tt := ui.NewTester(func() { LyricsPanel(store) }, 1000, 700)
+	defer tt.Close()
+	tt.SetReduceMotion(true)
+	tt.Frame()
+	tt.Frame()
+
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		lineIdx := (i + 1) % len(lines)
+		store.PlaybackPositionMS.Set(uint64(lineIdx*1500 + 100))
+		tt.Frame()
 	}
 }
 
