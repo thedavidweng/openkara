@@ -80,3 +80,6 @@ coverage.out
 
 .vitest/
 .vite-cache/
+
+# Build artifacts
+/openkara
