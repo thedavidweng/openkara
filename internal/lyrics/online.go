@@ -40,6 +40,9 @@ func (s *Service) FetchOnline(ctx context.Context, songID string) (model.LyricsF
 func (s *Service) stampWordTimedProbe(ctx context.Context, songID string) (*int64, error) {
 	now := unixNow()
 	_, err := s.db.ExecContext(ctx, `UPDATE lyrics SET word_timed_checked_at=? WHERE song_hash=?`, now, songID)
+	if err == nil {
+		s.stampMemProbe(songID, now)
+	}
 	return &now, err
 }
 
@@ -76,36 +79,36 @@ func (s *Service) fetchWordTimedUpgrade(ctx context.Context, query LookupQuery, 
 	return "", "", false, trackErr
 }
 
-func (s *Service) upgradeWordTimed(ctx context.Context, song songRow, entry *cachedLyrics) (*cachedLyrics, error) {
+func (s *Service) upgradeWordTimed(ctx context.Context, song songRow, entry *cachedLyrics) (*cachedLyrics, *int64, error) {
 	query, ok := lookupQuery(song)
 	if !ok {
-		return nil, nil
+		return nil, nil, nil
 	}
 	raw, source, found, err := s.fetchWordTimedUpgrade(ctx, query, ipcSource(entry.source))
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if !found {
-		_, _ = s.stampWordTimedProbe(ctx, song.hash)
-		return nil, nil
+		probe, _ := s.stampWordTimedProbe(ctx, song.hash)
+		return nil, probe, nil
 	}
 	// Re-read before replacing: a manual/sidecar save that won the race is never
 	// clobbered by an automatic probe.
 	current, err := s.cacheEntry(ctx, song.hash)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if current != nil && isProtectedLyricsSource(ipcSource(current.source)) {
-		return current, nil
+		return current, current.wordTimedCheckedAt, nil
 	}
 	offset := OffsetMSForRaw(raw)
 	if err := s.upsert(ctx, song.hash, raw, source, offset, nil); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if doc, err := documentFromRaw(song.hash, raw, &source, offset); err == nil {
 		s.publish(song.hash, &doc)
 	}
-	return &cachedLyrics{raw: raw, source: dbSource(source), offsetMS: offset, fetchedAt: unixNow()}, nil
+	return &cachedLyrics{raw: raw, source: dbSource(source), offsetMS: offset, fetchedAt: unixNow()}, nil, nil
 }
 
 func (s *Service) RetryWordTimed(ctx context.Context, songID string) (model.LyricsFetchResult, error) {
@@ -124,7 +127,7 @@ func (s *Service) RetryWordTimed(ctx context.Context, songID string) (model.Lyri
 			if err != nil {
 				return model.LyricsFetchResult{}, err
 			}
-			upgraded, err := s.upgradeWordTimed(ctx, song, entry)
+			upgraded, probe, err := s.upgradeWordTimed(ctx, song, entry)
 			if err != nil {
 				return model.LyricsFetchResult{}, err
 			}
@@ -132,7 +135,9 @@ func (s *Service) RetryWordTimed(ctx context.Context, songID string) (model.Lyri
 				doc, err := cachedDocument(songID, upgraded)
 				return model.LyricsFetchResult{Document: doc, WordTimedCheckedAt: upgraded.wordTimedCheckedAt}, err
 			}
-			probe, _ := s.stampWordTimedProbe(ctx, songID)
+			if probe == nil {
+				probe, _ = s.stampWordTimedProbe(ctx, songID)
+			}
 			doc, docErr := cachedDocument(songID, entry)
 			return model.LyricsFetchResult{Document: doc, WordTimedCheckedAt: probe}, docErr
 		}

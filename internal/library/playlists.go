@@ -62,11 +62,45 @@ func (s *Service) RemoveSongsFromPlaylist(ctx context.Context, id string, songs 
 func (s *Service) PlaylistSongs(ctx context.Context, id string) ([]model.PlaylistTrack, error) {
 	return withDB(s, func(db *cache.DB) ([]model.PlaylistTrack, error) { return db.PlaylistSongs(ctx, id) })
 }
+func cloneRotationState(state model.RotationState) model.RotationState {
+	if state.SingerNames != nil {
+		cp := make([]string, len(state.SingerNames))
+		copy(cp, state.SingerNames)
+		state.SingerNames = cp
+	}
+	return state
+}
+
+func (s *Service) cacheRotationState(db *cache.DB, state model.RotationState) {
+	s.mu.Lock()
+	if s.db == db {
+		s.rotationState = cloneRotationState(state)
+		s.rotationCached = true
+	}
+	s.mu.Unlock()
+}
+
 func (s *Service) RotationState(ctx context.Context) (model.RotationState, error) {
-	return withDB(s, func(db *cache.DB) (model.RotationState, error) { return db.RotationState(ctx) })
+	_, db, err := s.active()
+	if err != nil {
+		return model.RotationState{}, err
+	}
+	s.mu.Lock()
+	if s.db == db && s.rotationCached {
+		state := cloneRotationState(s.rotationState)
+		s.mu.Unlock()
+		return state, nil
+	}
+	s.mu.Unlock()
+	state, err := db.RotationState(ctx)
+	if err != nil {
+		return model.RotationState{}, err
+	}
+	s.cacheRotationState(db, state)
+	return cloneRotationState(state), nil
 }
 func (s *Service) SetRotationState(ctx context.Context, state model.RotationState) error {
-	return s.withDBErr(func(db *cache.DB) error { return saveRotationState(ctx, db, state) })
+	return s.withDBErr(func(db *cache.DB) error { return s.saveRotationState(ctx, db, state) })
 }
 
 // SetRotationStateIfActive discards a deferred save after a library switch.
@@ -77,19 +111,21 @@ func (s *Service) SetRotationStateIfActive(ctx context.Context, libraryID string
 	if err != nil || activeID != libraryID {
 		return err
 	}
-	return saveRotationState(ctx, db, state)
+	return s.saveRotationState(ctx, db, state)
 }
 
-func saveRotationState(ctx context.Context, db *cache.DB, state model.RotationState) error {
+func (s *Service) saveRotationState(ctx context.Context, db *cache.DB, state model.RotationState) error {
 	if err := db.SetRotationState(ctx, state); err != nil {
 		return err
 	}
+	s.cacheRotationState(db, state)
 	return db.RecordMutation(ctx)
 }
 func (s *Service) AdvanceRotation(ctx context.Context) (model.RotationState, error) {
 	return withDB(s, func(db *cache.DB) (model.RotationState, error) {
 		state, err := db.AdvanceRotation(ctx)
 		if err == nil {
+			s.cacheRotationState(db, state)
 			err = db.RecordMutation(ctx)
 		}
 		return state, err
@@ -105,7 +141,11 @@ func (s *Service) SetRotationSingers(ctx context.Context, singers []string) erro
 		if st.CurrentIndex >= len(singers) {
 			st.CurrentIndex = 0
 		}
-		return db.SetRotationState(ctx, st)
+		if err := db.SetRotationState(ctx, st); err != nil {
+			return err
+		}
+		s.cacheRotationState(db, st)
+		return nil
 	})
 }
 

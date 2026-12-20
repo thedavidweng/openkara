@@ -1,7 +1,12 @@
 package phone
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
+	"slices"
+	"sync"
+	"time"
 
 	lyricsengine "github.com/thedavidweng/openkara/internal/lyrics"
 	"github.com/thedavidweng/openkara/internal/model"
@@ -108,7 +113,200 @@ func optionalString(value *string) string {
 	return *value
 }
 
+type tickPayload struct {
+	HasNow     bool    `json:"hasNow"`
+	Playing    bool    `json:"playing"`
+	PositionMS uint64  `json:"positionMs"`
+	Tempo      float32 `json:"tempo"`
+	MicLevel   float32 `json:"micLevel"`
+	MicActive  bool    `json:"micActive"`
+}
+
+func tickFromState(state stateSnapshot) tickPayload {
+	tick := tickPayload{
+		MicLevel:  state.Microphone.Level,
+		MicActive: state.MicActive,
+	}
+	if state.Now != nil {
+		tick.HasNow = true
+		tick.Playing = state.Now.Playing
+		tick.PositionMS = state.Now.PositionMS
+		tick.Tempo = state.Now.Tempo
+	}
+	return tick
+}
+
+func formatSSEFrame(prefix string, payload any) ([]byte, error) {
+	var buf bytes.Buffer
+	buf.WriteString(prefix)
+	if err := json.NewEncoder(&buf).Encode(payload); err != nil {
+		return nil, err
+	}
+	buf.WriteByte('\n')
+	return buf.Bytes(), nil
+}
+
+func formatStateFrame(state stateSnapshot) ([]byte, error) {
+	return formatSSEFrame("data: ", state)
+}
+
+func formatTickFrame(tick tickPayload) ([]byte, error) {
+	return formatSSEFrame("event: tick\ndata: ", tick)
+}
+
+func structuralEqual(a, b stateSnapshot) bool {
+	if a.Version != b.Version || a.Language != b.Language {
+		return false
+	}
+	if !nowStructuralEqual(a.Now, b.Now) {
+		return false
+	}
+	if !lyricsStateEqual(a.Lyrics, b.Lyrics) {
+		return false
+	}
+	if !slices.Equal(a.Queue, b.Queue) {
+		return false
+	}
+	if a.Rotation.Active != b.Rotation.Active || !slices.Equal(a.Rotation.Singers, b.Rotation.Singers) {
+		return false
+	}
+	return a.Microphone.Enabled == b.Microphone.Enabled &&
+		a.Microphone.Running == b.Microphone.Running &&
+		a.Microphone.Gain == b.Microphone.Gain &&
+		a.Microphone.Reverb == b.Microphone.Reverb &&
+		a.Microphone.PopFilter == b.Microphone.PopFilter &&
+		a.Microphone.Error == b.Microphone.Error
+}
+
+func nowStructuralEqual(a, b *nowState) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	return a.SongID == b.SongID &&
+		a.Title == b.Title &&
+		a.Artist == b.Artist &&
+		a.DurationMS == b.DurationMS &&
+		a.Volume == b.Volume &&
+		a.Stems == b.Stems &&
+		a.Vocals == b.Vocals &&
+		a.Accompaniment == b.Accompaniment &&
+		a.Pitch == b.Pitch
+}
+
+func lyricsStateEqual(a, b *lyricsState) bool {
+	if a == b {
+		return true
+	}
+	if a == nil || b == nil {
+		return false
+	}
+	return a.SongID == b.SongID &&
+		a.OffsetMS == b.OffsetMS &&
+		a.Timing == b.Timing &&
+		slices.Equal(a.Lines, b.Lines)
+}
+
+type lyricsVersioner interface {
+	LyricsVersion() (uint64, bool)
+}
+
+type derivedLyricsCache struct {
+	mu        sync.Mutex
+	valid     bool
+	songID    string
+	version   uint64
+	state     *lyricsState
+	expiresAt time.Time
+}
+
+func (c *derivedLyricsCache) invalidate() {
+	if c == nil {
+		return
+	}
+	c.mu.Lock()
+	c.valid = false
+	c.songID = ""
+	c.state = nil
+	c.expiresAt = time.Time{}
+	c.mu.Unlock()
+}
+
+const (
+	derivedLyricsPositiveTTL = 30 * time.Second
+	derivedLyricsEmptyTTL    = 2 * time.Second
+)
+
+func (c *derivedLyricsCache) get(ctx context.Context, backend Backend, songID string) *lyricsState {
+	if c == nil {
+		state, _ := deriveLyricsStateResult(ctx, backend, songID)
+		return state
+	}
+	if vp, ok := backend.(lyricsVersioner); ok {
+		if version, versioned := vp.LyricsVersion(); versioned {
+			now := time.Now()
+			c.mu.Lock()
+			if c.valid && c.songID == songID && c.version == version && now.Before(c.expiresAt) {
+				cached := c.state
+				c.mu.Unlock()
+				return cached
+			}
+			c.mu.Unlock()
+
+			derived, lookupOK := deriveLyricsStateResult(ctx, backend, songID)
+			if !lookupOK {
+				return nil
+			}
+			c.mu.Lock()
+			if curVer, curOK := vp.LyricsVersion(); curOK && curVer == version {
+				c.valid = true
+				c.songID = songID
+				c.version = version
+				c.state = derived
+				ttl := derivedLyricsPositiveTTL
+				if len(derived.Lines) == 0 {
+					ttl = derivedLyricsEmptyTTL
+				}
+				c.expiresAt = time.Now().Add(ttl)
+			}
+			c.mu.Unlock()
+			return derived
+		}
+	}
+	state, _ := deriveLyricsStateResult(ctx, backend, songID)
+	return state
+}
+
+func deriveLyricsState(ctx context.Context, backend Backend, songID string) *lyricsState {
+	state, _ := deriveLyricsStateResult(ctx, backend, songID)
+	return state
+}
+
+func deriveLyricsStateResult(ctx context.Context, backend Backend, songID string) (*lyricsState, bool) {
+	document, err := backend.Lyrics(ctx, songID)
+	if err != nil || document.SongID == "" {
+		return nil, false
+	}
+	lines := make([]lyricLine, 0, len(document.Lines))
+	for _, line := range document.Lines {
+		lines = append(lines, lyricLine{
+			TimeMS: line.TimeMS,
+			Text:   line.Text,
+			Roman:  optionalString(lyricsengine.VisibleRomanization(line.Text, line.Roman)),
+		})
+	}
+	return &lyricsState{
+		SongID:   document.SongID,
+		OffsetMS: document.OffsetMS,
+		Timing:   string(document.Timing),
+		Lines:    lines,
+	}, true
+}
+
 func buildState(ctx context.Context, backend Backend, language string, micActive bool) stateSnapshot {
+	return buildStateWithCache(ctx, backend, language, micActive, nil)
+}
+
+func buildStateWithCache(ctx context.Context, backend Backend, language string, micActive bool, lyricsCache *derivedLyricsCache) stateSnapshot {
 	playback, _ := backend.PlayerSnapshot(ctx)
 	queue, _ := backend.QueueSnapshot(ctx)
 	rotation, _ := backend.Rotation(ctx)
@@ -152,12 +350,6 @@ func buildState(ctx context.Context, backend Backend, language string, micActive
 		Accompaniment: accompanimentValue(playback.StemVolumes, playbackStemMode(playback)),
 		Pitch:         playback.PitchSemitones, Tempo: playback.TempoRate,
 	}
-	if document, err := backend.Lyrics(ctx, songID); err == nil && document.SongID != "" {
-		lines := make([]lyricLine, 0, len(document.Lines))
-		for _, line := range document.Lines {
-			lines = append(lines, lyricLine{TimeMS: line.TimeMS, Text: line.Text, Roman: optionalString(lyricsengine.VisibleRomanization(line.Text, line.Roman))})
-		}
-		state.Lyrics = &lyricsState{SongID: document.SongID, OffsetMS: document.OffsetMS, Timing: string(document.Timing), Lines: lines}
-	}
+	state.Lyrics = lyricsCache.get(ctx, backend, songID)
 	return state
 }

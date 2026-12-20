@@ -1,6 +1,7 @@
 package phone
 
 import (
+	"context"
 	"crypto/subtle"
 	"encoding/json"
 	"errors"
@@ -35,24 +36,29 @@ type phoneServer struct {
 	language func() string
 	notify   func()
 
-	mu         sync.Mutex
-	tokenValue string
-	generation uint64
-	sessions   map[string]uint64
-	sseClients map[chan struct{}]struct{}
-	micConn    *websocket.Conn
+	mu              sync.Mutex
+	tokenValue      string
+	generation      uint64
+	sessions        map[string]uint64
+	sseClients      map[*sseClient]struct{}
+	broadcasterStop chan struct{}
+	broadcasterWG   sync.WaitGroup
+	micConn         *websocket.Conn
 
-	clients   atomic.Int32
-	micActive atomic.Bool
-	closed    chan struct{}
-	closeOnce sync.Once
-	limiter   *rateLimiter
+	sseInterval time.Duration
+	lyricsCache *derivedLyricsCache
+	clients     atomic.Int32
+	micActive   atomic.Bool
+	closed      chan struct{}
+	closeOnce   sync.Once
+	limiter     *rateLimiter
 }
 
 func newPhoneServer(backend Backend, token string, language func() string, notify func()) *phoneServer {
 	return &phoneServer{
 		backend: backend, tokenValue: token, language: language, notify: notify,
-		sessions: map[string]uint64{}, sseClients: map[chan struct{}]struct{}{}, generation: 1,
+		sessions: map[string]uint64{}, sseClients: map[*sseClient]struct{}{}, generation: 1,
+		sseInterval: sseInterval, lyricsCache: &derivedLyricsCache{},
 		closed: make(chan struct{}), limiter: newRateLimiter(),
 	}
 }
@@ -72,15 +78,17 @@ func (s *phoneServer) close() {
 	s.closeOnce.Do(func() {
 		close(s.closed)
 		s.mu.Lock()
-		for ch := range s.sseClients {
-			close(ch)
+		s.stopBroadcasterLocked()
+		for client := range s.sseClients {
+			client.close()
 		}
-		s.sseClients = map[chan struct{}]struct{}{}
+		s.sseClients = map[*sseClient]struct{}{}
 		conn := s.micConn
 		s.mu.Unlock()
 		if conn != nil {
 			_ = conn.Close()
 		}
+		s.broadcasterWG.Wait()
 	})
 }
 
@@ -93,10 +101,11 @@ func (s *phoneServer) renewToken() (string, error) {
 	s.tokenValue = token
 	s.generation++
 	s.sessions = map[string]uint64{}
-	for ch := range s.sseClients {
-		close(ch)
+	s.stopBroadcasterLocked()
+	for client := range s.sseClients {
+		client.close()
 	}
-	s.sseClients = map[chan struct{}]struct{}{}
+	s.sseClients = map[*sseClient]struct{}{}
 	conn := s.micConn
 	s.mu.Unlock()
 	if conn != nil {
@@ -222,8 +231,12 @@ func (s *phoneServer) sessionValid(r *http.Request) bool {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	generation, ok := s.sessions[cookie.Value]
-	return ok && generation == s.generation
+	return s.sessionValidLocked(cookie.Value)
+}
+
+func (s *phoneServer) sessionValidLocked(sessionToken string) bool {
+	generation, ok := s.sessions[sessionToken]
+	return sessionToken != "" && ok && generation == s.generation
 }
 
 func (s *phoneServer) handlePair(w http.ResponseWriter, r *http.Request) {
@@ -263,11 +276,15 @@ func (s *phoneServer) handleState(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *phoneServer) snapshot(r *http.Request) stateSnapshot {
+	return s.buildSnapshot(r.Context())
+}
+
+func (s *phoneServer) buildSnapshot(ctx context.Context) stateSnapshot {
 	language := "en"
 	if s.language != nil {
 		language = s.language()
 	}
-	return buildState(r.Context(), s.backend, language, s.micConnected())
+	return buildStateWithCache(ctx, s.backend, language, s.micConnected(), s.lyricsCache)
 }
 
 func (s *phoneServer) handleEvents(w http.ResponseWriter, r *http.Request) {
@@ -276,63 +293,57 @@ func (s *phoneServer) handleEvents(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "action", errors.New("streaming is unavailable"))
 		return
 	}
-	closeCh := make(chan struct{})
-	s.mu.Lock()
-	s.sseClients[closeCh] = struct{}{}
-	s.mu.Unlock()
-	s.clients.Add(1)
-	if s.notify != nil {
-		s.notify()
+
+	initial := s.buildSnapshot(r.Context())
+	initialFrame, err := formatStateFrame(initial)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "action", err)
+		return
 	}
-	defer func() {
-		s.mu.Lock()
-		delete(s.sseClients, closeCh)
-		s.mu.Unlock()
-		s.clients.Add(-1)
-		if s.notify != nil {
-			s.notify()
-		}
-	}()
+	sessionToken := ""
+	if cookie, err := r.Cookie(sessionCookie); err == nil {
+		sessionToken = cookie.Value
+	}
+	client, ok := s.registerSSEClient(initial, sessionToken)
+	if !ok {
+		writeError(w, http.StatusUnauthorized, "token", nil)
+		return
+	}
+	defer s.unregisterSSEClient(client)
 
 	header := w.Header()
 	header.Set("Content-Type", "text/event-stream; charset=utf-8")
 	header.Set("Cache-Control", "no-store")
 	header.Set("Connection", "keep-alive")
-	_, _ = fmt.Fprint(w, "retry: 1500\n\n")
-	flusher.Flush()
-
-	last := ""
-	ticker := time.NewTicker(sseInterval)
-	defer ticker.Stop()
-	send := func() bool {
-		data, err := json.Marshal(s.snapshot(r))
-		if err != nil {
-			return true
-		}
-		if string(data) == last {
-			return true
-		}
-		last = string(data)
-		_, err = fmt.Fprintf(w, "data: %s\n\n", data)
-		if err == nil {
-			flusher.Flush()
-		}
-		return err == nil
-	}
-	if !send() {
+	if _, err := fmt.Fprint(w, "retry: 1500\n\n"); err != nil {
 		return
 	}
+	if _, err := w.Write(initialFrame); err != nil {
+		return
+	}
+	flusher.Flush()
+
 	for {
 		select {
 		case <-r.Context().Done():
 			return
-		case <-closeCh:
+		case <-client.closeCh:
 			return
 		case <-s.closed:
 			return
-		case <-ticker.C:
-			if !send() {
-				return
+		case <-client.notify:
+			stateFrame, tickFrame := client.takePending()
+			if stateFrame != nil {
+				if _, err := w.Write(stateFrame); err != nil {
+					return
+				}
+				flusher.Flush()
+			}
+			if tickFrame != nil {
+				if _, err := w.Write(tickFrame); err != nil {
+					return
+				}
+				flusher.Flush()
 			}
 		}
 	}
@@ -553,6 +564,7 @@ func (s *phoneServer) handleLyricsOffset(w http.ResponseWriter, r *http.Request)
 		writeError(w, http.StatusBadGateway, "action", err)
 		return
 	}
+	s.lyricsCache.invalidate()
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
