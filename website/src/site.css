@@ -457,6 +457,8 @@ a {
   border: 0;
   transform: scale(var(--preview-scale));
   transform-origin: 0 0;
+  pointer-events: none;
+  user-select: none;
 }
 
 /* The poster covers the frame until the app has painted its first frame, so

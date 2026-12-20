@@ -52,6 +52,8 @@ function previewHandle(frame: HTMLIFrameElement | null) {
  * stays on top until the app reports its first frame, then cross-fades away.
  * Playback starts when the stage is in view, pauses when it scrolls away, and
  * stays paused for visitors who prefer reduced motion unless manually played.
+ * The embedded canvas is non-interactive; playback is controlled via scroll
+ * visibility and the accessible play/pause button.
  */
 export function AppPreview({
   language,
@@ -177,6 +179,7 @@ export function AppPreview({
           height={DESIGN_HEIGHT}
           tabIndex={-1}
           aria-hidden="true"
+          inert
           loading="eager"
         />
       ) : null}
