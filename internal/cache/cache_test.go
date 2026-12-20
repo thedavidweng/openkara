@@ -3,7 +3,9 @@ package cache
 import (
 	"context"
 	"database/sql"
+	"fmt"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -421,5 +423,262 @@ func TestSchema7WithoutBlobsIsStillCompacted(t *testing.T) {
 	}
 	if autoVacuum != 1 || version != 8 || freeAfter != 0 {
 		t.Fatalf("auto_vacuum=%d user_version=%d freelist=%d", autoVacuum, version, freeAfter)
+	}
+}
+
+func explainQueryPlan(t *testing.T, db *DB, query string, args ...any) string {
+	t.Helper()
+	rows, err := db.QueryContext(context.Background(), "EXPLAIN QUERY PLAN "+query, args...)
+	if err != nil {
+		t.Fatalf("EXPLAIN QUERY PLAN %q: %v", query, err)
+	}
+	defer rows.Close()
+	var details []string
+	for rows.Next() {
+		var id, parent, notused int
+		var detail string
+		if err := rows.Scan(&id, &parent, &notused, &detail); err != nil {
+			t.Fatal(err)
+		}
+		details = append(details, detail)
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	return strings.Join(details, "\n")
+}
+
+func TestAssetPathReferenceQueriesUseSecondaryIndexes(t *testing.T) {
+	ctx := context.Background()
+	db := openTest(t)
+	thumb, preview, cdg := "artwork/aa/thumb.jpg", "artwork/aa/preview.jpg", "media-g/song.cdg"
+	s := song("indexed-song", "Indexed")
+	s.CdgPath = &cdg
+	if err := db.UpsertSong(ctx, s); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := db.ReplaceArtworkPaths(ctx, s.Hash, &thumb, &preview); err != nil {
+		t.Fatal(err)
+	}
+
+	cases := []struct {
+		name  string
+		query string
+		args  []any
+	}{
+		{
+			name:  "CountArtworkPathReferences",
+			query: `SELECT COUNT(*) FROM songs WHERE artwork_thumb_path=? OR artwork_preview_path=?`,
+			args:  []any{thumb, thumb},
+		},
+		{
+			name:  "CountCDGPathReferences",
+			query: `SELECT COUNT(*) FROM songs WHERE cdg_path=?`,
+			args:  []any{cdg},
+		},
+		{
+			name:  "ReferencedArtworkPaths",
+			query: `SELECT artwork_thumb_path FROM songs WHERE artwork_thumb_path IN (?,?) UNION SELECT artwork_preview_path FROM songs WHERE artwork_preview_path IN (?,?)`,
+			args:  []any{thumb, preview, thumb, preview},
+		},
+		{
+			name:  "ReferencedCDGPaths",
+			query: `SELECT DISTINCT cdg_path FROM songs WHERE cdg_path IN (?)`,
+			args:  []any{cdg},
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			plan := explainQueryPlan(t, db, tc.query, tc.args...)
+			if strings.Contains(plan, "SCAN songs") {
+				t.Fatalf("%s performed full table scan:\n%s", tc.name, plan)
+			}
+			if !strings.Contains(plan, "SEARCH songs USING") || !strings.Contains(plan, "INDEX") {
+				t.Fatalf("%s did not use index lookup:\n%s", tc.name, plan)
+			}
+		})
+	}
+}
+
+func TestSchema8UpgradeCreatesSecondaryIndexesWithoutBreakingMigrateCoverArtOut(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "schema8.db")
+	db, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Simulate an existing schema-8 database created before secondary indexes were added.
+	for _, idx := range []string{"idx_songs_artwork_thumb_path", "idx_songs_artwork_preview_path", "idx_songs_cdg_path"} {
+		if _, err := db.ExecContext(ctx, `DROP INDEX IF EXISTS `+idx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	reopened, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reopened.Close()
+
+	var idxCount int
+	if err := reopened.QueryRowContext(ctx, `SELECT COUNT(*) FROM sqlite_master WHERE type='index' AND name IN ('idx_songs_artwork_thumb_path','idx_songs_artwork_preview_path','idx_songs_cdg_path')`).Scan(&idxCount); err != nil {
+		t.Fatal(err)
+	}
+	if idxCount != 3 {
+		t.Fatalf("secondary index count = %d, want 3", idxCount)
+	}
+	var version int
+	if err := reopened.QueryRowContext(ctx, `PRAGMA user_version`).Scan(&version); err != nil {
+		t.Fatal(err)
+	}
+	if version != 8 {
+		t.Fatalf("user_version = %d, want 8", version)
+	}
+	changed, err := reopened.MigrateCoverArtOut(ctx, func([]byte) (*string, *string, error) {
+		t.Fatal("unexpected cover export on schema-8 upgrade")
+		return nil, nil, nil
+	})
+	if err != nil || changed {
+		t.Fatalf("MigrateCoverArtOut changed=%v err=%v", changed, err)
+	}
+	plan := explainQueryPlan(t, reopened, `SELECT COUNT(*) FROM songs WHERE cdg_path=?`, "media-g/a.cdg")
+	if strings.Contains(plan, "SCAN songs") || !strings.Contains(plan, "INDEX") {
+		t.Fatalf("upgraded schema-8 query plan did not use index:\n%s", plan)
+	}
+}
+
+func TestBatchSongLookupAndDeletionAcrossChunkBoundaries(t *testing.T) {
+	ctx := context.Background()
+	db := openTest(t)
+	const total = 240
+	items := make([]ImportBatchItem, total)
+	hashes := make([]string, total)
+	for i := 0; i < total; i++ {
+		h := fmt.Sprintf("song-%03d", i)
+		hashes[i] = h
+		s := song(h, fmt.Sprintf("Title %03d", i))
+		cdg := fmt.Sprintf("media-g/%s.cdg", h)
+		thumb := fmt.Sprintf("artwork/aa/thumb_%03d.jpg", i)
+		preview := fmt.Sprintf("artwork/aa/preview_%03d.jpg", i)
+		s.CdgPath = &cdg
+		s.ArtworkThumbPath = &thumb
+		s.ArtworkPreviewPath = preview
+		items[i] = ImportBatchItem{
+			Song:   s,
+			Lyrics: &LyricsCacheEntry{SongHash: h, LRC: "[00:01.00]hi", Source: "sidecar", FetchedAt: 1},
+		}
+	}
+	for _, err := range db.BatchImportSongs(ctx, items) {
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	for i := 0; i < 10; i++ {
+		if err := db.UpsertStems(ctx, StemCacheEntry{SongHash: hashes[i], VocalsPath: "stems/v.wav", AccompPath: "stems/a.wav", SeparatedAt: 1}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	gotSongs, err := db.GetSongsByHash(ctx, append(append([]string(nil), hashes...), "missing", hashes[0]))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(gotSongs) != total {
+		t.Fatalf("GetSongsByHash returned %d songs, want %d", len(gotSongs), total)
+	}
+	gotStems, err := db.GetStemsBySongHashes(ctx, hashes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(gotStems) != 10 {
+		t.Fatalf("GetStemsBySongHashes returned %d stems, want 10", len(gotStems))
+	}
+
+	deleteBatch := make([]DeleteSongRowItem, 210)
+	for i := 0; i < 210; i++ {
+		item := DeleteSongRowItem{Hash: hashes[i]}
+		if i < 5 {
+			item.ExcludedMediaPath = "media/" + hashes[i] + ".mp3"
+		}
+		deleteBatch[i] = item
+	}
+	if err := db.DeleteSongRowsBatch(ctx, deleteBatch); err != nil {
+		t.Fatal(err)
+	}
+
+	remaining, err := db.ListSongs(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(remaining) != total-210 {
+		t.Fatalf("remaining songs = %d, want %d", len(remaining), total-210)
+	}
+	for i := 0; i < 5; i++ {
+		gotHash, err := db.DeletedMediaHash(ctx, "media/"+hashes[i]+".mp3")
+		if err != nil || gotHash != hashes[i] {
+			t.Fatalf("DeletedMediaHash(%d) = %q, %v", i, gotHash, err)
+		}
+	}
+	refArt, err := db.ReferencedArtworkPaths(ctx, []string{"artwork/aa/thumb_000.jpg", "artwork/aa/thumb_220.jpg", "artwork/aa/preview_225.jpg"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if refArt["artwork/aa/thumb_000.jpg"] || !refArt["artwork/aa/thumb_220.jpg"] || !refArt["artwork/aa/preview_225.jpg"] {
+		t.Fatalf("unexpected ReferencedArtworkPaths: %#v", refArt)
+	}
+	refCDG, err := db.ReferencedCDGPaths(ctx, []string{"media-g/song-000.cdg", "media-g/song-220.cdg"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if refCDG["media-g/song-000.cdg"] || !refCDG["media-g/song-220.cdg"] {
+		t.Fatalf("unexpected ReferencedCDGPaths: %#v", refCDG)
+	}
+}
+
+func TestDeleteSongRowsIfFilePathsSkipsRepairedRows(t *testing.T) {
+	ctx := context.Background()
+	db := openTest(t)
+	for _, hash := range []string{"unchanged", "repaired"} {
+		if err := db.UpsertSong(ctx, song(hash, hash)); err != nil {
+			t.Fatal(err)
+		}
+		if err := db.UpsertStems(ctx, StemCacheEntry{SongHash: hash, VocalsPath: "stems/v.wav", AccompPath: "stems/a.wav", SeparatedAt: 1}); err != nil {
+			t.Fatal(err)
+		}
+		if err := db.BatchUpsertLyrics(ctx, []LyricsCacheEntry{{SongHash: hash, LRC: "[00:01.00]hi", Source: "sidecar", FetchedAt: 1}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := db.UpdateSongFilePath(ctx, "repaired", "media/repaired-new-location.mp3"); err != nil {
+		t.Fatal(err)
+	}
+
+	deleted, err := db.DeleteSongRowsIfFilePaths(ctx, []DeleteSongFilePathItem{
+		{Hash: "unchanged", FilePath: sp("media/unchanged.mp3")},
+		{Hash: "repaired", FilePath: sp("media/repaired.mp3")},
+		{Hash: "missing", FilePath: sp("media/missing.mp3")},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(deleted) != 1 || deleted[0] != "unchanged" {
+		t.Fatalf("deleted %v, want [unchanged]", deleted)
+	}
+	if got, err := db.GetSong(ctx, "unchanged"); err != nil || got != nil {
+		t.Fatalf("unchanged row %#v, %v", got, err)
+	}
+	got, err := db.GetSong(ctx, "repaired")
+	if err != nil || got == nil || got.FilePath == nil || *got.FilePath != "media/repaired-new-location.mp3" {
+		t.Fatalf("repaired row %#v, %v", got, err)
+	}
+	if stems, err := db.GetStems(ctx, "repaired"); err != nil || stems == nil {
+		t.Fatalf("repaired stems %#v, %v", stems, err)
+	}
+	if lyrics, err := db.GetLyrics(ctx, "repaired"); err != nil || lyrics == nil {
+		t.Fatalf("repaired lyrics %#v, %v", lyrics, err)
 	}
 }

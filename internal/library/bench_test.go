@@ -225,3 +225,105 @@ func BenchmarkSetSongsInstrumental_200Songs(b *testing.B) {
 		}
 	}
 }
+
+func seedBenchmarkLibrary(tb testing.TB, root *Root, db *cache.DB, totalSongs, targetSongs int, createTargetMedia bool) []string {
+	tb.Helper()
+	ctx := context.Background()
+	items := make([]cache.ImportBatchItem, totalSongs)
+	targets := make([]string, 0, targetSongs)
+	for i := 0; i < totalSongs; i++ {
+		hash := fmt.Sprintf("song-%05d", i)
+		mediaRel := "media/" + hash + ".wav"
+		cdgRel := "media-g/" + hash + ".cdg"
+		thumbRel := fmt.Sprintf("artwork/ab/thumb_%05d_80.jpg", i)
+		previewRel := fmt.Sprintf("artwork/ab/preview_%05d_256.jpg", i)
+		song := &model.Song{
+			Hash:               hash,
+			FilePath:           &mediaRel,
+			CdgPath:            &cdgRel,
+			AudioSourceKind:    model.AudioSourceOriginal,
+			ImportedAt:         int64(i + 1),
+			ArtworkThumbPath:   &thumbRel,
+			ArtworkPreviewPath: previewRel,
+		}
+		items[i] = cache.ImportBatchItem{Song: song}
+		if i < targetSongs {
+			targets = append(targets, hash)
+			if createTargetMedia {
+				for _, rel := range []string{mediaRel, cdgRel, thumbRel, previewRel} {
+					abs := root.Resolve(rel)
+					if err := os.MkdirAll(filepath.Dir(abs), 0o755); err != nil {
+						tb.Fatal(err)
+					}
+					if err := os.WriteFile(abs, []byte("x"), 0o644); err != nil {
+						tb.Fatal(err)
+					}
+				}
+			} else {
+				for _, rel := range []string{cdgRel, thumbRel, previewRel} {
+					abs := root.Resolve(rel)
+					if err := os.MkdirAll(filepath.Dir(abs), 0o755); err != nil {
+						tb.Fatal(err)
+					}
+					if err := os.WriteFile(abs, []byte("x"), 0o644); err != nil {
+						tb.Fatal(err)
+					}
+				}
+			}
+		}
+	}
+	for _, err := range db.BatchImportSongs(ctx, items) {
+		if err != nil {
+			tb.Fatal(err)
+		}
+	}
+	return targets
+}
+
+func benchmarkDeleteSongs(b *testing.B, totalSongs, deleteCount int) {
+	ctx := context.Background()
+	b.ReportAllocs()
+	for i := 0; i < b.N; i++ {
+		b.StopTimer()
+		svc, root, db := benchmarkService(b)
+		targets := seedBenchmarkLibrary(b, root, db, totalSongs, deleteCount, true)
+		b.StartTimer()
+		res, err := svc.DeleteSongs(ctx, targets)
+		b.StopTimer()
+		if err != nil || len(res.DeletedSongIDs) != deleteCount || len(res.Failed) != 0 {
+			b.Fatalf("DeleteSongs: err=%v deleted=%d failed=%d", err, len(res.DeletedSongIDs), len(res.Failed))
+		}
+	}
+}
+
+func benchmarkRemoveMissingLibraryEntries(b *testing.B, totalSongs, missingCount int) {
+	ctx := context.Background()
+	b.ReportAllocs()
+	for i := 0; i < b.N; i++ {
+		b.StopTimer()
+		svc, root, db := benchmarkService(b)
+		targets := seedBenchmarkLibrary(b, root, db, totalSongs, missingCount, false)
+		b.StartTimer()
+		res, err := svc.RemoveMissingLibraryEntries(ctx, targets)
+		b.StopTimer()
+		if err != nil || len(res.DeletedSongHashes) != missingCount || len(res.SkippedSongHashes) != 0 {
+			b.Fatalf("RemoveMissingLibraryEntries: err=%v deleted=%d skipped=%d", err, len(res.DeletedSongHashes), len(res.SkippedSongHashes))
+		}
+	}
+}
+
+func BenchmarkDeleteSongs_100Of500(b *testing.B) {
+	benchmarkDeleteSongs(b, 500, 100)
+}
+
+func BenchmarkDeleteSongs_100Of5000(b *testing.B) {
+	benchmarkDeleteSongs(b, 5000, 100)
+}
+
+func BenchmarkRemoveMissingLibraryEntries_100Of500(b *testing.B) {
+	benchmarkRemoveMissingLibraryEntries(b, 500, 100)
+}
+
+func BenchmarkRemoveMissingLibraryEntries_100Of5000(b *testing.B) {
+	benchmarkRemoveMissingLibraryEntries(b, 5000, 100)
+}
