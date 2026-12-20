@@ -2,9 +2,12 @@ package catalog
 
 import (
 	"context"
+	"net/http"
 	"os"
 	"path/filepath"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/thedavidweng/openkara/internal/cache"
 	"github.com/thedavidweng/openkara/internal/config"
@@ -179,5 +182,92 @@ func TestImportPlaylistCreatesOriginStampedLocalPlaylist(t *testing.T) {
 	var members int
 	if err := db.QueryRow(`SELECT COUNT(1) FROM playlist_songs WHERE playlist_id=?`, stamped).Scan(&members); err != nil || members != 1 {
 		t.Fatalf("bad playlist membership count=%d err=%v", members, err)
+	}
+}
+
+func TestCancelledPlaylistImportKeepsCommittedSongMembership(t *testing.T) {
+	coverStarted := make(chan struct{})
+	var once sync.Once
+	media := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/media.bin":
+			_, _ = w.Write([]byte("media-data"))
+		case "/cover.png":
+			once.Do(func() { close(coverStarted) })
+			<-r.Context().Done()
+		default:
+			http.NotFound(w, r)
+		}
+	})
+	service, _, _, mediaServer := catalogFixture(t, media)
+	defer mediaServer.Close()
+	ctx := context.Background()
+	root := t.TempDir()
+	cfg, err := config.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	libraryID := "library-local"
+	if err := cfg.Update(func(c *config.AppConfig) {
+		c.Libraries = []model.RegisteredLibrary{{Kind: model.LibraryKindLocal, ID: libraryID, RootPath: root}}
+		c.ActiveLibraryID = &libraryID
+	}); err != nil {
+		t.Fatal(err)
+	}
+	dbPath := filepath.Join(root, cache.LibraryDatabaseFilename)
+	service.config = cfg
+	service.library = &sqlImportLibrary{dbPath: dbPath}
+	defer closeLibraryDatabasesForTest(service)
+
+	type importResult struct {
+		progress model.StreamingImportProgress
+		err      error
+	}
+	finished := make(chan importResult, 1)
+	go func() {
+		progress, err := service.ImportPlaylist(ctx, "fixture", "p1")
+		finished <- importResult{progress: progress, err: err}
+	}()
+	select {
+	case <-coverStarted:
+	case <-time.After(2 * time.Second):
+		t.Fatal("artwork fetch did not start")
+	}
+	var jobID string
+	service.mu.Lock()
+	for id := range service.jobs {
+		jobID = id
+	}
+	service.mu.Unlock()
+	if jobID == "" {
+		t.Fatal("import job not found")
+	}
+	if err := service.CancelImport(ctx, "fixture", jobID); err != nil {
+		t.Fatal(err)
+	}
+
+	select {
+	case result := <-finished:
+		if result.err != nil {
+			t.Fatalf("ImportPlaylist returned error after cancellation: %v", result.err)
+		}
+		if result.progress.Status != model.StreamingImportCompleted {
+			t.Fatalf("import status after cancellation = %v", result.progress.Status)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("cancelled artwork fetch left import active")
+	}
+
+	db, err := cache.Open(dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	var members int
+	if err := db.QueryRow(`SELECT COUNT(1) FROM playlist_songs WHERE playlist_id IN (SELECT playlist_id FROM playlist_origin_stamps WHERE source='fixture' AND remote_playlist_id='p1')`).Scan(&members); err != nil {
+		t.Fatal(err)
+	}
+	if members != 1 {
+		t.Fatalf("committed song missing from cancelled playlist import: members=%d", members)
 	}
 }

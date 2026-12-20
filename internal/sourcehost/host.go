@@ -9,7 +9,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -131,12 +130,12 @@ func New(opts Options) (*Host, error) {
 	if opts.Credentials == nil {
 		opts.Credentials = credentials.NewMemoryStore()
 	}
-	mediaTransport := newMediaTransport(opts.AllowLoopbackHTTP)
+	allowLoopback := func() bool { return opts.AllowLoopbackHTTP }
+	mediaTransport := newSecureTransport(allowLoopback)
 	if opts.HTTP == nil {
-		opts.HTTP = &http.Client{
-			Timeout:   10 * time.Second,
-			Transport: mediaTransport,
-		}
+		opts.HTTP = newSecureHTTPClient(mediaTransport, 10*time.Second, nil, false, allowLoopback)
+	} else if standard, ok := opts.HTTP.(*http.Client); ok {
+		opts.HTTP = WrapSecureHTTPClient(standard, allowLoopback)
 	}
 	h := &Host{dataRoot: opts.DataRoot, http: opts.HTTP, mediaTransport: mediaTransport, credentials: opts.Credentials, loopback: opts.AllowLoopbackHTTP, runtimes: map[string]*pluginRuntime{}, sourceGenerations: map[string]uint64{}, signInChallenges: map[signInChallengeKey]signInChallengeRecord{}, installCancels: map[string]context.CancelFunc{}, installingPackages: map[string]installingPackage{}, installProgress: map[string]model.InstallProgress{}}
 	for _, dir := range []string{"packages", "source-storage"} {
@@ -319,49 +318,10 @@ func registryKey(rawurl string) string {
 
 func validRemoteURL(rawurl string, allowLoopback bool) bool {
 	u, err := url.Parse(rawurl)
-	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" || u.User != nil {
-		return false
-	}
-	host := u.Hostname()
-	if ip := net.ParseIP(host); ip != nil {
-		if privateIP(ip) {
-			return allowLoopback && ip.IsLoopback()
-		}
-		return true
-	}
-	if u.Scheme == "https" {
-		return true
-	}
-	if !allowLoopback {
-		return false
-	}
-	return host == "localhost"
-}
-
-func validateRemoteEndpoint(u *url.URL, allowLoopback bool) error {
-	host := u.Hostname()
-	if host == "" {
-		return errors.New("remote URL has no host")
-	}
-	blocked := func(ip net.IP) bool {
-		return privateIP(ip) && !(allowLoopback && ip.IsLoopback())
-	}
-	if ip := net.ParseIP(host); ip != nil {
-		if blocked(ip) {
-			return errors.New("remote URL resolves to a non-public address")
-		}
-		return nil
-	}
-	addresses, err := lookupIP(host)
 	if err != nil {
-		return err
+		return false
 	}
-	for _, ip := range addresses {
-		if blocked(ip) {
-			return errors.New("remote URL resolves to a non-public address")
-		}
-	}
-	return nil
+	return validatePluginURL(u, allowLoopback) == nil
 }
 
 func (h *Host) fetchBytes(ctx context.Context, rawurl string, limit int64) ([]byte, error) {
@@ -393,32 +353,8 @@ func (h *Host) fetchBytesProgress(ctx context.Context, rawurl string, limit int6
 	if err != nil {
 		return nil, err
 	}
-	if err := validateRemoteEndpoint(req.URL, h.loopback); err != nil {
-		return nil, err
-	}
 	req.Header.Set("User-Agent", "OpenKara/"+hostVersion)
-	client := h.client()
-	if standard, ok := client.(*http.Client); ok {
-		copy := *standard
-		previous := copy.CheckRedirect
-		copy.CheckRedirect = func(req *http.Request, via []*http.Request) error {
-			if len(via) >= 5 {
-				return errors.New("too many redirects")
-			}
-			if !validRemoteURL(req.URL.String(), h.loopback) {
-				return errors.New("redirect URL must be HTTPS")
-			}
-			if err := validateRemoteEndpoint(req.URL, h.loopback); err != nil {
-				return err
-			}
-			if previous != nil {
-				return previous(req, via)
-			}
-			return nil
-		}
-		client = &copy
-	}
-	res, err := client.Do(req)
+	res, err := h.client().Do(req)
 	if err != nil {
 		return nil, err
 	}

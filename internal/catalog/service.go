@@ -10,7 +10,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -146,6 +145,7 @@ func New(opts Options) (*Service, error) {
 		identities: map[string]streamIdentity{}, trackCache: map[string]model.StreamingTrack{}, jobs: map[string]*importJob{},
 	}
 	s.artwork = NewArtworkCache(opts.ArtworkRoot, 20000, artworkClient)
+	s.artwork.allowLoopback = opts.AllowLoopbackHTTP
 	return s, nil
 }
 
@@ -155,7 +155,6 @@ func (s *Service) importDownloadTimeout() time.Duration {
 	}
 	return defaultImportDownloadTimeout
 }
-
 func (s *Service) mediaClientFor(sourceID string) (*http.Client, error) {
 	if s.mediaClient != nil {
 		return s.mediaClient.MediaClient(sourceID)
@@ -416,17 +415,10 @@ func NewArtworkCache(dir string, capacity int, client *http.Client) *ArtworkCach
 	_ = os.MkdirAll(dir, 0o755)
 	cache := &ArtworkCache{dir: dir, capacity: capacity, entries: map[string]*artworkEntry{}}
 	if client == nil {
-		client = &http.Client{
-			Timeout: 30 * time.Second,
-			Transport: &http.Transport{
-				Proxy:                 nil,
-				DialContext:           sourcehost.SecureDialContextFunc(cache.allowsLoopback),
-				TLSHandshakeTimeout:   15 * time.Second,
-				ExpectContinueTimeout: 5 * time.Second,
-			},
-		}
+		cache.client = sourcehost.NewSecureHTTPClient(30*time.Second, cache.allowsLoopback)
+	} else {
+		cache.client = sourcehost.WrapSecureHTTPClient(client, cache.allowsLoopback)
 	}
-	cache.client = client
 	return cache
 }
 
@@ -477,42 +469,6 @@ func ParseArtworkURL(rawurl string) (string, bool) {
 	return u.Host, true
 }
 
-func (c *ArtworkCache) validateArtworkURL(u *url.URL) error {
-	if u == nil || (u.Scheme != "https" && u.Scheme != "http") {
-		return errors.New("invalid artwork resource URL")
-	}
-	if u.User != nil {
-		return errors.New("artwork URL userinfo is not allowed")
-	}
-	host := u.Hostname()
-	if host == "" {
-		return errors.New("artwork URL has no host")
-	}
-	allowLoopback := c.allowsLoopback()
-	blocked := func(ip net.IP) bool {
-		return !sourcehost.PublicIP(ip) && !(allowLoopback && ip.IsLoopback())
-	}
-	var addresses []net.IP
-	if ip := net.ParseIP(host); ip != nil {
-		addresses = []net.IP{ip}
-	} else {
-		resolved, err := net.LookupIP(host)
-		if err != nil {
-			return err
-		}
-		addresses = resolved
-	}
-	if len(addresses) == 0 {
-		return errors.New("artwork host did not resolve")
-	}
-	for _, ip := range addresses {
-		if blocked(ip) {
-			return errors.New("private artwork addresses are not allowed")
-		}
-	}
-	return nil
-}
-
 func (c *ArtworkCache) Load(ctx context.Context, artworkURL string) ([]byte, string, error) {
 	k, ok := ParseArtworkURL(artworkURL)
 	if !ok {
@@ -530,13 +486,6 @@ func (c *ArtworkCache) Load(ctx context.Context, artworkURL string) ([]byte, str
 		}
 		return data, http.DetectContentType(data), nil
 	}
-	u, err := url.Parse(entry.URL)
-	if err != nil || (u.Scheme != "https" && u.Scheme != "http") {
-		return nil, "", errors.New("invalid artwork resource URL")
-	}
-	if err := c.validateArtworkURL(u); err != nil {
-		return nil, "", err
-	}
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, entry.URL, nil)
@@ -546,21 +495,7 @@ func (c *ArtworkCache) Load(ctx context.Context, artworkURL string) ([]byte, str
 	for name, value := range entry.Headers {
 		req.Header.Set(name, value)
 	}
-	client := *c.client
-	previousRedirect := client.CheckRedirect
-	client.CheckRedirect = func(req *http.Request, via []*http.Request) error {
-		if len(via) >= 5 {
-			return errors.New("too many artwork redirects")
-		}
-		if err := c.validateArtworkURL(req.URL); err != nil {
-			return err
-		}
-		if previousRedirect != nil {
-			return previousRedirect(req, via)
-		}
-		return nil
-	}
-	res, err := client.Do(req)
+	res, err := c.client.Do(req)
 	if err != nil {
 		return nil, "", err
 	}
