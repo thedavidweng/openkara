@@ -157,13 +157,16 @@ func TestFinishImportedTrackReportsPlaylistWriteFailure(t *testing.T) {
 	}
 	track := model.StreamingTrack{SourceID: "bench", RemoteTrackID: "remote-0", Title: "One", Artist: "Artist"}
 	cont, err := service.finishImportedTrack(ctx, job, track, "song-00000", "sha")
-	if err == nil {
-		t.Fatal("playlist write failure was not reported")
+	if err != nil {
+		t.Fatalf("playlist write failure stopped the import: %v", err)
 	}
 	if !cont {
 		t.Fatal("track processing should continue after reporting the failure")
 	}
 	if got := job.states["remote-0"].Kind; got != "failed" {
 		t.Fatalf("track state %q, want failed", got)
+	}
+	if len(job.failures) != 1 || job.failures[0].Reason != model.StreamingImportFailureImportFailed {
+		t.Fatalf("recorded failures %#v", job.failures)
 	}
 }

@@ -164,7 +164,10 @@ func (s *Service) finishImportedTrack(ctx context.Context, job *importJob, track
 	playlistErr := s.addSongToImportPlaylist(commitCtx, unit, job, songID)
 	if err := errors.Join(identityErr, playlistErr); err != nil {
 		s.failTrack(job, track, model.StreamingImportFailureImportFailed)
-		return true, err
+		job.mu.Lock()
+		job.failures = append(job.failures, model.StreamingImportFailure{RemoteTrackID: track.RemoteTrackID, Title: track.Title, Artist: track.Artist, Reason: model.StreamingImportFailureImportFailed})
+		job.mu.Unlock()
+		return true, nil
 	}
 	s.report(job, track, model.StreamingImportTrackState{Kind: "imported", SongID: songID})
 	job.mu.Lock()
