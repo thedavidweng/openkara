@@ -225,7 +225,7 @@ jobs:
             macOS)
               # Without this entitlement macOS refuses to load the downloaded separation engine.
               find "$dist" -type d -name OpenKara.app -prune | while read -r app; do
-                codesign -d --entitlements - --xml "$app" 2>/dev/null | grep -q com.apple.security.cs.disable-library-validation || exit 1
+                test "$(codesign -d --entitlements - --xml "$app" 2>/dev/null | plutil -extract 'com\.apple\.security\.cs\.disable-library-validation' raw -)" = true || exit 1
               done
               test "$(find "$dist" -type f -name '*.dmg' | wc -l)" -eq 2
               test "$(find "$dist" -type f -name '*-darwin-*.tar.gz' | wc -l)" -eq 2
