@@ -14,10 +14,10 @@ require (
 	github.com/hajimehoshi/go-mp3 v0.3.4
 	github.com/ncruces/go-sqlite3 v0.39.0
 	github.com/ulikunitz/xz v0.5.18
-	golang.org/x/image v0.48.0
-	golang.org/x/net v0.64.0
+	golang.org/x/image v0.49.0
+	golang.org/x/net v0.65.0
 	golang.org/x/sys v0.51.0
-	golang.org/x/text v0.44.0
+	golang.org/x/text v0.45.0
 	modernc.org/sqlite v1.64.0
 	rsc.io/qr v0.2.0
 )
@@ -43,7 +43,7 @@ require (
 	github.com/tphakala/go-mp3 v0.4.0 // indirect
 	github.com/tphakala/simd v1.16.0 // indirect
 	go.digitalxero.dev/rpm v0.3.4 // indirect
-	golang.org/x/crypto v0.60.0 // indirect
+	golang.org/x/crypto v0.61.0 // indirect
 	modernc.org/libc v1.80.1 // indirect
 	modernc.org/mathutil v1.7.1 // indirect
 	modernc.org/memory v1.12.1 // indirect
