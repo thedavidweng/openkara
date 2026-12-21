@@ -914,7 +914,7 @@
     "modelUpdate": {
       "checkButton": "檢查更新",
       "checking": "正在檢查更新...",
-      "upToDate": "所有模型都已是最新版本。",
+      "upToDate": "已下載的模型都是最新版本。",
       "checkFailed": "檢查更新失敗。",
       "updateAvailable": "{{variant}} 有可用更新（{{version}}）",
       "updateButton": "更新",
@@ -1001,7 +1001,6 @@
   },
   "bootstrap": {
     "modelRequired": "卡拉OK模式需要 AI 分離模型。",
-    "downloadingBackground": "正在背景下載...",
     "downloadingModel": "正在下載 AI 模型...",
     "outdatedModel": "已安裝的分離模型來自舊版 OpenKara，無法使用。",
     "outdatedModelHint": "開啟「設定」→「危險區」，刪除該模型，然後重新下載。",

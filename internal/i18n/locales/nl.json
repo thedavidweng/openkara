@@ -912,7 +912,7 @@
     "modelUpdate": {
       "checkButton": "Controleren op updates",
       "checking": "Controleren op updates...",
-      "upToDate": "Alle modellen zijn up-to-date.",
+      "upToDate": "De gedownloade modellen zijn up-to-date.",
       "checkFailed": "Controle op updates mislukt.",
       "updateAvailable": "Update voor {{variant}} beschikbaar ({{version}})",
       "updateButton": "Bijwerken",
@@ -1005,7 +1005,6 @@
   },
   "bootstrap": {
     "modelRequired": "AI-scheidingsmodel vereist voor de karaokemodus.",
-    "downloadingBackground": "Op de achtergrond downloaden...",
     "downloadingModel": "AI-model downloaden...",
     "outdatedModel": "Het geïnstalleerde scheidingsmodel komt uit een oudere versie van OpenKara en kan niet worden gebruikt.",
     "outdatedModelHint": "Open Instellingen → Gevarenzone, verwijder het model en download het daarna opnieuw.",

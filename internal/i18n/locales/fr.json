@@ -914,7 +914,7 @@
     "modelUpdate": {
       "checkButton": "Rechercher des mises à jour",
       "checking": "Recherche de mises à jour...",
-      "upToDate": "Tous les modèles sont à jour.",
+      "upToDate": "Les modèles téléchargés sont à jour.",
       "checkFailed": "Échec de la recherche de mises à jour.",
       "updateAvailable": "Mise à jour de {{variant}} disponible ({{version}})",
       "updateButton": "Mettre à jour",
@@ -1009,7 +1009,6 @@
   },
   "bootstrap": {
     "modelRequired": "Modèle de séparation par IA requis pour le mode karaoké.",
-    "downloadingBackground": "Téléchargement en arrière-plan...",
     "downloadingModel": "Téléchargement du modèle d'IA...",
     "outdatedModel": "Le modèle de séparation installé provient d'une version plus ancienne d'OpenKara et ne peut pas être utilisé.",
     "outdatedModelHint": "Ouvrez Réglages → Zone de danger, supprimez le modèle, puis téléchargez-le à nouveau.",

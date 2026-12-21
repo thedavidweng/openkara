@@ -226,7 +226,11 @@ func wireEvents(store *appstate.Store) {
 					store.BatchSeparation.Set(status)
 					if wasRunning && !batchStatusInProgress(status) {
 						title, message := batchCompletionText(store, status)
-						store.Notify(appstate.ToastSuccess, title, message)
+						kind := appstate.ToastSuccess
+						if status.Failed > 0 {
+							kind = appstate.ToastError
+						}
+						store.Notify(kind, title, message)
 					}
 				})
 			},

@@ -912,7 +912,7 @@
     "modelUpdate": {
       "checkButton": "Güncellemeleri denetle",
       "checking": "Güncellemeler denetleniyor...",
-      "upToDate": "Tüm modeller güncel.",
+      "upToDate": "İndirilen modeller güncel.",
       "checkFailed": "Güncelleme denetimi başarısız oldu.",
       "updateAvailable": "{{variant}} güncellemesi mevcut ({{version}})",
       "updateButton": "Güncelle",
@@ -1005,7 +1005,6 @@
   },
   "bootstrap": {
     "modelRequired": "Karaoke modu için yapay zeka ayırma modeli gerekli.",
-    "downloadingBackground": "Arka planda indiriliyor...",
     "downloadingModel": "Yapay zeka modeli indiriliyor...",
     "outdatedModel": "Kurulu ayırma modeli OpenKara'nın daha eski bir sürümüne ait ve kullanılamaz.",
     "outdatedModelHint": "Ayarlar → Tehlikeli Bölge'yi açın, modeli silin ve yeniden indirin.",

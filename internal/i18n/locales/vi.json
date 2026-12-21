@@ -910,7 +910,7 @@
     "modelUpdate": {
       "checkButton": "Kiểm tra cập nhật",
       "checking": "Đang kiểm tra cập nhật...",
-      "upToDate": "Tất cả mô hình đều là bản mới nhất.",
+      "upToDate": "Các mô hình đã tải xuống đều là bản mới nhất.",
       "checkFailed": "Kiểm tra cập nhật thất bại.",
       "updateAvailable": "Có bản cập nhật {{variant}} ({{version}})",
       "updateButton": "Cập nhật",
@@ -1001,7 +1001,6 @@
   },
   "bootstrap": {
     "modelRequired": "Cần mô hình tách AI cho chế độ karaoke.",
-    "downloadingBackground": "Đang tải xuống ở chế độ nền...",
     "downloadingModel": "Đang tải xuống mô hình AI...",
     "outdatedModel": "Mô hình tách bè đã cài thuộc phiên bản OpenKara cũ hơn và không thể dùng.",
     "outdatedModelHint": "Mở Cài đặt → Vùng nguy hiểm, xóa mô hình rồi tải lại.",

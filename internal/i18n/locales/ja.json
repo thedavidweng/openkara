@@ -910,7 +910,7 @@
     "modelUpdate": {
       "checkButton": "更新を確認",
       "checking": "更新を確認中...",
-      "upToDate": "すべてのモデルは最新です。",
+      "upToDate": "ダウンロード済みのモデルは最新です。",
       "checkFailed": "更新の確認に失敗しました。",
       "updateAvailable": "{{variant}} の更新が利用可能です ({{version}})",
       "updateButton": "更新",
@@ -1001,7 +1001,6 @@
   },
   "bootstrap": {
     "modelRequired": "カラオケモードには AI 分離モデルが必要です。",
-    "downloadingBackground": "バックグラウンドでダウンロード中...",
     "downloadingModel": "AI モデルをダウンロード中...",
     "outdatedModel": "インストールされている分離モデルは古い OpenKara のもので、使用できません。",
     "outdatedModelHint": "設定 → デンジャーゾーンを開き、モデルを削除してから再ダウンロードしてください。",

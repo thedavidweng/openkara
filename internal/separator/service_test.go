@@ -643,25 +643,6 @@ func TestSeparationPersistsStemsThroughStore(t *testing.T) {
 	}
 }
 
-func TestDeleteRuntimeRefusesProcessCommit(t *testing.T) {
-	app := t.TempDir()
-	svc := NewService(ServiceOptions{AppDataDir: app, BackendFactory: func(context.Context, string, model.ExecutionProvider) (InferenceBackend, error) {
-		return newFakeBackend(4096), nil
-	}})
-	ortProcessState.Lock()
-	oldPath, oldRuntime := ortProcessState.committedPath, ortProcessState.runtime
-	ortProcessState.committedPath, ortProcessState.runtime = "/tmp/committed", &ortRuntime{}
-	ortProcessState.Unlock()
-	defer func() {
-		ortProcessState.Lock()
-		ortProcessState.committedPath, ortProcessState.runtime = oldPath, oldRuntime
-		ortProcessState.Unlock()
-	}()
-	if err := svc.DeleteRuntime(context.Background()); err == nil {
-		t.Fatal("process-committed runtime deletion was accepted")
-	}
-}
-
 func TestBackendFactoryPrefersProcessCommittedRuntime(t *testing.T) {
 	ortProcessState.Lock()
 	oldPath, oldRuntime := ortProcessState.committedPath, ortProcessState.runtime

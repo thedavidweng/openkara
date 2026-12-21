@@ -910,7 +910,7 @@
     "modelUpdate": {
       "checkButton": "Periksa pembaruan",
       "checking": "Memeriksa pembaruan...",
-      "upToDate": "Semua model sudah versi terbaru.",
+      "upToDate": "Model yang diunduh sudah versi terbaru.",
       "checkFailed": "Pemeriksaan pembaruan gagal.",
       "updateAvailable": "Pembaruan {{variant}} tersedia ({{version}})",
       "updateButton": "Perbarui",
@@ -1001,7 +1001,6 @@
   },
   "bootstrap": {
     "modelRequired": "Model pemisahan AI diperlukan untuk mode karaoke.",
-    "downloadingBackground": "Mengunduh di latar belakang...",
     "downloadingModel": "Mengunduh model AI...",
     "outdatedModel": "Model pemisahan yang terpasang berasal dari OpenKara versi lama dan tidak dapat digunakan.",
     "outdatedModelHint": "Buka Pengaturan → Zona Bahaya, hapus modelnya, lalu unduh lagi.",

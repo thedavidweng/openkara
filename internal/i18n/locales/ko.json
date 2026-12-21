@@ -910,7 +910,7 @@
     "modelUpdate": {
       "checkButton": "업데이트 확인",
       "checking": "업데이트 확인 중...",
-      "upToDate": "모든 모델이 최신 상태예요.",
+      "upToDate": "다운로드한 모델이 최신 상태예요.",
       "checkFailed": "업데이트 확인에 실패했어요.",
       "updateAvailable": "{{variant}} 업데이트 사용 가능 ({{version}})",
       "updateButton": "업데이트",
@@ -1001,7 +1001,6 @@
   },
   "bootstrap": {
     "modelRequired": "노래방 모드에는 AI 분리 모델이 필요해요.",
-    "downloadingBackground": "백그라운드에서 다운로드 중...",
     "downloadingModel": "AI 모델 다운로드 중...",
     "outdatedModel": "설치된 분리 모델은 이전 OpenKara 버전의 것이라 사용할 수 없어요.",
     "outdatedModelHint": "설정 → 위험 구역을 열고 모델을 삭제한 다음 다시 다운로드하세요.",

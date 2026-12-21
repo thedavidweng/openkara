@@ -914,7 +914,7 @@
     "modelUpdate": {
       "checkButton": "Controlla aggiornamenti",
       "checking": "Controllo aggiornamenti...",
-      "upToDate": "Tutti i modelli sono aggiornati.",
+      "upToDate": "I modelli scaricati sono aggiornati.",
       "checkFailed": "Controllo aggiornamenti non riuscito.",
       "updateAvailable": "Aggiornamento di {{variant}} disponibile ({{version}})",
       "updateButton": "Aggiorna",
@@ -1009,7 +1009,6 @@
   },
   "bootstrap": {
     "modelRequired": "Modello di separazione IA richiesto per la modalità karaoke.",
-    "downloadingBackground": "Scaricamento in background…",
     "downloadingModel": "Download del modello IA...",
     "outdatedModel": "Il modello di separazione installato proviene da una versione precedente di OpenKara e non può essere usato.",
     "outdatedModelHint": "Apri Impostazioni → Zona pericolo, elimina il modello e scaricalo di nuovo.",

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log"
 	"math"
 	"os"
 	"path/filepath"
@@ -388,18 +389,27 @@ func (s *Service) runSeparation(ctx context.Context, songID string, mode model.S
 		s.mu.Lock()
 		delete(s.cancels, songID)
 		s.mu.Unlock()
+		if st.Error != nil {
+			log.Printf("openkara: separation failed: %s: %s", st.Error.Code, st.Error.Message)
+		}
 		s.setStatus(st)
 		s.publish(st)
 	}
 	_, variant, provider := s.separationPrefs()
 	if s.bootstrap {
-		if err := s.PrepareRuntime(ctx); err != nil {
-			finish(s.separationFailed(songID, model.ErrRuntimePostDownloadTimeout, err))
-			return
+		// Installed parts are used as they are: updates follow the update
+		// policy, and separation has to work offline.
+		if !s.engineInstalled() {
+			if err := s.PrepareRuntime(ctx); err != nil {
+				finish(s.separationFailed(songID, model.ErrRuntimePostDownloadTimeout, err))
+				return
+			}
 		}
-		if err := s.EnsureModel(ctx, variant); err != nil {
-			finish(s.separationFailed(songID, model.ErrModelUnavailable, err))
-			return
+		if s.CurrentModelBootstrapStatus().State != model.ModelBootstrapReady {
+			if err := s.EnsureModel(ctx, variant); err != nil {
+				finish(s.separationFailed(songID, model.ErrModelUnavailable, err))
+				return
+			}
 		}
 	}
 	if s.opts.LoadPCM == nil {
@@ -650,6 +660,7 @@ func (s *Service) publishBatch() {
 	publishStatus(s.hooks.Batch, s.batchAdd(func(*model.BatchSeparationStatus) {}))
 }
 func (s *Service) runBatch(ctx context.Context, ids []string, mode model.StemMode) {
+batch:
 	for _, id := range ids {
 		if ctx.Err() != nil {
 			break
@@ -682,6 +693,12 @@ func (s *Service) runBatch(ctx context.Context, ids []string, mode model.StemMod
 			s.batchAdd(func(b *model.BatchSeparationStatus) { b.Completed++ })
 		case model.SeparationFailed:
 			s.batchAdd(func(b *model.BatchSeparationStatus) { b.Failed++ })
+			if st.Error != nil && (st.Error.Code == model.ErrRuntimePostDownloadTimeout || st.Error.Code == model.ErrModelUnavailable) {
+				// Without an engine or model every other song fails the same
+				// way, after downloading it again.
+				s.batchAdd(func(b *model.BatchSeparationStatus) { b.Failed = b.Total - b.Completed })
+				break batch
+			}
 		}
 		s.batchAdd(func(b *model.BatchSeparationStatus) { b.CurrentPercent = st.Percent })
 		s.publishBatch()
@@ -935,6 +952,9 @@ func (s *Service) CurrentModelBootstrapStatus() model.ModelBootstrapStatus {
 // BootstrapStartup publishes the on-disk bootstrap states and downloads the
 // active model in the background when first-run setup has not completed.
 func (s *Service) BootstrapStartup(ctx context.Context) error {
+	if s.bootstrap {
+		removeInstallLeftovers(s.opts.AppDataDir)
+	}
 	s.publishRuntimeStatus(s.CurrentRuntimeStatus())
 	if s.bootstrap {
 		_ = s.activatePendingCandidate()
@@ -1005,27 +1025,10 @@ func (s *Service) EnsureModel(ctx context.Context, variant model.ModelVariant) e
 	}
 	st.State = model.ModelBootstrapReady
 	s.publishModelBootstrap(st)
-	if s.bootstrap && readActiveRuntime(s.opts.AppDataDir) == nil {
+	if s.bootstrap && !s.engineInstalled() {
 		_ = s.PrepareRuntime(ctx)
 	}
 	return nil
-}
-
-// BootstrapModelIfMissing performs the startup background download for the
-// active model when no managed model exists. Outdated installs are left for
-// the user-initiated upgrade flow, matching the Tauri startup worker.
-func (s *Service) bootstrapModelIfMissing(ctx context.Context, ensure func(model.ModelVariant) error) error {
-	status, err := s.ModelBootstrapStatus(ctx)
-	if err != nil || status.State != model.ModelBootstrapPending {
-		return err
-	}
-	return ensure(s.modelVariant())
-}
-
-func (s *Service) BootstrapModelIfMissing(ctx context.Context) error {
-	return s.bootstrapModelIfMissing(ctx, func(variant model.ModelVariant) error {
-		return s.EnsureModel(ctx, variant)
-	})
 }
 
 func (s *Service) ModelUpdateReport(context.Context) (model.ModelUpdateReport, error) {
@@ -1078,6 +1081,10 @@ func (s *Service) runtimeArtifact() (*VerifiedCatalog, *CatalogRuntime, *Catalog
 func (s *Service) CurrentRuntimeStatus() model.RuntimeStatus {
 	active := readActiveRuntime(s.opts.AppDataDir)
 	if active == nil {
+		// Another version was installed after the loaded one was deleted.
+		if candidate := readCandidateRuntime(s.opts.AppDataDir); candidate != nil && committedRuntimePath() != "" {
+			return model.RuntimeStatus{State: model.RuntimeCandidateReadyRestartRequired, CandidateVersion: &candidate.Version, RestartRequired: true, TargetTriple: CurrentTargetTriple()}
+		}
 		state := model.RuntimeMissing
 		if _, err := os.Stat(activeRuntimePath(s.opts.AppDataDir)); err == nil {
 			state = model.RuntimeCorrupt
@@ -1131,7 +1138,10 @@ func (s *Service) probeActiveRuntime() error {
 // intact because staging never replaced it.
 func (s *Service) activatePendingCandidate() error {
 	candidate := readCandidateRuntime(s.opts.AppDataDir)
-	if candidate == nil || committedRuntimePath() != "" {
+	if candidate == nil {
+		return nil
+	}
+	if committed := committedRuntimePath(); committed != "" && committed != candidate.libraryPath(s.opts.AppDataDir) {
 		return nil
 	}
 	previous := readActiveRuntime(s.opts.AppDataDir)
@@ -1174,8 +1184,13 @@ func (s *Service) activatePendingCandidate() error {
 func (s *Service) installRuntimeWithStatus(ctx context.Context, rt *CatalogRuntime, plugin *CatalogPlugin) error {
 	s.runtimeInstallMu.Lock()
 	defer s.runtimeInstallMu.Unlock()
+	if s.engineBroken() {
+		if err := deleteRuntimeFiles(s.opts.AppDataDir); err != nil {
+			return err
+		}
+	}
 	active := readActiveRuntime(s.opts.AppDataDir)
-	alreadyInstalled := active != nil && active.ArtifactID == rt.ArtifactID && strings.EqualFold(active.ArchiveSHA256, rt.ArchiveDigest)
+	alreadyInstalled := active.matches(rt)
 	state := model.RuntimeDownloading
 	if active != nil {
 		state = model.RuntimeDownloadingCandidate
@@ -1217,6 +1232,20 @@ func (s *Service) installRuntimeWithStatus(ctx context.Context, rt *CatalogRunti
 	return nil
 }
 
+// engineBroken reports that the installed engine failed to load, so installing
+// has to download it again.
+func (s *Service) engineBroken() bool {
+	s.mu.Lock()
+	status := s.runtimeStatus
+	s.mu.Unlock()
+	return committedRuntimePath() == "" && status.State == model.RuntimeFailed && status.FailurePhase == model.RuntimeFailureProbe
+}
+
+// engineInstalled reports a usable engine, loaded or waiting for a restart.
+func (s *Service) engineInstalled() bool {
+	return !s.engineBroken() && (readActiveRuntime(s.opts.AppDataDir) != nil || readCandidateRuntime(s.opts.AppDataDir) != nil)
+}
+
 // PrepareRuntime installs the current separation engine, or updates the
 // installed one. Every failure is also published as the runtime status.
 func (s *Service) PrepareRuntime(ctx context.Context) error {
@@ -1231,38 +1260,6 @@ func (s *Service) PrepareRuntime(ctx context.Context) error {
 	return s.installRuntimeWithStatus(ctx, rt, plugin)
 }
 
-func (s *Service) runRuntimeUpdateCheck(ctx context.Context, catalog *VerifiedCatalog, autoDownload bool) error {
-	rt, err := ResolveRuntime(&catalog.Manifest, CurrentTargetTriple())
-	if err != nil {
-		return err
-	}
-	active := readActiveRuntime(s.opts.AppDataDir)
-	if active == nil || active.ArtifactID == rt.ArtifactID && strings.EqualFold(active.ArchiveSHA256, rt.ArchiveDigest) {
-		return nil
-	}
-	if !autoDownload {
-		status, err := s.RuntimeBootstrapStatus(ctx)
-		if err != nil {
-			return err
-		}
-		if status.State == model.RuntimeReady {
-			status.State = model.RuntimeUpdateAvailable
-			status.CandidateVersion = &rt.Runtime.Version
-			s.publishRuntimeStatus(status)
-		}
-		return nil
-	}
-	return s.installRuntimeWithStatus(ctx, rt, ResolveWebGPUPlugin(&catalog.Manifest, CurrentTargetTriple()))
-}
-
-// RunRuntimeUpdateCheck applies the configured background update policy once.
-func (s *Service) RunRuntimeUpdateCheck(ctx context.Context, autoDownload bool) error {
-	catalog, err := s.stableCatalog()
-	if err != nil {
-		return err
-	}
-	return s.runRuntimeUpdateCheck(ctx, catalog, autoDownload)
-}
 func (s *Service) RuntimeBootstrapStatus(_ context.Context) (model.RuntimeStatus, error) {
 	s.mu.Lock()
 	if s.runtimeStatus.State != "" {
@@ -1289,10 +1286,8 @@ func (s *Service) DeleteRuntime(ctx context.Context) error {
 		return ctx.Err()
 	default:
 	}
-	committed := committedRuntimePath() != ""
-	if committed {
-		return fmt.Errorf("ONNX Runtime is process-committed; restart required before deleting the runtime")
-	}
+	s.runtimeInstallMu.Lock()
+	defer s.runtimeInstallMu.Unlock()
 	err := deleteRuntimeFiles(s.opts.AppDataDir)
 	if err == nil {
 		s.publishRuntimeStatus(s.CurrentRuntimeStatus())
@@ -1315,7 +1310,7 @@ func (s *Service) runtimeUpdateReport(catalog *VerifiedCatalog) (model.RuntimeUp
 	if active := readActiveRuntime(s.opts.AppDataDir); active != nil {
 		report.State, report.InstalledVersion = model.ModelUpdateAvailable, &active.Version
 		report.RestartRequired = true
-		if active.ArtifactID == rt.ArtifactID && strings.EqualFold(active.ArchiveSHA256, rt.ArchiveDigest) {
+		if active.upToDate(rt, ResolveWebGPUPlugin(&catalog.Manifest, CurrentTargetTriple())) {
 			report.State = model.ModelUpdateUpToDate
 		}
 	}
@@ -1340,12 +1335,13 @@ func (s *Service) applyRuntimeUpdatePolicy(ctx context.Context, policy config.Up
 	if err != nil {
 		return err
 	}
+	plugin := ResolveWebGPUPlugin(&catalog.Manifest, CurrentTargetTriple())
 	active := readActiveRuntime(s.opts.AppDataDir)
-	if active == nil || (active.ArtifactID == rt.ArtifactID && strings.EqualFold(active.ArchiveSHA256, rt.ArchiveDigest)) {
+	if active == nil || active.upToDate(rt, plugin) {
 		return nil
 	}
 	if policy == config.UpdateAutoDownload {
-		return s.installRuntimeWithStatus(ctx, rt, ResolveWebGPUPlugin(&catalog.Manifest, CurrentTargetTriple()))
+		return s.installRuntimeWithStatus(ctx, rt, plugin)
 	}
 	status := s.CurrentRuntimeStatus()
 	if status.State == model.RuntimeReady {

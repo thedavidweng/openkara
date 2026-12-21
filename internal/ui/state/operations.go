@@ -52,8 +52,7 @@ func (s *Store) ModelPreparing() bool {
 	if s == nil {
 		return false
 	}
-	state := s.ModelBootstrap.Peek().State
-	return state == model.ModelBootstrapPending || state == model.ModelBootstrapDownloading
+	return s.ModelBootstrap.Peek().State == model.ModelBootstrapDownloading
 }
 
 // SeparateSongs starts batch stem separation when the separator service exists.

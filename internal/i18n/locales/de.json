@@ -912,7 +912,7 @@
     "modelUpdate": {
       "checkButton": "Nach Updates suchen",
       "checking": "Nach Updates wird gesucht…",
-      "upToDate": "Alle Modelle sind auf dem neuesten Stand.",
+      "upToDate": "Die heruntergeladenen Modelle sind auf dem neuesten Stand.",
       "checkFailed": "Update-Prüfung fehlgeschlagen.",
       "updateAvailable": "{{variant}}-Update verfügbar ({{version}})",
       "updateButton": "Aktualisieren",
@@ -1005,7 +1005,6 @@
   },
   "bootstrap": {
     "modelRequired": "KI-Trennungsmodell für den Karaoke-Modus erforderlich.",
-    "downloadingBackground": "Wird im Hintergrund heruntergeladen…",
     "downloadingModel": "KI-Modell wird heruntergeladen…",
     "outdatedModel": "Das installierte Trennungsmodell stammt aus einer älteren OpenKara-Version und kann nicht verwendet werden.",
     "outdatedModelHint": "Öffne Einstellungen → Gefahrenzone, lösche das Modell und lade es dann erneut herunter.",

@@ -1110,7 +1110,7 @@
     "modelUpdate": {
       "checkButton": "Check for updates",
       "checking": "Checking for updates...",
-      "upToDate": "All models are up to date.",
+      "upToDate": "Downloaded models are up to date.",
       "checkFailed": "Update check failed.",
       "updateAvailable": "{{variant}} update available ({{version}})",
       "updateButton": "Update",
@@ -1193,7 +1193,6 @@
   },
   "bootstrap": {
     "modelRequired": "AI separation model required for karaoke mode.",
-    "downloadingBackground": "Downloading in background...",
     "downloadingModel": "Downloading AI model...",
     "outdatedModel": "The installed separation model is from an older version of OpenKara and cannot be used.",
     "outdatedModelHint": "Open Settings → Reset and delete, delete the model, then download it again.",

@@ -529,7 +529,7 @@ func TestBannerHostBootstrapStates(t *testing.T) {
 	frame(t, tester)
 	store.ModelBootstrap.Set(model.ModelBootstrapStatus{State: model.ModelBootstrapPending})
 	frame(t, tester)
-	if !tester.HasText("AI separation model required for karaoke mode.") || !tester.HasText("Downloading in background...") {
+	if !tester.HasText("AI separation model required for karaoke mode.") || !tester.HasText("Download") {
 		t.Fatalf("pending model banner missing; texts: %v", tester.Texts())
 	}
 	const activation = "The engine update failed to activate; the previous engine was restored."
@@ -614,6 +614,12 @@ func TestBannerHostOutdatedModelDeleteAndSettingsActions(t *testing.T) {
 		return nil, errors.New("offline test")
 	})}
 	sep := separator.NewService(separator.ServiceOptions{AppDataDir: appData, HTTPClient: offlineClient})
+	downloadFailed := make(chan struct{})
+	sep.SetHooks(separator.Hooks{Model: func(status model.ModelBootstrapStatus) {
+		if status.State == model.ModelBootstrapFailed {
+			close(downloadFailed)
+		}
+	}})
 	poster := &settingsPoster{}
 	store := appstate.NewStore(&app.Services{I18n: i18n.Must("en"), Config: cfg, Separator: sep}, poster.post)
 	store.ModelBootstrap.Set(model.ModelBootstrapStatus{State: model.ModelBootstrapOutdated})
@@ -623,14 +629,12 @@ func TestBannerHostOutdatedModelDeleteAndSettingsActions(t *testing.T) {
 	if err := tester.Click("Update"); err != nil {
 		t.Fatalf("update model action missing: %v; texts: %v", err, tester.Texts())
 	}
-	deleted := false
-	for deadline := time.Now().Add(time.Second); time.Now().Before(deadline); time.Sleep(time.Millisecond) {
-		if _, err := os.Stat(modelPath); os.IsNotExist(err) {
-			deleted = true
-			break
-		}
+	select {
+	case <-downloadFailed:
+	case <-time.After(5 * time.Second):
+		t.Fatal("update model action did not try the download")
 	}
-	if !deleted {
+	if _, err := os.Stat(modelPath); !os.IsNotExist(err) {
 		t.Fatal("update model action did not remove the outdated model")
 	}
 	if err := tester.Click("Open Settings"); err != nil {

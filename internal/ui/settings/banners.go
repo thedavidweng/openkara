@@ -122,6 +122,20 @@ func replacementBannerSpec(store *appstate.Store) *bannerSpec {
 	}
 }
 
+func downloadSelectedModel(store *appstate.Store) {
+	if store.Services == nil || store.Services.Separator == nil {
+		return
+	}
+	variant := model.ModelVariantHtdemucs
+	if store.Services.Config != nil {
+		cfg := store.Services.Config.Config()
+		variant = cfg.EffectiveModelVariant()
+	}
+	store.Run(tr(store, "settings.modelVariant.download"), func(ctx context.Context) error {
+		return store.Services.Separator.EnsureModel(ctx, variant)
+	})
+}
+
 func bootstrapBannerSpec(store *appstate.Store) *bannerSpec {
 	bootstrap := store.ModelBootstrap.Get()
 	if bootstrap.State == "" || bootstrap.State == model.ModelBootstrapReady {
@@ -130,7 +144,9 @@ func bootstrapBannerSpec(store *appstate.Store) *bannerSpec {
 	spec := &bannerSpec{}
 	switch bootstrap.State {
 	case model.ModelBootstrapPending:
-		spec.title, spec.message = tr(store, "bootstrap.modelRequired"), tr(store, "bootstrap.downloadingBackground")
+		spec.title = tr(store, "bootstrap.modelRequired")
+		spec.actionLabel = tr(store, "settings.modelVariant.download")
+		spec.actionFn = func() { downloadSelectedModel(store) }
 	case model.ModelBootstrapDownloading:
 		spec.title, spec.progress = tr(store, "bootstrap.downloadingModel"), byteProgress(bootstrap.DownloadedBytes, bootstrap.TotalBytes)
 	case model.ModelBootstrapOutdated:
@@ -162,19 +178,7 @@ func bootstrapBannerSpec(store *appstate.Store) *bannerSpec {
 		spec.title, spec.alert = tr(store, "bootstrap.downloadFailed", map[string]any{"error": message}), true
 		spec.message = tr(store, "bootstrap.downloadFailedHint")
 		spec.actionLabel = tr(store, "bootstrap.retryDownload")
-		spec.actionFn = func() {
-			if store.Services == nil || store.Services.Separator == nil {
-				return
-			}
-			variant := model.ModelVariantHtdemucs
-			if store.Services.Config != nil {
-				cfg := store.Services.Config.Config()
-				variant = cfg.EffectiveModelVariant()
-			}
-			store.Run(tr(store, "bootstrap.retryDownload"), func(ctx context.Context) error {
-				return store.Services.Separator.EnsureModel(ctx, variant)
-			})
-		}
+		spec.actionFn = func() { downloadSelectedModel(store) }
 	default:
 		return nil
 	}
