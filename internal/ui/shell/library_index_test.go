@@ -26,7 +26,7 @@ func TestLibraryIndexMatchesLegacyFilteringAndSorting(t *testing.T) {
 		config.LibrarySortArtistAsc,
 		config.LibrarySortMode("duration"),
 	}
-	queries := []string{"", "alpha", "北京", "ÉCL", "10cc", "k", "same", "李"}
+	queries := []string{"", "alpha", "北京", "ÉCL", "ecl", "alpha adele", "10cc", "k", "same", "李"}
 	for _, mode := range modes {
 		for _, query := range queries {
 			want := filteredSortedSongs(songs, query, mode)
@@ -42,7 +42,7 @@ func TestLibraryIndexMatchesLegacyAcrossDeterministicMetadataMix(t *testing.T) {
 	text := func(v string) *string { return &v }
 	titles := []string{"", "Same", "same", "Song 2", "Song 10", "李四", "张三", "Éclair", "\u212aelvin", "Adele"}
 	artists := []string{"", "Tie", "Adele", "周杰伦", "陈奕迅", "Íris"}
-	queries := []string{"", "s", "same", "adele", "李", "é", "k", "missing"}
+	queries := []string{"", "s", "same", "adele", "李", "é", "ecl adele", "k", "missing"}
 	modes := []config.LibrarySortMode{
 		config.LibrarySortRecentlyImported,
 		config.LibrarySortTitleAsc,
@@ -83,6 +83,22 @@ func TestLibraryIndexMatchesLegacyAcrossDeterministicMetadataMix(t *testing.T) {
 				t.Fatalf("mode %q query %q mismatch:\ngot  %#v\nwant %#v", mode, query, got, want)
 			}
 		}
+	}
+}
+
+func TestLibraryIndexFilterOrderedSongsKeepsPlaylistOrder(t *testing.T) {
+	text := func(v string) *string { return &v }
+	songs := []model.Song{
+		{Hash: "a", Title: text("Alpha One"), Artist: text("Adele"), ImportedAt: 1},
+		{Hash: "b", Title: text("Beta"), Artist: text("Adele"), ImportedAt: 2},
+		{Hash: "c", Title: text("Alphaville"), Artist: text("Adele"), ImportedAt: 3},
+	}
+	index := NewLibraryIndex()
+	index.UpdateSongs(songs)
+	ordered := []model.Song{songs[2], songs[1], songs[0]}
+	got := index.FilterOrderedSongs(ordered, "alpha adele")
+	if len(got) != 2 || got[0].Hash != "c" || got[1].Hash != "a" {
+		t.Fatalf("ordered filtered songs = %#v", got)
 	}
 }
 

@@ -16,6 +16,7 @@ import (
 
 	"github.com/thedavidweng/openkara/internal/audio"
 	"github.com/thedavidweng/openkara/internal/i18n"
+	"github.com/thedavidweng/openkara/internal/songsearch"
 	"golang.org/x/net/websocket"
 )
 
@@ -373,7 +374,7 @@ func (s *phoneServer) handleSearch(w http.ResponseWriter, r *http.Request) {
 	}
 	results := make([]result, 0, len(songs))
 	for _, song := range songs {
-		item := result{ID: song.Hash, Title: optionalString(song.Title), Artist: optionalString(song.Artist), Album: optionalString(song.Album), DurationMS: song.DurationMS}
+		item := result{ID: song.Hash, Title: songsearch.DisplayTitle(song), Artist: songsearch.DisplayArtist(song), Album: optionalString(song.Album), DurationMS: song.DurationMS}
 		if song.HasCoverArt {
 			item.Cover = "/api/art/" + song.Hash
 		}

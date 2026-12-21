@@ -7,12 +7,14 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 
 	"github.com/thedavidweng/openkara/internal/cache"
 	"github.com/thedavidweng/openkara/internal/config"
 	"github.com/thedavidweng/openkara/internal/model"
+	"github.com/thedavidweng/openkara/internal/songsearch"
 )
 
 type Service struct {
@@ -28,6 +30,16 @@ type Service struct {
 	activeKey                 string
 	rotationCached            bool
 	rotationState             model.RotationState
+
+	songsMu              sync.Mutex
+	songsCacheDB         *cache.DB
+	songsCache           []librarySongEntry
+	songsCacheGeneration uint64
+}
+
+type librarySongEntry struct {
+	song     model.Song
+	document songsearch.Document
 }
 
 func NewService(cfg *config.Manager) (*Service, error) {
@@ -49,9 +61,19 @@ func (s *Service) SetRemoteObjectDeletionQueue(queue func(context.Context, strin
 	s.remoteObjectDeletionQueue = queue
 }
 func (s *Service) notifyMutation(libraryID string) {
+	s.InvalidateSongsCache()
 	if s.onMutation != nil {
 		s.onMutation(libraryID)
 	}
+}
+
+// InvalidateSongsCache drops the active library's in-memory song snapshot.
+func (s *Service) InvalidateSongsCache() {
+	s.songsMu.Lock()
+	s.songsCacheDB = nil
+	s.songsCache = nil
+	s.songsCacheGeneration++
+	s.songsMu.Unlock()
 }
 func (s *Service) Close() error {
 	s.mu.Lock()
@@ -225,6 +247,7 @@ func (s *Service) clearActiveLocked() {
 	s.root, s.db, s.activeKey = nil, nil, ""
 	s.rotationCached = false
 	s.rotationState = model.RotationState{}
+	s.InvalidateSongsCache()
 }
 func (s *Service) CloseActive() {
 	s.mu.Lock()
@@ -415,21 +438,84 @@ func (s *Service) GetSong(ctx context.Context, hash string) (*model.Song, error)
 	absolutizeSongArtwork(root, song)
 	return song, nil
 }
+func (s *Service) songEntries(ctx context.Context, root *Root, db *cache.DB) ([]librarySongEntry, error) {
+	s.songsMu.Lock()
+	if s.songsCacheDB == db {
+		entries := s.songsCache
+		s.songsMu.Unlock()
+		return entries, nil
+	}
+	generation := s.songsCacheGeneration
+	s.songsMu.Unlock()
+
+	songs, err := db.ListSongs(ctx)
+	if err != nil {
+		return nil, err
+	}
+	entries := make([]librarySongEntry, len(songs))
+	for i := range songs {
+		absolutizeSongArtwork(root, &songs[i])
+		entries[i] = librarySongEntry{song: songs[i], document: songsearch.NewDocument(songs[i])}
+	}
+
+	s.songsMu.Lock()
+	if generation == s.songsCacheGeneration {
+		s.songsCacheDB = db
+		s.songsCache = entries
+	}
+	s.songsMu.Unlock()
+	return entries, nil
+}
+
+func entrySongs(entries []librarySongEntry) []model.Song {
+	songs := make([]model.Song, len(entries))
+	for i := range entries {
+		songs[i] = entries[i].song
+	}
+	return songs
+}
+
 func (s *Service) ListSongs(ctx context.Context) ([]model.Song, error) {
 	root, db, e := s.active()
 	if e != nil {
 		return nil, e
 	}
-	songs, err := db.ListSongs(ctx)
-	absolutizeSongsArtwork(root, songs)
-	return songs, err
-}
-func (s *Service) SearchLibrary(ctx context.Context, query string) ([]model.Song, error) {
-	_, db, err := s.active()
+	entries, err := s.songEntries(ctx, root, db)
 	if err != nil {
 		return nil, err
 	}
-	return db.SearchSongs(ctx, query)
+	return entrySongs(entries), nil
+}
+
+func (s *Service) SearchLibrary(ctx context.Context, rawQuery string) ([]model.Song, error) {
+	root, db, err := s.active()
+	if err != nil {
+		return nil, err
+	}
+	entries, err := s.songEntries(ctx, root, db)
+	if err != nil {
+		return nil, err
+	}
+	query := songsearch.ParseQuery(rawQuery)
+	if query.Empty() {
+		return entrySongs(entries), nil
+	}
+	type hit struct {
+		song model.Song
+		rank int
+	}
+	matches := make([]hit, 0, len(entries))
+	for i := range entries {
+		if entries[i].document.Matches(query) {
+			matches = append(matches, hit{song: entries[i].song, rank: entries[i].document.Rank(query)})
+		}
+	}
+	slices.SortStableFunc(matches, func(a, b hit) int { return a.rank - b.rank })
+	songs := make([]model.Song, len(matches))
+	for i := range matches {
+		songs[i] = matches[i].song
+	}
+	return songs, nil
 }
 
 func (s *Service) finishSongUpdate(ctx context.Context, db *cache.DB, err error) error {

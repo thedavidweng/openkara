@@ -89,6 +89,9 @@ func (s *Service) markRuntimeLocalMutation(rt *libraryRuntime) {
 	rt.state.Dirty = true
 	_ = s.writeStateJournalLocked(rt, critical)
 	rt.mu.Unlock()
+	if s.activeLibraryID() == rt.library.ID && s.library.ActiveSongsChanged != nil {
+		s.library.ActiveSongsChanged()
+	}
 }
 
 func (s *Service) reconcileRuntime(ctx context.Context, rt *libraryRuntime) error {

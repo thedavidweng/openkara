@@ -234,8 +234,47 @@ func TestLegacySongsTableRebuild(t *testing.T) {
 	if err := db.QueryRow(`PRAGMA user_version`).Scan(&userVersion); err != nil {
 		t.Fatal(err)
 	}
-	if userVersion != 8 {
+	if userVersion != currentSchemaVersion {
 		t.Fatalf("migrated user_version = %d", userVersion)
+	}
+}
+
+func TestMigrateDropsSongFTSObjects(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "openkara.db")
+	db, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.UpsertSong(ctx, song("fts-song", "Earfquake")); err != nil {
+		t.Fatal(err)
+	}
+	_, err = db.ExecContext(ctx, `CREATE VIRTUAL TABLE songs_fts USING fts5(title,artist,album,file_path,content='songs',content_rowid='rowid');
+		CREATE TRIGGER songs_ai AFTER INSERT ON songs BEGIN INSERT INTO songs_fts(rowid,title,artist,album,file_path) VALUES (new.rowid,new.title,new.artist,new.album,new.file_path); END;
+		CREATE TRIGGER songs_ad AFTER DELETE ON songs BEGIN INSERT INTO songs_fts(songs_fts,rowid,title,artist,album,file_path) VALUES ('delete',old.rowid,old.title,old.artist,old.album,old.file_path); END;
+		CREATE TRIGGER songs_au AFTER UPDATE ON songs BEGIN INSERT INTO songs_fts(songs_fts,rowid,title,artist,album,file_path) VALUES ('delete',old.rowid,old.title,old.artist,old.album,old.file_path); INSERT INTO songs_fts(rowid,title,artist,album,file_path) VALUES (new.rowid,new.title,new.artist,new.album,new.file_path); END;
+		PRAGMA user_version = 8`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	db, err = Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	var objects int
+	if err := db.QueryRowContext(ctx, `SELECT COUNT(*) FROM sqlite_master WHERE name IN ('songs_fts','songs_ai','songs_ad','songs_au') OR name LIKE 'songs_fts\_%' ESCAPE '\'`).Scan(&objects); err != nil {
+		t.Fatal(err)
+	}
+	if objects != 0 {
+		t.Fatalf("FTS objects remaining after migration: %d", objects)
+	}
+	if err := db.UpsertSong(ctx, song("after-drop", "After Drop")); err != nil {
+		t.Fatalf("song write after trigger removal: %v", err)
 	}
 }
 
@@ -421,7 +460,7 @@ func TestSchema7WithoutBlobsIsStillCompacted(t *testing.T) {
 	if err := db.QueryRowContext(ctx, `PRAGMA freelist_count`).Scan(&freeAfter); err != nil {
 		t.Fatal(err)
 	}
-	if autoVacuum != 1 || version != 8 || freeAfter != 0 {
+	if autoVacuum != 1 || version != currentSchemaVersion || freeAfter != 0 {
 		t.Fatalf("auto_vacuum=%d user_version=%d freelist=%d", autoVacuum, version, freeAfter)
 	}
 }
@@ -514,6 +553,9 @@ func TestSchema8UpgradeCreatesSecondaryIndexesWithoutBreakingMigrateCoverArtOut(
 			t.Fatal(err)
 		}
 	}
+	if _, err := db.ExecContext(ctx, `PRAGMA user_version = 8`); err != nil {
+		t.Fatal(err)
+	}
 	if err := db.Close(); err != nil {
 		t.Fatal(err)
 	}
@@ -535,8 +577,8 @@ func TestSchema8UpgradeCreatesSecondaryIndexesWithoutBreakingMigrateCoverArtOut(
 	if err := reopened.QueryRowContext(ctx, `PRAGMA user_version`).Scan(&version); err != nil {
 		t.Fatal(err)
 	}
-	if version != 8 {
-		t.Fatalf("user_version = %d, want 8", version)
+	if version != currentSchemaVersion {
+		t.Fatalf("user_version = %d, want %d", version, currentSchemaVersion)
 	}
 	changed, err := reopened.MigrateCoverArtOut(ctx, func([]byte) (*string, *string, error) {
 		t.Fatal("unexpected cover export on schema-8 upgrade")

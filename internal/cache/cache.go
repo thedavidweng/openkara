@@ -21,7 +21,6 @@ const (
 type DB struct {
 	*sql.DB
 	mutationHook func()
-	ftsAvailable bool
 }
 
 func Open(path string) (*DB, error) {
@@ -54,12 +53,13 @@ func Open(path string) (*DB, error) {
 	return db, nil
 }
 
-// Schema 8 stores no cover-art or waveform blobs: cover art lives in artwork/
-// files and waveforms in a local file cache. The legacy column and table remain
-// as empty compatibility shells so devices running schema 7 can still open a
-// shared library. Schema 7 libraries reach 8 through MigrateCoverArtOut, which
-// needs the library root to write the artwork.
-const currentSchemaVersion = 8
+// Schema 9 removes the unused song-search FTS index. Cover art lives in
+// artwork/ files and waveforms in a local file cache. The legacy cover column
+// and waveform table remain as empty compatibility shells so devices running
+// schema 7 can still open a shared library. Schema 7 libraries reach the
+// current schema through MigrateCoverArtOut, which needs the library root to
+// write the artwork.
+const currentSchemaVersion = 9
 
 func (d *DB) columnInfo(ctx context.Context, table, column string) (exists, notNull bool, err error) {
 	rows, err := d.QueryContext(ctx, `PRAGMA table_info("`+table+`")`)
@@ -95,12 +95,11 @@ func (d *DB) Migrate(ctx context.Context) error {
 	if err := d.QueryRowContext(ctx, `PRAGMA user_version`).Scan(&version); err != nil {
 		return err
 	}
+	if err := d.dropFTS(ctx); err != nil {
+		return err
+	}
 	if version == currentSchemaVersion {
-		if err := d.ensureAssetPathIndexesIfMissing(ctx); err != nil {
-			return err
-		}
-		d.ftsAvailable = true
-		return nil
+		return d.ensureAssetPathIndexesIfMissing(ctx)
 	}
 	var songTables int
 	if err := d.QueryRowContext(ctx, `SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='songs'`).Scan(&songTables); err != nil {
@@ -146,14 +145,6 @@ CREATE TABLE IF NOT EXISTS library_meta (key TEXT PRIMARY KEY, value TEXT NOT NU
 	}
 	if _, err := d.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS waveforms (song_hash TEXT NOT NULL, buckets INTEGER NOT NULL CHECK (buckets BETWEEN 24 AND 1000), peaks BLOB NOT NULL, PRIMARY KEY (song_hash, buckets), FOREIGN KEY (song_hash) REFERENCES songs(hash) ON DELETE CASCADE)`); err != nil {
 		return err
-	}
-	if err := d.migrateFTS(ctx); err != nil {
-		// FTS5 may be unavailable in a downstream SQLite build; LIKE search remains.
-		if isFTSUnavailable(err) {
-			d.ftsAvailable = false
-		} else {
-			return err
-		}
 	}
 	later := `CREATE TABLE IF NOT EXISTS playlists (id TEXT PRIMARY KEY, name TEXT NOT NULL, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, sort_order INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS playlist_songs (playlist_id TEXT NOT NULL REFERENCES playlists(id) ON DELETE CASCADE, song_hash TEXT NOT NULL REFERENCES songs(hash) ON DELETE CASCADE, added_at INTEGER NOT NULL, sort_order INTEGER NOT NULL DEFAULT 0, singer TEXT, PRIMARY KEY (playlist_id, song_hash));
@@ -329,23 +320,9 @@ func (d *DB) WithTx(ctx context.Context, fn func(*sql.Tx) error) error {
 	return tx.Commit()
 }
 
-func isFTSUnavailable(err error) bool {
-	s := strings.ToLower(err.Error())
-	return strings.Contains(s, "no such module") || strings.Contains(s, "fts5")
-}
-
-func (d *DB) migrateFTS(ctx context.Context) error {
-	statements := []string{
-		`CREATE VIRTUAL TABLE IF NOT EXISTS songs_fts USING fts5(title,artist,album,file_path,content='songs',content_rowid='rowid')`,
-		`INSERT INTO songs_fts(rowid,title,artist,album,file_path) SELECT s.rowid,s.title,s.artist,s.album,s.file_path FROM songs s WHERE NOT EXISTS (SELECT 1 FROM songs_fts f WHERE f.rowid=s.rowid)`,
-		`CREATE TRIGGER IF NOT EXISTS songs_ai AFTER INSERT ON songs BEGIN INSERT INTO songs_fts(rowid,title,artist,album,file_path) VALUES (new.rowid,new.title,new.artist,new.album,new.file_path); END`,
-		`CREATE TRIGGER IF NOT EXISTS songs_ad AFTER DELETE ON songs BEGIN INSERT INTO songs_fts(songs_fts,rowid,title,artist,album,file_path) VALUES ('delete',old.rowid,old.title,old.artist,old.album,old.file_path); END`,
-		`CREATE TRIGGER IF NOT EXISTS songs_au AFTER UPDATE ON songs BEGIN INSERT INTO songs_fts(songs_fts,rowid,title,artist,album,file_path) VALUES ('delete',old.rowid,old.title,old.artist,old.album,old.file_path); INSERT INTO songs_fts(rowid,title,artist,album,file_path) VALUES (new.rowid,new.title,new.artist,new.album,new.file_path); END`,
-	}
-	for _, stmt := range statements {
-		if _, err := d.ExecContext(ctx, stmt); err != nil {
-			return fmt.Errorf("apply FTS migration: %w", err)
-		}
+func (d *DB) dropFTS(ctx context.Context) error {
+	if _, err := d.ExecContext(ctx, `DROP TRIGGER IF EXISTS songs_ai; DROP TRIGGER IF EXISTS songs_ad; DROP TRIGGER IF EXISTS songs_au; DROP TABLE IF EXISTS songs_fts`); err != nil {
+		return fmt.Errorf("drop song search FTS objects: %w", err)
 	}
 	return nil
 }

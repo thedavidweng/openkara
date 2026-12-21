@@ -163,10 +163,10 @@ func TestAppEndToEnd(t *testing.T) {
 
 	matches, err := rt.Services.Library.SearchLibrary(ctx, "Phase Four")
 	if err != nil {
-		t.Fatalf("SearchSongs: %v", err)
+		t.Fatalf("SearchLibrary: %v", err)
 	}
 	if len(matches) != 1 || matches[0].Hash != song.Hash {
-		t.Fatalf("FTS matches: %+v", matches)
+		t.Fatalf("search matches: %+v", matches)
 	}
 
 	if err := rt.Services.Lyrics.Save(ctx, song.Hash, "[00:00.10]hello integration"); err != nil {

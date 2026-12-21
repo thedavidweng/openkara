@@ -268,6 +268,9 @@ func TestMetadataFlagsSearchCoverAndProperties(t *testing.T) {
 		t.Fatalf("%v %#v", err, res)
 	}
 	id := res.Imported[0].Hash
+	if songs, err := s.SearchLibrary(ctx, "custom"); err != nil || len(songs) != 0 {
+		t.Fatalf("search before metadata update: %v %#v", err, songs)
+	}
 	title, artist := "Custom Title", "Custom Artist"
 	if err := s.UpdateSongMetadata(ctx, id, &title, &artist); err != nil {
 		t.Fatal(err)
@@ -642,7 +645,7 @@ func TestOpenMovesDatabaseCoverArtToFiles(t *testing.T) {
 			t.Fatalf("%s: %v", query, err)
 		}
 	}
-	if version != 8 || blobData != 0 || legacyShells != 2 || free != 0 || autoVacuum != 1 {
+	if version != 9 || blobData != 0 || legacyShells != 2 || free != 0 || autoVacuum != 1 {
 		t.Fatalf("migrated database: version=%d blobData=%d shells=%d free=%d auto_vacuum=%d", version, blobData, legacyShells, free, autoVacuum)
 	}
 	var legacyCover sql.NullString
