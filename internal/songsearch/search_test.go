@@ -77,6 +77,10 @@ func TestRankOrder(t *testing.T) {
 	if got := NewDocument(model.Song{Title: text("Other"), FilePath: text("/music/earfquake.mp3")}).Rank(query); got != RankPath {
 		t.Fatalf("path rank = %d", got)
 	}
+	multi := NewDocument(model.Song{Title: text("Blue"), Artist: text("Moon"), FilePath: text("media/blue-moon.mp3")})
+	if got := multi.Rank(ParseQuery("blue moon")); got != RankTitleContains {
+		t.Fatalf("multi-term rank = %d, want the best field", got)
+	}
 }
 
 func TestFoldIsSafeForConcurrentSearches(t *testing.T) {

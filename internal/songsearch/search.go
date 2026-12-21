@@ -238,15 +238,6 @@ func titleRank(title, query string) int {
 	return RankNone
 }
 
-func containsAll(field string, terms []string) bool {
-	for _, term := range terms {
-		if !strings.Contains(field, term) {
-			return false
-		}
-	}
-	return true
-}
-
 func (d Document) Rank(query Query) int {
 	if query.Empty() {
 		return RankTitleExact
@@ -264,14 +255,6 @@ func (d Document) Rank(query Query) int {
 			return RankPath
 		}
 		return RankNone
-	}
-	switch {
-	case containsAll(d.artist, query.rest):
-		return RankArtist
-	case containsAll(d.album, query.rest):
-		return RankAlbum
-	case containsAll(d.path, query.rest):
-		return RankPath
 	}
 	best := RankNone
 	for _, term := range query.rest {
