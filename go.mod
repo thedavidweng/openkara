@@ -8,7 +8,7 @@ require (
 	github.com/MoeForge/moejs v0.1.1
 	github.com/dhowden/tag v0.0.0-20240417053706-3d75831295e8
 	github.com/ebitengine/purego v0.11.3
-	github.com/egoist/mygo v1.0.0-beta.6
+	github.com/egoist/mygo v1.0.0-beta.13
 	github.com/faide/goxiph v0.0.0-20260823211529-da6c86de389d
 	github.com/google/uuid v1.6.0
 	github.com/hajimehoshi/go-mp3 v0.3.4
@@ -40,7 +40,8 @@ require (
 	github.com/ncruces/julianday v1.0.0 // indirect
 	github.com/remyoudompheng/bigfft v0.0.0-20230129092748-24d4a6f8daec // indirect
 	github.com/tphakala/go-aac v0.7.1 // indirect
-	github.com/tphakala/simd v1.11.0 // indirect
+	github.com/tphakala/go-mp3 v0.4.0 // indirect
+	github.com/tphakala/simd v1.16.0 // indirect
 	go.digitalxero.dev/rpm v0.3.4 // indirect
 	golang.org/x/crypto v0.60.0 // indirect
 	modernc.org/libc v1.80.1 // indirect
