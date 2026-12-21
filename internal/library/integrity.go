@@ -3,8 +3,10 @@ package library
 import (
 	"context"
 	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
 	"sync"
@@ -395,6 +397,174 @@ func isSafeStemHash(s string) bool {
 	return s != "" && s != "." && s != ".." && !strings.ContainsAny(s, `/\\`)
 }
 
+const maxIntegrityScanWorkers = 8
+
+type scannedManagedFile struct {
+	rel        string
+	entry      fs.DirEntry
+	info       os.FileInfo
+	infoErr    error
+	infoLoaded bool
+	referenced bool
+}
+
+type managedTreeScan struct {
+	files    []scannedManagedFile
+	index    map[string]int
+	symlinks []string
+}
+
+func scanManagedAssetTrees(ctx context.Context, root *Root) (managedTreeScan, error) {
+	type scanDirJob struct {
+		absPath   string
+		relPrefix string
+	}
+	topDirs := [...]string{"media", "media-g", "stems", "artwork"}
+	queue := make([]scanDirJob, 0, len(topDirs))
+	for _, top := range topDirs {
+		if err := ctx.Err(); err != nil {
+			return managedTreeScan{}, err
+		}
+		base := filepath.Join(root.Path(), top)
+		st, err := os.Lstat(base)
+		if err != nil || st.Mode()&os.ModeSymlink != 0 || !st.IsDir() {
+			continue
+		}
+		queue = append(queue, scanDirJob{absPath: base, relPrefix: top})
+	}
+	if len(queue) == 0 {
+		return managedTreeScan{}, ctx.Err()
+	}
+
+	workers := min(maxIntegrityScanWorkers, max(1, runtime.GOMAXPROCS(0)))
+	type scanWorkerResult struct {
+		files    []scannedManagedFile
+		symlinks []string
+	}
+	results := make([]scanWorkerResult, workers)
+
+	var (
+		mu     sync.Mutex
+		active int
+		closed bool
+	)
+	cond := sync.NewCond(&mu)
+	if ctx.Done() != nil {
+		stop := context.AfterFunc(ctx, func() {
+			mu.Lock()
+			closed = true
+			cond.Broadcast()
+			mu.Unlock()
+		})
+		defer stop()
+	}
+
+	var wg sync.WaitGroup
+	wg.Add(workers)
+	for w := range workers {
+		go func(out *scanWorkerResult) {
+			defer wg.Done()
+			var subdirs []scanDirJob
+			for {
+				mu.Lock()
+				for len(queue) == 0 && active > 0 && !closed && ctx.Err() == nil {
+					cond.Wait()
+				}
+				if closed || ctx.Err() != nil || (len(queue) == 0 && active == 0) {
+					mu.Unlock()
+					return
+				}
+				job := queue[len(queue)-1]
+				queue = queue[:len(queue)-1]
+				active++
+				mu.Unlock()
+
+				subdirs = subdirs[:0]
+				if f, err := os.Open(job.absPath); err == nil {
+					entries, _ := f.ReadDir(-1)
+					_ = f.Close()
+					for _, entry := range entries {
+						if ctx.Err() != nil {
+							break
+						}
+						name := entry.Name()
+						rel := job.relPrefix + "/" + name
+						mode := entry.Type()
+						var info os.FileInfo
+						var infoLoaded bool
+						if mode == fs.ModeIrregular {
+							st, statErr := os.Lstat(job.absPath + string(filepath.Separator) + name)
+							if statErr != nil {
+								continue
+							}
+							mode = st.Mode()
+							info = st
+							infoLoaded = true
+						}
+						if mode&os.ModeSymlink != 0 {
+							out.symlinks = append(out.symlinks, rel)
+							continue
+						}
+						if mode.IsDir() {
+							subdirs = append(subdirs, scanDirJob{
+								absPath:   job.absPath + string(filepath.Separator) + name,
+								relPrefix: rel,
+							})
+							continue
+						}
+						if mode.IsRegular() {
+							out.files = append(out.files, scannedManagedFile{
+								rel:        rel,
+								entry:      entry,
+								info:       info,
+								infoLoaded: infoLoaded,
+							})
+						}
+					}
+				}
+
+				mu.Lock()
+				if len(subdirs) > 0 && !closed && ctx.Err() == nil {
+					queue = append(queue, subdirs...)
+					cond.Broadcast()
+				}
+				active--
+				if len(queue) == 0 && active == 0 {
+					closed = true
+					cond.Broadcast()
+				}
+				mu.Unlock()
+			}
+		}(&results[w])
+	}
+	wg.Wait()
+	if err := ctx.Err(); err != nil {
+		return managedTreeScan{}, err
+	}
+
+	totalFiles := 0
+	totalSymlinks := 0
+	for i := range results {
+		totalFiles += len(results[i].files)
+		totalSymlinks += len(results[i].symlinks)
+	}
+	files := make([]scannedManagedFile, 0, totalFiles)
+	index := make(map[string]int, totalFiles)
+	symlinks := make([]string, 0, totalSymlinks)
+	for i := range results {
+		for _, f := range results[i].files {
+			index[f.rel] = len(files)
+			files = append(files, f)
+		}
+		symlinks = append(symlinks, results[i].symlinks...)
+	}
+	return managedTreeScan{
+		files:    files,
+		index:    index,
+		symlinks: symlinks,
+	}, nil
+}
+
 func (s *Service) CheckLibraryIntegrity(ctx context.Context) (model.IntegrityReport, error) {
 	root, db, libraryID, e := s.activeWithID()
 	if e != nil {
@@ -412,9 +582,12 @@ func (s *Service) CheckLibraryIntegrity(ctx context.Context) (model.IntegrityRep
 	for _, entry := range stemEntries {
 		stemsByHash[entry.SongHash] = entry
 	}
-	lstatCache := managedPathLstatCache{}
+	scanned, err := scanManagedAssetTrees(ctx, root)
+	if err != nil {
+		return model.IntegrityReport{}, err
+	}
+	var lstatCache managedPathLstatCache
 	r := model.IntegrityReport{LibraryID: libraryID, MissingPrimaryMedia: []model.ManagedAssetIssue{}, EmptyPrimaryMedia: []model.ManagedAssetIssue{}, MissingOptionalAssets: []model.ManagedAssetIssue{}, EmptyOptionalAssets: []model.ManagedAssetIssue{}, OrphanedManagedFiles: []string{}}
-	refs := map[string]bool{}
 	add := func(dst *[]model.ManagedAssetIssue, hash, typ, path string) {
 		*dst = append(*dst, model.ManagedAssetIssue{SongHash: hash, AssetType: typ, Path: reportPath(path)})
 	}
@@ -431,7 +604,25 @@ func (s *Service) CheckLibraryIntegrity(ctx context.Context) (model.IntegrityRep
 			add(missing, song.Hash, typ, p)
 			return
 		}
-		refs[p] = true
+		if idx, ok := scanned.index[p]; ok {
+			entry := &scanned.files[idx]
+			entry.referenced = true
+			if !entry.infoLoaded {
+				entry.info, entry.infoErr = entry.entry.Info()
+				entry.infoLoaded = true
+			}
+			if entry.infoErr != nil || entry.info == nil || entry.info.Mode().IsDir() || entry.info.Mode()&os.ModeSymlink != 0 {
+				add(missing, song.Hash, typ, p)
+				return
+			}
+			if entry.info.Size() == 0 {
+				add(empty, song.Hash, typ, p)
+			}
+			return
+		}
+		if lstatCache == nil {
+			lstatCache = managedPathLstatCache{}
+		}
 		resolved, resolveErr := resolveManagedPathNoSymlinksCached(root, p, allowed, lstatCache)
 		var st os.FileInfo
 		var statErr error
@@ -450,28 +641,6 @@ func (s *Service) CheckLibraryIntegrity(ctx context.Context) (model.IntegrityRep
 	cdgdirs := map[string]bool{"media-g": true}
 	stemdirs := map[string]bool{"stems": true}
 	artdirs := map[string]bool{"artwork": true}
-	type managedWalkEntry struct {
-		rel  string
-		info os.FileInfo
-	}
-	walked := []managedWalkEntry{}
-	for _, top := range []string{"media", "media-g", "stems", "artwork"} {
-		base := filepath.Join(root.Path(), top)
-		_ = filepath.Walk(base, func(path string, info os.FileInfo, err error) error {
-			if info != nil {
-				lstatCache[path] = managedPathLstatResult{info: info}
-			}
-			if err != nil || info == nil || path == base {
-				return nil
-			}
-			rel, err := root.ToRelative(path)
-			if err != nil {
-				return nil
-			}
-			walked = append(walked, managedWalkEntry{rel: rel, info: info})
-			return nil
-		})
-	}
 	for _, song := range songs {
 		if song.IsRemote() {
 			r.SkippedRemoteSongs++
@@ -494,13 +663,12 @@ func (s *Service) CheckLibraryIntegrity(ctx context.Context) (model.IntegrityRep
 			check(song, &song.ArtworkPreviewPath, "artwork_preview", true, artdirs)
 		}
 	}
-	for _, entry := range walked {
-		if entry.info.Mode()&os.ModeSymlink != 0 {
-			r.OrphanedManagedFiles = append(r.OrphanedManagedFiles, entry.rel)
-			continue
-		}
-		if entry.info.Mode().IsRegular() && !refs[entry.rel] {
-			r.OrphanedManagedFiles = append(r.OrphanedManagedFiles, entry.rel)
+	if len(scanned.symlinks) > 0 {
+		r.OrphanedManagedFiles = append(r.OrphanedManagedFiles, scanned.symlinks...)
+	}
+	for i := range scanned.files {
+		if !scanned.files[i].referenced {
+			r.OrphanedManagedFiles = append(r.OrphanedManagedFiles, scanned.files[i].rel)
 		}
 	}
 	sort.Strings(r.OrphanedManagedFiles)
@@ -508,19 +676,30 @@ func (s *Service) CheckLibraryIntegrity(ctx context.Context) (model.IntegrityRep
 }
 
 func validManagedPath(p string, allowed map[string]bool) bool {
-	if p == "" || strings.Contains(p, "\\") || strings.HasPrefix(p, "/") || len(p) > 1 && p[1] == ':' {
+	if p == "" || strings.ContainsRune(p, '\\') || p[0] == '/' || (len(p) > 1 && p[1] == ':') {
 		return false
 	}
-	parts := strings.Split(p, "/")
-	if len(parts) < 2 || !allowed[parts[0]] {
+	slash := strings.IndexByte(p, '/')
+	if slash <= 0 || !allowed[p[:slash]] {
 		return false
 	}
-	for _, part := range parts {
+	rest := p[slash+1:]
+	for {
+		next := strings.IndexByte(rest, '/')
+		var part string
+		if next < 0 {
+			part = rest
+		} else {
+			part = rest[:next]
+		}
 		if part == "" || part == "." || part == ".." {
 			return false
 		}
+		if next < 0 {
+			return true
+		}
+		rest = rest[next+1:]
 	}
-	return true
 }
 func reportPath(p string) string {
 	if strings.HasPrefix(p, "/") || strings.HasPrefix(p, "\\") || len(p) > 1 && p[1] == ':' {

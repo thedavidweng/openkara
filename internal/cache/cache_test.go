@@ -724,3 +724,80 @@ func TestDeleteSongRowsIfFilePathsSkipsRepairedRows(t *testing.T) {
 		t.Fatalf("repaired lyrics %#v, %v", lyrics, err)
 	}
 }
+
+func TestListSongManagedAssetsQueryPlanAndResults(t *testing.T) {
+	ctx := context.Background()
+	db := openTest(t)
+	thumb := "artwork/ab/thumb.jpg"
+	preview := "artwork/ab/preview.jpg"
+	cdg := "media-g/s1.cdg"
+	s1 := &model.Song{
+		Hash:               "s1",
+		FilePath:           sp("media/s1.wav"),
+		CdgPath:            &cdg,
+		AudioSourceKind:    model.AudioSourceOriginal,
+		ImportedAt:         10,
+		ArtworkThumbPath:   &thumb,
+		ArtworkPreviewPath: preview,
+	}
+	s2 := &model.Song{
+		Hash:            "s2",
+		FilePath:        sp("media/s2.wav"),
+		AudioSourceKind: model.AudioSourceOriginalRemote,
+		ImportedAt:      20,
+	}
+	if errs := db.BatchImportSongs(ctx, []ImportBatchItem{{Song: s1}, {Song: s2}}); len(errs) != 2 || errs[0] != nil || errs[1] != nil {
+		t.Fatalf("BatchImportSongs errs = %v", errs)
+	}
+
+	rows, err := db.QueryContext(ctx, `EXPLAIN QUERY PLAN `+listSongManagedAssetsSQL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	var planLines []string
+	for rows.Next() {
+		var id, parent, notused int
+		var detail string
+		if err := rows.Scan(&id, &parent, &notused, &detail); err != nil {
+			t.Fatal(err)
+		}
+		planLines = append(planLines, detail)
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	plan := strings.Join(planLines, "\n")
+	if strings.Contains(strings.ToUpper(plan), "TEMP B-TREE") {
+		t.Fatalf("ListSongManagedAssets query plan uses temp B-tree sort:\n%s", plan)
+	}
+	if !strings.Contains(strings.ToUpper(plan), "SCAN SONGS") {
+		t.Fatalf("ListSongManagedAssets query plan unexpected:\n%s", plan)
+	}
+
+	got, err := db.ListSongManagedAssets(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 2 {
+		t.Fatalf("ListSongManagedAssets len = %d, want 2", len(got))
+	}
+	byHash := make(map[string]model.Song, len(got))
+	for _, s := range got {
+		byHash[s.Hash] = s
+	}
+	g1 := byHash["s1"]
+	if g1.FilePath == nil || *g1.FilePath != "media/s1.wav" ||
+		g1.CdgPath == nil || *g1.CdgPath != cdg ||
+		g1.ArtworkThumbPath == nil || *g1.ArtworkThumbPath != thumb ||
+		g1.ArtworkPreviewPath != preview ||
+		g1.AudioSourceKind != model.AudioSourceOriginal {
+		t.Fatalf("unexpected s1 managed assets: %+v", g1)
+	}
+	g2 := byHash["s2"]
+	if g2.FilePath == nil || *g2.FilePath != "media/s2.wav" ||
+		g2.AudioSourceKind != model.AudioSourceOriginalRemote ||
+		g2.ArtworkThumbPath != nil || g2.ArtworkPreviewPath != "" {
+		t.Fatalf("unexpected s2 managed assets: %+v", g2)
+	}
+}

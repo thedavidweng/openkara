@@ -169,8 +169,10 @@ func (d *DB) ListSongs(ctx context.Context) ([]model.Song, error) {
 	FROM songs ORDER BY imported_at DESC, title COLLATE NOCASE ASC, hash ASC`)
 }
 
+const listSongManagedAssetsSQL = `SELECT hash, file_path, cdg_path, audio_source_kind, artwork_thumb_path, artwork_preview_path FROM songs`
+
 func (d *DB) ListSongManagedAssets(ctx context.Context) ([]model.Song, error) {
-	rows, err := d.QueryContext(ctx, `SELECT hash, file_path, cdg_path, audio_source_kind, artwork_thumb_path, artwork_preview_path FROM songs ORDER BY imported_at DESC, title COLLATE NOCASE ASC, hash ASC`)
+	rows, err := d.QueryContext(ctx, listSongManagedAssetsSQL)
 	if err != nil {
 		return nil, err
 	}
