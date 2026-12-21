@@ -837,6 +837,9 @@ func TestRuntimeInstallProbeFailureReportsProbePhase(t *testing.T) {
 	if readActiveRuntime(app) != nil || readCandidateRuntime(app) != nil {
 		t.Fatal("failed probe left a runtime active or staged")
 	}
+	if _, err := os.Stat(runtimeDir(app, rt.ArtifactID)); !os.IsNotExist(err) {
+		t.Fatalf("failed probe left the engine files on disk: %v", err)
+	}
 }
 
 func TestApplyRuntimeUpdatePolicyPublishesAvailableUpdate(t *testing.T) {

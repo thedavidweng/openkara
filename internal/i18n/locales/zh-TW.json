@@ -647,14 +647,13 @@
       "download": "下載",
       "highQuality": "較高品質",
       "standard": "標準",
-      "model": "模型",
-      "runtimeRequired": "AI 音軌分離需要分離引擎。"
+      "model": "模型"
     },
     "runtime": {
       "label": "分離引擎",
       "installButton": "安裝",
       "downloading": "正在下載分離引擎…",
-      "corrupt": "已安裝的分離引擎已損毀。重新安裝後才能下載模型。",
+      "corrupt": "已安裝的分離引擎已損毀。請重新安裝。",
       "statusReady": "已安裝並就緒。",
       "statusMissing": "尚未安裝。",
       "downloadFailed": "分離引擎下載失敗。請檢查網路連線後重試。",
@@ -683,18 +682,10 @@
         "installingRuntime": "正在安裝分離引擎…",
         "checkingCompatibility": "正在檢查分離引擎相容性…",
         "activatingRuntime": "正在啟用分離引擎…",
-        "installFailed": "分離引擎安裝失敗：{{error}}",
-        "installFailedHint": "下載已完成，但安裝失敗。可以放心重試。",
-        "loadFailed": "分離引擎無法載入：{{error}}",
-        "loadFailedHint": "引擎已下載但無法載入。請查看錯誤詳情。",
-        "downloadFailed": "分離引擎下載失敗：{{error}}",
-        "downloadFailedHint": "請檢查你的網路連線，然後重試下載。",
         "retryDownload": "重試",
         "runtimeRequired": "AI 音軌分離需要分離引擎。",
         "runtimeRequiredHint": "首次分離歌曲時會自動下載。"
       },
-      "updates": "分離引擎更新",
-      "updatesDescription": "檢查是否有新的分離引擎。",
       "runtime": "分離引擎",
       "restartButton": "重新啟動以套用",
       "description": "為 AI 音軌分離提供動力的執行環境函式庫。",
@@ -979,7 +970,6 @@
       "conflictKeepComputer": "保留這部電腦的變更",
       "conflictUseOther": "使用另一部裝置的曲庫"
     },
-    "advanced": "進階",
     "general": {
       "label": "語言與外觀",
       "reporting": "要回報問題嗎？請將這些資訊複製到問題回報中。"

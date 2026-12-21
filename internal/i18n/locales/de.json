@@ -648,14 +648,13 @@
       "download": "Herunterladen",
       "highQuality": "Höhere Qualität",
       "standard": "Standardqualität",
-      "model": "Trennmodell",
-      "runtimeRequired": "Trennmodul für die KI-Stem-Trennung erforderlich."
+      "model": "Trennmodell"
     },
     "runtime": {
       "label": "Trennmodul",
       "installButton": "Installieren",
       "downloading": "Trennmodul wird heruntergeladen…",
-      "corrupt": "Das installierte Trennmodul ist beschädigt. Installiere es neu, um Modell-Downloads zu aktivieren.",
+      "corrupt": "Das installierte Trennmodul ist beschädigt. Installiere es neu.",
       "statusReady": "Installiert und bereit.",
       "statusMissing": "Nicht installiert.",
       "downloadFailed": "Der Download des Trennmoduls ist fehlgeschlagen. Überprüfen Sie Ihre Verbindung und versuchen Sie es erneut.",
@@ -684,18 +683,10 @@
         "installingRuntime": "Trennmodul wird installiert…",
         "checkingCompatibility": "Kompatibilität des Trennmoduls wird geprüft…",
         "activatingRuntime": "Trennmodul wird aktiviert…",
-        "installFailed": "Installation des Trennmoduls fehlgeschlagen: {{error}}",
-        "installFailedHint": "Der Download wurde abgeschlossen, aber die Installation ist fehlgeschlagen. Ein erneuter Versuch ist sicher.",
-        "loadFailed": "Das Trennmodul konnte nicht geladen werden: {{error}}",
-        "loadFailedHint": "Das Modul wurde heruntergeladen, kann aber nicht geladen werden. Prüfen Sie die Fehlerdetails.",
-        "downloadFailed": "Download des Trennmoduls fehlgeschlagen: {{error}}",
-        "downloadFailedHint": "Überprüfen Sie Ihre Verbindung und wiederholen Sie dann den Download.",
         "retryDownload": "Wiederholen",
         "runtimeRequired": "Trennmodul für die KI-Stem-Trennung erforderlich.",
         "runtimeRequiredHint": "Sie wird beim ersten Trennen eines Songs automatisch heruntergeladen."
       },
-      "updates": "Trennmodul-Updates",
-      "updatesDescription": "Prüfe, ob ein neueres Trennmodul verfügbar ist.",
       "runtime": "Trennmodul",
       "restartButton": "Zum Anwenden neu starten",
       "description": "Die Laufzeitbibliothek, die die KI-Stem-Trennung antreibt.",
@@ -982,7 +973,6 @@
       "conflictKeepComputer": "Änderungen auf diesem Computer behalten",
       "conflictUseOther": "Bibliothek des anderen Geräts verwenden"
     },
-    "advanced": "Erweitert",
     "general": {
       "label": "Sprache und Erscheinungsbild",
       "reporting": "Du möchtest einen Fehler melden? Kopiere diese Angaben in deinen Fehlerbericht."

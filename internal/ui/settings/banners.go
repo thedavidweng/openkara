@@ -181,17 +181,6 @@ func bootstrapBannerSpec(store *appstate.Store) *bannerSpec {
 	return spec
 }
 
-func runtimeFailureBannerKeys(phase model.RuntimeBootstrapFailurePhase) (string, string) {
-	switch phase {
-	case model.RuntimeFailureInstall:
-		return "settings.runtime.banner.installFailed", "settings.runtime.banner.installFailedHint"
-	case model.RuntimeFailureProbe, model.RuntimeFailureActivate:
-		return "settings.runtime.banner.loadFailed", "settings.runtime.banner.loadFailedHint"
-	default:
-		return "settings.runtime.banner.downloadFailed", "settings.runtime.banner.downloadFailedHint"
-	}
-}
-
 func runtimeBannerSpec(store *appstate.Store) *bannerSpec {
 	status := store.RuntimeStatus.Get()
 	spec := &bannerSpec{}
@@ -216,22 +205,11 @@ func runtimeBannerSpec(store *appstate.Store) *bannerSpec {
 	case model.RuntimeActivating:
 		spec.title = tr(store, "settings.runtime.banner.activatingRuntime")
 	case model.RuntimeFailed, model.RuntimeCorrupt:
-		message := ""
-		if status.Error != nil {
-			message = status.Error.Message
-		}
-		messageKey, hintKey := runtimeFailureBannerKeys(status.FailurePhase)
-		if status.State == model.RuntimeCorrupt {
-			messageKey, hintKey = "settings.runtime.banner.downloadFailed", "settings.runtime.banner.downloadFailedHint"
-		}
-		spec.title, spec.alert = tr(store, messageKey, map[string]any{"error": message}), true
-		spec.message = tr(store, hintKey)
+		spec.title, spec.alert = runtimeStatusText(store, status), true
 		spec.actionLabel = tr(store, "settings.runtime.banner.retryDownload")
-		spec.actionFn = func() {
-			if store.Services != nil && store.Services.Separator != nil {
-				store.Run(tr(store, "settings.runtime.banner.retryDownload"), func(ctx context.Context) error { return store.Services.Separator.PrepareRuntime(ctx) })
-			}
-		}
+		spec.actionFn = func() { installRuntime(store) }
+		spec.secondaryLabel = tr(store, "settings.about.copyDebugInfo")
+		spec.secondaryFn = func() { copyDebugInfo(store, nil) }
 	default:
 		return nil
 	}

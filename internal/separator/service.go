@@ -821,17 +821,29 @@ func (s *Service) DeleteAllStems(ctx context.Context) (model.DeleteStemsResult, 
 	}
 	return model.DeleteStemsResult{DeletedCount: len(records), FreedBytes: freed}, nil
 }
-func (s *Service) stableCatalog() (*VerifiedCatalog, error) {
+
+// fetchCatalog returns the published catalog. Update checks use it directly,
+// so being offline is reported instead of passing for "up to date".
+func (s *Service) fetchCatalog() (*VerifiedCatalog, error) {
 	catalog, err := FetchStableCatalog(s.opts.HTTPClient)
-	if err == nil {
-		s.catalogMu.Lock()
-		s.catalog = catalog
-		s.catalogMu.Unlock()
-		return catalog, nil
+	if err != nil {
+		var unsupported *UnsupportedCatalogFormatError
+		if errors.As(err, &unsupported) && s.hooks.CatalogUnsupported != nil {
+			s.hooks.CatalogUnsupported(unsupported.Schema)
+		}
+		return nil, err
 	}
-	var unsupported *UnsupportedCatalogFormatError
-	if errors.As(err, &unsupported) && s.hooks.CatalogUnsupported != nil {
-		s.hooks.CatalogUnsupported(unsupported.Schema)
+	s.catalogMu.Lock()
+	s.catalog = catalog
+	s.catalogMu.Unlock()
+	return catalog, nil
+}
+
+// stableCatalog falls back to the newest catalog known offline, so installs
+// keep working when only the catalog is unreachable.
+func (s *Service) stableCatalog() (*VerifiedCatalog, error) {
+	if catalog, err := s.fetchCatalog(); err == nil {
+		return catalog, nil
 	}
 	embedded, embeddedErr := EmbeddedCatalog()
 	if embeddedErr != nil {
@@ -963,6 +975,8 @@ func (s *Service) DeleteModel(ctx context.Context, variant model.ModelVariant) e
 	return nil
 }
 
+// EnsureModel installs the model, and the separation engine when there is none.
+// An engine failure is published as the runtime status; the model stays usable.
 func (s *Service) EnsureModel(ctx context.Context, variant model.ModelVariant) error {
 	s.modelInstallMu.Lock()
 	defer s.modelInstallMu.Unlock()
@@ -991,6 +1005,9 @@ func (s *Service) EnsureModel(ctx context.Context, variant model.ModelVariant) e
 	}
 	st.State = model.ModelBootstrapReady
 	s.publishModelBootstrap(st)
+	if s.bootstrap && readActiveRuntime(s.opts.AppDataDir) == nil {
+		_ = s.PrepareRuntime(ctx)
+	}
 	return nil
 }
 
@@ -1012,7 +1029,7 @@ func (s *Service) BootstrapModelIfMissing(ctx context.Context) error {
 }
 
 func (s *Service) ModelUpdateReport(context.Context) (model.ModelUpdateReport, error) {
-	catalog, err := s.stableCatalog()
+	catalog, err := s.fetchCatalog()
 	if err != nil {
 		return model.ModelUpdateReport{}, err
 	}
@@ -1128,6 +1145,9 @@ func (s *Service) activatePendingCandidate() error {
 	s.publishRuntimeStatus(base)
 	fail := func(err error, phase model.RuntimeBootstrapFailurePhase) error {
 		_ = os.Remove(candidateRuntimePath(s.opts.AppDataDir))
+		if previous == nil || previous.ArtifactID != candidate.ArtifactID {
+			_ = os.RemoveAll(runtimeDir(s.opts.AppDataDir, candidate.ArtifactID))
+		}
 		status := base
 		status.State = model.RuntimeFailed
 		if previous != nil {
@@ -1197,9 +1217,15 @@ func (s *Service) installRuntimeWithStatus(ctx context.Context, rt *CatalogRunti
 	return nil
 }
 
+// PrepareRuntime installs the current separation engine, or updates the
+// installed one. Every failure is also published as the runtime status.
 func (s *Service) PrepareRuntime(ctx context.Context) error {
 	_, rt, plugin, err := s.runtimeArtifact()
 	if err != nil {
+		status := s.CurrentRuntimeStatus()
+		status.State, status.FailurePhase = model.RuntimeFailed, model.RuntimeFailureDownload
+		status.Error = cmdErr(model.ErrRuntimePostDownloadTimeout, err)
+		s.publishRuntimeStatus(status)
 		return err
 	}
 	return s.installRuntimeWithStatus(ctx, rt, plugin)
@@ -1221,6 +1247,7 @@ func (s *Service) runRuntimeUpdateCheck(ctx context.Context, catalog *VerifiedCa
 		}
 		if status.State == model.RuntimeReady {
 			status.State = model.RuntimeUpdateAvailable
+			status.CandidateVersion = &rt.Runtime.Version
 			s.publishRuntimeStatus(status)
 		}
 		return nil
@@ -1273,7 +1300,7 @@ func (s *Service) DeleteRuntime(ctx context.Context) error {
 	return err
 }
 func (s *Service) RuntimeUpdateReport(context.Context) (model.RuntimeUpdateReport, error) {
-	catalog, err := s.stableCatalog()
+	catalog, err := s.fetchCatalog()
 	if err != nil {
 		return model.RuntimeUpdateReport{}, err
 	}
@@ -1295,6 +1322,7 @@ func (s *Service) runtimeUpdateReport(catalog *VerifiedCatalog) (model.RuntimeUp
 	if report.State == model.ModelUpdateAvailable || report.State == model.ModelUpdateInstalledWithoutIdentity {
 		if status, err := s.RuntimeBootstrapStatus(context.Background()); err == nil && status.State == model.RuntimeReady {
 			status.State = model.RuntimeUpdateAvailable
+			status.CandidateVersion = &rt.Runtime.Version
 			s.publishRuntimeStatus(status)
 		}
 	}
@@ -1339,12 +1367,4 @@ func (s *Service) CheckRuntimeUpdatePolicy(ctx context.Context, policy config.Up
 		return err
 	}
 	return s.applyRuntimeUpdatePolicy(ctx, policy, catalog)
-}
-
-func (s *Service) InstallRuntimeUpdate(ctx context.Context) error {
-	_, rt, plugin, err := s.runtimeArtifact()
-	if err != nil {
-		return err
-	}
-	return s.installRuntimeWithStatus(ctx, rt, plugin)
 }

@@ -2,6 +2,7 @@ package separator
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -170,5 +171,57 @@ func TestBootstrapModelIfMissingOnlyDownloadsPendingActiveModel(t *testing.T) {
 				t.Fatalf("calls %d, want download %v", calls, tc.want)
 			}
 		})
+	}
+}
+
+// offlineCatalogClient serves artifacts while the published catalog is unreachable.
+type offlineCatalogClient struct{ client *http.Client }
+
+func (c offlineCatalogClient) Do(req *http.Request) (*http.Response, error) {
+	if req.URL.String() == StablePointerURL {
+		return nil, errors.New("offline")
+	}
+	return c.client.Do(req)
+}
+
+func TestEnsureModelInstallsMissingEngine(t *testing.T) {
+	var client *http.Client
+	rt := runtimeArtifactFixture(t, "runtime-new", "2.0", &client)
+	catalog := runtimeUpdateCatalog(rt)
+	catalog.Generation = 1 << 40
+	contents := []byte("fake onnx model")
+	server, sha := serveBytes(t, contents)
+	mm := CatalogModel{Variant: string(model.ModelVariantHtdemucs)}
+	mm.ArtifactID, mm.Filename, mm.ByteSize, mm.ArchiveDigest, mm.DownloadURL = "model-test", "model.onnx", uint64(len(contents)), sha, server.URL
+	mm.Model.TensorInterface = "spectral-core"
+	catalog.Manifest.Artifacts.Models = []CatalogModel{mm}
+
+	for _, loadErr := range []error{nil, errors.New("incompatible")} {
+		app := t.TempDir()
+		svc := NewService(ServiceOptions{AppDataDir: app, HTTPClient: offlineCatalogClient{client}, CommitRuntime: func(string, model.ExecutionProvider, string) error { return loadErr }})
+		svc.catalog = catalog
+		if err := svc.EnsureModel(context.Background(), model.ModelVariantHtdemucs); err != nil {
+			t.Fatalf("engine load error %v failed the model install: %v", loadErr, err)
+		}
+		if status := svc.CurrentModelBootstrapStatus(); status.State != model.ModelBootstrapReady {
+			t.Fatalf("model status %#v", status)
+		}
+		want := model.RuntimeReady
+		if loadErr != nil {
+			want = model.RuntimeFailed
+		}
+		if status, _ := svc.RuntimeBootstrapStatus(context.Background()); status.State != want {
+			t.Fatalf("engine status = %q, want %q", status.State, want)
+		}
+	}
+}
+
+func TestUpdateChecksReportUnreachableCatalog(t *testing.T) {
+	svc := NewService(ServiceOptions{AppDataDir: t.TempDir(), HTTPClient: offlineCatalogClient{}})
+	if _, err := svc.RuntimeUpdateReport(context.Background()); err == nil {
+		t.Error("engine update check passed offline")
+	}
+	if _, err := svc.ModelUpdateReport(context.Background()); err == nil {
+		t.Error("model update check passed offline")
 	}
 }

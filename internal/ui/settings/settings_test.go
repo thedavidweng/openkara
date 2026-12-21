@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -907,12 +908,12 @@ func TestBannerHostRuntimeStatesMatchMain(t *testing.T) {
 
 	store.RuntimeStatus.Set(model.RuntimeStatus{State: model.RuntimeFailed, FailurePhase: model.RuntimeFailureInstall, Error: &model.CommandError{Message: "bad archive"}})
 	frame(t, tester)
-	if !tester.HasText("Separation engine installation failed: bad archive") || !tester.HasText("The download completed, but installation failed. Retrying is safe.") {
+	if !tester.HasText("The separation engine downloaded but failed to install. This is not a network issue; check the error details.") || !tester.HasText("Copy debug info") {
 		t.Fatalf("install failure banner copy missing; texts: %v", tester.Texts())
 	}
 	store.RuntimeStatus.Set(model.RuntimeStatus{State: model.RuntimeFailed, FailurePhase: model.RuntimeFailureProbe, Error: &model.CommandError{Message: "incompatible"}})
 	frame(t, tester)
-	if !tester.HasText("Separation engine could not be loaded: incompatible") || tester.HasText("Check your connection") {
+	if !tester.HasText("The separation engine downloaded but cannot be loaded on this system. This is not a network issue; check the error details.") {
 		t.Fatalf("load failure banner copy missing or blames the network; texts: %v", tester.Texts())
 	}
 }
@@ -1023,20 +1024,53 @@ func TestInputDialogRequiresExpectedConfirmation(t *testing.T) {
 	}
 }
 
-func TestModelVariantExplainsRuntimeGate(t *testing.T) {
+func TestSeparationEngineRowOffersOnlyWhatItsStateAllows(t *testing.T) {
 	store := testStore(t)
-	tester := openSettings(t, store)
-	if err := tester.Click("Separation"); err != nil {
-		t.Fatalf("open separation: %v", err)
+	statuses := ui.NewSignalFunc(map[string]model.ModelStatus{}, nil)
+	tester := ui.NewTester(func() { runtimeRows(store, themeOf(store), statuses) }, 700, 300)
+	defer tester.Close()
+	buttons := []string{"Install", "Update", "Check for updates", "Restart to apply", "Copy debug info"}
+	candidate := "2.0"
+	for _, tc := range []struct {
+		status model.RuntimeStatus
+		text   string
+		want   []string
+	}{
+		{model.RuntimeStatus{State: model.RuntimeMissing}, "Not installed.", []string{"Install"}},
+		{model.RuntimeStatus{State: model.RuntimeFailed, FailurePhase: model.RuntimeFailureProbe}, "The separation engine downloaded but cannot be loaded on this system. This is not a network issue; check the error details.", []string{"Install", "Copy debug info"}},
+		{model.RuntimeStatus{State: model.RuntimeReady, Version: "1.0"}, "Installed and ready · 1.0", []string{"Check for updates"}},
+		{model.RuntimeStatus{State: model.RuntimeUpdateAvailable, Version: "1.0", CandidateVersion: &candidate}, "Engine update available (2.0)", []string{"Update"}},
+		{model.RuntimeStatus{State: model.RuntimeDownloading}, "Downloading the separation engine…", nil},
+	} {
+		store.RuntimeStatus.Set(tc.status)
+		frame(t, tester)
+		if !tester.HasText(tc.text) {
+			t.Errorf("%s: status %q missing; texts: %v", tc.status.State, tc.text, tester.Texts())
+		}
+		for _, button := range buttons {
+			if got := slices.Contains(tester.Texts(), button); got != slices.Contains(tc.want, button) {
+				t.Errorf("%s: button %q shown = %v", tc.status.State, button, got)
+			}
+		}
 	}
-	frame(t, tester)
-	if !tester.HasText("Separation engine required for AI stem separation.") {
-		t.Fatalf("runtime gate notice missing; texts: %v", tester.Texts())
+}
+
+func TestModelUpdateResultReportsMissingModels(t *testing.T) {
+	report := func(states ...model.ModelUpdateState) model.ModelUpdateReport {
+		var out model.ModelUpdateReport
+		for _, state := range states {
+			out.Models = append(out.Models, model.ModelUpdateCheck{State: state})
+		}
+		return out
 	}
-	store.RuntimeStatus.Set(model.RuntimeStatus{State: model.RuntimeReady})
-	frame(t, tester)
-	if tester.HasText("Separation engine required for AI stem separation.") {
-		t.Fatalf("runtime gate notice remained after runtime ready; texts: %v", tester.Texts())
+	for want, got := range map[string]string{
+		"settings.modelVariant.notDownloaded": modelUpdateResultKey(report(model.ModelUpdateNotInstalled, model.ModelUpdateNotInstalled)),
+		"settings.modelUpdate.upToDate":       modelUpdateResultKey(report(model.ModelUpdateUpToDate, model.ModelUpdateNotInstalled)),
+		"":                                    modelUpdateResultKey(report(model.ModelUpdateUpToDate, model.ModelUpdateAvailable)),
+	} {
+		if got != want {
+			t.Errorf("result key = %q, want %q", got, want)
+		}
 	}
 }
 
@@ -1390,11 +1424,6 @@ func TestSeparationSettingsMatchMainCopyAndPersist(t *testing.T) {
 	if err := tester.Click("Separation"); err != nil {
 		t.Fatal(err)
 	}
-	frame(t, tester)
-	if !tester.HasText("Separation engine required for AI stem separation.") {
-		t.Fatalf("missing runtime gate copy; texts: %v", tester.Texts())
-	}
-	store.RuntimeStatus.Set(model.RuntimeStatus{State: model.RuntimeReady})
 	frame(t, tester)
 	for _, want := range []string{
 		"Default separation",

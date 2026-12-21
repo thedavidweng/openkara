@@ -836,14 +836,13 @@
       "download": "Download",
       "highQuality": "Higher quality",
       "standard": "Standard",
-      "model": "Model",
-      "runtimeRequired": "Separation engine required for AI stem separation."
+      "model": "Model"
     },
     "runtime": {
       "label": "Separation engine",
       "installButton": "Install",
       "downloading": "Downloading the separation engine…",
-      "corrupt": "The installed separation engine is corrupt. Reinstall it to enable model downloads.",
+      "corrupt": "The installed separation engine is corrupt. Install it again.",
       "statusReady": "Installed and ready.",
       "statusMissing": "Not installed.",
       "downloadFailed": "The separation engine download failed. Check your connection and try again.",
@@ -872,18 +871,10 @@
         "installingRuntime": "Installing the separation engine…",
         "checkingCompatibility": "Checking separation engine compatibility…",
         "activatingRuntime": "Activating the separation engine…",
-        "downloadFailed": "Separation engine download failed: {{error}}",
-        "downloadFailedHint": "Check your connection, then retry the download.",
-        "installFailed": "Separation engine installation failed: {{error}}",
-        "installFailedHint": "The download completed, but installation failed. Retrying is safe.",
-        "loadFailed": "Separation engine could not be loaded: {{error}}",
-        "loadFailedHint": "The engine is downloaded but cannot be loaded. Check the error details.",
         "retryDownload": "Retry",
         "runtimeRequired": "Separation engine required for AI stem separation.",
         "runtimeRequiredHint": "It downloads automatically the first time you separate a song."
       },
-      "updates": "Engine updates",
-      "updatesDescription": "Check for a newer separation engine.",
       "runtime": "Separation engine",
       "restartButton": "Restart to apply",
       "description": "The runtime library that powers AI stem separation.",
@@ -1170,7 +1161,6 @@
       "conflictKeepComputer": "Keep this computer's changes",
       "conflictUseOther": "Use the other device's library"
     },
-    "advanced": "Advanced",
     "general": {
       "label": "Language and appearance",
       "reporting": "Reporting a bug? Copy this info into your report."
