@@ -279,7 +279,7 @@ func (s *Store) ShowGuestQR() {
 		return
 	}
 	message := "settings.phoneRemote.guestStartFailed"
-	if status.GuestActive {
+	if status.GuestActive && !status.GuestUnavailable {
 		message = "settings.phoneRemote.guestSaveFailed"
 	}
 	s.ReportError(s.T("settings.phoneRemote.showGuestQR"), errors.New(s.T(message)))
