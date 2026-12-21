@@ -61,6 +61,8 @@ Every authenticated mutation requires the header `X-OpenKara-Phone: 1`. If it is
 | GET | `/app.css` | yes | yes | yes | Embedded client stylesheet. No session required. |
 | GET | `/app.js` | yes | yes | yes | Embedded client script. No session required. |
 | GET | `/worklet.js` | yes | yes | yes | Audio worklet. No session required. |
+| GET | `/manifest.webmanifest` | yes | yes | yes | Web app manifest, `application/manifest+json`. `display` is `browser`, so a home-screen shortcut opens in the browser and keeps its pairing cookie. No session required. |
+| GET | `/favicon-32.png`, `/apple-touch-icon.png`, `/icon-192.png`, `/icon-512.png` | yes | yes | yes | Favicon and home-screen icons, `image/png`, cacheable for a week. No session required. |
 | GET | `/api/i18n` | yes | yes | yes | Client strings. No session required. Optional `lang` query. |
 | POST | `/api/pair` | yes | yes | yes | Creates the pairing session named above. No prior session required. |
 | GET | `/api/state` | yes | yes | yes | One state snapshot. |

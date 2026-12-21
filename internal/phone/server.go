@@ -168,6 +168,10 @@ func (s *phoneServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.serveStatic(w, "web/app.js", "text/javascript; charset=utf-8")
 	case r.Method == http.MethodGet && path == "/worklet.js":
 		s.serveStatic(w, "web/worklet.js", "text/javascript; charset=utf-8")
+	case r.Method == http.MethodGet && path == "/manifest.webmanifest":
+		s.serveStatic(w, "web/manifest.webmanifest", "application/manifest+json")
+	case r.Method == http.MethodGet && homeScreenIcons[path]:
+		s.serveIcon(w, "web"+path)
 	case r.Method == http.MethodGet && path == "/api/i18n":
 		s.handleI18n(w, r)
 	case r.Method == http.MethodPost && path == "/api/pair":
@@ -210,6 +214,22 @@ func (s *phoneServer) serveStatic(w http.ResponseWriter, name, contentType strin
 	}
 	w.Header().Set("Content-Type", contentType)
 	w.Header().Set("Cache-Control", "no-store")
+	_, _ = w.Write(data)
+}
+
+// homeScreenIcons are the page's favicon and home-screen icons.
+var homeScreenIcons = map[string]bool{
+	"/favicon-32.png": true, "/apple-touch-icon.png": true, "/icon-192.png": true, "/icon-512.png": true,
+}
+
+func (s *phoneServer) serveIcon(w http.ResponseWriter, name string) {
+	data, err := webFiles.ReadFile(name)
+	if err != nil {
+		http.NotFound(w, nil)
+		return
+	}
+	w.Header().Set("Content-Type", "image/png")
+	w.Header().Set("Cache-Control", "public, max-age=604800")
 	_, _ = w.Write(data)
 }
 

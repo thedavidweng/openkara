@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"strings"
 	"testing"
 	"time"
 )
@@ -64,6 +65,32 @@ func TestGuestPageAssetsLoadOverPlainHTTP(t *testing.T) {
 		response.Body.Close()
 		if response.StatusCode != http.StatusOK {
 			t.Errorf("guest asset %s = %d over plain HTTP", asset.Path, response.StatusCode)
+		}
+	}
+}
+
+func TestGuestPageServesHomeScreenAssets(t *testing.T) {
+	service, _, _ := guestService(t)
+	page, err := url.Parse(service.Status().GuestURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	page.Fragment = ""
+	for name, contentType := range map[string]string{
+		"manifest.webmanifest": "application/manifest+json", "favicon-32.png": "image/png",
+		"apple-touch-icon.png": "image/png", "icon-192.png": "image/png", "icon-512.png": "image/png",
+	} {
+		response, err := http.Get(page.JoinPath(name).String())
+		if err != nil {
+			t.Fatal(err)
+		}
+		body, _ := io.ReadAll(response.Body)
+		response.Body.Close()
+		if response.StatusCode != http.StatusOK || response.Header.Get("Content-Type") != contentType || len(body) == 0 {
+			t.Errorf("%s = %d %q over plain HTTP", name, response.StatusCode, response.Header.Get("Content-Type"))
+		}
+		if strings.HasSuffix(name, ".png") && !strings.Contains(response.Header.Get("Cache-Control"), "max-age=604800") {
+			t.Errorf("%s is not cached long-term", name)
 		}
 	}
 }
