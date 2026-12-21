@@ -87,41 +87,89 @@ func decodeAmbientCover(data []byte) image.Image {
 	return img
 }
 
-func blurredAmbientBitmap(key string, data []byte) *ui.Bitmap {
-	if bitmap := cachedAmbientBitmap(key); bitmap != nil {
-		return bitmap
+var renderAmbientBitmapFn = renderAmbientBitmap
+
+func clearAmbientLoading(key string) {
+	ambientBlurCache.Lock()
+	if entry, ok := ambientBlurCache.items[key]; ok {
+		if entry.bitmap == nil {
+			delete(ambientBlurCache.items, key)
+			if idx := slices.Index(ambientBlurCache.order, key); idx >= 0 {
+				ambientBlurCache.order = slices.Delete(ambientBlurCache.order, idx, idx+1)
+			}
+		} else {
+			entry.loading = false
+			ambientBlurCache.items[key] = entry
+		}
 	}
+	ambientBlurCache.Unlock()
+}
+
+func renderAmbientBitmap(data []byte) *ui.Bitmap {
 	img := decodeAmbientCover(data)
 	if img == nil {
 		return nil
 	}
-	bitmap := ui.NewBitmap(heavyCoverBlur(img))
+	return ui.NewBitmap(heavyCoverBlur(img))
+}
+
+func blurredAmbientBitmap(key string, data []byte) *ui.Bitmap {
+	if bitmap := cachedAmbientBitmap(key); bitmap != nil {
+		return bitmap
+	}
+	bitmap := renderAmbientBitmapFn(data)
+	if bitmap == nil {
+		return nil
+	}
 	storeAmbientBitmap(key, bitmap)
 	return bitmap
 }
 
 // ambientCoverBitmap returns the pre-blurred 48×48 ambience image for song.
+// On cache miss it schedules disk/service loading, decoding, and blurring on
+// the bounded background artwork worker pool and posts only the finished bitmap
+// back onto the UI thread.
 func ambientCoverBitmap(store *appstate.Store, song *model.Song) *ui.Bitmap {
-	if song == nil || song.Hash == "" || (!song.HasCoverArt && song.ArtworkThumbPath == nil && song.ArtworkPreviewPath == "") {
+	if store == nil || song == nil || song.Hash == "" || (!song.HasCoverArt && song.ArtworkThumbPath == nil && song.ArtworkPreviewPath == "") {
 		return nil
 	}
 	key := song.Hash
 	if bitmap := cachedAmbientBitmap(key); bitmap != nil {
 		return bitmap
 	}
-	if data := appstate.CoverBytesFromSong(store, song, model.CoverArtPreview); len(data) != 0 {
-		return blurredAmbientBitmap(key, data)
-	}
-	if store == nil || store.Services == nil || store.Services.Library == nil || !markAmbientLoading(key) {
+	hasLocalPreview := song.ArtworkPreviewPath != ""
+	hasLibrary := store.Services != nil && store.Services.Library != nil
+	if !hasLocalPreview && !hasLibrary {
 		return nil
 	}
-	store.RunValue("Blur cover art", func(ctx context.Context) (any, error) {
-		return store.Services.Library.CoverArt(ctx, song.Hash, model.CoverArtPreview)
-	}, func(value any) {
-		if data, ok := value.([]byte); ok && len(data) != 0 {
-			blurredAmbientBitmap(key, data)
-			appstate.CoverArtVersion.Set(appstate.CoverArtVersion.Peek() + 1)
+	if !markAmbientLoading(key) {
+		return nil
+	}
+	songCopy := *song
+	store.RunCoverWork("Blur cover art", func(ctx context.Context) error {
+		data := appstate.CoverBytesFromSong(store, &songCopy, model.CoverArtPreview)
+		if len(data) == 0 && store.Services != nil && store.Services.Library != nil {
+			var err error
+			data, err = store.Services.Library.CoverArt(ctx, songCopy.Hash, model.CoverArtPreview)
+			if err != nil {
+				clearAmbientLoading(key)
+				return err
+			}
 		}
+		if len(data) == 0 {
+			clearAmbientLoading(key)
+			return nil
+		}
+		bitmap := renderAmbientBitmapFn(data)
+		if bitmap == nil {
+			clearAmbientLoading(key)
+			return nil
+		}
+		store.Post(func() {
+			storeAmbientBitmap(key, bitmap)
+			appstate.CoverArtVersion.Set(appstate.CoverArtVersion.Peek() + 1)
+		})
+		return nil
 	})
 	return nil
 }
