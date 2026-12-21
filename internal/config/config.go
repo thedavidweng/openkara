@@ -85,6 +85,8 @@ type WindowState struct {
 }
 
 type AppConfig struct {
+	GuestFullControl                    bool                      `json:"guest_full_control,omitempty"`
+	GuestQRVisible                      bool                      `json:"guest_qr_visible,omitempty"`
 	LibraryPath                         *string                   `json:"library_path,omitempty"`
 	Libraries                           []model.RegisteredLibrary `json:"libraries,omitempty"`
 	ActiveLibraryID                     *string                   `json:"active_library_id,omitempty"`

@@ -21,6 +21,8 @@ import (
 
 const (
 	sessionCookie   = "openkara_phone"
+	guestCookie     = "openkara_guest"
+	guestPath       = "/guest/"
 	maxJSONBytes    = 16 * 1024
 	maxSearchRunes  = 200
 	maxSongIDBytes  = 128
@@ -31,23 +33,40 @@ const (
 	controlHeaderIn = "1"
 )
 
+// A pairing owns its own credential, browser sessions, and state streams.
+// Both pairings share one HTTPS server, the same backend, and one SSE
+// broadcaster.
+type pairing struct {
+	token    string
+	sessions map[string]struct{}
+	clients  map[*sseClient]struct{}
+}
+
+func (p *pairing) reset(token string) {
+	for client := range p.clients {
+		client.close()
+	}
+	p.token = token
+	p.sessions = make(map[string]struct{})
+	p.clients = make(map[*sseClient]struct{})
+}
+
 type phoneServer struct {
 	backend  Backend
 	language func() string
 	notify   func()
 
-	mu              sync.Mutex
-	tokenValue      string
-	generation      uint64
-	sessions        map[string]uint64
-	sseClients      map[*sseClient]struct{}
-	broadcasterStop chan struct{}
-	broadcasterWG   sync.WaitGroup
-	micConn         *websocket.Conn
+	mu               sync.Mutex
+	trusted          pairing
+	guest            pairing
+	guestFullControl bool
+	broadcasterStop  chan struct{}
+	broadcasterWG    sync.WaitGroup
+	refresh          chan struct{}
+	micConn          *websocket.Conn
 
 	sseInterval time.Duration
 	lyricsCache *derivedLyricsCache
-	clients     atomic.Int32
 	micActive   atomic.Bool
 	closed      chan struct{}
 	closeOnce   sync.Once
@@ -55,21 +74,51 @@ type phoneServer struct {
 }
 
 func newPhoneServer(backend Backend, token string, language func() string, notify func()) *phoneServer {
-	return &phoneServer{
-		backend: backend, tokenValue: token, language: language, notify: notify,
-		sessions: map[string]uint64{}, sseClients: map[*sseClient]struct{}{}, generation: 1,
-		sseInterval: sseInterval, lyricsCache: &derivedLyricsCache{},
+	s := &phoneServer{
+		backend: backend, language: language, notify: notify,
+		refresh: make(chan struct{}, 1), sseInterval: sseInterval, lyricsCache: &derivedLyricsCache{},
 		closed: make(chan struct{}), limiter: newRateLimiter(),
+	}
+	s.trusted.reset(token)
+	s.guest.reset("")
+	return s
+}
+
+func (s *phoneServer) token(p *pairing) string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return p.token
+}
+
+func (s *phoneServer) setToken(p *pairing, token string) {
+	s.mu.Lock()
+	p.reset(token)
+	s.stopBroadcasterIfIdleLocked()
+	conn := s.micConn
+	s.mu.Unlock()
+	if p == &s.trusted && conn != nil {
+		_ = conn.Close()
 	}
 }
 
-func (s *phoneServer) token() string {
+func (s *phoneServer) setGuestFullControl(full bool) {
 	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.tokenValue
+	s.guestFullControl = full
+	s.mu.Unlock()
+	// Push the new permission to guests now instead of on the next tick.
+	// Delivery never blocks, so a slow phone cannot hold up the host.
+	select {
+	case s.refresh <- struct{}{}:
+	default:
+	}
 }
 
-func (s *phoneServer) clientCount() int { return int(s.clients.Load()) }
+func (s *phoneServer) clientCount() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return len(s.trusted.clients)
+}
+
 func (s *phoneServer) micConnected() bool {
 	return s.micActive.Load()
 }
@@ -79,10 +128,8 @@ func (s *phoneServer) close() {
 		close(s.closed)
 		s.mu.Lock()
 		s.stopBroadcasterLocked()
-		for client := range s.sseClients {
-			client.close()
-		}
-		s.sseClients = map[*sseClient]struct{}{}
+		s.trusted.reset("")
+		s.guest.reset("")
 		conn := s.micConn
 		s.mu.Unlock()
 		if conn != nil {
@@ -92,71 +139,56 @@ func (s *phoneServer) close() {
 	})
 }
 
-func (s *phoneServer) renewToken() (string, error) {
-	token, err := randomToken()
-	if err != nil {
-		return "", err
-	}
-	s.mu.Lock()
-	s.tokenValue = token
-	s.generation++
-	s.sessions = map[string]uint64{}
-	s.stopBroadcasterLocked()
-	for client := range s.sseClients {
-		client.close()
-	}
-	s.sseClients = map[*sseClient]struct{}{}
-	conn := s.micConn
-	s.mu.Unlock()
-	if conn != nil {
-		_ = conn.Close()
-	}
-	if s.notify != nil {
-		s.notify()
-	}
-	return token, nil
-}
-
 func (s *phoneServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if !allowedPeer(r.RemoteAddr) {
 		http.Error(w, http.StatusText(http.StatusForbidden), http.StatusForbidden)
 		return
 	}
-	if r.URL.Path == "/ws/mic" {
+	if r.TLS == nil && !isGuestRequest(r) {
+		// Only guests may use plain HTTP; the trusted phone's microphone
+		// needs a secure context.
+		http.Redirect(w, r, "https://"+r.Host+r.URL.RequestURI(), http.StatusPermanentRedirect)
+		return
+	}
+	path := r.URL.Path
+	if strings.HasPrefix(path, guestPath) {
+		path = strings.TrimPrefix(path, "/guest")
+	}
+	if path == "/ws/mic" {
 		s.handleMicSocket(w, r)
 		return
 	}
 	setSecurityHeaders(w)
 	switch {
-	case r.Method == http.MethodGet && (r.URL.Path == "/" || r.URL.Path == "/index.html"):
+	case r.Method == http.MethodGet && (path == "/" || path == "/index.html"):
 		s.serveStatic(w, "web/index.html", "text/html; charset=utf-8")
-	case r.Method == http.MethodGet && r.URL.Path == "/app.css":
+	case r.Method == http.MethodGet && path == "/app.css":
 		s.serveStatic(w, "web/app.css", "text/css; charset=utf-8")
-	case r.Method == http.MethodGet && r.URL.Path == "/app.js":
+	case r.Method == http.MethodGet && path == "/app.js":
 		s.serveStatic(w, "web/app.js", "text/javascript; charset=utf-8")
-	case r.Method == http.MethodGet && r.URL.Path == "/worklet.js":
+	case r.Method == http.MethodGet && path == "/worklet.js":
 		s.serveStatic(w, "web/worklet.js", "text/javascript; charset=utf-8")
-	case r.Method == http.MethodGet && r.URL.Path == "/api/i18n":
+	case r.Method == http.MethodGet && path == "/api/i18n":
 		s.handleI18n(w, r)
-	case r.Method == http.MethodPost && r.URL.Path == "/api/pair":
+	case r.Method == http.MethodPost && path == "/api/pair":
 		s.handlePair(w, r)
-	case r.Method == http.MethodGet && r.URL.Path == "/api/state":
+	case r.Method == http.MethodGet && path == "/api/state":
 		s.withAuth(w, r, false, s.handleState)
-	case r.Method == http.MethodGet && r.URL.Path == "/api/events":
+	case r.Method == http.MethodGet && path == "/api/events":
 		s.withAuth(w, r, false, s.handleEvents)
-	case r.Method == http.MethodGet && r.URL.Path == "/api/search":
+	case r.Method == http.MethodGet && path == "/api/search":
 		s.withAuth(w, r, false, s.handleSearch)
-	case r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, "/api/art/"):
+	case r.Method == http.MethodGet && strings.HasPrefix(path, "/api/art/"):
 		s.withAuth(w, r, false, s.handleArt)
-	case r.Method == http.MethodPost && r.URL.Path == "/api/request":
+	case r.Method == http.MethodPost && path == "/api/request":
 		s.withAuth(w, r, true, s.handleRequest)
-	case r.Method == http.MethodPost && r.URL.Path == "/api/queue":
+	case r.Method == http.MethodPost && path == "/api/queue":
 		s.withAuth(w, r, true, s.handleQueue)
-	case r.Method == http.MethodPost && r.URL.Path == "/api/player":
+	case r.Method == http.MethodPost && path == "/api/player":
 		s.withAuth(w, r, true, s.handlePlayer)
-	case r.Method == http.MethodPost && r.URL.Path == "/api/lyrics/offset":
+	case r.Method == http.MethodPost && path == "/api/lyrics/offset":
 		s.withAuth(w, r, true, s.handleLyricsOffset)
-	case r.Method == http.MethodPost && r.URL.Path == "/api/mic/control":
+	case r.Method == http.MethodPost && path == "/api/mic/control":
 		s.withAuth(w, r, true, s.handleMicControl)
 	default:
 		http.NotFound(w, r)
@@ -221,22 +253,71 @@ func (s *phoneServer) withAuth(w http.ResponseWriter, r *http.Request, mutation 
 		writeError(w, http.StatusUnauthorized, "token", nil)
 		return
 	}
+	if mutation && isGuestRequest(r) {
+		switch r.URL.Path {
+		case guestPath + "api/request", guestPath + "api/player", guestPath + "api/queue":
+			// These endpoints also check the decoded action against live policy.
+		default:
+			writeError(w, http.StatusForbidden, "forbidden", nil)
+			return
+		}
+	}
 	handler(w, r)
 }
 
-func (s *phoneServer) sessionValid(r *http.Request) bool {
-	cookie, err := r.Cookie(sessionCookie)
-	if err != nil || cookie.Value == "" {
+// Recheck the session and permission at the point of use. The host can
+// change either while this phone is still uploading its request body.
+func (s *phoneServer) authorizeAction(w http.ResponseWriter, r *http.Request, needsControl bool) bool {
+	s.mu.Lock()
+	valid := s.sessionValidLocked(r)
+	allowed := !isGuestRequest(r) || !needsControl || s.guestFullControl
+	s.mu.Unlock()
+	if !valid {
+		writeError(w, http.StatusUnauthorized, "token", nil)
 		return false
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.sessionValidLocked(cookie.Value)
+	if !allowed {
+		writeError(w, http.StatusForbidden, "forbidden", nil)
+		return false
+	}
+	return true
 }
 
-func (s *phoneServer) sessionValidLocked(sessionToken string) bool {
-	generation, ok := s.sessions[sessionToken]
-	return sessionToken != "" && ok && generation == s.generation
+func isGuestRequest(r *http.Request) bool {
+	return strings.HasPrefix(r.URL.Path, guestPath)
+}
+
+func (s *phoneServer) pairingFor(r *http.Request) (*pairing, string, string) {
+	if isGuestRequest(r) {
+		return &s.guest, guestCookie, guestPath
+	}
+	return &s.trusted, sessionCookie, "/"
+}
+
+// sessionFor returns the request's pairing and its session cookie value.
+func (s *phoneServer) sessionFor(r *http.Request) (*pairing, string) {
+	p, name, _ := s.pairingFor(r)
+	cookie, err := r.Cookie(name)
+	if err != nil {
+		return p, ""
+	}
+	return p, cookie.Value
+}
+
+func (s *phoneServer) sessionValid(r *http.Request) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.sessionValidLocked(r)
+}
+
+func (s *phoneServer) sessionValidLocked(r *http.Request) bool {
+	p, session := s.sessionFor(r)
+	return p.hasSession(session)
+}
+
+func (p *pairing) hasSession(session string) bool {
+	_, ok := p.sessions[session]
+	return session != "" && ok
 }
 
 func (s *phoneServer) handlePair(w http.ResponseWriter, r *http.Request) {
@@ -251,23 +332,21 @@ func (s *phoneServer) handlePair(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "format", err)
 		return
 	}
-	s.mu.Lock()
-	token := s.tokenValue
-	generation := s.generation
-	s.mu.Unlock()
-	if len(payload.Token) != len(token) || subtle.ConstantTimeCompare([]byte(payload.Token), []byte(token)) != 1 {
-		writeError(w, http.StatusUnauthorized, "token", nil)
-		return
-	}
 	session, err := randomToken()
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "action", err)
 		return
 	}
+	p, name, path := s.pairingFor(r)
 	s.mu.Lock()
-	s.sessions[session] = generation
+	if p.token == "" || subtle.ConstantTimeCompare([]byte(payload.Token), []byte(p.token)) != 1 {
+		s.mu.Unlock()
+		writeError(w, http.StatusUnauthorized, "token", nil)
+		return
+	}
+	p.sessions[session] = struct{}{}
 	s.mu.Unlock()
-	http.SetCookie(w, &http.Cookie{Name: sessionCookie, Value: session, Path: "/", HttpOnly: true, Secure: true, SameSite: http.SameSiteStrictMode})
+	http.SetCookie(w, &http.Cookie{Name: name, Value: session, Path: path, HttpOnly: true, Secure: r.TLS != nil, SameSite: http.SameSiteStrictMode})
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
@@ -276,7 +355,14 @@ func (s *phoneServer) handleState(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *phoneServer) snapshot(r *http.Request) stateSnapshot {
-	return s.buildSnapshot(r.Context())
+	state := s.buildSnapshot(r.Context())
+	if isGuestRequest(r) {
+		s.mu.Lock()
+		full := s.guestFullControl
+		s.mu.Unlock()
+		state = guestView(state, full)
+	}
+	return state
 }
 
 func (s *phoneServer) buildSnapshot(ctx context.Context) stateSnapshot {
@@ -287,6 +373,15 @@ func (s *phoneServer) buildSnapshot(ctx context.Context) stateSnapshot {
 	return buildStateWithCache(ctx, s.backend, language, s.micConnected(), s.lyricsCache)
 }
 
+// guestView hides the host's microphone from a guest phone.
+func guestView(state stateSnapshot, fullControl bool) stateSnapshot {
+	state.Guest = true
+	state.GuestFullControl = fullControl
+	state.Microphone = nil
+	state.MicActive = false
+	return state
+}
+
 func (s *phoneServer) handleEvents(w http.ResponseWriter, r *http.Request) {
 	flusher, ok := w.(http.Flusher)
 	if !ok {
@@ -294,22 +389,19 @@ func (s *phoneServer) handleEvents(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	initial := s.buildSnapshot(r.Context())
+	initial := s.snapshot(r)
 	initialFrame, err := formatStateFrame(initial)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "action", err)
 		return
 	}
-	sessionToken := ""
-	if cookie, err := r.Cookie(sessionCookie); err == nil {
-		sessionToken = cookie.Value
-	}
-	client, ok := s.registerSSEClient(initial, sessionToken)
+	p, session := s.sessionFor(r)
+	client, ok := s.registerSSEClient(p, initial, session)
 	if !ok {
 		writeError(w, http.StatusUnauthorized, "token", nil)
 		return
 	}
-	defer s.unregisterSSEClient(client)
+	defer s.unregisterSSEClient(p, client)
 
 	header := w.Header()
 	header.Set("Content-Type", "text/event-stream; charset=utf-8")
@@ -375,7 +467,8 @@ func (s *phoneServer) handleSearch(w http.ResponseWriter, r *http.Request) {
 	for _, song := range songs {
 		item := result{ID: song.Hash, Title: optionalString(song.Title), Artist: optionalString(song.Artist), Album: optionalString(song.Album), DurationMS: song.DurationMS}
 		if song.HasCoverArt {
-			item.Cover = "/api/art/" + song.Hash
+			_, _, path := s.pairingFor(r)
+			item.Cover = path + "api/art/" + song.Hash
 		}
 		results = append(results, item)
 	}
@@ -383,7 +476,8 @@ func (s *phoneServer) handleSearch(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *phoneServer) handleArt(w http.ResponseWriter, r *http.Request) {
-	id := strings.TrimPrefix(r.URL.Path, "/api/art/")
+	_, _, path := s.pairingFor(r)
+	id := strings.TrimPrefix(r.URL.Path, path+"api/art/")
 	if !validID(id, maxSongIDBytes) {
 		http.NotFound(w, r)
 		return
@@ -416,6 +510,20 @@ func (s *phoneServer) handleRequest(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "format", errors.New("singer is too long"))
 		return
 	}
+	if !s.authorizeAction(w, r, payload.PlayNext) {
+		return
+	}
+	if isGuestRequest(r) {
+		hasSong, err := s.backend.HasSong(r.Context(), payload.SongID)
+		if err != nil {
+			writeError(w, http.StatusBadGateway, "action", err)
+			return
+		}
+		if !hasSong {
+			writeError(w, http.StatusNotFound, "song", nil)
+			return
+		}
+	}
 	if err := s.backend.RequestSong(r.Context(), payload.SongID, payload.Singer, payload.PlayNext); err != nil {
 		writeError(w, http.StatusBadGateway, "action", err)
 		return
@@ -439,6 +547,13 @@ func (s *phoneServer) handleQueue(w http.ResponseWriter, r *http.Request) {
 	}
 	if payload.Delta < -1000 || payload.Delta > 1000 {
 		writeError(w, http.StatusBadRequest, "format", errors.New("delta is out of range"))
+		return
+	}
+	if isGuestRequest(r) && payload.Action != "play" && payload.Action != "remove" && payload.Action != "move" {
+		writeError(w, http.StatusForbidden, "forbidden", nil)
+		return
+	}
+	if !s.authorizeAction(w, r, true) {
 		return
 	}
 	var err error
@@ -474,6 +589,13 @@ func (s *phoneServer) handlePlayer(w http.ResponseWriter, r *http.Request) {
 	}
 	if err := decodeJSON(w, r, &payload); err != nil {
 		writeError(w, http.StatusBadRequest, "format", err)
+		return
+	}
+	if isGuestRequest(r) && payload.Action != "toggle" && payload.Action != "next" && payload.Action != "seek" {
+		writeError(w, http.StatusForbidden, "forbidden", nil)
+		return
+	}
+	if !s.authorizeAction(w, r, true) {
 		return
 	}
 	var err error
@@ -530,10 +652,23 @@ func (s *phoneServer) handlePlayer(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err != nil {
-		writeError(w, http.StatusBadGateway, "action", err)
+		writeActionError(w, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+// writeActionError gives the phone a code it can show in its own words for
+// player states a host reaches in normal use.
+func writeActionError(w http.ResponseWriter, err error) {
+	switch {
+	case errors.Is(err, audio.ErrQueueEmpty):
+		writeError(w, http.StatusConflict, "queueEmpty", nil)
+	case errors.Is(err, audio.ErrNoTrack):
+		writeError(w, http.StatusConflict, "noTrack", nil)
+	default:
+		writeError(w, http.StatusBadGateway, "action", err)
+	}
 }
 
 func (s *phoneServer) handleLyricsOffset(w http.ResponseWriter, r *http.Request) {
@@ -564,7 +699,6 @@ func (s *phoneServer) handleLyricsOffset(w http.ResponseWriter, r *http.Request)
 		writeError(w, http.StatusBadGateway, "action", err)
 		return
 	}
-	s.lyricsCache.invalidate()
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
@@ -638,6 +772,10 @@ func sendSocketError(conn *websocket.Conn, reason string) {
 func (s *phoneServer) handleMicSocket(w http.ResponseWriter, r *http.Request) {
 	if !s.sessionValid(r) {
 		writeError(w, http.StatusUnauthorized, "token", nil)
+		return
+	}
+	if isGuestRequest(r) {
+		writeError(w, http.StatusForbidden, "forbidden", nil)
 		return
 	}
 	server := websocket.Server{
@@ -788,7 +926,7 @@ func allowedPeer(remoteAddr string) bool {
 
 var phoneI18nKeys = []string{
 	"phone.language", "phone.followComputer", "phone.tabs", "phone.tab.now", "phone.tab.browse", "phone.tab.queue", "phone.tab.mic",
-	"phone.noToken", "phone.lost", "phone.failed", "phone.nothingPlaying", "phone.lyrics", "phone.sound", "phone.searchLibrary", "phone.libraryEmpty",
+	"phone.noToken", "phone.lost", "phone.failed", "phone.nothingPlaying", "phone.lastSong", "phone.lyrics", "phone.sound", "phone.searchLibrary", "phone.libraryEmpty",
 	"phone.requested", "phone.playNext", "phone.remove", "phone.lyricsOffset",
 	"phone.mic.sing", "phone.mic.stop", "phone.mic.ready", "phone.mic.start", "phone.mic.singing", "phone.mic.tapStop", "phone.mic.keepOpen",
 	"phone.mic.message.connecting", "phone.mic.message.live", "phone.mic.message.stopped", "phone.mic.message.noToken", "phone.mic.message.noMic", "phone.mic.message.denied",

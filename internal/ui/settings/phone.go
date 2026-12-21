@@ -1,6 +1,8 @@
 package settings
 
 import (
+	"runtime"
+
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -15,6 +17,48 @@ func phoneRemotePage(store *appstate.Store, theme uikit.Theme) {
 
 func phoneRemoteSettings(store *appstate.Store, theme uikit.Theme) {
 	ui.Current().After(0, store.RefreshPhoneRemote)
+	if runtime.GOOS != "js" {
+		section(store, "", func() {
+			settingRowDetail(store, "settings.phoneRemote.guestRequests", func() string {
+				status := store.PhoneRemote.Get()
+				if status.GuestUnavailable {
+					return tr(store, "settings.phoneRemote.guestStartFailed")
+				}
+				if status.GuestActive && !status.GuestVisible {
+					return tr(store, "settings.phoneRemote.guestHidden")
+				}
+				return tr(store, "settings.phoneRemote.guestDescription")
+			}, func() {
+				ui.DynamicOn(func() string {
+					status := store.PhoneRemote.Get()
+					if !status.GuestActive {
+						if status.GuestVisible {
+							return "starting"
+						}
+						return "inactive"
+					}
+					if status.GuestVisible {
+						return "visible"
+					}
+					return "hidden"
+				}, func(mode string) {
+					if mode == "inactive" {
+						textButton(trd(store, "settings.phoneRemote.showGuestQR"), store.ShowGuestQR)
+						return
+					}
+					// A failed start keeps retrying in the background. The
+					// host can still hide it or revoke the pending link.
+					if mode == "visible" || mode == "starting" {
+						textButton(trd(store, "settings.phoneRemote.hideGuestQR"), store.HideGuestQR)
+					} else {
+						textButton(trd(store, "settings.phoneRemote.showGuestQR"), store.ShowGuestQR)
+					}
+					uikit.PlainButton(trd(store, "settings.phoneRemote.endGuestSession")).OnClick(store.EndGuestSession).Style(style.MinHeight(24), uikit.Destructive)
+				})
+			})
+			guestPermissionRow(store, theme)
+		})
+	}
 	enabled := ui.NewSignal(store.PhoneRemote.Peek().Enabled)
 	syncing := false
 	ui.Watch(func() bool { return store.PhoneRemote.Get().Enabled }, func(value, _ bool) {
@@ -68,5 +112,26 @@ func phoneRemoteSettings(store *appstate.Store, theme uikit.Theme) {
 			ui.Text(trd(store, "settings.microphone.phoneCertHint")).Style(style.FontSize(theme.Type.Caption+1), style.TextColor(theme.TextDim), style.LineHeight(1.35))
 			ui.Text(trd(store, "settings.microphone.phoneNetworkHint")).Style(style.FontSize(theme.Type.Caption+1), style.TextColor(theme.TextDim), style.LineHeight(1.35))
 		})
+	})
+}
+
+func guestPermissionRow(store *appstate.Store, theme uikit.Theme) {
+	const key = "settings.phoneRemote.guestPermission"
+	selected := ui.NewSignal(0)
+	ui.Watch(func() bool { return store.PhoneRemote.Get().GuestFullControl }, func(full, _ bool) {
+		if full {
+			selected.Set(1)
+		} else {
+			selected.Set(0)
+		}
+	})
+	settingRow(store, key, "settings.phoneRemote.guestControlDescription", func() {
+		uikit.Segmented(theme, selected, tr(store, key), tr(store, "settings.phoneRemote.requestsOnly"), tr(store, "settings.phoneRemote.fullControl"))
+	})
+	watchChanges(selected.Get, func(index, _ int) {
+		full := index == 1
+		if store.PhoneRemote.Peek().GuestFullControl != full {
+			store.SetGuestFullControl(full)
+		}
 	})
 }

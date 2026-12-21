@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"math"
 	"net/http"
 	"net/http/httptest"
@@ -13,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/thedavidweng/openkara/internal/audio"
 	"github.com/thedavidweng/openkara/internal/i18n"
 	"github.com/thedavidweng/openkara/internal/model"
 	"golang.org/x/net/websocket"
@@ -73,12 +75,10 @@ func TestDerivedLyricsCacheEntryExpires(t *testing.T) {
 func TestRegisterSSEClientRejectsSessionInvalidatedDuringSnapshotBuild(t *testing.T) {
 	server := newPhoneServer(newFakeBackend(), testToken, nil, nil)
 	server.mu.Lock()
-	server.sessions["stale-session"] = server.generation
+	server.trusted.sessions["stale-session"] = struct{}{}
 	server.mu.Unlock()
-	if _, err := server.renewToken(); err != nil {
-		t.Fatal(err)
-	}
-	if client, ok := server.registerSSEClient(stateSnapshot{}, "stale-session"); ok {
+	server.setToken(&server.trusted, "renewed-token")
+	if client, ok := server.registerSSEClient(&server.trusted, stateSnapshot{}, "stale-session"); ok {
 		client.close()
 		t.Fatal("stale session was registered for SSE")
 	}
@@ -98,6 +98,8 @@ type fakeBackend struct {
 	pcmRates  []uint32
 	pcm       [][]float32
 	lyricsDoc model.LyricsDocument
+	nextErr   error
+	toggleErr error
 }
 
 func newFakeBackend() *fakeBackend {
@@ -121,6 +123,16 @@ func (f *fakeBackend) record(call string) {
 
 func (f *fakeBackend) SearchLibrary(context.Context, string) ([]model.Song, error) {
 	return f.songs, nil
+}
+func (f *fakeBackend) HasSong(_ context.Context, id string) (bool, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for _, song := range f.songs {
+		if song.Hash == id {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 func (f *fakeBackend) CoverArt(context.Context, string) ([]byte, error) {
 	return []byte{0xff, 0xd8, 0xff, 0xd9}, nil
@@ -155,9 +167,12 @@ func (f *fakeBackend) MoveQueueEntry(context.Context, string, int) error {
 	f.record("moveEntry")
 	return nil
 }
-func (f *fakeBackend) TogglePlayback(context.Context) error { f.record("toggle"); return nil }
-func (f *fakeBackend) Next(context.Context) error           { f.record("next"); return nil }
-func (f *fakeBackend) Seek(context.Context, uint64) error   { f.record("seek"); return nil }
+func (f *fakeBackend) TogglePlayback(context.Context) error {
+	f.record("toggle")
+	return f.toggleErr
+}
+func (f *fakeBackend) Next(context.Context) error         { f.record("next"); return f.nextErr }
+func (f *fakeBackend) Seek(context.Context, uint64) error { f.record("seek"); return nil }
 func (f *fakeBackend) SetVolume(context.Context, float32) error {
 	f.record("volume")
 	return nil
@@ -274,7 +289,7 @@ func TestPhoneWebUsesDesktopDesignTokens(t *testing.T) {
 func testServer(t *testing.T) (*httptest.Server, *fakeBackend) {
 	t.Helper()
 	backend := newFakeBackend()
-	server := httptest.NewServer(newPhoneServer(backend, testToken, func() string { return "en" }, nil))
+	server := httptest.NewTLSServer(newPhoneServer(backend, testToken, func() string { return "en" }, nil))
 	t.Cleanup(server.Close)
 	return server, backend
 }
@@ -346,6 +361,28 @@ func TestPairingRejectsWrongToken(t *testing.T) {
 	response.Body.Close()
 	if response.StatusCode != http.StatusUnauthorized {
 		t.Fatalf("mutation without control header status = %d", response.StatusCode)
+	}
+}
+
+func TestPlayerReportsEmptyQueueAndNoTrackAsCodes(t *testing.T) {
+	server, backend := testServer(t)
+	client, cookies, err := pairClient(t, server, testToken)
+	if err != nil {
+		t.Fatal(err)
+	}
+	backend.nextErr = fmt.Errorf("skip: %w", audio.ErrQueueEmpty)
+	backend.toggleErr = audio.ErrNoTrack
+	for action, code := range map[string]string{"next": "queueEmpty", "toggle": "noTrack"} {
+		response, err := postJSON(client, server.URL+"/api/player", cookies, `{"action":"`+action+`"}`, true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var body map[string]string
+		_ = json.NewDecoder(response.Body).Decode(&body)
+		response.Body.Close()
+		if response.StatusCode != http.StatusConflict || body["error"] != code || body["message"] != "" {
+			t.Errorf("%s = %d %v, want 409 %q without a raw message", action, response.StatusCode, body, code)
+		}
 	}
 }
 
@@ -519,6 +556,7 @@ func TestMicrophoneWebSocketPCM(t *testing.T) {
 		t.Fatal(err)
 	}
 	config.Header.Set("Cookie", cookieHeader(cookies))
+	config.TlsConfig = server.Client().Transport.(*http.Transport).TLSClientConfig
 	conn, err := config.DialContext(context.Background())
 	if err != nil {
 		t.Fatal(err)
@@ -609,6 +647,9 @@ func (l *browseLibraryStub) SearchLibrary(context.Context, string) ([]model.Song
 	l.searched = true
 	return nil, nil
 }
+func (l *browseLibraryStub) GetSong(context.Context, string) (*model.Song, error) {
+	return nil, nil
+}
 func (l *browseLibraryStub) CoverArt(context.Context, string, model.CoverArtSize) ([]byte, error) {
 	return nil, nil
 }
@@ -689,7 +730,7 @@ func TestSSESharedBroadcasterLifecycle(t *testing.T) {
 	backend := newFakeBackend()
 	ps := newPhoneServer(backend, testToken, func() string { return "en" }, nil)
 	ps.sseInterval = 20 * time.Millisecond
-	server := httptest.NewServer(ps)
+	server := httptest.NewTLSServer(ps)
 	t.Cleanup(func() {
 		ps.close()
 		server.Close()
@@ -753,7 +794,7 @@ func TestSSESharedBroadcasterLifecycle(t *testing.T) {
 	deadline = time.Now().Add(time.Second)
 	for time.Now().Before(deadline) {
 		ps.mu.Lock()
-		stopped := ps.broadcasterStop == nil && len(ps.sseClients) == 0
+		stopped := ps.broadcasterStop == nil && len(ps.trusted.clients) == 0
 		ps.mu.Unlock()
 		if stopped {
 			break
@@ -827,7 +868,7 @@ func TestSSEReconnectDeliversFullSnapshot(t *testing.T) {
 	backend := newFakeBackend()
 	ps := newPhoneServer(backend, testToken, func() string { return "en" }, nil)
 	ps.sseInterval = 20 * time.Millisecond
-	server := httptest.NewServer(ps)
+	server := httptest.NewTLSServer(ps)
 	t.Cleanup(func() {
 		ps.close()
 		server.Close()
@@ -901,7 +942,7 @@ func TestSSESplitEventsTickVsState(t *testing.T) {
 	backend := newFakeBackend()
 	ps := newPhoneServer(backend, testToken, func() string { return "en" }, nil)
 	ps.sseInterval = 25 * time.Millisecond
-	server := httptest.NewServer(ps)
+	server := httptest.NewTLSServer(ps)
 	t.Cleanup(func() {
 		ps.close()
 		server.Close()

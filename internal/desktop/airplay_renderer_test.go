@@ -94,3 +94,65 @@ func TestAirPlayOffscreenStageHasNoReactiveInvariantWarnings(t *testing.T) {
 		t.Fatalf("reactive invariant warnings: %v", got)
 	}
 }
+
+func TestAirPlayMirrorsOnlyTheGuestBadge(t *testing.T) {
+	host := appstate.NewMirrorStore()
+	mirror := appstate.NewMirrorStore()
+	status := model.PhoneRemoteStatus{Enabled: true, URLs: []string{"https://192.0.2.10:38475/#trusted-test"}}
+	renderFrame := func() *image.RGBA {
+		host.PhoneRemote.Set(status)
+		scene := snapshotAirPlayScene(host)
+		composition := airPlayComposition(mirror, func() airplaySceneSnapshot { return scene })
+		composition.Frames = 1
+		var img *image.RGBA
+		err := render.Frames(context.Background(), composition, render.Options{Workers: 1, Renderer: render.CPU}, func(_ int, frame *image.RGBA) error {
+			img = frame
+			return nil
+		})
+		if err != nil || img == nil {
+			t.Fatal("audience frame unavailable")
+		}
+		return img
+	}
+	before := renderFrame()
+	status.GuestURL = "https://192.0.2.10:38475/guest/#stage-test"
+	after := renderFrame()
+	if m := mirror.PhoneRemote.Peek(); m.GuestURL != status.GuestURL || len(m.URLs) != 0 || m.Enabled {
+		t.Fatal("audience mirror received trusted phone pairing data")
+	}
+	// Find the white badge on the previously black corner of the audience
+	// frame. Its quiet zone must be white and its interior black and white.
+	white, black := 0, 0
+	var badge image.Rectangle
+	for y := 0; y < 150; y++ {
+		for x := after.Bounds().Max.X - 150; x < after.Bounds().Max.X; x++ {
+			if before.RGBAAt(x, y).R > 16 {
+				t.Fatal("trusted pairing appeared on the audience stage")
+			}
+			switch after.RGBAAt(x, y).R {
+			case 255:
+				white++
+				badge = badge.Union(image.Rect(x, y, x+1, y+1))
+			case 0:
+				black++
+			}
+		}
+	}
+	if white < 5000 || black < 3000 || badge.Dx() < 90 {
+		t.Fatal("missing high-contrast guest QR on the audience frame")
+	}
+	darkModules := 0
+	for y := range badge.Dx() {
+		for x := range badge.Dx() {
+			if after.RGBAAt(badge.Min.X+x, badge.Min.Y+y).R < 16 {
+				if min(x, y, badge.Dx()-x-1, badge.Dx()-y-1) < 8 {
+					t.Fatal("QR quiet zone was clipped")
+				}
+				darkModules++
+			}
+		}
+	}
+	if darkModules < 2000 {
+		t.Fatal("missing high-contrast guest QR on the audience frame")
+	}
+}

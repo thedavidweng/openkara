@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"image"
 	"math"
+	"runtime"
 	"strings"
 	"sync"
 	"time"
@@ -236,7 +237,45 @@ func lyricsStage(store *appstate.Store, theme uikit.Theme, audience bool) {
 				})
 			})
 		})
-		lyricsPanel(store, audience).Style(style.Position(style.Relative), style.Width(style.Fill), style.Height(style.Fill), style.ZIndex(10))
+		guestLink := func() string {
+			if runtime.GOOS == "js" {
+				return ""
+			}
+			return store.PhoneRemote.Get().GuestURL
+		}
+		// Keep the scrolling panel and its draggable toolbar out of the badge.
+		// Wide stages have room for equal margins around the centered lyrics.
+		const edge, size, compactSize = 12, 135, 99
+		compact := func() bool { return root.Size().Get().Width < 580 }
+		ui.Box().Style(style.Width(style.Fill), style.Height(style.Fill), style.Dynamic(func() style.Attr {
+			if guestLink() == "" {
+				return style.Of()
+			}
+			if compact() {
+				return style.Padding(compactSize+2*edge, 0, 0, 0)
+			}
+			const space = size + 2*edge
+			left := min(float32(space), max(0, root.Size().Get().Width-space-840))
+			return style.Padding(0, space, 0, left)
+		})).Children(func() {
+			lyricsPanel(store, audience).Style(style.Position(style.Relative), style.Width(style.Fill), style.Height(style.Fill), style.ZIndex(10))
+		})
+		ui.DynamicOn(guestLink, func(link string) {
+			if link == "" {
+				return
+			}
+			bitmap, err := uikit.QRBitmap(link)
+			if err != nil {
+				return
+			}
+			side := func() style.Length { return style.Px(pick(compact(), float32(compactSize), float32(size))) }
+			ui.Column().Style(style.Position(style.Absolute), style.Right(edge), style.Top(edge), style.Width(side), style.Align(style.Center), style.Background(style.Hex("#ffffff")), style.ZIndex(10)).Children(func() {
+				ui.Image(bitmap.Pixelated()).Fit(ui.Contain).Style(style.Width(side), style.Height(side), style.NoShrink(true)).Label(store.TD("settings.phoneRemote.guestScan"))
+				ui.Show(func() bool { return !compact() }, func() {
+					ui.Text(store.TD("settings.phoneRemote.guestRequests")).Style(style.FontSize(12), style.FontWeight(style.Semibold), style.TextAlign(style.Center), style.TextColor(style.Hex("#151515")), style.Padding(0, 6, 8, 6), style.Wrap(true))
+				})
+			})
+		})
 	})
 }
 
