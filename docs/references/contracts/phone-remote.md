@@ -101,7 +101,7 @@ Changing the permission does not rotate the guest link, token, cookies, or sessi
 | `guest` | boolean | `false` for a trusted phone, `true` for a guest |
 | `guestFullControl` | boolean | Current guest permission in a guest snapshot. It is `false` in trusted snapshots. |
 | `version` | number | State payload version, currently `1` |
-| `language` | string | App language code used by the phone client when it follows the computer |
+| `language` | string | App language code. The embedded client ignores it and follows the browser language, matched against the codes `/api/i18n` reports, falling back to `en` |
 | `now` | object or null | Current playback. Null when no song is loaded. |
 | `now.songId` | string | Current song identifier |
 | `now.title` | string | Current title, or an empty string when unknown |

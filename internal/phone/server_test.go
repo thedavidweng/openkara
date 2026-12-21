@@ -225,64 +225,53 @@ func (f *fakeBackend) FeedMicrophonePCM(rate uint32, samples []float32) {
 	f.mu.Unlock()
 }
 
-func TestPhoneWebFollowsComputerLanguageBeforeFirstSnapshot(t *testing.T) {
-	data, err := webFiles.ReadFile("web/app.js")
+func TestPhoneWebFollowsBrowserLanguage(t *testing.T) {
+	js, err := webFiles.ReadFile("web/app.js")
 	if err != nil {
 		t.Fatal(err)
 	}
-	js := string(data)
-	start := strings.Index(js, "function preferredLanguage()")
-	end := strings.Index(js, "async function loadI18n()")
-	if start < 0 || end < 0 || end <= start {
-		t.Fatal("preferredLanguage implementation missing")
+	html, err := webFiles.ReadFile("web/index.html")
+	if err != nil {
+		t.Fatal(err)
 	}
-	implementation := js[start:end]
-	if strings.Contains(implementation, "navigator.language") {
-		t.Fatalf("follow mode must ask the server for the desktop language before the first snapshot: %s", implementation)
+	if !strings.Contains(string(js), "navigator.languages") || strings.Contains(string(js), "openkara.phone.lang") || strings.Contains(string(html), `id="language"`) {
+		t.Fatal("the phone page must follow the browser language and offer no language picker")
 	}
 }
 
-func TestPhoneWebUsesDesktopDesignTokens(t *testing.T) {
-	data, err := webFiles.ReadFile("web/app.css")
-	if err != nil {
-		t.Fatal(err)
-	}
-	css := string(data)
-	for _, purple := range []string{"#7c5cff", "#a895ff", "124, 92, 255", "168, 149, 255"} {
-		if strings.Contains(css, purple) {
-			t.Fatalf("phone web uses separate purple accent %q", purple)
+func TestPhoneWebFitsInsideBrowserBars(t *testing.T) {
+	read := func(name string) string {
+		data, err := webFiles.ReadFile("web/" + name)
+		if err != nil {
+			t.Fatal(err)
 		}
+		return string(data)
 	}
-	for _, want := range []string{
-		"--accent: #0066cc", "--accent: #3397ff",
-		"--type-caption: 10px", "--type-small: 12px", "--type-body: 13px",
-		"--type-body-large: 14px", "--type-headline: 16px", "--type-display: 28px",
-		"overflow-y: auto",
-		"padding-bottom: calc(88px + env(safe-area-inset-bottom))",
-		"scroll-padding-bottom: calc(88px + env(safe-area-inset-bottom))",
-	} {
+	css, html, js := read("app.css"), read("index.html"), read("app.js")
+	for _, want := range []string{"#161618", "#1d1d20", "#2f2f34", "#e6e6eb", "#a0a0a7", "#3397ff", "#f5f5f7", "#18181b", "prefers-reduced-motion"} {
 		if !strings.Contains(css, want) {
-			t.Fatalf("phone web stylesheet missing %q", want)
+			t.Errorf("stylesheet is missing %s", want)
 		}
 	}
-	tabsStart := strings.Index(css, ".tabs {")
-	if tabsStart < 0 {
-		t.Fatal("tab bar rule missing")
+	if !strings.Contains(css, "height: 100vh;\n  height: 100dvh;") {
+		t.Error("the app shell must declare 100vh before 100dvh")
 	}
-	tabsEnd := strings.Index(css[tabsStart:], "\n}")
-	if tabsEnd < 0 {
-		t.Fatal("tab bar rule unterminated")
+	if strings.Contains(css, "position: fixed;\n  bottom") || strings.Contains(html, `class="tabs"`) {
+		t.Error("navigation must sit at the top, not in a bottom tab bar")
 	}
-	if strings.Contains(css[tabsStart:tabsStart+tabsEnd], "position: fixed") {
-		t.Fatal("tab bar must participate in layout so it cannot cover scrolling content")
+	if strings.Contains(html, "placeholder") {
+		t.Error("inputs use visible labels, not placeholders")
 	}
-	languageStart := strings.Index(css, "#language {")
-	if languageStart < 0 {
-		t.Fatal("language picker rule missing")
+	media := strings.Index(css, "@media (hover: hover) and (pointer: fine)")
+	if hover := strings.Index(css, ":hover"); media < 0 || hover < media {
+		t.Error("hover styles must sit inside the hover media query")
 	}
-	languageRule := css[languageStart : strings.Index(css[languageStart:], "}")+languageStart]
-	if !strings.Contains(languageRule, "font-size: var(--type-small)") || !strings.Contains(languageRule, "min-height: 24px") {
-		t.Fatalf("language picker is not small secondary text: %s", languageRule)
+	for _, file := range []string{css, html, js} {
+		for _, r := range file {
+			if r >= 0x2190 && r <= 0x2BFF || r >= 0x1F000 {
+				t.Errorf("web files must use SVG icons, found %q", r)
+			}
+		}
 	}
 }
 

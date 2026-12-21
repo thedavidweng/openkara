@@ -945,17 +945,18 @@ func allowedPeer(remoteAddr string) bool {
 }
 
 var phoneI18nKeys = []string{
-	"phone.language", "phone.followComputer", "phone.tabs", "phone.tab.now", "phone.tab.browse", "phone.tab.queue", "phone.tab.mic",
-	"phone.noToken", "phone.lost", "phone.failed", "phone.nothingPlaying", "phone.lastSong", "phone.lyrics", "phone.sound", "phone.searchLibrary", "phone.libraryEmpty",
-	"phone.requested", "phone.playNext", "phone.remove", "phone.lyricsOffset",
+	"phone.tabs", "phone.tab.browse", "phone.tab.queue", "phone.tab.mic",
+	"phone.noToken", "phone.lost", "phone.failed", "phone.nothingPlaying", "phone.lastSong", "phone.lyrics", "phone.sound", "phone.libraryEmpty",
+	"phone.requested", "phone.playNext", "phone.lyricsOffset", "phone.focus", "phone.exitFocus", "phone.requestSong", "phone.requestNamed",
+	"phone.upNextIn", "phone.yourName", "phone.nameHint", "phone.yourTurn", "phone.position", "phone.wait", "phone.queued", "phone.nowPlaying", "phone.done",
 	"phone.mic.sing", "phone.mic.stop", "phone.mic.ready", "phone.mic.start", "phone.mic.singing", "phone.mic.tapStop", "phone.mic.keepOpen",
 	"phone.mic.message.connecting", "phone.mic.message.live", "phone.mic.message.stopped", "phone.mic.message.noToken", "phone.mic.message.noMic", "phone.mic.message.denied",
 	"phone.mic.message.token", "phone.mic.message.busy", "phone.mic.message.version", "phone.mic.message.format", "phone.mic.message.off", "phone.mic.message.lost",
-	"common.loading", "common.unknownArtist", "library.addToQueue",
-	"queue.upNext", "queue.empty", "queue.moveUp", "queue.moveDown",
+	"common.loading", "common.unknownArtist", "common.search", "common.cancel", "library.addToQueue", "library.playNow",
+	"queue.upNext", "queue.empty", "queue.moveUp", "queue.remove",
 	"player.play", "player.pause", "player.next", "player.seek", "player.volume", "player.key", "player.tempo",
 	"player.lowerKey", "player.raiseKey", "player.resetKey", "player.decreaseTempo", "player.increaseTempo", "player.resetTempo",
-	"lyrics.noLyrics", "lyrics.offsetDecrease", "lyrics.offsetIncrease", "lyrics.offsetReset", "rotation.singerName",
+	"lyrics.noLyrics", "lyrics.offsetDecrease", "lyrics.offsetIncrease", "lyrics.offsetReset",
 	"settings.microphone.volume", "settings.microphone.reverb", "settings.microphone.popFilter", "settings.microphone.popFilterHint",
 	"stems.vocals", "stems.accompaniment",
 }
