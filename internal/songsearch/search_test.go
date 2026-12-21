@@ -1,6 +1,7 @@
 package songsearch
 
 import (
+	"sync"
 	"testing"
 
 	"github.com/thedavidweng/openkara/internal/model"
@@ -76,4 +77,23 @@ func TestRankOrder(t *testing.T) {
 	if got := NewDocument(model.Song{Title: text("Other"), FilePath: text("/music/earfquake.mp3")}).Rank(query); got != RankPath {
 		t.Fatalf("path rank = %d", got)
 	}
+}
+
+func TestFoldIsSafeForConcurrentSearches(t *testing.T) {
+	var wg sync.WaitGroup
+	for range 8 {
+		wg.Go(func() {
+			for range 200 {
+				if got := Fold("Beyoncé"); got != "beyonce" {
+					t.Errorf("Fold = %q", got)
+					return
+				}
+				if got := Fold("ｶﾗｵｹ"); got != "カラオケ" {
+					t.Errorf("Fold = %q", got)
+					return
+				}
+			}
+		})
+	}
+	wg.Wait()
 }

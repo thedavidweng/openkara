@@ -13,13 +13,17 @@ import (
 	"golang.org/x/text/width"
 )
 
-var folder = transform.Chain(
-	width.Fold,
-	cases.Fold(),
-	norm.NFD,
-	runes.Remove(runes.Predicate(unicode.IsMark)),
-	norm.NFC,
-)
+// newFolder returns a fresh transformer: transformers keep state and must not
+// be shared between concurrent searches.
+func newFolder() transform.Transformer {
+	return transform.Chain(
+		width.Fold,
+		cases.Fold(),
+		norm.NFD,
+		runes.Remove(runes.Predicate(unicode.IsMark)),
+		norm.NFC,
+	)
+}
 
 func lowerASCIIByte(c byte) byte {
 	if c >= 'A' && c <= 'Z' {
@@ -41,7 +45,7 @@ func scanASCII(value string) (ascii, upper bool) {
 }
 
 func transformFold(value string) string {
-	folded, _, _ := transform.String(folder, value)
+	folded, _, _ := transform.String(newFolder(), value)
 	return folded
 }
 
