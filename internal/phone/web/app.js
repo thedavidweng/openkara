@@ -710,7 +710,7 @@
     els.micTitle.textContent = live ? t("phone.mic.singing") : t("phone.mic.start");
     let status = t("phone.mic.ready");
     if (micPhase === "starting") status = t("phone.mic.message.connecting");
-    else if (live) status = `${t("phone.mic.tapStop")} ${t("phone.mic.keepOpen")}`;
+    else if (live) status = `${t("phone.mic.tapStop")}\n${t("phone.mic.keepOpen")}`;
     else if (micMessage) status = t(`phone.mic.message.${micMessage}`);
     els.micStatus.textContent = status;
     els.micStatus.classList.toggle("error", micFailed);

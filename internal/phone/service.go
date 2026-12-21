@@ -505,39 +505,33 @@ func (s *Service) reconcileLANLocked() bool {
 		listeners = append(listeners, listener)
 	}
 	r.listeners = listeners
-	var opened []*phoneListener
+	// Certify a new address before binding it: a bound socket completes TCP
+	// handshakes even before it is served, so it must never exist uncertified.
+	var pending []net.IP
 	for _, address := range desired {
-		if sharesLoopbackListener(address) || hasLANListener(r.listeners, address) {
-			continue
+		if !sharesLoopbackListener(address) && !hasLANListener(r.listeners, address) {
+			pending = append(pending, address)
 		}
+	}
+	if len(pending) > 0 {
+		wanted := append(boundLANAddresses(r.listeners, desired), pending...)
+		if certificate, err := loadOrCreateCertificate(s.certPath, certificateAddresses(wanted)); err == nil {
+			r.certificate.Store(&certificate)
+		} else {
+			current := r.certificate.Load()
+			pending = slices.DeleteFunc(pending, func(address net.IP) bool { return !certificateCovers(current, address) })
+		}
+	}
+	for _, address := range pending {
 		raw, err := net.Listen("tcp4", fmt.Sprintf("%s:%d", address.String(), r.port))
 		if err != nil {
 			continue
 		}
 		listener := &phoneListener{listener: raw, address: copyIP(address)}
 		r.listeners = append(r.listeners, listener)
-		opened = append(opened, listener)
 		r.serve(listener)
 	}
-	candidate := boundLANAddresses(r.listeners, desired)
-	if !sameIPs(oldAddresses, candidate) {
-		if certificate, err := loadOrCreateCertificate(s.certPath, certificateAddresses(candidate)); err == nil {
-			r.certificate.Store(&certificate)
-			r.addresses = candidate
-		} else {
-			current := r.certificate.Load()
-			for _, listener := range opened {
-				if certificateCovers(current, listener.address) {
-					continue
-				}
-				closePhoneListener(listener)
-				r.listeners = removePhoneListener(r.listeners, listener)
-			}
-			r.addresses = boundLANAddresses(r.listeners, desired)
-		}
-	} else {
-		r.addresses = candidate
-	}
+	r.addresses = boundLANAddresses(r.listeners, desired)
 	s.refreshURLsLocked()
 	changed := !sameIPs(oldAddresses, r.addresses)
 	return changed || !slices.Equal(oldURLs, r.urls) || oldGuestURL != r.guestURL
