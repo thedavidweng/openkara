@@ -259,6 +259,74 @@ func BenchmarkReconcileStemRows_5000Songs(b *testing.B) {
 	}
 }
 
+func BenchmarkReconcileStemRows_5000ChangedSongs(b *testing.B) {
+	root := b.TempDir()
+	db, err := cache.Open(filepath.Join(root, cache.LibraryDatabaseFilename))
+	if err != nil {
+		b.Fatal(err)
+	}
+	defer db.Close()
+	ctx := context.Background()
+	const count = 5000
+	songs := make([]model.Song, 0, count)
+	order := make([]string, 0, count*2)
+	mediaUploaded := make(map[string]bool, count*3)
+	objectIDs := make(map[string]string, count*3)
+	uploadStatuses := make(map[string]model.UploadStatusSnapshot, count)
+	for i := 0; i < count; i++ {
+		hash := fmt.Sprintf("song-%05d", i)
+		filePath := fmt.Sprintf("media/%s.mp3", hash)
+		songs = append(songs, model.Song{Hash: hash, FilePath: &filePath})
+		if err := db.UpsertSong(ctx, &model.Song{Hash: hash, FilePath: &filePath, ImportedAt: 1, AudioSourceKind: model.AudioSourceOriginal}); err != nil {
+			b.Fatal(err)
+		}
+		vocals := fmt.Sprintf("stems/%s/vocals.wav", hash)
+		accomp := fmt.Sprintf("stems/%s/accomp.wav", hash)
+		order = append(order, vocals, accomp)
+		mediaUploaded[filePath] = true
+		mediaUploaded[vocals] = true
+		mediaUploaded[accomp] = true
+		objectIDs[filePath] = "obj-m-" + hash
+		objectIDs[vocals] = "obj-v-" + hash
+		objectIDs[accomp] = "obj-a-" + hash
+		uploadStatuses[hash] = model.UploadStatusSnapshot{SongID: hash, State: model.UploadCompleted, Percent: 100}
+	}
+	svc := &Service{appData: filepath.Join(root, "app")}
+	lib := model.RegisteredLibrary{Kind: model.LibraryKindRemote, ID: "bench-library"}
+	rt := &libraryRuntime{
+		library: lib,
+		store:   newBenchRemoteStore(0),
+		state: libraryState{
+			PublishedRev:   "rev-1",
+			MediaUploaded:  mediaUploaded,
+			ObjectIDs:      objectIDs,
+			UploadStatuses: uploadStatuses,
+		},
+	}
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		b.StopTimer()
+		if _, err := db.ExecContext(ctx, `DELETE FROM stems`); err != nil {
+			b.Fatal(err)
+		}
+		rt.mu.Lock()
+		rt.state.Dirty = false
+		rt.state.MutationSeq = 0
+		rt.stateJournalDirty = false
+		rt.mu.Unlock()
+		_ = os.Remove(svc.statePath(lib.ID))
+		b.StartTimer()
+		changed, err := reconcileStemRows(ctx, db, songs, order, root, mediaUploaded, func() { svc.markRuntimeLocalMutation(rt) })
+		if err != nil {
+			b.Fatal(err)
+		}
+		if !changed {
+			b.Fatal("expected stem rows to change")
+		}
+	}
+}
+
 func BenchmarkPendingDeletes_200Objects(b *testing.B) {
 	root := b.TempDir()
 	svc := &Service{appData: root}

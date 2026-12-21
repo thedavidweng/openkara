@@ -2,6 +2,7 @@ package remote
 
 import (
 	"context"
+	"database/sql"
 	"os"
 	"path/filepath"
 	"strings"
@@ -164,11 +165,24 @@ func stemSnapshotCompareArgs(snapshot *cache.StemCacheEntry) []any {
 	return []any{snapshot.VocalsPath, snapshot.AccompPath, snapshot.SeparatedAt, snapshot.DrumsPath, snapshot.BassPath, snapshot.OtherPath, snapshot.ModelVariant}
 }
 
-const stemSnapshotMatchSQL = `song_hash=? AND vocals_path IS ? AND accomp_path IS ? AND separated_at IS ? AND drums_path IS ? AND bass_path IS ? AND other_path IS ? AND COALESCE(model_variant,'htdemucs') IS ?`
+const (
+	stemSnapshotMatchSQL   = `song_hash=? AND vocals_path IS ? AND accomp_path IS ? AND separated_at IS ? AND drums_path IS ? AND bass_path IS ? AND other_path IS ? AND COALESCE(model_variant,'htdemucs') IS ?`
+	stemReconcileBatchSize = 250
+)
 
-func deleteStemIfUnchanged(ctx context.Context, db *cache.DB, hash string, snapshot *cache.StemCacheEntry) (bool, error) {
+type sqlExecer interface {
+	ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
+}
+
+type stemReconcileOp struct {
+	hash     string
+	desired  *cache.StemCacheEntry
+	snapshot *cache.StemCacheEntry
+}
+
+func deleteStemIfUnchanged(ctx context.Context, exec sqlExecer, hash string, snapshot *cache.StemCacheEntry) (bool, error) {
 	args := append([]any{hash}, stemSnapshotCompareArgs(snapshot)...)
-	result, err := db.ExecContext(ctx, `DELETE FROM stems WHERE `+stemSnapshotMatchSQL, args...)
+	result, err := exec.ExecContext(ctx, `DELETE FROM stems WHERE `+stemSnapshotMatchSQL, args...)
 	if err != nil {
 		return false, err
 	}
@@ -176,9 +190,9 @@ func deleteStemIfUnchanged(ctx context.Context, db *cache.DB, hash string, snaps
 	return rows == 1, err
 }
 
-func upsertStemIfUnchanged(ctx context.Context, db *cache.DB, desired cache.StemCacheEntry, snapshot *cache.StemCacheEntry) (bool, error) {
+func upsertStemIfUnchanged(ctx context.Context, exec sqlExecer, desired cache.StemCacheEntry, snapshot *cache.StemCacheEntry) (bool, error) {
 	if snapshot == nil {
-		result, err := db.ExecContext(ctx, `INSERT INTO stems (song_hash,vocals_path,accomp_path,separated_at,drums_path,bass_path,other_path,model_variant) VALUES (?,?,?,?,?,?,?,?) ON CONFLICT(song_hash) DO NOTHING`,
+		result, err := exec.ExecContext(ctx, `INSERT INTO stems (song_hash,vocals_path,accomp_path,separated_at,drums_path,bass_path,other_path,model_variant) VALUES (?,?,?,?,?,?,?,?) ON CONFLICT(song_hash) DO NOTHING`,
 			desired.SongHash, desired.VocalsPath, desired.AccompPath, desired.SeparatedAt, desired.DrumsPath, desired.BassPath, desired.OtherPath, desired.ModelVariant)
 		if err != nil {
 			return false, err
@@ -188,12 +202,44 @@ func upsertStemIfUnchanged(ctx context.Context, db *cache.DB, desired cache.Stem
 	}
 	args := []any{desired.VocalsPath, desired.AccompPath, desired.SeparatedAt, desired.DrumsPath, desired.BassPath, desired.OtherPath, desired.ModelVariant, desired.SongHash}
 	args = append(args, stemSnapshotCompareArgs(snapshot)...)
-	result, err := db.ExecContext(ctx, `UPDATE stems SET vocals_path=?,accomp_path=?,separated_at=?,drums_path=?,bass_path=?,other_path=?,model_variant=? WHERE `+stemSnapshotMatchSQL, args...)
+	result, err := exec.ExecContext(ctx, `UPDATE stems SET vocals_path=?,accomp_path=?,separated_at=?,drums_path=?,bass_path=?,other_path=?,model_variant=? WHERE `+stemSnapshotMatchSQL, args...)
 	if err != nil {
 		return false, err
 	}
 	rows, err := result.RowsAffected()
 	return rows == 1, err
+}
+
+func applyStemReconcileBatch(ctx context.Context, db *cache.DB, batch []stemReconcileOp) (bool, error) {
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return false, err
+	}
+	defer func() {
+		if tx != nil {
+			_ = tx.Rollback()
+		}
+	}()
+	batchChanged := false
+	for _, op := range batch {
+		var ok bool
+		if op.desired == nil {
+			ok, err = deleteStemIfUnchanged(ctx, tx, op.hash, op.snapshot)
+		} else {
+			ok, err = upsertStemIfUnchanged(ctx, tx, *op.desired, op.snapshot)
+		}
+		if err != nil {
+			return false, err
+		}
+		if ok {
+			batchChanged = true
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return false, err
+	}
+	tx = nil
+	return batchChanged, nil
 }
 
 func reconcileStemRows(ctx context.Context, db *cache.DB, songs []model.Song, order []string, libraryRoot string, uploaded map[string]bool, mutation func()) (bool, error) {
@@ -210,7 +256,7 @@ func reconcileStemRows(ctx context.Context, db *cache.DB, songs []model.Song, or
 	for _, row := range stemRows {
 		existingRows[row.SongHash] = row
 	}
-	changed := false
+	var ops []stemReconcileOp
 	now := time.Now().Unix()
 	for _, song := range songs {
 		var existing *cache.StemCacheEntry
@@ -227,17 +273,7 @@ func reconcileStemRows(ctx context.Context, db *cache.DB, songs []model.Song, or
 				if stemEntryHasUnpublishedLocalFiles(libraryRoot, existing, uploaded) {
 					continue
 				}
-				deleted, err := deleteStemIfUnchanged(ctx, db, song.Hash, existing)
-				if err != nil {
-					return false, err
-				}
-				if !deleted {
-					continue
-				}
-				if mutation != nil {
-					mutation()
-				}
-				changed = true
+				ops = append(ops, stemReconcileOp{hash: song.Hash, snapshot: existing})
 			}
 			continue
 		}
@@ -253,17 +289,27 @@ func reconcileStemRows(ctx context.Context, db *cache.DB, songs []model.Song, or
 			if stemEntryHasUnpublishedLocalFiles(libraryRoot, existing, uploaded) {
 				continue
 			}
-			upserted, err := upsertStemIfUnchanged(ctx, db, *desired, existing)
-			if err != nil {
-				return false, err
-			}
-			if !upserted {
-				continue
-			}
+			ops = append(ops, stemReconcileOp{hash: song.Hash, desired: desired, snapshot: existing})
+		}
+	}
+	if len(ops) == 0 {
+		return false, nil
+	}
+	changed := false
+	for start := 0; start < len(ops); start += stemReconcileBatchSize {
+		end := start + stemReconcileBatchSize
+		if end > len(ops) {
+			end = len(ops)
+		}
+		batchChanged, err := applyStemReconcileBatch(ctx, db, ops[start:end])
+		if err != nil {
+			return changed, err
+		}
+		if batchChanged {
+			changed = true
 			if mutation != nil {
 				mutation()
 			}
-			changed = true
 		}
 	}
 	return changed, nil
