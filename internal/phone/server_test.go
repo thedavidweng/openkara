@@ -9,13 +9,16 @@ import (
 	"math"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/thedavidweng/openkara/internal/audio"
+	"github.com/thedavidweng/openkara/internal/config"
 	"github.com/thedavidweng/openkara/internal/i18n"
+	"github.com/thedavidweng/openkara/internal/library"
 	"github.com/thedavidweng/openkara/internal/model"
 	"golang.org/x/net/websocket"
 )
@@ -663,6 +666,64 @@ func TestEmptyLibrarySearchBrowsesSongs(t *testing.T) {
 	}
 	if library.searched || len(songs) != 1 || songs[0].Hash != "browse" {
 		t.Fatalf("empty search used text search or returned %#v", songs)
+	}
+}
+
+func TestSearchEndpointUsesRankedLibrarySearch(t *testing.T) {
+	ctx := context.Background()
+	cfg, err := config.Open(filepath.Join(t.TempDir(), "config"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc, err := library.NewService(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = svc.Close() })
+	if _, err := svc.AddLocalLibrary(ctx, filepath.Join(t.TempDir(), "Library")); err != nil {
+		t.Fatal(err)
+	}
+	db, _, err := svc.ActiveLibraryDatabase()
+	if err != nil {
+		t.Fatal(err)
+	}
+	songs := []*model.Song{
+		{Hash: "artist-hit", Title: ptr("Other"), Artist: ptr("Earf Artist"), FilePath: ptr("media/other.mp3"), ImportedAt: 2, AudioSourceKind: model.AudioSourceOriginal},
+		{Hash: "title-hit", Title: ptr("Earfquake"), Artist: ptr("Tyler, The Creator"), FilePath: ptr("media/earfquake.mp3"), ImportedAt: 1, AudioSourceKind: model.AudioSourceOriginal},
+		{Hash: "title-newer", Title: ptr("Earf Again"), Artist: ptr("Someone"), FilePath: ptr("media/earf-again.mp3"), ImportedAt: 3, AudioSourceKind: model.AudioSourceOriginal},
+	}
+	for _, song := range songs {
+		if err := db.UpsertSong(ctx, song); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := db.RecordMutation(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	server := httptest.NewTLSServer(newPhoneServer(NewBackend(svc, nil, nil, nil), testToken, func() string { return "en" }, nil))
+	t.Cleanup(server.Close)
+	client, cookies, err := pairClient(t, server, testToken)
+	if err != nil {
+		t.Fatal(err)
+	}
+	request, _ := http.NewRequest(http.MethodGet, server.URL+"/api/search?q=earf", nil)
+	request.Header.Set("Cookie", cookieHeader(cookies))
+	response, err := client.Do(request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer response.Body.Close()
+	var search struct {
+		Results []struct {
+			ID string `json:"id"`
+		} `json:"results"`
+	}
+	if err := json.NewDecoder(response.Body).Decode(&search); err != nil {
+		t.Fatal(err)
+	}
+	if len(search.Results) != 3 || search.Results[0].ID != "title-newer" || search.Results[1].ID != "title-hit" || search.Results[2].ID != "artist-hit" {
+		t.Fatalf("ranked search results = %#v", search.Results)
 	}
 }
 

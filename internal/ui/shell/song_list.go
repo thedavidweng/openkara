@@ -217,8 +217,9 @@ func songList(store *appstate.Store, theme uikit.Theme, playlistTracks *ui.Signa
 		songs := store.Songs.Get()
 		playlistID := store.ActivePlaylistID.Get()
 		if playlistID != "" {
+			libraryIndex.UpdateSongs(songs)
 			songs = orderedPlaylistSongs(songs, playlistTracks.Get()[playlistID])
-			return filterSongsByQuery(songs, store.SearchQuery.Get())
+			return libraryIndex.FilterOrderedSongs(songs, store.SearchQuery.Get())
 		}
 		return libraryView.Get().Songs
 	}, nil)

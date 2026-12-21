@@ -60,6 +60,17 @@ func benchmarkLibraryIndex() *LibraryIndex {
 	return index
 }
 
+func BenchmarkLibraryIndex_Build_2000(b *testing.B) {
+	songs := benchmarkSongs(2000)
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		index := NewLibraryIndex()
+		index.UpdateSongs(songs)
+		benchmarkLibraryIndexResult = index
+	}
+}
+
 func BenchmarkLibraryIndex_QueryKeystrokes_2000(b *testing.B) {
 	index := benchmarkLibraryIndex()
 	queries := []string{"a", "al", "alp", "alph", "alpha"}
@@ -105,5 +116,6 @@ func BenchmarkAlphabetIndexScrub_2000(b *testing.B) {
 	benchmarkAlphabetIndexResult = result
 }
 
+var benchmarkLibraryIndexResult *LibraryIndex
 var benchmarkLibraryViewResult LibraryView
 var benchmarkAlphabetIndexResult map[string]int

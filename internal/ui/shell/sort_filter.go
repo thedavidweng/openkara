@@ -11,6 +11,7 @@ import (
 
 	"github.com/thedavidweng/openkara/internal/config"
 	"github.com/thedavidweng/openkara/internal/model"
+	"github.com/thedavidweng/openkara/internal/songsearch"
 	appstate "github.com/thedavidweng/openkara/internal/ui/state"
 	"golang.org/x/text/collate"
 	"golang.org/x/text/language"
@@ -23,34 +24,22 @@ var (
 )
 
 type songSortFields struct {
-	song         *model.Song
-	sortTitle    string
-	sortArtist   string
-	titleKey     []byte
-	artistKey    []byte
-	titleBucket  byte
-	artistBucket byte
-	searchTitle  string
-	searchArtist string
-	searchAlbum  string
-	searchPath   string
+	song           *model.Song
+	sortTitle      string
+	sortArtist     string
+	searchDocument songsearch.Document
+	titleKey       []byte
+	artistKey      []byte
+	titleBucket    byte
+	artistBucket   byte
 }
 
 func displayTitle(song model.Song) string {
-	if song.Title != nil && strings.TrimSpace(*song.Title) != "" {
-		return strings.TrimSpace(*song.Title)
-	}
-	if song.FilePath != nil && *song.FilePath != "" {
-		return *song.FilePath
-	}
-	return ""
+	return songsearch.DisplayTitle(song)
 }
 
 func displayArtist(song model.Song) string {
-	if song.Artist != nil && strings.TrimSpace(*song.Artist) != "" {
-		return strings.TrimSpace(*song.Artist)
-	}
-	return ""
+	return songsearch.DisplayArtist(song)
 }
 
 func normalizeText(s *string) string {
@@ -71,82 +60,11 @@ func normalizeText(s *string) string {
 	return norm.NFC.String(value)
 }
 
-func isASCIIString(value string) bool {
-	for i := 0; i < len(value); i++ {
-		if value[i] >= utf8.RuneSelf {
-			return false
-		}
-	}
-	return true
-}
-
-func lowerASCIIByte(c byte) byte {
-	if c >= 'A' && c <= 'Z' {
-		return c + 'a' - 'A'
-	}
-	return c
-}
-
-func containsASCIIFold(value, query string) bool {
-	if len(query) > len(value) {
-		return false
-	}
-	for start := 0; start+len(query) <= len(value); start++ {
-		matched := true
-		for i := 0; i < len(query); i++ {
-			if lowerASCIIByte(value[start+i]) != lowerASCIIByte(query[i]) {
-				matched = false
-				break
-			}
-		}
-		if matched {
-			return true
-		}
-	}
-	return false
-}
-
-func containsSearchText(value, query string) bool {
-	if isASCIIString(value) {
-		return isASCIIString(query) && containsASCIIFold(value, query)
-	}
-	return strings.Contains(lowerSearchText(value), query)
-}
-
-func lowerSearchText(value string) string {
-	upper := -1
-	ascii := true
-	for i := 0; i < len(value); i++ {
-		c := value[i]
-		if c >= utf8.RuneSelf {
-			ascii = false
-			break
-		}
-		if upper < 0 && c >= 'A' && c <= 'Z' {
-			upper = i
-		}
-	}
-	if !ascii {
-		return strings.ToLower(value)
-	}
-	if upper < 0 {
-		return value
-	}
-	lowered := []byte(value)
-	for i := upper; i < len(lowered); i++ {
-		if lowered[i] >= 'A' && lowered[i] <= 'Z' {
-			lowered[i] += 'a' - 'A'
-		}
-	}
-	return string(lowered)
-}
-
-func normalizeSearchQuery(query string) string {
-	return lowerSearchText(strings.TrimSpace(query))
-}
-
 func newSongSortFields(song *model.Song, includeSearch bool, primary config.LibrarySortMode) songSortFields {
 	fields := songSortFields{song: song}
+	if includeSearch {
+		fields.searchDocument = songsearch.NewDocument(*song)
+	}
 	switch primary {
 	case config.LibrarySortTitleAsc, "title":
 		fields.sortTitle = normalizeText(song.Title)
@@ -154,16 +72,6 @@ func newSongSortFields(song *model.Song, includeSearch bool, primary config.Libr
 	case config.LibrarySortArtistAsc, "artist":
 		fields.sortArtist = normalizeText(song.Artist)
 		fields.artistBucket = alphabetBucketOrderNormalized(fields.sortArtist)
-	}
-	if includeSearch {
-		fields.searchTitle = displayTitle(*song)
-		fields.searchArtist = displayArtist(*song)
-		if song.Album != nil {
-			fields.searchAlbum = *song.Album
-		}
-		if song.FilePath != nil {
-			fields.searchPath = *song.FilePath
-		}
 	}
 	return fields
 }
@@ -181,19 +89,16 @@ func ensureSongSortText(fields []songSortFields, title, artist bool) {
 	}
 }
 
-func (fields songSortFields) matchesQuery(query string) bool {
-	return containsSearchText(fields.searchTitle, query) ||
-		containsSearchText(fields.searchArtist, query) ||
-		containsSearchText(fields.searchAlbum, query) ||
-		containsSearchText(fields.searchPath, query)
+func (fields *songSortFields) matchesQuery(query songsearch.Query) bool {
+	return fields.searchDocument.Matches(query)
 }
 
-func songMatchesQuery(song model.Song, query string) bool {
-	query = normalizeSearchQuery(query)
-	if query == "" {
+func songMatchesQuery(song model.Song, rawQuery string) bool {
+	query := songsearch.ParseQuery(rawQuery)
+	if query.Empty() {
 		return true
 	}
-	return newSongSortFields(&song, true, config.LibrarySortRecentlyImported).matchesQuery(query)
+	return songsearch.NewDocument(song).Matches(query)
 }
 
 func filterSongs(songs []model.Song, keep func(model.Song) bool) []model.Song {
@@ -206,29 +111,16 @@ func filterSongs(songs []model.Song, keep func(model.Song) bool) []model.Song {
 	return filtered
 }
 
-func filterSongFields(songs []model.Song, query string, mode config.LibrarySortMode) []songSortFields {
-	includeSearch := query != ""
+func filterSongFields(songs []model.Song, query songsearch.Query, mode config.LibrarySortMode) []songSortFields {
+	matching := !query.Empty()
 	filtered := make([]songSortFields, 0, len(songs))
 	for i := range songs {
-		fields := newSongSortFields(&songs[i], includeSearch, mode)
-		if !includeSearch || fields.matchesQuery(query) {
+		fields := newSongSortFields(&songs[i], matching, mode)
+		if !matching || fields.matchesQuery(query) {
 			filtered = append(filtered, fields)
 		}
 	}
 	return filtered
-}
-
-func filterSongsByQuery(songs []model.Song, query string) []model.Song {
-	query = normalizeSearchQuery(query)
-	if query == "" {
-		return append([]model.Song(nil), songs...)
-	}
-	fields := filterSongFields(songs, query, config.LibrarySortRecentlyImported)
-	out := make([]model.Song, len(fields))
-	for i := range fields {
-		out[i] = *fields[i].song
-	}
-	return out
 }
 
 func compareLibraryText(a, b string) int {
@@ -364,8 +256,8 @@ func hasDuplicateInt64(values []int64) bool {
 	return false
 }
 
-func filteredSortedSongs(songs []model.Song, query string, mode config.LibrarySortMode) []model.Song {
-	fields := filterSongFields(songs, normalizeSearchQuery(query), mode)
+func filteredSortedSongs(songs []model.Song, rawQuery string, mode config.LibrarySortMode) []model.Song {
+	fields := filterSongFields(songs, songsearch.ParseQuery(rawQuery), mode)
 	libraryCollatorMu.Lock()
 	var buffer collate.Buffer
 	switch mode {

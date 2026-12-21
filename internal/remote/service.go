@@ -41,9 +41,10 @@ type Hooks struct {
 }
 
 type LibraryHooks struct {
-	CloseActive   func()
-	OpenActive    func() error
-	SongMediaPath func(context.Context, string) (string, error)
+	CloseActive        func()
+	OpenActive         func() error
+	SongMediaPath      func(context.Context, string) (string, error)
+	ActiveSongsChanged func()
 }
 
 type ServiceOption func(*Service)

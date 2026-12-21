@@ -198,11 +198,13 @@
 
 **Semantics**
 
-1. 大小写不敏感
-2. 匹配范围：`title`、`artist`、`album`、`file_path`
-3. 排序规则与 `get_library` 相同
-4. 顶层命令失败时返回 `CommandError`
-5. `Song.artwork_thumb_path` 与 asset protocol 授权语义同 `get_library`
+1. 大小写、变音符号和全角/半角形式不敏感；CJK 文本仍按子串匹配
+2. 查询按 Unicode 空白拆分为多个 term；每个 term 都必须是显示标题、显示歌手、`album` 或 `file_path` 中至少一个字段的子串，不同 term 可以命中不同字段
+3. 显示标题和显示歌手与桌面端一致：去掉首尾空白，空标题回退到 `file_path`，空歌手为空字符串
+4. 排序按最佳匹配：标题完全相等、标题前缀、标题单词前缀、标题包含、歌手、专辑、路径；同级保持 `imported_at DESC, title COLLATE NOCASE ASC, hash ASC`
+5. 搜索在内存中的歌曲快照上匹配，不按每次输入查询 SQLite；快照随资料库变更失效
+6. 顶层命令失败时返回 `CommandError`
+7. `Song.artwork_thumb_path` 与 asset protocol 授权语义同 `get_library`
 
 ### Command: `extract_embedded_cover_art`
 

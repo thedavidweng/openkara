@@ -3,12 +3,12 @@ package shell
 import (
 	"cmp"
 	"slices"
-	"strings"
 	"sync"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/thedavidweng/openkara/internal/config"
 	"github.com/thedavidweng/openkara/internal/model"
+	"github.com/thedavidweng/openkara/internal/songsearch"
 	appstate "github.com/thedavidweng/openkara/internal/ui/state"
 	"golang.org/x/text/collate"
 )
@@ -106,13 +106,8 @@ type libraryIndexRow struct {
 	titleRailBucket  byte
 	artistRailBucket byte
 
-	searchTitleLower  string
-	searchArtistLower string
-	searchAlbumLower  string
-	searchPathLower   string
-	titleTextReady    bool
-	artistTextReady   bool
-	searchTextReady   bool
+	titleTextReady  bool
+	artistTextReady bool
 }
 
 func initLibraryIndexRow(row *libraryIndexRow, song *model.Song, ordinal int) *libraryIndexRow {
@@ -128,22 +123,9 @@ func newLibraryIndexRow(song *model.Song, ordinal int) *libraryIndexRow {
 
 func (row *libraryIndexRow) rebuild() {
 	row.fingerprint = fingerprintSongMetadata(&row.song)
-	row.fields = songSortFields{song: &row.song}
-	row.fields.searchTitle = displayTitle(row.song)
-	row.fields.searchArtist = displayArtist(row.song)
-	if row.song.Album != nil {
-		row.fields.searchAlbum = *row.song.Album
-	}
-	if row.song.FilePath != nil {
-		row.fields.searchPath = *row.song.FilePath
-	}
-	row.searchTitleLower = ""
-	row.searchArtistLower = ""
-	row.searchAlbumLower = ""
-	row.searchPathLower = ""
+	row.fields = newSongSortFields(&row.song, true, config.LibrarySortRecentlyImported)
 	row.titleTextReady = false
 	row.artistTextReady = false
-	row.searchTextReady = false
 	row.separated = row.song.IsRemoteStems()
 }
 
@@ -170,17 +152,6 @@ func (row *libraryIndexRow) ensureSortText(title, artist bool) {
 	}
 }
 
-func (row *libraryIndexRow) ensureSearchText() {
-	if row.searchTextReady {
-		return
-	}
-	row.searchTitleLower = lowerSearchText(row.fields.searchTitle)
-	row.searchArtistLower = lowerSearchText(row.fields.searchArtist)
-	row.searchAlbumLower = lowerSearchText(row.fields.searchAlbum)
-	row.searchPathLower = lowerSearchText(row.fields.searchPath)
-	row.searchTextReady = true
-}
-
 func (row *libraryIndexRow) update(song *model.Song, ordinal int) bool {
 	row.ordinal = ordinal
 	row.present = true
@@ -193,12 +164,8 @@ func (row *libraryIndexRow) update(song *model.Song, ordinal int) bool {
 	return true
 }
 
-func (row *libraryIndexRow) matchesQuery(query string) bool {
-	row.ensureSearchText()
-	return strings.Contains(row.searchTitleLower, query) ||
-		strings.Contains(row.searchArtistLower, query) ||
-		strings.Contains(row.searchAlbumLower, query) ||
-		strings.Contains(row.searchPathLower, query)
+func (row *libraryIndexRow) matchesQuery(query songsearch.Query) bool {
+	return row.fields.matchesQuery(query)
 }
 
 type libraryViewKey struct {
@@ -479,15 +446,41 @@ func buildLibraryAlphabetIndex(rows []*libraryIndexRow, mode config.LibrarySortM
 	return out
 }
 
+// FilterOrderedSongs applies a query to songs in a caller-supplied order while
+// reusing the index's folded search documents. Playlist views use this because
+// their order is not a library sort order.
+func (index *LibraryIndex) FilterOrderedSongs(songs []model.Song, rawQuery string) []model.Song {
+	query := songsearch.ParseQuery(rawQuery)
+	if query.Empty() {
+		return append([]model.Song(nil), songs...)
+	}
+	index.mu.Lock()
+	defer index.mu.Unlock()
+	filtered := make([]model.Song, 0, len(songs))
+	for i := range songs {
+		row := index.rows[songs[i].Hash]
+		if row == nil {
+			if songsearch.NewDocument(songs[i]).Matches(query) {
+				filtered = append(filtered, songs[i])
+			}
+			continue
+		}
+		if row.matchesQuery(query) {
+			filtered = append(filtered, songs[i])
+		}
+	}
+	return filtered
+}
+
 // View returns the prepared immutable view-model for one sidebar state. Repeat
 // queries and sort-mode switches reuse the cached row metadata, ordering, row
 // copies, and alphabet rail until the underlying snapshot generation changes.
-func (index *LibraryIndex) View(query string, mode config.LibrarySortMode, separatedOnly bool) LibraryView {
-	query = normalizeSearchQuery(query)
-	key := libraryViewKey{query: query, mode: mode, separatedOnly: separatedOnly}
+func (index *LibraryIndex) View(rawQuery string, mode config.LibrarySortMode, separatedOnly bool) LibraryView {
+	query := songsearch.ParseQuery(rawQuery)
+	key := libraryViewKey{query: query.String(), mode: mode, separatedOnly: separatedOnly}
 	index.mu.Lock()
 	defer index.mu.Unlock()
-	if query == "" {
+	if query.Empty() {
 		if view, ok := index.views[key]; ok {
 			return view
 		}
@@ -498,7 +491,7 @@ func (index *LibraryIndex) View(query string, mode config.LibrarySortMode, separ
 		if separatedOnly && !row.separated {
 			continue
 		}
-		if query != "" && !row.matchesQuery(query) {
+		if !query.Empty() && !row.matchesQuery(query) {
 			continue
 		}
 		matched = append(matched, row)
@@ -511,11 +504,11 @@ func (index *LibraryIndex) View(query string, mode config.LibrarySortMode, separ
 		Songs:         songs,
 		AlphabetIndex: buildLibraryAlphabetIndex(matched, mode),
 		Generation:    index.generation,
-		Query:         query,
+		Query:         query.String(),
 		Mode:          mode,
 		SeparatedOnly: separatedOnly,
 	}
-	if query == "" {
+	if query.Empty() {
 		if index.viewQueries >= 64 {
 			index.views = map[libraryViewKey]LibraryView{}
 			index.viewQueries = 0

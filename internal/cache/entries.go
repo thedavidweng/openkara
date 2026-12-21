@@ -343,10 +343,10 @@ func (d *DB) notifyMutation() {
 	}
 }
 
+// RecordMutation reports writes that have already committed, so it notifies
+// even when the caller's context is canceled.
 func (d *DB) RecordMutation(ctx context.Context) error {
-	if err := ctx.Err(); err != nil {
-		return err
-	}
+	err := ctx.Err()
 	d.notifyMutation()
-	return nil
+	return err
 }

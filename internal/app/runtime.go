@@ -145,9 +145,10 @@ func NewRuntime(ctx context.Context, opts RuntimeOptions) (*Runtime, error) {
 	}
 	rt.remote = remoteSvc
 	remoteSvc.SetLibraryHooks(remote.LibraryHooks{
-		CloseActive:   librarySvc.CloseActive,
-		OpenActive:    librarySvc.OpenActive,
-		SongMediaPath: librarySvc.SongMediaPath,
+		CloseActive:        librarySvc.CloseActive,
+		OpenActive:         librarySvc.OpenActive,
+		SongMediaPath:      librarySvc.SongMediaPath,
+		ActiveSongsChanged: librarySvc.InvalidateSongsCache,
 	})
 	librarySvc.SetRemoteObjectExistsHook(remoteSvc.ManagedObjectExists)
 	librarySvc.SetRemoteObjectReader(remoteSvc.ReadArtwork)
