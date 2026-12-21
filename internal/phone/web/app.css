@@ -235,8 +235,8 @@ body.trusted .seg { --n: 4; }
   font-weight: 700;
   letter-spacing: -0.01em;
   overflow-wrap: anywhere;
-  -webkit-mask-image: linear-gradient(to bottom, transparent, #000 28px, #000 calc(100% - 28px), transparent);
-  mask-image: linear-gradient(to bottom, transparent, #000 28px, #000 calc(100% - 28px), transparent);
+  -webkit-mask-image: linear-gradient(to bottom, transparent, #000 56px, #000 calc(100% - 56px), transparent);
+  mask-image: linear-gradient(to bottom, transparent, #000 56px, #000 calc(100% - 56px), transparent);
 }
 .lyrics::-webkit-scrollbar { display: none; }
 .lyrics::before, .lyrics::after { content: ""; display: block; height: 50%; }
@@ -256,7 +256,7 @@ body.trusted .seg { --n: 4; }
 
 /* Lists */
 .list { flex: 1; min-height: 0; padding: 8px 4px calc(8px + env(safe-area-inset-bottom)); list-style: none; overflow-y: auto; overscroll-behavior: contain; }
-.item { display: flex; align-items: center; gap: 12px; min-height: 60px; padding: 6px 4px 6px 12px; border-radius: 12px; }
+.item { display: flex; align-items: center; gap: 12px; min-height: 60px; padding: 6px 8px 6px 12px; border-radius: 12px; }
 .item .art { width: 48px; height: 48px; border-radius: 8px; }
 .item .title { font-size: 16px; }
 .item .sub { margin-top: 3px; }
@@ -392,7 +392,7 @@ body[data-tab="now"] .toast { bottom: calc(96px + env(safe-area-inset-bottom)); 
 body.focus { background: #0e0e10; }
 body.focus .seg, body.focus .song-row, body.focus .dock { display: none; }
 body.focus .lyrics { padding: 56px 22px 0 20px; font-size: 32px; line-height: 1.18; letter-spacing: -0.015em; }
-body.focus .lyrics { -webkit-mask-image: linear-gradient(to bottom, transparent, #000 72px, #000 calc(100% - 28px), transparent); mask-image: linear-gradient(to bottom, transparent, #000 72px, #000 calc(100% - 28px), transparent); }
+body.focus .lyrics { -webkit-mask-image: linear-gradient(to bottom, transparent 56px, #000 120px, #000 calc(100% - 56px), transparent); mask-image: linear-gradient(to bottom, transparent 56px, #000 120px, #000 calc(100% - 56px), transparent); }
 body.focus .lyric-line { margin-bottom: 18px; }
 body.focus .lyric-line.past { opacity: 0.28; }
 body.focus .no-lyrics { color: rgba(255, 255, 255, 0.6); }
