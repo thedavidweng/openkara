@@ -28,9 +28,20 @@ There are two independent pairings on the same server. They have separate tokens
 
 The token is 32 lowercase hexadecimal characters. The embedded client reads it from the URL fragment and posts it to `api/pair` below the pairing root. A successful pairing response sets a session cookie with `HttpOnly` and `SameSite=Strict`, plus `Secure` when the pairing request came over TLS. A guest pairing over plain HTTP gets a cookie without `Secure`, which the browser would otherwise drop. The cookie has no explicit expiration. Sessions are server-side random values and are never persisted.
 
-`POST api/pair` accepts one JSON object, for example `{"token":"<token>"}`. Unknown fields, trailing JSON, a body over 16 KiB, or a token longer than 128 bytes return `format`. A wrong or inactive token returns `token`. A successful response is HTTP `200` with `{"ok":true}`.
+`POST api/pair` accepts one JSON object with either a token, `{"token":"<token>"}`, or a pairing code, `{"code":"1234"}`. Unknown fields, trailing JSON, a body over 16 KiB, a token longer than 128 bytes, both fields at once, a code that is not exactly four ASCII digits, or a code sent to the trusted root return `format`. A wrong or inactive token returns `token`. A successful response is HTTP `200` with `{"ok":true}` and sets the same cookie for both forms.
 
-Rate limits are per remote IP address. Pairing allows a burst of 5 attempts and refills at 0.2 attempts per second. Authenticated API routes allow a burst of 60 requests and refill at 30 requests per second.
+### Guest pairing code
+
+- Codes pair guests only. The trusted pairing has no code.
+- A guest pairing gets a four-digit code, drawn uniformly from `0000` to `9999` with a cryptographic random source, whenever its guest token is set. Ending the guest session clears the code.
+- The code stays the same for the guest session. It changes only when the session ends, when a new session starts, or after a lockout below.
+- A correct code creates a guest session exactly as the guest link's token does: same cookie, same `Secure` rule, same permission.
+- A wrong code, or any code while no guest session is active, returns `403` with `wrongCode`.
+- Wrong codes are counted across all clients, not per IP address. The fifth wrong code within 60 seconds of the first locks code pairing for 30 seconds and replaces the code at once, so the stage shows the new one. That request and every code request during the lockout return `429` with `tooManyTries` and a `Retry-After` header in whole seconds. A correct code resets the count.
+- The embedded guest client asks for the code when it has no valid session, for example when opened from a home-screen icon or after the host ended the session.
+- The code appears only in the desktop status the stage and Settings read. No phone API response or state snapshot contains it.
+
+Rate limits are per remote IP address. Token pairing allows a burst of 5 attempts and refills at 0.2 attempts per second; code pairing uses the global limit above instead. Authenticated API routes allow a burst of 60 requests and refill at 30 requests per second.
 
 ### Error responses
 
@@ -42,6 +53,8 @@ JSON errors have the form `{"error":"<code>"}`. Some responses also include a sh
 | `rate` | `429` | Rate limit exceeded |
 | `format` | `400` | Malformed JSON, unknown fields, invalid identifiers, or values outside their ranges |
 | `forbidden` | `403` | A valid guest session is not allowed to use this endpoint or action |
+| `wrongCode` | `403` | Wrong guest pairing code, or no guest session is active |
+| `tooManyTries` | `429` | Code pairing is locked after too many wrong codes. `Retry-After` gives the wait in seconds |
 | `song` | `404` | A guest requested a song that is not in the local library |
 | `queueEmpty` | `409` | `next` found no queued song after the current one. The client shows it as the last song |
 | `noTrack` | `409` | A player action needs a loaded song and none is loaded |
@@ -152,6 +165,6 @@ Changing the permission does not rotate the guest link, token, cookies, or sessi
 ### Guest QR and session lifecycle
 
 - Hiding or showing the stage QR changes only visibility. The guest link, cookies, and streams keep working, and the link is unchanged.
-- End Guest Session closes guest streams. Guest sessions and pairing with the old link then return `401` with `token`, and pending guest writes are rejected at the point of use. The QR is hidden and `guest_qr_visible` is saved as `false`. `guest_full_control` is kept. Trusted pairing is unaffected.
+- End Guest Session closes guest streams. Guest sessions and pairing with the old link then return `401` with `token`, the old code returns `403` with `wrongCode`, and pending guest writes are rejected at the point of use. The QR is hidden and `guest_qr_visible` is saved as `false`. `guest_full_control` is kept. Trusted pairing is unaffected.
 - On restart, `guest_full_control` and `guest_qr_visible` are restored. Tokens and sessions are never persisted, so a visible QR gets a fresh link and old cookies are rejected.
 - When LAN addresses change, the service rebinds its listeners. The stage QR is shown only while its address is bound. Tokens and sessions survive rebinding, so the same link works again when the address returns. The Settings switch does not turn off while offline.
