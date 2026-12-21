@@ -116,8 +116,9 @@ func TestAirPlayMirrorsOnlyTheGuestBadge(t *testing.T) {
 	}
 	before := renderFrame()
 	status.GuestURL = "https://192.0.2.10:38475/guest/#stage-test"
+	status.GuestCode = "4821"
 	after := renderFrame()
-	if m := mirror.PhoneRemote.Peek(); m.GuestURL != status.GuestURL || len(m.URLs) != 0 || m.Enabled {
+	if m := mirror.PhoneRemote.Peek(); m.GuestURL != status.GuestURL || m.GuestCode != status.GuestCode || len(m.URLs) != 0 || m.Enabled {
 		t.Fatal("audience mirror received trusted phone pairing data")
 	}
 	// Find the white badge on the previously black corner of the audience
