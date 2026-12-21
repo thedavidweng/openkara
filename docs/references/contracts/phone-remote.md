@@ -4,10 +4,12 @@ Protocol changes must update this document before changing server, client, or UI
 
 ## Transport
 
-- Trusted and guest phones share one HTTPS server and one app backend.
+- Trusted and guest phones share one server and one app backend.
+- Each listener serves HTTPS and plain HTTP on the same port. A connection whose first byte is `0x16`, a TLS handshake record, is served over TLS; any other connection is served as plain HTTP. A connection that sends nothing within 5 seconds is closed.
+- Guest routes answer over both. The guest link uses plain HTTP, so guests never see a certificate warning; nothing on the guest page needs a secure context. Guest tokens and cookies therefore cross the local network in clear text: someone sniffing the same Wi-Fi gains at most guest permissions, which anyone in the room gets by scanning the stage QR. Trusted routes, including `/ws/mic`, require TLS because the microphone does: a plain HTTP request to any other path is redirected with `308` to the same host and path over HTTPS.
 - The server binds TCP4 listeners on the IPv4 loopback address and on each private or link-local IPv4 address of an active non-loopback interface. All listeners use the same port. Loopback is always bound.
 - The default port is `38475`. If any listener cannot use that port, the server asks the operating system for a random free port and then binds every address to that port. It tries this fallback up to five times.
-- TLS uses a self-signed ECDSA certificate. The certificate covers the loopback address, the `localhost` name, and each selected LAN IPv4 address. When the server starts, a stored certificate is reused only while it covers the current LAN addresses and is not within 30 days of expiry.
+- TLS uses a self-signed ECDSA certificate. Only the trusted phone has to accept it. The certificate covers the loopback address, the `localhost` name, and each selected LAN IPv4 address. When the server starts, a stored certificate is reused only while it covers the current LAN addresses and is not within 30 days of expiry.
 - TLS 1.2 is the minimum version. The server advertises HTTP/1.1 only.
 - `allowedPeer` accepts loopback, private, and link-local unicast peers. Any other peer receives HTTP `403` before routing.
 - Routed static and API responses carry these security headers:
@@ -22,9 +24,9 @@ There are two independent pairings on the same server. They have separate tokens
 | Pairing | Path prefix | Cookie name | Cookie path | Pairing link |
 | ------- | ----------- | ----------- | ----------- | ------------ |
 | Trusted | `/` | `openkara_phone` | `/` | `https://<lan-ip>:<port>/#<token>` |
-| Guest | `/guest/` | `openkara_guest` | `/guest/` | `https://<lan-ip>:<port>/guest/#<token>` |
+| Guest | `/guest/` | `openkara_guest` | `/guest/` | `http://<lan-ip>:<port>/guest/#<token>` |
 
-The token is 32 lowercase hexadecimal characters. The embedded client reads it from the URL fragment and posts it to `api/pair` below the pairing root. A successful pairing response sets a session cookie with `HttpOnly`, `Secure`, and `SameSite=Strict`. The cookie has no explicit expiration. Sessions are server-side random values and are never persisted.
+The token is 32 lowercase hexadecimal characters. The embedded client reads it from the URL fragment and posts it to `api/pair` below the pairing root. A successful pairing response sets a session cookie with `HttpOnly` and `SameSite=Strict`, plus `Secure` when the pairing request came over TLS. A guest pairing over plain HTTP gets a cookie without `Secure`, which the browser would otherwise drop. The cookie has no explicit expiration. Sessions are server-side random values and are never persisted.
 
 `POST api/pair` accepts one JSON object, for example `{"token":"<token>"}`. Unknown fields, trailing JSON, a body over 16 KiB, or a token longer than 128 bytes return `format`. A wrong or inactive token returns `token`. A successful response is HTTP `200` with `{"ok":true}`.
 

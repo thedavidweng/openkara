@@ -299,7 +299,7 @@ func (s *Service) refreshURLsLocked() {
 		r.urls = phoneURLs(r.addresses, r.port, s.trustedToken)
 	}
 	if s.guestToken != "" {
-		r.guestURL = fmt.Sprintf("https://%s:%d%s#%s", r.addresses[0], r.port, guestPath, s.guestToken)
+		r.guestURL = fmt.Sprintf("http://%s:%d%s#%s", r.addresses[0], r.port, guestPath, s.guestToken)
 	}
 }
 
@@ -358,9 +358,9 @@ func (s *Service) listenLocked() error {
 }
 
 func (r *runningPhoneServer) serve(listener *phoneListener) {
-	secured := tls.NewListener(listener.listener, r.tlsConfig)
+	mixed := newSniffingListener(listener.listener, r.tlsConfig)
 	go func() {
-		if err := r.http.Serve(secured); err != nil && !errors.Is(err, http.ErrServerClosed) && !listener.closeExpected.Load() {
+		if err := r.http.Serve(mixed); err != nil && !errors.Is(err, http.ErrServerClosed) && !listener.closeExpected.Load() {
 			r.server.close()
 		}
 	}()

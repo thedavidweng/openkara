@@ -144,6 +144,12 @@ func (s *phoneServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, http.StatusText(http.StatusForbidden), http.StatusForbidden)
 		return
 	}
+	if r.TLS == nil && !isGuestRequest(r) {
+		// Only guests may use plain HTTP; the trusted phone's microphone
+		// needs a secure context.
+		http.Redirect(w, r, "https://"+r.Host+r.URL.RequestURI(), http.StatusPermanentRedirect)
+		return
+	}
 	path := r.URL.Path
 	if strings.HasPrefix(path, guestPath) {
 		path = strings.TrimPrefix(path, "/guest")
@@ -340,7 +346,7 @@ func (s *phoneServer) handlePair(w http.ResponseWriter, r *http.Request) {
 	}
 	p.sessions[session] = struct{}{}
 	s.mu.Unlock()
-	http.SetCookie(w, &http.Cookie{Name: name, Value: session, Path: path, HttpOnly: true, Secure: true, SameSite: http.SameSiteStrictMode})
+	http.SetCookie(w, &http.Cookie{Name: name, Value: session, Path: path, HttpOnly: true, Secure: r.TLS != nil, SameSite: http.SameSiteStrictMode})
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 

@@ -71,7 +71,7 @@ func phoneClientForCertificate(t *testing.T, path string) *http.Client {
 func pairLink(t *testing.T, client *http.Client, link string) string {
 	t.Helper()
 	u, err := url.Parse(link)
-	if err != nil || u.Scheme != "https" || u.Fragment == "" {
+	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Fragment == "" {
 		t.Fatal("missing phone pairing link")
 	}
 	token := u.Fragment
@@ -298,6 +298,51 @@ func TestGuestStreamIdentifiesGuestWithoutMicData(t *testing.T) {
 	}
 	if service.Status().Clients != 0 {
 		t.Fatal("guest appeared in the trusted remote connection count")
+	}
+}
+
+func TestGuestLinkPairsOverPlainHTTPWithoutSecureCookie(t *testing.T) {
+	service, _, _ := guestService(t)
+	u, err := url.Parse(service.Status().GuestURL)
+	if err != nil || u.Scheme != "http" {
+		t.Fatal("guest link does not use plain HTTP")
+	}
+	token := u.Fragment
+	u.Fragment = ""
+	response, err := http.Post(u.String()+"api/pair", "application/json", strings.NewReader(`{"token":`+strconvQuote(token)+`}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer response.Body.Close()
+	cookies := response.Cookies()
+	if response.StatusCode != http.StatusOK || len(cookies) != 1 || cookies[0].Name != guestCookie {
+		t.Fatalf("plain HTTP guest pairing failed: status %d", response.StatusCode)
+	}
+	if cookies[0].Secure {
+		t.Fatal("plain HTTP guest cookie is marked Secure, so the browser would drop it")
+	}
+}
+
+func TestTrustedRoutesRedirectPlainHTTPToTLS(t *testing.T) {
+	service, _, _ := guestService(t)
+	status, err := service.Start()
+	if err != nil || len(status.URLs) == 0 {
+		t.Fatal("trusted remote did not start")
+	}
+	u, err := url.Parse(status.URLs[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	client := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	for _, path := range []string{"/", "/api/state", "/ws/mic"} {
+		response, err := client.Get("http://" + u.Host + path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		response.Body.Close()
+		if response.StatusCode != http.StatusPermanentRedirect || response.Header.Get("Location") != "https://"+u.Host+path {
+			t.Fatalf("plain HTTP %s = %d %q, want a redirect to TLS", path, response.StatusCode, response.Header.Get("Location"))
+		}
 	}
 }
 

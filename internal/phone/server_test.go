@@ -282,7 +282,7 @@ func TestPhoneWebUsesDesktopDesignTokens(t *testing.T) {
 func testServer(t *testing.T) (*httptest.Server, *fakeBackend) {
 	t.Helper()
 	backend := newFakeBackend()
-	server := httptest.NewServer(newPhoneServer(backend, testToken, func() string { return "en" }, nil))
+	server := httptest.NewTLSServer(newPhoneServer(backend, testToken, func() string { return "en" }, nil))
 	t.Cleanup(server.Close)
 	return server, backend
 }
@@ -527,6 +527,7 @@ func TestMicrophoneWebSocketPCM(t *testing.T) {
 		t.Fatal(err)
 	}
 	config.Header.Set("Cookie", cookieHeader(cookies))
+	config.TlsConfig = server.Client().Transport.(*http.Transport).TLSClientConfig
 	conn, err := config.DialContext(context.Background())
 	if err != nil {
 		t.Fatal(err)
@@ -700,7 +701,7 @@ func TestSSESharedBroadcasterLifecycle(t *testing.T) {
 	backend := newFakeBackend()
 	ps := newPhoneServer(backend, testToken, func() string { return "en" }, nil)
 	ps.sseInterval = 20 * time.Millisecond
-	server := httptest.NewServer(ps)
+	server := httptest.NewTLSServer(ps)
 	t.Cleanup(func() {
 		ps.close()
 		server.Close()
@@ -838,7 +839,7 @@ func TestSSEReconnectDeliversFullSnapshot(t *testing.T) {
 	backend := newFakeBackend()
 	ps := newPhoneServer(backend, testToken, func() string { return "en" }, nil)
 	ps.sseInterval = 20 * time.Millisecond
-	server := httptest.NewServer(ps)
+	server := httptest.NewTLSServer(ps)
 	t.Cleanup(func() {
 		ps.close()
 		server.Close()
@@ -912,7 +913,7 @@ func TestSSESplitEventsTickVsState(t *testing.T) {
 	backend := newFakeBackend()
 	ps := newPhoneServer(backend, testToken, func() string { return "en" }, nil)
 	ps.sseInterval = 25 * time.Millisecond
-	server := httptest.NewServer(ps)
+	server := httptest.NewTLSServer(ps)
 	t.Cleanup(func() {
 		ps.close()
 		server.Close()

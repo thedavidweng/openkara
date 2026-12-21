@@ -116,7 +116,7 @@ func openEventStream(t *testing.T, client *http.Client, base string) (*http.Resp
 func linkParts(t *testing.T, link string) (base, token string) {
 	t.Helper()
 	u, err := url.Parse(link)
-	if err != nil || u.Scheme != "https" || u.Fragment == "" {
+	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Fragment == "" {
 		t.Fatal("missing phone pairing link")
 	}
 	token = u.Fragment
