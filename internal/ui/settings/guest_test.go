@@ -198,3 +198,21 @@ func TestEndGuestSessionFromSettingsKeepsPermission(t *testing.T) {
 		t.Fatalf("guest-ended toast mismatch: %+v", toasts)
 	}
 }
+
+func TestGuestSessionCommandsApplyInClickOrder(t *testing.T) {
+	cfg, err := config.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	service := phone.NewService(phone.Options{Config: cfg})
+	t.Cleanup(service.Close)
+	store := appstate.NewStore(&app.Services{Phone: service, I18n: i18n.Must("en")}, (&settingsPoster{}).post)
+	store.ShowGuestQR()
+	if !service.Status().GuestVisible {
+		t.Fatal("Show did not apply before the next click")
+	}
+	store.EndGuestSession()
+	if status := service.Status(); status.GuestVisible || status.GuestActive || cfg.Config().GuestQRVisible {
+		t.Fatalf("Show then End left the guest session open: %+v", status)
+	}
+}
