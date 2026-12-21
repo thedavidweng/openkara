@@ -263,11 +263,14 @@ func TestCancelledPlaylistImportKeepsCommittedSongMembership(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	var members int
+	var songs, members int
+	if err := db.QueryRow(`SELECT COUNT(1) FROM songs`).Scan(&songs); err != nil {
+		t.Fatal(err)
+	}
 	if err := db.QueryRow(`SELECT COUNT(1) FROM playlist_songs WHERE playlist_id IN (SELECT playlist_id FROM playlist_origin_stamps WHERE source='fixture' AND remote_playlist_id='p1')`).Scan(&members); err != nil {
 		t.Fatal(err)
 	}
-	if members != 1 {
-		t.Fatalf("committed song missing from cancelled playlist import: members=%d", members)
+	if members != songs {
+		t.Fatalf("committed song missing from cancelled playlist import: songs=%d members=%d", songs, members)
 	}
 }

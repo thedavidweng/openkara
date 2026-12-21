@@ -537,7 +537,7 @@ func (s *Service) ImportSongs(ctx context.Context, paths []string, options model
 			res.Failed = append(res.Failed, commandFailure(c, fmt.Errorf("standalone .cdg file %s does not have a matching audio track", c)))
 		}
 	}
-	if len(res.Imported) > 0 {
+	if len(res.Imported) > 0 && !options.SuppressUpdateHook {
 		s.publish("import")
 	}
 	return res, nil

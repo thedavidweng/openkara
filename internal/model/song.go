@@ -83,6 +83,7 @@ type ExpandedImportPaths struct {
 type ImportSongsOptions struct {
 	ExplicitCdgByAudioPath map[string]string
 	SkipCdgForAudioPaths   []string
+	SuppressUpdateHook     bool
 }
 
 type ImportFailure struct {

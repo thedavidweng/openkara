@@ -105,23 +105,36 @@ func (c *ArtworkCache) Load(ctx context.Context, artworkURL string) ([]byte, str
 	}
 	c.mu.Lock()
 	entry := c.entries[k]
+	var entryPath, entryURL, entryMIME string
+	var entryHeaders map[string]string
+	if entry != nil {
+		entryPath = entry.Path
+		entryURL = entry.URL
+		entryMIME = entry.MIME
+		if len(entry.Headers) > 0 {
+			entryHeaders = make(map[string]string, len(entry.Headers))
+			for name, value := range entry.Headers {
+				entryHeaders[name] = value
+			}
+		}
+	}
 	c.mu.Unlock()
 	if entry == nil {
 		return nil, "", errors.New("artwork descriptor not found")
 	}
-	if data, err := os.ReadFile(entry.Path); err == nil {
-		if entry.MIME != "" {
-			return data, entry.MIME, nil
+	if data, err := os.ReadFile(entryPath); err == nil {
+		if entryMIME != "" {
+			return data, entryMIME, nil
 		}
 		return data, http.DetectContentType(data), nil
 	}
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, entry.URL, nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, entryURL, nil)
 	if err != nil {
 		return nil, "", err
 	}
-	for name, value := range entry.Headers {
+	for name, value := range entryHeaders {
 		req.Header.Set(name, value)
 	}
 	res, err := c.client.Do(req)
@@ -140,7 +153,18 @@ func (c *ArtworkCache) Load(ctx context.Context, artworkURL string) ([]byte, str
 	if mime == "" {
 		mime = http.DetectContentType(data)
 	}
-	_ = os.WriteFile(entry.Path, data, 0o600)
+	if tmp, tmpErr := os.CreateTemp(filepath.Dir(entryPath), ".artwork-*"); tmpErr == nil {
+		tmpPath := tmp.Name()
+		_, writeErr := tmp.Write(data)
+		closeErr := tmp.Close()
+		if writeErr == nil && closeErr == nil {
+			if err := os.Rename(tmpPath, entryPath); err != nil {
+				_ = os.Remove(tmpPath)
+			}
+		} else {
+			_ = os.Remove(tmpPath)
+		}
+	}
 	c.mu.Lock()
 	if current := c.entries[k]; current != nil {
 		current.MIME = mime

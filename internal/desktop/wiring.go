@@ -293,7 +293,12 @@ func wireEvents(store *appstate.Store) {
 					store.StreamingImport.Set(&state)
 				})
 			},
-			LibraryChanged: func(string) { store.RefreshLibrary() },
+			LibraryChanged: func(string) {
+				if services.Remote != nil {
+					services.Remote.TriggerSync()
+				}
+				store.RefreshLibrary()
+			},
 		})
 	}
 	if remoteService := services.Remote; remoteService != nil {
