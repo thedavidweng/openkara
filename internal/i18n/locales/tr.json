@@ -1302,9 +1302,10 @@
     "youtubeStage": "YouTube karaoke ekranı"
   },
   "phone": {
+    "done": "Bitti",
+    "exitFocus": "Odak modundan çık",
     "failed": "OpenKara bunu yapamadı: {{message}}",
-    "followComputer": "Bilgisayarı izle",
-    "language": "Dil",
+    "focus": "Yalnızca söz",
     "lastSong": "Bu son şarkı.",
     "libraryEmpty": "Kitaplıkta şarkı yok",
     "lost": "OpenKara bağlantısı koptu. Yeniden bağlanıyor…",
@@ -1333,19 +1334,26 @@
       "stop": "Söylemeyi bırak",
       "tapStop": "Durdurmak için tekrar dokunun"
     },
+    "nameHint": "Sıra sana geldiğinde sahnede görünür.",
     "noToken": "Bu bağlantıda eşleştirme kodu yok. OpenKara'daki QR kodunu yeniden tarayın.",
     "nothingPlaying": "Çalan bir şey yok",
+    "nowPlaying": "Şimdi çalıyor",
     "playNext": "Sonra çal",
-    "remove": "Sıradan kaldır",
+    "position": "{{position}}. sıra",
+    "queued": "Sırada",
+    "requestNamed": "{{title}} iste",
+    "requestSong": "Şarkı iste",
     "requested": "“{{title}}” eklendi",
-    "searchLibrary": "Kitaplıkta ara",
     "sound": "Ses",
     "tab": {
       "browse": "Şarkılar",
       "mic": "Mikrofon",
-      "now": "Çalıyor",
       "queue": "Sıra"
     },
-    "tabs": "Bölümler"
+    "tabs": "Bölümler",
+    "upNextIn": "Sıradaki {{time}} sonra",
+    "wait": "yaklaşık {{minutes}} dk",
+    "yourName": "Adın",
+    "yourTurn": "Sıran"
   }
 }

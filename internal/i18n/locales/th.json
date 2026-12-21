@@ -1297,9 +1297,10 @@
     "youtubeStage": "เวที YouTube"
   },
   "phone": {
+    "done": "เสร็จสิ้น",
+    "exitFocus": "ออกจากโหมดโฟกัส",
     "failed": "OpenKara ทำสิ่งนี้ไม่สำเร็จ: {{message}}",
-    "followComputer": "ตามคอมพิวเตอร์",
-    "language": "ภาษา",
+    "focus": "แสดงเฉพาะเนื้อเพลง",
     "lastSong": "นี่คือเพลงสุดท้ายแล้ว",
     "libraryEmpty": "ยังไม่มีเพลงในคลัง",
     "lost": "การเชื่อมต่อกับ OpenKara ขาดหาย กำลังเชื่อมต่อใหม่…",
@@ -1328,19 +1329,26 @@
       "stop": "หยุดร้อง",
       "tapStop": "แตะอีกครั้งเพื่อหยุด"
     },
+    "nameHint": "จะแสดงบนเวทีเมื่อถึงคิวของคุณ",
     "noToken": "ลิงก์นี้ไม่มีรหัสจับคู่ สแกนคิวอาร์โค้ดใน OpenKara อีกครั้ง",
     "nothingPlaying": "ไม่มีเพลงที่กำลังเล่น",
+    "nowPlaying": "กำลังเล่น",
     "playNext": "เล่นถัดไป",
-    "remove": "ลบออกจากคิว",
+    "position": "คิวที่ {{position}}",
+    "queued": "อยู่ในคิวแล้ว",
+    "requestNamed": "ขอเพลง {{title}}",
+    "requestSong": "ขอเพลง",
     "requested": "เพิ่ม “{{title}}” แล้ว",
-    "searchLibrary": "ค้นหาในคลังเพลง",
     "sound": "เสียง",
     "tab": {
       "browse": "เพลง",
       "mic": "ไมค์",
-      "now": "กำลังเล่น",
       "queue": "คิว"
     },
-    "tabs": "ส่วน"
+    "tabs": "ส่วน",
+    "upNextIn": "เพลงถัดไปในอีก {{time}}",
+    "wait": "ประมาณ {{minutes}} นาที",
+    "yourName": "ชื่อของคุณ",
+    "yourTurn": "ถึงคิวคุณ"
   }
 }

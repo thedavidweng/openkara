@@ -1302,9 +1302,10 @@
     "youtubeStage": "YouTube-weergave"
   },
   "phone": {
+    "done": "Klaar",
+    "exitFocus": "Focusmodus verlaten",
     "failed": "OpenKara kon dat niet doen: {{message}}",
-    "followComputer": "Volg de computer",
-    "language": "Taal",
+    "focus": "Alleen songtekst tonen",
     "lastSong": "Dit is het laatste nummer.",
     "libraryEmpty": "Geen nummers in de bibliotheek",
     "lost": "Verbinding met OpenKara verbroken. Opnieuw verbinden…",
@@ -1333,19 +1334,26 @@
       "stop": "Stoppen met zingen",
       "tapStop": "Tik nogmaals om te stoppen"
     },
+    "nameHint": "Verschijnt op het podium als je aan de beurt bent.",
     "noToken": "Deze link heeft geen koppelcode. Scan de QR-code in OpenKara opnieuw.",
     "nothingPlaying": "Er speelt niets",
+    "nowPlaying": "Speelt nu",
     "playNext": "Hierna afspelen",
-    "remove": "Uit wachtrij verwijderen",
+    "position": "Plek {{position}}",
+    "queued": "In de wachtrij",
+    "requestNamed": "{{title}} aanvragen",
+    "requestSong": "Nummer aanvragen",
     "requested": "‘{{title}}’ toegevoegd",
-    "searchLibrary": "Zoeken in bibliotheek",
     "sound": "Geluid",
     "tab": {
       "browse": "Nummers",
       "mic": "Microfoon",
-      "now": "Speelt nu",
       "queue": "Wachtrij"
     },
-    "tabs": "Onderdelen"
+    "tabs": "Onderdelen",
+    "upNextIn": "Volgende over {{time}}",
+    "wait": "ongeveer {{minutes}} min",
+    "yourName": "Je naam",
+    "yourTurn": "Jouw beurt"
   }
 }

@@ -1297,9 +1297,10 @@
     "youtubeStage": "YouTube 再生画面"
   },
   "phone": {
+    "done": "完了",
+    "exitFocus": "フォーカスモードを終了",
     "failed": "OpenKara で実行できませんでした: {{message}}",
-    "followComputer": "パソコンに合わせる",
-    "language": "言語",
+    "focus": "歌詞だけを表示",
     "lastSong": "これが最後の曲です。",
     "libraryEmpty": "ライブラリに曲がありません",
     "lost": "OpenKara との接続が切れました。再接続しています…",
@@ -1328,19 +1329,26 @@
       "stop": "歌うのをやめる",
       "tapStop": "もう一度タップで停止"
     },
+    "nameHint": "あなたの番になるとステージに表示されます。",
     "noToken": "このリンクにはペアリングコードがありません。OpenKara の QR コードをもう一度読み取ってください。",
     "nothingPlaying": "再生していません",
+    "nowPlaying": "再生中",
     "playNext": "次に再生",
-    "remove": "予約から削除",
+    "position": "{{position}}番目",
+    "queued": "予約済み",
+    "requestNamed": "{{title}}を予約",
+    "requestSong": "曲を予約",
     "requested": "「{{title}}」を予約しました",
-    "searchLibrary": "ライブラリを検索",
     "sound": "サウンド",
     "tab": {
       "browse": "曲を探す",
       "mic": "マイク",
-      "now": "再生中",
       "queue": "予約"
     },
-    "tabs": "セクション"
+    "tabs": "セクション",
+    "upNextIn": "次の曲まで {{time}}",
+    "wait": "約{{minutes}}分後",
+    "yourName": "お名前",
+    "yourTurn": "あなたの番"
   }
 }

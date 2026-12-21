@@ -1297,9 +1297,10 @@
     "youtubeStage": "Tampilan karaoke YouTube"
   },
   "phone": {
+    "done": "Selesai",
+    "exitFocus": "Keluar dari mode fokus",
     "failed": "OpenKara tidak dapat melakukannya: {{message}}",
-    "followComputer": "Ikuti komputer",
-    "language": "Bahasa",
+    "focus": "Fokus ke lirik",
     "lastSong": "Ini lagu terakhir.",
     "libraryEmpty": "Belum ada lagu di pustaka",
     "lost": "Koneksi ke OpenKara terputus. Menyambungkan ulang…",
@@ -1328,19 +1329,26 @@
       "stop": "Berhenti bernyanyi",
       "tapStop": "Ketuk lagi untuk berhenti"
     },
+    "nameHint": "Ditampilkan di panggung saat giliranmu.",
     "noToken": "Tautan ini tidak punya kode pemasangan. Pindai lagi kode QR di OpenKara.",
     "nothingPlaying": "Tidak ada yang diputar",
+    "nowPlaying": "Sedang diputar",
     "playNext": "Putar berikutnya",
-    "remove": "Hapus dari antrean",
+    "position": "Urutan {{position}}",
+    "queued": "Dalam antrean",
+    "requestNamed": "Minta {{title}}",
+    "requestSong": "Minta lagu",
     "requested": "“{{title}}” ditambahkan",
-    "searchLibrary": "Cari di pustaka",
     "sound": "Suara",
     "tab": {
       "browse": "Lagu",
       "mic": "Mik",
-      "now": "Diputar",
       "queue": "Antrean"
     },
-    "tabs": "Bagian"
+    "tabs": "Bagian",
+    "upNextIn": "Berikutnya dalam {{time}}",
+    "wait": "sekitar {{minutes}} mnt",
+    "yourName": "Namamu",
+    "yourTurn": "Giliranmu"
   }
 }

@@ -1297,9 +1297,10 @@
     "title": "歌曲信息"
   },
   "phone": {
+    "done": "完成",
+    "exitFocus": "退出专注模式",
     "failed": "OpenKara 没能完成：{{message}}",
-    "followComputer": "跟随电脑",
-    "language": "语言",
+    "focus": "只看歌词",
     "lastSong": "这是最后一首歌。",
     "libraryEmpty": "曲库里还没有歌",
     "lost": "和 OpenKara 的连接断了，正在重连…",
@@ -1328,19 +1329,26 @@
       "stop": "停止唱",
       "tapStop": "再点一下停止"
     },
+    "nameHint": "轮到你时会显示在舞台上。",
     "noToken": "这个链接没有配对码，请在 OpenKara 里重新扫码。",
     "nothingPlaying": "没有在播放",
+    "nowPlaying": "正在播放",
     "playNext": "顶到下一首",
-    "remove": "从队列移除",
+    "position": "第 {{position}} 位",
+    "queued": "已点",
+    "requestNamed": "点歌：{{title}}",
+    "requestSong": "点一首歌",
     "requested": "已点「{{title}}」",
-    "searchLibrary": "搜索曲库",
     "sound": "调音",
     "tab": {
       "browse": "点歌",
       "mic": "话筒",
-      "now": "正在播放",
       "queue": "已点"
     },
-    "tabs": "分区"
+    "tabs": "分区",
+    "upNextIn": "{{time}} 后播放下一首",
+    "wait": "约 {{minutes}} 分钟",
+    "yourName": "你的名字",
+    "yourTurn": "轮到你"
   }
 }

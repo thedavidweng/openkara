@@ -1307,9 +1307,10 @@
     "youtubeStage": "Schermata karaoke YouTube"
   },
   "phone": {
+    "done": "Fine",
+    "exitFocus": "Esci dalla modalità focus",
     "failed": "OpenKara non è riuscito a farlo: {{message}}",
-    "followComputer": "Come il computer",
-    "language": "Lingua",
+    "focus": "Mostra solo il testo",
     "lastSong": "Questa è l’ultima canzone.",
     "libraryEmpty": "Nessun brano nella libreria",
     "lost": "Connessione a OpenKara persa. Riconnessione…",
@@ -1338,19 +1339,26 @@
       "stop": "Smetti di cantare",
       "tapStop": "Tocca di nuovo per fermare"
     },
+    "nameHint": "Appare sul palco quando tocca a te.",
     "noToken": "Questo link non ha un codice di abbinamento. Scansiona di nuovo il codice QR in OpenKara.",
     "nothingPlaying": "Nessuna riproduzione",
+    "nowPlaying": "In riproduzione",
     "playNext": "Riproduci dopo",
-    "remove": "Rimuovi dalla coda",
+    "position": "Posizione {{position}}",
+    "queued": "In coda",
+    "requestNamed": "Richiedi {{title}}",
+    "requestSong": "Richiedi un brano",
     "requested": "Aggiunto «{{title}}»",
-    "searchLibrary": "Cerca nella libreria",
     "sound": "Audio",
     "tab": {
       "browse": "Brani",
       "mic": "Microfono",
-      "now": "In riproduzione",
       "queue": "Coda"
     },
-    "tabs": "Sezioni"
+    "tabs": "Sezioni",
+    "upNextIn": "Prossimo tra {{time}}",
+    "wait": "circa {{minutes}} min",
+    "yourName": "Il tuo nome",
+    "yourTurn": "Il tuo turno"
   }
 }
