@@ -1017,7 +1017,8 @@
       "statusConnected_one": "Włączony · połączono {{count}} telefon",
       "statusConnected_few": "Włączony · połączono {{count}} telefony",
       "statusConnected_many": "Włączony · połączono {{count}} telefonów",
-      "statusConnected_other": "Włączony · połączono {{count}} telefonów"
+      "statusConnected_other": "Włączony · połączono {{count}} telefonów",
+      "guestCode": "Lub wpisz ten kod"
     }
   },
   "bootstrap": {
@@ -1312,6 +1313,19 @@
     "youtubeStage": "Scena YouTube"
   },
   "phone": {
+    "connect": {
+      "body": "Wpisz kod wyświetlany na scenie.",
+      "code": "Kod parowania",
+      "endedBody": "Aby dołączyć ponownie, wpisz nowy kod wyświetlany na scenie.",
+      "endedTitle": "Ta sesja się zakończyła",
+      "scanHint": "Nie masz kodu? Zeskanuj kod QR na scenie aparatem.",
+      "title": "Połącz z OpenKara",
+      "tooManyTries_few": "Zbyt wiele prób. Spróbuj ponownie za {{count}} sekundy.",
+      "tooManyTries_many": "Zbyt wiele prób. Spróbuj ponownie za {{count}} sekund.",
+      "tooManyTries_one": "Zbyt wiele prób. Spróbuj ponownie za {{count}} sekundę.",
+      "tooManyTries_other": "Zbyt wiele prób. Spróbuj ponownie za {{count}} sekundy.",
+      "wrongCode": "Ten kod nie zadziałał. Sprawdź kod na scenie i spróbuj ponownie."
+    },
     "done": "Gotowe",
     "exitFocus": "Zamknij tryb skupienia",
     "failed": "OpenKara nie mógł tego zrobić: {{message}}",

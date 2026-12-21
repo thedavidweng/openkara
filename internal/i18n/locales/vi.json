@@ -1005,7 +1005,8 @@
       "enable": "Cho phép điện thoại kết nối",
       "startFailed": "Không thể bật điều khiển bằng điện thoại: {{error}}",
       "statusWaiting": "Đang bật · đang chờ điện thoại",
-      "statusConnected_other": "Đang bật · đã kết nối {{count}} điện thoại"
+      "statusConnected_other": "Đang bật · đã kết nối {{count}} điện thoại",
+      "guestCode": "Hoặc nhập mã này"
     }
   },
   "bootstrap": {
@@ -1297,6 +1298,16 @@
     "youtubeStage": "Màn hình karaoke YouTube"
   },
   "phone": {
+    "connect": {
+      "body": "Nhập mã hiển thị trên sân khấu.",
+      "code": "Mã ghép nối",
+      "endedBody": "Để tham gia lại, hãy nhập mã mới hiển thị trên sân khấu.",
+      "endedTitle": "Phiên này đã kết thúc",
+      "scanHint": "Không có mã? Hãy quét mã QR trên sân khấu bằng camera.",
+      "title": "Kết nối với OpenKara",
+      "tooManyTries_other": "Thử quá nhiều lần. Hãy thử lại sau {{count}} giây.",
+      "wrongCode": "Mã đó không đúng. Hãy kiểm tra mã trên sân khấu và thử lại."
+    },
     "done": "Xong",
     "exitFocus": "Thoát chế độ tập trung",
     "failed": "OpenKara không thực hiện được: {{message}}",

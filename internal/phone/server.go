@@ -1051,7 +1051,13 @@ var phoneI18nKeys = []string{
 	"lyrics.noLyrics", "lyrics.offsetDecrease", "lyrics.offsetIncrease", "lyrics.offsetReset",
 	"settings.microphone.volume", "settings.microphone.reverb", "settings.microphone.popFilter", "settings.microphone.popFilterHint",
 	"stems.vocals", "stems.accompaniment",
+	"phone.connect.title", "phone.connect.body", "phone.connect.endedTitle", "phone.connect.endedBody", "phone.connect.code",
+	"phone.connect.wrongCode", "phone.connect.scanHint",
 }
+
+// phonePluralKeys are sent with every plural suffix the catalog has. The page
+// picks one with Intl.PluralRules.
+var phonePluralKeys = []string{"phone.connect.tooManyTries"}
 
 func (s *phoneServer) handleI18n(w http.ResponseWriter, r *http.Request) {
 	language := r.URL.Query().Get("lang")
@@ -1069,6 +1075,13 @@ func (s *phoneServer) handleI18n(w http.ResponseWriter, r *http.Request) {
 	strings := map[string]string{}
 	for _, key := range phoneI18nKeys {
 		strings[key] = translator.T(key)
+	}
+	for _, key := range phonePluralKeys {
+		for _, category := range []string{"zero", "one", "two", "few", "many", "other"} {
+			if value := translator.T(key + "_" + category); value != key+"_"+category {
+				strings[key+"_"+category] = value
+			}
+		}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"language":  language,

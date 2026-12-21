@@ -1013,7 +1013,8 @@
       "statusWaiting": "Attivo · in attesa di un telefono",
       "statusConnected_one": "Attivo · {{count}} telefono connesso",
       "statusConnected_many": "Attivo · {{count}} telefoni connessi",
-      "statusConnected_other": "Attivo · {{count}} telefoni connessi"
+      "statusConnected_other": "Attivo · {{count}} telefoni connessi",
+      "guestCode": "Oppure inserisci questo codice"
     }
   },
   "bootstrap": {
@@ -1307,6 +1308,18 @@
     "youtubeStage": "Schermata karaoke YouTube"
   },
   "phone": {
+    "connect": {
+      "body": "Inserisci il codice mostrato sul palco.",
+      "code": "Codice di abbinamento",
+      "endedBody": "Per partecipare di nuovo, inserisci il nuovo codice mostrato sul palco.",
+      "endedTitle": "Questa sessione è terminata",
+      "scanHint": "Nessun codice? Scansiona il codice QR sul palco con la fotocamera.",
+      "title": "Connettiti a OpenKara",
+      "tooManyTries_many": "Troppi tentativi. Riprova tra {{count}} secondi.",
+      "tooManyTries_one": "Troppi tentativi. Riprova tra {{count}} secondo.",
+      "tooManyTries_other": "Troppi tentativi. Riprova tra {{count}} secondi.",
+      "wrongCode": "Quel codice non ha funzionato. Controlla il codice sul palco e riprova."
+    },
     "done": "Fine",
     "exitFocus": "Esci dalla modalità focus",
     "failed": "OpenKara non è riuscito a farlo: {{message}}",

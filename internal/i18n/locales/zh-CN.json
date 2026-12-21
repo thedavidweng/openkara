@@ -1053,7 +1053,8 @@
       "enable": "允许手机连接",
       "startFailed": "无法启动手机点歌台：{{error}}",
       "statusWaiting": "已开启 · 等待手机连接",
-      "statusConnected_other": "已开启 · 已连接 {{count}} 部手机"
+      "statusConnected_other": "已开启 · 已连接 {{count}} 部手机",
+      "guestCode": "或输入此配对码"
     }
   },
   "bootstrap": {
@@ -1297,6 +1298,16 @@
     "title": "歌曲信息"
   },
   "phone": {
+    "connect": {
+      "body": "输入舞台上显示的配对码。",
+      "code": "配对码",
+      "endedBody": "要重新加入，请输入舞台上显示的新配对码。",
+      "endedTitle": "本次连接已结束",
+      "scanHint": "没有配对码？用相机扫描舞台上的二维码。",
+      "title": "连接到 OpenKara",
+      "tooManyTries_other": "尝试次数过多，请 {{count}} 秒后再试。",
+      "wrongCode": "配对码不对。请核对舞台上的配对码后重试。"
+    },
     "done": "完成",
     "exitFocus": "退出专注模式",
     "failed": "OpenKara 没能完成：{{message}}",

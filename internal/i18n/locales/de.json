@@ -1009,7 +1009,8 @@
       "startFailed": "Smartphone-Fernbedienung konnte nicht starten: {{error}}",
       "statusWaiting": "Aktiv · wartet auf ein Smartphone",
       "statusConnected_one": "Aktiv · {{count}} Smartphone verbunden",
-      "statusConnected_other": "Aktiv · {{count}} Smartphones verbunden"
+      "statusConnected_other": "Aktiv · {{count}} Smartphones verbunden",
+      "guestCode": "Oder gib diesen Code ein"
     }
   },
   "bootstrap": {
@@ -1302,6 +1303,17 @@
     "youtubeStage": "YouTube-Wiedergabebereich"
   },
   "phone": {
+    "connect": {
+      "body": "Gib den Code ein, der auf der Bühne angezeigt wird.",
+      "code": "Kopplungscode",
+      "endedBody": "Gib den neuen Code von der Bühne ein, um wieder mitzumachen.",
+      "endedTitle": "Diese Sitzung ist beendet",
+      "scanHint": "Kein Code? Scanne den QR-Code auf der Bühne mit deiner Kamera.",
+      "title": "Mit OpenKara verbinden",
+      "tooManyTries_one": "Zu viele Versuche. Versuche es in {{count}} Sekunde noch einmal.",
+      "tooManyTries_other": "Zu viele Versuche. Versuche es in {{count}} Sekunden noch einmal.",
+      "wrongCode": "Dieser Code hat nicht funktioniert. Prüfe den Code auf der Bühne und versuche es noch einmal."
+    },
     "done": "Fertig",
     "exitFocus": "Fokusmodus beenden",
     "failed": "OpenKara konnte das nicht ausführen: {{message}}",

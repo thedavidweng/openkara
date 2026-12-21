@@ -1005,7 +1005,8 @@
       "enable": "휴대폰 연결 허용",
       "startFailed": "휴대폰 리모컨을 시작하지 못했습니다: {{error}}",
       "statusWaiting": "켜짐 · 휴대폰 연결 기다리는 중",
-      "statusConnected_other": "켜짐 · 휴대폰 {{count}}대 연결됨"
+      "statusConnected_other": "켜짐 · 휴대폰 {{count}}대 연결됨",
+      "guestCode": "또는 이 코드를 입력하세요"
     }
   },
   "bootstrap": {
@@ -1297,6 +1298,16 @@
     "youtubeStage": "YouTube 재생 화면"
   },
   "phone": {
+    "connect": {
+      "body": "무대에 표시된 코드를 입력하세요.",
+      "code": "페어링 코드",
+      "endedBody": "다시 참여하려면 무대에 표시된 새 코드를 입력하세요.",
+      "endedTitle": "이 세션은 종료되었습니다",
+      "scanHint": "코드가 없나요? 카메라로 무대의 QR 코드를 스캔하세요.",
+      "title": "OpenKara에 연결",
+      "tooManyTries_other": "시도 횟수가 너무 많습니다. {{count}}초 후에 다시 시도하세요.",
+      "wrongCode": "코드가 맞지 않습니다. 무대의 코드를 확인하고 다시 시도하세요."
+    },
     "done": "완료",
     "exitFocus": "집중 모드 종료",
     "failed": "OpenKara가 이 작업을 하지 못했습니다: {{message}}",

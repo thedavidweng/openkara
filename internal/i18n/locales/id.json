@@ -1005,7 +1005,8 @@
       "enable": "Izinkan ponsel terhubung",
       "startFailed": "Tidak dapat memulai remote ponsel: {{error}}",
       "statusWaiting": "Aktif · menunggu ponsel",
-      "statusConnected_other": "Aktif · {{count}} ponsel terhubung"
+      "statusConnected_other": "Aktif · {{count}} ponsel terhubung",
+      "guestCode": "Atau masukkan kode ini"
     }
   },
   "bootstrap": {
@@ -1297,6 +1298,16 @@
     "youtubeStage": "Tampilan karaoke YouTube"
   },
   "phone": {
+    "connect": {
+      "body": "Masukkan kode yang ditampilkan di panggung.",
+      "code": "Kode pemasangan",
+      "endedBody": "Untuk bergabung lagi, masukkan kode baru yang ditampilkan di panggung.",
+      "endedTitle": "Sesi ini sudah berakhir",
+      "scanHint": "Tidak punya kode? Pindai kode QR di panggung dengan kamera.",
+      "title": "Hubungkan ke OpenKara",
+      "tooManyTries_other": "Terlalu banyak percobaan. Coba lagi dalam {{count}} detik.",
+      "wrongCode": "Kode itu tidak berhasil. Periksa kode di panggung lalu coba lagi."
+    },
     "done": "Selesai",
     "exitFocus": "Keluar dari mode fokus",
     "failed": "OpenKara tidak dapat melakukannya: {{message}}",
