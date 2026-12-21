@@ -1297,9 +1297,10 @@
     "youtubeStage": "YouTube 재생 화면"
   },
   "phone": {
+    "done": "완료",
+    "exitFocus": "집중 모드 종료",
     "failed": "OpenKara가 이 작업을 하지 못했습니다: {{message}}",
-    "followComputer": "컴퓨터 설정 따르기",
-    "language": "언어",
+    "focus": "가사만 보기",
     "lastSong": "마지막 곡입니다.",
     "libraryEmpty": "라이브러리에 곡이 없습니다",
     "lost": "OpenKara와 연결이 끊겼습니다. 다시 연결하는 중…",
@@ -1328,19 +1329,26 @@
       "stop": "노래 멈추기",
       "tapStop": "다시 누르면 멈춥니다"
     },
+    "nameHint": "내 차례가 되면 무대에 표시됩니다.",
     "noToken": "이 링크에는 페어링 코드가 없습니다. OpenKara의 QR 코드를 다시 스캔하세요.",
     "nothingPlaying": "재생 중인 곡이 없습니다",
+    "nowPlaying": "재생 중",
     "playNext": "다음에 재생",
-    "remove": "예약에서 삭제",
+    "position": "{{position}}번째",
+    "queued": "예약됨",
+    "requestNamed": "{{title}} 신청",
+    "requestSong": "곡 신청",
     "requested": "“{{title}}” 예약됨",
-    "searchLibrary": "라이브러리 검색",
     "sound": "음향",
     "tab": {
       "browse": "곡 찾기",
       "mic": "마이크",
-      "now": "재생 중",
       "queue": "예약"
     },
-    "tabs": "섹션"
+    "tabs": "섹션",
+    "upNextIn": "다음 곡까지 {{time}}",
+    "wait": "약 {{minutes}}분 후",
+    "yourName": "이름",
+    "yourTurn": "내 차례"
   }
 }

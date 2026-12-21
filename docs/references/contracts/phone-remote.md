@@ -61,6 +61,8 @@ Every authenticated mutation requires the header `X-OpenKara-Phone: 1`. If it is
 | GET | `/app.css` | yes | yes | yes | Embedded client stylesheet. No session required. |
 | GET | `/app.js` | yes | yes | yes | Embedded client script. No session required. |
 | GET | `/worklet.js` | yes | yes | yes | Audio worklet. No session required. |
+| GET | `/manifest.webmanifest` | yes | yes | yes | Web app manifest, `application/manifest+json`. `display` is `browser`, so a home-screen shortcut opens in the browser and keeps its pairing cookie. No session required. |
+| GET | `/favicon-32.png`, `/apple-touch-icon.png`, `/icon-192.png`, `/icon-512.png` | yes | yes | yes | Favicon and home-screen icons, `image/png`, cacheable for a week. No session required. |
 | GET | `/api/i18n` | yes | yes | yes | Client strings. No session required. Optional `lang` query. |
 | POST | `/api/pair` | yes | yes | yes | Creates the pairing session named above. No prior session required. |
 | GET | `/api/state` | yes | yes | yes | One state snapshot. |
@@ -99,7 +101,7 @@ Changing the permission does not rotate the guest link, token, cookies, or sessi
 | `guest` | boolean | `false` for a trusted phone, `true` for a guest |
 | `guestFullControl` | boolean | Current guest permission in a guest snapshot. It is `false` in trusted snapshots. |
 | `version` | number | State payload version, currently `1` |
-| `language` | string | App language code used by the phone client when it follows the computer |
+| `language` | string | App language code. The embedded client ignores it and follows the browser language, matched against the codes `/api/i18n` reports, falling back to `en` |
 | `now` | object or null | Current playback. Null when no song is loaded. |
 | `now.songId` | string | Current song identifier |
 | `now.title` | string | Current title, or an empty string when unknown |

@@ -1297,9 +1297,10 @@
     "youtubeStage": "YouTube 舞台"
   },
   "phone": {
+    "done": "完成",
+    "exitFocus": "結束專注模式",
     "failed": "OpenKara 無法完成：{{message}}",
-    "followComputer": "跟隨電腦",
-    "language": "語言",
+    "focus": "只看歌詞",
     "lastSong": "這是最後一首歌。",
     "libraryEmpty": "曲庫裡還沒有歌",
     "lost": "與 OpenKara 的連線中斷了，正在重新連線…",
@@ -1328,19 +1329,26 @@
       "stop": "停止唱",
       "tapStop": "再點一下停止"
     },
+    "nameHint": "輪到你時會顯示在舞台上。",
     "noToken": "這個連結沒有配對碼，請在 OpenKara 裡重新掃碼。",
     "nothingPlaying": "沒有在播放",
+    "nowPlaying": "正在播放",
     "playNext": "插到下一首",
-    "remove": "從佇列移除",
+    "position": "第 {{position}} 位",
+    "queued": "已點",
+    "requestNamed": "點歌：{{title}}",
+    "requestSong": "點一首歌",
     "requested": "已點「{{title}}」",
-    "searchLibrary": "搜尋曲庫",
     "sound": "調音",
     "tab": {
       "browse": "點歌",
       "mic": "麥克風",
-      "now": "正在播放",
       "queue": "已點"
     },
-    "tabs": "分區"
+    "tabs": "分區",
+    "upNextIn": "{{time}} 後播放下一首",
+    "wait": "約 {{minutes}} 分鐘",
+    "yourName": "你的名字",
+    "yourTurn": "輪到你"
   }
 }

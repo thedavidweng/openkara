@@ -1297,9 +1297,10 @@
     "youtubeStage": "Màn hình karaoke YouTube"
   },
   "phone": {
+    "done": "Xong",
+    "exitFocus": "Thoát chế độ tập trung",
     "failed": "OpenKara không thực hiện được: {{message}}",
-    "followComputer": "Theo máy tính",
-    "language": "Ngôn ngữ",
+    "focus": "Chỉ hiện lời bài hát",
     "lastSong": "Đây là bài hát cuối cùng.",
     "libraryEmpty": "Thư viện chưa có bài hát",
     "lost": "Mất kết nối với OpenKara. Đang kết nối lại…",
@@ -1328,19 +1329,26 @@
       "stop": "Dừng hát",
       "tapStop": "Chạm lần nữa để dừng"
     },
+    "nameHint": "Hiển thị trên sân khấu khi đến lượt bạn.",
     "noToken": "Liên kết này không có mã ghép nối. Hãy quét lại mã QR trong OpenKara.",
     "nothingPlaying": "Không có bài nào đang phát",
+    "nowPlaying": "Đang phát",
     "playNext": "Phát tiếp theo",
-    "remove": "Xóa khỏi hàng chờ",
+    "position": "Vị trí {{position}}",
+    "queued": "Đã trong hàng đợi",
+    "requestNamed": "Chọn bài {{title}}",
+    "requestSong": "Chọn bài hát",
     "requested": "Đã thêm “{{title}}”",
-    "searchLibrary": "Tìm trong thư viện",
     "sound": "Âm thanh",
     "tab": {
       "browse": "Bài hát",
       "mic": "Micro",
-      "now": "Đang phát",
       "queue": "Hàng chờ"
     },
-    "tabs": "Mục"
+    "tabs": "Mục",
+    "upNextIn": "Bài kế tiếp sau {{time}}",
+    "wait": "khoảng {{minutes}} phút",
+    "yourName": "Tên của bạn",
+    "yourTurn": "Lượt của bạn"
   }
 }

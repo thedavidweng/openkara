@@ -168,6 +168,10 @@ func (s *phoneServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.serveStatic(w, "web/app.js", "text/javascript; charset=utf-8")
 	case r.Method == http.MethodGet && path == "/worklet.js":
 		s.serveStatic(w, "web/worklet.js", "text/javascript; charset=utf-8")
+	case r.Method == http.MethodGet && path == "/manifest.webmanifest":
+		s.serveStatic(w, "web/manifest.webmanifest", "application/manifest+json")
+	case r.Method == http.MethodGet && homeScreenIcons[path]:
+		s.serveIcon(w, "web"+path)
 	case r.Method == http.MethodGet && path == "/api/i18n":
 		s.handleI18n(w, r)
 	case r.Method == http.MethodPost && path == "/api/pair":
@@ -210,6 +214,22 @@ func (s *phoneServer) serveStatic(w http.ResponseWriter, name, contentType strin
 	}
 	w.Header().Set("Content-Type", contentType)
 	w.Header().Set("Cache-Control", "no-store")
+	_, _ = w.Write(data)
+}
+
+// homeScreenIcons are the page's favicon and home-screen icons.
+var homeScreenIcons = map[string]bool{
+	"/favicon-32.png": true, "/apple-touch-icon.png": true, "/icon-192.png": true, "/icon-512.png": true,
+}
+
+func (s *phoneServer) serveIcon(w http.ResponseWriter, name string) {
+	data, err := webFiles.ReadFile(name)
+	if err != nil {
+		http.NotFound(w, nil)
+		return
+	}
+	w.Header().Set("Content-Type", "image/png")
+	w.Header().Set("Cache-Control", "public, max-age=604800")
 	_, _ = w.Write(data)
 }
 
@@ -925,17 +945,18 @@ func allowedPeer(remoteAddr string) bool {
 }
 
 var phoneI18nKeys = []string{
-	"phone.language", "phone.followComputer", "phone.tabs", "phone.tab.now", "phone.tab.browse", "phone.tab.queue", "phone.tab.mic",
-	"phone.noToken", "phone.lost", "phone.failed", "phone.nothingPlaying", "phone.lastSong", "phone.lyrics", "phone.sound", "phone.searchLibrary", "phone.libraryEmpty",
-	"phone.requested", "phone.playNext", "phone.remove", "phone.lyricsOffset",
+	"phone.tabs", "phone.tab.browse", "phone.tab.queue", "phone.tab.mic",
+	"phone.noToken", "phone.lost", "phone.failed", "phone.nothingPlaying", "phone.lastSong", "phone.lyrics", "phone.sound", "phone.libraryEmpty",
+	"phone.requested", "phone.playNext", "phone.lyricsOffset", "phone.focus", "phone.exitFocus", "phone.requestSong", "phone.requestNamed",
+	"phone.upNextIn", "phone.yourName", "phone.nameHint", "phone.yourTurn", "phone.position", "phone.wait", "phone.queued", "phone.nowPlaying", "phone.done",
 	"phone.mic.sing", "phone.mic.stop", "phone.mic.ready", "phone.mic.start", "phone.mic.singing", "phone.mic.tapStop", "phone.mic.keepOpen",
 	"phone.mic.message.connecting", "phone.mic.message.live", "phone.mic.message.stopped", "phone.mic.message.noToken", "phone.mic.message.noMic", "phone.mic.message.denied",
 	"phone.mic.message.token", "phone.mic.message.busy", "phone.mic.message.version", "phone.mic.message.format", "phone.mic.message.off", "phone.mic.message.lost",
-	"common.loading", "common.unknownArtist", "library.addToQueue",
-	"queue.upNext", "queue.empty", "queue.moveUp", "queue.moveDown",
+	"common.loading", "common.unknownArtist", "common.search", "common.cancel", "library.addToQueue", "library.playNow",
+	"queue.upNext", "queue.empty", "queue.moveUp", "queue.remove",
 	"player.play", "player.pause", "player.next", "player.seek", "player.volume", "player.key", "player.tempo",
 	"player.lowerKey", "player.raiseKey", "player.resetKey", "player.decreaseTempo", "player.increaseTempo", "player.resetTempo",
-	"lyrics.noLyrics", "lyrics.offsetDecrease", "lyrics.offsetIncrease", "lyrics.offsetReset", "rotation.singerName",
+	"lyrics.noLyrics", "lyrics.offsetDecrease", "lyrics.offsetIncrease", "lyrics.offsetReset",
 	"settings.microphone.volume", "settings.microphone.reverb", "settings.microphone.popFilter", "settings.microphone.popFilterHint",
 	"stems.vocals", "stems.accompaniment",
 }

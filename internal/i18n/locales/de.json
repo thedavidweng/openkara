@@ -1302,9 +1302,10 @@
     "youtubeStage": "YouTube-Wiedergabebereich"
   },
   "phone": {
+    "done": "Fertig",
+    "exitFocus": "Fokusmodus beenden",
     "failed": "OpenKara konnte das nicht ausführen: {{message}}",
-    "followComputer": "Wie der Computer",
-    "language": "Sprache",
+    "focus": "Auf Songtext fokussieren",
     "lastSong": "Das ist der letzte Song.",
     "libraryEmpty": "Keine Songs in der Bibliothek",
     "lost": "Verbindung zu OpenKara verloren. Verbinde neu…",
@@ -1333,19 +1334,26 @@
       "stop": "Singen beenden",
       "tapStop": "Zum Beenden erneut tippen"
     },
+    "nameHint": "Wird auf der Bühne angezeigt, wenn du dran bist.",
     "noToken": "Dieser Link enthält keinen Kopplungscode. Scanne den QR-Code in OpenKara erneut.",
     "nothingPlaying": "Es läuft nichts",
+    "nowPlaying": "Läuft gerade",
     "playNext": "Als Nächstes abspielen",
-    "remove": "Aus Warteschlange entfernen",
+    "position": "Platz {{position}}",
+    "queued": "In der Warteschlange",
+    "requestNamed": "„{{title}}“ wünschen",
+    "requestSong": "Titel wünschen",
     "requested": "„{{title}}“ hinzugefügt",
-    "searchLibrary": "Bibliothek durchsuchen",
     "sound": "Klang",
     "tab": {
       "browse": "Titel",
       "mic": "Mikro",
-      "now": "Läuft",
       "queue": "Warteschlange"
     },
-    "tabs": "Bereiche"
+    "tabs": "Bereiche",
+    "upNextIn": "Als Nächstes in {{time}}",
+    "wait": "in etwa {{minutes}} Min.",
+    "yourName": "Dein Name",
+    "yourTurn": "Du bist dran"
   }
 }

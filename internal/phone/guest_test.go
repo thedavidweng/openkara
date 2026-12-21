@@ -352,7 +352,8 @@ func TestGuestBrowser(t *testing.T) {
 	if os.Getenv("OPENKARA_TEST_CHROMIUM") == "" {
 		t.Skip("requires OPENKARA_TEST_CHROMIUM and playwright-core")
 	}
-	service, _, _ := guestService(t)
+	service, _, backend := guestService(t)
+	backend.songs = append(backend.songs, model.Song{Hash: "song3", Title: ptr("Song Three"), Artist: ptr("Artist"), DurationMS: 120000})
 	status, err := service.Start()
 	if err != nil || len(status.URLs) == 0 {
 		t.Fatal("trusted remote unavailable")

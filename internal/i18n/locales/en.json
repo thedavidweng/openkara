@@ -1302,9 +1302,10 @@
     "title": "Song info"
   },
   "phone": {
+    "done": "Done",
+    "exitFocus": "Exit focus mode",
     "failed": "OpenKara couldn't do that: {{message}}",
-    "followComputer": "Follow the computer",
-    "language": "Language",
+    "focus": "Focus on lyrics",
     "lastSong": "This is the last song.",
     "libraryEmpty": "No songs in the library",
     "lost": "Lost the connection to OpenKara. Reconnecting…",
@@ -1333,19 +1334,26 @@
       "stop": "Stop singing",
       "tapStop": "Tap again to stop"
     },
+    "nameHint": "Shown on the stage when it’s your turn.",
     "noToken": "This link has no pairing code. Scan the QR code in OpenKara again.",
     "nothingPlaying": "Nothing is playing",
+    "nowPlaying": "Now playing",
     "playNext": "Play next",
-    "remove": "Remove from queue",
+    "position": "Position {{position}}",
+    "queued": "Queued",
+    "requestNamed": "Request {{title}}",
+    "requestSong": "Request a song",
     "requested": "Added “{{title}}”",
-    "searchLibrary": "Search your library",
     "sound": "Sound",
     "tab": {
       "browse": "Songs",
       "mic": "Mic",
-      "now": "Playing",
       "queue": "Queue"
     },
-    "tabs": "Sections"
+    "tabs": "Sections",
+    "upNextIn": "Up next in {{time}}",
+    "wait": "about {{minutes}} min",
+    "yourName": "Your name",
+    "yourTurn": "Your turn"
   }
 }
