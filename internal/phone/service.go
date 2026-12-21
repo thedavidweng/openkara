@@ -3,6 +3,7 @@ package phone
 import (
 	"crypto/rand"
 	"crypto/tls"
+	"encoding/binary"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -117,6 +118,9 @@ func (s *Service) statusLocked() model.PhoneRemoteStatus {
 		status.GuestActive = s.guestToken != "" && r.server.token(&r.server.guest) != ""
 		if status.GuestActive && s.guestVisible {
 			status.GuestURL = r.guestURL
+			if r.guestURL != "" {
+				status.GuestCode = r.server.guestCode()
+			}
 		}
 		status.URLs = append([]string(nil), r.urls...)
 		status.Clients = r.server.clientCount()
@@ -696,6 +700,18 @@ func randomToken() (string, error) {
 		return "", err
 	}
 	return hex.EncodeToString(data), nil
+}
+
+// randomCode returns a guest pairing code drawn uniformly from 0000 to 9999.
+func randomCode() string {
+	var data [2]byte
+	for {
+		_, _ = rand.Read(data[:]) // crypto/rand.Read never fails.
+		// 60000 is the largest multiple of 10000 that fits, so every code is equally likely.
+		if value := binary.BigEndian.Uint16(data[:]); value < 60000 {
+			return fmt.Sprintf("%04d", value%10000)
+		}
+	}
 }
 
 func lanAddresses() []net.IP {

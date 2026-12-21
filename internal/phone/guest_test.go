@@ -358,7 +358,7 @@ func TestGuestBrowser(t *testing.T) {
 	if err != nil || len(status.URLs) == 0 {
 		t.Fatal("trusted remote unavailable")
 	}
-	links, err := json.Marshal(map[string]string{"guest": status.GuestURL, "trusted": status.URLs[0]})
+	links, err := json.Marshal(map[string]string{"guest": status.GuestURL, "trusted": status.URLs[0], "code": status.GuestCode})
 	if err != nil {
 		t.Fatal("cannot prepare links")
 	}
@@ -381,7 +381,8 @@ func TestGuestBrowser(t *testing.T) {
 				t.Error("host could not change guest permission")
 			}
 		case "open browser", "pair from the stage and show songs", "search and add to queue", "check request-only queue", "check request-only now playing", "pair Settings remote in a second tab", "reopen guest tab without trusted controls",
-			"grant guest controls", "check guest queue controls", "check guest transport", "reject stale guest tap", "downgrade guest", "request after downgrade", "recover guest stream", "hide controls offline", "restore controls online":
+			"grant guest controls", "check guest queue controls", "check guest transport", "reject stale guest tap", "downgrade guest", "request after downgrade", "recover guest stream", "hide controls offline", "restore controls online",
+			"connect with the stage code", "show ended session":
 			t.Errorf("phone browser check failed at %s", step)
 		default:
 			t.Error("unexpected phone browser output")

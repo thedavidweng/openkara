@@ -7,8 +7,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net"
 	"net/http"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -41,16 +43,33 @@ type pairing struct {
 	token    string
 	sessions map[string]struct{}
 	clients  map[*sseClient]struct{}
+
+	// The guest pairing also has a code shown on the stage, and counts wrong
+	// codes from every client to limit guessing.
+	code        string
+	wrongCodes  int
+	firstWrong  time.Time
+	lockedUntil time.Time
 }
 
 func (p *pairing) reset(token string) {
 	for client := range p.clients {
 		client.close()
 	}
-	p.token = token
-	p.sessions = make(map[string]struct{})
-	p.clients = make(map[*sseClient]struct{})
+	*p = pairing{token: token, sessions: make(map[string]struct{}), clients: make(map[*sseClient]struct{})}
 }
+
+// A wrong code costs a guesser one of 10,000 equally likely codes. Five wrong
+// codes within a minute lock code pairing for 30 seconds and draw a new code,
+// so guessing as fast as allowed gets 10 tries a minute, each against a fresh
+// code: about 10,000 tries, or 17 hours, to succeed on average. Staying under
+// the limit allows 4 tries a minute against a fixed code: 5,000 tries, or 21
+// hours, on average.
+const (
+	maxWrongCodes   = 5
+	wrongCodeWindow = time.Minute
+	codeLockout     = 30 * time.Second
+)
 
 type phoneServer struct {
 	backend  Backend
@@ -94,12 +113,21 @@ func (s *phoneServer) token(p *pairing) string {
 func (s *phoneServer) setToken(p *pairing, token string) {
 	s.mu.Lock()
 	p.reset(token)
+	if p == &s.guest && token != "" {
+		p.code = randomCode()
+	}
 	s.stopBroadcasterIfIdleLocked()
 	conn := s.micConn
 	s.mu.Unlock()
 	if p == &s.trusted && conn != nil {
 		_ = conn.Close()
 	}
+}
+
+func (s *phoneServer) guestCode() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.guest.code
 }
 
 func (s *phoneServer) setGuestFullControl(full bool) {
@@ -342,15 +370,22 @@ func (p *pairing) hasSession(session string) bool {
 }
 
 func (s *phoneServer) handlePair(w http.ResponseWriter, r *http.Request) {
-	if !s.limiter.allow("pair:"+remoteIP(r.RemoteAddr), 0.2, 5) {
-		writeError(w, http.StatusTooManyRequests, "rate", nil)
-		return
-	}
 	var payload struct {
 		Token string `json:"token"`
+		Code  string `json:"code"`
 	}
 	if err := decodeJSON(w, r, &payload); err != nil || len(payload.Token) > 128 {
 		writeError(w, http.StatusBadRequest, "format", err)
+		return
+	}
+	byCode := payload.Code != ""
+	if byCode && (payload.Token != "" || !isGuestRequest(r) || !validCode(payload.Code)) {
+		writeError(w, http.StatusBadRequest, "format", nil)
+		return
+	}
+	// Code pairing has its own limit across all clients.
+	if !byCode && !s.limiter.allow("pair:"+remoteIP(r.RemoteAddr), 0.2, 5) {
+		writeError(w, http.StatusTooManyRequests, "rate", nil)
 		return
 	}
 	session, err := randomToken()
@@ -360,7 +395,23 @@ func (s *phoneServer) handlePair(w http.ResponseWriter, r *http.Request) {
 	}
 	p, name, path := s.pairingFor(r)
 	s.mu.Lock()
-	if p.token == "" || subtle.ConstantTimeCompare([]byte(payload.Token), []byte(p.token)) != 1 {
+	if byCode {
+		shown := p.code
+		status, code, wait := s.checkCodeLocked(p, payload.Code)
+		rotated := p.code != shown
+		if status != http.StatusOK {
+			s.mu.Unlock()
+			if rotated && s.notify != nil {
+				// Put the new code on the stage.
+				s.notify()
+			}
+			if wait > 0 {
+				w.Header().Set("Retry-After", strconv.Itoa(int(math.Ceil(wait.Seconds()))))
+			}
+			writeError(w, status, code, nil)
+			return
+		}
+	} else if p.token == "" || subtle.ConstantTimeCompare([]byte(payload.Token), []byte(p.token)) != 1 {
 		s.mu.Unlock()
 		writeError(w, http.StatusUnauthorized, "token", nil)
 		return
@@ -369,6 +420,47 @@ func (s *phoneServer) handlePair(w http.ResponseWriter, r *http.Request) {
 	s.mu.Unlock()
 	http.SetCookie(w, &http.Cookie{Name: name, Value: session, Path: path, HttpOnly: true, Secure: r.TLS != nil, SameSite: http.SameSiteStrictMode})
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+// checkCodeLocked compares a guest code and applies the wrong-code limit. On
+// failure it returns the HTTP status, the error code, and how long to wait.
+func (s *phoneServer) checkCodeLocked(p *pairing, code string) (int, string, time.Duration) {
+	now := time.Now()
+	if wait := p.lockedUntil.Sub(now); wait > 0 {
+		return http.StatusTooManyRequests, "tooManyTries", wait
+	}
+	if p.code == "" {
+		return http.StatusForbidden, "wrongCode", 0
+	}
+	if subtle.ConstantTimeCompare([]byte(code), []byte(p.code)) == 1 {
+		p.wrongCodes = 0
+		return http.StatusOK, "", 0
+	}
+	if p.wrongCodes == 0 || now.Sub(p.firstWrong) > wrongCodeWindow {
+		p.wrongCodes, p.firstWrong = 0, now
+	}
+	p.wrongCodes++
+	if p.wrongCodes < maxWrongCodes {
+		return http.StatusForbidden, "wrongCode", 0
+	}
+	p.wrongCodes = 0
+	p.lockedUntil = now.Add(codeLockout)
+	for guessed := p.code; p.code == guessed; {
+		p.code = randomCode()
+	}
+	return http.StatusTooManyRequests, "tooManyTries", codeLockout
+}
+
+func validCode(code string) bool {
+	if len(code) != 4 {
+		return false
+	}
+	for _, c := range []byte(code) {
+		if c < '0' || c > '9' {
+			return false
+		}
+	}
+	return true
 }
 
 func (s *phoneServer) handleState(w http.ResponseWriter, r *http.Request) {
@@ -960,7 +1052,13 @@ var phoneI18nKeys = []string{
 	"lyrics.noLyrics", "lyrics.offsetDecrease", "lyrics.offsetIncrease", "lyrics.offsetReset",
 	"settings.microphone.volume", "settings.microphone.reverb", "settings.microphone.popFilter", "settings.microphone.popFilterHint",
 	"stems.vocals", "stems.accompaniment",
+	"phone.connect.title", "phone.connect.body", "phone.connect.endedTitle", "phone.connect.endedBody", "phone.connect.code",
+	"phone.connect.wrongCode", "phone.connect.scanHint",
 }
+
+// phonePluralKeys are sent with every plural suffix the catalog has. The page
+// picks one with Intl.PluralRules.
+var phonePluralKeys = []string{"phone.connect.tooManyTries"}
 
 func (s *phoneServer) handleI18n(w http.ResponseWriter, r *http.Request) {
 	language := r.URL.Query().Get("lang")
@@ -978,6 +1076,13 @@ func (s *phoneServer) handleI18n(w http.ResponseWriter, r *http.Request) {
 	strings := map[string]string{}
 	for _, key := range phoneI18nKeys {
 		strings[key] = translator.T(key)
+	}
+	for _, key := range phonePluralKeys {
+		for _, category := range []string{"zero", "one", "two", "few", "many", "other"} {
+			if value := translator.T(key + "_" + category); value != key+"_"+category {
+				strings[key+"_"+category] = value
+			}
+		}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"language":  language,

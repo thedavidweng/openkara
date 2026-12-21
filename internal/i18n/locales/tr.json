@@ -1009,7 +1009,8 @@
       "startFailed": "Telefon kumandası başlatılamadı: {{error}}",
       "statusWaiting": "Açık · telefon bekleniyor",
       "statusConnected_one": "Açık · {{count}} telefon bağlı",
-      "statusConnected_other": "Açık · {{count}} telefon bağlı"
+      "statusConnected_other": "Açık · {{count}} telefon bağlı",
+      "guestCode": "Ya da bu kodu girin"
     }
   },
   "bootstrap": {
@@ -1302,6 +1303,17 @@
     "youtubeStage": "YouTube karaoke ekranı"
   },
   "phone": {
+    "connect": {
+      "body": "Sahnede gösterilen kodu girin.",
+      "code": "Eşleştirme kodu",
+      "endedBody": "Yeniden katılmak için sahnede gösterilen yeni kodu girin.",
+      "endedTitle": "Bu oturum sona erdi",
+      "scanHint": "Kodunuz yok mu? Sahnedeki QR kodunu kameranızla tarayın.",
+      "title": "OpenKara'ya bağlan",
+      "tooManyTries_one": "Çok fazla deneme yapıldı. {{count}} saniye sonra yeniden deneyin.",
+      "tooManyTries_other": "Çok fazla deneme yapıldı. {{count}} saniye sonra yeniden deneyin.",
+      "wrongCode": "Bu kod işe yaramadı. Sahnedeki kodu kontrol edip yeniden deneyin."
+    },
     "done": "Bitti",
     "exitFocus": "Odak modundan çık",
     "failed": "OpenKara bunu yapamadı: {{message}}",

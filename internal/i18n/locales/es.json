@@ -1013,7 +1013,8 @@
       "statusWaiting": "Activado · esperando un teléfono",
       "statusConnected_one": "Activado · {{count}} teléfono conectado",
       "statusConnected_many": "Activado · {{count}} teléfonos conectados",
-      "statusConnected_other": "Activado · {{count}} teléfonos conectados"
+      "statusConnected_other": "Activado · {{count}} teléfonos conectados",
+      "guestCode": "O ingresa este código"
     }
   },
   "bootstrap": {
@@ -1307,6 +1308,18 @@
     "youtubeStage": "Escenario de YouTube"
   },
   "phone": {
+    "connect": {
+      "body": "Ingresa el código que aparece en el escenario.",
+      "code": "Código de emparejamiento",
+      "endedBody": "Para volver a unirte, ingresa el nuevo código que aparece en el escenario.",
+      "endedTitle": "Esta sesión terminó",
+      "scanHint": "¿No tienes código? Escanea el código QR del escenario con la cámara.",
+      "title": "Conectar con OpenKara",
+      "tooManyTries_many": "Demasiados intentos. Vuelve a intentarlo en {{count}} segundos.",
+      "tooManyTries_one": "Demasiados intentos. Vuelve a intentarlo en {{count}} segundo.",
+      "tooManyTries_other": "Demasiados intentos. Vuelve a intentarlo en {{count}} segundos.",
+      "wrongCode": "Ese código no funcionó. Revisa el código en el escenario e inténtalo de nuevo."
+    },
     "done": "Listo",
     "exitFocus": "Salir del modo enfoque",
     "failed": "OpenKara no pudo hacerlo: {{message}}",
