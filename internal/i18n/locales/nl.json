@@ -1009,7 +1009,8 @@
       "startFailed": "Telefoonafstandsbediening kon niet starten: {{error}}",
       "statusWaiting": "Ingeschakeld · wachten op een telefoon",
       "statusConnected_one": "Ingeschakeld · {{count}} telefoon verbonden",
-      "statusConnected_other": "Ingeschakeld · {{count}} telefoons verbonden"
+      "statusConnected_other": "Ingeschakeld · {{count}} telefoons verbonden",
+      "guestCode": "Of voer deze code in"
     }
   },
   "bootstrap": {
@@ -1302,6 +1303,17 @@
     "youtubeStage": "YouTube-weergave"
   },
   "phone": {
+    "connect": {
+      "body": "Voer de code in die op het podium staat.",
+      "code": "Koppelcode",
+      "endedBody": "Voer de nieuwe code van het podium in om weer mee te doen.",
+      "endedTitle": "Deze sessie is beëindigd",
+      "scanHint": "Geen code? Scan de QR-code op het podium met je camera.",
+      "title": "Verbinden met OpenKara",
+      "tooManyTries_one": "Te veel pogingen. Probeer het over {{count}} seconde opnieuw.",
+      "tooManyTries_other": "Te veel pogingen. Probeer het over {{count}} seconden opnieuw.",
+      "wrongCode": "Die code werkte niet. Controleer de code op het podium en probeer het opnieuw."
+    },
     "done": "Klaar",
     "exitFocus": "Focusmodus verlaten",
     "failed": "OpenKara kon dat niet doen: {{message}}",

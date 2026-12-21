@@ -608,6 +608,14 @@ func TestPhoneI18nKeysExist(t *testing.T) {
 			t.Errorf("missing English phone key %s", key)
 		}
 	}
+	server, _ := testServer(t)
+	var body struct{ Strings map[string]string }
+	phoneGet(t, server.Client(), server.URL+"/api/i18n?lang=ru", &body)
+	for _, suffix := range []string{"one", "few", "many", "other"} {
+		if !strings.Contains(body.Strings["phone.connect.tooManyTries_"+suffix], "{{count}}") {
+			t.Errorf("phone strings lack the Russian %s plural", suffix)
+		}
+	}
 }
 
 func TestAccompanimentValueUsesStemMode(t *testing.T) {

@@ -1005,7 +1005,8 @@
       "enable": "スマートフォンの接続を許可",
       "startFailed": "スマホリモコンを開始できませんでした：{{error}}",
       "statusWaiting": "オン · スマートフォンの接続待ち",
-      "statusConnected_other": "オン · {{count}} 台接続中"
+      "statusConnected_other": "オン · {{count}} 台接続中",
+      "guestCode": "またはこのコードを入力"
     }
   },
   "bootstrap": {
@@ -1297,6 +1298,16 @@
     "youtubeStage": "YouTube 再生画面"
   },
   "phone": {
+    "connect": {
+      "body": "ステージに表示されているコードを入力してください。",
+      "code": "ペアリングコード",
+      "endedBody": "もう一度参加するには、ステージに表示されている新しいコードを入力してください。",
+      "endedTitle": "このセッションは終了しました",
+      "scanHint": "コードがない場合は、ステージの QR コードをカメラで読み取ってください。",
+      "title": "OpenKara に接続",
+      "tooManyTries_other": "試行回数が多すぎます。{{count}} 秒後にもう一度お試しください。",
+      "wrongCode": "このコードは使えませんでした。ステージのコードを確認して、もう一度お試しください。"
+    },
     "done": "完了",
     "exitFocus": "フォーカスモードを終了",
     "failed": "OpenKara で実行できませんでした: {{message}}",

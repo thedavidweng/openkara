@@ -1197,7 +1197,8 @@
       "startFailed": "Couldn't start Phone Remote: {{error}}",
       "statusWaiting": "On · waiting for a phone",
       "statusConnected_one": "On · {{count}} phone connected",
-      "statusConnected_other": "On · {{count}} phones connected"
+      "statusConnected_other": "On · {{count}} phones connected",
+      "guestCode": "Or enter this code"
     }
   },
   "bootstrap": {
@@ -1302,6 +1303,17 @@
     "title": "Song info"
   },
   "phone": {
+    "connect": {
+      "body": "Enter the code shown on the stage.",
+      "code": "Pairing code",
+      "endedBody": "To join again, enter the new code shown on the stage.",
+      "endedTitle": "This session has ended",
+      "scanHint": "No code? Scan the QR code on the stage with your camera.",
+      "title": "Connect to OpenKara",
+      "tooManyTries_one": "Too many tries. Try again in {{count}} second.",
+      "tooManyTries_other": "Too many tries. Try again in {{count}} seconds.",
+      "wrongCode": "That code didn’t work. Check the code on the stage and try again."
+    },
     "done": "Done",
     "exitFocus": "Exit focus mode",
     "failed": "OpenKara couldn't do that: {{message}}",

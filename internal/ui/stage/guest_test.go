@@ -42,9 +42,14 @@ func TestGuestQRHasItsOwnSpaceOnBothLyricsStages(t *testing.T) {
 				t.Fatal("trusted pairing alone put a code on stage")
 			}
 			status.GuestURL = "https://192.0.2.10:38475/guest/#stage-test"
+			status.GuestCode = "4821"
 			store.PhoneRemote.Set(status)
 			for range 3 {
 				tt.Frame()
+			}
+			// The compact badge has room for the QR only.
+			if tt.HasExactText("4821") != (tc.name != "compact") {
+				t.Error("pairing code shown on the wrong stage size")
 			}
 			badge, ok := tt.Find(label)
 			if !ok || badge.W < 90 || badge.H != badge.W || badge.X < 0 || badge.Y < 0 ||
@@ -65,6 +70,12 @@ func TestGuestQRHasItsOwnSpaceOnBothLyricsStages(t *testing.T) {
 			tt.Advance(time.Second)
 			if moved, ok := tt.Find(label); !ok || moved != badge {
 				t.Error("QR moved as the lyrics advanced")
+			}
+			status.GuestCode = "0937"
+			store.PhoneRemote.Set(status)
+			tt.Advance(time.Second)
+			if tc.name != "compact" && (!tt.HasExactText("0937") || !tt.HasExactText("Or enter this code")) {
+				t.Error("stage kept the old pairing code")
 			}
 			store.Services.I18n.SetLocale("zh-CN")
 			store.Locale.Set("zh-CN")

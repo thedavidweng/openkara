@@ -5,7 +5,7 @@ const { readFileSync } = require("node:fs");
 
 let step = "open browser";
 async function main() {
-  const { guest, trusted } = JSON.parse(readFileSync(0, "utf8"));
+  const { guest, trusted, code } = JSON.parse(readFileSync(0, "utf8"));
   const browser = await chromium.launch({ executablePath: process.env.OPENKARA_TEST_CHROMIUM });
   try {
     const context = await browser.newContext({
@@ -108,6 +108,26 @@ async function main() {
     await page.locator("#queue-list .item").first().locator("button:visible").nth(2).waitFor();
     await page.locator('[data-tab="now"]').click();
     await page.locator("#play-pause").waitFor();
+    // A home-screen icon opens the guest page without the link's token or a cookie.
+    step = "connect with the stage code";
+    const fresh = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true });
+    const phone = await fresh.newPage();
+    phone.setDefaultTimeout(4000);
+    await phone.goto(guest.split("#")[0]);
+    await phone.locator("#code").waitFor();
+    if (await phone.locator("#shell:visible").count()) throw Error();
+    await phone.locator("#code").pressSequentially(String((Number(code) + 1) % 10000).padStart(4, "0"));
+    await phone.locator("#connect-error").waitFor();
+    if (await phone.locator("#code").inputValue()) throw Error();
+    await phone.locator("#code").pressSequentially(code);
+    await phone.locator(".seg").waitFor();
+    await phone.locator("#play-pause").waitFor();
+    if (await phone.locator("#connect:visible").count()) throw Error();
+    step = "show ended session";
+    await fresh.clearCookies();
+    await phone.reload();
+    await phone.locator("#code").waitFor();
+    if (await phone.locator("#connect-title").textContent() !== "This session has ended") throw Error();
   } finally {
     await browser.close();
   }

@@ -274,6 +274,10 @@ func lyricsStage(store *appstate.Store, theme uikit.Theme, audience bool) {
 				ui.Show(func() bool { return !compact() }, func() {
 					ui.Text(store.TD("settings.phoneRemote.guestRequests")).Style(style.FontSize(12), style.FontWeight(style.Semibold), style.TextAlign(style.Center), style.TextColor(style.Hex("#151515")), style.Padding(0, 6, 8, 6), style.Wrap(true))
 				})
+				ui.Show(func() bool { return !compact() && store.PhoneRemote.Get().GuestCode != "" }, func() {
+					ui.Text(store.TD("settings.phoneRemote.guestCode")).Style(style.FontSize(11), style.TextAlign(style.Center), style.TextColor(style.Hex("#55555c")), style.Padding(0, 6, 0, 6), style.Wrap(true))
+					ui.Text(func() string { return store.PhoneRemote.Get().GuestCode }).Style(style.FontSize(30), style.FontWeight(style.Bold), style.FontFeatures("tnum"), style.LetterSpacing(2), style.TextAlign(style.Center), style.TextColor(style.Hex("#151515")), style.Padding(0, 6, 8, 6))
+				})
 			})
 		})
 	})
