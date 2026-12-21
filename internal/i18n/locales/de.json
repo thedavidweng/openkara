@@ -989,6 +989,21 @@
     },
     "more": "Mehr",
     "phoneRemote": {
+      "guestScan": "Scannen und einen Song wünschen",
+      "guestRequests": "Gästewünsche",
+      "guestDescription": "Gäste im selben WLAN können den Code auf der Liedtextanzeige scannen und Songs zur Warteschlange hinzufügen.",
+      "guestPermission": "Gästerechte",
+      "guestControlDescription": "Mit voller Steuerung können alle Gäste sofort die Wiedergabe und die Warteschlange steuern.",
+      "requestsOnly": "Nur Wünsche",
+      "fullControl": "Volle Steuerung",
+      "guestSaveFailed": "Die Änderung ist aktiv, konnte aber nicht für das nächste Mal gespeichert werden.",
+      "guestHideSaveFailed": "Der QR-Code ist ausgeblendet, aber das konnte nicht gespeichert werden. Er kann nach einem Neustart wieder angezeigt werden.",
+      "showGuestQR": "Gäste-QR-Code zeigen",
+      "hideGuestQR": "Gäste-QR-Code ausblenden",
+      "endGuestSession": "Gästesitzung beenden",
+      "guestHidden": "Der QR-Code wird auf der Bühne nicht mehr angezeigt. Gäste, die bereits beigetreten sind, können weiterhin Songs wünschen.",
+      "guestEnded": "Die Verbindung zu den Gästen wurde getrennt. Zeige den Gäste-QR-Code, um eine neue Sitzung zu starten.",
+      "guestStartFailed": "Der Gäste-QR-Code kann nicht angezeigt werden. Verbinde dich mit einem lokalen Netzwerk und versuche es erneut.",
       "description": "Scannen, um am Handy Songs zu wählen, die Wiedergabe zu steuern oder zu singen.",
       "enable": "Smartphones verbinden lassen",
       "startFailed": "Smartphone-Fernbedienung konnte nicht starten: {{error}}",
@@ -1287,9 +1302,11 @@
     "youtubeStage": "YouTube-Wiedergabebereich"
   },
   "phone": {
+    "done": "Fertig",
+    "exitFocus": "Fokusmodus beenden",
     "failed": "OpenKara konnte das nicht ausführen: {{message}}",
-    "followComputer": "Wie der Computer",
-    "language": "Sprache",
+    "focus": "Auf Songtext fokussieren",
+    "lastSong": "Das ist der letzte Song.",
     "libraryEmpty": "Keine Songs in der Bibliothek",
     "lost": "Verbindung zu OpenKara verloren. Verbinde neu…",
     "lyrics": "Songtext",
@@ -1317,19 +1334,26 @@
       "stop": "Singen beenden",
       "tapStop": "Zum Beenden erneut tippen"
     },
+    "nameHint": "Wird auf der Bühne angezeigt, wenn du dran bist.",
     "noToken": "Dieser Link enthält keinen Kopplungscode. Scanne den QR-Code in OpenKara erneut.",
     "nothingPlaying": "Es läuft nichts",
+    "nowPlaying": "Läuft gerade",
     "playNext": "Als Nächstes abspielen",
-    "remove": "Aus Warteschlange entfernen",
+    "position": "Platz {{position}}",
+    "queued": "In der Warteschlange",
+    "requestNamed": "„{{title}}“ wünschen",
+    "requestSong": "Titel wünschen",
     "requested": "„{{title}}“ hinzugefügt",
-    "searchLibrary": "Bibliothek durchsuchen",
     "sound": "Klang",
     "tab": {
       "browse": "Titel",
       "mic": "Mikro",
-      "now": "Läuft",
       "queue": "Warteschlange"
     },
-    "tabs": "Bereiche"
+    "tabs": "Bereiche",
+    "upNextIn": "Als Nächstes in {{time}}",
+    "wait": "in etwa {{minutes}} Min.",
+    "yourName": "Dein Name",
+    "yourTurn": "Du bist dran"
   }
 }

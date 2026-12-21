@@ -3,47 +3,75 @@
 
   const $ = (id) => document.getElementById(id);
   const els = {
-    language: $("language"), banner: $("banner"), toast: $("toast"),
-    emptyNow: $("empty-now"), nowPlaying: $("now-playing"), nowArt: $("now-art"), nowTitle: $("now-title"), nowArtist: $("now-artist"),
-    seek: $("seek"), position: $("position"), duration: $("duration"), playPause: $("play-pause"), playIcon: $("play-icon"), next: $("next"),
-    lyricsList: $("lyrics-list"), lyricsOffset: $("lyrics-offset"), offsetValue: $("offset-value"),
-    volume: $("volume"), volumeValue: $("volume-value"), stemControls: $("stem-controls"), vocals: $("vocals"), vocalsValue: $("vocals-value"),
-    accompaniment: $("accompaniment"), accompanimentValue: $("accompaniment-value"), pitchValue: $("pitch-value"), tempoValue: $("tempo-value"),
-    search: $("search"), singerRow: $("singer-row"), singer: $("singer"), searchStatus: $("search-status"), results: $("results"),
-    queueList: $("queue-list"), queueBadge: $("queue-badge"), micToggle: $("mic-toggle"), micIcon: $("mic-icon"), micMeter: $("mic-meter"),
-    micTitle: $("mic-title"), micStatus: $("mic-status"), micKeepOpen: $("mic-keep-open"), micGain: $("mic-gain"), micGainValue: $("mic-gain-value"),
-    micReverb: $("mic-reverb"), micReverbValue: $("mic-reverb-value"), popFilter: $("pop-filter"),
-    miniPlayer: $("mini-player"), miniOpen: $("mini-open"), miniTitle: $("mini-title"), miniPlay: $("mini-play"), miniNext: $("mini-next"),
+    shell: $("shell"), banner: $("banner"), toast: $("toast"), scrim: $("scrim"), seg: document.querySelector(".seg"),
+    songRow: $("song-row"), emptyNow: $("empty-now"), nowArt: $("now-art"), nowTitle: $("now-title"), nowArtist: $("now-artist"),
+    lyricsList: $("lyrics-list"), dock: $("dock"), bar: $("bar"), barFill: $("bar-fill"), seek: $("seek"),
+    dockInfo: $("dock-info"), dockSub: $("dock-sub"), dockNext: $("dock-next"), requestOpen: $("request-open"), playPause: $("play-pause"), next: $("next"),
+    focusEnter: $("focus-enter"), focusExit: $("focus-exit"), focusFill: $("focus-fill"), focusTitle: $("focus-title"), focusRemaining: $("focus-remaining"),
+    soundOpen: $("sound-open"), soundSheet: $("sound-sheet"), soundDone: $("sound-done"), soundTitle: $("sound-title"),
+    lyricsOffset: $("lyrics-offset"), offsetValue: $("offset-value"), offsetReset: $("offset-reset"),
+    volume: $("volume"), stemControls: $("stem-controls"), vocals: $("vocals"), accompaniment: $("accompaniment"),
+    pitchValue: $("pitch-value"), pitchReset: $("pitch-reset"), tempoValue: $("tempo-value"), tempoReset: $("tempo-reset"),
+    search: $("search"), searchStatus: $("search-status"), results: $("results"),
+    queueNow: $("queue-now"), queueArt: $("queue-art"), queueNowTitle: $("queue-now-title"), queuePlay: $("queue-play"), queueNext: $("queue-next"), queueFill: $("queue-fill"),
+    queueList: $("queue-list"), queueBadge: $("queue-badge"),
+    requestSheet: $("request-sheet"), requestArt: $("request-art"), requestTitle: $("request-title"), requestMeta: $("request-meta"), singer: $("singer"),
+    requestTurn: $("request-turn"), requestAdd: $("request-add"), requestNext: $("request-next"), requestCancel: $("request-cancel"),
+    micToggle: $("mic-toggle"), micStage: document.querySelector(".mic-stage"), micMeter: $("mic-meter"), micTitle: $("mic-title"), micStatus: $("mic-status"),
+    micGain: $("mic-gain"), micReverb: $("mic-reverb"), popFilter: $("pop-filter"),
   };
 
+  const svg = (body, solid) => `<svg viewBox="0 0 24 24" aria-hidden="true"${solid ? ' class="solid"' : ""}>${body}</svg>`;
   const icons = {
-    play: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>',
-    pause: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 5h4v14H6zm8 0h4v14h-4z"/></svg>',
-    mic: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15a4 4 0 0 0 4-4V6a4 4 0 1 0-8 0v5a4 4 0 0 0 4 4zm7-4a7 7 0 0 1-14 0H3a9 9 0 0 0 8 8.94V23h2v-3.06A9 9 0 0 0 21 11h-2z"/></svg>',
+    play: svg('<path d="M8 5v14l11-7z"/>', true),
+    pause: svg('<rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/>', true),
+    next: svg('<path d="M6 5.5v13l9-6.5z"/><rect x="16.5" y="5" width="2.5" height="14" rx="1"/>', true),
+    playNow: svg('<path d="M8 5v14l11-7z"/>'),
+    mic: svg('<rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/>'),
+    note: svg('<path d="M9 18V6l10-2v12"/><circle cx="7" cy="18" r="2.5"/><circle cx="17" cy="16" r="2.5"/>'),
+    sliders: svg('<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>'),
+    expand: svg('<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>'),
+    collapse: svg('<path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"/>'),
+    plus: svg('<path d="M12 5v14M5 12h14"/>'),
+    minus: svg('<path d="M5 12h14"/>'),
+    search: svg('<circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.2-4.2"/>'),
+    check: svg('<path d="M5 12.5l4.5 4.5L19 7.5"/>'),
+    up: svg('<path d="M12 19V5M6 11l6-6 6 6"/>'),
+    close: svg('<path d="M6 6l12 12M18 6L6 18"/>'),
+    reset: svg('<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/>'),
   };
 
+  const singerKey = "openkara.phone.singer";
   const pairingToken = decodeURIComponent(location.hash.slice(1) || "");
+  const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
+  const tabs = ["now", "browse", "queue", "mic"];
+  const durations = new Map();
   let strings = {};
-  let languages = [];
   let snapshot = null;
   let receivedAt = 0;
   let eventSource = null;
   let activeTab = "now";
   let searchTimer = 0;
   let searchLoaded = false;
+  let searchSequence = 0;
   let queueSignature = "";
   let lyricsSignature = "";
   let activeLyric = -2;
   let bannerTimer = 0;
   let toastTimer = 0;
 
+  let openSheet = null;
+  let sheetOpener = null;
+  let requestedSong = null;
+  let focusActive = false;
+  let focusTimer = 0;
+  let focusWake = null;
+
   let micSession = null;
   let micPhase = "idle";
   let micMessage = null;
   let micFailed = false;
   let localPeak = 0;
-  let loadedLanguage = "";
-  let searchSequence = 0;
 
   function t(key, vars = {}) {
     let value = strings[key] || key.split(".").pop() || key;
@@ -58,6 +86,10 @@
     const total = Math.floor(ms / 1000);
     const minutes = Math.floor(total / 60);
     return `${minutes}:${String(total % 60).padStart(2, "0")}`;
+  }
+
+  function hasControls() {
+    return document.body.classList.contains("trusted") || document.body.classList.contains("guest-control");
   }
 
   function currentPosition() {
@@ -81,13 +113,21 @@
   function showToast(message) {
     clearTimeout(toastTimer);
     els.toast.textContent = message;
-    els.toast.hidden = false;
-    toastTimer = setTimeout(() => { els.toast.hidden = true; }, 2200);
+    els.toast.classList.add("show");
+    toastTimer = setTimeout(() => els.toast.classList.remove("show"), 2200);
   }
+
+  // Player states a host reaches in normal use read as plain sentences.
+  const errorMessages = { queueEmpty: "phone.lastSong", noTrack: "phone.nothingPlaying" };
 
   async function parseError(response) {
     try {
       const data = await response.json();
+      if (errorMessages[data.error]) {
+        const error = new Error(t(errorMessages[data.error]));
+        error.localized = true;
+        return error;
+      }
       return new Error(data.message || data.error || response.statusText);
     } catch {
       return new Error(response.statusText || `HTTP ${response.status}`);
@@ -108,64 +148,64 @@
   }
 
   function action(promise) {
-    promise.catch((error) => showBanner(t("phone.failed", { message: error.message }), true));
+    promise.catch((error) => showBanner(error.localized ? error.message : t("phone.failed", { message: error.message }), true));
   }
 
-  function preferredLanguage() {
-    const saved = localStorage.getItem("openkara.phone.lang") || "follow";
-    if (saved !== "follow") return saved;
-    return snapshot?.language || "";
+  // The page follows the browser's language list, matched against the app's locales.
+  function pickLanguage(codes) {
+    const byLower = new Map(codes.map((code) => [code.toLowerCase(), code]));
+    for (const tag of navigator.languages?.length ? navigator.languages : [navigator.language || ""]) {
+      const lower = tag.toLowerCase();
+      if (byLower.has(lower)) return byLower.get(lower);
+      const base = lower.split("-")[0];
+      if (base === "zh") return /hant|-tw|-hk|-mo/.test(lower) ? "zh-TW" : "zh-CN";
+      if (byLower.has(base)) return byLower.get(base);
+      const regional = codes.find((code) => code.toLowerCase().startsWith(`${base}-`));
+      if (regional) return regional;
+    }
+    return "en";
+  }
+
+  async function fetchI18n(language) {
+    const response = await fetch(`api/i18n?lang=${encodeURIComponent(language)}`);
+    return response.ok ? response.json() : null;
   }
 
   async function loadI18n() {
-    const wanted = preferredLanguage();
-    const query = wanted ? `?lang=${encodeURIComponent(wanted)}` : "";
-    const response = await fetch(`/api/i18n${query}`);
-    if (!response.ok) return;
-    const data = await response.json();
+    let data = await fetchI18n("en");
+    if (!data) return;
+    const wanted = pickLanguage((data.languages || []).map((language) => language.code));
+    if (wanted !== "en") data = (await fetchI18n(wanted)) || data;
     strings = data.strings || {};
-    languages = data.languages || [];
-    loadedLanguage = data.language || wanted || "en";
-    document.documentElement.lang = loadedLanguage;
-    renderLanguageSelect();
+    document.documentElement.lang = data.language || "en";
     applyStaticI18n();
-  }
-
-  function renderLanguageSelect() {
-    const saved = localStorage.getItem("openkara.phone.lang") || "follow";
-    els.language.textContent = "";
-    const follow = document.createElement("option");
-    follow.value = "follow";
-    follow.textContent = t("phone.followComputer");
-    els.language.append(follow);
-    for (const language of languages) {
-      const option = document.createElement("option");
-      option.value = language.code;
-      option.textContent = language.native_name || language.code;
-      els.language.append(option);
-    }
-    els.language.value = saved;
   }
 
   function applyStaticI18n() {
     document.querySelectorAll("[data-i18n]").forEach((node) => { node.textContent = t(node.dataset.i18n); });
-    document.querySelectorAll("[data-i18n-placeholder]").forEach((node) => { node.placeholder = t(node.dataset.i18nPlaceholder); });
     document.querySelectorAll("[data-i18n-aria-label]").forEach((node) => { node.setAttribute("aria-label", t(node.dataset.i18nAriaLabel)); });
     els.seek.setAttribute("aria-label", t("player.seek"));
     els.next.setAttribute("aria-label", t("player.next"));
-    els.miniNext.setAttribute("aria-label", t("player.next"));
-    els.micIcon.innerHTML = icons.mic;
+    els.queueNext.setAttribute("aria-label", t("player.next"));
     render();
   }
 
   async function pairIfNeeded() {
     if (pairingToken) {
-      await post("/api/pair", { token: pairingToken }, false);
+      await post("api/pair", { token: pairingToken }, false);
       history.replaceState(null, "", location.pathname);
       return true;
     }
-    const response = await fetch("/api/state");
+    const response = await fetch("api/state");
     return response.ok;
+  }
+
+  function setPlayIcons(playing) {
+    const label = playing ? t("player.pause") : t("player.play");
+    for (const button of [els.playPause, els.queuePlay]) {
+      button.innerHTML = playing ? icons.pause : icons.play;
+      button.setAttribute("aria-label", label);
+    }
   }
 
   function applyTick(tick) {
@@ -184,49 +224,60 @@
       snapshot.now.positionMs = tick.positionMs;
       snapshot.now.playing = tick.playing;
       snapshot.now.tempo = tick.tempo;
-      if (playingChanged) {
-        els.playIcon.innerHTML = snapshot.now.playing ? icons.pause : icons.play;
-        els.playPause.setAttribute("aria-label", snapshot.now.playing ? t("player.pause") : t("player.play"));
-        renderMini();
-      }
-      if (tempoChanged) {
-        els.tempoValue.textContent = `${(snapshot.now.tempo || 1).toFixed(2)}×`;
-      }
+      if (playingChanged) setPlayIcons(snapshot.now.playing);
+      if (tempoChanged) renderStepperValues();
       renderClock();
     }
   }
 
   function connectEvents() {
     if (eventSource) eventSource.close();
-    eventSource = new EventSource("/api/events");
+    eventSource = new EventSource("api/events");
     eventSource.onmessage = (event) => {
-      const previousLanguage = snapshot?.language;
       snapshot = JSON.parse(event.data);
+      document.body.classList.toggle("trusted", snapshot.guest === false);
+      document.body.classList.toggle("guest-control", snapshot.guest && snapshot.guestFullControl);
       receivedAt = performance.now();
       showBanner(null);
-      const saved = localStorage.getItem("openkara.phone.lang") || "follow";
-      if (saved === "follow" && snapshot.language && snapshot.language !== loadedLanguage && snapshot.language !== previousLanguage) {
-        void loadI18n();
-      }
       render();
     };
     eventSource.addEventListener("tick", (event) => {
       applyTick(JSON.parse(event.data));
     });
-    eventSource.onerror = () => showBanner(t("phone.lost"));
+    eventSource.onerror = connectionLost;
   }
+
+  function connectionLost() {
+    // Wait for a fresh server snapshot before restoring guest controls.
+    document.body.classList.remove("guest-control");
+    showBanner(t("phone.lost"));
+  }
+
+  // An idle EventSource can stay open while a phone goes offline. Discard
+  // it so a buffered event cannot reinstate the old permission on return.
+  window.addEventListener("offline", () => {
+    if (!snapshot?.guest) return;
+    eventSource?.close();
+    eventSource = null;
+    connectionLost();
+  });
+  window.addEventListener("online", () => {
+    if (snapshot?.guest && !eventSource) connectEvents();
+  });
 
   function setTab(tab) {
     activeTab = tab;
-    document.querySelectorAll(".tabs button").forEach((button) => {
+    document.body.dataset.tab = tab;
+    els.seg.style.setProperty("--i", String(tabs.indexOf(tab)));
+    document.querySelectorAll(".seg button").forEach((button) => {
       if (button.dataset.tab === tab) button.setAttribute("aria-current", "page");
       else button.removeAttribute("aria-current");
     });
-    for (const name of ["now", "browse", "queue", "mic"]) {
+    for (const name of tabs) {
       $(`panel-${name}`).hidden = name !== tab;
     }
     if (tab === "browse" && !searchLoaded) searchLibrary();
-    renderMini();
+    if (tab === "now") requestAnimationFrame(() => centerActive("auto"));
   }
 
   function setRangeFill(input) {
@@ -234,7 +285,7 @@
     const max = Number(input.max || 1);
     const value = Number(input.value || 0);
     const percent = max > min ? ((value - min) / (max - min)) * 100 : 0;
-    input.style.setProperty("--fill", `${Math.max(0, Math.min(100, percent))}%`);
+    input.style.setProperty("--fill-width", `${Math.max(0, Math.min(100, percent))}%`);
   }
 
   function setRange(input, value, text) {
@@ -248,45 +299,81 @@
 
   function percent(value) { return `${Math.round((value || 0) * 100)}%`; }
 
+  function setCover(image, songId) {
+    if (image.dataset.song === songId) return;
+    image.dataset.song = songId;
+    image.removeAttribute("src");
+    image.onerror = () => image.removeAttribute("src");
+    image.src = `api/art/${encodeURIComponent(songId)}`;
+  }
+
+  function renderStepperValues() {
+    const now = snapshot?.now;
+    if (!now) return;
+    els.pitchValue.textContent = now.pitch > 0 ? `+${now.pitch}` : String(now.pitch);
+    els.pitchReset.hidden = !now.pitch;
+    els.tempoValue.textContent = `${(now.tempo || 1).toFixed(2)}×`;
+    els.tempoReset.hidden = Math.abs((now.tempo || 1) - 1) < 0.005;
+  }
+
   function renderNow() {
     const now = snapshot?.now || null;
     els.emptyNow.hidden = !!now;
-    els.nowPlaying.hidden = !now;
-    if (!now) return;
+    els.songRow.hidden = !now;
+    els.lyricsList.hidden = !now;
+    els.dock.hidden = !now && hasControls();
+    els.bar.hidden = !now;
+    els.dockInfo.hidden = !now;
+    els.queueNow.hidden = !now;
+    if (!now) {
+      if (openSheet === els.soundSheet) hideSheet();
+      if (focusActive) exitFocus();
+      return;
+    }
     els.nowTitle.textContent = now.title || "";
     els.nowArtist.textContent = now.artist || t("common.unknownArtist");
-    const cover = `/api/art/${encodeURIComponent(now.songId)}`;
-    els.nowArt.onerror = () => els.nowArt.removeAttribute("src");
-    if (els.nowArt.dataset.song !== now.songId) {
-      els.nowArt.dataset.song = now.songId;
-      els.nowArt.src = cover;
-    }
+    els.queueNowTitle.textContent = now.title || "";
+    setCover(els.nowArt, now.songId);
+    setCover(els.queueArt, now.songId);
     const duration = Math.max(now.durationMs || 0, 1);
     els.seek.max = String(duration);
     if (document.activeElement !== els.seek) {
       els.seek.value = String(Math.min(currentPosition(), duration));
       setRangeFill(els.seek);
     }
-    els.duration.textContent = fmtTime(now.durationMs || 0);
-    els.playIcon.innerHTML = now.playing ? icons.pause : icons.play;
-    els.playPause.setAttribute("aria-label", now.playing ? t("player.pause") : t("player.play"));
+    setPlayIcons(now.playing);
     setRange(els.volume, now.volume, percent(now.volume));
     els.stemControls.hidden = !now.stems;
     setRange(els.vocals, now.vocals, percent(now.vocals));
     setRange(els.accompaniment, now.accompaniment, percent(now.accompaniment));
-    els.pitchValue.textContent = now.pitch > 0 ? `+${now.pitch}` : String(now.pitch);
-    els.tempoValue.textContent = `${(now.tempo || 1).toFixed(2)}×`;
+    renderStepperValues();
+    renderClock();
   }
 
   function renderClock() {
     const now = snapshot?.now;
     if (!now) return;
     const position = currentPosition();
-    els.position.textContent = fmtTime(position);
+    const duration = now.durationMs || 0;
+    const progress = duration ? Math.min(position / duration, 1) : 0;
     if (document.activeElement !== els.seek) {
       els.seek.value = String(Math.min(position, Number(els.seek.max || 1)));
       setRangeFill(els.seek);
     }
+    for (const fill of [els.barFill, els.queueFill, els.focusFill]) fill.style.setProperty("--progress", progress.toFixed(4));
+    els.bar.setAttribute("aria-valuemax", String(Math.round(duration / 1000)));
+    els.bar.setAttribute("aria-valuenow", String(Math.round(position / 1000)));
+    const next = snapshot.queue?.[0];
+    if (next) {
+      els.dockSub.textContent = t("phone.upNextIn", { time: fmtTime((duration - position) / (now.tempo || 1)) });
+      els.dockNext.textContent = [next.title, next.singer].filter(Boolean).join(" · ");
+    } else {
+      els.dockSub.textContent = duration ? `${fmtTime(position)} / ${fmtTime(duration)}` : fmtTime(position);
+      els.dockNext.textContent = "";
+    }
+    els.dockNext.hidden = !next;
+    els.focusTitle.textContent = [now.title, now.artist].filter(Boolean).join(" · ");
+    els.focusRemaining.textContent = duration ? `-${fmtTime(duration - position)}` : "";
     updateLyricActive(position);
   }
 
@@ -304,6 +391,7 @@
     lyricsSignature = signature;
     activeLyric = -2;
     els.lyricsList.textContent = "";
+    els.lyricsList.classList.toggle("empty", !lines.length);
     if (!lines.length) {
       const empty = document.createElement("p");
       empty.className = "no-lyrics";
@@ -314,7 +402,7 @@
         const row = document.createElement("p");
         row.className = "lyric-line";
         row.dataset.line = String(index);
-        row.textContent = line.text || "♪";
+        row.textContent = line.text || "…";
         if (line.roman) {
           const roman = document.createElement("span");
           roman.className = "lyric-roman";
@@ -325,7 +413,20 @@
       }
     }
     els.lyricsOffset.hidden = !lyrics;
-    els.offsetValue.textContent = lyrics ? `${lyrics.offsetMs >= 0 ? "+" : ""}${(lyrics.offsetMs / 1000).toFixed(1)}s` : "0.0s";
+    const offset = lyrics?.offsetMs || 0;
+    els.offsetValue.textContent = `${offset >= 0 ? "+" : ""}${(offset / 1000).toFixed(1)}s`;
+    els.offsetReset.hidden = !offset;
+  }
+
+  function centerActive(behavior) {
+    const row = els.lyricsList.querySelector(".lyric-line.active");
+    const listBox = els.lyricsList.getBoundingClientRect();
+    if (!row || !listBox.height) return;
+    const rowBox = row.getBoundingClientRect();
+    els.lyricsList.scrollTo({
+      top: els.lyricsList.scrollTop + rowBox.top - listBox.top - listBox.height / 2 + rowBox.height / 2,
+      behavior,
+    });
   }
 
   function updateLyricActive(position) {
@@ -339,59 +440,52 @@
       else break;
     }
     if (current === activeLyric) return;
+    const first = activeLyric === -2;
     activeLyric = current;
     els.lyricsList.querySelectorAll(".lyric-line").forEach((row) => {
-      row.classList.toggle("active", Number(row.dataset.line) === current);
+      const index = Number(row.dataset.line);
+      row.classList.toggle("active", index === current);
+      row.classList.toggle("past", index < current);
     });
-    if (current >= 0) {
-      const row = els.lyricsList.querySelector(`[data-line="${current}"]`);
-      if (row) {
-        const rowBox = row.getBoundingClientRect();
-        const listBox = els.lyricsList.getBoundingClientRect();
-        els.lyricsList.scrollTo({
-          top: els.lyricsList.scrollTop + rowBox.top - listBox.top - listBox.height / 2 + rowBox.height / 2,
-          behavior: "smooth",
-        });
-      }
-    }
+    centerActive(first || reducedMotion.matches ? "auto" : "smooth");
   }
 
   function rowArt(cover) {
     const art = document.createElement("span");
-    art.className = "song-art";
+    art.className = "art";
+    const placeholder = document.createElement("i");
+    placeholder.innerHTML = icons.note;
+    art.append(placeholder);
     if (cover) {
       const image = document.createElement("img");
       image.alt = "";
       image.loading = "lazy";
-      image.onerror = () => { image.remove(); art.textContent = "♪"; };
+      image.onerror = () => image.remove();
       image.src = cover;
       art.append(image);
-    } else {
-      art.textContent = "♪";
     }
     return art;
   }
 
   function rowMeta(title, artist, extra) {
     const meta = document.createElement("span");
-    meta.className = "row-meta";
-    const titleNode = document.createElement("span");
-    titleNode.className = "row-title";
+    meta.className = "meta";
+    const titleNode = document.createElement("div");
+    titleNode.className = "title";
     titleNode.textContent = title || "";
-    const sub = document.createElement("span");
-    sub.className = "row-sub";
+    const sub = document.createElement("div");
+    sub.className = "sub";
     sub.textContent = [artist || t("common.unknownArtist"), extra].filter(Boolean).join(" · ");
     meta.append(titleNode, sub);
     return meta;
   }
 
-  function actionButton(label, className, onClick, text) {
+  function iconButton(label, icon, className, onClick) {
     const button = document.createElement("button");
     button.type = "button";
-    button.className = `icon-action ${className || ""}`;
+    button.className = `round ${className || ""}`;
     button.setAttribute("aria-label", label);
-    button.title = label;
-    button.textContent = text;
+    button.innerHTML = icon;
     button.addEventListener("click", onClick);
     return button;
   }
@@ -399,25 +493,38 @@
   function renderResults(results) {
     els.results.textContent = "";
     for (const song of results || []) {
-      const row = document.createElement("div");
-      row.className = "song-row";
-      const actions = document.createElement("span");
-      actions.className = "row-actions";
-      actions.append(
-        actionButton(t("library.addToQueue"), "primary", () => requestSong(song, false), "+"),
-        actionButton(t("phone.playNext"), "", () => requestSong(song, true), "↥"),
-      );
-      row.append(rowArt(song.cover), rowMeta(song.title, song.artist, fmtTime(song.durationMs)), actions);
+      durations.set(song.id, song.durationMs || 0);
+      const row = document.createElement("li");
+      row.className = "item";
+      row.dataset.song = song.id;
+      const slot = document.createElement("span");
+      slot.className = "slot";
+      slot.append(iconButton(t("phone.requestNamed", { title: song.title }), icons.plus, "accent", () => openRequest(song)));
+      row.append(rowArt(song.cover), rowMeta(song.title, song.artist, fmtTime(song.durationMs)), slot);
       els.results.append(row);
     }
+    markQueued();
   }
 
-  function requestSong(song, playNext) {
-    const singer = els.singer.value.trim();
-    localStorage.setItem("openkara.phone.singer", els.singer.value);
-    action(post("/api/request", { songId: song.id, singer, playNext }).then(() => {
-      showToast(playNext ? t("phone.playNext") : t("phone.requested", { title: song.title }));
-    }));
+  function markQueued() {
+    const queued = new Set((snapshot?.queue || []).map((item) => item.songId));
+    els.results.querySelectorAll(".item").forEach((row) => {
+      const slot = row.querySelector(".slot");
+      const isQueued = queued.has(row.dataset.song);
+      if (isQueued === Boolean(slot.querySelector(".queued"))) return;
+      if (isQueued) {
+        const badge = document.createElement("span");
+        badge.className = "queued";
+        badge.innerHTML = `${icons.check}${t("phone.queued")}`;
+        slot.replaceChildren(badge);
+      } else {
+        slot.replaceChildren(iconButton(t("phone.requestNamed", { title: row.querySelector(".title").textContent }), icons.plus, "accent", () => openRequest(songOfRow(row))));
+      }
+    });
+  }
+
+  function songOfRow(row) {
+    return { id: row.dataset.song, title: row.querySelector(".title").textContent, subtitle: row.querySelector(".sub").textContent, cover: row.querySelector("img")?.getAttribute("src") || "" };
   }
 
   async function searchLibrary() {
@@ -426,7 +533,7 @@
     searchLoaded = true;
     els.searchStatus.textContent = t("common.loading");
     try {
-      const response = await fetch(`/api/search?q=${encodeURIComponent(query)}`);
+      const response = await fetch(`api/search?q=${encodeURIComponent(query)}`);
       if (!response.ok) throw await parseError(response);
       const data = await response.json();
       if (sequence !== searchSequence) return;
@@ -437,63 +544,58 @@
     }
   }
 
+  function savedName() { return (localStorage.getItem(singerKey) || "").trim(); }
+
   function renderQueue() {
     const queue = snapshot?.queue || [];
-    const signature = JSON.stringify(queue);
+    const mine = savedName().toLowerCase();
+    const signature = JSON.stringify([queue, mine]);
     els.queueBadge.hidden = queue.length === 0;
     els.queueBadge.textContent = String(queue.length);
     if (signature === queueSignature) return;
     queueSignature = signature;
+    markQueued();
     els.queueList.textContent = "";
     if (!queue.length) {
-      const empty = document.createElement("p");
-      empty.className = "empty-state";
+      const empty = document.createElement("li");
+      empty.className = "list-status";
       empty.textContent = t("queue.empty");
       els.queueList.append(empty);
       return;
     }
     queue.forEach((item, index) => {
-      const row = document.createElement("div");
-      row.className = "queue-row";
+      const row = document.createElement("li");
+      row.className = "item";
+      if (mine && (item.singer || "").toLowerCase() === mine) row.classList.add("mine");
+      const number = document.createElement("span");
+      number.className = "n";
+      number.textContent = String(index + 1);
       const actions = document.createElement("span");
-      actions.className = "row-actions";
-      const play = actionButton(t("player.play"), "", () => action(post("/api/queue", { action: "play", id: item.id })), "▶");
-      const up = actionButton(t("queue.moveUp"), "", () => action(post("/api/queue", { action: "move", id: item.id, delta: -1 })), "↑");
-      const down = actionButton(t("queue.moveDown"), "", () => action(post("/api/queue", { action: "move", id: item.id, delta: 1 })), "↓");
-      const remove = actionButton(t("phone.remove"), "danger", () => action(post("/api/queue", { action: "remove", id: item.id })), "×");
+      actions.className = "queue-actions playback-control";
+      const play = iconButton(t("library.playNow"), icons.playNow, "", () => action(post("api/queue", { action: "play", id: item.id })));
+      const up = iconButton(t("queue.moveUp"), icons.up, "", () => action(post("api/queue", { action: "move", id: item.id, delta: -1 })));
+      const remove = iconButton(t("queue.remove", { title: item.title }), icons.close, "", () => action(post("api/queue", { action: "remove", id: item.id })));
       up.disabled = index === 0;
-      down.disabled = index === queue.length - 1;
-      actions.append(play, up, down, remove);
-      const meta = rowMeta(item.title, item.artist, item.singer || "");
-      row.append(rowArt(item.songId ? `/api/art/${encodeURIComponent(item.songId)}` : ""), meta, actions);
+      actions.append(play, up, remove);
+      row.append(number, rowMeta(item.title, item.artist, item.singer || ""), actions);
       els.queueList.append(row);
     });
-  }
-
-  function renderMini() {
-    const now = snapshot?.now;
-    const show = !!now && activeTab !== "now";
-    els.miniPlayer.hidden = !show;
-    if (!show) return;
-    els.miniPlayer.classList.toggle("playing", !!now.playing);
-    els.miniTitle.textContent = `${now.title || ""}${now.artist ? ` — ${now.artist}` : ""}`;
-    els.miniPlay.innerHTML = now.playing ? icons.pause : icons.play;
-    els.miniPlay.setAttribute("aria-label", now.playing ? t("player.pause") : t("player.play"));
   }
 
   function renderMic() {
     const mic = snapshot?.microphone;
     const live = micPhase === "live";
     els.micToggle.classList.toggle("live", live);
+    els.micStage.classList.toggle("live", live);
+    els.micToggle.setAttribute("aria-pressed", String(live));
     els.micToggle.setAttribute("aria-label", live ? t("phone.mic.stop") : t("phone.mic.sing"));
     els.micTitle.textContent = live ? t("phone.mic.singing") : t("phone.mic.start");
     let status = t("phone.mic.ready");
     if (micPhase === "starting") status = t("phone.mic.message.connecting");
-    else if (live) status = t("phone.mic.tapStop");
+    else if (live) status = `${t("phone.mic.tapStop")}\n${t("phone.mic.keepOpen")}`;
     else if (micMessage) status = t(`phone.mic.message.${micMessage}`);
     els.micStatus.textContent = status;
     els.micStatus.classList.toggle("error", micFailed);
-    els.micKeepOpen.hidden = !live;
     if (mic) {
       setRange(els.micGain, mic.gain, `${Math.round((mic.gain || 0) * 100)}%`);
       setRange(els.micReverb, mic.reverb, percent(mic.reverb));
@@ -504,12 +606,108 @@
   function render() {
     renderNow();
     renderLyrics();
+    if (snapshot?.now) updateLyricActive(currentPosition());
     renderQueue();
-    renderMini();
     renderMic();
-    els.singerRow.hidden = !snapshot?.rotation?.active;
-    if (!els.singer.value) els.singer.value = localStorage.getItem("openkara.phone.singer") || "";
+    if (requestedSong) renderTurn();
   }
+
+  // Sheets
+
+  function showSheet(sheet, focusTarget) {
+    sheetOpener = document.activeElement;
+    openSheet = sheet;
+    sheet.classList.add("open");
+    sheet.setAttribute("aria-hidden", "false");
+    els.scrim.classList.add("open");
+    els.shell.inert = true;
+    focusTarget.focus({ preventScroll: true });
+  }
+
+  function hideSheet() {
+    if (!openSheet) return;
+    openSheet.classList.remove("open");
+    openSheet.setAttribute("aria-hidden", "true");
+    els.scrim.classList.remove("open");
+    els.shell.inert = false;
+    openSheet = null;
+    requestedSong = null;
+    sheetOpener?.focus({ preventScroll: true });
+  }
+
+  function queueEstimate() {
+    const queue = snapshot?.queue || [];
+    const now = snapshot?.now;
+    let ms = now ? Math.max(0, ((now.durationMs || 0) - currentPosition()) / (now.tempo || 1)) : 0;
+    for (const item of queue) {
+      const duration = durations.get(item.songId);
+      if (!duration) return { position: queue.length + 1 };
+      ms += duration;
+    }
+    return { position: queue.length + 1, minutes: Math.round(ms / 60000) };
+  }
+
+  function renderTurn() {
+    const { position, minutes } = queueEstimate();
+    const parts = [t("phone.position", { position })];
+    if (minutes >= 1) parts.push(t("phone.wait", { minutes }));
+    els.requestTurn.textContent = parts.join(" · ");
+  }
+
+  function openRequest(song) {
+    requestedSong = song;
+    els.requestTitle.textContent = song.title || "";
+    els.requestMeta.textContent = song.subtitle || [song.artist || t("common.unknownArtist"), fmtTime(song.durationMs)].filter(Boolean).join(" · ");
+    els.requestArt.removeAttribute("src");
+    els.requestArt.onerror = () => els.requestArt.removeAttribute("src");
+    if (song.cover) els.requestArt.src = song.cover;
+    els.singer.value = localStorage.getItem(singerKey) || "";
+    renderTurn();
+    showSheet(els.requestSheet, els.requestAdd);
+  }
+
+  function submitRequest(playNext) {
+    const song = requestedSong;
+    localStorage.setItem(singerKey, els.singer.value);
+    hideSheet();
+    action(post("api/request", { songId: song.id, singer: els.singer.value.trim(), playNext }).then(() => {
+      showToast(t("phone.requested", { title: song.title }));
+    }));
+  }
+
+  // Focus mode
+
+  async function holdScreen() {
+    if (!navigator.wakeLock || document.visibilityState !== "visible") return null;
+    try { return await navigator.wakeLock.request("screen"); } catch { return null; }
+  }
+
+  function wakeFocusChrome() {
+    document.body.classList.remove("faded");
+    clearTimeout(focusTimer);
+    focusTimer = setTimeout(() => document.body.classList.add("faded"), 3500);
+  }
+
+  function enterFocus() {
+    focusActive = true;
+    document.body.classList.add("focus");
+    wakeFocusChrome();
+    document.documentElement.requestFullscreen?.().catch(() => undefined);
+    void holdScreen().then((lock) => { focusWake = lock; });
+    requestAnimationFrame(() => centerActive("auto"));
+  }
+
+  function exitFocus() {
+    focusActive = false;
+    clearTimeout(focusTimer);
+    document.body.classList.remove("focus", "faded");
+    if (document.fullscreenElement) document.exitFullscreen().catch(() => undefined);
+    void focusWake?.release().catch(() => undefined);
+    focusWake = null;
+    requestAnimationFrame(() => centerActive("auto"));
+  }
+
+  // Microphone
 
   function stopSinging(message = "stopped", failed = false, disableMonitor = true) {
     const current = micSession;
@@ -527,13 +725,12 @@
       void current.context?.close();
       void current.wakeLock?.release();
     }
-    if (disableMonitor) post("/api/mic/control", { enabled: false }).catch(() => undefined);
+    if (disableMonitor) post("api/mic/control", { enabled: false }).catch(() => undefined);
     renderMic();
   }
 
   async function keepAwake(current) {
-    if (!("wakeLock" in navigator) || document.visibilityState !== "visible") return;
-    try { current.wakeLock = await navigator.wakeLock.request("screen"); } catch { current.wakeLock = null; }
+    current.wakeLock = await holdScreen();
   }
 
   async function openAudio() {
@@ -602,7 +799,7 @@
       return;
     }
     try {
-      await post("/api/mic/control", { enabled: true });
+      await post("api/mic/control", { enabled: true });
     } catch (error) {
       audio.stream.getTracks().forEach((track) => track.stop());
       void audio.context.close();
@@ -620,16 +817,33 @@
   }
 
   function bindControls() {
-    document.querySelectorAll(".tabs button").forEach((button) => button.addEventListener("click", () => setTab(button.dataset.tab)));
-    els.playPause.addEventListener("click", () => action(post("/api/player", { action: "toggle" })));
-    els.next.addEventListener("click", () => action(post("/api/player", { action: "next" })));
-    els.miniPlay.addEventListener("click", () => action(post("/api/player", { action: "toggle" })));
-    els.miniNext.addEventListener("click", () => action(post("/api/player", { action: "next" })));
-    els.miniOpen.addEventListener("click", () => setTab("now"));
+    document.querySelectorAll("[data-icon]").forEach((node) => { node.innerHTML = icons[node.dataset.icon]; });
+    document.querySelectorAll(".seg button").forEach((button) => button.addEventListener("click", () => setTab(button.dataset.tab)));
+    const toggle = () => action(post("api/player", { action: "toggle" }));
+    const skip = () => action(post("api/player", { action: "next" }));
+    els.playPause.addEventListener("click", toggle);
+    els.queuePlay.addEventListener("click", toggle);
+    els.next.addEventListener("click", skip);
+    els.queueNext.addEventListener("click", skip);
+    els.requestOpen.addEventListener("click", () => setTab("browse"));
 
-    els.seek.addEventListener("change", () => action(post("/api/player", { action: "seek", ms: Math.round(Number(els.seek.value)) })));
-    els.volume.addEventListener("change", () => action(post("/api/player", { action: "volume", level: Number(els.volume.value) })));
-    const sendStems = () => action(post("/api/player", { action: "stems", vocals: Number(els.vocals.value), accompaniment: Number(els.accompaniment.value) }));
+    els.focusEnter.addEventListener("click", enterFocus);
+    els.focusExit.addEventListener("click", exitFocus);
+    document.addEventListener("pointerdown", () => { if (focusActive) wakeFocusChrome(); });
+    document.addEventListener("fullscreenchange", () => { if (focusActive && !document.fullscreenElement) exitFocus(); });
+    window.addEventListener("resize", () => centerActive("auto"));
+
+    els.soundOpen.addEventListener("click", () => showSheet(els.soundSheet, els.soundTitle));
+    els.soundDone.addEventListener("click", hideSheet);
+    els.scrim.addEventListener("click", hideSheet);
+    els.requestCancel.addEventListener("click", hideSheet);
+    els.requestAdd.addEventListener("click", () => submitRequest(false));
+    els.requestNext.addEventListener("click", () => submitRequest(true));
+    document.addEventListener("keydown", (event) => { if (event.key === "Escape") hideSheet(); });
+
+    els.seek.addEventListener("change", () => action(post("api/player", { action: "seek", ms: Math.round(Number(els.seek.value)) })));
+    els.volume.addEventListener("change", () => action(post("api/player", { action: "volume", level: Number(els.volume.value) })));
+    const sendStems = () => action(post("api/player", { action: "stems", vocals: Number(els.vocals.value), accompaniment: Number(els.accompaniment.value) }));
     els.vocals.addEventListener("change", sendStems);
     els.accompaniment.addEventListener("change", sendStems);
     for (const input of [els.seek, els.volume, els.vocals, els.accompaniment, els.micGain, els.micReverb]) {
@@ -638,42 +852,39 @@
     }
 
     const pitch = () => snapshot?.now?.pitch || 0;
-    $("pitch-down").addEventListener("click", () => action(post("/api/player", { action: "pitch", semitones: pitch() - 1 })));
-    $("pitch-up").addEventListener("click", () => action(post("/api/player", { action: "pitch", semitones: pitch() + 1 })));
-    $("pitch-reset").addEventListener("click", () => action(post("/api/player", { action: "pitch", semitones: 0 })));
+    $("pitch-down").addEventListener("click", () => action(post("api/player", { action: "pitch", semitones: pitch() - 1 })));
+    $("pitch-up").addEventListener("click", () => action(post("api/player", { action: "pitch", semitones: pitch() + 1 })));
+    els.pitchReset.addEventListener("click", () => action(post("api/player", { action: "pitch", semitones: 0 })));
     const tempo = () => snapshot?.now?.tempo || 1;
     const tempoStep = (delta) => Math.round((tempo() + delta) * 100) / 100;
-    $("tempo-down").addEventListener("click", () => action(post("/api/player", { action: "tempo", rate: tempoStep(-0.05) })));
-    $("tempo-up").addEventListener("click", () => action(post("/api/player", { action: "tempo", rate: tempoStep(0.05) })));
-    $("tempo-reset").addEventListener("click", () => action(post("/api/player", { action: "tempo", rate: 1 })));
+    $("tempo-down").addEventListener("click", () => action(post("api/player", { action: "tempo", rate: tempoStep(-0.05) })));
+    $("tempo-up").addEventListener("click", () => action(post("api/player", { action: "tempo", rate: tempoStep(0.05) })));
+    els.tempoReset.addEventListener("click", () => action(post("api/player", { action: "tempo", rate: 1 })));
 
-    $("offset-down").addEventListener("click", () => action(post("/api/lyrics/offset", { deltaMs: -500 })));
-    $("offset-up").addEventListener("click", () => action(post("/api/lyrics/offset", { deltaMs: 500 })));
-    $("offset-reset").addEventListener("click", () => action(post("/api/lyrics/offset", { reset: true, deltaMs: 0 })));
+    $("offset-down").addEventListener("click", () => action(post("api/lyrics/offset", { deltaMs: -500 })));
+    $("offset-up").addEventListener("click", () => action(post("api/lyrics/offset", { deltaMs: 500 })));
+    els.offsetReset.addEventListener("click", () => action(post("api/lyrics/offset", { reset: true, deltaMs: 0 })));
 
     els.search.addEventListener("input", () => {
       clearTimeout(searchTimer);
       searchTimer = setTimeout(() => { void searchLibrary(); }, 300);
     });
-    els.singer.addEventListener("change", () => localStorage.setItem("openkara.phone.singer", els.singer.value));
+    els.singer.addEventListener("change", () => localStorage.setItem(singerKey, els.singer.value));
 
     els.micToggle.addEventListener("click", () => {
       if (micPhase === "live" || micPhase === "starting") stopSinging();
       else void startSinging();
     });
-    const micLevels = () => action(post("/api/mic/control", { gain: Number(els.micGain.value), reverb: Number(els.micReverb.value) }));
+    const micLevels = () => action(post("api/mic/control", { gain: Number(els.micGain.value), reverb: Number(els.micReverb.value) }));
     els.micGain.addEventListener("change", micLevels);
     els.micReverb.addEventListener("change", micLevels);
-    els.popFilter.addEventListener("change", () => action(post("/api/mic/control", { popFilter: els.popFilter.checked })));
-
-    els.language.addEventListener("change", () => {
-      localStorage.setItem("openkara.phone.lang", els.language.value);
-      void loadI18n();
-    });
+    els.popFilter.addEventListener("change", () => action(post("api/mic/control", { popFilter: els.popFilter.checked })));
   }
 
   document.addEventListener("visibilitychange", () => {
-    if (micSession && document.visibilityState === "visible") void keepAwake(micSession);
+    if (document.visibilityState !== "visible") return;
+    if (micSession) void keepAwake(micSession);
+    if (focusActive) void holdScreen().then((lock) => { focusWake = lock; });
   });
 
   setInterval(renderClock, 250);

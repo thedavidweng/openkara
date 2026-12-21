@@ -986,6 +986,21 @@
     },
     "more": "更多",
     "phoneRemote": {
+      "guestScan": "掃碼點歌",
+      "guestRequests": "來賓點歌",
+      "guestDescription": "連上同一個 Wi-Fi 的來賓可掃描歌詞舞台上的 QR 碼，將歌曲加入佇列。",
+      "guestPermission": "來賓權限",
+      "guestControlDescription": "開啟完整控制後，所有來賓都能立即控制播放和管理佇列。",
+      "requestsOnly": "僅限點歌",
+      "fullControl": "完整控制",
+      "guestSaveFailed": "變更已生效，但無法儲存，下次啟動時需重新設定。",
+      "guestHideSaveFailed": "QR 碼已隱藏，但無法儲存。重新啟動後可能會再次顯示。",
+      "showGuestQR": "顯示來賓 QR 碼",
+      "hideGuestQR": "隱藏來賓 QR 碼",
+      "endGuestSession": "結束來賓工作階段",
+      "guestHidden": "舞台上的 QR 碼已隱藏。已加入的來賓仍可點歌。",
+      "guestEnded": "來賓已中斷連線。顯示來賓 QR 碼即可開始新的工作階段。",
+      "guestStartFailed": "無法顯示來賓 QR 碼。請連上區域網路後再試一次。",
       "description": "掃碼用手機點歌、控制播放、當麥克風。",
       "enable": "允許手機連線",
       "startFailed": "無法啟動手機點歌台：{{error}}",
@@ -1282,9 +1297,11 @@
     "youtubeStage": "YouTube 舞台"
   },
   "phone": {
+    "done": "完成",
+    "exitFocus": "結束專注模式",
     "failed": "OpenKara 無法完成：{{message}}",
-    "followComputer": "跟隨電腦",
-    "language": "語言",
+    "focus": "只看歌詞",
+    "lastSong": "這是最後一首歌。",
     "libraryEmpty": "曲庫裡還沒有歌",
     "lost": "與 OpenKara 的連線中斷了，正在重新連線…",
     "lyrics": "歌詞",
@@ -1312,19 +1329,26 @@
       "stop": "停止唱",
       "tapStop": "再點一下停止"
     },
+    "nameHint": "輪到你時會顯示在舞台上。",
     "noToken": "這個連結沒有配對碼，請在 OpenKara 裡重新掃碼。",
     "nothingPlaying": "沒有在播放",
+    "nowPlaying": "正在播放",
     "playNext": "插到下一首",
-    "remove": "從佇列移除",
+    "position": "第 {{position}} 位",
+    "queued": "已點",
+    "requestNamed": "點歌：{{title}}",
+    "requestSong": "點一首歌",
     "requested": "已點「{{title}}」",
-    "searchLibrary": "搜尋曲庫",
     "sound": "調音",
     "tab": {
       "browse": "點歌",
       "mic": "麥克風",
-      "now": "正在播放",
       "queue": "已點"
     },
-    "tabs": "分區"
+    "tabs": "分區",
+    "upNextIn": "{{time}} 後播放下一首",
+    "wait": "約 {{minutes}} 分鐘",
+    "yourName": "你的名字",
+    "yourTurn": "輪到你"
   }
 }

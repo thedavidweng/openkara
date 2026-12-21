@@ -94,6 +94,7 @@ func newBenchBackend(tb testing.TB) *benchBackend {
 
 func (b *benchBackend) SearchLibrary(context.Context, string) ([]model.Song, error) { return nil, nil }
 func (b *benchBackend) CoverArt(context.Context, string) ([]byte, error)            { return nil, nil }
+func (b *benchBackend) HasSong(context.Context, string) (bool, error)               { return true, nil }
 func (b *benchBackend) PlayerSnapshot(context.Context) (model.PlaybackSnapshot, error) {
 	songID := "song-bench"
 	title := "Benchmark Song"
@@ -160,7 +161,7 @@ func TestSSESteadyStateZeroQueriesAcross20Clients(t *testing.T) {
 	for i := range clients {
 		c := newSSEClient()
 		ps.mu.Lock()
-		ps.sseClients[c] = struct{}{}
+		ps.trusted.clients[c] = struct{}{}
 		ps.mu.Unlock()
 		clients[i] = c
 	}
@@ -184,7 +185,7 @@ func TestSSESteadyStateZeroQueriesAcross20Clients(t *testing.T) {
 		if len(frame) > 256 {
 			t.Fatalf("tick %d frame too large: %d bytes (%s)", i, len(frame), frame)
 		}
-		ps.broadcastFrame(frame, isState)
+		ps.broadcastFrame(&ps.trusted, frame, isState)
 		for _, c := range clients {
 			sf, tf := c.takePending()
 			if sf != nil || len(tf) == 0 {
@@ -220,7 +221,7 @@ func benchmarkPhoneSSETicks(b *testing.B, clientCount int) {
 	for i := range clients {
 		c := newSSEClient()
 		ps.mu.Lock()
-		ps.sseClients[c] = struct{}{}
+		ps.trusted.clients[c] = struct{}{}
 		ps.mu.Unlock()
 		clients[i] = c
 	}
@@ -239,7 +240,7 @@ func benchmarkPhoneSSETicks(b *testing.B, clientCount int) {
 		backend.micLevel.Add(3)
 		next := ps.buildSnapshot(ctx)
 		if frame, isState, ok := broadcaster.step(next); ok {
-			ps.broadcastFrame(frame, isState)
+			ps.broadcastFrame(&ps.trusted, frame, isState)
 			totalBytes += int64(len(frame)) * int64(clientCount)
 			for _, c := range clients {
 				_, _ = c.takePending()

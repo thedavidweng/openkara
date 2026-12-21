@@ -267,6 +267,60 @@ func (s *Store) RefreshPhoneRemote() {
 	s.dispatch(func() { s.PhoneRemote.Set(s.Services.Phone.Status()) })
 }
 
+// The guest session commands run in click order on the UI thread, like
+// SetGuestFullControl: Show then End must leave the session ended.
+func (s *Store) ShowGuestQR() {
+	if s == nil || s.Services == nil || s.Services.Phone == nil {
+		return
+	}
+	status, err := s.Services.Phone.ShowGuestQR()
+	s.PhoneRemote.Set(status)
+	if err == nil {
+		return
+	}
+	message := "settings.phoneRemote.guestStartFailed"
+	if status.GuestActive && !status.GuestUnavailable {
+		message = "settings.phoneRemote.guestSaveFailed"
+	}
+	s.ReportError(s.T("settings.phoneRemote.showGuestQR"), errors.New(s.T(message)))
+}
+
+func (s *Store) HideGuestQR() {
+	if s == nil || s.Services == nil || s.Services.Phone == nil {
+		return
+	}
+	status, err := s.Services.Phone.HideGuestQR()
+	s.PhoneRemote.Set(status)
+	if err != nil {
+		s.ReportError(s.T("settings.phoneRemote.hideGuestQR"), errors.New(s.T("settings.phoneRemote.guestHideSaveFailed")))
+	}
+}
+
+func (s *Store) EndGuestSession() {
+	if s == nil || s.Services == nil || s.Services.Phone == nil {
+		return
+	}
+	status, err := s.Services.Phone.EndGuestSession()
+	s.PhoneRemote.Set(status)
+	if err != nil {
+		s.ReportError(s.T("settings.phoneRemote.endGuestSession"), errors.New(s.T("settings.phoneRemote.guestHideSaveFailed")))
+		return
+	}
+	s.Notify(ToastSuccess, s.T("settings.phoneRemote.endGuestSession"), s.T("settings.phoneRemote.guestEnded"))
+}
+
+func (s *Store) SetGuestFullControl(full bool) {
+	if s == nil || s.Services == nil || s.Services.Phone == nil {
+		return
+	}
+	// Apply changes in click order so a late upgrade cannot undo a downgrade.
+	service := s.Services.Phone
+	if err := service.SetGuestFullControl(full); err != nil {
+		s.ReportError(s.T("settings.phoneRemote.guestPermission"), errors.New(s.T("settings.phoneRemote.guestSaveFailed")))
+	}
+	s.PhoneRemote.Set(service.Status())
+}
+
 func (s *Store) SetPhoneRemoteEnabled(enabled bool) {
 	if s == nil || s.Services == nil || s.Services.Phone == nil {
 		return

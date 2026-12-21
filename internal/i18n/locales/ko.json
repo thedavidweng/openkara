@@ -986,6 +986,21 @@
     },
     "more": "더 보기",
     "phoneRemote": {
+      "guestScan": "QR 코드를 스캔해 곡 신청하기",
+      "guestRequests": "게스트 신청곡",
+      "guestDescription": "같은 Wi-Fi에 연결된 게스트가 가사 화면의 QR 코드를 스캔해 대기열에 곡을 추가할 수 있습니다.",
+      "guestPermission": "게스트 권한",
+      "guestControlDescription": "전체 제어를 선택하면 모든 게스트가 바로 재생을 제어하고 대기열을 관리할 수 있습니다.",
+      "requestsOnly": "신청곡만",
+      "fullControl": "전체 제어",
+      "guestSaveFailed": "변경 사항을 적용했지만 다음 실행을 위해 저장하지 못했습니다.",
+      "guestHideSaveFailed": "QR 코드는 숨겨졌지만 저장하지 못했습니다. 재시작 후 다시 표시될 수 있습니다.",
+      "showGuestQR": "게스트 QR 코드 표시",
+      "hideGuestQR": "게스트 QR 코드 숨기기",
+      "endGuestSession": "게스트 세션 종료",
+      "guestHidden": "무대에 QR 코드가 더 이상 표시되지 않습니다. 이미 참여한 게스트는 계속 곡을 신청할 수 있습니다.",
+      "guestEnded": "게스트 연결이 끊어졌습니다. 게스트 QR 코드를 표시해 새 세션을 시작하세요.",
+      "guestStartFailed": "게스트 QR 코드를 표시할 수 없습니다. 로컬 네트워크에 연결하고 다시 시도하세요.",
       "description": "QR을 스캔해 휴대폰으로 선곡, 재생 조작, 노래를 하세요.",
       "enable": "휴대폰 연결 허용",
       "startFailed": "휴대폰 리모컨을 시작하지 못했습니다: {{error}}",
@@ -1282,9 +1297,11 @@
     "youtubeStage": "YouTube 재생 화면"
   },
   "phone": {
+    "done": "완료",
+    "exitFocus": "집중 모드 종료",
     "failed": "OpenKara가 이 작업을 하지 못했습니다: {{message}}",
-    "followComputer": "컴퓨터 설정 따르기",
-    "language": "언어",
+    "focus": "가사만 보기",
+    "lastSong": "마지막 곡입니다.",
     "libraryEmpty": "라이브러리에 곡이 없습니다",
     "lost": "OpenKara와 연결이 끊겼습니다. 다시 연결하는 중…",
     "lyrics": "가사",
@@ -1312,19 +1329,26 @@
       "stop": "노래 멈추기",
       "tapStop": "다시 누르면 멈춥니다"
     },
+    "nameHint": "내 차례가 되면 무대에 표시됩니다.",
     "noToken": "이 링크에는 페어링 코드가 없습니다. OpenKara의 QR 코드를 다시 스캔하세요.",
     "nothingPlaying": "재생 중인 곡이 없습니다",
+    "nowPlaying": "재생 중",
     "playNext": "다음에 재생",
-    "remove": "예약에서 삭제",
+    "position": "{{position}}번째",
+    "queued": "예약됨",
+    "requestNamed": "{{title}} 신청",
+    "requestSong": "곡 신청",
     "requested": "“{{title}}” 예약됨",
-    "searchLibrary": "라이브러리 검색",
     "sound": "음향",
     "tab": {
       "browse": "곡 찾기",
       "mic": "마이크",
-      "now": "재생 중",
       "queue": "예약"
     },
-    "tabs": "섹션"
+    "tabs": "섹션",
+    "upNextIn": "다음 곡까지 {{time}}",
+    "wait": "약 {{minutes}}분 후",
+    "yourName": "이름",
+    "yourTurn": "내 차례"
   }
 }

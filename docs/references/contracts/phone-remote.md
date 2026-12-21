@@ -1,0 +1,157 @@
+# Phone Remote Contract
+
+Protocol changes must update this document before changing server, client, or UI code.
+
+## Transport
+
+- Trusted and guest phones share one server and one app backend.
+- Each listener serves HTTPS and plain HTTP on the same port. A connection whose first byte is `0x16`, a TLS handshake record, is served over TLS; any other connection is served as plain HTTP. A connection that sends nothing within 5 seconds is closed.
+- Guest routes answer over both. The guest link uses plain HTTP, so guests never see a certificate warning; nothing on the guest page needs a secure context. Guest tokens and cookies therefore cross the local network in clear text: someone sniffing the same Wi-Fi gains at most guest permissions, which anyone in the room gets by scanning the stage QR. Trusted routes, including `/ws/mic`, require TLS because the microphone does: a plain HTTP request to any other path is redirected with `308` to the same host and path over HTTPS.
+- The server binds TCP4 listeners on the IPv4 loopback address and on each private or link-local IPv4 address of an active non-loopback interface. All listeners use the same port. Loopback is always bound.
+- The default port is `38475`. If any listener cannot use that port, the server asks the operating system for a random free port and then binds every address to that port. It tries this fallback up to five times.
+- TLS uses a self-signed ECDSA certificate. Only the trusted phone has to accept it. The certificate covers the loopback address, the `localhost` name, and each selected LAN IPv4 address. When the server starts, a stored certificate is reused only while it covers the current LAN addresses and is not within 30 days of expiry.
+- TLS 1.2 is the minimum version. The server advertises HTTP/1.1 only.
+- `allowedPeer` accepts loopback, private, and link-local unicast peers. Any other peer receives HTTP `403` before routing.
+- Routed static and API responses carry these security headers:
+  - `X-Content-Type-Options: nosniff`
+  - `Referrer-Policy: no-referrer`
+  - `Content-Security-Policy: default-src 'self'; img-src 'self' data: blob:; connect-src 'self' wss:; media-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'`
+
+## Pairings
+
+There are two independent pairings on the same server. They have separate tokens, sessions, cookies, and state streams.
+
+| Pairing | Path prefix | Cookie name | Cookie path | Pairing link |
+| ------- | ----------- | ----------- | ----------- | ------------ |
+| Trusted | `/` | `openkara_phone` | `/` | `https://<lan-ip>:<port>/#<token>` |
+| Guest | `/guest/` | `openkara_guest` | `/guest/` | `http://<lan-ip>:<port>/guest/#<token>` |
+
+The token is 32 lowercase hexadecimal characters. The embedded client reads it from the URL fragment and posts it to `api/pair` below the pairing root. A successful pairing response sets a session cookie with `HttpOnly` and `SameSite=Strict`, plus `Secure` when the pairing request came over TLS. A guest pairing over plain HTTP gets a cookie without `Secure`, which the browser would otherwise drop. The cookie has no explicit expiration. Sessions are server-side random values and are never persisted.
+
+`POST api/pair` accepts one JSON object, for example `{"token":"<token>"}`. Unknown fields, trailing JSON, a body over 16 KiB, or a token longer than 128 bytes return `format`. A wrong or inactive token returns `token`. A successful response is HTTP `200` with `{"ok":true}`.
+
+Rate limits are per remote IP address. Pairing allows a burst of 5 attempts and refills at 0.2 attempts per second. Authenticated API routes allow a burst of 60 requests and refill at 30 requests per second.
+
+### Error responses
+
+JSON errors have the form `{"error":"<code>"}`. Some responses also include a short `message` string.
+
+| Code | HTTP status | Meaning |
+| ---- | ----------- | ------- |
+| `token` | `401` | Missing or invalid session, wrong pairing token, or missing mutation header |
+| `rate` | `429` | Rate limit exceeded |
+| `format` | `400` | Malformed JSON, unknown fields, invalid identifiers, or values outside their ranges |
+| `forbidden` | `403` | A valid guest session is not allowed to use this endpoint or action |
+| `song` | `404` | A guest requested a song that is not in the local library |
+| `queueEmpty` | `409` | `next` found no queued song after the current one. The client shows it as the last song |
+| `noTrack` | `409` | A player action needs a loaded song and none is loaded |
+| `action` | `500` or `502` | The server or app backend could not complete the requested action |
+
+Unknown paths return HTTP `404`. Missing cover art also returns HTTP `404` without a JSON error.
+
+## Endpoints and permissions
+
+Paths in this table are relative to the pairing root. For example, the `GET /api/state` entry is `/api/state` under the trusted root and the same suffix under the guest root.
+
+Every authenticated mutation requires the header `X-OpenKara-Phone: 1`. If it is missing, the response is `401` with `token`. `POST api/pair` is the exception because it creates the session.
+
+| Method | Path | Trusted | Guest, Requests Only | Guest, Full Control | Notes |
+| ------ | ---- | ------- | -------------------- | ------------------- | ----- |
+| GET | `/` or `/index.html` | yes | yes | yes | Embedded client HTML. No session required. |
+| GET | `/app.css` | yes | yes | yes | Embedded client stylesheet. No session required. |
+| GET | `/app.js` | yes | yes | yes | Embedded client script. No session required. |
+| GET | `/worklet.js` | yes | yes | yes | Audio worklet. No session required. |
+| GET | `/manifest.webmanifest` | yes | yes | yes | Web app manifest, `application/manifest+json`. `display` is `browser`, so a home-screen shortcut opens in the browser and keeps its pairing cookie. No session required. |
+| GET | `/favicon-32.png`, `/apple-touch-icon.png`, `/icon-192.png`, `/icon-512.png` | yes | yes | yes | Favicon and home-screen icons, `image/png`, cacheable for a week. No session required. |
+| GET | `/api/i18n` | yes | yes | yes | Client strings. No session required. Optional `lang` query. |
+| POST | `/api/pair` | yes | yes | yes | Creates the pairing session named above. No prior session required. |
+| GET | `/api/state` | yes | yes | yes | One state snapshot. |
+| GET | `/api/events` | yes | yes | yes | Server-sent events carrying the same state snapshot. |
+| GET | `/api/search` | yes | yes | yes | `q` is limited to 200 runes. At most 100 results. |
+| GET | `/api/art/` | yes | yes | yes | Cover art. The song identifier follows this prefix and must be valid. |
+| POST | `/api/request` | yes | append only | yes | Body fields are `songId`, `singer`, and `playNext`. In Requests Only, a guest may use only `playNext:false`. |
+| POST | `/api/queue` | yes | no | limited | Guest decoded actions are limited to `play`, `remove`, and `move`. Those actions need Full Control. Other guest actions are always `forbidden`. |
+| POST | `/api/player` | yes | no | limited | Guest decoded actions are limited to `toggle`, `next`, and `seek`. Those actions need Full Control. Other guest actions are always `forbidden`. |
+| POST | `/api/lyrics/offset` | yes | no | no | Lyric offset stays trusted-only. |
+| POST | `/api/mic/control` | yes | no | no | Microphone control stays trusted-only. |
+| GET | `/ws/mic` | yes | no | no | Microphone WebSocket stays trusted-only. |
+
+### Mutation payloads
+
+JSON mutation bodies are limited to 16 KiB. They must contain one object and unknown fields are rejected.
+
+- `api/request`: `songId` is required, `singer` is optional display text limited to 64 runes, and `playNext` chooses insertion after the current song instead of appending. Song and queue identifiers are 1 to 128 bytes using ASCII letters, digits, `-`, `_`, or `:`.
+- `api/queue`: `action` is `play`, `remove`, or `move`; `id` is required. `delta` is used by `move` and must be in `[-1000, 1000]`.
+- `api/player`: trusted actions are `toggle`, `next`, `seek`, `volume`, `pitch`, `tempo`, and `stems`. `seek` requires `ms` up to 24 hours. `volume` requires `level` in `[0, 1]`. `pitch` requires `semitones` in `[-6, 6]`. `tempo` requires `rate` in `[0.5, 1.5]`. `stems` requires `vocals` and `accompaniment` in `[0, 1]`. The mixer actions `volume` and `stems`, and the pitch and tempo actions, stay trusted-only for guests in both permission modes.
+- `api/lyrics/offset`: `songId` may be empty for the current song, `deltaMs` must be in `[-10000, 10000]`, and `reset` writes an offset of zero.
+- `api/mic/control`: optional fields are `enabled`, `gain`, `reverb`, and `popFilter`. `gain` must be in `[0, 4]` and `reverb` in `[0, 1]`.
+
+## Live permission changes
+
+Guest permission is checked at the point of use, not only when headers are first accepted. After decoding a guest mutation, the server calls `authorizeAction`, which re-checks the session and the current permission before calling the app backend. If the host downgrades Full Control to Requests Only while a write is pending, a pending action that needs Full Control returns `403` with `forbidden` and does not reach the backend. An append request with `playNext:false` stays allowed after the downgrade. If the guest session has been ended, the same point-of-use check returns `401` with `token`. A write already past the point-of-use check when the host ends the session or downgrades can still complete.
+
+Changing the permission does not rotate the guest link, token, cookies, or sessions. The server wakes every open guest event stream so each phone receives the new `guestFullControl` value without pairing again.
+
+## State payload
+
+`GET api/state` returns one JSON state snapshot. `GET api/events` is a server-sent event stream. It starts with `retry: 1500`, sends an initial snapshot, then sends `data:` messages containing the same JSON payload when the payload changes. The stream polls every 500 ms. Guest streams are also woken immediately after a permission change.
+
+| Field | Type | Notes |
+| ----- | ---- | ----- |
+| `guest` | boolean | `false` for a trusted phone, `true` for a guest |
+| `guestFullControl` | boolean | Current guest permission in a guest snapshot. It is `false` in trusted snapshots. |
+| `version` | number | State payload version, currently `1` |
+| `language` | string | App language code. The embedded client ignores it and follows the browser language, matched against the codes `/api/i18n` reports, falling back to `en` |
+| `now` | object or null | Current playback. Null when no song is loaded. |
+| `now.songId` | string | Current song identifier |
+| `now.title` | string | Current title, or an empty string when unknown |
+| `now.artist` | string | Current artist, or an empty string when unknown |
+| `now.playing` | boolean | Whether playback is playing |
+| `now.positionMs` | number | Playback position in milliseconds |
+| `now.durationMs` | number | Duration in milliseconds, or zero when unknown |
+| `now.volume` | number | Output volume in `[0, 1]` |
+| `now.stems` | boolean | Whether separated stems are available |
+| `now.vocals` | number | Vocal stem level in `[0, 1]` |
+| `now.accompaniment` | number | Accompaniment level in `[0, 1]`. In four-stem mode it is the maximum of the drums, bass, and other levels. |
+| `now.pitch` | number | Pitch shift in semitones |
+| `now.tempo` | number | Tempo rate |
+| `lyrics` | object or null | Lyrics for the current song. Null when unavailable. |
+| `lyrics.songId` | string | Song identifier for these lyrics |
+| `lyrics.offsetMs` | number | Lyrics offset in milliseconds |
+| `lyrics.timing` | string | `word`, `line`, or `plain` |
+| `lyrics.lines` | array | Lyric lines |
+| `lyrics.lines[].timeMs` | number | Line start time in milliseconds |
+| `lyrics.lines[].text` | string | Line text |
+| `lyrics.lines[].roman` | string | Optional pronunciation. Omitted when empty or when it only repeats `text`. |
+| `queue` | array | Pending queue entries. Empty when the queue is empty. |
+| `queue[].id` | string | Queue entry identifier |
+| `queue[].songId` | string | Song identifier |
+| `queue[].title` | string | Song title, or an empty string when unknown |
+| `queue[].artist` | string | Song artist, or an empty string when unknown |
+| `queue[].singer` | string | Optional singer name. Omitted when empty. |
+| `rotation` | object | Singer rotation state |
+| `rotation.active` | boolean | `true` when rotation is active, singers are configured, or any queue entry has a singer |
+| `rotation.singers` | array or null | Singer names. Null when the backend does not provide a list. |
+| `microphone` | object | Trusted-only microphone state. This field is omitted for guests. |
+| `microphone.enabled` | boolean | Whether microphone monitoring is enabled |
+| `microphone.running` | boolean | Whether the monitor is running |
+| `microphone.gain` | number | Microphone gain |
+| `microphone.reverb` | number | Reverb amount in `[0, 1]` |
+| `microphone.popFilter` | boolean | Whether the pop filter is enabled |
+| `microphone.level` | number | Current input level in `[0, 1]` |
+| `microphone.error` | string | Optional microphone error code. Omitted when empty. |
+| `micActive` | boolean | Whether a trusted phone microphone WebSocket is active. Always `false` for guests. |
+
+## Persisted guest settings
+
+| Config key | Type | Default | Meaning |
+| ---------- | ---- | ------- | ------- |
+| `guest_full_control` | boolean | `false` | `false` is Requests Only. `true` is Full Control. |
+| `guest_qr_visible` | boolean | `false` | Whether the stage QR for guest requests should be visible. |
+
+### Guest QR and session lifecycle
+
+- Hiding or showing the stage QR changes only visibility. The guest link, cookies, and streams keep working, and the link is unchanged.
+- End Guest Session closes guest streams. Guest sessions and pairing with the old link then return `401` with `token`, and pending guest writes are rejected at the point of use. The QR is hidden and `guest_qr_visible` is saved as `false`. `guest_full_control` is kept. Trusted pairing is unaffected.
+- On restart, `guest_full_control` and `guest_qr_visible` are restored. Tokens and sessions are never persisted, so a visible QR gets a fresh link and old cookies are rejected.
+- When LAN addresses change, the service rebinds its listeners. The stage QR is shown only while its address is bound. Tokens and sessions survive rebinding, so the same link works again when the address returns. The Settings switch does not turn off while offline.

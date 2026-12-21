@@ -989,6 +989,21 @@
     },
     "more": "Daha fazla",
     "phoneRemote": {
+      "guestScan": "Şarkı istemek için tarayın",
+      "guestRequests": "Misafir istekleri",
+      "guestDescription": "Aynı Wi-Fi ağına bağlı misafirler şarkı sözü ekranındaki kodu tarayarak kuyruğa şarkı ekleyebilir.",
+      "guestPermission": "Misafir izinleri",
+      "guestControlDescription": "Tam denetimle tüm misafirler oynatmayı ve sırayı hemen yönetebilir.",
+      "requestsOnly": "Yalnızca istek",
+      "fullControl": "Tam denetim",
+      "guestSaveFailed": "Değişiklik uygulandı ancak bir sonraki kullanım için kaydedilemedi.",
+      "guestHideSaveFailed": "QR kod gizlendi ancak kaydedilemedi. Yeniden başlatmanın ardından tekrar gösterilebilir.",
+      "showGuestQR": "Misafir QR kodunu göster",
+      "hideGuestQR": "Misafir QR kodunu gizle",
+      "endGuestSession": "Misafir oturumunu bitir",
+      "guestHidden": "QR kodu sahnede artık görünmüyor. Katılan misafirler hâlâ şarkı isteyebilir.",
+      "guestEnded": "Misafirlerin bağlantısı kesildi. Yeni bir oturum başlatmak için misafir QR kodunu gösterin.",
+      "guestStartFailed": "Misafir QR kodu gösterilemedi. Yerel bir ağa bağlanıp tekrar deneyin.",
       "description": "Telefondan şarkı seçmek, çalmayı yönetmek veya söylemek için tarayın.",
       "enable": "Telefonların bağlanmasına izin ver",
       "startFailed": "Telefon kumandası başlatılamadı: {{error}}",
@@ -1287,9 +1302,11 @@
     "youtubeStage": "YouTube karaoke ekranı"
   },
   "phone": {
+    "done": "Bitti",
+    "exitFocus": "Odak modundan çık",
     "failed": "OpenKara bunu yapamadı: {{message}}",
-    "followComputer": "Bilgisayarı izle",
-    "language": "Dil",
+    "focus": "Yalnızca söz",
+    "lastSong": "Bu son şarkı.",
     "libraryEmpty": "Kitaplıkta şarkı yok",
     "lost": "OpenKara bağlantısı koptu. Yeniden bağlanıyor…",
     "lyrics": "Şarkı sözleri",
@@ -1317,19 +1334,26 @@
       "stop": "Söylemeyi bırak",
       "tapStop": "Durdurmak için tekrar dokunun"
     },
+    "nameHint": "Sıra sana geldiğinde sahnede görünür.",
     "noToken": "Bu bağlantıda eşleştirme kodu yok. OpenKara'daki QR kodunu yeniden tarayın.",
     "nothingPlaying": "Çalan bir şey yok",
+    "nowPlaying": "Şimdi çalıyor",
     "playNext": "Sonra çal",
-    "remove": "Sıradan kaldır",
+    "position": "{{position}}. sıra",
+    "queued": "Sırada",
+    "requestNamed": "{{title}} iste",
+    "requestSong": "Şarkı iste",
     "requested": "“{{title}}” eklendi",
-    "searchLibrary": "Kitaplıkta ara",
     "sound": "Ses",
     "tab": {
       "browse": "Şarkılar",
       "mic": "Mikrofon",
-      "now": "Çalıyor",
       "queue": "Sıra"
     },
-    "tabs": "Bölümler"
+    "tabs": "Bölümler",
+    "upNextIn": "Sıradaki {{time}} sonra",
+    "wait": "yaklaşık {{minutes}} dk",
+    "yourName": "Adın",
+    "yourTurn": "Sıran"
   }
 }

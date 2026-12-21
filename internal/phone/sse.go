@@ -66,7 +66,7 @@ func (c *sseClient) close() {
 	c.mu.Unlock()
 }
 
-func (s *phoneServer) registerSSEClient(initial stateSnapshot, sessionToken string) (*sseClient, bool) {
+func (s *phoneServer) registerSSEClient(p *pairing, initial stateSnapshot, session string) (*sseClient, bool) {
 	client := newSSEClient()
 	s.mu.Lock()
 	select {
@@ -75,36 +75,38 @@ func (s *phoneServer) registerSSEClient(initial stateSnapshot, sessionToken stri
 		return nil, false
 	default:
 	}
-	if !s.sessionValidLocked(sessionToken) {
+	if !p.hasSession(session) {
 		s.mu.Unlock()
 		return nil, false
 	}
-	s.sseClients[client] = struct{}{}
+	p.clients[client] = struct{}{}
 	if s.broadcasterStop == nil {
 		stopCh := make(chan struct{})
 		s.broadcasterStop = stopCh
 		s.broadcasterWG.Add(1)
-		go s.runSSEBroadcaster(stopCh, initial)
+		go s.runSSEBroadcaster(stopCh, p, initial)
 	}
 	s.mu.Unlock()
-	s.clients.Add(1)
 	if s.notify != nil {
 		s.notify()
 	}
 	return client, true
 }
 
-func (s *phoneServer) unregisterSSEClient(client *sseClient) {
+func (s *phoneServer) unregisterSSEClient(p *pairing, client *sseClient) {
 	s.mu.Lock()
-	delete(s.sseClients, client)
-	if len(s.sseClients) == 0 {
-		s.stopBroadcasterLocked()
-	}
+	delete(p.clients, client)
+	s.stopBroadcasterIfIdleLocked()
 	s.mu.Unlock()
 	client.close()
-	s.clients.Add(-1)
 	if s.notify != nil {
 		s.notify()
+	}
+}
+
+func (s *phoneServer) stopBroadcasterIfIdleLocked() {
+	if len(s.trusted.clients) == 0 && len(s.guest.clients) == 0 {
+		s.stopBroadcasterLocked()
 	}
 }
 
@@ -115,9 +117,9 @@ func (s *phoneServer) stopBroadcasterLocked() {
 	}
 }
 
-func (s *phoneServer) broadcastFrame(frame []byte, isState bool) {
+func (s *phoneServer) broadcastFrame(p *pairing, frame []byte, isState bool) {
 	s.mu.Lock()
-	for client := range s.sseClients {
+	for client := range p.clients {
 		client.deliver(frame, isState)
 	}
 	s.mu.Unlock()
@@ -127,6 +129,10 @@ type sseBroadcasterState struct {
 	lastState stateSnapshot
 	lastTick  tickPayload
 	hasLast   bool
+}
+
+func seededBroadcasterState(initial stateSnapshot) sseBroadcasterState {
+	return sseBroadcasterState{lastState: initial, lastTick: tickFromState(initial), hasLast: true}
 }
 
 func (b *sseBroadcasterState) step(next stateSnapshot) (frame []byte, isState bool, ok bool) {
@@ -153,7 +159,10 @@ func (b *sseBroadcasterState) step(next stateSnapshot) (frame []byte, isState bo
 	return nil, false, false
 }
 
-func (s *phoneServer) runSSEBroadcaster(stopCh <-chan struct{}, initial stateSnapshot) {
+// runSSEBroadcaster builds one snapshot per tick for every connected phone.
+// Guests get their own view of it, diffed separately, so a permission change
+// reaches them as a full state frame.
+func (s *phoneServer) runSSEBroadcaster(stopCh <-chan struct{}, seeded *pairing, initial stateSnapshot) {
 	defer s.broadcasterWG.Done()
 	interval := s.sseInterval
 	if interval <= 0 {
@@ -162,10 +171,11 @@ func (s *phoneServer) runSSEBroadcaster(stopCh <-chan struct{}, initial stateSna
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
 
-	state := sseBroadcasterState{
-		lastState: initial,
-		lastTick:  tickFromState(initial),
-		hasLast:   true,
+	var trusted, guest sseBroadcasterState
+	if seeded == &s.guest {
+		guest = seededBroadcasterState(initial)
+	} else {
+		trusted = seededBroadcasterState(initial)
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -177,10 +187,19 @@ func (s *phoneServer) runSSEBroadcaster(stopCh <-chan struct{}, initial stateSna
 		case <-s.closed:
 			return
 		case <-ticker.C:
-			next := s.buildSnapshot(ctx)
-			if frame, isState, ok := state.step(next); ok {
-				s.broadcastFrame(frame, isState)
-			}
+		case <-s.refresh:
+		}
+		next := s.buildSnapshot(ctx)
+		s.mu.Lock()
+		full := s.guestFullControl
+		s.mu.Unlock()
+		trustedFrame, trustedIsState, trustedOK := trusted.step(next)
+		guestFrame, guestIsState, guestOK := guest.step(guestView(next, full))
+		if trustedOK {
+			s.broadcastFrame(&s.trusted, trustedFrame, trustedIsState)
+		}
+		if guestOK {
+			s.broadcastFrame(&s.guest, guestFrame, guestIsState)
 		}
 	}
 }

@@ -992,6 +992,21 @@
     },
     "more": "Mais",
     "phoneRemote": {
+      "guestScan": "Escaneie para pedir uma música",
+      "guestRequests": "Pedidos dos convidados",
+      "guestDescription": "Os convidados na sua rede Wi-Fi podem escanear o código na tela da letra para adicionar músicas à fila.",
+      "guestPermission": "Permissão dos convidados",
+      "guestControlDescription": "Com o controle total, todos os convidados podem controlar a reprodução e gerenciar a fila na hora.",
+      "requestsOnly": "Só pedidos",
+      "fullControl": "Controle total",
+      "guestSaveFailed": "A alteração está ativa, mas não foi possível salvá-la para a próxima vez.",
+      "guestHideSaveFailed": "O QR está oculto, mas não foi possível salvar isso. Ele pode aparecer novamente após reiniciar.",
+      "showGuestQR": "Mostrar QR dos convidados",
+      "hideGuestQR": "Ocultar QR dos convidados",
+      "endGuestSession": "Encerrar sessão dos convidados",
+      "guestHidden": "O QR não está mais visível no palco. Os convidados que entraram ainda podem pedir músicas.",
+      "guestEnded": "Os convidados foram desconectados. Mostre o QR dos convidados para iniciar uma nova sessão.",
+      "guestStartFailed": "Não foi possível mostrar o código QR dos convidados. Conecte-se a uma rede local e tente novamente.",
       "description": "Escaneie para escolher músicas, controlar a reprodução ou cantar pelo celular.",
       "enable": "Permitir que celulares se conectem",
       "startFailed": "Não foi possível iniciar o controle pelo celular: {{error}}",
@@ -1292,9 +1307,11 @@
     "youtubeStage": "Tela de reprodução do YouTube"
   },
   "phone": {
+    "done": "Concluir",
+    "exitFocus": "Sair do modo foco",
     "failed": "O OpenKara não conseguiu fazer isso: {{message}}",
-    "followComputer": "Seguir o computador",
-    "language": "Idioma",
+    "focus": "Focar na letra",
+    "lastSong": "Esta é a última música.",
     "libraryEmpty": "Nenhuma música na biblioteca",
     "lost": "A conexão com o OpenKara caiu. Reconectando…",
     "lyrics": "Letra",
@@ -1322,19 +1339,26 @@
       "stop": "Parar de cantar",
       "tapStop": "Toque de novo para parar"
     },
+    "nameHint": "Aparece no palco quando for a sua vez.",
     "noToken": "Este link não tem código de pareamento. Escaneie de novo o QR code no OpenKara.",
     "nothingPlaying": "Nada tocando",
+    "nowPlaying": "Tocando agora",
     "playNext": "Tocar em seguida",
-    "remove": "Remover da fila",
+    "position": "Posição {{position}}",
+    "queued": "Na fila",
+    "requestNamed": "Pedir {{title}}",
+    "requestSong": "Pedir uma música",
     "requested": "“{{title}}” adicionada",
-    "searchLibrary": "Buscar na biblioteca",
     "sound": "Som",
     "tab": {
       "browse": "Músicas",
       "mic": "Microfone",
-      "now": "Tocando",
       "queue": "Fila"
     },
-    "tabs": "Seções"
+    "tabs": "Seções",
+    "upNextIn": "Próxima em {{time}}",
+    "wait": "cerca de {{minutes}} min",
+    "yourName": "Seu nome",
+    "yourTurn": "Sua vez"
   }
 }

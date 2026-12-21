@@ -986,6 +986,21 @@
     },
     "more": "Thêm tùy chọn",
     "phoneRemote": {
+      "guestScan": "Quét mã để yêu cầu bài hát",
+      "guestRequests": "Yêu cầu của khách",
+      "guestDescription": "Khách dùng chung mạng Wi-Fi có thể quét mã trên màn hình lời bài hát để thêm bài vào hàng chờ.",
+      "guestPermission": "Quyền của khách",
+      "guestControlDescription": "Với toàn quyền điều khiển, mọi khách có thể điều khiển phát nhạc và quản lý hàng đợi ngay lập tức.",
+      "requestsOnly": "Chỉ yêu cầu bài hát",
+      "fullControl": "Toàn quyền điều khiển",
+      "guestSaveFailed": "Thay đổi đã có hiệu lực nhưng không thể lưu cho lần sau.",
+      "guestHideSaveFailed": "QR đã được ẩn nhưng không thể lưu. Mã có thể hiển thị lại sau khi khởi động lại.",
+      "showGuestQR": "Hiện mã QR cho khách",
+      "hideGuestQR": "Ẩn mã QR cho khách",
+      "endGuestSession": "Kết thúc phiên dành cho khách",
+      "guestHidden": "Mã QR không còn hiện trên sân khấu. Khách đã tham gia vẫn có thể yêu cầu bài hát.",
+      "guestEnded": "Khách đã bị ngắt kết nối. Hiện mã QR cho khách để bắt đầu phiên mới.",
+      "guestStartFailed": "Không thể hiện mã QR cho khách. Hãy kết nối với mạng cục bộ rồi thử lại.",
       "description": "Quét để chọn bài, điều khiển phát hoặc hát bằng điện thoại.",
       "enable": "Cho phép điện thoại kết nối",
       "startFailed": "Không thể bật điều khiển bằng điện thoại: {{error}}",
@@ -1282,9 +1297,11 @@
     "youtubeStage": "Màn hình karaoke YouTube"
   },
   "phone": {
+    "done": "Xong",
+    "exitFocus": "Thoát chế độ tập trung",
     "failed": "OpenKara không thực hiện được: {{message}}",
-    "followComputer": "Theo máy tính",
-    "language": "Ngôn ngữ",
+    "focus": "Chỉ hiện lời bài hát",
+    "lastSong": "Đây là bài hát cuối cùng.",
     "libraryEmpty": "Thư viện chưa có bài hát",
     "lost": "Mất kết nối với OpenKara. Đang kết nối lại…",
     "lyrics": "Lời bài hát",
@@ -1312,19 +1329,26 @@
       "stop": "Dừng hát",
       "tapStop": "Chạm lần nữa để dừng"
     },
+    "nameHint": "Hiển thị trên sân khấu khi đến lượt bạn.",
     "noToken": "Liên kết này không có mã ghép nối. Hãy quét lại mã QR trong OpenKara.",
     "nothingPlaying": "Không có bài nào đang phát",
+    "nowPlaying": "Đang phát",
     "playNext": "Phát tiếp theo",
-    "remove": "Xóa khỏi hàng chờ",
+    "position": "Vị trí {{position}}",
+    "queued": "Đã trong hàng đợi",
+    "requestNamed": "Chọn bài {{title}}",
+    "requestSong": "Chọn bài hát",
     "requested": "Đã thêm “{{title}}”",
-    "searchLibrary": "Tìm trong thư viện",
     "sound": "Âm thanh",
     "tab": {
       "browse": "Bài hát",
       "mic": "Micro",
-      "now": "Đang phát",
       "queue": "Hàng chờ"
     },
-    "tabs": "Mục"
+    "tabs": "Mục",
+    "upNextIn": "Bài kế tiếp sau {{time}}",
+    "wait": "khoảng {{minutes}} phút",
+    "yourName": "Tên của bạn",
+    "yourTurn": "Lượt của bạn"
   }
 }

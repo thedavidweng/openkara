@@ -986,6 +986,21 @@
     },
     "more": "その他",
     "phoneRemote": {
+      "guestScan": "QRコードを読み取って曲をリクエスト",
+      "guestRequests": "ゲストのリクエスト",
+      "guestDescription": "同じWi-Fiに接続したゲストは、歌詞画面のQRコードを読み取ってキューに曲を追加できます。",
+      "guestPermission": "ゲストの権限",
+      "guestControlDescription": "フル操作を選ぶと、すべてのゲストがすぐに再生操作とキューの管理を行えます。",
+      "requestsOnly": "リクエストのみ",
+      "fullControl": "フル操作",
+      "guestSaveFailed": "変更は反映されましたが、次回用に保存できませんでした。",
+      "guestHideSaveFailed": "QRコードは非表示になりましたが、保存できませんでした。再起動後に再び表示されることがあります。",
+      "showGuestQR": "ゲスト用QRコードを表示",
+      "hideGuestQR": "ゲスト用QRコードを隠す",
+      "endGuestSession": "ゲストセッションを終了",
+      "guestHidden": "ステージのQRコードは非表示になりました。参加済みのゲストは引き続き曲をリクエストできます。",
+      "guestEnded": "ゲストは切断されました。新しいセッションを開始するには、ゲスト用QRコードを表示してください。",
+      "guestStartFailed": "ゲスト用QRコードを表示できませんでした。ローカルネットワークに接続して、もう一度お試しください。",
       "description": "QRコードを読み取ると、スマホで選曲・再生操作・歌唱ができます。",
       "enable": "スマートフォンの接続を許可",
       "startFailed": "スマホリモコンを開始できませんでした：{{error}}",
@@ -1282,9 +1297,11 @@
     "youtubeStage": "YouTube 再生画面"
   },
   "phone": {
+    "done": "完了",
+    "exitFocus": "フォーカスモードを終了",
     "failed": "OpenKara で実行できませんでした: {{message}}",
-    "followComputer": "パソコンに合わせる",
-    "language": "言語",
+    "focus": "歌詞だけを表示",
+    "lastSong": "これが最後の曲です。",
     "libraryEmpty": "ライブラリに曲がありません",
     "lost": "OpenKara との接続が切れました。再接続しています…",
     "lyrics": "歌詞",
@@ -1312,19 +1329,26 @@
       "stop": "歌うのをやめる",
       "tapStop": "もう一度タップで停止"
     },
+    "nameHint": "あなたの番になるとステージに表示されます。",
     "noToken": "このリンクにはペアリングコードがありません。OpenKara の QR コードをもう一度読み取ってください。",
     "nothingPlaying": "再生していません",
+    "nowPlaying": "再生中",
     "playNext": "次に再生",
-    "remove": "予約から削除",
+    "position": "{{position}}番目",
+    "queued": "予約済み",
+    "requestNamed": "{{title}}を予約",
+    "requestSong": "曲を予約",
     "requested": "「{{title}}」を予約しました",
-    "searchLibrary": "ライブラリを検索",
     "sound": "サウンド",
     "tab": {
       "browse": "曲を探す",
       "mic": "マイク",
-      "now": "再生中",
       "queue": "予約"
     },
-    "tabs": "セクション"
+    "tabs": "セクション",
+    "upNextIn": "次の曲まで {{time}}",
+    "wait": "約{{minutes}}分後",
+    "yourName": "お名前",
+    "yourTurn": "あなたの番"
   }
 }

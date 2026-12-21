@@ -43,14 +43,16 @@ func setAccompanimentValue(levels *model.StemLevels, mode model.StemMode, value 
 }
 
 type stateSnapshot struct {
-	Version    int             `json:"version"`
-	Language   string          `json:"language"`
-	Now        *nowState       `json:"now"`
-	Lyrics     *lyricsState    `json:"lyrics"`
-	Queue      []queueState    `json:"queue"`
-	Rotation   rotationState   `json:"rotation"`
-	Microphone microphoneState `json:"microphone"`
-	MicActive  bool            `json:"micActive"`
+	Guest            bool             `json:"guest"`
+	GuestFullControl bool             `json:"guestFullControl"`
+	Version          int              `json:"version"`
+	Language         string           `json:"language"`
+	Now              *nowState        `json:"now"`
+	Lyrics           *lyricsState     `json:"lyrics"`
+	Queue            []queueState     `json:"queue"`
+	Rotation         rotationState    `json:"rotation"`
+	Microphone       *microphoneState `json:"microphone,omitempty"`
+	MicActive        bool             `json:"micActive"`
 }
 
 type nowState struct {
@@ -123,9 +125,9 @@ type tickPayload struct {
 }
 
 func tickFromState(state stateSnapshot) tickPayload {
-	tick := tickPayload{
-		MicLevel:  state.Microphone.Level,
-		MicActive: state.MicActive,
+	tick := tickPayload{MicActive: state.MicActive}
+	if state.Microphone != nil {
+		tick.MicLevel = state.Microphone.Level
 	}
 	if state.Now != nil {
 		tick.HasNow = true
@@ -170,12 +172,22 @@ func structuralEqual(a, b stateSnapshot) bool {
 	if a.Rotation.Active != b.Rotation.Active || !slices.Equal(a.Rotation.Singers, b.Rotation.Singers) {
 		return false
 	}
-	return a.Microphone.Enabled == b.Microphone.Enabled &&
-		a.Microphone.Running == b.Microphone.Running &&
-		a.Microphone.Gain == b.Microphone.Gain &&
-		a.Microphone.Reverb == b.Microphone.Reverb &&
-		a.Microphone.PopFilter == b.Microphone.PopFilter &&
-		a.Microphone.Error == b.Microphone.Error
+	if a.Guest != b.Guest || a.GuestFullControl != b.GuestFullControl {
+		return false
+	}
+	return microphoneStructuralEqual(a.Microphone, b.Microphone)
+}
+
+func microphoneStructuralEqual(a, b *microphoneState) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	return a.Enabled == b.Enabled &&
+		a.Running == b.Running &&
+		a.Gain == b.Gain &&
+		a.Reverb == b.Reverb &&
+		a.PopFilter == b.PopFilter &&
+		a.Error == b.Error
 }
 
 func nowStructuralEqual(a, b *nowState) bool {
@@ -324,7 +336,7 @@ func buildStateWithCache(ctx context.Context, backend Backend, language string, 
 		Language: language,
 		Queue:    make([]queueState, 0, len(queue)),
 		Rotation: rotationState{Active: rotationActive, Singers: append([]string(nil), rotation.SingerNames...)},
-		Microphone: microphoneState{
+		Microphone: &microphoneState{
 			Enabled: mic.Enabled, Running: mic.Running, Gain: mic.Gain, Reverb: mic.Reverb,
 			PopFilter: mic.PopFilter, Level: backend.MicrophoneLevel(ctx), Error: string(mic.Error),
 		},
