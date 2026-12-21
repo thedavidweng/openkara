@@ -267,47 +267,46 @@ func (s *Store) RefreshPhoneRemote() {
 	s.dispatch(func() { s.PhoneRemote.Set(s.Services.Phone.Status()) })
 }
 
+// The guest session commands run in click order on the UI thread, like
+// SetGuestFullControl: Show then End must leave the session ended.
 func (s *Store) ShowGuestQR() {
 	if s == nil || s.Services == nil || s.Services.Phone == nil {
 		return
 	}
-	s.Run(s.T("settings.phoneRemote.showGuestQR"), func(context.Context) error {
-		_, err := s.Services.Phone.ShowGuestQR()
-		s.RefreshPhoneRemote()
-		if err != nil {
-			return errors.New(s.T("settings.phoneRemote.guestStartFailed"))
-		}
-		return nil
-	})
+	status, err := s.Services.Phone.ShowGuestQR()
+	s.PhoneRemote.Set(status)
+	if err == nil {
+		return
+	}
+	message := "settings.phoneRemote.guestStartFailed"
+	if status.GuestActive {
+		message = "settings.phoneRemote.guestSaveFailed"
+	}
+	s.ReportError(s.T("settings.phoneRemote.showGuestQR"), errors.New(s.T(message)))
 }
 
 func (s *Store) HideGuestQR() {
 	if s == nil || s.Services == nil || s.Services.Phone == nil {
 		return
 	}
-	s.Run(s.T("settings.phoneRemote.hideGuestQR"), func(context.Context) error {
-		_, err := s.Services.Phone.HideGuestQR()
-		s.RefreshPhoneRemote()
-		if err != nil {
-			return errors.New(s.T("settings.phoneRemote.guestHideSaveFailed"))
-		}
-		return nil
-	})
+	status, err := s.Services.Phone.HideGuestQR()
+	s.PhoneRemote.Set(status)
+	if err != nil {
+		s.ReportError(s.T("settings.phoneRemote.hideGuestQR"), errors.New(s.T("settings.phoneRemote.guestHideSaveFailed")))
+	}
 }
 
 func (s *Store) EndGuestSession() {
 	if s == nil || s.Services == nil || s.Services.Phone == nil {
 		return
 	}
-	s.Run(s.T("settings.phoneRemote.endGuestSession"), func(context.Context) error {
-		_, err := s.Services.Phone.EndGuestSession()
-		s.RefreshPhoneRemote()
-		if err != nil {
-			return errors.New(s.T("settings.phoneRemote.guestHideSaveFailed"))
-		}
-		s.Notify(ToastSuccess, s.T("settings.phoneRemote.endGuestSession"), s.T("settings.phoneRemote.guestEnded"))
-		return nil
-	})
+	status, err := s.Services.Phone.EndGuestSession()
+	s.PhoneRemote.Set(status)
+	if err != nil {
+		s.ReportError(s.T("settings.phoneRemote.endGuestSession"), errors.New(s.T("settings.phoneRemote.guestHideSaveFailed")))
+		return
+	}
+	s.Notify(ToastSuccess, s.T("settings.phoneRemote.endGuestSession"), s.T("settings.phoneRemote.guestEnded"))
 }
 
 func (s *Store) SetGuestFullControl(full bool) {
