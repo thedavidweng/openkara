@@ -19,6 +19,8 @@
     requestTurn: $("request-turn"), requestAdd: $("request-add"), requestNext: $("request-next"), requestCancel: $("request-cancel"),
     micToggle: $("mic-toggle"), micStage: document.querySelector(".mic-stage"), micMeter: $("mic-meter"), micTitle: $("mic-title"), micStatus: $("mic-status"),
     micGain: $("mic-gain"), micReverb: $("mic-reverb"), popFilter: $("pop-filter"),
+    connect: $("connect"), connectTitle: $("connect-title"), connectBody: $("connect-body"), connectForm: $("connect-form"),
+    code: $("code"), codeCells: $("code-cells"), connectError: $("connect-error"), connectStatus: $("connect-status"),
   };
 
   const svg = (body, solid) => `<svg viewBox="0 0 24 24" aria-hidden="true"${solid ? ' class="solid"' : ""}>${body}</svg>`;
@@ -39,10 +41,14 @@
     up: svg('<path d="M12 19V5M6 11l6-6 6 6"/>'),
     close: svg('<path d="M6 6l12 12M18 6L6 18"/>'),
     reset: svg('<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/>'),
+    alert: svg('<circle cx="12" cy="12" r="9"/><path d="M12 7v6M12 16.5v.5"/>'),
+    qr: svg('<path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3"/><rect x="8" y="8" width="3" height="3"/><rect x="13" y="8" width="3" height="3"/><rect x="8" y="13" width="3" height="3"/><path d="M13 13h3v3"/>'),
   };
 
   const singerKey = "openkara.phone.singer";
+  const pairedKey = "openkara.phone.paired";
   const pairingToken = decodeURIComponent(location.hash.slice(1) || "");
+  const guestPage = location.pathname.startsWith("/guest/");
   const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
   const tabs = ["now", "browse", "queue", "mic"];
   const durations = new Map();
@@ -67,6 +73,10 @@
   let focusTimer = 0;
   let focusWake = null;
 
+  let codeBusy = false;
+  let codeError = false;
+  let codeLockedUntil = 0;
+
   let micSession = null;
   let micPhase = "idle";
   let micMessage = null;
@@ -79,6 +89,11 @@
       value = value.replaceAll(`{{${name}}}`, String(replacement));
     }
     return value;
+  }
+
+  function tCount(key, count) {
+    const plural = `${key}_${new Intl.PluralRules(document.documentElement.lang).select(count)}`;
+    return t(strings[plural] ? plural : `${key}_other`, { count });
   }
 
   function fmtTime(ms) {
@@ -141,7 +156,10 @@
       body: JSON.stringify(payload || {}),
     });
     if (!response.ok) {
-      if (response.status === 401 && pairedOnly) showBanner(t("phone.noToken"));
+      if (response.status === 401 && pairedOnly) {
+        if (guestPage) showConnect();
+        else showBanner(t("phone.noToken"));
+      }
       throw await parseError(response);
     }
     return response.json().catch(() => ({}));
@@ -190,14 +208,103 @@
     render();
   }
 
+  function pair(payload) {
+    return fetch("api/pair", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
+  }
+
   async function pairIfNeeded() {
     if (pairingToken) {
-      await post("api/pair", { token: pairingToken }, false);
       history.replaceState(null, "", location.pathname);
+      const response = await pair({ token: pairingToken });
+      // A guest link from an ended session falls through to the code screen.
+      if (response.status === 401 && guestPage) return false;
+      if (!response.ok) throw await parseError(response);
       return true;
     }
     const response = await fetch("api/state");
     return response.ok;
+  }
+
+  function connected() {
+    if (guestPage) localStorage.setItem(pairedKey, "1");
+    els.connect.hidden = true;
+    els.shell.hidden = false;
+    connectEvents();
+  }
+
+  function showConnect() {
+    eventSource?.close();
+    eventSource = null;
+    hideSheet();
+    if (focusActive) exitFocus();
+    showBanner(null);
+    const ended = localStorage.getItem(pairedKey) === "1";
+    els.connectTitle.dataset.i18n = ended ? "phone.connect.endedTitle" : "phone.connect.title";
+    els.connectBody.dataset.i18n = ended ? "phone.connect.endedBody" : "phone.connect.body";
+    els.connectTitle.textContent = t(els.connectTitle.dataset.i18n);
+    els.connectBody.textContent = t(els.connectBody.dataset.i18n);
+    els.shell.hidden = true;
+    els.connect.hidden = false;
+    renderCode();
+    els.code.focus();
+  }
+
+  function renderCode() {
+    const value = els.code.value;
+    els.codeCells.classList.toggle("error", codeError);
+    els.codeCells.querySelectorAll("span").forEach((cell, index) => {
+      cell.textContent = value[index] || "";
+      cell.classList.toggle("active", !codeBusy && !codeError && index === value.length);
+    });
+    els.connectStatus.textContent = codeBusy ? t("phone.mic.message.connecting") : "";
+  }
+
+  function showCodeError(message) {
+    els.connectError.querySelector("span").textContent = message;
+    els.connectError.hidden = !message;
+  }
+
+  function codeFailed(message) {
+    showCodeError(message);
+    codeError = true;
+    els.code.value = "";
+    els.code.focus();
+  }
+
+  // Code pairing is locked for everyone after too many wrong codes. A code
+  // typed while it is locked is sent when the lock ends.
+  function lockCode(seconds) {
+    codeLockedUntil = Date.now() + seconds * 1000;
+    codeFailed(tCount("phone.connect.tooManyTries", seconds));
+    setTimeout(() => {
+      showCodeError("");
+      void submitCode();
+    }, seconds * 1000);
+  }
+
+  async function submitCode() {
+    if (els.code.value.length !== 4 || codeBusy || Date.now() < codeLockedUntil) return;
+    codeBusy = true;
+    showCodeError("");
+    renderCode();
+    try {
+      const response = await pair({ code: els.code.value });
+      if (response.ok) {
+        els.code.value = "";
+        els.code.blur();
+        connected();
+        return;
+      }
+      const error = await response.json().catch(() => ({}));
+      if (error.error === "wrongCode") codeFailed(t("phone.connect.wrongCode"));
+      else if (error.error === "tooManyTries") lockCode(Number(response.headers.get("Retry-After")));
+      else codeFailed(t("phone.failed", { message: error.message || error.error || response.statusText }));
+    } catch (error) {
+      codeFailed(t("phone.failed", { message: error.message }));
+    } finally {
+      codeBusy = false;
+      renderCode();
+    }
   }
 
   function setPlayIcons(playing) {
@@ -251,6 +358,17 @@
     // Wait for a fresh server snapshot before restoring guest controls.
     document.body.classList.remove("guest-control");
     showBanner(t("phone.lost"));
+    // The browser stops retrying when the server refuses the stream, as it
+    // does after the host ends the guest session.
+    if (guestPage && eventSource?.readyState === EventSource.CLOSED) void checkSession();
+  }
+
+  async function checkSession() {
+    try {
+      if ((await fetch("api/state")).status === 401) showConnect();
+    } catch {
+      // Still offline: the banner already says so.
+    }
   }
 
   // An idle EventSource can stay open while a phone goes offline. Discard
@@ -879,6 +997,18 @@
     els.micGain.addEventListener("change", micLevels);
     els.micReverb.addEventListener("change", micLevels);
     els.popFilter.addEventListener("change", () => action(post("api/mic/control", { popFilter: els.popFilter.checked })));
+
+    els.code.addEventListener("input", () => {
+      els.code.value = els.code.value.replace(/\D/g, "").slice(0, 4);
+      codeError = false;
+      if (Date.now() >= codeLockedUntil) showCodeError("");
+      renderCode();
+      void submitCode();
+    });
+    els.connectForm.addEventListener("submit", (event) => {
+      event.preventDefault();
+      void submitCode();
+    });
   }
 
   document.addEventListener("visibilitychange", () => {
@@ -900,11 +1030,9 @@
   void (async () => {
     await loadI18n();
     try {
-      if (!(await pairIfNeeded())) {
-        showBanner(t("phone.noToken"));
-        return;
-      }
-      connectEvents();
+      if (await pairIfNeeded()) connected();
+      else if (guestPage) showConnect();
+      else showBanner(t("phone.noToken"));
     } catch (error) {
       showBanner(t("phone.failed", { message: error.message }));
     }

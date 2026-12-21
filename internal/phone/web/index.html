@@ -102,6 +102,24 @@
     </main>
   </div>
 
+  <section id="connect" class="connect" hidden>
+    <div class="brand"><i data-icon="mic"></i>OpenKara</div>
+    <h1 id="connect-title" data-i18n="phone.connect.title">Connect to OpenKara</h1>
+    <p id="connect-body" data-i18n="phone.connect.body">Enter the code shown on the stage.</p>
+    <form id="connect-form" class="code-form" novalidate>
+      <label for="code" data-i18n="phone.connect.code">Pairing code</label>
+      <div id="code-cells" class="code-cells">
+        <span></span><span></span><span></span><span></span>
+        <input id="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]*" maxlength="4" spellcheck="false">
+      </div>
+      <p id="connect-error" class="connect-message error" role="alert" hidden><i data-icon="alert"></i><span></span></p>
+      <p id="connect-status" class="connect-message" role="status"></p>
+    </form>
+    <div class="connect-foot">
+      <div class="scan-hint"><i data-icon="qr"></i><p data-i18n="phone.connect.scanHint">No code? Scan the QR code on the stage with your camera.</p></div>
+    </div>
+  </section>
+
   <div id="toast" role="status" class="toast"></div>
   <div id="scrim" class="scrim"></div>
 

@@ -1312,7 +1312,7 @@
       "title": "Connect to OpenKara",
       "tooManyTries_one": "Too many tries. Try again in {{count}} second.",
       "tooManyTries_other": "Too many tries. Try again in {{count}} seconds.",
-      "wrongCode": "That code didn't work. Check the code on the stage and try again."
+      "wrongCode": "That code didn’t work. Check the code on the stage and try again."
     },
     "done": "Done",
     "exitFocus": "Exit focus mode",
