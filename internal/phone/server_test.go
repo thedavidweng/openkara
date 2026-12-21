@@ -693,7 +693,7 @@ func TestSearchEndpointUsesRankedLibrarySearch(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	server := httptest.NewServer(newPhoneServer(NewBackend(svc, nil, nil, nil), testToken, func() string { return "en" }, nil))
+	server := httptest.NewTLSServer(newPhoneServer(NewBackend(svc, nil, nil, nil), testToken, func() string { return "en" }, nil))
 	t.Cleanup(server.Close)
 	client, cookies, err := pairClient(t, server, testToken)
 	if err != nil {
