@@ -30,14 +30,30 @@ func plainGuestBase(t *testing.T, service *Service) string {
 
 func postCode(t *testing.T, client *http.Client, base, code string) (*http.Response, string) {
 	t.Helper()
-	response, err := client.Post(base+"api/pair", "application/json", strings.NewReader(`{"code":`+strconvQuote(code)+`}`))
+	response, errorCode, err := sendCode(client, base, code)
 	if err != nil {
 		t.Fatal(err)
+	}
+	return response, errorCode
+}
+
+// sendCode uses a fresh connection: every test serves on the default port, so
+// a pooled connection from an earlier test's server would fail with EOF.
+func sendCode(client *http.Client, base, code string) (*http.Response, string, error) {
+	request, err := http.NewRequest(http.MethodPost, base+"api/pair", strings.NewReader(`{"code":`+strconvQuote(code)+`}`))
+	if err != nil {
+		return nil, "", err
+	}
+	request.Header.Set("Content-Type", "application/json")
+	request.Close = true
+	response, err := client.Do(request)
+	if err != nil {
+		return nil, "", err
 	}
 	defer response.Body.Close()
 	var body struct{ Error string }
 	_ = json.NewDecoder(response.Body).Decode(&body)
-	return response, body.Error
+	return response, body.Error, nil
 }
 
 func otherCode(code string) string {
@@ -182,17 +198,13 @@ func TestConcurrentWrongGuestCodesShareOneLimit(t *testing.T) {
 	var wg sync.WaitGroup
 	for range 20 {
 		wg.Go(func() {
-			client := &http.Client{Timeout: 5 * time.Second}
-			response, err := client.Post(base+"api/pair", "application/json", strings.NewReader(`{"code":`+strconvQuote(wrong)+`}`))
+			_, errorCode, err := sendCode(&http.Client{Timeout: 5 * time.Second}, base, wrong)
 			if err != nil {
 				t.Error(err)
 				return
 			}
-			defer response.Body.Close()
-			var body struct{ Error string }
-			_ = json.NewDecoder(response.Body).Decode(&body)
 			mu.Lock()
-			counts[body.Error]++
+			counts[errorCode]++
 			mu.Unlock()
 		})
 	}
