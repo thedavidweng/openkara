@@ -283,7 +283,7 @@ body.trusted .seg { --n: 4; }
 .mic-button.live { background: var(--ok); color: #10210f; }
 .mic-copy { text-align: center; }
 .mic-copy h2 { font-size: 20px; font-weight: 700; }
-.mic-copy p { margin-top: 6px; font-size: 15px; color: var(--dim); }
+.mic-copy p { margin-top: 6px; font-size: 15px; color: var(--dim); white-space: pre-line; }
 .mic-copy p.error { color: var(--danger); }
 .mic-controls { flex: none; margin: 0 12px calc(12px + env(safe-area-inset-bottom)); display: flex; flex-direction: column; gap: 10px; }
 .switch-row { min-height: 44px; display: flex; align-items: center; gap: 12px; padding-top: 6px; border-top: 1px solid var(--border); }
