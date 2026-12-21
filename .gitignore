@@ -83,3 +83,6 @@ coverage.out
 
 # Build artifacts
 /openkara
+
+# mygo dev build output
+.mygo/
