@@ -5,6 +5,24 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [0.28.0](https://github.com/thedavidweng/openkara/compare/v0.27.0...v0.28.0) (2026-12-21)
+
+
+### Features
+
+* add guest song requests to the lyrics stage ([#850](https://github.com/thedavidweng/openkara/issues/850)) ([1f680fd](https://github.com/thedavidweng/openkara/commit/1f680fdc36f9f7e4be2ed05d44b998095cc6b5ea))
+* **phone:** pair guests with a four-digit stage code ([#876](https://github.com/thedavidweng/openkara/issues/876)) ([46ef957](https://github.com/thedavidweng/openkara/commit/46ef957044d869362576f7aee4cbcb4196b1f67c))
+* **phone:** redesign the phone remote around lyrics ([#875](https://github.com/thedavidweng/openkara/issues/875)) ([e6e3d6b](https://github.com/thedavidweng/openkara/commit/e6e3d6b56ee79e904871b859e8559dae97349bd8))
+* **search:** one matcher for desktop and phone song search ([#877](https://github.com/thedavidweng/openkara/issues/877)) ([209c41a](https://github.com/thedavidweng/openkara/commit/209c41abf3923e57f185ea19de8a3bcb673cce1c))
+
+
+### Performance
+
+* **catalog:** batch catalog identity hydration and indexed lookup ([#871](https://github.com/thedavidweng/openkara/issues/871)) ([70d5809](https://github.com/thedavidweng/openkara/commit/70d58099b6c542f07f3a8492465368880db2ca61))
+* **lyrics,sourcehost:** stream TTML compilation and lighten source call path ([#873](https://github.com/thedavidweng/openkara/issues/873)) ([1e5301b](https://github.com/thedavidweng/openkara/commit/1e5301b13d9b1cce7443b5bb44c154a6fe64c718))
+* **remote:** parallelize publishing and journal state ([#869](https://github.com/thedavidweng/openkara/issues/869)) ([5d441dd](https://github.com/thedavidweng/openkara/commit/5d441dd8f60a5c7d12af8238d29ce795bd86178f))
+* **ui:** add persistent library index ([#870](https://github.com/thedavidweng/openkara/issues/870)) ([28f22ac](https://github.com/thedavidweng/openkara/commit/28f22acb48f994c4dfb197cc725f5dedb932c656))
+
 ## [0.27.0](https://github.com/thedavidweng/openkara/compare/v0.26.0...v0.27.0) (2026-12-20)
 
 
