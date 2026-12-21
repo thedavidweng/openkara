@@ -84,9 +84,16 @@ func modelRows(store *appstate.Store, theme uikit.Theme, statuses *ui.Signal[map
 		}
 		if store.Services != nil && store.Services.Separator != nil {
 			if status, ok := statuses.Peek()[string(next)]; !ok || !status.Downloaded {
+				before := variant.Peek()
 				store.RunValue(tr(store, "settings.modelVariant.download"), func(ctx context.Context) (any, error) {
 					return nil, store.Services.Separator.EnsureModel(ctx, next)
-				}, func(any) { save(); refreshStatuses() })
+				}, func(any) {
+					// Another model may have been chosen during the download.
+					if variant.Peek() == before {
+						save()
+					}
+					refreshStatuses()
+				})
 				return
 			}
 		}

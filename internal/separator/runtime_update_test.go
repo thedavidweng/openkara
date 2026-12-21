@@ -343,3 +343,18 @@ func TestBatchStopsWhenTheEngineCannotBeInstalled(t *testing.T) {
 		t.Fatalf("install attempts = %d, batch = %+v", installs, svc.batch)
 	}
 }
+
+func TestUpdateCheckOffersUpdateAfterFailedActivation(t *testing.T) {
+	app := t.TempDir()
+	writeActiveRuntimeFixture(t, app, "runtime-old", "1.0", digestBytes([]byte("old")))
+	var client *http.Client
+	rt := runtimeArtifactFixture(t, "runtime-new", "2.0", &client)
+	svc := NewService(ServiceOptions{AppDataDir: app, HTTPClient: client})
+	svc.publishRuntimeStatus(model.RuntimeStatus{State: model.RuntimeActivationFailedPreviousRestored})
+	if _, err := svc.runtimeUpdateReport(runtimeUpdateCatalog(rt)); err != nil {
+		t.Fatal(err)
+	}
+	if status, _ := svc.RuntimeBootstrapStatus(context.Background()); status.State != model.RuntimeUpdateAvailable {
+		t.Fatalf("status %#v", status)
+	}
+}

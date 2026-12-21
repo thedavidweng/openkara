@@ -952,6 +952,20 @@ func (s *Service) CurrentModelBootstrapStatus() model.ModelBootstrapStatus {
 // BootstrapStartup publishes the on-disk bootstrap states and downloads the
 // active model in the background when first-run setup has not completed.
 func (s *Service) BootstrapStartup(ctx context.Context) error {
+	s.startInstalledRuntime()
+	status := s.CurrentModelBootstrapStatus()
+	s.publishModelBootstrap(status)
+	if status.State != model.ModelBootstrapPending {
+		return nil
+	}
+	return s.EnsureModel(ctx, s.modelVariant())
+}
+
+// startInstalledRuntime loads the engine found on disk. It holds the install
+// lock so an install started meanwhile cannot activate the same candidate.
+func (s *Service) startInstalledRuntime() {
+	s.runtimeInstallMu.Lock()
+	defer s.runtimeInstallMu.Unlock()
 	if s.bootstrap {
 		removeInstallLeftovers(s.opts.AppDataDir)
 	}
@@ -960,12 +974,6 @@ func (s *Service) BootstrapStartup(ctx context.Context) error {
 		_ = s.activatePendingCandidate()
 		_ = s.probeActiveRuntime()
 	}
-	status := s.CurrentModelBootstrapStatus()
-	s.publishModelBootstrap(status)
-	if status.State != model.ModelBootstrapPending {
-		return nil
-	}
-	return s.EnsureModel(ctx, s.modelVariant())
 }
 
 func (s *Service) DeleteModel(ctx context.Context, variant model.ModelVariant) error {
@@ -1315,7 +1323,7 @@ func (s *Service) runtimeUpdateReport(catalog *VerifiedCatalog) (model.RuntimeUp
 		}
 	}
 	if report.State == model.ModelUpdateAvailable || report.State == model.ModelUpdateInstalledWithoutIdentity {
-		if status, err := s.RuntimeBootstrapStatus(context.Background()); err == nil && status.State == model.RuntimeReady {
+		if status, err := s.RuntimeBootstrapStatus(context.Background()); err == nil && (status.State == model.RuntimeReady || status.State == model.RuntimeActivationFailedPreviousRestored) {
 			status.State = model.RuntimeUpdateAvailable
 			status.CandidateVersion = &rt.Runtime.Version
 			s.publishRuntimeStatus(status)
