@@ -396,7 +396,8 @@ func downloadVerified(ctx context.Context, client HTTPClient, url string, size u
 		return "", err
 	}
 	if uint64(got) != size {
-		return "", fmt.Errorf("artifact truncated: got %d want %d", got, size)
+		// A canceled transfer can also end like a short one.
+		return "", errors.Join(context.Cause(ctx), fmt.Errorf("artifact truncated: got %d want %d", got, size))
 	}
 	if actual := hex.EncodeToString(h.Sum(nil)); !strings.EqualFold(actual, digest) {
 		return "", fmt.Errorf("artifact digest mismatch: got %s want %s", actual, digest)
