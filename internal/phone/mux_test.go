@@ -3,9 +3,9 @@ package phone
 import (
 	"io"
 	"net"
-	"regexp"
 	"net/http"
 	"net/url"
+	"regexp"
 	"testing"
 	"time"
 )

@@ -176,6 +176,12 @@ func TestEndGuestSessionFromSettingsKeepsPermission(t *testing.T) {
 		t.Fatalf("guest-ended toast missing: %+v", store.Toasts.Peek())
 	}
 	frame(t, tester)
+	if _, ok := tester.Find("Show guest QR"); !ok {
+		t.Error("Settings still offers the ended guest session instead of Show guest QR")
+	}
+	if _, ok := tester.Find("End guest session"); ok {
+		t.Error("Settings still offers End after the guest session ended")
+	}
 	status := service.Status()
 	if status.GuestActive || !status.GuestFullControl || status.Enabled {
 		t.Fatalf("ending the guest session changed the wrong phone state: %+v", status)
