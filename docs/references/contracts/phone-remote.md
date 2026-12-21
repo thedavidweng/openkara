@@ -43,6 +43,8 @@ JSON errors have the form `{"error":"<code>"}`. Some responses also include a sh
 | `format` | `400` | Malformed JSON, unknown fields, invalid identifiers, or values outside their ranges |
 | `forbidden` | `403` | A valid guest session is not allowed to use this endpoint or action |
 | `song` | `404` | A guest requested a song that is not in the local library |
+| `queueEmpty` | `409` | `next` found no queued song after the current one. The client shows it as the last song |
+| `noTrack` | `409` | A player action needs a loaded song and none is loaded |
 | `action` | `500` or `502` | The server or app backend could not complete the requested action |
 
 Unknown paths return HTTP `404`. Missing cover art also returns HTTP `404` without a JSON error.

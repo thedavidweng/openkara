@@ -1300,6 +1300,7 @@
     "failed": "OpenKara không thực hiện được: {{message}}",
     "followComputer": "Theo máy tính",
     "language": "Ngôn ngữ",
+    "lastSong": "Đây là bài hát cuối cùng.",
     "libraryEmpty": "Thư viện chưa có bài hát",
     "lost": "Mất kết nối với OpenKara. Đang kết nối lại…",
     "lyrics": "Lời bài hát",

@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"math"
 	"net/http"
 	"net/http/httptest"
@@ -13,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/thedavidweng/openkara/internal/audio"
 	"github.com/thedavidweng/openkara/internal/i18n"
 	"github.com/thedavidweng/openkara/internal/model"
 	"golang.org/x/net/websocket"
@@ -96,6 +98,8 @@ type fakeBackend struct {
 	pcmRates  []uint32
 	pcm       [][]float32
 	lyricsDoc model.LyricsDocument
+	nextErr   error
+	toggleErr error
 }
 
 func newFakeBackend() *fakeBackend {
@@ -163,9 +167,12 @@ func (f *fakeBackend) MoveQueueEntry(context.Context, string, int) error {
 	f.record("moveEntry")
 	return nil
 }
-func (f *fakeBackend) TogglePlayback(context.Context) error { f.record("toggle"); return nil }
-func (f *fakeBackend) Next(context.Context) error           { f.record("next"); return nil }
-func (f *fakeBackend) Seek(context.Context, uint64) error   { f.record("seek"); return nil }
+func (f *fakeBackend) TogglePlayback(context.Context) error {
+	f.record("toggle")
+	return f.toggleErr
+}
+func (f *fakeBackend) Next(context.Context) error         { f.record("next"); return f.nextErr }
+func (f *fakeBackend) Seek(context.Context, uint64) error { f.record("seek"); return nil }
 func (f *fakeBackend) SetVolume(context.Context, float32) error {
 	f.record("volume")
 	return nil
@@ -354,6 +361,28 @@ func TestPairingRejectsWrongToken(t *testing.T) {
 	response.Body.Close()
 	if response.StatusCode != http.StatusUnauthorized {
 		t.Fatalf("mutation without control header status = %d", response.StatusCode)
+	}
+}
+
+func TestPlayerReportsEmptyQueueAndNoTrackAsCodes(t *testing.T) {
+	server, backend := testServer(t)
+	client, cookies, err := pairClient(t, server, testToken)
+	if err != nil {
+		t.Fatal(err)
+	}
+	backend.nextErr = fmt.Errorf("skip: %w", audio.ErrQueueEmpty)
+	backend.toggleErr = audio.ErrNoTrack
+	for action, code := range map[string]string{"next": "queueEmpty", "toggle": "noTrack"} {
+		response, err := postJSON(client, server.URL+"/api/player", cookies, `{"action":"`+action+`"}`, true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var body map[string]string
+		_ = json.NewDecoder(response.Body).Decode(&body)
+		response.Body.Close()
+		if response.StatusCode != http.StatusConflict || body["error"] != code || body["message"] != "" {
+			t.Errorf("%s = %d %v, want 409 %q without a raw message", action, response.StatusCode, body, code)
+		}
 	}
 }
 

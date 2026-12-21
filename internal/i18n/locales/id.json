@@ -1300,6 +1300,7 @@
     "failed": "OpenKara tidak dapat melakukannya: {{message}}",
     "followComputer": "Ikuti komputer",
     "language": "Bahasa",
+    "lastSong": "Ini lagu terakhir.",
     "libraryEmpty": "Belum ada lagu di pustaka",
     "lost": "Koneksi ke OpenKara terputus. Menyambungkan ulang…",
     "lyrics": "Lirik",

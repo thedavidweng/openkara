@@ -1310,6 +1310,7 @@
     "failed": "OpenKara non è riuscito a farlo: {{message}}",
     "followComputer": "Come il computer",
     "language": "Lingua",
+    "lastSong": "Questa è l’ultima canzone.",
     "libraryEmpty": "Nessun brano nella libreria",
     "lost": "Connessione a OpenKara persa. Riconnessione…",
     "lyrics": "Testo",

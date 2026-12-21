@@ -1315,6 +1315,7 @@
     "failed": "OpenKara nie mógł tego zrobić: {{message}}",
     "followComputer": "Jak na komputerze",
     "language": "Język",
+    "lastSong": "To ostatnia piosenka.",
     "libraryEmpty": "Brak utworów w bibliotece",
     "lost": "Utracono połączenie z OpenKara. Ponowne łączenie…",
     "lyrics": "Tekst",

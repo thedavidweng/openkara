@@ -1305,6 +1305,7 @@
     "failed": "OpenKara bunu yapamadı: {{message}}",
     "followComputer": "Bilgisayarı izle",
     "language": "Dil",
+    "lastSong": "Bu son şarkı.",
     "libraryEmpty": "Kitaplıkta şarkı yok",
     "lost": "OpenKara bağlantısı koptu. Yeniden bağlanıyor…",
     "lyrics": "Şarkı sözleri",

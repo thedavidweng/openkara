@@ -1305,6 +1305,7 @@
     "failed": "OpenKara kon dat niet doen: {{message}}",
     "followComputer": "Volg de computer",
     "language": "Taal",
+    "lastSong": "Dit is het laatste nummer.",
     "libraryEmpty": "Geen nummers in de bibliotheek",
     "lost": "Verbinding met OpenKara verbroken. Opnieuw verbinden…",
     "lyrics": "Songtekst",

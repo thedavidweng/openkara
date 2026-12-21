@@ -652,10 +652,23 @@ func (s *phoneServer) handlePlayer(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err != nil {
-		writeError(w, http.StatusBadGateway, "action", err)
+		writeActionError(w, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+// writeActionError gives the phone a code it can show in its own words for
+// player states a host reaches in normal use.
+func writeActionError(w http.ResponseWriter, err error) {
+	switch {
+	case errors.Is(err, audio.ErrQueueEmpty):
+		writeError(w, http.StatusConflict, "queueEmpty", nil)
+	case errors.Is(err, audio.ErrNoTrack):
+		writeError(w, http.StatusConflict, "noTrack", nil)
+	default:
+		writeError(w, http.StatusBadGateway, "action", err)
+	}
 }
 
 func (s *phoneServer) handleLyricsOffset(w http.ResponseWriter, r *http.Request) {
@@ -913,7 +926,7 @@ func allowedPeer(remoteAddr string) bool {
 
 var phoneI18nKeys = []string{
 	"phone.language", "phone.followComputer", "phone.tabs", "phone.tab.now", "phone.tab.browse", "phone.tab.queue", "phone.tab.mic",
-	"phone.noToken", "phone.lost", "phone.failed", "phone.nothingPlaying", "phone.lyrics", "phone.sound", "phone.searchLibrary", "phone.libraryEmpty",
+	"phone.noToken", "phone.lost", "phone.failed", "phone.nothingPlaying", "phone.lastSong", "phone.lyrics", "phone.sound", "phone.searchLibrary", "phone.libraryEmpty",
 	"phone.requested", "phone.playNext", "phone.remove", "phone.lyricsOffset",
 	"phone.mic.sing", "phone.mic.stop", "phone.mic.ready", "phone.mic.start", "phone.mic.singing", "phone.mic.tapStop", "phone.mic.keepOpen",
 	"phone.mic.message.connecting", "phone.mic.message.live", "phone.mic.message.stopped", "phone.mic.message.noToken", "phone.mic.message.noMic", "phone.mic.message.denied",

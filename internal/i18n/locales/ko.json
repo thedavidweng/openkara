@@ -1300,6 +1300,7 @@
     "failed": "OpenKara가 이 작업을 하지 못했습니다: {{message}}",
     "followComputer": "컴퓨터 설정 따르기",
     "language": "언어",
+    "lastSong": "마지막 곡입니다.",
     "libraryEmpty": "라이브러리에 곡이 없습니다",
     "lost": "OpenKara와 연결이 끊겼습니다. 다시 연결하는 중…",
     "lyrics": "가사",

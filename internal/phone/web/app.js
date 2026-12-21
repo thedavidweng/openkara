@@ -85,9 +85,17 @@
     toastTimer = setTimeout(() => { els.toast.hidden = true; }, 2200);
   }
 
+  // Player states a host reaches in normal use read as plain sentences.
+  const errorMessages = { queueEmpty: "phone.lastSong", noTrack: "phone.nothingPlaying" };
+
   async function parseError(response) {
     try {
       const data = await response.json();
+      if (errorMessages[data.error]) {
+        const error = new Error(t(errorMessages[data.error]));
+        error.localized = true;
+        return error;
+      }
       return new Error(data.message || data.error || response.statusText);
     } catch {
       return new Error(response.statusText || `HTTP ${response.status}`);
@@ -108,7 +116,7 @@
   }
 
   function action(promise) {
-    promise.catch((error) => showBanner(t("phone.failed", { message: error.message }), true));
+    promise.catch((error) => showBanner(error.localized ? error.message : t("phone.failed", { message: error.message }), true));
   }
 
   function preferredLanguage() {

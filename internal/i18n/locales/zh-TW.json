@@ -1300,6 +1300,7 @@
     "failed": "OpenKara 無法完成：{{message}}",
     "followComputer": "跟隨電腦",
     "language": "語言",
+    "lastSong": "這是最後一首歌。",
     "libraryEmpty": "曲庫裡還沒有歌",
     "lost": "與 OpenKara 的連線中斷了，正在重新連線…",
     "lyrics": "歌詞",
