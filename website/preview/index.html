@@ -20,6 +20,8 @@
       #mygo {
         position: absolute;
         inset: 0;
+        pointer-events: none;
+        user-select: none;
       }
     </style>
     <script src="memfs.js"></script>
@@ -27,7 +29,11 @@
     <script src="wasm_exec.js"></script>
   </head>
   <body>
-    <div id="mygo"></div>
+    <div
+      id="mygo"
+      role="img"
+      aria-label="OpenKara desktop app preview showing synced lyrics, stem mixer sliders, and playback controls"
+    ></div>
     <script src="boot.js"></script>
   </body>
 </html>

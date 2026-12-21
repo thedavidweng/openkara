@@ -9,8 +9,11 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/thedavidweng/openkara/internal/model"
 )
@@ -41,7 +44,8 @@ func (f fakeHost) ListSources(ctx context.Context) ([]model.StreamingSource, err
 }
 
 type fakeLibrary struct {
-	songs []model.Song
+	songs         []model.Song
+	importedPaths []string
 }
 
 func hashBytes(data []byte) string {
@@ -52,6 +56,7 @@ func hashBytes(data []byte) string {
 func (f *fakeLibrary) ImportSongs(ctx context.Context, paths []string, options model.ImportSongsOptions) (model.ImportSongsResult, error) {
 	var out model.ImportSongsResult
 	for _, path := range paths {
+		f.importedPaths = append(f.importedPaths, path)
 		data, err := os.ReadFile(path)
 		if err != nil {
 			return out, err
@@ -106,7 +111,7 @@ func catalogFixture(t *testing.T, media http.Handler) (*Service, *fakeSource, *f
 		return map[string]any{"kind": "media", "media": map[string]any{"url": mediaServer.URL + "/media.bin", "headers": map[string]string{}, "file_extension": "bin"}}, nil
 	}
 	library := &fakeLibrary{}
-	service, err := New(Options{DataRoot: t.TempDir(), Source: source, Host: fakeHost{sources: []model.StreamingSource{{SourceID: "fixture", Enabled: true, State: model.SourceReady}}}, Library: library})
+	service, err := New(Options{DataRoot: t.TempDir(), Source: source, Host: fakeHost{sources: []model.StreamingSource{{SourceID: "fixture", Enabled: true, State: model.SourceReady}}}, Library: library, AllowLoopbackHTTP: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -186,6 +191,78 @@ func TestImportSuccessAndRefusal(t *testing.T) {
 	}
 	if job == nil || job.Completed != 2 || job.Total != 2 || job.Phase != "completed" || len(job.Tracks) != 2 {
 		t.Fatalf("bad job %+v", job)
+	}
+}
+
+func TestCancelImportUnblocksStalledDownload(t *testing.T) {
+	started := make(chan struct{})
+	media := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/media.bin":
+			w.Header().Set("Content-Length", "1024")
+			w.WriteHeader(http.StatusOK)
+			if flusher, ok := w.(http.Flusher); ok {
+				flusher.Flush()
+			}
+			close(started)
+			<-r.Context().Done()
+		case "/cover.png":
+			w.Header().Set("content-type", "image/png")
+			_, _ = w.Write([]byte("png-data"))
+		default:
+			http.NotFound(w, r)
+		}
+	})
+	service, _, _, mediaServer := catalogFixture(t, media)
+	defer mediaServer.Close()
+
+	type importResult struct {
+		progress model.StreamingImportProgress
+		err      error
+	}
+	finished := make(chan importResult, 1)
+	go func() {
+		progress, err := service.ImportTracks(context.Background(), "fixture", []string{"1"})
+		finished <- importResult{progress: progress, err: err}
+	}()
+
+	select {
+	case <-started:
+	case <-time.After(2 * time.Second):
+		t.Fatal("stalled download did not start")
+	}
+	var jobID string
+	service.mu.Lock()
+	for id, job := range service.jobs {
+		if job.phase == "running" {
+			jobID = id
+		}
+	}
+	service.mu.Unlock()
+	if jobID == "" {
+		t.Fatal("running import job not found")
+	}
+	if err := service.CancelImport(context.Background(), "fixture", jobID); err != nil {
+		t.Fatal(err)
+	}
+
+	select {
+	case result := <-finished:
+		if result.err != nil {
+			t.Fatalf("ImportTracks returned error after cancellation: %v", result.err)
+		}
+		if result.progress.Status != model.StreamingImportCompleted {
+			t.Fatalf("import status after cancellation = %v", result.progress.Status)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("stalled download remained active after CancelImport")
+	}
+	job, err := service.CurrentImportStatus(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if job == nil || len(job.Tracks) != 1 || job.Tracks[0].State.Reason == nil || *job.Tracks[0].State.Reason != model.StreamingImportFailureCancelled {
+		t.Fatalf("cancelled track state %#v", job)
 	}
 }
 
@@ -313,5 +390,243 @@ func TestImportRejectsMultitrackResolution(t *testing.T) {
 	}
 	if _, err := service.ImportTracks(context.Background(), "fixture", []string{"1"}); err == nil || !strings.Contains(err.Error(), "only for preview") {
 		t.Fatalf("expected preview-only multitrack error, got %v", err)
+	}
+}
+
+func TestSanitizeDownloadExtension(t *testing.T) {
+	cases := []struct {
+		in   string
+		want string
+	}{
+		{in: "mp3", want: "mp3"},
+		{in: ".FLAC", want: "flac"},
+		{in: ".m4a", want: "m4a"},
+		{in: "opus", want: "opus"},
+		{in: "", want: "bin"},
+		{in: ".", want: "bin"},
+		{in: "..", want: "bin"},
+		{in: "..mp3", want: "bin"},
+		{in: "/../../outside-canary.txt", want: "bin"},
+		{in: "../evil", want: "bin"},
+		{in: `mp3\..\..\evil`, want: "bin"},
+		{in: "a.b", want: "bin"},
+		{in: "123456789", want: "bin"},
+		{in: "mp3 ", want: "bin"},
+	}
+	for _, tc := range cases {
+		if got := sanitizeDownloadExtension(tc.in); got != tc.want {
+			t.Errorf("sanitizeDownloadExtension(%q) = %q, want %q", tc.in, got, tc.want)
+		}
+	}
+}
+
+func TestImportMediaPathTraversalPrevented(t *testing.T) {
+	runDir := t.TempDir()
+	tmpDir := filepath.Join(runDir, "tmp")
+	if err := os.MkdirAll(tmpDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("TMPDIR", tmpDir)
+	t.Setenv("TMP", tmpDir)
+	t.Setenv("TEMP", tmpDir)
+
+	canaryPath := filepath.Join(runDir, "outside-canary.txt")
+	const canaryContent = "original-canary-content"
+	if err := os.WriteFile(canaryPath, []byte(canaryContent), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	service, source, library, mediaServer := catalogFixture(t, mediaHandler())
+	defer mediaServer.Close()
+
+	const traversalTrackID = "../../outside-id"
+	source.handlers["tracks.get"] = func(params any) (any, error) {
+		return map[string]any{
+			"items": []map[string]any{
+				{"id": "1", "title": "Song One", "artists": []string{"Artist"}, "duration_ms": 1000},
+				{"id": traversalTrackID, "title": "Traversal Track", "artists": []string{"Artist"}, "duration_ms": 1000},
+			},
+			"missing_ids": []string{},
+		}, nil
+	}
+	source.handlers["media.resolve"] = func(params any) (any, error) {
+		body, _ := json.Marshal(params)
+		if strings.Contains(string(body), traversalTrackID) {
+			return map[string]any{
+				"kind": "media",
+				"media": map[string]any{
+					"url":            mediaServer.URL + "/media.bin",
+					"headers":        map[string]string{},
+					"file_extension": ".FLAC",
+				},
+			}, nil
+		}
+		return map[string]any{
+			"kind": "media",
+			"media": map[string]any{
+				"url":            mediaServer.URL + "/media.bin",
+				"headers":        map[string]string{},
+				"file_extension": "/../../outside-canary.txt",
+			},
+		}, nil
+	}
+
+	ctx := context.Background()
+	progress, err := service.ImportTracks(ctx, "fixture", []string{"1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if progress.Status != model.StreamingImportCompleted || len(progress.ImportedSongIDs) != 1 {
+		t.Fatalf("unexpected import progress for traversal extension: %+v", progress)
+	}
+	if len(library.importedPaths) != 1 {
+		t.Fatalf("expected 1 imported path, got %v", library.importedPaths)
+	}
+	gotExtPath := library.importedPaths[0]
+	if filepath.Clean(filepath.Dir(gotExtPath)) != filepath.Clean(os.TempDir()) {
+		t.Fatalf("downloaded file escaped TempDir: %q (TempDir=%q)", gotExtPath, os.TempDir())
+	}
+	if filepath.Ext(gotExtPath) != ".bin" {
+		t.Fatalf("expected fallback .bin extension, got %q", gotExtPath)
+	}
+	data, err := os.ReadFile(canaryPath)
+	if err != nil || string(data) != canaryContent {
+		t.Fatalf("canary file outside TempDir was modified or deleted: data=%q err=%v", data, err)
+	}
+
+	// Second import with traversal in track.id (clear songs so it doesn't deduplicate before importFile).
+	library.songs = nil
+	progress, err = service.ImportTracks(ctx, "fixture", []string{traversalTrackID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if progress.Status != model.StreamingImportCompleted || len(progress.ImportedSongIDs) != 1 {
+		t.Fatalf("unexpected import progress for traversal track id: %+v", progress)
+	}
+	if len(library.importedPaths) != 2 {
+		t.Fatalf("expected 2 imported paths, got %v", library.importedPaths)
+	}
+	gotIDPath := library.importedPaths[1]
+	if filepath.Clean(filepath.Dir(gotIDPath)) != filepath.Clean(os.TempDir()) {
+		t.Fatalf("downloaded file escaped TempDir: %q (TempDir=%q)", gotIDPath, os.TempDir())
+	}
+	if filepath.Ext(gotIDPath) != ".flac" {
+		t.Fatalf("expected normalized .flac extension, got %q", gotIDPath)
+	}
+	if strings.Contains(filepath.Base(gotIDPath), "outside-id") || strings.Contains(gotIDPath, "..") {
+		t.Fatalf("track ID leaked into temp filename: %q", gotIDPath)
+	}
+
+	entries, err := os.ReadDir(tmpDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 0 {
+		t.Fatalf("expected TempDir to be clean after imports, found %d entries", len(entries))
+	}
+}
+
+func TestDownloadMediaCleansUpTempFileOnError(t *testing.T) {
+	runDir := t.TempDir()
+	tmpDir := filepath.Join(runDir, "tmp")
+	if err := os.MkdirAll(tmpDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("TMPDIR", tmpDir)
+	t.Setenv("TMP", tmpDir)
+	t.Setenv("TEMP", tmpDir)
+
+	brokenMedia := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Length", "1024")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte("partial"))
+		if f, ok := w.(http.Flusher); ok {
+			f.Flush()
+		}
+		// Hijack and abruptly close to trigger an unexpected EOF on the client read.
+		if hj, ok := w.(http.Hijacker); ok {
+			if conn, _, err := hj.Hijack(); err == nil {
+				_ = conn.Close()
+			}
+		}
+	})
+	service, _, _, mediaServer := catalogFixture(t, brokenMedia)
+	defer mediaServer.Close()
+
+	_, _, err := service.downloadMedia(
+		context.Background(),
+		&importJob{jobID: "job1", states: map[string]model.StreamingImportTrackState{}},
+		model.StreamingTrack{RemoteTrackID: "1"},
+		resolvedMedia{URL: mediaServer.URL + "/media.bin", FileExtension: "mp3"},
+	)
+	if err == nil {
+		t.Fatal("expected download error on truncated response")
+	}
+	entries, err := os.ReadDir(tmpDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 0 {
+		t.Fatalf("expected partial temp file to be cleaned up on error, found %d entries", len(entries))
+	}
+}
+
+func TestCancelDuringSourceLookupCompletesImport(t *testing.T) {
+	resolveStarted := make(chan struct{})
+	releaseResolve := make(chan struct{})
+	var once sync.Once
+	service, source, _, mediaServer := catalogFixture(t, mediaHandler())
+	defer mediaServer.Close()
+	source.handlers["media.resolve"] = func(params any) (any, error) {
+		once.Do(func() { close(resolveStarted) })
+		<-releaseResolve
+		return nil, errors.New("cancelled")
+	}
+
+	type importResult struct {
+		progress model.StreamingImportProgress
+		err      error
+	}
+	finished := make(chan importResult, 1)
+	go func() {
+		progress, err := service.ImportTracks(context.Background(), "fixture", []string{"1"})
+		finished <- importResult{progress: progress, err: err}
+	}()
+	select {
+	case <-resolveStarted:
+	case <-time.After(2 * time.Second):
+		t.Fatal("source lookup did not start")
+	}
+	var jobID string
+	service.mu.Lock()
+	for id := range service.jobs {
+		jobID = id
+	}
+	service.mu.Unlock()
+	if jobID == "" {
+		t.Fatal("import job not found")
+	}
+	if err := service.CancelImport(context.Background(), "fixture", jobID); err != nil {
+		t.Fatal(err)
+	}
+	close(releaseResolve)
+
+	select {
+	case result := <-finished:
+		if result.err != nil {
+			t.Fatalf("ImportTracks returned error after cancellation: %v", result.err)
+		}
+		if result.progress.Status != model.StreamingImportCompleted {
+			t.Fatalf("import status after cancellation = %v", result.progress.Status)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("cancelled source lookup left import active")
+	}
+	job, err := service.CurrentImportStatus(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if job == nil || job.Phase != "completed" || len(job.Tracks) != 1 || job.Tracks[0].State.Reason == nil || *job.Tracks[0].State.Reason != model.StreamingImportFailureCancelled {
+		t.Fatalf("cancelled lookup job state %#v", job)
 	}
 }

@@ -3,6 +3,7 @@ package remote
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -10,6 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/thedavidweng/openkara/internal/cache"
 	"github.com/thedavidweng/openkara/internal/config"
@@ -797,5 +799,268 @@ func TestDeleteSyncedLibraryPreservesUnknownFiles(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(root, "media")); err != nil {
 		t.Fatalf("media folder with an unknown file was deleted: %v", err)
+	}
+}
+
+func TestRelocateRemoteLibraryAdoptsSnapshotAtPopulatedNewRoot(t *testing.T) {
+	ctx := context.Background()
+	svc := testService(t, t.TempDir())
+	oldFolder := t.TempDir()
+	lib := registerCloud(t, svc, oldFolder)
+	addSong(t, svc.liveRoot(lib.ID), svc.liveRoot(lib.ID), "local-copy", "Local Copy")
+	newFolder := t.TempDir()
+	addSong(t, newFolder, newFolder, "destination-song", "Destination Song")
+	svc.factory = func(_ context.Context, lib model.RegisteredLibrary) (Store, error) {
+		if lib.RemoteRootLocator == "populated-root" {
+			return NewFileStore(newFolder), nil
+		}
+		return NewFileStore(oldFolder), nil
+	}
+	candidate := model.RemoteLibraryCandidate{Provider: model.RemoteProviderDropbox, RemoteRootLocator: "populated-root", RemotePathDisplay: "Populated Root", DisplayName: "Populated Root"}
+	connection := model.RemoteConnectionConfig{Type: model.RemoteProviderDropbox, OAuthClientID: "client"}
+	if _, err := svc.RelocateRemoteLibrary(ctx, lib.ID, candidate, connection); err != nil {
+		t.Fatal(err)
+	}
+	state := loadState(svc.statePath(lib.ID))
+	if state.ChoiceNeeded || state.Dirty || state.effectiveStatus() != StateUpToDate {
+		t.Fatalf("relocated state = %+v", state)
+	}
+	db, err := cache.Open(liveDBPath(svc.dbRootFor(lib)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	destination, err := db.GetSong(ctx, "destination-song")
+	local, err2 := db.GetSong(ctx, "local-copy")
+	if closeErr := db.Close(); closeErr != nil {
+		t.Fatal(closeErr)
+	}
+	if err != nil || destination == nil {
+		t.Fatalf("destination snapshot song missing after relocation: %+v %v", destination, err)
+	}
+	if err2 != nil || local != nil {
+		t.Fatalf("old working copy survived adoption: %+v %v", local, err2)
+	}
+}
+
+func TestRelocateRemoteLibraryKeepsPopulatedDestinationChoiceForPendingEdits(t *testing.T) {
+	ctx := context.Background()
+	svc := testService(t, t.TempDir())
+	oldFolder := t.TempDir()
+	lib := registerCloud(t, svc, oldFolder)
+	addSong(t, svc.liveRoot(lib.ID), svc.liveRoot(lib.ID), "local-copy", "Local Copy")
+	state := loadState(svc.statePath(lib.ID))
+	state.Dirty = true
+	state.Status = StatePublishing
+	state.MutationSeq++
+	if err := saveState(svc.statePath(lib.ID), state); err != nil {
+		t.Fatal(err)
+	}
+	newFolder := t.TempDir()
+	addSong(t, newFolder, newFolder, "destination-song", "Destination Song")
+	svc.factory = func(_ context.Context, lib model.RegisteredLibrary) (Store, error) {
+		if lib.RemoteRootLocator == "populated-root" {
+			return NewFileStore(newFolder), nil
+		}
+		return NewFileStore(oldFolder), nil
+	}
+	candidate := model.RemoteLibraryCandidate{Provider: model.RemoteProviderDropbox, RemoteRootLocator: "populated-root", RemotePathDisplay: "Populated Root", DisplayName: "Populated Root"}
+	connection := model.RemoteConnectionConfig{Type: model.RemoteProviderDropbox, OAuthClientID: "client"}
+	if _, err := svc.RelocateRemoteLibrary(ctx, lib.ID, candidate, connection); !errors.Is(err, ErrChoiceNeeded) {
+		t.Fatalf("relocation error = %v, want ErrChoiceNeeded", err)
+	}
+	restored := svc.findLibrary(lib.ID)
+	if restored == nil || restored.RemoteRootLocator != "populated-root" {
+		t.Fatalf("choice relocation did not keep the destination registration: %+v", restored)
+	}
+	state = loadState(svc.statePath(lib.ID))
+	if !state.ChoiceNeeded || !state.Dirty {
+		t.Fatalf("relocation did not preserve the destination choice: %+v", state)
+	}
+	db, err := cache.Open(liveDBPath(svc.dbRootFor(lib)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	local, err := db.GetSong(ctx, "local-copy")
+	destination, err2 := db.GetSong(ctx, "destination-song")
+	if closeErr := db.Close(); closeErr != nil {
+		t.Fatal(closeErr)
+	}
+	if err != nil || local == nil {
+		t.Fatalf("local working copy missing while choice is pending: %+v %v", local, err)
+	}
+	if err2 == nil && destination != nil {
+		t.Fatal("destination snapshot was adopted while choice is pending")
+	}
+	if _, err := os.Stat(liveDBPath(svc.dbRootFor(lib)) + ".relocation"); !os.IsNotExist(err) {
+		t.Fatalf("prepared relocation snapshot was left behind: %v", err)
+	}
+}
+
+func TestRelocateRemoteLibraryOffersChoiceWhenPublishCompletesDuringMove(t *testing.T) {
+	ctx := context.Background()
+	svc := testService(t, t.TempDir())
+	oldFolder := t.TempDir()
+	lib := registerCloud(t, svc, oldFolder)
+	addSong(t, svc.liveRoot(lib.ID), svc.liveRoot(lib.ID), "local-copy", "Local Copy")
+	newFolder := t.TempDir()
+	addSong(t, newFolder, newFolder, "destination-song", "Destination Song")
+	gatedDestination := newGatedStore(NewFileStore(newFolder), "read", snapshotObject)
+	svc.factory = func(_ context.Context, lib model.RegisteredLibrary) (Store, error) {
+		if lib.RemoteRootLocator == "populated-root" {
+			return gatedDestination, nil
+		}
+		return NewFileStore(oldFolder), nil
+	}
+	candidate := model.RemoteLibraryCandidate{Provider: model.RemoteProviderDropbox, RemoteRootLocator: "populated-root", RemotePathDisplay: "Populated Root", DisplayName: "Populated Root"}
+	connection := model.RemoteConnectionConfig{Type: model.RemoteProviderDropbox, OAuthClientID: "client"}
+	relocationDone := make(chan error, 1)
+	go func() {
+		_, err := svc.RelocateRemoteLibrary(ctx, lib.ID, candidate, connection)
+		relocationDone <- err
+	}()
+	select {
+	case <-gatedDestination.entered:
+	case <-time.After(5 * time.Second):
+		t.Fatal("relocation did not start downloading the destination snapshot")
+	}
+	svc.MarkDirty(lib.ID)
+	if err := publish(t, svc, lib, false); err != nil {
+		t.Fatal(err)
+	}
+	close(gatedDestination.release)
+	select {
+	case err := <-relocationDone:
+		if !errors.Is(err, ErrChoiceNeeded) {
+			t.Fatalf("relocation error = %v, want ErrChoiceNeeded", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("relocation did not finish")
+	}
+	state := loadState(svc.statePath(lib.ID))
+	if !state.ChoiceNeeded || !state.Dirty {
+		t.Fatalf("relocation dropped the mid-move publish choice: %+v", state)
+	}
+	db, err := cache.Open(liveDBPath(svc.dbRootFor(lib)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	local, err := db.GetSong(ctx, "local-copy")
+	if closeErr := db.Close(); closeErr != nil {
+		t.Fatal(closeErr)
+	}
+	if err != nil || local == nil {
+		t.Fatalf("local working copy missing while choice is pending: %+v %v", local, err)
+	}
+}
+
+func TestRelocateRemoteLibraryIgnoresOldRemoteAmbiguityWhenClean(t *testing.T) {
+	ctx := context.Background()
+	svc := testService(t, t.TempDir())
+	oldFolder := t.TempDir()
+	lib := registerCloud(t, svc, oldFolder)
+	state := loadState(svc.statePath(lib.ID))
+	state.PublishedRev = "old-rev"
+	state.ChoiceNeeded = true
+	if err := saveState(svc.statePath(lib.ID), state); err != nil {
+		t.Fatal(err)
+	}
+	newFolder := t.TempDir()
+	addSong(t, newFolder, newFolder, "destination-song", "Destination Song")
+	svc.factory = func(_ context.Context, lib model.RegisteredLibrary) (Store, error) {
+		if lib.RemoteRootLocator == "populated-root" {
+			return NewFileStore(newFolder), nil
+		}
+		return NewFileStore(oldFolder), nil
+	}
+	candidate := model.RemoteLibraryCandidate{Provider: model.RemoteProviderDropbox, RemoteRootLocator: "populated-root", RemotePathDisplay: "Populated Root", DisplayName: "Populated Root"}
+	connection := model.RemoteConnectionConfig{Type: model.RemoteProviderDropbox, OAuthClientID: "client"}
+	if _, err := svc.RelocateRemoteLibrary(ctx, lib.ID, candidate, connection); err != nil {
+		t.Fatal(err)
+	}
+	state = loadState(svc.statePath(lib.ID))
+	if state.ChoiceNeeded || state.Dirty || state.effectiveStatus() != StateUpToDate {
+		t.Fatalf("old remote ambiguity blocked a clean relocation: %+v", state)
+	}
+	db, err := cache.Open(liveDBPath(svc.dbRootFor(lib)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	destination, err := db.GetSong(ctx, "destination-song")
+	if closeErr := db.Close(); closeErr != nil {
+		t.Fatal(closeErr)
+	}
+	if err != nil || destination == nil {
+		t.Fatalf("destination snapshot was not adopted: %+v %v", destination, err)
+	}
+}
+
+func TestRelocateRemoteLibraryRejectsCorruptSnapshotWithoutReplacingWorkingCopy(t *testing.T) {
+	ctx := context.Background()
+	svc := testService(t, t.TempDir())
+	oldFolder := t.TempDir()
+	lib := registerCloud(t, svc, oldFolder)
+	if err := svc.cfg.Update(func(c *config.AppConfig) {
+		for i := range c.Libraries {
+			if c.Libraries[i].ID == lib.ID {
+				c.Libraries[i].RemoteRootLocator = "old-root"
+				c.Libraries[i].RemotePathDisplay = "Old Root"
+				c.Libraries[i].DisplayName = "Old Root"
+			}
+		}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	originalState := libraryState{PublishedRev: "old-rev", ObjectIDs: map[string]string{"openkara.db": "old-object"}, MediaUploaded: map[string]bool{"media/local-copy.mp3": true}}
+	if err := saveState(svc.statePath(lib.ID), originalState); err != nil {
+		t.Fatal(err)
+	}
+	if err := saveOAuthSecret(svc.creds, lib.ID, oauthSecret{AccessToken: "old-access", RefreshToken: "old-refresh"}); err != nil {
+		t.Fatal(err)
+	}
+	svc.mu.Lock()
+	svc.sessions["test-session"] = &authSession{provider: model.RemoteProviderDropbox, state: model.RemoteAuthReady, accessToken: "new-access", refreshToken: "new-refresh"}
+	svc.mu.Unlock()
+	addSong(t, svc.liveRoot(lib.ID), svc.liveRoot(lib.ID), "local-copy", "Local Copy")
+	newFolder := t.TempDir()
+	if err := os.WriteFile(filepath.Join(newFolder, snapshotObject), []byte("not a sqlite database"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	svc.factory = func(_ context.Context, lib model.RegisteredLibrary) (Store, error) {
+		if lib.RemoteRootLocator == "corrupt-root" {
+			return NewFileStore(newFolder), nil
+		}
+		return NewFileStore(oldFolder), nil
+	}
+	candidate := model.RemoteLibraryCandidate{Provider: model.RemoteProviderDropbox, RemoteRootLocator: "corrupt-root", RemotePathDisplay: "Corrupt Root", DisplayName: "Corrupt Root"}
+	connection := model.RemoteConnectionConfig{Type: model.RemoteProviderDropbox, OAuthClientID: "client"}
+	if _, err := svc.RelocateRemoteLibrary(ctx, lib.ID, candidate, connection); !errors.Is(err, ErrIntegrity) {
+		t.Fatalf("relocation error = %v, want ErrIntegrity", err)
+	}
+	restored := svc.findLibrary(lib.ID)
+	if restored == nil || restored.RemoteRootLocator != "old-root" || restored.RemotePathDisplay != "Old Root" || restored.DisplayName != "Old Root" {
+		t.Fatalf("failed relocation did not restore registration: %+v", restored)
+	}
+	state := loadState(svc.statePath(lib.ID))
+	if state.PublishedRev != "old-rev" || state.ObjectIDs["openkara.db"] != "old-object" || !state.MediaUploaded["media/local-copy.mp3"] {
+		t.Fatalf("failed relocation did not restore sync state: %+v", state)
+	}
+	secret, err := loadOAuthSecret(svc.creds, lib.ID)
+	if err != nil || secret.AccessToken != "old-access" || secret.RefreshToken != "old-refresh" {
+		t.Fatalf("failed relocation did not restore credentials: %+v %v", secret, err)
+	}
+	dbPath := liveDBPath(svc.dbRootFor(lib))
+	db, err := cache.Open(dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	local, err := db.GetSong(ctx, "local-copy")
+	if closeErr := db.Close(); closeErr != nil {
+		t.Fatal(closeErr)
+	}
+	if err != nil || local == nil {
+		t.Fatalf("working copy was replaced by corrupt snapshot: %+v %v", local, err)
+	}
+	if _, err := os.Stat(dbPath + ".incoming"); !os.IsNotExist(err) {
+		t.Fatalf("invalid incoming snapshot was left behind: %v", err)
 	}
 }

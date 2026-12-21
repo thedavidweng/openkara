@@ -197,6 +197,17 @@ func (b *appBackend) SetStemLevels(ctx context.Context, levels model.StemLevels)
 	return err
 }
 
+type lyricsVersionProvider interface {
+	Version() uint64
+}
+
+func (b *appBackend) LyricsVersion() (uint64, bool) {
+	if vp, ok := b.lyrics.(lyricsVersionProvider); ok {
+		return vp.Version(), true
+	}
+	return 0, false
+}
+
 func (b *appBackend) Lyrics(ctx context.Context, songID string) (model.LyricsDocument, error) {
 	return b.lyrics.Lyrics(ctx, songID, nil)
 }

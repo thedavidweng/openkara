@@ -2,22 +2,14 @@ package sourcehost
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/base64"
-	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
-	"net"
 	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
-	"sort"
-	"strconv"
-	"strings"
 	"sync"
 	"time"
 
@@ -42,19 +34,73 @@ type installingPackage struct {
 	Package    registryPackage
 }
 
+var (
+	ErrSourceChanged            = errors.New("source changed while operation was pending")
+	ErrUnknownSignInChallenge   = errors.New("unknown sign-in challenge")
+	ErrSignInChallengeExpired   = errors.New("sign-in challenge expired")
+	ErrSignInChallengeCompleted = errors.New("sign-in challenge already completed")
+)
+
+var (
+	registryIDPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,127}$`)
+	sourceIDPattern   = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,63}$`)
+	capabilityPattern = regexp.MustCompile(`^[a-z0-9_]{1,64}$`)
+	licensePattern    = regexp.MustCompile(`^[A-Za-z0-9 .:+()\-]{1,256}$`)
+	semverPattern     = regexp.MustCompile(`^[0-9]+\.[0-9]+\.[0-9]+(?:-.*)?$`)
+)
+
+type sourceIdentity struct {
+	generation   uint64
+	ownerBinding string
+	registryID   string
+	packageDir   string
+	archiveSHA   string
+	version      string
+	packageID    string
+}
+
+type sourceInstance struct {
+	sourceID   string
+	generation uint64
+	stored     storedSource
+	runtime    *pluginRuntime
+}
+
+func (i sourceInstance) identity() sourceIdentity {
+	id := sourceIdentity{
+		generation:   i.generation,
+		ownerBinding: i.stored.OwnerBinding,
+		registryID:   i.stored.RegistryID,
+	}
+	if i.stored.Active != nil {
+		id.packageDir = i.stored.Active.PackageDir
+		id.archiveSHA = i.stored.Active.ArchiveSHA256
+		id.version = i.stored.Active.Manifest.Version
+		id.packageID = i.stored.Active.Manifest.PackageID
+	}
+	return id
+}
+
 type Host struct {
 	mu sync.RWMutex
+	// snapMu guards snapshots, the copy-on-mutation instance records keyed
+	// by source generation; it is a leaf lock never held across h.mu.
+	snapMu    sync.Mutex
+	snapshots map[string]instanceSnapshot
 	// refreshMu serializes registry refreshes, so an older snapshot never
 	// overwrites a newer refresh's result. Network work stays outside mu.
 	refreshMu          sync.Mutex
 	dataRoot           string
 	http               HTTPDoer
+	mediaTransport     *http.Transport
 	credentials        credentials.Store
 	onSignIn           func(model.StreamingSession)
 	onSnapshot         func(model.StreamingSource)
 	loopback           bool
 	state              hostState
 	runtimes           map[string]*pluginRuntime
+	sourceGenerations  map[string]uint64
+	signInChallenges   map[signInChallengeKey]signInChallengeRecord
 	installCancels     map[string]context.CancelFunc
 	installingPackages map[string]installingPackage
 	installProgress    map[string]model.InstallProgress
@@ -68,10 +114,14 @@ func New(opts Options) (*Host, error) {
 	if opts.Credentials == nil {
 		opts.Credentials = credentials.NewMemoryStore()
 	}
+	allowLoopback := func() bool { return opts.AllowLoopbackHTTP }
+	mediaTransport := newSecureTransport(allowLoopback)
 	if opts.HTTP == nil {
-		opts.HTTP = &http.Client{Timeout: 10 * time.Second}
+		opts.HTTP = newSecureHTTPClient(mediaTransport, 10*time.Second, nil, false, allowLoopback)
+	} else if standard, ok := opts.HTTP.(*http.Client); ok {
+		opts.HTTP = WrapSecureHTTPClient(standard, allowLoopback)
 	}
-	h := &Host{dataRoot: opts.DataRoot, http: opts.HTTP, credentials: opts.Credentials, loopback: opts.AllowLoopbackHTTP, runtimes: map[string]*pluginRuntime{}, installCancels: map[string]context.CancelFunc{}, installingPackages: map[string]installingPackage{}, installProgress: map[string]model.InstallProgress{}}
+	h := &Host{dataRoot: opts.DataRoot, http: opts.HTTP, mediaTransport: mediaTransport, credentials: opts.Credentials, loopback: opts.AllowLoopbackHTTP, runtimes: map[string]*pluginRuntime{}, sourceGenerations: map[string]uint64{}, snapshots: map[string]instanceSnapshot{}, signInChallenges: map[signInChallengeKey]signInChallengeRecord{}, installCancels: map[string]context.CancelFunc{}, installingPackages: map[string]installingPackage{}, installProgress: map[string]model.InstallProgress{}}
 	for _, dir := range []string{"packages", "source-storage"} {
 		if err := os.MkdirAll(filepath.Join(opts.DataRoot, dir), 0o755); err != nil {
 			return nil, err
@@ -83,14 +133,58 @@ func New(opts Options) (*Host, error) {
 	return h, nil
 }
 
-func (h *Host) SetSignInHook(hook func(model.StreamingSession)) { h.onSignIn = hook }
+func (h *Host) SetSignInHook(hook func(model.StreamingSession)) {
+	h.mu.Lock()
+	h.onSignIn = hook
+	h.mu.Unlock()
+}
 
 func (h *Host) SetSnapshotHook(hook func(model.StreamingSource)) { h.onSnapshot = hook }
 
 func (h *Host) publishSignIn(session model.StreamingSession) {
-	if h.onSignIn != nil {
-		h.onSignIn(session)
+	h.mu.RLock()
+	hook := h.onSignIn
+	h.mu.RUnlock()
+	if hook != nil {
+		hook(session)
 	}
+}
+
+func (h *Host) bumpSourceGenerationLocked(sourceID string) {
+	h.sourceGenerations[sourceID]++
+}
+
+func (h *Host) bumpAllSourceGenerationsLocked() {
+	seen := map[string]bool{}
+	for id := range h.state.Sources {
+		h.sourceGenerations[id]++
+		seen[id] = true
+	}
+	for id := range h.sourceGenerations {
+		if !seen[id] {
+			h.sourceGenerations[id]++
+		}
+	}
+}
+
+func (h *Host) sourceInstanceCurrentLocked(inst sourceInstance) bool {
+	if h.relocating {
+		return false
+	}
+	if h.sourceGenerations[inst.sourceID] != inst.generation {
+		return false
+	}
+	current, ok := h.state.Sources[inst.sourceID]
+	if !ok || !current.Enabled || current.Active == nil {
+		return false
+	}
+	return sameActiveRelease(current, inst.stored)
+}
+
+func (h *Host) sourceInstanceCurrent(inst sourceInstance) bool {
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	return h.sourceInstanceCurrentLocked(inst)
 }
 
 func (h *Host) setInstallProgress(sourceID, phase string, completed uint64, total *uint64) {
@@ -118,120 +212,14 @@ func (h *Host) finishInstall(sourceID string) {
 	}
 }
 
-func (h *Host) statePath() string { return filepath.Join(h.dataRoot, "state.json") }
-
-func (h *Host) load() error {
-	h.state = hostState{Generation: 4, Sources: map[string]storedSource{}}
-	legacySlots := map[string][]string{}
-	data, err := os.ReadFile(h.statePath())
-	if err == nil {
-		var probe struct {
-			Generation *int `json:"generation"`
-		}
-		if err := json.Unmarshal(data, &probe); err != nil {
-			return fmt.Errorf("sourcehost state: %w", err)
-		}
-		if probe.Generation == nil || *probe.Generation < 4 {
-			var err error
-			legacySlots, err = h.adoptTauriState(data)
-			if err != nil {
-				return fmt.Errorf("sourcehost state: %w", err)
-			}
-		} else if err := json.Unmarshal(data, &h.state); err != nil {
-			return fmt.Errorf("sourcehost state: %w", err)
-		}
-	} else if !errors.Is(err, os.ErrNotExist) {
-		return err
-	}
-	if h.state.Sources == nil {
-		h.state.Sources = map[string]storedSource{}
-	}
-	foundOfficial := false
-	for i := range h.state.Registries {
-		if h.state.Registries[i].URL == OfficialRegistryURL {
-			h.state.Registries[i].Official = true
-			h.state.Registries[i].RegistryID = OfficialRegistryID
-			foundOfficial = true
-		}
-	}
-	if !foundOfficial {
-		h.state.Registries = append([]registryEntry{{URL: OfficialRegistryURL, RegistryID: OfficialRegistryID, Official: true}}, h.state.Registries...)
-	}
-	h.restoreRegistryCacheLocked()
-	h.retireNodeInstallsLocked()
-	h.repairInstalledPackagesLocked(legacySlots)
-	h.activateStagedLocked()
-	if err := h.saveLocked(); err != nil {
-		return err
-	}
-	removeTauriNodeFiles(h.dataRoot)
-	return nil
-}
-
-func (h *Host) saveLocked() error {
-	data, err := json.MarshalIndent(h.state, "", "  ")
-	if err != nil {
-		return err
-	}
-	tmp := h.statePath() + ".tmp"
-	if err := os.WriteFile(tmp, data, 0o600); err != nil {
-		return err
-	}
-	return os.Rename(tmp, h.statePath())
-}
-
 func (h *Host) client() HTTPDoer { return h.http }
-
-func registryKey(rawurl string) string {
-	sum := sha256.Sum256([]byte(rawurl))
-	return hex.EncodeToString(sum[:8])
-}
 
 func validRemoteURL(rawurl string, allowLoopback bool) bool {
 	u, err := url.Parse(rawurl)
-	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" || u.User != nil {
-		return false
-	}
-	host := u.Hostname()
-	if ip := net.ParseIP(host); ip != nil {
-		if privateIP(ip) {
-			return allowLoopback && ip.IsLoopback()
-		}
-		return true
-	}
-	if u.Scheme == "https" {
-		return true
-	}
-	if !allowLoopback {
-		return false
-	}
-	return host == "localhost"
-}
-
-func validateRemoteEndpoint(u *url.URL, allowLoopback bool) error {
-	host := u.Hostname()
-	if host == "" {
-		return errors.New("remote URL has no host")
-	}
-	blocked := func(ip net.IP) bool {
-		return privateIP(ip) && !(allowLoopback && ip.IsLoopback())
-	}
-	if ip := net.ParseIP(host); ip != nil {
-		if blocked(ip) {
-			return errors.New("remote URL resolves to a non-public address")
-		}
-		return nil
-	}
-	addresses, err := lookupIP(host)
 	if err != nil {
-		return err
+		return false
 	}
-	for _, ip := range addresses {
-		if blocked(ip) {
-			return errors.New("remote URL resolves to a non-public address")
-		}
-	}
-	return nil
+	return validatePluginURL(u, allowLoopback) == nil
 }
 
 func (h *Host) fetchBytes(ctx context.Context, rawurl string, limit int64) ([]byte, error) {
@@ -263,32 +251,8 @@ func (h *Host) fetchBytesProgress(ctx context.Context, rawurl string, limit int6
 	if err != nil {
 		return nil, err
 	}
-	if err := validateRemoteEndpoint(req.URL, h.loopback); err != nil {
-		return nil, err
-	}
 	req.Header.Set("User-Agent", "OpenKara/"+hostVersion)
-	client := h.client()
-	if standard, ok := client.(*http.Client); ok {
-		copy := *standard
-		previous := copy.CheckRedirect
-		copy.CheckRedirect = func(req *http.Request, via []*http.Request) error {
-			if len(via) >= 5 {
-				return errors.New("too many redirects")
-			}
-			if !validRemoteURL(req.URL.String(), h.loopback) {
-				return errors.New("redirect URL must be HTTPS")
-			}
-			if err := validateRemoteEndpoint(req.URL, h.loopback); err != nil {
-				return err
-			}
-			if previous != nil {
-				return previous(req, via)
-			}
-			return nil
-		}
-		client = &copy
-	}
-	res, err := client.Do(req)
+	res, err := h.client().Do(req)
 	if err != nil {
 		return nil, err
 	}
@@ -297,777 +261,4 @@ func (h *Host) fetchBytesProgress(ctx context.Context, rawurl string, limit int6
 		return nil, fmt.Errorf("HTTP %d", res.StatusCode)
 	}
 	return io.ReadAll(io.LimitReader(&downloadProgressReader{reader: res.Body, report: report}, limit+1))
-}
-
-var (
-	registryIDPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,127}$`)
-	sourceIDPattern   = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,63}$`)
-	capabilityPattern = regexp.MustCompile(`^[a-z0-9_]{1,64}$`)
-	licensePattern    = regexp.MustCompile(`^[A-Za-z0-9 .:+()\-]{1,256}$`)
-	semverPattern     = regexp.MustCompile(`^[0-9]+\.[0-9]+\.[0-9]+(?:-.*)?$`)
-)
-
-func validRegistryID(id string, max int) bool {
-	return len(id) <= max && registryIDPattern.MatchString(id)
-}
-func validSourceID(id string) bool           { return sourceIDPattern.MatchString(id) }
-func validCapability(capability string) bool { return capabilityPattern.MatchString(capability) }
-func validLicense(license string) bool {
-	return strings.TrimSpace(license) != "" && licensePattern.MatchString(license)
-}
-
-func uniqueValues[T comparable](values []T) bool {
-	seen := map[T]bool{}
-	for _, value := range values {
-		if seen[value] {
-			return false
-		}
-		seen[value] = true
-	}
-	return true
-}
-
-func validSemver(version string) bool { return semverPattern.MatchString(version) }
-
-func validExactOrigin(raw string, allowLoopback bool) bool {
-	u, err := url.Parse(raw)
-	if err != nil || u.User != nil || u.Host == "" || u.RawQuery != "" || u.Fragment != "" || (u.Path != "" && u.Path != "/") {
-		return false
-	}
-	if u.Scheme == "https" {
-		return strings.TrimSuffix(raw, "/") == u.Scheme+"://"+u.Host
-	}
-	return allowLoopback && u.Scheme == "http" && validRemoteURL(raw, true) && strings.TrimSuffix(raw, "/") == u.Scheme+"://"+u.Host
-}
-
-func validSHA512SRI(integrity string) bool {
-	if !strings.HasPrefix(integrity, "sha512-") {
-		return false
-	}
-	decoded, err := base64.StdEncoding.DecodeString(strings.TrimPrefix(integrity, "sha512-"))
-	return err == nil && len(decoded) == 64
-}
-
-func (h *Host) validateRegistryDocument(doc *registryDocument) error {
-	homepage, err := url.Parse(doc.Homepage)
-	if err != nil || homepage.Host == "" {
-		return errors.New("invalid registry document")
-	}
-	if homepage.Scheme != "https" && !(h.loopback && homepage.Scheme == "http" && validRemoteURL(doc.Homepage, true)) {
-		return errors.New("invalid registry document")
-	}
-	if doc.FormatVersion != 1 || !validRegistryID(doc.RegistryID, 128) || strings.TrimSpace(doc.DisplayName) == "" || len(doc.Packages) > maxRegistryPackages {
-		return errors.New("invalid registry document")
-	}
-	packageIDs := make([]string, 0, len(doc.Packages))
-	for _, pkg := range doc.Packages {
-		packageIDs = append(packageIDs, pkg.PackageID)
-	}
-	if !uniqueValues(packageIDs) {
-		return errors.New("invalid registry document")
-	}
-	for _, pkg := range doc.Packages {
-		if !validRegistryID(pkg.PackageID, 128) || !validSourceID(pkg.SourceID) || strings.TrimSpace(pkg.Name) == "" || !validLicense(pkg.License) || len(pkg.Versions) == 0 || len(pkg.Versions) > maxRegistryVersions {
-			return errors.New("invalid registry package")
-		}
-		seenVersions := map[string]bool{}
-		for _, version := range pkg.Versions {
-			if !validSemver(version.Version) || !validSemver(version.MinimumHostVersion) || len(version.ProtocolMajors) == 0 || !uniqueValues(version.ProtocolMajors) || version.Size == 0 || version.Size > maxPackageBytes || !validSHA512SRI(version.Integrity) || len(version.URLs) == 0 || len(version.URLs) > maxRegistryURLs || seenVersions[version.Version] {
-				return errors.New("invalid registry version")
-			}
-			seenVersions[version.Version] = true
-			for _, rawurl := range version.URLs {
-				if !validRemoteURL(rawurl, h.loopback) {
-					return errors.New("invalid registry version URL")
-				}
-			}
-			if !uniqueValues(version.ResourceOrigins) || !uniqueValues(version.MediaOrigins) || !uniqueValues(version.Capabilities) {
-				return errors.New("invalid registry version declarations")
-			}
-			for _, origin := range append(append([]string(nil), version.ResourceOrigins...), version.MediaOrigins...) {
-				if !validExactOrigin(origin, h.loopback) {
-					return errors.New("invalid registry origin")
-				}
-			}
-			for _, capability := range version.Capabilities {
-				if !validCapability(capability) {
-					return errors.New("invalid registry capability")
-				}
-			}
-		}
-	}
-	return nil
-}
-
-func (h *Host) refreshOne(ctx context.Context, entry *registryEntry) error {
-	body, err := h.fetchBytes(ctx, entry.URL, maxRegistryBytes)
-	if err == nil && int64(len(body)) > maxRegistryBytes {
-		err = errors.New("registry document too large")
-	}
-	if err == nil {
-		var doc registryDocument
-		if err = json.Unmarshal(body, &doc); err == nil {
-			err = h.validateRegistryDocument(&doc)
-		}
-		if err == nil {
-			entry.Document = &doc
-			entry.RegistryID = doc.RegistryID
-			now := nowMS()
-			entry.RefreshedAt = &now
-			entry.LastError = nil
-			return nil
-		}
-	}
-	entry.LastError = hostError("registry_unavailable", err.Error(), true)
-	return err
-}
-
-func (h *Host) ListRegistries(ctx context.Context) ([]model.SourceRegistry, error) {
-	h.mu.RLock()
-	defer h.mu.RUnlock()
-	out := make([]model.SourceRegistry, 0, len(h.state.Registries))
-	for _, entry := range h.state.Registries {
-		item := model.SourceRegistry{URL: entry.URL, RegistryID: entry.RegistryID, RefreshedAt: entry.RefreshedAt, LastError: cloneJSON(entry.LastError), Official: entry.Official}
-		if entry.Document != nil {
-			item.DisplayName = entry.Document.DisplayName
-			item.Homepage = entry.Document.Homepage
-		} else {
-			item.DisplayName = entry.RegistryID
-		}
-		out = append(out, item)
-	}
-	return out, nil
-}
-
-func (h *Host) AddRegistry(ctx context.Context, rawurl string) ([]model.SourceRegistry, error) {
-	if !validRemoteURL(rawurl, h.loopback) {
-		return nil, errors.New("registry URL must be HTTPS")
-	}
-	h.mu.RLock()
-	for _, entry := range h.state.Registries {
-		if entry.URL == rawurl {
-			h.mu.RUnlock()
-			return h.ListRegistries(ctx)
-		}
-	}
-	h.mu.RUnlock()
-	entry := registryEntry{URL: rawurl, RegistryID: registryKey(rawurl)}
-	_ = h.refreshOne(ctx, &entry)
-	h.mu.Lock()
-	for _, existing := range h.state.Registries {
-		if existing.URL == rawurl {
-			h.mu.Unlock()
-			return h.ListRegistries(ctx)
-		}
-	}
-	h.state.Registries = append(h.state.Registries, entry)
-	_ = h.saveLocked()
-	h.mu.Unlock()
-	return h.ListRegistries(ctx)
-}
-
-func (h *Host) RemoveRegistry(ctx context.Context, registryID string) ([]model.SourceRegistry, error) {
-	h.mu.Lock()
-	if registryID == OfficialRegistryID {
-		h.mu.Unlock()
-		return nil, errors.New("official registry cannot be removed")
-	}
-	kept := h.state.Registries[:0]
-	for _, entry := range h.state.Registries {
-		if entry.RegistryID != registryID {
-			kept = append(kept, entry)
-		}
-	}
-	h.state.Registries = kept
-	_ = h.saveLocked()
-	h.mu.Unlock()
-	return h.ListRegistries(ctx)
-}
-
-func (h *Host) RefreshRegistries(ctx context.Context) ([]model.SourceRegistry, error) {
-	h.refreshMu.Lock()
-	defer h.refreshMu.Unlock()
-	h.mu.RLock()
-	snapshot := make([]registryEntry, len(h.state.Registries))
-	for i, entry := range h.state.Registries {
-		snapshot[i] = cloneJSON(entry)
-	}
-	h.mu.RUnlock()
-	var firstErr error
-	for i := range snapshot {
-		if err := h.refreshOne(ctx, &snapshot[i]); err != nil && firstErr == nil {
-			firstErr = err
-		}
-	}
-	h.mu.Lock()
-	byURL := make(map[string]registryEntry, len(snapshot))
-	for _, entry := range snapshot {
-		byURL[entry.URL] = entry
-	}
-	for i := range h.state.Registries {
-		if updated, ok := byURL[h.state.Registries[i].URL]; ok {
-			h.state.Registries[i] = updated
-		}
-	}
-	_ = h.saveLocked()
-	h.mu.Unlock()
-	list, err := h.ListRegistries(ctx)
-	if firstErr != nil {
-		return list, firstErr
-	}
-	return list, err
-}
-
-func capabilitiesOf(manifest *model.SourceManifest) model.SourceCapabilities {
-	if manifest == nil {
-		return model.SourceCapabilities{}
-	}
-	set := map[string]bool{}
-	for _, capability := range manifest.Capabilities {
-		set[capability] = true
-	}
-	return model.SourceCapabilities{
-		SignIn:       len(manifest.Authentication) > 0,
-		Browse:       set["liked_tracks"] || set["playlists"] || set["track_details"],
-		Import:       set["import"] || set["media_resolve"],
-		ResolveVideo: set["resolve_video"] || set["video"],
-	}
-}
-
-func manifestCompatible(manifest *model.SourceManifest) bool {
-	return manifest != nil && protocolSupported(manifest.Protocol.Majors) && manifest.Runtime.Kind == runtimeKind && manifest.Runtime.Major == runtimeMajor && compareVersions(hostVersion, manifest.MinimumHostVersion) >= 0
-}
-
-func replacementRequired() *model.HostError {
-	return &model.HostError{Code: "replacement_required", Message: "This source used the retired Node runtime and was removed. Add a Source Registry, install its replacement, and sign in again."}
-}
-
-func (h *Host) streamingSourceLocked(sourceID string, stored storedSource) model.StreamingSource {
-	out := model.StreamingSource{SourceID: sourceID, OwnerBinding: stored.OwnerBinding, Enabled: stored.Enabled, PinnedVersion: stored.PinnedVersion, State: model.SourceNotInstalled}
-	if stored.RegistryID != "" {
-		out.RegistryID = &stored.RegistryID
-	}
-	if stored.PackageID != "" {
-		out.PackageID = &stored.PackageID
-	}
-	if stored.Active != nil {
-		manifest := cloneJSON(stored.Active.Manifest)
-		out.Manifest = &manifest
-		out.Name = manifest.Name
-		out.Description = manifest.Description
-		out.License = manifest.License
-		out.InstalledVersion = &manifest.Version
-		out.Capabilities = capabilitiesOf(&manifest)
-		compatible := manifestCompatible(&manifest)
-		_, entryErr := manifestEntryPath(stored.Active.PackageDir, manifest.Entry)
-		out.State = model.SourceReady
-		out.Loaded = compatible && entryErr == nil
-		out.Running = compatible && h.runtimes[sourceID] != nil
-		if !compatible {
-			out.State = model.SourceUpdateRequired
-			out.Running = false
-		}
-		if !stored.Enabled {
-			out.State = model.SourceDisabled
-			out.Running = false
-		}
-	}
-	if stored.Staged != nil {
-		version := stored.Staged.Manifest.Version
-		out.StagedVersion = &version
-		out.State = model.SourceWaitingForIdle
-	}
-	if entry, pkg := h.findPackageLocked(stored.RegistryID, stored.PackageID); entry != nil && pkg != nil {
-		if out.Name == "" {
-			out.Name = pkg.Name
-			out.Description = pkg.Description
-			out.License = pkg.License
-		}
-		if selected := selectVersion(pkg, nil); selected != nil {
-			out.AvailableVersion = &selected.Version
-			if stored.Active != nil && compareVersions(selected.Version, stored.Active.Manifest.Version) > 0 && stored.PinnedVersion == nil {
-				out.State = model.SourceUpdateRequired
-			}
-		}
-	}
-	if stored.Retired != nil {
-		if out.Name == "" {
-			out.Name = stored.Retired.Name
-		}
-		if stored.PackageID == "" {
-			out.State = model.SourceUpdateRequired
-			out.Loaded = false
-			out.Running = false
-			out.LastError = replacementRequired()
-		}
-	}
-	if install, installing := h.installingPackages[sourceID]; installing {
-		out.State = model.SourceInstalling
-		out.RegistryID = &install.RegistryID
-		out.PackageID = &install.Package.PackageID
-		out.OwnerBinding = "registry:" + install.RegistryID + "/" + install.Package.PackageID
-		if out.Name == "" {
-			out.Name = install.Package.Name
-			out.Description = install.Package.Description
-			out.License = install.Package.License
-		}
-		if progress, ok := h.installProgress[sourceID]; ok {
-			copy := progress
-			out.Progress = &copy
-		}
-	}
-	return out
-}
-
-func (h *Host) ListSources(ctx context.Context) ([]model.StreamingSource, error) {
-	h.mu.RLock()
-	defer h.mu.RUnlock()
-	seen := map[string]bool{}
-	for id := range h.state.Sources {
-		seen[id] = true
-	}
-	for id := range h.installingPackages {
-		seen[id] = true
-	}
-	ids := make([]string, 0, len(seen))
-	for id := range seen {
-		ids = append(ids, id)
-	}
-	sort.Strings(ids)
-	out := make([]model.StreamingSource, 0, len(ids))
-	for _, id := range ids {
-		out = append(out, h.streamingSourceLocked(id, h.state.Sources[id]))
-	}
-	return out, nil
-}
-
-func (h *Host) findPackageLocked(registryID, packageID string) (*registryEntry, *registryPackage) {
-	for i := range h.state.Registries {
-		entry := &h.state.Registries[i]
-		if entry.RegistryID != registryID || entry.Document == nil {
-			continue
-		}
-		for j := range entry.Document.Packages {
-			pkg := &entry.Document.Packages[j]
-			if pkg.PackageID == packageID {
-				return entry, pkg
-			}
-		}
-	}
-	return nil, nil
-}
-
-func parseVersion(version string) [3]int {
-	var out [3]int
-	parts := strings.Split(strings.SplitN(version, "-", 2)[0], ".")
-	for i := 0; i < len(parts) && i < 3; i++ {
-		out[i], _ = strconv.Atoi(parts[i])
-	}
-	return out
-}
-
-func compareVersions(a, b string) int {
-	av, bv := parseVersion(a), parseVersion(b)
-	for i := 0; i < 3; i++ {
-		if av[i] != bv[i] {
-			if av[i] < bv[i] {
-				return -1
-			}
-			return 1
-		}
-	}
-	return 0
-}
-
-func versionSupported(version registryVersion) bool {
-	return protocolSupported(version.ProtocolMajors) && compareVersions(hostVersion, version.MinimumHostVersion) >= 0
-}
-
-func selectVersion(pkg *registryPackage, wanted *string) *registryVersion {
-	var best *registryVersion
-	for i := range pkg.Versions {
-		version := &pkg.Versions[i]
-		if wanted != nil && version.Version != *wanted {
-			continue
-		}
-		if !versionSupported(*version) {
-			continue
-		}
-		if best == nil || compareVersions(version.Version, best.Version) > 0 {
-			best = version
-		}
-	}
-	return best
-}
-
-func (h *Host) MarketEntries(ctx context.Context) ([]model.SourceMarketEntry, error) {
-	h.mu.RLock()
-	defer h.mu.RUnlock()
-	var out []model.SourceMarketEntry
-	for _, entry := range h.state.Registries {
-		if entry.Document == nil {
-			continue
-		}
-		for _, pkg := range entry.Document.Packages {
-			item := model.SourceMarketEntry{RegistryID: entry.RegistryID, PackageID: pkg.PackageID, SourceID: pkg.SourceID, Name: pkg.Name, Description: pkg.Description, License: pkg.License}
-			for _, version := range pkg.Versions {
-				item.Versions = append(item.Versions, model.MarketVersion{Version: version.Version, Size: version.Size, ResourceOrigins: append([]string(nil), version.ResourceOrigins...), MediaOrigins: append([]string(nil), version.MediaOrigins...), Capabilities: append([]string(nil), version.Capabilities...)})
-			}
-			if selected := selectVersion(&pkg, nil); selected != nil {
-				item.InstallableVersion = &selected.Version
-			} else {
-				for _, version := range pkg.Versions {
-					if item.RequiredHostVersion == nil || compareVersions(version.MinimumHostVersion, *item.RequiredHostVersion) < 0 {
-						v := version.MinimumHostVersion
-						item.RequiredHostVersion = &v
-					}
-				}
-			}
-			if stored, ok := h.state.Sources[pkg.SourceID]; ok && stored.PackageID == pkg.PackageID && stored.Active != nil {
-				item.Installed = &model.MarketInstall{Version: stored.Active.Manifest.Version, PinnedVersion: stored.PinnedVersion}
-				if stored.PinnedVersion == nil {
-					if selected := selectVersion(&pkg, nil); selected != nil && compareVersions(selected.Version, stored.Active.Manifest.Version) > 0 {
-						addedOrigins, addedCapabilities := addedDeclarations(&stored.Active.Manifest, selected)
-						item.Update = &model.MarketUpdate{Version: selected.Version, AddedOrigins: addedOrigins, AddedCapabilities: addedCapabilities, RequiresConsent: len(addedOrigins) > 0 || len(addedCapabilities) > 0}
-					}
-				}
-			}
-			out = append(out, item)
-		}
-	}
-	return out, nil
-}
-
-func addedDeclarations(current *model.SourceManifest, candidate *registryVersion) ([]string, []string) {
-	held := map[string]bool{}
-	for _, origin := range current.ResourceOrigins {
-		held[origin] = true
-	}
-	for _, origin := range current.MediaOrigins {
-		held[origin] = true
-	}
-	seenOrigins := map[string]bool{}
-	var origins []string
-	for _, origin := range append(append([]string(nil), candidate.ResourceOrigins...), candidate.MediaOrigins...) {
-		if !held[origin] && !seenOrigins[origin] {
-			seenOrigins[origin] = true
-			origins = append(origins, origin)
-		}
-	}
-	heldCaps := map[string]bool{}
-	for _, capability := range current.Capabilities {
-		heldCaps[capability] = true
-	}
-	var caps []string
-	for _, capability := range candidate.Capabilities {
-		if !heldCaps[capability] {
-			caps = append(caps, capability)
-		}
-	}
-	return origins, caps
-}
-
-const (
-	OfficialRegistryURL = "https://raw.githubusercontent.com/thedavidweng/openkara-sources/main/registry.json"
-	OfficialRegistryID  = "org.openkara.sources"
-	protocolMajor       = 2
-	runtimeKind         = "openkara-js"
-	runtimeMajor        = 1
-	hostVersion         = "0.23.0"
-	maxRegistryBytes    = 4 << 20
-	maxRegistryPackages = 1000
-	maxRegistryVersions = 200
-	maxRegistryURLs     = 8
-	maxPackageBytes     = 32 << 20
-)
-
-type registryDocument struct {
-	FormatVersion uint32            `json:"format_version"`
-	RegistryID    string            `json:"registry_id"`
-	DisplayName   string            `json:"display_name"`
-	Homepage      string            `json:"homepage"`
-	Packages      []registryPackage `json:"packages"`
-}
-
-type registryPackage struct {
-	PackageID   string            `json:"package_id"`
-	SourceID    string            `json:"source_id"`
-	Name        string            `json:"name"`
-	Description string            `json:"description"`
-	License     string            `json:"license"`
-	Versions    []registryVersion `json:"versions"`
-}
-
-type registryVersion struct {
-	Version            string   `json:"version"`
-	ProtocolMajors     []uint32 `json:"protocol_majors"`
-	MinimumHostVersion string   `json:"minimum_host_version"`
-	Size               uint64   `json:"size"`
-	Integrity          string   `json:"integrity"`
-	URLs               []string `json:"urls"`
-	ResourceOrigins    []string `json:"resource_origins"`
-	MediaOrigins       []string `json:"media_origins"`
-	Capabilities       []string `json:"capabilities"`
-}
-
-type registryEntry struct {
-	URL         string            `json:"url"`
-	RegistryID  string            `json:"registry_id"`
-	Document    *registryDocument `json:"document,omitempty"`
-	RefreshedAt *uint64           `json:"refreshed_at,omitempty"`
-	LastError   *model.HostError  `json:"last_error,omitempty"`
-	Official    bool              `json:"official"`
-}
-
-type storedRelease struct {
-	Manifest      model.SourceManifest `json:"manifest"`
-	ArchiveSHA256 string               `json:"archive_sha256"`
-	PackageDir    string               `json:"package_dir"`
-}
-
-type retiredInstall struct {
-	Name                 string  `json:"name"`
-	Version              string  `json:"version"`
-	CredentialsRemoved   bool    `json:"credentials_removed"`
-	NoticeDismissed      bool    `json:"notice_dismissed"`
-	PreviousOwnerBinding *string `json:"previous_owner_binding,omitempty"`
-}
-
-type storedSource struct {
-	OwnerBinding  string          `json:"owner_binding"`
-	Enabled       bool            `json:"enabled"`
-	PinnedVersion *string         `json:"pinned_version,omitempty"`
-	Active        *storedRelease  `json:"active,omitempty"`
-	Staged        *storedRelease  `json:"staged,omitempty"`
-	RegistryID    string          `json:"registry_id"`
-	PackageID     string          `json:"package_id"`
-	Retired       *retiredInstall `json:"retired,omitempty"`
-}
-
-type hostState struct {
-	Generation int                     `json:"generation"`
-	Sources    map[string]storedSource `json:"sources"`
-	Registries []registryEntry         `json:"registries"`
-}
-
-func nowMS() uint64 { return uint64(time.Now().UnixMilli()) }
-
-func hostError(code, message string, retryable bool) *model.HostError {
-	return &model.HostError{Code: code, Message: message, Retryable: retryable}
-}
-
-func cloneJSON[T any](v T) T {
-	data, _ := json.Marshal(v)
-	var out T
-	_ = json.Unmarshal(data, &out)
-	return out
-}
-
-func protocolSupported(majors []uint32) bool {
-	for _, candidate := range majors {
-		if candidate == protocolMajor {
-			return true
-		}
-	}
-	return false
-}
-
-type pluginSession struct {
-	State   string `json:"state"`
-	Account *struct {
-		ID          string `json:"id"`
-		DisplayName string `json:"display_name"`
-	} `json:"account"`
-}
-
-type pluginAuthStart struct {
-	Challenge    string  `json:"challenge"`
-	ExpiresAt    string  `json:"expires_at"`
-	PollAfterMS  *uint32 `json:"poll_after_ms"`
-	Presentation struct {
-		Kind    string `json:"kind"`
-		Content string `json:"content"`
-		Text    string `json:"text"`
-	} `json:"presentation"`
-}
-
-type pluginAuthPoll struct {
-	State       string          `json:"state"`
-	PollAfterMS *uint32         `json:"poll_after_ms"`
-	Session     *pluginSession  `json:"session"`
-	Credentials json.RawMessage `json:"credentials"`
-}
-
-func sessionModel(sourceID string, session *pluginSession) model.StreamingSession {
-	out := model.StreamingSession{SourceID: sourceID}
-	if session == nil {
-		return out
-	}
-	out.SignedIn = session.State == "signed_in"
-	out.Expired = session.State == "expired"
-	if session.Account != nil && session.Account.DisplayName != "" {
-		name := session.Account.DisplayName
-		out.DisplayName = &name
-	}
-	return out
-}
-
-func (h *Host) migrateTauriCredential(sourceID, ownerBinding string) {
-	if ownerBinding == "" {
-		return
-	}
-	if _, err := h.credentials.Get("openkara-streaming", sourceID); err == nil {
-		return
-	}
-	service := tauriCredentialService
-	legacyAccount := tauriCredentialAccount(ownerBinding)
-	legacy, err := h.credentials.Get(service, legacyAccount)
-	if err != nil || legacy == "" {
-		return
-	}
-	var stored struct {
-		OwnerBinding string            `json:"owner_binding"`
-		Credentials  map[string]string `json:"credentials"`
-		Entries      map[string]string `json:"entries"`
-	}
-	if err := json.Unmarshal([]byte(legacy), &stored); err != nil || stored.OwnerBinding != ownerBinding {
-		return
-	}
-	legacyCredentials := stored.Credentials
-	if len(legacyCredentials) == 0 {
-		legacyCredentials = stored.Entries
-	}
-	if len(legacyCredentials) == 0 {
-		return
-	}
-	payload, err := json.Marshal(legacyCredentials)
-	if err == nil {
-		_ = h.credentials.Set("openkara-streaming", sourceID, string(payload))
-	}
-}
-
-func (h *Host) Session(ctx context.Context, sourceID string) (model.StreamingSession, error) {
-	stored, err := h.StoredSource(sourceID)
-	if err != nil {
-		return model.StreamingSession{}, err
-	}
-	if !stored.Enabled {
-		return model.StreamingSession{SourceID: sourceID}, nil
-	}
-	h.migrateTauriCredential(sourceID, stored.OwnerBinding)
-	secret, err := h.credentials.Get("openkara-streaming", sourceID)
-	if err == nil && secret != "" {
-		var credentials any
-		if err := json.Unmarshal([]byte(secret), &credentials); err == nil {
-			var session pluginSession
-			if err := h.CallSource(ctx, sourceID, "session.restore", map[string]any{"credentials": credentials}, &session); err == nil {
-				return sessionModel(sourceID, &session), nil
-			}
-		}
-	}
-	var described struct {
-		Session pluginSession `json:"session"`
-	}
-	if err := h.CallSource(ctx, sourceID, "describe", nil, &described); err != nil {
-		return model.StreamingSession{SourceID: sourceID}, nil
-	}
-	return sessionModel(sourceID, &described.Session), nil
-}
-
-func (h *Host) StoredSource(sourceID string) (storedSource, error) {
-	h.mu.RLock()
-	defer h.mu.RUnlock()
-	stored, ok := h.state.Sources[sourceID]
-	if !ok {
-		return storedSource{}, fmt.Errorf("source not installed: %s", sourceID)
-	}
-	return cloneJSON(stored), nil
-}
-
-func (h *Host) BeginSignIn(ctx context.Context, sourceID string) (model.SignInChallenge, error) {
-	var started pluginAuthStart
-	if err := h.CallSource(ctx, sourceID, "auth.start", map[string]any{}, &started); err != nil {
-		return model.SignInChallenge{}, err
-	}
-	kind := model.SignInChallengeText
-	switch started.Presentation.Kind {
-	case "web", "webview":
-		kind = model.SignInChallengeWebview
-	case "qr":
-		kind = model.SignInChallengeQR
-	}
-	return model.SignInChallenge{SourceID: sourceID, Challenge: started.Challenge, ExpiresAt: started.ExpiresAt, PollAfterMS: started.PollAfterMS, Kind: kind, Content: started.Presentation.Content, Text: started.Presentation.Text}, nil
-}
-
-func (h *Host) PollSignIn(ctx context.Context, sourceID, challengeID string) (model.AuthPollResult, error) {
-	var poll pluginAuthPoll
-	if err := h.CallSource(ctx, sourceID, "auth.poll", map[string]any{"challenge": challengeID}, &poll); err != nil {
-		return model.AuthPollResult{}, err
-	}
-	result := model.AuthPollResult{PollAfterMS: poll.PollAfterMS}
-	switch poll.State {
-	case "pending":
-		result.State = model.AuthPollPending
-	case "complete":
-		result.State = model.AuthPollComplete
-		session := sessionModel(sourceID, poll.Session)
-		result.Session = &session
-		if len(poll.Credentials) > 0 && string(poll.Credentials) != "null" {
-			if err := h.credentials.Set("openkara-streaming", sourceID, string(poll.Credentials)); err != nil {
-				return result, err
-			}
-		}
-		h.publishSignIn(session)
-	case "expired":
-		result.State = model.AuthPollExpired
-	case "cancelled":
-		result.State = model.AuthPollCancelled
-	default:
-		return result, fmt.Errorf("unknown auth state %q", poll.State)
-	}
-	return result, nil
-}
-
-func (h *Host) CancelSignIn(ctx context.Context, sourceID, challengeID string) error {
-	return h.CallSource(ctx, sourceID, "auth.cancel", map[string]any{"challenge": challengeID}, nil)
-}
-
-func (h *Host) SignOut(ctx context.Context, sourceID string) error {
-	callErr := h.CallSource(ctx, sourceID, "auth.sign_out", map[string]any{}, nil)
-	h.mu.RLock()
-	if runtime := h.runtimes[sourceID]; runtime != nil {
-		runtime.resetCookies()
-	}
-	h.mu.RUnlock()
-	if err := h.credentials.Delete("openkara-streaming", sourceID); err != nil {
-		return err
-	}
-	if callErr != nil {
-		return callErr
-	}
-	h.publishSignIn(model.StreamingSession{SourceID: sourceID})
-	return nil
-}
-
-type WebSignInCompletion struct {
-	Session     pluginSession   `json:"session"`
-	Credentials json.RawMessage `json:"credentials"`
-}
-
-func (h *Host) CompleteWebSignIn(ctx context.Context, sourceID, challengeID string, cookieCredentials map[string]string) (model.StreamingSession, error) {
-	if len(cookieCredentials) == 0 {
-		return model.StreamingSession{}, errors.New("cookie credentials are required")
-	}
-	var completion WebSignInCompletion
-	if err := h.CallSource(ctx, sourceID, "auth.complete", map[string]any{"challenge": challengeID, "credentials": cookieCredentials}, &completion); err != nil {
-		return model.StreamingSession{}, err
-	}
-	if len(completion.Credentials) > 0 && string(completion.Credentials) != "null" {
-		if err := h.credentials.Set("openkara-streaming", sourceID, string(completion.Credentials)); err != nil {
-			return model.StreamingSession{}, err
-		}
-	}
-	session := sessionModel(sourceID, &completion.Session)
-	h.publishSignIn(session)
-	return session, nil
 }

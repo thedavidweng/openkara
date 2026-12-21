@@ -149,7 +149,6 @@ func NewRuntime(ctx context.Context, opts RuntimeOptions) (*Runtime, error) {
 		OpenActive:    librarySvc.OpenActive,
 		SongMediaPath: librarySvc.SongMediaPath,
 	})
-	librarySvc.SetMutationHook(remoteSvc.MarkDirty)
 	librarySvc.SetRemoteObjectExistsHook(remoteSvc.ManagedObjectExists)
 	librarySvc.SetRemoteObjectReader(remoteSvc.ReadArtwork)
 	librarySvc.SetRemoteObjectDeletionQueue(remoteSvc.QueueRemoteObjectDeletion)
@@ -173,12 +172,14 @@ func NewRuntime(ctx context.Context, opts RuntimeOptions) (*Runtime, error) {
 		log.Printf("openkara: could not remove retired streaming source credentials: %v", err)
 	}
 	catalogSvc, err := catalog.New(catalog.Options{
-		DataRoot:    filepath.Join(appDataDir, "catalog"),
-		ArtworkRoot: filepath.Join(appDataDir, config.SourceArtworkDirName),
-		Source:      host,
-		Host:        host,
-		Library:     librarySvc,
-		Config:      cfg,
+		DataRoot:          filepath.Join(appDataDir, "catalog"),
+		ArtworkRoot:       filepath.Join(appDataDir, config.SourceArtworkDirName),
+		Source:            host,
+		Host:              host,
+		MediaClient:       host,
+		Library:           librarySvc,
+		Config:            cfg,
+		AllowLoopbackHTTP: opts.AllowLoopbackHTTP,
 	})
 	if err != nil {
 		return fail(err)
@@ -213,6 +214,7 @@ func NewRuntime(ctx context.Context, opts RuntimeOptions) (*Runtime, error) {
 		audio.WithPCMTap(tap.PushInterleaved),
 		audio.WithRemoteRangeResolver(remoteSvc),
 		audio.WithStreamingPreviewResolver(catalogSvc),
+		audio.WithStreamingMediaClientProvider(host),
 		audio.WithStemResolver(audio.StemResolverFunc(func(ctx context.Context, songID string) (model.StemPaths, bool, error) {
 			entry, err := librarySvc.GetStemsCache(ctx, songID)
 			if err != nil || entry == nil {
@@ -275,11 +277,15 @@ func NewRuntime(ctx context.Context, opts RuntimeOptions) (*Runtime, error) {
 		MaterializeStem:   remoteSvc.MaterializeStem,
 		QueueStemDelete:   remoteSvc.QueueStemObjectDeletion,
 	})
-	rt.lyrics = &LyricsService{config: cfg, catalog: catalogSvc, onMutation: func() {
-		if id := cfg.Config().ActiveLibraryID; id != nil {
-			remoteSvc.MarkDirty(*id)
+	rt.lyrics = &LyricsService{config: cfg, catalog: catalogSvc, onMutation: func(libraryID *string) {
+		if libraryID != nil {
+			remoteSvc.MarkDirty(*libraryID)
 		}
 	}}
+	librarySvc.SetMutationHook(func(libraryID string) {
+		remoteSvc.MarkDirty(libraryID)
+		rt.lyrics.NoteLibraryMutation()
+	})
 	rt.phone = phone.NewService(phone.Options{
 		Config:     cfg,
 		CertPath:   filepath.Join(appDataDir, "phone-remote", "certificate.json"),
@@ -567,10 +573,12 @@ type LyricsService struct {
 	config     *config.Manager
 	catalog    *catalog.Service
 	onUpdate   func(lyrics.Update)
-	onMutation func()
+	onMutation func(libraryID *string)
 	mu         sync.Mutex
 	key        string
+	versionKey string
 	svc        *lyrics.Service
+	generation uint64
 	closed     bool
 }
 
@@ -611,12 +619,35 @@ func previewLyricsDocument(ctx context.Context, catalogSvc *catalog.Service, son
 	return lyrics.FetchPreviewDocument(ctx, songID, query, fetcher), true
 }
 
-func (d *LyricsService) active() (*lyrics.Service, error) {
+func (d *LyricsService) configuredKey() string {
+	if d.config == nil {
+		return ""
+	}
 	root := activeLibraryRoot(d.config.Config())
+	if root == "" {
+		return ""
+	}
+	return filepath.Join(root, "openkara.db")
+}
+
+func (d *LyricsService) active() (*lyrics.Service, error) {
+	if d.config == nil {
+		return nil, &model.CommandError{Code: model.ErrLibraryUnavailable, Message: "no active library", Fallback: model.FallbackShowEmptyState}
+	}
+	cfgSnapshot := d.config.Config()
+	root := activeLibraryRoot(cfgSnapshot)
 	if root == "" {
 		return nil, &model.CommandError{Code: model.ErrLibraryUnavailable, Message: "no active library", Fallback: model.FallbackShowEmptyState}
 	}
 	key := filepath.Join(root, "openkara.db")
+	// Capture the owning library alongside the database path so background
+	// writes to this database mark its own library dirty even after the user
+	// switches to another library mid-upgrade.
+	var libraryID *string
+	if id := cfgSnapshot.ActiveLibraryID; id != nil {
+		idCopy := *id
+		libraryID = &idCopy
+	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if d.closed {
@@ -628,12 +659,49 @@ func (d *LyricsService) active() (*lyrics.Service, error) {
 	if d.svc != nil {
 		_ = d.svc.Close()
 	}
-	svc, err := lyrics.New(lyrics.Options{DBPath: key, LibraryRoot: root, OnUpdate: d.onUpdate, OnMutation: d.onMutation})
+	svc, err := lyrics.New(lyrics.Options{DBPath: key, LibraryRoot: root, OnUpdate: d.onUpdate, OnMutation: func() {
+		if d.onMutation != nil {
+			d.onMutation(libraryID)
+		}
+	}})
 	if err != nil {
 		return nil, err
 	}
 	d.key, d.svc = key, svc
+	d.generation++
 	return svc, nil
+}
+
+// Version returns a monotonic token that changes whenever the active lyrics
+// database switches or any lyrics mutation occurs.
+func (d *LyricsService) Version() uint64 {
+	configuredKey := d.configuredKey()
+	d.mu.Lock()
+	if configuredKey != d.versionKey {
+		d.versionKey = configuredKey
+		d.generation++
+	}
+	gen := d.generation
+	svc := d.svc
+	d.mu.Unlock()
+	var svcVer uint64
+	if svc != nil {
+		svcVer = svc.Version()
+	}
+	return (gen << 32) | (svcVer & 0xffffffff)
+}
+
+// NoteLibraryMutation invalidates lyrics cached from library writes that do
+// not flow through this service, including bulk lyric imports and metadata
+// edits that can change online lookup eligibility.
+func (d *LyricsService) NoteLibraryMutation() {
+	d.mu.Lock()
+	svc := d.svc
+	d.generation++
+	d.mu.Unlock()
+	if svc != nil {
+		svc.InvalidateMemory()
+	}
 }
 
 func (d *LyricsService) SetUpdateHook(hook func(lyrics.Update)) {
@@ -654,6 +722,7 @@ func (d *LyricsService) Close() error {
 	}
 	err := d.svc.Close()
 	d.svc = nil
+	d.generation++
 	return err
 }
 

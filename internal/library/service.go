@@ -26,6 +26,8 @@ type Service struct {
 	root                      *Root
 	db                        *cache.DB
 	activeKey                 string
+	rotationCached            bool
+	rotationState             model.RotationState
 }
 
 func NewService(cfg *config.Manager) (*Service, error) {
@@ -54,6 +56,8 @@ func (s *Service) notifyMutation(libraryID string) {
 func (s *Service) Close() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.rotationCached = false
+	s.rotationState = model.RotationState{}
 	if s.db != nil {
 		return s.db.Close()
 	}
@@ -219,6 +223,8 @@ func (s *Service) clearActiveLocked() {
 		_ = s.db.Close()
 	}
 	s.root, s.db, s.activeKey = nil, nil, ""
+	s.rotationCached = false
+	s.rotationState = model.RotationState{}
 }
 func (s *Service) CloseActive() {
 	s.mu.Lock()
@@ -227,6 +233,8 @@ func (s *Service) CloseActive() {
 		_ = s.db.Close()
 		s.db = nil
 	}
+	s.rotationCached = false
+	s.rotationState = model.RotationState{}
 }
 func (s *Service) resetActive() {
 	s.mu.Lock()
@@ -237,6 +245,16 @@ func (s *Service) resetActive() {
 func (s *Service) OpenActive() error {
 	_, _, err := s.active()
 	return err
+}
+
+// ActiveLibraryDatabase returns the live database handle for the active
+// library. Callers must not close it; the library service owns its lifecycle.
+func (s *Service) ActiveLibraryDatabase() (*cache.DB, string, error) {
+	root, db, _, err := s.activeWithLibrary()
+	if err != nil {
+		return nil, "", err
+	}
+	return db, root.Path(), nil
 }
 
 func (s *Service) active() (root *Root, db *cache.DB, err error) {

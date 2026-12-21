@@ -314,26 +314,125 @@ func TestProtocolErrorsResultCapUnsupportedAndStartupDescribe(t *testing.T) {
 	}
 }
 
-func TestProtocolCancellationRecreatesRuntime(t *testing.T) {
+func TestProtocolCancellationKeepsSharedRuntime(t *testing.T) {
 	source := conformanceSource(`
-  spin() { for (;;) {} },
+  wait() { return new Promise(() => {}); },
   state() { return {fresh: true}; }
 `)
 	h := installConformanceSource(t, source, nil)
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Millisecond)
-	defer cancel()
-	if err := h.CallSource(ctx, "fixture", "spin", nil, nil); protocolErrorCode(t, err) != "cancelled" {
+	ctx, cancel := context.WithCancel(context.Background())
+	waitErr := make(chan error, 1)
+	go func() {
+		waitErr <- h.CallSource(ctx, "fixture", "wait", nil, nil)
+	}()
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		h.mu.RLock()
+		runtime := h.runtimes["fixture"]
+		h.mu.RUnlock()
+		if runtime != nil && runtime.pendingCount.Load() == 1 {
+			break
+		}
+		time.Sleep(time.Millisecond)
+	}
+	cancel()
+	if err := <-waitErr; protocolErrorCode(t, err) != "cancelled" {
 		t.Fatalf("wrong cancellation error: %v", err)
 	}
 	var out struct {
 		Fresh bool `json:"fresh"`
 	}
 	if err := h.CallSource(context.Background(), "fixture", "state", nil, &out); err != nil {
-		t.Fatalf("runtime was not recreated after cancellation: %v", err)
+		t.Fatalf("cancellation stopped the shared runtime: %v", err)
 	}
 	if !out.Fresh {
-		t.Fatal("fresh runtime returned bad state")
+		t.Fatal("shared runtime returned bad state")
 	}
+}
+
+func TestProtocolCancelledCallsKeepTheirSlotUntilSettled(t *testing.T) {
+	source := conformanceSource(`
+  wait() { return new Promise(() => {}); },
+  ping() { return {ok: true}; }
+`)
+	h := installConformanceSource(t, source, nil)
+	ctx, cancel := context.WithCancel(context.Background())
+	const calls = maxConcurrentCalls
+	errs := make(chan error, calls)
+	var wg sync.WaitGroup
+	for i := 0; i < calls; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			errs <- h.CallSource(ctx, "fixture", "wait", nil, nil)
+		}()
+	}
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		h.mu.RLock()
+		runtime := h.runtimes["fixture"]
+		h.mu.RUnlock()
+		if runtime != nil && runtime.pendingCount.Load() == calls {
+			break
+		}
+		time.Sleep(time.Millisecond)
+	}
+	cancel()
+	wg.Wait()
+	close(errs)
+	// Every wait call returned cancelled to its caller, but the module code
+	// never settles, so the slots must stay occupied: the source is still
+	// working on them and cannot admit new calls.
+	h.mu.RLock()
+	runtime := h.runtimes["fixture"]
+	h.mu.RUnlock()
+	if runtime == nil {
+		t.Fatal("cancellation stopped the shared runtime")
+	}
+	if got := runtime.pendingCount.Load(); got != calls {
+		t.Fatalf("pending count after cancellation = %d, want %d", got, calls)
+	}
+	if err := h.CallSource(context.Background(), "fixture", "ping", nil, nil); protocolErrorCode(t, err) != "busy" {
+		t.Fatalf("call beyond still-occupied slots error = %v", err)
+	}
+}
+
+func TestProtocolCancelledCallFreesSlotWhenItSettles(t *testing.T) {
+	source := conformanceSource(`
+  slow() { return new Promise(resolve => setTimeout(() => resolve({ok: true}), 30)); },
+  ping() { return {ok: true}; }
+`)
+	h := installConformanceSource(t, source, nil)
+	ctx, cancel := context.WithCancel(context.Background())
+	errs := make(chan error, 1)
+	go func() {
+		errs <- h.CallSource(ctx, "fixture", "slow", nil, nil)
+	}()
+	time.Sleep(10 * time.Millisecond)
+	cancel()
+	if err := <-errs; protocolErrorCode(t, err) != "cancelled" {
+		t.Fatalf("wrong cancellation error: %v", err)
+	}
+	// The promise settles shortly after the cancellation; the slot must be
+	// freed once it does rather than being held until shutdown.
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		h.mu.RLock()
+		runtime := h.runtimes["fixture"]
+		h.mu.RUnlock()
+		if runtime != nil && runtime.pendingCount.Load() == 0 {
+			return
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	h.mu.RLock()
+	runtime := h.runtimes["fixture"]
+	h.mu.RUnlock()
+	var got int64 = -1
+	if runtime != nil {
+		got = runtime.pendingCount.Load()
+	}
+	t.Fatalf("settled cancelled call never freed its slot: pending=%d", got)
 }
 
 func TestProtocolInFlightRequestLimit(t *testing.T) {

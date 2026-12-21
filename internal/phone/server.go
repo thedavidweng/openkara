@@ -1,6 +1,7 @@
 package phone
 
 import (
+	"context"
 	"crypto/subtle"
 	"encoding/json"
 	"errors"
@@ -33,20 +34,21 @@ const (
 )
 
 // A pairing owns its own credential, browser sessions, and state streams.
-// Both pairings share one HTTPS server and the same backend.
+// Both pairings share one HTTPS server, the same backend, and one SSE
+// broadcaster.
 type pairing struct {
 	token    string
 	sessions map[string]struct{}
-	streams  map[chan struct{}]struct{}
+	clients  map[*sseClient]struct{}
 }
 
 func (p *pairing) reset(token string) {
-	for ch := range p.streams {
-		close(ch)
+	for client := range p.clients {
+		client.close()
 	}
 	p.token = token
 	p.sessions = make(map[string]struct{})
-	p.streams = make(map[chan struct{}]struct{})
+	p.clients = make(map[*sseClient]struct{})
 }
 
 type phoneServer struct {
@@ -58,20 +60,27 @@ type phoneServer struct {
 	trusted          pairing
 	guest            pairing
 	guestFullControl bool
+	broadcasterStop  chan struct{}
+	broadcasterWG    sync.WaitGroup
+	refresh          chan struct{}
 	micConn          *websocket.Conn
 
-	micActive atomic.Bool
-	closed    chan struct{}
-	closeOnce sync.Once
-	limiter   *rateLimiter
+	sseInterval time.Duration
+	lyricsCache *derivedLyricsCache
+	micActive   atomic.Bool
+	closed      chan struct{}
+	closeOnce   sync.Once
+	limiter     *rateLimiter
 }
 
 func newPhoneServer(backend Backend, token string, language func() string, notify func()) *phoneServer {
 	s := &phoneServer{
 		backend: backend, language: language, notify: notify,
+		refresh: make(chan struct{}, 1), sseInterval: sseInterval, lyricsCache: &derivedLyricsCache{},
 		closed: make(chan struct{}), limiter: newRateLimiter(),
 	}
 	s.trusted.reset(token)
+	s.guest.reset("")
 	return s
 }
 
@@ -84,6 +93,7 @@ func (s *phoneServer) token(p *pairing) string {
 func (s *phoneServer) setToken(p *pairing, token string) {
 	s.mu.Lock()
 	p.reset(token)
+	s.stopBroadcasterIfIdleLocked()
 	conn := s.micConn
 	s.mu.Unlock()
 	if p == &s.trusted && conn != nil {
@@ -93,22 +103,20 @@ func (s *phoneServer) setToken(p *pairing, token string) {
 
 func (s *phoneServer) setGuestFullControl(full bool) {
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	s.guestFullControl = full
-	// Wake each guest stream immediately. A pending update will also pick
-	// up the latest permission, so a slow phone never blocks the host.
-	for stream := range s.guest.streams {
-		select {
-		case stream <- struct{}{}:
-		default:
-		}
+	s.mu.Unlock()
+	// Push the new permission to guests now instead of on the next tick.
+	// Delivery never blocks, so a slow phone cannot hold up the host.
+	select {
+	case s.refresh <- struct{}{}:
+	default:
 	}
 }
 
 func (s *phoneServer) clientCount() int {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return len(s.trusted.streams)
+	return len(s.trusted.clients)
 }
 
 func (s *phoneServer) micConnected() bool {
@@ -119,6 +127,7 @@ func (s *phoneServer) close() {
 	s.closeOnce.Do(func() {
 		close(s.closed)
 		s.mu.Lock()
+		s.stopBroadcasterLocked()
 		s.trusted.reset("")
 		s.guest.reset("")
 		conn := s.micConn
@@ -126,6 +135,7 @@ func (s *phoneServer) close() {
 		if conn != nil {
 			_ = conn.Close()
 		}
+		s.broadcasterWG.Wait()
 	})
 }
 
@@ -278,6 +288,16 @@ func (s *phoneServer) pairingFor(r *http.Request) (*pairing, string, string) {
 	return &s.trusted, sessionCookie, "/"
 }
 
+// sessionFor returns the request's pairing and its session cookie value.
+func (s *phoneServer) sessionFor(r *http.Request) (*pairing, string) {
+	p, name, _ := s.pairingFor(r)
+	cookie, err := r.Cookie(name)
+	if err != nil {
+		return p, ""
+	}
+	return p, cookie.Value
+}
+
 func (s *phoneServer) sessionValid(r *http.Request) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -285,13 +305,13 @@ func (s *phoneServer) sessionValid(r *http.Request) bool {
 }
 
 func (s *phoneServer) sessionValidLocked(r *http.Request) bool {
-	p, name, _ := s.pairingFor(r)
-	cookie, err := r.Cookie(name)
-	if err != nil || cookie.Value == "" {
-		return false
-	}
-	_, ok := p.sessions[cookie.Value]
-	return ok
+	p, session := s.sessionFor(r)
+	return p.hasSession(session)
+}
+
+func (p *pairing) hasSession(session string) bool {
+	_, ok := p.sessions[session]
+	return session != "" && ok
 }
 
 func (s *phoneServer) handlePair(w http.ResponseWriter, r *http.Request) {
@@ -329,19 +349,30 @@ func (s *phoneServer) handleState(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *phoneServer) snapshot(r *http.Request) stateSnapshot {
+	state := s.buildSnapshot(r.Context())
+	if isGuestRequest(r) {
+		s.mu.Lock()
+		full := s.guestFullControl
+		s.mu.Unlock()
+		state = guestView(state, full)
+	}
+	return state
+}
+
+func (s *phoneServer) buildSnapshot(ctx context.Context) stateSnapshot {
 	language := "en"
 	if s.language != nil {
 		language = s.language()
 	}
-	state := buildState(r.Context(), s.backend, language, s.micConnected())
-	if isGuestRequest(r) {
-		state.Guest = true
-		s.mu.Lock()
-		state.GuestFullControl = s.guestFullControl
-		s.mu.Unlock()
-		state.Microphone = nil
-		state.MicActive = false
-	}
+	return buildStateWithCache(ctx, s.backend, language, s.micConnected(), s.lyricsCache)
+}
+
+// guestView hides the host's microphone from a guest phone.
+func guestView(state stateSnapshot, fullControl bool) stateSnapshot {
+	state.Guest = true
+	state.GuestFullControl = fullControl
+	state.Microphone = nil
+	state.MicActive = false
 	return state
 }
 
@@ -351,69 +382,54 @@ func (s *phoneServer) handleEvents(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "action", errors.New("streaming is unavailable"))
 		return
 	}
-	stream := make(chan struct{}, 1)
-	p, _, _ := s.pairingFor(r)
-	s.mu.Lock()
-	if !s.sessionValidLocked(r) {
-		s.mu.Unlock()
+
+	initial := s.snapshot(r)
+	initialFrame, err := formatStateFrame(initial)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "action", err)
+		return
+	}
+	p, session := s.sessionFor(r)
+	client, ok := s.registerSSEClient(p, initial, session)
+	if !ok {
 		writeError(w, http.StatusUnauthorized, "token", nil)
 		return
 	}
-	p.streams[stream] = struct{}{}
-	s.mu.Unlock()
-	if s.notify != nil {
-		s.notify()
-	}
-	defer func() {
-		s.mu.Lock()
-		delete(p.streams, stream)
-		s.mu.Unlock()
-		if s.notify != nil {
-			s.notify()
-		}
-	}()
+	defer s.unregisterSSEClient(p, client)
 
 	header := w.Header()
 	header.Set("Content-Type", "text/event-stream; charset=utf-8")
 	header.Set("Cache-Control", "no-store")
 	header.Set("Connection", "keep-alive")
-	_, _ = fmt.Fprint(w, "retry: 1500\n\n")
-	flusher.Flush()
-
-	last := ""
-	ticker := time.NewTicker(sseInterval)
-	defer ticker.Stop()
-	send := func() bool {
-		data, err := json.Marshal(s.snapshot(r))
-		if err != nil {
-			return true
-		}
-		if string(data) == last {
-			return true
-		}
-		last = string(data)
-		_, err = fmt.Fprintf(w, "data: %s\n\n", data)
-		if err == nil {
-			flusher.Flush()
-		}
-		return err == nil
-	}
-	if !send() {
+	if _, err := fmt.Fprint(w, "retry: 1500\n\n"); err != nil {
 		return
 	}
+	if _, err := w.Write(initialFrame); err != nil {
+		return
+	}
+	flusher.Flush()
+
 	for {
 		select {
 		case <-r.Context().Done():
 			return
-		case _, open := <-stream:
-			if !open || !s.sessionValid(r) || !send() {
-				return
-			}
+		case <-client.closeCh:
+			return
 		case <-s.closed:
 			return
-		case <-ticker.C:
-			if !send() {
-				return
+		case <-client.notify:
+			stateFrame, tickFrame := client.takePending()
+			if stateFrame != nil {
+				if _, err := w.Write(stateFrame); err != nil {
+					return
+				}
+				flusher.Flush()
+			}
+			if tickFrame != nil {
+				if _, err := w.Write(tickFrame); err != nil {
+					return
+				}
+				flusher.Flush()
 			}
 		}
 	}

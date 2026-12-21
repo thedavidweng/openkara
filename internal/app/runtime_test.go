@@ -8,6 +8,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"sync"
 	"testing"
 	"time"
 
@@ -159,5 +160,89 @@ func TestLyricsServiceFetchesStreamingPreviewLyrics(t *testing.T) {
 	}
 	if len(doc.Lines) != 1 || doc.Lines[0].Text != "hello" || doc.Source == nil || *doc.Source != model.StreamingLyricsSource("fixture") {
 		t.Fatalf("bad preview lyrics document %+v", doc)
+	}
+}
+
+func TestLyricsServiceMutationHookMarksOwningLibrary(t *testing.T) {
+	dir := t.TempDir()
+	cfg, err := config.Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rootA := filepath.Join(dir, "library-a")
+	rootB := filepath.Join(dir, "library-b")
+	if err := cfg.Update(func(app *config.AppConfig) {
+		app.Libraries = []model.RegisteredLibrary{
+			{Kind: model.LibraryKindLocal, ID: "lib-a", RootPath: rootA},
+			{Kind: model.LibraryKindLocal, ID: "lib-b", RootPath: rootB},
+		}
+		app.ActiveLibraryID = &app.Libraries[0].ID
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	var mu sync.Mutex
+	marked := []string{}
+	d := &LyricsService{config: cfg, onMutation: func(libraryID *string) {
+		mu.Lock()
+		defer mu.Unlock()
+		if libraryID != nil {
+			marked = append(marked, *libraryID)
+		} else {
+			marked = append(marked, "")
+		}
+	}}
+
+	svcA, err := d.active()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer svcA.Close()
+
+	// Switch the active library before the write lands, simulating a
+	// background upgrade that commits after the user moved to library B.
+	if err := cfg.Update(func(app *config.AppConfig) {
+		app.ActiveLibraryID = &app.Libraries[1].ID
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := svcA.Delete(context.Background(), "song-a"); err != nil {
+		t.Fatal(err)
+	}
+
+	mu.Lock()
+	defer mu.Unlock()
+	if len(marked) != 1 || marked[0] != "lib-a" {
+		t.Fatalf("mutation must mark the database's owning library lib-a, got %v", marked)
+	}
+}
+
+func TestLyricsServiceVersionChangesWhenConfiguredLibrarySwitches(t *testing.T) {
+	dir := t.TempDir()
+	cfg, err := config.Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rootA := filepath.Join(dir, "library-a")
+	rootB := filepath.Join(dir, "library-b")
+	if err := cfg.Update(func(app *config.AppConfig) {
+		app.Libraries = []model.RegisteredLibrary{
+			{Kind: model.LibraryKindLocal, ID: "library-a", RootPath: rootA},
+			{Kind: model.LibraryKindLocal, ID: "library-b", RootPath: rootB},
+		}
+		app.ActiveLibraryID = &app.Libraries[0].ID
+	}); err != nil {
+		t.Fatal(err)
+	}
+	svc := &LyricsService{config: cfg}
+	first := svc.Version()
+	if err := cfg.Update(func(app *config.AppConfig) {
+		app.ActiveLibraryID = &app.Libraries[1].ID
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if second := svc.Version(); second == first {
+		t.Fatalf("version did not change across library switch: %d", first)
 	}
 }

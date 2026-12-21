@@ -1,7 +1,6 @@
 package lyrics
 
 import (
-	"regexp"
 	"strings"
 	"unicode"
 
@@ -40,74 +39,25 @@ func sameStringSet(a, b []string) bool {
 	return true
 }
 
-var (
-	featNoise    = regexp.MustCompile(`(?i)([\(\[][^\)\]]*\b(?:feat\.?|ft\.?|featuring|with)\b[^\)\]]*[\)\]]|\s+(?:feat\.?|ft\.?|featuring)\b.*$)`)
-	versionNoise = regexp.MustCompile(`(?i)[\(\[]\s*(?:official(?:\s+(?:music\s+)?video)?|lyric\s+video|audio|mv|karaoke|instrumental|off[\s-]?vocal|live|radio\s+edit|remaster(?:ed)?(?:\s+\d{4})?|deluxe|explicit|clean|bonus(?:\s+track)?|version|edit|mono|stereo|re-?record(?:ed)?)\s*[\)\]]`)
-	artistSplit  = regexp.MustCompile(`\s*[,/&;+]\s*|\s+[x×]\s+|\s+(?i:feat\.?|ft\.?|featuring|with)\s+`)
-)
-
-func isASCIIString(s string) bool {
-	for i := 0; i < len(s); i++ {
-		if s[i] >= 0x80 {
-			return false
-		}
-	}
-	return true
-}
-
-func asciiSpaceCollapsed(s string) bool {
-	if s == "" {
-		return true
-	}
-	if s[0] == ' ' || s[len(s)-1] == ' ' {
-		return false
-	}
-	for i := 0; i < len(s); i++ {
-		c := s[i]
-		if c == '\t' || c == '\n' || c == '\v' || c == '\f' || c == '\r' {
-			return false
-		}
-		if c == ' ' && s[i+1] == ' ' {
-			return false
-		}
-	}
-	return true
-}
-
-func collapseWhitespace(s string) string {
-	if asciiSpaceCollapsed(s) {
-		return s
-	}
-	return strings.Join(strings.FieldsFunc(s, unicode.IsSpace), " ")
-}
-
 func normalizeAMLLName(s string) string {
 	if isASCIIString(s) {
 		// NFKC is the identity on pure ASCII, and without brackets or noise
-		// words neither regex can match, so clean lowercase input is already
+		// words neither scanner can match, so clean lowercase input is already
 		// normalized apart from whitespace collapsing.
 		lower := strings.ToLower(s)
 		if !strings.ContainsAny(lower, "([") && !strings.Contains(lower, "feat") && !strings.Contains(lower, "ft") {
 			return collapseWhitespace(lower)
 		}
-		s = versionNoise.ReplaceAllString(featNoise.ReplaceAllString(lower, ""), "")
-		return collapseWhitespace(s)
+		return collapseWhitespace(stripVersionNoise(stripFeatNoise(lower)))
 	}
 	s = strings.ToLower(norm.NFKC.String(s))
-	s = versionNoise.ReplaceAllString(featNoise.ReplaceAllString(s, ""), "")
+	s = stripVersionNoise(stripFeatNoise(s))
 	return strings.Join(strings.FieldsFunc(s, unicode.IsSpace), " ")
-}
-
-func lowerNFKC(s string) string {
-	if isASCIIString(s) {
-		return strings.ToLower(s)
-	}
-	return strings.ToLower(norm.NFKC.String(s))
 }
 
 func splitAMLLArtists(s string) []string {
 	var out []string
-	for _, part := range artistSplit.Split(lowerNFKC(s), -1) {
+	for _, part := range splitArtistsNoise(lowerNFKC(s)) {
 		if part = normalizeAMLLName(part); part != "" {
 			out = append(out, part)
 		}

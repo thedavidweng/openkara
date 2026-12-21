@@ -66,6 +66,12 @@ maintainer approval comment is required. A recorded signature is reused for
 future contributions to this project under the same agreement version.
 Comment `recheck` to refresh a check after correcting contributor identity.
 
+A verified, maintainer-directed single-commit Google Stitch PR can receive a
+PR-scoped advisory instead of a signature. The advisory does not write a
+commit-wide CLA status or satisfy any required GitHub check. Before merging,
+the maintainer revalidates the live PR, its head and the current exception
+policy. Other contributions follow the normal signing workflow.
+
 Contributors retain copyright. The CLA grants David Weng rights to distribute
 accepted contributions under other open-source, commercial, and proprietary
 terms, including closed-source paid or mobile editions. Users of an AGPL
@@ -77,10 +83,17 @@ See [LICENSING.md](LICENSING.md) for historical grants and third-party licenses.
 
 Publish `cla-signatures` before publishing this workflow. This separate,
 unprotected branch contains the versioned agreement and the signature JSON;
-records start empty. Require the **`CLA` commit status** from GitHub Actions
-(app ID 15368) in the default branch's protection after the workflow is live.
-Do not require `CLA Assistant`: comment-triggered runs belong to the default
-branch; the `CLA` status explicitly targets the checked PR commit.
+records start empty. For ordinary contributions, verify the **`CLA` commit
+status** from GitHub Actions (app ID 15368) on the exact PR head. Do not use
+`CLA Assistant` as the required check: comment-triggered runs belong to the
+default branch.
+
+The Stitch advisory is not a commit status or a required check. A maintainer
+must revalidate the open PR, its exact head and target, the controlled App,
+and the active policy before using the exception. Only a prior non-required
+failure due to ordinary CLA signing is not applicable to that verified bot.
+If the target requires the legacy `CLA` check, leave the bot PR unmerged
+until the required check passes or an authorized policy change takes effect.
 
 Each changed agreement version needs a new pinned document URL and a new
 signature-file path. Do not treat existing version 1 signatures as consent to

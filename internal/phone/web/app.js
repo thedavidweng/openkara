@@ -168,6 +168,34 @@
     return response.ok;
   }
 
+  function applyTick(tick) {
+    receivedAt = performance.now();
+    showBanner(null);
+    if (!snapshot) return;
+    if (typeof tick.micActive === "boolean") {
+      snapshot.micActive = tick.micActive;
+    }
+    if (snapshot.microphone && typeof tick.micLevel === "number") {
+      snapshot.microphone.level = tick.micLevel;
+    }
+    if (snapshot.now && tick.hasNow) {
+      const playingChanged = snapshot.now.playing !== tick.playing;
+      const tempoChanged = snapshot.now.tempo !== tick.tempo;
+      snapshot.now.positionMs = tick.positionMs;
+      snapshot.now.playing = tick.playing;
+      snapshot.now.tempo = tick.tempo;
+      if (playingChanged) {
+        els.playIcon.innerHTML = snapshot.now.playing ? icons.pause : icons.play;
+        els.playPause.setAttribute("aria-label", snapshot.now.playing ? t("player.pause") : t("player.play"));
+        renderMini();
+      }
+      if (tempoChanged) {
+        els.tempoValue.textContent = `${(snapshot.now.tempo || 1).toFixed(2)}×`;
+      }
+      renderClock();
+    }
+  }
+
   function connectEvents() {
     if (eventSource) eventSource.close();
     eventSource = new EventSource("api/events");
@@ -186,6 +214,9 @@
       }
       render();
     };
+    eventSource.addEventListener("tick", (event) => {
+      applyTick(JSON.parse(event.data));
+    });
     eventSource.onerror = connectionLost;
   }
 

@@ -7,12 +7,17 @@ import (
 	"database/sql"
 	"encoding/binary"
 	"errors"
+	"fmt"
 	"image"
 	"image/color"
 	"image/png"
 	"os"
 	"path/filepath"
+	"reflect"
+	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/thedavidweng/openkara/internal/cache"
 	"github.com/thedavidweng/openkara/internal/config"
@@ -1491,5 +1496,660 @@ func TestCoverArtFetchesMissingArtworkFile(t *testing.T) {
 	}
 	if len(asked) != 1 || asked[0] != thumb {
 		t.Fatalf("remote reads %v, want one read of %s", asked, thumb)
+	}
+}
+
+func countWALCommitFrames(t *testing.T, walPath string, pageSize int) int {
+	t.Helper()
+	data, err := os.ReadFile(walPath)
+	if err != nil {
+		t.Fatalf("read wal %s: %v", walPath, err)
+	}
+	const walHeaderSize = 32
+	const frameHeaderSize = 24
+	frameSize := frameHeaderSize + pageSize
+	if len(data) < walHeaderSize {
+		return 0
+	}
+	commits := 0
+	for off := walHeaderSize; off+frameSize <= len(data); off += frameSize {
+		dbSizeAfterCommit := binary.BigEndian.Uint32(data[off+4 : off+8])
+		if dbSizeAfterCommit != 0 {
+			commits++
+		}
+	}
+	return commits
+}
+
+func TestDeleteSongsBulkUsesSingleCommitAndIndexedLookups(t *testing.T) {
+	ctx := context.Background()
+	svc, root, db := benchmarkService(t)
+	targets := seedBenchmarkLibrary(t, root, db, 500, 100, true)
+
+	var pageSize int
+	if err := db.QueryRowContext(ctx, `PRAGMA page_size`).Scan(&pageSize); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.ExecContext(ctx, `PRAGMA wal_checkpoint(TRUNCATE)`); err != nil {
+		t.Fatal(err)
+	}
+
+	res, err := svc.DeleteSongs(ctx, targets)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.DeletedSongIDs) != 100 || len(res.Failed) != 0 {
+		t.Fatalf("DeleteSongs result: deleted=%d failed=%d", len(res.DeletedSongIDs), len(res.Failed))
+	}
+
+	commits := countWALCommitFrames(t, root.DBPath()+"-wal", pageSize)
+	if commits != 1 {
+		t.Fatalf("bulk DeleteSongs(100) produced %d SQLite commits, want 1", commits)
+	}
+
+	for name, query := range map[string]string{
+		"CountArtworkPathReferences": `EXPLAIN QUERY PLAN SELECT COUNT(*) FROM songs WHERE artwork_thumb_path=? OR artwork_preview_path=?`,
+		"CountCDGPathReferences":     `EXPLAIN QUERY PLAN SELECT COUNT(*) FROM songs WHERE cdg_path=?`,
+	} {
+		var args []any
+		if name == "CountArtworkPathReferences" {
+			args = []any{"artwork/ab/thumb_00001_80.jpg", "artwork/ab/thumb_00001_80.jpg"}
+		} else {
+			args = []any{"media-g/song-00001.cdg"}
+		}
+		rows, err := db.QueryContext(ctx, query, args...)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var plan []string
+		for rows.Next() {
+			var id, parent, notused int
+			var detail string
+			if err := rows.Scan(&id, &parent, &notused, &detail); err != nil {
+				_ = rows.Close()
+				t.Fatal(err)
+			}
+			plan = append(plan, detail)
+		}
+		_ = rows.Close()
+		joined := strings.Join(plan, "\n")
+		if strings.Contains(joined, "SCAN songs") || !strings.Contains(joined, "INDEX") {
+			t.Fatalf("%s did not use index lookup:\n%s", name, joined)
+		}
+	}
+}
+
+func TestDeleteSongsPartialFailuresAndSharedArtworkPreservation(t *testing.T) {
+	ctx := context.Background()
+	svc, libroot := testService(t)
+	_, db, err := svc.active()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	writeManaged := func(rel string) {
+		abs := filepath.Join(libroot, filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(abs), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(abs, []byte("data"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	sharedThumb := "artwork/aa/shared_thumb.jpg"
+	sharedPreview := "artwork/aa/shared_preview.jpg"
+	orphanThumb := "artwork/bb/orphan_thumb.jpg"
+	orphanPreview := "artwork/bb/orphan_preview.jpg"
+	for _, rel := range []string{
+		"media/a.mp3", "media/b.mp3", "media/c.mp3", "media/d.mp3",
+		sharedThumb, sharedPreview, orphanThumb, orphanPreview,
+	} {
+		writeManaged(rel)
+	}
+
+	for _, item := range []cache.ImportBatchItem{
+		{Song: &model.Song{Hash: "a", FilePath: strptr("media/a.mp3"), ArtworkThumbPath: &sharedThumb, ArtworkPreviewPath: sharedPreview, ImportedAt: 1}},
+		{Song: &model.Song{Hash: "b", FilePath: strptr("media/b.mp3"), ArtworkThumbPath: &sharedThumb, ArtworkPreviewPath: sharedPreview, ImportedAt: 2}},
+		{Song: &model.Song{Hash: "c", FilePath: strptr("media/c.mp3"), ArtworkThumbPath: &orphanThumb, ArtworkPreviewPath: orphanPreview, ImportedAt: 3}},
+		{Song: &model.Song{Hash: "d", FilePath: strptr("media/d.mp3"), ArtworkThumbPath: &orphanThumb, ArtworkPreviewPath: orphanPreview, ImportedAt: 4}},
+	} {
+		if errs := db.BatchImportSongs(ctx, []cache.ImportBatchItem{item}); errs[0] != nil {
+			t.Fatal(errs[0])
+		}
+	}
+
+	res, err := svc.DeleteSongs(ctx, []string{"a", "missing", "a", "c", "d"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(res.DeletedSongIDs, []string{"a", "c", "d"}) {
+		t.Fatalf("DeletedSongIDs = %v, want [a c d]", res.DeletedSongIDs)
+	}
+	if len(res.Failed) != 2 || res.Failed[0].SongID != "missing" || res.Failed[0].Error.Code != model.ErrSongNotFound ||
+		res.Failed[1].SongID != "a" || res.Failed[1].Error.Code != model.ErrSongNotFound {
+		t.Fatalf("unexpected Failed: %#v", res.Failed)
+	}
+
+	// Shared artwork with remaining song "b" must be preserved.
+	for _, rel := range []string{sharedThumb, sharedPreview} {
+		if _, err := os.Stat(filepath.Join(libroot, filepath.FromSlash(rel))); err != nil {
+			t.Fatalf("shared artwork %s was deleted while still referenced: %v", rel, err)
+		}
+	}
+	// Artwork shared only by deleted songs "c" and "d" must be removed.
+	for _, rel := range []string{orphanThumb, orphanPreview} {
+		if _, err := os.Stat(filepath.Join(libroot, filepath.FromSlash(rel))); !os.IsNotExist(err) {
+			t.Fatalf("unreferenced artwork %s still exists: %v", rel, err)
+		}
+	}
+}
+
+func TestDeleteSongsRemotePartialQueueFailureAndDBFailure(t *testing.T) {
+	ctx := context.Background()
+	cfg, err := config.Open(filepath.Join(t.TempDir(), "config"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc, err := NewService(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = svc.Close() })
+	remoteRoot := filepath.Join(t.TempDir(), "remote")
+	root, err := CreateRoot(remoteRoot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cachedDB := filepath.Join(remoteRoot, "openkara.db")
+	if err := cfg.Update(func(app *config.AppConfig) {
+		app.Libraries = append(app.Libraries, model.RegisteredLibrary{Kind: model.LibraryKindRemote, ID: "remote", DisplayName: "Remote", CachedDBPath: &cachedDB})
+		app.ActiveLibraryID = &app.Libraries[len(app.Libraries)-1].ID
+	}); err != nil {
+		t.Fatal(err)
+	}
+	_, db, err := svc.active()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, h := range []string{"ok1", "fail-queue", "ok2"} {
+		rel := "media/" + h + ".mp3"
+		abs := root.Resolve(rel)
+		if err := os.MkdirAll(filepath.Dir(abs), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(abs, []byte("audio"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := db.UpsertSong(ctx, &model.Song{Hash: h, FilePath: &rel, AudioSourceKind: model.AudioSourceOriginalRemote, ImportedAt: 1}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	svc.SetRemoteObjectDeletionQueue(func(_ context.Context, _ string, paths []string) error {
+		for _, p := range paths {
+			if strings.Contains(p, "fail-queue") {
+				return errors.New("remote unavailable")
+			}
+		}
+		return nil
+	})
+
+	res, err := svc.DeleteSongs(ctx, []string{"ok1", "fail-queue", "ok2"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(res.DeletedSongIDs, []string{"ok1", "ok2"}) {
+		t.Fatalf("DeletedSongIDs = %v, want [ok1 ok2]", res.DeletedSongIDs)
+	}
+	if len(res.Failed) != 1 || res.Failed[0].SongID != "fail-queue" || res.Failed[0].Error.Code != model.ErrRemoteRepositoryUnavailable {
+		t.Fatalf("unexpected Failed: %#v", res.Failed)
+	}
+	if song, err := db.GetSong(ctx, "fail-queue"); err != nil || song == nil {
+		t.Fatalf("failed-queue song was removed from DB: %#v %v", song, err)
+	}
+	if _, err := os.Stat(root.Resolve("media/fail-queue.mp3")); err != nil {
+		t.Fatalf("failed-queue local media was removed: %v", err)
+	}
+	for _, h := range []string{"ok1", "ok2"} {
+		tombstone, err := db.DeletedMediaHash(ctx, "media/"+h+".mp3")
+		if err != nil || tombstone != h {
+			t.Fatalf("tombstone for %s = %q, %v", h, tombstone, err)
+		}
+	}
+
+	// Verify DB failure maps to ErrDatabaseUnavailable and keeps local media.
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	resDB, err := svc.DeleteSongs(ctx, []string{"fail-queue"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(resDB.DeletedSongIDs) != 0 || len(resDB.Failed) != 1 || resDB.Failed[0].Error.Code != model.ErrDatabaseUnavailable {
+		t.Fatalf("DB failure result = %#v", resDB)
+	}
+	if _, err := os.Stat(root.Resolve("media/fail-queue.mp3")); err != nil {
+		t.Fatalf("local media removed on DB failure: %v", err)
+	}
+}
+
+func TestRemoveMissingLibraryEntriesPreservesSharedCDGAndArtwork(t *testing.T) {
+	ctx := context.Background()
+	svc, libroot := testService(t)
+	_, db, err := svc.active()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	writeManaged := func(rel string) {
+		abs := filepath.Join(libroot, filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(abs), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(abs, []byte("data"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	sharedCDG := "media-g/shared.cdg"
+	orphanCDG := "media-g/orphan.cdg"
+	sharedThumb := "artwork/aa/shared_thumb.jpg"
+	orphanThumb := "artwork/bb/orphan_thumb.jpg"
+	for _, rel := range []string{"media/keep.mp3", sharedCDG, orphanCDG, sharedThumb, orphanThumb} {
+		writeManaged(rel)
+	}
+
+	for _, item := range []cache.ImportBatchItem{
+		{Song: &model.Song{Hash: "keep", FilePath: strptr("media/keep.mp3"), CdgPath: &sharedCDG, ArtworkThumbPath: &sharedThumb, AudioSourceKind: model.AudioSourceOriginal, ImportedAt: 1}},
+		{Song: &model.Song{Hash: "broken-shared", FilePath: strptr("media/missing1.mp3"), CdgPath: &sharedCDG, ArtworkThumbPath: &sharedThumb, AudioSourceKind: model.AudioSourceOriginal, ImportedAt: 2}},
+		{Song: &model.Song{Hash: "broken-orphan-1", FilePath: strptr("media/missing2.mp3"), CdgPath: &orphanCDG, ArtworkThumbPath: &orphanThumb, AudioSourceKind: model.AudioSourceOriginal, ImportedAt: 3}},
+		{Song: &model.Song{Hash: "broken-orphan-2", FilePath: strptr("media/missing3.mp3"), CdgPath: &orphanCDG, ArtworkThumbPath: &orphanThumb, AudioSourceKind: model.AudioSourceOriginal, ImportedAt: 4}},
+	} {
+		if errs := db.BatchImportSongs(ctx, []cache.ImportBatchItem{item}); errs[0] != nil {
+			t.Fatal(errs[0])
+		}
+	}
+
+	res, err := svc.RemoveMissingLibraryEntries(ctx, []string{"broken-orphan-2", "keep", "broken-shared", "broken-orphan-1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(res.DeletedSongHashes, []string{"broken-orphan-1", "broken-orphan-2", "broken-shared"}) {
+		t.Fatalf("DeletedSongHashes = %v", res.DeletedSongHashes)
+	}
+	if !reflect.DeepEqual(res.SkippedSongHashes, []string{"keep"}) {
+		t.Fatalf("SkippedSongHashes = %v", res.SkippedSongHashes)
+	}
+	for _, rel := range []string{sharedCDG, sharedThumb} {
+		if _, err := os.Stat(filepath.Join(libroot, filepath.FromSlash(rel))); err != nil {
+			t.Fatalf("shared asset %s was deleted while still referenced: %v", rel, err)
+		}
+	}
+	for _, rel := range []string{orphanCDG, orphanThumb} {
+		if _, err := os.Stat(filepath.Join(libroot, filepath.FromSlash(rel))); !os.IsNotExist(err) {
+			t.Fatalf("unreferenced asset %s still exists: %v", rel, err)
+		}
+	}
+}
+
+func TestRemoveMissingLibraryEntriesBoundedConcurrentRemoteChecks(t *testing.T) {
+	ctx := context.Background()
+	cfg, err := config.Open(filepath.Join(t.TempDir(), "config"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc, err := NewService(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = svc.Close() })
+	remoteRoot := filepath.Join(t.TempDir(), "remote")
+	if _, err := CreateRoot(remoteRoot); err != nil {
+		t.Fatal(err)
+	}
+	cachedDB := filepath.Join(remoteRoot, "openkara.db")
+	if err := cfg.Update(func(app *config.AppConfig) {
+		app.Libraries = append(app.Libraries, model.RegisteredLibrary{Kind: model.LibraryKindRemote, ID: "remote", DisplayName: "Remote", CachedDBPath: &cachedDB})
+		app.ActiveLibraryID = &app.Libraries[len(app.Libraries)-1].ID
+	}); err != nil {
+		t.Fatal(err)
+	}
+	_, db, err := svc.active()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	const total = 20
+	hashes := make([]string, total)
+	wantDeleted := []string{}
+	wantSkipped := []string{}
+	for i := 0; i < total; i++ {
+		h := fmt.Sprintf("song-%02d", i)
+		hashes[total-1-i] = h // Pass unsorted to verify deterministic sorted output.
+		rel := "media/" + h + ".mp3"
+		if err := db.UpsertSong(ctx, &model.Song{Hash: h, FilePath: &rel, AudioSourceKind: model.AudioSourceOriginal, ImportedAt: int64(i + 1)}); err != nil {
+			t.Fatal(err)
+		}
+		if i%2 == 0 {
+			wantDeleted = append(wantDeleted, h)
+		} else {
+			wantSkipped = append(wantSkipped, h)
+		}
+	}
+
+	var inFlight, maxInFlight atomic.Int32
+	svc.SetRemoteObjectExistsHook(func(_ context.Context, libraryID, objectPath string) (bool, error) {
+		if libraryID != "remote" {
+			return false, fmt.Errorf("unexpected library %q", libraryID)
+		}
+		cur := inFlight.Add(1)
+		for {
+			prev := maxInFlight.Load()
+			if cur <= prev || maxInFlight.CompareAndSwap(prev, cur) {
+				break
+			}
+		}
+		time.Sleep(15 * time.Millisecond)
+		inFlight.Add(-1)
+		// Even songs are missing on remote, odd songs exist.
+		var num int
+		if _, err := fmt.Sscanf(filepath.Base(objectPath), "song-%02d.mp3", &num); err != nil {
+			return false, err
+		}
+		return num%2 != 0, nil
+	})
+
+	res, err := svc.RemoveMissingLibraryEntries(ctx, hashes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(res.DeletedSongHashes, wantDeleted) {
+		t.Fatalf("DeletedSongHashes = %v, want %v", res.DeletedSongHashes, wantDeleted)
+	}
+	if !reflect.DeepEqual(res.SkippedSongHashes, wantSkipped) {
+		t.Fatalf("SkippedSongHashes = %v, want %v", res.SkippedSongHashes, wantSkipped)
+	}
+	if peak := maxInFlight.Load(); peak < 2 || peak > maxRemoteExistsWorkers {
+		t.Fatalf("peak remote concurrency = %d, want between 2 and %d", peak, maxRemoteExistsWorkers)
+	}
+
+	// Verify fail-fast error propagation cancels in-flight checks and leaves remaining rows intact.
+	boom := errors.New("remote stat failed")
+	siblingStarted := make(chan struct{}, len(wantSkipped))
+	var sawCancel atomic.Bool
+	svc.SetRemoteObjectExistsHook(func(checkCtx context.Context, _ string, objectPath string) (bool, error) {
+		if strings.Contains(objectPath, "song-01") {
+			<-siblingStarted
+			return false, boom
+		}
+		siblingStarted <- struct{}{}
+		select {
+		case <-checkCtx.Done():
+			sawCancel.Store(true)
+			return false, checkCtx.Err()
+		case <-time.After(2 * time.Second):
+			return false, nil
+		}
+	})
+	if _, err := svc.RemoveMissingLibraryEntries(ctx, wantSkipped); !errors.Is(err, boom) {
+		t.Fatalf("expected boom error, got %v", err)
+	}
+	if !sawCancel.Load() {
+		t.Fatal("expected sibling remote existence checks to observe context cancellation")
+	}
+	remaining, err := db.ListSongs(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(remaining) != len(wantSkipped) {
+		t.Fatalf("rows modified despite remote stat error: remaining=%d want=%d", len(remaining), len(wantSkipped))
+	}
+}
+
+func TestRemoveMissingLibraryEntriesCancelsWhileRemoteChecksQueued(t *testing.T) {
+	ctx := context.Background()
+	cfg, err := config.Open(filepath.Join(t.TempDir(), "config"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc, err := NewService(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = svc.Close() })
+	remoteRoot := filepath.Join(t.TempDir(), "remote")
+	if _, err := CreateRoot(remoteRoot); err != nil {
+		t.Fatal(err)
+	}
+	cachedDB := filepath.Join(remoteRoot, "openkara.db")
+	if err := cfg.Update(func(app *config.AppConfig) {
+		app.Libraries = append(app.Libraries, model.RegisteredLibrary{Kind: model.LibraryKindRemote, ID: "remote", DisplayName: "Remote", CachedDBPath: &cachedDB})
+		app.ActiveLibraryID = &app.Libraries[len(app.Libraries)-1].ID
+	}); err != nil {
+		t.Fatal(err)
+	}
+	_, db, err := svc.active()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	const total = maxRemoteExistsWorkers + 8
+	hashes := make([]string, total)
+	for i := 0; i < total; i++ {
+		h := fmt.Sprintf("song-%02d", i)
+		hashes[i] = h
+		rel := "media/" + h + ".mp3"
+		if err := db.UpsertSong(ctx, &model.Song{Hash: h, FilePath: &rel, AudioSourceKind: model.AudioSourceOriginal, ImportedAt: int64(i + 1)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	runCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+
+	started := make(chan struct{}, maxRemoteExistsWorkers)
+	release := make(chan struct{})
+	var checked atomic.Int32
+	svc.SetRemoteObjectExistsHook(func(_ context.Context, _ string, _ string) (bool, error) {
+		if checked.Add(1) <= maxRemoteExistsWorkers {
+			started <- struct{}{}
+			<-release
+		}
+		// Return missing with no error so workers only stop due to context cancellation
+		// on subsequent queued jobs without recording firstErr.
+		return false, nil
+	})
+
+	go func() {
+		for range maxRemoteExistsWorkers {
+			<-started
+		}
+		cancel()
+		close(release)
+	}()
+
+	res, err := svc.RemoveMissingLibraryEntries(runCtx, hashes)
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("expected context.Canceled, got %v", err)
+	}
+	if len(res.DeletedSongHashes) != 0 || len(res.SkippedSongHashes) != 0 {
+		t.Fatalf("expected empty result on cancellation, got deleted=%v skipped=%v", res.DeletedSongHashes, res.SkippedSongHashes)
+	}
+	if got := checked.Load(); got != maxRemoteExistsWorkers {
+		t.Fatalf("checked = %d, want %d (queued checks should not start after cancellation)", got, maxRemoteExistsWorkers)
+	}
+	remaining, err := db.ListSongs(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(remaining) != total {
+		t.Fatalf("rows modified despite cancellation: remaining=%d want=%d", len(remaining), total)
+	}
+}
+
+func TestRemoveMissingLibraryEntriesSkipsRowsRepairedDuringRemoteChecks(t *testing.T) {
+	ctx := context.Background()
+	cfg, err := config.Open(filepath.Join(t.TempDir(), "config"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc, err := NewService(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = svc.Close() })
+	remoteRoot := filepath.Join(t.TempDir(), "remote")
+	if _, err := CreateRoot(remoteRoot); err != nil {
+		t.Fatal(err)
+	}
+	cachedDB := filepath.Join(remoteRoot, "openkara.db")
+	if err := cfg.Update(func(app *config.AppConfig) {
+		app.Libraries = append(app.Libraries, model.RegisteredLibrary{Kind: model.LibraryKindRemote, ID: "remote", DisplayName: "Remote", CachedDBPath: &cachedDB})
+		app.ActiveLibraryID = &app.Libraries[len(app.Libraries)-1].ID
+	}); err != nil {
+		t.Fatal(err)
+	}
+	_, db, err := svc.active()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for hash, rel := range map[string]string{
+		"repaired": "media/repaired-old.mp3",
+		"stale":    "media/stale.mp3",
+	} {
+		if err := db.UpsertSong(ctx, &model.Song{Hash: hash, FilePath: strptr(rel), AudioSourceKind: model.AudioSourceOriginal, ImportedAt: 1}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	svc.SetRemoteObjectExistsHook(func(_ context.Context, _ string, objectPath string) (bool, error) {
+		if objectPath == "media/repaired-old.mp3" {
+			if err := db.UpdateSongFilePath(ctx, "repaired", "media/repaired-new.mp3"); err != nil {
+				return false, err
+			}
+		}
+		return false, nil
+	})
+
+	res, err := svc.RemoveMissingLibraryEntries(ctx, []string{"repaired", "stale"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(res.DeletedSongHashes, []string{"stale"}) {
+		t.Fatalf("DeletedSongHashes = %v, want [stale]", res.DeletedSongHashes)
+	}
+	if !reflect.DeepEqual(res.SkippedSongHashes, []string{"repaired"}) {
+		t.Fatalf("SkippedSongHashes = %v, want [repaired]", res.SkippedSongHashes)
+	}
+	repaired, err := db.GetSong(ctx, "repaired")
+	if err != nil || repaired == nil || repaired.FilePath == nil || *repaired.FilePath != "media/repaired-new.mp3" {
+		t.Fatalf("repaired row %#v, %v", repaired, err)
+	}
+	if stale, err := db.GetSong(ctx, "stale"); err != nil || stale != nil {
+		t.Fatalf("stale row %#v, %v", stale, err)
+	}
+}
+
+func TestRotationStateCacheAndInvalidation(t *testing.T) {
+	ctx := t.Context()
+	svc, _ := testService(t)
+	_, _, firstID, err := svc.activeWithID()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if err := svc.SetRotationState(ctx, model.RotationState{
+		SingerNames: []string{"Aiko", "Ben"}, CurrentIndex: 0, Mode: model.RotationRoundRobin, Active: true,
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	// First read hits cache populated by SetRotationState; mutating returned slice must not corrupt cache.
+	got, err := svc.RotationState(ctx)
+	if err != nil || len(got.SingerNames) != 2 || got.SingerNames[0] != "Aiko" {
+		t.Fatalf("initial rotation = %+v, err = %v", got, err)
+	}
+	got.SingerNames[0] = "Mutated"
+
+	// Mutate SQLite directly behind the service to prove RotationState is served from memory cache.
+	_, db, err := svc.active()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.SetRotationState(ctx, model.RotationState{SingerNames: []string{"SQLiteDirect"}, Active: true}); err != nil {
+		t.Fatal(err)
+	}
+	cached, err := svc.RotationState(ctx)
+	if err != nil || len(cached.SingerNames) != 2 || cached.SingerNames[0] != "Aiko" {
+		t.Fatalf("expected cached rotation without SQLite query, got %+v err=%v", cached, err)
+	}
+
+	// SetRotationSingers updates cache.
+	if err := svc.SetRotationSingers(ctx, []string{"Chen", "Dana"}); err != nil {
+		t.Fatal(err)
+	}
+	got, err = svc.RotationState(ctx)
+	if err != nil || len(got.SingerNames) != 2 || got.SingerNames[0] != "Chen" {
+		t.Fatalf("after SetRotationSingers = %+v, err = %v", got, err)
+	}
+
+	// AdvanceRotation updates cache.
+	advanced, err := svc.AdvanceRotation(ctx)
+	if err != nil || advanced.CurrentIndex != 1 {
+		t.Fatalf("AdvanceRotation = %+v, err = %v", advanced, err)
+	}
+	got, err = svc.RotationState(ctx)
+	if err != nil || got.CurrentIndex != 1 {
+		t.Fatalf("cached after AdvanceRotation = %+v, err = %v", got, err)
+	}
+
+	// Switching active library invalidates cache and reads the new library's rotation state.
+	second, err := svc.AddLocalLibrary(ctx, t.TempDir())
+	if err != nil || second.ActiveLibraryID == nil {
+		t.Fatalf("AddLocalLibrary: %+v, %v", second, err)
+	}
+	got, err = svc.RotationState(ctx)
+	if err != nil || len(got.SingerNames) != 0 || got.Active {
+		t.Fatalf("new library rotation leaked previous cache: %+v, err = %v", got, err)
+	}
+
+	// Switching back to first library reloads first library's rotation state.
+	if _, err := svc.SelectLibrary(ctx, &firstID); err != nil {
+		t.Fatal(err)
+	}
+	got, err = svc.RotationState(ctx)
+	if err != nil || len(got.SingerNames) != 2 || got.SingerNames[0] != "Chen" || got.CurrentIndex != 1 {
+		t.Fatalf("first library rotation after switch back = %+v, err = %v", got, err)
+	}
+}
+
+func TestDeleteSongsAnnouncesMutationBeforeAndAfterRowDeletion(t *testing.T) {
+	ctx := context.Background()
+	svc, _ := testService(t)
+	_, db, err := svc.active()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.UpsertSong(ctx, &model.Song{Hash: "delete-me", ImportedAt: 1}); err != nil {
+		t.Fatal(err)
+	}
+	rowPresentAtMutation := make([]bool, 0, 2)
+	svc.SetMutationHook(func(string) {
+		song, err := db.GetSong(ctx, "delete-me")
+		rowPresentAtMutation = append(rowPresentAtMutation, err == nil && song != nil)
+	})
+	result, err := svc.DeleteSongs(ctx, []string{"delete-me"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.DeletedSongIDs) != 1 || len(rowPresentAtMutation) < 2 {
+		t.Fatalf("delete result %+v mutation row states %v", result, rowPresentAtMutation)
+	}
+	if !rowPresentAtMutation[0] {
+		t.Fatal("mutation was not announced before the first row deletion")
+	}
+	if rowPresentAtMutation[len(rowPresentAtMutation)-1] {
+		t.Fatal("mutation was not announced after the row deletion committed")
 	}
 }

@@ -119,15 +119,63 @@ type pluginRuntime struct {
 }
 
 type pendingCall struct {
-	done   chan struct{}
-	once   sync.Once
-	ctx    context.Context
-	method string
-	raw    []byte
-	err    error
+	id         uint64
+	runtime    *pluginRuntime
+	done       chan struct{}
+	settled    chan struct{}
+	once       sync.Once
+	settleOnce sync.Once
+	ctx        context.Context
+	method     string
+	raw        []byte
+	err        error
+	wdMu       sync.Mutex
+	wdDisarmed bool
+	watchdog   *time.Timer
+	stopCancel func() bool
 }
 
+// settleLockedRelease deregisters the call the moment the module code
+// settles: the concurrency slot is held until then, never just until the
+// caller stops waiting.
+func (c *pendingCall) releaseWatchdogs() {
+	c.wdMu.Lock()
+	c.wdDisarmed = true
+	watchdog, stopCancel := c.watchdog, c.stopCancel
+	c.watchdog, c.stopCancel = nil, nil
+	c.wdMu.Unlock()
+	if watchdog != nil {
+		watchdog.Stop()
+	}
+	if stopCancel != nil {
+		stopCancel()
+	}
+}
+
+// armWatchdogs installs the call's watchdogs, or disarms them itself when
+// the call already settled — shutdown can settle a call whose setup is still
+// in progress, and timers registered after that settlement must not leak.
+func (c *pendingCall) armWatchdogs(watchdog *time.Timer, stopCancel func() bool) {
+	c.wdMu.Lock()
+	if c.wdDisarmed {
+		c.wdMu.Unlock()
+		if watchdog != nil {
+			watchdog.Stop()
+		}
+		if stopCancel != nil {
+			stopCancel()
+		}
+		return
+	}
+	c.watchdog = watchdog
+	c.stopCancel = stopCancel
+	c.wdMu.Unlock()
+}
+
+// finish records the caller-visible result. It also marks the call settled:
+// the module code produced a final result, so no deadline watchdog is needed.
 func (c *pendingCall) finish(raw []byte, err error) bool {
+	c.settle()
 	first := false
 	c.once.Do(func() {
 		c.raw, c.err = raw, err
@@ -135,6 +183,38 @@ func (c *pendingCall) finish(raw []byte, err error) bool {
 		first = true
 	})
 	return first
+}
+
+// finishWithoutSettling ends the caller-visible wait while the module code is
+// still running. Per the source protocol, a cancelled call keeps its deadline
+// until it settles; only a call that never settles stops the source.
+func (c *pendingCall) finishWithoutSettling(err error) bool {
+	first := false
+	c.once.Do(func() {
+		c.err = err
+		close(c.done)
+		first = true
+	})
+	return first
+}
+
+func (c *pendingCall) settle() {
+	c.settleOnce.Do(func() {
+		c.releaseWatchdogs()
+		close(c.settled)
+		if c.runtime != nil {
+			c.runtime.unregisterCall(c)
+		}
+	})
+}
+
+func (c *pendingCall) settledYet() bool {
+	select {
+	case <-c.settled:
+		return true
+	default:
+		return false
+	}
 }
 
 func (c *pendingCall) finished() bool {
@@ -345,13 +425,14 @@ func (p *pluginRuntime) registerCall(ctx context.Context, control bool, method s
 	if !exempt && p.pendingCount.Load() >= maxConcurrentCalls {
 		return nil, protoErr("busy")
 	}
-	call := &pendingCall{done: make(chan struct{}), ctx: ctx, method: method}
+	call := &pendingCall{done: make(chan struct{}), settled: make(chan struct{}), ctx: ctx, method: method, runtime: p}
 	p.pendingMu.Lock()
 	if p.stopped.Load() {
 		p.pendingMu.Unlock()
 		return nil, protoErr("source_unavailable")
 	}
 	p.nextCallID++
+	call.id = p.nextCallID
 	p.pending[p.nextCallID] = call
 	p.pendingCount.Add(1)
 	p.pendingMu.Unlock()
@@ -361,14 +442,11 @@ func (p *pluginRuntime) registerCall(ctx context.Context, control bool, method s
 
 func (p *pluginRuntime) unregisterCall(call *pendingCall) {
 	p.pendingMu.Lock()
-	for id, candidate := range p.pending {
-		if candidate == call {
-			delete(p.pending, id)
-			break
-		}
+	if p.pending[call.id] == call {
+		delete(p.pending, call.id)
+		p.pendingCount.Add(-1)
 	}
 	p.pendingMu.Unlock()
-	p.pendingCount.Add(-1)
 	p.touch()
 }
 
@@ -380,7 +458,6 @@ func (p *pluginRuntime) call(ctx context.Context, method string, params any, con
 	if err != nil {
 		return nil, err
 	}
-	defer p.unregisterCall(call)
 	paramsRaw, err := json.Marshal(params)
 	if err != nil {
 		call.finish(nil, protoErr("invalid_request"))
@@ -393,21 +470,31 @@ func (p *pluginRuntime) call(ctx context.Context, method string, params any, con
 		if method == "describe" {
 			deadline = describeTimeout
 		}
-		go func() {
-			timer := time.NewTimer(deadline)
-			defer timer.Stop()
-			select {
-			case <-call.done:
-			case <-ctx.Done():
-				if call.finish(nil, protoErr("cancelled")) {
-					p.abort()
-				}
-			case <-timer.C:
-				if call.finish(nil, stoppedAtLimitError()) {
-					p.abort()
-				}
+		// The host owns cancellation: the caller stops waiting when its
+		// context ends, but the module code keeps running until it settles,
+		// and the concurrency slot stays occupied until then. Only a call
+		// still unsettled at the deadline stops the source, so one cancelled
+		// call never takes down the shared instance for the others. Both
+		// watchdogs are timer registrations rather than per-call goroutines;
+		// settle() disarms them.
+		var stopCancel func() bool
+		if ctxDone := ctx.Done(); ctxDone != nil {
+			stopCancel = context.AfterFunc(ctx, func() {
+				// Direct, not through the event loop: a runaway invoke
+				// blocking the loop must still unblock its caller, and the
+				// caller-visible result is independent of module execution,
+				// which settles and frees the slot on its own.
+				call.finishWithoutSettling(protoErr("cancelled"))
+			})
+		}
+		watchdog := time.AfterFunc(deadline, func() {
+			if call.settledYet() {
+				return
 			}
-		}()
+			call.finishWithoutSettling(stoppedAtLimitError())
+			p.abort()
+		})
+		call.armWatchdogs(watchdog, stopCancel)
 		if !p.loop.RunOnLoop(func(rt *moejs.Runtime) {
 			p.invoke(rt, call, method, paramsRaw)
 		}) {
@@ -469,6 +556,9 @@ func (p *pluginRuntime) errorFromThrown(rt *moejs.Runtime, method string, thrown
 
 func (p *pluginRuntime) finishValue(rt *moejs.Runtime, call *pendingCall, value moejs.Value) {
 	if call.finished() {
+		// The caller already left (cancellation or deadline), but the module
+		// code did produce its final result here, so the call has settled.
+		call.settle()
 		return
 	}
 	raw, err := rt.AppendJSON(nil, value)
@@ -515,6 +605,9 @@ func (p *pluginRuntime) attachThen(rt *moejs.Runtime, result moejs.Value, call *
 
 func (p *pluginRuntime) invoke(rt *moejs.Runtime, call *pendingCall, method string, paramsRaw []byte) {
 	if call.finished() {
+		// Cancelled before reaching the loop: no module code ever ran, so
+		// nothing can outlive the deadline.
+		call.settle()
 		return
 	}
 	fn, err := rt.Get(p.exports, method)
@@ -542,65 +635,109 @@ func (p *pluginRuntime) invoke(rt *moejs.Runtime, call *pendingCall, method stri
 	p.finishValue(rt, call, result)
 }
 
+// instanceSnapshot is the immutable copy-on-mutation release record handed
+// to source instances. It is cloned at most once per source generation:
+// every state mutation that can change instance identity bumps the source
+// generation, so a cache hit means the stored source is unchanged.
+type instanceSnapshot struct {
+	generation uint64
+	stored     storedSource
+}
+
+func (h *Host) instanceSnapshotFor(sourceID string, gen uint64, stored storedSource) storedSource {
+	h.snapMu.Lock()
+	defer h.snapMu.Unlock()
+	if snap, ok := h.snapshots[sourceID]; ok && snap.generation == gen {
+		return snap.stored
+	}
+	cloned := cloneJSON(stored)
+	h.snapshots[sourceID] = instanceSnapshot{generation: gen, stored: cloned}
+	return cloned
+}
+
+func (h *Host) dropInstanceSnapshot(sourceID string) {
+	h.snapMu.Lock()
+	delete(h.snapshots, sourceID)
+	h.snapMu.Unlock()
+}
+
 func sameActiveRelease(a, b storedSource) bool {
+	if a.OwnerBinding != b.OwnerBinding || a.RegistryID != b.RegistryID {
+		return false
+	}
 	if a.Active == nil || b.Active == nil {
 		return a.Active == b.Active
 	}
 	return a.Active.PackageDir == b.Active.PackageDir && a.Active.ArchiveSHA256 == b.Active.ArchiveSHA256 && a.Active.Manifest.Version == b.Active.Manifest.Version && a.Active.Manifest.PackageID == b.Active.Manifest.PackageID
 }
 
-func (h *Host) runtimeLocked(ctx context.Context, sourceID string) (*pluginRuntime, error) {
+func (h *Host) runtimeInstanceLocked(ctx context.Context, sourceID string) (sourceInstance, error) {
 	for {
 		h.mu.RLock()
 		if h.relocating {
 			h.mu.RUnlock()
-			return nil, ErrRelocating
-		}
-		if p := h.runtimes[sourceID]; p != nil && !p.stopped.Load() {
-			h.mu.RUnlock()
-			return p, nil
+			return sourceInstance{}, ErrRelocating
 		}
 		stored, ok := h.state.Sources[sourceID]
+		gen := h.sourceGenerations[sourceID]
+		if ok && stored.Active != nil && stored.Enabled {
+			if p := h.runtimes[sourceID]; p != nil && !p.stopped.Load() {
+				snap := h.instanceSnapshotFor(sourceID, gen, stored)
+				inst := sourceInstance{sourceID: sourceID, generation: gen, stored: snap, runtime: p}
+				h.mu.RUnlock()
+				return inst, nil
+			}
+		}
 		h.mu.RUnlock()
 		if !ok || stored.Active == nil {
-			return nil, fmt.Errorf("source not installed: %s", sourceID)
+			return sourceInstance{}, fmt.Errorf("source not installed: %s", sourceID)
 		}
 		if !stored.Enabled {
-			return nil, newProtocolError("source_disabled", "Source is disabled.")
+			return sourceInstance{}, newProtocolError("source_disabled", "Source is disabled.")
 		}
 		manifest := stored.Active.Manifest
 		p, err := newPluginRuntime(ctx, h, sourceID, stored.Active.PackageDir, manifest, stored.OwnerBinding)
 		if err != nil {
-			return nil, err
+			return sourceInstance{}, err
 		}
 		h.mu.Lock()
 		current := h.runtimes[sourceID]
 		latest, stillInstalled := h.state.Sources[sourceID]
+		latestGen := h.sourceGenerations[sourceID]
 		if current != nil && !current.stopped.Load() {
+			inst := sourceInstance{sourceID: sourceID, generation: latestGen, stored: h.instanceSnapshotFor(sourceID, latestGen, latest), runtime: current}
 			h.mu.Unlock()
 			p.closeAndWait()
-			return current, nil
+			if !stillInstalled || latest.Active == nil || !latest.Enabled {
+				continue
+			}
+			return inst, nil
 		}
-		if !stillInstalled || !sameActiveRelease(stored, latest) || !latest.Enabled {
+		if !stillInstalled || latestGen != gen || !sameActiveRelease(stored, latest) || !latest.Enabled {
 			h.mu.Unlock()
 			p.closeAndWait()
 			continue
 		}
 		h.runtimes[sourceID] = p
+		inst := sourceInstance{sourceID: sourceID, generation: latestGen, stored: h.instanceSnapshotFor(sourceID, latestGen, latest), runtime: p}
 		h.mu.Unlock()
-		return p, nil
+		return inst, nil
 	}
 }
 
-func (h *Host) CallSource(ctx context.Context, sourceID, method string, params any, out any) error {
-	p, err := h.runtimeLocked(ctx, sourceID)
+func (h *Host) runtimeLocked(ctx context.Context, sourceID string) (*pluginRuntime, error) {
+	inst, err := h.runtimeInstanceLocked(ctx, sourceID)
 	if err != nil {
-		return err
+		return nil, err
 	}
+	return inst.runtime, nil
+}
+
+func (h *Host) callInstance(ctx context.Context, inst sourceInstance, method string, params any, out any) error {
 	if params == nil {
 		params = map[string]any{}
 	}
-	raw, err := p.call(ctx, method, params, false)
+	raw, err := inst.runtime.call(ctx, method, params, false)
 	if err != nil {
 		return err
 	}
@@ -608,4 +745,12 @@ func (h *Host) CallSource(ctx context.Context, sourceID, method string, params a
 		return nil
 	}
 	return json.Unmarshal(raw, out)
+}
+
+func (h *Host) CallSource(ctx context.Context, sourceID, method string, params any, out any) error {
+	inst, err := h.runtimeInstanceLocked(ctx, sourceID)
+	if err != nil {
+		return err
+	}
+	return h.callInstance(ctx, inst, method, params, out)
 }

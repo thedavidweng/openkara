@@ -967,3 +967,56 @@ func TestReconcileStemRowsDeletesUploadedRowsAbsentFromRemoteListing(t *testing.
 		t.Fatalf("uploaded remote-deleted stem row remains %#v", got)
 	}
 }
+
+func TestConditionalStemWritesDoNotOverwriteConcurrentRows(t *testing.T) {
+	ctx := context.Background()
+	db, err := cache.Open(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	filePath := "media/concurrent.mp3"
+	if err := db.UpsertSong(ctx, &model.Song{Hash: "concurrent", FilePath: &filePath, ImportedAt: 1, AudioSourceKind: model.AudioSourceOriginal}); err != nil {
+		t.Fatal(err)
+	}
+	current := cache.StemCacheEntry{SongHash: "concurrent", VocalsPath: "stems/concurrent/new-vocals.wav", AccompPath: "stems/concurrent/new-accomp.wav", SeparatedAt: 2, ModelVariant: string(model.ModelVariantHtdemucs)}
+	if err := db.UpsertStems(ctx, current); err != nil {
+		t.Fatal(err)
+	}
+	stale := cache.StemCacheEntry{SongHash: "concurrent", VocalsPath: "stems/concurrent/old-vocals.wav", AccompPath: "stems/concurrent/old-accomp.wav", SeparatedAt: 1, ModelVariant: string(model.ModelVariantHtdemucs)}
+	upserted, err := upsertStemIfUnchanged(ctx, db, stale, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if upserted {
+		t.Fatal("stale insert-only snapshot replaced a concurrent stem row")
+	}
+	got, err := db.GetStems(ctx, "concurrent")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !sameStemEntry(got, &current) {
+		t.Fatalf("concurrent row changed to %#v", got)
+	}
+
+	deleteSnapshot := current
+	newer := current
+	newer.VocalsPath = "stems/concurrent/newer-vocals.wav"
+	if err := db.UpsertStems(ctx, newer); err != nil {
+		t.Fatal(err)
+	}
+	deleted, err := deleteStemIfUnchanged(ctx, db, "concurrent", &deleteSnapshot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if deleted {
+		t.Fatal("stale snapshot deleted a concurrent stem row")
+	}
+	got, err = db.GetStems(ctx, "concurrent")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !sameStemEntry(got, &newer) {
+		t.Fatalf("concurrent row changed after stale delete to %#v", got)
+	}
+}

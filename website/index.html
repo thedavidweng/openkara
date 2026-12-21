@@ -3,6 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="dark light" />
     <meta name="theme-color" content="#08090a" />
     <meta
       name="description"
@@ -54,6 +55,9 @@
               ? "zh-CN"
               : "en";
         document.documentElement.lang = lang;
+        if (lang === "zh-CN") {
+          document.title = "OpenKara | 你的音乐，你的舞台";
+        }
       })();
     </script>
   </head>

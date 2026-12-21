@@ -52,3 +52,58 @@ func BenchmarkFilteredSortedSongs_Artist_2000(b *testing.B) {
 func BenchmarkFilteredSortedSongs_Query_2000(b *testing.B) {
 	benchmarkFilteredSortedSongs(b, config.LibrarySortTitleAsc, "alpha")
 }
+
+func benchmarkLibraryIndex() *LibraryIndex {
+	index := NewLibraryIndex()
+	index.UpdateSongs(benchmarkSongs(2000))
+	index.UpdateSeparations(nil)
+	return index
+}
+
+func BenchmarkLibraryIndex_QueryKeystrokes_2000(b *testing.B) {
+	index := benchmarkLibraryIndex()
+	queries := []string{"a", "al", "alp", "alph", "alpha"}
+	var view LibraryView
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		for _, query := range queries {
+			view = index.View(query, config.LibrarySortTitleAsc, false)
+		}
+	}
+	benchmarkLibraryViewResult = view
+}
+
+func BenchmarkLibraryIndex_SortModeSwitch_2000(b *testing.B) {
+	index := benchmarkLibraryIndex()
+	modes := []config.LibrarySortMode{config.LibrarySortTitleAsc, config.LibrarySortArtistAsc, config.LibrarySortRecentlyImported}
+	for _, mode := range modes {
+		index.View("", mode, false)
+	}
+	var view LibraryView
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		view = index.View("", modes[i%len(modes)], false)
+	}
+	benchmarkLibraryViewResult = view
+}
+
+func BenchmarkAlphabetIndexScrub_2000(b *testing.B) {
+	index := benchmarkLibraryIndex()
+	view := index.View("", config.LibrarySortTitleAsc, false)
+	letters := "ABCDEFGHIJKLMNOPQRSTUVWXYZ#"
+	var result map[string]int
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		letter := string(letters[i%len(letters)])
+		if _, _, ok := resolveAlphabetIndex(view.AlphabetIndex, letter); ok {
+			result = view.AlphabetIndex
+		}
+	}
+	benchmarkAlphabetIndexResult = result
+}
+
+var benchmarkLibraryViewResult LibraryView
+var benchmarkAlphabetIndexResult map[string]int

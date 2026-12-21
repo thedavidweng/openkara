@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"errors"
 	"math"
 	"net/http"
 	"net/http/httptest"
@@ -16,6 +17,70 @@ import (
 	"github.com/thedavidweng/openkara/internal/model"
 	"golang.org/x/net/websocket"
 )
+
+type lyricsCacheBackend struct {
+	*fakeBackend
+	version     uint64
+	err         error
+	lyricsCalls int
+}
+
+func (b *lyricsCacheBackend) LyricsVersion() (uint64, bool) { return b.version, true }
+
+func (b *lyricsCacheBackend) Lyrics(ctx context.Context, songID string) (model.LyricsDocument, error) {
+	b.lyricsCalls++
+	if b.err != nil {
+		return model.LyricsDocument{}, b.err
+	}
+	return b.fakeBackend.Lyrics(ctx, songID)
+}
+
+func TestDerivedLyricsCacheDoesNotCacheFailedLookup(t *testing.T) {
+	backend := &lyricsCacheBackend{fakeBackend: newFakeBackend(), err: errors.New("offline")}
+	cache := &derivedLyricsCache{}
+	if got := cache.get(context.Background(), backend, "song1"); got != nil {
+		t.Fatalf("failed lookup cached as %+v", got)
+	}
+	backend.err = nil
+	got := cache.get(context.Background(), backend, "song1")
+	if got == nil || len(got.Lines) != 1 || got.Lines[0].Text != "first" {
+		t.Fatalf("lookup after transient failure = %+v", got)
+	}
+	if backend.lyricsCalls != 2 {
+		t.Fatalf("lyrics calls = %d, want 2", backend.lyricsCalls)
+	}
+}
+
+func TestDerivedLyricsCacheEntryExpires(t *testing.T) {
+	backend := &lyricsCacheBackend{fakeBackend: newFakeBackend()}
+	cache := &derivedLyricsCache{}
+	if got := cache.get(context.Background(), backend, "song1"); got == nil {
+		t.Fatal("initial lyrics lookup failed")
+	}
+	_ = cache.get(context.Background(), backend, "song1")
+	if backend.lyricsCalls != 1 {
+		t.Fatalf("fresh cache was not reused, calls = %d", backend.lyricsCalls)
+	}
+	cache.mu.Lock()
+	cache.expiresAt = time.Now().Add(-time.Second)
+	cache.mu.Unlock()
+	_ = cache.get(context.Background(), backend, "song1")
+	if backend.lyricsCalls != 2 {
+		t.Fatalf("expired cache was not refreshed, calls = %d", backend.lyricsCalls)
+	}
+}
+
+func TestRegisterSSEClientRejectsSessionInvalidatedDuringSnapshotBuild(t *testing.T) {
+	server := newPhoneServer(newFakeBackend(), testToken, nil, nil)
+	server.mu.Lock()
+	server.trusted.sessions["stale-session"] = struct{}{}
+	server.mu.Unlock()
+	server.setToken(&server.trusted, "renewed-token")
+	if client, ok := server.registerSSEClient(&server.trusted, stateSnapshot{}, "stale-session"); ok {
+		client.close()
+		t.Fatal("stale session was registered for SSE")
+	}
+}
 
 const testToken = "0123456789abcdef0123456789abcdef"
 
@@ -115,10 +180,21 @@ func (f *fakeBackend) SetStemLevels(context.Context, model.StemLevels) error {
 	return nil
 }
 func (f *fakeBackend) Lyrics(context.Context, string) (model.LyricsDocument, error) {
-	return f.lyricsDoc, nil
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	doc := f.lyricsDoc
+	doc.Lines = append([]model.LyricLine(nil), f.lyricsDoc.Lines...)
+	return doc, nil
 }
-func (f *fakeBackend) AdjustLyricsOffset(context.Context, string, int64, bool) error {
-	f.record("lyricsOffset")
+func (f *fakeBackend) AdjustLyricsOffset(_ context.Context, _ string, deltaMS int64, reset bool) error {
+	f.mu.Lock()
+	f.calls = append(f.calls, "lyricsOffset")
+	if reset {
+		f.lyricsDoc.OffsetMS = 0
+	} else {
+		f.lyricsDoc.OffsetMS += deltaMS
+	}
+	f.mu.Unlock()
 	return nil
 }
 func (f *fakeBackend) MicrophoneState(context.Context) model.MicrophoneState { return f.mic }
@@ -589,5 +665,399 @@ func TestStateSuppressesRomanizationThatDuplicatesLyrics(t *testing.T) {
 	}
 	if state.Lyrics.Lines[1].Roman != "nǐ hǎo" {
 		t.Fatalf("useful romanization = %q", state.Lyrics.Lines[1].Roman)
+	}
+}
+
+type sseMessage struct {
+	event string
+	data  string
+}
+
+func readSSEMessage(t *testing.T, reader *bufio.Reader) sseMessage {
+	t.Helper()
+	var msg sseMessage
+	for {
+		line, err := reader.ReadString('\n')
+		if err != nil {
+			t.Fatal(err)
+		}
+		line = strings.TrimRight(line, "\r\n")
+		if line == "" {
+			if msg.data != "" {
+				return msg
+			}
+			continue
+		}
+		if strings.HasPrefix(line, "event: ") {
+			msg.event = strings.TrimPrefix(line, "event: ")
+		} else if strings.HasPrefix(line, "data: ") {
+			msg.data = strings.TrimPrefix(line, "data: ")
+		}
+	}
+}
+
+func TestSSESharedBroadcasterLifecycle(t *testing.T) {
+	backend := newFakeBackend()
+	ps := newPhoneServer(backend, testToken, func() string { return "en" }, nil)
+	ps.sseInterval = 20 * time.Millisecond
+	server := httptest.NewServer(ps)
+	t.Cleanup(func() {
+		ps.close()
+		server.Close()
+	})
+
+	client, cookies, err := pairClient(t, server, testToken)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	openStream := func() (context.CancelFunc, *http.Response, *bufio.Reader) {
+		ctx, cancel := context.WithCancel(context.Background())
+		req, _ := http.NewRequestWithContext(ctx, http.MethodGet, server.URL+"/api/events", nil)
+		req.Header.Set("Cookie", cookieHeader(cookies))
+		resp, err := client.Do(req)
+		if err != nil {
+			cancel()
+			t.Fatal(err)
+		}
+		reader := bufio.NewReader(resp.Body)
+		_ = readSSEMessage(t, reader)
+		return cancel, resp, reader
+	}
+
+	cancel1, resp1, _ := openStream()
+	ps.mu.Lock()
+	stop1 := ps.broadcasterStop
+	ps.mu.Unlock()
+	if stop1 == nil {
+		t.Fatal("broadcaster did not start for first client")
+	}
+
+	cancel2, resp2, _ := openStream()
+	ps.mu.Lock()
+	stop2 := ps.broadcasterStop
+	ps.mu.Unlock()
+	if stop2 != stop1 {
+		t.Fatal("second client started a duplicate broadcaster")
+	}
+
+	// Closing client 1 keeps the shared broadcaster alive for client 2.
+	cancel1()
+	resp1.Body.Close()
+	deadline := time.Now().Add(time.Second)
+	for ps.clientCount() != 1 && time.Now().Before(deadline) {
+		time.Sleep(5 * time.Millisecond)
+	}
+	if ps.clientCount() != 1 {
+		t.Fatalf("clientCount = %d, want 1", ps.clientCount())
+	}
+	ps.mu.Lock()
+	stillRunning := ps.broadcasterStop != nil
+	ps.mu.Unlock()
+	if !stillRunning {
+		t.Fatal("broadcaster stopped while second client was still connected")
+	}
+
+	// Closing the last client stops the broadcaster cleanly.
+	cancel2()
+	resp2.Body.Close()
+	deadline = time.Now().Add(time.Second)
+	for time.Now().Before(deadline) {
+		ps.mu.Lock()
+		stopped := ps.broadcasterStop == nil && len(ps.trusted.clients) == 0
+		ps.mu.Unlock()
+		if stopped {
+			break
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	ps.mu.Lock()
+	if ps.broadcasterStop != nil {
+		ps.mu.Unlock()
+		t.Fatal("broadcaster did not stop after last client disconnected")
+	}
+	ps.mu.Unlock()
+
+	done := make(chan struct{})
+	go func() {
+		ps.broadcasterWG.Wait()
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(time.Second):
+		t.Fatal("broadcaster goroutine did not exit cleanly")
+	}
+
+	// Reconnecting after all clients disconnected restarts the broadcaster,
+	// immediately delivers a full snapshot reflecting changes made while
+	// disconnected, and resumes live timing updates.
+	backend.mu.Lock()
+	backend.playback.PositionMS = 4200
+	backend.lyricsDoc.Lines = []model.LyricLine{{TimeMS: 0, Text: "after reconnect"}}
+	backend.mu.Unlock()
+
+	cancel3, resp3, reader3 := openStream()
+	defer func() {
+		cancel3()
+		resp3.Body.Close()
+	}()
+	ps.mu.Lock()
+	restarted := ps.broadcasterStop != nil
+	ps.mu.Unlock()
+	if !restarted {
+		t.Fatal("broadcaster did not restart after client reconnected")
+	}
+
+	// Reconnecting again while another client is active immediately receives a
+	// fresh full state snapshot and continues receiving ticks.
+	cancel4, resp4, reader4 := openStream()
+	defer func() {
+		cancel4()
+		resp4.Body.Close()
+	}()
+	backend.mu.Lock()
+	backend.playback.PositionMS = 4800
+	backend.mu.Unlock()
+	for name, r := range map[string]*bufio.Reader{"client3": reader3, "client4": reader4} {
+		msg := readSSEMessage(t, r)
+		if msg.event != "tick" {
+			t.Fatalf("%s expected tick after reconnect, got event=%q data=%s", name, msg.event, msg.data)
+		}
+		var tick tickPayload
+		if err := json.Unmarshal([]byte(msg.data), &tick); err != nil {
+			t.Fatal(err)
+		}
+		if tick.PositionMS != 4800 {
+			t.Fatalf("%s tick positionMs = %d, want 4800", name, tick.PositionMS)
+		}
+	}
+}
+
+func TestSSEReconnectDeliversFullSnapshot(t *testing.T) {
+	backend := newFakeBackend()
+	ps := newPhoneServer(backend, testToken, func() string { return "en" }, nil)
+	ps.sseInterval = 20 * time.Millisecond
+	server := httptest.NewServer(ps)
+	t.Cleanup(func() {
+		ps.close()
+		server.Close()
+	})
+
+	client, cookies, err := pairClient(t, server, testToken)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	connect := func() (context.CancelFunc, *http.Response, *bufio.Reader, stateSnapshot) {
+		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		req, _ := http.NewRequestWithContext(ctx, http.MethodGet, server.URL+"/api/events", nil)
+		req.Header.Set("Cookie", cookieHeader(cookies))
+		resp, err := client.Do(req)
+		if err != nil {
+			cancel()
+			t.Fatal(err)
+		}
+		reader := bufio.NewReader(resp.Body)
+		msg := readSSEMessage(t, reader)
+		if msg.event != "" {
+			cancel()
+			resp.Body.Close()
+			t.Fatalf("expected initial full state snapshot, got event=%q data=%s", msg.event, msg.data)
+		}
+		var snap stateSnapshot
+		if err := json.Unmarshal([]byte(msg.data), &snap); err != nil {
+			cancel()
+			resp.Body.Close()
+			t.Fatal(err)
+		}
+		return cancel, resp, reader, snap
+	}
+
+	cancel1, resp1, _, initial := connect()
+	if initial.Now == nil || initial.Now.PositionMS != 1000 || initial.Lyrics == nil || len(initial.Lyrics.Lines) != 1 || initial.Lyrics.Lines[0].Text != "first" {
+		cancel1()
+		resp1.Body.Close()
+		t.Fatalf("unexpected initial snapshot: %+v", initial)
+	}
+
+	// Disconnect, mutate playback timing and lyrics while disconnected, then reconnect.
+	cancel1()
+	resp1.Body.Close()
+	deadline := time.Now().Add(time.Second)
+	for ps.clientCount() != 0 && time.Now().Before(deadline) {
+		time.Sleep(5 * time.Millisecond)
+	}
+
+	backend.mu.Lock()
+	backend.playback.PositionMS = 9000
+	backend.lyricsDoc.OffsetMS = 250
+	backend.lyricsDoc.Lines = []model.LyricLine{{TimeMS: 0, Text: "reconnected line"}}
+	backend.mu.Unlock()
+
+	cancel2, resp2, _, reconnected := connect()
+	defer func() {
+		cancel2()
+		resp2.Body.Close()
+	}()
+	if reconnected.Now == nil || reconnected.Now.PositionMS != 9000 {
+		t.Fatalf("reconnected playback = %+v, want positionMs=9000", reconnected.Now)
+	}
+	if reconnected.Lyrics == nil || reconnected.Lyrics.OffsetMS != 250 || len(reconnected.Lyrics.Lines) != 1 || reconnected.Lyrics.Lines[0].Text != "reconnected line" {
+		t.Fatalf("reconnected lyrics = %+v", reconnected.Lyrics)
+	}
+}
+
+func TestSSESplitEventsTickVsState(t *testing.T) {
+	backend := newFakeBackend()
+	ps := newPhoneServer(backend, testToken, func() string { return "en" }, nil)
+	ps.sseInterval = 25 * time.Millisecond
+	server := httptest.NewServer(ps)
+	t.Cleanup(func() {
+		ps.close()
+		server.Close()
+	})
+
+	client, cookies, err := pairClient(t, server, testToken)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, server.URL+"/api/events", nil)
+	req.Header.Set("Cookie", cookieHeader(cookies))
+	resp, err := client.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+
+	reader := bufio.NewReader(resp.Body)
+	first := readSSEMessage(t, reader)
+	if first.event != "" || !strings.Contains(first.data, `"songId":"song1"`) || !strings.Contains(first.data, `"lyrics":`) {
+		t.Fatalf("expected full initial state snapshot, got event=%q data=%s", first.event, first.data)
+	}
+
+	// Normal timing updates (position, pause/resume, tempo) emit lightweight tick events.
+	backend.mu.Lock()
+	backend.playback.PositionMS = 2500
+	backend.playback.IsPlaying = false
+	backend.playback.TempoRate = 1.25
+	backend.mu.Unlock()
+	tickMsg := readSSEMessage(t, reader)
+	if tickMsg.event != "tick" {
+		t.Fatalf("expected tick event, got event=%q data=%s", tickMsg.event, tickMsg.data)
+	}
+	if strings.Contains(tickMsg.data, `"lyrics"`) || strings.Contains(tickMsg.data, `"queue"`) {
+		t.Fatalf("tick event leaked structural fields: %s", tickMsg.data)
+	}
+	var tick tickPayload
+	if err := json.Unmarshal([]byte(tickMsg.data), &tick); err != nil {
+		t.Fatal(err)
+	}
+	if !tick.HasNow || tick.PositionMS != 2500 || tick.Playing || tick.Tempo != 1.25 {
+		t.Fatalf("unexpected tick payload: %+v", tick)
+	}
+
+	// Lyrics timing offset adjustment via /api/lyrics/offset emits a full state snapshot.
+	offsetResp, err := postJSON(client, server.URL+"/api/lyrics/offset", cookies, `{"songId":"song1","deltaMs":500}`, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	offsetResp.Body.Close()
+	if offsetResp.StatusCode != http.StatusOK {
+		t.Fatalf("lyrics offset status = %d", offsetResp.StatusCode)
+	}
+	offsetMsg := readSSEMessage(t, reader)
+	if offsetMsg.event != "" {
+		t.Fatalf("expected full state snapshot on lyrics offset update, got event=%q data=%s", offsetMsg.event, offsetMsg.data)
+	}
+	var offsetSnap stateSnapshot
+	if err := json.Unmarshal([]byte(offsetMsg.data), &offsetSnap); err != nil {
+		t.Fatal(err)
+	}
+	if offsetSnap.Lyrics == nil || offsetSnap.Lyrics.OffsetMS != 500 {
+		t.Fatalf("expected updated lyrics offsetMs=500, got %+v", offsetSnap.Lyrics)
+	}
+
+	// Normal lyrics content update emits a full state snapshot with the new lines.
+	backend.mu.Lock()
+	backend.lyricsDoc.Lines = []model.LyricLine{
+		{TimeMS: 0, Text: "updated line one"},
+		{TimeMS: 3000, Text: "updated line two"},
+	}
+	backend.mu.Unlock()
+	lyricsMsg := readSSEMessage(t, reader)
+	if lyricsMsg.event != "" {
+		t.Fatalf("expected full state snapshot on lyrics update, got event=%q data=%s", lyricsMsg.event, lyricsMsg.data)
+	}
+	var lyricsSnap stateSnapshot
+	if err := json.Unmarshal([]byte(lyricsMsg.data), &lyricsSnap); err != nil {
+		t.Fatal(err)
+	}
+	if lyricsSnap.Lyrics == nil || len(lyricsSnap.Lyrics.Lines) != 2 || lyricsSnap.Lyrics.Lines[1].Text != "updated line two" {
+		t.Fatalf("expected updated lyrics lines, got %+v", lyricsSnap.Lyrics)
+	}
+
+	// Structural change (queue update) emits a full state snapshot.
+	backend.mu.Lock()
+	backend.queue = append(backend.queue, model.QueueItem{ID: "q99", SongID: "song1", Title: ptr("Song One")})
+	backend.mu.Unlock()
+	stateMsg := readSSEMessage(t, reader)
+	if stateMsg.event != "" || !strings.Contains(stateMsg.data, `"id":"q99"`) {
+		t.Fatalf("expected full state snapshot on queue change, got event=%q data=%s", stateMsg.event, stateMsg.data)
+	}
+}
+
+func TestSSESlowClientIsolationAndCoalescing(t *testing.T) {
+	c := newSSEClient()
+	defer c.close()
+
+	// Deliver a state frame followed by many ticks without draining:
+	// the state frame must not be evicted, ticks coalesce to the latest one,
+	// and deliver must never block.
+	state1 := []byte("data: {\"v\":1}\n\n")
+	tick1 := []byte("event: tick\ndata: {\"positionMs\":100}\n\n")
+	tick2 := []byte("event: tick\ndata: {\"positionMs\":200}\n\n")
+	c.deliver(state1, true)
+	c.deliver(tick1, false)
+	c.deliver(tick2, false)
+
+	gotState, gotTick := c.takePending()
+	if string(gotState) != string(state1) {
+		t.Fatalf("pending state = %q, want %q", gotState, state1)
+	}
+	if string(gotTick) != string(tick2) {
+		t.Fatalf("pending tick = %q, want %q", gotTick, tick2)
+	}
+
+	// A newer state frame supersedes an older tick frame.
+	c.deliver(tick1, false)
+	state2 := []byte("data: {\"v\":2}\n\n")
+	c.deliver(state2, true)
+	gotState, gotTick = c.takePending()
+	if string(gotState) != string(state2) || gotTick != nil {
+		t.Fatalf("after state supersede: state=%q tick=%q", gotState, gotTick)
+	}
+}
+
+func TestPhoneWebTickHandlerSkipsLyricsAndQueue(t *testing.T) {
+	data, err := webFiles.ReadFile("web/app.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	js := string(data)
+	if !strings.Contains(js, `eventSource.addEventListener("tick"`) {
+		t.Fatal("app.js missing tick SSE event listener")
+	}
+	start := strings.Index(js, "function applyTick(")
+	end := strings.Index(js, "function connectEvents()")
+	if start < 0 || end <= start {
+		t.Fatal("applyTick implementation missing")
+	}
+	body := js[start:end]
+	if strings.Contains(body, "renderLyrics") || strings.Contains(body, "renderQueue") || strings.Contains(body, "JSON.stringify") {
+		t.Fatalf("applyTick must not run lyrics or queue rendering: %s", body)
 	}
 }

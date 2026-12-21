@@ -197,15 +197,24 @@ func (e *Engine) decodeMultitrackPreviewOnce(ctx context.Context, preview model.
 	if len(multitrack.Stems) == 0 {
 		return nil, errors.New("audio: multitrack preview has no stems")
 	}
+	client, err := e.streamingMediaClient(preview.SourceID)
+	if err != nil {
+		return nil, err
+	}
+	headers, err := e.validatedPreviewHeaders(preview.SourceID, multitrack.Container.URL, multitrack.Container.Headers)
+	if err != nil {
+		return nil, err
+	}
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, multitrack.Container.URL, nil)
 	if err != nil {
 		return nil, err
 	}
-	for name, value := range multitrack.Container.Headers {
-		request.Header.Set(name, value)
-	}
-	response, err := http.DefaultClient.Do(request)
+	copyHeaders(request.Header, headers)
+	response, err := client.Do(request)
 	if err != nil {
+		if isInvalidMediaResourceError(err) {
+			return nil, err
+		}
 		return nil, refreshableMultitrackError{err}
 	}
 	defer response.Body.Close()
