@@ -46,11 +46,9 @@ func phoneRemoteSettings(store *appstate.Store, theme uikit.Theme) {
 						textButton(trd(store, "settings.phoneRemote.showGuestQR"), store.ShowGuestQR)
 						return
 					}
-					if mode == "starting" {
-						textButton(trd(store, "settings.phoneRemote.hideGuestQR"), store.HideGuestQR)
-						return
-					}
-					if mode == "visible" {
+					// A failed start keeps retrying in the background. The
+					// host can still hide it or revoke the pending link.
+					if mode == "visible" || mode == "starting" {
 						textButton(trd(store, "settings.phoneRemote.hideGuestQR"), store.HideGuestQR)
 					} else {
 						textButton(trd(store, "settings.phoneRemote.showGuestQR"), store.ShowGuestQR)

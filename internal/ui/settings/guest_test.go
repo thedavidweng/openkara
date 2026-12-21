@@ -112,7 +112,7 @@ func TestGuestSessionControlsFollowStatus(t *testing.T) {
 		{"inactive", model.PhoneRemoteStatus{Enabled: true}, true, false, false, false},
 		{"active visible", model.PhoneRemoteStatus{Enabled: true, GuestActive: true, GuestVisible: true, GuestURL: "https://192.0.2.10:38475/guest/#stage-test"}, false, true, true, false},
 		{"active hidden", model.PhoneRemoteStatus{Enabled: true, GuestActive: true}, true, false, true, true},
-		{"starting", model.PhoneRemoteStatus{Enabled: true, GuestVisible: true, GuestUnavailable: true}, false, true, false, false},
+		{"starting", model.PhoneRemoteStatus{Enabled: true, GuestVisible: true, GuestUnavailable: true}, false, true, true, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			store.PhoneRemote.Set(tc.status)
