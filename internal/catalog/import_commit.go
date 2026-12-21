@@ -161,10 +161,11 @@ func (s *Service) finishImportedTrack(ctx context.Context, job *importJob, track
 	unit := s.newImportCommitUnit()
 	identityErr := s.storeImportedSongID(commitCtx, unit.db, job.sourceID, track.RemoteTrackID, songID, sha)
 	s.applyImportedDetails(ctx, unit, job, track, songID)
-	playlistErr := s.addSongToImportPlaylist(commitCtx, unit, job, songID)
+	// Invalidate song snapshots before the playlist write notifies listeners.
 	if unit.db != nil {
 		_ = unit.db.RecordMutation(commitCtx)
 	}
+	playlistErr := s.addSongToImportPlaylist(commitCtx, unit, job, songID)
 	if err := errors.Join(identityErr, playlistErr); err != nil {
 		s.failTrack(job, track, model.StreamingImportFailureImportFailed)
 		job.mu.Lock()
