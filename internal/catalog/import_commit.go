@@ -304,7 +304,8 @@ func (s *Service) finishCommittedBatch(ctx context.Context, job *importJob, comm
 				if item.track.Album != nil {
 					album = *item.track.Album
 				}
-				_, _ = tx.ExecContext(commitCtx, `UPDATE songs SET title=COALESCE(NULLIF(title,''),?),artist=COALESCE(NULLIF(artist,''),?),album=COALESCE(NULLIF(album,''),?) WHERE hash=?`, item.track.Title, item.track.Artist, album, item.songID)
+				// An untagged file is titled after its temporary download file.
+				_, _ = tx.ExecContext(commitCtx, `UPDATE songs SET title=CASE WHEN COALESCE(title,'')='' OR title GLOB 'openkara-stream-[0-9]*' THEN ? ELSE title END,artist=COALESCE(NULLIF(artist,''),?),album=COALESCE(NULLIF(album,''),?) WHERE hash=?`, item.track.Title, item.track.Artist, album, item.songID)
 				if d := derivatives[i]; d != nil {
 					_, _ = tx.ExecContext(commitCtx, `UPDATE songs SET artwork_thumb_path=?,artwork_preview_path=? WHERE hash=? AND artwork_thumb_path IS NULL AND artwork_preview_path IS NULL`, d.ThumbPath, d.PreviewPath, item.songID)
 				}

@@ -991,6 +991,25 @@ func TestImportPlaylistWriteFailureKeepsSongs(t *testing.T) {
 	}
 }
 
+func TestImportUntaggedTracksUseSourceTitles(t *testing.T) {
+	f := newPipelineFixture(t, 3, nil, Options{})
+	requireTitles := func() {
+		t.Helper()
+		if _, err := f.importPlaylist(); err != nil {
+			t.Fatal(err)
+		}
+		if n := f.count(t, `SELECT COUNT(1) FROM songs s JOIN streaming_track_identities i ON i.song_hash=s.hash WHERE s.title='Track '||i.remote_track_id`); n != 3 {
+			t.Fatalf("songs with source titles=%d, want 3", n)
+		}
+	}
+	requireTitles()
+	// Importing again repairs titles stored by earlier versions.
+	if _, err := f.db.Exec(`UPDATE songs SET title='openkara-stream-1335901743'`); err != nil {
+		t.Fatal(err)
+	}
+	requireTitles()
+}
+
 type failingImportLibrary struct{ *librarylib.Service }
 
 func (failingImportLibrary) ImportSongs(context.Context, []string, model.ImportSongsOptions) (model.ImportSongsResult, error) {
