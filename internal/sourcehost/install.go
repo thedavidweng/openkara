@@ -16,6 +16,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/thedavidweng/openkara/internal/model"
@@ -246,6 +247,12 @@ func (h *Host) validateCandidateDescribe(ctx context.Context, manifest model.Sou
 }
 
 func (h *Host) InstallSource(ctx context.Context, registryID, packageID, version string, pinnedVersion *string) error {
+	return h.installPackage(ctx, registryID, packageID, version, pinnedVersion, false)
+}
+
+// installPackage installs a listed package. With onlyIdle it fails with
+// errSourceInUse instead of stopping the source's running work.
+func (h *Host) installPackage(ctx context.Context, registryID, packageID, version string, pinnedVersion *string, onlyIdle bool) (err error) {
 	h.mu.RLock()
 	_, pkg := h.findPackageLocked(registryID, packageID)
 	h.mu.RUnlock()
@@ -276,6 +283,15 @@ func (h *Host) InstallSource(ctx context.Context, registryID, packageID, version
 	if selected == nil {
 		return errors.New("no compatible package version")
 	}
+	defer func() {
+		h.mu.Lock()
+		defer h.mu.Unlock()
+		if err == nil {
+			delete(h.failedInstalls, pkgCopy.SourceID)
+		} else if ctx.Err() == nil && !errors.Is(err, errSourceInUse) {
+			h.failedInstalls[pkgCopy.SourceID] = selected.Version
+		}
+	}()
 	var body []byte
 	var lastErr error
 	total := selected.Size
@@ -304,11 +320,14 @@ func (h *Host) InstallSource(ctx context.Context, registryID, packageID, version
 		if manifest.PackageID != packageID || manifest.SourceID != pkgCopy.SourceID || manifest.Version != selected.Version {
 			return errors.New("package manifest does not match registry")
 		}
+		if !sameSet(manifest.ResourceOrigins, selected.ResourceOrigins) || !sameSet(manifest.MediaOrigins, selected.MediaOrigins) || !sameSet(manifest.Capabilities, selected.Capabilities) {
+			return errors.New("package manifest declares different access than the registry")
+		}
 		h.setInstallProgress(pkgCopy.SourceID, "describe", 0, nil)
 		if err := h.validateCandidateDescribe(ctx, manifest, packageDir, owner); err != nil {
 			return err
 		}
-		return h.activateInstalledSource(registryID, pkgCopy, *selected, manifest, packageDir, pinnedVersion)
+		return h.activateInstalledSource(registryID, pkgCopy, *selected, manifest, packageDir, pinnedVersion, onlyIdle)
 	}
 	if _, err := os.Stat(packageDir); err == nil {
 		if manifest, err := readManifest(packageDir); err == nil && verifyPackageSeal(packageDir) == nil {
@@ -344,10 +363,13 @@ func (h *Host) InstallSource(ctx context.Context, registryID, packageID, version
 	return nil
 }
 
-func (h *Host) activateInstalledSource(registryID string, pkg registryPackage, version registryVersion, manifest model.SourceManifest, packageDir string, pinnedVersion *string) error {
+func (h *Host) activateInstalledSource(registryID string, pkg registryPackage, version registryVersion, manifest model.SourceManifest, packageDir string, pinnedVersion *string, onlyIdle bool) error {
 	// Owner binding includes the registry id at the boundary; package id alone is publisher scoped.
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	if onlyIdle && h.sourceInUseLocked(pkg.SourceID) {
+		return errSourceInUse
+	}
 	existing, exists := h.state.Sources[pkg.SourceID]
 	owner := "registry:" + registryID + "/" + pkg.PackageID
 	replaceableRetired := exists && existing.Active == nil && existing.Staged == nil && existing.PackageID == "" && existing.Retired != nil
@@ -380,14 +402,25 @@ func (h *Host) activateInstalledSource(registryID string, pkg registryPackage, v
 	return h.saveLocked()
 }
 
-func (h *Host) UpdateSource(ctx context.Context, sourceID string) error {
+// UpdateSource installs a listed version of an installed source. A version that
+// adds origins or capabilities fails with consent_required unless consent is set.
+func (h *Host) UpdateSource(ctx context.Context, sourceID, version string, consent bool) error {
 	h.mu.RLock()
 	stored, ok := h.state.Sources[sourceID]
+	_, pkg := h.findPackageLocked(stored.RegistryID, stored.PackageID)
 	h.mu.RUnlock()
 	if !ok {
 		return fmt.Errorf("source not installed: %s", sourceID)
 	}
-	return h.InstallSource(ctx, stored.RegistryID, stored.PackageID, "", stored.PinnedVersion)
+	if pkg == nil {
+		return fmt.Errorf("package not found: %s", stored.PackageID)
+	}
+	if next := selectVersion(pkg, &version); next != nil && stored.Active != nil && !consent {
+		if origins, capabilities := addedDeclarations(&stored.Active.Manifest, next); len(origins) > 0 || len(capabilities) > 0 {
+			return newProtocolError("consent_required", "update adds access: "+strings.Join(append(origins, capabilities...), ", "))
+		}
+	}
+	return h.InstallSource(ctx, stored.RegistryID, stored.PackageID, version, stored.PinnedVersion)
 }
 
 func (h *Host) RemoveSource(ctx context.Context, sourceID string) error {
@@ -468,4 +501,11 @@ func (h *Host) SetSourceEnabled(ctx context.Context, sourceID string, enabled bo
 		}
 	}
 	return h.saveLocked()
+}
+
+func sameSet(a, b []string) bool {
+	a, b = slices.Clone(a), slices.Clone(b)
+	slices.Sort(a)
+	slices.Sort(b)
+	return slices.Equal(slices.Compact(a), slices.Compact(b))
 }

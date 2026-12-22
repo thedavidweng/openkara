@@ -104,7 +104,9 @@ type Host struct {
 	installCancels     map[string]context.CancelFunc
 	installingPackages map[string]installingPackage
 	installProgress    map[string]model.InstallProgress
-	relocating         bool
+	// failedInstalls holds the version whose last install failed, by source.
+	failedInstalls map[string]string
+	relocating     bool
 }
 
 func New(opts Options) (*Host, error) {
@@ -121,7 +123,7 @@ func New(opts Options) (*Host, error) {
 	} else if standard, ok := opts.HTTP.(*http.Client); ok {
 		opts.HTTP = WrapSecureHTTPClient(standard, allowLoopback)
 	}
-	h := &Host{dataRoot: opts.DataRoot, http: opts.HTTP, mediaTransport: mediaTransport, credentials: opts.Credentials, loopback: opts.AllowLoopbackHTTP, runtimes: map[string]*pluginRuntime{}, sourceGenerations: map[string]uint64{}, snapshots: map[string]instanceSnapshot{}, signInChallenges: map[signInChallengeKey]signInChallengeRecord{}, installCancels: map[string]context.CancelFunc{}, installingPackages: map[string]installingPackage{}, installProgress: map[string]model.InstallProgress{}}
+	h := &Host{dataRoot: opts.DataRoot, http: opts.HTTP, mediaTransport: mediaTransport, credentials: opts.Credentials, loopback: opts.AllowLoopbackHTTP, runtimes: map[string]*pluginRuntime{}, sourceGenerations: map[string]uint64{}, snapshots: map[string]instanceSnapshot{}, signInChallenges: map[signInChallengeKey]signInChallengeRecord{}, installCancels: map[string]context.CancelFunc{}, installingPackages: map[string]installingPackage{}, installProgress: map[string]model.InstallProgress{}, failedInstalls: map[string]string{}}
 	for _, dir := range []string{"packages", "source-storage"} {
 		if err := os.MkdirAll(filepath.Join(opts.DataRoot, dir), 0o755); err != nil {
 			return nil, err

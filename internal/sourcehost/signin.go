@@ -112,6 +112,7 @@ func (h *Host) BeginSignIn(ctx context.Context, sourceID string) (model.SignInCh
 	if err != nil {
 		return model.SignInChallenge{}, err
 	}
+	inst.runtime.sessionReady.Store(true)
 	var started pluginAuthStart
 	if err := h.callInstance(ctx, inst, "auth.start", map[string]any{}, &started); err != nil {
 		if !h.sourceInstanceCurrent(inst) {

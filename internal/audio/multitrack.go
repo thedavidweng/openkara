@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net/http"
 	"os"
 	"sync"
 
@@ -15,10 +14,8 @@ import (
 
 var kitMuxMagic = []byte{0x01, 0xce, 0xd7}
 
-type refreshableMultitrackError struct{ err error }
-
-func (e refreshableMultitrackError) Error() string { return e.err.Error() }
-func (e refreshableMultitrackError) Unwrap() error { return e.err }
+// multitrackChunkBytes bounds what a dropped connection downloads again.
+const multitrackChunkBytes = 4 << 20
 
 type muxDemuxed struct {
 	paths   map[uint8]string
@@ -189,9 +186,9 @@ func alignMultitrackStemTracks(tracks []StemTrack) ([]StemTrack, error) {
 	return aligned, nil
 }
 
-func (e *Engine) decodeMultitrackPreviewOnce(ctx context.Context, preview model.StreamingPreview) (*loadedMedia, error) {
+func (e *Engine) decodeMultitrackPreview(ctx context.Context, preview model.StreamingPreview, allowRefresh bool) (*loadedMedia, error) {
 	multitrack := preview.Multitrack
-	if multitrack == nil || multitrack.Container.URL == "" {
+	if multitrack.Container.URL == "" {
 		return nil, errors.New("audio: multitrack preview has no container URL")
 	}
 	if len(multitrack.Stems) == 0 {
@@ -205,29 +202,17 @@ func (e *Engine) decodeMultitrackPreviewOnce(ctx context.Context, preview model.
 	if err != nil {
 		return nil, err
 	}
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet, multitrack.Container.URL, nil)
+	options := HTTPRangeOptions{Client: client, Headers: headers, ChunkSize: multitrackChunkBytes, StallTimeout: e.mediaStallTimeout}
+	if allowRefresh && e.streamingPreviewResolver != nil {
+		options.RefreshURL = func(ctx context.Context) (HTTPRangeRefresh, error) { return e.refreshMultitrackPreview(ctx, preview) }
+	}
+	reader, err := NewHTTPRangeReader(ctx, multitrack.Container.URL, options)
 	if err != nil {
 		return nil, err
 	}
-	copyHeaders(request.Header, headers)
-	response, err := client.Do(request)
+	demuxed, err := demuxKitMuxV1(reader, multitrack.Stems)
 	if err != nil {
-		if isInvalidMediaResourceError(err) {
-			return nil, err
-		}
-		return nil, refreshableMultitrackError{err}
-	}
-	defer response.Body.Close()
-	if response.StatusCode < 200 || response.StatusCode >= 300 {
-		err := errors.New("multitrack upstream returned " + response.Status)
-		if response.StatusCode == http.StatusForbidden || response.StatusCode == http.StatusGone {
-			err = refreshableMultitrackError{err}
-		}
 		return nil, err
-	}
-	demuxed, err := demuxKitMuxV1(response.Body, multitrack.Stems)
-	if err != nil {
-		return nil, refreshableMultitrackError{err}
 	}
 	tracks := make([]StemTrack, 0, len(multitrack.Stems))
 	remove := &removeFilesCleanup{}
@@ -257,10 +242,11 @@ func (e *Engine) decodeMultitrackPreviewOnce(ctx context.Context, preview model.
 		track.Volume = 1
 		tracks = append(tracks, track)
 	}
-	tracks, err = alignMultitrackStemTracks(tracks)
+	aligned, err := alignMultitrackStemTracks(tracks)
 	if err != nil {
 		return nil, err
 	}
+	tracks = aligned
 	songID := model.StreamingQueueID(preview.SourceID, preview.RemoteTrackID)
 	title, artist, album := preview.Title, preview.Artist, preview.Album
 	song := model.Song{Hash: songID, FilePath: &multitrack.Container.URL, Title: &title, Artist: &artist, Album: &album, DurationMS: preview.DurationMs}
@@ -280,21 +266,15 @@ func sameMultitrackShape(a, b *model.ResolvedMultitrack) bool {
 	return true
 }
 
-func (e *Engine) decodeMultitrackPreview(ctx context.Context, preview model.StreamingPreview, allowRefresh bool) (*loadedMedia, error) {
-	media, err := e.decodeMultitrackPreviewOnce(ctx, preview)
-	if err == nil || !allowRefresh || e.streamingPreviewResolver == nil {
-		return media, err
-	}
-	var refreshable refreshableMultitrackError
-	if !errors.As(err, &refreshable) {
-		return nil, err
-	}
-	fresh, resolveErr := e.streamingPreviewResolver.Preview(ctx, preview.SourceID, preview.RemoteTrackID)
-	if resolveErr != nil {
-		return nil, resolveErr
+func (e *Engine) refreshMultitrackPreview(ctx context.Context, preview model.StreamingPreview) (HTTPRangeRefresh, error) {
+	fresh, err := e.streamingPreviewResolver.Preview(ctx, preview.SourceID, preview.RemoteTrackID)
+	if err != nil {
+		return HTTPRangeRefresh{}, err
 	}
 	if !sameMultitrackShape(preview.Multitrack, fresh.Multitrack) {
-		return nil, errors.New("refreshed multitrack preview no longer declares the same stems")
+		return HTTPRangeRefresh{}, errors.New("refreshed multitrack preview no longer declares the same stems")
 	}
-	return e.decodeMultitrackPreviewOnce(ctx, fresh)
+	container := fresh.Multitrack.Container
+	headers, err := e.validatedPreviewHeaders(preview.SourceID, container.URL, container.Headers)
+	return HTTPRangeRefresh{URL: container.URL, Headers: headers}, err
 }

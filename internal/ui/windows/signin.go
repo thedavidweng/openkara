@@ -2,6 +2,7 @@ package windows
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"maps"
 	"net/url"
@@ -14,6 +15,7 @@ import (
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/thedavidweng/openkara/internal/model"
+	"github.com/thedavidweng/openkara/internal/sourcehost"
 	appstate "github.com/thedavidweng/openkara/internal/ui/state"
 	"github.com/thedavidweng/openkara/internal/ui/uikit"
 )
@@ -446,7 +448,9 @@ func SignInChallengeView(store *appstate.Store, manager *SignInManager) ui.Eleme
 				if text := firstNonEmpty(challenge.Text, challenge.Content); text != "" {
 					ui.Text(text).Style(style.TextColor(theme.Text), style.FontSize(13), style.TextAlign(style.Center), style.Wrap(true))
 				}
-				startSignInPolling(store, *challenge)
+				if store.Services != nil && store.Services.SourceHost != nil {
+					startSignInPolling(store, store.Services.SourceHost, *challenge)
+				}
 				uikit.Button(theme, tr(store, "common.cancel"), uikit.ButtonOptions{Variant: uikit.ButtonSecondary, Size: uikit.ButtonSmall, OnClick: func() {
 					cancelStreamingSignIn(store, *challenge)
 					store.ActiveSignInChallenge.Set(nil)
@@ -465,20 +469,47 @@ func signInPollDelay(challenge model.SignInChallenge, result *model.AuthPollResu
 	}
 	return time.Second
 }
-func startSignInPolling(store *appstate.Store, challenge model.SignInChallenge) {
+
+// signInPollRetryable reports a poll that failed on the way to the service. The
+// challenge still stands and ends with its own expiry.
+func signInPollRetryable(err error) bool {
+	var protocolErr *sourcehost.ProtocolError
+	return errors.As(err, &protocolErr) && (protocolErr.Retryable || protocolErr.Code == "rate_limited")
+}
+
+type signInPoller interface {
+	PollSignIn(ctx context.Context, sourceID, challengeID string) (model.AuthPollResult, error)
+}
+
+func startSignInPolling(store *appstate.Store, poller signInPoller, challenge model.SignInChallenge) {
 	ctx := ui.Current()
 	cancelled := false
 	var cancelAfter func()
 	var schedule func(time.Duration)
 	schedule = func(delay time.Duration) {
 		cancelAfter = ctx.After(delay, func() {
-			if cancelled || store.Services == nil || store.Services.SourceHost == nil {
+			if cancelled {
 				return
 			}
-			runValue(store, "Poll streaming sign-in", func(ctx context.Context) (model.AuthPollResult, error) {
-				return store.Services.SourceHost.PollSignIn(ctx, challenge.SourceID, challenge.Challenge)
-			}, func(result model.AuthPollResult) {
+			type poll struct {
+				result model.AuthPollResult
+				err    error
+			}
+			runValue(store, "Poll streaming sign-in", func(ctx context.Context) (poll, error) {
+				result, err := poller.PollSignIn(ctx, challenge.SourceID, challenge.Challenge)
+				return poll{result, err}, nil
+			}, func(polled poll) {
 				if cancelled {
+					return
+				}
+				result := polled.result
+				if signInPollRetryable(polled.err) {
+					schedule(signInPollDelay(challenge, nil))
+					return
+				}
+				if polled.err != nil {
+					store.ReportError("Streaming sign-in", polled.err)
+					store.ActiveSignInChallenge.Set(nil)
 					return
 				}
 				if result.State == model.AuthPollComplete && result.Session != nil {

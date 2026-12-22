@@ -239,7 +239,16 @@ func (h *Host) RemoveRegistry(ctx context.Context, registryID string) ([]model.S
 	return h.ListRegistries(ctx)
 }
 
+// RefreshRegistries fetches every registry, then installs the official updates
+// that need no consent.
 func (h *Host) RefreshRegistries(ctx context.Context) ([]model.SourceRegistry, error) {
+	err := h.refreshRegistries(ctx, func(registryEntry) bool { return true })
+	h.installOfficialUpdates(ctx)
+	list, _ := h.ListRegistries(ctx)
+	return list, err
+}
+
+func (h *Host) refreshRegistries(ctx context.Context, due func(registryEntry) bool) error {
 	h.refreshMu.Lock()
 	defer h.refreshMu.Unlock()
 	h.mu.RLock()
@@ -250,6 +259,9 @@ func (h *Host) RefreshRegistries(ctx context.Context) ([]model.SourceRegistry, e
 	h.mu.RUnlock()
 	var firstErr error
 	for i := range snapshot {
+		if !due(snapshot[i]) {
+			continue
+		}
 		if err := h.refreshOne(ctx, &snapshot[i], snapshot); err != nil && firstErr == nil {
 			firstErr = err
 		}
@@ -275,11 +287,7 @@ func (h *Host) RefreshRegistries(ctx context.Context) ([]model.SourceRegistry, e
 	}
 	_ = h.saveLocked()
 	h.mu.Unlock()
-	list, err := h.ListRegistries(ctx)
-	if firstErr != nil {
-		return list, firstErr
-	}
-	return list, err
+	return firstErr
 }
 
 func (h *Host) findPackageLocked(registryID, packageID string) (*registryEntry, *registryPackage) {

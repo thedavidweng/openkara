@@ -150,6 +150,69 @@ func (h *Host) acquireSessionInstance(ctx context.Context, sourceID string) (sou
 	return inst, true, nil
 }
 
+// restoreSession hands the saved credentials to inst's engine. saved is false
+// when there are none.
+func (h *Host) restoreSession(ctx context.Context, inst sourceInstance) (session model.StreamingSession, saved bool, err error) {
+	creds, ok, err := h.loadCredentialForInstance(inst)
+	if err == nil && !ok {
+		if err = h.migrateTauriCredentialForInstance(inst); err == nil {
+			creds, ok, err = h.loadCredentialForInstance(inst)
+		}
+	}
+	if err != nil || !ok {
+		return model.StreamingSession{}, false, err
+	}
+	var restored pluginSession
+	if err := h.callInstance(ctx, inst, "session.restore", map[string]any{"credentials": creds}, &restored); err != nil {
+		return model.StreamingSession{}, true, err
+	}
+	return sessionModel(inst.sourceID, &restored), true, nil
+}
+
+// lockSession takes the instance's session gate, or gives up with ctx.
+func lockSession(ctx context.Context, p *pluginRuntime) (func(), error) {
+	select {
+	case p.sessionGate <- struct{}{}:
+		return func() { <-p.sessionGate }, nil
+	case <-ctx.Done():
+		return nil, protoErr("cancelled")
+	}
+}
+
+// retryableRestore reports a restore that failed before the service judged
+// the credentials, so the saved sign-in still stands.
+func retryableRestore(err error) bool {
+	var protocolErr *ProtocolError
+	return errors.As(err, &protocolErr) && (protocolErr.Retryable || protocolErr.Code == "rate_limited" || protocolErr.Code == "cancelled")
+}
+
+// ensureSession restores the saved sign-in into an engine that started without
+// it, such as after an idle stop. A source that rejects the credentials still
+// serves its public operations, so only a retryable failure is returned.
+func (h *Host) ensureSession(ctx context.Context, inst sourceInstance) error {
+	unlock, err := lockSession(ctx, inst.runtime)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	if inst.runtime.sessionReady.Load() {
+		return nil
+	}
+	session, saved, err := h.restoreSession(ctx, inst)
+	if retryableRestore(err) || errors.Is(err, ErrSourceChanged) {
+		return err
+	}
+	inst.runtime.sessionReady.Store(true)
+	if !saved || !h.sourceInstanceCurrent(inst) {
+		return nil
+	}
+	if err != nil {
+		session = model.StreamingSession{SourceID: inst.sourceID, Expired: true}
+	}
+	h.publishSignIn(session)
+	return nil
+}
+
 func (h *Host) Session(ctx context.Context, sourceID string) (model.StreamingSession, error) {
 	inst, enabled, err := h.acquireSessionInstance(ctx, sourceID)
 	if err != nil {
@@ -158,30 +221,22 @@ func (h *Host) Session(ctx context.Context, sourceID string) (model.StreamingSes
 	if !enabled {
 		return model.StreamingSession{SourceID: sourceID}, nil
 	}
-	creds, ok, err := h.loadCredentialForInstance(inst)
+	unlock, err := lockSession(ctx, inst.runtime)
 	if err != nil {
 		return model.StreamingSession{}, err
 	}
-	if !ok {
-		if err := h.migrateTauriCredentialForInstance(inst); err != nil {
-			return model.StreamingSession{}, err
-		}
-		creds, ok, err = h.loadCredentialForInstance(inst)
-		if err != nil {
-			return model.StreamingSession{}, err
-		}
+	defer unlock()
+	session, saved, err := h.restoreSession(ctx, inst)
+	if !h.sourceInstanceCurrent(inst) {
+		return model.StreamingSession{}, ErrSourceChanged
 	}
-	if ok {
-		var session pluginSession
-		if err := h.callInstance(ctx, inst, "session.restore", map[string]any{"credentials": creds}, &session); err == nil {
-			if !h.sourceInstanceCurrent(inst) {
-				return model.StreamingSession{}, ErrSourceChanged
-			}
-			return sessionModel(sourceID, &session), nil
-		}
-		if !h.sourceInstanceCurrent(inst) {
-			return model.StreamingSession{}, ErrSourceChanged
-		}
+	if retryableRestore(err) {
+		// The sign-in is kept, and the next source call restores it.
+		return model.StreamingSession{SourceID: sourceID, SignedIn: true}, nil
+	}
+	inst.runtime.sessionReady.Store(true)
+	if saved && err == nil {
+		return session, nil
 	}
 	var described struct {
 		Session pluginSession `json:"session"`

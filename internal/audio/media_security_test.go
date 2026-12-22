@@ -57,7 +57,7 @@ func TestEngineRejectsSSRFAndForbiddenHeadersOnStreamingAndMultitrack(t *testing
 		}
 	}
 
-	// Path 3: multitrack preview container fetch (decodeMultitrackPreviewOnce)
+	// Path 3: multitrack preview container fetch (decodeMultitrackPreview)
 	multitrackCases := []model.StreamingPreview{
 		{
 			SourceID: "untrusted", RemoteTrackID: "mt-loopback", Title: "MT Loopback",

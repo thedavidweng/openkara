@@ -168,10 +168,8 @@ func sourceRow(store *appstate.Store, theme uikit.Theme, initial model.Streaming
 			uikit.Switch(theme, enabled, tr(store, "settings.streaming.enable"), func() { store.SetSourceEnabled(sourceID, enabled.Peek()) })
 			moreButton(store, tr(store, "settings.streaming.moreActionsFor", map[string]any{"name": initial.Name}), func(m *ui.Menu) {
 				source := current()
-				if source.AvailableVersion != nil {
-					m.Item(tr(store, "settings.streaming.update")).OnClick(func() {
-						runSourceTask(store, func(ctx context.Context) error { return store.Services.SourceHost.UpdateSource(ctx, source.SourceID) })
-					})
+				if source.PinnedVersion == nil && source.AvailableVersion != nil && source.InstalledVersion != nil && *source.AvailableVersion != *source.InstalledVersion {
+					m.Item(tr(store, "settings.streaming.update")).OnClick(func() { updateSource(store, source.SourceID, confirming) })
 				}
 				m.Item(tr(store, "settings.streaming.details")).OnClick(func() {
 					copy := source
@@ -202,6 +200,36 @@ func sourceRow(store *appstate.Store, theme uikit.Theme, initial model.Streaming
 			ui.Text(label).Role(ui.RoleStatus).Style(style.FontSize(theme.Type.Caption+1), style.TextColor(theme.TextDim), style.Padding(0, 0, 4, 0))
 			ui.ProgressBar(fraction).Label(progress.Phase).Style(style.Width(style.Fill), style.Padding(0, 0, 4, 0))
 		})
+	})
+}
+
+func updateSource(store *appstate.Store, sourceID string, confirming *ui.Signal[*confirmRequest]) {
+	runList(store, tr(store, "settings.streaming.update"), store.Services.SourceHost.MarketEntries, func(entries []model.SourceMarketEntry) {
+		index := slices.IndexFunc(entries, func(entry model.SourceMarketEntry) bool {
+			return entry.SourceID == sourceID && entry.Update != nil
+		})
+		if index < 0 {
+			return
+		}
+		update := entries[index].Update
+		install := func() {
+			runSourceTask(store, func(ctx context.Context) error {
+				return store.Services.SourceHost.UpdateSource(ctx, sourceID, update.Version, update.RequiresConsent)
+			})
+		}
+		if !update.RequiresConsent {
+			install()
+			return
+		}
+		lines := []string{tr(store, "settings.streaming.market.consentBody", map[string]any{"version": update.Version, "name": entries[index].Name})}
+		if len(update.AddedOrigins) > 0 {
+			lines = append(lines, "", tr(store, "settings.streaming.market.addedOrigins"))
+			lines = append(lines, update.AddedOrigins...)
+		}
+		if len(update.AddedCapabilities) > 0 {
+			lines = append(lines, "", tr(store, "settings.streaming.market.addedCapabilities"), strings.Join(update.AddedCapabilities, ", "))
+		}
+		askConfirm(confirming, tr(store, "settings.streaming.market.consentTitle"), strings.Join(lines, "\n"), tr(store, "settings.streaming.market.consentConfirm"), false, install)
 	})
 }
 
@@ -414,7 +442,10 @@ func localSourceMarketDialog(store *appstate.Store, installing *ui.Signal[*model
 					version = selected.Version
 				}
 				svcTask(store, "settings.streaming.market.install", func(ctx context.Context) error {
-					return store.Services.SourceHost.InstallSource(ctx, entry.RegistryID, entry.PackageID, version, nil)
+					if err := store.Services.SourceHost.InstallSource(ctx, entry.RegistryID, entry.PackageID, version, nil); err != nil {
+						return err
+					}
+					return store.Services.SourceHost.SetSourceEnabled(ctx, entry.SourceID, true)
 				}, installedRefresh)
 			})
 		})

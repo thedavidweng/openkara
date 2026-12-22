@@ -74,9 +74,6 @@ func (h *Host) streamingSourceLocked(sourceID string, stored storedSource) model
 		}
 		if selected := selectVersion(pkg, nil); selected != nil {
 			out.AvailableVersion = &selected.Version
-			if stored.Active != nil && compareVersions(selected.Version, stored.Active.Manifest.Version) > 0 && stored.PinnedVersion == nil {
-				out.State = model.SourceUpdateRequired
-			}
 		}
 	}
 	if stored.Retired != nil {

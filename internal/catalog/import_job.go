@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 
@@ -16,6 +17,8 @@ const (
 	importFetchWorkers    = 4
 	importCommitBatchSize = 8
 	importMaxInFlight     = importCommitBatchSize + importFetchWorkers
+	// maxTrackDetailIDs is the protocol's bound on one tracks.get call.
+	maxTrackDetailIDs = 100
 )
 
 type importJob struct {
@@ -159,24 +162,38 @@ func (s *Service) skipRefusal(job *importJob, track model.StreamingTrack, refusa
 	job.mu.Unlock()
 }
 
+// importTracksDetails returns the tracks in the requested order. It asks the
+// source only for tracks that no earlier listing has described.
 func (s *Service) importTracksDetails(ctx context.Context, sourceID string, trackIDs []string) ([]model.StreamingTrack, error) {
-	var details struct {
-		Items      []pluginTrack `json:"items"`
-		MissingIDs []string      `json:"missing_ids"`
-	}
-	if err := s.source.CallSource(ctx, sourceID, "tracks.get", map[string]any{"track_ids": trackIDs}, &details); err != nil {
-		return nil, err
-	}
-	if len(details.MissingIDs) > 0 {
-		return nil, fmt.Errorf("source tracks unavailable: %s", strings.Join(details.MissingIDs, ","))
-	}
-	tracks, err := s.tracksFrom(ctx, sourceID, details.Items)
-	if err != nil {
-		return nil, err
-	}
 	byID := map[string]model.StreamingTrack{}
-	for _, track := range tracks {
-		byID[track.RemoteTrackID] = track
+	var unknown []string
+	s.mu.Lock()
+	for _, id := range trackIDs {
+		if track, ok := s.trackCache[key(sourceID, id)]; ok {
+			byID[id] = track
+		} else {
+			unknown = append(unknown, id)
+		}
+	}
+	s.mu.Unlock()
+	for ids := range slices.Chunk(unknown, maxTrackDetailIDs) {
+		var details struct {
+			Items      []pluginTrack `json:"items"`
+			MissingIDs []string      `json:"missing_ids"`
+		}
+		if err := s.source.CallSource(ctx, sourceID, "tracks.get", map[string]any{"track_ids": ids}, &details); err != nil {
+			return nil, err
+		}
+		if len(details.MissingIDs) > 0 {
+			return nil, fmt.Errorf("source tracks unavailable: %s", strings.Join(details.MissingIDs, ","))
+		}
+		tracks, err := s.tracksFrom(ctx, sourceID, details.Items)
+		if err != nil {
+			return nil, err
+		}
+		for _, track := range tracks {
+			byID[track.RemoteTrackID] = track
+		}
 	}
 	out := make([]model.StreamingTrack, 0, len(trackIDs))
 	for _, id := range trackIDs {
@@ -340,7 +357,7 @@ func (s *Service) ImportTracks(ctx context.Context, sourceID string, trackIDs []
 }
 
 func (s *Service) ImportPlaylist(ctx context.Context, sourceID, playlistID string) (model.StreamingImportProgress, error) {
-	var ids []string
+	var items []model.StreamingTrack
 	var cursor *string
 	playlistName := playlistID
 	for {
@@ -349,17 +366,11 @@ func (s *Service) ImportPlaylist(ctx context.Context, sourceID, playlistID strin
 			return model.StreamingImportProgress{}, err
 		}
 		playlistName = detail.Name
-		for _, track := range detail.Tracks {
-			ids = append(ids, track.RemoteTrackID)
-		}
+		items = append(items, detail.Tracks...)
 		if detail.NextCursor == nil {
 			break
 		}
 		cursor = detail.NextCursor
-	}
-	items, err := s.importTracksDetails(ctx, sourceID, ids)
-	if err != nil {
-		return model.StreamingImportProgress{}, err
 	}
 	return s.startJob(ctx, s.newJob(sourceID, items, &playlistID, playlistName))
 }

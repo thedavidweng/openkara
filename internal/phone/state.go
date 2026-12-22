@@ -42,6 +42,39 @@ func setAccompanimentValue(levels *model.StemLevels, mode model.StemMode, value 
 	levels.Other = clampUnit(levels.Other * factor)
 }
 
+// previewStemGroupLevel is the loudest audible vocal or accompaniment stem of
+// a multitrack preview. The phone shows each group as one slider.
+func previewStemGroupLevel(stems []model.PreviewStemChannel, vocals bool) float32 {
+	var level float32
+	for _, stem := range stems {
+		if (stem.Role != model.PreviewStemRoleAccompaniment) == vocals && !stem.Muted {
+			level = max(level, stem.Volume)
+		}
+	}
+	return level
+}
+
+// previewStemTargets moves every stem with its group's slider and keeps the
+// balance inside the group. A silent group has no balance, so its stems all
+// take the slider's level.
+func previewStemTargets(stems []model.PreviewStemChannel, vocals, accompaniment float32) []float32 {
+	targets := make([]float32, len(stems))
+	for i, stem := range stems {
+		vocal, target := stem.Role != model.PreviewStemRoleAccompaniment, accompaniment
+		if vocal {
+			target = vocals
+		}
+		group := previewStemGroupLevel(stems, vocal)
+		switch {
+		case group <= 0.001:
+			targets[i] = target
+		case !stem.Muted:
+			targets[i] = clampUnit(stem.Volume * target / group)
+		}
+	}
+	return targets
+}
+
 type stateSnapshot struct {
 	Guest            bool             `json:"guest"`
 	GuestFullControl bool             `json:"guestFullControl"`
@@ -361,6 +394,10 @@ func buildStateWithCache(ctx context.Context, backend Backend, language string, 
 		Volume: playback.Volume, Stems: playback.HasStems, Vocals: playback.StemVolumes.Vocals,
 		Accompaniment: accompanimentValue(playback.StemVolumes, playbackStemMode(playback)),
 		Pitch:         playback.PitchSemitones, Tempo: playback.TempoRate,
+	}
+	if stems := playback.PreviewStems; len(stems) > 0 {
+		state.Now.Stems = true
+		state.Now.Vocals, state.Now.Accompaniment = previewStemGroupLevel(stems, true), previewStemGroupLevel(stems, false)
 	}
 	state.Lyrics = lyricsCache.get(ctx, backend, songID)
 	return state

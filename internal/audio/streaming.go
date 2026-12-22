@@ -23,6 +23,7 @@ type HTTPRangeOptions struct {
 	MaxRetries     int
 	InitialBackoff time.Duration
 	MaxBackoff     time.Duration
+	StallTimeout   time.Duration
 	Headers        http.Header
 	RefreshURL     func(ctx context.Context) (HTTPRangeRefresh, error)
 	OnReconnecting func(attempt, maxAttempts int, reason string)
@@ -78,6 +79,9 @@ func NewHTTPRangeReader(ctx context.Context, url string, options HTTPRangeOption
 	if options.MaxBackoff <= 0 {
 		options.MaxBackoff = 2 * time.Second
 	}
+	if options.StallTimeout <= 0 {
+		options.StallTimeout = defaultMediaStallTimeout
+	}
 	if options.Client == nil {
 		options.Client = http.DefaultClient
 	}
@@ -101,7 +105,7 @@ func (r *HTTPRangeReader) probeSize() {
 		return
 	}
 	copyHeaders(request.Header, r.options.Headers)
-	response, err := r.client.Do(request)
+	response, err := doWithStallTimeout(r.client, request, r.options.StallTimeout)
 	if err != nil {
 		r.lastError = err
 		return
@@ -254,7 +258,7 @@ func (r *HTTPRangeReader) fetchRange(offset, length int64) ([]byte, int64, error
 	}
 	copyHeaders(request.Header, r.options.Headers)
 	request.Header.Set("Range", fmt.Sprintf("bytes=%d-%d", offset, offset+length-1))
-	response, err := r.client.Do(request)
+	response, err := doWithStallTimeout(r.client, request, r.options.StallTimeout)
 	if err != nil {
 		return nil, -1, err
 	}

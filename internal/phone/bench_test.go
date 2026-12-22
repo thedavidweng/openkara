@@ -113,18 +113,19 @@ func (b *benchBackend) Rotation(ctx context.Context) (model.RotationState, error
 	b.rotHit.Add(1)
 	return b.lib.RotationState(ctx)
 }
-func (b *benchBackend) RequestSong(context.Context, string, string, bool) error { return nil }
-func (b *benchBackend) PlayQueueEntry(context.Context, string) error            { return nil }
-func (b *benchBackend) RemoveQueueEntry(context.Context, string) error          { return nil }
-func (b *benchBackend) MoveQueueEntry(context.Context, string, int) error       { return nil }
-func (b *benchBackend) TogglePlayback(context.Context) error                    { return nil }
-func (b *benchBackend) Next(context.Context) error                              { return nil }
-func (b *benchBackend) Seek(context.Context, uint64) error                      { return nil }
-func (b *benchBackend) SetVolume(context.Context, float32) error                { return nil }
-func (b *benchBackend) SetPitch(context.Context, int8) error                    { return nil }
-func (b *benchBackend) SetTempo(context.Context, float32) error                 { return nil }
-func (b *benchBackend) SetStemLevels(context.Context, model.StemLevels) error   { return nil }
-func (b *benchBackend) LyricsVersion() (uint64, bool)                           { return b.lyricsSvc.Version(), true }
+func (b *benchBackend) RequestSong(context.Context, string, string, bool) error    { return nil }
+func (b *benchBackend) PlayQueueEntry(context.Context, string) error               { return nil }
+func (b *benchBackend) RemoveQueueEntry(context.Context, string) error             { return nil }
+func (b *benchBackend) MoveQueueEntry(context.Context, string, int) error          { return nil }
+func (b *benchBackend) TogglePlayback(context.Context) error                       { return nil }
+func (b *benchBackend) Next(context.Context) error                                 { return nil }
+func (b *benchBackend) Seek(context.Context, uint64) error                         { return nil }
+func (b *benchBackend) SetVolume(context.Context, float32) error                   { return nil }
+func (b *benchBackend) SetPitch(context.Context, int8) error                       { return nil }
+func (b *benchBackend) SetTempo(context.Context, float32) error                    { return nil }
+func (b *benchBackend) SetStemLevels(context.Context, model.StemLevels) error      { return nil }
+func (b *benchBackend) SetPreviewStemLevel(context.Context, string, float32) error { return nil }
+func (b *benchBackend) LyricsVersion() (uint64, bool)                              { return b.lyricsSvc.Version(), true }
 func (b *benchBackend) Lyrics(ctx context.Context, songID string) (model.LyricsDocument, error) {
 	b.lyricsHit.Add(1)
 	return b.lyricsSvc.Lyrics(ctx, songID, nil)
