@@ -53,6 +53,18 @@ svg { display: block; width: 20px; height: 20px; fill: none; stroke: currentColo
 svg.solid { fill: currentColor; stroke: none; }
 i { font-style: normal; }
 h1, h2, p, ol, ul { margin: 0; padding: 0; }
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
 [hidden],
 body:not(.trusted) .remote-only,
 body.trusted .request-only,
@@ -221,7 +233,7 @@ body.trusted .seg { --n: 4; }
 
 /* Lyrics screen */
 .song-row { flex: none; display: flex; align-items: center; gap: 12px; padding: 12px 12px 0 16px; }
-.song-row .meta h1 { font-size: 15px; }
+.song-row .meta h2 { font-size: 15px; }
 .song-row .round { margin-left: -4px; }
 .lyrics {
   flex: 1;
