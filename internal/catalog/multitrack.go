@@ -29,6 +29,16 @@ func validPreviewStemExtension(ext string) bool {
 	}
 }
 
+func (s *Service) multitrackFrom(sourceID string, resolution mediaResolution) (*model.ResolvedMultitrack, error) {
+	if resolution.Kind != "multitrack" || resolution.Container == nil {
+		return nil, errInvalidMultitrack
+	}
+	multitrack := &model.ResolvedMultitrack{Container: *resolution.Container, Stems: append([]model.PreviewStemSpec(nil), resolution.StemSpecs...)}
+	return multitrack, validateMultitrack(multitrack, func(rawURL string, headers map[string]string) error {
+		return s.validateMediaRequest(sourceID, rawURL, headers)
+	})
+}
+
 func validateMultitrack(resolved *model.ResolvedMultitrack, validateMedia func(rawURL string, headers map[string]string) error) error {
 	if resolved == nil || resolved.Container.Format != "kit_mux_v1" || resolved.Container.URL == "" || len(resolved.Stems) < 1 || len(resolved.Stems) > 8 {
 		return errInvalidMultitrack

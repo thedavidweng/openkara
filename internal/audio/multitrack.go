@@ -1,6 +1,7 @@
 package audio
 
 import (
+	"bytes"
 	"context"
 	"encoding/binary"
 	"errors"
@@ -186,13 +187,14 @@ func alignMultitrackStemTracks(tracks []StemTrack) ([]StemTrack, error) {
 	return aligned, nil
 }
 
-func (e *Engine) decodeMultitrackPreview(ctx context.Context, preview model.StreamingPreview, allowRefresh bool) (*loadedMedia, error) {
+// multitrackReader reads a container from the downloaded song or the network.
+func (e *Engine) multitrackReader(ctx context.Context, preview model.StreamingPreview, allowRefresh bool) (io.Reader, error) {
 	multitrack := preview.Multitrack
+	if multitrack.Local != nil {
+		return bytes.NewReader(multitrack.Local), nil
+	}
 	if multitrack.Container.URL == "" {
 		return nil, errors.New("audio: multitrack preview has no container URL")
-	}
-	if len(multitrack.Stems) == 0 {
-		return nil, errors.New("audio: multitrack preview has no stems")
 	}
 	client, err := e.streamingMediaClient(preview.SourceID)
 	if err != nil {
@@ -206,7 +208,15 @@ func (e *Engine) decodeMultitrackPreview(ctx context.Context, preview model.Stre
 	if allowRefresh && e.streamingPreviewResolver != nil {
 		options.RefreshURL = func(ctx context.Context) (HTTPRangeRefresh, error) { return e.refreshMultitrackPreview(ctx, preview) }
 	}
-	reader, err := NewHTTPRangeReader(ctx, multitrack.Container.URL, options)
+	return NewHTTPRangeReader(ctx, multitrack.Container.URL, options)
+}
+
+func (e *Engine) decodeMultitrackPreview(ctx context.Context, preview model.StreamingPreview, allowRefresh bool) (*loadedMedia, error) {
+	multitrack := preview.Multitrack
+	if len(multitrack.Stems) == 0 {
+		return nil, errors.New("audio: multitrack preview has no stems")
+	}
+	reader, err := e.multitrackReader(ctx, preview, allowRefresh)
 	if err != nil {
 		return nil, err
 	}
@@ -249,7 +259,9 @@ func (e *Engine) decodeMultitrackPreview(ctx context.Context, preview model.Stre
 	tracks = aligned
 	songID := model.StreamingQueueID(preview.SourceID, preview.RemoteTrackID)
 	title, artist, album := preview.Title, preview.Artist, preview.Album
-	song := model.Song{Hash: songID, FilePath: &multitrack.Container.URL, Title: &title, Artist: &artist, Album: &album, DurationMS: preview.DurationMs}
+	// A copy, so the song does not hold on to a downloaded container.
+	containerURL := multitrack.Container.URL
+	song := model.Song{Hash: songID, FilePath: &containerURL, Title: &title, Artist: &artist, Album: &album, DurationMS: preview.DurationMs}
 	reference := tracks[0].PCM
 	return &loadedMedia{song: song, original: reference, originalTrack: StemTrack{}, stemTracks: tracks, cleanup: closeAll}, nil
 }

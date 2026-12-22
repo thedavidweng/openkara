@@ -236,6 +236,7 @@ func (h *Host) Session(ctx context.Context, sourceID string) (model.StreamingSes
 	}
 	inst.runtime.sessionReady.Store(true)
 	if saved && err == nil {
+		h.observeSession(session)
 		return session, nil
 	}
 	var described struct {
@@ -250,7 +251,9 @@ func (h *Host) Session(ctx context.Context, sourceID string) (model.StreamingSes
 	if !h.sourceInstanceCurrent(inst) {
 		return model.StreamingSession{}, ErrSourceChanged
 	}
-	return sessionModel(sourceID, &described.Session), nil
+	session = sessionModel(sourceID, &described.Session)
+	h.observeSession(session)
+	return session, nil
 }
 
 func (h *Host) StoredSource(sourceID string) (storedSource, error) {
