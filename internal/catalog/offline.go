@@ -94,10 +94,13 @@ type offlineListening struct {
 	reported bool
 }
 
-func offlineFileName(kind, trackID string) string {
-	sum := sha256.Sum256([]byte(trackID))
-	return hex.EncodeToString(sum[:]) + "." + kind
+// offlineName turns an ID from a source into a name that is safe on disk.
+func offlineName(id string) string {
+	sum := sha256.Sum256([]byte(id))
+	return hex.EncodeToString(sum[:])
 }
+
+func offlineFileName(kind, trackID string) string { return offlineName(trackID) + "." + kind }
 
 func newOfflineSeal(secret []byte) (cipher.AEAD, error) {
 	block, err := aes.NewCipher(secret)
@@ -156,7 +159,7 @@ func (o *offlineStore) open(s *Service, sourceID string) (*offlineLibrary, error
 	if library := o.libraries[sourceID]; library != nil {
 		return library, nil
 	}
-	library := &offlineLibrary{sourceID: sourceID, dir: filepath.Join(o.root, sourceID), index: offlineIndex{Songs: map[string]offlineSong{}}}
+	library := &offlineLibrary{sourceID: sourceID, dir: filepath.Join(o.root, offlineName(sourceID)), index: offlineIndex{Songs: map[string]offlineSong{}}}
 	if _, err := os.Stat(filepath.Join(library.dir, offlineIndexName)); err == nil {
 		encoded, err := o.secrets.Get(offlineCredentialService, sourceID)
 		if err != nil && !errors.Is(err, credentials.ErrNotFound) {

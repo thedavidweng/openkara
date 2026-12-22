@@ -161,7 +161,7 @@ func TestDownloadedSongPlaysWithoutTheService(t *testing.T) {
 	if err != nil || len(tracks) != 1 || len(service.CachedArtwork(*tracks[0].CoverURL)) == 0 {
 		t.Fatalf("tracks: %+v %v", tracks, err)
 	}
-	files, _ := filepath.Glob(filepath.Join(f.root, "offline-songs", "songs", "*"))
+	files, _ := filepath.Glob(filepath.Join(f.root, "offline-songs", offlineName("songs"), "*"))
 	for _, file := range files {
 		data, _ := os.ReadFile(file)
 		if bytes.Contains(data, offlineContainer) || bytes.Contains(data, []byte("secret words")) || bytes.Contains(data, []byte("Song 1")) {
@@ -205,7 +205,7 @@ func TestDownloadedSongFollowsTheAccount(t *testing.T) {
 	}
 	f.download(service, "1")
 	service.SourceRemoved("songs")
-	if _, err := os.Stat(filepath.Join(f.root, "offline-songs", "songs")); !os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(f.root, "offline-songs", offlineName("songs"))); !os.IsNotExist(err) {
 		t.Fatalf("files of a removed source: %v", err)
 	}
 	if _, err := f.secrets.Get(offlineCredentialService, "songs"); !errors.Is(err, credentials.ErrNotFound) {
@@ -283,6 +283,20 @@ func TestPlaysOfDownloadedSongsReachTheService(t *testing.T) {
 		t.Fatal("a seek counted as a play")
 	}
 	play(service, 41000, 42000, 43000, 0, 1000, 2000, 3000)
+	// The old launch must be done trying before the next one starts.
+	reporting := func() bool {
+		service.offline.mu.Lock()
+		defer service.offline.mu.Unlock()
+		return service.offline.libraries["songs"].reporting
+	}
+	for deadline := time.Now().Add(5 * time.Second); reporting(); time.Sleep(time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("a report never ended")
+		}
+	}
+	if waiting(service) != 2 {
+		t.Fatalf("%d plays wait for the service", waiting(service))
+	}
 	f.source.down.Store(false)
 	f.start().ObserveSession(session)
 	for range 2 {
