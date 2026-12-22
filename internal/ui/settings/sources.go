@@ -442,7 +442,10 @@ func localSourceMarketDialog(store *appstate.Store, installing *ui.Signal[*model
 					version = selected.Version
 				}
 				svcTask(store, "settings.streaming.market.install", func(ctx context.Context) error {
-					return store.Services.SourceHost.InstallSource(ctx, entry.RegistryID, entry.PackageID, version, nil)
+					if err := store.Services.SourceHost.InstallSource(ctx, entry.RegistryID, entry.PackageID, version, nil); err != nil {
+						return err
+					}
+					return store.Services.SourceHost.SetSourceEnabled(ctx, entry.SourceID, true)
 				}, installedRefresh)
 			})
 		})

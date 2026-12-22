@@ -336,6 +336,11 @@ are `Uint8Array`. Invalid crypto or encoding input throws a `TypeError`.
 owner binding. A source has no API to read the host keychain, another source's
 credentials, cookies, or storage.
 
+The engine stops when a source is idle. Before the next call, the host starts it
+and restores the saved session. A retryable `session.restore` error keeps the
+saved credentials and reports the source as signed in; the next call tries again.
+A `session_expired` error from any call reports the session as expired.
+
 ### Data directory
 
 The data directory is `<data_root>/streaming-sources/`:

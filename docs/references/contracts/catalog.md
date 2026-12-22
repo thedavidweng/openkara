@@ -71,7 +71,7 @@ Registries and opens no confirmation.
 
 `open_streaming_sign_in(source_id)` returns `AuthChallenge`: `{source_id,challenge,expires_at,poll_after_ms,presentation}`. `poll_after_ms` is nullable. Presentation is `{kind:'web'}`, `{kind:'qr',content,text}`, or `{kind:'text',text}`.
 
-`poll_streaming_sign_in(source_id,challenge)` returns `{state,poll_after_ms?,session?}`. State is `pending`, `complete`, `expired`, or `cancelled`. `cancel_streaming_sign_in(source_id,challenge)` stops that challenge. Challenges belong to one source.
+`poll_streaming_sign_in(source_id,challenge)` returns `{state,poll_after_ms?,session?}`. State is `pending`, `complete`, `expired`, or `cancelled`. A retryable or `rate_limited` poll error keeps the challenge open and polling continues; any other error closes it. `cancel_streaming_sign_in(source_id,challenge)` stops that challenge. Challenges belong to one source.
 
 Web sign-in uses host-controlled windows and declared cookie capture. Credentials never cross frontend IPC. `streaming-sign-in-complete` carries the verified session. `streaming-sign-in-error` carries `{source_id,challenge,error}` without credentials. A consumer ignores errors from an earlier challenge. Cancellation compares and removes only the originating challenge. Polling can also observe completion.
 
@@ -217,7 +217,8 @@ Keep or Replace decision cannot override completed cancellation.
 
 Import uses metadata already returned by that source before it requests optional
 track details. A public import does not gain a sign-in requirement from an
-optional protected detail method. Missing requested track details fail explicitly;
+optional protected detail method. Import requests details only for tracks the catalog has not
+loaded, at most 100 per call. Missing requested track details fail explicitly;
 the host does not report omitted identities as imported. Failed or rejected
 artwork remains unavailable artwork after host validation, not a failed track.
 A newly imported or replaced song takes the source's title and artist, and the

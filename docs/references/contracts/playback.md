@@ -69,6 +69,7 @@ download frontier waits for the download. After the stem is complete, a reopened
 Ogg reader uses native seeking. Cancellation and cleanup abort a waiting reader,
 including a decoder blocked inside an Ogg page read.
 
+A connection that sends no bytes for 30 seconds counts as dropped.
 A dropped connection resumes with `Range: bytes=<received_bytes>-` on the same
 parser. The resumed `Content-Range` must start at `<received_bytes>` and keep
 the same total size. A `403`, a `410`, or an expired descriptor resolves the
