@@ -254,7 +254,7 @@
     els.codeCells.classList.toggle("error", codeError);
     els.codeCells.querySelectorAll("span").forEach((cell, index) => {
       cell.textContent = value[index] || "";
-      cell.classList.toggle("active", !codeBusy && !codeError && index === value.length);
+      cell.classList.toggle("active", !codeBusy && index === value.length);
     });
     els.connectStatus.textContent = codeBusy ? t("phone.mic.message.connecting") : "";
   }
@@ -948,6 +948,7 @@
     els.focusEnter.addEventListener("click", enterFocus);
     els.focusExit.addEventListener("click", exitFocus);
     document.addEventListener("pointerdown", () => { if (focusActive) wakeFocusChrome(); });
+    document.addEventListener("focusin", () => { if (focusActive) wakeFocusChrome(); });
     document.addEventListener("fullscreenchange", () => { if (focusActive && !document.fullscreenElement) exitFocus(); });
     window.addEventListener("resize", () => centerActive("auto"));
 
@@ -957,7 +958,14 @@
     els.requestCancel.addEventListener("click", hideSheet);
     els.requestAdd.addEventListener("click", () => submitRequest(false));
     els.requestNext.addEventListener("click", () => submitRequest(true));
-    document.addEventListener("keydown", (event) => { if (event.key === "Escape") hideSheet(); });
+    document.addEventListener("keydown", (event) => {
+      if (event.key === "Escape") {
+        if (openSheet) hideSheet();
+        else if (focusActive) exitFocus();
+        return;
+      }
+      if (focusActive) wakeFocusChrome();
+    });
 
     els.seek.addEventListener("change", () => action(post("api/player", { action: "seek", ms: Math.round(Number(els.seek.value)) })));
     els.volume.addEventListener("change", () => action(post("api/player", { action: "volume", level: Number(els.volume.value) })));
