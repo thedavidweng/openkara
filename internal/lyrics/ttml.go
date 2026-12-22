@@ -578,6 +578,14 @@ func (p *ttmlStreamParser) endElement(space, local string) {
 	}
 }
 
+func wordsEnd(words []model.LyricWord) uint64 {
+	end := uint64(0)
+	for _, word := range words {
+		end = max(end, word.EndMS)
+	}
+	return end
+}
+
 func (p *ttmlStreamParser) finishLine() {
 	lp := p.line
 	p.line = nil
@@ -596,7 +604,7 @@ func (p *ttmlStreamParser) finishLine() {
 	if lp.hasEnd && len(state.words) > 0 && len(state.explicitEnds) == len(state.words) && !state.explicitEnds[len(state.explicitEnds)-1] {
 		state.words[len(state.words)-1].EndMS = lp.end
 	}
-	line := model.LyricLine{TimeMS: lp.begin, Text: text, Section: lp.section}
+	line := model.LyricLine{TimeMS: lp.begin, EndMS: max(lp.end, wordsEnd(state.words), wordsEnd(state.bgWords)), Text: text, Section: lp.section}
 	if len(state.words) > 0 && !state.lineTiming {
 		line.Words = cloneWords(state.words)
 	}

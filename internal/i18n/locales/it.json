@@ -312,6 +312,7 @@
     "separateToAdjust": "Separa questo brano per regolare la voce e l’accompagnamento"
   },
   "lyrics": {
+    "instrumentalBreak": "Parte strumentale",
     "noLyrics": "Nessun testo disponibile per questo brano",
     "addLyrics": "Aggiungi testo",
     "editLyrics": "Modifica testo",

@@ -25,7 +25,9 @@ type LyricAgent struct {
 }
 
 type LyricLine struct {
-	TimeMS  uint64
+	TimeMS uint64
+	// EndMS is when the line has been sung, or 0 when the source does not say.
+	EndMS   uint64
 	Text    string
 	Words   []LyricWord
 	BgWords []LyricWord

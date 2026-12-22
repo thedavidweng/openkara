@@ -57,6 +57,7 @@ So my no-compromise solution was born: OpenKara uses open-source AI to separate 
 - **Remote Repositories**: Connect Google Drive, Dropbox, or WebDAV libraries. Refresh, publish, and reauthorize without losing local state.
 - **Saved Playlists & Singer Rotation**: Create playlists, assign singers with round-robin queue rotation, and filter the queue by singer.
 - **Synced Lyrics**: Load timed lyrics from Online Lyrics Sources, embedded tags, or sidecar `.lrc` files.
+- **Duets & Interludes**: Each singer has a color, lines sung at the same time light up together, and a bar shows how long an intro or interlude lasts.
 - **Lyrics Romanization**: Automatic romanization for 13 languages including Mandarin, Cantonese, Japanese, Korean, and more. Per-song language override.
 - **CD+G Sidecars**: Render same-name `.cdg` graphics during fullscreen playback when a track includes them.
 - **AirPlay Casting**: Cast karaoke playback to AirPlay-compatible devices with audience streaming.
@@ -86,7 +87,7 @@ Press **Play** to start a song and open its lyrics. Choose KaraFun in the sideba
 
 The **Vocals, key and tempo** button in the playback bar opens one panel for the whole sound of a song:
 
-- **Vocals**: each channel supplied with the song has its own level and mute control: accompaniment, backing vocals, and one or more lead vocals. The lead vocal starts muted. If you turn it up, the next song keeps that level until you quit OpenKara. In a duet, each singer has a separate control and a badge in the lyrics.
+- **Vocals**: each channel supplied with the song has its own level and mute control: accompaniment, backing vocals, and one or more lead vocals. The lead vocal starts muted. If you turn it up, the next song keeps that level until you quit OpenKara. In a duet, each singer has a separate control and a color in the lyrics and on the seek bar, and lines sung together light up together.
 - **Key**: -6 to +6 semitones, shown as the resulting key, such as `A +2`.
 - **Tempo**: 0.50x to 1.50x in 0.05x steps. Synchronized lyrics follow.
 

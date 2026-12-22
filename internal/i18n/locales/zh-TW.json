@@ -310,6 +310,7 @@
     "separateToAdjust": "分離這首歌後即可調整人聲和伴奏"
   },
   "lyrics": {
+    "instrumentalBreak": "間奏",
     "noLyrics": "此曲目沒有可用的歌詞",
     "addLyrics": "新增歌詞",
     "editLyrics": "編輯歌詞",

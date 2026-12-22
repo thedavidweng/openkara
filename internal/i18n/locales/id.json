@@ -310,6 +310,7 @@
     "separateToAdjust": "Pisahkan lagu ini untuk mengatur vokal dan iringan"
   },
   "lyrics": {
+    "instrumentalBreak": "Bagian instrumental",
     "noLyrics": "Tidak ada lirik untuk trek ini",
     "addLyrics": "Tambah Lirik",
     "editLyrics": "Edit Lirik",

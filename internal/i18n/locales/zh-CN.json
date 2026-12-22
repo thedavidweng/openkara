@@ -357,6 +357,7 @@
     "separateToAdjust": "先分离这首歌曲，才能调整人声和伴奏"
   },
   "lyrics": {
+    "instrumentalBreak": "间奏",
     "noLyrics": "该曲目暂无歌词",
     "addLyrics": "添加歌词",
     "editLyrics": "编辑歌词",
