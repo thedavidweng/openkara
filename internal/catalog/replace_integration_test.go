@@ -3,6 +3,7 @@ package catalog
 import (
 	"context"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"sync"
@@ -39,6 +40,7 @@ func (f *sqlImportLibrary) ImportSongs(ctx context.Context, paths []string, opti
 		song := model.Song{Hash: hash}
 		f.songs = append(f.songs, song)
 		out.Imported = append(out.Imported, song)
+		out.ImportedPaths = append(out.ImportedPaths, path)
 	}
 	return out, nil
 }
@@ -93,21 +95,32 @@ func TestReplacePreservesPlaylistAndManualLyrics(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	source := &fakeSource{handlers: map[string]func(any) (any, error){}}
-	library := &sqlImportLibrary{dbPath: dbPath}
-	service, err := New(Options{DataRoot: t.TempDir(), Source: source, Library: library, Config: cfg})
+	media := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte("new"))
+	}))
+	defer media.Close()
+	source := &fakeSource{handlers: map[string]func(any) (any, error){
+		"tracks.get": func(any) (any, error) {
+			return map[string]any{"items": []map[string]any{{"id": "1", "title": "Incoming", "artists": []string{"Artist"}}}}, nil
+		},
+		"media.resolve": func(any) (any, error) {
+			return map[string]any{"kind": "media", "media": map[string]any{"url": media.URL, "file_extension": "bin"}}, nil
+		},
+	}}
+	service, err := New(Options{DataRoot: t.TempDir(), Source: source, Library: &sqlImportLibrary{dbPath: dbPath}, Config: cfg, AllowLoopbackHTTP: true})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer closeLibraryDatabasesForTest(service)
-	track := model.StreamingTrack{SourceID: "fixture", RemoteTrackID: "1", Title: "Incoming", Artist: "Artist"}
-	job := service.newJob("fixture", []model.StreamingTrack{track}, nil, "")
-	newFile := filepath.Join(t.TempDir(), "incoming.bin")
-	if err := os.WriteFile(newFile, []byte("new"), 0o600); err != nil {
+	progress, err := service.ImportTracks(ctx, "fixture", []string{"1"})
+	if err != nil || progress.Status != model.StreamingImportAwaitingDecision {
+		t.Fatalf("expected conflict %+v err=%v", progress, err)
+	}
+	status, err := service.CurrentImportStatus(ctx)
+	if err != nil {
 		t.Fatal(err)
 	}
-	overwrite := true
-	if _, err := service.processDownloadedImport(ctx, job, track, newFile, hashBytes([]byte("new")), &overwrite); err != nil {
+	if _, err := service.ResolveImportConflict(ctx, "fixture", status.JobID, true); err != nil {
 		t.Fatal(err)
 	}
 	newHash := hashBytes([]byte("new"))
@@ -263,11 +276,14 @@ func TestCancelledPlaylistImportKeepsCommittedSongMembership(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	var members int
+	var songs, members int
+	if err := db.QueryRow(`SELECT COUNT(1) FROM songs`).Scan(&songs); err != nil {
+		t.Fatal(err)
+	}
 	if err := db.QueryRow(`SELECT COUNT(1) FROM playlist_songs WHERE playlist_id IN (SELECT playlist_id FROM playlist_origin_stamps WHERE source='fixture' AND remote_playlist_id='p1')`).Scan(&members); err != nil {
 		t.Fatal(err)
 	}
-	if members != 1 {
-		t.Fatalf("committed song missing from cancelled playlist import: members=%d", members)
+	if members != songs {
+		t.Fatalf("committed song missing from cancelled playlist import: songs=%d members=%d", songs, members)
 	}
 }

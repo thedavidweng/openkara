@@ -5,11 +5,14 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/thedavidweng/openkara/internal/model"
 )
@@ -70,20 +73,25 @@ func (s *Service) downloadMedia(ctx context.Context, job *importJob, track model
 	if err != nil {
 		return "", "", err
 	}
-	downloadCtx, cancel := context.WithTimeout(ctx, s.importDownloadTimeout())
-	defer cancel()
-	job.mu.Lock()
-	if job.cancelled {
-		job.mu.Unlock()
-		return "", "", context.Canceled
+	// Downloads share the link, so only silence is bounded, never the total time.
+	stall := s.importStallTimeout()
+	stalled := fmt.Errorf("media download stalled, no data for %s: %w", stall, context.DeadlineExceeded)
+	downloadCtx, cancel := context.WithCancelCause(ctx)
+	defer cancel(nil)
+	timer := time.AfterFunc(stall, func() { cancel(stalled) })
+	defer timer.Stop()
+	// fail reports why the transfer ended: the job, the stall timer or the transport.
+	fail := func(err error) (string, string, error) {
+		if ctx.Err() != nil {
+			return "", "", ctx.Err()
+		}
+		if context.Cause(downloadCtx) == stalled {
+			return "", "", stalled
+		}
+		return "", "", err
 	}
-	job.cancelDownload = cancel
-	job.mu.Unlock()
-	defer func() {
-		job.mu.Lock()
-		job.cancelDownload = nil
-		job.mu.Unlock()
-	}()
+	bodyClient := *client
+	bodyClient.Timeout = 0
 	req, err := http.NewRequestWithContext(downloadCtx, http.MethodGet, media.URL, nil)
 	if err != nil {
 		return "", "", err
@@ -91,13 +99,11 @@ func (s *Service) downloadMedia(ctx context.Context, job *importJob, track model
 	for name, value := range media.Headers {
 		req.Header.Set(name, value)
 	}
-	res, err := client.Do(req)
+	res, err := bodyClient.Do(req)
 	if err != nil {
-		if job.isCancelled() {
-			return "", "", context.Canceled
-		}
-		return "", "", err
+		return fail(err)
 	}
+	timer.Reset(stall)
 	defer res.Body.Close()
 	if res.StatusCode < 200 || res.StatusCode >= 300 {
 		return "", "", errors.New("media upstream returned " + res.Status)
@@ -135,18 +141,13 @@ func (s *Service) downloadMedia(ctx context.Context, job *importJob, track model
 					s.report(job, track, model.StreamingImportTrackState{Kind: "downloading", Percent: &p})
 				}
 			}
+			timer.Reset(stall)
 		}
 		if readErr == io.EOF {
 			break
 		}
 		if readErr != nil {
-			if job.isCancelled() {
-				return "", "", context.Canceled
-			}
-			return "", "", readErr
-		}
-		if job.isCancelled() {
-			return "", "", context.Canceled
+			return fail(readErr)
 		}
 	}
 	if err := file.Close(); err != nil {
@@ -169,7 +170,7 @@ func (s *Service) importFile(ctx context.Context, job *importJob, track model.St
 		return "", errors.New("library service is not configured")
 	}
 	s.report(job, track, stateKind("importing"))
-	result, err := s.library.ImportSongs(ctx, []string{path}, model.ImportSongsOptions{})
+	result, err := s.library.ImportSongs(ctx, []string{path}, model.ImportSongsOptions{SuppressUpdateHook: true})
 	if err != nil {
 		return "", err
 	}
@@ -182,22 +183,28 @@ func (s *Service) importFile(ctx context.Context, job *importJob, track model.St
 	return result.Imported[0].Hash, nil
 }
 
-func (s *Service) processImportTrack(ctx context.Context, job *importJob, track model.StreamingTrack, overwrite *bool) (bool, error) {
-	job.mu.Lock()
-	cancelled := job.cancelled
-	job.mu.Unlock()
-	if cancelled {
-		s.failTrack(job, track, model.StreamingImportFailureCancelled)
-		return false, context.Canceled
+type fetchedImportTrack struct {
+	track       model.StreamingTrack
+	refusal     *model.ImportRefusal
+	path        string
+	sha256      string
+	songID      string // set once the audio is in the library
+	artworkData []byte
+	lyricsRaw   string
+	err         error
+}
+
+func (s *Service) fetchImportTrack(ctx context.Context, job *importJob, track model.StreamingTrack, fetchDetails bool) fetchedImportTrack {
+	if ctx.Err() != nil || job.isCancelled() {
+		return fetchedImportTrack{track: track, err: context.Canceled}
 	}
 	if track.Refusal != nil {
-		s.skipRefusal(job, track, track.Refusal)
-		return true, nil
+		return fetchedImportTrack{track: track, refusal: track.Refusal}
 	}
 	s.report(job, track, stateKind("downloading"))
 	resolution, err := s.resolveMedia(ctx, job.sourceID, track.RemoteTrackID)
 	if err != nil {
-		return s.importFailure(job, track, err)
+		return fetchedImportTrack{track: track, err: err}
 	}
 	if resolution.Kind == "refusal" {
 		reason := "unavailable"
@@ -205,18 +212,55 @@ func (s *Service) processImportTrack(ctx context.Context, job *importJob, track 
 			reason = resolution.Refusal.Reason
 		}
 		refusal := refusalModel(track, reason)
-		s.skipRefusal(job, track, &refusal)
-		return true, nil
+		return fetchedImportTrack{track: track, refusal: &refusal}
 	}
 	if resolution.Kind == "multitrack" {
-		return s.importFailure(job, track, errors.New("multitrack media is available only for preview"))
+		return fetchedImportTrack{track: track, err: errors.New("multitrack media is available only for preview")}
 	}
 	if resolution.Kind != "media" || resolution.Media == nil {
-		return s.importFailure(job, track, errors.New("source returned invalid media resolution"))
+		return fetchedImportTrack{track: track, err: errors.New("source returned invalid media resolution")}
 	}
-	path, sha, err := s.downloadMedia(ctx, job, track, *resolution.Media)
-	if err != nil {
-		return s.importFailure(job, track, err)
+
+	metaCtx, cancelMeta := context.WithCancel(ctx)
+	defer cancelMeta()
+
+	var (
+		artworkData []byte
+		lyricsRaw   string
+		wg          sync.WaitGroup
+	)
+	if fetchDetails {
+		if track.CoverURL != nil && s.artwork != nil {
+			coverURL := *track.CoverURL
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				if data, _, artErr := s.artwork.Load(metaCtx, coverURL); artErr == nil && len(data) > 0 {
+					artworkData = data
+				}
+			}()
+		}
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if raw, lyricErr := s.Lyrics(metaCtx, job.sourceID, track.RemoteTrackID); lyricErr == nil && strings.TrimSpace(raw) != "" {
+				lyricsRaw = raw
+			}
+		}()
 	}
-	return s.processDownloadedImport(ctx, job, track, path, sha, overwrite)
+
+	path, sha, audioErr := s.downloadMedia(ctx, job, track, *resolution.Media)
+	if audioErr != nil {
+		cancelMeta()
+		wg.Wait()
+		return fetchedImportTrack{track: track, err: audioErr}
+	}
+	wg.Wait()
+	return fetchedImportTrack{
+		track:       track,
+		path:        path,
+		sha256:      sha,
+		artworkData: artworkData,
+		lyricsRaw:   lyricsRaw,
+	}
 }

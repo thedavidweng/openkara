@@ -43,27 +43,6 @@ func (s *Service) ensureImportPlaylist(ctx context.Context, db *cache.DB, job *i
 	return id, nil
 }
 
-func (s *Service) addSongToImportPlaylist(ctx context.Context, unit importCommitUnit, job *importJob, songID string) error {
-	// The song has already been committed to the library when this runs. Keep
-	// the short playlist writes alive even if the import was cancelled while
-	// optional metadata such as artwork was still being fetched.
-	writeCtx := context.WithoutCancel(ctx)
-	playlistID, err := s.ensureImportPlaylist(writeCtx, unit.db, job)
-	if err != nil {
-		return err
-	}
-	if playlistID == "" || unit.db == nil {
-		return nil
-	}
-	if err := unit.db.WithTx(writeCtx, func(tx *sql.Tx) error { return addSongToPlaylistTx(writeCtx, tx, playlistID, songID) }); err != nil {
-		return err
-	}
-	if s.hooks.LibraryChanged != nil {
-		s.hooks.LibraryChanged("streaming-import-playlist")
-	}
-	return nil
-}
-
 func (s *Service) PlaylistLibraryID(ctx context.Context, sourceID, remotePlaylistID string) (*string, error) {
 	db, _, err := s.openLibraryDatabase()
 	if err != nil {
@@ -115,8 +94,4 @@ func addSongsToPlaylistTx(ctx context.Context, tx *sql.Tx, playlistID string, so
 	}
 	_, err := tx.ExecContext(ctx, `UPDATE playlists SET updated_at=? WHERE id=?`, now, playlistID)
 	return err
-}
-
-func addSongToPlaylistTx(ctx context.Context, tx *sql.Tx, playlistID, songID string) error {
-	return addSongsToPlaylistTx(ctx, tx, playlistID, []string{songID})
 }

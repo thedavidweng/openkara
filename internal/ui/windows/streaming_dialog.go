@@ -27,10 +27,9 @@ func importDecisionDialog(store *appstate.Store, signal *ui.Signal[*model.Import
 			if state := store.StreamingImport.Peek(); state != nil {
 				jobID = state.JobID
 			}
-			store.Run(tr(store, "library.decision.title"), func(ctx context.Context) error {
-				_, err := store.Services.Catalog.ResolveImportConflict(ctx, conflict.SourceID, jobID, overwrite)
-				return err
-			})
+			runValue(store, tr(store, "library.decision.title"), func(ctx context.Context) (model.StreamingImportProgress, error) {
+				return store.Services.Catalog.ResolveImportConflict(ctx, conflict.SourceID, jobID, overwrite)
+			}, func(progress model.StreamingImportProgress) { applyImportProgress(store, progress) })
 		}
 		title := tr(store, "library.decision.title")
 		panel.Label(title).Style(style.Width(470), style.MaxWidth(470), style.Padding(18), style.Gap(12), uikit.Dialog)

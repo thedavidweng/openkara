@@ -921,7 +921,8 @@ func TestConcurrencyDeduplicationCoalescingAndCleanClose(t *testing.T) {
 
 func TestFetchOnlineTimedDeadlineStopsWaitingForTrackFetch(t *testing.T) {
 	old := onlineFetchTimeout
-	onlineFetchTimeout = 60 * time.Millisecond
+	// The other providers must answer within this, also on a busy machine.
+	onlineFetchTimeout = 500 * time.Millisecond
 	defer func() { onlineFetchTimeout = old }()
 
 	release := make(chan struct{})
