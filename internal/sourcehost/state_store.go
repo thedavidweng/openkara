@@ -73,6 +73,7 @@ func (h *Host) load() error {
 	}
 	h.restoreRegistryCacheLocked()
 	h.retireNodeInstallsLocked()
+	h.repairRegistryIdentityLocked()
 	h.repairInstalledPackagesLocked(legacySlots)
 	h.activateStagedLocked()
 	if err := h.saveLocked(); err != nil {

@@ -256,7 +256,7 @@ func wireEvents(store *appstate.Store) {
 	if host := services.SourceHost; host != nil {
 		host.SetSignInHook(func(session model.StreamingSession) {
 			store.Dispatch(func() {
-				// Setting an equal session would restart every open search.
+				// An equal session must not rebuild the open source page.
 				if old, known := store.StreamingSessions.Peek()[session.SourceID]; !known || !reflect.DeepEqual(old, session) {
 					sessions := map[string]model.StreamingSession{}
 					for id, old := range store.StreamingSessions.Peek() {

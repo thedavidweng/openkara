@@ -260,6 +260,22 @@ func (h *Host) repairInstalledPackagesLocked(legacySlots map[string][]string) {
 	}
 }
 
+// repairRegistryIdentityLocked fills in the registry identity that some builds
+// left out of installed sources. Without it a source never finds its updates.
+func (h *Host) repairRegistryIdentityLocked() {
+	for sourceID, stored := range h.state.Sources {
+		identity, ok := strings.CutPrefix(stored.OwnerBinding, "registry:")
+		if !ok || stored.RegistryID != "" || stored.Active == nil {
+			continue
+		}
+		registryID, packageID, _ := strings.Cut(identity, "/")
+		if packageID == stored.Active.Manifest.PackageID {
+			stored.RegistryID, stored.PackageID = registryID, packageID
+			h.state.Sources[sourceID] = stored
+		}
+	}
+}
+
 // activateStagedLocked finishes an update that was waiting for idle when the
 // Tauri app shut down. Startup and data-root relocation are idle points in the
 // Go host, so keeping the staged record would freeze it as waiting forever.

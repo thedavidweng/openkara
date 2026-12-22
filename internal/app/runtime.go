@@ -337,6 +337,9 @@ func (r *Runtime) StartDeferredServices() {
 				}
 			}()
 		}
+		if r.Services != nil && r.Services.SourceHost != nil {
+			go r.Services.SourceHost.Maintain(r.ctx)
+		}
 		r.remote.TriggerSync()
 	})
 }

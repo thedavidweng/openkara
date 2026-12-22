@@ -693,7 +693,12 @@ func GlobalSearchView(store *appstate.Store) ui.Element {
 		})
 	}
 	ui.Watch(func() string {
-		return strings.TrimSpace(store.SearchQuery.Get()) + "\x00" + fmt.Sprint(store.StreamingSources.Get(), store.StreamingSessions.Get())
+		key := strings.TrimSpace(store.SearchQuery.Get())
+		for _, source := range store.StreamingSources.Get() {
+			session := store.StreamingSessions.Get()[source.SourceID]
+			key += fmt.Sprint("\x00", source.SourceID, sourceAllows(&source, "search", &session))
+		}
+		return key
 	}, func(_, _ string) {
 		query := strings.TrimSpace(store.SearchQuery.Peek())
 		states.Set(map[string]streamingSearchState{})
