@@ -3,10 +3,10 @@ package audio
 import "math"
 
 const (
-	wsolaHop            = 512
-	wsolaSearch         = 256
-	wsolaInputCapacity  = 2048
-	wsolaOutputCapacity = 2048
+	wsolaHop            = 1024
+	wsolaSearch         = 512
+	wsolaInputCapacity  = 4096
+	wsolaOutputCapacity = 4096
 )
 
 const (
@@ -41,7 +41,7 @@ type StereoSource func() (SourceInputKind, [2]float32)
 // PitchTempoProcessor is stereo WSOLA time-scale processing followed by cubic pitch resampling.
 type PitchTempoProcessor struct {
 	input        [wsolaInputCapacity][2]float32
-	inputMono    [1024]float32
+	inputMono    [wsolaInputCapacity]float32
 	searchMono   [wsolaSearch*2 + wsolaHop]float32
 	intermediate [wsolaOutputCapacity][2]float32
 	tail         [wsolaHop][2]float32
@@ -162,7 +162,7 @@ func (p *PitchTempoProcessor) grain(speed float64, source StereoSource) bool {
 		case SourceInputFrame:
 			index := int(p.consumed) & (wsolaInputCapacity - 1)
 			p.input[index] = frame
-			p.inputMono[int(p.consumed)&1023] = frame[0] + frame[1]
+			p.inputMono[index] = frame[0] + frame[1]
 			p.consumed++
 		case SourceInputStarved:
 			return false
@@ -201,7 +201,7 @@ func (p *PitchTempoProcessor) loadSearchWindow(low, high int) {
 		index := low + i
 		mono := float32(0)
 		if index >= 0 && index < consumed {
-			mono = p.inputMono[index&1023]
+			mono = p.inputMono[index&(wsolaInputCapacity-1)]
 		}
 		p.searchMono[i] = mono
 	}
