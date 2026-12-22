@@ -43,6 +43,7 @@ type Backend interface {
 	SetPitch(context.Context, int8) error
 	SetTempo(context.Context, float32) error
 	SetStemLevels(context.Context, model.StemLevels) error
+	SetPreviewStemLevel(context.Context, string, float32) error
 	Lyrics(context.Context, string) (model.LyricsDocument, error)
 	AdjustLyricsOffset(context.Context, string, int64, bool) error
 	MicrophoneState(context.Context) model.MicrophoneState
@@ -194,6 +195,12 @@ func (b *appBackend) SetTempo(ctx context.Context, rate float32) error {
 
 func (b *appBackend) SetStemLevels(ctx context.Context, levels model.StemLevels) error {
 	_, err := b.player.SetStemLevels(ctx, levels)
+	return err
+}
+
+func (b *appBackend) SetPreviewStemLevel(ctx context.Context, stemID string, level float32) error {
+	muted := false
+	_, err := b.player.SetPreviewStemState(ctx, stemID, &level, &muted)
 	return err
 }
 

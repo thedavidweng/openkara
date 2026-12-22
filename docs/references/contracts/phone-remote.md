@@ -123,8 +123,8 @@ Changing the permission does not rotate the guest link, token, cookies, or sessi
 | `now.positionMs` | number | Playback position in milliseconds |
 | `now.durationMs` | number | Duration in milliseconds, or zero when unknown |
 | `now.volume` | number | Output volume in `[0, 1]` |
-| `now.stems` | boolean | Whether separated stems are available |
-| `now.vocals` | number | Vocal stem level in `[0, 1]` |
+| `now.stems` | boolean | Whether separated stems or multitrack preview stems are available |
+| `now.vocals` | number | Vocal stem level in `[0, 1]`. For a multitrack preview, the loudest vocal stem |
 | `now.accompaniment` | number | Accompaniment level in `[0, 1]`. In four-stem mode it is the maximum of the drums, bass, and other levels. |
 | `now.pitch` | number | Pitch shift in semitones |
 | `now.tempo` | number | Tempo rate |

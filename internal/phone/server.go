@@ -752,6 +752,14 @@ func (s *phoneServer) handlePlayer(w http.ResponseWriter, r *http.Request) {
 			err = snapshotErr
 			break
 		}
+		if stems := snapshot.PreviewStems; len(stems) > 0 {
+			for i, level := range previewStemTargets(stems, *payload.Vocals, *payload.Accompaniment) {
+				if err = s.backend.SetPreviewStemLevel(r.Context(), stems[i].ID, level); err != nil {
+					break
+				}
+			}
+			break
+		}
 		levels := snapshot.StemVolumes
 		levels.Vocals = clampUnit(*payload.Vocals)
 		setAccompanimentValue(&levels, playbackStemMode(snapshot), clampUnit(*payload.Accompaniment))

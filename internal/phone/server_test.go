@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -187,6 +188,10 @@ func (f *fakeBackend) SetTempo(context.Context, float32) error {
 }
 func (f *fakeBackend) SetStemLevels(context.Context, model.StemLevels) error {
 	f.record("stems")
+	return nil
+}
+func (f *fakeBackend) SetPreviewStemLevel(_ context.Context, stemID string, level float32) error {
+	f.record(fmt.Sprintf("preview stem %s %.2f", stemID, level))
 	return nil
 }
 func (f *fakeBackend) Lyrics(context.Context, string) (model.LyricsDocument, error) {
@@ -618,6 +623,36 @@ func TestPhoneI18nKeysExist(t *testing.T) {
 		if !strings.Contains(body.Strings["phone.connect.tooManyTries_"+suffix], "{{count}}") {
 			t.Errorf("phone strings lack the Russian %s plural", suffix)
 		}
+	}
+}
+
+func TestPhoneStemLevelsControlPreviewStems(t *testing.T) {
+	server, backend := testServer(t)
+	backend.playback.HasStems = false
+	backend.playback.PreviewStems = []model.PreviewStemChannel{
+		{ID: "ins", Role: model.PreviewStemRoleAccompaniment, Volume: 1},
+		{ID: "lead", Role: model.PreviewStemRoleLeadVocal, Volume: 0.8},
+		{ID: "backing", Role: model.PreviewStemRoleBackingVocal, Volume: 0.4},
+	}
+	now := buildStateWithCache(context.Background(), backend, "en", false, &derivedLyricsCache{}).Now
+	if !now.Stems || now.Vocals != 0.8 || now.Accompaniment != 1 {
+		t.Fatalf("preview stem state = %+v", now)
+	}
+	client, cookies, err := pairClient(t, server, testToken)
+	if err != nil {
+		t.Fatal(err)
+	}
+	response, err := postJSON(client, server.URL+"/api/player", cookies, `{"action":"stems","vocals":0.4,"accompaniment":1}`, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	response.Body.Close()
+	if response.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d", response.StatusCode)
+	}
+	want := []string{"preview stem ins 1.00", "preview stem lead 0.40", "preview stem backing 0.20"}
+	if !slices.Equal(backend.calls, want) {
+		t.Fatalf("calls = %v, want %v", backend.calls, want)
 	}
 }
 
