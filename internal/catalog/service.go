@@ -11,14 +11,17 @@ import (
 	"time"
 
 	"github.com/thedavidweng/openkara/internal/config"
+	"github.com/thedavidweng/openkara/internal/credentials"
 	"github.com/thedavidweng/openkara/internal/model"
 	"github.com/thedavidweng/openkara/internal/sourcehost"
 )
 
 type Hooks struct {
-	ImportProgress func(model.StreamingImportEvent)
-	ImportComplete func(model.StreamingImportProgress)
-	LibraryChanged func(string)
+	ImportProgress  func(model.StreamingImportEvent)
+	ImportComplete  func(model.StreamingImportProgress)
+	LibraryChanged  func(string)
+	OfflineChanged  func(model.OfflineStatus)
+	OfflineComplete func(model.OfflineResult)
 }
 
 func (s *Service) SetHooks(hooks Hooks) { s.hooks = hooks }
@@ -49,13 +52,16 @@ type TrackImporter interface {
 }
 
 type Options struct {
-	DataRoot          string
-	ArtworkRoot       string
-	Source            SourceCaller
-	Host              SourceLister
-	MediaClient       MediaClientProvider
-	Library           TrackImporter
-	Config            *config.Manager
+	DataRoot    string
+	ArtworkRoot string
+	Source      SourceCaller
+	Host        SourceLister
+	MediaClient MediaClientProvider
+	Library     TrackImporter
+	Config      *config.Manager
+	// OfflineRoot holds the downloaded songs and Credentials their keys.
+	OfflineRoot       string
+	Credentials       credentials.Store
 	HTTP              *http.Client
 	AllowLoopbackHTTP bool
 	YouTubeFetch      func(ctx context.Context, url string) (string, error)
@@ -87,6 +93,7 @@ type Service struct {
 	trackOrder         *insertionOrderRing
 	jobs               map[string]*importJob
 	jobSeq             uint64
+	offline            offlineStore
 }
 
 type streamIdentity struct {
@@ -107,6 +114,12 @@ func New(opts Options) (*Service, error) {
 	}
 	if opts.ArtworkRoot == "" {
 		opts.ArtworkRoot = filepath.Join(opts.DataRoot, "artwork")
+	}
+	if opts.OfflineRoot == "" {
+		opts.OfflineRoot = filepath.Join(opts.DataRoot, config.OfflineSongsDirName)
+	}
+	if opts.Credentials == nil {
+		opts.Credentials = credentials.NewMemoryStore()
 	}
 	if err := os.MkdirAll(opts.DataRoot, 0o755); err != nil {
 		return nil, err
@@ -136,6 +149,7 @@ func New(opts Options) (*Service, error) {
 		libraryDBs: map[string]libraryDatabaseHandle{},
 		identities: map[catalogKey]streamIdentity{}, trackCache: map[catalogKey]model.StreamingTrack{}, trackOrder: newInsertionOrderRing(trackMetadataCapacity), jobs: map[string]*importJob{},
 	}
+	s.offline = offlineStore{root: opts.OfflineRoot, secrets: opts.Credentials, libraries: map[string]*offlineLibrary{}}
 	s.artwork = NewArtworkCache(opts.ArtworkRoot, 20000, artworkClient)
 	s.artwork.allowLoopback = opts.AllowLoopbackHTTP
 	return s, nil
@@ -172,6 +186,9 @@ func key(sourceID, remoteID string) catalogKey {
 }
 
 func (s *Service) Lyrics(ctx context.Context, sourceID, remoteTrackID string) (string, error) {
+	if lyrics, ok, err := s.offlineLyrics(sourceID, remoteTrackID); ok {
+		return lyrics, err
+	}
 	var answer struct {
 		Lyrics *struct {
 			Format string `json:"format"`

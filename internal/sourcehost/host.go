@@ -97,6 +97,7 @@ type Host struct {
 	credentials        credentials.Store
 	onSignIn           func(model.StreamingSession)
 	onSnapshot         func(model.StreamingSource)
+	accounts           AccountObserver
 	loopback           bool
 	state              hostState
 	runtimes           map[string]*pluginRuntime
@@ -142,9 +143,26 @@ func (h *Host) SetSignInHook(hook func(model.StreamingSession)) {
 	h.mu.Unlock()
 }
 
+// AccountObserver learns which account a source serves. It hears of a session
+// only when the source has checked it, not when the service was unreachable.
+type AccountObserver interface {
+	ObserveSession(model.StreamingSession)
+	SourceRemoved(sourceID string)
+}
+
+// SetAccountObserver must be called before the host serves any source.
+func (h *Host) SetAccountObserver(observer AccountObserver) { h.accounts = observer }
+
+func (h *Host) observeSession(session model.StreamingSession) {
+	if h.accounts != nil {
+		h.accounts.ObserveSession(session)
+	}
+}
+
 func (h *Host) SetSnapshotHook(hook func(model.StreamingSource)) { h.onSnapshot = hook }
 
 func (h *Host) publishSignIn(session model.StreamingSession) {
+	h.observeSession(session)
 	h.mu.RLock()
 	hook := h.onSignIn
 	h.mu.RUnlock()

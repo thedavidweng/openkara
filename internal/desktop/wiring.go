@@ -101,6 +101,9 @@ func wireEvents(store *appstate.Store) {
 				if services.AirPlay != nil {
 					services.AirPlay.ObservePlayback(ev)
 				}
+				if services.Catalog != nil {
+					services.Catalog.ObservePlayback(ev)
+				}
 				store.Dispatch(func() {
 					if !samePlaybackStructure(store.Playback.Peek(), ev.Snapshot) {
 						store.ApplyPlaybackSnapshot(ev.Snapshot)

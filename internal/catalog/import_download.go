@@ -37,6 +37,15 @@ type mediaResolution struct {
 	Media     *resolvedMedia          `json:"media"`
 	Container *model.PreviewContainer `json:"container"`
 	StemSpecs []model.PreviewStemSpec `json:"stems"`
+	// ReportAfterMS is how long an offline song must play to count as a play.
+	ReportAfterMS uint64 `json:"report_after_ms"`
+}
+
+func (r mediaResolution) refused() error {
+	if r.Refusal != nil && r.Refusal.Message != "" {
+		return errors.New(r.Refusal.Message)
+	}
+	return errors.New("preview refused")
 }
 
 func (s *Service) resolveMediaPurpose(ctx context.Context, sourceID, remoteID, purpose string) (mediaResolution, error) {
@@ -62,16 +71,18 @@ func sanitizeDownloadExtension(ext string) string {
 	return ext
 }
 
-func (s *Service) downloadMedia(ctx context.Context, job *importJob, track model.StreamingTrack, media resolvedMedia) (string, string, error) {
-	if media.URL == "" {
-		return "", "", errors.New("source returned an empty media URL")
+// transferMedia copies a media resource to dst, and calls progress after each
+// write with the bytes copied and the total, or -1 when that is unknown.
+func (s *Service) transferMedia(ctx context.Context, sourceID, rawURL string, headers map[string]string, limit int64, dst io.Writer, progress func(written, total int64)) error {
+	if rawURL == "" {
+		return errors.New("source returned an empty media URL")
 	}
-	if err := s.validateMediaRequest(job.sourceID, media.URL, media.Headers); err != nil {
-		return "", "", err
+	if err := s.validateMediaRequest(sourceID, rawURL, headers); err != nil {
+		return err
 	}
-	client, err := s.mediaClientFor(job.sourceID)
+	client, err := s.mediaClientFor(sourceID)
 	if err != nil {
-		return "", "", err
+		return err
 	}
 	// Downloads share the link, so only silence is bounded, never the total time.
 	stall := s.importStallTimeout()
@@ -81,22 +92,22 @@ func (s *Service) downloadMedia(ctx context.Context, job *importJob, track model
 	timer := time.AfterFunc(stall, func() { cancel(stalled) })
 	defer timer.Stop()
 	// fail reports why the transfer ended: the job, the stall timer or the transport.
-	fail := func(err error) (string, string, error) {
+	fail := func(err error) error {
 		if ctx.Err() != nil {
-			return "", "", ctx.Err()
+			return ctx.Err()
 		}
 		if context.Cause(downloadCtx) == stalled {
-			return "", "", stalled
+			return stalled
 		}
-		return "", "", err
+		return err
 	}
 	bodyClient := *client
 	bodyClient.Timeout = 0
-	req, err := http.NewRequestWithContext(downloadCtx, http.MethodGet, media.URL, nil)
+	req, err := http.NewRequestWithContext(downloadCtx, http.MethodGet, rawURL, nil)
 	if err != nil {
-		return "", "", err
+		return err
 	}
-	for name, value := range media.Headers {
+	for name, value := range headers {
 		req.Header.Set(name, value)
 	}
 	res, err := bodyClient.Do(req)
@@ -106,54 +117,55 @@ func (s *Service) downloadMedia(ctx context.Context, job *importJob, track model
 	timer.Reset(stall)
 	defer res.Body.Close()
 	if res.StatusCode < 200 || res.StatusCode >= 300 {
-		return "", "", errors.New("media upstream returned " + res.Status)
+		return errors.New("media upstream returned " + res.Status)
 	}
-	ext := sanitizeDownloadExtension(media.FileExtension)
-	file, err := os.CreateTemp("", "openkara-stream-*."+ext)
-	if err != nil {
-		return "", "", err
-	}
-	path := file.Name()
-	keepFile := false
-	defer func() {
-		if !keepFile {
-			_ = file.Close()
-			_ = os.Remove(path)
-		}
-	}()
-	hash, written, total, lastPercent := sha256.New(), int64(0), res.ContentLength, -1
+	written := int64(0)
 	buf := make([]byte, 128*1024)
 	for {
 		n, readErr := res.Body.Read(buf)
 		if n > 0 {
-			if _, err := file.Write(buf[:n]); err != nil {
-				return "", "", err
+			if _, err := dst.Write(buf[:n]); err != nil {
+				return err
 			}
-			hash.Write(buf[:n])
 			written += int64(n)
-			if written > 1024<<20 {
-				return "", "", errors.New("downloaded media exceeds 1 GiB")
+			if written > limit {
+				return fmt.Errorf("downloaded media exceeds %d MiB", limit>>20)
 			}
-			if total > 0 {
-				if percent := int(written * 100 / total); percent != lastPercent {
-					lastPercent = percent
-					p := uint8(min(100, percent))
-					s.report(job, track, model.StreamingImportTrackState{Kind: "downloading", Percent: &p})
-				}
+			if progress != nil {
+				progress(written, res.ContentLength)
 			}
 			timer.Reset(stall)
 		}
 		if readErr == io.EOF {
-			break
+			return nil
 		}
 		if readErr != nil {
 			return fail(readErr)
 		}
 	}
-	if err := file.Close(); err != nil {
+}
+
+func (s *Service) downloadMedia(ctx context.Context, job *importJob, track model.StreamingTrack, media resolvedMedia) (string, string, error) {
+	file, err := os.CreateTemp("", "openkara-stream-*."+sanitizeDownloadExtension(media.FileExtension))
+	if err != nil {
 		return "", "", err
 	}
-	keepFile = true
+	path := file.Name()
+	hash, lastPercent := sha256.New(), -1
+	err = s.transferMedia(ctx, job.sourceID, media.URL, media.Headers, 1024<<20, io.MultiWriter(file, hash), func(written, total int64) {
+		if total <= 0 {
+			return
+		}
+		if percent := int(written * 100 / total); percent != lastPercent {
+			lastPercent = percent
+			p := uint8(min(100, percent))
+			s.report(job, track, model.StreamingImportTrackState{Kind: "downloading", Percent: &p})
+		}
+	})
+	if err = errors.Join(err, file.Close()); err != nil {
+		_ = os.Remove(path)
+		return "", "", err
+	}
 	return path, hex.EncodeToString(hash.Sum(nil)), nil
 }
 

@@ -436,6 +436,9 @@ func (h *Host) RemoveSource(ctx context.Context, sourceID string) error {
 		runtime.abort()
 	}
 	_ = h.credentials.Delete("openkara-streaming", sourceID)
+	if h.accounts != nil {
+		h.accounts.SourceRemoved(sourceID)
+	}
 	return h.saveLocked()
 }
 
