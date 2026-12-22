@@ -83,7 +83,7 @@ OpenKara 0.21 and later can play the KaraFun catalog through the official `karaf
 
 Search the KaraFun catalog, or browse **Playlists** and **Liked songs**. Playlists are grouped into your own setlists, charts, featured playlists, and genres. Song lists show the original key, the release year, and which songs are duets. Use the heart to add a song to your KaraFun favorites or remove it, and right-click a song to see similar ones. Your setlists are read-only here.
 
-Press **Play** to start a song and open its lyrics. Choose KaraFun in the sidebar to return to the list where you left it. This source does not offer import, so playback creates no library song or playlist and keeps no permanent copy. Temporary files are removed when playback ends or source work stops. Songs without full playback rights are refused, including tracks for which KaraFun provides only a trial clip.
+Press **Play** to start a song and open its lyrics. To return to the list where you left it, select the **KaraFun** button at the top left of the lyrics or press `Esc`. This source does not offer import, so playback creates no library song or playlist and keeps no permanent copy. Temporary files are removed when playback ends or source work stops. Songs without full playback rights are refused, including tracks for which KaraFun provides only a trial clip.
 
 The **Vocals, key and tempo** button in the playback bar opens one panel for the whole sound of a song:
 

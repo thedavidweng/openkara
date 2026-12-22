@@ -311,6 +311,7 @@
     "separateToAdjust": "Vokal ve eşliği ayarlamak için bu şarkıyı ayırın"
   },
   "lyrics": {
+    "backToSource": "{{name}} sayfasına dön",
     "instrumentalBreak": "Enstrümantal bölüm",
     "noLyrics": "Bu parça için söz yok",
     "addLyrics": "Söz Ekle",

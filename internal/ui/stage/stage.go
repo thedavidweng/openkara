@@ -178,6 +178,9 @@ func playbackStage(store *appstate.Store, youtubeSlot func() ui.Element, audienc
 				lyricsStage(store, theme, audience)
 			}
 		})
+		if !audience {
+			backToSourceButton(store, theme)
+		}
 	})
 	return root
 }

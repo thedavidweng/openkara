@@ -312,6 +312,7 @@
     "separateToAdjust": "Separe esta música para ajustar o vocal e o acompanhamento"
   },
   "lyrics": {
+    "backToSource": "Voltar para {{name}}",
     "instrumentalBreak": "Trecho instrumental",
     "noLyrics": "Nenhuma letra disponível para esta faixa",
     "addLyrics": "Adicionar letra",
