@@ -50,7 +50,7 @@ func TestPitchAndTempoKeepTonesClean(t *testing.T) {
 			for _, v := range left {
 				warble += v * v
 			}
-			if db := 10 * math.Log10(signal/warble); db < 25 {
+			if db := 10 * math.Log10(signal/warble); !(db >= 25) { // also fails on NaN, which silence gives
 				t.Errorf("%.0f Hz at %+d st, %.2fx: warble is only %.1f dB below the tone", tone, change.semitones, change.tempo, db)
 			}
 		}

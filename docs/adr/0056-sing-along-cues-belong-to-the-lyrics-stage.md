@@ -14,8 +14,9 @@ apps. The catalog gives sources only word timings and the singer of each line.
 ## Decision
 
 Draw these cues in the OpenKara lyrics stage from timing data in TTML. Do not
-copy or embed the KaraFun picture. Any TTML or LYS lyrics get the cues, and
-the audience window and AirPlay get them from the same stage.
+copy or embed the KaraFun picture. Any TTML lyrics get the cues. LYS lyrics get all but
+the singer cues, because they do not name singers. The audience window and
+AirPlay get the cues from the same stage.
 
 - `LyricLine.EndMS` keeps the end of a line. Every line that is being sung is
   active. Lines that overlap for at least half of the shorter one scroll as one.

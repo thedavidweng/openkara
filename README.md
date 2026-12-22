@@ -57,7 +57,7 @@ So my no-compromise solution was born: OpenKara uses open-source AI to separate 
 - **Remote Repositories**: Connect Google Drive, Dropbox, or WebDAV libraries. Refresh, publish, and reauthorize without losing local state.
 - **Saved Playlists & Singer Rotation**: Create playlists, assign singers with round-robin queue rotation, and filter the queue by singer.
 - **Synced Lyrics**: Load timed lyrics from Online Lyrics Sources, embedded tags, or sidecar `.lrc` files.
-- **Duets & Interludes**: Each singer has a color, lines sung at the same time light up together, and a bar shows how long an intro or interlude lasts.
+- **Duets & Interludes**: Each singer has a color, lines sung at the same time light up together, and a bar shows how long an intro or interlude lasts. In `.lrc` files, an interlude needs a timed blank line.
 - **Lyrics Romanization**: Automatic romanization for 13 languages including Mandarin, Cantonese, Japanese, Korean, and more. Per-song language override.
 - **CD+G Sidecars**: Render same-name `.cdg` graphics during fullscreen playback when a track includes them.
 - **AirPlay Casting**: Cast karaoke playback to AirPlay-compatible devices with audience streaming.

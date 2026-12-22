@@ -53,6 +53,7 @@ func TestLyricTimelineActiveRows(t *testing.T) {
 		position int64
 		want     []string
 	}{
+		{"a third line under the longest of two", []model.LyricLine{timedLine(1000, 2000, "short", singer1), timedLine(1000, 6000, "long", singer2), timedLine(3000, 4000, "next", singer1)}, 4500, []string{"next", "long"}},
 		{"before the first line", untimed, 999, nil},
 		{"a line without an end lasts until the next", untimed, 2999, []string{"a"}},
 		{"lines at the same time light together", untimed, 3500, []string{"b", "b2"}},
@@ -111,10 +112,13 @@ func duetTester(t *testing.T, positionMS uint64, alignment config.LyricsAlignmen
 		start := uint64(12000 + i*3000)
 		lines = append(lines, timedLine(start, start+2000, fmt.Sprintf("first %d", i), singer1), timedLine(start, start+2000, fmt.Sprintf("second %d", i), singer2))
 	}
-	store.Lyrics.Set(&model.LyricsDocument{SongID: "duet", Timing: model.LyricsTimingWord, Lines: lines})
 	tt := ui.NewTester(func() { lyricsPanel(store, audience) }, 760, 480)
 	t.Cleanup(tt.Close)
 	tt.SetReduceMotion(true)
+	// Lyrics arrive after the panel has its size, as they do in the app.
+	tt.Frame()
+	tt.Frame()
+	store.Lyrics.Set(&model.LyricsDocument{SongID: "duet", Timing: model.LyricsTimingWord, Lines: lines})
 	for range 60 {
 		tt.Frame()
 	}

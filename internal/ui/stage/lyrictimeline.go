@@ -54,9 +54,14 @@ func newLyricTimeline(lines []model.LyricLine) lyricTimeline {
 		t.rows = append(t.rows, lyricRow{line: i, start: start, end: ends[i]})
 	}
 	for first := 0; first < len(t.rows); {
-		last := first
-		for last+1 < len(t.rows) && t.rows[first].sungTogether(t.rows[last+1]) {
+		// Comparing with the longest row, not with any, keeps a round in
+		// which the singers always overlap from becoming one group.
+		last, longest := first, t.rows[first]
+		for last+1 < len(t.rows) && longest.sungTogether(t.rows[last+1]) {
 			last++
+			if row := t.rows[last]; row.end-row.start > longest.end-longest.start {
+				longest = row
+			}
 		}
 		// The first singer's lines stay above the second's through the song.
 		slices.SortStableFunc(t.rows[first:last+1], func(a, b lyricRow) int {
