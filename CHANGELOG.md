@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [0.28.1](https://github.com/thedavidweng/openkara/compare/v0.28.0...v0.28.1) (2026-12-22)
+
+
+### Bug Fixes
+
+* load the separation engine in signed macOS builds and show its state ([#883](https://github.com/thedavidweng/openkara/issues/883)) ([3190728](https://github.com/thedavidweng/openkara/commit/31907287eaec782a88b309016f5250b428006c25))
+
 ## [0.28.0](https://github.com/thedavidweng/openkara/compare/v0.27.0...v0.28.0) (2026-12-21)
 
 
