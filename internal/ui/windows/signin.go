@@ -448,6 +448,9 @@ func SignInChallengeView(store *appstate.Store, manager *SignInManager) ui.Eleme
 				if text := firstNonEmpty(challenge.Text, challenge.Content); text != "" {
 					ui.Text(text).Style(style.TextColor(theme.Text), style.FontSize(13), style.TextAlign(style.Center), style.Wrap(true))
 				}
+				if challenge.VerificationURI != "" && validHTTPSURL(challenge.Content) {
+					ui.Link(tr(store, "catalog.streaming.signInInBrowser"), challenge.Content).Style(style.FontSize(13))
+				}
 				if store.Services != nil && store.Services.SourceHost != nil {
 					startSignInPolling(store, store.Services.SourceHost, *challenge)
 				}

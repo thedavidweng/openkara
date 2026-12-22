@@ -674,6 +674,28 @@ func TestQRBitmapAndSignInView(t *testing.T) {
 	tester.Close()
 }
 
+func TestQRSignInOffersTheBrowserOnlyForAVerificationPage(t *testing.T) {
+	const page = "https://service.example/connect?code=ABCD"
+	store, _ := newTestStore(nil)
+	challenge := model.SignInChallenge{SourceID: "source", Challenge: "one", Kind: model.SignInChallengeQR, Content: page}
+	store.ActiveSignInChallenge.Set(&challenge)
+	tester := ui.NewTester(func() { SignInChallengeView(store, nil) }, 500, 500)
+	defer tester.Close()
+	if tester.HasText("Sign in with your browser") {
+		t.Fatal("a QR code meant for a phone app offers the browser")
+	}
+	challenge.VerificationURI = "https://service.example/connect"
+	next := challenge
+	store.ActiveSignInChallenge.Set(&next)
+	tester.Frame()
+	if err := tester.Click("Sign in with your browser"); err != nil {
+		t.Fatal(err)
+	}
+	if got := tester.OpenedURLs(); len(got) != 1 || got[0] != page {
+		t.Fatalf("opened %v, want %s", got, page)
+	}
+}
+
 func TestCookieGroupsAndCompletion(t *testing.T) {
 	groups := cookieGroups([]any{"SESSION", []any{"uin", "wxuin"}})
 	if len(groups) != 2 || len(groups[1]) != 2 {

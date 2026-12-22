@@ -139,7 +139,7 @@ export default {
   storeTest() { openkara.storage.set('k','v'); return {value: openkara.storage.get('k'), keys: openkara.storage.keys()}; },
   fetchTest() { return openkara.request({url: params0, responseType:'json'}); },
   'session.restore'(params) { if (!params.credentials || params.credentials.opaque_session !== 'fixture-verified') throw new Error('expired'); return {state:'signed_in',account:{id:'a',display_name:'Alice'}}; },
-  'auth.start'(params) { return {challenge:'c1', expires_at:new Date(Date.now()+10000).toISOString(), poll_after_ms:1, presentation:{kind:'qr',content:'approve-me',text:'scan'}}; },
+  'auth.start'(params) { return {challenge:'c1', expires_at:new Date(Date.now()+10000).toISOString(), poll_after_ms:1, presentation:{kind:'qr',content:'approve-me',text:'scan',verification_uri:'https://service.example/connect'}}; },
   'auth.poll'(params) { return {state:'complete', session:{state:'signed_in',account:{id:'a',display_name:'Alice'}}, credentials:{token:'secret'}}; },
   'auth.cancel'(params) { return {state:'cancelled'}; },
   'auth.sign_out'(params) { openkara.storage.remove('k'); return {state:'signed_out',account:null}; }
@@ -212,7 +212,7 @@ func TestSignInFlowAndSourceListing(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if challenge.Kind != model.SignInChallengeQR || challenge.Content != "approve-me" {
+	if challenge.Kind != model.SignInChallengeQR || challenge.Content != "approve-me" || challenge.VerificationURI != "https://service.example/connect" {
 		t.Fatalf("bad challenge %+v", challenge)
 	}
 	poll, err := h.PollSignIn(ctx, "fixture", challenge.Challenge)

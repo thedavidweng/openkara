@@ -1182,6 +1182,7 @@
       "previewHint": "Anteprima in streaming. Importa il brano per cantare, separare le voci o aggiungere i testi.",
       "importLoaded": "Importa i brani caricati",
       "scanCode": "Scansiona il codice per accedere",
+      "signInInBrowser": "Accedi dal browser",
       "unavailable": "Sorgente non disponibile. Puoi gestirla nelle Preferenze.",
       "noOperations": "Questa sorgente non consente di sfogliare i contenuti.",
       "signedIn": "Accesso effettuato",

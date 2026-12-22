@@ -127,6 +127,7 @@
       "previewHint": "Streaming preview. Import the song to sing along, separate vocals or add lyrics.",
       "importLoaded": "Import loaded songs",
       "scanCode": "Scan to sign in",
+      "signInInBrowser": "Sign in with your browser",
       "unavailable": "Source unavailable. Open Preferences to manage it.",
       "noOperations": "This source has no supported browsing operations.",
       "signedIn": "Signed in",

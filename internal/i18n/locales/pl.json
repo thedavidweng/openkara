@@ -1187,6 +1187,7 @@
       "previewHint": "Podgląd ze streamingu. Zaimportuj utwór, aby śpiewać, oddzielić wokal lub dodać tekst.",
       "importLoaded": "Importuj wczytane utwory",
       "scanCode": "Zeskanuj kod, aby się zalogować",
+      "signInInBrowser": "Zaloguj się w przeglądarce",
       "unavailable": "Źródło jest niedostępne. Możesz nim zarządzać w Preferencjach.",
       "noOperations": "Nie można przeglądać zawartości tego źródła.",
       "signedIn": "Zalogowano",

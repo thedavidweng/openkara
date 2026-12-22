@@ -128,6 +128,8 @@ type SignInChallenge struct {
 	Kind        SignInChallengeKind `json:"kind"`
 	Content     string              `json:"content,omitempty"`
 	Text        string              `json:"text,omitempty"`
+	// VerificationURI is set when Content is a page a browser can finish the sign-in on.
+	VerificationURI string `json:"verification_uri,omitempty"`
 }
 
 type AuthPollState string

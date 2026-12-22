@@ -77,7 +77,7 @@ OpenKara 0.21 and later can play the KaraFun catalog through the official `karaf
 
 1. Open **Preferences → Online Sources**. Under **Streaming Sources**, select **Discover**, review the package access, and install **KaraFun**. The official Source Registry is already included.
 2. Open **Installed** and enable KaraFun. New installations start disabled.
-3. Open KaraFun in the catalog and choose **Sign in**. Scan the QR code, then approve the connection in a browser where you are signed in to KaraFun. OpenKara restores the session after a restart.
+3. Open KaraFun in the catalog and choose **Sign in**. Scan the QR code, or choose **Sign in with your browser** if you have no phone at hand. Sign in on the KaraFun page with your email and password, then approve the connection. OpenKara restores the session after a restart.
 
 ### Browse and sing
 
