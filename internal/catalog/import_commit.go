@@ -250,11 +250,11 @@ func (s *Service) commitBatch(ctx context.Context, job *importJob, batch []fetch
 			committed = append(committed, item)
 		}
 	}
-	if len(committed) == 0 {
-		return errors.Join(importErr, firstFailure)
+	if len(committed) > 0 {
+		s.finishCommittedBatch(ctx, job, committed)
 	}
-	s.finishCommittedBatch(ctx, job, committed)
-	return importErr
+	// Like a failed download, a song the library refuses ends the import.
+	return errors.Join(importErr, firstFailure)
 }
 
 func (s *Service) finishCommittedBatch(ctx context.Context, job *importJob, committed []fetchedImportTrack) {

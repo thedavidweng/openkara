@@ -168,3 +168,26 @@ func TestRepeatedConflictAnswerIsRefused(t *testing.T) {
 		t.Fatalf("the next conflict was not left for the user: %+v err=%v", result.progress, result.err)
 	}
 }
+
+type refusingLibrary struct {
+	*librarylib.Service
+}
+
+func (l *refusingLibrary) ImportSongs(ctx context.Context, paths []string, options model.ImportSongsOptions) (model.ImportSongsResult, error) {
+	refused := paths[len(paths)-1]
+	result, err := l.Service.ImportSongs(ctx, paths[:len(paths)-1], options)
+	result.Failed = append(result.Failed, model.ImportFailure{Path: refused, Error: &model.CommandError{Message: "disk error"}})
+	return result, err
+}
+
+func TestSongRefusedByLibraryEndsImportAndKeepsItsBatch(t *testing.T) {
+	f := newPipelineFixture(t, importCommitBatchSize+4, nil, Options{})
+	f.service.library = &refusingLibrary{Service: f.library}
+	progress, err := f.importPlaylist()
+	if err == nil {
+		t.Fatal("import went on after the library refused a song")
+	}
+	if len(progress.ImportedSongIDs) < importCommitBatchSize-1 || len(progress.Failed) == 0 {
+		t.Fatalf("imported=%d failed=%d", len(progress.ImportedSongIDs), len(progress.Failed))
+	}
+}
