@@ -1182,6 +1182,7 @@
       "previewHint": "Aperçu en streaming. Importez le morceau pour chanter, séparer les voix ou ajouter des paroles.",
       "importLoaded": "Importer les titres chargés",
       "scanCode": "Scannez le code pour vous connecter",
+      "signInInBrowser": "Se connecter dans le navigateur",
       "unavailable": "Source indisponible. Vous pouvez la gérer dans les Préférences.",
       "noOperations": "Vous ne pouvez pas parcourir le catalogue de cette source.",
       "signedIn": "Compte connecté",

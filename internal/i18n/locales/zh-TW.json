@@ -1172,6 +1172,7 @@
       "previewHint": "線上試聽。匯入歌曲後即可演唱、分離人聲或新增歌詞。",
       "importLoaded": "匯入已載入的歌曲",
       "scanCode": "掃描 QR 碼登入",
+      "signInInBrowser": "在瀏覽器中登入",
       "unavailable": "音源無法使用，可在偏好設定中管理。",
       "noOperations": "此音源不支援瀏覽。",
       "signedIn": "已登入",

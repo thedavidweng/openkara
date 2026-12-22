@@ -1177,6 +1177,7 @@
       "previewHint": "Akış önizlemesi. Şarkıyı söylemek, vokali ayırmak veya söz eklemek için içe aktarın.",
       "importLoaded": "Yüklenen şarkıları aktar",
       "scanCode": "Oturum açmak için kodu tarayın",
+      "signInInBrowser": "Tarayıcıda oturum aç",
       "unavailable": "Kaynak kullanılamıyor. Tercihler'den yönetebilirsiniz.",
       "noOperations": "Bu kaynakta şarkılara göz atılamıyor.",
       "signedIn": "Oturum açık",

@@ -1172,6 +1172,7 @@
       "previewHint": "Pratinjau streaming. Impor lagu untuk bernyanyi, memisahkan vokal, atau menambah lirik.",
       "importLoaded": "Impor lagu yang sudah dimuat",
       "scanCode": "Pindai untuk masuk",
+      "signInInBrowser": "Masuk lewat browser",
       "unavailable": "Sumber tidak tersedia. Kelola di Preferensi.",
       "noOperations": "Isi sumber ini tidak dapat dijelajahi.",
       "signedIn": "Sudah masuk",

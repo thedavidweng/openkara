@@ -1172,6 +1172,7 @@
       "previewHint": "Nghe thử trực tuyến. Hãy nhập bài hát để hát, tách giọng hoặc thêm lời.",
       "importLoaded": "Nhập các bài đã tải",
       "scanCode": "Quét mã để đăng nhập",
+      "signInInBrowser": "Đăng nhập bằng trình duyệt",
       "unavailable": "Nguồn không khả dụng. Bạn có thể quản lý trong Tùy chọn.",
       "noOperations": "Nguồn này không hỗ trợ duyệt bài hát.",
       "signedIn": "Đã đăng nhập",

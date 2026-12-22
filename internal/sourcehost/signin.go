@@ -58,9 +58,10 @@ type pluginAuthStart struct {
 	ExpiresAt    string  `json:"expires_at"`
 	PollAfterMS  *uint32 `json:"poll_after_ms"`
 	Presentation struct {
-		Kind    string `json:"kind"`
-		Content string `json:"content"`
-		Text    string `json:"text"`
+		Kind            string `json:"kind"`
+		Content         string `json:"content"`
+		Text            string `json:"text"`
+		VerificationURI string `json:"verification_uri"`
 	} `json:"presentation"`
 }
 
@@ -143,7 +144,7 @@ func (h *Host) BeginSignIn(ctx context.Context, sourceID string) (model.SignInCh
 	case "qr":
 		kind = model.SignInChallengeQR
 	}
-	return model.SignInChallenge{SourceID: sourceID, Challenge: started.Challenge, ExpiresAt: started.ExpiresAt, PollAfterMS: started.PollAfterMS, Kind: kind, Content: started.Presentation.Content, Text: started.Presentation.Text}, nil
+	return model.SignInChallenge{SourceID: sourceID, Challenge: started.Challenge, ExpiresAt: started.ExpiresAt, PollAfterMS: started.PollAfterMS, Kind: kind, Content: started.Presentation.Content, Text: started.Presentation.Text, VerificationURI: started.Presentation.VerificationURI}, nil
 }
 
 func (h *Host) checkSignInChallengeLocked(key signInChallengeKey, inst sourceInstance) error {

@@ -243,7 +243,9 @@ poll_after_ms, presentation}`. Presentation is either `{kind:"qr",
 content:"opaque text to encode as QR", text:"plain instructions"}` or
 `{kind:"text", text:"plain instructions"}`. The host generates the QR image
 from the content and renders the text as text, never as markup, script, or
-an automatic navigation. `auth.poll {challenge}` returns one of:
+an automatic navigation. A QR presentation can add `verification_uri` when its
+content is an HTTPS page where a browser can finish the sign-in. The host then
+offers a link that opens the content in the default browser. `auth.poll {challenge}` returns one of:
 
 - `{state:"pending", poll_after_ms}`;
 - `{state:"complete", session, credentials}` after verification;

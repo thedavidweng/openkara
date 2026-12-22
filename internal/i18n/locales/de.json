@@ -1177,6 +1177,7 @@
       "previewHint": "Streaming-Vorschau. Importiere den Song, um mitzusingen, Gesang zu trennen oder Texte hinzuzufügen.",
       "importLoaded": "Geladene Titel importieren",
       "scanCode": "Code zur Anmeldung scannen",
+      "signInInBrowser": "Im Browser anmelden",
       "unavailable": "Quelle nicht verfügbar. Sie können sie in den Einstellungen verwalten.",
       "noOperations": "Diese Quelle lässt sich nicht durchsuchen.",
       "signedIn": "Angemeldet",

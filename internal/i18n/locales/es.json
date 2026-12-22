@@ -1182,6 +1182,7 @@
       "previewHint": "Vista previa en streaming. Importa la canción para cantar, separar voces o añadir letras.",
       "importLoaded": "Importar canciones cargadas",
       "scanCode": "Escanea el código para iniciar sesión",
+      "signInInBrowser": "Iniciar sesión en el navegador",
       "unavailable": "Fuente no disponible. Puedes gestionarla en Preferencias.",
       "noOperations": "Esta fuente no se puede explorar.",
       "signedIn": "Sesión iniciada",

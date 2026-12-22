@@ -1219,6 +1219,7 @@
       "previewHint": "在线试听。导入歌曲后即可演唱、分离人声或添加歌词。",
       "importLoaded": "导入已加载的歌曲",
       "scanCode": "扫码登录",
+      "signInInBrowser": "在浏览器中登录",
       "unavailable": "音源不可用，可在偏好设置中管理。",
       "noOperations": "此音源不支持浏览。",
       "signedIn": "已登录",
