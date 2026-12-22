@@ -329,7 +329,7 @@ func (s *Service) DownloadOffline(sourceID string, trackIDs []string) (left int,
 		if status.Songs[id] != "" {
 			continue
 		}
-		if !library.index.usable() || len(status.Songs) >= status.Limit {
+		if len(status.Songs) >= status.Limit {
 			left++
 			continue
 		}
