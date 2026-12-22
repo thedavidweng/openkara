@@ -648,14 +648,13 @@
       "download": "Downloaden",
       "highQuality": "Hogere kwaliteit",
       "standard": "Standaard",
-      "model": "Scheidingsmodel",
-      "runtimeRequired": "Scheidingsmodule vereist voor AI-sporenscheiding."
+      "model": "Scheidingsmodel"
     },
     "runtime": {
       "label": "Scheidingsmodule",
       "installButton": "Installeren",
       "downloading": "Scheidingsmodule downloaden…",
-      "corrupt": "De geïnstalleerde scheidingsmodule is beschadigd. Installeer opnieuw om modeldownloads mogelijk te maken.",
+      "corrupt": "De geïnstalleerde scheidingsmodule is beschadigd. Installeer deze opnieuw.",
       "statusReady": "Geïnstalleerd en klaar.",
       "statusMissing": "Niet geïnstalleerd.",
       "downloadFailed": "De download van de scheidingsmodule is mislukt. Controleer je verbinding en probeer het opnieuw.",
@@ -684,18 +683,10 @@
         "installingRuntime": "Scheidingsmodule installeren…",
         "checkingCompatibility": "Compatibiliteit van de scheidingsmodule controleren…",
         "activatingRuntime": "Scheidingsmodule activeren…",
-        "installFailed": "Installatie van de scheidingsmodule mislukt: {{error}}",
-        "installFailedHint": "De download is voltooid, maar de installatie is mislukt. Opnieuw proberen is veilig.",
-        "loadFailed": "De scheidingsmodule kon niet worden geladen: {{error}}",
-        "loadFailedHint": "De module is gedownload, maar kan niet worden geladen. Bekijk de foutdetails.",
-        "downloadFailed": "Download van de scheidingsmodule mislukt: {{error}}",
-        "downloadFailedHint": "Controleer je verbinding en probeer de download opnieuw.",
         "retryDownload": "Opnieuw",
         "runtimeRequired": "Scheidingsmodule vereist voor AI-sporenscheiding.",
         "runtimeRequiredHint": "Deze wordt automatisch gedownload wanneer je voor het eerst een nummer scheidt."
       },
-      "updates": "Scheidingsmodule-updates",
-      "updatesDescription": "Controleer op een nieuwere scheidingsmodule.",
       "runtime": "Scheidingsmodule",
       "restartButton": "Opnieuw opstarten om toe te passen",
       "description": "De runtimebibliotheek die AI-sporenscheiding aandrijft.",
@@ -921,7 +912,7 @@
     "modelUpdate": {
       "checkButton": "Controleren op updates",
       "checking": "Controleren op updates...",
-      "upToDate": "Alle modellen zijn up-to-date.",
+      "upToDate": "De gedownloade modellen zijn up-to-date.",
       "checkFailed": "Controle op updates mislukt.",
       "updateAvailable": "Update voor {{variant}} beschikbaar ({{version}})",
       "updateButton": "Bijwerken",
@@ -982,7 +973,6 @@
       "conflictKeepComputer": "Wijzigingen op deze computer behouden",
       "conflictUseOther": "Bibliotheek van het andere apparaat gebruiken"
     },
-    "advanced": "Geavanceerd",
     "general": {
       "label": "Taal en weergave",
       "reporting": "Wil je een probleem melden? Kopieer deze gegevens naar je melding."
@@ -1015,7 +1005,6 @@
   },
   "bootstrap": {
     "modelRequired": "AI-scheidingsmodel vereist voor de karaokemodus.",
-    "downloadingBackground": "Op de achtergrond downloaden...",
     "downloadingModel": "AI-model downloaden...",
     "outdatedModel": "Het geïnstalleerde scheidingsmodel komt uit een oudere versie van OpenKara en kan niet worden gebruikt.",
     "outdatedModelHint": "Open Instellingen → Gevarenzone, verwijder het model en download het daarna opnieuw.",

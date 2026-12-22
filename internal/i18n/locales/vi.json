@@ -647,14 +647,13 @@
       "download": "Tải xuống",
       "highQuality": "Chất lượng cao hơn",
       "standard": "Tiêu chuẩn",
-      "model": "Mô hình",
-      "runtimeRequired": "Cần Bộ tách bè để tách bè bằng AI."
+      "model": "Mô hình"
     },
     "runtime": {
       "label": "Bộ tách bè",
       "installButton": "Cài đặt",
       "downloading": "Đang tải xuống bộ tách bè…",
-      "corrupt": "Bộ tách bè đã cài bị hỏng. Hãy cài lại để bật tải mô hình.",
+      "corrupt": "Bộ tách bè đã cài bị hỏng. Hãy cài lại.",
       "statusReady": "Đã cài đặt và sẵn sàng.",
       "statusMissing": "Chưa cài đặt.",
       "downloadFailed": "Tải bộ tách bè thất bại. Hãy kiểm tra kết nối rồi thử lại.",
@@ -683,18 +682,10 @@
         "installingRuntime": "Đang cài đặt bộ tách bè…",
         "checkingCompatibility": "Đang kiểm tra tính tương thích của bộ tách bè…",
         "activatingRuntime": "Đang kích hoạt bộ tách bè…",
-        "installFailed": "Cài đặt bộ tách bè thất bại: {{error}}",
-        "installFailedHint": "Đã tải xong nhưng cài đặt thất bại. Thử lại vẫn an toàn.",
-        "loadFailed": "Không thể nạp bộ tách bè: {{error}}",
-        "loadFailedHint": "Bộ tách đã được tải nhưng không thể nạp. Hãy xem chi tiết lỗi.",
-        "downloadFailed": "Tải bộ tách bè thất bại: {{error}}",
-        "downloadFailedHint": "Hãy kiểm tra kết nối, rồi thử tải lại.",
         "retryDownload": "Thử lại",
         "runtimeRequired": "Cần Bộ tách bè để tách bè bằng AI.",
         "runtimeRequiredHint": "Nó tự động tải xuống trong lần đầu bạn tách một bài hát."
       },
-      "updates": "Cập nhật bộ tách bè",
-      "updatesDescription": "Kiểm tra bộ tách bè mới hơn.",
       "runtime": "Bộ tách bè",
       "restartButton": "Khởi động lại để áp dụng",
       "description": "Thư viện runtime vận hành việc tách bè bằng AI.",
@@ -919,7 +910,7 @@
     "modelUpdate": {
       "checkButton": "Kiểm tra cập nhật",
       "checking": "Đang kiểm tra cập nhật...",
-      "upToDate": "Tất cả mô hình đều là bản mới nhất.",
+      "upToDate": "Các mô hình đã tải xuống đều là bản mới nhất.",
       "checkFailed": "Kiểm tra cập nhật thất bại.",
       "updateAvailable": "Có bản cập nhật {{variant}} ({{version}})",
       "updateButton": "Cập nhật",
@@ -979,7 +970,6 @@
       "conflictKeepComputer": "Giữ thay đổi trên máy tính này",
       "conflictUseOther": "Dùng thư viện trên thiết bị kia"
     },
-    "advanced": "Nâng cao",
     "general": {
       "label": "Ngôn ngữ và giao diện",
       "reporting": "Bạn muốn báo lỗi? Hãy sao chép thông tin này vào báo cáo."
@@ -1011,7 +1001,6 @@
   },
   "bootstrap": {
     "modelRequired": "Cần mô hình tách AI cho chế độ karaoke.",
-    "downloadingBackground": "Đang tải xuống ở chế độ nền...",
     "downloadingModel": "Đang tải xuống mô hình AI...",
     "outdatedModel": "Mô hình tách bè đã cài thuộc phiên bản OpenKara cũ hơn và không thể dùng.",
     "outdatedModelHint": "Mở Cài đặt → Vùng nguy hiểm, xóa mô hình rồi tải lại.",

@@ -650,14 +650,13 @@
       "download": "Pobierz",
       "highQuality": "Wyższa jakość",
       "standard": "Standardowy",
-      "model": "Model rozdzielania",
-      "runtimeRequired": "Moduł rozdzielania jest wymagane do rozdzielania ścieżek przez AI."
+      "model": "Model rozdzielania"
     },
     "runtime": {
       "label": "Moduł rozdzielania",
       "installButton": "Zainstaluj",
       "downloading": "Pobieranie modułu rozdzielania…",
-      "corrupt": "Zainstalowany moduł rozdzielania jest uszkodzony. Zainstaluj go ponownie, aby włączyć pobieranie modeli.",
+      "corrupt": "Zainstalowany moduł rozdzielania jest uszkodzony. Zainstaluj go ponownie.",
       "statusReady": "Zainstalowane i gotowe.",
       "statusMissing": "Nie zainstalowano.",
       "downloadFailed": "Pobieranie modułu rozdzielania nie powiodło się. Sprawdź połączenie i spróbuj ponownie.",
@@ -686,18 +685,10 @@
         "installingRuntime": "Instalowanie modułu rozdzielania…",
         "checkingCompatibility": "Sprawdzanie zgodności modułu rozdzielania…",
         "activatingRuntime": "Aktywowanie modułu rozdzielania…",
-        "installFailed": "Instalacja modułu rozdzielania nie powiodła się: {{error}}",
-        "installFailedHint": "Pobieranie zakończyło się, ale instalacja nie powiodła się. Ponowna próba jest bezpieczna.",
-        "loadFailed": "Nie można załadować modułu rozdzielania: {{error}}",
-        "loadFailedHint": "Moduł jest pobrany, ale nie można go załadować. Sprawdź szczegóły błędu.",
-        "downloadFailed": "Pobieranie modułu rozdzielania nie powiodło się: {{error}}",
-        "downloadFailedHint": "Sprawdź połączenie, a następnie ponów pobieranie.",
         "retryDownload": "Ponów",
         "runtimeRequired": "Moduł rozdzielania jest wymagane do rozdzielania ścieżek przez AI.",
         "runtimeRequiredHint": "Pobierze się automatycznie przy pierwszym rozdzielaniu utworu."
       },
-      "updates": "Aktualizacje modułu rozdzielania",
-      "updatesDescription": "Sprawdź, czy jest nowszy moduł rozdzielania.",
       "runtime": "Moduł rozdzielania",
       "restartButton": "Uruchom ponownie, aby zastosować",
       "description": "Biblioteka środowiska uruchomieniowego napędzająca rozdzielanie ścieżek przez AI.",
@@ -925,7 +916,7 @@
     "modelUpdate": {
       "checkButton": "Sprawdź aktualizacje",
       "checking": "Sprawdzanie aktualizacji...",
-      "upToDate": "Wszystkie modele są aktualne.",
+      "upToDate": "Pobrane modele są aktualne.",
       "checkFailed": "Sprawdzanie aktualizacji nie powiodło się.",
       "updateAvailable": "Dostępna aktualizacja {{variant}} ({{version}})",
       "updateButton": "Aktualizuj",
@@ -988,7 +979,6 @@
       "conflictKeepComputer": "Zachowaj zmiany z tego komputera",
       "conflictUseOther": "Użyj biblioteki z drugiego urządzenia"
     },
-    "advanced": "Zaawansowane",
     "general": {
       "label": "Język i wygląd",
       "reporting": "Zgłaszasz błąd? Skopiuj te informacje do zgłoszenia."
@@ -1023,7 +1013,6 @@
   },
   "bootstrap": {
     "modelRequired": "Do trybu karaoke wymagany jest model rozdzielający AI.",
-    "downloadingBackground": "Pobieranie w tle...",
     "downloadingModel": "Pobieranie modelu AI...",
     "outdatedModel": "Zainstalowany model rozdzielania pochodzi ze starszej wersji OpenKara i nie może być użyty.",
     "outdatedModelHint": "Otwórz Ustawienia → Strefa zagrożenia, usuń model, a następnie pobierz go ponownie.",

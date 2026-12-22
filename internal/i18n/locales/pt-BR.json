@@ -649,14 +649,13 @@
       "download": "Baixar",
       "highQuality": "Qualidade superior",
       "standard": "Padrão",
-      "model": "Modelo",
-      "runtimeRequired": "Mecanismo de separação necessário para a separação de faixas por IA."
+      "model": "Modelo"
     },
     "runtime": {
       "label": "Mecanismo de separação",
       "installButton": "Instalar",
       "downloading": "Baixando o mecanismo de separação…",
-      "corrupt": "O mecanismo de separação instalado está corrompido. Reinstale-o para ativar os downloads de modelos.",
+      "corrupt": "O mecanismo de separação instalado está corrompido. Reinstale-o.",
       "statusReady": "Instalado e pronto.",
       "statusMissing": "Não instalado.",
       "downloadFailed": "Falha no download do mecanismo de separação. Verifique sua conexão e tente novamente.",
@@ -685,18 +684,10 @@
         "installingRuntime": "Instalando o mecanismo de separação…",
         "checkingCompatibility": "Verificando a compatibilidade do mecanismo de separação…",
         "activatingRuntime": "Ativando o mecanismo de separação…",
-        "installFailed": "Falha na instalação do mecanismo de separação: {{error}}",
-        "installFailedHint": "O download foi concluído, mas a instalação falhou. Tentar novamente é seguro.",
-        "loadFailed": "Falha ao carregar o mecanismo de separação: {{error}}",
-        "loadFailedHint": "O mecanismo está baixado, mas não pode ser carregado. Verifique os detalhes do erro.",
-        "downloadFailed": "Falha no download do mecanismo de separação: {{error}}",
-        "downloadFailedHint": "Verifique sua conexão e tente baixar novamente.",
         "retryDownload": "Tentar novamente",
         "runtimeRequired": "Mecanismo de separação necessário para a separação de faixas por IA.",
         "runtimeRequiredHint": "Ele é baixado automaticamente na primeira vez que você separa uma música."
       },
-      "updates": "Atualizações do mecanismo de separação",
-      "updatesDescription": "Verificar se há um mecanismo de separação mais recente.",
       "runtime": "Mecanismo de separação",
       "restartButton": "Reiniciar para aplicar",
       "description": "A biblioteca de runtime que viabiliza a separação de faixas por IA.",
@@ -923,7 +914,7 @@
     "modelUpdate": {
       "checkButton": "Verificar atualizações",
       "checking": "Verificando atualizações...",
-      "upToDate": "Todos os modelos estão atualizados.",
+      "upToDate": "Os modelos baixados estão atualizados.",
       "checkFailed": "Falha na verificação de atualizações.",
       "updateAvailable": "Atualização de {{variant}} disponível ({{version}})",
       "updateButton": "Atualizar",
@@ -985,7 +976,6 @@
       "conflictKeepComputer": "Manter as alterações deste computador",
       "conflictUseOther": "Usar a biblioteca do outro dispositivo"
     },
-    "advanced": "Avançado",
     "general": {
       "label": "Idioma e aparência",
       "reporting": "Vai relatar um problema? Inclua estas informações no relato."
@@ -1019,7 +1009,6 @@
   },
   "bootstrap": {
     "modelRequired": "Modelo de separação por IA necessário para o modo karaokê.",
-    "downloadingBackground": "Baixando em segundo plano...",
     "downloadingModel": "Baixando o modelo de IA...",
     "outdatedModel": "O modelo de separação instalado é de uma versão mais antiga do OpenKara e não pode ser usado.",
     "outdatedModelHint": "Abra Configurações → Zona de perigo, exclua o modelo e baixe-o novamente.",

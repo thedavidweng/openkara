@@ -18,6 +18,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/thedavidweng/openkara/internal/model"
@@ -318,6 +319,7 @@ func ResolveWebGPUPlugin(m *ReleaseManifest, target string) *CatalogPlugin {
 }
 
 type progressWriter struct {
+	stall    *time.Timer
 	w        io.Writer
 	total    *uint64
 	progress func(uint64, *uint64)
@@ -328,6 +330,7 @@ type progressWriter struct {
 func (p *progressWriter) Write(b []byte) (int, error) {
 	n, err := p.w.Write(b)
 	p.done += uint64(n)
+	p.stall.Reset(downloadStallTimeout)
 	if p.progress != nil && time.Since(p.last) >= 150*time.Millisecond {
 		p.progress(p.done, p.total)
 		p.last = time.Now()
@@ -335,23 +338,31 @@ func (p *progressWriter) Write(b []byte) (int, error) {
 	return n, err
 }
 
+// downloadStallTimeout ends a download that stopped receiving data. A slow
+// connection may take much longer for the whole file.
+var downloadStallTimeout = time.Minute
+
+var errDownloadStalled = errors.New("the download stopped receiving data")
+
 func downloadVerified(ctx context.Context, client HTTPClient, url string, size uint64, digest, dir string, progress func(uint64, *uint64)) (string, error) {
 	if size == 0 || size > maxDownloadBytes || !validSHA256(digest) || !strings.HasPrefix(url, "https://") {
 		return "", fmt.Errorf("artifact declares invalid size, digest, or URL")
 	}
 	if client == nil {
-		client = &http.Client{Timeout: 2 * time.Minute}
+		client = &http.Client{}
 	}
 	_ = os.MkdirAll(dir, 0o755)
-	ctx, cancel := context.WithTimeout(ctx, time.Hour)
-	defer cancel()
+	ctx, cancel := context.WithCancelCause(ctx)
+	defer cancel(nil)
+	stall := time.AfterFunc(downloadStallTimeout, func() { cancel(errDownloadStalled) })
+	defer stall.Stop()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return "", err
 	}
 	resp, err := client.Do(req)
 	if err != nil {
-		return "", err
+		return "", errors.Join(context.Cause(ctx), err)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode/100 != 2 {
@@ -373,10 +384,10 @@ func downloadVerified(ctx context.Context, client HTTPClient, url string, size u
 	if progress != nil {
 		progress(0, &size)
 	}
-	pw := &progressWriter{w: f, total: &size, progress: progress, last: time.Now()}
+	pw := &progressWriter{w: f, total: &size, progress: progress, last: time.Now(), stall: stall}
 	got, copyErr := io.CopyBuffer(pw, io.TeeReader(io.LimitReader(resp.Body, int64(size)+1), h), make([]byte, 64*1024))
 	if copyErr != nil {
-		return "", copyErr
+		return "", errors.Join(context.Cause(ctx), copyErr)
 	}
 	if uint64(got) > size {
 		return "", errors.New("artifact exceeded declared size")
@@ -385,7 +396,8 @@ func downloadVerified(ctx context.Context, client HTTPClient, url string, size u
 		return "", err
 	}
 	if uint64(got) != size {
-		return "", fmt.Errorf("artifact truncated: got %d want %d", got, size)
+		// A canceled transfer can also end like a short one.
+		return "", errors.Join(context.Cause(ctx), fmt.Errorf("artifact truncated: got %d want %d", got, size))
 	}
 	if actual := hex.EncodeToString(h.Sum(nil)); !strings.EqualFold(actual, digest) {
 		return "", fmt.Errorf("artifact digest mismatch: got %s want %s", actual, digest)
@@ -604,6 +616,16 @@ func readRuntimeRecord(path, appDataDir string) *activeRuntime {
 	}
 	return &a
 }
+
+// matches reports whether a is the engine rt describes.
+func (a *activeRuntime) matches(rt *CatalogRuntime) bool {
+	return a != nil && a.ArtifactID == rt.ArtifactID && strings.EqualFold(a.ArchiveSHA256, rt.ArchiveDigest)
+}
+
+// upToDate also requires the WebGPU plugin, whose download can fail alone.
+func (a *activeRuntime) upToDate(rt *CatalogRuntime, plugin *CatalogPlugin) bool {
+	return a.matches(rt) && (a.WebGPU != "" || plugin == nil)
+}
 func readActiveRuntime(appDataDir string) *activeRuntime {
 	return readRuntimeRecord(activeRuntimePath(appDataDir), appDataDir)
 }
@@ -662,26 +684,63 @@ func installWebGPU(ctx context.Context, client HTTPClient, dir string, plugin *C
 }
 func installRuntime(ctx context.Context, client HTTPClient, appDataDir string, rt *CatalogRuntime, plugin *CatalogPlugin, progress func(uint64, *uint64)) (*activeRuntime, error) {
 	previous := readActiveRuntime(appDataDir)
-	if active := previous; active != nil && active.ArtifactID == rt.ArtifactID && strings.EqualFold(active.ArchiveSHA256, rt.ArchiveDigest) {
+	if active := previous; active.matches(rt) {
 		if active.WebGPU == "" && plugin != nil {
 			active.WebGPU = installWebGPU(ctx, client, runtimeDir(appDataDir, active.ArtifactID), plugin, progress)
 			_ = writeJSONAtomic(activeRuntimePath(appDataDir), active)
 		}
 		return active, nil
 	}
+	if candidate := readCandidateRuntime(appDataDir); candidate.matches(rt) {
+		return candidate, nil
+	}
 	library := runtimeLibraryPath(rt.ExtractedFileDigests)
 	if library == "" {
 		return nil, errors.New("runtime archive does not contain the ONNX Runtime library")
 	}
 	dest := runtimeDir(appDataDir, rt.ArtifactID)
-	if err := installArchivedArtifact(ctx, client, rt.catalogArtifact, dest, progress); err != nil {
-		return nil, err
+	// The loaded library is only still on disk after a deletion on Windows,
+	// which cannot replace it: reuse it.
+	loaded := filepath.Join(dest, filepath.FromSlash(library))
+	if _, err := os.Stat(loaded); err != nil || loaded != committedRuntimePath() {
+		if err := installArchivedArtifact(ctx, client, rt.catalogArtifact, dest, progress); err != nil {
+			return nil, err
+		}
 	}
 	active := &activeRuntime{ArtifactID: rt.ArtifactID, Version: rt.Runtime.Version, Library: library, ArchiveSHA256: rt.ArchiveDigest}
 	active.WebGPU = installWebGPU(ctx, client, dest, plugin, progress)
 	return active, writeJSONAtomic(candidateRuntimePath(appDataDir), active)
 }
-func deleteRuntimeFiles(appDataDir string) error { return os.RemoveAll(runtimesRoot(appDataDir)) }
+
+// deleteRuntimeFiles removes the engine. Windows cannot delete a loaded
+// library, so there only the records go and the next start removes the files.
+func deleteRuntimeFiles(appDataDir string) error {
+	if runtime.GOOS != "windows" || committedRuntimePath() == "" {
+		return os.RemoveAll(runtimesRoot(appDataDir))
+	}
+	for _, name := range []string{activeRuntimePath(appDataDir), candidateRuntimePath(appDataDir)} {
+		if err := os.Remove(name); err != nil && !os.IsNotExist(err) {
+			return err
+		}
+	}
+	return nil
+}
+
+// removeInstallLeftovers deletes interrupted downloads and engine files no
+// record refers to. Only call it at startup, before any install runs.
+func removeInstallLeftovers(appDataDir string) {
+	for _, dir := range []string{filepath.Dir(managedModelPath(appDataDir, model.ModelVariantHtdemucs)), runtimesRoot(appDataDir)} {
+		names, _ := filepath.Glob(filepath.Join(dir, "download-*"))
+		for _, name := range names {
+			_ = os.Remove(name)
+		}
+	}
+	_, activeErr := os.Stat(activeRuntimePath(appDataDir))
+	_, candidateErr := os.Stat(candidateRuntimePath(appDataDir))
+	if os.IsNotExist(activeErr) && os.IsNotExist(candidateErr) {
+		_ = os.RemoveAll(runtimesRoot(appDataDir))
+	}
+}
 
 type modelDownload struct {
 	Variant                              model.ModelVariant
@@ -730,16 +789,37 @@ func readModelMeta(modelPath string) *modelMeta {
 	}
 	return &meta
 }
+
+type verifiedFile struct {
+	size    int64
+	modTime time.Time
+	sha256  string
+}
+
+// verifiedModels remembers digests by path. Models reach 800 MB, and their
+// status is read whenever Settings opens and before every separation.
+var verifiedModels sync.Map
+
+func rememberModelDigest(path string, info os.FileInfo, digest string) {
+	verifiedModels.Store(path, verifiedFile{info.Size(), info.ModTime(), digest})
+}
+
 func modelFileValid(modelPath string, meta *modelMeta) bool {
-	if meta == nil {
+	info, err := os.Stat(modelPath)
+	if err != nil || info.IsDir() || uint64(info.Size()) != meta.Size {
 		return false
 	}
-	st, err := os.Stat(modelPath)
-	if err != nil || st.IsDir() || uint64(st.Size()) != meta.Size {
-		return false
+	if known, ok := verifiedModels.Load(modelPath); ok {
+		if v := known.(verifiedFile); v.size == info.Size() && v.modTime.Equal(info.ModTime()) {
+			return strings.EqualFold(v.sha256, meta.SHA256)
+		}
 	}
 	digest, err := sha256File(modelPath)
-	return err == nil && strings.EqualFold(digest, meta.SHA256)
+	if err != nil {
+		return false
+	}
+	rememberModelDigest(modelPath, info, digest)
+	return strings.EqualFold(digest, meta.SHA256)
 }
 func installModel(ctx context.Context, client HTTPClient, appDataDir string, d *modelDownload, generation uint64, progress func(uint64, *uint64)) error {
 	dest := managedModelPath(appDataDir, d.Variant)
@@ -754,6 +834,9 @@ func installModel(ctx context.Context, client HTTPClient, appDataDir string, d *
 	if err = os.Rename(archive, dest); err != nil {
 		_ = os.Remove(archive)
 		return err
+	}
+	if info, err := os.Stat(dest); err == nil {
+		rememberModelDigest(dest, info, d.SHA256) // the download was verified
 	}
 	return writeJSONAtomic(modelMetaPath(dest), &modelMeta{ArtifactID: d.ArtifactID, SHA256: d.SHA256, Size: d.Size, Generation: generation, Version: d.Tag})
 }

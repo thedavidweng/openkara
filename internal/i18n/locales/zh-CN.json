@@ -695,14 +695,13 @@
       "download": "下载",
       "highQuality": "更高质量",
       "standard": "标准",
-      "model": "模型",
-      "runtimeRequired": "AI 分离需要分离引擎。"
+      "model": "模型"
     },
     "runtime": {
       "label": "分离引擎",
       "installButton": "安装",
       "downloading": "正在下载分离引擎…",
-      "corrupt": "已安装的分离引擎已损坏。重新安装后才能下载模型。",
+      "corrupt": "已安装的分离引擎已损坏。请重新安装。",
       "statusReady": "已安装并就绪。",
       "statusMissing": "尚未安装。",
       "downloadFailed": "分离引擎下载失败。请检查网络连接后重试。",
@@ -731,18 +730,10 @@
         "installingRuntime": "正在安装分离引擎…",
         "checkingCompatibility": "正在检查分离引擎兼容性…",
         "activatingRuntime": "正在激活分离引擎…",
-        "installFailed": "分离引擎安装失败：{{error}}",
-        "installFailedHint": "下载已完成，但安装失败。可以放心重试。",
-        "loadFailed": "分离引擎无法加载：{{error}}",
-        "loadFailedHint": "引擎已下载但无法加载。请查看错误详情。",
-        "downloadFailed": "分离引擎下载失败：{{error}}",
-        "downloadFailedHint": "请检查网络连接后重试下载。",
         "retryDownload": "重试",
         "runtimeRequired": "AI 分离需要分离引擎。",
         "runtimeRequiredHint": "首次分离歌曲时会自动下载。"
       },
-      "updates": "分离引擎更新",
-      "updatesDescription": "检查是否有新的分离引擎。",
       "runtime": "分离引擎",
       "restartButton": "重启以应用",
       "description": "为 AI 音轨分离提供支持的运行时库。",
@@ -977,7 +968,7 @@
     "modelUpdate": {
       "checkButton": "检查更新",
       "checking": "正在检查更新...",
-      "upToDate": "所有模型均为最新版本。",
+      "upToDate": "已下载的模型均为最新版本。",
       "checkFailed": "检查更新失败。",
       "updateAvailable": "{{variant}}有可用更新（{{version}}）",
       "updateButton": "更新",
@@ -1027,7 +1018,6 @@
       "conflictKeepComputer": "保留这台电脑的修改",
       "conflictUseOther": "使用另一台设备的曲库"
     },
-    "advanced": "高级",
     "general": {
       "label": "语言和外观",
       "reporting": "报告问题？请将此信息复制到报告中。"
@@ -1059,7 +1049,6 @@
   },
   "bootstrap": {
     "modelRequired": "卡拉 OK 模式需要 AI 分离模型。",
-    "downloadingBackground": "正在后台下载...",
     "downloadingModel": "正在下载 AI 模型...",
     "outdatedModel": "已安装的分离模型来自旧版本 OpenKara，无法使用。",
     "outdatedModelHint": "打开“设置”→“还原和删除”，删除该模型，然后重新下载。",

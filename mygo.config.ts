@@ -24,6 +24,7 @@ export default ({ command }: { command: string }) => ({
       NSMicrophoneUsageDescription:
         "OpenKara uses the microphone so you can hear your voice with the music. Your voice is not recorded.",
     },
+    entitlements: "build/entitlements.plist",
     signingIdentity: process.env.MACOS_SIGNING_IDENTITY ?? "-",
     ...(process.env.NOTARY_KEYCHAIN
       ? {

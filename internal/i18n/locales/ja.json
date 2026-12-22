@@ -647,14 +647,13 @@
       "download": "ダウンロード",
       "highQuality": "高品質",
       "standard": "標準",
-      "model": "モデル",
-      "runtimeRequired": "AI ステム分離には分離エンジンが必要です。"
+      "model": "モデル"
     },
     "runtime": {
       "label": "分離エンジン",
       "installButton": "インストール",
       "downloading": "分離エンジンをダウンロード中…",
-      "corrupt": "インストールされている分離エンジンが破損しています。再インストールするとモデルをダウンロードできます。",
+      "corrupt": "インストールされている分離エンジンが破損しています。再インストールしてください。",
       "statusReady": "インストール済みで使用可能です。",
       "statusMissing": "インストールされていません。",
       "downloadFailed": "分離エンジンのダウンロードに失敗しました。接続を確認してもう一度お試しください。",
@@ -683,18 +682,10 @@
         "installingRuntime": "分離エンジンをインストール中…",
         "checkingCompatibility": "分離エンジンの互換性を確認中…",
         "activatingRuntime": "分離エンジンを有効化中…",
-        "installFailed": "分離エンジンのインストールに失敗しました: {{error}}",
-        "installFailedHint": "ダウンロードは完了しましたが、インストールに失敗しました。再試行しても安全です。",
-        "loadFailed": "分離エンジンを読み込めませんでした: {{error}}",
-        "loadFailedHint": "エンジンはダウンロード済みですが読み込めません。エラー詳細を確認してください。",
-        "downloadFailed": "分離エンジンのダウンロードに失敗しました: {{error}}",
-        "downloadFailedHint": "接続を確認してから、ダウンロードを再試行してください。",
         "retryDownload": "再試行",
         "runtimeRequired": "AI ステム分離には分離エンジンが必要です。",
         "runtimeRequiredHint": "初めて楽曲を分離するときに自動でダウンロードされます。"
       },
-      "updates": "分離エンジンの更新",
-      "updatesDescription": "新しい分離エンジンを確認します。",
       "runtime": "分離エンジン",
       "restartButton": "再起動して適用",
       "description": "AI ステム分離を支えるランタイムライブラリです。",
@@ -919,7 +910,7 @@
     "modelUpdate": {
       "checkButton": "更新を確認",
       "checking": "更新を確認中...",
-      "upToDate": "すべてのモデルは最新です。",
+      "upToDate": "ダウンロード済みのモデルは最新です。",
       "checkFailed": "更新の確認に失敗しました。",
       "updateAvailable": "{{variant}} の更新が利用可能です ({{version}})",
       "updateButton": "更新",
@@ -979,7 +970,6 @@
       "conflictKeepComputer": "このコンピュータの変更を残す",
       "conflictUseOther": "もう一方のデバイスのライブラリを使用"
     },
-    "advanced": "詳細設定",
     "general": {
       "label": "言語と外観",
       "reporting": "不具合を報告する際は、この情報をコピーして報告に添えてください。"
@@ -1011,7 +1001,6 @@
   },
   "bootstrap": {
     "modelRequired": "カラオケモードには AI 分離モデルが必要です。",
-    "downloadingBackground": "バックグラウンドでダウンロード中...",
     "downloadingModel": "AI モデルをダウンロード中...",
     "outdatedModel": "インストールされている分離モデルは古い OpenKara のもので、使用できません。",
     "outdatedModelHint": "設定 → デンジャーゾーンを開き、モデルを削除してから再ダウンロードしてください。",
