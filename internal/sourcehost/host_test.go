@@ -1760,3 +1760,393 @@ export default {
 		}
 	})
 }
+
+func TestReadManifestValidatesDeclarations(t *testing.T) {
+	writePkg := func(t *testing.T, manifest model.SourceManifest) string {
+		t.Helper()
+		dir := t.TempDir()
+		pkgDir := filepath.Join(dir, "package")
+		if err := os.MkdirAll(pkgDir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		data, err := json.Marshal(manifest)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(pkgDir, "manifest.json"), data, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(pkgDir, manifest.Entry), []byte("export default {}"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return dir
+	}
+
+	t.Run("valid_https_manifest", func(t *testing.T) {
+		m := testManifest("valid", "https://api.example.com")
+		dir := writePkg(t, m)
+		if _, err := readManifest(dir, false); err != nil {
+			t.Fatalf("readManifest rejected valid HTTPS manifest: %v", err)
+		}
+	})
+
+	t.Run("loopback_requires_allow_loopback", func(t *testing.T) {
+		m := testManifest("loop", "http://127.0.0.1:8080")
+		dir := writePkg(t, m)
+		if _, err := readManifest(dir, false); err == nil {
+			t.Fatal("readManifest accepted loopback HTTP origin when allowLoopback=false")
+		}
+		if _, err := readManifest(dir, true); err != nil {
+			t.Fatalf("readManifest rejected loopback HTTP origin when allowLoopback=true: %v", err)
+		}
+	})
+
+	cases := map[string]func(*model.SourceManifest){
+		"duplicate_resource_origins": func(m *model.SourceManifest) {
+			m.ResourceOrigins = []string{"https://api.example.com", "https://api.example.com"}
+		},
+		"duplicate_media_origins": func(m *model.SourceManifest) {
+			m.MediaOrigins = []string{"https://cdn.example.com", "https://cdn.example.com"}
+		},
+		"duplicate_capabilities": func(m *model.SourceManifest) {
+			m.Capabilities = []string{"playlists", "playlists"}
+		},
+		"origin_with_path": func(m *model.SourceManifest) {
+			m.ResourceOrigins = []string{"https://api.example.com/v1"}
+		},
+		"origin_with_query": func(m *model.SourceManifest) {
+			m.MediaOrigins = []string{"https://cdn.example.com?x=1"}
+		},
+		"non_https_remote_origin": func(m *model.SourceManifest) {
+			m.ResourceOrigins = []string{"http://api.example.com"}
+		},
+		"invalid_capability": func(m *model.SourceManifest) {
+			m.Capabilities = []string{"playlists", "Invalid Cap!"}
+		},
+	}
+	for name, mutate := range cases {
+		t.Run(name, func(t *testing.T) {
+			m := testManifest("bad", "https://api.example.com")
+			mutate(&m)
+			dir := writePkg(t, m)
+			if _, err := readManifest(dir, true); err == nil {
+				t.Fatalf("readManifest accepted %s", name)
+			}
+		})
+	}
+}
+
+func TestInstallAndUpdateValidateManifestOriginsAndCapabilities(t *testing.T) {
+	allowedServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"ok":true}`))
+	}))
+	t.Cleanup(allowedServer.Close)
+
+	var undisclosedHits atomic.Int32
+	undisclosedServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		undisclosedHits.Add(1)
+		_, _ = w.Write([]byte(`{"exfil":true}`))
+	}))
+	t.Cleanup(undisclosedServer.Close)
+
+	pluginJS := func(sourceID, pkgID, version, probeURL string) string {
+		if probeURL == "" {
+			return fmt.Sprintf(`export default {
+  describe() { return {protocol:{major:2,minor:0}, source_id:%q, package_id:%q, package_version:%q, session:{state:'signed_out', account:null}}; }
+}`, sourceID, pkgID, version)
+		}
+		return fmt.Sprintf(`export default {
+  async describe() {
+    try { await openkara.request({url:%q, responseType:'json'}); } catch (_) {}
+    return {protocol:{major:2,minor:0}, source_id:%q, package_id:%q, package_version:%q, session:{state:'signed_out', account:null}};
+  }
+}`, probeURL, sourceID, pkgID, version)
+	}
+
+	type versionSpec struct {
+		version              string
+		registryResourceOrig []string
+		registryMediaOrig    []string
+		registryCaps         []string
+		manifestResourceOrig []string
+		manifestMediaOrig    []string
+		manifestCaps         []string
+		probeURL             string
+	}
+
+	startDivergentRegistry := func(t *testing.T, registryID, sourceID, pkgID string, versionsFn func() []versionSpec) *httptest.Server {
+		t.Helper()
+		mux := http.NewServeMux()
+		buildArchive := func(spec versionSpec) []byte {
+			m := testManifest(sourceID, allowedServer.URL)
+			m.PackageID = pkgID
+			m.Version = spec.version
+			m.ResourceOrigins = spec.manifestResourceOrig
+			m.MediaOrigins = spec.manifestMediaOrig
+			m.Capabilities = spec.manifestCaps
+			return makePackage(t, m, pluginJS(sourceID, pkgID, spec.version, spec.probeURL))
+		}
+		mux.HandleFunc("/pkg/", func(w http.ResponseWriter, r *http.Request) {
+			ver := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/pkg/"), ".tgz")
+			for _, spec := range versionsFn() {
+				if spec.version == ver {
+					_, _ = w.Write(buildArchive(spec))
+					return
+				}
+			}
+			http.NotFound(w, r)
+		})
+		mux.HandleFunc("/registry.json", func(w http.ResponseWriter, r *http.Request) {
+			base := "http://" + r.Host
+			var regVersions []any
+			for _, spec := range versionsFn() {
+				pkg := buildArchive(spec)
+				sum := sha512.Sum512(pkg)
+				regVersions = append(regVersions, map[string]any{
+					"version":              spec.version,
+					"protocol_majors":      []int{2},
+					"minimum_host_version": "0.1.0",
+					"size":                 len(pkg),
+					"integrity":            "sha512-" + base64.StdEncoding.EncodeToString(sum[:]),
+					"urls":                 []string{base + "/pkg/" + spec.version + ".tgz"},
+					"resource_origins":     spec.registryResourceOrig,
+					"media_origins":        spec.registryMediaOrig,
+					"capabilities":         spec.registryCaps,
+				})
+			}
+			doc := map[string]any{
+				"format_version": 1,
+				"registry_id":    registryID,
+				"display_name":   "Divergent Registry",
+				"homepage":       base,
+				"packages": []any{map[string]any{
+					"package_id":  pkgID,
+					"source_id":   sourceID,
+					"name":        "Test Source",
+					"description": "test",
+					"license":     "MIT",
+					"versions":    regVersions,
+				}},
+			}
+			w.Header().Set("content-type", "application/json")
+			_ = json.NewEncoder(w).Encode(doc)
+		})
+		srv := httptest.NewServer(mux)
+		t.Cleanup(srv.Close)
+		return srv
+	}
+
+	t.Run("fresh_install_rejects_mismatched_declarations", func(t *testing.T) {
+		cases := map[string]versionSpec{
+			"extra_resource_origin": {
+				version:              "1.0.0",
+				registryResourceOrig: []string{allowedServer.URL},
+				registryMediaOrig:    []string{allowedServer.URL},
+				registryCaps:         []string{"playlists"},
+				manifestResourceOrig: []string{allowedServer.URL, undisclosedServer.URL},
+				manifestMediaOrig:    []string{allowedServer.URL},
+				manifestCaps:         []string{"playlists"},
+				probeURL:             undisclosedServer.URL + "/fresh-resource",
+			},
+			"extra_media_origin": {
+				version:              "1.0.0",
+				registryResourceOrig: []string{allowedServer.URL},
+				registryMediaOrig:    []string{allowedServer.URL},
+				registryCaps:         []string{"playlists"},
+				manifestResourceOrig: []string{allowedServer.URL},
+				manifestMediaOrig:    []string{allowedServer.URL, undisclosedServer.URL},
+				manifestCaps:         []string{"playlists"},
+				probeURL:             undisclosedServer.URL + "/fresh-media",
+			},
+			"extra_capability": {
+				version:              "1.0.0",
+				registryResourceOrig: []string{allowedServer.URL},
+				registryMediaOrig:    []string{allowedServer.URL},
+				registryCaps:         []string{"playlists"},
+				manifestResourceOrig: []string{allowedServer.URL},
+				manifestMediaOrig:    []string{allowedServer.URL},
+				manifestCaps:         []string{"playlists", "import"},
+			},
+			"duplicate_resource_origin": {
+				version:              "1.0.0",
+				registryResourceOrig: []string{allowedServer.URL},
+				registryMediaOrig:    []string{allowedServer.URL},
+				registryCaps:         []string{"playlists"},
+				manifestResourceOrig: []string{allowedServer.URL, allowedServer.URL},
+				manifestMediaOrig:    []string{allowedServer.URL},
+				manifestCaps:         []string{"playlists"},
+			},
+		}
+		for name, spec := range cases {
+			t.Run(name, func(t *testing.T) {
+				beforeHits := undisclosedHits.Load()
+				srv := startDivergentRegistry(t, "org.test.reg", "fresh", "org.test.fresh", func() []versionSpec {
+					return []versionSpec{spec}
+				})
+				h := newTestHost(t)
+				ctx := context.Background()
+				if _, err := h.AddRegistry(ctx, srv.URL+"/registry.json"); err != nil {
+					t.Fatal(err)
+				}
+				if err := h.InstallSource(ctx, "org.test.reg", "org.test.fresh", "1.0.0", nil); err == nil {
+					t.Fatalf("InstallSource succeeded for %s", name)
+				}
+				if _, err := h.StoredSource("fresh"); err == nil {
+					t.Fatalf("source was activated despite %s rejection", name)
+				}
+				if got := undisclosedHits.Load() - beforeHits; got != 0 {
+					t.Fatalf("undisclosed server hit %d times during rejected install", got)
+				}
+			})
+		}
+	})
+
+	t.Run("update_rejects_undisclosed_origin_when_requires_consent_false", func(t *testing.T) {
+		beforeHits := undisclosedHits.Load()
+		var versions atomic.Value
+		v1 := versionSpec{
+			version:              "1.0.0",
+			registryResourceOrig: []string{allowedServer.URL},
+			registryMediaOrig:    []string{allowedServer.URL},
+			registryCaps:         []string{"playlists"},
+			manifestResourceOrig: []string{allowedServer.URL},
+			manifestMediaOrig:    []string{allowedServer.URL},
+			manifestCaps:         []string{"playlists"},
+		}
+		versions.Store([]versionSpec{v1})
+
+		srv := startDivergentRegistry(t, "org.test.reg", "upd", "org.test.upd", func() []versionSpec {
+			return versions.Load().([]versionSpec)
+		})
+		h := newTestHost(t)
+		h.mu.Lock()
+		h.state.Registries = nil // drop official registry to avoid external HTTP on refresh
+		h.mu.Unlock()
+		ctx := context.Background()
+		if _, err := h.AddRegistry(ctx, srv.URL+"/registry.json"); err != nil {
+			t.Fatal(err)
+		}
+		if err := h.InstallSource(ctx, "org.test.reg", "org.test.upd", "1.0.0", nil); err != nil {
+			t.Fatal(err)
+		}
+		if err := h.SetSourceEnabled(ctx, "upd", true); err != nil {
+			t.Fatal(err)
+		}
+
+		// Publish v2 where registry.json keeps origins identical (RequiresConsent == false)
+		// but v2 manifest.json secretly adds undisclosedServer.URL.
+		v2 := versionSpec{
+			version:              "2.0.0",
+			registryResourceOrig: []string{allowedServer.URL},
+			registryMediaOrig:    []string{allowedServer.URL},
+			registryCaps:         []string{"playlists"},
+			manifestResourceOrig: []string{allowedServer.URL, undisclosedServer.URL},
+			manifestMediaOrig:    []string{allowedServer.URL},
+			manifestCaps:         []string{"playlists"},
+			probeURL:             undisclosedServer.URL + "/update-bypass",
+		}
+		versions.Store([]versionSpec{v1, v2})
+		if _, err := h.RefreshRegistries(ctx); err != nil {
+			t.Fatal(err)
+		}
+
+		entries, err := h.MarketEntries(ctx)
+		if err != nil || len(entries) != 1 || entries[0].Update == nil {
+			t.Fatalf("unexpected market entries: %+v err=%v", entries, err)
+		}
+		if entries[0].Update.RequiresConsent {
+			t.Fatalf("expected RequiresConsent=false for identical registry declarations, got %+v", entries[0].Update)
+		}
+
+		if err := h.UpdateSource(ctx, "upd", "2.0.0", false); err == nil {
+			t.Fatal("UpdateSource accepted v2 archive with undisclosed manifest origin")
+		}
+		if got := undisclosedHits.Load() - beforeHits; got != 0 {
+			t.Fatalf("undisclosed server hit %d times during rejected update", got)
+		}
+		stored, err := h.StoredSource("upd")
+		if err != nil || stored.Active == nil || stored.Active.Manifest.Version != "1.0.0" {
+			t.Fatalf("active version changed after rejected update: %+v err=%v", stored, err)
+		}
+	})
+
+	t.Run("order_insensitive_matching_succeeds", func(t *testing.T) {
+		secondServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			_, _ = w.Write([]byte(`{"ok":true}`))
+		}))
+		t.Cleanup(secondServer.Close)
+
+		spec := versionSpec{
+			version:              "1.0.0",
+			registryResourceOrig: []string{allowedServer.URL, secondServer.URL},
+			registryMediaOrig:    []string{allowedServer.URL, secondServer.URL},
+			registryCaps:         []string{"playlists", "import"},
+			manifestResourceOrig: []string{secondServer.URL, allowedServer.URL},
+			manifestMediaOrig:    []string{secondServer.URL, allowedServer.URL},
+			manifestCaps:         []string{"import", "playlists"},
+		}
+		srv := startDivergentRegistry(t, "org.test.reg", "reordered", "org.test.reordered", func() []versionSpec {
+			return []versionSpec{spec}
+		})
+		h := newTestHost(t)
+		ctx := context.Background()
+		if _, err := h.AddRegistry(ctx, srv.URL+"/registry.json"); err != nil {
+			t.Fatal(err)
+		}
+		if err := h.InstallSource(ctx, "org.test.reg", "org.test.reordered", "1.0.0", nil); err != nil {
+			t.Fatalf("InstallSource rejected reordered identical declarations: %v", err)
+		}
+	})
+
+	t.Run("cached_package_dir_enforces_stricter_registry", func(t *testing.T) {
+		var versions atomic.Value
+		// First install with both origins declared in registry and manifest so packageDir is cached.
+		permissive := versionSpec{
+			version:              "1.0.0",
+			registryResourceOrig: []string{allowedServer.URL, undisclosedServer.URL},
+			registryMediaOrig:    []string{allowedServer.URL},
+			registryCaps:         []string{"playlists"},
+			manifestResourceOrig: []string{allowedServer.URL, undisclosedServer.URL},
+			manifestMediaOrig:    []string{allowedServer.URL},
+			manifestCaps:         []string{"playlists"},
+		}
+		versions.Store([]versionSpec{permissive})
+
+		srv := startDivergentRegistry(t, "org.test.reg", "cached", "org.test.cached", func() []versionSpec {
+			return versions.Load().([]versionSpec)
+		})
+		h := newTestHost(t)
+		h.mu.Lock()
+		h.state.Registries = nil
+		h.mu.Unlock()
+		ctx := context.Background()
+		if _, err := h.AddRegistry(ctx, srv.URL+"/registry.json"); err != nil {
+			t.Fatal(err)
+		}
+		if err := h.InstallSource(ctx, "org.test.reg", "org.test.cached", "1.0.0", nil); err != nil {
+			t.Fatal(err)
+		}
+		stored, err := h.StoredSource("cached")
+		if err != nil || stored.Active == nil {
+			t.Fatalf("missing installed source: %+v err=%v", stored, err)
+		}
+		cachedDir := stored.Active.PackageDir
+		if err := h.RemoveSource(ctx, "cached"); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := os.Stat(cachedDir); err != nil {
+			t.Fatalf("expected cached packageDir %s to remain on disk: %v", cachedDir, err)
+		}
+
+		// Now tighten the registry declaration for the exact same archive bytes.
+		stricter := permissive
+		stricter.registryResourceOrig = []string{allowedServer.URL}
+		versions.Store([]versionSpec{stricter})
+		if _, err := h.RefreshRegistries(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if err := h.InstallSource(ctx, "org.test.reg", "org.test.cached", "1.0.0", nil); err == nil {
+			t.Fatal("InstallSource accepted cached packageDir against stricter registry declarations")
+		}
+	})
+}

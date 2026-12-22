@@ -213,7 +213,7 @@ func manifestEntryPath(packageDir, entry string) (string, error) {
 	return "", errors.New("source entry is missing")
 }
 
-func readManifest(packageDir string) (model.SourceManifest, error) {
+func readManifest(packageDir string, allowLoopback bool) (model.SourceManifest, error) {
 	var manifest model.SourceManifest
 	data, err := os.ReadFile(filepath.Join(packageDir, "package", "manifest.json"))
 	if err != nil {
@@ -230,6 +230,19 @@ func readManifest(packageDir string) (model.SourceManifest, error) {
 	}
 	if !protocolSupported(manifest.Protocol.Majors) || manifest.Runtime.Kind != runtimeKind || manifest.Runtime.Major != runtimeMajor {
 		return manifest, errors.New("incompatible source runtime or protocol")
+	}
+	if !uniqueValues(manifest.ResourceOrigins) || !uniqueValues(manifest.MediaOrigins) || !uniqueValues(manifest.Capabilities) {
+		return manifest, errors.New("invalid source manifest declarations")
+	}
+	for _, origin := range append(append([]string(nil), manifest.ResourceOrigins...), manifest.MediaOrigins...) {
+		if !validExactOrigin(origin, allowLoopback) {
+			return manifest, errors.New("invalid source manifest origin")
+		}
+	}
+	for _, capability := range manifest.Capabilities {
+		if !validCapability(capability) {
+			return manifest, errors.New("invalid source manifest capability")
+		}
 	}
 	if _, err := manifestEntryPath(packageDir, manifest.Entry); err != nil {
 		return manifest, err
@@ -330,7 +343,7 @@ func (h *Host) installPackage(ctx context.Context, registryID, packageID, versio
 		return h.activateInstalledSource(registryID, pkgCopy, *selected, manifest, packageDir, pinnedVersion, onlyIdle)
 	}
 	if _, err := os.Stat(packageDir); err == nil {
-		if manifest, err := readManifest(packageDir); err == nil && verifyPackageSeal(packageDir) == nil {
+		if manifest, err := readManifest(packageDir, h.loopback); err == nil && verifyPackageSeal(packageDir) == nil {
 			return usePackage(manifest)
 		}
 		if err := os.RemoveAll(packageDir); err != nil {
@@ -352,7 +365,7 @@ func (h *Host) installPackage(ctx context.Context, registryID, packageID, versio
 	if err := sealPackage(packageDir); err != nil {
 		return err
 	}
-	manifest, err := readManifest(packageDir)
+	manifest, err := readManifest(packageDir, h.loopback)
 	if err != nil {
 		return err
 	}
