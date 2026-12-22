@@ -261,13 +261,13 @@ func (h *Host) refreshRegistries(ctx context.Context, due func(registryEntry) bo
 		snapshot[i] = cloneJSON(entry)
 	}
 	h.mu.RUnlock()
-	var firstErr error
+	var failures []error
 	for i := range snapshot {
 		if !due(snapshot[i]) {
 			continue
 		}
-		if err := h.refreshOne(ctx, &snapshot[i], snapshot); err != nil && firstErr == nil {
-			firstErr = err
+		if err := h.refreshOne(ctx, &snapshot[i], snapshot); err != nil {
+			failures = append(failures, fmt.Errorf("%s: %w", snapshot[i].URL, err))
 		}
 	}
 	h.mu.Lock()
@@ -280,9 +280,7 @@ func (h *Host) refreshRegistries(ctx context.Context, due func(registryEntry) bo
 			if updated.Document != nil {
 				if err := validateRegistryIdentity(h.state.Registries[i], updated.Document.RegistryID, h.state.Registries); err != nil {
 					h.state.Registries[i].LastError = hostError("registry_unavailable", err.Error(), true)
-					if firstErr == nil {
-						firstErr = err
-					}
+					failures = append(failures, fmt.Errorf("%s: %w", updated.URL, err))
 					continue
 				}
 			}
@@ -291,7 +289,7 @@ func (h *Host) refreshRegistries(ctx context.Context, due func(registryEntry) bo
 	}
 	_ = h.saveLocked()
 	h.mu.Unlock()
-	return firstErr
+	return errors.Join(failures...)
 }
 
 func (h *Host) findPackageLocked(registryID, packageID string) (*registryEntry, *registryPackage) {

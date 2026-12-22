@@ -320,6 +320,13 @@ func discoverSources(store *appstate.Store, theme uikit.Theme, checkUpdates func
 			open.Set(true)
 		}
 	})
+	ui.Watch(func() bool {
+		return slices.ContainsFunc(registries.Get(), func(registry model.SourceRegistry) bool { return registry.LastError != nil })
+	}, func(failing, _ bool) {
+		if failing {
+			open.Set(true)
+		}
+	})
 	ui.Collapsible(tr(store, "settings.streaming.registries.title"), open, func() {
 		registryEditor(store, theme, registries, inputting, confirming)
 	}).Style(style.Width(style.Fill), style.Padding(10, 0, 0, 0))
@@ -376,9 +383,15 @@ func registryEditor(store *appstate.Store, theme uikit.Theme, registries *ui.Sig
 					if registry.Official {
 						name += " · " + tr(store, "settings.streaming.official")
 					}
+					if registry.LastError != nil {
+						name += " · " + tr(store, "settings.streaming.registries.failing")
+					}
 					return name
 				}).Style(style.FontSize(theme.Type.Body), style.TextColor(theme.Text))
 				ui.Text(registry.URL).Style(style.FontSize(theme.Type.Caption+1), style.TextColor(theme.TextDim), style.MaxLines(1))
+				if registry.LastError != nil {
+					ui.Text(registry.LastError.Message).Style(style.FontSize(theme.Type.Caption+1), style.TextColor(theme.Danger), style.LineHeight(1.3), style.Wrap(true))
+				}
 			})
 			if !registry.Official {
 				destructiveButton(trd(store, "settings.streaming.registries.remove"), func() {
