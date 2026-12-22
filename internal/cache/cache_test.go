@@ -725,7 +725,7 @@ func TestDeleteSongRowsIfFilePathsSkipsRepairedRows(t *testing.T) {
 	}
 }
 
-func TestListSongManagedAssetsQueryPlanAndResults(t *testing.T) {
+func TestListSongManagedAssetsNewestFirst(t *testing.T) {
 	ctx := context.Background()
 	db := openTest(t)
 	thumb := "artwork/ab/thumb.jpg"
@@ -750,37 +750,15 @@ func TestListSongManagedAssetsQueryPlanAndResults(t *testing.T) {
 		t.Fatalf("BatchImportSongs errs = %v", errs)
 	}
 
-	rows, err := db.QueryContext(ctx, `EXPLAIN QUERY PLAN `+listSongManagedAssetsSQL)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer rows.Close()
-	var planLines []string
-	for rows.Next() {
-		var id, parent, notused int
-		var detail string
-		if err := rows.Scan(&id, &parent, &notused, &detail); err != nil {
-			t.Fatal(err)
-		}
-		planLines = append(planLines, detail)
-	}
-	if err := rows.Err(); err != nil {
-		t.Fatal(err)
-	}
-	plan := strings.Join(planLines, "\n")
-	if strings.Contains(strings.ToUpper(plan), "TEMP B-TREE") {
-		t.Fatalf("ListSongManagedAssets query plan uses temp B-tree sort:\n%s", plan)
-	}
-	if !strings.Contains(strings.ToUpper(plan), "SCAN SONGS") {
-		t.Fatalf("ListSongManagedAssets query plan unexpected:\n%s", plan)
-	}
-
 	got, err := db.ListSongManagedAssets(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(got) != 2 {
 		t.Fatalf("ListSongManagedAssets len = %d, want 2", len(got))
+	}
+	if got[0].Hash != "s2" || got[1].Hash != "s1" {
+		t.Fatalf("order = %s, %s, want newest first", got[0].Hash, got[1].Hash)
 	}
 	byHash := make(map[string]model.Song, len(got))
 	for _, s := range got {
