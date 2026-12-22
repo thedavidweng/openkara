@@ -24,6 +24,7 @@ func TestSyllablesOfAWordStayJoined(t *testing.T) {
 		"space between spans": span("li") + span("ttle") + " " + span("ba") + span("by"),
 		"space inside a span": span("li") + span("ttle ") + span("ba") + span("by"),
 		"space leads a span":  span("li") + span("ttle") + span(" ba") + span("by"),
+		"timed space":         span("li") + span("ttle") + span(" ") + span("ba") + span("by"),
 		"pretty printed":      span("li") + span("ttle") + "\n    " + span("ba") + span("by"),
 	} {
 		lines, err := ParseTTML(`<tt xmlns="http://www.w3.org/ns/ttml" xmlns:ttm="http://www.w3.org/ns/ttml#metadata"><body><div><p begin="1s" end="2s">` + body + `<span ttm:role="x-bg">` + body + `</span></p></div></body></tt>`)
