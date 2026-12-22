@@ -1,4 +1,4 @@
-# Streaming Source protocol 2.3
+# Streaming Source protocol 2.4
 
 Status: implemented host contract for protocol major 2 on the `openkara-js`
 runtime. See the [source host](source-host.md) for registry distribution,
@@ -103,6 +103,15 @@ does not change single-stream media or refusal results. See
 [multitrack preview](#multitrack-preview) and
 [ADR 0051](../../adr/0051-stream-multitrack-preview-stems-from-chunked-containers.md).
 
+### Changes in 2.4
+
+- The optional capabilities `similar_tracks` and `like_tracks` add the methods
+  `similar_tracks` and `tracks.like`.
+- `Track` has the optional fields `key`, `release_year`, `singers`, and `liked`.
+- `StreamingPlaylist` has the optional field `section`.
+
+A host that supports an earlier minor ignores all of them.
+
 ## Package and identity
 
 A registry package is an npm-style gzip tarball. Every member sits under a
@@ -118,7 +127,7 @@ scripts. A listed version is at most 32 MiB of archive bytes.
 | ----------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
 | `package_id`, `publisher`, `source_id`    | Stable package, publisher, and source identity. The source id is lowercase ASCII `[a-z][a-z0-9_-]{0,63}`.                        |
 | `version`, `minimum_host_version`         | SemVer strings. The host uses SemVer ordering.                                                                                   |
-| `protocol`                                | `{ "majors": [2], "minor": 3 }`. The majors list is nonempty.                                                                    |
+| `protocol`                                | `{ "majors": [2], "minor": 4 }`. The majors list is nonempty.                                                                    |
 | `runtime`                                 | `{ "kind": "openkara-js", "major": 1 }` for the embedded engine.                                                                 |
 | `entry`, `name`, `description`, `license` | Relative `.mjs` entry, plain display text, SPDX expression. No HTML or executable presentation.                                  |
 | `capabilities`                            | Known capability strings listed below.                                                                                           |
@@ -167,6 +176,12 @@ can serve public operations; authentication is not a universal gate.
 | `preview`         | `media.resolve`   | `track_id: string, purpose: "preview"`  | `Resolution`                                    |
 | `import`          | `media.resolve`   | `track_id: string, purpose: "import"`   | `Resolution`                                    |
 | `lyrics`          | `lyrics.get`      | `track_id: string`                      | `{lyrics: Lyrics \| null}`                      |
+| `similar_tracks`  | `similar_tracks`  | `track_id: string, cursor`              | `Page<Track>`                                   |
+| `like_tracks`     | `tracks.like`     | `track_id: string, liked: boolean`      | `{liked: boolean}`                              |
+
+`tracks.like` changes the user's account at the service. It sets the state it
+is given, so a repeated call has no further effect, and it returns only after
+the service accepts the change.
 
 A method or purpose without its capability returns
 `unsupported_operation`, even when the session is signed out. Hosts show
@@ -259,8 +274,14 @@ nonempty strings. The host removes hyphens and spaces from `isrc` and
 uppercases it. It drops a value that is not 12 characters of the ISRC form
 (two letters, three letters or digits, seven digits) and does not reject
 the track. A package can omit `isrc`.
+`Track` can also hold `key: string` (the original key, such as `Bb` or `F#m`),
+`release_year: number`, `singers: number` (lead parts; 2 or more is a duet), and
+`liked: boolean` (in the signed-in user's liked songs).
 `StreamingPlaylist` is `{id, name, description: string | null,
-artwork: Resource | null, track_count: number | null}`.
+artwork: Resource | null, track_count: number | null}`. It can also hold
+`section`: `personal` (made or saved by the user), `charts`, `featured`, or
+`genres`. The host groups playlists by section in that order and lists those
+without a known section last. Without any section the host shows one list.
 
 `Resource` is `{url: "https://...", headers: {}, expires_at: string | null}`.
 Use directly usable artwork URLs. CDN resizing belongs to the source. The

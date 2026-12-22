@@ -97,3 +97,4 @@ every other line of the old ADR untouched. Do not delete accepted records.
 - [0051 — Stream multitrack preview stems from chunked containers](./0051-stream-multitrack-preview-stems-from-chunked-containers.md)
 - [0052 — Isolate Tauri behind platform adapters](./0052-isolate-tauri-behind-platform-adapters.md)
 - [0054 — AirPlay mirrors the audience stage in one continuous stream](./0054-airplay-live-stream-mirrors-audience-stage.md)
+- [0055 — Start online songs with the lead vocal muted](./0055-start-online-songs-with-the-lead-vocal-muted.md)
