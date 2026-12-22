@@ -236,7 +236,7 @@ func TestServiceDecidesOnDownloadsAfterTheSubscriptionEnds(t *testing.T) {
 	f := newOfflineFixture(t)
 	service := f.start()
 	service.ObserveSession(offlineSession("me", 5, time.Now().Add(-time.Hour)))
-	if status := f.download(service, "refused"); status.Downloaded != 0 {
+	if status := f.download(service, "refused", "1"); status.Downloaded != 1 {
 		t.Fatalf("status: %+v", status)
 	}
 	receive(t, f.failed)
