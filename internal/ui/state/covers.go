@@ -9,6 +9,7 @@ import (
 	"sync"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/thedavidweng/openkara/internal/catalog"
 	"github.com/thedavidweng/openkara/internal/config"
 	"github.com/thedavidweng/openkara/internal/model"
 )
@@ -64,10 +65,7 @@ func decodeCoverBitmap(data []byte, size model.CoverArtSize) *ui.Bitmap {
 	if len(data) == 0 {
 		return nil
 	}
-	maxSide := 512
-	if size == model.CoverArtThumb {
-		maxSide = 96
-	}
+	maxSide := map[model.CoverArtSize]int{model.CoverArtThumb: 96, model.CoverArtCard: 360, model.CoverArtPreview: 512}[size]
 	bitmap, err := ui.DecodeBitmapScaled(data, maxSide)
 	if err != nil {
 		return nil
@@ -89,6 +87,7 @@ func coverLibraryRoot(cfg config.AppConfig) string {
 	return ""
 }
 
+// CoverBytesFromSong reads the cover of song from disk.
 func CoverBytesFromSong(store *Store, song *model.Song, size model.CoverArtSize) []byte {
 	if song == nil {
 		return nil
@@ -96,11 +95,17 @@ func CoverBytesFromSong(store *Store, song *model.Song, size model.CoverArtSize)
 	path := ""
 	if size == model.CoverArtThumb && song.ArtworkThumbPath != nil {
 		path = *song.ArtworkThumbPath
-	} else if size == model.CoverArtPreview {
+	} else if size != model.CoverArtThumb {
 		path = song.ArtworkPreviewPath
 	}
 	if path == "" {
 		return nil
+	}
+	if _, remote := catalog.ParseArtworkURL(path); remote {
+		if store == nil || store.Services == nil || store.Services.Catalog == nil {
+			return nil
+		}
+		return store.Services.Catalog.CachedArtwork(path)
 	}
 	if !filepath.IsAbs(path) && store != nil && store.Services != nil && store.Services.Config != nil {
 		if root := coverLibraryRoot(store.Services.Config.Config()); root != "" {
@@ -109,6 +114,44 @@ func CoverBytesFromSong(store *Store, song *model.Song, size model.CoverArtSize)
 	}
 	data, _ := os.ReadFile(path)
 	return data
+}
+
+// LoadCoverBytes returns the cover of song, fetching what is not on disk. An
+// online source's cover that does not load is only a missing picture, so it
+// reports nothing.
+func LoadCoverBytes(ctx context.Context, store *Store, song *model.Song, size model.CoverArtSize) ([]byte, error) {
+	data := CoverBytesFromSong(store, song, size)
+	if len(data) != 0 || store.Services == nil {
+		return data, nil
+	}
+	if _, remote := catalog.ParseArtworkURL(song.ArtworkPreviewPath); remote {
+		if store.Services.Catalog != nil {
+			data, _ = store.Services.Catalog.Artwork(ctx, song.ArtworkPreviewPath)
+		}
+		return data, nil
+	}
+	if store.Services.Library == nil {
+		return nil, nil
+	}
+	return store.Services.Library.CoverArt(ctx, song.Hash, size)
+}
+
+// ArtworkBitmap returns the cover behind an artwork URL from an online source.
+// A cover that cannot be loaded keeps its placeholder.
+func (s *Store) ArtworkBitmap(url *string, size model.CoverArtSize) *ui.Bitmap {
+	if url == nil {
+		return nil
+	}
+	return s.CoverBitmap(StreamedSong(*url, nil, nil, url, 0), size)
+}
+
+// StreamedSong describes a song that is not in the library.
+func StreamedSong(id string, title, artist, artworkURL *string, durationMS int64) *model.Song {
+	song := &model.Song{Hash: id, Title: title, Artist: artist, DurationMS: durationMS, ArtworkThumbPath: artworkURL}
+	if artworkURL != nil {
+		song.ArtworkPreviewPath = *artworkURL
+	}
+	return song
 }
 
 // CoverBitmap returns cached artwork and loads missing disk/service artwork in
@@ -129,13 +172,9 @@ func (s *Store) CoverBitmap(song *model.Song, size model.CoverArtSize) *ui.Bitma
 	coverCache.Unlock()
 	songCopy := *song
 	s.Run("Load cover art", func(ctx context.Context) error {
-		data := CoverBytesFromSong(s, &songCopy, size)
-		if len(data) == 0 && s.Services != nil && s.Services.Library != nil {
-			var err error
-			data, err = s.Services.Library.CoverArt(ctx, songCopy.Hash, size)
-			if err != nil {
-				return err
-			}
+		data, err := LoadCoverBytes(ctx, s, &songCopy, size)
+		if err != nil {
+			return err
 		}
 		bitmap := DoCoverWork(func() *ui.Bitmap { return decodeCoverBitmapFn(data, size) })
 		if bitmap == nil {

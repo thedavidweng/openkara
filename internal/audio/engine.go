@@ -115,6 +115,8 @@ type loadedMedia struct {
 	originalTrack StemTrack
 	stemTracks    []StemTrack
 	stemMode      *model.StemMode
+	artworkURL    *string
+	key           *string
 	playbackCtx   context.Context
 	cleanup       func()
 }
@@ -170,6 +172,7 @@ type Engine struct {
 	songID                       *string
 	isPlaying                    bool
 	levels                       model.StemLevels
+	leadVocal                    leadVocalMix
 	pitchSemitones               int8
 	tempoRate                    float32
 	eqEnabled                    bool
@@ -207,7 +210,7 @@ type Engine struct {
 
 func NewEngine(resolver SongResolver, options ...EngineOption) *Engine {
 	closeCtx, closeCancel := context.WithCancel(context.Background())
-	e := &Engine{QueueCoordinator: NewQueueCoordinator(), resolver: resolver, playerFactory: MyGoPlayerFactory, levels: model.DefaultStemLevels(), tempoRate: 1, mediaStallTimeout: defaultMediaStallTimeout, closeCtx: closeCtx, closeCancel: closeCancel}
+	e := &Engine{QueueCoordinator: NewQueueCoordinator(), resolver: resolver, playerFactory: MyGoPlayerFactory, levels: model.DefaultStemLevels(), leadVocal: leadVocalMix{volume: 1, muted: true}, tempoRate: 1, mediaStallTimeout: defaultMediaStallTimeout, closeCtx: closeCtx, closeCancel: closeCancel}
 	for _, option := range options {
 		option(e)
 	}
@@ -528,6 +531,7 @@ func (e *Engine) decodePlaybackSong(ctx context.Context, songID string) (*loaded
 }
 
 func (e *Engine) installMediaLocked(media *loadedMedia, startMS uint64, autoplay bool, useCrossfade bool) (model.PlaybackSnapshot, error) {
+	e.leadVocal.apply(media.stemTracks)
 	mixer, err := NewMixer(media.stemTracks)
 	if err != nil {
 		media.Close()
@@ -735,7 +739,7 @@ func mixerEQGains(m *Mixer, gains [5]float32) error {
 
 func (e *Engine) snapshotLocked() model.PlaybackSnapshot {
 	var duration *uint64
-	var title, artist *string
+	var title, artist, artworkURL, key *string
 	state := model.PlaybackIdle
 	video := e.videoActiveLocked()
 	if video {
@@ -745,6 +749,7 @@ func (e *Engine) snapshotLocked() model.PlaybackSnapshot {
 	} else if e.media != nil {
 		duration = ptrOf(e.media.original.DurationMS())
 		title, artist = ptrCopy(e.media.song.Title), ptrCopy(e.media.song.Artist)
+		artworkURL, key = ptrCopy(e.media.artworkURL), ptrCopy(e.media.key)
 		state = model.PlaybackPlaying
 	}
 	position := e.positionMSLocked(duration)
@@ -773,7 +778,7 @@ func (e *Engine) snapshotLocked() model.PlaybackSnapshot {
 		stemLevels.Master = e.levels.Master
 		pitch, tempo = 0, 1
 	}
-	return model.PlaybackSnapshot{SongID: ptrCopy(e.songID), Title: title, Artist: artist, TransportGeneration: e.generation, State: state, IsPlaying: e.isPlaying, PositionMS: position, DurationMS: duration, BufferedMS: buffered, Volume: e.levels.Master, StemVolumes: stemLevels, HasStems: stemMode != nil, StemMode: ptrCopy(stemMode), PreviewStems: previewStems, PitchSemitones: pitch, TempoRate: tempo}
+	return model.PlaybackSnapshot{SongID: ptrCopy(e.songID), Title: title, Artist: artist, ArtworkURL: artworkURL, Key: key, TransportGeneration: e.generation, State: state, IsPlaying: e.isPlaying, PositionMS: position, DurationMS: duration, BufferedMS: buffered, Volume: e.levels.Master, StemVolumes: stemLevels, HasStems: stemMode != nil, StemMode: ptrCopy(stemMode), PreviewStems: previewStems, PitchSemitones: pitch, TempoRate: tempo}
 }
 
 func (e *Engine) publishState(snapshot model.PlaybackSnapshot) {
@@ -1130,6 +1135,9 @@ func (e *Engine) SetPreviewStemState(ctx context.Context, stemID string, volume 
 		}
 		if !e.mixer.SetPreviewStemState(stemID, volume, muted) {
 			return fmt.Errorf("audio: preview stem %s not found", stemID)
+		}
+		if mix, ok := e.mixer.soloLeadVocal(stemID); ok {
+			e.leadVocal = mix
 		}
 		return nil
 	})

@@ -61,21 +61,16 @@ func TestStemMixerControlsMultitrackPreview(t *testing.T) {
 		})
 	}, 1100, 480)
 	defer tt.Close()
-	if err := tt.Click("Vocals & Accompaniment"); err != nil {
+	if err := tt.Click("Vocals, key and tempo"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
 	level := func(id string) func() bool {
 		return func() bool { return previewStemLevel(store.Playback.Peek(), id) <= 0.001 }
 	}
-	if err := tt.Click("Mute Lead vocal (Freddie)"); err != nil {
-		t.Fatal(err)
+	if !level("lead_vocal_0")() || level("accompaniment")() || level("backing_vocal")() {
+		t.Fatal("only the lead vocal should start muted")
 	}
-	waitForCondition(t, poster, level("lead_vocal_0"))
-	if level("accompaniment")() || level("backing_vocal")() {
-		t.Fatal("muting the lead vocal changed another stem")
-	}
-	tt.Frame()
 	if err := tt.Click("Unmute Lead vocal (Freddie)"); err != nil {
 		t.Fatal(err)
 	}

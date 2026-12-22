@@ -196,6 +196,7 @@ type StreamingPreview struct {
 	DurationMs    int64               `json:"duration_ms"`
 	ExpiresAtMs   int64               `json:"expires_at_ms"`
 	LibrarySongID string              `json:"library_song_id"`
+	Key           *string             `json:"key"`
 	Multitrack    *ResolvedMultitrack `json:"multitrack,omitempty"`
 }
 
@@ -210,6 +211,10 @@ type StreamingTrack struct {
 	LibrarySongID *string        `json:"library_song_id"`
 	CoverURL      *string        `json:"cover_url"`
 	ISRC          *string        `json:"isrc"`
+	Key           *string        `json:"key"`
+	ReleaseYear   *uint32        `json:"release_year"`
+	Singers       *uint32        `json:"singers"`
+	Liked         *bool          `json:"liked"`
 }
 
 type StreamingTrackListing struct {
@@ -218,11 +223,13 @@ type StreamingTrackListing struct {
 }
 
 type StreamingPlaylist struct {
-	SourceID   string  `json:"source_id"`
-	RemoteID   string  `json:"remote_id"`
-	Name       string  `json:"name"`
-	TrackCount *uint32 `json:"track_count"`
-	CoverURL   *string `json:"cover_url"`
+	SourceID    string  `json:"source_id"`
+	RemoteID    string  `json:"remote_id"`
+	Name        string  `json:"name"`
+	Description *string `json:"description"`
+	TrackCount  *uint32 `json:"track_count"`
+	CoverURL    *string `json:"cover_url"`
+	Section     string  `json:"section"`
 }
 
 type StreamingPlaylistListing struct {

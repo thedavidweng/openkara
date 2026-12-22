@@ -206,6 +206,42 @@ func (m *Mixer) SetPreviewStemState(stemID string, volume *float32, muted *bool)
 	return false
 }
 
+// leadVocalMix is how loud the original singer is. OpenKara leaves the lead to
+// the person singing, so it starts muted.
+type leadVocalMix struct {
+	volume float32
+	muted  bool
+}
+
+// apply sets the lead vocals of tracks before a mixer plays them, so that no
+// muted voice is heard fading out at the start.
+func (mix leadVocalMix) apply(tracks []StemTrack) {
+	for i := range tracks {
+		if tracks[i].PreviewRole == model.PreviewStemRoleLeadVocal {
+			tracks[i].Volume, tracks[i].Muted = mix.volume, mix.muted
+		}
+	}
+}
+
+// soloLeadVocal returns the mix of stemID when it is the song's only lead
+// vocal. One half of a duet says nothing about how to mix the next song.
+func (m *Mixer) soloLeadVocal(stemID string) (leadVocalMix, bool) {
+	var solo *model.PreviewStemChannel
+	for _, stem := range m.PreviewStemStates() {
+		if stem.Role != model.PreviewStemRoleLeadVocal {
+			continue
+		}
+		if solo != nil {
+			return leadVocalMix{}, false
+		}
+		solo = &stem
+	}
+	if solo == nil || solo.ID != stemID {
+		return leadVocalMix{}, false
+	}
+	return leadVocalMix{solo.Volume, solo.Muted}, true
+}
+
 func (m *Mixer) PreviewStemStates() []model.PreviewStemChannel {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -222,6 +258,10 @@ func (m *Mixer) PreviewStemStates() []model.PreviewStemChannel {
 func (m *Mixer) SetStemLevels(levels model.StemLevels) {
 	m.mu.Lock()
 	for i := range m.stems {
+		// The parts of an online song have levels of their own.
+		if m.stems[i].track.PreviewID != "" {
+			continue
+		}
 		volume := float32(1)
 		switch m.stems[i].track.Role {
 		case StemRoleVocals:

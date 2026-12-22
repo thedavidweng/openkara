@@ -19,6 +19,7 @@ type CoverArtSize string
 
 const (
 	CoverArtThumb   CoverArtSize = "thumb"
+	CoverArtCard    CoverArtSize = "card"
 	CoverArtPreview CoverArtSize = "preview"
 )
 

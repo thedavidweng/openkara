@@ -465,13 +465,9 @@ func TestPlaybackBarLayoutDoesNotOverlapAtCompactWidths(t *testing.T) {
 			if !ok {
 				t.Fatal("queue control missing")
 			}
-			key, ok := tt.Find("Key and tempo")
+			sound, ok := tt.Find("Vocals, key and tempo")
 			if !ok {
-				t.Fatal("key/tempo control missing")
-			}
-			stems, ok := tt.Find("Vocals & Accompaniment")
-			if !ok {
-				t.Fatal("stem mixer popover control missing")
+				t.Fatal("sound panel control missing")
 			}
 			volume, ok := tt.Find("Volume")
 			if !ok {
@@ -489,8 +485,7 @@ func TestPlaybackBarLayoutDoesNotOverlapAtCompactWidths(t *testing.T) {
 				rect ui.Rect
 			}{
 				{"queue", queue},
-				{"key/tempo", key},
-				{"stem mixer", stems},
+				{"sound panel", sound},
 				{"volume", volume},
 			}
 			for i := 1; i < len(ordered); i++ {
@@ -659,7 +654,7 @@ func TestStemMixerPopoverRendersFourStemControls(t *testing.T) {
 			PlaybackBar(store)
 		})
 	}, 1100, 420)
-	if err := tt.Click("Vocals & Accompaniment"); err != nil {
+	if err := tt.Click("Vocals, key and tempo"); err != nil {
 		t.Fatalf("open stem mixer: %v", err)
 	}
 	tt.Frame()
@@ -939,7 +934,7 @@ func TestKeyTempoControlsWorkByKeyboard(t *testing.T) {
 	store, poster, audio := newAudioStore(t)
 	setPlaying(store, "song-seek", 0, 10000)
 	tt := ui.NewTester(func() { PlaybackBar(store) }, 1100, 120)
-	if err := tt.Click("Key and tempo"); err != nil {
+	if err := tt.Click("Vocals, key and tempo"); err != nil {
 		t.Fatalf("open key/tempo controls: %v", err)
 	}
 	tt.Frame()
@@ -974,24 +969,31 @@ func showTooltip(t *testing.T, tt *ui.Tester, label string) {
 	tt.Advance(time.Second)
 }
 
-func TestStemMixerTooltipIsShortLabelWithReasonInDescription(t *testing.T) {
+func TestSoundPanelSaysWhyVocalsCannotBeAdjusted(t *testing.T) {
 	store, _, _ := newAudioStore(t)
 	setPlaying(store, "song-1", 0, 10000)
-	tt := ui.NewTester(func() { PlaybackBar(store) }, 1100, 120)
+	store.CurrentSong.Set(&model.Song{Hash: "song-1"})
+	tt := ui.NewTester(func() {
+		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
+			ui.Spacer()
+			PlaybackBar(store)
+		})
+	}, 1100, 420)
+	defer tt.Close()
+	if err := tt.Click("Vocals, key and tempo"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
 	reason := "Separate this song to adjust vocals and accompaniment"
-	access, ok := tt.AccessByRole(ui.RoleButton, "Vocals & Accompaniment")
-	if !ok || !access.Disabled {
-		t.Fatalf("stem mixer should be disabled without stems: %+v", access)
+	if !tt.HasExactText(reason) || !tt.HasExactText("Tempo") {
+		t.Fatalf("panel should explain the missing mixer and still offer tempo: %q", tt.Texts())
 	}
-	if !strings.Contains(access.Description, reason) {
-		t.Fatalf("stem mixer description = %q, want it to explain %q", access.Description, reason)
-	}
-	showTooltip(t, tt, "Vocals & Accompaniment")
-	if _, ok := tt.AccessByRole(ui.RoleTooltip, ""); !ok {
-		t.Fatal("stem mixer shows no tooltip")
-	}
+	streamID := model.StreamingQueueID("source", "track")
+	setPlaying(store, streamID, 0, 10000)
+	store.CurrentSong.Set(&model.Song{Hash: streamID})
+	tt.Frame()
 	if tt.HasExactText(reason) {
-		t.Fatal("the reason belongs in the accessible description, not the tooltip")
+		t.Fatal("an online song cannot be separated")
 	}
 }
 
@@ -1043,7 +1045,7 @@ func TestPlaybackBarIconsAreCentredInTheirButtons(t *testing.T) {
 	store.Playback.Set(snapshot)
 	tt := ui.NewTester(func() { PlaybackBar(store) }, 1100, 120)
 	tt.Frame()
-	for _, label := range []string{"Queue", "Key and tempo", "Vocals & Accompaniment", "Mute"} {
+	for _, label := range []string{"Queue", "Vocals, key and tempo", "Mute"} {
 		r, ok := tt.Find(label)
 		if !ok {
 			t.Fatalf("%s missing", label)
@@ -1956,7 +1958,7 @@ func openStemMixer(t *testing.T, mode model.StemMode, levels model.StemLevels) (
 			PlaybackBar(store)
 		})
 	}, 1100, 480)
-	if err := tt.Click("Vocals & Accompaniment"); err != nil {
+	if err := tt.Click("Vocals, key and tempo"); err != nil {
 		t.Fatalf("open stem mixer: %v", err)
 	}
 	tt.Frame()
@@ -2007,11 +2009,11 @@ func TestStemMixerUnmuteRestoresLevelAfterReopen(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitForCondition(t, poster, func() bool { return store.StemLevels.Peek().Accompaniment == 0 })
-	if err := tt.Click("Vocals & Accompaniment"); err != nil {
+	if err := tt.Click("Vocals, key and tempo"); err != nil {
 		t.Fatalf("close stem mixer: %v", err)
 	}
 	tt.Frame()
-	if err := tt.Click("Vocals & Accompaniment"); err != nil {
+	if err := tt.Click("Vocals, key and tempo"); err != nil {
 		t.Fatalf("reopen stem mixer: %v", err)
 	}
 	tt.Frame()
@@ -2031,11 +2033,11 @@ func TestStemMixerSliderEditSupersedesMuteSnapshot(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitForCondition(t, poster, func() bool { return store.StemLevels.Peek().Accompaniment == 0 })
-	if err := tt.Click("Vocals & Accompaniment"); err != nil {
+	if err := tt.Click("Vocals, key and tempo"); err != nil {
 		t.Fatalf("close stem mixer: %v", err)
 	}
 	tt.Frame()
-	if err := tt.Click("Vocals & Accompaniment"); err != nil {
+	if err := tt.Click("Vocals, key and tempo"); err != nil {
 		t.Fatalf("reopen stem mixer: %v", err)
 	}
 	tt.Frame()

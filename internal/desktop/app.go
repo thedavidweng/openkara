@@ -186,8 +186,13 @@ func (a *App) RootView() ui.Element {
 					view := store.ActiveView.Get()
 					return view != appstate.ViewOnboarding && view != appstate.ViewMissingLibrary
 				}, func() { settings.BannerHost(store) })
-				ui.Dynamic(func() {
-					switch store.ActiveView.Get() {
+				ui.DynamicOn(func() appstate.ViewID {
+					if view := store.ActiveView.Get(); view == appstate.ViewOnboarding || view == appstate.ViewMissingLibrary {
+						return view
+					}
+					return ""
+				}, func(setup appstate.ViewID) {
+					switch setup {
 					case appstate.ViewOnboarding:
 						settings.LibrarySetupView(store)
 					case appstate.ViewMissingLibrary:
@@ -356,6 +361,7 @@ func (a *App) showSettingsWindow() {
 func (a *App) workspace() ui.Element {
 	store := a.Store
 	theme := uikit.AdaptiveTheme()
+	sourceBrowsers := windows.SourceBrowsers{}
 	row := ui.Row().Style(style.Width(style.Fill), style.Grow(1), style.MinHeight(0.01), style.Background(theme.Background))
 	row.Children(func() {
 		shell.Sidebar(store)
@@ -369,7 +375,7 @@ func (a *App) workspace() ui.Element {
 					ui.Dynamic(func() {
 						switch store.ActiveView.Get() {
 						case appstate.ViewStreaming:
-							windows.StreamingBrowser(store, a.SignIn)
+							windows.StreamingBrowser(store, a.SignIn, sourceBrowsers)
 						case appstate.ViewGlobalSearch:
 							windows.GlobalSearchView(store)
 						default:

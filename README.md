@@ -80,13 +80,17 @@ OpenKara 0.21 and later can play the KaraFun catalog through the official `karaf
 
 ### Browse and sing
 
-Search the KaraFun catalog, or browse **Liked songs** and **Playlists**. The playlist view includes your KaraFun setlists and curated streaming playlists. Browsing is read-only and does not change those collections.
+Search the KaraFun catalog, or browse **Playlists** and **Liked songs**. Playlists are grouped into your own setlists, charts, featured playlists, and genres. Song lists show the original key, the release year, and which songs are duets. Use the heart to add a song to your KaraFun favorites or remove it, and right-click a song to see similar ones. Your setlists are read-only here.
 
-Start a song to use **Online Preview**. This source does not offer import, so playback creates no library song or playlist and keeps no permanent copy. Temporary preview files are removed when playback ends or source work stops. Songs without full playback rights are refused, including tracks for which KaraFun provides only a trial clip.
+Press **Play** to start a song and open its lyrics. Choose KaraFun in the sidebar to return to the list where you left it. This source does not offer import, so playback creates no library song or playlist and keeps no permanent copy. Temporary files are removed when playback ends or source work stops. Songs without full playback rights are refused, including tracks for which KaraFun provides only a trial clip.
 
-Open **Sound controls** during playback to adjust the channels supplied with the song. Depending on the track, these can include accompaniment, backing vocals, and one or more lead vocals. Each channel has its own level and mute control. Duet tracks can show singer names on the vocal controls and singer badges in the synchronized lyrics.
+The **Vocals, key and tempo** button in the playback bar opens one panel for the whole sound of a song:
 
-The **Key and tempo** button in the playback bar opens a small panel with both controls. Key ranges from -6 to +6 semitones. Tempo ranges from 0.50x to 1.50x in 0.05x steps. When either one is changed, the button is highlighted and shows the current value. Both controls work during playback, and synchronized lyrics follow the adjusted song clock. Loading another song resets key to 0 and tempo to 1.00x.
+- **Vocals**: each channel supplied with the song has its own level and mute control: accompaniment, backing vocals, and one or more lead vocals. The lead vocal starts muted. If you turn it up, the next song keeps that level until you quit OpenKara. In a duet, each singer has a separate control and a badge in the lyrics.
+- **Key**: -6 to +6 semitones, shown as the resulting key, such as `A +2`.
+- **Tempo**: 0.50x to 1.50x in 0.05x steps. Synchronized lyrics follow.
+
+When key or tempo is changed, the button shows the current value. Loading another song resets both.
 
 ## OpenMusic Series
 

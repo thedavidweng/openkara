@@ -49,8 +49,8 @@ func TestQueuedMultitrackPreviewPlaysEveryStem(t *testing.T) {
 	}
 	players()[0].Pump(512)
 	written := players()[0].Written()
-	if last := written[len(written)-2]; last < 0.57 || last > 0.63 {
-		t.Fatalf("mixed sample = %v, want both stems (0.6)", last)
+	if last := written[len(written)-2]; last < 0.37 || last > 0.43 {
+		t.Fatalf("mixed sample = %v, want the accompaniment without the lead vocal (0.4)", last)
 	}
 }
 

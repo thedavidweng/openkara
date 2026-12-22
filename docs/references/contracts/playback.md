@@ -57,6 +57,10 @@ discards them. Each stem has its own decoder.
 
 All stems use one lockstep clock (ADR 0006).
 
+Lead vocal stems start muted. When a song has one, its level and mute state
+carry to the next online song until the app quits
+([ADR 0055](../../adr/0055-start-online-songs-with-the-lead-vocal-muted.md)).
+
 A connection that sends no bytes for 30 seconds counts as dropped. A dropped
 connection repeats only its unfinished range. A `403`, a `410`, or three failed
 retries resolve the track again one time. The new resolution must declare the
