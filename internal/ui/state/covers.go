@@ -126,11 +126,6 @@ func (s *Store) CoverBitmap(song *model.Song, size model.CoverArtSize) *ui.Bitma
 	}
 	coverCache.order = append(coverCache.order, key)
 	coverCache.items[key] = nil
-	for len(coverCache.order) > coverCacheLimit {
-		oldest := coverCache.order[0]
-		coverCache.order = slices.Delete(coverCache.order, 0, 1)
-		delete(coverCache.items, oldest)
-	}
 	coverCache.Unlock()
 	songCopy := *song
 	s.Run("Load cover art", func(ctx context.Context) error {

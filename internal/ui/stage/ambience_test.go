@@ -331,6 +331,21 @@ func TestAmbientCoverBitmapDoesNotRetryFailedLoad(t *testing.T) {
 	}
 }
 
+func TestAmbientCoverBitmapLoadsNewArtworkAfterFailure(t *testing.T) {
+	dir := t.TempDir()
+	poster := &queuedPoster{}
+	store := appstate.NewStore(nil, poster.post)
+	song := &model.Song{Hash: ambientTestKey(t), HasCoverArt: true, ArtworkPreviewPath: writeTestAmbientFile(t, dir, "corrupt.png", []byte("corrupt"))}
+	ambientCoverBitmap(store, song)
+
+	song.ArtworkPreviewPath = writeTestAmbientFile(t, dir, "extracted.png", encodeTestAmbientCover(t, 48, "png"))
+	ambientCoverBitmap(store, song)
+	waitForPost(t, poster)
+	if ambientCoverBitmap(store, song) == nil {
+		t.Fatal("re-extracted artwork did not load after an earlier failure")
+	}
+}
+
 func BenchmarkAmbientCoverBitmapUIThread(b *testing.B) {
 	dir := b.TempDir()
 	var seq atomic.Uint64

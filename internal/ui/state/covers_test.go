@@ -368,6 +368,7 @@ func TestCoverBitmapDeduplicatesAndNegativeCaches(t *testing.T) {
 			t.Fatal("expected nil for negatively cached invalid cover")
 		}
 	}
+	time.Sleep(50 * time.Millisecond) // lets a wrongly scheduled retry run
 	if invalidCalls.Load() != 1 {
 		t.Fatalf("negative-cached invalid cover retried: calls = %d, want 1", invalidCalls.Load())
 	}

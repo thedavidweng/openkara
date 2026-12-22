@@ -104,7 +104,8 @@ func ambientCoverBitmap(store *appstate.Store, song *model.Song) *ui.Bitmap {
 	if store == nil || song == nil || song.Hash == "" || (!song.HasCoverArt && song.ArtworkThumbPath == nil && song.ArtworkPreviewPath == "") {
 		return nil
 	}
-	key := song.Hash
+	// Artwork files are named by content, so new artwork gets past an earlier failure.
+	key := song.Hash + "\x00" + song.ArtworkPreviewPath
 	if bitmap := cachedAmbientBitmap(key); bitmap != nil {
 		return bitmap
 	}
