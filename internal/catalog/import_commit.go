@@ -50,58 +50,6 @@ func (s *Service) songWithHash(ctx context.Context, sha string) (string, bool) {
 	return sha, err == nil
 }
 
-type importCommitUnit struct {
-	db   *cache.DB
-	root string
-}
-
-func (s *Service) newImportCommitUnit() importCommitUnit {
-	db, root, err := s.openLibraryDatabase()
-	if err != nil {
-		return importCommitUnit{}
-	}
-	return importCommitUnit{db: db, root: root}
-}
-
-func (s *Service) applyImportedDetails(ctx context.Context, unit importCommitUnit, job *importJob, track model.StreamingTrack, songID string) {
-	db, rootPath := unit.db, unit.root
-	if db == nil {
-		// Narrow test doubles cannot describe albums/artwork, but still honor the
-		// public title/artist update operation when they implement it.
-		if updater, ok := s.library.(interface {
-			UpdateSongMetadata(context.Context, string, *string, *string) error
-		}); ok {
-			title, artist := track.Title, track.Artist
-			_ = updater.UpdateSongMetadata(ctx, songID, &title, &artist)
-		}
-		return
-	}
-	var album any
-	if track.Album != nil {
-		album = *track.Album
-	}
-	_, _ = db.ExecContext(ctx, `UPDATE songs SET title=COALESCE(NULLIF(title,''),?),artist=COALESCE(NULLIF(artist,''),?),album=COALESCE(NULLIF(album,''),?) WHERE hash=?`, track.Title, track.Artist, album, songID)
-	if track.CoverURL != nil {
-		if data, _, artErr := s.artwork.Load(ctx, *track.CoverURL); artErr == nil && len(data) > 0 {
-			if root, rootErr := library.OpenRoot(rootPath); rootErr == nil {
-				if d, genErr := library.GenerateArtworkDerivatives(root, data); genErr == nil {
-					_, _ = db.ExecContext(ctx, `UPDATE songs SET artwork_thumb_path=?,artwork_preview_path=? WHERE hash=? AND artwork_thumb_path IS NULL AND artwork_preview_path IS NULL`, d.ThumbPath, d.PreviewPath, songID)
-				}
-			}
-		}
-	}
-	// Preserve manual/sidecar lyrics. Otherwise cache the source's timed lyrics
-	// so a streaming import does not silently lose singable text.
-	if raw, lyricErr := s.Lyrics(ctx, job.sourceID, track.RemoteTrackID); lyricErr == nil && strings.TrimSpace(raw) != "" {
-		source := model.StreamingLyricsSource(job.sourceID)
-		if lyricslib.AcceptsAsTimed(source, raw) {
-			_, _ = db.ExecContext(ctx, `INSERT OR REPLACE INTO lyrics(song_hash,lrc,source,offset_ms,fetched_at,word_timed_checked_at)
-				SELECT ?,?,?,?,?,NULL WHERE NOT EXISTS (SELECT 1 FROM lyrics WHERE song_hash=? AND (source IN ('manual','manual_ttml','manual_lys') OR source LIKE 'sidecar%'))`,
-				songID, raw, string(source), lyricslib.OffsetMSForRaw(raw), time.Now().Unix(), songID)
-		}
-	}
-}
-
 func (s *Service) replaceExistingSong(ctx context.Context, job *importJob, track model.StreamingTrack, existing streamIdentity, path, sha string) (string, error) {
 	oldID := existing.SongID
 	db, root, dbErr := s.openLibraryDatabase()
@@ -141,6 +89,11 @@ func (s *Service) replaceExistingSong(ctx context.Context, job *importJob, track
 		return nil
 	})
 	if err != nil {
+		// The new song is in the library, and its import notification was suppressed.
+		_ = db.RecordMutation(context.WithoutCancel(ctx))
+		if s.hooks.LibraryChanged != nil {
+			s.hooks.LibraryChanged("streaming-import")
+		}
 		return "", err
 	}
 	if root != "" {
@@ -152,90 +105,271 @@ func (s *Service) replaceExistingSong(ctx context.Context, job *importJob, track
 	return newID, nil
 }
 
-func (s *Service) finishImportedTrack(ctx context.Context, job *importJob, track model.StreamingTrack, songID, sha string) (bool, error) {
-	// The song is already committed to the library at this point, so the
-	// required identity and playlist writes must finish even when the user
-	// cancels the job mid-track; cancellation still applies to the optional
-	// artwork/lyrics fetches in applyImportedDetails.
-	commitCtx := context.WithoutCancel(ctx)
-	unit := s.newImportCommitUnit()
-	identityErr := s.storeImportedSongID(commitCtx, unit.db, job.sourceID, track.RemoteTrackID, songID, sha)
-	s.applyImportedDetails(ctx, unit, job, track, songID)
-	// Record the song writes before the playlist write notifies listeners, so
-	// they never read a stale snapshot; record again so sync sees the playlist.
-	if unit.db != nil {
-		_ = unit.db.RecordMutation(commitCtx)
-	}
-	playlistErr := s.addSongToImportPlaylist(commitCtx, unit, job, songID)
-	if unit.db != nil {
-		_ = unit.db.RecordMutation(commitCtx)
-	}
-	if err := errors.Join(identityErr, playlistErr); err != nil {
-		s.failTrack(job, track, model.StreamingImportFailureImportFailed)
-		job.mu.Lock()
-		job.failures = append(job.failures, model.StreamingImportFailure{RemoteTrackID: track.RemoteTrackID, Title: track.Title, Artist: track.Artist, Reason: model.StreamingImportFailureImportFailed})
-		job.mu.Unlock()
-		return true, nil
-	}
-	s.report(job, track, model.StreamingImportTrackState{Kind: "imported", SongID: songID})
-	job.mu.Lock()
-	job.importedIDs = append(job.importedIDs, songID)
-	job.mu.Unlock()
-	return true, nil
-}
-
-func (s *Service) processDownloadedImport(ctx context.Context, job *importJob, track model.StreamingTrack, path, sha string, overwrite *bool) (bool, error) {
-	s.mu.Lock()
-	stored, memoryIdentity := s.identities[key(job.sourceID, track.RemoteTrackID)]
-	s.mu.Unlock()
-	existingID, hasExisting := s.lookupImportedSongID(ctx, job.sourceID, track.RemoteTrackID)
-	if !hasExisting {
-		if duplicate, ok := s.songWithHash(ctx, sha); ok {
-			_ = os.Remove(path)
-			return s.finishImportedTrack(ctx, job, track, duplicate, sha)
+// admitImport routes a downloaded track into the pending batch or a replacement.
+// It returns a prompt, leaving the track untouched, when the user has to decide.
+func (s *Service) admitImport(job *importJob, item fetchedImportTrack, overwrite *bool) (*model.ImportConflictPrompt, error) {
+	p := job.pipeline
+	for _, pending := range p.batch {
+		if pending.track.RemoteTrackID == item.track.RemoteTrackID || pending.sha256 == item.sha256 {
+			if err := s.flushImports(job); err != nil {
+				return nil, err
+			}
+			break
 		}
+	}
+
+	lookupCtx := context.WithoutCancel(job.ctx)
+	s.mu.Lock()
+	stored, memoryIdentity := s.identities[key(job.sourceID, item.track.RemoteTrackID)]
+	s.mu.Unlock()
+	existingID, hasExisting := s.lookupImportedSongID(lookupCtx, job.sourceID, item.track.RemoteTrackID)
+	if !hasExisting {
+		duplicate, ok := s.songWithHash(lookupCtx, item.sha256)
+		if !ok {
+			p.batch = append(p.batch, item)
+			return nil, nil
+		}
+		item.songID = duplicate
+	} else if existingSHA := identitySHA256(existingID, stored, memoryIdentity); existingSHA == item.sha256 || overwrite != nil && !*overwrite {
+		item.songID = existingID
 	} else {
-		existingSHA := identitySHA256(existingID, stored, memoryIdentity)
-		if existingSHA == sha {
-			_ = os.Remove(path)
-			return s.finishImportedTrack(ctx, job, track, existingID, sha)
+		// Commit what precedes this track so the playlist keeps its order.
+		if err := s.flushImports(job); err != nil {
+			return nil, err
 		}
 		if overwrite == nil {
-			incoming := decisionMeta(track, path)
-			prompt := model.ImportConflictPrompt{SourceID: job.sourceID, RemoteTrackID: track.RemoteTrackID, Library: s.libraryDecisionMeta(ctx, existingID, incoming), Incoming: incoming}
-			job.mu.Lock()
-			job.paused = &pausedImport{track: track, path: path, sha256: sha, existing: streamIdentity{SongID: existingID, SHA256: existingSHA}, prompt: prompt}
-			job.phase = "awaiting_decision"
-			job.mu.Unlock()
-			return false, nil
+			incoming := decisionMeta(item.track, item.path)
+			return &model.ImportConflictPrompt{SourceID: job.sourceID, RemoteTrackID: item.track.RemoteTrackID, Library: s.libraryDecisionMeta(lookupCtx, existingID, incoming), Incoming: incoming}, nil
 		}
-		if !*overwrite {
-			_ = os.Remove(path)
-			return s.finishImportedTrack(ctx, job, track, existingID, sha)
-		}
-		songID, err := s.replaceExistingSong(ctx, job, track, streamIdentity{SongID: existingID, SHA256: existingSHA}, path, sha)
-		_ = os.Remove(path)
+		songID, err := s.replaceExistingSong(job.ctx, job, item.track, streamIdentity{SongID: existingID, SHA256: existingSHA}, item.path, item.sha256)
+		_ = os.Remove(item.path)
+		<-p.slots
 		if err != nil {
-			s.failTrack(job, track, model.StreamingImportFailureImportFailed)
-			return true, err
+			s.failTrack(job, item.track, failureReason(job, err))
+			return nil, err
 		}
-		return s.finishImportedTrack(ctx, job, track, songID, sha)
+		item.path, item.songID = "", songID
+		s.finishCommittedBatch(job.ctx, job, []fetchedImportTrack{item})
+		return nil, nil
 	}
-	songID, err := s.importFile(ctx, job, track, path)
-	_ = os.Remove(path)
-	if err != nil {
-		return s.importFailure(job, track, err)
-	}
-	return s.finishImportedTrack(ctx, job, track, songID, sha)
+
+	// The library already has this audio; only the bookkeeping is left.
+	_ = os.Remove(item.path)
+	item.path = ""
+	<-p.slots
+	p.batch = append(p.batch, item)
+	return nil, nil
 }
 
-func (s *Service) importFailure(job *importJob, track model.StreamingTrack, err error) (bool, error) {
-	reason := model.StreamingImportFailureImportFailed
-	if errors.Is(err, context.Canceled) || job.isCancelled() {
-		reason = model.StreamingImportFailureCancelled
+// flushImports commits the pending batch. A cancelled job still commits what it
+// has already downloaded.
+func (s *Service) flushImports(job *importJob) error {
+	p := job.pipeline
+	batch := p.batch
+	p.batch = nil
+	downloaded := 0
+	for _, item := range batch {
+		if item.path != "" {
+			downloaded++
+		}
 	}
+	ctx := job.ctx
+	if ctx.Err() != nil {
+		ctx = context.WithoutCancel(ctx)
+	}
+	err := s.commitBatch(ctx, job, batch)
+	for range downloaded {
+		<-p.slots
+	}
+	return err
+}
+
+// commitBatch imports the downloaded files of the batch, then finishes every
+// track that is in the library.
+func (s *Service) commitBatch(ctx context.Context, job *importJob, batch []fetchedImportTrack) error {
+	var indices []int
+	var paths []string
+	for i, item := range batch {
+		if item.path != "" {
+			indices = append(indices, i)
+			paths = append(paths, item.path)
+			defer os.Remove(item.path)
+		}
+	}
+
+	var importErr, firstFailure error
+	if len(paths) > 0 {
+		var result model.ImportSongsResult
+		if s.library == nil {
+			importErr = errors.New("library service is not configured")
+		} else {
+			for _, i := range indices {
+				s.report(job, batch[i].track, stateKind("importing"))
+			}
+			result, importErr = s.library.ImportSongs(ctx, paths, model.ImportSongsOptions{SuppressUpdateHook: true})
+		}
+		if importErr != nil {
+			for _, i := range indices {
+				s.failTrack(job, batch[i].track, failureReason(job, importErr))
+			}
+		} else {
+			failedByPath := make(map[string]error, len(result.Failed))
+			for _, failure := range result.Failed {
+				msg := "library did not import downloaded track"
+				if failure.Error != nil && failure.Error.Message != "" {
+					msg = failure.Error.Message
+				}
+				failedByPath[failure.Path] = errors.New(msg)
+			}
+			// The library reorders paths, and stores containers under the hash of
+			// their audio, so only the path ties a song to its track.
+			songByPath := make(map[string]string, len(result.Imported))
+			for i, path := range result.ImportedPaths {
+				songByPath[path] = result.Imported[i].Hash
+			}
+			for _, i := range indices {
+				item := &batch[i]
+				if item.songID = songByPath[item.path]; item.songID != "" {
+					continue
+				}
+				fErr := failedByPath[item.path]
+				if fErr == nil {
+					fErr = errors.New("library did not import downloaded track")
+				}
+				s.recordFailure(job, item.track, failureReason(job, fErr))
+				if firstFailure == nil {
+					firstFailure = fErr
+				}
+			}
+		}
+	}
+
+	committed := make([]fetchedImportTrack, 0, len(batch))
+	for _, item := range batch {
+		if item.songID != "" {
+			committed = append(committed, item)
+		}
+	}
+	if len(committed) == 0 {
+		return errors.Join(importErr, firstFailure)
+	}
+	s.finishCommittedBatch(ctx, job, committed)
+	return importErr
+}
+
+func (s *Service) finishCommittedBatch(ctx context.Context, job *importJob, committed []fetchedImportTrack) {
+	// The songs are already in the library, so these writes must finish even when
+	// the user cancels the job mid-batch.
+	commitCtx := context.WithoutCancel(ctx)
+	db, root, err := s.openLibraryDatabase()
+	if err != nil {
+		db = nil
+	}
+	failed := make([]bool, len(committed))
+	reason := "streaming-import"
+	if db == nil {
+		updater, hasUpdater := s.library.(interface {
+			UpdateSongMetadata(context.Context, string, *string, *string) error
+		})
+		if hasUpdater {
+			for _, item := range committed {
+				title, artist := item.track.Title, item.track.Artist
+				_ = updater.UpdateSongMetadata(commitCtx, item.songID, &title, &artist)
+			}
+		}
+	} else {
+		// Generate artwork derivatives outside the SQLite write transaction.
+		derivatives := make([]*library.ArtworkDerivatives, len(committed))
+		if root != "" {
+			if opened, openErr := library.OpenRoot(root); openErr == nil {
+				for i, item := range committed {
+					if len(item.artworkData) == 0 {
+						continue
+					}
+					if d, genErr := library.GenerateArtworkDerivatives(opened, item.artworkData); genErr == nil {
+						derivatives[i] = d
+					}
+				}
+			}
+		}
+
+		now := time.Now().Unix()
+		lyricSource := model.StreamingLyricsSource(job.sourceID)
+		// Committed apart from the playlist, so its failure cannot undo these.
+		txErr := db.WithTx(commitCtx, func(tx *sql.Tx) error {
+			for i, item := range committed {
+				failed[i] = storeIdentity(commitCtx, tx, job.sourceID, item.track.RemoteTrackID, item.songID) != nil
+				// The writes below are optional: a failure leaves the track imported.
+				var album any
+				if item.track.Album != nil {
+					album = *item.track.Album
+				}
+				_, _ = tx.ExecContext(commitCtx, `UPDATE songs SET title=COALESCE(NULLIF(title,''),?),artist=COALESCE(NULLIF(artist,''),?),album=COALESCE(NULLIF(album,''),?) WHERE hash=?`, item.track.Title, item.track.Artist, album, item.songID)
+				if d := derivatives[i]; d != nil {
+					_, _ = tx.ExecContext(commitCtx, `UPDATE songs SET artwork_thumb_path=?,artwork_preview_path=? WHERE hash=? AND artwork_thumb_path IS NULL AND artwork_preview_path IS NULL`, d.ThumbPath, d.PreviewPath, item.songID)
+				}
+				// Preserve manual/sidecar lyrics. Otherwise cache the source's timed lyrics
+				// so a streaming import does not silently lose singable text.
+				if strings.TrimSpace(item.lyricsRaw) != "" && lyricslib.AcceptsAsTimed(lyricSource, item.lyricsRaw) {
+					_, _ = tx.ExecContext(commitCtx, `INSERT OR REPLACE INTO lyrics(song_hash,lrc,source,offset_ms,fetched_at,word_timed_checked_at)
+						SELECT ?,?,?,?,?,NULL WHERE NOT EXISTS (SELECT 1 FROM lyrics WHERE song_hash=? AND (source IN ('manual','manual_ttml','manual_lys') OR source LIKE 'sidecar%'))`,
+						item.songID, item.lyricsRaw, string(lyricSource), lyricslib.OffsetMSForRaw(item.lyricsRaw), now, item.songID)
+				}
+			}
+			return nil
+		})
+
+		playlistID, playlistErr := s.ensureImportPlaylist(commitCtx, db, job)
+		if playlistErr == nil && playlistID != "" {
+			reason = "streaming-import-playlist"
+			songIDs := make([]string, len(committed))
+			for i, item := range committed {
+				songIDs[i] = item.songID
+			}
+			playlistErr = db.WithTx(commitCtx, func(tx *sql.Tx) error {
+				return addSongsToPlaylistTx(commitCtx, tx, playlistID, songIDs)
+			})
+		}
+		if txErr != nil || playlistErr != nil {
+			for i := range failed {
+				failed[i] = true
+			}
+		}
+		_ = db.RecordMutation(commitCtx)
+	}
+
+	s.mu.Lock()
+	for _, item := range committed {
+		s.identities[key(job.sourceID, item.track.RemoteTrackID)] = streamIdentity{SongID: item.songID, SHA256: item.sha256}
+	}
+	s.mu.Unlock()
+	for i, item := range committed {
+		if failed[i] {
+			s.recordFailure(job, item.track, model.StreamingImportFailureImportFailed)
+			continue
+		}
+		s.report(job, item.track, model.StreamingImportTrackState{Kind: "imported", SongID: item.songID})
+		job.mu.Lock()
+		job.importedIDs = append(job.importedIDs, item.songID)
+		job.mu.Unlock()
+	}
+	if s.hooks.LibraryChanged != nil {
+		s.hooks.LibraryChanged(reason)
+	}
+}
+
+func failureReason(job *importJob, err error) model.StreamingImportFailureReason {
+	if errors.Is(err, context.Canceled) || job.isCancelled() {
+		return model.StreamingImportFailureCancelled
+	}
+	return model.StreamingImportFailureImportFailed
+}
+
+func (s *Service) recordFailure(job *importJob, track model.StreamingTrack, reason model.StreamingImportFailureReason) {
 	s.failTrack(job, track, reason)
-	return true, err
+	job.mu.Lock()
+	defer job.mu.Unlock()
+	job.failures = append(job.failures, model.StreamingImportFailure{RemoteTrackID: track.RemoteTrackID, Title: track.Title, Artist: track.Artist, Reason: reason})
 }
 
 var errLibraryDatabaseUnavailable = errors.New("active library database is unavailable")
@@ -299,8 +433,20 @@ func (s *Service) openLibraryDatabase() (*cache.DB, string, error) {
 	return db, root, nil
 }
 
-// Close releases the cached library database handles.
+// Close cancels imports, waits for them to remove their temp files and releases
+// the cached library database handles.
 func (s *Service) Close() error {
+	s.mu.Lock()
+	jobs := make([]*importJob, 0, len(s.jobs))
+	for _, job := range s.jobs {
+		jobs = append(jobs, job)
+	}
+	s.mu.Unlock()
+	for _, job := range jobs {
+		s.cancelImportJob(job)
+		job.run.Lock()
+		job.run.Unlock() // the Lock only waits for the runner to finish
+	}
 	s.libraryDBMu.Lock()
 	defer s.libraryDBMu.Unlock()
 	var result error
@@ -326,16 +472,5 @@ func lookupIdentity(ctx context.Context, q sqlExecutor, sourceID, remoteTrackID 
 
 func storeIdentity(ctx context.Context, q sqlExecutor, sourceID, remoteTrackID, songID string) error {
 	_, err := q.ExecContext(ctx, `INSERT OR REPLACE INTO streaming_track_identities(source,remote_track_id,song_hash) VALUES(?,?,?)`, sourceID, remoteTrackID, songID)
-	return err
-}
-
-func (s *Service) storeImportedSongID(ctx context.Context, db *cache.DB, sourceID, remoteTrackID, songID, sha256 string) error {
-	var err error
-	if db != nil {
-		err = storeIdentity(ctx, db, sourceID, remoteTrackID, songID)
-	}
-	s.mu.Lock()
-	s.identities[key(sourceID, remoteTrackID)] = streamIdentity{SongID: songID, SHA256: sha256}
-	s.mu.Unlock()
 	return err
 }

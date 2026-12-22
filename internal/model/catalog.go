@@ -295,6 +295,7 @@ const (
 
 type StreamingImportProgress struct {
 	SourceID        string                   `json:"source_id"`
+	JobID           string                   `json:"job_id"`
 	Status          StreamingImportStatus    `json:"status"`
 	ImportedSongIDs []string                 `json:"imported_song_ids"`
 	Failed          []StreamingImportFailure `json:"failed"`

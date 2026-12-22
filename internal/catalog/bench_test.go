@@ -3,8 +3,13 @@ package catalog
 import (
 	"context"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"path/filepath"
+	"strconv"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/thedavidweng/openkara/internal/cache"
 	"github.com/thedavidweng/openkara/internal/config"
@@ -106,6 +111,108 @@ func BenchmarkFindSong_5000(b *testing.B) {
 		}
 		if song.Hash != "song-04999" {
 			b.Fatalf("wrong song %q", song.Hash)
+		}
+	}
+}
+
+func BenchmarkImportPlaylist_25Tracks(b *testing.B) {
+	const trackCount = 25
+	wavs := make([][]byte, trackCount)
+	for i := 0; i < trackCount; i++ {
+		wavs[i] = makeTestWAVBytes(i + 1)
+	}
+	coverPNG := makeTestPNGBytes()
+
+	mediaServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasPrefix(r.URL.Path, "/audio/"):
+			idxStr := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/audio/"), ".wav")
+			idx, _ := strconv.Atoi(idxStr)
+			time.Sleep(15 * time.Millisecond)
+			w.Header().Set("Content-Type", "audio/wav")
+			_, _ = w.Write(wavs[idx])
+		case strings.HasPrefix(r.URL.Path, "/cover/"):
+			time.Sleep(10 * time.Millisecond)
+			w.Header().Set("Content-Type", "image/png")
+			_, _ = w.Write(coverPNG)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer mediaServer.Close()
+
+	tracks := make([]map[string]any, trackCount)
+	for i := 0; i < trackCount; i++ {
+		tracks[i] = map[string]any{
+			"id":          fmt.Sprintf("b-%02d", i),
+			"title":       fmt.Sprintf("Bench Track %02d", i),
+			"artists":     []string{"Bench Artist"},
+			"album":       "Bench Album",
+			"duration_ms": 1000,
+			"artwork":     map[string]any{"url": fmt.Sprintf("%s/cover/%d.png", mediaServer.URL, i)},
+		}
+	}
+
+	source := &concurrentFakeSource{handlers: map[string]func(context.Context, any) (any, error){
+		"playlist.tracks": func(ctx context.Context, params any) (any, error) {
+			return map[string]any{
+				"playlist":    map[string]any{"id": "p-bench", "name": "Bench Playlist", "track_count": trackCount},
+				"items":       tracks,
+				"next_cursor": nil,
+			}, nil
+		},
+		"tracks.get": func(ctx context.Context, params any) (any, error) {
+			return map[string]any{"items": tracks, "missing_ids": []string{}}, nil
+		},
+		"media.resolve": func(ctx context.Context, params any) (any, error) {
+			time.Sleep(10 * time.Millisecond)
+			m, _ := params.(map[string]any)
+			id, _ := m["track_id"].(string)
+			idx, _ := strconv.Atoi(strings.TrimPrefix(id, "b-"))
+			return map[string]any{
+				"kind": "media",
+				"media": map[string]any{
+					"url":            fmt.Sprintf("%s/audio/%d.wav", mediaServer.URL, idx),
+					"headers":        map[string]string{},
+					"file_extension": "wav",
+				},
+			}, nil
+		},
+		"lyrics.get": func(ctx context.Context, params any) (any, error) {
+			time.Sleep(10 * time.Millisecond)
+			return map[string]any{
+				"lyrics": map[string]any{
+					"format": "lrc",
+					"text":   "[00:01.00]Bench lyric line",
+				},
+			}, nil
+		},
+	}}
+
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		b.StopTimer()
+		libSvc, cfg, _ := newRealLibraryForCatalogTest(b)
+		service, err := New(Options{
+			DataRoot:          b.TempDir(),
+			Source:            source,
+			Host:              fakeHost{sources: []model.StreamingSource{{SourceID: "bench", Enabled: true, State: model.SourceReady}}},
+			Library:           libSvc,
+			Config:            cfg,
+			AllowLoopbackHTTP: true,
+		})
+		if err != nil {
+			b.Fatal(err)
+		}
+		b.StartTimer()
+		progress, err := service.ImportPlaylist(context.Background(), "bench", "p-bench")
+		b.StopTimer()
+		_ = service.Close()
+		if err != nil {
+			b.Fatal(err)
+		}
+		if len(progress.ImportedSongIDs) != trackCount {
+			b.Fatalf("imported %d tracks, want %d", len(progress.ImportedSongIDs), trackCount)
 		}
 	}
 }

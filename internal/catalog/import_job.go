@@ -12,7 +12,23 @@ import (
 	"github.com/thedavidweng/openkara/internal/model"
 )
 
+const (
+	importFetchWorkers    = 4
+	importCommitBatchSize = 8
+	importMaxInFlight     = importCommitBatchSize + importFetchWorkers
+)
+
 type importJob struct {
+	// run is held by the goroutine consuming the pipeline.
+	run sync.Mutex
+	// ctx outlives the calls that drive the job, so downloads continue while it
+	// is paused on a conflict.
+	ctx    context.Context
+	cancel context.CancelFunc
+	// pipeline and next belong to the holder of run, or to whoever took paused.
+	pipeline *importPipeline
+	next     int
+
 	mu               sync.Mutex
 	sourceID         string
 	jobID            string
@@ -23,27 +39,73 @@ type importJob struct {
 	states           map[string]model.StreamingImportTrackState
 	completed        uint32
 	phase            string
-	cancelled        bool
-	cancelJob        context.CancelFunc
-	cancelDownload   context.CancelFunc
-	paused           *pausedImport
+	paused           *model.ImportConflictPrompt
 	failures         []model.StreamingImportFailure
 	importedIDs      []string
 	createdSeq       uint64
 }
 
-func (j *importJob) isCancelled() bool {
-	j.mu.Lock()
-	defer j.mu.Unlock()
-	return j.cancelled
+func (j *importJob) isCancelled() bool { return j.ctx.Err() != nil }
+
+// importPipeline downloads tracks ahead of the consumer. A slot is held from
+// dispatch until the track's temp file is gone, which bounds the prefetch.
+type importPipeline struct {
+	cancel  context.CancelFunc
+	wg      sync.WaitGroup
+	slots   chan struct{}
+	results []chan fetchedImportTrack
+	batch   []fetchedImportTrack
 }
 
-type pausedImport struct {
-	track    model.StreamingTrack
-	path     string
-	sha256   string
-	existing streamIdentity
-	prompt   model.ImportConflictPrompt
+func (s *Service) startImportPipeline(job *importJob, fetchDetails bool) *importPipeline {
+	ctx, cancel := context.WithCancel(job.ctx)
+	p := &importPipeline{cancel: cancel, slots: make(chan struct{}, importMaxInFlight), results: make([]chan fetchedImportTrack, len(job.items))}
+	for i := range p.results {
+		p.results[i] = make(chan fetchedImportTrack, 1)
+	}
+	tasks := make(chan int)
+	p.wg.Add(1)
+	go func() {
+		defer p.wg.Done()
+		defer close(tasks)
+		for i := range job.items {
+			select {
+			case p.slots <- struct{}{}:
+			case <-ctx.Done():
+				return
+			}
+			select {
+			case tasks <- i:
+			case <-ctx.Done():
+				return
+			}
+		}
+	}()
+	for range min(importFetchWorkers, len(job.items)) {
+		p.wg.Add(1)
+		go func() {
+			defer p.wg.Done()
+			for i := range tasks {
+				p.results[i] <- s.fetchImportTrack(ctx, job, job.items[i], fetchDetails)
+			}
+		}()
+	}
+	return p
+}
+
+// stop ends the downloads and removes every file the consumer has not taken.
+func (p *importPipeline) stop() {
+	p.cancel()
+	p.wg.Wait()
+	for _, result := range p.results {
+		select {
+		case item := <-result:
+			if item.path != "" {
+				_ = os.Remove(item.path)
+			}
+		default:
+		}
+	}
 }
 
 func stateKind(kind string) model.StreamingImportTrackState {
@@ -56,7 +118,13 @@ func terminalState(kind string) bool {
 
 func (s *Service) report(job *importJob, track model.StreamingTrack, state model.StreamingImportTrackState) {
 	job.mu.Lock()
-	if !terminalState(job.states[track.RemoteTrackID].Kind) && terminalState(state.Kind) {
+	finished := terminalState(job.states[track.RemoteTrackID].Kind)
+	if finished && !terminalState(state.Kind) {
+		// A download can still report progress after its track was cancelled.
+		job.mu.Unlock()
+		return
+	}
+	if !finished && terminalState(state.Kind) {
 		job.completed++
 	}
 	job.states[track.RemoteTrackID] = state
@@ -126,7 +194,19 @@ func (s *Service) newJob(sourceID string, items []model.StreamingTrack, playlist
 	s.jobSeq++
 	seq := s.jobSeq
 	s.mu.Unlock()
-	job := &importJob{sourceID: sourceID, jobID: uuid.NewString(), remotePlaylistID: playlistID, playlistName: playlistName, items: items, states: map[string]model.StreamingImportTrackState{}, phase: "running", createdSeq: seq}
+	ctx, cancel := context.WithCancel(context.Background())
+	job := &importJob{
+		ctx:              ctx,
+		cancel:           cancel,
+		sourceID:         sourceID,
+		jobID:            uuid.NewString(),
+		remotePlaylistID: playlistID,
+		playlistName:     playlistName,
+		items:            items,
+		states:           map[string]model.StreamingImportTrackState{},
+		phase:            "running",
+		createdSeq:       seq,
+	}
 	for _, item := range items {
 		job.states[item.RemoteTrackID] = stateKind("queued")
 	}
@@ -136,62 +216,116 @@ func (s *Service) newJob(sourceID string, items []model.StreamingTrack, playlist
 	return job
 }
 
-func (s *Service) runJob(ctx context.Context, job *importJob, start int, overwrite *bool) (model.StreamingImportProgress, error) {
-	jobCtx, cancelJob := context.WithCancel(ctx)
-	defer cancelJob()
-	job.mu.Lock()
-	if job.cancelled {
-		job.mu.Unlock()
-		cancelJob()
-	} else {
-		job.cancelJob = cancelJob
-		job.mu.Unlock()
+// runJob drives the job until it ends or pauses on a conflict. The caller holds
+// job.run. overwrite answers the conflict the job was paused on.
+func (s *Service) runJob(ctx context.Context, job *importJob, overwrite *bool) (model.StreamingImportProgress, error) {
+	defer context.AfterFunc(ctx, job.cancel)()
+	if job.pipeline == nil {
+		db, _, err := s.openLibraryDatabase()
+		hasDB := err == nil && db != nil
+		if hasDB {
+			_, _ = s.ensureImportPlaylist(job.ctx, db, job)
+		}
+		job.pipeline = s.startImportPipeline(job, hasDB)
 	}
-	defer func() {
+
+	prompt, err := s.consumeImports(job, overwrite)
+	if prompt != nil {
 		job.mu.Lock()
-		job.cancelJob = nil
+		// CancelImport cancels under mu, so a cancelled job never pauses.
+		paused := !job.isCancelled()
+		if paused {
+			job.paused = prompt
+			job.phase = "awaiting_decision"
+		}
 		job.mu.Unlock()
-	}()
-	if start == 0 {
-		if db, _, err := s.openLibraryDatabase(); err == nil {
-			_, _ = s.ensureImportPlaylist(jobCtx, db, job)
-		}
-	}
-	for i := start; i < len(job.items); i++ {
-		if job.isCancelled() {
-			break
-		}
-		cont, err := s.processImportTrack(jobCtx, job, job.items[i], overwrite)
-		if err != nil {
-			if errors.Is(err, context.Canceled) || job.isCancelled() {
-				break
-			}
-			job.mu.Lock()
-			job.phase = "completed"
-			job.mu.Unlock()
-			return s.progress(job, model.StreamingImportCompleted), err
-		}
-		if !cont {
+		if paused {
 			return s.progress(job, model.StreamingImportAwaitingDecision), nil
 		}
-		overwrite = nil
 	}
-	job.mu.Lock()
-	job.phase = "completed"
-	job.mu.Unlock()
+
+	job.pipeline.stop()
+	if flushErr := s.flushImports(job); err == nil {
+		err = flushErr
+	}
+	cancelled := job.isCancelled() || errors.Is(err, context.Canceled)
+	s.endJob(job)
 	progress := s.progress(job, model.StreamingImportCompleted)
 	if s.hooks.ImportComplete != nil {
 		s.hooks.ImportComplete(progress)
 	}
-	return progress, nil
+	if cancelled {
+		return progress, nil
+	}
+	return progress, err
+}
+
+// consumeImports takes fetched tracks in playlist order. It returns a prompt
+// when the next track needs the user's decision.
+func (s *Service) consumeImports(job *importJob, overwrite *bool) (*model.ImportConflictPrompt, error) {
+	p := job.pipeline
+	for job.next < len(job.items) {
+		if err := job.ctx.Err(); err != nil {
+			s.failTrack(job, job.items[job.next], model.StreamingImportFailureCancelled)
+			return nil, err
+		}
+		var item fetchedImportTrack
+		select {
+		case item = <-p.results[job.next]:
+		case <-job.ctx.Done():
+			item = fetchedImportTrack{track: job.items[job.next], err: job.ctx.Err()}
+		}
+		switch {
+		case item.refusal != nil:
+			s.skipRefusal(job, item.track, item.refusal)
+			<-p.slots
+		case item.err != nil:
+			s.failTrack(job, item.track, failureReason(job, item.err))
+			return nil, item.err
+		default:
+			prompt, err := s.admitImport(job, item, overwrite)
+			if prompt != nil {
+				// Keeps its slot and file until the answer.
+				p.results[job.next] <- item
+				return prompt, nil
+			}
+			if err != nil {
+				_ = os.Remove(item.path)
+				return nil, err
+			}
+		}
+		overwrite = nil
+		job.next++
+		if len(p.batch) >= importCommitBatchSize {
+			if err := s.flushImports(job); err != nil {
+				return nil, err
+			}
+		}
+	}
+	return nil, nil
+}
+
+// endJob stops the downloads, returns unfinished tracks to the queue and marks
+// the job completed.
+func (s *Service) endJob(job *importJob) {
+	job.cancel()
+	job.pipeline.stop()
+	job.mu.Lock()
+	defer job.mu.Unlock()
+	for id, state := range job.states {
+		if !terminalState(state.Kind) {
+			job.states[id] = stateKind("queued")
+		}
+	}
+	job.phase = "completed"
 }
 
 func (s *Service) progress(job *importJob, status model.StreamingImportStatus) model.StreamingImportProgress {
 	job.mu.Lock()
 	defer job.mu.Unlock()
-	out := model.StreamingImportProgress{SourceID: job.sourceID, Status: status, ImportedSongIDs: append([]string(nil), job.importedIDs...), Failed: append([]model.StreamingImportFailure(nil), job.failures...), PlaylistID: job.playlistID}
+	out := model.StreamingImportProgress{SourceID: job.sourceID, JobID: job.jobID, Status: status, ImportedSongIDs: append([]string(nil), job.importedIDs...), Failed: append([]model.StreamingImportFailure(nil), job.failures...), PlaylistID: job.playlistID}
 	if job.paused != nil && status == model.StreamingImportAwaitingDecision {
-		conflict := job.paused.prompt
+		conflict := *job.paused
 		out.Conflict = &conflict
 	}
 	return out
@@ -202,7 +336,7 @@ func (s *Service) ImportTracks(ctx context.Context, sourceID string, trackIDs []
 	if err != nil {
 		return model.StreamingImportProgress{}, err
 	}
-	return s.runJob(ctx, s.newJob(sourceID, items, nil, ""), 0, nil)
+	return s.startJob(ctx, s.newJob(sourceID, items, nil, ""))
 }
 
 func (s *Service) ImportPlaylist(ctx context.Context, sourceID, playlistID string) (model.StreamingImportProgress, error) {
@@ -227,7 +361,13 @@ func (s *Service) ImportPlaylist(ctx context.Context, sourceID, playlistID strin
 	if err != nil {
 		return model.StreamingImportProgress{}, err
 	}
-	return s.runJob(ctx, s.newJob(sourceID, items, &playlistID, playlistName), 0, nil)
+	return s.startJob(ctx, s.newJob(sourceID, items, &playlistID, playlistName))
+}
+
+func (s *Service) startJob(ctx context.Context, job *importJob) (model.StreamingImportProgress, error) {
+	job.run.Lock()
+	defer job.run.Unlock()
+	return s.runJob(ctx, job, nil)
 }
 
 func snapshotImportJob(job *importJob) model.StreamingImportJob {
@@ -284,22 +424,24 @@ func (s *Service) CancelImport(ctx context.Context, sourceID, jobID string) erro
 	if err != nil {
 		return err
 	}
-	job.mu.Lock()
-	job.cancelled = true
-	cancelJob := job.cancelJob
-	cancelDownload := job.cancelDownload
-	if job.paused != nil {
-		_ = os.Remove(job.paused.path)
-		job.paused = nil
-	}
-	job.mu.Unlock()
-	if cancelDownload != nil {
-		cancelDownload()
-	}
-	if cancelJob != nil {
-		cancelJob()
+	if s.cancelImportJob(job) && s.hooks.ImportComplete != nil {
+		s.hooks.ImportComplete(s.progress(job, model.StreamingImportCompleted))
 	}
 	return nil
+}
+
+// cancelImportJob cancels the job. A running job winds down in runJob; a paused
+// one has no runner, so it is ended here and reported by the return value.
+func (s *Service) cancelImportJob(job *importJob) bool {
+	job.mu.Lock()
+	job.cancel()
+	paused := job.paused != nil
+	job.paused = nil
+	job.mu.Unlock()
+	if paused {
+		s.endJob(job)
+	}
+	return paused
 }
 
 func (s *Service) ResolveImportConflict(ctx context.Context, sourceID, jobID string, overwrite bool) (model.StreamingImportProgress, error) {
@@ -307,28 +449,16 @@ func (s *Service) ResolveImportConflict(ctx context.Context, sourceID, jobID str
 	if err != nil {
 		return model.StreamingImportProgress{}, err
 	}
+	// Claimed before waiting for run, so an answer never reaches a later prompt.
 	job.mu.Lock()
-	paused := job.paused
-	if paused == nil {
+	if job.paused == nil {
 		job.mu.Unlock()
 		return model.StreamingImportProgress{}, errors.New("import job is not awaiting a decision")
 	}
 	job.paused = nil
 	job.phase = "running"
 	job.mu.Unlock()
-	index := 0
-	for i, item := range job.items {
-		if item.RemoteTrackID == paused.track.RemoteTrackID {
-			index = i
-			break
-		}
-	}
-	cont, err := s.processDownloadedImport(ctx, job, paused.track, paused.path, paused.sha256, &overwrite)
-	if err != nil {
-		return s.progress(job, model.StreamingImportCompleted), err
-	}
-	if !cont {
-		return s.progress(job, model.StreamingImportAwaitingDecision), nil
-	}
-	return s.runJob(ctx, job, index+1, nil)
+	job.run.Lock()
+	defer job.run.Unlock()
+	return s.runJob(ctx, job, &overwrite)
 }

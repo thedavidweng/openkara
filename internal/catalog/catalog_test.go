@@ -73,6 +73,7 @@ func (f *fakeLibrary) ImportSongs(ctx context.Context, paths []string, options m
 			f.songs = append(f.songs, model.Song{Hash: hash, Title: &title, DurationMS: 1000})
 		}
 		out.Imported = append(out.Imported, model.Song{Hash: hash})
+		out.ImportedPaths = append(out.ImportedPaths, path)
 	}
 	return out, nil
 }

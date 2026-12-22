@@ -56,7 +56,10 @@ func TestFindSongUsesOpenLibraryDatabase(t *testing.T) {
 func TestTracksFromDoesNotHydrateDeletedSongFromMemory(t *testing.T) {
 	ctx := context.Background()
 	service, db := benchmarkCatalogService(t, 1)
-	service.storeImportedSongID(ctx, db, "bench", "remote-0", "song-00000", "sha")
+	if err := storeIdentity(ctx, db, "bench", "remote-0", "song-00000"); err != nil {
+		t.Fatal(err)
+	}
+	service.identities[key("bench", "remote-0")] = streamIdentity{SongID: "song-00000", SHA256: "sha"}
 	if err := db.DeleteSongRows(ctx, []string{"song-00000"}); err != nil {
 		t.Fatal(err)
 	}
@@ -148,21 +151,10 @@ func TestFinishImportedTrackReportsPlaylistWriteFailure(t *testing.T) {
 	if _, err := db.ExecContext(ctx, `DROP TABLE playlist_songs`); err != nil {
 		t.Fatal(err)
 	}
-	remotePlaylistID := "remote-playlist"
-	job := &importJob{
-		sourceID:         "bench",
-		remotePlaylistID: &remotePlaylistID,
-		playlistName:     "Playlist",
-		states:           map[string]model.StreamingImportTrackState{"remote-0": stateKind("queued")},
-	}
 	track := model.StreamingTrack{SourceID: "bench", RemoteTrackID: "remote-0", Title: "One", Artist: "Artist"}
-	cont, err := service.finishImportedTrack(ctx, job, track, "song-00000", "sha")
-	if err != nil {
-		t.Fatalf("playlist write failure stopped the import: %v", err)
-	}
-	if !cont {
-		t.Fatal("track processing should continue after reporting the failure")
-	}
+	remotePlaylistID := "remote-playlist"
+	job := service.newJob("bench", []model.StreamingTrack{track}, &remotePlaylistID, "Playlist")
+	service.finishCommittedBatch(ctx, job, []fetchedImportTrack{{track: track, songID: "song-00000", sha256: "sha"}})
 	if got := job.states["remote-0"].Kind; got != "failed" {
 		t.Fatalf("track state %q, want failed", got)
 	}

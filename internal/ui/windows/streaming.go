@@ -333,7 +333,7 @@ func StreamingBrowser(store *appstate.Store, signIn *SignInManager) ui.Element {
 		runValue(store, "Import streaming tracks", func(ctx context.Context) (model.StreamingImportProgress, error) {
 			return store.Services.Catalog.ImportTracks(ctx, sourceID, ids)
 		}, func(progress model.StreamingImportProgress) {
-			store.StreamingImport.Set(&appstate.StreamingImportState{SourceID: sourceID, Active: progress.Status == model.StreamingImportAwaitingDecision, Total: uint32(len(ids)), Result: &progress})
+			applyImportProgress(store, progress)
 		})
 	}
 	root := ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Gap(10), style.Padding(16), style.Background(theme.Surface)).Label(tr(store, "a11y.streamingBrowser"))
@@ -375,7 +375,7 @@ func StreamingBrowser(store *appstate.Store, signIn *SignInManager) ui.Element {
 								runValue(store, "Import streaming playlist", func(ctx context.Context) (model.StreamingImportProgress, error) {
 									return store.Services.Catalog.ImportPlaylist(ctx, source.SourceID, playlistID)
 								}, func(progress model.StreamingImportProgress) {
-									store.StreamingImport.Set(&appstate.StreamingImportState{SourceID: source.SourceID, Active: progress.Status == model.StreamingImportAwaitingDecision, Result: &progress})
+									applyImportProgress(store, progress)
 								})
 							}
 						}})
@@ -579,6 +579,18 @@ func StreamingAccountMenu(store *appstate.Store, signIn *SignInManager) ui.Eleme
 	return button
 }
 
+// applyImportProgress shows where an import call left its job.
+func applyImportProgress(store *appstate.Store, progress model.StreamingImportProgress) {
+	state := appstate.StreamingImportState{}
+	if current := store.StreamingImport.Peek(); current != nil && current.JobID == progress.JobID {
+		state = *current
+	}
+	state.SourceID, state.JobID = progress.SourceID, progress.JobID
+	state.Active = progress.Status == model.StreamingImportAwaitingDecision
+	state.Result = &progress
+	store.StreamingImport.Set(&state)
+}
+
 // StreamingImportBar is the single progress owner for catalog imports.
 func StreamingImportBar(store *appstate.Store) ui.Element {
 	theme, promptedConflict := streamingTheme(store), ""
@@ -604,7 +616,7 @@ func StreamingImportBar(store *appstate.Store) ui.Element {
 				return
 			}
 			title := tr(store, "catalog.streaming.importingProgress", map[string]any{"completed": state.Completed, "total": state.Total})
-			if state.Result != nil {
+			if state.Result != nil && !state.Active {
 				title = tr(store, "catalog.streaming.importDone", map[string]any{"imported": len(state.Result.ImportedSongIDs), "skipped": len(state.Result.Failed)})
 			}
 			if state.Active && state.LastTrack != nil && state.LastTrack.Title != "" {

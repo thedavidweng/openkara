@@ -141,7 +141,7 @@ func New(opts Options) (*Service, error) {
 	return s, nil
 }
 
-func (s *Service) importDownloadTimeout() time.Duration {
+func (s *Service) importStallTimeout() time.Duration {
 	if s.http != nil && s.http.Timeout > 0 {
 		return s.http.Timeout
 	}
