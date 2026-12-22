@@ -125,6 +125,41 @@ func TestInstalledMarketPackageLeavesDiscover(t *testing.T) {
 	}
 }
 
+func TestDiscoverNamesTheRegistryThatFailedToRefresh(t *testing.T) {
+	const brokenURL = "http://registry.example.com/registry.json"
+	root := filepath.Join(t.TempDir(), "streaming-sources")
+	writeSourceHostState(t, root, brokenURL)
+	host, err := sourcehost.New(sourcehost.Options{DataRoot: root, HTTP: registryTestHTTP{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	poster := &settingsPoster{}
+	store := appstate.NewStore(&app.Services{I18n: i18n.Must("en"), SourceHost: host}, poster.post)
+	tester := openSettings(t, store)
+	if err := tester.Click("Online Sources"); err != nil {
+		t.Fatal(err)
+	}
+	frame(t, tester)
+	if err := tester.Click("Discover"); err != nil {
+		t.Fatal(err)
+	}
+	for range 100 {
+		poster.drain()
+		frame(t, tester)
+		if len(store.Toasts.Peek()) > 0 && tester.HasText("URL must be HTTPS") {
+			break
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	if !tester.HasText("org.test.registry · refresh failed") || !tester.HasText("URL must be HTTPS") || !tester.HasText("Remove registry") {
+		t.Fatalf("the failing registry is not marked: %v", tester.Texts())
+	}
+	toasts := store.Toasts.Peek()
+	if len(toasts) != 1 || toasts[0].Message != brokenURL+": URL must be HTTPS" {
+		t.Fatalf("toasts = %+v", toasts)
+	}
+}
+
 func TestDiscoverRefreshesRegistryWhenShown(t *testing.T) {
 	var server *httptest.Server
 	server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
