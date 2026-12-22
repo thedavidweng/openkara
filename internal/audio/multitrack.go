@@ -210,7 +210,7 @@ func (e *Engine) decodeMultitrackPreviewOnce(ctx context.Context, preview model.
 		return nil, err
 	}
 	copyHeaders(request.Header, headers)
-	response, err := client.Do(request)
+	response, err := doWithStallTimeout(client, request, e.mediaStallTimeout)
 	if err != nil {
 		if isInvalidMediaResourceError(err) {
 			return nil, err
@@ -257,10 +257,11 @@ func (e *Engine) decodeMultitrackPreviewOnce(ctx context.Context, preview model.
 		track.Volume = 1
 		tracks = append(tracks, track)
 	}
-	tracks, err = alignMultitrackStemTracks(tracks)
+	aligned, err := alignMultitrackStemTracks(tracks)
 	if err != nil {
 		return nil, err
 	}
+	tracks = aligned
 	songID := model.StreamingQueueID(preview.SourceID, preview.RemoteTrackID)
 	title, artist, album := preview.Title, preview.Artist, preview.Album
 	song := model.Song{Hash: songID, FilePath: &multitrack.Container.URL, Title: &title, Artist: &artist, Album: &album, DurationMS: preview.DurationMs}

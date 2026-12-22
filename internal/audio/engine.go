@@ -150,6 +150,7 @@ type Engine struct {
 	streamingMediaClientProvider StreamingMediaClientProvider
 	defaultStreamingMediaOnce    sync.Once
 	defaultStreamingMediaClient  *http.Client
+	mediaStallTimeout            time.Duration
 	videoTransport               VideoTransport
 	videoState                   model.VideoMediaState
 	videoItem                    model.QueueItem
@@ -206,7 +207,7 @@ type Engine struct {
 
 func NewEngine(resolver SongResolver, options ...EngineOption) *Engine {
 	closeCtx, closeCancel := context.WithCancel(context.Background())
-	e := &Engine{QueueCoordinator: NewQueueCoordinator(), resolver: resolver, playerFactory: MyGoPlayerFactory, levels: model.DefaultStemLevels(), tempoRate: 1, closeCtx: closeCtx, closeCancel: closeCancel}
+	e := &Engine{QueueCoordinator: NewQueueCoordinator(), resolver: resolver, playerFactory: MyGoPlayerFactory, levels: model.DefaultStemLevels(), tempoRate: 1, mediaStallTimeout: defaultMediaStallTimeout, closeCtx: closeCtx, closeCancel: closeCancel}
 	for _, option := range options {
 		option(e)
 	}
@@ -1563,9 +1564,6 @@ func (e *Engine) advanceTrack(ctx context.Context, automatic bool, useCrossfade 
 		return nil
 	}
 	e.mu.Lock()
-	if media.stemMode == nil {
-		media.stemTracks = []StemTrack{media.originalTrack}
-	}
 	snapshot, installErr := e.installMediaLocked(media, 0, true, useCrossfade)
 	if fromSong != "" {
 		e.QueueCoordinator.PushHistory(fromSong)
