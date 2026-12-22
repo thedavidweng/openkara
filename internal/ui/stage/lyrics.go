@@ -43,9 +43,9 @@ func cjkOrKana(text string) bool {
 	return false
 }
 
-func wordTokenGap(current string, next *string) string {
-	left, right := displayWordText(current), displayWordText(stringOr(next, ""))
-	if left == "" || right == "" || (cjkOrKana(left) && cjkOrKana(right)) {
+func wordTokenGap(current, next model.LyricWord) string {
+	left, right := displayWordText(current.Text), displayWordText(next.Text)
+	if current.JoinsNext || left == "" || right == "" || (cjkOrKana(left) && cjkOrKana(right)) {
 		return ""
 	}
 	return " "
@@ -71,27 +71,42 @@ func lyricStateColorFor(theme uikit.Theme, state lyricLineVisualState, audience 
 }
 
 // LyricSingerBadge labels a line owned by a duet singer or group.
-func LyricSingerBadge(theme uikit.Theme, agent *model.LyricAgent) ui.Element {
-	label, color := "Singer", theme.Text
-	if agent != nil {
-		if agent.Label != nil && strings.TrimSpace(*agent.Label) != "" {
-			label = *agent.Label
-		} else {
-			switch agent.Slot {
-			case model.LyricAgentSinger1:
-				label, color = "Singer 1", theme.Accent
-			case model.LyricAgentSinger2:
-				label, color = "Singer 2", theme.TextDim
-			case model.LyricAgentGroup:
-				label = "Both"
-			}
-		}
+func LyricSingerBadge(store *appstate.Store, theme uikit.Theme, agent *model.LyricAgent) ui.Element {
+	key, color := "lyrics.singer", theme.Text
+	switch agent.Slot {
+	case model.LyricAgentSinger1:
+		key, color = "lyrics.singer1", theme.Accent
+	case model.LyricAgentSinger2:
+		key, color = "lyrics.singer2", theme.TextDim
+	case model.LyricAgentGroup:
+		key = "lyrics.both"
+	}
+	label := tr(store, key)
+	if agent.Label != nil && strings.TrimSpace(*agent.Label) != "" {
+		label = *agent.Label
 	}
 	badge := ui.Row().Style(style.Width(style.Auto), style.Padding(1, 6), style.Radius(theme.Radius.Pill), style.BorderWidth(1), style.BorderColor(color), style.NoShrink(true))
 	badge.Children(func() {
 		ui.Text(label).Style(style.FontSize(10.5), style.FontWeight(style.Semibold), style.LineHeight(1), style.TextColor(color))
 	})
 	return badge
+}
+
+// singerTurns reports which lines start a singer's turn: those sung by
+// someone other than the singer before. A song with one singer has none.
+func singerTurns(lines []model.LyricLine) []bool {
+	turns := make([]bool, len(lines))
+	last, changes := "", 0
+	for i, line := range lines {
+		if line.Agent != nil && line.Agent.ID != last {
+			last, turns[i] = line.Agent.ID, true
+			changes++
+		}
+	}
+	if changes < 2 {
+		clear(turns)
+	}
+	return turns
 }
 
 type lyricsViewKey struct {
@@ -326,8 +341,9 @@ func renderLyricsSurface(store *appstate.Store, theme uikit.Theme, stage ui.Elem
 		}
 		uikit.Col(lyricLineGap, func() {
 			spacer(true)
+			turns := singerTurns(doc.Lines)
 			for i, line := range doc.Lines {
-				markers[i] = lyricLineView(store, theme, line, i, activeLine, isActive, key, stage)
+				markers[i] = lyricLineView(store, theme, line, turns[i], i, activeLine, isActive, key, stage)
 			}
 			spacer(false)
 		}).Style(style.Width(style.Fill), style.MaxWidth(760), style.MarginX(style.AutoMargin))
@@ -378,7 +394,7 @@ func lyricSidewaysStyle(store *appstate.Store, audience bool) style.Attr {
 	}), ui.Animate(lyricAlignGlide))
 }
 
-func lyricLineView(store *appstate.Store, theme uikit.Theme, line model.LyricLine, index int, activeLine *ui.Memo[int], isActive *ui.Selector[int], key lyricsViewKey, stage ui.Element) ui.Element {
+func lyricLineView(store *appstate.Store, theme uikit.Theme, line model.LyricLine, turn bool, index int, activeLine *ui.Memo[int], isActive *ui.Selector[int], key lyricsViewKey, stage ui.Element) ui.Element {
 	fontSize := lyricFontSizeForStep(key.fontStep, key.audience)
 	state := ui.NewMemo(func() lyricLineVisualState {
 		return lyricStateFor(index, activeLine.Get())
@@ -408,7 +424,7 @@ func lyricLineView(store *appstate.Store, theme uikit.Theme, line model.LyricLin
 	romanSize := pick(key.audience, fontSize*0.55, 19+float32(key.fontStep)*3)
 	var marker ui.Element
 	lineView := uikit.Col(4, func() {
-		ui.Show(line.Agent != nil, func() { LyricSingerBadge(theme, line.Agent).Style(ui.Animate(lyricAlignGlide)) })
+		ui.Show(turn, func() { LyricSingerBadge(store, theme, line.Agent).Style(ui.Animate(lyricAlignGlide)) })
 		if wordRomans != nil {
 			lyricWordRomanColumns(store, theme, line, index, state, isActive, key, fontSize, romanSize, wordRomans)
 		} else {
@@ -533,7 +549,7 @@ func lyricWordRomanColumns(store *appstate.Store, theme uikit.Theme, line model.
 				repaint = append(repaint, view.roman)
 			}
 			if i+1 < len(line.Words) {
-				if gap := wordTokenGap(word.Text, &line.Words[i+1].Text); gap != "" {
+				if gap := wordTokenGap(word, line.Words[i+1]); gap != "" {
 					ui.Text(gap)
 				}
 			}
@@ -603,16 +619,10 @@ func lyricBackgroundWords(store *appstate.Store, theme uikit.Theme, line model.L
 	if len(line.BgWords) == 0 {
 		return
 	}
-	parts := make([]string, 0, len(line.BgWords))
-	for _, word := range line.BgWords {
-		if text := displayWordText(word.Text); text != "" {
-			parts = append(parts, text)
-		}
-	}
-	if len(parts) == 0 {
+	bgText := karaokeWordsDisplayText(line.BgWords)
+	if bgText == "" {
 		return
 	}
-	bgText := strings.Join(parts, " ")
 	ui.Show(func() bool { return isActive.Is(index) }, func() {
 		ui.Text(bgText).Style(
 			lyricSidewaysStyle(store, key.audience), style.FontSize(max(10, fontSize*0.7)),
@@ -640,8 +650,7 @@ func karaokeWordsDisplayText(words []model.LyricWord) string {
 		}
 		out.WriteString(text)
 		if i+1 < len(words) {
-			next := words[i+1].Text
-			out.WriteString(wordTokenGap(word.Text, &next))
+			out.WriteString(wordTokenGap(word, words[i+1]))
 		}
 	}
 	return out.String()
@@ -659,8 +668,7 @@ func karaokeWordRuneRanges(words []model.LyricWord) []karaokeWordRange {
 		at += utf8.RuneCountInString(text)
 		ranges = append(ranges, karaokeWordRange{start: start, end: at, word: word})
 		if i+1 < len(words) {
-			next := words[i+1].Text
-			at += utf8.RuneCountInString(wordTokenGap(word.Text, &next))
+			at += utf8.RuneCountInString(wordTokenGap(word, words[i+1]))
 		}
 	}
 	return ranges
@@ -749,8 +757,7 @@ func karaokeWordsMatchText(text string, words []model.LyricWord) bool {
 			return false
 		}
 		if i+1 < len(words) {
-			next := words[i+1].Text
-			if !match(wordTokenGap(word.Text, &next)) {
+			if !match(wordTokenGap(word, words[i+1])) {
 				return false
 			}
 		}

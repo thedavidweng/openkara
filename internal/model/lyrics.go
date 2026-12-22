@@ -5,6 +5,8 @@ type LyricWord struct {
 	EndMS  uint64
 	Text   string
 	Roman  *string
+	// JoinsNext means the next token is a further syllable of the same word.
+	JoinsNext bool
 }
 
 type LyricAgentSlot string

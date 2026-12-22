@@ -6,6 +6,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"unicode"
 
 	"github.com/thedavidweng/openkara/internal/model"
 )
@@ -129,6 +130,19 @@ type lyricLineState struct {
 	explicitEnds []bool
 	textBuf      strings.Builder
 	romanBuf     strings.Builder
+	// wordOpen and bgOpen are whether nothing, not even a space, has come
+	// since the last timed token: one that follows continues its word.
+	wordOpen, bgOpen bool
+}
+
+// appendTimed adds the timed token text and reports whether it leaves its
+// word open.
+func appendTimed(words []model.LyricWord, open bool, word model.LyricWord, text string) ([]model.LyricWord, bool) {
+	if open && len(words) > 0 && strings.TrimLeftFunc(text, unicode.IsSpace) == text {
+		words[len(words)-1].JoinsNext = true
+	}
+	word.Text = strings.TrimSpace(text)
+	return append(words, word), word.Text != "" && strings.TrimRightFunc(text, unicode.IsSpace) == text
 }
 
 func (s *lyricLineState) pushText(text string, ctx spanContext) {
@@ -155,7 +169,9 @@ func (s *lyricLineState) pushText(text string, ctx spanContext) {
 			} else {
 				end += ctx.begin
 			}
-			s.bgWords = append(s.bgWords, model.LyricWord{TimeMS: ctx.begin, EndMS: end, Text: strings.TrimSpace(text)})
+			s.bgWords, s.bgOpen = appendTimed(s.bgWords, s.bgOpen, model.LyricWord{TimeMS: ctx.begin, EndMS: end}, text)
+		} else {
+			s.bgOpen = false
 		}
 		return
 	}
@@ -165,8 +181,10 @@ func (s *lyricLineState) pushText(text string, ctx spanContext) {
 		if ctx.hasEnd {
 			end = ctx.end
 		}
-		s.words = append(s.words, model.LyricWord{TimeMS: ctx.begin, EndMS: end, Text: strings.TrimSpace(text)})
+		s.words, s.wordOpen = appendTimed(s.words, s.wordOpen, model.LyricWord{TimeMS: ctx.begin, EndMS: end}, text)
 		s.explicitEnds = append(s.explicitEnds, ctx.hasEnd)
+	} else {
+		s.wordOpen = false
 	}
 }
 
@@ -315,6 +333,9 @@ func (p *ttmlStreamParser) flushTextRun() {
 	// Whitespace-only runs containing a line break are pretty-print
 	// indentation and never reach any consumer.
 	if isPrettyPrintSpace(text) {
+		if p.line != nil {
+			p.line.state.wordOpen, p.line.state.bgOpen = false, false
+		}
 		return
 	}
 	if p.line != nil && len(p.line.ctxs) > 0 {
