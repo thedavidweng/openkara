@@ -144,7 +144,10 @@ func offlineButton(store *appstate.Store, theme uikit.Theme, track model.Streami
 		case model.OfflineSongDownloaded:
 			label := tr(store, "catalog.streaming.offline.remove")
 			uikit.IconBtn(theme, uikit.IconCheck, label, func() { actions.removeDownload(track) }).Tooltip(label).Style(style.TextColor(theme.Success))
-		case model.OfflineSongQueued, model.OfflineSongDownloading:
+		case model.OfflineSongQueued:
+			label := tr(store, "catalog.streaming.statusQueued")
+			uikit.IconBtn(theme, uikit.IconDownload, label, nil).Tooltip(label).Disabled(true)
+		case model.OfflineSongDownloading:
 			ui.Box().Label(tr(store, "catalog.streaming.offline.downloading")).Style(style.Width(28), style.Height(28), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
 				uikit.Spinner(theme).Style(style.Width(14), style.Height(14))
 			})
