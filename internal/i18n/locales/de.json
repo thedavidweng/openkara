@@ -311,6 +311,7 @@
     "separateToAdjust": "Trenne diesen Song, um Gesang und Begleitung anzupassen"
   },
   "lyrics": {
+    "backToSource": "Zurück zu {{name}}",
     "instrumentalBreak": "Instrumentalteil",
     "noLyrics": "Für diesen Titel sind keine Liedtexte verfügbar",
     "addLyrics": "Liedtext hinzufügen",

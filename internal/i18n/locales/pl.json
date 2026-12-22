@@ -313,6 +313,7 @@
     "separateToAdjust": "Rozdziel utwór, aby dostosować wokal i akompaniament"
   },
   "lyrics": {
+    "backToSource": "Wróć do {{name}}",
     "instrumentalBreak": "Partia instrumentalna",
     "noLyrics": "Brak tekstu dla tego utworu",
     "addLyrics": "Dodaj tekst",

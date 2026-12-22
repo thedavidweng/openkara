@@ -55,6 +55,10 @@ func handleEscape(store *appstate.Store) bool {
 		store.SearchQuery.Set("")
 		return true
 	}
+	if store.SourceBehindLyrics() != nil {
+		store.ActiveView.Set(appstate.ViewStreaming)
+		return true
+	}
 	return false
 }
 
