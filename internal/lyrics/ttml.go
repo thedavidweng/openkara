@@ -142,7 +142,7 @@ func appendTimed(words []model.LyricWord, open bool, word model.LyricWord, text 
 		words[len(words)-1].JoinsNext = true
 	}
 	word.Text = strings.TrimSpace(text)
-	return append(words, word), word.Text != "" && strings.TrimRightFunc(text, unicode.IsSpace) == text
+	return append(words, word), strings.TrimRightFunc(text, unicode.IsSpace) == text
 }
 
 func (s *lyricLineState) pushText(text string, ctx spanContext) {
@@ -162,7 +162,7 @@ func (s *lyricLineState) pushText(text string, ctx spanContext) {
 		return
 	}
 	if ctx.bg {
-		if ctx.hasBegin {
+		if ctx.hasBegin && strings.TrimSpace(text) != "" {
 			end := uint64(500)
 			if ctx.hasEnd {
 				end = ctx.end
@@ -176,7 +176,7 @@ func (s *lyricLineState) pushText(text string, ctx spanContext) {
 		return
 	}
 	s.textBuf.WriteString(text)
-	if !s.lineTiming && ctx.hasBegin {
+	if !s.lineTiming && ctx.hasBegin && strings.TrimSpace(text) != "" {
 		end := ctx.begin + 500
 		if ctx.hasEnd {
 			end = ctx.end

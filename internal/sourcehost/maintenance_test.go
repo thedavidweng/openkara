@@ -176,3 +176,13 @@ func TestLoadRestoresMissingRegistryIdentity(t *testing.T) {
 		t.Fatalf("registry identity = %q/%q", stored.RegistryID, stored.PackageID)
 	}
 }
+
+func TestCancelledRefreshDoesNotWaitForAnother(t *testing.T) {
+	h := newTestHost(t)
+	h.refreshing <- struct{}{}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := h.RefreshRegistries(ctx); !errors.Is(err, context.Canceled) {
+		t.Fatalf("refresh during another = %v", err)
+	}
+}
