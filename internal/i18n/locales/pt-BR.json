@@ -1355,11 +1355,13 @@
       "stop": "Parar de cantar",
       "tapStop": "Toque de novo para parar"
     },
+    "moveUpNamed": "Mover {{title}} para cima",
     "nameHint": "Aparece no palco quando for a sua vez.",
     "noToken": "Este link não tem código de pareamento. Escaneie de novo o QR code no OpenKara.",
     "nothingPlaying": "Nada tocando",
     "nowPlaying": "Tocando agora",
     "playNext": "Tocar em seguida",
+    "playNowNamed": "Reproduzir {{title}} agora",
     "position": "Posição {{position}}",
     "queued": "Na fila",
     "requestNamed": "Pedir {{title}}",

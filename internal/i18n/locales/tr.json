@@ -1349,11 +1349,13 @@
       "stop": "Söylemeyi bırak",
       "tapStop": "Durdurmak için tekrar dokunun"
     },
+    "moveUpNamed": "{{title}} parçasını yukarı taşı",
     "nameHint": "Sıra sana geldiğinde sahnede görünür.",
     "noToken": "Bu bağlantıda eşleştirme kodu yok. OpenKara'daki QR kodunu yeniden tarayın.",
     "nothingPlaying": "Çalan bir şey yok",
     "nowPlaying": "Şimdi çalıyor",
     "playNext": "Sonra çal",
+    "playNowNamed": "{{title}} parçasını şimdi çal",
     "position": "{{position}}. sıra",
     "queued": "Sırada",
     "requestNamed": "{{title}} iste",

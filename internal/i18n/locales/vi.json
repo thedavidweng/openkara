@@ -1343,11 +1343,13 @@
       "stop": "Dừng hát",
       "tapStop": "Chạm lần nữa để dừng"
     },
+    "moveUpNamed": "Chuyển {{title}} lên",
     "nameHint": "Hiển thị trên sân khấu khi đến lượt bạn.",
     "noToken": "Liên kết này không có mã ghép nối. Hãy quét lại mã QR trong OpenKara.",
     "nothingPlaying": "Không có bài nào đang phát",
     "nowPlaying": "Đang phát",
     "playNext": "Phát tiếp theo",
+    "playNowNamed": "Phát {{title}} ngay",
     "position": "Vị trí {{position}}",
     "queued": "Đã trong hàng đợi",
     "requestNamed": "Chọn bài {{title}}",

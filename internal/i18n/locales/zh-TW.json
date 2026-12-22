@@ -1343,11 +1343,13 @@
       "stop": "停止唱",
       "tapStop": "再點一下停止"
     },
+    "moveUpNamed": "上移 {{title}}",
     "nameHint": "輪到你時會顯示在舞台上。",
     "noToken": "這個連結沒有配對碼，請在 OpenKara 裡重新掃碼。",
     "nothingPlaying": "沒有在播放",
     "nowPlaying": "正在播放",
     "playNext": "插到下一首",
+    "playNowNamed": "立即播放 {{title}}",
     "position": "第 {{position}} 位",
     "queued": "已點",
     "requestNamed": "點歌：{{title}}",

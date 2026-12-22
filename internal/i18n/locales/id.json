@@ -1343,11 +1343,13 @@
       "stop": "Berhenti bernyanyi",
       "tapStop": "Ketuk lagi untuk berhenti"
     },
+    "moveUpNamed": "Naikkan {{title}}",
     "nameHint": "Ditampilkan di panggung saat giliranmu.",
     "noToken": "Tautan ini tidak punya kode pemasangan. Pindai lagi kode QR di OpenKara.",
     "nothingPlaying": "Tidak ada yang diputar",
     "nowPlaying": "Sedang diputar",
     "playNext": "Putar berikutnya",
+    "playNowNamed": "Putar {{title}} sekarang",
     "position": "Urutan {{position}}",
     "queued": "Dalam antrean",
     "requestNamed": "Minta {{title}}",

@@ -1361,11 +1361,13 @@
       "stop": "Przestań śpiewać",
       "tapStop": "Dotknij ponownie, aby zatrzymać"
     },
+    "moveUpNamed": "Przesuń {{title}} w górę",
     "nameHint": "Pojawi się na scenie, gdy przyjdzie twoja kolej.",
     "noToken": "Ten link nie ma kodu parowania. Zeskanuj ponownie kod QR w OpenKara.",
     "nothingPlaying": "Nic nie jest odtwarzane",
     "nowPlaying": "Teraz gra",
     "playNext": "Odtwórz jako następny",
+    "playNowNamed": "Odtwórz {{title}} teraz",
     "position": "Miejsce {{position}}",
     "queued": "W kolejce",
     "requestNamed": "Zamów {{title}}",

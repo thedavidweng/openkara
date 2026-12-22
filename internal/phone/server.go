@@ -1048,7 +1048,7 @@ func allowedPeer(remoteAddr string) bool {
 var phoneI18nKeys = []string{
 	"phone.tabs", "phone.tab.browse", "phone.tab.queue", "phone.tab.mic",
 	"phone.noToken", "phone.lost", "phone.failed", "phone.nothingPlaying", "phone.lastSong", "phone.lyrics", "phone.sound", "phone.libraryEmpty",
-	"phone.requested", "phone.playNext", "phone.lyricsOffset", "phone.focus", "phone.exitFocus", "phone.requestSong", "phone.requestNamed",
+	"phone.requested", "phone.playNext", "phone.playNowNamed", "phone.moveUpNamed", "phone.lyricsOffset", "phone.focus", "phone.exitFocus", "phone.requestSong", "phone.requestNamed",
 	"phone.upNextIn", "phone.yourName", "phone.nameHint", "phone.yourTurn", "phone.position", "phone.wait", "phone.queued", "phone.nowPlaying", "phone.done",
 	"phone.mic.sing", "phone.mic.stop", "phone.mic.ready", "phone.mic.start", "phone.mic.singing", "phone.mic.tapStop", "phone.mic.keepOpen",
 	"phone.mic.message.connecting", "phone.mic.message.live", "phone.mic.message.stopped", "phone.mic.message.noToken", "phone.mic.message.noMic", "phone.mic.message.denied",

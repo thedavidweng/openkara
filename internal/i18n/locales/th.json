@@ -1343,11 +1343,13 @@
       "stop": "หยุดร้อง",
       "tapStop": "แตะอีกครั้งเพื่อหยุด"
     },
+    "moveUpNamed": "เลื่อน {{title}} ขึ้น",
     "nameHint": "จะแสดงบนเวทีเมื่อถึงคิวของคุณ",
     "noToken": "ลิงก์นี้ไม่มีรหัสจับคู่ สแกนคิวอาร์โค้ดใน OpenKara อีกครั้ง",
     "nothingPlaying": "ไม่มีเพลงที่กำลังเล่น",
     "nowPlaying": "กำลังเล่น",
     "playNext": "เล่นถัดไป",
+    "playNowNamed": "เล่น {{title}} ทันที",
     "position": "คิวที่ {{position}}",
     "queued": "อยู่ในคิวแล้ว",
     "requestNamed": "ขอเพลง {{title}}",

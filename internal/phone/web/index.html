@@ -36,7 +36,7 @@
 
         <div id="empty-now" class="empty-state"><i data-icon="note"></i><p data-i18n="phone.nothingPlaying">Nothing is playing</p></div>
 
-        <div id="lyrics-list" class="lyrics" hidden></div>
+        <div id="lyrics-list" class="lyrics" role="region" tabindex="0" data-i18n-aria-label="phone.lyrics" aria-label="Lyrics" hidden></div>
 
         <button id="focus-exit" class="round focus-chrome" type="button" data-icon="collapse" data-i18n-aria-label="phone.exitFocus" aria-label="Exit focus mode"></button>
         <div class="focus-chrome focus-foot">
@@ -46,7 +46,7 @@
 
         <footer id="dock" class="dock">
           <div class="line request-only" role="progressbar" id="bar" data-i18n-aria-label="player.seek" aria-label="Seek"><i id="bar-fill"></i></div>
-          <input id="seek" class="playback-control" type="range" min="0" max="1" step="1" aria-label="Seek">
+          <input id="seek" class="playback-control" type="range" min="0" max="1" step="5" aria-label="Seek">
           <div class="dock-row">
             <div id="dock-info" class="dock-info">
               <div id="dock-sub" class="sub"></div>

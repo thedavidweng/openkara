@@ -1355,11 +1355,13 @@
       "stop": "Arrêter de chanter",
       "tapStop": "Touchez à nouveau pour arrêter"
     },
+    "moveUpNamed": "Monter {{title}}",
     "nameHint": "Affiché sur la scène quand ce sera votre tour.",
     "noToken": "Ce lien n’a pas de code d’appairage. Scannez à nouveau le QR code dans OpenKara.",
     "nothingPlaying": "Rien en lecture",
     "nowPlaying": "En cours",
     "playNext": "Lire ensuite",
+    "playNowNamed": "Lire {{title}} maintenant",
     "position": "Rang {{position}}",
     "queued": "Dans la file",
     "requestNamed": "Demander {{title}}",
