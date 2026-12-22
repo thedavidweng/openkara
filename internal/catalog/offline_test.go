@@ -232,6 +232,16 @@ func TestDownloadsStayWithinTheLimit(t *testing.T) {
 	}
 }
 
+func TestServiceDecidesOnDownloadsAfterTheSubscriptionEnds(t *testing.T) {
+	f := newOfflineFixture(t)
+	service := f.start()
+	service.ObserveSession(offlineSession("me", 5, time.Now().Add(-time.Hour)))
+	if status := f.download(service, "refused"); status.Downloaded != 0 {
+		t.Fatalf("status: %+v", status)
+	}
+	receive(t, f.failed)
+}
+
 func TestRunOfDownloadsStopsWhenTheServiceFails(t *testing.T) {
 	f := newOfflineFixture(t)
 	service := f.start()

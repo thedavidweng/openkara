@@ -17,7 +17,8 @@ applies the same terms as the service's own apps:
 
 - The source reports how many songs the account can keep and until when. The
   host refuses more songs, and stops playing them at that time until the source
-  confirms the account again.
+  confirms the account again. It does not check the end before a download: the
+  service answers each request itself.
 - Songs belong to one account. They do not play while it is signed out. When
   another account signs in, or the source is removed, the host deletes them.
 - The host seals each file with AES-256-GCM. The key is in the system
