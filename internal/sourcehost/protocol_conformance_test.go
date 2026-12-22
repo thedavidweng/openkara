@@ -352,7 +352,7 @@ func TestProtocolCancellationKeepsSharedRuntime(t *testing.T) {
 
 func TestProtocolCancelledCallsKeepTheirSlotUntilSettled(t *testing.T) {
 	source := conformanceSource(`
-  wait() { return new Promise(() => {}); },
+  wait() { setTimeout(() => {}, 60000); return new Promise(() => {}); },
   ping() { return {ok: true}; }
 `)
 	h := installConformanceSource(t, source, nil)
@@ -367,12 +367,14 @@ func TestProtocolCancelledCallsKeepTheirSlotUntilSettled(t *testing.T) {
 			errs <- h.CallSource(ctx, "fixture", "wait", nil, nil)
 		}()
 	}
-	deadline := time.Now().Add(2 * time.Second)
+	// Each running call holds a timer. A call cancelled before the module runs
+	// it frees its slot, so registration alone is not enough.
+	deadline := time.Now().Add(5 * time.Second)
 	for time.Now().Before(deadline) {
 		h.mu.RLock()
 		runtime := h.runtimes["fixture"]
 		h.mu.RUnlock()
-		if runtime != nil && runtime.pendingCount.Load() == calls {
+		if runtime != nil && runtime.timerCount.Load() == calls {
 			break
 		}
 		time.Sleep(time.Millisecond)
