@@ -106,6 +106,11 @@ type pluginRuntime struct {
 	storage      map[string]string
 	ownerBinding string
 
+	// sessionGate serializes the credential restore. sessionReady is set once
+	// the engine has its saved session, cannot get it, or starts a new sign-in.
+	sessionGate  chan struct{}
+	sessionReady atomic.Bool
+
 	timerSet   moejs.Value
 	timerClear moejs.Value
 	timers     map[uint32]moejs.Value
@@ -276,6 +281,7 @@ func newPluginRuntime(ctx context.Context, h *Host, sourceID, packageDir string,
 		storage:      map[string]string{},
 		ownerBinding: ownerBinding,
 		redactor:     newSourceRedactor(),
+		sessionGate:  make(chan struct{}, 1),
 	}
 	p.transport = &http.Transport{
 		Proxy:                 nil,
@@ -752,5 +758,13 @@ func (h *Host) CallSource(ctx context.Context, sourceID, method string, params a
 	if err != nil {
 		return err
 	}
-	return h.callInstance(ctx, inst, method, params, out)
+	if err := h.ensureSession(ctx, inst); err != nil {
+		return err
+	}
+	err = h.callInstance(ctx, inst, method, params, out)
+	var protocolErr *ProtocolError
+	if errors.As(err, &protocolErr) && protocolErr.Code == "session_expired" && h.sourceInstanceCurrent(inst) {
+		h.publishSignIn(model.StreamingSession{SourceID: sourceID, Expired: true})
+	}
+	return err
 }

@@ -2,6 +2,7 @@ package desktop
 
 import (
 	"context"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -255,14 +256,17 @@ func wireEvents(store *appstate.Store) {
 	if host := services.SourceHost; host != nil {
 		host.SetSignInHook(func(session model.StreamingSession) {
 			store.Dispatch(func() {
-				sessions := map[string]model.StreamingSession{}
-				for id, old := range store.StreamingSessions.Peek() {
-					sessions[id] = old
+				// Setting an equal session would restart every open search.
+				if old, known := store.StreamingSessions.Peek()[session.SourceID]; !known || !reflect.DeepEqual(old, session) {
+					sessions := map[string]model.StreamingSession{}
+					for id, old := range store.StreamingSessions.Peek() {
+						sessions[id] = old
+					}
+					sessions[session.SourceID] = session
+					store.StreamingSessions.Set(sessions)
 				}
-				sessions[session.SourceID] = session
-				store.StreamingSessions.Set(sessions)
 				challenge := store.ActiveSignInChallenge.Peek()
-				if (session.SignedIn || session.Expired) && challenge != nil && challenge.SourceID == session.SourceID {
+				if session.SignedIn && challenge != nil && challenge.SourceID == session.SourceID {
 					store.ActiveSignInChallenge.Set(nil)
 				}
 			})
