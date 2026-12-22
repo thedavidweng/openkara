@@ -456,6 +456,7 @@ func fetchOnlineTimed(ctx context.Context, query LookupQuery, track TrackFetcher
 		case <-deadline.C:
 			if configured[slotTrack] && !done[slotTrack] {
 				done[slotTrack] = true
+				outcomes[slotTrack].err = context.DeadlineExceeded
 				if winner, ok := selectWinner(); ok {
 					return winner, nil
 				}

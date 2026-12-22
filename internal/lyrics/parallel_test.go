@@ -2,6 +2,7 @@ package lyrics
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -921,53 +922,32 @@ func TestConcurrencyDeduplicationCoalescingAndCleanClose(t *testing.T) {
 
 func TestFetchOnlineTimedDeadlineStopsWaitingForTrackFetch(t *testing.T) {
 	old := onlineFetchTimeout
-	// The other providers must answer within this, also on a busy machine.
-	onlineFetchTimeout = 500 * time.Millisecond
+	onlineFetchTimeout = 100 * time.Millisecond
 	defer func() { onlineFetchTimeout = old }()
 
-	release := make(chan struct{})
-	var cancelled atomic.Bool
-	track := &funcTrackFetcher{sourceID: "fixture", fn: func(ctx context.Context) (string, bool, error) {
-		select {
-		case <-release:
-			return "", false, nil
-		case <-ctx.Done():
-			cancelled.Store(true)
-			return "", false, ctx.Err()
-		}
-	}}
-
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("content-type", "application/json")
-		switch r.URL.Path {
-		case "/v1/lyrics/search":
-			fmt.Fprint(w, `{"status":200,"data":{"items":[]}}`)
-		case "/api/get":
-			fmt.Fprint(w, `{"id":1,"trackName":"Song","artistName":"Artist","duration":180}`)
-		case "/jsonapi":
-			fmt.Fprint(w, `[]`)
-		}
-	}))
-	defer server.Close()
-
-	query := LookupQuery{TrackName: "Song", ArtistName: "Artist"}
-	start := time.Now()
-	res, err := fetchOnlineTimed(context.Background(), query, track, NewAMLLClient(server.URL), NewLRCLIBClient(server.URL), NewLrcAPIClient(server.URL))
-	close(release)
-	if err != nil {
-		t.Fatal(err)
+	for _, honorsContext := range []bool{true, false} {
+		t.Run(fmt.Sprintf("honorsContext=%v", honorsContext), func(t *testing.T) {
+			release := make(chan struct{})
+			defer close(release)
+			track := &funcTrackFetcher{sourceID: "fixture", fn: func(ctx context.Context) (string, bool, error) {
+				if !honorsContext {
+					<-release
+					return "", false, nil
+				}
+				<-ctx.Done()
+				return "", false, ctx.Err()
+			}}
+			start := time.Now()
+			res, err := fetchOnlineTimed(context.Background(), LookupQuery{TrackName: "Song", ArtistName: "Artist"}, track, nil, nil, nil)
+			// A source that never answered is not proof that lyrics are missing.
+			if !errors.Is(err, context.DeadlineExceeded) || res.definiteMissing {
+				t.Fatalf("result=%+v err=%v, want a deadline error", res, err)
+			}
+			if elapsed := time.Since(start); elapsed > 3*time.Second {
+				t.Fatalf("selection waited %v past the deadline", elapsed)
+			}
+		})
 	}
-	if res.found {
-		t.Fatalf("expected no winner with a blocked track fetcher, got %+v", res)
-	}
-	if elapsed := time.Since(start); elapsed > 3*time.Second {
-		t.Fatalf("selection must stop waiting for the plugin at the deadline, took %v", elapsed)
-	}
-	// Cancelling the plugin call at the lyrics deadline is safe: the host
-	// finishes the call caller-side without aborting the shared instance
-	// (covered by the sourcehost conformance suite), so either outcome is
-	// acceptable here — what matters is that selection is not blocked.
-	_ = cancelled.Load()
 }
 
 func TestAMLLAmbiguousAlbumSearchBlocksAlbumlessOverride(t *testing.T) {
