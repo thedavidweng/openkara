@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"sync"
 
@@ -21,11 +22,28 @@ type coverCacheKey struct {
 
 var CoverArtVersion = ui.NewSignal(0)
 
+var decodeCoverBitmapFn = decodeCoverBitmap
+
 var coverCache = struct {
 	sync.Mutex
 	items map[coverCacheKey]*ui.Bitmap
 	order []coverCacheKey
 }{items: map[coverCacheKey]*ui.Bitmap{}}
+
+// CoverWorkerLimit returns the maximum number of concurrent cover decode and
+// ambient blur operations.
+func CoverWorkerLimit() int {
+	return max(1, min(runtime.NumCPU(), 4))
+}
+
+var coverWorkSlots = make(chan struct{}, CoverWorkerLimit())
+
+// DoCoverWork bounds concurrent decode/blur CPU work; fetch before calling it.
+func DoCoverWork(fn func() *ui.Bitmap) *ui.Bitmap {
+	coverWorkSlots <- struct{}{}
+	defer func() { <-coverWorkSlots }()
+	return fn()
+}
 
 func (s *Store) storeCoverBitmap(key coverCacheKey, bitmap *ui.Bitmap) {
 	coverCache.Lock()
@@ -102,31 +120,31 @@ func (s *Store) CoverBitmap(song *model.Song, size model.CoverArtSize) *ui.Bitma
 	}
 	key := coverCacheKey{hash: song.Hash, size: size}
 	coverCache.Lock()
-	bitmap := coverCache.items[key]
-	coverCache.Unlock()
-	if bitmap != nil {
-		return bitmap
-	}
-	coverCache.Lock()
-	if _, ok := coverCache.items[key]; ok {
+	if bitmap, ok := coverCache.items[key]; ok {
 		coverCache.Unlock()
-		return nil
+		return bitmap
 	}
 	coverCache.order = append(coverCache.order, key)
 	coverCache.items[key] = nil
 	coverCache.Unlock()
-	fetchValue(s, "Load cover art", func(ctx context.Context) ([]byte, error) {
-		if data := CoverBytesFromSong(s, song, size); len(data) != 0 {
-			return data, nil
+	songCopy := *song
+	s.Run("Load cover art", func(ctx context.Context) error {
+		data := CoverBytesFromSong(s, &songCopy, size)
+		if len(data) == 0 && s.Services != nil && s.Services.Library != nil {
+			var err error
+			data, err = s.Services.Library.CoverArt(ctx, songCopy.Hash, size)
+			if err != nil {
+				return err
+			}
 		}
-		if s.Services != nil && s.Services.Library != nil {
-			return s.Services.Library.CoverArt(ctx, song.Hash, size)
+		bitmap := DoCoverWork(func() *ui.Bitmap { return decodeCoverBitmapFn(data, size) })
+		if bitmap == nil {
+			return nil
 		}
-		return nil, nil
-	}, func(data []byte) {
-		if bitmap := decodeCoverBitmap(data, size); bitmap != nil {
+		s.dispatch(func() {
 			s.storeCoverBitmap(key, bitmap)
-		}
+		})
+		return nil
 	})
 	return nil
 }
