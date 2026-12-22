@@ -134,19 +134,15 @@ const (
 // OfflineStatus says which songs of a source are on this device or on their
 // way to it, by remote track ID.
 type OfflineStatus struct {
-	SourceID   string
-	Limit      int
+	SourceID string
+	Limit    int
+	// Playable is false until the source confirms the account again.
+	Playable   bool
 	Songs      map[string]OfflineSongState
 	Downloaded int
 	// Completed and Total count the songs of the current run of downloads.
 	Completed int
 	Total     int
-}
-
-// OfflineResult ends a run of downloads.
-type OfflineResult struct {
-	SourceID string
-	Failed   int
 }
 
 type SignInChallengeKind string

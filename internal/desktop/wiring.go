@@ -310,6 +310,12 @@ func wireEvents(store *appstate.Store) {
 				}
 				store.RefreshLibrary()
 			},
+			OfflineChanged: func(status model.OfflineStatus) {
+				store.Dispatch(func() { windows.SetOfflineStatus(store, status) })
+			},
+			OfflineFailed: func() {
+				store.Dispatch(func() { windows.NotifyOfflineFailed(store) })
+			},
 		})
 	}
 	if remoteService := services.Remote; remoteService != nil {

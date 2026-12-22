@@ -1233,7 +1233,28 @@
       "likeFailed": "Impossible de modifier le like de « {{title}} »",
       "duet": "Duo",
       "year": "Année",
-      "connectBodyPlay": "Connectez-vous pour parcourir et lire les titres de {{name}}."
+      "connectBodyPlay": "Connectez-vous pour parcourir et lire les titres de {{name}}.",
+      "offline": {
+        "tab": "Téléchargés",
+        "download": "Télécharger",
+        "remove": "Supprimer le téléchargement",
+        "downloading": "Téléchargement en cours",
+        "downloadAll": "Tout télécharger",
+        "removeAll": "Tout supprimer",
+        "removeAllTitle": "Supprimer tous les titres {{name}} téléchargés ?",
+        "removeAllBody": "Une connexion Internet est nécessaire pour les télécharger à nouveau.",
+        "usage": "Titres : {{count}} / {{limit}}",
+        "progress": "{{completed}} sur {{total}} téléchargés",
+        "empty": "Aucun titre téléchargé",
+        "search": "Rechercher dans les titres téléchargés",
+        "notAllowed": "Téléchargements indisponibles",
+        "notAllowedHint": "Votre compte {{name}} ne comprend pas les téléchargements.",
+        "limitReached": "Limite de téléchargement atteinte",
+        "limitHint": "Votre compte peut conserver {{limit}} titres. Supprimez des téléchargements pour en ajouter d’autres.",
+        "failed": "Certains titres n’ont pas été téléchargés",
+        "failedHint": "Vérifiez votre connexion, puis téléchargez-les à nouveau.",
+        "paused": "Connectez-vous à Internet pour lire à nouveau vos titres téléchargés."
+      }
     }
   },
   "globalSearch": {

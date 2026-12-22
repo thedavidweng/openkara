@@ -1228,7 +1228,28 @@
       "likeFailed": "“{{title}}” için beğeni değiştirilemedi",
       "duet": "Düet",
       "year": "Yıl",
-      "connectBodyPlay": "{{name}} şarkılarına göz atmak ve çalmak için oturum aç."
+      "connectBodyPlay": "{{name}} şarkılarına göz atmak ve çalmak için oturum aç.",
+      "offline": {
+        "tab": "İndirilenler",
+        "download": "İndir",
+        "remove": "İndirmeyi kaldır",
+        "downloading": "İndiriliyor",
+        "downloadAll": "Tümünü indir",
+        "removeAll": "Tümünü kaldır",
+        "removeAllTitle": "İndirilen tüm {{name}} şarkıları kaldırılsın mı?",
+        "removeAllBody": "Yeniden indirmek için internet bağlantısı gerekir.",
+        "usage": "Şarkılar: {{count}} / {{limit}}",
+        "progress": "{{completed}} / {{total}} indirildi",
+        "empty": "İndirilen şarkı yok",
+        "search": "İndirilen şarkılarda ara",
+        "notAllowed": "İndirme kullanılamıyor",
+        "notAllowedHint": "{{name}} hesabınız indirme özelliğini içermiyor.",
+        "limitReached": "İndirme sınırına ulaşıldı",
+        "limitHint": "Hesabınızda en fazla {{limit}} şarkı tutulabilir. Daha fazla eklemek için bazı indirmeleri kaldırın.",
+        "failed": "Bazı şarkılar indirilemedi",
+        "failedHint": "Bağlantınızı denetleyin, ardından yeniden indirin.",
+        "paused": "İndirilen şarkıları yeniden çalmak için internete bağlanın."
+      }
     }
   },
   "globalSearch": {

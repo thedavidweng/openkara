@@ -37,6 +37,8 @@ type sourcePage struct {
 	track     *model.StreamingTrack
 	query     string
 
+	// local searches the downloaded songs only.
+	local     bool
 	tracks    *ui.Signal[[]model.StreamingTrack]
 	playlists *ui.Signal[[]model.StreamingPlaylist]
 	cursor    *ui.Signal[string]
@@ -114,6 +116,9 @@ func sourceTabs(source *model.StreamingSource) []string {
 	if manifestHas(source.Manifest, "liked_tracks") {
 		tabs = append(tabs, "liked_tracks")
 	}
+	if manifestHas(source.Manifest, "offline") {
+		tabs = append(tabs, "offline")
+	}
 	return tabs
 }
 
@@ -155,6 +160,10 @@ func (b *sourceBrowser) songCount(count uint32) string {
 }
 
 func (b *sourceBrowser) allows(capability string) bool {
+	// Downloads belong to an account.
+	if capability == "offline" && (b.session == nil || !b.session.SignedIn || b.session.Expired) {
+		return false
+	}
 	return sourceAllows(b.source, capability, b.session)
 }
 
@@ -177,15 +186,29 @@ func (b *sourceBrowser) view(signIn *SignInManager) {
 	if len(b.tabs) != 0 {
 		ui.Watch(b.tab.Get, func(i, _ int) { b.openTab(i) })
 	}
+	if b.allows("offline") {
+		b.watchOffline()
+	}
 	ui.Show(func() bool { return len(b.tabs) > 1 && len(b.pages.Get()) == 1 }, func() {
-		ui.Row().Children(func() {
-			labels := map[string]string{"playlists": b.tr("playlists"), "liked_tracks": b.tr("liked")}
+		uikit.Row(12, func() {
+			labels := map[string]string{"playlists": b.tr("playlists"), "liked_tracks": b.tr("liked"), "offline": b.tr("offline.tab")}
 			names := make([]string, len(b.tabs))
 			for i, name := range b.tabs {
 				names[i] = labels[name]
 			}
 			uikit.Segmented(b.theme, b.tab, b.tr("tabsLabel"), names...)
-		})
+			ui.Spacer()
+			if b.allows("offline") {
+				ui.DynamicOn(b.tab.Get, func(i int) {
+					switch b.tabs[i] {
+					case "liked_tracks":
+						b.downloadAllButton("")
+					case "offline":
+						b.offlineHeader()
+					}
+				})
+			}
+		}).Style(style.Width(style.Fill), style.Align(style.Center), style.NoShrink(true))
 	})
 	ui.DynamicOn(b.top, func(page *sourcePage) {
 		if page == nil {
@@ -194,6 +217,7 @@ func (b *sourceBrowser) view(signIn *SignInManager) {
 		}
 		b.page(page)
 	})
+	b.offlineBar()
 	ui.Show(func() bool { return b.store.StreamingImport.Get() != nil }, func() {
 		StreamingImportBar(b.store).Style(style.Width(style.Fill), style.NoShrink(true), style.Padding(0, 0, 12, 0))
 	})
@@ -210,7 +234,12 @@ func (b *sourceBrowser) header(signIn *SignInManager, searchable bool) {
 		}).Style(style.NoShrink(true), style.MaxWidth(220), style.Align(style.Center))
 		ui.Spacer()
 		if searchable {
-			label := b.tr("searchSource", map[string]any{"name": b.source.Name})
+			label := func() string {
+				if pages := b.pages.Get(); len(pages) != 0 && pages[0].operation == "offline" {
+					return b.tr("offline.search")
+				}
+				return b.tr("searchSource", map[string]any{"name": b.source.Name})
+			}
 			field := uikit.ProtectTextInput(ui.SearchField(b.query).Placeholder(label))
 			field.Label(label).Style(style.Width(240), style.MinWidth(80))
 			field.OnSubmit(func() { b.search(b.query.Peek()) })
@@ -296,7 +325,7 @@ func (b *sourceBrowser) search(query string) {
 		return
 	}
 	page := newSourcePage("search")
-	page.query = query
+	page.query, page.local = query, len(pages) != 0 && pages[0].operation == "offline"
 	b.load(page)
 	b.show(append(pages, page))
 }
@@ -341,7 +370,13 @@ func (b *sourceBrowser) fetch(ctx context.Context, page *sourcePage, cursor *str
 	var listing model.StreamingTrackListing
 	var err error
 	switch page.operation {
+	case "offline":
+		listing.Tracks, err = service.OfflineTracks(id, "")
 	case "search":
+		if page.local {
+			listing.Tracks, err = service.OfflineTracks(id, page.query)
+			break
+		}
 		listing, err = service.Search(ctx, id, page.query, cursor)
 	case "similar_tracks":
 		listing, err = service.SimilarTracks(ctx, id, page.track.RemoteTrackID, cursor)
@@ -372,8 +407,12 @@ func (b *sourceBrowser) load(page *sourcePage) {
 			next = *items.next
 		}
 		page.cursor.Set(next)
-		page.tracks.Set(slices.Concat(page.tracks.Peek(), items.tracks))
-		page.playlists.Set(slices.Concat(page.playlists.Peek(), items.playlists))
+		if cursor != nil {
+			items.tracks = slices.Concat(page.tracks.Peek(), items.tracks)
+			items.playlists = slices.Concat(page.playlists.Peek(), items.playlists)
+		}
+		page.tracks.Set(items.tracks)
+		page.playlists.Set(items.playlists)
 	})
 }
 
@@ -409,7 +448,7 @@ func (b *sourceBrowser) page(page *sourcePage) {
 			case page.loading.Get():
 				uikit.Spinner(b.theme)
 			default:
-				empty := map[string]string{"playlists": "playlistsEmpty", "liked_tracks": "likedEmpty", "playlist_tracks": "playlistTracksEmpty", "search": "resultsEmpty", "similar_tracks": "similarEmpty"}[page.operation]
+				empty := map[string]string{"playlists": "playlistsEmpty", "liked_tracks": "likedEmpty", "playlist_tracks": "playlistTracksEmpty", "search": "resultsEmpty", "similar_tracks": "similarEmpty", "offline": "offline.empty"}[page.operation]
 				ui.Text(b.tr(empty, map[string]any{"query": page.query})).Style(style.FontSize(b.theme.Type.Body), style.TextColor(b.theme.TextMuted), style.TextAlign(style.Center), style.Wrap(true))
 			}
 		})
@@ -438,6 +477,9 @@ func (b *sourceBrowser) pageItems(page *sourcePage) {
 	if b.allows("similar_tracks") {
 		actions.similar = b.openSimilar
 	}
+	if b.allows("offline") {
+		actions.offline, actions.download, actions.removeDownload = b.offlineState, b.download, b.removeDownload
+	}
 	streamingTrackList(b.store, b.theme, page.tracks, page.scroll, actions, b.width)
 	streamingImportSelectionBar(b.store, b.theme, page.tracks, b.selected, b.importTracks, b.allows("import"))
 }
@@ -459,6 +501,10 @@ func (b *sourceBrowser) pageHeader(page *sourcePage) {
 		}).Style(style.Width(style.Fill), style.Align(style.Center), style.NoShrink(true))
 	case page.playlist != nil:
 		b.playlistHeader(page.playlist)
+	case page.operation == "offline":
+		ui.Show(func() bool { status := b.offlineStatus(); return status.Downloaded != 0 && !status.Playable }, func() {
+			ui.Text(b.tr("offline.paused")).Style(style.FontSize(b.theme.Type.Body), style.TextColor(b.theme.TextMuted), style.Wrap(true), style.NoShrink(true))
+		})
 	}
 }
 
@@ -483,6 +529,9 @@ func (b *sourceBrowser) playlistHeader(playlist *model.StreamingPlaylist) {
 						return b.store.Services.Catalog.ImportPlaylist(ctx, b.source.SourceID, playlist.RemoteID)
 					}, func(progress model.StreamingImportProgress) { applyImportProgress(b.store, progress) })
 				}}).Style(style.Margin(4, 0, 0, 0), style.AlignSelf(style.Start))
+			}
+			if b.allows("offline") {
+				b.downloadAllButton(playlist.RemoteID).Style(style.Margin(4, 0, 0, 0), style.AlignSelf(style.Start))
 			}
 		}).Style(style.Grow(1), style.MinWidth(0.01), style.Justify(style.Center))
 	}).Style(style.Width(style.Fill), style.Align(style.Center), style.NoShrink(true))
@@ -653,6 +702,10 @@ type trackActions struct {
 	liked        func(model.StreamingTrack) bool
 	like         func(track model.StreamingTrack, liked bool)
 	similar      func(model.StreamingTrack)
+	// offline, download and removeDownload are set together.
+	offline        func(model.StreamingTrack) model.OfflineSongState
+	download       func(model.StreamingTrack)
+	removeDownload func(model.StreamingTrack)
 }
 
 func streamingTrackList(store *appstate.Store, theme uikit.Theme, tracks *ui.Signal[[]model.StreamingTrack], scroll *ui.ScrollState, actions trackActions, width func() float32) {
@@ -665,6 +718,9 @@ func streamingTrackList(store *appstate.Store, theme uikit.Theme, tracks *ui.Sig
 		buttons := float32(100)
 		if actions.like != nil {
 			buttons = 130
+		}
+		if actions.offline != nil {
+			buttons += 30
 		}
 		type column struct {
 			ui.TableColumn
@@ -753,6 +809,9 @@ func streamingTrackButtons(store *appstate.Store, theme uikit.Theme, track model
 			})
 		}
 		ui.Show(func() bool { return streamingTrackPreviewable(store, track) }, func() {
+			if actions.offline != nil {
+				offlineButton(store, theme, track, actions)
+			}
 			button(uikit.IconPlay, "player.play", func() { playStreamingTrack(store, track) })
 			button(uikit.IconNext, "library.playNext", func() { queueStreamingTrack(store, track, true) })
 			button(uikit.IconQueue, "library.addToQueue", func() { queueStreamingTrack(store, track, false) })
@@ -775,6 +834,14 @@ func streamingTrackMenu(store *appstate.Store, menu *ui.Menu, track model.Stream
 	}
 	if actions.similar != nil {
 		menu.Item(tr(store, "catalog.streaming.findSimilar")).OnClick(func() { actions.similar(track) })
+	}
+	if actions.offline != nil {
+		switch actions.offline(track) {
+		case model.OfflineSongDownloaded:
+			menu.Item(tr(store, "catalog.streaming.offline.remove")).OnClick(func() { actions.removeDownload(track) })
+		case "":
+			menu.Item(tr(store, "catalog.streaming.offline.download")).Disabled(track.Refusal != nil).OnClick(func() { actions.download(track) })
+		}
 	}
 	if actions.importTracks != nil {
 		menu.Item(tr(store, "catalog.streaming.importToSing")).Disabled(track.Refusal != nil || track.LibrarySongID != nil).OnClick(func() { actions.importTracks([]string{track.RemoteTrackID}) })

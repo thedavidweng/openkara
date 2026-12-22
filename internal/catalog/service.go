@@ -17,11 +17,12 @@ import (
 )
 
 type Hooks struct {
-	ImportProgress  func(model.StreamingImportEvent)
-	ImportComplete  func(model.StreamingImportProgress)
-	LibraryChanged  func(string)
-	OfflineChanged  func(model.OfflineStatus)
-	OfflineComplete func(model.OfflineResult)
+	ImportProgress func(model.StreamingImportEvent)
+	ImportComplete func(model.StreamingImportProgress)
+	LibraryChanged func(string)
+	OfflineChanged func(model.OfflineStatus)
+	// OfflineFailed ends a run of downloads that left songs out.
+	OfflineFailed func()
 }
 
 func (s *Service) SetHooks(hooks Hooks) { s.hooks = hooks }

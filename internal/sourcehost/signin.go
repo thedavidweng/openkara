@@ -30,7 +30,7 @@ const (
 	protocolMajor       = 2
 	runtimeKind         = "openkara-js"
 	runtimeMajor        = 1
-	hostVersion         = "0.23.0"
+	hostVersion         = "0.29.0"
 	maxRegistryBytes    = 4 << 20
 	maxRegistryPackages = 1000
 	maxRegistryVersions = 200

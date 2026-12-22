@@ -1228,7 +1228,28 @@
       "likeFailed": "Kan de like van ‘{{title}}’ niet wijzigen",
       "duet": "Duet",
       "year": "Jaar",
-      "connectBodyPlay": "Meld je aan om nummers van {{name}} te bekijken en af te spelen."
+      "connectBodyPlay": "Meld je aan om nummers van {{name}} te bekijken en af te spelen.",
+      "offline": {
+        "tab": "Gedownload",
+        "download": "Downloaden",
+        "remove": "Download verwijderen",
+        "downloading": "Wordt gedownload",
+        "downloadAll": "Alles downloaden",
+        "removeAll": "Alles verwijderen",
+        "removeAllTitle": "Alle gedownloade nummers van {{name}} verwijderen?",
+        "removeAllBody": "Je hebt internet nodig om ze opnieuw te downloaden.",
+        "usage": "Nummers: {{count}} / {{limit}}",
+        "progress": "{{completed}} van {{total}} gedownload",
+        "empty": "Geen gedownloade nummers",
+        "search": "Zoeken in gedownloade nummers",
+        "notAllowed": "Downloads zijn niet beschikbaar",
+        "notAllowedHint": "Je {{name}}-account bevat geen downloads.",
+        "limitReached": "Downloadlimiet bereikt",
+        "limitHint": "Je account kan {{limit}} nummers bewaren. Verwijder enkele downloads om er meer toe te voegen.",
+        "failed": "Sommige nummers zijn niet gedownload",
+        "failedHint": "Controleer je verbinding en download ze opnieuw.",
+        "paused": "Maak verbinding met internet om je gedownloade nummers weer af te spelen."
+      }
     }
   },
   "globalSearch": {

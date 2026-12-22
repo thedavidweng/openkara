@@ -135,7 +135,7 @@ func (l *offlineLibrary) stop() {
 }
 
 func (l *offlineLibrary) status() model.OfflineStatus {
-	status := model.OfflineStatus{SourceID: l.sourceID, Songs: make(map[string]model.OfflineSongState, len(l.index.Songs)+len(l.queue)+1), Downloaded: len(l.index.Songs), Completed: l.completed, Total: l.total}
+	status := model.OfflineStatus{SourceID: l.sourceID, Songs: make(map[string]model.OfflineSongState, len(l.index.Songs)+len(l.queue)+1), Downloaded: len(l.index.Songs), Playable: l.index.usable(), Completed: l.completed, Total: l.total}
 	if l.index.Rights != nil {
 		status.Limit = l.index.Rights.Limit
 	}
@@ -416,15 +416,15 @@ func (s *Service) RemoveOffline(sourceID string, trackIDs []string) error {
 
 // runOffline downloads the queue of a library one song at a time.
 func (s *Service) runOffline(library *offlineLibrary) {
-	failed, inRow := 0, 0
+	failed, inRow := false, 0
 	for {
 		s.offline.mu.Lock()
 		if len(library.queue) == 0 {
 			library.running, library.completed, library.total = false, 0, 0
 			s.offlineChanged(library)
 			s.offline.mu.Unlock()
-			if failed != 0 && s.hooks.OfflineComplete != nil {
-				s.hooks.OfflineComplete(model.OfflineResult{SourceID: library.sourceID, Failed: failed})
+			if failed && s.hooks.OfflineFailed != nil {
+				s.hooks.OfflineFailed()
 			}
 			return
 		}
@@ -448,9 +448,8 @@ func (s *Service) runOffline(library *offlineLibrary) {
 			inRow = 0
 		} else {
 			log.Printf("openkara: could not download a song of %s: %v", library.sourceID, err)
-			failed, inRow = failed+1, inRow+1
+			failed, inRow = true, inRow+1
 			if inRow == offlineMaxFailures {
-				failed += len(library.queue)
 				library.stop()
 			}
 		}

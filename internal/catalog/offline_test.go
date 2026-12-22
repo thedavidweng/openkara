@@ -22,10 +22,12 @@ import (
 type offlineSource struct {
 	media   string
 	down    atomic.Bool
+	calls   atomic.Int32
 	reports chan string
 }
 
 func (o *offlineSource) CallSource(_ context.Context, _, method string, params, out any) error {
+	o.calls.Add(1)
 	if o.down.Load() {
 		return errors.New("network")
 	}
@@ -84,7 +86,7 @@ type offlineFixture struct {
 	secrets credentials.Store
 	root    string
 	idle    chan model.OfflineStatus
-	failed  chan int
+	failed  chan struct{}
 }
 
 var offlineContainer = []byte("container bytes")
@@ -92,7 +94,7 @@ var offlineContainer = []byte("container bytes")
 func newOfflineFixture(t *testing.T) *offlineFixture {
 	media := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write(offlineContainer) }))
 	t.Cleanup(media.Close)
-	return &offlineFixture{t: t, source: &offlineSource{media: media.URL, reports: make(chan string, 9)}, secrets: credentials.NewMemoryStore(), root: t.TempDir(), idle: make(chan model.OfflineStatus, 99), failed: make(chan int, 9)}
+	return &offlineFixture{t: t, source: &offlineSource{media: media.URL, reports: make(chan string, 9)}, secrets: credentials.NewMemoryStore(), root: t.TempDir(), idle: make(chan model.OfflineStatus, 99), failed: make(chan struct{}, 9)}
 }
 
 // start opens the service as a new launch of the app does.
@@ -107,7 +109,7 @@ func (f *offlineFixture) start() *Service {
 			f.idle <- status
 		}
 		busy = status.Total != 0
-	}, OfflineComplete: func(result model.OfflineResult) { f.failed <- result.Failed }})
+	}, OfflineFailed: func() { f.failed <- struct{}{} }})
 	return service
 }
 
@@ -234,13 +236,16 @@ func TestRunOfDownloadsStopsWhenTheServiceFails(t *testing.T) {
 	f := newOfflineFixture(t)
 	service := f.start()
 	service.ObserveSession(offlineSession("me", 9, time.Now().Add(time.Hour)))
-	if status := f.download(service, "refused", "1"); status.Downloaded != 1 || receive(t, f.failed) != 1 {
+	if status := f.download(service, "refused", "1"); status.Downloaded != 1 {
 		t.Fatalf("status: %+v", status)
 	}
+	receive(t, f.failed)
 	f.source.down.Store(true)
+	f.source.calls.Store(0)
 	f.download(service, "2", "3", "4", "5", "6")
-	if failed := receive(t, f.failed); failed != 5 {
-		t.Fatalf("%d failed", failed)
+	receive(t, f.failed)
+	if asked := f.source.calls.Load(); asked != offlineMaxFailures {
+		t.Fatalf("asked the failing service %d times", asked)
 	}
 }
 
