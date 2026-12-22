@@ -529,8 +529,9 @@ func EffectiveProvider(provider model.ExecutionProvider) model.ExecutionProvider
 // across process restart.
 var ortProcessState struct {
 	sync.Mutex
-	committedPath string
-	runtime       *ortRuntime
+	committedPath    string
+	runtime          *ortRuntime
+	webgpuRegistered bool
 }
 
 func committedRuntimePath() string {
@@ -548,18 +549,27 @@ func commitORTRuntime(path string, provider model.ExecutionProvider, webgpuPath 
 		if ortProcessState.committedPath != path {
 			return nil, fmt.Errorf("ONNX Runtime is process-committed to %s; restart required for %s", ortProcessState.committedPath, path)
 		}
+		registerWebGPU(provider, webgpuPath)
 		return ortProcessState.runtime, nil
 	}
 	rt, err := loadORTRuntime(path)
 	if err != nil {
 		return nil, err
 	}
-	if provider == model.ExecutionProviderWebGPU && webgpuPath != "" {
-		_ = rt.registerEP("WebGPU", webgpuPath) // session creation falls back to XNNPACK/CPU if registration failed
-	}
 	ortProcessState.committedPath = path
 	ortProcessState.runtime = rt
+	registerWebGPU(provider, webgpuPath)
 	return rt, nil
+}
+
+// registerWebGPU makes WebGPU available to new sessions, also when it is chosen
+// after the engine loaded. Without it, session creation falls back to
+// XNNPACK/CPU. The caller holds ortProcessState.
+func registerWebGPU(provider model.ExecutionProvider, path string) {
+	if provider != model.ExecutionProviderWebGPU || path == "" || ortProcessState.webgpuRegistered {
+		return
+	}
+	ortProcessState.webgpuRegistered = ortProcessState.runtime.registerEP("WebGPU", path) == nil
 }
 
 var ErrNoRuntime = errors.New("ONNX Runtime is not installed")

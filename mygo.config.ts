@@ -2,7 +2,7 @@ export default ({ command }: { command: string }) => ({
   name: "OpenKara",
   identifier: "com.openkara.desktop",
   slug: "openkara",
-  version: "0.28.0", // x-release-please-version
+  version: "0.28.1", // x-release-please-version
   icon: "build/icon.png",
   resources: ["build/oauth"],
   urlSchemes: ["openkara"],
@@ -24,6 +24,7 @@ export default ({ command }: { command: string }) => ({
       NSMicrophoneUsageDescription:
         "OpenKara uses the microphone so you can hear your voice with the music. Your voice is not recorded.",
     },
+    entitlements: "build/entitlements.plist",
     signingIdentity: process.env.MACOS_SIGNING_IDENTITY ?? "-",
     ...(process.env.NOTARY_KEYCHAIN
       ? {

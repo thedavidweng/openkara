@@ -319,47 +319,26 @@ func (r *Runtime) StartDeferredServices() {
 		}
 		if r.Services != nil && r.Services.Separator != nil {
 			separatorSvc := r.Services.Separator
-			go func() { _ = separatorSvc.BootstrapStartup(r.ctx) }()
+			go func() {
+				if err := separatorSvc.BootstrapStartup(r.ctx); err != nil && r.ctx.Err() == nil {
+					log.Printf("openkara: model download failed: %v", err)
+				}
+			}()
 			go func() {
 				timer := time.NewTimer(15 * time.Second)
 				defer timer.Stop()
 				select {
 				case <-timer.C:
 					cfg := r.Services.Config.Config()
-					_ = separatorSvc.CheckRuntimeUpdatePolicy(r.ctx, cfg.EffectiveUpdatePolicy())
+					if err := separatorSvc.CheckRuntimeUpdatePolicy(r.ctx, cfg.EffectiveUpdatePolicy()); err != nil && r.ctx.Err() == nil {
+						log.Printf("openkara: separation engine update failed: %v", err)
+					}
 				case <-r.ctx.Done():
 				}
 			}()
 		}
 		r.remote.TriggerSync()
-		if r.Services != nil && r.Services.Separator != nil {
-			go func() {
-				if err := r.Services.Separator.BootstrapModelIfMissing(r.ctx); err != nil {
-					log.Printf("model bootstrap failed: %v", err)
-				}
-			}()
-		}
-		if r.Services != nil && r.Services.Separator != nil && r.Services.Config != nil {
-			cfg := r.Services.Config.Config()
-			policy := cfg.EffectiveUpdatePolicy()
-			if policy != config.UpdateManual {
-				go r.runRuntimeUpdateCheck(policy)
-			}
-		}
 	})
-}
-
-func (r *Runtime) runRuntimeUpdateCheck(policy config.UpdatePolicy) {
-	timer := time.NewTimer(15 * time.Second)
-	defer timer.Stop()
-	select {
-	case <-r.ctx.Done():
-		return
-	case <-timer.C:
-	}
-	if err := r.Services.Separator.RunRuntimeUpdateCheck(r.ctx, policy == config.UpdateAutoDownload); err != nil {
-		log.Printf("runtime update check skipped: %v", err)
-	}
 }
 
 func (r *Runtime) Close() error {

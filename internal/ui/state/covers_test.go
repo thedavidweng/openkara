@@ -2,6 +2,7 @@ package state
 
 import (
 	"bytes"
+	"context"
 	"fmt"
 	"image"
 	"image/jpeg"
@@ -13,9 +14,18 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/thedavidweng/openkara/internal/app"
 	"github.com/thedavidweng/openkara/internal/config"
+	"github.com/thedavidweng/openkara/internal/library"
 	"github.com/thedavidweng/openkara/internal/model"
 )
+
+var coverTestSequence atomic.Uint64
+
+func coverTestHash(t *testing.T) string {
+	t.Helper()
+	return fmt.Sprintf("%s-%d", t.Name(), coverTestSequence.Add(1))
+}
 
 func TestCoverLibraryRootUsesSyncedFolderRoot(t *testing.T) {
 	id := "synced"
@@ -104,7 +114,7 @@ func TestCoverBitmapDecodesOffMainThread(t *testing.T) {
 	})
 
 	song := &model.Song{
-		Hash:             t.Name() + "-" + coverPath,
+		Hash:             coverTestHash(t),
 		HasCoverArt:      true,
 		ArtworkThumbPath: &coverPath,
 	}
@@ -138,16 +148,17 @@ func TestCoverBitmapDecodesOffMainThread(t *testing.T) {
 	}
 }
 
-func TestCoverBitmapBoundedWorkerPool50Songs(t *testing.T) {
+func TestCoverBitmapBoundsDecodeWork50Songs(t *testing.T) {
 	const totalSongs = 50
 	dir := t.TempDir()
 	pngData := encodeTestCover(t, 64, "png")
 
+	hashBase := coverTestHash(t)
 	songs := make([]*model.Song, totalSongs)
 	for i := range totalSongs {
 		path := writeTestCoverFile(t, dir, fmt.Sprintf("cover-%02d.png", i), pngData)
 		songs[i] = &model.Song{
-			Hash:             fmt.Sprintf("%s-song-%02d", t.Name(), i),
+			Hash:             fmt.Sprintf("%s-song-%02d", hashBase, i),
 			HasCoverArt:      true,
 			ArtworkThumbPath: &path,
 		}
@@ -210,6 +221,91 @@ func TestCoverBitmapBoundedWorkerPool50Songs(t *testing.T) {
 	}
 }
 
+func TestCoverBitmapSlowRemoteFetchDoesNotBlockLocal(t *testing.T) {
+	const remoteCount = 5
+	cfg, err := config.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	lib, err := library.NewService(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = lib.Close() })
+	if _, err := lib.AddLocalLibrary(context.Background(), filepath.Join(t.TempDir(), "library")); err != nil {
+		t.Fatal(err)
+	}
+	db, _, err := lib.ActiveLibraryDatabase()
+	if err != nil {
+		t.Fatal(err)
+	}
+	hashBase := coverTestHash(t)
+	remoteHashes := make([]string, remoteCount)
+	for i := range remoteCount {
+		hash := fmt.Sprintf("%s-remote-%d", hashBase, i)
+		remoteHashes[i] = hash
+		if _, err := db.Exec(`INSERT INTO songs(hash,file_path,imported_at,artwork_thumb_path,artwork_preview_path) VALUES(?,?,1,?,?)`, hash, "media/"+hash+".mp3", "artwork/"+hash+"-thumb.jpg", "artwork/"+hash+"-preview.jpg"); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	release := make(chan struct{})
+	released := false
+	closeRelease := func() {
+		if !released {
+			close(release)
+			released = true
+		}
+	}
+	defer closeRelease()
+	started := make(chan struct{}, remoteCount)
+	remoteData := encodeTestCover(t, 32, "png")
+	lib.SetRemoteObjectReader(func(context.Context, string) ([]byte, error) {
+		started <- struct{}{}
+		<-release
+		return remoteData, nil
+	})
+	poster := &queuedPoster{}
+	var posted atomic.Int32
+	store := NewStore(&app.Services{Library: lib}, func(fn func()) {
+		poster.post(func() {
+			fn()
+			posted.Add(1)
+		})
+	})
+	for _, hash := range remoteHashes {
+		store.CoverBitmap(&model.Song{Hash: hash, HasCoverArt: true}, model.CoverArtThumb)
+	}
+	for range remoteCount {
+		select {
+		case <-started:
+		case <-time.After(2 * time.Second):
+			t.Fatal("timed out waiting for remote cover fetches to block")
+		}
+	}
+
+	coverPath := writeTestCoverFile(t, t.TempDir(), "local.png", encodeTestCover(t, 32, "png"))
+	localSong := &model.Song{Hash: coverTestHash(t), HasCoverArt: true, ArtworkPreviewPath: coverPath}
+	if bitmap := store.CoverBitmap(localSong, model.CoverArtPreview); bitmap != nil {
+		t.Fatal("expected nil on local cover cache miss")
+	}
+	waitForQueued(t, poster)
+	poster.drain()
+	if bitmap := store.CoverBitmap(localSong, model.CoverArtPreview); bitmap == nil {
+		t.Fatal("local cover did not load while remote cover fetches were blocked")
+	}
+
+	closeRelease()
+	deadline := time.Now().Add(2 * time.Second)
+	for posted.Load() < remoteCount+1 {
+		poster.drain()
+		if time.Now().After(deadline) {
+			t.Fatalf("timed out waiting for remote covers after release: posted=%d", posted.Load())
+		}
+		time.Sleep(time.Millisecond)
+	}
+}
+
 func TestCoverBitmapDeduplicatesAndNegativeCaches(t *testing.T) {
 	dir := t.TempDir()
 	validPath := writeTestCoverFile(t, dir, "valid.png", encodeTestCover(t, 32, "png"))
@@ -244,7 +340,7 @@ func TestCoverBitmapDeduplicatesAndNegativeCaches(t *testing.T) {
 	poster := &queuedPoster{}
 	store := NewStore(nil, poster.post)
 
-	validSong := &model.Song{Hash: t.Name() + "-valid", HasCoverArt: true, ArtworkThumbPath: &validPath}
+	validSong := &model.Song{Hash: coverTestHash(t) + "-valid", HasCoverArt: true, ArtworkThumbPath: &validPath}
 	for range 5 {
 		if bmp := store.CoverBitmap(validSong, model.CoverArtThumb); bmp != nil {
 			t.Fatal("expected nil while valid cover is loading")
@@ -258,7 +354,7 @@ func TestCoverBitmapDeduplicatesAndNegativeCaches(t *testing.T) {
 		t.Fatalf("duplicate in-flight decode calls = %d, want 1", validCalls.Load())
 	}
 
-	invalidSong := &model.Song{Hash: t.Name() + "-invalid", HasCoverArt: true, ArtworkThumbPath: &invalidPath}
+	invalidSong := &model.Song{Hash: coverTestHash(t) + "-invalid", HasCoverArt: true, ArtworkThumbPath: &invalidPath}
 	if bmp := store.CoverBitmap(invalidSong, model.CoverArtThumb); bmp != nil {
 		t.Fatal("expected nil for invalid cover")
 	}
@@ -272,6 +368,7 @@ func TestCoverBitmapDeduplicatesAndNegativeCaches(t *testing.T) {
 			t.Fatal("expected nil for negatively cached invalid cover")
 		}
 	}
+	time.Sleep(50 * time.Millisecond) // lets a wrongly scheduled retry run
 	if invalidCalls.Load() != 1 {
 		t.Fatalf("negative-cached invalid cover retried: calls = %d, want 1", invalidCalls.Load())
 	}

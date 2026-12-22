@@ -2,21 +2,32 @@ package stage
 
 import (
 	"bytes"
+	"context"
+	"errors"
 	"fmt"
 	"image"
 	"image/jpeg"
 	"image/png"
 	"os"
 	"path/filepath"
-	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/thedavidweng/openkara/internal/app"
+	"github.com/thedavidweng/openkara/internal/config"
+	"github.com/thedavidweng/openkara/internal/library"
 	"github.com/thedavidweng/openkara/internal/model"
 	appstate "github.com/thedavidweng/openkara/internal/ui/state"
 )
+
+var ambientTestSequence atomic.Uint64
+
+func ambientTestKey(t *testing.T) string {
+	t.Helper()
+	return fmt.Sprintf("%s-%d", t.Name(), ambientTestSequence.Add(1))
+}
 
 func TestHeavyCoverBlurRemovesHighFrequencyDetail(t *testing.T) {
 	src := image.NewRGBA(image.Rect(0, 0, 48, 48))
@@ -39,26 +50,6 @@ func TestHeavyCoverBlurRemovesHighFrequencyDetail(t *testing.T) {
 	after := meanHorizontalContrast(blurred)
 	if after > before*0.05 {
 		t.Fatalf("high-frequency contrast not removed: before=%v after=%v", before, after)
-	}
-}
-
-func TestBlurredAmbientBitmapCachesBySongKey(t *testing.T) {
-	src := image.NewRGBA(image.Rect(0, 0, 8, 8))
-	for i := range src.Pix {
-		src.Pix[i] = 200
-	}
-	var encoded bytes.Buffer
-	if err := png.Encode(&encoded, src); err != nil {
-		t.Fatalf("encode test cover: %v", err)
-	}
-	key := "ambience-cache-test-song"
-	first := blurredAmbientBitmap(key, encoded.Bytes())
-	second := blurredAmbientBitmap(key, encoded.Bytes())
-	if first == nil {
-		t.Fatal("cover art did not decode and blur")
-	}
-	if first != second {
-		t.Fatal("blurred cover was recomputed instead of cached by song key")
 	}
 }
 
@@ -140,45 +131,6 @@ func naiveBoxBlurVertical(dst, src *image.RGBA, radius int) {
 	}
 }
 
-type queuedStagePoster struct {
-	mu    sync.Mutex
-	queue []func()
-}
-
-func (p *queuedStagePoster) post(fn func()) {
-	p.mu.Lock()
-	p.queue = append(p.queue, fn)
-	p.mu.Unlock()
-}
-
-func (p *queuedStagePoster) drain() int {
-	n := 0
-	for {
-		p.mu.Lock()
-		if len(p.queue) == 0 {
-			p.mu.Unlock()
-			return n
-		}
-		fn := p.queue[0]
-		p.queue = p.queue[1:]
-		p.mu.Unlock()
-		fn()
-		n++
-	}
-}
-
-func waitForStagePoster(t *testing.T, poster *queuedStagePoster) {
-	t.Helper()
-	deadline := time.Now().Add(2 * time.Second)
-	for time.Now().Before(deadline) {
-		if poster.drain() > 0 {
-			return
-		}
-		time.Sleep(time.Millisecond)
-	}
-	t.Fatal("timed out waiting for posted ambient UI update")
-}
-
 func encodeTestAmbientCover(tb testing.TB, side int, format string) []byte {
 	tb.Helper()
 	img := image.NewRGBA(image.Rect(0, 0, side, side))
@@ -216,24 +168,9 @@ func writeTestAmbientFile(tb testing.TB, dir, name string, data []byte) string {
 	return path
 }
 
-func waitForAmbientLoadingCleared(t *testing.T, key string) {
-	t.Helper()
-	deadline := time.Now().Add(2 * time.Second)
-	for time.Now().Before(deadline) {
-		ambientBlurCache.Lock()
-		loading := ambientBlurCache.items[key].loading
-		ambientBlurCache.Unlock()
-		if !loading {
-			return
-		}
-		time.Sleep(time.Millisecond)
-	}
-	t.Fatalf("ambient loading flag for %q was not cleared", key)
-}
-
 func TestAmbientCoverBitmapOffloadsLocalFileReadAndBlur(t *testing.T) {
 	coverPath := writeTestAmbientFile(t, t.TempDir(), "preview.png", encodeTestAmbientCover(t, 64, "png"))
-	poster := &queuedStagePoster{}
+	poster := &queuedPoster{}
 	releaseRender := make(chan struct{})
 	t.Cleanup(func() {
 		select {
@@ -265,7 +202,7 @@ func TestAmbientCoverBitmapOffloadsLocalFileReadAndBlur(t *testing.T) {
 	})
 
 	song := &model.Song{
-		Hash:               t.Name() + "-" + coverPath,
+		Hash:               ambientTestKey(t),
 		HasCoverArt:        true,
 		ArtworkPreviewPath: coverPath,
 	}
@@ -282,7 +219,7 @@ func TestAmbientCoverBitmapOffloadsLocalFileReadAndBlur(t *testing.T) {
 	}
 	close(releaseRender)
 
-	waitForStagePoster(t, poster)
+	waitForPost(t, poster)
 
 	if calledOnMainPoster.Load() {
 		t.Fatal("renderAmbientBitmap ran inside MainThreadPoster callback")
@@ -316,10 +253,10 @@ func TestAmbientCoverBitmapDeduplicatesInFlight(t *testing.T) {
 	}
 	t.Cleanup(func() { renderAmbientBitmapFn = origRender })
 
-	poster := &queuedStagePoster{}
+	poster := &queuedPoster{}
 	store := appstate.NewStore(nil, poster.post)
 	song := &model.Song{
-		Hash:               t.Name() + "-hash",
+		Hash:               ambientTestKey(t),
 		HasCoverArt:        true,
 		ArtworkPreviewPath: coverPath,
 	}
@@ -331,7 +268,7 @@ func TestAmbientCoverBitmapDeduplicatesInFlight(t *testing.T) {
 	}
 	<-started
 	close(gate)
-	waitForStagePoster(t, poster)
+	waitForPost(t, poster)
 
 	if renderCalls.Load() != 1 {
 		t.Fatalf("renderCalls = %d, want 1", renderCalls.Load())
@@ -341,54 +278,71 @@ func TestAmbientCoverBitmapDeduplicatesInFlight(t *testing.T) {
 	}
 }
 
-func TestAmbientCoverBitmapClearsLoadingOnFailureAndEmpty(t *testing.T) {
+func TestAmbientCoverBitmapDoesNotRetryFailedLoad(t *testing.T) {
+	cfg, err := config.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	lib, err := library.NewService(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = lib.Close() })
+	if _, err := lib.AddLocalLibrary(context.Background(), filepath.Join(t.TempDir(), "library")); err != nil {
+		t.Fatal(err)
+	}
+	db, _, err := lib.ActiveLibraryDatabase()
+	if err != nil {
+		t.Fatal(err)
+	}
+	hash := ambientTestKey(t)
+	if _, err := db.Exec(`INSERT INTO songs(hash,file_path,imported_at,artwork_thumb_path,artwork_preview_path) VALUES(?,?,1,?,?)`, hash, "media/"+hash+".mp3", "artwork/"+hash+"-thumb.jpg", "artwork/"+hash+"-preview.jpg"); err != nil {
+		t.Fatal(err)
+	}
+	var fetches atomic.Int32
+	lib.SetRemoteObjectReader(func(context.Context, string) ([]byte, error) {
+		fetches.Add(1)
+		return nil, errors.New("offline")
+	})
+	store, poster := newStageTestStore(&app.Services{Library: lib})
+	song := &model.Song{Hash: hash, HasCoverArt: true}
+
+	if bitmap := ambientCoverBitmap(store, song); bitmap != nil {
+		t.Fatal("expected nil on ambient cover cache miss")
+	}
+	waitForCondition(t, poster, func() bool { return len(store.Toasts.Peek()) == 1 })
+	if got := fetches.Load(); got != 1 {
+		t.Fatalf("fetches after first failure = %d, want 1", got)
+	}
+
+	deadline := time.Now().Add(50 * time.Millisecond)
+	for time.Now().Before(deadline) {
+		if bitmap := ambientCoverBitmap(store, song); bitmap != nil {
+			t.Fatal("expected nil after failed ambient cover load")
+		}
+		poster.drain()
+		time.Sleep(time.Millisecond)
+	}
+	if got := fetches.Load(); got != 1 {
+		t.Fatalf("failed ambient cover was retried: fetches = %d, want 1", got)
+	}
+	if got := len(store.Toasts.Peek()); got != 1 {
+		t.Fatalf("error toasts = %d, want 1", got)
+	}
+}
+
+func TestAmbientCoverBitmapLoadsNewArtworkAfterFailure(t *testing.T) {
 	dir := t.TempDir()
-	validData := encodeTestAmbientCover(t, 48, "png")
-	poster := &queuedStagePoster{}
+	poster := &queuedPoster{}
 	store := appstate.NewStore(nil, poster.post)
+	song := &model.Song{Hash: ambientTestKey(t), HasCoverArt: true, ArtworkPreviewPath: writeTestAmbientFile(t, dir, "corrupt.png", []byte("corrupt"))}
+	ambientCoverBitmap(store, song)
 
-	// Missing file (empty data) must clear loading so a subsequent retry succeeds.
-	missingPath := filepath.Join(dir, "missing.png")
-	missingSong := &model.Song{
-		Hash:               t.Name() + "-missing",
-		HasCoverArt:        true,
-		ArtworkPreviewPath: missingPath,
-	}
-	if bmp := ambientCoverBitmap(store, missingSong); bmp != nil {
-		t.Fatal("expected nil for missing preview file")
-	}
-	waitForAmbientLoadingCleared(t, missingSong.Hash)
-	if err := os.WriteFile(missingPath, validData, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if bmp := ambientCoverBitmap(store, missingSong); bmp != nil {
-		t.Fatal("expected nil on retry cache miss")
-	}
-	waitForStagePoster(t, poster)
-	if cached := ambientCoverBitmap(store, missingSong); cached == nil {
-		t.Fatal("expected cached ambient bitmap after retry on previously missing file")
-	}
-
-	// Corrupt image bytes must also clear loading so a subsequent retry succeeds.
-	corruptPath := writeTestAmbientFile(t, dir, "corrupt.png", []byte("corrupt-image-bytes"))
-	corruptSong := &model.Song{
-		Hash:               t.Name() + "-corrupt",
-		HasCoverArt:        true,
-		ArtworkPreviewPath: corruptPath,
-	}
-	if bmp := ambientCoverBitmap(store, corruptSong); bmp != nil {
-		t.Fatal("expected nil for corrupt preview file")
-	}
-	waitForAmbientLoadingCleared(t, corruptSong.Hash)
-	if err := os.WriteFile(corruptPath, validData, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if bmp := ambientCoverBitmap(store, corruptSong); bmp != nil {
-		t.Fatal("expected nil on retry cache miss after corrupt file")
-	}
-	waitForStagePoster(t, poster)
-	if cached := ambientCoverBitmap(store, corruptSong); cached == nil {
-		t.Fatal("expected cached ambient bitmap after retry on previously corrupt file")
+	song.ArtworkPreviewPath = writeTestAmbientFile(t, dir, "extracted.png", encodeTestAmbientCover(t, 48, "png"))
+	ambientCoverBitmap(store, song)
+	waitForPost(t, poster)
+	if ambientCoverBitmap(store, song) == nil {
+		t.Fatal("re-extracted artwork did not load after an earlier failure")
 	}
 }
 
@@ -410,7 +364,7 @@ func BenchmarkAmbientCoverBitmapUIThread(b *testing.B) {
 						ArtworkPreviewPath: path,
 					}
 					bytesData := appstate.CoverBytesFromSong(store, song, model.CoverArtPreview)
-					_ = blurredAmbientBitmap(song.Hash, bytesData)
+					storeAmbientBitmap(song.Hash, renderAmbientBitmap(bytesData))
 				}
 			})
 

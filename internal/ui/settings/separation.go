@@ -2,7 +2,9 @@ package settings
 
 import (
 	"context"
+	"log"
 	"maps"
+	"slices"
 	"strings"
 
 	"github.com/egoist/mygo/style"
@@ -17,7 +19,7 @@ func separationPage(store *appstate.Store, theme uikit.Theme, statuses *ui.Signa
 	pageTitle(store, "settings.pages.separation")
 	section(store, "settings.stemMode.label", func() { stemModeRow(store) })
 	section(store, "settings.modelVariant.label", func() { modelRows(store, theme, statuses, refreshStatuses) })
-	section(store, "settings.runtime.label", func() { runtimeRows(store, theme) })
+	section(store, "settings.runtime.label", func() { runtimeRows(store, theme, statuses) })
 	section(store, "settings.executionProvider.label", func() { accelerationRow(store, theme) })
 }
 
@@ -68,41 +70,6 @@ func stemModeRow(store *appstate.Store) {
 	})
 }
 
-func runtimeReadyForModelControls(store *appstate.Store) bool {
-	switch store.RuntimeStatus.Get().State {
-	case model.RuntimeReady, model.RuntimeUpdateAvailable, model.RuntimeDownloadingCandidate, model.RuntimeCandidateReadyRestartRequired, model.RuntimeActivationFailedPreviousRestored:
-		return true
-	default:
-		return false
-	}
-}
-
-func runtimeGateText(store *appstate.Store) string {
-	switch store.RuntimeStatus.Get().State {
-	case model.RuntimeDownloading:
-		return tr(store, "settings.runtime.downloading")
-	case model.RuntimeInstalling:
-		return tr(store, "settings.runtime.banner.installingRuntime")
-	case model.RuntimeProbing:
-		return tr(store, "settings.runtime.banner.checkingCompatibility")
-	case model.RuntimeActivating:
-		return tr(store, "settings.runtime.banner.activatingRuntime")
-	case model.RuntimeCorrupt:
-		return tr(store, "settings.runtime.corrupt")
-	default:
-		return tr(store, "settings.runtime.banner.runtimeRequired")
-	}
-}
-
-func runtimeReadyForModels(state model.RuntimeBootstrapState) bool {
-	switch state {
-	case model.RuntimeReady, model.RuntimeDownloadingCandidate, model.RuntimeCandidateReadyRestartRequired, model.RuntimeActivationFailedPreviousRestored:
-		return true
-	default:
-		return false
-	}
-}
-
 func modelRows(store *appstate.Store, theme uikit.Theme, statuses *ui.Signal[map[string]model.ModelStatus], refreshStatuses func()) {
 	ui.Text(trd(store, "settings.modelVariant.description")).Style(style.FontSize(theme.Type.Caption+1), style.TextColor(theme.TextDim), style.LineHeight(1.3))
 	confirming := ui.NewSignal[*confirmRequest](nil)
@@ -117,9 +84,16 @@ func modelRows(store *appstate.Store, theme uikit.Theme, statuses *ui.Signal[map
 		}
 		if store.Services != nil && store.Services.Separator != nil {
 			if status, ok := statuses.Peek()[string(next)]; !ok || !status.Downloaded {
+				before := variant.Peek()
 				store.RunValue(tr(store, "settings.modelVariant.download"), func(ctx context.Context) (any, error) {
 					return nil, store.Services.Separator.EnsureModel(ctx, next)
-				}, func(any) { save(); refreshStatuses() })
+				}, func(any) {
+					// Another model may have been chosen during the download.
+					if variant.Peek() == before {
+						save()
+					}
+					refreshStatuses()
+				})
 				return
 			}
 		}
@@ -134,10 +108,10 @@ func modelRows(store *appstate.Store, theme uikit.Theme, statuses *ui.Signal[map
 	}
 	option := func(value model.ModelVariant, titleKey, descriptionKey string) {
 		disabled := func() bool {
-			return store.ModelBootstrap.Get().State == model.ModelBootstrapDownloading || !runtimeReadyForModels(store.RuntimeStatus.Get().State)
+			return store.ModelBootstrap.Get().State == model.ModelBootstrapDownloading
 		}
 		row := ui.Row().Role(ui.RoleButton).Label(tr(store, titleKey)).Style(style.Grow(1), style.MinWidth(0.01), style.Gap(3), style.Padding(8), style.Radius(7), style.BorderWidth(1), style.BorderColor(style.Palette.Border)).OnClick(func() {
-			if disabled() || variant.Peek() == string(value) {
+			if disabled() || variant.Peek() == string(value) && statuses.Peek()[string(value)].Downloaded {
 				return
 			}
 			choose(value)
@@ -164,7 +138,7 @@ func modelRows(store *appstate.Store, theme uikit.Theme, statuses *ui.Signal[map
 				ui.Text(trd(store, descriptionKey)).Style(style.FontSize(theme.Type.Caption+1), style.TextColor(theme.TextDim))
 				ui.Text(func() string {
 					store.Locale.Get()
-					return modelStatusText(store, statuses.Get()[string(value)], runtimeReadyForModels(store.RuntimeStatus.Get().State))
+					return modelStatusText(store, statuses.Get()[string(value)])
 				}).Style(style.FontSize(theme.Type.Caption), style.TextColor(theme.TextDim))
 			})
 		})
@@ -188,11 +162,8 @@ func modelRows(store *appstate.Store, theme uikit.Theme, statuses *ui.Signal[map
 	localConfirmDialog(store, confirming)
 }
 
-func modelStatusText(store *appstate.Store, status model.ModelStatus, runtimeReady bool) string {
-	if !runtimeReady {
-		return tr(store, "settings.modelVariant.runtimeRequired")
-	}
-	if store.ModelBootstrap.Peek().State == model.ModelBootstrapDownloading {
+func modelStatusText(store *appstate.Store, status model.ModelStatus) string {
+	if store.ModelBootstrap.Get().State == model.ModelBootstrapDownloading {
 		return tr(store, "settings.modelVariant.downloading")
 	}
 	if status.Downloaded {
@@ -217,16 +188,23 @@ func modelStatusText(store *appstate.Store, status model.ModelStatus, runtimeRea
 
 func modelUpdateRow(store *appstate.Store, refreshStatuses func()) {
 	report := ui.NewSignalFunc[*model.ModelUpdateReport](nil, nil)
+	result := ui.NewSignal("")
 	check := func() {
-		store.RunValue(tr(store, "settings.modelUpdate.checkButton"), func(ctx context.Context) (any, error) {
-			return store.Services.Separator.ModelUpdateReport(ctx)
-		}, func(value any) {
-			if next, ok := value.(model.ModelUpdateReport); ok {
-				report.Set(&next)
+		checkForUpdates(store, "settings.modelUpdate", result, func(ctx context.Context) (string, error) {
+			next, err := store.Services.Separator.ModelUpdateReport(ctx)
+			if err != nil {
+				return "", err
 			}
+			store.Dispatch(func() { report.Set(&next) })
+			return modelUpdateResultKey(next), nil
 		})
 	}
-	settingRow(store, "settings.modelUpdate.label", "settings.modelUpdate.description", func() {
+	settingRowDetail(store, "settings.modelUpdate.label", func() string {
+		if key := result.Get(); key != "" {
+			return tr(store, key)
+		}
+		return tr(store, "settings.modelUpdate.description")
+	}, func() {
 		textButton(trd(store, "settings.modelUpdate.checkButton"), check)
 	})
 	ui.Dynamic(func() {
@@ -251,36 +229,97 @@ func modelUpdateRow(store *appstate.Store, refreshStatuses func()) {
 	})
 }
 
-func runtimeRows(store *appstate.Store, theme uikit.Theme) {
-	ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(12), style.Padding(5, 0)).Children(func() {
+// modelUpdateResultKey is what a finished check says, or "" when the available
+// updates are listed instead.
+func modelUpdateResultKey(report model.ModelUpdateReport) string {
+	key := "settings.modelVariant.notDownloaded"
+	for _, update := range report.Models {
+		switch update.State {
+		case model.ModelUpdateAvailable:
+			return ""
+		case model.ModelUpdateUpToDate:
+			key = "settings.modelUpdate.upToDate"
+		case model.ModelUpdateInstalledWithoutIdentity:
+			key = "settings.modelVariant.legacyOnDisk"
+		}
+	}
+	return key
+}
+
+// checkForUpdates shows the progress and outcome of an update check in the row
+// that started it: toasts appear in the main window, behind Settings.
+func checkForUpdates(store *appstate.Store, prefix string, result *ui.Signal[string], check func(context.Context) (string, error)) {
+	result.Set(prefix + ".checking")
+	store.Run(tr(store, prefix+".checkButton"), func(ctx context.Context) error {
+		key, err := check(ctx)
+		if err != nil {
+			key = prefix + ".checkFailed"
+		}
+		store.Dispatch(func() { result.Set(key) })
+		return err
+	})
+}
+
+// installRuntime installs or updates the engine. Failures arrive as the
+// runtime status, which the banner and the settings row both show.
+func installRuntime(store *appstate.Store) {
+	if store.Services == nil || store.Services.Separator == nil {
+		return
+	}
+	store.Run(tr(store, "settings.runtime.installButton"), func(ctx context.Context) error {
+		if err := store.Services.Separator.PrepareRuntime(ctx); err != nil {
+			log.Printf("openkara: separation engine install failed: %v", err)
+		}
+		return nil
+	})
+}
+
+func runtimeRows(store *appstate.Store, theme uikit.Theme, statuses *ui.Signal[map[string]model.ModelStatus]) {
+	result := ui.NewSignal("")
+	stateIn := func(states ...model.RuntimeBootstrapState) func() bool {
+		return func() bool { return slices.Contains(states, store.RuntimeStatus.Get().State) }
+	}
+	watchChanges(func() model.RuntimeBootstrapState { return store.RuntimeStatus.Get().State }, func(_, _ model.RuntimeBootstrapState) { result.Set("") })
+	ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(16), style.Padding(5, 0)).Children(func() {
 		ui.Column().Style(style.Grow(1), style.MinWidth(0.01), style.Gap(1)).Children(func() {
-			ui.Text(trd(store, "settings.runtime.description")).Style(style.FontSize(theme.Type.Caption+1), style.TextColor(theme.TextDim), style.LineHeight(1.25))
-			ui.Text(func() string { return runtimeStatusText(store, store.RuntimeStatus.Get()) }).Style(style.FontSize(theme.Type.Caption+1), style.TextColor(theme.TextDim), style.LineHeight(1.25))
+			ui.Text(func() string { return runtimeStatusText(store, store.RuntimeStatus.Get()) }).Style(style.FontSize(theme.Type.Body), style.TextColor(theme.Text), style.LineHeight(1.25))
+			ui.Text(func() string {
+				if key := result.Get(); key != "" {
+					return tr(store, key)
+				}
+				return tr(store, "settings.runtime.description")
+			}).Style(style.FontSize(theme.Type.Caption+1), style.TextColor(theme.TextDim), style.LineHeight(1.25))
 		})
-		ui.Show(func() bool {
-			state := store.RuntimeStatus.Get().State
-			return state == model.RuntimeMissing || state == model.RuntimeCorrupt || state == model.RuntimeFailed || state == model.RuntimeUpdateAvailable
-		}, func() {
-			textButton(func() string {
-				if store.RuntimeStatus.Get().State == model.RuntimeUpdateAvailable {
-					return tr(store, "settings.runtime.updateButton")
-				}
-				return tr(store, "settings.runtime.installButton")
-			}, func() {
-				if store.Services != nil && store.Services.Separator != nil {
-					if store.RuntimeStatus.Peek().State == model.RuntimeUpdateAvailable {
-						store.Run(tr(store, "settings.runtime.updateButton"), func(ctx context.Context) error { return store.Services.Separator.InstallRuntimeUpdate(ctx) })
-					} else {
-						store.Run(tr(store, "settings.runtime.installButton"), func(ctx context.Context) error { return store.Services.Separator.PrepareRuntime(ctx) })
+		ui.Row().Style(style.Align(style.Center), style.Gap(8), style.NoShrink(true)).Children(func() {
+			ui.Show(stateIn(model.RuntimeFailed, model.RuntimeActivationFailedPreviousRestored), func() {
+				textButton(trd(store, "settings.about.copyDebugInfo"), func() { copyDebugInfo(store, statuses) })
+			})
+			ui.Show(stateIn(model.RuntimeMissing, model.RuntimeCorrupt, model.RuntimeFailed), func() {
+				textButton(trd(store, "settings.runtime.installButton"), func() { installRuntime(store) })
+			})
+			ui.Show(stateIn(model.RuntimeUpdateAvailable), func() {
+				textButton(trd(store, "settings.runtime.updateButton"), func() { installRuntime(store) })
+			})
+			ui.Show(stateIn(model.RuntimeCandidateReadyRestartRequired), func() {
+				textButton(trd(store, "settings.runtime.restartButton"), func() { relaunchApp() })
+			})
+			ui.Show(stateIn(model.RuntimeReady, model.RuntimeActivationFailedPreviousRestored), func() {
+				textButton(trd(store, "settings.runtime.checkButton"), func() {
+					if store.Services == nil || store.Services.Separator == nil {
+						return
 					}
-				}
+					checkForUpdates(store, "settings.runtime", result, func(ctx context.Context) (string, error) {
+						report, err := store.Services.Separator.RuntimeUpdateReport(ctx)
+						if err != nil || report.State != model.ModelUpdateUpToDate {
+							return "", err
+						}
+						return "settings.runtime.upToDate", nil
+					})
+				})
 			})
 		})
 	})
-	ui.Show(func() bool {
-		state := store.RuntimeStatus.Get().State
-		return state == model.RuntimeDownloading || state == model.RuntimeDownloadingCandidate
-	}, func() {
+	ui.Show(stateIn(model.RuntimeDownloading, model.RuntimeDownloadingCandidate), func() {
 		ui.ProgressBar(func() float64 {
 			status := store.RuntimeStatus.Get()
 			if status.DownloadedBytes == nil || status.TotalBytes == nil || *status.TotalBytes == 0 {
@@ -289,8 +328,7 @@ func runtimeRows(store *appstate.Store, theme uikit.Theme) {
 			return float64(*status.DownloadedBytes) / float64(*status.TotalBytes)
 		}).Style(style.Width(style.Fill))
 	})
-	open := ui.NewSignal(false)
-	ui.Collapsible(tr(store, "settings.advanced"), open, func() { runtimeAdvanced(store) }).Style(style.Width(style.Fill), style.Padding(4, 0, 0, 0))
+	runtimeUpdatePolicyRow(store)
 }
 
 func runtimeFailureStatusKey(phase model.RuntimeBootstrapFailurePhase) string {
@@ -325,45 +363,17 @@ func runtimeStatusText(store *appstate.Store, status model.RuntimeStatus) string
 		}
 		state = tr(store, "settings.runtime.updateAvailable", map[string]any{"version": version})
 	}
-	lines := []string{state}
-	if status.Version != "" {
-		lines = append(lines, status.Version)
+	if status.State == model.RuntimeReady && status.Version != "" {
+		return strings.TrimRight(state, ".。") + " · " + status.Version
 	}
-	return strings.Join(lines, " · ")
+	return state
 }
 
-func runtimeAdvanced(store *appstate.Store) {
-	if store.Services != nil && store.Services.Separator != nil {
-		settingRow(store, "settings.runtime.updates", "settings.runtime.updatesDescription", func() {
-			textButton(trd(store, "settings.runtime.checkButton"), func() {
-				store.RunValue(tr(store, "settings.runtime.checkButton"), func(ctx context.Context) (any, error) {
-					return store.Services.Separator.RuntimeUpdateReport(ctx)
-				}, func(value any) {
-					report, ok := value.(model.RuntimeUpdateReport)
-					if !ok {
-						return
-					}
-					message := tr(store, "settings.runtime.upToDate")
-					if report.State == model.ModelUpdateAvailable {
-						message = tr(store, "settings.runtime.updateAvailable", map[string]any{"version": report.AvailableVersion})
-					}
-					store.Notify(appstate.ToastInfo, tr(store, "settings.runtime.label"), message)
-				})
-			})
-			textButton(trd(store, "settings.runtime.updateButton"), func() {
-				store.Run(tr(store, "settings.runtime.updateButton"), func(ctx context.Context) error { return store.Services.Separator.InstallRuntimeUpdate(ctx) })
-			})
-		})
-	}
+func runtimeUpdatePolicyRow(store *appstate.Store) {
 	policies := []config.UpdatePolicy{config.UpdateManual, config.UpdateNotify, config.UpdateAutoDownload}
 	labels := []string{tr(store, "settings.runtime.updatePolicy.manual"), tr(store, "settings.runtime.updatePolicy.notify"), tr(store, "settings.runtime.updatePolicy.autoDownload")}
 	current := cfgSig(store, string(config.UpdateNotify), func(c *config.AppConfig) string { return string(c.EffectiveUpdatePolicy()) })
-	index := ui.NewSignal(1)
-	for i, policy := range policies {
-		if string(policy) == current.Peek() {
-			index.Set(i)
-		}
-	}
+	index := ui.NewSignal(slices.Index(policies, config.UpdatePolicy(current.Peek())))
 	settingRow(store, "settings.runtime.updatePolicy.label", "settings.runtime.updatePolicy.description", func() {
 		uikit.Segmented(themeOf(store), index, tr(store, "settings.runtime.updatePolicy.label"), labels...)
 	})
@@ -447,5 +457,6 @@ func modelStatuses(store *appstate.Store) (*ui.Signal[map[string]model.ModelStat
 		}
 	}
 	refresh()
+	watchChanges(func() model.ModelBootstrapState { return store.ModelBootstrap.Get().State }, func(_, _ model.ModelBootstrapState) { refresh() })
 	return statuses, refresh
 }

@@ -648,14 +648,13 @@
       "download": "İndir",
       "highQuality": "Daha yüksek kalite",
       "standard": "Standart",
-      "model": "Ayırma modeli",
-      "runtimeRequired": "Yapay zeka katman ayırma için Ayırma modülü gerekli."
+      "model": "Ayırma modeli"
     },
     "runtime": {
       "label": "Ayırma modülü",
       "installButton": "Kur",
       "downloading": "Ayırma modülü indiriliyor…",
-      "corrupt": "Kurulu ayırma modülü bozuk. Model indirmelerini etkinleştirmek için yeniden kurun.",
+      "corrupt": "Kurulu ayırma modülü bozuk. Yeniden kurun.",
       "statusReady": "Kuruldu ve hazır.",
       "statusMissing": "Kurulu değil.",
       "downloadFailed": "Ayırma modülü indirmesi başarısız oldu. Bağlantınızı kontrol edip yeniden deneyin.",
@@ -684,18 +683,10 @@
         "installingRuntime": "Ayırma modülü yükleniyor…",
         "checkingCompatibility": "Ayırma modülü uyumluluğu denetleniyor…",
         "activatingRuntime": "Ayırma modülü etkinleştiriliyor…",
-        "installFailed": "Ayırma modülü kurulumu başarısız oldu: {{error}}",
-        "installFailedHint": "İndirme tamamlandı ancak kurulum başarısız oldu. Yeniden denemek güvenlidir.",
-        "loadFailed": "Ayırma modülü yüklenemedi: {{error}}",
-        "loadFailedHint": "Modül indirildi ancak yüklenemiyor. Hata ayrıntılarına bakın.",
-        "downloadFailed": "Ayırma modülü indirmesi başarısız oldu: {{error}}",
-        "downloadFailedHint": "Bağlantınızı kontrol edin, sonra indirmeyi yeniden deneyin.",
         "retryDownload": "Yeniden Dene",
         "runtimeRequired": "Yapay zeka katman ayırma için Ayırma modülü gerekli.",
         "runtimeRequiredHint": "Bir şarkıyı ilk kez ayırdığınızda otomatik olarak indirilir."
       },
-      "updates": "Ayırma modülü güncellemeleri",
-      "updatesDescription": "Daha yeni bir ayırma modülü olup olmadığını denetleyin.",
       "runtime": "Ayırma modülü",
       "restartButton": "Uygulamak için yeniden başlat",
       "description": "Yapay zeka katman ayırmayı çalıştıran çalışma zamanı kütüphanesi.",
@@ -921,7 +912,7 @@
     "modelUpdate": {
       "checkButton": "Güncellemeleri denetle",
       "checking": "Güncellemeler denetleniyor...",
-      "upToDate": "Tüm modeller güncel.",
+      "upToDate": "İndirilen modeller güncel.",
       "checkFailed": "Güncelleme denetimi başarısız oldu.",
       "updateAvailable": "{{variant}} güncellemesi mevcut ({{version}})",
       "updateButton": "Güncelle",
@@ -982,7 +973,6 @@
       "conflictKeepComputer": "Bu bilgisayardaki değişiklikleri sakla",
       "conflictUseOther": "Diğer aygıttaki kitaplığı kullan"
     },
-    "advanced": "Gelişmiş",
     "general": {
       "label": "Dil ve Görünüm",
       "reporting": "Hata mı bildiriyorsunuz? Bu bilgileri hata bildiriminize kopyalayın."
@@ -1015,7 +1005,6 @@
   },
   "bootstrap": {
     "modelRequired": "Karaoke modu için yapay zeka ayırma modeli gerekli.",
-    "downloadingBackground": "Arka planda indiriliyor...",
     "downloadingModel": "Yapay zeka modeli indiriliyor...",
     "outdatedModel": "Kurulu ayırma modeli OpenKara'nın daha eski bir sürümüne ait ve kullanılamaz.",
     "outdatedModelHint": "Ayarlar → Tehlikeli Bölge'yi açın, modeli silin ve yeniden indirin.",

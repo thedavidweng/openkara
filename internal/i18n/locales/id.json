@@ -647,14 +647,13 @@
       "download": "Unduh",
       "highQuality": "Kualitas lebih tinggi",
       "standard": "Kualitas standar",
-      "model": "Model pemisahan",
-      "runtimeRequired": "Komponen pemisahan diperlukan untuk pemisahan stem AI."
+      "model": "Model pemisahan"
     },
     "runtime": {
       "label": "Komponen pemisahan",
       "installButton": "Pasang",
       "downloading": "Mengunduh komponen pemisahan…",
-      "corrupt": "Komponen pemisahan yang terpasang rusak. Pasang ulang untuk mengaktifkan unduhan model.",
+      "corrupt": "Komponen pemisahan yang terpasang rusak. Pasang ulang.",
       "statusReady": "Terinstal dan siap.",
       "statusMissing": "Belum terinstal.",
       "downloadFailed": "Unduhan komponen pemisahan gagal. Periksa koneksi Anda, lalu coba lagi.",
@@ -683,18 +682,10 @@
         "installingRuntime": "Menginstal komponen pemisahan…",
         "checkingCompatibility": "Memeriksa kompatibilitas komponen pemisahan…",
         "activatingRuntime": "Mengaktifkan komponen pemisahan…",
-        "installFailed": "Instalasi komponen pemisahan gagal: {{error}}",
-        "installFailedHint": "Unduhan selesai tetapi instalasi gagal. Mencoba lagi aman.",
-        "loadFailed": "Komponen pemisahan tidak dapat dimuat: {{error}}",
-        "loadFailedHint": "Komponen sudah diunduh tetapi tidak dapat dimuat. Periksa detail kesalahan.",
-        "downloadFailed": "Unduhan komponen pemisahan gagal: {{error}}",
-        "downloadFailedHint": "Periksa koneksi Anda, lalu coba unduh lagi.",
         "retryDownload": "Coba Lagi",
         "runtimeRequired": "Komponen pemisahan diperlukan untuk pemisahan stem AI.",
         "runtimeRequiredHint": "Ini diunduh otomatis saat pertama kali Anda memisahkan sebuah lagu."
       },
-      "updates": "Pembaruan komponen pemisahan",
-      "updatesDescription": "Periksa komponen pemisahan yang lebih baru.",
       "runtime": "Komponen pemisahan",
       "restartButton": "Mulai ulang untuk menerapkan",
       "description": "Pustaka runtime yang menjalankan pemisahan stem AI.",
@@ -919,7 +910,7 @@
     "modelUpdate": {
       "checkButton": "Periksa pembaruan",
       "checking": "Memeriksa pembaruan...",
-      "upToDate": "Semua model sudah versi terbaru.",
+      "upToDate": "Model yang diunduh sudah versi terbaru.",
       "checkFailed": "Pemeriksaan pembaruan gagal.",
       "updateAvailable": "Pembaruan {{variant}} tersedia ({{version}})",
       "updateButton": "Perbarui",
@@ -979,7 +970,6 @@
       "conflictKeepComputer": "Pertahankan perubahan di komputer ini",
       "conflictUseOther": "Gunakan pustaka dari perangkat lain"
     },
-    "advanced": "Lanjutan",
     "general": {
       "label": "Bahasa dan Tampilan",
       "reporting": "Ingin melaporkan bug? Salin info ini ke laporan Anda."
@@ -1011,7 +1001,6 @@
   },
   "bootstrap": {
     "modelRequired": "Model pemisahan AI diperlukan untuk mode karaoke.",
-    "downloadingBackground": "Mengunduh di latar belakang...",
     "downloadingModel": "Mengunduh model AI...",
     "outdatedModel": "Model pemisahan yang terpasang berasal dari OpenKara versi lama dan tidak dapat digunakan.",
     "outdatedModelHint": "Buka Pengaturan → Zona Bahaya, hapus modelnya, lalu unduh lagi.",

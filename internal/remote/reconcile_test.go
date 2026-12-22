@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -1018,5 +1019,224 @@ func TestConditionalStemWritesDoNotOverwriteConcurrentRows(t *testing.T) {
 	}
 	if !sameStemEntry(got, &newer) {
 		t.Fatalf("concurrent row changed after stale delete to %#v", got)
+	}
+}
+
+func TestReconcileStemRowsBatchesMutationsAndZeroChangeDoesNoWrites(t *testing.T) {
+	ctx := context.Background()
+	root := t.TempDir()
+	db, err := cache.Open(filepath.Join(root, cache.LibraryDatabaseFilename))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+
+	const (
+		upsertCount = 300
+		deleteCount = 207
+		totalCount  = upsertCount + deleteCount
+	)
+	songs := make([]model.Song, 0, totalCount)
+	order := make([]string, 0, upsertCount*2)
+	uploaded := make(map[string]bool, deleteCount*2)
+
+	for i := 0; i < totalCount; i++ {
+		hash := fmt.Sprintf("song-%04d", i)
+		filePath := fmt.Sprintf("media/%s.mp3", hash)
+		songs = append(songs, model.Song{Hash: hash, FilePath: &filePath})
+		if err := db.UpsertSong(ctx, &model.Song{Hash: hash, FilePath: &filePath, ImportedAt: 1, AudioSourceKind: model.AudioSourceOriginal}); err != nil {
+			t.Fatal(err)
+		}
+		vocals := fmt.Sprintf("stems/%s/vocals.wav", hash)
+		accomp := fmt.Sprintf("stems/%s/accomp.wav", hash)
+		if i < upsertCount {
+			order = append(order, vocals, accomp)
+		} else {
+			if err := db.UpsertStems(ctx, cache.StemCacheEntry{
+				SongHash:     hash,
+				VocalsPath:   vocals,
+				AccompPath:   accomp,
+				SeparatedAt:  1,
+				ModelVariant: string(model.ModelVariantHtdemucs),
+			}); err != nil {
+				t.Fatal(err)
+			}
+			uploaded[vocals] = true
+			uploaded[accomp] = true
+		}
+	}
+
+	mutationCalls := 0
+	changed, err := reconcileStemRows(ctx, db, songs, order, root, uploaded, func() { mutationCalls++ })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !changed {
+		t.Fatal("expected changed stem rows")
+	}
+	wantBatches := (totalCount + stemReconcileBatchSize - 1) / stemReconcileBatchSize
+	if mutationCalls != wantBatches {
+		t.Fatalf("mutation callback invoked %d times, want %d batched commits", mutationCalls, wantBatches)
+	}
+
+	rows, err := db.ListStems(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != upsertCount {
+		t.Fatalf("got %d stem rows after reconcile, want %d", len(rows), upsertCount)
+	}
+	for i := 0; i < totalCount; i++ {
+		hash := fmt.Sprintf("song-%04d", i)
+		got, err := db.GetStems(ctx, hash)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if i < upsertCount && got == nil {
+			t.Fatalf("expected upserted stem row for %s", hash)
+		}
+		if i >= upsertCount && got != nil {
+			t.Fatalf("expected deleted stem row for %s, got %#v", hash, got)
+		}
+	}
+
+	// Second pass with identical state must perform zero writes and zero mutation callbacks.
+	changed, err = reconcileStemRows(ctx, db, songs, order, root, uploaded, func() {
+		t.Fatal("unexpected mutation callback on zero-change reconcile")
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if changed {
+		t.Fatal("expected changed=false on zero-change reconcile")
+	}
+}
+
+func TestReconcileStemRowsBatchSkipsMutationWhenAllRowsConcurrentlyModified(t *testing.T) {
+	ctx := context.Background()
+	db, err := cache.Open(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+
+	filePath := "media/race.mp3"
+	if err := db.UpsertSong(ctx, &model.Song{Hash: "race", FilePath: &filePath, ImportedAt: 1, AudioSourceKind: model.AudioSourceOriginal}); err != nil {
+		t.Fatal(err)
+	}
+	current := cache.StemCacheEntry{
+		SongHash:     "race",
+		VocalsPath:   "stems/race/new-vocals.wav",
+		AccompPath:   "stems/race/new-accomp.wav",
+		SeparatedAt:  2,
+		ModelVariant: string(model.ModelVariantHtdemucs),
+	}
+	if err := db.UpsertStems(ctx, current); err != nil {
+		t.Fatal(err)
+	}
+	staleDesired := cache.StemCacheEntry{
+		SongHash:     "race",
+		VocalsPath:   "stems/race/old-vocals.wav",
+		AccompPath:   "stems/race/old-accomp.wav",
+		SeparatedAt:  1,
+		ModelVariant: string(model.ModelVariantHtdemucs),
+	}
+	batchChanged, err := applyStemReconcileBatch(ctx, db, []stemReconcileOp{
+		{hash: "race", desired: &staleDesired, snapshot: nil},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if batchChanged {
+		t.Fatal("expected batchChanged=false when all rows were skipped by concurrency guard")
+	}
+	got, err := db.GetStems(ctx, "race")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !sameStemEntry(got, &current) {
+		t.Fatalf("concurrent row overwritten: got %#v, want %#v", got, current)
+	}
+}
+
+func TestMarkRuntimeLocalMutationCoalescesStateJournalWrites(t *testing.T) {
+	svc := testService(t, t.TempDir())
+	lib := model.RegisteredLibrary{Kind: model.LibraryKindRemote, ID: "coalesce-lib"}
+	rt := &libraryRuntime{
+		library: lib,
+		state: libraryState{
+			PublishedRev:  "rev-1",
+			MediaUploaded: map[string]bool{"media/a.mp3": true},
+			ObjectIDs:     map[string]string{"media/a.mp3": "obj-a"},
+		},
+	}
+
+	// First transition Dirty: false -> true must write the state journal synchronously.
+	svc.markRuntimeLocalMutation(rt)
+	if !rt.state.Dirty || rt.state.MutationSeq != 1 {
+		t.Fatalf("after first mutation: dirty=%v seq=%d, want true/1", rt.state.Dirty, rt.state.MutationSeq)
+	}
+	persisted := loadState(svc.statePath(lib.ID))
+	if !persisted.Dirty || persisted.MutationSeq != 1 {
+		t.Fatalf("persisted after first mutation: dirty=%v seq=%d, want true/1", persisted.Dirty, persisted.MutationSeq)
+	}
+
+	// Subsequent mutations while Dirty is already true and stateJournalDirty is false
+	// must increment MutationSeq without rewriting the state journal.
+	for i := 0; i < 99; i++ {
+		svc.markRuntimeLocalMutation(rt)
+	}
+	if !rt.state.Dirty || rt.state.MutationSeq != 100 {
+		t.Fatalf("after 100 mutations: dirty=%v seq=%d, want true/100", rt.state.Dirty, rt.state.MutationSeq)
+	}
+	persisted = loadState(svc.statePath(lib.ID))
+	if !persisted.Dirty || persisted.MutationSeq != 1 {
+		t.Fatalf("expected coalesced journal write (disk seq=1), got dirty=%v seq=%d", persisted.Dirty, persisted.MutationSeq)
+	}
+
+	// If stateJournalDirty is true (e.g. deferred progress write), markRuntimeLocalMutation
+	// must flush synchronously and clear stateJournalDirty.
+	rt.mu.Lock()
+	rt.stateJournalDirty = true
+	rt.mu.Unlock()
+	svc.markRuntimeLocalMutation(rt)
+	if rt.state.MutationSeq != 101 || rt.stateJournalDirty {
+		t.Fatalf("after dirty flush: seq=%d journalDirty=%v, want 101/false", rt.state.MutationSeq, rt.stateJournalDirty)
+	}
+	persisted = loadState(svc.statePath(lib.ID))
+	if !persisted.Dirty || persisted.MutationSeq != 101 {
+		t.Fatalf("persisted after dirty flush: dirty=%v seq=%d, want true/101", persisted.Dirty, persisted.MutationSeq)
+	}
+}
+
+func TestReconcileRuntimePersistsDirtyJournalOnError(t *testing.T) {
+	ctx := context.Background()
+	folder := t.TempDir()
+	svc := testService(t, t.TempDir())
+	store := putNotFoundStore{Store: NewFileStore(folder), failPath: snapshotObject}
+	svc.factory = func(context.Context, model.RegisteredLibrary) (Store, error) { return store, nil }
+	lib := registerCloud(t, svc, folder)
+	seedReconcileSong(t, svc, lib, "one", "media/one.mp3")
+	writeRemoteFile(t, folder, "media/one.mp3", []byte("audio"))
+	writeRemoteFile(t, folder, "stems/one/vocals.wav", []byte("vocals"))
+	writeRemoteFile(t, folder, "stems/one/accompaniment.wav", []byte("accomp"))
+
+	rt, err := svc.runtimeFor(ctx, lib)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Mark stateJournalDirty to verify error return flushes the journal with Dirty=true.
+	rt.mu.Lock()
+	rt.state.Dirty = false
+	rt.stateJournalDirty = false
+	rt.mu.Unlock()
+
+	err = svc.reconcileRuntime(ctx, rt)
+	if err == nil {
+		t.Fatal("expected reconcileRuntime to fail when snapshot Put fails")
+	}
+	persisted := loadState(svc.statePath(lib.ID))
+	if !persisted.Dirty {
+		t.Fatalf("expected Dirty=true on disk after failed reconcile publish, got %+v", persisted)
 	}
 }

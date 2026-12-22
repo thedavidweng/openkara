@@ -85,16 +85,19 @@ func (s *Service) markRuntimeLocalMutation(rt *libraryRuntime) {
 		rt.mu.Unlock()
 		return
 	}
+	wasDirty := rt.state.Dirty
 	rt.state.MutationSeq++
 	rt.state.Dirty = true
-	_ = s.writeStateJournalLocked(rt, critical)
+	if !wasDirty || rt.stateJournalDirty {
+		_ = s.writeStateJournalLocked(rt, critical)
+	}
 	rt.mu.Unlock()
 	if s.activeLibraryID() == rt.library.ID && s.library.ActiveSongsChanged != nil {
 		s.library.ActiveSongsChanged()
 	}
 }
 
-func (s *Service) reconcileRuntime(ctx context.Context, rt *libraryRuntime) error {
+func (s *Service) reconcileRuntime(ctx context.Context, rt *libraryRuntime) (retErr error) {
 	dbRoot := s.dbRootFor(rt.library)
 	libraryRoot := dbRoot
 	if rt.library.Kind == model.LibraryKindSyncedFolder && rt.library.RootPath != "" {
@@ -137,6 +140,16 @@ func (s *Service) reconcileRuntime(ctx context.Context, rt *libraryRuntime) erro
 	}()
 	added := 0
 	changed := false
+	defer func() {
+		if retErr == nil || !changed {
+			return
+		}
+		rt.mu.Lock()
+		if !rt.retired && rt.stateJournalDirty {
+			_ = s.writeStateJournalLocked(rt, critical)
+		}
+		rt.mu.Unlock()
+	}()
 	var importErr error
 	var scanErr error
 	for i, path := range order {
@@ -222,6 +235,9 @@ func (s *Service) reconcileRuntime(ctx context.Context, rt *libraryRuntime) erro
 		rt.mu.Unlock()
 		stemsChanged, err := reconcileStemRows(ctx, db, songs, order, libraryRoot, uploaded, func() { s.markRuntimeLocalMutation(rt) })
 		if err != nil {
+			if stemsChanged {
+				changed = true
+			}
 			if !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) {
 				return err
 			}

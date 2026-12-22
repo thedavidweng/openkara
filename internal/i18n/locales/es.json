@@ -649,14 +649,13 @@
       "download": "Descargar",
       "highQuality": "Mayor calidad",
       "standard": "Estándar",
-      "model": "Modelo",
-      "runtimeRequired": "Se requiere Motor de separación para la separación de pistas con IA."
+      "model": "Modelo"
     },
     "runtime": {
       "label": "Motor de separación",
       "installButton": "Instalar",
       "downloading": "Descargando el motor de separación…",
-      "corrupt": "El motor de separación instalado está dañado. Reinstálalo para activar las descargas de modelos.",
+      "corrupt": "El motor de separación instalado está dañado. Reinstálalo.",
       "statusReady": "Instalado y listo.",
       "statusMissing": "No instalado.",
       "downloadFailed": "La descarga del motor de separación falló. Comprueba tu conexión y vuelve a intentarlo.",
@@ -685,18 +684,10 @@
         "installingRuntime": "Instalando el motor de separación…",
         "checkingCompatibility": "Comprobando la compatibilidad del motor de separación…",
         "activatingRuntime": "Activando el motor de separación…",
-        "installFailed": "La instalación del motor de separación falló: {{error}}",
-        "installFailedHint": "La descarga se completó, pero la instalación falló. Reintentar es seguro.",
-        "loadFailed": "No se pudo cargar el motor de separación: {{error}}",
-        "loadFailedHint": "El motor está descargado, pero no se puede cargar. Revisa los detalles del error.",
-        "downloadFailed": "La descarga del motor de separación falló: {{error}}",
-        "downloadFailedHint": "Comprueba tu conexión y luego reintenta la descarga.",
         "retryDownload": "Reintentar",
         "runtimeRequired": "Se requiere Motor de separación para la separación de pistas con IA.",
         "runtimeRequiredHint": "Se descarga automáticamente la primera vez que separas una canción."
       },
-      "updates": "Actualizaciones del motor de separación",
-      "updatesDescription": "Buscar un motor de separación más reciente.",
       "runtime": "Motor de separación",
       "restartButton": "Reiniciar para aplicar",
       "description": "La biblioteca de runtime que impulsa la separación de pistas con IA.",
@@ -923,7 +914,7 @@
     "modelUpdate": {
       "checkButton": "Buscar actualizaciones",
       "checking": "Buscando actualizaciones...",
-      "upToDate": "Todos los modelos están actualizados.",
+      "upToDate": "Los modelos descargados están actualizados.",
       "checkFailed": "La comprobación de actualizaciones falló.",
       "updateAvailable": "Actualización de {{variant}} disponible ({{version}})",
       "updateButton": "Actualizar",
@@ -985,7 +976,6 @@
       "conflictKeepComputer": "Conservar los cambios de este equipo",
       "conflictUseOther": "Usar la biblioteca del otro dispositivo"
     },
-    "advanced": "Opciones avanzadas",
     "general": {
       "label": "Idioma y apariencia",
       "reporting": "¿Quieres informar de un error? Copia estos datos en tu informe."
@@ -1019,7 +1009,6 @@
   },
   "bootstrap": {
     "modelRequired": "Se requiere el modelo de separación con IA para el modo karaoke.",
-    "downloadingBackground": "Descargando en segundo plano...",
     "downloadingModel": "Descargando el modelo de IA...",
     "outdatedModel": "El modelo de separación instalado es de una versión anterior de OpenKara y no se puede usar.",
     "outdatedModelHint": "Abre Ajustes → Zona de peligro, elimina el modelo y vuelve a descargarlo.",

@@ -30,60 +30,19 @@ var coverCache = struct {
 	order []coverCacheKey
 }{items: map[coverCacheKey]*ui.Bitmap{}}
 
-// CoverWorkerLimit returns the maximum number of concurrent background cover
-// decode and ambient blur workers.
+// CoverWorkerLimit returns the maximum number of concurrent cover decode and
+// ambient blur operations.
 func CoverWorkerLimit() int {
 	return max(1, min(runtime.NumCPU(), 4))
 }
 
-type coverWorkerPool struct {
-	mu      sync.Mutex
-	cond    *sync.Cond
-	started bool
-	queue   []func(context.Context)
-}
+var coverWorkSlots = make(chan struct{}, CoverWorkerLimit())
 
-var coverPool coverWorkerPool
-
-func (p *coverWorkerPool) submit(fn func(context.Context)) {
-	p.mu.Lock()
-	if !p.started {
-		p.started = true
-		p.cond = sync.NewCond(&p.mu)
-		for range CoverWorkerLimit() {
-			go p.worker()
-		}
-	}
-	p.queue = append(p.queue, fn)
-	p.cond.Signal()
-	p.mu.Unlock()
-}
-
-func (p *coverWorkerPool) worker() {
-	for {
-		p.mu.Lock()
-		for len(p.queue) == 0 {
-			p.cond.Wait()
-		}
-		job := p.queue[0]
-		p.queue[0] = nil
-		p.queue = p.queue[1:]
-		if len(p.queue) == 0 {
-			p.queue = nil
-		}
-		p.mu.Unlock()
-		job(context.Background())
-	}
-}
-
-// RunCoverWork executes fn on the bounded background artwork worker pool and
-// reports any returned error through Store.ReportError.
-func (s *Store) RunCoverWork(action string, fn func(context.Context) error) {
-	coverPool.submit(func(ctx context.Context) {
-		if err := fn(ctx); err != nil && s != nil {
-			s.ReportError(action, err)
-		}
-	})
+// DoCoverWork bounds concurrent decode/blur CPU work; fetch before calling it.
+func DoCoverWork(fn func() *ui.Bitmap) *ui.Bitmap {
+	coverWorkSlots <- struct{}{}
+	defer func() { <-coverWorkSlots }()
+	return fn()
 }
 
 func (s *Store) storeCoverBitmap(key coverCacheKey, bitmap *ui.Bitmap) {
@@ -167,14 +126,9 @@ func (s *Store) CoverBitmap(song *model.Song, size model.CoverArtSize) *ui.Bitma
 	}
 	coverCache.order = append(coverCache.order, key)
 	coverCache.items[key] = nil
-	for len(coverCache.order) > coverCacheLimit {
-		oldest := coverCache.order[0]
-		coverCache.order = slices.Delete(coverCache.order, 0, 1)
-		delete(coverCache.items, oldest)
-	}
 	coverCache.Unlock()
 	songCopy := *song
-	s.RunCoverWork("Load cover art", func(ctx context.Context) error {
+	s.Run("Load cover art", func(ctx context.Context) error {
 		data := CoverBytesFromSong(s, &songCopy, size)
 		if len(data) == 0 && s.Services != nil && s.Services.Library != nil {
 			var err error
@@ -183,7 +137,7 @@ func (s *Store) CoverBitmap(song *model.Song, size model.CoverArtSize) *ui.Bitma
 				return err
 			}
 		}
-		bitmap := decodeCoverBitmapFn(data, size)
+		bitmap := DoCoverWork(func() *ui.Bitmap { return decodeCoverBitmapFn(data, size) })
 		if bitmap == nil {
 			return nil
 		}

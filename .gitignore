@@ -35,6 +35,7 @@ build/*
 !build/icon.png
 !build/icon.icns
 !build/icon.ico
+!build/entitlements.plist
 !build/oauth/
 build/oauth/*.json
 !build/oauth/.gitkeep

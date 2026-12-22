@@ -2156,3 +2156,280 @@ func TestDeleteSongsAnnouncesMutationBeforeAndAfterRowDeletion(t *testing.T) {
 		t.Fatal("mutation was not announced after the row deletion committed")
 	}
 }
+
+func TestCheckLibraryIntegrityDetectsMissingEmptySymlinkAndOrphanedAssets(t *testing.T) {
+	ctx := context.Background()
+	svc, libroot := testService(t)
+	_, db, err := svc.active()
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeFile := func(rel string, data []byte) {
+		t.Helper()
+		abs := filepath.Join(libroot, filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(abs), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(abs, data, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// Clean local song with primary media, CDG, artwork, and stems.
+	writeFile("media/clean.wav", []byte("audio"))
+	writeFile("media-g/clean.cdg", []byte("cdg"))
+	writeFile("artwork/aa/clean_thumb.jpg", []byte("thumb"))
+	writeFile("artwork/aa/clean_preview.jpg", []byte("preview"))
+	writeFile("stems/clean/vocals.wav", []byte("v"))
+	writeFile("stems/clean/accomp.wav", []byte("a"))
+	writeFile("stems/clean/drums.wav", []byte("d"))
+	writeFile("stems/clean/bass.wav", []byte("b"))
+	writeFile("stems/clean/other.wav", []byte("o"))
+
+	// Zero-byte primary media and zero-byte optional assets (including shared artwork).
+	writeFile("media/empty.wav", nil)
+	writeFile("media-g/empty.cdg", nil)
+	writeFile("artwork/ee/shared_empty.jpg", nil)
+	writeFile("stems/empty/vocals.wav", nil)
+
+	// Directory referenced as primary media.
+	if err := os.MkdirAll(filepath.Join(libroot, "media", "as-dir"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	// Outside target for symlinks.
+	outside := t.TempDir()
+	outsideFile := filepath.Join(outside, "target.wav")
+	if err := os.WriteFile(outsideFile, []byte("outside"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	outsideSubdir := filepath.Join(outside, "stemdir")
+	if err := os.MkdirAll(outsideSubdir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(outsideSubdir, "vocals.wav"), []byte("outside-v"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(outsideSubdir, "secret.wav"), []byte("secret"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	// Symlinked file (referenced), unreferenced symlinked file, and symlinked subdir.
+	if err := os.Symlink(outsideFile, filepath.Join(libroot, "media", "linked.wav")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outsideFile, filepath.Join(libroot, "artwork", "orphan_link.jpg")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outsideSubdir, filepath.Join(libroot, "stems", "linked-song")); err != nil {
+		t.Fatal(err)
+	}
+
+	// Orphaned regular files across managed directories.
+	writeFile("media/z_orphan.wav", []byte("orphan"))
+	writeFile("media-g/a_orphan.cdg", []byte("orphan"))
+	writeFile("stems/orphan-dir/extra.wav", []byte("orphan"))
+	writeFile("artwork/bb/orphan.jpg", []byte("orphan"))
+
+	batch := []cache.ImportBatchItem{
+		{Song: &model.Song{
+			Hash:               "clean",
+			FilePath:           strptr("media/clean.wav"),
+			CdgPath:            strptr("media-g/clean.cdg"),
+			ArtworkThumbPath:   strptr("artwork/aa/clean_thumb.jpg"),
+			ArtworkPreviewPath: "artwork/aa/clean_preview.jpg",
+			AudioSourceKind:    model.AudioSourceOriginal,
+			ImportedAt:         1,
+		}},
+		{Song: &model.Song{
+			Hash:               "empty",
+			FilePath:           strptr("media/empty.wav"),
+			CdgPath:            strptr("media-g/empty.cdg"),
+			ArtworkThumbPath:   strptr("artwork/ee/shared_empty.jpg"),
+			ArtworkPreviewPath: "artwork/ee/shared_empty.jpg",
+			AudioSourceKind:    model.AudioSourceOriginal,
+			ImportedAt:         2,
+		}},
+		{Song: &model.Song{
+			Hash:             "missing",
+			FilePath:         strptr("media/missing.wav"),
+			CdgPath:          strptr("media-g/missing.cdg"),
+			ArtworkThumbPath: strptr("artwork/ee/shared_empty.jpg"),
+			AudioSourceKind:  model.AudioSourceOriginal,
+			ImportedAt:       3,
+		}},
+		{Song: &model.Song{
+			Hash:            "invalid-and-dir",
+			FilePath:        strptr("media/as-dir"),
+			CdgPath:         strptr("../escape.cdg"),
+			AudioSourceKind: model.AudioSourceOriginal,
+			ImportedAt:      4,
+		}},
+		{Song: &model.Song{
+			Hash:            "symlinked",
+			FilePath:        strptr("media/linked.wav"),
+			AudioSourceKind: model.AudioSourceOriginal,
+			ImportedAt:      5,
+		}},
+		{Song: &model.Song{
+			Hash:            "remote",
+			FilePath:        strptr("media/does-not-exist-locally.wav"),
+			AudioSourceKind: model.AudioSourceOriginalRemote,
+			ImportedAt:      6,
+		}},
+	}
+	for _, err := range db.BatchImportSongs(ctx, batch) {
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, st := range []cache.StemCacheEntry{
+		{
+			SongHash:    "clean",
+			VocalsPath:  "stems/clean/vocals.wav",
+			AccompPath:  "stems/clean/accomp.wav",
+			DrumsPath:   strptr("stems/clean/drums.wav"),
+			BassPath:    strptr("stems/clean/bass.wav"),
+			OtherPath:   strptr("stems/clean/other.wav"),
+			SeparatedAt: 1,
+		},
+		{
+			SongHash:    "empty",
+			VocalsPath:  "stems/empty/vocals.wav",
+			SeparatedAt: 1,
+		},
+		{
+			SongHash:    "symlinked",
+			VocalsPath:  "stems/linked-song/vocals.wav",
+			SeparatedAt: 1,
+		},
+	} {
+		if err := db.UpsertStems(ctx, st); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	report, err := svc.CheckLibraryIntegrity(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if report.CheckedLocalSongs != 5 || report.SkippedRemoteSongs != 1 {
+		t.Fatalf("counts: checked=%d skipped=%d", report.CheckedLocalSongs, report.SkippedRemoteSongs)
+	}
+
+	issueSet := func(issues []model.ManagedAssetIssue) map[model.ManagedAssetIssue]bool {
+		m := make(map[model.ManagedAssetIssue]bool, len(issues))
+		for _, issue := range issues {
+			m[issue] = true
+		}
+		return m
+	}
+
+	wantMissingPrimary := map[model.ManagedAssetIssue]bool{
+		{SongHash: "missing", AssetType: "primary_media", Path: "media/missing.wav"}:    true,
+		{SongHash: "invalid-and-dir", AssetType: "primary_media", Path: "media/as-dir"}: true,
+		{SongHash: "symlinked", AssetType: "primary_media", Path: "media/linked.wav"}:   true,
+	}
+	if got := issueSet(report.MissingPrimaryMedia); !reflect.DeepEqual(got, wantMissingPrimary) {
+		t.Fatalf("MissingPrimaryMedia = %#v, want %#v", got, wantMissingPrimary)
+	}
+
+	wantEmptyPrimary := map[model.ManagedAssetIssue]bool{
+		{SongHash: "empty", AssetType: "primary_media", Path: "media/empty.wav"}: true,
+	}
+	if got := issueSet(report.EmptyPrimaryMedia); !reflect.DeepEqual(got, wantEmptyPrimary) {
+		t.Fatalf("EmptyPrimaryMedia = %#v, want %#v", got, wantEmptyPrimary)
+	}
+
+	wantMissingOptional := map[model.ManagedAssetIssue]bool{
+		{SongHash: "missing", AssetType: "cdg", Path: "media-g/missing.cdg"}:                    true,
+		{SongHash: "invalid-and-dir", AssetType: "cdg", Path: "../escape.cdg"}:                  true,
+		{SongHash: "symlinked", AssetType: "stem_vocals", Path: "stems/linked-song/vocals.wav"}: true,
+	}
+	if got := issueSet(report.MissingOptionalAssets); !reflect.DeepEqual(got, wantMissingOptional) {
+		t.Fatalf("MissingOptionalAssets = %#v, want %#v", got, wantMissingOptional)
+	}
+
+	wantEmptyOptional := map[model.ManagedAssetIssue]bool{
+		{SongHash: "empty", AssetType: "cdg", Path: "media-g/empty.cdg"}:                       true,
+		{SongHash: "empty", AssetType: "artwork_thumb", Path: "artwork/ee/shared_empty.jpg"}:   true,
+		{SongHash: "empty", AssetType: "artwork_preview", Path: "artwork/ee/shared_empty.jpg"}: true,
+		{SongHash: "empty", AssetType: "stem_vocals", Path: "stems/empty/vocals.wav"}:          true,
+		{SongHash: "missing", AssetType: "artwork_thumb", Path: "artwork/ee/shared_empty.jpg"}: true,
+	}
+	if got := issueSet(report.EmptyOptionalAssets); !reflect.DeepEqual(got, wantEmptyOptional) {
+		t.Fatalf("EmptyOptionalAssets = %#v, want %#v", got, wantEmptyOptional)
+	}
+
+	wantOrphans := []string{
+		"artwork/bb/orphan.jpg",
+		"artwork/orphan_link.jpg",
+		"media-g/a_orphan.cdg",
+		"media/linked.wav",
+		"media/z_orphan.wav",
+		"stems/linked-song",
+		"stems/orphan-dir/extra.wav",
+	}
+	if !reflect.DeepEqual(report.OrphanedManagedFiles, wantOrphans) {
+		t.Fatalf("OrphanedManagedFiles = %#v, want %#v", report.OrphanedManagedFiles, wantOrphans)
+	}
+}
+
+func TestCheckLibraryIntegrityRefusesSymlinkedTopLevelRoot(t *testing.T) {
+	ctx := context.Background()
+	svc, libroot := testService(t)
+	_, db, err := svc.active()
+	if err != nil {
+		t.Fatal(err)
+	}
+	outside := t.TempDir()
+	if err := os.WriteFile(filepath.Join(outside, "song.wav"), []byte("audio"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(outside, "outside-orphan.wav"), []byte("orphan"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	mediaDir := filepath.Join(libroot, "media")
+	if err := os.RemoveAll(mediaDir); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, mediaDir); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.UpsertSong(ctx, &model.Song{
+		Hash:            "s1",
+		FilePath:        strptr("media/song.wav"),
+		AudioSourceKind: model.AudioSourceOriginal,
+		ImportedAt:      1,
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	report, err := svc.CheckLibraryIntegrity(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(report.MissingPrimaryMedia) != 1 || report.MissingPrimaryMedia[0].SongHash != "s1" {
+		t.Fatalf("MissingPrimaryMedia = %#v, want s1 missing", report.MissingPrimaryMedia)
+	}
+	if len(report.OrphanedManagedFiles) != 0 {
+		t.Fatalf("OrphanedManagedFiles = %#v, want empty (must not descend into symlinked top-level root)", report.OrphanedManagedFiles)
+	}
+}
+
+func TestCheckLibraryIntegrityHonorsCanceledContext(t *testing.T) {
+	svc, _ := testService(t)
+	root, _, err := svc.active()
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	if _, err := svc.CheckLibraryIntegrity(ctx); !errors.Is(err, context.Canceled) {
+		t.Fatalf("CheckLibraryIntegrity canceled err = %v, want context.Canceled", err)
+	}
+	if _, err := scanManagedAssetTrees(ctx, root); !errors.Is(err, context.Canceled) {
+		t.Fatalf("scanManagedAssetTrees canceled err = %v, want context.Canceled", err)
+	}
+}

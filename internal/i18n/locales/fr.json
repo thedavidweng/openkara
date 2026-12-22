@@ -649,14 +649,13 @@
       "download": "Télécharger",
       "highQuality": "Qualité supérieure",
       "standard": "Qualité standard",
-      "model": "Modèle",
-      "runtimeRequired": "Moteur de séparation requis pour la séparation des pistes par IA."
+      "model": "Modèle"
     },
     "runtime": {
       "label": "Moteur de séparation",
       "installButton": "Installer",
       "downloading": "Téléchargement du moteur de séparation…",
-      "corrupt": "Le moteur de séparation installé est corrompu. Réinstallez-le pour activer les téléchargements de modèles.",
+      "corrupt": "Le moteur de séparation installé est corrompu. Réinstallez-le.",
       "statusReady": "Installé et prêt.",
       "statusMissing": "Non installé.",
       "downloadFailed": "Le téléchargement du moteur de séparation a échoué. Vérifiez votre connexion, puis réessayez.",
@@ -685,18 +684,10 @@
         "installingRuntime": "Installation du moteur de séparation…",
         "checkingCompatibility": "Vérification de la compatibilité du moteur de séparation…",
         "activatingRuntime": "Activation du moteur de séparation…",
-        "installFailed": "Échec de l’installation du moteur de séparation : {{error}}",
-        "installFailedHint": "Le téléchargement est terminé, mais l’installation a échoué. Réessayer est sans risque.",
-        "loadFailed": "Échec du chargement du moteur de séparation : {{error}}",
-        "loadFailedHint": "Le moteur est téléchargé, mais ne peut pas être chargé. Consultez les détails de l’erreur.",
-        "downloadFailed": "Échec du téléchargement du moteur de séparation : {{error}}",
-        "downloadFailedHint": "Vérifiez votre connexion, puis relancez le téléchargement.",
         "retryDownload": "Réessayer",
         "runtimeRequired": "Moteur de séparation requis pour la séparation des pistes par IA.",
         "runtimeRequiredHint": "Il se télécharge automatiquement la première fois que vous séparez une chanson."
       },
-      "updates": "Mises à jour du moteur de séparation",
-      "updatesDescription": "Rechercher un moteur de séparation plus récent.",
       "runtime": "Moteur de séparation",
       "restartButton": "Redémarrer pour appliquer",
       "description": "La bibliothèque runtime qui pilote la séparation des pistes par IA.",
@@ -923,7 +914,7 @@
     "modelUpdate": {
       "checkButton": "Rechercher des mises à jour",
       "checking": "Recherche de mises à jour...",
-      "upToDate": "Tous les modèles sont à jour.",
+      "upToDate": "Les modèles téléchargés sont à jour.",
       "checkFailed": "Échec de la recherche de mises à jour.",
       "updateAvailable": "Mise à jour de {{variant}} disponible ({{version}})",
       "updateButton": "Mettre à jour",
@@ -985,7 +976,6 @@
       "conflictKeepComputer": "Conserver les modifications de cet ordinateur",
       "conflictUseOther": "Utiliser la bibliothèque de l’autre appareil"
     },
-    "advanced": "Réglages avancés",
     "general": {
       "label": "Langue et apparence",
       "reporting": "Vous signalez un bug ? Copiez ces informations dans votre rapport."
@@ -1019,7 +1009,6 @@
   },
   "bootstrap": {
     "modelRequired": "Modèle de séparation par IA requis pour le mode karaoké.",
-    "downloadingBackground": "Téléchargement en arrière-plan...",
     "downloadingModel": "Téléchargement du modèle d'IA...",
     "outdatedModel": "Le modèle de séparation installé provient d'une version plus ancienne d'OpenKara et ne peut pas être utilisé.",
     "outdatedModelHint": "Ouvrez Réglages → Zone de danger, supprimez le modèle, puis téléchargez-le à nouveau.",

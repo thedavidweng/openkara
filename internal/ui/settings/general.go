@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"runtime"
+	"slices"
 
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -314,7 +315,7 @@ func resetSection(store *appstate.Store, theme uikit.Theme, statuses *ui.Signal[
 			}
 			visible := func() bool {
 				if item.title == "settings.dangerZone.deleteRuntime" {
-					return store.RuntimeStatus.Get().State == model.RuntimeReady
+					return slices.Contains([]model.RuntimeBootstrapState{model.RuntimeReady, model.RuntimeUpdateAvailable, model.RuntimeCandidateReadyRestartRequired, model.RuntimeActivationFailedPreviousRestored, model.RuntimeCorrupt}, store.RuntimeStatus.Get().State)
 				}
 				if variant != "" {
 					status := statuses.Get()[variant]
