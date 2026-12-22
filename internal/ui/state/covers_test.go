@@ -73,15 +73,21 @@ func writeTestCoverFile(tb testing.TB, dir, name string, data []byte) string {
 func TestCoverBitmapDecodesOffMainThread(t *testing.T) {
 	coverPath := writeTestCoverFile(t, t.TempDir(), "cover.png", encodeTestCover(t, 64, "png"))
 	poster := &queuedPoster{}
-	var inCaller, inMainPoster, calledOnCaller, calledOnMainPoster atomic.Bool
+	releaseDecode := make(chan struct{})
+	t.Cleanup(func() {
+		select {
+		case <-releaseDecode:
+		default:
+			close(releaseDecode)
+		}
+	})
+	var inMainPoster, calledOnMainPoster atomic.Bool
 	var decodeCalls atomic.Int32
 
 	origDecode := decodeCoverBitmapFn
 	decodeCoverBitmapFn = func(data []byte, size model.CoverArtSize) *ui.Bitmap {
+		<-releaseDecode
 		decodeCalls.Add(1)
-		if inCaller.Load() {
-			calledOnCaller.Store(true)
-		}
 		if inMainPoster.Load() {
 			calledOnMainPoster.Store(true)
 		}
@@ -98,25 +104,26 @@ func TestCoverBitmapDecodesOffMainThread(t *testing.T) {
 	})
 
 	song := &model.Song{
-		Hash:             t.Name() + "-hash",
+		Hash:             t.Name() + "-" + coverPath,
 		HasCoverArt:      true,
 		ArtworkThumbPath: &coverPath,
 	}
 	beforeVersion := CoverArtVersion.Peek()
 
-	inCaller.Store(true)
+	// CoverBitmap must return immediately before releaseDecode is closed,
+	// proving decoding does not run synchronously on the calling goroutine.
 	got := store.CoverBitmap(song, model.CoverArtThumb)
-	inCaller.Store(false)
 	if got != nil {
 		t.Fatal("expected nil on cache miss")
 	}
+	if decodeCalls.Load() != 0 {
+		t.Fatalf("decodeCoverBitmap completed before release: calls=%d", decodeCalls.Load())
+	}
+	close(releaseDecode)
 
 	waitForQueued(t, poster)
 	poster.drain()
 
-	if calledOnCaller.Load() {
-		t.Fatal("decodeCoverBitmap ran synchronously on the calling thread")
-	}
 	if calledOnMainPoster.Load() {
 		t.Fatal("decodeCoverBitmap ran inside MainThreadPoster callback")
 	}

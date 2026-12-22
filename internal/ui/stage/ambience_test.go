@@ -234,15 +234,21 @@ func waitForAmbientLoadingCleared(t *testing.T, key string) {
 func TestAmbientCoverBitmapOffloadsLocalFileReadAndBlur(t *testing.T) {
 	coverPath := writeTestAmbientFile(t, t.TempDir(), "preview.png", encodeTestAmbientCover(t, 64, "png"))
 	poster := &queuedStagePoster{}
-	var inCaller, inMainPoster, calledOnCaller, calledOnMainPoster atomic.Bool
+	releaseRender := make(chan struct{})
+	t.Cleanup(func() {
+		select {
+		case <-releaseRender:
+		default:
+			close(releaseRender)
+		}
+	})
+	var inMainPoster, calledOnMainPoster atomic.Bool
 	var renderCalls atomic.Int32
 
 	origRender := renderAmbientBitmapFn
 	renderAmbientBitmapFn = func(data []byte) *ui.Bitmap {
+		<-releaseRender
 		renderCalls.Add(1)
-		if inCaller.Load() {
-			calledOnCaller.Store(true)
-		}
 		if inMainPoster.Load() {
 			calledOnMainPoster.Store(true)
 		}
@@ -259,24 +265,25 @@ func TestAmbientCoverBitmapOffloadsLocalFileReadAndBlur(t *testing.T) {
 	})
 
 	song := &model.Song{
-		Hash:               t.Name() + "-hash",
+		Hash:               t.Name() + "-" + coverPath,
 		HasCoverArt:        true,
 		ArtworkPreviewPath: coverPath,
 	}
 	beforeVersion := appstate.CoverArtVersion.Peek()
 
-	inCaller.Store(true)
+	// ambientCoverBitmap must return immediately before releaseRender is closed,
+	// proving decoding and blurring do not run synchronously on the calling goroutine.
 	got := ambientCoverBitmap(store, song)
-	inCaller.Store(false)
 	if got != nil {
 		t.Fatal("expected nil on cache miss")
 	}
+	if renderCalls.Load() != 0 {
+		t.Fatalf("renderAmbientBitmap completed before release: calls=%d", renderCalls.Load())
+	}
+	close(releaseRender)
 
 	waitForStagePoster(t, poster)
 
-	if calledOnCaller.Load() {
-		t.Fatal("renderAmbientBitmap ran synchronously on the calling thread")
-	}
 	if calledOnMainPoster.Load() {
 		t.Fatal("renderAmbientBitmap ran inside MainThreadPoster callback")
 	}
