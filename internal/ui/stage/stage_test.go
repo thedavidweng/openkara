@@ -190,16 +190,6 @@ func TestKaraokeTimingMath(t *testing.T) {
 	if wordProgress(zero, 999) != 0 || wordProgress(zero, 1000) != 1 {
 		t.Fatal("zero-length word should switch at its start")
 	}
-	lines := []model.LyricLine{{TimeMS: 1000}, {TimeMS: 3000}, {TimeMS: 5000}}
-	if got := activeLyricLineIndex(lines, 999); got != -1 {
-		t.Fatalf("before first active=%d", got)
-	}
-	if got := activeLyricLineIndex(lines, 3500); got != 1 {
-		t.Fatalf("middle active=%d", got)
-	}
-	if got := activeLyricLineIndex(lines, 9000); got != 2 {
-		t.Fatalf("last active=%d", got)
-	}
 	if got := wordTokenGap(model.LyricWord{Text: "hello"}, model.LyricWord{Text: "world"}); got != " " {
 		t.Fatalf("latin gap=%q", got)
 	}
@@ -264,9 +254,6 @@ func TestAudienceLyricsPresentationUsesHighContrastScale(t *testing.T) {
 	if got := lyricStateColorFor(theme, lyricLineFuture, true); got != style.Hex("#3a3a3c") {
 		t.Fatalf("audience future color = %#v", got)
 	}
-	if got := lyricWordBaseColor(theme, lyricLineActive, true); got.A != 255 {
-		t.Fatalf("audience active word base alpha = %#v, want opaque without karaoke mask", got)
-	}
 }
 
 func TestCenteredWordRomanColumnsExpandWideRomans(t *testing.T) {
@@ -284,7 +271,7 @@ func TestCenteredWordRomanColumnsExpandWideRomans(t *testing.T) {
 		ui.Box().Style(style.Width(500), style.Height(100)).Children(func() {
 			ui.RichText(func() {
 				for i := range line.Words {
-					views = append(views, lyricWordRomanColumn(theme, line.Words[i:i+1], &romans[i], func() lyricLineVisualState { return lyricLineFuture }, lyricsViewKey{}, 32, 19))
+					views = append(views, lyricWordRomanColumn(theme, lyricVoice{}, line.Words[i:i+1], &romans[i], func() lyricLineVisualState { return lyricLineFuture }, lyricsViewKey{}, 32, 19))
 				}
 			}).Style(style.Width(style.Fill), style.TextAlign(style.Center), karaokeTextAttrs(32))
 		})
@@ -2215,7 +2202,7 @@ func TestSingerTurnsLabelOnlyChangesBetweenSingers(t *testing.T) {
 	lines := func(agents ...*model.LyricAgent) []model.LyricLine {
 		out := make([]model.LyricLine, len(agents))
 		for i, agent := range agents {
-			out[i].Agent = agent
+			out[i] = model.LyricLine{TimeMS: uint64(i * 1000), Agent: agent}
 		}
 		return out
 	}

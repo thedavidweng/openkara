@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"math"
+	"slices"
 	"strings"
 
 	"github.com/egoist/mygo/style"
@@ -222,13 +223,20 @@ func SeekBar(store *appstate.Store) ui.Element {
 		}
 		return fmt.Sprintf("%s / %s", formatMS(elapsed), formatMS(duration))
 	}
+	parts := ui.NewMemoFunc(func() []singerPart {
+		doc := store.Lyrics.Get()
+		if doc == nil || doc.Timing == model.LyricsTimingPlain || doc.SongID != snapshotSongID(store.Playback.Get()) {
+			return nil
+		}
+		return singerParts(doc.Lines)
+	}, slices.Equal)
 	root := ui.Row().Style(style.Grow(1), style.MinWidth(110), style.Align(style.Center), style.Gap(5), style.FontSize(11), style.TextColor(theme.TextDim), style.Overflow(style.ClipX)).Label(tr(store, "a11y.seekBar"))
 	root.Children(func() {
 		seekTimeLabel(theme, func() string { return formatMS(store.PlaybackPositionMS.Get()) })
 		rail := ui.Box().Style(style.Grow(1), style.MinWidth(20), style.Height(5), style.Radius(theme.Radius.Pill), style.Background(theme.Border), style.Overflow(style.Clip), style.Position(style.Relative), style.Cursor(style.CursorPointer), uikit.Tactilely(style.Height(18), style.Background(style.Transparent))).Label(tr(store, "a11y.seekWaveform")).Group().Focusable().Role(ui.RoleSlider).Range(0, 100, seekProgress).Value(seekValue)
 		rail.Draw(func(p *ui.Painter, r ui.Rect) {
 			bounds = r
-			drawSeekRail(p, r, store, theme, dragging.Peek(), dragFraction.Peek())
+			drawSeekRail(p, r, store, theme, parts.Peek(), dragging.Peek(), dragFraction.Peek())
 		})
 		rail.OnKey(func(k ui.KeyEvent) bool {
 			if k.Mods != 0 || store.Playback.Peek().DurationMS == nil {
@@ -285,6 +293,8 @@ func SeekBar(store *appstate.Store) ui.Element {
 			store.PlaybackPositionMS.Get()
 			store.Playback.Get()
 			store.Waveform.Get()
+			store.LyricsOffsetMs.Get()
+			parts.Get()
 			dragging.Get()
 			dragFraction.Get()
 			uikit.Tactile.Get()
@@ -295,7 +305,36 @@ func SeekBar(store *appstate.Store) ui.Element {
 	return root
 }
 
-func drawSeekRail(p *ui.Painter, r ui.Rect, store *appstate.Store, theme uikit.Theme, dragging bool, dragFraction float64) {
+// drawSingerParts marks on the track when each singer of a duet sings: the
+// first along its top half, the second along its bottom half.
+func drawSingerParts(p *ui.Painter, track ui.Rect, store *appstate.Store, theme uikit.Theme, parts []singerPart, progress float64) {
+	duration := float64(valueOr(store.Playback.Peek().DurationMS, 0))
+	if duration == 0 {
+		return
+	}
+	offset, played := float64(store.LyricsOffsetMs.Peek()), track.X+track.W*float32(progress)
+	x := func(ms int64) float32 {
+		return track.X + track.W*float32(clamp01((float64(ms)-offset)/duration))
+	}
+	for _, part := range parts {
+		lane, color := ui.Rect{Y: track.Y, H: track.H / 2}, theme.LyricsSinger1
+		if part.slot == model.LyricAgentSinger2 {
+			lane.Y, color = track.Y+track.H/2, theme.LyricsSinger2
+		}
+		start, end := x(part.start), x(part.end)
+		if split := max(start, min(end, played)); split > start {
+			lane.X, lane.W = start, split-start
+			p.Fill(lane, color, 0)
+			start = split
+		}
+		if end > start {
+			lane.X, lane.W = start, end-start
+			p.Fill(lane, color.Alpha(0.5), 0)
+		}
+	}
+}
+
+func drawSeekRail(p *ui.Painter, r ui.Rect, store *appstate.Store, theme uikit.Theme, parts []singerPart, dragging bool, dragFraction float64) {
 	progress := float64(0)
 	if duration := store.Playback.Peek().DurationMS; duration != nil && *duration > 0 {
 		progress = clamp01(float64(store.PlaybackPositionMS.Peek()) / float64(*duration))
@@ -304,7 +343,7 @@ func drawSeekRail(p *ui.Painter, r ui.Rect, store *appstate.Store, theme uikit.T
 		progress = dragFraction
 	}
 	if uikit.Tactile.Peek() {
-		drawTactileSeekRail(p, r, store, theme, progress, dragging)
+		drawTactileSeekRail(p, r, store, theme, parts, progress, dragging)
 		return
 	}
 	p.Clip(r, r.H/2, func() {
@@ -322,6 +361,7 @@ func drawSeekRail(p *ui.Painter, r ui.Rect, store *appstate.Store, theme uikit.T
 		if fillW := r.W * float32(progress); fillW > 0 {
 			p.Fill(ui.Rect{X: r.X, Y: r.Y, W: fillW, H: r.H}, fillColor, r.H/2)
 		}
+		drawSingerParts(p, r, store, theme, parts, progress)
 		if dragging || p.Hovered() {
 			x := r.X + r.W*float32(progress)
 			p.Fill(ui.Rect{X: x - 5, Y: r.Y + r.H/2 - 5, W: 10, H: 10}, theme.ControlPrimary, 5)
@@ -331,7 +371,7 @@ func drawSeekRail(p *ui.Painter, r ui.Rect, store *appstate.Store, theme uikit.T
 
 // drawTactileSeekRail lays the waveform behind a tactile track: its peaks
 // rise above and below the track, those already played in the accent.
-func drawTactileSeekRail(p *ui.Painter, r ui.Rect, store *appstate.Store, theme uikit.Theme, progress float64, dragging bool) {
+func drawTactileSeekRail(p *ui.Painter, r ui.Rect, store *appstate.Store, theme uikit.Theme, parts []singerPart, progress float64, dragging bool) {
 	track := uikit.TrackRect(r)
 	if waveform := store.Waveform.Peek(); waveform != nil && len(waveform.Peaks) > 0 && track.W > 0 {
 		step := max(track.W/float32(len(waveform.Peaks)), 2.5)
@@ -345,7 +385,11 @@ func drawTactileSeekRail(p *ui.Painter, r ui.Rect, store *appstate.Store, theme 
 		}
 	}
 	duration := store.Playback.Peek().DurationMS
-	uikit.DrawTrack(p, r, 0, float32(progress), theme.Accent, duration != nil && *duration > 0, dragging || p.Hovered())
+	uikit.DrawTrack(p, r, 0, float32(progress), theme.Accent, false, false)
+	p.Clip(track, track.H/2, func() { drawSingerParts(p, track, store, theme, parts, progress) })
+	if duration != nil && *duration > 0 {
+		uikit.DrawKnob(p, r, float32(progress), dragging || p.Hovered())
+	}
 }
 
 // PeakMeter renders stereo peak levels and approximate RMS zones on a canvas.

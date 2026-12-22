@@ -3,6 +3,7 @@ package lyrics
 import (
 	"encoding/xml"
 	"errors"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -578,6 +579,14 @@ func (p *ttmlStreamParser) endElement(space, local string) {
 	}
 }
 
+func wordsEnd(words []model.LyricWord) uint64 {
+	end := uint64(0)
+	for _, word := range words {
+		end = max(end, word.EndMS)
+	}
+	return end
+}
+
 func (p *ttmlStreamParser) finishLine() {
 	lp := p.line
 	p.line = nil
@@ -596,7 +605,14 @@ func (p *ttmlStreamParser) finishLine() {
 	if lp.hasEnd && len(state.words) > 0 && len(state.explicitEnds) == len(state.words) && !state.explicitEnds[len(state.explicitEnds)-1] {
 		state.words[len(state.words)-1].EndMS = lp.end
 	}
-	line := model.LyricLine{TimeMS: lp.begin, Text: text, Section: lp.section}
+	line := model.LyricLine{TimeMS: lp.begin, EndMS: lp.end, Text: text, Section: lp.section}
+	// Words without an end have a made-up one, which says nothing of the line.
+	if !slices.Contains(state.explicitEnds, false) {
+		line.EndMS = max(line.EndMS, wordsEnd(state.words))
+	}
+	if line.EndMS > 0 {
+		line.EndMS = max(line.EndMS, wordsEnd(state.bgWords))
+	}
 	if len(state.words) > 0 && !state.lineTiming {
 		line.Words = cloneWords(state.words)
 	}

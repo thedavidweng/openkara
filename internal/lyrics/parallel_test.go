@@ -167,8 +167,8 @@ func TestServiceLyricsStaleCacheHitReturnsImmediatelyAndUpgradesAsync(t *testing
 	if doc.Source == nil || *doc.Source != model.LyricsSourceLRCLib || doc.Timing != model.LyricsTimingLine {
 		t.Fatalf("expected immediate cached lrclib doc, got %+v", doc)
 	}
-	if elapsed >= 5*time.Millisecond {
-		t.Fatalf("stale cache hit latency too high: %v (want < 5ms)", elapsed)
+	if elapsed >= hopDelay {
+		t.Fatalf("stale cache hit took %v: it waited for the network (%v a request)", elapsed, hopDelay)
 	}
 	t.Logf("8-day-old stale cache hit returned in %v", elapsed)
 

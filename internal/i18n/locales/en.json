@@ -512,6 +512,7 @@
     "separateToAdjust": "Separate this song to adjust vocals and accompaniment"
   },
   "lyrics": {
+    "instrumentalBreak": "Instrumental break",
     "noLyrics": "No lyrics available for this track",
     "addLyrics": "Add Lyrics",
     "editLyrics": "Edit Lyrics",

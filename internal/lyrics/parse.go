@@ -502,7 +502,7 @@ func ParseLYS(lys string) ([]model.LyricLine, error) {
 		if len(words) == 0 {
 			return true
 		}
-		line := model.LyricLine{TimeMS: words[0].TimeMS}
+		line := model.LyricLine{TimeMS: words[0].TimeMS, EndMS: wordsEnd(words)}
 		for _, word := range words[1:] {
 			line.TimeMS = min(line.TimeMS, word.TimeMS)
 		}

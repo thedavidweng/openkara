@@ -310,6 +310,7 @@
     "separateToAdjust": "Tách bài hát này để điều chỉnh giọng hát và nhạc đệm"
   },
   "lyrics": {
+    "instrumentalBreak": "Đoạn nhạc dạo",
     "noLyrics": "Không có lời cho bài hát này",
     "addLyrics": "Thêm lời",
     "editLyrics": "Sửa lời",

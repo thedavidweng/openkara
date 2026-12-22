@@ -253,6 +253,7 @@ Probe-fresh upgrade is `NotApplicable`: persist unchanged, no publish. Command s
 | Field      | Type                     | Notes                                                                     |
 | ---------- | ------------------------ | ------------------------------------------------------------------------- |
 | `time_ms`  | `u64`                    | 行起始时间，单位毫秒                                                      |
+| `end_ms`   | `u64`                    | 行演唱结束时间，单位毫秒；来源未提供时为 `0`                              |
 | `text`     | `String`                 | 当前时间戳对应显示的主歌词文本                                            |
 | `words`    | `Option<Vec<WordToken>>` | 主唱逐词 timing；LRC/plain line 可为 `null`                               |
 | `bg_words` | `Option<Vec<WordToken>>` | 背景人声逐词 timing；无背景人声时为 `null`                                |

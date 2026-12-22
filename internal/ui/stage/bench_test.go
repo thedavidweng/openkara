@@ -11,15 +11,16 @@ import (
 	"github.com/thedavidweng/openkara/internal/ui/uikit"
 )
 
-func BenchmarkActiveLyricLineIndex_200Lines(b *testing.B) {
+func BenchmarkLyricTimelineFocus_200Lines(b *testing.B) {
 	lines := make([]model.LyricLine, 200)
 	for i := range lines {
 		lines[i] = model.LyricLine{TimeMS: uint64(i * 1500), Text: fmt.Sprintf("Line %d karaoke lyrics text", i)}
 	}
+	timeline := newLyricTimeline(lines)
 	b.ReportAllocs()
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
-		_ = activeLyricLineIndex(lines, int64((i%200)*1500+500))
+		_ = timeline.focusAt(timeline.changeAt(int64((i%200)*1500 + 500)))
 	}
 }
 
@@ -102,7 +103,7 @@ func BenchmarkKaraokeWordSweep_Frame(b *testing.B) {
 		_ = ui.Render(func() {
 			box := ui.Box().Style(style.Width(600), style.Height(80))
 			box.DrawOver(func(p *ui.Painter, r ui.Rect) {
-				paintKaraokeWordSweep(p, r, theme, words, pos, 32, style.Center)
+				paintKaraokeWordSweep(p, r, theme.LyricsActive, words, pos, 32, style.Center)
 			})
 		}, 600, 80, 1)
 	}

@@ -311,6 +311,7 @@
     "separateToAdjust": "Scheid dit nummer om zang en begeleiding aan te passen"
   },
   "lyrics": {
+    "instrumentalBreak": "Instrumentaal gedeelte",
     "noLyrics": "Geen songtekst beschikbaar voor dit nummer",
     "addLyrics": "Songtekst toevoegen",
     "editLyrics": "Songtekst bewerken",

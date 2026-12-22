@@ -105,6 +105,8 @@ type Theme struct {
 	LyricsActive     style.Color
 	LyricsPast       style.Color
 	LyricsFuture     style.Color
+	LyricsSinger1    style.Color
+	LyricsSinger2    style.Color
 
 	Karaoke KaraokeTheme
 	Stem    StemTheme
@@ -182,6 +184,7 @@ func darkTheme(v darkValues, panelBlur, sidebarRadius float32) Theme {
 		GhostHover: style.RGBA(255, 255, 255, 0.06), SelectedBg: style.RGBA(255, 255, 255, 0.10),
 		SelectedBorder: style.RGBA(255, 255, 255, 0.16), FocusRing: style.RGBA(0, 122, 255, 0.55),
 		LyricsActive: style.Hex("#ffffff"), LyricsPast: style.RGBA(255, 255, 255, 0.45), LyricsFuture: style.RGBA(255, 255, 255, 0.50),
+		LyricsSinger1: style.Hex("#6cb6ff"), LyricsSinger2: style.Hex("#ff8fb8"),
 		Stem: StemTheme{
 			Vocals: style.Hex("#ff6b9d"), Drums: style.Hex("#ffb35c"), Bass: style.Hex("#58d68d"), Instruments: style.Hex("#58a6ff"),
 		},
@@ -215,6 +218,7 @@ func LightTheme() Theme {
 		GhostHover: style.RGBA(0, 0, 0, 0.055), SelectedBg: style.Hex("#efefef"),
 		SelectedBorder: style.Hex("#c3c4c9"), FocusRing: style.RGBA(0, 122, 255, 0.5),
 		LyricsActive: style.Hex("#16171a"), LyricsPast: style.RGBA(29, 29, 31, 0.42), LyricsFuture: style.RGBA(29, 29, 31, 0.48),
+		LyricsSinger1: style.Hex("#0a5fd0"), LyricsSinger2: style.Hex("#c2246b"),
 		Stem: StemTheme{
 			Vocals: style.Hex("#d93678"), Drums: style.Hex("#c36a08"), Bass: style.Hex("#168456"), Instruments: style.Hex("#1769c8"),
 		},
@@ -317,6 +321,8 @@ func adaptiveTheme(light, dark Theme, name string) Theme {
 	out.LyricsActive = pair(light.LyricsActive, dark.LyricsActive)
 	out.LyricsPast = pair(light.LyricsPast, dark.LyricsPast)
 	out.LyricsFuture = pair(light.LyricsFuture, dark.LyricsFuture)
+	out.LyricsSinger1 = pair(light.LyricsSinger1, dark.LyricsSinger1)
+	out.LyricsSinger2 = pair(light.LyricsSinger2, dark.LyricsSinger2)
 	out.Karaoke = KaraokeTheme{
 		Active:   pair(light.Karaoke.Active, dark.Karaoke.Active),
 		Past:     pair(light.Karaoke.Past, dark.Karaoke.Past),

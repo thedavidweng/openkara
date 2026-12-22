@@ -310,6 +310,7 @@
     "separateToAdjust": "この曲を分離すると、ボーカルと伴奏を調整できます"
   },
   "lyrics": {
+    "instrumentalBreak": "間奏",
     "noLyrics": "このトラックの歌詞はありません",
     "addLyrics": "歌詞を追加",
     "editLyrics": "歌詞を編集",

@@ -154,9 +154,14 @@ func DrawTrack(p *ui.Painter, r ui.Rect, origin, fraction float32, fill style.Co
 		p.Shadow(filled, trackH/2, 0, 0, 8, 0, fill.Alpha(0.45))
 		p.FillGradient(filled, ui.LinearGradient{From: fill.Mix(black, 0.08), To: fill.Mix(white, 0.22), Angle: 90, Oklab: true}, trackH/2)
 	}
-	if !knob {
-		return
+	if knob {
+		DrawKnob(p, r, fraction, active)
 	}
+}
+
+// DrawKnob paints the pearl knob of DrawTrack at fraction of the track in r.
+func DrawKnob(p *ui.Painter, r ui.Rect, fraction float32, active bool) {
+	track := TrackRect(r)
 	size := knobSize
 	if active {
 		size += 2

@@ -312,6 +312,7 @@
     "separateToAdjust": "Separa esta canción para ajustar la voz y el acompañamiento"
   },
   "lyrics": {
+    "instrumentalBreak": "Pausa instrumental",
     "noLyrics": "No hay letra disponible para esta canción",
     "addLyrics": "Agregar letra",
     "editLyrics": "Editar letra",
