@@ -16,6 +16,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/thedavidweng/openkara/internal/model"
@@ -319,6 +320,9 @@ func (h *Host) installPackage(ctx context.Context, registryID, packageID, versio
 		if manifest.PackageID != packageID || manifest.SourceID != pkgCopy.SourceID || manifest.Version != selected.Version {
 			return errors.New("package manifest does not match registry")
 		}
+		if !sameSet(manifest.ResourceOrigins, selected.ResourceOrigins) || !sameSet(manifest.MediaOrigins, selected.MediaOrigins) || !sameSet(manifest.Capabilities, selected.Capabilities) {
+			return errors.New("package manifest declares different access than the registry")
+		}
 		h.setInstallProgress(pkgCopy.SourceID, "describe", 0, nil)
 		if err := h.validateCandidateDescribe(ctx, manifest, packageDir, owner); err != nil {
 			return err
@@ -398,14 +402,25 @@ func (h *Host) activateInstalledSource(registryID string, pkg registryPackage, v
 	return h.saveLocked()
 }
 
-func (h *Host) UpdateSource(ctx context.Context, sourceID string) error {
+// UpdateSource installs a listed version of an installed source. A version that
+// adds origins or capabilities fails with consent_required unless consent is set.
+func (h *Host) UpdateSource(ctx context.Context, sourceID, version string, consent bool) error {
 	h.mu.RLock()
 	stored, ok := h.state.Sources[sourceID]
+	_, pkg := h.findPackageLocked(stored.RegistryID, stored.PackageID)
 	h.mu.RUnlock()
 	if !ok {
 		return fmt.Errorf("source not installed: %s", sourceID)
 	}
-	return h.InstallSource(ctx, stored.RegistryID, stored.PackageID, "", stored.PinnedVersion)
+	if pkg == nil {
+		return fmt.Errorf("package not found: %s", stored.PackageID)
+	}
+	if next := selectVersion(pkg, &version); next != nil && stored.Active != nil && !consent {
+		if origins, capabilities := addedDeclarations(&stored.Active.Manifest, next); len(origins) > 0 || len(capabilities) > 0 {
+			return newProtocolError("consent_required", "update adds access: "+strings.Join(append(origins, capabilities...), ", "))
+		}
+	}
+	return h.InstallSource(ctx, stored.RegistryID, stored.PackageID, version, stored.PinnedVersion)
 }
 
 func (h *Host) RemoveSource(ctx context.Context, sourceID string) error {
@@ -486,4 +501,11 @@ func (h *Host) SetSourceEnabled(ctx context.Context, sourceID string, enabled bo
 		}
 	}
 	return h.saveLocked()
+}
+
+func sameSet(a, b []string) bool {
+	a, b = slices.Clone(a), slices.Clone(b)
+	slices.Sort(a)
+	slices.Sort(b)
+	return slices.Equal(slices.Compact(a), slices.Compact(b))
 }

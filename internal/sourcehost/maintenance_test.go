@@ -3,6 +3,7 @@ package sourcehost
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -72,6 +73,34 @@ func TestOfficialUpdateInstallsOnItsOwn(t *testing.T) {
 	h.installOfficialUpdates(context.Background())
 	if got := installedVersion(t, h); got != "1.1.0" {
 		t.Fatalf("installed version = %s", got)
+	}
+}
+
+func TestUpdateWithNewAccessNeedsConsent(t *testing.T) {
+	h := updatableSource(t, true)
+	ctx := context.Background()
+	var refused *ProtocolError
+	if err := h.UpdateSource(ctx, "fixture", "1.1.0", false); !errors.As(err, &refused) || refused.Code != "consent_required" || !strings.Contains(refused.Message, "https://media.example.com") {
+		t.Fatalf("err = %v", err)
+	}
+	if err := h.UpdateSource(ctx, "fixture", "1.1.0", true); err != nil {
+		t.Fatal(err)
+	}
+	if got := installedVersion(t, h); got != "1.1.0" {
+		t.Fatalf("installed version = %s", got)
+	}
+}
+
+func TestInstallRefusesAccessTheRegistryDoesNotList(t *testing.T) {
+	h := updatableSource(t, true)
+	h.mu.Lock()
+	pkg := &h.state.Registries[0].Document.Packages[0]
+	for i := range pkg.Versions {
+		pkg.Versions[i].MediaOrigins = nil
+	}
+	h.mu.Unlock()
+	if err := h.UpdateSource(context.Background(), "fixture", "1.1.0", false); err == nil {
+		t.Fatal("installed a package with undeclared origins")
 	}
 }
 

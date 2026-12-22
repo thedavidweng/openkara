@@ -904,7 +904,7 @@ func TestCrossRegistryOwnerBindingAndRegistryIDProtection(t *testing.T) {
 	if _, err := h.RefreshRegistries(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if err := h.UpdateSource(ctx, "music"); err != nil {
+	if err := h.UpdateSource(ctx, "music", "1.1.0", false); err != nil {
 		t.Fatalf("legitimate same-registry update failed: %v", err)
 	}
 	session, err = h.Session(ctx, "music")
@@ -1449,7 +1449,7 @@ export default {
 		if _, err := h.RefreshRegistries(ctx); err != nil {
 			t.Fatal(err)
 		}
-		if err := h.UpdateSource(ctx, "music"); err != nil {
+		if err := h.UpdateSource(ctx, "music", "1.1.0", false); err != nil {
 			t.Fatal(err)
 		}
 		releaseGate()
