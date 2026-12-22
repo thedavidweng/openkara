@@ -87,9 +87,10 @@ type Host struct {
 	// by source generation; it is a leaf lock never held across h.mu.
 	snapMu    sync.Mutex
 	snapshots map[string]instanceSnapshot
-	// refreshMu serializes registry refreshes, so an older snapshot never
-	// overwrites a newer refresh's result. Network work stays outside mu.
-	refreshMu          sync.Mutex
+	// refreshing holds a token while a registry refresh runs, so an older
+	// snapshot never overwrites a newer refresh's result. Network work stays
+	// outside mu.
+	refreshing         chan struct{}
 	dataRoot           string
 	http               HTTPDoer
 	mediaTransport     *http.Transport
@@ -123,7 +124,7 @@ func New(opts Options) (*Host, error) {
 	} else if standard, ok := opts.HTTP.(*http.Client); ok {
 		opts.HTTP = WrapSecureHTTPClient(standard, allowLoopback)
 	}
-	h := &Host{dataRoot: opts.DataRoot, http: opts.HTTP, mediaTransport: mediaTransport, credentials: opts.Credentials, loopback: opts.AllowLoopbackHTTP, runtimes: map[string]*pluginRuntime{}, sourceGenerations: map[string]uint64{}, snapshots: map[string]instanceSnapshot{}, signInChallenges: map[signInChallengeKey]signInChallengeRecord{}, installCancels: map[string]context.CancelFunc{}, installingPackages: map[string]installingPackage{}, installProgress: map[string]model.InstallProgress{}, failedInstalls: map[string]string{}}
+	h := &Host{refreshing: make(chan struct{}, 1), dataRoot: opts.DataRoot, http: opts.HTTP, mediaTransport: mediaTransport, credentials: opts.Credentials, loopback: opts.AllowLoopbackHTTP, runtimes: map[string]*pluginRuntime{}, sourceGenerations: map[string]uint64{}, snapshots: map[string]instanceSnapshot{}, signInChallenges: map[signInChallengeKey]signInChallengeRecord{}, installCancels: map[string]context.CancelFunc{}, installingPackages: map[string]installingPackage{}, installProgress: map[string]model.InstallProgress{}, failedInstalls: map[string]string{}}
 	for _, dir := range []string{"packages", "source-storage"} {
 		if err := os.MkdirAll(filepath.Join(opts.DataRoot, dir), 0o755); err != nil {
 			return nil, err

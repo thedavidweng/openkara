@@ -74,6 +74,7 @@ type Runtime struct {
 	cancel     context.CancelFunc
 	once       sync.Once
 	bgOnce     sync.Once
+	bg         sync.WaitGroup
 	library    *library.Service
 	audio      *audio.Engine
 	cdg        *cdg.Service
@@ -338,7 +339,7 @@ func (r *Runtime) StartDeferredServices() {
 			}()
 		}
 		if r.Services != nil && r.Services.SourceHost != nil {
-			go r.Services.SourceHost.Maintain(r.ctx)
+			r.bg.Go(func() { r.Services.SourceHost.Maintain(r.ctx) })
 		}
 		r.remote.TriggerSync()
 	})
@@ -350,6 +351,8 @@ func (r *Runtime) Close() error {
 		if r.cancel != nil {
 			r.cancel()
 		}
+		// Maintenance may still be writing to the data folder.
+		r.bg.Wait()
 		if r.phone != nil {
 			r.phone.Close()
 		}

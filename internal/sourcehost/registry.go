@@ -249,8 +249,12 @@ func (h *Host) RefreshRegistries(ctx context.Context) ([]model.SourceRegistry, e
 }
 
 func (h *Host) refreshRegistries(ctx context.Context, due func(registryEntry) bool) error {
-	h.refreshMu.Lock()
-	defer h.refreshMu.Unlock()
+	select {
+	case h.refreshing <- struct{}{}:
+		defer func() { <-h.refreshing }()
+	case <-ctx.Done():
+		return ctx.Err()
+	}
 	h.mu.RLock()
 	snapshot := make([]registryEntry, len(h.state.Registries))
 	for i, entry := range h.state.Registries {

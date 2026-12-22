@@ -10,6 +10,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -199,10 +200,10 @@ func TestKaraokeTimingMath(t *testing.T) {
 	if got := activeLyricLineIndex(lines, 9000); got != 2 {
 		t.Fatalf("last active=%d", got)
 	}
-	if got := wordTokenGap("hello", ptrString("world")); got != " " {
+	if got := wordTokenGap(model.LyricWord{Text: "hello"}, model.LyricWord{Text: "world"}); got != " " {
 		t.Fatalf("latin gap=%q", got)
 	}
-	if got := wordTokenGap("你", ptrString("好")); got != "" {
+	if got := wordTokenGap(model.LyricWord{Text: "你"}, model.LyricWord{Text: "好"}); got != "" {
 		t.Fatalf("cjk gap=%q", got)
 	}
 }
@@ -2204,5 +2205,22 @@ func TestLyricsStageOutlivesSongChanges(t *testing.T) {
 	setPlaying(store, "yt:b", 0, 10000)
 	if a == currentStageKey(store) {
 		t.Fatal("a new YouTube video should start the stage over")
+	}
+}
+
+func TestSingerTurnsLabelOnlyChangesBetweenSingers(t *testing.T) {
+	a, b := &model.LyricAgent{ID: "v1"}, &model.LyricAgent{ID: "v2"}
+	lines := func(agents ...*model.LyricAgent) []model.LyricLine {
+		out := make([]model.LyricLine, len(agents))
+		for i, agent := range agents {
+			out[i].Agent = agent
+		}
+		return out
+	}
+	if got := singerTurns(lines(a, a, a)); slices.Contains(got, true) {
+		t.Fatalf("one singer needs no labels: %v", got)
+	}
+	if got, want := singerTurns(lines(a, a, nil, a, b, b, a)), []bool{true, false, false, false, true, false, true}; !slices.Equal(got, want) {
+		t.Fatalf("turns = %v, want %v", got, want)
 	}
 }

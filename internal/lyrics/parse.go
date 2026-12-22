@@ -121,6 +121,15 @@ func ParseLRC(lrc string) ([]model.LyricLine, error) {
 	return out, nil
 }
 
+// markJoins finds the tokens that continue the word before them: no space
+// stands between the two in the source text.
+func markJoins(words []model.LyricWord) {
+	for i := 1; i < len(words); i++ {
+		left, right := words[i-1].Text, words[i].Text
+		words[i-1].JoinsNext = left != "" && right != "" && strings.TrimRightFunc(left, unicode.IsSpace) == left && strings.TrimLeftFunc(right, unicode.IsSpace) == right
+	}
+}
+
 func cloneWords(words []model.LyricWord) []model.LyricWord {
 	return append([]model.LyricWord(nil), words...)
 }
@@ -166,6 +175,7 @@ func ParseWordTokens(text string) (string, []model.LyricWord) {
 	if len(tokens) == 0 {
 		return plain.String(), nil
 	}
+	markJoins(tokens)
 	for i := range tokens {
 		if i+1 < len(tokens) {
 			tokens[i].EndMS = tokens[i+1].TimeMS
@@ -447,8 +457,12 @@ func scanLYSLine(content string) []model.LyricWord {
 		if end < len(content) && content[end] == ')' {
 			text += ")"
 		}
-		words = append(words, model.LyricWord{TimeMS: startMS, EndMS: startMS + durMS, Text: strings.TrimSpace(text)})
+		words = append(words, model.LyricWord{TimeMS: startMS, EndMS: startMS + durMS, Text: text})
 		pos = end
+	}
+	markJoins(words)
+	for i := range words {
+		words[i].Text = strings.TrimSpace(words[i].Text)
 	}
 	return words
 }
