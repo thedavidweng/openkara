@@ -5,6 +5,24 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [0.28.2](https://github.com/thedavidweng/openkara/compare/v0.28.1...v0.28.2) (2026-12-22)
+
+
+### Bug Fixes
+
+* **catalog:** title untagged streaming imports from the source ([#894](https://github.com/thedavidweng/openkara/issues/894)) ([63be51f](https://github.com/thedavidweng/openkara/commit/63be51fade3dc2d331f614aef98956c07af2431b))
+* **library:** list integrity issues newest first again ([#893](https://github.com/thedavidweng/openkara/issues/893)) ([96c6b0f](https://github.com/thedavidweng/openkara/commit/96c6b0fffe9ea74aeb113bd8774fa2d70df283cf))
+* **lyrics:** do not record missing lyrics when a source times out ([#895](https://github.com/thedavidweng/openkara/issues/895)) ([633edeb](https://github.com/thedavidweng/openkara/commit/633edebf11545dc1f9cee97bbc2102fe40e042c1))
+* **website:** match the vite alias to vite-plus 1.10.0 ([#892](https://github.com/thedavidweng/openkara/issues/892)) ([f8d4e13](https://github.com/thedavidweng/openkara/commit/f8d4e1364372121ae02584e71c51f311a1c3e2ae))
+
+
+### Performance
+
+* **catalog:** download streaming imports in parallel and commit in batches ([#891](https://github.com/thedavidweng/openkara/issues/891)) ([eb1ad6b](https://github.com/thedavidweng/openkara/commit/eb1ad6bfa6887852d062cfd7e714965aba577239))
+* **library:** parallelize unsorted integrity scan with relative index ([#884](https://github.com/thedavidweng/openkara/issues/884)) ([1228bb2](https://github.com/thedavidweng/openkara/commit/1228bb282e5a37613d7ace1af1a271d7f4d0164e))
+* **remote:** batch stem reconcile transactions and coalesce journal writes ([#885](https://github.com/thedavidweng/openkara/issues/885)) ([681f426](https://github.com/thedavidweng/openkara/commit/681f4264009f61d1934a3f2094674a09a7a9d1a8))
+* **ui:** decode and blur covers off the UI thread ([#890](https://github.com/thedavidweng/openkara/issues/890)) ([779ba69](https://github.com/thedavidweng/openkara/commit/779ba69892fcc003f05bcf87aaf9e39848e1f0ce))
+
 ## [0.28.1](https://github.com/thedavidweng/openkara/compare/v0.28.0...v0.28.1) (2026-12-22)
 
 
