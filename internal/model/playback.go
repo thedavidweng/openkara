@@ -38,9 +38,13 @@ type VideoMediaState struct {
 }
 
 type PlaybackSnapshot struct {
-	SongID              *string
-	Title               *string
-	Artist              *string
+	SongID *string
+	Title  *string
+	Artist *string
+	// ArtworkURL and Key describe a streamed song: its cover and the key it
+	// was recorded in.
+	ArtworkURL          *string
+	Key                 *string
 	TransportGeneration uint64
 	State               PlaybackState
 	IsPlaying           bool

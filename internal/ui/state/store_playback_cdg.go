@@ -3,6 +3,7 @@ package state
 import (
 	"context"
 	"errors"
+	"reflect"
 	"slices"
 
 	"github.com/thedavidweng/openkara/internal/cdg"
@@ -262,7 +263,10 @@ func (s *Store) setPlaybackState(snapshot model.PlaybackSnapshot) {
 				if snapshot.DurationMS != nil {
 					duration = int64(*snapshot.DurationMS)
 				}
-				s.CurrentSong.Set(&model.Song{Hash: songID, Title: snapshot.Title, Artist: snapshot.Artist, DurationMS: duration})
+				song := StreamedSong(songID, snapshot.Title, snapshot.Artist, snapshot.ArtworkURL, duration)
+				if !reflect.DeepEqual(song, s.CurrentSong.Peek()) {
+					s.CurrentSong.Set(song)
+				}
 			} else if current := s.CurrentSong.Peek(); current == nil || current.Hash != songID {
 				s.setCurrentSong(songID)
 			}

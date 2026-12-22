@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/binary"
+	"fmt"
 	"math"
 	"net/http"
 	"net/http/httptest"
@@ -1424,8 +1425,20 @@ func TestEngineMultitrackPreviewPlaysAndControlsDynamicStems(t *testing.T) {
 	}
 	players()[0].Pump(512)
 	written := players()[0].Written()
-	if len(written) == 0 || math.Abs(float64(written[len(written)-2]-0.6)) > 0.03 {
-		t.Fatalf("initial multitrack mix wrong len=%d last=%v", len(written), written[len(written)-2:])
+	if len(written) == 0 || math.Abs(float64(written[len(written)-2]-0.4)) > 0.03 {
+		t.Fatalf("the original singer should start muted, len=%d last=%v", len(written), written[len(written)-2:])
+	}
+	audible := false
+	if _, err := engine.SetPreviewStemState(context.Background(), "lead_vocal_0", nil, &audible); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := engine.Seek(context.Background(), 0); err != nil {
+		t.Fatal(err)
+	}
+	players()[0].Pump(2600)
+	written = players()[0].Written()
+	if math.Abs(float64(written[len(written)-2]-0.6)) > 0.04 {
+		t.Fatalf("unmuted lead missing from the mix: %v", written[len(written)-2:])
 	}
 	zero := float32(0)
 	snapshot, err = engine.SetPreviewStemState(context.Background(), "lead_vocal_0", &zero, nil)
@@ -1450,6 +1463,63 @@ func TestEngineMultitrackPreviewPlaysAndControlsDynamicStems(t *testing.T) {
 	}
 	if !snapshot.PreviewStems[0].Muted {
 		t.Fatalf("stem mute did not update: %+v", snapshot.PreviewStems)
+	}
+}
+
+func TestLeadVocalMixCarriesToTheNextSongButNotFromADuet(t *testing.T) {
+	factory, _ := NewHeadlessPlayerFactory()
+	pcm := constantPCM(4800, 0.2, 0.2)
+	pcm.SampleRate = 48000
+	stem := wavBytesForTest(t, pcm)
+	size := uint64(len(stem))
+	container := buildKitMuxV1(map[uint8][]byte{2: stem, 3: stem, 4: stem}, 97)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write(container) }))
+	defer server.Close()
+	engine := NewEngine(MapSongResolver{}, WithPlayerFactory(factory), loopbackTestMediaClient(server))
+	defer engine.Close()
+	play := func(roles ...model.PreviewStemRole) []model.PreviewStemChannel {
+		t.Helper()
+		preview := model.StreamingPreview{SourceID: "source", RemoteTrackID: "track", ArtworkURL: "openkara-artwork://cover", DurationMs: 100,
+			Multitrack: &model.ResolvedMultitrack{Container: model.PreviewContainer{Format: "kit_mux_v1", URL: server.URL}}}
+		for i, role := range roles {
+			preview.Multitrack.Stems = append(preview.Multitrack.Stems, model.PreviewStemSpec{ID: fmt.Sprint("stem", i), EntryID: uint8(i + 2), Role: role, FileExtension: "wav", SizeBytes: size})
+		}
+		if err := engine.PlayStream(context.Background(), preview); err != nil {
+			t.Fatal(err)
+		}
+		snapshot, err := engine.Snapshot(context.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if snapshot.ArtworkURL == nil || *snapshot.ArtworkURL != preview.ArtworkURL {
+			t.Fatalf("cover missing from the snapshot: %v", snapshot.ArtworkURL)
+		}
+		return snapshot.PreviewStems
+	}
+	set := func(id string, volume float32, muted bool) {
+		t.Helper()
+		if _, err := engine.SetPreviewStemState(context.Background(), id, &volume, &muted); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const lead, other, backing = model.PreviewStemRoleLeadVocal, model.PreviewStemRoleAccompaniment, model.PreviewStemRoleBackingVocal
+	if stems := play(other, lead, lead); !stems[1].Muted || !stems[2].Muted || stems[0].Muted {
+		t.Fatalf("both leads of a duet should start muted: %+v", stems)
+	}
+	set("stem1", 1, false)
+	if stems := play(other, lead, backing); !stems[1].Muted {
+		t.Fatalf("one half of a duet changed the next song: %+v", stems)
+	}
+	set("stem1", 0.4, false)
+	if stems := play(other, lead, backing); stems[1].Muted || stems[1].Volume != 0.4 || stems[2].Volume != 1 {
+		t.Fatalf("lead vocal level did not carry over: %+v", stems)
+	}
+	snapshot, err := engine.SetVolume(context.Background(), 0.5)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := snapshot.PreviewStems[1].Volume; got != 0.4 {
+		t.Fatalf("master volume changed the lead vocal to %v", got)
 	}
 }
 

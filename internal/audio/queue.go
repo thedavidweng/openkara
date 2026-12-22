@@ -593,10 +593,19 @@ func (e *Engine) mediaForPreview(ctx context.Context, preview model.StreamingPre
 		preview = fresh
 		refreshed = true
 	}
+	decode := e.decodeStreamingPreview
 	if preview.Multitrack != nil {
-		return e.decodeMultitrackPreview(ctx, preview, !refreshed)
+		decode = e.decodeMultitrackPreview
 	}
-	return e.decodeStreamingPreview(ctx, preview, !refreshed)
+	media, err := decode(ctx, preview, !refreshed)
+	if err != nil {
+		return nil, err
+	}
+	media.key = preview.Key
+	if preview.ArtworkURL != "" {
+		media.artworkURL = &preview.ArtworkURL
+	}
+	return media, nil
 }
 
 func (e *Engine) PlayStream(ctx context.Context, preview model.StreamingPreview) error {

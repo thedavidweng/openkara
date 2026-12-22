@@ -182,8 +182,6 @@ type Store struct {
 	StreamingSources                                                 *ui.Signal[[]model.StreamingSource]
 	SourceReplacementNotice                                          *ui.Signal[[]model.RetiredSource]
 	StreamingSessions                                                *ui.Signal[map[string]model.StreamingSession]
-	StreamingTracks                                                  *ui.Signal[[]model.StreamingTrack]
-	StreamingPlaylists                                               *ui.Signal[[]model.StreamingPlaylist]
 	StreamingImport                                                  *ui.Signal[*StreamingImportState]
 	ActiveSignInChallenge                                            *ui.Signal[*model.SignInChallenge]
 	ActiveYoutubeURL, PendingRegistryURL, PendingInvalidRegistryLink *ui.Signal[string]
@@ -342,8 +340,7 @@ func newStore(services *app.Services, post MainThreadPoster, watchers bool, syst
 
 		StreamingSources: dataSignal[[]model.StreamingSource](nil), SourceReplacementNotice: dataSignal[[]model.RetiredSource](nil),
 		StreamingSessions: dataSignal(map[string]model.StreamingSession{}),
-		StreamingTracks:   dataSignal[[]model.StreamingTrack](nil), StreamingPlaylists: dataSignal[[]model.StreamingPlaylist](nil),
-		StreamingImport: dataSignal[*StreamingImportState](nil), ActiveSignInChallenge: dataSignal[*model.SignInChallenge](nil),
+		StreamingImport:   dataSignal[*StreamingImportState](nil), ActiveSignInChallenge: dataSignal[*model.SignInChallenge](nil),
 		ActiveYoutubeURL: ui.NewSignal(""), PendingRegistryURL: ui.NewSignal(""), PendingInvalidRegistryLink: ui.NewSignal(""),
 
 		RemoteLibraries: dataSignal[[]model.RegisteredLibrary](nil), RemoteCacheStats: ui.NewSignal(model.RemoteCacheStats{}),

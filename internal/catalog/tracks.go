@@ -19,7 +19,11 @@ type pluginTrack struct {
 	Refusal    *struct {
 		Reason string `json:"reason"`
 	} `json:"refusal"`
-	ISRC *string `json:"isrc"`
+	ISRC        *string `json:"isrc"`
+	Key         *string `json:"key"`
+	ReleaseYear *uint32 `json:"release_year"`
+	Singers     *uint32 `json:"singers"`
+	Liked       *bool   `json:"liked"`
 }
 
 type resourceDescriptor struct {
@@ -41,6 +45,7 @@ type pluginPlaylist struct {
 	UpdatedAtMS *uint64             `json:"updated_at_ms"`
 	Artwork     *resourceDescriptor `json:"artwork"`
 	TrackCount  *uint32             `json:"track_count"`
+	Section     string              `json:"section"`
 }
 
 func normalizeISRC(raw string) *string {
@@ -88,7 +93,7 @@ func (s *Service) convertTrack(sourceID string, track pluginTrack) (model.Stream
 	} else {
 		artist = strings.Join(track.Artists, ", ")
 	}
-	out := model.StreamingTrack{SourceID: sourceID, RemoteTrackID: track.ID, Title: track.Title, Artist: artist, Album: track.Album, DurationMS: track.DurationMS, CoverURL: s.artworkURL(sourceID, track.Artwork)}
+	out := model.StreamingTrack{SourceID: sourceID, RemoteTrackID: track.ID, Title: track.Title, Artist: artist, Album: track.Album, DurationMS: track.DurationMS, CoverURL: s.artworkURL(sourceID, track.Artwork), Key: track.Key, ReleaseYear: track.ReleaseYear, Singers: track.Singers, Liked: track.Liked}
 	if track.ISRC != nil {
 		out.ISRC = normalizeISRC(*track.ISRC)
 	}
@@ -281,8 +286,31 @@ func (s *Service) Search(ctx context.Context, sourceID, query string, cursor *st
 	return s.trackPage(ctx, sourceID, "search", map[string]any{"query": query, "cursor": cursor})
 }
 
+// SimilarTracks lists songs the source considers close to one track.
+func (s *Service) SimilarTracks(ctx context.Context, sourceID, remoteTrackID string, cursor *string) (model.StreamingTrackListing, error) {
+	return s.trackPage(ctx, sourceID, "similar_tracks", map[string]any{"track_id": remoteTrackID, "cursor": cursor})
+}
+
+// SetTrackLiked adds a track to the user's liked songs at the source, or
+// removes it.
+func (s *Service) SetTrackLiked(ctx context.Context, sourceID, remoteTrackID string, liked bool) error {
+	var result struct{}
+	return s.source.CallSource(ctx, sourceID, "tracks.like", map[string]any{"track_id": remoteTrackID, "liked": liked}, &result)
+}
+
+// Artwork returns the image behind a cover URL this service gave out.
+func (s *Service) Artwork(ctx context.Context, artworkURL string) ([]byte, error) {
+	data, _, err := s.artwork.Load(ctx, artworkURL)
+	return data, err
+}
+
+// CachedArtwork returns the image behind a cover URL when it is on disk.
+func (s *Service) CachedArtwork(artworkURL string) []byte {
+	return s.artwork.cached(artworkURL)
+}
+
 func (s *Service) playlistModel(sourceID string, item pluginPlaylist) model.StreamingPlaylist {
-	return model.StreamingPlaylist{SourceID: sourceID, RemoteID: item.ID, Name: item.Name, TrackCount: item.TrackCount, CoverURL: s.artworkURL(sourceID, item.Artwork)}
+	return model.StreamingPlaylist{SourceID: sourceID, RemoteID: item.ID, Name: item.Name, Description: item.Description, TrackCount: item.TrackCount, CoverURL: s.artworkURL(sourceID, item.Artwork), Section: item.Section}
 }
 
 func (s *Service) ListPlaylists(ctx context.Context, sourceID string, cursor *string) (model.StreamingPlaylistListing, error) {

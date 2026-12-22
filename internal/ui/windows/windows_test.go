@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
+	"fmt"
 	"math"
 	"net/http"
 	"net/http/httptest"
@@ -91,10 +92,12 @@ type fakeSource struct {
 	previewCalls  chan [2]string
 	err           error
 	mediaURL      string
+	playlists     []map[string]any
+	likeErr       error
 }
 
 func newFakeSource() *fakeSource {
-	return &fakeSource{browseCalled: make(chan struct{}, 4), searchQueries: make(chan string, 8), previewCalls: make(chan [2]string, 4)}
+	return &fakeSource{browseCalled: make(chan struct{}, 4), searchQueries: make(chan string, 8), previewCalls: make(chan [2]string, 4), playlists: []map[string]any{{"id": "playlist", "name": "Karaoke Mix"}}}
 }
 
 func pluginTrack(id, title, artist string) map[string]any {
@@ -116,9 +119,13 @@ func (f *fakeSource) CallSource(_ context.Context, sourceID, method string, para
 		}
 		payload = map[string]any{"items": []map[string]any{pluginTrack("remote 2", "Streaming Hit", "Remote Artist")}}
 	case "playlists":
-		payload = map[string]any{"items": []map[string]any{{"id": "playlist", "name": "Karaoke Mix"}}}
+		payload = map[string]any{"items": f.playlists}
+	case "similar_tracks":
+		payload = map[string]any{"items": []map[string]any{pluginTrack("remote 2", "Streaming Hit", "Remote Artist")}}
+	case "tracks.like":
+		return f.likeErr
 	case "playlist.tracks":
-		payload = map[string]any{"playlist": map[string]any{"id": "playlist", "name": "Karaoke Mix"}, "items": []map[string]any{pluginTrack("remote 1", "Song One", "Artist One")}}
+		payload = map[string]any{"playlist": map[string]any{"id": params.(map[string]any)["playlist_id"], "name": "Karaoke Mix"}, "items": []map[string]any{pluginTrack("remote 1", "Song One", "Artist One")}}
 	case "tracks.get":
 		items := []map[string]any{}
 		available := map[string]map[string]any{
@@ -313,24 +320,20 @@ func TestStreamingTrackContextMenuPlaysPreviewAndImports(t *testing.T) {
 	source := streamingTestSource()
 	store.StreamingSources.Set([]model.StreamingSource{source})
 	store.StreamingSessions.Set(map[string]model.StreamingSession{source.SourceID: {SourceID: source.SourceID, SignedIn: true}})
-	store.StreamingTracks.Set([]model.StreamingTrack{track})
+	tracks := ui.NewSignalFunc([]model.StreamingTrack{track}, nil)
 	selected := ui.NewSet[string]()
 	importCalls := make(chan string, 1)
 	tester := ui.NewTester(func() {
-		streamingTrackList(store, streamingTheme(store), selected, ui.NewScrollState(), func(sourceID string, remoteIDs []string) {
-			if len(remoteIDs) > 0 {
-				importCalls <- sourceID + ":" + remoteIDs[0]
-			}
-		}, true)
+		streamingTrackList(store, streamingTheme(store), tracks, ui.NewScrollState(), trackActions{selected: selected, importTracks: func(ids []string) { importCalls <- ids[0] }}, func() float32 { return 800 })
 	}, 800, 300)
 	tester.Frame()
 
-	access, ok := tester.AccessByRole(ui.RoleButton, "Online preview")
+	access, ok := tester.AccessByRole(ui.RoleButton, "Play")
 	if !ok || !access.Focusable {
-		t.Fatalf("explicit Online preview row action missing or unfocusable: %+v", access)
+		t.Fatalf("explicit Play row action missing or unfocusable: %+v", access)
 	}
-	if err := tester.Click("Online preview"); err != nil {
-		t.Fatalf("click explicit Online preview action: %v", err)
+	if err := tester.Click("Play"); err != nil {
+		t.Fatalf("click explicit Play action: %v", err)
 	}
 	select {
 	case got := <-caller.previewCalls:
@@ -356,10 +359,10 @@ func TestStreamingTrackContextMenuPlaysPreviewAndImports(t *testing.T) {
 	if err := tester.RightClick("Song One"); err != nil {
 		t.Fatalf("right-click streaming track: %v", err)
 	}
-	if got := tester.Menu(); !slices.Equal(got, []string{"Online preview", "Play Next", "Add to Queue", "Import to sing"}) {
+	if got := tester.Menu(); !slices.Equal(got, []string{"Play", "Play Next", "Add to Queue", "Import to sing"}) {
 		t.Fatalf("streaming track menu = %v", got)
 	}
-	if err := tester.ChooseMenuItem("Online preview"); err != nil {
+	if err := tester.ChooseMenuItem("Play"); err != nil {
 		t.Fatalf("choose preview item: %v", err)
 	}
 	select {
@@ -379,7 +382,7 @@ func TestStreamingTrackContextMenuPlaysPreviewAndImports(t *testing.T) {
 	}
 	select {
 	case got := <-importCalls:
-		if got != "source:remote 1" {
+		if got != "remote 1" {
 			t.Fatalf("import call = %q", got)
 		}
 	case <-time.After(2 * time.Second):
@@ -397,7 +400,7 @@ func TestStreamingBrowserLoadFailureHidesTechnicalError(t *testing.T) {
 	store.ActiveStreamingSourceID.Set(source.SourceID)
 	store.StreamingSessions.Set(map[string]model.StreamingSession{source.SourceID: {SourceID: source.SourceID, SignedIn: true}})
 	manager := NewSignInManager(store)
-	tester := ui.NewTester(func() { StreamingBrowser(store, manager) }, 900, 700)
+	tester := ui.NewTester(func() { StreamingBrowser(store, manager, SourceBrowsers{}) }, 900, 700)
 	defer tester.Close()
 	tester.Frame()
 	waitForQueued(t, poster)
@@ -411,57 +414,61 @@ func TestStreamingBrowserLoadFailureHidesTechnicalError(t *testing.T) {
 	}
 }
 
-func TestStreamingBrowserTabsTracksAndSelection(t *testing.T) {
+func newBrowserTester(t *testing.T, source model.StreamingSource, playlists ...map[string]any) (*ui.Tester, *fakeSource, *appstate.Store, func()) {
+	t.Helper()
 	catalogService, caller := newTestCatalog(t)
+	if len(playlists) != 0 {
+		caller.playlists = playlists
+	}
 	store, poster := newTestStore(&app.Services{Catalog: catalogService})
-	source := streamingTestSource()
 	store.StreamingSources.Set([]model.StreamingSource{source})
 	store.ActiveStreamingSourceID.Set(source.SourceID)
 	store.StreamingSessions.Set(map[string]model.StreamingSession{source.SourceID: {SourceID: source.SourceID, SignedIn: true}})
-	manager := NewSignInManager(store)
-	tester := ui.NewTester(func() { StreamingBrowser(store, manager) }, 900, 700)
-	tester.Frame()
-	select {
-	case <-caller.browseCalled:
-	case <-time.After(2 * time.Second):
-		t.Fatal("catalog browse was not requested")
+	manager, kept := NewSignInManager(store), SourceBrowsers{}
+	tester := ui.NewTester(func() { StreamingBrowser(store, manager, kept) }, 900, 700)
+	t.Cleanup(tester.Close)
+	settle := func() {
+		tester.Frame()
+		waitForQueued(t, poster)
+		poster.drain()
+		tester.Frame()
 	}
-	waitForQueued(t, poster)
-	poster.drain()
-	tester.Frame()
-	for _, text := range []string{"Liked songs", "Playlists", "Song One", "Artist One"} {
+	settle()
+	return tester, caller, store, settle
+}
+
+func wantTexts(t *testing.T, tester *ui.Tester, texts ...string) {
+	t.Helper()
+	for _, text := range texts {
 		if !tester.HasText(text) {
-			t.Fatalf("browser missing %q; texts: %q", text, tester.Texts())
+			t.Fatalf("missing %q; texts: %q", text, tester.Texts())
 		}
 	}
-	if err := tester.Click("Song One"); err != nil {
-		t.Fatalf("select track: %v", err)
+}
+
+func click(t *testing.T, tester *ui.Tester, label string) {
+	t.Helper()
+	if err := tester.Click(label); err != nil {
+		t.Fatal(err)
 	}
 	tester.Frame()
-	if !tester.HasText("Import 1 selected") {
-		t.Fatalf("selection import action missing; texts: %q", tester.Texts())
-	}
-	if err := tester.Click("Playlists"); err != nil {
-		t.Fatalf("open playlists tab: %v", err)
-	}
-	tester.Frame()
-	waitForQueued(t, poster)
-	poster.drain()
-	tester.Frame()
-	if !tester.HasText("Karaoke Mix") {
-		t.Fatalf("playlist grid missing playlist; texts: %q", tester.Texts())
-	}
-	if err := tester.Click("Karaoke Mix"); err != nil {
-		t.Fatalf("open playlist detail: %v", err)
-	}
-	tester.Frame()
-	waitForQueued(t, poster)
-	poster.drain()
-	tester.Frame()
-	for _, text := range []string{"Back", "Import playlist", "Song One"} {
-		if !tester.HasText(text) {
-			t.Fatalf("playlist detail missing %q; texts: %q", text, tester.Texts())
-		}
+}
+
+func TestStreamingBrowserTabsTracksAndSelection(t *testing.T) {
+	tester, _, _, settle := newBrowserTester(t, streamingTestSource())
+	wantTexts(t, tester, "Liked songs", "Playlists", "Karaoke Mix")
+	click(t, tester, "Karaoke Mix")
+	settle()
+	wantTexts(t, tester, "Import playlist", "Song One", "Artist One")
+	click(t, tester, "Song One")
+	wantTexts(t, tester, "Import 1 selected")
+	click(t, tester, "Back")
+	wantTexts(t, tester, "Karaoke Mix", "Liked songs")
+	click(t, tester, "Liked songs")
+	settle()
+	wantTexts(t, tester, "Song One")
+	if tester.HasText("Import 1 selected") {
+		t.Fatal("selection survived leaving the page")
 	}
 	if got := tester.Untracked(); len(got) != 0 {
 		t.Fatalf("untracked streaming browser reads: %v", got)
@@ -469,7 +476,93 @@ func TestStreamingBrowserTabsTracksAndSelection(t *testing.T) {
 	if got := tester.OwnedWrites(); len(got) != 0 {
 		t.Fatalf("owned streaming browser writes: %v", got)
 	}
-	tester.Close()
+}
+
+func TestStreamingBrowserSectionsLikesAndSimilarSongs(t *testing.T) {
+	source := streamingPreviewOnlyTestSource()
+	source.Manifest.Capabilities = append(source.Manifest.Capabilities, "similar_tracks", "like_tracks")
+	playlists := []map[string]any{{"id": "mine", "name": "My Set", "section": "personal"}, {"id": "x", "name": "Unsorted", "track_count": 1}}
+	for i := range 9 {
+		playlists = append(playlists, map[string]any{"id": fmt.Sprint("g", i), "name": fmt.Sprint("Genre ", i), "section": "genres"})
+	}
+	tester, caller, store, settle := newBrowserTester(t, source, playlists...)
+	caller.likeErr = errors.New("offline")
+	wantTexts(t, tester, "My playlists", "My Set", "Genres", "Genre 0", "More playlists", "Unsorted", "1 song")
+	if tester.HasText("Genre 8") || tester.HasText("Charts") {
+		t.Fatalf("a section shows more than its first row, or an empty section shows: %q", tester.Texts())
+	}
+	click(t, tester, "Show all: Genres")
+	wantTexts(t, tester, "Genre 0", "Genre 8")
+	if tester.HasText("My Set") {
+		t.Fatal("another section shows inside Genres")
+	}
+	click(t, tester, "Back")
+	click(t, tester, "My Set")
+	settle()
+	click(t, tester, "Add to liked songs")
+	settle()
+	if _, ok := tester.AccessByRole(ui.RoleButton, "Add to liked songs"); !ok {
+		t.Fatal("a failed change still shows the song as liked")
+	}
+	caller.likeErr = nil
+	click(t, tester, "Add to liked songs")
+	settle()
+	if _, ok := tester.AccessByRole(ui.RoleButton, "Remove from liked songs"); !ok {
+		t.Fatal("liked song does not show as liked")
+	}
+	if err := tester.RightClick("Song One"); err != nil {
+		t.Fatal(err)
+	}
+	if err := tester.ChooseMenuItem("Show similar songs"); err != nil {
+		t.Fatal(err)
+	}
+	settle()
+	wantTexts(t, tester, "Similar to “Song One”", "Streaming Hit")
+	click(t, tester, "Back")
+	wantTexts(t, tester, "Song One")
+
+	store.StreamingSources.Set(nil)
+	tester.Frame()
+	store.StreamingSources.Set([]model.StreamingSource{source})
+	tester.Frame()
+	wantTexts(t, tester, "My Set", "Song One")
+	other := "Other account"
+	store.StreamingSources.Set(nil)
+	tester.Frame()
+	store.StreamingSessions.Set(map[string]model.StreamingSession{source.SourceID: {SourceID: source.SourceID, SignedIn: true, DisplayName: &other}})
+	store.StreamingSources.Set([]model.StreamingSource{source})
+	settle()
+	if tester.HasText("Song One") {
+		t.Fatal("another account opens on the last account's page")
+	}
+}
+
+func TestStreamingBrowserSearchCoversAndRestoresThePage(t *testing.T) {
+	tester, caller, _, settle := newBrowserTester(t, streamingTestSource())
+	if err := tester.Focus("Search Test Source"); err != nil {
+		t.Fatal(err)
+	}
+	tester.Type("hit")
+	settle()
+	if got := <-caller.searchQueries; got != "hit" {
+		t.Fatalf("searched for %q", got)
+	}
+	settleText := func(want string) {
+		for range 100 {
+			tester.Frame()
+			if tester.HasText(want) {
+				return
+			}
+			settle()
+		}
+		t.Fatalf("missing %q; texts: %q", want, tester.Texts())
+	}
+	settleText("Streaming Hit")
+	click(t, tester, "Back")
+	wantTexts(t, tester, "Karaoke Mix")
+	if len(caller.searchQueries) != 0 {
+		t.Fatal("typing searched more than once")
+	}
 }
 
 func TestGlobalSearchViewGroupsLocalResults(t *testing.T) {
@@ -835,19 +928,6 @@ func TestAudienceArrowKeysAdjustVolume(t *testing.T) {
 	})
 }
 
-func TestStreamingSearchHeaderHasNoReactiveWrites(t *testing.T) {
-	store, _ := newTestStore(nil)
-	tester := ui.NewTester(func() { searchStreamingHeader(store, streamingTheme(store)) }, 400, 80)
-	defer tester.Close()
-	tester.Frame()
-	if got := tester.OwnedWrites(); len(got) != 0 {
-		t.Fatalf("owned signal writes in streaming search header: %v", got)
-	}
-	if got := tester.Untracked(); len(got) != 0 {
-		t.Fatalf("untracked signal reads in streaming search header: %v", got)
-	}
-}
-
 func TestStreamingImportBarHasNoReactiveInvariantWarnings(t *testing.T) {
 	store, _ := newTestStore(nil)
 	store.StreamingImport.Set(&appstate.StreamingImportState{SourceID: "source", JobID: "job", Active: true, Completed: 1, Total: 2})
@@ -871,9 +951,9 @@ func TestStreamingTrackQueueActionsPreviewOnlySource(t *testing.T) {
 	first := model.StreamingTrack{SourceID: "source", RemoteTrackID: "remote 1", Title: "Song One", Artist: "Artist One"}
 	second := model.StreamingTrack{SourceID: "source", RemoteTrackID: "remote 2", Title: "Song Two", Artist: "Artist Two"}
 	refused := model.StreamingTrack{SourceID: "source", RemoteTrackID: "remote refused", Title: "Refused Song", Artist: "Artist", Refusal: &model.ImportRefusal{Reason: model.ImportRefusalNoPlayRights, Title: "Refused Song", Artist: "Artist"}}
-	store.StreamingTracks.Set([]model.StreamingTrack{first, second, refused})
+	tracks := ui.NewSignalFunc([]model.StreamingTrack{first, second, refused}, nil)
 	tester := ui.NewTester(func() {
-		streamingTrackList(store, streamingTheme(store), ui.NewSet[string](), ui.NewScrollState(), func(string, []string) {}, false)
+		streamingTrackList(store, streamingTheme(store), tracks, ui.NewScrollState(), trackActions{selected: ui.NewSet[string]()}, func() float32 { return 800 })
 	}, 800, 300)
 	defer tester.Close()
 	tester.Frame()
@@ -911,7 +991,7 @@ func TestStreamingTrackQueueActionsPreviewOnlySource(t *testing.T) {
 	if err := tester.RightClick("Song Two"); err != nil {
 		t.Fatalf("right-click second streaming track: %v", err)
 	}
-	if got := tester.Menu(); !slices.Equal(got, []string{"Online preview", "Play Next", "Add to Queue"}) {
+	if got := tester.Menu(); !slices.Equal(got, []string{"Play", "Play Next", "Add to Queue"}) {
 		t.Fatalf("preview-only streaming track menu = %v", got)
 	}
 	if err := tester.ChooseMenuItem("Play Next"); err != nil {
@@ -926,10 +1006,10 @@ func TestStreamingTrackQueueActionsPreviewOnlySource(t *testing.T) {
 	if err := tester.RightClick("Refused Song"); err != nil {
 		t.Fatalf("right-click refused streaming track: %v", err)
 	}
-	if got := tester.Menu(); !slices.Equal(got, []string{"Online preview"}) {
+	if got := tester.Menu(); !slices.Equal(got, []string{"Play"}) {
 		t.Fatalf("refused streaming track menu = %v", got)
 	}
-	if err := tester.ChooseMenuItem("Online preview"); err != nil {
+	if err := tester.ChooseMenuItem("Play"); err != nil {
 		t.Fatalf("choose refused preview: %v", err)
 	}
 	waitForQueued(t, poster)
@@ -977,7 +1057,7 @@ func TestGlobalSearchStreamingRowsExposeQueueActions(t *testing.T) {
 	if len(labels) == 0 {
 		labels = tester.Texts()
 	}
-	for _, want := range []string{"Online preview", "Play Next", "Add to Queue"} {
+	for _, want := range []string{"Play", "Play Next", "Add to Queue"} {
 		if !slices.Contains(labels, want) {
 			t.Fatalf("global-search stream menu missing %q in %v", want, labels)
 		}
@@ -1093,9 +1173,9 @@ func TestStreamingQueueIntegrationAdvancesAcrossPreviewOnlyTracks(t *testing.T) 
 	store.StreamingSessions.Set(map[string]model.StreamingSession{source.SourceID: {SourceID: source.SourceID, SignedIn: true}})
 	first := model.StreamingTrack{SourceID: "source", RemoteTrackID: "remote 1", Title: "Song One", Artist: "Artist One"}
 	second := model.StreamingTrack{SourceID: "source", RemoteTrackID: "remote 2", Title: "Streaming Hit", Artist: "Remote Artist"}
-	store.StreamingTracks.Set([]model.StreamingTrack{first, second})
+	tracks := ui.NewSignalFunc([]model.StreamingTrack{first, second}, nil)
 	tester := ui.NewTester(func() {
-		streamingTrackList(store, streamingTheme(store), ui.NewSet[string](), ui.NewScrollState(), func(string, []string) {}, false)
+		streamingTrackList(store, streamingTheme(store), tracks, ui.NewScrollState(), trackActions{selected: ui.NewSet[string]()}, func() float32 { return 800 })
 	}, 800, 300)
 	defer tester.Close()
 	tester.Frame()

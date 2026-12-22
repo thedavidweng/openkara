@@ -119,16 +119,9 @@ func ambientCoverBitmap(store *appstate.Store, song *model.Song) *ui.Bitmap {
 	}
 	songCopy := *song
 	store.Run("Blur cover art", func(ctx context.Context) error {
-		data := appstate.CoverBytesFromSong(store, &songCopy, model.CoverArtPreview)
-		if len(data) == 0 && store.Services != nil && store.Services.Library != nil {
-			var err error
-			data, err = store.Services.Library.CoverArt(ctx, songCopy.Hash, model.CoverArtPreview)
-			if err != nil {
-				return err
-			}
-		}
-		if len(data) == 0 {
-			return nil
+		data, err := appstate.LoadCoverBytes(ctx, store, &songCopy, model.CoverArtPreview)
+		if err != nil || len(data) == 0 {
+			return err
 		}
 		bitmap := appstate.DoCoverWork(func() *ui.Bitmap { return renderAmbientBitmapFn(data) })
 		if bitmap == nil {

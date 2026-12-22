@@ -11,7 +11,11 @@ var pluralKey = regexp.MustCompile(`^(.*)_(zero|one|two|few|many|other)$`)
 var placeholderPattern = regexp.MustCompile(`\{\{[^{}]+\}\}`)
 
 var englishInvariantKeys = map[string]bool{
-	"app.name": true,
+	"catalog.streaming.playlists":                  true,
+	"catalog.streaming.sections.charts":            true,
+	"catalog.streaming.sections.genres":            true,
+	"catalog.streaming.duet":                       true,
+	"app.name":                                     true,
 	"settings.library.remoteLibraryDisplayName":    true,
 	"settings.onlineSources.youtube":               true,
 	"setup.remoteProvider.dropbox.title":           true,

@@ -76,7 +76,7 @@ func (s *Service) Preview(ctx context.Context, sourceID, remoteTrackID string) (
 		}
 		media = resolution.Media
 	}
-	preview := model.StreamingPreview{SourceID: sourceID, RemoteTrackID: remoteTrackID, Title: track.Title, Artist: track.Artist, Headers: map[string]string{}, Multitrack: multitrack}
+	preview := model.StreamingPreview{SourceID: sourceID, RemoteTrackID: remoteTrackID, Title: track.Title, Artist: track.Artist, Headers: map[string]string{}, Multitrack: multitrack, Key: track.Key}
 	if media != nil {
 		preview.StreamURL = media.URL
 		preview.ExpiresAtMs = previewExpiry(media.ExpiresAt)

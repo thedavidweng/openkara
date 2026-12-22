@@ -229,6 +229,8 @@ const (
 	IconDownload     IconName = "download"
 	IconWarning      IconName = "warning"
 	IconInfo         IconName = "info"
+	IconHeart        IconName = "heart"
+	IconHeartFilled  IconName = "heart_filled"
 )
 
 func svg(body string) *ui.SVG {
@@ -236,6 +238,8 @@ func svg(body string) *ui.SVG {
 }
 
 var iconSet = map[IconName]*ui.SVG{
+	IconHeart:        svg(`<path d="M12 20.5C7 16.8 3 13.2 3 9a5 5 0 0 1 9-3 5 5 0 0 1 9 3c0 4.200-4 7.800-9 11.500z"/>`),
+	IconHeartFilled:  svg(`<path d="M12 20.5C7 16.8 3 13.2 3 9a5 5 0 0 1 9-3 5 5 0 0 1 9 3c0 4.200-4 7.800-9 11.500z" fill="currentColor"/>`),
 	IconPlay:         svg(`<path d="M8 5v14l11-7z" fill="currentColor" stroke="none"/>`),
 	IconPause:        svg(`<rect x="6" y="5" width="4" height="14" rx="1" fill="currentColor" stroke="none"/><rect x="14" y="5" width="4" height="14" rx="1" fill="currentColor" stroke="none"/>`),
 	IconNext:         svg(`<path d="M5 5v14l9-7z" fill="currentColor" stroke="none"/><path d="M16 5v14"/>`),

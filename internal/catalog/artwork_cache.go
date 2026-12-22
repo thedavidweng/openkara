@@ -98,6 +98,15 @@ func ParseArtworkURL(rawurl string) (string, bool) {
 	return u.Host, true
 }
 
+func (c *ArtworkCache) cached(artworkURL string) []byte {
+	k, ok := ParseArtworkURL(artworkURL)
+	if !ok {
+		return nil
+	}
+	data, _ := os.ReadFile(filepath.Join(c.dir, k+".img"))
+	return data
+}
+
 func (c *ArtworkCache) Load(ctx context.Context, artworkURL string) ([]byte, string, error) {
 	k, ok := ParseArtworkURL(artworkURL)
 	if !ok {
