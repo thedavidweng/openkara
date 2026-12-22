@@ -50,35 +50,20 @@ They do not write lyrics or negative-cache entries to the library.
 #### Multitrack Online Preview
 
 A `kind: "multitrack"` resolution with `container.format: "kit_mux_v1"` plays
-as dynamic preview stems. One sequential ranged GET reads the container. Only
-one connection is open at a time. The demuxer writes each declared stem to
-`<app_data>/preview-cache/mux-<request_id>/`. It validates other entries and
-discards them. Each stem has its own Symphonia decoder. A new preview never
-deletes the directory of another preview. The host removes directories that
-an earlier process left once, before the first multitrack session.
+as dynamic preview stems. The host downloads the complete container with
+sequential ranged GETs of at most 4 MiB, writes each declared stem to its own
+temporary file, and then starts playback. It validates other entries and
+discards them. Each stem has its own decoder.
 
-All stems use one lockstep clock (ADR 0006). If one stem is below low water,
-all stems output silence and no stem advances. Each ring uses half its capacity
-as high water and one fortieth as low water. A pending seek or flush keeps all
-stems silent until every decoder discards old frames and fills its ring again.
+All stems use one lockstep clock (ADR 0006).
 
-Ogg stems start before the final pages arrive. Before a stem is complete, a seek
-can reopen the source and decode packets from the start to the exact target
-frame. A seek inside downloaded bytes needs no network request. A seek past the
-download frontier waits for the download. After the stem is complete, a reopened
-Ogg reader uses native seeking. Cancellation and cleanup abort a waiting reader,
-including a decoder blocked inside an Ogg page read.
+A connection that sends no bytes for 30 seconds counts as dropped. A dropped
+connection repeats only its unfinished range. A `403`, a `410`, or three failed
+retries resolve the track again one time. The new resolution must declare the
+same stems and sizes. A second expiry, exhausted retries, or a changed
+resolution fails the preview.
 
-A connection that sends no bytes for 30 seconds counts as dropped.
-A dropped connection resumes with `Range: bytes=<received_bytes>-` on the same
-parser. The resumed `Content-Range` must start at `<received_bytes>` and keep
-the same total size. A `403`, a `410`, or an expired descriptor resolves the
-track again one time. The new resolution must declare the same stems and size.
-The decoders continue without a rebuild or a seek, so the stems do not drift.
-A second expiry, three failed attempts without progress, or a changed
-resolution stops the preview and reports `playback-error`.
-
-The host deletes the session directory when the preview stops, is cancelled,
+The host deletes the temporary stem files when the preview stops, is cancelled,
 is replaced, ends, or fails. A multitrack preview writes no library song,
 stem, or playlist row. It starts no separation job.
 

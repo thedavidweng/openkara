@@ -1,6 +1,7 @@
 package audio
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"net/http"
@@ -68,5 +69,38 @@ func TestStalledMultitrackDownloadFails(t *testing.T) {
 	engine.mediaStallTimeout = 50 * time.Millisecond
 	if err := engine.PlayStream(context.Background(), preview); !errors.Is(err, errMediaStalled) {
 		t.Fatalf("err = %v, want a stalled download", err)
+	}
+}
+
+func TestDroppedMultitrackDownloadContinuesWhereItStopped(t *testing.T) {
+	var container []byte
+	var offsets []string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet {
+			offsets = append(offsets, r.Header.Get("Range"))
+			if len(offsets) == 2 {
+				w.Header().Set("Content-Length", "1000")
+				w.WriteHeader(http.StatusPartialContent)
+				_, _ = w.Write(container[:10])
+				panic(http.ErrAbortHandler)
+			}
+		}
+		http.ServeContent(w, r, "", time.Time{}, bytes.NewReader(container))
+	}))
+	defer server.Close()
+	preview, body := multitrackPreviewForTest(t, server.URL)
+	container = body
+	client := server.Client()
+	reader, err := NewHTTPRangeReader(context.Background(), server.URL, HTTPRangeOptions{Client: client, ChunkSize: 1000})
+	if err != nil {
+		t.Fatal(err)
+	}
+	demuxed, err := demuxKitMuxV1(reader, preview.Multitrack.Stems)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer demuxed.cleanup()
+	if offsets[1] != offsets[2] || offsets[2] == offsets[0] {
+		t.Fatalf("ranges = %v, want the dropped range again", offsets[:3])
 	}
 }

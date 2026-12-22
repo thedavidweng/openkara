@@ -105,7 +105,7 @@ func (r *HTTPRangeReader) probeSize() {
 		return
 	}
 	copyHeaders(request.Header, r.options.Headers)
-	response, err := r.client.Do(request)
+	response, err := doWithStallTimeout(r.client, request, r.options.StallTimeout)
 	if err != nil {
 		r.lastError = err
 		return

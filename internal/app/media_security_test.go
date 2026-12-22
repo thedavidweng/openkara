@@ -121,7 +121,7 @@ func TestAllThreePluginMediaFetchPathsBlockLoopbackSSRF(t *testing.T) {
 		t.Fatal("Path 2 (HTTPRangeReader) succeeded against 127.0.0.1, want validation error")
 	}
 
-	// Path 3: Preview + decodeMultitrackPreviewOnce via PlayStream (both through catalog.Preview and directly)
+	// Path 3: Preview + decodeMultitrackPreview via PlayStream (both through catalog.Preview and directly)
 	if _, err := svc.Preview(ctx, "untrusted-plugin", "multitrack-1"); err == nil {
 		t.Fatal("Path 3 (catalog.Preview multitrack) succeeded against 127.0.0.1, want validation error")
 	}
@@ -138,7 +138,7 @@ func TestAllThreePluginMediaFetchPathsBlockLoopbackSSRF(t *testing.T) {
 			},
 		},
 	}); err == nil {
-		t.Fatal("Path 3 (decodeMultitrackPreviewOnce) succeeded against 127.0.0.1, want validation error")
+		t.Fatal("Path 3 (decodeMultitrackPreview) succeeded against 127.0.0.1, want validation error")
 	}
 
 	mu.Lock()
