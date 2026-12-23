@@ -52,6 +52,7 @@ func main() {
 		})
 		if err != nil {
 			log.Printf("openkara preview: start runtime: %v", err)
+			notifyParent("openkara-preview-failed")
 			return
 		}
 		desktopApp := desktopui.NewApp(rt, mygo.RunOnMain)
@@ -90,11 +91,19 @@ func runPreview(rt *openkara.Runtime, desktopApp *desktopui.App) {
 			start = t
 		}
 		engine := rt.Services.Audio
+		var err error
 		for attempt := 0; attempt < 50; attempt++ {
-			if _, err := engine.Load(ctx, song, start, false); err == nil {
+			if _, err = engine.Load(ctx, song, start, false); err == nil {
 				break
 			}
 			time.Sleep(200 * time.Millisecond)
+		}
+		// The poster stays up on the site, and the Pages deploy stops instead
+		// of publishing an empty app.
+		if err != nil {
+			log.Printf("openkara preview: load song: %v", err)
+			notifyParent("openkara-preview-failed")
+			return
 		}
 	}
 
