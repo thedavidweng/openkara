@@ -1,5 +1,7 @@
 package model
 
+import "time"
+
 type SourceCapabilities struct {
 	SignIn       bool `json:"sign_in"`
 	Browse       bool `json:"browse"`
@@ -110,6 +112,37 @@ type StreamingSession struct {
 	SignedIn    bool    `json:"signed_in"`
 	DisplayName *string `json:"display_name"`
 	Expired     bool    `json:"expired"`
+	AccountID   string  `json:"account_id"`
+	// Offline is nil when the account cannot download songs.
+	Offline *OfflineRights `json:"offline"`
+}
+
+// OfflineRights are the terms a service sets for songs kept on this device.
+type OfflineRights struct {
+	Limit      int        `json:"limit"`
+	ValidUntil *time.Time `json:"valid_until"`
+}
+
+type OfflineSongState string
+
+const (
+	OfflineSongQueued      OfflineSongState = "queued"
+	OfflineSongDownloading OfflineSongState = "downloading"
+	OfflineSongDownloaded  OfflineSongState = "downloaded"
+)
+
+// OfflineStatus says which songs of a source are on this device or on their
+// way to it, by remote track ID.
+type OfflineStatus struct {
+	SourceID string
+	Limit    int
+	// Playable is false until the source confirms the account again.
+	Playable   bool
+	Songs      map[string]OfflineSongState
+	Downloaded int
+	// Completed and Total count the songs of the current run of downloads.
+	Completed int
+	Total     int
 }
 
 type SignInChallengeKind string
@@ -184,6 +217,8 @@ type PreviewContainer struct {
 type ResolvedMultitrack struct {
 	Container PreviewContainer  `json:"container"`
 	Stems     []PreviewStemSpec `json:"stems"`
+	// Local holds the container of a downloaded song, which needs no request.
+	Local []byte `json:"-"`
 }
 
 type StreamingPreview struct {

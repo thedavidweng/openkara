@@ -1223,7 +1223,28 @@
       "likeFailed": "「{{title}}」のお気に入りを変更できませんでした",
       "duet": "デュエット",
       "year": "年",
-      "connectBodyPlay": "サインインすると、{{name}}の曲を閲覧して再生できます。"
+      "connectBodyPlay": "サインインすると、{{name}}の曲を閲覧して再生できます。",
+      "offline": {
+        "tab": "ダウンロード済み",
+        "download": "ダウンロード",
+        "remove": "ダウンロードを削除",
+        "downloading": "ダウンロード中",
+        "downloadAll": "すべてダウンロード",
+        "removeAll": "すべて削除",
+        "removeAllTitle": "ダウンロードした {{name}} の曲をすべて削除しますか？",
+        "removeAllBody": "もう一度ダウンロードするにはインターネット接続が必要です。",
+        "usage": "曲：{{count}} / {{limit}}",
+        "progress": "{{total}} 曲中 {{completed}} 曲をダウンロード済み",
+        "empty": "ダウンロードした曲はありません",
+        "search": "ダウンロードした曲を検索",
+        "notAllowed": "ダウンロードできません",
+        "notAllowedHint": "お使いの {{name}} アカウントではダウンロードを利用できません。",
+        "limitReached": "ダウンロードの上限に達しました",
+        "limitHint": "このアカウントで保存できるのは {{limit}} 曲までです。追加するにはダウンロードをいくつか削除してください。",
+        "failed": "一部の曲をダウンロードできませんでした",
+        "failedHint": "接続を確認してから、もう一度ダウンロードしてください。",
+        "paused": "ダウンロードした曲を再生するには、インターネットに接続してください。"
+      }
     }
   },
   "globalSearch": {

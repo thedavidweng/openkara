@@ -1223,7 +1223,28 @@
       "likeFailed": "無法變更「{{title}}」的喜歡狀態",
       "duet": "對唱",
       "year": "年份",
-      "connectBodyPlay": "登入後可瀏覽並播放 {{name}} 的歌曲。"
+      "connectBodyPlay": "登入後可瀏覽並播放 {{name}} 的歌曲。",
+      "offline": {
+        "tab": "已下載",
+        "download": "下載",
+        "remove": "移除下載",
+        "downloading": "正在下載",
+        "downloadAll": "全部下載",
+        "removeAll": "全部移除",
+        "removeAllTitle": "移除所有已下載的 {{name}} 歌曲？",
+        "removeAllBody": "再次下載需要連線。",
+        "usage": "歌曲：{{count}} / {{limit}}",
+        "progress": "已下載 {{completed}}/{{total}}",
+        "empty": "沒有已下載的歌曲",
+        "search": "搜尋已下載的歌曲",
+        "notAllowed": "無法下載",
+        "notAllowedHint": "你的 {{name}} 帳號不包含下載功能。",
+        "limitReached": "已達下載上限",
+        "limitHint": "你的帳號最多可保留 {{limit}} 首歌曲。移除部分下載後即可繼續新增。",
+        "failed": "部分歌曲未能下載",
+        "failedHint": "請檢查網路連線，然後重新下載。",
+        "paused": "連上網路後即可繼續播放已下載的歌曲。"
+      }
     }
   },
   "globalSearch": {

@@ -30,7 +30,7 @@ const (
 	protocolMajor       = 2
 	runtimeKind         = "openkara-js"
 	runtimeMajor        = 1
-	hostVersion         = "0.23.0"
+	hostVersion         = "0.29.0"
 	maxRegistryBytes    = 4 << 20
 	maxRegistryPackages = 1000
 	maxRegistryVersions = 200
@@ -51,6 +51,10 @@ type pluginSession struct {
 		ID          string `json:"id"`
 		DisplayName string `json:"display_name"`
 	} `json:"account"`
+	Offline *struct {
+		Limit      int     `json:"limit"`
+		ValidUntil *string `json:"valid_until"`
+	} `json:"offline"`
 }
 
 type pluginAuthStart struct {
@@ -79,9 +83,24 @@ func sessionModel(sourceID string, session *pluginSession) model.StreamingSessio
 	}
 	out.SignedIn = session.State == "signed_in"
 	out.Expired = session.State == "expired"
-	if session.Account != nil && session.Account.DisplayName != "" {
-		name := session.Account.DisplayName
-		out.DisplayName = &name
+	if session.Account != nil {
+		out.AccountID = session.Account.ID
+		if session.Account.DisplayName != "" {
+			name := session.Account.DisplayName
+			out.DisplayName = &name
+		}
+	}
+	if session.Offline != nil && session.Offline.Limit > 0 {
+		out.Offline = &model.OfflineRights{Limit: session.Offline.Limit}
+		if session.Offline.ValidUntil != nil {
+			// Rights with an end the host cannot read are no rights.
+			until, err := time.Parse(time.RFC3339, *session.Offline.ValidUntil)
+			if err != nil {
+				out.Offline = nil
+			} else {
+				out.Offline.ValidUntil = &until
+			}
+		}
 	}
 	return out
 }

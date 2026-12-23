@@ -1270,7 +1270,28 @@
       "likeFailed": "无法更改“{{title}}”的喜欢状态",
       "duet": "对唱",
       "year": "年份",
-      "connectBodyPlay": "登录后可浏览并播放 {{name}} 中的歌曲。"
+      "connectBodyPlay": "登录后可浏览并播放 {{name}} 中的歌曲。",
+      "offline": {
+        "tab": "已下载",
+        "download": "下载",
+        "remove": "移除下载",
+        "downloading": "正在下载",
+        "downloadAll": "全部下载",
+        "removeAll": "全部移除",
+        "removeAllTitle": "移除所有已下载的 {{name}} 歌曲？",
+        "removeAllBody": "再次下载需要联网。",
+        "usage": "歌曲：{{count}} / {{limit}}",
+        "progress": "已下载 {{completed}}/{{total}}",
+        "empty": "没有已下载的歌曲",
+        "search": "搜索已下载的歌曲",
+        "notAllowed": "无法下载",
+        "notAllowedHint": "你的 {{name}} 账号不包含下载功能。",
+        "limitReached": "已达到下载上限",
+        "limitHint": "你的账号最多可保留 {{limit}} 首歌曲。移除一些下载后即可继续添加。",
+        "failed": "部分歌曲未能下载",
+        "failedHint": "请检查网络连接，然后重新下载。",
+        "paused": "连接网络后即可继续播放已下载的歌曲。"
+      }
     }
   },
   "globalSearch": {

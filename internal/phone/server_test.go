@@ -283,6 +283,63 @@ func TestPhoneWebFitsInsideBrowserBars(t *testing.T) {
 	}
 }
 
+func TestPhoneWebPanelLandmarksAndMicLiveRegions(t *testing.T) {
+	read := func(name string) string {
+		data, err := webFiles.ReadFile("web/" + name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(data)
+	}
+	css, html, js := read("app.css"), read("index.html"), read("app.js")
+
+	if !strings.Contains(css, ".sr-only {") {
+		t.Error("stylesheet must define reusable .sr-only utility")
+	}
+	if !strings.Contains(css, ".song-row .meta h2 {") {
+		t.Error("stylesheet must style .song-row .meta h2 after demoting #now-title")
+	}
+
+	panels := []struct {
+		section string
+		heading string
+	}{
+		{
+			section: `<section id="panel-now" class="panel" aria-labelledby="panel-now-heading">`,
+			heading: `<h1 id="panel-now-heading" class="sr-only" data-i18n="phone.lyrics">Lyrics</h1>`,
+		},
+		{
+			section: `<section id="panel-browse" class="panel" aria-labelledby="panel-browse-heading" hidden>`,
+			heading: `<h1 id="panel-browse-heading" class="sr-only" data-i18n="phone.tab.browse">Songs</h1>`,
+		},
+		{
+			section: `<section id="panel-queue" class="panel" aria-labelledby="panel-queue-heading" hidden>`,
+			heading: `<h1 id="panel-queue-heading" class="sr-only" data-i18n="phone.tab.queue">Queue</h1>`,
+		},
+		{
+			section: `<section id="panel-mic" class="panel mic-panel remote-only" aria-labelledby="panel-mic-heading" hidden>`,
+			heading: `<h1 id="panel-mic-heading" class="sr-only" data-i18n="phone.tab.mic">Mic</h1>`,
+		},
+	}
+	for _, panel := range panels {
+		if !strings.Contains(html, panel.section+"\n        "+panel.heading) {
+			t.Errorf("panel landmark missing expected section/h1 pair: %s", panel.section)
+		}
+	}
+	if !strings.Contains(html, `<h2 id="now-title"></h2>`) || strings.Contains(html, `<h1 id="now-title">`) {
+		t.Error("#now-title must be an h2 heading")
+	}
+	if !strings.Contains(html, `<p id="mic-status" role="status" aria-atomic="true"></p>`) {
+		t.Error("#mic-status must declare role=status and aria-atomic=true")
+	}
+	if !strings.Contains(html, `<div id="mic-alert" class="sr-only" role="alert" aria-atomic="true"></div>`) {
+		t.Error("#panel-mic must include static visually hidden #mic-alert with role=alert and aria-atomic=true")
+	}
+	if !strings.Contains(js, `micAlert: $("mic-alert")`) || !strings.Contains(js, `setLiveText(els.micStatus, status)`) || !strings.Contains(js, `setLiveText(els.micAlert, micFailed ? status : "")`) {
+		t.Error("renderMic must guard live-region writes for #mic-status and #mic-alert")
+	}
+}
+
 func testServer(t *testing.T) (*httptest.Server, *fakeBackend) {
 	t.Helper()
 	backend := newFakeBackend()

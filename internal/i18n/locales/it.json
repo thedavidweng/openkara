@@ -1233,7 +1233,28 @@
       "likeFailed": "Impossibile modificare il “mi piace” di “{{title}}”",
       "duet": "Duetto",
       "year": "Anno",
-      "connectBodyPlay": "Accedi per sfogliare e riprodurre i brani di {{name}}."
+      "connectBodyPlay": "Accedi per sfogliare e riprodurre i brani di {{name}}.",
+      "offline": {
+        "tab": "Scaricati",
+        "download": "Scarica",
+        "remove": "Rimuovi download",
+        "downloading": "Download in corso",
+        "downloadAll": "Scarica tutto",
+        "removeAll": "Rimuovi tutto",
+        "removeAllTitle": "Rimuovere tutti i brani di {{name}} scaricati?",
+        "removeAllBody": "Per scaricarli di nuovo serve una connessione a internet.",
+        "usage": "Brani: {{count}} / {{limit}}",
+        "progress": "Scaricati {{completed}} di {{total}}",
+        "empty": "Nessun brano scaricato",
+        "search": "Cerca nei brani scaricati",
+        "notAllowed": "Download non disponibili",
+        "notAllowedHint": "Il tuo account {{name}} non include i download.",
+        "limitReached": "Limite di download raggiunto",
+        "limitHint": "Il tuo account può conservare {{limit}} brani. Rimuovi alcuni download per aggiungerne altri.",
+        "failed": "Alcuni brani non sono stati scaricati",
+        "failedHint": "Controlla la connessione, poi scaricali di nuovo.",
+        "paused": "Connettiti a internet per riprodurre di nuovo i brani scaricati."
+      }
     }
   },
   "globalSearch": {

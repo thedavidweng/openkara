@@ -25,6 +25,7 @@ const (
 	OnnxRuntimeDirName      = "onnxruntime"
 	RemoteCacheDirName      = "remote-cache"
 	SourceArtworkDirName    = "source-artwork"
+	OfflineSongsDirName     = "offline-songs"
 	AirPlayDirName          = "airplay"
 )
 
@@ -360,14 +361,15 @@ func saveLocked(dir string, cfg *AppConfig) error {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
 	}
-	if err := writeAtomically(filepath.Join(dir, ConfigFilename), append(data, '\n')); err != nil {
+	if err := WriteFileAtomically(filepath.Join(dir, ConfigFilename), append(data, '\n')); err != nil {
 		return err
 	}
 	*cfg = copy
 	return nil
 }
 
-func writeAtomically(path string, contents []byte) error {
+// WriteFileAtomically replaces path with contents, or leaves it as it was.
+func WriteFileAtomically(path string, contents []byte) error {
 	tmp := fmt.Sprintf("%s.tmp.%d.%d", path, os.Getpid(), time.Now().UnixNano())
 	_ = os.Remove(tmp)
 	f, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)

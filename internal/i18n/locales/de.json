@@ -1228,7 +1228,28 @@
       "likeFailed": "Like für „{{title}}“ konnte nicht geändert werden",
       "duet": "Duett",
       "year": "Jahr",
-      "connectBodyPlay": "Melde dich an, um Titel von {{name}} zu durchsuchen und abzuspielen."
+      "connectBodyPlay": "Melde dich an, um Titel von {{name}} zu durchsuchen und abzuspielen.",
+      "offline": {
+        "tab": "Heruntergeladen",
+        "download": "Herunterladen",
+        "remove": "Download entfernen",
+        "downloading": "Wird heruntergeladen",
+        "downloadAll": "Alle herunterladen",
+        "removeAll": "Alle entfernen",
+        "removeAllTitle": "Alle heruntergeladenen Titel von {{name}} entfernen?",
+        "removeAllBody": "Um sie erneut herunterzuladen, brauchst du eine Internetverbindung.",
+        "usage": "Titel: {{count}} / {{limit}}",
+        "progress": "{{completed}} von {{total}} heruntergeladen",
+        "empty": "Keine heruntergeladenen Titel",
+        "search": "Heruntergeladene Titel suchen",
+        "notAllowed": "Downloads nicht verfügbar",
+        "notAllowedHint": "Dein {{name}}-Konto enthält keine Downloads.",
+        "limitReached": "Download-Limit erreicht",
+        "limitHint": "Dein Konto kann {{limit}} Titel behalten. Entferne einige Downloads, um weitere hinzuzufügen.",
+        "failed": "Einige Titel wurden nicht heruntergeladen",
+        "failedHint": "Prüfe deine Verbindung und lade sie dann erneut herunter.",
+        "paused": "Stelle eine Internetverbindung her, um deine heruntergeladenen Titel wieder abzuspielen."
+      }
     }
   },
   "globalSearch": {

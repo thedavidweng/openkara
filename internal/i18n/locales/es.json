@@ -1233,7 +1233,28 @@
       "likeFailed": "No se pudo cambiar el «me gusta» de «{{title}}»",
       "duet": "Dueto",
       "year": "Año",
-      "connectBodyPlay": "Inicia sesión para explorar y reproducir canciones de {{name}}."
+      "connectBodyPlay": "Inicia sesión para explorar y reproducir canciones de {{name}}.",
+      "offline": {
+        "tab": "Descargadas",
+        "download": "Descargar",
+        "remove": "Eliminar descarga",
+        "downloading": "Descargando",
+        "downloadAll": "Descargar todo",
+        "removeAll": "Eliminar todo",
+        "removeAllTitle": "¿Eliminar todas las canciones descargadas de {{name}}?",
+        "removeAllBody": "Necesitas conexión a internet para volver a descargarlas.",
+        "usage": "Canciones: {{count}} / {{limit}}",
+        "progress": "{{completed}} de {{total}} descargadas",
+        "empty": "No hay canciones descargadas",
+        "search": "Buscar canciones descargadas",
+        "notAllowed": "Las descargas no están disponibles",
+        "notAllowedHint": "Tu cuenta de {{name}} no incluye descargas.",
+        "limitReached": "Límite de descargas alcanzado",
+        "limitHint": "Tu cuenta puede guardar {{limit}} canciones. Elimina algunas descargas para añadir más.",
+        "failed": "Algunas canciones no se descargaron",
+        "failedHint": "Comprueba la conexión y vuelve a descargarlas.",
+        "paused": "Conéctate a internet para volver a reproducir tus canciones descargadas."
+      }
     }
   },
   "globalSearch": {
