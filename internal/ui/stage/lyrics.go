@@ -30,23 +30,6 @@ func wordProgress(word model.LyricWord, positionMS int64) float64 {
 
 func displayWordText(text string) string { return strings.TrimSpace(text) }
 
-func cjkOrKana(text string) bool {
-	for _, r := range text {
-		if (r >= 0x4e00 && r <= 0x9fff) || (r >= 0x3040 && r <= 0x30ff) || (r >= 0xac00 && r <= 0xd7af) {
-			return true
-		}
-	}
-	return false
-}
-
-func wordTokenGap(current, next model.LyricWord) string {
-	left, right := displayWordText(current.Text), displayWordText(next.Text)
-	if current.JoinsNext || left == "" || right == "" || (cjkOrKana(left) && cjkOrKana(right)) {
-		return ""
-	}
-	return " "
-}
-
 type lyricLineVisualState int
 
 const (
@@ -540,7 +523,7 @@ func (s *lyricsSurface) lineView(index int, line model.LyricLine, turn, duet boo
 			})
 		}
 		lyricBackgroundWords(store, theme, line, voice, state, key, fontSize)
-	}).Style(style.Cursor(style.CursorPointer)).OnClick(func() { seekTo(store, line.TimeMS) })
+	}).Style(style.Cursor(style.CursorPointer)).OnClick(func() { seekTo(store, uint64(max(0, int64(line.TimeMS)-store.LyricsOffsetMs.Peek()))) })
 }
 
 func sameLyricText(a, b string) bool {
@@ -648,7 +631,7 @@ func lyricWordRomanColumns(store *appstate.Store, theme uikit.Theme, line model.
 				repaint = append(repaint, view.roman)
 			}
 			if i+1 < len(line.Words) {
-				if gap := wordTokenGap(word, line.Words[i+1]); gap != "" {
+				if gap := lyricengine.WordTokenGap(word, line.Words[i+1]); gap != "" {
 					ui.Text(gap)
 				}
 			}
@@ -740,7 +723,7 @@ func karaokeWordsDisplayText(words []model.LyricWord) string {
 		}
 		out.WriteString(text)
 		if i+1 < len(words) {
-			out.WriteString(wordTokenGap(word, words[i+1]))
+			out.WriteString(lyricengine.WordTokenGap(word, words[i+1]))
 		}
 	}
 	return out.String()
@@ -758,7 +741,7 @@ func karaokeWordRuneRanges(words []model.LyricWord) []karaokeWordRange {
 		at += utf8.RuneCountInString(text)
 		ranges = append(ranges, karaokeWordRange{start: start, end: at, word: word})
 		if i+1 < len(words) {
-			at += utf8.RuneCountInString(wordTokenGap(word, words[i+1]))
+			at += utf8.RuneCountInString(lyricengine.WordTokenGap(word, words[i+1]))
 		}
 	}
 	return ranges
@@ -847,7 +830,7 @@ func karaokeWordsMatchText(text string, words []model.LyricWord) bool {
 			return false
 		}
 		if i+1 < len(words) {
-			if !match(wordTokenGap(word, words[i+1])) {
+			if !match(lyricengine.WordTokenGap(word, words[i+1])) {
 				return false
 			}
 		}

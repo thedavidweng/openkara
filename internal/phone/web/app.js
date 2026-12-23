@@ -15,6 +15,10 @@
     search: $("search"), searchStatus: $("search-status"), results: $("results"),
     queueNow: $("queue-now"), queueArt: $("queue-art"), queueNowTitle: $("queue-now-title"), queuePlay: $("queue-play"), queueNext: $("queue-next"), queueFill: $("queue-fill"),
     queueList: $("queue-list"), queueBadge: $("queue-badge"),
+    queueSheet: $("queue-sheet"), sheetArt: $("queue-sheet-art"), sheetTitle: $("queue-sheet-title"), sheetMeta: $("queue-sheet-meta"),
+    sheetFront: $("queue-sheet-front"), sheetUp: $("queue-sheet-up"), sheetDown: $("queue-sheet-down"), sheetRemove: $("queue-sheet-remove"),
+    mini: $("mini"), miniArt: $("mini-art"), miniTitle: $("mini-title"), miniArtist: $("mini-artist"), miniFill: $("mini-fill"),
+    miniOpen: $("mini-open"), miniPlay: $("mini-play"), miniNext: $("mini-next"),
     requestSheet: $("request-sheet"), requestArt: $("request-art"), requestTitle: $("request-title"), requestMeta: $("request-meta"), singer: $("singer"),
     requestTurn: $("request-turn"), requestAdd: $("request-add"), requestNext: $("request-next"), requestCancel: $("request-cancel"),
     micToggle: $("mic-toggle"), micStage: document.querySelector(".mic-stage"), micMeter: $("mic-meter"), micTitle: $("mic-title"), micStatus: $("mic-status"), micAlert: $("mic-alert"),
@@ -28,7 +32,6 @@
     play: svg('<path d="M8 5v14l11-7z"/>', true),
     pause: svg('<rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/>', true),
     next: svg('<path d="M6 5.5v13l9-6.5z"/><rect x="16.5" y="5" width="2.5" height="14" rx="1"/>', true),
-    playNow: svg('<path d="M8 5v14l11-7z"/>'),
     mic: svg('<rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/>'),
     note: svg('<path d="M9 18V6l10-2v12"/><circle cx="7" cy="18" r="2.5"/><circle cx="17" cy="16" r="2.5"/>'),
     sliders: svg('<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>'),
@@ -38,8 +41,7 @@
     minus: svg('<path d="M5 12h14"/>'),
     search: svg('<circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.2-4.2"/>'),
     check: svg('<path d="M5 12.5l4.5 4.5L19 7.5"/>'),
-    up: svg('<path d="M12 19V5M6 11l6-6 6 6"/>'),
-    close: svg('<path d="M6 6l12 12M18 6L6 18"/>'),
+    more: svg('<path d="M12 5.5v.01M12 12v.01M12 18.5v.01"/>'),
     reset: svg('<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/>'),
     alert: svg('<circle cx="12" cy="12" r="9"/><path d="M12 7v6M12 16.5v.5"/>'),
     qr: svg('<path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3"/><rect x="8" y="8" width="3" height="3"/><rect x="13" y="8" width="3" height="3"/><rect x="8" y="13" width="3" height="3"/><path d="M13 13h3v3"/>'),
@@ -47,6 +49,13 @@
 
   const singerKey = "openkara.phone.singer";
   const pairedKey = "openkara.phone.paired";
+  const followPauseMS = 4000;
+  const holdMS = 300;
+  const holdSlop = 8;
+  const dragEdge = 56;
+  const revertMS = 4000;
+  const lostNoticeMS = 2500;
+  const staleStreamMS = 3000;
   const pairingToken = decodeURIComponent(location.hash.slice(1) || "");
   const guestPage = location.pathname.startsWith("/guest/");
   const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
@@ -56,6 +65,8 @@
   let snapshot = null;
   let receivedAt = 0;
   let eventSource = null;
+  let lastEventAt = 0;
+  let lostTimer = 0;
   let activeTab = "now";
   let searchTimer = 0;
   let searchLoaded = false;
@@ -63,8 +74,16 @@
   let queueSignature = "";
   let lyricsSignature = "";
   let activeLyric = -2;
+  let lyricsSong = null;
+  let followTimer = 0;
+  let fillFrame = 0;
   let bannerTimer = 0;
   let toastTimer = 0;
+
+  let reorder = null;
+  let press = null;
+  let drag = null;
+  let sheetEntry = null;
 
   let openSheet = null;
   let sheetOpener = null;
@@ -205,6 +224,7 @@
     els.seek.setAttribute("aria-label", t("player.seek"));
     els.next.setAttribute("aria-label", t("player.next"));
     els.queueNext.setAttribute("aria-label", t("player.next"));
+    els.miniNext.setAttribute("aria-label", t("player.next"));
     render();
   }
 
@@ -235,8 +255,11 @@
   function showConnect() {
     eventSource?.close();
     eventSource = null;
+    cancelLostReport();
     hideSheet();
     if (focusActive) exitFocus();
+    clearPress();
+    endDrag(false);
     showBanner(null);
     const ended = localStorage.getItem(pairedKey) === "1";
     els.connectTitle.dataset.i18n = ended ? "phone.connect.endedTitle" : "phone.connect.title";
@@ -307,9 +330,25 @@
     }
   }
 
+  // A drop is mentioned once it outlasts lostNoticeMS with the page in view.
+  function reportLostSoon() {
+    if (!lostTimer && document.visibilityState === "visible") lostTimer = setTimeout(() => showBanner(t("phone.lost")), lostNoticeMS);
+  }
+
+  function cancelLostReport() {
+    clearTimeout(lostTimer);
+    lostTimer = 0;
+  }
+
+  function streamAlive() {
+    lastEventAt = Date.now();
+    cancelLostReport();
+    showBanner(null);
+  }
+
   function setPlayIcons(playing) {
     const label = playing ? t("player.pause") : t("player.play");
-    for (const button of [els.playPause, els.queuePlay]) {
+    for (const button of [els.playPause, els.queuePlay, els.miniPlay]) {
       button.innerHTML = playing ? icons.pause : icons.play;
       button.setAttribute("aria-label", label);
     }
@@ -317,7 +356,7 @@
 
   function applyTick(tick) {
     receivedAt = performance.now();
-    showBanner(null);
+    streamAlive();
     if (!snapshot) return;
     if (typeof tick.micActive === "boolean") {
       snapshot.micActive = tick.micActive;
@@ -345,7 +384,7 @@
       document.body.classList.toggle("trusted", snapshot.guest === false);
       document.body.classList.toggle("guest-control", snapshot.guest && snapshot.guestFullControl);
       receivedAt = performance.now();
-      showBanner(null);
+      streamAlive();
       render();
     };
     eventSource.addEventListener("tick", (event) => {
@@ -357,10 +396,28 @@
   function connectionLost() {
     // Wait for a fresh server snapshot before restoring guest controls.
     document.body.classList.remove("guest-control");
-    showBanner(t("phone.lost"));
+    if (snapshot) {
+      renderLyrics();
+      if (snapshot.now) updateLyricActive(currentPosition());
+      renderQueue();
+    }
+    reportLostSoon();
     // The browser stops retrying when the server refuses the stream, as it
     // does after the host ends the guest session.
     if (guestPage && eventSource?.readyState === EventSource.CLOSED) void checkSession();
+  }
+
+  // Phones drop or freeze the stream of a page in the background. An idle
+  // stream is silent too, so a quiet one is simply replaced.
+  function reconnectOnReturn() {
+    if (!snapshot || els.shell.hidden) return;
+    if (eventSource?.readyState === EventSource.OPEN && Date.now() - lastEventAt < staleStreamMS) return;
+    // Guest controls wait for the fresh snapshot, as after any drop.
+    document.body.classList.remove("guest-control");
+    renderLyrics();
+    renderQueue();
+    reportLostSoon();
+    connectEvents();
   }
 
   async function checkSession() {
@@ -384,6 +441,8 @@
   });
 
   function setTab(tab) {
+    clearPress();
+    endDrag(false);
     activeTab = tab;
     document.body.dataset.tab = tab;
     els.seg.style.setProperty("--i", String(tabs.indexOf(tab)));
@@ -394,8 +453,9 @@
     for (const name of tabs) {
       $(`panel-${name}`).hidden = name !== tab;
     }
+    renderMini();
     if (tab === "browse" && !searchLoaded) searchLibrary();
-    if (tab === "now") requestAnimationFrame(() => centerActive("auto"));
+    if (tab === "now") requestAnimationFrame(() => { centerActive("auto"); renderClock(); });
   }
 
   function setRangeFill(input) {
@@ -439,6 +499,12 @@
     els.seek.setAttribute("aria-valuetext", `${fmtTime(Number(els.seek.value))} / ${fmtTime(Number(els.seek.max))}`);
   }
 
+  // The Lyrics and Queue tabs have their own player.
+  function renderMini() {
+    els.mini.hidden = !snapshot?.now || (activeTab !== "browse" && activeTab !== "mic");
+    document.body.classList.toggle("has-mini", !els.mini.hidden);
+  }
+
   function renderNow() {
     const now = snapshot?.now || null;
     els.emptyNow.hidden = !!now;
@@ -448,6 +514,7 @@
     els.bar.hidden = !now;
     els.dockInfo.hidden = !now;
     els.queueNow.hidden = !now;
+    renderMini();
     if (!now) {
       if (openSheet === els.soundSheet) hideSheet();
       if (focusActive) exitFocus();
@@ -456,6 +523,10 @@
     els.nowTitle.textContent = now.title || "";
     els.nowArtist.textContent = now.artist || t("common.unknownArtist");
     els.queueNowTitle.textContent = now.title || "";
+    els.miniTitle.textContent = now.title || "";
+    els.miniArtist.textContent = now.artist || t("common.unknownArtist");
+    els.miniOpen.setAttribute("aria-label", [t("phone.lyrics"), now.title, now.artist].filter(Boolean).join(" · "));
+    setCover(els.miniArt, now.songId);
     setCover(els.nowArt, now.songId);
     setCover(els.queueArt, now.songId);
     const duration = Math.max(now.durationMs || 0, 1);
@@ -483,7 +554,7 @@
       els.seek.value = String(Math.min(position, Number(els.seek.max || 1)));
       syncSeek();
     }
-    for (const fill of [els.barFill, els.queueFill, els.focusFill]) fill.style.setProperty("--progress", progress.toFixed(4));
+    for (const fill of [els.barFill, els.queueFill, els.focusFill, els.miniFill]) fill.style.setProperty("--progress", progress.toFixed(4));
     els.bar.setAttribute("aria-valuemax", String(Math.round(duration / 1000)));
     els.bar.setAttribute("aria-valuenow", String(Math.round(position / 1000)));
     const next = snapshot.queue?.[0];
@@ -498,6 +569,7 @@
     els.focusTitle.textContent = [now.title, now.artist].filter(Boolean).join(" · ");
     els.focusRemaining.textContent = duration ? `-${fmtTime(duration - position)}` : "";
     updateLyricActive(position);
+    paintWords();
   }
 
   function lyricRows() {
@@ -506,13 +578,53 @@
     return lyrics.lines;
   }
 
+  // A positive lyrics offset shows lines and words earlier, as on the stage.
+  function lyricRow(line, index, tappable) {
+    const row = document.createElement(tappable ? "button" : "p");
+    row.className = "lyric-line";
+    row.dataset.line = String(index);
+    if (tappable) {
+      row.type = "button";
+      row.setAttribute("aria-label", [line.text || t("lyrics.instrumentalBreak"), line.roman].filter(Boolean).join(" "));
+    }
+    const span = (className, text) => {
+      const node = document.createElement("span");
+      node.className = className;
+      if (text !== undefined) node.textContent = text;
+      return node;
+    };
+    if (line.words) {
+      let group = row;
+      for (const word of line.words) {
+        if (word.joinsNext && group === row) {
+          group = span("syllables");
+          row.append(group);
+        }
+        const node = span("word");
+        node.append(span("glyph", word.text));
+        if (word.roman) node.append(span("word-roman", word.roman));
+        group.append(node);
+        if (!word.joinsNext) group = row;
+        if (word.space) row.append(" ");
+      }
+    } else {
+      row.textContent = line.text || "…";
+    }
+    if (line.roman && !line.words?.some((word) => word.roman)) row.append(span("lyric-roman", line.roman));
+    return row;
+  }
+
   function renderLyrics() {
     const lyrics = snapshot?.lyrics;
     const lines = lyricRows();
-    const signature = lyrics ? `${lyrics.songID || lyrics.songId}|${lyrics.offsetMs || 0}|${lyrics.lines.map((line) => `${line.timeMs}:${line.text}:${line.roman || ""}`).join("\n")}` : "none";
+    const tappable = hasControls();
+    const signature = lyrics ? JSON.stringify([lyrics.songId, lyrics.offsetMs, tappable, lines]) : "none";
     if (signature === lyricsSignature) return;
     lyricsSignature = signature;
     activeLyric = -2;
+    if (lyricsSong !== lyrics?.songId) resumeFollow();
+    lyricsSong = lyrics?.songId;
+    const top = els.lyricsList.scrollTop;
     els.lyricsList.textContent = "";
     els.lyricsList.classList.toggle("empty", !lines.length);
     if (lines.length) els.lyricsList.setAttribute("tabindex", "0");
@@ -523,19 +635,8 @@
       empty.textContent = t("lyrics.noLyrics");
       els.lyricsList.append(empty);
     } else {
-      for (const [index, line] of lines.entries()) {
-        const row = document.createElement("p");
-        row.className = "lyric-line";
-        row.dataset.line = String(index);
-        row.textContent = line.text || "…";
-        if (line.roman) {
-          const roman = document.createElement("span");
-          roman.className = "lyric-roman";
-          roman.textContent = line.roman;
-          row.append(roman);
-        }
-        els.lyricsList.append(row);
-      }
+      els.lyricsList.append(...lines.map((line, index) => lyricRow(line, index, tappable)));
+      els.lyricsList.scrollTop = top;
     }
     els.lyricsOffset.hidden = !lyrics;
     const offset = lyrics?.offsetMs || 0;
@@ -543,8 +644,9 @@
     els.offsetReset.hidden = !offset;
   }
 
-  function centerActive(behavior) {
-    const row = els.lyricsList.querySelector(".lyric-line.active");
+  function scrollBehavior() { return reducedMotion.matches ? "auto" : "smooth"; }
+
+  function centerRow(row, behavior) {
     const listBox = els.lyricsList.getBoundingClientRect();
     if (!row || !listBox.height) return;
     const rowBox = row.getBoundingClientRect();
@@ -554,11 +656,54 @@
     });
   }
 
+  function centerActive(behavior) {
+    if (!followTimer) centerRow(els.lyricsList.querySelector(".lyric-line.active"), behavior);
+  }
+
+  // Called for the user's own scrolling only: scroll events would also report
+  // the page's centring.
+  function pauseFollow() {
+    clearTimeout(followTimer);
+    followTimer = setTimeout(() => {
+      followTimer = 0;
+      centerActive(scrollBehavior());
+    }, followPauseMS);
+  }
+
+  function resumeFollow() {
+    clearTimeout(followTimer);
+    followTimer = 0;
+  }
+
+  function seekToLine(row) {
+    const line = lyricRows()[Number(row.dataset.line)];
+    resumeFollow();
+    centerRow(row, scrollBehavior());
+    action(post("api/player", { action: "seek", ms: Math.max(0, line.timeMs - (snapshot.lyrics.offsetMs || 0)) }));
+  }
+
+  function lyricPosition(position) { return position + (snapshot.lyrics.offsetMs || 0); }
+
+  function paintWords() {
+    cancelAnimationFrame(fillFrame);
+    const words = lyricRows()[activeLyric]?.words;
+    if (!words || !snapshot.now || activeTab !== "now" || els.shell.hidden || document.visibilityState !== "visible") return;
+    const position = lyricPosition(currentPosition());
+    els.lyricsList.querySelectorAll(".lyric-line.active .word").forEach((node, index) => {
+      const { timeMs, endMs } = words[index];
+      const progress = reducedMotion.matches
+        ? Number(position >= timeMs)
+        : Math.min(1, Math.max(0, (position - timeMs) / Math.max(1, endMs - timeMs)));
+      node.style.setProperty("--p", progress.toFixed(3));
+    });
+    if (snapshot.now.playing) fillFrame = requestAnimationFrame(paintWords);
+  }
+
   function updateLyricActive(position) {
     const lyrics = snapshot?.lyrics;
     const lines = lyricRows();
     if (!lyrics || !lines.length) return;
-    const adjusted = position - (lyrics.offsetMs || 0);
+    const adjusted = lyricPosition(position);
     let current = -1;
     for (let index = 0; index < lines.length; index += 1) {
       if ((lines[index].timeMs || 0) <= adjusted) current = index;
@@ -570,9 +715,11 @@
     els.lyricsList.querySelectorAll(".lyric-line").forEach((row) => {
       const index = Number(row.dataset.line);
       row.classList.toggle("active", index === current);
+      if (index === current) row.setAttribute("aria-current", "true");
+      else row.removeAttribute("aria-current");
       row.classList.toggle("past", index < current);
     });
-    centerActive(first || reducedMotion.matches ? "auto" : "smooth");
+    centerActive(first ? "auto" : scrollBehavior());
   }
 
   function rowArt(cover) {
@@ -671,15 +818,80 @@
 
   function savedName() { return (localStorage.getItem(singerKey) || "").trim(); }
 
-  function renderQueue() {
+  // A move shows at once. The server order wins as soon as it changes, or after
+  // revertMS when it never does.
+  function shownQueue() {
     const queue = snapshot?.queue || [];
+    if (!reorder) return queue;
+    if (queue.map((item) => item.id).join() !== reorder.from) {
+      clearTimeout(reorder.timer);
+      reorder = null;
+      return queue;
+    }
+    return reorder.ids.map((id) => queue.find((item) => item.id === id));
+  }
+
+  function reorderDelta(ids, id, overId) {
+    const from = ids.indexOf(id);
+    const to = ids.indexOf(overId);
+    return from < 0 || to < 0 ? 0 : to - from;
+  }
+
+  function moveEntry(id, delta) {
+    const ids = shownQueue().map((item) => item.id);
+    const from = ids.indexOf(id);
+    if (from < 0 || !delta) return;
+    ids.splice(from + delta, 0, ...ids.splice(from, 1));
+    clearTimeout(reorder?.timer);
+    reorder = {
+      ids,
+      from: snapshot.queue.map((item) => item.id).join(),
+      timer: setTimeout(() => { reorder = null; renderQueue(); }, revertMS),
+    };
+    renderQueue();
+    action(post("api/queue", { action: "move", id, delta }));
+  }
+
+  function queueRow(item, index, mine, controls) {
+    const row = document.createElement("li");
+    row.className = "item";
+    row.dataset.id = item.id;
+    const number = document.createElement("span");
+    number.className = "n";
+    number.textContent = String(index + 1);
+    const meta = rowMeta(item.title, item.artist, item.singer || "");
+    if (mine && (item.singer || "").toLowerCase() === mine) {
+      const singer = document.createElement("span");
+      singer.className = "mine";
+      singer.textContent = item.singer;
+      meta.querySelector(".sub").replaceChildren(`${item.artist || t("common.unknownArtist")} · `, singer);
+    }
+    row.append(number, rowArt(`api/art/${encodeURIComponent(item.songId)}`), meta);
+    if (controls) {
+      const label = t("settings.library.moreActions", { name: item.title });
+      row.append(iconButton(label, icons.more, "plain more playback-control", () => openQueueSheet(item.id)));
+    }
+    return row;
+  }
+
+  function renderQueue() {
+    const count = snapshot?.queue?.length || 0;
+    els.queueBadge.hidden = count === 0;
+    els.queueBadge.textContent = String(count);
+    const controls = hasControls();
+    if (drag) {
+      // Rows stay put under the finger; the drop renders what arrived.
+      if (!controls) endDrag(false);
+      return;
+    }
+    const queue = shownQueue();
+    syncQueueSheet(queue);
     const mine = savedName().toLowerCase();
-    const signature = JSON.stringify([queue, mine]);
-    els.queueBadge.hidden = queue.length === 0;
-    els.queueBadge.textContent = String(queue.length);
+    const signature = JSON.stringify([queue, mine, controls]);
     if (signature === queueSignature) return;
     queueSignature = signature;
     markQueued();
+    clearPress();
     els.queueList.textContent = "";
     if (!queue.length) {
       const empty = document.createElement("li");
@@ -688,23 +900,132 @@
       els.queueList.append(empty);
       return;
     }
-    queue.forEach((item, index) => {
-      const row = document.createElement("li");
-      row.className = "item";
-      if (mine && (item.singer || "").toLowerCase() === mine) row.classList.add("mine");
-      const number = document.createElement("span");
-      number.className = "n";
-      number.textContent = String(index + 1);
-      const actions = document.createElement("span");
-      actions.className = "queue-actions playback-control";
-      const play = iconButton(t("library.playNow"), icons.playNow, "", () => action(post("api/queue", { action: "play", id: item.id })));
-      const up = iconButton(t("queue.moveUp"), icons.up, "", () => action(post("api/queue", { action: "move", id: item.id, delta: -1 })));
-      const remove = iconButton(t("queue.remove", { title: item.title }), icons.close, "", () => action(post("api/queue", { action: "remove", id: item.id })));
-      up.disabled = index === 0;
-      actions.append(play, up, remove);
-      row.append(number, rowMeta(item.title, item.artist, item.singer || ""), actions);
-      els.queueList.append(row);
+    els.queueList.append(...queue.map((item, index) => queueRow(item, index, mine, controls)));
+  }
+
+  function openQueueSheet(id) {
+    const item = shownQueue().find((entry) => entry.id === id);
+    sheetEntry = id;
+    els.sheetTitle.textContent = item.title;
+    els.sheetMeta.textContent = [item.artist || t("common.unknownArtist"), item.singer].filter(Boolean).join(" · ");
+    els.sheetRemove.textContent = t("queue.remove", { title: item.title });
+    setCover(els.sheetArt, item.songId);
+    syncQueueSheet(shownQueue());
+    showSheet(els.queueSheet, els.sheetTitle);
+  }
+
+  function syncQueueSheet(queue) {
+    if (!sheetEntry) return;
+    const index = queue.findIndex((item) => item.id === sheetEntry);
+    if (index < 0 || !hasControls()) {
+      hideSheet();
+      return;
+    }
+    els.sheetFront.disabled = index === 0;
+    els.sheetUp.disabled = index === 0;
+    els.sheetDown.disabled = index === queue.length - 1;
+  }
+
+  function sheetAction(run) {
+    const id = sheetEntry;
+    hideSheet();
+    run(id);
+    els.queueList.querySelector(`[data-id="${CSS.escape(id)}"] .more`)?.focus({ preventScroll: true });
+  }
+
+  // Drag to reorder: rest a finger on a row, then move it. A list that is
+  // already scrolling never starts a drag.
+
+  function clearPress() {
+    clearTimeout(press?.timer);
+    press = null;
+  }
+
+  function startDrag() {
+    const { row, pointerId, y } = press;
+    press = null;
+    const rows = [...els.queueList.querySelectorAll(".item")];
+    const from = rows.indexOf(row);
+    drag = { row, rows, pointerId, from, to: from, startY: y, y, startScroll: els.queueList.scrollTop, frame: 0 };
+    row.setPointerCapture(pointerId);
+    row.classList.add("dragging");
+    els.queueList.classList.add("reordering");
+    navigator.vibrate?.(12);
+    autoScroll();
+  }
+
+  function moveDrag() {
+    const { row, rows, from } = drag;
+    const height = row.offsetHeight;
+    const travel = drag.y - drag.startY + els.queueList.scrollTop - drag.startScroll;
+    const offset = Math.max(-from * height, Math.min((rows.length - 1 - from) * height, travel));
+    const to = from + Math.round(offset / height);
+    drag.to = to;
+    rows.forEach((other, index) => {
+      let shift = 0;
+      if (index > from && index <= to) shift = -height;
+      if (index < from && index >= to) shift = height;
+      other.style.transform = other === row ? `translateY(${offset}px) scale(1.02)` : `translateY(${shift}px)`;
     });
+  }
+
+  function autoScroll() {
+    const box = els.queueList.getBoundingClientRect();
+    const past = Math.min(0, drag.y - box.top - dragEdge) + Math.max(0, drag.y - box.bottom + dragEdge);
+    if (past) {
+      els.queueList.scrollTop += Math.max(-1, Math.min(1, past / dragEdge)) * 10;
+      moveDrag();
+    }
+    drag.frame = requestAnimationFrame(autoScroll);
+  }
+
+  function endDrag(drop) {
+    if (!drag) return;
+    const { row, rows, to, frame } = drag;
+    drag = null;
+    cancelAnimationFrame(frame);
+    els.queueList.classList.remove("reordering");
+    row.classList.remove("dragging");
+    for (const other of rows) other.style.transform = "";
+    const ids = shownQueue().map((item) => item.id);
+    renderQueue();
+    if (drop) moveEntry(row.dataset.id, reorderDelta(ids, row.dataset.id, rows[to].dataset.id));
+  }
+
+  function bindDrag() {
+    els.queueList.addEventListener("pointerdown", (event) => {
+      const row = event.target.closest(".item");
+      if (!row || drag || !hasControls() || !event.isPrimary || event.button !== 0 || event.target.closest("button")) return;
+      clearPress();
+      press = { row, pointerId: event.pointerId, x: event.clientX, y: event.clientY, timer: setTimeout(startDrag, holdMS) };
+    });
+    window.addEventListener("pointermove", (event) => {
+      if (drag?.pointerId === event.pointerId) {
+        drag.y = event.clientY;
+        moveDrag();
+      } else if (press?.pointerId === event.pointerId && Math.hypot(event.clientX - press.x, event.clientY - press.y) > holdSlop) {
+        clearPress();
+      }
+    });
+    window.addEventListener("pointerup", (event) => {
+      if (press?.pointerId === event.pointerId) clearPress();
+      if (drag?.pointerId === event.pointerId) endDrag(true);
+    });
+    window.addEventListener("pointercancel", (event) => {
+      if (press?.pointerId === event.pointerId) clearPress();
+      if (drag?.pointerId === event.pointerId) endDrag(false);
+    });
+    els.queueList.addEventListener("scroll", clearPress, { passive: true });
+    // A held finger must neither scroll the list nor open the context menu.
+    els.queueList.addEventListener("touchmove", (event) => { if (drag) event.preventDefault(); }, { passive: false });
+    els.queueList.addEventListener("contextmenu", (event) => event.preventDefault());
+
+    els.sheetFront.addEventListener("click", () => sheetAction((id) => moveEntry(id, -shownQueue().findIndex((item) => item.id === id))));
+    els.sheetUp.addEventListener("click", () => sheetAction((id) => moveEntry(id, -1)));
+    els.sheetDown.addEventListener("click", () => sheetAction((id) => moveEntry(id, 1)));
+    $("queue-sheet-play").addEventListener("click", () => sheetAction((id) => action(post("api/queue", { action: "play", id }))));
+    els.sheetRemove.addEventListener("click", () => sheetAction((id) => action(post("api/queue", { action: "remove", id }))));
+    $("queue-sheet-cancel").addEventListener("click", hideSheet);
   }
 
   function setLiveText(node, text) {
@@ -737,6 +1058,7 @@
     renderNow();
     renderLyrics();
     if (snapshot?.now) updateLyricActive(currentPosition());
+    paintWords();
     renderQueue();
     renderMic();
     if (requestedSong) renderTurn();
@@ -762,6 +1084,7 @@
     els.shell.inert = false;
     openSheet = null;
     requestedSong = null;
+    sheetEntry = null;
     sheetOpener?.focus({ preventScroll: true });
   }
 
@@ -957,8 +1280,18 @@
     els.queuePlay.addEventListener("click", toggle);
     els.next.addEventListener("click", skip);
     els.queueNext.addEventListener("click", skip);
+    els.miniPlay.addEventListener("click", toggle);
+    els.miniNext.addEventListener("click", skip);
+    els.miniOpen.addEventListener("click", () => setTab("now"));
     els.requestOpen.addEventListener("click", () => setTab("browse"));
+    bindDrag();
 
+    els.lyricsList.addEventListener("touchmove", pauseFollow, { passive: true });
+    els.lyricsList.addEventListener("wheel", pauseFollow, { passive: true });
+    els.lyricsList.addEventListener("click", (event) => {
+      const row = event.target.closest("button.lyric-line");
+      if (row && hasControls()) seekToLine(row);
+    });
     els.focusEnter.addEventListener("click", enterFocus);
     els.focusExit.addEventListener("click", exitFocus);
     const wakeFocus = () => { if (focusActive) wakeFocusChrome(); };
@@ -1046,7 +1379,10 @@
   }
 
   document.addEventListener("visibilitychange", () => {
+    cancelLostReport();
     if (document.visibilityState !== "visible") return;
+    reconnectOnReturn();
+    paintWords();
     if (micSession) void keepAwake(micSession);
     if (focusActive) void holdScreen().then((lock) => { focusWake = lock; });
   });

@@ -7,6 +7,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/json"
+	"fmt"
 	"net"
 	"net/http"
 	"net/http/cookiejar"
@@ -354,6 +355,11 @@ func TestGuestBrowser(t *testing.T) {
 	}
 	service, _, backend := guestService(t)
 	backend.songs = append(backend.songs, model.Song{Hash: "song3", Title: ptr("Song Three"), Artist: ptr("Artist"), DurationMS: 120000})
+	// Enough timed lines that following has something to scroll.
+	backend.lyricsDoc.Lines = nil
+	for i := range 120 {
+		backend.lyricsDoc.Lines = append(backend.lyricsDoc.Lines, model.LyricLine{TimeMS: uint64(i) * 1000, Text: fmt.Sprintf("line %d", i)})
+	}
 	status, err := service.Start()
 	if err != nil || len(status.URLs) == 0 {
 		t.Fatal("trusted remote unavailable")
@@ -362,7 +368,7 @@ func TestGuestBrowser(t *testing.T) {
 	if err != nil {
 		t.Fatal("cannot prepare links")
 	}
-	ctx, cancel := context.WithTimeout(t.Context(), 45*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 75*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "node", "testdata/guest.cjs")
 	cmd.Stdin = bytes.NewReader(links)
@@ -381,7 +387,7 @@ func TestGuestBrowser(t *testing.T) {
 				t.Error("host could not change guest permission")
 			}
 		case "open browser", "pair from the stage and show songs", "search and add to queue", "check request-only queue", "check request-only now playing", "pair Settings remote in a second tab", "reopen guest tab without trusted controls",
-			"grant guest controls", "check guest queue controls", "check guest transport", "reject stale guest tap", "downgrade guest", "request after downgrade", "recover guest stream", "hide controls offline", "restore controls online",
+			"grant guest controls", "check guest queue controls", "reorder from the sheet and by dragging", "pause lyric following while the user scrolls", "seek from a lyric line", "check guest transport", "reject stale guest tap", "downgrade guest", "request after downgrade", "recover guest stream", "hide controls offline", "restore controls online",
 			"connect with the stage code", "show ended session":
 			t.Errorf("phone browser check failed at %s", step)
 		default:
