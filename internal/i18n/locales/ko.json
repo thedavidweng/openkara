@@ -1364,13 +1364,11 @@
       "stop": "노래 멈추기",
       "tapStop": "다시 누르면 멈춥니다"
     },
-    "moveUpNamed": "{{title}} 위로 이동",
     "nameHint": "내 차례가 되면 무대에 표시됩니다.",
     "noToken": "이 링크에는 페어링 코드가 없습니다. OpenKara의 QR 코드를 다시 스캔하세요.",
     "nothingPlaying": "재생 중인 곡이 없습니다",
     "nowPlaying": "재생 중",
     "playNext": "다음에 재생",
-    "playNowNamed": "{{title}} 지금 재생",
     "position": "{{position}}번째",
     "queued": "예약됨",
     "requestNamed": "{{title}} 신청",

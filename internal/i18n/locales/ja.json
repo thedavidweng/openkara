@@ -1364,13 +1364,11 @@
       "stop": "歌うのをやめる",
       "tapStop": "もう一度タップで停止"
     },
-    "moveUpNamed": "{{title}}を上へ移動",
     "nameHint": "あなたの番になるとステージに表示されます。",
     "noToken": "このリンクにはペアリングコードがありません。OpenKara の QR コードをもう一度読み取ってください。",
     "nothingPlaying": "再生していません",
     "nowPlaying": "再生中",
     "playNext": "次に再生",
-    "playNowNamed": "{{title}}を今すぐ再生",
     "position": "{{position}}番目",
     "queued": "予約済み",
     "requestNamed": "{{title}}を予約",

@@ -1364,13 +1364,11 @@
       "stop": "停止唱",
       "tapStop": "再点一下停止"
     },
-    "moveUpNamed": "上移 {{title}}",
     "nameHint": "轮到你时会显示在舞台上。",
     "noToken": "这个链接没有配对码，请在 OpenKara 里重新扫码。",
     "nothingPlaying": "没有在播放",
     "nowPlaying": "正在播放",
     "playNext": "顶到下一首",
-    "playNowNamed": "立即播放 {{title}}",
     "position": "第 {{position}} 位",
     "queued": "已点",
     "requestNamed": "点歌：{{title}}",

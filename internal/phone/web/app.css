@@ -413,7 +413,7 @@ body.focus .focus-chrome { display: grid; transition: opacity 300ms ease, transf
 body.focus .focus-foot { display: block; padding: 16px 20px calc(16px + env(safe-area-inset-bottom)); }
 body.focus #focus-exit { position: absolute; z-index: 2; top: 10px; right: 10px; background: rgba(255, 255, 255, 0.1); color: #fff; }
 body.focus.faded .focus-chrome { opacity: 0; pointer-events: none; }
-body.focus.faded .focus-chrome:focus-within { opacity: 1; pointer-events: auto; }
+body.focus.faded .focus-chrome:focus-visible { opacity: 1; pointer-events: auto; }
 .focus-foot .line { height: 2px; border-radius: 1px; }
 .focus-foot .line i { background: rgba(255, 255, 255, 0.7); }
 .foot-text { display: flex; justify-content: space-between; gap: 12px; margin-top: 8px; font-size: 12px; color: rgba(255, 255, 255, 0.6); }

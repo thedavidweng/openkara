@@ -1370,13 +1370,11 @@
       "stop": "Singen beenden",
       "tapStop": "Zum Beenden erneut tippen"
     },
-    "moveUpNamed": "{{title}} nach oben verschieben",
     "nameHint": "Wird auf der Bühne angezeigt, wenn du dran bist.",
     "noToken": "Dieser Link enthält keinen Kopplungscode. Scanne den QR-Code in OpenKara erneut.",
     "nothingPlaying": "Es läuft nichts",
     "nowPlaying": "Läuft gerade",
     "playNext": "Als Nächstes abspielen",
-    "playNowNamed": "{{title}} jetzt abspielen",
     "position": "Platz {{position}}",
     "queued": "In der Warteschlange",
     "requestNamed": "„{{title}}“ wünschen",

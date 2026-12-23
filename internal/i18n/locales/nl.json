@@ -1370,13 +1370,11 @@
       "stop": "Stoppen met zingen",
       "tapStop": "Tik nogmaals om te stoppen"
     },
-    "moveUpNamed": "{{title}} omhoog verplaatsen",
     "nameHint": "Verschijnt op het podium als je aan de beurt bent.",
     "noToken": "Deze link heeft geen koppelcode. Scan de QR-code in OpenKara opnieuw.",
     "nothingPlaying": "Er speelt niets",
     "nowPlaying": "Speelt nu",
     "playNext": "Hierna afspelen",
-    "playNowNamed": "{{title}} nu afspelen",
     "position": "Plek {{position}}",
     "queued": "In de wachtrij",
     "requestNamed": "{{title}} aanvragen",

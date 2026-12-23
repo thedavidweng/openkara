@@ -1370,13 +1370,11 @@
       "stop": "Stop singing",
       "tapStop": "Tap again to stop"
     },
-    "moveUpNamed": "Move {{title}} up",
     "nameHint": "Shown on the stage when it’s your turn.",
     "noToken": "This link has no pairing code. Scan the QR code in OpenKara again.",
     "nothingPlaying": "Nothing is playing",
     "nowPlaying": "Now playing",
     "playNext": "Play next",
-    "playNowNamed": "Play {{title}} now",
     "position": "Position {{position}}",
     "queued": "Queued",
     "requestNamed": "Request {{title}}",

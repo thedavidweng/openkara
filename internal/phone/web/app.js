@@ -434,9 +434,9 @@
     els.tempoReset.hidden = Math.abs((now.tempo || 1) - 1) < 0.005;
   }
 
-  function syncSeekValueText(positionMs = Number(els.seek.value || 0) * 1000, durationMs = snapshot?.now?.durationMs || 0) {
-    const current = fmtTime(positionMs);
-    els.seek.setAttribute("aria-valuetext", durationMs > 0 ? `${current} / ${fmtTime(durationMs)}` : current);
+  function syncSeek() {
+    setRangeFill(els.seek);
+    els.seek.setAttribute("aria-valuetext", `${fmtTime(Number(els.seek.value))} / ${fmtTime(Number(els.seek.max))}`);
   }
 
   function renderNow() {
@@ -458,14 +458,12 @@
     els.queueNowTitle.textContent = now.title || "";
     setCover(els.nowArt, now.songId);
     setCover(els.queueArt, now.songId);
-    const durationMs = now.durationMs || 0;
-    const durationSec = Math.max(Math.round(durationMs / 1000), 1);
-    els.seek.max = String(durationSec);
+    const duration = Math.max(now.durationMs || 0, 1);
+    els.seek.max = String(duration);
     if (document.activeElement !== els.seek) {
-      els.seek.value = String(Math.min(Math.round(currentPosition() / 1000), durationSec));
-      setRangeFill(els.seek);
+      els.seek.value = String(Math.min(currentPosition(), duration));
+      syncSeek();
     }
-    syncSeekValueText(Number(els.seek.value || 0) * 1000, durationMs);
     setPlayIcons(now.playing);
     setRange(els.volume, now.volume, percent(now.volume));
     els.stemControls.hidden = !now.stems;
@@ -482,9 +480,8 @@
     const duration = now.durationMs || 0;
     const progress = duration ? Math.min(position / duration, 1) : 0;
     if (document.activeElement !== els.seek) {
-      els.seek.value = String(Math.min(Math.round(position / 1000), Number(els.seek.max || 1)));
-      setRangeFill(els.seek);
-      syncSeekValueText(Number(els.seek.value || 0) * 1000, duration);
+      els.seek.value = String(Math.min(position, Number(els.seek.max || 1)));
+      syncSeek();
     }
     for (const fill of [els.barFill, els.queueFill, els.focusFill]) fill.style.setProperty("--progress", progress.toFixed(4));
     els.bar.setAttribute("aria-valuemax", String(Math.round(duration / 1000)));
@@ -700,8 +697,8 @@
       number.textContent = String(index + 1);
       const actions = document.createElement("span");
       actions.className = "queue-actions playback-control";
-      const play = iconButton(t("phone.playNowNamed", { title: item.title }), icons.playNow, "", () => action(post("api/queue", { action: "play", id: item.id })));
-      const up = iconButton(t("phone.moveUpNamed", { title: item.title }), icons.up, "", () => action(post("api/queue", { action: "move", id: item.id, delta: -1 })));
+      const play = iconButton(t("library.playNow"), icons.playNow, "", () => action(post("api/queue", { action: "play", id: item.id })));
+      const up = iconButton(t("queue.moveUp"), icons.up, "", () => action(post("api/queue", { action: "move", id: item.id, delta: -1 })));
       const remove = iconButton(t("queue.remove", { title: item.title }), icons.close, "", () => action(post("api/queue", { action: "remove", id: item.id })));
       up.disabled = index === 0;
       actions.append(play, up, remove);
@@ -985,16 +982,23 @@
       if (focusActive) wakeFocusChrome();
     });
 
-    els.seek.addEventListener("input", () => syncSeekValueText());
-    els.seek.addEventListener("change", () => {
-      syncSeekValueText();
-      action(post("api/player", { action: "seek", ms: Math.round(Number(els.seek.value) * 1000) }));
+    const seek = () => action(post("api/player", { action: "seek", ms: Math.round(Number(els.seek.value)) }));
+    els.seek.addEventListener("change", seek);
+    els.seek.addEventListener("input", syncSeek);
+    // Touch keeps the 1 ms step; arrow keys need a distance worth pressing.
+    els.seek.addEventListener("keydown", (event) => {
+      const direction = { ArrowLeft: -1, ArrowDown: -1, ArrowRight: 1, ArrowUp: 1 }[event.key];
+      if (!direction) return;
+      event.preventDefault();
+      els.seek.value = String(Number(els.seek.value) + direction * 5000);
+      syncSeek();
+      seek();
     });
     els.volume.addEventListener("change", () => action(post("api/player", { action: "volume", level: Number(els.volume.value) })));
     const sendStems = () => action(post("api/player", { action: "stems", vocals: Number(els.vocals.value), accompaniment: Number(els.accompaniment.value) }));
     els.vocals.addEventListener("change", sendStems);
     els.accompaniment.addEventListener("change", sendStems);
-    for (const input of [els.seek, els.volume, els.vocals, els.accompaniment, els.micGain, els.micReverb]) {
+    for (const input of [els.volume, els.vocals, els.accompaniment, els.micGain, els.micReverb]) {
       input.addEventListener("input", () => setRangeFill(input));
       setRangeFill(input);
     }
