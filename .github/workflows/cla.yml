@@ -29,78 +29,15 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: Classify the PR and mark ordinary CLA pending
+      - name: Mark the CLA pending
         id: pr
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         with:
           script: |
             const { owner, repo } = context.repo;
-            const pull = { owner, repo, pull_number: context.issue.number };
-            const { data: pr } = await github.rest.pulls.get(pull);
-            const isStitchBot = user => user?.id === 315546542 &&
-              user.login === 'google-labs-stitch[bot]' && user.type === 'Bot';
-            const isOpenKara = repo => repo?.id === 1180404522 &&
-              repo.full_name?.toLowerCase() === 'thedavidweng/openkara';
-            const isStitchPR = candidate => candidate.number === pull.pull_number &&
-              candidate.state === 'open' && candidate.draft === false &&
-              isStitchBot(candidate.user) && candidate.base.ref === 'main' &&
-              isOpenKara(candidate.base.repo) && isOpenKara(candidate.head.repo) &&
-              candidate.head.ref?.startsWith('stitch/') && candidate.commits === 1;
-            const checkEvent = context.eventName === 'pull_request_target' ||
-              (context.eventName === 'issue_comment' && context.payload.comment?.body === 'recheck');
-
-            const isVerifiedStitch = async () => {
-              if (!checkEvent || !isStitchPR(pr)) return false;
-              const commits = await github.paginate(github.rest.pulls.listCommits, {
-                ...pull, per_page: 100,
-              });
-              if (commits.length !== 1) return false;
-              const [{ sha, author, committer, commit }] = commits;
-              if (sha !== pr.head.sha || !isStitchBot(author) || !isStitchBot(committer) ||
-                  typeof commit?.message !== 'string' ||
-                  /^[ \t]*(?:co-authored-by|co-committed-by):/im.test(commit.message)) return false;
-
-              // Attribution alone is not evidence of an App-originated PR event.
-              const matchesPR = candidate => candidate?.number === pull.pull_number &&
-                candidate.head?.sha === pr.head.sha && candidate.head?.ref === pr.head.ref &&
-                candidate.head?.repo?.id === pr.head.repo.id && candidate.base?.ref === 'main' &&
-                candidate.base?.repo?.id === pr.base.repo.id;
-              const { action, sender, pull_request: eventPR } = context.payload;
-              if (context.eventName === 'pull_request_target' &&
-                  (action === 'opened' || action === 'synchronize') &&
-                  isStitchBot(sender) && matchesPR(eventPR)) return true;
-
-              const { data } = await github.rest.actions.listWorkflowRunsForRepo({
-                owner, repo, event: 'pull_request', branch: pr.head.ref, head_sha: pr.head.sha, per_page: 100,
-              });
-              const allowedWorkflows = new Set([
-                '.github/workflows/ci.yml',
-                '.github/workflows/workflow-lint.yml',
-                '.github/workflows/codeql.yml',
-              ]);
-              return data.workflow_runs?.some(run => run.event === 'pull_request' &&
-                allowedWorkflows.has(run.path) && run.run_attempt === 1 &&
-                run.head_sha === pr.head.sha && run.head_branch === pr.head.ref &&
-                isOpenKara(run.repository) && isOpenKara(run.head_repository) &&
-                isStitchBot(run.actor) && isStitchBot(run.triggering_actor) &&
-                run.pull_requests?.some(matchesPR)) === true;
-            };
-
-            if (await isVerifiedStitch()) {
-              const { data: current } = await github.rest.pulls.get(pull);
-              if (!isStitchPR(current) || current.head.sha !== pr.head.sha ||
-                  current.base.sha !== pr.base.sha || current.head.ref !== pr.head.ref) {
-                throw new Error('The pull request changed while checking the Stitch CLA advisory.');
-              }
-              await core.summary
-                .addHeading('Google Stitch CLA exception (advisory)')
-                .addRaw('OpenKara PR #' + pull.pull_number + ', head ' + pr.head.sha + ', base ' + pr.base.sha + '.', true)
-                .addRaw('No signature or commit-wide CLA status was written. Revalidate this open PR and current policy at merge time.', true)
-                .write();
-              core.setOutput('stitch-waiver', 'true');
-              return;
-            }
-
+            const { data: pr } = await github.rest.pulls.get({
+              owner, repo, pull_number: context.issue.number,
+            });
             core.setOutput('head', pr.head.sha);
             await github.rest.repos.createCommitStatus({
               owner, repo, sha: pr.head.sha, context: 'CLA', state: 'pending',
@@ -120,7 +57,6 @@ jobs:
 
       - name: Record and check signatures
         id: agreement
-        if: steps.pr.outputs.stitch-waiver != 'true'
         uses: contributor-license/cla-action@2e483ec09841118c52af4716e8875eb9832d1dd2 # v1.0.1
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -128,7 +64,7 @@ jobs:
           path-to-document: https://github.com/thedavidweng/OpenKara/blob/cc7a3e1b7e24d9bbe10c2fc9f6b39ff84328d2f1/CLA.md
           path-to-signatures: signatures/version1/cla.json
           branch: cla-signatures
-          allowlist: thedavidweng,dependabot[bot],github-actions[bot],thedavidweng-release[bot]
+          allowlist: thedavidweng,dependabot[bot],github-actions[bot],thedavidweng-release[bot],google-labs-stitch[bot]
           custom-pr-sign-comment: I have read the CLA Document and I hereby sign the CLA
           # Keep this prompt in sync with signingInstructions in the result step
           # below; scripts/cla-workflow-contract.test.mjs checks both paths.
@@ -146,7 +82,7 @@ jobs:
           lock-pullrequest-aftermerge: false
 
       - name: Publish the CLA result on the checked commit
-        if: always() && steps.pr.outputs.stitch-waiver != 'true' && steps.pr.outputs.head != ''
+        if: always() && steps.pr.outputs.head != ''
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         env:
           CHECKED_HEAD: ${{ steps.pr.outputs.head }}
