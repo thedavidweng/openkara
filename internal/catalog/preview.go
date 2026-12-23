@@ -32,6 +32,9 @@ func (s *Service) Track(ctx context.Context, sourceID, remoteTrackID string) (mo
 	if len(tracks) == 0 {
 		return model.StreamingTrack{}, errors.New("source did not return the requested track")
 	}
+	// Cached metadata may predate an import or a removal.
+	tracks[0].LibrarySongID = nil
+	s.hydrateImportedSongIDs(ctx, sourceID, tracks[:1])
 	return tracks[0], nil
 }
 

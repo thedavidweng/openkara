@@ -296,6 +296,9 @@ func NewRuntime(ctx context.Context, opts RuntimeOptions) (*Runtime, error) {
 		CertPath:   filepath.Join(appDataDir, "phone-remote", "certificate.json"),
 		Backend:    phone.NewBackend(librarySvc, audioEngine, rt.lyrics, microphone),
 		Translator: translator,
+		Catalog:    catalogSvc,
+		Sources:    host,
+		Separator:  separatorSvc,
 	})
 	_, _ = rt.phone.RestoreGuestQR()
 

@@ -10,6 +10,7 @@ import (
 	"math"
 	"net"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -91,6 +92,10 @@ type phoneServer struct {
 	closed      chan struct{}
 	closeOnce   sync.Once
 	limiter     *rateLimiter
+
+	requests *requestQueue
+	sources  sourceLister
+	catalog  onlineCatalog
 }
 
 func newPhoneServer(backend Backend, token string, language func() string, notify func()) *phoneServer {
@@ -98,6 +103,8 @@ func newPhoneServer(backend Backend, token string, language func() string, notif
 		backend: backend, language: language, notify: notify,
 		refresh: make(chan struct{}, 1), sseInterval: sseInterval, lyricsCache: &derivedLyricsCache{},
 		closed: make(chan struct{}), limiter: newRateLimiter(),
+		// The service replaces this with the queue that outlives the server.
+		requests: newRequestQueue(backend, nil, nil, func() bool { return false }),
 	}
 	s.trusted.reset(token)
 	s.guest.reset("")
@@ -213,6 +220,14 @@ func (s *phoneServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.withAuth(w, r, false, s.handleSearch)
 	case r.Method == http.MethodGet && strings.HasPrefix(path, "/api/art/"):
 		s.withAuth(w, r, false, s.handleArt)
+	case r.Method == http.MethodGet && path == "/api/sources":
+		s.withAuth(w, r, false, s.handleSources)
+	case r.Method == http.MethodGet && path == "/api/sources/search":
+		s.withAuth(w, r, false, s.handleSourceSearch)
+	case r.Method == http.MethodGet && strings.HasPrefix(path, "/"+sourceArtPath):
+		s.withAuth(w, r, false, s.handleSourceArt)
+	case r.Method == http.MethodPost && path == "/api/requests":
+		s.withAuth(w, r, true, s.handleRequests)
 	case r.Method == http.MethodPost && path == "/api/request":
 		s.withAuth(w, r, true, s.handleRequest)
 	case r.Method == http.MethodPost && path == "/api/queue":
@@ -304,7 +319,7 @@ func (s *phoneServer) withAuth(w http.ResponseWriter, r *http.Request, mutation 
 	}
 	if mutation && isGuestRequest(r) {
 		switch r.URL.Path {
-		case guestPath + "api/request", guestPath + "api/player", guestPath + "api/queue":
+		case guestPath + "api/request", guestPath + "api/requests", guestPath + "api/player", guestPath + "api/queue":
 			// These endpoints also check the decoded action against live policy.
 		default:
 			writeError(w, http.StatusForbidden, "forbidden", nil)
@@ -483,7 +498,9 @@ func (s *phoneServer) buildSnapshot(ctx context.Context) stateSnapshot {
 	if s.language != nil {
 		language = s.language()
 	}
-	return buildStateWithCache(ctx, s.backend, language, s.micConnected(), s.lyricsCache)
+	state := buildStateWithCache(ctx, s.backend, language, s.micConnected(), s.lyricsCache)
+	state.Requests = s.requests.list()
+	return state
 }
 
 // guestView hides the host's microphone from a guest phone.
@@ -492,6 +509,12 @@ func guestView(state stateSnapshot, fullControl bool) stateSnapshot {
 	state.GuestFullControl = fullControl
 	state.Microphone = nil
 	state.MicActive = false
+	state.Requests = slices.Clone(state.Requests)
+	for i := range state.Requests {
+		if state.Requests[i].Cover != "" {
+			state.Requests[i].Cover = strings.TrimSuffix(guestPath, "/") + state.Requests[i].Cover
+		}
+	}
 	return state
 }
 
@@ -608,6 +631,8 @@ func (s *phoneServer) handleArt(w http.ResponseWriter, r *http.Request) {
 func (s *phoneServer) handleRequest(w http.ResponseWriter, r *http.Request) {
 	var payload struct {
 		SongID   string `json:"songId"`
+		SourceID string `json:"sourceId"`
+		TrackID  string `json:"trackId"`
 		Singer   string `json:"singer"`
 		PlayNext bool   `json:"playNext"`
 	}
@@ -615,7 +640,13 @@ func (s *phoneServer) handleRequest(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "format", err)
 		return
 	}
-	if !validID(payload.SongID, maxSongIDBytes) {
+	online := payload.SourceID != "" || payload.TrackID != ""
+	if online {
+		if payload.SongID != "" || !validID(payload.SourceID, maxSongIDBytes) || !validRemoteID(payload.TrackID, maxTrackIDBytes) {
+			writeError(w, http.StatusBadRequest, "format", errors.New("sourceId and trackId are invalid"))
+			return
+		}
+	} else if !validID(payload.SongID, maxSongIDBytes) {
 		writeError(w, http.StatusBadRequest, "format", errMissing("songId"))
 		return
 	}
@@ -623,24 +654,48 @@ func (s *phoneServer) handleRequest(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "format", errors.New("singer is too long"))
 		return
 	}
-	if !s.authorizeAction(w, r, payload.PlayNext) {
+	// An online request downloads with the host's account.
+	if !s.authorizeAction(w, r, online || payload.PlayNext) {
 		return
 	}
-	if isGuestRequest(r) {
-		hasSong, err := s.backend.HasSong(r.Context(), payload.SongID)
-		if err != nil {
-			writeError(w, http.StatusBadGateway, "action", err)
-			return
-		}
-		if !hasSong {
-			writeError(w, http.StatusNotFound, "song", nil)
-			return
-		}
+	if online {
+		s.requestOnlineTrack(w, r, payload.SourceID, payload.TrackID, payload.Singer, payload.PlayNext)
+		return
 	}
-	if err := s.backend.RequestSong(r.Context(), payload.SongID, payload.Singer, payload.PlayNext); err != nil {
+	s.requestLibrarySong(w, r, payload.SongID, payload.Singer, payload.PlayNext)
+}
+
+func (s *phoneServer) requestLibrarySong(w http.ResponseWriter, r *http.Request, songID, singer string, playNext bool) {
+	song, err := s.backend.Song(r.Context(), songID)
+	if err != nil {
 		writeError(w, http.StatusBadGateway, "action", err)
 		return
 	}
+	if song == nil {
+		writeError(w, http.StatusNotFound, "song", nil)
+		return
+	}
+	cover := ""
+	if song.HasCoverArt {
+		cover = "/api/art/" + song.Hash
+	}
+	preparing, err := s.requests.addLibrary(r.Context(), *song, singer, cover, playNext)
+	writeRequestResult(w, preparing, err)
+}
+
+func (s *phoneServer) handleRequests(w http.ResponseWriter, r *http.Request) {
+	var payload struct {
+		Action string `json:"action"`
+		ID     string `json:"id"`
+	}
+	if err := decodeJSON(w, r, &payload); err != nil || payload.Action != "dismiss" || !validID(payload.ID, maxSongIDBytes) {
+		writeError(w, http.StatusBadRequest, "format", err)
+		return
+	}
+	if !s.authorizeAction(w, r, true) {
+		return
+	}
+	s.requests.dismiss(payload.ID)
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
@@ -1076,6 +1131,12 @@ var phoneI18nKeys = []string{
 	"stems.vocals", "stems.accompaniment",
 	"phone.connect.title", "phone.connect.body", "phone.connect.endedTitle", "phone.connect.endedBody", "phone.connect.code",
 	"phone.connect.wrongCode", "phone.connect.scanHint",
+	"phone.preparing", "phone.preparingNamed", "phone.request.waiting", "phone.request.waitingSeparation", "phone.request.separating",
+	"phone.searchIn", "phone.loadMore", "phone.sourceUnavailable", "phone.requestsFull",
+	"a11y.dismiss", "globalSearch.library",
+	"catalog.streaming.searchSource", "catalog.streaming.resultsEmpty", "catalog.streaming.loadFailed",
+	"catalog.streaming.statusDownloading", "catalog.streaming.statusDownloadingUnknown", "catalog.streaming.statusFailed",
+	"catalog.streaming.statusImported", "catalog.streaming.refusalReason.unavailable",
 }
 
 // phonePluralKeys are sent with every plural suffix the catalog has. The page

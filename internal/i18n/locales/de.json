@@ -1006,7 +1006,10 @@
       "newQRHint": "Trennt gekoppelte Smartphones.",
       "newQRDone": "Smartphones wurden getrennt. Scanne den neuen QR-Code.",
       "newQRFailed": "Neuer QR-Code konnte nicht erstellt werden. Versuche es erneut.",
-      "guestCode": "Oder gib diesen Code ein"
+      "guestCode": "Oder gib diesen Code ein",
+      "separateRequests": "Vor dem Einreihen trennen",
+      "separateRequestsDescription": "Gewünschte Songs kommen nach der Gesangstrennung in die Warteschlange.",
+      "separateRequestsSaveFailed": "Die Änderung gilt, konnte aber nicht für das nächste Mal gespeichert werden."
     }
   },
   "bootstrap": {
@@ -1396,6 +1399,17 @@
     "upNextIn": "Als Nächstes in {{time}}",
     "wait": "in etwa {{minutes}} Min.",
     "yourName": "Dein Name",
-    "yourTurn": "Du bist dran"
+    "yourTurn": "Du bist dran",
+    "preparing": "In Vorbereitung",
+    "request": {
+      "waiting": "Wartet",
+      "waitingSeparation": "Wartet auf die Trennung",
+      "separating": "Wird getrennt: {{percent}} %"
+    },
+    "searchIn": "Suchen in",
+    "loadMore": "Mehr laden",
+    "sourceUnavailable": "Diese Quelle ist nicht verfügbar. Prüfe sie am Computer.",
+    "requestsFull": "Es werden zu viele Songs vorbereitet. Versuche es erneut, wenn einer fertig ist.",
+    "preparingNamed": "„{{title}}“ wird vorbereitet und danach eingereiht."
   }
 }

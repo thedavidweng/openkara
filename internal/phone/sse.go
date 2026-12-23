@@ -147,7 +147,7 @@ func (b *sseBroadcasterState) step(next stateSnapshot) (frame []byte, isState bo
 		b.hasLast = true
 		return data, true, true
 	}
-	if nextTick != b.lastTick {
+	if !nextTick.equal(b.lastTick) {
 		data, err := formatTickFrame(nextTick)
 		if err != nil {
 			return nil, false, false

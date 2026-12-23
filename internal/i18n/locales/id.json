@@ -1002,7 +1002,10 @@
       "newQRHint": "Memutus ponsel yang tersambung.",
       "newQRDone": "Ponsel telah diputus. Pindai kode QR baru.",
       "newQRFailed": "Kode QR baru tidak dapat dibuat. Coba lagi.",
-      "guestCode": "Atau masukkan kode ini"
+      "guestCode": "Atau masukkan kode ini",
+      "separateRequests": "Pisahkan sebelum masuk antrean",
+      "separateRequestsDescription": "Lagu yang diminta masuk antrean setelah vokalnya dipisahkan.",
+      "separateRequestsSaveFailed": "Perubahan sudah berlaku, tetapi tidak bisa disimpan untuk berikutnya."
     }
   },
   "bootstrap": {
@@ -1390,6 +1393,17 @@
     "upNextIn": "Berikutnya dalam {{time}}",
     "wait": "sekitar {{minutes}} mnt",
     "yourName": "Namamu",
-    "yourTurn": "Giliranmu"
+    "yourTurn": "Giliranmu",
+    "preparing": "Sedang disiapkan",
+    "request": {
+      "waiting": "Menunggu",
+      "waitingSeparation": "Menunggu pemisahan",
+      "separating": "Memisahkan {{percent}}%"
+    },
+    "searchIn": "Cari di",
+    "loadMore": "Muat lagi",
+    "sourceUnavailable": "Sumber ini tidak tersedia. Periksa di komputer.",
+    "requestsFull": "Terlalu banyak lagu sedang disiapkan. Coba lagi setelah salah satu selesai.",
+    "preparingNamed": "Menyiapkan “{{title}}”. Lagu masuk antrean setelah siap."
   }
 }

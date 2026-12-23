@@ -1014,7 +1014,10 @@
       "newQRHint": "Rozłącza sparowane telefony.",
       "newQRDone": "Telefony zostały rozłączone. Zeskanuj nowy kod QR.",
       "newQRFailed": "Nie udało się utworzyć nowego kodu QR. Spróbuj ponownie.",
-      "guestCode": "Lub wpisz ten kod"
+      "guestCode": "Lub wpisz ten kod",
+      "separateRequests": "Rozdziel przed dodaniem do kolejki",
+      "separateRequestsDescription": "Zamówione utwory trafiają do kolejki po oddzieleniu wokalu.",
+      "separateRequestsSaveFailed": "Zmiana działa, ale nie udało się jej zapisać na następny raz."
     }
   },
   "bootstrap": {
@@ -1408,6 +1411,17 @@
     "upNextIn": "Następna za {{time}}",
     "wait": "za około {{minutes}} min",
     "yourName": "Twoje imię",
-    "yourTurn": "Twoja kolej"
+    "yourTurn": "Twoja kolej",
+    "preparing": "W przygotowaniu",
+    "request": {
+      "waiting": "Oczekuje",
+      "waitingSeparation": "Czeka na rozdzielenie",
+      "separating": "Rozdzielanie {{percent}}%"
+    },
+    "searchIn": "Szukaj w",
+    "loadMore": "Wczytaj więcej",
+    "sourceUnavailable": "To źródło jest niedostępne. Sprawdź je na komputerze.",
+    "requestsFull": "Przygotowywanych jest zbyt wiele utworów. Spróbuj ponownie, gdy któryś będzie gotowy.",
+    "preparingNamed": "Przygotowywanie „{{title}}”. Trafi do kolejki, gdy będzie gotowy."
   }
 }

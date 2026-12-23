@@ -1229,7 +1229,10 @@
       "newQRHint": "Disconnects paired phones.",
       "newQRDone": "Phones were disconnected. Scan the new QR code.",
       "newQRFailed": "Couldn't make a new QR code. Try again.",
-      "guestCode": "Or enter this code"
+      "guestCode": "Or enter this code",
+      "separateRequests": "Separate before queueing",
+      "separateRequestsDescription": "Requested songs join the queue after their vocals are separated.",
+      "separateRequestsSaveFailed": "The change is active, but couldn't be saved for next time."
     }
   },
   "bootstrap": {
@@ -1396,6 +1399,17 @@
     "upNextIn": "Up next in {{time}}",
     "wait": "about {{minutes}} min",
     "yourName": "Your name",
-    "yourTurn": "Your turn"
+    "yourTurn": "Your turn",
+    "preparing": "Preparing",
+    "request": {
+      "waiting": "Waiting",
+      "waitingSeparation": "Waiting to separate",
+      "separating": "Separating {{percent}}%"
+    },
+    "searchIn": "Search in",
+    "loadMore": "Load more",
+    "sourceUnavailable": "This source isn't available. Check it on the computer.",
+    "requestsFull": "Too many songs are being prepared. Try again when one finishes.",
+    "preparingNamed": "Preparing “{{title}}”. It joins the queue when ready."
   }
 }

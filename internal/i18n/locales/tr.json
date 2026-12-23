@@ -1006,7 +1006,10 @@
       "newQRHint": "Eşleşmiş telefonların bağlantısını keser.",
       "newQRDone": "Telefonların bağlantısı kesildi. Yeni QR kodunu tarayın.",
       "newQRFailed": "Yeni QR kodu oluşturulamadı. Tekrar deneyin.",
-      "guestCode": "Ya da bu kodu girin"
+      "guestCode": "Ya da bu kodu girin",
+      "separateRequests": "Kuyruğa eklemeden önce ayır",
+      "separateRequestsDescription": "İstenen şarkılar, vokal ayrıldıktan sonra kuyruğa eklenir.",
+      "separateRequestsSaveFailed": "Değişiklik etkin, ancak bir sonraki sefer için kaydedilemedi."
     }
   },
   "bootstrap": {
@@ -1396,6 +1399,17 @@
     "upNextIn": "Sıradaki {{time}} sonra",
     "wait": "yaklaşık {{minutes}} dk",
     "yourName": "Adın",
-    "yourTurn": "Sıran"
+    "yourTurn": "Sıran",
+    "preparing": "Hazırlanıyor",
+    "request": {
+      "waiting": "Bekliyor",
+      "waitingSeparation": "Ayırma bekliyor",
+      "separating": "Ayrılıyor %{{percent}}"
+    },
+    "searchIn": "Arama yeri",
+    "loadMore": "Daha fazla yükle",
+    "sourceUnavailable": "Bu kaynak kullanılamıyor. Bilgisayardan kontrol edin.",
+    "requestsFull": "Çok fazla şarkı hazırlanıyor. Biri bitince yeniden deneyin.",
+    "preparingNamed": "“{{title}}” hazırlanıyor. Hazır olunca kuyruğa eklenecek."
   }
 }

@@ -27,12 +27,13 @@ type lyricsBackend interface {
 // with a fake app; production adapts the wired services once here.
 type Backend interface {
 	SearchLibrary(context.Context, string) ([]model.Song, error)
-	HasSong(context.Context, string) (bool, error)
+	Song(context.Context, string) (*model.Song, error)
 	CoverArt(context.Context, string) ([]byte, error)
 	PlayerSnapshot(context.Context) (model.PlaybackSnapshot, error)
 	QueueSnapshot(context.Context) ([]model.QueueItem, error)
 	Rotation(context.Context) (model.RotationState, error)
 	RequestSong(context.Context, string, string, bool) error
+	RequestEntry(context.Context, model.QueueItem, string, bool) error
 	PlayQueueEntry(context.Context, string) error
 	RemoveQueueEntry(context.Context, string) error
 	MoveQueueEntry(context.Context, string, int) error
@@ -68,12 +69,8 @@ func (b *appBackend) SearchLibrary(ctx context.Context, query string) ([]model.S
 	return b.library.SearchLibrary(ctx, query)
 }
 
-func (b *appBackend) HasSong(ctx context.Context, songID string) (bool, error) {
-	song, err := b.library.GetSong(ctx, songID)
-	if err != nil {
-		return false, err
-	}
-	return song != nil, nil
+func (b *appBackend) Song(ctx context.Context, songID string) (*model.Song, error) {
+	return b.library.GetSong(ctx, songID)
 }
 
 func (b *appBackend) CoverArt(ctx context.Context, songID string) ([]byte, error) {
@@ -99,6 +96,17 @@ func (b *appBackend) RequestSong(ctx context.Context, songID, singer string, pla
 		_, err = b.player.PlayNext(ctx, []string{songID}, singer)
 	} else {
 		_, err = b.player.Enqueue(ctx, []string{songID}, singer)
+	}
+	return err
+}
+
+// RequestEntry queues a song that is not in the library, as the desktop does.
+func (b *appBackend) RequestEntry(ctx context.Context, item model.QueueItem, singer string, playNext bool) error {
+	var err error
+	if playNext {
+		_, err = b.player.PlayNextItems(ctx, []model.QueueItem{item}, singer)
+	} else {
+		_, err = b.player.EnqueueItems(ctx, []model.QueueItem{item}, singer)
 	}
 	return err
 }

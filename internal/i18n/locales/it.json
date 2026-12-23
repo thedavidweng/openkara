@@ -1010,7 +1010,10 @@
       "newQRHint": "Disconnette i telefoni abbinati.",
       "newQRDone": "I telefoni sono stati disconnessi. Scansiona il nuovo codice QR.",
       "newQRFailed": "Impossibile creare un nuovo codice QR. Riprova.",
-      "guestCode": "Oppure inserisci questo codice"
+      "guestCode": "Oppure inserisci questo codice",
+      "separateRequests": "Separa prima di accodare",
+      "separateRequestsDescription": "I brani richiesti entrano in coda dopo la separazione della voce.",
+      "separateRequestsSaveFailed": "La modifica è attiva, ma non è stato possibile salvarla per la prossima volta."
     }
   },
   "bootstrap": {
@@ -1402,6 +1405,17 @@
     "upNextIn": "Prossimo tra {{time}}",
     "wait": "circa {{minutes}} min",
     "yourName": "Il tuo nome",
-    "yourTurn": "Il tuo turno"
+    "yourTurn": "Il tuo turno",
+    "preparing": "In preparazione",
+    "request": {
+      "waiting": "In attesa",
+      "waitingSeparation": "In attesa di separazione",
+      "separating": "Separazione {{percent}}%"
+    },
+    "searchIn": "Cerca in",
+    "loadMore": "Carica altri",
+    "sourceUnavailable": "Questa fonte non è disponibile. Controllala sul computer.",
+    "requestsFull": "Ci sono troppi brani in preparazione. Riprova quando uno è pronto.",
+    "preparingNamed": "Preparazione di “{{title}}”. Entrerà in coda quando sarà pronto."
   }
 }

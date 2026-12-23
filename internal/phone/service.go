@@ -32,6 +32,10 @@ type Options struct {
 	CertPath   string
 	Backend    Backend
 	Translator *i18n.Translator
+	// What phones need to request online songs and to separate before queueing.
+	Catalog   onlineCatalog
+	Sources   sourceLister
+	Separator requestSeparator
 }
 
 type Service struct {
@@ -39,6 +43,10 @@ type Service struct {
 	backend      Backend
 	certPath     string
 	translator   *i18n.Translator
+	catalog      onlineCatalog
+	sources      sourceLister
+	requests     *requestQueue
+	separating   atomic.Bool
 	lanAddresses func() []net.IP
 	lanPoll      time.Duration
 
@@ -80,12 +88,19 @@ func NewService(options Options) *Service {
 		lanAddresses: lanAddresses,
 		lanPoll:      3 * time.Second,
 		config:       options.Config,
+		catalog:      options.Catalog,
+		sources:      options.Sources,
 	}
+	s.separating.Store(true)
 	if s.config != nil {
 		cfg := s.config.Config()
 		s.guestFullControl = cfg.GuestFullControl
 		s.guestVisible = cfg.GuestQRVisible
+		s.separating.Store(cfg.EffectivePhoneSeparateRequests())
 	}
+	s.requests = newRequestQueue(options.Backend, options.Catalog, options.Separator, func() bool {
+		return options.Separator != nil && s.separating.Load()
+	})
 	return s
 }
 
@@ -113,6 +128,7 @@ func (s *Service) statusLocked() model.PhoneRemoteStatus {
 		Enabled:          s.trustedToken != "",
 		GuestVisible:     s.guestVisible,
 		GuestFullControl: s.guestFullControl,
+		SeparateRequests: s.separating.Load(),
 	}
 	if r := s.running; r != nil {
 		status.GuestActive = s.guestToken != "" && r.server.token(&r.server.guest) != ""
@@ -160,6 +176,26 @@ func (s *Service) SetGuestFullControl(full bool) error {
 	s.notify()
 	return err
 }
+
+// SetSeparateRequests chooses whether requested songs are separated before they
+// queue. Turning it off queues the songs that are waiting for that.
+func (s *Service) SetSeparateRequests(separate bool) error {
+	s.separating.Store(separate)
+	var err error
+	if s.config != nil {
+		err = s.config.Update(func(cfg *config.AppConfig) { cfg.PhoneSeparateRequests = &separate })
+	}
+	if !separate {
+		// Off the UI thread: queueing notifies the UI and waits for it.
+		s.requests.wg.Go(s.requests.release)
+	}
+	s.notify()
+	return err
+}
+
+// ImportProgress forwards the catalog's import events, so phones see how far
+// their downloads are.
+func (s *Service) ImportProgress(ev model.StreamingImportEvent) { s.requests.importProgress(ev) }
 
 // ShowGuestQR makes a guest link available without enabling Settings pairing.
 func (s *Service) ShowGuestQR() (model.PhoneRemoteStatus, error) {
@@ -330,6 +366,7 @@ func (s *Service) listenLocked() error {
 	}
 	server := newPhoneServer(s.backend, "", language, s.notify)
 	server.guestFullControl = s.guestFullControl
+	server.requests, server.catalog, server.sources = s.requests, s.catalog, s.sources
 	certificates := &atomic.Pointer[tls.Certificate]{}
 	certificates.Store(&certificate)
 	tlsConfig := &tls.Config{
@@ -423,6 +460,7 @@ func (s *Service) closeLocked() {
 func (s *Service) Close() {
 	s.mu.Lock()
 	s.closed = true
+	s.requests.close()
 	s.closeLocked()
 	s.trustedToken = ""
 	s.guestToken = ""

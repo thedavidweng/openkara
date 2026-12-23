@@ -88,6 +88,7 @@ type WindowState struct {
 type AppConfig struct {
 	GuestFullControl                    bool                      `json:"guest_full_control,omitempty"`
 	GuestQRVisible                      bool                      `json:"guest_qr_visible,omitempty"`
+	PhoneSeparateRequests               *bool                     `json:"phone_separate_requests,omitempty"`
 	LibraryPath                         *string                   `json:"library_path,omitempty"`
 	Libraries                           []model.RegisteredLibrary `json:"libraries,omitempty"`
 	ActiveLibraryID                     *string                   `json:"active_library_id,omitempty"`
@@ -144,6 +145,9 @@ func (c *AppConfig) EffectiveLyricsFontStep() int8 {
 }
 func (c *AppConfig) EffectiveLyricsToolbarPosition() LyricsToolbarPosition {
 	return valOr(c.LyricsToolbarPosition, LyricsToolbarPosition{})
+}
+func (c *AppConfig) EffectivePhoneSeparateRequests() bool {
+	return valOr(c.PhoneSeparateRequests, true)
 }
 func (c *AppConfig) EffectiveEqEnabled() bool            { return valOr(c.EqEnabled, false) }
 func (c *AppConfig) EffectiveYoutubeSourceEnabled() bool { return valOr(c.YoutubeSourceEnabled, false) }

@@ -281,6 +281,9 @@ func wireEvents(store *appstate.Store) {
 	if catalogService := services.Catalog; catalogService != nil {
 		catalogService.SetHooks(catalog.Hooks{
 			ImportProgress: func(ev model.StreamingImportEvent) {
+				if services.Phone != nil {
+					services.Phone.ImportProgress(ev)
+				}
 				store.Dispatch(func() {
 					state := appstate.StreamingImportState{Active: true}
 					if current := store.StreamingImport.Peek(); current != nil {

@@ -128,15 +128,15 @@ func (f *fakeBackend) record(call string) {
 func (f *fakeBackend) SearchLibrary(context.Context, string) ([]model.Song, error) {
 	return f.songs, nil
 }
-func (f *fakeBackend) HasSong(_ context.Context, id string) (bool, error) {
+func (f *fakeBackend) Song(_ context.Context, id string) (*model.Song, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	for _, song := range f.songs {
 		if song.Hash == id {
-			return true, nil
+			return &song, nil
 		}
 	}
-	return false, nil
+	return nil, nil
 }
 func (f *fakeBackend) CoverArt(context.Context, string) ([]byte, error) {
 	return []byte{0xff, 0xd8, 0xff, 0xd9}, nil
@@ -157,6 +157,17 @@ func (f *fakeBackend) RequestSong(_ context.Context, songID, singer string, play
 	f.requests = append(f.requests, [3]string{songID, singer, map[bool]string{true: "next", false: "queue"}[playNext]})
 	f.queue = append(f.queue, model.QueueItem{ID: "q1", SongID: songID, Singer: ptr(singer)})
 	f.mu.Unlock()
+	return nil
+}
+func (f *fakeBackend) RequestEntry(_ context.Context, item model.QueueItem, singer string, playNext bool) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	item.ID, item.Singer = fmt.Sprintf("q%d", len(f.queue)+1), &singer
+	if playNext {
+		f.queue = append([]model.QueueItem{item}, f.queue...)
+	} else {
+		f.queue = append(f.queue, item)
+	}
 	return nil
 }
 func (f *fakeBackend) PlayQueueEntry(context.Context, string) error {

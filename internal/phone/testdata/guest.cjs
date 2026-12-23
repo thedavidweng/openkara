@@ -19,7 +19,7 @@ async function main() {
     await page.goto(guest);
     await page.locator("#request-open").click();
     await page.getByRole("searchbox").waitFor();
-    if (new URL(page.url()).hash) throw Error();
+    await page.waitForFunction(() => !location.hash);
     step = "search and add to queue";
     await page.getByRole("searchbox").fill("Song");
     await page.locator("#results").getByText("Song One", { exact: true }).waitFor();
@@ -27,6 +27,8 @@ async function main() {
     await page.locator("#results button").first().click();
     await page.locator("#request-add").click();
     await page.locator("#results .queued").waitFor();
+    step = "hide sources without permission";
+    if (await page.locator("#source-chips:visible").count()) throw Error();
     step = "check request-only queue";
     await page.locator('[data-tab="queue"]').click();
     await page.locator("#queue-list .item").nth(1).waitFor();
@@ -57,8 +59,36 @@ async function main() {
     await page.locator("#request-next").waitFor();
     await page.locator("#request-cancel").click();
     if (await page.locator('[data-tab="mic"]:visible').count()) throw Error();
-    step = "check guest queue controls";
+    step = "request an online song";
     await page.bringToFront();
+    const chip = (name) => page.locator("#source-chips label", { hasText: name });
+    await chip("tube name").click();
+    await page.getByRole("searchbox").fill("Remote");
+    await page.locator("#results").getByText("Remote One", { exact: true }).waitFor();
+    await page.locator("#results button:visible").first().click();
+    const picked = page.waitForRequest("**/guest/api/request");
+    await page.locator("#request-add").click();
+    const sentRequest = (await picked).postDataJSON();
+    if (sentRequest.sourceId !== "tube" || sentRequest.trackId !== "remote1") throw Error();
+    await page.locator("#toast").getByText("Preparing “Remote One”", { exact: false }).waitFor();
+    await page.locator("#results .badge").waitFor();
+    if (await page.locator("#results .item button:visible").count()) throw Error();
+    await page.locator("#results .load-more button").waitFor();
+    step = "follow progress by tick";
+    await page.locator('[data-tab="queue"]').click();
+    const row = page.locator("#preparing-list .item");
+    await row.locator(".status").waitFor();
+    await row.evaluate((node) => { node.marker = true; });
+    process.stdout.write("progress\n");
+    await row.locator(".status").getByText("40%", { exact: false }).waitFor();
+    if (!await row.evaluate((node) => node.marker)) throw Error();
+    step = "dismiss a request";
+    await row.locator("button").click();
+    await page.locator("#preparing").waitFor({ state: "hidden" });
+    await page.locator('[data-tab="browse"]').click();
+    await chip("Library").click();
+    await page.locator("#results .queued").waitFor();
+    step = "check guest queue controls";
     await page.locator('[data-tab="queue"]').click();
     await page.locator("#queue-list .item").first().locator("button.more:visible").waitFor();
     step = "reorder from the sheet and by dragging";
@@ -102,6 +132,11 @@ async function main() {
     const target = (await seek).request().postDataJSON();
     if (target.action !== "seek" || target.ms !== 5000) throw Error();
     // The tap is already in flight when the host revokes control.
+    step = "pick a source before the downgrade";
+    await page.locator('[data-tab="browse"]').click();
+    await page.locator("#source-chips label", { hasText: "tube name" }).click();
+    await page.locator("#results").getByText("Remote One", { exact: true }).waitFor();
+    await page.locator('[data-tab="now"]').click();
     step = "reject stale guest tap";
     await page.route("**/guest/api/player", async (route) => {
       process.stdout.write("restrict\n");
@@ -123,6 +158,8 @@ async function main() {
     await host.locator("#volume").waitFor({ state: "attached" });
     step = "request after downgrade";
     await page.locator('[data-tab="browse"]').click();
+    await page.locator("#results").getByText("Song Three", { exact: true }).waitFor();
+    if (await page.locator("#source-chips:visible").count()) throw Error();
     if (await page.locator("#results button:visible").count() !== 1) throw Error();
     await page.locator("#results button:visible").click();
     await page.locator("#request-add").waitFor();
