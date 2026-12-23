@@ -578,7 +578,7 @@
     return lyrics.lines;
   }
 
-  // Word timing is on the song's clock, shifted by the lyrics offset.
+  // A positive lyrics offset shows lines and words earlier, as on the stage.
   function lyricRow(line, index, tappable) {
     const row = document.createElement(tappable ? "button" : "p");
     row.className = "lyric-line";
@@ -679,10 +679,10 @@
     const line = lyricRows()[Number(row.dataset.line)];
     resumeFollow();
     centerRow(row, scrollBehavior());
-    action(post("api/player", { action: "seek", ms: Math.max(0, line.timeMs + (snapshot.lyrics.offsetMs || 0)) }));
+    action(post("api/player", { action: "seek", ms: Math.max(0, line.timeMs - (snapshot.lyrics.offsetMs || 0)) }));
   }
 
-  function lyricPosition(position) { return position - (snapshot.lyrics.offsetMs || 0); }
+  function lyricPosition(position) { return position + (snapshot.lyrics.offsetMs || 0); }
 
   function paintWords() {
     cancelAnimationFrame(fillFrame);

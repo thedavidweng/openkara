@@ -130,7 +130,7 @@ Changing the permission does not rotate the guest link, token, cookies, or sessi
 | `now.tempo` | number | Tempo rate |
 | `lyrics` | object or null | Lyrics for the current song. Null when unavailable. |
 | `lyrics.songId` | string | Song identifier for these lyrics |
-| `lyrics.offsetMs` | number | Lyrics offset in milliseconds |
+| `lyrics.offsetMs` | number | Lyrics offset in milliseconds. A positive offset shows lyrics earlier: the line at `positionMs + offsetMs` is current |
 | `lyrics.timing` | string | `word`, `line`, or `plain` |
 | `lyrics.lines` | array | Lyric lines |
 | `lyrics.lines[].timeMs` | number | Line start time in milliseconds |

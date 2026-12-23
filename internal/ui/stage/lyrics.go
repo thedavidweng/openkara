@@ -523,7 +523,7 @@ func (s *lyricsSurface) lineView(index int, line model.LyricLine, turn, duet boo
 			})
 		}
 		lyricBackgroundWords(store, theme, line, voice, state, key, fontSize)
-	}).Style(style.Cursor(style.CursorPointer)).OnClick(func() { seekTo(store, line.TimeMS) })
+	}).Style(style.Cursor(style.CursorPointer)).OnClick(func() { seekTo(store, uint64(max(0, int64(line.TimeMS)-store.LyricsOffsetMs.Peek()))) })
 }
 
 func sameLyricText(a, b string) bool {
