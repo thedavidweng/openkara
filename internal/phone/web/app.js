@@ -254,7 +254,7 @@
     els.codeCells.classList.toggle("error", codeError);
     els.codeCells.querySelectorAll("span").forEach((cell, index) => {
       cell.textContent = value[index] || "";
-      cell.classList.toggle("active", !codeBusy && !codeError && index === value.length);
+      cell.classList.toggle("active", !codeBusy && index === value.length);
     });
     els.connectStatus.textContent = codeBusy ? t("phone.mic.message.connecting") : "";
   }
