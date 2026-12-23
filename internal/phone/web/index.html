@@ -63,6 +63,7 @@
       <section id="panel-browse" class="panel" aria-labelledby="panel-browse-heading" hidden>
         <h1 id="panel-browse-heading" class="sr-only" data-i18n="phone.tab.browse">Songs</h1>
         <label class="field search-field"><i data-icon="search"></i><span data-i18n="common.search">Search</span><input id="search" type="search" autocomplete="off"></label>
+        <div id="source-chips" class="chips playback-control" role="radiogroup" data-i18n-aria-label="phone.searchIn" aria-label="Search in" hidden></div>
         <div id="search-status" class="list-status" role="status"></div>
         <ul id="results" class="list"></ul>
       </section>
@@ -80,6 +81,10 @@
             <button id="queue-next" class="round playback-control" type="button" data-icon="next" aria-label="Next"></button>
           </div>
           <div class="line"><i id="queue-fill"></i></div>
+        </section>
+        <section id="preparing" class="preparing" aria-labelledby="preparing-heading" hidden>
+          <h2 id="preparing-heading" class="panel-title" data-i18n="phone.preparing">Preparing</h2>
+          <ul id="preparing-list" class="list"></ul>
         </section>
         <h2 class="panel-title" data-i18n="queue.upNext">Up Next</h2>
         <ol id="queue-list" class="list"></ol>

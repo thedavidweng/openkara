@@ -15,6 +15,7 @@
     search: $("search"), searchStatus: $("search-status"), results: $("results"),
     queueNow: $("queue-now"), queueArt: $("queue-art"), queueNowTitle: $("queue-now-title"), queuePlay: $("queue-play"), queueNext: $("queue-next"), queueFill: $("queue-fill"),
     queueList: $("queue-list"), queueBadge: $("queue-badge"),
+    chips: $("source-chips"), preparing: $("preparing"), preparingList: $("preparing-list"),
     queueSheet: $("queue-sheet"), sheetArt: $("queue-sheet-art"), sheetTitle: $("queue-sheet-title"), sheetMeta: $("queue-sheet-meta"),
     sheetFront: $("queue-sheet-front"), sheetUp: $("queue-sheet-up"), sheetDown: $("queue-sheet-down"), sheetRemove: $("queue-sheet-remove"),
     mini: $("mini"), miniArt: $("mini-art"), miniTitle: $("mini-title"), miniArtist: $("mini-artist"), miniFill: $("mini-fill"),
@@ -42,6 +43,7 @@
     search: svg('<circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.2-4.2"/>'),
     check: svg('<path d="M5 12.5l4.5 4.5L19 7.5"/>'),
     more: svg('<path d="M12 5.5v.01M12 12v.01M12 18.5v.01"/>'),
+    close: svg('<path d="M6 6l12 12M18 6L6 18"/>'),
     reset: svg('<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/>'),
     alert: svg('<circle cx="12" cy="12" r="9"/><path d="M12 7v6M12 16.5v.5"/>'),
     qr: svg('<path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3"/><rect x="8" y="8" width="3" height="3"/><rect x="13" y="8" width="3" height="3"/><rect x="8" y="13" width="3" height="3"/><path d="M13 13h3v3"/>'),
@@ -71,6 +73,11 @@
   let searchTimer = 0;
   let searchLoaded = false;
   let searchSequence = 0;
+  // Online sources a phone with control may search. "" is the library.
+  let sources = [];
+  let sourceID = "";
+  let onlineAllowed = false;
+  let nextCursor = "";
   let queueSignature = "";
   let lyricsSignature = "";
   let activeLyric = -2;
@@ -151,8 +158,11 @@
     toastTimer = setTimeout(() => els.toast.classList.remove("show"), 2200);
   }
 
-  // Player states a host reaches in normal use read as plain sentences.
-  const errorMessages = { queueEmpty: "phone.lastSong", noTrack: "phone.nothingPlaying" };
+  // States a host reaches in normal use read as plain sentences.
+  const errorMessages = {
+    queueEmpty: "phone.lastSong", noTrack: "phone.nothingPlaying",
+    source: "phone.sourceUnavailable", unavailable: "catalog.streaming.refusalReason.unavailable", requestsFull: "phone.requestsFull",
+  };
 
   async function parseError(response) {
     try {
@@ -160,6 +170,7 @@
       if (errorMessages[data.error]) {
         const error = new Error(t(errorMessages[data.error]));
         error.localized = true;
+        error.code = data.error;
         return error;
       }
       return new Error(data.message || data.error || response.statusText);
@@ -364,6 +375,14 @@
     if (snapshot.microphone && typeof tick.micLevel === "number") {
       snapshot.microphone.level = tick.micLevel;
     }
+    if (tick.requests) {
+      for (const { id, percent } of tick.requests) {
+        const request = snapshot.requests.find((item) => item.id === id);
+        if (request) request.percent = percent;
+      }
+      renderPreparing();
+      markResults();
+    }
     if (snapshot.now && tick.hasNow) {
       const playingChanged = snapshot.now.playing !== tick.playing;
       const tempoChanged = snapshot.now.tempo !== tick.tempo;
@@ -454,7 +473,10 @@
       $(`panel-${name}`).hidden = name !== tab;
     }
     renderMini();
-    if (tab === "browse" && !searchLoaded) searchLibrary();
+    if (tab === "browse") {
+      void loadSources();
+      if (!searchLoaded) void runSearch();
+    }
     if (tab === "now") requestAnimationFrame(() => { centerActive("auto"); renderClock(); });
   }
 
@@ -762,48 +784,98 @@
     return button;
   }
 
-  function renderResults(results) {
-    els.results.textContent = "";
-    for (const song of results || []) {
-      durations.set(song.id, song.durationMs || 0);
-      const row = document.createElement("li");
-      row.className = "item";
-      row.dataset.song = song.id;
-      const slot = document.createElement("span");
-      slot.className = "slot";
-      slot.append(iconButton(t("phone.requestNamed", { title: song.title }), icons.plus, "accent", () => openRequest(song)));
-      row.append(rowArt(song.cover), rowMeta(song.title, song.artist, fmtTime(song.durationMs)), slot);
-      els.results.append(row);
+  // A source's queue entries are named like the server's StreamingQueueID.
+  function streamID(source, track) { return `stream:${source}:${encodeURIComponent(track)}`; }
+
+  function resultRow(song) {
+    durations.set(song.librarySongId || (song.sourceId ? streamID(song.sourceId, song.id) : song.id), song.durationMs || 0);
+    const row = document.createElement("li");
+    row.className = "item";
+    row.song = song;
+    const meta = rowMeta(song.title, song.artist, fmtTime(song.durationMs));
+    const note = song.sourceId && (song.librarySongId ? "catalog.streaming.statusImported" : !song.available && "catalog.streaming.refusalReason.unavailable");
+    if (note) {
+      const line = document.createElement("div");
+      line.className = "note";
+      line.textContent = t(note);
+      meta.append(line);
     }
-    markQueued();
+    const slot = document.createElement("span");
+    slot.className = "slot";
+    row.append(rowArt(song.cover), meta, slot);
+    return row;
   }
 
-  function markQueued() {
+  function renderResults(results) {
+    els.results.textContent = "";
+    els.results.append(...results.map(resultRow));
+    markResults();
+  }
+
+  // A song that is queued or being prepared shows that instead of its button.
+  function markResults() {
     const queued = new Set((snapshot?.queue || []).map((item) => item.songId));
+    const requests = snapshot?.requests || [];
     els.results.querySelectorAll(".item").forEach((row) => {
+      const song = row.song;
       const slot = row.querySelector(".slot");
-      const isQueued = queued.has(row.dataset.song);
-      if (isQueued === Boolean(slot.querySelector(".queued"))) return;
-      if (isQueued) {
+      const online = Boolean(song.sourceId);
+      const request = requests.find((item) => item.status !== "failed" &&
+        ((online && item.sourceId === song.sourceId && item.trackId === song.id) ||
+          (item.songId && item.songId === (online ? song.librarySongId : song.id))));
+      // Remembered so the row reads as queued once an imported song is.
+      if (online && request?.songId) song.librarySongId = request.songId;
+      const inQueue = online
+        ? queued.has(song.librarySongId) || queued.has(streamID(song.sourceId, song.id))
+        : queued.has(song.id);
+      let state = "add";
+      if (request) state = "preparing";
+      else if (inQueue) state = "queued";
+      else if (online && !song.available) state = "none";
+      if (state === "preparing") {
+        const text = requestStatus(request);
+        if (slot.dataset.state === state) {
+          setLiveText(slot.firstChild, text);
+          return;
+        }
+        const badge = document.createElement("span");
+        badge.className = "badge";
+        badge.textContent = text;
+        slot.replaceChildren(badge);
+      } else if (slot.dataset.state === state) {
+        return;
+      } else if (state === "queued") {
         const badge = document.createElement("span");
         badge.className = "queued";
         badge.innerHTML = `${icons.check}${t("phone.queued")}`;
         slot.replaceChildren(badge);
+      } else if (state === "add") {
+        slot.replaceChildren(iconButton(t("phone.requestNamed", { title: song.title }), icons.plus, "accent", () => openRequest(song)));
       } else {
-        slot.replaceChildren(iconButton(t("phone.requestNamed", { title: row.querySelector(".title").textContent }), icons.plus, "accent", () => openRequest(songOfRow(row))));
+        slot.replaceChildren();
       }
+      slot.dataset.state = state;
     });
   }
 
-  function songOfRow(row) {
-    return { id: row.dataset.song, title: row.querySelector(".title").textContent, subtitle: row.querySelector(".sub").textContent, cover: row.querySelector("img")?.getAttribute("src") || "" };
-  }
+  function sourceName() { return sources.find((source) => source.id === sourceID)?.name || ""; }
 
-  async function searchLibrary() {
+  async function runSearch() {
     const sequence = ++searchSequence;
     const query = els.search.value.trim();
     searchLoaded = true;
+    nextCursor = "";
+    els.results.querySelector(".load-more")?.remove();
+    if (sourceID && !query) {
+      renderResults([]);
+      els.searchStatus.textContent = t("catalog.streaming.searchSource", { name: sourceName() });
+      return;
+    }
     els.searchStatus.textContent = t("common.loading");
+    if (sourceID) {
+      await searchSource(sequence, query, "");
+      return;
+    }
     try {
       const response = await fetch(`api/search?q=${encodeURIComponent(query)}`);
       if (!response.ok) throw await parseError(response);
@@ -814,6 +886,165 @@
     } catch (error) {
       if (sequence === searchSequence) els.searchStatus.textContent = error.message;
     }
+  }
+
+  // One page of an online search; a cursor appends to the pages shown.
+  async function searchSource(sequence, query, cursor) {
+    const source = sourceID;
+    try {
+      const response = await fetch(`api/sources/search?${new URLSearchParams({ source, q: query, cursor })}`);
+      if (!response.ok) throw await parseError(response);
+      const data = await response.json();
+      if (sequence !== searchSequence) return;
+      const rows = data.tracks.map((track) => ({ ...track, sourceId: source }));
+      els.results.querySelector(".load-more")?.remove();
+      if (cursor) {
+        els.results.append(...rows.map(resultRow));
+        markResults();
+      } else {
+        renderResults(rows);
+      }
+      nextCursor = data.nextCursor || "";
+      if (nextCursor) els.results.append(loadMoreRow(sequence, query));
+      els.searchStatus.textContent = els.results.childElementCount ? "" : t("catalog.streaming.resultsEmpty", { query });
+    } catch (error) {
+      if (sequence !== searchSequence) return;
+      const message = error.code === "source" ? error.message : t("catalog.streaming.loadFailed");
+      if (cursor) {
+        // The status line is above the pages the user has scrolled past.
+        showBanner(message, true);
+        els.results.querySelector(".load-more button").disabled = false;
+      } else {
+        renderResults([]);
+        els.searchStatus.textContent = message;
+      }
+      if (error.code === "source") void loadSources();
+    }
+  }
+
+  function loadMoreRow(sequence, query) {
+    const row = document.createElement("li");
+    row.className = "load-more";
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "pill outline wide";
+    button.textContent = t("phone.loadMore");
+    button.addEventListener("click", () => {
+      button.disabled = true;
+      void searchSource(sequence, query, nextCursor);
+    });
+    row.append(button);
+    return row;
+  }
+
+  function selectSource(id) {
+    sourceID = id;
+    els.results.textContent = "";
+    void runSearch();
+  }
+
+  async function loadSources() {
+    if (!onlineAllowed) return;
+    try {
+      const response = await fetch("api/sources");
+      if (!response.ok) return;
+      const data = await response.json();
+      if (!onlineAllowed) return;
+      sources = data.sources;
+      renderChips();
+    } catch {
+      // Offline: the banner already says so, and the next visit reloads.
+    }
+  }
+
+  function renderChips() {
+    if (sourceID && !sources.some((source) => source.id === sourceID)) selectSource("");
+    els.chips.hidden = !sources.length;
+    const choices = [{ id: "", name: t("globalSearch.library") }, ...sources];
+    const signature = JSON.stringify(choices);
+    if (els.chips.dataset.signature === signature) return;
+    els.chips.dataset.signature = signature;
+    els.chips.replaceChildren(...choices.map(({ id, name }) => {
+      const chip = document.createElement("label");
+      chip.className = "chip";
+      const input = document.createElement("input");
+      input.type = "radio";
+      input.name = "source";
+      input.value = id;
+      input.checked = id === sourceID;
+      input.addEventListener("change", () => selectSource(id));
+      const text = document.createElement("span");
+      text.textContent = name;
+      chip.append(input, text);
+      return chip;
+    }));
+  }
+
+  // Follows the server's permission, not the page's controls: those also hide
+  // while the stream is only reconnecting.
+  function syncOnlinePermission() {
+    const allowed = Boolean(snapshot) && (!snapshot.guest || snapshot.guestFullControl);
+    if (allowed === onlineAllowed) return;
+    onlineAllowed = allowed;
+    if (allowed) {
+      if (activeTab === "browse") void loadSources();
+      return;
+    }
+    if (requestedSong?.sourceId) hideSheet();
+    sources = [];
+    renderChips();
+  }
+
+  function requestStatus(request) {
+    const { status, percent } = request;
+    if (status === "downloading") {
+      return percent ? t("catalog.streaming.statusDownloading", { percent }) : t("catalog.streaming.statusDownloadingUnknown");
+    }
+    if (status === "separating") return t("phone.request.separating", { percent: percent || 0 });
+    if (status === "failed") return t("catalog.streaming.statusFailed");
+    return t(`phone.request.${status}`);
+  }
+
+  function preparingRow(request) {
+    const row = document.createElement("li");
+    row.className = "item";
+    row.dataset.id = request.id;
+    const meta = rowMeta(request.title, request.artist, "");
+    meta.querySelector(".sub").textContent = request.singer || "";
+    meta.querySelector(".sub").hidden = !request.singer;
+    const status = document.createElement("div");
+    status.className = "status";
+    const line = document.createElement("div");
+    line.className = "line";
+    line.append(document.createElement("i"));
+    meta.append(status, line);
+    const label = `${t("a11y.dismiss")}: ${request.title}`;
+    const dismiss = iconButton(label, icons.close, "plain playback-control", () => action(post("api/requests", { action: "dismiss", id: request.id })));
+    row.append(rowArt(request.cover), meta, dismiss);
+    return row;
+  }
+
+  // Rows are only added, removed and updated in place, so progress neither
+  // reloads covers nor takes focus from a button.
+  function renderPreparing() {
+    const requests = snapshot?.requests || [];
+    els.preparing.hidden = !requests.length;
+    const rows = new Map([...els.preparingList.children].map((row) => [row.dataset.id, row]));
+    for (const request of requests) {
+      let row = rows.get(request.id);
+      rows.delete(request.id);
+      if (!row) {
+        row = preparingRow(request);
+        els.preparingList.append(row);
+      }
+      const status = row.querySelector(".status");
+      setLiveText(status, requestStatus(request));
+      status.classList.toggle("error", request.status === "failed");
+      const line = row.querySelector(".line");
+      line.hidden = request.status !== "downloading" && request.status !== "separating";
+      line.firstChild.style.setProperty("--progress", String((request.percent || 0) / 100));
+    }
+    for (const row of rows.values()) row.remove();
   }
 
   function savedName() { return (localStorage.getItem(singerKey) || "").trim(); }
@@ -890,7 +1121,6 @@
     const signature = JSON.stringify([queue, mine, controls]);
     if (signature === queueSignature) return;
     queueSignature = signature;
-    markQueued();
     clearPress();
     els.queueList.textContent = "";
     if (!queue.length) {
@@ -1060,6 +1290,9 @@
     if (snapshot?.now) updateLyricActive(currentPosition());
     paintWords();
     renderQueue();
+    syncOnlinePermission();
+    renderPreparing();
+    markResults();
     renderMic();
     if (requestedSong) renderTurn();
   }
@@ -1110,7 +1343,7 @@
   function openRequest(song) {
     requestedSong = song;
     els.requestTitle.textContent = song.title || "";
-    els.requestMeta.textContent = song.subtitle || [song.artist || t("common.unknownArtist"), fmtTime(song.durationMs)].filter(Boolean).join(" · ");
+    els.requestMeta.textContent = [song.artist || t("common.unknownArtist"), fmtTime(song.durationMs)].join(" · ");
     els.requestArt.removeAttribute("src");
     els.requestArt.onerror = () => els.requestArt.removeAttribute("src");
     if (song.cover) els.requestArt.src = song.cover;
@@ -1123,8 +1356,9 @@
     const song = requestedSong;
     localStorage.setItem(singerKey, els.singer.value);
     hideSheet();
-    action(post("api/request", { songId: song.id, singer: els.singer.value.trim(), playNext }).then(() => {
-      showToast(t("phone.requested", { title: song.title }));
+    const picked = song.sourceId ? { sourceId: song.sourceId, trackId: song.id } : { songId: song.id };
+    action(post("api/request", { ...picked, singer: els.singer.value.trim(), playNext }).then(({ preparing }) => {
+      showToast(t(preparing ? "phone.preparingNamed" : "phone.requested", { title: song.title }));
     }));
   }
 
@@ -1352,7 +1586,7 @@
 
     els.search.addEventListener("input", () => {
       clearTimeout(searchTimer);
-      searchTimer = setTimeout(() => { void searchLibrary(); }, 300);
+      searchTimer = setTimeout(() => { void runSearch(); }, 300);
     });
     els.singer.addEventListener("change", () => localStorage.setItem(singerKey, els.singer.value));
 
