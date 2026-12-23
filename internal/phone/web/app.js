@@ -17,7 +17,7 @@
     queueList: $("queue-list"), queueBadge: $("queue-badge"),
     requestSheet: $("request-sheet"), requestArt: $("request-art"), requestTitle: $("request-title"), requestMeta: $("request-meta"), singer: $("singer"),
     requestTurn: $("request-turn"), requestAdd: $("request-add"), requestNext: $("request-next"), requestCancel: $("request-cancel"),
-    micToggle: $("mic-toggle"), micStage: document.querySelector(".mic-stage"), micMeter: $("mic-meter"), micTitle: $("mic-title"), micStatus: $("mic-status"),
+    micToggle: $("mic-toggle"), micStage: document.querySelector(".mic-stage"), micMeter: $("mic-meter"), micTitle: $("mic-title"), micStatus: $("mic-status"), micAlert: $("mic-alert"),
     micGain: $("mic-gain"), micReverb: $("mic-reverb"), popFilter: $("pop-filter"),
     connect: $("connect"), connectTitle: $("connect-title"), connectBody: $("connect-body"), connectForm: $("connect-form"),
     code: $("code"), codeCells: $("code-cells"), connectError: $("connect-error"), connectStatus: $("connect-status"),
@@ -700,6 +700,10 @@
     });
   }
 
+  function setLiveText(node, text) {
+    if (node.textContent !== text) node.textContent = text;
+  }
+
   function renderMic() {
     const mic = snapshot?.microphone;
     const live = micPhase === "live";
@@ -712,8 +716,9 @@
     if (micPhase === "starting") status = t("phone.mic.message.connecting");
     else if (live) status = `${t("phone.mic.tapStop")}\n${t("phone.mic.keepOpen")}`;
     else if (micMessage) status = t(`phone.mic.message.${micMessage}`);
-    els.micStatus.textContent = status;
+    setLiveText(els.micStatus, status);
     els.micStatus.classList.toggle("error", micFailed);
+    setLiveText(els.micAlert, micFailed ? status : "");
     if (mic) {
       setRange(els.micGain, mic.gain, `${Math.round((mic.gain || 0) * 100)}%`);
       setRange(els.micReverb, mic.reverb, percent(mic.reverb));
