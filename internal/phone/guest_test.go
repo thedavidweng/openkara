@@ -360,6 +360,15 @@ func TestGuestBrowser(t *testing.T) {
 	for i := range 120 {
 		backend.lyricsDoc.Lines = append(backend.lyricsDoc.Lines, model.LyricLine{TimeMS: uint64(i) * 1000, Text: fmt.Sprintf("line %d", i)})
 	}
+	// One online source whose download waits until the phone dismisses it.
+	catalogFake := newFakeCatalog()
+	catalogFake.tracks["remote1"] = model.StreamingTrack{SourceID: "tube", RemoteTrackID: "remote1", Title: "Remote One", Artist: "Singer"}
+	service.requests = newRequestQueue(backend, catalogFake, newFakeSeparator(), func() bool { return false })
+	service.mu.Lock()
+	server := service.running.server
+	service.mu.Unlock()
+	server.requests, server.catalog = service.requests, catalogFake
+	server.sources = fakeSources{[]model.StreamingSource{testSource("tube", "search", "import")}}
 	status, err := service.Start()
 	if err != nil || len(status.URLs) == 0 {
 		t.Fatal("trusted remote unavailable")
@@ -382,13 +391,17 @@ func TestGuestBrowser(t *testing.T) {
 	for lines.Scan() {
 		step := lines.Text()
 		switch step {
+		case "progress":
+			percent := uint8(40)
+			service.ImportProgress(model.StreamingImportEvent{SourceID: "tube", RemoteTrackID: "remote1", State: model.StreamingImportTrackState{Kind: "downloading", Percent: &percent}})
 		case "grant", "restrict":
 			if err := service.SetGuestFullControl(step == "grant"); err != nil {
 				t.Error("host could not change guest permission")
 			}
 		case "open browser", "pair from the stage and show songs", "search and add to queue", "check request-only queue", "check request-only now playing", "pair Settings remote in a second tab", "reopen guest tab without trusted controls",
 			"grant guest controls", "check guest queue controls", "reorder from the sheet and by dragging", "pause lyric following while the user scrolls", "seek from a lyric line", "check guest transport", "reject stale guest tap", "downgrade guest", "request after downgrade", "recover guest stream", "hide controls offline", "restore controls online",
-			"connect with the stage code", "show ended session":
+			"connect with the stage code", "show ended session",
+			"hide sources without permission", "request an online song", "follow progress by tick", "dismiss a request", "pick a source before the downgrade":
 			t.Errorf("phone browser check failed at %s", step)
 		default:
 			t.Error("unexpected phone browser output")
@@ -396,5 +409,8 @@ func TestGuestBrowser(t *testing.T) {
 	}
 	if err := cmd.Wait(); err != nil || lines.Err() != nil {
 		t.Fatal("phone browser check failed")
+	}
+	if len(catalogFake.canceled) != 1 {
+		t.Error("dismissing did not cancel the download")
 	}
 }
