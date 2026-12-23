@@ -14,9 +14,8 @@ import (
 	"golang.org/x/text/width"
 )
 
-// newFolder returns a fresh transformer chain. Each chain holds internal state
-// and is pooled per active worker in foldWorkerPool so concurrent searches never
-// share a transformer instance.
+// newFolder returns a fresh transformer: transformers keep state and must not
+// be shared between concurrent searches, so Fold borrows one from folders.
 func newFolder() transform.Transformer {
 	return transform.Chain(
 		width.Fold,
@@ -27,51 +26,8 @@ func newFolder() transform.Transformer {
 	)
 }
 
-const (
-	initialFoldScratchCap = 256
-	maxPooledScratchCap   = 4096
-)
-
-type foldWorker struct {
-	chain transform.Transformer
-	src   []byte
-	dst   []byte
-}
-
-var foldWorkerPool = sync.Pool{
-	New: func() any {
-		return &foldWorker{
-			chain: newFolder(),
-			src:   make([]byte, 0, initialFoldScratchCap),
-			dst:   make([]byte, 0, initialFoldScratchCap),
-		}
-	},
-}
-
-func getFoldWorker() *foldWorker {
-	return foldWorkerPool.Get().(*foldWorker)
-}
-
-func putFoldWorker(w *foldWorker) {
-	if cap(w.src) > maxPooledScratchCap {
-		w.src = nil
-	} else {
-		w.src = w.src[:0]
-	}
-	if cap(w.dst) > maxPooledScratchCap {
-		w.dst = nil
-	} else {
-		w.dst = w.dst[:0]
-	}
-	foldWorkerPool.Put(w)
-}
-
-func (w *foldWorker) foldBytes(value string) []byte {
-	w.chain.Reset()
-	w.src = append(w.src[:0], value...)
-	w.dst, _, _ = transform.Append(w.chain, w.dst[:0], w.src)
-	return w.dst
-}
+// A chain carries several 4 KB buffers, too much to allocate for every field.
+var folders = sync.Pool{New: func() any { return newFolder() }}
 
 func lowerASCIIByte(c byte) byte {
 	if c >= 'A' && c <= 'Z' {
@@ -92,95 +48,18 @@ func scanASCII(value string) (ascii, upper bool) {
 	return ascii, upper
 }
 
-func foldLatin1Letter(r rune) byte {
-	switch r {
-	case 'À', 'Á', 'Â', 'Ã', 'Ä', 'Å', 'à', 'á', 'â', 'ã', 'ä', 'å':
-		return 'a'
-	case 'Ç', 'ç':
-		return 'c'
-	case 'È', 'É', 'Ê', 'Ë', 'è', 'é', 'ê', 'ë':
-		return 'e'
-	case 'Ì', 'Í', 'Î', 'Ï', 'ì', 'í', 'î', 'ï':
-		return 'i'
-	case 'Ñ', 'ñ':
-		return 'n'
-	case 'Ò', 'Ó', 'Ô', 'Õ', 'Ö', 'ò', 'ó', 'ô', 'õ', 'ö':
-		return 'o'
-	case 'Ù', 'Ú', 'Û', 'Ü', 'ù', 'ú', 'û', 'ü':
-		return 'u'
-	case 'Ý', 'ý', 'ÿ':
-		return 'y'
-	default:
-		return 0
-	}
-}
-
-// scanFastFold reports whether every rune in value is either ASCII, a CJK
-// Unified Ideograph (U+4E00..U+9FFF, invariant under the 5-stage chain), or a
-// simple Latin-1 accented letter that folds to a single ASCII byte.
-func scanFastFold(value string) (ok, changed bool) {
-	for i := 0; i < len(value); {
-		c := value[i]
-		if c < utf8.RuneSelf {
-			if c >= 'A' && c <= 'Z' {
-				changed = true
-			}
-			i++
-			continue
-		}
-		r, size := utf8.DecodeRuneInString(value[i:])
-		if r == utf8.RuneError && size == 1 {
-			return false, false
-		}
-		if r >= 0x4E00 && r <= 0x9FFF {
-			i += size
-			continue
-		}
-		if foldLatin1Letter(r) != 0 {
-			changed = true
-			i += size
-			continue
-		}
-		return false, false
-	}
-	return true, changed
-}
-
-func appendFastFolded(out *strings.Builder, value string) {
-	for i := 0; i < len(value); {
-		c := value[i]
-		if c < utf8.RuneSelf {
-			out.WriteByte(lowerASCIIByte(c))
-			i++
-			continue
-		}
-		r, size := utf8.DecodeRuneInString(value[i:])
-		if folded := foldLatin1Letter(r); folded != 0 {
-			out.WriteByte(folded)
-		} else {
-			out.WriteString(value[i : i+size])
-		}
-		i += size
-	}
+func transformFold(value string) string {
+	folder := folders.Get().(transform.Transformer)
+	defer folders.Put(folder)
+	folded, _, _ := transform.String(folder, value)
+	return folded
 }
 
 // Fold lowercases text and removes width and diacritic distinctions.
 func Fold(value string) string {
 	ascii, upper := scanASCII(value)
 	if !ascii {
-		if ok, changed := scanFastFold(value); ok {
-			if !changed {
-				return value
-			}
-			var out strings.Builder
-			out.Grow(len(value))
-			appendFastFolded(&out, value)
-			return out.String()
-		}
-		worker := getFoldWorker()
-		folded := string(worker.foldBytes(value))
-		putFoldWorker(worker)
-		return folded
+		return transformFold(value)
 	}
 	if !upper {
 		return value
@@ -192,21 +71,10 @@ func Fold(value string) string {
 	return string(folded)
 }
 
-func appendFolded(out *strings.Builder, value string, worker **foldWorker) {
+func appendFolded(out *strings.Builder, value string) {
 	ascii, upper := scanASCII(value)
 	if !ascii {
-		if ok, changed := scanFastFold(value); ok {
-			if !changed {
-				out.WriteString(value)
-				return
-			}
-			appendFastFolded(out, value)
-			return
-		}
-		if *worker == nil {
-			*worker = getFoldWorker()
-		}
-		out.Write((*worker).foldBytes(value))
+		out.WriteString(transformFold(value))
 		return
 	}
 	if !upper {
@@ -299,17 +167,13 @@ func NewDocument(song model.Song) Document {
 	}
 	var combined strings.Builder
 	combined.Grow(len(title) + len(artist) + len(album) + len(path))
-	var worker *foldWorker
-	appendFolded(&combined, title, &worker)
+	appendFolded(&combined, title)
 	titleEnd := combined.Len()
-	appendFolded(&combined, artist, &worker)
+	appendFolded(&combined, artist)
 	artistEnd := combined.Len()
-	appendFolded(&combined, album, &worker)
+	appendFolded(&combined, album)
 	albumEnd := combined.Len()
-	appendFolded(&combined, path, &worker)
-	if worker != nil {
-		putFoldWorker(worker)
-	}
+	appendFolded(&combined, path)
 	text := combined.String()
 	return Document{
 		title:  text[:titleEnd],

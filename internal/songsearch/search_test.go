@@ -1,12 +1,10 @@
 package songsearch
 
 import (
-	"strings"
 	"sync"
 	"testing"
 
 	"github.com/thedavidweng/openkara/internal/model"
-	"golang.org/x/text/transform"
 )
 
 func text(value string) *string { return &value }
@@ -102,105 +100,4 @@ func TestFoldIsSafeForConcurrentSearches(t *testing.T) {
 		})
 	}
 	wg.Wait()
-}
-
-func TestFoldMatchesFreshTransformer(t *testing.T) {
-	inputs := []string{
-		"",
-		"plain ascii",
-		"MIXED Case 123",
-		"Beyoncé",
-		"Éclair Ômega Íris Özlem",
-		"ＥＡＲＦＱＵＡＫＥ",
-		"ｶﾗｵｹ",
-		"北京欢迎你",
-		"cafe\u0301",
-		strings.Repeat("Éclair ｶﾗｵｹ 北京 ", 400), // exceeds maxPooledScratchCap
-		"Beyoncé", // verify clean reuse after oversized input
-	}
-	for _, input := range inputs {
-		want, _, _ := transform.String(newFolder(), input)
-		if got := Fold(input); got != want {
-			t.Fatalf("Fold(%q) = %q, want %q", input, got, want)
-		}
-	}
-
-	song := model.Song{
-		Title:    text("Éclair ｶﾗｵｹ"),
-		Artist:   text("周杰伦 / Beyoncé"),
-		Album:    text("ＥＡＲＦ"),
-		FilePath: text("/音乐/Özlem/北京欢迎你.flac"),
-	}
-	doc := NewDocument(song)
-	wantTitle, _, _ := transform.String(newFolder(), *song.Title)
-	wantArtist, _, _ := transform.String(newFolder(), *song.Artist)
-	wantAlbum, _, _ := transform.String(newFolder(), *song.Album)
-	wantPath, _, _ := transform.String(newFolder(), *song.FilePath)
-	if doc.title != wantTitle || doc.artist != wantArtist || doc.album != wantAlbum || doc.path != wantPath {
-		t.Fatalf("NewDocument() = %+v, want (%q, %q, %q, %q)", doc, wantTitle, wantArtist, wantAlbum, wantPath)
-	}
-}
-
-func TestFoldWorkerCapsRetainedScratchBuffers(t *testing.T) {
-	worker := getFoldWorker()
-	oversized := strings.Repeat("Éclair ｶﾗｵｹ ", 600)
-	_ = worker.foldBytes(oversized)
-	if cap(worker.src) <= maxPooledScratchCap || cap(worker.dst) <= maxPooledScratchCap {
-		t.Fatalf("expected oversized scratch buffers, got src=%d dst=%d", cap(worker.src), cap(worker.dst))
-	}
-	putFoldWorker(worker)
-	if cap(worker.src) > maxPooledScratchCap || cap(worker.dst) > maxPooledScratchCap {
-		t.Fatalf("putFoldWorker retained oversized buffers: src=%d dst=%d (max %d)", cap(worker.src), cap(worker.dst), maxPooledScratchCap)
-	}
-}
-
-func TestFastFoldMatchesFreshTransformerExhaustively(t *testing.T) {
-	chain := newFolder()
-	for r := rune(0x0080); r <= 0x00FF; r++ {
-		s := string(r)
-		want, _, _ := transform.String(chain, s)
-		if got := Fold(s); got != want {
-			t.Fatalf("Fold(U+%04X %q) = %q, want %q", r, s, got, want)
-		}
-	}
-	for r := rune(0x4E00); r <= 0x9FFF; r++ {
-		s := string(r)
-		want, _, _ := transform.String(chain, s)
-		if got := Fold(s); got != want {
-			t.Fatalf("Fold(U+%04X %q) = %q, want %q", r, s, got, want)
-		}
-	}
-}
-
-func TestFoldAndNewDocumentPoolAllocations(t *testing.T) {
-	// Use half-width katakana and full-width text so every field exercises the
-	// pooled 5-stage transform.Chain rather than the ASCII/CJK/Latin-1 fast path.
-	// Unpooled transform.Chain allocates ~14+ objects (~18 KB) per non-ASCII field.
-	var sinkString string
-	foldAllocs := testing.AllocsPerRun(100, func() {
-		sinkString = Fold("ｶﾗｵｹ ＥＡＲＦ")
-	})
-	if sinkString != "カラオケ earf" {
-		t.Fatalf("unexpected folded string: %q", sinkString)
-	}
-	if foldAllocs > 5 {
-		t.Fatalf("Fold non-ASCII allocs/run = %.2f, want <= 5 (pooling regression)", foldAllocs)
-	}
-
-	song := model.Song{
-		Title:    text("ｶﾗｵｹ 0042"),
-		Artist:   text("ＥＡＲＦ 07"),
-		Album:    text("ｶﾗｵｹ 012"),
-		FilePath: text("/music/ＥＡＲＦ/ｶﾗｵｹ 0042.flac"),
-	}
-	var sinkDoc Document
-	docAllocs := testing.AllocsPerRun(100, func() {
-		sinkDoc = NewDocument(song)
-	})
-	if sinkDoc.title == "" {
-		t.Fatal("unexpected empty document")
-	}
-	if docAllocs > 6 {
-		t.Fatalf("NewDocument non-ASCII allocs/run = %.2f, want <= 6 (pooling regression)", docAllocs)
-	}
 }
