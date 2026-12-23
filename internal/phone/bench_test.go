@@ -94,7 +94,10 @@ func newBenchBackend(tb testing.TB) *benchBackend {
 
 func (b *benchBackend) SearchLibrary(context.Context, string) ([]model.Song, error) { return nil, nil }
 func (b *benchBackend) CoverArt(context.Context, string) ([]byte, error)            { return nil, nil }
-func (b *benchBackend) HasSong(context.Context, string) (bool, error)               { return true, nil }
+func (b *benchBackend) Song(context.Context, string) (*model.Song, error)           { return &model.Song{}, nil }
+func (b *benchBackend) RequestEntry(context.Context, model.QueueItem, string, bool) error {
+	return nil
+}
 func (b *benchBackend) PlayerSnapshot(context.Context) (model.PlaybackSnapshot, error) {
 	songID := "song-bench"
 	title := "Benchmark Song"

@@ -87,6 +87,7 @@ type stateSnapshot struct {
 	Rotation         rotationState    `json:"rotation"`
 	Microphone       *microphoneState `json:"microphone,omitempty"`
 	MicActive        bool             `json:"micActive"`
+	Requests         []requestState   `json:"requests"`
 }
 
 type nowState struct {
@@ -190,6 +191,25 @@ type tickPayload struct {
 	Tempo      float32 `json:"tempo"`
 	MicLevel   float32 `json:"micLevel"`
 	MicActive  bool    `json:"micActive"`
+	// Requests carries download and separation progress, which changes too
+	// often to resend the lyrics with it.
+	Requests []requestProgress `json:"requests,omitempty"`
+}
+
+type requestProgress struct {
+	ID      string `json:"id"`
+	Percent uint8  `json:"percent"`
+}
+
+func (t tickPayload) equal(other tickPayload) bool {
+	return t.HasNow == other.HasNow && t.Playing == other.Playing && t.PositionMS == other.PositionMS && t.Tempo == other.Tempo &&
+		t.MicLevel == other.MicLevel && t.MicActive == other.MicActive && slices.Equal(t.Requests, other.Requests)
+}
+
+// requestStructureEqual ignores progress, which tick frames carry.
+func requestStructureEqual(a, b requestState) bool {
+	a.Percent, b.Percent = 0, 0
+	return a == b
 }
 
 func tickFromState(state stateSnapshot) tickPayload {
@@ -202,6 +222,11 @@ func tickFromState(state stateSnapshot) tickPayload {
 		tick.Playing = state.Now.Playing
 		tick.PositionMS = state.Now.PositionMS
 		tick.Tempo = state.Now.Tempo
+	}
+	for _, request := range state.Requests {
+		if request.Percent > 0 {
+			tick.Requests = append(tick.Requests, requestProgress{ID: request.ID, Percent: request.Percent})
+		}
 	}
 	return tick
 }
@@ -232,6 +257,9 @@ func structuralEqual(a, b stateSnapshot) bool {
 		return false
 	}
 	if !lyricsStateEqual(a.Lyrics, b.Lyrics) {
+		return false
+	}
+	if !slices.EqualFunc(a.Requests, b.Requests, requestStructureEqual) {
 		return false
 	}
 	if !slices.Equal(a.Queue, b.Queue) {
