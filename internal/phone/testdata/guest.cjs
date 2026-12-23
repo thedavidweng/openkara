@@ -19,7 +19,7 @@ async function main() {
     await page.goto(guest);
     await page.locator("#request-open").click();
     await page.getByRole("searchbox").waitFor();
-    if (new URL(page.url()).hash) throw Error();
+    await page.waitForFunction(() => !location.hash);
     step = "search and add to queue";
     await page.getByRole("searchbox").fill("Song");
     await page.locator("#results").getByText("Song One", { exact: true }).waitFor();
