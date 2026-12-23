@@ -434,6 +434,11 @@
     els.tempoReset.hidden = Math.abs((now.tempo || 1) - 1) < 0.005;
   }
 
+  function syncSeek() {
+    setRangeFill(els.seek);
+    els.seek.setAttribute("aria-valuetext", `${fmtTime(Number(els.seek.value))} / ${fmtTime(Number(els.seek.max))}`);
+  }
+
   function renderNow() {
     const now = snapshot?.now || null;
     els.emptyNow.hidden = !!now;
@@ -457,7 +462,7 @@
     els.seek.max = String(duration);
     if (document.activeElement !== els.seek) {
       els.seek.value = String(Math.min(currentPosition(), duration));
-      setRangeFill(els.seek);
+      syncSeek();
     }
     setPlayIcons(now.playing);
     setRange(els.volume, now.volume, percent(now.volume));
@@ -476,7 +481,7 @@
     const progress = duration ? Math.min(position / duration, 1) : 0;
     if (document.activeElement !== els.seek) {
       els.seek.value = String(Math.min(position, Number(els.seek.max || 1)));
-      setRangeFill(els.seek);
+      syncSeek();
     }
     for (const fill of [els.barFill, els.queueFill, els.focusFill]) fill.style.setProperty("--progress", progress.toFixed(4));
     els.bar.setAttribute("aria-valuemax", String(Math.round(duration / 1000)));
@@ -510,6 +515,8 @@
     activeLyric = -2;
     els.lyricsList.textContent = "";
     els.lyricsList.classList.toggle("empty", !lines.length);
+    if (lines.length) els.lyricsList.setAttribute("tabindex", "0");
+    else els.lyricsList.removeAttribute("tabindex");
     if (!lines.length) {
       const empty = document.createElement("p");
       empty.className = "no-lyrics";
@@ -815,6 +822,7 @@
     focusActive = true;
     document.body.classList.add("focus");
     wakeFocusChrome();
+    els.focusExit.focus({ preventScroll: true });
     document.documentElement.requestFullscreen?.().catch(() => undefined);
     void holdScreen().then((lock) => { focusWake = lock; });
     requestAnimationFrame(() => centerActive("auto"));
@@ -827,6 +835,7 @@
     if (document.fullscreenElement) document.exitFullscreen().catch(() => undefined);
     void focusWake?.release().catch(() => undefined);
     focusWake = null;
+    if (!els.shell.hidden && !els.songRow.hidden) els.focusEnter.focus({ preventScroll: true });
     requestAnimationFrame(() => centerActive("auto"));
   }
 
@@ -952,7 +961,9 @@
 
     els.focusEnter.addEventListener("click", enterFocus);
     els.focusExit.addEventListener("click", exitFocus);
-    document.addEventListener("pointerdown", () => { if (focusActive) wakeFocusChrome(); });
+    const wakeFocus = () => { if (focusActive) wakeFocusChrome(); };
+    document.addEventListener("pointerdown", wakeFocus);
+    document.addEventListener("focusin", wakeFocus);
     document.addEventListener("fullscreenchange", () => { if (focusActive && !document.fullscreenElement) exitFocus(); });
     window.addEventListener("resize", () => centerActive("auto"));
 
@@ -962,14 +973,32 @@
     els.requestCancel.addEventListener("click", hideSheet);
     els.requestAdd.addEventListener("click", () => submitRequest(false));
     els.requestNext.addEventListener("click", () => submitRequest(true));
-    document.addEventListener("keydown", (event) => { if (event.key === "Escape") hideSheet(); });
+    document.addEventListener("keydown", (event) => {
+      if (event.key === "Escape") {
+        if (openSheet) hideSheet();
+        else if (focusActive) exitFocus();
+        return;
+      }
+      if (focusActive) wakeFocusChrome();
+    });
 
-    els.seek.addEventListener("change", () => action(post("api/player", { action: "seek", ms: Math.round(Number(els.seek.value)) })));
+    const seek = () => action(post("api/player", { action: "seek", ms: Math.round(Number(els.seek.value)) }));
+    els.seek.addEventListener("change", seek);
+    els.seek.addEventListener("input", syncSeek);
+    // Touch keeps the 1 ms step; arrow keys need a distance worth pressing.
+    els.seek.addEventListener("keydown", (event) => {
+      const direction = { ArrowLeft: -1, ArrowDown: -1, ArrowRight: 1, ArrowUp: 1 }[event.key];
+      if (!direction) return;
+      event.preventDefault();
+      els.seek.value = String(Number(els.seek.value) + direction * 5000);
+      syncSeek();
+      seek();
+    });
     els.volume.addEventListener("change", () => action(post("api/player", { action: "volume", level: Number(els.volume.value) })));
     const sendStems = () => action(post("api/player", { action: "stems", vocals: Number(els.vocals.value), accompaniment: Number(els.accompaniment.value) }));
     els.vocals.addEventListener("change", sendStems);
     els.accompaniment.addEventListener("change", sendStems);
-    for (const input of [els.seek, els.volume, els.vocals, els.accompaniment, els.micGain, els.micReverb]) {
+    for (const input of [els.volume, els.vocals, els.accompaniment, els.micGain, els.micReverb]) {
       input.addEventListener("input", () => setRangeFill(input));
       setRangeFill(input);
     }
