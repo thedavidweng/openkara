@@ -780,6 +780,7 @@
       "exclusiveFallback": "Chế độ độc quyền không khả dụng trên thiết bị này; đang dùng chế độ chia sẻ.",
       "phoneScan": "Quét bằng camera điện thoại. Cả hai thiết bị phải dùng cùng một Wi-Fi.",
       "phoneCertHint": "Cảnh báo của trình duyệt là bình thường vì OpenKara dùng chứng chỉ riêng. Nhấn Nâng cao rồi tiếp tục.",
+      "phoneCertShort": "Trình duyệt cảnh báo? Nhấn Nâng cao rồi tiếp tục.",
       "phoneNetworkHint": "Nếu trang không mở, hãy cho phép OpenKara qua tường lửa trên mạng riêng hoặc dùng điểm phát sóng của điện thoại."
     },
     "language": {
@@ -996,6 +997,11 @@
       "startFailed": "Không thể bật điều khiển bằng điện thoại: {{error}}",
       "statusWaiting": "Đang bật · đang chờ điện thoại",
       "statusConnected_other": "Đang bật · đã kết nối {{count}} điện thoại",
+      "trouble": "Điện thoại không mở được trang?",
+      "newQR": "Mã QR mới",
+      "newQRHint": "Ngắt kết nối các điện thoại đã ghép đôi.",
+      "newQRDone": "Đã ngắt kết nối điện thoại. Quét mã QR mới.",
+      "newQRFailed": "Không tạo được mã QR mới. Hãy thử lại.",
       "guestCode": "Hoặc nhập mã này"
     }
   },

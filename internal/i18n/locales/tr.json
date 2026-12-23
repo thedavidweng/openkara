@@ -781,6 +781,7 @@
       "exclusiveFallback": "Özel mod bu cihazda kullanılamıyor; paylaşılan mod kullanılıyor.",
       "phoneScan": "Telefon kamerasıyla tarayın. İki aygıt da aynı Wi-Fi ağını kullanmalı.",
       "phoneCertHint": "OpenKara kendi sertifikasını kullandığı için tarayıcı uyarısı beklenir. Gelişmiş'e dokunun ve devam edin.",
+      "phoneCertShort": "Tarayıcı uyarısı mı? Gelişmiş'e dokunun ve devam edin.",
       "phoneNetworkHint": "Sayfa açılmıyorsa güvenlik duvarında özel ağlar için OpenKara'ya izin verin veya telefonun erişim noktasını kullanın."
     },
     "language": {
@@ -1000,6 +1001,11 @@
       "statusWaiting": "Açık · telefon bekleniyor",
       "statusConnected_one": "Açık · {{count}} telefon bağlı",
       "statusConnected_other": "Açık · {{count}} telefon bağlı",
+      "trouble": "Telefon sayfayı açamıyor mu?",
+      "newQR": "Yeni QR kodu",
+      "newQRHint": "Eşleşmiş telefonların bağlantısını keser.",
+      "newQRDone": "Telefonların bağlantısı kesildi. Yeni QR kodunu tarayın.",
+      "newQRFailed": "Yeni QR kodu oluşturulamadı. Tekrar deneyin.",
       "guestCode": "Ya da bu kodu girin"
     }
   },

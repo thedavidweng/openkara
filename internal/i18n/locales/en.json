@@ -1014,6 +1014,7 @@
       "exclusiveFallback": "Exclusive mode isn't available on this device; using shared mode.",
       "phoneScan": "Scan with the phone camera. Both devices must use the same Wi-Fi.",
       "phoneCertHint": "The browser warning is expected because OpenKara uses its own certificate. Tap Advanced, then continue.",
+      "phoneCertShort": "Browser warning? Tap Advanced, then continue.",
       "phoneNetworkHint": "If the page does not open, allow OpenKara through the firewall on private networks, or use the phone's hotspot."
     },
     "language": {
@@ -1223,6 +1224,11 @@
       "statusWaiting": "On · waiting for a phone",
       "statusConnected_one": "On · {{count}} phone connected",
       "statusConnected_other": "On · {{count}} phones connected",
+      "trouble": "Phone can't open the page?",
+      "newQR": "New QR code",
+      "newQRHint": "Disconnects paired phones.",
+      "newQRDone": "Phones were disconnected. Scan the new QR code.",
+      "newQRFailed": "Couldn't make a new QR code. Try again.",
       "guestCode": "Or enter this code"
     }
   },

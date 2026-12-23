@@ -782,6 +782,7 @@
       "exclusiveFallback": "La modalità esclusiva non è disponibile su questo dispositivo; viene usata la modalità condivisa.",
       "phoneScan": "Scansiona con la fotocamera del telefono. Entrambi i dispositivi devono usare la stessa Wi-Fi.",
       "phoneCertHint": "L’avviso del browser è normale perché OpenKara usa un proprio certificato. Tocca Avanzate e continua.",
+      "phoneCertShort": "Avviso del browser? Tocca Avanzate e continua.",
       "phoneNetworkHint": "Se la pagina non si apre, consenti OpenKara nel firewall per le reti private o usa l’hotspot del telefono."
     },
     "language": {
@@ -1004,6 +1005,11 @@
       "statusConnected_one": "Attivo · {{count}} telefono connesso",
       "statusConnected_many": "Attivo · {{count}} telefoni connessi",
       "statusConnected_other": "Attivo · {{count}} telefoni connessi",
+      "trouble": "Il telefono non apre la pagina?",
+      "newQR": "Nuovo codice QR",
+      "newQRHint": "Disconnette i telefoni abbinati.",
+      "newQRDone": "I telefoni sono stati disconnessi. Scansiona il nuovo codice QR.",
+      "newQRFailed": "Impossibile creare un nuovo codice QR. Riprova.",
       "guestCode": "Oppure inserisci questo codice"
     }
   },

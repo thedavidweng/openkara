@@ -806,6 +806,9 @@ func (s *phoneServer) handleLyricsOffset(w http.ResponseWriter, r *http.Request)
 		writeError(w, http.StatusBadRequest, "format", errors.New("deltaMs is out of range"))
 		return
 	}
+	if !s.authorizeAction(w, r, true) {
+		return
+	}
 	songID := payload.SongID
 	if songID == "" {
 		if snapshot, err := s.backend.PlayerSnapshot(r.Context()); err == nil && snapshot.SongID != nil {
@@ -836,6 +839,9 @@ func (s *phoneServer) handleMicControl(w http.ResponseWriter, r *http.Request) {
 	}
 	if payload.Gain != nil && (*payload.Gain < 0 || *payload.Gain > audio.MaxMicGain) || payload.Reverb != nil && (*payload.Reverb < 0 || *payload.Reverb > 1) {
 		writeError(w, http.StatusBadRequest, "format", errors.New("microphone levels are out of range"))
+		return
+	}
+	if !s.authorizeAction(w, r, true) {
 		return
 	}
 	if payload.Enabled != nil {
@@ -915,17 +921,25 @@ func (s *phoneServer) handleMicSocket(w http.ResponseWriter, r *http.Request) {
 	server.ServeHTTP(w, r)
 }
 
-func (s *phoneServer) claimMic(conn *websocket.Conn) bool {
-	if !s.micActive.CompareAndSwap(false, true) {
-		return false
-	}
+// claimMic makes conn the microphone, or returns why it cannot. The session is
+// checked again under the lock that setToken holds, so a phone revoked while
+// still saying hello cannot take the microphone.
+func (s *phoneServer) claimMic(conn *websocket.Conn) string {
 	s.mu.Lock()
+	if !s.sessionValidLocked(conn.Request()) {
+		s.mu.Unlock()
+		return "token"
+	}
+	if !s.micActive.CompareAndSwap(false, true) {
+		s.mu.Unlock()
+		return "busy"
+	}
 	s.micConn = conn
 	s.mu.Unlock()
 	if s.notify != nil {
 		s.notify()
 	}
-	return true
+	return ""
 }
 
 func (s *phoneServer) releaseMic(conn *websocket.Conn) {
@@ -965,8 +979,8 @@ func (s *phoneServer) runMicSocket(conn *websocket.Conn) {
 		sendSocketError(conn, "format")
 		return
 	}
-	if !s.claimMic(conn) {
-		sendSocketError(conn, "busy")
+	if reason := s.claimMic(conn); reason != "" {
+		sendSocketError(conn, reason)
 		return
 	}
 	defer s.releaseMic(conn)

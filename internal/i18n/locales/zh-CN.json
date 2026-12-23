@@ -830,13 +830,14 @@
       "volume": "麦克风音量",
       "reverb": "混响",
       "inputLevel": "输入电平",
-      "popFilter": "防爆音滤波器",
-      "popFilterHint": "减少喷麦的低频冲击，不影响伴奏。",
+      "popFilter": "防喷麦",
+      "popFilterHint": "减轻贴近话筒唱 p、b 音时的喷气声。",
       "exclusive": "独占模式",
       "exclusiveHint": "使用更短的音频缓冲区。启用时其他应用可能无法访问此设备。",
       "exclusiveFallback": "此设备不支持独占模式，已改用共享模式。",
       "phoneScan": "用手机相机扫码。两台设备要连同一个 Wi-Fi。",
       "phoneCertHint": "浏览器提示连接不私密是正常的，因为 OpenKara 使用自己的证书。点“高级”后继续。",
+      "phoneCertShort": "浏览器提示不安全？点“高级”后继续。",
       "phoneNetworkHint": "如果打不开页面，请在防火墙中允许 OpenKara 使用专用网络，或改用手机热点。"
     },
     "language": {
@@ -1043,6 +1044,11 @@
       "startFailed": "无法启动手机点歌台：{{error}}",
       "statusWaiting": "已开启 · 等待手机连接",
       "statusConnected_other": "已开启 · 已连接 {{count}} 部手机",
+      "trouble": "手机打不开页面？",
+      "newQR": "换一个二维码",
+      "newQRHint": "断开已配对的手机。",
+      "newQRDone": "手机已断开。请扫描新的二维码。",
+      "newQRFailed": "无法生成新二维码，请重试。",
       "guestCode": "或输入此配对码"
     }
   },
