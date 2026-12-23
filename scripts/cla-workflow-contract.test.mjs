@@ -78,6 +78,7 @@ test('trust boundary and signature action wiring', () => {
   assert.ok(action.includes('CLA check runs again automatically after you comment.'));
   assert.ok(steps.get('Publish the CLA result on the checked commit').includes("if: always() && steps.pr.outputs.head != ''"));
   assert.doesNotMatch(workflow, /uses: actions\/checkout/);
+  assert.match(workflow, /^concurrency:\n  group: cla-signatures\n  queue: max/m);
 });
 
 for (const [label, params] of [

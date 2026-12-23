@@ -10,7 +10,7 @@ permissions: {}
 
 concurrency:
   group: cla-signatures
-  cancel-in-progress: false
+  queue: max # Any PR comment starts a run; by default a newer one cancels a waiting check.
 
 jobs:
   cla:
