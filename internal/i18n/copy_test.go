@@ -105,6 +105,12 @@ func TestPhoneRemoteCopyIsPluralAndPlain(t *testing.T) {
 			"settings.microphone.phoneScan",
 			"settings.microphone.phoneCertHint",
 			"settings.microphone.phoneNetworkHint",
+			"settings.microphone.phoneCertShort",
+			"settings.phoneRemote.trouble",
+			"settings.phoneRemote.newQR",
+			"settings.phoneRemote.newQRHint",
+			"settings.phoneRemote.newQRDone",
+			"settings.phoneRemote.newQRFailed",
 		}
 		for _, category := range required {
 			keys = append(keys, "settings.phoneRemote.statusConnected_"+category)

@@ -320,6 +320,20 @@ func (s *Store) SetGuestFullControl(full bool) {
 	s.PhoneRemote.Set(service.Status())
 }
 
+// RenewPhoneQR replaces the Settings pairing link and disconnects its phones.
+func (s *Store) RenewPhoneQR() {
+	if s == nil || s.Services == nil || s.Services.Phone == nil {
+		return
+	}
+	status, err := s.Services.Phone.Renew()
+	s.PhoneRemote.Set(status)
+	if err != nil {
+		s.ReportError(s.T("settings.phoneRemote.newQR"), errors.New(s.T("settings.phoneRemote.newQRFailed")))
+		return
+	}
+	s.Notify(ToastSuccess, s.T("settings.phoneRemote.newQR"), s.T("settings.phoneRemote.newQRDone"))
+}
+
 func (s *Store) SetPhoneRemoteEnabled(enabled bool) {
 	if s == nil || s.Services == nil || s.Services.Phone == nil {
 		return

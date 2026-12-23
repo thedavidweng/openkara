@@ -780,6 +780,7 @@
       "exclusiveFallback": "Mode eksklusif tidak tersedia di perangkat ini; mode bersama digunakan.",
       "phoneScan": "Pindai dengan kamera ponsel. Kedua perangkat harus memakai Wi-Fi yang sama.",
       "phoneCertHint": "Peringatan browser itu wajar karena OpenKara memakai sertifikatnya sendiri. Ketuk Lanjutan, lalu lanjutkan.",
+      "phoneCertShort": "Ada peringatan browser? Ketuk Lanjutan, lalu lanjutkan.",
       "phoneNetworkHint": "Jika halaman tidak terbuka, izinkan OpenKara di firewall untuk jaringan pribadi atau gunakan hotspot ponsel."
     },
     "language": {
@@ -996,6 +997,11 @@
       "startFailed": "Tidak dapat memulai remote ponsel: {{error}}",
       "statusWaiting": "Aktif · menunggu ponsel",
       "statusConnected_other": "Aktif · {{count}} ponsel terhubung",
+      "trouble": "Ponsel tidak bisa membuka halaman?",
+      "newQR": "Kode QR baru",
+      "newQRHint": "Memutus ponsel yang tersambung.",
+      "newQRDone": "Ponsel telah diputus. Pindai kode QR baru.",
+      "newQRFailed": "Kode QR baru tidak dapat dibuat. Coba lagi.",
       "guestCode": "Atau masukkan kode ini"
     }
   },

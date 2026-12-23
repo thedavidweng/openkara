@@ -783,6 +783,7 @@
       "exclusiveFallback": "Tryb wyłączny nie jest dostępny na tym urządzeniu; używany jest tryb współdzielony.",
       "phoneScan": "Zeskanuj aparatem telefonu. Oba urządzenia muszą korzystać z tej samej sieci Wi-Fi.",
       "phoneCertHint": "Ostrzeżenie przeglądarki jest normalne, ponieważ OpenKara używa własnego certyfikatu. Stuknij Zaawansowane i przejdź dalej.",
+      "phoneCertShort": "Ostrzeżenie przeglądarki? Stuknij Zaawansowane i przejdź dalej.",
       "phoneNetworkHint": "Jeśli strona się nie otwiera, zezwól OpenKara w zaporze dla sieci prywatnych albo użyj hotspotu telefonu."
     },
     "language": {
@@ -1008,6 +1009,11 @@
       "statusConnected_few": "Włączony · połączono {{count}} telefony",
       "statusConnected_many": "Włączony · połączono {{count}} telefonów",
       "statusConnected_other": "Włączony · połączono {{count}} telefonów",
+      "trouble": "Telefon nie otwiera strony?",
+      "newQR": "Nowy kod QR",
+      "newQRHint": "Rozłącza sparowane telefony.",
+      "newQRDone": "Telefony zostały rozłączone. Zeskanuj nowy kod QR.",
+      "newQRFailed": "Nie udało się utworzyć nowego kodu QR. Spróbuj ponownie.",
       "guestCode": "Lub wpisz ten kod"
     }
   },

@@ -784,6 +784,7 @@
       "exclusiveFallback": "此裝置不支援獨佔模式，已改用共用模式。",
       "phoneScan": "用手機相機掃碼。兩台裝置要連同一個 Wi-Fi。",
       "phoneCertHint": "瀏覽器提示連線不是私人連線是正常的，因為 OpenKara 使用自己的憑證。點「進階」後繼續。",
+      "phoneCertShort": "瀏覽器跳出警告？點「進階」後繼續。",
       "phoneNetworkHint": "如果打不開頁面，請在防火牆中允許 OpenKara 使用私人網路，或改用手機熱點。"
     },
     "language": {
@@ -996,6 +997,11 @@
       "startFailed": "無法啟動手機點歌台：{{error}}",
       "statusWaiting": "已開啟 · 等待手機連線",
       "statusConnected_other": "已開啟 · 已連線 {{count}} 台手機",
+      "trouble": "手機打不開頁面？",
+      "newQR": "換一個 QR Code",
+      "newQRHint": "中斷已配對手機的連線。",
+      "newQRDone": "手機已中斷連線。請掃描新的 QR Code。",
+      "newQRFailed": "無法產生新的 QR Code，請再試一次。",
       "guestCode": "或輸入此配對碼"
     }
   },

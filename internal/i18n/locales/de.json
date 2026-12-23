@@ -781,6 +781,7 @@
       "exclusiveFallback": "Der exklusive Modus ist auf diesem Gerät nicht verfügbar; der gemeinsame Modus wird verwendet.",
       "phoneScan": "Mit der Smartphone-Kamera scannen. Beide Geräte müssen im selben WLAN sein.",
       "phoneCertHint": "Die Browserwarnung ist normal, weil OpenKara ein eigenes Zertifikat nutzt. Tippe auf „Erweitert“ und fahre fort.",
+      "phoneCertShort": "Browserwarnung? Tippe auf „Erweitert“ und fahre fort.",
       "phoneNetworkHint": "Wenn sich die Seite nicht öffnet, erlaube OpenKara in der Firewall für private Netzwerke oder nutze den Hotspot des Smartphones."
     },
     "language": {
@@ -1000,6 +1001,11 @@
       "statusWaiting": "Aktiv · wartet auf ein Smartphone",
       "statusConnected_one": "Aktiv · {{count}} Smartphone verbunden",
       "statusConnected_other": "Aktiv · {{count}} Smartphones verbunden",
+      "trouble": "Smartphone kann die Seite nicht öffnen?",
+      "newQR": "Neuer QR-Code",
+      "newQRHint": "Trennt gekoppelte Smartphones.",
+      "newQRDone": "Smartphones wurden getrennt. Scanne den neuen QR-Code.",
+      "newQRFailed": "Neuer QR-Code konnte nicht erstellt werden. Versuche es erneut.",
       "guestCode": "Oder gib diesen Code ein"
     }
   },

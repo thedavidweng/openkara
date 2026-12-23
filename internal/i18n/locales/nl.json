@@ -781,6 +781,7 @@
       "exclusiveFallback": "De exclusieve modus is niet beschikbaar op dit apparaat; de gedeelde modus wordt gebruikt.",
       "phoneScan": "Scan met de camera van je telefoon. Beide apparaten moeten hetzelfde wifi-netwerk gebruiken.",
       "phoneCertHint": "De browserwaarschuwing is normaal omdat OpenKara een eigen certificaat gebruikt. Tik op Geavanceerd en ga verder.",
+      "phoneCertShort": "Browserwaarschuwing? Tik op Geavanceerd en ga verder.",
       "phoneNetworkHint": "Als de pagina niet opent, sta OpenKara toe in de firewall voor privénetwerken of gebruik de hotspot van de telefoon."
     },
     "language": {
@@ -1000,6 +1001,11 @@
       "statusWaiting": "Ingeschakeld · wachten op een telefoon",
       "statusConnected_one": "Ingeschakeld · {{count}} telefoon verbonden",
       "statusConnected_other": "Ingeschakeld · {{count}} telefoons verbonden",
+      "trouble": "Kan de telefoon de pagina niet openen?",
+      "newQR": "Nieuwe QR-code",
+      "newQRHint": "Verbreekt de verbinding met gekoppelde telefoons.",
+      "newQRDone": "De verbinding met telefoons is verbroken. Scan de nieuwe QR-code.",
+      "newQRFailed": "Nieuwe QR-code maken is niet gelukt. Probeer het opnieuw.",
       "guestCode": "Of voer deze code in"
     }
   },
