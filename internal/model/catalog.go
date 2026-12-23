@@ -1,6 +1,9 @@
 package model
 
-import "time"
+import (
+	"slices"
+	"time"
+)
 
 type SourceCapabilities struct {
 	SignIn       bool `json:"sign_in"`
@@ -105,6 +108,29 @@ type StreamingSource struct {
 	ActiveWork       []ActiveWork       `json:"active_work"`
 	Manifest         *SourceManifest    `json:"manifest"`
 	Capabilities     SourceCapabilities `json:"capabilities"`
+}
+
+// Ready reports whether the installed source can be used at all.
+func (s *StreamingSource) Ready() bool {
+	return s != nil && s.InstalledVersion != nil && s.Enabled && s.Loaded && !slices.Contains([]SourceStatus{SourceNotInstalled, SourceDisabled, SourceUpdateRequired, SourceUnavailable, SourceCancelling}, s.State)
+}
+
+// Declares reports whether the source's manifest names the capability.
+func (s *StreamingSource) Declares(capability string) bool {
+	return s.Manifest != nil && slices.Contains(s.Manifest.Capabilities, capability)
+}
+
+// Allows reports whether the capability can be used now, with the sign-in the
+// manifest asks for. session may be nil.
+func (s *StreamingSource) Allows(capability string, session *StreamingSession) bool {
+	if !s.Ready() || !s.Declares(capability) {
+		return false
+	}
+	method := capability
+	if mapped := map[string]string{"track_details": "tracks.get", "playlist_tracks": "playlist.tracks", "preview": "media.resolve", "import": "media.resolve"}[capability]; mapped != "" {
+		method = mapped
+	}
+	return !slices.Contains(s.Manifest.RequiresAuthentication, method) || (session != nil && session.SignedIn && !session.Expired)
 }
 
 type StreamingSession struct {

@@ -110,13 +110,13 @@ func (kept SourceBrowsers) open(source *model.StreamingSource, session *model.St
 // sourceTabs are the lists a source opens with.
 func sourceTabs(source *model.StreamingSource) []string {
 	var tabs []string
-	if manifestHas(source.Manifest, "playlists") && manifestHas(source.Manifest, "playlist_tracks") {
+	if source.Declares("playlists") && source.Declares("playlist_tracks") {
 		tabs = append(tabs, "playlists")
 	}
-	if manifestHas(source.Manifest, "liked_tracks") {
+	if source.Declares("liked_tracks") {
 		tabs = append(tabs, "liked_tracks")
 	}
-	if manifestHas(source.Manifest, "offline") {
+	if source.Declares("offline") {
 		tabs = append(tabs, "offline")
 	}
 	return tabs
@@ -132,7 +132,7 @@ func StreamingBrowser(store *appstate.Store, signIn *SignInManager, kept SourceB
 			source := activeStreamingSource(store)
 			session := streamingSession(store, source)
 			active := store.ActiveSignInChallenge.Get()
-			if source == nil || !sourceReady(source) {
+			if source == nil || !source.Ready() {
 				return ""
 			}
 			return fmt.Sprint(source.SourceID, "\x00", *source.InstalledVersion, "\x00", session != nil && session.SignedIn && !session.Expired, active != nil && active.SourceID == source.SourceID, store.Locale.Get())
@@ -164,11 +164,11 @@ func (b *sourceBrowser) allows(capability string) bool {
 	if capability == "offline" && (b.session == nil || !b.session.SignedIn || b.session.Expired) {
 		return false
 	}
-	return sourceAllows(b.source, capability, b.session)
+	return b.source.Allows(capability, b.session)
 }
 
 func (b *sourceBrowser) view(signIn *SignInManager) {
-	searchable := manifestHas(b.source.Manifest, "search")
+	searchable := b.source.Declares("search")
 	open := slices.ContainsFunc(append([]string{"search"}, b.tabs...), b.allows)
 	b.header(signIn, searchable && open)
 	if active := b.store.ActiveSignInChallenge.Peek(); active != nil && active.SourceID == b.source.SourceID {

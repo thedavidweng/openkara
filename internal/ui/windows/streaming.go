@@ -18,21 +18,6 @@ import (
 func streamingTheme(store *appstate.Store) uikit.Theme {
 	return uikit.AdaptiveTheme()
 }
-func sourceReady(source *model.StreamingSource) bool {
-	return source != nil && source.InstalledVersion != nil && source.Enabled && source.Loaded && !slices.Contains([]model.SourceStatus{model.SourceNotInstalled, model.SourceDisabled, model.SourceUpdateRequired, model.SourceUnavailable, model.SourceCancelling}, source.State)
-}
-func manifestHas(manifest *model.SourceManifest, capability string) bool {
-	return manifest != nil && slices.Contains(manifest.Capabilities, capability)
-}
-func requiresAuthentication(manifest *model.SourceManifest, capability string) bool {
-	if mapped := map[string]string{"track_details": "tracks.get", "playlist_tracks": "playlist.tracks", "preview": "media.resolve", "import": "media.resolve"}[capability]; mapped != "" {
-		capability = mapped
-	}
-	return manifest != nil && slices.Contains(manifest.RequiresAuthentication, capability)
-}
-func sourceAllows(source *model.StreamingSource, capability string, session *model.StreamingSession) bool {
-	return sourceReady(source) && manifestHas(source.Manifest, capability) && (!requiresAuthentication(source.Manifest, capability) || (session != nil && session.SignedIn && !session.Expired))
-}
 func activeStreamingSource(store *appstate.Store) *model.StreamingSource {
 	id, sources := store.ActiveStreamingSourceID.Get(), store.StreamingSources.Get()
 	if id == "" && len(sources) != 0 {
@@ -74,7 +59,7 @@ func streamingTrackPreviewable(store *appstate.Store, track model.StreamingTrack
 		return false
 	}
 	source, session := streamingTrackSource(store, track)
-	return sourceAllows(source, "preview", session)
+	return source.Allows("preview", session)
 }
 
 func notifyStreamingPlaybackUnavailable(store *appstate.Store, track model.StreamingTrack) {
@@ -179,7 +164,7 @@ func streamingConnectCard(store *appstate.Store, theme uikit.Theme, signIn *Sign
 	ui.Box().Style(style.Width(style.Fill), style.Grow(1), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
 		uikit.Col(10, func() {
 			ui.Text(tr(store, "catalog.streaming.connectTitle")).Style(style.FontSize(17), style.FontWeight(style.Semibold), style.TextColor(theme.Text), style.TextAlign(style.Center))
-			imports := manifestHas(source.Manifest, "import")
+			imports := source.Declares("import")
 			body := tr(store, "catalog.streaming.connectBodyPlay", map[string]any{"name": source.Name})
 			if imports {
 				body = tr(store, "catalog.streaming.connectBody")
@@ -363,7 +348,7 @@ func GlobalSearchView(store *appstate.Store) ui.Element {
 		key := strings.TrimSpace(store.SearchQuery.Get())
 		for _, source := range store.StreamingSources.Get() {
 			session := store.StreamingSessions.Get()[source.SourceID]
-			key += fmt.Sprint("\x00", source.SourceID, sourceAllows(&source, "search", &session))
+			key += fmt.Sprint("\x00", source.SourceID, source.Allows("search", &session))
 		}
 		return key
 	}, func(_, _ string) {
@@ -374,7 +359,7 @@ func GlobalSearchView(store *appstate.Store) ui.Element {
 		}
 		for _, source := range store.StreamingSources.Peek() {
 			session := store.StreamingSessions.Peek()[source.SourceID]
-			if sourceAllows(&source, "search", &session) {
+			if source.Allows("search", &session) {
 				search(source, query)
 			}
 		}
@@ -399,7 +384,7 @@ func GlobalSearchView(store *appstate.Store) ui.Element {
 				}
 			})
 			for _, source := range store.StreamingSources.Get() {
-				if !manifestHas(source.Manifest, "search") {
+				if !source.Declares("search") {
 					continue
 				}
 				source := source
@@ -407,7 +392,7 @@ func GlobalSearchView(store *appstate.Store) ui.Element {
 					session := store.StreamingSessions.Get()[source.SourceID]
 					state := states.Get()[source.SourceID]
 					switch {
-					case !sourceAllows(&source, "search", &session):
+					case !source.Allows("search", &session):
 						globalSearchEmpty(store, theme, tr(store, "globalSearch.signInToSearch", map[string]any{"name": source.Name}))
 					case state.loading && len(state.tracks) == 0:
 						globalSearchEmpty(store, theme, tr(store, "globalSearch.searching"))
