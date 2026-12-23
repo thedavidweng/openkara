@@ -1415,6 +1415,7 @@
     "searchIn": "Cerca in",
     "loadMore": "Carica altri",
     "sourceUnavailable": "Questa fonte non è disponibile. Controllala sul computer.",
-    "requestsFull": "Ci sono troppi brani in preparazione. Riprova quando uno è pronto."
+    "requestsFull": "Ci sono troppi brani in preparazione. Riprova quando uno è pronto.",
+    "preparingNamed": "Preparazione di “{{title}}”. Entrerà in coda quando sarà pronto."
   }
 }

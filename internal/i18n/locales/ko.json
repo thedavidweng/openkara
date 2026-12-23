@@ -1403,6 +1403,7 @@
     "searchIn": "검색 위치",
     "loadMore": "더 보기",
     "sourceUnavailable": "이 소스를 사용할 수 없습니다. 컴퓨터에서 확인하세요.",
-    "requestsFull": "준비 중인 곡이 너무 많습니다. 한 곡이 끝난 뒤 다시 시도하세요."
+    "requestsFull": "준비 중인 곡이 너무 많습니다. 한 곡이 끝난 뒤 다시 시도하세요.",
+    "preparingNamed": "“{{title}}” 준비 중입니다. 준비되면 대기열에 추가됩니다."
   }
 }

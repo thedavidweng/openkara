@@ -1409,6 +1409,7 @@
     "searchIn": "Arama yeri",
     "loadMore": "Daha fazla yükle",
     "sourceUnavailable": "Bu kaynak kullanılamıyor. Bilgisayardan kontrol edin.",
-    "requestsFull": "Çok fazla şarkı hazırlanıyor. Biri bitince yeniden deneyin."
+    "requestsFull": "Çok fazla şarkı hazırlanıyor. Biri bitince yeniden deneyin.",
+    "preparingNamed": "“{{title}}” hazırlanıyor. Hazır olunca kuyruğa eklenecek."
   }
 }

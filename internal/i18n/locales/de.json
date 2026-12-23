@@ -1409,6 +1409,7 @@
     "searchIn": "Suchen in",
     "loadMore": "Mehr laden",
     "sourceUnavailable": "Diese Quelle ist nicht verfügbar. Prüfe sie am Computer.",
-    "requestsFull": "Es werden zu viele Songs vorbereitet. Versuche es erneut, wenn einer fertig ist."
+    "requestsFull": "Es werden zu viele Songs vorbereitet. Versuche es erneut, wenn einer fertig ist.",
+    "preparingNamed": "„{{title}}“ wird vorbereitet und danach eingereiht."
   }
 }

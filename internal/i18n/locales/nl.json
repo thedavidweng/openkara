@@ -1409,6 +1409,7 @@
     "searchIn": "Zoeken in",
     "loadMore": "Meer laden",
     "sourceUnavailable": "Deze bron is niet beschikbaar. Controleer hem op de computer.",
-    "requestsFull": "Er worden te veel nummers voorbereid. Probeer het opnieuw als er een klaar is."
+    "requestsFull": "Er worden te veel nummers voorbereid. Probeer het opnieuw als er een klaar is.",
+    "preparingNamed": "“{{title}}” wordt voorbereid en komt daarna in de wachtrij."
   }
 }

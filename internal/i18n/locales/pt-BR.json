@@ -1415,6 +1415,7 @@
     "searchIn": "Buscar em",
     "loadMore": "Carregar mais",
     "sourceUnavailable": "Esta fonte não está disponível. Verifique no computador.",
-    "requestsFull": "Há músicas demais sendo preparadas. Tente de novo quando uma terminar."
+    "requestsFull": "Há músicas demais sendo preparadas. Tente de novo quando uma terminar.",
+    "preparingNamed": "Preparando “{{title}}”. Ela entra na fila quando estiver pronta."
   }
 }

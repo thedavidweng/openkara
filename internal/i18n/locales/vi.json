@@ -1403,6 +1403,7 @@
     "searchIn": "Tìm trong",
     "loadMore": "Tải thêm",
     "sourceUnavailable": "Không dùng được nguồn này. Hãy kiểm tra trên máy tính.",
-    "requestsFull": "Đang chuẩn bị quá nhiều bài. Hãy thử lại khi có bài xong."
+    "requestsFull": "Đang chuẩn bị quá nhiều bài. Hãy thử lại khi có bài xong.",
+    "preparingNamed": "Đang chuẩn bị “{{title}}”. Bài sẽ vào hàng đợi khi xong."
   }
 }

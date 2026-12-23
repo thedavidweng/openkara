@@ -1415,6 +1415,7 @@
     "searchIn": "Rechercher dans",
     "loadMore": "Charger plus",
     "sourceUnavailable": "Cette source n’est pas disponible. Vérifiez-la sur l’ordinateur.",
-    "requestsFull": "Trop de chansons sont en préparation. Réessayez quand l’une d’elles sera prête."
+    "requestsFull": "Trop de chansons sont en préparation. Réessayez quand l’une d’elles sera prête.",
+    "preparingNamed": "Préparation de « {{title}} ». Elle rejoindra la file une fois prête."
   }
 }

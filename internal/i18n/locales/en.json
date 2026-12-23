@@ -1409,6 +1409,7 @@
     "searchIn": "Search in",
     "loadMore": "Load more",
     "sourceUnavailable": "This source isn't available. Check it on the computer.",
-    "requestsFull": "Too many songs are being prepared. Try again when one finishes."
+    "requestsFull": "Too many songs are being prepared. Try again when one finishes.",
+    "preparingNamed": "Preparing “{{title}}”. It joins the queue when ready."
   }
 }

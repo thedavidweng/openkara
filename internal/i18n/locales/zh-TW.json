@@ -1403,6 +1403,7 @@
     "searchIn": "搜尋範圍",
     "loadMore": "載入更多",
     "sourceUnavailable": "這個音源目前無法使用，請在電腦上查看。",
-    "requestsFull": "正在準備的歌太多了，等一首完成後再試。"
+    "requestsFull": "正在準備的歌太多了，等一首完成後再試。",
+    "preparingNamed": "正在準備《{{title}}》，完成後自動加入佇列。"
   }
 }

@@ -679,7 +679,8 @@ func (s *phoneServer) requestLibrarySong(w http.ResponseWriter, r *http.Request,
 	if song.HasCoverArt {
 		cover = "/api/art/" + song.Hash
 	}
-	writeRequestResult(w, s.requests.addLibrary(r.Context(), *song, singer, cover, playNext))
+	preparing, err := s.requests.addLibrary(r.Context(), *song, singer, cover, playNext)
+	writeRequestResult(w, preparing, err)
 }
 
 func (s *phoneServer) handleRequests(w http.ResponseWriter, r *http.Request) {
@@ -1130,7 +1131,7 @@ var phoneI18nKeys = []string{
 	"stems.vocals", "stems.accompaniment",
 	"phone.connect.title", "phone.connect.body", "phone.connect.endedTitle", "phone.connect.endedBody", "phone.connect.code",
 	"phone.connect.wrongCode", "phone.connect.scanHint",
-	"phone.preparing", "phone.request.waiting", "phone.request.waitingSeparation", "phone.request.separating",
+	"phone.preparing", "phone.preparingNamed", "phone.request.waiting", "phone.request.waitingSeparation", "phone.request.separating",
 	"phone.searchIn", "phone.loadMore", "phone.sourceUnavailable", "phone.requestsFull",
 	"a11y.dismiss", "globalSearch.library",
 	"catalog.streaming.searchSource", "catalog.streaming.resultsEmpty", "catalog.streaming.loadFailed",

@@ -171,7 +171,7 @@ func (r *requestRig) song(id string) model.Song {
 
 func (r *requestRig) addLibrary(t *testing.T, id, singer string, playNext bool) {
 	t.Helper()
-	if err := r.queue.addLibrary(context.Background(), r.song(id), singer, "/api/art/"+id, playNext); err != nil {
+	if _, err := r.queue.addLibrary(context.Background(), r.song(id), singer, "/api/art/"+id, playNext); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -612,6 +612,9 @@ func TestOnlineTrackInLibraryIsALibraryRequest(t *testing.T) {
 		t.Fatalf("request = %d %s", status, body)
 	}
 	receive(t, rig.separator.started)
+	if _, body := phone("api/request", `{"songId":"song2"}`); body != `{"ok":true,"preparing":true}`+"\n" {
+		t.Fatalf("held request = %s", body)
+	}
 	_, body := phone("api/state", "")
 	var state stateSnapshot
 	if err := json.Unmarshal([]byte(body), &state); err != nil || len(state.Requests) != 1 || state.Requests[0].SongID != "song2" || state.Requests[0].SourceID != "" {

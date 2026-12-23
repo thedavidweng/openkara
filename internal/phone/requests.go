@@ -114,15 +114,16 @@ func (q *requestQueue) list() []requestState {
 	return out
 }
 
-// addLibrary queues a library song, or holds it until it is separated.
-func (q *requestQueue) addLibrary(ctx context.Context, song model.Song, singer, cover string, playNext bool) error {
+// addLibrary queues a library song, or holds it until it is separated. held
+// reports that the song is not in the queue yet.
+func (q *requestQueue) addLibrary(ctx context.Context, song model.Song, singer, cover string, playNext bool) (held bool, err error) {
 	if q.preparing(song.Hash) {
-		return nil
+		return true, nil
 	}
 	if !q.holds(ctx, song) {
-		return q.player.RequestSong(ctx, song.Hash, singer, playNext)
+		return false, q.player.RequestSong(ctx, song.Hash, singer, playNext)
 	}
-	return q.add(song.Hash, &phoneRequest{playNext: playNext, requestState: requestState{
+	return true, q.add(song.Hash, &phoneRequest{playNext: playNext, requestState: requestState{
 		Title: songsearch.DisplayTitle(song), Artist: songsearch.DisplayArtist(song), Singer: singer, Cover: cover,
 		SongID: song.Hash, Status: requestWaitingSeparation,
 	}})

@@ -202,12 +202,13 @@ func (s *phoneServer) requestOnlineTrack(w http.ResponseWriter, r *http.Request,
 		writeError(w, http.StatusConflict, "unavailable", nil)
 		return
 	}
-	if source.Declares("import") {
+	preparing := source.Declares("import")
+	if preparing {
 		err = s.requests.addImport(track, singer, trackCover(track), playNext)
 	} else {
 		err = s.queueStream(r.Context(), source, track, singer, playNext)
 	}
-	writeRequestResult(w, err)
+	writeRequestResult(w, preparing, err)
 }
 
 // queueStream adds a streaming entry. A source without import is never
@@ -221,13 +222,15 @@ func (s *phoneServer) queueStream(ctx context.Context, source model.StreamingSou
 	return s.backend.RequestEntry(ctx, model.QueueItem{SongID: id, Title: &track.Title, Artist: &track.Artist, Source: &source.Name}, singer, playNext)
 }
 
-func writeRequestResult(w http.ResponseWriter, err error) {
+// writeRequestResult tells the phone whether the song still has to be prepared
+// before it joins the queue.
+func writeRequestResult(w http.ResponseWriter, preparing bool, err error) {
 	switch {
 	case errors.Is(err, errRequestsFull):
 		writeError(w, http.StatusConflict, "requestsFull", nil)
 	case err != nil:
 		writeError(w, http.StatusBadGateway, "action", err)
 	default:
-		writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+		writeJSON(w, http.StatusOK, map[string]bool{"ok": true, "preparing": preparing})
 	}
 }

@@ -1403,6 +1403,7 @@
     "searchIn": "Cari di",
     "loadMore": "Muat lagi",
     "sourceUnavailable": "Sumber ini tidak tersedia. Periksa di komputer.",
-    "requestsFull": "Terlalu banyak lagu sedang disiapkan. Coba lagi setelah salah satu selesai."
+    "requestsFull": "Terlalu banyak lagu sedang disiapkan. Coba lagi setelah salah satu selesai.",
+    "preparingNamed": "Menyiapkan “{{title}}”. Lagu masuk antrean setelah siap."
   }
 }
