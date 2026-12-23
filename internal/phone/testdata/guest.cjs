@@ -58,12 +58,49 @@ async function main() {
     await page.locator("#request-cancel").click();
     if (await page.locator('[data-tab="mic"]:visible').count()) throw Error();
     step = "check guest queue controls";
+    await page.bringToFront();
     await page.locator('[data-tab="queue"]').click();
-    await page.locator("#queue-list .item").first().locator("button:visible").nth(2).waitFor();
+    await page.locator("#queue-list .item").first().locator("button.more:visible").waitFor();
+    step = "reorder from the sheet and by dragging";
+    const rows = page.locator("#queue-list .item");
+    const moved = () => page.waitForRequest("**/guest/api/queue").then((request) => request.postDataJSON());
+    let id = await rows.first().getAttribute("data-id");
+    await rows.first().locator("button.more").click();
+    let sent = moved();
+    await page.locator("#queue-sheet-down").click();
+    let body = await sent;
+    if (body.action !== "move" || body.id !== id || body.delta !== 1) throw Error();
+    if (await rows.nth(1).getAttribute("data-id") !== id) throw Error();
+    id = await rows.first().getAttribute("data-id");
+    await page.locator("#scrim").waitFor({ state: "hidden" });
+    const box = await rows.first().boundingBox();
+    await page.mouse.move(box.x + 60, box.y + box.height / 2);
+    await page.mouse.down();
+    await page.locator("#queue-list .item.dragging").waitFor();
+    sent = moved();
+    await page.mouse.move(box.x + 60, box.y + box.height * 1.5, { steps: 4 });
+    await page.mouse.up();
+    body = await sent;
+    if (body.action !== "move" || body.id !== id || body.delta !== 1) throw Error();
     step = "check guest transport";
     await page.locator('[data-tab="now"]').click();
     for (const id of ["seek", "play-pause", "next"]) await page.locator("#" + id).waitFor();
     if (await page.locator('#sound-open:visible, #volume:visible, [data-tab="mic"]:visible').count()) throw Error();
+    step = "pause lyric following while the user scrolls";
+    const list = page.locator("#lyrics-list");
+    const scrollTop = () => list.evaluate((node) => Math.round(node.scrollTop));
+    await list.hover();
+    await page.mouse.wheel(0, -20000);
+    await page.waitForTimeout(500);
+    const left = await scrollTop();
+    await page.waitForTimeout(2000);
+    if (await scrollTop() !== left) throw Error();
+    await page.waitForFunction((top) => document.getElementById("lyrics-list").scrollTop > top + 100, left, { polling: 100, timeout: 8000 });
+    step = "seek from a lyric line";
+    const seek = page.waitForResponse("**/guest/api/player");
+    await list.locator("button.lyric-line").nth(5).click();
+    const target = (await seek).request().postDataJSON();
+    if (target.action !== "seek" || target.ms !== 5000) throw Error();
     // The tap is already in flight when the host revokes control.
     step = "reject stale guest tap";
     await page.route("**/guest/api/player", async (route) => {
@@ -82,6 +119,7 @@ async function main() {
     if (await page.locator("#next:visible, #seek:visible").count()) throw Error();
     await page.locator('[data-tab="queue"]').click();
     if (await page.locator("#queue-list button:visible, #queue-play:visible, #queue-next:visible").count()) throw Error();
+    if (await page.locator("button.lyric-line").count()) throw Error();
     await host.locator("#volume").waitFor({ state: "attached" });
     step = "request after downgrade";
     await page.locator('[data-tab="browse"]').click();
@@ -105,7 +143,7 @@ async function main() {
     step = "restore controls online";
     await context.setOffline(false);
     await page.locator("#banner").waitFor({ state: "hidden", timeout: 9000 });
-    await page.locator("#queue-list .item").first().locator("button:visible").nth(2).waitFor();
+    await page.locator("#queue-list .item").first().locator("button.more:visible").waitFor();
     await page.locator('[data-tab="now"]').click();
     await page.locator("#play-pause").waitFor();
     // A home-screen icon opens the guest page without the link's token or a cookie.

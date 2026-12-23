@@ -1054,7 +1054,7 @@ var phoneI18nKeys = []string{
 	"phone.mic.message.connecting", "phone.mic.message.live", "phone.mic.message.stopped", "phone.mic.message.noToken", "phone.mic.message.noMic", "phone.mic.message.denied",
 	"phone.mic.message.token", "phone.mic.message.busy", "phone.mic.message.version", "phone.mic.message.format", "phone.mic.message.off", "phone.mic.message.lost",
 	"common.loading", "common.unknownArtist", "common.search", "common.cancel", "library.addToQueue", "library.playNow",
-	"queue.upNext", "queue.empty", "queue.moveUp", "queue.remove",
+	"queue.upNext", "queue.empty", "queue.moveUp", "queue.moveDown", "queue.remove", "settings.library.moreActions",
 	"player.play", "player.pause", "player.next", "player.seek", "player.volume", "player.key", "player.tempo",
 	"player.lowerKey", "player.raiseKey", "player.resetKey", "player.decreaseTempo", "player.increaseTempo", "player.resetTempo",
 	"lyrics.noLyrics", "lyrics.instrumentalBreak", "lyrics.offsetDecrease", "lyrics.offsetIncrease", "lyrics.offsetReset",

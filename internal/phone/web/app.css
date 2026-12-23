@@ -287,12 +287,13 @@ button.lyric-line:focus-visible { outline-offset: 0; border-radius: 6px; opacity
 .item .art { width: 48px; height: 48px; border-radius: 8px; }
 .item .title { font-size: 16px; }
 .item .sub { margin-top: 3px; }
-.item.mine { background: rgba(51, 151, 255, 0.12); }
+.sub .mine { color: var(--accent); font-weight: 600; }
 .item .n { width: 18px; font-size: 14px; font-weight: 600; color: var(--dim); font-variant-numeric: tabular-nums; }
 .queued { height: 44px; padding: 0 12px; display: flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; color: var(--ok); }
 .queued svg { width: 16px; height: 16px; stroke-width: 2.4; }
-.queue-actions { display: flex; flex: none; }
-.queue-actions .round { background: none; color: var(--dim); }
+.item .more svg { stroke-width: 3; }
+.reordering .item { transition: transform 180ms var(--press); }
+.list .item.dragging { position: relative; z-index: 1; background: var(--segment); box-shadow: 0 12px 28px rgba(0, 0, 0, 0.5); transition: none; }
 .now-card { flex: none; margin: 12px 12px 0; padding: 14px; border-radius: 16px; background: var(--raised); border: 1px solid var(--border); }
 .now-card-row { display: flex; align-items: center; gap: 12px; margin-bottom: 14px; }
 .now-card .strong { font-size: 16px; margin-top: 3px; }
@@ -383,6 +384,9 @@ input[type="range"]::-moz-range-thumb { width: 22px; height: 22px; border: 0; bo
 .turn-row { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin: 18px 0 10px; padding: 14px 2px; border-top: 1px solid var(--border); }
 .turn-row b { font-weight: 600; text-align: right; }
 .sheet .pill.wide + .pill.wide { margin-top: 6px; }
+.sheet-actions { margin-top: 18px; }
+.sheet-actions + .pill { margin-top: 6px; }
+.sheet .pill.danger { height: auto; min-height: 44px; padding-block: 8px; color: var(--danger); text-align: center; overflow-wrap: anywhere; }
 .sheet .pill.primary { height: 52px; border-radius: 26px; font-size: 17px; }
 .sheet-head { display: flex; align-items: center; justify-content: space-between; }
 .sheet .slider { margin-top: 8px; }

@@ -145,6 +145,25 @@
     <button id="request-cancel" class="pill quiet wide" type="button" data-i18n="common.cancel">Cancel</button>
   </section>
 
+  <section id="queue-sheet" class="sheet" role="dialog" aria-modal="true" aria-labelledby="queue-sheet-title" aria-hidden="true">
+    <div class="grabber" aria-hidden="true"></div>
+    <div class="sheet-song">
+      <span class="art huge" id="queue-sheet-art-box"><img id="queue-sheet-art" alt=""><i data-icon="note"></i></span>
+      <div class="meta">
+        <h2 id="queue-sheet-title" tabindex="-1"></h2>
+        <p id="queue-sheet-meta"></p>
+      </div>
+    </div>
+    <div class="sheet-actions playback-control">
+      <button id="queue-sheet-play" class="pill primary wide" type="button" data-i18n="library.playNow">Play Now</button>
+      <button id="queue-sheet-front" class="pill outline wide" type="button" data-i18n="phone.playNext">Play next</button>
+      <button id="queue-sheet-up" class="pill outline wide" type="button" data-i18n="queue.moveUp">Move Up</button>
+      <button id="queue-sheet-down" class="pill outline wide" type="button" data-i18n="queue.moveDown">Move Down</button>
+      <button id="queue-sheet-remove" class="pill outline wide danger" type="button"></button>
+    </div>
+    <button id="queue-sheet-cancel" class="pill quiet wide" type="button" data-i18n="common.cancel">Cancel</button>
+  </section>
+
   <section id="sound-sheet" class="sheet remote-only" role="dialog" aria-modal="true" aria-labelledby="sound-title" aria-hidden="true">
     <div class="grabber" aria-hidden="true"></div>
     <div class="sheet-head">
