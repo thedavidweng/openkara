@@ -254,9 +254,22 @@ body.trusted .seg { --n: 4; }
 .lyrics::-webkit-scrollbar { display: none; }
 .lyrics:focus-visible { outline-offset: -2px; }
 .lyrics::before, .lyrics::after { content: ""; display: block; height: 50%; }
-.lyric-line { margin: 0 0 14px; color: #fff; opacity: 0.5; transition: opacity 250ms ease; }
+.lyric-line { display: block; width: 100%; margin: 0 0 14px; font: inherit; letter-spacing: inherit; text-align: left; color: #fff; opacity: 0.5; transition: opacity 250ms ease, transform 160ms var(--press); transform-origin: left; }
+button.lyric-line:focus-visible { outline-offset: 0; border-radius: 6px; opacity: 1; }
 .lyric-line.past { opacity: 0.32; }
 .lyric-line.active { opacity: 1; }
+.word { display: inline-flex; flex-direction: column; align-items: center; max-width: 100%; vertical-align: top; }
+.syllables { display: inline-block; white-space: nowrap; vertical-align: top; }
+/* The padding keeps descenders inside the box the fill is clipped to. */
+.glyph { padding: 0.1em 0; margin: -0.1em 0; }
+.word-roman { padding: 0 0.15em; font-size: 0.55em; font-weight: 500; line-height: 1.3; letter-spacing: 0; white-space: nowrap; }
+.lyric-line.active .glyph, .lyric-line.active .word-roman {
+  --edge: calc(var(--p, 0) * (100% + 0.5em));
+  background: linear-gradient(to right, #fff calc(var(--edge) - 0.5em), rgba(255, 255, 255, 0.4) var(--edge));
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
 .lyric-roman { display: block; margin-top: 2px; font-size: 0.55em; font-weight: 500; line-height: 1.3; letter-spacing: 0; }
 .lyrics.empty { display: grid; place-items: center; overflow: hidden; }
 .lyrics.empty::before, .lyrics.empty::after { display: none; }

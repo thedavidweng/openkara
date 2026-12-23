@@ -1057,7 +1057,7 @@ var phoneI18nKeys = []string{
 	"queue.upNext", "queue.empty", "queue.moveUp", "queue.remove",
 	"player.play", "player.pause", "player.next", "player.seek", "player.volume", "player.key", "player.tempo",
 	"player.lowerKey", "player.raiseKey", "player.resetKey", "player.decreaseTempo", "player.increaseTempo", "player.resetTempo",
-	"lyrics.noLyrics", "lyrics.offsetDecrease", "lyrics.offsetIncrease", "lyrics.offsetReset",
+	"lyrics.noLyrics", "lyrics.instrumentalBreak", "lyrics.offsetDecrease", "lyrics.offsetIncrease", "lyrics.offsetReset",
 	"settings.microphone.volume", "settings.microphone.reverb", "settings.microphone.popFilter", "settings.microphone.popFilterHint",
 	"stems.vocals", "stems.accompaniment",
 	"phone.connect.title", "phone.connect.body", "phone.connect.endedTitle", "phone.connect.endedBody", "phone.connect.code",

@@ -47,6 +47,7 @@
 
   const singerKey = "openkara.phone.singer";
   const pairedKey = "openkara.phone.paired";
+  const followPauseMS = 4000;
   const pairingToken = decodeURIComponent(location.hash.slice(1) || "");
   const guestPage = location.pathname.startsWith("/guest/");
   const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
@@ -63,6 +64,9 @@
   let queueSignature = "";
   let lyricsSignature = "";
   let activeLyric = -2;
+  let lyricsSong = null;
+  let followTimer = 0;
+  let fillFrame = 0;
   let bannerTimer = 0;
   let toastTimer = 0;
 
@@ -357,6 +361,8 @@
   function connectionLost() {
     // Wait for a fresh server snapshot before restoring guest controls.
     document.body.classList.remove("guest-control");
+    renderLyrics();
+    if (snapshot?.now) updateLyricActive(currentPosition());
     showBanner(t("phone.lost"));
     // The browser stops retrying when the server refuses the stream, as it
     // does after the host ends the guest session.
@@ -395,7 +401,7 @@
       $(`panel-${name}`).hidden = name !== tab;
     }
     if (tab === "browse" && !searchLoaded) searchLibrary();
-    if (tab === "now") requestAnimationFrame(() => centerActive("auto"));
+    if (tab === "now") requestAnimationFrame(() => { centerActive("auto"); renderClock(); });
   }
 
   function setRangeFill(input) {
@@ -498,6 +504,7 @@
     els.focusTitle.textContent = [now.title, now.artist].filter(Boolean).join(" · ");
     els.focusRemaining.textContent = duration ? `-${fmtTime(duration - position)}` : "";
     updateLyricActive(position);
+    paintWords();
   }
 
   function lyricRows() {
@@ -506,13 +513,53 @@
     return lyrics.lines;
   }
 
+  // Word timing is on the song's clock, shifted by the lyrics offset.
+  function lyricRow(line, index, tappable) {
+    const row = document.createElement(tappable ? "button" : "p");
+    row.className = "lyric-line";
+    row.dataset.line = String(index);
+    if (tappable) {
+      row.type = "button";
+      row.setAttribute("aria-label", [line.text || t("lyrics.instrumentalBreak"), line.roman].filter(Boolean).join(" "));
+    }
+    const span = (className, text) => {
+      const node = document.createElement("span");
+      node.className = className;
+      if (text !== undefined) node.textContent = text;
+      return node;
+    };
+    if (line.words) {
+      let group = row;
+      for (const word of line.words) {
+        if (word.joinsNext && group === row) {
+          group = span("syllables");
+          row.append(group);
+        }
+        const node = span("word");
+        node.append(span("glyph", word.text));
+        if (word.roman) node.append(span("word-roman", word.roman));
+        group.append(node);
+        if (!word.joinsNext) group = row;
+        if (word.space) row.append(" ");
+      }
+    } else {
+      row.textContent = line.text || "…";
+    }
+    if (line.roman && !line.words?.some((word) => word.roman)) row.append(span("lyric-roman", line.roman));
+    return row;
+  }
+
   function renderLyrics() {
     const lyrics = snapshot?.lyrics;
     const lines = lyricRows();
-    const signature = lyrics ? `${lyrics.songID || lyrics.songId}|${lyrics.offsetMs || 0}|${lyrics.lines.map((line) => `${line.timeMs}:${line.text}:${line.roman || ""}`).join("\n")}` : "none";
+    const tappable = hasControls();
+    const signature = lyrics ? JSON.stringify([lyrics.songId, lyrics.offsetMs, tappable, lines]) : "none";
     if (signature === lyricsSignature) return;
     lyricsSignature = signature;
     activeLyric = -2;
+    if (lyricsSong !== lyrics?.songId) resumeFollow();
+    lyricsSong = lyrics?.songId;
+    const top = els.lyricsList.scrollTop;
     els.lyricsList.textContent = "";
     els.lyricsList.classList.toggle("empty", !lines.length);
     if (lines.length) els.lyricsList.setAttribute("tabindex", "0");
@@ -523,19 +570,8 @@
       empty.textContent = t("lyrics.noLyrics");
       els.lyricsList.append(empty);
     } else {
-      for (const [index, line] of lines.entries()) {
-        const row = document.createElement("p");
-        row.className = "lyric-line";
-        row.dataset.line = String(index);
-        row.textContent = line.text || "…";
-        if (line.roman) {
-          const roman = document.createElement("span");
-          roman.className = "lyric-roman";
-          roman.textContent = line.roman;
-          row.append(roman);
-        }
-        els.lyricsList.append(row);
-      }
+      els.lyricsList.append(...lines.map((line, index) => lyricRow(line, index, tappable)));
+      els.lyricsList.scrollTop = top;
     }
     els.lyricsOffset.hidden = !lyrics;
     const offset = lyrics?.offsetMs || 0;
@@ -543,8 +579,9 @@
     els.offsetReset.hidden = !offset;
   }
 
-  function centerActive(behavior) {
-    const row = els.lyricsList.querySelector(".lyric-line.active");
+  function scrollBehavior() { return reducedMotion.matches ? "auto" : "smooth"; }
+
+  function centerRow(row, behavior) {
     const listBox = els.lyricsList.getBoundingClientRect();
     if (!row || !listBox.height) return;
     const rowBox = row.getBoundingClientRect();
@@ -554,11 +591,54 @@
     });
   }
 
+  function centerActive(behavior) {
+    if (!followTimer) centerRow(els.lyricsList.querySelector(".lyric-line.active"), behavior);
+  }
+
+  // Called for the user's own scrolling only: scroll events would also report
+  // the page's centring.
+  function pauseFollow() {
+    clearTimeout(followTimer);
+    followTimer = setTimeout(() => {
+      followTimer = 0;
+      centerActive(scrollBehavior());
+    }, followPauseMS);
+  }
+
+  function resumeFollow() {
+    clearTimeout(followTimer);
+    followTimer = 0;
+  }
+
+  function seekToLine(row) {
+    const line = lyricRows()[Number(row.dataset.line)];
+    resumeFollow();
+    centerRow(row, scrollBehavior());
+    action(post("api/player", { action: "seek", ms: Math.max(0, line.timeMs + (snapshot.lyrics.offsetMs || 0)) }));
+  }
+
+  function lyricPosition(position) { return position - (snapshot.lyrics.offsetMs || 0); }
+
+  function paintWords() {
+    cancelAnimationFrame(fillFrame);
+    const words = lyricRows()[activeLyric]?.words;
+    if (!words || !snapshot.now || activeTab !== "now" || els.shell.hidden || document.visibilityState !== "visible") return;
+    const position = lyricPosition(currentPosition());
+    els.lyricsList.querySelectorAll(".lyric-line.active .word").forEach((node, index) => {
+      const { timeMs, endMs } = words[index];
+      const progress = reducedMotion.matches
+        ? Number(position >= timeMs)
+        : Math.min(1, Math.max(0, (position - timeMs) / Math.max(1, endMs - timeMs)));
+      node.style.setProperty("--p", progress.toFixed(3));
+    });
+    if (snapshot.now.playing) fillFrame = requestAnimationFrame(paintWords);
+  }
+
   function updateLyricActive(position) {
     const lyrics = snapshot?.lyrics;
     const lines = lyricRows();
     if (!lyrics || !lines.length) return;
-    const adjusted = position - (lyrics.offsetMs || 0);
+    const adjusted = lyricPosition(position);
     let current = -1;
     for (let index = 0; index < lines.length; index += 1) {
       if ((lines[index].timeMs || 0) <= adjusted) current = index;
@@ -570,9 +650,11 @@
     els.lyricsList.querySelectorAll(".lyric-line").forEach((row) => {
       const index = Number(row.dataset.line);
       row.classList.toggle("active", index === current);
+      if (index === current) row.setAttribute("aria-current", "true");
+      else row.removeAttribute("aria-current");
       row.classList.toggle("past", index < current);
     });
-    centerActive(first || reducedMotion.matches ? "auto" : "smooth");
+    centerActive(first ? "auto" : scrollBehavior());
   }
 
   function rowArt(cover) {
@@ -737,6 +819,7 @@
     renderNow();
     renderLyrics();
     if (snapshot?.now) updateLyricActive(currentPosition());
+    paintWords();
     renderQueue();
     renderMic();
     if (requestedSong) renderTurn();
@@ -959,6 +1042,12 @@
     els.queueNext.addEventListener("click", skip);
     els.requestOpen.addEventListener("click", () => setTab("browse"));
 
+    els.lyricsList.addEventListener("touchmove", pauseFollow, { passive: true });
+    els.lyricsList.addEventListener("wheel", pauseFollow, { passive: true });
+    els.lyricsList.addEventListener("click", (event) => {
+      const row = event.target.closest("button.lyric-line");
+      if (row && hasControls()) seekToLine(row);
+    });
     els.focusEnter.addEventListener("click", enterFocus);
     els.focusExit.addEventListener("click", exitFocus);
     const wakeFocus = () => { if (focusActive) wakeFocusChrome(); };
