@@ -334,6 +334,17 @@ func (s *Store) RenewPhoneQR() {
 	s.Notify(ToastSuccess, s.T("settings.phoneRemote.newQR"), s.T("settings.phoneRemote.newQRDone"))
 }
 
+func (s *Store) SetPhoneSeparateRequests(separate bool) {
+	if s == nil || s.Services == nil || s.Services.Phone == nil {
+		return
+	}
+	service := s.Services.Phone
+	if err := service.SetSeparateRequests(separate); err != nil {
+		s.ReportError(s.T("settings.phoneRemote.separateRequests"), errors.New(s.T("settings.phoneRemote.separateRequestsSaveFailed")))
+	}
+	s.PhoneRemote.Set(service.Status())
+}
+
 func (s *Store) SetPhoneRemoteEnabled(enabled bool) {
 	if s == nil || s.Services == nil || s.Services.Phone == nil {
 		return

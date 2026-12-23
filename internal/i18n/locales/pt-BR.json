@@ -1010,7 +1010,10 @@
       "newQRHint": "Desconecta os celulares pareados.",
       "newQRDone": "Os celulares foram desconectados. Escaneie o novo código QR.",
       "newQRFailed": "Não foi possível criar um novo código QR. Tente novamente.",
-      "guestCode": "Ou digite este código"
+      "guestCode": "Ou digite este código",
+      "separateRequests": "Separar antes de entrar na fila",
+      "separateRequestsDescription": "As músicas pedidas entram na fila depois da separação da voz.",
+      "separateRequestsSaveFailed": "A alteração está ativa, mas não foi possível salvá-la para a próxima vez."
     }
   },
   "bootstrap": {
@@ -1402,6 +1405,16 @@
     "upNextIn": "Próxima em {{time}}",
     "wait": "cerca de {{minutes}} min",
     "yourName": "Seu nome",
-    "yourTurn": "Sua vez"
+    "yourTurn": "Sua vez",
+    "preparing": "Preparando",
+    "request": {
+      "waiting": "Aguardando",
+      "waitingSeparation": "Aguardando separação",
+      "separating": "Separando {{percent}}%"
+    },
+    "searchIn": "Buscar em",
+    "loadMore": "Carregar mais",
+    "sourceUnavailable": "Esta fonte não está disponível. Verifique no computador.",
+    "requestsFull": "Há músicas demais sendo preparadas. Tente de novo quando uma terminar."
   }
 }

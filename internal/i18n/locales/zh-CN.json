@@ -1049,7 +1049,10 @@
       "newQRHint": "断开已配对的手机。",
       "newQRDone": "手机已断开。请扫描新的二维码。",
       "newQRFailed": "无法生成新二维码，请重试。",
-      "guestCode": "或输入此配对码"
+      "guestCode": "或输入此配对码",
+      "separateRequests": "分离后再加入队列",
+      "separateRequestsDescription": "点的歌会在人声分离完成后加入队列。",
+      "separateRequestsSaveFailed": "更改已生效，但没能保存到下次。"
     }
   },
   "bootstrap": {
@@ -1390,6 +1393,16 @@
     "upNextIn": "{{time}} 后播放下一首",
     "wait": "约 {{minutes}} 分钟",
     "yourName": "你的名字",
-    "yourTurn": "轮到你"
+    "yourTurn": "轮到你",
+    "preparing": "准备中",
+    "request": {
+      "waiting": "等待中",
+      "waitingSeparation": "等待分离",
+      "separating": "分离中 {{percent}}%"
+    },
+    "searchIn": "搜索范围",
+    "loadMore": "加载更多",
+    "sourceUnavailable": "这个音源暂时用不了，请在电脑上查看。",
+    "requestsFull": "正在准备的歌太多了，等一首完成后再试。"
   }
 }

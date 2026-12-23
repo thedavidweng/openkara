@@ -1002,7 +1002,10 @@
       "newQRHint": "Ngắt kết nối các điện thoại đã ghép đôi.",
       "newQRDone": "Đã ngắt kết nối điện thoại. Quét mã QR mới.",
       "newQRFailed": "Không tạo được mã QR mới. Hãy thử lại.",
-      "guestCode": "Hoặc nhập mã này"
+      "guestCode": "Hoặc nhập mã này",
+      "separateRequests": "Tách giọng trước khi vào hàng đợi",
+      "separateRequestsDescription": "Bài được yêu cầu sẽ vào hàng đợi sau khi tách giọng hát.",
+      "separateRequestsSaveFailed": "Thay đổi đã có hiệu lực nhưng không lưu được cho lần sau."
     }
   },
   "bootstrap": {
@@ -1390,6 +1393,16 @@
     "upNextIn": "Bài kế tiếp sau {{time}}",
     "wait": "khoảng {{minutes}} phút",
     "yourName": "Tên của bạn",
-    "yourTurn": "Lượt của bạn"
+    "yourTurn": "Lượt của bạn",
+    "preparing": "Đang chuẩn bị",
+    "request": {
+      "waiting": "Đang chờ",
+      "waitingSeparation": "Chờ tách giọng",
+      "separating": "Đang tách {{percent}}%"
+    },
+    "searchIn": "Tìm trong",
+    "loadMore": "Tải thêm",
+    "sourceUnavailable": "Không dùng được nguồn này. Hãy kiểm tra trên máy tính.",
+    "requestsFull": "Đang chuẩn bị quá nhiều bài. Hãy thử lại khi có bài xong."
   }
 }

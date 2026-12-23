@@ -1002,7 +1002,10 @@
       "newQRHint": "中斷已配對手機的連線。",
       "newQRDone": "手機已中斷連線。請掃描新的 QR Code。",
       "newQRFailed": "無法產生新的 QR Code，請再試一次。",
-      "guestCode": "或輸入此配對碼"
+      "guestCode": "或輸入此配對碼",
+      "separateRequests": "分離後再加入佇列",
+      "separateRequestsDescription": "點的歌會在人聲分離完成後加入佇列。",
+      "separateRequestsSaveFailed": "變更已生效，但沒能儲存到下次。"
     }
   },
   "bootstrap": {
@@ -1390,6 +1393,16 @@
     "upNextIn": "{{time}} 後播放下一首",
     "wait": "約 {{minutes}} 分鐘",
     "yourName": "你的名字",
-    "yourTurn": "輪到你"
+    "yourTurn": "輪到你",
+    "preparing": "準備中",
+    "request": {
+      "waiting": "等待中",
+      "waitingSeparation": "等待分離",
+      "separating": "分離中 {{percent}}%"
+    },
+    "searchIn": "搜尋範圍",
+    "loadMore": "載入更多",
+    "sourceUnavailable": "這個音源目前無法使用，請在電腦上查看。",
+    "requestsFull": "正在準備的歌太多了，等一首完成後再試。"
   }
 }

@@ -1002,7 +1002,10 @@
       "newQRHint": "페어링한 휴대폰의 연결을 끊습니다.",
       "newQRDone": "휴대폰 연결을 끊었습니다. 새 QR 코드를 스캔하세요.",
       "newQRFailed": "새 QR 코드를 만들지 못했습니다. 다시 시도하세요.",
-      "guestCode": "또는 이 코드를 입력하세요"
+      "guestCode": "또는 이 코드를 입력하세요",
+      "separateRequests": "분리한 후 대기열에 추가",
+      "separateRequestsDescription": "신청한 곡은 보컬 분리가 끝난 뒤 대기열에 추가됩니다.",
+      "separateRequestsSaveFailed": "변경 사항은 적용되었지만 다음에 사용할 수 있도록 저장하지 못했습니다."
     }
   },
   "bootstrap": {
@@ -1390,6 +1393,16 @@
     "upNextIn": "다음 곡까지 {{time}}",
     "wait": "약 {{minutes}}분 후",
     "yourName": "이름",
-    "yourTurn": "내 차례"
+    "yourTurn": "내 차례",
+    "preparing": "준비 중",
+    "request": {
+      "waiting": "대기 중",
+      "waitingSeparation": "분리 대기 중",
+      "separating": "분리 중 {{percent}}%"
+    },
+    "searchIn": "검색 위치",
+    "loadMore": "더 보기",
+    "sourceUnavailable": "이 소스를 사용할 수 없습니다. 컴퓨터에서 확인하세요.",
+    "requestsFull": "준비 중인 곡이 너무 많습니다. 한 곡이 끝난 뒤 다시 시도하세요."
   }
 }

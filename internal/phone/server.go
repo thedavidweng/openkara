@@ -1130,6 +1130,12 @@ var phoneI18nKeys = []string{
 	"stems.vocals", "stems.accompaniment",
 	"phone.connect.title", "phone.connect.body", "phone.connect.endedTitle", "phone.connect.endedBody", "phone.connect.code",
 	"phone.connect.wrongCode", "phone.connect.scanHint",
+	"phone.preparing", "phone.request.waiting", "phone.request.waitingSeparation", "phone.request.separating",
+	"phone.searchIn", "phone.loadMore", "phone.sourceUnavailable", "phone.requestsFull",
+	"a11y.dismiss", "globalSearch.library",
+	"catalog.streaming.searchSource", "catalog.streaming.resultsEmpty", "catalog.streaming.loadFailed",
+	"catalog.streaming.statusDownloading", "catalog.streaming.statusDownloadingUnknown", "catalog.streaming.statusFailed",
+	"catalog.streaming.statusImported", "catalog.streaming.refusalReason.unavailable",
 }
 
 // phonePluralKeys are sent with every plural suffix the catalog has. The page

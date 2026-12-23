@@ -1006,7 +1006,10 @@
       "newQRHint": "Verbreekt de verbinding met gekoppelde telefoons.",
       "newQRDone": "De verbinding met telefoons is verbroken. Scan de nieuwe QR-code.",
       "newQRFailed": "Nieuwe QR-code maken is niet gelukt. Probeer het opnieuw.",
-      "guestCode": "Of voer deze code in"
+      "guestCode": "Of voer deze code in",
+      "separateRequests": "Eerst scheiden, dan in de wachtrij",
+      "separateRequestsDescription": "Aangevraagde nummers komen in de wachtrij nadat de zang is gescheiden.",
+      "separateRequestsSaveFailed": "De wijziging is actief, maar kon niet worden bewaard voor de volgende keer."
     }
   },
   "bootstrap": {
@@ -1396,6 +1399,16 @@
     "upNextIn": "Volgende over {{time}}",
     "wait": "ongeveer {{minutes}} min",
     "yourName": "Je naam",
-    "yourTurn": "Jouw beurt"
+    "yourTurn": "Jouw beurt",
+    "preparing": "Wordt voorbereid",
+    "request": {
+      "waiting": "Wachten",
+      "waitingSeparation": "Wacht op scheiding",
+      "separating": "Scheiden {{percent}}%"
+    },
+    "searchIn": "Zoeken in",
+    "loadMore": "Meer laden",
+    "sourceUnavailable": "Deze bron is niet beschikbaar. Controleer hem op de computer.",
+    "requestsFull": "Er worden te veel nummers voorbereid. Probeer het opnieuw als er een klaar is."
   }
 }

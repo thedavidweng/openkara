@@ -123,6 +123,23 @@ func phoneRemoteSettings(store *appstate.Store, theme uikit.Theme) {
 			guestPermissionRow(store, theme)
 		})
 	}
+	separateRequestsSection(store)
+}
+
+func separateRequestsSection(store *appstate.Store) {
+	const key = "settings.phoneRemote.separateRequests"
+	on := ui.NewSignal(store.PhoneRemote.Peek().SeparateRequests)
+	ui.Watch(func() bool { return store.PhoneRemote.Get().SeparateRequests }, func(value, _ bool) { on.Set(value) })
+	section(store, "", func() {
+		settingRow(store, key, "settings.phoneRemote.separateRequestsDescription", func() {
+			switchControl(store, tr(store, key), on)
+		})
+	})
+	watchChanges(on.Get, func(value, _ bool) {
+		if store.PhoneRemote.Peek().SeparateRequests != value {
+			store.SetPhoneSeparateRequests(value)
+		}
+	})
 }
 
 func guestPermissionRow(store *appstate.Store, theme uikit.Theme) {
