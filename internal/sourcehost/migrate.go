@@ -198,7 +198,7 @@ func (h *Host) validPackageDir(dir string, expected *model.SourceManifest) bool 
 	if verifyPackageSeal(dir) != nil {
 		return false
 	}
-	manifest, err := readManifest(dir)
+	manifest, err := readManifest(dir, h.loopback)
 	return err == nil && expected != nil && reflect.DeepEqual(manifest, *expected)
 }
 

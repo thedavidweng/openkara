@@ -90,6 +90,18 @@ func (c *ArtworkCache) Register(sourceID, rawurl string, headers map[string]stri
 	return ArtworkScheme + "://" + k
 }
 
+// descriptor returns the image a cover URL of this cache stands for.
+func (c *ArtworkCache) descriptor(artworkURL string) *resourceDescriptor {
+	k, _ := ParseArtworkURL(artworkURL)
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	entry := c.entries[k]
+	if entry == nil {
+		return nil
+	}
+	return &resourceDescriptor{URL: entry.URL, Headers: entry.Headers}
+}
+
 func ParseArtworkURL(rawurl string) (string, bool) {
 	u, err := url.Parse(rawurl)
 	if err != nil || u.Scheme != ArtworkScheme || u.Host == "" {

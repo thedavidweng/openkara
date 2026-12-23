@@ -99,3 +99,4 @@ every other line of the old ADR untouched. Do not delete accepted records.
 - [0054 — AirPlay mirrors the audience stage in one continuous stream](./0054-airplay-live-stream-mirrors-audience-stage.md)
 - [0055 — Start online songs with the lead vocal muted](./0055-start-online-songs-with-the-lead-vocal-muted.md)
 - [0056 — Sing-along cues belong to the lyrics stage](./0056-sing-along-cues-belong-to-the-lyrics-stage.md)
+- [0057 — Keep offline songs under the terms of the service](./0057-keep-offline-songs-under-the-terms-of-the-service.md)

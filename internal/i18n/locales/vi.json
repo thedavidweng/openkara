@@ -1223,7 +1223,28 @@
       "likeFailed": "Không thể thay đổi lượt thích của “{{title}}”",
       "duet": "Song ca",
       "year": "Năm",
-      "connectBodyPlay": "Đăng nhập để duyệt và phát bài hát từ {{name}}."
+      "connectBodyPlay": "Đăng nhập để duyệt và phát bài hát từ {{name}}.",
+      "offline": {
+        "tab": "Đã tải xuống",
+        "download": "Tải xuống",
+        "remove": "Xóa bản tải xuống",
+        "downloading": "Đang tải xuống",
+        "downloadAll": "Tải xuống tất cả",
+        "removeAll": "Xóa tất cả",
+        "removeAllTitle": "Xóa tất cả bài hát {{name}} đã tải xuống?",
+        "removeAllBody": "Bạn cần có kết nối internet để tải lại.",
+        "usage": "Bài hát: {{count}} / {{limit}}",
+        "progress": "Đã tải xuống {{completed}}/{{total}}",
+        "empty": "Chưa có bài hát đã tải xuống",
+        "search": "Tìm bài hát đã tải xuống",
+        "notAllowed": "Không thể tải xuống",
+        "notAllowedHint": "Tài khoản {{name}} của bạn không bao gồm tính năng tải xuống.",
+        "limitReached": "Đã đạt giới hạn tải xuống",
+        "limitHint": "Tài khoản của bạn có thể giữ {{limit}} bài hát. Hãy xóa bớt bản tải xuống để thêm bài khác.",
+        "failed": "Một số bài hát chưa được tải xuống",
+        "failedHint": "Kiểm tra kết nối rồi tải lại.",
+        "paused": "Kết nối internet để phát lại các bài hát đã tải xuống."
+      }
     }
   },
   "globalSearch": {

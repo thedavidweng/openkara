@@ -22,6 +22,9 @@ func previewExpiry(raw *string) int64 {
 }
 
 func (s *Service) Track(ctx context.Context, sourceID, remoteTrackID string) (model.StreamingTrack, error) {
+	if track, ok := s.offlineTrack(sourceID, remoteTrackID); ok {
+		return track, nil
+	}
 	tracks, err := s.importTracksDetails(ctx, sourceID, []string{remoteTrackID})
 	if err != nil {
 		return model.StreamingTrack{}, err
@@ -32,49 +35,38 @@ func (s *Service) Track(ctx context.Context, sourceID, remoteTrackID string) (mo
 	return tracks[0], nil
 }
 
+// previewMedia finds what a song plays from: its download, or the source.
+func (s *Service) previewMedia(ctx context.Context, sourceID, remoteTrackID string) (*resolvedMedia, *model.ResolvedMultitrack, error) {
+	if multitrack, ok, err := s.offlineMedia(sourceID, remoteTrackID); ok {
+		return nil, multitrack, err
+	}
+	resolution, err := s.resolveMediaPurpose(ctx, sourceID, remoteTrackID, "preview")
+	if err != nil {
+		return nil, nil, err
+	}
+	switch {
+	case resolution.Kind == "refusal":
+		return nil, nil, resolution.refused()
+	case resolution.Kind == "multitrack":
+		multitrack, err := s.multitrackFrom(sourceID, resolution)
+		return nil, multitrack, err
+	case resolution.Kind != "media" || resolution.Media == nil || resolution.Media.URL == "":
+		return nil, nil, fmt.Errorf("source returned unsupported preview resolution %q", resolution.Kind)
+	}
+	return resolution.Media, nil, s.validateMediaRequest(sourceID, resolution.Media.URL, resolution.Media.Headers)
+}
+
 func (s *Service) Preview(ctx context.Context, sourceID, remoteTrackID string) (model.StreamingPreview, error) {
 	if sourceID == "" || remoteTrackID == "" {
 		return model.StreamingPreview{}, errors.New("source and remote track are required")
 	}
-	tracks, err := s.importTracksDetails(ctx, sourceID, []string{remoteTrackID})
+	track, err := s.Track(ctx, sourceID, remoteTrackID)
 	if err != nil {
 		return model.StreamingPreview{}, err
 	}
-	if len(tracks) == 0 {
-		return model.StreamingPreview{}, errors.New("source did not return the requested track")
-	}
-	track := tracks[0]
-	resolution, err := s.resolveMediaPurpose(ctx, sourceID, remoteTrackID, "preview")
+	media, multitrack, err := s.previewMedia(ctx, sourceID, remoteTrackID)
 	if err != nil {
 		return model.StreamingPreview{}, err
-	}
-	if resolution.Kind == "refusal" {
-		message := "preview refused"
-		if resolution.Refusal != nil && resolution.Refusal.Message != "" {
-			message = resolution.Refusal.Message
-		}
-		return model.StreamingPreview{}, errors.New(message)
-	}
-	var media *resolvedMedia
-	var multitrack *model.ResolvedMultitrack
-	if resolution.Kind == "multitrack" {
-		if resolution.Container == nil {
-			return model.StreamingPreview{}, errInvalidMultitrack
-		}
-		multitrack = &model.ResolvedMultitrack{Container: *resolution.Container, Stems: append([]model.PreviewStemSpec(nil), resolution.StemSpecs...)}
-		if err := validateMultitrack(multitrack, func(rawURL string, headers map[string]string) error {
-			return s.validateMediaRequest(sourceID, rawURL, headers)
-		}); err != nil {
-			return model.StreamingPreview{}, err
-		}
-	} else {
-		if resolution.Kind != "media" || resolution.Media == nil || resolution.Media.URL == "" {
-			return model.StreamingPreview{}, fmt.Errorf("source returned unsupported preview resolution %q", resolution.Kind)
-		}
-		if err := s.validateMediaRequest(sourceID, resolution.Media.URL, resolution.Media.Headers); err != nil {
-			return model.StreamingPreview{}, err
-		}
-		media = resolution.Media
 	}
 	preview := model.StreamingPreview{SourceID: sourceID, RemoteTrackID: remoteTrackID, Title: track.Title, Artist: track.Artist, Headers: map[string]string{}, Multitrack: multitrack, Key: track.Key}
 	if media != nil {

@@ -1233,7 +1233,28 @@
       "likeFailed": "Não foi possível alterar a curtida de “{{title}}”",
       "duet": "Dueto",
       "year": "Ano",
-      "connectBodyPlay": "Entre para explorar e tocar músicas de {{name}}."
+      "connectBodyPlay": "Entre para explorar e tocar músicas de {{name}}.",
+      "offline": {
+        "tab": "Baixadas",
+        "download": "Baixar",
+        "remove": "Remover download",
+        "downloading": "Baixando",
+        "downloadAll": "Baixar tudo",
+        "removeAll": "Remover tudo",
+        "removeAllTitle": "Remover todas as músicas baixadas do {{name}}?",
+        "removeAllBody": "Você precisa de internet para baixá-las novamente.",
+        "usage": "Músicas: {{count}} / {{limit}}",
+        "progress": "{{completed}} de {{total}} baixadas",
+        "empty": "Nenhuma música baixada",
+        "search": "Buscar músicas baixadas",
+        "notAllowed": "Downloads indisponíveis",
+        "notAllowedHint": "Sua conta do {{name}} não inclui downloads.",
+        "limitReached": "Limite de downloads atingido",
+        "limitHint": "Sua conta pode manter {{limit}} músicas. Remova alguns downloads para adicionar mais.",
+        "failed": "Algumas músicas não foram baixadas",
+        "failedHint": "Verifique sua conexão e baixe-as novamente.",
+        "paused": "Conecte-se à internet para tocar novamente suas músicas baixadas."
+      }
     }
   },
   "globalSearch": {

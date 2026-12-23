@@ -1,4 +1,4 @@
-# Streaming Source protocol 2.4
+# Streaming Source protocol 2.5
 
 Status: implemented host contract for protocol major 2 on the `openkara-js`
 runtime. See the [source host](source-host.md) for registry distribution,
@@ -112,6 +112,13 @@ does not change single-stream media or refusal results. See
 
 A host that supports an earlier minor ignores all of them.
 
+### Changes in 2.5
+
+The optional capability `offline` adds the purpose `offline` to
+`media.resolve`, the method `plays.report`, and the `Session` field `offline`.
+See [Offline songs](#offline-songs). A source that needs these sets
+`minimum_host_version` to at least 0.29.0.
+
 ## Package and identity
 
 A registry package is an npm-style gzip tarball. Every member sits under a
@@ -162,7 +169,9 @@ Auth methods that do not apply to the declared flow throw
 compatibility section, and `session`.
 
 `Session` is `{ "state": "signed_out" | "signed_in" | "expired",
-"account": null | { "id": "opaque", "display_name": "plain text" } }`.
+"account": null | { "id": "opaque", "display_name": "plain text" },
+"offline": null | { "limit": number, "valid_until": string | null } }`.
+`offline` is optional.
 An expired session is never an empty successful result. A signed-out source
 can serve public operations; authentication is not a universal gate.
 
@@ -178,6 +187,8 @@ can serve public operations; authentication is not a universal gate.
 | `lyrics`          | `lyrics.get`      | `track_id: string`                      | `{lyrics: Lyrics \| null}`                      |
 | `similar_tracks`  | `similar_tracks`  | `track_id: string, cursor`              | `Page<Track>`                                   |
 | `like_tracks`     | `tracks.like`     | `track_id: string, liked: boolean`      | `{liked: boolean}`                              |
+| `offline`         | `media.resolve`   | `track_id: string, purpose: "offline"`  | `Resolution`                                    |
+| `offline`         | `plays.report`    | `plays: Play[]` (1–100)                 | `{}`                                            |
 
 `tracks.like` changes the user's account at the service. It sets the state it
 is given, so a repeated call has no further effect, and it returns only after
@@ -295,7 +306,7 @@ resource handles to the UI.
 - `{kind:"media", media:{url, headers, expires_at, content_type,
   file_extension, size_bytes, duration_ms, bit_rate}}`;
 - `{kind:"multitrack", container:PreviewContainer, stems:PreviewStemSpec[]}`
-  for `purpose: "preview"` only;
+  for `purpose: "preview"` and `purpose: "offline"` only;
 - `{kind:"refusal", refusal:ImportRefusal}`.
 
 The three numeric metadata fields and `expires_at` can be null.
@@ -318,6 +329,24 @@ host handles downloads and temporary files, and re-resolves expired URLs
 through the bounded preview refresh path. A resolution never writes a
 library row. Import uses the one shared host job and the normal Library
 Decisions.
+
+### Offline songs
+
+A source declares `offline` when its service lets an account keep songs on a
+device. `Session.offline` holds the terms: `limit` is the number of songs, and
+`valid_until` is an RFC 3339 time, or null when there is no end. A null
+`offline` means that the account cannot keep songs. The host also treats an
+end that it cannot read as no rights.
+
+`media.resolve` with `purpose: "offline"` returns a multitrack `Resolution`
+with the extra number `report_after_ms`, or a refusal. The host downloads the
+container and the lyrics, seals them, and binds them to `account.id`. A
+single-stream result is invalid. See
+[ADR 0057](../../adr/0057-keep-offline-songs-under-the-terms-of-the-service.md).
+
+`Play` is `{ "track_id": string, "played_at": string }`, with an RFC 3339 time.
+The host counts a play of an offline song after `report_after_ms` of playback.
+It sends each play until `plays.report` succeeds, so a play can arrive late.
 
 ### Multitrack preview
 

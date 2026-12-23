@@ -1223,7 +1223,28 @@
       "likeFailed": "Tidak dapat mengubah status suka “{{title}}”",
       "duet": "Duet",
       "year": "Tahun",
-      "connectBodyPlay": "Masuk untuk menjelajahi dan memutar lagu dari {{name}}."
+      "connectBodyPlay": "Masuk untuk menjelajahi dan memutar lagu dari {{name}}.",
+      "offline": {
+        "tab": "Diunduh",
+        "download": "Unduh",
+        "remove": "Hapus unduhan",
+        "downloading": "Mengunduh",
+        "downloadAll": "Unduh semua",
+        "removeAll": "Hapus semua",
+        "removeAllTitle": "Hapus semua lagu {{name}} yang diunduh?",
+        "removeAllBody": "Anda memerlukan koneksi internet untuk mengunduhnya lagi.",
+        "usage": "Lagu: {{count}} / {{limit}}",
+        "progress": "{{completed}} dari {{total}} diunduh",
+        "empty": "Tidak ada lagu yang diunduh",
+        "search": "Cari lagu yang diunduh",
+        "notAllowed": "Unduhan tidak tersedia",
+        "notAllowedHint": "Akun {{name}} Anda tidak mencakup unduhan.",
+        "limitReached": "Batas unduhan tercapai",
+        "limitHint": "Akun Anda dapat menyimpan {{limit}} lagu. Hapus beberapa unduhan untuk menambah lagi.",
+        "failed": "Beberapa lagu tidak terunduh",
+        "failedHint": "Periksa koneksi Anda, lalu unduh lagi.",
+        "paused": "Sambungkan ke internet untuk memutar lagi lagu yang diunduh."
+      }
     }
   },
   "globalSearch": {

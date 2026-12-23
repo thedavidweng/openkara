@@ -178,7 +178,28 @@
       "likeFailed": "Couldn't change liked songs for “{{title}}”",
       "duet": "Duet",
       "year": "Year",
-      "connectBodyPlay": "Sign in to browse and play songs from {{name}}."
+      "connectBodyPlay": "Sign in to browse and play songs from {{name}}.",
+      "offline": {
+        "tab": "Downloaded",
+        "download": "Download",
+        "remove": "Remove download",
+        "downloading": "Downloading",
+        "downloadAll": "Download all",
+        "removeAll": "Remove all",
+        "removeAllTitle": "Remove all downloaded {{name}} songs?",
+        "removeAllBody": "You need an internet connection to download them again.",
+        "usage": "Songs: {{count}} / {{limit}}",
+        "progress": "Downloaded {{completed}} of {{total}}",
+        "empty": "No downloaded songs",
+        "search": "Search downloaded songs",
+        "notAllowed": "Downloads aren't available",
+        "notAllowedHint": "Your {{name}} account does not include downloads.",
+        "limitReached": "Download limit reached",
+        "limitHint": "Your account can keep {{limit}} songs. Remove some downloads to add more.",
+        "failed": "Some songs weren't downloaded",
+        "failedHint": "Check your connection, then download them again.",
+        "paused": "Connect to the internet to play your downloaded songs again."
+      }
     }
   },
   "globalSearch": {

@@ -181,11 +181,14 @@ func NewRuntime(ctx context.Context, opts RuntimeOptions) (*Runtime, error) {
 		MediaClient:       host,
 		Library:           librarySvc,
 		Config:            cfg,
+		OfflineRoot:       filepath.Join(appDataDir, config.OfflineSongsDirName),
+		Credentials:       store,
 		AllowLoopbackHTTP: opts.AllowLoopbackHTTP,
 	})
 	if err != nil {
 		return fail(err)
 	}
+	host.SetAccountObserver(catalogSvc)
 
 	resolver := &librarySongResolver{library: librarySvc, config: cfg}
 	cdgSvc := cdg.NewService(cdg.WithResolver(cdg.ResolverFunc(func(ctx context.Context, songID string) (string, error) {

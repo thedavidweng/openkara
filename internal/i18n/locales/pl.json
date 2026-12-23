@@ -1238,7 +1238,28 @@
       "likeFailed": "Nie udało się zmienić polubienia „{{title}}”",
       "duet": "Duet",
       "year": "Rok",
-      "connectBodyPlay": "Zaloguj się, aby przeglądać i odtwarzać utwory z {{name}}."
+      "connectBodyPlay": "Zaloguj się, aby przeglądać i odtwarzać utwory z {{name}}.",
+      "offline": {
+        "tab": "Pobrane",
+        "download": "Pobierz",
+        "remove": "Usuń pobrany utwór",
+        "downloading": "Pobieranie",
+        "downloadAll": "Pobierz wszystko",
+        "removeAll": "Usuń wszystko",
+        "removeAllTitle": "Usunąć wszystkie pobrane utwory z {{name}}?",
+        "removeAllBody": "Aby pobrać je ponownie, potrzebujesz połączenia z internetem.",
+        "usage": "Utwory: {{count}} / {{limit}}",
+        "progress": "Pobrano {{completed}} z {{total}}",
+        "empty": "Brak pobranych utworów",
+        "search": "Szukaj w pobranych utworach",
+        "notAllowed": "Pobieranie jest niedostępne",
+        "notAllowedHint": "Twoje konto {{name}} nie obejmuje pobierania.",
+        "limitReached": "Osiągnięto limit pobierania",
+        "limitHint": "Limit utworów na Twoim koncie: {{limit}}. Usuń część pobranych, aby dodać kolejne.",
+        "failed": "Nie pobrano niektórych utworów",
+        "failedHint": "Sprawdź połączenie, a następnie pobierz je ponownie.",
+        "paused": "Połącz się z internetem, aby znów odtwarzać pobrane utwory."
+      }
     }
   },
   "globalSearch": {

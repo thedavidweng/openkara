@@ -1223,7 +1223,28 @@
       "likeFailed": "‘{{title}}’의 좋아요를 변경하지 못했습니다",
       "duet": "듀엣",
       "year": "연도",
-      "connectBodyPlay": "로그인하면 {{name}}의 곡을 둘러보고 재생할 수 있습니다."
+      "connectBodyPlay": "로그인하면 {{name}}의 곡을 둘러보고 재생할 수 있습니다.",
+      "offline": {
+        "tab": "다운로드됨",
+        "download": "다운로드",
+        "remove": "다운로드 삭제",
+        "downloading": "다운로드 중",
+        "downloadAll": "모두 다운로드",
+        "removeAll": "모두 삭제",
+        "removeAllTitle": "다운로드한 {{name}} 노래를 모두 삭제할까요?",
+        "removeAllBody": "다시 다운로드하려면 인터넷에 연결해야 합니다.",
+        "usage": "노래: {{count}} / {{limit}}",
+        "progress": "{{total}}곡 중 {{completed}}곡 다운로드됨",
+        "empty": "다운로드한 노래가 없습니다",
+        "search": "다운로드한 노래 검색",
+        "notAllowed": "다운로드할 수 없음",
+        "notAllowedHint": "사용 중인 {{name}} 계정에는 다운로드가 포함되어 있지 않습니다.",
+        "limitReached": "다운로드 한도에 도달함",
+        "limitHint": "이 계정에는 최대 {{limit}}곡을 보관할 수 있습니다. 더 추가하려면 다운로드를 일부 삭제하세요.",
+        "failed": "일부 노래를 다운로드하지 못했습니다",
+        "failedHint": "연결을 확인한 다음 다시 다운로드하세요.",
+        "paused": "다운로드한 노래를 다시 재생하려면 인터넷에 연결하세요."
+      }
     }
   },
   "globalSearch": {

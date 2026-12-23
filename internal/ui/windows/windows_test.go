@@ -1247,3 +1247,37 @@ func TestStreamingQueueIntegrationAdvancesAcrossPreviewOnlyTracks(t *testing.T) 
 		t.Fatalf("streaming playback created library artifacts: songs=%d imports=%d", songs, imports)
 	}
 }
+
+func TestStreamingBrowserDownloads(t *testing.T) {
+	source := streamingPreviewOnlyTestSource()
+	source.Manifest.Capabilities = append(source.Manifest.Capabilities, "offline")
+	tester, _, store, settle := newBrowserTester(t, source)
+	click(t, tester, "Liked songs")
+	settle()
+	wantTexts(t, tester, "Download all", "Song One")
+	click(t, tester, "Download")
+	settle()
+	if toasts := store.Toasts.Peek(); len(toasts) != 1 || toasts[0].Title != "Downloads aren't available" {
+		t.Fatalf("toasts: %+v", toasts)
+	}
+	show := func(state model.OfflineSongState, downloaded int) {
+		SetOfflineStatus(store, model.OfflineStatus{SourceID: source.SourceID, Limit: 10, Playable: true, Downloaded: downloaded, Total: 2, Songs: map[string]model.OfflineSongState{"remote 1": state}})
+		tester.Frame()
+	}
+	show(model.OfflineSongDownloading, 0)
+	wantTexts(t, tester, "Downloaded 0 of 2")
+	if _, ok := tester.Find("Download"); ok {
+		t.Fatal("a song on its way can be downloaded again")
+	}
+	show(model.OfflineSongDownloaded, 1)
+	if _, ok := tester.Find("Remove download"); !ok {
+		t.Fatal("a downloaded song cannot be removed")
+	}
+	click(t, tester, "Downloaded")
+	wantTexts(t, tester, "Songs: 1 / 10", "Remove all")
+	store.StreamingSessions.Set(map[string]model.StreamingSession{source.SourceID: {SourceID: source.SourceID}})
+	tester.Frame()
+	if tester.HasText("Remove all") {
+		t.Fatal("downloads show without an account")
+	}
+}

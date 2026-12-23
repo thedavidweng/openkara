@@ -183,6 +183,7 @@ type Store struct {
 	SourceReplacementNotice                                          *ui.Signal[[]model.RetiredSource]
 	StreamingSessions                                                *ui.Signal[map[string]model.StreamingSession]
 	StreamingImport                                                  *ui.Signal[*StreamingImportState]
+	OfflineSongs                                                     *ui.Signal[map[string]model.OfflineStatus]
 	ActiveSignInChallenge                                            *ui.Signal[*model.SignInChallenge]
 	ActiveYoutubeURL, PendingRegistryURL, PendingInvalidRegistryLink *ui.Signal[string]
 
@@ -340,6 +341,7 @@ func newStore(services *app.Services, post MainThreadPoster, watchers bool, syst
 
 		StreamingSources: dataSignal[[]model.StreamingSource](nil), SourceReplacementNotice: dataSignal[[]model.RetiredSource](nil),
 		StreamingSessions: dataSignal(map[string]model.StreamingSession{}),
+		OfflineSongs:      dataSignal(map[string]model.OfflineStatus{}),
 		StreamingImport:   dataSignal[*StreamingImportState](nil), ActiveSignInChallenge: dataSignal[*model.SignInChallenge](nil),
 		ActiveYoutubeURL: ui.NewSignal(""), PendingRegistryURL: ui.NewSignal(""), PendingInvalidRegistryLink: ui.NewSignal(""),
 
