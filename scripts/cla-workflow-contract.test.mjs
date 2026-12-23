@@ -19,234 +19,113 @@ const script = name => {
   const AsyncFunction = Object.getPrototypeOf(async () => {}).constructor;
   return new AsyncFunction('github', 'context', 'core', 'process', body.map(line => line.slice(12)).join('\n'));
 };
-const mark = script('Classify the PR and mark ordinary CLA pending');
+const mark = script('Mark the CLA pending');
 const publish = script('Publish the CLA result on the checked commit');
 const phrase = 'I have read the CLA Document and I hereby sign the CLA';
-const app = { id: 315546542, login: 'google-labs-stitch[bot]', type: 'Bot' };
+const bot = { id: 315546542, login: 'google-labs-stitch[bot]', type: 'Bot' };
 const human = { id: 17, login: 'contributor', type: 'User' };
-const repo = { id: 1180404522, full_name: 'thedavidweng/OpenKara' };
 const head = 'a'.repeat(40);
-const base = 'b'.repeat(40);
 const changedHead = 'c'.repeat(40);
-const branch = 'stitch/example';
-const appCommit = { sha: head, author: app, committer: app, commit: { message: 'Example change' } };
-const association = {
-  number: 23, head: { sha: head, ref: branch, repo: { id: repo.id } },
-  base: { ref: 'main', repo: { id: repo.id } },
-};
-const appRun = {
-  event: 'pull_request', path: '.github/workflows/ci.yml', run_attempt: 1,
-  actor: app, triggering_actor: app, head_sha: head, head_branch: branch,
-  repository: repo, head_repository: repo, pull_requests: [association],
-};
 
-function fixture({
-  opener = app, ref = branch, headRepo = repo, baseRef = 'main', commits = [appCommit],
-  count = commits.length, getFailure = false, after = {}, commitFailure = false,
-  eventName = 'pull_request_target', action = 'opened', sender = app, eventPR = association,
-  historical = [], runFailure = false, comment, checkedPR = {}, prNumber = 23,
-} = {}) {
-  const pr = {
-    number: prNumber, state: 'open', draft: false, user: opener, commits: count, base: { repo, ref: baseRef, sha: base },
-    head: { sha: head, repo: headRepo, ref }, ...checkedPR,
-  };
+function fixture({ opener = human, authors = [opener], count = authors.length, getFailure = false, movedHead = head } = {}) {
   const context = {
-    repo: { owner: 'thedavidweng', repo: 'openkara' }, issue: { number: prNumber },
-    serverUrl: 'https://github.com', runId: 31, eventName,
-    payload: { action, sender, pull_request: eventPR, comment: { body: comment } },
+    repo: { owner: 'thedavidweng', repo: 'openkara' }, issue: { number: 23 },
+    serverUrl: 'https://github.com', runId: 31,
   };
   const output = {};
   const statuses = [];
   const comments = [];
-  const advisory = [];
-  const summary = {
-    addHeading: text => { advisory.push(text); return summary; },
-    addRaw: text => { advisory.push(text); return summary; },
-    write: async () => summary,
-  };
-  const runLookups = [];
   let lookups = 0;
-  let pages = 0;
-  const currentPrompt = { id: 51, user: { id: 41898282 }, body: 'Contributor License bot' };
-  const rest = {
-    pulls: {
-      get: async () => {
-        if (getFailure) throw new Error('read unavailable');
-        return { data: lookups++ === 0 ? pr : { ...pr, ...after } };
-      },
-      listCommits: 'listCommits',
-    },
-    actions: {
-      listWorkflowRunsForRepo: async options => {
-        runLookups.push(options);
-        if (runFailure) throw new Error('runs unavailable');
-        return { data: { workflow_runs: historical } };
-      },
-    },
-    repos: { createCommitStatus: async record => statuses.push(record) },
-    issues: {
-      listComments: 'comments',
-      updateComment: async record => comments.push(record),
-    },
-  };
   const github = {
-    rest,
+    rest: {
+      pulls: {
+        get: async () => {
+          if (getFailure) throw new Error('read unavailable');
+          return { data: { user: opener, commits: count, head: { sha: lookups++ === 0 ? head : movedHead } } };
+        },
+        listCommits: 'listCommits',
+      },
+      repos: { createCommitStatus: async record => statuses.push(record) },
+      issues: { listComments: 'comments', updateComment: async record => comments.push(record) },
+    },
     paginate: async (method, options) => {
       assert.equal(options.per_page, 100);
-      if (method === 'comments') return [currentPrompt];
+      if (method === 'comments') return [{ id: 51, user: { id: 41898282 }, body: 'Contributor License bot' }];
       assert.equal(method, 'listCommits');
-      pages++;
-      if (commitFailure) throw new Error('commits unavailable');
-      return commits;
+      return authors.map(author => ({ author }));
     },
   };
-  const core = {
-    setOutput: (key, value) => { output[key] = value; },
-    summary,
-  };
+  const core = { setOutput: (key, value) => { output[key] = value; } };
   return {
-    output, statuses, comments, advisory, runLookups, pages: () => pages,
+    output, statuses, comments,
     mark: () => mark(github, context, core, { env: {} }),
-    publish: async (env = {}) => {
-      if (output['stitch-waiver'] === 'true' || !output.head) return;
-      return publish(github, context, core, {
-        env: {
-          CHECKED_HEAD: output.head, AGREEMENT_RESULT: 'success',
-          CLA_DOCUMENT_URL: 'https://github.com/thedavidweng/openkara/blob/main/CLA.md',
-          CLA_SIGN_PHRASE: phrase, ...env,
-        },
-      });
-    },
+    publish: agreement => publish(github, context, core, {
+      env: {
+        CHECKED_HEAD: output.head, AGREEMENT_RESULT: agreement,
+        CLA_DOCUMENT_URL: 'https://github.com/thedavidweng/openkara/blob/main/CLA.md',
+        CLA_SIGN_PHRASE: phrase,
+      },
+    }),
   };
 }
 
-test('trust boundary and existing signature action wiring', () => {
+test('trust boundary and signature action wiring', () => {
   const action = steps.get('Record and check signatures');
-  assert.ok(action.includes("if: steps.pr.outputs.stitch-waiver != 'true'"));
+  assert.doesNotMatch(action, /^        if:/m);
   assert.match(action, /uses: contributor-license\/cla-action@2e483ec09841118c52af4716e8875eb9832d1dd2/);
-  assert.match(action, /^          allowlist: thedavidweng,dependabot\[bot\],github-actions\[bot\],thedavidweng-release\[bot\]$/m);
+  assert.match(action, /^          allowlist: thedavidweng,dependabot\[bot\],github-actions\[bot\],thedavidweng-release\[bot\],google-labs-stitch\[bot\]$/m);
   assert.ok(action.includes('custom-pr-sign-comment: ' + phrase));
   assert.ok(action.includes('CLA check runs again automatically after you comment.'));
-  assert.ok(workflow.includes("if: always() && steps.pr.outputs.stitch-waiver != 'true' && steps.pr.outputs.head != ''"));
+  assert.ok(steps.get('Publish the CLA result on the checked commit').includes("if: always() && steps.pr.outputs.head != ''"));
   assert.doesNotMatch(workflow, /uses: actions\/checkout/);
 });
 
 for (const [label, params] of [
-  ['App pull request', {}],
-  ['App synchronize event', { action: 'synchronize' }],
-  ['explicit recheck', { eventName: 'issue_comment', comment: 'recheck', sender: human, historical: [appRun] }],
+  ['signed human', {}],
+  ['multi-commit bot PR', { opener: bot, authors: [bot, bot] }],
 ]) {
-  test(label + ' produces only a PR-and-head-specific advisory', async () => {
-    const f = fixture(params);
-    await f.mark();
-    assert.deepEqual(f.output, { 'stitch-waiver': 'true' });
-    assert.equal(f.pages(), 1);
-    assert.deepEqual(f.runLookups, params.eventName === 'issue_comment'
-      ? [{ owner: 'thedavidweng', repo: 'openkara', event: 'pull_request', branch, head_sha: head, per_page: 100 }]
-      : []);
-    await f.publish({ AGREEMENT_RESULT: 'skipped' });
-    assert.deepEqual(f.statuses, []);
-    assert.deepEqual(f.comments, []);
-    assert.match(f.advisory[0], /advisory/);
-    assert.ok(f.advisory[1].includes('PR #23, head ' + head + ', base ' + base));
-    assert.match(f.advisory[2], /No signature or commit-wide CLA status was written/);
-  });
-}
-
-for (const [label, params] of [
-  ['another bot', { opener: { id: 21, login: 'another[bot]', type: 'Bot' } }],
-  ['inconsistent App metadata', { opener: { ...app, id: 21 } }],
-  ['different GitHub repo', { headRepo: { ...repo, id: 22 } }],
-  ['different target branch', { baseRef: 'release' }],
-  ['closed pull request', { checkedPR: { state: 'closed' } }],
-  ['draft pull request', { checkedPR: { draft: true } }],
-  ['ordinary source branch', { ref: 'feature/a' }],
-  ['explicit signature event', { eventName: 'issue_comment', comment: phrase }],
-  ['unknown author metadata', { commits: [{ ...appCommit, author: null }] }],
-  ['mixed committer metadata', { commits: [{ ...appCommit, committer: human }] }],
-  ['human contributor trailer', { commits: [{ ...appCommit, commit: { message: 'Change\n\nCo-authored-by: Example <author@example.invalid>' } }] }],
-  ['incomplete commits response', { count: 2 }],
-  ['empty commits response', { commits: [] }],
-  ['list head differs', { commits: [{ ...appCommit, sha: changedHead }] }],
-  ['multi-commit app branch', { commits: [{ ...appCommit, sha: changedHead }, appCommit] }],
-  ['non-app event without origin evidence', { sender: human }],
-  ['App event for another head', { eventPR: { ...association, head: { ...association.head, sha: changedHead } } }],
-  ['reopen without original evidence', { action: 'reopened' }],
-  ['historical run without authentic trigger actor', { action: 'reopened', historical: [{ ...appRun, triggering_actor: human }] }],
-  ['historical run is a rerun', { action: 'reopened', historical: [{ ...appRun, run_attempt: 2 }] }],
-  ['historical run from another workflow', { action: 'reopened', historical: [{ ...appRun, path: '.github/workflows/other.yml' }] }],
-  ['historical run lacks a PR binding', { action: 'reopened', historical: [{ ...appRun, pull_requests: [] }] }],
-  ['historical run belongs to a different PR with the same head', { action: 'reopened', prNumber: 24, historical: [appRun] }],
-  ['historical run belongs to a different head', { action: 'reopened', historical: [{ ...appRun, head_sha: changedHead }] }],
-]) {
-  test(label + ' still uses the existing signature action', async () => {
+  test(label + ' goes from pending to success', async () => {
     const f = fixture(params);
     await f.mark();
     assert.deepEqual(f.output, { head });
-    await f.publish({ AGREEMENT_RESULT: 'failure' });
-    assert.equal(f.statuses.at(-1).state, 'failure');
-    assert.deepEqual(f.advisory, []);
-    assert.ok(f.comments[0].body.includes('```\n' + phrase + '\n```'));
+    assert.equal(f.statuses[0].state, 'pending');
+    await f.publish('success');
+    assert.equal(f.statuses.at(-1).state, 'success');
+    assert.match(f.comments[0].body, /Signatures have been recorded/);
   });
 }
 
-test('linked signed human follows normal success; unlinked human cannot pass', async () => {
-  const f = fixture({ opener: human, commits: [{ ...appCommit, author: human }] });
+test('missing signature fails and keeps the signing instructions', async () => {
+  const f = fixture();
   await f.mark();
-  assert.deepEqual(f.output, { head });
-  await f.publish();
-  assert.equal(f.statuses.at(-1).state, 'success');
-  assert.match(f.comments[0].body, /Signatures have been recorded/);
-  const missing = fixture({ opener: human });
-  await assert.rejects(missing.mark(), /linked commit author/);
-  await missing.publish({ PR_CHECK_RESULT: 'failure', AGREEMENT_RESULT: 'skipped' });
-  assert.equal(missing.statuses.at(-1).state, 'failure');
+  await f.publish('failure');
+  assert.equal(f.statuses.at(-1).state, 'failure');
+  assert.ok(f.comments[0].body.includes('```\n' + phrase + '\n```'));
 });
 
-test('missing API data/errors cannot produce an advisory or mutate statuses', async () => {
-  const missing = fixture({ getFailure: true });
-  await assert.rejects(missing.mark(), /read unavailable/);
-  const unavailable = fixture({ commitFailure: true });
-  await assert.rejects(unavailable.mark(), /commits unavailable/);
-  const missingOrigin = fixture({ action: 'reopened', runFailure: true });
-  await assert.rejects(missingOrigin.mark(), /runs unavailable/);
-  for (const f of [missing, unavailable, missingOrigin]) {
-    await f.publish({ AGREEMENT_RESULT: 'skipped' });
-    assert.deepEqual(f.output, {});
-    assert.deepEqual(f.statuses, []);
-    assert.deepEqual(f.comments, []);
-    assert.deepEqual(f.advisory, []);
-  }
-});
-
-test('the advisory fails closed and writes nothing if PR identity changes during lookup', async () => {
-  for (const after of [
-    { head: { sha: changedHead, repo, ref: branch } },
-    { base: { repo, sha: changedHead, ref: 'main' } },
-    { base: { repo, sha: base, ref: 'release' } },
-    { state: 'closed' },
-    { draft: true },
-    { commits: 2 },
-    { number: 24 },
-  ]) {
-    const f = fixture({ after });
-    await assert.rejects(f.mark(), /pull request changed/);
-    await f.publish({ AGREEMENT_RESULT: 'skipped' });
-    assert.deepEqual(f.output, {});
-    assert.deepEqual(f.statuses, []);
-    assert.deepEqual(f.comments, []);
-    assert.deepEqual(f.advisory, []);
-  }
-});
-
-test('ordinary CLA still fails the original commit status when its checked head moves', async () => {
-  const f = fixture({
-    opener: human, commits: [{ ...appCommit, author: human }],
-    after: { head: { sha: changedHead, repo, ref: branch } },
+for (const [label, params, error] of [
+  ['human PR with only bot commits', { authors: [bot] }, /linked commit author/],
+  ['PR with more than 100 commits', { count: 101 }, /at most 100 commits/],
+]) {
+  test(label + ' cannot pass', async () => {
+    const f = fixture(params);
+    await assert.rejects(f.mark(), error);
+    await f.publish('skipped');
+    assert.equal(f.statuses.at(-1).state, 'failure');
   });
+}
+
+test('a failed PR read writes nothing', async () => {
+  const f = fixture({ getFailure: true });
+  await assert.rejects(f.mark(), /read unavailable/);
+  assert.deepEqual(f.output, {});
+  assert.deepEqual(f.statuses, []);
+});
+
+test('the checked commit fails when the PR head moves', async () => {
+  const f = fixture({ movedHead: changedHead });
   await f.mark();
-  await f.publish();
+  await f.publish('success');
   assert.equal(f.statuses.at(-1).state, 'failure');
   assert.equal(f.statuses.at(-1).sha, head);
-  assert.deepEqual(f.advisory, []);
 });
