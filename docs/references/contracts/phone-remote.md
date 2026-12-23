@@ -101,9 +101,13 @@ JSON mutation bodies are limited to 16 KiB. They must contain one object and unk
 
 ## Live permission changes
 
-Guest permission is checked at the point of use, not only when headers are first accepted. After decoding a guest mutation, the server calls `authorizeAction`, which re-checks the session and the current permission before calling the app backend. If the host downgrades Full Control to Requests Only while a write is pending, a pending action that needs Full Control returns `403` with `forbidden` and does not reach the backend. An append request with `playNext:false` stays allowed after the downgrade. If the guest session has been ended, the same point-of-use check returns `401` with `token`. A write already past the point-of-use check when the host ends the session or downgrades can still complete.
+Guest permission is checked at the point of use, not only when headers are first accepted. After decoding a guest mutation, the server calls `authorizeAction`, which re-checks the session and the current permission before calling the app backend. If the host downgrades Full Control to Requests Only while a write is pending, a pending action that needs Full Control returns `403` with `forbidden` and does not reach the backend. An append request with `playNext:false` stays allowed after the downgrade. If the guest session has been ended, the same point-of-use check returns `401` with `token`. Trusted mutations make the same session check. A write already past the point-of-use check when the host ends the session or downgrades can still complete.
 
 Changing the permission does not rotate the guest link, token, cookies, or sessions. The server wakes every open guest event stream so each phone receives the new `guestFullControl` value without pairing again.
+
+## New trusted link
+
+New QR code in Settings replaces the trusted token and drops every trusted session. Trusted event streams and the microphone socket close, the old link returns `401` with `token`, and pending trusted writes are rejected at the point of use. A microphone socket still waiting to send `hello` receives the `token` error instead of `ready`. Each phone has to scan the new code. The guest link, code, cookies, and streams are unaffected, as are the port and the certificate.
 
 ## State payload
 
