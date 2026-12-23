@@ -54,6 +54,8 @@
   const holdSlop = 8;
   const dragEdge = 56;
   const revertMS = 4000;
+  const lostNoticeMS = 2500;
+  const staleStreamMS = 3000;
   const pairingToken = decodeURIComponent(location.hash.slice(1) || "");
   const guestPage = location.pathname.startsWith("/guest/");
   const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
@@ -63,6 +65,8 @@
   let snapshot = null;
   let receivedAt = 0;
   let eventSource = null;
+  let lastEventAt = 0;
+  let lostTimer = 0;
   let activeTab = "now";
   let searchTimer = 0;
   let searchLoaded = false;
@@ -251,6 +255,7 @@
   function showConnect() {
     eventSource?.close();
     eventSource = null;
+    cancelLostReport();
     hideSheet();
     if (focusActive) exitFocus();
     clearPress();
@@ -325,6 +330,22 @@
     }
   }
 
+  // A drop is mentioned once it outlasts lostNoticeMS with the page in view.
+  function reportLostSoon() {
+    if (!lostTimer && document.visibilityState === "visible") lostTimer = setTimeout(() => showBanner(t("phone.lost")), lostNoticeMS);
+  }
+
+  function cancelLostReport() {
+    clearTimeout(lostTimer);
+    lostTimer = 0;
+  }
+
+  function streamAlive() {
+    lastEventAt = Date.now();
+    cancelLostReport();
+    showBanner(null);
+  }
+
   function setPlayIcons(playing) {
     const label = playing ? t("player.pause") : t("player.play");
     for (const button of [els.playPause, els.queuePlay, els.miniPlay]) {
@@ -335,7 +356,7 @@
 
   function applyTick(tick) {
     receivedAt = performance.now();
-    showBanner(null);
+    streamAlive();
     if (!snapshot) return;
     if (typeof tick.micActive === "boolean") {
       snapshot.micActive = tick.micActive;
@@ -363,7 +384,7 @@
       document.body.classList.toggle("trusted", snapshot.guest === false);
       document.body.classList.toggle("guest-control", snapshot.guest && snapshot.guestFullControl);
       receivedAt = performance.now();
-      showBanner(null);
+      streamAlive();
       render();
     };
     eventSource.addEventListener("tick", (event) => {
@@ -375,13 +396,28 @@
   function connectionLost() {
     // Wait for a fresh server snapshot before restoring guest controls.
     document.body.classList.remove("guest-control");
-    renderLyrics();
-    if (snapshot?.now) updateLyricActive(currentPosition());
-    renderQueue();
-    showBanner(t("phone.lost"));
+    if (snapshot) {
+      renderLyrics();
+      if (snapshot.now) updateLyricActive(currentPosition());
+      renderQueue();
+    }
+    reportLostSoon();
     // The browser stops retrying when the server refuses the stream, as it
     // does after the host ends the guest session.
     if (guestPage && eventSource?.readyState === EventSource.CLOSED) void checkSession();
+  }
+
+  // Phones drop or freeze the stream of a page in the background. An idle
+  // stream is silent too, so a quiet one is simply replaced.
+  function reconnectOnReturn() {
+    if (!snapshot || els.shell.hidden) return;
+    if (eventSource?.readyState === EventSource.OPEN && Date.now() - lastEventAt < staleStreamMS) return;
+    // Guest controls wait for the fresh snapshot, as after any drop.
+    document.body.classList.remove("guest-control");
+    renderLyrics();
+    renderQueue();
+    reportLostSoon();
+    connectEvents();
   }
 
   async function checkSession() {
@@ -1343,7 +1379,10 @@
   }
 
   document.addEventListener("visibilitychange", () => {
+    cancelLostReport();
     if (document.visibilityState !== "visible") return;
+    reconnectOnReturn();
+    paintWords();
     if (micSession) void keepAwake(micSession);
     if (focusActive) void holdScreen().then((lock) => { focusWake = lock; });
   });
