@@ -17,6 +17,8 @@
     queueList: $("queue-list"), queueBadge: $("queue-badge"),
     queueSheet: $("queue-sheet"), sheetArt: $("queue-sheet-art"), sheetTitle: $("queue-sheet-title"), sheetMeta: $("queue-sheet-meta"),
     sheetFront: $("queue-sheet-front"), sheetUp: $("queue-sheet-up"), sheetDown: $("queue-sheet-down"), sheetRemove: $("queue-sheet-remove"),
+    mini: $("mini"), miniArt: $("mini-art"), miniTitle: $("mini-title"), miniArtist: $("mini-artist"), miniFill: $("mini-fill"),
+    miniOpen: $("mini-open"), miniPlay: $("mini-play"), miniNext: $("mini-next"),
     requestSheet: $("request-sheet"), requestArt: $("request-art"), requestTitle: $("request-title"), requestMeta: $("request-meta"), singer: $("singer"),
     requestTurn: $("request-turn"), requestAdd: $("request-add"), requestNext: $("request-next"), requestCancel: $("request-cancel"),
     micToggle: $("mic-toggle"), micStage: document.querySelector(".mic-stage"), micMeter: $("mic-meter"), micTitle: $("mic-title"), micStatus: $("mic-status"), micAlert: $("mic-alert"),
@@ -218,6 +220,7 @@
     els.seek.setAttribute("aria-label", t("player.seek"));
     els.next.setAttribute("aria-label", t("player.next"));
     els.queueNext.setAttribute("aria-label", t("player.next"));
+    els.miniNext.setAttribute("aria-label", t("player.next"));
     render();
   }
 
@@ -324,7 +327,7 @@
 
   function setPlayIcons(playing) {
     const label = playing ? t("player.pause") : t("player.play");
-    for (const button of [els.playPause, els.queuePlay]) {
+    for (const button of [els.playPause, els.queuePlay, els.miniPlay]) {
       button.innerHTML = playing ? icons.pause : icons.play;
       button.setAttribute("aria-label", label);
     }
@@ -414,6 +417,7 @@
     for (const name of tabs) {
       $(`panel-${name}`).hidden = name !== tab;
     }
+    renderMini();
     if (tab === "browse" && !searchLoaded) searchLibrary();
     if (tab === "now") requestAnimationFrame(() => { centerActive("auto"); renderClock(); });
   }
@@ -459,6 +463,12 @@
     els.seek.setAttribute("aria-valuetext", `${fmtTime(Number(els.seek.value))} / ${fmtTime(Number(els.seek.max))}`);
   }
 
+  // The Lyrics and Queue tabs have their own player.
+  function renderMini() {
+    els.mini.hidden = !snapshot?.now || (activeTab !== "browse" && activeTab !== "mic");
+    document.body.classList.toggle("has-mini", !els.mini.hidden);
+  }
+
   function renderNow() {
     const now = snapshot?.now || null;
     els.emptyNow.hidden = !!now;
@@ -468,6 +478,7 @@
     els.bar.hidden = !now;
     els.dockInfo.hidden = !now;
     els.queueNow.hidden = !now;
+    renderMini();
     if (!now) {
       if (openSheet === els.soundSheet) hideSheet();
       if (focusActive) exitFocus();
@@ -476,6 +487,10 @@
     els.nowTitle.textContent = now.title || "";
     els.nowArtist.textContent = now.artist || t("common.unknownArtist");
     els.queueNowTitle.textContent = now.title || "";
+    els.miniTitle.textContent = now.title || "";
+    els.miniArtist.textContent = now.artist || t("common.unknownArtist");
+    els.miniOpen.setAttribute("aria-label", [t("phone.lyrics"), now.title, now.artist].filter(Boolean).join(" · "));
+    setCover(els.miniArt, now.songId);
     setCover(els.nowArt, now.songId);
     setCover(els.queueArt, now.songId);
     const duration = Math.max(now.durationMs || 0, 1);
@@ -503,7 +518,7 @@
       els.seek.value = String(Math.min(position, Number(els.seek.max || 1)));
       syncSeek();
     }
-    for (const fill of [els.barFill, els.queueFill, els.focusFill]) fill.style.setProperty("--progress", progress.toFixed(4));
+    for (const fill of [els.barFill, els.queueFill, els.focusFill, els.miniFill]) fill.style.setProperty("--progress", progress.toFixed(4));
     els.bar.setAttribute("aria-valuemax", String(Math.round(duration / 1000)));
     els.bar.setAttribute("aria-valuenow", String(Math.round(position / 1000)));
     const next = snapshot.queue?.[0];
@@ -1229,6 +1244,9 @@
     els.queuePlay.addEventListener("click", toggle);
     els.next.addEventListener("click", skip);
     els.queueNext.addEventListener("click", skip);
+    els.miniPlay.addEventListener("click", toggle);
+    els.miniNext.addEventListener("click", skip);
+    els.miniOpen.addEventListener("click", () => setTab("now"));
     els.requestOpen.addEventListener("click", () => setTab("browse"));
     bindDrag();
 
