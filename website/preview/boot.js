@@ -18,6 +18,10 @@
         (frameElement.getBoundingClientRect().width / innerWidth),
     });
   }
+  // Browsers suspend an AudioContext until the visitor interacts, which stops
+  // the playback clock. The sample songs are silent, so without one MyGo keeps
+  // time on its own and the demo plays on scroll.
+  window.AudioContext = undefined;
   document.documentElement.lang = lang;
   const canvasHost = document.getElementById("mygo");
   if (canvasHost) {
