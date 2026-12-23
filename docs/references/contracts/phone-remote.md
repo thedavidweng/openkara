@@ -136,6 +136,13 @@ Changing the permission does not rotate the guest link, token, cookies, or sessi
 | `lyrics.lines[].timeMs` | number | Line start time in milliseconds |
 | `lyrics.lines[].text` | string | Line text |
 | `lyrics.lines[].roman` | string | Optional pronunciation. Omitted when empty or when it only repeats `text`. |
+| `lyrics.lines[].words` | array | Optional word timing. Omitted when the line has none. Words with blank text are left out. |
+| `lyrics.lines[].words[].timeMs` | number | Word start time in milliseconds, on the same clock as the line's `timeMs` |
+| `lyrics.lines[].words[].endMs` | number | Word end time in milliseconds |
+| `lyrics.lines[].words[].text` | string | Word or syllable text without surrounding spaces |
+| `lyrics.lines[].words[].roman` | string | Optional pronunciation of this word, aligned as on the stage. Omitted when empty or when it only repeats `text`. When no word has one, the client shows the line's `roman` under the line. |
+| `lyrics.lines[].words[].space` | boolean | A space separates this word from the next, by the stage's spacing rule. Omitted when `false`. |
+| `lyrics.lines[].words[].joinsNext` | boolean | The next word is a further syllable of the same word, so the client does not wrap between them. Omitted when `false`. |
 | `queue` | array | Pending queue entries. Empty when the queue is empty. |
 | `queue[].id` | string | Queue entry identifier |
 | `queue[].songId` | string | Song identifier |

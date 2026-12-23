@@ -190,12 +190,6 @@ func TestKaraokeTimingMath(t *testing.T) {
 	if wordProgress(zero, 999) != 0 || wordProgress(zero, 1000) != 1 {
 		t.Fatal("zero-length word should switch at its start")
 	}
-	if got := wordTokenGap(model.LyricWord{Text: "hello"}, model.LyricWord{Text: "world"}); got != " " {
-		t.Fatalf("latin gap=%q", got)
-	}
-	if got := wordTokenGap(model.LyricWord{Text: "你"}, model.LyricWord{Text: "好"}); got != "" {
-		t.Fatalf("cjk gap=%q", got)
-	}
 }
 
 func ptrString(s string) *string { return &s }

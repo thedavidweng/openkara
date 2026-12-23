@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -116,6 +117,40 @@ type lyricLine struct {
 	// Roman is display pronunciation, trimmed and omitted when it only repeats
 	// Text. It is derived for the payload and never stored.
 	Roman string `json:"roman,omitempty"`
+	// Words is the line's word timing, omitted when the source has none.
+	Words []lyricWord `json:"words,omitempty"`
+}
+
+type lyricWord struct {
+	TimeMS uint64 `json:"timeMs"`
+	EndMS  uint64 `json:"endMs"`
+	Text   string `json:"text"`
+	Roman  string `json:"roman,omitempty"`
+	// Space means a space separates this word from the next one.
+	Space bool `json:"space,omitempty"`
+	// JoinsNext means the next word is a further syllable of this one.
+	JoinsNext bool `json:"joinsNext,omitempty"`
+}
+
+// lyricWords aligns pronunciation and spacing the way the stage does.
+func lyricWords(words []model.LyricWord, lineRoman string) []lyricWord {
+	romans := lyricsengine.ResolveWordRomans(words, lineRoman)
+	var out []lyricWord
+	for i, word := range words {
+		text := strings.TrimSpace(word.Text)
+		if text == "" {
+			continue
+		}
+		next := lyricWord{TimeMS: word.TimeMS, EndMS: word.EndMS, Text: text, JoinsNext: word.JoinsNext}
+		if romans != nil {
+			next.Roman = optionalString(lyricsengine.VisibleRomanization(word.Text, romans[i]))
+		}
+		if i+1 < len(words) {
+			next.Space = lyricsengine.WordTokenGap(word, words[i+1]) != ""
+		}
+		out = append(out, next)
+	}
+	return out
 }
 
 type queueState struct {
@@ -248,7 +283,11 @@ func lyricsStateEqual(a, b *lyricsState) bool {
 	return a.SongID == b.SongID &&
 		a.OffsetMS == b.OffsetMS &&
 		a.Timing == b.Timing &&
-		slices.Equal(a.Lines, b.Lines)
+		slices.EqualFunc(a.Lines, b.Lines, lyricLineEqual)
+}
+
+func lyricLineEqual(a, b lyricLine) bool {
+	return a.TimeMS == b.TimeMS && a.Text == b.Text && a.Roman == b.Roman && slices.Equal(a.Words, b.Words)
 }
 
 type lyricsVersioner interface {
@@ -333,10 +372,12 @@ func deriveLyricsStateResult(ctx context.Context, backend Backend, songID string
 	}
 	lines := make([]lyricLine, 0, len(document.Lines))
 	for _, line := range document.Lines {
+		roman := optionalString(lyricsengine.VisibleRomanization(line.Text, line.Roman))
 		lines = append(lines, lyricLine{
 			TimeMS: line.TimeMS,
 			Text:   line.Text,
-			Roman:  optionalString(lyricsengine.VisibleRomanization(line.Text, line.Roman)),
+			Roman:  roman,
+			Words:  lyricWords(line.Words, roman),
 		})
 	}
 	return &lyricsState{
