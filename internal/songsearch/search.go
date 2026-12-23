@@ -2,6 +2,7 @@ package songsearch
 
 import (
 	"strings"
+	"sync"
 	"unicode"
 	"unicode/utf8"
 
@@ -14,7 +15,7 @@ import (
 )
 
 // newFolder returns a fresh transformer: transformers keep state and must not
-// be shared between concurrent searches.
+// be shared between concurrent searches, so Fold borrows one from folders.
 func newFolder() transform.Transformer {
 	return transform.Chain(
 		width.Fold,
@@ -24,6 +25,9 @@ func newFolder() transform.Transformer {
 		norm.NFC,
 	)
 }
+
+// A chain carries several 4 KB buffers, too much to allocate for every field.
+var folders = sync.Pool{New: func() any { return newFolder() }}
 
 func lowerASCIIByte(c byte) byte {
 	if c >= 'A' && c <= 'Z' {
@@ -45,7 +49,9 @@ func scanASCII(value string) (ascii, upper bool) {
 }
 
 func transformFold(value string) string {
-	folded, _, _ := transform.String(newFolder(), value)
+	folder := folders.Get().(transform.Transformer)
+	defer folders.Put(folder)
+	folded, _, _ := transform.String(folder, value)
 	return folded
 }
 
