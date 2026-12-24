@@ -149,10 +149,9 @@ func (b *benchBackend) MicrophoneState(context.Context) model.MicrophoneState {
 func (b *benchBackend) MicrophoneLevel(context.Context) float32 {
 	return float32(b.micLevel.Load()%100) / 100.0
 }
-func (b *benchBackend) SetMicrophoneEnabled(context.Context, bool) error            { return nil }
 func (b *benchBackend) SetMicrophoneLevels(context.Context, float32, float32) error { return nil }
 func (b *benchBackend) SetMicrophonePopFilter(context.Context, bool) error          { return nil }
-func (b *benchBackend) FeedMicrophonePCM(uint32, []float32)                         {}
+func (b *benchBackend) OpenMicrophone(uint32) (microphoneVoice, error)              { return nil, nil }
 
 func TestSSESteadyStateZeroQueriesAcross20Clients(t *testing.T) {
 	backend := newBenchBackend(t)

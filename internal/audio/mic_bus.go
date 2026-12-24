@@ -33,7 +33,6 @@ type micBus struct {
 	targetMS       atomic.Uint32
 	maxMS          atomic.Uint32
 	excessMS       atomic.Uint32
-	enabled        atomic.Bool
 	popFilter      atomic.Bool
 	gainBits       atomic.Uint32
 	reverbBits     atomic.Uint32
@@ -51,14 +50,6 @@ func newMicBus() *micBus {
 	bus.gainBits.Store(math.Float32bits(1))
 	bus.reverbBits.Store(math.Float32bits(0.3))
 	return bus
-}
-
-func (b *micBus) setEnabled(enabled bool) {
-	b.resetRequested.Store(true)
-	b.enabled.Store(enabled)
-	if !enabled {
-		b.levelBits.Store(0)
-	}
 }
 
 func (b *micBus) setGain(gain float32) {
@@ -98,7 +89,7 @@ func (b *micBus) detachInput(owner uint64) {
 }
 
 func (b *micBus) pushInput(owner uint64, samples []float32) int {
-	if !b.enabled.Load() || b.owner.Load() != owner {
+	if b.owner.Load() != owner {
 		return 0
 	}
 	return b.ring.push(samples)

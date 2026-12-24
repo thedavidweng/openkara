@@ -33,7 +33,6 @@ func TestMicRoundTripLatency(t *testing.T) {
 	}
 
 	bus := newMicBus()
-	bus.setEnabled(true)
 	bus.setGain(0.8)
 	bus.setReverb(0)
 	mixer := newMicMixer(micMonitorSampleRate)

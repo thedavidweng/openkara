@@ -39,16 +39,16 @@ func (s *phoneServer) setGuestPolicy(policy guestPolicy) {
 		s.micRevision++
 	}
 	s.policy = policy
-	conn := s.revokedMicLocked()
+	revoked := s.revokedMicsLocked()
 	s.mu.Unlock()
-	s.guestsChanged(conn)
+	s.guestsChanged(revoked)
 }
 
 // guestsChanged pushes the change to guests now instead of on the next tick.
 // Delivery never blocks, so a slow phone cannot hold up the host.
-func (s *phoneServer) guestsChanged(revoked *websocket.Conn) {
-	if revoked != nil {
-		_ = revoked.Close()
+func (s *phoneServer) guestsChanged(revoked []*websocket.Conn) {
+	for _, conn := range revoked {
+		_ = conn.Close()
 	}
 	select {
 	case s.refresh <- struct{}{}:
@@ -56,13 +56,10 @@ func (s *phoneServer) guestsChanged(revoked *websocket.Conn) {
 	}
 }
 
-// revokedMicLocked returns the live microphone when its phone may no longer
-// use it.
-func (s *phoneServer) revokedMicLocked() *websocket.Conn {
-	if s.micConn == nil || s.micAllowedLocked(s.micConn.Request()) {
-		return nil
-	}
-	return s.micConn
+// revokedMicsLocked returns the live microphones whose phones may no longer
+// use them.
+func (s *phoneServer) revokedMicsLocked() []*websocket.Conn {
+	return slices.DeleteFunc(slices.Clone(s.micConns), func(conn *websocket.Conn) bool { return s.micAllowedLocked(conn.Request()) })
 }
 
 func (s *phoneServer) micAllowedLocked(r *http.Request) bool {

@@ -1386,7 +1386,7 @@
     "mic": {
       "keepOpen": "Mantén esta página abierta y la pantalla encendida mientras cantas.",
       "message": {
-        "busy": "Otro teléfono ya es el micrófono.",
+        "busy": "Todos los micrófonos están ocupados. Inténtalo de nuevo cuando alguien deje de cantar.",
         "connecting": "Conectando…",
         "denied": "Se denegó el acceso al micrófono. Permítelo en los ajustes del navegador.",
         "format": "OpenKara no aceptó esta página. Recárgala.",

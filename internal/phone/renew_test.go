@@ -130,7 +130,7 @@ func TestRenewRejectsMicrophoneSocketStillSayingHello(t *testing.T) {
 
 func TestRenewRejectsPendingTrustedWrites(t *testing.T) {
 	for path, body := range map[string]string{
-		"api/mic/control":   `{"enabled":true}`,
+		"api/mic/control":   `{"gain":1}`,
 		"api/lyrics/offset": `{"songId":"song1","deltaMs":500}`,
 	} {
 		t.Run(path, func(t *testing.T) {

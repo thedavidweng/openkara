@@ -100,6 +100,7 @@ type fakeBackend struct {
 	calls     []string
 	requests  [][3]string
 	pcmRates  []uint32
+	micOff    bool
 	pcm       [][]float32
 	lyricsDoc model.LyricsDocument
 	nextErr   error
@@ -225,10 +226,6 @@ func (f *fakeBackend) AdjustLyricsOffset(_ context.Context, _ string, deltaMS in
 }
 func (f *fakeBackend) MicrophoneState(context.Context) model.MicrophoneState { return f.mic }
 func (f *fakeBackend) MicrophoneLevel(context.Context) float32               { return 0.5 }
-func (f *fakeBackend) SetMicrophoneEnabled(context.Context, bool) error {
-	f.record("micEnabled")
-	return nil
-}
 func (f *fakeBackend) SetMicrophoneLevels(context.Context, float32, float32) error {
 	f.record("micLevels")
 	return nil
@@ -237,12 +234,25 @@ func (f *fakeBackend) SetMicrophonePopFilter(context.Context, bool) error {
 	f.record("micPop")
 	return nil
 }
-func (f *fakeBackend) FeedMicrophonePCM(rate uint32, samples []float32) {
-	f.mu.Lock()
-	f.pcmRates = append(f.pcmRates, rate)
-	f.pcm = append(f.pcm, append([]float32(nil), samples...))
-	f.mu.Unlock()
+func (f *fakeBackend) OpenMicrophone(rate uint32) (microphoneVoice, error) {
+	f.record("micOpen")
+	return fakeVoice{backend: f, rate: rate}, nil
 }
+
+type fakeVoice struct {
+	backend *fakeBackend
+	rate    uint32
+}
+
+func (v fakeVoice) Feed(samples []float32) bool {
+	v.backend.mu.Lock()
+	defer v.backend.mu.Unlock()
+	v.backend.pcmRates = append(v.backend.pcmRates, v.rate)
+	v.backend.pcm = append(v.backend.pcm, append([]float32(nil), samples...))
+	return !v.backend.micOff
+}
+
+func (v fakeVoice) Close() { v.backend.record("micClose") }
 
 func TestPhoneWebFollowsBrowserLanguage(t *testing.T) {
 	js, err := webFiles.ReadFile("web/app.js")
@@ -474,7 +484,6 @@ func TestAPIActionsReachBackend(t *testing.T) {
 		{"/api/player", `{"action":"tempo","rate":1.2}`, "tempo"},
 		{"/api/player", `{"action":"stems","vocals":0.4,"accompaniment":0.8}`, "stems"},
 		{"/api/lyrics/offset", `{"songId":"song1","deltaMs":500}`, "lyricsOffset"},
-		{"/api/mic/control", `{"enabled":true}`, "micEnabled"},
 		{"/api/mic/control", `{"gain":1.2,"reverb":0.2}`, "micLevels"},
 		{"/api/mic/control", `{"popFilter":false}`, "micPop"},
 	}

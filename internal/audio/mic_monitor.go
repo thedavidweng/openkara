@@ -3,6 +3,7 @@ package audio
 import (
 	"context"
 	"errors"
+	"iter"
 	"math"
 	"sync"
 	"sync/atomic"
@@ -17,15 +18,31 @@ const micMonitorSampleRate = 48000
 type micInputHandle interface{ Close() error }
 type micOutputHandle interface{ Close() error }
 
-// MicMonitor owns local microphone capture and the low-latency monitor
-// render stream. Its samples go only to that output stream: never to the
+// MaxPhoneVoices is how many phones can sing at once, besides the computer's
+// own microphone. Every open microphone also hears the speaker, and four
+// phones share the Wi-Fi without trouble.
+const MaxPhoneVoices = 4
+
+var errPhoneVoicesTaken = errors.New("every phone microphone is taken")
+
+// micVoice is one singer: what the microphone sent, and how it is played.
+type micVoice struct {
+	bus   *micBus
+	mixer *micMixer
+}
+
+// MicMonitor owns local microphone capture, the voices of singing phones, and
+// the low-latency monitor render stream they share. Its samples go only to that output stream: never to the
 // backing-track decoder, recordings, stems, or the PCM tap used by AirPlay.
 type MicMonitor struct {
-	bus *micBus
+	local  micVoice
+	phones [MaxPhoneVoices]micVoice
+
+	openInput  func(deviceID string, exclusive bool, push func([]float32)) (micInputHandle, int, string, error)
+	openOutput func(render func([]float32), exclusive bool) (micOutputHandle, error)
 
 	mu                sync.Mutex
 	enabled           bool
-	running           bool
 	deviceID          string
 	deviceName        string
 	gain              float32
@@ -37,9 +54,6 @@ type MicMonitor struct {
 	input             micInputHandle
 	inputOwner        uint64
 	output            micOutputHandle
-	externalInput     bool
-	externalOwner     uint64
-	externalRate      uint32
 
 	levelBits atomic.Uint32
 	done      chan struct{}
@@ -50,7 +64,10 @@ type MicMonitor struct {
 }
 
 func NewMicMonitor() *MicMonitor {
-	m := &MicMonitor{bus: newMicBus(), gain: 1, reverb: 0.3, popFilter: true, done: make(chan struct{})}
+	m := &MicMonitor{openInput: openMicInput, openOutput: openMicOutput, gain: 1, reverb: 0.3, popFilter: true, done: make(chan struct{})}
+	for voice := range m.voices() {
+		*voice = micVoice{bus: newMicBus(), mixer: newMicMixer(micMonitorSampleRate)}
+	}
 	go m.pollLevel()
 	return m
 }
@@ -59,9 +76,22 @@ func (m *MicMonitor) Close() {
 	m.closeOnce.Do(func() {
 		close(m.done)
 		m.mu.Lock()
-		m.stopLocked()
+		m.closeStreamsLocked()
 		m.mu.Unlock()
 	})
+}
+
+func (m *MicMonitor) voices() iter.Seq[*micVoice] {
+	return func(yield func(*micVoice) bool) {
+		if !yield(&m.local) {
+			return
+		}
+		for i := range m.phones {
+			if !yield(&m.phones[i]) {
+				return
+			}
+		}
+	}
 }
 
 func (m *MicMonitor) SetLevelHook(hook func(float32)) {
@@ -88,14 +118,18 @@ func (m *MicMonitor) PhoneChanged() {
 	}
 }
 
+// SetEnabled turns the computer's microphone on, beside any phones, or turns
+// every microphone off.
 func (m *MicMonitor) SetEnabled(ctx context.Context, enabled bool) (model.MicrophoneState, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.err = ""
-	m.externalInput = false
 	if !enabled {
 		m.enabled = false
-		m.stopLocked()
+		for i := range m.phones {
+			m.phones[i].bus.detachInput(m.phones[i].bus.owner.Load())
+		}
+		m.closeStreamsLocked()
 		return m.snapshotLocked(), nil
 	}
 	if !micCaptureSupported() {
@@ -121,33 +155,53 @@ func (m *MicMonitor) SetEnabled(ctx context.Context, enabled bool) (model.Microp
 	}
 
 	m.enabled = true
-	m.applyDSPLocked()
-	if err := m.restartStreamsLocked(); err != nil {
+	if err := m.openStreamsLocked(); err != nil {
 		m.err = model.ErrMicrophoneUnavailable
-		return m.snapshotLocked(), nil
 	}
 	return m.snapshotLocked(), nil
 }
 
-// SetExternalEnabled runs the monitor without opening a local capture device.
-// Network PCM fed through FeedExternalPCM becomes the single input.
-func (m *MicMonitor) SetExternalEnabled(enabled bool) (model.MicrophoneState, error) {
+// OpenPhone adds a singing phone that sends mono samples at sampleRate.
+func (m *MicMonitor) OpenPhone(sampleRate uint32) (*PhoneVoice, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	m.err = ""
-	if !enabled {
-		m.enabled = false
-		m.stopLocked()
-		return m.snapshotLocked(), nil
+	for i := range m.phones {
+		bus := m.phones[i].bus
+		if bus.owner.Load() != 0 {
+			continue
+		}
+		voice := &PhoneVoice{monitor: m, bus: bus, owner: bus.attachInput(sampleRate, micLatencyNetwork)}
+		if err := m.openStreamsLocked(); err != nil {
+			bus.detachInput(voice.owner)
+			m.closeIdleStreamsLocked()
+			return nil, err
+		}
+		return voice, nil
 	}
-	m.externalInput = true
-	m.enabled = true
-	m.applyDSPLocked()
-	if err := m.restartStreamsLocked(); err != nil {
-		m.err = model.ErrMicrophoneUnavailable
-		return m.snapshotLocked(), nil
+	return nil, errPhoneVoicesTaken
+}
+
+// PhoneVoice is one singing phone. One goroutine feeds it.
+type PhoneVoice struct {
+	monitor *MicMonitor
+	bus     *micBus
+	owner   uint64
+}
+
+// Feed plays samples. It reports false once the host turned the microphones off.
+func (v *PhoneVoice) Feed(samples []float32) bool {
+	if v.bus.owner.Load() != v.owner {
+		return false
 	}
-	return m.snapshotLocked(), nil
+	v.bus.pushInput(v.owner, samples)
+	return true
+}
+
+func (v *PhoneVoice) Close() {
+	v.monitor.mu.Lock()
+	defer v.monitor.mu.Unlock()
+	v.bus.detachInput(v.owner)
+	v.monitor.closeIdleStreamsLocked()
 }
 
 func (m *MicMonitor) SetDevice(deviceID string) (model.MicrophoneState, error) {
@@ -155,8 +209,9 @@ func (m *MicMonitor) SetDevice(deviceID string) (model.MicrophoneState, error) {
 	defer m.mu.Unlock()
 	m.deviceID = deviceID
 	m.err = ""
-	if m.enabled {
-		if err := m.restartStreamsLocked(); err != nil {
+	if m.enabled || m.phoneCount() > 0 {
+		m.closeStreamsLocked()
+		if err := m.openStreamsLocked(); err != nil {
 			m.err = model.ErrMicrophoneUnavailable
 		}
 	}
@@ -167,7 +222,9 @@ func (m *MicMonitor) SetGain(gain float32) model.MicrophoneState {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.gain = min(MaxMicGain, max(0, gain))
-	m.bus.setGain(m.gain)
+	for voice := range m.voices() {
+		voice.bus.setGain(m.gain)
+	}
 	return m.snapshotLocked()
 }
 
@@ -175,7 +232,9 @@ func (m *MicMonitor) SetReverb(amount float32) model.MicrophoneState {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.reverb = clamp01(amount)
-	m.bus.setReverb(m.reverb)
+	for voice := range m.voices() {
+		voice.bus.setReverb(m.reverb)
+	}
 	return m.snapshotLocked()
 }
 
@@ -183,7 +242,9 @@ func (m *MicMonitor) SetPopFilter(enabled bool) model.MicrophoneState {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.popFilter = enabled
-	m.bus.popFilter.Store(enabled)
+	for voice := range m.voices() {
+		voice.bus.popFilter.Store(enabled)
+	}
 	return m.snapshotLocked()
 }
 
@@ -192,31 +253,13 @@ func (m *MicMonitor) SetExclusive(enabled bool) (model.MicrophoneState, error) {
 	defer m.mu.Unlock()
 	m.exclusive = enabled
 	m.err = ""
-	if m.enabled {
-		if err := m.restartStreamsLocked(); err != nil {
+	if m.enabled || m.phoneCount() > 0 {
+		m.closeStreamsLocked()
+		if err := m.openStreamsLocked(); err != nil {
 			m.err = model.ErrMicrophoneUnavailable
 		}
 	}
 	return m.snapshotLocked(), nil
-}
-
-// FeedExternalPCM is the small external-source entry point reserved for the
-// network microphone: mono float PCM at sampleRate. It deliberately uses the
-// network jitter profile. Feeding it makes the external source the owner of
-// the single-producer bus; restarting monitoring returns to the device.
-func (m *MicMonitor) FeedExternalPCM(sampleRate uint32, samples []float32) {
-	m.mu.Lock()
-	if !m.enabled || sampleRate == 0 || len(samples) == 0 {
-		m.mu.Unlock()
-		return
-	}
-	if m.externalOwner == 0 || m.externalRate != sampleRate {
-		m.externalOwner = m.bus.attachInput(sampleRate, micLatencyNetwork)
-		m.externalRate = sampleRate
-	}
-	owner := m.externalOwner
-	m.mu.Unlock()
-	m.bus.pushInput(owner, samples)
 }
 
 func (m *MicMonitor) OpenSystemSettings() error {
@@ -238,8 +281,8 @@ func (m *MicMonitor) snapshotLocked() model.MicrophoneState {
 	return model.MicrophoneState{
 		Supported:         micCaptureSupported(),
 		Permission:        microphonePermission(),
-		Enabled:           m.enabled,
-		Running:           m.running && m.output != nil && (m.input != nil || m.externalInput),
+		Enabled:           m.enabled || m.phoneCount() > 0,
+		Running:           m.output != nil && (m.input != nil || m.phoneCount() > 0),
 		DeviceID:          m.deviceID,
 		DeviceName:        m.deviceName,
 		Devices:           append([]model.MicrophoneDevice(nil), devices...),
@@ -252,92 +295,80 @@ func (m *MicMonitor) snapshotLocked() model.MicrophoneState {
 	}
 }
 
-func (m *MicMonitor) applyDSPLocked() {
-	m.bus.setEnabled(m.enabled)
-	m.bus.setGain(m.gain)
-	m.bus.setReverb(m.reverb)
-	m.bus.popFilter.Store(m.popFilter)
+func (m *MicMonitor) phoneCount() int {
+	count := 0
+	for i := range m.phones {
+		if m.phones[i].bus.owner.Load() != 0 {
+			count++
+		}
+	}
+	return count
 }
 
-func (m *MicMonitor) restartStreamsLocked() error {
-	m.stopLocked()
-	err := m.openStreamsLocked(m.exclusive)
-	exclusiveFallback := false
-	if m.exclusive && errors.Is(err, errMicExclusiveUnavailable) {
-		exclusiveFallback = true
-		err = m.openStreamsLocked(false)
+// openStreamsLocked opens the streams that are wanted and not open yet, so a
+// singer who joins does not interrupt the others.
+func (m *MicMonitor) openStreamsLocked() error {
+	err := m.openMissingLocked(m.exclusive && !m.exclusiveFallback)
+	if errors.Is(err, errMicExclusiveUnavailable) {
+		m.closeStreamsLocked()
+		m.exclusiveFallback = true
+		err = m.openMissingLocked(false)
 	}
 	if err != nil {
-		m.stopLocked()
-		return err
+		m.closeIdleStreamsLocked()
 	}
-	m.exclusiveFallback = exclusiveFallback
-	m.running = true
-	return nil
+	return err
 }
 
-func (m *MicMonitor) openStreamsLocked(exclusive bool) error {
-	m.bus.setEnabled(true)
-	mixer := newMicMixer(micMonitorSampleRate)
-	render := func(output []float32) { mixer.mixInto(m.bus, output, 2) }
-	output, err := openMicOutput(render, exclusive)
-	if err != nil {
-		m.bus.setEnabled(false)
-		return err
+func (m *MicMonitor) openMissingLocked(exclusive bool) error {
+	if m.output == nil {
+		output, err := m.openOutput(func(output []float32) {
+			for voice := range m.voices() {
+				voice.mixer.mixInto(voice.bus, output, 2)
+			}
+		}, exclusive)
+		if err != nil {
+			return err
+		}
+		m.output = output
 	}
-	m.output = output
-	if m.externalInput {
+	if !m.enabled || m.input != nil {
 		return nil
 	}
-	if err := m.startInputLocked(exclusive); err != nil {
-		m.stopLocked()
-		return err
-	}
-	return nil
-}
-
-func (m *MicMonitor) startInputLocked(exclusive bool) error {
-	m.closeInputLocked()
 	var owner atomic.Uint64
 	push := func(samples []float32) {
 		if current := owner.Load(); current != 0 {
-			m.bus.pushInput(current, samples)
+			m.local.bus.pushInput(current, samples)
 		}
 	}
-	input, sampleRate, deviceName, err := openMicInput(m.deviceID, exclusive, push)
+	input, sampleRate, deviceName, err := m.openInput(m.deviceID, exclusive, push)
 	if err != nil {
 		return err
 	}
-	owner.Store(m.bus.attachInput(uint32(sampleRate), micLatencyWired))
-	m.input = input
-	m.inputOwner = owner.Load()
-	m.deviceName = deviceName
+	m.input, m.deviceName = input, deviceName
+	m.inputOwner = m.local.bus.attachInput(uint32(sampleRate), micLatencyWired)
+	owner.Store(m.inputOwner)
 	return nil
 }
 
-func (m *MicMonitor) closeInputLocked() {
+func (m *MicMonitor) closeStreamsLocked() {
 	m.deviceName = ""
-	if m.inputOwner != 0 {
-		m.bus.detachInput(m.inputOwner)
-		m.inputOwner = 0
-	}
+	m.local.bus.detachInput(m.inputOwner)
 	if m.input != nil {
 		_ = m.input.Close()
 		m.input = nil
 	}
-}
-
-func (m *MicMonitor) stopLocked() {
-	m.closeInputLocked()
 	if m.output != nil {
 		_ = m.output.Close()
 		m.output = nil
 	}
 	m.exclusiveFallback = false
-	m.externalOwner = 0
-	m.externalRate = 0
-	m.running = false
-	m.bus.setEnabled(false)
+}
+
+func (m *MicMonitor) closeIdleStreamsLocked() {
+	if m.input == nil && m.phoneCount() == 0 {
+		m.closeStreamsLocked()
+	}
 }
 
 func (m *MicMonitor) pollLevel() {
@@ -349,7 +380,10 @@ func (m *MicMonitor) pollLevel() {
 			return
 		case <-ticker.C:
 		}
-		peak := m.bus.takeLevel()
+		peak := float32(0)
+		for voice := range m.voices() {
+			peak = max(peak, voice.bus.takeLevel())
+		}
 		bits := m.levelBits.Load()
 		level := math.Float32frombits(bits)
 		if peak > level {

@@ -1374,7 +1374,7 @@
     "mic": {
       "keepOpen": "Hãy giữ trang này mở và màn hình sáng khi hát.",
       "message": {
-        "busy": "Một điện thoại khác đang làm mic.",
+        "busy": "Tất cả mic đều đang được dùng. Hãy thử lại khi có người ngừng hát.",
         "connecting": "Đang kết nối…",
         "denied": "Quyền truy cập mic bị từ chối. Hãy cho phép trong cài đặt trình duyệt.",
         "format": "OpenKara không chấp nhận trang này. Hãy tải lại.",

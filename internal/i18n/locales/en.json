@@ -1380,7 +1380,7 @@
     "mic": {
       "keepOpen": "Keep this page open and the screen on while you sing.",
       "message": {
-        "busy": "Another phone is already the microphone.",
+        "busy": "All microphones are taken. Try again when someone stops singing.",
         "connecting": "Connecting…",
         "denied": "Microphone access was denied. Allow it in the browser settings.",
         "format": "OpenKara didn't accept this page. Reload it.",
