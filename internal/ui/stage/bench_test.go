@@ -108,3 +108,30 @@ func BenchmarkKaraokeWordSweep_Frame(b *testing.B) {
 		}, 600, 80, 1)
 	}
 }
+
+func BenchmarkLyricsStylePlayback_200Lines(b *testing.B) {
+	for _, lyricsStyle := range config.LyricsStyles {
+		b.Run(string(lyricsStyle), func(b *testing.B) {
+			store, _ := newStageTestStore(nil)
+			setPlaying(store, "bench-style", 0, 400000)
+			store.LyricsStyle.Set(lyricsStyle)
+			lines := make([]model.LyricLine, 200)
+			for i := range lines {
+				start := uint64(i * 1500)
+				lines[i] = model.LyricLine{TimeMS: start, EndMS: start + 1400, Text: "one two three four"}
+				for j, word := range []string{"one", "two", "three", "four"} {
+					lines[i].Words = append(lines[i].Words, model.LyricWord{TimeMS: start + uint64(j*350), EndMS: start + uint64(j*350+350), Text: word})
+				}
+			}
+			store.Lyrics.Set(&model.LyricsDocument{SongID: "bench-style", Timing: model.LyricsTimingWord, Lines: lines})
+			tt := ui.NewTester(func() { LyricsPanel(store) }, 1000, 700)
+			defer tt.Close()
+			tt.Frame()
+			b.ResetTimer()
+			for i := 0; i < b.N; i++ {
+				store.PlaybackPositionMS.Set(uint64(i*16) % 300000)
+				tt.Frame()
+			}
+		})
+	}
+}

@@ -51,6 +51,7 @@ var englishInvariantKeys = map[string]bool{
 	"settings.eq.band3600":                         true,
 	"settings.eq.band14000":                        true,
 	"lyrics.fontSizeExtraSmall":                    true,
+	"lyrics.style_karaoke":                         true,
 	"lyrics.fontSizeSmall":                         true,
 	"lyrics.fontSizeMedium":                        true,
 	"lyrics.fontSizeLarge":                         true,

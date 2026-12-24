@@ -4,7 +4,6 @@ import (
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/thedavidweng/openkara/internal/config"
-	"github.com/thedavidweng/openkara/internal/model"
 	appstate "github.com/thedavidweng/openkara/internal/ui/state"
 	"github.com/thedavidweng/openkara/internal/ui/uikit"
 )
@@ -55,7 +54,7 @@ func lyricsToolbar(store *appstate.Store, theme uikit.Theme, follow lyricsFollow
 				return pick(dragging.Get(), style.CursorGrabbing, style.CursorGrab)
 			}))
 			grip.Children(func() { uikit.SvgIcon(lucideGripVertical, 12) })
-			ui.Show(func() bool { doc := store.Lyrics.Get(); return doc != nil && doc.Timing != model.LyricsTimingPlain }, func() {
+			ui.Show(func() bool { return timedLyrics(store) && store.LyricsStyle.Get() == config.LyricsStyleScroll }, func() {
 				compactLyricsButton(theme, tr(store, "lyrics.followPlaying"), lucideLocateFixed, false, func() { follow.enabled.Set(true); follow.nonce.Set(follow.nonce.Peek() + 1) })
 			})
 			LyricsPanelToolbar(store)

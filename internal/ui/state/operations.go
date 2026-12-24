@@ -181,6 +181,11 @@ func (s *Store) ToggleLyricsRomanization() {
 	}
 }
 
+func (s *Store) SetLyricsStyle(next config.LyricsStyle) {
+	s.LyricsStyle.Set(next)
+	s.SaveConfig("Save lyrics settings", func(cfg *config.AppConfig) { cfg.LyricsStyle = &next })
+}
+
 func (s *Store) ToggleLyricsAlignment() {
 	next := config.LyricsAlignmentCenter
 	if s.LyricsAlign.Peek() == config.LyricsAlignmentCenter {

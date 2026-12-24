@@ -67,6 +67,21 @@ const (
 	LyricsAlignmentLeft   LyricsAlignment = "left"
 )
 
+// LyricsStyle is how timed lyrics show on the stage.
+type LyricsStyle string
+
+const (
+	// LyricsStyleScroll is a list that scrolls to the line being sung.
+	LyricsStyleScroll LyricsStyle = "scroll"
+	// LyricsStyleKaraoke is two groups of lines that hold still and take turns.
+	LyricsStyleKaraoke LyricsStyle = "karaoke"
+	// LyricsStyleLine is the line being sung alone, with the next one below.
+	LyricsStyleLine LyricsStyle = "line"
+)
+
+// LyricsStyles is every style, in the order menus list them.
+var LyricsStyles = []LyricsStyle{LyricsStyleScroll, LyricsStyleKaraoke, LyricsStyleLine}
+
 // LyricsToolbarPosition places the lyrics toolbar within the room the
 // stage leaves it, as fractions of that room: 0, 0 is the top right corner
 // and 1, 1 the bottom left, so the toolbar keeps its corner as the stage
@@ -100,6 +115,7 @@ type AppConfig struct {
 	CoverArtBackdrop                    *bool                     `json:"cover_art_backdrop,omitempty"`
 	LyricsBlurInactive                  *bool                     `json:"lyrics_blur_inactive,omitempty"`
 	LyricsAlignment                     *LyricsAlignment          `json:"lyrics_alignment,omitempty"`
+	LyricsStyle                         *LyricsStyle              `json:"lyrics_style,omitempty"`
 	LyricsRomanizationEnabled           *bool                     `json:"lyrics_romanization_enabled,omitempty"`
 	HideUpgradeAll                      *bool                     `json:"hide_upgrade_all,omitempty"`
 	ModelVariant                        *model.ModelVariant       `json:"model_variant,omitempty"`
@@ -168,6 +184,9 @@ func (c *AppConfig) EffectiveLyricsRomanizationEnabled() bool {
 func (c *AppConfig) EffectiveHideUpgradeAll() bool { return valOr(c.HideUpgradeAll, false) }
 func (c *AppConfig) EffectiveLyricsAlignment() LyricsAlignment {
 	return valOr(c.LyricsAlignment, LyricsAlignmentCenter)
+}
+func (c *AppConfig) EffectiveLyricsStyle() LyricsStyle {
+	return valOr(c.LyricsStyle, LyricsStyleScroll)
 }
 func (c *AppConfig) EffectiveEqGainsDB() [5]float32 {
 	gains := valOr(c.EqGainsDB, [5]float32{})
