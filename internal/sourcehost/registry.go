@@ -14,6 +14,7 @@ import (
 	"strings"
 
 	"github.com/thedavidweng/openkara/internal/model"
+	"golang.org/x/mod/semver"
 )
 
 func registryKey(rawurl string) string {
@@ -33,7 +34,9 @@ func validLicense(license string) bool {
 	return strings.TrimSpace(license) != "" && licensePattern.MatchString(license)
 }
 
-func validSemver(version string) bool { return semverPattern.MatchString(version) }
+func validSemver(version string) bool {
+	return semverPattern.MatchString(version) && semver.IsValid("v"+version)
+}
 
 func validExactOrigin(raw string, allowLoopback bool) bool {
 	u, err := url.Parse(raw)

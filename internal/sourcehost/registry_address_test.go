@@ -62,3 +62,11 @@ func TestSourceBuildsOfOneVersionUpdateInOrder(t *testing.T) {
 		}
 	}
 }
+
+func TestVersionsThatCannotBeOrderedAreInvalid(t *testing.T) {
+	for version, want := range map[string]bool{"1.0.1-dev.10": true, "0.29.0": true, "00.30.0": false, "1.0": false, "1.0.0-": false} {
+		if validSemver(version) != want {
+			t.Errorf("validSemver(%q) = %v", version, !want)
+		}
+	}
+}
