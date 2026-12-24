@@ -2,6 +2,7 @@ package sourcehost
 
 import (
 	"context"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -68,5 +69,16 @@ func TestVersionsThatCannotBeOrderedAreInvalid(t *testing.T) {
 		if validSemver(version) != want {
 			t.Errorf("validSemver(%q) = %v", version, !want)
 		}
+	}
+}
+
+func TestManifestNeedsAMinimumHostVersionThatCanBeOrdered(t *testing.T) {
+	dir := t.TempDir()
+	manifest := `{"manifest_version":1,"source_id":"s","package_id":"p","entry":"main.mjs","version":"1.0.0","minimum_host_version":"00.30.0"}`
+	if err := os.WriteFile(filepath.Join(dir, "manifest.json"), []byte(manifest), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := readManifest(dir, false); err == nil || err.Error() != "invalid source manifest" {
+		t.Fatalf("readManifest: %v", err)
 	}
 }
