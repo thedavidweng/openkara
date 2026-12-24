@@ -646,7 +646,8 @@ func bindSliderToValue(signal *ui.Signal[float64], read func() float32, apply fu
 		}
 	})
 	ui.Watch(func() float64 { return signal.Get() }, func(v, _ float64) {
-		if math.Abs(v-float64(read())) > 0.004 {
+		// The ends apply exactly: a level just above 0 does not read as muted.
+		if math.Abs(v-float64(read())) > 0.004 || (v == 0 || v == 1) && float32(v) != read() {
 			apply(float32(clamp01(v)))
 		}
 	})
