@@ -15,6 +15,7 @@ const (
 // buffer it uses is allocated in newMicMixer.
 type micMixer struct {
 	popFilter    *micPopFilter
+	guard        *micGuard
 	reverb       *micReverb
 	outputRate   int
 	position     float64
@@ -34,7 +35,7 @@ type micMixer struct {
 }
 
 func newMicMixer(outputRate int) *micMixer {
-	return &micMixer{popFilter: newMicPopFilter(outputRate), reverb: newMicReverb(outputRate), outputRate: outputRate, position: 1, windowMin: math.MaxInt, stableMin: math.MaxInt}
+	return &micMixer{popFilter: newMicPopFilter(outputRate), guard: newMicGuard(outputRate), reverb: newMicReverb(outputRate), outputRate: outputRate, position: 1, windowMin: math.MaxInt, stableMin: math.MaxInt}
 }
 
 func (m *micMixer) mixInto(bus *micBus, output []float32, channels int) {
@@ -88,7 +89,7 @@ func (m *micMixer) mixInto(bus *micBus, output []float32, channels int) {
 			voice = filtered
 		}
 		voice *= gain
-		sample := voice + m.reverb.process(voice)*wetAmount
+		sample := m.guard.process(voice + m.reverb.process(voice)*wetAmount)
 		if sample == 0 {
 			continue
 		}
@@ -190,6 +191,7 @@ func (m *micMixer) nextSample(ring *micRing, step float64) (float32, bool) {
 
 func (m *micMixer) restart() {
 	m.popFilter.reset()
+	m.guard.reset()
 	m.reverb.reset()
 	m.position = 1
 	m.previous, m.current = 0, 0
