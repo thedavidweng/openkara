@@ -698,3 +698,29 @@ func TestOnlineTrackInLibraryIsALibraryRequest(t *testing.T) {
 		t.Fatalf("state requests = %+v %v", state.Requests, err)
 	}
 }
+
+func TestPhonesShowTheCoverOfAPlayingOnlineSong(t *testing.T) {
+	rig := newOnlineRig(t)
+	rig.catalog.art = []byte("\x89PNG\r\n\x1a\n")
+	rig.backend.playback.SongID = ptr(model.StreamingQueueID("tube", "a/b c"))
+	rig.backend.playback.ArtworkURL = rig.catalog.tracks["a/b c"].CoverURL
+	for name, guest := range map[string]bool{"trusted": false, "guest": true} {
+		call := rig.phone(t, guest)
+		_, body := call("api/state", "")
+		var state stateSnapshot
+		if err := json.Unmarshal([]byte(body), &state); err != nil {
+			t.Fatal(err)
+		}
+		root := "/"
+		if guest {
+			root = guestPath
+		}
+		path, ok := strings.CutPrefix(state.Now.Cover, root)
+		if !ok {
+			t.Fatalf("%s: cover %q is not below %s", name, state.Now.Cover, root)
+		}
+		if status, art := call(path, ""); status != http.StatusOK || art != string(rig.catalog.art) {
+			t.Fatalf("%s: cover = %d %q", name, status, art)
+		}
+	}
+}

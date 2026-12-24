@@ -509,12 +509,12 @@
 
   function percent(value) { return `${Math.round((value || 0) * 100)}%`; }
 
-  function setCover(image, songId) {
-    if (image.dataset.song === songId) return;
-    image.dataset.song = songId;
+  function setCover(image, songId, cover = `api/art/${encodeURIComponent(songId)}`) {
+    if (image.dataset.cover === cover) return;
+    image.dataset.cover = cover;
     image.removeAttribute("src");
     image.onerror = () => image.removeAttribute("src");
-    image.src = `api/art/${encodeURIComponent(songId)}`;
+    image.src = cover;
   }
 
   function renderStepperValues() {
@@ -558,9 +558,9 @@
     els.miniTitle.textContent = now.title || "";
     els.miniArtist.textContent = now.artist || t("common.unknownArtist");
     els.miniOpen.setAttribute("aria-label", [t("phone.lyrics"), now.title, now.artist].filter(Boolean).join(" · "));
-    setCover(els.miniArt, now.songId);
-    setCover(els.nowArt, now.songId);
-    setCover(els.queueArt, now.songId);
+    setCover(els.miniArt, now.songId, now.cover);
+    setCover(els.nowArt, now.songId, now.cover);
+    setCover(els.queueArt, now.songId, now.cover);
     const duration = Math.max(now.durationMs || 0, 1);
     els.seek.max = String(duration);
     if (document.activeElement !== els.seek) {

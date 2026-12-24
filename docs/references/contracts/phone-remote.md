@@ -190,6 +190,7 @@ New QR code in Settings replaces the trusted token and drops every trusted sessi
 | `now.songId` | string | Current song identifier |
 | `now.title` | string | Current title, or an empty string when unknown |
 | `now.artist` | string | Current artist, or an empty string when unknown |
+| `now.cover` | string | Cover path of an online song. Omitted for a library song, whose cover is `api/art/<songId>`, and without a cover |
 | `now.playing` | boolean | Whether playback is playing |
 | `now.positionMs` | number | Playback position in milliseconds |
 | `now.durationMs` | number | Duration in milliseconds, or zero when unknown |
