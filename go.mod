@@ -8,7 +8,7 @@ require (
 	github.com/MoeForge/moejs v0.1.1
 	github.com/dhowden/tag v0.0.0-20240417053706-3d75831295e8
 	github.com/ebitengine/purego v0.11.3
-	github.com/egoist/mygo v1.0.0-beta.14
+	github.com/egoist/mygo v1.0.0-beta.15
 	github.com/faide/goxiph v0.0.0-20260823211529-da6c86de389d
 	github.com/google/uuid v1.6.0
 	github.com/hajimehoshi/go-mp3 v0.3.4
