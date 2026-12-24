@@ -1,6 +1,7 @@
 package stage
 
 import (
+	"context"
 	"math"
 	"testing"
 
@@ -236,4 +237,17 @@ func TestScrollingOverTheVolumeControlChangesIt(t *testing.T) {
 	tt.Frame()
 	wheel(40)
 	waitForCondition(t, poster, func() bool { return store.Playback.Peek().Volume == 0 })
+}
+
+func TestQuickVolumeChangesEndAtTheLastOne(t *testing.T) {
+	store, poster, engine := newAudioStore(t)
+	for range 200 {
+		for _, volume := range []float32{0.2, 0.4, 0.6, 0.8} {
+			store.SetVolume(volume)
+		}
+		waitForCondition(t, poster, func() bool {
+			snapshot, err := engine.Snapshot(context.Background())
+			return err == nil && snapshot.Volume == 0.8
+		})
+	}
 }
