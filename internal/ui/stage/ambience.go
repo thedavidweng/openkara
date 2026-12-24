@@ -25,6 +25,7 @@ const (
 )
 
 type ambientCacheEntry struct {
+	pixels  *image.RGBA
 	bitmap  *ui.Bitmap
 	loading bool
 }
@@ -39,6 +40,12 @@ func cachedAmbientBitmap(key string) *ui.Bitmap {
 	ambientBlurCache.Lock()
 	defer ambientBlurCache.Unlock()
 	return ambientBlurCache.items[key].bitmap
+}
+
+func cachedAmbientPixels(key string) *image.RGBA {
+	ambientBlurCache.Lock()
+	defer ambientBlurCache.Unlock()
+	return ambientBlurCache.items[key].pixels
 }
 
 func markAmbientLoading(key string) bool {
@@ -59,7 +66,8 @@ func markAmbientLoading(key string) bool {
 	return true
 }
 
-func storeAmbientBitmap(key string, bitmap *ui.Bitmap) {
+func storeAmbientBitmap(key string, pixels *image.RGBA) {
+	bitmap := ui.NewBitmap(pixels)
 	ambientBlurCache.Lock()
 	if ambientBlurCache.items == nil {
 		ambientBlurCache.items = map[string]ambientCacheEntry{}
@@ -67,7 +75,7 @@ func storeAmbientBitmap(key string, bitmap *ui.Bitmap) {
 	if _, ok := ambientBlurCache.items[key]; !ok {
 		ambientBlurCache.order = append(ambientBlurCache.order, key)
 	}
-	ambientBlurCache.items[key] = ambientCacheEntry{bitmap: bitmap}
+	ambientBlurCache.items[key] = ambientCacheEntry{pixels: pixels, bitmap: bitmap}
 	for len(ambientBlurCache.order) > ambientCacheLimit {
 		delete(ambientBlurCache.items, ambientBlurCache.order[0])
 		ambientBlurCache.order = slices.Delete(ambientBlurCache.order, 0, 1)
@@ -89,13 +97,17 @@ func decodeAmbientCover(data []byte) image.Image {
 
 var renderAmbientBitmapFn = renderAmbientBitmap
 
-func renderAmbientBitmap(data []byte) *ui.Bitmap {
+func renderAmbientBitmap(data []byte) *image.RGBA {
 	img := decodeAmbientCover(data)
 	if img == nil {
 		return nil
 	}
-	return ui.NewBitmap(heavyCoverBlur(img))
+	return heavyCoverBlur(img)
 }
+
+// ambientKey names a song's cover. Artwork files are named by content, so new
+// artwork gets past an earlier failure.
+func ambientKey(song *model.Song) string { return song.Hash + "\x00" + song.ArtworkPreviewPath }
 
 // ambientCoverBitmap returns the pre-blurred 48×48 ambience image for song.
 // On cache miss it fetches in the background, bounds only decoding and blurring,
@@ -104,8 +116,7 @@ func ambientCoverBitmap(store *appstate.Store, song *model.Song) *ui.Bitmap {
 	if store == nil || song == nil || song.Hash == "" || (!song.HasCoverArt && song.ArtworkThumbPath == nil && song.ArtworkPreviewPath == "") {
 		return nil
 	}
-	// Artwork files are named by content, so new artwork gets past an earlier failure.
-	key := song.Hash + "\x00" + song.ArtworkPreviewPath
+	key := ambientKey(song)
 	if bitmap := cachedAmbientBitmap(key); bitmap != nil {
 		return bitmap
 	}
@@ -123,12 +134,12 @@ func ambientCoverBitmap(store *appstate.Store, song *model.Song) *ui.Bitmap {
 		if err != nil || len(data) == 0 {
 			return err
 		}
-		bitmap := appstate.DoCoverWork(func() *ui.Bitmap { return renderAmbientBitmapFn(data) })
-		if bitmap == nil {
+		pixels := appstate.DoCoverWork(func() *image.RGBA { return renderAmbientBitmapFn(data) })
+		if pixels == nil {
 			return nil
 		}
 		store.Post(func() {
-			storeAmbientBitmap(key, bitmap)
+			storeAmbientBitmap(key, pixels)
 			appstate.CoverArtVersion.Set(appstate.CoverArtVersion.Peek() + 1)
 		})
 		return nil

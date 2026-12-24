@@ -240,6 +240,9 @@ func lyricsStage(store *appstate.Store, theme uikit.Theme, audience bool) {
 				})
 			})
 		})
+		ui.Show(func() bool {
+			return audience && store.DisplayedLyricsStyle(true) == config.LyricsStyleVideo && timedLyrics(store)
+		}, func() { lyricVideoBackdrop(store) })
 		guestLink := func() string {
 			if runtime.GOOS == "js" {
 				return ""

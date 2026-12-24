@@ -10,9 +10,12 @@ Karaoke machines and KaraFun hold the lines still, and singers who know them
 expect that. MyGo Music has more styles, Flow, Steps, and Tilt, which bring
 in each word as it is sung.
 
+A venue often has two displays. The audience watches one, and singers read the
+other, or their phone.
+
 ## Decision
 
-Offer three styles in the lyrics toolbar and the audience window, saved as
+Offer three styles for the main window in the lyrics toolbar, saved as
 `lyrics_style`:
 
 - `scroll` is the list, and stays the default.
@@ -23,8 +26,16 @@ Offer three styles in the lyrics toolbar and the audience window, saved as
 - `line` shows only the line being sung, large, and swells each word as it is
   sung, as Flow does. Unsung words and the next line stay visible.
 
-Leave out Steps and Tilt: words that appear as they are sung cannot be read
-ahead. Write the styles from what the other apps show, without their source.
+The audience display, a window or AirPlay, has a style of its own, saved as
+`audience_lyrics_style`. By default it follows the main window, as many people
+sing from it. It adds one style:
+
+- `video` is a lyric video. Each word comes in as it is sung, in one of four
+  layouts, over the moving colors of the cover. A repeated line gets the same
+  layout each time.
+
+Do not offer `video` in the main window: words that appear as they are sung
+cannot be read ahead. Write the styles from what the other apps show, without their source.
 
 ## Consequences
 
@@ -32,4 +43,8 @@ ahead. Write the styles from what the other apps show, without their source.
   for `scroll`. The blur setting also applies only there.
 - Lyrics without word times change color a line at a time.
 - Lyrics without any times keep their pages in every style.
-- AirPlay shows the style of the audience window.
+- AirPlay shows the style of the audience display.
+- `video` leaves out pronunciation, and shows background vocals only in lines
+  that have nothing else.
+- Everything `video` paints follows from the playback position, so a seek or
+  AirPlay shows the same picture. Reduced motion keeps the words still.

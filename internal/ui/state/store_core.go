@@ -172,8 +172,10 @@ type Store struct {
 	LyricsOffsetMs                                *ui.Signal[int64]
 	LyricsAlign                                   *ui.Signal[config.LyricsAlignment]
 	LyricsStyle                                   *ui.Signal[config.LyricsStyle]
-	LyricsToolbarPosition                         *ui.Signal[config.LyricsToolbarPosition]
-	PlainTextPage                                 *ui.Signal[model.PlainTextPageState]
+	// AudienceLyricsStyle is empty while the audience display follows LyricsStyle.
+	AudienceLyricsStyle   *ui.Signal[config.LyricsStyle]
+	LyricsToolbarPosition *ui.Signal[config.LyricsToolbarPosition]
+	PlainTextPage         *ui.Signal[model.PlainTextPageState]
 
 	SeparationProgress *ui.Signal[map[string]model.SeparationStatus]
 	BatchSeparation    *ui.Signal[model.BatchSeparationStatus]
@@ -333,7 +335,7 @@ func newStore(services *app.Services, post MainThreadPoster, watchers bool, syst
 
 		Lyrics: dataSignal[*model.LyricsDocument](nil), RomanizedLines: ui.NewSignal[*RomanizationResult](nil), LyricsLoading: ui.NewSignal(false),
 		LyricsFontSize: ui.NewSignal(float32(32 + 4*cfg.EffectiveLyricsFontStep())), LyricsOffsetMs: ui.NewSignal(int64(0)),
-		LyricsAlign: ui.NewSignal(lyricsAlignment), LyricsStyle: ui.NewSignal(cfg.EffectiveLyricsStyle()), LyricsRomanization: ui.NewSignal(cfg.EffectiveLyricsRomanizationEnabled()),
+		LyricsAlign: ui.NewSignal(lyricsAlignment), LyricsStyle: ui.NewSignal(cfg.EffectiveLyricsStyle()), AudienceLyricsStyle: ui.NewSignal(cfg.AudienceLyricsStyleOverride()), LyricsRomanization: ui.NewSignal(cfg.EffectiveLyricsRomanizationEnabled()),
 		LyricsBlur: ui.NewSignal(cfg.EffectiveLyricsBlurInactive()), LyricsToolbarPosition: ui.NewSignal(cfg.EffectiveLyricsToolbarPosition()), PlainTextPage: dataSignal(model.PlainTextPageState{ActiveLineIndex: -1}),
 
 		SeparationProgress: dataSignal(map[string]model.SeparationStatus{}), BatchSeparation: dataSignal(model.BatchSeparationStatus{}),

@@ -77,9 +77,12 @@ const (
 	LyricsStyleKaraoke LyricsStyle = "karaoke"
 	// LyricsStyleLine is the line being sung alone, with the next one below.
 	LyricsStyleLine LyricsStyle = "line"
+	// LyricsStyleVideo brings each word in as it is sung, for an audience: it
+	// cannot be read ahead, so only the audience display offers it.
+	LyricsStyleVideo LyricsStyle = "video"
 )
 
-// LyricsStyles is every style, in the order menus list them.
+// LyricsStyles is every style a singer can read from, in the order menus list them.
 var LyricsStyles = []LyricsStyle{LyricsStyleScroll, LyricsStyleKaraoke, LyricsStyleLine}
 
 // LyricsToolbarPosition places the lyrics toolbar within the room the
@@ -116,6 +119,7 @@ type AppConfig struct {
 	LyricsBlurInactive                  *bool                     `json:"lyrics_blur_inactive,omitempty"`
 	LyricsAlignment                     *LyricsAlignment          `json:"lyrics_alignment,omitempty"`
 	LyricsStyle                         *LyricsStyle              `json:"lyrics_style,omitempty"`
+	AudienceLyricsStyle                 *LyricsStyle              `json:"audience_lyrics_style,omitempty"`
 	LyricsRomanizationEnabled           *bool                     `json:"lyrics_romanization_enabled,omitempty"`
 	HideUpgradeAll                      *bool                     `json:"hide_upgrade_all,omitempty"`
 	ModelVariant                        *model.ModelVariant       `json:"model_variant,omitempty"`
@@ -184,6 +188,12 @@ func (c *AppConfig) EffectiveLyricsRomanizationEnabled() bool {
 func (c *AppConfig) EffectiveHideUpgradeAll() bool { return valOr(c.HideUpgradeAll, false) }
 func (c *AppConfig) EffectiveLyricsAlignment() LyricsAlignment {
 	return valOr(c.LyricsAlignment, LyricsAlignmentCenter)
+}
+
+// AudienceLyricsStyleOverride is empty when the audience display follows the
+// main window.
+func (c *AppConfig) AudienceLyricsStyleOverride() LyricsStyle {
+	return valOr(c.AudienceLyricsStyle, "")
 }
 func (c *AppConfig) EffectiveLyricsStyle() LyricsStyle {
 	return valOr(c.LyricsStyle, LyricsStyleScroll)

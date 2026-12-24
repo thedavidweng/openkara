@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"math"
+	"runtime"
 	"slices"
 	"sort"
 	"strings"
@@ -144,12 +145,12 @@ func currentLyricsKey(store *appstate.Store) lyricsViewKey {
 		page = store.PlainTextPage.Get().PageIndex
 	}
 	_ = store.LyricsFontSize.Get()
-	return lyricsViewKey{doc: doc, loading: store.LyricsLoading.Get(), songID: songID, roman: store.LyricsRomanization.Get(), generated: store.RomanizedLines.Get(), blur: store.LyricsBlur.Get(), fontStep: lyricsFontStep(store), page: page, style: store.LyricsStyle.Get()}
+	return lyricsViewKey{doc: doc, loading: store.LyricsLoading.Get(), songID: songID, roman: store.LyricsRomanization.Get(), generated: store.RomanizedLines.Get(), blur: store.LyricsBlur.Get(), fontStep: lyricsFontStep(store), page: page}
 }
 
 func lyricsPanelKey(store *appstate.Store, audience bool) lyricsViewKey {
 	key := currentLyricsKey(store)
-	key.audience = audience
+	key.audience, key.style = audience, store.DisplayedLyricsStyle(audience)
 	return key
 }
 
@@ -214,7 +215,7 @@ func lyricsPanel(store *appstate.Store, audience bool) ui.Element {
 	root.Children(func() {
 		// The outer key changes with the song and what the panel shows of it,
 		// and fades one into the next; the inner one rebuilds only on structural changes.
-		ui.DynamicOn(func() lyricsSceneKey { return lyricsSceneOf(currentLyricsKey(store)) }, func(scene lyricsSceneKey) {
+		ui.DynamicOn(func() lyricsSceneKey { return lyricsSceneOf(lyricsPanelKey(store, audience)) }, func(scene lyricsSceneKey) {
 			fade := pick(scene.phase == lyricsSceneLoading, lyricsLoadingFade, lyricsSceneFade)
 			fillViewport(ui.Box()).Style(ui.Animate(fade), style.Enter(style.Opacity(0), style.Y(8)), style.Exit(style.Opacity(0))).Children(func() {
 				ui.DynamicOn(func() lyricsViewKey { return lyricsPanelKey(store, audience) }, func(key lyricsViewKey) {
@@ -323,6 +324,9 @@ func renderLyricsSurface(store *appstate.Store, theme uikit.Theme, stage ui.Elem
 			return
 		case config.LyricsStyleLine:
 			surface.lineByLineStage(doc.Lines)
+			return
+		case config.LyricsStyleVideo:
+			surface.videoStage(doc.Lines)
 			return
 		}
 	}
@@ -1091,16 +1095,29 @@ var lucideGalleryVertical = lucideSVG(`<path d="M3 2h18"/><rect width="18" heigh
 
 func lyricsStyleButton(store *appstate.Store, theme uikit.Theme) {
 	button := compactLyricsButton(theme, tr(store, "lyrics.styleTooltip"), lucideGalleryVertical, false, nil)
-	LyricsStyleMenu(store, button)
-}
-
-// LyricsStyleMenu makes button open the menu of lyrics styles.
-func LyricsStyleMenu(store *appstate.Store, button ui.Element) {
 	button.Menu(func(m *ui.Menu) {
 		for _, id := range config.LyricsStyles {
 			m.Item(tr(store, "lyrics.style_"+string(id))).Radio(store.LyricsStyle.Peek() == id).OnClick(func() { store.SetLyricsStyle(id) })
 		}
+		if runtime.GOOS != "js" {
+			m.Separator()
+			m.Submenu(tr(store, "lyrics.audienceStyle"), func(m *ui.Menu) { AudienceLyricsStyleMenu(store, m) })
+		}
 	})
+}
+
+// AudienceLyricsStyleMenu fills m with the styles of the audience display.
+func AudienceLyricsStyleMenu(store *appstate.Store, m *ui.Menu) {
+	for _, id := range slices.Concat([]config.LyricsStyle{""}, config.LyricsStyles, []config.LyricsStyle{config.LyricsStyleVideo}) {
+		label := "lyrics.style_" + string(id)
+		if id == "" {
+			label = "lyrics.styleSameAsMain"
+		}
+		m.Item(tr(store, label)).Radio(store.AudienceLyricsStyle.Peek() == id).OnClick(func() { store.SetAudienceLyricsStyle(id) })
+		if id == "" {
+			m.Separator()
+		}
+	}
 }
 
 func openLyricsEditor(store *appstate.Store) {

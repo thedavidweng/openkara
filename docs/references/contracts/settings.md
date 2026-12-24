@@ -17,6 +17,7 @@ Field or command semantic changes must update this document before changing UI c
 | `hide_upgrade_all` | `boolean` | Hide "Upgrade All to 4-stem" action in UI |
 | `lyrics_font_step` | `i8` | Range `[-2, 2]`, 0 = default |
 | `lyrics_style` | `"scroll" \| "karaoke" \| "line"` | How timed lyrics show: a scrolling list, two groups of lines that hold still, or one line at a time. Default `scroll`. |
+| `audience_lyrics_style` | `"scroll" \| "karaoke" \| "line" \| "video"` | How timed lyrics show on the audience display and AirPlay. `video` is a lyric video. When unset, follows `lyrics_style`. |
 | `execution_provider` | `string` | Preferred ONNX Runtime execution provider. When unset, Apple Silicon and Windows default to WebGPU, Intel Macs and Linux to CPU. WebGPU falls back to CPU if it fails. A saved CoreML preference resets to the platform default. |
 | `available_execution_providers` | `Vec<string>` | Provider choices for the current target. A choice can be present but incompatible with the current host. |
 | `compatible_execution_providers` | `Vec<string>` | Provider choices that the current host can use. CPU is always present. If `execution_provider` is not in this list, the Settings screen marks it and asks the user to switch to CPU. Separation rejects that explicit choice with `execution_provider_unavailable`. |
