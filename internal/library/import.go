@@ -21,6 +21,7 @@ import (
 	"unicode"
 
 	"github.com/thedavidweng/openkara/internal/cache"
+	"github.com/thedavidweng/openkara/internal/legacytext"
 	"github.com/thedavidweng/openkara/internal/lyrics"
 	"github.com/thedavidweng/openkara/internal/model"
 )
@@ -256,7 +257,7 @@ func lyricsSidecarForAudio(audioPath string) (raw, source string, ok bool) {
 		if err != nil {
 			continue
 		}
-		if text := strings.TrimSpace(string(b)); text != "" {
+		if text := strings.TrimSpace(legacytext.File(b)); text != "" {
 			return text, candidate.source, true
 		}
 	}
@@ -697,7 +698,7 @@ func (s *Service) ImportLyricsFiles(ctx context.Context, paths []string) (model.
 			result.Unmatched = append(result.Unmatched, path)
 			continue
 		}
-		raw := string(data[i])
+		raw := legacytext.File(data[i])
 		song := index.match(path, raw)
 		if song == nil {
 			result.Unmatched = append(result.Unmatched, path)

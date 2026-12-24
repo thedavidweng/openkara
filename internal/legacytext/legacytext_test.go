@@ -1,6 +1,10 @@
 package legacytext
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/dhowden/tag"
+)
 
 func latin1(raw string) string {
 	runes := make([]rune, len(raw))
@@ -32,8 +36,16 @@ func TestTag(t *testing.T) {
 		{"plain", "plain"},
 		{"", ""},
 	} {
-		if got := Tag(c.in); got != c.want {
+		if got := Tag(tag.ID3v2_3, c.in); got != c.want {
 			t.Errorf("Tag(%q) = %q, want %q", c.in, got, c.want)
+		}
+	}
+}
+
+func TestTagKeepsFormatsThatAreAlwaysUTF8(t *testing.T) {
+	for _, format := range []tag.Format{tag.VORBIS, tag.MP4} {
+		if got := Tag(format, "Þú"); got != "Þú" {
+			t.Errorf("%s: Tag = %q, want it unchanged", format, got)
 		}
 	}
 }

@@ -65,10 +65,7 @@ func readMetadataReader(r io.ReadSeeker, ext string) (mediaMetadata, error) {
 		m.Format = "bin"
 	}
 	if md, err := tag.ReadFrom(r); err == nil {
-		text := func(value string) string { return value }
-		if strings.HasPrefix(string(md.Format()), "ID3") {
-			text = legacytext.Tag
-		}
+		text := func(value string) string { return legacytext.Tag(md.Format(), value) }
 		m.Title, m.Artist, m.Album = sptr(text(md.Title())), sptr(text(md.Artist())), sptr(text(md.Album()))
 		if pic := md.Picture(); pic != nil {
 			m.CoverArt = pic.Data

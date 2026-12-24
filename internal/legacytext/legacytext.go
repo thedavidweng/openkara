@@ -7,15 +7,20 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/dhowden/tag"
 	"golang.org/x/text/encoding/simplifiedchinese"
 	unicodeenc "golang.org/x/text/encoding/unicode"
 	"golang.org/x/text/transform"
 )
 
-// Tag repairs an ID3 text value. ID3 cannot declare GBK, so taggers stored it (or
+// Tag repairs the text of a tag in the given format. ID3 cannot declare GBK, so taggers stored it (or
 // UTF-8) in the ISO-8859-1 field, and the tag reader returns either one rune
-// per byte or, for ID3v1, the bytes themselves. Real ISO-8859-1 is kept.
-func Tag(value string) string {
+// per byte or, for ID3v1, the bytes themselves. Real ISO-8859-1 is
+// kept, and so are the other formats, which are always UTF-8.
+func Tag(format tag.Format, value string) string {
+	if !strings.HasPrefix(string(format), "ID3") {
+		return value
+	}
 	raw := []byte(value)
 	if utf8.ValidString(value) {
 		raw = raw[:0:0]

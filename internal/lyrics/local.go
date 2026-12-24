@@ -21,7 +21,7 @@ func (s *Service) fetchLocal(song songRow) (string, model.LyricsSource, bool) {
 		metadata, readErr := tag.ReadFrom(file)
 		file.Close()
 		if readErr == nil {
-			if embedded := strings.TrimSpace(legacytext.Tag(metadata.Lyrics())); embedded != "" {
+			if embedded := strings.TrimSpace(legacytext.Tag(metadata.Format(), metadata.Lyrics())); embedded != "" {
 				return embedded, model.LyricsSourceEmbedded, true
 			}
 		}
@@ -86,7 +86,7 @@ func (s *Service) ExtractEmbedded(ctx context.Context, songID string) (model.Lyr
 	if closeErr != nil {
 		return model.LyricsDocument{}, closeErr
 	}
-	raw := strings.TrimSpace(legacytext.Tag(metadata.Lyrics()))
+	raw := strings.TrimSpace(legacytext.Tag(metadata.Format(), metadata.Lyrics()))
 	if raw == "" {
 		return model.LyricsDocument{}, errors.New("no embedded lyrics found")
 	}
