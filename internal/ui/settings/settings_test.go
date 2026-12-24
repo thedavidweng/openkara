@@ -211,6 +211,49 @@ func TestDiscoverRefreshesRegistryWhenShown(t *testing.T) {
 	}
 }
 
+func TestAddedAndRemovedRegistryUpdatesDiscover(t *testing.T) {
+	var server *httptest.Server
+	server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, registryDocument(server.URL))
+	}))
+	defer server.Close()
+	host, err := sourcehost.New(sourcehost.Options{DataRoot: t.TempDir(), HTTP: registryTestHTTP{client: server.Client()}, AllowLoopbackHTTP: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	poster := &settingsPoster{}
+	store := appstate.NewStore(&app.Services{I18n: i18n.Must("en"), SourceHost: host}, poster.post)
+	tester := openSettings(t, store)
+	waitFor := func(what string, done func() bool) {
+		t.Helper()
+		for range 200 {
+			poster.drain()
+			frame(t, tester)
+			if done() {
+				return
+			}
+			time.Sleep(5 * time.Millisecond)
+		}
+		t.Fatalf("%s; texts: %v", what, tester.Texts())
+	}
+	click := func(label string) {
+		t.Helper()
+		if err := tester.Click(label); err != nil {
+			t.Fatalf("click %q: %v", label, err)
+		}
+		frame(t, tester)
+	}
+	click("Online Sources")
+	click("Discover")
+	store.PendingRegistryURL.Set(server.URL + "/registry.json")
+	frame(t, tester)
+	click("Add registry")
+	waitFor("the added registry is not listed", func() bool { return tester.HasText("Test Source") && tester.HasText("Test Registry") })
+	click("Remove registry")
+	click("Remove registry")
+	waitFor("the removed registry is still listed", func() bool { return !tester.HasText("Test Source") && !tester.HasText("Test Registry") })
+}
+
 func TestSettingsWindowHasSixSourceListPages(t *testing.T) {
 	store := testStore(t)
 	tester := openSettings(t, store)

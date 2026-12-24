@@ -52,14 +52,15 @@ func onlineSourcesPage(store *appstate.Store, theme uikit.Theme) {
 		runList(store, tr(store, "settings.streaming.refresh"), store.Services.SourceHost.ListRegistries, registries.Set)
 		runList(store, tr(store, "settings.streaming.refresh"), store.Services.SourceHost.MarketEntries, market.Set)
 	}
-	refresh()
+	// Every change to the sources or registries ends in RefreshStreaming.
+	ui.WatchFunc(store.StreamingSources.Get, func(_, _ []model.StreamingSource) { refresh() }, nil)
 	checkUpdates := func() {
 		if store.Services == nil || store.Services.SourceHost == nil {
 			return
 		}
 		store.Run(tr(store, "settings.streaming.refresh"), func(ctx context.Context) error {
 			_, err := store.Services.SourceHost.RefreshRegistries(ctx)
-			store.Post(func() { store.RefreshStreaming(); refresh() })
+			store.RefreshStreaming()
 			return err
 		})
 	}
@@ -107,7 +108,7 @@ func onlineSourcesPage(store *appstate.Store, theme uikit.Theme) {
 		if tab.Get() == 0 {
 			installedSources(store, theme, checkUpdates, confirming)
 		} else {
-			discoverSources(store, theme, checkUpdates, refresh, registries, market, inputting, confirming)
+			discoverSources(store, theme, checkUpdates, registries, market, inputting, confirming)
 		}
 	})
 	localInputDialog(store, inputting)
@@ -292,7 +293,7 @@ func marketDialogVersion(entry *model.SourceMarketEntry) *model.MarketVersion {
 	return &entry.Versions[0]
 }
 
-func discoverSources(store *appstate.Store, theme uikit.Theme, checkUpdates func(), refresh func(), registries *ui.Signal[[]model.SourceRegistry], market *ui.Signal[[]model.SourceMarketEntry], inputting *ui.Signal[*inputRequest], confirming *ui.Signal[*confirmRequest]) {
+func discoverSources(store *appstate.Store, theme uikit.Theme, checkUpdates func(), registries *ui.Signal[[]model.SourceRegistry], market *ui.Signal[[]model.SourceMarketEntry], inputting *ui.Signal[*inputRequest], confirming *ui.Signal[*confirmRequest]) {
 	installing := ui.NewSignal[*model.SourceMarketEntry](nil)
 	ui.Row().Style(style.Width(style.Fill), style.Align(style.Center)).Children(func() {
 		ui.Text(trd(store, "settings.streaming.trustNotice")).Style(style.FontSize(theme.Type.Caption+1), style.TextColor(theme.TextDim), style.LineHeight(1.25), style.Grow(1))
@@ -330,7 +331,7 @@ func discoverSources(store *appstate.Store, theme uikit.Theme, checkUpdates func
 	ui.Collapsible(tr(store, "settings.streaming.registries.title"), open, func() {
 		registryEditor(store, theme, registries, inputting, confirming)
 	}).Style(style.Width(style.Fill), style.Padding(10, 0, 0, 0))
-	localSourceMarketDialog(store, installing, func() { store.RefreshStreaming(); refresh() })
+	localSourceMarketDialog(store, installing)
 }
 
 func marketRow(store *appstate.Store, theme uikit.Theme, entry model.SourceMarketEntry, installing *ui.Signal[*model.SourceMarketEntry]) {
@@ -425,7 +426,7 @@ func confirmRegistryAdd(store *appstate.Store, confirming *ui.Signal[*confirmReq
 	})
 }
 
-func localSourceMarketDialog(store *appstate.Store, installing *ui.Signal[*model.SourceMarketEntry], installedRefresh func()) {
+func localSourceMarketDialog(store *appstate.Store, installing *ui.Signal[*model.SourceMarketEntry]) {
 	ui.DialogFor(installing, func(entry *model.SourceMarketEntry, panel ui.Element) {
 		title := tr(store, "settings.streaming.market.installTitle", map[string]any{"name": entry.Name})
 		panel.Label(title).Style(style.Width(470), style.MaxWidth(470), style.Padding(18), style.Gap(12), uikit.Dialog)
@@ -462,7 +463,7 @@ func localSourceMarketDialog(store *appstate.Store, installing *ui.Signal[*model
 						return err
 					}
 					return store.Services.SourceHost.SetSourceEnabled(ctx, entry.SourceID, true)
-				}, installedRefresh)
+				}, store.RefreshStreaming)
 			})
 		})
 	})
