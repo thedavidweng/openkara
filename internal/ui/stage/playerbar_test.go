@@ -1,6 +1,7 @@
 package stage
 
 import (
+	"context"
 	"math"
 	"testing"
 
@@ -200,5 +201,53 @@ func TestMicrophonePanelHasALevelForEachPhone(t *testing.T) {
 	tt.Frame()
 	if !tt.HasExactText("75%") || tt.HasExactText("Sam") {
 		t.Errorf("panel did not follow the phones; texts: %v", tt.Texts())
+	}
+}
+
+func TestScrollingOverTheVolumeControlChangesIt(t *testing.T) {
+	store, poster, _ := newAudioStore(t)
+	setPlaying(store, "song-volume", 0, 10000)
+	setVolume := func(volume float32) {
+		snapshot := store.Playback.Peek()
+		snapshot.Volume = volume
+		store.Playback.Set(snapshot)
+	}
+	volumeIs := func(want float32) func() bool {
+		return func() bool { return math.Abs(float64(store.Playback.Peek().Volume-want)) < 0.001 }
+	}
+	setVolume(0.5)
+	// At this width the bar has no slider, only the mute button.
+	tt := ui.NewTester(func() { PlaybackBar(store) }, 700, 150)
+	defer tt.Close()
+	tt.Frame()
+	mute, ok := tt.Find("Mute")
+	if !ok {
+		t.Fatal("mute button missing")
+	}
+	wheel := func(dy float32) { tt.SendScroll(mute.Center(), ui.ScrollEvent{DY: dy}) }
+	wheel(-120)
+	waitForCondition(t, poster, volumeIs(0.55))
+	wheel(40)
+	wheel(40)
+	waitForCondition(t, poster, volumeIs(0.45))
+	tt.Scroll(mute.Center(), 0, -40) // A touchpad's scroll.
+	waitForCondition(t, poster, volumeIs(0.55))
+
+	setVolume(0.0025)
+	tt.Frame()
+	wheel(40)
+	waitForCondition(t, poster, func() bool { return store.Playback.Peek().Volume == 0 })
+}
+
+func TestQuickVolumeChangesEndAtTheLastOne(t *testing.T) {
+	store, poster, engine := newAudioStore(t)
+	for range 200 {
+		for _, volume := range []float32{0.2, 0.4, 0.6, 0.8} {
+			store.SetVolume(volume)
+		}
+		waitForCondition(t, poster, func() bool {
+			snapshot, err := engine.Snapshot(context.Background())
+			return err == nil && snapshot.Volume == 0.8
+		})
 	}
 }

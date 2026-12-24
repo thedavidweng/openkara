@@ -470,14 +470,35 @@ func SoundControls(store *appstate.Store, soundOpen *ui.Signal[bool], width func
 		queuePlaybackButton(store, theme)
 		ui.Show(func() bool { return store.Microphone.Get().Enabled }, func() { microphoneButton(store, theme) })
 		soundPanelTrigger(store, theme, soundOpen, width)
-		masterMuteButton(store, theme, func() { setMasterVolume(store, toggledMuteValue(store.Playback.Peek().Volume, &lastAudible)) })
-		ui.Show(func() bool { return width() >= 760+microphoneButtonRoom(store) }, func() {
-			volume := ui.NewSignal(float64(store.Playback.Peek().Volume))
-			bindSliderToValue(volume, func() float32 { return store.Playback.Get().Volume }, func(v float32) { setMasterVolume(store, v) })
-			audioLevelSlider(theme, theme.Accent, volume, tr(store, "player.volume"), playbackSliderWidth)
+		volume := ui.NewSignal(float64(store.Playback.Peek().Volume))
+		bindSliderToValue(volume, func() float32 { return store.Playback.Get().Volume }, func(v float32) { setMasterVolume(store, v) })
+		controls := ui.Row().Style(style.NoShrink(true), style.Align(style.Center), style.Gap(4))
+		controls.OnScroll(func(ev ui.ScrollEvent) bool {
+			volume.Set(clamp01(volume.Peek() + volumeScroll(ev)))
+			return true
+		})
+		controls.Children(func() {
+			masterMuteButton(store, theme, func() { setMasterVolume(store, toggledMuteValue(store.Playback.Peek().Volume, &lastAudible)) })
+			ui.Show(func() bool { return width() >= 760+microphoneButtonRoom(store) }, func() {
+				audioLevelSlider(theme, theme.Accent, volume, tr(store, "player.volume"), playbackSliderWidth)
+			})
 		})
 	})
 	return root
+}
+
+// volumeScroll is how much a scroll over the volume control raises it. A
+// wheel notch counts once, however many lines the system scrolls for it.
+func volumeScroll(ev ui.ScrollEvent) float64 {
+	switch {
+	case ev.Precise:
+		return -float64(ev.DY) / 400
+	case ev.DY < 0:
+		return 0.05
+	case ev.DY > 0:
+		return -0.05
+	}
+	return 0
 }
 
 // microphoneButtonRoom is how much wider the bar must be to fit the
@@ -625,7 +646,8 @@ func bindSliderToValue(signal *ui.Signal[float64], read func() float32, apply fu
 		}
 	})
 	ui.Watch(func() float64 { return signal.Get() }, func(v, _ float64) {
-		if math.Abs(v-float64(read())) > 0.004 {
+		// The ends apply exactly: a level just above 0 does not read as muted.
+		if math.Abs(v-float64(read())) > 0.004 || (v == 0 || v == 1) && float32(v) != read() {
 			apply(float32(clamp01(v)))
 		}
 	})

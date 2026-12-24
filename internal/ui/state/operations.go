@@ -145,12 +145,25 @@ func (s *Store) ToggleMute() {
 	s.SetVolume(restore)
 }
 
+// SetVolume sets the master volume. Calls run one at a time and skip to the
+// newest volume, so a quick scroll or drag ends where the user left it.
 func (s *Store) SetVolume(volume float32) {
 	if s == nil || s.Services == nil || s.Services.Audio == nil {
 		return
 	}
 	engine := s.Services.Audio
-	s.RunPlayback("Set volume", func(ctx context.Context) (model.PlaybackSnapshot, error) { return engine.SetVolume(ctx, volume) })
+	if s.volumeWanted.Swap(&volume) != nil {
+		return
+	}
+	s.RunPlayback("Set volume", func(ctx context.Context) (model.PlaybackSnapshot, error) {
+		for {
+			wanted := s.volumeWanted.Load()
+			snapshot, err := engine.SetVolume(ctx, *wanted)
+			if s.volumeWanted.CompareAndSwap(wanted, nil) {
+				return snapshot, err
+			}
+		}
+	})
 }
 
 func (s *Store) ChangeTrack(previous bool) {

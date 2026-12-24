@@ -216,6 +216,8 @@ type Store struct {
 	sourceToggleSeq     map[string]uint64
 
 	muteReturnVolumeBits atomic.Uint64
+	// volumeWanted is the volume being set, nil when none is.
+	volumeWanted atomic.Pointer[float32]
 
 	romanMu        sync.Mutex
 	romanSeq       uint64
