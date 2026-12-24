@@ -842,7 +842,8 @@
       "exclusive": "独占模式",
       "exclusiveHint": "使用更短的音频缓冲区。启用时其他应用可能无法访问此设备。",
       "exclusiveFallback": "此设备不支持独占模式，已改用共享模式。",
-      "phoneScan": "用手机相机扫码。两台设备要连同一个 Wi-Fi。",
+      "phoneName": "手机 {{number}}",
+      "phoneScan": "用手机相机扫码。手机和电脑必须在同一局域网内。",
       "phoneCertHint": "浏览器提示连接不私密是正常的，因为 OpenKara 使用自己的证书。点“高级”后继续。",
       "phoneCertShort": "浏览器提示不安全？点“高级”后继续。",
       "phoneNetworkHint": "如果打不开页面，请在防火墙中允许 OpenKara 使用专用网络，或改用手机热点。"
@@ -1033,7 +1034,7 @@
     "phoneRemote": {
       "guestScan": "扫码点歌",
       "guestRequests": "来宾点歌",
-      "guestDescription": "连接同一 Wi-Fi 的来宾可扫描歌词舞台上的二维码，将歌曲添加到队列。",
+      "guestDescription": "同一局域网内的来宾可扫描歌词舞台上的二维码，将歌曲添加到队列。",
       "guestPermission": "来宾权限",
       "guestControlDescription": "开启完全控制后，所有来宾都能立即控制播放和管理队列。",
       "requestsOnly": "仅点歌",

@@ -786,7 +786,8 @@
       "exclusive": "Exclusieve modus",
       "exclusiveHint": "Gebruikt kortere audiobuffers. Andere apps kunnen het apparaat mogelijk niet gebruiken terwijl dit aan staat.",
       "exclusiveFallback": "De exclusieve modus is niet beschikbaar op dit apparaat; de gedeelde modus wordt gebruikt.",
-      "phoneScan": "Scan met de camera van je telefoon. Beide apparaten moeten hetzelfde wifi-netwerk gebruiken.",
+      "phoneName": "Telefoon {{number}}",
+      "phoneScan": "Scan met de camera van je telefoon. De telefoon en de computer moeten op hetzelfde lokale netwerk zitten.",
       "phoneCertHint": "De browserwaarschuwing is normaal omdat OpenKara een eigen certificaat gebruikt. Tik op Geavanceerd en ga verder.",
       "phoneCertShort": "Browserwaarschuwing? Tik op Geavanceerd en ga verder.",
       "phoneNetworkHint": "Als de pagina niet opent, sta OpenKara toe in de firewall voor privénetwerken of gebruik de hotspot van de telefoon."
@@ -989,7 +990,7 @@
     "phoneRemote": {
       "guestScan": "Scan om een nummer aan te vragen",
       "guestRequests": "Verzoeknummers",
-      "guestDescription": "Gasten op je wifi-netwerk kunnen de code op het songtekstscherm scannen om nummers aan de wachtrij toe te voegen.",
+      "guestDescription": "Gasten op hetzelfde lokale netwerk kunnen de code op het songtekstscherm scannen om nummers aan de wachtrij toe te voegen.",
       "guestPermission": "Rechten van gasten",
       "guestControlDescription": "Met volledige bediening kunnen alle gasten meteen het afspelen regelen en de wachtrij beheren.",
       "requestsOnly": "Alleen verzoekjes",

@@ -785,7 +785,8 @@
       "exclusive": "Chế độ độc quyền",
       "exclusiveHint": "Dùng bộ đệm âm thanh ngắn hơn. Các ứng dụng khác có thể mất quyền truy cập thiết bị khi đang bật.",
       "exclusiveFallback": "Chế độ độc quyền không khả dụng trên thiết bị này; đang dùng chế độ chia sẻ.",
-      "phoneScan": "Quét bằng camera điện thoại. Cả hai thiết bị phải dùng cùng một Wi-Fi.",
+      "phoneName": "Điện thoại {{number}}",
+      "phoneScan": "Quét bằng camera điện thoại. Điện thoại và máy tính phải ở trong cùng một mạng cục bộ.",
       "phoneCertHint": "Cảnh báo của trình duyệt là bình thường vì OpenKara dùng chứng chỉ riêng. Nhấn Nâng cao rồi tiếp tục.",
       "phoneCertShort": "Trình duyệt cảnh báo? Nhấn Nâng cao rồi tiếp tục.",
       "phoneNetworkHint": "Nếu trang không mở, hãy cho phép OpenKara qua tường lửa trên mạng riêng hoặc dùng điểm phát sóng của điện thoại."
@@ -986,7 +987,7 @@
     "phoneRemote": {
       "guestScan": "Quét mã để yêu cầu bài hát",
       "guestRequests": "Yêu cầu của khách",
-      "guestDescription": "Khách dùng chung mạng Wi-Fi có thể quét mã trên màn hình lời bài hát để thêm bài vào hàng chờ.",
+      "guestDescription": "Khách trong cùng mạng cục bộ có thể quét mã trên màn hình lời bài hát để thêm bài vào hàng chờ.",
       "guestPermission": "Quyền của khách",
       "guestControlDescription": "Với toàn quyền điều khiển, mọi khách có thể điều khiển phát nhạc và quản lý hàng đợi ngay lập tức.",
       "requestsOnly": "Chỉ yêu cầu bài hát",

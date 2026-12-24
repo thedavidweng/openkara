@@ -101,6 +101,7 @@ type fakeBackend struct {
 	requests  [][3]string
 	pcmRates  []uint32
 	micOff    bool
+	micName   string
 	pcm       [][]float32
 	lyricsDoc model.LyricsDocument
 	nextErr   error
@@ -234,8 +235,11 @@ func (f *fakeBackend) SetMicrophonePopFilter(context.Context, bool) error {
 	f.record("micPop")
 	return nil
 }
-func (f *fakeBackend) OpenMicrophone(rate uint32) (microphoneVoice, error) {
+func (f *fakeBackend) OpenMicrophone(_, name string, rate uint32) (microphoneVoice, error) {
 	f.record("micOpen")
+	f.mu.Lock()
+	f.micName = name
+	f.mu.Unlock()
 	return fakeVoice{backend: f, rate: rate}, nil
 }
 
@@ -636,7 +640,7 @@ func TestMicrophoneWebSocketPCM(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer conn.Close()
-	if err := websocket.Message.Send(conn, `{"type":"hello","version":1,"sampleRate":48000}`); err != nil {
+	if err := websocket.Message.Send(conn, `{"type":"hello","version":1,"sampleRate":48000,"name":" Alex "}`); err != nil {
 		t.Fatal(err)
 	}
 	var ready string
@@ -662,6 +666,9 @@ func TestMicrophoneWebSocketPCM(t *testing.T) {
 	}
 	backend.mu.Lock()
 	defer backend.mu.Unlock()
+	if backend.micName != "Alex" {
+		t.Fatalf("microphone name = %q", backend.micName)
+	}
 	if len(backend.pcmRates) != 1 || backend.pcmRates[0] != 48000 || len(backend.pcm) != 1 || len(backend.pcm[0]) != 3 {
 		t.Fatalf("pcm frames rates=%v frames=%v", backend.pcmRates, backend.pcm)
 	}

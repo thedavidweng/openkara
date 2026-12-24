@@ -785,7 +785,8 @@
       "exclusive": "Mode eksklusif",
       "exclusiveHint": "Menggunakan buffer audio yang lebih pendek. Aplikasi lain mungkin kehilangan akses ke perangkat saat aktif.",
       "exclusiveFallback": "Mode eksklusif tidak tersedia di perangkat ini; mode bersama digunakan.",
-      "phoneScan": "Pindai dengan kamera ponsel. Kedua perangkat harus memakai Wi-Fi yang sama.",
+      "phoneName": "Ponsel {{number}}",
+      "phoneScan": "Pindai dengan kamera ponsel. Ponsel dan komputer harus berada di jaringan lokal yang sama.",
       "phoneCertHint": "Peringatan browser itu wajar karena OpenKara memakai sertifikatnya sendiri. Ketuk Lanjutan, lalu lanjutkan.",
       "phoneCertShort": "Ada peringatan browser? Ketuk Lanjutan, lalu lanjutkan.",
       "phoneNetworkHint": "Jika halaman tidak terbuka, izinkan OpenKara di firewall untuk jaringan pribadi atau gunakan hotspot ponsel."
@@ -986,7 +987,7 @@
     "phoneRemote": {
       "guestScan": "Pindai untuk meminta lagu",
       "guestRequests": "Permintaan tamu",
-      "guestDescription": "Tamu di jaringan Wi-Fi yang sama dapat memindai kode di layar lirik untuk menambahkan lagu ke antrean.",
+      "guestDescription": "Tamu di jaringan lokal yang sama dapat memindai kode di layar lirik untuk menambahkan lagu ke antrean.",
       "guestPermission": "Izin tamu",
       "guestControlDescription": "Dengan kontrol penuh, semua tamu bisa langsung mengontrol pemutaran dan mengelola antrean.",
       "requestsOnly": "Hanya permintaan",

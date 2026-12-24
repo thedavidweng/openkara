@@ -179,3 +179,26 @@ func TestMicrophoneButtonShowsWhileAMicrophoneIsOn(t *testing.T) {
 		}
 	}
 }
+
+func TestMicrophonePanelHasALevelForEachPhone(t *testing.T) {
+	store, _, _ := newAudioStore(t)
+	tt := ui.NewTester(func() { PlaybackBar(store) }, 1100, 500)
+	defer tt.Close()
+	phones := []model.MicrophonePhone{{Slot: 0, Name: "Alex", Level: 1}, {Slot: 1, Level: 0.5}, {Slot: 2, Name: "Alex", Level: 1.5}, {Slot: 3, Name: "Sam", Level: 2}}
+	store.Microphone.Set(model.MicrophoneState{Enabled: true, Gain: 3, Reverb: 0.3, Phones: phones})
+	tt.Frame()
+	if err := tt.Click("Microphone"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	for _, want := range []string{"Alex", "100%", "Phone 2", "50%", "150%", "Sam", "200%"} {
+		if !tt.HasExactText(want) {
+			t.Errorf("microphone panel does not show %q; texts: %v", want, tt.Texts())
+		}
+	}
+	store.Microphone.Set(model.MicrophoneState{Enabled: true, Gain: 3, Reverb: 0.3, Phones: []model.MicrophonePhone{{Slot: 1, Level: 0.75}}})
+	tt.Frame()
+	if !tt.HasExactText("75%") || tt.HasExactText("Sam") {
+		t.Errorf("panel did not follow the phones; texts: %v", tt.Texts())
+	}
+}

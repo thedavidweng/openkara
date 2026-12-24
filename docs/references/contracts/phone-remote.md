@@ -148,7 +148,9 @@ The host chooses one mode for all guests: `off`, `ask`, or `allow`. `GET api/mic
 
 In `ask` mode, `api/mic/request` shows the host a card with Allow and Don't Allow. The answer holds for that guest session until the host ends the guest session or changes the mode. At most 20 guests can wait at once.
 
-Four phones, trusted and guest together, can sing at once, beside the computer's own microphone. One more receives `busy`. A phone's microphone lasts as long as its socket: it opens when the socket is ready and closes with it. The socket closes when the host withdraws the permission, with `off` when the host turns the microphones off, or after 5 seconds without sound data. Each voice has its own jitter margin and its own howl protection; mic level and reverb are shared.
+Four phones, trusted and guest together, can sing at once, beside the computer's own microphone. One more receives `busy`. A phone's microphone lasts as long as its socket: it opens when the socket is ready and closes with it. The socket closes when the host withdraws the permission, with `off` when the host turns the microphones off, or after 5 seconds without sound data. Each voice has its own jitter margin and its own howl protection; reverb is shared.
+
+The `hello` message is `{"type": "hello", "version": 1, "sampleRate": 48000, "name": "Alex"}`. The optional `name`, at most 64 characters, labels the phone's volume slider on the desktop; without one the slider shows the phone's number. The host sets each phone's level from 0 to 200% of the shared mic level. A session keeps its level until OpenKara quits, so a phone that reconnects sounds the same.
 
 Microphone sound that arrives late is dropped, never queued: the phone stops sending while more than about 40 ms waits in its socket, and the desktop skips anything beyond its jitter margin. The margin starts at 6 ms, grows to at most 60 ms after dropouts, and shrinks again within seconds.
 

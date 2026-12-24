@@ -31,12 +31,22 @@ type micVoice struct {
 	mixer *micMixer
 }
 
+// phoneSinger is who sings into a phone voice. The key recognizes the phone
+// when it comes back.
+type phoneSinger struct {
+	key, name string
+}
+
 // MicMonitor owns local microphone capture, the voices of singing phones, and
 // the low-latency monitor render stream they share. Its samples go only to that output stream: never to the
 // backing-track decoder, recordings, stems, or the PCM tap used by AirPlay.
 type MicMonitor struct {
 	local  micVoice
 	phones [MaxPhoneVoices]micVoice
+
+	singers [MaxPhoneVoices]phoneSinger
+	// phoneLevels keeps the level of each phone key until OpenKara quits.
+	phoneLevels map[string]float32
 
 	openInput  func(deviceID string, exclusive bool, push func([]float32)) (micInputHandle, int, string, error)
 	openOutput func(render func([]float32), exclusive bool) (micOutputHandle, error)
@@ -64,7 +74,7 @@ type MicMonitor struct {
 }
 
 func NewMicMonitor() *MicMonitor {
-	m := &MicMonitor{openInput: openMicInput, openOutput: openMicOutput, gain: 1, reverb: 0.3, popFilter: true, done: make(chan struct{})}
+	m := &MicMonitor{openInput: openMicInput, openOutput: openMicOutput, gain: 1, reverb: 0.3, popFilter: true, phoneLevels: map[string]float32{}, done: make(chan struct{})}
 	for voice := range m.voices() {
 		*voice = micVoice{bus: newMicBus(), mixer: newMicMixer(micMonitorSampleRate)}
 	}
@@ -161,8 +171,9 @@ func (m *MicMonitor) SetEnabled(ctx context.Context, enabled bool) (model.Microp
 	return m.snapshotLocked(), nil
 }
 
-// OpenPhone adds a singing phone that sends mono samples at sampleRate.
-func (m *MicMonitor) OpenPhone(sampleRate uint32) (*PhoneVoice, error) {
+// OpenPhone adds a singing phone that sends mono samples at sampleRate. A phone
+// that sang before under the same key gets its level back.
+func (m *MicMonitor) OpenPhone(key, name string, sampleRate uint32) (*PhoneVoice, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	for i := range m.phones {
@@ -176,6 +187,8 @@ func (m *MicMonitor) OpenPhone(sampleRate uint32) (*PhoneVoice, error) {
 			m.closeIdleStreamsLocked()
 			return nil, err
 		}
+		m.singers[i] = phoneSinger{key: key, name: name}
+		m.applyGainLocked()
 		return voice, nil
 	}
 	return nil, errPhoneVoicesTaken
@@ -222,10 +235,31 @@ func (m *MicMonitor) SetGain(gain float32) model.MicrophoneState {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.gain = min(MaxMicGain, max(0, gain))
-	for voice := range m.voices() {
-		voice.bus.setGain(m.gain)
-	}
+	m.applyGainLocked()
 	return m.snapshotLocked()
+}
+
+// SetPhoneLevel sets how loud the phone in slot is beside the other singers.
+func (m *MicMonitor) SetPhoneLevel(slot int, level float32) model.MicrophoneState {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.phoneLevels[m.singers[slot].key] = min(MaxPhoneLevel, max(0, level))
+	m.applyGainLocked()
+	return m.snapshotLocked()
+}
+
+func (m *MicMonitor) applyGainLocked() {
+	m.local.bus.setGain(m.gain)
+	for i := range m.phones {
+		m.phones[i].bus.setGain(m.gain * m.phoneLevelLocked(i))
+	}
+}
+
+func (m *MicMonitor) phoneLevelLocked(slot int) float32 {
+	if level, set := m.phoneLevels[m.singers[slot].key]; set {
+		return level
+	}
+	return 1
 }
 
 func (m *MicMonitor) SetReverb(amount float32) model.MicrophoneState {
@@ -278,6 +312,12 @@ func (m *MicMonitor) Level() float32 {
 
 func (m *MicMonitor) snapshotLocked() model.MicrophoneState {
 	devices := listMicInputDevices()
+	var phones []model.MicrophonePhone
+	for i := range m.phones {
+		if m.phones[i].bus.owner.Load() != 0 {
+			phones = append(phones, model.MicrophonePhone{Slot: i, Name: m.singers[i].name, Level: m.phoneLevelLocked(i)})
+		}
+	}
 	return model.MicrophoneState{
 		Supported:         micCaptureSupported(),
 		Permission:        microphonePermission(),
@@ -291,6 +331,7 @@ func (m *MicMonitor) snapshotLocked() model.MicrophoneState {
 		PopFilter:         m.popFilter,
 		Exclusive:         m.exclusive,
 		ExclusiveFallback: m.exclusiveFallback,
+		Phones:            phones,
 		Error:             m.err,
 	}
 }
