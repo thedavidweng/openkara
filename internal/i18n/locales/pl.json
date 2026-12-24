@@ -1392,7 +1392,7 @@
     "mic": {
       "keepOpen": "Podczas śpiewania nie zamykaj tej strony i nie wygaszaj ekranu.",
       "message": {
-        "busy": "Inny telefon jest już mikrofonem.",
+        "busy": "Wszystkie mikrofony są zajęte. Spróbuj ponownie, gdy ktoś skończy śpiewać.",
         "connecting": "Łączenie…",
         "denied": "Odmówiono dostępu do mikrofonu. Zezwól na niego w ustawieniach przeglądarki.",
         "format": "OpenKara nie zaakceptował tej strony. Odśwież ją.",

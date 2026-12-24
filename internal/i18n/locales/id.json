@@ -1374,7 +1374,7 @@
     "mic": {
       "keepOpen": "Biarkan halaman ini terbuka dan layar menyala saat bernyanyi.",
       "message": {
-        "busy": "Ponsel lain sudah menjadi mikrofon.",
+        "busy": "Semua mikrofon sedang dipakai. Coba lagi saat ada yang selesai bernyanyi.",
         "connecting": "Menyambungkan…",
         "denied": "Akses mikrofon ditolak. Izinkan di pengaturan browser.",
         "format": "OpenKara tidak menerima halaman ini. Muat ulang.",

@@ -1380,7 +1380,7 @@
     "mic": {
       "keepOpen": "Houd deze pagina open en het scherm aan terwijl je zingt.",
       "message": {
-        "busy": "Een andere telefoon is al de microfoon.",
+        "busy": "Alle microfoons zijn bezet. Probeer het opnieuw als iemand stopt met zingen.",
         "connecting": "Verbinden…",
         "denied": "Toegang tot de microfoon geweigerd. Sta het toe in de browserinstellingen.",
         "format": "OpenKara accepteerde deze pagina niet. Laad haar opnieuw.",

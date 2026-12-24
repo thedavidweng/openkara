@@ -1380,7 +1380,7 @@
     "mic": {
       "keepOpen": "Şarkı söylerken bu sayfayı açık ve ekranı açık tutun.",
       "message": {
-        "busy": "Başka bir telefon zaten mikrofon olarak kullanılıyor.",
+        "busy": "Tüm mikrofonlar dolu. Biri şarkıyı bitirince yeniden dene.",
         "connecting": "Bağlanıyor…",
         "denied": "Mikrofon erişimi reddedildi. Tarayıcı ayarlarından izin verin.",
         "format": "OpenKara bu sayfayı kabul etmedi. Yeniden yükleyin.",

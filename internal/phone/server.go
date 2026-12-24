@@ -14,7 +14,6 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"github.com/thedavidweng/openkara/internal/audio"
@@ -25,17 +24,18 @@ import (
 )
 
 const (
-	sessionCookie   = "openkara_phone"
-	guestCookie     = "openkara_guest"
-	guestPath       = "/guest/"
-	maxJSONBytes    = 16 * 1024
-	maxSearchRunes  = 200
-	maxSongIDBytes  = 128
-	maxSingerRunes  = 64
-	sseInterval     = 500 * time.Millisecond
-	helloTimeout    = 5 * time.Second
-	controlHeader   = "X-OpenKara-Phone"
-	controlHeaderIn = "1"
+	sessionCookie     = "openkara_phone"
+	guestCookie       = "openkara_guest"
+	guestPath         = "/guest/"
+	maxJSONBytes      = 16 * 1024
+	maxSearchRunes    = 200
+	maxSongIDBytes    = 128
+	maxSingerRunes    = 64
+	sseInterval       = 500 * time.Millisecond
+	helloTimeout      = 5 * time.Second
+	micSilenceTimeout = 5 * time.Second
+	controlHeader     = "X-OpenKara-Phone"
+	controlHeaderIn   = "1"
 )
 
 // A pairing owns its own credential, browser sessions, and state streams.
@@ -90,11 +90,10 @@ type phoneServer struct {
 	broadcasterStop chan struct{}
 	broadcasterWG   sync.WaitGroup
 	refresh         chan struct{}
-	micConn         *websocket.Conn
+	micConns        []*websocket.Conn
 
 	sseInterval time.Duration
 	lyricsCache *derivedLyricsCache
-	micActive   atomic.Bool
 	closed      chan struct{}
 	closeOnce   sync.Once
 	limiter     *rateLimiter
@@ -134,9 +133,9 @@ func (s *phoneServer) setToken(p *pairing, token string) {
 		p.code = randomCode()
 	}
 	s.stopBroadcasterIfIdleLocked()
-	conn := s.revokedMicLocked()
+	revoked := s.revokedMicsLocked()
 	s.mu.Unlock()
-	if conn != nil {
+	for _, conn := range revoked {
 		_ = conn.Close()
 	}
 }
@@ -154,7 +153,9 @@ func (s *phoneServer) clientCount() int {
 }
 
 func (s *phoneServer) micConnected() bool {
-	return s.micActive.Load()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return len(s.micConns) > 0
 }
 
 func (s *phoneServer) close() {
@@ -164,9 +165,9 @@ func (s *phoneServer) close() {
 		s.stopBroadcasterLocked()
 		s.trusted.reset("")
 		s.guest.reset("")
-		conn := s.micConn
+		conns := slices.Clone(s.micConns)
 		s.mu.Unlock()
-		if conn != nil {
+		for _, conn := range conns {
 			_ = conn.Close()
 		}
 		s.broadcasterWG.Wait()
@@ -885,7 +886,6 @@ func (s *phoneServer) handleLyricsOffset(w http.ResponseWriter, r *http.Request)
 
 func (s *phoneServer) handleMicControl(w http.ResponseWriter, r *http.Request) {
 	var payload struct {
-		Enabled   *bool    `json:"enabled"`
 		Gain      *float32 `json:"gain"`
 		Reverb    *float32 `json:"reverb"`
 		PopFilter *bool    `json:"popFilter"`
@@ -900,12 +900,6 @@ func (s *phoneServer) handleMicControl(w http.ResponseWriter, r *http.Request) {
 	}
 	if !s.authorizeAction(w, r, true) {
 		return
-	}
-	if payload.Enabled != nil {
-		if err := s.backend.SetMicrophoneEnabled(r.Context(), *payload.Enabled); err != nil {
-			writeError(w, http.StatusBadGateway, "action", err)
-			return
-		}
 	}
 	if payload.Gain != nil || payload.Reverb != nil {
 		state := s.backend.MicrophoneState(r.Context())
@@ -981,7 +975,7 @@ func (s *phoneServer) handleMicSocket(w http.ResponseWriter, r *http.Request) {
 	server.ServeHTTP(w, r)
 }
 
-// claimMic makes conn the microphone, or returns why it cannot. The session is
+// claimMic makes conn one of the microphones, or returns why it cannot. The session is
 // checked again under the lock that setToken holds, so a phone revoked while
 // still saying hello cannot take the microphone.
 func (s *phoneServer) claimMic(conn *websocket.Conn) string {
@@ -994,11 +988,11 @@ func (s *phoneServer) claimMic(conn *websocket.Conn) string {
 		s.mu.Unlock()
 		return "forbidden"
 	}
-	if !s.micActive.CompareAndSwap(false, true) {
+	if len(s.micConns) >= audio.MaxPhoneVoices {
 		s.mu.Unlock()
 		return "busy"
 	}
-	s.micConn = conn
+	s.micConns = append(s.micConns, conn)
 	s.mu.Unlock()
 	if s.notify != nil {
 		s.notify()
@@ -1008,11 +1002,8 @@ func (s *phoneServer) claimMic(conn *websocket.Conn) string {
 
 func (s *phoneServer) releaseMic(conn *websocket.Conn) {
 	s.mu.Lock()
-	if s.micConn == conn {
-		s.micConn = nil
-	}
+	s.micConns = slices.DeleteFunc(s.micConns, func(c *websocket.Conn) bool { return c == conn })
 	s.mu.Unlock()
-	s.micActive.Store(false)
 	if s.notify != nil {
 		s.notify()
 	}
@@ -1048,19 +1039,19 @@ func (s *phoneServer) runMicSocket(conn *websocket.Conn) {
 		return
 	}
 	defer s.releaseMic(conn)
-	if isGuestRequest(conn.Request()) {
-		// Guests cannot reach the microphone switch, so it follows their socket.
-		if err := s.backend.SetMicrophoneEnabled(context.Background(), true); err != nil {
-			sendSocketError(conn, "off")
-			return
-		}
-		defer func() { _ = s.backend.SetMicrophoneEnabled(context.Background(), false) }()
+	voice, err := s.backend.OpenMicrophone(hello.SampleRate)
+	if err != nil {
+		sendSocketError(conn, "off")
+		return
 	}
-	_ = conn.SetReadDeadline(time.Time{})
+	defer voice.Close()
 	if err := websocket.Message.Send(conn, `{"type":"ready"}`); err != nil {
 		return
 	}
 	for {
+		// A singing phone never pauses. One that left the network must not keep
+		// a microphone.
+		_ = conn.SetReadDeadline(time.Now().Add(micSilenceTimeout))
 		var frame socketFrame
 		if err := frameCodec.Receive(conn, &frame); err != nil {
 			return
@@ -1073,7 +1064,10 @@ func (s *phoneServer) runMicSocket(conn *websocket.Conn) {
 		if frame.payloadType != websocket.BinaryFrame || len(frame.data) == 0 || len(frame.data) > maxPCMFrameBytes {
 			continue
 		}
-		s.backend.FeedMicrophonePCM(hello.SampleRate, decodePCM16LE(frame.data))
+		if !voice.Feed(decodePCM16LE(frame.data)) {
+			sendSocketError(conn, "off")
+			return
+		}
 	}
 }
 

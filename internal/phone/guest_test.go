@@ -182,7 +182,7 @@ func TestGuestCannotControlPlaybackOrChangeExistingQueue(t *testing.T) {
 		{"player", `{"action":"tempo","rate":1.2}`},
 		{"player", `{"action":"stems","vocals":0.4,"accompaniment":0.8}`},
 		{"lyrics/offset", `{"deltaMs":500}`},
-		{"mic/control", `{"enabled":true}`},
+		{"mic/control", `{"gain":1}`},
 	} {
 		response, err := postJSON(client, base+"api/"+action.route, nil, action.payload, true)
 		if err != nil {

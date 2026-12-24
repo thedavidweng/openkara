@@ -1528,7 +1528,7 @@
 
   // Microphone
 
-  function stopSinging(message = "stopped", failed = false, disableMonitor = true) {
+  function stopSinging(message = "stopped", failed = false) {
     const current = micSession;
     micSession = null;
     localPeak = 0;
@@ -1544,7 +1544,6 @@
       void current.context?.close();
       void current.wakeLock?.release();
     }
-    if (disableMonitor && !guestPage) post("api/mic/control", { enabled: false }).catch(() => undefined);
     renderMic();
   }
 
@@ -1582,11 +1581,11 @@
         micFailed = false;
         renderMic();
       } else if (message.type === "error") {
-        stopSinging(message.reason || "lost", true, false);
+        stopSinging(message.reason || "lost", true);
       }
     };
     socket.onclose = () => {
-      if (micSession === current) stopSinging("lost", true, false);
+      if (micSession === current) stopSinging("lost", true);
     };
     current.capture.port.onmessage = (event) => {
       localPeak = Math.max(localPeak, event.data.peak || 0);
@@ -1615,18 +1614,6 @@
       micPhase = "idle";
       micMessage = error instanceof DOMException && error.name === "NotAllowedError" ? "denied" : "noMic";
       micFailed = true;
-      renderMic();
-      return;
-    }
-    try {
-      if (!guestPage) await post("api/mic/control", { enabled: true });
-    } catch (error) {
-      audio.stream.getTracks().forEach((track) => track.stop());
-      void audio.context.close();
-      micPhase = "idle";
-      micMessage = "off";
-      micFailed = true;
-      showBanner(t("phone.failed", { message: error.message }), true);
       renderMic();
       return;
     }

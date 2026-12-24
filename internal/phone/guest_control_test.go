@@ -89,7 +89,7 @@ func TestGuestFullControlGrantsTransportWithoutTrustedControls(t *testing.T) {
 	} {
 		checkPhoneAction(t, client, base+"api/player", action, http.StatusForbidden)
 	}
-	checkPhoneAction(t, client, base+"api/mic/control", `{"enabled":true}`, http.StatusForbidden)
+	checkPhoneAction(t, client, base+"api/mic/control", `{"gain":1}`, http.StatusForbidden)
 	checkPhoneAction(t, client, base+"api/lyrics/offset", `{"deltaMs":500}`, http.StatusForbidden)
 	response, err := client.Get(base + "ws/mic")
 	if err != nil || response.StatusCode != http.StatusForbidden {

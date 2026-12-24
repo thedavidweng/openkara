@@ -44,7 +44,7 @@ func (m *micMixer) mixInto(bus *micBus, output []float32, channels int) {
 		m.restart()
 	}
 	inputRate := int(bus.inputRate.Load())
-	if !bus.enabled.Load() || inputRate == 0 || channels == 0 || m.outputRate == 0 {
+	if inputRate == 0 || channels == 0 || m.outputRate == 0 {
 		if m.active {
 			m.restart()
 			m.active = false

@@ -116,7 +116,7 @@ JSON mutation bodies are limited to 16 KiB. They must contain one object and unk
 - `api/queue`: `action` is `play`, `remove`, or `move`; `id` is required. `delta` is used by `move` and must be in `[-1000, 1000]`.
 - `api/player`: trusted actions are `toggle`, `next`, `seek`, `volume`, `pitch`, `tempo`, and `stems`. `seek` requires `ms` up to 24 hours. `volume` requires `level` in `[0, 1]`. `pitch` requires `semitones` in `[-6, 6]`. `tempo` requires `rate` in `[0.5, 1.5]`. `stems` requires `vocals` and `accompaniment` in `[0, 1]`. The mixer actions `volume` and `stems`, and the pitch and tempo actions, stay trusted-only for guests in both permission modes.
 - `api/lyrics/offset`: `songId` may be empty for the current song, `deltaMs` must be in `[-10000, 10000]`, and `reset` writes an offset of zero.
-- `api/mic/control`: optional fields are `enabled`, `gain`, `reverb`, and `popFilter`. `gain` must be in `[0, 4]` and `reverb` in `[0, 1]`.
+- `api/mic/control`: optional fields are `gain`, `reverb`, and `popFilter`. `gain` must be in `[0, 4]` and `reverb` in `[0, 1]`.
 
 ## Online sources
 
@@ -148,7 +148,7 @@ The host chooses one mode for all guests: `off`, `ask`, or `allow`. `GET api/mic
 
 In `ask` mode, `api/mic/request` shows the host a card with Allow and Don't Allow. The answer holds for that guest session until the host ends the guest session or changes the mode. At most 20 guests can wait at once.
 
-Only one phone sings at a time; a second one receives `busy`. Microphone monitoring turns on when a guest's socket is ready and off when it closes, because guests cannot reach `api/mic/control`. The socket closes when the host withdraws the permission.
+Four phones, trusted and guest together, can sing at once, beside the computer's own microphone. One more receives `busy`. A phone's microphone lasts as long as its socket: it opens when the socket is ready and closes with it. The socket closes when the host withdraws the permission, with `off` when the host turns the microphones off, or after 5 seconds without sound data. Each voice has its own jitter margin and its own howl protection; mic level and reverb are shared.
 
 Microphone sound that arrives late is dropped, never queued: the phone stops sending while more than about 40 ms waits in its socket, and the desktop skips anything beyond its jitter margin. The margin starts at 6 ms, grows to at most 60 ms after dropouts, and shrinks again within seconds.
 
@@ -231,14 +231,14 @@ New QR code in Settings replaces the trusted token and drops every trusted sessi
 | `rotation.active` | boolean | `true` when rotation is active, singers are configured, or any queue entry has a singer |
 | `rotation.singers` | array or null | Singer names. Null when the backend does not provide a list. |
 | `microphone` | object | Trusted-only microphone state. This field is omitted for guests. |
-| `microphone.enabled` | boolean | Whether microphone monitoring is enabled |
+| `microphone.enabled` | boolean | Whether the computer's microphone or a phone is on |
 | `microphone.running` | boolean | Whether the monitor is running |
 | `microphone.gain` | number | Microphone gain in `[0, 4]`, on top of a fixed +14 dB for phone microphones. Gain, reverb, and the pop filter set here are saved as the desktop settings. |
 | `microphone.reverb` | number | Reverb amount in `[0, 1]` |
 | `microphone.popFilter` | boolean | Whether the pop filter is enabled |
 | `microphone.level` | number | Current input level in `[0, 1]` |
 | `microphone.error` | string | Optional microphone error code. Omitted when empty. |
-| `micActive` | boolean | Whether a trusted phone microphone WebSocket is active. Always `false` for guests. |
+| `micActive` | boolean | Whether any phone is singing. Always `false` for guests. |
 | `requests` | array | Requests being prepared, oldest first. Every phone sees them |
 | `requests[].id` | string | Request identifier |
 | `requests[].title`, `requests[].artist` | string | From the catalog |

@@ -43,7 +43,6 @@ func TestMicRingPushPopSkipClearAndWrap(t *testing.T) {
 
 func micTestBus(rate int, latency micLatency) (*micBus, uint64) {
 	bus := newMicBus()
-	bus.setEnabled(true)
 	bus.setReverb(0)
 	bus.popFilter.Store(false)
 	owner := bus.attachInput(uint32(rate), latency)
@@ -58,10 +57,11 @@ func constantSamples(value float32, count int) []float32 {
 	return samples
 }
 
-func TestMicMixerDisabledLeavesMusicUntouched(t *testing.T) {
+func TestMicMixerWithoutASingerLeavesMusicUntouched(t *testing.T) {
 	bus := newMicBus()
 	owner := bus.attachInput(48000, micLatencyWired)
 	bus.pushInput(owner, constantSamples(0.5, 4800))
+	bus.detachInput(owner)
 	mixer := newMicMixer(48000)
 	output := constantSamples(0.1, 256)
 	mixer.mixInto(bus, output, 2)

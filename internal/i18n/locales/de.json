@@ -1380,7 +1380,7 @@
     "mic": {
       "keepOpen": "Lass diese Seite beim Singen geöffnet und den Bildschirm an.",
       "message": {
-        "busy": "Ein anderes Handy ist bereits das Mikrofon.",
+        "busy": "Alle Mikrofone sind belegt. Versuche es erneut, wenn jemand aufhört zu singen.",
         "connecting": "Verbinde…",
         "denied": "Mikrofonzugriff verweigert. Erlaube ihn in den Browsereinstellungen.",
         "format": "OpenKara hat diese Seite nicht akzeptiert. Lade sie neu.",

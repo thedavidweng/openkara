@@ -49,10 +49,9 @@ type Backend interface {
 	AdjustLyricsOffset(context.Context, string, int64, bool) error
 	MicrophoneState(context.Context) model.MicrophoneState
 	MicrophoneLevel(context.Context) float32
-	SetMicrophoneEnabled(context.Context, bool) error
 	SetMicrophoneLevels(context.Context, float32, float32) error
 	SetMicrophonePopFilter(context.Context, bool) error
-	FeedMicrophonePCM(uint32, []float32)
+	OpenMicrophone(sampleRate uint32) (microphoneVoice, error)
 }
 
 type appBackend struct {
@@ -256,12 +255,6 @@ func (b *appBackend) AdjustLyricsOffset(ctx context.Context, songID string, delt
 func (b *appBackend) MicrophoneState(context.Context) model.MicrophoneState { return b.mic.State() }
 func (b *appBackend) MicrophoneLevel(context.Context) float32               { return b.mic.Level() }
 
-func (b *appBackend) SetMicrophoneEnabled(_ context.Context, enabled bool) error {
-	_, err := b.mic.SetExternalEnabled(enabled)
-	b.mic.PhoneChanged()
-	return err
-}
-
 func (b *appBackend) SetMicrophoneLevels(_ context.Context, gain, reverb float32) error {
 	b.mic.SetGain(gain)
 	b.mic.SetReverb(reverb)
@@ -279,11 +272,37 @@ func (b *appBackend) SetMicrophonePopFilter(_ context.Context, enabled bool) err
 // far quieter than the music it is sung over.
 const phoneMicMakeup = 5
 
-func (b *appBackend) FeedMicrophonePCM(sampleRate uint32, samples []float32) {
+// microphoneVoice is one singing phone. Feed reports false once the host turned
+// the microphones off.
+type microphoneVoice interface {
+	Feed(samples []float32) bool
+	Close()
+}
+
+type phoneVoice struct {
+	*audio.PhoneVoice
+	mic *audio.MicMonitor
+}
+
+func (b *appBackend) OpenMicrophone(sampleRate uint32) (microphoneVoice, error) {
+	voice, err := b.mic.OpenPhone(sampleRate)
+	if err != nil {
+		return nil, err
+	}
+	b.mic.PhoneChanged()
+	return phoneVoice{PhoneVoice: voice, mic: b.mic}, nil
+}
+
+func (v phoneVoice) Feed(samples []float32) bool {
 	for i := range samples {
 		samples[i] *= phoneMicMakeup
 	}
-	b.mic.FeedExternalPCM(sampleRate, samples)
+	return v.PhoneVoice.Feed(samples)
+}
+
+func (v phoneVoice) Close() {
+	v.PhoneVoice.Close()
+	v.mic.PhoneChanged()
 }
 
 func validID(id string, maximum int) bool {
