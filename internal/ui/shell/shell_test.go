@@ -263,12 +263,8 @@ func shortcutAudioStore(t *testing.T) (*appstate.Store, *shellPoster, *audio.Eng
 }
 
 func findAccessTextRect(tester *ui.Tester, label string) (ui.Rect, bool) {
-	for _, node := range tester.Access().Nodes {
-		if node.Role == ui.RoleText && node.Label == label {
-			return ui.Rect{X: float32(node.Bounds.X), Y: float32(node.Bounds.Y), W: float32(node.Bounds.W), H: float32(node.Bounds.H)}, true
-		}
-	}
-	return ui.Rect{}, false
+	node, ok := tester.AccessByRole(ui.RoleText, label)
+	return node.Bounds, ok
 }
 
 func seedSongs(store *appstate.Store) {
@@ -688,18 +684,11 @@ func TestSidebarShortWindowCollapsesSongListAroundOnlineSources(t *testing.T) {
 	tester := ui.NewTester(func() { Sidebar(store) }, 360, height)
 	defer tester.Close()
 	tester.Frame()
-	var listY, listHeight float64
-	foundList := false
-	for i := range tester.Access().Nodes {
-		node := &tester.Access().Nodes[i]
-		if node.Role == ui.RoleList {
-			listY, listHeight, foundList = float64(node.Bounds.Y), float64(node.Bounds.H), true
-			break
-		}
-	}
-	if !foundList {
+	list, ok := tester.AccessByRole(ui.RoleList, "")
+	if !ok {
 		t.Fatal("sidebar song list is missing")
 	}
+	listY, listHeight := list.UnclippedBounds.Y, list.UnclippedBounds.H
 	if listHeight >= 3*59 {
 		t.Fatalf("song list did not collapse around the fixed navigation sections: height=%v", listHeight)
 	}

@@ -267,7 +267,7 @@ func TestCenteredWordRomanColumnsExpandWideRomans(t *testing.T) {
 				for i := range line.Words {
 					views = append(views, lyricWordRomanColumn(theme, lyricVoice{}, line.Words[i:i+1], &romans[i], func() lyricLineVisualState { return lyricLineFuture }, lyricsViewKey{}, 32, 19))
 				}
-			}).Style(style.Width(style.Fill), style.TextAlign(style.Center), karaokeTextAttrs(32))
+			}).Style(style.Width(style.Fill), style.TextAlign(style.Center), romanColumnsTextAttrs(32))
 		})
 	}, 500, 100)
 	defer tester.Close()
@@ -277,7 +277,7 @@ func TestCenteredWordRomanColumnsExpandWideRomans(t *testing.T) {
 	}
 	noRoman := views[1].roman.Bounds()
 	monoRoman := views[2].roman.Bounds()
-	if noRoman.X+noRoman.W > monoRoman.X+0.5 {
+	if noRoman.X+noRoman.W > monoRoman.X+0.01 {
 		t.Fatalf("wide romans overlap: no=%+v monogatari=%+v", noRoman, monoRoman)
 	}
 	monoGlyph := views[2].glyph.Bounds()
