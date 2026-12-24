@@ -53,3 +53,12 @@ func TestLocalRegistryInstallsWithoutOpeningLoopbackToSources(t *testing.T) {
 		}
 	}
 }
+
+func TestSourceBuildsOfOneVersionUpdateInOrder(t *testing.T) {
+	ascending := []string{"1.0.0", "1.0.1-dev.9", "1.0.1-dev.10", "1.0.1", "1.0.10"}
+	for i := 1; i < len(ascending); i++ {
+		if compareVersions(ascending[i], ascending[i-1]) <= 0 {
+			t.Errorf("%s must update %s", ascending[i], ascending[i-1])
+		}
+	}
+}

@@ -6,11 +6,10 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strconv"
-	"strings"
 	"time"
 
 	"github.com/thedavidweng/openkara/internal/model"
+	"golang.org/x/mod/semver"
 )
 
 func (h *Host) statePath() string { return filepath.Join(h.dataRoot, "state.json") }
@@ -106,27 +105,7 @@ func uniqueValues[T comparable](values []T) bool {
 	return true
 }
 
-func parseVersion(version string) [3]int {
-	var out [3]int
-	parts := strings.Split(strings.SplitN(version, "-", 2)[0], ".")
-	for i := 0; i < len(parts) && i < 3; i++ {
-		out[i], _ = strconv.Atoi(parts[i])
-	}
-	return out
-}
-
-func compareVersions(a, b string) int {
-	av, bv := parseVersion(a), parseVersion(b)
-	for i := 0; i < 3; i++ {
-		if av[i] != bv[i] {
-			if av[i] < bv[i] {
-				return -1
-			}
-			return 1
-		}
-	}
-	return 0
-}
+func compareVersions(a, b string) int { return semver.Compare("v"+a, "v"+b) }
 
 func versionSupported(version registryVersion) bool {
 	return protocolSupported(version.ProtocolMajors) && compareVersions(hostVersion, version.MinimumHostVersion) >= 0
