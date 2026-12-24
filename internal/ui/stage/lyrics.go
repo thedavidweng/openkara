@@ -632,6 +632,13 @@ func lyricWordRomanColumn(theme uikit.Theme, voice lyricVoice, wordSlice []model
 	return out
 }
 
+// romanColumnsTextAttrs styles the text that holds the columns. Pango adds the
+// letter spacing of that text after each column too, and a negative one makes
+// the columns overlap. The words in the columns have their own.
+func romanColumnsTextAttrs(fontSize float32) style.Attr {
+	return style.Of(karaokeTextAttrs(fontSize), style.LetterSpacing(0))
+}
+
 func lyricWordRomanColumns(store *appstate.Store, theme uikit.Theme, line model.LyricLine, voice lyricVoice, state *ui.Memo[lyricLineVisualState], key lyricsViewKey, fontSize, romanSize float32, wordRomans []*string) {
 	views := make([]lyricWordRomanColumnElements, 0, len(line.Words))
 	repaint := make([]ui.Element, 0, len(line.Words)*2)
@@ -653,7 +660,7 @@ func lyricWordRomanColumns(store *appstate.Store, theme uikit.Theme, line model.
 				}
 			}
 		}
-	}).Style(lyricSidewaysStyle(store, voice, key.audience), karaokeTextAttrs(fontSize))
+	}).Style(lyricSidewaysStyle(store, voice, key.audience), romanColumnsTextAttrs(fontSize))
 	ui.Watch(func() bool { return state.Get() == lyricLineActive }, func(active, _ bool) {
 		if !active {
 			for _, view := range views {
