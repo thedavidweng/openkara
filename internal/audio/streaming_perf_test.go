@@ -258,18 +258,18 @@ func TestBufferedDecoderAbsorbsNetworkStall(t *testing.T) {
 	if n, err := decoder.Read(buf); err != nil || n != len(buf) {
 		t.Fatalf("warm read n=%d err=%v", n, err)
 	}
-	// Let the four-second ring finish filling, then consume enough PCM to make
-	// the producer fetch again after the stall is armed.
+	// Let the four-second ring finish filling and arm the stall, then consume
+	// enough PCM to make the producer fetch again.
 	waitForCondition(t, time.Second, "initial ring fill", func() bool {
 		decoder.mu.Lock()
 		defer decoder.mu.Unlock()
 		return decoder.count+512 >= decoder.ringFrames
 	})
+	underlying.stallArmed.Store(true)
 	large := make([]float32, 2500)
 	if n, err := decoder.Read(large); err != nil || n != len(large) {
 		t.Fatalf("drain read n=%d err=%v", n, err)
 	}
-	underlying.stallArmed.Store(true)
 	select {
 	case <-underlying.stalled:
 	case <-time.After(time.Second):
