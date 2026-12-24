@@ -3,6 +3,7 @@ package sourcehost
 import (
 	"context"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -38,8 +39,8 @@ func TestLocalRegistryInstallsWithoutOpeningLoopbackToSources(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if last := registries[len(registries)-1]; last.LastError == nil {
-		t.Fatal("a source with an origin on this computer was listed")
+	if last := registries[len(registries)-1]; last.LastError == nil || !strings.Contains(last.LastError.Message, "invalid registry origin") {
+		t.Fatalf("a source with an origin on this computer: %+v", last.LastError)
 	}
 
 	entry, _ := h.findPackageLocked(local.registryID, local.manifest.PackageID)

@@ -37,7 +37,8 @@ stay ordinary library songs.
 
 ## Source Registry distribution
 
-A Source Registry is a UTF-8 JSON document at an HTTPS URL. OpenKara includes
+A Source Registry is a UTF-8 JSON document at an HTTPS URL, or at an HTTP URL on
+this computer (see [Registry addresses](#registry-addresses)). OpenKara includes
 the official registry `org.openkara.sources` at
 `https://raw.githubusercontent.com/thedavidweng/openkara-sources/main/registry.json`
 (see [ADR 0047](../../adr/0047-include-the-official-source-registry-and-update-its-sources-automatically.md)).
@@ -93,7 +94,7 @@ Format version 1 has this shape:
       version: SemVer, protocol_majors: [unsigned integer],
       minimum_host_version: SemVer,
       size: byte count, integrity: "sha512-<standard base64>",
-      urls: [HTTPS URL],
+      urls: [HTTPS URL, or HTTP on this computer in a registry from there],
       resource_origins: [exact HTTPS origin],
       media_origins: [exact HTTPS origin],
       capabilities: [capability]
@@ -110,7 +111,7 @@ SHA-512 digest. A version lists one to eight download URLs and a size of at most
 32 MiB. The host refuses the complete document if one field is invalid. The
 document is at most 4 MiB.
 
-The host fetches registries over HTTPS only, with the same public-address and
+The host fetches registries over HTTPS, except from this computer, with the same public-address and
 redirect policy as package downloads. `refresh()` fetches every added registry.
 The maintenance loop also fetches a registry when its last fetch is six hours
 old. A failed fetch keeps the last good listing, stores the error in
@@ -212,6 +213,8 @@ once per retired source; a failed removal stays pending for the next call.
 `HostConfig::production(data_root, resource_root, host_version)` creates the
 host configuration. `SourceHost::new(config)` reads local state without a network
 request or source execution.
+
+<a id="development-registry-overrides"></a>
 
 ### Registry addresses
 

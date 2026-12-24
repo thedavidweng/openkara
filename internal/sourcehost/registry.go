@@ -204,7 +204,7 @@ func localURL(rawurl string) bool {
 func (h *Host) AddRegistry(ctx context.Context, address string) ([]model.SourceRegistry, error) {
 	rawurl := registryURL(address)
 	if !validRemoteURL(rawurl, h.loopback) && !localURL(rawurl) {
-		return nil, errors.New("registry URL must be HTTPS")
+		return nil, errors.New("registry address must be an HTTPS URL, a GitHub repository or an HTTP URL on this computer")
 	}
 	h.mu.RLock()
 	for _, entry := range h.state.Registries {
