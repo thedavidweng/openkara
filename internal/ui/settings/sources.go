@@ -45,6 +45,7 @@ func onlineSourcesPage(store *appstate.Store, theme uikit.Theme) {
 	confirming := ui.NewSignal[*confirmRequest](nil)
 	registries := ui.NewSignalFunc[[]model.SourceRegistry](nil, nil)
 	market := ui.NewSignalFunc[[]model.SourceMarketEntry](nil, nil)
+	community := ui.NewSignalFunc[[]model.CommunityRepository](nil, nil)
 	refresh := func() {
 		if store.Services == nil || store.Services.SourceHost == nil {
 			return
@@ -100,6 +101,9 @@ func onlineSourcesPage(store *appstate.Store, theme uikit.Theme) {
 		}
 		discoverLoaded = true
 		checkUpdates()
+		if store.Services != nil && store.Services.SourceHost != nil {
+			runList(store, tr(store, "settings.streaming.community.title"), store.Services.SourceHost.CommunityRepositories, community.Set)
+		}
 	})
 	ui.Row().Style(style.Width(style.Fill), style.Justify(style.Center), style.Padding(2, 0, 8, 0)).Children(func() {
 		uikit.Segmented(themeOf(store), tab, tr(store, "settings.streaming.tabsLabel"), tr(store, "settings.streaming.tabs.installedPlain"), tr(store, "settings.streaming.tabs.discover"))
@@ -108,7 +112,7 @@ func onlineSourcesPage(store *appstate.Store, theme uikit.Theme) {
 		if tab.Get() == 0 {
 			installedSources(store, theme, checkUpdates, confirming)
 		} else {
-			discoverSources(store, theme, checkUpdates, registries, market, inputting, confirming)
+			discoverSources(store, theme, checkUpdates, registries, market, community, inputting, confirming)
 		}
 	})
 	localInputDialog(store, inputting)
@@ -293,7 +297,7 @@ func marketDialogVersion(entry *model.SourceMarketEntry) *model.MarketVersion {
 	return &entry.Versions[0]
 }
 
-func discoverSources(store *appstate.Store, theme uikit.Theme, checkUpdates func(), registries *ui.Signal[[]model.SourceRegistry], market *ui.Signal[[]model.SourceMarketEntry], inputting *ui.Signal[*inputRequest], confirming *ui.Signal[*confirmRequest]) {
+func discoverSources(store *appstate.Store, theme uikit.Theme, checkUpdates func(), registries *ui.Signal[[]model.SourceRegistry], market *ui.Signal[[]model.SourceMarketEntry], community *ui.Signal[[]model.CommunityRepository], inputting *ui.Signal[*inputRequest], confirming *ui.Signal[*confirmRequest]) {
 	installing := ui.NewSignal[*model.SourceMarketEntry](nil)
 	ui.Row().Style(style.Width(style.Fill), style.Align(style.Center)).Children(func() {
 		ui.Text(trd(store, "settings.streaming.trustNotice")).Style(style.FontSize(theme.Type.Caption+1), style.TextColor(theme.TextDim), style.LineHeight(1.25), style.Grow(1))
@@ -310,6 +314,7 @@ func discoverSources(store *appstate.Store, theme uikit.Theme, checkUpdates func
 	ui.For(market, func(entry model.SourceMarketEntry) string { return entry.RegistryID + "/" + entry.PackageID }, func(entry model.SourceMarketEntry) {
 		marketRow(store, theme, entry, installing)
 	})
+	communitySources(store, theme, registries, community, confirming)
 	open := ui.NewSignal(store.PendingRegistryURL.Peek() != "" || store.PendingInvalidRegistryLink.Peek() != "")
 	watchChanges(store.PendingRegistryURL.Get, func(value, _ string) {
 		if value != "" {
@@ -361,6 +366,39 @@ func marketRow(store *appstate.Store, theme uikit.Theme, entry model.SourceMarke
 		textButton(label, func() {
 			copy := entry
 			installing.Set(&copy)
+		})
+	})
+}
+
+// communitySources offers the repositories whose registry is not added yet.
+func communitySources(store *appstate.Store, theme uikit.Theme, registries *ui.Signal[[]model.SourceRegistry], community *ui.Signal[[]model.CommunityRepository], confirming *ui.Signal[*confirmRequest]) {
+	ui.Dynamic(func() {
+		added := registries.Get()
+		offered := slices.DeleteFunc(slices.Clone(community.Get()), func(repository model.CommunityRepository) bool {
+			return slices.ContainsFunc(added, func(registry model.SourceRegistry) bool {
+				return strings.EqualFold(registry.URL, repository.RegistryURL)
+			})
+		})
+		if len(offered) == 0 {
+			return
+		}
+		ui.Column().Style(style.Width(style.Fill), style.Gap(2), style.Padding(12, 0, 0, 0)).Children(func() {
+			ui.Text(trd(store, "settings.streaming.community.title")).Style(style.FontSize(theme.Type.Small), style.FontWeight(style.Semibold), style.TextColor(theme.TextDim))
+			ui.Text(trd(store, "settings.streaming.community.description")).Style(style.FontSize(theme.Type.Caption+1), style.TextColor(theme.TextDim), style.LineHeight(1.25))
+			for _, repository := range offered {
+				ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(12), style.Padding(7, 0), style.MinHeight(32)).Children(func() {
+					ui.Column().Style(style.Grow(1), style.MinWidth(0.01), style.Gap(1)).Children(func() {
+						ui.Text(repository.Name).Style(style.FontSize(theme.Type.Body), style.TextColor(theme.Text), style.MaxLines(1))
+						if repository.Description != "" {
+							ui.Text(repository.Description).Style(style.FontSize(theme.Type.Caption+1), style.TextColor(theme.TextDim), style.LineHeight(1.25), style.MaxLines(2))
+						}
+					})
+					textButton(trd(store, "settings.streaming.registries.add"), func() { confirmRegistryAdd(store, confirming, repository.Name) }).Label(func() string {
+						store.Locale.Get()
+						return tr(store, "settings.streaming.registries.add") + ": " + repository.Name
+					})
+				})
+			}
 		})
 	})
 }

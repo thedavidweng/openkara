@@ -418,6 +418,14 @@ type SourceRegistry struct {
 	Official    bool       `json:"official"`
 }
 
+// CommunityRepository is a GitHub repository whose author says that it releases
+// a Streaming Source.
+type CommunityRepository struct {
+	Name        string `json:"name"`
+	Description string `json:"description"`
+	RegistryURL string `json:"registry_url"`
+}
+
 type MarketVersion struct {
 	Version         string   `json:"version"`
 	Size            uint64   `json:"size"`

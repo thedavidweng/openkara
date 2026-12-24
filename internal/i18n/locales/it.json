@@ -475,6 +475,10 @@
         "removeConfirm": "Rimuovi registro",
         "failing": "aggiornamento non riuscito"
       },
+      "community": {
+        "title": "Fonti della community",
+        "description": "Repository su GitHub con il topic openkara-source. OpenKara non li ha esaminati. Aggiungi un registro per vederne le fonti."
+      },
       "market": {
         "emptyNoRegistries": "Aggiungi un registro di fonti per sfogliare i pacchetti.",
         "empty": "Nessun’altra fonte da installare.",

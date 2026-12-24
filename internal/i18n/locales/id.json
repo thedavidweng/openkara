@@ -473,6 +473,10 @@
         "removeConfirm": "Hapus registri",
         "failing": "gagal memuat ulang"
       },
+      "community": {
+        "title": "Sumber komunitas",
+        "description": "Repositori di GitHub dengan topik openkara-source. OpenKara belum meninjaunya. Tambahkan registri untuk melihat sumbernya."
+      },
       "market": {
         "emptyNoRegistries": "Tambahkan Registri Sumber untuk menelusuri paket.",
         "empty": "Tidak ada sumber lain untuk dipasang.",

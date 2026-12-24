@@ -473,6 +473,10 @@
         "removeConfirm": "Xóa kho",
         "failing": "làm mới thất bại"
       },
+      "community": {
+        "title": "Nguồn từ cộng đồng",
+        "description": "Các kho mã trên GitHub có chủ đề openkara-source. OpenKara chưa xem xét chúng. Thêm kho nguồn để xem các nguồn trong đó."
+      },
       "market": {
         "emptyNoRegistries": "Hãy thêm kho nguồn để duyệt các gói.",
         "empty": "Không còn nguồn nào để cài.",

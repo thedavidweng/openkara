@@ -473,6 +473,10 @@
         "removeConfirm": "移除註冊表",
         "failing": "重新整理失敗"
       },
+      "community": {
+        "title": "社群來源",
+        "description": "GitHub 上帶有 openkara-source 主題的儲存庫，未經 OpenKara 審核。新增註冊表後即可查看其中的來源。"
+      },
       "market": {
         "emptyNoRegistries": "新增來源註冊表以瀏覽套件。",
         "empty": "沒有更多可安裝的來源。",

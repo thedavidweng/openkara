@@ -475,6 +475,10 @@
         "removeConfirm": "Supprimer le registre",
         "failing": "échec de l’actualisation"
       },
+      "community": {
+        "title": "Sources de la communauté",
+        "description": "Dépôts GitHub portant le sujet openkara-source. OpenKara ne les a pas vérifiés. Ajoutez un registre pour voir ses sources."
+      },
       "market": {
         "emptyNoRegistries": "Ajoutez un registre de sources pour parcourir les paquets.",
         "empty": "Aucune autre source à installer.",

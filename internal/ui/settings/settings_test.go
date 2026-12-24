@@ -79,12 +79,18 @@ func openSettings(t *testing.T, store *appstate.Store) *ui.Tester {
 	return tester
 }
 
-type registryTestHTTP struct{ client *http.Client }
+type registryTestHTTP struct {
+	client    *http.Client
+	community string // the items that GitHub finds
+}
 
 func (h registryTestHTTP) Do(req *http.Request) (*http.Response, error) {
 	if req.URL.String() == sourcehost.OfficialRegistryURL {
 		body := `{"format_version":1,"registry_id":"org.openkara.sources","display_name":"OpenKara","homepage":"https://openkara.example","packages":[]}`
 		return &http.Response{StatusCode: 200, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(body))}, nil
+	}
+	if req.URL.Host == "api.github.com" {
+		return &http.Response{StatusCode: 200, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(`{"items":[` + h.community + `]}`))}, nil
 	}
 	return h.client.Do(req)
 }
@@ -252,6 +258,45 @@ func TestAddedAndRemovedRegistryUpdatesDiscover(t *testing.T) {
 	click("Remove registry")
 	click("Remove registry")
 	waitFor("the removed registry is still listed", func() bool { return !tester.HasText("Test Source") && !tester.HasText("Test Registry") })
+}
+
+func TestDiscoverOffersCommunityRepositoriesUntilTheyAreAdded(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "streaming-sources")
+	writeSourceHostState(t, root, "https://github.com/Ada/added/releases/latest/download/registry.json")
+	host, err := sourcehost.New(sourcehost.Options{DataRoot: root, HTTP: registryTestHTTP{
+		client:    &http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) { return nil, errors.New("offline") })},
+		community: `{"full_name":"ada/added","description":"Added"},{"full_name":"ada/songs","description":"Songs by Ada"},{"full_name":"ada/plain","description":null}`,
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	poster := &settingsPoster{}
+	store := appstate.NewStore(&app.Services{I18n: i18n.Must("en"), SourceHost: host}, poster.post)
+	tester := openSettings(t, store)
+	for _, label := range []string{"Online Sources", "Discover"} {
+		if err := tester.Click(label); err != nil {
+			t.Fatal(err)
+		}
+		frame(t, tester)
+	}
+	for range 200 {
+		poster.drain()
+		frame(t, tester)
+		if tester.HasText("ada/songs") && !tester.HasText("ada/added") {
+			break
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	if !tester.HasText("Community sources") || !tester.HasText("Songs by Ada") || !tester.HasText("ada/plain") || tester.HasText("ada/added") {
+		t.Fatalf("community repositories: %v", tester.Texts())
+	}
+	if err := tester.Click("Add registry: ada/songs"); err != nil {
+		t.Fatal(err)
+	}
+	frame(t, tester)
+	if !tester.HasText("ada/songs is maintained outside OpenKara. Its maintainers decide which sources it offers. OpenKara checks every download before installing it.") {
+		t.Fatalf("adding a repository does not ask first: %v", tester.Texts())
+	}
 }
 
 func TestSettingsWindowHasSixSourceListPages(t *testing.T) {

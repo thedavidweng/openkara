@@ -474,6 +474,10 @@
         "removeConfirm": "Dizini kaldır",
         "failing": "yenileme başarısız"
       },
+      "community": {
+        "title": "Topluluk kaynakları",
+        "description": "GitHub'da openkara-source konusunu taşıyan depolar. OpenKara bunları incelemedi. Kaynaklarını görmek için dizini ekle."
+      },
       "market": {
         "emptyNoRegistries": "Paketlere göz atmak için bir Kaynak Dizini ekleyin.",
         "empty": "Yüklenecek başka kaynak yok.",
