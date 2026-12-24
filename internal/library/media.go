@@ -65,11 +65,15 @@ func readMetadataReader(r io.ReadSeeker, ext string) (mediaMetadata, error) {
 		m.Format = "bin"
 	}
 	if md, err := tag.ReadFrom(r); err == nil {
-		m.Title, m.Artist, m.Album = sptr(legacytext.Tag(md.Title())), sptr(legacytext.Tag(md.Artist())), sptr(legacytext.Tag(md.Album()))
+		text := func(value string) string { return value }
+		if strings.HasPrefix(string(md.Format()), "ID3") {
+			text = legacytext.Tag
+		}
+		m.Title, m.Artist, m.Album = sptr(text(md.Title())), sptr(text(md.Artist())), sptr(text(md.Album()))
 		if pic := md.Picture(); pic != nil {
 			m.CoverArt = pic.Data
 		}
-		m.Lyrics = legacytext.Tag(md.Lyrics())
+		m.Lyrics = text(md.Lyrics())
 	}
 	probeCompressedDuration(r, ext, &m)
 	if size, err := r.Seek(0, io.SeekEnd); err == nil && size > 0 && m.DurationMS > 0 {

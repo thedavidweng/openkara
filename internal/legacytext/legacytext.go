@@ -12,7 +12,7 @@ import (
 	"golang.org/x/text/transform"
 )
 
-// Tag repairs a tag value. ID3 cannot declare GBK, so taggers stored it (or
+// Tag repairs an ID3 text value. ID3 cannot declare GBK, so taggers stored it (or
 // UTF-8) in the ISO-8859-1 field, and the tag reader returns either one rune
 // per byte or, for ID3v1, the bytes themselves. Real ISO-8859-1 is kept.
 func Tag(value string) string {
@@ -40,7 +40,7 @@ func Tag(value string) string {
 }
 
 // File decodes a text file: a byte order mark decides, then valid UTF-8, then
-// GBK. Data in any other encoding is returned as it is.
+// GBK. Data that reads as neither is returned as it is.
 func File(data []byte) string {
 	if text, _, err := transform.Bytes(unicodeenc.BOMOverride(transform.Nop), data); err == nil {
 		data = text
@@ -48,7 +48,7 @@ func File(data []byte) string {
 	if utf8.Valid(data) {
 		return string(data)
 	}
-	if chinese, ok := decodeGBK(data); ok {
+	if chinese, ok := decodeGBK(data); ok && !looksLatin(data) {
 		return chinese
 	}
 	return string(data)
@@ -62,23 +62,35 @@ func decodeGBK(data []byte) (string, bool) {
 func isHan(r rune) bool { return unicode.Is(unicode.Han, r) }
 
 // looksLatin reports whether the high bytes of data read as accented letters
-// rather than GBK pairs: one stands alone, as in "Motörhead", or a letter is
-// doubled inside a word, as in "Ääni".
+// rather than GBK pairs. An accent stands alone, as in "Motörhead", or two
+// share a word, as in "Coração" and "Ääni". A few GBK characters end in an
+// ASCII byte, so a lone one among pairs does not decide.
 func looksLatin(data []byte) bool {
-	letter := func(i int) bool {
-		return i >= 0 && i < len(data) && (data[i]|0x20 >= 'a' && data[i]|0x20 <= 'z')
+	at := func(i int) byte {
+		if i < 0 || i >= len(data) {
+			return 0
+		}
+		return data[i]
 	}
-	for i := 0; i < len(data); i++ {
-		if data[i] < utf8.RuneSelf {
-			continue
+	lower := func(b byte) bool { return b >= 'a' && b <= 'z' }
+	letter := func(b byte) bool { return lower(b | 0x20) }
+	accents, pairs := 0, 0
+	for i := 0; i < len(data); {
+		start := i
+		for i < len(data) && data[i] >= utf8.RuneSelf {
+			i++
 		}
-		if i+1 == len(data) || data[i+1] < utf8.RuneSelf {
-			return true
+		before, after := at(start-1), at(i)
+		switch run := i - start; {
+		case run == 0:
+			i++
+		case run == 2 && data[start] >= 0xc0 && data[start+1] >= 0xc0 &&
+			(lower(before) || lower(after) || letter(before) && letter(after)):
+			accents++
+		default:
+			pairs += run / 2
+			accents += run % 2
 		}
-		if data[i+1] >= 0xe0 && data[i]|0x20 == data[i+1] && (letter(i-1) || letter(i+2)) {
-			return true
-		}
-		i++
 	}
-	return false
+	return accents >= pairs
 }
