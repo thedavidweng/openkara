@@ -257,19 +257,21 @@ func (b *appBackend) MicrophoneState(context.Context) model.MicrophoneState { re
 func (b *appBackend) MicrophoneLevel(context.Context) float32               { return b.mic.Level() }
 
 func (b *appBackend) SetMicrophoneEnabled(_ context.Context, enabled bool) error {
-	state, err := b.mic.SetExternalEnabled(enabled)
-	b.mic.ReportState(state)
+	_, err := b.mic.SetExternalEnabled(enabled)
+	b.mic.PhoneChanged()
 	return err
 }
 
 func (b *appBackend) SetMicrophoneLevels(_ context.Context, gain, reverb float32) error {
 	b.mic.SetGain(gain)
-	b.mic.ReportState(b.mic.SetReverb(reverb))
+	b.mic.SetReverb(reverb)
+	b.mic.PhoneChanged()
 	return nil
 }
 
 func (b *appBackend) SetMicrophonePopFilter(_ context.Context, enabled bool) error {
-	b.mic.ReportState(b.mic.SetPopFilter(enabled))
+	b.mic.SetPopFilter(enabled)
+	b.mic.PhoneChanged()
 	return nil
 }
 

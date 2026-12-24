@@ -1732,9 +1732,9 @@
     });
     els.romanToggle.addEventListener("click", () => {
       showRoman = !showRoman;
-      localStorage.setItem(romanKey, showRoman ? "on" : "off");
       renderLyrics();
       renderClock();
+      localStorage.setItem(romanKey, showRoman ? "on" : "off");
     });
     els.micName.value = savedName();
     els.micGateAction.addEventListener("click", () => {

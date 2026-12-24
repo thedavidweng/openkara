@@ -53,7 +53,7 @@ func TestPhoneMicrophoneChangesReachTheDesktop(t *testing.T) {
 	mic := audio.NewMicMonitor()
 	defer mic.Close()
 	var got model.MicrophoneState
-	mic.SetStateHook(func(state model.MicrophoneState) { got = state })
+	mic.SetPhoneHook(func() { got = mic.State() })
 	backend := NewBackend(nil, nil, nil, mic, nil)
 	if err := backend.SetMicrophoneLevels(context.Background(), 2.5, 0.6); err != nil {
 		t.Fatal(err)

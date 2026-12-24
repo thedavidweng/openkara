@@ -46,7 +46,7 @@ type MicMonitor struct {
 	closeOnce sync.Once
 	hookMu    sync.RWMutex
 	levelHook func(float32)
-	stateHook func(model.MicrophoneState)
+	phoneHook func()
 }
 
 func NewMicMonitor() *MicMonitor {
@@ -70,21 +70,21 @@ func (m *MicMonitor) SetLevelHook(hook func(float32)) {
 	m.hookMu.Unlock()
 }
 
-// SetStateHook receives what a phone changes, which the desktop UI did not
-// ask for itself.
-func (m *MicMonitor) SetStateHook(hook func(model.MicrophoneState)) {
+// SetPhoneHook is told when a phone changes the microphone, which the desktop
+// UI did not ask for itself. It reads State for what is current.
+func (m *MicMonitor) SetPhoneHook(hook func()) {
 	m.hookMu.Lock()
-	m.stateHook = hook
+	m.phoneHook = hook
 	m.hookMu.Unlock()
 }
 
-// ReportState hands a phone's change to the state hook.
-func (m *MicMonitor) ReportState(state model.MicrophoneState) {
+// PhoneChanged reports a phone's change to the phone hook.
+func (m *MicMonitor) PhoneChanged() {
 	m.hookMu.RLock()
-	hook := m.stateHook
+	hook := m.phoneHook
 	m.hookMu.RUnlock()
 	if hook != nil {
-		hook(state)
+		hook()
 	}
 }
 
