@@ -243,7 +243,7 @@ const (
 	micAUOutputPropertySetInputCallback = 2005
 	micAUInputElement                   = 1
 	micAUOutputElement                  = 0
-	micAUPreferredFrames                = 256
+	micAUPreferredFrames                = 128
 )
 
 type micDarwinAUInput struct {

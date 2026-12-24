@@ -275,9 +275,9 @@ func (b *appBackend) SetMicrophonePopFilter(_ context.Context, enabled bool) err
 	return nil
 }
 
-// phoneMicMakeup is +9.5 dB. Browsers hand over a phone's voice unprocessed,
+// phoneMicMakeup is +14 dB. Browsers hand over a phone's voice unprocessed,
 // far quieter than the music it is sung over.
-const phoneMicMakeup = 3
+const phoneMicMakeup = 5
 
 func (b *appBackend) FeedMicrophonePCM(sampleRate uint32, samples []float32) {
 	for i := range samples {

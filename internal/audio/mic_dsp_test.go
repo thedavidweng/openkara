@@ -117,10 +117,10 @@ func TestMicMixerTrimsBacklogAndResamples(t *testing.T) {
 	lowRate, lowOwner := micTestBus(16000, micLatencyWired)
 	lowMixer := newMicMixer(48000)
 	lowMixer.mixInto(lowRate, make([]float32, 1), 1)
-	lowRate.pushInput(lowOwner, constantSamples(0.2, 600))
+	lowRate.pushInput(lowOwner, constantSamples(0.2, 250))
 	output := make([]float32, 600)
 	lowMixer.mixInto(lowRate, output, 1)
-	consumed := 600 - lowRate.ring.available()
+	consumed := 250 - lowRate.ring.available()
 	if consumed < 195 || consumed > 210 {
 		t.Fatalf("consumed = %d", consumed)
 	}
@@ -143,13 +143,48 @@ func TestMicMixerDropoutsGrowMarginAndQuietRelaxesIt(t *testing.T) {
 	if grown != micLatencyNetwork.TargetMS+3*micMarginBumpMS {
 		t.Fatalf("grown margin = %d", grown)
 	}
-	block := 480
-	for range 48000 * 9 / block {
+	const block = 480
+	for range 5 * 48000 / block {
 		bus.pushInput(owner, constantSamples(0.1, block))
 		mixer.mixInto(bus, make([]float32, block*2), 2)
 	}
-	if mixer.marginMS != grown-1 {
-		t.Fatalf("relaxed margin = %d, want %d", mixer.marginMS, grown-1)
+	if mixer.marginMS != micLatencyNetwork.TargetMS {
+		t.Fatalf("relaxed margin = %d, want %d", mixer.marginMS, micLatencyNetwork.TargetMS)
+	}
+}
+
+// A stalled network delivers what it held back all at once. The singer must
+// hear the present afterwards, not that backlog.
+func TestMicMixerDropsTheBacklogAfterAStall(t *testing.T) {
+	bus, owner := micTestBus(48000, micLatencyNetwork)
+	mixer := newMicMixer(48000)
+	const block = 256
+	output := make([]float32, block*2)
+	play := func(blocks int) {
+		for range blocks {
+			bus.pushInput(owner, constantSamples(0.5, block))
+			clear(output)
+			mixer.mixInto(bus, output, 2)
+		}
+	}
+	play(100)
+	const stalled = 20 // about 107 ms
+	last := output[len(output)-1]
+	for range stalled {
+		clear(output)
+		mixer.mixInto(bus, output, 2)
+		for i := 0; i < len(output); i += 2 {
+			if step := abs32(output[i] - last); step > 0.03 {
+				t.Fatalf("the voice jumped by %v at the stall", step)
+			}
+			last = output[i]
+		}
+	}
+	bus.pushInput(owner, constantSamples(0.5, stalled*block))
+	play(1)
+	limit := micFramesFor(48000, micLatencyNetwork.TargetMS+micMarginBumpMS+micLatencyNetwork.ExcessMS)
+	if waiting := bus.ring.available(); waiting > limit {
+		t.Fatalf("%d frames still wait after the stall, want at most %d", waiting, limit)
 	}
 }
 

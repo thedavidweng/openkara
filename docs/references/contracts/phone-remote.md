@@ -150,6 +150,10 @@ In `ask` mode, `api/mic/request` shows the host a card with Allow and Don't Allo
 
 Only one phone sings at a time; a second one receives `busy`. Microphone monitoring turns on when a guest's socket is ready and off when it closes, because guests cannot reach `api/mic/control`. The socket closes when the host withdraws the permission.
 
+Microphone sound that arrives late is dropped, never queued: the phone stops sending while more than about 40 ms waits in its socket, and the desktop skips anything beyond its jitter margin. The margin starts at 6 ms, grows to at most 60 ms after dropouts, and shrinks again within seconds.
+
+On a Mac, AirDrop and Continuity make the Wi-Fi radio leave the access point's channel for up to about 90 ms, twice a second. No buffer hides that without the same delay. A wired connection avoids it, and so does an access point on the 5 GHz channel the Mac hops to, 149 in many regions.
+
 ## Requests
 
 A request for a `songId`, or for an online track that is already in the library, is a library request. Any other online track follows the source:
@@ -227,7 +231,7 @@ New QR code in Settings replaces the trusted token and drops every trusted sessi
 | `microphone` | object | Trusted-only microphone state. This field is omitted for guests. |
 | `microphone.enabled` | boolean | Whether microphone monitoring is enabled |
 | `microphone.running` | boolean | Whether the monitor is running |
-| `microphone.gain` | number | Microphone gain in `[0, 4]`, on top of a fixed +9.5 dB for phone microphones. Gain, reverb, and the pop filter set here are saved as the desktop settings. |
+| `microphone.gain` | number | Microphone gain in `[0, 4]`, on top of a fixed +14 dB for phone microphones. Gain, reverb, and the pop filter set here are saved as the desktop settings. |
 | `microphone.reverb` | number | Reverb amount in `[0, 1]` |
 | `microphone.popFilter` | boolean | Whether the pop filter is enabled |
 | `microphone.level` | number | Current input level in `[0, 1]` |
