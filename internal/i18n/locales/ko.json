@@ -1005,7 +1005,21 @@
       "guestCode": "또는 이 코드를 입력하세요",
       "separateRequests": "분리한 후 대기열에 추가",
       "separateRequestsDescription": "신청한 곡은 보컬 분리가 끝난 뒤 대기열에 추가됩니다.",
-      "separateRequestsSaveFailed": "변경 사항은 적용되었지만 다음에 사용할 수 있도록 저장하지 못했습니다."
+      "separateRequestsSaveFailed": "변경 사항은 적용되었지만 다음에 사용할 수 있도록 저장하지 못했습니다.",
+      "guestSources": "게스트가 신청할 수 있는 노래",
+      "guestLibrary": "라이브러리",
+      "guestYouTube": "YouTube 링크",
+      "guestMic": "게스트 마이크",
+      "guestMicDescription": "게스트가 자기 휴대폰으로 노래할 수 있습니다. ‘먼저 묻기’는 요청마다 알려 줍니다.",
+      "guestMicOff": "끔",
+      "guestMicAsk": "먼저 묻기",
+      "guestMicAllow": "허용",
+      "micRequest": "{{name}} 님이 노래하고 싶어 합니다",
+      "micRequestUnnamed": "게스트가 노래하고 싶어 합니다",
+      "micRequestBody": "허용하면 게스트 세션이 끝날 때까지 그 휴대폰을 마이크로 쓸 수 있습니다.",
+      "micRequestAllow": "허용",
+      "micRequestDeny": "허용 안 함",
+      "guestSourcesDescription": "온라인 소스의 노래는 내 계정으로 다운로드되거나 재생됩니다."
     }
   },
   "bootstrap": {
@@ -1364,14 +1378,22 @@
         "off": "컴퓨터에서 휴대폰 마이크가 꺼져 있습니다.",
         "stopped": "멈췄습니다.",
         "token": "이 QR 코드는 만료되었습니다. OpenKara의 새 QR 코드를 스캔하세요.",
-        "version": "OpenKara가 업데이트되었습니다. 이 페이지를 새로고침하세요."
+        "version": "OpenKara가 업데이트되었습니다. 이 페이지를 새로고침하세요.",
+        "forbidden": "호스트가 아직 이 휴대폰을 허용하지 않았습니다."
       },
       "ready": "이 휴대폰을 마이크로 씁니다.",
       "sing": "이 휴대폰으로 노래하기",
       "singing": "노래 중",
       "start": "눌러서 노래하기",
       "stop": "노래 멈추기",
-      "tapStop": "다시 누르면 멈춥니다"
+      "tapStop": "다시 누르면 멈춥니다",
+      "ask": "노래 요청하기",
+      "askHint": "호스트에게 이름을 보내면 이 휴대폰을 마이크로 쓸 수 있습니다.",
+      "waiting": "호스트의 허락을 기다리는 중",
+      "waitingHint": "호스트가 컴퓨터에서 허용할 수 있습니다.",
+      "deniedTitle": "호스트가 허용하지 않았습니다",
+      "secure": "마이크 페이지 열기",
+      "secureHint": "마이크를 쓰려면 보안 페이지가 필요합니다. 브라우저 경고가 나오면 ‘고급’을 누르고 계속하세요."
     },
     "nameHint": "내 차례가 되면 무대에 표시됩니다.",
     "noToken": "이 링크에는 페어링 코드가 없습니다. OpenKara의 QR 코드를 다시 스캔하세요.",
@@ -1404,6 +1426,10 @@
     "loadMore": "더 보기",
     "sourceUnavailable": "이 소스를 사용할 수 없습니다. 컴퓨터에서 확인하세요.",
     "requestsFull": "준비 중인 곡이 너무 많습니다. 한 곡이 끝난 뒤 다시 시도하세요.",
-    "preparingNamed": "“{{title}}” 준비 중입니다. 준비되면 대기열에 추가됩니다."
+    "preparingNamed": "“{{title}}” 준비 중입니다. 준비되면 대기열에 추가됩니다.",
+    "linkHint": "YouTube 링크를 붙여넣을 수도 있습니다.",
+    "linkVideo": "YouTube 동영상 하나의 링크를 붙여넣으세요.",
+    "noSources": "호스트가 아직 게스트에게 공개한 노래가 없습니다.",
+    "browseEmpty": "위에서 {{name}}을(를) 검색해 노래를 찾으세요."
   }
 }

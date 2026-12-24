@@ -126,7 +126,12 @@ func (b *appBackend) PlayQueueEntry(ctx context.Context, entryID string) error {
 	if err != nil {
 		return err
 	}
-	if _, err := b.player.Load(ctx, item.SongID, 0, true); err != nil {
+	if model.IsYouTubeQueueID(item.SongID) {
+		_, err = b.player.LoadVideo(ctx, item)
+	} else {
+		_, err = b.player.Load(ctx, item.SongID, 0, true)
+	}
+	if err != nil {
 		return err
 	}
 	b.player.QueueCoordinator.Remove(entryID)

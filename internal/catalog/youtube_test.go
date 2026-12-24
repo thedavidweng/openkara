@@ -37,7 +37,7 @@ func TestParseYouTubeURLs(t *testing.T) {
 
 func TestResolveYouTubeWatchAndPlaylistWithoutPlayerAPI(t *testing.T) {
 	pages := map[string]string{
-		"https://www.youtube.com/watch?v=dQw4w9WgXcQ": `<title>Never - YouTube</title>"ownerChannelName":"Rick"`,
+		"https://www.youtube.com/watch?v=dQw4w9WgXcQ": `<title>Never &amp; Ever - YouTube</title>"ownerChannelName":"Rick"`,
 		"https://www.youtube.com/playlist?list=PLabc": `"videoId":"aaaaaaaaaaa" "videoId":"bbbbbbbbbbb"`,
 	}
 	service, err := New(Options{DataRoot: t.TempDir(), Source: &fakeSource{handlers: map[string]func(any) (any, error){}}, YouTubeFetch: func(ctx context.Context, rawurl string) (string, error) {
@@ -54,7 +54,7 @@ func TestResolveYouTubeWatchAndPlaylistWithoutPlayerAPI(t *testing.T) {
 		t.Fatal(err)
 	}
 	watch, err := service.ResolveYouTube(context.Background(), "https://youtu.be/dQw4w9WgXcQ")
-	if err != nil || len(watch.Items) != 1 || watch.Items[0].ID != "yt:dQw4w9WgXcQ" || watch.Items[0].Title != "Never" || watch.Items[0].Channel != "Rick" {
+	if err != nil || len(watch.Items) != 1 || watch.Items[0].ID != "yt:dQw4w9WgXcQ" || watch.Items[0].Title != "Never & Ever" || watch.Items[0].Channel != "Rick" {
 		t.Fatalf("bad watch resolution %+v err=%v", watch, err)
 	}
 	playlist, err := service.ResolveYouTube(context.Background(), "https://www.youtube.com/playlist?list=PLabc")

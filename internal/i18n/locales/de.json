@@ -1009,7 +1009,21 @@
       "guestCode": "Oder gib diesen Code ein",
       "separateRequests": "Vor dem Einreihen trennen",
       "separateRequestsDescription": "Gewünschte Songs kommen nach der Gesangstrennung in die Warteschlange.",
-      "separateRequestsSaveFailed": "Die Änderung gilt, konnte aber nicht für das nächste Mal gespeichert werden."
+      "separateRequestsSaveFailed": "Die Änderung gilt, konnte aber nicht für das nächste Mal gespeichert werden.",
+      "guestSources": "Was Gäste wünschen können",
+      "guestLibrary": "Mediathek",
+      "guestYouTube": "YouTube-Links",
+      "guestMic": "Gastmikrofon",
+      "guestMicDescription": "Gäste können über ihr Handy singen. „Erst fragen“ zeigt dir jede Anfrage.",
+      "guestMicOff": "Aus",
+      "guestMicAsk": "Erst fragen",
+      "guestMicAllow": "Erlauben",
+      "micRequest": "{{name}} möchte singen",
+      "micRequestUnnamed": "Ein Gast möchte singen",
+      "micRequestBody": "Das Handy darf als Mikrofon dienen, bis die Gastsitzung endet.",
+      "micRequestAllow": "Erlauben",
+      "micRequestDeny": "Nicht erlauben",
+      "guestSourcesDescription": "Songs aus Online-Quellen werden mit deinem Konto geladen oder abgespielt."
     }
   },
   "bootstrap": {
@@ -1370,14 +1384,22 @@
         "off": "Das Handy-Mikrofon ist am Computer aus.",
         "stopped": "Beendet.",
         "token": "Dieser QR-Code ist abgelaufen. Scanne den neuen in OpenKara.",
-        "version": "OpenKara wurde aktualisiert. Lade diese Seite neu."
+        "version": "OpenKara wurde aktualisiert. Lade diese Seite neu.",
+        "forbidden": "Dieses Handy ist noch nicht zum Singen freigegeben."
       },
       "ready": "Mach dieses Handy zum Mikrofon.",
       "sing": "Mit diesem Handy singen",
       "singing": "Du singst",
       "start": "Zum Singen tippen",
       "stop": "Singen beenden",
-      "tapStop": "Zum Beenden erneut tippen"
+      "tapStop": "Zum Beenden erneut tippen",
+      "ask": "Singen anfragen",
+      "askHint": "Sende deinen Namen, um dieses Handy als Mikrofon zu nutzen.",
+      "waiting": "Warten auf Freigabe",
+      "waitingHint": "Die Freigabe erfolgt am Computer.",
+      "deniedTitle": "Anfrage abgelehnt",
+      "secure": "Mikrofonseite öffnen",
+      "secureHint": "Das Mikrofon braucht eine sichere Seite. Falls der Browser warnt, tippe auf „Erweitert“ und fahre fort."
     },
     "nameHint": "Wird auf der Bühne angezeigt, wenn du dran bist.",
     "noToken": "Dieser Link enthält keinen Kopplungscode. Scanne den QR-Code in OpenKara erneut.",
@@ -1410,6 +1432,10 @@
     "loadMore": "Mehr laden",
     "sourceUnavailable": "Diese Quelle ist nicht verfügbar. Prüfe sie am Computer.",
     "requestsFull": "Es werden zu viele Songs vorbereitet. Versuche es erneut, wenn einer fertig ist.",
-    "preparingNamed": "„{{title}}“ wird vorbereitet und danach eingereiht."
+    "preparingNamed": "„{{title}}“ wird vorbereitet und danach eingereiht.",
+    "linkHint": "Du kannst auch einen YouTube-Link einfügen.",
+    "linkVideo": "Füge den Link zu einem einzelnen YouTube-Video ein.",
+    "noSources": "Für Gäste sind noch keine Songs freigegeben.",
+    "browseEmpty": "Suche oben in {{name}} nach einem Song."
   }
 }

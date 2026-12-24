@@ -50,16 +50,16 @@ type Service struct {
 	lanAddresses func() []net.IP
 	lanPoll      time.Duration
 
-	mu               sync.Mutex
-	running          *runningPhoneServer
-	guestVisible     bool
-	guestFullControl bool
-	guestToken       string
-	trustedToken     string
-	hook             func(model.PhoneRemoteStatus)
-	watcherStop      chan struct{}
-	watcherDone      chan struct{}
-	closed           bool
+	mu           sync.Mutex
+	running      *runningPhoneServer
+	guestVisible bool
+	policy       guestPolicy
+	guestToken   string
+	trustedToken string
+	hook         func(model.PhoneRemoteStatus)
+	watcherStop  chan struct{}
+	watcherDone  chan struct{}
+	closed       bool
 }
 
 type runningPhoneServer struct {
@@ -92,9 +92,10 @@ func NewService(options Options) *Service {
 		sources:      options.Sources,
 	}
 	s.separating.Store(true)
+	s.policy = guestPolicy{sources: []string{model.GuestSourceLibrary}, mic: model.GuestMicrophoneAsk}
 	if s.config != nil {
 		cfg := s.config.Config()
-		s.guestFullControl = cfg.GuestFullControl
+		s.policy = guestPolicy{full: cfg.GuestFullControl, sources: cfg.EffectiveGuestSources(), mic: cfg.EffectiveGuestMicrophone()}
 		s.guestVisible = cfg.GuestQRVisible
 		s.separating.Store(cfg.EffectivePhoneSeparateRequests())
 	}
@@ -127,7 +128,9 @@ func (s *Service) statusLocked() model.PhoneRemoteStatus {
 	status := model.PhoneRemoteStatus{
 		Enabled:          s.trustedToken != "",
 		GuestVisible:     s.guestVisible,
-		GuestFullControl: s.guestFullControl,
+		GuestFullControl: s.policy.full,
+		GuestSources:     s.policy.sources,
+		GuestMicrophone:  s.policy.mic,
 		SeparateRequests: s.separating.Load(),
 	}
 	if r := s.running; r != nil {
@@ -141,6 +144,7 @@ func (s *Service) statusLocked() model.PhoneRemoteStatus {
 		status.URLs = append([]string(nil), r.urls...)
 		status.Clients = r.server.clientCount()
 		status.MicActive = r.server.micConnected()
+		status.MicRequests = r.server.pendingMicRequests()
 	}
 	status.GuestUnavailable = s.guestVisible && (s.running == nil || len(s.running.addresses) == 0)
 	return status
@@ -162,19 +166,53 @@ func (s *Service) Start() (model.PhoneRemoteStatus, error) {
 
 // SetGuestFullControl updates every paired guest without rotating credentials.
 func (s *Service) SetGuestFullControl(full bool) error {
+	return s.updateGuests(func(p *guestPolicy) { p.full = full })
+}
+
+// SetGuestSource opens or closes one place guests may request songs from: the
+// library, YouTube links, or an online source.
+func (s *Service) SetGuestSource(id string, allowed bool) error {
+	return s.updateGuests(func(p *guestPolicy) {
+		// A new slice: guest snapshots still hold the old one.
+		p.sources = slices.DeleteFunc(slices.Clone(p.sources), func(source string) bool { return source == id })
+		if allowed {
+			p.sources = append(p.sources, id)
+		}
+	})
+}
+
+func (s *Service) SetGuestMicrophone(mode model.GuestMicrophone) error {
+	return s.updateGuests(func(p *guestPolicy) { p.mic = mode })
+}
+
+func (s *Service) updateGuests(change func(*guestPolicy)) error {
 	s.mu.Lock()
-	s.guestFullControl = full
+	change(&s.policy)
+	policy := s.policy
 	if s.running != nil {
-		s.running.server.setGuestFullControl(full)
+		s.running.server.setGuestPolicy(policy)
 	}
 	// A failed preference save must not undo a live downgrade.
 	var err error
 	if s.config != nil {
-		err = s.config.Update(func(cfg *config.AppConfig) { cfg.GuestFullControl = full })
+		err = s.config.Update(func(cfg *config.AppConfig) {
+			cfg.GuestFullControl, cfg.GuestSources, cfg.GuestMicrophone = policy.full, &policy.sources, &policy.mic
+		})
 	}
 	s.mu.Unlock()
 	s.notify()
 	return err
+}
+
+// AnswerGuestMic answers a guest waiting for the microphone. The answer holds
+// until the guest session ends.
+func (s *Service) AnswerGuestMic(id string, allow bool) {
+	s.mu.Lock()
+	if s.running != nil {
+		s.running.server.answerMicRequest(id, allow)
+	}
+	s.mu.Unlock()
+	s.notify()
 }
 
 // SetSeparateRequests chooses whether requested songs are separated before they
@@ -365,7 +403,10 @@ func (s *Service) listenLocked() error {
 		language = s.translator.Locale
 	}
 	server := newPhoneServer(s.backend, "", language, s.notify)
-	server.guestFullControl = s.guestFullControl
+	server.policy = s.policy
+	if s.config != nil {
+		server.youTube = func() bool { cfg := s.config.Config(); return cfg.EffectiveYoutubeSourceEnabled() }
+	}
 	server.requests, server.catalog, server.sources = s.requests, s.catalog, s.sources
 	certificates := &atomic.Pointer[tls.Certificate]{}
 	certificates.Store(&certificate)

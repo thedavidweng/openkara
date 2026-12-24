@@ -1005,7 +1005,21 @@
       "guestCode": "Hoặc nhập mã này",
       "separateRequests": "Tách giọng trước khi vào hàng đợi",
       "separateRequestsDescription": "Bài được yêu cầu sẽ vào hàng đợi sau khi tách giọng hát.",
-      "separateRequestsSaveFailed": "Thay đổi đã có hiệu lực nhưng không lưu được cho lần sau."
+      "separateRequestsSaveFailed": "Thay đổi đã có hiệu lực nhưng không lưu được cho lần sau.",
+      "guestSources": "Khách có thể yêu cầu",
+      "guestLibrary": "Thư viện",
+      "guestYouTube": "Liên kết YouTube",
+      "guestMic": "Micrô của khách",
+      "guestMicDescription": "Khách có thể hát bằng điện thoại. “Hỏi trước” cho bạn thấy từng yêu cầu.",
+      "guestMicOff": "Tắt",
+      "guestMicAsk": "Hỏi trước",
+      "guestMicAllow": "Cho phép",
+      "micRequest": "{{name}} muốn hát",
+      "micRequestUnnamed": "Một khách muốn hát",
+      "micRequestBody": "Điện thoại của họ có thể làm micrô cho đến khi phiên khách kết thúc.",
+      "micRequestAllow": "Cho phép",
+      "micRequestDeny": "Không cho phép",
+      "guestSourcesDescription": "Bài hát từ nguồn trực tuyến được tải hoặc phát bằng tài khoản của bạn."
     }
   },
   "bootstrap": {
@@ -1364,14 +1378,22 @@
         "off": "Mic điện thoại đang tắt trên máy tính.",
         "stopped": "Đã dừng.",
         "token": "Mã QR này đã hết hạn. Hãy quét mã mới trong OpenKara.",
-        "version": "OpenKara đã được cập nhật. Hãy tải lại trang này."
+        "version": "OpenKara đã được cập nhật. Hãy tải lại trang này.",
+        "forbidden": "Chủ phòng chưa cho phép điện thoại này."
       },
       "ready": "Dùng điện thoại này làm mic.",
       "sing": "Hát bằng điện thoại này",
       "singing": "Đang hát",
       "start": "Chạm để hát",
       "stop": "Dừng hát",
-      "tapStop": "Chạm lần nữa để dừng"
+      "tapStop": "Chạm lần nữa để dừng",
+      "ask": "Xin hát",
+      "askHint": "Gửi tên cho chủ phòng để dùng điện thoại này làm micrô.",
+      "waiting": "Đang chờ chủ phòng",
+      "waitingHint": "Chủ phòng có thể cho phép trên máy tính.",
+      "deniedTitle": "Chủ phòng không đồng ý",
+      "secure": "Mở trang micrô",
+      "secureHint": "Micrô cần một trang bảo mật. Nếu trình duyệt cảnh báo, hãy nhấn Nâng cao rồi tiếp tục."
     },
     "nameHint": "Hiển thị trên sân khấu khi đến lượt bạn.",
     "noToken": "Liên kết này không có mã ghép nối. Hãy quét lại mã QR trong OpenKara.",
@@ -1404,6 +1426,10 @@
     "loadMore": "Tải thêm",
     "sourceUnavailable": "Không dùng được nguồn này. Hãy kiểm tra trên máy tính.",
     "requestsFull": "Đang chuẩn bị quá nhiều bài. Hãy thử lại khi có bài xong.",
-    "preparingNamed": "Đang chuẩn bị “{{title}}”. Bài sẽ vào hàng đợi khi xong."
+    "preparingNamed": "Đang chuẩn bị “{{title}}”. Bài sẽ vào hàng đợi khi xong.",
+    "linkHint": "Bạn cũng có thể dán liên kết YouTube.",
+    "linkVideo": "Hãy dán liên kết của một video YouTube.",
+    "noSources": "Chủ phòng chưa mở bài hát nào cho khách.",
+    "browseEmpty": "Tìm trong {{name}} ở trên để chọn bài hát."
   }
 }

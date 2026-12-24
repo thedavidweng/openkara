@@ -1,7 +1,7 @@
 # ADR 0058 — Hold phone requests until they are separated
 
 Date: 2026-12-23
-Status: accepted
+Status: accepted; who may search online sources is superseded by [0059](./0059-host-chooses-what-guests-may-use.md)
 
 ## Context
 

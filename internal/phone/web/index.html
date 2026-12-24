@@ -17,7 +17,7 @@
       <button data-tab="now" type="button" data-i18n="phone.lyrics">Lyrics</button>
       <button data-tab="browse" type="button" data-i18n="phone.tab.browse">Songs</button>
       <button data-tab="queue" type="button"><span data-i18n="phone.tab.queue">Queue</span><em id="queue-badge" hidden></em></button>
-      <button data-tab="mic" class="remote-only" type="button" data-i18n="phone.tab.mic">Mic</button>
+      <button data-tab="mic" class="mic-only" type="button" data-i18n="phone.tab.mic">Mic</button>
     </nav>
 
     <div id="banner" role="alert" class="banner" hidden></div>
@@ -62,8 +62,13 @@
 
       <section id="panel-browse" class="panel" aria-labelledby="panel-browse-heading" hidden>
         <h1 id="panel-browse-heading" class="sr-only" data-i18n="phone.tab.browse">Songs</h1>
-        <label class="field search-field"><i data-icon="search"></i><span data-i18n="common.search">Search</span><input id="search" type="search" autocomplete="off"></label>
-        <div id="source-chips" class="chips playback-control" role="radiogroup" data-i18n-aria-label="phone.searchIn" aria-label="Search in" hidden></div>
+        <label class="field"><i data-icon="search"></i><span data-i18n="common.search">Search</span><input id="search" type="search" autocomplete="off" aria-describedby="link-hint"></label>
+        <p id="link-hint" class="hint link-hint" data-i18n="phone.linkHint" hidden>You can also paste a YouTube link.</p>
+        <div id="source-chips" class="chips" role="radiogroup" data-i18n-aria-label="phone.searchIn" aria-label="Search in" hidden></div>
+        <div id="playlist-head" class="playlist-head" hidden>
+          <button id="playlist-back" class="round plain" type="button" data-icon="back" data-i18n-aria-label="catalog.streaming.back" aria-label="Back"></button>
+          <h2 id="playlist-title" tabindex="-1"></h2>
+        </div>
         <div id="search-status" class="list-status" role="status"></div>
         <ul id="results" class="list"></ul>
       </section>
@@ -90,7 +95,7 @@
         <ol id="queue-list" class="list"></ol>
       </section>
 
-      <section id="panel-mic" class="panel mic-panel remote-only" aria-labelledby="panel-mic-heading" hidden>
+      <section id="panel-mic" class="panel mic-panel mic-only" aria-labelledby="panel-mic-heading" hidden>
         <h1 id="panel-mic-heading" class="sr-only" data-i18n="phone.tab.mic">Mic</h1>
         <div class="mic-center">
           <div class="mic-stage">
@@ -101,9 +106,13 @@
             <h2 id="mic-title"></h2>
             <p id="mic-status" role="status" aria-atomic="true"></p>
           </div>
+          <div id="mic-gate" class="mic-gate" hidden>
+            <label id="mic-name-field" class="field name-field"><span data-i18n="phone.yourName">Your name</span><input id="mic-name" maxlength="64" autocomplete="name"></label>
+            <button id="mic-gate-action" class="pill primary wide" type="button"></button>
+          </div>
         </div>
         <div id="mic-alert" class="sr-only" role="alert" aria-atomic="true"></div>
-        <div class="card mic-controls">
+        <div class="card mic-controls remote-only">
           <label class="slider"><span class="slider-head"><span data-i18n="settings.microphone.volume">Microphone volume</span><b id="mic-gain-value"></b></span><input id="mic-gain" type="range" min="0" max="4" step="0.05"></label>
           <label class="slider"><span class="slider-head"><span data-i18n="settings.microphone.reverb">Reverb</span><b id="mic-reverb-value"></b></span><input id="mic-reverb" type="range" min="0" max="1" step="0.01"></label>
           <label class="switch-row"><span><span data-i18n="settings.microphone.popFilter">Pop filter</span><small data-i18n="settings.microphone.popFilterHint">Softens hard consonants.</small></span><input id="pop-filter" type="checkbox" role="switch"></label>

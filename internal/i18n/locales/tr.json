@@ -1009,7 +1009,21 @@
       "guestCode": "Ya da bu kodu girin",
       "separateRequests": "Kuyruğa eklemeden önce ayır",
       "separateRequestsDescription": "İstenen şarkılar, vokal ayrıldıktan sonra kuyruğa eklenir.",
-      "separateRequestsSaveFailed": "Değişiklik etkin, ancak bir sonraki sefer için kaydedilemedi."
+      "separateRequestsSaveFailed": "Değişiklik etkin, ancak bir sonraki sefer için kaydedilemedi.",
+      "guestSources": "Konuklar ne isteyebilir",
+      "guestLibrary": "Kitaplık",
+      "guestYouTube": "YouTube bağlantıları",
+      "guestMic": "Konuk mikrofonu",
+      "guestMicDescription": "Konuklar telefonlarıyla şarkı söyleyebilir. “Önce sor” her isteği sana gösterir.",
+      "guestMicOff": "Kapalı",
+      "guestMicAsk": "Önce sor",
+      "guestMicAllow": "İzin ver",
+      "micRequest": "{{name}} şarkı söylemek istiyor",
+      "micRequestUnnamed": "Bir konuk şarkı söylemek istiyor",
+      "micRequestBody": "Telefonu, konuk oturumu bitene kadar mikrofon olabilir.",
+      "micRequestAllow": "İzin ver",
+      "micRequestDeny": "İzin verme",
+      "guestSourcesDescription": "Çevrimiçi kaynaklardaki şarkılar senin hesabınla indirilir veya çalınır."
     }
   },
   "bootstrap": {
@@ -1370,14 +1384,22 @@
         "off": "Telefon mikrofonu bilgisayarda kapalı.",
         "stopped": "Durduruldu.",
         "token": "Bu QR kodunun süresi doldu. OpenKara'daki yenisini tarayın.",
-        "version": "OpenKara güncellendi. Bu sayfayı yeniden yükleyin."
+        "version": "OpenKara güncellendi. Bu sayfayı yeniden yükleyin.",
+        "forbidden": "Ev sahibi bu telefona henüz izin vermedi."
       },
       "ready": "Bu telefonu mikrofon yapın.",
       "sing": "Bu telefonla şarkı söyle",
       "singing": "Söylüyorsunuz",
       "start": "Şarkı söylemek için dokunun",
       "stop": "Söylemeyi bırak",
-      "tapStop": "Durdurmak için tekrar dokunun"
+      "tapStop": "Durdurmak için tekrar dokunun",
+      "ask": "Söylemek için izin iste",
+      "askHint": "Bu telefonu mikrofon yapmak için adını ev sahibine gönder.",
+      "waiting": "Ev sahibi bekleniyor",
+      "waitingHint": "Ev sahibi bilgisayardan izin verebilir.",
+      "deniedTitle": "Ev sahibi izin vermedi",
+      "secure": "Mikrofon sayfasını aç",
+      "secureHint": "Mikrofon güvenli bir sayfa gerektirir. Tarayıcı uyarı gösterirse Gelişmiş'e dokunup devam et."
     },
     "nameHint": "Sıra sana geldiğinde sahnede görünür.",
     "noToken": "Bu bağlantıda eşleştirme kodu yok. OpenKara'daki QR kodunu yeniden tarayın.",
@@ -1410,6 +1432,10 @@
     "loadMore": "Daha fazla yükle",
     "sourceUnavailable": "Bu kaynak kullanılamıyor. Bilgisayardan kontrol edin.",
     "requestsFull": "Çok fazla şarkı hazırlanıyor. Biri bitince yeniden deneyin.",
-    "preparingNamed": "“{{title}}” hazırlanıyor. Hazır olunca kuyruğa eklenecek."
+    "preparingNamed": "“{{title}}” hazırlanıyor. Hazır olunca kuyruğa eklenecek.",
+    "linkHint": "YouTube bağlantısı da yapıştırabilirsin.",
+    "linkVideo": "Tek bir YouTube videosunun bağlantısını yapıştır.",
+    "noSources": "Konuklara henüz hiçbir şarkı açılmadı.",
+    "browseEmpty": "Şarkı bulmak için yukarıdan {{name}} içinde ara."
   }
 }

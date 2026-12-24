@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"slices"
 	"strings"
 	"sync"
@@ -93,6 +94,26 @@ func (c *fakeCatalog) Track(_ context.Context, _, trackID string) (model.Streami
 		return model.StreamingTrack{}, errors.New("unknown track")
 	}
 	return track, nil
+}
+
+func (c *fakeCatalog) ListPlaylists(_ context.Context, sourceID string, _ *string) (model.StreamingPlaylistListing, error) {
+	return model.StreamingPlaylistListing{Items: []model.StreamingPlaylist{
+		{SourceID: sourceID, RemoteID: "mine", Name: "Private", Section: "personal"},
+		{SourceID: sourceID, RemoteID: "unknown", Name: "Unmarked"},
+		{SourceID: sourceID, RemoteID: "charts", Name: "Top", Section: "charts"},
+	}}, nil
+}
+
+func (c *fakeCatalog) Playlist(ctx context.Context, sourceID, _ string, cursor *string) (model.StreamingPlaylistDetail, error) {
+	page, err := c.Search(ctx, sourceID, "", cursor)
+	return model.StreamingPlaylistDetail{Tracks: page.Tracks}, err
+}
+
+func (c *fakeCatalog) ResolveYouTube(_ context.Context, link string) (model.YoutubeResolution, error) {
+	if !strings.Contains(link, "video1") {
+		return model.YoutubeResolution{}, nil
+	}
+	return model.YoutubeResolution{Items: []model.VideoQueueItem{{ID: "yt:video1", Title: "Video One", Channel: "Channel"}}}, nil
 }
 
 func (c *fakeCatalog) Artwork(context.Context, string) ([]byte, error) { return c.art, nil }
@@ -417,7 +438,9 @@ func TestRequestProgressTravelsInTicks(t *testing.T) {
 	if _, isState, _ := broadcaster.step(next); !isState {
 		t.Fatal("a status change must resend the state")
 	}
-	if got := guestView(state, false).Requests[0].Cover; got != "/guest/api/art/x" || state.Requests[0].Cover != "/api/art/x" {
+	server := newPhoneServer(newFakeBackend(), testToken, nil, nil)
+	defer server.close()
+	if got := server.guestView(state).Requests[0].Cover; got != "/guest/api/art/x" || state.Requests[0].Cover != "/api/art/x" {
 		t.Fatalf("guest cover = %q, trusted = %q", got, state.Requests[0].Cover)
 	}
 }
@@ -454,8 +477,9 @@ func newOnlineRig(t *testing.T) *onlineRig {
 	disabled := testSource("off", "search", "import")
 	disabled.Enabled = false
 	rig.server.requests, rig.server.catalog = rig.queue, rig.catalog
-	rig.server.sources = fakeSources{[]model.StreamingSource{testSource("tube", "search", "import"), testSource("stream", "search", "preview"), signedOut, disabled}}
+	rig.server.sources = fakeSources{[]model.StreamingSource{testSource("tube", "search", "import", "playlists", "playlist_tracks"), testSource("stream", "search", "preview"), signedOut, disabled}}
 	rig.catalog.tracks["a/b c"] = model.StreamingTrack{SourceID: "tube", RemoteTrackID: "a/b c", Title: "Remote", Artist: "Singer", CoverURL: ptr("openkara-artwork://" + strings.Repeat("ab", 32))}
+	rig.server.youTube = func() bool { return true }
 	server := httptest.NewTLSServer(rig.server)
 	t.Cleanup(func() {
 		server.Close()
@@ -502,44 +526,97 @@ func (r *onlineRig) phone(t *testing.T, guest bool) func(path, body string) (int
 
 const onlineRequest = `{"sourceId":"tube","trackId":"a/b c","singer":"Alex"}`
 
-func TestOnlinePermissions(t *testing.T) {
+func TestGuestsUseOnlyTheSourcesTheHostOpened(t *testing.T) {
 	rig := newOnlineRig(t)
 	rig.separate = false
-	art := "api/sources/art/" + strings.Repeat("ab", 32)
-	rig.catalog.art = []byte{0xff, 0xd8, 0xff, 0xd9}
 	trusted, guest := rig.phone(t, false), rig.phone(t, true)
-	calls := []struct{ path, body string }{
-		{"api/sources", ""},
-		{"api/sources/search?source=tube&q=hi", ""},
-		{"api/request", onlineRequest},
-		{"api/requests", `{"action":"dismiss","id":"gone"}`},
+	calls := []struct{ source, path, body string }{
+		{"library", "api/search?q=song", ""},
+		{"library", "api/request", `{"songId":"song1"}`},
+		{"tube", "api/sources/search?source=tube&q=hi", ""},
+		{"tube", "api/sources/playlists?source=tube", ""},
+		{"tube", "api/sources/playlist?source=tube&id=charts", ""},
+		{"tube", "api/request", onlineRequest},
+		{"youtube", "api/youtube?url=https://youtu.be/video1", ""},
+		{"youtube", "api/request", `{"sourceId":"youtube","trackId":"video1"}`},
 	}
-	check := func(name string, call func(string, string) (int, string), want int) {
-		t.Helper()
+	for _, opened := range []string{"library", "tube", "youtube", ""} {
+		rig.server.limiter = newRateLimiter()
+		rig.server.setGuestPolicy(guestPolicy{sources: []string{opened}})
 		for _, c := range calls {
-			if status, body := call(c.path, c.body); status != want {
-				t.Errorf("%s %s = %d %s", name, c.path, status, body)
+			want := http.StatusForbidden
+			if c.source == opened {
+				want = http.StatusOK
+			}
+			if status, body := guest(c.path, c.body); status != want {
+				t.Errorf("open %q: %s %s = %d %s", opened, c.path, c.body, status, body)
+			}
+			if status, body := trusted(c.path, c.body); status != http.StatusOK {
+				t.Errorf("trusted %s = %d %s", c.path, status, body)
 			}
 		}
 	}
-	check("requests only", guest, http.StatusForbidden)
-	for _, c := range [][2]string{{"api/request", `{"songId":"song1"}`}, {art, ""}} {
-		if status, body := guest(c[0], c[1]); status != http.StatusOK {
-			t.Errorf("requests only %s = %d %s", c[0], status, body)
+
+	rig.server.setGuestPolicy(guestPolicy{sources: []string{"tube", "youtube"}})
+	if _, body := guest("api/sources", ""); body != `{"library":false,"youtube":true,"sources":[{"id":"tube","name":"tube name"}]}`+"\n" {
+		t.Fatalf("guest sources = %s", body)
+	}
+	for _, body := range []string{`{"sourceId":"tube","trackId":"a/b c","playNext":true}`, `{"sourceId":"youtube","trackId":"video1","playNext":true}`} {
+		if status, _ := guest("api/request", body); status != http.StatusForbidden {
+			t.Errorf("play next without full control = %d", status)
 		}
 	}
-	if len(rig.queue.list()) != 0 || len(rig.catalog.imports) != 0 {
-		t.Fatal("a requests only guest made the host download")
-	}
-	check("trusted", trusted, http.StatusOK)
-	rig.server.setGuestFullControl(true)
-	check("full control", guest, http.StatusOK)
 
-	// The host downgrades while the catalog is still answering.
-	rig.queue.dismiss(rig.queue.list()[0].ID)
-	rig.catalog.onTrack = func() { rig.server.setGuestFullControl(false) }
+	// The host closes the source while the catalog is still answering.
+	for _, request := range rig.queue.list() {
+		rig.queue.dismiss(request.ID)
+	}
+	rig.catalog.onTrack = func() { rig.server.setGuestPolicy(guestPolicy{}) }
 	if status, body := guest("api/request", onlineRequest); status != http.StatusForbidden || len(rig.queue.list()) != 0 {
-		t.Fatalf("downgrade = %d %s", status, body)
+		t.Fatalf("closed source = %d %s", status, body)
+	}
+}
+
+func TestGuestsDoNotSeeTheHostsPlaylists(t *testing.T) {
+	rig := newOnlineRig(t)
+	rig.server.setGuestPolicy(guestPolicy{sources: []string{"tube"}})
+	const path = "api/sources/playlists?source=tube"
+	if _, body := rig.phone(t, true)(path, ""); body != `{"playlists":[{"id":"charts","name":"Top","section":"charts"}]}`+"\n" {
+		t.Fatalf("guest = %s", body)
+	}
+	if _, body := rig.phone(t, false)(path, ""); strings.Count(body, `"id"`) != 3 {
+		t.Fatalf("trusted = %s", body)
+	}
+}
+
+func TestYouTubeLinks(t *testing.T) {
+	rig := newOnlineRig(t)
+	phone := rig.phone(t, false)
+	for link, want := range map[string]int{
+		"https://youtu.be/video1":                     http.StatusOK,
+		"https://www.youtube.com/watch?v=video1%26x":  http.StatusBadRequest,
+		"https://www.youtube.com/playlist?list=PL123": http.StatusBadRequest,
+		"https://example.com/watch?v=video1":          http.StatusBadRequest,
+		"https://youtu.be/gone":                       http.StatusConflict,
+	} {
+		if status, body := phone("api/youtube?url="+url.QueryEscape(link), ""); status != want {
+			t.Errorf("%s = %d %s", link, status, body)
+		}
+	}
+	for range 2 {
+		if status, body := phone("api/request", `{"sourceId":"youtube","trackId":"video1","singer":"Alex"}`); status != http.StatusOK || !strings.Contains(body, `"preparing":false`) {
+			t.Fatalf("request = %d %s", status, body)
+		}
+	}
+	rig.backend.mu.Lock()
+	queue := rig.backend.queue
+	rig.backend.mu.Unlock()
+	if len(queue) != 1 || queue[0].SongID != "yt:video1" || *queue[0].Title != "Video One" || len(rig.catalog.imports) != 0 {
+		t.Fatalf("queue = %+v", queue)
+	}
+	rig.server.youTube = func() bool { return false }
+	if status, _ := phone("api/youtube?url=https://youtu.be/video1", ""); status != http.StatusNotFound {
+		t.Fatalf("turned off = %d", status)
 	}
 }
 
@@ -547,7 +624,7 @@ func TestOnlineSourcesAndSearch(t *testing.T) {
 	rig := newOnlineRig(t)
 	phone := rig.phone(t, false)
 	_, body := phone("api/sources", "")
-	if want := `{"sources":[{"id":"tube","name":"tube name"},{"id":"stream","name":"stream name"}]}` + "\n"; body != want {
+	if want := `{"library":true,"youtube":true,"sources":[{"id":"tube","name":"tube name"},{"id":"stream","name":"stream name"}]}` + "\n"; body != want {
 		t.Fatalf("sources = %s", body)
 	}
 	_, body = phone("api/sources/search?source=tube&q=hi", "")

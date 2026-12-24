@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"html"
 	"io"
 	"net/http"
 	"net/url"
@@ -90,15 +91,15 @@ func rejectUnplayable(html string) *model.VideoUnavailableReason {
 	return nil
 }
 
-func watchItemFromHTML(html, videoID, watchURL string) model.VideoQueueItem {
-	title := extractBetween(html, "<title>", " - YouTube</title>")
+func watchItemFromHTML(page, videoID, watchURL string) model.VideoQueueItem {
+	title := html.UnescapeString(extractBetween(page, "<title>", " - YouTube</title>"))
 	if title == "" {
-		title = extractBetween(html, `"title":"`, `"`)
+		title = extractBetween(page, `"title":"`, `"`)
 	}
 	if title == "" {
 		title = videoID
 	}
-	channel := extractBetween(html, `"ownerChannelName":"`, `"`)
+	channel := extractBetween(page, `"ownerChannelName":"`, `"`)
 	thumbnail := "https://i.ytimg.com/vi/" + videoID + "/hqdefault.jpg"
 	return model.VideoQueueItem{ID: youtubeQueueID(videoID), Title: title, Channel: channel, ThumbnailURL: &thumbnail, WatchURL: watchURL}
 }

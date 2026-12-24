@@ -368,7 +368,8 @@ func TestGuestBrowser(t *testing.T) {
 	server := service.running.server
 	service.mu.Unlock()
 	server.requests, server.catalog = service.requests, catalogFake
-	server.sources = fakeSources{[]model.StreamingSource{testSource("tube", "search", "import")}}
+	server.sources = fakeSources{[]model.StreamingSource{testSource("tube", "search", "import", "playlists", "playlist_tracks")}}
+	server.youTube = func() bool { return true }
 	status, err := service.Start()
 	if err != nil || len(status.URLs) == 0 {
 		t.Fatal("trusted remote unavailable")
@@ -398,8 +399,25 @@ func TestGuestBrowser(t *testing.T) {
 			if err := service.SetGuestFullControl(step == "grant"); err != nil {
 				t.Error("host could not change guest permission")
 			}
+			// The browser check opens both together.
+			for _, source := range []string{"tube", model.GuestSourceYouTube} {
+				if err := service.SetGuestSource(source, step == "grant"); err != nil {
+					t.Error("host could not change guest sources")
+				}
+			}
+		case "allow microphone":
+			for _, request := range service.Status().MicRequests {
+				if request.Name == "Alex" {
+					service.AnswerGuestMic(request.ID, true)
+				}
+			}
+		case "close microphone":
+			if err := service.SetGuestMicrophone(model.GuestMicrophoneOff); err != nil {
+				t.Error("host could not turn off guest microphones")
+			}
 		case "open browser", "pair from the stage and show songs", "search and add to queue", "check request-only queue", "check request-only now playing", "pair Settings remote in a second tab", "reopen guest tab without trusted controls",
 			"grant guest controls", "check guest queue controls", "reorder from the sheet and by dragging", "pause lyric following while the user scrolls", "seek from a lyric line", "check guest transport", "reject stale guest tap", "downgrade guest", "request after downgrade", "recover guest stream", "hide controls offline", "restore controls online",
+			"browse a source", "request a YouTube link", "ask for the microphone on a secure page",
 			"connect with the stage code", "show ended session",
 			"hide sources without permission", "request an online song", "follow progress by tick", "dismiss a request", "pick a source before the downgrade":
 			t.Errorf("phone browser check failed at %s", step)

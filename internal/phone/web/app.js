@@ -12,7 +12,7 @@
     lyricsOffset: $("lyrics-offset"), offsetValue: $("offset-value"), offsetReset: $("offset-reset"),
     volume: $("volume"), stemControls: $("stem-controls"), vocals: $("vocals"), accompaniment: $("accompaniment"),
     pitchValue: $("pitch-value"), pitchReset: $("pitch-reset"), tempoValue: $("tempo-value"), tempoReset: $("tempo-reset"),
-    search: $("search"), searchStatus: $("search-status"), results: $("results"),
+    search: $("search"), linkHint: $("link-hint"), playlistHead: $("playlist-head"), playlistBack: $("playlist-back"), playlistTitle: $("playlist-title"), searchStatus: $("search-status"), results: $("results"),
     queueNow: $("queue-now"), queueArt: $("queue-art"), queueNowTitle: $("queue-now-title"), queuePlay: $("queue-play"), queueNext: $("queue-next"), queueFill: $("queue-fill"),
     queueList: $("queue-list"), queueBadge: $("queue-badge"),
     chips: $("source-chips"), preparing: $("preparing"), preparingList: $("preparing-list"),
@@ -23,6 +23,7 @@
     requestSheet: $("request-sheet"), requestArt: $("request-art"), requestTitle: $("request-title"), requestMeta: $("request-meta"), singer: $("singer"),
     requestTurn: $("request-turn"), requestAdd: $("request-add"), requestNext: $("request-next"), requestCancel: $("request-cancel"),
     micToggle: $("mic-toggle"), micStage: document.querySelector(".mic-stage"), micMeter: $("mic-meter"), micTitle: $("mic-title"), micStatus: $("mic-status"), micAlert: $("mic-alert"),
+    micGate: $("mic-gate"), micNameField: $("mic-name-field"), micName: $("mic-name"), micGateAction: $("mic-gate-action"),
     micGain: $("mic-gain"), micReverb: $("mic-reverb"), popFilter: $("pop-filter"),
     connect: $("connect"), connectTitle: $("connect-title"), connectBody: $("connect-body"), connectForm: $("connect-form"),
     code: $("code"), codeCells: $("code-cells"), connectError: $("connect-error"), connectStatus: $("connect-status"),
@@ -41,6 +42,7 @@
     plus: svg('<path d="M12 5v14M5 12h14"/>'),
     minus: svg('<path d="M5 12h14"/>'),
     search: svg('<circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.2-4.2"/>'),
+    back: svg('<path d="M15 5l-7 7 7 7"/>'),
     check: svg('<path d="M5 12.5l4.5 4.5L19 7.5"/>'),
     more: svg('<path d="M12 5.5v.01M12 12v.01M12 18.5v.01"/>'),
     close: svg('<path d="M6 6l12 12M18 6L6 18"/>'),
@@ -61,6 +63,7 @@
   const pairingToken = decodeURIComponent(location.hash.slice(1) || "");
   const guestPage = location.pathname.startsWith("/guest/");
   const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
+  const sections = ["personal", "charts", "featured", "genres", "other"];
   const tabs = ["now", "browse", "queue", "mic"];
   const durations = new Map();
   let strings = {};
@@ -73,11 +76,14 @@
   let searchTimer = 0;
   let searchLoaded = false;
   let searchSequence = 0;
-  // Online sources a phone with control may search. "" is the library.
+  // Where this phone may request songs from. "" is the library.
   let sources = [];
   let sourceID = "";
-  let onlineAllowed = false;
-  let nextCursor = "";
+  let libraryAllowed = true;
+  let youTubeAllowed = false;
+  let guestAccess = "";
+  let openPlaylist = null;
+  let browsed = null;
   let queueSignature = "";
   let lyricsSignature = "";
   let activeLyric = -2;
@@ -108,6 +114,9 @@
   let micMessage = null;
   let micFailed = false;
   let localPeak = 0;
+  // Whether the host lets this guest sing.
+  let micStatus = "ask";
+  let guestMicAccess = "";
 
   function t(key, vars = {}) {
     let value = strings[key] || key.split(".").pop() || key;
@@ -161,7 +170,7 @@
   // States a host reaches in normal use read as plain sentences.
   const errorMessages = {
     queueEmpty: "phone.lastSong", noTrack: "phone.nothingPlaying",
-    source: "phone.sourceUnavailable", unavailable: "catalog.streaming.refusalReason.unavailable", requestsFull: "phone.requestsFull",
+    source: "phone.sourceUnavailable", unavailable: "catalog.streaming.refusalReason.unavailable", requestsFull: "phone.requestsFull", youtubeLink: "phone.linkVideo",
   };
 
   async function parseError(response) {
@@ -402,6 +411,7 @@
       snapshot = JSON.parse(event.data);
       document.body.classList.toggle("trusted", snapshot.guest === false);
       document.body.classList.toggle("guest-control", snapshot.guest && snapshot.guestFullControl);
+      document.body.classList.toggle("guest-mic", snapshot.guest && snapshot.guestMic !== "off");
       receivedAt = performance.now();
       streamAlive();
       render();
@@ -785,14 +795,14 @@
   }
 
   // A source's queue entries are named like the server's StreamingQueueID.
-  function streamID(source, track) { return `stream:${source}:${encodeURIComponent(track)}`; }
+  function streamID(source, track) { return source === "youtube" ? `yt:${track}` : `stream:${source}:${encodeURIComponent(track)}`; }
 
   function resultRow(song) {
     durations.set(song.librarySongId || (song.sourceId ? streamID(song.sourceId, song.id) : song.id), song.durationMs || 0);
     const row = document.createElement("li");
     row.className = "item";
     row.song = song;
-    const meta = rowMeta(song.title, song.artist, fmtTime(song.durationMs));
+    const meta = rowMeta(song.title, song.artist, song.durationMs ? fmtTime(song.durationMs) : "");
     const note = song.sourceId && (song.librarySongId ? "catalog.streaming.statusImported" : !song.available && "catalog.streaming.refusalReason.unavailable");
     if (note) {
       const line = document.createElement("div");
@@ -860,43 +870,46 @@
 
   function sourceName() { return sources.find((source) => source.id === sourceID)?.name || ""; }
 
+  const youTubeLink = /^(https?:\/\/)?((www|m|music)\.)?(youtube\.com|youtu\.be)\//i;
+
   async function runSearch() {
     const sequence = ++searchSequence;
     const query = els.search.value.trim();
     searchLoaded = true;
-    nextCursor = "";
+    if (query) openPlaylist = null;
+    els.playlistHead.hidden = !openPlaylist;
     els.results.querySelector(".load-more")?.remove();
-    if (sourceID && !query) {
+    if (youTubeAllowed && youTubeLink.test(query)) {
+      const link = /^https?:/i.test(query) ? query : `https://${query}`;
+      return loadTracks(sequence, { path: "api/youtube", params: { url: link }, source: "youtube", empty: "" });
+    }
+    if (!sourceID && !libraryAllowed) {
       renderResults([]);
-      els.searchStatus.textContent = t("catalog.streaming.searchSource", { name: sourceName() });
+      els.searchStatus.textContent = t(youTubeAllowed ? "phone.linkVideo" : "phone.noSources");
       return;
     }
-    els.searchStatus.textContent = t("common.loading");
-    if (sourceID) {
-      await searchSource(sequence, query, "");
-      return;
+    if (!sourceID) {
+      return loadTracks(sequence, { path: "api/search", params: { q: query }, source: "", empty: t("phone.libraryEmpty") });
     }
-    try {
-      const response = await fetch(`api/search?q=${encodeURIComponent(query)}`);
-      if (!response.ok) throw await parseError(response);
-      const data = await response.json();
-      if (sequence !== searchSequence) return;
-      renderResults(data.results || []);
-      els.searchStatus.textContent = (data.results || []).length ? "" : t("phone.libraryEmpty");
-    } catch (error) {
-      if (sequence === searchSequence) els.searchStatus.textContent = error.message;
+    if (query) {
+      return loadTracks(sequence, { path: "api/sources/search", params: { source: sourceID, q: query }, source: sourceID, empty: t("catalog.streaming.resultsEmpty", { query }) });
     }
+    if (openPlaylist) {
+      els.playlistTitle.textContent = openPlaylist.name;
+      return loadTracks(sequence, { path: "api/sources/playlist", params: { source: sourceID, id: openPlaylist.id }, source: sourceID, empty: t("catalog.streaming.playlistTracksEmpty") });
+    }
+    return browseSource(sequence);
   }
 
-  // One page of an online search; a cursor appends to the pages shown.
-  async function searchSource(sequence, query, cursor) {
-    const source = sourceID;
+  // One page of songs; a cursor appends to the pages shown.
+  async function loadTracks(sequence, list, cursor = "") {
+    if (!cursor) els.searchStatus.textContent = t("common.loading");
     try {
-      const response = await fetch(`api/sources/search?${new URLSearchParams({ source, q: query, cursor })}`);
+      const response = await fetch(`${list.path}?${new URLSearchParams(cursor ? { ...list.params, cursor } : list.params)}`);
       if (!response.ok) throw await parseError(response);
       const data = await response.json();
       if (sequence !== searchSequence) return;
-      const rows = data.tracks.map((track) => ({ ...track, sourceId: source }));
+      const rows = (data.results || data.tracks).map((track) => (list.source ? { ...track, sourceId: list.source } : track));
       els.results.querySelector(".load-more")?.remove();
       if (cursor) {
         els.results.append(...rows.map(resultRow));
@@ -904,12 +917,11 @@
       } else {
         renderResults(rows);
       }
-      nextCursor = data.nextCursor || "";
-      if (nextCursor) els.results.append(loadMoreRow(sequence, query));
-      els.searchStatus.textContent = els.results.childElementCount ? "" : t("catalog.streaming.resultsEmpty", { query });
+      if (data.nextCursor) els.results.append(loadMoreRow(() => loadTracks(sequence, list, data.nextCursor)));
+      els.searchStatus.textContent = els.results.childElementCount ? "" : list.empty;
     } catch (error) {
       if (sequence !== searchSequence) return;
-      const message = error.code === "source" ? error.message : t("catalog.streaming.loadFailed");
+      const message = error.localized ? error.message : t("catalog.streaming.loadFailed");
       if (cursor) {
         // The status line is above the pages the user has scrolled past.
         showBanner(message, true);
@@ -922,7 +934,88 @@
     }
   }
 
-  function loadMoreRow(sequence, query) {
+  // A source opens with its playlists. They are kept while the source stays
+  // selected, so going back to them is instant.
+  async function browseSource(sequence, cursor = "") {
+    const source = sourceID;
+    if (!cursor && browsed) {
+      renderShelves();
+      els.results.scrollTop = browsed.scroll;
+      return;
+    }
+    if (!cursor) {
+      renderResults([]);
+      els.searchStatus.textContent = t("common.loading");
+    }
+    try {
+      const response = await fetch(`api/sources/playlists?${new URLSearchParams({ source, cursor })}`);
+      // Without playlists, or signed out of them, the source can still search.
+      const data = response.status === 404 ? { playlists: [] } : response.ok ? await response.json() : null;
+      if (!data) throw await parseError(response);
+      if (sequence !== searchSequence) return;
+      const scroll = cursor ? els.results.scrollTop : 0;
+      browsed = { playlists: [...(cursor ? browsed.playlists : []), ...data.playlists], cursor: data.nextCursor || "", scroll };
+      renderShelves();
+      els.results.scrollTop = scroll;
+    } catch {
+      if (sequence !== searchSequence) return;
+      if (cursor) {
+        showBanner(t("catalog.streaming.loadFailed"), true);
+        els.results.querySelector(".load-more button").disabled = false;
+      } else {
+        els.searchStatus.textContent = t("catalog.streaming.loadFailed");
+      }
+    }
+  }
+
+  function renderShelves() {
+    els.searchStatus.textContent = "";
+    const { playlists, cursor } = browsed;
+    const rows = sections
+      .map((section) => [section, playlists.filter((playlist) => (sections.includes(playlist.section) ? playlist.section : "other") === section)])
+      .filter(([, items]) => items.length)
+      .map(([section, items], _, groups) => shelfRow(groups.length > 1 || section !== "other" ? `sections.${section}` : "playlists", items, groups.length === 1));
+    if (!rows.length && !cursor) {
+      const empty = document.createElement("li");
+      empty.className = "browse-empty";
+      empty.textContent = t("phone.browseEmpty", { name: sourceName() });
+      rows.push(empty);
+    }
+    if (cursor) rows.push(loadMoreRow(() => browseSource(searchSequence, cursor)));
+    els.results.replaceChildren(...rows);
+  }
+
+  function shelfRow(titleKey, playlists, all) {
+    const row = document.createElement("li");
+    row.className = all ? "shelf all" : "shelf";
+    const title = document.createElement("h2");
+    title.textContent = t(`catalog.streaming.${titleKey}`);
+    const list = document.createElement("ul");
+    list.append(...playlists.map((playlist) => {
+      const item = document.createElement("li");
+      const tile = document.createElement("button");
+      tile.type = "button";
+      tile.className = "tile";
+      tile.dataset.index = browsed.playlists.indexOf(playlist);
+      const name = document.createElement("span");
+      name.className = "name";
+      name.textContent = playlist.name;
+      tile.append(rowArt(playlist.cover), name);
+      tile.addEventListener("click", () => {
+        browsed.scroll = els.results.scrollTop;
+        openPlaylist = playlist;
+        renderResults([]);
+        void runSearch();
+        els.playlistTitle.focus({ preventScroll: true });
+      });
+      item.append(tile);
+      return item;
+    }));
+    row.append(title, list);
+    return row;
+  }
+
+  function loadMoreRow(load) {
     const row = document.createElement("li");
     row.className = "load-more";
     const button = document.createElement("button");
@@ -931,7 +1024,7 @@
     button.textContent = t("phone.loadMore");
     button.addEventListener("click", () => {
       button.disabled = true;
-      void searchSource(sequence, query, nextCursor);
+      void load();
     });
     row.append(button);
     return row;
@@ -939,28 +1032,34 @@
 
   function selectSource(id) {
     sourceID = id;
+    openPlaylist = null;
+    browsed = null;
     els.results.textContent = "";
     void runSearch();
   }
 
   async function loadSources() {
-    if (!onlineAllowed) return;
     try {
       const response = await fetch("api/sources");
       if (!response.ok) return;
       const data = await response.json();
-      if (!onlineAllowed) return;
+      const changed = data.library !== libraryAllowed || data.youtube !== youTubeAllowed;
       sources = data.sources;
-      renderChips();
+      libraryAllowed = data.library;
+      youTubeAllowed = data.youtube;
+      els.linkHint.hidden = !youTubeAllowed;
+      renderChips(changed);
     } catch {
       // Offline: the banner already says so, and the next visit reloads.
     }
   }
 
-  function renderChips() {
-    if (sourceID && !sources.some((source) => source.id === sourceID)) selectSource("");
-    els.chips.hidden = !sources.length;
-    const choices = [{ id: "", name: t("globalSearch.library") }, ...sources];
+  function renderChips(changed) {
+    const choices = [...(libraryAllowed ? [{ id: "", name: t("globalSearch.library") }] : []), ...sources];
+    els.chips.hidden = choices.length < 2;
+    if (choices.length && !choices.some((choice) => choice.id === sourceID)) selectSource(choices[0].id);
+    else if (!choices.length && sourceID) selectSource("");
+    else if (changed && searchLoaded) void runSearch();
     const signature = JSON.stringify(choices);
     if (els.chips.dataset.signature === signature) return;
     els.chips.dataset.signature = signature;
@@ -980,19 +1079,32 @@
     }));
   }
 
-  // Follows the server's permission, not the page's controls: those also hide
-  // while the stream is only reconnecting.
-  function syncOnlinePermission() {
-    const allowed = Boolean(snapshot) && (!snapshot.guest || snapshot.guestFullControl);
-    if (allowed === onlineAllowed) return;
-    onlineAllowed = allowed;
-    if (allowed) {
-      if (activeTab === "browse") void loadSources();
-      return;
+  // Follows what the host lets this phone use.
+  function syncGuestAccess() {
+    if (!snapshot) return;
+    const access = JSON.stringify([snapshot.guest, snapshot.guestSources]);
+    if (access !== guestAccess) {
+      const first = !guestAccess;
+      guestAccess = access;
+      if (requestedSong && !first && snapshot.guest && !(snapshot.guestSources || []).includes(requestedSong.sourceId || "library")) hideSheet();
+      if (!first || activeTab === "browse") void loadSources();
     }
-    if (requestedSong?.sourceId) hideSheet();
-    sources = [];
-    renderChips();
+    if (!snapshot.guest) return;
+    if (snapshot.guestMic === "off" && activeTab === "mic") setTab("now");
+    const micAccess = `${snapshot.guestMic} ${snapshot.micRevision}`;
+    if (micAccess !== guestMicAccess) {
+      guestMicAccess = micAccess;
+      void loadMicStatus();
+    }
+  }
+
+  async function loadMicStatus() {
+    const response = await fetch("api/mic").catch(() => null);
+    if (!response?.ok) return;
+    const { status } = await response.json();
+    if (status === "allowed" && micStatus === "waiting" && activeTab !== "mic") showToast(t("phone.mic.start"));
+    micStatus = status;
+    renderMic();
   }
 
   function requestStatus(request) {
@@ -1269,6 +1381,21 @@
     els.micStage.classList.toggle("live", live);
     els.micToggle.setAttribute("aria-pressed", String(live));
     els.micToggle.setAttribute("aria-label", live ? t("phone.mic.stop") : t("phone.mic.sing"));
+    // The browser only opens the microphone on a secure page, and the guest
+    // link opens a plain one.
+    const gate = !guestPage || live || micPhase === "starting" ? "" : !window.isSecureContext ? "secure" : micStatus === "allowed" ? "" : micStatus;
+    els.micToggle.disabled = Boolean(gate);
+    els.micGate.hidden = !gate || gate === "waiting";
+    if (gate) {
+      const asking = gate !== "secure";
+      els.micNameField.hidden = !asking;
+      els.micGateAction.textContent = t(asking ? "phone.mic.ask" : "phone.mic.secure");
+      els.micTitle.textContent = t({ secure: "phone.mic.sing", waiting: "phone.mic.waiting", denied: "phone.mic.deniedTitle" }[gate] || "phone.mic.sing");
+      setLiveText(els.micStatus, t({ secure: "phone.mic.secureHint", waiting: "phone.mic.waitingHint" }[gate] || "phone.mic.askHint"));
+      els.micStatus.classList.remove("error");
+      setLiveText(els.micAlert, "");
+      return;
+    }
     els.micTitle.textContent = live ? t("phone.mic.singing") : t("phone.mic.start");
     let status = t("phone.mic.ready");
     if (micPhase === "starting") status = t("phone.mic.message.connecting");
@@ -1290,7 +1417,7 @@
     if (snapshot?.now) updateLyricActive(currentPosition());
     paintWords();
     renderQueue();
-    syncOnlinePermission();
+    syncGuestAccess();
     renderPreparing();
     markResults();
     renderMic();
@@ -1343,7 +1470,7 @@
   function openRequest(song) {
     requestedSong = song;
     els.requestTitle.textContent = song.title || "";
-    els.requestMeta.textContent = [song.artist || t("common.unknownArtist"), fmtTime(song.durationMs)].join(" · ");
+    els.requestMeta.textContent = [song.artist || t("common.unknownArtist"), song.durationMs && fmtTime(song.durationMs)].filter(Boolean).join(" · ");
     els.requestArt.removeAttribute("src");
     els.requestArt.onerror = () => els.requestArt.removeAttribute("src");
     if (song.cover) els.requestArt.src = song.cover;
@@ -1414,7 +1541,7 @@
       void current.context?.close();
       void current.wakeLock?.release();
     }
-    if (disableMonitor) post("api/mic/control", { enabled: false }).catch(() => undefined);
+    if (disableMonitor && !guestPage) post("api/mic/control", { enabled: false }).catch(() => undefined);
     renderMic();
   }
 
@@ -1438,7 +1565,7 @@
   }
 
   function connectMic(current) {
-    const socket = new WebSocket(`wss://${location.host}/ws/mic`);
+    const socket = new WebSocket(new URL("ws/mic", location.href).href.replace("https:", "wss:"));
     socket.binaryType = "arraybuffer";
     current.socket = socket;
     socket.onopen = () => socket.send(JSON.stringify({ type: "hello", version: 1, sampleRate: current.context.sampleRate }));
@@ -1488,7 +1615,7 @@
       return;
     }
     try {
-      await post("api/mic/control", { enabled: true });
+      if (!guestPage) await post("api/mic/control", { enabled: true });
     } catch (error) {
       audio.stream.getTracks().forEach((track) => track.stop());
       void audio.context.close();
@@ -1584,6 +1711,12 @@
     $("offset-up").addEventListener("click", () => action(post("api/lyrics/offset", { deltaMs: 500 })));
     els.offsetReset.addEventListener("click", () => action(post("api/lyrics/offset", { reset: true, deltaMs: 0 })));
 
+    els.playlistBack.addEventListener("click", () => {
+      const opened = browsed.playlists.indexOf(openPlaylist);
+      openPlaylist = null;
+      void runSearch();
+      els.results.querySelector(`[data-index="${opened}"]`)?.focus({ preventScroll: true });
+    });
     els.search.addEventListener("input", () => {
       clearTimeout(searchTimer);
       searchTimer = setTimeout(() => { void runSearch(); }, 300);
@@ -1593,6 +1726,18 @@
     els.micToggle.addEventListener("click", () => {
       if (micPhase === "live" || micPhase === "starting") stopSinging();
       else void startSinging();
+    });
+    els.micName.value = savedName();
+    els.micGateAction.addEventListener("click", () => {
+      if (!window.isSecureContext) {
+        location.href = `https://${location.host}${location.pathname}?tab=mic`;
+        return;
+      }
+      localStorage.setItem(singerKey, els.micName.value);
+      action(post("api/mic/request", { name: savedName() }).then(({ status }) => {
+        micStatus = status;
+        renderMic();
+      }));
     });
     const micLevels = () => action(post("api/mic/control", { gain: Number(els.micGain.value), reverb: Number(els.micReverb.value) }));
     els.micGain.addEventListener("change", micLevels);
@@ -1630,7 +1775,7 @@
   }, 100);
 
   bindControls();
-  setTab("now");
+  setTab(new URLSearchParams(location.search).get("tab") === "mic" ? "mic" : "now");
   void (async () => {
     await loadI18n();
     try {

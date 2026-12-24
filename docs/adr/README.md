@@ -101,3 +101,4 @@ every other line of the old ADR untouched. Do not delete accepted records.
 - [0056 — Sing-along cues belong to the lyrics stage](./0056-sing-along-cues-belong-to-the-lyrics-stage.md)
 - [0057 — Keep offline songs under the terms of the service](./0057-keep-offline-songs-under-the-terms-of-the-service.md)
 - [0058 — Hold phone requests until they are separated](./0058-hold-phone-requests-until-separated.md)
+- [0059 — The host chooses what guests may use](./0059-host-chooses-what-guests-may-use.md)

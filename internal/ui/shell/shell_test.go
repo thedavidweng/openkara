@@ -299,6 +299,22 @@ func TestToastHostRendersAndDismisses(t *testing.T) {
 	}
 }
 
+func TestMicRequestNamesTheGuestUntilAnswered(t *testing.T) {
+	store := testStore()
+	store.PhoneRemote.Set(model.PhoneRemoteStatus{MicRequests: []model.GuestMicRequest{{ID: "1", Name: "Alex"}}})
+	tester := ui.NewTester(func() { ToastHost(store) }, 420, 180)
+	defer tester.Close()
+	tester.Frame()
+	if _, ok := tester.AccessByRole(ui.RoleAlert, "Alex wants to sing"); !ok || !tester.HasText("Allow") || !tester.HasText("Don't Allow") {
+		t.Fatalf("microphone request missing: %q", tester.Texts())
+	}
+	store.PhoneRemote.Set(model.PhoneRemoteStatus{})
+	tester.Frame()
+	if tester.HasText("Alex wants to sing") {
+		t.Fatal("an answered request stays on screen")
+	}
+}
+
 func TestErrorToastOffersRetryAndCopyDebugInfo(t *testing.T) {
 	store := testStore()
 	calls := 0

@@ -1,6 +1,7 @@
 package settings
 
 import (
+	"slices"
 	"testing"
 	"time"
 
@@ -214,5 +215,31 @@ func TestGuestSessionCommandsApplyInClickOrder(t *testing.T) {
 	store.EndGuestSession()
 	if status := service.Status(); status.GuestVisible || status.GuestActive || cfg.Config().GuestQRVisible {
 		t.Fatalf("Show then End left the guest session open: %+v", status)
+	}
+}
+
+func TestHostOpensGuestSourcesAndMicrophoneOneByOne(t *testing.T) {
+	poster := &settingsPoster{}
+	service := phone.NewService(phone.Options{})
+	t.Cleanup(service.Close)
+	store := appstate.NewStore(&app.Services{Phone: service, I18n: i18n.Must("en")}, poster.post)
+	version := "1"
+	store.StreamingSources.Set([]model.StreamingSource{{SourceID: "tube", Name: "Tube", InstalledVersion: &version, Enabled: true, Loaded: true, State: model.SourceReady, Manifest: &model.SourceManifest{Capabilities: []string{"search"}}}})
+	tester := openSettings(t, store)
+	if err := tester.Click("Phone Remote"); err != nil {
+		t.Fatal(err)
+	}
+	frame(t, tester)
+	poster.drain()
+	for _, label := range []string{"Tube", "Off"} {
+		if err := tester.Click(label); err != nil {
+			t.Fatalf("missing %s in Phone Remote settings", label)
+		}
+		frame(t, tester)
+		poster.drain()
+	}
+	status := service.Status()
+	if !slices.Equal(status.GuestSources, []string{model.GuestSourceLibrary, "tube"}) || status.GuestMicrophone != model.GuestMicrophoneOff || status.GuestFullControl {
+		t.Fatalf("wrong guest permissions: %+v", status)
 	}
 }

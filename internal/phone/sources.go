@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"net/url"
 	"slices"
 	"strings"
 	"unicode"
@@ -28,6 +29,9 @@ type onlineCatalog interface {
 	requestImporter
 	Search(ctx context.Context, sourceID, query string, cursor *string) (model.StreamingTrackListing, error)
 	Track(ctx context.Context, sourceID, trackID string) (model.StreamingTrack, error)
+	ListPlaylists(ctx context.Context, sourceID string, cursor *string) (model.StreamingPlaylistListing, error)
+	Playlist(ctx context.Context, sourceID, playlistID string, cursor *string) (model.StreamingPlaylistDetail, error)
+	ResolveYouTube(ctx context.Context, link string) (model.YoutubeResolution, error)
 	Artwork(ctx context.Context, artworkURL string) ([]byte, error)
 }
 
@@ -38,15 +42,25 @@ func validRemoteID(id string, maximum int) bool {
 }
 
 // trackCover is the path, below the server root, of a catalog cover.
-func trackCover(track model.StreamingTrack) string {
-	if track.CoverURL == nil {
+func trackCover(coverURL *string) string {
+	if coverURL == nil {
 		return ""
 	}
-	key, ok := catalog.ParseArtworkURL(*track.CoverURL)
+	key, ok := catalog.ParseArtworkURL(*coverURL)
 	if !ok {
 		return ""
 	}
 	return "/" + sourceArtPath + key
+}
+
+// coverFor is that path under the root of the asking phone's pairing.
+func (s *phoneServer) coverFor(r *http.Request, coverURL *string) string {
+	cover := trackCover(coverURL)
+	if cover == "" {
+		return ""
+	}
+	_, _, root := s.pairingFor(r)
+	return strings.TrimSuffix(root, "/") + cover
 }
 
 // usableSource finds a ready source and its sign-in.
@@ -84,78 +98,199 @@ func requestable(source model.StreamingSource, session *model.StreamingSession, 
 	return track.Refusal == nil && source.Allows(capability, session)
 }
 
+// handleSources lists where this phone may request songs from.
 func (s *phoneServer) handleSources(w http.ResponseWriter, r *http.Request) {
-	if !s.authorizeAction(w, r, true) {
-		return
-	}
 	sources, err := s.sources.ListSources(r.Context())
 	if err != nil {
 		writeError(w, http.StatusBadGateway, "action", err)
 		return
 	}
+	s.mu.Lock()
+	opened := s.policy.sources
+	s.mu.Unlock()
+	allowed := func(id string) bool { return !isGuestRequest(r) || slices.Contains(opened, id) }
 	type result struct {
 		ID   string `json:"id"`
 		Name string `json:"name"`
 	}
 	results := []result{}
 	for _, source := range sources {
-		if source.Ready() && source.Declares("search") && source.Allows("search", s.session(r.Context(), source.SourceID)) {
+		if allowed(source.SourceID) && source.Allows("search", s.session(r.Context(), source.SourceID)) {
 			results = append(results, result{ID: source.SourceID, Name: source.Name})
 		}
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"sources": results})
+	writeJSON(w, http.StatusOK, struct {
+		Library bool     `json:"library"`
+		YouTube bool     `json:"youtube"`
+		Sources []result `json:"sources"`
+	}{allowed(model.GuestSourceLibrary), s.youTube() && allowed(model.GuestSourceYouTube), results})
 }
 
-func (s *phoneServer) handleSourceSearch(w http.ResponseWriter, r *http.Request) {
+// sourceRequest reads the source and cursor of a catalog call and checks that
+// this phone may use the capability now. It answers the request when it may not.
+func (s *phoneServer) sourceRequest(w http.ResponseWriter, r *http.Request, capability string) (source model.StreamingSource, session *model.StreamingSession, cursor *string, ok bool) {
 	values := r.URL.Query()
-	sourceID, query, cursor := values.Get("source"), strings.TrimSpace(values.Get("q")), values.Get("cursor")
-	if !validID(sourceID, maxSongIDBytes) || query == "" || len([]rune(query)) > maxSearchRunes || cursor != "" && !validRemoteID(cursor, maxCursorBytes) {
+	id, next := values.Get("source"), values.Get("cursor")
+	if !validID(id, maxSongIDBytes) || next != "" && !validRemoteID(next, maxCursorBytes) {
 		writeError(w, http.StatusBadRequest, "format", nil)
 		return
 	}
-	if !s.authorizeAction(w, r, true) {
+	if !s.authorize(w, r, id, false) {
 		return
 	}
-	source, session, ok := s.usableSource(r.Context(), sourceID)
-	if !ok || !source.Allows("search", session) {
+	source, session, ok = s.usableSource(r.Context(), id)
+	if !ok || !source.Allows(capability, session) {
 		writeError(w, http.StatusNotFound, "source", nil)
+		return source, session, nil, false
+	}
+	if next != "" {
+		cursor = &next
+	}
+	return source, session, cursor, true
+}
+
+type trackResult struct {
+	ID            string `json:"id"`
+	Title         string `json:"title"`
+	Artist        string `json:"artist"`
+	Album         string `json:"album"`
+	DurationMS    uint64 `json:"durationMs"`
+	Cover         string `json:"cover,omitempty"`
+	LibrarySongID string `json:"librarySongId,omitempty"`
+	Available     bool   `json:"available"`
+}
+
+func (s *phoneServer) writeTracks(w http.ResponseWriter, r *http.Request, source model.StreamingSource, session *model.StreamingSession, tracks []model.StreamingTrack, next *string) {
+	results := make([]trackResult, 0, len(tracks))
+	for _, track := range tracks {
+		item := trackResult{ID: track.RemoteTrackID, Title: track.Title, Artist: track.Artist, Album: optionalString(track.Album), LibrarySongID: optionalString(track.LibrarySongID), Cover: s.coverFor(r, track.CoverURL), Available: requestable(source, session, track)}
+		if track.DurationMS != nil {
+			item.DurationMS = *track.DurationMS
+		}
+		results = append(results, item)
+	}
+	writeJSON(w, http.StatusOK, struct {
+		Tracks     []trackResult `json:"tracks"`
+		NextCursor string        `json:"nextCursor,omitempty"`
+	}{results, optionalString(next)})
+}
+
+func (s *phoneServer) handleSourceSearch(w http.ResponseWriter, r *http.Request) {
+	query := strings.TrimSpace(r.URL.Query().Get("q"))
+	if query == "" || len([]rune(query)) > maxSearchRunes {
+		writeError(w, http.StatusBadRequest, "format", nil)
 		return
 	}
-	var next *string
-	if cursor != "" {
-		next = &cursor
+	source, session, cursor, ok := s.sourceRequest(w, r, "search")
+	if !ok {
+		return
 	}
-	page, err := s.catalog.Search(r.Context(), sourceID, query, next)
+	page, err := s.catalog.Search(r.Context(), source.SourceID, query, cursor)
+	if err != nil {
+		writeError(w, http.StatusBadGateway, "action", err)
+		return
+	}
+	s.writeTracks(w, r, source, session, page.Tracks, page.NextCursor)
+}
+
+// handleSourcePlaylists lists what a source opens with. Playlists of the
+// host's own account stay off guest phones, including those a source does not
+// mark as anything else.
+func (s *phoneServer) handleSourcePlaylists(w http.ResponseWriter, r *http.Request) {
+	source, _, cursor, ok := s.sourceRequest(w, r, "playlists")
+	if !ok {
+		return
+	}
+	page, err := s.catalog.ListPlaylists(r.Context(), source.SourceID, cursor)
 	if err != nil {
 		writeError(w, http.StatusBadGateway, "action", err)
 		return
 	}
 	type result struct {
-		ID            string `json:"id"`
-		Title         string `json:"title"`
-		Artist        string `json:"artist"`
-		Album         string `json:"album"`
-		DurationMS    uint64 `json:"durationMs"`
-		Cover         string `json:"cover,omitempty"`
-		LibrarySongID string `json:"librarySongId,omitempty"`
-		Available     bool   `json:"available"`
+		ID      string `json:"id"`
+		Name    string `json:"name"`
+		Section string `json:"section,omitempty"`
+		Cover   string `json:"cover,omitempty"`
 	}
-	_, _, root := s.pairingFor(r)
-	results := make([]result, 0, len(page.Tracks))
-	for _, track := range page.Tracks {
-		item := result{ID: track.RemoteTrackID, Title: track.Title, Artist: track.Artist, Album: optionalString(track.Album), LibrarySongID: optionalString(track.LibrarySongID), Available: requestable(source, session, track)}
-		if track.DurationMS != nil {
-			item.DurationMS = *track.DurationMS
+	results := []result{}
+	for _, playlist := range page.Items {
+		if isGuestRequest(r) && (playlist.Section == "" || playlist.Section == "personal") {
+			continue
 		}
-		if cover := trackCover(track); cover != "" {
-			item.Cover = strings.TrimSuffix(root, "/") + cover
-		}
-		results = append(results, item)
+		results = append(results, result{ID: playlist.RemoteID, Name: playlist.Name, Section: playlist.Section, Cover: s.coverFor(r, playlist.CoverURL)})
 	}
 	writeJSON(w, http.StatusOK, struct {
-		Tracks     []result `json:"tracks"`
+		Playlists  []result `json:"playlists"`
 		NextCursor string   `json:"nextCursor,omitempty"`
 	}{results, optionalString(page.NextCursor)})
+}
+
+func (s *phoneServer) handleSourcePlaylist(w http.ResponseWriter, r *http.Request) {
+	id := r.URL.Query().Get("id")
+	if !validRemoteID(id, maxTrackIDBytes) {
+		writeError(w, http.StatusBadRequest, "format", nil)
+		return
+	}
+	source, session, cursor, ok := s.sourceRequest(w, r, "playlist_tracks")
+	if !ok {
+		return
+	}
+	page, err := s.catalog.Playlist(r.Context(), source.SourceID, id, cursor)
+	if err != nil {
+		writeError(w, http.StatusBadGateway, "action", err)
+		return
+	}
+	s.writeTracks(w, r, source, session, page.Tracks, page.NextCursor)
+}
+
+// youTubeVideo looks up the single video a link names. It answers the request
+// when there is none.
+func (s *phoneServer) youTubeVideo(w http.ResponseWriter, r *http.Request, link string) (model.VideoQueueItem, bool) {
+	if !s.youTube() {
+		writeError(w, http.StatusNotFound, "source", nil)
+		return model.VideoQueueItem{}, false
+	}
+	target, err := catalog.ParseYouTubeURL(link)
+	if err != nil || !validID(target.VideoID, maxSongIDBytes) {
+		writeError(w, http.StatusBadRequest, "youtubeLink", nil)
+		return model.VideoQueueItem{}, false
+	}
+	resolution, err := s.catalog.ResolveYouTube(r.Context(), link)
+	if err != nil {
+		writeError(w, http.StatusBadGateway, "action", err)
+		return model.VideoQueueItem{}, false
+	}
+	if len(resolution.Items) == 0 {
+		writeError(w, http.StatusConflict, "unavailable", nil)
+		return model.VideoQueueItem{}, false
+	}
+	return resolution.Items[0], true
+}
+
+// handleYouTube turns a pasted link into one result.
+func (s *phoneServer) handleYouTube(w http.ResponseWriter, r *http.Request) {
+	link := r.URL.Query().Get("url")
+	if len(link) > maxCursorBytes {
+		writeError(w, http.StatusBadRequest, "youtubeLink", nil)
+		return
+	}
+	if !s.authorize(w, r, model.GuestSourceYouTube, false) {
+		return
+	}
+	if video, ok := s.youTubeVideo(w, r, link); ok {
+		id := strings.TrimPrefix(video.ID, "yt:")
+		writeJSON(w, http.StatusOK, map[string]any{"tracks": []trackResult{{ID: id, Title: video.Title, Artist: video.Channel, Available: true}}})
+	}
+}
+
+func (s *phoneServer) requestYouTube(w http.ResponseWriter, r *http.Request, videoID, singer string, playNext bool) {
+	video, ok := s.youTubeVideo(w, r, "https://www.youtube.com/watch?v="+url.QueryEscape(videoID))
+	// The lookup can be slow; the host may have changed the permission.
+	if !ok || !s.authorize(w, r, model.GuestSourceYouTube, playNext) {
+		return
+	}
+	source := "YouTube"
+	writeRequestResult(w, false, s.queueEntry(r.Context(), model.QueueItem{SongID: video.ID, Title: &video.Title, Artist: &video.Channel, Source: &source}, singer, playNext))
 }
 
 // handleSourceArt serves only images the catalog registered, named by their
@@ -191,7 +326,7 @@ func (s *phoneServer) requestOnlineTrack(w http.ResponseWriter, r *http.Request,
 		return
 	}
 	// The lookups above can be slow; the host may have changed the permission.
-	if !s.authorizeAction(w, r, true) {
+	if !s.authorize(w, r, sourceID, playNext) {
 		return
 	}
 	if track.LibrarySongID != nil {
@@ -204,22 +339,21 @@ func (s *phoneServer) requestOnlineTrack(w http.ResponseWriter, r *http.Request,
 	}
 	preparing := source.Declares("import")
 	if preparing {
-		err = s.requests.addImport(track, singer, trackCover(track), playNext)
+		err = s.requests.addImport(track, singer, trackCover(track.CoverURL), playNext)
 	} else {
-		err = s.queueStream(r.Context(), source, track, singer, playNext)
+		// A source without import is never downloaded into the library or separated.
+		err = s.queueEntry(r.Context(), model.QueueItem{SongID: model.StreamingQueueID(track.SourceID, track.RemoteTrackID), Title: &track.Title, Artist: &track.Artist, Source: &source.Name}, singer, playNext)
 	}
 	writeRequestResult(w, preparing, err)
 }
 
-// queueStream adds a streaming entry. A source without import is never
-// downloaded into the library or separated.
-func (s *phoneServer) queueStream(ctx context.Context, source model.StreamingSource, track model.StreamingTrack, singer string, playNext bool) error {
-	id := model.StreamingQueueID(track.SourceID, track.RemoteTrackID)
+// queueEntry adds an entry that plays without a library song.
+func (s *phoneServer) queueEntry(ctx context.Context, item model.QueueItem, singer string, playNext bool) error {
 	// Play next moves a queued entry; adding again would repeat it.
-	if !playNext && s.requests.queued(ctx, id) {
+	if !playNext && s.requests.queued(ctx, item.SongID) {
 		return nil
 	}
-	return s.backend.RequestEntry(ctx, model.QueueItem{SongID: id, Title: &track.Title, Artist: &track.Artist, Source: &source.Name}, singer, playNext)
+	return s.backend.RequestEntry(ctx, item, singer, playNext)
 }
 
 // writeRequestResult tells the phone whether the song still has to be prepared

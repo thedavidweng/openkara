@@ -328,7 +328,7 @@ func TestPhoneWebPanelLandmarksAndMicLiveRegions(t *testing.T) {
 			heading: `<h1 id="panel-queue-heading" class="sr-only" data-i18n="phone.tab.queue">Queue</h1>`,
 		},
 		{
-			section: `<section id="panel-mic" class="panel mic-panel remote-only" aria-labelledby="panel-mic-heading" hidden>`,
+			section: `<section id="panel-mic" class="panel mic-panel mic-only" aria-labelledby="panel-mic-heading" hidden>`,
 			heading: `<h1 id="panel-mic-heading" class="sr-only" data-i18n="phone.tab.mic">Mic</h1>`,
 		},
 	}
