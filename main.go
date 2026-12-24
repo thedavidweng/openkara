@@ -326,6 +326,12 @@ func main() {
 		installWindowStateStore(rt.Services.Config.Dir(), rt.Services.Config.Config().WindowState)
 		desktopApp = desktopui.NewApp(rt, mygo.RunOnMain)
 		desktopApp.Store.CheckUpdates = updater.CheckForUpdates
+		if mygo.Updater.Enabled() {
+			automatic := ui.NewSignal(updater.AutomaticDownloads())
+			updater.OnChange(func() { automatic.Set(updater.AutomaticDownloads()) })
+			ui.Watch(automatic.Get, func(on, _ bool) { updater.SetAutomaticDownloads(on) })
+			desktopApp.Store.AutomaticUpdates = automatic
+		}
 		openkara.TraceStartup("app store created")
 
 		opts := mygo.WindowOptions{

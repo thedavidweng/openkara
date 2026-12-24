@@ -931,6 +931,8 @@
       "label": "Bản cập nhật mô hình"
     },
     "about": {
+      "automaticUpdates": "Tự động cài đặt bản cập nhật",
+      "automaticUpdatesDescription": "Bản cập nhật được tải xuống trong nền và áp dụng vào lần tiếp theo bạn mở OpenKara.",
       "label": "Giới thiệu",
       "description": "Chi tiết phiên bản và chẩn đoán để đưa vào báo cáo lỗi.",
       "version": "Phiên bản",

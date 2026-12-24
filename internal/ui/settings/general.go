@@ -33,7 +33,7 @@ func generalPage(store *appstate.Store, theme uikit.Theme, statuses *ui.Signal[m
 				}
 			})
 		}
-		detailLine(tr(store, "settings.about.version"), appVersionWithBuild(store))
+		updateRows(store)
 		detailLine(tr(store, "settings.about.system"), runtime.GOOS+" · "+runtime.GOARCH)
 		detailLine(tr(store, "settings.about.catalog"), func() string {
 			generation, releaseID := catalogIdentity(store)
@@ -86,6 +86,19 @@ func generalPage(store *appstate.Store, theme uikit.Theme, statuses *ui.Signal[m
 		})
 	})
 	resetSection(store, theme, statuses)
+}
+
+func updateRows(store *appstate.Store) {
+	settingRowDetail(store, "settings.about.version", func() string { return appVersionWithBuild(store) }, func() {
+		if store.CheckUpdates != nil {
+			textButton(trd(store, "windowChrome.checkForUpdates"), store.CheckUpdates)
+		}
+	})
+	if store.AutomaticUpdates != nil {
+		settingRow(store, "settings.about.automaticUpdates", "settings.about.automaticUpdatesDescription", func() {
+			switchControl(store, tr(store, "settings.about.automaticUpdates"), store.AutomaticUpdates)
+		})
+	}
 }
 
 func languageRow(store *appstate.Store) {

@@ -183,12 +183,13 @@ func BuildAppMenu(store *appstate.Store, win *mygo.Window) *mygo.Menu {
 	_ = win
 	mac := runtime.GOOS == "darwin"
 	toggleSettings := click(func() { store.SettingsOpen.Set(!store.SettingsOpen.Peek()) })
+	checkForUpdates := &mygo.MenuItem{Label: tr(store, "windowChrome.checkForUpdates"), Click: click(updater.CheckForUpdates)}
 	closeItem := func() *mygo.MenuItem { return &mygo.MenuItem{Role: mygo.RoleClose} }
 
 	items := []*mygo.MenuItem{}
 	if mac {
 		items = append(items, &mygo.MenuItem{Label: tr(store, "app.name"), Submenu: []*mygo.MenuItem{
-			{Role: mygo.RoleAbout}, {Label: tr(store, "windowChrome.checkForUpdates"), Click: click(func() { updater.CheckForUpdates() })}, mygo.Separator(), {Label: tr(store, "windowChrome.settings"), Accelerator: "CmdOrCtrl+,", Click: toggleSettings},
+			{Role: mygo.RoleAbout}, checkForUpdates, mygo.Separator(), {Label: tr(store, "windowChrome.settings"), Accelerator: "CmdOrCtrl+,", Click: toggleSettings},
 			{Label: tr(store, "windowChrome.switchLibrary"), Click: toggleSettings}, mygo.Separator(), {Role: mygo.RoleServices}, mygo.Separator(), {Role: mygo.RoleHide}, {Role: mygo.RoleHideOthers},
 			mygo.Separator(), {Role: mygo.RoleQuit},
 		}})
@@ -214,13 +215,17 @@ func BuildAppMenu(store *appstate.Store, win *mygo.Window) *mygo.Menu {
 			mygo.Separator(), {Role: mygo.RoleToggleFullScreen},
 		}})
 	}
+	helpItems := []*mygo.MenuItem{
+		{Label: tr(store, "windowChrome.copyDebugInfo"), Click: click(func() { copyDebugInfo(store) })}, mygo.Separator(),
+	}
+	if !mac {
+		helpItems = append(helpItems, checkForUpdates)
+	}
 	items = append(items,
 		&mygo.MenuItem{Label: tr(store, "windowChrome.window"), Submenu: []*mygo.MenuItem{
 			{Role: mygo.RoleMinimize}, {Role: mygo.RoleZoom}, mygo.Separator(), closeItem(),
 		}},
-		&mygo.MenuItem{Label: tr(store, "windowChrome.help"), Submenu: []*mygo.MenuItem{
-			{Label: tr(store, "windowChrome.copyDebugInfo"), Click: click(func() { copyDebugInfo(store) })}, mygo.Separator(),
-		}},
+		&mygo.MenuItem{Label: tr(store, "windowChrome.help"), Submenu: helpItems},
 	)
 	return mygo.NewMenu(items)
 }

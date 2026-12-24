@@ -931,6 +931,8 @@
       "label": "モデルのアップデート"
     },
     "about": {
+      "automaticUpdates": "アップデートを自動でインストール",
+      "automaticUpdatesDescription": "アップデートはバックグラウンドでダウンロードされ、次に OpenKara を開いたときに適用されます。",
       "label": "情報",
       "description": "バグ報告に含めるバージョンと診断の詳細。",
       "version": "バージョン",

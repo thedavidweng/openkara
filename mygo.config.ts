@@ -4,7 +4,7 @@ export default ({ command }: { command: string }) => ({
   slug: "openkara",
   version: "0.28.2", // x-release-please-version
   icon: "build/icon.png",
-  resources: ["build/oauth"],
+  resources: ["build/oauth", "build/icon.png"], // the update window shows icon.png
   urlSchemes: ["openkara"],
   fileAssociations: [
     {

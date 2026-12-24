@@ -1166,6 +1166,8 @@
       "label": "Model updates"
     },
     "about": {
+      "automaticUpdates": "Install updates automatically",
+      "automaticUpdatesDescription": "Updates download in the background and run the next time you open OpenKara.",
       "label": "About",
       "description": "Version and diagnostic details to include in bug reports.",
       "version": "Version",

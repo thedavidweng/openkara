@@ -204,6 +204,8 @@ type Store struct {
 
 	CatalogUpgradeRequired *ui.Signal[bool]
 	CheckUpdates           func()
+	// AutomaticUpdates is nil where the app cannot update itself.
+	AutomaticUpdates *ui.Signal[bool]
 
 	post     atomic.Value // stores MainThreadPoster
 	toastSeq atomic.Uint64

@@ -933,6 +933,8 @@
       "label": "Model güncellemeleri"
     },
     "about": {
+      "automaticUpdates": "Güncellemeleri otomatik yükle",
+      "automaticUpdatesDescription": "Güncellemeler arka planda indirilir ve OpenKara’yı bir sonraki açışında uygulanır.",
       "label": "Hakkında",
       "description": "Hata raporlarına eklenecek sürüm ve tanılama ayrıntıları.",
       "version": "Sürüm",

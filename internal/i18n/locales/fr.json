@@ -935,6 +935,8 @@
       "label": "Mises à jour des modèles"
     },
     "about": {
+      "automaticUpdates": "Installer les mises à jour automatiquement",
+      "automaticUpdatesDescription": "Les mises à jour se téléchargent en arrière-plan et s’appliquent à la prochaine ouverture d’OpenKara.",
       "label": "À propos",
       "description": "Détails de version et de diagnostic à inclure dans les rapports de bogue.",
       "version": "N° de version",

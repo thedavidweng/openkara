@@ -933,6 +933,8 @@
       "label": "Updates für Trennmodelle"
     },
     "about": {
+      "automaticUpdates": "Updates automatisch installieren",
+      "automaticUpdatesDescription": "Updates werden im Hintergrund geladen und sind beim nächsten Start von OpenKara aktiv.",
       "label": "Über",
       "description": "Versions- und Diagnosedetails, die in Fehlerberichte aufgenommen werden können.",
       "version": "App-Version",
