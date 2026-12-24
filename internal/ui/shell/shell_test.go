@@ -688,7 +688,7 @@ func TestSidebarShortWindowCollapsesSongListAroundOnlineSources(t *testing.T) {
 	if !ok {
 		t.Fatal("sidebar song list is missing")
 	}
-	listY, listHeight := list.Bounds.Y, list.Bounds.H
+	listY, listHeight := list.UnclippedBounds.Y, list.UnclippedBounds.H
 	if listHeight >= 3*59 {
 		t.Fatalf("song list did not collapse around the fixed navigation sections: height=%v", listHeight)
 	}
