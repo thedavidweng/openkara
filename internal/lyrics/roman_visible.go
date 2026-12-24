@@ -4,6 +4,7 @@ import (
 	"strings"
 	"unicode"
 
+	"github.com/thedavidweng/openkara/internal/model"
 	"golang.org/x/text/unicode/norm"
 )
 
@@ -49,6 +50,12 @@ func SameRomanizationAsOriginal(original, roman string) bool {
 	}
 	originalAlnum := romanizationAlnumText(originalText)
 	return originalAlnum != "" && originalAlnum == romanizationAlnumText(romanText)
+}
+
+// LineMissesRomanization reports whether a line needs generated romanization:
+// its text is non-Latin and it carries none worth rendering.
+func LineMissesRomanization(line model.LyricLine) bool {
+	return LineNeedsRomanization(line) && VisibleRomanization(line.Text, line.Roman) == nil
 }
 
 // VisibleRomanization returns the romanization worth rendering, or nil when

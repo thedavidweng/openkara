@@ -291,10 +291,11 @@ func NewRuntime(ctx context.Context, opts RuntimeOptions) (*Runtime, error) {
 		remoteSvc.MarkDirty(libraryID)
 		rt.lyrics.NoteLibraryMutation()
 	})
+	romanizer := romanize.New()
 	rt.phone = phone.NewService(phone.Options{
 		Config:     cfg,
 		CertPath:   filepath.Join(appDataDir, "phone-remote", "certificate.json"),
-		Backend:    phone.NewBackend(librarySvc, audioEngine, rt.lyrics, microphone),
+		Backend:    phone.NewBackend(librarySvc, audioEngine, rt.lyrics, microphone, romanizer),
 		Translator: translator,
 		Catalog:    catalogSvc,
 		Sources:    host,
@@ -305,7 +306,7 @@ func NewRuntime(ctx context.Context, opts RuntimeOptions) (*Runtime, error) {
 	rt.Services = &Services{
 		Library: librarySvc, Audio: audioEngine, CDG: cdgSvc, Separator: separatorSvc,
 		Lyrics: rt.lyrics, SourceHost: host, Catalog: catalogSvc, Remote: remoteSvc,
-		AirPlay: rt.airplay, Microphone: microphone, Phone: rt.phone, Romanizer: romanize.New(), Config: cfg, I18n: translator, Credentials: store,
+		AirPlay: rt.airplay, Microphone: microphone, Phone: rt.phone, Romanizer: romanizer, Config: cfg, I18n: translator, Credentials: store,
 	}
 	TraceStartup("runtime created")
 	return rt, nil

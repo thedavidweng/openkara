@@ -7,7 +7,7 @@
     songRow: $("song-row"), emptyNow: $("empty-now"), nowArt: $("now-art"), nowTitle: $("now-title"), nowArtist: $("now-artist"),
     lyricsList: $("lyrics-list"), dock: $("dock"), bar: $("bar"), barFill: $("bar-fill"), seek: $("seek"),
     dockInfo: $("dock-info"), dockSub: $("dock-sub"), dockNext: $("dock-next"), requestOpen: $("request-open"), playPause: $("play-pause"), next: $("next"),
-    focusEnter: $("focus-enter"), focusExit: $("focus-exit"), focusFill: $("focus-fill"), focusTitle: $("focus-title"), focusRemaining: $("focus-remaining"),
+    romanToggle: $("roman-toggle"), focusEnter: $("focus-enter"), focusExit: $("focus-exit"), focusFill: $("focus-fill"), focusTitle: $("focus-title"), focusRemaining: $("focus-remaining"),
     soundOpen: $("sound-open"), soundSheet: $("sound-sheet"), soundDone: $("sound-done"), soundTitle: $("sound-title"),
     lyricsOffset: $("lyrics-offset"), offsetValue: $("offset-value"), offsetReset: $("offset-reset"),
     volume: $("volume"), stemControls: $("stem-controls"), vocals: $("vocals"), accompaniment: $("accompaniment"),
@@ -47,11 +47,13 @@
     more: svg('<path d="M12 5.5v.01M12 12v.01M12 18.5v.01"/>'),
     close: svg('<path d="M6 6l12 12M18 6L6 18"/>'),
     reset: svg('<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/>'),
+    languages: svg('<path d="M5 8l6 6M4 14l6-6 2-3M2 5h12M7 2h1M22 22l-5-10-5 10M14 18h6"/>'),
     alert: svg('<circle cx="12" cy="12" r="9"/><path d="M12 7v6M12 16.5v.5"/>'),
     qr: svg('<path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3"/><rect x="8" y="8" width="3" height="3"/><rect x="13" y="8" width="3" height="3"/><rect x="8" y="13" width="3" height="3"/><path d="M13 13h3v3"/>'),
   };
 
   const singerKey = "openkara.phone.singer";
+  const romanKey = "openkara.phone.roman";
   const pairedKey = "openkara.phone.paired";
   const followPauseMS = 4000;
   const holdMS = 300;
@@ -86,6 +88,7 @@
   let browsed = null;
   let queueSignature = "";
   let lyricsSignature = "";
+  let showRoman = localStorage.getItem(romanKey) !== "off";
   let activeLyric = -2;
   let lyricsSong = null;
   let followTimer = 0;
@@ -605,9 +608,7 @@
   }
 
   function lyricRows() {
-    const lyrics = snapshot?.lyrics;
-    if (!lyrics || !lyrics.lines?.length) return [];
-    return lyrics.lines;
+    return snapshot?.lyrics?.lines || [];
   }
 
   // A positive lyrics offset shows lines and words earlier, as on the stage.
@@ -617,7 +618,7 @@
     row.dataset.line = String(index);
     if (tappable) {
       row.type = "button";
-      row.setAttribute("aria-label", [line.text || t("lyrics.instrumentalBreak"), line.roman].filter(Boolean).join(" "));
+      row.setAttribute("aria-label", [line.text || t("lyrics.instrumentalBreak"), showRoman && line.roman].filter(Boolean).join(" "));
     }
     const span = (className, text) => {
       const node = document.createElement("span");
@@ -634,7 +635,7 @@
         }
         const node = span("word");
         node.append(span("glyph", word.text));
-        if (word.roman) node.append(span("word-roman", word.roman));
+        if (showRoman && word.roman) node.append(span("word-roman", word.roman));
         group.append(node);
         if (!word.joinsNext) group = row;
         if (word.space) row.append(" ");
@@ -642,7 +643,7 @@
     } else {
       row.textContent = line.text || "…";
     }
-    if (line.roman && !line.words?.some((word) => word.roman)) row.append(span("lyric-roman", line.roman));
+    if (showRoman && line.roman && !line.words?.some((word) => word.roman)) row.append(span("lyric-roman", line.roman));
     return row;
   }
 
@@ -650,7 +651,9 @@
     const lyrics = snapshot?.lyrics;
     const lines = lyricRows();
     const tappable = hasControls();
-    const signature = lyrics ? JSON.stringify([lyrics.songId, lyrics.offsetMs, tappable, lines]) : "none";
+    els.romanToggle.hidden = !lines.some((line) => line.roman || line.words?.some((word) => word.roman));
+    els.romanToggle.setAttribute("aria-pressed", String(showRoman));
+    const signature = lyrics ? JSON.stringify([lyrics.songId, lyrics.offsetMs, tappable, showRoman, lines]) : "none";
     if (signature === lyricsSignature) return;
     lyricsSignature = signature;
     activeLyric = -2;
@@ -1726,6 +1729,12 @@
     els.micToggle.addEventListener("click", () => {
       if (micPhase === "live" || micPhase === "starting") stopSinging();
       else void startSinging();
+    });
+    els.romanToggle.addEventListener("click", () => {
+      showRoman = !showRoman;
+      localStorage.setItem(romanKey, showRoman ? "on" : "off");
+      renderLyrics();
+      renderClock();
     });
     els.micName.value = savedName();
     els.micGateAction.addEventListener("click", () => {

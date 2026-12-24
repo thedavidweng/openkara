@@ -158,3 +158,24 @@ func TestSeekBarAccessibilityRangeValueAndTimeLabels(t *testing.T) {
 
 	assertNoReactiveInvariantWarnings(t, tt)
 }
+
+func TestMicrophoneButtonShowsWhileAMicrophoneIsOn(t *testing.T) {
+	store, _, _ := newAudioStore(t)
+	tt := ui.NewTester(func() { PlaybackBar(store) }, 1100, 400)
+	defer tt.Close()
+	tt.Frame()
+	if _, found := tt.AccessByRole(ui.RoleButton, "Microphone"); found {
+		t.Fatal("microphone button shown while no microphone is on")
+	}
+	store.Microphone.Set(model.MicrophoneState{Enabled: true, Gain: 2, Reverb: 0.3})
+	tt.Frame()
+	if err := tt.Click("Microphone"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	for _, want := range []string{"Mic level", "200%", "Reverb", "30%"} {
+		if !tt.HasExactText(want) {
+			t.Errorf("microphone panel does not show %q; texts: %v", want, tt.Texts())
+		}
+	}
+}

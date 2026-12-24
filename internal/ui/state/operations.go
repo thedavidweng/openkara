@@ -235,6 +235,20 @@ func (s *Store) runMicrophone(action string, call func(context.Context) (model.M
 	})
 }
 
+// AdoptPhoneMicrophone follows a phone turning the microphone on or off, and
+// keeps the sound it set. Whether the microphone is on is not kept: the phone
+// may be gone the next time OpenKara starts.
+func (s *Store) AdoptPhoneMicrophone(state model.MicrophoneState) {
+	before := s.Microphone.Peek()
+	s.applyMicrophoneState(state)
+	if before.Gain == state.Gain && before.Reverb == state.Reverb && before.PopFilter == state.PopFilter {
+		return
+	}
+	s.SaveConfig("Save microphone settings", func(cfg *config.AppConfig) {
+		cfg.MicrophoneGain, cfg.MicrophoneReverb, cfg.MicrophonePopFilter = &state.Gain, &state.Reverb, &state.PopFilter
+	})
+}
+
 func (s *Store) RefreshMicrophone() {
 	if s == nil || s.Services == nil || s.Services.Microphone == nil {
 		return

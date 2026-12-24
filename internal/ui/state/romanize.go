@@ -1,6 +1,7 @@
 package state
 
 import (
+	"slices"
 	"strings"
 
 	lyricsengine "github.com/thedavidweng/openkara/internal/lyrics"
@@ -55,14 +56,7 @@ func (s *Store) MaybeGenerateRomanization() {
 	if doc == nil || len(doc.Lines) == 0 || s.services().Romanizer == nil {
 		return
 	}
-	needed := false
-	for _, line := range doc.Lines {
-		if lyricsengine.LineNeedsRomanization(line) && !lineRomanSupplied(line) {
-			needed = true
-			break
-		}
-	}
-	if !needed {
+	if !slices.ContainsFunc(doc.Lines, lyricsengine.LineMissesRomanization) {
 		return
 	}
 	engine := s.services().Romanizer

@@ -60,6 +60,7 @@ type appBackend struct {
 	player  *audio.Engine
 	lyrics  lyricsBackend
 	mic     *audio.MicMonitor
+	romans  pronunciations
 }
 
 func (b *appBackend) SearchLibrary(ctx context.Context, query string) ([]model.Song, error) {
@@ -223,13 +224,22 @@ type lyricsVersionProvider interface {
 
 func (b *appBackend) LyricsVersion() (uint64, bool) {
 	if vp, ok := b.lyrics.(lyricsVersionProvider); ok {
-		return vp.Version(), true
+		return vp.Version() + b.romans.version.Load(), true
 	}
 	return 0, false
 }
 
 func (b *appBackend) Lyrics(ctx context.Context, songID string) (model.LyricsDocument, error) {
-	return b.lyrics.Lyrics(ctx, songID, nil)
+	document, err := b.lyrics.Lyrics(ctx, songID, nil)
+	if err != nil {
+		return document, err
+	}
+	language := ""
+	if song, err := b.library.GetSong(ctx, songID); err == nil && song != nil {
+		language = strings.TrimSpace(optionalString(song.Language))
+	}
+	document.Lines = b.romans.fill(document.Lines, language)
+	return document, nil
 }
 
 func (b *appBackend) AdjustLyricsOffset(ctx context.Context, songID string, deltaMS int64, reset bool) error {
@@ -247,22 +257,30 @@ func (b *appBackend) MicrophoneState(context.Context) model.MicrophoneState { re
 func (b *appBackend) MicrophoneLevel(context.Context) float32               { return b.mic.Level() }
 
 func (b *appBackend) SetMicrophoneEnabled(_ context.Context, enabled bool) error {
-	_, err := b.mic.SetExternalEnabled(enabled)
+	state, err := b.mic.SetExternalEnabled(enabled)
+	b.mic.ReportState(state)
 	return err
 }
 
 func (b *appBackend) SetMicrophoneLevels(_ context.Context, gain, reverb float32) error {
 	b.mic.SetGain(gain)
-	b.mic.SetReverb(reverb)
+	b.mic.ReportState(b.mic.SetReverb(reverb))
 	return nil
 }
 
 func (b *appBackend) SetMicrophonePopFilter(_ context.Context, enabled bool) error {
-	b.mic.SetPopFilter(enabled)
+	b.mic.ReportState(b.mic.SetPopFilter(enabled))
 	return nil
 }
 
+// phoneMicMakeup is +9.5 dB. Browsers hand over a phone's voice unprocessed,
+// far quieter than the music it is sung over.
+const phoneMicMakeup = 3
+
 func (b *appBackend) FeedMicrophonePCM(sampleRate uint32, samples []float32) {
+	for i := range samples {
+		samples[i] *= phoneMicMakeup
+	}
 	b.mic.FeedExternalPCM(sampleRate, samples)
 }
 
