@@ -473,6 +473,10 @@
         "removeConfirm": "レジストリを削除",
         "failing": "更新に失敗"
       },
+      "community": {
+        "title": "コミュニティソース",
+        "description": "トピック openkara-source が付いた GitHub リポジトリです。OpenKara による審査は受けていません。レジストリを追加すると、ソースが表示されます。"
+      },
       "market": {
         "emptyNoRegistries": "ソースレジストリを追加してパッケージを探します。",
         "empty": "インストールできるソースはほかにありません。",

@@ -697,6 +697,10 @@
         "removeConfirm": "Remove registry",
         "failing": "refresh failed"
       },
+      "community": {
+        "title": "Community sources",
+        "description": "Repositories on GitHub with the topic openkara-source. OpenKara has not reviewed them. Add a registry to see its sources."
+      },
       "market": {
         "emptyNoRegistries": "Add a Source Registry to browse packages.",
         "empty": "No more sources to install.",

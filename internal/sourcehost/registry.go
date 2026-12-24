@@ -195,6 +195,31 @@ func registryURL(address string) string {
 	return address
 }
 
+const communityRepositoriesURL = "https://api.github.com/search/repositories?q=topic:openkara-source+archived:false+template:false+fork:true&sort=stars&per_page=50"
+
+// CommunityRepositories lists the GitHub repositories with the topic
+// openkara-source, those with the most stars first.
+func (h *Host) CommunityRepositories(ctx context.Context) ([]model.CommunityRepository, error) {
+	body, err := h.fetchBytes(ctx, communityRepositoriesURL, maxRegistryBytes)
+	if err != nil {
+		return nil, fmt.Errorf("GitHub: %w", err)
+	}
+	var found struct {
+		Items []struct {
+			FullName    string `json:"full_name"`
+			Description string `json:"description"`
+		} `json:"items"`
+	}
+	if err := json.Unmarshal(body, &found); err != nil {
+		return nil, fmt.Errorf("GitHub: %w", err)
+	}
+	out := make([]model.CommunityRepository, 0, len(found.Items))
+	for _, item := range found.Items {
+		out = append(out, model.CommunityRepository{Name: item.FullName, Description: item.Description, RegistryURL: registryURL(item.FullName)})
+	}
+	return out, nil
+}
+
 // localURL reports whether rawurl is plain HTTP on this computer, where a
 // source author serves a registry while working on a source.
 func localURL(rawurl string) bool {

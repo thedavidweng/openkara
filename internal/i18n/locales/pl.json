@@ -476,6 +476,10 @@
         "removeConfirm": "Usuń rejestr",
         "failing": "odświeżanie nie powiodło się"
       },
+      "community": {
+        "title": "Źródła społeczności",
+        "description": "Repozytoria na GitHubie z tematem openkara-source. OpenKara ich nie sprawdziła. Dodaj rejestr, aby zobaczyć jego źródła."
+      },
       "market": {
         "emptyNoRegistries": "Dodaj rejestr źródeł, aby przeglądać pakiety.",
         "empty": "Nie ma więcej źródeł do zainstalowania.",

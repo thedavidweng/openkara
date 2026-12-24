@@ -474,6 +474,10 @@
         "removeConfirm": "Register verwijderen",
         "failing": "vernieuwen mislukt"
       },
+      "community": {
+        "title": "Communitybronnen",
+        "description": "Repository's op GitHub met het onderwerp openkara-source. OpenKara heeft ze niet beoordeeld. Voeg een register toe om de bronnen ervan te zien."
+      },
       "market": {
         "emptyNoRegistries": "Voeg een bronnenregister toe om pakketten te bekijken.",
         "empty": "Geen andere bronnen om te installeren.",

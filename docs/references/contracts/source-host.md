@@ -232,6 +232,12 @@ its archives. A source from it still reaches only the public HTTPS origins that
 it declares. See
 [ADR 0061](../../adr/0061-add-registries-from-github-and-from-this-computer.md).
 
+`CommunityRepositories()` returns `{name, description, registry_url}` for the
+GitHub repositories with the topic `openkara-source`, at most 50 and the most
+starred first. It leaves out archived repositories and templates. It does not
+check that a repository has a release. See
+[ADR 0062](../../adr/0062-list-community-sources-by-github-topic.md).
+
 A release with runtime kind `openkara-js` and major 1 runs in the embedded
 QuickJS engine inside the host process. The host reads the manifest `entry`
 file as one ES module. The module's default export is an object. Each protocol

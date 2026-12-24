@@ -7,7 +7,7 @@ description: Privacy Policy for the OpenKara website and desktop application.
 
 This policy explains what data the OpenKara website and desktop app use, where that data is processed, and how users can remove it.
 
-**Last updated:** April 21, 2026
+**Last updated:** December 24, 2026
 
 ## Scope
 
@@ -58,6 +58,8 @@ The official OAuth client metadata bundled with a desktop release may identify t
 ## Lyrics And Network Requests
 
 OpenKara may make network requests to fetch timed lyrics or to access remote storage providers that the user explicitly connects. Those requests are made only to deliver user-requested app features.
+
+When you open Discover in the Online Sources settings, OpenKara asks GitHub for the public repositories that offer community sources. The request does not contain your library or your searches.
 
 Music separation, local playback, and local library management do not require sending the user's songs to an OpenKara-operated server.
 

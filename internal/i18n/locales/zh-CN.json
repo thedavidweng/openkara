@@ -520,6 +520,10 @@
         "removeConfirm": "移除注册表",
         "failing": "刷新失败"
       },
+      "community": {
+        "title": "社区源",
+        "description": "GitHub 上带有 openkara-source 主题的仓库，未经 OpenKara 审核。添加注册表后即可查看其中的源。"
+      },
       "market": {
         "emptyNoRegistries": "添加源注册表以浏览软件包。",
         "empty": "没有更多可安装的源。",

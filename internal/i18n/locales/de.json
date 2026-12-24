@@ -474,6 +474,10 @@
         "removeConfirm": "Registry entfernen",
         "failing": "Aktualisierung fehlgeschlagen"
       },
+      "community": {
+        "title": "Community-Quellen",
+        "description": "Repositorys auf GitHub mit dem Topic openkara-source. OpenKara hat sie nicht geprüft. Füge eine Registry hinzu, um ihre Quellen zu sehen."
+      },
       "market": {
         "emptyNoRegistries": "Füge eine Quellen-Registry hinzu, um Pakete zu durchsuchen.",
         "empty": "Keine weiteren Quellen zum Installieren.",
