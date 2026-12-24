@@ -18,6 +18,7 @@ import (
 	_ "github.com/egoist/mygo/audio/mp3"
 	_ "github.com/egoist/mygo/audio/mp4"
 	_ "github.com/egoist/mygo/audio/vorbis"
+	"github.com/thedavidweng/openkara/internal/legacytext"
 )
 
 type mediaMetadata struct {
@@ -64,11 +65,11 @@ func readMetadataReader(r io.ReadSeeker, ext string) (mediaMetadata, error) {
 		m.Format = "bin"
 	}
 	if md, err := tag.ReadFrom(r); err == nil {
-		m.Title, m.Artist, m.Album = sptr(md.Title()), sptr(md.Artist()), sptr(md.Album())
+		m.Title, m.Artist, m.Album = sptr(legacytext.Tag(md.Title())), sptr(legacytext.Tag(md.Artist())), sptr(legacytext.Tag(md.Album()))
 		if pic := md.Picture(); pic != nil {
 			m.CoverArt = pic.Data
 		}
-		m.Lyrics = md.Lyrics()
+		m.Lyrics = legacytext.Tag(md.Lyrics())
 	}
 	probeCompressedDuration(r, ext, &m)
 	if size, err := r.Seek(0, io.SeekEnd); err == nil && size > 0 && m.DurationMS > 0 {

@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/dhowden/tag"
+	"github.com/thedavidweng/openkara/internal/legacytext"
 	"github.com/thedavidweng/openkara/internal/model"
 )
 
@@ -20,7 +21,7 @@ func (s *Service) fetchLocal(song songRow) (string, model.LyricsSource, bool) {
 		metadata, readErr := tag.ReadFrom(file)
 		file.Close()
 		if readErr == nil {
-			if embedded := strings.TrimSpace(metadata.Lyrics()); embedded != "" {
+			if embedded := strings.TrimSpace(legacytext.Tag(metadata.Lyrics())); embedded != "" {
 				return embedded, model.LyricsSourceEmbedded, true
 			}
 		}
@@ -57,7 +58,7 @@ func (s *Service) fetchLocal(song songRow) (string, model.LyricsSource, bool) {
 	if err != nil {
 		return "", "", false
 	}
-	raw := strings.TrimSpace(string(data))
+	raw := strings.TrimSpace(legacytext.File(data))
 	if lines, err := ParseAuto(raw); raw != "" && err == nil && len(lines) > 0 {
 		return raw, bestSource, true
 	}
@@ -85,7 +86,7 @@ func (s *Service) ExtractEmbedded(ctx context.Context, songID string) (model.Lyr
 	if closeErr != nil {
 		return model.LyricsDocument{}, closeErr
 	}
-	raw := strings.TrimSpace(metadata.Lyrics())
+	raw := strings.TrimSpace(legacytext.Tag(metadata.Lyrics()))
 	if raw == "" {
 		return model.LyricsDocument{}, errors.New("no embedded lyrics found")
 	}
@@ -115,8 +116,9 @@ func (s *Service) Import(ctx context.Context, songID, sourcePath string) error {
 	if err != nil {
 		return err
 	}
-	if strings.TrimSpace(string(data)) == "" {
+	text := legacytext.File(data)
+	if strings.TrimSpace(text) == "" {
 		return errors.New("lyrics file is empty")
 	}
-	return s.Save(ctx, songID, string(data))
+	return s.Save(ctx, songID, text)
 }

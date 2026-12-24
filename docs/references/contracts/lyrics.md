@@ -9,7 +9,7 @@
 3. `set_lyrics_font_step(step: i8) -> AppSettings`
 4. `save_manual_lyrics(song_id: String, text: String) -> LyricsPayload`
 5. 抓取优先顺序固定为 `cache -> embedded -> sidecar TTML -> sidecar LYS -> sidecar LRC -> Streaming Source -> AMLL -> LRCLIB -> LrcApi`
-6. sidecar 优先级固定为 `.ttml -> .lys -> .lrc`；每个候选格式必须先能解析出至少一行歌词，格式错误时继续尝试下一种
+6. sidecar 优先级固定为 `.ttml -> .lys -> .lrc`；每个候选格式必须先能解析出至少一行歌词，格式错误时继续尝试下一种。sidecar 和手动导入的歌词文件依次按 BOM、UTF-8、GBK 解码；内嵌歌词会修复以 ISO-8859-1 存储的 GBK 和 UTF-8
 7. SQLite `lyrics` 表按 `song_hash` 缓存原始歌词文本和 `offset_ms`
 8. 对同一首歌重复调用 `fetch_lyrics` 时，优先命中 SQLite cache，不重复发起 HTTP 请求
 9. 歌词字号是全局显示偏好，不写入 `lyrics` 表；它走 `AppSettings.lyrics_font_step`
