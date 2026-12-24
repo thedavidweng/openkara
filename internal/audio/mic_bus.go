@@ -10,14 +10,16 @@ const micRingCapacity = 1 << 16
 // MaxMicGain is +12 dB: microphone speech often arrives far below full scale.
 const MaxMicGain = float32(4)
 
+// micLatency bounds what waits in the ring beyond one render block.
 type micLatency struct {
-	TargetMS uint32
-	MaxMS    uint32
+	TargetMS uint32 // margin to start from and return to
+	MaxMS    uint32 // most the margin may grow to on an uneven input
+	ExcessMS uint32 // audio waiting this long past the margin is skipped
 }
 
 var (
-	micLatencyWired   = micLatency{TargetMS: 3, MaxMS: 40}
-	micLatencyNetwork = micLatency{TargetMS: 8, MaxMS: 120}
+	micLatencyWired   = micLatency{TargetMS: 3, MaxMS: 20, ExcessMS: 20}
+	micLatencyNetwork = micLatency{TargetMS: 6, MaxMS: 60, ExcessMS: 10}
 )
 
 // micBus is the realtime boundary between one microphone producer and the
@@ -30,6 +32,7 @@ type micBus struct {
 	nextOwner      atomic.Uint64
 	targetMS       atomic.Uint32
 	maxMS          atomic.Uint32
+	excessMS       atomic.Uint32
 	enabled        atomic.Bool
 	popFilter      atomic.Bool
 	gainBits       atomic.Uint32
@@ -43,6 +46,7 @@ func newMicBus() *micBus {
 	bus.nextOwner.Store(1)
 	bus.targetMS.Store(micLatencyWired.TargetMS)
 	bus.maxMS.Store(micLatencyWired.MaxMS)
+	bus.excessMS.Store(micLatencyWired.ExcessMS)
 	bus.popFilter.Store(true)
 	bus.gainBits.Store(math.Float32bits(1))
 	bus.reverbBits.Store(math.Float32bits(0.3))
@@ -80,6 +84,7 @@ func (b *micBus) attachInput(sampleRate uint32, latency micLatency) uint64 {
 	b.owner.Store(owner)
 	b.targetMS.Store(latency.TargetMS)
 	b.maxMS.Store(latency.MaxMS)
+	b.excessMS.Store(latency.ExcessMS)
 	b.resetRequested.Store(true)
 	b.inputRate.Store(sampleRate)
 	return owner
@@ -100,7 +105,7 @@ func (b *micBus) pushInput(owner uint64, samples []float32) int {
 }
 
 func (b *micBus) latency() micLatency {
-	return micLatency{TargetMS: b.targetMS.Load(), MaxMS: b.maxMS.Load()}
+	return micLatency{TargetMS: b.targetMS.Load(), MaxMS: b.maxMS.Load(), ExcessMS: b.excessMS.Load()}
 }
 
 func (b *micBus) recordLevel(peak float32) {

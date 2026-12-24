@@ -1,10 +1,14 @@
 package audio
 
+import "math"
+
 const (
 	micDriftWindowMS = 250
 	micCatchUpRate   = 1.03
 	micMarginBumpMS  = 4
-	micMarginRelaxMS = 8000
+	micMarginRelaxMS = 1000
+	// micSeamDecay fades a jump in the voice out over about 2 ms.
+	micSeamDecay = 0.95
 )
 
 // micMixer is the output-side DSP. It is owned by one render thread; every
@@ -23,10 +27,14 @@ type micMixer struct {
 	catchingUp   bool
 	marginMS     uint32
 	stableFrames uint64
+	stableMin    int
+	last         float32
+	seam         float32
+	jumped       bool
 }
 
 func newMicMixer(outputRate int) *micMixer {
-	return &micMixer{popFilter: newMicPopFilter(outputRate), reverb: newMicReverb(outputRate), outputRate: outputRate, position: 1, windowMin: int(^uint(0) >> 1)}
+	return &micMixer{popFilter: newMicPopFilter(outputRate), reverb: newMicReverb(outputRate), outputRate: outputRate, position: 1, windowMin: math.MaxInt, stableMin: math.MaxInt}
 }
 
 func (m *micMixer) mixInto(bus *micBus, output []float32, channels int) {
@@ -47,10 +55,10 @@ func (m *micMixer) mixInto(bus *micBus, output []float32, channels int) {
 	ring := bus.ring
 	latency := bus.latency()
 	frames := len(output) / channels
-	m.adaptMargin(latency, frames)
 	needed := int((uint64(frames)*uint64(inputRate) + uint64(m.outputRate) - 1) / uint64(m.outputRate))
+	m.adaptMargin(latency, ring.available()-needed, inputRate, frames)
 	target := needed + micFramesFor(inputRate, m.marginMS)
-	m.boundLatency(ring, target, max(micFramesFor(inputRate, latency.MaxMS), target))
+	m.boundLatency(ring, target, target+micFramesFor(inputRate, latency.ExcessMS))
 	m.trackDrift(ring.available(), target, frames)
 	step := float64(inputRate) / float64(m.outputRate)
 	if m.catchingUp {
@@ -68,9 +76,11 @@ func (m *micMixer) mixInto(bus *micBus, output []float32, channels int) {
 				dry = sample
 			} else {
 				m.primed = false
+				m.jumped = true
 				m.onDropout(latency)
 			}
 		}
+		dry = m.joinSeam(dry)
 		peak = max(peak, abs32(dry))
 		filtered := m.popFilter.process(dry)
 		voice := dry
@@ -92,40 +102,60 @@ func (m *micMixer) mixInto(bus *micBus, output []float32, channels int) {
 	}
 }
 
-func (m *micMixer) adaptMargin(latency micLatency, frames int) {
+// adaptMargin halves the part of the margin the input has not needed for a
+// while. spare is how much waits beyond the block about to be rendered.
+func (m *micMixer) adaptMargin(latency micLatency, spare, inputRate, frames int) {
 	if m.marginMS == 0 {
 		m.marginMS = latency.TargetMS
-		m.stableFrames = 0
 	}
 	if !m.primed {
 		return
 	}
+	m.stableMin = min(m.stableMin, spare)
 	m.stableFrames += uint64(frames)
 	if m.stableFrames*1000 >= uint64(m.outputRate)*micMarginRelaxMS {
+		unused := uint32(max(0, m.stableMin) * 1000 / inputRate)
+		m.marginMS = max(latency.TargetMS, m.marginMS-min(m.marginMS, unused/2))
 		m.stableFrames = 0
-		m.marginMS = max(latency.TargetMS, m.marginMS-1)
+		m.stableMin = math.MaxInt
 	}
 }
 
 func (m *micMixer) onDropout(latency micLatency) {
 	m.stableFrames = 0
-	m.marginMS = min(latency.MaxMS/2, m.marginMS+micMarginBumpMS)
+	m.stableMin = math.MaxInt
+	m.marginMS = min(latency.MaxMS, m.marginMS+micMarginBumpMS)
+}
+
+// joinSeam hides the jump where samples went missing or were skipped.
+func (m *micMixer) joinSeam(sample float32) float32 {
+	if m.jumped {
+		m.seam = m.last - sample
+		m.jumped = false
+	}
+	m.last = sample + m.seam
+	m.seam *= micSeamDecay
+	return m.last
 }
 
 func (m *micMixer) boundLatency(ring *micRing, target, maximum int) {
 	available := ring.available()
 	if !m.primed && available >= target {
+		// What queued up while nothing played is late already.
 		m.primed = true
+		m.jumped = true
+		maximum = target
 	}
 	if available > maximum {
 		ring.skip(available - target)
+		m.jumped = true
 	}
 }
 
 func (m *micMixer) trackDrift(available, target, frames int) {
 	if !m.primed {
 		m.windowFrames = 0
-		m.windowMin = int(^uint(0) >> 1)
+		m.windowMin = math.MaxInt
 		m.catchingUp = false
 		return
 	}
@@ -139,7 +169,7 @@ func (m *micMixer) trackDrift(available, target, frames int) {
 			m.catchingUp = true
 		}
 		m.windowFrames = 0
-		m.windowMin = int(^uint(0) >> 1)
+		m.windowMin = math.MaxInt
 	}
 }
 
@@ -165,10 +195,13 @@ func (m *micMixer) restart() {
 	m.previous, m.current = 0, 0
 	m.primed = false
 	m.windowFrames = 0
-	m.windowMin = int(^uint(0) >> 1)
+	m.windowMin = math.MaxInt
 	m.catchingUp = false
 	m.marginMS = 0
 	m.stableFrames = 0
+	m.stableMin = math.MaxInt
+	m.last, m.seam = 0, 0
+	m.jumped = false
 }
 
 func micFramesFor(rate int, ms uint32) int { return rate * int(ms) / 1000 }

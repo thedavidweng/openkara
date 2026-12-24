@@ -1590,7 +1590,8 @@
     };
     current.capture.port.onmessage = (event) => {
       localPeak = Math.max(localPeak, event.data.peak || 0);
-      if (current.ready && socket.readyState === WebSocket.OPEN && socket.bufferedAmount < 64 * 1024) {
+      // About 40 ms. Sound held up longer than that would arrive too late to use.
+      if (current.ready && socket.readyState === WebSocket.OPEN && socket.bufferedAmount < 4096) {
         socket.send(event.data.pcm);
       }
     };
