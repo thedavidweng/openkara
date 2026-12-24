@@ -567,6 +567,15 @@ func TestSidebarShowsRemoteReconcileProgressAndResult(t *testing.T) {
 	if !tester.HasText("Checking files… 120 of 900") {
 		t.Fatalf("sidebar reconcile progress missing; texts: %v", tester.Texts())
 	}
+	before := len(tester.Remakes())
+	store.RemoteReconcile.Set(model.RemoteReconcileProgress{LibraryID: active, Running: true, Checked: 121, Total: 900})
+	tester.Frame()
+	if !tester.HasText("Checking files… 121 of 900") {
+		t.Fatalf("sidebar reconcile progress did not advance; texts: %v", tester.Texts())
+	}
+	for _, remake := range tester.Remakes()[before:] {
+		t.Errorf("reconcile progress remade %d nodes at %s", remake.Made, remake.At)
+	}
 	store.RemoteReconcile.Set(model.RemoteReconcileProgress{LibraryID: active, Finished: true, Checked: 900, Total: 900, AddedSongs: 3, MissingEntries: 2})
 	tester.Frame()
 	if !tester.HasText("Added 3 songs, 2 missing") {

@@ -171,7 +171,7 @@ func ShortcutTooltip[V ui.StringValue](el ui.Element, label V, mods ui.Modifiers
 func ShortcutHint[V ui.StringValue](el ui.Element, label V, mods ui.Modifiers, key ui.Key) ui.Element {
 	ui.TooltipBase(el, label, func(tip ui.Element) {
 		tip.Style(style.Direction(style.Horizontal), style.Align(style.Center), style.Gap(8), style.MaxWidth(320), style.Padding(4, 8), style.Radius(5),
-			style.Background(style.Palette.Inverse), style.TextColor(style.Palette.InverseText), style.FontSize(ui.Current().Theme().FontSize-1),
+			style.Background(style.Palette.Inverse), style.TextColor(style.Palette.InverseText), style.Dynamic(func() style.Attr { return style.FontSize(ui.Current().Theme().FontSize - 1) }),
 			style.Shadow(style.BoxShadow{Y: 2, Blur: 8, Color: style.RGBA(0, 0, 0, 0.2)}))
 		ui.Text(label)
 		ui.Text(ui.ShortcutText(mods, key)).Style(style.Opacity(0.6))

@@ -430,26 +430,32 @@ func librarySyncStatus(store *appstate.Store, theme uikit.Theme) {
 		state := store.RemoteState.Get()
 		return activeSyncedLibraryID(store) != "" && state != "" && state != "choice_needed"
 	}, func() {
-		ui.Dynamic(func() {
-			key := "sidebar.sync.upToDate"
-			color := theme.TextDimmer
+		txt(func() string {
+			store.Locale.Get()
+			progress := store.RemoteReconcile.Get()
+			if progress.Running {
+				return tr(store, "settings.remoteStatus.checkingFiles", map[string]any{"checked": progress.Checked, "total": progress.Total})
+			}
+			if progress.Finished && (progress.AddedSongs > 0 || progress.MissingEntries > 0) {
+				return trCount(store, "settings.remoteStatus.reconcileResult", progress.AddedSongs, map[string]any{"missing": progress.MissingEntries})
+			}
 			switch store.RemoteState.Get() {
 			case "publishing":
-				key, color = "sidebar.sync.publishing", theme.TextDim
+				return tr(store, "sidebar.sync.publishing")
 			case "offline":
-				key, color = "sidebar.sync.offline", theme.Warning
+				return tr(store, "sidebar.sync.offline")
 			}
-			label := tr(store, key)
-			progress := store.RemoteReconcile.Get()
-			store.Locale.Get()
-			if progress.Running {
-				label = tr(store, "settings.remoteStatus.checkingFiles", map[string]any{"checked": progress.Checked, "total": progress.Total})
-				color = theme.TextDim
-			} else if progress.Finished && (progress.AddedSongs > 0 || progress.MissingEntries > 0) {
-				label = trCount(store, "settings.remoteStatus.reconcileResult", progress.AddedSongs, map[string]any{"missing": progress.MissingEntries})
+			return tr(store, "sidebar.sync.upToDate")
+		}, 11, theme.TextDimmer, s.Padding(0, 6.5, 4.875, 6.5), s.Dynamic(func() s.Attr {
+			state := store.RemoteState.Get()
+			switch {
+			case store.RemoteReconcile.Get().Running, state == "publishing":
+				return s.TextColor(theme.TextDim)
+			case state == "offline":
+				return s.TextColor(theme.Warning)
 			}
-			txt(label, 11, color, s.Padding(0, 6.5, 4.875, 6.5))
-		})
+			return s.TextColor(theme.TextDimmer)
+		}))
 	})
 }
 
