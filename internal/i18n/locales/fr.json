@@ -1013,7 +1013,21 @@
       "guestCode": "Ou saisissez ce code",
       "separateRequests": "Séparer avant la mise en file",
       "separateRequestsDescription": "Les chansons demandées rejoignent la file après la séparation de la voix.",
-      "separateRequestsSaveFailed": "Le changement est appliqué, mais n’a pas pu être enregistré pour la prochaine fois."
+      "separateRequestsSaveFailed": "Le changement est appliqué, mais n’a pas pu être enregistré pour la prochaine fois.",
+      "guestSources": "Ce que les invités peuvent demander",
+      "guestLibrary": "Bibliothèque",
+      "guestYouTube": "Liens YouTube",
+      "guestMic": "Micro des invités",
+      "guestMicDescription": "Les invités peuvent chanter avec leur téléphone. « Demander » vous montre chaque demande.",
+      "guestMicOff": "Non",
+      "guestMicAsk": "Demander",
+      "guestMicAllow": "Autoriser",
+      "micRequest": "{{name}} veut chanter",
+      "micRequestUnnamed": "Un invité veut chanter",
+      "micRequestBody": "Son téléphone pourra servir de micro jusqu'à la fin de la session invités.",
+      "micRequestAllow": "Autoriser",
+      "micRequestDeny": "Refuser",
+      "guestSourcesDescription": "Les morceaux des sources en ligne sont téléchargés ou lus avec votre compte."
     }
   },
   "bootstrap": {
@@ -1376,14 +1390,22 @@
         "off": "Le micro téléphone est désactivé sur l’ordinateur.",
         "stopped": "Arrêté.",
         "token": "Ce QR code a expiré. Scannez le nouveau dans OpenKara.",
-        "version": "OpenKara a été mis à jour. Rechargez cette page."
+        "version": "OpenKara a été mis à jour. Rechargez cette page.",
+        "forbidden": "L'hôte n'a pas autorisé ce téléphone à chanter."
       },
       "ready": "Faites de ce téléphone le micro.",
       "sing": "Chanter avec ce téléphone",
       "singing": "Vous chantez",
       "start": "Touchez pour chanter",
       "stop": "Arrêter de chanter",
-      "tapStop": "Touchez à nouveau pour arrêter"
+      "tapStop": "Touchez à nouveau pour arrêter",
+      "ask": "Demander à chanter",
+      "askHint": "Envoyez votre nom à l'hôte pour utiliser ce téléphone comme micro.",
+      "waiting": "En attente de l'hôte",
+      "waitingHint": "L'hôte peut l'autoriser sur l'ordinateur.",
+      "deniedTitle": "L'hôte a refusé",
+      "secure": "Ouvrir la page du micro",
+      "secureHint": "Le micro nécessite une page sécurisée. Si le navigateur affiche un avertissement, touchez Avancé, puis continuez."
     },
     "nameHint": "Affiché sur la scène quand ce sera votre tour.",
     "noToken": "Ce lien n’a pas de code d’appairage. Scannez à nouveau le QR code dans OpenKara.",
@@ -1416,6 +1438,10 @@
     "loadMore": "Charger plus",
     "sourceUnavailable": "Cette source n’est pas disponible. Vérifiez-la sur l’ordinateur.",
     "requestsFull": "Trop de chansons sont en préparation. Réessayez quand l’une d’elles sera prête.",
-    "preparingNamed": "Préparation de « {{title}} ». Elle rejoindra la file une fois prête."
+    "preparingNamed": "Préparation de « {{title}} ». Elle rejoindra la file une fois prête.",
+    "linkHint": "Vous pouvez aussi coller un lien YouTube.",
+    "linkVideo": "Collez le lien d'une seule vidéo YouTube.",
+    "noSources": "Aucun morceau n'est encore ouvert aux invités.",
+    "browseEmpty": "Cherchez un morceau dans {{name}} ci-dessus."
   }
 }

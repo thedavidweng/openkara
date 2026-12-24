@@ -19,6 +19,7 @@ import (
 
 	"github.com/thedavidweng/openkara/internal/audio"
 	"github.com/thedavidweng/openkara/internal/i18n"
+	"github.com/thedavidweng/openkara/internal/model"
 	"github.com/thedavidweng/openkara/internal/songsearch"
 	"golang.org/x/net/websocket"
 )
@@ -51,6 +52,10 @@ type pairing struct {
 	wrongCodes  int
 	firstWrong  time.Time
 	lockedUntil time.Time
+
+	// Guests asking for the microphone, and the host's answers by session.
+	micRequests []micRequest
+	micAnswers  map[string]bool
 }
 
 func (p *pairing) reset(token string) {
@@ -77,14 +82,15 @@ type phoneServer struct {
 	language func() string
 	notify   func()
 
-	mu               sync.Mutex
-	trusted          pairing
-	guest            pairing
-	guestFullControl bool
-	broadcasterStop  chan struct{}
-	broadcasterWG    sync.WaitGroup
-	refresh          chan struct{}
-	micConn          *websocket.Conn
+	mu              sync.Mutex
+	trusted         pairing
+	guest           pairing
+	policy          guestPolicy
+	micRevision     int
+	broadcasterStop chan struct{}
+	broadcasterWG   sync.WaitGroup
+	refresh         chan struct{}
+	micConn         *websocket.Conn
 
 	sseInterval time.Duration
 	lyricsCache *derivedLyricsCache
@@ -96,6 +102,8 @@ type phoneServer struct {
 	requests *requestQueue
 	sources  sourceLister
 	catalog  onlineCatalog
+	// youTube reports whether the host turned on YouTube links.
+	youTube func() bool
 }
 
 func newPhoneServer(backend Backend, token string, language func() string, notify func()) *phoneServer {
@@ -105,6 +113,8 @@ func newPhoneServer(backend Backend, token string, language func() string, notif
 		closed: make(chan struct{}), limiter: newRateLimiter(),
 		// The service replaces this with the queue that outlives the server.
 		requests: newRequestQueue(backend, nil, nil, func() bool { return false }),
+		youTube:  func() bool { return false },
+		policy:   guestPolicy{sources: []string{model.GuestSourceLibrary}, mic: model.GuestMicrophoneAsk},
 	}
 	s.trusted.reset(token)
 	s.guest.reset("")
@@ -124,9 +134,9 @@ func (s *phoneServer) setToken(p *pairing, token string) {
 		p.code = randomCode()
 	}
 	s.stopBroadcasterIfIdleLocked()
-	conn := s.micConn
+	conn := s.revokedMicLocked()
 	s.mu.Unlock()
-	if p == &s.trusted && conn != nil {
+	if conn != nil {
 		_ = conn.Close()
 	}
 }
@@ -135,18 +145,6 @@ func (s *phoneServer) guestCode() string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.guest.code
-}
-
-func (s *phoneServer) setGuestFullControl(full bool) {
-	s.mu.Lock()
-	s.guestFullControl = full
-	s.mu.Unlock()
-	// Push the new permission to guests now instead of on the next tick.
-	// Delivery never blocks, so a slow phone cannot hold up the host.
-	select {
-	case s.refresh <- struct{}{}:
-	default:
-	}
 }
 
 func (s *phoneServer) clientCount() int {
@@ -222,6 +220,16 @@ func (s *phoneServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.withAuth(w, r, false, s.handleArt)
 	case r.Method == http.MethodGet && path == "/api/sources":
 		s.withAuth(w, r, false, s.handleSources)
+	case r.Method == http.MethodGet && path == "/api/sources/playlists":
+		s.withAuth(w, r, false, s.handleSourcePlaylists)
+	case r.Method == http.MethodGet && path == "/api/sources/playlist":
+		s.withAuth(w, r, false, s.handleSourcePlaylist)
+	case r.Method == http.MethodGet && path == "/api/youtube":
+		s.withAuth(w, r, false, s.handleYouTube)
+	case r.Method == http.MethodGet && path == "/api/mic":
+		s.withAuth(w, r, false, s.handleMicStatus)
+	case r.Method == http.MethodPost && path == "/api/mic/request" && isGuestRequest(r):
+		s.withAuth(w, r, true, s.handleMicRequest)
 	case r.Method == http.MethodGet && path == "/api/sources/search":
 		s.withAuth(w, r, false, s.handleSourceSearch)
 	case r.Method == http.MethodGet && strings.HasPrefix(path, "/"+sourceArtPath):
@@ -319,7 +327,7 @@ func (s *phoneServer) withAuth(w http.ResponseWriter, r *http.Request, mutation 
 	}
 	if mutation && isGuestRequest(r) {
 		switch r.URL.Path {
-		case guestPath + "api/request", guestPath + "api/requests", guestPath + "api/player", guestPath + "api/queue":
+		case guestPath + "api/request", guestPath + "api/requests", guestPath + "api/player", guestPath + "api/queue", guestPath + "api/mic/request":
 			// These endpoints also check the decoded action against live policy.
 		default:
 			writeError(w, http.StatusForbidden, "forbidden", nil)
@@ -332,9 +340,15 @@ func (s *phoneServer) withAuth(w http.ResponseWriter, r *http.Request, mutation 
 // Recheck the session and permission at the point of use. The host can
 // change either while this phone is still uploading its request body.
 func (s *phoneServer) authorizeAction(w http.ResponseWriter, r *http.Request, needsControl bool) bool {
+	return s.authorize(w, r, "", needsControl)
+}
+
+// authorize also checks that the host opened source to guests, unless source
+// is empty.
+func (s *phoneServer) authorize(w http.ResponseWriter, r *http.Request, source string, needsControl bool) bool {
 	s.mu.Lock()
 	valid := s.sessionValidLocked(r)
-	allowed := !isGuestRequest(r) || !needsControl || s.guestFullControl
+	allowed := !isGuestRequest(r) || (!needsControl || s.policy.full) && (source == "" || slices.Contains(s.policy.sources, source))
 	s.mu.Unlock()
 	if !valid {
 		writeError(w, http.StatusUnauthorized, "token", nil)
@@ -485,10 +499,7 @@ func (s *phoneServer) handleState(w http.ResponseWriter, r *http.Request) {
 func (s *phoneServer) snapshot(r *http.Request) stateSnapshot {
 	state := s.buildSnapshot(r.Context())
 	if isGuestRequest(r) {
-		s.mu.Lock()
-		full := s.guestFullControl
-		s.mu.Unlock()
-		state = guestView(state, full)
+		state = s.guestView(state)
 	}
 	return state
 }
@@ -500,21 +511,6 @@ func (s *phoneServer) buildSnapshot(ctx context.Context) stateSnapshot {
 	}
 	state := buildStateWithCache(ctx, s.backend, language, s.micConnected(), s.lyricsCache)
 	state.Requests = s.requests.list()
-	return state
-}
-
-// guestView hides the host's microphone from a guest phone.
-func guestView(state stateSnapshot, fullControl bool) stateSnapshot {
-	state.Guest = true
-	state.GuestFullControl = fullControl
-	state.Microphone = nil
-	state.MicActive = false
-	state.Requests = slices.Clone(state.Requests)
-	for i := range state.Requests {
-		if state.Requests[i].Cover != "" {
-			state.Requests[i].Cover = strings.TrimSuffix(guestPath, "/") + state.Requests[i].Cover
-		}
-	}
 	return state
 }
 
@@ -583,6 +579,9 @@ func (s *phoneServer) handleSearch(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "format", errors.New("search is too long"))
 		return
 	}
+	if !s.authorize(w, r, model.GuestSourceLibrary, false) {
+		return
+	}
 	songs, err := s.backend.SearchLibrary(r.Context(), query)
 	if err != nil {
 		writeError(w, http.StatusBadGateway, "action", err)
@@ -640,8 +639,9 @@ func (s *phoneServer) handleRequest(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "format", err)
 		return
 	}
-	online := payload.SourceID != "" || payload.TrackID != ""
-	if online {
+	source := model.GuestSourceLibrary
+	if payload.SourceID != "" || payload.TrackID != "" {
+		source = payload.SourceID
 		if payload.SongID != "" || !validID(payload.SourceID, maxSongIDBytes) || !validRemoteID(payload.TrackID, maxTrackIDBytes) {
 			writeError(w, http.StatusBadRequest, "format", errors.New("sourceId and trackId are invalid"))
 			return
@@ -654,15 +654,17 @@ func (s *phoneServer) handleRequest(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "format", errors.New("singer is too long"))
 		return
 	}
-	// An online request downloads with the host's account.
-	if !s.authorizeAction(w, r, online || payload.PlayNext) {
+	if !s.authorize(w, r, source, payload.PlayNext) {
 		return
 	}
-	if online {
-		s.requestOnlineTrack(w, r, payload.SourceID, payload.TrackID, payload.Singer, payload.PlayNext)
-		return
+	switch {
+	case payload.SongID != "":
+		s.requestLibrarySong(w, r, payload.SongID, payload.Singer, payload.PlayNext)
+	case source == model.GuestSourceYouTube:
+		s.requestYouTube(w, r, payload.TrackID, payload.Singer, payload.PlayNext)
+	default:
+		s.requestOnlineTrack(w, r, source, payload.TrackID, payload.Singer, payload.PlayNext)
 	}
-	s.requestLibrarySong(w, r, payload.SongID, payload.Singer, payload.PlayNext)
 }
 
 func (s *phoneServer) requestLibrarySong(w http.ResponseWriter, r *http.Request, songID, singer string, playNext bool) {
@@ -956,7 +958,10 @@ func (s *phoneServer) handleMicSocket(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnauthorized, "token", nil)
 		return
 	}
-	if isGuestRequest(r) {
+	s.mu.Lock()
+	allowed := s.micAllowedLocked(r)
+	s.mu.Unlock()
+	if !allowed {
 		writeError(w, http.StatusForbidden, "forbidden", nil)
 		return
 	}
@@ -984,6 +989,10 @@ func (s *phoneServer) claimMic(conn *websocket.Conn) string {
 	if !s.sessionValidLocked(conn.Request()) {
 		s.mu.Unlock()
 		return "token"
+	}
+	if !s.micAllowedLocked(conn.Request()) {
+		s.mu.Unlock()
+		return "forbidden"
 	}
 	if !s.micActive.CompareAndSwap(false, true) {
 		s.mu.Unlock()
@@ -1039,6 +1048,14 @@ func (s *phoneServer) runMicSocket(conn *websocket.Conn) {
 		return
 	}
 	defer s.releaseMic(conn)
+	if isGuestRequest(conn.Request()) {
+		// Guests cannot reach the microphone switch, so it follows their socket.
+		if err := s.backend.SetMicrophoneEnabled(context.Background(), true); err != nil {
+			sendSocketError(conn, "off")
+			return
+		}
+		defer func() { _ = s.backend.SetMicrophoneEnabled(context.Background(), false) }()
+	}
 	_ = conn.SetReadDeadline(time.Time{})
 	if err := websocket.Message.Send(conn, `{"type":"ready"}`); err != nil {
 		return
@@ -1133,6 +1150,10 @@ var phoneI18nKeys = []string{
 	"phone.connect.wrongCode", "phone.connect.scanHint",
 	"phone.preparing", "phone.preparingNamed", "phone.request.waiting", "phone.request.waitingSeparation", "phone.request.separating",
 	"phone.searchIn", "phone.loadMore", "phone.sourceUnavailable", "phone.requestsFull",
+	"phone.linkHint", "phone.linkVideo", "phone.noSources", "phone.browseEmpty", "phone.mic.ask", "phone.mic.askHint", "phone.mic.waiting", "phone.mic.waitingHint",
+	"phone.mic.deniedTitle", "phone.mic.secure", "phone.mic.secureHint", "phone.mic.message.forbidden",
+	"catalog.streaming.back", "catalog.streaming.sections.personal", "catalog.streaming.sections.charts", "catalog.streaming.sections.featured",
+	"catalog.streaming.sections.genres", "catalog.streaming.sections.other", "catalog.streaming.playlists", "catalog.streaming.playlistTracksEmpty",
 	"a11y.dismiss", "globalSearch.library",
 	"catalog.streaming.searchSource", "catalog.streaming.resultsEmpty", "catalog.streaming.loadFailed",
 	"catalog.streaming.statusDownloading", "catalog.streaming.statusDownloadingUnknown", "catalog.streaming.statusFailed",

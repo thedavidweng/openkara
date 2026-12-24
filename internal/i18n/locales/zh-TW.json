@@ -1005,7 +1005,21 @@
       "guestCode": "或輸入此配對碼",
       "separateRequests": "分離後再加入佇列",
       "separateRequestsDescription": "點的歌會在人聲分離完成後加入佇列。",
-      "separateRequestsSaveFailed": "變更已生效，但沒能儲存到下次。"
+      "separateRequestsSaveFailed": "變更已生效，但沒能儲存到下次。",
+      "guestSources": "來賓可以點的歌",
+      "guestLibrary": "曲庫",
+      "guestYouTube": "YouTube 連結",
+      "guestMic": "來賓麥克風",
+      "guestMicDescription": "來賓可以用自己的手機唱歌。選「先詢問」時，每次申請都會提示你。",
+      "guestMicOff": "關閉",
+      "guestMicAsk": "先詢問",
+      "guestMicAllow": "允許",
+      "micRequest": "{{name}} 想唱歌",
+      "micRequestUnnamed": "有來賓想唱歌",
+      "micRequestBody": "允許後，對方的手機可以當麥克風，直到來賓工作階段結束。",
+      "micRequestAllow": "允許",
+      "micRequestDeny": "不允許",
+      "guestSourcesDescription": "線上來源的歌會用你的帳號下載或播放。"
     }
   },
   "bootstrap": {
@@ -1364,14 +1378,22 @@
         "off": "電腦上的手機麥克風沒有開啟。",
         "stopped": "已停止。",
         "token": "QR 碼已失效，請掃描 OpenKara 裡的新 QR 碼。",
-        "version": "OpenKara 已更新，請重新整理這個頁面。"
+        "version": "OpenKara 已更新，請重新整理這個頁面。",
+        "forbidden": "主持人還沒有允許這支手機唱歌。"
       },
       "ready": "把這支手機當麥克風。",
       "sing": "用這支手機唱",
       "singing": "正在唱",
       "start": "點一下開始唱",
       "stop": "停止唱",
-      "tapStop": "再點一下停止"
+      "tapStop": "再點一下停止",
+      "ask": "申請唱歌",
+      "askHint": "把名字傳給主持人，用這支手機當麥克風。",
+      "waiting": "等待主持人同意",
+      "waitingHint": "主持人可以在電腦上允許。",
+      "deniedTitle": "主持人沒有同意",
+      "secure": "開啟麥克風頁面",
+      "secureHint": "麥克風需要安全頁面。如果瀏覽器跳出警告，點「進階」後繼續。"
     },
     "nameHint": "輪到你時會顯示在舞台上。",
     "noToken": "這個連結沒有配對碼，請在 OpenKara 裡重新掃碼。",
@@ -1404,6 +1426,10 @@
     "loadMore": "載入更多",
     "sourceUnavailable": "這個音源目前無法使用，請在電腦上查看。",
     "requestsFull": "正在準備的歌太多了，等一首完成後再試。",
-    "preparingNamed": "正在準備《{{title}}》，完成後自動加入佇列。"
+    "preparingNamed": "正在準備《{{title}}》，完成後自動加入佇列。",
+    "linkHint": "也可以貼上 YouTube 連結。",
+    "linkVideo": "請貼上單一 YouTube 影片的連結。",
+    "noSources": "主持人還沒有向來賓開放任何歌曲。",
+    "browseEmpty": "在上方搜尋 {{name}} 來找歌。"
   }
 }

@@ -2,10 +2,13 @@ package settings
 
 import (
 	"runtime"
+	"slices"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+	"github.com/thedavidweng/openkara/internal/config"
+	"github.com/thedavidweng/openkara/internal/model"
 	appstate "github.com/thedavidweng/openkara/internal/ui/state"
 	"github.com/thedavidweng/openkara/internal/ui/uikit"
 )
@@ -121,7 +124,9 @@ func phoneRemoteSettings(store *appstate.Store, theme uikit.Theme) {
 				})
 			})
 			guestPermissionRow(store, theme)
+			guestMicrophoneRow(store, theme)
 		})
+		guestSourcesSection(store)
 	}
 	separateRequestsSection(store)
 }
@@ -159,6 +164,57 @@ func guestPermissionRow(store *appstate.Store, theme uikit.Theme) {
 		full := index == 1
 		if store.PhoneRemote.Peek().GuestFullControl != full {
 			store.SetGuestFullControl(full)
+		}
+	})
+}
+
+func guestMicrophoneRow(store *appstate.Store, theme uikit.Theme) {
+	const key = "settings.phoneRemote.guestMic"
+	modes := []model.GuestMicrophone{model.GuestMicrophoneOff, model.GuestMicrophoneAsk, model.GuestMicrophoneAllow}
+	index := func() int { return max(0, slices.Index(modes, store.PhoneRemote.Get().GuestMicrophone)) }
+	selected := ui.NewSignal(ui.Untrack(index))
+	ui.Watch(index, func(value, _ int) { selected.Set(value) })
+	settingRow(store, key, "settings.phoneRemote.guestMicDescription", func() {
+		uikit.Segmented(theme, selected, tr(store, key), tr(store, "settings.phoneRemote.guestMicOff"), tr(store, "settings.phoneRemote.guestMicAsk"), tr(store, "settings.phoneRemote.guestMicAllow"))
+	})
+	watchChanges(selected.Get, func(value, _ int) {
+		if store.PhoneRemote.Peek().GuestMicrophone != modes[value] {
+			store.SetGuestMicrophone(modes[value])
+		}
+	})
+}
+
+// guestSourcesSection lists every place guests could request songs from now.
+func guestSourcesSection(store *appstate.Store) {
+	youTube := cfgSig(store, false, func(c *config.AppConfig) bool { return c.EffectiveYoutubeSourceEnabled() })
+	section(store, "", func() {
+		settingRow(store, "settings.phoneRemote.guestSources", "settings.phoneRemote.guestSourcesDescription", nil)
+		guestSourceRow(store, model.GuestSourceLibrary, tr(store, "settings.phoneRemote.guestLibrary"))
+		if youTube.Peek() {
+			guestSourceRow(store, model.GuestSourceYouTube, tr(store, "settings.phoneRemote.guestYouTube"))
+		}
+		ui.Dynamic(func() {
+			for _, source := range store.StreamingSources.Get() {
+				if source.Ready() && source.Declares("search") {
+					guestSourceRow(store, source.SourceID, source.Name)
+				}
+			}
+		})
+	})
+}
+
+func guestSourceRow(store *appstate.Store, id, name string) {
+	theme := themeOf(store)
+	allowed := func() bool { return slices.Contains(store.PhoneRemote.Get().GuestSources, id) }
+	on := ui.NewSignal(ui.Untrack(allowed))
+	ui.Watch(allowed, func(value, _ bool) { on.Set(value) })
+	ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Justify(style.SpaceBetween), style.Gap(16), style.Padding(5, 0), style.MinHeight(28)).Children(func() {
+		ui.Text(name).Style(style.FontSize(theme.Type.Body), style.TextColor(theme.Text), style.Grow(1), style.MinWidth(0.01), style.SingleLine(true), style.Ellipsis("…"))
+		switchControl(store, name, on)
+	})
+	watchChanges(on.Get, func(value, _ bool) {
+		if slices.Contains(store.PhoneRemote.Peek().GuestSources, id) != value {
+			store.SetGuestSource(id, value)
 		}
 	})
 }

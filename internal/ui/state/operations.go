@@ -8,6 +8,7 @@ import (
 
 	"github.com/thedavidweng/openkara/internal/config"
 	"github.com/thedavidweng/openkara/internal/model"
+	"github.com/thedavidweng/openkara/internal/phone"
 )
 
 // T translates a user-visible string through the app's selected locale.
@@ -309,13 +310,30 @@ func (s *Store) EndGuestSession() {
 }
 
 func (s *Store) SetGuestFullControl(full bool) {
+	s.updateGuests("settings.phoneRemote.guestPermission", func(service *phone.Service) error { return service.SetGuestFullControl(full) })
+}
+
+func (s *Store) SetGuestSource(id string, allowed bool) {
+	s.updateGuests("settings.phoneRemote.guestSources", func(service *phone.Service) error { return service.SetGuestSource(id, allowed) })
+}
+
+func (s *Store) SetGuestMicrophone(mode model.GuestMicrophone) {
+	s.updateGuests("settings.phoneRemote.guestMic", func(service *phone.Service) error { return service.SetGuestMicrophone(mode) })
+}
+
+func (s *Store) AnswerGuestMic(id string, allow bool) {
+	s.updateGuests("", func(service *phone.Service) error { service.AnswerGuestMic(id, allow); return nil })
+}
+
+// updateGuests applies changes in click order so a late upgrade cannot undo a
+// downgrade.
+func (s *Store) updateGuests(titleKey string, change func(*phone.Service) error) {
 	if s == nil || s.Services == nil || s.Services.Phone == nil {
 		return
 	}
-	// Apply changes in click order so a late upgrade cannot undo a downgrade.
 	service := s.Services.Phone
-	if err := service.SetGuestFullControl(full); err != nil {
-		s.ReportError(s.T("settings.phoneRemote.guestPermission"), errors.New(s.T("settings.phoneRemote.guestSaveFailed")))
+	if err := change(service); err != nil {
+		s.ReportError(s.T(titleKey), errors.New(s.T("settings.phoneRemote.guestSaveFailed")))
 	}
 	s.PhoneRemote.Set(service.Status())
 }

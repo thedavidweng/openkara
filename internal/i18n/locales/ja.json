@@ -1005,7 +1005,21 @@
       "guestCode": "またはこのコードを入力",
       "separateRequests": "分離してからキューに追加",
       "separateRequestsDescription": "リクエストされた曲は、ボーカル分離の後でキューに入ります。",
-      "separateRequestsSaveFailed": "変更は反映されましたが、次回用に保存できませんでした。"
+      "separateRequestsSaveFailed": "変更は反映されましたが、次回用に保存できませんでした。",
+      "guestSources": "ゲストがリクエストできる曲",
+      "guestLibrary": "ライブラリ",
+      "guestYouTube": "YouTube リンク",
+      "guestMic": "ゲストのマイク",
+      "guestMicDescription": "ゲストは自分のスマホで歌えます。「確認する」では申請ごとに通知します。",
+      "guestMicOff": "オフ",
+      "guestMicAsk": "確認する",
+      "guestMicAllow": "許可",
+      "micRequest": "{{name}} さんが歌いたがっています",
+      "micRequestUnnamed": "ゲストが歌いたがっています",
+      "micRequestBody": "許可すると、ゲストセッションが終わるまで相手のスマホをマイクとして使えます。",
+      "micRequestAllow": "許可",
+      "micRequestDeny": "許可しない",
+      "guestSourcesDescription": "オンラインソースの曲は、あなたのアカウントでダウンロードまたは再生されます。"
     }
   },
   "bootstrap": {
@@ -1364,14 +1378,22 @@
         "off": "パソコンでスマホマイクがオフです。",
         "stopped": "停止しました。",
         "token": "この QR コードは期限切れです。OpenKara の新しい QR コードを読み取ってください。",
-        "version": "OpenKara が更新されました。このページを再読み込みしてください。"
+        "version": "OpenKara が更新されました。このページを再読み込みしてください。",
+        "forbidden": "ホストはまだこのスマホを許可していません。"
       },
       "ready": "このスマートフォンをマイクにします。",
       "sing": "このスマホで歌う",
       "singing": "歌っています",
       "start": "タップして歌う",
       "stop": "歌うのをやめる",
-      "tapStop": "もう一度タップで停止"
+      "tapStop": "もう一度タップで停止",
+      "ask": "歌う許可をもらう",
+      "askHint": "名前をホストに送ると、このスマホをマイクにできます。",
+      "waiting": "ホストの許可を待っています",
+      "waitingHint": "ホストはパソコンで許可できます。",
+      "deniedTitle": "ホストが許可しませんでした",
+      "secure": "マイクのページを開く",
+      "secureHint": "マイクには安全なページが必要です。ブラウザに警告が出たら「詳細設定」をタップして続けてください。"
     },
     "nameHint": "あなたの番になるとステージに表示されます。",
     "noToken": "このリンクにはペアリングコードがありません。OpenKara の QR コードをもう一度読み取ってください。",
@@ -1404,6 +1426,10 @@
     "loadMore": "さらに読み込む",
     "sourceUnavailable": "このソースは利用できません。パソコンで確認してください。",
     "requestsFull": "準備中の曲が多すぎます。1曲終わってからもう一度お試しください。",
-    "preparingNamed": "「{{title}}」を準備中です。完了するとキューに入ります。"
+    "preparingNamed": "「{{title}}」を準備中です。完了するとキューに入ります。",
+    "linkHint": "YouTube のリンクも貼り付けられます。",
+    "linkVideo": "YouTube 動画 1 本のリンクを貼り付けてください。",
+    "noSources": "ホストはまだゲストに曲を公開していません。",
+    "browseEmpty": "上の欄で {{name}} を検索して曲を探せます。"
   }
 }

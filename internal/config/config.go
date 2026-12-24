@@ -87,6 +87,8 @@ type WindowState struct {
 
 type AppConfig struct {
 	GuestFullControl                    bool                      `json:"guest_full_control,omitempty"`
+	GuestSources                        *[]string                 `json:"guest_sources,omitempty"`
+	GuestMicrophone                     *model.GuestMicrophone    `json:"guest_microphone,omitempty"`
 	GuestQRVisible                      bool                      `json:"guest_qr_visible,omitempty"`
 	PhoneSeparateRequests               *bool                     `json:"phone_separate_requests,omitempty"`
 	LibraryPath                         *string                   `json:"library_path,omitempty"`
@@ -145,6 +147,12 @@ func (c *AppConfig) EffectiveLyricsFontStep() int8 {
 }
 func (c *AppConfig) EffectiveLyricsToolbarPosition() LyricsToolbarPosition {
 	return valOr(c.LyricsToolbarPosition, LyricsToolbarPosition{})
+}
+func (c *AppConfig) EffectiveGuestSources() []string {
+	return valOr(c.GuestSources, []string{model.GuestSourceLibrary})
+}
+func (c *AppConfig) EffectiveGuestMicrophone() model.GuestMicrophone {
+	return valOr(c.GuestMicrophone, model.GuestMicrophoneAsk)
 }
 func (c *AppConfig) EffectivePhoneSeparateRequests() bool {
 	return valOr(c.PhoneSeparateRequests, true)

@@ -1005,7 +1005,21 @@
       "guestCode": "Atau masukkan kode ini",
       "separateRequests": "Pisahkan sebelum masuk antrean",
       "separateRequestsDescription": "Lagu yang diminta masuk antrean setelah vokalnya dipisahkan.",
-      "separateRequestsSaveFailed": "Perubahan sudah berlaku, tetapi tidak bisa disimpan untuk berikutnya."
+      "separateRequestsSaveFailed": "Perubahan sudah berlaku, tetapi tidak bisa disimpan untuk berikutnya.",
+      "guestSources": "Yang bisa diminta tamu",
+      "guestLibrary": "Pustaka",
+      "guestYouTube": "Tautan YouTube",
+      "guestMic": "Mikrofon tamu",
+      "guestMicDescription": "Tamu dapat bernyanyi lewat ponsel. “Tanya dulu” menampilkan setiap permintaan.",
+      "guestMicOff": "Mati",
+      "guestMicAsk": "Tanya dulu",
+      "guestMicAllow": "Izinkan",
+      "micRequest": "{{name}} ingin bernyanyi",
+      "micRequestUnnamed": "Seorang tamu ingin bernyanyi",
+      "micRequestBody": "Ponselnya dapat menjadi mikrofon sampai sesi tamu berakhir.",
+      "micRequestAllow": "Izinkan",
+      "micRequestDeny": "Jangan izinkan",
+      "guestSourcesDescription": "Lagu dari sumber online diunduh atau diputar dengan akunmu."
     }
   },
   "bootstrap": {
@@ -1364,14 +1378,22 @@
         "off": "Mikrofon ponsel nonaktif di komputer.",
         "stopped": "Dihentikan.",
         "token": "Kode QR ini sudah kedaluwarsa. Pindai yang baru di OpenKara.",
-        "version": "OpenKara telah diperbarui. Muat ulang halaman ini."
+        "version": "OpenKara telah diperbarui. Muat ulang halaman ini.",
+        "forbidden": "Tuan rumah belum mengizinkan ponsel ini."
       },
       "ready": "Jadikan ponsel ini mikrofon.",
       "sing": "Bernyanyi dengan ponsel ini",
       "singing": "Sedang bernyanyi",
       "start": "Ketuk untuk bernyanyi",
       "stop": "Berhenti bernyanyi",
-      "tapStop": "Ketuk lagi untuk berhenti"
+      "tapStop": "Ketuk lagi untuk berhenti",
+      "ask": "Minta izin bernyanyi",
+      "askHint": "Kirim namamu ke tuan rumah untuk memakai ponsel ini sebagai mikrofon.",
+      "waiting": "Menunggu tuan rumah",
+      "waitingHint": "Tuan rumah dapat mengizinkannya di komputer.",
+      "deniedTitle": "Tuan rumah tidak mengizinkan",
+      "secure": "Buka halaman mikrofon",
+      "secureHint": "Mikrofon memerlukan halaman aman. Jika browser menampilkan peringatan, ketuk Lanjutan, lalu teruskan."
     },
     "nameHint": "Ditampilkan di panggung saat giliranmu.",
     "noToken": "Tautan ini tidak punya kode pemasangan. Pindai lagi kode QR di OpenKara.",
@@ -1404,6 +1426,10 @@
     "loadMore": "Muat lagi",
     "sourceUnavailable": "Sumber ini tidak tersedia. Periksa di komputer.",
     "requestsFull": "Terlalu banyak lagu sedang disiapkan. Coba lagi setelah salah satu selesai.",
-    "preparingNamed": "Menyiapkan “{{title}}”. Lagu masuk antrean setelah siap."
+    "preparingNamed": "Menyiapkan “{{title}}”. Lagu masuk antrean setelah siap.",
+    "linkHint": "Kamu juga bisa menempelkan tautan YouTube.",
+    "linkVideo": "Tempel tautan ke satu video YouTube.",
+    "noSources": "Belum ada lagu yang dibuka untuk tamu.",
+    "browseEmpty": "Cari di {{name}} di atas untuk menemukan lagu."
   }
 }

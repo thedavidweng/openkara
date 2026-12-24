@@ -1052,7 +1052,21 @@
       "guestCode": "或输入此配对码",
       "separateRequests": "分离后再加入队列",
       "separateRequestsDescription": "点的歌会在人声分离完成后加入队列。",
-      "separateRequestsSaveFailed": "更改已生效，但没能保存到下次。"
+      "separateRequestsSaveFailed": "更改已生效，但没能保存到下次。",
+      "guestSources": "来宾可以点的歌",
+      "guestLibrary": "曲库",
+      "guestYouTube": "YouTube 链接",
+      "guestMic": "来宾话筒",
+      "guestMicDescription": "来宾可以用自己的手机唱歌。选“先询问”时，每次申请都会提示你。",
+      "guestMicOff": "关闭",
+      "guestMicAsk": "先询问",
+      "guestMicAllow": "允许",
+      "micRequest": "{{name}} 想唱歌",
+      "micRequestUnnamed": "有来宾想唱歌",
+      "micRequestBody": "允许后，对方的手机可以当话筒，直到来宾会话结束。",
+      "micRequestAllow": "允许",
+      "micRequestDeny": "不允许",
+      "guestSourcesDescription": "在线来源的歌会用你的账号下载或播放。"
     }
   },
   "bootstrap": {
@@ -1364,14 +1378,22 @@
         "off": "电脑上的手机话筒没有打开。",
         "stopped": "已停止。",
         "token": "二维码已失效，请扫 OpenKara 里的新二维码。",
-        "version": "OpenKara 已更新，请刷新这个页面。"
+        "version": "OpenKara 已更新，请刷新这个页面。",
+        "forbidden": "主持人还没有允许这部手机唱歌。"
       },
       "ready": "把这部手机当话筒。",
       "sing": "用这部手机唱",
       "singing": "正在唱",
       "start": "点一下开始唱",
       "stop": "停止唱",
-      "tapStop": "再点一下停止"
+      "tapStop": "再点一下停止",
+      "ask": "申请唱歌",
+      "askHint": "把名字发给主持人，用这部手机当话筒。",
+      "waiting": "等待主持人同意",
+      "waitingHint": "主持人可以在电脑上允许。",
+      "deniedTitle": "主持人没有同意",
+      "secure": "打开话筒页面",
+      "secureHint": "话筒需要安全页面。如果浏览器弹出警告，点“高级”后继续。"
     },
     "nameHint": "轮到你时会显示在舞台上。",
     "noToken": "这个链接没有配对码，请在 OpenKara 里重新扫码。",
@@ -1404,6 +1426,10 @@
     "loadMore": "加载更多",
     "sourceUnavailable": "这个音源暂时用不了，请在电脑上查看。",
     "requestsFull": "正在准备的歌太多了，等一首完成后再试。",
-    "preparingNamed": "正在准备《{{title}}》，完成后自动加入队列。"
+    "preparingNamed": "正在准备《{{title}}》，完成后自动加入队列。",
+    "linkHint": "也可以粘贴 YouTube 链接。",
+    "linkVideo": "请粘贴单个 YouTube 视频的链接。",
+    "noSources": "主持人还没有向来宾开放任何歌曲。",
+    "browseEmpty": "在上方搜索 {{name}} 来找歌。"
   }
 }

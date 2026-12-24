@@ -1009,7 +1009,21 @@
       "guestCode": "Of voer deze code in",
       "separateRequests": "Eerst scheiden, dan in de wachtrij",
       "separateRequestsDescription": "Aangevraagde nummers komen in de wachtrij nadat de zang is gescheiden.",
-      "separateRequestsSaveFailed": "De wijziging is actief, maar kon niet worden bewaard voor de volgende keer."
+      "separateRequestsSaveFailed": "De wijziging is actief, maar kon niet worden bewaard voor de volgende keer.",
+      "guestSources": "Wat gasten kunnen aanvragen",
+      "guestLibrary": "Bibliotheek",
+      "guestYouTube": "YouTube-links",
+      "guestMic": "Gastmicrofoon",
+      "guestMicDescription": "Gasten kunnen via hun telefoon zingen. 'Eerst vragen' toont je elk verzoek.",
+      "guestMicOff": "Uit",
+      "guestMicAsk": "Eerst vragen",
+      "guestMicAllow": "Toestaan",
+      "micRequest": "{{name}} wil zingen",
+      "micRequestUnnamed": "Een gast wil zingen",
+      "micRequestBody": "De telefoon mag microfoon zijn tot de gastsessie eindigt.",
+      "micRequestAllow": "Toestaan",
+      "micRequestDeny": "Niet toestaan",
+      "guestSourcesDescription": "Nummers van onlinebronnen worden met jouw account gedownload of afgespeeld."
     }
   },
   "bootstrap": {
@@ -1370,14 +1384,22 @@
         "off": "De telefoonmicrofoon staat uit op de computer.",
         "stopped": "Gestopt.",
         "token": "Deze QR-code is verlopen. Scan de nieuwe in OpenKara.",
-        "version": "OpenKara is bijgewerkt. Laad deze pagina opnieuw."
+        "version": "OpenKara is bijgewerkt. Laad deze pagina opnieuw.",
+        "forbidden": "De host heeft deze telefoon nog niet toegestaan."
       },
       "ready": "Maak van deze telefoon de microfoon.",
       "sing": "Zing met deze telefoon",
       "singing": "Je zingt",
       "start": "Tik om te zingen",
       "stop": "Stoppen met zingen",
-      "tapStop": "Tik nogmaals om te stoppen"
+      "tapStop": "Tik nogmaals om te stoppen",
+      "ask": "Vragen om te zingen",
+      "askHint": "Stuur je naam naar de host om deze telefoon als microfoon te gebruiken.",
+      "waiting": "Wachten op de host",
+      "waitingHint": "De host kan dit op de computer toestaan.",
+      "deniedTitle": "De host heeft het niet toegestaan",
+      "secure": "Microfoonpagina openen",
+      "secureHint": "De microfoon heeft een beveiligde pagina nodig. Tik bij een waarschuwing op Geavanceerd en ga verder."
     },
     "nameHint": "Verschijnt op het podium als je aan de beurt bent.",
     "noToken": "Deze link heeft geen koppelcode. Scan de QR-code in OpenKara opnieuw.",
@@ -1410,6 +1432,10 @@
     "loadMore": "Meer laden",
     "sourceUnavailable": "Deze bron is niet beschikbaar. Controleer hem op de computer.",
     "requestsFull": "Er worden te veel nummers voorbereid. Probeer het opnieuw als er een klaar is.",
-    "preparingNamed": "“{{title}}” wordt voorbereid en komt daarna in de wachtrij."
+    "preparingNamed": "“{{title}}” wordt voorbereid en komt daarna in de wachtrij.",
+    "linkHint": "Je kunt ook een YouTube-link plakken.",
+    "linkVideo": "Plak de link van één YouTube-video.",
+    "noSources": "Er zijn nog geen nummers opengesteld voor gasten.",
+    "browseEmpty": "Zoek hierboven in {{name}} naar een nummer."
   }
 }

@@ -6,7 +6,10 @@ const { readFileSync } = require("node:fs");
 let step = "open browser";
 async function main() {
   const { guest, trusted, code } = JSON.parse(readFileSync(0, "utf8"));
-  const browser = await chromium.launch({ executablePath: process.env.OPENKARA_TEST_CHROMIUM });
+  const browser = await chromium.launch({
+    executablePath: process.env.OPENKARA_TEST_CHROMIUM,
+    args: ["--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream", "--host-resolver-rules=MAP openkara.test 127.0.0.1"],
+  });
   try {
     const context = await browser.newContext({
       ignoreHTTPSErrors: true,
@@ -28,7 +31,7 @@ async function main() {
     await page.locator("#request-add").click();
     await page.locator("#results .queued").waitFor();
     step = "hide sources without permission";
-    if (await page.locator("#source-chips:visible").count()) throw Error();
+    if (await page.locator("#source-chips:visible, #link-hint:visible").count()) throw Error();
     step = "check request-only queue";
     await page.locator('[data-tab="queue"]').click();
     await page.locator("#queue-list .item").nth(1).waitFor();
@@ -36,7 +39,7 @@ async function main() {
     step = "check request-only now playing";
     await page.locator('[data-tab="now"]').click();
     await page.locator("#request-open").waitFor();
-    if (await page.locator('#seek:visible, #play-pause:visible, #next:visible, #sound-open:visible, #volume:visible, [data-tab="mic"]:visible').count()) throw Error();
+    if (await page.locator('#seek:visible, #play-pause:visible, #next:visible, #sound-open:visible, #volume:visible').count()) throw Error();
     step = "pair Settings remote in a second tab";
     const host = await context.newPage();
     host.setDefaultTimeout(4000);
@@ -47,7 +50,7 @@ async function main() {
     step = "reopen guest tab without trusted controls";
     await page.reload();
     await page.locator("#request-open").waitFor();
-    if (await page.locator('[data-tab="mic"]:visible, #next:visible, #sound-open:visible').count()) throw Error();
+    if (await page.locator('#next:visible, #sound-open:visible').count()) throw Error();
     step = "grant guest controls";
     process.stdout.write("grant\n");
     await page.locator("#play-pause").waitFor();
@@ -58,11 +61,24 @@ async function main() {
     await page.locator("#results button:visible").click();
     await page.locator("#request-next").waitFor();
     await page.locator("#request-cancel").click();
-    if (await page.locator('[data-tab="mic"]:visible').count()) throw Error();
     step = "request an online song";
     await page.bringToFront();
     const chip = (name) => page.locator("#source-chips label", { hasText: name });
     await chip("tube name").click();
+    step = "browse a source";
+    await page.locator("#results .tile").getByText("Top", { exact: true }).waitFor();
+    if (await page.locator("#results .tile").count() !== 1) throw Error();
+    await page.locator("#results .tile").click();
+    await page.locator("#results").getByText("Remote One", { exact: true }).waitFor();
+    await page.locator("#playlist-back").click();
+    await page.locator("#results .tile").waitFor();
+    step = "request a YouTube link";
+    await page.getByRole("searchbox").fill("youtu.be/video1");
+    await page.locator("#results").getByText("Video One", { exact: true }).waitFor();
+    await page.locator("#results button:visible").click();
+    await page.locator("#request-add").click();
+    await page.locator("#results .queued").waitFor();
+    step = "request an online song";
     await page.getByRole("searchbox").fill("Remote");
     await page.locator("#results").getByText("Remote One", { exact: true }).waitFor();
     await page.locator("#results button:visible").first().click();
@@ -115,7 +131,7 @@ async function main() {
     step = "check guest transport";
     await page.locator('[data-tab="now"]').click();
     for (const id of ["seek", "play-pause", "next"]) await page.locator("#" + id).waitFor();
-    if (await page.locator('#sound-open:visible, #volume:visible, [data-tab="mic"]:visible').count()) throw Error();
+    if (await page.locator('#sound-open:visible, #volume:visible').count()) throw Error();
     step = "pause lyric following while the user scrolls";
     const list = page.locator("#lyrics-list");
     const scrollTop = () => list.evaluate((node) => Math.round(node.scrollTop));
@@ -183,6 +199,23 @@ async function main() {
     await page.locator("#queue-list .item").first().locator("button.more:visible").waitFor();
     await page.locator('[data-tab="now"]').click();
     await page.locator("#play-pause").waitFor();
+    step = "ask for the microphone on a secure page";
+    // Browsers treat a loopback address as secure, unlike a phone's LAN one.
+    await page.goto(guest.replace("127.0.0.1", "openkara.test"));
+    await page.locator("#play-pause").waitFor();
+    await page.locator('[data-tab="mic"]').click();
+    await page.locator("#mic-gate-action").click();
+    await page.waitForURL(/^https:/);
+    await page.locator("#mic-name").fill("Alex");
+    await page.locator("#mic-gate-action").click();
+    await page.locator("#mic-title").getByText("Waiting for the host", { exact: true }).waitFor();
+    process.stdout.write("allow microphone\n");
+    await page.locator("#mic-toggle:enabled").waitFor();
+    await page.locator("#mic-toggle").click();
+    await page.locator("#mic-toggle.live").waitFor();
+    process.stdout.write("close microphone\n");
+    await page.locator('[data-tab="mic"]').waitFor({ state: "hidden" });
+    await page.locator("#panel-now").waitFor();
     // A home-screen icon opens the guest page without the link's token or a cookie.
     step = "connect with the stage code";
     const fresh = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true });

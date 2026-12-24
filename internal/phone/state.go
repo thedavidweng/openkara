@@ -77,17 +77,20 @@ func previewStemTargets(stems []model.PreviewStemChannel, vocals, accompaniment 
 }
 
 type stateSnapshot struct {
-	Guest            bool             `json:"guest"`
-	GuestFullControl bool             `json:"guestFullControl"`
-	Version          int              `json:"version"`
-	Language         string           `json:"language"`
-	Now              *nowState        `json:"now"`
-	Lyrics           *lyricsState     `json:"lyrics"`
-	Queue            []queueState     `json:"queue"`
-	Rotation         rotationState    `json:"rotation"`
-	Microphone       *microphoneState `json:"microphone,omitempty"`
-	MicActive        bool             `json:"micActive"`
-	Requests         []requestState   `json:"requests"`
+	Guest            bool                  `json:"guest"`
+	GuestFullControl bool                  `json:"guestFullControl"`
+	GuestSources     []string              `json:"guestSources,omitempty"`
+	GuestMic         model.GuestMicrophone `json:"guestMic,omitempty"`
+	MicRevision      int                   `json:"micRevision,omitempty"`
+	Version          int                   `json:"version"`
+	Language         string                `json:"language"`
+	Now              *nowState             `json:"now"`
+	Lyrics           *lyricsState          `json:"lyrics"`
+	Queue            []queueState          `json:"queue"`
+	Rotation         rotationState         `json:"rotation"`
+	Microphone       *microphoneState      `json:"microphone,omitempty"`
+	MicActive        bool                  `json:"micActive"`
+	Requests         []requestState        `json:"requests"`
 }
 
 type nowState struct {
@@ -268,7 +271,7 @@ func structuralEqual(a, b stateSnapshot) bool {
 	if a.Rotation.Active != b.Rotation.Active || !slices.Equal(a.Rotation.Singers, b.Rotation.Singers) {
 		return false
 	}
-	if a.Guest != b.Guest || a.GuestFullControl != b.GuestFullControl {
+	if a.Guest != b.Guest || a.GuestFullControl != b.GuestFullControl || a.GuestMic != b.GuestMic || a.MicRevision != b.MicRevision || !slices.Equal(a.GuestSources, b.GuestSources) {
 		return false
 	}
 	return microphoneStructuralEqual(a.Microphone, b.Microphone)

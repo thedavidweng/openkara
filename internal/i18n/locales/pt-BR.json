@@ -1013,7 +1013,21 @@
       "guestCode": "Ou digite este código",
       "separateRequests": "Separar antes de entrar na fila",
       "separateRequestsDescription": "As músicas pedidas entram na fila depois da separação da voz.",
-      "separateRequestsSaveFailed": "A alteração está ativa, mas não foi possível salvá-la para a próxima vez."
+      "separateRequestsSaveFailed": "A alteração está ativa, mas não foi possível salvá-la para a próxima vez.",
+      "guestSources": "O que os convidados podem pedir",
+      "guestLibrary": "Biblioteca",
+      "guestYouTube": "Links do YouTube",
+      "guestMic": "Microfone dos convidados",
+      "guestMicDescription": "Convidados podem cantar pelo celular. “Perguntar” mostra cada pedido.",
+      "guestMicOff": "Não",
+      "guestMicAsk": "Perguntar",
+      "guestMicAllow": "Permitir",
+      "micRequest": "{{name}} quer cantar",
+      "micRequestUnnamed": "Um convidado quer cantar",
+      "micRequestBody": "O celular poderá ser o microfone até o fim da sessão de convidados.",
+      "micRequestAllow": "Permitir",
+      "micRequestDeny": "Não permitir",
+      "guestSourcesDescription": "As músicas de fontes on-line são baixadas ou tocadas com a sua conta."
     }
   },
   "bootstrap": {
@@ -1376,14 +1390,22 @@
         "off": "O microfone do celular está desligado no computador.",
         "stopped": "Parado.",
         "token": "Este QR code expirou. Escaneie o novo no OpenKara.",
-        "version": "O OpenKara foi atualizado. Recarregue esta página."
+        "version": "O OpenKara foi atualizado. Recarregue esta página.",
+        "forbidden": "O anfitrião ainda não permitiu este celular."
       },
       "ready": "Use este celular como microfone.",
       "sing": "Cantar com este celular",
       "singing": "Cantando",
       "start": "Toque para cantar",
       "stop": "Parar de cantar",
-      "tapStop": "Toque de novo para parar"
+      "tapStop": "Toque de novo para parar",
+      "ask": "Pedir para cantar",
+      "askHint": "Envie seu nome ao anfitrião para usar este celular como microfone.",
+      "waiting": "Aguardando o anfitrião",
+      "waitingHint": "O anfitrião pode permitir no computador.",
+      "deniedTitle": "O anfitrião não permitiu",
+      "secure": "Abrir a página do microfone",
+      "secureHint": "O microfone precisa de uma página segura. Se o navegador mostrar um aviso, toque em Avançado e continue."
     },
     "nameHint": "Aparece no palco quando for a sua vez.",
     "noToken": "Este link não tem código de pareamento. Escaneie de novo o QR code no OpenKara.",
@@ -1416,6 +1438,10 @@
     "loadMore": "Carregar mais",
     "sourceUnavailable": "Esta fonte não está disponível. Verifique no computador.",
     "requestsFull": "Há músicas demais sendo preparadas. Tente de novo quando uma terminar.",
-    "preparingNamed": "Preparando “{{title}}”. Ela entra na fila quando estiver pronta."
+    "preparingNamed": "Preparando “{{title}}”. Ela entra na fila quando estiver pronta.",
+    "linkHint": "Você também pode colar um link do YouTube.",
+    "linkVideo": "Cole o link de um único vídeo do YouTube.",
+    "noSources": "Nenhuma música foi liberada para convidados ainda.",
+    "browseEmpty": "Pesquise em {{name}} acima para achar uma música."
   }
 }

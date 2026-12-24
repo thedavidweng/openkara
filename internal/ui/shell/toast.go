@@ -3,6 +3,7 @@ package shell
 import (
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+	"github.com/thedavidweng/openkara/internal/model"
 	appstate "github.com/thedavidweng/openkara/internal/ui/state"
 	"github.com/thedavidweng/openkara/internal/ui/uikit"
 )
@@ -16,12 +17,42 @@ func ToastHost(store *appstate.Store) ui.Element {
 	)
 	root.Children(func() {
 		ui.Dynamic(func() {
+			for _, request := range store.PhoneRemote.Get().MicRequests {
+				micRequestCard(store, theme, request)
+			}
+		})
+		ui.Dynamic(func() {
 			for _, toast := range store.Toasts.Get() {
 				toastCard(store, theme, toast)
 			}
 		})
 	})
 	return root
+}
+
+// micRequestCard stays until the host answers, and does not cover the stage.
+func micRequestCard(store *appstate.Store, theme uikit.Theme, request model.GuestMicRequest) {
+	title := tr(store, "settings.phoneRemote.micRequestUnnamed")
+	if request.Name != "" {
+		title = tr(store, "settings.phoneRemote.micRequest", map[string]any{"name": request.Name})
+	}
+	ui.Row().Role(ui.RoleAlert).Label(title).Style(
+		style.Width(style.Fill), style.Align(style.Start), style.Gap(10), style.Padding(10, 12),
+		style.Background(theme.SurfaceOverlay), style.BorderWidth(1), style.BorderColor(theme.Border),
+		style.Radius(theme.Radius.LG), style.Shadow(theme.Shadow), uikit.Notice,
+	).Children(func() {
+		ui.Box().Style(style.Width(14), style.Align(style.Center)).Children(func() {
+			uikit.Icon(uikit.IconMic, 14).Style(style.TextColor(theme.Info))
+		})
+		ui.Column().Style(style.Grow(1), style.MinWidth(0.01), style.Gap(2)).Children(func() {
+			ui.Text(title).Style(style.FontSize(12), style.FontWeight(style.Medium), style.TextColor(theme.Text), style.Wrap(true))
+			ui.Text(tr(store, "settings.phoneRemote.micRequestBody")).Style(style.FontSize(11), style.TextColor(theme.TextDim), style.LineHeight(1.25))
+			ui.Row().Style(style.Gap(8), style.Padding(6, 0, 0, 0)).Children(func() {
+				uikit.PrimaryButton(tr(store, "settings.phoneRemote.micRequestAllow")).OnClick(func() { store.AnswerGuestMic(request.ID, true) })
+				uikit.PlainButton(tr(store, "settings.phoneRemote.micRequestDeny")).OnClick(func() { store.AnswerGuestMic(request.ID, false) })
+			})
+		})
+	})
 }
 
 func toastCard(store *appstate.Store, theme uikit.Theme, toast appstate.ToastNotification) ui.Element {

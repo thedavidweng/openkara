@@ -1232,7 +1232,21 @@
       "guestCode": "Or enter this code",
       "separateRequests": "Separate before queueing",
       "separateRequestsDescription": "Requested songs join the queue after their vocals are separated.",
-      "separateRequestsSaveFailed": "The change is active, but couldn't be saved for next time."
+      "separateRequestsSaveFailed": "The change is active, but couldn't be saved for next time.",
+      "guestSources": "What guests can request",
+      "guestLibrary": "Library",
+      "guestYouTube": "YouTube links",
+      "guestMic": "Guest microphone",
+      "guestMicDescription": "Guests can sing through their phones. Ask First shows you each request.",
+      "guestMicOff": "Off",
+      "guestMicAsk": "Ask First",
+      "guestMicAllow": "Allow",
+      "micRequest": "{{name}} wants to sing",
+      "micRequestUnnamed": "A guest wants to sing",
+      "micRequestBody": "Allow their phone as a microphone until the guest session ends.",
+      "micRequestAllow": "Allow",
+      "micRequestDeny": "Don't Allow",
+      "guestSourcesDescription": "Songs from online sources download or play with your account."
     }
   },
   "bootstrap": {
@@ -1370,14 +1384,22 @@
         "off": "The phone microphone is off on the computer.",
         "stopped": "Stopped.",
         "token": "This QR code has expired. Scan the new one in OpenKara.",
-        "version": "OpenKara was updated. Reload this page."
+        "version": "OpenKara was updated. Reload this page.",
+        "forbidden": "The host hasn't allowed this phone to sing."
       },
       "ready": "Turn this phone into the microphone.",
       "sing": "Sing with this phone",
       "singing": "Singing",
       "start": "Tap to sing",
       "stop": "Stop singing",
-      "tapStop": "Tap again to stop"
+      "tapStop": "Tap again to stop",
+      "ask": "Ask to sing",
+      "askHint": "Send the host your name to use this phone as a microphone.",
+      "waiting": "Waiting for the host",
+      "waitingHint": "The host can allow it on the computer.",
+      "deniedTitle": "The host said no",
+      "secure": "Open the microphone page",
+      "secureHint": "The microphone needs a secure page. If the browser shows a warning, tap Advanced, then continue."
     },
     "nameHint": "Shown on the stage when it’s your turn.",
     "noToken": "This link has no pairing code. Scan the QR code in OpenKara again.",
@@ -1410,6 +1432,10 @@
     "loadMore": "Load more",
     "sourceUnavailable": "This source isn't available. Check it on the computer.",
     "requestsFull": "Too many songs are being prepared. Try again when one finishes.",
-    "preparingNamed": "Preparing “{{title}}”. It joins the queue when ready."
+    "preparingNamed": "Preparing “{{title}}”. It joins the queue when ready.",
+    "linkHint": "You can also paste a YouTube link.",
+    "linkVideo": "Paste a link to one YouTube video.",
+    "noSources": "The host hasn't opened any songs to guests.",
+    "browseEmpty": "Search {{name}} above to find a song."
   }
 }

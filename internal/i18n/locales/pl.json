@@ -1017,7 +1017,21 @@
       "guestCode": "Lub wpisz ten kod",
       "separateRequests": "Rozdziel przed dodaniem do kolejki",
       "separateRequestsDescription": "Zamówione utwory trafiają do kolejki po oddzieleniu wokalu.",
-      "separateRequestsSaveFailed": "Zmiana działa, ale nie udało się jej zapisać na następny raz."
+      "separateRequestsSaveFailed": "Zmiana działa, ale nie udało się jej zapisać na następny raz.",
+      "guestSources": "Co mogą zamawiać goście",
+      "guestLibrary": "Biblioteka",
+      "guestYouTube": "Linki YouTube",
+      "guestMic": "Mikrofon gości",
+      "guestMicDescription": "Goście mogą śpiewać przez telefon. „Pytaj” pokazuje każdą prośbę.",
+      "guestMicOff": "Wył.",
+      "guestMicAsk": "Pytaj",
+      "guestMicAllow": "Zezwalaj",
+      "micRequest": "{{name}} chce śpiewać",
+      "micRequestUnnamed": "Gość chce śpiewać",
+      "micRequestBody": "Telefon gościa będzie mógł być mikrofonem do końca sesji gości.",
+      "micRequestAllow": "Zezwól",
+      "micRequestDeny": "Nie zezwalaj",
+      "guestSourcesDescription": "Utwory ze źródeł online są pobierane lub odtwarzane z Twojego konta."
     }
   },
   "bootstrap": {
@@ -1382,14 +1396,22 @@
         "off": "Mikrofon telefonu jest wyłączony na komputerze.",
         "stopped": "Zatrzymano.",
         "token": "Ten kod QR wygasł. Zeskanuj nowy w OpenKara.",
-        "version": "OpenKara został zaktualizowany. Odśwież tę stronę."
+        "version": "OpenKara został zaktualizowany. Odśwież tę stronę.",
+        "forbidden": "Gospodarz nie zezwolił jeszcze temu telefonowi."
       },
       "ready": "Użyj tego telefonu jako mikrofonu.",
       "sing": "Śpiewaj przez ten telefon",
       "singing": "Śpiewasz",
       "start": "Dotknij, aby śpiewać",
       "stop": "Przestań śpiewać",
-      "tapStop": "Dotknij ponownie, aby zatrzymać"
+      "tapStop": "Dotknij ponownie, aby zatrzymać",
+      "ask": "Poproś o śpiewanie",
+      "askHint": "Wyślij gospodarzowi swoje imię, aby użyć tego telefonu jako mikrofonu.",
+      "waiting": "Oczekiwanie na gospodarza",
+      "waitingHint": "Gospodarz może zezwolić na komputerze.",
+      "deniedTitle": "Gospodarz się nie zgodził",
+      "secure": "Otwórz stronę mikrofonu",
+      "secureHint": "Mikrofon wymaga bezpiecznej strony. Jeśli przeglądarka pokaże ostrzeżenie, stuknij Zaawansowane i kontynuuj."
     },
     "nameHint": "Pojawi się na scenie, gdy przyjdzie twoja kolej.",
     "noToken": "Ten link nie ma kodu parowania. Zeskanuj ponownie kod QR w OpenKara.",
@@ -1422,6 +1444,10 @@
     "loadMore": "Wczytaj więcej",
     "sourceUnavailable": "To źródło jest niedostępne. Sprawdź je na komputerze.",
     "requestsFull": "Przygotowywanych jest zbyt wiele utworów. Spróbuj ponownie, gdy któryś będzie gotowy.",
-    "preparingNamed": "Przygotowywanie „{{title}}”. Trafi do kolejki, gdy będzie gotowy."
+    "preparingNamed": "Przygotowywanie „{{title}}”. Trafi do kolejki, gdy będzie gotowy.",
+    "linkHint": "Możesz też wkleić link YouTube.",
+    "linkVideo": "Wklej link do jednego filmu na YouTube.",
+    "noSources": "Gospodarz nie udostępnił jeszcze gościom żadnych utworów.",
+    "browseEmpty": "Wyszukaj utwór w {{name}} powyżej."
   }
 }

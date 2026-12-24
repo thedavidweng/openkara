@@ -190,11 +190,8 @@ func (s *phoneServer) runSSEBroadcaster(stopCh <-chan struct{}, seeded *pairing,
 		case <-s.refresh:
 		}
 		next := s.buildSnapshot(ctx)
-		s.mu.Lock()
-		full := s.guestFullControl
-		s.mu.Unlock()
 		trustedFrame, trustedIsState, trustedOK := trusted.step(next)
-		guestFrame, guestIsState, guestOK := guest.step(guestView(next, full))
+		guestFrame, guestIsState, guestOK := guest.step(s.guestView(next))
 		if trustedOK {
 			s.broadcastFrame(&s.trusted, trustedFrame, trustedIsState)
 		}
