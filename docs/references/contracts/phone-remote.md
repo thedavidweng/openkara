@@ -152,6 +152,8 @@ Only one phone sings at a time; a second one receives `busy`. Microphone monitor
 
 Microphone sound that arrives late is dropped, never queued: the phone stops sending while more than about 40 ms waits in its socket, and the desktop skips anything beyond its jitter margin. The margin starts at 6 ms, grows to at most 60 ms after dropouts, and shrinks again within seconds.
 
+Browsers' echo cancellation stays off: it is made for calls, knows nothing of what the computer plays, and damages singing. Instead the desktop turns any microphone down while its voice, reverb included, stays above -12 dBFS for 100 ms, which ends a howl, and gives the level back at 0.5 dB per second. Music from the speaker that reaches the microphone is not removed.
+
 On a Mac, AirDrop and Continuity make the Wi-Fi radio leave the access point's channel for up to about 90 ms, twice a second. No buffer hides that without the same delay. A wired connection avoids it, and so does an access point on the 5 GHz channel the Mac hops to, 149 in many regions.
 
 ## Requests

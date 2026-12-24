@@ -2,6 +2,7 @@ package audio
 
 import (
 	"math"
+	"math/rand/v2"
 	"testing"
 )
 
@@ -185,6 +186,43 @@ func TestMicMixerDropsTheBacklogAfterAStall(t *testing.T) {
 	limit := micFramesFor(48000, micLatencyNetwork.TargetMS+micMarginBumpMS+micLatencyNetwork.ExcessMS)
 	if waiting := bus.ring.available(); waiting > limit {
 		t.Fatalf("%d frames still wait after the stall, want at most %d", waiting, limit)
+	}
+}
+
+// The microphone hears the speaker 75 ms late and louder than what it sent, so
+// every trip around the room adds 6 dB.
+func TestMicMixerEndsAHowl(t *testing.T) {
+	bus, owner := micTestBus(48000, micLatencyNetwork)
+	mixer := newMicMixer(48000)
+	const block, delay, seconds = 128, 3600, 8
+	speaker := make([]float32, delay+seconds*48000)
+	noise := rand.New(rand.NewPCG(1, 2))
+	heard, output := make([]float32, block), make([]float32, block)
+	for at := delay; at+block <= len(speaker); at += block {
+		for i := range heard {
+			heard[i] = 0.05*float32(noise.NormFloat64()) + 2*speaker[at+i-delay]
+		}
+		bus.pushInput(owner, heard)
+		clear(output)
+		mixer.mixInto(bus, output, 1)
+		copy(speaker[at:], output)
+	}
+	energy := 0.0
+	for _, sample := range speaker[len(speaker)-4*48000:] {
+		energy += float64(sample * sample)
+	}
+	if rms := math.Sqrt(energy / (4 * 48000)); rms > micGuardCeiling/2 {
+		t.Fatalf("still howling at %.2f RMS", rms)
+	}
+}
+
+func TestMicGuardLeavesANormalVoiceAlone(t *testing.T) {
+	guard := newMicGuard(48000)
+	for i := range 2 * 48000 {
+		voice := 0.3 * float32(math.Sin(float64(i)*0.03))
+		if got := guard.process(voice); got != voice {
+			t.Fatalf("sample %d changed from %v to %v", i, voice, got)
+		}
 	}
 }
 
