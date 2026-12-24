@@ -181,6 +181,31 @@ func (s *Store) ToggleLyricsRomanization() {
 	}
 }
 
+func (s *Store) SetLyricsStyle(next config.LyricsStyle) {
+	s.LyricsStyle.Set(next)
+	s.SaveConfig("Save lyrics settings", func(cfg *config.AppConfig) { cfg.LyricsStyle = &next })
+}
+
+// SetAudienceLyricsStyle gives the audience display a style of its own, or
+// has it follow the main window when next is empty.
+func (s *Store) SetAudienceLyricsStyle(next config.LyricsStyle) {
+	s.AudienceLyricsStyle.Set(next)
+	s.SaveConfig("Save lyrics settings", func(cfg *config.AppConfig) {
+		cfg.AudienceLyricsStyle = nil
+		if next != "" {
+			cfg.AudienceLyricsStyle = &next
+		}
+	})
+}
+
+// DisplayedLyricsStyle is the style of the audience display or the main window.
+func (s *Store) DisplayedLyricsStyle(audience bool) config.LyricsStyle {
+	if own := s.AudienceLyricsStyle.Get(); audience && own != "" {
+		return own
+	}
+	return s.LyricsStyle.Get()
+}
+
 func (s *Store) ToggleLyricsAlignment() {
 	next := config.LyricsAlignmentCenter
 	if s.LyricsAlign.Peek() == config.LyricsAlignmentCenter {

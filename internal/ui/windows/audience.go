@@ -267,12 +267,15 @@ func AudienceView(store *appstate.Store) ui.Element {
 				stageui.SeekBar(store).Style(style.MaxWidth(620))
 				left := func() bool { return store.LyricsAlign.Get() == config.LyricsAlignmentLeft }
 				audienceToggle(theme, store.TD("lyrics.romanizeTooltip"), "Aa", store.LyricsRomanization.Get, store.ToggleLyricsRomanization)
-				audienceToggle(theme, func() string {
-					if left() {
-						return tr(store, "lyrics.switchToCentered")
-					}
-					return tr(store, "lyrics.switchToLeftAligned")
-				}, "≡", left, store.ToggleLyricsAlignment)
+				audienceToggle(theme, store.TD("lyrics.styleTooltip"), "▤", func() bool { return false }, nil).Menu(func(m *ui.Menu) { stageui.AudienceLyricsStyleMenu(store, m) })
+				ui.Show(func() bool { return store.DisplayedLyricsStyle(true) == config.LyricsStyleScroll }, func() {
+					audienceToggle(theme, func() string {
+						if left() {
+							return tr(store, "lyrics.switchToCentered")
+						}
+						return tr(store, "lyrics.switchToLeftAligned")
+					}, "≡", left, store.ToggleLyricsAlignment)
+				})
 			})
 		})
 	})

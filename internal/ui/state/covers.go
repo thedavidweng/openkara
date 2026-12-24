@@ -40,7 +40,7 @@ func CoverWorkerLimit() int {
 var coverWorkSlots = make(chan struct{}, CoverWorkerLimit())
 
 // DoCoverWork bounds concurrent decode/blur CPU work; fetch before calling it.
-func DoCoverWork(fn func() *ui.Bitmap) *ui.Bitmap {
+func DoCoverWork[T any](fn func() T) T {
 	coverWorkSlots <- struct{}{}
 	defer func() { <-coverWorkSlots }()
 	return fn()

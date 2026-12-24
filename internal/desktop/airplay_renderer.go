@@ -25,44 +25,48 @@ const (
 )
 
 type airplaySceneSnapshot struct {
-	Playback           model.PlaybackSnapshot
-	PlaybackPositionMS uint64
-	CurrentSong        *model.Song
-	ActiveView         appstate.ViewID
-	CdgFrame           *model.CdgFrame
-	Lyrics             *model.LyricsDocument
-	LyricsLoading      bool
-	LyricsRomanization bool
-	LyricsBlur         bool
-	LyricsFontSize     float32
-	LyricsOffsetMS     int64
-	LyricsAlign        config.LyricsAlignment
-	PlainTextPage      model.PlainTextPageState
-	DarkMode           bool
-	Locale             string
-	GuestURL           string
-	GuestCode          string
+	Playback            model.PlaybackSnapshot
+	PlaybackPositionMS  uint64
+	CurrentSong         *model.Song
+	ActiveView          appstate.ViewID
+	CdgFrame            *model.CdgFrame
+	Lyrics              *model.LyricsDocument
+	LyricsLoading       bool
+	LyricsRomanization  bool
+	LyricsBlur          bool
+	LyricsFontSize      float32
+	LyricsOffsetMS      int64
+	LyricsAlign         config.LyricsAlignment
+	LyricsStyle         config.LyricsStyle
+	AudienceLyricsStyle config.LyricsStyle
+	PlainTextPage       model.PlainTextPageState
+	DarkMode            bool
+	Locale              string
+	GuestURL            string
+	GuestCode           string
 }
 
 func snapshotAirPlayScene(store *appstate.Store) airplaySceneSnapshot {
 	snapshot := airplaySceneSnapshot{
-		Playback:           store.Playback.Get(),
-		PlaybackPositionMS: store.PlaybackPositionMS.Get(),
-		CurrentSong:        store.CurrentSong.Get(),
-		ActiveView:         store.ActiveView.Get(),
-		CdgFrame:           store.CdgFrame.Get(),
-		Lyrics:             store.Lyrics.Get(),
-		LyricsLoading:      store.LyricsLoading.Get(),
-		LyricsRomanization: store.LyricsRomanization.Get(),
-		LyricsBlur:         store.LyricsBlur.Get(),
-		LyricsFontSize:     store.LyricsFontSize.Get(),
-		LyricsOffsetMS:     store.LyricsOffsetMs.Get(),
-		LyricsAlign:        store.LyricsAlign.Get(),
-		PlainTextPage:      store.PlainTextPage.Get(),
-		DarkMode:           store.DarkMode.Get(),
-		Locale:             store.Locale.Get(),
-		GuestURL:           store.PhoneRemote.Get().GuestURL,
-		GuestCode:          store.PhoneRemote.Get().GuestCode,
+		Playback:            store.Playback.Get(),
+		PlaybackPositionMS:  store.PlaybackPositionMS.Get(),
+		CurrentSong:         store.CurrentSong.Get(),
+		ActiveView:          store.ActiveView.Get(),
+		CdgFrame:            store.CdgFrame.Get(),
+		Lyrics:              store.Lyrics.Get(),
+		LyricsLoading:       store.LyricsLoading.Get(),
+		LyricsRomanization:  store.LyricsRomanization.Get(),
+		LyricsBlur:          store.LyricsBlur.Get(),
+		LyricsFontSize:      store.LyricsFontSize.Get(),
+		LyricsOffsetMS:      store.LyricsOffsetMs.Get(),
+		LyricsAlign:         store.LyricsAlign.Get(),
+		LyricsStyle:         store.LyricsStyle.Get(),
+		AudienceLyricsStyle: store.AudienceLyricsStyle.Get(),
+		PlainTextPage:       store.PlainTextPage.Get(),
+		DarkMode:            store.DarkMode.Get(),
+		Locale:              store.Locale.Get(),
+		GuestURL:            store.PhoneRemote.Get().GuestURL,
+		GuestCode:           store.PhoneRemote.Get().GuestCode,
 	}
 	if frame := snapshot.CdgFrame; frame != nil {
 		copied := *frame
@@ -85,6 +89,8 @@ func applyAirPlayScene(store *appstate.Store, snapshot airplaySceneSnapshot) {
 	store.LyricsFontSize.Set(snapshot.LyricsFontSize)
 	store.LyricsOffsetMs.Set(snapshot.LyricsOffsetMS)
 	store.LyricsAlign.Set(snapshot.LyricsAlign)
+	store.LyricsStyle.Set(snapshot.LyricsStyle)
+	store.AudienceLyricsStyle.Set(snapshot.AudienceLyricsStyle)
 	store.PlainTextPage.Set(snapshot.PlainTextPage)
 	store.DarkMode.Set(snapshot.DarkMode)
 	store.Locale.Set(snapshot.Locale)

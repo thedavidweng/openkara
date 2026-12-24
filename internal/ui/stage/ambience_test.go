@@ -14,7 +14,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/egoist/mygo/ui"
 	"github.com/thedavidweng/openkara/internal/app"
 	"github.com/thedavidweng/openkara/internal/config"
 	"github.com/thedavidweng/openkara/internal/library"
@@ -183,7 +182,7 @@ func TestAmbientCoverBitmapOffloadsLocalFileReadAndBlur(t *testing.T) {
 	var renderCalls atomic.Int32
 
 	origRender := renderAmbientBitmapFn
-	renderAmbientBitmapFn = func(data []byte) *ui.Bitmap {
+	renderAmbientBitmapFn = func(data []byte) *image.RGBA {
 		<-releaseRender
 		renderCalls.Add(1)
 		if inMainPoster.Load() {
@@ -242,7 +241,7 @@ func TestAmbientCoverBitmapDeduplicatesInFlight(t *testing.T) {
 	var renderCalls atomic.Int32
 
 	origRender := renderAmbientBitmapFn
-	renderAmbientBitmapFn = func(data []byte) *ui.Bitmap {
+	renderAmbientBitmapFn = func(data []byte) *image.RGBA {
 		renderCalls.Add(1)
 		select {
 		case started <- struct{}{}:

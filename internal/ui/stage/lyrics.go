@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"math"
+	"runtime"
 	"slices"
 	"sort"
 	"strings"
@@ -114,6 +115,7 @@ type lyricsViewKey struct {
 	blur      bool
 	fontStep  int
 	page      int
+	style     config.LyricsStyle
 	audience  bool
 }
 
@@ -148,7 +150,7 @@ func currentLyricsKey(store *appstate.Store) lyricsViewKey {
 
 func lyricsPanelKey(store *appstate.Store, audience bool) lyricsViewKey {
 	key := currentLyricsKey(store)
-	key.audience = audience
+	key.audience, key.style = audience, store.DisplayedLyricsStyle(audience)
 	return key
 }
 
@@ -158,6 +160,7 @@ type lyricsSceneKey struct {
 	songID string
 	doc    *model.LyricsDocument
 	phase  int
+	style  config.LyricsStyle
 }
 
 func lyricsSceneOf(key lyricsViewKey) lyricsSceneKey {
@@ -169,7 +172,7 @@ func lyricsSceneOf(key lyricsViewKey) lyricsSceneKey {
 	case key.doc == nil || len(key.doc.Lines) == 0:
 		scene.phase = lyricsSceneEmpty
 	default:
-		scene.phase, scene.doc = lyricsSceneLines, key.doc
+		scene.phase, scene.doc, scene.style = lyricsSceneLines, key.doc, key.style
 	}
 	return scene
 }
@@ -212,7 +215,7 @@ func lyricsPanel(store *appstate.Store, audience bool) ui.Element {
 	root.Children(func() {
 		// The outer key changes with the song and what the panel shows of it,
 		// and fades one into the next; the inner one rebuilds only on structural changes.
-		ui.DynamicOn(func() lyricsSceneKey { return lyricsSceneOf(currentLyricsKey(store)) }, func(scene lyricsSceneKey) {
+		ui.DynamicOn(func() lyricsSceneKey { return lyricsSceneOf(lyricsPanelKey(store, audience)) }, func(scene lyricsSceneKey) {
 			fade := pick(scene.phase == lyricsSceneLoading, lyricsLoadingFade, lyricsSceneFade)
 			fillViewport(ui.Box()).Style(ui.Animate(fade), style.Enter(style.Opacity(0), style.Y(8)), style.Exit(style.Opacity(0))).Children(func() {
 				ui.DynamicOn(func() lyricsViewKey { return lyricsPanelKey(store, audience) }, func(key lyricsViewKey) {
@@ -314,6 +317,17 @@ func renderLyricsSurface(store *appstate.Store, theme uikit.Theme, stage ui.Elem
 			store: store, theme: theme, key: key, stage: stage, timeline: timeline, at: at,
 			focus: ui.NewMemo(func() int { return timeline.focusAt(at.Get()) }),
 			rows:  make([]ui.Element, len(timeline.rows)), markers: make([]ui.Element, len(timeline.rows)),
+		}
+		switch key.style {
+		case config.LyricsStyleKaraoke:
+			surface.karaokeStage(doc.Lines)
+			return
+		case config.LyricsStyleLine:
+			surface.lineByLineStage(doc.Lines)
+			return
+		case config.LyricsStyleVideo:
+			surface.videoStage(doc.Lines)
+			return
 		}
 	}
 	scroll := ui.ScrollView().TrackScroll(follow.scroll).Style(style.Width(style.Fill), style.Grow(1), style.Height(style.Fill), padding)
@@ -462,28 +476,31 @@ func (s *lyricsSurface) row(index int, voice lyricVoice, state *ui.Memo[lyricLin
 // breakView is a stretch without singing: a bar that fills until the next line.
 func (s *lyricsSurface) breakView(index int) {
 	row, state := s.timeline.rows[index], s.stateOf(index)
-	fontSize := lyricFontSizeForStep(s.key.fontStep, s.key.audience)
-	progress := func() float64 {
-		return clamp01(float64(s.positionMS()-row.start) / float64(row.end-row.start))
-	}
 	s.row(index, lyricVoice{}, state, func() {
-		height := fontSize * 0.16
-		bar := ui.Box().Style(style.Width(fontSize*6), style.MaxWidth(style.Fill), style.Height(height)).Label(tr(s.store, "lyrics.instrumentalBreak")).Role(ui.RoleProgress).Range(0, 100, func() float64 {
-			return math.Floor(progress() * 100)
-		})
-		bar.Draw(func(p *ui.Painter, r ui.Rect) {
-			color := lyricStateColorFor(s.theme, lyricLineActive, s.key.audience)
-			p.Fill(r, color.Alpha(pick(state.Peek() == lyricLineActive, float32(0.25), 0.12)), r.H/2)
-			if state.Peek() == lyricLineActive {
-				p.Fill(ui.Rect{X: r.X, Y: r.Y, W: max(r.H, r.W*float32(progress())), H: r.H}, color, r.H/2)
-			}
-		})
-		ui.Effect(func() {
-			if state.Get() == lyricLineActive {
-				s.positionMS()
-			}
-			bar.Repaint()
-		})
+		s.breakBar(lyricFontSizeForStep(s.key.fontStep, s.key.audience), func() bool { return state.Get() == lyricLineActive }, row.start, row.end)
+	})
+}
+
+// breakBar fills from start to end while it is active.
+func (s *lyricsSurface) breakBar(fontSize float32, active func() bool, start, end int64) {
+	progress := func() float64 {
+		return clamp01(float64(s.positionMS()-start) / float64(end-start))
+	}
+	bar := ui.Box().Style(style.Width(fontSize*6), style.MaxWidth(style.Fill), style.Height(fontSize*0.16)).Label(tr(s.store, "lyrics.instrumentalBreak")).Role(ui.RoleProgress).Range(0, 100, func() float64 {
+		return math.Floor(progress() * 100)
+	})
+	bar.Draw(func(p *ui.Painter, r ui.Rect) {
+		color := lyricStateColorFor(s.theme, lyricLineActive, s.key.audience)
+		p.Fill(r, color.Alpha(pick(active(), float32(0.25), 0.12)), r.H/2)
+		if active() {
+			p.Fill(ui.Rect{X: r.X, Y: r.Y, W: max(r.H, r.W*float32(progress())), H: r.H}, color, r.H/2)
+		}
+	})
+	ui.Effect(func() {
+		if active() {
+			s.positionMS()
+		}
+		bar.Repaint()
 	})
 }
 
@@ -1056,13 +1073,51 @@ func LyricsPanelToolbar(store *appstate.Store) ui.Element {
 	row.Children(func() {
 		compactLyricsButton(theme, tr(store, "lyrics.romanizeTooltip"), lucideLanguages, store.LyricsRomanization.Get, store.ToggleLyricsRomanization)
 		compactLyricsButton(theme, tr(store, "lyrics.editTooltip"), lucidePencil, false, func() { openLyricsEditor(store) })
+		ui.Show(func() bool { return timedLyrics(store) }, func() { lyricsStyleButton(store, theme) })
 		// Switching alignment no longer rebuilds the lyrics, so this button follows it itself.
 		ui.Dynamic(func() {
+			if store.LyricsStyle.Get() != config.LyricsStyleScroll {
+				return
+			}
 			left := store.LyricsAlign.Get() == config.LyricsAlignmentLeft
 			compactLyricsButton(theme, pick(left, tr(store, "lyrics.switchToCentered"), tr(store, "lyrics.switchToLeftAligned")), lucideAlignLeft, left, store.ToggleLyricsAlignment)
 		})
 	})
 	return row
+}
+
+func timedLyrics(store *appstate.Store) bool {
+	doc := store.Lyrics.Get()
+	return doc != nil && doc.Timing != model.LyricsTimingPlain
+}
+
+var lucideGalleryVertical = lucideSVG(`<path d="M3 2h18"/><rect width="18" height="12" x="3" y="6" rx="2"/><path d="M3 22h18"/>`)
+
+func lyricsStyleButton(store *appstate.Store, theme uikit.Theme) {
+	button := compactLyricsButton(theme, tr(store, "lyrics.styleTooltip"), lucideGalleryVertical, false, nil)
+	button.Menu(func(m *ui.Menu) {
+		for _, id := range config.LyricsStyles {
+			m.Item(tr(store, "lyrics.style_"+string(id))).Radio(store.LyricsStyle.Peek() == id).OnClick(func() { store.SetLyricsStyle(id) })
+		}
+		if runtime.GOOS != "js" {
+			m.Separator()
+			m.Submenu(tr(store, "lyrics.audienceStyle"), func(m *ui.Menu) { AudienceLyricsStyleMenu(store, m) })
+		}
+	})
+}
+
+// AudienceLyricsStyleMenu fills m with the styles of the audience display.
+func AudienceLyricsStyleMenu(store *appstate.Store, m *ui.Menu) {
+	for _, id := range slices.Concat([]config.LyricsStyle{""}, config.LyricsStyles, []config.LyricsStyle{config.LyricsStyleVideo}) {
+		label := "lyrics.style_" + string(id)
+		if id == "" {
+			label = "lyrics.styleSameAsMain"
+		}
+		m.Item(tr(store, label)).Radio(store.AudienceLyricsStyle.Peek() == id).OnClick(func() { store.SetAudienceLyricsStyle(id) })
+		if id == "" {
+			m.Separator()
+		}
+	}
 }
 
 func openLyricsEditor(store *appstate.Store) {
