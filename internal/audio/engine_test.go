@@ -5,7 +5,9 @@ import (
 	"bytes"
 	"context"
 	"encoding/binary"
+	"errors"
 	"fmt"
+	"io"
 	"math"
 	"net/http"
 	"net/http/httptest"
@@ -979,6 +981,31 @@ func TestEnginePlayStreamUsesPreviewHeaders(t *testing.T) {
 	}
 	if len(players()) != 1 {
 		t.Fatalf("stream did not install a player")
+	}
+}
+
+func TestStreamedStereoMP3PlaysToItsEnd(t *testing.T) {
+	server := httptest.NewServer(http.FileServer(http.Dir("testdata")))
+	defer server.Close()
+	engine := NewEngine(nil, loopbackTestMediaClient(server))
+	defer engine.Close()
+	media, err := engine.mediaForPreview(context.Background(), model.StreamingPreview{SourceID: "source", RemoteTrackID: "track", StreamURL: server.URL + "/stereo.mp3"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer media.Close()
+	mixer, err := NewMixer(media.stemTracks)
+	if err != nil {
+		t.Fatal(err)
+	}
+	frames, buf := int64(0), make([]float32, 4096)
+	for err == nil {
+		var n int
+		n, err = mixer.Read(buf)
+		frames += int64(n / 2)
+	}
+	if want := media.originalTrack.PCM.DeclaredFrames; !errors.Is(err, io.EOF) || frames != want {
+		t.Fatalf("played %d of %d frames, then %v", frames, want, err)
 	}
 }
 
