@@ -70,31 +70,27 @@ type registryFixture struct {
 	server     *httptest.Server
 	manifest   model.SourceManifest
 	registryID string
+	origin     string // of the service the source asks
 }
 
 func startRegistry(t testing.TB, source string, upstream *httptest.Server) *registryFixture {
 	t.Helper()
 	mux := http.NewServeMux()
-	fixture := &registryFixture{registryID: "org.test.registry"}
+	fixture := &registryFixture{registryID: "org.test.registry", origin: "http://127.0.0.1"}
+	if upstream != nil {
+		fixture.origin = upstream.URL
+	}
 	mux.HandleFunc("/package.tgz", func(w http.ResponseWriter, r *http.Request) {
-		origin := "http://127.0.0.1"
-		if upstream != nil {
-			origin = upstream.URL
-		}
-		fixture.manifest = testManifest("fixture", origin)
+		fixture.manifest = testManifest("fixture", fixture.origin)
 		pkg := makePackage(t, fixture.manifest, source)
 		w.Write(pkg)
 	})
 	mux.HandleFunc("/registry.json", func(w http.ResponseWriter, r *http.Request) {
-		origin := "http://127.0.0.1"
-		if upstream != nil {
-			origin = upstream.URL
-		}
-		fixture.manifest = testManifest("fixture", origin)
+		fixture.manifest = testManifest("fixture", fixture.origin)
 		pkg := makePackage(t, fixture.manifest, source)
 		sum := sha512.Sum512(pkg)
 		base := "http://" + r.Host
-		doc := map[string]any{"format_version": 1, "registry_id": fixture.registryID, "display_name": "Test Registry", "homepage": base, "packages": []any{map[string]any{
+		doc := map[string]any{"format_version": 1, "registry_id": fixture.registryID, "display_name": "Test Registry", "homepage": "https://example.org", "packages": []any{map[string]any{
 			"package_id": fixture.manifest.PackageID, "source_id": "fixture", "name": fixture.manifest.Name, "description": "test", "license": "MIT", "versions": []any{map[string]any{
 				"version": "1.0.0", "protocol_majors": []int{2}, "minimum_host_version": "0.1.0", "size": len(pkg), "integrity": "sha512-" + base64.StdEncoding.EncodeToString(sum[:]), "urls": []string{base + "/package.tgz"}, "resource_origins": fixture.manifest.ResourceOrigins, "media_origins": fixture.manifest.MediaOrigins, "capabilities": fixture.manifest.Capabilities,
 			}},

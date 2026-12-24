@@ -8,10 +8,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"net/url"
+	"regexp"
 	"strings"
 
 	"github.com/thedavidweng/openkara/internal/model"
+	"golang.org/x/mod/semver"
 )
 
 func registryKey(rawurl string) string {
@@ -31,7 +34,9 @@ func validLicense(license string) bool {
 	return strings.TrimSpace(license) != "" && licensePattern.MatchString(license)
 }
 
-func validSemver(version string) bool { return semverPattern.MatchString(version) }
+func validSemver(version string) bool {
+	return semverPattern.MatchString(version) && semver.IsValid("v"+version)
+}
 
 func validExactOrigin(raw string, allowLoopback bool) bool {
 	u, err := url.Parse(raw)
@@ -52,7 +57,7 @@ func validSHA512SRI(integrity string) bool {
 	return err == nil && len(decoded) == 64
 }
 
-func (h *Host) validateRegistryDocument(doc *registryDocument) error {
+func (h *Host) validateRegistryDocument(doc *registryDocument, registryURL string) error {
 	homepage, err := url.Parse(doc.Homepage)
 	if err != nil || homepage.Host == "" {
 		return errors.New("invalid registry document")
@@ -81,7 +86,8 @@ func (h *Host) validateRegistryDocument(doc *registryDocument) error {
 			}
 			seenVersions[version.Version] = true
 			for _, rawurl := range version.URLs {
-				if !validRemoteURL(rawurl, h.loopback) {
+				// Only a registry on this computer can list packages on it.
+				if !validRemoteURL(rawurl, h.loopback) && !(localURL(rawurl) && localURL(registryURL)) {
 					return errors.New("invalid registry version URL")
 				}
 			}
@@ -138,7 +144,7 @@ func (h *Host) refreshOne(ctx context.Context, entry *registryEntry, others []re
 	if err == nil {
 		var doc registryDocument
 		if err = json.Unmarshal(body, &doc); err == nil {
-			err = h.validateRegistryDocument(&doc)
+			err = h.validateRegistryDocument(&doc, entry.URL)
 		}
 		if err == nil {
 			if others == nil {
@@ -178,9 +184,30 @@ func (h *Host) ListRegistries(ctx context.Context) ([]model.SourceRegistry, erro
 	return out, nil
 }
 
-func (h *Host) AddRegistry(ctx context.Context, rawurl string) ([]model.SourceRegistry, error) {
-	if !validRemoteURL(rawurl, h.loopback) {
-		return nil, errors.New("registry URL must be HTTPS")
+var githubRepository = regexp.MustCompile(`^(?:https://github\.com/)?([A-Za-z0-9-]+/[A-Za-z0-9._-]+?)(?:\.git)?/?$`)
+
+// registryURL turns a GitHub repository, as owner/name or its address, into
+// the registry of its latest release.
+func registryURL(address string) string {
+	if match := githubRepository.FindStringSubmatch(address); match != nil {
+		return "https://github.com/" + match[1] + "/releases/latest/download/registry.json"
+	}
+	return address
+}
+
+// localURL reports whether rawurl is plain HTTP on this computer, where a
+// source author serves a registry while working on a source.
+func localURL(rawurl string) bool {
+	u, err := url.Parse(rawurl)
+	return err == nil && u.Scheme == "http" && loopbackIPOrName(u.Hostname(), net.ParseIP(u.Hostname())) && validatePluginURL(u, true) == nil
+}
+
+// AddRegistry adds the registry at an HTTPS URL, in a GitHub repository, or on
+// this computer.
+func (h *Host) AddRegistry(ctx context.Context, address string) ([]model.SourceRegistry, error) {
+	rawurl := registryURL(address)
+	if !validRemoteURL(rawurl, h.loopback) && !localURL(rawurl) {
+		return nil, errors.New("registry address must be an HTTPS URL, a GitHub repository or an HTTP URL on this computer")
 	}
 	h.mu.RLock()
 	for _, entry := range h.state.Registries {

@@ -225,7 +225,7 @@ func readManifest(packageDir string, allowLoopback bool) (model.SourceManifest, 
 	if err := json.Unmarshal(data, &manifest); err != nil {
 		return manifest, err
 	}
-	if manifest.ManifestVersion != 1 || manifest.SourceID == "" || manifest.PackageID == "" || manifest.Entry == "" || manifest.Version == "" {
+	if manifest.ManifestVersion != 1 || manifest.SourceID == "" || manifest.PackageID == "" || manifest.Entry == "" || !validSemver(manifest.Version) || !validSemver(manifest.MinimumHostVersion) {
 		return manifest, errors.New("invalid source manifest")
 	}
 	if !protocolSupported(manifest.Protocol.Majors) || manifest.Runtime.Kind != runtimeKind || manifest.Runtime.Major != runtimeMajor {

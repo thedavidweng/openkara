@@ -459,8 +459,8 @@
       "registries": {
         "title": "Bronnenregisters",
         "description": "Een bronnenregister toont streamingbronnen die je kunt installeren. OpenKara bevat het officiële register. Andere registers worden buiten OpenKara beheerd.",
-        "urlLabel": "Register-URL",
-        "urlPlaceholder": "https://registry.example.com/registry.json",
+        "urlLabel": "GitHub-repository of register-URL",
+        "urlPlaceholder": "owner/repository",
         "add": "Register toevoegen",
         "addTitle": "Bronnenregister toevoegen",
         "addBody": "{{url}} wordt buiten OpenKara onderhouden. De beheerders bepalen welke bronnen het aanbiedt. OpenKara controleert elke download voordat deze wordt geïnstalleerd.",

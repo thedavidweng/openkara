@@ -505,8 +505,8 @@
       "registries": {
         "title": "来源注册表",
         "description": "源注册表列出可安装的流媒体源。OpenKara 内置官方注册表，其他注册表由第三方维护。",
-        "urlLabel": "注册表 URL",
-        "urlPlaceholder": "https://registry.example.com/registry.json",
+        "urlLabel": "GitHub 仓库或注册表 URL",
+        "urlPlaceholder": "owner/repository",
         "add": "添加注册表",
         "addTitle": "添加源注册表",
         "addBody": "{{url}} 由 OpenKara 之外的维护者维护，提供哪些来源由维护者决定。OpenKara 会在安装前检查每次下载。",

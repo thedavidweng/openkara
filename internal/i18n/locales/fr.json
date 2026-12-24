@@ -460,8 +460,8 @@
       "registries": {
         "title": "Registres de sources",
         "description": "Un registre de sources liste les sources de streaming installables. OpenKara inclut le registre officiel. Les autres registres sont maintenus en dehors d’OpenKara.",
-        "urlLabel": "URL du registre",
-        "urlPlaceholder": "https://registry.example.com/registry.json",
+        "urlLabel": "Dépôt GitHub ou URL du registre",
+        "urlPlaceholder": "owner/repository",
         "add": "Ajouter un registre",
         "addTitle": "Ajouter un registre de sources",
         "addBody": "{{url}} est maintenu en dehors d'OpenKara. Ses mainteneurs décident des sources qu'il propose. OpenKara vérifie chaque téléchargement avant de l'installer.",

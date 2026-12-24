@@ -682,8 +682,8 @@
       "registries": {
         "title": "Source registries",
         "description": "A Source Registry lists Streaming Sources you can install. OpenKara includes the official registry. Other registries are maintained outside OpenKara.",
-        "urlLabel": "Registry URL",
-        "urlPlaceholder": "https://registry.example.com/registry.json",
+        "urlLabel": "GitHub repository or registry URL",
+        "urlPlaceholder": "owner/repository",
         "add": "Add registry",
         "addTitle": "Add Source Registry",
         "addBody": "{{url}} is maintained outside OpenKara. Its maintainers decide which sources it offers. OpenKara checks every download before installing it.",

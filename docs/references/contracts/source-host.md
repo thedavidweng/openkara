@@ -37,7 +37,8 @@ stay ordinary library songs.
 
 ## Source Registry distribution
 
-A Source Registry is a UTF-8 JSON document at an HTTPS URL. OpenKara includes
+A Source Registry is a UTF-8 JSON document at an HTTPS URL, or at an HTTP URL on
+this computer (see [Registry addresses](#registry-addresses)). OpenKara includes
 the official registry `org.openkara.sources` at
 `https://raw.githubusercontent.com/thedavidweng/openkara-sources/main/registry.json`
 (see [ADR 0047](../../adr/0047-include-the-official-source-registry-and-update-its-sources-automatically.md)).
@@ -93,7 +94,7 @@ Format version 1 has this shape:
       version: SemVer, protocol_majors: [unsigned integer],
       minimum_host_version: SemVer,
       size: byte count, integrity: "sha512-<standard base64>",
-      urls: [HTTPS URL],
+      urls: [HTTPS URL, or HTTP on this computer in a registry from there],
       resource_origins: [exact HTTPS origin],
       media_origins: [exact HTTPS origin],
       capabilities: [capability]
@@ -110,7 +111,7 @@ SHA-512 digest. A version lists one to eight download URLs and a size of at most
 32 MiB. The host refuses the complete document if one field is invalid. The
 document is at most 4 MiB.
 
-The host fetches registries over HTTPS only, with the same public-address and
+The host fetches registries over HTTPS, except from this computer, with the same public-address and
 redirect policy as package downloads. `refresh()` fetches every added registry.
 The maintenance loop also fetches a registry when its last fetch is six hours
 old. A failed fetch keeps the last good listing, stores the error in
@@ -213,40 +214,23 @@ once per retired source; a failed removal stays pending for the next call.
 host configuration. `SourceHost::new(config)` reads local state without a network
 request or source execution.
 
-### Development registry overrides
+<a id="development-registry-overrides"></a>
 
-Normal processes use HTTPS and `PublicResolver`. That resolver rejects
-loopback, private, and link-local addresses. Two process environment variables
-provide explicit development access:
+### Registry addresses
 
-- `OPENKARA_DEV_TRUSTED_REGISTRY_ORIGINS` is a comma-separated list of exact
-  origins, for example `http://127.0.0.1:43101`. An unset or empty value
-  grants no access. The host trims spaces around entries. Each nonempty
-  entry must be an HTTP or HTTPS origin without a path, query, fragment,
-  userinfo, or trailing slash. An invalid entry fails host initialization
-  with `invalid_resource`.
-- `OPENKARA_DEV_OFFICIAL_REGISTRY_URL` replaces only the official registry
-  URL. An unset or empty value keeps the built-in URL. An HTTP or non-public
-  IP URL must use a trusted origin. A URL outside the permitted policy
-  fails host initialization with `invalid_resource`.
+`AddRegistry(address)` takes one of these:
 
-The first variable permits HTTP and non-public destinations only for each
-listed origin. A different port, scheme, or hostname does not match.
-For example, trust for `http://127.0.0.1:43101` does not trust `localhost`,
-port `43102`, or HTTPS on the same port. Every redirect must pass the same
-check. Unlisted HTTPS origins still use `PublicResolver`.
+- The HTTPS URL of a registry document.
+- A GitHub repository, as `owner/name` or `https://github.com/owner/name`. The
+  host reads `registry.json` from the assets of its latest release.
+- `http://127.0.0.1:<port>/...` or `http://localhost:<port>/...`, where a source
+  author serves a registry while working on a source.
 
-Trust applies to registry fetches, archive downloads, source requests,
-`open_media`, and `load_resource`. A source request or media/resource load
-must also match the package's declared origins. Header limits, integrity
-checks, and user consent do not change. The host reads both variables once
-in `HostConfig::production`. It does not persist them in source state.
-
-The URL override preserves registry id `org.openkara.sources`. Installed
-packages keep owner binding `registry:org.openkara.sources/<package_id>`.
-The local document must declare that registry id. The official registry
-still has its official update and removal rules. Use these overrides only
-in a development process with a trusted local registry.
+Only a registry on this computer can list archives on this computer, and an
+`openkara://` link cannot add one. The access covers the registry document and
+its archives. A source from it still reaches only the public HTTPS origins that
+it declares. See
+[ADR 0061](../../adr/0061-add-registries-from-github-and-from-this-computer.md).
 
 A release with runtime kind `openkara-js` and major 1 runs in the embedded
 QuickJS engine inside the host process. The host reads the manifest `entry`

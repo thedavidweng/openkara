@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"sync"
 	"testing"
 	"time"
 
@@ -74,11 +75,15 @@ func TestStalledMultitrackDownloadFails(t *testing.T) {
 
 func TestDroppedMultitrackDownloadContinuesWhereItStopped(t *testing.T) {
 	var container []byte
+	var mu sync.Mutex // the dropped request can still be ending when the next one arrives
 	var offsets []string
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodGet {
+			mu.Lock()
 			offsets = append(offsets, r.Header.Get("Range"))
-			if len(offsets) == 2 {
+			second := len(offsets) == 2
+			mu.Unlock()
+			if second {
 				w.Header().Set("Content-Length", "1000")
 				w.WriteHeader(http.StatusPartialContent)
 				_, _ = w.Write(container[:10])
@@ -100,6 +105,8 @@ func TestDroppedMultitrackDownloadContinuesWhereItStopped(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer demuxed.cleanup()
+	mu.Lock()
+	defer mu.Unlock()
 	if offsets[1] != offsets[2] || offsets[2] == offsets[0] {
 		t.Fatalf("ranges = %v, want the dropped range again", offsets[:3])
 	}

@@ -163,7 +163,7 @@ func (h *Host) restoreRegistryCacheLocked() {
 			continue
 		}
 		document := cached.Document
-		if err := h.validateRegistryDocument(&document); err != nil {
+		if err := h.validateRegistryDocument(&document, entry.URL); err != nil {
 			continue
 		}
 		entry.Document = &document

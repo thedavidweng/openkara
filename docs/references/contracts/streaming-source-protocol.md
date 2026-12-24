@@ -403,8 +403,7 @@ The host applies these rules:
   one stem has role `accompaniment`. More than one lead stem is valid.
 - Extensions are `ogg`, `mp3`, `m4a`, `aac`, `flac`, or `wav`.
 - The container uses a declared `media_origins` entry and the same URL
-  and header policy as single-stream media. HTTP is not valid without
-  an explicit [development override](source-host.md#development-registry-overrides).
+  and header policy as single-stream media. HTTP is not valid.
 
 An invalid multitrack descriptor returns the typed error `invalid_resource`.
 A multitrack result for import returns `unsupported_operation`. Neither
@@ -510,6 +509,12 @@ depends on:
   source id starts with empty storage.
 
 ## Publishing through a Source Registry
+
+Start from the
+[source template](https://github.com/thedavidweng/openkara-source-template). It
+builds the package, tests it outside OpenKara, serves it to OpenKara during
+development, and releases it with a registry on GitHub. The rest of this section
+is what the template takes care of.
 
 A Source Registry is a UTF-8 JSON document at an HTTPS URL. OpenKara
 includes the official registry. The user adds other registries by URL. The [source host](source-host.md#source-registry-distribution)
