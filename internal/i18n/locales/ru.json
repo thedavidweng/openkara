@@ -461,8 +461,8 @@
       "registries": {
         "title": "Реестры источников",
         "description": "Реестр источников содержит потоковые источники для установки. OpenKara включает официальный реестр. Другие реестры поддерживаются вне OpenKara.",
-        "urlLabel": "URL реестра",
-        "urlPlaceholder": "https://registry.example.com/registry.json",
+        "urlLabel": "Репозиторий GitHub или URL реестра",
+        "urlPlaceholder": "owner/repository",
         "add": "Добавить реестр",
         "addTitle": "Добавить реестр источников",
         "addBody": "{{url}} поддерживается вне OpenKara. Его сопровождающие решают, какие источники предлагать. OpenKara проверяет каждую загрузку перед установкой.",

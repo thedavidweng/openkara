@@ -458,8 +458,8 @@
       "registries": {
         "title": "Kho nguồn",
         "description": "Kho nguồn liệt kê các nguồn phát trực tuyến bạn có thể cài. OpenKara có sẵn kho chính thức. Các kho khác do bên ngoài OpenKara duy trì.",
-        "urlLabel": "URL kho",
-        "urlPlaceholder": "https://registry.example.com/registry.json",
+        "urlLabel": "Kho lưu trữ GitHub hoặc URL kho",
+        "urlPlaceholder": "owner/repository",
         "add": "Thêm kho",
         "addTitle": "Thêm kho nguồn",
         "addBody": "{{url}} được duy trì bên ngoài OpenKara. Người duy trì quyết định nguồn nào được cung cấp. OpenKara kiểm tra mọi bản tải xuống trước khi cài đặt.",

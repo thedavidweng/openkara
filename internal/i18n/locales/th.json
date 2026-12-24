@@ -458,8 +458,8 @@
       "registries": {
         "title": "รีจิสทรีแหล่งที่มา",
         "description": "รีจิสทรีแหล่งที่มาจะแสดงแหล่งสตรีมมิงที่คุณติดตั้งได้ OpenKara มีรีจิสทรีทางการในตัว รีจิสทรีอื่นดูแลโดยบุคคลภายนอก OpenKara",
-        "urlLabel": "URL รีจิสทรี",
-        "urlPlaceholder": "https://registry.example.com/registry.json",
+        "urlLabel": "ที่เก็บ GitHub หรือ URL รีจิสทรี",
+        "urlPlaceholder": "owner/repository",
         "add": "เพิ่มรีจิสทรี",
         "addTitle": "เพิ่มรีจิสทรีแหล่งที่มา",
         "addBody": "{{url}} ได้รับการดูแลโดยผู้พัฒนาภายนอก OpenKara ผู้ดูแลเป็นผู้กำหนดว่ามีแหล่งใดบ้าง OpenKara จะตรวจสอบทุกการดาวน์โหลดก่อนติดตั้ง",

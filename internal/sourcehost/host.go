@@ -99,6 +99,7 @@ type Host struct {
 	onSnapshot         func(model.StreamingSource)
 	accounts           AccountObserver
 	loopback           bool
+	local              HTTPDoer // for a registry that a source author serves on this computer
 	state              hostState
 	runtimes           map[string]*pluginRuntime
 	sourceGenerations  map[string]uint64
@@ -125,7 +126,7 @@ func New(opts Options) (*Host, error) {
 	} else if standard, ok := opts.HTTP.(*http.Client); ok {
 		opts.HTTP = WrapSecureHTTPClient(standard, allowLoopback)
 	}
-	h := &Host{refreshing: make(chan struct{}, 1), dataRoot: opts.DataRoot, http: opts.HTTP, mediaTransport: mediaTransport, credentials: opts.Credentials, loopback: opts.AllowLoopbackHTTP, runtimes: map[string]*pluginRuntime{}, sourceGenerations: map[string]uint64{}, snapshots: map[string]instanceSnapshot{}, signInChallenges: map[signInChallengeKey]signInChallengeRecord{}, installCancels: map[string]context.CancelFunc{}, installingPackages: map[string]installingPackage{}, installProgress: map[string]model.InstallProgress{}, failedInstalls: map[string]string{}}
+	h := &Host{refreshing: make(chan struct{}, 1), dataRoot: opts.DataRoot, http: opts.HTTP, mediaTransport: mediaTransport, credentials: opts.Credentials, loopback: opts.AllowLoopbackHTTP, local: newSecureHTTPClient(nil, 10*time.Second, nil, false, func() bool { return true }), runtimes: map[string]*pluginRuntime{}, sourceGenerations: map[string]uint64{}, snapshots: map[string]instanceSnapshot{}, signInChallenges: map[signInChallengeKey]signInChallengeRecord{}, installCancels: map[string]context.CancelFunc{}, installingPackages: map[string]installingPackage{}, installProgress: map[string]model.InstallProgress{}, failedInstalls: map[string]string{}}
 	for _, dir := range []string{"packages", "source-storage"} {
 		if err := os.MkdirAll(filepath.Join(opts.DataRoot, dir), 0o755); err != nil {
 			return nil, err
@@ -265,7 +266,10 @@ func (r *downloadProgressReader) Read(p []byte) (int, error) {
 }
 
 func (h *Host) fetchBytesProgress(ctx context.Context, rawurl string, limit int64, report func(uint64)) ([]byte, error) {
-	if !validRemoteURL(rawurl, h.loopback) {
+	client := h.client()
+	if localURL(rawurl) && !h.loopback {
+		client = h.local
+	} else if !validRemoteURL(rawurl, h.loopback) {
 		return nil, errors.New("URL must be HTTPS")
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawurl, nil)
@@ -273,7 +277,7 @@ func (h *Host) fetchBytesProgress(ctx context.Context, rawurl string, limit int6
 		return nil, err
 	}
 	req.Header.Set("User-Agent", "OpenKara/"+hostVersion)
-	res, err := h.client().Do(req)
+	res, err := client.Do(req)
 	if err != nil {
 		return nil, err
 	}

@@ -458,8 +458,8 @@
       "registries": {
         "title": "Registri Sumber",
         "description": "Registri Sumber mencantumkan Sumber Streaming yang dapat Anda pasang. OpenKara menyertakan registri resmi. Registri lain dikelola di luar OpenKara.",
-        "urlLabel": "URL registri",
-        "urlPlaceholder": "https://registry.example.com/registry.json",
+        "urlLabel": "Repositori GitHub atau URL registri",
+        "urlPlaceholder": "owner/repository",
         "add": "Tambah registri",
         "addTitle": "Tambah Registri Sumber",
         "addBody": "{{url}} dikelola di luar OpenKara. Pemeliharanya menentukan sumber yang ditawarkan. OpenKara memeriksa setiap unduhan sebelum memasangnya.",

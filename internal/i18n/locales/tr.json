@@ -459,8 +459,8 @@
       "registries": {
         "title": "Kaynak Dizinleri",
         "description": "Kaynak kayıt defteri, yükleyebileceğin akış kaynaklarını listeler. OpenKara resmî kayıt defterini içerir. Diğer kayıt defterleri OpenKara dışında yönetilir.",
-        "urlLabel": "Dizin URL'si",
-        "urlPlaceholder": "https://registry.example.com/registry.json",
+        "urlLabel": "GitHub deposu veya dizin URL'si",
+        "urlPlaceholder": "owner/repository",
         "add": "Dizin ekle",
         "addTitle": "Kaynak Dizini Ekle",
         "addBody": "{{url}}, OpenKara dışında sürdürülüyor. Hangi kaynakları sunduğuna bakım sorumluları karar verir. OpenKara, yüklemeden önce her indirmeyi denetler.",

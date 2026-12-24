@@ -458,8 +458,8 @@
       "registries": {
         "title": "來源註冊表",
         "description": "來源註冊表列出可安裝的串流來源。OpenKara 內建官方註冊表，其他註冊表由第三方維護。",
-        "urlLabel": "註冊表 URL",
-        "urlPlaceholder": "https://registry.example.com/registry.json",
+        "urlLabel": "GitHub 儲存庫或註冊表 URL",
+        "urlPlaceholder": "owner/repository",
         "add": "新增註冊表",
         "addTitle": "新增來源註冊表",
         "addBody": "「{{url}}」由 OpenKara 以外的維護者維護。他們決定提供哪些來源。OpenKara 會在安裝前檢查每次下載。",

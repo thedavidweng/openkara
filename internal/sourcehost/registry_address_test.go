@@ -1,0 +1,54 @@
+package sourcehost
+
+import (
+	"context"
+	"path/filepath"
+	"testing"
+)
+
+func TestRegistryURLOfGitHubRepository(t *testing.T) {
+	const want = "https://github.com/ada/my.source/releases/latest/download/registry.json"
+	for _, address := range []string{"ada/my.source", "https://github.com/ada/my.source", "https://github.com/ada/my.source/", "https://github.com/ada/my.source.git"} {
+		if got := registryURL(address); got != want {
+			t.Errorf("registryURL(%q) = %q", address, got)
+		}
+	}
+	for _, address := range []string{want, "https://example.org/registry.json", "https://example.org/ada/source", "http://127.0.0.1:43110/registry.json"} {
+		if got := registryURL(address); got != address {
+			t.Errorf("registryURL(%q) = %q", address, got)
+		}
+	}
+}
+
+// A source author serves a registry on their own computer. That opens this
+// computer to the registry and its archives only, not to the source.
+func TestLocalRegistryInstallsWithoutOpeningLoopbackToSources(t *testing.T) {
+	ctx := context.Background()
+	h, err := New(Options{DataRoot: filepath.Join(t.TempDir(), "streaming-sources")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	local := startRegistry(t, pluginSource, nil)
+	local.origin = "https://api.example.org"
+	installFixture(t, h, local)
+
+	reaching := startRegistry(t, pluginSource, nil)
+	reaching.registryID = "org.test.reaching"
+	registries, err := h.AddRegistry(ctx, reaching.server.URL+"/registry.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if last := registries[len(registries)-1]; last.LastError == nil {
+		t.Fatal("a source with an origin on this computer was listed")
+	}
+
+	entry, _ := h.findPackageLocked(local.registryID, local.manifest.PackageID)
+	if err := h.validateRegistryDocument(entry.Document, "https://example.org/registry.json"); err == nil {
+		t.Fatal("a remote registry listed an archive on this computer")
+	}
+	for _, address := range []string{"http://example.org/registry.json", "http://192.168.1.2/registry.json", "https://127.0.0.1/registry.json"} {
+		if _, err := h.AddRegistry(ctx, address); err == nil {
+			t.Errorf("AddRegistry(%q) was accepted", address)
+		}
+	}
+}

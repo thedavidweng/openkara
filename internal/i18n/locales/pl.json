@@ -461,8 +461,8 @@
       "registries": {
         "title": "Rejestry źródeł",
         "description": "Rejestr źródeł zawiera źródła strumieniowe, które możesz zainstalować. OpenKara zawiera oficjalny rejestr. Inne rejestry są utrzymywane poza OpenKara.",
-        "urlLabel": "Adres URL rejestru",
-        "urlPlaceholder": "https://registry.example.com/registry.json",
+        "urlLabel": "Repozytorium GitHub lub adres URL rejestru",
+        "urlPlaceholder": "owner/repository",
         "add": "Dodaj rejestr",
         "addTitle": "Dodaj rejestr źródeł",
         "addBody": "{{url}} jest utrzymywany poza OpenKara. Jego opiekunowie decydują, jakie źródła oferuje. OpenKara sprawdza każde pobieranie przed instalacją.",

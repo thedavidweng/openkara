@@ -458,8 +458,8 @@
       "registries": {
         "title": "소스 레지스트리",
         "description": "소스 레지스트리에는 설치할 수 있는 스트리밍 소스가 나열됩니다. OpenKara에는 공식 레지스트리가 포함되어 있으며, 다른 레지스트리는 OpenKara 외부에서 관리됩니다.",
-        "urlLabel": "레지스트리 URL",
-        "urlPlaceholder": "https://registry.example.com/registry.json",
+        "urlLabel": "GitHub 저장소 또는 레지스트리 URL",
+        "urlPlaceholder": "owner/repository",
         "add": "레지스트리 추가",
         "addTitle": "소스 레지스트리 추가",
         "addBody": "{{url}}은 OpenKara 외부에서 관리돼요. 관리자가 제공하는 소스를 결정해요. OpenKara는 설치하기 전에 모든 다운로드를 확인해요.",

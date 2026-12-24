@@ -460,8 +460,8 @@
       "registries": {
         "title": "Registros de fontes",
         "description": "Um registro de fontes lista as fontes de streaming que você pode instalar. O OpenKara inclui o registro oficial. Outros registros são mantidos fora do OpenKara.",
-        "urlLabel": "URL do registro",
-        "urlPlaceholder": "https://registry.example.com/registry.json",
+        "urlLabel": "Repositório do GitHub ou URL do registro",
+        "urlPlaceholder": "owner/repository",
         "add": "Adicionar registro",
         "addTitle": "Adicionar registro de fontes",
         "addBody": "{{url}} é mantido fora do OpenKara. Seus mantenedores decidem quais fontes ele oferece. O OpenKara verifica cada download antes de instalar.",

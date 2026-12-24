@@ -458,8 +458,8 @@
       "registries": {
         "title": "ソースレジストリ",
         "description": "ソースレジストリには、インストールできるストリーミングソースが掲載されています。OpenKara には公式レジストリが含まれます。その他のレジストリは OpenKara 外で管理されています。",
-        "urlLabel": "レジストリ URL",
-        "urlPlaceholder": "https://registry.example.com/registry.json",
+        "urlLabel": "GitHub リポジトリまたはレジストリ URL",
+        "urlPlaceholder": "owner/repository",
         "add": "レジストリを追加",
         "addTitle": "ソースレジストリを追加",
         "addBody": "{{url}} は OpenKara の外部で管理されています。提供するソースは管理者が決定します。OpenKara はインストール前にすべてのダウンロードを確認します。",
