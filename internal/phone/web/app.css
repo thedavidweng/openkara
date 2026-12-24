@@ -247,6 +247,7 @@ body.trusted .seg, body.guest-mic .seg { --n: 4; }
 .song-row { flex: none; display: flex; align-items: center; gap: 12px; padding: 12px 12px 0 16px; }
 .song-row .meta h2 { font-size: 15px; }
 .song-row .round { margin-left: -4px; }
+#roman-toggle[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); }
 .lyrics {
   flex: 1;
   min-height: 0;

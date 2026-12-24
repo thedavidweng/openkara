@@ -207,7 +207,7 @@ New QR code in Settings replaces the trusted token and drops every trusted sessi
 | `lyrics.lines` | array | Lyric lines |
 | `lyrics.lines[].timeMs` | number | Line start time in milliseconds |
 | `lyrics.lines[].text` | string | Line text |
-| `lyrics.lines[].roman` | string | Optional pronunciation. Omitted when empty or when it only repeats `text`. |
+| `lyrics.lines[].roman` | string | Optional pronunciation, supplied by the lyrics or else generated. Generated pronunciation arrives in a later state message, once it is ready. Each phone keeps its own choice to show it. Omitted when empty or when it only repeats `text`. |
 | `lyrics.lines[].words` | array | Optional word timing. Omitted when the line has none. Words with blank text are left out. |
 | `lyrics.lines[].words[].timeMs` | number | Word start time in milliseconds, on the same clock as the line's `timeMs` |
 | `lyrics.lines[].words[].endMs` | number | Word end time in milliseconds |
@@ -227,7 +227,7 @@ New QR code in Settings replaces the trusted token and drops every trusted sessi
 | `microphone` | object | Trusted-only microphone state. This field is omitted for guests. |
 | `microphone.enabled` | boolean | Whether microphone monitoring is enabled |
 | `microphone.running` | boolean | Whether the monitor is running |
-| `microphone.gain` | number | Microphone gain |
+| `microphone.gain` | number | Microphone gain in `[0, 4]`, on top of a fixed +9.5 dB for phone microphones. Gain, reverb, and the pop filter set here are saved as the desktop settings. |
 | `microphone.reverb` | number | Reverb amount in `[0, 1]` |
 | `microphone.popFilter` | boolean | Whether the pop filter is enabled |
 | `microphone.level` | number | Current input level in `[0, 1]` |

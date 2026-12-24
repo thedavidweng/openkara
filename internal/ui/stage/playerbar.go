@@ -35,7 +35,7 @@ func PlaybackBar(store *appstate.Store) ui.Element {
 	})
 	root := ui.Box().Style(style.Width(style.Fill), style.Position(style.Relative), style.Background(theme.Sidebar), style.BorderWidth(1, 0, 0, 0), style.BorderColor(theme.Border), style.Padding(0, playbackOuterPadding), style.NoShrink(true), uikit.Bar).Label(tr(store, "a11y.playbackBar"))
 	barSize := root.Size()
-	narrow := func() bool { return barSize.Get().Width > 0 && barSize.Get().Width < 700 }
+	narrow := func() bool { return barSize.Get().Width > 0 && barSize.Get().Width < 700+microphoneButtonRoom(store) }
 	root.Style(style.Dynamic(func() style.Attr {
 		if narrow() {
 			return style.Of(style.Height(124), style.MinHeight(124))
@@ -468,15 +468,61 @@ func SoundControls(store *appstate.Store, soundOpen *ui.Signal[bool], width func
 	lastAudible := float32(1)
 	root.Children(func() {
 		queuePlaybackButton(store, theme)
+		ui.Show(func() bool { return store.Microphone.Get().Enabled }, func() { microphoneButton(store, theme) })
 		soundPanelTrigger(store, theme, soundOpen, width)
 		masterMuteButton(store, theme, func() { setMasterVolume(store, toggledMuteValue(store.Playback.Peek().Volume, &lastAudible)) })
-		ui.Show(func() bool { return width() >= 760 }, func() {
+		ui.Show(func() bool { return width() >= 760+microphoneButtonRoom(store) }, func() {
 			volume := ui.NewSignal(float64(store.Playback.Peek().Volume))
 			bindSliderToValue(volume, func() float32 { return store.Playback.Get().Volume }, func(v float32) { setMasterVolume(store, v) })
 			audioLevelSlider(theme, theme.Accent, volume, tr(store, "player.volume"), playbackSliderWidth)
 		})
 	})
 	return root
+}
+
+// microphoneButtonRoom is how much wider the bar must be to fit the
+// microphone button, with the gap beside it, while it shows.
+func microphoneButtonRoom(store *appstate.Store) float32 {
+	return pick(store.Microphone.Get().Enabled, playbackActionWidth+4, 0)
+}
+
+// microphoneButton shows while a microphone is on, the host's or a phone's,
+// and opens its levels.
+func microphoneButton(store *appstate.Store, theme uikit.Theme) {
+	label, open := tr(store, "settings.microphone.label"), ui.NewSignal(false)
+	button := uikit.Button(theme, "", uikit.ButtonOptions{Variant: uikit.ButtonGhost, Icon: uikit.IconMic, AriaLabel: label, Tooltip: label, OnClick: func() { open.Set(!open.Peek()) }})
+	button.Style(style.Width(playbackActionWidth), style.Height(playbackActionWidth), style.Padding(0), style.Radius(14), style.Checked(style.Background(theme.SelectedBg), style.TextColor(theme.Text)), uikit.Tactilely(style.Checked(uikit.Selected))).Checked(open.Get)
+	ui.PopoverBase(button, open, func(panel ui.Element) {
+		panel.Style(stepperPanel(theme), style.Width(300)).Label(label)
+		microphoneLevelRow(store, theme, "settings.microphone.volume", audio.MaxMicGain, func() float32 { return store.Microphone.Get().Gain }, store.SetMicrophoneGain)
+		microphoneLevelRow(store, theme, "settings.microphone.reverb", 1, func() float32 { return store.Microphone.Get().Reverb }, store.SetMicrophoneReverb)
+		ui.Row().Style(panelRow()).Children(func() {
+			panelRowName(theme, tr(store, "settings.microphone.inputLevel"))
+			ui.ProgressBar(func() float64 { return float64(store.MicrophoneLevel.Get()) }).Style(style.Grow(1))
+			ui.Box().Style(style.Width(36), style.NoShrink(true))
+		})
+	})
+}
+
+func panelRow() style.Attr {
+	return style.Of(style.Width(style.Fill), style.Height(32), style.Align(style.Center), style.Gap(8), style.Padding(0, 8))
+}
+
+func panelRowName(theme uikit.Theme, name string) {
+	ui.Text(name).Style(style.Width(96), style.NoShrink(true), style.FontSize(12), style.TextColor(theme.TextDim), style.SingleLine(true), style.Ellipsis("…")).Tooltip(name)
+}
+
+func microphoneLevelRow(store *appstate.Store, theme uikit.Theme, labelKey string, maximum float32, read func() float32, write func(float32)) {
+	label := tr(store, labelKey)
+	// The slider runs over 0 to 1; read and write are over 0 to maximum.
+	value := ui.NewSignal(float64(ui.Untrack(read) / maximum))
+	bindSliderToValue(value, func() float32 { return read() / maximum }, func(v float32) { write(v * maximum) })
+	percent := func() string { return fmt.Sprintf("%d%%", int(math.Round(value.Get()*float64(maximum)*100))) }
+	ui.Row().Style(panelRow()).Children(func() {
+		panelRowName(theme, label)
+		uikit.Slider(theme.Accent, value, 0, 1, label, uikit.SliderOptions{Tooltip: func() string { return label + " " + percent() }}, style.Grow(1), style.Height(20), style.TextColor(theme.Accent))
+		ui.Text(percent).Style(style.Width(36), style.NoShrink(true), style.TextAlign(style.End), style.FontSize(11), style.FontFeatures("tnum"), style.TextColor(theme.TextDim))
+	})
 }
 
 func masterMuteButton(store *appstate.Store, theme uikit.Theme, toggleMute func()) {

@@ -105,8 +105,8 @@ func NewService(options Options) *Service {
 	return s
 }
 
-func NewBackend(library libraryBackend, player *audio.Engine, lyrics lyricsBackend, mic *audio.MicMonitor) Backend {
-	return &appBackend{library: library, player: player, lyrics: lyrics, mic: mic}
+func NewBackend(library libraryBackend, player *audio.Engine, lyrics lyricsBackend, mic *audio.MicMonitor, engine romanizer) Backend {
+	return &appBackend{library: library, player: player, lyrics: lyrics, mic: mic, romans: pronunciations{engine: engine}}
 }
 
 // SetStateHook delivers the current status at once, since RestoreGuestQR can

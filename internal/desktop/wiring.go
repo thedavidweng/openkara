@@ -359,6 +359,7 @@ func wireEvents(store *appstate.Store) {
 	}
 	if microphone := services.Microphone; microphone != nil {
 		microphone.SetLevelHook(func(level float32) { store.Dispatch(func() { store.MicrophoneLevel.Set(level) }) })
+		microphone.SetPhoneHook(func() { store.Dispatch(func() { store.AdoptPhoneMicrophone(microphone.State()) }) })
 	}
 	if phone := services.Phone; phone != nil {
 		phone.SetStateHook(func(model.PhoneRemoteStatus) { store.Dispatch(func() { store.PhoneRemote.Set(phone.Status()) }) })

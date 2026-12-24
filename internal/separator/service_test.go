@@ -286,7 +286,9 @@ func TestBatchSeparationPreSkipsCachedStemsLikeMain(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitFor(t, func() bool {
-		return statusOf(svc, "a").State == model.SeparationCompleted && statusOf(svc, "b").State == model.SeparationCompleted
+		svc.mu.Lock()
+		defer svc.mu.Unlock()
+		return !svc.batchRunning
 	})
 	runs := backend.runs.Load()
 	for len(batches) > 0 {

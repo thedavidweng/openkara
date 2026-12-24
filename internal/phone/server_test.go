@@ -762,7 +762,7 @@ func (l *browseLibraryStub) RotationState(context.Context) (model.RotationState,
 
 func TestEmptyLibrarySearchBrowsesSongs(t *testing.T) {
 	library := &browseLibraryStub{}
-	backend := NewBackend(library, nil, nil, nil)
+	backend := NewBackend(library, nil, nil, nil, nil)
 	songs, err := backend.SearchLibrary(context.Background(), " ")
 	if err != nil {
 		t.Fatal(err)
@@ -804,7 +804,7 @@ func TestSearchEndpointUsesRankedLibrarySearch(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	server := httptest.NewTLSServer(newPhoneServer(NewBackend(svc, nil, nil, nil), testToken, func() string { return "en" }, nil))
+	server := httptest.NewTLSServer(newPhoneServer(NewBackend(svc, nil, nil, nil, nil), testToken, func() string { return "en" }, nil))
 	t.Cleanup(server.Close)
 	client, cookies, err := pairClient(t, server, testToken)
 	if err != nil {
