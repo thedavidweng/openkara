@@ -178,6 +178,11 @@ func (s *phoneServer) guestView(state stateSnapshot) stateSnapshot {
 	state.MicRevision = revision
 	state.Microphone = nil
 	state.MicActive = false
+	if state.Now != nil && state.Now.Cover != "" {
+		now := *state.Now
+		now.Cover = strings.TrimSuffix(guestPath, "/") + now.Cover
+		state.Now = &now
+	}
 	state.Requests = slices.Clone(state.Requests)
 	for i := range state.Requests {
 		if state.Requests[i].Cover != "" {

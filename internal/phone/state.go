@@ -97,6 +97,7 @@ type nowState struct {
 	SongID        string  `json:"songId"`
 	Title         string  `json:"title"`
 	Artist        string  `json:"artist"`
+	Cover         string  `json:"cover,omitempty"` // online songs only; library covers go by song ID
 	Playing       bool    `json:"playing"`
 	PositionMS    uint64  `json:"positionMs"`
 	DurationMS    uint64  `json:"durationMs"`
@@ -296,6 +297,7 @@ func nowStructuralEqual(a, b *nowState) bool {
 	return a.SongID == b.SongID &&
 		a.Title == b.Title &&
 		a.Artist == b.Artist &&
+		a.Cover == b.Cover &&
 		a.DurationMS == b.DurationMS &&
 		a.Volume == b.Volume &&
 		a.Stems == b.Stems &&
@@ -461,7 +463,7 @@ func buildStateWithCache(ctx context.Context, backend Backend, language string, 
 		duration = *playback.DurationMS
 	}
 	state.Now = &nowState{
-		SongID: songID, Title: optionalString(playback.Title), Artist: optionalString(playback.Artist),
+		SongID: songID, Title: optionalString(playback.Title), Artist: optionalString(playback.Artist), Cover: trackCover(playback.ArtworkURL),
 		Playing: playback.IsPlaying, PositionMS: playback.PositionMS, DurationMS: duration,
 		Volume: playback.Volume, Stems: playback.HasStems, Vocals: playback.StemVolumes.Vocals,
 		Accompaniment: accompanimentValue(playback.StemVolumes, playbackStemMode(playback)),
