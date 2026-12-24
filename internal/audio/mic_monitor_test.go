@@ -2,6 +2,7 @@ package audio
 
 import (
 	"errors"
+	"fmt"
 	"testing"
 
 	"github.com/thedavidweng/openkara/internal/model"
@@ -56,7 +57,7 @@ func openPhones(t *testing.T, monitor *MicMonitor, count int) []*PhoneVoice {
 	t.Helper()
 	voices := make([]*PhoneVoice, count)
 	for i := range voices {
-		voice, err := monitor.OpenPhone(48000)
+		voice, err := monitor.OpenPhone(fmt.Sprint("phone ", i), "", 48000)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -69,7 +70,7 @@ func TestPhonesSingTogether(t *testing.T) {
 	streams := &fakeStreams{}
 	monitor := streams.monitor(t)
 	voices := openPhones(t, monitor, MaxPhoneVoices)
-	if _, err := monitor.OpenPhone(48000); !errors.Is(err, errPhoneVoicesTaken) {
+	if _, err := monitor.OpenPhone("one more", "", 48000); !errors.Is(err, errPhoneVoicesTaken) {
 		t.Fatalf("one phone too many: %v", err)
 	}
 	level := streams.heard(func(samples []float32) {
@@ -135,5 +136,42 @@ func TestTheLastPhoneClosesTheOutput(t *testing.T) {
 	}
 	if streams.outputsOpen != 0 || monitor.State().Enabled {
 		t.Fatal("the output stayed open")
+	}
+}
+
+func TestEachPhoneKeepsItsOwnLevel(t *testing.T) {
+	streams := &fakeStreams{}
+	monitor := streams.monitor(t)
+	voices := openPhones(t, monitor, MaxPhoneVoices)
+	sing := func() float32 {
+		return streams.heard(func(samples []float32) {
+			for _, voice := range voices {
+				voice.Feed(samples)
+			}
+		})
+	}
+	monitor.SetPhoneLevel(0, 0)
+	state := monitor.SetPhoneLevel(2, 1.5)
+	for slot, want := range []float32{0, 1, 1.5, 1} {
+		if state.Phones[slot].Level != want {
+			t.Fatalf("phone %d is at %v, want %v", slot, state.Phones[slot].Level, want)
+		}
+	}
+	if level := sing(); abs32(level-0.35) > 0.01 {
+		t.Fatalf("0, 100, 150, and 100%% of 0.1 sound like %v", level)
+	}
+	monitor.SetGain(0.5)
+	if level := sing(); abs32(level-0.175) > 0.01 {
+		t.Fatalf("half the shared level sounds like %v", level)
+	}
+	voices[0].Close()
+	voices[2].Close()
+	for _, key := range []string{"phone 2", "newcomer"} {
+		if _, err := monitor.OpenPhone(key, key, 48000); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if phones := monitor.State().Phones; phones[0].Name != "phone 2" || phones[0].Level != 1.5 || phones[2].Name != "newcomer" || phones[2].Level != 1 {
+		t.Fatalf("levels did not follow their phones: %+v", phones)
 	}
 }

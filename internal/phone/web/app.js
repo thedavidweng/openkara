@@ -1570,7 +1570,7 @@
     const socket = new WebSocket(new URL("ws/mic", location.href).href.replace("https:", "wss:"));
     socket.binaryType = "arraybuffer";
     current.socket = socket;
-    socket.onopen = () => socket.send(JSON.stringify({ type: "hello", version: 1, sampleRate: current.context.sampleRate }));
+    socket.onopen = () => socket.send(JSON.stringify({ type: "hello", version: 1, sampleRate: current.context.sampleRate, name: savedName() }));
     socket.onmessage = (event) => {
       let message;
       try { message = JSON.parse(String(event.data)); } catch { return; }

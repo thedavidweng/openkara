@@ -494,12 +494,28 @@ func microphoneButton(store *appstate.Store, theme uikit.Theme) {
 	button.Style(style.Width(playbackActionWidth), style.Height(playbackActionWidth), style.Padding(0), style.Radius(14), style.Checked(style.Background(theme.SelectedBg), style.TextColor(theme.Text)), uikit.Tactilely(style.Checked(uikit.Selected))).Checked(open.Get)
 	ui.PopoverBase(button, open, func(panel ui.Element) {
 		panel.Style(stepperPanel(theme), style.Width(300)).Label(label)
-		microphoneLevelRow(store, theme, "settings.microphone.volume", audio.MaxMicGain, func() float32 { return store.Microphone.Get().Gain }, store.SetMicrophoneGain)
-		microphoneLevelRow(store, theme, "settings.microphone.reverb", 1, func() float32 { return store.Microphone.Get().Reverb }, store.SetMicrophoneReverb)
+		microphoneLevelRow(theme, tr(store, "settings.microphone.volume"), audio.MaxMicGain, func() float32 { return store.Microphone.Get().Gain }, store.SetMicrophoneGain)
+		microphoneLevelRow(theme, tr(store, "settings.microphone.reverb"), 1, func() float32 { return store.Microphone.Get().Reverb }, store.SetMicrophoneReverb)
 		ui.Row().Style(panelRow()).Children(func() {
 			panelRowName(theme, tr(store, "settings.microphone.inputLevel"))
 			ui.ProgressBar(func() float64 { return float64(store.MicrophoneLevel.Get()) }).Style(style.Grow(1))
 			ui.Box().Style(style.Width(36), style.NoShrink(true))
+		})
+		phones := func() []model.MicrophonePhone { return store.Microphone.Get().Phones }
+		ui.Show(func() bool { return len(phones()) > 0 }, func() { panelDivider(theme) })
+		ui.For(phones, func(phone model.MicrophonePhone) string { return fmt.Sprintf("%d %s", phone.Slot, phone.Name) }, func(phone model.MicrophonePhone) {
+			name := phone.Name
+			if name == "" {
+				name = tr(store, "settings.microphone.phoneName", map[string]any{"number": phone.Slot + 1})
+			}
+			microphoneLevelRow(theme, name, audio.MaxPhoneLevel, func() float32 {
+				for _, current := range phones() {
+					if current.Slot == phone.Slot {
+						return current.Level
+					}
+				}
+				return phone.Level
+			}, func(level float32) { store.SetPhoneMicrophoneLevel(phone.Slot, level) })
 		})
 	})
 }
@@ -512,8 +528,7 @@ func panelRowName(theme uikit.Theme, name string) {
 	ui.Text(name).Style(style.Width(96), style.NoShrink(true), style.FontSize(12), style.TextColor(theme.TextDim), style.SingleLine(true), style.Ellipsis("…")).Tooltip(name)
 }
 
-func microphoneLevelRow(store *appstate.Store, theme uikit.Theme, labelKey string, maximum float32, read func() float32, write func(float32)) {
-	label := tr(store, labelKey)
+func microphoneLevelRow(theme uikit.Theme, label string, maximum float32, read func() float32, write func(float32)) {
 	// The slider runs over 0 to 1; read and write are over 0 to maximum.
 	value := ui.NewSignal(float64(ui.Untrack(read) / maximum))
 	bindSliderToValue(value, func() float32 { return read() / maximum }, func(v float32) { write(v * maximum) })

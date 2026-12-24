@@ -1019,7 +1019,8 @@
       "exclusive": "Exclusive mode",
       "exclusiveHint": "Use shorter audio buffers. Other apps may lose access to the device while enabled.",
       "exclusiveFallback": "Exclusive mode isn't available on this device; using shared mode.",
-      "phoneScan": "Scan with the phone camera. Both devices must use the same Wi-Fi.",
+      "phoneName": "Phone {{number}}",
+      "phoneScan": "Scan with the phone camera. The phone and the computer must be on the same local network.",
       "phoneCertHint": "The browser warning is expected because OpenKara uses its own certificate. Tap Advanced, then continue.",
       "phoneCertShort": "Browser warning? Tap Advanced, then continue.",
       "phoneNetworkHint": "If the page does not open, allow OpenKara through the firewall on private networks, or use the phone's hotspot."
@@ -1212,7 +1213,7 @@
     "phoneRemote": {
       "guestScan": "Scan to request a song",
       "guestRequests": "Guest requests",
-      "guestDescription": "Guests on your Wi-Fi can scan the lyrics stage to add songs to the queue.",
+      "guestDescription": "Guests on the same local network can scan the lyrics stage to add songs to the queue.",
       "guestPermission": "Guest permission",
       "guestControlDescription": "Full Control lets all guests control playback and manage the queue immediately.",
       "requestsOnly": "Requests Only",

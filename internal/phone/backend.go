@@ -51,7 +51,7 @@ type Backend interface {
 	MicrophoneLevel(context.Context) float32
 	SetMicrophoneLevels(context.Context, float32, float32) error
 	SetMicrophonePopFilter(context.Context, bool) error
-	OpenMicrophone(sampleRate uint32) (microphoneVoice, error)
+	OpenMicrophone(session, name string, sampleRate uint32) (microphoneVoice, error)
 }
 
 type appBackend struct {
@@ -284,8 +284,8 @@ type phoneVoice struct {
 	mic *audio.MicMonitor
 }
 
-func (b *appBackend) OpenMicrophone(sampleRate uint32) (microphoneVoice, error) {
-	voice, err := b.mic.OpenPhone(sampleRate)
+func (b *appBackend) OpenMicrophone(session, name string, sampleRate uint32) (microphoneVoice, error) {
+	voice, err := b.mic.OpenPhone(session, name, sampleRate)
 	if err != nil {
 		return nil, err
 	}

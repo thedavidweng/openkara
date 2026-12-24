@@ -789,7 +789,8 @@
       "exclusive": "獨佔模式",
       "exclusiveHint": "使用更短的音訊緩衝區。啟用時其他應用程式可能無法存取此裝置。",
       "exclusiveFallback": "此裝置不支援獨佔模式，已改用共用模式。",
-      "phoneScan": "用手機相機掃碼。兩台裝置要連同一個 Wi-Fi。",
+      "phoneName": "手機 {{number}}",
+      "phoneScan": "用手機相機掃碼。手機和電腦必須在同一個區域網路內。",
       "phoneCertHint": "瀏覽器提示連線不是私人連線是正常的，因為 OpenKara 使用自己的憑證。點「進階」後繼續。",
       "phoneCertShort": "瀏覽器跳出警告？點「進階」後繼續。",
       "phoneNetworkHint": "如果打不開頁面，請在防火牆中允許 OpenKara 使用私人網路，或改用手機熱點。"
@@ -986,7 +987,7 @@
     "phoneRemote": {
       "guestScan": "掃碼點歌",
       "guestRequests": "來賓點歌",
-      "guestDescription": "連上同一個 Wi-Fi 的來賓可掃描歌詞舞台上的 QR 碼，將歌曲加入佇列。",
+      "guestDescription": "同一個區域網路內的來賓可掃描歌詞舞台上的 QR 碼，將歌曲加入佇列。",
       "guestPermission": "來賓權限",
       "guestControlDescription": "開啟完整控制後，所有來賓都能立即控制播放和管理佇列。",
       "requestsOnly": "僅限點歌",

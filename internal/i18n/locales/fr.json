@@ -787,7 +787,8 @@
       "exclusive": "Mode exclusif",
       "exclusiveHint": "Utilise des tampons audio plus courts. Les autres apps peuvent perdre l’accès à l’appareil pendant l’activation.",
       "exclusiveFallback": "Le mode exclusif n'est pas disponible sur cet appareil ; le mode partagé est utilisé.",
-      "phoneScan": "Scannez avec l’appareil photo du téléphone. Les deux appareils doivent utiliser le même Wi-Fi.",
+      "phoneName": "Téléphone {{number}}",
+      "phoneScan": "Scannez avec l’appareil photo du téléphone. Le téléphone et l’ordinateur doivent être sur le même réseau local.",
       "phoneCertHint": "L’avertissement du navigateur est normal, car OpenKara utilise son propre certificat. Touchez « Paramètres avancés », puis continuez.",
       "phoneCertShort": "Alerte du navigateur ? Touchez « Paramètres avancés », puis continuez.",
       "phoneNetworkHint": "Si la page ne s’ouvre pas, autorisez OpenKara dans le pare-feu pour les réseaux privés ou utilisez le partage de connexion du téléphone."
@@ -992,7 +993,7 @@
     "phoneRemote": {
       "guestScan": "Scannez pour demander une chanson",
       "guestRequests": "Demandes des invités",
-      "guestDescription": "Les invités connectés à votre Wi-Fi peuvent scanner le code sur l’écran des paroles pour ajouter des chansons à la file.",
+      "guestDescription": "Les invités connectés au même réseau local peuvent scanner le code sur l’écran des paroles pour ajouter des chansons à la file.",
       "guestPermission": "Droits des invités",
       "guestControlDescription": "Le contrôle total permet à tous les invités de gérer immédiatement la lecture et la file d’attente.",
       "requestsOnly": "Demandes seules",

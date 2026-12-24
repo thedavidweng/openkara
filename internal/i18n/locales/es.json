@@ -787,7 +787,8 @@
       "exclusive": "Modo exclusivo",
       "exclusiveHint": "Usa búferes de audio más cortos. Otras aplicaciones pueden perder acceso al dispositivo mientras está activado.",
       "exclusiveFallback": "El modo exclusivo no está disponible en este dispositivo; se usará el modo compartido.",
-      "phoneScan": "Escanéalo con la cámara del teléfono. Ambos dispositivos deben usar la misma Wi-Fi.",
+      "phoneName": "Teléfono {{number}}",
+      "phoneScan": "Escanéalo con la cámara del teléfono. El teléfono y la computadora deben estar en la misma red local.",
       "phoneCertHint": "La advertencia del navegador es normal porque OpenKara usa su propio certificado. Toca «Configuración avanzada» y continúa.",
       "phoneCertShort": "¿Aviso del navegador? Toca «Configuración avanzada» y continúa.",
       "phoneNetworkHint": "Si la página no abre, permite OpenKara en el firewall para redes privadas o usa la zona Wi-Fi del teléfono."
@@ -992,7 +993,7 @@
     "phoneRemote": {
       "guestScan": "Escanea para pedir una canción",
       "guestRequests": "Pedidos de invitados",
-      "guestDescription": "Los invitados en tu red Wi-Fi pueden escanear el código en la pantalla de letras para agregar canciones a la cola.",
+      "guestDescription": "Los invitados en la misma red local pueden escanear el código en la pantalla de letras para agregar canciones a la cola.",
       "guestPermission": "Permisos de invitados",
       "guestControlDescription": "Con el control total, todos los invitados pueden controlar la reproducción y gestionar la cola de inmediato.",
       "requestsOnly": "Solo pedidos",

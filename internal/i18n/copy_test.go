@@ -103,6 +103,7 @@ func TestPhoneRemoteCopyIsPluralAndPlain(t *testing.T) {
 		keys := []string{
 			"settings.phoneRemote.statusWaiting",
 			"settings.microphone.phoneScan",
+			"settings.microphone.phoneName",
 			"settings.microphone.phoneCertHint",
 			"settings.microphone.phoneNetworkHint",
 			"settings.microphone.phoneCertShort",

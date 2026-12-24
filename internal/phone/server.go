@@ -1021,6 +1021,7 @@ func (s *phoneServer) runMicSocket(conn *websocket.Conn) {
 		Type       string `json:"type"`
 		Version    uint32 `json:"version"`
 		SampleRate uint32 `json:"sampleRate"`
+		Name       string `json:"name"`
 	}
 	if err := json.Unmarshal(first.data, &hello); err != nil || hello.Type != "hello" {
 		sendSocketError(conn, "format")
@@ -1030,7 +1031,7 @@ func (s *phoneServer) runMicSocket(conn *websocket.Conn) {
 		sendSocketError(conn, "version")
 		return
 	}
-	if hello.SampleRate < minSampleRate || hello.SampleRate > maxSampleRate {
+	if hello.SampleRate < minSampleRate || hello.SampleRate > maxSampleRate || len([]rune(hello.Name)) > maxSingerRunes {
 		sendSocketError(conn, "format")
 		return
 	}
@@ -1039,7 +1040,8 @@ func (s *phoneServer) runMicSocket(conn *websocket.Conn) {
 		return
 	}
 	defer s.releaseMic(conn)
-	voice, err := s.backend.OpenMicrophone(hello.SampleRate)
+	_, session := s.sessionFor(conn.Request())
+	voice, err := s.backend.OpenMicrophone(session, strings.TrimSpace(hello.Name), hello.SampleRate)
 	if err != nil {
 		sendSocketError(conn, "off")
 		return

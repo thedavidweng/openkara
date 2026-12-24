@@ -10,6 +10,9 @@ const micRingCapacity = 1 << 16
 // MaxMicGain is +12 dB: microphone speech often arrives far below full scale.
 const MaxMicGain = float32(4)
 
+// MaxPhoneLevel is the most one phone may be raised over the shared gain.
+const MaxPhoneLevel = float32(2)
+
 // micLatency bounds what waits in the ring beyond one render block.
 type micLatency struct {
 	TargetMS uint32 // margin to start from and return to
@@ -56,7 +59,7 @@ func (b *micBus) setGain(gain float32) {
 	if math.IsNaN(float64(gain)) || math.IsInf(float64(gain), 0) {
 		gain = 1
 	}
-	b.gainBits.Store(math.Float32bits(min(MaxMicGain, max(0, gain))))
+	b.gainBits.Store(math.Float32bits(max(0, gain)))
 }
 
 func (b *micBus) gain() float32 { return math.Float32frombits(b.gainBits.Load()) }

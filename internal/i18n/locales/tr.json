@@ -786,7 +786,8 @@
       "exclusive": "Özel mod",
       "exclusiveHint": "Daha kısa ses arabellekleri kullanır. Etkinken diğer uygulamalar aygıta erişemeyebilir.",
       "exclusiveFallback": "Özel mod bu cihazda kullanılamıyor; paylaşılan mod kullanılıyor.",
-      "phoneScan": "Telefon kamerasıyla tarayın. İki aygıt da aynı Wi-Fi ağını kullanmalı.",
+      "phoneName": "Telefon {{number}}",
+      "phoneScan": "Telefon kamerasıyla tarayın. Telefon ve bilgisayar aynı yerel ağda olmalı.",
       "phoneCertHint": "OpenKara kendi sertifikasını kullandığı için tarayıcı uyarısı beklenir. Gelişmiş'e dokunun ve devam edin.",
       "phoneCertShort": "Tarayıcı uyarısı mı? Gelişmiş'e dokunun ve devam edin.",
       "phoneNetworkHint": "Sayfa açılmıyorsa güvenlik duvarında özel ağlar için OpenKara'ya izin verin veya telefonun erişim noktasını kullanın."
@@ -989,7 +990,7 @@
     "phoneRemote": {
       "guestScan": "Şarkı istemek için tarayın",
       "guestRequests": "Misafir istekleri",
-      "guestDescription": "Aynı Wi-Fi ağına bağlı misafirler şarkı sözü ekranındaki kodu tarayarak kuyruğa şarkı ekleyebilir.",
+      "guestDescription": "Aynı yerel ağa bağlı misafirler şarkı sözü ekranındaki kodu tarayarak kuyruğa şarkı ekleyebilir.",
       "guestPermission": "Misafir izinleri",
       "guestControlDescription": "Tam denetimle tüm misafirler oynatmayı ve sırayı hemen yönetebilir.",
       "requestsOnly": "Yalnızca istek",

@@ -151,7 +151,9 @@ func (b *benchBackend) MicrophoneLevel(context.Context) float32 {
 }
 func (b *benchBackend) SetMicrophoneLevels(context.Context, float32, float32) error { return nil }
 func (b *benchBackend) SetMicrophonePopFilter(context.Context, bool) error          { return nil }
-func (b *benchBackend) OpenMicrophone(uint32) (microphoneVoice, error)              { return nil, nil }
+func (b *benchBackend) OpenMicrophone(string, string, uint32) (microphoneVoice, error) {
+	return nil, nil
+}
 
 func TestSSESteadyStateZeroQueriesAcross20Clients(t *testing.T) {
 	backend := newBenchBackend(t)

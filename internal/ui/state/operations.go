@@ -274,6 +274,14 @@ func (s *Store) SetMicrophoneGain(gain float32) {
 	}, func(cfg *config.AppConfig, state model.MicrophoneState) { cfg.MicrophoneGain = &state.Gain })
 }
 
+// SetPhoneMicrophoneLevel sets one singing phone's own level, which is not kept
+// in the settings: the phone belongs to this session.
+func (s *Store) SetPhoneMicrophoneLevel(slot int, level float32) {
+	s.runMicrophone("Set phone microphone level", func(context.Context) (model.MicrophoneState, error) {
+		return s.Services.Microphone.SetPhoneLevel(slot, level), nil
+	}, nil)
+}
+
 func (s *Store) SetMicrophoneReverb(amount float32) {
 	s.runMicrophone("Set microphone reverb", func(context.Context) (model.MicrophoneState, error) {
 		return s.Services.Microphone.SetReverb(amount), nil

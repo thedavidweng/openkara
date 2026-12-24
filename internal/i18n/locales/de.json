@@ -786,7 +786,8 @@
       "exclusive": "Exklusivmodus",
       "exclusiveHint": "Verwendet kürzere Audiopuffer. Andere Apps können währenddessen möglicherweise nicht auf das Gerät zugreifen.",
       "exclusiveFallback": "Der exklusive Modus ist auf diesem Gerät nicht verfügbar; der gemeinsame Modus wird verwendet.",
-      "phoneScan": "Mit der Smartphone-Kamera scannen. Beide Geräte müssen im selben WLAN sein.",
+      "phoneName": "Smartphone {{number}}",
+      "phoneScan": "Mit der Smartphone-Kamera scannen. Beide Geräte müssen im selben lokalen Netzwerk sein.",
       "phoneCertHint": "Die Browserwarnung ist normal, weil OpenKara ein eigenes Zertifikat nutzt. Tippe auf „Erweitert“ und fahre fort.",
       "phoneCertShort": "Browserwarnung? Tippe auf „Erweitert“ und fahre fort.",
       "phoneNetworkHint": "Wenn sich die Seite nicht öffnet, erlaube OpenKara in der Firewall für private Netzwerke oder nutze den Hotspot des Smartphones."
@@ -989,7 +990,7 @@
     "phoneRemote": {
       "guestScan": "Scannen und einen Song wünschen",
       "guestRequests": "Gästewünsche",
-      "guestDescription": "Gäste im selben WLAN können den Code auf der Liedtextanzeige scannen und Songs zur Warteschlange hinzufügen.",
+      "guestDescription": "Gäste im selben lokalen Netzwerk können den Code auf der Liedtextanzeige scannen und Songs zur Warteschlange hinzufügen.",
       "guestPermission": "Gästerechte",
       "guestControlDescription": "Mit voller Steuerung können alle Gäste sofort die Wiedergabe und die Warteschlange steuern.",
       "requestsOnly": "Nur Wünsche",
