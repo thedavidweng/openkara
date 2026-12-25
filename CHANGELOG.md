@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [0.30.0](https://github.com/thedavidweng/openkara/compare/v0.29.1...v0.30.0) (2026-12-25)
+
+
+### Features
+
+* **website:** redesign the site and make the demo interactive ([#943](https://github.com/thedavidweng/openkara/issues/943)) ([0d8533c](https://github.com/thedavidweng/openkara/commit/0d8533c8edd18497b8a31524ce382ea7f0fbce22))
+
 ## [0.29.1](https://github.com/thedavidweng/openkara/compare/v0.29.0...v0.29.1) (2026-12-25)
 
 
