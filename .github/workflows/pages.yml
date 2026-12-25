@@ -43,7 +43,7 @@ jobs:
           persist-credentials: false
 
       - name: Setup Vite+ and Node.js
-        uses: voidzero-dev/setup-vp@3496cbd4e491436c9ab28d631857a07692cf5a74 # v1.23.0
+        uses: voidzero-dev/setup-vp@18364cd6654b7cbd8e66ce9e864c858e19681f28 # v1.23.1
         with:
           node-version: lts/*
           version: 1.5.0
@@ -75,7 +75,7 @@ jobs:
           node --run docs:posters -- website/dist/img/preview
 
       - name: Upload Pages artifact
-        uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
         with:
           path: website/dist
 
