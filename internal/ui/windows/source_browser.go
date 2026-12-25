@@ -230,7 +230,7 @@ func (b *sourceBrowser) header(signIn *SignInManager, searchable bool) {
 			ui.Show(func() bool { return len(b.pages.Get()) > 1 }, func() {
 				uikit.IconBtn(b.theme, uikit.IconChevronLeft, b.tr("back"), b.back).Tooltip(b.tr("back"))
 			})
-			ui.Text(b.source.Name).Style(style.FontSize(20), style.FontWeight(style.Semibold), style.TextColor(b.theme.Text), style.SingleLine(true), style.Ellipsis("…"))
+			ui.Text(b.source.Name).Role(ui.RoleHeading).Level(1).Style(style.FontSize(20), style.FontWeight(style.Semibold), style.TextColor(b.theme.Text), style.SingleLine(true), style.Ellipsis("…"))
 		}).Style(style.NoShrink(true), style.MaxWidth(220), style.Align(style.Center))
 		ui.Spacer()
 		if searchable {
@@ -446,7 +446,7 @@ func (b *sourceBrowser) page(page *sourcePage) {
 					uikit.Button(b.theme, tr(b.store, "common.retry"), uikit.ButtonOptions{Variant: uikit.ButtonSecondary, OnClick: func() { b.load(page) }})
 				}).Style(style.Align(style.Center))
 			case page.loading.Get():
-				uikit.Spinner(b.theme)
+				uikit.Spinner(b.theme).Label(tr(b.store, "common.loading"))
 			default:
 				empty := map[string]string{"playlists": "playlistsEmpty", "liked_tracks": "likedEmpty", "playlist_tracks": "playlistTracksEmpty", "search": "resultsEmpty", "similar_tracks": "similarEmpty", "offline": "offline.empty"}[page.operation]
 				ui.Text(b.tr(empty, map[string]any{"query": page.query})).Style(style.FontSize(b.theme.Type.Body), style.TextColor(b.theme.TextMuted), style.TextAlign(style.Center), style.Wrap(true))
@@ -509,7 +509,7 @@ func (b *sourceBrowser) pageHeader(page *sourcePage) {
 }
 
 func (b *sourceBrowser) pageTitle(title string) {
-	ui.Text(title).Style(style.FontSize(17), style.FontWeight(style.Semibold), style.TextColor(b.theme.Text), style.SingleLine(true), style.Ellipsis("…"), style.NoShrink(true))
+	ui.Text(title).Role(ui.RoleHeading).Level(2).Style(style.FontSize(17), style.FontWeight(style.Semibold), style.TextColor(b.theme.Text), style.SingleLine(true), style.Ellipsis("…"), style.NoShrink(true))
 }
 
 func (b *sourceBrowser) playlistHeader(playlist *model.StreamingPlaylist) {

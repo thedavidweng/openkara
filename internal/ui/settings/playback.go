@@ -245,7 +245,7 @@ func microphoneSettings(store *appstate.Store, theme uikit.Theme) {
 			ui.Row().Style(style.Width(style.Fill)).Children(func() {
 				ui.Text(trd(store, "settings.microphone.inputLevel")).Style(style.FontSize(theme.Type.Small), style.TextColor(theme.Text), style.Grow(1))
 			})
-			ui.ProgressBar(func() float64 { return float64(store.MicrophoneLevel.Get()) }).Style(style.Width(style.Fill))
+			ui.ProgressBar(func() float64 { return float64(store.MicrophoneLevel.Get()) }).Label(trd(store, "settings.microphone.inputLevel")).Style(style.Width(style.Fill))
 		})
 		popFilter := ui.NewSignal(state.PopFilter)
 		settingRow(store, "settings.microphone.popFilter", "settings.microphone.popFilterHint", func() {

@@ -588,7 +588,8 @@
     "singer": "Singer",
     "importFile": "Import lyrics file…",
     "pageIndicator": "Page {{page}} / {{pages}}",
-    "parseError": "These lyrics cannot be parsed. Check the timing tags and try again."
+    "parseError": "These lyrics cannot be parsed. Check the timing tags and try again.",
+    "moveControls": "Move lyrics controls"
   },
   "songEdit": {
     "title": "Edit Song Info",
@@ -1261,6 +1262,14 @@
       "micRequestAllow": "Allow",
       "micRequestDeny": "Don't Allow",
       "guestSourcesDescription": "Songs from online sources download or play with your account."
+    },
+    "interfaceSize": {
+      "label": "Interface size",
+      "description": "Makes text and controls larger in every window."
+    },
+    "letterShortcuts": {
+      "label": "Single-letter shortcuts",
+      "description": "Q shows the queue, M mutes, F opens the audience display. Turn off if you press them by accident."
     }
   },
   "bootstrap": {

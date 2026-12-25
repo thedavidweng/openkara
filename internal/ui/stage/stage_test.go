@@ -149,7 +149,7 @@ func TestPlaybackBarSkipsWaveformLookupForStreamingPreviews(t *testing.T) {
 }
 
 func TestKaraokeSweepMath(t *testing.T) {
-	if got := karaokeSweepAlpha(150, 100, 100, 20, 0); got != 0.4 {
+	if got := karaokeSweepAlpha(150, 100, 100, 20, 0); got != unsungAlpha {
 		t.Fatalf("unsung alpha=%v", got)
 	}
 	if got := karaokeSweepAlpha(150, 100, 100, 20, 1); got != 1 {
@@ -158,10 +158,10 @@ func TestKaraokeSweepMath(t *testing.T) {
 	if got := karaokeSweepAlpha(100, 100, 100, 20, 0.5); got != 1 {
 		t.Fatalf("before sweep alpha=%v", got)
 	}
-	if got := karaokeSweepAlpha(160, 100, 100, 20, 0.5); got != 0.4 {
+	if got := karaokeSweepAlpha(160, 100, 100, 20, 0.5); got != unsungAlpha {
 		t.Fatalf("after sweep alpha=%v", got)
 	}
-	if got := karaokeSweepAlpha(150, 100, 100, 20, 0.5); got < 0.69 || got > 0.71 {
+	if got := karaokeSweepAlpha(150, 100, 100, 20, 0.5); got < 0.82 || got > 0.83 {
 		t.Fatalf("middle sweep alpha=%v", got)
 	}
 
@@ -242,10 +242,10 @@ func TestAudienceLyricsPresentationUsesHighContrastScale(t *testing.T) {
 	if got := lyricStateColorFor(theme, lyricLineActive, true); got != style.Hex("#ffffff") {
 		t.Fatalf("light-theme audience active color = %#v, want white", got)
 	}
-	if got := lyricStateColorFor(theme, lyricLinePast, true); got != style.Hex("#48484a") {
+	if got := lyricStateColorFor(theme, lyricLinePast, true); got != style.Hex("#6e6e73") {
 		t.Fatalf("audience past color = %#v", got)
 	}
-	if got := lyricStateColorFor(theme, lyricLineFuture, true); got != style.Hex("#3a3a3c") {
+	if got := lyricStateColorFor(theme, lyricLineFuture, true); got != style.Hex("#7c7c80") {
 		t.Fatalf("audience future color = %#v", got)
 	}
 }
@@ -491,7 +491,7 @@ func TestPlaybackBarUsesTwoRowsAtNarrowWidths(t *testing.T) {
 	tt := ui.NewTester(func() { PlaybackBar(store) }, 500, 150)
 	tt.Frame()
 	tt.Frame()
-	now, ok := tt.Find("Show lyrics")
+	now, ok := tt.Find("Unknown Title, Unknown Artist")
 	if !ok {
 		t.Fatal("now playing missing")
 	}
@@ -1249,7 +1249,7 @@ func TestNowPlayingReturnsToLyricsWithoutSelectingSong(t *testing.T) {
 	store.SelectedSongIDs.Set([]string{"song-other"})
 
 	tt := ui.NewTester(func() { PlaybackBar(store) }, 1100, 120)
-	if err := tt.Click("Show lyrics"); err != nil {
+	if err := tt.Click("Test Song, Test Artist"); err != nil {
 		t.Fatalf("click now playing: %v", err)
 	}
 	if got := store.ActiveView.Peek(); got != appstate.ViewLibrary {
@@ -1268,7 +1268,7 @@ func TestNowPlayingOffersSeparateWhenSongHasNoStems(t *testing.T) {
 	setPlaying(store, "song-1", 0, 10000)
 	store.CurrentSong.Set(testSong("song-1"))
 	tt := ui.NewTester(func() { PlaybackBar(store) }, 1100, 120)
-	if err := tt.RightClick("Show lyrics"); err != nil {
+	if err := tt.RightClick("Test Song, Test Artist"); err != nil {
 		t.Fatalf("open now-playing menu: %v", err)
 	}
 	labels := tt.Menu()
@@ -1601,10 +1601,11 @@ func TestLyricsAlignmentSwitchKeepsEveryLineHeight(t *testing.T) {
 	for i, name := range names {
 		before[i] = visualBounds(t, tt, name)
 	}
+	centred := inkLeft(t, tt, names[1])
 	store.ToggleLyricsAlignment()
 	tt.Frame()
 	tt.Advance(lyricAlignGlideTime / 2)
-	mid := visualBounds(t, tt, names[1])
+	mid := inkLeft(t, tt, names[1])
 	settle()
 	for i, name := range names {
 		after := visualBounds(t, tt, name)
@@ -1616,10 +1617,25 @@ func TestLyricsAlignmentSwitchKeepsEveryLineHeight(t *testing.T) {
 	if !tt.Checked("Switch to centered lyrics") {
 		t.Fatal("alignment toggle does not show left alignment as on")
 	}
-	after := visualBounds(t, tt, names[1])
-	if !(after.X < mid.X && mid.X < before[1].X) {
-		t.Fatalf("active line does not glide sideways: x %v -> %v -> %v", before[1].X, mid.X, after.X)
+	if left := inkLeft(t, tt, names[1]); !(left < mid && mid < centred) {
+		t.Fatalf("active line does not glide sideways: x %v -> %v -> %v", centred, mid, left)
 	}
+}
+
+// inkLeft is where the text of the line name starts.
+func inkLeft(t *testing.T, tt *ui.Tester, name string) int {
+	t.Helper()
+	img, r := tt.Image(), visualBounds(t, tt, name)
+	ground := img.RGBAAt(int(r.X), int(r.Y))
+	for x := int(r.X); x < int(r.X+r.W); x++ {
+		for y := int(r.Y); y < int(r.Y+r.H); y++ {
+			if img.RGBAAt(x, y) != ground {
+				return x
+			}
+		}
+	}
+	t.Fatalf("%q shows no text", name)
+	return 0
 }
 
 func TestBlankLyricLineKeepsOnlyItsPadding(t *testing.T) {

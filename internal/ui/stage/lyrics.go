@@ -44,7 +44,7 @@ var audienceTheme = uikit.DarkTheme()
 
 func lyricStateColorFor(theme uikit.Theme, state lyricLineVisualState, audience bool) style.Color {
 	if audience {
-		return []style.Color{style.Hex("#3a3a3c"), style.Hex("#ffffff"), style.Hex("#48484a")}[state]
+		return []style.Color{style.Hex("#7c7c80"), style.Hex("#ffffff"), style.Hex("#6e6e73")}[state]
 	}
 	return []style.Color{theme.LyricsFuture, theme.LyricsActive, theme.LyricsPast}[state]
 }
@@ -76,7 +76,7 @@ func (v lyricVoice) stateColor(theme uikit.Theme, state lyricLineVisualState, au
 	if !v.color.IsSet() {
 		return lyricStateColorFor(theme, state, audience)
 	}
-	return v.color.Alpha([]float32{0.5, 1, 0.42}[state])
+	return v.color.Alpha([]float32{0.75, 1, 0.7}[state])
 }
 
 func (v lyricVoice) textAlign(alignment config.LyricsAlignment, audience bool) style.Alignment {
@@ -241,12 +241,12 @@ func lyricsPanel(store *appstate.Store, audience bool) ui.Element {
 
 func lyricsStatusMessage(theme uikit.Theme, message string, color style.Color) {
 	box := ui.Box().Style(style.Width(style.Fill), style.Height(style.Fill), style.Grow(1), style.Justify(style.Center), style.Align(style.Center))
-	box.Children(func() { ui.Text(message).Style(style.FontSize(14), style.TextColor(color)) })
+	box.Children(func() { ui.Text(message).Role(ui.RoleStatus).Style(style.FontSize(14), style.TextColor(color)) })
 }
 
 func lyricsEmptyState(store *appstate.Store, theme uikit.Theme, songID string) {
 	uikit.Col(13, func() {
-		ui.Text(tr(store, "lyrics.noLyrics")).Style(style.FontSize(14), style.TextColor(theme.TextDimmer))
+		ui.Text(tr(store, "lyrics.noLyrics")).Role(ui.RoleStatus).Style(style.FontSize(14), style.TextColor(theme.TextDimmer))
 		ui.Show(songID != "" && !isYouTubeSongID(songID), func() {
 			uikit.Button(theme, tr(store, "lyrics.addLyrics"), uikit.ButtonOptions{Variant: uikit.ButtonSecondary, OnClick: func() { openLyricsEditor(store) }})
 		})
@@ -317,7 +317,9 @@ func renderLyricsSurface(store *appstate.Store, theme uikit.Theme, stage ui.Elem
 			store: store, theme: theme, key: key, stage: stage, timeline: timeline, at: at,
 			focus: ui.NewMemo(func() int { return timeline.focusAt(at.Get()) }),
 			rows:  make([]ui.Element, len(timeline.rows)), markers: make([]ui.Element, len(timeline.rows)),
+			follow: follow,
 		}
+		surface.entry = ui.NewMemo(func() int { return timeline.lyricAt(doc.Lines, surface.focus.Get()) })
 		switch key.style {
 		case config.LyricsStyleKaraoke:
 			surface.karaokeStage(doc.Lines)
@@ -362,7 +364,7 @@ func renderLyricsSurface(store *appstate.Store, theme uikit.Theme, stage ui.Elem
 				}
 			}
 			spacer(false)
-		}).Style(style.Width(style.Fill), style.MaxWidth(760), style.MarginX(style.AutoMargin))
+		}).Role(ui.RoleGroup).Label(tr(store, "phone.lyrics")).Orientation(ui.Vertical).FocusGroup(ui.Vertical).Style(style.Width(style.Fill), style.MaxWidth(760), style.MarginX(style.AutoMargin))
 	})
 	if timed {
 		// The heights of the content and the marker settle a frame after the stage resizes.
@@ -426,9 +428,11 @@ type lyricsSurface struct {
 	timeline lyricTimeline
 	at       *ui.Memo[int64]
 	focus    *ui.Memo[int]
+	entry    *ui.Memo[int] // The line Tab moves to: the one sung, not the song's first.
 	// Revealing the marker of the first row of those sung together, centred,
 	// puts the middle of them all at the optical centre.
 	rows, markers []ui.Element
+	follow        lyricsFollowState
 }
 
 func (s *lyricsSurface) positionMS() int64 {
@@ -525,7 +529,7 @@ func (s *lyricsSurface) lineView(index int, line model.LyricLine, turn, duet boo
 		wordRomans = lyricengine.ResolveWordRomans(line.Words, lineRoman)
 	}
 	romanSize := pick(key.audience, fontSize*0.55, 19+float32(key.fontStep)*3)
-	s.row(index, voice, state, func() {
+	el := s.row(index, voice, state, func() {
 		ui.Show(turn, func() {
 			LyricSingerBadge(store, line.Agent, voice.stateColor(theme, lyricLineActive, key.audience)).Style(ui.Animate(lyricAlignGlide))
 		})
@@ -535,12 +539,27 @@ func (s *lyricsSurface) lineView(index int, line model.LyricLine, turn, duet boo
 			lyricMainText(store, theme, line, voice, state, key, fontSize)
 			ui.Show(key.roman && roman != nil, func() {
 				ui.Text(*roman).Style(lyricSidewaysStyle(store, voice, key.audience), style.FontSize(romanSize), style.FontWeight(style.Medium), style.TextColor(func() style.Color {
-					return voice.stateColor(theme, state.Get(), key.audience).Alpha(0.65)
+					return voice.stateColor(theme, state.Get(), key.audience)
 				}))
 			})
 		}
 		lyricBackgroundWords(store, theme, line, voice, state, key, fontSize)
-	}).Style(style.Cursor(style.CursorPointer)).OnClick(func() { seekTo(store, uint64(max(0, int64(line.TimeMS)-store.LyricsOffsetMs.Peek()))) })
+	}).Style(style.Cursor(style.CursorPointer), style.Radius(8)).OnClick(func() { seekTo(store, uint64(max(0, int64(line.TimeMS)-store.LyricsOffsetMs.Peek()))) })
+	if strings.TrimSpace(line.Text) == "" {
+		return
+	}
+	el.Role(ui.RoleButton).Label(line.Text).FocusRingOffset(4)
+	if roman != nil && key.roman {
+		el.Description(*roman)
+	}
+	el.OnFocus(func(focused bool) {
+		// Following playback would scroll the focused line away.
+		if focused {
+			s.follow.enabled.Set(false)
+		}
+	})
+	ui.Effect(func() { el.TabStop(s.entry.Get() == index) })
+	ui.Effect(func() { el.Current(pick(state.Get() == lyricLineActive, ui.CurrentItem, ui.CurrentNone)) })
 }
 
 func sameLyricText(a, b string) bool {
@@ -601,10 +620,6 @@ func centeredRomanTextAttrs(romanSize float32) style.Attr {
 	return style.Of(style.FontSize(romanSize), style.FontWeight(style.Medium), style.LetterSpacing(0.025*romanSize), style.LineHeight(1.1), style.NoWrap(true))
 }
 
-func romanBaseAlpha(state lyricLineVisualState) float32 {
-	return pick(state == lyricLineActive, float32(0.5), float32(0.3))
-}
-
 // lyricWordRomanColumn is one inline word column: glyph above its roman,
 // with the column as wide as either, as main's inline-flex word stacks.
 func lyricWordRomanColumn(theme uikit.Theme, voice lyricVoice, wordSlice []model.LyricWord, roman *string, state func() lyricLineVisualState, key lyricsViewKey, fontSize, romanSize float32) lyricWordRomanColumnElements {
@@ -620,7 +635,7 @@ func lyricWordRomanColumn(theme uikit.Theme, voice lyricVoice, wordSlice []model
 		}
 		out.roman = ui.Text(*roman).Style(centeredRomanTextAttrs(romanSize), style.TextColor(func() style.Color {
 			s := state()
-			color := voice.stateColor(theme, s, key.audience).Alpha(romanBaseAlpha(s))
+			color := voice.stateColor(theme, s, key.audience)
 			if s == lyricLineActive {
 				return color.Alpha(0)
 			}
@@ -705,8 +720,7 @@ func paintRomanWordSweep(p *ui.Painter, r ui.Rect, text string, color style.Colo
 	}
 	line := shaped.Lines[0]
 	fade := romanSize * 1.22 * 0.5
-	baseAlpha := romanBaseAlpha(lyricLineActive)
-	p.TextColored(shaped, r.X, r.Y, color.Alpha(baseAlpha*0.8), func(runeIndex int) (style.Color, bool) {
+	p.TextColored(shaped, r.X, r.Y, color.Alpha(unsungAlpha), func(runeIndex int) (style.Color, bool) {
 		gx := line.X
 		for _, glyph := range line.Glyphs {
 			if glyph.Cluster == runeIndex {
@@ -715,7 +729,7 @@ func paintRomanWordSweep(p *ui.Painter, r ui.Rect, text string, color style.Colo
 			}
 		}
 		alpha := karaokeSweepAlpha(gx, line.X, line.Width, fade, progress)
-		return color.Alpha(alpha * baseAlpha), true
+		return color.Alpha(alpha), true
 	})
 }
 
@@ -779,24 +793,27 @@ func karaokeWordRangeAt(ranges []karaokeWordRange, runeIndex int) int {
 	return -1
 }
 
+// unsungAlpha dims the words of the line being sung that are still to come.
+const unsungAlpha = float32(0.65)
+
 func karaokeSweepAlpha(x, start, width, fade, progress float32) float32 {
 	if progress <= 0 {
-		return 0.4
+		return unsungAlpha
 	}
 	if progress >= 1 {
 		return 1
 	}
 	if width <= 0 || fade <= 0 {
-		return 0.4 + 0.6*progress
+		return unsungAlpha + (1-unsungAlpha)*progress
 	}
 	boundary := start - fade + progress*(width+fade)
 	if x <= boundary {
 		return 1
 	}
 	if x >= boundary+fade {
-		return 0.4
+		return unsungAlpha
 	}
-	return 1 - 0.6*(x-boundary)/fade
+	return 1 - (1-unsungAlpha)*(x-boundary)/fade
 }
 
 func karaokeTextAttrs(fontSize float32) style.Attr {
@@ -1019,7 +1036,7 @@ func renderPlainLyricsLines(theme uikit.Theme, doc *model.LyricsDocument, key ly
 			}
 			uikit.Col(2, func() {
 				ui.Text(line.Text).Style(style.Width(style.Fill), style.TextAlign(style.Center), style.FontSize(fontSize), style.FontWeight(style.Medium), style.TextColor(theme.Text))
-				ui.Text(*roman).Style(style.Width(style.Fill), style.TextAlign(style.Center), style.FontSize(fontSize*0.78), style.FontWeight(style.Medium), style.TextColor(theme.Text.Alpha(0.65)))
+				ui.Text(*roman).Style(style.Width(style.Fill), style.TextAlign(style.Center), style.FontSize(fontSize*0.78), style.FontWeight(style.Medium), style.TextColor(theme.TextDim))
 			}).Style(style.Width(style.Fill))
 		}
 	}).Style(style.Width(style.Fill), style.Align(style.Center))
@@ -1076,7 +1093,7 @@ func compactLyricsButton[V ui.BoolValue](theme uikit.Theme, label string, icon *
 // LyricsPanelToolbar exposes the floating lyrics presentation controls.
 func LyricsPanelToolbar(store *appstate.Store) ui.Element {
 	theme := themeFor(store)
-	row := ui.Row().Style(style.Gap(2)).Label(tr(store, "a11y.lyricsControls"))
+	row := ui.Row().Style(style.Gap(2))
 	row.Children(func() {
 		compactLyricsButton(theme, tr(store, "lyrics.romanizeTooltip"), lucideLanguages, store.LyricsRomanization.Get, store.ToggleLyricsRomanization)
 		compactLyricsButton(theme, tr(store, "lyrics.editTooltip"), lucidePencil, false, func() { openLyricsEditor(store) })
@@ -1143,8 +1160,9 @@ func openLyricsEditor(store *appstate.Store) {
 var lucideALargeSmall = lucideSVG(`<path d="M21 14h-5"/><path d="M16 16v-3.5a2.5 2.5 0 0 1 5 0V16"/><path d="M4.5 13h6"/><path d="m3 16 4.5-9 4.5 9"/>`)
 
 // lyricsAdjustButton opens the panel of lyrics timing and size, the
-// steppers the toolbar keeps out of its row.
-func lyricsAdjustButton(store *appstate.Store, theme uikit.Theme) {
+// steppers the toolbar keeps out of its row, with moveBar, the way to move
+// the toolbar without dragging it (WCAG 2.5.7).
+func lyricsAdjustButton(store *appstate.Store, theme uikit.Theme, moveBar func()) {
 	open := ui.NewSignal(false)
 	button := compactLyricsButton(theme, tr(store, "lyrics.adjustTooltip"), lucideALargeSmall, false, func() { open.Set(!open.Peek()) })
 	button.Style(style.Checked(style.Background(theme.SelectedBg), style.TextColor(theme.Text))).Checked(open.Get)
@@ -1166,6 +1184,11 @@ func lyricsAdjustButton(store *appstate.Store, theme uikit.Theme) {
 			step:    func(d int) { AdjustLyricsFontStep(store, d) },
 			restore: func() { SetLyricsFontStep(store, 0) },
 			mods:    ui.Cmd, keys: [3]ui.Key{ui.KeyMinus, ui.KeyEqual, ui.Key0}})
+		panelDivider(theme)
+		uikit.Button(theme, tr(store, "lyrics.moveControls"), uikit.ButtonOptions{Variant: uikit.ButtonGhost, Size: uikit.ButtonSmall, OnClick: func() {
+			open.Set(false)
+			moveBar()
+		}})
 	}, ui.Placement{Side: ui.SideBottom, Align: style.End, Offset: 6})
 }
 

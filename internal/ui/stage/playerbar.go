@@ -33,7 +33,7 @@ func PlaybackBar(store *appstate.Store) ui.Element {
 			soundOpen.Set(false)
 		}
 	})
-	root := ui.Box().Style(style.Width(style.Fill), style.Position(style.Relative), style.Background(theme.Sidebar), style.BorderWidth(1, 0, 0, 0), style.BorderColor(theme.Border), style.Padding(0, playbackOuterPadding), style.NoShrink(true), uikit.Bar).Label(tr(store, "a11y.playbackBar"))
+	root := ui.Box().Style(style.Width(style.Fill), style.Position(style.Relative), style.Background(theme.Sidebar), style.BorderWidth(1, 0, 0, 0), style.BorderColor(theme.Border), style.Padding(0, playbackOuterPadding), style.NoShrink(true), uikit.Bar).Role(ui.RoleRegion).Label(tr(store, "a11y.playbackBar"))
 	barSize := root.Size()
 	narrow := func() bool { return barSize.Get().Width > 0 && barSize.Get().Width < 700+microphoneButtonRoom(store) }
 	root.Style(style.Dynamic(func() style.Attr {
@@ -58,7 +58,7 @@ func PlaybackBar(store *appstate.Store) ui.Element {
 			column.Children(func() {
 				top := ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(12))
 				top.Children(func() {
-					NowPlayingInfo(store)
+					NowPlayingInfo(store).Style(style.MinWidth(40), style.NoShrink(false))
 					ui.Box().Style(style.Grow(1))
 					SoundControls(store, soundOpen, func() float32 { return barSize.Get().Width })
 				})
@@ -119,7 +119,13 @@ func currentSongText(store *appstate.Store, title bool) func() string {
 // NowPlayingInfo shows the loaded song in the compact playback-bar form.
 func NowPlayingInfo(store *appstate.Store) ui.Element {
 	theme := themeFor(store)
-	root := ui.Button("").Label(tr(store, "player.showLyrics")).Tooltip(tr(store, "player.showLyrics")).OnClick(func() {
+	name := func() string {
+		if snapshotSongID(store.Playback.Get()) == "" {
+			return tr(store, "player.showLyrics")
+		}
+		return currentSongText(store, true)() + ", " + currentSongText(store, false)()
+	}
+	root := ui.Button("").Label(name).Tooltip(tr(store, "player.showLyrics")).OnClick(func() {
 		store.SettingsOpen.Set(false)
 		store.ActiveView.Set(appstate.ViewLibrary)
 	}).Style(style.Width(playbackLeftWidth), style.MinWidth(150), style.MaxWidth(playbackLeftWidth), style.NoShrink(true), style.Align(style.Center), style.Justify(style.Start), style.Gap(10), style.Overflow(style.ClipX), style.BorderWidth(0), style.Background(style.Transparent), style.TextAlign(style.Start), style.Cursor(style.CursorPointer), style.Padding(0), style.Hover(style.Background(theme.GhostHover)))
@@ -443,7 +449,8 @@ func drawPeakMeter(p *ui.Painter, store *appstate.Store, theme uikit.Theme, widt
 }
 
 func queuePlaybackButton(store *appstate.Store, theme uikit.Theme) ui.Element {
-	button := uikit.ShortcutTooltip(uikit.IconBtn(theme, uikit.IconQueue, tr(store, "queue.title"), func() { store.QueueOpen.Set(!store.QueueOpen.Peek()) }), tr(store, "queue.title"), 0, ui.KeyQ)
+	button := uikit.IconBtn(theme, uikit.IconQueue, tr(store, "queue.title"), func() { store.QueueOpen.Set(!store.QueueOpen.Peek()) }).Expanded(store.QueueOpen)
+	letterShortcut(store, button, tr(store, "queue.title"), ui.KeyQ)
 	button.Style(style.MinWidth(playbackActionWidth), style.Height(playbackActionWidth), style.Radius(12), style.Background(style.Transparent), style.TextColor(theme.TextDim), style.Hover(style.Background(theme.GhostHover), style.TextColor(theme.Text)), style.Dynamic(func() style.Attr {
 		if store.QueueOpen.Get() {
 			if uikit.Tactile.Get() {
@@ -461,13 +468,23 @@ func queuePlaybackButton(store *appstate.Store, theme uikit.Theme) ui.Element {
 	return button
 }
 
+// letterShortcut gives button a tooltip naming its single-letter shortcut
+// while those are on.
+func letterShortcut[V ui.StringValue](store *appstate.Store, button ui.Element, label V, key ui.Key) {
+	if store.LetterShortcuts.Peek() {
+		uikit.ShortcutTooltip(button, label, 0, key)
+	} else {
+		button.Tooltip(label)
+	}
+}
+
 // SoundControls contains queue, sound panel and master-volume controls.
 func SoundControls(store *appstate.Store, soundOpen *ui.Signal[bool], width func() float32) ui.Element {
 	theme := themeFor(store)
 	root := ui.Row().Style(style.NoShrink(true), style.Align(style.Center), style.Gap(4)).Label(tr(store, "a11y.soundControls"))
 	lastAudible := float32(1)
 	root.Children(func() {
-		queuePlaybackButton(store, theme)
+		ui.DynamicOn(store.LetterShortcuts.Get, func(bool) { queuePlaybackButton(store, theme) })
 		ui.Show(func() bool { return store.Microphone.Get().Enabled }, func() { microphoneButton(store, theme) })
 		soundPanelTrigger(store, theme, soundOpen, width)
 		volume := ui.NewSignal(float64(store.Playback.Peek().Volume))
@@ -478,7 +495,9 @@ func SoundControls(store *appstate.Store, soundOpen *ui.Signal[bool], width func
 			return true
 		})
 		controls.Children(func() {
-			masterMuteButton(store, theme, func() { setMasterVolume(store, toggledMuteValue(store.Playback.Peek().Volume, &lastAudible)) })
+			ui.DynamicOn(store.LetterShortcuts.Get, func(bool) {
+				masterMuteButton(store, theme, func() { setMasterVolume(store, toggledMuteValue(store.Playback.Peek().Volume, &lastAudible)) })
+			})
 			ui.Show(func() bool { return width() >= 760+microphoneButtonRoom(store) }, func() {
 				audioLevelSlider(theme, theme.Accent, volume, tr(store, "player.volume"), playbackSliderWidth)
 			})
@@ -519,7 +538,7 @@ func microphoneButton(store *appstate.Store, theme uikit.Theme) {
 		microphoneLevelRow(theme, tr(store, "settings.microphone.reverb"), 1, func() float32 { return store.Microphone.Get().Reverb }, store.SetMicrophoneReverb)
 		ui.Row().Style(panelRow()).Children(func() {
 			panelRowName(theme, tr(store, "settings.microphone.inputLevel"))
-			ui.ProgressBar(func() float64 { return float64(store.MicrophoneLevel.Get()) }).Style(style.Grow(1))
+			ui.ProgressBar(func() float64 { return float64(store.MicrophoneLevel.Get()) }).Label(tr(store, "settings.microphone.inputLevel")).Style(style.Grow(1))
 			ui.Box().Style(style.Width(36), style.NoShrink(true))
 		})
 		phones := func() []model.MicrophonePhone { return store.Microphone.Get().Phones }
@@ -556,7 +575,7 @@ func microphoneLevelRow(theme uikit.Theme, label string, maximum float32, read f
 	percent := func() string { return fmt.Sprintf("%d%%", int(math.Round(value.Get()*float64(maximum)*100))) }
 	ui.Row().Style(panelRow()).Children(func() {
 		panelRowName(theme, label)
-		uikit.Slider(theme.Accent, value, 0, 1, label, uikit.SliderOptions{Tooltip: func() string { return label + " " + percent() }}, style.Grow(1), style.Height(20), style.TextColor(theme.Accent))
+		uikit.Slider(theme.Accent, value, 0, 1, label, uikit.SliderOptions{Value: percent, Tooltip: func() string { return label + " " + percent() }}, style.Grow(1), style.Height(20), style.TextColor(theme.Accent))
 		ui.Text(percent).Style(style.Width(36), style.NoShrink(true), style.TextAlign(style.End), style.FontSize(11), style.FontFeatures("tnum"), style.TextColor(theme.TextDim))
 	})
 }
@@ -565,7 +584,8 @@ func masterMuteButton(store *appstate.Store, theme uikit.Theme, toggleMute func(
 	muted := func() bool { return store.Playback.Get().Volume <= 0.001 }
 	label := func() string { return pick(muted(), tr(store, "player.unmute"), tr(store, "player.mute")) }
 	fg := func() style.Color { return pick(muted(), theme.TextDimmer, theme.ControlPrimary) }
-	button := uikit.ShortcutTooltip(stageIconButton(label, playbackActionWidth, playbackActionWidth, 14, style.MinWidth(playbackActionWidth), style.TextColor(fg), style.Hover(style.Background(theme.GhostHover), style.TextColor(theme.Text))), label, 0, ui.KeyM)
+	button := stageIconButton(label, playbackActionWidth, playbackActionWidth, 14, style.MinWidth(playbackActionWidth), style.TextColor(fg), style.Hover(style.Background(theme.GhostHover), style.TextColor(theme.Text)))
+	letterShortcut(store, button, label, ui.KeyM)
 	button.OnClick(toggleMute).Children(func() {
 		ui.Show(muted, func() { uikit.Icon(uikit.IconMute, 18).Style(style.TextColor(fg)) }, func() { uikit.Icon(uikit.IconVolume, 18).Style(style.TextColor(fg)) })
 	})
@@ -635,7 +655,8 @@ func currentStemMode(store *appstate.Store) model.StemMode {
 }
 
 func audioLevelSlider(theme uikit.Theme, fill style.Color, value *ui.Signal[float64], label string, width float32) {
-	uikit.Slider(fill, value, 0, 1, label, uikit.SliderOptions{Tooltip: func() string { return fmt.Sprintf("%s %d%%", label, int(math.Round(value.Get()*100))) }},
+	percent := func() string { return fmt.Sprintf("%d%%", int(math.Round(value.Get()*100))) }
+	uikit.Slider(fill, value, 0, 1, label, uikit.SliderOptions{Value: percent, Tooltip: func() string { return label + " " + percent() }},
 		style.Width(width), style.Height(20), style.NoShrink(true), style.TextColor(theme.Accent))
 }
 
@@ -941,10 +962,11 @@ type stepper struct {
 }
 
 func stepperRow(theme uikit.Theme, st stepper) {
-	ui.Row().Style(style.Width(style.Fill), style.Height(32), style.Align(style.Center), style.Gap(2), style.Padding(0, 2, 0, 8)).Children(func() {
+	ui.Row().Role(ui.RoleGroup).Label(st.label).Style(style.Width(style.Fill), style.Height(32), style.Align(style.Center), style.Gap(2), style.Padding(0, 2, 0, 8)).Children(func() {
 		ui.Text(st.label).Style(style.Grow(1), style.MinWidth(0.01), style.FontSize(12), style.TextColor(theme.TextDim), style.SingleLine(true), style.Ellipsis("…"))
 		stepButton(theme, st.decrease, lucideMinus, st.atMin, func() { st.step(-1) }, st.mods, st.keys[0])
-		ui.Text(st.value).Style(style.Width(64), style.NoShrink(true), style.TextAlign(style.Center), style.FontSize(13), style.FontWeight(style.Medium), style.FontFeatures("tnum"), style.TextColor(func() style.Color { return pick(st.changed(), theme.Accent, theme.Text) }),
+		// A status, so that a step is read out as the button takes it.
+		ui.Text(st.value).Role(ui.RoleStatus).Style(style.Width(64), style.NoShrink(true), style.TextAlign(style.Center), style.FontSize(13), style.FontWeight(style.Medium), style.FontFeatures("tnum"), style.TextColor(func() style.Color { return pick(st.changed(), theme.Accent, theme.Text) }),
 			uikit.Tactilely(uikit.Well, style.Padding(4, 0), style.Radius(7), style.Margin(0, 2)))
 		stepButton(theme, st.increase, lucidePlus, st.atMax, func() { st.step(1) }, st.mods, st.keys[1])
 		stepButton(theme, st.reset, lucideRotateCcw, func() bool { return !st.changed() }, st.restore, st.mods, st.keys[2])

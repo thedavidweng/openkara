@@ -138,14 +138,14 @@ func watchChanges[T comparable](compute func() T, apply func(T, T)) {
 // no in-content window chrome, and controls on the trailing side.
 func pageTitle(store *appstate.Store, key string) {
 	theme := themeOf(store)
-	ui.Text(trd(store, key)).Style(style.FontSize(theme.Type.Headline), style.FontWeight(style.Semibold), style.TextColor(theme.Text))
+	ui.Text(trd(store, key)).Style(style.FontSize(theme.Type.Headline), style.FontWeight(style.Semibold), style.TextColor(theme.Text)).Role(ui.RoleHeading).Level(1)
 }
 
 func section(store *appstate.Store, titleKey string, body func()) {
 	theme := themeOf(store)
 	ui.Column().Style(style.Width(style.Fill), style.Gap(2)).Children(func() {
 		if titleKey != "" {
-			ui.Text(trd(store, titleKey)).Style(style.FontSize(theme.Type.Small), style.FontWeight(style.Semibold), style.TextColor(theme.TextDim), style.Padding(0, 0, 6, 0))
+			ui.Text(trd(store, titleKey)).Style(style.FontSize(theme.Type.Small), style.FontWeight(style.Semibold), style.TextColor(theme.TextDim), style.Padding(0, 0, 6, 0)).Role(ui.RoleHeading).Level(2)
 		}
 		ui.Column().Style(style.Width(style.Fill), style.Gap(2), uikit.Tactilely(uikit.Panel, style.Padding(8, 14), style.Radius(10))).Children(body)
 	})
@@ -290,7 +290,7 @@ func localInputDialog(store *appstate.Store, signal *ui.Signal[*inputRequest]) {
 			trimmed := strings.TrimSpace(value.Get())
 			return request.expectedValue != "" && trimmed != "" && trimmed != request.expectedValue && request.mismatchHint != ""
 		}, func() {
-			ui.Text(request.mismatchHint).Style(style.FontSize(12), style.TextColor(style.Palette.Danger), style.LineHeight(1.3))
+			ui.Text(request.mismatchHint).Role(ui.RoleAlert).Style(style.FontSize(12), style.TextColor(style.Palette.Danger), style.LineHeight(1.3))
 		})
 		ui.Row().Style(style.Width(style.Fill), style.Justify(style.End), style.Gap(8), style.Padding(6, 0, 0, 0)).Children(func() {
 			uikit.PlainButton(trd(store, "common.cancel")).OnClick(func() { signal.Set(nil) })

@@ -365,7 +365,8 @@
     "singer": "Sänger",
     "importFile": "Songtextdatei importieren…",
     "pageIndicator": "Seite {{page}} von {{pages}}",
-    "parseError": "Diese Liedtexte können nicht analysiert werden. Prüfe die Timing-Tags und versuche es erneut."
+    "parseError": "Diese Liedtexte können nicht analysiert werden. Prüfe die Timing-Tags und versuche es erneut.",
+    "moveControls": "Liedtext-Steuerung verschieben"
   },
   "songEdit": {
     "title": "Songinfos bearbeiten",
@@ -1038,6 +1039,14 @@
       "micRequestAllow": "Erlauben",
       "micRequestDeny": "Nicht erlauben",
       "guestSourcesDescription": "Songs aus Online-Quellen werden mit deinem Konto geladen oder abgespielt."
+    },
+    "interfaceSize": {
+      "label": "Größe der Oberfläche",
+      "description": "Vergrößert Text und Bedienelemente in allen Fenstern."
+    },
+    "letterShortcuts": {
+      "label": "Kurzbefehle mit einem Buchstaben",
+      "description": "Q zeigt die Warteschlange, M schaltet stumm, F öffnet die Publikumsanzeige. Ausschalten, falls du sie versehentlich drückst."
     }
   },
   "bootstrap": {

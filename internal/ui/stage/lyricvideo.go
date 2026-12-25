@@ -294,7 +294,7 @@ func (s *lyricsSurface) videoStage(lines []model.LyricLine) {
 			return slices.IndexFunc(verses, func(v videoVerse) bool { return v.show <= at && at < v.hide })
 		})
 		clock := &videoClock{}
-		canvas := fillViewport(ui.Box()).Label(func() string {
+		canvas := fillViewport(ui.Box()).Role(ui.RoleImage).Label(func() string {
 			if i := current.Get(); i >= 0 {
 				return verses[i].text
 			}

@@ -160,8 +160,13 @@ func (a *App) RootView() ui.Element {
 			a.settingsWin.Close()
 		}
 	})
+	ui.Watch(store.InterfaceZoom.Get, func(zoom, _ float32) {
+		if a.settingsWin != nil && !a.settingsWin.IsDestroyed() {
+			a.settingsWin.SetMaximumSize(int(720*zoom), 0)
+			a.settingsWin.SetSize(int(720*zoom), int(560*zoom))
+		}
+	})
 	root := ui.Box().Style(style.Width(style.Fill), style.Height(style.Fill), style.Position(style.Relative), style.Background(theme.Background))
-	root.Label("OpenKara root")
 	root.Children(func() {
 		ui.Errored(func(err error, reset func()) {
 			ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Align(style.Center), style.Justify(style.Center), style.Gap(12), style.Padding(24)).Children(func() {
@@ -339,13 +344,14 @@ func (a *App) showSettingsWindow() {
 	if a.Store.Services != nil && a.Store.Services.I18n != nil {
 		title = a.Store.Services.I18n.T("settings.title")
 	}
+	zoom := a.Store.InterfaceZoom.Peek()
 	win := mygo.NewWindow(mygo.WindowOptions{
 		Title:     title,
-		Width:     720,
-		Height:    560,
+		Width:     int(720 * zoom),
+		Height:    int(560 * zoom),
 		MinWidth:  720,
 		MinHeight: 480,
-		MaxWidth:  720,
+		MaxWidth:  int(720 * zoom),
 		// Browser windows are page layers without chrome to close them.
 		Content: ui.View(func() { settings.View(a.Store, runtime.GOOS == "js") }),
 	})
@@ -366,7 +372,7 @@ func (a *App) workspace() ui.Element {
 	row.Children(func() {
 		shell.Sidebar(store)
 		main := ui.Column().Style(style.Grow(1), style.MinWidth(0.01), style.MinHeight(0.01), style.Height(style.Fill), style.Background(theme.Background))
-		main.Label(store.T("a11y.mainContent"))
+		main.Role(ui.RoleMain).Label(store.T("a11y.mainContent"))
 		main.Children(func() {
 			content := ui.Row().Style(style.Grow(1), style.MinHeight(0.01), style.Width(style.Fill), style.Position(style.Relative), style.Background(theme.Background))
 			content.Children(func() {

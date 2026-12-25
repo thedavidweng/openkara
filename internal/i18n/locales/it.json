@@ -366,7 +366,8 @@
     "singer": "Cantante",
     "importFile": "Importa file del testo…",
     "pageIndicator": "Pagina {{page}} di {{pages}}",
-    "parseError": "Impossibile analizzare questo testo. Controlla i tag temporali e riprova."
+    "parseError": "Impossibile analizzare questo testo. Controlla i tag temporali e riprova.",
+    "moveControls": "Sposta i controlli del testo"
   },
   "songEdit": {
     "title": "Modifica info brano",
@@ -1042,6 +1043,14 @@
       "micRequestAllow": "Consenti",
       "micRequestDeny": "Non consentire",
       "guestSourcesDescription": "I brani delle fonti online vengono scaricati o riprodotti con il tuo account."
+    },
+    "interfaceSize": {
+      "label": "Dimensione dell’interfaccia",
+      "description": "Ingrandisce testo e controlli in tutte le finestre."
+    },
+    "letterShortcuts": {
+      "label": "Scorciatoie a lettera singola",
+      "description": "Q mostra la coda, M disattiva l’audio, F apre lo schermo pubblico. Disattivale se le premi per sbaglio."
     }
   },
   "bootstrap": {

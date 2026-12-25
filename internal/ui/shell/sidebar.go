@@ -29,7 +29,7 @@ func softButton(theme uikit.Theme) s.Attr {
 }
 
 func sectionLabel(theme uikit.Theme, label string) ui.Element {
-	return txt(label, 11, theme.TextDim, s.FontWeight(s.Medium), s.Padding(0, 8, 4, 8))
+	return txt(label, 11, theme.TextDim, s.FontWeight(s.Medium), s.Padding(0, 8, 4, 8)).Role(ui.RoleHeading).Level(2)
 }
 
 // navSection renders one padded navigation column; marginTop separates it
@@ -43,7 +43,11 @@ func navSection(marginTop bool, children func()) ui.Element {
 }
 
 func navRow(theme uikit.Theme, icon *ui.SVG, iconColor s.Color, label string, count string, active bool, accessory func(), onClick func()) ui.Element {
-	return ui.Button("").Label(label).Focusable().OnClick(onClick).Style(s.Width(s.Percent(100)), s.Height(28), s.Align(s.Center), s.Justify(s.Start), s.Gap(8), s.Padding(0, 8),
+	row := ui.Button("").Label(label).Focusable().OnClick(onClick)
+	if active {
+		row.Current(ui.CurrentPage)
+	}
+	return row.Style(s.Width(s.Percent(100)), s.Height(28), s.Align(s.Center), s.Justify(s.Start), s.Gap(8), s.Padding(0, 8),
 		s.Radius(6), s.Cursor(s.CursorPointer), s.BorderWidth(0), s.FontSize(13), s.TextColor(theme.Text), s.NoShrink(true),
 		selectableAttr(theme, func() bool { return active })).Children(func() {
 		uikit.SvgIcon(icon, 15).Style(s.TextColor(iconColor), s.NoShrink(true))
@@ -87,17 +91,19 @@ func streamingSourceRows(store *appstate.Store, theme uikit.Theme) {
 				signedIn := hasSession && session.SignedIn && !session.Expired
 				unavailable := !signedIn && (!source.Loaded || source.State != model.SourceReady)
 				active := store.ActiveView.Get() == appstate.ViewStreaming && store.ActiveStreamingSourceID.Get() == source.SourceID
-				accessory := func() {}
+				accessory, status := func() {}, ""
 				if signedIn {
+					status = tr(store, "catalog.streaming.signedIn")
 					accessory = func() { dot(6.5, theme.Success, s.Margin(0, 0, 0, 6.5)) }
 				} else if unavailable {
+					status = tr(store, "settings.streaming.states.unavailable")
 					accessory = func() {
 						uikit.Icon(uikit.IconWarning, 13).Style(s.TextColor(theme.Warning), s.NoShrink(true), s.Margin(0, 0, 0, 6.5))
 					}
 				}
 				navRow(theme, music2SVG, theme.Text, source.Name, "", active, accessory, func() {
 					activateContentView(store, appstate.ViewStreaming, source.SourceID, "")
-				})
+				}).Description(status)
 			}
 			if youtubeEnabled(store) {
 				navRow(theme, linkSVG, theme.Accent, tr(store, "sidebar.youtubeLink"), primaryShortcutDisplay("L"), false, nil, func() { openYouTubeLinkDialog(store) })
@@ -135,11 +141,11 @@ func loadAllPlaylistTracks(store *appstate.Store, target *ui.Signal[map[string][
 
 func playlistRows(store *appstate.Store, theme uikit.Theme, tracks *ui.Signal[map[string][]string]) {
 	navSection(true, func() {
-		ui.Row().Style(s.Align(s.Center), s.Height(20), s.Padding(0, 4, 4, 8), s.NoShrink(true)).Children(func() {
-			txt(tr(store, "playlist.section"), 11, theme.TextDim, s.FontWeight(s.Medium), s.Grow(1))
+		ui.Row().Style(s.Align(s.Center), s.Height(24), s.Padding(0, 4, 4, 8), s.NoShrink(true)).Children(func() {
+			txt(tr(store, "playlist.section"), 11, theme.TextDim, s.FontWeight(s.Medium), s.Grow(1)).Role(ui.RoleHeading).Level(2)
 			create := tr(store, "playlist.create")
 			ui.Button("").Label(create).Tooltip(create).OnClick(func() { createPlaylistDialog(store, nil) }).Style(
-				s.Width(20), s.Height(20), s.Padding(0), s.Radius(5), s.Justify(s.Center), s.Align(s.Center), s.BorderWidth(0), s.Background(s.Transparent),
+				s.Width(24), s.Height(24), s.Padding(0), s.Radius(6), s.Justify(s.Center), s.Align(s.Center), s.BorderWidth(0), s.Background(s.Transparent),
 				s.TextColor(theme.TextDim), s.Cursor(s.CursorPointer), s.Hover(s.TextColor(theme.Text), s.Background(rowOverlay()))).Children(func() {
 				uikit.Icon(uikit.IconPlus, 14)
 			})
@@ -185,7 +191,7 @@ func hasSearchCapableSource(sources []model.StreamingSource) bool {
 }
 
 func searchBox(store *appstate.Store, theme uikit.Theme) ui.Element {
-	return ui.Column().Style(s.Padding(12, 8), s.NoShrink(true), s.Gap(4)).Children(func() {
+	return ui.Column().Role(ui.RoleSearch).Style(s.Padding(12, 8), s.NoShrink(true), s.Gap(4)).Children(func() {
 		field := uikit.ProtectTextInput(ui.SearchField(store.SearchQuery).Placeholder(tr(store, "common.search")))
 		field.Label(tr(store, "common.search"))
 		field.Style(s.Width(s.Percent(100)), s.Height(30), s.FontSize(13), s.Radius(8), s.BorderWidth(0), s.Background(controlBG()), uikit.Tactilely(uikit.Well))
@@ -204,15 +210,16 @@ func searchBox(store *appstate.Store, theme uikit.Theme) ui.Element {
 		ui.Show(func() bool {
 			return strings.TrimSpace(store.SearchQuery.Get()) != "" && hasSearchCapableSource(store.StreamingSources.Get())
 		}, func() {
-			ui.Button("").Label(tr(store, "a11y.searchOnlineSources")).OnClick(func() {
+			label := func() string {
+				return tr(store, "globalSearch.searchSources", map[string]any{"query": strings.TrimSpace(store.SearchQuery.Get())})
+			}
+			ui.Button("").Label(label).OnClick(func() {
 				activateContentView(store, appstate.ViewGlobalSearch, "", "")
 			}).Style(s.Width(s.Percent(100)), s.MinHeight(22.75), s.Align(s.Center), s.Justify(s.Start), s.Gap(6.5), s.Padding(3.25, 6.5),
 				s.Radius(theme.Radius.SidebarItem), s.BorderWidth(1), s.BorderColor(s.Transparent), s.Background(s.Transparent),
 				s.TextColor(theme.Text), s.FontSize(12), s.Cursor(s.CursorPointer), s.Hover(s.Background(rowOverlay()), s.TextColor(theme.Text))).Children(func() {
 				uikit.SvgIcon(globeSVG, 13).Style(s.TextColor(theme.Accent), s.NoShrink(true))
-				txt(func() string {
-					return fmt.Sprintf("Search online sources for “%s”", strings.TrimSpace(store.SearchQuery.Get()))
-				}, 12, theme.Text, s.Ellipsis("…"), s.TextAlign(s.Start))
+				txt(label, 12, theme.Text, s.Ellipsis("…"), s.TextAlign(s.Start))
 			})
 		})
 	})
@@ -222,7 +229,7 @@ func playlistHeader(store *appstate.Store, theme uikit.Theme) {
 	ui.Show(func() bool { return store.ActivePlaylistID.Get() != "" }, func() {
 		ui.Row().Style(s.Align(s.Center), s.Gap(6.5), s.Padding(6.5, 13), s.BorderWidth(0, 0, 1, 0), s.BorderColor(theme.Border.Alpha(0.86)), s.NoShrink(true)).Children(func() {
 			ui.Button("").Label(tr(store, "a11y.backToLibrary")).OnClick(func() { store.ActivePlaylistID.Set("") }).Style(
-				s.Width(20), s.Height(20), s.Padding(0), s.BorderWidth(0), s.Background(s.Transparent), s.TextColor(theme.TextDim), s.Cursor(s.CursorPointer),
+				s.Width(24), s.Height(24), s.Padding(0), s.BorderWidth(0), s.Background(s.Transparent), s.TextColor(theme.TextDim), s.Cursor(s.CursorPointer),
 				s.Hover(s.TextColor(theme.ControlPrimary), s.Background(s.Transparent))).Children(func() { uikit.SvgIcon(arrowLeftSVG, 14) })
 			txt(func() string {
 				playlistID := store.ActivePlaylistID.Get()
@@ -231,8 +238,8 @@ func playlistHeader(store *appstate.Store, theme uikit.Theme) {
 						return playlist.Name
 					}
 				}
-				return "Playlist"
-			}, 13, theme.ControlPrimary, s.FontWeight(s.Medium), s.Grow(1), s.MinWidth(0.01), s.Ellipsis("…"))
+				return tr(store, "playlist.section")
+			}, 13, theme.ControlPrimary, s.FontWeight(s.Medium), s.Grow(1), s.MinWidth(0.01), s.Ellipsis("…")).Role(ui.RoleHeading).Level(2)
 		})
 	})
 }
@@ -265,11 +272,12 @@ func librarySection(store *appstate.Store, theme uikit.Theme, libraryFilter *ui.
 // chevron, a soft fill only on hover, the choices in a drawn menu.
 func sortSelector(store *appstate.Store, theme uikit.Theme) ui.Element {
 	modes := []config.LibrarySortMode{config.LibrarySortRecentlyImported, config.LibrarySortTitleAsc, config.LibrarySortArtistAsc}
-	button := ui.Button("").Label(tr(store, "sidebar.sortMode.label")).Role(ui.RolePopUpButton).Style(
+	current := func() string { return sortModeOption(store, store.SortMode.Get()) }
+	button := ui.Button("").Label(tr(store, "sidebar.sortMode.label")).Value(current).Role(ui.RolePopUpButton).Style(
 		s.Align(s.Center), s.Gap(4), s.Height(24), s.Padding(0, 6, 0, 8), s.Radius(6), s.BorderWidth(0), s.Background(s.Transparent),
 		s.TextColor(theme.TextDim), s.Cursor(s.CursorPointer), s.NoShrink(true), s.Hover(s.Background(rowOverlay()), s.TextColor(theme.Text)))
 	button.Children(func() {
-		ui.Text(func() string { return sortModeOption(store, store.SortMode.Get()) }).Style(s.FontSize(12), s.FontWeight(s.Medium))
+		ui.Text(current).Style(s.FontSize(12), s.FontWeight(s.Medium))
 		uikit.Icon(uikit.IconChevronDown, 12).Style(s.NoShrink(true))
 	})
 	return button.PopoverMenuButton(func(m *ui.Menu) {
@@ -284,12 +292,23 @@ func localMusicSection(store *appstate.Store, theme uikit.Theme, playlistTracks 
 	ui.Column().Style(s.Grow(1), s.MinHeight(0.01), s.Overflow(s.Clip), s.Padding(0, 8), s.Margin(16, 0, 0, 0)).Children(func() {
 		ui.Show(func() bool { return store.ActivePlaylistID.Get() == "" }, func() {
 			ui.Row().Style(s.Align(s.Center), s.Gap(4), s.Padding(0, 2, 4, 8), s.NoShrink(true)).Children(func() {
-				txt(tr(store, "sidebar.localMusic"), 11, theme.TextDim, s.FontWeight(s.Medium), s.Grow(1))
+				txt(tr(store, "sidebar.localMusic"), 11, theme.TextDim, s.FontWeight(s.Medium), s.Grow(1)).Role(ui.RoleHeading).Level(2)
 				sortSelector(store, theme)
 			})
 		})
 		songList(store, theme, playlistTracks, libraryFilter, libraryIndex)
 	})
+}
+
+// nextSidebarWidth is the width a double click on the sidebar's edge gives
+// it: the next of the narrowest, the middle and the widest.
+func nextSidebarWidth(width float32) float32 {
+	for _, next := range []float32{appstate.SidebarMinWidth, (appstate.SidebarMinWidth + appstate.SidebarMaxWidth) / 2, appstate.SidebarMaxWidth} {
+		if next > width {
+			return next
+		}
+	}
+	return appstate.SidebarMinWidth
 }
 
 // Sidebar renders the resizable library navigation column.
@@ -298,7 +317,7 @@ func Sidebar(store *appstate.Store) ui.Element {
 	libraryIndex := NewLibraryIndex()
 	playlistTracks := ui.NewSignalFunc(map[string][]string{}, nil)
 	libraryFilter := ui.NewSignal("all")
-	root := ui.Row().Label(tr(store, "a11y.sidebar"))
+	root := ui.Row().Role(ui.RoleNavigation).Label(tr(store, "a11y.sidebar"))
 	root.Hidden(func() bool { return !store.SidebarOpen.Get() })
 	root.Style(s.NoShrink(true), s.Height(s.Percent(100)), s.Background(theme.Sidebar), s.Position(s.Relative), s.BorderWidth(0, 1, 0, 0), s.BorderColor(theme.Border), s.Dynamic(func() s.Attr { return s.Width(float32(store.SidebarWidth.Get())) }))
 
@@ -321,7 +340,10 @@ func Sidebar(store *appstate.Store) ui.Element {
 			separationTaskBar(store, theme)
 		})
 
-		rail := ui.Box().Label(tr(store, "sidebar.resize")).Focusable().Style(
+		sidebarWidth := func() float64 { return float64(store.SidebarWidth.Get()) }
+		rail := ui.Box().Role(ui.RoleSplitter).Label(tr(store, "sidebar.resize")).Focusable().FocusRingOffset(-2).
+			Orientation(ui.Vertical).Range(float64(appstate.SidebarMinWidth), float64(appstate.SidebarMaxWidth), sidebarWidth).Step(16).
+			Value(func() string { return tr(store, "sidebar.widthValue", map[string]any{"width": int(sidebarWidth())}) }).Style(
 			s.Position(s.Absolute), s.Right(0), s.Top(0), s.Bottom(0), s.Width(4.875), s.Background(s.Transparent), s.Cursor(s.CursorResizeEW), s.Hover(s.Background(theme.GhostHover)))
 		dragging := false
 		startX, startWidth := float32(0), float32(0)
@@ -349,6 +371,11 @@ func Sidebar(store *appstate.Store) ui.Element {
 			switch e.Kind {
 			case ui.PointerPress:
 				if e.Button != 0 {
+					return
+				}
+				if e.Clicks == 2 {
+					// The way to resize without dragging (WCAG 2.5.7).
+					store.SetSidebarWidth(nextSidebarWidth(store.SidebarWidth.Peek()))
 					return
 				}
 				dragging = true

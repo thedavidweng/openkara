@@ -3,6 +3,7 @@ package settings
 import (
 	"context"
 	"fmt"
+	"maps"
 	"runtime"
 	"slices"
 
@@ -19,7 +20,9 @@ func generalPage(store *appstate.Store, theme uikit.Theme, statuses *ui.Signal[m
 	section(store, "settings.general.label", func() {
 		languageRow(store)
 		appearanceRow(store)
+		interfaceSizeRow(store)
 		uiStyleRow(store)
+		letterShortcutsRow(store)
 		preferenceToggleRows(store)
 	})
 	section(store, "settings.about.label", func() {
@@ -155,6 +158,30 @@ func appearanceRow(store *appstate.Store) {
 		preference := preferences[i]
 		applyThemePreference(store, preference)
 		persistConfig(store, tr(store, "settings.appearance.label"), func(c *config.AppConfig) { c.ThemePreference = &preference })
+	})
+}
+
+func interfaceSizeRow(store *appstate.Store) {
+	zooms := map[string]float32{"100%": 1, "125%": 1.25, "150%": 1.5, "175%": 1.75, "200%": 2}
+	selected := ui.NewSignal(fmt.Sprintf("%.0f%%", store.InterfaceZoom.Peek()*100))
+	settingRow(store, "settings.interfaceSize.label", "settings.interfaceSize.description", func() {
+		ui.Select(selected, slices.Sorted(maps.Keys(zooms))).Label(tr(store, "settings.interfaceSize.label")).Style(style.Width(100), uikit.Tactilely(uikit.Raised))
+	})
+	watchChanges(selected.Get, func(name, _ string) {
+		zoom := zooms[name]
+		store.InterfaceZoom.Set(zoom)
+		persistConfig(store, tr(store, "settings.interfaceSize.label"), func(c *config.AppConfig) { c.InterfaceZoom = &zoom })
+	})
+}
+
+func letterShortcutsRow(store *appstate.Store) {
+	on := ui.NewSignal(store.LetterShortcuts.Peek())
+	settingRow(store, "settings.letterShortcuts.label", "settings.letterShortcuts.description", func() {
+		switchControl(store, tr(store, "settings.letterShortcuts.label"), on)
+	})
+	watchChanges(on.Get, func(value, _ bool) {
+		store.LetterShortcuts.Set(value)
+		persistConfig(store, tr(store, "settings.letterShortcuts.label"), func(c *config.AppConfig) { c.LetterShortcuts = &value })
 	})
 }
 

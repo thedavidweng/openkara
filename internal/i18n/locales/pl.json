@@ -367,7 +367,8 @@
     "singer": "Wokalista",
     "importFile": "Importuj plik z tekstem…",
     "pageIndicator": "Strona {{page}} z {{pages}}",
-    "parseError": "Nie można przeanalizować tych słów. Sprawdź znaczniki czasu i spróbuj ponownie."
+    "parseError": "Nie można przeanalizować tych słów. Sprawdź znaczniki czasu i spróbuj ponownie.",
+    "moveControls": "Przenieś sterowanie tekstem"
   },
   "songEdit": {
     "title": "Edytuj informacje o utworze",
@@ -1046,6 +1047,14 @@
       "micRequestAllow": "Zezwól",
       "micRequestDeny": "Nie zezwalaj",
       "guestSourcesDescription": "Utwory ze źródeł online są pobierane lub odtwarzane z Twojego konta."
+    },
+    "interfaceSize": {
+      "label": "Rozmiar interfejsu",
+      "description": "Powiększa tekst i elementy sterujące we wszystkich oknach."
+    },
+    "letterShortcuts": {
+      "label": "Skróty jednoliterowe",
+      "description": "Q pokazuje kolejkę, M wycisza, F otwiera ekran publiczności. Wyłącz, jeśli naciskasz je przypadkowo."
     }
   },
   "bootstrap": {

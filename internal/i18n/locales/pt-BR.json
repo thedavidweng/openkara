@@ -366,7 +366,8 @@
     "singer": "Cantor",
     "importFile": "Importar arquivo de letras…",
     "pageIndicator": "Página {{page}} de {{pages}}",
-    "parseError": "Não foi possível analisar esta letra. Verifique as tags de tempo e tente novamente."
+    "parseError": "Não foi possível analisar esta letra. Verifique as tags de tempo e tente novamente.",
+    "moveControls": "Mover os controles da letra"
   },
   "songEdit": {
     "title": "Editar informações da música",
@@ -1042,6 +1043,14 @@
       "micRequestAllow": "Permitir",
       "micRequestDeny": "Não permitir",
       "guestSourcesDescription": "As músicas de fontes on-line são baixadas ou tocadas com a sua conta."
+    },
+    "interfaceSize": {
+      "label": "Tamanho da interface",
+      "description": "Aumenta o texto e os controles em todas as janelas."
+    },
+    "letterShortcuts": {
+      "label": "Atalhos de uma letra",
+      "description": "Q mostra a fila, M silencia, F abre a tela do público. Desative se você os pressionar sem querer."
     }
   },
   "bootstrap": {

@@ -256,9 +256,9 @@ func bannerView(store *appstate.Store, spec bannerSpec) {
 		})
 		if spec.progress != nil {
 			if value, ok := spec.progress.(func() float64); ok {
-				ui.ProgressBar(value).Style(style.Width(style.Fill))
+				ui.ProgressBar(value).Label(spec.title).Style(style.Width(style.Fill))
 			} else if value, ok := spec.progress.(float64); ok {
-				ui.ProgressBar(value).Style(style.Width(style.Fill))
+				ui.ProgressBar(value).Label(spec.title).Style(style.Width(style.Fill))
 			}
 		}
 	})

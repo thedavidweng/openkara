@@ -61,7 +61,7 @@ func TestExactOpenKaraDesignTokens(t *testing.T) {
 	if light.Surface != style.Hex("#ffffff") || light.SurfaceMuted != style.Hex("#f8f8fa") || light.Sidebar != style.Hex("#f6f7f9") || light.Toolbar != style.Hex("#fbfbfd") || light.Text != style.Hex("#1d1d1f") || light.ControlPrimary != style.Hex("#1d1d1f") || light.ControlPrimaryFg != style.Hex("#ffffff") || light.Accent != style.Hex("#0066cc") || light.LyricsActive != style.Hex("#16171a") {
 		t.Fatalf("light tokens mismatch")
 	}
-	if light.GhostHover != style.RGBA(0, 0, 0, 0.055) || light.LyricsPast != style.RGBA(29, 29, 31, 0.42) || light.LyricsFuture != style.RGBA(29, 29, 31, 0.48) {
+	if light.GhostHover != style.RGBA(0, 0, 0, 0.055) || light.LyricsPast != style.RGBA(29, 29, 31, 0.61) || light.LyricsFuture != style.RGBA(29, 29, 31, 0.66) {
 		t.Fatalf("light alpha/lyrics tokens mismatch")
 	}
 

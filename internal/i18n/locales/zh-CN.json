@@ -411,7 +411,8 @@
     "singer": "歌手",
     "importFile": "导入歌词文件…",
     "pageIndicator": "第 {{page}} / {{pages}} 页",
-    "parseError": "无法解析这些歌词。请检查时间标签，然后重试。"
+    "parseError": "无法解析这些歌词。请检查时间标签，然后重试。",
+    "moveControls": "移动歌词控制条"
   },
   "songEdit": {
     "title": "编辑歌曲信息",
@@ -1081,6 +1082,14 @@
       "micRequestAllow": "允许",
       "micRequestDeny": "不允许",
       "guestSourcesDescription": "在线来源的歌会用你的账号下载或播放。"
+    },
+    "interfaceSize": {
+      "label": "界面大小",
+      "description": "放大所有窗口中的文字和控件。"
+    },
+    "letterShortcuts": {
+      "label": "单字母快捷键",
+      "description": "Q 显示队列，M 静音，F 打开观众画面。容易误触时可以关闭。"
     }
   },
   "bootstrap": {

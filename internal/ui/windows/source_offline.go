@@ -133,7 +133,7 @@ func (b *sourceBrowser) offlineBar() {
 			ui.ProgressBar(func() float64 {
 				status := b.offlineStatus()
 				return float64(status.Completed) / float64(max(1, status.Total))
-			}).Style(style.Width(style.Fill))
+			}).Label(b.tr("offline.downloading")).Style(style.Width(style.Fill))
 		})
 	})
 }
@@ -148,8 +148,8 @@ func offlineButton(store *appstate.Store, theme uikit.Theme, track model.Streami
 			label := tr(store, "catalog.streaming.statusQueued")
 			uikit.IconBtn(theme, uikit.IconDownload, label, nil).Tooltip(label).Disabled(true)
 		case model.OfflineSongDownloading:
-			ui.Box().Label(tr(store, "catalog.streaming.offline.downloading")).Style(style.Width(28), style.Height(28), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
-				uikit.Spinner(theme).Style(style.Width(14), style.Height(14))
+			ui.Box().Style(style.Width(28), style.Height(28), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
+				uikit.Spinner(theme).Label(tr(store, "catalog.streaming.offline.downloading")).Style(style.Width(14), style.Height(14))
 			})
 		default:
 			label := tr(store, "catalog.streaming.offline.download")

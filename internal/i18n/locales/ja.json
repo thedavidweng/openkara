@@ -364,7 +364,8 @@
     "singer": "歌手",
     "importFile": "歌詞ファイルを取り込む…",
     "pageIndicator": "{{page}} / {{pages}} ページ",
-    "parseError": "この歌詞を解析できません。タイミングタグを確認してもう一度お試しください。"
+    "parseError": "この歌詞を解析できません。タイミングタグを確認してもう一度お試しください。",
+    "moveControls": "歌詞コントロールを移動"
   },
   "songEdit": {
     "title": "曲情報を編集",
@@ -1034,6 +1035,14 @@
       "micRequestAllow": "許可",
       "micRequestDeny": "許可しない",
       "guestSourcesDescription": "オンラインソースの曲は、あなたのアカウントでダウンロードまたは再生されます。"
+    },
+    "interfaceSize": {
+      "label": "表示サイズ",
+      "description": "すべてのウインドウの文字と操作部品を大きくします。"
+    },
+    "letterShortcuts": {
+      "label": "1文字のショートカット",
+      "description": "Qでキューを表示、Mでミュート、Fでオーディエンス画面を開きます。誤って押してしまう場合はオフにしてください。"
     }
   },
   "bootstrap": {

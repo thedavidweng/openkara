@@ -34,14 +34,14 @@ func QueuePanel(store *appstate.Store) ui.Element {
 	root := ui.Column().Style(
 		style.Width(0), style.When(store.QueueOpen, style.Width(280), style.BorderWidth(0, 0, 0, 1)), style.Height(style.Fill),
 		style.NoShrink(true), style.Background(theme.Toolbar.Alpha(0.94)), style.BorderColor(theme.Border), style.Overflow(style.ClipX),
-	).Label(tr(store, "a11y.queuePanel"))
+	).Role(ui.RoleRegion).Label(tr(store, "a11y.queuePanel")).Hidden(func() bool { return !store.QueueOpen.Get() })
 	root.Children(func() {
 		ui.Show(store.QueueOpen, func() {
 			header := ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Justify(style.SpaceBetween), style.Padding(7, 12), style.BorderWidth(0, 0, 1, 0), style.BorderColor(theme.Border), style.NoShrink(true))
 			header.Children(func() {
 				title := ui.Row().Style(style.Align(style.Center), style.Gap(6))
 				title.Children(func() {
-					ui.Text(tr(store, "queue.upNext")).Style(style.FontSize(13), style.FontWeight(style.Medium), style.TextColor(theme.ControlPrimary))
+					ui.Text(tr(store, "queue.upNext")).Style(style.FontSize(13), style.FontWeight(style.Medium), style.TextColor(theme.ControlPrimary)).Role(ui.RoleHeading).Level(2)
 					ui.Show(func() bool { return len(store.Queue.Get()) > 0 }, func() {
 						ui.Text(func() string {
 							total, filter := len(store.Queue.Get()), filterSinger.Get()
@@ -61,7 +61,7 @@ func QueuePanel(store *appstate.Store) ui.Element {
 					empty := ui.Box().Style(style.Width(style.Fill), style.MinHeight(100), style.Justify(style.Center), style.Align(style.Center))
 					empty.Children(func() { ui.Text(tr(store, "queue.empty")).Style(style.FontSize(13), style.TextColor(theme.TextDimmer)) })
 				}, func() {
-					list := ui.Column().Style(style.Width(style.Fill), style.Gap(3))
+					list := ui.Column().Role(ui.RoleList).Label(tr(store, "queue.upNext")).Style(style.Width(style.Fill), style.Gap(3))
 					list.Children(func() {
 						ui.For(items, func(item model.QueueItem) string { return item.ID }, func(item model.QueueItem) {
 							queueRow(store, theme, item, liftedID)
@@ -95,7 +95,7 @@ func RotationControls(store *appstate.Store, filterSinger *ui.Signal[string]) ui
 	root.Children(func() {
 		header := ui.Row().Style(style.Align(style.Center), style.Justify(style.SpaceBetween))
 		header.Children(func() {
-			ui.Text(tr(store, "rotation.singer")).Style(style.FontSize(11), style.FontWeight(style.Semibold), style.TextColor(theme.TextDim))
+			ui.Text(tr(store, "rotation.singer")).Style(style.FontSize(11), style.FontWeight(style.Semibold), style.TextColor(theme.TextDim)).Role(ui.RoleHeading).Level(3)
 			ui.Row().Style(style.Align(style.Center), style.Gap(4)).Children(func() {
 				uikit.Button(theme, tr(store, "rotation.nextSinger"), uikit.ButtonOptions{Variant: uikit.ButtonGhost, Size: uikit.ButtonSmall, AriaLabel: tr(store, "rotation.nextSinger"), Disabled: func() bool { return len(store.Rotation.Get().SingerNames) == 0 }, OnClick: func() {
 					state := store.Rotation.Peek()
@@ -144,9 +144,9 @@ func singerTag(store *appstate.Store, theme uikit.Theme, filterSinger *ui.Signal
 	weight := pick(selected, style.Medium, style.Regular)
 	wrap := ui.Row().Style(style.Align(style.Center), style.Padding(0, 1, 0, 0), style.Radius(theme.Radius.Pill), style.Background(bg), style.NoShrink(true))
 	wrap.Children(func() {
-		tag := ui.Button(name).Label(tr(store, "queue.filterSinger", map[string]any{"singer": name})).Style(style.MinHeight(24), style.MinWidth(0), style.Padding(2, 1, 2, 8), style.Radius(theme.Radius.Pill), style.BorderWidth(0), style.Background(style.Transparent), style.FontSize(11), style.FontWeight(weight), style.TextColor(fg))
+		tag := ui.Button(name).Label(tr(store, "queue.filterSinger", map[string]any{"singer": name})).Checked(selected).Style(style.MinHeight(24), style.MinWidth(24), style.Padding(2, 1, 2, 8), style.Radius(theme.Radius.Pill), style.BorderWidth(0), style.Background(style.Transparent), style.FontSize(11), style.FontWeight(weight), style.TextColor(fg))
 		tag.OnClick(func() { filterSinger.Set(pick(filterSinger.Peek() == name, "", name)) })
-		remove := stageIconButton(tr(store, "queue.removeSinger", map[string]any{"singer": name}), 18, 24, theme.Radius.Circle, style.MinWidth(18), style.TextColor(fg.Alpha(0.7)), style.Hover(style.Background(style.Transparent), style.TextColor(fg)))
+		remove := stageIconButton(tr(store, "queue.removeSinger", map[string]any{"singer": name}), 24, 24, theme.Radius.Circle, style.MinWidth(24), style.TextColor(fg.Alpha(0.7)), style.Hover(style.Background(style.Transparent), style.TextColor(fg)))
 		remove.OnClick(func() {
 			requestRemoveRotationSinger(store, name, func() {
 				if filterSinger.Peek() == name {
@@ -302,12 +302,16 @@ func queueRow(store *appstate.Store, theme uikit.Theme, item model.QueueItem, li
 			return style.Of(style.Background(theme.AccentSoft), style.BorderWidth(1), style.BorderColor(theme.Accent.Alpha(0.45)))
 		}
 		return style.Of(style.BorderWidth(1), style.BorderColor(style.Transparent))
-	})).Label(tr(store, "queue.item", map[string]any{"title": stringOr(item.Title, item.SongID)})).Group()
+	})).Label(tr(store, "queue.item", map[string]any{"title": stringOr(item.Title, item.SongID)})).Role(ui.RoleListItem).Group()
 	assignSinger := func() {
 		singerDialog.Set(&singerRequest{entryID: item.ID, singer: item.Singer})
 	}
 	attachQueueContextMenu(row, func(m *ui.Menu) {
 		m.Item(queueMenuText(store, "queue.playNow", "Play Now")).OnClick(func() { playNow(store, item.SongID) })
+		items := store.Queue.Peek()
+		at := queueIndexByID(items, item.ID)
+		m.Item(tr(store, "queue.moveUp")).Disabled(at <= 0).OnClick(func() { moveQueueItem(store, item.ID, at-1) })
+		m.Item(tr(store, "queue.moveDown")).Disabled(at >= len(items)-1).OnClick(func() { moveQueueItem(store, item.ID, at+1) })
 		m.Item(queueMenuText(store, "queue.assignSinger", "Assign Singer…")).OnClick(assignSinger)
 		m.Item(queueMenuText(store, "queue.removeFromQueue", "Remove from Queue")).Danger().OnClick(func() { removeQueueItem(store, item.ID) })
 	})

@@ -43,11 +43,11 @@ func chromeIconButton(theme uikit.Theme, icon uikit.IconName, svg *ui.SVG, label
 		size, radius, iconSize = 24.75, 4.875, 15
 		activeBG = theme.Hover
 	}
-	button := uikit.ShortcutTooltip(ui.Button("").Label(label).OnClick(onClick), label, ui.Cmd, key)
+	button := uikit.ShortcutTooltip(ui.Button("").Label(label).Expanded(active).OnClick(onClick), label, ui.Cmd, key)
 	return button.Style(s.Width(size), s.MinWidth(size), s.Height(size), s.MinHeight(size), s.Padding(0), s.Gap(0),
 		s.Radius(radius), s.BorderWidth(0), s.Background(s.Transparent), s.Cursor(s.CursorPointer), s.NoShrink(true), uikit.Pressable,
 		s.Dynamic(func() s.Attr {
-			if active != nil && active() {
+			if active() {
 				if uikit.Tactile.Get() {
 					return s.Of(s.Background(activeBG), s.TextColor(theme.Text), uikit.Selected)
 				}
@@ -271,7 +271,7 @@ func WindowChrome(store *appstate.Store, slots ChromeSlots) ui.Element {
 	bar := s.Of(s.Background(background), s.BorderWidth(0, 0, 1, 0))
 	// Setup screens have nothing to put in the toolbar, so the bar blends into the page.
 	bare := s.Of(s.Background(theme.Background), s.BorderWidth(0))
-	root := ui.Row().Label(store.TD("a11y.windowChrome")).DragWindow().Style(
+	root := ui.Row().Role(ui.RoleBanner).Label(store.TD("a11y.windowChrome")).DragWindow().Style(
 		s.Width(s.Percent(100)), s.Height(height), s.MinHeight(height), s.NoShrink(true), s.Align(s.Center), s.Padding(0, paddingX), s.BorderColor(theme.Border),
 		s.Dynamic(func() s.Attr {
 			if chromeActionsVisible(store) {
