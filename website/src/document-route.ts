@@ -19,16 +19,11 @@ export function documentHref(language: SiteLanguage, slug: DocumentSlug) {
   return withBase(language === "zh-CN" ? `/zh/${slug}/` : `/${slug}/`);
 }
 
-export function getDocumentRoute(pathname: string): DocumentRoute | null {
+/** Reads /faq/ or /zh/faq/, the only shapes the document pages are served at. */
+export function getDocumentRoute(pathname: string): DocumentRoute {
   const segments = pathname.split("/").filter(Boolean);
-  const slug = segments[segments.length - 1];
-
-  if (slug !== "faq" && slug !== "privacy" && slug !== "terms") {
-    return null;
-  }
-
   return {
-    language: segments[segments.length - 2] === "zh" ? "zh-CN" : "en",
-    slug,
+    language: segments[0] === "zh" ? "zh-CN" : "en",
+    slug: segments.at(-1) as DocumentSlug,
   };
 }

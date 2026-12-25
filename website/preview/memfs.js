@@ -9,6 +9,7 @@
   const ENOTEMPTY = () => { const e = new Error("ENOTEMPTY"); e.code = "ENOTEMPTY"; return e; };
   const nodes = new Map();
   let ino = 1;
+  let panic = "";
   const norm = (p) => {
     p = String(p);
     const abs = p.startsWith("/");
@@ -71,6 +72,13 @@
       buffer.set(f.n.data.subarray(pos, pos + n), offset);
       if (position === null || position === undefined) f.pos = pos + n;
       cb(null, n);
+    },
+    // Go reports its panics with it, a few characters at a time.
+    writeSync(fd, buffer) {
+      const lines = (panic + new TextDecoder().decode(buffer)).split("\n");
+      panic = lines.pop();
+      if (lines.length) console.error(lines.join("\n"));
+      return buffer.length;
     },
     write(fd, buffer, offset, length, position, cb) {
       if (fd === 1 || fd === 2) {

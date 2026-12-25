@@ -7,7 +7,7 @@
     <meta name="theme-color" content="#08090a" />
     <meta
       name="description"
-      content="Turn your music library into a karaoke stage with OpenKara."
+      content="OpenKara is a free, open-source karaoke app for macOS, Windows, and Linux. It separates vocals on your computer and shows synced lyrics for the music you already own."
     />
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="OpenKara" />
@@ -46,7 +46,7 @@
           );
         // Set <html lang> before paint so screen readers and search engines
         // see the right language. Saved preference wins; otherwise follow the
-        // browser language. React syncs the attribute again after hydration.
+        // browser language. The page starts from it.
         var savedLang = localStorage.getItem("openkara-site-language");
         var lang =
           savedLang === "en" || savedLang === "zh-CN"
@@ -58,11 +58,24 @@
         if (lang === "zh-CN") {
           document.title = "OpenKara | 你的音乐，你的舞台";
         }
+        // Fetch the poster along with the scripts (see src/AppPreview.tsx).
+        var poster = document.createElement("link");
+        poster.rel = "preload";
+        poster.as = "image";
+        poster.fetchPriority = "high";
+        poster.href =
+          "/img/preview/" +
+          lang +
+          "-" +
+          theme +
+          (window.matchMedia("(max-width: 640px)").matches ? "-phone" : "") +
+          ".webp";
+        document.head.append(poster);
       })();
     </script>
   </head>
   <body>
     <div id="root"></div>
-    <script type="module" src="/src/main.tsx"></script>
+    <script type="module" src="/src/home.tsx"></script>
   </body>
 </html>

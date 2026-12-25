@@ -25,21 +25,16 @@ func queryParam(name string) string {
 	return v.String()
 }
 
-func notifyParent(kind string) {
-	parent := js.Global().Get("parent")
-	if parent.IsUndefined() || parent.IsNull() {
-		return
-	}
-	msg := js.Global().Get("Object").New()
-	msg.Set("type", kind)
-	parent.Call("postMessage", msg, js.Global().Get("location").Get("origin"))
+func notifyPage(kind string) {
+	js.Global().Call("postMessage", map[string]any{"type": kind})
 }
 
-// The website preview runs the real app against the sample library that the
-// preview page unpacks into the in-memory filesystem before start. The song
-// from ?song= is loaded paused at ?t= milliseconds, so the first frame matches
-// the poster; the host page then starts and pauses playback as the demo
-// scrolls into and out of view through window.openkaraPreview.
+// The website preview runs the real app in a worker (website/preview/worker.js)
+// against the sample library that the worker unpacks into the in-memory
+// filesystem before start. The song from ?song= is loaded paused at ?t=
+// milliseconds, so the first frame matches the poster; the page then starts and
+// pauses playback as the demo scrolls into and out of view through
+// openkaraPreview.
 func main() {
 	mygo.App.SetName("OpenKara")
 	if locale := queryParam("lang"); locale != "" {
@@ -52,10 +47,13 @@ func main() {
 		})
 		if err != nil {
 			log.Printf("openkara preview: start runtime: %v", err)
-			notifyParent("openkara-preview-failed")
+			notifyPage("openkara-preview-failed")
 			return
 		}
 		desktopApp := desktopui.NewApp(rt, mygo.RunOnMain)
+		if queryParam("sidebar") == "0" {
+			desktopApp.Store.SidebarOpen.Set(false)
+		}
 		win := mygo.NewWindow(mygo.WindowOptions{
 			Title:     "OpenKara",
 			Width:     1280,
@@ -63,6 +61,8 @@ func main() {
 			Frameless: true,
 			Content:   ui.View(func() { desktopApp.RootView() }),
 		})
+		// Closing the only window would leave the page a blank demo.
+		win.OnClose(func(e *mygo.CloseEvent) { e.PreventDefault() })
 		desktopApp.AttachWindow(win)
 		desktopApp.StartBackground()
 		go runPreview(rt, desktopApp)
@@ -102,28 +102,32 @@ func runPreview(rt *openkara.Runtime, desktopApp *desktopui.App) {
 		// of publishing an empty app.
 		if err != nil {
 			log.Printf("openkara preview: load song: %v", err)
-			notifyParent("openkara-preview-failed")
+			notifyPage("openkara-preview-failed")
 			return
 		}
 	}
 
-	playing := false
+	// The page's pause holds the song until its play. A visitor who pauses in
+	// the app keeps it paused when the demo scrolls back into view.
+	held := true
 	setPlaying := func(want bool) {
-		if rt.Services == nil || rt.Services.Audio == nil || want == playing {
+		if rt.Services == nil || rt.Services.Audio == nil {
 			return
 		}
 		engine := rt.Services.Audio
-		var err error
-		if want {
+		snapshot, err := engine.Snapshot(ctx)
+		switch {
+		case err != nil:
+		case want && held:
+			held = false
 			_, err = engine.Play(ctx)
-		} else {
+		case !want && snapshot.IsPlaying:
+			held = true
 			_, err = engine.Pause(ctx)
 		}
 		if err != nil {
 			log.Printf("openkara preview: playback: %v", err)
-			return
 		}
-		playing = want
 	}
 	commands := make(chan bool, 8)
 	api := js.Global().Get("Object").New()
@@ -131,9 +135,8 @@ func runPreview(rt *openkara.Runtime, desktopApp *desktopui.App) {
 	api.Set("pause", js.FuncOf(func(js.Value, []js.Value) any { commands <- false; return nil }))
 	js.Global().Set("openkaraPreview", api)
 
-	// Give the first frame a moment to paint before the poster fades out.
-	time.Sleep(400 * time.Millisecond)
-	notifyParent("openkara-preview-ready")
+	// The worker reports the demo ready once its frame is on the screen.
+	js.Global().Call("previewLoaded")
 
 	for want := range commands {
 		setPlaying(want)

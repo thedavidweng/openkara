@@ -9,6 +9,8 @@ Everything you need to know before you start singing.
 
 ## Upgrading from 0.23.1 or earlier
 
+<!-- nav: upgrade Upgrading -->
+
 Only the app needs a one-time manual upgrade from Tauri to MyGo. **Your existing library upgrades automatically in place when the new app opens it.** No conversion tool or reimport is needed. The old in-app updater cannot make the switch. Go straight to the [latest stable release](https://github.com/thedavidweng/OpenKara/releases/latest). If it still shows 0.23.1 or lacks a package for your system, wait.
 
 ### 1. Back up before installing
@@ -39,6 +41,8 @@ For later updates, use the new in-app updater when available or your original pa
 
 ## Getting started
 
+<!-- nav: start Getting started -->
+
 ### What is OpenKara?
 
 OpenKara is a free desktop app that turns songs you already own into karaoke tracks. It removes vocals, shows lyrics in time with the music, and keeps the work on your computer.
@@ -53,6 +57,8 @@ macOS, Windows, and Linux.
 
 ## Privacy & your music
 
+<!-- nav: privacy Privacy -->
+
 ### Does it upload my music?
 
 No. OpenKara processes audio on your computer. It may go online to look up lyrics, but your music files stay on your machine.
@@ -66,6 +72,8 @@ Because separation models improve over time. Keeping the original lets you upgra
 Yes. Your karaoke library lives in one folder, so you can move it to a USB drive, NAS, or another computer.
 
 ## Features
+
+<!-- nav: features Features -->
 
 ### Where do lyrics come from?
 
@@ -84,6 +92,8 @@ Yes. The default mode splits a song into vocals and accompaniment. If you want m
 OpenKara starts downloading the default model in the background after first launch and library setup. An optional higher-quality model can be downloaded later from Settings.
 
 ## Troubleshooting
+
+<!-- nav: trouble Troubleshooting -->
 
 ### macOS says the app is damaged or can't be opened. What do I do?
 
@@ -106,6 +116,8 @@ OpenKara also keeps a rolling log file you can attach:
 `<date>` is the rotation day (for example `2026-07-25`); the debug info above also prints the exact path.
 
 ## Need more detail?
+
+<!-- nav: more More -->
 
 - [Project README](https://github.com/thedavidweng/OpenKara/blob/main/README.md)
 - [Architecture contracts](https://github.com/thedavidweng/OpenKara/blob/main/docs/references/contracts/)
