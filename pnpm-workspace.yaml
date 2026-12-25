@@ -1,37 +1,13 @@
 overrides:
-  esbuild: 0.28.2
-  undici: ">=7.29.1 <8.0.0"
   nanoid: ">=3.3.17"
   postcss: ">=8.5.23"
-  toml: ">=5.0.1"
-  vite@*: "catalog:"
-  vitest@*: "catalog:"
 
 auditConfig:
   # picomatch <=4.0.7 ReDoS (GHSA-fc5q-39xc-vjpf) has no patched release yet.
-  # picomatch is dev-only (fdir, tinyglobby, vitest) and never sees untrusted
+  # picomatch is dev-only (fdir, tinyglobby) and never sees untrusted
   # globs. Remove this entry once a fixed version ships.
   ignoreGhsas:
     - GHSA-fc5q-39xc-vjpf
 
-onlyBuiltDependencies:
-  - esbuild
-
-allowBuilds:
-  esbuild: true
-
 # Keep the lockfile readable by GitHub dependency graph.
 pmOnFail: ignore
-
-catalog:
-  vite: npm:@voidzero-dev/vite-plus-core@8.4.2000
-  vitest: 5.1.2
-  vite-plus: 1.11.0
-
-peerDependencyRules:
-  allowAny:
-    - vite
-    - vitest
-  allowedVersions:
-    vite: "*"
-    vitest: "*"
