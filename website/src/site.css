@@ -166,12 +166,11 @@ main:focus {
   cursor: pointer;
 }
 
-.button,
-.demo-toggle {
+.button {
   transition: transform 120ms ease-out;
 }
 
-:is(.button, .icon-button, .demo-toggle):active {
+:is(.button, .icon-button):active {
   transform: scale(0.97);
 }
 
@@ -503,25 +502,6 @@ main:focus {
   width: auto;
   height: auto;
   overflow: visible;
-}
-
-.demo-toggle {
-  position: absolute;
-  z-index: 1;
-  top: clamp(40px, 5vw, 56px);
-  right: 12px;
-  width: 44px;
-  height: 44px;
-  padding: 0;
-  border: 0;
-  border-radius: 999px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: var(--text);
-  color: var(--bg);
-  box-shadow: 0 2px 10px rgb(0 0 0 / 0.3);
-  cursor: pointer;
 }
 
 .feature {
