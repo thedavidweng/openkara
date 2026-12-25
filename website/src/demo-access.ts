@@ -67,7 +67,13 @@ const ROLES: Record<string, string> = {
 };
 
 /** Roles whose arrow keys move between items, of which Tab reaches one. */
-const ONE_TAB_STOP = new Set(["radio", "tab", "option", "treeitem"]);
+const ONE_TAB_STOP = new Set([
+  "radio",
+  "tab",
+  "option",
+  "treeitem",
+  "listitem",
+]);
 const CHECKED = new Set([
   "checkbox",
   "radio",
@@ -76,21 +82,16 @@ const CHECKED = new Set([
   "menuitemradio",
 ]);
 const SELECTED = new Set(["tab", "option", "row", "treeitem", "gridcell"]);
-const RANGED = new Set([
-  "slider",
-  "progressbar",
-  "meter",
-  "spinbutton",
-  "separator",
-]);
+const RANGED = new Set(["slider", "progressbar", "meter", "spinbutton"]);
 
-function attributes(node: AppNode, role: string) {
+const isOriented = (node: AppNode) =>
+  node.states?.some((state) => ["vertical", "horizontal"].includes(state));
+
+function attributes(node: AppNode, role: string, appWidth: number) {
   const states = new Set(node.states);
   const text = role === "textbox" || role === "combobox";
   const flag = (on: boolean) => (on ? "true" : undefined);
-  const checked = states.has("mixed")
-    ? "mixed"
-    : String(states.has("checked"));
+  const checked = states.has("mixed") ? "mixed" : String(states.has("checked"));
   return {
     role: role === "textbox" && states.has("search") ? "searchbox" : role,
     // A button that shows a choice reads as its name and the choice.
@@ -123,16 +124,22 @@ function attributes(node: AppNode, role: string) {
     "aria-level": node.level?.toString(),
     "aria-posinset": node.posInSet?.toString(),
     "aria-setsize": node.posInSet && node.setSize?.toString(),
-    "aria-orientation": states.has("vertical")
-      ? "vertical"
-      : states.has("horizontal")
-        ? "horizontal"
-        : undefined,
+    // ARIA has no orientation for groups.
+    "aria-orientation":
+      role === "group"
+        ? undefined
+        : ["vertical", "horizontal"].find((state) => states.has(state)),
     ...(RANGED.has(role) && {
       "aria-valuemin": node.min?.toString(),
       "aria-valuemax": node.max?.toString(),
       "aria-valuenow": node.now?.toString(),
       "aria-valuetext": node.value,
+    }),
+    // MyGo reports no range for a splitter: it is as far across as it stands.
+    ...(role === "separator" && {
+      "aria-valuenow": Math.round(
+        ((node.bounds.x + node.bounds.width) / appWidth) * 100,
+      ).toString(),
     }),
     placeholder: text ? node.placeholder : undefined,
   };
@@ -155,22 +162,16 @@ export function mirrorApp(
   let following = false;
 
   const idOf = (event: Event) => ids.get(event.target as HTMLElement);
-  root.addEventListener(
-    "focusin",
-    (event) => {
-      const id = idOf(event);
-      if (id && !following) act(++seq, id, "focus");
-    }
-  );
+  root.addEventListener("focusin", (event) => {
+    const id = idOf(event);
+    if (id && !following) act(++seq, id, "focus");
+  });
   // Assistive technology presses elements with clicks; the pointer's own go to
   // the canvas.
-  root.addEventListener(
-    "click",
-    (event) => {
-      const id = idOf(event);
-      if (id) act(++seq, id, "press");
-    }
-  );
+  root.addEventListener("click", (event) => {
+    const id = idOf(event);
+    if (id) act(++seq, id, "press");
+  });
 
   const update = (tree: AppTree, treeSeq: number) => {
     const inside = root.contains(document.activeElement);
@@ -181,7 +182,7 @@ export function mirrorApp(
       elements.delete(id);
     }
     const next = new Map<HTMLElement, ChildNode | null>();
-    const stops = new Set<string>();
+    const groups = new Map<string, AppNode[]>();
     for (const node of tree.nodes) {
       const role = ROLES[node.role] ?? node.role;
       const tag =
@@ -210,7 +211,9 @@ export function mirrorApp(
         if (element.textContent !== (node.label ?? ""))
           element.textContent = node.label ?? "";
       }
-      for (const [name, value] of Object.entries(attributes(node, role))) {
+      for (const [name, value] of Object.entries(
+        attributes(node, role, root.offsetWidth),
+      )) {
         if (role === "" && name === "aria-label") continue;
         if (!value) element.removeAttribute(name);
         else if (element.getAttribute(name) !== value)
@@ -227,12 +230,12 @@ export function mirrorApp(
       }
 
       if (node.states?.includes("focusable")) {
-        const group = ONE_TAB_STOP.has(role) && node.parent;
-        const chosen = node.states.some((state) =>
-          ["checked", "selected"].includes(state),
-        );
-        element.tabIndex = !group || chosen || !stops.has(group) ? 0 : -1;
-        if (group) stops.add(group);
+        const grouped =
+          ONE_TAB_STOP.has(role) ||
+          (parent?.role === "group" && isOriented(parent));
+        element.tabIndex = grouped || role === "list" ? -1 : 0;
+        if (grouped)
+          groups.set(parent!.id, [...(groups.get(parent!.id) ?? []), node]);
       } else {
         element.removeAttribute("tabindex");
       }
@@ -243,6 +246,17 @@ export function mirrorApp(
       style.top = `${y - (parent?.bounds.y ?? 0)}px`;
       style.width = `${width}px`;
       style.height = `${height}px`;
+    }
+
+    for (const items of groups.values()) {
+      const stop =
+        items.find((node) => node.id === tree.focus) ??
+        items.find((node) => node.current) ??
+        items.find((node) =>
+          node.states?.some((state) => ["checked", "selected"].includes(state)),
+        ) ??
+        items[0];
+      elements.get(stop.id)!.tabIndex = 0;
     }
 
     // The app moved the focus, as into a dialog it opened. A tree from before
