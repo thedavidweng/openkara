@@ -5,6 +5,53 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [0.29.0](https://github.com/thedavidweng/openkara/compare/v0.28.2...v0.29.0) (2026-12-25)
+
+
+### Features
+
+* **lyrics:** add karaoke, line-by-line, and audience lyric video styles ([#921](https://github.com/thedavidweng/openkara/issues/921)) ([309b856](https://github.com/thedavidweng/openkara/commit/309b856be13ac54a2f68cb866ea3e8b476e02472))
+* **lyrics:** show duets, intros and interludes as they are sung ([#901](https://github.com/thedavidweng/openkara/issues/901)) ([01c80a3](https://github.com/thedavidweng/openkara/commit/01c80a323e302ed4ad7528125fdb0ea164e42f25))
+* **phone:** add visually hidden panel h1 landmarks and split mic live regions ([#905](https://github.com/thedavidweng/openkara/issues/905)) ([9ee981e](https://github.com/thedavidweng/openkara/commit/9ee981eef500fbd37316a67b6458515dd012dbc9))
+* **phone:** adjust the microphone from the player bar and show pronunciation ([#922](https://github.com/thedavidweng/openkara/issues/922)) ([560a9e8](https://github.com/thedavidweng/openkara/commit/560a9e8022194cb3ff52a462ae034ab2186ce74d))
+* **phone:** give each singing phone its own volume ([#926](https://github.com/thedavidweng/openkara/issues/926)) ([70fd971](https://github.com/thedavidweng/openkara/commit/70fd971cf7190939bded043cae4be5e4b06daee4))
+* **phone:** let four phones sing at once ([#925](https://github.com/thedavidweng/openkara/issues/925)) ([e10739d](https://github.com/thedavidweng/openkara/commit/e10739daac8a75d75c1e89d93a0cb72dc02ce790))
+* **phone:** let the host choose guest sources and microphone access ([#918](https://github.com/thedavidweng/openkara/issues/918)) ([1148474](https://github.com/thedavidweng/openkara/commit/1148474b445163fa7c265c0613d442313da73b52))
+* **phone:** request online songs and prepare them before queueing ([#915](https://github.com/thedavidweng/openkara/issues/915)) ([ba4bf79](https://github.com/thedavidweng/openkara/commit/ba4bf79f60305e949a0a17ae42a70b39c15454fe))
+* **phone:** word-by-word lyrics, drag to reorder, and a mini player ([#914](https://github.com/thedavidweng/openkara/issues/914)) ([3aaed6d](https://github.com/thedavidweng/openkara/commit/3aaed6da82ff4067fc7315b32f63fa6e130b59e9))
+* **player:** change the volume by scrolling over it ([#927](https://github.com/thedavidweng/openkara/issues/927)) ([9b6c86a](https://github.com/thedavidweng/openkara/commit/9b6c86a7707fb4a4c90a8d0d28369bcdd8112865))
+* **settings:** fit phone pairing in the window and offer a new QR code ([#913](https://github.com/thedavidweng/openkara/issues/913)) ([9b97986](https://github.com/thedavidweng/openkara/commit/9b979861616253a6284bc8640653889cab0166c2))
+* **sources:** add registries from GitHub repositories and from this computer ([#929](https://github.com/thedavidweng/openkara/issues/929)) ([8cac3db](https://github.com/thedavidweng/openkara/commit/8cac3dbd4f2eb786e87d995688090c1acd07c29c))
+* **sources:** browse, like and sing songs from an online source in one place ([#900](https://github.com/thedavidweng/openkara/issues/900)) ([373d8cc](https://github.com/thedavidweng/openkara/commit/373d8ccb6c68ece7543db413edac924d19eb3904))
+* **sources:** download songs and sing them offline ([#910](https://github.com/thedavidweng/openkara/issues/910)) ([f0de570](https://github.com/thedavidweng/openkara/commit/f0de57091d10818933be079924344dee1f119fe0))
+* **sources:** finish a QR sign-in in the browser ([#904](https://github.com/thedavidweng/openkara/issues/904)) ([ac48d69](https://github.com/thedavidweng/openkara/commit/ac48d6935f2519ea85fe0765ae98c155f11de1b9))
+* **sources:** list community sources from GitHub ([#932](https://github.com/thedavidweng/openkara/issues/932)) ([d8b678f](https://github.com/thedavidweng/openkara/commit/d8b678f6795c2fe1daddf500cead915f5f634db7))
+* **stage:** return from the lyrics to the source page ([#902](https://github.com/thedavidweng/openkara/issues/902)) ([68e7def](https://github.com/thedavidweng/openkara/commit/68e7def0f08cf61aa7c462fe72f8588442b28537))
+* **updates:** check for and install updates from Settings ([#933](https://github.com/thedavidweng/openkara/issues/933)) ([8198f81](https://github.com/thedavidweng/openkara/commit/8198f81189ee136af0e6230bcff3704382d6d52f))
+
+
+### Bug Fixes
+
+* **audio:** end microphone howling ([#924](https://github.com/thedavidweng/openkara/issues/924)) ([ef3be1e](https://github.com/thedavidweng/openkara/commit/ef3be1e25012c6affb2d2f6a8b6ddaff2785f808))
+* **audio:** play streamed MP3s past their first moment ([#930](https://github.com/thedavidweng/openkara/issues/930)) ([95ab2f1](https://github.com/thedavidweng/openkara/commit/95ab2f1cb3e9506cd8d9069b20fb625f2e71f3d4))
+* **catalog:** let the service decide on offline downloads ([#911](https://github.com/thedavidweng/openkara/issues/911)) ([f2f5df1](https://github.com/thedavidweng/openkara/commit/f2f5df171149c279a87e12499ce7c3548c14896b))
+* **library:** read GBK song tags and lyrics files ([#928](https://github.com/thedavidweng/openkara/issues/928)) ([6575d00](https://github.com/thedavidweng/openkara/commit/6575d00bccc60c406817a9ccc5ce71212aa32433))
+* **lyrics:** keep syllables of a word together and label singers only when they change ([#899](https://github.com/thedavidweng/openkara/issues/899)) ([5db8470](https://github.com/thedavidweng/openkara/commit/5db84701b85fa10181054921078dff041b43a0aa))
+* **phone:** cut the phone microphone's delay and raise its level ([#923](https://github.com/thedavidweng/openkara/issues/923)) ([c366cb2](https://github.com/thedavidweng/openkara/commit/c366cb2d2316ea135a5ff2d11bb474d9104bd764))
+* **phone:** show focus in high-contrast mode and outline code cells ([#908](https://github.com/thedavidweng/openkara/issues/908)) ([3f28792](https://github.com/thedavidweng/openkara/commit/3f28792f5e8edd32fc9dbc1d6db9b3eb074817fe))
+* **phone:** show the cover of a playing online song ([#919](https://github.com/thedavidweng/openkara/issues/919)) ([d8fc31c](https://github.com/thedavidweng/openkara/commit/d8fc31c05041c905d8f62b37b5447a7a37eb3d1c))
+* **phone:** support keyboard and screen readers in seeking and focus mode ([#907](https://github.com/thedavidweng/openkara/issues/907)) ([1340fc2](https://github.com/thedavidweng/openkara/commit/1340fc2aa7dee41d05794955e5a1a528da96d58b))
+* **settings:** name the source registry that failed to refresh ([#903](https://github.com/thedavidweng/openkara/issues/903)) ([39baf46](https://github.com/thedavidweng/openkara/commit/39baf463734c6a2dd5d9688f67fbee3dfd00ab2a))
+* **sourcehost:** validate archive manifest origins and capabilities ([#906](https://github.com/thedavidweng/openkara/issues/906)) ([7c3d186](https://github.com/thedavidweng/openkara/commit/7c3d186abb742f3662597754da2f521e969dc59c))
+* **sources:** make online sources work without manual steps ([#897](https://github.com/thedavidweng/openkara/issues/897)) ([76f2b55](https://github.com/thedavidweng/openkara/commit/76f2b551d05798cb9b7598c1ce0f31a232f19de4))
+* **ui:** update the sidebar sync status in place ([#920](https://github.com/thedavidweng/openkara/issues/920)) ([367036d](https://github.com/thedavidweng/openkara/commit/367036d83ed2a5704c1c4006115b2c739f9ac4b6))
+* **website:** load the demo's sample library again ([#912](https://github.com/thedavidweng/openkara/issues/912)) ([f872589](https://github.com/thedavidweng/openkara/commit/f872589661f206bb630ecf62cb5fa35204af9324))
+
+
+### Performance
+
+* **songsearch:** reuse the folding chain across searches ([#909](https://github.com/thedavidweng/openkara/issues/909)) ([4453d25](https://github.com/thedavidweng/openkara/commit/4453d254e660d195274270b62dada4996c5cf783))
+
 ## [0.28.2](https://github.com/thedavidweng/openkara/compare/v0.28.1...v0.28.2) (2026-12-22)
 
 
