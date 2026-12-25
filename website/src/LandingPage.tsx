@@ -22,6 +22,7 @@ const COPY = {
     source: "View source",
     send: "Send download link to computer",
     copied: "Link copied",
+    copyFailed: "Copy this download link",
     platforms: "For macOS, Windows, and Linux",
     upgrade: "Upgrade guide",
     demo: "App demo",
@@ -74,6 +75,7 @@ const COPY = {
     source: "查看源代码",
     send: "把下载链接发到电脑",
     copied: "链接已复制",
+    copyFailed: "请复制这个下载链接",
     platforms: "支持 macOS、Windows 和 Linux",
     upgrade: "升级指南",
     demo: "应用演示",
@@ -116,15 +118,24 @@ function Phrases({ of }: { of: readonly string[] }) {
 /** OpenKara runs on computers, so phones hand the link over instead. */
 function DownloadButton({ copy }: { copy: Copy }) {
   const [copied, setCopied] = useState(false);
+  const [failed, setFailed] = useState(false);
   const send = async () => {
+    setFailed(false);
     if ("share" in navigator) {
-      // Rejects when the visitor closes the share sheet.
-      await navigator
-        .share({ title: "OpenKara", url: RELEASES_URL })
-        .catch(() => {});
+      try {
+        await navigator.share({ title: "OpenKara", url: RELEASES_URL });
+      } catch (error) {
+        // Closing the share sheet is not a failure.
+        if (!(error instanceof DOMException && error.name === "AbortError"))
+          setFailed(true);
+      }
     } else {
-      await (navigator as Navigator).clipboard.writeText(RELEASES_URL);
-      setCopied(true);
+      try {
+        await (navigator as Navigator).clipboard.writeText(RELEASES_URL);
+        setCopied(true);
+      } catch {
+        setFailed(true);
+      }
     }
   };
   return (
@@ -133,14 +144,21 @@ function DownloadButton({ copy }: { copy: Copy }) {
         <Download size={18} aria-hidden="true" />
         {copy.download}
       </a>
-      <button
-        type="button"
-        className="button button-primary on-phone"
-        onClick={send}
-      >
-        <Share size={18} aria-hidden="true" />
-        <span aria-live="polite">{copied ? copy.copied : copy.send}</span>
-      </button>
+      {failed ? (
+        <a className="button button-primary on-phone" href={RELEASES_URL}>
+          <Download size={18} aria-hidden="true" />
+          <span aria-live="polite">{copy.copyFailed}</span>
+        </a>
+      ) : (
+        <button
+          type="button"
+          className="button button-primary on-phone"
+          onClick={send}
+        >
+          <Share size={18} aria-hidden="true" />
+          <span aria-live="polite">{copied ? copy.copied : copy.send}</span>
+        </button>
+      )}
     </>
   );
 }

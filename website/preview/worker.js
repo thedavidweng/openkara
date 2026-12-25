@@ -149,7 +149,7 @@ class FakeCanvas extends FakeElement {
 
   getContext(type, options) {
     if (type === "webgl2") {
-      this.target = view.canvases[windows.length];
+      this.target = view.canvases[windows.length] ?? this.target;
       windows.push({ canvas: this, textarea });
       postMessage({ type: "windows", count: windows.length });
     }

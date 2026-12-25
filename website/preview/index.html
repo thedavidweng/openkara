@@ -19,12 +19,13 @@
   </head>
   <body>
     <canvas></canvas>
+    <canvas hidden></canvas>
     <!-- The demo alone at the window's size, for shooting the posters
          (scripts/website-posters.mjs). The site runs it through src/demo.ts. -->
     <script>
-      const canvas = document
-        .querySelector("canvas")
-        .transferControlToOffscreen();
+      const canvases = [...document.querySelectorAll("canvas")].map((canvas) =>
+        canvas.transferControlToOffscreen(),
+      );
       const worker = new Worker("worker.js" + location.search);
       worker.onmessage = ({ data }) => {
         if (data.type.startsWith("openkara-preview-"))
@@ -58,13 +59,13 @@
       worker.postMessage(
         {
           type: "init",
-          canvases: [canvas],
+          canvases,
           width: innerWidth,
           height: innerHeight,
           scale: devicePixelRatio,
           reducedMotion: false,
         },
-        [canvas],
+        canvases,
       );
     </script>
   </body>

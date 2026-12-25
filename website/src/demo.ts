@@ -19,6 +19,7 @@ export const demoSupported =
 
 export interface Demo {
   setPlaying(playing: boolean): void;
+  engage(): void;
   stop(): void;
 }
 
@@ -91,6 +92,10 @@ export function startDemo({
   );
   const listeners = new AbortController();
   const { signal } = listeners;
+  let engageDemo = () => {
+    keyboard.focus({ preventScroll: true });
+    onEngaged();
+  };
 
   const stop = () => {
     listeners.abort();
@@ -168,7 +173,12 @@ export function startDemo({
     // it back when the pointer leaves, so the demo never traps scrolling.
     const wheel = (event: WheelEvent) => {
       event.preventDefault();
-      send("canvas", "wheel", { ...pick(event, WHEEL), ...position(event) });
+      send("canvas", "wheel", {
+        ...pick(event, WHEEL),
+        // MyGo uses wheelDeltaY to tell a mouse notch from precise scrolling.
+        wheelDeltaY: (event as WheelEvent & { wheelDeltaY?: number }).wheelDeltaY,
+        ...position(event),
+      });
     };
     // Safari does not tell which pointer a click came from.
     let touch = false;
@@ -176,6 +186,7 @@ export function startDemo({
       keyboard.focus({ preventScroll: true });
       onEngaged();
     };
+    engageDemo = engage;
 
     for (const type of [
       "pointermove",
@@ -290,6 +301,7 @@ export function startDemo({
   return {
     setPlaying: (playing) =>
       worker.postMessage({ type: playing ? "play" : "pause" }),
+    engage: () => engageDemo(),
     stop,
   };
 }

@@ -46,6 +46,15 @@ export const SITE_CHROME = {
   },
 } as const;
 
+/** Private mode and a full quota make localStorage throw; the choice still applies for this visit. */
+function remember(key: string, value: string) {
+  try {
+    localStorage.setItem(key, value);
+  } catch {
+    // The page works without remembering the choice.
+  }
+}
+
 /**
  * The page's theme: the visitor's last choice, else the system's. The inline
  * script in each page's head sets the same one before the first paint.
@@ -62,7 +71,7 @@ export function useSiteTheme() {
   }, [theme]);
   const toggleTheme = () => {
     const next = theme === "dark" ? "light" : "dark";
-    localStorage.setItem("openkara-site-theme", next);
+    remember("openkara-site-theme", next);
     setTheme(next);
   };
   return { theme, toggleTheme };
@@ -73,6 +82,6 @@ export function useDocumentLanguage(language: SiteLanguage, title: string) {
   useLayoutEffect(() => {
     document.documentElement.lang = language;
     document.title = title;
-    localStorage.setItem("openkara-site-language", language);
+    remember("openkara-site-language", language);
   }, [language, title]);
 }

@@ -69,9 +69,12 @@ async function open(name, viewport, deviceScaleFactor, query = "") {
 
 /** Takes a screenshot once that part stands still and differs from before. */
 async function settled(page, clip, before) {
+  const deadline = Date.now() + 60_000;
   for (let last; ;) {
     const png = await page.screenshot({ clip });
     if (last?.equals(png) && !before?.equals(png)) return png;
+    if (Date.now() > deadline)
+      throw new Error("poster did not settle within 60 seconds");
     last = png;
     // Longer than the lyrics show their scroll bar after moving.
     await page.waitForTimeout(1500);

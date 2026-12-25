@@ -16,12 +16,14 @@ const COPY = {
       "OpenKara showing the synced lyrics of One Last Kiss with romanization, above the playback controls",
     pause: "Pause demo",
     play: "Play demo",
+    enter: "Use the demo",
   },
   "zh-CN": {
     posterAlt:
       "OpenKara 正在显示《One Last Kiss》的同步歌词和罗马音，下方是播放控制",
     pause: "暂停演示",
     play: "播放演示",
+    enter: "使用演示",
   },
 } as const;
 
@@ -113,7 +115,13 @@ export function AppPreview({
     return () => observer.disconnect();
   }, []);
 
-  useEffect(() => demo?.setPlaying(playing), [demo, playing]);
+  useEffect(() => {
+    if (!demo) return;
+    // Leaving view pauses even when the page already considers the demo paused,
+    // because the visitor may have started playback inside the app.
+    if (!visible) demo.setPlaying(false);
+    else demo.setPlaying(playing);
+  }, [demo, playing, visible]);
 
   const showsPause = demo ? playing : wanted && choice === "play";
   const { width, height } = DEMO_LAYOUTS[layout];
@@ -128,6 +136,15 @@ export function AppPreview({
         height={height}
         fetchPriority="high"
       />
+      {demo && !failed ? (
+        <button
+          type="button"
+          className="demo-enter"
+          onClick={() => demo.engage()}
+        >
+          {copy.enter}
+        </button>
+      ) : null}
       {/* The app has its own controls once the visitor uses it. */}
       {failed || engaged ? null : (
         <button

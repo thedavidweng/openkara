@@ -479,6 +479,32 @@ main:focus {
   font-size: 16px;
 }
 
+.demo-enter {
+  position: absolute;
+  z-index: 2;
+  left: 12px;
+  bottom: 12px;
+  min-height: 44px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--text);
+  color: var(--bg);
+  cursor: pointer;
+  /* Reachable by keyboard, and shown once it has focus. */
+  clip-path: inset(50%);
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+}
+
+.demo-enter:focus-visible {
+  clip-path: none;
+  width: auto;
+  height: auto;
+  overflow: visible;
+}
+
 .demo-toggle {
   position: absolute;
   z-index: 1;

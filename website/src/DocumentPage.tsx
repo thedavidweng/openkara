@@ -1,5 +1,5 @@
 import { ChevronDown } from "lucide-react";
-import { useEffect, useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 import faqEn from "../faq.md?raw";
 import privacyEn from "../privacy.md?raw";
 import termsEn from "../terms.md?raw";
@@ -47,6 +47,21 @@ function FaqSection({
   language: SiteLanguage;
 }) {
   const id = section.nav?.id;
+  const [upgradeOpen, setUpgradeOpen] = useState(
+    () => id === "upgrade" && location.hash === "#upgrade",
+  );
+  useEffect(() => {
+    if (id !== "upgrade") return;
+    const open = () => {
+      if (location.hash === "#upgrade") setUpgradeOpen(true);
+    };
+    addEventListener("hashchange", open);
+    addEventListener("openkara-upgrade", open);
+    return () => {
+      removeEventListener("hashchange", open);
+      removeEventListener("openkara-upgrade", open);
+    };
+  }, [id]);
   // The upgrade guide is one procedure, not a list of questions.
   const items =
     id === "upgrade"
@@ -66,9 +81,12 @@ function FaqSection({
             <details
               key={question}
               open={
+                id === "upgrade" ? upgradeOpen : id === "start" && index === 0
+              }
+              onToggle={
                 id === "upgrade"
-                  ? location.hash === "#upgrade"
-                  : id === "start" && index === 0
+                  ? (event) => setUpgradeOpen(event.currentTarget.open)
+                  : undefined
               }
             >
               <summary>
@@ -123,7 +141,14 @@ export function DocumentPage({ language, slug }: DocumentRoute) {
             <nav aria-label={COPY[language].topics}>
               {sections.map(({ nav }) =>
                 nav ? (
-                  <a href={`#${nav.id}`} key={nav.id}>
+                  <a
+                    href={`#${nav.id}`}
+                    key={nav.id}
+                    onClick={() => {
+                      if (nav.id === "upgrade")
+                        dispatchEvent(new Event("openkara-upgrade"));
+                    }}
+                  >
                     {nav.label}
                   </a>
                 ) : null,
