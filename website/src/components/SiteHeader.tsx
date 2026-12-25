@@ -1,64 +1,60 @@
 import { Moon, Sun } from "lucide-react";
-import type { ReactNode } from "react";
-import { withBase, type SiteLanguage } from "../document-route";
-import { SITE_CHROME, type SiteTheme } from "../site-locale";
-
-export type { SiteTheme };
-
-interface SiteHeaderProps {
-  brandHref: string;
-  brandAriaLabel?: string;
-  navLabel: string;
-  language: SiteLanguage;
-  theme: SiteTheme;
-  onToggleTheme: () => void;
-  center?: ReactNode;
-  languageControl: ReactNode;
-  action?: ReactNode;
-}
+import { documentHref, withBase, type SiteLanguage } from "../document-route";
+import { RELEASES_URL, SITE_CHROME, type SiteTheme } from "../site-locale";
+import { Brand } from "./Brand";
+import { LanguageSwitcher, type LanguageSwitch } from "./LanguageSwitcher";
 
 export function SiteHeader({
-  brandHref,
-  brandAriaLabel,
-  navLabel,
   language,
+  languageSwitch,
   theme,
   onToggleTheme,
-  center,
-  languageControl,
-  action,
-}: SiteHeaderProps) {
+  currentPage,
+}: {
+  language: SiteLanguage;
+  languageSwitch: LanguageSwitch;
+  theme: SiteTheme;
+  onToggleTheme: () => void;
+  currentPage?: "faq";
+}) {
   const chrome = SITE_CHROME[language];
   const themeLabel = theme === "dark" ? chrome.themeLight : chrome.themeDark;
 
   return (
     <header className="site-header">
-      <nav className="site-nav" aria-label={navLabel}>
-        <a
-          className="brand"
-          href={brandHref}
-          aria-label={brandAriaLabel ?? chrome.homeLink}
-        >
-          <img src={withBase("/img/openkara-app-icon.png")} alt="" />
-          <span>OpenKara</span>
-        </a>
-        {center}
+      <a className="skip-link button button-primary" href="#main-content">
+        {chrome.skipToMain}
+      </a>
+      <nav className="site-nav container" aria-label={chrome.navigation}>
+        <Brand language={language} />
+        <div className="nav-links">
+          <a href={withBase("/#features")}>{chrome.features}</a>
+          <a href={withBase("/#workflow")}>{chrome.workflow}</a>
+          <a
+            href={documentHref(language, "faq")}
+            aria-current={currentPage === "faq" ? "page" : undefined}
+          >
+            {chrome.faq}
+          </a>
+        </div>
         <div className="nav-actions">
-          {languageControl}
+          <LanguageSwitcher language={language} to={languageSwitch} />
           <button
-            className="icon-button theme-button"
+            className="icon-button"
             type="button"
             onClick={onToggleTheme}
             aria-label={themeLabel}
             title={themeLabel}
           >
             {theme === "dark" ? (
-              <Moon size={17} aria-hidden="true" />
+              <Moon size={20} aria-hidden="true" />
             ) : (
-              <Sun size={17} aria-hidden="true" />
+              <Sun size={20} aria-hidden="true" />
             )}
           </button>
-          {action}
+          <a className="button button-primary button-small" href={RELEASES_URL}>
+            {chrome.download}
+          </a>
         </div>
       </nav>
     </header>

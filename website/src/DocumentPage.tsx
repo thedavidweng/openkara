@@ -1,30 +1,21 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { ChevronDown } from "lucide-react";
+import { useEffect, useMemo } from "react";
 import faqEn from "../faq.md?raw";
 import privacyEn from "../privacy.md?raw";
 import termsEn from "../terms.md?raw";
 import faqZh from "../zh/faq.md?raw";
 import privacyZh from "../zh/privacy.md?raw";
 import termsZh from "../zh/terms.md?raw";
-import { Breadcrumb } from "./components/Breadcrumb";
-import { LanguageSwitcher } from "./components/LanguageSwitcher";
+import { SiteFooter } from "./components/SiteFooter";
 import { SiteHeader } from "./components/SiteHeader";
-import { SkipLink } from "./components/SkipLink";
 import {
   documentHref,
-  withBase,
   type DocumentRoute,
   type DocumentSlug,
   type SiteLanguage,
 } from "./document-route";
-import { SITE_CHROME, syncDocumentMeta, type SiteTheme } from "./site-locale";
-
-type Theme = SiteTheme;
-
-type MarkdownBlock =
-  | { type: "heading"; level: 1 | 2 | 3; value: string }
-  | { type: "paragraph"; value: string }
-  | { type: "list"; values: string[] }
-  | { type: "code"; value: string };
+import { Blocks, parseMarkdown, type Block, type Section } from "./markdown";
+import { useDocumentLanguage, useSiteTheme } from "./site-locale";
 
 const CONTENT: Record<DocumentSlug, Record<SiteLanguage, string>> = {
   faq: { en: faqEn, "zh-CN": faqZh },
@@ -32,228 +23,135 @@ const CONTENT: Record<DocumentSlug, Record<SiteLanguage, string>> = {
   terms: { en: termsEn, "zh-CN": termsZh },
 };
 
-const LABELS: Record<DocumentSlug, Record<SiteLanguage, string>> = {
-  faq: { en: "FAQ", "zh-CN": "常见问题" },
-  privacy: { en: "Privacy Policy", "zh-CN": "隐私政策" },
-  terms: { en: "Terms of Service", "zh-CN": "服务条款" },
-};
+const COPY = {
+  en: { topics: "Topics", upgradeSteps: "Upgrade steps" },
+  "zh-CN": { topics: "问题分类", upgradeSteps: "升级步骤" },
+} as const;
 
-function parseMarkdown(markdown: string): MarkdownBlock[] {
-  const source = markdown.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n/, "").trim();
-  const blocks: MarkdownBlock[] = [];
-  const paragraph: string[] = [];
-  const list: string[] = [];
-  let code: string[] | null = null;
-
-  const flushParagraph = () => {
-    if (paragraph.length > 0) {
-      blocks.push({ type: "paragraph", value: paragraph.join(" ") });
-      paragraph.length = 0;
-    }
-  };
-
-  const flushList = () => {
-    if (list.length > 0) {
-      blocks.push({ type: "list", values: [...list] });
-      list.length = 0;
-    }
-  };
-
-  for (const line of source.split(/\r?\n/)) {
-    if (line.startsWith("```")) {
-      flushParagraph();
-      flushList();
-      if (code) {
-        blocks.push({ type: "code", value: code.join("\n") });
-        code = null;
-      } else {
-        code = [];
-      }
-      continue;
-    }
-
-    if (code) {
-      code.push(line);
-      continue;
-    }
-
-    const heading = /^(#{1,3})\s+(.+)$/.exec(line);
-    if (heading) {
-      flushParagraph();
-      flushList();
-      blocks.push({
-        type: "heading",
-        level: heading[1].length as 1 | 2 | 3,
-        value: heading[2],
-      });
-      continue;
-    }
-
-    const listItem = /^-\s+(.+)$/.exec(line);
-    if (listItem) {
-      flushParagraph();
-      list.push(listItem[1]);
-      continue;
-    }
-
-    if (line.trim() === "") {
-      flushParagraph();
-      flushList();
-      continue;
-    }
-
-    flushList();
-    paragraph.push(line.trim());
+/** The questions of a section: each third-level heading with what follows it. */
+function questions(body: Block[]) {
+  const found: { question: string; answer: Block[] }[] = [];
+  for (const block of body) {
+    if (block.type === "heading") {
+      found.push({ question: block.value, answer: [] });
+    } else found.at(-1)?.answer.push(block);
   }
-
-  flushParagraph();
-  flushList();
-
-  return blocks;
+  return found;
 }
 
-function normalizeInternalHref(href: string) {
-  if (href.startsWith("/") && !href.endsWith("/") && !href.includes(".")) {
-    return `${href}/`;
-  }
+function FaqSection({
+  section,
+  language,
+}: {
+  section: Section;
+  language: SiteLanguage;
+}) {
+  const id = section.nav?.id;
+  // The upgrade guide is one procedure, not a list of questions.
+  const items =
+    id === "upgrade"
+      ? [{ question: COPY[language].upgradeSteps, answer: section.body }]
+      : questions(section.body);
 
-  return href;
-}
-
-function renderInline(value: string): ReactNode[] {
-  return value
-    .split(/(\[[^\]]+\]\([^)]*\)|\*\*[^*]+\*\*|`[^`]+`)/g)
-    .filter(Boolean)
-    .map((part, index) => {
-      const link = /^\[([^\]]+)\]\(([^)]*)\)$/.exec(part);
-      if (link) {
-        const normalized = normalizeInternalHref(link[2]);
-        const external = /^https?:\/\//.test(normalized);
-        // Internal root-relative hrefs must be prefixed with the Vite base
-        // (`/` in production) so document body links like
-        // [Privacy Policy](/privacy) stay on this host.
-        const href = external ? normalized : withBase(normalized);
-        return (
-          <a
-            href={href}
-            key={`link-${index}`}
-            rel={external ? "noreferrer" : undefined}
-            target={external ? "_blank" : undefined}
-          >
-            {link[1]}
-          </a>
-        );
-      }
-
-      if (part.startsWith("**") && part.endsWith("**")) {
-        return <strong key={`strong-${index}`}>{part.slice(2, -2)}</strong>;
-      }
-
-      if (part.startsWith("`") && part.endsWith("`")) {
-        return <code key={`code-${index}`}>{part.slice(1, -1)}</code>;
-      }
-
-      return part;
-    });
+  return (
+    <section id={id}>
+      <h2>{section.heading}</h2>
+      {items.length === 0 ? (
+        <div className="link-rows">
+          <Blocks of={section.body} />
+        </div>
+      ) : (
+        <div className="questions">
+          {items.map(({ question, answer }, index) => (
+            <details
+              key={question}
+              open={
+                id === "upgrade"
+                  ? location.hash === "#upgrade"
+                  : id === "start" && index === 0
+              }
+            >
+              <summary>
+                {question}
+                <ChevronDown size={20} aria-hidden="true" />
+              </summary>
+              <div className="prose">
+                <Blocks of={answer} />
+              </div>
+            </details>
+          ))}
+        </div>
+      )}
+    </section>
+  );
 }
 
 export function DocumentPage({ language, slug }: DocumentRoute) {
-  const [theme, setTheme] = useState<Theme>(() => {
-    const saved = localStorage.getItem("openkara-site-theme");
-    if (saved === "light" || saved === "dark") {
-      return saved;
-    }
-    return window.matchMedia("(prefers-color-scheme: dark)").matches
-      ? "dark"
-      : "light";
-  });
-  const label = LABELS[slug][language];
-  const chrome = SITE_CHROME[language];
-  const otherLanguage = language === "en" ? "zh-CN" : "en";
-  const blocks = parseMarkdown(CONTENT[slug][language]);
+  const { theme, toggleTheme } = useSiteTheme();
+  const { title, intro, sections } = useMemo(
+    () => parseMarkdown(CONTENT[slug][language]),
+    [language, slug],
+  );
+  useDocumentLanguage(language, `${title} | OpenKara`);
 
+  // The browser looked for the anchor before the page was rendered.
   useEffect(() => {
-    // Persist the language so the landing page picks it up on the next
-    // visit — a visitor who switches a doc page to Chinese should land on
-    // the Chinese home page next time, even if their browser is set to
-    // English.
-    syncDocumentMeta({
-      language,
-      theme,
-      title: `${label} | OpenKara`,
-    });
-  }, [label, language, theme]);
+    if (location.hash) {
+      document.getElementById(location.hash.slice(1))?.scrollIntoView();
+    }
+  }, []);
 
   return (
-    <div className="document-site">
-      <SkipLink language={language} />
+    <>
       <SiteHeader
-        brandHref={withBase("/")}
-        brandAriaLabel={chrome.homeLink}
-        navLabel={chrome.documentNavigation}
         language={language}
+        languageSwitch={{
+          href: documentHref(language === "en" ? "zh-CN" : "en", slug),
+        }}
         theme={theme}
-        onToggleTheme={() => setTheme(theme === "dark" ? "light" : "dark")}
-        center={
-          <a className="document-home-link" href={withBase("/")}>
-            {language === "en" ? "Back to home" : "返回首页"}
-          </a>
-        }
-        languageControl={
-          <LanguageSwitcher
-            language={language}
-            href={documentHref(otherLanguage, slug)}
-          />
-        }
+        onToggleTheme={toggleTheme}
+        currentPage={slug === "faq" ? "faq" : undefined}
       />
 
-      <main id="main-content" tabIndex={-1} className="document-main content-width">
-        <Breadcrumb
-          language={language}
-          items={[{ label: "OpenKara", href: withBase("/") }, { label }]}
-        />
-        <article className="document-content">
-          {blocks.map((block, index) => {
-            if (block.type === "heading") {
-              const Heading = `h${block.level}` as "h1" | "h2" | "h3";
-              return <Heading key={`heading-${index}`}>{block.value}</Heading>;
-            }
-
-            if (block.type === "list") {
-              return (
-                <ul key={`list-${index}`}>
-                  {block.values.map((item, itemIndex) => (
-                    <li key={`${item}-${itemIndex}`}>{renderInline(item)}</li>
-                  ))}
-                </ul>
-              );
-            }
-
-            if (block.type === "code") {
-              return (
-                <pre key={`code-${index}`}>
-                  <code>{block.value}</code>
-                </pre>
-              );
-            }
-
-            return (
-              <p key={`paragraph-${index}`}>{renderInline(block.value)}</p>
-            );
-          })}
-        </article>
+      <main id="main-content" tabIndex={-1} className="document container">
+        <div className="document-intro">
+          <h1>{title}</h1>
+          <Blocks of={intro} />
+        </div>
+        {slug === "faq" ? (
+          <div className="faq">
+            <nav aria-label={COPY[language].topics}>
+              {sections.map(({ nav }) =>
+                nav ? (
+                  <a href={`#${nav.id}`} key={nav.id}>
+                    {nav.label}
+                  </a>
+                ) : null,
+              )}
+            </nav>
+            <div className="faq-sections">
+              {sections.map((section) => (
+                <FaqSection
+                  key={section.heading}
+                  section={section}
+                  language={language}
+                />
+              ))}
+            </div>
+          </div>
+        ) : (
+          <article className="prose">
+            {sections.map((section) => (
+              <section key={section.heading}>
+                <h2>{section.heading}</h2>
+                <Blocks of={section.body} />
+              </section>
+            ))}
+          </article>
+        )}
       </main>
 
-      <footer className="document-footer content-width">
-        <a href={withBase("/")}>OpenKara</a>
-        <div>
-          <a href={documentHref(language, "faq")}>{LABELS.faq[language]}</a>
-          <a href={documentHref(language, "privacy")}>
-            {LABELS.privacy[language]}
-          </a>
-          <a href={documentHref(language, "terms")}>{LABELS.terms[language]}</a>
-        </div>
-      </footer>
-    </div>
+      <SiteFooter language={language} />
+    </>
   );
 }

@@ -9,6 +9,8 @@ description: OpenKara 常见问题解答。
 
 ## 从 0.23.1 或更早版本升级
 
+<!-- nav: upgrade 升级 -->
+
 从 Tauri 切换到 MyGo，只有应用需要手动升级一次，旧版应用内更新无法完成这一步。**新版打开旧曲库时会自动原地升级曲库**，无需手动转换或重新导入歌曲。可以直接安装[最新稳定版](https://github.com/thedavidweng/OpenKara/releases/latest)，不用逐版升级。如果页面仍是 0.23.1，或还没有适合你系统的安装包，请先等一等。
 
 ### 1. 先备份
@@ -39,6 +41,8 @@ description: OpenKara 常见问题解答。
 
 ## 入门
 
+<!-- nav: start 入门 -->
+
 ### OpenKara 是什么？
 
 OpenKara 是一款免费的开源桌面应用，把你已经拥有的音乐变成卡拉 OK。它在本地分离人声、跟着音乐同步显示歌词，所有处理都在你的电脑上完成。
@@ -53,6 +57,8 @@ macOS、Windows 和 Linux。
 
 ## 隐私和你的音乐
 
+<!-- nav: privacy 隐私 -->
+
 ### 它会把我的音乐上传到服务器吗？
 
 不会。OpenKara 在本地处理音频。它可能会联网查找歌词，但你的音乐文件始终留在你的电脑上。
@@ -66,6 +72,8 @@ macOS、Windows 和 Linux。
 能。你的卡拉 OK 曲库就是一个文件夹，可以拷到 U 盘、NAS 或者另一台电脑上直接打开用。
 
 ## 功能
+
+<!-- nav: features 功能 -->
 
 ### 歌词从哪里来？
 
@@ -84,6 +92,8 @@ OpenKara 会先在线查找时间同步歌词。也可以用音频文件里内�
 首次启动并创建曲库后，OpenKara 会在后台下载默认模型。更高质量的可选模型可以之后从设置里下载。
 
 ## 故障排除
+
+<!-- nav: trouble 故障排除 -->
 
 ### macOS 提示应用已损坏或者打不开，怎么办？
 
@@ -106,6 +116,8 @@ OpenKara 还会保留一个滚动日志文件，可以一并附上：
 `<date>` 是滚动日期（例如 `2026-07-25`）；上面的调试信息里也会打印确切路径。
 
 ## 想了解更多？
+
+<!-- nav: more 更多 -->
 
 - [项目 README](https://github.com/thedavidweng/OpenKara/blob/main/README_CN.md)
 - [架构契约](https://github.com/thedavidweng/OpenKara/blob/main/docs/references/contracts/)

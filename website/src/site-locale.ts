@@ -1,60 +1,78 @@
+import { useLayoutEffect, useState } from "react";
 import type { SiteLanguage } from "./document-route";
 
 export type SiteTheme = "dark" | "light";
 
+export const RELEASES_URL =
+  "https://github.com/thedavidweng/OpenKara/releases/latest";
+export const SOURCE_URL = "https://github.com/thedavidweng/OpenKara";
+
 export const SITE_CHROME = {
   en: {
-    landingTitle: "OpenKara | Your music, on your stage",
     skipToMain: "Skip to main content",
-    primaryNavigation: "Primary navigation",
-    documentNavigation: "Document navigation",
+    navigation: "Primary navigation",
     homeLink: "OpenKara home",
-    previewSection: "OpenKara preview",
-    breadcrumb: "Breadcrumb",
+    features: "Features",
+    workflow: "Workflow",
+    download: "Download",
     themeDark: "Switch to dark theme",
     themeLight: "Switch to light theme",
+    product: "Product",
+    legal: "Legal",
+    source: "Source code",
+    changelog: "Changelog",
+    license: "AGPL-3.0 License",
+    faq: "FAQ",
+    privacy: "Privacy Policy",
+    terms: "Terms of Service",
   },
   "zh-CN": {
-    landingTitle: "OpenKara | 你的音乐，你的舞台",
     skipToMain: "跳至主要内容",
-    primaryNavigation: "主导航",
-    documentNavigation: "文档导航",
+    navigation: "主导航",
     homeLink: "OpenKara 首页",
-    previewSection: "OpenKara 预览",
-    breadcrumb: "面包屑导航",
+    features: "功能",
+    workflow: "流程",
+    download: "下载",
     themeDark: "切换到深色主题",
     themeLight: "切换到浅色主题",
+    product: "产品",
+    legal: "法律",
+    source: "源代码",
+    changelog: "更新日志",
+    license: "AGPL-3.0 许可证",
+    faq: "常见问题",
+    privacy: "隐私政策",
+    terms: "服务条款",
   },
-} as const satisfies Record<
-  SiteLanguage,
-  {
-    landingTitle: string;
-    skipToMain: string;
-    primaryNavigation: string;
-    documentNavigation: string;
-    homeLink: string;
-    previewSection: string;
-    breadcrumb: string;
-    themeDark: string;
-    themeLight: string;
-  }
->;
+} as const;
 
-export function syncDocumentMeta({
-  language,
-  theme,
-  title,
-}: {
-  language: SiteLanguage;
-  theme: SiteTheme;
-  title: string;
-}) {
-  document.documentElement.dataset.theme = theme;
-  document.documentElement.lang = language;
-  document.title = title;
-  localStorage.setItem("openkara-site-theme", theme);
-  localStorage.setItem("openkara-site-language", language);
-  document
-    .querySelector('meta[name="theme-color"]')
-    ?.setAttribute("content", theme === "dark" ? "#08090a" : "#f7f7f5");
+/**
+ * The page's theme: the visitor's last choice, else the system's. The inline
+ * script in each page's head sets the same one before the first paint.
+ */
+export function useSiteTheme() {
+  const [theme, setTheme] = useState(
+    () => document.documentElement.dataset.theme as SiteTheme,
+  );
+  useLayoutEffect(() => {
+    document.documentElement.dataset.theme = theme;
+    document
+      .querySelector('meta[name="theme-color"]')
+      ?.setAttribute("content", theme === "dark" ? "#08090a" : "#f7f7f5");
+  }, [theme]);
+  const toggleTheme = () => {
+    const next = theme === "dark" ? "light" : "dark";
+    localStorage.setItem("openkara-site-theme", next);
+    setTheme(next);
+  };
+  return { theme, toggleTheme };
+}
+
+/** Keeps the language for the next visit, which may start on another page. */
+export function useDocumentLanguage(language: SiteLanguage, title: string) {
+  useLayoutEffect(() => {
+    document.documentElement.lang = language;
+    document.title = title;
+    localStorage.setItem("openkara-site-language", language);
+  }, [language, title]);
 }
