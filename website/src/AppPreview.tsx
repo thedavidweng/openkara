@@ -98,6 +98,7 @@ export function AppPreview({
       onReady: () => setDemo(running),
       onFailed: () => setFailed(true),
       onEngaged: () => setEngaged(true),
+      onDisengaged: () => setEngaged(false),
     });
     return () => {
       running.stop();
@@ -136,7 +137,7 @@ export function AppPreview({
         height={height}
         fetchPriority="high"
       />
-      {demo && !failed ? (
+      {demo && !failed && !engaged ? (
         <button
           type="button"
           className="demo-enter"

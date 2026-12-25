@@ -60,6 +60,7 @@ export function startDemo({
   onReady,
   onFailed,
   onEngaged,
+  onDisengaged,
 }: {
   stage: HTMLElement;
   layout: DemoLayout;
@@ -68,6 +69,7 @@ export function startDemo({
   onReady: () => void;
   onFailed: () => void;
   onEngaged: () => void;
+  onDisengaged: () => void;
 }): Demo {
   const { width, height, query } = DEMO_LAYOUTS[layout];
   // One canvas for the app's window and one for Settings over it.
@@ -241,7 +243,14 @@ export function startDemo({
     });
 
     for (const type of ["focus", "blur"] as const) {
-      keyboard.addEventListener(type, () => send("textarea", type), { signal });
+      keyboard.addEventListener(
+        type,
+        () => {
+          send("textarea", type);
+          if (type === "blur") onDisengaged();
+        },
+        { signal },
+      );
     }
     for (const type of ["keydown", "keyup"] as const) {
       keyboard.addEventListener(

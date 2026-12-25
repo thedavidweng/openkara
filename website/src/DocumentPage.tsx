@@ -52,8 +52,9 @@ function FaqSection({
   );
   useEffect(() => {
     if (id !== "upgrade") return;
-    const open = () => {
-      if (location.hash === "#upgrade") setUpgradeOpen(true);
+    const open = (event: Event) => {
+      if (event.type === "openkara-upgrade") setUpgradeOpen(true);
+      else setUpgradeOpen(location.hash === "#upgrade");
     };
     addEventListener("hashchange", open);
     addEventListener("openkara-upgrade", open);
