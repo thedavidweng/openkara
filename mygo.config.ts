@@ -2,7 +2,7 @@ export default ({ command }: { command: string }) => ({
   name: "OpenKara",
   identifier: "com.openkara.desktop",
   slug: "openkara",
-  version: "0.28.2", // x-release-please-version
+  version: "0.29.0", // x-release-please-version
   icon: "build/icon.png",
   resources: ["build/oauth", "build/icon.png"], // the update window shows icon.png
   urlSchemes: ["openkara"],
