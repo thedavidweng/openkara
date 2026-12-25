@@ -5,6 +5,15 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [0.29.1](https://github.com/thedavidweng/openkara/compare/v0.29.0...v0.29.1) (2026-12-25)
+
+
+### Bug Fixes
+
+* **pages:** use one Go toolchain for the demo build ([#942](https://github.com/thedavidweng/openkara/issues/942)) ([a00121a](https://github.com/thedavidweng/openkara/commit/a00121a6b06c3c373af18a1f444ec59075c87b34))
+* **updates:** translate the update window into Indonesian, Thai and Vietnamese ([#939](https://github.com/thedavidweng/openkara/issues/939)) ([8a881a8](https://github.com/thedavidweng/openkara/commit/8a881a844d9a024b91dcbf88e99670d8f4f986b8))
+* **website:** build with plain Vite and stabilize timing-sensitive tests ([#941](https://github.com/thedavidweng/openkara/issues/941)) ([7148927](https://github.com/thedavidweng/openkara/commit/7148927102fa46cd76dce549e8b49fb49031ba18))
+
 ## [0.29.0](https://github.com/thedavidweng/openkara/compare/v0.28.2...v0.29.0) (2026-12-25)
 
 
