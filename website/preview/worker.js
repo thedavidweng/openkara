@@ -8,8 +8,8 @@
 // sidebar closed. The page sends { type: "init", canvases, width, height, scale,
 // reducedMotion } once, then "scale", "visibility", "input", "play" and "pause".
 // The worker answers "openkara-preview-ready" or "openkara-preview-failed", and
-// "cursor", "caret" and "windows", how many canvases show a window, as they
-// change.
+// "cursor", "caret", "inputmode" and "windows", how many canvases show a window,
+// as they change.
 importScripts("memfs.js", "tar.js", "wasm_exec.js");
 
 const params = new URLSearchParams(location.search);
@@ -106,7 +106,10 @@ class FakeElement {
     );
   }
 
-  setAttribute() {}
+  setAttribute(name, value) {
+    if (name === "inputmode") postMessage({ type: "inputmode", mode: value });
+  }
+
   setPointerCapture() {}
 
   remove() {

@@ -1,4 +1,3 @@
-import { Pause, Play } from "lucide-react";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import {
   DEMO_LAYOUTS,
@@ -14,15 +13,11 @@ const COPY = {
   en: {
     posterAlt:
       "OpenKara showing the synced lyrics of One Last Kiss with romanization, above the playback controls",
-    pause: "Pause demo",
-    play: "Play demo",
     enter: "Use the demo",
   },
   "zh-CN": {
     posterAlt:
       "OpenKara 正在显示《One Last Kiss》的同步歌词和罗马音，下方是播放控制",
-    pause: "暂停演示",
-    play: "播放演示",
     enter: "使用演示",
   },
 } as const;
@@ -41,16 +36,17 @@ function useMedia(query: string) {
 /**
  * Calls start when the page has nothing better to do with the network: after it
  * loaded, or on touch devices with the visitor's first touch, which spares
- * mobile data for visits that end there. Data Saver leaves it to the Play button.
+ * mobile data for visits that end there. Data Saver waits for a tap on the demo.
  */
-function whenIdle(start: () => void) {
+function whenIdle(stage: HTMLElement, start: () => void) {
   const { connection } = navigator as Navigator & {
     connection?: { saveData?: boolean };
   };
-  if (connection?.saveData) return () => {};
   const cancel = new AbortController();
   const options = { once: true, signal: cancel.signal };
-  if (!matchMedia("(hover: hover)").matches) {
+  if (connection?.saveData) {
+    stage.addEventListener("click", start, options);
+  } else if (!matchMedia("(hover: hover)").matches) {
     addEventListener("touchstart", start, { ...options, passive: true });
   } else if (document.readyState === "complete") {
     start();
@@ -81,12 +77,9 @@ export function AppPreview({
   const [failed, setFailed] = useState(!demoSupported);
   const [engaged, setEngaged] = useState(false);
   const [visible, setVisible] = useState(false);
-  const [choice, setChoice] = useState<"play" | "pause" | null>(null);
   const copy = COPY[language];
-  const playing =
-    visible && (choice === "play" || (choice === null && !reducedMotion));
 
-  useEffect(() => whenIdle(() => setWanted(true)), []);
+  useEffect(() => whenIdle(stageRef.current!, () => setWanted(true)), []);
 
   useEffect(() => {
     if (!wanted || !demoSupported) return;
@@ -116,15 +109,11 @@ export function AppPreview({
     return () => observer.disconnect();
   }, []);
 
-  useEffect(() => {
-    if (!demo) return;
-    // Leaving view pauses even when the page already considers the demo paused,
-    // because the visitor may have started playback inside the app.
-    if (!visible) demo.setPlaying(false);
-    else demo.setPlaying(playing);
-  }, [demo, playing, visible]);
+  useEffect(
+    () => demo?.setPlaying(visible && !reducedMotion),
+    [demo, visible, reducedMotion],
+  );
 
-  const showsPause = demo ? playing : wanted && choice === "play";
   const { width, height } = DEMO_LAYOUTS[layout];
   const poster = `/img/preview/${language}-${theme}`;
 
@@ -146,25 +135,6 @@ export function AppPreview({
           {copy.enter}
         </button>
       ) : null}
-      {/* The app has its own controls once the visitor uses it. */}
-      {failed || engaged ? null : (
-        <button
-          type="button"
-          className="demo-toggle"
-          onClick={() => {
-            setWanted(true);
-            setChoice(showsPause ? "pause" : "play");
-          }}
-          aria-label={showsPause ? copy.pause : copy.play}
-          title={showsPause ? copy.pause : copy.play}
-        >
-          {showsPause ? (
-            <Pause size={18} aria-hidden="true" />
-          ) : (
-            <Play size={18} fill="currentColor" aria-hidden="true" />
-          )}
-        </button>
-      )}
     </div>
   );
 }

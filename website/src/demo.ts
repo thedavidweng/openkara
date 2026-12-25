@@ -83,6 +83,8 @@ export function startDemo({
   keyboard.className = "demo-keyboard";
   keyboard.tabIndex = -1;
   keyboard.setAttribute("aria-hidden", "true");
+  // Phones show their keyboard only while the app is taking text.
+  keyboard.inputMode = "none";
   keyboard.autocapitalize = "off";
   keyboard.spellcheck = false;
   stage.append(app, keyboard);
@@ -133,6 +135,9 @@ export function startDemo({
         break;
       case "windows":
         canvases[1].hidden = data.count < 2;
+        break;
+      case "inputmode":
+        keyboard.inputMode = data.mode;
         break;
       case "caret":
         // Input method windows open at the textarea.
