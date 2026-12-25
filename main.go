@@ -231,7 +231,7 @@ func main() {
 
 	mygo.App.SetName(instanceName)
 	openkara.TraceStartup("app metadata configured")
-	mygo.Use(updater.New(updater.Options{}))
+	mygo.Use(updater.New(updater.Options{Strings: updateStrings}))
 	mygo.App.SetOpenFileExtensions(launchOpenFileExtensions...)
 
 	type startupResult struct {
