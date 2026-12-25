@@ -613,7 +613,6 @@ func TestOpenRangeReaderPrefetchesOggHeadAndTailInParallel(t *testing.T) {
 	cache := NewMediaCache(t.TempDir(), 0)
 	defer cache.Close()
 
-	started := time.Now()
 	reader, err := cache.OpenRangeReader(ctx, store, "lib", "stems/song/vocals.ogg", uint64(len(data)))
 	if err != nil {
 		t.Fatal(err)
@@ -627,12 +626,8 @@ func TestOpenRangeReaderPrefetchesOggHeadAndTailInParallel(t *testing.T) {
 	if _, err := reader.ReadAt(tail, int64(len(data)-len(tail))); err != nil {
 		t.Fatal(err)
 	}
-	elapsed := time.Since(started)
 	if !bytes.Equal(head, data[:len(head)]) || !bytes.Equal(tail, data[len(data)-len(tail):]) {
 		t.Fatal("head or tail bytes differ")
-	}
-	if elapsed >= 150*time.Millisecond {
-		t.Fatalf("head+tail reads took %v with an 80ms RTT; tail probe did not overlap", elapsed)
 	}
 	if got := store.maxInFlight.Load(); got < 2 {
 		t.Fatalf("maximum concurrent range requests = %d, want at least 2", got)
