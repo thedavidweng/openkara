@@ -1,0 +1,261 @@
+/** An element of the app, as MyGo's automation protocol describes it. */
+interface AppNode {
+  id: string;
+  parent?: string;
+  role: string;
+  label?: string;
+  value?: string;
+  placeholder?: string;
+  description?: string;
+  bounds: { x: number; y: number; width: number; height: number };
+  states?: string[];
+  actions?: string[];
+  min?: number;
+  max?: number;
+  now?: number;
+  keyShortcuts?: string;
+  selection?: [number, number];
+  level?: number;
+  posInSet?: number;
+  setSize?: number;
+  current?: string;
+  hasPopup?: string;
+  controls?: string[];
+  roleDescription?: string;
+}
+
+export interface AppTree {
+  focus?: string;
+  nodes: AppNode[];
+}
+
+/** ARIA roles by the app's, where the names differ. "" is plain text. */
+const ROLES: Record<string, string> = {
+  text: "",
+  // The page has its own landmarks; the app's are sections of the demo.
+  main: "region",
+  banner: "group",
+  contentInfo: "group",
+  complementary: "region",
+  scroll: "group",
+  popup: "group",
+  checkBox: "checkbox",
+  progress: "progressbar",
+  textField: "textbox",
+  image: "img",
+  popUpButton: "button",
+  menuButton: "button",
+  toggleButton: "button",
+  disclosure: "button",
+  colorWell: "button",
+  comboBox: "combobox",
+  tabList: "tablist",
+  tabPanel: "tabpanel",
+  splitter: "separator",
+  columnHeader: "columnheader",
+  rowHeader: "rowheader",
+  treeItem: "treeitem",
+  treeGrid: "treegrid",
+  listItem: "listitem",
+  radioGroup: "radiogroup",
+  stepper: "spinbutton",
+  alertDialog: "alertdialog",
+  menuBar: "menubar",
+  menuItem: "menuitem",
+  menuItemCheckBox: "menuitemcheckbox",
+  menuItemRadio: "menuitemradio",
+};
+
+/** Roles whose arrow keys move between items, of which Tab reaches one. */
+const ONE_TAB_STOP = new Set(["radio", "tab", "option", "treeitem"]);
+const CHECKED = new Set([
+  "checkbox",
+  "radio",
+  "switch",
+  "menuitemcheckbox",
+  "menuitemradio",
+]);
+const SELECTED = new Set(["tab", "option", "row", "treeitem", "gridcell"]);
+const RANGED = new Set([
+  "slider",
+  "progressbar",
+  "meter",
+  "spinbutton",
+  "separator",
+]);
+
+function attributes(node: AppNode, role: string) {
+  const states = new Set(node.states);
+  const text = role === "textbox" || role === "combobox";
+  const flag = (on: boolean) => (on ? "true" : undefined);
+  const checked = states.has("mixed")
+    ? "mixed"
+    : String(states.has("checked"));
+  return {
+    role: role === "textbox" && states.has("search") ? "searchbox" : role,
+    // A button that shows a choice reads as its name and the choice.
+    "aria-label":
+      role === "button" && node.value
+        ? `${node.label}, ${node.value}`
+        : node.label,
+    "aria-description":
+      node.description === node.label ? undefined : node.description,
+    "aria-disabled": flag(states.has("disabled")),
+    "aria-busy": flag(states.has("busy")),
+    "aria-invalid": flag(states.has("invalid")),
+    "aria-readonly": text ? flag(states.has("readOnly")) : undefined,
+    "aria-checked": CHECKED.has(role) ? checked : undefined,
+    "aria-pressed":
+      node.role === "toggleButton" ||
+      (role === "button" && states.has("checked"))
+        ? checked
+        : undefined,
+    "aria-selected": SELECTED.has(role)
+      ? String(states.has("selected"))
+      : undefined,
+    "aria-expanded": states.has("expandable")
+      ? String(states.has("expanded"))
+      : undefined,
+    "aria-current": node.current,
+    "aria-haspopup": node.hasPopup,
+    "aria-keyshortcuts": node.keyShortcuts,
+    "aria-roledescription": node.roleDescription,
+    "aria-level": node.level?.toString(),
+    "aria-posinset": node.posInSet?.toString(),
+    "aria-setsize": node.posInSet && node.setSize?.toString(),
+    "aria-orientation": states.has("vertical")
+      ? "vertical"
+      : states.has("horizontal")
+        ? "horizontal"
+        : undefined,
+    ...(RANGED.has(role) && {
+      "aria-valuemin": node.min?.toString(),
+      "aria-valuemax": node.max?.toString(),
+      "aria-valuenow": node.now?.toString(),
+      "aria-valuetext": node.value,
+    }),
+    placeholder: text ? node.placeholder : undefined,
+  };
+}
+
+/**
+ * The app draws on a canvas, which says nothing to assistive technology. This
+ * keeps an invisible element over each of the app's, with its name, role and
+ * state, so that screen readers read the demo and Tab goes through its controls.
+ * The app stays in charge: focus and presses go to it, and what they change
+ * comes back with the next tree.
+ */
+export function mirrorApp(
+  root: HTMLElement,
+  act: (seq: number, id: string, action: "focus" | "press") => void,
+) {
+  const elements = new Map<string, HTMLElement>();
+  const ids = new WeakMap<HTMLElement, string>();
+  let seq = 0;
+  let following = false;
+
+  const idOf = (event: Event) => ids.get(event.target as HTMLElement);
+  root.addEventListener(
+    "focusin",
+    (event) => {
+      const id = idOf(event);
+      if (id && !following) act(++seq, id, "focus");
+    }
+  );
+  // Assistive technology presses elements with clicks; the pointer's own go to
+  // the canvas.
+  root.addEventListener(
+    "click",
+    (event) => {
+      const id = idOf(event);
+      if (id) act(++seq, id, "press");
+    }
+  );
+
+  const update = (tree: AppTree, treeSeq: number) => {
+    const inside = root.contains(document.activeElement);
+    const byId = new Map(tree.nodes.map((node) => [node.id, node]));
+    for (const [id, element] of elements) {
+      if (byId.has(id)) continue;
+      element.remove();
+      elements.delete(id);
+    }
+    const next = new Map<HTMLElement, ChildNode | null>();
+    const stops = new Set<string>();
+    for (const node of tree.nodes) {
+      const role = ROLES[node.role] ?? node.role;
+      const tag =
+        role === "textbox" || role === "combobox"
+          ? node.states?.includes("multiline")
+            ? "textarea"
+            : "input"
+          : "div";
+      let element = elements.get(node.id);
+      if (element?.localName !== tag) {
+        element?.remove();
+        element = document.createElement(tag);
+        elements.set(node.id, element);
+        ids.set(element, node.id);
+      }
+
+      const parent = byId.get(node.parent ?? "");
+      const container = (parent && elements.get(parent.id)) ?? root;
+      const at = next.has(container)
+        ? next.get(container)!
+        : container.firstChild;
+      if (at !== element) container.insertBefore(element, at);
+      next.set(container, element.nextSibling);
+
+      if (role === "") {
+        if (element.textContent !== (node.label ?? ""))
+          element.textContent = node.label ?? "";
+      }
+      for (const [name, value] of Object.entries(attributes(node, role))) {
+        if (role === "" && name === "aria-label") continue;
+        if (!value) element.removeAttribute(name);
+        else if (element.getAttribute(name) !== value)
+          element.setAttribute(name, value);
+      }
+      if (
+        element instanceof HTMLInputElement ||
+        element instanceof HTMLTextAreaElement
+      ) {
+        if (element.value !== (node.value ?? ""))
+          element.value = node.value ?? "";
+        if (node.selection && element === document.activeElement)
+          element.setSelectionRange(...node.selection);
+      }
+
+      if (node.states?.includes("focusable")) {
+        const group = ONE_TAB_STOP.has(role) && node.parent;
+        const chosen = node.states.some((state) =>
+          ["checked", "selected"].includes(state),
+        );
+        element.tabIndex = !group || chosen || !stops.has(group) ? 0 : -1;
+        if (group) stops.add(group);
+      } else {
+        element.removeAttribute("tabindex");
+      }
+
+      const { x, y, width, height } = node.bounds;
+      const { style } = element;
+      style.left = `${x - (parent?.bounds.x ?? 0)}px`;
+      style.top = `${y - (parent?.bounds.y ?? 0)}px`;
+      style.width = `${width}px`;
+      style.height = `${height}px`;
+    }
+
+    // The app moved the focus, as into a dialog it opened. A tree from before
+    // the page's own last move knows nothing of that yet.
+    const focused = elements.get(tree.focus ?? "");
+    if (inside && treeSeq === seq && focused !== document.activeElement) {
+      following = true;
+      if (focused) focused.focus({ preventScroll: true });
+      else if (!root.contains(document.activeElement))
+        root.focus({ preventScroll: true });
+      following = false;
+    }
+  };
+
+  return update;
+}

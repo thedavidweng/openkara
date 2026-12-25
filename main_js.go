@@ -3,8 +3,10 @@
 package main
 
 import (
+	"bufio"
 	"context"
 	"log"
+	"net"
 	"os"
 	"strconv"
 	"syscall/js"
@@ -12,6 +14,7 @@ import (
 
 	"github.com/egoist/mygo"
 	_ "github.com/egoist/mygo/locales/zh-Hans"
+	_ "github.com/egoist/mygo/plugins/automation"
 	"github.com/egoist/mygo/ui"
 	openkara "github.com/thedavidweng/openkara/internal/app"
 	desktopui "github.com/thedavidweng/openkara/internal/desktop"
@@ -69,6 +72,39 @@ func main() {
 	})
 	if err := mygo.App.Run(); err != nil {
 		log.Fatal(err)
+	}
+}
+
+// serveAccess connects the page to MyGo's automation plugin, which reads the
+// elements assistive technology would and acts on them: MyGo tells browsers
+// nothing of what it draws. Its socket is in Go's in-memory network. Requests
+// go through openkaraPreview.ask as lines of JSON, and answers come back to
+// previewAnswer in the same order.
+func serveAccess(api js.Value) {
+	path := os.Getenv("MYGO_AUTOMATION")
+	conn, err := net.Dial("unix", path)
+	for err != nil {
+		time.Sleep(10 * time.Millisecond)
+		conn, err = net.Dial("unix", path)
+	}
+	requests := make(chan string, 64)
+	api.Set("ask", js.FuncOf(func(_ js.Value, args []js.Value) any { requests <- args[0].String(); return nil }))
+	go func() {
+		for request := range requests {
+			if _, err := conn.Write([]byte(request + "\n")); err != nil {
+				log.Printf("openkara preview: accessibility: %v", err)
+				return
+			}
+		}
+	}()
+	answers := bufio.NewReader(conn)
+	for {
+		answer, err := answers.ReadString('\n')
+		if err != nil {
+			log.Printf("openkara preview: accessibility: %v", err)
+			return
+		}
+		js.Global().Call("previewAnswer", answer)
 	}
 }
 
@@ -134,6 +170,7 @@ func runPreview(rt *openkara.Runtime, desktopApp *desktopui.App) {
 	api.Set("play", js.FuncOf(func(js.Value, []js.Value) any { commands <- true; return nil }))
 	api.Set("pause", js.FuncOf(func(js.Value, []js.Value) any { commands <- false; return nil }))
 	js.Global().Set("openkaraPreview", api)
+	go serveAccess(api)
 
 	// The worker reports the demo ready once its frame is on the screen.
 	js.Global().Call("previewLoaded")

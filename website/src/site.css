@@ -432,8 +432,8 @@ main:focus {
   position: relative;
   border-radius: 20px;
   box-shadow: 0 0 0 1px var(--line);
-  /* The app's own corners are square. */
-  overflow: hidden;
+  /* The app's own corners are square. Clipped, focus cannot scroll it. */
+  overflow: clip;
 }
 
 .demo img {
@@ -463,6 +463,26 @@ main:focus {
   display: none;
 }
 
+/* Read by assistive technology; the canvases show it. */
+.demo-mirror {
+  position: absolute;
+  top: 0;
+  left: 0;
+  transform-origin: 0 0;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.demo-mirror :is(div, input, textarea) {
+  position: absolute;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  overflow: clip;
+  /* iOS zooms the page into fields with smaller text. */
+  font-size: 16px;
+}
+
 .demo-keyboard {
   position: absolute;
   top: 0;
@@ -478,7 +498,7 @@ main:focus {
   font-size: 16px;
 }
 
-.demo-enter {
+.demo-load {
   position: absolute;
   z-index: 2;
   left: 12px;
@@ -497,7 +517,7 @@ main:focus {
   overflow: hidden;
 }
 
-.demo-enter:focus-visible {
+.demo-load:focus-visible {
   clip-path: none;
   width: auto;
   height: auto;
