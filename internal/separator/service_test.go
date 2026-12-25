@@ -691,6 +691,12 @@ func TestModelStatusTrustsVerifiedNewerIdentityAndRejectsCorruption(t *testing.T
 	if err := os.WriteFile(path, corrupt, 0o644); err != nil {
 		t.Fatal(err)
 	}
+	// Digests are cached by size and modification time, and two quick writes can
+	// share a timestamp on Windows.
+	later := time.Now().Add(time.Second)
+	if err := os.Chtimes(path, later, later); err != nil {
+		t.Fatal(err)
+	}
 	status, err = svc.ModelStatus(context.Background(), nil)
 	if err != nil {
 		t.Fatal(err)

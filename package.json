@@ -6,9 +6,9 @@
   "type": "module",
   "scripts": {
     "docs:check": "tsc -p website/tsconfig.json",
-    "docs:dev": "vp dev --config website/vite.config.ts",
-    "docs:build": "vp build --config website/vite.config.ts",
-    "docs:preview": "vp preview --config website/vite.config.ts",
+    "docs:dev": "vite --config website/vite.config.ts",
+    "docs:build": "vite build --config website/vite.config.ts",
+    "docs:preview": "vite preview --config website/vite.config.ts",
     "docs:posters": "node scripts/website-posters.mjs"
   },
   "dependencies": {
@@ -23,8 +23,7 @@
     "@vitejs/plugin-react": "^6.3.1",
     "playwright-core": "^1.66.0",
     "typescript": "^7.0.2",
-    "vite": "catalog:",
-    "vite-plus": "catalog:"
+    "vite": "^8.4.6"
   },
   "engines": {
     "node": "^24.22.1 || ^26.12.1",

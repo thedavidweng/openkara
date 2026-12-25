@@ -27,6 +27,13 @@ jobs:
       - name: Gate
         run: mise run gate
 
+      # Pages deploys only from main, so a broken site has to fail here.
+      - name: Check and build the website
+        run: |
+          pnpm install --frozen-lockfile
+          node --run docs:check
+          node --run docs:build
+
       - name: MyGo macOS build smoke
         run: go tool mygo build -platform darwin/arm64 -o "$RUNNER_TEMP/mygo-smoke"
 
