@@ -1,227 +1,152 @@
-import { useEffect, useRef, useState } from "react";
 import { Pause, Play } from "lucide-react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import {
+  DEMO_LAYOUTS,
+  demoSupported,
+  startDemo,
+  type Demo,
+  type DemoLayout,
+} from "./demo";
 import { withBase, type SiteLanguage } from "./document-route";
+import type { SiteTheme } from "./site-locale";
 
-type Theme = "light" | "dark";
-type PlaybackOverride = "play" | "pause" | null;
-
-// The preview renders the app at the poster's pixel size and scales it to the
-// stage, so the live first frame lines up with the poster image.
-const DESIGN_WIDTH = 1426;
-const DESIGN_HEIGHT = 803;
-// One Last Kiss, paused where the poster shows it (1:03).
-const DEMO_SONG =
-  "497e71c2f63afd026ce1fb70b4d309471f06bdea1e65bc2be9a898dd0e55ff45";
-const DEMO_POSITION_MS = 63000;
-
-const PREVIEW_COPY = {
+const COPY = {
   en: {
-    frameTitle: "OpenKara app demo",
     posterAlt:
-      "OpenKara desktop app showing synced lyrics, stem mixer sliders, and playback controls",
-    pause: "Pause preview",
-    play: "Play preview",
-    loading: "Loading preview",
+      "OpenKara showing the synced lyrics of One Last Kiss with romanization, above the playback controls",
+    pause: "Pause demo",
+    play: "Play demo",
   },
   "zh-CN": {
-    frameTitle: "OpenKara 应用演示",
     posterAlt:
-      "OpenKara 桌面应用界面，展示同步歌词、分轨混音滑块和播放控制",
+      "OpenKara 正在显示《One Last Kiss》的同步歌词和罗马音，下方是播放控制",
     pause: "暂停演示",
     play: "播放演示",
-    loading: "正在加载演示",
   },
 } as const;
 
-type PreviewHandle = {
-  play: () => void;
-  pause: () => void;
-};
-
-function previewHandle(frame: HTMLIFrameElement | null) {
-  const win = frame?.contentWindow as
-    | (Window & { openkaraPreview?: PreviewHandle })
-    | null
-    | undefined;
-  return win?.openkaraPreview;
+function useMedia(query: string) {
+  return useSyncExternalStore(
+    (changed) => {
+      const media = matchMedia(query);
+      media.addEventListener("change", changed);
+      return () => media.removeEventListener("change", changed);
+    },
+    () => matchMedia(query).matches,
+  );
 }
 
 /**
- * Scroll-driven demo of the real OpenKara app.
- *
- * The preview iframe starts loading as soon as the landing page mounts, long
- * before the visitor scrolls to it, so it never pops in mid-scroll. The poster
- * stays on top until the app reports its first frame, then cross-fades away.
- * Playback starts when the stage is in view, pauses when it scrolls away, and
- * stays paused for visitors who prefer reduced motion unless manually played.
- * The embedded canvas is non-interactive; playback is controlled via scroll
- * visibility and the accessible play/pause button.
+ * Calls start when the page has nothing better to do with the network: after it
+ * loaded, or on touch devices with the visitor's first touch, which spares
+ * mobile data for visits that end there. Data Saver leaves it to the Play button.
+ */
+function whenIdle(start: () => void) {
+  const { connection } = navigator as Navigator & {
+    connection?: { saveData?: boolean };
+  };
+  if (connection?.saveData) return () => {};
+  const cancel = new AbortController();
+  const options = { once: true, signal: cancel.signal };
+  if (!matchMedia("(hover: hover)").matches) {
+    addEventListener("touchstart", start, { ...options, passive: true });
+  } else if (document.readyState === "complete") {
+    start();
+  } else {
+    addEventListener("load", start, options);
+  }
+  return () => cancel.abort();
+}
+
+/**
+ * The real OpenKara app, running over its poster (see demo.ts). It plays while
+ * in view and is ready to use; reduced motion leaves it paused.
  */
 export function AppPreview({
   language,
   theme,
 }: {
   language: SiteLanguage;
-  theme: Theme;
+  theme: SiteTheme;
 }) {
+  const layout: DemoLayout = useMedia("(max-width: 640px)")
+    ? "phone"
+    : "desktop";
+  const reducedMotion = useMedia("(prefers-reduced-motion: reduce)");
   const stageRef = useRef<HTMLDivElement>(null);
-  const frameRef = useRef<HTMLIFrameElement>(null);
-  const [mounted, setMounted] = useState(false);
-  const [readyKey, setReadyKey] = useState<string | null>(null);
-  const [failed, setFailed] = useState(false);
-  const [intersecting, setIntersecting] = useState(false);
+  const [wanted, setWanted] = useState(false);
+  const [demo, setDemo] = useState<Demo | null>(null);
+  const [failed, setFailed] = useState(!demoSupported);
+  const [engaged, setEngaged] = useState(false);
   const [visible, setVisible] = useState(false);
-  const [userOverride, setUserOverride] = useState<PlaybackOverride>(null);
-  const [reducedMotion, setReducedMotion] = useState(
-    () =>
-      typeof window !== "undefined" &&
-      window.matchMedia("(prefers-reduced-motion: reduce)").matches,
-  );
-  const key = `${language}-${theme}`;
-  const ready = readyKey === key;
-  const copy = PREVIEW_COPY[language];
-  // The 35% threshold gates autoplay only; an explicit Play is honored
-  // whenever any part of the preview intersects the viewport, and scrolling
-  // completely away still pauses playback.
-  const shouldPlay =
-    intersecting &&
-    ready &&
-    !failed &&
-    (userOverride === "play" ||
-      (userOverride === null && visible && !reducedMotion));
+  const [choice, setChoice] = useState<"play" | "pause" | null>(null);
+  const copy = COPY[language];
+  const playing =
+    visible && (choice === "play" || (choice === null && !reducedMotion));
 
-  // Mount the iframe right after the landing page's first paint.
+  useEffect(() => whenIdle(() => setWanted(true)), []);
+
   useEffect(() => {
-    let timer = 0;
-    const raf = requestAnimationFrame(() => {
-      timer = window.setTimeout(() => setMounted(true), 0);
+    if (!wanted || !demoSupported) return;
+    const running = startDemo({
+      stage: stageRef.current!,
+      layout,
+      language,
+      theme,
+      onReady: () => setDemo(running),
+      onFailed: () => setFailed(true),
+      onEngaged: () => setEngaged(true),
     });
     return () => {
-      cancelAnimationFrame(raf);
-      window.clearTimeout(timer);
+      running.stop();
+      setDemo(null);
+      setEngaged(false);
     };
-  }, []);
+  }, [wanted, layout, language, theme]);
 
-  // Scale the fixed-size app to the stage width.
   useEffect(() => {
-    const stage = stageRef.current;
-    if (!stage) return;
-    const update = () => {
-      stage.style.setProperty(
-        "--preview-scale",
-        String(stage.clientWidth / DESIGN_WIDTH),
-      );
-      // The app re-reads its pixel density on resize (see preview/boot.js).
-      frameRef.current?.contentWindow?.dispatchEvent(new Event("resize"));
-    };
-    update();
-    const observer = new ResizeObserver(update);
-    observer.observe(stage);
+    const observer = new IntersectionObserver(
+      ([entry]) => setVisible(entry.isIntersecting),
+      { threshold: 0.35 },
+    );
+    observer.observe(stageRef.current!);
     return () => observer.disconnect();
   }, []);
 
-  // The preview page announces its first frame.
-  useEffect(() => {
-    const onMessage = (event: MessageEvent) => {
-      if (event.origin !== window.location.origin) return;
-      if (event.source !== frameRef.current?.contentWindow) return;
-      const type = (event.data as { type?: string } | null)?.type;
-      if (type === "openkara-preview-ready") setReadyKey(key);
-      if (type === "openkara-preview-failed") setFailed(true);
-    };
-    window.addEventListener("message", onMessage);
-    return () => window.removeEventListener("message", onMessage);
-  }, [key]);
+  useEffect(() => demo?.setPlaying(playing), [demo, playing]);
 
-  // Track stage visibility and the visitor's reduced-motion preference.
-  useEffect(() => {
-    const stage = stageRef.current;
-    if (!stage) return;
-    const mediaQuery = window.matchMedia("(prefers-reduced-motion: reduce)");
-    const onMotionChange = () => setReducedMotion(mediaQuery.matches);
-    const observer = new IntersectionObserver(
-      ([entry]) => {
-        setIntersecting(entry.isIntersecting);
-        setVisible(entry.isIntersecting && entry.intersectionRatio >= 0.35);
-      },
-      { threshold: [0, 0.35, 0.6] },
-    );
-    observer.observe(stage);
-    mediaQuery.addEventListener("change", onMotionChange);
-    onMotionChange();
-    return () => {
-      observer.disconnect();
-      mediaQuery.removeEventListener("change", onMotionChange);
-    };
-  }, []);
-
-  // Sync iframe playback with visibility, reduced motion, and user override.
-  useEffect(() => {
-    const handle = previewHandle(frameRef.current);
-    if (!handle) return;
-    if (shouldPlay) handle.play();
-    else handle.pause();
-  }, [ready, shouldPlay]);
-
-  const src = withBase(
-    `/preview/?lang=${language}&theme=${theme}&song=${DEMO_SONG}&t=${DEMO_POSITION_MS}`,
-  );
-  const toggleLabel = shouldPlay ? copy.pause : copy.play;
-
-  // Keep one focusable control in the tab order while the demo loads: it is
-  // the same DOM node before and after readiness, so keyboard focus never
-  // skips past the demo.
-  const playbackLabel = !ready ? copy.loading : toggleLabel;
+  const showsPause = demo ? playing : wanted && choice === "play";
+  const { width, height } = DEMO_LAYOUTS[layout];
+  const poster = `/img/preview/${language}-${theme}`;
 
   return (
-    <div
-      className="preview-window"
-      id="preview"
-      ref={stageRef}
-      tabIndex={-1}
-      data-preview-ready={ready ? "true" : "false"}
-    >
-      {mounted && !failed ? (
-        <iframe
-          key={key}
-          ref={frameRef}
-          className="preview-frame"
-          src={src}
-          title={copy.frameTitle}
-          width={DESIGN_WIDTH}
-          height={DESIGN_HEIGHT}
-          tabIndex={-1}
-          aria-hidden="true"
-          inert
-          loading="eager"
-        />
-      ) : null}
+    <div className="demo" id="preview" ref={stageRef}>
       <img
-        className="preview-poster"
-        src={withBase(`/img/preview/${language}-${theme}.webp`)}
+        src={withBase(`${poster}${layout === "phone" ? "-phone" : ""}.webp`)}
         alt={copy.posterAlt}
-        width={DESIGN_WIDTH}
-        height={DESIGN_HEIGHT}
+        width={width}
+        height={height}
+        fetchPriority="high"
       />
-      {!failed ? (
+      {/* The app has its own controls once the visitor uses it. */}
+      {failed || engaged ? null : (
         <button
           type="button"
-          className="icon-button preview-playback-button"
+          className="demo-toggle"
           onClick={() => {
-            if (!ready) return;
-            setUserOverride(shouldPlay ? "pause" : "play");
+            setWanted(true);
+            setChoice(showsPause ? "pause" : "play");
           }}
-          aria-label={playbackLabel}
-          aria-disabled={!ready}
-          title={playbackLabel}
+          aria-label={showsPause ? copy.pause : copy.play}
+          title={showsPause ? copy.pause : copy.play}
         >
-          {ready && shouldPlay ? (
-            <Pause size={15} aria-hidden="true" />
+          {showsPause ? (
+            <Pause size={18} aria-hidden="true" />
           ) : (
-            <Play size={15} fill="currentColor" aria-hidden="true" />
+            <Play size={18} fill="currentColor" aria-hidden="true" />
           )}
         </button>
-      ) : null}
+      )}
     </div>
   );
 }

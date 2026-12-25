@@ -7,7 +7,7 @@ cd "$(dirname "$0")/.."
 
 out=website/dist/preview
 mkdir -p "$out"
-cp website/preview/index.html website/preview/boot.js website/preview/memfs.js website/preview/tar.js "$out/"
+cp website/preview/index.html website/preview/worker.js website/preview/memfs.js website/preview/tar.js "$out/"
 cp "$(go env GOROOT)/lib/wasm/wasm_exec.js" "$out/"
 
 GOOS=js GOARCH=wasm go build -tags mygo_noinspector -trimpath \

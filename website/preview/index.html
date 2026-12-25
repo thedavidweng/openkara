@@ -1,39 +1,71 @@
 <!doctype html>
-<html lang="en" data-theme="dark">
+<html lang="en">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="robots" content="noindex" />
     <title>OpenKara preview</title>
     <style>
-      html,
       body {
         margin: 0;
-        height: 100%;
         overflow: hidden;
-        background: #1e1e1e;
       }
-      html[data-theme="light"],
-      html[data-theme="light"] body {
-        background: #f5f5f5;
-      }
-      #mygo {
-        position: absolute;
-        inset: 0;
-        pointer-events: none;
-        user-select: none;
+      canvas {
+        display: block;
+        width: 100vw;
+        height: 100vh;
       }
     </style>
-    <script src="memfs.js"></script>
-    <script src="tar.js"></script>
-    <script src="wasm_exec.js"></script>
   </head>
   <body>
-    <div
-      id="mygo"
-      role="img"
-      aria-label="OpenKara desktop app preview showing synced lyrics, stem mixer sliders, and playback controls"
-    ></div>
-    <script src="boot.js"></script>
+    <canvas></canvas>
+    <!-- The demo alone at the window's size, for shooting the posters
+         (scripts/website-posters.mjs). The site runs it through src/demo.ts. -->
+    <script>
+      const canvas = document
+        .querySelector("canvas")
+        .transferControlToOffscreen();
+      const worker = new Worker("worker.js" + location.search);
+      worker.onmessage = ({ data }) => {
+        if (data.type.startsWith("openkara-preview-"))
+          window.previewStatus = data.type;
+      };
+      worker.onerror = () => (window.previewStatus = "openkara-preview-failed");
+      const point = (event) => ({
+        clientX: event.clientX,
+        clientY: event.clientY,
+        button: event.button,
+        buttons: event.buttons,
+        pointerId: 1,
+        pointerType: "mouse",
+        isPrimary: true,
+        timeStamp: event.timeStamp,
+        shiftKey: false,
+        altKey: false,
+        ctrlKey: false,
+        metaKey: false,
+      });
+      for (const event of ["pointermove", "pointerdown", "pointerup"]) {
+        addEventListener(event, (e) =>
+          worker.postMessage({
+            type: "input",
+            target: "canvas",
+            event,
+            properties: point(e),
+          }),
+        );
+      }
+      worker.postMessage(
+        {
+          type: "init",
+          canvases: [canvas],
+          width: innerWidth,
+          height: innerHeight,
+          scale: devicePixelRatio,
+          reducedMotion: false,
+        },
+        [canvas],
+      );
+    </script>
   </body>
 </html>
