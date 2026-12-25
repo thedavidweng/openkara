@@ -935,6 +935,8 @@
       "label": "模型更新"
     },
     "about": {
+      "automaticUpdates": "自動安裝更新",
+      "automaticUpdatesDescription": "更新會在背景下載，下次開啟 OpenKara 時生效。",
       "label": "關於",
       "description": "回報問題時可一併附上的版本與診斷資訊。",
       "version": "版本",

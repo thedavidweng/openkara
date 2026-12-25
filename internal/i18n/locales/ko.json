@@ -931,6 +931,8 @@
       "label": "모델 업데이트"
     },
     "about": {
+      "automaticUpdates": "업데이트 자동 설치",
+      "automaticUpdatesDescription": "업데이트는 백그라운드에서 다운로드되고 다음에 OpenKara를 열 때 적용돼요.",
       "label": "정보",
       "description": "버그 신고에 포함할 버전과 진단 정보예요.",
       "version": "버전",

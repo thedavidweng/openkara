@@ -545,6 +545,23 @@ func TestGeneralPageSections(t *testing.T) {
 	}
 }
 
+func TestGeneralPageControlsAppUpdates(t *testing.T) {
+	store := testStore(t)
+	checks := 0
+	store.CheckUpdates = func() { checks++ }
+	store.AutomaticUpdates = ui.NewSignal(false)
+	tester := openSettings(t, store)
+	for _, label := range []string{"General", "Check for Updates…", "Install updates automatically"} {
+		if err := tester.Click(label); err != nil {
+			t.Fatalf("click %q: %v", label, err)
+		}
+		frame(t, tester)
+	}
+	if checks != 1 || !store.AutomaticUpdates.Peek() {
+		t.Fatalf("checks = %d, automatic = %v", checks, store.AutomaticUpdates.Peek())
+	}
+}
+
 func TestOnboardingStartsWithLanguageThenUsesAddLibraryFlow(t *testing.T) {
 	store := testStore(t)
 	tester := ui.NewTester(func() { LibrarySetupView(store) }, 900, 700)

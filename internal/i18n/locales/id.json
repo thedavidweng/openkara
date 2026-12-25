@@ -931,6 +931,8 @@
       "label": "Pembaruan model"
     },
     "about": {
+      "automaticUpdates": "Pasang pembaruan secara otomatis",
+      "automaticUpdatesDescription": "Pembaruan diunduh di latar belakang dan berlaku saat Anda membuka OpenKara berikutnya.",
       "label": "Tentang",
       "description": "Detail versi dan diagnostik untuk disertakan dalam laporan bug.",
       "version": "Versi",

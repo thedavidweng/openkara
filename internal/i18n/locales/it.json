@@ -935,6 +935,8 @@
       "label": "Aggiornamenti dei modelli"
     },
     "about": {
+      "automaticUpdates": "Installa gli aggiornamenti automaticamente",
+      "automaticUpdatesDescription": "Gli aggiornamenti vengono scaricati in background e si applicano alla prossima apertura di OpenKara.",
       "label": "Informazioni",
       "description": "Dettagli su versione e diagnostica da includere nelle segnalazioni di bug.",
       "version": "Versione",

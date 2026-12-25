@@ -988,6 +988,8 @@
       "label": "模型更新"
     },
     "about": {
+      "automaticUpdates": "自动安装更新",
+      "automaticUpdatesDescription": "更新会在后台下载，下次打开 OpenKara 时生效。",
       "label": "关于",
       "description": "版本与诊断信息，报告问题时请一并附上。",
       "version": "版本",

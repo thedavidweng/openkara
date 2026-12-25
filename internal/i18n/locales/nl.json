@@ -933,6 +933,8 @@
       "label": "Updates voor scheidingsmodellen"
     },
     "about": {
+      "automaticUpdates": "Updates automatisch installeren",
+      "automaticUpdatesDescription": "Updates worden op de achtergrond gedownload en zijn actief als je OpenKara de volgende keer opent.",
       "label": "Over",
       "description": "Versie- en diagnosegegevens om bij foutmeldingen te voegen.",
       "version": "Versie",
