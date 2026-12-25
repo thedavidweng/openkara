@@ -44,7 +44,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Setup Node.js and pnpm
+      - name: Setup Node.js, pnpm and Go
         uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
 
       - name: Install dependencies
@@ -52,11 +52,6 @@ jobs:
 
       - name: Build landing page
         run: node --run docs:build
-
-      - name: Setup Go
-        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: go.mod
 
       - name: Use GNU tar
         run: echo "$(brew --prefix gnu-tar)/libexec/gnubin" >> "$GITHUB_PATH"
