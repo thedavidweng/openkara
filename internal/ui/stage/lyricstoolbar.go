@@ -24,7 +24,12 @@ func lyricsToolbar(store *appstate.Store, theme uikit.Theme, follow lyricsFollow
 		return key.songID != "" && !key.loading && key.doc != nil && len(key.doc.Lines) > 0
 	}, func() {
 		bounds, dragging := &ui.Rect{}, ui.NewSignal(false)
-		bar := ui.Row().Style(style.Position(style.Absolute), style.Right(lyricsToolbarInset), style.Top(lyricsToolbarInset), style.ZIndex(10), style.Align(style.Center), style.Gap(2), style.Padding(3), style.Radius(10), style.Background(theme.Surface.Alpha(0.88)), style.BorderWidth(1), style.BorderColor(theme.Border.Alpha(0.7)), style.Opacity(0), style.GroupHover(style.Opacity(1)), style.GroupFocusWithin(style.Opacity(1))).Label(tr(store, "a11y.lyricsControls"))
+		// The menu and panel are layers outside the bar, so the pointer leaves
+		// the bar to reach them.
+		styleOpen, adjustOpen := ui.NewSignal(false), ui.NewSignal(false)
+		bar := ui.Row().Style(style.Position(style.Absolute), style.Right(lyricsToolbarInset), style.Top(lyricsToolbarInset), style.ZIndex(10), style.Align(style.Center), style.Gap(2), style.Padding(3), style.Radius(10), style.Background(theme.Surface.Alpha(0.88)), style.BorderWidth(1), style.BorderColor(theme.Border.Alpha(0.7)), style.Opacity(func() float32 {
+			return pick[float32](styleOpen.Get() || adjustOpen.Get(), 1, 0)
+		}), style.GroupHover(style.Opacity(1)), style.GroupFocusWithin(style.Opacity(1))).Label(tr(store, "a11y.lyricsControls"))
 		bar.Draggable(offset, ui.DraggableOptions{Bounds: bounds, Dragging: dragging, OnDragEnd: func(ui.Point) {
 			setLyricsToolbarPosition(store, lyricsToolbarPositionAt(offset.Peek(), *bounds))
 		}})
@@ -57,8 +62,8 @@ func lyricsToolbar(store *appstate.Store, theme uikit.Theme, follow lyricsFollow
 			ui.Show(func() bool { return timedLyrics(store) && store.LyricsStyle.Get() == config.LyricsStyleScroll }, func() {
 				compactLyricsButton(theme, tr(store, "lyrics.followPlaying"), lucideLocateFixed, false, func() { follow.enabled.Set(true); follow.nonce.Set(follow.nonce.Peek() + 1) })
 			})
-			LyricsPanelToolbar(store)
-			lyricsAdjustButton(store, theme, func() {
+			LyricsPanelToolbar(store, styleOpen)
+			lyricsAdjustButton(store, theme, adjustOpen, func() {
 				at := nextLyricsToolbarCorner(lyricsToolbarPositionAt(offset.Peek(), *bounds))
 				setLyricsToolbarPosition(store, at)
 				offset.Set(lyricsToolbarOffset(at, *bounds))

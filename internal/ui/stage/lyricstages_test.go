@@ -135,7 +135,7 @@ func TestLyricsStyleMenuSwitches(t *testing.T) {
 	if err := tt.Click("Lyrics style"); err != nil {
 		t.Fatal(err)
 	}
-	if err := tt.ChooseMenuItem("Karaoke"); err != nil {
+	if err := tt.Click("Karaoke"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
