@@ -143,7 +143,7 @@ func (m *MonitorManager) OpenAudience(monitorID string) error {
 		return fmt.Errorf("no window factory")
 	}
 	win = factory(mygo.WindowOptions{Title: tr(m.store, "windowChrome.audience"), X: display.Bounds.X, Y: display.Bounds.Y, Width: max(1, display.Bounds.Width), Height: max(1, display.Bounds.Height), FullScreen: true, Frameless: true, BackgroundColor: "#000000", Content: content})
-	if err := AttachYoutubeWindow(m.store, win); err != nil {
+	if err := AttachYoutubeWindow(m.store, win, true); err != nil {
 		m.store.ReportError("Attach audience YouTube player", err)
 	}
 	win.OnClosed(func() {
@@ -160,7 +160,7 @@ func (m *MonitorManager) OpenAudience(monitorID string) error {
 			main := m.mainWindow
 			m.mu.Unlock()
 			if main != nil && !main.IsDestroyed() {
-				if err := AttachYoutubeWindow(m.store, main); err != nil {
+				if err := AttachYoutubeWindow(m.store, main, false); err != nil {
 					m.store.ReportError("Attach YouTube player", err)
 				}
 			}
@@ -256,6 +256,7 @@ func AudienceView(store *appstate.Store) ui.Element {
 			cancelHide()
 		}
 	})
+	ui.Watch(youtubePointer.Get, func(int, int) { wake() })
 	root.OnPointerMove(func(float32, float32) { wake() })
 	root.OnPointer(func(ev ui.PointerEvent) {
 		if ev.Kind == ui.PointerPress {
