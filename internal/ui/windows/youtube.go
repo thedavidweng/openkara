@@ -307,6 +307,9 @@ func YoutubeLinkModal(store *appstate.Store) ui.Element {
 		}
 	})
 	launch := func(playFirst bool) {
+		if loading.Peek() {
+			return
+		}
 		raw := strings.TrimSpace(input.Peek())
 		if !validYoutubeInput(raw) {
 			errorText.Set(tr(store, "youtube.invalidUrl"))

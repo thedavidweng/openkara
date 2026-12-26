@@ -270,9 +270,10 @@ async function main() {
     const pocket = await small.newPage();
     pocket.setDefaultTimeout(4000);
     await pocket.goto(trusted);
-    for (const tab of ["now", "browse", "queue", "mic"]) {
+    const content = { now: "#play-pause", browse: "#results .item", queue: "#queue-list .item", mic: "#mic-toggle" };
+    for (const tab of Object.keys(content)) {
       await pocket.locator(`button[data-tab="${tab}"]`).click();
-      await pocket.locator("#panel-" + tab).waitFor();
+      await pocket.locator(content[tab]).first().waitFor();
       step = "fit a small phone";
       if (!await pocket.evaluate(fitsScreen)) throw Error();
       step = "read text on a phone";
