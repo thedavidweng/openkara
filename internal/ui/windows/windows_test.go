@@ -960,7 +960,10 @@ func TestAudienceControlsStayWhileInUse(t *testing.T) {
 	if !shown() {
 		t.Error("controls hid while the style menu was open")
 	}
-	tester.ClickAt(center)
+	if err := tester.Click("Karaoke"); err != nil {
+		t.Fatal(err)
+	}
+	tester.MoveTo(center)
 	if shown() {
 		t.Error("controls stayed after the menu closed and the pointer rested")
 	}

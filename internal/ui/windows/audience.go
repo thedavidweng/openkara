@@ -229,8 +229,14 @@ func AudienceView(store *appstate.Store) ui.Element {
 	theme := uikit.DarkTheme()
 	controls := ui.NewSignal(true)
 	// The style menu is a layer outside the bar, so its pointer moves wake nothing.
-	onBar, styleOpen, keysOnBar := ui.NewSignal(false), ui.NewSignal(false), ui.NewSignal(false)
-	visible := func() bool { return controls.Get() || onBar.Get() || styleOpen.Get() || keysOnBar.Get() }
+	onBar, styleOpen := ui.NewSignal(false), ui.NewSignal(false)
+	// The focus holds the bar only once Tab was used: a click leaves the focus
+	// on its button too, and closing the style menu gives it back.
+	tabbed := ui.NewSignal(false)
+	var bar ui.Element
+	visible := func() bool {
+		return controls.Get() || onBar.Get() || styleOpen.Get() || tabbed.Get() && bar.FocusWithin()
+	}
 	root := ui.Box().Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(style.Hex("#000000")), style.Dynamic(func() style.Attr {
 		if visible() {
 			return style.Cursor(style.CursorDefault)
@@ -253,29 +259,28 @@ func AudienceView(store *appstate.Store) ui.Element {
 	root.OnPointerMove(func(float32, float32) { wake() })
 	root.OnPointer(func(ev ui.PointerEvent) {
 		if ev.Kind == ui.PointerPress {
+			tabbed.Set(false)
 			wake()
 		}
+	})
+	root.OnKey(func(k ui.KeyEvent) bool {
+		if k.Key == ui.KeyTab {
+			tabbed.Set(true)
+		}
+		return false
 	})
 	root.Children(func() {
 		ui.Show(func() bool { return store.Playback.Get().SongID != nil }, func() {
 			stageui.AudiencePlaybackStage(store, func() ui.Element { return AudienceYoutubeStageView(store) }).Style(style.Width(style.Fill), style.Height(style.Fill))
 		})
-		bar := ui.Row().Style(style.Position(style.Absolute), style.Left(0), style.Right(0), style.Bottom(0), style.Align(style.Center), style.Justify(style.Center), style.Gap(14), style.Padding(8, 16), style.Background(style.RGBA(0, 0, 0, 0.9))).Label(tr(store, "a11y.fullscreenControls"))
+		bar = ui.Row().Style(style.Position(style.Absolute), style.Left(0), style.Right(0), style.Bottom(0), style.Align(style.Center), style.Justify(style.Center), style.Gap(14), style.Padding(8, 16), style.Background(style.RGBA(0, 0, 0, 0.9))).Label(tr(store, "a11y.fullscreenControls"))
 		bar.OnHover(func(in bool) { onBar.Set(in) })
-		// A click leaves the focus on its button, which must not hold the bar;
-		// Tab reaching it must, or the focus would go with the bar.
-		ui.Watch(bar.FocusWithin, func(in, _ bool) { keysOnBar.Set(in && !onBar.Peek()) })
-		bar.OnKey(func(k ui.KeyEvent) bool {
-			if k.Key == ui.KeyTab {
-				keysOnBar.Set(true)
-			}
-			return false
-		})
 		// Tab skips hidden controls, so while they are, it brings them back
 		// and starts from them.
 		bar.Focusable()
 		ui.Show(func() bool { return !visible() }, func() {
 			ui.Shortcut(0, ui.KeyTab, func() {
+				tabbed.Set(true)
 				wake()
 				ui.Current().After(0, func() { bar.Focus() }) // Hidden elements take no focus.
 			})
