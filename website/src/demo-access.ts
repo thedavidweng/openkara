@@ -176,6 +176,7 @@ export function mirrorApp(
   const update = (tree: AppTree, treeSeq: number) => {
     const inside = root.contains(document.activeElement);
     const byId = new Map(tree.nodes.map((node) => [node.id, node]));
+    const parents = new Set(tree.nodes.map((node) => node.parent));
     for (const [id, element] of elements) {
       if (byId.has(id)) continue;
       element.remove();
@@ -207,14 +208,18 @@ export function mirrorApp(
       if (at !== element) container.insertBefore(element, at);
       next.set(container, element.nextSibling);
 
-      if (role === "") {
+      // Browsers announce the text of a live region as it changes, not its label.
+      const says =
+        role === "" ||
+        ((role === "status" || role === "alert") && !parents.has(node.id));
+      if (says) {
         if (element.textContent !== (node.label ?? ""))
           element.textContent = node.label ?? "";
       }
       for (const [name, value] of Object.entries(
         attributes(node, role, root.offsetWidth),
       )) {
-        if (role === "" && name === "aria-label") continue;
+        if (says && name === "aria-label") continue;
         if (!value) element.removeAttribute(name);
         else if (element.getAttribute(name) !== value)
           element.setAttribute(name, value);

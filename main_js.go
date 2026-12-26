@@ -62,7 +62,11 @@ func main() {
 			Width:     1280,
 			Height:    800,
 			Frameless: true,
-			Content:   ui.View(func() { desktopApp.RootView() }),
+			Content: ui.View(func() {
+				// MyGo's browser menus are elements of the page, which a worker has none of.
+				ui.Current().SetMenuPresentation(ui.PopoverMenus)
+				desktopApp.RootView()
+			}),
 		})
 		// Closing the only window would leave the page a blank demo.
 		win.OnClose(func(e *mygo.CloseEvent) { e.PreventDefault() })
