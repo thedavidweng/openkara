@@ -789,8 +789,9 @@ func TestYoutubeLinkModalOpensAndClosesWithStoreDialog(t *testing.T) {
 }
 
 type testVideoTransport struct {
-	played chan string
-	state  model.VideoMediaState
+	played  chan string
+	state   model.VideoMediaState
+	playErr error
 }
 
 func newTestVideoTransport() *testVideoTransport {
@@ -799,7 +800,7 @@ func newTestVideoTransport() *testVideoTransport {
 
 func (f *testVideoTransport) Play(_ context.Context, songID string) (model.VideoMediaState, error) {
 	f.played <- songID
-	return f.state, nil
+	return f.state, f.playErr
 }
 func (f *testVideoTransport) Resume(context.Context) (model.VideoMediaState, error) {
 	return f.state, nil
@@ -846,6 +847,21 @@ func TestQueueYoutubeItemsPlaysFirstAndQueuesRest(t *testing.T) {
 	waitForTestCondition(t, "second YouTube video was not queued", func() bool {
 		queued, _ := engine.QueueCoordinator.Snapshot()
 		return len(queued) == 1 && queued[0].SongID == "yt:two"
+	})
+}
+
+func TestQueueYoutubeItemsLeavesTheVideoStageWhenItFailsToStart(t *testing.T) {
+	transport := newTestVideoTransport()
+	transport.playErr = errors.New("video refused")
+	engine := newQueueTestEngine(t)
+	engine.SetVideoTransport(transport)
+	store, poster := newTestStore(&app.Services{Audio: engine})
+	songID := "song-local"
+	store.Playback.Set(model.PlaybackSnapshot{SongID: &songID, State: model.PlaybackPlaying, IsPlaying: true})
+	queueYoutubeItems(store, []model.VideoQueueItem{{ID: "yt:one", Title: "One", WatchURL: "https://www.youtube.com/watch?v=one"}}, true)
+	waitForTestCondition(t, "the failed video kept its URL or the unloaded song", func() bool {
+		poster.drain()
+		return store.ActiveYoutubeURL.Peek() == "" && store.Playback.Peek().SongID == nil
 	})
 }
 
@@ -985,6 +1001,22 @@ func TestAudienceControlsStayWhileInUse(t *testing.T) {
 	tester.Key(0, ui.KeyTab)
 	if !tester.Focused("Pause") {
 		t.Error("Tab did not go on to the first control")
+	}
+}
+
+func TestAudienceControlsStayAfterTabbingInWhileShown(t *testing.T) {
+	store, _ := newTestStore(nil)
+	songID := "song-audience"
+	store.Playback.Set(model.PlaybackSnapshot{SongID: &songID, State: model.PlaybackPlaying, IsPlaying: true})
+	for _, mods := range []ui.Modifiers{0, ui.Shift} {
+		tester := ui.NewTester(func() { AudienceView(store) }, 1000, 700)
+		tester.Frame()
+		tester.Key(mods, ui.KeyTab)
+		tester.Advance(3 * time.Second)
+		if _, ok := tester.AccessNamed("Fullscreen playback controls"); !ok {
+			t.Errorf("controls hid under the keyboard focus after Tab with modifiers %v", mods)
+		}
+		tester.Close()
 	}
 }
 

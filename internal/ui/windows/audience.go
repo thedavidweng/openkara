@@ -275,15 +275,17 @@ func AudienceView(store *appstate.Store) ui.Element {
 		})
 		bar = ui.Row().Style(style.Position(style.Absolute), style.Left(0), style.Right(0), style.Bottom(0), style.Align(style.Center), style.Justify(style.Center), style.Gap(14), style.Padding(8, 16), style.Background(style.RGBA(0, 0, 0, 0.9))).Label(tr(store, "a11y.fullscreenControls"))
 		bar.OnHover(func(in bool) { onBar.Set(in) })
-		// Tab skips hidden controls, so while they are, it brings them back
-		// and starts from them.
+		// Tab from outside the controls, hidden or not, brings them back and
+		// starts from them: root sees no keys while nothing has the focus.
 		bar.Focusable()
-		ui.Show(func() bool { return !visible() }, func() {
-			ui.Shortcut(0, ui.KeyTab, func() {
+		ui.Show(func() bool { return !visible() || !bar.FocusWithin() }, func() {
+			enter := func() {
 				tabbed.Set(true)
 				wake()
 				ui.Current().After(0, func() { bar.Focus() }) // Hidden elements take no focus.
-			})
+			}
+			ui.Shortcut(0, ui.KeyTab, enter)
+			ui.Shortcut(ui.Shift, ui.KeyTab, enter)
 		})
 		bar.Hidden(func() bool { return !visible() })
 		bar.IgnoreInput(func() bool { return !visible() })
