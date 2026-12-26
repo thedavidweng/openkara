@@ -126,6 +126,9 @@ func HandleKeyEvent(store *appstate.Store, ev ui.KeyEvent, fullscreen ...func())
 	if ev.Mods&(ui.Ctrl|ui.Alt|ui.Super) != 0 {
 		return false
 	}
+	if !store.LetterShortcuts.Peek() && ev.Key >= ui.KeyA && ev.Key <= ui.KeyZ {
+		return false
+	}
 	handled := true
 	switch ev.Key {
 	case ui.KeyPageUp:

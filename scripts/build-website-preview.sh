@@ -10,7 +10,7 @@ mkdir -p "$out"
 cp website/preview/index.html website/preview/worker.js website/preview/memfs.js website/preview/tar.js "$out/"
 cp "$(go env GOROOT)/lib/wasm/wasm_exec.js" "$out/"
 
-GOOS=js GOARCH=wasm go build -tags mygo_noinspector -trimpath \
+GOOS=js GOARCH=wasm go build -trimpath \
   -ldflags="-s -w -X github.com/ncruces/go-sqlite3/driver.driverName=sqlite" \
   -o "$out/app.wasm" .
 

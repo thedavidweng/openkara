@@ -154,7 +154,7 @@ func modelRows(store *appstate.Store, theme uikit.Theme, statuses *ui.Signal[map
 				return -1
 			}
 			return float64(*status.DownloadedBytes) / float64(*status.TotalBytes)
-		}).Style(style.Width(style.Fill))
+		}).Label(trd(store, "settings.modelVariant.downloading")).Style(style.Width(style.Fill))
 	})
 	if store.Services != nil && store.Services.Separator != nil {
 		modelUpdateRow(store, refreshStatuses)
@@ -326,7 +326,7 @@ func runtimeRows(store *appstate.Store, theme uikit.Theme, statuses *ui.Signal[m
 				return -1
 			}
 			return float64(*status.DownloadedBytes) / float64(*status.TotalBytes)
-		}).Style(style.Width(style.Fill))
+		}).Label(trd(store, "settings.runtime.downloading")).Style(style.Width(style.Fill))
 	})
 	runtimeUpdatePolicyRow(store)
 }

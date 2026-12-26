@@ -13,12 +13,14 @@ const COPY = {
   en: {
     posterAlt:
       "OpenKara showing the synced lyrics of One Last Kiss with romanization, above the playback controls",
-    enter: "Use the demo",
+    name: "OpenKara demo",
+    load: "Load the demo",
   },
   "zh-CN": {
     posterAlt:
       "OpenKara 正在显示《One Last Kiss》的同步歌词和罗马音，下方是播放控制",
-    enter: "使用演示",
+    name: "OpenKara 演示",
+    load: "加载演示",
   },
 } as const;
 
@@ -72,10 +74,10 @@ export function AppPreview({
     : "desktop";
   const reducedMotion = useMedia("(prefers-reduced-motion: reduce)");
   const stageRef = useRef<HTMLDivElement>(null);
+  const loadRef = useRef<HTMLButtonElement>(null);
   const [wanted, setWanted] = useState(false);
   const [demo, setDemo] = useState<Demo | null>(null);
   const [failed, setFailed] = useState(!demoSupported);
-  const [engaged, setEngaged] = useState(false);
   const [visible, setVisible] = useState(false);
   const copy = COPY[language];
 
@@ -88,15 +90,16 @@ export function AppPreview({
       layout,
       language,
       theme,
-      onReady: () => setDemo(running),
+      label: COPY[language].name,
+      onReady: () => {
+        if (document.activeElement === loadRef.current) running.focus();
+        setDemo(running);
+      },
       onFailed: () => setFailed(true),
-      onEngaged: () => setEngaged(true),
-      onDisengaged: () => setEngaged(false),
     });
     return () => {
       running.stop();
       setDemo(null);
-      setEngaged(false);
     };
   }, [wanted, layout, language, theme]);
 
@@ -121,18 +124,20 @@ export function AppPreview({
     <div className="demo" id="preview" ref={stageRef}>
       <img
         src={withBase(`${poster}${layout === "phone" ? "-phone" : ""}.webp`)}
-        alt={copy.posterAlt}
+        // The running app speaks for itself.
+        alt={demo && !failed ? "" : copy.posterAlt}
         width={width}
         height={height}
         fetchPriority="high"
       />
-      {demo && !failed && !engaged ? (
+      {!demo && !failed ? (
         <button
           type="button"
-          className="demo-enter"
-          onClick={() => demo.engage()}
+          className="demo-load"
+          ref={loadRef}
+          onClick={() => setWanted(true)}
         >
-          {copy.enter}
+          {copy.load}
         </button>
       ) : null}
     </div>

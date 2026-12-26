@@ -114,6 +114,8 @@ type AppConfig struct {
 	ActiveLibraryID                     *string                   `json:"active_library_id,omitempty"`
 	StemMode                            *model.StemMode           `json:"stem_mode,omitempty"`
 	Language                            *string                   `json:"language,omitempty"`
+	InterfaceZoom                       *float32                  `json:"interface_zoom,omitempty"`
+	LetterShortcuts                     *bool                     `json:"letter_shortcuts,omitempty"`
 	HideBatchSeparate                   *bool                     `json:"hide_batch_separate,omitempty"`
 	CoverArtBackdrop                    *bool                     `json:"cover_art_backdrop,omitempty"`
 	LyricsBlurInactive                  *bool                     `json:"lyrics_blur_inactive,omitempty"`
@@ -179,6 +181,8 @@ func (c *AppConfig) EffectivePhoneSeparateRequests() bool {
 }
 func (c *AppConfig) EffectiveEqEnabled() bool            { return valOr(c.EqEnabled, false) }
 func (c *AppConfig) EffectiveYoutubeSourceEnabled() bool { return valOr(c.YoutubeSourceEnabled, false) }
+func (c *AppConfig) EffectiveInterfaceZoom() float32     { return valOr(c.InterfaceZoom, 1) }
+func (c *AppConfig) EffectiveLetterShortcuts() bool      { return valOr(c.LetterShortcuts, true) }
 func (c *AppConfig) EffectiveHideBatchSeparate() bool    { return valOr(c.HideBatchSeparate, false) }
 func (c *AppConfig) EffectiveCoverArtBackdrop() bool     { return valOr(c.CoverArtBackdrop, true) }
 func (c *AppConfig) EffectiveLyricsBlurInactive() bool   { return valOr(c.LyricsBlurInactive, false) }

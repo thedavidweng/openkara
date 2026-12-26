@@ -1,3 +1,4 @@
+import { mirrorApp } from "./demo-access";
 import { withBase, type SiteLanguage } from "./document-route";
 import type { SiteTheme } from "./site-locale";
 
@@ -19,7 +20,7 @@ export const demoSupported =
 
 export interface Demo {
   setPlaying(playing: boolean): void;
-  engage(): void;
+  focus(): void;
   stop(): void;
 }
 
@@ -44,6 +45,24 @@ const KEY = [
   ...MODIFIERS,
 ] as const;
 
+/** The app's commands that mean nothing better to a browser. */
+const COMMANDS = ["a", "b", "f", "z", ",", ".", "ArrowLeft", "ArrowRight"];
+
+const command = (event: KeyboardEvent) => event.ctrlKey || event.metaKey;
+
+const MAC = navigator.platform.startsWith("Mac");
+const byWord = (event: KeyboardEvent) =>
+  event.altKey && event.key.startsWith("Arrow");
+
+/** Tab, function keys and the browser's own shortcuts stay with the page. */
+function belongsToApp(event: KeyboardEvent, typing: boolean) {
+  // On a Mac, Option and an arrow moves the caret by words. Elsewhere it is the
+  // browser's Back and Forward.
+  if (byWord(event)) return typing && MAC;
+  if (command(event)) return COMMANDS.includes(event.key);
+  return event.key !== "Tab" && !/^F\d+$/.test(event.key);
+}
+
 function pick<T extends object>(event: T, names: readonly (keyof T)[]) {
   return Object.fromEntries(names.map((name) => [name, event[name]]));
 }
@@ -57,19 +76,17 @@ export function startDemo({
   layout,
   language,
   theme,
+  label,
   onReady,
   onFailed,
-  onEngaged,
-  onDisengaged,
 }: {
   stage: HTMLElement;
   layout: DemoLayout;
   language: SiteLanguage;
   theme: SiteTheme;
+  label: string;
   onReady: () => void;
   onFailed: () => void;
-  onEngaged: () => void;
-  onDisengaged: () => void;
 }): Demo {
   const { width, height, query } = DEMO_LAYOUTS[layout];
   // One canvas for the app's window and one for Settings over it.
@@ -87,7 +104,15 @@ export function startDemo({
   keyboard.inputMode = "none";
   keyboard.autocapitalize = "off";
   keyboard.spellcheck = false;
-  stage.append(app, keyboard);
+  // What the canvases show, for assistive technology and the Tab key.
+  const mirror = document.createElement("div");
+  mirror.className = "demo-mirror";
+  mirror.tabIndex = -1;
+  mirror.setAttribute("role", "region");
+  mirror.setAttribute("aria-label", label);
+  mirror.style.width = `${width}px`;
+  mirror.style.height = `${height}px`;
+  stage.append(app, keyboard, mirror);
 
   const worker = new Worker(
     withBase(
@@ -96,10 +121,9 @@ export function startDemo({
   );
   const listeners = new AbortController();
   const { signal } = listeners;
-  let engageDemo = () => {
-    keyboard.focus({ preventScroll: true });
-    onEngaged();
-  };
+  const updateMirror = mirrorApp(mirror, (seq, id, action) =>
+    worker.postMessage({ type: "act", seq, id, action }),
+  );
 
   const stop = () => {
     listeners.abort();
@@ -107,6 +131,7 @@ export function startDemo({
     worker.terminate();
     app.remove();
     keyboard.remove();
+    mirror.remove();
   };
   const fail = () => {
     stop();
@@ -114,9 +139,10 @@ export function startDemo({
   };
 
   const scale = () => (devicePixelRatio * stage.clientWidth) / width;
-  const resize = new ResizeObserver(() =>
-    worker.postMessage({ type: "scale", scale: scale() }),
-  );
+  const resize = new ResizeObserver(() => {
+    worker.postMessage({ type: "scale", scale: scale() });
+    mirror.style.scale = String(stage.clientWidth / width);
+  });
 
   worker.onerror = fail;
   worker.onmessage = ({ data }) => {
@@ -132,6 +158,9 @@ export function startDemo({
         break;
       case "cursor":
         app.style.cursor = data.cursor;
+        break;
+      case "tree":
+        updateMirror(data.tree, data.seq);
         break;
       case "windows":
         canvases[1].hidden = data.count < 2;
@@ -189,13 +218,10 @@ export function startDemo({
     };
     // Safari does not tell which pointer a click came from.
     let touch = false;
-    const engage = () => {
-      keyboard.focus({ preventScroll: true });
-      onEngaged();
-    };
-    engageDemo = engage;
+    const engage = () => keyboard.focus({ preventScroll: true });
 
     for (const type of [
+      "pointerenter",
       "pointermove",
       "pointerdown",
       "pointerup",
@@ -214,8 +240,14 @@ export function startDemo({
             app.addEventListener("wheel", wheel, { passive: false, signal });
             engage();
           }
+          // Under the pointer the app has the keyboard, as in its own window,
+          // unless something else on the page is using it.
+          if (type === "pointerenter" && document.activeElement === document.body)
+            engage();
           if (type === "pointerleave") {
             app.removeEventListener("wheel", wheel);
+            // Typing goes on in a text field the pointer has left.
+            if (keyboard.inputMode === "none") keyboard.blur();
           }
           send("canvas", type, { ...pick(event, POINTER), ...position(event) });
         },
@@ -247,36 +279,49 @@ export function startDemo({
       signal,
     });
 
-    for (const type of ["focus", "blur"] as const) {
-      keyboard.addEventListener(
-        type,
-        () => {
-          send("textarea", type);
-          if (type === "blur") onDisengaged();
-        },
-        { signal },
-      );
-    }
+    // The keyboard is in the textarea or in one of the mirror's elements.
+    const within = (target: EventTarget | null) =>
+      target === keyboard || mirror.contains(target as Node | null);
+    stage.addEventListener(
+      "focusin",
+      (event) => {
+        if (within(event.target) && !within(event.relatedTarget))
+          send("textarea", "focus");
+      },
+      { signal },
+    );
+    stage.addEventListener(
+      "focusout",
+      (event) => {
+        if (within(event.target) && !within(event.relatedTarget))
+          send("textarea", "blur");
+      },
+      { signal },
+    );
     for (const type of ["keydown", "keyup"] as const) {
-      keyboard.addEventListener(
+      stage.addEventListener(
         type,
         (event) => {
-          // Tab and the browser's own shortcuts stay with the page.
-          if (event.key === "Tab" || event.ctrlKey || event.metaKey) return;
-          if (/^F\d+$/.test(event.key)) return;
+          const typing = keyboard.inputMode !== "none";
+          if (!within(event.target) || !belongsToApp(event, typing)) return;
           // Text goes on to beforeinput; the other keys would edit the
-          // textarea or scroll the page.
-          if (event.key.length > 1 && !event.isComposing)
-            event.preventDefault();
-          send("textarea", type, pick(event, KEY));
+          // field or scroll the page.
+          const types = event.key.length === 1 && !command(event);
+          const field = (event.target as HTMLElement).matches("input, textarea");
+          if (!event.isComposing && !(types && field)) event.preventDefault();
+          // In a Mac's browser MyGo moves by words with Command.
+          send("textarea", type, {
+            ...pick(event, KEY),
+            ...(byWord(event) && { altKey: false, metaKey: true }),
+          });
         },
         { signal },
       );
     }
-    keyboard.addEventListener(
+    stage.addEventListener(
       "beforeinput",
       (event) => {
-        if (event.isComposing) return;
+        if (!within(event.target) || event.isComposing) return;
         event.preventDefault();
         const text =
           event.data ?? event.dataTransfer?.getData("text/plain") ?? "";
@@ -295,11 +340,13 @@ export function startDemo({
       "compositionupdate",
       "compositionend",
     ] as const) {
-      keyboard.addEventListener(
+      stage.addEventListener(
         type,
         (event) => {
+          if (!within(event.target)) return;
           send("textarea", type, { data: event.data });
-          if (type === "compositionend") keyboard.value = "";
+          if (type === "compositionend")
+            (event.target as HTMLTextAreaElement).value = "";
         },
         { signal },
       );
@@ -315,7 +362,7 @@ export function startDemo({
   return {
     setPlaying: (playing) =>
       worker.postMessage({ type: playing ? "play" : "pause" }),
-    engage: () => engageDemo(),
+    focus: () => mirror.focus({ preventScroll: true }),
     stop,
   };
 }

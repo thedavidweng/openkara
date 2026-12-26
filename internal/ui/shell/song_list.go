@@ -68,7 +68,7 @@ func songTitleRow(store *appstate.Store, theme uikit.Theme, song model.Song) {
 			case current && playback.IsPlaying:
 				dot(6, theme.Accent)
 			case current && playback.State == model.PlaybackLoading:
-				ui.Spinner().Style(s.Width(10), s.Height(10), s.TextColor(theme.TextDim), s.NoShrink(true))
+				ui.Spinner().Label(tr(store, "player.loading")).Style(s.Width(10), s.Height(10), s.TextColor(theme.TextDim), s.NoShrink(true))
 			}
 		})
 		txt(songDisplayTitle(store, song), 13, theme.Text, s.FontWeight(s.Medium), s.Grow(1), s.MinWidth(0.01), s.SingleLine(true), s.Ellipsis("…"))
@@ -90,7 +90,7 @@ func songBatchProgress(store *appstate.Store, theme uikit.Theme, song model.Song
 		}
 		// Drawn over the row's bottom edge, under the text column, so the
 		// row keeps its height while a batch runs.
-		ui.ProgressBar(float64(status.Percent)/100).Style(s.Position(s.Absolute), s.Left(52), s.Right(8), s.Bottom(3), s.Height(2), s.Radius(9999))
+		ui.ProgressBar(float64(status.Percent)/100).Label(tr(store, "songProperties.separating")).Style(s.Position(s.Absolute), s.Left(52), s.Right(8), s.Bottom(3), s.Height(2), s.Radius(9999))
 	})
 }
 
@@ -108,7 +108,7 @@ func songMetaRow(store *appstate.Store, theme uikit.Theme, song model.Song) {
 			}
 			if percent >= 0 {
 				ui.Row().Style(s.Align(s.Center), s.Gap(3.25), s.NoShrink(true)).Children(func() {
-					ui.Spinner().Style(s.Width(10), s.Height(10), s.TextColor(theme.TextDim))
+					ui.Spinner().Label(tr(store, "songProperties.separating")).Style(s.Width(10), s.Height(10), s.TextColor(theme.TextDim))
 					stat(theme, fmt.Sprintf("%d%%", percent))
 				})
 				return
@@ -118,19 +118,36 @@ func songMetaRow(store *appstate.Store, theme uikit.Theme, song model.Song) {
 	})
 }
 
-func songRow(store *appstate.Store, theme uikit.Theme, song model.Song, r ui.ListRow, playlistTracks *ui.Signal[map[string][]string]) {
+func songRow(store *appstate.Store, theme uikit.Theme, song model.Song, r ui.ListRow, focusVisible func() bool, playlistTracks *ui.Signal[map[string][]string]) {
 	// The list sets the row element's style itself as rows are chosen and
 	// the focus moves, so the row's look lives on a box inside it.
-	row := r.Element().Label(songDisplayTitle(store, song))
+	row := r.Element().Label(songDisplayTitle(store, song)).Description(songDisplayArtist(store, song))
+	playing := func() bool {
+		id := store.Playback.Get().SongID
+		return id != nil && *id == song.Hash
+	}
+	ui.Effect(func() {
+		if playing() {
+			row.Current(ui.CurrentItem)
+		} else {
+			row.Current(ui.CurrentNone)
+		}
+	})
 	attachContextMenu(row, songContextMenu(store, song, playlistTracks))
 	row.Children(func() {
-		ui.Box().Style(s.Width(s.Percent(100)), s.Position(s.Relative), s.Padding(6, 8, 6, 6), s.Radius(8), s.Cursor(s.CursorPointer), s.TextColor(theme.Text),
+		look := ui.Box().FocusRingOffset(-2).Style(s.Width(s.Percent(100)), s.Position(s.Relative), s.Padding(6, 8, 6, 6), s.Radius(8), s.Cursor(s.CursorPointer), s.TextColor(theme.Text),
 			selectableAttr(theme, func() bool {
-				playback := store.Playback.Get()
-				current := playback.SongID != nil && *playback.SongID == song.Hash
-				return current || slices.Contains(store.SelectedSongIDs.Get(), song.Hash)
+				return playing() || slices.Contains(store.SelectedSongIDs.Get(), song.Hash)
 			}),
-		).Children(func() {
+		)
+		ui.Effect(func() {
+			if r.Focused() && focusVisible() {
+				look.DrawOver(func(p *ui.Painter, box ui.Rect) { p.FocusRing(box, 8) })
+			} else {
+				look.DrawOver(nil)
+			}
+		})
+		look.Children(func() {
 			ui.Row().Style(s.Width(s.Percent(100)), s.Align(s.Center), s.Gap(10)).Children(func() {
 				songCover(store, theme, song)
 				ui.Column().Style(s.Grow(1), s.MinWidth(0.01), s.Justify(s.Center), s.Gap(1)).Children(func() {
@@ -256,12 +273,18 @@ func songList(store *appstate.Store, theme uikit.Theme, playlistTracks *ui.Signa
 	}
 
 	return ui.Row().OnScroll(onScroll).Style(s.Grow(1), s.MinHeight(0.01), s.Width(s.Percent(100)), s.Position(s.Relative), s.Overflow(s.Clip)).Children(func() {
-		list := ui.List(visible, func(song model.Song) string { return song.Hash }, func(song model.Song, r ui.ListRow) {
-			songRow(store, theme, song, r, playlistTracks)
+		var list *ui.ListElement[model.Song, string]
+		list = ui.List(visible, func(song model.Song) string { return song.Hash }, func(song model.Song, r ui.ListRow) {
+			songRow(store, theme, song, r, list.FocusVisible, playlistTracks)
 		})
 		// The rows paint their own selected look; the list adds none of its own.
 		list.EstimatedRowHeight(48).Overscan(8).SelectMany(selected).SelectionColor(s.Transparent).OnActivate(func(song model.Song) { playSong(store, song.Hash) })
-		list.Style(s.Grow(1), s.MinHeight(0.01), s.Width(s.Percent(100)), s.Height(s.Percent(100)), s.Gap(4),
+		list.Label(func() string {
+			if store.ActivePlaylistID.Get() != "" {
+				return tr(store, "playlist.section")
+			}
+			return tr(store, "sidebar.localMusic")
+		}).Style(s.Grow(1), s.MinHeight(0.01), s.Width(s.Percent(100)), s.Height(s.Percent(100)), s.Gap(4),
 			s.Dynamic(func() s.Attr {
 				if showRail() {
 					return s.Padding(0, 24, 0, 0)

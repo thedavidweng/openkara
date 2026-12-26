@@ -13,17 +13,17 @@ import (
 
 var (
 	switchTrack = style.Of(
-		style.Width(38), style.Height(22), style.Radius(11), style.Padding(0), style.NoShrink(true), style.Position(style.Relative),
-		Well, style.FocusVisible(style.Shadow(style.BoxShadow{Spread: 2, Color: style.RGBA(51, 151, 255, 0.6)})),
+		style.Width(42), style.Height(24), style.Radius(12), style.Padding(0), style.NoShrink(true), style.Position(style.Relative),
+		Well, style.FocusVisible(style.Shadow(style.BoxShadow{Spread: 2, Color: adaptiveOpenKaraTheme.FocusRing})),
 		ui.Animate(&ui.Transition{Animation: ui.Snappy, Colors: true, Shadow: true}),
 	)
 	switchKnob = style.Of(
-		style.Position(style.Absolute), style.Top(2), style.Left(2), style.Width(18), style.Height(18), style.Radius(9),
+		style.Position(style.Absolute), style.Top(2), style.Left(2), style.Width(20), style.Height(20), style.Radius(10),
 		ui.GradientFill(vertical(style.Hex("#ffffff"), style.Hex("#e3e4ea"))),
 		style.Shadow(style.BoxShadow{Spread: 0.5, Color: style.RGBA(0, 0, 0, 0.18)}, style.BoxShadow{Y: 1, Blur: 3, Color: style.RGBA(0, 0, 0, 0.35)}),
 		ui.Animate(&ui.Transition{Animation: ui.Snappy, Position: true}),
 	)
-	switchKnobOn = style.Of(style.Left(18))
+	switchKnobOn = style.Of(style.Left(20))
 )
 
 // Switch is a labelled on/off switch. onChange, when not nil, runs only for
@@ -40,7 +40,7 @@ func Switch(theme Theme, on *ui.Signal[bool], label string, onChange func()) {
 }
 
 var (
-	segmentRail = style.Of(Well, style.Padding(2), style.Gap(2), style.Radius(8), style.Align(style.Center))
+	segmentRail = style.Of(Well, style.Padding(2), style.NoShrink(true), style.Gap(2), style.Radius(8), style.Align(style.Center))
 	segmentItem = style.Of(
 		style.MinHeight(24), style.Padding(0, 12), style.Radius(6), style.NoShrink(true), style.Justify(style.Center), style.Align(style.Center),
 		style.FontSize(12), style.FontWeight(style.Medium), style.Cursor(style.CursorPointer),
@@ -62,7 +62,7 @@ func Segmented(theme Theme, selected *ui.Signal[int], label string, labels ...st
 			}
 		})
 	}, func() {
-		ui.Segmented(selected, labels...).Label(label)
+		ui.Segmented(selected, labels...).Label(label).Style(style.MinHeight(30))
 	})
 }
 
@@ -71,7 +71,9 @@ type SliderOptions struct {
 	// Step snaps the value and marks each step under the track.
 	Step     float64
 	Disabled func() bool
-	Tooltip  func() string
+	// Value is the value in words, for assistive technology.
+	Value   func() string
+	Tooltip func() string
 }
 
 // Slider sets value between lo and hi; the tactile track fills in fill.
@@ -80,6 +82,9 @@ type SliderOptions struct {
 func Slider(fill style.Color, value *ui.Signal[float64], lo, hi float64, label string, opt SliderOptions, attrs ...style.Attr) {
 	finish := func(el ui.Element) {
 		el.Label(label).Style(attrs...)
+		if opt.Value != nil {
+			el.Value(opt.Value)
+		}
 		if opt.Tooltip != nil {
 			el.Tooltip(opt.Tooltip)
 		}
@@ -179,12 +184,12 @@ func PlainButton[V ui.StringValue](label V) ui.Element {
 }
 
 func PrimaryButton[V ui.StringValue](label V) ui.Element {
-	return ui.PrimaryButton(label).Style(Tactilely(Emphasis(adaptiveOpenKaraTheme.Accent), style.TextColor(white)))
+	return ui.PrimaryButton(label).Style(Tactilely(EmphasisAccent))
 }
 
 // Destructive marks a button that cannot be undone: red text in classic
 // mode, a solid red button in tactile mode.
 var Destructive = style.Of(style.TextColor(style.Palette.Danger),
-	Tactilely(Emphasis(adaptiveOpenKaraTheme.Danger), style.TextColor(white)))
+	Tactilely(emphasisDanger))
 
 func abs(v float32) float32 { return max(v, -v) }

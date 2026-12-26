@@ -560,7 +560,7 @@
     els.queueNowTitle.textContent = now.title || "";
     els.miniTitle.textContent = now.title || "";
     els.miniArtist.textContent = now.artist || t("common.unknownArtist");
-    els.miniOpen.setAttribute("aria-label", [t("phone.lyrics"), now.title, now.artist].filter(Boolean).join(" · "));
+    els.miniOpen.setAttribute("aria-label", [now.title, now.artist, t("phone.lyrics")].filter(Boolean).join(" "));
     setCover(els.miniArt, now.songId, now.cover);
     setCover(els.nowArt, now.songId, now.cover);
     setCover(els.queueArt, now.songId, now.cover);

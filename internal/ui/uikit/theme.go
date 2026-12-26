@@ -151,7 +151,7 @@ func SettingsTheme(dark bool) Theme {
 	theme := darkTheme(darkValues{
 		surface: "#121212", surfaceMuted: "#171719", sidebar: "#1c1c1e", toolbar: "#1c1c1e",
 		border: "#2c2c2e", borderLight: "#38383a", hover: "#2c2c2e", active: "#3a3a3c",
-		text: "#d1d1d6", textDim: "#8e8e93", controlPrimary: "#ebebf5", controlPrimaryFg: "#121212",
+		text: "#d1d1d6", textDim: "#9d9da3", controlPrimary: "#ebebf5", controlPrimaryFg: "#121212",
 	}, 8, 10)
 	theme.Background = style.Hex("#1c1c1e")
 	theme.GhostHover = style.RGBA(255, 255, 255, 0.04)
@@ -166,7 +166,7 @@ type darkValues struct {
 
 func darkTheme(v darkValues, panelBlur, sidebarRadius float32) Theme {
 	accent := style.Hex("#3397ff")
-	destructive := style.Hex("#ff3b30")
+	destructive := style.Hex("#ff6961")
 	warning := style.Hex("#ffb340")
 	success := style.Hex("#32d74b")
 	textDimmer := style.Hex("#a1a9b3")
@@ -177,13 +177,13 @@ func darkTheme(v darkValues, panelBlur, sidebarRadius float32) Theme {
 		Hover: style.Hex(v.hover), Active: style.Hex(v.active),
 		Text: style.Hex(v.text), TextDim: style.Hex(v.textDim), TextDimmer: textDimmer, TextSubtle: textDimmer,
 		ControlPrimary: style.Hex(v.controlPrimary), ControlPrimaryFg: style.Hex(v.controlPrimaryFg),
-		Accent: accent, AccentHover: style.Hex("#4aa3ff"), AccentSoft: accent.Alpha(0.18), OnAccent: style.Hex("#151618"),
-		Destructive: destructive, DestructiveFg: style.Hex("#f5f5f7"), DangerSoft: destructive.Alpha(0.16),
+		Accent: accent, AccentHover: style.Hex("#4aa3ff"), AccentSoft: accent.Alpha(0.12), OnAccent: style.Hex("#151618"),
+		Destructive: destructive, DestructiveFg: style.Hex("#151618"), DangerSoft: destructive.Alpha(0.16),
 		Warning: warning, WarningSoft: warning.Alpha(0.16), Success: success, SuccessSoft: success.Alpha(0.16), InfoSoft: accent.Alpha(0.16),
 		Glass: style.RGBA(255, 255, 255, 0.09), Backdrop: style.RGBA(0, 0, 0, 0.5),
 		GhostHover: style.RGBA(255, 255, 255, 0.06), SelectedBg: style.RGBA(255, 255, 255, 0.10),
-		SelectedBorder: style.RGBA(255, 255, 255, 0.16), FocusRing: style.RGBA(0, 122, 255, 0.55),
-		LyricsActive: style.Hex("#ffffff"), LyricsPast: style.RGBA(255, 255, 255, 0.45), LyricsFuture: style.RGBA(255, 255, 255, 0.50),
+		SelectedBorder: style.RGBA(255, 255, 255, 0.16), FocusRing: accent,
+		LyricsActive: style.Hex("#ffffff"), LyricsPast: style.RGBA(255, 255, 255, 0.50), LyricsFuture: style.RGBA(255, 255, 255, 0.55),
 		LyricsSinger1: style.Hex("#6cb6ff"), LyricsSinger2: style.Hex("#ff8fb8"),
 		Stem: StemTheme{
 			Vocals: style.Hex("#ff6b9d"), Drums: style.Hex("#ffb35c"), Bass: style.Hex("#58d68d"), Instruments: style.Hex("#58a6ff"),
@@ -196,9 +196,9 @@ func darkTheme(v darkValues, panelBlur, sidebarRadius float32) Theme {
 
 func LightTheme() Theme {
 	accent := style.Hex("#0066cc")
-	destructive := style.Hex("#d70015")
-	warning := style.Hex("#9a5b00")
-	success := style.Hex("#1a7f37")
+	destructive := style.Hex("#c00013")
+	warning := style.Hex("#8a5100")
+	success := style.Hex("#15702f")
 	textDim := style.Hex("#5f636b")
 	panelBlur, sidebarRadius := float32(12), float32(6)
 	if runtime.GOOS == "darwin" {
@@ -211,13 +211,13 @@ func LightTheme() Theme {
 		Hover: style.Hex("#eceef2"), Active: style.Hex("#e2e5eb"),
 		Text: style.Hex("#1d1d1f"), TextDim: textDim, TextDimmer: textDim, TextSubtle: textDim,
 		ControlPrimary: style.Hex("#1d1d1f"), ControlPrimaryFg: style.Hex("#ffffff"),
-		Accent: accent, AccentHover: style.Hex("#005bb8"), AccentSoft: accent.Alpha(0.12), OnAccent: style.Hex("#ffffff"),
+		Accent: accent, AccentHover: style.Hex("#005bb8"), AccentSoft: accent.Alpha(0.09), OnAccent: style.Hex("#ffffff"),
 		Destructive: destructive, DestructiveFg: style.Hex("#ffffff"), DangerSoft: destructive.Alpha(0.12),
 		Warning: warning, WarningSoft: warning.Alpha(0.14), Success: success, SuccessSoft: success.Alpha(0.14), InfoSoft: accent.Alpha(0.12),
 		Glass: style.RGBA(255, 255, 255, 0.86), Backdrop: style.RGBA(255, 255, 255, 0.76),
 		GhostHover: style.RGBA(0, 0, 0, 0.055), SelectedBg: style.Hex("#efefef"),
-		SelectedBorder: style.Hex("#c3c4c9"), FocusRing: style.RGBA(0, 122, 255, 0.5),
-		LyricsActive: style.Hex("#16171a"), LyricsPast: style.RGBA(29, 29, 31, 0.42), LyricsFuture: style.RGBA(29, 29, 31, 0.48),
+		SelectedBorder: style.Hex("#c3c4c9"), FocusRing: accent,
+		LyricsActive: style.Hex("#16171a"), LyricsPast: style.RGBA(29, 29, 31, 0.61), LyricsFuture: style.RGBA(29, 29, 31, 0.66),
 		LyricsSinger1: style.Hex("#0a5fd0"), LyricsSinger2: style.Hex("#c2246b"),
 		Stem: StemTheme{
 			Vocals: style.Hex("#d93678"), Drums: style.Hex("#c36a08"), Bass: style.Hex("#168456"), Instruments: style.Hex("#1769c8"),

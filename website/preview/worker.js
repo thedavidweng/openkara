@@ -6,10 +6,11 @@
 //
 // Query: lang, theme, song, t (see main_js.go), and sidebar=0 to start with the
 // sidebar closed. The page sends { type: "init", canvases, width, height, scale,
-// reducedMotion } once, then "scale", "visibility", "input", "play" and "pause".
+// reducedMotion } once, then "scale", "visibility", "input", "act", "play" and
+// "pause".
 // The worker answers "openkara-preview-ready" or "openkara-preview-failed", and
 // "cursor", "caret", "inputmode" and "windows", how many canvases show a window,
-// as they change.
+// as they change, and "tree", the elements the front window shows.
 importScripts("memfs.js", "tar.js", "wasm_exec.js");
 
 const params = new URLSearchParams(location.search);
@@ -244,6 +245,36 @@ globalThis.previewLoaded = async () => {
   nextFrame(() => postMessage({ type: "openkara-preview-ready" }));
 };
 
+// What the app shows, as assistive technology reads it (serveAccess in
+// main_js.go), goes to the page after frames, a few times a second. "acted" is
+// the last of the page's actions the tree is known to follow.
+const TREE_EVERY = 200;
+const asked = [];
+let acted = 0;
+let treeFrames = -1;
+let front;
+const ask = (method, params, answered) => {
+  asked.push(answered);
+  openkaraPreview.ask(JSON.stringify({ method, params }));
+};
+globalThis.previewAnswer = (line) => asked.shift()?.(line);
+const readTree = () => {
+  if (!globalThis.openkaraPreview?.ask || treeFrames === frames) {
+    setTimeout(readTree, TREE_EVERY);
+    return;
+  }
+  treeFrames = frames;
+  const seq = acted;
+  ask("windows", {}, (list) => {
+    front = JSON.parse(list).result.windows.at(-1).id;
+    ask("tree", { window: front }, (line) => {
+      postMessage({ type: "tree", seq, tree: JSON.parse(line).result });
+      setTimeout(readTree, TREE_EVERY);
+    });
+  });
+};
+readTree();
+
 onmessage = ({ data }) => {
   switch (data.type) {
     case "init":
@@ -265,6 +296,11 @@ onmessage = ({ data }) => {
       else target.dispatch(data.event, data.properties);
       break;
     }
+    case "act":
+      acted = data.seq;
+      treeFrames = -1;
+      ask("act", { window: front, id: data.id, action: data.action });
+      break;
     default:
       globalThis.openkaraPreview?.[data.type]();
   }
@@ -302,6 +338,7 @@ onmessage = ({ data }) => {
     HOME: "/preview",
     OPENKARA_DATA_DIR: "/preview/data",
     OPENKARA_LIBRARY_ROOT: "/preview/library",
+    MYGO_AUTOMATION: "/preview/automation.sock",
   };
   const app = await compiling;
   await init;

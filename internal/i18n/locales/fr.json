@@ -366,7 +366,8 @@
     "singer": "Chanteur",
     "importFile": "Importer un fichier de paroles…",
     "pageIndicator": "Page {{page}} sur {{pages}}",
-    "parseError": "Ces paroles ne peuvent pas être analysées. Vérifie les balises de temps, puis réessaie."
+    "parseError": "Ces paroles ne peuvent pas être analysées. Vérifie les balises de temps, puis réessaie.",
+    "moveControls": "Déplacer les commandes des paroles"
   },
   "songEdit": {
     "title": "Modifier les infos de la chanson",
@@ -1042,6 +1043,14 @@
       "micRequestAllow": "Autoriser",
       "micRequestDeny": "Refuser",
       "guestSourcesDescription": "Les morceaux des sources en ligne sont téléchargés ou lus avec votre compte."
+    },
+    "interfaceSize": {
+      "label": "Taille de l’interface",
+      "description": "Agrandit le texte et les commandes dans toutes les fenêtres."
+    },
+    "letterShortcuts": {
+      "label": "Raccourcis à une lettre",
+      "description": "Q affiche la file d’attente, M coupe le son, F ouvre l’écran public. Désactivez-les si vous les pressez par erreur."
     }
   },
   "bootstrap": {

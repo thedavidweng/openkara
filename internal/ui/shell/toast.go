@@ -85,9 +85,9 @@ func toastCard(store *appstate.Store, theme uikit.Theme, toast appstate.ToastNot
 			}
 			if toast.Kind == appstate.ToastProgress {
 				if toast.Indeterminate {
-					ui.ProgressBar(-1.0).Style(style.Width(style.Fill), style.Margin(4, 0, 0, 0))
+					ui.ProgressBar(-1.0).Label(toast.Title).Style(style.Width(style.Fill), style.Margin(4, 0, 0, 0))
 				} else {
-					ui.ProgressBar(toast.Progress).Style(style.Width(style.Fill), style.Margin(4, 0, 0, 0))
+					ui.ProgressBar(toast.Progress).Label(toast.Title).Style(style.Width(style.Fill), style.Margin(4, 0, 0, 0))
 				}
 			}
 			if toast.Action != nil {
@@ -95,7 +95,7 @@ func toastCard(store *appstate.Store, theme uikit.Theme, toast appstate.ToastNot
 				// one thing on the card to press, and it previews the tactile
 				// design the intro offers.
 				ui.Button(toast.ActionLabel).Style(style.AlignSelf(style.Start), style.MinHeight(24), style.Padding(0, 10), style.Margin(6, 0, 0, 0), style.Radius(6),
-					style.FontSize(11), style.FontWeight(style.Medium), style.TextColor(style.Hex("#ffffff")), uikit.Emphasis(theme.Accent)).OnClick(func() {
+					style.FontSize(11), style.FontWeight(style.Medium), uikit.EmphasisAccent).OnClick(func() {
 					toast.Action()
 					store.DismissToast(toast.ID)
 				})
@@ -103,19 +103,19 @@ func toastCard(store *appstate.Store, theme uikit.Theme, toast appstate.ToastNot
 			if toast.Kind == appstate.ToastError {
 				ui.Row().Style(style.Gap(12), style.Padding(3, 0, 0, 0)).Children(func() {
 					if toast.RetryAction != nil {
-						ui.Button(store.TD("common.tryAgain")).Style(style.FontSize(11), style.TextColor(theme.Accent), style.Background(style.Transparent), style.BorderWidth(0), style.Padding(0)).OnClick(func() {
+						ui.Button(store.TD("common.tryAgain")).Style(style.FontSize(11), style.TextColor(theme.Accent), style.Background(style.Transparent), style.BorderWidth(0), style.Padding(0), style.MinHeight(24)).OnClick(func() {
 							toast.RetryAction()
 							store.DismissToast(toast.ID)
 						})
 					}
-					ui.Button(store.TD("settings.about.copyDebugInfo")).Style(style.FontSize(11), style.TextColor(theme.Accent), style.Background(style.Transparent), style.BorderWidth(0), style.Padding(0)).OnClick(func() {
+					ui.Button(store.TD("settings.about.copyDebugInfo")).Style(style.FontSize(11), style.TextColor(theme.Accent), style.Background(style.Transparent), style.BorderWidth(0), style.Padding(0), style.MinHeight(24)).OnClick(func() {
 						appstate.CopyDebugInfoWithError(store, nil, toast.Title, toast.Message)
 					})
 				})
 			}
 		})
 		close := ui.Button("").Label(tr(store, "common.close")).Style(
-			style.Width(20), style.Height(20), style.Padding(0), style.Justify(style.Center), style.Align(style.Center),
+			style.Width(24), style.Height(24), style.Padding(0), style.Justify(style.Center), style.Align(style.Center),
 			style.Radius(4), style.BorderWidth(0), style.Background(style.Transparent), style.TextColor(theme.TextDimmer),
 			style.Hover(style.TextColor(theme.Text)),
 		)

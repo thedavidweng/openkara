@@ -797,7 +797,7 @@ func TestSearchOfferAppearsOnlyForCapableSources(t *testing.T) {
 	if !tester.HasText("Search online sources for “alpha”") {
 		t.Fatalf("search-source offer is missing")
 	}
-	if err := tester.Click("Search online sources"); err != nil {
+	if err := tester.Click("Search online sources for “alpha”"); err != nil {
 		t.Fatalf("click search-source offer: %v", err)
 	}
 	if store.ActiveView.Peek() != appstate.ViewGlobalSearch {

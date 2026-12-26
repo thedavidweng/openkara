@@ -122,11 +122,7 @@ func deleteSongs(store *appstate.Store, ids []string) {
 	if len(ids) == 0 || store.Services == nil || store.Services.Library == nil {
 		return
 	}
-	label := fmt.Sprintf("Delete %d songs?", len(ids))
-	if len(ids) == 1 {
-		label = "Delete song?"
-	}
-	askConfirm(label, "This removes the selected music from the library.", "Delete", true, func() {
+	askConfirm(trCount(store, "library.confirmDeleteTitle", len(ids)), tr(store, "library.confirmDeleteMessage"), tr(store, "library.deleteConfirm"), true, func() {
 		store.Run("Delete songs", func(ctx context.Context) error {
 			res, err := store.Services.Library.DeleteSongs(ctx, ids)
 			if err != nil {

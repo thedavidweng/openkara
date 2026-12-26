@@ -296,7 +296,7 @@ func (s *lyricsSurface) lineByLineStage(lines []model.LyricLine) {
 				}
 				ui.Column().Style(style.Width(style.Fill), style.Height(size.Height*nextShare), style.Align(style.Center), style.Overflow(style.Clip), style.Gap(4)).Children(func() {
 					for i := verses[next].first; i <= verses[next].last; i++ {
-						ui.Text(lines[s.timeline.rows[i].line].Text).Style(style.MaxWidth(width), style.TextAlign(style.Center), style.FontSize(base*0.5), style.FontWeight(style.Medium), style.LineHeight(lyricLineHeight), style.TextColor(s.unsungColor().Alpha(0.55)))
+						ui.Text(lines[s.timeline.rows[i].line].Text).Style(style.MaxWidth(width), style.TextAlign(style.Center), style.FontSize(base*0.5), style.FontWeight(style.Medium), style.LineHeight(lyricLineHeight), style.TextColor(s.unsungColor().Alpha(0.66)))
 					}
 				})
 			})
@@ -343,7 +343,7 @@ func (s *lyricsSurface) stageLine(lines []model.LyricLine, index int, turns []bo
 	voice := lyricVoiceOf(s.theme, line.Agent, slices.Contains(turns, true), s.key.audience)
 	look.unsung, look.sung = s.unsungColor(), s.sungColor(voice)
 	if look.pop {
-		look.unsung = look.unsung.Alpha(0.4)
+		look.unsung = look.unsung.Alpha(0.5)
 		if !voice.color.IsSet() {
 			look.sung = s.unsungColor()
 		}
@@ -355,7 +355,7 @@ func (s *lyricsSurface) stageLine(lines []model.LyricLine, index int, turns []bo
 	if s.key.roman {
 		roman = effectiveRoman(line, row.line, s.key)
 	}
-	ui.Column().Style(style.Align(style.Center), style.MaxWidth(width), style.Cursor(style.CursorPointer)).OnClick(func() {
+	ui.Column().Role(ui.RoleButton).Label(line.Text).Style(style.Align(style.Center), style.MaxWidth(width), style.Cursor(style.CursorPointer)).OnClick(func() {
 		seekTo(s.store, uint64(max(0, int64(line.TimeMS)-s.store.LyricsOffsetMs.Peek())))
 	}).Children(func() {
 		if turns[row.line] {

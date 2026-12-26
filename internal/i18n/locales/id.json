@@ -364,7 +364,8 @@
     "singer": "Penyanyi",
     "importFile": "Impor file lirik…",
     "pageIndicator": "Halaman {{page}} / {{pages}}",
-    "parseError": "Lirik ini tidak dapat diurai. Periksa tag waktunya, lalu coba lagi."
+    "parseError": "Lirik ini tidak dapat diurai. Periksa tag waktunya, lalu coba lagi.",
+    "moveControls": "Pindahkan kontrol lirik"
   },
   "songEdit": {
     "title": "Edit Info Lagu",
@@ -1034,6 +1035,14 @@
       "micRequestAllow": "Izinkan",
       "micRequestDeny": "Jangan izinkan",
       "guestSourcesDescription": "Lagu dari sumber online diunduh atau diputar dengan akunmu."
+    },
+    "interfaceSize": {
+      "label": "Ukuran antarmuka",
+      "description": "Memperbesar teks dan kontrol di semua jendela."
+    },
+    "letterShortcuts": {
+      "label": "Pintasan satu huruf",
+      "description": "Q menampilkan antrean, M membisukan, F membuka layar audiens. Matikan jika sering tertekan tidak sengaja."
     }
   },
   "bootstrap": {

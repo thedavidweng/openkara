@@ -364,7 +364,8 @@
     "singer": "Ca sĩ",
     "importFile": "Nhập tệp lời bài hát…",
     "pageIndicator": "Trang {{page}} / {{pages}}",
-    "parseError": "Không thể phân tích lời bài hát này. Hãy kiểm tra thẻ thời gian rồi thử lại."
+    "parseError": "Không thể phân tích lời bài hát này. Hãy kiểm tra thẻ thời gian rồi thử lại.",
+    "moveControls": "Di chuyển bảng điều khiển lời"
   },
   "songEdit": {
     "title": "Sửa thông tin bài hát",
@@ -1034,6 +1035,14 @@
       "micRequestAllow": "Cho phép",
       "micRequestDeny": "Không cho phép",
       "guestSourcesDescription": "Bài hát từ nguồn trực tuyến được tải hoặc phát bằng tài khoản của bạn."
+    },
+    "interfaceSize": {
+      "label": "Cỡ giao diện",
+      "description": "Phóng to chữ và nút điều khiển trong mọi cửa sổ."
+    },
+    "letterShortcuts": {
+      "label": "Phím tắt một chữ cái",
+      "description": "Q hiện hàng chờ, M tắt tiếng, F mở màn hình khán giả. Tắt đi nếu bạn hay bấm nhầm."
     }
   },
   "bootstrap": {

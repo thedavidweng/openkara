@@ -58,9 +58,28 @@ func lyricsToolbar(store *appstate.Store, theme uikit.Theme, follow lyricsFollow
 				compactLyricsButton(theme, tr(store, "lyrics.followPlaying"), lucideLocateFixed, false, func() { follow.enabled.Set(true); follow.nonce.Set(follow.nonce.Peek() + 1) })
 			})
 			LyricsPanelToolbar(store)
-			lyricsAdjustButton(store, theme)
+			lyricsAdjustButton(store, theme, func() {
+				at := nextLyricsToolbarCorner(lyricsToolbarPositionAt(offset.Peek(), *bounds))
+				setLyricsToolbarPosition(store, at)
+				offset.Set(lyricsToolbarOffset(at, *bounds))
+			})
 		})
 	})
+}
+
+// nextLyricsToolbarCorner is the corner of the stage after the one nearest
+// to at, clockwise.
+func nextLyricsToolbarCorner(at config.LyricsToolbarPosition) config.LyricsToolbarPosition {
+	left, bottom := at.FromRight >= 0.5, at.FromTop >= 0.5
+	switch {
+	case !left && !bottom:
+		return config.LyricsToolbarPosition{FromTop: 1}
+	case !left && bottom:
+		return config.LyricsToolbarPosition{FromRight: 1, FromTop: 1}
+	case left && bottom:
+		return config.LyricsToolbarPosition{FromRight: 1}
+	}
+	return config.LyricsToolbarPosition{}
 }
 
 func lyricsToolbarOffset(at config.LyricsToolbarPosition, bounds ui.Rect) ui.Point {

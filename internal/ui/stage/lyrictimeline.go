@@ -125,6 +125,20 @@ func (t lyricTimeline) focusAt(at int64) int {
 	return focus
 }
 
+// lyricAt is the last row up to focus with words to it, or else the first.
+func (t lyricTimeline) lyricAt(lines []model.LyricLine, focus int) int {
+	at := -1
+	for i, row := range t.rows {
+		if i > focus && at >= 0 {
+			break
+		}
+		if row.line >= 0 && strings.TrimSpace(lines[row.line].Text) != "" {
+			at = i
+		}
+	}
+	return at
+}
+
 // stateAt is active while the row is sung. The rows sung together last also
 // stay active until the next one starts, so a short pause does not darken them.
 func (t lyricTimeline) stateAt(index, focus int, at int64) lyricLineVisualState {

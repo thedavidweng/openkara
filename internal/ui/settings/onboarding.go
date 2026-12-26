@@ -74,7 +74,7 @@ func setupStepDots(current int) {
 func setupHeader(store *appstate.Store, icon uikit.IconName, titleKey, descriptionKey string) {
 	ui.Column().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(16)).Children(func() {
 		uikit.Icon(icon, 32).Style(style.TextColor(setupAccent))
-		ui.Text(trd(store, titleKey)).Role(ui.RoleHeading).Style(style.FontSize(24), style.FontWeight(style.Bold), style.TextColor(style.Palette.Text), style.TextAlign(style.Center))
+		ui.Text(trd(store, titleKey)).Role(ui.RoleHeading).Level(1).Style(style.FontSize(24), style.FontWeight(style.Bold), style.TextColor(style.Palette.Text), style.TextAlign(style.Center))
 		if descriptionKey != "" {
 			ui.Text(trd(store, descriptionKey)).Style(style.FontSize(14), style.TextColor(style.Palette.TextMuted), style.LineHeight(1.6), style.TextAlign(style.Center))
 		}

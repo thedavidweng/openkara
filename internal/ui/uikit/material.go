@@ -20,6 +20,10 @@ var (
 	white = style.Hex("#ffffff")
 	black = style.Hex("#000000")
 
+	// White text reads on the whole face Emphasis makes of these.
+	accentFill = style.Hex("#00468f")
+	dangerFill = style.Hex("#b00012")
+
 	edge      = style.LightDark(style.RGBA(15, 17, 26, 0.14), style.RGBA(0, 0, 0, 0.62))
 	edgeSoft  = style.LightDark(style.RGBA(15, 17, 26, 0.08), style.RGBA(0, 0, 0, 0.45))
 	highlight = style.LightDark(style.RGBA(255, 255, 255, 0.95), style.RGBA(255, 255, 255, 0.09))
@@ -115,12 +119,14 @@ func EmphasisFace(c style.Color) style.Attr {
 	)
 }
 
+const emphasisHoverTop = float32(0.26)
+
 // Emphasis is EmphasisFace answering the pointer: brighter under it, sunk
 // while pressed.
 func Emphasis(c style.Color) style.Attr {
 	return style.Of(
 		EmphasisFace(c),
-		style.Hover(ui.GradientFill(vertical(c.Mix(white, 0.26), c.Mix(white, 0.06)))),
+		style.Hover(ui.GradientFill(vertical(c.Mix(white, emphasisHoverTop), c.Mix(white, 0.06)))),
 		style.Pressed(ui.GradientFill(vertical(c.Mix(black, 0.06), c.Mix(white, 0.06))), style.Translate(0, 0.5), style.Shadow(
 			style.BoxShadow{Y: 1, Blur: 2, Color: style.RGBA(0, 0, 0, 0.25), Inset: true},
 			style.BoxShadow{Spread: 1, Color: c.Mix(black, 0.22)},
@@ -128,6 +134,13 @@ func Emphasis(c style.Color) style.Attr {
 		press,
 	)
 }
+
+// EmphasisAccent and emphasisDanger are the colored faces that hold white
+// text.
+var (
+	EmphasisAccent = style.Of(Emphasis(accentFill), style.TextColor(white))
+	emphasisDanger = style.Of(Emphasis(dangerFill), style.TextColor(white))
+)
 
 // Well is a surface sunk into the one around it: fields, tracks, the rail of
 // a segmented control.

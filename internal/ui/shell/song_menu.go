@@ -513,7 +513,7 @@ func separationTaskBar(store *appstate.Store, theme uikit.Theme) {
 			ui.Row().Label(tr(store, "sidebar.separating", map[string]any{"current": current, "total": batch.Total})).Style(s.Width(s.Percent(100)), s.Align(s.Center), s.Gap(6.5), s.Padding(8, 13), s.BorderWidth(1, 0, 0, 0), s.BorderColor(theme.Border), s.NoShrink(true)).Children(func() {
 				ui.Column().Style(s.Grow(1), s.MinWidth(0.01), s.Gap(4)).Children(func() {
 					txt(tr(store, "sidebar.separating", map[string]any{"current": current, "total": batch.Total}), 11, theme.Text)
-					ui.ProgressBar(batchProgressFraction(batch)).Style(s.Width(s.Percent(100)), s.Height(3.25))
+					ui.ProgressBar(batchProgressFraction(batch)).Label(tr(store, "sidebar.separating", map[string]any{"current": current, "total": batch.Total})).Style(s.Width(s.Percent(100)), s.Height(3.25))
 				})
 				uikit.PlainButton(tr(store, "common.cancel")).Label(tr(store, "common.cancel")).OnClick(func() { cancelBatchSeparation(store) }).Style(s.MinHeight(22), s.FontSize(11))
 			})
@@ -555,7 +555,7 @@ func separationTaskBar(store *appstate.Store, theme uikit.Theme) {
 		ui.Row().Label(label).Style(s.Width(s.Percent(100)), s.Align(s.Center), s.Gap(6.5), s.Padding(8, 13), s.BorderWidth(1, 0, 0, 0), s.BorderColor(theme.Border), s.NoShrink(true)).Children(func() {
 			ui.Column().Style(s.Grow(1), s.MinWidth(0.01), s.Gap(4)).Children(func() {
 				txt(label, 11, theme.Text, s.Ellipsis("…"))
-				ui.ProgressBar(float64(status.Percent)/100).Style(s.Width(s.Percent(100)), s.Height(3.25))
+				ui.ProgressBar(float64(status.Percent)/100).Label(label).Style(s.Width(s.Percent(100)), s.Height(3.25))
 			})
 			uikit.PlainButton(tr(store, "common.cancel")).Label(tr(store, "common.cancel")).OnClick(func() {
 				if store.Services != nil && store.Services.Separator != nil {

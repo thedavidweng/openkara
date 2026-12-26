@@ -163,7 +163,7 @@ func playStreamingTrack(store *appstate.Store, track model.StreamingTrack) {
 func streamingConnectCard(store *appstate.Store, theme uikit.Theme, signIn *SignInManager, source *model.StreamingSource) {
 	ui.Box().Style(style.Width(style.Fill), style.Grow(1), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
 		uikit.Col(10, func() {
-			ui.Text(tr(store, "catalog.streaming.connectTitle")).Style(style.FontSize(17), style.FontWeight(style.Semibold), style.TextColor(theme.Text), style.TextAlign(style.Center))
+			ui.Text(tr(store, "catalog.streaming.connectTitle")).Role(ui.RoleHeading).Level(1).Style(style.FontSize(17), style.FontWeight(style.Semibold), style.TextColor(theme.Text), style.TextAlign(style.Center))
 			imports := source.Declares("import")
 			body := tr(store, "catalog.streaming.connectBodyPlay", map[string]any{"name": source.Name})
 			if imports {
@@ -295,7 +295,7 @@ func StreamingImportBar(store *appstate.Store) ui.Element {
 					if state.Total != 0 {
 						progress = float64(state.Completed) / float64(state.Total)
 					}
-					ui.ProgressBar(progress).Style(style.Width(style.Fill))
+					ui.ProgressBar(progress).Label(title).Style(style.Width(style.Fill))
 				}
 			})
 		})
@@ -372,7 +372,7 @@ func GlobalSearchView(store *appstate.Store) ui.Element {
 				uikit.EmptyState(theme, uikit.IconSearch, tr(store, "common.search"), tr(store, "globalSearch.searchSources", map[string]any{"query": ""}))
 				return
 			}
-			ui.Text(tr(store, "globalSearch.title", map[string]any{"query": query})).Style(style.FontSize(20), style.FontWeight(style.Semibold), style.TextColor(theme.Text))
+			ui.Text(tr(store, "globalSearch.title", map[string]any{"query": query})).Role(ui.RoleHeading).Level(1).Style(style.FontSize(20), style.FontWeight(style.Semibold), style.TextColor(theme.Text))
 			globalSearchSection(store, theme, tr(store, "globalSearch.library"), func() {
 				local := localSongMatches(store.Songs.Get(), query, 8)
 				if len(local) == 0 {

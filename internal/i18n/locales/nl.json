@@ -365,7 +365,8 @@
     "singer": "Zanger",
     "importFile": "Songtekstbestand importeren…",
     "pageIndicator": "Pagina {{page}} / {{pages}}",
-    "parseError": "Deze songtekst kan niet worden verwerkt. Controleer de timingtags en probeer het opnieuw."
+    "parseError": "Deze songtekst kan niet worden verwerkt. Controleer de timingtags en probeer het opnieuw.",
+    "moveControls": "Songtekstbediening verplaatsen"
   },
   "songEdit": {
     "title": "Nummerinfo bewerken",
@@ -1038,6 +1039,14 @@
       "micRequestAllow": "Toestaan",
       "micRequestDeny": "Niet toestaan",
       "guestSourcesDescription": "Nummers van onlinebronnen worden met jouw account gedownload of afgespeeld."
+    },
+    "interfaceSize": {
+      "label": "Grootte van de interface",
+      "description": "Maakt tekst en knoppen groter in alle vensters."
+    },
+    "letterShortcuts": {
+      "label": "Sneltoetsen van één letter",
+      "description": "Q toont de wachtrij, M dempt, F opent het publieksscherm. Zet uit als je ze per ongeluk indrukt."
     }
   },
   "bootstrap": {

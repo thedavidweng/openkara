@@ -365,7 +365,8 @@
     "singer": "Şarkıcı",
     "importFile": "Şarkı sözü dosyasını içe aktar…",
     "pageIndicator": "Sayfa {{page}} / {{pages}}",
-    "parseError": "Bu şarkı sözleri ayrıştırılamadı. Zamanlama etiketlerini kontrol edip yeniden deneyin."
+    "parseError": "Bu şarkı sözleri ayrıştırılamadı. Zamanlama etiketlerini kontrol edip yeniden deneyin.",
+    "moveControls": "Şarkı sözü denetimlerini taşı"
   },
   "songEdit": {
     "title": "Şarkı Bilgisini Düzenle",
@@ -1038,6 +1039,14 @@
       "micRequestAllow": "İzin ver",
       "micRequestDeny": "İzin verme",
       "guestSourcesDescription": "Çevrimiçi kaynaklardaki şarkılar senin hesabınla indirilir veya çalınır."
+    },
+    "interfaceSize": {
+      "label": "Arayüz boyutu",
+      "description": "Tüm pencerelerde metni ve denetimleri büyütür."
+    },
+    "letterShortcuts": {
+      "label": "Tek harfli kısayollar",
+      "description": "Q kuyruğu gösterir, M sesi kapatır, F izleyici ekranını açar. Yanlışlıkla basıyorsanız kapatın."
     }
   },
   "bootstrap": {

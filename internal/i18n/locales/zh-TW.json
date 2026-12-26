@@ -364,7 +364,8 @@
     "singer": "歌手",
     "importFile": "匯入歌詞檔案…",
     "pageIndicator": "第 {{page}} 頁，共 {{pages}} 頁",
-    "parseError": "無法解析這些歌詞。請檢查時間標籤，然後重試。"
+    "parseError": "無法解析這些歌詞。請檢查時間標籤，然後重試。",
+    "moveControls": "移動歌詞控制列"
   },
   "songEdit": {
     "title": "編輯歌曲資訊",
@@ -1034,6 +1035,14 @@
       "micRequestAllow": "允許",
       "micRequestDeny": "不允許",
       "guestSourcesDescription": "線上來源的歌會用你的帳號下載或播放。"
+    },
+    "interfaceSize": {
+      "label": "介面大小",
+      "description": "放大所有視窗中的文字和控制項。"
+    },
+    "letterShortcuts": {
+      "label": "單字母快速鍵",
+      "description": "Q 顯示佇列，M 靜音，F 開啟觀眾畫面。容易誤觸時可以關閉。"
     }
   },
   "bootstrap": {

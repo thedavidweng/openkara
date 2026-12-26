@@ -364,7 +364,8 @@
     "singer": "가수",
     "importFile": "가사 파일 가져오기…",
     "pageIndicator": "페이지 {{page}} / {{pages}}",
-    "parseError": "이 가사를 분석할 수 없어요. 시간 태그를 확인하고 다시 시도해요."
+    "parseError": "이 가사를 분석할 수 없어요. 시간 태그를 확인하고 다시 시도해요.",
+    "moveControls": "가사 컨트롤 이동"
   },
   "songEdit": {
     "title": "노래 정보 편집",
@@ -1034,6 +1035,14 @@
       "micRequestAllow": "허용",
       "micRequestDeny": "허용 안 함",
       "guestSourcesDescription": "온라인 소스의 노래는 내 계정으로 다운로드되거나 재생됩니다."
+    },
+    "interfaceSize": {
+      "label": "화면 크기",
+      "description": "모든 창의 글자와 컨트롤을 크게 표시합니다."
+    },
+    "letterShortcuts": {
+      "label": "한 글자 단축키",
+      "description": "Q는 대기열 표시, M은 음소거, F는 관객 화면 열기입니다. 실수로 누르게 되면 끄세요."
     }
   },
   "bootstrap": {

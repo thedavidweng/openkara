@@ -134,6 +134,8 @@ type Store struct {
 	SortMode                                  *ui.Signal[config.LibrarySortMode]
 	ThemePreference                           *ui.Signal[config.ThemePreference]
 	DarkMode, CoverArtBackdrop                *ui.Signal[bool]
+	InterfaceZoom                             *ui.Signal[float32]
+	LetterShortcuts                           *ui.Signal[bool]
 	HideBatchSeparate, HideUpgradeAll         *ui.Signal[bool]
 	DismissedBanners                          *ui.Signal[[]string]
 	IsFullscreen                              *ui.Signal[bool]
@@ -317,6 +319,7 @@ func newStore(services *app.Services, post MainThreadPoster, watchers bool, syst
 		SettingsOpen: ui.NewSignal(false), SettingsTab: ui.NewSignal(SettingsTabLibrary), AudienceOpen: ui.NewSignal(false),
 		ActiveMonitorID: ui.NewSignal(""), SearchQuery: ui.NewSignal(""), SortMode: ui.NewSignal(cfg.EffectiveLibrarySortMode()),
 		DarkMode: ui.NewSignal(dark), ThemePreference: ui.NewSignal(themePreference), CoverArtBackdrop: ui.NewSignal(cfg.EffectiveCoverArtBackdrop()),
+		InterfaceZoom: ui.NewSignal(cfg.EffectiveInterfaceZoom()), LetterShortcuts: ui.NewSignal(cfg.EffectiveLetterShortcuts()),
 		HideBatchSeparate: ui.NewSignal(cfg.EffectiveHideBatchSeparate()), HideUpgradeAll: ui.NewSignal(cfg.EffectiveHideUpgradeAll()),
 		DismissedBanners:  dataSignal(cfg.DismissedBanners),
 		AudioOutputDevice: ui.NewSignal(stringValue(cfg.OutputDeviceID)), IsFullscreen: ui.NewSignal(false),
@@ -417,6 +420,8 @@ func (s *Store) SetSidebarWidth(width float32) {
 
 // nativeTheme is MyGo's theme with OpenKara's quieter control edges:
 // hairline borders and 8 px corners, as in modern desktop design systems.
+// The desktop's accent color moves toward black or white until the text on
+// it, and links in it, reach the contrast of WCAG 2.2 AA.
 func nativeTheme(dark bool, prefs ui.Preferences) *ui.Theme {
 	t := *ui.LightTheme()
 	t.Surface, t.SurfaceHover, t.SurfacePressed = style.Hex("#ffffff"), style.Hex("#f4f4f5"), style.Hex("#e9e9ec")
@@ -426,13 +431,30 @@ func nativeTheme(dark bool, prefs ui.Preferences) *ui.Theme {
 		t.Border = style.Hex("#323236")
 	}
 	t.Radius = 8
-	return t.WithPreferences(prefs)
+	kit := uikit.ThemeForMode(dark)
+	t.Danger = kit.Danger
+	t.BorderStrong = style.LightDark(style.Hex("#85858c"), style.Hex("#7e7e87"))
+	themed := t.WithPreferences(prefs)
+	ink, text, ground := style.Hex("#000000"), style.Hex("#ffffff"), kit.Background
+	if dark {
+		ink, text, ground = text, style.Hex("#151618"), themed.Surface
+	}
+	themed = themed.WithAccent(uikit.Readable(themed.Accent, ink, ground))
+	themed.AccentText, themed.Focus = text, kit.FocusRing
+	return themed
 }
 
-// InstallNativeTheme applies the saved appearance to the current window and
+// InstallInterfaceSize keeps the current window at the interface size set in Settings.
+func InstallInterfaceSize(s *Store) {
+	c := ui.Current()
+	ui.Effect(func() { c.SetZoom(s.InterfaceZoom.Get()) })
+}
+
+// InstallNativeTheme applies the saved appearance and interface size to the current window and
 // keeps system mode synchronized with the desktop appearance.
 func InstallNativeTheme(s *Store) {
 	c := ui.Current()
+	InstallInterfaceSize(s)
 	ui.Effect(func() {
 		prefs := c.Preferences()
 		switch s.ThemePreference.Get() {

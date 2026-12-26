@@ -366,7 +366,8 @@
     "singer": "Cantante",
     "importFile": "Importar archivo de letras…",
     "pageIndicator": "Página {{page}} de {{pages}}",
-    "parseError": "No se pueden analizar estas letras. Revisa las etiquetas de tiempo e inténtalo de nuevo."
+    "parseError": "No se pueden analizar estas letras. Revisa las etiquetas de tiempo e inténtalo de nuevo.",
+    "moveControls": "Mover los controles de la letra"
   },
   "songEdit": {
     "title": "Editar información de la canción",
@@ -1042,6 +1043,14 @@
       "micRequestAllow": "Permitir",
       "micRequestDeny": "No permitir",
       "guestSourcesDescription": "Las canciones de fuentes en línea se descargan o reproducen con tu cuenta."
+    },
+    "interfaceSize": {
+      "label": "Tamaño de la interfaz",
+      "description": "Agranda el texto y los controles en todas las ventanas."
+    },
+    "letterShortcuts": {
+      "label": "Atajos de una sola letra",
+      "description": "Q muestra la cola, M silencia, F abre la pantalla de audiencia. Desactívalos si los pulsas sin querer."
     }
   },
   "bootstrap": {

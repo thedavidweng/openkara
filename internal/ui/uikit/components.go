@@ -143,9 +143,9 @@ func tactileButton(theme Theme, variant ButtonVariant) style.Attr {
 	case ButtonSecondary:
 		return Tactilely(Raised)
 	case ButtonAccent:
-		return Tactilely(Emphasis(theme.Accent))
+		return Tactilely(EmphasisAccent)
 	case ButtonDanger:
-		return Tactilely(Emphasis(theme.Danger))
+		return Tactilely(emphasisDanger)
 	}
 	return Pressable
 }
@@ -316,7 +316,7 @@ func Badge[V ui.StringValue](theme Theme, label V, variant BadgeVariant) ui.Elem
 func EmptyState(theme Theme, icon IconName, title, body string) ui.Element {
 	return Col(theme.Spacing.MD, func() {
 		Icon(icon, 32).Style(style.TextColor(theme.TextSubtle))
-		ui.Text(title).Style(style.FontSize(theme.Type.Title), style.FontWeight(style.Semibold), style.TextColor(theme.Text), style.TextAlign(style.Center))
+		ui.Text(title).Role(ui.RoleStatus).Style(style.FontSize(theme.Type.Title), style.FontWeight(style.Semibold), style.TextColor(theme.Text), style.TextAlign(style.Center))
 		if body != "" {
 			ui.Text(body).Style(style.FontSize(theme.Type.Body), style.TextColor(theme.TextMuted), style.TextAlign(style.Center), style.MaxWidth(420))
 		}

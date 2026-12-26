@@ -38,7 +38,7 @@
 
         <div id="empty-now" class="empty-state"><i data-icon="note"></i><p data-i18n="phone.nothingPlaying">Nothing is playing</p></div>
 
-        <div id="lyrics-list" class="lyrics" role="region" tabindex="0" data-i18n-aria-label="phone.lyrics" aria-label="Lyrics" hidden></div>
+        <div id="lyrics-list" class="lyrics" role="group" tabindex="0" data-i18n-aria-label="phone.lyrics" aria-label="Lyrics" hidden></div>
 
         <button id="focus-exit" class="round focus-chrome" type="button" data-icon="collapse" data-i18n-aria-label="phone.exitFocus" aria-label="Exit focus mode"></button>
         <div class="focus-chrome focus-foot">
@@ -126,7 +126,7 @@
       <div class="mini-row">
         <button id="mini-open" class="mini-info" type="button">
           <span class="art" id="mini-art-box"><img id="mini-art" alt=""><i data-icon="note"></i></span>
-          <span class="meta"><span id="mini-title" class="strong"></span><span id="mini-artist" class="sub"></span></span>
+          <span class="meta"><span id="mini-title" class="strong"></span> <span id="mini-artist" class="sub"></span></span>
         </button>
         <button id="mini-play" class="round primary playback-control" type="button" aria-label="Play"></button>
         <button id="mini-next" class="round playback-control" type="button" data-icon="next" aria-label="Next"></button>
@@ -206,21 +206,21 @@
       <span data-i18n="player.key">Key</span>
       <button id="pitch-reset" class="round plain" type="button" data-icon="reset" data-i18n-aria-label="player.resetKey" aria-label="Reset key" hidden></button>
       <button id="pitch-down" class="round" type="button" data-icon="minus" data-i18n-aria-label="player.lowerKey" aria-label="Lower key"></button>
-      <strong id="pitch-value">0</strong>
+      <strong id="pitch-value" role="status">0</strong>
       <button id="pitch-up" class="round" type="button" data-icon="plus" data-i18n-aria-label="player.raiseKey" aria-label="Raise key"></button>
     </div>
     <div class="stepper-row">
       <span data-i18n="player.tempo">Tempo</span>
       <button id="tempo-reset" class="round plain" type="button" data-icon="reset" data-i18n-aria-label="player.resetTempo" aria-label="Reset tempo" hidden></button>
       <button id="tempo-down" class="round" type="button" data-icon="minus" data-i18n-aria-label="player.decreaseTempo" aria-label="Decrease tempo"></button>
-      <strong id="tempo-value">1.00×</strong>
+      <strong id="tempo-value" role="status">1.00×</strong>
       <button id="tempo-up" class="round" type="button" data-icon="plus" data-i18n-aria-label="player.increaseTempo" aria-label="Increase tempo"></button>
     </div>
     <div id="lyrics-offset" class="stepper-row">
       <span data-i18n="phone.lyricsOffset">Timing</span>
       <button id="offset-reset" class="round plain" type="button" data-icon="reset" data-i18n-aria-label="lyrics.offsetReset" aria-label="Reset lyric timing" hidden></button>
       <button id="offset-down" class="round" type="button" data-icon="minus" data-i18n-aria-label="lyrics.offsetDecrease" aria-label="Move lyrics earlier"></button>
-      <strong id="offset-value">0.0s</strong>
+      <strong id="offset-value" role="status">0.0s</strong>
       <button id="offset-up" class="round" type="button" data-icon="plus" data-i18n-aria-label="lyrics.offsetIncrease" aria-label="Move lyrics later"></button>
     </div>
   </section>
