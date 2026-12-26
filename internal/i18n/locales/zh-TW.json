@@ -1312,7 +1312,7 @@
     "invalidUrl": "這不是可公開播放的 YouTube 影片或播放清單連結。",
     "ageRestricted": "此影片有年齡限制。",
     "private": "此影片是私人的。",
-    "unlisted": "此影片未公開列出。",
+    "unavailable": "此影片或播放清單在 YouTube 上無法使用。",
     "popoverTitle": "新增 YouTube 連結",
     "popoverHint": "公開的影片或播放清單。內容從 YouTube 播放，OpenKara 不會下載音訊。"
   },

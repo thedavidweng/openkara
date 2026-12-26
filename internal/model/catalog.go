@@ -466,7 +466,6 @@ const (
 	VideoInvalidURL    VideoUnavailableReason = "invalid_url"
 	VideoAgeRestricted VideoUnavailableReason = "age_restricted"
 	VideoPrivate       VideoUnavailableReason = "private"
-	VideoUnlisted      VideoUnavailableReason = "unlisted"
 	VideoUnavailable   VideoUnavailableReason = "unavailable"
 )
 

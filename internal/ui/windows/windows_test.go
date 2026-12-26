@@ -781,6 +781,48 @@ func TestYoutubeLinkModalOpensAndClosesWithStoreDialog(t *testing.T) {
 	tester.Close()
 }
 
+func TestYoutubeLinkModalSaysWhyALinkCannotPlay(t *testing.T) {
+	var fetchErr error
+	fetches := 0
+	answer := make(chan struct{})
+	service, err := catalog.New(catalog.Options{DataRoot: t.TempDir(), Source: newFakeSource(), YouTubeFetch: func(context.Context, string) (string, error) {
+		fetches++
+		<-answer
+		return `"playabilityStatus":{"status":"ERROR"}`, fetchErr
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	store, poster := newTestStore(&app.Services{Catalog: service})
+	store.ActiveYoutubeURL.Set("https://youtu.be/dQw4w9WgXcQ")
+	tester := ui.NewTester(func() { YoutubeLinkModal(store) }, 700, 500)
+	t.Cleanup(tester.Close)
+	tester.Frame()
+	store.YoutubeLinkOpen.Set(true)
+	tester.Frame()
+	resolve := func() {
+		click(t, tester, "Play Now")
+		wantTexts(t, tester, "Resolving link")
+		click(t, tester, "Play Now")
+		answer <- struct{}{}
+		waitForTestCondition(t, "the dialog never stopped resolving", func() bool {
+			poster.drain()
+			tester.Frame()
+			return !tester.HasText("Resolving link")
+		})
+	}
+	resolve()
+	wantTexts(t, tester, "This video or playlist is not available on YouTube.")
+	fetchErr = errors.New("offline")
+	resolve()
+	if fetches != 2 {
+		t.Fatalf("lookups = %d, want 2: a click while resolving starts none", fetches)
+	}
+	if got := tester.Untracked(); len(got) != 0 {
+		t.Fatalf("untracked YouTube dialog reads: %v", got)
+	}
+}
+
 type testVideoTransport struct {
 	played  chan string
 	state   model.VideoMediaState

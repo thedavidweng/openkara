@@ -1317,7 +1317,7 @@
     "invalidUrl": "Bu herkese açık bir YouTube izleme veya oynatma listesi bağlantısı değil.",
     "ageRestricted": "Bu videoda yaş sınırı var.",
     "private": "Bu video özel.",
-    "unlisted": "Bu video listede yok.",
+    "unavailable": "Bu video veya oynatma listesi YouTube’da kullanılamıyor.",
     "popoverTitle": "YouTube bağlantısı ekle",
     "popoverHint": "Herkese açık video veya çalma listesi. YouTube’dan oynatılır — OpenKara sesi indirmez."
   },

@@ -419,7 +419,7 @@ func TestGuestBrowser(t *testing.T) {
 		case "open browser", "pair from the stage and show songs", "search and add to queue", "check request-only queue", "check request-only now playing", "pair Settings remote in a second tab", "reopen guest tab without trusted controls",
 			"grant guest controls", "check guest queue controls", "reorder from the sheet and by dragging", "pause lyric following while the user scrolls", "seek from a lyric line", "check guest transport", "reject stale guest tap", "downgrade guest", "request after downgrade", "recover guest stream", "hide controls offline", "restore controls online",
 			"browse a source", "request a YouTube link", "ask for the microphone on a secure page",
-			"connect with the stage code", "follow the browser language", "show ended session",
+			"connect with the stage code", "fit a small phone", "read text on a phone", "leave no hover style after a tap", "fit a sheet on a small phone", "follow the browser language", "show ended session",
 			"hide sources without permission", "request an online song", "follow progress by tick", "dismiss a request", "pick a source before the downgrade":
 			t.Errorf("phone browser check failed at %s", step)
 		default:

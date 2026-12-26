@@ -1317,7 +1317,7 @@
     "invalidUrl": "Dat is geen openbare YouTube-kijk- of afspeellijstlink.",
     "ageRestricted": "Deze video heeft een leeftijdsbeperking.",
     "private": "Deze video is privé.",
-    "unlisted": "Deze video staat niet in de lijst.",
+    "unavailable": "Deze video of afspeellijst is niet beschikbaar op YouTube.",
     "popoverTitle": "Een YouTube-link toevoegen",
     "popoverHint": "Openbare video of afspeellijst. Wordt afgespeeld via YouTube — OpenKara downloadt de audio niet."
   },
