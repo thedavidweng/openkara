@@ -50,10 +50,15 @@ const COMMANDS = ["a", "b", "f", "z", ",", ".", "ArrowLeft", "ArrowRight"];
 
 const command = (event: KeyboardEvent) => event.ctrlKey || event.metaKey;
 
+const MAC = navigator.platform.startsWith("Mac");
+const byWord = (event: KeyboardEvent) =>
+  event.altKey && event.key.startsWith("Arrow");
+
 /** Tab, function keys and the browser's own shortcuts stay with the page. */
-function belongsToApp(event: KeyboardEvent) {
-  // Alt and an arrow is the browser's Back and Forward.
-  if (event.altKey && event.key.startsWith("Arrow")) return false;
+function belongsToApp(event: KeyboardEvent, typing: boolean) {
+  // On a Mac, Option and an arrow moves the caret by words. Elsewhere it is the
+  // browser's Back and Forward.
+  if (byWord(event)) return typing && MAC;
   if (command(event)) return COMMANDS.includes(event.key);
   return event.key !== "Tab" && !/^F\d+$/.test(event.key);
 }
@@ -297,13 +302,18 @@ export function startDemo({
       stage.addEventListener(
         type,
         (event) => {
-          if (!within(event.target) || !belongsToApp(event)) return;
+          const typing = keyboard.inputMode !== "none";
+          if (!within(event.target) || !belongsToApp(event, typing)) return;
           // Text goes on to beforeinput; the other keys would edit the
           // field or scroll the page.
           const types = event.key.length === 1 && !command(event);
           const field = (event.target as HTMLElement).matches("input, textarea");
           if (!event.isComposing && !(types && field)) event.preventDefault();
-          send("textarea", type, pick(event, KEY));
+          // In a Mac's browser MyGo moves by words with Command.
+          send("textarea", type, {
+            ...pick(event, KEY),
+            ...(byWord(event) && { altKey: false, metaKey: true }),
+          });
         },
         { signal },
       );
