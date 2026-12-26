@@ -264,7 +264,8 @@ async function main() {
     const translated = await chinese.newPage();
     translated.setDefaultTimeout(4000);
     await translated.goto(guest);
-    await translated.getByRole("button", { name: "已点", exact: true }).waitFor();
+    // The button's own name also has the number of queued songs once they arrive.
+    await translated.locator('button[data-tab="queue"] span').getByText("已点", { exact: true }).waitFor();
     step = "fit a small phone";
     const small = await browser.newContext({ ignoreHTTPSErrors: true, viewport: { width: 320, height: 568 }, hasTouch: true, isMobile: true, reducedMotion: "reduce" });
     const pocket = await small.newPage();
