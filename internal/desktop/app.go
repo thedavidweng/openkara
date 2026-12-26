@@ -389,7 +389,9 @@ func (a *App) workspace() ui.Element {
 						}
 					})
 				})
-				stage.QueuePanel(store)
+				// With no room beside the lyrics, as with a large interface, Up Next covers them.
+				stage.QueuePanel(store).Style(style.MaxWidth(style.Fill), style.When(func() bool { return content.Size().Get().Width < 560 },
+					style.Position(style.Absolute), style.Right(0), style.Top(0), style.Background(theme.Surface)))
 			})
 			stage.PlaybackBar(store)
 		})

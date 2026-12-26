@@ -52,6 +52,8 @@ const command = (event: KeyboardEvent) => event.ctrlKey || event.metaKey;
 
 /** Tab, function keys and the browser's own shortcuts stay with the page. */
 function belongsToApp(event: KeyboardEvent) {
+  // Alt and an arrow is the browser's Back and Forward.
+  if (event.altKey && event.key.startsWith("Arrow")) return false;
   if (command(event)) return COMMANDS.includes(event.key);
   return event.key !== "Tab" && !/^F\d+$/.test(event.key);
 }

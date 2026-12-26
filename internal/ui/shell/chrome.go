@@ -87,7 +87,7 @@ func windowControl(theme uikit.Theme, svg *ui.SVG, iconSize float32, label func(
 	if danger {
 		hoverBG, hoverFG = s.Hex("#c42b1c"), s.Hex("#ffffff")
 	}
-	return ui.Button("").Label(label).Tooltip(label).OnClick(onClick).Style(s.Width(29.25), s.MinWidth(29.25), s.Height(22.75), s.MinHeight(22.75), s.Padding(0), s.Gap(0), s.Radius(4.875),
+	return ui.Button("").Label(label).Tooltip(label).OnClick(onClick).Style(s.Width(29.25), s.MinWidth(29.25), s.Height(24), s.MinHeight(24), s.Padding(0), s.Gap(0), s.Radius(4.875),
 		s.BorderWidth(0), s.Background(s.Transparent), s.TextColor(theme.TextDim), s.Cursor(s.CursorPointer), s.NoShrink(true),
 		s.Hover(s.Background(hoverBG), s.TextColor(hoverFG)), s.Pressed(s.Background(hoverBG), s.TextColor(hoverFG))).Children(func() { uikit.SvgIcon(svg, iconSize) })
 }

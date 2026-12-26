@@ -333,7 +333,8 @@ func renderLyricsSurface(store *appstate.Store, theme uikit.Theme, stage ui.Elem
 		}
 	}
 	scroll := ui.ScrollView().TrackScroll(follow.scroll).Style(style.Width(style.Fill), style.Grow(1), style.Height(style.Fill), padding)
-	scroll.OnScroll(func(ui.ScrollEvent) bool { follow.enabled.Set(false); return false })
+	paused := false
+	scroll.OnScroll(func(ui.ScrollEvent) bool { paused = false; follow.enabled.Set(false); return false })
 	scroll.Children(func() {
 		if !timed {
 			if audience {
@@ -367,6 +368,16 @@ func renderLyricsSurface(store *appstate.Store, theme uikit.Theme, stage ui.Elem
 		}).Role(ui.RoleGroup).Label(tr(store, "phone.lyrics")).Orientation(ui.Vertical).FocusGroup(ui.Vertical).Style(style.Width(style.Fill), style.MaxWidth(760), style.MarginX(style.AutoMargin))
 	})
 	if timed {
+		// Following playback would scroll the line the keyboard is on away.
+		ui.Watch(func() bool { return slices.ContainsFunc(surface.rows, ui.Element.FocusVisible) }, func(on, _ bool) {
+			if on {
+				paused = follow.enabled.Peek()
+				follow.enabled.Set(false)
+			} else if paused {
+				follow.enabled.Set(true)
+				follow.nonce.Update(func(n int) int { return n + 1 })
+			}
+		})
 		// The heights of the content and the marker settle a frame after the stage resizes.
 		ui.Watch(func() lyricsFollowKey {
 			s := stage.Size().Get()
@@ -552,12 +563,6 @@ func (s *lyricsSurface) lineView(index int, line model.LyricLine, turn, duet boo
 	if roman != nil && key.roman {
 		el.Description(*roman)
 	}
-	el.OnFocus(func(focused bool) {
-		// Following playback would scroll the focused line away.
-		if focused {
-			s.follow.enabled.Set(false)
-		}
-	})
 	ui.Effect(func() { el.TabStop(s.entry.Get() == index) })
 	ui.Effect(func() { el.Current(pick(state.Get() == lyricLineActive, ui.CurrentItem, ui.CurrentNone)) })
 }

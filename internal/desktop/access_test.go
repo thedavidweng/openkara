@@ -139,4 +139,12 @@ func TestInterfaceAtTwiceTheSize(t *testing.T) {
 			t.Errorf("%q is cut off: %+v of %+v", name, a.Bounds, a.UnclippedBounds)
 		}
 	}
+	store.QueueOpen.Set(true)
+	tester.Advance(time.Second)
+	if a, ok := tester.AccessNamed("Queue panel"); !ok || a.Bounds.W < a.UnclippedBounds.W-1 {
+		t.Errorf("Up Next is cut off: %+v of %+v", a.Bounds, a.UnclippedBounds)
+	}
+	if a, ok := tester.AccessNamed("Lyrics panel"); !ok || a.UnclippedBounds.W < 400 {
+		t.Errorf("Up Next leaves the lyrics no room: %+v", a.UnclippedBounds)
+	}
 }

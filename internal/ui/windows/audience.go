@@ -130,6 +130,7 @@ func (m *MonitorManager) OpenAudience(monitorID string) error {
 	m.CloseAudience()
 	var win *mygo.Window
 	content := ui.View(func() {
+		appstate.InstallInterfaceSize(m.store)
 		AudienceView(m.store)
 		ui.Effect(func() {
 			if !m.store.AudienceOpen.Get() && win != nil {

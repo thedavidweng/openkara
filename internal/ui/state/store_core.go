@@ -444,11 +444,17 @@ func nativeTheme(dark bool, prefs ui.Preferences) *ui.Theme {
 	return themed
 }
 
+// InstallInterfaceSize keeps the current window at the interface size set in Settings.
+func InstallInterfaceSize(s *Store) {
+	c := ui.Current()
+	ui.Effect(func() { c.SetZoom(s.InterfaceZoom.Get()) })
+}
+
 // InstallNativeTheme applies the saved appearance and interface size to the current window and
 // keeps system mode synchronized with the desktop appearance.
 func InstallNativeTheme(s *Store) {
 	c := ui.Current()
-	ui.Effect(func() { c.SetZoom(s.InterfaceZoom.Get()) })
+	InstallInterfaceSize(s)
 	ui.Effect(func() {
 		prefs := c.Preferences()
 		switch s.ThemePreference.Get() {

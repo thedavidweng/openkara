@@ -1,6 +1,7 @@
 package stage
 
 import (
+	"runtime"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
@@ -9,7 +10,7 @@ import (
 )
 
 func TestLyricLinesAreOneTabStopTheArrowsMoveIn(t *testing.T) {
-	store, tt, settle := timedLyricsStage(t, config.LyricsAlignmentCenter, numberedLyrics(6), 1000)
+	store, tt, settle := timedLyricsStage(t, config.LyricsAlignmentCenter, numberedLyrics(40), 1000)
 	defer tt.Close()
 	tt.Key(0, ui.KeyTab)
 	settle()
@@ -42,6 +43,12 @@ func TestLyricLinesAreOneTabStopTheArrowsMoveIn(t *testing.T) {
 	if name := focused(); name == "numbered lyric 03" {
 		t.Fatal("Tab stops at every line")
 	}
+	// With the keyboard gone, the lyrics follow the song again.
+	store.PlaybackPositionMS.Set(30_000)
+	settle()
+	if a, _ := tt.AccessNamed("numbered lyric 30"); a.Bounds.H == 0 {
+		t.Fatal("the line being sung is out of view")
+	}
 }
 
 func TestQueueReordersFromTheMenu(t *testing.T) {
@@ -55,7 +62,11 @@ func TestQueueReordersFromTheMenu(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if err := tt.Click("Move Up"); err != nil {
+	choose := tt.Click
+	if runtime.GOOS != "darwin" {
+		choose = func(item string) error { return tt.ChooseMenuItem(item) }
+	}
+	if err := choose("Move Up"); err != nil {
 		t.Fatal(err)
 	}
 	if got := store.Queue.Peek()[0].ID; got != "2" {
