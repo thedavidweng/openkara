@@ -133,13 +133,18 @@ func currentStageKey(store *appstate.Store) stageKey {
 		return key
 	}
 	songID := snapshotSongID(store.Playback.Get())
-	if store.ActiveView.Get() == appstate.ViewYouTube || isYouTubeSongID(songID) {
+	// The YouTube view outlives its video: the song after it gets the lyrics stage.
+	if isYouTubeSongID(songID) || store.ActiveYoutubeURL.Get() != "" || songID == "" && store.ActiveView.Get() == appstate.ViewYouTube {
 		key.mode, key.songID = stageYouTube, songID
 	} else if validCdgFrame(store.CdgFrame.Get()) {
 		key.mode = stageCDG
 	}
 	return key
 }
+
+// ShowsVideo reports whether the stage shows a picture of its own, a YouTube
+// video or CD+G graphics, which the lyrics controls do nothing to.
+func ShowsVideo(store *appstate.Store) bool { return currentStageKey(store).mode != stageLyrics }
 
 // PlaybackStage is the central performance surface. The YouTube slot is a
 // factory so the host element is created inside the stage when that mode is active.

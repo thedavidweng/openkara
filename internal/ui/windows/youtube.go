@@ -237,13 +237,20 @@ func queueYoutubeItems(store *appstate.Store, items []model.VideoQueueItem, play
 	first, rest := queueItems[0], queueItems[1:]
 	store.ActiveYoutubeURL.Set(items[0].WatchURL)
 	store.ActiveView.Set(appstate.ViewYouTube)
-	store.RunPlayback("Play YouTube video", func(ctx context.Context) (model.PlaybackSnapshot, error) {
+	store.RunPlayback("Play YouTube video", func(ctx context.Context) (snapshot model.PlaybackSnapshot, err error) {
 		if len(rest) > 0 {
-			if _, err := engine.EnqueueItems(ctx, rest, ""); err != nil {
-				return model.PlaybackSnapshot{}, err
+			_, err = engine.EnqueueItems(ctx, rest, "")
+		}
+		if err == nil {
+			snapshot, err = engine.LoadVideo(ctx, first)
+		}
+		if err != nil {
+			// Leave the video stage for what the engine still has loaded, if anything.
+			if current, snapshotErr := engine.Snapshot(ctx); snapshotErr == nil {
+				store.Post(func() { store.ApplyPlaybackSnapshot(current) })
 			}
 		}
-		return engine.LoadVideo(ctx, first)
+		return snapshot, err
 	})
 }
 

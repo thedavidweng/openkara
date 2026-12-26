@@ -225,10 +225,20 @@ func MonitorPickerButton(store *appstate.Store, mgr *MonitorManager) ui.Element 
 
 // AudienceView is a black, content-only projection surface using the same stage as the main window.
 func AudienceView(store *appstate.Store) ui.Element {
+	appstate.InstallDarkTheme()
 	theme := uikit.DarkTheme()
 	controls := ui.NewSignal(true)
+	// The style menu is a layer outside the bar, so its pointer moves wake nothing.
+	onBar, styleOpen := ui.NewSignal(false), ui.NewSignal(false)
+	// The focus holds the bar only once Tab was used: a click leaves the focus
+	// on its button too, and closing the style menu gives it back.
+	tabbed := ui.NewSignal(false)
+	var bar ui.Element
+	visible := func() bool {
+		return controls.Get() || onBar.Get() || styleOpen.Get() || tabbed.Get() && bar.FocusWithin()
+	}
 	root := ui.Box().Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(style.Hex("#000000")), style.Dynamic(func() style.Attr {
-		if controls.Get() {
+		if visible() {
 			return style.Cursor(style.CursorDefault)
 		}
 		return style.Cursor(style.CursorNone)
@@ -249,26 +259,43 @@ func AudienceView(store *appstate.Store) ui.Element {
 	root.OnPointerMove(func(float32, float32) { wake() })
 	root.OnPointer(func(ev ui.PointerEvent) {
 		if ev.Kind == ui.PointerPress {
+			tabbed.Set(false)
 			wake()
 		}
+	})
+	root.OnKey(func(k ui.KeyEvent) bool {
+		if k.Key == ui.KeyTab {
+			tabbed.Set(true)
+		}
+		return false
 	})
 	root.Children(func() {
 		ui.Show(func() bool { return store.Playback.Get().SongID != nil }, func() {
 			stageui.AudiencePlaybackStage(store, func() ui.Element { return AudienceYoutubeStageView(store) }).Style(style.Width(style.Fill), style.Height(style.Fill))
 		})
-		ui.Show(func() bool {
-			songID := store.Playback.Get().SongID
-			return songID == nil || !model.IsYouTubeQueueID(*songID)
-		}, func() {
-			bar := ui.Row().Style(style.Position(style.Absolute), style.Left(0), style.Right(0), style.Bottom(0), style.Align(style.Center), style.Justify(style.Center), style.Gap(14), style.Padding(8, 16), style.Background(style.RGBA(0, 0, 0, 0.72))).Label(tr(store, "a11y.fullscreenControls"))
-			bar.Hidden(func() bool { return !controls.Get() })
-			bar.IgnoreInput(func() bool { return !controls.Get() })
-			bar.Children(func() {
+		bar = ui.Row().Style(style.Position(style.Absolute), style.Left(0), style.Right(0), style.Bottom(0), style.Align(style.Center), style.Justify(style.Center), style.Gap(14), style.Padding(8, 16), style.Background(style.RGBA(0, 0, 0, 0.9))).Label(tr(store, "a11y.fullscreenControls"))
+		bar.OnHover(func(in bool) { onBar.Set(in) })
+		// Tab from outside the controls, hidden or not, brings them back and
+		// starts from them: root sees no keys while nothing has the focus.
+		bar.Focusable()
+		ui.Show(func() bool { return !visible() || !bar.FocusWithin() }, func() {
+			enter := func() {
+				tabbed.Set(true)
+				wake()
+				ui.Current().After(0, func() { bar.Focus() }) // Hidden elements take no focus.
+			}
+			ui.Shortcut(0, ui.KeyTab, enter)
+			ui.Shortcut(ui.Shift, ui.KeyTab, enter)
+		})
+		bar.Hidden(func() bool { return !visible() })
+		bar.IgnoreInput(func() bool { return !visible() })
+		bar.Children(func() {
+			ui.Show(func() bool { return stageui.ShowsVideo(store) }, func() { stageui.VideoControls(store) }, func() {
 				stageui.PlayControls(store)
 				stageui.SeekBar(store).Style(style.MaxWidth(620))
 				left := func() bool { return store.LyricsAlign.Get() == config.LyricsAlignmentLeft }
 				audienceToggle(theme, store.TD("lyrics.romanizeTooltip"), "Aa", store.LyricsRomanization.Get, store.ToggleLyricsRomanization)
-				audienceToggle(theme, store.TD("lyrics.styleTooltip"), "▤", func() bool { return false }, nil).Menu(func(m *ui.Menu) { stageui.AudienceLyricsStyleMenu(store, m) })
+				audienceToggle(theme, store.TD("lyrics.styleTooltip"), "▤", func() bool { return false }, nil).PopoverMenuButton(func(m *ui.Menu) { stageui.AudienceLyricsStyleMenu(store, m) }, ui.PopoverMenuButtonOptions{Open: styleOpen})
 				ui.Show(func() bool { return store.DisplayedLyricsStyle(true) == config.LyricsStyleScroll }, func() {
 					audienceToggle(theme, func() string {
 						if left() {
@@ -282,6 +309,11 @@ func AudienceView(store *appstate.Store) ui.Element {
 	})
 	ui.Shortcut(0, ui.KeyEscape, func() { store.AudienceOpen.Set(false) })
 	ui.Shortcut(0, ui.KeySpace, func() { store.TogglePlayback() })
+	ui.Shortcut(0, ui.KeyM, func() {
+		if store.LetterShortcuts.Peek() {
+			store.ToggleMute()
+		}
+	})
 	ui.Shortcut(0, ui.KeyLeft, func() {
 		pos := store.PlaybackPositionMS.Peek()
 		store.Seek(pos - min(pos, 5000))

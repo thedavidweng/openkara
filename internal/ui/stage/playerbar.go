@@ -175,30 +175,42 @@ func PlayControls(store *appstate.Store) ui.Element {
 	row := ui.Row().Style(style.Align(style.Center), style.Justify(style.Center), style.Gap(8), style.NoShrink(true)).Label(tr(store, "a11y.playbackControls"))
 	row.Children(func() {
 		transportButton(theme, tr(store, "player.previous"), uikit.IconPrevious, !canChangeTrack(store, true), func() { changeTrack(store, true) })
-		playing := func() bool { return store.Playback.Get().IsPlaying }
-		loading := func() bool { return store.Playback.Get().State == model.PlaybackLoading }
-		playDisabled := func() bool { return loading() || !canPlay(store) }
-		playFg := func() style.Color { return pick(playDisabled(), theme.TextDimmer, theme.ControlPrimaryFg) }
-		playLabel := func() string { return pick(playing(), tr(store, "player.pause"), tr(store, "player.play")) }
-		play := uikit.ShortcutTooltip(stageIconButton(playLabel, 44, 44, theme.Radius.Circle,
-			style.MinWidth(44), style.MinHeight(44),
-			style.Background(theme.ControlPrimary), style.TextColor(theme.ControlPrimaryFg),
-			style.Hover(style.Background(theme.ControlPrimary.Mix(style.Hex("#ffffff"), 0.10))),
-			style.Disabled(style.Background(theme.SurfaceMuted), style.TextColor(theme.TextDimmer), style.Opacity(0.5), style.Cursor(style.CursorDefault)),
-			uikit.Tactilely(uikit.Pearl),
-		), playLabel, 0, ui.KeySpace)
-		play.Disabled(playDisabled).OnClick(func() { togglePlayback(store) }).Children(func() {
-			ui.Show(loading, func() {
-				uikit.Spinner(theme).Style(style.Width(16), style.Height(16), style.TextColor(playFg))
-			}, func() {
-				ui.Show(playing, func() { uikit.Icon(uikit.IconPause, 16).Style(style.TextColor(playFg)) }, func() {
-					uikit.Icon(uikit.IconPlay, 16).Style(style.TextColor(playFg), style.Margin(0, 0, 0, 1))
-				})
-			})
-		})
+		playButton(store, theme)
 		transportButton(theme, tr(store, "player.next"), uikit.IconNext, !canChangeTrack(store, false), func() { changeTrack(store, false) })
 	})
 	return row
+}
+
+func playButton(store *appstate.Store, theme uikit.Theme) {
+	playing := func() bool { return store.Playback.Get().IsPlaying }
+	loading := func() bool { return store.Playback.Get().State == model.PlaybackLoading }
+	playDisabled := func() bool { return loading() || !canPlay(store) }
+	playFg := func() style.Color { return pick(playDisabled(), theme.TextDimmer, theme.ControlPrimaryFg) }
+	playLabel := func() string { return pick(playing(), tr(store, "player.pause"), tr(store, "player.play")) }
+	play := uikit.ShortcutTooltip(stageIconButton(playLabel, 44, 44, theme.Radius.Circle,
+		style.MinWidth(44), style.MinHeight(44),
+		style.Background(theme.ControlPrimary), style.TextColor(theme.ControlPrimaryFg),
+		style.Hover(style.Background(theme.ControlPrimary.Mix(style.Hex("#ffffff"), 0.10))),
+		style.Disabled(style.Background(theme.SurfaceMuted), style.TextColor(theme.TextDimmer), style.Opacity(0.5), style.Cursor(style.CursorDefault)),
+		uikit.Tactilely(uikit.Pearl),
+	), playLabel, 0, ui.KeySpace)
+	play.Disabled(playDisabled).OnClick(func() { togglePlayback(store) }).Children(func() {
+		ui.Show(loading, func() {
+			uikit.Spinner(theme).Style(style.Width(16), style.Height(16), style.TextColor(playFg))
+		}, func() {
+			ui.Show(playing, func() { uikit.Icon(uikit.IconPause, 16).Style(style.TextColor(playFg)) }, func() {
+				uikit.Icon(uikit.IconPlay, 16).Style(style.TextColor(playFg), style.Margin(0, 0, 0, 1))
+			})
+		})
+	})
+}
+
+// VideoControls are a video player's: play, seek and volume.
+func VideoControls(store *appstate.Store) {
+	theme := themeFor(store)
+	playButton(store, theme)
+	SeekBar(store)
+	volumeControls(store, theme, func() bool { return true })
 }
 
 func seekTimeLabel(theme uikit.Theme, text func() string) {
@@ -482,28 +494,33 @@ func letterShortcut[V ui.StringValue](store *appstate.Store, button ui.Element, 
 func SoundControls(store *appstate.Store, soundOpen *ui.Signal[bool], width func() float32) ui.Element {
 	theme := themeFor(store)
 	root := ui.Row().Style(style.NoShrink(true), style.Align(style.Center), style.Gap(4)).Label(tr(store, "a11y.soundControls"))
-	lastAudible := float32(1)
 	root.Children(func() {
 		ui.DynamicOn(store.LetterShortcuts.Get, func(bool) { queuePlaybackButton(store, theme) })
 		ui.Show(func() bool { return store.Microphone.Get().Enabled }, func() { microphoneButton(store, theme) })
 		soundPanelTrigger(store, theme, soundOpen, width)
-		volume := ui.NewSignal(float64(store.Playback.Peek().Volume))
-		bindSliderToValue(volume, func() float32 { return store.Playback.Get().Volume }, func(v float32) { setMasterVolume(store, v) })
-		controls := ui.Row().Style(style.NoShrink(true), style.Align(style.Center), style.Gap(4))
-		controls.OnScroll(func(ev ui.ScrollEvent) bool {
-			volume.Set(clamp01(volume.Peek() + volumeScroll(ev)))
-			return true
-		})
-		controls.Children(func() {
-			ui.DynamicOn(store.LetterShortcuts.Get, func(bool) {
-				masterMuteButton(store, theme, func() { setMasterVolume(store, toggledMuteValue(store.Playback.Peek().Volume, &lastAudible)) })
-			})
-			ui.Show(func() bool { return width() >= 760+microphoneButtonRoom(store) }, func() {
-				audioLevelSlider(theme, theme.Accent, volume, tr(store, "player.volume"), playbackSliderWidth)
-			})
-		})
+		volumeControls(store, theme, func() bool { return width() >= 760+microphoneButtonRoom(store) })
 	})
 	return root
+}
+
+// volumeControls are the mute button and, while slider reports true, the
+// volume slider.
+func volumeControls(store *appstate.Store, theme uikit.Theme, slider func() bool) {
+	volume := ui.NewSignal(float64(store.Playback.Peek().Volume))
+	bindSliderToValue(volume, func() float32 { return store.Playback.Get().Volume }, func(v float32) { setMasterVolume(store, v) })
+	controls := ui.Row().Style(style.NoShrink(true), style.Align(style.Center), style.Gap(4))
+	controls.OnScroll(func(ev ui.ScrollEvent) bool {
+		volume.Set(clamp01(volume.Peek() + volumeScroll(ev)))
+		return true
+	})
+	controls.Children(func() {
+		ui.DynamicOn(store.LetterShortcuts.Get, func(bool) {
+			masterMuteButton(store, theme, store.ToggleMute)
+		})
+		ui.Show(slider, func() {
+			audioLevelSlider(theme, theme.Accent, volume, tr(store, "player.volume"), playbackSliderWidth)
+		})
+	})
 }
 
 // volumeScroll is how much a scroll over the volume control raises it. A
@@ -619,15 +636,6 @@ func soundPanelTrigger(store *appstate.Store, theme uikit.Theme, open *ui.Signal
 func soundAdjustable(store *appstate.Store) bool {
 	songID := snapshotSongID(store.Playback.Get())
 	return songID != "" && !isYouTubeSongID(songID)
-}
-
-func toggledMuteValue(current float32, lastAudible *float32) float32 {
-	if current > 0.001 {
-		*lastAudible = current
-		return 0
-	}
-	*lastAudible = pick(*lastAudible <= 0, float32(1), *lastAudible)
-	return *lastAudible
 }
 
 func accompanimentValue(levels model.StemLevels, mode model.StemMode) float32 {
