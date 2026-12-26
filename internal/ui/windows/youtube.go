@@ -28,8 +28,9 @@ var youtubeRuntime struct {
 
 // AttachYoutubeWindow creates the YouTube webview for a native-UI window. A
 // MyGo webview belongs to its creating window, so moving playback destroys the
-// old view and carries the position in the replacement URL.
-func AttachYoutubeWindow(store *appstate.Store, win *mygo.Window) error {
+// old view and carries the position in the replacement URL. The video fills the
+// audience window's view.
+func AttachYoutubeWindow(store *appstate.Store, win *mygo.Window, audience bool) error {
 	if win == nil {
 		return fmt.Errorf("youtube window is nil")
 	}
@@ -46,7 +47,11 @@ func AttachYoutubeWindow(store *appstate.Store, win *mygo.Window) error {
 	}
 	rawURL := store.ActiveYoutubeURL.Peek()
 	loadURL := firstNonEmpty(youtubeURLWithPosition(rawURL, store.PlaybackPositionMS.Peek()), "about:blank")
-	view, err := win.NewWebView(mygo.WebViewOptions{URL: loadURL, BackgroundColor: "#000000", Page: mygo.PageOptions{Untrusted: true, Autoplay: mygo.AutoplayAllow, BackgroundThrottling: mygo.ThrottlingOff}})
+	preload := ""
+	if audience {
+		preload = video.FillPageScript
+	}
+	view, err := win.NewWebView(mygo.WebViewOptions{URL: loadURL, BackgroundColor: "#000000", Page: mygo.PageOptions{Untrusted: true, PreloadScript: preload, Autoplay: mygo.AutoplayAllow, BackgroundThrottling: mygo.ThrottlingOff}})
 	if err != nil {
 		return err
 	}

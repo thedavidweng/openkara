@@ -132,7 +132,7 @@ func (a *App) AttachWindow(win *mygo.Window) {
 		// Browsers cannot host the YouTube web view, and the website preview
 		// should not surface that as an error.
 		if runtime.GOOS != "js" {
-			if err := windows.AttachYoutubeWindow(a.Store, win); err != nil {
+			if err := windows.AttachYoutubeWindow(a.Store, win, false); err != nil {
 				a.Store.ReportError("Attach YouTube player", err)
 			}
 		}
