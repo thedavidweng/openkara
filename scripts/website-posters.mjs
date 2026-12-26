@@ -3,7 +3,7 @@
 // they show the app's current UI. For each language and theme it writes the
 // demo's desktop and phone posters and crops of the mixer and the song list,
 // into the directory given as the first argument, website/public/img/preview
-// by default.
+// by default. Arguments after it, as en-dark, shoot only those.
 import { createServer } from "node:http";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { extname, join } from "node:path";
@@ -127,7 +127,8 @@ async function shootDesktop(name) {
   await page.close();
 }
 
-for (const name of ["en-dark", "en-light", "zh-CN-dark", "zh-CN-light"]) {
+const all = ["en-dark", "en-light", "zh-CN-dark", "zh-CN-light"];
+for (const name of process.argv.length > 3 ? process.argv.slice(3) : all) {
   await shootPhone(name);
   await shootDesktop(name);
 }

@@ -7,7 +7,6 @@ let step = "open browser";
 async function main() {
   const { guest, trusted, code } = JSON.parse(readFileSync(0, "utf8"));
   const browser = await chromium.launch({
-    executablePath: process.env.OPENKARA_TEST_CHROMIUM,
     args: ["--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream", "--host-resolver-rules=MAP openkara.test 127.0.0.1"],
   });
   try {
@@ -34,6 +33,7 @@ async function main() {
     if (await page.locator("#source-chips:visible, #link-hint:visible").count()) throw Error();
     step = "check request-only queue";
     await page.locator('[data-tab="queue"]').click();
+    await page.getByRole("region", { name: "Queue", exact: true }).waitFor();
     await page.locator("#queue-list .item").nth(1).waitFor();
     if (await page.locator("#queue-list button:visible, #queue-play:visible, #queue-next:visible").count()) throw Error();
     step = "check request-only now playing";
@@ -214,7 +214,7 @@ async function main() {
     await page.locator("#mic-toggle").click();
     await page.locator("#mic-toggle.live").waitFor();
     process.stdout.write("close microphone\n");
-    await page.locator('[data-tab="mic"]').waitFor({ state: "hidden" });
+    await page.locator('button[data-tab="mic"]').waitFor({ state: "hidden" });
     await page.locator("#panel-now").waitFor();
     // A home-screen icon opens the guest page without the link's token or a cookie.
     step = "connect with the stage code";
@@ -231,6 +231,12 @@ async function main() {
     await phone.locator(".seg").waitFor();
     await phone.locator("#play-pause").waitFor();
     if (await phone.locator("#connect:visible").count()) throw Error();
+    step = "follow the browser language";
+    const chinese = await browser.newContext({ locale: "zh-CN" });
+    const translated = await chinese.newPage();
+    translated.setDefaultTimeout(4000);
+    await translated.goto(guest);
+    await translated.getByRole("button", { name: "已点", exact: true }).waitFor();
     step = "show ended session";
     await fresh.clearCookies();
     await phone.reload();

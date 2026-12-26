@@ -347,11 +347,12 @@ func TestTrustedRoutesRedirectPlainHTTPToTLS(t *testing.T) {
 	}
 }
 
-// Set OPENKARA_TEST_CHROMIUM to a headless Chromium executable and install
-// the project's playwright-core dependency to exercise the embedded browser UI.
+// TestGuestBrowser uses the phone page in a real browser. CI runs it; to run it
+// locally, set OPENKARA_TEST_BROWSER=1 after "pnpm install" and
+// "pnpm exec playwright-core install --only-shell chromium".
 func TestGuestBrowser(t *testing.T) {
-	if os.Getenv("OPENKARA_TEST_CHROMIUM") == "" {
-		t.Skip("requires OPENKARA_TEST_CHROMIUM and playwright-core")
+	if os.Getenv("OPENKARA_TEST_BROWSER") == "" {
+		t.Skip("requires OPENKARA_TEST_BROWSER")
 	}
 	service, _, backend := guestService(t)
 	backend.songs = append(backend.songs, model.Song{Hash: "song3", Title: ptr("Song Three"), Artist: ptr("Artist"), DurationMS: 120000})
@@ -418,7 +419,7 @@ func TestGuestBrowser(t *testing.T) {
 		case "open browser", "pair from the stage and show songs", "search and add to queue", "check request-only queue", "check request-only now playing", "pair Settings remote in a second tab", "reopen guest tab without trusted controls",
 			"grant guest controls", "check guest queue controls", "reorder from the sheet and by dragging", "pause lyric following while the user scrolls", "seek from a lyric line", "check guest transport", "reject stale guest tap", "downgrade guest", "request after downgrade", "recover guest stream", "hide controls offline", "restore controls online",
 			"browse a source", "request a YouTube link", "ask for the microphone on a secure page",
-			"connect with the stage code", "show ended session",
+			"connect with the stage code", "follow the browser language", "show ended session",
 			"hide sources without permission", "request an online song", "follow progress by tick", "dismiss a request", "pick a source before the downgrade":
 			t.Errorf("phone browser check failed at %s", step)
 		default:
