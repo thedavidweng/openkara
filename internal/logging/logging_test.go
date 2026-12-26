@@ -52,9 +52,3 @@ func TestRotatingWriterRollsDailyAndPrunesOldFiles(t *testing.T) {
 		t.Fatal("pruned first log remained readable")
 	}
 }
-
-func TestLogFileHint(t *testing.T) {
-	if got := LogFileHint("/tmp/logs"); got != filepath.Join("/tmp/logs", "openkara.<date>.log") {
-		t.Fatalf("LogFileHint() = %q", got)
-	}
-}

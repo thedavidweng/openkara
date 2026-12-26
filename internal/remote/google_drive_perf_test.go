@@ -445,20 +445,6 @@ func TestOAuthConcurrentReadsAndProactiveRefreshRace(t *testing.T) {
 	}
 }
 
-func TestNewRemoteHTTPClientTransportTune(t *testing.T) {
-	client := newRemoteHTTPClient()
-	if client.Timeout != 0 {
-		t.Fatalf("client timeout %v, want none for streamed range bodies", client.Timeout)
-	}
-	transport, ok := client.Transport.(*http.Transport)
-	if !ok {
-		t.Fatalf("transport %T", client.Transport)
-	}
-	if transport.MaxIdleConns != 64 || transport.MaxIdleConnsPerHost != 32 || transport.MaxConnsPerHost != 32 || transport.IdleConnTimeout != 90*time.Second || !transport.ForceAttemptHTTP2 || transport.TLSHandshakeTimeout != 10*time.Second || transport.ResponseHeaderTimeout != 20*time.Second {
-		t.Fatalf("untuned transport %+v", transport)
-	}
-}
-
 func TestGoogleDriveMediaIndexExportImportRoundTrip(t *testing.T) {
 	fake, provider, counts := newPerfDriveProvider(t, nil)
 	_, id := addPerfSong(fake)

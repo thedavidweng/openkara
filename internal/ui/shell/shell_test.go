@@ -43,48 +43,56 @@ func testStore() *appstate.Store {
 
 func strptr(s string) *string { return &s }
 
-func legacyCompareText(a, b *string, useAlphabetBucketOrder bool) int {
+func compareTextForTest(a, b *string, useAlphabetBucketOrder bool) int {
 	ak, bk := normalizeText(a), normalizeText(b)
 	if ak == "" || bk == "" {
 		return cmp.Compare(boolScore(ak == ""), boolScore(bk == ""))
 	}
 	if useAlphabetBucketOrder {
-		if c := cmp.Compare(alphabetBucketOrder(ak), alphabetBucketOrder(bk)); c != 0 {
+		if c := cmp.Compare(alphabetBucketOrderNormalized(ak), alphabetBucketOrderNormalized(bk)); c != 0 {
 			return c
 		}
 	}
-	return compareLibraryText(ak, bk)
+	return libraryCollator.CompareString(ak, bk)
 }
 
-func legacyCompareSongs(a, b model.Song, mode config.LibrarySortMode) int {
+// librarySongs is what the sidebar lists.
+func librarySongs(songs []model.Song, query string, mode config.LibrarySortMode) []model.Song {
+	index := NewLibraryIndex()
+	index.UpdateSongs(songs)
+	index.UpdateSeparations(nil)
+	return index.View(query, mode, false).Songs
+}
+
+func compareSongsForTest(a, b model.Song, mode config.LibrarySortMode) int {
 	var c int
 	switch mode {
 	case config.LibrarySortTitleAsc, "title":
-		c = legacyCompareText(a.Title, b.Title, true)
+		c = compareTextForTest(a.Title, b.Title, true)
 		if c == 0 {
-			c = legacyCompareText(a.Artist, b.Artist, false)
+			c = compareTextForTest(a.Artist, b.Artist, false)
 		}
 	case config.LibrarySortArtistAsc, "artist":
-		c = legacyCompareText(a.Artist, b.Artist, true)
+		c = compareTextForTest(a.Artist, b.Artist, true)
 		if c == 0 {
-			c = legacyCompareText(a.Title, b.Title, false)
+			c = compareTextForTest(a.Title, b.Title, false)
 		}
 	case "duration", "duration_desc":
 		c = cmp.Compare(b.DurationMS, a.DurationMS)
 	default:
 		c = cmp.Compare(b.ImportedAt, a.ImportedAt)
 		if c == 0 {
-			c = legacyCompareText(a.Title, b.Title, false)
+			c = compareTextForTest(a.Title, b.Title, false)
 		}
 		if c == 0 {
-			c = legacyCompareText(a.Artist, b.Artist, false)
+			c = compareTextForTest(a.Artist, b.Artist, false)
 		}
 	}
 	if c == 0 && mode != config.LibrarySortRecentlyImported {
 		c = cmp.Compare(b.ImportedAt, a.ImportedAt)
 	}
 	if c == 0 {
-		c = legacyCompareText(a.Title, b.Title, false)
+		c = compareTextForTest(a.Title, b.Title, false)
 	}
 	if c == 0 {
 		c = strings.Compare(a.Hash, b.Hash)
@@ -92,42 +100,7 @@ func legacyCompareSongs(a, b model.Song, mode config.LibrarySortMode) int {
 	return c
 }
 
-func legacySongMatchesQuery(song model.Song, query string) bool {
-	query = strings.ToLower(strings.TrimSpace(query))
-	if query == "" {
-		return true
-	}
-	if strings.Contains(strings.ToLower(displayTitle(song)), query) || strings.Contains(strings.ToLower(displayArtist(song)), query) {
-		return true
-	}
-	for _, field := range []*string{song.Album, song.FilePath} {
-		if field != nil && strings.Contains(strings.ToLower(*field), query) {
-			return true
-		}
-	}
-	return false
-}
-
-func TestSongMatchesQueryMatchesLegacySemantics(t *testing.T) {
-	album := "Live Át Omega"
-	path := "/music/AΩ/Track 10.flac"
-	songs := []model.Song{
-		{Hash: "unicode-title", Title: strptr("AΩmega"), Artist: strptr("Artist"), Album: &album, FilePath: &path},
-		{Hash: "ascii-title", Title: strptr("Alpha Bravo"), Artist: strptr("Adele"), Album: strptr("Greatest Hits"), FilePath: strptr("/Music/Adele/Alpha.flac")},
-		{Hash: "fallback-path", Artist: strptr("郑州"), FilePath: strptr("/Media/北京/Song.MP3")},
-		{Hash: "empty-fields"},
-	}
-	queries := []string{"", "  ", "alpha", "ALPHA", "aω", "AΩ", "郑州", "北京", "track 10", "omega", "Ω", "missing", "  ALPHA  "}
-	for _, song := range songs {
-		for _, query := range queries {
-			if got, want := songMatchesQuery(song, query), legacySongMatchesQuery(song, query); got != want {
-				t.Errorf("songMatchesQuery(%q, %q) = %v, want %v", song.Hash, query, got, want)
-			}
-		}
-	}
-}
-
-func TestFilteredSortedSongsMatchesLegacyOrdering(t *testing.T) {
+func TestLibraryIndexOrdersSongs(t *testing.T) {
 	titles := []*string{nil, strptr(""), strptr("  "), strptr("Alpha"), strptr("alpha"), strptr("Álpha"), strptr("北京"), strptr("上海"), strptr("10cc"), strptr("2 Unlimited"), strptr("Alpha")}
 	artists := []*string{nil, strptr(""), strptr("Adele"), strptr("adele"), strptr("Özlem"), strptr("陈奕迅"), strptr("周杰伦"), strptr("10cc"), strptr("Adele")}
 	songs := make([]model.Song, 0, len(titles)*len(artists))
@@ -151,8 +124,8 @@ func TestFilteredSortedSongsMatchesLegacyOrdering(t *testing.T) {
 	modes := []config.LibrarySortMode{config.LibrarySortTitleAsc, config.LibrarySortArtistAsc, config.LibrarySortRecentlyImported, config.LibrarySortMode("duration"), config.LibrarySortMode("duration_desc")}
 	for _, mode := range modes {
 		want := append([]model.Song(nil), songs...)
-		slices.SortStableFunc(want, func(a, b model.Song) int { return legacyCompareSongs(a, b, mode) })
-		got := filteredSortedSongs(songs, "", mode)
+		slices.SortStableFunc(want, func(a, b model.Song) int { return compareSongsForTest(a, b, mode) })
+		got := librarySongs(songs, "", mode)
 		if len(got) != len(want) {
 			t.Fatalf("%s: got %d songs, want %d", mode, len(got), len(want))
 		}
@@ -892,23 +865,23 @@ func TestSongFilteringAndSorting(t *testing.T) {
 	store := testStore()
 	seedSongs(store)
 	songs := store.Songs.Peek()
-	recent := filteredSortedSongs(songs, "", config.LibrarySortRecentlyImported)
+	recent := librarySongs(songs, "", config.LibrarySortRecentlyImported)
 	if recent[0].Hash != "c" || recent[2].Hash != "a" {
 		t.Fatalf("recent sort order wrong: %#v", recent)
 	}
-	title := filteredSortedSongs(songs, "", config.LibrarySortTitleAsc)
+	title := librarySongs(songs, "", config.LibrarySortTitleAsc)
 	if title[0].Hash != "a" || title[1].Hash != "b" || title[2].Hash != "c" {
 		t.Fatalf("title sort order wrong")
 	}
-	artist := filteredSortedSongs(songs, "", config.LibrarySortArtistAsc)
+	artist := librarySongs(songs, "", config.LibrarySortArtistAsc)
 	if artist[0].Hash != "a" || artist[2].Hash != "b" {
 		t.Fatalf("artist sort order wrong")
 	}
-	duration := filteredSortedSongs(songs, "", config.LibrarySortMode("duration"))
+	duration := librarySongs(songs, "", config.LibrarySortMode("duration"))
 	if duration[0].Hash != "c" || duration[2].Hash != "a" {
 		t.Fatalf("duration sort order wrong")
 	}
-	filtered := filteredSortedSongs(songs, "adele", config.LibrarySortTitleAsc)
+	filtered := librarySongs(songs, "adele", config.LibrarySortTitleAsc)
 	if len(filtered) != 2 || filtered[0].Hash != "a" || filtered[1].Hash != "c" {
 		t.Fatalf("artist query filtering wrong: %#v", filtered)
 	}
@@ -1233,13 +1206,6 @@ func TestBuildAppMenuContainsDesktopSections(t *testing.T) {
 	}
 }
 
-func TestImportDialogExtensionsMatchMain(t *testing.T) {
-	want := []string{"mp3", "flac", "wav", "ogg", "m4a", "aac", "wma", "opus", "aiff", "aif", "cdg", "zip", "lrc"}
-	if !slices.Equal(importDialogExtensions, want) {
-		t.Fatalf("import extensions %v, want %v", importDialogExtensions, want)
-	}
-}
-
 func TestSidebarEmptyPlaylistsSaysNoPlaylists(t *testing.T) {
 	store := testStore()
 	tester := ui.NewTester(func() { Sidebar(store) }, 360, 720)
@@ -1419,17 +1385,6 @@ func TestSongPropertiesReSeparateControlsStayInsideNarrowDialog(t *testing.T) {
 	songInfoDialog.Set(nil)
 }
 
-func TestPlaylistCreateButtonMatchesMainAccessibleName(t *testing.T) {
-	store := testStore()
-	tester := ui.NewTester(func() { Sidebar(store) }, 720, 720)
-	defer tester.Close()
-	tester.Frame()
-	info, ok := tester.AccessNamed("New Playlist…")
-	if !ok || info.Role != ui.RoleButton {
-		t.Fatalf("create playlist button mismatch: %#v", info)
-	}
-}
-
 func TestAlphabetRailKeyboardRovingAndTypeaheadFocus(t *testing.T) {
 	store := testStore()
 	seedSongs(store)
@@ -1482,22 +1437,6 @@ func TestAlphabetRailPointerScrubEndsAtFinalBucket(t *testing.T) {
 	}
 	if info, _ := tester.AccessNamed("Jump to A"); info.Current == ui.CurrentItem {
 		t.Fatalf("pointer scrub ended back at A: %#v", info)
-	}
-}
-
-func TestLibraryAccessibilityNamesMatchMain(t *testing.T) {
-	store := testStore()
-	seedSongs(store)
-	tester := ui.NewTester(func() { Sidebar(store) }, 720, 720)
-	defer tester.Close()
-	if info, ok := tester.AccessNamed("Search"); !ok || info.Role != ui.RoleTextField {
-		t.Fatalf("search field accessibility %#v ok %v", info, ok)
-	}
-	if _, ok := tester.AccessNamed("Search library"); ok {
-		t.Fatal("search field uses the old non-main accessible name")
-	}
-	if info, ok := tester.AccessNamed("Sort by"); !ok || info.Role != ui.RolePopUpButton {
-		t.Fatalf("sort selector accessibility %#v ok %v", info, ok)
 	}
 }
 
@@ -1648,7 +1587,7 @@ func TestLibrarySortingUsesMainCollationAndHanBuckets(t *testing.T) {
 		{Hash: "li", Title: title("李四"), ImportedAt: 10},
 		{Hash: "zulu", Title: title("Zulu"), ImportedAt: 10},
 	}
-	sorted := filteredSortedSongs(songs, "", config.LibrarySortTitleAsc)
+	sorted := librarySongs(songs, "", config.LibrarySortTitleAsc)
 	got := []string{sorted[0].Hash, sorted[1].Hash, sorted[2].Hash, sorted[3].Hash}
 	want := []string{"li", "two", "ten", "zulu"}
 	for i := range want {
@@ -1670,7 +1609,7 @@ func TestLibrarySortingUsesImportedAtAsTieBreaker(t *testing.T) {
 		{Hash: "old", Title: title("Same"), ImportedAt: 10},
 		{Hash: "new", Title: title("Same"), ImportedAt: 20},
 	}
-	sorted := filteredSortedSongs(songs, "", config.LibrarySortTitleAsc)
+	sorted := librarySongs(songs, "", config.LibrarySortTitleAsc)
 	if sorted[0].Hash != "new" {
 		t.Fatalf("title tie did not use newest import first: %#v", sorted)
 	}

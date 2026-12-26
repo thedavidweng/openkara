@@ -41,30 +41,6 @@ func isPrettyPrintSpace(text string) bool {
 	return strings.TrimSpace(text) == "" && strings.ContainsAny(text, "\n\r")
 }
 
-func isPrettyPrintSpaceBytes(text []byte) bool {
-	hasBreak := false
-	asciiOnly := true
-	for _, c := range text {
-		switch c {
-		case '\n', '\r':
-			hasBreak = true
-		case ' ', '\t':
-		default:
-			if c >= 0x80 {
-				asciiOnly = false
-			} else {
-				return false
-			}
-		}
-	}
-	if !asciiOnly {
-		// Non-ASCII whitespace (e.g. ideographic space) still counts as
-		// whitespace for pretty-print detection; defer to the exact check.
-		return isPrettyPrintSpace(string(text))
-	}
-	return hasBreak
-}
-
 type lyricAgents struct {
 	declared    map[string]model.LyricAgent
 	personCount int

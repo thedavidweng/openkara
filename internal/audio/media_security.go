@@ -267,10 +267,3 @@ func newDefaultStreamingMediaClient() *http.Client {
 		},
 	}
 }
-
-func isInvalidMediaResourceError(err error) bool {
-	if err == nil {
-		return false
-	}
-	return errors.Is(err, errInvalidMediaResource) || strings.Contains(err.Error(), errInvalidMediaResource.Error())
-}

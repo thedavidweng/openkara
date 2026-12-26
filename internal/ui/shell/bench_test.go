@@ -32,27 +32,6 @@ func benchmarkSongs(n int) []model.Song {
 	return songs
 }
 
-func benchmarkFilteredSortedSongs(b *testing.B, mode config.LibrarySortMode, query string) {
-	songs := benchmarkSongs(2000)
-	b.ReportAllocs()
-	b.ResetTimer()
-	for i := 0; i < b.N; i++ {
-		benchmarkSongResult = filteredSortedSongs(songs, query, mode)
-	}
-}
-
-func BenchmarkFilteredSortedSongs_Title_2000(b *testing.B) {
-	benchmarkFilteredSortedSongs(b, config.LibrarySortTitleAsc, "")
-}
-
-func BenchmarkFilteredSortedSongs_Artist_2000(b *testing.B) {
-	benchmarkFilteredSortedSongs(b, config.LibrarySortArtistAsc, "")
-}
-
-func BenchmarkFilteredSortedSongs_Query_2000(b *testing.B) {
-	benchmarkFilteredSortedSongs(b, config.LibrarySortTitleAsc, "alpha")
-}
-
 func benchmarkLibraryIndex() *LibraryIndex {
 	index := NewLibraryIndex()
 	index.UpdateSongs(benchmarkSongs(2000))

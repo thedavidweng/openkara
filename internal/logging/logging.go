@@ -18,10 +18,6 @@ const (
 	maxLogFiles = 7
 )
 
-func LogFileHint(dir string) string {
-	return filepath.Join(dir, "openkara.<date>.log")
-}
-
 type rotatingWriter struct {
 	dir  string
 	now  func() time.Time

@@ -27,14 +27,6 @@ func Col(gap float32, children ...Child) ui.Element {
 	return ui.Column().Style(style.Gap(gap)).Children(emit(children))
 }
 
-func Card(theme Theme, children ...Child) ui.Element {
-	card := ui.Column().Style(
-		style.Background(theme.Surface), style.BorderWidth(1), style.BorderColor(theme.Border),
-		style.Radius(theme.Radius.LG), style.Padding(theme.Spacing.LG), style.Gap(theme.Spacing.MD), Tactilely(Panel),
-	)
-	return card.Children(emit(children))
-}
-
 type ButtonVariant string
 
 const (
