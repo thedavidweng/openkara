@@ -256,6 +256,7 @@ func AudienceView(store *appstate.Store) ui.Element {
 			cancelHide()
 		}
 	})
+	ui.Watch(youtubePointer.Get, func(int, int) { wake() })
 	root.OnPointerMove(func(float32, float32) { wake() })
 	root.OnPointer(func(ev ui.PointerEvent) {
 		if ev.Kind == ui.PointerPress {

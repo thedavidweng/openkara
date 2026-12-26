@@ -19,6 +19,9 @@ import (
 
 var youtubeWebViews = ui.NewSignal[ui.NativeWebView](nil).OwnedWrite()
 
+// youtubePointer counts the pointer's moves over the audience window's page.
+var youtubePointer = ui.NewSignal(0).OwnedWrite()
+
 var youtubeRuntime struct {
 	mu        sync.Mutex
 	owner     *mygo.Window
@@ -54,6 +57,13 @@ func AttachYoutubeWindow(store *appstate.Store, win *mygo.Window, audience bool)
 	view, err := win.NewWebView(mygo.WebViewOptions{URL: loadURL, BackgroundColor: "#000000", Page: mygo.PageOptions{Untrusted: true, PreloadScript: preload, Autoplay: mygo.AutoplayAllow, BackgroundThrottling: mygo.ThrottlingOff}})
 	if err != nil {
 		return err
+	}
+	if audience {
+		view.Page().OnConsoleMessage(func(m mygo.ConsoleMessage) {
+			if m.Text == video.PagePointerMessage {
+				youtubePointer.Set(youtubePointer.Peek() + 1)
+			}
+		})
 	}
 	// The webview is a playback surface for one queued video, not a browser:
 	// block in-page navigation away from its video, as YouTube's autoplay-next
