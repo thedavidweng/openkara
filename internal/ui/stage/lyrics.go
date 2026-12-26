@@ -1095,14 +1095,15 @@ func compactLyricsButton[V ui.BoolValue](theme uikit.Theme, label string, icon *
 	return button
 }
 
-// LyricsPanelToolbar exposes the floating lyrics presentation controls.
-func LyricsPanelToolbar(store *appstate.Store) ui.Element {
+// LyricsPanelToolbar exposes the floating lyrics presentation controls;
+// styleOpen is whether its style menu shows.
+func LyricsPanelToolbar(store *appstate.Store, styleOpen *ui.Signal[bool]) ui.Element {
 	theme := themeFor(store)
 	row := ui.Row().Style(style.Gap(2))
 	row.Children(func() {
 		compactLyricsButton(theme, tr(store, "lyrics.romanizeTooltip"), lucideLanguages, store.LyricsRomanization.Get, store.ToggleLyricsRomanization)
 		compactLyricsButton(theme, tr(store, "lyrics.editTooltip"), lucidePencil, false, func() { openLyricsEditor(store) })
-		ui.Show(func() bool { return timedLyrics(store) }, func() { lyricsStyleButton(store, theme) })
+		ui.Show(func() bool { return timedLyrics(store) }, func() { lyricsStyleButton(store, theme, styleOpen) })
 		// Switching alignment no longer rebuilds the lyrics, so this button follows it itself.
 		ui.Dynamic(func() {
 			if store.LyricsStyle.Get() != config.LyricsStyleScroll {
@@ -1122,9 +1123,9 @@ func timedLyrics(store *appstate.Store) bool {
 
 var lucideGalleryVertical = lucideSVG(`<path d="M3 2h18"/><rect width="18" height="12" x="3" y="6" rx="2"/><path d="M3 22h18"/>`)
 
-func lyricsStyleButton(store *appstate.Store, theme uikit.Theme) {
+func lyricsStyleButton(store *appstate.Store, theme uikit.Theme, open *ui.Signal[bool]) {
 	button := compactLyricsButton(theme, tr(store, "lyrics.styleTooltip"), lucideGalleryVertical, false, nil)
-	button.Menu(func(m *ui.Menu) {
+	button.PopoverMenuButton(func(m *ui.Menu) {
 		for _, id := range config.LyricsStyles {
 			m.Item(tr(store, "lyrics.style_"+string(id))).Radio(store.LyricsStyle.Peek() == id).OnClick(func() { store.SetLyricsStyle(id) })
 		}
@@ -1132,7 +1133,7 @@ func lyricsStyleButton(store *appstate.Store, theme uikit.Theme) {
 			m.Separator()
 			m.Submenu(tr(store, "lyrics.audienceStyle"), func(m *ui.Menu) { AudienceLyricsStyleMenu(store, m) })
 		}
-	})
+	}, ui.PopoverMenuButtonOptions{Open: open})
 }
 
 // AudienceLyricsStyleMenu fills m with the styles of the audience display.
@@ -1167,8 +1168,7 @@ var lucideALargeSmall = lucideSVG(`<path d="M21 14h-5"/><path d="M16 16v-3.5a2.5
 // lyricsAdjustButton opens the panel of lyrics timing and size, the
 // steppers the toolbar keeps out of its row, with moveBar, the way to move
 // the toolbar without dragging it (WCAG 2.5.7).
-func lyricsAdjustButton(store *appstate.Store, theme uikit.Theme, moveBar func()) {
-	open := ui.NewSignal(false)
+func lyricsAdjustButton(store *appstate.Store, theme uikit.Theme, open *ui.Signal[bool], moveBar func()) {
 	button := compactLyricsButton(theme, tr(store, "lyrics.adjustTooltip"), lucideALargeSmall, false, func() { open.Set(!open.Peek()) })
 	button.Style(style.Checked(style.Background(theme.SelectedBg), style.TextColor(theme.Text))).Checked(open.Get)
 	ui.PopoverBase(button, open, func(panel ui.Element) {

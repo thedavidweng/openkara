@@ -194,3 +194,44 @@ func TestLyricsTimingAndSizeLiveInTheToolbarPopover(t *testing.T) {
 		t.Fatalf("offset = %d, want 500", got)
 	}
 }
+
+func TestLyricsToolbarStaysVisibleWhileItsPopupsAreOpen(t *testing.T) {
+	_, _, tt := lyricsToolbarTester(t, nil, 1000, 700)
+	away := ui.Point{X: -10, Y: -10}
+	// Only the bar's icons and lit buttons are this dark, not a popup's shadow.
+	visible := func() bool {
+		tt.Advance(time.Second)
+		box, img := lyricsToolbarBox(t, tt), tt.Image()
+		for y := int(box.Y); y < int(box.Y+box.H); y++ {
+			for x := int(box.X); x < int(box.X+box.W); x++ {
+				if img.RGBAAt(x, y).R < 128 {
+					return true
+				}
+			}
+		}
+		return false
+	}
+	for label, inside := range map[string]string{"Lyrics style": "", "Timing and size": "Increase lyrics size"} {
+		tt.MoveTo(away)
+		if visible() {
+			t.Fatalf("%s: toolbar shows without the pointer or a popup", label)
+		}
+		if err := tt.Click(label); err != nil {
+			t.Fatal(err)
+		}
+		if inside != "" {
+			if err := tt.Click(inside); err != nil {
+				t.Fatal(err)
+			}
+		}
+		tt.MoveTo(away)
+		if !visible() {
+			t.Errorf("%s: toolbar hid while its popup was open", label)
+		}
+		tt.ClickAt(ui.Point{X: 300, Y: 600})
+		tt.MoveTo(away)
+		if visible() {
+			t.Errorf("%s: toolbar stayed after its popup closed", label)
+		}
+	}
+}
