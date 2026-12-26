@@ -61,14 +61,6 @@ func fmtBytes(bytes uint64) string {
 	return fmt.Sprintf("%.1f %cB", float64(bytes)/float64(div), "KMGTPE"[exp])
 }
 
-func fmtDurationMS(ms int64) string {
-	if ms <= 0 {
-		return "—"
-	}
-	seconds := ms / 1000
-	return fmt.Sprintf("%d:%02d", seconds/60, seconds%60)
-}
-
 func cfgValue[T any](store *appstate.Store, read func(*config.AppConfig) T) (T, bool) {
 	var zero T
 	if store.Services == nil || store.Services.Config == nil {

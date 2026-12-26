@@ -128,11 +128,6 @@ func (s *Service) publishRuntimeStatus(status model.RuntimeStatus) {
 	publishStatus(s.hooks.Runtime, status)
 }
 
-func (s *Service) executionProvider() model.ExecutionProvider {
-	_, _, provider := s.separationPrefs()
-	return provider
-}
-
 // updateRuntimeOptions changes a preference. Running jobs keep the values
 // they started with, so changes never race a separation.
 func (s *Service) updateRuntimeOptions(mutate func(*ServiceOptions)) error {

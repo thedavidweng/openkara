@@ -284,10 +284,6 @@ func (p *GoogleDriveProvider) invalidateFolderCache() {
 	p.stateMu.Unlock()
 }
 
-func (p *GoogleDriveProvider) resolveRootSet(ctx context.Context, createMissing bool) (driveFolderSet, error) {
-	return p.resolveRootSetMode(ctx, createMissing, true, nil)
-}
-
 func (p *GoogleDriveProvider) resolveRootSetMode(ctx context.Context, createMissing, useCache bool, usedCache *bool) (driveFolderSet, error) {
 	if p.rootFolder == "" || p.rootFolder == "root" {
 		return singleFolderSet("root"), nil
@@ -321,10 +317,6 @@ func (p *GoogleDriveProvider) resolveRootSetMode(ctx context.Context, createMiss
 		p.rememberFolderSet(cacheKey, set)
 	}
 	return set, err
-}
-
-func (p *GoogleDriveProvider) resolveNamedFolderSet(ctx context.Context, parent driveFolderSet, folderPath string, createMissing bool) (driveFolderSet, error) {
-	return p.resolveNamedFolderSetMode(ctx, parent, folderPath, createMissing, true, nil)
 }
 
 func (p *GoogleDriveProvider) resolveNamedFolderSetMode(ctx context.Context, parent driveFolderSet, folderPath string, createMissing, useCache bool, usedCache *bool) (driveFolderSet, error) {

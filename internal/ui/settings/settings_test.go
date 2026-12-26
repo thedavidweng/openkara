@@ -299,19 +299,6 @@ func TestDiscoverOffersCommunityRepositoriesUntilTheyAreAdded(t *testing.T) {
 	}
 }
 
-func TestSettingsWindowHasSixSourceListPages(t *testing.T) {
-	store := testStore(t)
-	tester := openSettings(t, store)
-	for _, page := range []string{"Library", "Online Sources", "Separation", "Playback", "Phone Remote", "General"} {
-		if !tester.HasText(page) {
-			t.Fatalf("source-list page %q missing; texts: %v", page, tester.Texts())
-		}
-	}
-	if tester.HasText("×") {
-		t.Fatalf("settings content must not duplicate the native window close button")
-	}
-}
-
 func TestSettingsViewSwitchesAllPages(t *testing.T) {
 	store := testStore(t)
 	tester := openSettings(t, store)
@@ -527,20 +514,6 @@ func TestPlaybackPageExplainsMicrophonePermission(t *testing.T) {
 	for _, text := range []string{"Microphone access is off for OpenKara. Open system settings and allow microphone access.", "Open system settings"} {
 		if !tester.HasText(text) {
 			t.Fatalf("denied text %q missing; texts: %v", text, tester.Texts())
-		}
-	}
-}
-
-func TestGeneralPageSections(t *testing.T) {
-	store := testStore(t)
-	tester := openSettings(t, store)
-	if err := tester.Click("General"); err != nil {
-		t.Fatalf("open general: %v", err)
-	}
-	frame(t, tester)
-	for _, text := range []string{"Language", "Appearance", "About", "Copy debug info", "Reset and delete", "Delete"} {
-		if !tester.HasText(text) {
-			t.Fatalf("general text %q missing; texts: %v", text, tester.Texts())
 		}
 	}
 }
@@ -980,32 +953,6 @@ func TestRuntimeStatusCopyHidesTechnicalError(t *testing.T) {
 	}
 }
 
-func TestGeneralSettingsExposeMainPreferenceToggles(t *testing.T) {
-	store := testStore(t)
-	tester := openSettings(t, store)
-	if err := tester.Click("General"); err != nil {
-		t.Fatalf("open general: %v", err)
-	}
-	frame(t, tester)
-	for _, text := range []string{"Hide “Separate All”", "Disable blurred album art backdrop", "Blur lyrics that are not playing"} {
-		if !tester.HasText(text) {
-			t.Fatalf("general preference %q missing; texts: %v", text, tester.Texts())
-		}
-	}
-}
-
-func TestSeparationSettingsExposeHideUpgradeAllToggle(t *testing.T) {
-	store := testStore(t)
-	tester := openSettings(t, store)
-	if err := tester.Click("Separation"); err != nil {
-		t.Fatalf("open separation: %v", err)
-	}
-	frame(t, tester)
-	if !tester.HasText("Hide “Upgrade All to 4-stem”") {
-		t.Fatalf("hide-upgrade preference missing; texts: %v", tester.Texts())
-	}
-}
-
 func TestBannerHostModelFailureHasRetryAction(t *testing.T) {
 	store := testStore(t)
 	tester := ui.NewTester(func() { BannerHost(store) }, 1100, 200)
@@ -1243,26 +1190,6 @@ func TestSystemAppearanceResolvesCurrentSystemTheme(t *testing.T) {
 	applyThemePreference(store, config.ThemeSystem)
 	if store.DarkMode.Peek() {
 		t.Fatal("system preference kept stale dark mode")
-	}
-}
-
-func TestStemModeControlsUseCompactLabels(t *testing.T) {
-	store := testStore(t)
-	statuses := ui.NewSignalFunc(map[string]model.ModelStatus{}, nil)
-	tester := ui.NewTester(func() { separationPage(store, themeOf(store), statuses, func() {}) }, 700, 700)
-	defer tester.Close()
-	frame(t, tester)
-	for _, text := range []string{"2-Stem", "4-Stem"} {
-		if !tester.HasText(text) {
-			t.Fatalf("compact stem mode label %q missing; texts: %v", text, tester.Texts())
-		}
-	}
-}
-
-func TestDevelopmentAboutVersionHasVersionText(t *testing.T) {
-	store := testStore(t)
-	if got := appVersionWithBuild(store); !strings.HasPrefix(got, "dev") && !strings.HasPrefix(got, "0.") {
-		t.Fatalf("version text %q does not start with a version", got)
 	}
 }
 

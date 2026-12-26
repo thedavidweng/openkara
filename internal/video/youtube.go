@@ -129,20 +129,6 @@ func youtubeWatchScript(action watchAction, _ string, ms uint64, level float32) 
 	return "(function() { " + watchHelpers + " " + body + " })()"
 }
 
-// navigateScript builds the validated location.assign script. The URL is
-// canonicalized first so shorts/youtu.be inputs land on the watch page.
-func navigateScript(rawURL string) (string, error) {
-	canonical, err := NormalizeWatchURL(rawURL)
-	if err != nil {
-		return "", err
-	}
-	encoded, err := json.Marshal(canonical)
-	if err != nil {
-		return "", fmt.Errorf("failed to encode watch URL: %w", err)
-	}
-	return "(function() { location.assign(" + string(encoded) + "); return JSON.stringify({ ended: false, paused: true, current_time_ms: 0, duration_ms: null }); })()", nil
-}
-
 func resetMediaState() model.VideoMediaState {
 	return model.VideoMediaState{Ended: false, Paused: true, CurrentTimeMS: 0, DurationMS: nil}
 }

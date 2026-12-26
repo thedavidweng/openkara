@@ -33,10 +33,6 @@ func WithStemResolver(resolver StemResolver) EngineOption {
 // local files.
 type StemOpener func(ctx context.Context, path string) (io.ReadSeekCloser, error)
 
-func WithStemOpener(open StemOpener) EngineOption {
-	return func(engine *Engine) { engine.stemOpener, engine.parallelStemOpen = open, false }
-}
-
 // WithParallelStemOpener installs a thread-safe stem opener and opens stems concurrently.
 func WithParallelStemOpener(open StemOpener) EngineOption {
 	return func(engine *Engine) { engine.stemOpener, engine.parallelStemOpen = open, true }

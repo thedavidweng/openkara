@@ -628,15 +628,6 @@ func certificateCovers(certificate *tls.Certificate, address net.IP) bool {
 	return false
 }
 
-func removePhoneListener(listeners []*phoneListener, target *phoneListener) []*phoneListener {
-	for index, listener := range listeners {
-		if listener == target {
-			return append(listeners[:index], listeners[index+1:]...)
-		}
-	}
-	return listeners
-}
-
 func closePhoneListener(listener *phoneListener) {
 	listener.closeExpected.Store(true)
 	_ = listener.listener.Close()

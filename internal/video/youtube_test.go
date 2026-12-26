@@ -75,16 +75,6 @@ func TestWatchScriptsMatchPublicWatchTransport(t *testing.T) {
 	if !strings.Contains(muted, "video.muted = true") {
 		t.Fatalf("zero volume does not mute: %s", muted)
 	}
-	navigate, err := navigateScript("https://youtu.be/dQw4w9WgXcQ")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(navigate, "https://www.youtube.com/watch?v=dQw4w9WgXcQ") || strings.Contains(navigate, "/player") {
-		t.Fatalf("navigate script does not use a canonical watch URL: %s", navigate)
-	}
-	if _, err := navigateScript("https://example.com/watch?v=dQw4w9WgXcQ"); err == nil {
-		t.Fatal("foreign navigate URL accepted")
-	}
 }
 
 func TestDecodeWatchMediaState(t *testing.T) {

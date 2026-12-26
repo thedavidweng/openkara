@@ -73,12 +73,6 @@ func (h *Host) instanceSnapshotFor(sourceID string, gen uint64, stored storedSou
 	return cloned
 }
 
-func (h *Host) dropInstanceSnapshot(sourceID string) {
-	h.snapMu.Lock()
-	delete(h.snapshots, sourceID)
-	h.snapMu.Unlock()
-}
-
 func sameActiveRelease(a, b storedSource) bool {
 	if a.OwnerBinding != b.OwnerBinding || a.RegistryID != b.RegistryID {
 		return false
@@ -141,14 +135,6 @@ func (h *Host) runtimeInstanceLocked(ctx context.Context, sourceID string) (sour
 		h.mu.Unlock()
 		return inst, nil
 	}
-}
-
-func (h *Host) runtimeLocked(ctx context.Context, sourceID string) (*pluginRuntime, error) {
-	inst, err := h.runtimeInstanceLocked(ctx, sourceID)
-	if err != nil {
-		return nil, err
-	}
-	return inst.runtime, nil
 }
 
 func (h *Host) callInstance(ctx context.Context, inst sourceInstance, method string, params any, out any) error {

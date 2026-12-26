@@ -3,7 +3,6 @@ package shell
 import (
 	"bytes"
 	"cmp"
-	"slices"
 	"strings"
 	"sync"
 	"unicode"
@@ -76,29 +75,8 @@ func newSongSortFields(song *model.Song, includeSearch bool, primary config.Libr
 	return fields
 }
 
-func ensureSongSortText(fields []songSortFields, title, artist bool) {
-	for i := range fields {
-		if title && fields[i].sortTitle == "" && fields[i].song.Title != nil {
-			fields[i].sortTitle = normalizeText(fields[i].song.Title)
-			fields[i].titleBucket = alphabetBucketOrderNormalized(fields[i].sortTitle)
-		}
-		if artist && fields[i].sortArtist == "" && fields[i].song.Artist != nil {
-			fields[i].sortArtist = normalizeText(fields[i].song.Artist)
-			fields[i].artistBucket = alphabetBucketOrderNormalized(fields[i].sortArtist)
-		}
-	}
-}
-
 func (fields *songSortFields) matchesQuery(query songsearch.Query) bool {
 	return fields.searchDocument.Matches(query)
-}
-
-func songMatchesQuery(song model.Song, rawQuery string) bool {
-	query := songsearch.ParseQuery(rawQuery)
-	if query.Empty() {
-		return true
-	}
-	return songsearch.NewDocument(song).Matches(query)
 }
 
 func filterSongs(songs []model.Song, keep func(model.Song) bool) []model.Song {
@@ -111,24 +89,6 @@ func filterSongs(songs []model.Song, keep func(model.Song) bool) []model.Song {
 	return filtered
 }
 
-func filterSongFields(songs []model.Song, query songsearch.Query, mode config.LibrarySortMode) []songSortFields {
-	matching := !query.Empty()
-	filtered := make([]songSortFields, 0, len(songs))
-	for i := range songs {
-		fields := newSongSortFields(&songs[i], matching, mode)
-		if !matching || fields.matchesQuery(query) {
-			filtered = append(filtered, fields)
-		}
-	}
-	return filtered
-}
-
-func compareLibraryText(a, b string) int {
-	libraryCollatorMu.Lock()
-	defer libraryCollatorMu.Unlock()
-	return libraryCollator.CompareString(a, b)
-}
-
 func compareCollatedText(a, b string, aKey, bKey []byte, aBucket, bBucket byte, useAlphabetBucketOrder bool) int {
 	if a == "" || b == "" {
 		return cmp.Compare(boolScore(a == ""), boolScore(b == ""))
@@ -139,6 +99,19 @@ func compareCollatedText(a, b string, aKey, bKey []byte, aBucket, bBucket byte, 
 		}
 	}
 	return bytes.Compare(aKey, bKey)
+}
+
+func hashCollationKey(key []byte, bucket byte) uint64 {
+	h := uint64(14695981039346656037)
+	mix := func(b byte) {
+		h ^= uint64(b)
+		h *= 1099511628211
+	}
+	mix(bucket)
+	for _, b := range key {
+		mix(b)
+	}
+	return h
 }
 
 func boolScore(v bool) int {
@@ -184,127 +157,6 @@ func compareSongFields(a, b *songSortFields, mode config.LibrarySortMode) int {
 	return c
 }
 
-func computeSongCollationKeys(buffer *collate.Buffer, fields []songSortFields, title, artist, reuse bool) {
-	keys := map[string][]byte{}
-	key := func(value string) []byte {
-		if !reuse {
-			return libraryCollator.KeyFromString(buffer, value)
-		}
-		if cached, ok := keys[value]; ok {
-			return cached
-		}
-		computed := libraryCollator.KeyFromString(buffer, value)
-		keys[value] = computed
-		return computed
-	}
-	for i := range fields {
-		if title && fields[i].sortTitle != "" && fields[i].titleKey == nil {
-			fields[i].titleKey = key(fields[i].sortTitle)
-		}
-		if artist && fields[i].sortArtist != "" && fields[i].artistKey == nil {
-			fields[i].artistKey = key(fields[i].sortArtist)
-		}
-	}
-}
-
-func hashCollationKey(key []byte, bucket byte) uint64 {
-	h := uint64(14695981039346656037)
-	mix := func(b byte) {
-		h ^= uint64(b)
-		h *= 1099511628211
-	}
-	mix(bucket)
-	for _, b := range key {
-		mix(b)
-	}
-	return h
-}
-
-func hasDuplicateTextPrimary(fields []songSortFields, title bool) bool {
-	seen := make(map[uint64]struct{}, len(fields))
-	for i := range fields {
-		var h uint64
-		if title {
-			if fields[i].sortTitle == "" {
-				h = 1
-			} else {
-				h = hashCollationKey(fields[i].titleKey, fields[i].titleBucket)
-			}
-		} else {
-			if fields[i].sortArtist == "" {
-				h = 1
-			} else {
-				h = hashCollationKey(fields[i].artistKey, fields[i].artistBucket)
-			}
-		}
-		if _, ok := seen[h]; ok {
-			return true
-		}
-		seen[h] = struct{}{}
-	}
-	return false
-}
-
-func hasDuplicateInt64(values []int64) bool {
-	seen := make(map[int64]struct{}, len(values))
-	for _, value := range values {
-		if _, ok := seen[value]; ok {
-			return true
-		}
-		seen[value] = struct{}{}
-	}
-	return false
-}
-
-func filteredSortedSongs(songs []model.Song, rawQuery string, mode config.LibrarySortMode) []model.Song {
-	fields := filterSongFields(songs, songsearch.ParseQuery(rawQuery), mode)
-	libraryCollatorMu.Lock()
-	var buffer collate.Buffer
-	switch mode {
-	case config.LibrarySortTitleAsc, "title":
-		computeSongCollationKeys(&buffer, fields, true, false, false)
-		if hasDuplicateTextPrimary(fields, true) {
-			ensureSongSortText(fields, true, true)
-			computeSongCollationKeys(&buffer, fields, true, true, true)
-		}
-	case config.LibrarySortArtistAsc, "artist":
-		computeSongCollationKeys(&buffer, fields, false, true, true)
-		if hasDuplicateTextPrimary(fields, false) {
-			ensureSongSortText(fields, true, true)
-			computeSongCollationKeys(&buffer, fields, true, true, true)
-		}
-	case "duration", "duration_desc":
-		values := make([]int64, len(fields))
-		for i := range fields {
-			values[i] = fields[i].song.DurationMS
-		}
-		if hasDuplicateInt64(values) {
-			ensureSongSortText(fields, true, true)
-			computeSongCollationKeys(&buffer, fields, true, true, true)
-		}
-	default:
-		values := make([]int64, len(fields))
-		for i := range fields {
-			values[i] = fields[i].song.ImportedAt
-		}
-		if hasDuplicateInt64(values) {
-			ensureSongSortText(fields, true, true)
-			computeSongCollationKeys(&buffer, fields, true, true, true)
-		}
-	}
-	libraryCollatorMu.Unlock()
-	order := make([]int, len(fields))
-	for i := range order {
-		order[i] = i
-	}
-	slices.SortStableFunc(order, func(a, b int) int { return compareSongFields(&fields[a], &fields[b], mode) })
-	out := make([]model.Song, len(fields))
-	for i, index := range order {
-		out[i] = *fields[index].song
-	}
-	return out
-}
-
 func sortModeOption(store *appstate.Store, mode config.LibrarySortMode) string {
 	switch mode {
 	case config.LibrarySortTitleAsc:
@@ -321,10 +173,6 @@ func setSortMode(store *appstate.Store, mode config.LibrarySortMode) {
 	if store.Services != nil && store.Services.Config != nil {
 		_ = store.Services.Config.Update(func(cfg *config.AppConfig) { cfg.LibrarySortMode = &mode })
 	}
-}
-
-func alphabetBucketOrder(value string) byte {
-	return alphabetBucketOrderNormalized(strings.TrimSpace(norm.NFC.String(value)))
 }
 
 func alphabetBucketOrderNormalized(value string) byte {
@@ -375,19 +223,4 @@ func alphabetBucketNormalized(s string) string {
 		break
 	}
 	return "#"
-}
-
-func alphabetIndex(songs []model.Song, mode config.LibrarySortMode) map[string]int {
-	out := map[string]int{}
-	for i, song := range songs {
-		key := displayTitle(song)
-		if mode == config.LibrarySortArtistAsc {
-			key = displayArtist(song)
-		}
-		bucket := alphabetBucket(key)
-		if _, ok := out[bucket]; !ok {
-			out[bucket] = i
-		}
-	}
-	return out
 }

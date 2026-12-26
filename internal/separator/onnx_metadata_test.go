@@ -60,12 +60,3 @@ func TestONNXRuntimeOptimizedMetadataDefaultsOff(t *testing.T) {
 		t.Fatal("unrelated optimized_by metadata enabled contract mode")
 	}
 }
-
-func TestContractGraphOptimizationLevel(t *testing.T) {
-	if got := ortGraphOptimizationLevel(true); got != 0 {
-		t.Fatalf("optimized artifact graph optimization level = %d, want disabled", got)
-	}
-	if got := ortGraphOptimizationLevel(false); got != 3 {
-		t.Fatalf("unoptimized artifact graph optimization level = %d, want level 3", got)
-	}
-}

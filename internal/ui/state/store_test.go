@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
-	"math"
 	"os"
 	"path/filepath"
 	"slices"
@@ -99,9 +98,11 @@ func writeStoreTestWAV(t *testing.T, path string) {
 	write(uint16(16))
 	_, _ = file.WriteString("data")
 	write(dataSize)
-	for range frames * channels {
-		write(int16(math.Round(0.1 * 32767)))
+	samples := make([]int16, frames*channels)
+	for i := range samples {
+		samples[i] = 3277
 	}
+	write(samples)
 }
 
 func testConfig(t *testing.T, libraryRoot string) *config.Manager {

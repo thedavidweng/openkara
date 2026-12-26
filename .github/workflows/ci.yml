@@ -27,13 +27,6 @@ jobs:
       - name: Gate
         run: mise run gate
 
-      # Pages deploys only from main, so a broken site has to fail here.
-      - name: Check and build the website
-        run: |
-          pnpm install --frozen-lockfile
-          node --run docs:check
-          node --run docs:build
-
       - name: MyGo macOS build smoke
         run: go tool mygo build -platform darwin/arm64 -o "$RUNNER_TEMP/mygo-smoke"
 
@@ -89,11 +82,43 @@ jobs:
       - name: Test
         run: go test ./...
 
+  browser:
+    name: Website and phone page in a browser
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+
+      - name: Install dependencies
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm exec playwright-core install --with-deps --only-shell chromium
+
+      - name: Phone page
+        env:
+          OPENKARA_TEST_BROWSER: 1
+        run: go test ./internal/phone -run 'TestGuestBrowser$' -count=1 -v
+
+      # Pages deploys only from main, so a broken site or demo has to fail here.
+      - name: Check and build the website
+        run: |
+          node --run docs:check
+          node --run docs:build
+
+      - name: Build and open the demo
+        run: |
+          bash scripts/build-website-preview.sh
+          node --run docs:posters -- "$RUNNER_TEMP/posters" en-dark
+
   # The one required check for branch protection.
   ci-gate:
     name: CI Gate
     if: always()
-    needs: [macos-gate, ubuntu, windows]
+    needs: [macos-gate, ubuntu, windows, browser]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

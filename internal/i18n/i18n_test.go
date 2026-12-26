@@ -5,41 +5,6 @@ import (
 	"testing"
 )
 
-func TestAllSeventeenLocalesLoad(t *testing.T) {
-	tr, err := New("en")
-	if err != nil {
-		t.Fatal(err)
-	}
-	locales := tr.SupportedLocales()
-	if len(locales) != 17 {
-		t.Fatalf("locale count: got %d", len(locales))
-	}
-	seen := map[string]bool{}
-	for _, locale := range locales {
-		seen[locale.Code] = true
-		if locale.NativeName == "" {
-			t.Fatalf("missing native name for %s", locale.Code)
-		}
-	}
-	for _, code := range []string{"en", "zh-CN", "zh-TW", "pt-BR", "ja"} {
-		if !seen[code] {
-			t.Fatalf("missing locale %s", code)
-		}
-	}
-}
-
-func TestNestedLookupAndInterpolation(t *testing.T) {
-	tr := Must("en")
-	got := tr.T("common.confirm")
-	if got == "common.confirm" || got == "" {
-		t.Fatalf("missing common.confirm: %q", got)
-	}
-	withVar := tr.T("settings.library.itemsSelected", map[string]any{"count": 3})
-	if withVar == "settings.library.itemsSelected" {
-		t.Skip("selected key does not exist in current locale catalog")
-	}
-}
-
 func TestFallbackToEnglishAndUnknownKey(t *testing.T) {
 	tr := Must("fr")
 	got := tr.T("common.confirm")

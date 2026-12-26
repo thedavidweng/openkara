@@ -5,7 +5,6 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
-	"math"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -17,6 +16,7 @@ import (
 	"time"
 
 	"encoding/json"
+
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 
@@ -760,13 +760,6 @@ func TestStreamingImportBarShowsProgressAndFailureSummary(t *testing.T) {
 	tester.Close()
 }
 
-func TestSweepProgressAndLocalSearch(t *testing.T) {
-	title := "Alpha"
-	if matches := localSongMatches([]model.Song{{Hash: "1", Title: &title}}, "alp", 8); len(matches) != 1 {
-		t.Fatalf("local search matches = %d", len(matches))
-	}
-}
-
 func TestYoutubeLinkModalOpensAndClosesWithStoreDialog(t *testing.T) {
 	store, poster := newTestStore(nil)
 	tester := ui.NewTester(func() { YoutubeLinkModal(store) }, 700, 500)
@@ -1259,9 +1252,11 @@ func writeWindowsTestWAV(t *testing.T, path string, frames int) {
 	write(uint16(16))
 	_, _ = file.WriteString("data")
 	write(dataSize)
-	for range frames * channels {
-		write(int16(math.Round(0.1 * 32767)))
+	samples := make([]int16, frames*channels)
+	for i := range samples {
+		samples[i] = 3277
 	}
+	write(samples)
 }
 
 func TestStreamingQueueIntegrationAdvancesAcrossPreviewOnlyTracks(t *testing.T) {

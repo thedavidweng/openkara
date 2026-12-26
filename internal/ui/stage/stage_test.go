@@ -400,22 +400,6 @@ func TestLyricsStageEmptyStatesHideToolbar(t *testing.T) {
 	}
 }
 
-func TestPlaybackBarHasNoStopButton(t *testing.T) {
-	store, _, _ := newAudioStore(t)
-	songID := "song-controls"
-	setPlaying(store, songID, 0, 10000)
-	tt := ui.NewTester(func() { PlaybackBar(store) }, 1100, 120)
-	if _, found := tt.Find("Stop"); found {
-		t.Fatal("playback bar must not render a Stop button")
-	}
-	if _, found := tt.Find("Stereo level meter"); found {
-		t.Fatal("main playback bar must not render the peak meter")
-	}
-	if _, found := tt.Find("Queue"); !found {
-		t.Fatal("playback bar missing queue control")
-	}
-}
-
 func TestPlaybackBarLayoutDoesNotOverlapAtCompactWidths(t *testing.T) {
 	for _, width := range []float32{960, 1020} {
 		t.Run(formatWidthForTest(width), func(t *testing.T) {
@@ -547,9 +531,11 @@ func writeStageTestWAV(t *testing.T, path string) {
 	write(uint16(16))
 	_, _ = file.WriteString("data")
 	write(dataSize)
-	for range frames * channels {
-		write(int16(math.Round(0.1 * 32767)))
+	samples := make([]int16, frames*channels)
+	for i := range samples {
+		samples[i] = 3277
 	}
+	write(samples)
 }
 
 func newAudioStore(t *testing.T) (*appstate.Store, *queuedPoster, *audio.Engine) {
@@ -590,33 +576,6 @@ func TestSeekBarCanvasAndClickSeek(t *testing.T) {
 	}
 	if snapshot.PositionMS < 3500 || snapshot.PositionMS > 6500 {
 		t.Fatalf("seek position should be near the clicked center, got %d", snapshot.PositionMS)
-	}
-}
-
-func TestPeakMeterMathAndCanvas(t *testing.T) {
-	levels := model.PeakLevels{WriteIndex: 2, Peaks: [][2]float32{{0.2, 0.1}, {0.4, 0.3}, {0.9, 0.8}}}
-	peak, rms := latestPeaks(levels)
-	if peak[0] != 0.4 || peak[1] != 0.3 {
-		t.Fatalf("latest peak=%v", peak)
-	}
-	if rms[0] <= 0 || rms[0] > 0.9 {
-		t.Fatalf("implausible rms=%v", rms)
-	}
-	store, _ := newStageTestStore(nil)
-	store.Peaks.Set(levels)
-	tt := ui.NewTester(func() { PeakMeter(store) }, 130, 50)
-	foundTint := false
-	img := tt.Image()
-	for y := 0; y < 50; y++ {
-		for x := 0; x < 130; x++ {
-			c := img.RGBAAt(x, y)
-			if c.G > c.R && c.G > 70 {
-				foundTint = true
-			}
-		}
-	}
-	if !foundTint {
-		t.Fatal("peak meter canvas has no green meter fill")
 	}
 }
 

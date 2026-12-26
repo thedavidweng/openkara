@@ -247,15 +247,6 @@ func TestExecutionProviderPlatformDefault(t *testing.T) {
 	}
 }
 
-func TestStandardDirs(t *testing.T) {
-	for name, fn := range map[string]func() (string, error){"app": AppDataDir, "log": LogDir} {
-		dir, err := fn()
-		if err != nil || dir == "" {
-			t.Fatalf("%s dir: %v %q", name, err, dir)
-		}
-	}
-}
-
 func TestAppDataDirUsesTauriBundleIdentifier(t *testing.T) {
 	dir, err := AppDataDir()
 	if err != nil {

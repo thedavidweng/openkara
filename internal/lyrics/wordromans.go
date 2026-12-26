@@ -10,14 +10,6 @@ import (
 	"github.com/thedavidweng/openkara/internal/model"
 )
 
-// RomanFillUnit is one romanized syllable with the time range it fills,
-// matching main's lyric-word-romans.ts.
-type RomanFillUnit struct {
-	Text   string
-	TimeMS float64
-	EndMS  float64
-}
-
 func isCJKOrKana(r rune) bool {
 	return (r >= 0x4E00 && r <= 0x9FFF) || // CJK unified ideographs (一-鿿)
 		(r >= 0x3040 && r <= 0x309F) || // hiragana (぀-ゟ)
@@ -239,58 +231,8 @@ func assignPartsToWords(words []model.LyricWord, parts []string) []int {
 	return distributeProportionally(weights, partCount)
 }
 
-func expandFillUnits(words []model.LyricWord, parts []string, counts []int) []RomanFillUnit {
-	units := []RomanFillUnit{}
-	offset := 0
-	for i, word := range words {
-		count := 0
-		if i < len(counts) {
-			count = counts[i]
-		}
-		end := min(offset+count, len(parts))
-		slice := parts[min(offset, len(parts)):end]
-		offset += count
-		if len(slice) == 0 {
-			continue
-		}
-		span := max(1, int64(word.EndMS)-int64(word.TimeMS))
-		for partIndex, part := range slice {
-			start := float64(word.TimeMS) + float64(span)*float64(partIndex)/float64(len(slice))
-			endMS := float64(word.TimeMS) + float64(span)*float64(partIndex+1)/float64(len(slice))
-			units = append(units, RomanFillUnit{Text: part, TimeMS: start, EndMS: endMS})
-		}
-	}
-	return units
-}
-
 func splitRomanParts(roman string) []string {
 	return strings.Fields(strings.TrimSpace(roman))
-}
-
-// ResolveRomanFillUnits distributes a line's romanized syllables across its
-// word tokens, mirroring main's resolveRomanFillUnits.
-func ResolveRomanFillUnits(words []model.LyricWord, lineRoman string) []RomanFillUnit {
-	if len(words) == 0 {
-		return nil
-	}
-	if parts := splitRomanParts(lineRoman); len(parts) > 0 {
-		return expandFillUnits(words, parts, assignPartsToWords(words, parts))
-	}
-	supplied := []RomanFillUnit{}
-	for _, word := range words {
-		if word.Roman == nil {
-			continue
-		}
-		parts := splitRomanParts(*word.Roman)
-		if len(parts) == 0 {
-			continue
-		}
-		supplied = append(supplied, expandFillUnits([]model.LyricWord{word}, parts, []int{len(parts)})...)
-	}
-	if len(supplied) > 0 {
-		return supplied
-	}
-	return nil
 }
 
 // ResolveWordRomans maps romanized text onto individual word tokens,

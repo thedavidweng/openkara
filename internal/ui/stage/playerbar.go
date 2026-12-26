@@ -410,56 +410,6 @@ func drawTactileSeekRail(p *ui.Painter, r ui.Rect, store *appstate.Store, theme 
 	}
 }
 
-// PeakMeter renders stereo peak levels and approximate RMS zones on a canvas.
-func PeakMeter(store *appstate.Store) ui.Element {
-	theme := themeFor(store)
-	canvas := ui.NewCanvas(112, 36)
-	box := ui.Box().Style(style.Width(112), style.Height(36), style.NoShrink(true)).Label(tr(store, "a11y.stereoMeter"))
-	box.Draw(func(p *ui.Painter, r ui.Rect) {
-		canvas.Draw(p, func(cp *ui.Painter) { drawPeakMeter(cp, store, theme, 112, 36) })
-		p.Image(canvas.Bitmap(), r, ui.FillBox)
-	})
-	ui.Effect(func() { store.Peaks.Get(); box.Repaint() })
-	return box
-}
-
-// shortcut: RMS is estimated from recent peak-ring entries because uistate
-// mirrors peaks but not audio.Metering.RMS; upgrade when uistate exposes RMS.
-func latestPeaks(levels model.PeakLevels) ([2]float32, [2]float32) {
-	var peak [2]float32
-	if len(levels.Peaks) == 0 {
-		return peak, [2]float32{}
-	}
-	latest := (levels.WriteIndex - 1 + len(levels.Peaks)) % len(levels.Peaks)
-	peak = levels.Peaks[latest]
-	count := min(16, len(levels.Peaks))
-	var sums [2]float64
-	for i := 0; i < count; i++ {
-		index := (levels.WriteIndex - 1 - i + len(levels.Peaks)*2) % len(levels.Peaks)
-		for ch := 0; ch < 2; ch++ {
-			v := float64(levels.Peaks[index][ch])
-			sums[ch] += v * v
-		}
-	}
-	return peak, [2]float32{float32(math.Sqrt(sums[0] / float64(count))), float32(math.Sqrt(sums[1] / float64(count)))}
-}
-
-func drawPeakMeter(p *ui.Painter, store *appstate.Store, theme uikit.Theme, width, height int) {
-	w := float32(width)
-	p.Fill(ui.Rect{X: 0, Y: 0, W: w, H: float32(height)}, theme.SurfaceSunken, 6)
-	peak, rms := latestPeaks(store.Peaks.Peek())
-	for ch := 0; ch < 2; ch++ {
-		y := float32(7 + ch*15)
-		p.Text(p.ShapeText(pick(ch == 0, "L", "R"), style.FontSize(8), 0), 6, y-1, theme.TextSubtle)
-		bar := ui.Rect{X: 20, Y: y, W: w - 27, H: 9}
-		p.Fill(bar, theme.Border, 4)
-		level := float32(clamp01(float64(peak[ch])))
-		color := pick(level >= 0.9, theme.Danger, pick(level >= 0.7, theme.Warning, theme.Success))
-		p.Fill(ui.Rect{X: bar.X, Y: bar.Y, W: bar.W * level, H: bar.H}, color, 4)
-		p.Fill(ui.Rect{X: bar.X + bar.W*float32(clamp01(float64(rms[ch]))) - 1, Y: bar.Y - 2, W: 2, H: bar.H + 4}, theme.Karaoke.Active, 1)
-	}
-}
-
 func queuePlaybackButton(store *appstate.Store, theme uikit.Theme) ui.Element {
 	button := uikit.IconBtn(theme, uikit.IconQueue, tr(store, "queue.title"), func() { store.QueueOpen.Set(!store.QueueOpen.Peek()) }).Expanded(store.QueueOpen)
 	letterShortcut(store, button, tr(store, "queue.title"), ui.KeyQ)

@@ -336,18 +336,6 @@ type derivedLyricsCache struct {
 	expiresAt time.Time
 }
 
-func (c *derivedLyricsCache) invalidate() {
-	if c == nil {
-		return
-	}
-	c.mu.Lock()
-	c.valid = false
-	c.songID = ""
-	c.state = nil
-	c.expiresAt = time.Time{}
-	c.mu.Unlock()
-}
-
 const (
 	derivedLyricsPositiveTTL = 30 * time.Second
 	derivedLyricsEmptyTTL    = 2 * time.Second
