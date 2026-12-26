@@ -1312,7 +1312,7 @@
     "invalidUrl": "公開されている YouTube の視聴またはプレイリストのリンクではありません。",
     "ageRestricted": "この動画には年齢制限があります。",
     "private": "この動画は非公開です。",
-    "unlisted": "この動画は限定公開です。",
+    "unavailable": "この動画またはプレイリストは YouTube で利用できません。",
     "popoverTitle": "YouTube リンクを追加",
     "popoverHint": "公開されている動画またはプレイリスト。YouTube から再生され、OpenKara は音声をダウンロードしません。"
   },

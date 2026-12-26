@@ -1322,7 +1322,7 @@
     "invalidUrl": "Non è un link YouTube pubblico di riproduzione o playlist.",
     "ageRestricted": "Questo video ha una restrizione di età.",
     "private": "Questo video è privato.",
-    "unlisted": "Questo video non è in elenco.",
+    "unavailable": "Questo video o questa playlist non è disponibile su YouTube.",
     "popoverTitle": "Aggiungi un link YouTube",
     "popoverHint": "Video o playlist pubblici. Si riproduce da YouTube: OpenKara non scarica l’audio."
   },

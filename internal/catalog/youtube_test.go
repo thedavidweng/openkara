@@ -37,7 +37,7 @@ func TestParseYouTubeURLs(t *testing.T) {
 
 func TestResolveYouTubeWatchAndPlaylistWithoutPlayerAPI(t *testing.T) {
 	pages := map[string]string{
-		"https://www.youtube.com/watch?v=dQw4w9WgXcQ": `<title>Never &amp; Ever - YouTube</title>"ownerChannelName":"Rick"`,
+		"https://www.youtube.com/watch?v=dQw4w9WgXcQ": `<title>Never &amp; Ever - YouTube</title>"playabilityStatus":{"status":"OK"},"ownerChannelName":"Rick"`,
 		"https://www.youtube.com/playlist?list=PLabc": `"videoId":"aaaaaaaaaaa" "videoId":"bbbbbbbbbbb"`,
 	}
 	service, err := New(Options{DataRoot: t.TempDir(), Source: &fakeSource{handlers: map[string]func(any) (any, error){}}, YouTubeFetch: func(ctx context.Context, rawurl string) (string, error) {
@@ -67,15 +67,51 @@ func TestResolveYouTubeWatchAndPlaylistWithoutPlayerAPI(t *testing.T) {
 	}
 }
 
-func TestYouTubeAgeRestrictionTyped(t *testing.T) {
-	service, err := New(Options{DataRoot: t.TempDir(), Source: &fakeSource{handlers: map[string]func(any) (any, error){}}, YouTubeFetch: func(ctx context.Context, rawurl string) (string, error) {
-		return `"status":"LOGIN_REQUIRED" confirm your age`, nil
-	}})
-	if err != nil {
-		t.Fatal(err)
+// The pages keep the parts of real watch pages that matter: every one mentions
+// "private", and only the age gate carries desktopLegacyAgeGateReason.
+func TestYouTubeVideoAvailability(t *testing.T) {
+	const words = `<title>A Song - YouTube</title>{"label":"private unlisted age-restricted","status":"ERROR"}`
+	loginRequired := words + `"playabilityStatus":{"status":"LOGIN_REQUIRED","reason":"Sign in"}`
+	oembed := func(body string, err error) func() (string, error) {
+		return func() (string, error) { return body, err }
 	}
-	resolution, err := service.ResolveYouTube(context.Background(), "https://www.youtube.com/watch?v=agegatevid1")
-	if err != nil || resolution.Unavailable == nil || *resolution.Unavailable != model.VideoAgeRestricted {
-		t.Fatalf("bad age resolution %+v err=%v", resolution, err)
+	for name, test := range map[string]struct {
+		page   string
+		oembed func() (string, error)
+		want   model.VideoUnavailableReason
+		title  string
+	}{
+		"public":         {page: words + `"playabilityStatus":{"status":"OK"}`, title: "A Song"},
+		"age gate":       {page: words + `"playabilityStatus":{"status":"LOGIN_REQUIRED","reason":"ログイン","desktopLegacyAgeGateReason":1}`, want: model.VideoAgeRestricted},
+		"removed":        {page: words + `"playabilityStatus":{"status":"ERROR"}`, want: model.VideoUnavailable},
+		"region blocked": {page: words + `"playabilityStatus":{"status":"UNPLAYABLE"}`, want: model.VideoUnavailable},
+		"private":        {page: loginRequired, oembed: oembed("", youtubeStatusError(403)), want: model.VideoPrivate},
+		"bot check":      {page: loginRequired, oembed: oembed(`{"title":"Real Title","author_name":"Rick"}`, nil), title: "Real Title"},
+		"consent page":   {page: `<title>Before you continue</title>`, oembed: oembed(`{"title":"Real Title"}`, nil), title: "Real Title"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			service, err := New(Options{DataRoot: t.TempDir(), Source: &fakeSource{handlers: map[string]func(any) (any, error){}}, YouTubeFetch: func(_ context.Context, rawurl string) (string, error) {
+				if strings.Contains(rawurl, "/oembed?") {
+					return test.oembed()
+				}
+				return test.page, nil
+			}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			resolution, err := service.ResolveYouTube(context.Background(), "https://youtu.be/dQw4w9WgXcQ")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if test.want != "" {
+				if resolution.Unavailable == nil || *resolution.Unavailable != test.want {
+					t.Fatalf("resolution = %+v, want %s", resolution, test.want)
+				}
+				return
+			}
+			if len(resolution.Items) != 1 || resolution.Items[0].Title != test.title || resolution.Items[0].WatchURL != "https://www.youtube.com/watch?v=dQw4w9WgXcQ" {
+				t.Fatalf("resolution = %+v, want %q", resolution, test.title)
+			}
+		})
 	}
 }

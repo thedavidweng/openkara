@@ -278,8 +278,8 @@ func youtubeUnavailableKey(reason *model.VideoUnavailableReason) string {
 		return "youtube.ageRestricted"
 	case model.VideoPrivate:
 		return "youtube.private"
-	case model.VideoUnlisted:
-		return "youtube.unlisted"
+	case model.VideoUnavailable:
+		return "youtube.unavailable"
 	default:
 		return "youtube.invalidUrl"
 	}
@@ -319,7 +319,11 @@ func YoutubeLinkModal(store *appstate.Store) ui.Element {
 		loading.Set(true)
 		errorText.Set("")
 		runValue(store, "Resolve YouTube link", func(ctx context.Context) (model.YoutubeResolution, error) {
-			return store.Services.Catalog.ResolveYouTube(ctx, raw)
+			resolution, err := store.Services.Catalog.ResolveYouTube(ctx, raw)
+			if err != nil {
+				store.Post(func() { loading.Set(false) })
+			}
+			return resolution, err
 		}, func(resolution model.YoutubeResolution) {
 			loading.Set(false)
 			if len(resolution.Items) == 0 {
@@ -338,7 +342,7 @@ func YoutubeLinkModal(store *appstate.Store) ui.Element {
 		ui.Text(tr(store, "youtube.popoverHint")).Style(style.TextColor(theme.TextMuted), style.FontSize(12), style.Wrap(true))
 		ui.TextInput(input).Placeholder(tr(store, "youtube.pastePlaceholder")).Label(tr(store, "youtube.pasteLink")).Style(style.Width(style.Fill))
 		ui.Show(func() bool { return errorText.Get() != "" }, func() {
-			ui.Text(errorText.Get()).Style(style.TextColor(theme.Danger), style.FontSize(11))
+			ui.Text(errorText.Get).Style(style.TextColor(theme.Danger), style.FontSize(11))
 		})
 		ui.Show(loading, func() {
 			ui.Text(tr(store, "a11y.resolvingLink")).Style(style.TextColor(theme.TextMuted), style.FontSize(11))

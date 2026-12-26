@@ -21,7 +21,7 @@ YouTube is a Video Source. Resolve a public watch or playlist link into
 queue items. Play each item by loading the public watch page in a
 WebView. Do not call `/player` stream URLs. Do not store Google
 cookies. Do not import YouTube audio. Do not put YouTube items in a
-Playlist. Age-restricted, private, or unlisted items fail in the open.
+Playlist. Age-restricted, private, or unavailable items fail in the open.
 Only one YouTube player may run. The audience window owns it when that
 window is open.
 
@@ -34,3 +34,10 @@ window is open.
 - A later Google sign-in is a new product surface.
 - Playback must stop the local audio engine before the YouTube WebView
   starts.
+
+## Amendment (2026-12-26)
+
+Unlisted videos play like public ones. YouTube sometimes asks the
+resolver to sign in to show it is not a bot. That says nothing about the
+video, so the item is queued with its oEmbed title and the WebView loads
+the watch page as usual.

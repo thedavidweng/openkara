@@ -1312,7 +1312,7 @@
     "invalidUrl": "Đó không phải liên kết xem hoặc danh sách phát YouTube công khai.",
     "ageRestricted": "Video này bị giới hạn độ tuổi.",
     "private": "Video này ở chế độ riêng tư.",
-    "unlisted": "Video này không được liệt kê.",
+    "unavailable": "Video hoặc danh sách phát này không có trên YouTube.",
     "popoverTitle": "Thêm liên kết YouTube",
     "popoverHint": "Video hoặc danh sách phát công khai. Phát từ YouTube — OpenKara không tải xuống âm thanh."
   },

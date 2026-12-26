@@ -221,7 +221,7 @@
     "invalidUrl": "That is not a public YouTube watch or playlist link.",
     "ageRestricted": "This video is age-restricted.",
     "private": "This video is private.",
-    "unlisted": "This video is unlisted.",
+    "unavailable": "This video or playlist is not available on YouTube.",
     "popoverTitle": "Add a YouTube link",
     "popoverHint": "Public video or playlist. It plays from YouTube, and OpenKara does not download the audio."
   },

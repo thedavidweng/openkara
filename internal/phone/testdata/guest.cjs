@@ -4,6 +4,34 @@ const { chromium } = require("playwright-core");
 const { readFileSync } = require("node:fs");
 
 let step = "open browser";
+
+// Runs in the page: nothing is cut off sideways and the tabs stay at the top.
+function fitsScreen() {
+  const tabs = document.querySelector(".seg").getBoundingClientRect();
+  const controls = [...document.querySelectorAll("button, input")].filter((node) => node.checkVisibility({ visibilityProperty: true }) && !node.closest(".chips, .shelf"));
+  return tabs.top >= 0 && tabs.bottom < 80 && document.getElementById("shell").getBoundingClientRect().bottom <= innerHeight &&
+    controls.every((node) => { const box = node.getBoundingClientRect(); return box.left >= 0 && box.right <= innerWidth; });
+}
+
+// Runs in the page: the first visible text below the WCAG AA contrast of 4.5:1.
+// Lyrics are left out, as lines other than the current one are dimmed on purpose.
+function faintText() {
+  const parse = (color) => { const [r, g, b, a = 1] = color.match(/[\d.]+/g).map(Number); return [r, g, b, a]; };
+  const over = ([r, g, b, a], under) => [r, g, b].map((value, i) => value * a + under[i] * (1 - a));
+  const luminance = (rgb) => rgb.map((value) => value / 255).map((value) => value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4)
+    .reduce((sum, value, i) => sum + value * [0.2126, 0.7152, 0.0722][i], 0);
+  const backdrop = (node) => node ? over(parse(getComputedStyle(node).backgroundColor), backdrop(node.parentElement)) : [255, 255, 255];
+  const texts = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  while (texts.nextNode()) {
+    const node = texts.currentNode.parentElement;
+    if (!texts.currentNode.data.trim() || !node.checkVisibility({ visibilityProperty: true, opacityProperty: true }) || node.closest("#lyrics-list, :disabled, .sr-only, .toast")) continue;
+    const behind = backdrop(node);
+    const [light, dark] = [luminance(behind), luminance(over(parse(getComputedStyle(node).color), behind))].sort((a, b) => b - a);
+    if ((light + 0.05) / (dark + 0.05) < 4.5) return node.outerHTML;
+  }
+  return "";
+}
+
 async function main() {
   const { guest, trusted, code } = JSON.parse(readFileSync(0, "utf8"));
   const browser = await chromium.launch({
@@ -237,6 +265,34 @@ async function main() {
     translated.setDefaultTimeout(4000);
     await translated.goto(guest);
     await translated.getByRole("button", { name: "已点", exact: true }).waitFor();
+    step = "fit a small phone";
+    const small = await browser.newContext({ ignoreHTTPSErrors: true, viewport: { width: 320, height: 568 }, hasTouch: true, isMobile: true, reducedMotion: "reduce" });
+    const pocket = await small.newPage();
+    pocket.setDefaultTimeout(4000);
+    await pocket.goto(trusted);
+    for (const tab of ["now", "browse", "queue", "mic"]) {
+      await pocket.locator(`button[data-tab="${tab}"]`).click();
+      await pocket.locator("#panel-" + tab).waitFor();
+      step = "fit a small phone";
+      if (!await pocket.evaluate(fitsScreen)) throw Error();
+      step = "read text on a phone";
+      if (await pocket.evaluate(faintText)) throw Error();
+    }
+    step = "leave no hover style after a tap";
+    await pocket.locator('button[data-tab="now"]').click();
+    const sound = pocket.locator("#sound-open");
+    const background = () => sound.evaluate((node) => getComputedStyle(node).backgroundColor);
+    const idle = await background();
+    await sound.hover();
+    if (!await sound.evaluate((node) => node.matches(":hover")) || await background() !== idle) throw Error();
+    step = "fit a sheet on a small phone";
+    await sound.click();
+    const sheet = pocket.locator(".sheet.open");
+    // With reduced motion the sheet is in place as soon as its content shows.
+    await sheet.getByText("Timing", { exact: true }).waitFor();
+    const bounds = await sheet.boundingBox();
+    if (bounds.x < 0 || bounds.y < 0 || bounds.x + bounds.width > 320 || bounds.y + bounds.height > 568) throw Error();
+    if (await pocket.evaluate(faintText)) throw Error();
     step = "show ended session";
     await fresh.clearCookies();
     await phone.reload();

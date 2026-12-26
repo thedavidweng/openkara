@@ -1359,7 +1359,7 @@
     "invalidUrl": "这不是可公开播放的 YouTube 视频或歌单链接。",
     "ageRestricted": "此视频有年龄限制。",
     "private": "此视频是私密的。",
-    "unlisted": "此视频未公开列出。",
+    "unavailable": "此视频或歌单在 YouTube 上不可用。",
     "popoverTitle": "添加 YouTube 链接",
     "popoverHint": "公开的视频或歌单。内容从 YouTube 播放，OpenKara 不会下载音频。"
   },

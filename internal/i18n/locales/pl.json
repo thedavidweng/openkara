@@ -1327,7 +1327,7 @@
     "invalidUrl": "To nie jest publiczny link do filmu ani playlisty YouTube.",
     "ageRestricted": "Ten film ma ograniczenie wiekowe.",
     "private": "Ten film jest prywatny.",
-    "unlisted": "Ten film nie jest na liście.",
+    "unavailable": "Ten film lub playlista są niedostępne w YouTube.",
     "popoverTitle": "Dodaj link do YouTube",
     "popoverHint": "Publiczny film lub playlista. Odtwarzanie z YouTube — OpenKara nie pobiera dźwięku."
   },

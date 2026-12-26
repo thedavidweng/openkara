@@ -168,7 +168,7 @@
    - `streaming_work_active`: source work must stop before the requested lifecycle action can proceed. The UI must obtain explicit stop consent.
    - `streaming_cancelled`: the source operation was cancelled.
    - Disabled sources use `online_source_disabled`; network failures use `network_unavailable`.
-5. A YouTube watch or playlist item is age-restricted, private, unlisted, or otherwise unplayable as a guest:
+5. A YouTube watch or playlist item is age-restricted, private, or otherwise unplayable as a guest:
    - `code = video_source_unavailable`
    - `fallback = keep_current_state`
 

@@ -1312,7 +1312,7 @@
     "invalidUrl": "Itu bukan tautan tonton atau daftar putar YouTube yang publik.",
     "ageRestricted": "Video ini dibatasi usia.",
     "private": "Video ini pribadi.",
-    "unlisted": "Video ini tidak terdaftar.",
+    "unavailable": "Video atau daftar putar ini tidak tersedia di YouTube.",
     "popoverTitle": "Tambahkan tautan YouTube",
     "popoverHint": "Video atau playlist publik. Diputar dari YouTube — OpenKara tidak mengunduh audionya."
   },
