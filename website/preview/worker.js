@@ -217,9 +217,10 @@ Object.assign(globalThis, {
 });
 
 // The song is loaded paused, so the app falls quiet once lyrics and artwork are
-// in: no frames, and a thread free enough for timers to be on time. The poster
-// may go when the last frame is drawn, which the GPU can finish long after the
-// calls.
+// in: it asks for no more frames. A timer runs only once Go has nothing left to
+// run, however late, so its delay says how slow the machine is and not whether
+// the app is done. The poster may go when the last frame is drawn, which the GPU
+// can finish long after the calls.
 let frames = 0;
 const nextFrame = requestAnimationFrame;
 globalThis.requestAnimationFrame = (callback) => {
@@ -230,9 +231,8 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 globalThis.previewLoaded = async () => {
   for (let quiet = 0; quiet < 8;) {
     const before = frames;
-    const start = performance.now();
     await sleep(20);
-    quiet = frames === before && performance.now() - start < 35 ? quiet + 1 : 0;
+    quiet = frames === before ? quiet + 1 : 0;
   }
   const gl = view.canvases[0].getContext("webgl2");
   if (gl) {
