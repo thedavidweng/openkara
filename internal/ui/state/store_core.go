@@ -450,6 +450,13 @@ func InstallInterfaceSize(s *Store) {
 	ui.Effect(func() { c.SetZoom(s.InterfaceZoom.Get()) })
 }
 
+// InstallDarkTheme keeps the current window dark whatever the appearance, as
+// the audience display is always black.
+func InstallDarkTheme() {
+	c := ui.Current()
+	ui.Effect(func() { c.SetTheme(nativeTheme(true, c.Preferences())) })
+}
+
 // InstallNativeTheme applies the saved appearance and interface size to the current window and
 // keeps system mode synchronized with the desktop appearance.
 func InstallNativeTheme(s *Store) {

@@ -893,31 +893,76 @@ func TestAudienceKeepsOnlyPlaybackControlSubset(t *testing.T) {
 
 func TestAudienceControlsFollowMediaKind(t *testing.T) {
 	store, _ := newTestStore(nil)
-	videoID := "yt:abc"
-	store.Playback.Set(model.PlaybackSnapshot{SongID: &videoID, State: model.PlaybackPlaying, IsPlaying: true})
 	tester := ui.NewTester(func() { AudienceView(store) }, 1000, 700)
 	defer tester.Close()
-	tester.Frame()
-	tester.Advance(3 * time.Second)
-	tester.MoveTo(ui.Point{X: 500, Y: 350})
-	tester.Frame()
-	for _, unwanted := range []string{"Fullscreen playback controls", "Previous", "Pause", "Next", "Seek bar", "Romanized lyrics", "Switch to centered lyrics", "Lyrics controls", "Lyrics timing and size controls"} {
-		if _, ok := tester.AccessNamed(unwanted); ok {
-			t.Fatalf("audience shows lyrics playback control %q over YouTube", unwanted)
+	video := []string{"Fullscreen playback controls", "Pause", "Seek bar", "Mute", "Volume"}
+	song := []string{"Previous", "Next", "Romanized lyrics", "Lyrics style", "Switch to centered lyrics"}
+	check := func(kind string, want, unwanted []string) {
+		t.Helper()
+		tester.Frame()
+		tester.MoveTo(ui.Point{X: 500, Y: 350})
+		tester.MoveTo(ui.Point{X: 501, Y: 350})
+		for _, name := range want {
+			if _, ok := tester.AccessNamed(name); !ok {
+				t.Errorf("%s: audience control %q missing", kind, name)
+			}
+		}
+		for _, name := range unwanted {
+			if _, ok := tester.AccessNamed(name); ok {
+				t.Errorf("%s: audience shows %q", kind, name)
+			}
 		}
 	}
+	play := func(songID string) {
+		store.ApplyPlaybackSnapshot(model.PlaybackSnapshot{SongID: &songID, State: model.PlaybackPlaying, IsPlaying: true, Volume: 1})
+	}
+	songControls := append([]string{"Fullscreen playback controls", "Pause", "Seek bar"}, song...)
 
-	tester.Advance(3 * time.Second)
+	store.ActiveView.Set(appstate.ViewYouTube)
+	play("yt:abc")
+	check("YouTube", video, song)
+
+	// The main window stays on its YouTube view as the queue goes on to a song.
+	play("song-audience")
+	store.Lyrics.Set(&model.LyricsDocument{SongID: "song-audience", Timing: model.LyricsTimingLine, Lines: []model.LyricLine{{TimeMS: 0, Text: "audience lyric"}}})
+	check("song after a video", append([]string{"audience lyric"}, songControls...), []string{"Volume"})
+
+	store.CdgFrame.Set(&model.CdgFrame{Width: 288, Height: 192, RGBA: make([]byte, 288*192*4), FrameVersion: 1})
+	check("CD+G", video, song)
+}
+
+func TestAudienceControlsStayWhileInUse(t *testing.T) {
+	store, _ := newTestStore(nil)
 	songID := "song-audience"
 	store.Playback.Set(model.PlaybackSnapshot{SongID: &songID, State: model.PlaybackPlaying, IsPlaying: true})
 	store.Lyrics.Set(&model.LyricsDocument{SongID: songID, Timing: model.LyricsTimingLine, Lines: []model.LyricLine{{TimeMS: 0, Text: "audience lyric"}}})
+	tester := ui.NewTester(func() { AudienceView(store) }, 1000, 700)
+	defer tester.Close()
 	tester.Frame()
-	tester.MoveTo(ui.Point{X: 500, Y: 350})
-	tester.Frame()
-	for _, want := range []string{"Fullscreen playback controls", "Previous", "Pause", "Next", "Seek bar", "Romanized lyrics", "Switch to centered lyrics"} {
-		if _, ok := tester.AccessNamed(want); !ok {
-			t.Fatalf("audience control %q missing for a normal song", want)
-		}
+	shown := func() bool {
+		tester.Advance(3 * time.Second)
+		_, ok := tester.AccessNamed("Fullscreen playback controls")
+		return ok
+	}
+	center := ui.Point{X: 500, Y: 200}
+	if err := tester.Hover("Pause"); err != nil {
+		t.Fatal(err)
+	}
+	if !shown() {
+		t.Error("controls hid under the pointer")
+	}
+	if err := tester.Click("Lyrics style"); err != nil {
+		t.Fatal(err)
+	}
+	if err := tester.Hover("Karaoke"); err != nil {
+		t.Fatal(err)
+	}
+	if !shown() {
+		t.Error("controls hid while the style menu was open")
+	}
+	tester.ClickAt(center)
+	if shown() {
+		t.Error("controls stayed after the menu closed and the pointer rested")
 	}
 }
 
