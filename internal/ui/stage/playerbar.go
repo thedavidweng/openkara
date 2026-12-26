@@ -506,7 +506,6 @@ func SoundControls(store *appstate.Store, soundOpen *ui.Signal[bool], width func
 // volumeControls are the mute button and, while slider reports true, the
 // volume slider.
 func volumeControls(store *appstate.Store, theme uikit.Theme, slider func() bool) {
-	lastAudible := float32(1)
 	volume := ui.NewSignal(float64(store.Playback.Peek().Volume))
 	bindSliderToValue(volume, func() float32 { return store.Playback.Get().Volume }, func(v float32) { setMasterVolume(store, v) })
 	controls := ui.Row().Style(style.NoShrink(true), style.Align(style.Center), style.Gap(4))
@@ -516,7 +515,7 @@ func volumeControls(store *appstate.Store, theme uikit.Theme, slider func() bool
 	})
 	controls.Children(func() {
 		ui.DynamicOn(store.LetterShortcuts.Get, func(bool) {
-			masterMuteButton(store, theme, func() { setMasterVolume(store, toggledMuteValue(store.Playback.Peek().Volume, &lastAudible)) })
+			masterMuteButton(store, theme, store.ToggleMute)
 		})
 		ui.Show(slider, func() {
 			audioLevelSlider(theme, theme.Accent, volume, tr(store, "player.volume"), playbackSliderWidth)
@@ -637,15 +636,6 @@ func soundPanelTrigger(store *appstate.Store, theme uikit.Theme, open *ui.Signal
 func soundAdjustable(store *appstate.Store) bool {
 	songID := snapshotSongID(store.Playback.Get())
 	return songID != "" && !isYouTubeSongID(songID)
-}
-
-func toggledMuteValue(current float32, lastAudible *float32) float32 {
-	if current > 0.001 {
-		*lastAudible = current
-		return 0
-	}
-	*lastAudible = pick(*lastAudible <= 0, float32(1), *lastAudible)
-	return *lastAudible
 }
 
 func accompanimentValue(levels model.StemLevels, mode model.StemMode) float32 {

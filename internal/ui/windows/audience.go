@@ -229,8 +229,8 @@ func AudienceView(store *appstate.Store) ui.Element {
 	theme := uikit.DarkTheme()
 	controls := ui.NewSignal(true)
 	// The style menu is a layer outside the bar, so its pointer moves wake nothing.
-	onBar, styleOpen := ui.NewSignal(false), ui.NewSignal(false)
-	visible := func() bool { return controls.Get() || onBar.Get() || styleOpen.Get() }
+	onBar, styleOpen, keysOnBar := ui.NewSignal(false), ui.NewSignal(false), ui.NewSignal(false)
+	visible := func() bool { return controls.Get() || onBar.Get() || styleOpen.Get() || keysOnBar.Get() }
 	root := ui.Box().Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(style.Hex("#000000")), style.Dynamic(func() style.Attr {
 		if visible() {
 			return style.Cursor(style.CursorDefault)
@@ -262,6 +262,24 @@ func AudienceView(store *appstate.Store) ui.Element {
 		})
 		bar := ui.Row().Style(style.Position(style.Absolute), style.Left(0), style.Right(0), style.Bottom(0), style.Align(style.Center), style.Justify(style.Center), style.Gap(14), style.Padding(8, 16), style.Background(style.RGBA(0, 0, 0, 0.9))).Label(tr(store, "a11y.fullscreenControls"))
 		bar.OnHover(func(in bool) { onBar.Set(in) })
+		// A click leaves the focus on its button, which must not hold the bar;
+		// Tab reaching it must, or the focus would go with the bar.
+		ui.Watch(bar.FocusWithin, func(in, _ bool) { keysOnBar.Set(in && !onBar.Peek()) })
+		bar.OnKey(func(k ui.KeyEvent) bool {
+			if k.Key == ui.KeyTab {
+				keysOnBar.Set(true)
+			}
+			return false
+		})
+		// Tab skips hidden controls, so while they are, it brings them back
+		// and starts from them.
+		bar.Focusable()
+		ui.Show(func() bool { return !visible() }, func() {
+			ui.Shortcut(0, ui.KeyTab, func() {
+				wake()
+				ui.Current().After(0, func() { bar.Focus() }) // Hidden elements take no focus.
+			})
+		})
 		bar.Hidden(func() bool { return !visible() })
 		bar.IgnoreInput(func() bool { return !visible() })
 		bar.Children(func() {

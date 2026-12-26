@@ -964,6 +964,25 @@ func TestAudienceControlsStayWhileInUse(t *testing.T) {
 	if shown() {
 		t.Error("controls stayed after the menu closed and the pointer rested")
 	}
+	tester.MoveTo(center)
+	if err := tester.Click("Romanized lyrics"); err != nil {
+		t.Fatal(err)
+	}
+	tester.MoveTo(center)
+	if shown() {
+		t.Error("a click left the controls on screen")
+	}
+	tester.Key(0, ui.KeyTab)
+	if _, ok := tester.AccessNamed("Fullscreen playback controls"); !ok {
+		t.Fatal("Tab did not bring the controls back")
+	}
+	if !shown() {
+		t.Error("controls hid under the keyboard focus")
+	}
+	tester.Key(0, ui.KeyTab)
+	if !tester.Focused("Pause") {
+		t.Error("Tab did not go on to the first control")
+	}
 }
 
 func TestAudienceArrowKeysAdjustVolume(t *testing.T) {
