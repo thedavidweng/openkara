@@ -741,7 +741,8 @@
     row.dataset.line = String(index);
     if (tappable) {
       row.type = "button";
-      row.setAttribute("aria-label", [line.text || t("lyrics.instrumentalBreak"), showRoman && line.roman].filter(Boolean).join(" "));
+      const roman = showRoman ? (line.roman || line.words?.map((word) => word.roman).filter(Boolean).join(" ")) : "";
+      row.setAttribute("aria-label", [line.text || t("lyrics.instrumentalBreak"), roman].filter(Boolean).join(" "));
     }
     const span = (className, text) => {
       const node = document.createElement("span");
@@ -756,9 +757,16 @@
           group = span("syllables");
           row.append(group);
         }
-        const node = span("word");
+        const hasRoman = Boolean(showRoman && word.roman);
+        const node = document.createElement(hasRoman ? "ruby" : "span");
+        node.className = "word";
         node.append(span("glyph", word.text));
-        if (showRoman && word.roman) node.append(span("word-roman", word.roman));
+        if (hasRoman) {
+          const rt = document.createElement("rt");
+          rt.className = "word-roman";
+          rt.textContent = word.roman;
+          node.append(rt);
+        }
         group.append(node);
         if (!word.joinsNext) group = row;
         if (word.space) row.append(" ");
@@ -861,6 +869,7 @@
         ? Number(position >= timeMs)
         : Math.min(1, Math.max(0, (position - timeMs) / Math.max(1, endMs - timeMs)));
       node.style.setProperty("--p", progress.toFixed(3));
+      node.classList.toggle("sung", position >= timeMs);
     });
     if (snapshot.now.playing) fillFrame = requestAnimationFrame(paintWords);
   }
@@ -880,9 +889,13 @@
     activeLyric = current;
     els.lyricsList.querySelectorAll(".lyric-line").forEach((row) => {
       const index = Number(row.dataset.line);
-      row.classList.toggle("active", index === current);
-      if (index === current) row.setAttribute("aria-current", "true");
-      else row.removeAttribute("aria-current");
+      const isCurrent = index === current;
+      row.classList.toggle("active", isCurrent);
+      if (isCurrent) row.setAttribute("aria-current", "true");
+      else {
+        row.removeAttribute("aria-current");
+        row.querySelectorAll(".word.sung").forEach((node) => node.classList.remove("sung"));
+      }
       row.classList.toggle("past", index < current);
     });
     centerActive(first ? "auto" : scrollBehavior());
