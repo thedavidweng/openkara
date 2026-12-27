@@ -9,6 +9,7 @@ postinstall = "hk install --mise"
 
 [tasks.check]
 run = """
+[ "$(wc -c < AGENTS.md)" -le 1400 ] || { echo "AGENTS.md exceeds 1400 bytes: move or trim content, do not raise the limit"; exit 1; }
 files=$(gofmt -l .)
 if [ -n "$files" ]; then
   echo "$files"
