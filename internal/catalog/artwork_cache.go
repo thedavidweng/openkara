@@ -21,20 +21,23 @@ import (
 const ArtworkScheme = "openkara-artwork"
 
 type artworkEntry struct {
-	URL     string
-	Headers map[string]string
-	MIME    string
-	Path    string
+	SourceID string
+	URL      string
+	Headers  map[string]string
+	MIME     string
+	Path     string
 }
 
 type ArtworkCache struct {
-	mu            sync.Mutex
-	dir           string
-	capacity      int
-	client        *http.Client
-	entries       map[string]*artworkEntry
-	order         []string
-	allowLoopback bool
+	mu                sync.Mutex
+	dir               string
+	capacity          int
+	client            *http.Client
+	resourceClient    ResourceClientProvider
+	resourceValidator ResourceRequestValidator
+	entries           map[string]*artworkEntry
+	order             []string
+	allowLoopback     bool
 }
 
 func NewArtworkCache(dir string, capacity int, client *http.Client) *ArtworkCache {
@@ -77,7 +80,7 @@ func (c *ArtworkCache) Register(sourceID, rawurl string, headers map[string]stri
 	}
 	c.mu.Lock()
 	if _, ok := c.entries[k]; !ok {
-		c.entries[k] = &artworkEntry{URL: rawurl, Headers: copied, Path: filepath.Join(c.dir, k+".img")}
+		c.entries[k] = &artworkEntry{SourceID: sourceID, URL: rawurl, Headers: copied, Path: filepath.Join(c.dir, k+".img")}
 		c.order = append(c.order, k)
 		for len(c.order) > c.capacity {
 			old := c.order[0]
@@ -126,9 +129,12 @@ func (c *ArtworkCache) Load(ctx context.Context, artworkURL string) ([]byte, str
 	}
 	c.mu.Lock()
 	entry := c.entries[k]
-	var entryPath, entryURL, entryMIME string
+	var entrySourceID, entryPath, entryURL, entryMIME string
 	var entryHeaders map[string]string
+	resourceClient := c.resourceClient
+	resourceValidator := c.resourceValidator
 	if entry != nil {
+		entrySourceID = entry.SourceID
 		entryPath = entry.Path
 		entryURL = entry.URL
 		entryMIME = entry.MIME
@@ -149,6 +155,19 @@ func (c *ArtworkCache) Load(ctx context.Context, artworkURL string) ([]byte, str
 		}
 		return data, http.DetectContentType(data), nil
 	}
+	client := c.client
+	if resourceClient != nil {
+		if resourceValidator != nil {
+			if err := resourceValidator.ValidateResourceRequest(entrySourceID, entryURL, entryHeaders); err != nil {
+				return nil, "", err
+			}
+		}
+		resolvedClient, err := resourceClient.ResourceClient(entrySourceID)
+		if err != nil {
+			return nil, "", err
+		}
+		client = resolvedClient
+	}
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, entryURL, nil)
@@ -158,7 +177,7 @@ func (c *ArtworkCache) Load(ctx context.Context, artworkURL string) ([]byte, str
 	for name, value := range entryHeaders {
 		req.Header.Set(name, value)
 	}
-	res, err := c.client.Do(req)
+	res, err := client.Do(req)
 	if err != nil {
 		return nil, "", err
 	}

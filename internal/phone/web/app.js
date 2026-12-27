@@ -3,19 +3,19 @@
 
   const $ = (id) => document.getElementById(id);
   const els = {
-    shell: $("shell"), banner: $("banner"), toast: $("toast"), scrim: $("scrim"), seg: document.querySelector(".seg"),
+    shell: $("shell"), banner: $("banner"), toast: $("toast"), liveStatus: $("live-status"), liveAlert: $("live-alert"), scrim: $("scrim"), seg: document.querySelector(".seg"),
     songRow: $("song-row"), emptyNow: $("empty-now"), nowArt: $("now-art"), nowTitle: $("now-title"), nowArtist: $("now-artist"),
     lyricsList: $("lyrics-list"), dock: $("dock"), bar: $("bar"), barFill: $("bar-fill"), seek: $("seek"),
     dockInfo: $("dock-info"), dockSub: $("dock-sub"), dockNext: $("dock-next"), requestOpen: $("request-open"), playPause: $("play-pause"), next: $("next"),
     romanToggle: $("roman-toggle"), focusEnter: $("focus-enter"), focusExit: $("focus-exit"), focusFill: $("focus-fill"), focusTitle: $("focus-title"), focusRemaining: $("focus-remaining"),
     soundOpen: $("sound-open"), soundSheet: $("sound-sheet"), soundDone: $("sound-done"), soundTitle: $("sound-title"),
-    lyricsOffset: $("lyrics-offset"), offsetValue: $("offset-value"), offsetReset: $("offset-reset"),
+    lyricsOffset: $("lyrics-offset"), offsetValue: $("offset-value"), offsetReset: $("offset-reset"), offsetDown: $("offset-down"),
     volume: $("volume"), stemControls: $("stem-controls"), vocals: $("vocals"), accompaniment: $("accompaniment"),
-    pitchValue: $("pitch-value"), pitchReset: $("pitch-reset"), tempoValue: $("tempo-value"), tempoReset: $("tempo-reset"),
+    pitchValue: $("pitch-value"), pitchReset: $("pitch-reset"), pitchDown: $("pitch-down"), tempoValue: $("tempo-value"), tempoReset: $("tempo-reset"), tempoDown: $("tempo-down"),
     search: $("search"), linkHint: $("link-hint"), playlistHead: $("playlist-head"), playlistBack: $("playlist-back"), playlistTitle: $("playlist-title"), searchStatus: $("search-status"), results: $("results"),
-    queueNow: $("queue-now"), queueArt: $("queue-art"), queueNowTitle: $("queue-now-title"), queuePlay: $("queue-play"), queueNext: $("queue-next"), queueFill: $("queue-fill"),
+    panelQueueHeading: $("panel-queue-heading"), queueNow: $("queue-now"), queueArt: $("queue-art"), queueNowTitle: $("queue-now-title"), queuePlay: $("queue-play"), queueNext: $("queue-next"), queueFill: $("queue-fill"),
     queueList: $("queue-list"), queueBadge: $("queue-badge"),
-    chips: $("source-chips"), preparing: $("preparing"), preparingList: $("preparing-list"),
+    chips: $("source-chips"), preparing: $("preparing"), preparingHeading: $("preparing-heading"), preparingList: $("preparing-list"),
     queueSheet: $("queue-sheet"), sheetArt: $("queue-sheet-art"), sheetTitle: $("queue-sheet-title"), sheetMeta: $("queue-sheet-meta"),
     sheetFront: $("queue-sheet-front"), sheetUp: $("queue-sheet-up"), sheetDown: $("queue-sheet-down"), sheetRemove: $("queue-sheet-remove"),
     mini: $("mini"), miniArt: $("mini-art"), miniTitle: $("mini-title"), miniArtist: $("mini-artist"), miniFill: $("mini-fill"),
@@ -95,6 +95,10 @@
   let fillFrame = 0;
   let bannerTimer = 0;
   let toastTimer = 0;
+  const liveTimers = { polite: 0, assertive: 0 };
+  const announcedFailedRequests = new Set();
+  const lastStepperText = { pitch: null, tempo: null, offset: null };
+  const pendingStepperAnnounce = { pitch: false, tempo: false, offset: false };
 
   let reorder = null;
   let press = null;
@@ -103,6 +107,7 @@
 
   let openSheet = null;
   let sheetOpener = null;
+  let sheetFocus = null;
   let requestedSong = null;
   let focusActive = false;
   let focusTimer = 0;
@@ -168,6 +173,108 @@
     els.toast.textContent = message;
     els.toast.classList.add("show");
     toastTimer = setTimeout(() => els.toast.classList.remove("show"), 2200);
+  }
+
+  function announceStatus(message, options = {}) {
+    const text = String(message || "").trim();
+    if (!text) return;
+    const key = options.priority === "assertive" || options.assertive ? "assertive" : "polite";
+    const node = key === "assertive" ? els.liveAlert : els.liveStatus;
+    if (!node) return;
+    clearTimeout(liveTimers[key]);
+    if (node.textContent === text) {
+      node.textContent = "";
+      liveTimers[key] = setTimeout(() => {
+        liveTimers[key] = 0;
+        node.textContent = text;
+      }, 50);
+    } else {
+      node.textContent = text;
+    }
+  }
+
+  const defaultFocusable = 'button:not(:disabled), [href], input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])';
+
+  function isFocusable(node) {
+    if (!node || !node.isConnected || node.disabled || node.hidden) return false;
+    if (node.closest("[hidden], [inert], [aria-hidden='true']")) return false;
+    if (node.tabIndex < 0 && !node.hasAttribute("tabindex")) return false;
+    if (node.classList?.contains("sr-only")) return true;
+    if (typeof node.checkVisibility === "function") return node.checkVisibility({ visibilityProperty: true });
+    return node.getClientRects().length > 0;
+  }
+
+  function isInView(node) {
+    if (node.classList?.contains("sr-only")) return true;
+    const rect = node.getBoundingClientRect();
+    if (!rect.width && !rect.height) return true;
+    return rect.top >= 0 && rect.left >= 0 && rect.bottom <= window.innerHeight && rect.right <= window.innerWidth;
+  }
+
+  function focusElement(node) {
+    if (!isFocusable(node)) return false;
+    node.focus(isInView(node) ? { preventScroll: true } : undefined);
+    return document.activeElement === node;
+  }
+
+  function focusableIn(container, selector = defaultFocusable) {
+    if (!container) return [];
+    return [...container.querySelectorAll(selector)].filter(isFocusable);
+  }
+
+  function captureFocus(container, { selector = defaultFocusable, itemSelector = "[data-id]", fallback = [] } = {}) {
+    const active = document.activeElement;
+    if (!container || !active || active === document.body || !container.contains(active)) {
+      return { active: false, restore: () => false };
+    }
+    const before = focusableIn(container, selector);
+    const index = Math.max(0, before.indexOf(active));
+    const itemId = itemSelector ? active.closest(itemSelector)?.dataset?.id || "" : "";
+    const fallbacks = Array.isArray(fallback) ? fallback : [fallback];
+    return {
+      active: true,
+      restore(preferred = []) {
+        const preferredList = (Array.isArray(preferred) ? preferred : [preferred]).filter(Boolean);
+        for (const target of preferredList) {
+          if (focusElement(target)) return true;
+        }
+        if (!preferredList.length && document.activeElement === active && isFocusable(active)) return true;
+        if (itemId) {
+          const sameRow = container.querySelector(`[data-id="${CSS.escape(itemId)}"]`);
+          const sameTarget = sameRow && focusableIn(sameRow, selector)[0];
+          if (focusElement(sameTarget)) return true;
+        }
+        const after = focusableIn(container, selector);
+        if (after.length) {
+          for (let i = Math.min(index, after.length - 1); i < after.length; i += 1) {
+            if (focusElement(after[i])) return true;
+          }
+          for (let i = Math.min(index - 1, after.length - 1); i >= 0; i -= 1) {
+            if (focusElement(after[i])) return true;
+          }
+        }
+        for (const target of fallbacks) {
+          const resolved = typeof target === "function" ? target() : target;
+          if (focusElement(resolved)) return true;
+        }
+        return false;
+      },
+    };
+  }
+
+  function setHiddenPreservingFocus(node, hidden, fallback) {
+    if (hidden && node && (document.activeElement === node || node.contains(document.activeElement))) {
+      focusElement(fallback);
+    }
+    node.hidden = hidden;
+  }
+
+  function stepperAction(kind, promise) {
+    pendingStepperAnnounce[kind] = true;
+    action(promise.catch((error) => {
+      pendingStepperAnnounce[kind] = false;
+      throw error;
+    }));
   }
 
   // States a host reaches in normal use read as plain sentences.
@@ -523,10 +630,26 @@
   function renderStepperValues() {
     const now = snapshot?.now;
     if (!now) return;
-    els.pitchValue.textContent = now.pitch > 0 ? `+${now.pitch}` : String(now.pitch);
-    els.pitchReset.hidden = !now.pitch;
-    els.tempoValue.textContent = `${(now.tempo || 1).toFixed(2)}×`;
-    els.tempoReset.hidden = Math.abs((now.tempo || 1) - 1) < 0.005;
+    const pitchText = now.pitch > 0 ? `+${now.pitch}` : String(now.pitch);
+    els.pitchValue.textContent = pitchText;
+    setHiddenPreservingFocus(els.pitchReset, !now.pitch, els.pitchDown);
+    if (pitchText !== lastStepperText.pitch) {
+      if (lastStepperText.pitch !== null && pendingStepperAnnounce.pitch) {
+        announceStatus(`${t("player.key")}: ${pitchText}`);
+        pendingStepperAnnounce.pitch = false;
+      }
+      lastStepperText.pitch = pitchText;
+    }
+    const tempoText = `${(now.tempo || 1).toFixed(2)}×`;
+    els.tempoValue.textContent = tempoText;
+    setHiddenPreservingFocus(els.tempoReset, Math.abs((now.tempo || 1) - 1) < 0.005, els.tempoDown);
+    if (tempoText !== lastStepperText.tempo) {
+      if (lastStepperText.tempo !== null && pendingStepperAnnounce.tempo) {
+        announceStatus(`${t("player.tempo")}: ${tempoText}`);
+        pendingStepperAnnounce.tempo = false;
+      }
+      lastStepperText.tempo = tempoText;
+    }
   }
 
   function syncSeek() {
@@ -683,8 +806,16 @@
     }
     els.lyricsOffset.hidden = !lyrics;
     const offset = lyrics?.offsetMs || 0;
-    els.offsetValue.textContent = `${offset >= 0 ? "+" : ""}${(offset / 1000).toFixed(1)}s`;
-    els.offsetReset.hidden = !offset;
+    const offsetText = `${offset >= 0 ? "+" : ""}${(offset / 1000).toFixed(1)}s`;
+    els.offsetValue.textContent = offsetText;
+    setHiddenPreservingFocus(els.offsetReset, !offset, els.offsetDown);
+    if (offsetText !== lastStepperText.offset) {
+      if (lastStepperText.offset !== null && pendingStepperAnnounce.offset) {
+        announceStatus(`${t("phone.lyricsOffset")}: ${offsetText}`);
+        pendingStepperAnnounce.offset = false;
+      }
+      lastStepperText.offset = offsetText;
+    }
   }
 
   function scrollBehavior() { return reducedMotion.matches ? "auto" : "smooth"; }
@@ -840,6 +971,7 @@
 
   // A song that is queued or being prepared shows that instead of its button.
   function markResults() {
+    const focus = captureFocus(els.results, { fallback: [els.search] });
     const queued = new Set((snapshot?.queue || []).map((item) => item.songId));
     const requests = snapshot?.requests || [];
     els.results.querySelectorAll(".item").forEach((row) => {
@@ -882,6 +1014,7 @@
       }
       slot.dataset.state = state;
     });
+    focus.restore();
   }
 
   function sourceName() { return sources.find((source) => source.id === sourceID)?.name || ""; }
@@ -926,22 +1059,32 @@
       const data = await response.json();
       if (sequence !== searchSequence) return;
       const rows = (data.results || data.tracks).map((track) => (list.source ? { ...track, sourceId: list.source } : track));
+      const wasLoadMore = Boolean(document.activeElement?.closest(".load-more") && els.results.contains(document.activeElement));
+      const focus = captureFocus(els.results, { fallback: [els.search] });
       els.results.querySelector(".load-more")?.remove();
+      let newRows = [];
       if (cursor) {
-        els.results.append(...rows.map(resultRow));
+        newRows = rows.map(resultRow);
+        els.results.append(...newRows);
         markResults();
       } else {
         renderResults(rows);
       }
       if (data.nextCursor) els.results.append(loadMoreRow(() => loadTracks(sequence, list, data.nextCursor)));
       els.searchStatus.textContent = els.results.childElementCount ? "" : list.empty;
+      if (wasLoadMore) {
+        const preferred = [...newRows.map((row) => row.querySelector("button")).filter(Boolean), els.results.querySelector(".load-more button")];
+        focus.restore(preferred);
+      } else {
+        focus.restore();
+      }
     } catch (error) {
       if (sequence !== searchSequence) return;
       const message = error.localized ? error.message : t("catalog.streaming.loadFailed");
       if (cursor) {
         // The status line is above the pages the user has scrolled past.
         showBanner(message, true);
-        els.results.querySelector(".load-more button").disabled = false;
+        els.results.querySelector(".load-more button")?.removeAttribute("aria-disabled");
       } else {
         renderResults([]);
         els.searchStatus.textContent = message;
@@ -955,8 +1098,7 @@
   async function browseSource(sequence, cursor = "") {
     const source = sourceID;
     if (!cursor && browsed) {
-      renderShelves();
-      els.results.scrollTop = browsed.scroll;
+      renderShelves({ scroll: browsed.scroll });
       return;
     }
     if (!cursor) {
@@ -970,21 +1112,23 @@
       if (!data) throw await parseError(response);
       if (sequence !== searchSequence) return;
       const scroll = cursor ? els.results.scrollTop : 0;
+      const firstNewIndex = cursor && browsed ? browsed.playlists.length : undefined;
       browsed = { playlists: [...(cursor ? browsed.playlists : []), ...data.playlists], cursor: data.nextCursor || "", scroll };
-      renderShelves();
-      els.results.scrollTop = scroll;
+      renderShelves({ firstNewIndex, scroll });
     } catch {
       if (sequence !== searchSequence) return;
       if (cursor) {
         showBanner(t("catalog.streaming.loadFailed"), true);
-        els.results.querySelector(".load-more button").disabled = false;
+        els.results.querySelector(".load-more button")?.removeAttribute("aria-disabled");
       } else {
         els.searchStatus.textContent = t("catalog.streaming.loadFailed");
       }
     }
   }
 
-  function renderShelves() {
+  function renderShelves({ firstNewIndex, scroll } = {}) {
+    const wasLoadMore = Boolean(document.activeElement?.closest(".load-more") && els.results.contains(document.activeElement));
+    const focus = captureFocus(els.results, { fallback: [els.search] });
     els.searchStatus.textContent = "";
     const { playlists, cursor } = browsed;
     const rows = sections
@@ -999,6 +1143,14 @@
     }
     if (cursor) rows.push(loadMoreRow(() => browseSource(searchSequence, cursor)));
     els.results.replaceChildren(...rows);
+    if (typeof scroll === "number") els.results.scrollTop = scroll;
+    if (wasLoadMore && firstNewIndex !== undefined) {
+      const newTile = els.results.querySelector(`.tile[data-index="${firstNewIndex}"]`)
+        || [...els.results.querySelectorAll(".tile")].find((tile) => Number(tile.dataset.index) >= firstNewIndex);
+      focus.restore([newTile, els.results.querySelector(".load-more button")]);
+    } else {
+      focus.restore();
+    }
   }
 
   function shelfRow(titleKey, playlists, all) {
@@ -1039,7 +1191,8 @@
     button.className = "pill outline wide";
     button.textContent = t("phone.loadMore");
     button.addEventListener("click", () => {
-      button.disabled = true;
+      if (button.getAttribute("aria-disabled") === "true") return;
+      button.setAttribute("aria-disabled", "true");
       void load();
     });
     row.append(button);
@@ -1156,9 +1309,12 @@
   // reloads covers nor takes focus from a button.
   function renderPreparing() {
     const requests = snapshot?.requests || [];
+    const focus = captureFocus(els.preparingList, { fallback: [els.preparingHeading, els.panelQueueHeading] });
     els.preparing.hidden = !requests.length;
     const rows = new Map([...els.preparingList.children].map((row) => [row.dataset.id, row]));
+    const activeIds = new Set();
     for (const request of requests) {
+      activeIds.add(request.id);
       let row = rows.get(request.id);
       rows.delete(request.id);
       if (!row) {
@@ -1166,13 +1322,27 @@
         els.preparingList.append(row);
       }
       const status = row.querySelector(".status");
-      setLiveText(status, requestStatus(request));
-      status.classList.toggle("error", request.status === "failed");
+      const statusText = requestStatus(request);
+      setLiveText(status, statusText);
+      const failed = request.status === "failed";
+      status.classList.toggle("error", failed);
+      if (failed) {
+        if (!announcedFailedRequests.has(request.id)) {
+          announcedFailedRequests.add(request.id);
+          announceStatus(`${request.title}: ${statusText}`, { priority: "assertive" });
+        }
+      } else {
+        announcedFailedRequests.delete(request.id);
+      }
       const line = row.querySelector(".line");
       line.hidden = request.status !== "downloading" && request.status !== "separating";
       line.firstChild.style.setProperty("--progress", String((request.percent || 0) / 100));
     }
+    for (const id of [...announcedFailedRequests]) {
+      if (!activeIds.has(id)) announcedFailedRequests.delete(id);
+    }
     for (const row of rows.values()) row.remove();
+    focus.restore();
   }
 
   function savedName() { return (localStorage.getItem(singerKey) || "").trim(); }
@@ -1211,25 +1381,41 @@
     action(post("api/queue", { action: "move", id, delta }));
   }
 
+  function updateQueueRow(row, item, index, mine, controls) {
+    row.querySelector(".n").textContent = String(index + 1);
+    const meta = row.querySelector(".meta");
+    meta.querySelector(".title").textContent = item.title || "";
+    const sub = meta.querySelector(".sub");
+    const artist = item.artist || t("common.unknownArtist");
+    if (mine && (item.singer || "").toLowerCase() === mine) {
+      const singer = document.createElement("span");
+      singer.className = "mine";
+      singer.textContent = item.singer;
+      sub.replaceChildren(`${artist} · `, singer);
+    } else {
+      sub.textContent = [artist, item.singer || ""].filter(Boolean).join(" · ");
+    }
+    const existingMore = row.querySelector(".more");
+    if (controls) {
+      const label = t("settings.library.moreActions", { name: item.title });
+      if (existingMore) {
+        existingMore.setAttribute("aria-label", label);
+      } else {
+        row.append(iconButton(label, icons.more, "plain more playback-control", () => openQueueSheet(item.id)));
+      }
+    } else if (existingMore) {
+      existingMore.remove();
+    }
+  }
+
   function queueRow(item, index, mine, controls) {
     const row = document.createElement("li");
     row.className = "item";
     row.dataset.id = item.id;
     const number = document.createElement("span");
     number.className = "n";
-    number.textContent = String(index + 1);
-    const meta = rowMeta(item.title, item.artist, item.singer || "");
-    if (mine && (item.singer || "").toLowerCase() === mine) {
-      const singer = document.createElement("span");
-      singer.className = "mine";
-      singer.textContent = item.singer;
-      meta.querySelector(".sub").replaceChildren(`${item.artist || t("common.unknownArtist")} · `, singer);
-    }
-    row.append(number, rowArt(`api/art/${encodeURIComponent(item.songId)}`), meta);
-    if (controls) {
-      const label = t("settings.library.moreActions", { name: item.title });
-      row.append(iconButton(label, icons.more, "plain more playback-control", () => openQueueSheet(item.id)));
-    }
+    row.append(number, rowArt(`api/art/${encodeURIComponent(item.songId)}`), rowMeta(item.title, item.artist, item.singer || ""));
+    updateQueueRow(row, item, index, mine, controls);
     return row;
   }
 
@@ -1250,15 +1436,31 @@
     if (signature === queueSignature) return;
     queueSignature = signature;
     clearPress();
-    els.queueList.textContent = "";
+    const focus = captureFocus(els.queueList, { selector: ".more", fallback: [els.panelQueueHeading] });
+    const existing = new Map([...els.queueList.querySelectorAll(":scope > li[data-id]")].map((row) => [row.dataset.id, row]));
+    els.queueList.querySelectorAll(":scope > li:not([data-id])").forEach((node) => node.remove());
     if (!queue.length) {
+      for (const row of existing.values()) row.remove();
       const empty = document.createElement("li");
       empty.className = "list-status";
       empty.textContent = t("queue.empty");
       els.queueList.append(empty);
+      focus.restore();
       return;
     }
-    els.queueList.append(...queue.map((item, index) => queueRow(item, index, mine, controls)));
+    queue.forEach((item, index) => {
+      let row = existing.get(item.id);
+      existing.delete(item.id);
+      if (row) {
+        updateQueueRow(row, item, index, mine, controls);
+      } else {
+        row = queueRow(item, index, mine, controls);
+      }
+      const currentAt = els.queueList.children[index] || null;
+      if (currentAt !== row) els.queueList.insertBefore(row, currentAt);
+    });
+    for (const row of existing.values()) row.remove();
+    focus.restore();
   }
 
   function openQueueSheet(id) {
@@ -1288,7 +1490,7 @@
     const id = sheetEntry;
     hideSheet();
     run(id);
-    els.queueList.querySelector(`[data-id="${CSS.escape(id)}"] .more`)?.focus({ preventScroll: true });
+    focusElement(els.queueList.querySelector(`[data-id="${CSS.escape(id)}"] .more`));
   }
 
   // Drag to reorder: rest a finger on a row, then move it. A list that is
@@ -1442,8 +1644,19 @@
 
   // Sheets
 
+  function sheetFallbackContext(opener) {
+    if (opener && els.results.contains(opener)) return captureFocus(els.results, { fallback: [els.search] });
+    if (opener && els.queueList.contains(opener)) return captureFocus(els.queueList, { selector: ".more", fallback: [els.panelQueueHeading] });
+    if (opener && els.preparingList.contains(opener)) return captureFocus(els.preparingList, { fallback: [els.preparingHeading, els.panelQueueHeading] });
+    return {
+      active: Boolean(opener),
+      restore: () => focusElement(opener) || focusElement(document.querySelector('.seg button[aria-current="page"]')),
+    };
+  }
+
   function showSheet(sheet, focusTarget) {
     sheetOpener = document.activeElement;
+    sheetFocus = sheetFallbackContext(sheetOpener);
     openSheet = sheet;
     sheet.classList.add("open");
     sheet.setAttribute("aria-hidden", "false");
@@ -1461,7 +1674,11 @@
     openSheet = null;
     requestedSong = null;
     sheetEntry = null;
-    sheetOpener?.focus({ preventScroll: true });
+    const opener = sheetOpener;
+    const fallback = sheetFocus;
+    sheetOpener = null;
+    sheetFocus = null;
+    if (!focusElement(opener)) fallback?.restore();
   }
 
   function queueEstimate() {
@@ -1702,18 +1919,18 @@
     }
 
     const pitch = () => snapshot?.now?.pitch || 0;
-    $("pitch-down").addEventListener("click", () => action(post("api/player", { action: "pitch", semitones: pitch() - 1 })));
-    $("pitch-up").addEventListener("click", () => action(post("api/player", { action: "pitch", semitones: pitch() + 1 })));
-    els.pitchReset.addEventListener("click", () => action(post("api/player", { action: "pitch", semitones: 0 })));
+    els.pitchDown.addEventListener("click", () => stepperAction("pitch", post("api/player", { action: "pitch", semitones: pitch() - 1 })));
+    $("pitch-up").addEventListener("click", () => stepperAction("pitch", post("api/player", { action: "pitch", semitones: pitch() + 1 })));
+    els.pitchReset.addEventListener("click", () => stepperAction("pitch", post("api/player", { action: "pitch", semitones: 0 })));
     const tempo = () => snapshot?.now?.tempo || 1;
     const tempoStep = (delta) => Math.round((tempo() + delta) * 100) / 100;
-    $("tempo-down").addEventListener("click", () => action(post("api/player", { action: "tempo", rate: tempoStep(-0.05) })));
-    $("tempo-up").addEventListener("click", () => action(post("api/player", { action: "tempo", rate: tempoStep(0.05) })));
-    els.tempoReset.addEventListener("click", () => action(post("api/player", { action: "tempo", rate: 1 })));
+    els.tempoDown.addEventListener("click", () => stepperAction("tempo", post("api/player", { action: "tempo", rate: tempoStep(-0.05) })));
+    $("tempo-up").addEventListener("click", () => stepperAction("tempo", post("api/player", { action: "tempo", rate: tempoStep(0.05) })));
+    els.tempoReset.addEventListener("click", () => stepperAction("tempo", post("api/player", { action: "tempo", rate: 1 })));
 
-    $("offset-down").addEventListener("click", () => action(post("api/lyrics/offset", { deltaMs: -500 })));
-    $("offset-up").addEventListener("click", () => action(post("api/lyrics/offset", { deltaMs: 500 })));
-    els.offsetReset.addEventListener("click", () => action(post("api/lyrics/offset", { reset: true, deltaMs: 0 })));
+    els.offsetDown.addEventListener("click", () => stepperAction("offset", post("api/lyrics/offset", { deltaMs: -500 })));
+    $("offset-up").addEventListener("click", () => stepperAction("offset", post("api/lyrics/offset", { deltaMs: 500 })));
+    els.offsetReset.addEventListener("click", () => stepperAction("offset", post("api/lyrics/offset", { reset: true, deltaMs: 0 })));
 
     els.playlistBack.addEventListener("click", () => {
       const opened = browsed.playlists.indexOf(openPlaylist);

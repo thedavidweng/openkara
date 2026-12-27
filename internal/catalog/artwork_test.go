@@ -1,10 +1,16 @@
 package catalog
 
 import (
+	"archive/tar"
+	"bytes"
+	"compress/gzip"
 	"context"
 	"crypto/sha256"
+	"crypto/sha512"
+	"encoding/base64"
 	"encoding/binary"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net"
@@ -17,6 +23,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/thedavidweng/openkara/internal/credentials"
+	"github.com/thedavidweng/openkara/internal/model"
 	"github.com/thedavidweng/openkara/internal/sourcehost"
 )
 
@@ -330,5 +338,313 @@ func TestArtworkCacheRejectsRedirectsToNonPublicIPsSchemesAndUserinfo(t *testing
 				t.Fatalf("expected redirect to %q to be rejected", tc.target)
 			}
 		})
+	}
+}
+
+func installArtworkTestPlugin(t *testing.T, host *sourcehost.Host, sourceID string, resourceOrigins, mediaOrigins []string, sourceJS string) {
+	t.Helper()
+	manifest := model.SourceManifest{
+		ManifestVersion:        1,
+		PackageID:              "org.test." + sourceID,
+		Publisher:              "org.test",
+		SourceID:               sourceID,
+		Version:                "1.0.0",
+		MinimumHostVersion:     "0.1.0",
+		Protocol:               model.ProtocolDeclaration{Majors: []uint32{2}, Minor: 0},
+		Runtime:                model.RuntimeRequirement{Kind: "openkara-js", Major: 1},
+		Entry:                  "source.mjs",
+		Name:                   "Artwork Test Source",
+		Description:            "test",
+		License:                "MIT",
+		Capabilities:           []string{"playlists", "track_details"},
+		Authentication:         map[string]any{"flow": "plugin", "presentations": []string{"text"}},
+		RequiresAuthentication: []string{},
+		ResourceOrigins:        resourceOrigins,
+		MediaOrigins:           mediaOrigins,
+	}
+
+	var tarBuf bytes.Buffer
+	tw := tar.NewWriter(&tarBuf)
+	manifestJSON, err := json.Marshal(manifest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, file := range []struct {
+		path string
+		data []byte
+	}{
+		{"package/manifest.json", manifestJSON},
+		{"package/" + manifest.Entry, []byte(sourceJS)},
+	} {
+		if err := tw.WriteHeader(&tar.Header{Name: file.path, Mode: 0o644, Size: int64(len(file.data))}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := tw.Write(file.data); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := tw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	var gzBuf bytes.Buffer
+	gz := gzip.NewWriter(&gzBuf)
+	if _, err := gz.Write(tarBuf.Bytes()); err != nil {
+		t.Fatal(err)
+	}
+	if err := gz.Close(); err != nil {
+		t.Fatal(err)
+	}
+	pkg := gzBuf.Bytes()
+	sum := sha512.Sum512(pkg)
+
+	mux := http.NewServeMux()
+	mux.HandleFunc("/package.tgz", func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write(pkg)
+	})
+	mux.HandleFunc("/registry.json", func(w http.ResponseWriter, r *http.Request) {
+		base := "http://" + r.Host
+		doc := map[string]any{
+			"format_version": 1,
+			"registry_id":    "org.test.registry",
+			"display_name":   "Test Registry",
+			"homepage":       "https://example.org",
+			"packages": []any{map[string]any{
+				"package_id":  manifest.PackageID,
+				"source_id":   manifest.SourceID,
+				"name":        manifest.Name,
+				"description": manifest.Description,
+				"license":     manifest.License,
+				"versions": []any{map[string]any{
+					"version":              manifest.Version,
+					"protocol_majors":      []int{2},
+					"minimum_host_version": manifest.MinimumHostVersion,
+					"size":                 len(pkg),
+					"integrity":            "sha512-" + base64.StdEncoding.EncodeToString(sum[:]),
+					"urls":                 []string{base + "/package.tgz"},
+					"resource_origins":     manifest.ResourceOrigins,
+					"media_origins":        manifest.MediaOrigins,
+					"capabilities":         manifest.Capabilities,
+				}},
+			}},
+		}
+		w.Header().Set("content-type", "application/json")
+		_ = json.NewEncoder(w).Encode(doc)
+	})
+	regServer := httptest.NewServer(mux)
+	t.Cleanup(regServer.Close)
+
+	ctx := context.Background()
+	if _, err := host.AddRegistry(ctx, regServer.URL+"/registry.json"); err != nil {
+		t.Fatalf("AddRegistry: %v", err)
+	}
+	if err := host.InstallSource(ctx, "org.test.registry", manifest.PackageID, manifest.Version, nil); err != nil {
+		t.Fatalf("InstallSource: %v", err)
+	}
+	if err := host.SetSourceEnabled(ctx, sourceID, true); err != nil {
+		t.Fatalf("SetSourceEnabled: %v", err)
+	}
+}
+
+func TestArtworkEnforcesManifestOriginsAndHeaders(t *testing.T) {
+	var undeclaredHits atomic.Int32
+	undeclaredServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		undeclaredHits.Add(1)
+		w.Header().Set("content-type", "image/png")
+		_, _ = w.Write([]byte("undeclared-secret"))
+	}))
+	t.Cleanup(undeclaredServer.Close)
+
+	var seenReferer, seenUA atomic.Value
+	mediaServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		seenReferer.Store(r.Header.Get("Referer"))
+		seenUA.Store(r.Header.Get("User-Agent"))
+		w.Header().Set("content-type", "image/png")
+		_, _ = w.Write([]byte("media-origin-cover"))
+	}))
+	t.Cleanup(mediaServer.Close)
+
+	allowedServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/cover-allowed":
+			w.Header().Set("content-type", "image/png")
+			_, _ = w.Write([]byte("resource-origin-cover"))
+		case "/cover-after-disable":
+			w.Header().Set("content-type", "image/png")
+			_, _ = w.Write([]byte("should-not-load-disabled"))
+		case "/redirect-to-undeclared":
+			http.Redirect(w, r, undeclaredServer.URL+"/cover-redirect", http.StatusFound)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(allowedServer.Close)
+
+	pluginJS := fmt.Sprintf(`export default {
+  describe() {
+    return {
+      protocol: { major: 2, minor: 0 },
+      source_id: "art-plugin",
+      package_id: "org.test.art-plugin",
+      package_version: "1.0.0",
+      session: { state: "signed_in", account: { id: "u1", display_name: "User" } }
+    };
+  },
+  liked_tracks() {
+    return {
+      items: [
+        {
+          id: "track-allowed",
+          title: "Allowed Resource Origin",
+          artists: ["Artist"],
+          artwork: { url: %q, headers: {} }
+        },
+        {
+          id: "track-media",
+          title: "Allowed Media Origin",
+          artists: ["Artist"],
+          artwork: { url: %q, headers: { "Referer": %q, "User-Agent": "OpenKara/Test" } }
+        },
+        {
+          id: "track-direct",
+          title: "Direct Undeclared Origin",
+          artists: ["Artist"],
+          artwork: { url: %q, headers: { "X-Marker": "direct" } }
+        },
+        {
+          id: "track-redirect",
+          title: "Redirect To Undeclared Origin",
+          artists: ["Artist"],
+          artwork: { url: %q, headers: {} }
+        },
+        {
+          id: "track-bad-header",
+          title: "Disallowed Header On Allowed Origin",
+          artists: ["Artist"],
+          artwork: { url: %q, headers: { "X-Marker": "forbidden" } }
+        },
+        {
+          id: "track-disable",
+          title: "Loaded After Disable",
+          artists: ["Artist"],
+          artwork: { url: %q, headers: {} }
+        }
+      ],
+      next_cursor: null
+    };
+  }
+};`,
+		allowedServer.URL+"/cover-allowed",
+		mediaServer.URL+"/cover-media",
+		allowedServer.URL+"/track/media",
+		undeclaredServer.URL+"/cover-direct",
+		allowedServer.URL+"/redirect-to-undeclared",
+		allowedServer.URL+"/cover-allowed",
+		allowedServer.URL+"/cover-after-disable",
+	)
+
+	host, err := sourcehost.New(sourcehost.Options{
+		DataRoot:          filepath.Join(t.TempDir(), "streaming-sources"),
+		Credentials:       credentials.NewMemoryStore(),
+		AllowLoopbackHTTP: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	installArtworkTestPlugin(t, host, "art-plugin", []string{allowedServer.URL}, []string{mediaServer.URL}, pluginJS)
+
+	svc, err := New(Options{
+		DataRoot:          t.TempDir(),
+		Source:            host,
+		Host:              host,
+		MediaClient:       host,
+		AllowLoopbackHTTP: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	ctx := context.Background()
+	listing, err := svc.Browse(ctx, "art-plugin", nil)
+	if err != nil {
+		t.Fatalf("Browse: %v", err)
+	}
+	byID := map[string]model.StreamingTrack{}
+	for _, tr := range listing.Tracks {
+		byID[tr.RemoteTrackID] = tr
+	}
+
+	// Direct undeclared artwork URL must be dropped at registration.
+	if directTrack := byID["track-direct"]; directTrack.CoverURL != nil {
+		_, _ = svc.Artwork(ctx, *directTrack.CoverURL)
+		t.Fatalf("expected direct undeclared artwork CoverURL to be nil, got %q", *directTrack.CoverURL)
+	}
+	// Disallowed custom header on allowed origin must also be dropped at registration.
+	if badHeaderTrack := byID["track-bad-header"]; badHeaderTrack.CoverURL != nil {
+		t.Fatalf("expected artwork with disallowed header CoverURL to be nil, got %q", *badHeaderTrack.CoverURL)
+	}
+	// Redirect from allowed origin to undeclared origin must fail on load with 0 hits to undeclaredServer.
+	if redirectTrack := byID["track-redirect"]; redirectTrack.CoverURL != nil {
+		if _, err := svc.Artwork(ctx, *redirectTrack.CoverURL); err == nil {
+			t.Fatal("expected redirect to undeclared origin to fail")
+		}
+	} else {
+		t.Fatal("expected track-redirect to have a registered CoverURL before redirect check")
+	}
+	// Even if an undeclared URL is registered directly in ArtworkCache, Load must still reject it.
+	directReg := svc.artwork.Register("art-plugin", undeclaredServer.URL+"/cover-bypass", nil)
+	if _, err := svc.Artwork(ctx, directReg); err == nil {
+		t.Fatal("expected direct ArtworkCache.Register to undeclared origin to be rejected on Load")
+	}
+	if got := undeclaredHits.Load(); got != 0 {
+		t.Fatalf("undeclaredServer received %d requests, want 0", got)
+	}
+
+	// Declared resource_origins artwork loads normally.
+	allowedTrack := byID["track-allowed"]
+	if allowedTrack.CoverURL == nil {
+		t.Fatal("expected track-allowed CoverURL to be non-nil")
+	}
+	data, err := svc.Artwork(ctx, *allowedTrack.CoverURL)
+	if err != nil {
+		t.Fatalf("expected track-allowed artwork to load, got %v", err)
+	}
+	if string(data) != "resource-origin-cover" {
+		t.Fatalf("track-allowed artwork = %q, want %q", data, "resource-origin-cover")
+	}
+
+	// Declared media_origins artwork loads normally with allowlisted headers.
+	mediaTrack := byID["track-media"]
+	if mediaTrack.CoverURL == nil {
+		t.Fatal("expected track-media CoverURL to be non-nil")
+	}
+	mediaData, err := svc.Artwork(ctx, *mediaTrack.CoverURL)
+	if err != nil {
+		t.Fatalf("expected track-media artwork to load, got %v", err)
+	}
+	if string(mediaData) != "media-origin-cover" {
+		t.Fatalf("track-media artwork = %q, want %q", mediaData, "media-origin-cover")
+	}
+	if got, _ := seenReferer.Load().(string); got != allowedServer.URL+"/track/media" {
+		t.Fatalf("Referer = %q, want %q", got, allowedServer.URL+"/track/media")
+	}
+	if got, _ := seenUA.Load().(string); got != "OpenKara/Test" {
+		t.Fatalf("User-Agent = %q, want %q", got, "OpenKara/Test")
+	}
+
+	// Disabling the source after registration must fail closed for uncached artwork
+	// while still serving already disk-cached artwork.
+	disableTrack := byID["track-disable"]
+	if disableTrack.CoverURL == nil {
+		t.Fatal("expected track-disable CoverURL to be non-nil")
+	}
+	if err := host.SetSourceEnabled(ctx, "art-plugin", false); err != nil {
+		t.Fatalf("SetSourceEnabled(false): %v", err)
+	}
+	if _, err := svc.Artwork(ctx, *disableTrack.CoverURL); err == nil {
+		t.Fatal("expected uncached artwork load for disabled source to fail closed")
+	}
+	cachedData, err := svc.Artwork(ctx, *allowedTrack.CoverURL)
+	if err != nil || string(cachedData) != "resource-origin-cover" {
+		t.Fatalf("expected disk-cached artwork to remain readable after disable, got (%q, %v)", cachedData, err)
 	}
 }
