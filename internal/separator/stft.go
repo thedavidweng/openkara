@@ -19,8 +19,9 @@ const (
 )
 
 const (
-	accelerateFFTBatch  = 32
-	accelerateFFTStride = ContractFreqs
+	accelerateFFTBatch    = 32
+	accelerateFFTStride   = ContractFreqs
+	fallbackSpectralBlock = 16
 )
 
 var errInvalidSpectralInput = errors.New("invalid spectral input")
@@ -107,6 +108,7 @@ func newSpectralWorkspace() *spectralWorkspace {
 type SpectralPlans struct {
 	window            []float32
 	forwardWindow     []float32
+	fallbackWindow    []float32
 	windowSq          []float32
 	inverseWindow     []float32
 	inverseWindowEven []float32
@@ -121,6 +123,7 @@ func NewSpectralPlans() *SpectralPlans {
 	w := PeriodicHann()
 	wsq := make([]float32, len(w))
 	fw := make([]float32, len(w))
+	fbw := make([]float32, len(w))
 	iw := make([]float32, len(w))
 	iwe := make([]float32, ContractFreqs)
 	iwo := make([]float32, ContractFreqs)
@@ -128,6 +131,7 @@ func NewSpectralPlans() *SpectralPlans {
 	for i, v := range w {
 		wsq[i] = v * v
 		fw[i] = v * norm * 0.5
+		fbw[i] = v * norm
 		iw[i] = v * norm
 		if i&1 == 0 {
 			iwe[i/2] = iw[i]
@@ -138,6 +142,7 @@ func NewSpectralPlans() *SpectralPlans {
 	return &SpectralPlans{
 		window:            w,
 		forwardWindow:     fw,
+		fallbackWindow:    fbw,
 		windowSq:          wsq,
 		inverseWindow:     iw,
 		inverseWindowEven: iwe,
@@ -204,16 +209,20 @@ func (p *SpectralPlans) specChannel(dst, x []float32, c, samples, t int, w *spec
 	channel := x[c*samples : (c+1)*samples]
 	w.padded = reuseFloat32(w.padded, NFFT)
 
-	scale := spectralNorm()
 	rePlane := (c * 2) * ContractFreqs * t
 	imPlane := (c*2 + 1) * ContractFreqs * t
-	for tf := 0; tf < t; tf++ {
-		fallbackForwardReal(w, spectralFrame(channel, tf, w.padded), p.window)
-		reBase := rePlane + tf
-		imBase := imPlane + tf
+	for block := 0; block < t; block += fallbackSpectralBlock {
+		count := min(fallbackSpectralBlock, t-block)
+		for j := 0; j < count; j++ {
+			fallbackForwardReal(w, spectralFrame(channel, block+j, w.padded), p.fallbackWindow)
+			for f := 0; f < ContractFreqs; f++ {
+				w.transReal[f*count+j] = w.realp[f]
+				w.transImag[f*count+j] = w.imagp[f]
+			}
+		}
 		for f := 0; f < ContractFreqs; f++ {
-			dst[reBase+f*t] = w.realp[f] * scale
-			dst[imBase+f*t] = w.imagp[f] * scale
+			copy(dst[rePlane+f*t+block:rePlane+f*t+block+count], w.transReal[f*count:(f+1)*count])
+			copy(dst[imPlane+f*t+block:imPlane+f*t+block+count], w.transImag[f*count:(f+1)*count])
 		}
 	}
 }
@@ -295,20 +304,25 @@ func (p *SpectralPlans) ispecChannel(dst, z []float32, c, tin, length, outLen in
 	clear(w.signal)
 	rePlane := (c * 2) * ContractFreqs * tin
 	imPlane := (c*2 + 1) * ContractFreqs * tin
-	for df := 0; df < tin; df++ {
-		reBase := rePlane + df
-		imBase := imPlane + df
+	for block := 0; block < tin; block += fallbackSpectralBlock {
+		count := min(fallbackSpectralBlock, tin-block)
 		for f := 0; f < ContractFreqs; f++ {
-			w.realp[f] = z[reBase+f*tin]
-			w.imagp[f] = z[imBase+f*tin]
+			copy(w.transReal[f*count:(f+1)*count], z[rePlane+f*tin+block:rePlane+f*tin+block+count])
+			copy(w.transImag[f*count:(f+1)*count], z[imPlane+f*tin+block:imPlane+f*tin+block+count])
 		}
-		w.imagp[0] = 0
-		fallbackInverseHermitian(w)
-		start := (df + 2) * Hop
-		iw := p.inverseWindow
-		for i := 0; i < ContractFreqs; i++ {
-			w.signal[start+2*i] += w.realp[i] * iw[2*i]
-			w.signal[start+2*i+1] += w.imagp[i] * iw[2*i+1]
+		for j := 0; j < count; j++ {
+			for f := 0; f < ContractFreqs; f++ {
+				w.realp[f] = w.transReal[f*count+j]
+				w.imagp[f] = w.transImag[f*count+j]
+			}
+			w.imagp[0] = 0
+			fallbackInverseHermitian(w)
+			start := (block + j + 2) * Hop
+			iw := p.inverseWindow
+			for i := 0; i < ContractFreqs; i++ {
+				w.signal[start+2*i] += w.realp[i] * iw[2*i]
+				w.signal[start+2*i+1] += w.imagp[i] * iw[2*i+1]
+			}
 		}
 	}
 	front := NFFT/2 + OuterPad
