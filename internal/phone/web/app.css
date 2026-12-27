@@ -587,6 +587,7 @@ body.focus.faded .focus-chrome:focus-visible { opacity: 1; pointer-events: auto;
   .chip input:checked + span { outline: 2px solid Highlight; outline-offset: -4px; }
   .code-cells:focus-within { outline: 2px solid Highlight; outline-offset: 4px; }
   .lyric-line, .lyric-line.past { opacity: 1; color: CanvasText; }
+  .lyric-line.active { outline: 2px solid CanvasText; outline-offset: 2px; }
   .lyric-line.active .glyph, .lyric-line.active .word-roman { background: none; -webkit-background-clip: border-box; background-clip: border-box; color: CanvasText; }
   /* Keep sung words legible in every contrast theme; the forced palette otherwise erases word progress. */
   .lyric-line.active .word.sung { background-color: Highlight; color: HighlightText; forced-color-adjust: none; }

@@ -425,10 +425,12 @@ async function main() {
         if (!past || !upcoming || !active || !sung || !sungGlyph) return false;
         const pastStyle = getComputedStyle(past);
         const upcomingStyle = getComputedStyle(upcoming);
+        const activeStyle = getComputedStyle(active);
         const sungStyle = getComputedStyle(sung);
         const glyphStyle = getComputedStyle(sungGlyph);
         if (pastStyle.opacity !== "1" || pastStyle.color !== canvasText) return false;
         if (upcomingStyle.opacity !== "1" || upcomingStyle.color !== canvasText) return false;
+        if (activeStyle.outlineColor !== canvasText || activeStyle.outlineWidth !== "2px" || activeStyle.outlineStyle !== "solid" || upcomingStyle.outlineStyle !== "none") return false;
         if (sungStyle.backgroundColor !== highlight) return false;
         if (glyphStyle.backgroundImage !== "none" || glyphStyle.color !== highlightText) return false;
         if (!glyphStyle.textDecorationLine.includes("underline")) return false;
