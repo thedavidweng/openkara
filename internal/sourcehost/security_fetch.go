@@ -9,6 +9,8 @@ import (
 	"net/url"
 	"strings"
 	"time"
+
+	"github.com/thedavidweng/openkara/internal/model"
 )
 
 const maxRedirectHops = 5
@@ -213,6 +215,32 @@ func validateHTTPHeader(headers http.Header, allowLoopback bool) error {
 	return nil
 }
 
+func validateResourceHeaders(headers map[string]string, allowLoopback bool) error {
+	seen := map[string]bool{}
+	for name, value := range headers {
+		lower := strings.ToLower(name)
+		if !validHeaderName(name) || seen[lower] || strings.ContainsAny(value, "\r\n\x00") {
+			return errors.New("request headers are invalid")
+		}
+		switch lower {
+		case "referer", "user-agent", "cookie":
+		default:
+			return errors.New("resource descriptor header is not allowed")
+		}
+		seen[lower] = true
+		if lower == "referer" {
+			u, err := url.Parse(value)
+			if err != nil || u.Host == "" || u.User != nil {
+				return errors.New("Referer must be an HTTPS URL without userinfo")
+			}
+			if u.Scheme != "https" && !(allowLoopback && u.Scheme == "http" && loopbackIPOrName(u.Hostname(), net.ParseIP(u.Hostname()))) {
+				return errors.New("Referer must be an HTTPS URL without userinfo")
+			}
+		}
+	}
+	return nil
+}
+
 // ValidateMediaRequest validates a media fetch URL and header map against the
 // plugin security policy. When enforceOrigins is true, the URL's exact origin
 // must appear in origins.
@@ -228,6 +256,27 @@ func ValidateMediaRequest(rawURL string, headers map[string]string, origins []st
 		return invalidResourceFetchError()
 	}
 	if err := validatePluginHeaders(headers); err != nil {
+		return invalidResourceFetchError()
+	}
+	return nil
+}
+
+// ValidateResourceRequest validates a resource descriptor URL and header map
+// against the plugin security policy and descriptor header allowlist (Referer,
+// User-Agent, Cookie). When enforceOrigins is true, the URL's exact origin must
+// appear in origins.
+func ValidateResourceRequest(rawURL string, headers map[string]string, origins []string, enforceOrigins, allowLoopback bool) error {
+	u, err := url.Parse(rawURL)
+	if err != nil {
+		return invalidResourceFetchError()
+	}
+	if err := validatePluginURL(u, allowLoopback); err != nil {
+		return invalidResourceFetchError()
+	}
+	if enforceOrigins && !originAllowed(rawURL, origins) {
+		return invalidResourceFetchError()
+	}
+	if err := validateResourceHeaders(headers, allowLoopback); err != nil {
 		return invalidResourceFetchError()
 	}
 	return nil
@@ -375,6 +424,63 @@ func (h *Host) MediaClient(sourceID string) (*http.Client, error) {
 		transport = newSecureTransport(func() bool { return allowLoopback })
 	}
 	return newSecureHTTPClient(transport, 0, origins, true, func() bool { return allowLoopback }), nil
+}
+
+func combinedOrigins(manifest model.SourceManifest) []string {
+	origins := append([]string(nil), manifest.ResourceOrigins...)
+	for _, origin := range manifest.MediaOrigins {
+		found := false
+		for _, existing := range origins {
+			if existing == origin {
+				found = true
+				break
+			}
+		}
+		if !found {
+			origins = append(origins, origin)
+		}
+	}
+	return origins
+}
+
+func (h *Host) resourceOriginsFor(sourceID string) ([]string, bool, error) {
+	h.mu.RLock()
+	stored, ok := h.state.Sources[sourceID]
+	allowLoopback := h.loopback
+	h.mu.RUnlock()
+	if !ok || stored.Active == nil {
+		return nil, false, invalidResourceFetchError()
+	}
+	if !stored.Enabled {
+		return nil, false, newProtocolError("source_disabled", "Source is disabled.")
+	}
+	return combinedOrigins(stored.Active.Manifest), allowLoopback, nil
+}
+
+// ResourceClient returns a hardened per-source HTTP client that enforces the
+// source's declared resource_origins and media_origins, public-IP dialing,
+// redirect validation, cross-origin credential stripping, and header restrictions.
+func (h *Host) ResourceClient(sourceID string) (*http.Client, error) {
+	origins, allowLoopback, err := h.resourceOriginsFor(sourceID)
+	if err != nil {
+		return nil, err
+	}
+	transport := h.mediaTransport
+	if transport == nil {
+		transport = newSecureTransport(func() bool { return allowLoopback })
+	}
+	return newSecureHTTPClient(transport, 0, origins, true, func() bool { return allowLoopback }), nil
+}
+
+// ValidateResourceRequest validates a resource descriptor URL and headers
+// against the installed source's declared resource_origins and media_origins
+// and descriptor header allowlist.
+func (h *Host) ValidateResourceRequest(sourceID, rawURL string, headers map[string]string) error {
+	origins, allowLoopback, err := h.resourceOriginsFor(sourceID)
+	if err != nil {
+		return err
+	}
+	return ValidateResourceRequest(rawURL, headers, origins, true, allowLoopback)
 }
 
 // ValidateMediaRequest validates a resolved media URL and headers against the

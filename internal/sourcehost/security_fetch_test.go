@@ -529,4 +529,143 @@ func TestHostSharesHardenedTransportAcrossHTTPAndMediaClient(t *testing.T) {
 	if rt.base != h.mediaTransport {
 		t.Fatal("mediaClient transport should share host.mediaTransport")
 	}
+
+	resourceClient, err := h.ResourceClient("plugin")
+	if err != nil {
+		t.Fatalf("ResourceClient: %v", err)
+	}
+	resRT, ok := resourceClient.Transport.(secureRoundTripper)
+	if !ok {
+		t.Fatalf("resourceClient.Transport = %T, want secureRoundTripper", resourceClient.Transport)
+	}
+	if resRT.base != h.mediaTransport {
+		t.Fatal("resourceClient transport should share host.mediaTransport")
+	}
+}
+
+func TestHostValidateResourceRequestAndClientPolicy(t *testing.T) {
+	h := newTestHostWithMediaSource(
+		t,
+		"plugin",
+		[]string{"https://api.example.com"},
+		[]string{"https://cdn.example.com"},
+		false,
+	)
+
+	// Both resource_origins and media_origins are permitted with allowlisted descriptor headers.
+	for _, rawURL := range []string{
+		"https://api.example.com/cover.png",
+		"https://cdn.example.com/cover.png",
+	} {
+		if err := h.ValidateResourceRequest("plugin", rawURL, map[string]string{
+			"Referer":    "https://api.example.com/track/1",
+			"User-Agent": "OpenKara/test",
+			"Cookie":     "session=abc",
+		}); err != nil {
+			t.Fatalf("expected valid resource request %q to pass, got %v", rawURL, err)
+		}
+	}
+
+	rejected := []struct {
+		name    string
+		url     string
+		headers map[string]string
+	}{
+		{"plain http public", "http://cdn.example.com/cover.png", nil},
+		{"loopback https", "https://127.0.0.1/cover.png", nil},
+		{"userinfo", "https://user:pass@cdn.example.com/cover.png", nil},
+		{"undeclared origin", "https://evil.example.com/cover.png", nil},
+		{"arbitrary custom header", "https://cdn.example.com/cover.png", map[string]string{"X-Marker": "1"}},
+		{"authorization header not allowlisted", "https://cdn.example.com/cover.png", map[string]string{"Authorization": "Bearer secret"}},
+		{"forbidden Sec header", "https://cdn.example.com/cover.png", map[string]string{"Sec-Test-Forbidden": "1"}},
+		{"non-https Referer", "https://cdn.example.com/cover.png", map[string]string{"Referer": "http://api.example.com/"}},
+		{"crlf header value", "https://cdn.example.com/cover.png", map[string]string{"User-Agent": "ok\r\nX-Injected: 1"}},
+		{"duplicate case-insensitive header", "https://cdn.example.com/cover.png", map[string]string{"Cookie": "a=1", "cookie": "b=2"}},
+	}
+	for _, tc := range rejected {
+		t.Run(tc.name, func(t *testing.T) {
+			if err := h.ValidateResourceRequest("plugin", tc.url, tc.headers); err == nil {
+				t.Fatalf("ValidateResourceRequest(%q, %v) succeeded, want error", tc.url, tc.headers)
+			}
+		})
+	}
+
+	// Disabled or unknown sources must fail closed.
+	if err := h.ValidateResourceRequest("unknown", "https://cdn.example.com/cover.png", nil); err == nil {
+		t.Fatal("expected unknown source ValidateResourceRequest to fail")
+	}
+	if _, err := h.ResourceClient("unknown"); err == nil {
+		t.Fatal("expected unknown source ResourceClient to fail")
+	}
+	h.mu.Lock()
+	s := h.state.Sources["plugin"]
+	s.Enabled = false
+	h.state.Sources["plugin"] = s
+	h.mu.Unlock()
+	if err := h.ValidateResourceRequest("plugin", "https://cdn.example.com/cover.png", nil); err == nil {
+		t.Fatal("expected disabled source ValidateResourceRequest to fail")
+	}
+	if _, err := h.ResourceClient("plugin"); err == nil {
+		t.Fatal("expected disabled source ResourceClient to fail")
+	}
+}
+
+func TestHostResourceClientBlocksUndeclaredRedirectsAndStripsCookies(t *testing.T) {
+	var undeclaredHits atomic.Int32
+	undeclared := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		undeclaredHits.Add(1)
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer undeclared.Close()
+
+	var cookieSeen atomic.Value
+	mediaServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		cookieSeen.Store(r.Header.Get("Cookie"))
+		_, _ = w.Write([]byte("media-cover"))
+	}))
+	defer mediaServer.Close()
+
+	resourceServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/redirect-undeclared":
+			http.Redirect(w, r, undeclared.URL+"/secret", http.StatusFound)
+		case "/redirect-media":
+			http.Redirect(w, r, mediaServer.URL+"/cover.png", http.StatusFound)
+		default:
+			_, _ = w.Write([]byte("resource-cover"))
+		}
+	}))
+	defer resourceServer.Close()
+
+	h := newTestHostWithMediaSource(
+		t,
+		"plugin",
+		[]string{resourceServer.URL},
+		[]string{mediaServer.URL},
+		true,
+	)
+	client, err := h.ResourceClient("plugin")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	req, _ := http.NewRequest(http.MethodGet, resourceServer.URL+"/redirect-undeclared", nil)
+	if res, err := client.Do(req); err == nil {
+		res.Body.Close()
+		t.Fatal("expected redirect to undeclared origin to fail")
+	}
+	if got := undeclaredHits.Load(); got != 0 {
+		t.Fatalf("undeclared server received %d hits, want 0", got)
+	}
+
+	req, _ = http.NewRequest(http.MethodGet, resourceServer.URL+"/redirect-media", nil)
+	req.Header.Set("Cookie", "session=secret")
+	res, err := client.Do(req)
+	if err != nil {
+		t.Fatalf("approved resource->media redirect failed: %v", err)
+	}
+	res.Body.Close()
+	if got, _ := cookieSeen.Load().(string); got != "" {
+		t.Fatalf("Cookie leaked across origins: %q", got)
+	}
 }

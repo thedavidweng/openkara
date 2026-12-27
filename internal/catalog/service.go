@@ -43,6 +43,14 @@ type MediaRequestValidator interface {
 	ValidateMediaRequest(sourceID, rawURL string, headers map[string]string) error
 }
 
+type ResourceClientProvider interface {
+	ResourceClient(sourceID string) (*http.Client, error)
+}
+
+type ResourceRequestValidator interface {
+	ValidateResourceRequest(sourceID, rawURL string, headers map[string]string) error
+}
+
 type sourceSessioner interface {
 	Session(context.Context, string) (model.StreamingSession, error)
 }
@@ -53,13 +61,14 @@ type TrackImporter interface {
 }
 
 type Options struct {
-	DataRoot    string
-	ArtworkRoot string
-	Source      SourceCaller
-	Host        SourceLister
-	MediaClient MediaClientProvider
-	Library     TrackImporter
-	Config      *config.Manager
+	DataRoot       string
+	ArtworkRoot    string
+	Source         SourceCaller
+	Host           SourceLister
+	MediaClient    MediaClientProvider
+	ResourceClient ResourceClientProvider
+	Library        TrackImporter
+	Config         *config.Manager
 	// OfflineRoot holds the downloaded songs and Credentials their keys.
 	OfflineRoot       string
 	Credentials       credentials.Store
@@ -81,6 +90,8 @@ type Service struct {
 	host               SourceLister
 	mediaClient        MediaClientProvider
 	mediaValidator     MediaRequestValidator
+	resourceClient     ResourceClientProvider
+	resourceValidator  ResourceRequestValidator
 	defaultMediaClient *http.Client
 	allowLoopbackHTTP  bool
 	library            TrackImporter
@@ -141,8 +152,27 @@ func New(opts Options) (*Service, error) {
 	} else if validator, ok := opts.Source.(MediaRequestValidator); ok {
 		mediaValidator = validator
 	}
+	resourceClient := opts.ResourceClient
+	if resourceClient == nil {
+		if provider, ok := opts.MediaClient.(ResourceClientProvider); ok {
+			resourceClient = provider
+		} else if provider, ok := opts.Host.(ResourceClientProvider); ok {
+			resourceClient = provider
+		} else if provider, ok := opts.Source.(ResourceClientProvider); ok {
+			resourceClient = provider
+		}
+	}
+	var resourceValidator ResourceRequestValidator
+	if validator, ok := resourceClient.(ResourceRequestValidator); ok {
+		resourceValidator = validator
+	} else if validator, ok := opts.Host.(ResourceRequestValidator); ok {
+		resourceValidator = validator
+	} else if validator, ok := opts.Source.(ResourceRequestValidator); ok {
+		resourceValidator = validator
+	}
 	s := &Service{
 		source: opts.Source, host: opts.Host, mediaClient: mediaClient, mediaValidator: mediaValidator,
+		resourceClient: resourceClient, resourceValidator: resourceValidator,
 		defaultMediaClient: sourcehost.NewMediaHTTPClient(nil, false, opts.AllowLoopbackHTTP),
 		allowLoopbackHTTP:  opts.AllowLoopbackHTTP,
 		library:            opts.Library,
@@ -153,6 +183,8 @@ func New(opts Options) (*Service, error) {
 	s.offline = offlineStore{root: opts.OfflineRoot, secrets: opts.Credentials, libraries: map[string]*offlineLibrary{}}
 	s.artwork = NewArtworkCache(opts.ArtworkRoot, 20000, artworkClient)
 	s.artwork.allowLoopback = opts.AllowLoopbackHTTP
+	s.artwork.resourceClient = resourceClient
+	s.artwork.resourceValidator = resourceValidator
 	return s, nil
 }
 
@@ -173,6 +205,13 @@ func (s *Service) mediaClientFor(sourceID string) (*http.Client, error) {
 func (s *Service) validateMediaRequest(sourceID, rawURL string, headers map[string]string) error {
 	if s.mediaValidator != nil {
 		return s.mediaValidator.ValidateMediaRequest(sourceID, rawURL, headers)
+	}
+	return sourcehost.ValidateMediaRequest(rawURL, headers, nil, false, s.allowLoopbackHTTP)
+}
+
+func (s *Service) validateResourceRequest(sourceID, rawURL string, headers map[string]string) error {
+	if s.resourceValidator != nil {
+		return s.resourceValidator.ValidateResourceRequest(sourceID, rawURL, headers)
 	}
 	return sourcehost.ValidateMediaRequest(rawURL, headers, nil, false, s.allowLoopbackHTTP)
 }
