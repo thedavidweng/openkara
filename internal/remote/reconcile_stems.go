@@ -47,14 +47,7 @@ func collectStemFiles(order []string) map[string]remoteStemFiles {
 			continue
 		}
 		ext := filename[dot+1:]
-		lowerExt := ext
-		for i := 0; i < len(ext); i++ {
-			if ext[i] >= 'A' && ext[i] <= 'Z' {
-				lowerExt = strings.ToLower(ext)
-				break
-			}
-		}
-		if !remoteAudioExtensions[lowerExt] {
+		if !remoteAudioExtensions[strings.ToLower(ext)] {
 			continue
 		}
 		stem := filename[:dot]
