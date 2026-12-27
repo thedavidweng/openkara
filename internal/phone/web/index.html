@@ -75,7 +75,7 @@
       </section>
 
       <section id="panel-queue" class="panel" aria-labelledby="panel-queue-heading" hidden>
-        <h1 id="panel-queue-heading" class="sr-only" data-i18n="phone.tab.queue">Queue</h1>
+        <h1 id="panel-queue-heading" class="sr-only" tabindex="-1" data-i18n="phone.tab.queue">Queue</h1>
         <section id="queue-now" class="now-card" hidden>
           <div class="now-card-row">
             <span class="art big" id="queue-art-box"><img id="queue-art" alt=""><i data-icon="note"></i></span>
@@ -89,7 +89,7 @@
           <div class="line"><i id="queue-fill"></i></div>
         </section>
         <section id="preparing" class="preparing" aria-labelledby="preparing-heading" hidden>
-          <h2 id="preparing-heading" class="panel-title" data-i18n="phone.preparing">Preparing</h2>
+          <h2 id="preparing-heading" class="panel-title" tabindex="-1" data-i18n="phone.preparing">Preparing</h2>
           <ul id="preparing-list" class="list"></ul>
         </section>
         <h2 class="panel-title" data-i18n="queue.upNext">Up Next</h2>
@@ -153,6 +153,8 @@
   </section>
 
   <div id="toast" role="status" class="toast"></div>
+  <div id="live-status" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></div>
+  <div id="live-alert" class="sr-only" role="alert" aria-live="assertive" aria-atomic="true"></div>
   <div id="scrim" class="scrim"></div>
 
   <section id="request-sheet" class="sheet" role="dialog" aria-modal="true" aria-labelledby="request-title" aria-hidden="true">
@@ -206,21 +208,21 @@
       <span data-i18n="player.key">Key</span>
       <button id="pitch-reset" class="round plain" type="button" data-icon="reset" data-i18n-aria-label="player.resetKey" aria-label="Reset key" hidden></button>
       <button id="pitch-down" class="round" type="button" data-icon="minus" data-i18n-aria-label="player.lowerKey" aria-label="Lower key"></button>
-      <strong id="pitch-value" role="status">0</strong>
+      <strong id="pitch-value">0</strong>
       <button id="pitch-up" class="round" type="button" data-icon="plus" data-i18n-aria-label="player.raiseKey" aria-label="Raise key"></button>
     </div>
     <div class="stepper-row">
       <span data-i18n="player.tempo">Tempo</span>
       <button id="tempo-reset" class="round plain" type="button" data-icon="reset" data-i18n-aria-label="player.resetTempo" aria-label="Reset tempo" hidden></button>
       <button id="tempo-down" class="round" type="button" data-icon="minus" data-i18n-aria-label="player.decreaseTempo" aria-label="Decrease tempo"></button>
-      <strong id="tempo-value" role="status">1.00×</strong>
+      <strong id="tempo-value">1.00×</strong>
       <button id="tempo-up" class="round" type="button" data-icon="plus" data-i18n-aria-label="player.increaseTempo" aria-label="Increase tempo"></button>
     </div>
     <div id="lyrics-offset" class="stepper-row">
       <span data-i18n="phone.lyricsOffset">Timing</span>
       <button id="offset-reset" class="round plain" type="button" data-icon="reset" data-i18n-aria-label="lyrics.offsetReset" aria-label="Reset lyric timing" hidden></button>
       <button id="offset-down" class="round" type="button" data-icon="minus" data-i18n-aria-label="lyrics.offsetDecrease" aria-label="Move lyrics earlier"></button>
-      <strong id="offset-value" role="status">0.0s</strong>
+      <strong id="offset-value">0.0s</strong>
       <button id="offset-up" class="round" type="button" data-icon="plus" data-i18n-aria-label="lyrics.offsetIncrease" aria-label="Move lyrics later"></button>
     </div>
   </section>

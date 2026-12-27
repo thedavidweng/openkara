@@ -47,8 +47,8 @@ button {
   cursor: pointer;
   transition: transform 160ms var(--press);
 }
-button:active:not(:disabled) { transform: scale(0.97); }
-button:disabled { opacity: 0.3; cursor: default; }
+button:active:not(:disabled):not([aria-disabled="true"]) { transform: scale(0.97); }
+button:disabled, button[aria-disabled="true"] { opacity: 0.3; cursor: default; }
 button:focus-visible, input:focus-visible, [tabindex="0"]:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 svg { display: block; width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 svg.solid { fill: currentColor; stroke: none; }
