@@ -1,17 +1,16 @@
 package separator
 
 import (
+	"bufio"
 	"encoding/binary"
 	"errors"
 	"io"
-	"math"
 	"os"
 	"path/filepath"
 
 	gxaudio "github.com/faide/goxiph/audio"
 	"github.com/faide/goxiph/vorbis"
 	"github.com/faide/goxiph/vorbiscomment"
-	audiodecode "github.com/thedavidweng/openkara/internal/audio"
 )
 
 func StemOutputPath(dir, stem string) string { return filepath.Join(dir, stem+".ogg") }
@@ -22,6 +21,7 @@ type stemSink struct {
 	file               *os.File
 	wavBytes           uint64
 	closed             bool
+	scratch            []byte
 }
 
 func newWAVSink(finalPath string, rate, channels int) *stemSink {
@@ -42,14 +42,19 @@ func (s *stemSink) open() error {
 	s.file = f
 	return writeWAVHeader(f, 0, s.rate, s.channels)
 }
-func writePCM16(w io.Writer, pcm []float32) error {
-	buf := make([]byte, 2*8192)
+func (s *stemSink) writePCM16(pcm []float32) error {
+	if cap(s.scratch) < 2*8192 {
+		s.scratch = make([]byte, 2*8192)
+	} else {
+		s.scratch = s.scratch[:2*8192]
+	}
+	buf := s.scratch
 	pos := 0
 	for _, v := range pcm {
 		binary.LittleEndian.PutUint16(buf[pos:pos+2], uint16(clamp16(v)))
 		pos += 2
 		if pos == len(buf) {
-			if _, err := w.Write(buf); err != nil {
+			if _, err := s.file.Write(buf); err != nil {
 				return err
 			}
 			pos = 0
@@ -58,7 +63,7 @@ func writePCM16(w io.Writer, pcm []float32) error {
 	if pos == 0 {
 		return nil
 	}
-	_, err := w.Write(buf[:pos])
+	_, err := s.file.Write(buf[:pos])
 	return err
 }
 func (s *stemSink) Write(p []float32) error {
@@ -74,35 +79,132 @@ func (s *stemSink) Write(p []float32) error {
 	if err := s.open(); err != nil {
 		return err
 	}
-	if err := writePCM16(s.file, p); err != nil {
+	if err := s.writePCM16(p); err != nil {
 		return err
 	}
 	s.wavBytes += uint64(len(p) * 2)
 	return nil
 }
-func planarPCM(pcm audiodecode.PCM) [][]float32 {
-	frames := pcm.Frames()
-	planar := make([][]float32, pcm.Channels)
-	for channel := range planar {
-		planar[channel] = make([]float32, frames)
+
+func wavDiscard(r io.Reader, n uint64) error {
+	_, err := io.CopyN(io.Discard, r, int64(n))
+	return err
+}
+
+func readWAVPCM16Planar(path string) (sampleRate, channels int, planar [][]float32, err error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return 0, 0, nil, err
 	}
-	for frame := 0; frame < frames; frame++ {
-		for channel := 0; channel < pcm.Channels; channel++ {
-			planar[channel][frame] = pcm.Samples[frame*pcm.Channels+channel]
+	defer f.Close()
+	r := bufio.NewReaderSize(f, 256*1024)
+	var riff [12]byte
+	if _, err := io.ReadFull(r, riff[:]); err != nil {
+		return 0, 0, nil, err
+	}
+	if string(riff[0:4]) != "RIFF" || string(riff[8:12]) != "WAVE" {
+		return 0, 0, nil, errors.New("wav: missing RIFF/WAVE header")
+	}
+	haveFormat := false
+	for {
+		var hdr [8]byte
+		if _, err := io.ReadFull(r, hdr[:]); err != nil {
+			return 0, 0, nil, errors.New("wav: missing data chunk")
+		}
+		size := uint64(binary.LittleEndian.Uint32(hdr[4:8]))
+		switch string(hdr[0:4]) {
+		case "fmt ":
+			if size < 16 {
+				return 0, 0, nil, errors.New("wav: short fmt chunk")
+			}
+			var format [16]byte
+			if _, err := io.ReadFull(r, format[:]); err != nil {
+				return 0, 0, nil, err
+			}
+			if binary.LittleEndian.Uint16(format[0:2]) != 1 || binary.LittleEndian.Uint16(format[14:16]) != 16 {
+				return 0, 0, nil, errors.New("wav: not 16-bit PCM")
+			}
+			channels = int(binary.LittleEndian.Uint16(format[2:4]))
+			sampleRate = int(binary.LittleEndian.Uint32(format[4:8]))
+			if channels <= 0 || sampleRate <= 0 {
+				return 0, 0, nil, errors.New("wav: invalid format")
+			}
+			haveFormat = true
+			if err := wavDiscard(r, size-16+(size&1)); err != nil {
+				return 0, 0, nil, err
+			}
+		case "data":
+			if !haveFormat {
+				return 0, 0, nil, errors.New("wav: data before fmt chunk")
+			}
+			frameSize := channels * 2
+			if size%uint64(frameSize) != 0 {
+				return 0, 0, nil, errors.New("wav: PCM data is not frame-aligned")
+			}
+			frames64 := size / uint64(frameSize)
+			if frames64 > uint64(int(^uint(0)>>1)) {
+				return 0, 0, nil, errors.New("wav: PCM data is too large")
+			}
+			frames := int(frames64)
+			planar = make([][]float32, channels)
+			for channel := range planar {
+				planar[channel] = make([]float32, frames)
+			}
+			chunkSize := 64 * 1024
+			chunkSize -= chunkSize % frameSize
+			if chunkSize == 0 {
+				chunkSize = frameSize
+			}
+			buf := make([]byte, chunkSize)
+			remaining := size
+			frameBase := 0
+			for remaining > 0 {
+				n := len(buf)
+				if remaining < uint64(n) {
+					n = int(remaining)
+				}
+				if _, err := io.ReadFull(r, buf[:n]); err != nil {
+					return 0, 0, nil, err
+				}
+				framesIn := n / frameSize
+				if channels == Channels {
+					left, right := planar[0], planar[1]
+					for frame := 0; frame < framesIn; frame++ {
+						base := frame * frameSize
+						dst := frameBase + frame
+						left[dst] = float32(int16(binary.LittleEndian.Uint16(buf[base:]))) / (1 << 15)
+						right[dst] = float32(int16(binary.LittleEndian.Uint16(buf[base+2:]))) / (1 << 15)
+					}
+				} else {
+					for frame := 0; frame < framesIn; frame++ {
+						base := frame * frameSize
+						dst := frameBase + frame
+						for channel := 0; channel < channels; channel++ {
+							planar[channel][dst] = float32(int16(binary.LittleEndian.Uint16(buf[base+channel*2:]))) / (1 << 15)
+						}
+					}
+				}
+				frameBase += framesIn
+				remaining -= uint64(n)
+			}
+			return sampleRate, channels, planar, nil
+		default:
+			if err := wavDiscard(r, size+(size&1)); err != nil {
+				return 0, 0, nil, err
+			}
 		}
 	}
-	return planar
 }
 
 // encodeOggFromWAV transcodes the streaming PCM16 scratch file to the final
 // Vorbis artifact. The encoder is whole-stream/two-pass; keeping the scratch
 // file avoids holding every stem in memory while inference is still running.
 func encodeOggFromWAV(wavPath, outPath string) error {
-	pcm, err := audiodecode.DecodeFile(wavPath)
+	sampleRate, channels, planar, err := readWAVPCM16Planar(wavPath)
 	if err != nil {
 		return err
 	}
-	encoder, err := vorbis.NewEncoder(gxaudio.Format{SampleRate: pcm.SampleRate, Channels: pcm.Channels}, vorbiscomment.Tags{}, vorbis.EncoderOptions{Quality: 9})
+	encoder, err := vorbis.NewEncoder(gxaudio.Format{SampleRate: sampleRate, Channels: channels}, vorbiscomment.Tags{}, vorbis.EncoderOptions{Quality: 9})
 	if err != nil {
 		return err
 	}
@@ -112,15 +214,23 @@ func encodeOggFromWAV(wavPath, outPath string) error {
 	if err != nil {
 		return err
 	}
-	encodeErr := encoder.Encode(out, planarPCM(pcm), 1)
-	var syncErr error
+	buffered := bufio.NewWriterSize(out, 256*1024)
+	encodeErr := encoder.Encode(buffered, planar, 1)
+	var flushErr, syncErr error
 	if encodeErr == nil {
+		flushErr = buffered.Flush()
+	}
+	if encodeErr == nil && flushErr == nil {
 		syncErr = out.Sync()
 	}
 	closeErr := out.Close()
 	if encodeErr != nil {
 		_ = os.Remove(encodeTmp)
 		return encodeErr
+	}
+	if flushErr != nil {
+		_ = os.Remove(encodeTmp)
+		return flushErr
 	}
 	if syncErr != nil {
 		_ = os.Remove(encodeTmp)
@@ -200,5 +310,9 @@ func clamp16(x float32) int16 {
 	} else if x < -1 {
 		x = -1
 	}
-	return int16(math.Round(float64(x) * 32767))
+	y := x * 32767
+	if y < 0 {
+		return int16(y - 0.5)
+	}
+	return int16(y + 0.5)
 }

@@ -101,14 +101,20 @@ func (r *OlaRing) AddChunk(chunkStartFrame, chunkFrameCount int, stemSamples, wi
 		}
 		r.windowSqPtr = unsafe.Pointer(unsafe.SliceData(window))
 	}
-	for frame := 0; frame < chunkFrameCount; frame++ {
-		w2 := r.windowSq[frame]
-		ringFrame := ringOffset + frame
-		r.norm[ringFrame] += w2
+	if chunkFrameCount > 0 {
+		_ = r.windowSq[chunkFrameCount-1]
+		_ = r.norm[ringOffset+chunkFrameCount-1]
+		_ = r.accum[(ringOffset+chunkFrameCount)*2-1]
+	}
+	windowSq := r.windowSq[:chunkFrameCount]
+	norm := r.norm[ringOffset : ringOffset+chunkFrameCount]
+	accum := r.accum[ringOffset*2 : (ringOffset+chunkFrameCount)*2]
+	stemSamples = stemSamples[:chunkFrameCount*2]
+	for frame, w2 := range windowSq {
+		norm[frame] += w2
 		sampleBase := frame * 2
-		ringBase := ringFrame * 2
-		r.accum[ringBase] += stemSamples[sampleBase] * w2
-		r.accum[ringBase+1] += stemSamples[sampleBase+1] * w2
+		accum[sampleBase] += stemSamples[sampleBase] * w2
+		accum[sampleBase+1] += stemSamples[sampleBase+1] * w2
 	}
 
 	return nil
@@ -129,24 +135,35 @@ func (r *OlaRing) FlushFinalized(safeThroughFrame int, sink func([]float32) erro
 		_ = r.staging[needed-1]
 	}
 	out := 0
-	for frame := r.flushedFrame; frame < flushEnd; frame++ {
-		ringFrame := frame - r.baseFrame
-		norm := float32(0)
-		ringBase := 0
-		valid := ringFrame >= 0 && ringFrame < r.chunkSize
-		if valid {
-			norm = r.norm[ringFrame]
-			ringBase = ringFrame * 2
-		}
-		if valid && norm > 1e-8 {
-			r.staging[out] = r.accum[ringBase] / norm
-			r.staging[out+1] = r.accum[ringBase+1] / norm
-		} else {
-			r.staging[out] = 0
-			r.staging[out+1] = 0
-		}
-		out += 2
+	validStart := min(max(r.flushedFrame, r.baseFrame), flushEnd)
+	validEnd := min(flushEnd, r.baseFrame+r.chunkSize)
+	if validEnd < validStart {
+		validEnd = validStart
 	}
+	leading := validStart - r.flushedFrame
+	clear(r.staging[:leading*r.channels])
+	out += leading * r.channels
+	validCount := validEnd - validStart
+	if validCount > 0 {
+		ringOffset := validStart - r.baseFrame
+		norm := r.norm[ringOffset : ringOffset+validCount]
+		accum := r.accum[ringOffset*2 : (ringOffset+validCount)*2]
+		staging := r.staging[out : out+validCount*2]
+		_ = accum[len(staging)-1]
+		for frame, n := range norm {
+			sampleBase := frame * 2
+			if n > 1e-8 {
+				invNorm := 1 / n
+				staging[sampleBase] = accum[sampleBase] * invNorm
+				staging[sampleBase+1] = accum[sampleBase+1] * invNorm
+			} else {
+				staging[sampleBase] = 0
+				staging[sampleBase+1] = 0
+			}
+		}
+		out += validCount * 2
+	}
+	clear(r.staging[out:needed])
 	if err := sink(r.staging); err != nil {
 		return err
 	}

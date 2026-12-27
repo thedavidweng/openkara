@@ -344,8 +344,18 @@ func separatePCM(ctx context.Context, backend InferenceBackend, input PCM, mode 
 			return err
 		}
 	}
-	for _, w := range writers {
-		if err := w.Close(); err != nil {
+	closeErrs := make([]error, len(writers))
+	var closeWG sync.WaitGroup
+	for i, w := range writers {
+		closeWG.Add(1)
+		go func() {
+			defer closeWG.Done()
+			closeErrs[i] = w.Close()
+		}()
+	}
+	closeWG.Wait()
+	for _, err := range closeErrs {
+		if err != nil {
 			return err
 		}
 	}
