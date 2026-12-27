@@ -24,7 +24,10 @@ func appendMediaReference(out []mediaReference, seen map[string]bool, songID str
 	if !value.Valid {
 		return out
 	}
-	p := strings.ReplaceAll(value.String, "\\", "/")
+	p := value.String
+	if strings.IndexByte(p, '\\') >= 0 {
+		p = strings.ReplaceAll(p, "\\", "/")
+	}
 	for _, prefix := range []string{"media/", "media-g/", "stems/", "artwork/"} {
 		if strings.HasPrefix(p, prefix) && !seen[p] {
 			seen[p] = true
@@ -35,12 +38,12 @@ func appendMediaReference(out []mediaReference, seen map[string]bool, songID str
 }
 
 func scanMediaReferences(rows *sql.Rows, out []mediaReference, seen map[string]bool, columns int) ([]mediaReference, error) {
+	values := make([]sql.NullString, columns)
+	dest := make([]any, columns)
+	for i := range values {
+		dest[i] = &values[i]
+	}
 	for rows.Next() {
-		values := make([]sql.NullString, columns)
-		dest := make([]any, columns)
-		for i := range values {
-			dest[i] = &values[i]
-		}
 		if err := rows.Scan(dest...); err != nil {
 			return nil, err
 		}

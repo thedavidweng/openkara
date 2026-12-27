@@ -48,28 +48,10 @@ type cacheEntry struct {
 	Ranges       [][2]uint64 `json:"ranges"`
 	LastAccessMS int64       `json:"last_access_ms"`
 }
+
 type cacheIndex struct {
 	Entries map[string]*cacheEntry `json:"entries"`
 	Pins    map[string]bool        `json:"pins"`
-}
-
-type memBlockKey struct {
-	entryKey   string
-	blockStart uint64
-}
-
-type memBlock struct {
-	data []byte
-	elem *list.Element
-}
-
-type pooledCacheFile struct {
-	key       string
-	file      *os.File
-	refs      int
-	idleElem  *list.Element
-	evicted   bool
-	transient bool
 }
 
 type cacheFlight struct {
@@ -150,13 +132,18 @@ func NewMediaCache(dir string, limit uint64) *MediaCache {
 	}
 	return c
 }
+
 func cacheKey(libraryID, relativePath, revision string, size uint64) string {
 	sum := sha256.Sum256([]byte(fmt.Sprintf("%s\x00%s\x00%s\x00%d", libraryID, relativePath, revision, size)))
 	return hex.EncodeToString(sum[:])
 }
+
 func pinKey(libraryID, relativePath string) string { return libraryID + "\x00" + relativePath }
-func (c *MediaCache) indexPath() string            { return filepath.Join(c.dir, "index.json") }
-func (c *MediaCache) dataPath(key string) string   { return filepath.Join(c.dir, key+".cache") }
+
+func (c *MediaCache) indexPath() string { return filepath.Join(c.dir, "index.json") }
+
+func (c *MediaCache) dataPath(key string) string { return filepath.Join(c.dir, key+".cache") }
+
 func (c *MediaCache) saveLocked() error {
 	data, err := json.Marshal(c.index)
 	if err != nil {
@@ -232,6 +219,7 @@ func normalizeRanges(input [][2]uint64) [][2]uint64 {
 	}
 	return out
 }
+
 func rangeCovered(ranges [][2]uint64, offset, length uint64) bool {
 	end := offset + length
 	for _, r := range ranges {
@@ -247,245 +235,9 @@ func rangeCovered(ranges [][2]uint64, offset, length uint64) bool {
 	}
 	return length == 0
 }
+
 func (c *MediaCache) pinnedLocked(entry *cacheEntry) bool {
 	return entry != nil && c.index.Pins[pinKey(entry.LibraryID, entry.RelativePath)]
-}
-func (c *MediaCache) ensureFile(entry *cacheEntry) (*os.File, error) {
-	if err := os.MkdirAll(c.dir, 0o755); err != nil {
-		return nil, err
-	}
-	file, err := os.OpenFile(c.dataPath(entry.Key), os.O_RDWR|os.O_CREATE, 0o600)
-	if err != nil {
-		return nil, err
-	}
-	info, statErr := file.Stat()
-	if statErr == nil && entry.Size != 0 && uint64(info.Size()) != entry.Size {
-		statErr = file.Truncate(int64(entry.Size))
-	}
-	if statErr != nil {
-		_ = file.Close()
-		return nil, statErr
-	}
-	return file, nil
-}
-func (c *MediaCache) evictFilePoolLocked() {
-	for len(c.fdPool) > pooledFileLimit {
-		elem := c.fdIdle.Back()
-		if elem == nil {
-			return
-		}
-		key, _ := elem.Value.(string)
-		pf := c.fdPool[key]
-		if pf == nil || pf.idleElem != elem || pf.refs != 0 {
-			c.fdIdle.Remove(elem)
-			continue
-		}
-		c.closePooledFileLocked(pf)
-	}
-}
-
-func (c *MediaCache) closePooledFileLocked(pf *pooledCacheFile) {
-	if pf.idleElem != nil {
-		c.fdIdle.Remove(pf.idleElem)
-		pf.idleElem = nil
-	}
-	if pf.refs == 0 {
-		delete(c.fdPool, pf.key)
-		_ = pf.file.Close()
-		return
-	}
-	pf.evicted = true
-}
-
-func (c *MediaCache) acquireFileLocked(entry *cacheEntry) (*pooledCacheFile, error) {
-	if pf := c.fdPool[entry.Key]; pf != nil {
-		if !pf.evicted {
-			pf.refs++
-			if pf.idleElem != nil {
-				c.fdIdle.Remove(pf.idleElem)
-				pf.idleElem = nil
-			}
-			return pf, nil
-		}
-		file, err := c.ensureFile(entry)
-		if err != nil {
-			return nil, err
-		}
-		return &pooledCacheFile{key: entry.Key, file: file, refs: 1, transient: true}, nil
-	}
-	file, err := c.ensureFile(entry)
-	if err != nil {
-		return nil, err
-	}
-	c.evictFilePoolLocked()
-	if len(c.fdPool) >= pooledFileLimit {
-		return &pooledCacheFile{key: entry.Key, file: file, refs: 1, transient: true}, nil
-	}
-	pf := &pooledCacheFile{key: entry.Key, file: file, refs: 1}
-	c.fdPool[entry.Key] = pf
-	return pf, nil
-}
-
-func (c *MediaCache) releasePooledFile(pf *pooledCacheFile) {
-	if pf.transient {
-		_ = pf.file.Close()
-		return
-	}
-	c.mu.Lock()
-	pf.refs--
-	if pf.refs == 0 {
-		if pf.evicted {
-			delete(c.fdPool, pf.key)
-			_ = pf.file.Close()
-		} else if pf.idleElem == nil {
-			pf.idleElem = c.fdIdle.PushFront(pf.key)
-			c.evictFilePoolLocked()
-		}
-	}
-	c.mu.Unlock()
-}
-
-func (c *MediaCache) evictFileLocked(key string) {
-	if pf := c.fdPool[key]; pf != nil {
-		c.closePooledFileLocked(pf)
-	}
-}
-
-func (c *MediaCache) closeAllFilesLocked() {
-	files := make([]*pooledCacheFile, 0, len(c.fdPool))
-	for _, pf := range c.fdPool {
-		files = append(files, pf)
-	}
-	for _, pf := range files {
-		c.closePooledFileLocked(pf)
-	}
-}
-
-func (c *MediaCache) putMemBlock(key memBlockKey, data []byte) {
-	if len(data) == 0 {
-		return
-	}
-	data = append([]byte(nil), data...)
-	c.memMu.Lock()
-	if block := c.memBlocks[key]; block != nil {
-		c.memBytes -= min(c.memBytes, uint64(len(block.data)))
-		c.memBytes += uint64(len(data))
-		block.data = data
-		c.memLRU.MoveToFront(block.elem)
-	} else {
-		elem := c.memLRU.PushFront(key)
-		c.memBlocks[key] = &memBlock{data: data, elem: elem}
-		c.memBytes += uint64(len(data))
-	}
-	for c.memBytes > memoryCacheBytesLimit && c.memLRU.Len() != 0 {
-		elem := c.memLRU.Back()
-		oldKey, _ := elem.Value.(memBlockKey)
-		old := c.memBlocks[oldKey]
-		if old != nil {
-			c.memBytes -= min(c.memBytes, uint64(len(old.data)))
-			delete(c.memBlocks, oldKey)
-		}
-		c.memLRU.Remove(elem)
-	}
-	c.memMu.Unlock()
-}
-
-func (c *MediaCache) removeMemBlocksForEntry(entryKey string) {
-	c.memMu.Lock()
-	for key, block := range c.memBlocks {
-		if key.entryKey == entryKey {
-			c.memBytes -= min(c.memBytes, uint64(len(block.data)))
-			c.memLRU.Remove(block.elem)
-			delete(c.memBlocks, key)
-		}
-	}
-	c.memMu.Unlock()
-}
-
-func (c *MediaCache) readMemBlocks(key string, offset, length, size uint64) ([]byte, bool) {
-	if length == 0 {
-		return []byte{}, true
-	}
-	out := make([]byte, int(length))
-	end := offset + length
-	c.memMu.Lock()
-	defer c.memMu.Unlock()
-	for pos := offset; pos < end; {
-		blockStart := pos / cacheBlock * cacheBlock
-		blockEnd := blockStart + cacheBlock
-		if size != 0 && blockEnd > size {
-			blockEnd = size
-		}
-		copyEnd := min(end, blockEnd)
-		if copyEnd <= pos {
-			return nil, false
-		}
-		block := c.memBlocks[memBlockKey{entryKey: key, blockStart: blockStart}]
-		if block == nil {
-			return nil, false
-		}
-		inside := pos - blockStart
-		need := copyEnd - pos
-		if uint64(len(block.data)) < inside+need {
-			return nil, false
-		}
-		copy(out[int(pos-offset):int(copyEnd-offset)], block.data[int(inside):int(inside+need)])
-		c.memLRU.MoveToFront(block.elem)
-		pos = copyEnd
-	}
-	return out, true
-}
-
-func (c *MediaCache) touchEntry(key string) {
-	if !c.mu.TryLock() {
-		return
-	}
-	if entry := c.index.Entries[key]; entry != nil {
-		entry.LastAccessMS = time.Now().UnixMilli()
-	}
-	c.mu.Unlock()
-}
-
-func (c *MediaCache) readDiskBlocks(key string, offset, length uint64) ([]byte, bool, error) {
-	c.mu.Lock()
-	entry := c.index.Entries[key]
-	if entry == nil || !rangeCovered(entry.Ranges, offset, length) {
-		c.mu.Unlock()
-		return nil, false, nil
-	}
-	readStart := offset
-	readEnd := offset + length
-	spanStart := offset / cacheBlock * cacheBlock
-	spanEnd := (readEnd + cacheBlock - 1) / cacheBlock * cacheBlock
-	if entry.Size != 0 && spanEnd > entry.Size {
-		spanEnd = entry.Size
-	}
-	aligned := spanEnd > spanStart && rangeCovered(entry.Ranges, spanStart, spanEnd-spanStart)
-	if aligned {
-		readStart, readEnd = spanStart, spanEnd
-	}
-	pf, err := c.acquireFileLocked(entry)
-	c.mu.Unlock()
-	if err != nil {
-		return nil, true, err
-	}
-	data := make([]byte, int(readEnd-readStart))
-	n, readErr := pf.file.ReadAt(data, int64(readStart))
-	c.releasePooledFile(pf)
-	if readErr != nil && !(errors.Is(readErr, io.EOF) && n == len(data)) {
-		return nil, true, readErr
-	}
-	if n != len(data) {
-		return nil, true, io.ErrUnexpectedEOF
-	}
-	if aligned {
-		for blockStart := spanStart; blockStart < spanEnd; blockStart += cacheBlock {
-			blockEnd := min(blockStart+cacheBlock, spanEnd)
-			c.putMemBlock(memBlockKey{entryKey: key, blockStart: blockStart}, data[int(blockStart-spanStart):int(blockEnd-spanStart)])
-		}
-	}
-	c.touchEntry(key)
-	return data[int(offset-readStart):int(offset-readStart+length)], true, nil
 }
 
 func blockEnd(blockStart, size uint64) uint64 {
@@ -568,11 +320,12 @@ func (c *MediaCache) awaitFlight(ctx context.Context, flight *cacheFlight) error
 	}
 }
 
-func (c *MediaCache) awaitFlightData(ctx context.Context, flight *cacheFlight, offset, length uint64) ([]byte, bool, error) {
+func (c *MediaCache) awaitFlightDataInto(ctx context.Context, flight *cacheFlight, offset uint64, dst []byte) (int, bool, error) {
+	length := uint64(len(dst))
 	needEnd := offset + length
 	if flight.start > offset || needEnd > flight.end {
 		err := c.awaitFlight(ctx, flight)
-		return nil, false, err
+		return 0, false, err
 	}
 	stop := context.AfterFunc(ctx, func() {
 		flight.mu.Lock()
@@ -589,28 +342,27 @@ func (c *MediaCache) awaitFlightData(ctx context.Context, flight *cacheFlight, o
 	finished := flight.finished
 	flightErr := flight.err
 	enough := flight.written >= need && (!finished || flightErr == nil)
-	var data []byte
 	if enough {
 		start := offset - flight.start
-		data = append([]byte(nil), flight.buf[int(start):int(start+length)]...)
+		copy(dst, flight.buf[int(start):int(start+length)])
 	}
 	flight.mu.Unlock()
 
 	if enough {
 		c.releaseFlight(flight, true)
-		return data, true, nil
+		return len(dst), true, nil
 	}
 	c.releaseFlight(flight, false)
 	if !finished {
 		if err := ctx.Err(); err != nil {
-			return nil, false, err
+			return 0, false, err
 		}
-		return nil, false, nil
+		return 0, false, nil
 	}
 	if flightErr != nil {
-		return nil, false, flightErr
+		return 0, false, flightErr
 	}
-	return nil, false, nil
+	return 0, false, nil
 }
 
 func (c *MediaCache) storeFetchedRange(flight *cacheFlight, libraryID, relativePath, revision string, expectedSize uint64, chunk []byte) error {
@@ -765,9 +517,9 @@ func (c *MediaCache) waitForDemand(ctx context.Context) error {
 	return ctx.Err()
 }
 
-func (c *MediaCache) ensureRangeMode(ctx context.Context, provider Store, libraryID, relativePath, revision string, expectedSize uint64, key string, offset, length uint64, demand, lowPriority, progressive bool) ([]byte, bool, error) {
+func (c *MediaCache) ensureRangeMode(ctx context.Context, provider Store, libraryID, relativePath, revision string, expectedSize uint64, key string, offset, length uint64, demand, lowPriority, progressive bool, dst []byte) (int, bool, error) {
 	if length == 0 {
-		return nil, false, nil
+		return 0, false, nil
 	}
 	start := rangeStart(offset)
 	end := (offset + length + cacheBlock - 1) / cacheBlock * cacheBlock
@@ -777,17 +529,17 @@ func (c *MediaCache) ensureRangeMode(ctx context.Context, provider Store, librar
 	politeWaited := false
 	for {
 		if err := ctx.Err(); err != nil {
-			return nil, false, err
+			return 0, false, err
 		}
 		c.mu.Lock()
 		if c.closed {
 			c.mu.Unlock()
-			return nil, false, os.ErrClosed
+			return 0, false, os.ErrClosed
 		}
 		entry := c.index.Entries[key]
 		if entry != nil && rangeCovered(entry.Ranges, start, end-start) {
 			c.mu.Unlock()
-			return nil, false, nil
+			return 0, false, nil
 		}
 		yieldNew := lowPriority && !politeWaited && c.activeDemand.Load() > 0
 		flight, created, yield := c.planFetchLocked(key, entry, start, end, expectedSize, yieldNew)
@@ -799,7 +551,7 @@ func (c *MediaCache) ensureRangeMode(ctx context.Context, provider Store, librar
 		if yield {
 			politeWaited = true
 			if err := c.waitForDemand(ctx); err != nil {
-				return nil, false, err
+				return 0, false, err
 			}
 			continue
 		}
@@ -809,11 +561,11 @@ func (c *MediaCache) ensureRangeMode(ctx context.Context, provider Store, librar
 		if created {
 			go c.runFlight(flight, provider, libraryID, relativePath, revision, expectedSize)
 		}
-		var data []byte
+		var n int
 		var early bool
 		var err error
 		if progressive {
-			data, early, err = c.awaitFlightData(ctx, flight, offset, length)
+			n, early, err = c.awaitFlightDataInto(ctx, flight, offset, dst)
 		} else {
 			err = c.awaitFlight(ctx, flight)
 		}
@@ -824,10 +576,10 @@ func (c *MediaCache) ensureRangeMode(ctx context.Context, provider Store, librar
 			if ctx.Err() == nil && flight.ctx.Err() != nil {
 				continue
 			}
-			return nil, false, err
+			return 0, false, err
 		}
 		if early {
-			return data, true, nil
+			return n, true, nil
 		}
 	}
 }
@@ -838,41 +590,73 @@ func (c *MediaCache) Read(ctx context.Context, provider Store, libraryID, relati
 	return c.read(ctx, provider, libraryID, relativePath, revision, expectedSize, offset, length, false)
 }
 
+func (c *MediaCache) effectiveSize(key string, expectedSize uint64) uint64 {
+	if expectedSize != 0 {
+		return expectedSize
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if entry := c.index.Entries[key]; entry != nil {
+		return entry.Size
+	}
+	return 0
+}
+
 func (c *MediaCache) read(ctx context.Context, provider Store, libraryID, relativePath, revision string, expectedSize uint64, offset, length uint64, lowPriority bool) ([]byte, error) {
 	if length == 0 {
 		return []byte{}, nil
 	}
 	key := cacheKey(libraryID, relativePath, revision, expectedSize)
-	for {
-		effectiveSize := expectedSize
-		c.mu.Lock()
-		entry := c.index.Entries[key]
-		if entry != nil && effectiveSize == 0 {
-			effectiveSize = entry.Size
+	effectiveSize := c.effectiveSize(key, expectedSize)
+	if effectiveSize != 0 {
+		if offset >= effectiveSize {
+			return []byte{}, io.EOF
 		}
-		c.mu.Unlock()
+		length = min(length, effectiveSize-offset)
+	}
+	data := make([]byte, int(length))
+	n, err := c.readInto(ctx, provider, libraryID, relativePath, revision, expectedSize, key, offset, length, lowPriority, data)
+	if err != nil {
+		if errors.Is(err, io.EOF) && n == 0 {
+			return data[:0], err
+		}
+		return nil, err
+	}
+	return data[:n], nil
+}
+
+func (c *MediaCache) readInto(ctx context.Context, provider Store, libraryID, relativePath, revision string, expectedSize uint64, key string, offset, length uint64, lowPriority bool, dst []byte) (int, error) {
+	if length == 0 {
+		return 0, nil
+	}
+	if uint64(len(dst)) < length {
+		length = uint64(len(dst))
+	}
+	for {
+		effectiveSize := c.effectiveSize(key, expectedSize)
 		readLength := length
 		if effectiveSize != 0 {
 			if offset >= effectiveSize {
-				return []byte{}, io.EOF
+				return 0, io.EOF
 			}
 			readLength = min(readLength, effectiveSize-offset)
 		}
-		if data, ok := c.readMemBlocks(key, offset, readLength, effectiveSize); ok {
+		out := dst[:int(readLength)]
+		if c.readMemBlocksInto(key, offset, effectiveSize, out) {
 			c.touchEntry(key)
-			return data, nil
+			return len(out), nil
 		}
-		if data, hit, err := c.readDiskBlocks(key, offset, readLength); err != nil {
-			return nil, err
+		if hit, err := c.readDiskBlocksInto(key, offset, out); err != nil {
+			return 0, err
 		} else if hit {
-			return data, nil
+			return len(out), nil
 		}
-		data, early, err := c.ensureRangeMode(ctx, provider, libraryID, relativePath, revision, effectiveSize, key, offset, readLength, !lowPriority, lowPriority, true)
+		n, early, err := c.ensureRangeMode(ctx, provider, libraryID, relativePath, revision, effectiveSize, key, offset, readLength, !lowPriority, lowPriority, true, out)
 		if err != nil {
-			return nil, err
+			return 0, err
 		}
 		if early {
-			return data, nil
+			return n, nil
 		}
 	}
 }
@@ -882,7 +666,7 @@ func (c *MediaCache) prefetchRangeMode(ctx context.Context, provider Store, libr
 		return nil
 	}
 	key := cacheKey(libraryID, relativePath, revision, size)
-	_, _, err := c.ensureRangeMode(ctx, provider, libraryID, relativePath, revision, size, key, start, end-start, false, lowPriority, false)
+	_, _, err := c.ensureRangeMode(ctx, provider, libraryID, relativePath, revision, size, key, start, end-start, false, lowPriority, false, nil)
 	return err
 }
 
@@ -904,12 +688,15 @@ func (c *MediaCache) setPinned(ctx context.Context, libraryID, relativePath stri
 	}
 	return err
 }
+
 func (c *MediaCache) Pin(ctx context.Context, libraryID, relativePath string) error {
 	return c.setPinned(ctx, libraryID, relativePath, true)
 }
+
 func (c *MediaCache) Unpin(ctx context.Context, libraryID, relativePath string) error {
 	return c.setPinned(ctx, libraryID, relativePath, false)
 }
+
 func (c *MediaCache) SetLimit(bytes uint64) {
 	if bytes == 0 {
 		bytes = DefaultCacheBytesLimit
@@ -919,6 +706,7 @@ func (c *MediaCache) SetLimit(bytes uint64) {
 	c.limit = bytes
 	c.evictLocked()
 }
+
 func (c *MediaCache) Stats(ctx context.Context) (model.RemoteCacheStats, error) {
 	if err := ctx.Err(); err != nil {
 		return model.RemoteCacheStats{}, err
@@ -934,6 +722,7 @@ func (c *MediaCache) Stats(ctx context.Context) (model.RemoteCacheStats, error) 
 	}
 	return stats, nil
 }
+
 func (c *MediaCache) removeEntryLocked(key string) {
 	if entry := c.index.Entries[key]; entry != nil {
 		c.evictFileLocked(key)
@@ -978,6 +767,7 @@ func (c *MediaCache) evictLocked() {
 		_ = c.flushIndexLocked()
 	}
 }
+
 func (c *MediaCache) Clear(ctx context.Context) error {
 	if err := ctx.Err(); err != nil {
 		return err
@@ -994,377 +784,6 @@ func (c *MediaCache) Clear(ctx context.Context) error {
 
 func isImmutableMediaPath(relPath string) bool {
 	return strings.HasPrefix(relPath, "media/") || strings.HasPrefix(relPath, "media-g/") || strings.HasPrefix(relPath, "stems/") || strings.HasPrefix(relPath, "artwork/")
-}
-
-func (c *MediaCache) newRangeReader(ctx context.Context, provider Store, libraryID, relPath, revision string, size uint64, lowPriority bool) *RangeReader {
-	prefetchCtx, prefetchCancel := context.WithCancel(ctx)
-	return &RangeReader{ctx: ctx, cache: c, provider: provider, libraryID: libraryID, relativePath: relPath, revision: revision, size: size, lowPriority: lowPriority, prefetchCtx: prefetchCtx, prefetchCancel: prefetchCancel}
-}
-
-func (c *MediaCache) backfillCachedRevision(libraryID, relPath, revision string, size uint64) {
-	if !isImmutableMediaPath(relPath) {
-		return
-	}
-	key := cacheKey(libraryID, relPath, revision, size)
-	c.mu.Lock()
-	if entry := c.index.Entries[key]; entry != nil && entry.Revision == "" {
-		entry.Revision = revision
-		c.markIndexDirtyLocked()
-	}
-	c.mu.Unlock()
-}
-
-func (c *MediaCache) openRangeReaderForPriority(ctx context.Context, provider Store, libraryID, relPath string, expectedSize uint64, lowPriority bool) (*RangeReader, error) {
-	if isImmutableMediaPath(relPath) {
-		c.mu.Lock()
-		var best *cacheEntry
-		for _, entry := range c.index.Entries {
-			if entry.LibraryID != libraryID || entry.RelativePath != relPath || entry.Revision == "" || entry.Size == 0 {
-				continue
-			}
-			if expectedSize != 0 && entry.Size != expectedSize {
-				continue
-			}
-			if cacheKey(entry.LibraryID, entry.RelativePath, entry.Revision, entry.Size) != entry.Key {
-				continue
-			}
-			_, fileErr := os.Stat(c.dataPath(entry.Key))
-			if fileErr != nil {
-				continue
-			}
-			if best == nil || entry.LastAccessMS > best.LastAccessMS {
-				best = entry
-			}
-		}
-		if best != nil {
-			reader := c.newRangeReader(ctx, provider, libraryID, relPath, best.Revision, best.Size, lowPriority)
-			c.mu.Unlock()
-			return reader, nil
-		}
-		c.mu.Unlock()
-		if cached, ok := provider.(interface {
-			CachedStat(string) (string, int64, bool)
-		}); ok {
-			if rev, size, found := cached.CachedStat(relPath); found && size >= 0 && (expectedSize == 0 || uint64(size) == expectedSize) {
-				c.backfillCachedRevision(libraryID, relPath, rev, uint64(size))
-				return c.newRangeReader(ctx, provider, libraryID, relPath, rev, uint64(size), lowPriority), nil
-			}
-		}
-	}
-	rev, size, err := provider.Stat(ctx, relPath)
-	if err != nil {
-		return nil, err
-	}
-	if expectedSize != 0 && uint64(size) != expectedSize {
-		return nil, fmt.Errorf("%w: remote object size changed", ErrIntegrity)
-	}
-	c.backfillCachedRevision(libraryID, relPath, rev, uint64(size))
-	return c.newRangeReader(ctx, provider, libraryID, relPath, rev, uint64(size), lowPriority), nil
-}
-
-func needsTailProbe(relPath string) bool {
-	switch strings.ToLower(filepath.Ext(relPath)) {
-	case ".ogg", ".oga", ".opus", ".m4a", ".mp4":
-		return true
-	default:
-		return false
-	}
-}
-
-func (c *MediaCache) prefetchTail(reader *RangeReader) {
-	size := reader.size
-	if !isImmutableMediaPath(reader.relativePath) || !needsTailProbe(reader.relativePath) || size <= cacheBlock {
-		return
-	}
-	tailStart := rangeStart(size - 1)
-	key := cacheKey(reader.libraryID, reader.relativePath, reader.revision, size)
-	c.mu.Lock()
-	entry := c.index.Entries[key]
-	covered := entry != nil && rangeCovered(entry.Ranges, tailStart, size-tailStart)
-	c.mu.Unlock()
-	if covered {
-		return
-	}
-	reader.mu.Lock()
-	reader.tailWarmStarted = true
-	reader.mu.Unlock()
-	reader.prefetchWG.Add(1)
-	if !c.spawnBackground(func() {
-		defer reader.prefetchWG.Done()
-		_ = c.prefetchRangeMode(reader.prefetchCtx, reader.provider, reader.libraryID, reader.relativePath, reader.revision, size, tailStart, size, false)
-	}) {
-		reader.prefetchWG.Done()
-	}
-}
-
-func (c *MediaCache) openRangeReaderMode(ctx context.Context, provider Store, libraryID, relPath string, expectedSize uint64, lowPriority bool) (*RangeReader, error) {
-	reader, err := c.openRangeReaderForPriority(ctx, provider, libraryID, relPath, expectedSize, lowPriority)
-	if err == nil && !lowPriority {
-		c.prefetchTail(reader)
-	}
-	return reader, err
-}
-
-func (c *MediaCache) OpenRangeReader(ctx context.Context, provider Store, libraryID, relPath string, expectedSize uint64) (*RangeReader, error) {
-	return c.openRangeReaderMode(ctx, provider, libraryID, relPath, expectedSize, false)
-}
-
-func (c *MediaCache) OpenBackgroundRangeReader(ctx context.Context, provider Store, libraryID, relPath string, expectedSize uint64) (*RangeReader, error) {
-	return c.openRangeReaderMode(ctx, provider, libraryID, relPath, expectedSize, true)
-}
-
-// RangeReader adapts cached ranged reads to ReaderAt/ReadSeekCloser.
-type RangeReader struct {
-	ctx                               context.Context
-	cache                             *MediaCache
-	provider                          Store
-	libraryID, relativePath, revision string
-	size                              uint64
-	lowPriority                       bool
-
-	mu                     sync.Mutex
-	offset                 uint64
-	readsStarted           bool
-	lastReadEnd            uint64
-	prefetchNext           uint64
-	prefetchActive         bool
-	prefetchStarted        bool
-	prefetchIncludeCurrent bool
-	firstBurstDone         bool
-	warmUntil              uint64
-	tailWarmStarted        bool
-	closed                 bool
-	prefetchCtx            context.Context
-	prefetchCancel         context.CancelFunc
-	prefetchWG             sync.WaitGroup
-	closeOnce              sync.Once
-}
-
-func (r *RangeReader) Size() uint64     { return r.size }
-func (r *RangeReader) Revision() string { return r.revision }
-func (r *RangeReader) ReadAt(p []byte, offset int64) (int, error) {
-	if offset < 0 {
-		return 0, fmt.Errorf("negative remote read offset")
-	}
-	if uint64(offset) >= r.size {
-		return 0, io.EOF
-	}
-	data, err := r.cache.read(r.ctx, r.provider, r.libraryID, r.relativePath, r.revision, r.size, uint64(offset), min(uint64(len(p)), r.size-uint64(offset)), r.lowPriority)
-	if err != nil {
-		return 0, err
-	}
-	copy(p, data)
-	if len(data) < len(p) {
-		return len(data), io.EOF
-	}
-	return len(data), nil
-}
-func (r *RangeReader) Read(p []byte) (int, error) {
-	r.mu.Lock()
-	offset := r.offset
-	closed := r.closed
-	r.mu.Unlock()
-	if closed {
-		return 0, os.ErrClosed
-	}
-	n, err := r.ReadAt(p, int64(offset))
-	r.mu.Lock()
-	if r.offset == offset {
-		r.offset += uint64(n)
-	}
-	if n != 0 {
-		firstInLeadingBlock := !r.readsStarted && offset < cacheBlock
-		sequential := r.readsStarted && offset == r.lastReadEnd
-		r.readsStarted = true
-		r.lastReadEnd = offset + uint64(n)
-		if !r.lowPriority && (firstInLeadingBlock || sequential) {
-			r.triggerPrefetchLocked(false)
-		}
-	}
-	r.mu.Unlock()
-	return n, err
-}
-func (r *RangeReader) Seek(offset int64, whence int) (int64, error) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	var absolute int64
-	switch whence {
-	case io.SeekStart:
-		absolute = offset
-	case io.SeekCurrent:
-		absolute = int64(r.offset) + offset
-	case io.SeekEnd:
-		absolute = int64(r.size) + offset
-	default:
-		return 0, fmt.Errorf("invalid seek whence")
-	}
-	if absolute < 0 {
-		return 0, fmt.Errorf("negative remote seek position")
-	}
-	next := uint64(absolute)
-	if next != r.offset {
-		r.offset = next
-		r.lastReadEnd = next
-		r.prefetchNext = rangeStart(next) + cacheBlock
-	}
-	return absolute, nil
-}
-
-func (r *RangeReader) triggerPrefetchLocked(force bool) {
-	if r.closed || r.prefetchActive {
-		return
-	}
-	nextBlock := rangeStart(r.offset)
-	if !force {
-		nextBlock += cacheBlock
-	}
-	if r.prefetchNext < nextBlock {
-		r.prefetchNext = nextBlock
-	}
-	windowEnd := min(r.offset+prefetchWindow, r.size)
-	if r.lowPriority {
-		windowEnd = min(r.warmUntil, r.size)
-	} else if r.warmUntil > windowEnd {
-		windowEnd = min(r.warmUntil, r.size)
-	}
-	if r.prefetchNext >= windowEnd {
-		return
-	}
-	startBoost := !r.prefetchStarted
-	if !force && !startBoost && windowEnd-r.prefetchNext < firstPrefetchBytes {
-		return
-	}
-	r.prefetchStarted = true
-	r.prefetchIncludeCurrent = force
-	r.prefetchActive = true
-	r.prefetchWG.Add(1)
-	if !r.cache.spawnBackground(func() { r.prefetchWorker() }) {
-		r.prefetchActive = false
-		r.prefetchWG.Done()
-	}
-}
-
-func (c *MediaCache) spawnBackground(work func()) bool {
-	c.mu.Lock()
-	if c.closed {
-		c.mu.Unlock()
-		return false
-	}
-	c.wg.Add(1)
-	c.mu.Unlock()
-	go func() {
-		defer c.wg.Done()
-		work()
-	}()
-	return true
-}
-
-func (r *RangeReader) prefetchWorker() {
-	defer r.prefetchWG.Done()
-	if !r.lowPriority {
-		select {
-		case r.cache.prefetchSem <- struct{}{}:
-			defer func() { <-r.cache.prefetchSem }()
-		case <-r.prefetchCtx.Done():
-			r.mu.Lock()
-			r.prefetchActive = false
-			r.mu.Unlock()
-			return
-		case <-r.cache.closeCh:
-			r.mu.Lock()
-			r.prefetchActive = false
-			r.mu.Unlock()
-			return
-		}
-	}
-	for {
-		r.mu.Lock()
-		if r.closed {
-			r.prefetchActive = false
-			r.mu.Unlock()
-			return
-		}
-		nextBlock := (r.offset/cacheBlock + 1) * cacheBlock
-		if !r.prefetchIncludeCurrent && r.prefetchNext < nextBlock {
-			r.prefetchNext = nextBlock
-		}
-		windowEnd := min(r.offset+prefetchWindow, r.size)
-		if r.lowPriority {
-			windowEnd = min(r.warmUntil, r.size)
-		} else if r.warmUntil > windowEnd {
-			windowEnd = min(r.warmUntil, r.size)
-		}
-		if r.prefetchNext >= windowEnd {
-			r.prefetchActive = false
-			r.mu.Unlock()
-			return
-		}
-		start := r.prefetchNext
-		r.prefetchIncludeCurrent = false
-		chunkBytes := uint64(nextPrefetchBytes)
-		if !r.firstBurstDone {
-			chunkBytes = firstPrefetchBytes
-		}
-		end := min(start+chunkBytes, windowEnd)
-		r.prefetchNext = end
-		if !r.firstBurstDone {
-			r.firstBurstDone = true
-		}
-		r.mu.Unlock()
-		if err := r.cache.prefetchRangeMode(r.prefetchCtx, r.provider, r.libraryID, r.relativePath, r.revision, r.size, start, end, r.lowPriority); err != nil {
-			r.mu.Lock()
-			r.prefetchActive = false
-			r.mu.Unlock()
-			return
-		}
-	}
-}
-
-func (r *RangeReader) warmTailLocked() {
-	if r.tailWarmStarted || r.closed || r.size <= cacheBlock || !needsTailProbe(r.relativePath) {
-		return
-	}
-	r.tailWarmStarted = true
-	tailStart := rangeStart(r.size - 1)
-	r.prefetchWG.Add(1)
-	if !r.cache.spawnBackground(func() {
-		defer r.prefetchWG.Done()
-		_ = r.cache.prefetchRangeMode(r.prefetchCtx, r.provider, r.libraryID, r.relativePath, r.revision, r.size, tailStart, r.size, r.lowPriority)
-	}) {
-		r.prefetchWG.Done()
-	}
-}
-
-// WarmAhead starts background caching bytes ahead of the current sequential
-// read position. It is safe to call before playback of the next object starts.
-func (r *RangeReader) WarmAhead(bytes uint64) {
-	r.mu.Lock()
-	if !r.closed && bytes != 0 {
-		end := r.offset + bytes
-		if end < r.offset || end > r.size {
-			end = r.size
-		}
-		if end > r.warmUntil {
-			r.warmUntil = end
-		}
-		if start := rangeStart(r.offset); r.prefetchNext > start {
-			r.prefetchNext = start
-		}
-		r.triggerPrefetchLocked(true)
-		r.warmTailLocked()
-	}
-	r.mu.Unlock()
-}
-
-func (r *RangeReader) Close() error {
-	r.closeOnce.Do(func() {
-		r.mu.Lock()
-		r.closed = true
-		r.mu.Unlock()
-		r.prefetchCancel()
-		r.prefetchWG.Wait()
-	})
-	return nil
 }
 
 // Close stops background work, persists the index, and releases pooled files.
