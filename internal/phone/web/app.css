@@ -591,6 +591,6 @@ body.focus.faded .focus-chrome:focus-visible { opacity: 1; pointer-events: auto;
   .lyric-line.active .glyph, .lyric-line.active .word-roman { background: none; -webkit-background-clip: border-box; background-clip: border-box; color: CanvasText; }
   /* Keep sung words legible in every contrast theme; the forced palette otherwise erases word progress. */
   .lyric-line.active .word.sung { background-color: Highlight; color: HighlightText; forced-color-adjust: none; }
-  .lyric-line.active .word.sung .glyph, .lyric-line.active .word.sung .word-roman { color: HighlightText; forced-color-adjust: none; }
+  .lyric-line.active .word.sung .glyph, .lyric-line.active .word.sung .word-roman { background-color: Highlight; color: HighlightText; forced-color-adjust: none; }
   .lyric-line.active .word.sung .glyph { text-decoration: underline; text-underline-offset: 0.14em; text-decoration-thickness: 2px; }
 }

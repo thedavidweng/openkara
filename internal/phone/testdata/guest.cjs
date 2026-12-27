@@ -432,9 +432,9 @@ async function main() {
         if (upcomingStyle.opacity !== "1" || upcomingStyle.color !== canvasText) return false;
         if (activeStyle.outlineColor !== canvasText || activeStyle.outlineWidth !== "2px" || activeStyle.outlineStyle !== "solid" || upcomingStyle.outlineStyle !== "none") return false;
         if (sungStyle.backgroundColor !== highlight) return false;
-        if (glyphStyle.backgroundImage !== "none" || glyphStyle.color !== highlightText) return false;
+        if (glyphStyle.backgroundImage !== "none" || glyphStyle.backgroundColor !== highlight || glyphStyle.color !== highlightText) return false;
         if (!glyphStyle.textDecorationLine.includes("underline")) return false;
-        if (sungRoman && (getComputedStyle(sungRoman).backgroundImage !== "none" || getComputedStyle(sungRoman).color !== highlightText)) return false;
+        if (sungRoman && (getComputedStyle(sungRoman).backgroundImage !== "none" || getComputedStyle(sungRoman).backgroundColor !== highlight || getComputedStyle(sungRoman).color !== highlightText)) return false;
         const unsungGlyph = active.querySelector(".word:not(.sung) .glyph");
         if (unsungGlyph && (getComputedStyle(unsungGlyph).backgroundImage !== "none" || getComputedStyle(unsungGlyph).color !== canvasText)) return false;
         if (document.querySelectorAll("#lyrics-list .lyric-line:not(.active) .word.sung").length !== 0) return false;
