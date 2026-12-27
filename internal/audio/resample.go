@@ -79,7 +79,7 @@ func ResampleSinc(samples []float32, channels, fromRate, toRate int) ([]float32,
 	runRange := func(firstFrame, lastFrame int) {
 		for frame := firstFrame; frame < lastFrame; frame++ {
 			position := float64(frame) * step
-			center := int(math.Floor(position))
+			center := int(position)
 			phase := int((position-float64(center))*sincPhases + 0.5)
 			if phase == sincPhases {
 				phase = 0
@@ -88,12 +88,21 @@ func ResampleSinc(samples []float32, channels, fromRate, toRate int) ([]float32,
 			first, last := center-sincTaps+1, center+sincTaps
 			if channels == 2 && first >= 0 && last < inputFrames {
 				in := samples[first*2 : (last+1)*2]
-				var left, right float32
-				for tap := 0; tap < sincWidth; tap++ {
-					left += in[tap*2] * weights[tap]
-					right += in[tap*2+1] * weights[tap]
+				_ = in[sincWidth*2-1]
+				_ = weights[sincWidth-1]
+				var left0, left1, left2, left3 float32
+				var right0, right1, right2, right3 float32
+				for tap := 0; tap < sincWidth; tap += 4 {
+					left0 += in[tap*2] * weights[tap]
+					right0 += in[tap*2+1] * weights[tap]
+					left1 += in[(tap+1)*2] * weights[tap+1]
+					right1 += in[(tap+1)*2+1] * weights[tap+1]
+					left2 += in[(tap+2)*2] * weights[tap+2]
+					right2 += in[(tap+2)*2+1] * weights[tap+2]
+					left3 += in[(tap+3)*2] * weights[tap+3]
+					right3 += in[(tap+3)*2+1] * weights[tap+3]
 				}
-				out[frame*2], out[frame*2+1] = left, right
+				out[frame*2], out[frame*2+1] = (left0+left1)+(left2+left3), (right0+right1)+(right2+right3)
 				continue
 			}
 			var norm float32
