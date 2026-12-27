@@ -75,6 +75,27 @@ async function main() {
     await host.locator("#play-pause").waitFor();
     await host.locator("#sound-open").waitFor();
     await host.locator('[data-tab="mic"]').waitFor();
+    step = "check lyric ruby and host labels";
+    await page.locator("#lyrics-list p.lyric-line.active .word.sung").first().waitFor();
+    const guestRubyOk = await page.evaluate(() => {
+      const active = document.querySelector("#lyrics-list p.lyric-line.active");
+      const past = document.querySelector("#lyrics-list p.lyric-line.past");
+      if (!active || !past) return false;
+      const rubies = [...active.querySelectorAll("ruby.word")];
+      const plainWords = [...active.querySelectorAll("span.word")];
+      if (rubies.length !== 2 || plainWords.length !== 1) return false;
+      const rubyStyle = getComputedStyle(rubies[0]);
+      const rtTexts = rubies.map((node) => node.querySelector("rt.word-roman")?.textContent);
+      const glyphTexts = rubies.map((node) => node.querySelector("span.glyph")?.textContent);
+      if (rubyStyle.display !== "ruby" || rubyStyle.rubyPosition !== "under") return false;
+      if (rtTexts.join(" ") !== "se kai" || glyphTexts.join("") !== "世界") return false;
+      if (plainWords[0].querySelector(".word-roman")) return false;
+      if (document.querySelectorAll("#lyrics-list .lyric-line:not(.active) .word.sung").length !== 0) return false;
+      return true;
+    });
+    if (!guestRubyOk) throw Error();
+    await host.locator("#lyrics-list button.lyric-line").first().waitFor();
+    if (await host.locator("#lyrics-list button.lyric-line").first().getAttribute("aria-label") !== "世 界 0 se kai") throw Error();
     step = "reopen guest tab without trusted controls";
     await page.reload();
     await page.locator("#request-open").waitFor();
@@ -282,6 +303,73 @@ async function main() {
     }
     step = "leave no hover style after a tap";
     await pocket.locator('button[data-tab="now"]').click();
+    step = "check lyric contrast in normal and focus modes";
+    await pocket.locator("#lyrics-list .lyric-line.active .word.sung").first().waitFor();
+    const checkLyricContrast = () => pocket.evaluate(() => {
+      const past = document.querySelector("#lyrics-list .lyric-line.past");
+      const active = document.querySelector("#lyrics-list .lyric-line.active");
+      const upcoming = document.querySelector("#lyrics-list .lyric-line:not(.past):not(.active)");
+      if (!past || !active || !upcoming) return false;
+      const pastOpacity = Number(getComputedStyle(past).opacity);
+      const upcomingOpacity = Number(getComputedStyle(upcoming).opacity);
+      const activeOpacity = Number(getComputedStyle(active).opacity);
+      const glyphBg = getComputedStyle(active.querySelector(".glyph")).backgroundImage;
+      const romanBg = getComputedStyle(active.querySelector(".word-roman")).backgroundImage;
+      return Math.abs(pastOpacity - 0.46) < 0.01 &&
+        Math.abs(upcomingOpacity - 0.6) < 0.01 &&
+        Math.abs(activeOpacity - 1) < 0.01 &&
+        glyphBg.includes("rgba(255, 255, 255, 0.5)") &&
+        romanBg.includes("rgba(255, 255, 255, 0.5)");
+    });
+    if (!await checkLyricContrast()) throw Error();
+    await pocket.locator("#focus-enter").click();
+    await pocket.locator("body.focus").waitFor();
+    if (!await checkLyricContrast()) throw Error();
+    await pocket.locator("#focus-exit").click();
+    await pocket.locator("body:not(.focus)").waitFor();
+    step = "check lyrics in forced colors";
+    const forced = await browser.newContext({ ignoreHTTPSErrors: true, viewport: { width: 390, height: 844 }, reducedMotion: "reduce", forcedColors: "active" });
+    try {
+      const hc = await forced.newPage();
+      hc.setDefaultTimeout(4000);
+      await hc.goto(guest);
+      await hc.locator("#lyrics-list .lyric-line.active .word.sung").first().waitFor();
+      const forcedOk = await hc.evaluate(() => {
+        const probe = (color) => {
+          const el = document.createElement("span");
+          el.style.color = color;
+          document.body.append(el);
+          const resolved = getComputedStyle(el).color;
+          el.remove();
+          return resolved;
+        };
+        const canvasText = probe("CanvasText");
+        const highlight = probe("Highlight");
+        const past = document.querySelector("#lyrics-list .lyric-line.past");
+        const upcoming = document.querySelector("#lyrics-list .lyric-line:not(.past):not(.active)");
+        const active = document.querySelector("#lyrics-list .lyric-line.active");
+        const sung = active?.querySelector(".word.sung");
+        const sungGlyph = sung?.querySelector(".glyph");
+        const sungRoman = sung?.querySelector(".word-roman");
+        if (!past || !upcoming || !active || !sung || !sungGlyph) return false;
+        const pastStyle = getComputedStyle(past);
+        const upcomingStyle = getComputedStyle(upcoming);
+        const glyphStyle = getComputedStyle(sungGlyph);
+        if (pastStyle.opacity !== "1" || pastStyle.color !== canvasText) return false;
+        if (upcomingStyle.opacity !== "1" || upcomingStyle.color !== canvasText) return false;
+        if (glyphStyle.backgroundImage !== "none" || glyphStyle.color !== highlight) return false;
+        if (!glyphStyle.textDecorationLine.includes("underline")) return false;
+        if (sungRoman && (getComputedStyle(sungRoman).backgroundImage !== "none" || getComputedStyle(sungRoman).color !== highlight)) return false;
+        const unsungGlyph = active.querySelector(".word:not(.sung) .glyph");
+        if (unsungGlyph && (getComputedStyle(unsungGlyph).backgroundImage !== "none" || getComputedStyle(unsungGlyph).color !== canvasText)) return false;
+        if (document.querySelectorAll("#lyrics-list .lyric-line:not(.active) .word.sung").length !== 0) return false;
+        return true;
+      });
+      if (!forcedOk) throw Error();
+    } finally {
+      await forced.close();
+    }
+    step = "leave no hover style after a tap";
     const sound = pocket.locator("#sound-open");
     const background = () => sound.evaluate((node) => getComputedStyle(node).backgroundColor);
     const idle = await background();

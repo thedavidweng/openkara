@@ -359,7 +359,16 @@ func TestGuestBrowser(t *testing.T) {
 	// Enough timed lines that following has something to scroll.
 	backend.lyricsDoc.Lines = nil
 	for i := range 120 {
-		backend.lyricsDoc.Lines = append(backend.lyricsDoc.Lines, model.LyricLine{TimeMS: uint64(i) * 1000, Text: fmt.Sprintf("line %d", i)})
+		start := uint64(i) * 1000
+		backend.lyricsDoc.Lines = append(backend.lyricsDoc.Lines, model.LyricLine{
+			TimeMS: start,
+			Text:   fmt.Sprintf("世 界 %d", i),
+			Words: []model.LyricWord{
+				{TimeMS: start, EndMS: start + 400, Text: "世", Roman: ptr("se")},
+				{TimeMS: start + 400, EndMS: start + 900, Text: "界", Roman: ptr("kai")},
+				{TimeMS: start + 900, EndMS: start + 1000, Text: fmt.Sprintf("%d", i)},
+			},
+		})
 	}
 	// One online source whose download waits until the phone dismisses it.
 	catalogFake := newFakeCatalog()
@@ -420,7 +429,8 @@ func TestGuestBrowser(t *testing.T) {
 			"grant guest controls", "check guest queue controls", "reorder from the sheet and by dragging", "pause lyric following while the user scrolls", "seek from a lyric line", "check guest transport", "reject stale guest tap", "downgrade guest", "request after downgrade", "recover guest stream", "hide controls offline", "restore controls online",
 			"browse a source", "request a YouTube link", "ask for the microphone on a secure page",
 			"connect with the stage code", "fit a small phone", "read text on a phone", "leave no hover style after a tap", "fit a sheet on a small phone", "follow the browser language", "show ended session",
-			"hide sources without permission", "request an online song", "follow progress by tick", "dismiss a request", "pick a source before the downgrade":
+			"hide sources without permission", "request an online song", "follow progress by tick", "dismiss a request", "pick a source before the downgrade",
+			"check lyric ruby and host labels", "check lyric contrast in normal and focus modes", "check lyrics in forced colors":
 			t.Errorf("phone browser check failed at %s", step)
 		default:
 			t.Error("unexpected phone browser output")
