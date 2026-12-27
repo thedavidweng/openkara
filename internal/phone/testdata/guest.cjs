@@ -32,6 +32,55 @@ function faintText() {
   return "";
 }
 
+// Runs in the page: #panel-mic scrolls vertically without horizontal overflow
+// and brings every requested control cleanly into view without clipping behind
+// .seg or #mini.
+function micReflows({ controls, expectMini }) {
+  const panel = document.getElementById("panel-mic");
+  const seg = document.querySelector(".seg").getBoundingClientRect();
+  const mini = document.getElementById("mini");
+  const miniVisible = mini.checkVisibility({ visibilityProperty: true });
+  if (miniVisible !== expectMini) return false;
+  if (document.documentElement.scrollWidth > innerWidth) return false;
+  if (panel.scrollWidth > panel.clientWidth) return false;
+  const panelRect = panel.getBoundingClientRect();
+  if (seg.top < 0 || panelRect.top < seg.bottom - 0.5) return false;
+  const maxBottom = miniVisible ? mini.getBoundingClientRect().top : innerHeight;
+  if (panelRect.bottom > maxBottom + 0.5) return false;
+  const inView = (node) => {
+    const box = node.getBoundingClientRect();
+    return box.width > 0 && box.height > 0 &&
+      box.left >= 0 && box.right <= innerWidth &&
+      box.top >= panelRect.top - 0.5 && box.bottom <= panelRect.bottom + 0.5 &&
+      box.top >= seg.bottom - 0.5 && box.bottom <= maxBottom + 0.5;
+  };
+  panel.scrollTop = 0;
+  if (document.querySelector(controls[0]).getBoundingClientRect().top < panelRect.top - 0.5) return false;
+  for (const selector of controls) {
+    const node = document.querySelector(selector);
+    if (!node || !node.checkVisibility({ visibilityProperty: true })) return false;
+    node.scrollIntoView({ block: "nearest", inline: "nearest" });
+    if (!inView(node)) return false;
+  }
+  panel.scrollTop = panel.scrollHeight;
+  if (!inView(document.querySelector(controls[controls.length - 1]))) return false;
+  panel.scrollTop = 0;
+  return true;
+}
+
+const smallMicViewports = [
+  { width: 320, height: 256 },
+  { width: 640, height: 360 },
+  { width: 667, height: 375 },
+];
+
+async function checkMicReflow(page, controls, expectMini) {
+  for (const viewport of smallMicViewports) {
+    await page.setViewportSize(viewport);
+    if (!await page.evaluate(micReflows, { controls, expectMini })) throw Error();
+  }
+}
+
 async function main() {
   const { guest, trusted, code } = JSON.parse(readFileSync(0, "utf8"));
   const browser = await chromium.launch({
@@ -234,6 +283,27 @@ async function main() {
     await page.locator('[data-tab="mic"]').click();
     await page.locator("#mic-gate-action").click();
     await page.waitForURL(/^https:/);
+    step = "scroll the mic panel on small viewports";
+    const guestMicControls = ["#mic-toggle", "#mic-gate-action"];
+    const trustedMicControls = ["#mic-toggle", "#mic-gain", "#mic-reverb", "#pop-filter"];
+    await page.locator("#mic-gate-action").waitFor();
+    await page.locator("#mini").waitFor();
+    await host.locator('[data-tab="mic"]').click();
+    await host.locator("#mic-gain").waitFor();
+    await host.locator("#mini").waitFor();
+    await checkMicReflow(page, guestMicControls, true);
+    await checkMicReflow(host, trustedMicControls, true);
+    process.stdout.write("stop playback\n");
+    await page.locator("#mini").waitFor({ state: "hidden" });
+    await host.locator("#mini").waitFor({ state: "hidden" });
+    await checkMicReflow(page, guestMicControls, false);
+    await checkMicReflow(host, trustedMicControls, false);
+    process.stdout.write("resume playback\n");
+    await page.locator("#mini").waitFor();
+    await host.locator("#mini").waitFor();
+    await page.setViewportSize({ width: 390, height: 844 });
+    await host.setViewportSize({ width: 390, height: 844 });
+    step = "ask for the microphone on a secure page";
     await page.locator("#mic-name").fill("Alex");
     await page.locator("#mic-gate-action").click();
     await page.locator("#mic-title").getByText("Waiting for the host", { exact: true }).waitFor();
