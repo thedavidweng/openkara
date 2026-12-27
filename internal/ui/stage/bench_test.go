@@ -11,6 +11,47 @@ import (
 	"github.com/thedavidweng/openkara/internal/ui/uikit"
 )
 
+func TestLyricsRowStateUpdates(t *testing.T) {
+	store, _ := newStageTestStore(nil)
+	setPlaying(store, "row-state-updates", 0, 30000)
+	lines := []model.LyricLine{
+		{TimeMS: 1000, EndMS: 2000, Text: "a"},
+		{TimeMS: 1500, EndMS: 2600, Text: "b"},
+		{TimeMS: 2400, EndMS: 3200, Text: "c"},
+		{TimeMS: 9000, EndMS: 10000, Text: "d"},
+		{TimeMS: 10500, EndMS: 11400, Text: "e"},
+		{TimeMS: 17000, EndMS: 18000, Text: "f"},
+	}
+	timeline := newLyricTimeline(lines)
+	var at *ui.Memo[int64]
+	var surface *lyricsSurface
+	tt := ui.NewTester(func() {
+		at = ui.NewMemo(func() int64 {
+			return timeline.changeAt(int64(store.PlaybackPositionMS.Get()) + store.LyricsOffsetMs.Get())
+		})
+		surface = &lyricsSurface{store: store, timeline: timeline, at: at}
+		surface.focus = ui.NewMemo(func() int { return timeline.focusAt(at.Get()) })
+		surface.initRowStates()
+		surface.watchRowPlayback()
+	}, 100, 100)
+	defer tt.Close()
+	for _, position := range []uint64{0, 999, 1000, 1500, 2000, 2400, 2600, 3200, 9000, 10500, 11400, 17000, 18000, 1000, 0, 18000, 2400, 9000} {
+		store.PlaybackPositionMS.Set(position)
+		tt.Frame()
+		curAt, focus := at.Peek(), surface.focus.Peek()
+		for i := range timeline.rows {
+			want := timeline.stateAt(i, focus, curAt)
+			if got := surface.states[i].Peek(); got != want {
+				t.Fatalf("position %d row %d state got %d want %d", position, i, got, want)
+			}
+			wantBlur := surface.blurAt(i, want, focus)
+			if got := surface.blurs[i].Peek(); got != wantBlur {
+				t.Fatalf("position %d row %d blur got %v want %v", position, i, got, wantBlur)
+			}
+		}
+	}
+}
+
 func BenchmarkLyricTimelineFocus_200Lines(b *testing.B) {
 	lines := make([]model.LyricLine, 200)
 	for i := range lines {
