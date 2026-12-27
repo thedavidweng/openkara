@@ -177,17 +177,50 @@ func (p *PitchTempoProcessor) grain(speed float64, source StereoSource) bool {
 	if p.started {
 		start = p.bestOverlap(low, high, nominal)
 	}
-	for i := 0; i < wsolaHop; i++ {
-		next, tailEnd := p.sample(start+i), p.sample(start+wsolaHop+i)
-		frame := next
-		if p.started {
-			tail := p.tail[i]
-			dry := 1 - p.fade[i]
-			frame = [2]float32{tail[0]*dry + next[0]*p.fade[i], tail[1]*dry + next[1]*p.fade[i]}
+	if start >= 0 && start+2*wsolaHop <= int(p.consumed) {
+		ringStart := start & (wsolaInputCapacity - 1)
+		if ringStart+2*wsolaHop <= wsolaInputCapacity {
+			input := p.input[ringStart : ringStart+2*wsolaHop]
+			for i := 0; i < wsolaHop; i++ {
+				next, tailEnd := input[i], input[wsolaHop+i]
+				frame := next
+				if p.started {
+					tail := p.tail[i]
+					dry := 1 - p.fade[i]
+					frame = [2]float32{tail[0]*dry + next[0]*p.fade[i], tail[1]*dry + next[1]*p.fade[i]}
+				}
+				p.intermediate[(p.written+i)&(wsolaOutputCapacity-1)] = frame
+				p.tail[i] = tailEnd
+				p.tailMono[i] = tailEnd[0] + tailEnd[1]
+			}
+		} else {
+			for i := 0; i < wsolaHop; i++ {
+				next := p.input[(ringStart+i)&(wsolaInputCapacity-1)]
+				tailEnd := p.input[(ringStart+wsolaHop+i)&(wsolaInputCapacity-1)]
+				frame := next
+				if p.started {
+					tail := p.tail[i]
+					dry := 1 - p.fade[i]
+					frame = [2]float32{tail[0]*dry + next[0]*p.fade[i], tail[1]*dry + next[1]*p.fade[i]}
+				}
+				p.intermediate[(p.written+i)&(wsolaOutputCapacity-1)] = frame
+				p.tail[i] = tailEnd
+				p.tailMono[i] = tailEnd[0] + tailEnd[1]
+			}
 		}
-		p.intermediate[(p.written+i)&(wsolaOutputCapacity-1)] = frame
-		p.tail[i] = tailEnd
-		p.tailMono[i] = tailEnd[0] + tailEnd[1]
+	} else {
+		for i := 0; i < wsolaHop; i++ {
+			next, tailEnd := p.sample(start+i), p.sample(start+wsolaHop+i)
+			frame := next
+			if p.started {
+				tail := p.tail[i]
+				dry := 1 - p.fade[i]
+				frame = [2]float32{tail[0]*dry + next[0]*p.fade[i], tail[1]*dry + next[1]*p.fade[i]}
+			}
+			p.intermediate[(p.written+i)&(wsolaOutputCapacity-1)] = frame
+			p.tail[i] = tailEnd
+			p.tailMono[i] = tailEnd[0] + tailEnd[1]
+		}
 	}
 	p.written += wsolaHop
 	p.ideal += float64(wsolaHop) * speed
@@ -209,6 +242,8 @@ func (p *PitchTempoProcessor) loadSearchWindow(low, high int) {
 
 func (p *PitchTempoProcessor) overlapScore(start, low int) float32 {
 	window := p.searchMono[start-low : start-low+wsolaHop]
+	_ = window[wsolaHop-8]
+	_ = p.tailMono[wsolaHop-8]
 	var d0, d1, d2, d3 float32
 	var e0, e1, e2, e3 float32
 	for i := 0; i < wsolaHop/8; i += 4 {

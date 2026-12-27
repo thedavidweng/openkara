@@ -40,8 +40,29 @@ func waveformBucketRange(samples []float32, peaks []float32, frames, channels, b
 		if end <= start {
 			start, end = min(start, frames-1), min(start, frames-1)+1
 		}
-		var bits uint32
-		for _, sample := range samples[start*channels : end*channels] {
+		bucketSamples := samples[start*channels : end*channels]
+		var bits0, bits1, bits2, bits3 uint32
+		for len(bucketSamples) >= 4 {
+			sampleBits0 := math.Float32bits(bucketSamples[0]) & 0x7fffffff
+			sampleBits1 := math.Float32bits(bucketSamples[1]) & 0x7fffffff
+			sampleBits2 := math.Float32bits(bucketSamples[2]) & 0x7fffffff
+			sampleBits3 := math.Float32bits(bucketSamples[3]) & 0x7fffffff
+			if sampleBits0 < 0x7f800000 && sampleBits0 > bits0 {
+				bits0 = sampleBits0
+			}
+			if sampleBits1 < 0x7f800000 && sampleBits1 > bits1 {
+				bits1 = sampleBits1
+			}
+			if sampleBits2 < 0x7f800000 && sampleBits2 > bits2 {
+				bits2 = sampleBits2
+			}
+			if sampleBits3 < 0x7f800000 && sampleBits3 > bits3 {
+				bits3 = sampleBits3
+			}
+			bucketSamples = bucketSamples[4:]
+		}
+		bits := max(max(bits0, bits1), max(bits2, bits3))
+		for _, sample := range bucketSamples {
 			if sampleBits := math.Float32bits(sample) & 0x7fffffff; sampleBits < 0x7f800000 && sampleBits > bits {
 				bits = sampleBits
 			}
@@ -155,10 +176,6 @@ func (e *Engine) computeWaveform(ctx context.Context, songID string, buckets int
 	if len(source.Samples) > 0 {
 		peaks, err = ComputeWaveformPeaks(source, buckets)
 	} else {
-		// Preserve the resolver contract of the decode-backed implementation.
-		if song, err = e.resolveSong(ctx, songID); err != nil {
-			return model.WaveformData{}, err
-		}
 		var reader io.ReadSeeker
 		var closer io.Closer
 		var openErr error

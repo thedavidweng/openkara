@@ -616,8 +616,8 @@ func TestEngineWaveformCacheAndSingleflightUseCompositeKeys(t *testing.T) {
 			t.Fatal("waveform returned wrong bucket count")
 		}
 	}
-	if got := resolver.count.Load(); got != 2 {
-		t.Fatalf("singleflight resolved/decode-resolved %d times, want 2", got)
+	if got := resolver.count.Load(); got != 1 {
+		t.Fatalf("singleflight resolved %d times, want 1", got)
 	}
 	if loads.Load() != 1 || saves.Load() != 1 {
 		t.Fatalf("cache load/save counts = %d/%d, want 1/1", loads.Load(), saves.Load())

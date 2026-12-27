@@ -27,7 +27,10 @@ func (c *micComb) process(input float32) float32 {
 	output := c.buffer[c.index]
 	c.filterStore = output*(1-micReverbDamping) + c.filterStore*micReverbDamping
 	c.buffer[c.index] = input + c.filterStore*micRoomFeedback
-	c.index = (c.index + 1) % len(c.buffer)
+	c.index++
+	if c.index == len(c.buffer) {
+		c.index = 0
+	}
 	return output
 }
 
@@ -48,7 +51,10 @@ func newMicAllpass(length int) micAllpass {
 func (a *micAllpass) process(input float32) float32 {
 	buffered := a.buffer[a.index]
 	a.buffer[a.index] = input + buffered*micAllpassFeedback
-	a.index = (a.index + 1) % len(a.buffer)
+	a.index++
+	if a.index == len(a.buffer) {
+		a.index = 0
+	}
 	return buffered - input
 }
 

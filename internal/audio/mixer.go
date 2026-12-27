@@ -89,6 +89,7 @@ type Mixer struct {
 	sourceFrame     int64
 	baseFrame       int64
 	processor       *PitchTempoProcessor
+	stereoSource    StereoSource
 	pitchSemitones  int8
 	tempoRate       float32
 	masterTarget    float32
@@ -115,6 +116,7 @@ func NewMixer(tracks []StemTrack) (*Mixer, error) {
 		return nil, err
 	}
 	m := &Mixer{processor: NewPitchTempoProcessor(), tempoRate: 1, masterTarget: 1, masterCurrent: 1, peakRing: make([][2]float32, 128)}
+	m.stereoSource = m.readSourceFrameLocked
 	m.SetStemTracks(tracks)
 	m.eq = NewOpenKaraEQ(float32(m.sampleRate), 2)
 	return m, nil
@@ -323,6 +325,7 @@ func (m *Mixer) SetEQGains(gains [5]float32) error {
 	defer m.mu.Unlock()
 	if m.eq == nil {
 		m.eq = NewOpenKaraEQ(float32(m.sampleRate), 2)
+		m.eq.SetEnabled(m.eqEnabled)
 	}
 	return m.eq.SetGains(gains[:])
 }
@@ -402,21 +405,27 @@ func stereoFrameFromSamples(samples []float32) [2]float32 {
 
 func mixSetStereo(dst, src []float32, frames, available int, gain float32) {
 	n := available * 2
-	for i := 0; i < n; i++ {
-		dst[i] = src[i] * gain
+	full := dst[:frames*2]
+	dst = full[:n]
+	src = src[:n]
+	for i, sample := range src {
+		dst[i] = sample * gain
 	}
-	clear(dst[n : frames*2])
+	clear(full[n:])
 }
 
 func mixConstantStereo(dst, src []float32, frames int, gain float32) {
+	samples := frames * 2
+	dst = dst[:samples]
+	src = src[:samples]
 	if gain == 1 {
-		for i := 0; i < frames*2; i++ {
-			dst[i] += src[i]
+		for i, sample := range src {
+			dst[i] += sample
 		}
 		return
 	}
-	for i := 0; i < frames*2; i++ {
-		dst[i] += src[i] * gain
+	for i, sample := range src {
+		dst[i] += sample * gain
 	}
 }
 
@@ -604,17 +613,52 @@ func (m *Mixer) readSourceFrameLocked() (SourceInputKind, [2]float32) {
 
 func (m *Mixer) processOutputLocked(rendered []float32, produced int) {
 	if m.eq != nil {
-		m.eq.SetEnabled(m.eqEnabled)
 		m.eq.Process(rendered)
+	}
+	rendered = rendered[:produced*2]
+	target := m.masterTarget
+	master, fadeRemaining := m.masterCurrent, m.seekFadeRemain
+	peakL, peakR := m.meterPeaks[0], m.meterPeaks[1]
+	if master == target && fadeRemaining == 0 {
+		if master == 1 {
+			for len(rendered) >= 2 {
+				left := SoftLimit(rendered[0])
+				right := SoftLimit(rendered[1])
+				rendered[0], rendered[1] = left, right
+				absL, absR := left, right
+				if absL < 0 {
+					absL = -absL
+				}
+				if absR < 0 {
+					absR = -absR
+				}
+				peakL, peakR = max(peakL, absL), max(peakR, absR)
+				rendered = rendered[2:]
+			}
+		} else {
+			for index := 0; index < len(rendered); index += 2 {
+				left := SoftLimit(rendered[index] * master)
+				right := SoftLimit(rendered[index+1] * master)
+				rendered[index], rendered[index+1] = left, right
+				absL, absR := left, right
+				if absL < 0 {
+					absL = -absL
+				}
+				if absR < 0 {
+					absR = -absR
+				}
+				peakL, peakR = max(peakL, absL), max(peakR, absR)
+			}
+		}
+		m.meterPeaks = [2]float32{peakL, peakR}
+		m.meterFrames += produced
+		return
 	}
 	masterStep := float32(1)
 	if m.sampleRate > 0 {
 		masterStep = 1 / (float32(m.sampleRate) * 0.050)
 	}
-	target := m.masterTarget
-	master, fadeRemaining := m.masterCurrent, m.seekFadeRemain
-	peakL, peakR := m.meterPeaks[0], m.meterPeaks[1]
-	for frame := 0; frame < produced; frame++ {
+	for index := 0; index < len(rendered); index += 2 {
 		if master < target {
 			master = min(target, master+masterStep)
 		} else if master > target {
@@ -625,7 +669,6 @@ func (m *Mixer) processOutputLocked(rendered []float32, produced int) {
 			fadeGain = float32(m.seekFadeTotal-fadeRemaining+1) / float32(m.seekFadeTotal)
 			fadeRemaining--
 		}
-		index := frame * 2
 		left := SoftLimit(rendered[index] * master * fadeGain)
 		right := SoftLimit(rendered[index+1] * master * fadeGain)
 		rendered[index], rendered[index+1] = left, right
@@ -656,7 +699,7 @@ func (m *Mixer) Read(buf []float32) (int, error) {
 	if fast {
 		produced, sourceErr = m.readFastLocked(raw, frames)
 	} else {
-		produced = m.processor.readInterleaved(m.pitchSemitones, m.tempoRate, 1, m.readSourceFrameLocked, raw)
+		produced = m.processor.readInterleaved(m.pitchSemitones, m.tempoRate, 1, m.stereoSource, raw)
 	}
 	if produced > 0 {
 		m.processOutputLocked(raw[:produced*2], produced)

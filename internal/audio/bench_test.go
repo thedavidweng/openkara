@@ -153,3 +153,22 @@ func BenchmarkEngineLoad_4Stems_60s(b *testing.B) {
 		}
 	}
 }
+
+var micReverbBenchmarkSink float32
+
+func BenchmarkMicReverb_1024(b *testing.B) {
+	reverb := newMicReverb(44100)
+	input := make([]float32, 1024)
+	for i := range input {
+		input[i] = float32(0.2 * math.Sin(2*math.Pi*440*float64(i)/44100))
+	}
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		wet := float32(0)
+		for _, sample := range input {
+			wet += reverb.process(sample)
+		}
+		micReverbBenchmarkSink = wet
+	}
+}
