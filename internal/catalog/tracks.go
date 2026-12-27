@@ -79,6 +79,9 @@ func (s *Service) artworkURL(sourceID string, artwork *resourceDescriptor) *stri
 	if artwork == nil || artwork.URL == "" {
 		return nil
 	}
+	if err := s.validateResourceRequest(sourceID, artwork.URL, artwork.Headers); err != nil {
+		return nil
+	}
 	url := s.artwork.Register(sourceID, artwork.URL, artwork.Headers)
 	return &url
 }

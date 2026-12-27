@@ -190,23 +190,6 @@ func (c *pendingCall) finished() bool {
 
 var errSourceInstanceStopped = errors.New("source instance stopped")
 
-func combinedOrigins(manifest model.SourceManifest) []string {
-	origins := append([]string(nil), manifest.ResourceOrigins...)
-	for _, origin := range manifest.MediaOrigins {
-		found := false
-		for _, existing := range origins {
-			if existing == origin {
-				found = true
-				break
-			}
-		}
-		if !found {
-			origins = append(origins, origin)
-		}
-	}
-	return origins
-}
-
 func newPluginRuntime(ctx context.Context, h *Host, sourceID, packageDir string, manifest model.SourceManifest, ownerBinding string) (*pluginRuntime, error) {
 	if _, err := os.Lstat(filepath.Join(packageDir, ".verified-files.json")); err == nil {
 		if err := verifyPackageSeal(packageDir); err != nil {
