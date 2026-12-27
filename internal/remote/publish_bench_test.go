@@ -205,6 +205,34 @@ func BenchmarkPublishMissingMedia_100x1KiB(b *testing.B) {
 	}
 }
 
+func BenchmarkMediaCacheReadAt_MemHit(b *testing.B) {
+	data := make([]byte, cacheBlock)
+	for i := range data {
+		data[i] = byte(i*31 + i/257)
+	}
+	store := newBenchRemoteStore(0)
+	store.objects["media/bench.bin"] = data
+	mediaCache := NewMediaCache(b.TempDir(), 0)
+	defer mediaCache.Close()
+	reader, err := mediaCache.OpenRangeReader(context.Background(), store, "lib", "media/bench.bin", uint64(len(data)))
+	if err != nil {
+		b.Fatal(err)
+	}
+	defer reader.Close()
+	key := cacheKey("lib", "media/bench.bin", reader.Revision(), uint64(len(data)))
+	mediaCache.putMemBlock(memBlockKey{entryKey: key, blockStart: 0}, data)
+	buf := make([]byte, 32<<10)
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		_, err = reader.ReadAt(buf, 128)
+	}
+	b.StopTimer()
+	if err != nil {
+		b.Fatal(err)
+	}
+}
+
 func BenchmarkPublishStateJournal_1000Uploads(b *testing.B) {
 	root := b.TempDir()
 	svc := &Service{appData: root}
