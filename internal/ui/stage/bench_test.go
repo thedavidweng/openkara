@@ -15,12 +15,12 @@ func TestLyricsRowStateUpdates(t *testing.T) {
 	store, _ := newStageTestStore(nil)
 	setPlaying(store, "row-state-updates", 0, 30000)
 	lines := []model.LyricLine{
-		{TimeMS: 0, EndMS: 1000, Text: "a"},
-		{TimeMS: 500, EndMS: 1600, Text: "b"},
-		{TimeMS: 1400, EndMS: 2200, Text: "c"},
-		{TimeMS: 8000, EndMS: 9000, Text: "d"},
-		{TimeMS: 9500, EndMS: 10400, Text: "e"},
-		{TimeMS: 16000, EndMS: 17000, Text: "f"},
+		{TimeMS: 1000, EndMS: 2000, Text: "a"},
+		{TimeMS: 1500, EndMS: 2600, Text: "b"},
+		{TimeMS: 2400, EndMS: 3200, Text: "c"},
+		{TimeMS: 9000, EndMS: 10000, Text: "d"},
+		{TimeMS: 10500, EndMS: 11400, Text: "e"},
+		{TimeMS: 17000, EndMS: 18000, Text: "f"},
 	}
 	timeline := newLyricTimeline(lines)
 	var at *ui.Memo[int64]
@@ -35,7 +35,7 @@ func TestLyricsRowStateUpdates(t *testing.T) {
 		surface.watchRowPlayback()
 	}, 100, 100)
 	defer tt.Close()
-	for _, position := range []uint64{0, 500, 1000, 1400, 1600, 2200, 8000, 9500, 10400, 16000, 17000, 1000, 0, 17000, 1400, 8000} {
+	for _, position := range []uint64{0, 999, 1000, 1500, 2000, 2400, 2600, 3200, 9000, 10500, 11400, 17000, 18000, 1000, 0, 18000, 2400, 9000} {
 		store.PlaybackPositionMS.Set(position)
 		tt.Frame()
 		curAt, focus := at.Peek(), surface.focus.Peek()

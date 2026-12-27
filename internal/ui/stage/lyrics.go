@@ -567,8 +567,14 @@ func (s *lyricsSurface) updateRowStates(prev, cur lyricsFrame) {
 		s.states[index].Set(s.timeline.stateAt(index, cur.focus, cur.at))
 		s.blurMarks.mark(index)
 	}
-	s.markBlurAround(prev.focus)
-	s.markBlurAround(cur.focus)
+	if (prev.focus < 0) != (cur.focus < 0) {
+		for index := range s.timeline.rows {
+			s.blurMarks.mark(index)
+		}
+	} else {
+		s.markBlurAround(prev.focus)
+		s.markBlurAround(cur.focus)
+	}
 	for _, index := range s.blurMarks.touched {
 		s.blurs[index].Set(s.blurAt(index, s.states[index].Peek(), cur.focus))
 	}
