@@ -5,6 +5,31 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [0.33.0](https://github.com/thedavidweng/openkara/compare/v0.32.1...v0.33.0) (2026-12-27)
+
+
+### Features
+
+* **phone:** preserve keyboard focus and unify live status announcements ([#957](https://github.com/thedavidweng/openkara/issues/957)) ([919dbcd](https://github.com/thedavidweng/openkara/commit/919dbcd2b7b16e8a4bc3f1c9cca6e1570aed4ad8))
+
+
+### Bug Fixes
+
+* **phone:** make mic panel vertically scrollable with safe flex centering ([#958](https://github.com/thedavidweng/openkara/issues/958)) ([f95b7ff](https://github.com/thedavidweng/openkara/commit/f95b7ff176b2b6257ca08c4f6553eac0e8fdf68d))
+* **phone:** raise lyrics contrast, add forced-colors progress, and use ruby markup ([#960](https://github.com/thedavidweng/openkara/issues/960)) ([2179631](https://github.com/thedavidweng/openkara/commit/21796310a3dab09a384e4f871d97421e8c76d4cd))
+
+
+### Performance
+
+* **remote:** modularize cache and speed stem reconciliation ([#963](https://github.com/thedavidweng/openkara/issues/963)) ([ba05122](https://github.com/thedavidweng/openkara/commit/ba05122ecf6ffb5cc3153615cf6267950faf08a9))
+* **separator:** split service and accelerate stem pipeline ([#966](https://github.com/thedavidweng/openkara/issues/966)) ([3cb4736](https://github.com/thedavidweng/openkara/commit/3cb4736ebcec76071931e0d40e4d947307a763b4))
+* **stage:** split lyrics views and optimize transitions ([#965](https://github.com/thedavidweng/openkara/issues/965)) ([d225fe8](https://github.com/thedavidweng/openkara/commit/d225fe840128dcfce9e88114f7128946a116c161))
+
+
+### Refactoring
+
+* **audio:** split engine and optimize DSP hot paths ([#964](https://github.com/thedavidweng/openkara/issues/964)) ([2afd0f8](https://github.com/thedavidweng/openkara/commit/2afd0f83ce932842e2f9075a5b70fca5338085dc))
+
 ## [0.32.1](https://github.com/thedavidweng/openkara/compare/v0.32.0...v0.32.1) (2026-12-27)
 
 
