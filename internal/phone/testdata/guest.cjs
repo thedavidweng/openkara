@@ -415,6 +415,7 @@ async function main() {
         };
         const canvasText = probe("CanvasText");
         const highlight = probe("Highlight");
+        const highlightText = probe("HighlightText");
         const past = document.querySelector("#lyrics-list .lyric-line.past");
         const upcoming = document.querySelector("#lyrics-list .lyric-line:not(.past):not(.active)");
         const active = document.querySelector("#lyrics-list .lyric-line.active");
@@ -424,12 +425,14 @@ async function main() {
         if (!past || !upcoming || !active || !sung || !sungGlyph) return false;
         const pastStyle = getComputedStyle(past);
         const upcomingStyle = getComputedStyle(upcoming);
+        const sungStyle = getComputedStyle(sung);
         const glyphStyle = getComputedStyle(sungGlyph);
         if (pastStyle.opacity !== "1" || pastStyle.color !== canvasText) return false;
         if (upcomingStyle.opacity !== "1" || upcomingStyle.color !== canvasText) return false;
-        if (glyphStyle.backgroundImage !== "none" || glyphStyle.color !== highlight) return false;
+        if (sungStyle.backgroundColor !== highlight) return false;
+        if (glyphStyle.backgroundImage !== "none" || glyphStyle.color !== highlightText) return false;
         if (!glyphStyle.textDecorationLine.includes("underline")) return false;
-        if (sungRoman && (getComputedStyle(sungRoman).backgroundImage !== "none" || getComputedStyle(sungRoman).color !== highlight)) return false;
+        if (sungRoman && (getComputedStyle(sungRoman).backgroundImage !== "none" || getComputedStyle(sungRoman).color !== highlightText)) return false;
         const unsungGlyph = active.querySelector(".word:not(.sung) .glyph");
         if (unsungGlyph && (getComputedStyle(unsungGlyph).backgroundImage !== "none" || getComputedStyle(unsungGlyph).color !== canvasText)) return false;
         if (document.querySelectorAll("#lyrics-list .lyric-line:not(.active) .word.sung").length !== 0) return false;
