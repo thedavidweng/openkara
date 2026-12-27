@@ -301,7 +301,7 @@ button.lyric-line:focus-visible { outline-offset: 0; border-radius: 6px; opacity
 .mini-info .art { width: 44px; height: 44px; }
 .mini-info .meta span { display: block; }
 body.has-mini .list { padding-bottom: 8px; }
-body.has-mini .mic-controls { margin-bottom: 12px; }
+body.has-mini .mic-panel { padding-bottom: 12px; }
 body.has-mini .toast { bottom: calc(80px + env(safe-area-inset-bottom)); }
 
 /* Lists */
@@ -348,7 +348,8 @@ body.has-mini .toast { bottom: calc(80px + env(safe-area-inset-bottom)); }
 .panel-title { flex: none; padding: 20px 20px 6px; font-size: 17px; font-weight: 700; }
 
 /* Mic */
-.mic-center { flex: 1; min-height: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px; padding: 0 20px; }
+.mic-panel { overflow-y: auto; overscroll-behavior: contain; scroll-padding-block: 12px; padding-bottom: calc(12px + env(safe-area-inset-bottom)); }
+.mic-center { flex: 0 0 auto; margin: auto 0; display: flex; flex-direction: column; align-items: center; gap: 18px; padding: 16px 20px; }
 .mic-stage { --size: 196px; position: relative; flex: none; width: var(--size); height: var(--size); display: grid; place-items: center; }
 #mic-meter { position: absolute; inset: 0; border-radius: 50%; background: rgba(50, 215, 75, 0.12); opacity: 0; transform: scale(calc(0.78 + var(--level, 0) * 0.22)); transition: opacity 200ms ease; }
 .mic-stage.live #mic-meter { opacity: 1; }
@@ -363,7 +364,7 @@ body.has-mini .toast { bottom: calc(80px + env(safe-area-inset-bottom)); }
 .mic-copy h2 { font-size: 20px; font-weight: 700; }
 .mic-copy p { margin-top: 6px; font-size: 15px; color: var(--dim); white-space: pre-line; }
 .mic-copy p.error { color: var(--danger); }
-.mic-controls { flex: none; margin: 0 12px calc(12px + env(safe-area-inset-bottom)); display: flex; flex-direction: column; gap: 10px; }
+.mic-controls { flex: none; margin: 0 12px; display: flex; flex-direction: column; gap: 10px; }
 .switch-row { min-height: 44px; display: flex; align-items: center; gap: 12px; padding-top: 6px; border-top: 1px solid var(--border); }
 .switch-row > span { flex: 1; }
 .switch-row small { display: block; margin-top: 2px; }
