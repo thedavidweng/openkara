@@ -116,7 +116,7 @@ func languageRow(store *appstate.Store) {
 	if selected.Peek() == "" && len(names) > 0 {
 		selected.Set(names[0])
 	}
-	settingRow(store, "settings.language.label", "settings.language.description", func() {
+	settingRow(store, "settings.language.label", "", func() {
 		ui.Select(selected, names).Label(tr(store, "settings.language.label")).Style(style.Width(170), uikit.Tactilely(uikit.Raised))
 	})
 	watchChanges(selected.Get, func(name, _ string) {

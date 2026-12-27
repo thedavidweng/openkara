@@ -731,12 +731,10 @@
     "outputDevice": {
       "label": "出力デバイス",
       "systemDefault": "システムのデフォルト",
-      "description": "再生音の出力先を選んでください。",
       "output": "出力先"
     },
     "eq": {
       "label": "イコライザー",
-      "description": "自動プリアンプとソフトリミッターを備えた5バンドイコライザー。",
       "enable": "イコライザーを有効化",
       "reset": "すべてのバンドを 0 dB にリセット",
       "band60": "60 Hz",
@@ -766,7 +764,7 @@
     },
     "crossfade": {
       "label": "クロスフェード",
-      "description": "等パワーカーブを使って、あるトラックの終わりと次のトラックの始まりを重ねます。",
+      "description": "あるトラックの終わりと次のトラックの始まりを重ねます。",
       "enable": "クロスフェードを有効化",
       "duration": "長さ"
     },
@@ -781,7 +779,6 @@
       "openFailed": "マイクを開けませんでした。デバイスを確認して再試行してください。",
       "systemDefault": "システム標準",
       "device": "入力デバイス",
-      "deviceHint": "モニタリングするマイクを選択します。",
       "volume": "マイクレベル",
       "reverb": "リバーブ",
       "inputLevel": "入力レベル",
@@ -797,8 +794,7 @@
       "phoneNetworkHint": "ページが開けない場合は、ファイアウォールでプライベートネットワークへの OpenKara の通信を許可するか、スマートフォンのテザリングを使ってください。"
     },
     "language": {
-      "label": "言語",
-      "description": "OpenKara で使用する言語を選んでください。"
+      "label": "言語"
     },
     "dangerZone": {
       "label": "デンジャーゾーン",

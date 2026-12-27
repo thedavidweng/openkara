@@ -732,12 +732,10 @@
     "outputDevice": {
       "label": "Uitvoerapparaat",
       "systemDefault": "Systeemstandaard",
-      "description": "Kies via welk apparaat je het afspeelgeluid hoort.",
       "output": "Geluidsuitvoer"
     },
     "eq": {
       "label": "Klankregeling",
-      "description": "Equalizer met 5 banden, automatische voorversterking en zachte limiter.",
       "enable": "Equalizer inschakelen",
       "reset": "Alle banden terugzetten op 0 dB",
       "band60": "60 Hz",
@@ -767,7 +765,7 @@
     },
     "crossfade": {
       "label": "Vloeiende overgang",
-      "description": "Laat het einde van een nummer overlappen met het begin van het volgende via een equal-power-curve.",
+      "description": "Laat het einde van een nummer overlappen met het begin van het volgende.",
       "enable": "Crossfade inschakelen",
       "duration": "Duur"
     },
@@ -782,7 +780,6 @@
       "openFailed": "De microfoon kon niet worden geopend. Controleer het apparaat en probeer opnieuw.",
       "systemDefault": "Systeemstandaard",
       "device": "Invoerapparaat",
-      "deviceHint": "Kies welke microfoon wordt gemonitord.",
       "volume": "Microfoonvolume",
       "reverb": "Galm",
       "inputLevel": "Invoerniveau",
@@ -798,8 +795,7 @@
       "phoneNetworkHint": "Als de pagina niet opent, sta OpenKara toe in de firewall voor privénetwerken of gebruik de hotspot van de telefoon."
     },
     "language": {
-      "label": "Taal",
-      "description": "Kies de taal voor OpenKara."
+      "label": "Taal"
     },
     "dangerZone": {
       "label": "Gevarenzone",

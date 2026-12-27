@@ -735,12 +735,10 @@
     "outputDevice": {
       "label": "輸出裝置",
       "systemDefault": "系統預設",
-      "description": "選擇播放聲音的輸出裝置。",
       "output": "輸出"
     },
     "eq": {
       "label": "等化器",
-      "description": "五段等化器，具備自動前級增益與柔性限幅器。",
       "enable": "啟用等化器",
       "reset": "將所有頻段重設為 0 dB",
       "band60": "60 Hz",
@@ -770,7 +768,7 @@
     },
     "crossfade": {
       "label": "交叉淡化",
-      "description": "使用等功率曲線，讓一首曲目的結尾與下一首的開頭重疊。",
+      "description": "讓一首曲目的結尾與下一首的開頭重疊。",
       "enable": "啟用交叉淡化",
       "duration": "持續時間"
     },
@@ -785,7 +783,6 @@
       "openFailed": "無法打開麥克風。請檢查裝置後重試。",
       "systemDefault": "系統預設",
       "device": "輸入裝置",
-      "deviceHint": "選擇要監聽的麥克風。",
       "volume": "麥克風音量",
       "reverb": "混響",
       "inputLevel": "輸入電平",
@@ -801,8 +798,7 @@
       "phoneNetworkHint": "如果打不開頁面，請在防火牆中允許 OpenKara 使用私人網路，或改用手機熱點。"
     },
     "language": {
-      "label": "語言",
-      "description": "選擇 OpenKara 使用的語言。"
+      "label": "語言"
     },
     "dangerZone": {
       "label": "危險區",

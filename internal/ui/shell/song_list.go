@@ -107,7 +107,9 @@ func songMetaRow(store *appstate.Store, theme uikit.Theme, song model.Song) {
 				percent = int(status.Percent)
 			}
 			if percent >= 0 {
-				ui.Row().Style(s.Align(s.Center), s.Gap(3.25), s.NoShrink(true)).Children(func() {
+				// Same width as the duration it replaces, so the artist
+				// column does not jump while the percentage changes.
+				ui.Row().Style(s.Width(42), s.MinWidth(42), s.Justify(s.End), s.Align(s.Center), s.Gap(3.25), s.NoShrink(true)).Children(func() {
 					ui.Spinner().Label(tr(store, "songProperties.separating")).Style(s.Width(10), s.Height(10), s.TextColor(theme.TextDim))
 					stat(theme, fmt.Sprintf("%d%%", percent))
 				})

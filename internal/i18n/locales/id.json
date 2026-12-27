@@ -731,12 +731,10 @@
     "outputDevice": {
       "label": "Perangkat Keluaran",
       "systemDefault": "Default Sistem",
-      "description": "Pilih perangkat untuk mengeluarkan suara saat pemutaran.",
       "output": "Keluaran audio"
     },
     "eq": {
       "label": "Ekualiser",
-      "description": "Ekualiser 5 pita dengan limiter lembut.",
       "enable": "Aktifkan ekualiser",
       "reset": "Atur ulang semua pita ke 0 dB",
       "band60": "60 Hz",
@@ -766,7 +764,7 @@
     },
     "crossfade": {
       "label": "Transisi halus antarlagu",
-      "description": "Tumpang tindihkan akhir satu trek dengan awal trek berikutnya menggunakan kurva daya setara.",
+      "description": "Tumpang tindihkan akhir satu trek dengan awal trek berikutnya.",
       "enable": "Aktifkan crossfade",
       "duration": "Durasi"
     },
@@ -781,7 +779,6 @@
       "openFailed": "Mikrofon tidak dapat dibuka. Periksa perangkat lalu coba lagi.",
       "systemDefault": "Default sistem",
       "device": "Perangkat input",
-      "deviceHint": "Pilih mikrofon yang dipantau.",
       "volume": "Level mikrofon",
       "reverb": "Efek gema",
       "inputLevel": "Level input",
@@ -797,8 +794,7 @@
       "phoneNetworkHint": "Jika halaman tidak terbuka, izinkan OpenKara di firewall untuk jaringan pribadi atau gunakan hotspot ponsel."
     },
     "language": {
-      "label": "Bahasa",
-      "description": "Pilih bahasa yang digunakan di OpenKara."
+      "label": "Bahasa"
     },
     "dangerZone": {
       "label": "Zona Bahaya",

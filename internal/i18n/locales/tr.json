@@ -732,12 +732,10 @@
     "outputDevice": {
       "label": "Çıkış Aygıtı",
       "systemDefault": "Sistem Varsayılanı",
-      "description": "Çalma sesinin hangi aygıta gönderileceğini seçin.",
       "output": "Ses çıkışı"
     },
     "eq": {
       "label": "Ekolayzer",
-      "description": "Otomatik ön yükseltici ve yumuşak sınırlayıcıya sahip 5 bantlı ekolayzer.",
       "enable": "Ekolayzeri etkinleştir",
       "reset": "Tüm bantları 0 dB'ye sıfırla",
       "band60": "60 Hz",
@@ -767,7 +765,7 @@
     },
     "crossfade": {
       "label": "Çapraz Geçiş",
-      "description": "Bir parçanın sonunu, eşit güç eğrisi kullanarak sonraki parçanın başlangıcıyla üst üste bindirir.",
+      "description": "Bir parçanın sonunu sonraki parçanın başlangıcıyla üst üste bindirir.",
       "enable": "Çapraz geçişi etkinleştir",
       "duration": "Süre"
     },
@@ -782,7 +780,6 @@
       "openFailed": "Mikrofon açılamadı. Cihazı kontrol edip yeniden deneyin.",
       "systemDefault": "Sistem varsayılanı",
       "device": "Giriş aygıtı",
-      "deviceHint": "İzlenecek mikrofonu seçin.",
       "volume": "Mikrofon seviyesi",
       "reverb": "Yankı",
       "inputLevel": "Giriş seviyesi",
@@ -798,8 +795,7 @@
       "phoneNetworkHint": "Sayfa açılmıyorsa güvenlik duvarında özel ağlar için OpenKara'ya izin verin veya telefonun erişim noktasını kullanın."
     },
     "language": {
-      "label": "Dil",
-      "description": "OpenKara’da kullanılacak dili seçin."
+      "label": "Dil"
     },
     "dangerZone": {
       "label": "Tehlikeli Bölge",

@@ -731,12 +731,10 @@
     "outputDevice": {
       "label": "출력 장치",
       "systemDefault": "시스템 기본값",
-      "description": "재생 소리를 내보낼 기기를 선택하세요.",
       "output": "출력"
     },
     "eq": {
       "label": "이퀄라이저",
-      "description": "자동 프리앰프와 소프트 리미터를 갖춘 5밴드 이퀄라이저예요.",
       "enable": "이퀄라이저 켜기",
       "reset": "모든 밴드를 0 dB로 초기화",
       "band60": "60 Hz",
@@ -766,7 +764,7 @@
     },
     "crossfade": {
       "label": "크로스페이드",
-      "description": "등파워 곡선을 사용해 한 트랙의 끝과 다음 트랙의 시작을 겹쳐 재생해요.",
+      "description": "한 트랙의 끝과 다음 트랙의 시작을 겹쳐 재생해요.",
       "enable": "크로스페이드 켜기",
       "duration": "지속 시간"
     },
@@ -781,7 +779,6 @@
       "openFailed": "마이크를 열 수 없습니다. 기기를 확인하고 다시 시도하세요.",
       "systemDefault": "시스템 기본값",
       "device": "입력 장치",
-      "deviceHint": "모니터링할 마이크를 선택합니다.",
       "volume": "마이크 레벨",
       "reverb": "리버브",
       "inputLevel": "입력 레벨",
@@ -797,8 +794,7 @@
       "phoneNetworkHint": "페이지가 열리지 않으면 방화벽에서 개인 네트워크의 OpenKara를 허용하거나 휴대폰 핫스팟을 사용하세요."
     },
     "language": {
-      "label": "언어",
-      "description": "OpenKara에서 사용할 언어를 선택하세요."
+      "label": "언어"
     },
     "dangerZone": {
       "label": "위험 구역",

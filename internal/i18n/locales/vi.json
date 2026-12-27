@@ -731,12 +731,10 @@
     "outputDevice": {
       "label": "Thiết bị đầu ra",
       "systemDefault": "Mặc định hệ thống",
-      "description": "Chọn thiết bị phát âm thanh.",
       "output": "Đầu ra âm thanh"
     },
     "eq": {
       "label": "Bộ chỉnh âm",
-      "description": "Bộ chỉnh âm 5 dải với tự động chỉnh tiền khuếch đại và bộ giới hạn mềm.",
       "enable": "Bật bộ chỉnh âm",
       "reset": "Đặt lại tất cả các dải về 0 dB",
       "band60": "60 Hz",
@@ -766,7 +764,7 @@
     },
     "crossfade": {
       "label": "Chuyển tiếp mờ dần",
-      "description": "Chồng phần cuối của một bài hát với phần đầu của bài tiếp theo bằng đường cong công suất bằng nhau.",
+      "description": "Chồng phần cuối của một bài hát với phần đầu của bài tiếp theo.",
       "enable": "Bật chuyển tiếp mờ dần",
       "duration": "Thời lượng"
     },
@@ -781,7 +779,6 @@
       "openFailed": "Không thể mở micrô. Kiểm tra thiết bị rồi thử lại.",
       "systemDefault": "Mặc định hệ thống",
       "device": "Thiết bị đầu vào",
-      "deviceHint": "Chọn micrô cần nghe.",
       "volume": "Mức micrô",
       "reverb": "Độ vang",
       "inputLevel": "Mức đầu vào",
@@ -797,8 +794,7 @@
       "phoneNetworkHint": "Nếu trang không mở, hãy cho phép OpenKara qua tường lửa trên mạng riêng hoặc dùng điểm phát sóng của điện thoại."
     },
     "language": {
-      "label": "Ngôn ngữ",
-      "description": "Chọn ngôn ngữ hiển thị trong OpenKara."
+      "label": "Ngôn ngữ"
     },
     "dangerZone": {
       "label": "Vùng nguy hiểm",

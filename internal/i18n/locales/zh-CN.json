@@ -788,12 +788,10 @@
     "outputDevice": {
       "label": "输出设备",
       "systemDefault": "系统默认",
-      "description": "选择播放声音输出到哪里。",
       "output": "输出"
     },
     "eq": {
       "label": "均衡器",
-      "description": "五段均衡器，带自动前置增益和软限幅器。",
       "enable": "启用均衡器",
       "reset": "还原",
       "band60": "60 Hz",
@@ -823,7 +821,7 @@
     },
     "crossfade": {
       "label": "淡入淡出",
-      "description": "使用等功率曲线将当前曲目尾部与下一曲目开头重叠过渡。",
+      "description": "将当前曲目尾部与下一曲目开头重叠过渡。",
       "enable": "启用淡入淡出",
       "duration": "时长"
     },
@@ -838,7 +836,6 @@
       "openFailed": "无法打开麦克风。请检查设备后重试。",
       "systemDefault": "系统默认",
       "device": "输入设备",
-      "deviceHint": "选择要监听的麦克风。",
       "volume": "麦克风音量",
       "reverb": "混响",
       "inputLevel": "输入电平",
@@ -854,8 +851,7 @@
       "phoneNetworkHint": "如果打不开页面，请在防火墙中允许 OpenKara 使用专用网络，或改用手机热点。"
     },
     "language": {
-      "label": "语言",
-      "description": "选择 OpenKara 使用的语言。"
+      "label": "语言"
     },
     "dangerZone": {
       "label": "还原和删除",

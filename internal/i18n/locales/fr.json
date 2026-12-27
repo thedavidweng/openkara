@@ -733,12 +733,10 @@
     "outputDevice": {
       "label": "Périphérique de sortie",
       "systemDefault": "Valeur par défaut du système",
-      "description": "Choisissez l’appareil qui diffusera le son.",
       "output": "Sortie audio"
     },
     "eq": {
       "label": "Égaliseur",
-      "description": "Égaliseur à 5 bandes avec préampli automatique et limiteur progressif.",
       "enable": "Activer l'égaliseur",
       "reset": "Réinitialiser toutes les bandes à 0 dB",
       "band60": "60 Hz",
@@ -768,7 +766,7 @@
     },
     "crossfade": {
       "label": "Fondu enchaîné",
-      "description": "Superpose la fin d'un morceau au début du suivant à l'aide d'une courbe à puissance constante.",
+      "description": "Superpose la fin d'un morceau au début du suivant.",
       "enable": "Activer le fondu enchaîné",
       "duration": "Durée"
     },
@@ -783,7 +781,6 @@
       "openFailed": "Impossible d’ouvrir le microphone. Vérifiez l’appareil puis réessayez.",
       "systemDefault": "Réglage système par défaut",
       "device": "Périphérique d’entrée",
-      "deviceHint": "Choisissez le microphone à monitorer.",
       "volume": "Niveau du micro",
       "reverb": "Réverbération",
       "inputLevel": "Niveau d’entrée",
@@ -799,8 +796,7 @@
       "phoneNetworkHint": "Si la page ne s’ouvre pas, autorisez OpenKara dans le pare-feu pour les réseaux privés ou utilisez le partage de connexion du téléphone."
     },
     "language": {
-      "label": "Langue",
-      "description": "Choisissez la langue utilisée dans OpenKara."
+      "label": "Langue"
     },
     "dangerZone": {
       "label": "Zone de danger",

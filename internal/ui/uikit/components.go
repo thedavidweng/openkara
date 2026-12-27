@@ -91,7 +91,11 @@ func Button[V ui.StringValue](theme Theme, label V, options ...ButtonOptions) ui
 			ui.Spinner().Style(style.Width(iconSize), style.Height(iconSize)).Hidden(func() bool { return !loading() })
 		}
 		if opt.Icon != "" {
-			Icon(opt.Icon, iconSize)
+			icon := Icon(opt.Icon, iconSize)
+			if opt.Loading != nil {
+				// The spinner takes the icon's place, so the button keeps its width.
+				icon.Hidden(loading)
+			}
 		}
 		if text, ok := any(label).(string); !ok || text != "" {
 			ui.Text(label)
