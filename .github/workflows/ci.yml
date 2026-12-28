@@ -31,10 +31,12 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          printf 'build=%s\n' "$(go env GOCACHE)" >> "$GITHUB_OUTPUT"
-          printf 'modules=%s\n' "$(go env GOMODCACHE)" >> "$GITHUB_OUTPUT"
-          printf 'toolchain=%s-%s-%s\n' "$(go env GOVERSION)" "${ImageVersion:-no-image-version}" "$(xcodebuild -version | shasum -a 256 | cut -c1-16)" >> "$GITHUB_OUTPUT"
-          printf 'week=%s\n' "$(date -u +%Y-%W)" >> "$GITHUB_OUTPUT"
+          {
+            printf 'build=%s\n' "$(go env GOCACHE)"
+            printf 'modules=%s\n' "$(go env GOMODCACHE)"
+            printf 'toolchain=%s-%s-%s\n' "$(go env GOVERSION)" "${ImageVersion:-no-image-version}" "$(xcodebuild -version | shasum -a 256 | cut -c1-16)"
+            printf 'week=%s\n' "$(date -u +%Y-%W)"
+          } >> "$GITHUB_OUTPUT"
 
       - name: Restore Go caches
         id: go-cache
