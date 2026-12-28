@@ -1,8 +1,8 @@
 [tools]
-hk = "2.17.0"
+hk = "2"
 node = "lts"
-pnpm = "12.15.0"
-go = "1.27.4"
+pnpm = "12"
+go = "1.27"
 
 [hooks]
 postinstall = "hk install --mise"
