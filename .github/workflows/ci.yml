@@ -24,11 +24,51 @@ jobs:
 
       - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
 
+      # Cache only build/module data; platform and toolchain identity prevent
+      # stale CGO objects after an image or Xcode update.
+      - name: Locate Go caches
+        id: go-cache-paths
+        shell: bash
+        run: |
+          set -euo pipefail
+          {
+            printf 'build=%s\n' "$(go env GOCACHE)"
+            printf 'modules=%s\n' "$(go env GOMODCACHE)"
+            printf 'toolchain=%s-%s-%s\n' "$(go env GOVERSION)" "${ImageVersion:-no-image-version}" "$(xcodebuild -version | shasum -a 256 | cut -c1-16)"
+            printf 'week=%s\n' "$(date -u +%Y-%W)"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Restore Go caches
+        id: go-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ${{ steps.go-cache-paths.outputs.build }}
+            ${{ steps.go-cache-paths.outputs.modules }}
+          key: openkara-go-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.go-cache-paths.outputs.toolchain }}-${{ hashFiles('go.mod', 'go.sum', 'mise.toml') }}-${{ steps.go-cache-paths.outputs.week }}
+          restore-keys: |
+            openkara-go-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.go-cache-paths.outputs.toolchain }}-${{ hashFiles('go.mod', 'go.sum', 'mise.toml') }}-
+
       - name: Gate
         run: mise run gate
 
       - name: MyGo macOS build smoke
         run: go tool mygo build -platform darwin/arm64 -o "$RUNNER_TEMP/mygo-smoke"
+
+      # Default-branch caches are never populated by untrusted fork PRs.
+      - name: Save Go caches
+        if: >-
+          success() && steps.go-cache.outputs.cache-hit != 'true' &&
+          (github.event_name == 'push' && github.ref == 'refs/heads/main' ||
+          github.event_name == 'pull_request' &&
+          github.event.pull_request.head.repo.full_name == github.repository &&
+          github.event.pull_request.user.login == github.repository_owner)
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ${{ steps.go-cache-paths.outputs.build }}
+            ${{ steps.go-cache-paths.outputs.modules }}
+          key: ${{ steps.go-cache.outputs.cache-primary-key }}
 
   ubuntu:
     name: Ubuntu checks and cross-build
