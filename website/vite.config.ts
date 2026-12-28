@@ -5,8 +5,7 @@ import { fileURLToPath, URL } from "node:url";
 export default defineConfig({
   root: fileURLToPath(new URL(".", import.meta.url)),
   // Served at the domain root (openkara.blahaj.uk). GitHub redirects the
-  // project URL here. openkara.103279.xyz stays registered for Dropbox and
-  // does not serve this site.
+  // project URL here, and Cloudflare redirects openkara.103279.xyz here.
   base: "/",
   plugins: [react()],
   server: {
