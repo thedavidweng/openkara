@@ -187,10 +187,11 @@ func playbackStage(store *appstate.Store, youtubeSlot func() ui.Element, audienc
 			case stageCDG:
 				CdgView(store)
 			case stageIdle:
-				scaledForAudience(func() { audienceIdleStage(store) })
+				scaledForAudience(0.1, func() { audienceIdleStage(store) })
 			default:
 				if audience {
-					scaledForAudience(func() { lyricsStage(store, theme, true) })
+					// The lyrics wrap and shrink their badge in a small window instead.
+					scaledForAudience(1, func() { lyricsStage(store, theme, true) })
 				} else {
 					lyricsStage(store, theme, false)
 				}

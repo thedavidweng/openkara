@@ -107,7 +107,7 @@ func TestAirPlayMirrorsTheQueue(t *testing.T) {
 func TestAirPlayMirrorsOnlyTheGuestBadge(t *testing.T) {
 	host := appstate.NewMirrorStore()
 	mirror := appstate.NewMirrorStore()
-	songID := "song" // Between songs the code is elsewhere, on the idle stage.
+	songID := "song" // With no song on, the idle stage shows the code in another place.
 	host.Playback.Set(model.PlaybackSnapshot{SongID: &songID, State: model.PlaybackPlaying, IsPlaying: true, TempoRate: 1})
 	status := model.PhoneRemoteStatus{Enabled: true, URLs: []string{"https://192.0.2.10:38475/#trusted-test"}}
 	renderFrame := func() *image.RGBA {

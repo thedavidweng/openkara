@@ -23,17 +23,18 @@ const (
 	audienceIdleQueue = 3
 )
 
-func audienceScale(size ui.Size) float32 {
-	return max(1, min(size.Width/audienceDesignWidth, size.Height/audienceDesignHeight))
+func audienceScale(size ui.Size, smallest float32) float32 {
+	return max(smallest, min(size.Width/audienceDesignWidth, size.Height/audienceDesignHeight))
 }
 
-// scaledForAudience builds content at the design size and draws it to fill its parent.
-func scaledForAudience(content func()) {
+// scaledForAudience builds content at the design size and draws it to fill its
+// parent, no smaller than smallest times that size.
+func scaledForAudience(smallest float32, content func()) {
 	outer := fillViewport(ui.Box()).Style(style.Overflow(style.Clip))
 	outer.Children(func() {
 		ui.Box().Style(style.Position(style.Absolute), style.Left(0), style.Top(0), style.Origin(0, 0), style.Dynamic(func() style.Attr {
 			size := outer.Size().Get()
-			scale := audienceScale(size)
+			scale := audienceScale(size, smallest)
 			return style.Of(style.Width(size.Width/scale), style.Height(size.Height/scale), style.Scale(scale))
 		})).Children(content)
 	})
@@ -131,7 +132,7 @@ func audienceIdleStage(store *appstate.Store) {
 					if singer != "" {
 						big = singer
 					}
-					ui.Text(big).Role(ui.RoleHeading).Level(1).Style(style.FontSize(96), style.LineHeight(1.15), style.FontWeight(style.Bold), style.TextColor(theme.LyricsActive), style.Wrap(true), style.MaxLines(2), style.Width(style.Fill))
+					ui.Text(big).Role(ui.RoleHeading).Level(1).Style(style.FontSize(96), style.LineHeight(1.15), style.FontWeight(style.Bold), style.TextColor(theme.LyricsActive), style.Wrap(true), style.MaxLines(pick(singer != "", 1, 2)), style.Width(style.Fill))
 					if singer != "" {
 						ui.Text(title).Style(style.FontSize(44), style.LineHeight(1.2), style.FontWeight(style.Bold), style.TextColor(theme.LyricsActive), style.Wrap(true), style.MaxLines(2), style.Width(style.Fill))
 					}

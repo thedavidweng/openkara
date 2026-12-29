@@ -39,10 +39,11 @@ func audienceTester(t *testing.T, store *appstate.Store, width, height float32) 
 
 func TestAudienceStageCentersTheSungLineOnEveryScreenSize(t *testing.T) {
 	var share float32
-	for _, size := range [][2]float32{{1280, 720}, {1920, 1080}, {3840, 2160}} {
+	for _, size := range [][2]float32{{1280, 720}, {1920, 1080}, {3840, 2160}, {1920, 1200}} {
 		store, _ := newStageTestStore(nil)
 		setPlaying(store, "song", 0, 90000)
 		setTimedLyrics(store, 20)
+		store.Queue.Set([]model.QueueItem{queued("a", "Danny Boy", "Kai")})
 		tt := audienceTester(t, store, size[0], size[1])
 		store.PlaybackPositionMS.Set(16500)
 		tt.Advance(2 * time.Second)
@@ -53,6 +54,12 @@ func TestAudienceStageCentersTheSungLineOnEveryScreenSize(t *testing.T) {
 		center := (line.Y + line.H/2) / size[1]
 		if center < 0.35 || center > 0.55 {
 			t.Errorf("%v: the sung line sits at %.2f of the height", size, center)
+		}
+		if middle := (line.X + line.W/2) / size[0]; math.Abs(float64(middle-0.5)) > 0.01 {
+			t.Errorf("%v: the sung line sits at %.2f of the width", size, middle)
+		}
+		if size[1]/size[0] != 0.5625 {
+			continue // Lines keep their size by the narrower side.
 		}
 		if share == 0 {
 			share = line.H / size[1]
@@ -75,6 +82,37 @@ func TestAudienceFooterNamesTheSongAndWhoIsNext(t *testing.T) {
 	tt.Advance(time.Second)
 	if !tt.HasExactText("Up Next") || !tt.HasExactText("Danny Boy") || !tt.HasExactText("Kai") || tt.HasExactText("Greensleeves") {
 		t.Fatal("the footer does not name the next song and its singer")
+	}
+}
+
+func TestAudienceIdleStageFitsEveryScreen(t *testing.T) {
+	long := "A Song Title That Is Long Enough To Need A Second Line On The Stage"
+	for _, size := range [][2]float32{{640, 480}, {1024, 600}, {1280, 720}, {1920, 1080}} {
+		store, _ := newStageTestStore(nil)
+		store.PhoneRemote.Set(model.PhoneRemoteStatus{GuestURL: "https://192.0.2.10:38475/guest/#stage-test", GuestCode: "4821"})
+		tt := audienceTester(t, store, size[0], size[1])
+		inside := func(label string) ui.Rect {
+			t.Helper()
+			box, ok := tt.Find(label)
+			if !ok || box.W <= 0 || box.X < 0 || box.Y < 0 || box.X+box.W > size[0] || box.Y+box.H > size[1] {
+				t.Errorf("%v: %q is missing or clipped, bounds %+v", size, label, box)
+			}
+			return box
+		}
+		inside("4821") // Guests alone, with no queue.
+		store.Queue.Set([]model.QueueItem{queued("a", long, "Kai"), queued("b", "Second", ""), queued("c", "Third", ""), queued("d", "Fourth", "")})
+		tt.Advance(time.Second)
+		for _, label := range []string{"Up Next", "Kai", long, "Fourth", "4821"} {
+			inside(label)
+		}
+		if title, code := inside(long), inside("4821"); title.X+title.W > code.X {
+			t.Errorf("%v: the title runs into the guest code", size)
+		}
+		store.PhoneRemote.Set(model.PhoneRemoteStatus{})
+		tt.Advance(time.Second)
+		if tt.HasExactText("4821") {
+			t.Errorf("%v: the code outlived the guest session", size)
+		}
 	}
 }
 
