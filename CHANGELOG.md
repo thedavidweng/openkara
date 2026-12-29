@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [0.34.1](https://github.com/thedavidweng/openkara/compare/v0.34.0...v0.34.1) (2026-12-29)
+
+
+### Bug Fixes
+
+* **sourcehost:** strip MusicKit credentials on cross-origin redirects ([a1ebb44](https://github.com/thedavidweng/openkara/commit/a1ebb443eb273a4a5a4b0aab55b4420869f09eda))
+
 ## [0.34.0](https://github.com/thedavidweng/openkara/compare/v0.33.0...v0.34.0) (2026-12-29)
 
 
