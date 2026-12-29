@@ -97,7 +97,7 @@ func TestRenewDisconnectsTrustedPhonesButNotGuests(t *testing.T) {
 	if state.StatusCode != http.StatusUnauthorized {
 		t.Fatalf("old session status = %d, want 401", state.StatusCode)
 	}
-	pair, err := trusted.Post(base+"api/pair", "application/json", strings.NewReader(`{"token":`+strconvQuote(oldToken)+`}`))
+	pair, err := postJSON(trusted, base+"api/pair", nil, `{"token":`+strconvQuote(oldToken)+`}`, true)
 	if err != nil {
 		t.Fatal(err)
 	}

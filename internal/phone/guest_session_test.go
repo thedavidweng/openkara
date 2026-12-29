@@ -306,7 +306,7 @@ func TestEndGuestSessionRevokesGuestsButNotSettingsPairing(t *testing.T) {
 			t.Fatalf("guest state status = %d, want 401", response.StatusCode)
 		}
 	}
-	response, err := firstGuest.Post(phones[0].base+"api/pair", "application/json", strings.NewReader(`{"token":`+strconvQuote(oldGuestToken)+`}`))
+	response, err := postJSON(firstGuest, phones[0].base+"api/pair", nil, `{"token":`+strconvQuote(oldGuestToken)+`}`, true)
 	if err != nil {
 		t.Fatal(err)
 	}

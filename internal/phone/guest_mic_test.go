@@ -64,7 +64,7 @@ func TestHostTakesTheMicrophoneBackFromAGuest(t *testing.T) {
 			phone := server.Config.Handler.(*phoneServer)
 			phone.setToken(&phone.guest, testGuestToken)
 			phone.setGuestPolicy(guestPolicy{mic: model.GuestMicrophoneAllow})
-			paired, err := postJSON(server.Client(), server.URL+guestPath+"api/pair", nil, `{"token":"`+testGuestToken+`"}`, false)
+			paired, err := postJSON(server.Client(), server.URL+guestPath+"api/pair", nil, `{"token":"`+testGuestToken+`"}`, true)
 			if err != nil {
 				t.Fatal(err)
 			}

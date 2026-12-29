@@ -498,7 +498,7 @@ func (r *onlineRig) phone(t *testing.T, guest bool) func(path, body string) (int
 		root, token = r.https.URL+guestPath, testGuestToken
 	}
 	client := r.https.Client()
-	paired, err := postJSON(client, root+"api/pair", nil, `{"token":"`+token+`"}`, false)
+	paired, err := postJSON(client, root+"api/pair", nil, `{"token":"`+token+`"}`, true)
 	if err != nil {
 		t.Fatal(err)
 	}

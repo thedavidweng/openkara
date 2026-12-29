@@ -45,6 +45,7 @@ func sendCode(client *http.Client, base, code string) (*http.Response, string, e
 		return nil, "", err
 	}
 	request.Header.Set("Content-Type", "application/json")
+	request.Header.Set(controlHeader, controlHeaderIn)
 	request.Close = true
 	response, err := client.Do(request)
 	if err != nil {
@@ -137,7 +138,7 @@ func TestGuestCodeRejectsWrongAndMalformedCodes(t *testing.T) {
 		if request.base == trustedBase {
 			client = trusted
 		}
-		response, err := client.Post(request.base+"api/pair", "application/json", strings.NewReader(request.body))
+		response, err := postJSON(client, request.base+"api/pair", nil, request.body, true)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -234,5 +235,99 @@ func TestEndGuestSessionClearsTheCode(t *testing.T) {
 	shown, err := service.ShowGuestQR()
 	if err != nil || !validCode(shown.GuestCode) {
 		t.Fatal("a new guest session has no code")
+	}
+}
+
+func TestGuestCodeRejectsCrossOriginSimpleRequests(t *testing.T) {
+	service, _, _ := guestService(t)
+	initialCode := service.Status().GuestCode
+	base := plainGuestBase(t, service)
+	wrong := otherCode(initialCode)
+
+	client := &http.Client{Timeout: 5 * time.Second}
+	for attempt := 1; attempt <= maxWrongCodes; attempt++ {
+		req, err := http.NewRequest(http.MethodPost, base+"api/pair", strings.NewReader(`{"code":`+strconvQuote(wrong)+`}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("Content-Type", "text/plain")
+		req.Header.Set("Origin", "https://untrusted.example")
+		req.Header.Set("Sec-Fetch-Site", "cross-site")
+		req.Close = true
+		resp, err := client.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusUnauthorized && resp.StatusCode != http.StatusForbidden {
+			t.Fatalf("cross-origin simple POST %d = %d, want 401 or 403", attempt, resp.StatusCode)
+		}
+	}
+
+	if got := service.Status().GuestCode; got != initialCode {
+		t.Fatalf("guest code rotated from %q to %q after rejected cross-origin requests", initialCode, got)
+	}
+
+	// Individual CSRF / content-type checks should also reject before touching lockout state.
+	for _, tc := range []struct {
+		name        string
+		control     bool
+		contentType string
+		fetchSite   string
+		want        int
+	}{
+		{name: "missing control header", control: false, contentType: "application/json", want: http.StatusUnauthorized},
+		{name: "cross-site fetch metadata", control: true, contentType: "application/json", fetchSite: "cross-site", want: http.StatusForbidden},
+		{name: "non-json content type", control: true, contentType: "text/plain", want: http.StatusForbidden},
+		{name: "missing content type", control: true, contentType: "", want: http.StatusForbidden},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			req, err := http.NewRequest(http.MethodPost, base+"api/pair", strings.NewReader(`{"code":`+strconvQuote(wrong)+`}`))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tc.control {
+				req.Header.Set(controlHeader, controlHeaderIn)
+			}
+			if tc.contentType != "" {
+				req.Header.Set("Content-Type", tc.contentType)
+			}
+			if tc.fetchSite != "" {
+				req.Header.Set("Sec-Fetch-Site", tc.fetchSite)
+			}
+			req.Close = true
+			resp, err := client.Do(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			resp.Body.Close()
+			if resp.StatusCode != tc.want {
+				t.Fatalf("%s status = %d, want %d", tc.name, resp.StatusCode, tc.want)
+			}
+		})
+	}
+
+	service.mu.Lock()
+	wrongCodes := service.running.server.guest.wrongCodes
+	service.mu.Unlock()
+	if wrongCodes != 0 {
+		t.Fatalf("wrongCodes = %d after rejected requests, want 0", wrongCodes)
+	}
+
+	// Legitimate same-origin request with charset parameter and empty Sec-Fetch-Site succeeds.
+	req, err := http.NewRequest(http.MethodPost, base+"api/pair", strings.NewReader(`{"code":`+strconvQuote(initialCode)+`}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Content-Type", "application/json; charset=utf-8")
+	req.Header.Set(controlHeader, controlHeaderIn)
+	req.Close = true
+	resp, err := client.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("legitimate pairing after rejected requests = %d, want 200", resp.StatusCode)
 	}
 }
