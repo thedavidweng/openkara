@@ -95,9 +95,20 @@ func TestAirPlayOffscreenStageHasNoReactiveInvariantWarnings(t *testing.T) {
 	}
 }
 
+func TestAirPlayMirrorsTheQueue(t *testing.T) {
+	host, mirror := appstate.NewMirrorStore(), appstate.NewMirrorStore()
+	host.Queue.Set([]model.QueueItem{{ID: "1", SongID: "next"}})
+	applyAirPlayScene(mirror, snapshotAirPlayScene(host))
+	if got := mirror.Queue.Peek(); len(got) != 1 || got[0].SongID != "next" {
+		t.Fatalf("mirrored queue = %+v", got)
+	}
+}
+
 func TestAirPlayMirrorsOnlyTheGuestBadge(t *testing.T) {
 	host := appstate.NewMirrorStore()
 	mirror := appstate.NewMirrorStore()
+	songID := "song" // Between songs the code is elsewhere, on the idle stage.
+	host.Playback.Set(model.PlaybackSnapshot{SongID: &songID, State: model.PlaybackPlaying, IsPlaying: true, TempoRate: 1})
 	status := model.PhoneRemoteStatus{Enabled: true, URLs: []string{"https://192.0.2.10:38475/#trusted-test"}}
 	renderFrame := func() *image.RGBA {
 		host.PhoneRemote.Set(status)

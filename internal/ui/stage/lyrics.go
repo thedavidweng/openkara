@@ -394,7 +394,7 @@ func renderLyricsSurface(store *appstate.Store, theme uikit.Theme, stage ui.Elem
 			}
 		}, func(cur, _ lyricsFollowKey) {
 			if follow.enabled.Peek() && cur.marker >= 0 {
-				surface.markers[cur.marker].ScrollIntoView(ui.ScrollIntoViewOptions{Align: style.Center, Animation: &ui.Smooth})
+				centerLyricMarker(surface.markers[cur.marker], scroll, follow.scroll, audience)
 			}
 		})
 	}
@@ -403,6 +403,24 @@ func renderLyricsSurface(store *appstate.Store, theme uikit.Theme, stage ui.Elem
 			renderPlainLyricsPageControls(store, theme, doc, key, plainAudiencePageStarts(doc, key, size[0], size[1], lyricFontSizeForStep(key.fontStep, true)))
 		})
 	}
+}
+
+// centerLyricMarker scrolls the marker to the middle of the list. The audience
+// stage is drawn scaled, where ScrollIntoView compares the scaled place of the
+// marker with the unscaled one of the list, so it goes by the layout instead.
+func centerLyricMarker(marker, list ui.Element, state *ui.ScrollState, audience bool) {
+	if !audience {
+		marker.ScrollIntoView(ui.ScrollIntoViewOptions{Align: style.Center, Animation: &ui.Smooth})
+		return
+	}
+	ui.Current().After(0, func() { // Once this change is laid out.
+		at, view := marker.LayoutBounds(), list.LayoutBounds()
+		if view.H == 0 {
+			return
+		}
+		y := state.Y() + at.Y + at.H/2 - view.Y - view.H/2
+		state.ScrollTo(0, min(max(y, 0), state.MaxY()), ui.Smooth)
+	})
 }
 
 func standardLyricsFontSize(step int) float32 { return 24 + float32(step)*4 }
