@@ -3,6 +3,7 @@ package stage
 import (
 	"fmt"
 	"math"
+	"strings"
 	"testing"
 	"time"
 
@@ -83,6 +84,12 @@ func TestAudienceFooterNamesTheSongAndWhoIsNext(t *testing.T) {
 	if !tt.HasExactText("Up Next") || !tt.HasExactText("Danny Boy") || !tt.HasExactText("Kai") || tt.HasExactText("Greensleeves") {
 		t.Fatal("the footer does not name the next song and its singer")
 	}
+	kai := "Kai"
+	store.Queue.Set([]model.QueueItem{{ID: "c", SongID: "yt:untitled", Singer: &kai}})
+	tt.Advance(time.Second)
+	if !tt.HasExactText("Up Next") || !tt.HasExactText("yt:untitled") || !tt.HasExactText("Kai") {
+		t.Error("the footer leaves out a next song without a title")
+	}
 }
 
 func TestAudienceIdleStageFitsEveryScreen(t *testing.T) {
@@ -104,6 +111,11 @@ func TestAudienceIdleStageFitsEveryScreen(t *testing.T) {
 		tt.Advance(time.Second)
 		for _, label := range []string{"Up Next", "Kai", long, "Fourth", "4821"} {
 			inside(label)
+		}
+		store.Queue.Set([]model.QueueItem{queued("a", long, "Kai"), queued("b", "Second", strings.Repeat("Long name ", 6))})
+		tt.Advance(time.Second)
+		if second := inside("Second"); second.W < 20*min(size[0]/1280, size[1]/720) {
+			t.Errorf("%v: a long singer name squeezed out the title, bounds %+v", size, second)
 		}
 		if title, code := inside(long), inside("4821"); title.X+title.W > code.X {
 			t.Errorf("%v: the title runs into the guest code", size)

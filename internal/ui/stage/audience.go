@@ -71,7 +71,7 @@ func audienceFooterOf(store *appstate.Store) audienceFooterKey {
 	var key audienceFooterKey
 	key.title, key.artist = audienceNowTitle(store)
 	if queue := store.Queue.Get(); len(queue) > 0 {
-		key.next, key.singer = stringOr(queue[0].Title, ""), queueSingerName(queue[0])
+		key.next, key.singer = stringOr(queue[0].Title, queue[0].SongID), queueSingerName(queue[0])
 	}
 	return key
 }
@@ -148,7 +148,7 @@ func audienceIdleStage(store *appstate.Store) {
 						ui.Row().Role(ui.RoleListItem).Style(style.Width(style.Fill), style.Gap(24), style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
 							ui.Text(stringOr(item.Title, item.SongID)).Style(style.FontSize(26), style.FontWeight(style.Semibold), style.TextColor(theme.Text), style.MaxLines(1), style.MinWidth(0), style.Shrink(1))
 							if name := queueSingerName(item); name != "" {
-								ui.Text(name).Style(style.FontSize(22), style.TextColor(theme.TextDim), style.MaxLines(1), style.NoShrink(true))
+								ui.Text(name).Style(style.FontSize(22), style.TextColor(theme.TextDim), style.MaxLines(1), style.MinWidth(0), style.MaxWidth(style.Percent(40)), style.Shrink(1))
 							}
 						})
 					}
@@ -164,12 +164,13 @@ func audienceIdleStage(store *appstate.Store) {
 				return
 			}
 			const side = 288
-			ui.Column().Style(style.Width(side+64), style.NoShrink(true), style.Padding(32), style.Gap(14), style.Align(style.Center), style.Radius(32), style.Background(style.Hex("#ffffff"))).Children(func() {
-				ui.Text(store.TD("settings.phoneRemote.guestScan")).Style(style.FontSize(26), style.LineHeight(1.2), style.FontWeight(style.Bold), style.TextAlign(style.Center), style.TextColor(style.Hex("#151515")), style.Wrap(true), style.Width(style.Fill))
+			panel := uikit.LightTheme() // The code needs a white panel in every theme.
+			ui.Column().Style(style.Width(side+64), style.NoShrink(true), style.Padding(32), style.Gap(14), style.Align(style.Center), style.Radius(32), style.Background(panel.Surface)).Children(func() {
+				ui.Text(store.TD("settings.phoneRemote.guestScan")).Style(style.FontSize(26), style.LineHeight(1.2), style.FontWeight(style.Bold), style.TextAlign(style.Center), style.TextColor(panel.Text), style.Wrap(true), style.Width(style.Fill))
 				ui.Image(bitmap.Pixelated()).Fit(ui.Contain).Style(style.Width(side), style.Height(side), style.NoShrink(true)).Label(store.TD("settings.phoneRemote.guestScan"))
 				ui.Show(func() bool { return store.PhoneRemote.Get().GuestCode != "" }, func() {
-					ui.Text(store.TD("settings.phoneRemote.guestCode")).Style(style.FontSize(18), style.TextAlign(style.Center), style.TextColor(style.Hex("#55555c")), style.Wrap(true), style.Width(style.Fill))
-					ui.Text(func() string { return store.PhoneRemote.Get().GuestCode }).Style(style.FontSize(72), style.LineHeight(1), style.FontWeight(style.Bold), style.FontFeatures("tnum"), style.LetterSpacing(5), style.TextAlign(style.Center), style.TextColor(style.Hex("#151515")))
+					ui.Text(store.TD("settings.phoneRemote.guestCode")).Style(style.FontSize(18), style.TextAlign(style.Center), style.TextColor(panel.TextDim), style.Wrap(true), style.Width(style.Fill))
+					ui.Text(func() string { return store.PhoneRemote.Get().GuestCode }).Style(style.FontSize(72), style.LineHeight(1), style.FontWeight(style.Bold), style.FontFeatures("tnum"), style.LetterSpacing(5), style.TextAlign(style.Center), style.TextColor(panel.Text))
 				})
 			})
 		})
