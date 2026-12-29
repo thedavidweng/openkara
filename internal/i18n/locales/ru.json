@@ -1059,6 +1059,36 @@
     "letterShortcuts": {
       "label": "Однобуквенные сочетания",
       "description": "Q показывает очередь, M отключает звук, F открывает экран для зрителей. Отключите, если нажимаете их случайно."
+    },
+    "apple": {
+      "title": "Учётные записи Apple",
+      "description": "Войдите с Apple ID, чтобы воспроизводить полный звук для подписчиков Apple Music.",
+      "empty": "Учётных записей Apple пока нет.",
+      "addAccount": "Добавить учётную запись Apple",
+      "signInTitle": "Войти с Apple ID",
+      "signInDescription": "OpenKara использует пароль только один раз при входе и не хранит его.",
+      "appleID": "Apple ID",
+      "password": "Пароль",
+      "verificationCode": "Код проверки",
+      "twoFactorDescription": "Введите шестизначный код, показанный на доверенном устройстве Apple.",
+      "signIn": "Войти",
+      "signingIn": "Вход…",
+      "verify": "Подтвердить",
+      "refresh": "Обновить записи Apple",
+      "defaultBadge": "Основная",
+      "setDefault": "Сделать основной",
+      "remove": "Удалить",
+      "removeConfirmTitle": "Удалить учётную запись Apple?",
+      "removeConfirmMessage": "{name} выйдет из OpenKara. Песни, загруженные с этой записью, могут перестать воспроизводиться.",
+      "signInAgain": "нужен повторный вход",
+      "subscriptionActive": "Apple Music активен",
+      "subscriptionExpired": "Срок Apple Music истек",
+      "subscriptionInactive": "Нет подписки Apple Music",
+      "errorAuthentication": "Неверный Apple ID или пароль.",
+      "errorInvalidCode": "Код проверки не подошёл. Попробуйте ещё раз.",
+      "errorDeviceLimit": "Достигнут лимит устройств Apple. Удалите устройство в настройках учётной записи Apple.",
+      "errorAccountExists": "Эта учётная запись уже вошла.",
+      "errorSignIn": "Вход не удался. Проверьте подключение и повторите попытку."
     }
   },
   "bootstrap": {

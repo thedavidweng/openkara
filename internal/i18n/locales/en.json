@@ -1278,6 +1278,36 @@
     "letterShortcuts": {
       "label": "Single-letter shortcuts",
       "description": "Q shows the queue, M mutes, F opens the audience display. Turn off if you press them by accident."
+    },
+    "apple": {
+      "title": "Apple Accounts",
+      "description": "Sign in with an Apple ID to play full Apple Music member audio.",
+      "empty": "No Apple accounts yet.",
+      "addAccount": "Add Apple Account",
+      "signInTitle": "Sign in with Apple ID",
+      "signInDescription": "OpenKara signs in with Apple once. Your password is never stored.",
+      "appleID": "Apple ID",
+      "password": "Password",
+      "verificationCode": "Verification code",
+      "twoFactorDescription": "Enter the six-digit code shown on your trusted Apple device.",
+      "signIn": "Sign In",
+      "signingIn": "Signing in…",
+      "verify": "Verify",
+      "refresh": "Refresh Apple accounts",
+      "defaultBadge": "Default",
+      "setDefault": "Set as Default",
+      "remove": "Remove",
+      "removeConfirmTitle": "Remove Apple account?",
+      "removeConfirmMessage": "This signs {name} out of OpenKara. Songs downloaded with this account may stop playing.",
+      "signInAgain": "sign-in needed",
+      "subscriptionActive": "Apple Music active",
+      "subscriptionExpired": "Apple Music expired",
+      "subscriptionInactive": "No Apple Music subscription",
+      "errorAuthentication": "Apple ID or password incorrect.",
+      "errorInvalidCode": "That verification code did not work. Try again.",
+      "errorDeviceLimit": "This account reached Apple's device limit. Remove a device in your Apple account settings.",
+      "errorAccountExists": "This account is already signed in.",
+      "errorSignIn": "Sign-in failed. Check your connection and try again."
     }
   },
   "bootstrap": {

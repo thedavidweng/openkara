@@ -1055,6 +1055,36 @@
     "letterShortcuts": {
       "label": "Raccourcis à une lettre",
       "description": "Q affiche la file d’attente, M coupe le son, F ouvre l’écran public. Désactivez-les si vous les pressez par erreur."
+    },
+    "apple": {
+      "title": "Comptes Apple",
+      "description": "Connectez-vous avec un identifiant Apple pour lire l'audio complet réservé aux abonnés Apple Music.",
+      "empty": "Aucun compte Apple pour le moment.",
+      "addAccount": "Ajouter un compte Apple",
+      "signInTitle": "Se connecter avec un identifiant Apple",
+      "signInDescription": "OpenKara n'utilise votre mot de passe qu'une seule fois lors de la connexion et ne le conserve jamais.",
+      "appleID": "Identifiant Apple",
+      "password": "Mot de passe",
+      "verificationCode": "Code de vérification",
+      "twoFactorDescription": "Saisissez le code à six chiffres affiché sur votre appareil Apple de confiance.",
+      "signIn": "Se connecter",
+      "signingIn": "Connexion…",
+      "verify": "Vérifier",
+      "refresh": "Actualiser les comptes Apple",
+      "defaultBadge": "Par défaut",
+      "setDefault": "Définir par défaut",
+      "remove": "Supprimer",
+      "removeConfirmTitle": "Supprimer le compte Apple ?",
+      "removeConfirmMessage": "{name} sera déconnecté d'OpenKara. Les morceaux téléchargés avec ce compte pourraient ne plus être lisibles.",
+      "signInAgain": "reconnexion requise",
+      "subscriptionActive": "Apple Music actif",
+      "subscriptionExpired": "Apple Music expiré",
+      "subscriptionInactive": "Aucun abonnement Apple Music",
+      "errorAuthentication": "Identifiant Apple ou mot de passe incorrect.",
+      "errorInvalidCode": "Ce code de vérification n'a pas fonctionné. Réessayez.",
+      "errorDeviceLimit": "Ce compte a atteint la limite d'appareils d'Apple. Supprimez un appareil dans les réglages de votre compte Apple.",
+      "errorAccountExists": "Ce compte est déjà connecté.",
+      "errorSignIn": "Échec de la connexion. Vérifiez votre connexion et réessayez."
     }
   },
   "bootstrap": {

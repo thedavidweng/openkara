@@ -1051,6 +1051,36 @@
     "letterShortcuts": {
       "label": "Kurzbefehle mit einem Buchstaben",
       "description": "Q zeigt die Warteschlange, M schaltet stumm, F öffnet die Publikumsanzeige. Ausschalten, falls du sie versehentlich drückst."
+    },
+    "apple": {
+      "title": "Apple-Accounts",
+      "description": "Melde dich mit einer Apple-ID an, um den vollen Apple-Music-Mitgliederston abzuspielen.",
+      "empty": "Noch keine Apple-Accounts.",
+      "addAccount": "Apple-Account hinzufügen",
+      "signInTitle": "Mit Apple-ID anmelden",
+      "signInDescription": "OpenKara verwendet dein Passwort nur einmal bei der Anmeldung und speichert es nie.",
+      "appleID": "Apple-ID",
+      "password": "Passwort",
+      "verificationCode": "Bestätigungscode",
+      "twoFactorDescription": "Gib den sechsstelligen Code ein, der auf deinem vertrauenswürdigen Apple-Gerät angezeigt wird.",
+      "signIn": "Anmelden",
+      "signingIn": "Anmeldung…",
+      "verify": "Bestätigen",
+      "refresh": "Apple-Accounts aktualisieren",
+      "defaultBadge": "Standard",
+      "setDefault": "Als Standard festlegen",
+      "remove": "Entfernen",
+      "removeConfirmTitle": "Apple-Account entfernen?",
+      "removeConfirmMessage": "{name} wird von OpenKara abgemeldet. Mit diesem Account geladene Songs lassen sich eventuell nicht mehr abspielen.",
+      "signInAgain": "Neuanmeldung erforderlich",
+      "subscriptionActive": "Apple Music aktiv",
+      "subscriptionExpired": "Apple Music abgelaufen",
+      "subscriptionInactive": "Kein Apple-Music-Abo",
+      "errorAuthentication": "Apple-ID oder Passwort falsch.",
+      "errorInvalidCode": "Dieser Bestätigungscode hat nicht funktioniert. Erneut versuchen.",
+      "errorDeviceLimit": "Dieser Account hat Apples Gerätelimit erreicht. Entferne ein Gerät in den Apple-Accounteinstellungen.",
+      "errorAccountExists": "Dieser Account ist bereits angemeldet.",
+      "errorSignIn": "Anmeldung fehlgeschlagen. Prüfe deine Verbindung und versuche es erneut."
     }
   },
   "bootstrap": {

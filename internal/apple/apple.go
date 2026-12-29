@@ -1,0 +1,56 @@
+// Package apple integrates native Apple Music accounts into OpenKara: Apple ID
+// sign-in with two-factor verification, multi-account session storage, and the
+// "apple" native media backend that decrypts member audio for playback and
+// import. The native implementation is built only on non-browser platforms;
+// the browser build carries a stub that reports the backend as unsupported.
+package apple
+
+import (
+	"errors"
+	"time"
+)
+
+// BackendName is the native media backend plugins reference as
+// "native_media:apple" and media refs resolve through.
+const BackendName = "apple"
+
+// ErrUnsupported reports that the native Apple backend is not part of this build.
+var ErrUnsupported = errors.New("apple: native backend unsupported on this platform")
+
+// Account is one stored Apple Music account as the UI presents it.
+type Account struct {
+	ID      string `json:"id"`
+	Name    string `json:"name"`
+	Region  string `json:"region"`
+	DSID    string `json:"dsid,omitempty"`
+	Ready   bool   `json:"ready"`
+	Locked  bool   `json:"locked,omitempty"`
+	Default bool   `json:"default,omitempty"`
+}
+
+// LoginResult is the outcome of one sign-in step: either the account is
+// signed in, or Apple asks for a two-factor code to submit with the LoginID.
+type LoginResult struct {
+	Status  string   `json:"status"` // "logged_in" or "needs_2fa"
+	LoginID string   `json:"login_id,omitempty"`
+	Account *Account `json:"account,omitempty"`
+}
+
+// Subscription is the Apple Music membership state of one account.
+type Subscription struct {
+	Active    *bool      `json:"active"`
+	State     string     `json:"state"`
+	ExpiresAt *time.Time `json:"expires_at,omitempty"`
+	IsFamily  bool       `json:"is_family,omitempty"`
+	Reason    string     `json:"reason,omitempty"`
+}
+
+// MediaToken is a media-user-token derived from a native account, usable by
+// the Apple Music plugin for catalog, library and lyrics API calls. It never
+// exposes native session credentials.
+type MediaToken struct {
+	Token       string `json:"token"`
+	Region      string `json:"region"`
+	AccountID   string `json:"account_id"`
+	AccountName string `json:"account_name"`
+}

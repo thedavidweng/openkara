@@ -1051,6 +1051,36 @@
     "letterShortcuts": {
       "label": "Tek harfli kısayollar",
       "description": "Q kuyruğu gösterir, M sesi kapatır, F izleyici ekranını açar. Yanlışlıkla basıyorsanız kapatın."
+    },
+    "apple": {
+      "title": "Apple Hesapları",
+      "description": "Apple Music üye sesinin tamamını çalmak için Apple ID ile giriş yapın.",
+      "empty": "Henüz Apple hesabı yok.",
+      "addAccount": "Apple Hesabı Ekle",
+      "signInTitle": "Apple ID ile giriş yap",
+      "signInDescription": "OpenKara parolanızı yalnızca giriş sırasında bir kez kullanır ve asla saklamaz.",
+      "appleID": "Apple ID",
+      "password": "Parola",
+      "verificationCode": "Doğrulama kodu",
+      "twoFactorDescription": "Güvenilir Apple aygıtınızda gösterilen altı haneli kodu girin.",
+      "signIn": "Giriş Yap",
+      "signingIn": "Giriş yapılıyor…",
+      "verify": "Doğrula",
+      "refresh": "Apple hesaplarını yenile",
+      "defaultBadge": "Varsayılan",
+      "setDefault": "Varsayılan yap",
+      "remove": "Kaldır",
+      "removeConfirmTitle": "Apple hesabı kaldırılsın mı?",
+      "removeConfirmMessage": "{name}, OpenKara'dan çıkış yapacak. Bu hesapla indirilen şarkılar artık çalınamayabilir.",
+      "signInAgain": "yeniden giriş gerekli",
+      "subscriptionActive": "Apple Music etkin",
+      "subscriptionExpired": "Apple Music süresi doldu",
+      "subscriptionInactive": "Apple Music aboneliği yok",
+      "errorAuthentication": "Apple ID veya parola yanlış.",
+      "errorInvalidCode": "Doğrulama kodu geçersiz. Tekrar deneyin.",
+      "errorDeviceLimit": "Bu hesap Apple'ın aygıt sınırına ulaştı. Apple hesap ayarlarınızdan bir aygıt kaldırın.",
+      "errorAccountExists": "Bu hesap zaten giriş yapmış.",
+      "errorSignIn": "Giriş başarısız. Bağlantınızı kontrol edip tekrar deneyin."
     }
   },
   "bootstrap": {

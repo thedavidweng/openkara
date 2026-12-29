@@ -1047,6 +1047,36 @@
     "letterShortcuts": {
       "label": "한 글자 단축키",
       "description": "Q는 대기열 표시, M은 음소거, F는 관객 화면 열기입니다. 실수로 누르게 되면 끄세요."
+    },
+    "apple": {
+      "title": "Apple 계정",
+      "description": "Apple ID로 로그인하면 Apple Music 멤버 전체 오디오를 재생할 수 있습니다.",
+      "empty": "아직 Apple 계정이 없습니다.",
+      "addAccount": "Apple 계정 추가",
+      "signInTitle": "Apple ID로 로그인",
+      "signInDescription": "OpenKara는 로그인할 때만 암호를 한 번 사용하며 저장하지 않습니다.",
+      "appleID": "Apple ID",
+      "password": "암호",
+      "verificationCode": "인증 코드",
+      "twoFactorDescription": "신뢰하는 Apple 기기에 표시된 6자리 코드를 입력하세요.",
+      "signIn": "로그인",
+      "signingIn": "로그인 중…",
+      "verify": "확인",
+      "refresh": "Apple 계정 새로 고침",
+      "defaultBadge": "기본",
+      "setDefault": "기본으로 설정",
+      "remove": "제거",
+      "removeConfirmTitle": "Apple 계정을 제거할까요?",
+      "removeConfirmMessage": "{name} 계정이 OpenKara에서 로그아웃됩니다. 이 계정으로 다운로드한 노래는 재생되지 않을 수 있습니다.",
+      "signInAgain": "다시 로그인 필요",
+      "subscriptionActive": "Apple Music 활성",
+      "subscriptionExpired": "Apple Music 만료됨",
+      "subscriptionInactive": "Apple Music 구독 없음",
+      "errorAuthentication": "Apple ID 또는 암호가 올바르지 않습니다.",
+      "errorInvalidCode": "인증 코드가 올바르지 않습니다. 다시 시도하세요.",
+      "errorDeviceLimit": "이 계정은 Apple 기기 수 한도에 도달했습니다. Apple 계정 설정에서 기기를 제거하세요.",
+      "errorAccountExists": "이 계정은 이미 로그인되어 있습니다.",
+      "errorSignIn": "로그인에 실패했습니다. 연결을 확인하고 다시 시도하세요."
     }
   },
   "bootstrap": {

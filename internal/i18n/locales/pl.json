@@ -1059,6 +1059,36 @@
     "letterShortcuts": {
       "label": "Skróty jednoliterowe",
       "description": "Q pokazuje kolejkę, M wycisza, F otwiera ekran publiczności. Wyłącz, jeśli naciskasz je przypadkowo."
+    },
+    "apple": {
+      "title": "Konta Apple",
+      "description": "Zaloguj się przy użyciu Apple ID, aby odtwarzać pełny dźwięk dla subskrybentów Apple Music.",
+      "empty": "Brak kont Apple.",
+      "addAccount": "Dodaj konto Apple",
+      "signInTitle": "Zaloguj się przy użyciu Apple ID",
+      "signInDescription": "OpenKara używa hasła tylko raz podczas logowania i nigdy go nie zapisuje.",
+      "appleID": "Apple ID",
+      "password": "Hasło",
+      "verificationCode": "Kod weryfikacyjny",
+      "twoFactorDescription": "Wpisz sześciocyfrowy kod wyświetlony na zaufanym urządzeniu Apple.",
+      "signIn": "Zaloguj się",
+      "signingIn": "Logowanie…",
+      "verify": "Zweryfikuj",
+      "refresh": "Odśwież konta Apple",
+      "defaultBadge": "Domyślne",
+      "setDefault": "Ustaw jako domyślne",
+      "remove": "Usuń",
+      "removeConfirmTitle": "Usunąć konto Apple?",
+      "removeConfirmMessage": "{name} zostanie wylogowane z OpenKara. Utwory pobrane za pomocą tego konta mogą przestać się odtwarzać.",
+      "signInAgain": "wymagane ponowne logowanie",
+      "subscriptionActive": "Apple Music aktywny",
+      "subscriptionExpired": "Apple Music wygasł",
+      "subscriptionInactive": "Brak subskrypcji Apple Music",
+      "errorAuthentication": "Nieprawidłowy Apple ID lub hasło.",
+      "errorInvalidCode": "Ten kod weryfikacyjny nie zadziałał. Spróbuj ponownie.",
+      "errorDeviceLimit": "To konto osiągnęło limit urządzeń Apple. Usuń urządzenie w ustawieniach konta Apple.",
+      "errorAccountExists": "To konto jest już zalogowane.",
+      "errorSignIn": "Logowanie nie powiodło się. Sprawdź połączenie i spróbuj ponownie."
     }
   },
   "bootstrap": {

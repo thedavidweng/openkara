@@ -1055,6 +1055,36 @@
     "letterShortcuts": {
       "label": "Scorciatoie a lettera singola",
       "description": "Q mostra la coda, M disattiva l’audio, F apre lo schermo pubblico. Disattivale se le premi per sbaglio."
+    },
+    "apple": {
+      "title": "Account Apple",
+      "description": "Accedi con un ID Apple per riprodurre l'audio completo riservato agli abbonati Apple Music.",
+      "empty": "Nessun account Apple per ora.",
+      "addAccount": "Aggiungi account Apple",
+      "signInTitle": "Accedi con ID Apple",
+      "signInDescription": "OpenKara usa la password una sola volta all'accesso e non la conserva mai.",
+      "appleID": "ID Apple",
+      "password": "password",
+      "verificationCode": "Codice di verifica",
+      "twoFactorDescription": "Inserisci il codice a sei cifre mostrato sul tuo dispositivo Apple autorizzato.",
+      "signIn": "Accedi",
+      "signingIn": "Accesso in corso…",
+      "verify": "Verifica",
+      "refresh": "Aggiorna account Apple",
+      "defaultBadge": "Predefinito",
+      "setDefault": "Imposta come predefinito",
+      "remove": "Rimuovi",
+      "removeConfirmTitle": "Rimuovere l'account Apple?",
+      "removeConfirmMessage": "{name} uscirà da OpenKara. I brani scaricati con questo account potrebbero non essere più riproducibili.",
+      "signInAgain": "accesso richiesto",
+      "subscriptionActive": "Apple Music attivo",
+      "subscriptionExpired": "Apple Music scaduto",
+      "subscriptionInactive": "Nessun abbonamento Apple Music",
+      "errorAuthentication": "ID Apple o password errati.",
+      "errorInvalidCode": "Codice di verifica non valido. Riprova.",
+      "errorDeviceLimit": "Questo account ha raggiunto il limite di dispositivi di Apple. Rimuovi un dispositivo nelle impostazioni dell'account Apple.",
+      "errorAccountExists": "Questo account ha già effettuato l'accesso.",
+      "errorSignIn": "Accesso non riuscito. Controlla la connessione e riprova."
     }
   },
   "bootstrap": {

@@ -98,6 +98,8 @@ func onlineSourcesPage(store *appstate.Store, theme uikit.Theme) {
 		})
 	})
 
+	appleAccounts(store, theme)
+
 	initialTab := 0
 	if store.PendingRegistryURL.Peek() != "" || store.PendingInvalidRegistryLink.Peek() != "" {
 		initialTab = 1

@@ -1047,6 +1047,36 @@
     "letterShortcuts": {
       "label": "ปุ่มลัดตัวอักษรเดียว",
       "description": "Q แสดงคิว M ปิดเสียง F เปิดหน้าจอผู้ชม ปิดตัวเลือกนี้ถ้ากดโดนโดยไม่ตั้งใจ"
+    },
+    "apple": {
+      "title": "บัญชี Apple",
+      "description": "เข้าสู่ระบบด้วย Apple ID เพื่อเล่นเสียงเต็มสำหรับสมาชิก Apple Music",
+      "empty": "ยังไม่มีบัญชี Apple",
+      "addAccount": "เพิ่มบัญชี Apple",
+      "signInTitle": "เข้าสู่ระบบด้วย Apple ID",
+      "signInDescription": "OpenKara ใช้รหัสผ่านของคุณเพียงครั้งเดียวตอนเข้าสู่ระบบและไม่เคยจัดเก็บ",
+      "appleID": "Apple ID",
+      "password": "รหัสผ่าน",
+      "verificationCode": "รหัสยืนยัน",
+      "twoFactorDescription": "ป้อนรหัสหกหลักที่แสดงบนอุปกรณ์ Apple ที่เชื่อถือของคุณ",
+      "signIn": "เข้าสู่ระบบ",
+      "signingIn": "กำลังเข้าสู่ระบบ…",
+      "verify": "ยืนยัน",
+      "refresh": "รีเฟรชบัญชี Apple",
+      "defaultBadge": "ค่าเริ่มต้น",
+      "setDefault": "ตั้งเป็นค่าเริ่มต้น",
+      "remove": "ลบ",
+      "removeConfirmTitle": "ลบบัญชี Apple?",
+      "removeConfirmMessage": "{name} จะออกจากระบบ OpenKara เพลงที่ดาวน์โหลดด้วยบัญชีนี้อาจเล่นไม่ได้อีก",
+      "signInAgain": "ต้องเข้าสู่ระบบใหม่",
+      "subscriptionActive": "Apple Music ใช้งานอยู่",
+      "subscriptionExpired": "Apple Music หมดอายุ",
+      "subscriptionInactive": "ไม่มีการสมัคร Apple Music",
+      "errorAuthentication": "Apple ID หรือรหัสผ่านไม่ถูกต้อง",
+      "errorInvalidCode": "รหัสยืนยันไม่ถูกต้อง ลองอีกครั้ง",
+      "errorDeviceLimit": "บัญชีนี้ถึงขีดจำกัดอุปกรณ์ของ Apple แล้ว ลบอุปกรณ์ในการตั้งค่าบัญชี Apple ของคุณ",
+      "errorAccountExists": "บัญชีนี้เข้าสู่ระบบอยู่แล้ว",
+      "errorSignIn": "เข้าสู่ระบบไม่สำเร็จ ตรวจสอบการเชื่อมต่อแล้วลองอีกครั้ง"
     }
   },
   "bootstrap": {

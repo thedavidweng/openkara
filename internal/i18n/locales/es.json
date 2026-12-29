@@ -1055,6 +1055,36 @@
     "letterShortcuts": {
       "label": "Atajos de una sola letra",
       "description": "Q muestra la cola, M silencia, F abre la pantalla de audiencia. Desactívalos si los pulsas sin querer."
+    },
+    "apple": {
+      "title": "Cuentas de Apple",
+      "description": "Inicia sesión con un Apple ID para reproducir el audio completo para suscriptores de Apple Music.",
+      "empty": "Aún no hay cuentas de Apple.",
+      "addAccount": "Añadir cuenta de Apple",
+      "signInTitle": "Iniciar sesión con Apple ID",
+      "signInDescription": "OpenKara usa tu contraseña solo una vez al iniciar sesión y nunca la guarda.",
+      "appleID": "Apple ID",
+      "password": "Contraseña",
+      "verificationCode": "Código de verificación",
+      "twoFactorDescription": "Introduce el código de seis dígitos que aparece en tu dispositivo Apple de confianza.",
+      "signIn": "Iniciar sesión",
+      "signingIn": "Iniciando sesión…",
+      "verify": "Verificar",
+      "refresh": "Actualizar cuentas de Apple",
+      "defaultBadge": "Predeterminada",
+      "setDefault": "Marcar como predeterminada",
+      "remove": "Eliminar",
+      "removeConfirmTitle": "¿Eliminar la cuenta de Apple?",
+      "removeConfirmMessage": "{name} cerrará sesión en OpenKara. Es posible que las canciones descargadas con esta cuenta dejen de reproducirse.",
+      "signInAgain": "debe iniciar sesión de nuevo",
+      "subscriptionActive": "Apple Music activo",
+      "subscriptionExpired": "Apple Music caducado",
+      "subscriptionInactive": "Sin suscripción a Apple Music",
+      "errorAuthentication": "Apple ID o contraseña incorrectos.",
+      "errorInvalidCode": "Ese código de verificación no funcionó. Inténtalo de nuevo.",
+      "errorDeviceLimit": "Esta cuenta alcanzó el límite de dispositivos de Apple. Elimina un dispositivo en los ajustes de tu cuenta de Apple.",
+      "errorAccountExists": "Esta cuenta ya ha iniciado sesión.",
+      "errorSignIn": "Error al iniciar sesión. Comprueba tu conexión e inténtalo de nuevo."
     }
   },
   "bootstrap": {

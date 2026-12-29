@@ -1047,6 +1047,36 @@
     "letterShortcuts": {
       "label": "單字母快速鍵",
       "description": "Q 顯示佇列，M 靜音，F 開啟觀眾畫面。容易誤觸時可以關閉。"
+    },
+    "apple": {
+      "title": "Apple 帳號",
+      "description": "使用 Apple ID 登入以播放完整的 Apple Music 會員音訊。",
+      "empty": "尚無 Apple 帳號。",
+      "addAccount": "加入 Apple 帳號",
+      "signInTitle": "使用 Apple ID 登入",
+      "signInDescription": "OpenKara 只會在登入時使用一次密碼，絕不儲存。",
+      "appleID": "Apple ID",
+      "password": "密碼",
+      "verificationCode": "驗證碼",
+      "twoFactorDescription": "輸入在你受信任的 Apple 裝置上顯示的六位驗證碼。",
+      "signIn": "登入",
+      "signingIn": "正在登入…",
+      "verify": "驗證",
+      "refresh": "重新整理 Apple 帳號",
+      "defaultBadge": "預設",
+      "setDefault": "設為預設",
+      "remove": "移除",
+      "removeConfirmTitle": "移除 Apple 帳號？",
+      "removeConfirmMessage": "這會將 {name} 從 OpenKara 登出。用該帳號下載的歌曲可能無法繼續播放。",
+      "signInAgain": "需要重新登入",
+      "subscriptionActive": "Apple Music 有效",
+      "subscriptionExpired": "Apple Music 已過期",
+      "subscriptionInactive": "無 Apple Music 訂閱",
+      "errorAuthentication": "Apple ID 或密碼不正確。",
+      "errorInvalidCode": "驗證碼無效，請重試。",
+      "errorDeviceLimit": "該帳號已達到 Apple 的裝置數量上限，請在 Apple 帳號設定中移除一台裝置。",
+      "errorAccountExists": "該帳號已登入。",
+      "errorSignIn": "登入失敗。請檢查網路後重試。"
     }
   },
   "bootstrap": {

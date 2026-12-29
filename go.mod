@@ -1,6 +1,6 @@
 module github.com/thedavidweng/openkara
 
-go 1.27.3
+go 1.27.5
 
 tool github.com/egoist/mygo/cmd/mygo
 
@@ -24,8 +24,10 @@ require (
 )
 
 require (
+	github.com/Eyevinn/mp4ff v0.64.0 // indirect
 	github.com/MoeForge/moego v0.1.0-alpha.3 // indirect
 	github.com/ProtonMail/go-crypto v1.4.1 // indirect
+	github.com/SyngUp/amcore-hiro-go v1.43.0 // indirect
 	github.com/cloudflare/circl v1.6.3 // indirect
 	github.com/dustin/go-humanize v1.1.0 // indirect
 	github.com/go-text/typesetting v0.3.5 // indirect
@@ -45,6 +47,7 @@ require (
 	github.com/tphakala/simd v1.16.0 // indirect
 	go.digitalxero.dev/rpm v0.3.4 // indirect
 	golang.org/x/crypto v0.61.0 // indirect
+	golang.org/x/time v0.16.0 // indirect
 	modernc.org/libc v1.80.1 // indirect
 	modernc.org/mathutil v1.7.1 // indirect
 	modernc.org/memory v1.12.1 // indirect

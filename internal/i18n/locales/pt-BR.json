@@ -1055,6 +1055,36 @@
     "letterShortcuts": {
       "label": "Atalhos de uma letra",
       "description": "Q mostra a fila, M silencia, F abre a tela do público. Desative se você os pressionar sem querer."
+    },
+    "apple": {
+      "title": "Contas Apple",
+      "description": "Inicie sessão com um Apple ID para reproduzir o áudio completo para assinantes do Apple Music.",
+      "empty": "Nenhuma conta Apple ainda.",
+      "addAccount": "Adicionar conta Apple",
+      "signInTitle": "Iniciar sessão com Apple ID",
+      "signInDescription": "O OpenKara usa sua senha apenas uma vez no login e nunca a armazena.",
+      "appleID": "Apple ID",
+      "password": "Senha",
+      "verificationCode": "Código de verificação",
+      "twoFactorDescription": "Digite o código de seis dígitos exibido no seu dispositivo Apple confiável.",
+      "signIn": "Iniciar sessão",
+      "signingIn": "Iniciando sessão…",
+      "verify": "Verificar",
+      "refresh": "Atualizar contas Apple",
+      "defaultBadge": "Padrão",
+      "setDefault": "Definir como padrão",
+      "remove": "Remover",
+      "removeConfirmTitle": "Remover conta Apple?",
+      "removeConfirmMessage": "{name} sairá do OpenKara. As músicas baixadas com esta conta podem parar de ser reproduzidas.",
+      "signInAgain": "login necessário",
+      "subscriptionActive": "Apple Music ativo",
+      "subscriptionExpired": "Apple Music expirado",
+      "subscriptionInactive": "Sem assinatura do Apple Music",
+      "errorAuthentication": "Apple ID ou senha incorretos.",
+      "errorInvalidCode": "Esse código de verificação não funcionou. Tente novamente.",
+      "errorDeviceLimit": "Esta conta atingiu o limite de dispositivos da Apple. Remova um dispositivo nos ajustes da sua conta Apple.",
+      "errorAccountExists": "Esta conta já está conectada.",
+      "errorSignIn": "Falha ao iniciar sessão. Verifique sua conexão e tente novamente."
     }
   },
   "bootstrap": {

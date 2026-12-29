@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/thedavidweng/openkara/internal/airplay"
+	"github.com/thedavidweng/openkara/internal/apple"
 	"github.com/thedavidweng/openkara/internal/audio"
 	"github.com/thedavidweng/openkara/internal/cache"
 	"github.com/thedavidweng/openkara/internal/catalog"
@@ -60,6 +61,7 @@ type Services struct {
 	Microphone *audio.MicMonitor
 	Romanizer  *romanize.Engine
 	Phone      *phone.Service
+	Apple      *apple.Provider
 
 	Config      *config.Manager
 	I18n        *i18n.Translator
@@ -85,6 +87,7 @@ type Runtime struct {
 	hls        *airplay.HLSServer
 	lyrics     *LyricsService
 	remote     *remote.Service
+	apple      *apple.Provider
 }
 
 func NewRuntime(ctx context.Context, opts RuntimeOptions) (*Runtime, error) {
@@ -181,6 +184,20 @@ func NewRuntime(ctx context.Context, opts RuntimeOptions) (*Runtime, error) {
 	}
 	if err := host.RegisterBuiltin(itunesSrc); err != nil {
 		return fail(err)
+	}
+	appleProvider, appleErr := apple.New(apple.Options{
+		StateDir:    filepath.Join(appDataDir, "apple"),
+		CacheDir:    filepath.Join(appDataDir, "apple-cache"),
+		Credentials: store,
+	})
+	if appleErr != nil {
+		log.Printf("openkara: native Apple backend unavailable: %v", appleErr)
+	} else {
+		if err := host.RegisterNativeMedia(appleProvider); err != nil {
+			_ = appleProvider.Close()
+			return fail(err)
+		}
+		rt.apple = appleProvider
 	}
 	if err := host.RemoveRetiredCredentials(); err != nil {
 		log.Printf("openkara: could not remove retired streaming source credentials: %v", err)
@@ -319,7 +336,7 @@ func NewRuntime(ctx context.Context, opts RuntimeOptions) (*Runtime, error) {
 	rt.Services = &Services{
 		Library: librarySvc, Audio: audioEngine, CDG: cdgSvc, Separator: separatorSvc,
 		Lyrics: rt.lyrics, SourceHost: host, Catalog: catalogSvc, Remote: remoteSvc,
-		AirPlay: rt.airplay, Microphone: microphone, Phone: rt.phone, Romanizer: romanizer, Config: cfg, I18n: translator, Credentials: store,
+		AirPlay: rt.airplay, Microphone: microphone, Phone: rt.phone, Romanizer: romanizer, Apple: appleProvider, Config: cfg, I18n: translator, Credentials: store,
 	}
 	TraceStartup("runtime created")
 	return rt, nil
@@ -402,6 +419,9 @@ func (r *Runtime) Close() error {
 		}
 		if r.Services != nil && r.Services.Catalog != nil {
 			result = errors.Join(result, r.Services.Catalog.Close())
+		}
+		if r.apple != nil {
+			result = errors.Join(result, r.apple.Close())
 		}
 	})
 	return result

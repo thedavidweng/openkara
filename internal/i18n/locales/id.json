@@ -1047,6 +1047,36 @@
     "letterShortcuts": {
       "label": "Pintasan satu huruf",
       "description": "Q menampilkan antrean, M membisukan, F membuka layar audiens. Matikan jika sering tertekan tidak sengaja."
+    },
+    "apple": {
+      "title": "Akun Apple",
+      "description": "Masuk dengan Apple ID untuk memutar audio lengkap anggota Apple Music.",
+      "empty": "Belum ada akun Apple.",
+      "addAccount": "Tambah Akun Apple",
+      "signInTitle": "Masuk dengan Apple ID",
+      "signInDescription": "OpenKara menggunakan kata sandi Anda hanya sekali saat masuk dan tidak pernah menyimpannya.",
+      "appleID": "Apple ID",
+      "password": "Kata sandi",
+      "verificationCode": "Kode verifikasi",
+      "twoFactorDescription": "Masukkan kode enam digit yang ditampilkan di perangkat Apple tepercaya Anda.",
+      "signIn": "Masuk",
+      "signingIn": "Sedang masuk…",
+      "verify": "Verifikasi",
+      "refresh": "Segarkan akun Apple",
+      "defaultBadge": "Bawaan",
+      "setDefault": "Jadikan default",
+      "remove": "Hapus",
+      "removeConfirmTitle": "Hapus akun Apple?",
+      "removeConfirmMessage": "{name} akan keluar dari OpenKara. Lagu yang diunduh dengan akun ini mungkin tidak dapat diputar lagi.",
+      "signInAgain": "perlu masuk lagi",
+      "subscriptionActive": "Apple Music aktif",
+      "subscriptionExpired": "Apple Music kedaluwarsa",
+      "subscriptionInactive": "Tidak ada langganan Apple Music",
+      "errorAuthentication": "Apple ID atau kata sandi salah.",
+      "errorInvalidCode": "Kode verifikasi tidak valid. Coba lagi.",
+      "errorDeviceLimit": "Akun ini mencapai batas perangkat Apple. Hapus perangkat di pengaturan akun Apple Anda.",
+      "errorAccountExists": "Akun ini sudah masuk.",
+      "errorSignIn": "Gagal masuk. Periksa koneksi Anda dan coba lagi."
     }
   },
   "bootstrap": {

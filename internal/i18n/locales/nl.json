@@ -1051,6 +1051,36 @@
     "letterShortcuts": {
       "label": "Sneltoetsen van één letter",
       "description": "Q toont de wachtrij, M dempt, F opent het publieksscherm. Zet uit als je ze per ongeluk indrukt."
+    },
+    "apple": {
+      "title": "Apple-accounts",
+      "description": "Log in met een Apple-ID om de volledige Apple Music-ledenaudio af te spelen.",
+      "empty": "Nog geen Apple-accounts.",
+      "addAccount": "Apple-account toevoegen",
+      "signInTitle": "Inloggen met Apple-ID",
+      "signInDescription": "OpenKara gebruikt je wachtwoord alleen bij het inloggen en bewaart het nooit.",
+      "appleID": "Apple-ID",
+      "password": "Wachtwoord",
+      "verificationCode": "Verificatiecode",
+      "twoFactorDescription": "Voer de zescijferige code in die op je vertrouwde Apple-apparaat wordt weergegeven.",
+      "signIn": "Inloggen",
+      "signingIn": "Inloggen…",
+      "verify": "Verifiëren",
+      "refresh": "Apple-accounts vernieuwen",
+      "defaultBadge": "Standaard",
+      "setDefault": "Maak standaard",
+      "remove": "Verwijderen",
+      "removeConfirmTitle": "Apple-account verwijderen?",
+      "removeConfirmMessage": "{name} wordt uitgelogd bij OpenKara. Nummers die met dit account zijn gedownload, kunnen mogelijk niet meer worden afgespeeld.",
+      "signInAgain": "opnieuw inloggen vereist",
+      "subscriptionActive": "Apple Music actief",
+      "subscriptionExpired": "Apple Music verlopen",
+      "subscriptionInactive": "Geen Apple Music-abonnement",
+      "errorAuthentication": "Apple-ID of wachtwoord onjuist.",
+      "errorInvalidCode": "Die verificatiecode werkte niet. Probeer opnieuw.",
+      "errorDeviceLimit": "Dit account heeft de Apple-apparaatlimiet bereikt. Verwijder een apparaat in je Apple-accountinstellingen.",
+      "errorAccountExists": "Dit account is al ingelogd.",
+      "errorSignIn": "Inloggen mislukt. Controleer je verbinding en probeer opnieuw."
     }
   },
   "bootstrap": {

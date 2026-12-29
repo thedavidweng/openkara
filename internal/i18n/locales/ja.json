@@ -1047,6 +1047,36 @@
     "letterShortcuts": {
       "label": "1文字のショートカット",
       "description": "Qでキューを表示、Mでミュート、Fでオーディエンス画面を開きます。誤って押してしまう場合はオフにしてください。"
+    },
+    "apple": {
+      "title": "Apple アカウント",
+      "description": "Apple ID でサインインすると、Apple Music の会員向けフル音声を再生できます。",
+      "empty": "Apple アカウントはまだありません。",
+      "addAccount": "Apple アカウントを追加",
+      "signInTitle": "Apple ID でサインイン",
+      "signInDescription": "OpenKara がパスワードを使うのはサインイン時の一度だけで、保存されません。",
+      "appleID": "Apple ID",
+      "password": "パスワード",
+      "verificationCode": "確認コード",
+      "twoFactorDescription": "信頼済みの Apple デバイスに表示された6桁のコードを入力してください。",
+      "signIn": "サインイン",
+      "signingIn": "サインイン中…",
+      "verify": "確認",
+      "refresh": "Apple アカウントを更新",
+      "defaultBadge": "デフォルト",
+      "setDefault": "デフォルトに設定",
+      "remove": "削除",
+      "removeConfirmTitle": "Apple アカウントを削除しますか？",
+      "removeConfirmMessage": "{name} は OpenKara からサインアウトされます。このアカウントでダウンロードした曲は再生できなくなる場合があります。",
+      "signInAgain": "再サインインが必要",
+      "subscriptionActive": "Apple Music 有効",
+      "subscriptionExpired": "Apple Music 期限切れ",
+      "subscriptionInactive": "Apple Music サブスクリプションなし",
+      "errorAuthentication": "Apple ID またはパスワードが正しくありません。",
+      "errorInvalidCode": "確認コードが正しくありません。もう一度お試しください。",
+      "errorDeviceLimit": "このアカウントは Apple のデバイス数上限に達しています。Apple アカウント設定でデバイスを削除してください。",
+      "errorAccountExists": "このアカウントはすでにサインインしています。",
+      "errorSignIn": "サインインに失敗しました。接続を確認してもう一度お試しください。"
     }
   },
   "bootstrap": {

@@ -1047,6 +1047,36 @@
     "letterShortcuts": {
       "label": "Phím tắt một chữ cái",
       "description": "Q hiện hàng chờ, M tắt tiếng, F mở màn hình khán giả. Tắt đi nếu bạn hay bấm nhầm."
+    },
+    "apple": {
+      "title": "Tài khoản Apple",
+      "description": "Đăng nhập bằng Apple ID để phát âm thanh đầy đủ dành cho thành viên Apple Music.",
+      "empty": "Chưa có tài khoản Apple nào.",
+      "addAccount": "Thêm tài khoản Apple",
+      "signInTitle": "Đăng nhập bằng Apple ID",
+      "signInDescription": "OpenKara chỉ dùng mật khẩu của bạn một lần khi đăng nhập và không bao giờ lưu lại.",
+      "appleID": "Apple ID",
+      "password": "Mật khẩu",
+      "verificationCode": "Mã xác minh",
+      "twoFactorDescription": "Nhập mã sáu chữ số hiển thị trên thiết bị Apple tin cậy của bạn.",
+      "signIn": "Đăng nhập",
+      "signingIn": "Đang đăng nhập…",
+      "verify": "Xác minh",
+      "refresh": "Làm mới tài khoản Apple",
+      "defaultBadge": "Mặc định",
+      "setDefault": "Đặt làm mặc định",
+      "remove": "Xóa",
+      "removeConfirmTitle": "Xóa tài khoản Apple?",
+      "removeConfirmMessage": "{name} sẽ đăng xuất khỏi OpenKara. Các bài hát đã tải bằng tài khoản này có thể không phát được nữa.",
+      "signInAgain": "cần đăng nhập lại",
+      "subscriptionActive": "Apple Music đang hoạt động",
+      "subscriptionExpired": "Apple Music đã hết hạn",
+      "subscriptionInactive": "Không có gói Apple Music",
+      "errorAuthentication": "Apple ID hoặc mật khẩu không đúng.",
+      "errorInvalidCode": "Mã xác minh không hợp lệ. Thử lại.",
+      "errorDeviceLimit": "Tài khoản này đã đạt giới hạn thiết bị của Apple. Hãy xóa một thiết bị trong cài đặt tài khoản Apple.",
+      "errorAccountExists": "Tài khoản này đã đăng nhập.",
+      "errorSignIn": "Đăng nhập thất bại. Kiểm tra kết nối và thử lại."
     }
   },
   "bootstrap": {
