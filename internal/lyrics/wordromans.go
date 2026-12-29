@@ -32,6 +32,42 @@ func isSmallKana(r rune) bool {
 	return false
 }
 
+func isSokuon(r rune) bool { return r == 'っ' || r == 'ッ' }
+
+// isSokuonWord reports whether a word is only っ or ッ, which is usually
+// romanized as part of the next word (った is "tta").
+func isSokuonWord(text string) bool {
+	found := false
+	for _, r := range text {
+		if isSokuon(r) {
+			found = true
+		} else if unicode.IsLetter(r) || unicode.IsNumber(r) {
+			return false
+		}
+	}
+	return found
+}
+
+// sokuonHasOwnPart reports whether the romanization writes っ as a part of its
+// own, as in "t ta" and "t chi" instead of "tta" and "tchi".
+func sokuonHasOwnPart(words []model.LyricWord, parts []string) bool {
+	for i, part := range parts {
+		part = strings.ToLower(part)
+		if len(part) != 1 || !strings.Contains("bcdfghjkpqrstvwxyz", part) {
+			continue
+		}
+		if i+1 == len(parts) {
+			last := phoneticGlyphs(words[len(words)-1].Text)
+			return len(last) > 0 && isSokuon(last[len(last)-1])
+		}
+		next := strings.ToLower(parts[i+1])
+		if strings.HasPrefix(next, part) || part == "t" && strings.HasPrefix(next, "ch") {
+			return true
+		}
+	}
+	return false
+}
+
 func phoneticGlyphs(text string) []rune {
 	text = strings.TrimSpace(text)
 	out := make([]rune, 0, len(text))
@@ -43,7 +79,9 @@ func phoneticGlyphs(text string) []rune {
 	return out
 }
 
-func kanaMoraCount(text string) (int, bool) {
+// kanaMoraCount is how many romanized parts a kana word takes. っ and ッ add one
+// only with countSokuon.
+func kanaMoraCount(text string, countSokuon bool) (int, bool) {
 	glyphs := phoneticGlyphs(text)
 	if len(glyphs) == 0 {
 		return 0, true
@@ -53,9 +91,12 @@ func kanaMoraCount(text string) (int, bool) {
 			return 0, false
 		}
 	}
+	if !countSokuon && isSokuonWord(text) {
+		return 0, true
+	}
 	mora := 0
 	for _, r := range glyphs {
-		if isSmallKana(r) {
+		if isSmallKana(r) || !countSokuon && isSokuon(r) {
 			continue
 		}
 		mora++
@@ -143,13 +184,41 @@ func partsCoverLatinWords(words []model.LyricWord, parts []string) bool {
 	return found
 }
 
+// assignPartsToWords returns how many parts each word takes. A word that is only
+// っ takes none, unless the romanization gives っ a part or nothing else could
+// take one.
 func assignPartsToWords(words []model.LyricWord, parts []string) []int {
-	partCount := len(parts)
-	if partCount == len(words) {
-		ones := make([]int, len(words))
-		for i := range ones {
-			ones[i] = 1
+	skipSokuon := !sokuonHasOwnPart(words, parts) && slices.ContainsFunc(words, func(word model.LyricWord) bool { return !isSokuonWord(word.Text) })
+	if skipSokuon {
+		if counts := countPartsByText(words, parts, false); counts != nil {
+			return counts
 		}
+	}
+	if counts := countPartsByText(words, parts, true); counts != nil {
+		return counts
+	}
+	weights := make([]int, len(words))
+	for i, word := range words {
+		if skipSokuon && isSokuonWord(word.Text) {
+			continue
+		}
+		weights[i] = max(1, int(word.EndMS)-int(word.TimeMS))
+	}
+	return distributeProportionally(weights, len(parts))
+}
+
+// countPartsByText matches the parts to what the words say, or returns nil when
+// the counts do not fit. っ takes a part only with countSokuon.
+func countPartsByText(words []model.LyricWord, parts []string, countSokuon bool) []int {
+	partCount := len(parts)
+	ones, onesTotal := make([]int, len(words)), 0
+	for i, word := range words {
+		if countSokuon || !isSokuonWord(word.Text) {
+			ones[i] = 1
+			onesTotal++
+		}
+	}
+	if partCount == onesTotal {
 		return ones
 	}
 	japaneseLine := false
@@ -171,10 +240,10 @@ func assignPartsToWords(words []model.LyricWord, parts []string) []int {
 	knownTotal := 0
 	knownWithLatinTotal := 0
 	for i, word := range words {
-		if kana, ok := kanaMoraCount(word.Text); ok {
+		if kana, ok := kanaMoraCount(word.Text, countSokuon); ok {
 			known[i] = kana
 			knownWithLatin[i] = kana
-			if kana == 0 {
+			if kana == 0 && !isSokuonWord(word.Text) {
 				knownWithLatin[i] = latinWordTokenCount(word.Text)
 			}
 		} else if japaneseLine {
@@ -224,11 +293,7 @@ func assignPartsToWords(words []model.LyricWord, parts []string) []int {
 			return assigned
 		}
 	}
-	weights := make([]int, len(words))
-	for i, word := range words {
-		weights[i] = max(1, int(word.EndMS)-int(word.TimeMS))
-	}
-	return distributeProportionally(weights, partCount)
+	return nil
 }
 
 func splitRomanParts(roman string) []string {
@@ -264,14 +329,6 @@ func ResolveWordRomans(words []model.LyricWord, lineRoman string) []*string {
 	parts := splitRomanParts(lineRoman)
 	if len(parts) == 0 {
 		return nil
-	}
-	if len(parts) == len(words) {
-		out := make([]*string, len(words))
-		for i, part := range parts {
-			part := part
-			out[i] = &part
-		}
-		return out
 	}
 	counts := assignPartsToWords(words, parts)
 	total := 0
