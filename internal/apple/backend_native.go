@@ -139,11 +139,16 @@ func (p *Provider) Open(ctx context.Context, req nativemedia.OpenRequest) (nativ
 		return nil, nativemedia.Refuse(model.ImportRefusalUnavailable, "Apple Music returned no playable audio for this song.")
 	}
 
+	codec := codecName(stream.Codec)
+	if codec != "" && !decodableCodec(codec) {
+		return nil, nativemedia.Refuse(model.ImportRefusalUnsupportedCodec, "OpenKara cannot decode this song's audio format yet.")
+	}
+	contentType, extension, container := containerFor(stream.Type)
 	meta := nativemedia.Meta{
-		ContentType:   "audio/mp4",
-		FileExtension: "m4a",
-		Container:     "mp4",
-		Codec:         codecName(stream.Codec),
+		ContentType:   contentType,
+		FileExtension: extension,
+		Container:     container,
+		Codec:         codec,
 		Quality:       stream.Quality,
 		DurationMS:    uint64(stream.Duration.Milliseconds()),
 		SizeBytes:     stream.Size,
@@ -186,10 +191,37 @@ func codecName(codec string) string {
 	switch strings.ToLower(strings.TrimSpace(codec)) {
 	case "aac", "aac-lc", "mp4a":
 		return "aac"
-	case "alac":
-		return "alac"
 	default:
 		return strings.ToLower(codec)
+	}
+}
+
+// decodableCodec is the fail-closed allowlist of what the host decoder reads.
+// HE-AAC ("he"), EC-3 and the Atmos renderings never pass: resolving them
+// would only fail deep in the decode pipeline with a worse error.
+func decodableCodec(codec string) bool {
+	switch codec {
+	case "aac", "aac-lc", "alac", "mp3", "flac", "wav", "aiff", "vorbis", "opus":
+		return true
+	}
+	return false
+}
+
+// containerFor maps the resolver's stream type to the media metadata the host
+// imports and decodes with. FairPlay member audio is always refragmented MP4;
+// uploads keep their original format.
+func containerFor(typ string) (contentType, extension, container string) {
+	switch strings.ToLower(strings.TrimSpace(typ)) {
+	case "mp3":
+		return "audio/mpeg", "mp3", ""
+	case "flac":
+		return "audio/flac", "flac", ""
+	case "wav":
+		return "audio/wav", "wav", ""
+	case "aif", "aiff":
+		return "audio/aiff", "aiff", ""
+	default:
+		return "audio/mp4", "m4a", "mp4"
 	}
 }
 

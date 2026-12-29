@@ -211,3 +211,34 @@ func TestAccountsEmptyByDefault(t *testing.T) {
 		}
 	}
 }
+
+func TestDecodableCodecFailsClosed(t *testing.T) {
+	for _, codec := range []string{"aac", "aac-lc", "alac", "mp3", "flac", "wav"} {
+		if !decodableCodec(codec) {
+			t.Errorf("decodableCodec(%q) = false, want true", codec)
+		}
+	}
+	for _, codec := range []string{"he", "he-aac", "ec3", "ec-3", "aac-binaural", "aac-downmix", "ac3", "xhe-aac"} {
+		if decodableCodec(codec) {
+			t.Errorf("decodableCodec(%q) = true, want false", codec)
+		}
+	}
+}
+
+func TestContainerFor(t *testing.T) {
+	ct, ext, container := containerFor("m4a")
+	if ct != "audio/mp4" || ext != "m4a" || container != "mp4" {
+		t.Errorf("m4a: got %q %q %q", ct, ext, container)
+	}
+	ct, ext, container = containerFor("mp3")
+	if ct != "audio/mpeg" || ext != "mp3" || container != "" {
+		t.Errorf("mp3: got %q %q %q", ct, ext, container)
+	}
+	ct, ext, _ = containerFor("flac")
+	if ct != "audio/flac" || ext != "flac" {
+		t.Errorf("flac: got %q %q", ct, ext)
+	}
+	if ct, ext, _ := containerFor(""); ct != "audio/mp4" || ext != "m4a" {
+		t.Errorf("empty defaults to mp4: got %q %q", ct, ext)
+	}
+}
