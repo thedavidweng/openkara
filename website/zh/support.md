@@ -9,7 +9,9 @@ OpenKara 是一款卡拉 OK 应用，播放你自己的歌曲，歌词随音乐�
 
 ## 联系我们
 
-遇到问题或有疑问，请在 GitHub 上告诉我们。你需要一个免费的 GitHub 账号，发布的内容是公开的。
+遇到问题或有疑问，请发邮件到 [david@blahaj.uk](mailto:david@blahaj.uk)。
+
+也可以在 GitHub 上留言。你需要一个免费的 GitHub 账号，发布的内容是公开的。
 
 - [iPhone 和 iPad 应用](https://github.com/thedavidweng/openkara-mobile/issues)
 - [桌面应用](https://github.com/thedavidweng/OpenKara/issues)

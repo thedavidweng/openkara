@@ -119,4 +119,4 @@ The OpenKara desktop app is distributed as open-source software. The source code
 
 ## Contact
 
-For project questions, bug reports, or privacy-related concerns, use the GitHub repository issue tracker or see the [Support page](/support/).
+For project questions, bug reports, or privacy-related concerns, email [david@blahaj.uk](mailto:david@blahaj.uk). You can also use the GitHub repository issue tracker or see the [Support page](/support/).

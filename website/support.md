@@ -9,7 +9,9 @@ OpenKara is a karaoke app that plays the songs you own with their lyrics in time
 
 ## Contact us
 
-Report a problem or ask a question on GitHub. You need a free GitHub account, and what you post there is public.
+Email [david@blahaj.uk](mailto:david@blahaj.uk) with a problem or a question.
+
+You can also post on GitHub. You need a free GitHub account, and what you post there is public.
 
 - [iPhone and iPad app](https://github.com/thedavidweng/openkara-mobile/issues)
 - [Desktop app](https://github.com/thedavidweng/OpenKara/issues)
