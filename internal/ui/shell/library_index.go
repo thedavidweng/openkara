@@ -3,6 +3,7 @@ package shell
 import (
 	"cmp"
 	"slices"
+	"strings"
 	"sync"
 
 	"github.com/egoist/mygo/ui"
@@ -189,6 +190,11 @@ type librarySortOrder struct {
 	rows []*libraryIndexRow
 }
 
+type cachedLibraryView struct {
+	view LibraryView
+	rows []*libraryIndexRow
+}
+
 // LibraryIndex is the sidebar's persistent incremental library index. Song
 // rows keyed by hash retain normalized search text, collation keys, alphabet
 // buckets, timestamps, and separated state across UI re-renders; only rows
@@ -198,7 +204,7 @@ type LibraryIndex struct {
 	rows           map[string]*libraryIndexRow
 	generation     uint64
 	orders         map[config.LibrarySortMode]*librarySortOrder
-	views          map[libraryViewKey]LibraryView
+	views          map[libraryViewKey]cachedLibraryView
 	viewQueries    int
 	separatedCount int
 }
@@ -207,14 +213,14 @@ func NewLibraryIndex() *LibraryIndex {
 	return &LibraryIndex{
 		rows:   map[string]*libraryIndexRow{},
 		orders: map[config.LibrarySortMode]*librarySortOrder{},
-		views:  map[libraryViewKey]LibraryView{},
+		views:  map[libraryViewKey]cachedLibraryView{},
 	}
 }
 
 func (index *LibraryIndex) invalidateSongsLocked() {
 	index.generation++
 	index.orders = map[config.LibrarySortMode]*librarySortOrder{}
-	index.views = map[libraryViewKey]LibraryView{}
+	index.views = map[libraryViewKey]cachedLibraryView{}
 	index.viewQueries = 0
 }
 
@@ -294,7 +300,7 @@ func (index *LibraryIndex) UpdateSeparations(statuses map[string]model.Separatio
 	index.separatedCount = separatedCount
 	if changed {
 		index.generation++
-		index.views = map[libraryViewKey]LibraryView{}
+		index.views = map[libraryViewKey]cachedLibraryView{}
 		index.viewQueries = 0
 	}
 }
@@ -472,6 +478,33 @@ func (index *LibraryIndex) FilterOrderedSongs(songs []model.Song, rawQuery strin
 	return filtered
 }
 
+func (index *LibraryIndex) findPrefixViewLocked(key libraryViewKey) (cachedLibraryView, bool) {
+	var best cachedLibraryView
+	bestLen := -1
+	for candidateKey, cached := range index.views {
+		if candidateKey.mode != key.mode || candidateKey.separatedOnly != key.separatedOnly {
+			continue
+		}
+		if len(candidateKey.query) <= bestLen {
+			continue
+		}
+		if strings.HasPrefix(key.query, candidateKey.query) {
+			best = cached
+			bestLen = len(candidateKey.query)
+		}
+	}
+	return best, bestLen >= 0
+}
+
+func (index *LibraryIndex) storeViewLocked(key libraryViewKey, entry cachedLibraryView) {
+	if index.viewQueries >= 64 {
+		index.views = map[libraryViewKey]cachedLibraryView{}
+		index.viewQueries = 0
+	}
+	index.views[key] = entry
+	index.viewQueries++
+}
+
 // View returns the prepared immutable view-model for one sidebar state. Repeat
 // queries and sort-mode switches reuse the cached row metadata, ordering, row
 // copies, and alphabet rail until the underlying snapshot generation changes.
@@ -480,21 +513,57 @@ func (index *LibraryIndex) View(rawQuery string, mode config.LibrarySortMode, se
 	key := libraryViewKey{query: query.String(), mode: mode, separatedOnly: separatedOnly}
 	index.mu.Lock()
 	defer index.mu.Unlock()
-	if query.Empty() {
-		if view, ok := index.views[key]; ok {
-			return view
+	if cached, ok := index.views[key]; ok {
+		return cached.view
+	}
+	var matched []*libraryIndexRow
+	if !query.Empty() {
+		if source, ok := index.findPrefixViewLocked(key); ok {
+			candidates := source.rows
+			allMatched := true
+			for i, row := range candidates {
+				if !row.matchesQuery(query) {
+					if allMatched {
+						allMatched = false
+						matched = make([]*libraryIndexRow, i, len(candidates)-1)
+						copy(matched, candidates[:i])
+					}
+					continue
+				}
+				if !allMatched {
+					matched = append(matched, row)
+				}
+			}
+			if allMatched {
+				view := LibraryView{
+					Songs:         source.view.Songs,
+					AlphabetIndex: source.view.AlphabetIndex,
+					Generation:    index.generation,
+					Query:         key.query,
+					Mode:          mode,
+					SeparatedOnly: separatedOnly,
+				}
+				index.storeViewLocked(key, cachedLibraryView{view: view, rows: source.rows})
+				return view
+			}
 		}
 	}
-	order := index.orderLocked(mode)
-	matched := make([]*libraryIndexRow, 0, len(order.rows))
-	for _, row := range order.rows {
-		if separatedOnly && !row.separated {
-			continue
+	if matched == nil {
+		order := index.orderLocked(mode)
+		if query.Empty() && !separatedOnly {
+			matched = order.rows
+		} else {
+			matched = make([]*libraryIndexRow, 0, len(order.rows))
+			for _, row := range order.rows {
+				if separatedOnly && !row.separated {
+					continue
+				}
+				if !query.Empty() && !row.matchesQuery(query) {
+					continue
+				}
+				matched = append(matched, row)
+			}
 		}
-		if !query.Empty() && !row.matchesQuery(query) {
-			continue
-		}
-		matched = append(matched, row)
 	}
 	songs := make([]model.Song, len(matched))
 	for i, row := range matched {
@@ -504,18 +573,11 @@ func (index *LibraryIndex) View(rawQuery string, mode config.LibrarySortMode, se
 		Songs:         songs,
 		AlphabetIndex: buildLibraryAlphabetIndex(matched, mode),
 		Generation:    index.generation,
-		Query:         query.String(),
+		Query:         key.query,
 		Mode:          mode,
 		SeparatedOnly: separatedOnly,
 	}
-	if query.Empty() {
-		if index.viewQueries >= 64 {
-			index.views = map[libraryViewKey]LibraryView{}
-			index.viewQueries = 0
-		}
-		index.views[key] = view
-		index.viewQueries++
-	}
+	index.storeViewLocked(key, cachedLibraryView{view: view, rows: matched})
 	return view
 }
 
