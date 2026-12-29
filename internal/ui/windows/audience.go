@@ -271,9 +271,7 @@ func AudienceView(store *appstate.Store) ui.Element {
 		return false
 	})
 	root.Children(func() {
-		ui.Show(func() bool { return store.Playback.Get().SongID != nil }, func() {
-			stageui.AudiencePlaybackStage(store, func() ui.Element { return AudienceYoutubeStageView(store) }).Style(style.Width(style.Fill), style.Height(style.Fill))
-		})
+		stageui.AudiencePlaybackStage(store, func() ui.Element { return AudienceYoutubeStageView(store) }).Style(style.Width(style.Fill), style.Height(style.Fill))
 		bar = ui.Row().Style(style.Position(style.Absolute), style.Left(0), style.Right(0), style.Bottom(0), style.Align(style.Center), style.Justify(style.Center), style.Gap(14), style.Padding(8, 16), style.Background(style.RGBA(0, 0, 0, 0.9))).Label(tr(store, "a11y.fullscreenControls"))
 		bar.OnHover(func(in bool) { onBar.Set(in) })
 		// Tab from outside the controls, hidden or not, brings them back and
