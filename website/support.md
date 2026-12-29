@@ -32,7 +32,7 @@ No. Your music files stay on your device.
 
 ### Where do the lyrics come from?
 
-The app uses lyrics stored with the song first. If there are none, it looks them up online by title, artist, album, and length. The [Privacy Policy](/privacy) names the services it asks.
+The app uses lyrics stored with the song first. If there are none, it looks them up online by title, artist, album, and length. The [Privacy Policy](/privacy/) names the services it asks.
 
 ### Why does a song have no lyrics?
 
@@ -44,4 +44,4 @@ Delete the app. This removes its library and settings from your device. It does 
 
 ## Desktop app
 
-The [FAQ](/faq) covers installing, upgrading, and finding the logs on macOS, Windows, and Linux.
+The [FAQ](/faq/) covers installing, upgrading, and finding the logs on macOS, Windows, and Linux.
