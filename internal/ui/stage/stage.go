@@ -117,6 +117,7 @@ const (
 	stageLyrics stageMode = iota
 	stageCDG
 	stageYouTube
+	stageIdle // Only on the audience stage.
 )
 
 // stageKey picks what the stage shows. Only a YouTube video starts the
@@ -153,6 +154,7 @@ func PlaybackStage(store *appstate.Store, youtubeSlot func() ui.Element) ui.Elem
 }
 
 // AudiencePlaybackStage is the projection form: no cover ambience and no main-window editing controls.
+// Between songs it shows who sings next and how guests can request a song.
 func AudiencePlaybackStage(store *appstate.Store, youtubeSlot func() ui.Element) ui.Element {
 	return playbackStage(store, youtubeSlot, true)
 }
@@ -166,7 +168,12 @@ func playbackStage(store *appstate.Store, youtubeSlot func() ui.Element, audienc
 	root := ui.Box().Style(style.Width(style.Fill), style.Height(style.Fill), style.Grow(1), style.Background(background), style.Position(style.Relative)).Label(tr(store, "a11y.playbackStage"))
 	root.Children(func() {
 		LyricsDialogHost(store)
-		ui.DynamicOn(func() stageKey { return currentStageKey(store) }, func(key stageKey) {
+		ui.DynamicOn(func() stageKey {
+			if audience && audienceIdle(store) {
+				return stageKey{mode: stageIdle}
+			}
+			return currentStageKey(store)
+		}, func(key stageKey) {
 			switch key.mode {
 			case stageYouTube:
 				container := ui.Box().Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(style.Hex("#000000")))
@@ -179,8 +186,15 @@ func playbackStage(store *appstate.Store, youtubeSlot func() ui.Element, audienc
 				})
 			case stageCDG:
 				CdgView(store)
+			case stageIdle:
+				scaledForAudience(0.1, func() { audienceIdleStage(store) })
 			default:
-				lyricsStage(store, theme, audience)
+				if audience {
+					// The lyrics wrap and shrink their badge in a small window instead.
+					scaledForAudience(1, func() { lyricsStage(store, theme, true) })
+				} else {
+					lyricsStage(store, theme, false)
+				}
 			}
 		})
 		if !audience {
@@ -259,18 +273,25 @@ func lyricsStage(store *appstate.Store, theme uikit.Theme, audience bool) {
 		const edge, size, compactSize = 12, 135, 99
 		compact := func() bool { return root.Size().Get().Width < 580 }
 		ui.Box().Style(style.Width(style.Fill), style.Height(style.Fill), style.Dynamic(func() style.Attr {
+			bottom := float32(0)
+			if audience && audienceFooterOf(store) != (audienceFooterKey{}) {
+				bottom = audienceFooterHeight
+			}
 			if guestLink() == "" {
-				return style.Of()
+				return style.Padding(0, 0, bottom, 0)
 			}
 			if compact() {
-				return style.Padding(compactSize+2*edge, 0, 0, 0)
+				return style.Padding(compactSize+2*edge, 0, bottom, 0)
 			}
 			const space = size + 2*edge
 			left := min(float32(space), max(0, root.Size().Get().Width-space-840))
-			return style.Padding(0, space, 0, left)
+			return style.Padding(0, space, bottom, left)
 		})).Children(func() {
 			lyricsPanel(store, audience).Style(style.Position(style.Relative), style.Width(style.Fill), style.Height(style.Fill), style.ZIndex(10))
 		})
+		if audience {
+			audienceFooter(store)
+		}
 		ui.DynamicOn(guestLink, func(link string) {
 			if link == "" {
 				return

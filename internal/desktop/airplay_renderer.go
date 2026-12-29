@@ -44,6 +44,7 @@ type airplaySceneSnapshot struct {
 	Locale              string
 	GuestURL            string
 	GuestCode           string
+	Queue               []model.QueueItem
 }
 
 func snapshotAirPlayScene(store *appstate.Store) airplaySceneSnapshot {
@@ -67,6 +68,7 @@ func snapshotAirPlayScene(store *appstate.Store) airplaySceneSnapshot {
 		Locale:              store.Locale.Get(),
 		GuestURL:            store.PhoneRemote.Get().GuestURL,
 		GuestCode:           store.PhoneRemote.Get().GuestCode,
+		Queue:               store.Queue.Get(),
 	}
 	if frame := snapshot.CdgFrame; frame != nil {
 		copied := *frame
@@ -95,6 +97,7 @@ func applyAirPlayScene(store *appstate.Store, snapshot airplaySceneSnapshot) {
 	store.DarkMode.Set(snapshot.DarkMode)
 	store.Locale.Set(snapshot.Locale)
 	store.PhoneRemote.Set(model.PhoneRemoteStatus{GuestURL: snapshot.GuestURL, GuestCode: snapshot.GuestCode})
+	store.Queue.Set(snapshot.Queue)
 }
 
 // airplayRenderer draws the shared audience stage offscreen while AirPlay is
