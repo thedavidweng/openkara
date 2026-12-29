@@ -529,8 +529,9 @@ body.focus.faded .focus-chrome:focus-visible { opacity: 1; pointer-events: auto;
   font-variant-numeric: tabular-nums;
   transition: border-color 160ms var(--press);
 }
+.code-cells:focus-within { outline: 2px solid var(--accent); outline-offset: 4px; border-radius: 16px; }
 .code-cells:focus-within span.active { border-color: var(--accent); }
-.code-cells:focus-within span.active::after { content: ""; width: 2px; height: 34px; background: var(--accent); animation: blink 1s steps(1) infinite; }
+.code-cells:focus-within span.active:empty::after { content: ""; width: 2px; height: 34px; background: var(--accent); animation: blink 1s steps(1) infinite; }
 .code-cells.error span { border-color: var(--danger); }
 @keyframes blink { 50% { opacity: 0; } }
 .code-cells input {
@@ -547,6 +548,7 @@ body.focus.faded .focus-chrome:focus-visible { opacity: 1; pointer-events: auto;
   opacity: 0;
   outline: none;
 }
+.code-form .pill { margin-top: 16px; }
 .connect-message { margin-top: 12px; display: flex; gap: 8px; align-items: flex-start; font-size: 15px; line-height: 21px; color: var(--dim); }
 .connect-message:empty { display: none; }
 .connect-message.error { color: var(--danger); }

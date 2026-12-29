@@ -343,13 +343,92 @@ async function main() {
     await phone.goto(guest.split("#")[0]);
     await phone.locator("#code").waitFor();
     if (await phone.locator("#shell:visible").count()) throw Error();
-    await phone.locator("#code").pressSequentially(String((Number(code) + 1) % 10000).padStart(4, "0"));
+    const initialA11yOk = await phone.evaluate(() => {
+      const connect = document.getElementById("connect");
+      const code = document.getElementById("code");
+      const cells = [...document.querySelectorAll("#code-cells span")];
+      const submit = document.getElementById("connect-submit");
+      return connect?.tagName === "MAIN" &&
+        connect.getAttribute("aria-labelledby") === "connect-title" &&
+        cells.length === 4 &&
+        cells.every((cell) => cell.getAttribute("aria-hidden") === "true") &&
+        code?.getAttribute("aria-required") === "true" &&
+        code.getAttribute("aria-invalid") === "false" &&
+        !code.hasAttribute("aria-describedby") &&
+        submit?.getAttribute("type") === "submit" &&
+        document.activeElement === code;
+    });
+    if (!initialA11yOk) throw Error();
+    if (await phone.evaluate(faintText)) throw Error();
+    await phone.locator("#code").pressSequentially("12");
+    await phone.locator("#connect-submit").click();
     await phone.locator("#connect-error").waitFor();
-    if (await phone.locator("#code").inputValue()) throw Error();
+    const incompleteOk = await phone.evaluate(() => {
+      const code = document.getElementById("code");
+      return code.value === "12" &&
+        code.getAttribute("aria-invalid") === "true" &&
+        code.getAttribute("aria-describedby") === "connect-error" &&
+        document.activeElement === code;
+    });
+    if (!incompleteOk) throw Error();
+    const wrongCode = String((Number(code) + 1) % 10000).padStart(4, "0");
+    await phone.locator("#code").fill("");
+    await phone.locator("#code").pressSequentially(wrongCode);
+    await phone.waitForTimeout(150);
+    const beforeSubmitOk = await phone.evaluate((expected) => {
+      const code = document.getElementById("code");
+      const cells = [...document.querySelectorAll("#code-cells span")];
+      const cellsStyle = getComputedStyle(document.getElementById("code-cells"));
+      return !document.getElementById("connect").hidden &&
+        document.getElementById("shell").hidden &&
+        code.value === expected &&
+        code.getAttribute("aria-invalid") === "false" &&
+        !code.hasAttribute("aria-describedby") &&
+        cells[3].classList.contains("active") &&
+        cellsStyle.outlineStyle === "solid" &&
+        cellsStyle.outlineWidth === "2px";
+    }, wrongCode);
+    if (!beforeSubmitOk) throw Error();
+    await phone.locator("#connect-submit").click();
+    await phone.locator("#connect-error").waitFor();
+    const wrongOk = await phone.evaluate(() => {
+      const code = document.getElementById("code");
+      return code.value === "" &&
+        code.getAttribute("aria-invalid") === "true" &&
+        code.getAttribute("aria-describedby") === "connect-error" &&
+        document.activeElement === code;
+    });
+    if (!wrongOk) throw Error();
+    let releasePair;
+    const pairHeld = new Promise((resolve) => { releasePair = resolve; });
+    await phone.route("**/guest/api/pair", async (route) => {
+      await pairHeld;
+      await route.continue();
+    }, { times: 1 });
     await phone.locator("#code").pressSequentially(code);
+    await phone.locator("#connect-submit").click();
+    await phone.waitForFunction(() => document.getElementById("connect-submit").getAttribute("aria-disabled") === "true");
+    await phone.locator("#code").focus();
+    const busyFocusOk = await phone.evaluate(() => {
+      const cellsStyle = getComputedStyle(document.getElementById("code-cells"));
+      return document.getElementById("connect-submit").getAttribute("aria-disabled") === "true" &&
+        cellsStyle.outlineStyle === "solid" &&
+        cellsStyle.outlineWidth === "2px";
+    });
+    if (!busyFocusOk) throw Error();
+    releasePair();
     await phone.locator(".seg").waitFor();
     await phone.locator("#play-pause").waitFor();
     if (await phone.locator("#connect:visible").count()) throw Error();
+    const afterPairOk = await phone.evaluate(() => {
+      const active = document.activeElement;
+      const currentTab = document.querySelector('.seg button[aria-current="page"]');
+      const liveStatus = document.getElementById("live-status")?.textContent || "";
+      return active === currentTab &&
+        document.getElementById("shell").contains(active) &&
+        liveStatus.length > 0;
+    });
+    if (!afterPairOk) throw Error();
     step = "follow the browser language";
     const chinese = await browser.newContext({ locale: "zh-CN" });
     const translated = await chinese.newPage();
