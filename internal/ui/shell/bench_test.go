@@ -64,6 +64,25 @@ func BenchmarkLibraryIndex_QueryKeystrokes_2000(b *testing.B) {
 	benchmarkLibraryViewResult = view
 }
 
+func BenchmarkLibraryIndex_QueryKeystrokesCold_2000(b *testing.B) {
+	index := benchmarkLibraryIndex()
+	index.View("", config.LibrarySortTitleAsc, false)
+	queries := []string{"a", "al", "alp", "alph", "alpha"}
+	var view LibraryView
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		index.mu.Lock()
+		index.views = map[libraryViewKey]cachedLibraryView{}
+		index.viewQueries = 0
+		index.mu.Unlock()
+		for _, query := range queries {
+			view = index.View(query, config.LibrarySortTitleAsc, false)
+		}
+	}
+	benchmarkLibraryViewResult = view
+}
+
 func BenchmarkLibraryIndex_SortModeSwitch_2000(b *testing.B) {
 	index := benchmarkLibraryIndex()
 	modes := []config.LibrarySortMode{config.LibrarySortTitleAsc, config.LibrarySortArtistAsc, config.LibrarySortRecentlyImported}
