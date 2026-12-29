@@ -277,7 +277,7 @@ are `Uint8Array`. Invalid crypto or encoding input throws a `TypeError`.
   `responseType` is `text` (default), `json`, or `bytes`. The host follows at
   most 5 redirects and checks the scheme, origin, and public DNS destination at
   every hop; a redirect to an undeclared origin fails. Cross-origin redirects
-  drop `Cookie` and `Authorization`. A source may not set `Host`,
+  drop `Cookie`, `Authorization`, and `Music-User-Token`. A source may not set `Host`,
   `Content-Length`, `Transfer-Encoding`, `Connection`, `Keep-Alive`, `Upgrade`,
   `TE`, `Trailer`, `Expect`, or any `Proxy-*` or `Sec-*` header; `Referer` and
   `Origin` must be HTTPS URLs without userinfo. Request bodies are at most 1 MiB and

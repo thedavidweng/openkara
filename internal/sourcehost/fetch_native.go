@@ -31,23 +31,6 @@ type pluginFetchResponse struct {
 	SetCookies []string
 }
 
-func (p *pluginRuntime) checkRedirect(req *http.Request, via []*http.Request) error {
-	if len(via) > maxRedirectHops {
-		return newFetchError("network", "Source request exceeded the redirect limit.")
-	}
-	if err := validatePluginURL(req.URL, p.host.loopback); err != nil {
-		return invalidResourceFetchError()
-	}
-	if !originAllowed(req.URL.String(), p.origins) {
-		return invalidResourceFetchError()
-	}
-	if len(via) > 0 && !sameOrigin(req.URL, via[len(via)-1].URL) {
-		req.Header.Del("Authorization")
-		req.Header.Del("Cookie")
-	}
-	return nil
-}
-
 type observingRoundTripper struct {
 	base     http.RoundTripper
 	redactor *sourceRedactor
@@ -64,7 +47,7 @@ func (o observingRoundTripper) RoundTrip(request *http.Request) (*http.Response,
 }
 
 func (p *pluginRuntime) newClient(jar http.CookieJar) *http.Client {
-	return &http.Client{Transport: observingRoundTripper{base: p.transport, redactor: p.redactor}, Jar: jar, CheckRedirect: p.checkRedirect}
+	return &http.Client{Transport: observingRoundTripper{base: p.transport, redactor: p.redactor}, Jar: jar, CheckRedirect: secureCheckRedirect(p.origins, true, func() bool { return p.host.loopback })}
 }
 
 func (p *pluginRuntime) resetCookies() {
@@ -107,7 +90,7 @@ func (p *pluginRuntime) performFetch(ctx context.Context, request pluginFetchReq
 	}
 	for name, value := range request.Headers {
 		req.Header.Set(name, value)
-		if strings.EqualFold(name, "cookie") || strings.EqualFold(name, "authorization") {
+		if strings.EqualFold(name, "cookie") || strings.EqualFold(name, "authorization") || strings.EqualFold(name, "music-user-token") {
 			p.redactor.remember(value)
 		}
 	}

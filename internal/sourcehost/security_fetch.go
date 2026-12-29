@@ -294,8 +294,12 @@ func secureCheckRedirect(origins []string, enforceOrigins bool, allowLoopback fu
 		if enforceOrigins && !originAllowed(req.URL.String(), origins) {
 			return invalidResourceFetchError()
 		}
-		if len(via) > 0 && !sameOrigin(req.URL, via[len(via)-1].URL) {
+		// Compare with the original request, not the previous hop: Go copies the
+		// initial request headers onto every redirect, so a later same-origin hop
+		// after a cross-origin hop would otherwise get the credentials back.
+		if len(via) > 0 && !sameOrigin(req.URL, via[0].URL) {
 			req.Header.Del("Authorization")
+			req.Header.Del("Music-User-Token")
 			req.Header.Del("Cookie")
 		}
 		return nil

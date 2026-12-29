@@ -37,7 +37,7 @@ a promise of `{status, url, headers, setCookies, body}`.
 - The host follows at most 5 redirects. It checks the HTTPS scheme, the
   declared origin, and a public DNS destination at every hop. A redirect to
   an undeclared origin or a private address fails. A cross-origin redirect
-  drops the `Cookie` and `Authorization` headers. A 303 redirect, or a 301
+  drops the `Cookie`, `Authorization`, and `Music-User-Token` headers. A 303 redirect, or a 301
   or 302 redirect of a POST, becomes a GET without a body.
 - At most 8 requests per source are in flight. More reject with `busy`.
 
