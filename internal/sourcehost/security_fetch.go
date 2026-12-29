@@ -300,6 +300,8 @@ func secureCheckRedirect(origins []string, enforceOrigins bool, allowLoopback fu
 		if len(via) > 0 && !sameOrigin(req.URL, via[0].URL) {
 			req.Header.Del("Authorization")
 			req.Header.Del("Music-User-Token")
+			req.Header.Del("Media-User-Token")
+			req.Header.Del("X-Apple-Music-User-Token")
 			req.Header.Del("Cookie")
 		}
 		return nil
@@ -402,6 +404,16 @@ func NewMediaHTTPClient(origins []string, enforceOrigins, allowLoopback bool) *h
 }
 
 func (h *Host) mediaOriginsFor(sourceID string) ([]string, bool, error) {
+	if builtin := h.builtinFor(sourceID); builtin != nil {
+		desc := builtin.Descriptor(context.Background())
+		if !desc.Enabled {
+			return nil, false, newProtocolError("source_disabled", "Source is disabled.")
+		}
+		if desc.Manifest == nil {
+			return nil, h.loopback, nil
+		}
+		return append([]string(nil), desc.Manifest.MediaOrigins...), h.loopback, nil
+	}
 	h.mu.RLock()
 	stored, ok := h.state.Sources[sourceID]
 	allowLoopback := h.loopback
@@ -448,6 +460,16 @@ func combinedOrigins(manifest model.SourceManifest) []string {
 }
 
 func (h *Host) resourceOriginsFor(sourceID string) ([]string, bool, error) {
+	if builtin := h.builtinFor(sourceID); builtin != nil {
+		desc := builtin.Descriptor(context.Background())
+		if !desc.Enabled {
+			return nil, false, newProtocolError("source_disabled", "Source is disabled.")
+		}
+		if desc.Manifest == nil {
+			return nil, h.loopback, nil
+		}
+		return combinedOrigins(*desc.Manifest), h.loopback, nil
+	}
 	h.mu.RLock()
 	stored, ok := h.state.Sources[sourceID]
 	allowLoopback := h.loopback

@@ -1,6 +1,7 @@
 package model
 
 import (
+	"encoding/json"
 	"slices"
 	"time"
 )
@@ -52,8 +53,9 @@ type ActiveWork struct {
 }
 
 type ProtocolDeclaration struct {
-	Majors []uint32 `json:"majors"`
-	Minor  uint32   `json:"minor"`
+	Majors       []uint32 `json:"majors"`
+	Minor        uint32   `json:"minor"`
+	MinimumMinor uint32   `json:"minimum_minor,omitempty"`
 }
 
 type RuntimeRequirement struct {
@@ -75,6 +77,7 @@ type SourceManifest struct {
 	Description            string              `json:"description"`
 	License                string              `json:"license"`
 	Capabilities           []string            `json:"capabilities"`
+	OptionalCapabilities   []string            `json:"optional_capabilities,omitempty"`
 	Authentication         map[string]any      `json:"authentication"`
 	RequiresAuthentication []string            `json:"requires_authentication"`
 	ResourceOrigins        []string            `json:"resource_origins"`
@@ -108,6 +111,7 @@ type StreamingSource struct {
 	ActiveWork       []ActiveWork       `json:"active_work"`
 	Manifest         *SourceManifest    `json:"manifest"`
 	Capabilities     SourceCapabilities `json:"capabilities"`
+	BuiltIn          bool               `json:"built_in,omitempty"`
 }
 
 // Ready reports whether the installed source can be used at all.
@@ -209,10 +213,14 @@ type AuthPollResult struct {
 type ImportRefusalReason string
 
 const (
-	ImportRefusalNoPlayRights ImportRefusalReason = "no_play_rights"
-	ImportRefusalTrialClip    ImportRefusalReason = "trial_clip"
-	ImportRefusalEmptyURL     ImportRefusalReason = "empty_url"
-	ImportRefusalUnavailable  ImportRefusalReason = "unavailable"
+	ImportRefusalNoPlayRights           ImportRefusalReason = "no_play_rights"
+	ImportRefusalTrialClip              ImportRefusalReason = "trial_clip"
+	ImportRefusalEmptyURL               ImportRefusalReason = "empty_url"
+	ImportRefusalUnavailable            ImportRefusalReason = "unavailable"
+	ImportRefusalSignInRequired         ImportRefusalReason = "sign_in_required"
+	ImportRefusalUnsupportedCodec       ImportRefusalReason = "unsupported_codec"
+	ImportRefusalRegionUnavailable      ImportRefusalReason = "region_unavailable"
+	ImportRefusalEntitlementUnavailable ImportRefusalReason = "entitlement_unavailable"
 )
 
 type ImportRefusal struct {
@@ -247,37 +255,88 @@ type ResolvedMultitrack struct {
 	Local []byte `json:"-"`
 }
 
+type TrackIdentity struct {
+	Kind       string  `json:"kind"`
+	Value      string  `json:"value"`
+	Storefront *string `json:"storefront,omitempty"`
+	AccountID  *string `json:"account_id,omitempty"`
+}
+
+type NativeMediaDescriptor struct {
+	Backend       string  `json:"backend"`
+	Ref           string  `json:"ref"`
+	AccountID     *string `json:"account_id,omitempty"`
+	Container     string  `json:"container,omitempty"`
+	Codec         string  `json:"codec,omitempty"`
+	Quality       string  `json:"quality,omitempty"`
+	ContentType   string  `json:"content_type,omitempty"`
+	FileExtension string  `json:"file_extension,omitempty"`
+	DurationMS    *uint64 `json:"duration_ms,omitempty"`
+	SizeBytes     *uint64 `json:"size_bytes,omitempty"`
+}
+
+type PlaybackEventContainer struct {
+	Type string  `json:"type"`
+	ID   *string `json:"id,omitempty"`
+}
+
+type PlaybackEventMode struct {
+	Shuffle  *bool   `json:"shuffle,omitempty"`
+	Repeat   *string `json:"repeat,omitempty"`
+	Autoplay *bool   `json:"autoplay,omitempty"`
+}
+
+type PlaybackEvent struct {
+	TrackID         string                  `json:"track_id"`
+	AccountID       *string                 `json:"account_id,omitempty"`
+	Event           string                  `json:"event"`
+	OccurredAt      string                  `json:"occurred_at"`
+	StartPositionMS *uint64                 `json:"start_position_ms,omitempty"`
+	EndPositionMS   *uint64                 `json:"end_position_ms,omitempty"`
+	DurationMS      *uint64                 `json:"duration_ms,omitempty"`
+	EndReason       *string                 `json:"end_reason,omitempty"`
+	Container       *PlaybackEventContainer `json:"container,omitempty"`
+	PlaybackMode    *PlaybackEventMode      `json:"playback_mode,omitempty"`
+	Offline         bool                    `json:"offline,omitempty"`
+}
+
 type StreamingPreview struct {
-	SourceID      string              `json:"source_id"`
-	RemoteTrackID string              `json:"remote_track_id"`
-	Title         string              `json:"title"`
-	Artist        string              `json:"artist"`
-	Album         string              `json:"album"`
-	ArtworkURL    string              `json:"artwork_url"`
-	StreamURL     string              `json:"stream_url"`
-	Headers       map[string]string   `json:"headers"`
-	DurationMs    int64               `json:"duration_ms"`
-	ExpiresAtMs   int64               `json:"expires_at_ms"`
-	LibrarySongID string              `json:"library_song_id"`
-	Key           *string             `json:"key"`
-	Multitrack    *ResolvedMultitrack `json:"multitrack,omitempty"`
+	SourceID      string                     `json:"source_id"`
+	RemoteTrackID string                     `json:"remote_track_id"`
+	AccountID     string                     `json:"account_id,omitempty"`
+	Title         string                     `json:"title"`
+	Artist        string                     `json:"artist"`
+	Album         string                     `json:"album"`
+	ArtworkURL    string                     `json:"artwork_url"`
+	StreamURL     string                     `json:"stream_url"`
+	Headers       map[string]string          `json:"headers"`
+	DurationMs    int64                      `json:"duration_ms"`
+	ExpiresAtMs   int64                      `json:"expires_at_ms"`
+	LibrarySongID string                     `json:"library_song_id"`
+	Key           *string                    `json:"key"`
+	Multitrack    *ResolvedMultitrack        `json:"multitrack,omitempty"`
+	Native        *NativeMediaDescriptor     `json:"native,omitempty"`
+	Extensions    map[string]json.RawMessage `json:"extensions,omitempty"`
 }
 
 type StreamingTrack struct {
-	SourceID      string         `json:"source_id"`
-	RemoteTrackID string         `json:"remote_track_id"`
-	Title         string         `json:"title"`
-	Artist        string         `json:"artist"`
-	Album         *string        `json:"album"`
-	DurationMS    *uint64        `json:"duration_ms"`
-	Refusal       *ImportRefusal `json:"refusal"`
-	LibrarySongID *string        `json:"library_song_id"`
-	CoverURL      *string        `json:"cover_url"`
-	ISRC          *string        `json:"isrc"`
-	Key           *string        `json:"key"`
-	ReleaseYear   *uint32        `json:"release_year"`
-	Singers       *uint32        `json:"singers"`
-	Liked         *bool          `json:"liked"`
+	SourceID      string                     `json:"source_id"`
+	RemoteTrackID string                     `json:"remote_track_id"`
+	AccountID     *string                    `json:"account_id,omitempty"`
+	Title         string                     `json:"title"`
+	Artist        string                     `json:"artist"`
+	Album         *string                    `json:"album"`
+	DurationMS    *uint64                    `json:"duration_ms"`
+	Refusal       *ImportRefusal             `json:"refusal"`
+	LibrarySongID *string                    `json:"library_song_id"`
+	CoverURL      *string                    `json:"cover_url"`
+	ISRC          *string                    `json:"isrc"`
+	Identities    []TrackIdentity            `json:"identities,omitempty"`
+	Extensions    map[string]json.RawMessage `json:"extensions,omitempty"`
+	Key           *string                    `json:"key"`
+	ReleaseYear   *uint32                    `json:"release_year"`
+	Singers       *uint32                    `json:"singers"`
+	Liked         *bool                      `json:"liked"`
 }
 
 type StreamingTrackListing struct {
@@ -427,11 +486,12 @@ type CommunityRepository struct {
 }
 
 type MarketVersion struct {
-	Version         string   `json:"version"`
-	Size            uint64   `json:"size"`
-	ResourceOrigins []string `json:"resource_origins"`
-	MediaOrigins    []string `json:"media_origins"`
-	Capabilities    []string `json:"capabilities"`
+	Version              string   `json:"version"`
+	Size                 uint64   `json:"size"`
+	ResourceOrigins      []string `json:"resource_origins"`
+	MediaOrigins         []string `json:"media_origins"`
+	Capabilities         []string `json:"capabilities"`
+	OptionalCapabilities []string `json:"optional_capabilities,omitempty"`
 }
 
 type MarketInstall struct {

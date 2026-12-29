@@ -214,6 +214,13 @@ func (h *Host) ensureSession(ctx context.Context, inst sourceInstance) error {
 }
 
 func (h *Host) Session(ctx context.Context, sourceID string) (model.StreamingSession, error) {
+	if builtin := h.builtinFor(sourceID); builtin != nil {
+		session, err := builtin.Session(ctx)
+		if err == nil {
+			h.observeSession(session)
+		}
+		return session, err
+	}
 	inst, enabled, err := h.acquireSessionInstance(ctx, sourceID)
 	if err != nil {
 		return model.StreamingSession{}, err

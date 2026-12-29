@@ -107,18 +107,21 @@ func uniqueValues[T comparable](values []T) bool {
 
 func compareVersions(a, b string) int { return semver.Compare("v"+a, "v"+b) }
 
-func versionSupported(version registryVersion) bool {
-	return protocolSupported(version.ProtocolMajors) && compareVersions(hostVersion, version.MinimumHostVersion) >= 0
+func (h *Host) versionSupported(version registryVersion) bool {
+	return protocolSupported(version.ProtocolMajors) &&
+		version.ProtocolMinimumMinor <= protocolMinor &&
+		compareVersions(hostVersion, version.MinimumHostVersion) >= 0 &&
+		h.allCapabilitiesSupported(version.Capabilities)
 }
 
-func selectVersion(pkg *registryPackage, wanted *string) *registryVersion {
+func (h *Host) selectVersion(pkg *registryPackage, wanted *string) *registryVersion {
 	var best *registryVersion
 	for i := range pkg.Versions {
 		version := &pkg.Versions[i]
 		if wanted != nil && version.Version != *wanted {
 			continue
 		}
-		if !versionSupported(*version) {
+		if !h.versionSupported(*version) {
 			continue
 		}
 		if best == nil || compareVersions(version.Version, best.Version) > 0 {
