@@ -15,11 +15,12 @@ import (
 )
 
 func songCover(store *appstate.Store, theme uikit.Theme, song model.Song) {
-	ui.Dynamic(func() {
-		appstate.CoverArtVersion.Get()
-		ui.Box().Style(s.Width(36), s.Height(36), s.NoShrink(true), s.Radius(6),
-			s.Background(rowOverlay()), s.Align(s.Center), s.Justify(s.Center), s.Overflow(s.Clip), uikit.Artwork).Children(func() {
-			if bitmap := store.CoverBitmap(&song, model.CoverArtThumb); bitmap != nil {
+	ui.Box().Style(s.Width(36), s.Height(36), s.NoShrink(true), s.Radius(6),
+		s.Background(rowOverlay()), s.Align(s.Center), s.Justify(s.Center), s.Overflow(s.Clip), uikit.Artwork).Children(func() {
+		ui.DynamicOn(func() *ui.Bitmap {
+			return store.CoverBitmap(&song, model.CoverArtThumb)
+		}, func(bitmap *ui.Bitmap) {
+			if bitmap != nil {
 				ui.Image(bitmap).Fit(ui.Cover).Style(s.Width(36), s.Height(36))
 			} else {
 				uikit.Icon(uikit.IconMusic, 16).Style(s.TextColor(theme.TextDimmer.Alpha(0.55)))

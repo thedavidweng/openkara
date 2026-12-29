@@ -195,7 +195,7 @@ type stageAmbienceKey struct {
 	enabled bool
 	cdg     bool
 	playing bool
-	cover   int
+	bitmap  *ui.Bitmap
 }
 
 // ambienceFade crossfades the cover backdrop as songs change and playback
@@ -219,19 +219,18 @@ func lyricsStage(store *appstate.Store, theme uikit.Theme, audience bool) {
 			shown := ui.NewSignal[*ui.Bitmap](nil)
 			ui.Watch(func() stageAmbienceKey {
 				song := store.CurrentSong.Get()
-				key := stageAmbienceKey{enabled: store.CoverArtBackdrop.Get(), playing: store.Playback.Get().SongID != nil, cover: appstate.CoverArtVersion.Get()}
+				key := stageAmbienceKey{enabled: store.CoverArtBackdrop.Get(), playing: store.Playback.Get().SongID != nil}
 				if song != nil {
 					key.songID, key.cdg = song.Hash, song.IsMediaG()
 				}
 				key.cdg = key.cdg || validCdgFrame(store.CdgFrame.Get())
+				if key.enabled && key.playing && !key.cdg {
+					key.bitmap = ambientCoverBitmap(store, song)
+				}
 				return key
 			}, func(key stageAmbienceKey, _ stageAmbienceKey) {
-				bitmap := ambientCoverBitmap(store, store.CurrentSong.Peek())
-				if !key.enabled || !key.playing || key.cdg {
-					bitmap = nil
-				}
-				if bitmap != shown.Peek() {
-					shown.Set(bitmap)
+				if key.bitmap != shown.Peek() {
+					shown.Set(key.bitmap)
 				}
 			})
 			ui.DynamicOn(shown.Get, func(bitmap *ui.Bitmap) {

@@ -632,10 +632,7 @@ func artworkImage(store *appstate.Store, theme uikit.Theme, url *string, size mo
 }
 
 func coverImage(theme uikit.Theme, iconSize float32, load func() *ui.Bitmap) {
-	ui.DynamicOn(func() *ui.Bitmap {
-		appstate.CoverArtVersion.Get()
-		return load()
-	}, func(bitmap *ui.Bitmap) {
+	ui.DynamicOn(load, func(bitmap *ui.Bitmap) {
 		if bitmap == nil {
 			uikit.Icon(uikit.IconMusic, iconSize).Style(style.TextColor(theme.TextDimmer.Alpha(0.55)))
 			return
