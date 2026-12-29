@@ -598,6 +598,7 @@
       if (!searchLoaded) void runSearch();
     }
     if (tab === "now") requestAnimationFrame(() => { centerActive("auto"); renderClock(); });
+    else if (usesDocumentScroll()) window.scrollTo(0, 0);
   }
 
   function setRangeFill(input) {
@@ -820,9 +821,25 @@
 
   function scrollBehavior() { return reducedMotion.matches ? "auto" : "smooth"; }
 
+  function usesDocumentScroll() {
+    const overflowY = getComputedStyle(els.lyricsList).overflowY;
+    return overflowY === "visible" || overflowY === "clip";
+  }
+
   function centerRow(row, behavior) {
+    if (!row) return;
+    if (usesDocumentScroll()) {
+      if (activeTab !== "now" || els.shell.hidden || openSheet) return;
+      const rowBox = row.getBoundingClientRect();
+      if (!rowBox.height) return;
+      window.scrollTo({
+        top: Math.max(0, window.scrollY + rowBox.top - window.innerHeight / 2 + rowBox.height / 2),
+        behavior,
+      });
+      return;
+    }
     const listBox = els.lyricsList.getBoundingClientRect();
-    if (!row || !listBox.height) return;
+    if (!listBox.height) return;
     const rowBox = row.getBoundingClientRect();
     els.lyricsList.scrollTo({
       top: els.lyricsList.scrollTop + rowBox.top - listBox.top - listBox.height / 2 + rowBox.height / 2,
@@ -1661,6 +1678,7 @@
     sheet.classList.add("open");
     sheet.setAttribute("aria-hidden", "false");
     els.scrim.classList.add("open");
+    document.documentElement.classList.add("sheet-open");
     els.shell.inert = true;
     focusTarget.focus({ preventScroll: true });
   }
@@ -1670,6 +1688,7 @@
     openSheet.classList.remove("open");
     openSheet.setAttribute("aria-hidden", "true");
     els.scrim.classList.remove("open");
+    document.documentElement.classList.remove("sheet-open");
     els.shell.inert = false;
     openSheet = null;
     requestedSong = null;
@@ -1870,6 +1889,17 @@
 
     els.lyricsList.addEventListener("touchmove", pauseFollow, { passive: true });
     els.lyricsList.addEventListener("wheel", pauseFollow, { passive: true });
+    const pauseDocumentFollow = () => {
+      if (activeTab === "now" && !els.shell.hidden && !openSheet && usesDocumentScroll()) pauseFollow();
+    };
+    window.addEventListener("touchmove", pauseDocumentFollow, { passive: true });
+    window.addEventListener("wheel", pauseDocumentFollow, { passive: true });
+    const documentScrollKeys = new Set(["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End"]);
+    window.addEventListener("keydown", (event) => {
+      if (documentScrollKeys.has(event.key) && !event.target?.closest?.("input, textarea, select, [contenteditable]")) {
+        pauseDocumentFollow();
+      }
+    });
     els.lyricsList.addEventListener("click", (event) => {
       const row = event.target.closest("button.lyric-line");
       if (row && hasControls()) seekToLine(row);
