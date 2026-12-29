@@ -144,7 +144,7 @@ func BenchmarkKaraokeWordSweep_Frame(b *testing.B) {
 		_ = ui.Render(func() {
 			box := ui.Box().Style(style.Width(600), style.Height(80))
 			box.DrawOver(func(p *ui.Painter, r ui.Rect) {
-				paintKaraokeWordSweep(p, r, theme.LyricsActive, words, pos, 32, style.Center)
+				paintKaraokeWordSweep(p, r, theme.LyricsActive, words, pos, 32, false, style.Center)
 			})
 		}, 600, 80, 1)
 	}

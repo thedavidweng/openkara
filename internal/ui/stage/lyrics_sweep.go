@@ -92,11 +92,19 @@ func karaokeTextAttrs(fontSize float32) style.Attr {
 	return style.Of(style.FontSize(fontSize), style.FontWeight(style.Medium), style.LetterSpacing(-0.02*fontSize), style.LineHeight(lyricLineHeight))
 }
 
+func lyricTextAttrs(fontSize float32, bold bool) style.Attr {
+	if bold {
+		return style.Of(karaokeTextAttrs(fontSize), style.FontWeight(style.Bold))
+	}
+	return karaokeTextAttrs(fontSize)
+}
+
 type karaokeSweepKey struct {
 	words     *model.LyricWord
 	wordCount int
 	widthBits uint32
 	fontBits  uint32
+	bold      bool
 	align     style.Alignment
 }
 
@@ -128,8 +136,8 @@ var karaokeAlphaPool = sync.Pool{New: func() any {
 	return &alphas
 }}
 
-func buildKaraokeSweepEntry(p *ui.Painter, width float32, words []model.LyricWord, text string, fontSize float32, align style.Alignment) *karaokeSweepEntry {
-	shaped := *p.ShapeText(text, karaokeTextAttrs(fontSize), width)
+func buildKaraokeSweepEntry(p *ui.Painter, width float32, words []model.LyricWord, text string, fontSize float32, bold bool, align style.Alignment) *karaokeSweepEntry {
+	shaped := *p.ShapeText(text, lyricTextAttrs(fontSize, bold), width)
 	if len(shaped.Lines) == 0 {
 		return nil
 	}
@@ -181,11 +189,11 @@ func buildKaraokeSweepEntry(p *ui.Painter, width float32, words []model.LyricWor
 	return entry
 }
 
-func cachedKaraokeSweepEntry(p *ui.Painter, width float32, words []model.LyricWord, fontSize float32, align style.Alignment) *karaokeSweepEntry {
+func cachedKaraokeSweepEntry(p *ui.Painter, width float32, words []model.LyricWord, fontSize float32, bold bool, align style.Alignment) *karaokeSweepEntry {
 	if len(words) == 0 {
 		return nil
 	}
-	key := karaokeSweepKey{words: &words[0], wordCount: len(words), widthBits: math.Float32bits(width), fontBits: math.Float32bits(fontSize), align: align}
+	key := karaokeSweepKey{words: &words[0], wordCount: len(words), widthBits: math.Float32bits(width), fontBits: math.Float32bits(fontSize), bold: bold, align: align}
 	valid := func(entry *karaokeSweepEntry) bool {
 		return entry != nil && slices.Equal(entry.words, words)
 	}
@@ -197,7 +205,7 @@ func cachedKaraokeSweepEntry(p *ui.Painter, width float32, words []model.LyricWo
 	karaokeSweepCache.Unlock()
 
 	text := karaokeWordsDisplayText(words)
-	entry := buildKaraokeSweepEntry(p, width, words, text, fontSize, align)
+	entry := buildKaraokeSweepEntry(p, width, words, text, fontSize, bold, align)
 	if entry == nil {
 		return nil
 	}
@@ -218,11 +226,11 @@ func cachedKaraokeSweepEntry(p *ui.Painter, width float32, words []model.LyricWo
 	return entry
 }
 
-func paintKaraokeWordSweep(p *ui.Painter, r ui.Rect, base style.Color, words []model.LyricWord, positionMS int64, fontSize float32, align style.Alignment) {
+func paintKaraokeWordSweep(p *ui.Painter, r ui.Rect, base style.Color, words []model.LyricWord, positionMS int64, fontSize float32, bold bool, align style.Alignment) {
 	if len(words) == 0 || r.W <= 0 || r.H <= 0 {
 		return
 	}
-	entry := cachedKaraokeSweepEntry(p, r.W, words, fontSize, align)
+	entry := cachedKaraokeSweepEntry(p, r.W, words, fontSize, bold, align)
 	if entry == nil || entry.runeCount == 0 {
 		return
 	}

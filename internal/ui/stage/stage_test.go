@@ -265,7 +265,7 @@ func TestCenteredWordRomanColumnsExpandWideRomans(t *testing.T) {
 		ui.Box().Style(style.Width(500), style.Height(100)).Children(func() {
 			ui.RichText(func() {
 				for i := range line.Words {
-					views = append(views, lyricWordRomanColumn(theme, lyricVoice{}, line.Words[i:i+1], &romans[i], func() lyricLineVisualState { return lyricLineFuture }, lyricsViewKey{}, 32, 19))
+					views = append(views, lyricWordRomanColumn(theme, lyricVoice{}, line.Words[i:i+1], &romans[i], func() lyricLineVisualState { return lyricLineFuture }, lyricsViewKey{}, lyricFont{size: 32}, 19))
 				}
 			}).Style(style.Width(style.Fill), style.TextAlign(style.Center), romanColumnsTextAttrs(32))
 		})
