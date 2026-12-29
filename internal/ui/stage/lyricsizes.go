@@ -20,6 +20,15 @@ type LyricsSizes struct {
 	Bold bool
 	// RomanCurrentOnly shows romanization only under the line being sung.
 	RomanCurrentOnly bool
+	// NarrowBelow is the stage width under which the line being sung is no
+	// larger than lets eight Chinese characters fit in a row.
+	NarrowBelow float32
+	// RomanSize and RomanGap are the size of romanization and its distance
+	// from the text above it.
+	RomanSize, RomanGap float32
+	// RomanColor is the color of romanization, which then no longer lights up
+	// word by word.
+	RomanColor style.Color
 }
 
 // atStep scales a size of LyricsSizes by the user's lyrics size.
@@ -28,25 +37,55 @@ func (k lyricsViewKey) atStep(size float32) float32 {
 }
 
 func (k lyricsViewKey) lineSize() float32 {
-	if k.sizes.Line <= 0 {
+	if k.options.Lyrics.Line <= 0 {
 		return lyricFontSizeForStep(k.fontStep, k.audience)
 	}
-	return k.atStep(k.sizes.Line)
+	return k.atStep(k.options.Lyrics.Line)
+}
+
+func (k lyricsViewKey) romanSize() float32 {
+	if k.options.Lyrics.RomanSize > 0 {
+		return k.atStep(k.options.Lyrics.RomanSize)
+	}
+	return pick(k.audience, k.lineSize()*0.55, 19+float32(k.fontStep)*3)
+}
+
+// romanGap moves romanization down from the text above it, where the layout
+// already leaves some room.
+func (k lyricsViewKey) romanGap(room float32) style.Attr {
+	if k.options.Lyrics.RomanGap <= room {
+		return style.Attr{}
+	}
+	return style.MarginTop(k.options.Lyrics.RomanGap - room)
+}
+
+// romanColor is the color of romanization beside text in the color given.
+func (k lyricsViewKey) romanColor(text style.Color) style.Color {
+	if k.options.Lyrics.RomanColor.IsSet() {
+		return k.options.Lyrics.RomanColor
+	}
+	return text
 }
 
 // sungSize is the size of a line while it is sung, or nil for that of the
 // others. It depends only on the line and the stage's width, so it holds
 // from the line's start to its end.
 func (s *lyricsSurface) sungSize(line model.LyricLine, wordRomans []*string, romanSize float32) ui.Reader[float32] {
-	sizes := s.key.sizes
+	sizes := s.key.options.Lyrics
 	if sizes.Current <= 0 {
 		return nil
 	}
 	return ui.NewMemo(func() float32 {
-		size := s.key.atStep(sizes.Current)
-		width := min(s.stage.Size().Get().Width-2*lyricsSideInset, lyricsColumnMaxWidth)
-		if sizes.CurrentLong > 0 && width > 0 && lyricRows(line, wordRomans, lyricFont{size: size, bold: sizes.Bold}, romanSize, width) > 2 {
-			return s.key.atStep(sizes.CurrentLong)
+		size, stage := s.key.atStep(sizes.Current), s.stage.Size().Get().Width
+		width := min(stage-2*s.key.options.sideInset(), lyricsColumnMaxWidth)
+		if width <= 0 {
+			return size
+		}
+		if stage < sizes.NarrowBelow {
+			size = min(size, width/8)
+		}
+		if sizes.CurrentLong > 0 && lyricRows(line, wordRomans, lyricFont{size: size, bold: sizes.Bold}, romanSize, width) > 2 {
+			return min(size, s.key.atStep(sizes.CurrentLong))
 		}
 		return size
 	})

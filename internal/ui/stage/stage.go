@@ -157,6 +157,27 @@ func PlaybackStage(store *appstate.Store, youtubeSlot func() ui.Element) ui.Elem
 // value is PlaybackStage as it is.
 type StageOptions struct {
 	Lyrics LyricsSizes
+	// Transparent leaves out the background and the cover behind the lyrics,
+	// so that what is behind the stage shows.
+	Transparent bool
+	// SideInset is the room at each side of the lyrics, 40 when zero.
+	SideInset float32
+	// NoToolbar leaves out the floating lyrics controls.
+	NoToolbar bool
+	// ReturnAfter is how long after the last scroll by hand the lyrics go
+	// back to following the song, which selecting a line does at once. Zero
+	// leaves that to the floating controls.
+	ReturnAfter time.Duration
+	// MobileText shows untimed lyrics, and the messages in place of lyrics,
+	// as phones and tablets do.
+	MobileText bool
+}
+
+func (o StageOptions) sideInset() float32 {
+	if o.SideInset > 0 {
+		return o.SideInset
+	}
+	return lyricsSideInset
 }
 
 // PlaybackStageWith is PlaybackStage with options.
@@ -175,6 +196,8 @@ func playbackStage(store *appstate.Store, youtubeSlot func() ui.Element, audienc
 	background := theme.Surface
 	if audience {
 		background = style.Hex("#000000")
+	} else if options.Transparent {
+		background = style.Transparent
 	}
 	root := ui.Box().Style(style.Width(style.Fill), style.Height(style.Fill), style.Grow(1), style.Background(background), style.Position(style.Relative)).Label(tr(store, "a11y.playbackStage"))
 	root.Children(func() {
@@ -202,9 +225,9 @@ func playbackStage(store *appstate.Store, youtubeSlot func() ui.Element, audienc
 			default:
 				if audience {
 					// The lyrics wrap and shrink their badge in a small window instead.
-					scaledForAudience(1, func() { lyricsStage(store, theme, true, options.Lyrics) })
+					scaledForAudience(1, func() { lyricsStage(store, theme, true, options) })
 				} else {
-					lyricsStage(store, theme, false, options.Lyrics)
+					lyricsStage(store, theme, false, options)
 				}
 			}
 		})
@@ -231,14 +254,16 @@ func fillViewport(el ui.Element) ui.Element {
 	return el.Style(style.Position(style.Absolute), style.Left(0), style.Top(0), style.Right(0), style.Bottom(0), style.Width(style.Fill), style.Height(style.Fill))
 }
 
-func lyricsStage(store *appstate.Store, theme uikit.Theme, audience bool, sizes LyricsSizes) {
+func lyricsStage(store *appstate.Store, theme uikit.Theme, audience bool, options StageOptions) {
 	background := theme.Surface
 	if audience {
 		background = style.Hex("#000000")
+	} else if options.Transparent {
+		background = style.Transparent
 	}
 	root := ui.Box().Style(style.Width(style.Fill), style.Height(style.Fill), style.Position(style.Relative), style.Background(background), style.Overflow(style.Clip))
 	root.Children(func() {
-		ui.Show(!audience, func() {
+		ui.Show(!audience && !options.Transparent, func() {
 			// The backdrop changes only when its picture does: covers loading
 			// elsewhere in the library leave it alone, so it never fades to itself.
 			shown := ui.NewSignal[*ui.Bitmap](nil)
@@ -298,7 +323,7 @@ func lyricsStage(store *appstate.Store, theme uikit.Theme, audience bool, sizes 
 			left := min(float32(space), max(0, root.Size().Get().Width-space-840))
 			return style.Padding(0, space, bottom, left)
 		})).Children(func() {
-			sizedLyricsPanel(store, audience, sizes).Style(style.Position(style.Relative), style.Width(style.Fill), style.Height(style.Fill), style.ZIndex(10))
+			lyricsPanelWith(store, audience, options).Style(style.Position(style.Relative), style.Width(style.Fill), style.Height(style.Fill), style.ZIndex(10))
 		})
 		if audience {
 			audienceFooter(store)
