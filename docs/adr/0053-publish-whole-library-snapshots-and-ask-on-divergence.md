@@ -1,7 +1,7 @@
 # ADR 0053 — Publish whole library snapshots and ask the user on divergence
 
 Date: 2026-12-10
-Status: accepted
+Status: superseded by [0064](./0064-merge-library-changes-by-item-and-keep-the-newest.md)
 
 ## Context
 

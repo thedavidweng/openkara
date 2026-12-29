@@ -105,3 +105,5 @@ every other line of the old ADR untouched. Do not delete accepted records.
 - [0060 — Offer lyrics styles that let singers read ahead](./0060-offer-lyrics-styles-that-let-singers-read-ahead.md)
 - [0061 — Add registries from GitHub and from this computer](./0061-add-registries-from-github-and-from-this-computer.md)
 - [0062 — List community sources by GitHub topic](./0062-list-community-sources-by-github-topic.md)
+- [0063 — Share the core with a mobile edition in its own repository](./0063-share-the-core-with-a-mobile-edition-in-its-own-repository.md)
+- [0064 — Merge library changes by item and keep the newest](./0064-merge-library-changes-by-item-and-keep-the-newest.md)
