@@ -359,7 +359,7 @@
   }
 
   function pair(payload) {
-    return fetch("api/pair", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
+    return fetch("api/pair", { method: "POST", headers: { "Content-Type": "application/json", "X-OpenKara-Phone": "1" }, body: JSON.stringify(payload) });
   }
 
   async function pairIfNeeded() {

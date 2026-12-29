@@ -16,7 +16,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
-	"strings"
 	"testing"
 	"time"
 
@@ -78,7 +77,7 @@ func pairLink(t *testing.T, client *http.Client, link string) string {
 	token := u.Fragment
 	u.Fragment = ""
 	base := u.String()
-	response, err := client.Post(base+"api/pair", "application/json", strings.NewReader(`{"token":`+strconvQuote(token)+`}`))
+	response, err := postJSON(client, base+"api/pair", nil, `{"token":`+strconvQuote(token)+`}`, true)
 	if err != nil {
 		t.Fatal("phone pairing failed")
 	}
@@ -226,7 +225,7 @@ func TestTrustedAndGuestPairingsStayIndependentInOneBrowser(t *testing.T) {
 	if guest.Host != trusted.Host || guest.Fragment == trusted.Fragment {
 		t.Fatal("pairings must share the listener but have separate credentials")
 	}
-	response, err := client.Post(trustedBase+"api/pair", "application/json", strings.NewReader(`{"token":`+strconvQuote(guest.Fragment)+`}`))
+	response, err := postJSON(client, trustedBase+"api/pair", nil, `{"token":`+strconvQuote(guest.Fragment)+`}`, true)
 	if err != nil {
 		t.Fatal("trusted pairing failed")
 	}
@@ -310,7 +309,7 @@ func TestGuestLinkPairsOverPlainHTTPWithoutSecureCookie(t *testing.T) {
 	}
 	token := u.Fragment
 	u.Fragment = ""
-	response, err := http.Post(u.String()+"api/pair", "application/json", strings.NewReader(`{"token":`+strconvQuote(token)+`}`))
+	response, err := postJSON(http.DefaultClient, u.String()+"api/pair", nil, `{"token":`+strconvQuote(token)+`}`, true)
 	if err != nil {
 		t.Fatal(err)
 	}

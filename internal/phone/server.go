@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"math"
+	"mime"
 	"net"
 	"net/http"
 	"slices"
@@ -400,6 +401,19 @@ func (p *pairing) hasSession(session string) bool {
 }
 
 func (s *phoneServer) handlePair(w http.ResponseWriter, r *http.Request) {
+	if r.Header.Get(controlHeader) != controlHeaderIn {
+		writeError(w, http.StatusUnauthorized, "token", nil)
+		return
+	}
+	if strings.EqualFold(strings.TrimSpace(r.Header.Get("Sec-Fetch-Site")), "cross-site") {
+		writeError(w, http.StatusForbidden, "forbidden", nil)
+		return
+	}
+	mediaType, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
+	if err != nil || mediaType != "application/json" {
+		writeError(w, http.StatusForbidden, "forbidden", nil)
+		return
+	}
 	var payload struct {
 		Token string `json:"token"`
 		Code  string `json:"code"`

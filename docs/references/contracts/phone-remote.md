@@ -70,7 +70,7 @@ Unknown paths return HTTP `404`. Missing cover art also returns HTTP `404` witho
 
 Paths in this table are relative to the pairing root. For example, the `GET /api/state` entry is `/api/state` under the trusted root and the same suffix under the guest root.
 
-Every authenticated mutation requires the header `X-OpenKara-Phone: 1`. If it is missing, the response is `401` with `token`. `POST api/pair` is the exception because it creates the session.
+Every mutation, including `POST api/pair`, requires the header `X-OpenKara-Phone: 1`. If it is missing, the response is `401` with `token`. `POST api/pair` also requires a `Content-Type` media type of `application/json` and rejects requests with `Sec-Fetch-Site: cross-site` with `403` and `forbidden` before decoding JSON or accounting for wrong codes.
 
 | Method | Path | Trusted | Guest, Requests Only | Guest, Full Control | Notes |
 | ------ | ---- | ------- | -------------------- | ------------------- | ----- |

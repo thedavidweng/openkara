@@ -268,8 +268,7 @@ func testServer(t *testing.T) (*httptest.Server, *fakeBackend) {
 
 func pairClient(t *testing.T, server *httptest.Server, token string) (*http.Client, []*http.Cookie, error) {
 	t.Helper()
-	body := strings.NewReader(`{"token":` + strconvQuote(token) + `}`)
-	response, err := server.Client().Post(server.URL+"/api/pair", "application/json", body)
+	response, err := postJSON(server.Client(), server.URL+"/api/pair", nil, `{"token":`+strconvQuote(token)+`}`, true)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -309,14 +308,45 @@ func TestPairingRejectsWrongToken(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	request, _ := http.NewRequest(http.MethodPost, server.URL+"/api/pair", strings.NewReader(`{"token":"wrong"}`))
-	response, err := server.Client().Do(request)
+	response, err := postJSON(server.Client(), server.URL+"/api/pair", nil, `{"token":"wrong"}`, true)
 	if err != nil {
 		t.Fatal(err)
 	}
 	response.Body.Close()
 	if response.StatusCode != http.StatusUnauthorized {
 		t.Fatalf("wrong token status = %d", response.StatusCode)
+	}
+
+	// Pairing without the control header or with cross-site / non-JSON headers is rejected even with the valid token.
+	for _, tc := range []struct {
+		name        string
+		control     bool
+		contentType string
+		fetchSite   string
+		want        int
+	}{
+		{name: "missing control header", control: false, contentType: "application/json", want: http.StatusUnauthorized},
+		{name: "cross-site fetch metadata", control: true, contentType: "application/json", fetchSite: "cross-site", want: http.StatusForbidden},
+		{name: "text/plain content type", control: true, contentType: "text/plain", want: http.StatusForbidden},
+	} {
+		req, _ := http.NewRequest(http.MethodPost, server.URL+"/api/pair", strings.NewReader(`{"token":`+strconvQuote(testToken)+`}`))
+		if tc.control {
+			req.Header.Set(controlHeader, controlHeaderIn)
+		}
+		if tc.contentType != "" {
+			req.Header.Set("Content-Type", tc.contentType)
+		}
+		if tc.fetchSite != "" {
+			req.Header.Set("Sec-Fetch-Site", tc.fetchSite)
+		}
+		resp, err := server.Client().Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if resp.StatusCode != tc.want {
+			t.Fatalf("trusted pair %s status = %d, want %d", tc.name, resp.StatusCode, tc.want)
+		}
 	}
 
 	_, cookies, err := pairClient(t, server, testToken)
