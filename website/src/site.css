@@ -436,6 +436,12 @@ main:focus {
   overflow: clip;
 }
 
+.demo:has(> .demo-mirror:focus-visible),
+.demo[data-mirror-focus] {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
 .demo img {
   width: 100%;
 }
