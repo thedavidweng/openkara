@@ -15,6 +15,7 @@ export function SiteFooter({ language }: { language: SiteLanguage }) {
           <h2>{chrome.product}</h2>
           <a href={RELEASES_URL}>{chrome.download}</a>
           <a href={documentHref(language, "faq")}>{chrome.faq}</a>
+          <a href={documentHref(language, "support")}>{chrome.support}</a>
           <a href={SOURCE_URL}>{chrome.source}</a>
           <a href={`${SOURCE_URL}/blob/main/CHANGELOG.md`}>
             {chrome.changelog}

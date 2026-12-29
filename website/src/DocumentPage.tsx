@@ -2,9 +2,11 @@ import { ChevronDown } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import faqEn from "../faq.md?raw";
 import privacyEn from "../privacy.md?raw";
+import supportEn from "../support.md?raw";
 import termsEn from "../terms.md?raw";
 import faqZh from "../zh/faq.md?raw";
 import privacyZh from "../zh/privacy.md?raw";
+import supportZh from "../zh/support.md?raw";
 import termsZh from "../zh/terms.md?raw";
 import { SiteFooter } from "./components/SiteFooter";
 import { SiteHeader } from "./components/SiteHeader";
@@ -20,6 +22,7 @@ import { useDocumentLanguage, useSiteTheme } from "./site-locale";
 const CONTENT: Record<DocumentSlug, Record<SiteLanguage, string>> = {
   faq: { en: faqEn, "zh-CN": faqZh },
   privacy: { en: privacyEn, "zh-CN": privacyZh },
+  support: { en: supportEn, "zh-CN": supportZh },
   terms: { en: termsEn, "zh-CN": termsZh },
 };
 
