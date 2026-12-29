@@ -5,6 +5,19 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [0.34.0](https://github.com/thedavidweng/openkara/compare/v0.33.0...v0.34.0) (2026-12-29)
+
+
+### Features
+
+* **audience:** fill the stage between songs and scale it to the screen ([#988](https://github.com/thedavidweng/openkara/issues/988)) ([4a17f86](https://github.com/thedavidweng/openkara/commit/4a17f863df0a9d3eadc11629922d310a50953e26))
+
+
+### Documentation
+
+* **adr:** share the core with a mobile edition and merge libraries by item ([#987](https://github.com/thedavidweng/openkara/issues/987)) ([f3cd16b](https://github.com/thedavidweng/openkara/commit/f3cd16b5bb942882319b4199bf1cdfdd571aee24))
+* **website:** drop the outdated Dropbox domain note ([#971](https://github.com/thedavidweng/openkara/issues/971)) ([cfdb12f](https://github.com/thedavidweng/openkara/commit/cfdb12f42f6cbfc3c4e825ff4c1b8da6bcc2351e))
+
 ## [0.33.0](https://github.com/thedavidweng/openkara/compare/v0.32.1...v0.33.0) (2026-12-27)
 
 
