@@ -121,9 +121,10 @@ func TestHostMediaClientBlocksRedirectsAndStripsCrossOriginCredentials(t *testin
 	}))
 	defer forbiddenTarget.Close()
 
-	var authSeen, cookieSeen atomic.Value
+	var authSeen, cookieSeen, musicSeen atomic.Value
 	approvedSecond := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		authSeen.Store(r.Header.Get("Authorization"))
+		musicSeen.Store(r.Header.Get("Music-User-Token"))
 		cookieSeen.Store(r.Header.Get("Cookie"))
 		_, _ = w.Write([]byte("ok"))
 	}))
@@ -168,12 +169,13 @@ func TestHostMediaClientBlocksRedirectsAndStripsCrossOriginCredentials(t *testin
 		t.Fatalf("forbidden redirect target received %d hits, want 0", hits)
 	}
 
-	// Cross-origin redirect between two approved origins must strip Authorization & Cookie.
+	// Cross-origin redirect between two approved origins must strip credentials.
 	req, err = http.NewRequest(http.MethodGet, approvedFirst.URL+"/redirect-approved", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	req.Header.Set("Authorization", "Bearer top-secret")
+	req.Header.Set("Music-User-Token", "fixture")
 	req.Header.Set("Cookie", "session=abc")
 	res, err := client.Do(req)
 	if err != nil {
@@ -182,6 +184,9 @@ func TestHostMediaClientBlocksRedirectsAndStripsCrossOriginCredentials(t *testin
 	res.Body.Close()
 	if got, _ := authSeen.Load().(string); got != "" {
 		t.Fatalf("Authorization leaked across origins: %q", got)
+	}
+	if got, _ := musicSeen.Load().(string); got != "" {
+		t.Fatal("Music-User-Token leaked across origins")
 	}
 	if got, _ := cookieSeen.Load().(string); got != "" {
 		t.Fatalf("Cookie leaked across origins: %q", got)

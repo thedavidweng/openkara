@@ -296,6 +296,7 @@ func secureCheckRedirect(origins []string, enforceOrigins bool, allowLoopback fu
 		}
 		if len(via) > 0 && !sameOrigin(req.URL, via[len(via)-1].URL) {
 			req.Header.Del("Authorization")
+			req.Header.Del("Music-User-Token")
 			req.Header.Del("Cookie")
 		}
 		return nil
