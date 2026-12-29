@@ -17,6 +17,10 @@ import (
 
 func renderPlainLyricsLines(theme uikit.Theme, doc *model.LyricsDocument, key lyricsViewKey) {
 	fontSize := standardLyricsFontSize(key.fontStep) * 0.72
+	romanSize := fontSize * 0.78
+	if key.mobile {
+		fontSize, romanSize = key.fontSize(false), mobileRomanSize
+	}
 	uikit.Col(14, func() {
 		for i, line := range doc.Lines {
 			var roman *string
@@ -29,7 +33,7 @@ func renderPlainLyricsLines(theme uikit.Theme, doc *model.LyricsDocument, key ly
 			}
 			uikit.Col(2, func() {
 				ui.Text(line.Text).Style(style.Width(style.Fill), style.TextAlign(style.Center), style.FontSize(fontSize), style.FontWeight(style.Medium), style.TextColor(theme.Text))
-				ui.Text(*roman).Style(style.Width(style.Fill), style.TextAlign(style.Center), style.FontSize(fontSize*0.78), style.FontWeight(style.Medium), style.TextColor(theme.TextDim))
+				ui.Text(*roman).Style(style.Width(style.Fill), style.TextAlign(style.Center), style.FontSize(romanSize), style.FontWeight(style.Medium), style.TextColor(theme.TextDim))
 			}).Style(style.Width(style.Fill))
 		}
 	}).Style(style.Width(style.Fill), style.Align(style.Center))
