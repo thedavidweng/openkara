@@ -963,7 +963,11 @@
       "label": "オンラインソース",
       "description": "音楽または動画の提供元をオンにします。選ぶまでどちらもオフのままです。",
       "youtube": "YouTube",
-      "youtubeDescription": "公開動画またはプレイリストのリンクをキューに貼り付けます。OpenKara は YouTube 音声をダウンロードしません。"
+      "youtubeDescription": "公開動画またはプレイリストのリンクをキューに貼り付けます。OpenKara は YouTube 音声をダウンロードしません。",
+      "itunes": "iTunes ライブラリ",
+      "itunesDescription": "ローカルの iTunes / ミュージックライブラリや iCloud ミュージックライブラリの暗号化されていない曲を閲覧・再生・取り込みできます。",
+      "reportPlaybackActivity": "再生履歴を送信",
+      "reportPlaybackActivityDescription": "対応する接続済み音楽サービスへ再生履歴を送信します。"
     },
     "pagesLabel": "環境設定のセクション",
     "pages": {
@@ -1210,7 +1214,11 @@
         "trial_clip": "試聴クリップのみ",
         "no_play_rights": "再生権がありません",
         "empty_url": "音声を取得できません",
-        "unavailable": "このソースから曲を取得できません"
+        "unavailable": "このソースから曲を取得できません",
+        "sign_in_required": "この曲を再生するにはサインインしてください",
+        "unsupported_codec": "この音声形式には対応していません",
+        "region_unavailable": "お住まいの地域では利用できません",
+        "entitlement_unavailable": "このアカウントでは利用できません"
       },
       "cantPlayTitle": "「{{title}}」は再生できません",
       "streamUnavailable": "ストリームは現在利用できないためスキップしました。",

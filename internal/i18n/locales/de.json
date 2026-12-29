@@ -965,7 +965,11 @@
       "label": "Online-Quellen",
       "description": "Schalte eine Musik- oder Videoquelle ein. Beide bleiben aus, bis du sie wählst.",
       "youtube": "YouTube",
-      "youtubeDescription": "Füge einen öffentlichen Video- oder Playlist-Link in die Warteschlange ein. OpenKara lädt kein YouTube-Audio herunter."
+      "youtubeDescription": "Füge einen öffentlichen Video- oder Playlist-Link in die Warteschlange ein. OpenKara lädt kein YouTube-Audio herunter.",
+      "itunes": "iTunes-Mediathek",
+      "itunesDescription": "Unverschlüsselte Titel aus deiner lokalen iTunes- oder Musik-Mediathek sowie der iCloud-Musikmediathek durchsuchen, abspielen und importieren.",
+      "reportPlaybackActivity": "Wiedergabeaktivität melden",
+      "reportPlaybackActivityDescription": "Wiedergabeverlauf an verbundene Musikdienste senden, die ihn anfordern."
     },
     "pagesLabel": "Bereiche der Einstellungen",
     "pages": {
@@ -1215,7 +1219,11 @@
         "trial_clip": "Nur ein Vorschau-Ausschnitt ist verfügbar",
         "no_play_rights": "Keine Abspielrechte",
         "empty_url": "Kein Audio verfügbar",
-        "unavailable": "Dieser Titel ist bei dieser Quelle nicht verfügbar"
+        "unavailable": "Dieser Titel ist bei dieser Quelle nicht verfügbar",
+        "sign_in_required": "Anmelden, um diesen Titel abzuspielen",
+        "unsupported_codec": "Dieses Audioformat wird nicht unterstützt",
+        "region_unavailable": "In deiner Region nicht verfügbar",
+        "entitlement_unavailable": "In diesem Konto nicht enthalten"
       },
       "cantPlayTitle": "„{{title}}“ kann nicht abgespielt werden",
       "streamUnavailable": "Der Stream ist gerade nicht verfügbar und wurde übersprungen.",

@@ -967,7 +967,11 @@
       "label": "Fontes online",
       "description": "Ative uma origem de música ou vídeo. As duas ficam desligadas até você escolhê-las.",
       "youtube": "YouTube",
-      "youtubeDescription": "Cole um link público de vídeo ou playlist na fila. O OpenKara não baixa o áudio do YouTube."
+      "youtubeDescription": "Cole um link público de vídeo ou playlist na fila. O OpenKara não baixa o áudio do YouTube.",
+      "itunes": "Biblioteca do iTunes",
+      "itunesDescription": "Explore, toque e importe músicas sem criptografia da sua biblioteca local do iTunes ou Música e da Biblioteca de Música do iCloud.",
+      "reportPlaybackActivity": "Informar atividade de reprodução",
+      "reportPlaybackActivityDescription": "Enviar histórico de reprodução aos serviços de música conectados que solicitarem."
     },
     "pagesLabel": "Seções das preferências",
     "pages": {
@@ -1220,7 +1224,11 @@
         "trial_clip": "Apenas trecho de prévia",
         "no_play_rights": "Sem direitos de reprodução",
         "empty_url": "Áudio indisponível",
-        "unavailable": "Música indisponível nesta fonte"
+        "unavailable": "Música indisponível nesta fonte",
+        "sign_in_required": "Entre na sua conta para tocar esta música",
+        "unsupported_codec": "Este formato de áudio não é compatível",
+        "region_unavailable": "Indisponível na sua região",
+        "entitlement_unavailable": "Não incluído nesta conta"
       },
       "cantPlayTitle": "Não é possível reproduzir “{{title}}”",
       "streamUnavailable": "O streaming está indisponível no momento e foi ignorado.",

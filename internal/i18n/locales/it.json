@@ -967,7 +967,11 @@
       "label": "Origini online",
       "description": "Attiva un’origine musicale o video. Entrambe restano disattivate finché non le scegli.",
       "youtube": "YouTube",
-      "youtubeDescription": "Incolla un link pubblico di video o playlist nella coda. OpenKara non scarica l’audio di YouTube."
+      "youtubeDescription": "Incolla un link pubblico di video o playlist nella coda. OpenKara non scarica l’audio di YouTube.",
+      "itunes": "Libreria iTunes",
+      "itunesDescription": "Sfoglia, riproduci e importa brani non protetti dalla libreria locale iTunes o Musica e dalla libreria musicale di iCloud.",
+      "reportPlaybackActivity": "Segnala attività di riproduzione",
+      "reportPlaybackActivityDescription": "Invia la cronologia di riproduzione ai servizi musicali collegati che la richiedono."
     },
     "pagesLabel": "Sezioni delle preferenze",
     "pages": {
@@ -1220,7 +1224,11 @@
         "trial_clip": "È disponibile solo un’anteprima",
         "no_play_rights": "Nessun diritto di riproduzione",
         "empty_url": "Audio non disponibile",
-        "unavailable": "Questo brano non è disponibile da questa sorgente"
+        "unavailable": "Questo brano non è disponibile da questa sorgente",
+        "sign_in_required": "Accedi per riprodurre questo brano",
+        "unsupported_codec": "Questo formato audio non è supportato",
+        "region_unavailable": "Non disponibile nella tua area",
+        "entitlement_unavailable": "Non incluso in questo account"
       },
       "cantPlayTitle": "Impossibile riprodurre “{{title}}”",
       "streamUnavailable": "Lo streaming non è disponibile al momento, quindi è stato saltato.",

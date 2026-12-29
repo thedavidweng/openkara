@@ -967,7 +967,11 @@
       "label": "Sources en ligne",
       "description": "Activez une origine musicale ou vidéo. Les deux restent désactivées jusqu’à ce que vous les choisissiez.",
       "youtube": "YouTube",
-      "youtubeDescription": "Collez un lien de vidéo ou de playlist publique dans la file. OpenKara ne télécharge pas l’audio YouTube."
+      "youtubeDescription": "Collez un lien de vidéo ou de playlist publique dans la file. OpenKara ne télécharge pas l’audio YouTube.",
+      "itunes": "Bibliothèque iTunes",
+      "itunesDescription": "Parcourez, écoutez et importez les morceaux non chiffrés de votre bibliothèque locale iTunes ou Musique et de la bibliothèque musicale iCloud.",
+      "reportPlaybackActivity": "Signaler l’activité de lecture",
+      "reportPlaybackActivityDescription": "Envoyer l’historique de lecture aux services musicaux connectés qui le demandent."
     },
     "pagesLabel": "Sections des préférences",
     "pages": {
@@ -1220,7 +1224,11 @@
         "trial_clip": "Extrait d’essai uniquement",
         "no_play_rights": "Aucun droit de lecture",
         "empty_url": "Aucun audio disponible",
-        "unavailable": "Ce titre est indisponible dans cette source"
+        "unavailable": "Ce titre est indisponible dans cette source",
+        "sign_in_required": "Connectez-vous pour lire ce titre",
+        "unsupported_codec": "Ce format audio n’est pas pris en charge",
+        "region_unavailable": "Indisponible dans votre région",
+        "entitlement_unavailable": "Non inclus dans ce compte"
       },
       "cantPlayTitle": "Impossible de lire « {{title}} »",
       "streamUnavailable": "Le flux est indisponible pour le moment et a été ignoré.",

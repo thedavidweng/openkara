@@ -965,7 +965,11 @@
       "label": "Online bronnen",
       "description": "Zet een muziek- of videobron aan. Beide blijven uit tot je ze kiest.",
       "youtube": "YouTube",
-      "youtubeDescription": "Plak een openbare video- of afspeellijstlink in de wachtrij. OpenKara downloadt geen YouTube-audio."
+      "youtubeDescription": "Plak een openbare video- of afspeellijstlink in de wachtrij. OpenKara downloadt geen YouTube-audio.",
+      "itunes": "iTunes-bibliotheek",
+      "itunesDescription": "Blader door onversleutelde nummers uit je lokale iTunes- of Muziek-bibliotheek en iCloud-muziekbibliotheek, speel ze af en importeer ze.",
+      "reportPlaybackActivity": "Afspeelactiviteit melden",
+      "reportPlaybackActivityDescription": "Stuur afspeelgeschiedenis naar gekoppelde muziekdiensten die daarom vragen."
     },
     "pagesLabel": "Voorkeurensecties",
     "pages": {
@@ -1215,7 +1219,11 @@
         "trial_clip": "Alleen een voorbeeldfragment beschikbaar",
         "no_play_rights": "Geen afspeelrechten",
         "empty_url": "Geen audio beschikbaar",
-        "unavailable": "Dit nummer is niet beschikbaar via deze bron"
+        "unavailable": "Dit nummer is niet beschikbaar via deze bron",
+        "sign_in_required": "Log in om dit nummer af te spelen",
+        "unsupported_codec": "Dit audioformaat wordt niet ondersteund",
+        "region_unavailable": "Niet beschikbaar in jouw regio",
+        "entitlement_unavailable": "Niet inbegrepen bij dit account"
       },
       "cantPlayTitle": "“{{title}}” kan niet worden afgespeeld",
       "streamUnavailable": "De stream is nu niet beschikbaar en is overgeslagen.",

@@ -963,7 +963,11 @@
       "label": "Sumber daring",
       "description": "Nyalakan sumber musik atau video. Keduanya tetap mati sampai Anda memilihnya.",
       "youtube": "YouTube",
-      "youtubeDescription": "Tempel tautan video atau daftar putar publik ke antrean. OpenKara tidak mengunduh audio YouTube."
+      "youtubeDescription": "Tempel tautan video atau daftar putar publik ke antrean. OpenKara tidak mengunduh audio YouTube.",
+      "itunes": "Perpustakaan iTunes",
+      "itunesDescription": "Telusuri, putar, dan impor lagu tanpa enkripsi dari perpustakaan lokal iTunes atau Musik serta Perpustakaan Musik iCloud.",
+      "reportPlaybackActivity": "Laporkan aktivitas pemutaran",
+      "reportPlaybackActivityDescription": "Kirim riwayat pemutaran ke layanan musik terhubung yang memintanya."
     },
     "pagesLabel": "Bagian preferensi",
     "pages": {
@@ -1210,7 +1214,11 @@
         "trial_clip": "Hanya klip uji coba yang tersedia",
         "no_play_rights": "Tidak ada hak putar",
         "empty_url": "Audio tidak tersedia",
-        "unavailable": "Lagu ini tidak tersedia dari sumber ini"
+        "unavailable": "Lagu ini tidak tersedia dari sumber ini",
+        "sign_in_required": "Masuk untuk memutar lagu ini",
+        "unsupported_codec": "Format audio ini tidak didukung",
+        "region_unavailable": "Tidak tersedia di wilayah Anda",
+        "entitlement_unavailable": "Tidak termasuk dalam akun ini"
       },
       "cantPlayTitle": "Tidak dapat memutar “{{title}}”",
       "streamUnavailable": "Streaming sedang tidak tersedia, jadi dilewati.",

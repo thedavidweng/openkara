@@ -77,6 +77,25 @@ func onlineSourcesPage(store *appstate.Store, theme uikit.Theme) {
 				store.Run(tr(store, "settings.onlineSources.youtube"), func(ctx context.Context) error { return store.Services.Catalog.SetYouTubeEnabled(ctx, value) })
 			}
 		})
+
+		iTunes := cfgSig(store, false, func(c *config.AppConfig) bool { return c.EffectiveITunesSourceEnabled() })
+		settingRow(store, "settings.onlineSources.itunes", "settings.onlineSources.itunesDescription", func() {
+			switchControl(store, tr(store, "settings.onlineSources.itunes"), iTunes)
+		})
+		watchChanges(iTunes.Get, func(value, _ bool) {
+			persistConfig(store, tr(store, "settings.onlineSources.itunes"), func(c *config.AppConfig) { c.ITunesSourceEnabled = &value })
+			if store.Services != nil && store.Services.SourceHost != nil {
+				store.SetSourceEnabled("itunes", value)
+			}
+		})
+
+		reportActivity := cfgSig(store, true, func(c *config.AppConfig) bool { return c.EffectiveReportPlaybackActivity() })
+		settingRow(store, "settings.onlineSources.reportPlaybackActivity", "settings.onlineSources.reportPlaybackActivityDescription", func() {
+			switchControl(store, tr(store, "settings.onlineSources.reportPlaybackActivity"), reportActivity)
+		})
+		watchChanges(reportActivity.Get, func(value, _ bool) {
+			persistConfig(store, tr(store, "settings.onlineSources.reportPlaybackActivity"), func(c *config.AppConfig) { c.ReportPlaybackActivity = &value })
+		})
 	})
 
 	initialTab := 0
@@ -121,14 +140,24 @@ func onlineSourcesPage(store *appstate.Store, theme uikit.Theme) {
 
 func installedSources(store *appstate.Store, theme uikit.Theme, checkUpdates func(), confirming *ui.Signal[*confirmRequest]) {
 	details := ui.NewSignal[*model.StreamingSource](nil)
+	pluginSources := func() []model.StreamingSource {
+		all := store.StreamingSources.Get()
+		out := make([]model.StreamingSource, 0, len(all))
+		for _, source := range all {
+			if !source.BuiltIn {
+				out = append(out, source)
+			}
+		}
+		return out
+	}
 	ui.Row().Style(style.Width(style.Fill), style.Align(style.Center)).Children(func() {
 		ui.Text(trd(store, "settings.streaming.autoUpdateNotice")).Style(style.FontSize(theme.Type.Caption+1), style.TextColor(theme.TextDim), style.Grow(1))
 		textButton(trd(store, "settings.streaming.refresh"), checkUpdates)
 	})
-	ui.Show(func() bool { return len(store.StreamingSources.Get()) == 0 }, func() {
+	ui.Show(func() bool { return len(pluginSources()) == 0 }, func() {
 		ui.Text(trd(store, "settings.streaming.empty")).Style(style.FontSize(theme.Type.Body), style.TextColor(theme.TextDim), style.Padding(8, 0))
 	})
-	ui.For(store.StreamingSources, func(source model.StreamingSource) string { return source.SourceID }, func(source model.StreamingSource) {
+	ui.For(pluginSources, func(source model.StreamingSource) string { return source.SourceID }, func(source model.StreamingSource) {
 		sourceRow(store, theme, source, details, confirming)
 	})
 	sourceDetailsDialog(store, details)

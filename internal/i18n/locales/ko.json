@@ -963,7 +963,11 @@
       "label": "온라인 소스",
       "description": "음악 또는 동영상 출처를 켭니다. 선택하기 전까지 둘 다 꺼져 있습니다.",
       "youtube": "YouTube",
-      "youtubeDescription": "공개 동영상이나 재생목록 링크를 대기열에 붙여넣습니다. OpenKara는 YouTube 오디오를 다운로드하지 않습니다."
+      "youtubeDescription": "공개 동영상이나 재생목록 링크를 대기열에 붙여넣습니다. OpenKara는 YouTube 오디오를 다운로드하지 않습니다.",
+      "itunes": "iTunes 보관함",
+      "itunesDescription": "로컬 iTunes 또는 음악 보관함과 iCloud 음악 보관함의 암호화되지 않은 곡을 탐색, 재생 및 가져오기 합니다.",
+      "reportPlaybackActivity": "재생 활동 보고",
+      "reportPlaybackActivityDescription": "요청하는 연결된 음악 서비스에 재생 기록을 보냅니다."
     },
     "pagesLabel": "환경설정 섹션",
     "pages": {
@@ -1210,7 +1214,11 @@
         "trial_clip": "미리듣기만 가능",
         "no_play_rights": "재생 권한 없음",
         "empty_url": "오디오를 사용할 수 없음",
-        "unavailable": "이 소스에서 이 곡을 제공할 수 없음"
+        "unavailable": "이 소스에서 이 곡을 제공할 수 없음",
+        "sign_in_required": "이 노래를 재생하려면 로그인하세요",
+        "unsupported_codec": "지원되지 않는 오디오 형식입니다",
+        "region_unavailable": "현재 지역에서는 이용할 수 없습니다",
+        "entitlement_unavailable": "이 계정에 포함되지 않았습니다"
       },
       "cantPlayTitle": "“{{title}}”을(를) 재생할 수 없습니다",
       "streamUnavailable": "스트림을 지금은 사용할 수 없어 건너뛰었습니다.",

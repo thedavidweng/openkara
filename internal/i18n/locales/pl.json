@@ -969,7 +969,11 @@
       "label": "Źródła online",
       "description": "Włącz źródło muzyki lub wideo. Oba pozostają wyłączone, dopóki ich nie wybierzesz.",
       "youtube": "YouTube",
-      "youtubeDescription": "Wklej publiczny link do filmu lub playlisty do kolejki. OpenKara nie pobiera dźwięku z YouTube."
+      "youtubeDescription": "Wklej publiczny link do filmu lub playlisty do kolejki. OpenKara nie pobiera dźwięku z YouTube.",
+      "itunes": "Biblioteka iTunes",
+      "itunesDescription": "Przeglądaj, odtwarzaj i importuj niezaszyfrowane utwory z lokalnej biblioteki iTunes lub Muzyki oraz biblioteki muzycznej iCloud.",
+      "reportPlaybackActivity": "Raportuj aktywność odtwarzania",
+      "reportPlaybackActivityDescription": "Wysyłaj historię odtwarzania do połączonych usług muzycznych, które tego wymagają."
     },
     "pagesLabel": "Sekcje preferencji",
     "pages": {
@@ -1225,7 +1229,11 @@
         "trial_clip": "Dostępny jest tylko fragment próbny",
         "no_play_rights": "Brak praw do odtwarzania",
         "empty_url": "Brak dostępnego dźwięku",
-        "unavailable": "Ten utwór jest niedostępny w tym źródle"
+        "unavailable": "Ten utwór jest niedostępny w tym źródle",
+        "sign_in_required": "Zaloguj się, aby odtworzyć ten utwór",
+        "unsupported_codec": "Ten format dźwięku nie jest obsługiwany",
+        "region_unavailable": "Niedostępne w Twoim regionie",
+        "entitlement_unavailable": "Brak w ramach tego konta"
       },
       "cantPlayTitle": "Nie można odtworzyć „{{title}}”",
       "streamUnavailable": "Strumień jest obecnie niedostępny, więc został pominięty.",

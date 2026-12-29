@@ -963,7 +963,11 @@
       "label": "แหล่งออนไลน์",
       "description": "เปิดแหล่งเพลงหรือวิดีโอ ทั้งสองจะปิดอยู่จนกว่าคุณจะเลือก",
       "youtube": "YouTube",
-      "youtubeDescription": "วางลิงก์วิดีโอหรือเพลย์ลิสต์สาธารณะลงในคิว OpenKara ไม่ดาวน์โหลดเสียง YouTube"
+      "youtubeDescription": "วางลิงก์วิดีโอหรือเพลย์ลิสต์สาธารณะลงในคิว OpenKara ไม่ดาวน์โหลดเสียง YouTube",
+      "itunes": "คลัง iTunes",
+      "itunesDescription": "เรียกดู เล่น และนำเข้าเพลงที่ไม่ได้เข้ารหัสจากคลัง iTunes หรือ Music ในเครื่องและคลังเพลง iCloud",
+      "reportPlaybackActivity": "รายงานกิจกรรมการเล่น",
+      "reportPlaybackActivityDescription": "ส่งประวัติการเล่นไปยังบริการเพลงที่เชื่อมต่อเมื่อมีการร้องขอ"
     },
     "pagesLabel": "หมวดการตั้งค่า",
     "pages": {
@@ -1210,7 +1214,11 @@
         "trial_clip": "มีเพียงคลิปตัวอย่าง",
         "no_play_rights": "ไม่มีสิทธิ์เล่นเพลง",
         "empty_url": "ไม่มีเสียงให้ใช้งาน",
-        "unavailable": "แหล่งนี้ไม่มีเพลงนี้ให้ใช้งาน"
+        "unavailable": "แหล่งนี้ไม่มีเพลงนี้ให้ใช้งาน",
+        "sign_in_required": "ลงชื่อเข้าใช้เพื่อเล่นเพลงนี้",
+        "unsupported_codec": "ไม่รองรับรูปแบบเสียงนี้",
+        "region_unavailable": "ไม่พร้อมใช้งานในภูมิภาคของคุณ",
+        "entitlement_unavailable": "ไม่รวมอยู่ในบัญชีนี้"
       },
       "cantPlayTitle": "เล่น “{{title}}” ไม่ได้",
       "streamUnavailable": "สตรีมไม่พร้อมใช้งานในตอนนี้ จึงข้ามไปแล้ว",

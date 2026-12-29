@@ -963,7 +963,11 @@
       "label": "Nguồn trực tuyến",
       "description": "Bật nguồn nhạc hoặc video. Cả hai đều tắt cho đến khi bạn chọn.",
       "youtube": "YouTube",
-      "youtubeDescription": "Dán liên kết video hoặc danh sách phát công khai vào hàng đợi. OpenKara không tải âm thanh YouTube."
+      "youtubeDescription": "Dán liên kết video hoặc danh sách phát công khai vào hàng đợi. OpenKara không tải âm thanh YouTube.",
+      "itunes": "Thư viện iTunes",
+      "itunesDescription": "Duyệt, phát và nhập các bài hát không mã hóa từ thư viện iTunes hoặc Nhạc cục bộ và Thư viện Nhạc iCloud.",
+      "reportPlaybackActivity": "Báo cáo hoạt động phát",
+      "reportPlaybackActivityDescription": "Gửi lịch sử phát tới các dịch vụ nhạc đã kết nối khi được yêu cầu."
     },
     "pagesLabel": "Các mục tùy chọn",
     "pages": {
@@ -1210,7 +1214,11 @@
         "trial_clip": "Chỉ có đoạn nghe thử",
         "no_play_rights": "Không có quyền phát",
         "empty_url": "Không có âm thanh",
-        "unavailable": "Nguồn này không có bài hát này"
+        "unavailable": "Nguồn này không có bài hát này",
+        "sign_in_required": "Đăng nhập để phát bài hát này",
+        "unsupported_codec": "Định dạng âm thanh này không được hỗ trợ",
+        "region_unavailable": "Không khả dụng tại khu vực của bạn",
+        "entitlement_unavailable": "Không bao gồm trong tài khoản này"
       },
       "cantPlayTitle": "Không thể phát “{{title}}”",
       "streamUnavailable": "Luồng phát hiện không khả dụng nên đã được bỏ qua.",

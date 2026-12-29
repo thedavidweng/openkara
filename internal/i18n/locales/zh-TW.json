@@ -963,7 +963,11 @@
       "label": "線上來源",
       "description": "開啟音樂或影片來源。未選擇前兩者都保持關閉。",
       "youtube": "YouTube",
-      "youtubeDescription": "把公開影片或播放清單連結加入佇列。OpenKara 不會下載 YouTube 音訊。"
+      "youtubeDescription": "把公開影片或播放清單連結加入佇列。OpenKara 不會下載 YouTube 音訊。",
+      "itunes": "iTunes 音樂資料庫",
+      "itunesDescription": "瀏覽、播放並匯入本機 iTunes / 音樂資料庫與 iCloud 音樂資料庫中的未加密歌曲。",
+      "reportPlaybackActivity": "回報播放活動",
+      "reportPlaybackActivityDescription": "向已連線的音樂服務傳送播放紀錄。"
     },
     "pagesLabel": "偏好設定分區",
     "pages": {
@@ -1210,7 +1214,11 @@
         "trial_clip": "僅限試聽片段",
         "no_play_rights": "無播放權限",
         "empty_url": "沒有可用音訊",
-        "unavailable": "此音源無法提供這首歌"
+        "unavailable": "此音源無法提供這首歌",
+        "sign_in_required": "需要登入才能播放這首歌曲",
+        "unsupported_codec": "不支援此音訊格式",
+        "region_unavailable": "目前地區無法使用",
+        "entitlement_unavailable": "此帳號未包含播放權限"
       },
       "cantPlayTitle": "無法播放「{{title}}」",
       "streamUnavailable": "線上預覽暫時無法使用，已略過。",

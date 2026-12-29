@@ -24,6 +24,7 @@ import (
 	"github.com/thedavidweng/openkara/internal/config"
 	"github.com/thedavidweng/openkara/internal/credentials"
 	"github.com/thedavidweng/openkara/internal/i18n"
+	"github.com/thedavidweng/openkara/internal/itunes"
 	"github.com/thedavidweng/openkara/internal/library"
 	"github.com/thedavidweng/openkara/internal/lyrics"
 	"github.com/thedavidweng/openkara/internal/model"
@@ -170,6 +171,17 @@ func NewRuntime(ctx context.Context, opts RuntimeOptions) (*Runtime, error) {
 	if err != nil {
 		return fail(err)
 	}
+	itunesSrc := itunes.New(itunes.Options{
+		Config:        cfg,
+		Credentials:   store,
+		AllowLoopback: opts.AllowLoopbackHTTP,
+	})
+	if err := host.RegisterNativeMedia(itunesSrc); err != nil {
+		return fail(err)
+	}
+	if err := host.RegisterBuiltin(itunesSrc); err != nil {
+		return fail(err)
+	}
 	if err := host.RemoveRetiredCredentials(); err != nil {
 		log.Printf("openkara: could not remove retired streaming source credentials: %v", err)
 	}
@@ -220,6 +232,7 @@ func NewRuntime(ctx context.Context, opts RuntimeOptions) (*Runtime, error) {
 		audio.WithRemoteRangeResolver(remoteSvc),
 		audio.WithStreamingPreviewResolver(catalogSvc),
 		audio.WithStreamingMediaClientProvider(host),
+		audio.WithNativeMediaOpener(host),
 		audio.WithStemResolver(audio.StemResolverFunc(func(ctx context.Context, songID string) (model.StemPaths, bool, error) {
 			entry, err := librarySvc.GetStemsCache(ctx, songID)
 			if err != nil || entry == nil {

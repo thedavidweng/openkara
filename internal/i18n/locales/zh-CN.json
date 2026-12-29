@@ -758,7 +758,11 @@
       "label": "视频链接",
       "description": "打开音乐或视频来源。未选择前两者都保持关闭。",
       "youtube": "YouTube",
-      "youtubeDescription": "把公开视频或歌单链接加入队列。OpenKara 不会下载 YouTube 音频。"
+      "youtubeDescription": "把公开视频或歌单链接加入队列。OpenKara 不会下载 YouTube 音频。",
+      "itunes": "iTunes 音乐库",
+      "itunesDescription": "浏览、播放并导入本地 iTunes / 音乐资料库和 iCloud 音乐资料库中的未加密歌曲。",
+      "reportPlaybackActivity": "回报播放活动",
+      "reportPlaybackActivityDescription": "向已连接的音乐服务发送播放记录。"
     },
     "hideBatchSeparate": {
       "hide": "隐藏“全部分离”按钮",
@@ -1257,7 +1261,11 @@
         "trial_clip": "仅限试听片段",
         "no_play_rights": "无播放权限",
         "empty_url": "没有可用音频",
-        "unavailable": "此音源无法提供这首歌"
+        "unavailable": "此音源无法提供这首歌",
+        "sign_in_required": "需要登录才能播放此歌曲",
+        "unsupported_codec": "不支持此音频格式",
+        "region_unavailable": "当前地区不可用",
+        "entitlement_unavailable": "当前账号无权播放"
       },
       "cantPlayTitle": "无法播放“{{title}}”",
       "streamUnavailable": "在线预览暂时不可用，已跳过。",

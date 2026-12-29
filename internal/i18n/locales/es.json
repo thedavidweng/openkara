@@ -967,7 +967,11 @@
       "label": "Orígenes en línea",
       "description": "Activa un origen de música o vídeo. Ambos siguen apagados hasta que los elijas.",
       "youtube": "YouTube",
-      "youtubeDescription": "Pega un enlace público de vídeo o lista en la cola. OpenKara no descarga audio de YouTube."
+      "youtubeDescription": "Pega un enlace público de vídeo o lista en la cola. OpenKara no descarga audio de YouTube.",
+      "itunes": "Biblioteca de iTunes",
+      "itunesDescription": "Explora, reproduce e importa canciones sin cifrar de tu biblioteca local de iTunes o Música y de la biblioteca musical de iCloud.",
+      "reportPlaybackActivity": "Informar actividad de reproducción",
+      "reportPlaybackActivityDescription": "Enviar el historial de reproducción a los servicios de música conectados que lo soliciten."
     },
     "pagesLabel": "Secciones de preferencias",
     "pages": {
@@ -1220,7 +1224,11 @@
         "trial_clip": "Solo hay un fragmento de prueba",
         "no_play_rights": "Sin derechos de reproducción",
         "empty_url": "Audio no disponible",
-        "unavailable": "Esta canción no está disponible en esta fuente"
+        "unavailable": "Esta canción no está disponible en esta fuente",
+        "sign_in_required": "Inicia sesión para reproducir esta canción",
+        "unsupported_codec": "Este formato de audio no es compatible",
+        "region_unavailable": "No disponible en tu región",
+        "entitlement_unavailable": "No incluido en esta cuenta"
       },
       "cantPlayTitle": "No se puede reproducir «{{title}}»",
       "streamUnavailable": "La transmisión no está disponible ahora mismo, así que se omitió.",
