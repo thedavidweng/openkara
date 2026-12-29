@@ -324,7 +324,7 @@ destination, and each redirect before a media or resource download. It
 rejects userinfo, local-file schemes, loopback, private and link-local
 networks, and redirects outside the declared origins. Descriptor headers
 are limited to `Referer`, `User-Agent`, and `Cookie`, with CR/LF and
-duplicates rejected. Cookies are stripped on cross-origin redirects. The
+duplicates rejected. Cookies, `Authorization`, and `Music-User-Token` are stripped on cross-origin redirects. The
 host handles downloads and temporary files, and re-resolves expired URLs
 through the bounded preview refresh path. A resolution never writes a
 library row. Import uses the one shared host job and the normal Library

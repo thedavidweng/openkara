@@ -192,6 +192,47 @@ func TestHostMediaClientBlocksRedirectsAndStripsCrossOriginCredentials(t *testin
 		t.Fatalf("Cookie leaked across origins: %q", got)
 	}
 
+	// A → B → B: the second hop stays on B, but Go re-copies the initial headers,
+	// so B must still not receive credentials that left the original origin.
+	var chainMusic []string
+	var chainSecond *httptest.Server
+	chainSecond = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		chainMusic = append(chainMusic, r.Header.Get("Music-User-Token"))
+		if r.URL.Path == "/first" {
+			http.Redirect(w, r, chainSecond.URL+"/second", http.StatusFound)
+			return
+		}
+		_, _ = w.Write([]byte("ok"))
+	}))
+	defer chainSecond.Close()
+	chainFirst := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, chainSecond.URL+"/first", http.StatusFound)
+	}))
+	defer chainFirst.Close()
+	chainHost := newTestHostWithMediaSource(t, "plugin", nil, []string{chainFirst.URL, chainSecond.URL}, true)
+	chainClient, err := chainHost.MediaClient("plugin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	req, err = http.NewRequest(http.MethodGet, chainFirst.URL+"/start", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Music-User-Token", "fixture")
+	res, err = chainClient.Do(req)
+	if err != nil {
+		t.Fatalf("A to B to B redirect failed: %v", err)
+	}
+	res.Body.Close()
+	if len(chainMusic) != 2 {
+		t.Fatalf("second origin received %d requests, want 2", len(chainMusic))
+	}
+	for i, got := range chainMusic {
+		if got != "" {
+			t.Fatalf("Music-User-Token leaked to second origin on request %d: %q", i+1, got)
+		}
+	}
+
 	// With AllowLoopbackHTTP disabled (production default), even a declared loopback
 	// origin must be rejected with 0 hits.
 	prodHost := newTestHostWithMediaSource(t, "plugin", nil, []string{forbiddenTarget.URL}, false)
