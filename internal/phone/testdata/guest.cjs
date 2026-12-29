@@ -332,9 +332,122 @@ async function main() {
     await page.locator("#mic-toggle:enabled").waitFor();
     await page.locator("#mic-toggle").click();
     await page.locator("#mic-toggle.live").waitFor();
+    step = "preserve focus when guest mic closes";
+    await page.locator("#mic-toggle").focus();
     process.stdout.write("close microphone\n");
     await page.locator('button[data-tab="mic"]').waitFor({ state: "hidden" });
     await page.locator("#panel-now").waitFor();
+    if (!await page.evaluate(() => document.activeElement?.id === "panel-now-heading" || document.activeElement?.dataset?.tab === "now")) throw Error();
+    step = "keep focused lyrics clear of scroll masks";
+    await host.bringToFront();
+    await host.locator('[data-tab="now"]').click();
+    await host.locator("#lyrics-list button.lyric-line").first().waitFor();
+    const checkFocusedLyricClear = (minTop, minBottom, clearExit) => host.evaluate(({ minTop, minBottom, clearExit }) => {
+      const active = document.activeElement;
+      if (!active?.matches("button.lyric-line")) return false;
+      const listBox = document.getElementById("lyrics-list").getBoundingClientRect();
+      const rowBox = active.getBoundingClientRect();
+      if (rowBox.top < listBox.top + minTop - 1) return false;
+      if (rowBox.bottom > listBox.bottom - minBottom + 1) return false;
+      if (clearExit) {
+        const exitBox = document.getElementById("focus-exit").getBoundingClientRect();
+        if (rowBox.top < exitBox.bottom - 1) return false;
+      }
+      return true;
+    }, { minTop, minBottom, clearExit });
+    await host.locator('#lyrics-list button.lyric-line[data-line="60"]').focus();
+    for (let i = 0; i < 6; i += 1) {
+      await host.keyboard.press("Shift+Tab");
+      if (!await checkFocusedLyricClear(56, 56, false)) throw Error();
+    }
+    await host.locator('#lyrics-list button.lyric-line[data-line="10"]').focus();
+    for (let i = 0; i < 6; i += 1) {
+      await host.keyboard.press("Tab");
+      if (!await checkFocusedLyricClear(56, 56, false)) throw Error();
+    }
+    await host.locator("#focus-enter").click();
+    await host.locator("body.focus").waitFor();
+    await host.locator("#focus-exit").focus();
+    for (let i = 0; i < 5; i += 1) {
+      await host.keyboard.press("Shift+Tab");
+      if (!await checkFocusedLyricClear(120, 56, true)) throw Error();
+    }
+    await host.evaluate(() => {
+      const list = document.getElementById("lyrics-list");
+      const row = list.querySelector('button.lyric-line[data-line="30"]');
+      list.scrollTop = Math.max(0, row.offsetTop - 120);
+      row.focus({ preventScroll: true });
+    });
+    for (let i = 0; i < 5; i += 1) {
+      await host.keyboard.press("Shift+Tab");
+      if (!await checkFocusedLyricClear(120, 56, true)) throw Error();
+    }
+    await host.locator("#focus-exit").click();
+    await host.locator("body:not(.focus)").waitFor();
+    await host.setViewportSize({ width: 667, height: 375 });
+    await host.locator("#focus-enter").click();
+    await host.locator("body.focus").waitFor();
+    await host.evaluate(() => {
+      const list = document.getElementById("lyrics-list");
+      const row = list.querySelector('button.lyric-line[data-line="30"]');
+      list.scrollTop = Math.max(0, row.offsetTop - 100);
+      row.focus({ preventScroll: true });
+    });
+    for (let i = 0; i < 4; i += 1) {
+      await host.keyboard.press("Shift+Tab");
+      if (!await checkFocusedLyricClear(64, 56, true)) throw Error();
+    }
+    await host.locator("#focus-exit").click();
+    await host.locator("body:not(.focus)").waitFor();
+    await host.setViewportSize({ width: 390, height: 844 });
+    step = "preserve focus on lyric updates";
+    await host.locator('#lyrics-list button.lyric-line[data-line="20"]').focus();
+    await host.evaluate(() => fetch("api/lyrics/offset", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-OpenKara-Phone": "1" },
+      body: JSON.stringify({ deltaMs: 500 }),
+    }));
+    await host.waitForFunction(() => document.getElementById("offset-value").textContent === "+0.5s");
+    if (!await host.evaluate(() => document.activeElement?.matches('button.lyric-line[data-line="20"]'))) throw Error();
+    await host.locator("#roman-toggle").focus();
+    process.stdout.write("short lyrics\n");
+    await host.locator("#roman-toggle").waitFor({ state: "hidden" });
+    if (!await host.evaluate(() => document.activeElement?.id === "sound-open")) throw Error();
+    process.stdout.write("restore lyrics\n");
+    await host.waitForFunction(() => document.querySelectorAll("#lyrics-list button.lyric-line").length > 10);
+    await host.locator('#lyrics-list button.lyric-line[data-line="20"]').focus();
+    process.stdout.write("short lyrics\n");
+    await host.waitForFunction(() => document.querySelectorAll("#lyrics-list button.lyric-line").length === 3);
+    if (!await host.evaluate(() => document.activeElement?.matches('button.lyric-line[data-line="2"]'))) throw Error();
+    await host.locator("#focus-enter").click();
+    await host.locator("body.focus").waitFor();
+    await host.locator('#lyrics-list button.lyric-line[data-line="1"]').focus();
+    process.stdout.write("empty lyrics\n");
+    await host.locator("#lyrics-list.empty").waitFor();
+    if (!await host.evaluate(() => document.activeElement?.id === "focus-exit")) throw Error();
+    await host.locator("#focus-exit").click();
+    await host.locator("body:not(.focus)").waitFor();
+    process.stdout.write("restore lyrics\n");
+    await host.waitForFunction(() => document.querySelectorAll("#lyrics-list button.lyric-line").length > 10);
+    step = "preserve focus when playback stops";
+    for (const check of [
+      { focus: async () => { await host.locator("#focus-enter").focus(); }, waitStopped: () => host.locator("#song-row").waitFor({ state: "hidden" }), waitResumed: () => host.locator("#song-row").waitFor(), expect: "panel-now-heading" },
+      { focus: async () => { await host.locator('#lyrics-list button.lyric-line[data-line="5"]').focus(); }, waitStopped: () => host.locator("#lyrics-list").waitFor({ state: "hidden" }), waitResumed: () => host.locator("#lyrics-list").waitFor(), expect: "panel-now-heading" },
+      { focus: async () => { await host.locator("#play-pause").focus(); }, waitStopped: () => host.locator("#dock").waitFor({ state: "hidden" }), waitResumed: () => host.locator("#dock").waitFor(), expect: "panel-now-heading" },
+      { focus: async () => { await host.locator("#focus-enter").click(); await host.locator("body.focus").waitFor(); await host.locator("#focus-exit").focus(); }, waitStopped: () => host.locator("#empty-now").waitFor(), waitResumed: () => host.locator("#song-row").waitFor(), expect: "panel-now-heading" },
+      { focus: async () => { await host.locator('[data-tab="queue"]').click(); await host.locator("#queue-play").waitFor(); await host.locator("#queue-play").focus(); }, waitStopped: () => host.locator("#queue-now").waitFor({ state: "hidden" }), waitResumed: () => host.locator("#queue-now").waitFor(), expect: "panel-queue-heading" },
+      { focus: async () => { await host.locator('[data-tab="browse"]').click(); await host.locator("#mini-play").waitFor(); await host.locator("#mini-play").focus(); }, waitStopped: () => host.locator("#mini").waitFor({ state: "hidden" }), waitResumed: () => host.locator("#mini").waitFor(), expect: "tab:browse" },
+    ]) {
+      await check.focus();
+      process.stdout.write("stop playback\n");
+      await check.waitStopped();
+      const actual = await host.evaluate(() => document.activeElement?.id || (document.activeElement?.dataset?.tab ? `tab:${document.activeElement.dataset.tab}` : document.activeElement?.tagName));
+      if (actual !== check.expect) throw Error();
+      process.stdout.write("resume playback\n");
+      await check.waitResumed();
+    }
+    await host.locator('[data-tab="now"]').click();
+    await host.locator("#play-pause").waitFor();
     // A home-screen icon opens the guest page without the link's token or a cookie.
     step = "connect with the stage code";
     const fresh = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true });

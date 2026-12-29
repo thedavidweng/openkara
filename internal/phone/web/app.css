@@ -254,6 +254,7 @@ body.trusted .seg, body.guest-mic .seg { --n: 4; }
   overflow-y: auto;
   overscroll-behavior: contain;
   scrollbar-width: none;
+  scroll-padding-block: 56px;
   padding: 0 20px 0 16px;
   font-size: 26px;
   line-height: 1.22;
@@ -483,7 +484,7 @@ body[data-tab="now"] .toast { bottom: calc(96px + env(safe-area-inset-bottom)); 
 .focus-chrome { display: none; }
 body.focus { background: #0e0e10; }
 body.focus .seg, body.focus .song-row, body.focus .dock { display: none; }
-body.focus .lyrics { padding: 56px 22px 0 20px; font-size: 32px; line-height: 1.18; letter-spacing: -0.015em; }
+body.focus .lyrics { padding: 56px 22px 0 20px; scroll-padding-block-start: clamp(64px, 35%, 120px); scroll-padding-block-end: 56px; font-size: 32px; line-height: 1.18; letter-spacing: -0.015em; }
 body.focus .lyrics { -webkit-mask-image: linear-gradient(to bottom, transparent 56px, #000 120px, #000 calc(100% - 56px), transparent); mask-image: linear-gradient(to bottom, transparent 56px, #000 120px, #000 calc(100% - 56px), transparent); }
 body.focus .lyric-line { margin-bottom: 18px; }
 body.focus .no-lyrics { color: rgba(255, 255, 255, 0.6); }

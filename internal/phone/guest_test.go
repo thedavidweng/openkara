@@ -399,6 +399,7 @@ func TestGuestBrowser(t *testing.T) {
 	// checkpoints and permission requests from the browser driver.
 	backend.mu.Lock()
 	savedPlayback := backend.playback
+	savedLyrics := backend.lyricsDoc
 	backend.mu.Unlock()
 	lines := bufio.NewScanner(out)
 	for lines.Scan() {
@@ -411,6 +412,25 @@ func TestGuestBrowser(t *testing.T) {
 		case "resume playback":
 			backend.mu.Lock()
 			backend.playback = savedPlayback
+			backend.mu.Unlock()
+		case "short lyrics":
+			backend.mu.Lock()
+			backend.lyricsDoc = model.LyricsDocument{
+				SongID: "song-short",
+				Lines: []model.LyricLine{
+					{TimeMS: 0, Text: "Short line 0"},
+					{TimeMS: 1000, Text: "Short line 1"},
+					{TimeMS: 2000, Text: "Short line 2"},
+				},
+			}
+			backend.mu.Unlock()
+		case "empty lyrics":
+			backend.mu.Lock()
+			backend.lyricsDoc = model.LyricsDocument{SongID: "song-empty"}
+			backend.mu.Unlock()
+		case "restore lyrics":
+			backend.mu.Lock()
+			backend.lyricsDoc = savedLyrics
 			backend.mu.Unlock()
 		case "progress":
 			percent := uint8(40)
@@ -440,7 +460,8 @@ func TestGuestBrowser(t *testing.T) {
 			"browse a source", "request a YouTube link", "ask for the microphone on a secure page",
 			"connect with the stage code", "fit a small phone", "read text on a phone", "scroll the mic panel on small viewports", "leave no hover style after a tap", "fit a sheet on a small phone", "follow the browser language", "show ended session",
 			"hide sources without permission", "request an online song", "follow progress by tick", "dismiss a request", "pick a source before the downgrade",
-			"check lyric ruby and host labels", "check lyric contrast in normal and focus modes", "check lyrics in forced colors":
+			"check lyric ruby and host labels", "check lyric contrast in normal and focus modes", "check lyrics in forced colors",
+			"preserve focus when guest mic closes", "keep focused lyrics clear of scroll masks", "preserve focus on lyric updates", "preserve focus when playback stops":
 			t.Errorf("phone browser check failed at %s", step)
 		default:
 			t.Error("unexpected phone browser output")

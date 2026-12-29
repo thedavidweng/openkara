@@ -4,7 +4,7 @@
   const $ = (id) => document.getElementById(id);
   const els = {
     shell: $("shell"), banner: $("banner"), toast: $("toast"), liveStatus: $("live-status"), liveAlert: $("live-alert"), scrim: $("scrim"), seg: document.querySelector(".seg"),
-    songRow: $("song-row"), emptyNow: $("empty-now"), nowArt: $("now-art"), nowTitle: $("now-title"), nowArtist: $("now-artist"),
+    panelNowHeading: $("panel-now-heading"), songRow: $("song-row"), emptyNow: $("empty-now"), nowArt: $("now-art"), nowTitle: $("now-title"), nowArtist: $("now-artist"),
     lyricsList: $("lyrics-list"), dock: $("dock"), bar: $("bar"), barFill: $("bar-fill"), seek: $("seek"),
     dockInfo: $("dock-info"), dockSub: $("dock-sub"), dockNext: $("dock-next"), requestOpen: $("request-open"), playPause: $("play-pause"), next: $("next"),
     romanToggle: $("roman-toggle"), focusEnter: $("focus-enter"), focusExit: $("focus-exit"), focusFill: $("focus-fill"), focusTitle: $("focus-title"), focusRemaining: $("focus-remaining"),
@@ -222,14 +222,31 @@
     return [...container.querySelectorAll(selector)].filter(isFocusable);
   }
 
-  function captureFocus(container, { selector = defaultFocusable, itemSelector = "[data-id]", fallback = [] } = {}) {
+  function activeTabButton() {
+    return document.querySelector('.seg button[aria-current="page"]');
+  }
+
+  function panelFallback(tab = activeTab) {
+    return [$(`panel-${tab}-heading`), activeTabButton];
+  }
+
+  function focusFirst(targets) {
+    const list = Array.isArray(targets) ? targets : [targets];
+    for (const target of list) {
+      const resolved = typeof target === "function" ? target() : target;
+      if (focusElement(resolved)) return true;
+    }
+    return false;
+  }
+
+  function captureFocus(container, { selector = defaultFocusable, itemSelector = "[data-id]", itemAttr = "data-id", fallback = [] } = {}) {
     const active = document.activeElement;
     if (!container || !active || active === document.body || !container.contains(active)) {
       return { active: false, restore: () => false };
     }
     const before = focusableIn(container, selector);
     const index = Math.max(0, before.indexOf(active));
-    const itemId = itemSelector ? active.closest(itemSelector)?.dataset?.id || "" : "";
+    const itemValue = itemSelector ? active.closest(itemSelector)?.getAttribute(itemAttr) || "" : "";
     const fallbacks = Array.isArray(fallback) ? fallback : [fallback];
     return {
       active: true,
@@ -239,9 +256,9 @@
           if (focusElement(target)) return true;
         }
         if (!preferredList.length && document.activeElement === active && isFocusable(active)) return true;
-        if (itemId) {
-          const sameRow = container.querySelector(`[data-id="${CSS.escape(itemId)}"]`);
-          const sameTarget = sameRow && focusableIn(sameRow, selector)[0];
+        if (itemValue) {
+          const sameRow = container.querySelector(`[${itemAttr}="${CSS.escape(itemValue)}"]`);
+          const sameTarget = sameRow && (sameRow.matches(selector) && isFocusable(sameRow) ? sameRow : focusableIn(sameRow, selector)[0]);
           if (focusElement(sameTarget)) return true;
         }
         const after = focusableIn(container, selector);
@@ -253,18 +270,14 @@
             if (focusElement(after[i])) return true;
           }
         }
-        for (const target of fallbacks) {
-          const resolved = typeof target === "function" ? target() : target;
-          if (focusElement(resolved)) return true;
-        }
-        return false;
+        return focusFirst(fallbacks);
       },
     };
   }
 
   function setHiddenPreservingFocus(node, hidden, fallback) {
     if (hidden && node && (document.activeElement === node || node.contains(document.activeElement))) {
-      focusElement(fallback);
+      focusFirst(fallback);
     }
     node.hidden = hidden;
   }
@@ -521,7 +534,6 @@
       snapshot = JSON.parse(event.data);
       document.body.classList.toggle("trusted", snapshot.guest === false);
       document.body.classList.toggle("guest-control", snapshot.guest && snapshot.guestFullControl);
-      document.body.classList.toggle("guest-mic", snapshot.guest && snapshot.guestMic !== "off");
       receivedAt = performance.now();
       streamAlive();
       render();
@@ -589,8 +601,10 @@
       if (button.dataset.tab === tab) button.setAttribute("aria-current", "page");
       else button.removeAttribute("aria-current");
     });
+    $(`panel-${tab}`).hidden = false;
+    const fallback = panelFallback(tab);
     for (const name of tabs) {
-      $(`panel-${name}`).hidden = name !== tab;
+      if (name !== tab) setHiddenPreservingFocus($(`panel-${name}`), true, fallback);
     }
     renderMini();
     if (tab === "browse") {
@@ -659,19 +673,21 @@
 
   // The Lyrics and Queue tabs have their own player.
   function renderMini() {
-    els.mini.hidden = !snapshot?.now || (activeTab !== "browse" && activeTab !== "mic");
+    const hide = !snapshot?.now || (activeTab !== "browse" && activeTab !== "mic");
+    setHiddenPreservingFocus(els.mini, hide, panelFallback());
     document.body.classList.toggle("has-mini", !els.mini.hidden);
   }
 
   function renderNow() {
     const now = snapshot?.now || null;
+    const nowFallback = [els.panelNowHeading, activeTabButton];
     els.emptyNow.hidden = !!now;
-    els.songRow.hidden = !now;
-    els.lyricsList.hidden = !now;
-    els.dock.hidden = !now && hasControls();
+    setHiddenPreservingFocus(els.songRow, !now, nowFallback);
+    setHiddenPreservingFocus(els.lyricsList, !now, nowFallback);
+    setHiddenPreservingFocus(els.dock, !now && hasControls(), nowFallback);
     els.bar.hidden = !now;
     els.dockInfo.hidden = !now;
-    els.queueNow.hidden = !now;
+    setHiddenPreservingFocus(els.queueNow, !now, [els.panelQueueHeading, activeTabButton]);
     renderMini();
     if (!now) {
       if (openSheet === els.soundSheet) hideSheet();
@@ -695,7 +711,7 @@
     }
     setPlayIcons(now.playing);
     setRange(els.volume, now.volume, percent(now.volume));
-    els.stemControls.hidden = !now.stems;
+    setHiddenPreservingFocus(els.stemControls, !now.stems, [els.volume, els.soundTitle]);
     setRange(els.vocals, now.vocals, percent(now.vocals));
     setRange(els.accompaniment, now.accompaniment, percent(now.accompaniment));
     renderStepperValues();
@@ -782,7 +798,7 @@
     const lyrics = snapshot?.lyrics;
     const lines = lyricRows();
     const tappable = hasControls();
-    els.romanToggle.hidden = !lines.some((line) => line.roman || line.words?.some((word) => word.roman));
+    setHiddenPreservingFocus(els.romanToggle, !lines.some((line) => line.roman || line.words?.some((word) => word.roman)), [els.soundOpen, els.focusEnter, els.panelNowHeading, activeTabButton]);
     els.romanToggle.setAttribute("aria-pressed", String(showRoman));
     const signature = lyrics ? JSON.stringify([lyrics.songId, lyrics.offsetMs, tappable, showRoman, lines]) : "none";
     if (signature === lyricsSignature) return;
@@ -790,6 +806,11 @@
     activeLyric = -2;
     if (lyricsSong !== lyrics?.songId) resumeFollow();
     lyricsSong = lyrics?.songId;
+    const focus = captureFocus(els.lyricsList, {
+      itemSelector: "[data-line]",
+      itemAttr: "data-line",
+      fallback: [els.lyricsList, els.focusExit, els.panelNowHeading, activeTabButton],
+    });
     const top = els.lyricsList.scrollTop;
     els.lyricsList.textContent = "";
     els.lyricsList.classList.toggle("empty", !lines.length);
@@ -804,7 +825,8 @@
       els.lyricsList.append(...lines.map((line, index) => lyricRow(line, index, tappable)));
       els.lyricsList.scrollTop = top;
     }
-    els.lyricsOffset.hidden = !lyrics;
+    focus.restore();
+    setHiddenPreservingFocus(els.lyricsOffset, !lyrics, [els.tempoDown, els.soundTitle]);
     const offset = lyrics?.offsetMs || 0;
     const offsetText = `${offset >= 0 ? "+" : ""}${(offset / 1000).toFixed(1)}s`;
     els.offsetValue.textContent = offsetText;
@@ -1258,8 +1280,17 @@
       if (requestedSong && !first && snapshot.guest && !(snapshot.guestSources || []).includes(requestedSong.sourceId || "library")) hideSheet();
       if (!first || activeTab === "browse") void loadSources();
     }
-    if (!snapshot.guest) return;
-    if (snapshot.guestMic === "off" && activeTab === "mic") setTab("now");
+    if (!snapshot.guest) {
+      document.body.classList.remove("guest-mic");
+      return;
+    }
+    if (snapshot.guestMic === "off") {
+      const micTab = document.querySelector('.seg button[data-tab="mic"]');
+      const micTabFocused = document.activeElement === micTab;
+      if (activeTab === "mic") setTab("now");
+      if (micTabFocused) focusFirst([activeTabButton, els.panelNowHeading]);
+    }
+    document.body.classList.toggle("guest-mic", snapshot.guestMic !== "off");
     const micAccess = `${snapshot.guestMic} ${snapshot.micRevision}`;
     if (micAccess !== guestMicAccess) {
       guestMicAccess = micAccess;
@@ -1752,7 +1783,9 @@
     if (document.fullscreenElement) document.exitFullscreen().catch(() => undefined);
     void focusWake?.release().catch(() => undefined);
     focusWake = null;
-    if (!els.shell.hidden && !els.songRow.hidden) els.focusEnter.focus({ preventScroll: true });
+    if (!els.shell.hidden) {
+      focusFirst([!els.songRow.hidden && els.focusEnter, els.panelNowHeading, activeTabButton]);
+    }
     requestAnimationFrame(() => centerActive("auto"));
   }
 
