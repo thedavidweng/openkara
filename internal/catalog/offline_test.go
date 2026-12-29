@@ -10,11 +10,14 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/thedavidweng/openkara/internal/config"
 	"github.com/thedavidweng/openkara/internal/credentials"
 	"github.com/thedavidweng/openkara/internal/model"
 )
@@ -316,5 +319,285 @@ func TestPlaysOfDownloadedSongsReachTheService(t *testing.T) {
 	case <-f.source.reports:
 		t.Fatal("a play was reported twice")
 	case <-time.After(50 * time.Millisecond):
+	}
+}
+
+type slowCredentialsStore struct {
+	inner credentials.Store
+	delay time.Duration
+	onSet func()
+	onGet func()
+	onDel func()
+}
+
+func (s *slowCredentialsStore) Get(service, account string) (string, error) {
+	if s.onGet != nil {
+		s.onGet()
+	}
+	time.Sleep(s.delay)
+	return s.inner.Get(service, account)
+}
+
+func (s *slowCredentialsStore) Set(service, account, secret string) error {
+	if s.onSet != nil {
+		s.onSet()
+	}
+	time.Sleep(s.delay)
+	return s.inner.Set(service, account, secret)
+}
+
+func (s *slowCredentialsStore) Delete(service, account string) error {
+	if s.onDel != nil {
+		s.onDel()
+	}
+	time.Sleep(s.delay)
+	return s.inner.Delete(service, account)
+}
+
+func TestObservePlaybackStaysFastDuringOfflineIO(t *testing.T) {
+	payload := bytes.Repeat([]byte("A"), 4<<20) // 4 MiB to exercise real AES-GCM sealing/opening
+	media := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write(payload)
+	}))
+	t.Cleanup(media.Close)
+
+	baseSecrets := credentials.NewMemoryStore()
+	src := &offlineSource{media: media.URL, reports: make(chan string, 16)}
+	root := t.TempDir()
+
+	// Seed track "1" quickly so "songs" has a playable downloaded track.
+	seedSvc, err := New(Options{DataRoot: root, Source: src, Credentials: baseSecrets, AllowLoopbackHTTP: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	idle := make(chan model.OfflineStatus, 16)
+	busy := false
+	seedSvc.SetHooks(Hooks{OfflineChanged: func(status model.OfflineStatus) {
+		if busy && status.Total == 0 {
+			idle <- status
+		}
+		busy = status.Total != 0
+	}})
+	session := offlineSession("me", 10, time.Now().Add(time.Hour))
+	seedSvc.ObserveSession(session)
+	if left, err := seedSvc.DownloadOffline("songs", []string{"1"}); err != nil || left != 0 {
+		t.Fatalf("seed download: %d %v", left, err)
+	}
+	receive(t, idle)
+	_ = seedSvc.Close()
+
+	// Now start a fresh service with slow keychain, slow writes, and slow reads.
+	keychainInFlight := make(chan struct{}, 4)
+	slowCreds := &slowCredentialsStore{
+		inner: baseSecrets,
+		delay: 60 * time.Millisecond,
+		onSet: func() {
+			select {
+			case keychainInFlight <- struct{}{}:
+			default:
+			}
+		},
+	}
+	service, err := New(Options{DataRoot: root, Source: src, Credentials: slowCreds, AllowLoopbackHTTP: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer service.Close()
+
+	idle2 := make(chan model.OfflineStatus, 32)
+	idleOther := make(chan model.OfflineStatus, 32)
+	var busy2, busyOther atomic.Bool
+	service.SetHooks(Hooks{OfflineChanged: func(status model.OfflineStatus) {
+		// Verify OfflineChanged is invoked without holding s.offline.mu.
+		if _, err := service.OfflineStatus(status.SourceID); err != nil {
+			t.Errorf("OfflineStatus inside OfflineChanged failed: %v", err)
+		}
+		switch status.SourceID {
+		case "songs":
+			if busy2.Load() && status.Total == 0 {
+				idle2 <- status
+			}
+			busy2.Store(status.Total != 0)
+		case "other":
+			if busyOther.Load() && status.Total == 0 {
+				idleOther <- status
+			}
+			busyOther.Store(status.Total != 0)
+		}
+	}})
+
+	// Open "songs" and "other" sessions before starting contention.
+	service.ObserveSession(session)
+	otherSession := model.StreamingSession{
+		SourceID:  "other",
+		SignedIn:  true,
+		AccountID: "me",
+		Offline:   &model.OfflineRights{Limit: 10},
+	}
+	service.ObserveSession(otherSession)
+
+	writeInFlight := make(chan struct{}, 8)
+	readInFlight := make(chan struct{}, 8)
+	service.offline.testWriteFile = func(path string, contents []byte) error {
+		if strings.HasSuffix(path, ".song") {
+			select {
+			case writeInFlight <- struct{}{}:
+			default:
+			}
+			time.Sleep(60 * time.Millisecond)
+		}
+		return config.WriteFileAtomically(path, contents)
+	}
+	service.offline.testReadFile = func(path string) ([]byte, error) {
+		if strings.HasSuffix(path, ".song") {
+			select {
+			case readInFlight <- struct{}{}:
+			default:
+			}
+			time.Sleep(60 * time.Millisecond)
+		}
+		return os.ReadFile(path)
+	}
+
+	// Start concurrent slow fetchOffline write on "songs", slow keychain Set on "other",
+	// and slow offlineMedia read on "songs".
+	if left, err := service.DownloadOffline("songs", []string{"2"}); err != nil || left != 0 {
+		t.Fatalf("download songs/2: %d %v", left, err)
+	}
+	if left, err := service.DownloadOffline("other", []string{"1"}); err != nil || left != 0 {
+		t.Fatalf("download other/1: %d %v", left, err)
+	}
+	var wg sync.WaitGroup
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		if _, ok, err := service.offlineMedia("songs", "1"); err != nil || !ok {
+			t.Errorf("offlineMedia: ok=%v err=%v", ok, err)
+		}
+	}()
+
+	// Wait until all three slow I/O paths are actively executing.
+	receive(t, writeInFlight)
+	receive(t, readInFlight)
+	receive(t, keychainInFlight)
+
+	// Run ObservePlayback ticks (including crossing ReportAfterMS=3000ms to trigger
+	// async play persistence) while all slow I/O is in flight.
+	songID := model.StreamingQueueID("songs", "1")
+	const samples = 60
+	durations := make([]time.Duration, 0, samples)
+	for i := range samples {
+		ev := model.PlaybackPositionEvent{
+			MS:       uint64(i * 100),
+			Snapshot: model.PlaybackSnapshot{SongID: &songID},
+		}
+		start := time.Now()
+		service.ObservePlayback(ev)
+		durations = append(durations, time.Since(start))
+	}
+	slices.Sort(durations)
+	p99 := durations[(len(durations)*99)/100]
+	if p99 >= time.Millisecond {
+		t.Fatalf("ObservePlayback p99 latency = %v, want < 1ms (max=%v)", p99, durations[len(durations)-1])
+	}
+
+	wg.Wait()
+	receive(t, idle2)
+	receive(t, idleOther)
+}
+
+func TestWipeAndAccountSwitchDuringFetchOfflineLeavesNoOrphans(t *testing.T) {
+	cases := []struct {
+		name      string
+		blockFile string
+		trigger   func(s *Service)
+	}{
+		{
+			name:      "account switch during song write",
+			blockFile: ".song",
+			trigger: func(s *Service) {
+				s.ObserveSession(offlineSession("other", 5, time.Now().Add(time.Hour)))
+			},
+		},
+		{
+			name:      "source removed during lyrics write",
+			blockFile: ".lyrics",
+			trigger: func(s *Service) {
+				s.SourceRemoved("songs")
+			},
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newOfflineFixture(t)
+			service := f.start()
+			defer service.Close()
+
+			service.ObserveSession(offlineSession("me", 5, time.Now().Add(time.Hour)))
+
+			enteredWrite := make(chan struct{}, 1)
+			releaseWrite := make(chan struct{})
+			var once sync.Once
+			service.offline.testWriteFile = func(path string, contents []byte) error {
+				if strings.HasSuffix(path, tc.blockFile) {
+					once.Do(func() {
+						enteredWrite <- struct{}{}
+						<-releaseWrite
+					})
+				}
+				return config.WriteFileAtomically(path, contents)
+			}
+
+			if left, err := service.DownloadOffline("songs", []string{"1"}); err != nil || left != 0 {
+				t.Fatalf("DownloadOffline: %d %v", left, err)
+			}
+
+			// Wait until fetchOffline is actively writing the target file outside s.offline.mu.
+			receive(t, enteredWrite)
+
+			// Trigger wipe / account switch concurrently while file I/O is in flight.
+			tc.trigger(service)
+
+			// Let the in-flight write complete and reach fetchOffline's commit phase.
+			close(releaseWrite)
+
+			// Wait for the download runner to exit completely.
+			isRunning := func() bool {
+				service.offline.mu.Lock()
+				defer service.offline.mu.Unlock()
+				lib := service.offline.libraries["songs"]
+				return lib != nil && lib.running
+			}
+			for deadline := time.Now().Add(5 * time.Second); isRunning(); time.Sleep(time.Millisecond) {
+				if time.Now().After(deadline) {
+					t.Fatal("download runner never exited")
+				}
+			}
+
+			status, err := service.OfflineStatus("songs")
+			if err != nil {
+				t.Fatalf("OfflineStatus: %v", err)
+			}
+			if status.Downloaded != 0 || len(status.Songs) != 0 {
+				t.Fatalf("resurrected songs after %s: %+v", tc.name, status)
+			}
+
+			dir := filepath.Join(f.root, "offline-songs", offlineName("songs"))
+			files, err := filepath.Glob(filepath.Join(dir, "*"))
+			if err != nil {
+				t.Fatalf("glob: %v", err)
+			}
+			if len(files) != 0 {
+				t.Fatalf("orphaned files left on disk after %s: %v", tc.name, files)
+			}
+
+			// Restarting the service from disk must also see zero songs.
+			restarted := f.start()
+			defer restarted.Close()
+			if status, err := restarted.OfflineStatus("songs"); err != nil || status.Downloaded != 0 {
+				t.Fatalf("restarted status after %s: %+v %v", tc.name, status, err)
+			}
+		})
 	}
 }
