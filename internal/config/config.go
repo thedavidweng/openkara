@@ -145,6 +145,10 @@ type AppConfig struct {
 	TactileIntroSeen                    *bool                     `json:"tactile_intro_seen,omitempty"`
 	UpdatePolicy                        *UpdatePolicy             `json:"update_policy,omitempty"`
 	YoutubeSourceEnabled                *bool                     `json:"youtube_source_enabled,omitempty"`
+	ITunesSourceEnabled                 *bool                     `json:"itunes_source_enabled,omitempty"`
+	ITunesLibraryPath                   *string                   `json:"itunes_library_path,omitempty"`
+	ReportPlaybackActivity              *bool                     `json:"report_playback_activity,omitempty"`
+	StreamingAudioQuality               *string                   `json:"streaming_audio_quality,omitempty"`
 	RemoteCacheBytesLimit               *uint64                   `json:"remote_cache_bytes_limit,omitempty"`
 	StreamingSourcesICloud              bool                      `json:"streaming_sources_icloud,omitempty"`
 	PendingMirrorRestore                bool                      `json:"pending_mirror_restore,omitempty"`
@@ -181,11 +185,23 @@ func (c *AppConfig) EffectivePhoneSeparateRequests() bool {
 }
 func (c *AppConfig) EffectiveEqEnabled() bool            { return valOr(c.EqEnabled, false) }
 func (c *AppConfig) EffectiveYoutubeSourceEnabled() bool { return valOr(c.YoutubeSourceEnabled, false) }
-func (c *AppConfig) EffectiveInterfaceZoom() float32     { return valOr(c.InterfaceZoom, 1) }
-func (c *AppConfig) EffectiveLetterShortcuts() bool      { return valOr(c.LetterShortcuts, true) }
-func (c *AppConfig) EffectiveHideBatchSeparate() bool    { return valOr(c.HideBatchSeparate, false) }
-func (c *AppConfig) EffectiveCoverArtBackdrop() bool     { return valOr(c.CoverArtBackdrop, true) }
-func (c *AppConfig) EffectiveLyricsBlurInactive() bool   { return valOr(c.LyricsBlurInactive, false) }
+func (c *AppConfig) EffectiveITunesSourceEnabled() bool  { return valOr(c.ITunesSourceEnabled, false) }
+func (c *AppConfig) EffectiveReportPlaybackActivity() bool {
+	return valOr(c.ReportPlaybackActivity, true)
+}
+func (c *AppConfig) EffectiveStreamingAudioQuality() string {
+	switch q := valOr(c.StreamingAudioQuality, "high"); q {
+	case "efficient", "high", "lossless", "hires":
+		return q
+	default:
+		return "high"
+	}
+}
+func (c *AppConfig) EffectiveInterfaceZoom() float32   { return valOr(c.InterfaceZoom, 1) }
+func (c *AppConfig) EffectiveLetterShortcuts() bool    { return valOr(c.LetterShortcuts, true) }
+func (c *AppConfig) EffectiveHideBatchSeparate() bool  { return valOr(c.HideBatchSeparate, false) }
+func (c *AppConfig) EffectiveCoverArtBackdrop() bool   { return valOr(c.CoverArtBackdrop, true) }
+func (c *AppConfig) EffectiveLyricsBlurInactive() bool { return valOr(c.LyricsBlurInactive, false) }
 func (c *AppConfig) EffectiveLyricsRomanizationEnabled() bool {
 	return valOr(c.LyricsRomanizationEnabled, true)
 }

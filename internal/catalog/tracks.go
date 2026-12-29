@@ -2,15 +2,18 @@ package catalog
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
 
 	"github.com/thedavidweng/openkara/internal/model"
+	"github.com/thedavidweng/openkara/internal/sourcehost"
 )
 
 type pluginTrack struct {
 	ID         string              `json:"id"`
+	AccountID  *string             `json:"account_id"`
 	Title      string              `json:"title"`
 	Artists    []string            `json:"artists"`
 	Album      *string             `json:"album"`
@@ -19,11 +22,13 @@ type pluginTrack struct {
 	Refusal    *struct {
 		Reason string `json:"reason"`
 	} `json:"refusal"`
-	ISRC        *string `json:"isrc"`
-	Key         *string `json:"key"`
-	ReleaseYear *uint32 `json:"release_year"`
-	Singers     *uint32 `json:"singers"`
-	Liked       *bool   `json:"liked"`
+	ISRC        *string                    `json:"isrc"`
+	Identities  []model.TrackIdentity      `json:"identities"`
+	Extensions  map[string]json.RawMessage `json:"extensions"`
+	Key         *string                    `json:"key"`
+	ReleaseYear *uint32                    `json:"release_year"`
+	Singers     *uint32                    `json:"singers"`
+	Liked       *bool                      `json:"liked"`
 }
 
 type resourceDescriptor struct {
@@ -46,6 +51,17 @@ type pluginPlaylist struct {
 	Artwork     *resourceDescriptor `json:"artwork"`
 	TrackCount  *uint32             `json:"track_count"`
 	Section     string              `json:"section"`
+}
+
+func cloneExtensions(in map[string]json.RawMessage) map[string]json.RawMessage {
+	if len(in) == 0 {
+		return nil
+	}
+	out := make(map[string]json.RawMessage, len(in))
+	for k, v := range in {
+		out[k] = append(json.RawMessage(nil), v...)
+	}
+	return out
 }
 
 func normalizeISRC(raw string) *string {
@@ -71,6 +87,14 @@ func refusalReason(reason string) (model.ImportRefusalReason, error) {
 		return model.ImportRefusalEmptyURL, nil
 	case "unavailable":
 		return model.ImportRefusalUnavailable, nil
+	case "sign_in_required":
+		return model.ImportRefusalSignInRequired, nil
+	case "unsupported_codec":
+		return model.ImportRefusalUnsupportedCodec, nil
+	case "region_unavailable":
+		return model.ImportRefusalRegionUnavailable, nil
+	case "entitlement_unavailable":
+		return model.ImportRefusalEntitlementUnavailable, nil
 	}
 	return "", fmt.Errorf("unknown source refusal %q", reason)
 }
@@ -96,9 +120,40 @@ func (s *Service) convertTrack(sourceID string, track pluginTrack) (model.Stream
 	} else {
 		artist = strings.Join(track.Artists, ", ")
 	}
-	out := model.StreamingTrack{SourceID: sourceID, RemoteTrackID: track.ID, Title: track.Title, Artist: artist, Album: track.Album, DurationMS: track.DurationMS, CoverURL: s.artworkURL(sourceID, track.Artwork), Key: track.Key, ReleaseYear: track.ReleaseYear, Singers: track.Singers, Liked: track.Liked}
+	if err := sourcehost.ValidateTrackIdentities(track.Identities); err != nil {
+		return model.StreamingTrack{}, err
+	}
+	if err := sourcehost.ValidateExtensions(track.Extensions); err != nil {
+		return model.StreamingTrack{}, err
+	}
+	out := model.StreamingTrack{
+		SourceID:      sourceID,
+		RemoteTrackID: track.ID,
+		AccountID:     track.AccountID,
+		Title:         track.Title,
+		Artist:        artist,
+		Album:         track.Album,
+		DurationMS:    track.DurationMS,
+		CoverURL:      s.artworkURL(sourceID, track.Artwork),
+		Identities:    append([]model.TrackIdentity(nil), track.Identities...),
+		Extensions:    cloneExtensions(track.Extensions),
+		Key:           track.Key,
+		ReleaseYear:   track.ReleaseYear,
+		Singers:       track.Singers,
+		Liked:         track.Liked,
+	}
 	if track.ISRC != nil {
 		out.ISRC = normalizeISRC(*track.ISRC)
+	}
+	if out.ISRC == nil {
+		for _, id := range track.Identities {
+			if id.Kind == "isrc" {
+				if norm := normalizeISRC(id.Value); norm != nil {
+					out.ISRC = norm
+					break
+				}
+			}
+		}
 	}
 	if track.Refusal != nil {
 		reason, err := refusalReason(track.Refusal.Reason)

@@ -12,6 +12,7 @@ import (
 
 	mygoaudio "github.com/egoist/mygo/audio"
 	"github.com/thedavidweng/openkara/internal/model"
+	"github.com/thedavidweng/openkara/internal/nativemedia"
 )
 
 type QueueCoordinator struct {
@@ -580,6 +581,76 @@ func (e *Engine) decodeStreamingPreview(ctx context.Context, preview model.Strea
 	return &loadedMedia{song: song, original: pcm, originalTrack: originalTrack, stemTracks: []StemTrack{originalTrack}}, nil
 }
 
+func (e *Engine) decodeNativeStreamingPreview(ctx context.Context, preview model.StreamingPreview, _ bool) (*loadedMedia, error) {
+	if preview.Native == nil {
+		return nil, errors.New("audio: streaming preview has no native media descriptor")
+	}
+	if e.nativeMediaOpener == nil {
+		return nil, errors.New("audio: no native media opener configured")
+	}
+	playbackCtx, playbackCancel := context.WithCancel(context.Background())
+	stopWatching := context.AfterFunc(ctx, playbackCancel)
+	ready := false
+	defer func() {
+		if !ready {
+			stopWatching()
+			playbackCancel()
+		}
+	}()
+	accountID := preview.AccountID
+	if preview.Native.AccountID != nil && *preview.Native.AccountID != "" {
+		accountID = *preview.Native.AccountID
+	}
+	obj, err := e.nativeMediaOpener.OpenNativeMedia(playbackCtx, nativemedia.OpenRequest{
+		SourceID:  preview.SourceID,
+		Backend:   preview.Native.Backend,
+		Ref:       preview.Native.Ref,
+		AccountID: accountID,
+		Purpose:   "preview",
+		Quality:   preview.Native.Quality,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("open native streaming preview: %w", err)
+	}
+	hintDurationMS := uint64(0)
+	if preview.DurationMs > 0 {
+		hintDurationMS = uint64(preview.DurationMs)
+	} else if obj.Meta().DurationMS > 0 {
+		hintDurationMS = obj.Meta().DurationMS
+	}
+	decoder, _, err := openAudioDecoder(obj, true, hintDurationMS)
+	if err != nil {
+		_ = obj.Close()
+		return nil, fmt.Errorf("decode native streaming preview: %w", err)
+	}
+	pcm, originalTrack, err := stemTrackFromDecoder(StemRoleOriginal, decoder, obj)
+	if err != nil {
+		_ = obj.Close()
+		return nil, fmt.Errorf("decode native streaming preview: %w", err)
+	}
+	songID := model.StreamingQueueID(preview.SourceID, preview.RemoteTrackID)
+	title, artist, album := preview.Title, preview.Artist, preview.Album
+	durationMS := preview.DurationMs
+	if durationMS == 0 && hintDurationMS > 0 {
+		durationMS = int64(hintDurationMS)
+	}
+	song := model.Song{Hash: songID, Title: &title, Artist: &artist, Album: &album, DurationMS: durationMS}
+	media := &loadedMedia{song: song, original: pcm, originalTrack: originalTrack, stemTracks: []StemTrack{originalTrack}, playbackCtx: playbackCtx, cleanup: playbackCancel}
+	if err := ctx.Err(); err != nil {
+		media.Close()
+		return nil, err
+	}
+	if !stopWatching() || playbackCtx.Err() != nil {
+		media.Close()
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		return nil, context.Canceled
+	}
+	ready = true
+	return media, nil
+}
+
 func (e *Engine) mediaForPreview(ctx context.Context, preview model.StreamingPreview) (*loadedMedia, error) {
 	if preview.LibrarySongID != "" {
 		return e.decodeSong(ctx, preview.LibrarySongID)
@@ -594,8 +665,11 @@ func (e *Engine) mediaForPreview(ctx context.Context, preview model.StreamingPre
 		refreshed = true
 	}
 	decode := e.decodeStreamingPreview
-	if preview.Multitrack != nil {
+	switch {
+	case preview.Multitrack != nil:
 		decode = e.decodeMultitrackPreview
+	case preview.Native != nil:
+		decode = e.decodeNativeStreamingPreview
 	}
 	media, err := decode(ctx, preview, !refreshed)
 	if err != nil {

@@ -13,6 +13,7 @@ import (
 	"github.com/thedavidweng/openkara/internal/config"
 	"github.com/thedavidweng/openkara/internal/credentials"
 	"github.com/thedavidweng/openkara/internal/model"
+	"github.com/thedavidweng/openkara/internal/nativemedia"
 	"github.com/thedavidweng/openkara/internal/sourcehost"
 )
 
@@ -51,6 +52,11 @@ type ResourceRequestValidator interface {
 	ValidateResourceRequest(sourceID, rawURL string, headers map[string]string) error
 }
 
+type NativeMediaOpener interface {
+	SourceAllowsNativeBackend(sourceID, backend string) bool
+	OpenNativeMedia(ctx context.Context, req nativemedia.OpenRequest) (nativemedia.Object, error)
+}
+
 type sourceSessioner interface {
 	Session(context.Context, string) (model.StreamingSession, error)
 }
@@ -67,6 +73,7 @@ type Options struct {
 	Host           SourceLister
 	MediaClient    MediaClientProvider
 	ResourceClient ResourceClientProvider
+	NativeMedia    NativeMediaOpener
 	Library        TrackImporter
 	Config         *config.Manager
 	// OfflineRoot holds the downloaded songs and Credentials their keys.
@@ -92,6 +99,7 @@ type Service struct {
 	mediaValidator     MediaRequestValidator
 	resourceClient     ResourceClientProvider
 	resourceValidator  ResourceRequestValidator
+	nativeMedia        NativeMediaOpener
 	defaultMediaClient *http.Client
 	allowLoopbackHTTP  bool
 	library            TrackImporter
@@ -170,9 +178,17 @@ func New(opts Options) (*Service, error) {
 	} else if validator, ok := opts.Source.(ResourceRequestValidator); ok {
 		resourceValidator = validator
 	}
+	nativeMedia := opts.NativeMedia
+	if nativeMedia == nil {
+		if opener, ok := opts.Host.(NativeMediaOpener); ok {
+			nativeMedia = opener
+		} else if opener, ok := opts.Source.(NativeMediaOpener); ok {
+			nativeMedia = opener
+		}
+	}
 	s := &Service{
 		source: opts.Source, host: opts.Host, mediaClient: mediaClient, mediaValidator: mediaValidator,
-		resourceClient: resourceClient, resourceValidator: resourceValidator,
+		resourceClient: resourceClient, resourceValidator: resourceValidator, nativeMedia: nativeMedia,
 		defaultMediaClient: sourcehost.NewMediaHTTPClient(nil, false, opts.AllowLoopbackHTTP),
 		allowLoopbackHTTP:  opts.AllowLoopbackHTTP,
 		library:            opts.Library,
@@ -225,7 +241,22 @@ func key(sourceID, remoteID string) catalogKey {
 	return catalogKey{sourceID: sourceID, remoteID: remoteID}
 }
 
+type LyricsPreferences struct {
+	Language string
+	Script   string
+}
+
 func (s *Service) Lyrics(ctx context.Context, sourceID, remoteTrackID string) (string, error) {
+	var prefs LyricsPreferences
+	if s.config != nil {
+		if lang := s.config.Config().Language; lang != nil && strings.TrimSpace(*lang) != "" {
+			prefs.Language = strings.TrimSpace(*lang)
+		}
+	}
+	return s.LyricsWithPreferences(ctx, sourceID, remoteTrackID, prefs)
+}
+
+func (s *Service) LyricsWithPreferences(ctx context.Context, sourceID, remoteTrackID string, prefs LyricsPreferences) (string, error) {
 	if lyrics, ok, err := s.offlineLyrics(sourceID, remoteTrackID); ok {
 		return lyrics, err
 	}
@@ -235,7 +266,14 @@ func (s *Service) Lyrics(ctx context.Context, sourceID, remoteTrackID string) (s
 			Text   string `json:"text"`
 		} `json:"lyrics"`
 	}
-	if err := s.source.CallSource(ctx, sourceID, "lyrics.get", map[string]any{"track_id": remoteTrackID}, &answer); err != nil {
+	params := map[string]any{"track_id": remoteTrackID}
+	if prefs.Language != "" {
+		params["language"] = prefs.Language
+	}
+	if prefs.Script != "" {
+		params["script"] = prefs.Script
+	}
+	if err := s.source.CallSource(ctx, sourceID, "lyrics.get", params, &answer); err != nil {
 		return "", err
 	}
 	if answer.Lyrics == nil {

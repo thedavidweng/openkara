@@ -55,6 +55,7 @@ type offlineIndex struct {
 	Rights    *model.OfflineRights   `json:"rights"`
 	Songs     map[string]offlineSong `json:"songs"`
 	Plays     []offlinePlay          `json:"plays"`
+	Events    []model.PlaybackEvent  `json:"events,omitempty"`
 }
 
 // usable reports whether the account may play its downloaded songs now.
@@ -266,6 +267,7 @@ func (s *Service) ObserveSession(session model.StreamingSession) {
 	s.offlineChanged(library)
 	if session.SignedIn {
 		s.reportOfflinePlays(library)
+		s.reportPlaybackEvents(library)
 	}
 }
 
@@ -557,9 +559,83 @@ func (s *Service) offlineLyrics(sourceID, trackID string) (string, bool, error) 
 	return string(lyrics), true, err
 }
 
+func (s *Service) playbackActivityEnabled() bool {
+	if s.config == nil {
+		return true
+	}
+	cfg := s.config.Config()
+	return cfg.EffectiveReportPlaybackActivity()
+}
+
+// RecordPlaybackEvent appends an ordered playback activity event for sourceID
+// when the user has not disabled playback reporting, and flushes pending events
+// to sources that support playback.events.
+func (s *Service) RecordPlaybackEvent(sourceID string, event model.PlaybackEvent) {
+	if sourceID == "" || event.TrackID == "" || !s.playbackActivityEnabled() {
+		return
+	}
+	if event.OccurredAt == "" {
+		event.OccurredAt = time.Now().UTC().Format(time.RFC3339Nano)
+	}
+	s.offline.mu.Lock()
+	defer s.offline.mu.Unlock()
+	library, err := s.offline.open(s, sourceID)
+	if err != nil {
+		return
+	}
+	if event.AccountID == nil && library.index.AccountID != "" {
+		acc := library.index.AccountID
+		event.AccountID = &acc
+	}
+	const maxQueuedPlaybackEvents = 500
+	if len(library.index.Events) >= maxQueuedPlaybackEvents {
+		library.index.Events = library.index.Events[len(library.index.Events)-maxQueuedPlaybackEvents+1:]
+	}
+	library.index.Events = append(library.index.Events, event)
+	if library.seal != nil {
+		if err := library.save(); err != nil {
+			log.Printf("openkara: could not save playback event for %s: %v", sourceID, err)
+		}
+	}
+	s.reportPlaybackEvents(library)
+}
+
+func (s *Service) reportPlaybackEvents(library *offlineLibrary) {
+	if library.reporting || len(library.index.Events) == 0 || !s.playbackActivityEnabled() {
+		return
+	}
+	library.reporting = true
+	account := library.index.AccountID
+	batch := slices.Clone(library.index.Events[:min(offlinePlaysPerReport, len(library.index.Events))])
+	go func() {
+		var result struct{}
+		err := s.source.CallSource(context.Background(), library.sourceID, "playback.events", map[string]any{"events": batch}, &result)
+		s.offline.mu.Lock()
+		defer s.offline.mu.Unlock()
+		library.reporting = false
+		if err != nil || library.index.AccountID != account {
+			return
+		}
+		if len(library.index.Events) >= len(batch) {
+			library.index.Events = library.index.Events[len(batch):]
+		} else {
+			library.index.Events = nil
+		}
+		if library.seal != nil {
+			if err := library.save(); err != nil {
+				log.Printf("openkara: could not save playback events for %s: %v", library.sourceID, err)
+			}
+		}
+		s.reportPlaybackEvents(library)
+	}()
+}
+
 // ObservePlayback counts a play of a downloaded song once enough of it was
 // heard, so the service learns of it as it does from its own apps.
 func (s *Service) ObservePlayback(ev model.PlaybackPositionEvent) {
+	if !s.playbackActivityEnabled() {
+		return
+	}
 	if ev.Snapshot.SongID == nil {
 		return
 	}

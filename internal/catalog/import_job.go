@@ -151,6 +151,14 @@ func refusalModel(track model.StreamingTrack, reason string) model.ImportRefusal
 		out = model.ImportRefusalTrialClip
 	case "no_media", "empty_url":
 		out = model.ImportRefusalEmptyURL
+	case "sign_in_required":
+		out = model.ImportRefusalSignInRequired
+	case "unsupported_codec":
+		out = model.ImportRefusalUnsupportedCodec
+	case "region_unavailable":
+		out = model.ImportRefusalRegionUnavailable
+	case "entitlement_unavailable":
+		out = model.ImportRefusalEntitlementUnavailable
 	}
 	return model.ImportRefusal{Reason: out, Title: track.Title, Artist: track.Artist}
 }

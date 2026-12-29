@@ -15,17 +15,81 @@ import (
 	"time"
 
 	"github.com/thedavidweng/openkara/internal/model"
+	"github.com/thedavidweng/openkara/internal/nativemedia"
 )
 
 type resolvedMedia struct {
-	URL           string            `json:"url"`
-	Headers       map[string]string `json:"headers"`
-	ExpiresAt     *string           `json:"expires_at"`
-	ContentType   string            `json:"content_type"`
-	FileExtension string            `json:"file_extension"`
-	SizeBytes     *uint64           `json:"size_bytes"`
-	DurationMS    *uint64           `json:"duration_ms"`
-	BitRate       *uint32           `json:"bit_rate"`
+	URL           string            `json:"url,omitempty"`
+	Headers       map[string]string `json:"headers,omitempty"`
+	ExpiresAt     *string           `json:"expires_at,omitempty"`
+	ContentType   string            `json:"content_type,omitempty"`
+	FileExtension string            `json:"file_extension,omitempty"`
+	SizeBytes     *uint64           `json:"size_bytes,omitempty"`
+	DurationMS    *uint64           `json:"duration_ms,omitempty"`
+	BitRate       *uint32           `json:"bit_rate,omitempty"`
+
+	// Native media backend resolution (mutually exclusive with URL).
+	Backend   string  `json:"backend,omitempty"`
+	Ref       string  `json:"ref,omitempty"`
+	AccountID *string `json:"account_id,omitempty"`
+	Container string  `json:"container,omitempty"`
+	Codec     string  `json:"codec,omitempty"`
+	Quality   string  `json:"quality,omitempty"`
+}
+
+func (m resolvedMedia) isNative() bool {
+	return m.Backend != "" || m.Ref != ""
+}
+
+func (s *Service) validateResolvedMedia(sourceID string, media *resolvedMedia) error {
+	if media == nil {
+		return errors.New("source returned empty media resolution")
+	}
+	hasURL := media.URL != ""
+	hasNative := media.isNative()
+	if hasURL && hasNative {
+		return errors.New("source returned both direct URL and native media backend")
+	}
+	if !hasURL && !hasNative {
+		return errors.New("source returned media resolution without url or native backend")
+	}
+	if hasURL {
+		return s.validateMediaRequest(sourceID, media.URL, media.Headers)
+	}
+	if !nativemedia.ValidBackendName(media.Backend) {
+		return fmt.Errorf("source returned invalid native media backend %q", media.Backend)
+	}
+	if err := nativemedia.ValidateRef(media.Ref); err != nil {
+		return err
+	}
+	if err := nativemedia.ValidateQuality(media.Quality); err != nil {
+		return err
+	}
+	if err := nativemedia.ValidateCodec(media.Codec); err != nil {
+		return err
+	}
+	if s.nativeMedia == nil || !s.nativeMedia.SourceAllowsNativeBackend(sourceID, media.Backend) {
+		return fmt.Errorf("source %q is not permitted to use native media backend %q", sourceID, media.Backend)
+	}
+	return nil
+}
+
+func (m resolvedMedia) nativeDescriptor() *model.NativeMediaDescriptor {
+	if !m.isNative() {
+		return nil
+	}
+	return &model.NativeMediaDescriptor{
+		Backend:       m.Backend,
+		Ref:           m.Ref,
+		AccountID:     m.AccountID,
+		Container:     m.Container,
+		Codec:         m.Codec,
+		Quality:       m.Quality,
+		ContentType:   m.ContentType,
+		FileExtension: m.FileExtension,
+		DurationMS:    m.DurationMS,
+		SizeBytes:     m.SizeBytes,
+	}
 }
 
 type mediaResolution struct {
@@ -48,9 +112,24 @@ func (r mediaResolution) refused() error {
 	return errors.New("preview refused")
 }
 
+func (s *Service) qualityForPurpose(purpose string) string {
+	if purpose == "preview" {
+		return "high"
+	}
+	if s.config != nil {
+		cfg := s.config.Config()
+		return cfg.EffectiveStreamingAudioQuality()
+	}
+	return "high"
+}
+
 func (s *Service) resolveMediaPurpose(ctx context.Context, sourceID, remoteID, purpose string) (mediaResolution, error) {
 	var resolution mediaResolution
-	err := s.source.CallSource(ctx, sourceID, "media.resolve", map[string]any{"track_id": remoteID, "purpose": purpose}, &resolution)
+	params := map[string]any{"track_id": remoteID, "purpose": purpose}
+	if quality := s.qualityForPurpose(purpose); quality != "" {
+		params["quality"] = quality
+	}
+	err := s.source.CallSource(ctx, sourceID, "media.resolve", params, &resolution)
 	return resolution, err
 }
 
@@ -145,7 +224,89 @@ func (s *Service) transferMedia(ctx context.Context, sourceID, rawURL string, he
 	}
 }
 
+func (s *Service) downloadNativeMedia(ctx context.Context, job *importJob, track model.StreamingTrack, media resolvedMedia) (string, string, error) {
+	if s.nativeMedia == nil {
+		return "", "", errors.New("native media opener is not configured")
+	}
+	accountID := ""
+	if media.AccountID != nil {
+		accountID = *media.AccountID
+	} else if track.AccountID != nil {
+		accountID = *track.AccountID
+	}
+	obj, err := s.nativeMedia.OpenNativeMedia(ctx, nativemedia.OpenRequest{
+		SourceID:  job.sourceID,
+		Backend:   media.Backend,
+		Ref:       media.Ref,
+		AccountID: accountID,
+		Purpose:   "import",
+		Quality:   media.Quality,
+	})
+	if err != nil {
+		return "", "", err
+	}
+	defer obj.Close()
+
+	ext := media.FileExtension
+	if ext == "" {
+		ext = obj.Meta().FileExtension
+	}
+	if ext == "" {
+		ext = "m4a"
+	}
+	file, err := os.CreateTemp("", "openkara-stream-*."+sanitizeDownloadExtension(ext))
+	if err != nil {
+		return "", "", err
+	}
+	path := file.Name()
+	total := obj.Meta().SizeBytes
+	if total <= 0 && media.SizeBytes != nil {
+		total = int64(*media.SizeBytes)
+	}
+	hash, lastPercent := sha256.New(), -1
+	written := int64(0)
+	buf := make([]byte, 128*1024)
+	var copyErr error
+	for {
+		n, readErr := obj.Read(buf)
+		if n > 0 {
+			if _, wErr := file.Write(buf[:n]); wErr != nil {
+				copyErr = wErr
+				break
+			}
+			_, _ = hash.Write(buf[:n])
+			written += int64(n)
+			if written > 1024<<20 {
+				copyErr = fmt.Errorf("downloaded media exceeds %d MiB", 1024)
+				break
+			}
+			if total > 0 {
+				if percent := int(written * 100 / total); percent != lastPercent {
+					lastPercent = percent
+					p := uint8(min(100, percent))
+					s.report(job, track, model.StreamingImportTrackState{Kind: "downloading", Percent: &p})
+				}
+			}
+		}
+		if readErr == io.EOF {
+			break
+		}
+		if readErr != nil {
+			copyErr = readErr
+			break
+		}
+	}
+	if err := errors.Join(copyErr, file.Close()); err != nil {
+		_ = os.Remove(path)
+		return "", "", err
+	}
+	return path, hex.EncodeToString(hash.Sum(nil)), nil
+}
+
 func (s *Service) downloadMedia(ctx context.Context, job *importJob, track model.StreamingTrack, media resolvedMedia) (string, string, error) {
+	if media.isNative() {
+		return s.downloadNativeMedia(ctx, job, track, media)
+	}
 	file, err := os.CreateTemp("", "openkara-stream-*."+sanitizeDownloadExtension(media.FileExtension))
 	if err != nil {
 		return "", "", err
@@ -232,6 +393,14 @@ func (s *Service) fetchImportTrack(ctx context.Context, job *importJob, track mo
 	if resolution.Kind != "media" || resolution.Media == nil {
 		return fetchedImportTrack{track: track, err: errors.New("source returned invalid media resolution")}
 	}
+	if err := s.validateResolvedMedia(job.sourceID, resolution.Media); err != nil {
+		var refusalErr *nativemedia.RefusalError
+		if errors.As(err, &refusalErr) {
+			refusal := refusalModel(track, string(refusalErr.Reason))
+			return fetchedImportTrack{track: track, refusal: &refusal}
+		}
+		return fetchedImportTrack{track: track, err: err}
+	}
 
 	metaCtx, cancelMeta := context.WithCancel(ctx)
 	defer cancelMeta()
@@ -265,6 +434,11 @@ func (s *Service) fetchImportTrack(ctx context.Context, job *importJob, track mo
 	if audioErr != nil {
 		cancelMeta()
 		wg.Wait()
+		var refusalErr *nativemedia.RefusalError
+		if errors.As(audioErr, &refusalErr) {
+			refusal := refusalModel(track, string(refusalErr.Reason))
+			return fetchedImportTrack{track: track, refusal: &refusal}
+		}
 		return fetchedImportTrack{track: track, err: audioErr}
 	}
 	wg.Wait()
