@@ -345,7 +345,7 @@ func (s *Service) Playlist(ctx context.Context, sourceID, playlistID string, cur
 		return model.StreamingPlaylistDetail{}, err
 	}
 	item := page.Playlist
-	return model.StreamingPlaylistDetail{SourceID: sourceID, RemoteID: item.ID, Name: item.Name, Tracks: tracks, Description: item.Description, Creator: item.Creator, UpdatedAtMS: item.UpdatedAtMS, TrackCount: item.TrackCount, NextCursor: page.NextCursor, CoverURL: s.artworkURL(sourceID, item.Artwork)}, nil
+	return model.StreamingPlaylistDetail{SourceID: sourceID, RemoteID: item.ID, Name: item.Name, Tracks: tracks, Description: item.Description, Creator: item.Creator, UpdatedAtMS: item.UpdatedAtMS, TrackCount: item.TrackCount, NextCursor: page.NextCursor, CoverURL: s.artworkURL(sourceID, item.Artwork), Section: item.Section}, nil
 }
 
 func (s *Service) findSong(ctx context.Context, songID string) (model.Song, error) {
