@@ -677,6 +677,9 @@ func TestQRBitmapAndSignInView(t *testing.T) {
 func TestQRSignInOffersTheBrowserOnlyForAVerificationPage(t *testing.T) {
 	const page = "https://service.example/connect?code=ABCD"
 	store, _ := newTestStore(nil)
+	source := streamingTestSource()
+	source.Manifest.ResourceOrigins = []string{"https://service.example"}
+	store.StreamingSources.Set([]model.StreamingSource{source})
 	challenge := model.SignInChallenge{SourceID: "source", Challenge: "one", Kind: model.SignInChallengeQR, Content: page}
 	store.ActiveSignInChallenge.Set(&challenge)
 	tester := ui.NewTester(func() { SignInChallengeView(store, nil) }, 500, 500)
@@ -693,6 +696,137 @@ func TestQRSignInOffersTheBrowserOnlyForAVerificationPage(t *testing.T) {
 	}
 	if got := tester.OpenedURLs(); len(got) != 1 || got[0] != page {
 		t.Fatalf("opened %v, want %s", got, page)
+	}
+}
+
+func TestQRSignInBrowserLinkOriginValidation(t *testing.T) {
+	cases := []struct {
+		name            string
+		resourceOrigins []string
+		navOrigins      []any
+		challenge       model.SignInChallenge
+		wantLink        bool
+	}{
+		{
+			name:            "off-origin content is blocked",
+			resourceOrigins: []string{"https://allowed.example.test"},
+			challenge: model.SignInChallenge{
+				SourceID:        "source",
+				Challenge:       "c1",
+				Kind:            model.SignInChallengeQR,
+				Content:         "https://untrusted.example.invalid/signin",
+				VerificationURI: "https://allowed.example.test/connect",
+			},
+			wantLink: false,
+		},
+		{
+			name:            "off-origin verification_uri is blocked",
+			resourceOrigins: []string{"https://allowed.example.test"},
+			challenge: model.SignInChallenge{
+				SourceID:        "source",
+				Challenge:       "c2",
+				Kind:            model.SignInChallengeQR,
+				Content:         "https://allowed.example.test/signin",
+				VerificationURI: "https://untrusted.example.invalid/connect",
+			},
+			wantLink: false,
+		},
+		{
+			name:            "userinfo in content is blocked",
+			resourceOrigins: []string{"https://allowed.example.test"},
+			challenge: model.SignInChallenge{
+				SourceID:        "source",
+				Challenge:       "c3",
+				Kind:            model.SignInChallengeQR,
+				Content:         "https://user:pass@allowed.example.test/signin",
+				VerificationURI: "https://allowed.example.test/connect",
+			},
+			wantLink: false,
+		},
+		{
+			name:            "userinfo in verification_uri is blocked",
+			resourceOrigins: []string{"https://allowed.example.test"},
+			challenge: model.SignInChallenge{
+				SourceID:        "source",
+				Challenge:       "c4",
+				Kind:            model.SignInChallengeQR,
+				Content:         "https://allowed.example.test/signin",
+				VerificationURI: "https://user@allowed.example.test/connect",
+			},
+			wantLink: false,
+		},
+		{
+			name:            "non-QR challenge with verification_uri is blocked",
+			resourceOrigins: []string{"https://allowed.example.test"},
+			challenge: model.SignInChallenge{
+				SourceID:        "source",
+				Challenge:       "c5",
+				Kind:            model.SignInChallengeText,
+				Content:         "https://allowed.example.test/signin",
+				VerificationURI: "https://allowed.example.test/connect",
+			},
+			wantLink: false,
+		},
+		{
+			name:            "non-public IP origin is blocked",
+			resourceOrigins: []string{"https://127.0.0.1"},
+			challenge: model.SignInChallenge{
+				SourceID:        "source",
+				Challenge:       "c6",
+				Kind:            model.SignInChallengeQR,
+				Content:         "https://127.0.0.1/signin",
+				VerificationURI: "https://127.0.0.1/connect",
+			},
+			wantLink: false,
+		},
+		{
+			name:            "same-origin via navigation_origins is allowed",
+			resourceOrigins: []string{"https://api.example.test"},
+			navOrigins:      []any{"https://auth.example.test"},
+			challenge: model.SignInChallenge{
+				SourceID:        "source",
+				Challenge:       "c7",
+				Kind:            model.SignInChallengeQR,
+				Content:         "https://auth.example.test/connect?code=ABCD",
+				VerificationURI: "https://auth.example.test/connect",
+			},
+			wantLink: true,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			store, _ := newTestStore(nil)
+			source := streamingTestSource()
+			source.Manifest.ResourceOrigins = tc.resourceOrigins
+			if len(tc.navOrigins) > 0 {
+				source.Manifest.Authentication = map[string]any{
+					"flow":               "plugin",
+					"navigation_origins": tc.navOrigins,
+				}
+			}
+			store.StreamingSources.Set([]model.StreamingSource{source})
+			ch := tc.challenge
+			store.ActiveSignInChallenge.Set(&ch)
+			tester := ui.NewTester(func() { SignInChallengeView(store, nil) }, 500, 500)
+			defer tester.Close()
+			tester.Frame()
+
+			hasLink := tester.HasText("Sign in with your browser")
+			if hasLink != tc.wantLink {
+				t.Fatalf("hasLink = %v, want %v (texts: %q)", hasLink, tc.wantLink, tester.Texts())
+			}
+			if tc.wantLink {
+				if err := tester.Click("Sign in with your browser"); err != nil {
+					t.Fatal(err)
+				}
+				if got := tester.OpenedURLs(); len(got) != 1 || got[0] != tc.challenge.Content {
+					t.Fatalf("opened %v, want [%s]", got, tc.challenge.Content)
+				}
+			} else if got := tester.OpenedURLs(); len(got) != 0 {
+				t.Fatalf("unexpected opened URLs: %v", got)
+			}
+		})
 	}
 }
 
