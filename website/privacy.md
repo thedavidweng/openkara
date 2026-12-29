@@ -1,17 +1,17 @@
 ---
 title: Privacy Policy
-description: Privacy Policy for the OpenKara website and desktop application.
+description: Privacy Policy for the OpenKara website and the desktop, iPhone, and iPad apps.
 ---
 
 # Privacy Policy
 
-This policy explains what data the OpenKara website and desktop app use, where that data is processed, and how users can remove it.
+This policy explains what data the OpenKara website, desktop app, and iPhone and iPad app use, where that data is processed, and how users can remove it.
 
-**Last updated:** December 24, 2026
+**Last updated:** December 29, 2026
 
 ## Scope
 
-This Privacy Policy applies to the OpenKara website and the OpenKara desktop application. OpenKara is an open-source karaoke app that helps users prepare and play karaoke tracks from music they already own.
+This Privacy Policy applies to the OpenKara website, the OpenKara desktop application, and the OpenKara app for iPhone and iPad. OpenKara is a karaoke app that helps users prepare and play karaoke tracks from music they already own.
 
 The OpenKara project does not operate a hosted backend service for the core desktop workflow. Most processing happens directly on the user's device.
 
@@ -37,7 +37,29 @@ OpenKara stores karaoke library data locally on the user's device. This may incl
 
 OpenKara accesses local files only to provide app features requested by the user, such as importing songs, reading metadata, rendering lyrics, creating karaoke stems, or syncing a user-selected remote library.
 
+## iPhone And iPad App
+
+This section describes the OpenKara app for iPhone and iPad. Where it differs from the rest of this policy, this section applies to that app.
+
+The app has no account and shows no ads. It contains no analytics or tracking tools, and it does not send your music files anywhere. The project runs no server for it, so the project itself receives no data from the app.
+
+**On your device.** The app stores its library in its own storage: songs, song details, covers, lyrics, playlists, and your settings. This data can be part of your device backup, including iCloud Backup if you use it.
+
+**Lyrics lookup.** When the app needs lyrics that are not stored with a song, it looks for them online. It sends the song's title, artist, album, and length to these services:
+
+- [LRCLIB](https://lrclib.net)
+- LrcAPI (`api.lrc.cx`)
+- AMLL (`api.amll.dev`)
+
+As with any internet request, each service also sees your IP address. The request carries no name, account, or device identifier. The project does not run these services, and each handles requests under its own policy. The app keeps the lyrics it finds on your device.
+
+The app has no switch for this lookup yet. It does not look up a song that has no title or no artist. While your device is offline, nothing is sent.
+
+**Deleting your data.** Delete the app to remove its library and settings from your device. Copies in your device backups stay until you delete those backups.
+
 ## Cloud Provider Data
+
+This section applies to the desktop app. The iPhone and iPad app does not connect to cloud storage.
 
 When a user connects Google Drive, Dropbox, WebDAV, or another remote storage provider supported by OpenKara, the app accesses only the data required to browse, create, read, update, sync, or remove files that belong to that OpenKara remote library.
 
@@ -93,8 +115,8 @@ This Privacy Policy may be updated as OpenKara's website, cloud integrations, or
 
 ## Open Source
 
-OpenKara is distributed as open-source software. The source code is publicly available, and users can review how local data handling, credential storage, and remote-library syncing work in the repository.
+The OpenKara desktop app is distributed as open-source software. The source code of the iPhone and iPad app is public under its own license. Both are publicly available, and users can review how local data handling, credential storage, and remote-library syncing work in the repository.
 
 ## Contact
 
-For project questions, bug reports, or privacy-related concerns, use the GitHub repository issue tracker or contact channel published from the OpenKara project homepage and repository.
+For project questions, bug reports, or privacy-related concerns, use the GitHub repository issue tracker or see the [Support page](/support).

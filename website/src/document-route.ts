@@ -1,5 +1,5 @@
 export type SiteLanguage = "en" | "zh-CN";
-export type DocumentSlug = "faq" | "privacy" | "terms";
+export type DocumentSlug = "faq" | "privacy" | "support" | "terms";
 
 export interface DocumentRoute {
   language: SiteLanguage;
