@@ -49,8 +49,11 @@ const (
 	LyricsSourceSidecarTTML LyricsSource = "sidecar_ttml"
 	LyricsSourceSidecarLYS  LyricsSource = "sidecar_lys"
 	LyricsSourceManual      LyricsSource = "manual"
-	LyricsSourceManualTTML  LyricsSource = "manual_ttml"
-	LyricsSourceManualLYS   LyricsSource = "manual_lys"
+	// LyricsSourceAligned is line-timed lyrics whose words were timed on this
+	// computer.
+	LyricsSourceAligned    LyricsSource = "aligned"
+	LyricsSourceManualTTML LyricsSource = "manual_ttml"
+	LyricsSourceManualLYS  LyricsSource = "manual_lys"
 )
 
 func StreamingLyricsSource(sourceID string) LyricsSource {

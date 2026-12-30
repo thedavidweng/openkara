@@ -366,7 +366,14 @@
     "timing_line": "Per regel",
     "timing_plain": "Platte tekst",
     "sourceChecking": "Bronnen controleren…",
-    "sourceFailed": "Kan {{sources}} niet bereiken. Open deze lijst opnieuw om het nog eens te proberen."
+    "sourceFailed": "Kan {{sources}} niet bereiken. Open deze lijst opnieuw om het nog eens te proberen.",
+    "createWordTiming": "Woordtiming maken",
+    "wordTimingDownload": "Downloadt de eerste keer {{size}}",
+    "wordTimingDownloading": "Model voor woordtiming downloaden… {{percent}}%",
+    "wordTimingRunning": "Woordtiming maken… {{percent}}%",
+    "wordTimingOther": "Woordtiming voor een ander nummer maken…",
+    "cancelWordTiming": "Woordtiming annuleren",
+    "wordTimingMismatch": "Deze songtekst past niet bij het nummer. Kies een andere bron en probeer het opnieuw."
   },
   "songEdit": {
     "title": "Nummerinfo bewerken",
@@ -822,6 +829,10 @@
       "deleteRuntime": "Scheidingsmodule verwijderen",
       "deleteRuntimeDescription": "Verwijder de scheidingsmodule van dit apparaat. OpenKara downloadt deze opnieuw wanneer je een nummer scheidt.",
       "deleteRuntimeButton": "Verwijderen",
+      "deleteWordTimingModels": "Modellen voor woordtiming verwijderen",
+      "deleteWordTimingModelsDescription": "Verwijdert de gedownloade modellen om schijfruimte vrij te maken. OpenKara downloadt ze opnieuw als je woordtiming maakt.",
+      "confirmDeleteWordTimingModels": "Modellen voor woordtiming verwijderen? Nummers behouden de woordtiming die ze hebben.",
+      "wordTimingBusy": "Er wordt woordtiming gemaakt. Annuleer dit of wacht tot het klaar is en probeer het opnieuw.",
       "note": "Je kunt deze acties niet ongedaan maken. OpenKara vraagt om bevestiging voordat het iets verwijdert."
     },
     "confirmDeleteStems": {

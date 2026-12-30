@@ -11,3 +11,10 @@ under AGPL-3.0-only. Third-party material retains its own license.
 The LRC metadata parser includes a contribution by Chris Joanis originally
 submitted under Apache-2.0 in commit 388252b105cba7b8e45a6ff758c2b375cbc59e6c.
 That original contribution retains its Apache-2.0 authorization.
+
+The syllable dictionaries and phone numbers in internal/align/dict come from
+TIFA (https://github.com/openvpi/TIFA), copyright (c) 2026 Team OpenVPI, under
+the MIT License in LICENSES/TIFA-MIT.txt. The word timing models that OpenKara
+can download are not part of this program and have their own licenses: TIFA 1.0
+under CC BY-NC-SA 4.0 (non-commercial use only), and ultrastar_pitch CTC v3
+under the MIT License.

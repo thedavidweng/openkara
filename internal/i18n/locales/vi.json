@@ -365,7 +365,14 @@
     "timing_line": "Khớp từng dòng",
     "timing_plain": "Văn bản thuần",
     "sourceChecking": "Đang kiểm tra các nguồn…",
-    "sourceFailed": "Không thể kết nối với {{sources}}. Mở lại danh sách này để thử lại."
+    "sourceFailed": "Không thể kết nối với {{sources}}. Mở lại danh sách này để thử lại.",
+    "createWordTiming": "Tạo thời gian từng từ",
+    "wordTimingDownload": "Tải xuống {{size}} trong lần đầu",
+    "wordTimingDownloading": "Đang tải mô hình thời gian từng từ… {{percent}}%",
+    "wordTimingRunning": "Đang tạo thời gian từng từ… {{percent}}%",
+    "wordTimingOther": "Đang tạo thời gian từng từ cho bài hát khác…",
+    "cancelWordTiming": "Hủy tạo",
+    "wordTimingMismatch": "Lời này không khớp với bài hát. Hãy chọn nguồn lời khác rồi thử lại."
   },
   "songEdit": {
     "title": "Sửa thông tin bài hát",
@@ -821,6 +828,10 @@
       "deleteRuntime": "Xóa bộ tách bè",
       "deleteRuntimeDescription": "Xóa bộ tách bè khỏi thiết bị này. OpenKara sẽ tải lại khi bạn tách một bài hát.",
       "deleteRuntimeButton": "Xóa",
+      "deleteWordTimingModels": "Xóa mô hình thời gian từng từ",
+      "deleteWordTimingModelsDescription": "Gỡ các mô hình đã tải để giải phóng dung lượng. OpenKara sẽ tải lại khi bạn tạo thời gian từng từ.",
+      "confirmDeleteWordTimingModels": "Xóa mô hình thời gian từng từ? Bài hát vẫn giữ thời gian từng từ đã có.",
+      "wordTimingBusy": "Đang tạo thời gian từng từ. Hãy hủy hoặc đợi hoàn tất rồi thử lại.",
       "note": "Bạn không thể hoàn tác các thao tác này. OpenKara sẽ hỏi để xác nhận trước khi xóa."
     },
     "confirmDeleteStems": {

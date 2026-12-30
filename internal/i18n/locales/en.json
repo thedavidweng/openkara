@@ -589,7 +589,14 @@
     "timing_line": "Line-timed",
     "timing_plain": "Plain text",
     "sourceChecking": "Checking sources…",
-    "sourceFailed": "Could not reach {{sources}}. Open this list again to retry."
+    "sourceFailed": "Could not reach {{sources}}. Open this list again to retry.",
+    "createWordTiming": "Create word timing",
+    "wordTimingDownload": "Downloads {{size}} the first time",
+    "wordTimingDownloading": "Downloading the word timing model… {{percent}}%",
+    "wordTimingRunning": "Timing the words… {{percent}}%",
+    "wordTimingOther": "Timing the words of another song…",
+    "cancelWordTiming": "Cancel word timing",
+    "wordTimingMismatch": "These lyrics do not match the song. Choose another lyrics source and try again."
   },
   "songEdit": {
     "title": "Edit Song Info",
@@ -1069,6 +1076,10 @@
       "deleteRuntime": "Delete separation engine",
       "deleteRuntimeDescription": "Remove the separation engine from this device. OpenKara downloads it again when you separate a song.",
       "deleteRuntimeButton": "Delete",
+      "deleteWordTimingModels": "Delete word timing models",
+      "deleteWordTimingModelsDescription": "Remove the downloaded models to free disk space. OpenKara downloads them again when you create word timing.",
+      "confirmDeleteWordTimingModels": "Delete the word timing models? Songs keep the word timing they have.",
+      "wordTimingBusy": "Word timing is running. Cancel it or wait until it ends, then try again.",
       "note": "These actions cannot be undone. OpenKara asks before deleting anything."
     },
     "confirmDeleteStems": {

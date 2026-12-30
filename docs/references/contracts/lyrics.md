@@ -13,7 +13,8 @@
 7. SQLite `lyrics` 表保存当前使用的歌词和 `offset_ms`；`lyrics_candidates` 表保存每个来源的结果
 8. 对同一首歌重复调用 `fetch_lyrics` 时，优先命中 SQLite cache，不重复发起 HTTP 请求
 9. 歌词字号是全局显示偏好，不写入 `lyrics` 表；它走 `AppSettings.lyrics_font_step`
-10. 歌词命令失败值统一为 `CommandError`，详见 [errors.md](./errors.md)
+10. 本机逐字对齐：只由用户在歌词来源面板逐首启动，一次一首，可取消。输入是当前的逐行歌词和分离人声（没有分离时用原曲），结果以 `aligned` 来源存入 `lyrics_candidates` 并设为用户选择；处理期间歌词被改动时只保存、不切换。歌词与音频不符时不保存任何结果；没有对应模型或对不上的行保留逐行时间。模型按需下载到 `models/word-timing`，按大小和 SHA-256 校验，可在设置的“重置与删除”中删除。见 [ADR 0067](../../adr/0067-time-words-on-the-device-with-optional-models.md)
+11. 歌词命令失败值统一为 `CommandError`，详见 [errors.md](./errors.md)
 
 ## Inputs / outputs / required dependencies
 
@@ -242,6 +243,7 @@ Probe-fresh upgrade is `NotApplicable`: persist unchanged, no publish. Command s
 | `sidecar_ttml`          | Same-name `.ttml` sidecar                                        |
 | `sidecar_lys`           | Same-name `.lys` sidecar                                         |
 | `manual`                | User-saved manual LRC/plain text                                 |
+| `aligned`               | TTML whose words were timed on this computer from line-timed lyrics |
 | `manual_ttml`           | User-saved manual TTML                                           |
 | `manual_lys`            | User-saved manual LYS                                            |
 | `absent`                | Negative cache (all sources miss, 7-day TTL)                     |

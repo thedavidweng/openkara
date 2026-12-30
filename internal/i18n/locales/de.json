@@ -366,7 +366,14 @@
     "timing_line": "Zeilengenau",
     "timing_plain": "Nur Text",
     "sourceChecking": "Quellen werden geprüft…",
-    "sourceFailed": "{{sources}} nicht erreichbar. Öffne diese Liste erneut, um es noch einmal zu versuchen."
+    "sourceFailed": "{{sources}} nicht erreichbar. Öffne diese Liste erneut, um es noch einmal zu versuchen.",
+    "createWordTiming": "Wort-Timing erstellen",
+    "wordTimingDownload": "Lädt beim ersten Mal {{size}} herunter",
+    "wordTimingDownloading": "Modell für Wort-Timing wird heruntergeladen… {{percent}}%",
+    "wordTimingRunning": "Wort-Timing wird erstellt… {{percent}}%",
+    "wordTimingOther": "Wort-Timing für einen anderen Song wird erstellt…",
+    "cancelWordTiming": "Wort-Timing abbrechen",
+    "wordTimingMismatch": "Dieser Liedtext passt nicht zum Song. Wähle eine andere Liedtextquelle und versuche es erneut."
   },
   "songEdit": {
     "title": "Songinfos bearbeiten",
@@ -822,6 +829,10 @@
       "deleteRuntime": "Trennmodul löschen",
       "deleteRuntimeDescription": "Entfernt das Trennmodul von diesem Gerät. OpenKara lädt es erneut herunter, wenn du einen Song trennst.",
       "deleteRuntimeButton": "Löschen",
+      "deleteWordTimingModels": "Modelle für Wort-Timing löschen",
+      "deleteWordTimingModelsDescription": "Entfernt die heruntergeladenen Modelle, um Speicherplatz freizugeben. OpenKara lädt sie beim nächsten Erstellen erneut herunter.",
+      "confirmDeleteWordTimingModels": "Modelle für Wort-Timing löschen? Vorhandenes Wort-Timing der Songs bleibt erhalten.",
+      "wordTimingBusy": "Wort-Timing wird gerade erstellt. Brich es ab oder warte, bis es fertig ist, und versuche es erneut.",
       "note": "Diese Aktionen lassen sich nicht rückgängig machen. OpenKara fragt vor dem Löschen nach."
     },
     "confirmDeleteStems": {

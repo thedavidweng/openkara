@@ -1080,7 +1080,7 @@ func TestDangerZoneHidesAbsentModelAndRuntimeDeletion(t *testing.T) {
 	tester := ui.NewTester(func() { generalPage(store, themeOf(store), statuses) }, 700, 900)
 	defer tester.Close()
 	frame(t, tester)
-	for _, text := range []string{"Delete Standard Model", "Delete High Quality Model", "Delete separation engine"} {
+	for _, text := range []string{"Delete Standard Model", "Delete High Quality Model", "Delete separation engine", "Delete word timing models"} {
 		if tester.HasText(text) {
 			t.Fatalf("absent maintenance row %q is visible; texts: %v", text, tester.Texts())
 		}

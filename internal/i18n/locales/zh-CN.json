@@ -412,7 +412,14 @@
     "timing_line": "逐行",
     "timing_plain": "纯文本",
     "sourceChecking": "正在检查各来源…",
-    "sourceFailed": "无法连接 {{sources}}。重新打开此列表可重试。"
+    "sourceFailed": "无法连接 {{sources}}。重新打开此列表可重试。",
+    "createWordTiming": "生成逐字时间",
+    "wordTimingDownload": "首次使用需下载 {{size}}",
+    "wordTimingDownloading": "正在下载逐字时间模型… {{percent}}%",
+    "wordTimingRunning": "正在生成逐字时间… {{percent}}%",
+    "wordTimingOther": "正在为另一首歌生成逐字时间…",
+    "cancelWordTiming": "取消生成",
+    "wordTimingMismatch": "歌词与这首歌对不上。请换一个歌词来源后重试。"
   },
   "songEdit": {
     "title": "编辑歌曲信息",
@@ -892,6 +899,10 @@
       "deleteRuntime": "删除分离引擎",
       "deleteRuntimeDescription": "从这台设备移除分离引擎。你分离歌曲时，OpenKara 会重新下载。",
       "deleteRuntimeButton": "删除",
+      "deleteWordTimingModels": "删除逐字时间模型",
+      "deleteWordTimingModelsDescription": "移除已下载的模型以释放磁盘空间。再次生成逐字时间时会重新下载。",
+      "confirmDeleteWordTimingModels": "要删除逐字时间模型吗？歌曲已有的逐字时间会保留。",
+      "wordTimingBusy": "正在生成逐字时间。请取消或等它完成后重试。",
       "note": "这些操作无法撤销。删除任何内容前，OpenKara 都会先询问你。"
     },
     "confirmDeleteStems": {
