@@ -108,15 +108,21 @@ func (v *VaultStore) Delete(service, account string) error {
 		return err
 	}
 	key := memoryKey(service, account)
-	_, existed := v.data.Entries[key]
+	prevVal, existed := v.data.Entries[key]
 	checked := v.data.LegacyChecked[key]
 	delete(v.data.Entries, key)
 	v.data.LegacyChecked[key] = true
-	if v.backing != nil && !checked {
+	if v.backing != nil {
 		_ = v.backing.Delete(service, account)
 	}
 	if existed || !checked {
-		return v.persistLocked()
+		if err := v.persistLocked(); err != nil {
+			if existed {
+				v.data.Entries[key] = prevVal
+			}
+			v.data.LegacyChecked[key] = checked
+			return err
+		}
 	}
 	return nil
 }
@@ -209,10 +215,9 @@ func (v *VaultStore) persistLocked() error {
 	if _, err := io.ReadFull(rand.Reader, nonce); err != nil {
 		return err
 	}
-	sealed := make([]byte, 0, len(vaultMagic)+len(nonce)+len(plaintext)+v.aead.Overhead())
-	sealed = append(sealed, vaultMagic...)
-	sealed = append(sealed, nonce...)
-	sealed = v.aead.Seal(sealed, nonce, plaintext, []byte(vaultAAD))
+	ct := v.aead.Seal(nil, nonce, plaintext, []byte(vaultAAD))
+	sealed := append([]byte(vaultMagic), nonce...)
+	sealed = append(sealed, ct...)
 
 	tmp, err := os.CreateTemp(filepath.Dir(v.path), ".credentials-vault-*")
 	if err != nil {

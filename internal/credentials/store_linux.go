@@ -16,6 +16,10 @@ func (SecretServiceStore) Get(service, account string) (string, error) {
 	cmd := exec.Command("secret-tool", "lookup", "service", service, "account", account)
 	out, err := cmd.Output()
 	if err != nil {
+		var exitErr *exec.ExitError
+		if errors.As(err, &exitErr) && exitErr.ExitCode() == 1 && len(strings.TrimSpace(string(exitErr.Stderr))) == 0 {
+			return "", Missing(service, account)
+		}
 		return "", errors.Join(ErrUnavailable, err)
 	}
 	if len(out) == 0 {

@@ -339,7 +339,7 @@ func (h *Host) installPackage(ctx context.Context, registryID, packageID, versio
 		if !sameSet(manifest.ResourceOrigins, selected.ResourceOrigins) || !sameSet(manifest.MediaOrigins, selected.MediaOrigins) || !sameSet(manifest.Capabilities, selected.Capabilities) {
 			return errors.New("package manifest declares different access than the registry")
 		}
-		if len(selected.OptionalCapabilities) > 0 && !sameSet(manifest.OptionalCapabilities, selected.OptionalCapabilities) {
+		if !sameSet(manifest.OptionalCapabilities, selected.OptionalCapabilities) {
 			return errors.New("package manifest declares different optional capabilities than the registry")
 		}
 		h.setInstallProgress(pkgCopy.SourceID, "describe", 0, nil)

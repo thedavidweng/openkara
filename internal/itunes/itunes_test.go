@@ -25,7 +25,11 @@ import (
 
 func testLibraryXML(audioPath, protectedPath string) string {
 	fileURL := func(p string) string {
-		return (&url.URL{Scheme: "file", Path: filepath.ToSlash(p)}).String()
+		slash := filepath.ToSlash(p)
+		if !strings.HasPrefix(slash, "/") {
+			slash = "/" + slash
+		}
+		return (&url.URL{Scheme: "file", Host: "localhost", Path: slash}).String()
 	}
 	return fmt.Sprintf(`<?xml version="1.0" encoding="UTF-8"?>
 <plist version="1.0">

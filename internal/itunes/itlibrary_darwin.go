@@ -4,6 +4,7 @@ package itunes
 
 import (
 	"os"
+	"runtime"
 	"strings"
 	"sync"
 	"unsafe"
@@ -141,6 +142,8 @@ func loadMacOSITLibrary() (*LocalLibrary, bool) {
 	if !loadITLibraryFramework() {
 		return nil, false
 	}
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
 	pool := itLibraryOnce.poolPush()
 	defer itLibraryOnce.poolPop(pool)
 

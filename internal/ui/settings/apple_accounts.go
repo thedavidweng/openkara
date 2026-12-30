@@ -172,13 +172,10 @@ func appleAccountRow(store *appstate.Store, theme uikit.Theme, provider *apple.P
 		})
 		if !account.Default {
 			textButton(trd(store, "settings.apple.setDefault"), func() {
-				store.Run(tr(store, "settings.apple.setDefault"), func(ctx context.Context) error {
-					if err := provider.SetDefaultAccount(account.ID); err != nil {
-						return err
-					}
+				store.RunValue(tr(store, "settings.apple.setDefault"), func(_ context.Context) (any, error) {
+					return nil, provider.SetDefaultAccount(account.ID)
+				}, func(any) {
 					refresh()
-					store.RefreshStreaming()
-					return nil
 				})
 			})
 		}
@@ -189,13 +186,10 @@ func appleAccountRow(store *appstate.Store, theme uikit.Theme, provider *apple.P
 				confirmLabel: tr(store, "settings.apple.remove"),
 				danger:       true,
 				onConfirm: func() {
-					store.Run(tr(store, "settings.apple.remove"), func(ctx context.Context) error {
-						if err := provider.RemoveAccount(account.ID); err != nil {
-							return err
-						}
+					store.RunValue(tr(store, "settings.apple.remove"), func(_ context.Context) (any, error) {
+						return nil, provider.RemoveAccount(account.ID)
+					}, func(any) {
 						refresh()
-						store.RefreshStreaming()
-						return nil
 					})
 				},
 			})

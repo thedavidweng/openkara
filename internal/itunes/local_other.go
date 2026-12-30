@@ -39,7 +39,9 @@ func loadLocalLibrary(_ context.Context, customPath string) (*LocalLibrary, erro
 	}
 	for _, path := range defaultLibraryPaths() {
 		if info, err := os.Stat(path); err == nil && info.Mode().IsRegular() {
-			return parseLibraryFile(path)
+			if lib, err := parseLibraryFile(path); err == nil && lib != nil && len(lib.Tracks) > 0 {
+				return lib, nil
+			}
 		}
 	}
 	for _, dir := range defaultMediaDirs() {

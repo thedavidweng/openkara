@@ -4,10 +4,12 @@ import (
 	"encoding/xml"
 	"errors"
 	"io"
+	"math"
 	"net/url"
 	"os"
 	"path/filepath"
 	"runtime"
+	"sort"
 	"strconv"
 	"strings"
 )
@@ -81,10 +83,21 @@ func decodeFileURL(raw string) (string, bool) {
 	if err != nil || decoded == "" {
 		return "", false
 	}
-	if runtime.GOOS == "windows" && len(decoded) >= 3 && decoded[0] == '/' && decoded[2] == ':' {
-		decoded = decoded[1:]
+	if runtime.GOOS == "windows" {
+		if len(u.Host) == 2 && u.Host[1] == ':' {
+			decoded = u.Host + decoded
+		} else if len(decoded) >= 3 && decoded[0] == '/' && decoded[2] == ':' {
+			decoded = decoded[1:]
+		}
 	}
 	return filepath.FromSlash(decoded), true
+}
+
+func clampedUint32(v uint64) uint32 {
+	if v > math.MaxUint32 {
+		return math.MaxUint32
+	}
+	return uint32(v)
 }
 
 // ParseLibraryXML parses an Apple iTunes / Music.app plist XML export and
@@ -138,12 +151,12 @@ func ParseLibraryXML(r io.Reader) (*LocalLibrary, error) {
 				Artist:       strings.TrimSpace(strVal(td["Artist"])),
 				Album:        strings.TrimSpace(strVal(td["Album"])),
 				DurationMS:   uint64Val(td["Total Time"]),
-				Year:         uint32(uint64Val(td["Year"])),
+				Year:         clampedUint32(uint64Val(td["Year"])),
 				FilePath:     location,
 				Extension:    ext,
 				Kind:         strVal(td["Kind"]),
 				SizeBytes:    uint64Val(td["Size"]),
-				BitRate:      uint32(uint64Val(td["Bit Rate"])) * 1000,
+				BitRate:      clampedUint32(min(uint64Val(td["Bit Rate"]), math.MaxUint32/1000) * 1000),
 			}
 			tracks = append(tracks, track)
 			tracksByNumericID[numID] = track
@@ -196,6 +209,12 @@ func ParseLibraryXML(r io.Reader) (*LocalLibrary, error) {
 		}
 	}
 
+	sort.Slice(tracks, func(i, j int) bool {
+		if tracks[i].Title != tracks[j].Title {
+			return tracks[i].Title < tracks[j].Title
+		}
+		return tracks[i].ID < tracks[j].ID
+	})
 	return &LocalLibrary{Tracks: tracks, Playlists: playlists}, nil
 }
 

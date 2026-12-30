@@ -47,8 +47,8 @@ func loadLocalLibrary(ctx context.Context, customPath string) (*LocalLibrary, er
 	if lib, ok := loadMacOSITLibrary(); ok && lib != nil && len(lib.Tracks) > 0 {
 		return lib, nil
 	}
-	if lib, ok, err := loadLocalLibraryXML(""); ok || err != nil {
-		return lib, err
+	if lib, ok, err := loadLocalLibraryXML(""); err == nil && ok && lib != nil && len(lib.Tracks) > 0 {
+		return lib, nil
 	}
 	if lib, err := loadMacOSMusicAppLibrary(ctx); err == nil && lib != nil && len(lib.Tracks) > 0 {
 		return lib, nil
@@ -69,7 +69,9 @@ func loadLocalLibraryXML(customPath string) (*LocalLibrary, bool, error) {
 	for _, path := range defaultLibraryPaths() {
 		if info, err := os.Stat(path); err == nil && info.Mode().IsRegular() {
 			lib, err := parseLibraryFile(path)
-			return lib, true, err
+			if err == nil && lib != nil && len(lib.Tracks) > 0 {
+				return lib, true, nil
+			}
 		}
 	}
 	return nil, false, nil

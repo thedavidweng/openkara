@@ -39,6 +39,11 @@ func (p *Provider) CloudLibraryTracks(ctx context.Context, selector string, forc
 	if selector == "" {
 		selector = p.defaultAccountID()
 	}
+	if selector == "" {
+		if list := p.Accounts(); len(list) > 0 {
+			selector = list[0].ID
+		}
+	}
 	cli, info, err := p.client.Manager().Account(selector)
 	if err != nil {
 		return nil, err
@@ -292,7 +297,8 @@ func (p *Provider) OpenCloudTrack(ctx context.Context, accountID string, cloudID
 	for k, v := range cli.CDNHeaders() {
 		httpReq.Header.Set(k, v)
 	}
-	resp, err := cli.HTTPClient().Do(httpReq)
+	mediaClient := &http.Client{Transport: cli.HTTPClient().Transport}
+	resp, err := mediaClient.Do(httpReq)
 	if err != nil {
 		cancelStream()
 		return nil, fmt.Errorf("apple: iTunes cloud media request: %w", err)
@@ -312,6 +318,11 @@ func (p *Provider) OpenCloudTrack(ctx context.Context, accountID string, cloudID
 		_ = resp.Body.Close()
 		cancelStream()
 		return nil, fmt.Errorf("apple: probe iTunes cloud media: %w", headErr)
+	}
+	if errors.Is(headErr, io.ErrUnexpectedEOF) && resp.ContentLength > 0 && int64(len(head)) < resp.ContentLength {
+		_ = resp.Body.Close()
+		cancelStream()
+		return nil, fmt.Errorf("apple: probe iTunes cloud media truncated (%d/%d bytes): %w", len(head), resp.ContentLength, headErr)
 	}
 	if len(head) == 0 || looksNonAudioMarkup(head) {
 		_ = resp.Body.Close()

@@ -129,7 +129,7 @@ func (h *Host) ListSources(ctx context.Context) ([]model.StreamingSource, error)
 		ids = append(ids, id)
 	}
 	sort.Strings(ids)
-	out := make([]model.StreamingSource, 0, len(ids)+len(builtins))
+	var out []model.StreamingSource
 	for _, id := range ids {
 		out = append(out, h.streamingSourceLocked(id, h.state.Sources[id]))
 	}

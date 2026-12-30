@@ -1076,8 +1076,14 @@ func (s *Source) handlePlaylistTracks(ctx context.Context, playlistID, cursor st
 		}
 		plID := strings.TrimPrefix(playlistID, "icloud:pl:")
 		q := url.Values{"limit": {"100"}, "include[library-songs]": {"catalog"}}
+		off := 0
 		if cursor != "" {
-			q.Set("offset", cursor)
+			parsed, err := strconv.Atoi(cursor)
+			if err != nil || parsed < 0 {
+				return nil, errors.New("itunes: invalid playlist cursor")
+			}
+			off = parsed
+			q.Set("offset", strconv.Itoa(off))
 		}
 		var page struct {
 			Data []appleMediaObject `json:"data"`
@@ -1094,7 +1100,6 @@ func (s *Source) handlePlaylistTracks(ctx context.Context, playlistID, cursor st
 		}
 		var nextCursor *string
 		if page.Next != "" {
-			off, _ := strconv.Atoi(cursor)
 			n := strconv.Itoa(off + len(page.Data))
 			nextCursor = &n
 		}
@@ -1305,7 +1310,7 @@ func (s *Source) handleLyricsGet(ctx context.Context, trackID, language string) 
 		}
 		rest := strings.TrimPrefix(trackID, "cloud:")
 		storefront, libID, ok := strings.Cut(rest, "-")
-		if !ok || libID == "" {
+		if !ok || libID == "" || !validStorefrontCode(storefront) {
 			return map[string]any{"lyrics": nil}, nil
 		}
 		var songResp struct {
@@ -1337,7 +1342,7 @@ func (s *Source) handleLyricsGet(ctx context.Context, trackID, language string) 
 				} `json:"data"`
 			}
 			q := url.Values{"extend": {"ttmlLocalizations"}, "l[lyrics]": {lang}}
-			if err := s.appleAPI(ctx, s.ampBase, fmt.Sprintf("catalog/%s/songs/%s/%s", storefront, catID, kind), q, cred, true, &resp); err != nil || len(resp.Data) == 0 {
+			if err := s.appleAPI(ctx, s.ampBase, fmt.Sprintf("catalog/%s/songs/%s/%s", url.PathEscape(storefront), url.PathEscape(catID), kind), q, cred, true, &resp); err != nil || len(resp.Data) == 0 {
 				continue
 			}
 			attr := resp.Data[0].Attributes
@@ -1355,6 +1360,19 @@ func (s *Source) handleLyricsGet(ctx context.Context, trackID, language string) 
 		}
 	}
 	return map[string]any{"lyrics": nil}, nil
+}
+
+func validStorefrontCode(s string) bool {
+	if len(s) != 2 {
+		return false
+	}
+	for i := range 2 {
+		c := s[i]
+		if !((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')) {
+			return false
+		}
+	}
+	return true
 }
 
 func readLocalLyrics(tr LocalTrack) map[string]any {

@@ -588,7 +588,11 @@ func (e *Engine) decodeNativeStreamingPreview(ctx context.Context, preview model
 	if e.nativeMediaOpener == nil {
 		return nil, errors.New("audio: no native media opener configured")
 	}
-	playbackCtx, playbackCancel := context.WithCancel(context.Background())
+	baseCtx := e.closeCtx
+	if baseCtx == nil {
+		baseCtx = context.Background()
+	}
+	playbackCtx, playbackCancel := context.WithCancel(baseCtx)
 	stopWatching := context.AfterFunc(ctx, playbackCancel)
 	ready := false
 	defer func() {
