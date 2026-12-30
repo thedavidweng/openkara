@@ -758,11 +758,29 @@ func (s *Source) findLocalMatch(ctx context.Context, title, artist, album string
 		}
 	}
 	if tr, ok := byTA[trackTitleArtKey(title, artist)]; ok && tr.FilePath != "" {
-		if _, err := os.Stat(tr.FilePath); err == nil {
+		if albumsConflict(album, tr.Album) {
+			return LocalTrack{}, false
+		}
+		if localFileReadable(tr.FilePath) {
 			return tr, true
 		}
 	}
 	return LocalTrack{}, false
+}
+
+func albumsConflict(requested, local string) bool {
+	requested = normMetaPart(requested)
+	local = normMetaPart(local)
+	return requested != "" && local != "" && requested != local
+}
+
+func localFileReadable(path string) bool {
+	file, err := os.Open(path)
+	if err != nil {
+		return false
+	}
+	_ = file.Close()
+	return true
 }
 
 type resolvedPlaylistEntry struct {
