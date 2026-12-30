@@ -38,8 +38,9 @@ func songLanguageNames(store *appstate.Store, codes []string) string {
 }
 
 // languageItems adds a check item for each language. on tells which are
-// checked, and toggle gets the language that the user picked.
-func languageItems(store *appstate.Store, m *ui.Menu, extra []string, automatic bool, on func(string) bool, reset func(), toggle func(string)) {
+// checked, and toggle gets the language that the user picked. last tells which
+// cannot be removed, because a song without a choice returns to automatic.
+func languageItems(store *appstate.Store, m *ui.Menu, extra []string, automatic bool, on, last func(string) bool, reset func(), toggle func(string)) {
 	m.Item(tr(store, "library.languageAuto")).Checked(automatic).OnClick(reset)
 	m.Separator()
 	codes := slices.Clone(songlang.Common)
@@ -49,7 +50,7 @@ func languageItems(store *appstate.Store, m *ui.Menu, extra []string, automatic 
 		}
 	}
 	for _, code := range codes {
-		m.Item(songLanguageName(store, code)).Checked(on(code)).OnClick(func() { toggle(code) })
+		m.Item(songLanguageName(store, code)).Checked(on(code)).Disabled(last(code)).OnClick(func() { toggle(code) })
 	}
 }
 
@@ -81,7 +82,10 @@ func lyricsLanguageMenu(store *appstate.Store, m *ui.Menu, songs []model.Song) {
 			return len(songs) > 0 && !slices.ContainsFunc(songs, func(song model.Song) bool { return !slices.Contains(song.Languages, code) })
 		}
 		automatic := !slices.ContainsFunc(songs, func(song model.Song) bool { return song.LanguagesChosen })
-		languageItems(store, sub, used, automatic, all, func() {
+		last := func(code string) bool {
+			return all(code) && slices.ContainsFunc(songs, func(song model.Song) bool { return len(song.Languages) == 1 })
+		}
+		languageItems(store, sub, used, automatic, all, last, func() {
 			setSongsLanguages(store, songs, func(model.Song) []string { return nil })
 		}, func(code string) {
 			add := !all(code)
@@ -114,6 +118,7 @@ func languagesField(store *appstate.Store, chosen *ui.Signal[[]string], song *mo
 		}).PopoverMenuButton(func(m *ui.Menu) {
 			codes := current()
 			languageItems(store, m, codes, len(chosen.Peek()) == 0, func(code string) bool { return slices.Contains(codes, code) },
+				func(code string) bool { return len(codes) == 1 && codes[0] == code },
 				func() { chosen.Set(nil) },
 				func(code string) { chosen.Set(toggled(codes, code, !slices.Contains(codes, code))) })
 		}).Label(func() string { return label + ": " + songLanguageNames(store, current()) })

@@ -18,6 +18,7 @@ import (
 	"github.com/thedavidweng/openkara/internal/config"
 	"github.com/thedavidweng/openkara/internal/i18n"
 	"github.com/thedavidweng/openkara/internal/model"
+	"github.com/thedavidweng/openkara/internal/songlang"
 )
 
 var defaultPort = 38475
@@ -105,7 +106,7 @@ func NewService(options Options) *Service {
 	return s
 }
 
-func NewBackend(library libraryBackend, player *audio.Engine, lyrics lyricsBackend, mic *audio.MicMonitor, engine romanizer) Backend {
+func NewBackend(library libraryBackend, player *audio.Engine, lyrics lyricsBackend, mic *audio.MicMonitor, engine songlang.Engine) Backend {
 	return &appBackend{library: library, player: player, lyrics: lyrics, mic: mic, romans: pronunciations{engine: engine}}
 }
 

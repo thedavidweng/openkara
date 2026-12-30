@@ -680,7 +680,7 @@ Publish Song 在 WebDAV 资料库上经 Remote Repository core 执行，只上�
 
 1. Replaces the `user` rows of the song in `song_languages`
 2. Without a choice, the languages of a song are the union of what the Streaming Source, the file tag, and the lyrics say; `yue` or `nan` from one of them replaces `zh` from another
-3. The change is published to the active remote library if one is connected; languages that OpenKara finds are not
+3. The change is published to the active remote library if one is connected. Languages that OpenKara finds do not start a publication, but the next snapshot contains them
 4. If the song does not exist, the command returns an error
 
 ### Command: `get_song_properties`

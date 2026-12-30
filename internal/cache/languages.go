@@ -21,7 +21,7 @@ const (
 func (d *DB) addSongLanguages(ctx context.Context) error {
 	for _, ddl := range []string{
 		`ALTER TABLE songs ADD COLUMN language_tag_read INTEGER NOT NULL DEFAULT 0`,
-		`ALTER TABLE songs ADD COLUMN language_lyrics_at INTEGER`,
+		`ALTER TABLE songs ADD COLUMN language_lyrics TEXT`,
 	} {
 		if err := d.addColumn(ctx, ddl); err != nil {
 			return err
@@ -118,14 +118,18 @@ type LanguageScan struct {
 	Lyrics   string
 	// NewLyrics is false when only the file tag was not read yet.
 	NewLyrics bool
-	// LyricsAt is nil when the song has no lyrics.
-	LyricsAt *int64
+	// LyricsKey identifies the lyrics that were read; nil without lyrics.
+	LyricsKey *string
 }
+
+// lyricsKey includes the length because a change of source within one second
+// keeps fetched_at.
+const lyricsKey = `l.fetched_at||':'||length(l.lrc)`
 
 // PendingLanguageScans pages through the songs by hash.
 func (d *DB) PendingLanguageScans(ctx context.Context, after string, limit int) ([]LanguageScan, error) {
-	rows, err := d.QueryContext(ctx, `SELECT s.hash,COALESCE(s.file_path,''),s.language_tag_read,COALESCE(l.lrc,''),l.fetched_at,l.fetched_at IS NOT s.language_lyrics_at FROM songs s LEFT JOIN lyrics l ON l.song_hash=s.hash
-		WHERE s.hash>? AND (s.language_tag_read=0 OR l.fetched_at IS NOT s.language_lyrics_at) ORDER BY s.hash LIMIT ?`, after, limit)
+	rows, err := d.QueryContext(ctx, `SELECT s.hash,COALESCE(s.file_path,''),s.language_tag_read,COALESCE(l.lrc,''),`+lyricsKey+`,`+lyricsKey+` IS NOT s.language_lyrics FROM songs s LEFT JOIN lyrics l ON l.song_hash=s.hash
+		WHERE s.hash>? AND (s.language_tag_read=0 OR `+lyricsKey+` IS NOT s.language_lyrics) ORDER BY s.hash LIMIT ?`, after, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -133,7 +137,7 @@ func (d *DB) PendingLanguageScans(ctx context.Context, after string, limit int) 
 	var out []LanguageScan
 	for rows.Next() {
 		var scan LanguageScan
-		if err := rows.Scan(&scan.Hash, &scan.FilePath, &scan.TagRead, &scan.Lyrics, &scan.LyricsAt, &scan.NewLyrics); err != nil {
+		if err := rows.Scan(&scan.Hash, &scan.FilePath, &scan.TagRead, &scan.Lyrics, &scan.LyricsKey, &scan.NewLyrics); err != nil {
 			return nil, err
 		}
 		out = append(out, scan)
@@ -153,7 +157,7 @@ func (d *DB) FinishLanguageScan(ctx context.Context, scan LanguageScan, tag, lyr
 				return err
 			}
 		}
-		_, err := tx.ExecContext(ctx, `UPDATE songs SET language_tag_read=?,language_lyrics_at=? WHERE hash=?`, scan.TagRead, scan.LyricsAt, scan.Hash)
+		_, err := tx.ExecContext(ctx, `UPDATE songs SET language_tag_read=?,language_lyrics=? WHERE hash=?`, scan.TagRead, scan.LyricsKey, scan.Hash)
 		return err
 	})
 }

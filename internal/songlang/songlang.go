@@ -5,6 +5,7 @@ package songlang
 import (
 	"slices"
 	"strings"
+	"unicode"
 
 	"golang.org/x/text/language"
 )
@@ -64,9 +65,12 @@ func code(field string) string {
 	if known, ok := names[field]; ok {
 		return known
 	}
-	base, _, _ := strings.Cut(field, "-")
-	if known, ok := names[base]; ok {
-		return known
+	base := field
+	for i := strings.LastIndex(base, "-"); i >= 0; i = strings.LastIndex(base, "-") {
+		base = base[:i]
+		if known, ok := names[base]; ok {
+			return known
+		}
 	}
 	parsed, err := language.ParseBase(base)
 	if err != nil || slices.Contains(notLanguages, parsed.String()) {
@@ -103,17 +107,87 @@ var romanizers = map[string]string{
 	"gu": "gujarati", "pa": "gurmukhi", "te": "telugu", "kn": "kannada", "or": "odia", "ta": "tamil",
 }
 
-// Romanizer returns the romanizer to use for every line, or "" to let each
-// line decide: a song in two scripts needs two romanizers.
+// Romanizer returns the romanizer for a song in one script, or "" when it
+// needs none or more than one.
 func Romanizer(codes []string) string {
-	found := ""
+	if ids := romanizersOf(codes); len(ids) == 1 {
+		return ids[0]
+	}
+	return ""
+}
+
+func romanizersOf(codes []string) []string {
+	var ids []string
 	for _, c := range codes {
-		if id := romanizers[c]; id != "" && id != found {
-			if found != "" {
-				return ""
-			}
-			found = id
+		if id := romanizers[c]; id != "" && !slices.Contains(ids, id) {
+			ids = append(ids, id)
 		}
 	}
-	return found
+	return ids
+}
+
+// Engine romanizes lines that are all in the script of one romanizer.
+type Engine interface {
+	RomanizeLines(lines []string, romanizer string) ([]string, error)
+}
+
+// Romanize romanizes the lyrics of a song in the given languages. The engine
+// uses one romanizer for a whole call, so a song that needs several is split.
+func Romanize(engine Engine, lines, codes []string) ([]string, error) {
+	ids := romanizersOf(codes)
+	if len(ids) < 2 {
+		return engine.RomanizeLines(lines, Romanizer(codes))
+	}
+	out := slices.Clone(lines)
+	groups := map[string][]int{}
+	for i, line := range lines {
+		if id := lineRomanizer(line, ids); id != "" {
+			groups[id] = append(groups[id], i)
+		}
+	}
+	for id, at := range groups {
+		texts := make([]string, len(at))
+		for i, line := range at {
+			texts[i] = lines[line]
+		}
+		romanized, err := engine.RomanizeLines(texts, id)
+		if err != nil {
+			return nil, err
+		}
+		for i, line := range at {
+			if i < len(romanized) {
+				out[line] = romanized[i]
+			}
+		}
+	}
+	return out, nil
+}
+
+func lineRomanizer(line string, ids []string) string {
+	han := false
+	for _, r := range line {
+		switch {
+		case unicode.In(r, unicode.Hiragana, unicode.Katakana):
+			return "japanese"
+		case unicode.Is(unicode.Cyrillic, r):
+			return "cyrillic"
+		case unicode.Is(unicode.Han, r):
+			han = true
+		default:
+			for _, script := range scripts {
+				if unicode.Is(script.table, r) {
+					return romanizers[script.code]
+				}
+			}
+		}
+	}
+	if han {
+		// Chinese and Japanese share these characters; the main language wins.
+		for _, id := range ids {
+			if id == "mandarin" || id == "cantonese" || id == "japanese" {
+				return id
+			}
+		}
+	}
+	return ""
 }

@@ -26,8 +26,33 @@ const (
 	minHanLines = 4
 )
 
-// credits matches the lines before the lyrics that name the people involved.
-var credits = regexp.MustCompile(`^[^:：]{1,24}\s?[:：]`)
+// labeled matches a line that names who made the song or who sings the line.
+var labeled = regexp.MustCompile(`^([^:：]{1,24}?)\s*[:：]`)
+
+var singers = []string{"男", "女", "合", "男女", "合唱"}
+
+// withoutLabels drops credits and keeps the text after the name of a singer. A
+// credit occurs once; other than the usual words, a singer's name repeats.
+func withoutLabels(lines []string) []string {
+	uses := map[string]int{}
+	for _, line := range lines {
+		if label := labeled.FindStringSubmatch(strings.TrimSpace(line)); label != nil {
+			uses[label[1]]++
+		}
+	}
+	out := make([]string, 0, len(lines))
+	for _, line := range lines {
+		line = strings.TrimSpace(line)
+		if label := labeled.FindStringSubmatch(line); label != nil {
+			if uses[label[1]] < 2 && !slices.Contains(singers, label[1]) {
+				continue
+			}
+			line = strings.TrimSpace(line[len(label[0]):])
+		}
+		out = append(out, line)
+	}
+	return out
+}
 
 const cantoneseOnly = "嘅咗喺唔佢哋嚟冇啲嗰咁睇嘢畀啱攰瞓諗谂乜嘥咩噉"
 
@@ -69,9 +94,8 @@ func FromLyrics(lines []string) []string {
 	var hanLines []int
 	seen := map[string]bool{}
 	var latinLines, cyrillicLines []string
-	for _, line := range lines {
-		line = strings.TrimSpace(line)
-		if line == "" || seen[line] || credits.MatchString(line) {
+	for _, line := range withoutLabels(lines) {
+		if line == "" || seen[line] {
 			continue
 		}
 		seen[line] = true

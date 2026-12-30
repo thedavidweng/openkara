@@ -57,4 +57,9 @@ func TestScanLanguagesReadsTagsAndLyrics(t *testing.T) {
 	}
 	scan(true, map[string][]string{"tagged": {"ja", "ko"}, "remote": {"ko"}})
 	scan(false, map[string][]string{"tagged": {"ja", "ko"}, "remote": {"ko"}})
+	// Another source chosen within the same second has the same time.
+	if err := db.UpsertLyrics(ctx, cache.LyricsCacheEntry{SongHash: "remote", LRC: "[00:01.00]我走在清晨的河边\n[00:05.00]听见你说过的话", Source: "manual", FetchedAt: 2}); err != nil {
+		t.Fatal(err)
+	}
+	scan(true, map[string][]string{"tagged": {"ja", "ko"}, "remote": {"zh"}})
 }

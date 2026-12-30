@@ -2,6 +2,7 @@ package state
 
 import (
 	"slices"
+	"strings"
 
 	lyricsengine "github.com/thedavidweng/openkara/internal/lyrics"
 	"github.com/thedavidweng/openkara/internal/model"
@@ -20,20 +21,20 @@ func lineRomanSupplied(line model.LyricLine) bool {
 	return lyricsengine.VisibleRomanization(line.Text, line.Roman) != nil
 }
 
-func romanizationLanguage(doc *model.LyricsDocument, current *model.Song, songs []model.Song) string {
+func romanizationLanguages(doc *model.LyricsDocument, current *model.Song, songs []model.Song) []string {
 	if current != nil && current.Hash == doc.SongID && len(current.Languages) > 0 {
-		return songlang.Romanizer(current.Languages)
+		return current.Languages
 	}
 	for _, song := range songs {
 		if song.Hash == doc.SongID {
-			return songlang.Romanizer(song.Languages)
+			return song.Languages
 		}
 	}
-	return ""
+	return nil
 }
 
-func (s *Store) romanizationLanguage(doc *model.LyricsDocument) string {
-	return romanizationLanguage(doc, s.CurrentSong.Peek(), s.Songs.Peek())
+func (s *Store) romanizationLanguages(doc *model.LyricsDocument) []string {
+	return romanizationLanguages(doc, s.CurrentSong.Peek(), s.Songs.Peek())
 }
 
 func (s *Store) watchedLyricsLanguage() string {
@@ -41,7 +42,7 @@ func (s *Store) watchedLyricsLanguage() string {
 	if doc == nil {
 		return ""
 	}
-	return romanizationLanguage(doc, s.CurrentSong.Get(), s.Songs.Get())
+	return strings.Join(romanizationLanguages(doc, s.CurrentSong.Get(), s.Songs.Get()), ",")
 }
 
 // MaybeGenerateRomanization mirrors main's romanizeCurrentLyrics: with the
@@ -60,7 +61,7 @@ func (s *Store) MaybeGenerateRomanization() {
 		return
 	}
 	engine := s.services().Romanizer
-	language := s.romanizationLanguage(doc)
+	languages := s.romanizationLanguages(doc)
 	texts := make([]string, len(doc.Lines))
 	for i, line := range doc.Lines {
 		texts[i] = line.Text
@@ -70,7 +71,7 @@ func (s *Store) MaybeGenerateRomanization() {
 	sequence := s.romanSeq
 	s.romanMu.Unlock()
 	go func() {
-		generated, err := engine.RomanizeLines(texts, language)
+		generated, err := songlang.Romanize(engine, texts, languages)
 		if err != nil || len(generated) != len(texts) {
 			return
 		}

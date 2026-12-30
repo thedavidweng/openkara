@@ -3,9 +3,7 @@ package library
 import (
 	"bytes"
 	"context"
-	"errors"
 	"io"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -37,29 +35,28 @@ func tagLanguages(md tag.Metadata) []string {
 }
 
 // readTagLanguages is separate from readMetadata, which decodes audio to find
-// the duration and is too slow for a whole library.
-func readTagLanguages(root *Root, song string) ([]string, error) {
+// the duration and is too slow for a whole library. An unopened file can be
+// readable later: a remote library may not have it on this computer yet.
+func readTagLanguages(root *Root, song string) (languages []string, opened bool) {
 	path := root.Resolve(song)
-	var r io.ReadSeeker
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, false
+	}
+	defer f.Close()
+	var r io.ReadSeeker = f
 	if strings.EqualFold(filepath.Ext(path), ".zip") {
 		asset, err := inspectMediaGZip(path)
 		if err != nil {
-			return nil, err
+			return nil, true
 		}
 		r = bytes.NewReader(asset.audio)
-	} else {
-		f, err := os.Open(path)
-		if err != nil {
-			return nil, err
-		}
-		defer f.Close()
-		r = f
 	}
 	md, err := tag.ReadFrom(r)
 	if err != nil {
-		return nil, err
+		return nil, true
 	}
-	return tagLanguages(md), nil
+	return tagLanguages(md), true
 }
 
 // ScanLanguages finds the languages of songs that are new or have new lyrics.
@@ -89,10 +86,9 @@ func (s *Service) ScanLanguages(ctx context.Context) (changed bool, err error) {
 			after = scan.Hash
 			var fromTag []string
 			if !scan.TagRead {
-				found, err := readTagLanguages(root, scan.FilePath)
-				// The file of a remote library may not be on this computer yet.
-				scan.TagRead = !errors.Is(err, fs.ErrNotExist)
-				fromTag = append([]string{}, found...)
+				if fromTag, scan.TagRead = readTagLanguages(root, scan.FilePath); fromTag == nil {
+					fromTag = []string{}
+				}
 			}
 			if !scan.TagRead && !scan.NewLyrics {
 				continue

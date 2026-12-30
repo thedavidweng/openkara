@@ -22,7 +22,7 @@ Created by `001_init.sql`.
 | `artwork_preview_path` | `TEXT`    |             |
 | `language`             | `TEXT`    | Kept for older versions; see `song_languages` |
 | `language_tag_read`    | `INTEGER` | NOT NULL, default 0; 1 after the file tag was read |
-| `language_lyrics_at`   | `INTEGER` | `lyrics.fetched_at` of the lyrics that were read |
+| `language_lyrics`      | `TEXT`    | `lyrics.fetched_at` and the length of the lyrics that were read |
 
 ## `song_languages`
 
