@@ -135,7 +135,7 @@ export default {
   storeTest() { openkara.storage.set('k','v'); return {value: openkara.storage.get('k'), keys: openkara.storage.keys()}; },
   fetchTest() { return openkara.request({url: params0, responseType:'json'}); },
   'session.restore'(params) { if (!params.credentials || params.credentials.opaque_session !== 'fixture-verified') throw new Error('expired'); return {state:'signed_in',account:{id:'a',display_name:'Alice'}}; },
-  'auth.start'(params) { return {challenge:'c1', expires_at:new Date(Date.now()+10000).toISOString(), poll_after_ms:1, presentation:{kind:'qr',content:'approve-me',text:'scan',verification_uri:'https://service.example/connect'}}; },
+  'auth.start'(params) { return {challenge:'c1', expires_at:new Date(Date.now()+10000).toISOString(), poll_after_ms:1, presentation:{kind:'qr',content:'http://127.0.0.1/connect?code=1',text:'scan',verification_uri:'http://127.0.0.1/connect'}}; },
   'auth.poll'(params) { return {state:'complete', session:{state:'signed_in',account:{id:'a',display_name:'Alice'}}, credentials:{token:'secret'}}; },
   'auth.cancel'(params) { return {state:'cancelled'}; },
   'auth.sign_out'(params) { openkara.storage.remove('k'); return {state:'signed_out',account:null}; }
@@ -208,7 +208,7 @@ func TestSignInFlowAndSourceListing(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if challenge.Kind != model.SignInChallengeQR || challenge.Content != "approve-me" || challenge.VerificationURI != "https://service.example/connect" {
+	if challenge.Kind != model.SignInChallengeQR || challenge.Content != "http://127.0.0.1/connect?code=1" || challenge.VerificationURI != "http://127.0.0.1/connect" {
 		t.Fatalf("bad challenge %+v", challenge)
 	}
 	poll, err := h.PollSignIn(ctx, "fixture", challenge.Challenge)
@@ -2143,6 +2143,173 @@ func TestInstallAndUpdateValidateManifestOriginsAndCapabilities(t *testing.T) {
 		}
 		if err := h.InstallSource(ctx, "org.test.reg", "org.test.cached", "1.0.0", nil); err == nil {
 			t.Fatal("InstallSource accepted cached packageDir against stricter registry declarations")
+		}
+	})
+}
+
+func TestBeginSignInValidatesBrowserURLs(t *testing.T) {
+	installCustom := func(t *testing.T, manifest model.SourceManifest, presentationJSON string, allowLoopback bool) *Host {
+		t.Helper()
+		source := fmt.Sprintf(`
+export default {
+  describe() { return {protocol:{major:2,minor:0}, source_id:%q, package_id:%q, package_version:%q, session:{state:'signed_out', account:null}}; },
+  'auth.start'() { return {challenge:'c1', expires_at:new Date(Date.now()+10000).toISOString(), poll_after_ms:100, presentation:%s}; }
+}`, manifest.SourceID, manifest.PackageID, manifest.Version, presentationJSON)
+		pkg := makePackage(t, manifest, source)
+		sum := sha512.Sum512(pkg)
+		mux := http.NewServeMux()
+		mux.HandleFunc("/package.tgz", func(w http.ResponseWriter, r *http.Request) {
+			_, _ = w.Write(pkg)
+		})
+		mux.HandleFunc("/registry.json", func(w http.ResponseWriter, r *http.Request) {
+			base := "http://" + r.Host
+			doc := map[string]any{
+				"format_version": 1,
+				"registry_id":    "org.test.signin",
+				"display_name":   "Test Sign-In Registry",
+				"homepage":       "https://example.org",
+				"packages": []any{map[string]any{
+					"package_id":  manifest.PackageID,
+					"source_id":   manifest.SourceID,
+					"name":        manifest.Name,
+					"description": manifest.Description,
+					"license":     manifest.License,
+					"versions": []any{map[string]any{
+						"version":              manifest.Version,
+						"protocol_majors":      []int{2},
+						"minimum_host_version": manifest.MinimumHostVersion,
+						"size":                 len(pkg),
+						"integrity":            "sha512-" + base64.StdEncoding.EncodeToString(sum[:]),
+						"urls":                 []string{base + "/package.tgz"},
+						"resource_origins":     manifest.ResourceOrigins,
+						"media_origins":        manifest.MediaOrigins,
+						"capabilities":         manifest.Capabilities,
+					}},
+				}},
+			}
+			w.Header().Set("content-type", "application/json")
+			_ = json.NewEncoder(w).Encode(doc)
+		})
+		srv := httptest.NewServer(mux)
+		t.Cleanup(srv.Close)
+
+		h := newTestHost(t)
+		ctx := context.Background()
+		if _, err := h.AddRegistry(ctx, srv.URL+"/registry.json"); err != nil {
+			t.Fatal(err)
+		}
+		if err := h.InstallSource(ctx, "org.test.signin", manifest.PackageID, "", nil); err != nil {
+			t.Fatal(err)
+		}
+		if err := h.SetSourceEnabled(ctx, manifest.SourceID, true); err != nil {
+			t.Fatal(err)
+		}
+		if !allowLoopback {
+			h.mu.Lock()
+			h.loopback = false
+			h.mu.Unlock()
+		}
+		return h
+	}
+
+	ctx := context.Background()
+
+	t.Run("rejects off-origin content", func(t *testing.T) {
+		manifest := testManifest("fixture", "https://allowed.example.test")
+		h := installCustom(t, manifest, `{kind:'qr',content:'https://untrusted.example.invalid/signin',text:'scan',verification_uri:'https://allowed.example.test/connect'}`, false)
+		if challenge, err := h.BeginSignIn(ctx, "fixture"); err == nil {
+			t.Fatalf("expected off-origin content to fail, got challenge %+v", challenge)
+		}
+	})
+
+	t.Run("rejects off-origin verification_uri", func(t *testing.T) {
+		manifest := testManifest("fixture", "https://allowed.example.test")
+		h := installCustom(t, manifest, `{kind:'qr',content:'https://allowed.example.test/signin',text:'scan',verification_uri:'https://untrusted.example.invalid/connect'}`, false)
+		if challenge, err := h.BeginSignIn(ctx, "fixture"); err == nil {
+			t.Fatalf("expected off-origin verification_uri to fail, got challenge %+v", challenge)
+		}
+	})
+
+	t.Run("rejects userinfo in content", func(t *testing.T) {
+		manifest := testManifest("fixture", "https://allowed.example.test")
+		h := installCustom(t, manifest, `{kind:'qr',content:'https://user:pass@allowed.example.test/signin',text:'scan',verification_uri:'https://allowed.example.test/connect'}`, false)
+		if challenge, err := h.BeginSignIn(ctx, "fixture"); err == nil {
+			t.Fatalf("expected userinfo content to fail, got challenge %+v", challenge)
+		}
+	})
+
+	t.Run("rejects userinfo in verification_uri", func(t *testing.T) {
+		manifest := testManifest("fixture", "https://allowed.example.test")
+		h := installCustom(t, manifest, `{kind:'qr',content:'https://allowed.example.test/signin',text:'scan',verification_uri:'https://user@allowed.example.test/connect'}`, false)
+		if challenge, err := h.BeginSignIn(ctx, "fixture"); err == nil {
+			t.Fatalf("expected userinfo verification_uri to fail, got challenge %+v", challenge)
+		}
+	})
+
+	t.Run("rejects non-HTTPS URLs", func(t *testing.T) {
+		manifest := testManifest("fixture", "https://allowed.example.test")
+		h := installCustom(t, manifest, `{kind:'qr',content:'http://allowed.example.test/signin',text:'scan',verification_uri:'https://allowed.example.test/connect'}`, false)
+		if challenge, err := h.BeginSignIn(ctx, "fixture"); err == nil {
+			t.Fatalf("expected http content to fail, got challenge %+v", challenge)
+		}
+	})
+
+	t.Run("rejects non-public host when loopback is disabled", func(t *testing.T) {
+		manifest := testManifest("fixture", "https://127.0.0.1")
+		h := installCustom(t, manifest, `{kind:'qr',content:'https://127.0.0.1/signin',text:'scan',verification_uri:'https://127.0.0.1/connect'}`, false)
+		if challenge, err := h.BeginSignIn(ctx, "fixture"); err == nil {
+			t.Fatalf("expected loopback host to fail when loopback disabled, got challenge %+v", challenge)
+		}
+	})
+
+	t.Run("rejects verification_uri on non-QR challenges", func(t *testing.T) {
+		manifest := testManifest("fixture", "https://allowed.example.test")
+		for _, kind := range []string{"text", "web"} {
+			h := installCustom(t, manifest, fmt.Sprintf(`{kind:%q,content:'https://allowed.example.test/signin',text:'open',verification_uri:'https://allowed.example.test/connect'}`, kind), false)
+			if challenge, err := h.BeginSignIn(ctx, "fixture"); err == nil {
+				t.Fatalf("expected kind=%q with verification_uri to fail, got challenge %+v", kind, challenge)
+			}
+		}
+	})
+
+	t.Run("allows same-origin QR challenge", func(t *testing.T) {
+		manifest := testManifest("fixture", "https://allowed.example.test")
+		h := installCustom(t, manifest, `{kind:'qr',content:'https://allowed.example.test/connect?code=ABCD',text:'scan',verification_uri:'https://allowed.example.test/connect'}`, false)
+		challenge, err := h.BeginSignIn(ctx, "fixture")
+		if err != nil {
+			t.Fatalf("expected same-origin QR challenge to succeed: %v", err)
+		}
+		if challenge.Content != "https://allowed.example.test/connect?code=ABCD" || challenge.VerificationURI != "https://allowed.example.test/connect" {
+			t.Fatalf("unexpected challenge: %+v", challenge)
+		}
+	})
+
+	t.Run("allows navigation_origins declared under authentication", func(t *testing.T) {
+		manifest := testManifest("fixture", "https://api.example.test")
+		manifest.Authentication = map[string]any{
+			"flow":               "plugin",
+			"presentations":      []string{"qr"},
+			"navigation_origins": []string{"https://auth.example.test"},
+		}
+		h := installCustom(t, manifest, `{kind:'qr',content:'https://auth.example.test/connect?code=ABCD',text:'scan',verification_uri:'https://auth.example.test/connect'}`, false)
+		challenge, err := h.BeginSignIn(ctx, "fixture")
+		if err != nil {
+			t.Fatalf("expected navigation_origins QR challenge to succeed: %v", err)
+		}
+		if challenge.Content != "https://auth.example.test/connect?code=ABCD" {
+			t.Fatalf("unexpected challenge: %+v", challenge)
+		}
+	})
+
+	t.Run("allows opaque QR content without verification_uri", func(t *testing.T) {
+		manifest := testManifest("fixture", "https://allowed.example.test")
+		h := installCustom(t, manifest, `{kind:'qr',content:'opaque-qr-token',text:'scan in app'}`, false)
+		challenge, err := h.BeginSignIn(ctx, "fixture")
+		if err != nil {
+			t.Fatalf("expected opaque QR challenge without verification_uri to succeed: %v", err)
+		}
+		if challenge.Content != "opaque-qr-token" || challenge.VerificationURI != "" {
+			t.Fatalf("unexpected challenge: %+v", challenge)
 		}
 	})
 }
