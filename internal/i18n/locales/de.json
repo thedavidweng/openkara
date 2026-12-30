@@ -985,6 +985,7 @@
       "position": "{{name}}, {{position}} von {{total}}",
       "moveUp": "{{name}} nach oben",
       "moveDown": "{{name}} nach unten",
+      "getKey": "API-Schlüssel anfordern",
       "addKey": "API-Schlüssel hinzufügen…",
       "changeKey": "API-Schlüssel ändern…",
       "removeKey": "API-Schlüssel entfernen",

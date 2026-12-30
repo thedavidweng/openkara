@@ -955,6 +955,7 @@
       "position": "{{name}}, {{position}} of {{total}}",
       "moveUp": "Move {{name}} up",
       "moveDown": "Move {{name}} down",
+      "getKey": "Get an API key",
       "addKey": "Add API Key…",
       "changeKey": "Change API Key…",
       "removeKey": "Remove API Key",

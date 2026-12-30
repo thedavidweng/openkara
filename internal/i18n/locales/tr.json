@@ -985,6 +985,7 @@
       "position": "{{name}}, {{position}}/{{total}}",
       "moveUp": "{{name}} yukarı taşı",
       "moveDown": "{{name}} aşağı taşı",
+      "getKey": "API anahtarı al",
       "addKey": "API Anahtarı Ekle…",
       "changeKey": "API Anahtarını Değiştir…",
       "removeKey": "API Anahtarını Kaldır",

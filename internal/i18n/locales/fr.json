@@ -987,6 +987,7 @@
       "position": "{{name}}, {{position}} sur {{total}}",
       "moveUp": "Monter {{name}}",
       "moveDown": "Descendre {{name}}",
+      "getKey": "Obtenir une clé API",
       "addKey": "Ajouter une clé API…",
       "changeKey": "Modifier la clé API…",
       "removeKey": "Supprimer la clé API",

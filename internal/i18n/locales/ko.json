@@ -983,6 +983,7 @@
       "position": "{{name}}, {{total}}개 중 {{position}}번째",
       "moveUp": "{{name}} 위로 이동",
       "moveDown": "{{name}} 아래로 이동",
+      "getKey": "API 키 받기",
       "addKey": "API 키 추가…",
       "changeKey": "API 키 변경…",
       "removeKey": "API 키 제거",

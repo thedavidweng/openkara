@@ -983,6 +983,7 @@
       "position": "{{name}}, {{position}} dari {{total}}",
       "moveUp": "Naikkan {{name}}",
       "moveDown": "Turunkan {{name}}",
+      "getKey": "Dapatkan kunci API",
       "addKey": "Tambahkan Kunci API…",
       "changeKey": "Ubah Kunci API…",
       "removeKey": "Hapus Kunci API",

@@ -21,6 +21,8 @@ var lyricsSourceNames = map[string]string{
 	lyrics.SourceAMLL: "AMLL", lyrics.SourceLRCLIB: "LRCLIB", lyrics.SourceMusixmatch: "Musixmatch", lyrics.SourceLrcAPI: "LrcAPI",
 }
 
+const musixmatchKeyURL = "https://developer.musixmatch.com/"
+
 type lyricsSourceList struct {
 	store   *appstate.Store
 	sources *ui.Signal[[]config.LyricsSourcePreference]
@@ -98,6 +100,7 @@ func (l *lyricsSourceList) row(id string) {
 					m.Item(tr(store, "settings.lyricsSources.removeKey")).Danger().OnClick(func() { l.saveKey("", false) })
 				})
 			}, func() {
+				ui.Link(trd(store, "settings.lyricsSources.getKey"), musixmatchKeyURL).Style(style.FontSize(12), style.NoShrink(true))
 				textButton(trd(store, "settings.lyricsSources.addKey"), func() { l.askKey(true) })
 			})
 		}
@@ -163,6 +166,7 @@ func (l *lyricsSourceList) sourcesChanged() {
 func (l *lyricsSourceList) askKey(enable bool) {
 	l.input.Set(&inputRequest{
 		title: tr(l.store, "settings.lyricsSources.keyTitle"), message: tr(l.store, "settings.lyricsSources.keyMessage"),
+		linkLabel: tr(l.store, "settings.lyricsSources.getKey"), linkURL: musixmatchKeyURL,
 		submitLabel: tr(l.store, "common.save"), onSubmit: func(key string) { l.saveKey(key, enable) },
 	})
 }

@@ -983,6 +983,7 @@
       "position": "{{name}} ลำดับที่ {{position}} จาก {{total}}",
       "moveUp": "เลื่อน {{name}} ขึ้น",
       "moveDown": "เลื่อน {{name}} ลง",
+      "getKey": "รับคีย์ API",
       "addKey": "เพิ่มคีย์ API…",
       "changeKey": "เปลี่ยนคีย์ API…",
       "removeKey": "ลบคีย์ API",

@@ -983,6 +983,7 @@
       "position": "{{name}}、{{total}}件中{{position}}番目",
       "moveUp": "{{name}}を上へ移動",
       "moveDown": "{{name}}を下へ移動",
+      "getKey": "APIキーを取得",
       "addKey": "APIキーを追加…",
       "changeKey": "APIキーを変更…",
       "removeKey": "APIキーを削除",

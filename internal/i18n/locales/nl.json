@@ -985,6 +985,7 @@
       "position": "{{name}}, {{position}} van {{total}}",
       "moveUp": "{{name}} omhoog",
       "moveDown": "{{name}} omlaag",
+      "getKey": "API-sleutel aanvragen",
       "addKey": "API-sleutel toevoegen…",
       "changeKey": "API-sleutel wijzigen…",
       "removeKey": "API-sleutel verwijderen",

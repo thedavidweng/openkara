@@ -983,6 +983,7 @@
       "position": "{{name}}，第 {{position}} 項，共 {{total}} 項",
       "moveUp": "上移 {{name}}",
       "moveDown": "下移 {{name}}",
+      "getKey": "取得 API 金鑰",
       "addKey": "新增 API 金鑰…",
       "changeKey": "更改 API 金鑰…",
       "removeKey": "移除 API 金鑰",

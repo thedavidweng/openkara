@@ -983,6 +983,7 @@
       "position": "{{name}}, {{position}} trên {{total}}",
       "moveUp": "Chuyển {{name}} lên",
       "moveDown": "Chuyển {{name}} xuống",
+      "getKey": "Lấy khóa API",
       "addKey": "Thêm khóa API…",
       "changeKey": "Đổi khóa API…",
       "removeKey": "Xóa khóa API",

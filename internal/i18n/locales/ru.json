@@ -989,6 +989,7 @@
       "position": "{{name}}, {{position}} из {{total}}",
       "moveUp": "Переместить {{name}} вверх",
       "moveDown": "Переместить {{name}} вниз",
+      "getKey": "Получить ключ API",
       "addKey": "Добавить ключ API…",
       "changeKey": "Изменить ключ API…",
       "removeKey": "Удалить ключ API",
