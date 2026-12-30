@@ -414,7 +414,7 @@ input[type="range"]::-moz-range-thumb { width: 22px; height: 22px; border: 0; bo
 #seek::-moz-range-thumb { width: 14px; height: 14px; }
 
 /* Sheets */
-.scrim { position: fixed; inset: 0; z-index: 20; background: rgba(0, 0, 0, 0.5); opacity: 0; visibility: hidden; transition: opacity 240ms ease, visibility 0s linear 240ms; }
+.scrim { position: fixed; inset: 0; z-index: 20; background: rgba(0, 0, 0, 0.5); touch-action: none; opacity: 0; visibility: hidden; transition: opacity 240ms ease, visibility 0s linear 240ms; }
 .scrim.open { opacity: 1; visibility: visible; transition: opacity 400ms ease, visibility 0s; }
 .sheet {
   position: fixed;
@@ -580,6 +580,48 @@ body.focus.faded .focus-chrome:focus-visible { opacity: 1; pointer-events: auto;
   .turn-row { margin-top: 8px; padding: 10px 2px; }
   .sheet .slider { margin-top: 2px; }
   .stepper-row { margin-top: 4px; padding-top: 4px; }
+}
+
+@media (max-height: 480px) {
+  html, body {
+    height: auto;
+    overflow-y: auto;
+    overflow-x: hidden;
+    overscroll-behavior: auto;
+  }
+  html.sheet-open, html.sheet-open body {
+    overflow: hidden;
+  }
+  #shell, .connect {
+    height: auto;
+    min-height: 100vh;
+    min-height: 100dvh;
+  }
+  .connect { overflow: visible; }
+  main, .panel, .mic-panel, .list, .lyrics {
+    flex: 1 0 auto;
+    overflow: visible;
+  }
+  .preparing {
+    flex: 0 0 auto;
+    max-height: none;
+    overflow: visible;
+  }
+  .preparing .list {
+    flex: 0 0 auto;
+    overflow: visible;
+  }
+  .lyrics, body.focus .lyrics {
+    -webkit-mask-image: none;
+    mask-image: none;
+  }
+  .lyrics {
+    padding-top: 12px;
+    padding-bottom: 12px;
+  }
+  .lyrics::before, .lyrics::after { display: none; }
+  body.focus .lyrics { padding: 16px 60px 12px 20px; }
+  body.focus #focus-exit { position: fixed; }
 }
 
 @media (prefers-reduced-motion: reduce) {
