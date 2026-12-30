@@ -121,7 +121,7 @@ export function startDemo({
   );
   const listeners = new AbortController();
   const { signal } = listeners;
-  const updateMirror = mirrorApp(mirror, (seq, id, action) =>
+  const access = mirrorApp(mirror, (seq, id, action) =>
     worker.postMessage({ type: "act", seq, id, action }),
   );
 
@@ -129,6 +129,7 @@ export function startDemo({
     listeners.abort();
     resize.disconnect();
     worker.terminate();
+    delete stage.dataset.mirrorFocus;
     app.remove();
     keyboard.remove();
     mirror.remove();
@@ -160,7 +161,7 @@ export function startDemo({
         app.style.cursor = data.cursor;
         break;
       case "tree":
-        updateMirror(data.tree, data.seq);
+        access.update(data.tree, data.seq);
         break;
       case "windows":
         canvases[1].hidden = data.count < 2;
@@ -285,6 +286,7 @@ export function startDemo({
     stage.addEventListener(
       "focusin",
       (event) => {
+        if (event.target === mirror) stage.dataset.mirrorFocus = "";
         if (within(event.target) && !within(event.relatedTarget))
           send("textarea", "focus");
       },
@@ -293,6 +295,7 @@ export function startDemo({
     stage.addEventListener(
       "focusout",
       (event) => {
+        if (event.target === mirror) delete stage.dataset.mirrorFocus;
         if (within(event.target) && !within(event.relatedTarget))
           send("textarea", "blur");
       },
@@ -362,7 +365,7 @@ export function startDemo({
   return {
     setPlaying: (playing) =>
       worker.postMessage({ type: playing ? "play" : "pause" }),
-    focus: () => mirror.focus({ preventScroll: true }),
+    focus: access.focus,
     stop,
   };
 }
