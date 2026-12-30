@@ -9,7 +9,7 @@
 3. `set_lyrics_font_step(step: i8) -> AppSettings`
 4. `save_manual_lyrics(song_id: String, text: String) -> LyricsPayload`
 5. 选择规则：逐字 > 逐行 > 纯文本；级别相同时依次为手动歌词、embedded、sidecar、在线来源（按用户设置的顺序，默认 `Streaming Source -> AMLL -> LRCLIB -> Musixmatch -> LrcApi`）。见 [ADR 0065](../../adr/0065-choose-lyrics-by-timing-level-and-keep-every-result.md)
-6. 同名 sidecar 支持 `.ttml`、`.lys`、`.lrc`；每个文件必须能解析出至少一行歌词，否则忽略。sidecar 和手动导入的歌词文件依次按 BOM、UTF-8、GBK 解码；内嵌歌词会修复以 ISO-8859-1 存储的 GBK 和 UTF-8
+6. 同名 sidecar 级别相同时依次取 `.ttml`、`.lys`、`.lrc`；每个文件必须能解析出至少一行歌词，否则忽略。sidecar 和手动导入的歌词文件依次按 BOM、UTF-8、GBK 解码；内嵌歌词会修复以 ISO-8859-1 存储的 GBK 和 UTF-8
 7. SQLite `lyrics` 表保存当前使用的歌词和 `offset_ms`；`lyrics_candidates` 表保存每个来源的结果
 8. 对同一首歌重复调用 `fetch_lyrics` 时，优先命中 SQLite cache，不重复发起 HTTP 请求
 9. 歌词字号是全局显示偏好，不写入 `lyrics` 表；它走 `AppSettings.lyrics_font_step`
@@ -78,7 +78,7 @@
    - LRCLIB `GET /api/get`；依次使用 `lyricsfile` 的逐字数据、`syncedLyrics`、`plainLyrics`
    - Musixmatch 官方 API：`matcher.track.get`，再按曲目标记取 `track.richsync.get`、`track.subtitle.get`、`track.lyrics.get`。没有 API key 时不发请求；套餐不含某一级别（403）时降到下一级；截断的免费版歌词视为缺失
    - LrcApi `GET /jsonapi`；`lrc` 和 `lrc_ttml` 中取级别更高的一份
-5. 得到第一份可用结果后，短暂等待可能更好的来源；仍未返回的来源交给后台升级。Lyricsfile 和 richsync 在存储前转换为 TTML
+5. 得到第一份可用结果后，短暂等待可能更好的来源；已得到逐字歌词时，不再等仍未返回的来源；否则由后台升级继续查找更高级别的歌词。Lyricsfile 和 richsync 在存储前转换为 TTML
 6. 一旦抓到歌词，后端会先解析成 `Vec<LyricLine>`，再把原始歌词文本、来源和 `offset_ms = offset_ms_for_raw(raw)` 写入 SQLite（LRC `[offset:]`，可选 TTML 声明 offset，否则 0）。命令返回值从 cache 行重建，因此 payload 的 `offset_ms` 与磁盘一致。
 7. 在线 provider 的请求失败不会被当作确定缺失；后端会继续尝试后续 provider，并且不会写入 negative cache。已安装并声明 `lyrics`、但被禁用或没有可运行 release 的 Streaming Source 按请求失败处理
 8. 如果所有来源都 miss，命令仍然成功返回；只是 `lines = []`、`source = null`
@@ -107,7 +107,7 @@
 ### 切换来源
 
 1. `SourceOptions(song_id)` 返回已保存的各来源及其级别，最佳的在前，并标出当前来源和是否为自动选择
-2. `RefreshSourceOptions(song_id)` 重新请求所有来源后返回同样的列表，附带请求失败的来源；它不改变当前歌词
+2. `RefreshSourceOptions(song_id)` 重新请求所有来源后返回同样的列表，附带请求失败的来源；只有当前来源自己有了级别更高的歌词时，才更新当前歌词
 3. `UseSource(song_id, source)` 使用该来源并设置 `pinned`；`source` 为空时恢复自动选择。每个来源各自保留 `offset_ms`
 
 Probe-fresh upgrade is `NotApplicable`: persist unchanged, no publish. Command still returns the current cache row.

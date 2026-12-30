@@ -273,17 +273,24 @@ func TestMusixmatchStatusErrors(t *testing.T) {
 }
 
 func TestMusixmatchRequestErrorDoesNotLeakKey(t *testing.T) {
-	key := "secret-key"
-	client := NewMusixmatchClient("http://musixmatch.test", func() string { return key })
-	client.HTTP = musixmatchDoerFunc(func(req *http.Request) (*http.Response, error) {
-		return nil, &url.Error{Op: "Get", URL: req.URL.String(), Err: errors.New("dial failed")}
-	})
-	_, err := client.FetchByTrack(context.Background(), musixmatchLookupQuery())
-	if err == nil {
-		t.Fatal("expected request error")
-	}
-	if strings.Contains(err.Error(), key) || strings.Contains(err.Error(), "apikey=") {
-		t.Fatalf("error leaks the API key: %v", err)
+	const key = "secret key"
+	for name, fail := range map[string]func(requestURL string) error{
+		"URL in the wrapper": func(u string) error { return &url.Error{Op: "Get", URL: u, Err: errors.New("dial failed")} },
+		"URL in the cause":   func(u string) error { return &url.Error{Op: "Get", URL: u, Err: errors.New("proxy refused " + u)} },
+		"plain error":        func(u string) error { return errors.New("proxy refused " + u) },
+		"escaped key only":   func(string) error { return errors.New("proxy refused " + url.QueryEscape(key)) },
+	} {
+		client := NewMusixmatchClient("http://musixmatch.test", func() string { return key })
+		client.HTTP = musixmatchDoerFunc(func(req *http.Request) (*http.Response, error) { return nil, fail(req.URL.String()) })
+		_, err := client.FetchByTrack(context.Background(), musixmatchLookupQuery())
+		if err == nil {
+			t.Fatalf("%s: expected request error", name)
+		}
+		for _, secret := range []string{key, url.QueryEscape(key), "apikey="} {
+			if strings.Contains(err.Error(), secret) {
+				t.Errorf("%s: error leaks the API key: %v", name, err)
+			}
+		}
 	}
 }
 

@@ -219,11 +219,66 @@ func TestSidecarLyricsGiveWayToWordTimedOnly(t *testing.T) {
 	if source, _ := mustLyrics(t, service); source != model.LyricsSourceSidecar {
 		t.Fatalf("line-timed online lyrics replaced the sidecar file: %s", source)
 	}
+	// A library from before the candidate table has no row for the file.
+	if err := service.SetOffset(context.Background(), "song", 750); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.DB().Exec(`DELETE FROM lyrics_candidates`); err != nil {
+		t.Fatal(err)
+	}
 	f.set(func() { f.lrclib = map[string]string{"lyricsfile": testLyricsfile} })
 	if err := service.SourcesChanged(context.Background()); err != nil {
 		t.Fatal(err)
 	}
 	waitForLyrics(t, service, model.LyricsSourceLRCLib)
+	waitForUpgrades(service)
+	if doc, err := service.UseSource(context.Background(), "song", model.LyricsSourceSidecar); err != nil || doc.OffsetMS != 750 {
+		t.Fatalf("sidecar after the upgrade: offset=%d err=%v", doc.OffsetMS, err)
+	}
+}
+
+func TestChosenSourceGetsItsOwnFinerLyrics(t *testing.T) {
+	ctx := context.Background()
+	f := newFakeSources(t)
+	f.lrclib = map[string]string{"syncedLyrics": "[00:01.00]line"}
+	service := f.service(t, "")
+	mustLyrics(t, service)
+	if _, err := service.UseSource(ctx, "song", model.LyricsSourceLRCLib); err != nil {
+		t.Fatal(err)
+	}
+	f.set(func() { f.lrclib = map[string]string{"lyricsfile": testLyricsfile} })
+	options, err := service.RefreshSourceOptions(ctx, "song")
+	if err != nil || options.Automatic || len(options.Options) != 1 || options.Options[0].Timing != model.LyricsTimingWord {
+		t.Fatalf("options = %+v err=%v", options, err)
+	}
+	if source, timing := mustLyrics(t, service); source != model.LyricsSourceLRCLib || timing != model.LyricsTimingWord {
+		t.Fatalf("lyrics in use = %s %s", source, timing)
+	}
+}
+
+func TestLookupKeepsLyricsWrittenWhileItRan(t *testing.T) {
+	ctx := context.Background()
+	f := newFakeSources(t)
+	service := f.service(t, "")
+	service.providers = providers{track: trackFunc(func(ctx context.Context) (string, bool, error) {
+		return "[00:01.00]online", true, service.Save(ctx, "song", "[00:01.00]mine")
+	})}
+	doc, err := service.Lyrics(ctx, "song", nil)
+	if err != nil || !strings.Contains(doc.RawLRC, "mine") {
+		t.Fatalf("lyrics = %q err=%v", doc.RawLRC, err)
+	}
+}
+
+type trackFunc func(context.Context) (string, bool, error)
+
+func (trackFunc) SourceID() string                                  { return "test" }
+func (f trackFunc) Fetch(ctx context.Context) (string, bool, error) { return f(ctx) }
+
+func TestSidecarFormatsKeepTheirOrder(t *testing.T) {
+	found := []timedLyrics{{source: model.LyricsSourceSidecar}, {source: model.LyricsSourceSidecarLYS}, {source: model.LyricsSourceSidecarTTML}}
+	if best := bestLyrics(found, nil); best.source != model.LyricsSourceSidecarTTML {
+		t.Fatalf("best = %s", best.source)
+	}
 }
 
 func TestUserChoosesSource(t *testing.T) {

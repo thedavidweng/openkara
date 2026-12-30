@@ -330,13 +330,13 @@ func (s *Service) storeEntry(ctx context.Context, entry cache.LyricsCacheEntry) 
 	if err != nil {
 		return model.LyricsDocument{}, err
 	}
-	if err := s.keepCurrentCandidate(ctx, entry.SongHash); err != nil {
+	if err := s.keepCurrentCandidate(ctx, entry.SongHash, false); err != nil {
 		return model.LyricsDocument{}, err
 	}
 	if err := s.upsertEntry(ctx, entry); err != nil {
 		return model.LyricsDocument{}, err
 	}
-	if err := s.keepCurrentCandidate(ctx, entry.SongHash); err != nil {
+	if err := s.keepCurrentCandidate(ctx, entry.SongHash, true); err != nil {
 		return model.LyricsDocument{}, err
 	}
 	s.setMemCache(entry.SongHash, memLyricsEntry{doc: doc, fetchedAt: entry.FetchedAt, pinned: entry.Pinned, wordTimedCheckedAt: entry.WordTimedCheckedAt})
@@ -396,7 +396,8 @@ func (s *Service) scheduleWordTimedUpgrade(songID string, entry *cachedLyrics) {
 		if err != nil {
 			return
 		}
-		if _, _, err := s.upgradeWordTimed(s.bgCtx, song, entry); err != nil {
+		updated, _, err := s.upgradeWordTimed(s.bgCtx, song, entry)
+		if err != nil || updated != nil && updated.wordTimedCheckedAt == nil {
 			s.mu.Lock()
 			s.retryAfter[songID] = time.Now().Add(time.Hour)
 			s.mu.Unlock()
@@ -427,6 +428,10 @@ func (s *Service) fetchUncached(ctx context.Context, songID string) (model.Lyric
 		return model.LyricsDocument{}, err
 	}
 	s.saveCandidates(ctx, songID, result.found)
+	// The user can choose or write lyrics while the lookup runs.
+	if doc, entry, err := s.currentDocument(ctx, songID); err != nil || entry != nil {
+		return doc, err
+	}
 	if result.best != nil {
 		doc, err := s.storeDocument(ctx, songID, result.best.raw, result.best.source, probeStamp(result))
 		if err == nil && result.unfinished {
@@ -608,7 +613,7 @@ func (s *Service) SetOffset(ctx context.Context, songID string, offsetMS int64) 
 	if affected, _ := result.RowsAffected(); affected == 0 {
 		return fmt.Errorf("lyrics not found: %s", songID)
 	}
-	if err := s.keepCurrentCandidate(ctx, songID); err != nil {
+	if err := s.keepCurrentCandidate(ctx, songID, false); err != nil {
 		return err
 	}
 	s.deleteMemCache(songID)

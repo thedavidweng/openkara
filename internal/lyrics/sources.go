@@ -73,13 +73,17 @@ func sourceRank(source model.LyricsSource, order []string) int {
 		return 0
 	case source == model.LyricsSourceEmbedded:
 		return 1
-	case strings.HasPrefix(string(source), "sidecar"):
+	case source == model.LyricsSourceSidecarTTML:
 		return 2
+	case source == model.LyricsSourceSidecarLYS:
+		return 3
+	case source == model.LyricsSourceSidecar:
+		return 4
 	}
 	if at := slices.Index(order, SourceID(source)); at >= 0 {
-		return 3 + at
+		return 5 + at
 	}
-	return 3 + len(order)
+	return 5 + len(order)
 }
 
 // comparePreference sorts better lyrics first: a finer timing level always

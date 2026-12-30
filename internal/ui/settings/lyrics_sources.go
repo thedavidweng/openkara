@@ -76,7 +76,8 @@ func (l *lyricsSourceList) row(id string) {
 	store, theme, name := l.store, themeOf(l.store), l.name(id)
 	at := func() int { return preferenceIndex(l.shown(), id) }
 	on := ui.NewSignal(l.enabled(id))
-	ui.Watch(func() bool { _ = l.sources.Get(); return l.enabled(id) }, func(value, _ bool) { on.Set(value) })
+	// A failed save sets the old list again, which must also turn the switch back.
+	ui.WatchFunc(func() bool { _ = l.sources.Get(); return l.enabled(id) }, func(value, _ bool) { on.Set(value) }, nil)
 	row := ui.Row().Role(ui.RoleListItem).Label(func() string {
 		return tr(store, "settings.lyricsSources.position", map[string]any{"name": name, "position": at() + 1, "total": len(l.shown())})
 	}).Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(8), style.Padding(4, 0), style.MinHeight(32))

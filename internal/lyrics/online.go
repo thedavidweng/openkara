@@ -128,6 +128,9 @@ func (s *Service) upgradeWordTimed(ctx context.Context, song songRow, entry *cac
 	// Only overwrite if the exact cache entry that triggered this upgrade is
 	// still current. If the user cleared or replaced lyrics while the lookup
 	// was in flight, discard the write and skip publishing an update.
+	if err := s.keepCurrentCandidate(ctx, song.hash, false); err != nil {
+		return nil, nil, err
+	}
 	raw, source := result.best.raw, result.best.source
 	offset, probe := OffsetMSForRaw(raw), probeStamp(result)
 	updated, fetchedAt, err := s.replaceCachedLyrics(ctx, song.hash, entry, raw, source, offset, probe)

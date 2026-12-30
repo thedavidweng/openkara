@@ -22,18 +22,19 @@ func (s *Service) saveCandidates(ctx context.Context, songID string, found []tim
 }
 
 // keepCurrentCandidate copies the lyrics in use, with the user's offset, to
-// their candidate row, so a change of source does not lose them.
-func (s *Service) keepCurrentCandidate(ctx context.Context, songID string) error {
+// their candidate row, so a change of source does not lose them. Unless they
+// were just stored, a row with other text is a newer result and stays.
+func (s *Service) keepCurrentCandidate(ctx context.Context, songID string, justStored bool) error {
 	doc, entry, err := s.currentDocument(ctx, songID)
 	if err != nil || entry == nil || len(doc.Lines) == 0 {
 		return err
 	}
-	if err := s.db.UpsertLyricsCandidate(ctx, cache.LyricsCandidate{
-		SongHash: songID, Source: entry.source, LRC: entry.raw, Timing: string(doc.Timing), FetchedAt: entry.fetchedAt,
-	}); err != nil {
-		return err
+	conflict := `DO UPDATE SET offset_ms=excluded.offset_ms WHERE lrc=excluded.lrc`
+	if justStored {
+		conflict = `DO UPDATE SET lrc=excluded.lrc,timing=excluded.timing,offset_ms=excluded.offset_ms,fetched_at=excluded.fetched_at`
 	}
-	_, err = s.db.ExecContext(ctx, `UPDATE lyrics_candidates SET offset_ms=? WHERE song_hash=? AND source=?`, entry.offsetMS, songID, entry.source)
+	_, err = s.db.ExecContext(ctx, `INSERT INTO lyrics_candidates (song_hash,source,lrc,timing,offset_ms,fetched_at) VALUES (?,?,?,?,?,?) ON CONFLICT(song_hash,source) `+conflict,
+		songID, entry.source, entry.raw, string(doc.Timing), entry.offsetMS, entry.fetchedAt)
 	return err
 }
 
@@ -83,7 +84,7 @@ func (s *Service) SourceOptions(ctx context.Context, songID string) (model.Lyric
 	if err != nil {
 		return model.LyricsOptions{}, err
 	}
-	if err := s.keepCurrentCandidate(ctx, songID); err != nil {
+	if err := s.keepCurrentCandidate(ctx, songID, false); err != nil {
 		return model.LyricsOptions{}, err
 	}
 	stored, err := s.candidates(ctx, songID)
@@ -99,8 +100,8 @@ func (s *Service) SourceOptions(ctx context.Context, songID string) (model.Lyric
 	return out, nil
 }
 
-// RefreshSourceOptions asks every source again and lists the results. It does
-// not change the lyrics in use.
+// RefreshSourceOptions asks every source again and lists the results. The
+// lyrics in use change only when their own source now has a finer timing level.
 func (s *Service) RefreshSourceOptions(ctx context.Context, songID string) (model.LyricsOptions, error) {
 	song, err := s.song(ctx, songID)
 	if err != nil {
@@ -116,15 +117,38 @@ func (s *Service) RefreshSourceOptions(ctx context.Context, songID string) (mode
 		s.saveCandidates(ctx, songID, result.found)
 		failed = result.failed
 	}
+	if err := s.refineCurrent(ctx, songID); err != nil {
+		return model.LyricsOptions{}, err
+	}
 	options, err := s.SourceOptions(ctx, songID)
 	options.Failed = failed
 	return options, err
 }
 
+func (s *Service) refineCurrent(ctx context.Context, songID string) error {
+	doc, entry, err := s.currentDocument(ctx, songID)
+	if err != nil || entry == nil || isManualSource(ipcSource(entry.source)) {
+		return err
+	}
+	stored, err := s.db.LyricsCandidates(ctx, songID)
+	if err != nil {
+		return err
+	}
+	for _, c := range stored {
+		if c.Source == entry.source && model.LyricsTimingKind(c.Timing).Level() > doc.Timing.Level() {
+			_, err := s.storeEntry(ctx, cache.LyricsCacheEntry{
+				SongHash: songID, LRC: c.LRC, Source: c.Source, OffsetMS: c.OffsetMS, FetchedAt: unixNow(), Pinned: entry.pinned,
+			})
+			return err
+		}
+	}
+	return nil
+}
+
 // UseSource puts one source's stored lyrics in use and keeps automatic lookups
 // from replacing them. An empty source returns the choice to OpenKara.
 func (s *Service) UseSource(ctx context.Context, songID string, source model.LyricsSource) (model.LyricsDocument, error) {
-	if err := s.keepCurrentCandidate(ctx, songID); err != nil {
+	if err := s.keepCurrentCandidate(ctx, songID, false); err != nil {
 		return model.LyricsDocument{}, err
 	}
 	stored, err := s.candidates(ctx, songID)
