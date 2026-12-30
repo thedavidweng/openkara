@@ -95,6 +95,13 @@ func wireEvents(store *appstate.Store) {
 		}, windows.LoadYoutubeURL))
 		audioService.SetHooks(audio.Hooks{
 			Position: func(ev model.PlaybackPositionEvent) {
+				store.Dispatch(func() {
+					if !samePlaybackStructure(store.Playback.Peek(), ev.Snapshot) {
+						store.ApplyPlaybackSnapshot(ev.Snapshot)
+					}
+					store.PlaybackPositionMS.Set(ev.MS)
+					store.HandlePlaybackMediaKey(playbackMediaKeyFor(ev.Snapshot, ev.MS), appstate.PlaybackMediaKey{})
+				})
 				if services.CDG != nil {
 					services.CDG.ObservePlayback(ev)
 				}
@@ -104,13 +111,6 @@ func wireEvents(store *appstate.Store) {
 				if services.Catalog != nil {
 					services.Catalog.ObservePlayback(ev)
 				}
-				store.Dispatch(func() {
-					if !samePlaybackStructure(store.Playback.Peek(), ev.Snapshot) {
-						store.ApplyPlaybackSnapshot(ev.Snapshot)
-					}
-					store.PlaybackPositionMS.Set(ev.MS)
-					store.HandlePlaybackMediaKey(playbackMediaKeyFor(ev.Snapshot, ev.MS), appstate.PlaybackMediaKey{})
-				})
 			},
 			State: func(snapshot model.PlaybackSnapshot) {
 				if services.AirPlay != nil {

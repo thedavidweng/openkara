@@ -193,6 +193,13 @@ func (s *phoneServer) handleSourceSearch(w http.ResponseWriter, r *http.Request)
 	s.writeTracks(w, r, source, session, page.Tracks, page.NextCursor)
 }
 
+// guestPlaylistAllowed reports whether a playlist section may be exposed to
+// paired guests. Playlists of the host's own account and unlabeled playlists
+// stay off guest phones.
+func guestPlaylistAllowed(section string) bool {
+	return section != "" && section != "personal"
+}
+
 // handleSourcePlaylists lists what a source opens with. Playlists of the
 // host's own account stay off guest phones, including those a source does not
 // mark as anything else.
@@ -214,7 +221,7 @@ func (s *phoneServer) handleSourcePlaylists(w http.ResponseWriter, r *http.Reque
 	}
 	results := []result{}
 	for _, playlist := range page.Items {
-		if isGuestRequest(r) && (playlist.Section == "" || playlist.Section == "personal") {
+		if isGuestRequest(r) && !guestPlaylistAllowed(playlist.Section) {
 			continue
 		}
 		results = append(results, result{ID: playlist.RemoteID, Name: playlist.Name, Section: playlist.Section, Cover: s.coverFor(r, playlist.CoverURL)})
@@ -238,6 +245,10 @@ func (s *phoneServer) handleSourcePlaylist(w http.ResponseWriter, r *http.Reques
 	page, err := s.catalog.Playlist(r.Context(), source.SourceID, id, cursor)
 	if err != nil {
 		writeError(w, http.StatusBadGateway, "action", err)
+		return
+	}
+	if isGuestRequest(r) && !guestPlaylistAllowed(page.Section) {
+		writeError(w, http.StatusForbidden, "forbidden", nil)
 		return
 	}
 	s.writeTracks(w, r, source, session, page.Tracks, page.NextCursor)

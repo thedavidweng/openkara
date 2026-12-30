@@ -1371,9 +1371,12 @@
     "connect": {
       "body": "무대에 표시된 코드를 입력하세요.",
       "code": "페어링 코드",
+      "connected": "OpenKara에 연결되었습니다.",
       "endedBody": "다시 참여하려면 무대에 표시된 새 코드를 입력하세요.",
       "endedTitle": "이 세션은 종료되었습니다",
+      "incomplete": "연결 코드 4자리를 모두 입력하세요.",
       "scanHint": "코드가 없나요? 카메라로 무대의 QR 코드를 스캔하세요.",
+      "submit": "연결",
       "title": "OpenKara에 연결",
       "tooManyTries_other": "시도 횟수가 너무 많습니다. {{count}}초 후에 다시 시도하세요.",
       "wrongCode": "코드가 맞지 않습니다. 무대의 코드를 확인하고 다시 시도하세요."

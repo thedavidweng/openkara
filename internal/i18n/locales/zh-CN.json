@@ -1371,9 +1371,12 @@
     "connect": {
       "body": "输入舞台上显示的配对码。",
       "code": "配对码",
+      "connected": "已连接到 OpenKara。",
       "endedBody": "要重新加入，请输入舞台上显示的新配对码。",
       "endedTitle": "本次连接已结束",
+      "incomplete": "请输入完整的 4 位配对码。",
       "scanHint": "没有配对码？用相机扫描舞台上的二维码。",
+      "submit": "连接",
       "title": "连接到 OpenKara",
       "tooManyTries_other": "尝试次数过多，请 {{count}} 秒后再试。",
       "wrongCode": "配对码不对。请核对舞台上的配对码后重试。"

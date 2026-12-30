@@ -5,6 +5,18 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [0.34.2](https://github.com/thedavidweng/openkara/compare/v0.34.1...v0.34.2) (2026-12-29)
+
+
+### Bug Fixes
+
+* **phone:** require CSRF header and JSON content type on pairing ([7b477c7](https://github.com/thedavidweng/openkara/commit/7b477c7316ecdc2e85b82a1fde380f8d0585f87b))
+
+
+### Performance
+
+* **shell:** add bounded query view cache with prefix narrowing ([52de06b](https://github.com/thedavidweng/openkara/commit/52de06b0c8992735006c7295b46aec60c77ffbd4))
+
 ## [0.34.1](https://github.com/thedavidweng/openkara/compare/v0.34.0...v0.34.1) (2026-12-29)
 
 

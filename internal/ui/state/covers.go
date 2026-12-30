@@ -21,15 +21,13 @@ type coverCacheKey struct {
 	size model.CoverArtSize
 }
 
-var CoverArtVersion = ui.NewSignal(0)
-
 var decodeCoverBitmapFn = decodeCoverBitmap
 
 var coverCache = struct {
 	sync.Mutex
-	items map[coverCacheKey]*ui.Bitmap
+	items map[coverCacheKey]*ui.Signal[*ui.Bitmap]
 	order []coverCacheKey
-}{items: map[coverCacheKey]*ui.Bitmap{}}
+}{items: map[coverCacheKey]*ui.Signal[*ui.Bitmap]{}}
 
 // CoverWorkerLimit returns the maximum number of concurrent cover decode and
 // ambient blur operations.
@@ -46,19 +44,28 @@ func DoCoverWork[T any](fn func() T) T {
 	return fn()
 }
 
-func (s *Store) storeCoverBitmap(key coverCacheKey, bitmap *ui.Bitmap) {
-	coverCache.Lock()
-	if _, ok := coverCache.items[key]; !ok {
-		coverCache.order = append(coverCache.order, key)
-	}
-	coverCache.items[key] = bitmap
+func evictCoverCacheLocked(keep coverCacheKey) {
 	for len(coverCache.order) > coverCacheLimit {
 		oldest := coverCache.order[0]
 		coverCache.order = slices.Delete(coverCache.order, 0, 1)
+		if oldest == keep {
+			continue
+		}
 		delete(coverCache.items, oldest)
 	}
+}
+
+func (s *Store) storeCoverBitmap(key coverCacheKey, bitmap *ui.Bitmap) {
+	coverCache.Lock()
+	sig, ok := coverCache.items[key]
+	if !ok {
+		sig = ui.NewSignal[*ui.Bitmap](nil)
+		coverCache.order = append(coverCache.order, key)
+		coverCache.items[key] = sig
+	}
+	evictCoverCacheLocked(key)
 	coverCache.Unlock()
-	CoverArtVersion.Set(CoverArtVersion.Peek() + 1)
+	sig.Set(bitmap)
 }
 
 func decodeCoverBitmap(data []byte, size model.CoverArtSize) *ui.Bitmap {
@@ -163,12 +170,14 @@ func (s *Store) CoverBitmap(song *model.Song, size model.CoverArtSize) *ui.Bitma
 	}
 	key := coverCacheKey{hash: song.Hash, size: size}
 	coverCache.Lock()
-	if bitmap, ok := coverCache.items[key]; ok {
+	if sig, ok := coverCache.items[key]; ok {
 		coverCache.Unlock()
-		return bitmap
+		return sig.Get()
 	}
+	sig := ui.NewSignal[*ui.Bitmap](nil)
 	coverCache.order = append(coverCache.order, key)
-	coverCache.items[key] = nil
+	coverCache.items[key] = sig
+	evictCoverCacheLocked(key)
 	coverCache.Unlock()
 	songCopy := *song
 	s.Run("Load cover art", func(ctx context.Context) error {
@@ -182,8 +191,11 @@ func (s *Store) CoverBitmap(song *model.Song, size model.CoverArtSize) *ui.Bitma
 		}
 		s.dispatch(func() {
 			s.storeCoverBitmap(key, bitmap)
+			if sig.Peek() == nil {
+				sig.Set(bitmap)
+			}
 		})
 		return nil
 	})
-	return nil
+	return sig.Get()
 }

@@ -169,6 +169,29 @@ func TestBrowseSearchPlaylistsAndArtwork(t *testing.T) {
 	}
 }
 
+func TestPlaylistPreservesSection(t *testing.T) {
+	service, source, _, mediaServer := catalogFixture(t, mediaHandler())
+	defer mediaServer.Close()
+	ctx := context.Background()
+
+	for _, section := range []string{"personal", "charts", ""} {
+		source.handlers["playlist.tracks"] = func(params any) (any, error) {
+			playlist := map[string]any{"id": "p1", "name": "Playlist"}
+			if section != "" {
+				playlist["section"] = section
+			}
+			return map[string]any{"playlist": playlist, "items": []map[string]any{}, "next_cursor": nil}, nil
+		}
+		detail, err := service.Playlist(ctx, "fixture", "p1", nil)
+		if err != nil {
+			t.Fatalf("section %q: unexpected err: %v", section, err)
+		}
+		if detail.Section != section {
+			t.Fatalf("section %q: got %q, want %q", section, detail.Section, section)
+		}
+	}
+}
+
 func TestImportSuccessAndRefusal(t *testing.T) {
 	service, _, library, mediaServer := catalogFixture(t, mediaHandler())
 	defer mediaServer.Close()

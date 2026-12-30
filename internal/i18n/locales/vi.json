@@ -1371,9 +1371,12 @@
     "connect": {
       "body": "Nhập mã hiển thị trên sân khấu.",
       "code": "Mã ghép nối",
+      "connected": "Đã kết nối với OpenKara.",
       "endedBody": "Để tham gia lại, hãy nhập mã mới hiển thị trên sân khấu.",
       "endedTitle": "Phiên này đã kết thúc",
+      "incomplete": "Nhập đủ 4 chữ số của mã ghép nối.",
       "scanHint": "Không có mã? Hãy quét mã QR trên sân khấu bằng camera.",
+      "submit": "Kết nối",
       "title": "Kết nối với OpenKara",
       "tooManyTries_other": "Thử quá nhiều lần. Hãy thử lại sau {{count}} giây.",
       "wrongCode": "Mã đó không đúng. Hãy kiểm tra mã trên sân khấu và thử lại."

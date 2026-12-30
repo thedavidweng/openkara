@@ -311,6 +311,7 @@ type StreamingPlaylistDetail struct {
 	Creator     *string          `json:"creator"`
 	UpdatedAtMS *uint64          `json:"updated_at_ms"`
 	NextCursor  *string          `json:"next_cursor"`
+	Section     string           `json:"section"`
 }
 
 type PlayableMatchTarget struct {

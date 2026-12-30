@@ -448,6 +448,7 @@ func (s *Service) Close() error {
 		job.run.Lock()
 		job.run.Unlock() // the Lock only waits for the runner to finish
 	}
+	s.flushOfflineSaves()
 	s.libraryDBMu.Lock()
 	defer s.libraryDBMu.Unlock()
 	var result error
