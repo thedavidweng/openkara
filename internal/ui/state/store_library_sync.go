@@ -2,6 +2,7 @@ package state
 
 import (
 	"context"
+	"log"
 
 	"github.com/thedavidweng/openkara/internal/model"
 	"github.com/thedavidweng/openkara/internal/remote"
@@ -71,6 +72,7 @@ func (s *Store) RefreshLibrary() {
 					s.setCurrentSong(*songID)
 				}
 			})
+			s.ScanSongLanguages()
 			return nil
 		}
 		commandErr := commandError(err)
@@ -80,6 +82,37 @@ func (s *Store) RefreshLibrary() {
 			s.LibraryStatus.Set(status)
 		})
 		return err
+	})
+}
+
+// ScanSongLanguages looks in the background for the languages of songs that are
+// new or have new lyrics. A call during a scan makes it run once more.
+func (s *Store) ScanSongLanguages() {
+	library := s.services().Library
+	if library == nil || s.languageScans.Add(1) > 1 {
+		return
+	}
+	s.Run("Find song languages", func(ctx context.Context) error {
+		for {
+			seen := s.languageScans.Load()
+			changed, err := library.ScanLanguages(ctx)
+			if err != nil {
+				log.Printf("openkara: find song languages: %v", err)
+			}
+			if changed {
+				if songs, err := library.ListSongs(ctx); err == nil {
+					s.dispatch(func() {
+						setSlice(s.Songs, songs)
+						if songID := s.Playback.Peek().SongID; songID != nil {
+							s.setCurrentSong(*songID)
+						}
+					})
+				}
+			}
+			if s.languageScans.CompareAndSwap(seen, 0) {
+				return nil
+			}
+		}
 	})
 }
 

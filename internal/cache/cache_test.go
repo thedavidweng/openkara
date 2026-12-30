@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -369,14 +370,71 @@ func TestUpdateSongsFieldsAreAtomic(t *testing.T) {
 	if err != nil || got == nil || !got.Instrumental {
 		t.Fatalf("missing song update was not atomic: %v %#v", err, got)
 	}
-	language := "zh"
-	if _, err := db.UpdateSongsLanguage(ctx, []string{"batch-a", "batch-b"}, &language); err != nil {
+}
+
+func TestMigrationTurnsTheOldLanguageIntoTheUsersChoice(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "library.db")
+	db, err := Open(path)
+	if err != nil {
 		t.Fatal(err)
 	}
-	got, err = db.GetSong(ctx, "batch-b")
-	if err != nil || got == nil || got.Language == nil || *got.Language != language {
-		t.Fatalf("language not updated: %v %#v", err, got)
+	for hash, language := range map[string]any{"a": "cantonese", "b": "ja", "c": nil} {
+		if _, err := db.Exec(`INSERT INTO songs(hash,imported_at,language) VALUES(?,1,?)`, hash, language); err != nil {
+			t.Fatal(err)
+		}
 	}
+	if _, err := db.Exec(`DROP TABLE song_languages; PRAGMA user_version=10`); err != nil {
+		t.Fatal(err)
+	}
+	db.Close()
+	if db, err = Open(path); err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	for hash, want := range map[string][]string{"a": {"yue"}, "b": {"ja"}, "c": nil} {
+		song, err := db.GetSong(ctx, hash)
+		if err != nil || !slices.Equal(song.Languages, want) || song.LanguagesChosen != (want != nil) {
+			t.Fatalf("%s: %v chosen=%v err=%v, want %v", hash, song.Languages, song.LanguagesChosen, err, want)
+		}
+	}
+}
+
+func TestSongLanguagesPreferTheUserThenTheMostExactOrigin(t *testing.T) {
+	ctx := context.Background()
+	db, err := Open(filepath.Join(t.TempDir(), "library.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if err := db.UpsertSong(ctx, &model.Song{Hash: "a"}); err != nil {
+		t.Fatal(err)
+	}
+	check := func(chosen bool, want ...string) {
+		t.Helper()
+		song, err := db.GetSong(ctx, "a")
+		if err != nil || !slices.Equal(song.Languages, want) || song.LanguagesChosen != chosen {
+			t.Fatalf("languages = %v chosen=%v err=%v, want %v", song.Languages, song.LanguagesChosen, err, want)
+		}
+	}
+	for origin, languages := range map[string][]string{LanguagesFromLyrics: {"zh", "en"}, LanguagesFromSource: {"yue"}} {
+		if err := SetSongLanguages(ctx, db, "a", origin, languages); err != nil {
+			t.Fatal(err)
+		}
+	}
+	check(false, "yue", "en")
+	if n, err := db.ChooseSongLanguages(ctx, "a", []string{"ja", "zh"}); err != nil || n != 1 {
+		t.Fatal(n, err)
+	}
+	// Importing the same file again must keep the choice.
+	if err := db.UpsertSong(ctx, &model.Song{Hash: "a"}); err != nil {
+		t.Fatal(err)
+	}
+	check(true, "ja", "zh")
+	if _, err := db.ChooseSongLanguages(ctx, "a", nil); err != nil {
+		t.Fatal(err)
+	}
+	check(false, "yue", "en")
 }
 
 func TestCoverArtMigrationRetriesInterruptedVacuum(t *testing.T) {

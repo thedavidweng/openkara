@@ -20,6 +20,22 @@ Created by `001_init.sql`.
 | `instrumental`         | `INTEGER` |             |
 | `artwork_thumb_path`   | `TEXT`    |             |
 | `artwork_preview_path` | `TEXT`    |             |
+| `language`             | `TEXT`    | Kept for older versions; see `song_languages` |
+| `language_tag_read`    | `INTEGER` | NOT NULL, default 0; 1 after the file tag was read |
+| `language_lyrics_at`   | `INTEGER` | `lyrics.fetched_at` of the lyrics that were read |
+
+## `song_languages`
+
+Added by schema version 11. One row for each language that an origin gives a song.
+
+| Column      | Type      | Notes                                            |
+| ----------- | --------- | ------------------------------------------------ |
+| `song_hash` | `TEXT`    | FK → songs(hash), ON DELETE CASCADE              |
+| `origin`    | `TEXT`    | NOT NULL; `user`, `source`, `tag`, or `lyrics`   |
+| `language`  | `TEXT`    | NOT NULL; BCP 47 base code                       |
+| `position`  | `INTEGER` | NOT NULL; order within the origin                |
+
+Primary key: (`song_hash`, `origin`, `language`).
 
 ## `stems`
 

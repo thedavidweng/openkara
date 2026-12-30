@@ -8,6 +8,7 @@ import (
 
 	"github.com/thedavidweng/openkara/internal/audio"
 	"github.com/thedavidweng/openkara/internal/model"
+	"github.com/thedavidweng/openkara/internal/songlang"
 )
 
 type libraryBackend interface {
@@ -235,7 +236,7 @@ func (b *appBackend) Lyrics(ctx context.Context, songID string) (model.LyricsDoc
 	}
 	language := ""
 	if song, err := b.library.GetSong(ctx, songID); err == nil && song != nil {
-		language = strings.TrimSpace(optionalString(song.Language))
+		language = songlang.Romanizer(song.Languages)
 	}
 	document.Lines = b.romans.fill(document.Lines, language)
 	return document, nil

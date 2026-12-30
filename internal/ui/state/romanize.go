@@ -2,10 +2,10 @@ package state
 
 import (
 	"slices"
-	"strings"
 
 	lyricsengine "github.com/thedavidweng/openkara/internal/lyrics"
 	"github.com/thedavidweng/openkara/internal/model"
+	"github.com/thedavidweng/openkara/internal/songlang"
 )
 
 // RomanizationResult is the generated overlay for the current lyrics
@@ -21,12 +21,12 @@ func lineRomanSupplied(line model.LyricLine) bool {
 }
 
 func romanizationLanguage(doc *model.LyricsDocument, current *model.Song, songs []model.Song) string {
-	if current != nil && current.Hash == doc.SongID && current.Language != nil {
-		return strings.TrimSpace(*current.Language)
+	if current != nil && current.Hash == doc.SongID && len(current.Languages) > 0 {
+		return songlang.Romanizer(current.Languages)
 	}
 	for _, song := range songs {
-		if song.Hash == doc.SongID && song.Language != nil {
-			return strings.TrimSpace(*song.Language)
+		if song.Hash == doc.SongID {
+			return songlang.Romanizer(song.Languages)
 		}
 	}
 	return ""

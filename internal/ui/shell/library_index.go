@@ -19,7 +19,7 @@ type songMetadataFingerprint struct {
 	AudioSourceKind    model.AudioSourceKind
 	CdgPath            string
 	MediaGContainer    model.MediaGContainer
-	Language           string
+	Languages          string
 	Title              string
 	Artist             string
 	Album              string
@@ -36,7 +36,7 @@ const (
 	songFingerprintCdgPathSet
 	songFingerprintMediaGContainerSet
 	songFingerprintInstrumental
-	songFingerprintLanguageSet
+	songFingerprintLanguagesChosen
 	songFingerprintTitleSet
 	songFingerprintArtistSet
 	songFingerprintAlbumSet
@@ -67,9 +67,9 @@ func fingerprintSongMetadata(song *model.Song) songMetadataFingerprint {
 	if song.Instrumental {
 		fingerprint.Flags |= songFingerprintInstrumental
 	}
-	if song.Language != nil {
-		fingerprint.Language = *song.Language
-		fingerprint.Flags |= songFingerprintLanguageSet
+	fingerprint.Languages = strings.Join(song.Languages, ",")
+	if song.LanguagesChosen {
+		fingerprint.Flags |= songFingerprintLanguagesChosen
 	}
 	if song.Title != nil {
 		fingerprint.Title = *song.Title

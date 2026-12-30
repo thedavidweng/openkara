@@ -225,6 +225,7 @@ type Store struct {
 
 	romanMu        sync.Mutex
 	romanSeq       uint64
+	languageScans  atomic.Int64
 	lyricsMu       sync.Mutex
 	lyricsCancel   context.CancelFunc
 	lyricsSequence uint64

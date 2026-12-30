@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/thedavidweng/openkara/internal/model"
+	"github.com/thedavidweng/openkara/internal/songlang"
 )
 
 type pluginTrack struct {
@@ -24,6 +25,8 @@ type pluginTrack struct {
 	ReleaseYear *uint32 `json:"release_year"`
 	Singers     *uint32 `json:"singers"`
 	Liked       *bool   `json:"liked"`
+	// Languages holds BCP 47 codes. Older packages omit it.
+	Languages []string `json:"languages"`
 }
 
 type resourceDescriptor struct {
@@ -96,7 +99,7 @@ func (s *Service) convertTrack(sourceID string, track pluginTrack) (model.Stream
 	} else {
 		artist = strings.Join(track.Artists, ", ")
 	}
-	out := model.StreamingTrack{SourceID: sourceID, RemoteTrackID: track.ID, Title: track.Title, Artist: artist, Album: track.Album, DurationMS: track.DurationMS, CoverURL: s.artworkURL(sourceID, track.Artwork), Key: track.Key, ReleaseYear: track.ReleaseYear, Singers: track.Singers, Liked: track.Liked}
+	out := model.StreamingTrack{SourceID: sourceID, RemoteTrackID: track.ID, Title: track.Title, Artist: artist, Album: track.Album, DurationMS: track.DurationMS, CoverURL: s.artworkURL(sourceID, track.Artwork), Key: track.Key, ReleaseYear: track.ReleaseYear, Singers: track.Singers, Liked: track.Liked, Languages: songlang.Parse(strings.Join(track.Languages, ","))}
 	if track.ISRC != nil {
 		out.ISRC = normalizeISRC(*track.ISRC)
 	}

@@ -108,3 +108,4 @@ every other line of the old ADR untouched. Do not delete accepted records.
 - [0063 — Share the core with a mobile edition in its own repository](./0063-share-the-core-with-a-mobile-edition-in-its-own-repository.md)
 - [0064 — Merge library changes by item and keep the newest](./0064-merge-library-changes-by-item-and-keep-the-newest.md)
 - [0065 — Choose lyrics by timing level and keep every result](./0065-choose-lyrics-by-timing-level-and-keep-every-result.md)
+- [0066 — Tag songs with every language they use](./0066-tag-songs-with-every-language-they-use.md)
