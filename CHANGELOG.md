@@ -5,6 +5,25 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [0.35.0](https://github.com/thedavidweng/openkara/compare/v0.34.3...v0.35.0) (2026-12-30)
+
+
+### Features
+
+* **apple,itunes:** protocol 2.5 native media, built-in iTunes Library, native Apple backend, and encrypted credential vault ([#1009](https://github.com/thedavidweng/openkara/issues/1009)) ([243db2c](https://github.com/thedavidweng/openkara/commit/243db2ceb960ff736a0433d48375e0d3eb1a5f2d))
+* **apple:** embed macOS provisioning profile and add native MusicKit bridge ([#1010](https://github.com/thedavidweng/openkara/issues/1010)) ([bc960c8](https://github.com/thedavidweng/openkara/commit/bc960c82d409b11ad17856f61ebdb1093bea6836))
+* **library:** tag songs with every language they use ([#1005](https://github.com/thedavidweng/openkara/issues/1005)) ([04c8e13](https://github.com/thedavidweng/openkara/commit/04c8e136754ea2baf774960b41d208ebd5cf4198))
+* **lyrics:** choose word-timed lyrics across sources and let the user switch ([#1001](https://github.com/thedavidweng/openkara/issues/1001)) ([283f422](https://github.com/thedavidweng/openkara/commit/283f42230715dcfbfa5bd581e9d8bc73ad7c3436))
+* **lyrics:** time the words of line-timed lyrics on this computer ([#1008](https://github.com/thedavidweng/openkara/issues/1008)) ([97e05f6](https://github.com/thedavidweng/openkara/commit/97e05f69ededfd0b2d1f9819c646298b78acb3ee))
+
+
+### Bug Fixes
+
+* **cache:** wait for a locked database when it opens ([#1007](https://github.com/thedavidweng/openkara/issues/1007)) ([ee049e4](https://github.com/thedavidweng/openkara/commit/ee049e418178ca28d2cec9df35dfff4884722447))
+* **itunes:** sync MZDaap cloud playlists, filter ITLibrary folders, and resolve hybrid smart playlists and covers ([70f1357](https://github.com/thedavidweng/openkara/commit/70f13576363c7f8ed7e60600da39e3282bed23d6))
+* **phone:** add lyrics scroll padding and preserve focus on live updates ([2d75f1d](https://github.com/thedavidweng/openkara/commit/2d75f1d31d3ceebe41e28ddb507186f2d1993e00))
+* **phone:** unlock document scrolling and natural flow on short viewports ([eaba6a9](https://github.com/thedavidweng/openkara/commit/eaba6a9f5cc6cc79dffe386ade11ccc09ed74ff7))
+
 ## [0.34.3](https://github.com/thedavidweng/openkara/compare/v0.34.2...v0.34.3) (2026-12-30)
 
 
