@@ -78,6 +78,9 @@ func (p *lyricsSourcePanel) wordTimingStatus() string {
 }
 
 func (p *lyricsSourcePanel) wordTimingRow(theme uikit.Theme) {
+	if p.timer == nil {
+		return
+	}
 	running := func() bool { return p.store.WordTiming.Get().Phase != align.PhaseIdle }
 	available := func() bool { return p.timingPlan.Get().Available }
 	hint := func(text func() string) ui.Element {

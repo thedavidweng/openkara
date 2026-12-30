@@ -220,6 +220,13 @@ func timedLines(doc model.LyricsDocument, words [][]Word) []model.LyricLine {
 		if i > 0 {
 			out[i].TimeMS = max(out[i].TimeMS, out[i-1].TimeMS)
 		}
+		out[i].EndMS = max(out[i].EndMS, out[i].TimeMS)
+	}
+	// Two lines at once are shown as a duet.
+	for i := range len(out) - 1 {
+		if len(out[i].Words) > 0 {
+			out[i].EndMS = min(out[i].EndMS, max(out[i].TimeMS, out[i+1].TimeMS))
+		}
 	}
 	return out
 }

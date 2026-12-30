@@ -192,6 +192,28 @@ func (f *fakeLyrics) StoreAligned(_ context.Context, _ model.LyricsDocument, lin
 	return nil
 }
 
+func TestTimedLinesStayInOrderAndDoNotOverlap(t *testing.T) {
+	doc := model.LyricsDocument{Lines: []model.LyricLine{{TimeMS: 1000}, {TimeMS: 1200}, {TimeMS: 5000}}}
+	ms := time.Millisecond
+	got := timedLines(doc, [][]Word{{{Start: 1100 * ms, End: 1450 * ms}}, {{Start: 900 * ms, End: 1050 * ms}}, nil})
+	for i, want := range [][2]uint64{{1100, 1100}, {1100, 1100}, {5000, 0}} {
+		if got[i].TimeMS != want[0] || got[i].EndMS != want[1] {
+			t.Errorf("line %d: %d to %d, want %v", i, got[i].TimeMS, got[i].EndMS, want)
+		}
+	}
+}
+
+func TestSimilarityPathSurvivesAnyModelOutput(t *testing.T) {
+	bad := []float32{float32(math.NaN()), float32(math.Inf(1)), negInf, 0, 1}
+	for seed := range 2000 {
+		sim := make([]float32, 6*4)
+		for i := range sim {
+			sim[i] = bad[(seed*(i+7)+i*i)%len(bad)]
+		}
+		decodeSimilarity(sim, 6, 4, func(i int) bool { return seed>>i&1 == 0 })
+	}
+}
+
 func TestServiceTimesTheWordsOfASong(t *testing.T) {
 	ctx := context.Background()
 	engine := &fakeEngine{}
