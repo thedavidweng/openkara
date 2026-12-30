@@ -180,7 +180,12 @@ func New(opts Options) (*Service, error) {
 		libraryDBs: map[string]libraryDatabaseHandle{},
 		identities: map[catalogKey]streamIdentity{}, trackCache: map[catalogKey]model.StreamingTrack{}, trackOrder: newInsertionOrderRing(trackMetadataCapacity), jobs: map[string]*importJob{},
 	}
-	s.offline = offlineStore{root: opts.OfflineRoot, secrets: opts.Credentials, libraries: map[string]*offlineLibrary{}}
+	s.offline = offlineStore{
+		root:      opts.OfflineRoot,
+		secrets:   opts.Credentials,
+		libraries: map[string]*offlineLibrary{},
+		opening:   map[string]*offlineOpenCall{},
+	}
 	s.artwork = NewArtworkCache(opts.ArtworkRoot, 20000, artworkClient)
 	s.artwork.allowLoopback = opts.AllowLoopbackHTTP
 	s.artwork.resourceClient = resourceClient
