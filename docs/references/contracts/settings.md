@@ -15,6 +15,7 @@ Field or command semantic changes must update this document before changing UI c
 | `cover_art_backdrop` | `boolean` | Show blurred cover-art backdrop in player |
 | `lyrics_blur_inactive` | `boolean` | Blur past and upcoming lyric lines. Default `false` so singers can read ahead. |
 | `hide_upgrade_all` | `boolean` | Hide "Upgrade All to 4-stem" action in UI |
+| `lyrics_sources` | `[{id, enabled}]` | Online lyrics sources in the user's order. IDs: `streaming`, `amll`, `lrclib`, `musixmatch`, `lrcapi`. Missing sources follow with their default; `musixmatch` is off by default. The Musixmatch API key is in the credential store, not here. |
 | `lyrics_font_step` | `i8` | Range `[-2, 2]`, 0 = default |
 | `lyrics_style` | `"scroll" \| "karaoke" \| "line"` | How timed lyrics show: a scrolling list, two groups of lines that hold still, or one line at a time. Default `scroll`. |
 | `audience_lyrics_style` | `"scroll" \| "karaoke" \| "line" \| "video"` | How timed lyrics show on the audience display and AirPlay. `video` is a lyric video. When unset, follows `lyrics_style`. |

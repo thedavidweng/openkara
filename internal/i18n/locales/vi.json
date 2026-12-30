@@ -365,7 +365,18 @@
     "importFile": "Nhập tệp lời bài hát…",
     "pageIndicator": "Trang {{page}} / {{pages}}",
     "parseError": "Không thể phân tích lời bài hát này. Hãy kiểm tra thẻ thời gian rồi thử lại.",
-    "moveControls": "Di chuyển bảng điều khiển lời"
+    "moveControls": "Di chuyển bảng điều khiển lời",
+    "sourceTooltip": "Nguồn lời bài hát",
+    "sourceAutomatic": "Tự động",
+    "sourceEmbedded": "Tệp bài hát",
+    "sourceFile": "Tệp lời bài hát",
+    "sourceManual": "Chỉnh sửa của bạn",
+    "sourceStreaming": "Nguồn phát trực tuyến",
+    "timing_word": "Khớp từng từ",
+    "timing_line": "Khớp từng dòng",
+    "timing_plain": "Văn bản thuần",
+    "sourceChecking": "Đang kiểm tra các nguồn…",
+    "sourceFailed": "Không thể kết nối với {{sources}}. Mở lại danh sách này để thử lại."
   },
   "songEdit": {
     "title": "Sửa thông tin bài hát",
@@ -964,6 +975,19 @@
       "description": "Bật nguồn nhạc hoặc video. Cả hai đều tắt cho đến khi bạn chọn.",
       "youtube": "YouTube",
       "youtubeDescription": "Dán liên kết video hoặc danh sách phát công khai vào hàng đợi. OpenKara không tải âm thanh YouTube."
+    },
+    "lyricsSources": {
+      "label": "Nguồn lời bài hát",
+      "description": "Ưu tiên lời khớp từng từ, rồi đến từng dòng, sau cùng là văn bản thuần. Thứ tự này quyết định giữa các lời có cùng mức khớp thời gian.",
+      "streaming": "Nguồn phát trực tuyến",
+      "position": "{{name}}, {{position}} trên {{total}}",
+      "moveUp": "Chuyển {{name}} lên",
+      "moveDown": "Chuyển {{name}} xuống",
+      "addKey": "Thêm khóa API…",
+      "changeKey": "Đổi khóa API…",
+      "removeKey": "Xóa khóa API",
+      "keyTitle": "Khóa API Musixmatch",
+      "keyMessage": "Dán khóa API từ tài khoản nhà phát triển Musixmatch của bạn."
     },
     "pagesLabel": "Các mục tùy chọn",
     "pages": {

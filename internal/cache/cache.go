@@ -59,7 +59,7 @@ func Open(path string) (*DB, error) {
 // schema 7 can still open a shared library. Schema 7 libraries reach the
 // current schema through MigrateCoverArtOut, which needs the library root to
 // write the artwork.
-const currentSchemaVersion = 9
+const currentSchemaVersion = 10
 
 func (d *DB) columnInfo(ctx context.Context, table, column string) (exists, notNull bool, err error) {
 	rows, err := d.QueryContext(ctx, `PRAGMA table_info("`+table+`")`)
@@ -158,6 +158,9 @@ CREATE TABLE IF NOT EXISTS playable_matches (source TEXT NOT NULL, remote_track_
 	if err := d.addColumn(ctx, `ALTER TABLE lyrics ADD COLUMN word_timed_checked_at INTEGER`); err != nil {
 		return err
 	}
+	if err := d.addLyricsCandidates(ctx); err != nil {
+		return err
+	}
 	if err := d.ensureAssetPathIndexes(ctx); err != nil {
 		return err
 	}
@@ -180,6 +183,24 @@ CREATE TABLE IF NOT EXISTS playable_matches (source TEXT NOT NULL, remote_track_
 	}
 	_, err = d.ExecContext(ctx, fmt.Sprintf(`PRAGMA user_version = %d`, version))
 	return err
+}
+
+// addLyricsCandidates runs its one-time reset only when it creates the table:
+// an older version sharing the library lowers user_version again on each open.
+func (d *DB) addLyricsCandidates(ctx context.Context) error {
+	if err := d.addColumn(ctx, `ALTER TABLE lyrics ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0`); err != nil {
+		return err
+	}
+	var tables int
+	if err := d.QueryRowContext(ctx, `SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='lyrics_candidates'`).Scan(&tables); err != nil || tables != 0 {
+		return err
+	}
+	return d.WithTx(ctx, func(tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, `CREATE TABLE lyrics_candidates (song_hash TEXT NOT NULL REFERENCES songs(hash) ON DELETE CASCADE, source TEXT NOT NULL, lrc TEXT NOT NULL, timing TEXT NOT NULL, offset_ms INTEGER NOT NULL DEFAULT 0, fetched_at INTEGER NOT NULL, PRIMARY KEY (song_hash, source));
+DELETE FROM lyrics WHERE source='absent';
+UPDATE lyrics SET word_timed_checked_at=NULL;`)
+		return err
+	})
 }
 
 func (d *DB) hasLegacyBlobs(ctx context.Context) (bool, error) {

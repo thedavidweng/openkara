@@ -29,6 +29,14 @@ func (f *funcTrackFetcher) Fetch(ctx context.Context) (string, bool, error) {
 	return f.fn(ctx)
 }
 
+func fetchForTest(query LookupQuery, p providers) (onlineResult, error) {
+	result := fetchOnline(context.Background(), query, p.sources(DefaultSourceOrder), betterSourceGrace)
+	if result.best != nil {
+		return result, nil
+	}
+	return result, result.err
+}
+
 func sleepWithContext(ctx context.Context, d time.Duration) bool {
 	timer := time.NewTimer(d)
 	defer timer.Stop()
@@ -88,22 +96,15 @@ func TestFetchOnlineTimedFallbackLatency(t *testing.T) {
 	}
 
 	start := time.Now()
-	result, err := fetchOnlineTimed(
-		context.Background(),
-		query,
-		track,
-		NewAMLLClient(server.URL),
-		NewLRCLIBClient(server.URL),
-		NewLrcAPIClient(server.URL),
-	)
+	result, err := fetchForTest(query, providers{track: track, amll: NewAMLLClient(server.URL), lrclib: NewLRCLIBClient(server.URL), lrcapi: NewLrcAPIClient(server.URL)})
 	elapsed := time.Since(start)
 	if err != nil {
 		t.Fatalf("fetchOnlineTimed error: %v", err)
 	}
-	if !result.found || result.source != model.LyricsSourceLRCAPI {
+	if result.best == nil || result.best.source != model.LyricsSourceLRCAPI {
 		t.Fatalf("expected lrcapi fallback hit, got %+v", result)
 	}
-	if result.wordTimedCheckedAt == nil {
+	if !result.settled() {
 		t.Fatalf("expected wordTimedCheckedAt stamped on clean AMLL miss")
 	}
 	// With parallel providers and parallel AMLL album/album-less searches,
@@ -222,17 +223,17 @@ func TestFetchOnlineTimedStrictPriorityPrecedence(t *testing.T) {
 				if !sleepWithContext(ctx, 80*time.Millisecond) {
 					return "", false, ctx.Err()
 				}
-				return "[00:01.00]track wins", true, nil
+				return strings.ReplaceAll(quotedTestTTML("track wins"), `\"`, `"`), true, nil
 			},
 		}
 
 		start := time.Now()
-		res, err := fetchOnlineTimed(context.Background(), query, track, NewAMLLClient(server.URL), NewLRCLIBClient(server.URL), NewLrcAPIClient(server.URL))
+		res, err := fetchForTest(query, providers{track: track, amll: NewAMLLClient(server.URL), lrclib: NewLRCLIBClient(server.URL), lrcapi: NewLrcAPIClient(server.URL)})
 		elapsed := time.Since(start)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if !res.found || res.source != model.StreamingLyricsSource("tidal") {
+		if res.best == nil || res.best.source != model.StreamingLyricsSource("tidal") {
 			t.Fatalf("expected track winner, got %+v", res)
 		}
 		if elapsed > 500*time.Millisecond {
@@ -268,11 +269,11 @@ func TestFetchOnlineTimedStrictPriorityPrecedence(t *testing.T) {
 		}))
 		defer server.Close()
 
-		res, err := fetchOnlineTimed(context.Background(), query, nil, NewAMLLClient(server.URL), NewLRCLIBClient(server.URL), NewLrcAPIClient(server.URL))
+		res, err := fetchForTest(query, providers{amll: NewAMLLClient(server.URL), lrclib: NewLRCLIBClient(server.URL), lrcapi: NewLrcAPIClient(server.URL)})
 		if err != nil {
 			t.Fatal(err)
 		}
-		if !res.found || res.source != model.LyricsSourceAMLL {
+		if res.best == nil || res.best.source != model.LyricsSourceAMLL {
 			t.Fatalf("expected AMLL winner, got %+v", res)
 		}
 	})
@@ -294,11 +295,11 @@ func TestFetchOnlineTimedStrictPriorityPrecedence(t *testing.T) {
 		}))
 		defer server.Close()
 
-		res, err := fetchOnlineTimed(context.Background(), query, nil, NewAMLLClient(server.URL), NewLRCLIBClient(server.URL), NewLrcAPIClient(server.URL))
+		res, err := fetchForTest(query, providers{amll: NewAMLLClient(server.URL), lrclib: NewLRCLIBClient(server.URL), lrcapi: NewLrcAPIClient(server.URL)})
 		if err != nil {
 			t.Fatal(err)
 		}
-		if !res.found || res.source != model.LyricsSourceLRCLib || res.wordTimedCheckedAt == nil {
+		if res.best == nil || res.best.source != model.LyricsSourceLRCLib || !res.settled() {
 			t.Fatalf("expected LRCLIB winner with wordTimedCheckedAt, got %+v", res)
 		}
 	})
@@ -400,15 +401,15 @@ func TestFetchOnlineTimedWordTimedCheckedAtAndDefiniteMissing(t *testing.T) {
 		}))
 		defer server.Close()
 
-		res, err := fetchOnlineTimed(context.Background(), query, nil, NewAMLLClient(server.URL), NewLRCLIBClient(server.URL), NewLrcAPIClient(server.URL))
+		res, err := fetchForTest(query, providers{amll: NewAMLLClient(server.URL), lrclib: NewLRCLIBClient(server.URL), lrcapi: NewLrcAPIClient(server.URL)})
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
-		if !res.found || res.source != model.LyricsSourceLRCLib {
+		if res.best == nil || res.best.source != model.LyricsSourceLRCLib {
 			t.Fatalf("expected lrclib hit, got %+v", res)
 		}
-		if res.wordTimedCheckedAt != nil {
-			t.Fatalf("expected nil wordTimedCheckedAt when AMLL errored, got %v", *res.wordTimedCheckedAt)
+		if res.settled() {
+			t.Fatalf("expected nil wordTimedCheckedAt when AMLL errored, got %v", res.failed)
 		}
 	})
 
@@ -426,11 +427,11 @@ func TestFetchOnlineTimedWordTimedCheckedAtAndDefiniteMissing(t *testing.T) {
 		}))
 		defer server.Close()
 
-		res, err := fetchOnlineTimed(context.Background(), query, nil, NewAMLLClient(server.URL), NewLRCLIBClient(server.URL), NewLrcAPIClient(server.URL))
+		res, err := fetchForTest(query, providers{amll: NewAMLLClient(server.URL), lrclib: NewLRCLIBClient(server.URL), lrcapi: NewLrcAPIClient(server.URL)})
 		if err == nil {
 			t.Fatalf("expected error when lrclib failed, got %+v", res)
 		}
-		if res.definiteMissing {
+		if res.settled() {
 			t.Fatal("definiteMissing must be false when a provider errors")
 		}
 	})
@@ -449,11 +450,11 @@ func TestFetchOnlineTimedWordTimedCheckedAtAndDefiniteMissing(t *testing.T) {
 		}))
 		defer server.Close()
 
-		res, err := fetchOnlineTimed(context.Background(), query, nil, NewAMLLClient(server.URL), NewLRCLIBClient(server.URL), NewLrcAPIClient(server.URL))
+		res, err := fetchForTest(query, providers{amll: NewAMLLClient(server.URL), lrclib: NewLRCLIBClient(server.URL), lrcapi: NewLrcAPIClient(server.URL)})
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
-		if res.found || !res.definiteMissing {
+		if res.best != nil || !res.settled() {
 			t.Fatalf("expected definiteMissing=true, got %+v", res)
 		}
 	})
@@ -938,9 +939,9 @@ func TestFetchOnlineTimedDeadlineStopsWaitingForTrackFetch(t *testing.T) {
 				return "", false, ctx.Err()
 			}}
 			start := time.Now()
-			res, err := fetchOnlineTimed(context.Background(), LookupQuery{TrackName: "Song", ArtistName: "Artist"}, track, nil, nil, nil)
+			res, err := fetchForTest(LookupQuery{TrackName: "Song", ArtistName: "Artist"}, providers{track: track})
 			// A source that never answered is not proof that lyrics are missing.
-			if !errors.Is(err, context.DeadlineExceeded) || res.definiteMissing {
+			if !errors.Is(err, context.DeadlineExceeded) || res.settled() {
 				t.Fatalf("result=%+v err=%v, want a deadline error", res, err)
 			}
 			if elapsed := time.Since(start); elapsed > 3*time.Second {

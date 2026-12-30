@@ -406,7 +406,7 @@ func AcceptsAsTimed(source model.LyricsSource, raw string) bool {
 		lines, err := ParseTTML(raw)
 		return err == nil && HasWordTokens(lines)
 	}
-	if source == model.LyricsSourceLRCAPITTML || source == model.LyricsSourceSidecarTTML || source == model.LyricsSourceManualTTML || strings.HasPrefix(string(source), "streaming:") && LooksLikeTTML(raw) {
+	if LooksLikeTTML(raw) || source == model.LyricsSourceLRCAPITTML || source == model.LyricsSourceSidecarTTML || source == model.LyricsSourceManualTTML {
 		lines, err := ParseTTML(raw)
 		return err == nil && len(lines) > 0
 	}

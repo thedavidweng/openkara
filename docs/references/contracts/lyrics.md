@@ -1,6 +1,6 @@
 # 歌词契约
 
-覆盖歌词 IPC：Streaming Source 歌词、AMLL client、LRCLIB client、LrcApi client、LRC/TTML/LYS parser、抓取优先链、SQLite cache，以及 `fetch_lyrics / fetch_lyrics_online / set_lyrics_offset / import_lyrics_files` 命令。
+覆盖歌词 IPC：Streaming Source 歌词、AMLL client、LRCLIB client、Musixmatch client、LrcApi client、LRC/TTML/LYS parser、抓取优先链、SQLite cache，以及 `fetch_lyrics / fetch_lyrics_online / set_lyrics_offset / import_lyrics_files` 命令。
 
 ## 接口
 
@@ -8,9 +8,9 @@
 2. `set_lyrics_offset(song_id: String, ms: i64) -> ()`
 3. `set_lyrics_font_step(step: i8) -> AppSettings`
 4. `save_manual_lyrics(song_id: String, text: String) -> LyricsPayload`
-5. 抓取优先顺序固定为 `cache -> embedded -> sidecar TTML -> sidecar LYS -> sidecar LRC -> Streaming Source -> AMLL -> LRCLIB -> LrcApi`
-6. sidecar 优先级固定为 `.ttml -> .lys -> .lrc`；每个候选格式必须先能解析出至少一行歌词，格式错误时继续尝试下一种。sidecar 和手动导入的歌词文件依次按 BOM、UTF-8、GBK 解码；内嵌歌词会修复以 ISO-8859-1 存储的 GBK 和 UTF-8
-7. SQLite `lyrics` 表按 `song_hash` 缓存原始歌词文本和 `offset_ms`
+5. 选择规则：逐字 > 逐行 > 纯文本；级别相同时依次为手动歌词、embedded、sidecar、在线来源（按用户设置的顺序，默认 `Streaming Source -> AMLL -> LRCLIB -> Musixmatch -> LrcApi`）。见 [ADR 0065](../../adr/0065-choose-lyrics-by-timing-level-and-keep-every-result.md)
+6. 同名 sidecar 支持 `.ttml`、`.lys`、`.lrc`；每个文件必须能解析出至少一行歌词，否则忽略。sidecar 和手动导入的歌词文件依次按 BOM、UTF-8、GBK 解码；内嵌歌词会修复以 ISO-8859-1 存储的 GBK 和 UTF-8
+7. SQLite `lyrics` 表保存当前使用的歌词和 `offset_ms`；`lyrics_candidates` 表保存每个来源的结果
 8. 对同一首歌重复调用 `fetch_lyrics` 时，优先命中 SQLite cache，不重复发起 HTTP 请求
 9. 歌词字号是全局显示偏好，不写入 `lyrics` 表；它走 `AppSettings.lyrics_font_step`
 10. 歌词命令失败值统一为 `CommandError`，详见 [errors.md](./errors.md)
@@ -71,19 +71,18 @@
 
 1. `song_id` 对应 `songs.hash`
 2. 后端会先检查 SQLite `lyrics` cache；命中后直接用 `parse_lyrics_auto` 解析缓存的原始歌词文本
-3. cache miss 时，后端按固定顺序尝试：
-   - 音频文件内嵌歌词标签
-   - 同名 sidecar `.ttml`
-   - 同名 sidecar `.lys`
-   - 同名 sidecar `.lrc`
-   - 歌曲的 Streaming Source：歌曲有该 source 的 Streaming Track Identity，且 source 已安装并声明 `lyrics` capability 时，调用 `lyrics.get {track_id}`（见 [protocol](./streaming-source-protocol.md#lyrics)）。返回的 TTML 或 LRC 能解析出 timed lines 时命中，来源记为 `streaming:<source_id>`
+3. cache miss 时，后端先读取本地歌词（内嵌标签和同名 sidecar）。有本地歌词就立即返回最佳的一份；它不是逐字歌词时，再在后台查找在线逐字歌词
+4. 没有本地歌词时，同时请求所有已启用的在线来源：
+   - 歌曲的 Streaming Source：source 已安装并声明 `lyrics` capability 时，调用 `lyrics.get {track_id}`（见 [protocol](./streaming-source-protocol.md#lyrics)），来源记为 `streaming:<source_id>`
    - AMLL `GET /v1/lyrics/search` then `GET /v1/lyrics/get`；仅在自信匹配且 TTML 含 word tokens 时命中
-   - LRCLIB `GET /api/get`
-   - LrcApi `GET /jsonapi`；优先用 `lrc`，没有 synced LRC 时可用 `lrc_ttml`
-4. 一旦抓到歌词，后端会先解析成 `Vec<LyricLine>`，再把原始歌词文本、来源和 `offset_ms = offset_ms_for_raw(raw)` 写入 SQLite（LRC `[offset:]`，可选 TTML 声明 offset，否则 0）。命令返回值从 cache 行重建，因此 payload 的 `offset_ms` 与磁盘一致。
-5. 在线 provider 的请求失败不会被当作确定缺失；后端会继续尝试后续 provider，并且不会写入 negative cache。已安装并声明 `lyrics`、但被禁用或没有可运行 release 的 Streaming Source 按请求失败处理
-6. 如果所有来源都 miss，命令仍然成功返回；只是 `lines = []`、`source = null`
-7. 如果歌曲不存在、文件读取失败或歌词解析失败，命令返回 `CommandError`
+   - LRCLIB `GET /api/get`；依次使用 `lyricsfile` 的逐字数据、`syncedLyrics`、`plainLyrics`
+   - Musixmatch 官方 API：`matcher.track.get`，再按曲目标记取 `track.richsync.get`、`track.subtitle.get`、`track.lyrics.get`。没有 API key 时不发请求；套餐不含某一级别（403）时降到下一级；截断的免费版歌词视为缺失
+   - LrcApi `GET /jsonapi`；`lrc` 和 `lrc_ttml` 中取级别更高的一份
+5. 得到第一份可用结果后，短暂等待可能更好的来源；仍未返回的来源交给后台升级。Lyricsfile 和 richsync 在存储前转换为 TTML
+6. 一旦抓到歌词，后端会先解析成 `Vec<LyricLine>`，再把原始歌词文本、来源和 `offset_ms = offset_ms_for_raw(raw)` 写入 SQLite（LRC `[offset:]`，可选 TTML 声明 offset，否则 0）。命令返回值从 cache 行重建，因此 payload 的 `offset_ms` 与磁盘一致。
+7. 在线 provider 的请求失败不会被当作确定缺失；后端会继续尝试后续 provider，并且不会写入 negative cache。已安装并声明 `lyrics`、但被禁用或没有可运行 release 的 Streaming Source 按请求失败处理
+8. 如果所有来源都 miss，命令仍然成功返回；只是 `lines = []`、`source = null`
+9. 如果歌曲不存在、文件读取失败或歌词解析失败，命令返回 `CommandError`
 
 ### Command: `fetch_lyrics_online`
 
@@ -98,20 +97,18 @@
 
 **Semantics**
 
-1. 仅尝试在线 timed lyrics provider，不读取 embedded 或 sidecar。Provider 集合取决于 `intent` 和当前 cache 行（见下表）
+1. 请求所有已启用的在线来源，不读取 embedded 或 sidecar
 2. `intent` 必须为 `automatic_upgrade` 或 `user_replace`
-3. 完整在线链顺序固定为 `Streaming Source -> AMLL -> LRCLIB -> LrcApi`。Streaming Source 只在歌曲有对应 Streaming Track Identity 时参与。Word-timed Upgrade 路径（`automatic_upgrade` 且当前行为 `lrc_lib` / `lrc_api` / `lrc_api_ttml` / `streaming:<source_id>`）先调用歌曲的 Streaming Source（当前行就来自该 source 时跳过），再调用 AMLL；只接受 Word-timed Lyrics
-4. `user_replace` 只有在完整链中全部 provider 都确定缺失时，才写入 7 天 `absent` 负缓存并返回空 payload。Word-timed Upgrade miss 返回当前缓存 payload，不得写入 `absent`，改为盖 `word_timed_checked_at` 戳
-5. `automatic_upgrade` 可以用任意 timed 在线结果替换 `embedded` 或 `absent`。它只能用 word-timed `amll` 或 word-timed `streaming:<source_id>` 替换 `lrc_lib` / `lrc_api` / `lrc_api_ttml` / Line-timed `streaming:<source_id>`。`user_replace` 可以替换任何现有行
-6. 如果任一 provider 命中，返回的 `LyricsPayload` 与 `fetch_lyrics` 保持一致，并将结果写入 SQLite cache
-7. 如果所有在线 provider 都因为请求或响应错误而无法返回 timed lyrics，命令返回 `CommandError`，不写入 negative cache。429 / 5xx / timeout 不盖 probe 戳。Upgrade 路径中 Streaming Source 失败且 AMLL miss 时同样返回 `CommandError`，不盖 probe 戳
+3. `automatic_upgrade` 只能用级别更高的结果替换当前歌词。当前歌词是手动歌词、用户选定的来源（`pinned`）或逐字歌词时，不发请求
+4. `user_replace` 使用最佳的在线结果，可以替换任何现有行。只有全部来源都确定缺失时，才写入 7 天 `absent` 负缓存
+5. 每个来源的结果都写入 `lyrics_candidates`
+6. 全部来源都给出确定答案时才盖 `word_timed_checked_at` 戳。429 / 5xx / timeout 不盖戳，该歌曲一小时内不再自动重试
 
-| Intent                                                        | Online providers                          | May replace                                      |
-| ------------------------------------------------------------- | ----------------------------------------- | ------------------------------------------------ |
-| `automatic_upgrade` + current Online Lyrics Source Line-timed | Streaming Source → AMLL                   | Only Word-timed `amll` / `streaming:<source_id>` |
-| `automatic_upgrade` + `embedded` / `absent` / no row          | Streaming Source → AMLL → LRCLIB → LrcApi | Any timed online winner                          |
-| `automatic_upgrade` + manual / sidecar / `amll`               | None (no HTTP)                            | Nothing                                          |
-| `user_replace`                                                | Streaming Source → AMLL → LRCLIB → LrcApi | Any existing row                                 |
+### 切换来源
+
+1. `SourceOptions(song_id)` 返回已保存的各来源及其级别，最佳的在前，并标出当前来源和是否为自动选择
+2. `RefreshSourceOptions(song_id)` 重新请求所有来源后返回同样的列表，附带请求失败的来源；它不改变当前歌词
+3. `UseSource(song_id, source)` 使用该来源并设置 `pinned`；`source` 为空时恢复自动选择。每个来源各自保留 `offset_ms`
 
 Probe-fresh upgrade is `NotApplicable`: persist unchanged, no publish. Command still returns the current cache row.
 
@@ -234,7 +231,8 @@ Probe-fresh upgrade is `NotApplicable`: persist unchanged, no publish. Command s
 
 | Serialized value        | Meaning                                                          |
 | ----------------------- | ---------------------------------------------------------------- |
-| `lrc_lib`               | LRCLIB timed LRC                                                 |
+| `lrc_lib`               | LRCLIB lyrics: TTML converted from a Lyricsfile, LRC, or plain text |
+| `musixmatch`            | Musixmatch lyrics: TTML converted from richsync, LRC, or plain text |
 | `lrc_api`               | LrcApi timed LRC                                                 |
 | `lrc_api_ttml`          | LrcApi TTML payload                                              |
 | `amll`                  | AMLL native TTML that parsed as Word-timed Lyrics                |
@@ -311,8 +309,9 @@ do not depend on agent references. Agent-free documents keep their existing outp
    - `source`
    - `offset_ms`
    - `fetched_at`
+   - `pinned`（用户选定了这个来源，自动查找不得替换）
    - `word_timed_checked_at`（nullable Unix seconds；Word-timed Upgrade probe，7 天 TTL，不出现在 `LyricsPayload`）
-2. 当 embedded、sidecar 和全部在线 provider（歌曲的 Streaming Source、AMLL、LRCLIB、LrcApi）都确定缺失时，后端会写入一条 `source = absent` 的负缓存行，避免在短期内重复发起网络请求
+2. 当 embedded、sidecar 和全部在线 provider（歌曲的 Streaming Source、AMLL、LRCLIB、Musixmatch、LrcApi）都确定缺失时，后端会写入一条 `source = absent` 的负缓存行，避免在短期内重复发起网络请求
 3. 负缓存行有 7 天 TTL（`NEGATIVE_CACHE_TTL_SECS`）。超过 TTL 后，`fetch_lyrics` / `fetch_lyrics_online` 会跳过缓存重新执行完整查找链，以便发现后续被添加到 AMLL/LRCLIB/LrcAPI 的歌词
 4. 网络错误（非 definitive miss）不会写入负缓存
 5. `source` 序列化值固定为：
@@ -320,6 +319,7 @@ do not depend on agent references. Agent-free documents keep their existing outp
    - `lrc_api`
    - `lrc_api_ttml`
    - `amll`（IPC 与 SQLite 均为 `amll`）
+   - `musixmatch`
    - `streaming:<source_id>`（IPC 与 SQLite 相同，例如 `streaming:netease`）
    - `embedded`
    - `sidecar`

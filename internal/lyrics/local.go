@@ -12,57 +12,57 @@ import (
 	"github.com/thedavidweng/openkara/internal/model"
 )
 
-func (s *Service) fetchLocal(song songRow) (string, model.LyricsSource, bool) {
+// fetchLocal returns the lyrics stored with the song: its tag and every
+// readable sidecar file.
+func (s *Service) fetchLocal(song songRow) []timedLyrics {
 	if song.filePath == "" || song.container == "zip" || s.libraryRoot == "" {
-		return "", "", false
+		return nil
+	}
+	var found []timedLyrics
+	add := func(raw string, source model.LyricsSource) {
+		if lyrics := newTimedLyrics(raw, source); lyrics != nil {
+			found = append(found, *lyrics)
+		}
 	}
 	path := filepath.Join(s.libraryRoot, filepath.FromSlash(song.filePath))
 	if file, err := os.Open(path); err == nil {
 		metadata, readErr := tag.ReadFrom(file)
 		file.Close()
 		if readErr == nil {
-			if embedded := strings.TrimSpace(legacytext.Tag(metadata.Format(), metadata.Lyrics())); embedded != "" {
-				return embedded, model.LyricsSourceEmbedded, true
-			}
+			add(legacytext.Tag(metadata.Format(), metadata.Lyrics()), model.LyricsSourceEmbedded)
 		}
 	}
 	stem := strings.TrimSuffix(filepath.Base(path), filepath.Ext(path))
 	entries, err := os.ReadDir(filepath.Dir(path))
 	if err != nil {
-		return "", "", false
+		return found
 	}
-	bestRank, bestPath, bestSource := 99, "", model.LyricsSource("")
 	for _, entry := range entries {
 		name := entry.Name()
 		if strings.TrimSuffix(name, filepath.Ext(name)) != stem {
 			continue
 		}
 		var source model.LyricsSource
-		rank := 99
 		switch strings.ToLower(strings.TrimPrefix(filepath.Ext(name), ".")) {
 		case "ttml":
-			source, rank = model.LyricsSourceSidecarTTML, 0
+			source = model.LyricsSourceSidecarTTML
 		case "lys":
-			source, rank = model.LyricsSourceSidecarLYS, 1
+			source = model.LyricsSourceSidecarLYS
 		case "lrc":
-			source, rank = model.LyricsSourceSidecar, 2
+			source = model.LyricsSourceSidecar
+		default:
+			continue
 		}
-		if rank < bestRank {
-			bestRank, bestPath, bestSource = rank, filepath.Join(filepath.Dir(path), name), source
+		data, err := os.ReadFile(filepath.Join(filepath.Dir(path), name))
+		if err != nil {
+			continue
+		}
+		raw := strings.TrimSpace(legacytext.File(data))
+		if lines, err := ParseAuto(raw); err == nil && len(lines) > 0 {
+			add(raw, source)
 		}
 	}
-	if bestPath == "" {
-		return "", "", false
-	}
-	data, err := os.ReadFile(bestPath)
-	if err != nil {
-		return "", "", false
-	}
-	raw := strings.TrimSpace(legacytext.File(data))
-	if lines, err := ParseAuto(raw); raw != "" && err == nil && len(lines) > 0 {
-		return raw, bestSource, true
-	}
-	return "", "", false
+	return found
 }
 
 func (s *Service) ExtractEmbedded(ctx context.Context, songID string) (model.LyricsDocument, error) {

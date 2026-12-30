@@ -366,7 +366,18 @@
     "importFile": "Şarkı sözü dosyasını içe aktar…",
     "pageIndicator": "Sayfa {{page}} / {{pages}}",
     "parseError": "Bu şarkı sözleri ayrıştırılamadı. Zamanlama etiketlerini kontrol edip yeniden deneyin.",
-    "moveControls": "Şarkı sözü denetimlerini taşı"
+    "moveControls": "Şarkı sözü denetimlerini taşı",
+    "sourceTooltip": "Şarkı sözü kaynağı",
+    "sourceAutomatic": "Otomatik",
+    "sourceEmbedded": "Şarkı dosyası",
+    "sourceFile": "Şarkı sözü dosyası",
+    "sourceManual": "Düzenlemeleriniz",
+    "sourceStreaming": "Akış kaynağı",
+    "timing_word": "Kelime kelime",
+    "timing_line": "Satır satır",
+    "timing_plain": "Düz metin",
+    "sourceChecking": "Kaynaklar denetleniyor…",
+    "sourceFailed": "Şu kaynaklara ulaşılamadı: {{sources}}. Yeniden denemek için bu listeyi tekrar açın."
   },
   "songEdit": {
     "title": "Şarkı Bilgisini Düzenle",
@@ -966,6 +977,19 @@
       "description": "Bir müzik veya video kaynağını açın. Siz seçene kadar ikisi de kapalı kalır.",
       "youtube": "YouTube",
       "youtubeDescription": "Herkese açık bir video veya oynatma listesi bağlantısını kuyruğa yapıştırın. OpenKara YouTube sesini indirmez."
+    },
+    "lyricsSources": {
+      "label": "Şarkı sözü kaynakları",
+      "description": "Önce kelime kelime, sonra satır satır eşlenen sözler, ardından düz metin kullanılır. Bu sıra, aynı eşleme düzeyindeki sözler arasında seçim yapar.",
+      "streaming": "Akış kaynağı",
+      "position": "{{name}}, {{position}}/{{total}}",
+      "moveUp": "{{name}} yukarı taşı",
+      "moveDown": "{{name}} aşağı taşı",
+      "addKey": "API Anahtarı Ekle…",
+      "changeKey": "API Anahtarını Değiştir…",
+      "removeKey": "API Anahtarını Kaldır",
+      "keyTitle": "Musixmatch API anahtarı",
+      "keyMessage": "Musixmatch geliştirici hesabınızdaki API anahtarını yapıştırın."
     },
     "pagesLabel": "Tercih bölümleri",
     "pages": {

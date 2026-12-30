@@ -365,7 +365,18 @@
     "importFile": "Impor file lirik…",
     "pageIndicator": "Halaman {{page}} / {{pages}}",
     "parseError": "Lirik ini tidak dapat diurai. Periksa tag waktunya, lalu coba lagi.",
-    "moveControls": "Pindahkan kontrol lirik"
+    "moveControls": "Pindahkan kontrol lirik",
+    "sourceTooltip": "Sumber lirik",
+    "sourceAutomatic": "Otomatis",
+    "sourceEmbedded": "File lagu",
+    "sourceFile": "File lirik",
+    "sourceManual": "Suntingan Anda",
+    "sourceStreaming": "Sumber streaming",
+    "timing_word": "Per kata",
+    "timing_line": "Per baris",
+    "timing_plain": "Teks biasa",
+    "sourceChecking": "Memeriksa sumber…",
+    "sourceFailed": "Tidak dapat menghubungi {{sources}}. Buka lagi daftar ini untuk mencoba lagi."
   },
   "songEdit": {
     "title": "Edit Info Lagu",
@@ -964,6 +975,19 @@
       "description": "Nyalakan sumber musik atau video. Keduanya tetap mati sampai Anda memilihnya.",
       "youtube": "YouTube",
       "youtubeDescription": "Tempel tautan video atau daftar putar publik ke antrean. OpenKara tidak mengunduh audio YouTube."
+    },
+    "lyricsSources": {
+      "label": "Sumber lirik",
+      "description": "Lirik per kata digunakan lebih dulu, lalu per baris, lalu teks biasa. Urutan ini menentukan pilihan di antara lirik dengan ketepatan waktu yang sama.",
+      "streaming": "Sumber streaming",
+      "position": "{{name}}, {{position}} dari {{total}}",
+      "moveUp": "Naikkan {{name}}",
+      "moveDown": "Turunkan {{name}}",
+      "addKey": "Tambahkan Kunci API…",
+      "changeKey": "Ubah Kunci API…",
+      "removeKey": "Hapus Kunci API",
+      "keyTitle": "Kunci API Musixmatch",
+      "keyMessage": "Tempelkan kunci API dari akun pengembang Musixmatch Anda."
     },
     "pagesLabel": "Bagian preferensi",
     "pages": {

@@ -589,7 +589,18 @@
     "importFile": "Import lyrics file…",
     "pageIndicator": "Page {{page}} / {{pages}}",
     "parseError": "These lyrics cannot be parsed. Check the timing tags and try again.",
-    "moveControls": "Move lyrics controls"
+    "moveControls": "Move lyrics controls",
+    "sourceTooltip": "Lyrics source",
+    "sourceAutomatic": "Automatic",
+    "sourceEmbedded": "Song file",
+    "sourceFile": "Lyrics file",
+    "sourceManual": "Your edits",
+    "sourceStreaming": "Streaming source",
+    "timing_word": "Word-timed",
+    "timing_line": "Line-timed",
+    "timing_plain": "Plain text",
+    "sourceChecking": "Checking sources…",
+    "sourceFailed": "Could not reach {{sources}}. Open this list again to retry."
   },
   "songEdit": {
     "title": "Edit Song Info",
@@ -936,6 +947,19 @@
       "description": "Turn on a music or video origin. Both stay off until you choose them.",
       "youtube": "YouTube",
       "youtubeDescription": "Paste a public video or playlist link into the queue. OpenKara does not download YouTube audio."
+    },
+    "lyricsSources": {
+      "label": "Lyrics sources",
+      "description": "Word-timed lyrics are used first, then line-timed, then plain text. This order decides between lyrics with the same timing.",
+      "streaming": "Streaming source",
+      "position": "{{name}}, {{position}} of {{total}}",
+      "moveUp": "Move {{name}} up",
+      "moveDown": "Move {{name}} down",
+      "addKey": "Add API Key…",
+      "changeKey": "Change API Key…",
+      "removeKey": "Remove API Key",
+      "keyTitle": "Musixmatch API key",
+      "keyMessage": "Paste the API key from your Musixmatch developer account."
     },
     "hideBatchSeparate": {
       "hide": "Hide “Separate All”",

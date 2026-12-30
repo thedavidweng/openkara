@@ -365,7 +365,18 @@
     "importFile": "가사 파일 가져오기…",
     "pageIndicator": "페이지 {{page}} / {{pages}}",
     "parseError": "이 가사를 분석할 수 없어요. 시간 태그를 확인하고 다시 시도해요.",
-    "moveControls": "가사 컨트롤 이동"
+    "moveControls": "가사 컨트롤 이동",
+    "sourceTooltip": "가사 소스",
+    "sourceAutomatic": "자동",
+    "sourceEmbedded": "노래 파일",
+    "sourceFile": "가사 파일",
+    "sourceManual": "직접 편집한 가사",
+    "sourceStreaming": "스트리밍 소스",
+    "timing_word": "단어별 싱크",
+    "timing_line": "줄별 싱크",
+    "timing_plain": "일반 텍스트",
+    "sourceChecking": "소스 확인 중…",
+    "sourceFailed": "{{sources}}에 연결할 수 없습니다. 이 목록을 다시 열어 재시도하세요."
   },
   "songEdit": {
     "title": "노래 정보 편집",
@@ -964,6 +975,19 @@
       "description": "음악 또는 동영상 출처를 켭니다. 선택하기 전까지 둘 다 꺼져 있습니다.",
       "youtube": "YouTube",
       "youtubeDescription": "공개 동영상이나 재생목록 링크를 대기열에 붙여넣습니다. OpenKara는 YouTube 오디오를 다운로드하지 않습니다."
+    },
+    "lyricsSources": {
+      "label": "가사 소스",
+      "description": "단어별 싱크 가사를 먼저 사용하고, 그다음 줄별 싱크, 일반 텍스트 순으로 사용합니다. 싱크 수준이 같으면 이 순서로 선택합니다.",
+      "streaming": "스트리밍 소스",
+      "position": "{{name}}, {{total}}개 중 {{position}}번째",
+      "moveUp": "{{name}} 위로 이동",
+      "moveDown": "{{name}} 아래로 이동",
+      "addKey": "API 키 추가…",
+      "changeKey": "API 키 변경…",
+      "removeKey": "API 키 제거",
+      "keyTitle": "Musixmatch API 키",
+      "keyMessage": "Musixmatch 개발자 계정의 API 키를 붙여 넣으세요."
     },
     "pagesLabel": "환경설정 섹션",
     "pages": {

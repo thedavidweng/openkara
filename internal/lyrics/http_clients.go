@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net"
 	"net/http"
 	"net/url"
@@ -14,6 +15,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/thedavidweng/openkara/internal/model"
 )
 
 type LookupQuery struct {
@@ -86,6 +88,25 @@ type LRCLIBLyrics struct {
 	ArtistName   string   `json:"artistName"`
 	Duration     *float64 `json:"duration"`
 	SyncedLyrics *string  `json:"syncedLyrics"`
+	PlainLyrics  *string  `json:"plainLyrics"`
+	Lyricsfile   *string  `json:"lyricsfile"`
+}
+
+// Best returns the most precisely timed lyrics of the record. A Lyricsfile that
+// does not parse falls back to the older fields.
+func (l *LRCLIBLyrics) Best() string {
+	if l.Lyricsfile != nil {
+		if ttml, err := lyricsfileToTTML(*l.Lyricsfile); err == nil && ttml != "" {
+			return ttml
+		}
+	}
+	if l.SyncedLyrics != nil && AcceptsAsTimed(model.LyricsSourceLRCLib, *l.SyncedLyrics) {
+		return *l.SyncedLyrics
+	}
+	if l.PlainLyrics != nil {
+		return strings.TrimSpace(*l.PlainLyrics)
+	}
+	return ""
 }
 
 func NewLRCLIBClient(baseURL string) *LRCLIBClient {
@@ -151,6 +172,9 @@ func (c *LrcAPIClient) FetchByTrack(ctx context.Context, query LookupQuery) (*Lr
 	if err != nil {
 		return nil, fmt.Errorf("failed to request lyrics from LrcAPI: %w", err)
 	}
+	if status == http.StatusNotFound {
+		return nil, nil
+	}
 	if status < 200 || status >= 300 {
 		return nil, fmt.Errorf("LrcAPI returned HTTP %d", status)
 	}
@@ -158,6 +182,10 @@ func (c *LrcAPIClient) FetchByTrack(ctx context.Context, query LookupQuery) (*Lr
 	if json.Unmarshal(raw, &hits) == nil {
 		best := -1
 		for i := range hits {
+			// Another version of the song has wrong times, however fine they are.
+			if query.DurationSeconds != nil && hits[i].Duration != nil && math.Abs(*hits[i].Duration-float64(*query.DurationSeconds)) > 2 {
+				continue
+			}
 			if strings.TrimSpace(hits[i].LRC) != "" && (best < 0 || hits[i].Score > hits[best].Score) {
 				best = i
 			}

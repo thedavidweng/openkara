@@ -48,6 +48,22 @@ Created by `003_lyrics.sql`.
 | `offset_ms`             | `INTEGER` | NOT NULL, default 0 |
 | `fetched_at`            | `INTEGER` | NOT NULL            |
 | `word_timed_checked_at` | `INTEGER` |                     |
+| `pinned`                | `INTEGER` | NOT NULL, default 0; 1 when the user chose this source |
+
+## `lyrics_candidates`
+
+Added by schema version 10. One row for each source that has lyrics for the song; `lyrics` holds the row in use.
+
+| Column       | Type      | Notes                                 |
+| ------------ | --------- | ------------------------------------- |
+| `song_hash`  | `TEXT`    | FK → songs(hash), ON DELETE CASCADE   |
+| `source`     | `TEXT`    | Same values as `lyrics.source`        |
+| `lrc`        | `TEXT`    | NOT NULL                              |
+| `timing`     | `TEXT`    | NOT NULL; `word`, `line`, or `plain`  |
+| `offset_ms`  | `INTEGER` | NOT NULL, default 0                   |
+| `fetched_at` | `INTEGER` | NOT NULL                              |
+
+Primary key: (`song_hash`, `source`).
 
 ## `library_meta`
 
