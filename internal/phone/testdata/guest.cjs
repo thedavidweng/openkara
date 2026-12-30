@@ -488,7 +488,7 @@ async function main() {
     await pocket.locator('button[data-tab="now"]').click();
     step = "check lyric contrast in normal and focus modes";
     await pocket.locator("#lyrics-list .lyric-line.active .word.sung").first().waitFor();
-    const checkLyricContrast = () => pocket.evaluate(() => {
+    const checkLyricContrast = () => pocket.waitForFunction(() => {
       const past = document.querySelector("#lyrics-list .lyric-line.past");
       const active = document.querySelector("#lyrics-list .lyric-line.active");
       const upcoming = document.querySelector("#lyrics-list .lyric-line:not(.past):not(.active)");
@@ -504,10 +504,10 @@ async function main() {
         glyphBg.includes("rgba(255, 255, 255, 0.5)") &&
         romanBg.includes("rgba(255, 255, 255, 0.5)");
     });
-    if (!await checkLyricContrast()) throw Error();
+    await checkLyricContrast();
     await pocket.locator("#focus-enter").click();
     await pocket.locator("body.focus").waitFor();
-    if (!await checkLyricContrast()) throw Error();
+    await checkLyricContrast();
     await pocket.locator("#focus-exit").click();
     await pocket.locator("body:not(.focus)").waitFor();
     step = "check lyrics in forced colors";
