@@ -1114,7 +1114,12 @@
       "errorDeviceLimit": "To konto osiągnęło limit urządzeń Apple. Usuń urządzenie w ustawieniach konta Apple.",
       "errorAccountExists": "To konto jest już zalogowane.",
       "errorSignIn": "Logowanie nie powiodło się. Sprawdź połączenie i spróbuj ponownie.",
-      "itunesSongCount": "{{count}} utworów z iTunes"
+      "itunesSongCount": "{{count}} utworów z iTunes",
+      "musicKitTitle": "Apple Music na tym Macu",
+      "musicKitHint": "Autoryzuj Apple Music na tym Macu, aby uzyskać dostęp do biblioteki muzycznej iCloud bez hasła.",
+      "musicKitAuthorize": "Autoryzuj",
+      "musicKitConnected": "Autoryzowano",
+      "musicKitDisconnect": "Rozłącz"
     }
   },
   "bootstrap": {

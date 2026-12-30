@@ -1102,7 +1102,12 @@
       "errorDeviceLimit": "該帳號已達到 Apple 的裝置數量上限，請在 Apple 帳號設定中移除一台裝置。",
       "errorAccountExists": "該帳號已登入。",
       "errorSignIn": "登入失敗。請檢查網路後重試。",
-      "itunesSongCount": "{{count}} 首 iTunes 歌曲"
+      "itunesSongCount": "{{count}} 首 iTunes 歌曲",
+      "musicKitTitle": "本機 Apple Music",
+      "musicKitHint": "透過本機系統視窗授權存取 Apple Music 與 iCloud 音樂資料庫，無需輸入密碼。",
+      "musicKitAuthorize": "授權存取",
+      "musicKitConnected": "已授權",
+      "musicKitDisconnect": "中斷連線"
     }
   },
   "bootstrap": {

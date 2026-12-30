@@ -1106,7 +1106,12 @@
       "errorDeviceLimit": "Dieser Account hat Apples Gerätelimit erreicht. Entferne ein Gerät in den Apple-Accounteinstellungen.",
       "errorAccountExists": "Dieser Account ist bereits angemeldet.",
       "errorSignIn": "Anmeldung fehlgeschlagen. Prüfe deine Verbindung und versuche es erneut.",
-      "itunesSongCount": "{{count}} iTunes-Titel"
+      "itunesSongCount": "{{count}} iTunes-Titel",
+      "musicKitTitle": "Apple Music auf diesem Mac",
+      "musicKitHint": "Autorisiere Apple Music auf diesem Mac, um ohne Passwort auf deine iCloud-Musikmediathek zuzugreifen.",
+      "musicKitAuthorize": "Autorisieren",
+      "musicKitConnected": "Autorisiert",
+      "musicKitDisconnect": "Trennen"
     }
   },
   "bootstrap": {

@@ -1149,7 +1149,12 @@
       "errorDeviceLimit": "该账户已达到 Apple 的设备数量上限，请在 Apple 账户设置中移除一台设备。",
       "errorAccountExists": "该账户已登录。",
       "errorSignIn": "登录失败。请检查网络后重试。",
-      "itunesSongCount": "{{count}} 首 iTunes 歌曲"
+      "itunesSongCount": "{{count}} 首 iTunes 歌曲",
+      "musicKitTitle": "本机 Apple Music",
+      "musicKitHint": "通过本机系统弹窗授权访问 Apple Music 与 iCloud 音乐资料库，无需输入密码。",
+      "musicKitAuthorize": "授权访问",
+      "musicKitConnected": "已授权",
+      "musicKitDisconnect": "断开"
     }
   },
   "bootstrap": {

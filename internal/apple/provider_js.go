@@ -47,6 +47,41 @@ func (p *Provider) CloudLibraryTracks(context.Context, string, bool) ([]CloudTra
 func (p *Provider) OpenCloudTrack(context.Context, string, uint32, string) (nativemedia.Object, error) {
 	return nil, ErrUnsupported
 }
+
+// MusicKitStatus represents the macOS MusicKit authorization state.
+type MusicKitStatus string
+
+const (
+	MusicKitNotDetermined MusicKitStatus = "not_determined"
+	MusicKitDenied        MusicKitStatus = "denied"
+	MusicKitRestricted    MusicKitStatus = "restricted"
+	MusicKitAuthorized    MusicKitStatus = "authorized"
+	MusicKitUnsupported   MusicKitStatus = "unsupported"
+)
+
+// MusicKitSession is accepted for parity with native builds.
+type MusicKitSession struct {
+	Status          MusicKitStatus `json:"status"`
+	DeveloperToken  string         `json:"developer_token,omitempty"`
+	UserToken       string         `json:"user_token,omitempty"`
+	Storefront      string         `json:"storefront,omitempty"`
+	CanPlayCatalog  bool           `json:"can_play_catalog,omitempty"`
+	HasCloudLibrary bool           `json:"has_cloud_library,omitempty"`
+}
+
+func (p *Provider) MusicKitAvailable() bool           { return false }
+func (p *Provider) MusicKitStatus() MusicKitStatus    { return MusicKitUnsupported }
+func (p *Provider) MusicKitSession() *MusicKitSession { return nil }
+func (p *Provider) AuthorizeMusicKit(context.Context) (*MusicKitSession, error) {
+	return nil, ErrUnsupported
+}
+func (p *Provider) RefreshMusicKit(context.Context, bool) (*MusicKitSession, error) {
+	return nil, ErrUnsupported
+}
+func (p *Provider) DisconnectMusicKit() error { return ErrUnsupported }
+func (p *Provider) MusicKitToken(context.Context) (*MediaToken, error) {
+	return nil, nil
+}
 func (p *Provider) Open(context.Context, nativemedia.OpenRequest) (nativemedia.Object, error) {
 	return nil, ErrUnsupported
 }

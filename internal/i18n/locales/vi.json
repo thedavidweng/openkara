@@ -1102,7 +1102,12 @@
       "errorDeviceLimit": "Tài khoản này đã đạt giới hạn thiết bị của Apple. Hãy xóa một thiết bị trong cài đặt tài khoản Apple.",
       "errorAccountExists": "Tài khoản này đã đăng nhập.",
       "errorSignIn": "Đăng nhập thất bại. Kiểm tra kết nối và thử lại.",
-      "itunesSongCount": "{{count}} bài hát iTunes"
+      "itunesSongCount": "{{count}} bài hát iTunes",
+      "musicKitTitle": "Apple Music trên máy Mac này",
+      "musicKitHint": "Cấp quyền Apple Music trên máy Mac này để truy cập Thư viện nhạc iCloud mà không cần mật khẩu.",
+      "musicKitAuthorize": "Cấp quyền",
+      "musicKitConnected": "Đã cấp quyền",
+      "musicKitDisconnect": "Ngắt kết nối"
     }
   },
   "bootstrap": {

@@ -52,8 +52,15 @@ jobs:
       - name: Gate
         run: mise run gate
 
+      - name: Build macOS MusicKit bridge
+        run: bash scripts/build-macos-musickit-bridge.sh arm64
+
       - name: MyGo macOS build smoke
-        run: go tool mygo build -platform darwin/arm64 -o "$RUNNER_TEMP/mygo-smoke"
+        run: |
+          set -euo pipefail
+          go tool mygo build -platform darwin/arm64 -o "$RUNNER_TEMP/mygo-smoke"
+          app="$(find "$RUNNER_TEMP/mygo-smoke" -type d -name OpenKara.app -prune | head -n 1)"
+          test -s "$app/Contents/Resources/musickit/libopenkara_musickit.dylib"
 
       # Default-branch caches are never populated by untrusted fork PRs.
       - name: Save Go caches

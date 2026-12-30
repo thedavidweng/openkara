@@ -39,6 +39,9 @@ build/*
 !build/oauth/
 build/oauth/*.json
 !build/oauth/.gitkeep
+!build/musickit/
+build/musickit/*.dylib
+!build/musickit/.gitkeep
 out/
 output/
 coverage/

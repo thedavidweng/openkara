@@ -1114,7 +1114,12 @@
       "errorDeviceLimit": "Достигнут лимит устройств Apple. Удалите устройство в настройках учётной записи Apple.",
       "errorAccountExists": "Эта учётная запись уже вошла.",
       "errorSignIn": "Вход не удался. Проверьте подключение и повторите попытку.",
-      "itunesSongCount": "{{count}} треков iTunes"
+      "itunesSongCount": "{{count}} треков iTunes",
+      "musicKitTitle": "Apple Music на этом Mac",
+      "musicKitHint": "Авторизуйте Apple Music на этом Mac, чтобы получить доступ к медиатеке iCloud без ввода пароля.",
+      "musicKitAuthorize": "Авторизовать",
+      "musicKitConnected": "Авторизовано",
+      "musicKitDisconnect": "Отключить"
     }
   },
   "bootstrap": {
