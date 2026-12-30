@@ -1381,9 +1381,12 @@
     "connect": {
       "body": "Saisissez le code affiché sur la scène.",
       "code": "Code d’appairage",
+      "connected": "Connecté à OpenKara.",
       "endedBody": "Pour revenir, saisissez le nouveau code affiché sur la scène.",
       "endedTitle": "Cette session est terminée",
+      "incomplete": "Saisissez les 4 chiffres du code d’association.",
       "scanHint": "Pas de code ? Scannez le QR code de la scène avec votre appareil photo.",
+      "submit": "Se connecter",
       "title": "Se connecter à OpenKara",
       "tooManyTries_many": "Trop de tentatives. Réessayez dans {{count}} secondes.",
       "tooManyTries_one": "Trop de tentatives. Réessayez dans {{count}} seconde.",

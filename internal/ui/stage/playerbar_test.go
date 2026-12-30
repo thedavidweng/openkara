@@ -3,6 +3,7 @@ package stage
 import (
 	"context"
 	"math"
+	"strings"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
@@ -250,4 +251,83 @@ func TestQuickVolumeChangesEndAtTheLastOne(t *testing.T) {
 			return err == nil && snapshot.Volume == 0.8
 		})
 	}
+}
+
+func TestNowPlayingInfoCoverLoadDoesNotRebuildTextOrUnrelatedCovers(t *testing.T) {
+	dir := t.TempDir()
+	coverA := writeTestAmbientFile(t, dir, "a.png", encodeTestAmbientCover(t, 32, "png"))
+	coverB := writeTestAmbientFile(t, dir, "b.png", encodeTestAmbientCover(t, 32, "png"))
+
+	store, poster := newStageTestStore(nil)
+	titleA, artistA := "Song A", "Artist A"
+	songA := &model.Song{
+		Hash:             ambientTestKey(t) + "-nowplaying-a",
+		Title:            &titleA,
+		Artist:           &artistA,
+		HasCoverArt:      true,
+		ArtworkThumbPath: &coverA,
+	}
+	songB := &model.Song{
+		Hash:             ambientTestKey(t) + "-unrelated-b",
+		HasCoverArt:      true,
+		ArtworkThumbPath: &coverB,
+	}
+	store.CurrentSong.Set(songA)
+	setPlaying(store, songA.Hash, 0, 120000)
+
+	tt := ui.NewTester(func() {
+		NowPlayingInfo(store)
+	}, 320, 80)
+	defer tt.Close()
+	tt.Frame()
+
+	// Drain initial cover A load first so NowPlayingInfo is steady.
+	waitForPost(t, poster)
+	tt.Frame()
+	if _, ok := tt.Find("Cover art"); !ok {
+		t.Fatal("expected Cover art image after song A cover loaded")
+	}
+
+	remakesBeforeUnrelated := len(tt.Remakes())
+	// Load an unrelated library cover B: must cause zero remakes in NowPlayingInfo.
+	_ = store.CoverBitmap(songB, model.CoverArtThumb)
+	waitForPost(t, poster)
+	tt.Frame()
+
+	if got := tt.Remakes()[remakesBeforeUnrelated:]; len(got) != 0 {
+		t.Fatalf("unrelated cover load caused NowPlayingInfo remakes: %+v", got)
+	}
+
+	// Switch to song C whose cover is uncached, then let song C's cover load.
+	coverC := writeTestAmbientFile(t, dir, "c.png", encodeTestAmbientCover(t, 32, "png"))
+	titleC, artistC := "Song C", "Artist C"
+	songC := &model.Song{
+		Hash:             ambientTestKey(t) + "-nowplaying-c",
+		Title:            &titleC,
+		Artist:           &artistC,
+		HasCoverArt:      true,
+		ArtworkThumbPath: &coverC,
+	}
+	store.CurrentSong.Set(songC)
+	setPlaying(store, songC.Hash, 0, 120000)
+	tt.Frame()
+
+	// Record remakes before song C's cover finishes decoding.
+	remakesBeforeCoverC := len(tt.Remakes())
+	waitForPost(t, poster)
+	tt.Frame()
+
+	newRemakes := tt.Remakes()[remakesBeforeCoverC:]
+	if len(newRemakes) != 1 {
+		t.Fatalf("expected exactly 1 inner cover remake when song C cover loaded, got %d: %+v", len(newRemakes), newRemakes)
+	}
+	// The single remake must be the inner cover DynamicOn (making 1 image node),
+	// NOT the outer NowPlayingInfo DynamicOn (which would tear down title & artist text nodes).
+	if newRemakes[0].Made > 2 || !strings.Contains(newRemakes[0].At, "playerbar.go:") {
+		t.Fatalf("expected inner artwork remake only, got %+v", newRemakes[0])
+	}
+	if !tt.HasText("Song C") || !tt.HasText("Artist C") {
+		t.Fatalf("NowPlayingInfo text missing after cover load: %v", tt.Texts())
+	}
+	assertNoReactiveInvariantWarnings(t, tt)
 }

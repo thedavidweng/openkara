@@ -7,8 +7,11 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"image"
+	"image/png"
 	"math"
 	"os"
+	"path/filepath"
 	"runtime"
 	"slices"
 	"strings"
@@ -1694,5 +1697,83 @@ func TestToastActionRunsAndDismisses(t *testing.T) {
 	}
 	if calls != 1 || len(store.Toasts.Peek()) != 0 {
 		t.Fatalf("calls = %d, toasts = %+v", calls, store.Toasts.Peek())
+	}
+}
+
+func TestSongCoverIsolatesPerSongRebuilds(t *testing.T) {
+	dir := t.TempDir()
+	var buf bytes.Buffer
+	img := image.NewRGBA(image.Rect(0, 0, 16, 16))
+	if err := png.Encode(&buf, img); err != nil {
+		t.Fatal(err)
+	}
+	pathA := filepath.Join(dir, "a.png")
+	pathB := filepath.Join(dir, "b.png")
+	if err := os.WriteFile(pathA, buf.Bytes(), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(pathB, buf.Bytes(), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	var mu sync.Mutex
+	var posted []func()
+	store := appstate.NewStore(testServices(), func(fn func()) {
+		mu.Lock()
+		posted = append(posted, fn)
+		mu.Unlock()
+	})
+	waitAndDrain := func() {
+		t.Helper()
+		deadline := time.Now().Add(2 * time.Second)
+		for time.Now().Before(deadline) {
+			mu.Lock()
+			n := len(posted)
+			mu.Unlock()
+			if n > 0 {
+				break
+			}
+			time.Sleep(time.Millisecond)
+		}
+		for {
+			mu.Lock()
+			if len(posted) == 0 {
+				mu.Unlock()
+				return
+			}
+			fn := posted[0]
+			posted = posted[1:]
+			mu.Unlock()
+			fn()
+		}
+	}
+
+	theme := uikit.DarkTheme()
+	songA := model.Song{Hash: "song-cover-iso-a", HasCoverArt: true, ArtworkThumbPath: &pathA}
+	songB := model.Song{Hash: "song-cover-iso-b", HasCoverArt: true, ArtworkThumbPath: &pathB}
+
+	// Mount only song A first and let its cover load.
+	tt := ui.NewTester(func() {
+		songCover(store, theme, songA)
+	}, 120, 80)
+	defer tt.Close()
+	tt.Frame()
+	waitAndDrain()
+	tt.Frame()
+
+	remakesBeforeB := len(tt.Remakes())
+	// Loading unrelated song B's cover must cause zero rebuilds of song A's songCover.
+	_ = store.CoverBitmap(&songB, model.CoverArtThumb)
+	waitAndDrain()
+	tt.Frame()
+
+	if got := tt.Remakes()[remakesBeforeB:]; len(got) != 0 {
+		t.Fatalf("loading cover B rebuilt songCover for song A: %+v", got)
+	}
+	if got := tt.OwnedWrites(); len(got) != 0 {
+		t.Fatalf("owned writes: %v", got)
+	}
+	if got := tt.Untracked(); len(got) != 0 {
+		t.Fatalf("untracked reads: %v", got)
 	}
 }

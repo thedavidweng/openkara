@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/url"
+	"slices"
 	"time"
 
 	"github.com/thedavidweng/openkara/internal/model"
@@ -127,6 +129,65 @@ func (h *Host) pruneSignInChallengesLocked(now time.Time) {
 	}
 }
 
+func signInOrigins(manifest model.SourceManifest, allowLoopback bool) []string {
+	origins := combinedOrigins(manifest)
+	if manifest.Authentication == nil {
+		return origins
+	}
+	add := func(origin string) {
+		if !validExactOrigin(origin, allowLoopback) {
+			return
+		}
+		if !slices.Contains(origins, origin) {
+			origins = append(origins, origin)
+		}
+	}
+	switch raw := manifest.Authentication["navigation_origins"].(type) {
+	case []any:
+		for _, item := range raw {
+			if origin, ok := item.(string); ok {
+				add(origin)
+			}
+		}
+	case []string:
+		for _, origin := range raw {
+			add(origin)
+		}
+	}
+	return origins
+}
+
+func validateSignInURL(raw string, origins []string, allowLoopback bool) error {
+	u, err := url.Parse(raw)
+	if err != nil {
+		return errors.New("invalid sign-in URL")
+	}
+	if err := validatePluginURL(u, allowLoopback); err != nil {
+		return err
+	}
+	if !originAllowed(raw, origins) {
+		return errors.New("sign-in URL origin is not allowed by source manifest")
+	}
+	return nil
+}
+
+func validateSignInPresentation(kind model.SignInChallengeKind, content, verificationURI string, manifest model.SourceManifest, allowLoopback bool) error {
+	if verificationURI == "" {
+		return nil
+	}
+	if kind != model.SignInChallengeQR {
+		return errors.New("verification_uri is only allowed for QR sign-in challenges")
+	}
+	origins := signInOrigins(manifest, allowLoopback)
+	if err := validateSignInURL(verificationURI, origins, allowLoopback); err != nil {
+		return fmt.Errorf("invalid sign-in verification_uri: %w", err)
+	}
+	if err := validateSignInURL(content, origins, allowLoopback); err != nil {
+		return fmt.Errorf("invalid sign-in content URL: %w", err)
+	}
+	return nil
+}
+
 func (h *Host) BeginSignIn(ctx context.Context, sourceID string) (model.SignInChallenge, error) {
 	inst, err := h.runtimeInstanceLocked(ctx, sourceID)
 	if err != nil {
@@ -141,10 +202,25 @@ func (h *Host) BeginSignIn(ctx context.Context, sourceID string) (model.SignInCh
 		return model.SignInChallenge{}, err
 	}
 	expiresAt, hasExpiry := parseSignInChallengeExpiry(started.ExpiresAt)
+	kind := model.SignInChallengeText
+	switch started.Presentation.Kind {
+	case "web", "webview":
+		kind = model.SignInChallengeWebview
+	case "qr":
+		kind = model.SignInChallengeQR
+	}
 	h.mu.Lock()
 	if !h.sourceInstanceCurrentLocked(inst) {
 		h.mu.Unlock()
 		return model.SignInChallenge{}, ErrSourceChanged
+	}
+	var manifest model.SourceManifest
+	if inst.stored.Active != nil {
+		manifest = inst.stored.Active.Manifest
+	}
+	if err := validateSignInPresentation(kind, started.Presentation.Content, started.Presentation.VerificationURI, manifest, h.loopback); err != nil {
+		h.mu.Unlock()
+		return model.SignInChallenge{}, err
 	}
 	if started.Challenge != "" {
 		h.pruneSignInChallengesLocked(time.Now())
@@ -156,13 +232,6 @@ func (h *Host) BeginSignIn(ctx context.Context, sourceID string) (model.SignInCh
 		}
 	}
 	h.mu.Unlock()
-	kind := model.SignInChallengeText
-	switch started.Presentation.Kind {
-	case "web", "webview":
-		kind = model.SignInChallengeWebview
-	case "qr":
-		kind = model.SignInChallengeQR
-	}
 	return model.SignInChallenge{SourceID: sourceID, Challenge: started.Challenge, ExpiresAt: started.ExpiresAt, PollAfterMS: started.PollAfterMS, Kind: kind, Content: started.Presentation.Content, Text: started.Presentation.Text, VerificationURI: started.Presentation.VerificationURI}, nil
 }
 

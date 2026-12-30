@@ -26,7 +26,7 @@ const (
 
 type ambientCacheEntry struct {
 	pixels  *image.RGBA
-	bitmap  *ui.Bitmap
+	signal  *ui.Signal[*ui.Bitmap]
 	loading bool
 }
 
@@ -36,51 +36,42 @@ var ambientBlurCache struct {
 	order []string
 }
 
-func cachedAmbientBitmap(key string) *ui.Bitmap {
-	ambientBlurCache.Lock()
-	defer ambientBlurCache.Unlock()
-	return ambientBlurCache.items[key].bitmap
-}
-
 func cachedAmbientPixels(key string) *image.RGBA {
 	ambientBlurCache.Lock()
 	defer ambientBlurCache.Unlock()
 	return ambientBlurCache.items[key].pixels
 }
 
-func markAmbientLoading(key string) bool {
-	ambientBlurCache.Lock()
-	defer ambientBlurCache.Unlock()
-	if ambientBlurCache.items == nil {
-		ambientBlurCache.items = map[string]ambientCacheEntry{}
+func evictAmbientCacheLocked(keep string) {
+	for len(ambientBlurCache.order) > ambientCacheLimit {
+		oldest := ambientBlurCache.order[0]
+		ambientBlurCache.order = slices.Delete(ambientBlurCache.order, 0, 1)
+		if oldest == keep {
+			continue
+		}
+		delete(ambientBlurCache.items, oldest)
 	}
-	entry, ok := ambientBlurCache.items[key]
-	if entry.loading || entry.bitmap != nil {
-		return false
-	}
-	if !ok {
-		ambientBlurCache.order = append(ambientBlurCache.order, key)
-	}
-	entry.loading = true
-	ambientBlurCache.items[key] = entry
-	return true
 }
 
-func storeAmbientBitmap(key string, pixels *image.RGBA) {
+func storeAmbientBitmap(key string, pixels *image.RGBA) *ui.Bitmap {
 	bitmap := ui.NewBitmap(pixels)
 	ambientBlurCache.Lock()
 	if ambientBlurCache.items == nil {
 		ambientBlurCache.items = map[string]ambientCacheEntry{}
 	}
-	if _, ok := ambientBlurCache.items[key]; !ok {
+	entry, ok := ambientBlurCache.items[key]
+	if !ok {
 		ambientBlurCache.order = append(ambientBlurCache.order, key)
 	}
-	ambientBlurCache.items[key] = ambientCacheEntry{pixels: pixels, bitmap: bitmap}
-	for len(ambientBlurCache.order) > ambientCacheLimit {
-		delete(ambientBlurCache.items, ambientBlurCache.order[0])
-		ambientBlurCache.order = slices.Delete(ambientBlurCache.order, 0, 1)
+	sig := entry.signal
+	if sig == nil {
+		sig = ui.NewSignal[*ui.Bitmap](nil)
 	}
+	ambientBlurCache.items[key] = ambientCacheEntry{pixels: pixels, signal: sig}
+	evictAmbientCacheLocked(key)
 	ambientBlurCache.Unlock()
+	sig.Set(bitmap)
+	return bitmap
 }
 
 func decodeAmbientCover(data []byte) image.Image {
@@ -117,17 +108,40 @@ func ambientCoverBitmap(store *appstate.Store, song *model.Song) *ui.Bitmap {
 		return nil
 	}
 	key := ambientKey(song)
-	if bitmap := cachedAmbientBitmap(key); bitmap != nil {
-		return bitmap
+	ambientBlurCache.Lock()
+	if ambientBlurCache.items == nil {
+		ambientBlurCache.items = map[string]ambientCacheEntry{}
+	}
+	entry, ok := ambientBlurCache.items[key]
+	if ok && entry.signal != nil {
+		sig := entry.signal
+		if entry.loading || sig.Peek() != nil {
+			ambientBlurCache.Unlock()
+			return sig.Get()
+		}
 	}
 	hasLocalPreview := song.ArtworkPreviewPath != ""
 	hasLibrary := store.Services != nil && store.Services.Library != nil
 	if !hasLocalPreview && !hasLibrary {
+		ambientBlurCache.Unlock()
+		if entry.signal != nil {
+			return entry.signal.Get()
+		}
 		return nil
 	}
-	if !markAmbientLoading(key) {
-		return nil
+	sig := entry.signal
+	if sig == nil {
+		sig = ui.NewSignal[*ui.Bitmap](nil)
 	}
+	if !ok {
+		ambientBlurCache.order = append(ambientBlurCache.order, key)
+	}
+	entry.signal = sig
+	entry.loading = true
+	ambientBlurCache.items[key] = entry
+	evictAmbientCacheLocked(key)
+	ambientBlurCache.Unlock()
+
 	songCopy := *song
 	store.Run("Blur cover art", func(ctx context.Context) error {
 		data, err := appstate.LoadCoverBytes(ctx, store, &songCopy, model.CoverArtPreview)
@@ -139,12 +153,14 @@ func ambientCoverBitmap(store *appstate.Store, song *model.Song) *ui.Bitmap {
 			return nil
 		}
 		store.Post(func() {
-			storeAmbientBitmap(key, pixels)
-			appstate.CoverArtVersion.Set(appstate.CoverArtVersion.Peek() + 1)
+			bitmap := storeAmbientBitmap(key, pixels)
+			if sig.Peek() == nil {
+				sig.Set(bitmap)
+			}
 		})
 		return nil
 	})
-	return nil
+	return sig.Get()
 }
 
 // heavyCoverBlur downscales src, then applies four separable box-blur passes.

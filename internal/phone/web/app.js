@@ -26,7 +26,7 @@
     micGate: $("mic-gate"), micNameField: $("mic-name-field"), micName: $("mic-name"), micGateAction: $("mic-gate-action"),
     micGain: $("mic-gain"), micReverb: $("mic-reverb"), popFilter: $("pop-filter"),
     connect: $("connect"), connectTitle: $("connect-title"), connectBody: $("connect-body"), connectForm: $("connect-form"),
-    code: $("code"), codeCells: $("code-cells"), connectError: $("connect-error"), connectStatus: $("connect-status"),
+    code: $("code"), codeCells: $("code-cells"), connectError: $("connect-error"), connectStatus: $("connect-status"), connectSubmit: $("connect-submit"),
   };
 
   const svg = (body, solid) => `<svg viewBox="0 0 24 24" aria-hidden="true"${solid ? ' class="solid"' : ""}>${body}</svg>`;
@@ -116,6 +116,7 @@
   let codeBusy = false;
   let codeError = false;
   let codeLockedUntil = 0;
+  let codeLockTimer = 0;
 
   let micSession = null;
   let micPhase = "idle";
@@ -389,10 +390,20 @@
   }
 
   function connected() {
+    const fromConnect = !els.connect.hidden;
+    clearTimeout(codeLockTimer);
+    codeLockTimer = 0;
     if (guestPage) localStorage.setItem(pairedKey, "1");
     els.connect.hidden = true;
     els.shell.hidden = false;
     connectEvents();
+    if (fromConnect) {
+      const target = document.querySelector('.seg button[aria-current="page"]')
+        || $(`panel-${activeTab}-heading`)
+        || els.panelNowHeading;
+      focusElement(target);
+      announceStatus(t("phone.connect.connected"));
+    }
   }
 
   function showConnect() {
@@ -417,39 +428,55 @@
 
   function renderCode() {
     const value = els.code.value;
+    const activeIndex = value.length < 4 ? value.length : 3;
     els.codeCells.classList.toggle("error", codeError);
     els.codeCells.querySelectorAll("span").forEach((cell, index) => {
       cell.textContent = value[index] || "";
-      cell.classList.toggle("active", !codeBusy && index === value.length);
+      cell.classList.toggle("active", !codeBusy && index === activeIndex);
     });
+    if (els.connectSubmit) {
+      els.connectSubmit.setAttribute("aria-disabled", codeBusy ? "true" : "false");
+    }
     els.connectStatus.textContent = codeBusy ? t("phone.mic.message.connecting") : "";
   }
 
   function showCodeError(message) {
     els.connectError.querySelector("span").textContent = message;
     els.connectError.hidden = !message;
+    els.code.setAttribute("aria-invalid", message ? "true" : "false");
+    if (message) els.code.setAttribute("aria-describedby", "connect-error");
+    else els.code.removeAttribute("aria-describedby");
   }
 
-  function codeFailed(message) {
+  function codeFailed(message, { clear = true } = {}) {
     showCodeError(message);
     codeError = true;
-    els.code.value = "";
-    els.code.focus();
+    if (clear) els.code.value = "";
+    renderCode();
+    if (!focusElement(els.code)) els.code.focus();
   }
 
-  // Code pairing is locked for everyone after too many wrong codes. A code
-  // typed while it is locked is sent when the lock ends.
+  // Code pairing is locked for everyone after too many wrong codes.
   function lockCode(seconds) {
+    clearTimeout(codeLockTimer);
     codeLockedUntil = Date.now() + seconds * 1000;
     codeFailed(tCount("phone.connect.tooManyTries", seconds));
-    setTimeout(() => {
+    codeLockTimer = setTimeout(() => {
+      codeLockTimer = 0;
+      codeLockedUntil = 0;
+      codeError = false;
       showCodeError("");
-      void submitCode();
+      renderCode();
+      announceStatus(els.connectBody.textContent || t("phone.connect.body"));
     }, seconds * 1000);
   }
 
   async function submitCode() {
-    if (els.code.value.length !== 4 || codeBusy || Date.now() < codeLockedUntil) return;
+    if (codeBusy || Date.now() < codeLockedUntil) return;
+    if (els.code.value.length !== 4) {
+      codeFailed(t("phone.connect.incomplete"), { clear: false });
+      return;
+    }
     codeBusy = true;
     showCodeError("");
     renderCode();
@@ -457,7 +484,6 @@
       const response = await pair({ code: els.code.value });
       if (response.ok) {
         els.code.value = "";
-        els.code.blur();
         connected();
         return;
       }
@@ -2009,7 +2035,6 @@
       codeError = false;
       if (Date.now() >= codeLockedUntil) showCodeError("");
       renderCode();
-      void submitCode();
     });
     els.connectForm.addEventListener("submit", (event) => {
       event.preventDefault();

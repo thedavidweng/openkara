@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"net"
 	"net/url"
 	"slices"
 	"strings"
@@ -325,21 +326,109 @@ func parseWebAuthSpec(source *model.StreamingSource, challenge model.SignInChall
 	}
 	return webAuthSpec{signInURL, origins, groups}, nil
 }
-func validHTTPSURL(raw string) bool {
-	u, err := url.Parse(raw)
-	return err == nil && u.Scheme == "https" && u.Host != ""
+func canonicalHTTPSOrigin(u *url.URL) string {
+	if u == nil {
+		return ""
+	}
+	host := strings.ToLower(u.Hostname())
+	if strings.Contains(host, ":") && !strings.HasPrefix(host, "[") {
+		host = "[" + host + "]"
+	}
+	if port := u.Port(); port != "" && port != "443" {
+		host += ":" + port
+	}
+	return strings.ToLower(u.Scheme) + "://" + host
 }
-func validOrigin(raw string) bool {
-	u, err := url.Parse(raw)
-	return err == nil && u.Scheme == "https" && u.Host != "" && u.Path == "" && u.RawQuery == "" && u.Fragment == ""
-}
-func originAllowed(raw string, origins []string) bool {
-	u, err := url.Parse(raw)
-	if err != nil || u.Scheme != "https" {
+func isPublicHTTPSHost(host string) bool {
+	if host == "" {
 		return false
 	}
-	origin := strings.ToLower(u.Scheme + "://" + u.Host)
-	return slices.ContainsFunc(origins, func(allowed string) bool { return origin == strings.ToLower(allowed) })
+	if ip := net.ParseIP(host); ip != nil {
+		return sourcehost.PublicIP(ip)
+	}
+	lower := strings.ToLower(strings.TrimSuffix(host, "."))
+	if lower == "localhost" || strings.HasSuffix(lower, ".localhost") || !strings.Contains(lower, ".") {
+		return false
+	}
+	for _, suffix := range []string{".local", ".lan", ".internal", ".home.arpa"} {
+		if strings.HasSuffix(lower, suffix) {
+			return false
+		}
+	}
+	return true
+}
+func validHTTPSURL(raw string) bool {
+	u, err := url.Parse(raw)
+	return err == nil && u.Scheme == "https" && u.User == nil && u.Host != "" && isPublicHTTPSHost(u.Hostname())
+}
+func validOrigin(raw string) bool {
+	if !validHTTPSURL(raw) {
+		return false
+	}
+	u, err := url.Parse(raw)
+	return err == nil && (u.Path == "" || u.Path == "/") && u.RawQuery == "" && u.Fragment == ""
+}
+func originAllowed(raw string, origins []string) bool {
+	if !validHTTPSURL(raw) {
+		return false
+	}
+	u, err := url.Parse(raw)
+	if err != nil {
+		return false
+	}
+	origin := canonicalHTTPSOrigin(u)
+	return slices.ContainsFunc(origins, func(allowed string) bool {
+		if !validOrigin(allowed) {
+			return false
+		}
+		allowedURL, err := url.Parse(allowed)
+		return err == nil && origin == canonicalHTTPSOrigin(allowedURL)
+	})
+}
+func manifestSignInOrigins(manifest *model.SourceManifest) []string {
+	if manifest == nil {
+		return nil
+	}
+	var origins []string
+	add := func(origin string) {
+		if !validOrigin(origin) {
+			return
+		}
+		if !slices.Contains(origins, origin) {
+			origins = append(origins, origin)
+		}
+	}
+	for _, origin := range manifest.ResourceOrigins {
+		add(origin)
+	}
+	for _, origin := range manifest.MediaOrigins {
+		add(origin)
+	}
+	if manifest.Authentication != nil {
+		switch raw := manifest.Authentication["navigation_origins"].(type) {
+		case []any:
+			for _, item := range raw {
+				if origin, ok := item.(string); ok {
+					add(origin)
+				}
+			}
+		case []string:
+			for _, origin := range raw {
+				add(origin)
+			}
+		}
+	}
+	return origins
+}
+func canOpenSignInInBrowser(source *model.StreamingSource, challenge model.SignInChallenge) bool {
+	if challenge.Kind != model.SignInChallengeQR || challenge.VerificationURI == "" || source == nil || source.Manifest == nil {
+		return false
+	}
+	origins := manifestSignInOrigins(source.Manifest)
+	if len(origins) == 0 {
+		return false
+	}
+	return originAllowed(challenge.VerificationURI, origins) && originAllowed(challenge.Content, origins)
 }
 func validCookieName(name string) bool { return name != "" && !strings.ContainsAny(name, "\r\n;= ") }
 
@@ -448,7 +537,7 @@ func SignInChallengeView(store *appstate.Store, manager *SignInManager) ui.Eleme
 				if text := firstNonEmpty(challenge.Text, challenge.Content); text != "" {
 					ui.Text(text).Style(style.TextColor(theme.Text), style.FontSize(13), style.TextAlign(style.Center), style.Wrap(true))
 				}
-				if challenge.VerificationURI != "" && validHTTPSURL(challenge.Content) {
+				if canOpenSignInInBrowser(streamingSourceByID(store, challenge.SourceID), *challenge) {
 					ui.Link(tr(store, "catalog.streaming.signInInBrowser"), challenge.Content).Style(style.FontSize(13), style.TextColor(theme.Accent))
 				}
 				if store.Services != nil && store.Services.SourceHost != nil {

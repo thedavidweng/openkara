@@ -1157,7 +1157,7 @@ var phoneI18nKeys = []string{
 	"settings.microphone.volume", "settings.microphone.reverb", "settings.microphone.popFilter", "settings.microphone.popFilterHint",
 	"stems.vocals", "stems.accompaniment",
 	"phone.connect.title", "phone.connect.body", "phone.connect.endedTitle", "phone.connect.endedBody", "phone.connect.code",
-	"phone.connect.wrongCode", "phone.connect.scanHint",
+	"phone.connect.wrongCode", "phone.connect.scanHint", "phone.connect.submit", "phone.connect.incomplete", "phone.connect.connected",
 	"phone.preparing", "phone.preparingNamed", "phone.request.waiting", "phone.request.waitingSeparation", "phone.request.separating",
 	"phone.searchIn", "phone.loadMore", "phone.sourceUnavailable", "phone.requestsFull",
 	"phone.linkHint", "phone.linkVideo", "phone.noSources", "phone.browseEmpty", "phone.mic.ask", "phone.mic.askHint", "phone.mic.waiting", "phone.mic.waitingHint",
