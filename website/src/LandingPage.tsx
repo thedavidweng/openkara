@@ -1,5 +1,5 @@
 import { Code, Download, Share } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { AppPreview } from "./AppPreview";
 import { SiteFooter } from "./components/SiteFooter";
 import { SiteHeader } from "./components/SiteHeader";
@@ -119,6 +119,60 @@ function Phrases({ of }: { of: readonly string[] }) {
 function DownloadButton({ copy }: { copy: Copy }) {
   const [copied, setCopied] = useState(false);
   const [failed, setFailed] = useState(false);
+  const [statusMessage, setStatusMessage] = useState<
+    "" | "copied" | "copyFailed"
+  >("");
+  const buttonRef = useRef<HTMLButtonElement>(null);
+  const fallbackRef = useRef<HTMLAnchorElement>(null);
+  const restoreFocusRef = useRef(false);
+  const statusMessageRef = useRef<"" | "copied" | "copyFailed">("");
+  const announceFrameRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (announceFrameRef.current !== null) {
+        cancelAnimationFrame(announceFrameRef.current);
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    if (failed && restoreFocusRef.current) {
+      restoreFocusRef.current = false;
+      fallbackRef.current?.focus();
+    }
+  }, [failed]);
+
+  const announce = (next: "copied" | "copyFailed") => {
+    const hadPendingFrame = announceFrameRef.current !== null;
+    if (announceFrameRef.current !== null) {
+      cancelAnimationFrame(announceFrameRef.current);
+      announceFrameRef.current = null;
+    }
+    if (statusMessageRef.current === next || hadPendingFrame) {
+      statusMessageRef.current = "";
+      setStatusMessage("");
+      announceFrameRef.current = requestAnimationFrame(() => {
+        announceFrameRef.current = null;
+        statusMessageRef.current = next;
+        setStatusMessage(next);
+      });
+      return;
+    }
+    statusMessageRef.current = next;
+    setStatusMessage(next);
+  };
+
+  const fail = () => {
+    const button = buttonRef.current;
+    restoreFocusRef.current =
+      button !== null &&
+      document.activeElement !== null &&
+      button.contains(document.activeElement);
+    setFailed(true);
+    announce("copyFailed");
+  };
+
   const send = async () => {
     setFailed(false);
     if ("share" in navigator) {
@@ -127,14 +181,15 @@ function DownloadButton({ copy }: { copy: Copy }) {
       } catch (error) {
         // Closing the share sheet is not a failure.
         if (!(error instanceof DOMException && error.name === "AbortError"))
-          setFailed(true);
+          fail();
       }
     } else {
       try {
         await (navigator as Navigator).clipboard.writeText(RELEASES_URL);
         setCopied(true);
+        announce("copied");
       } catch {
-        setFailed(true);
+        fail();
       }
     }
   };
@@ -145,20 +200,33 @@ function DownloadButton({ copy }: { copy: Copy }) {
         {copy.download}
       </a>
       {failed ? (
-        <a className="button button-primary on-phone" href={RELEASES_URL}>
+        <a
+          ref={fallbackRef}
+          className="button button-primary on-phone"
+          href={RELEASES_URL}
+        >
           <Download size={18} aria-hidden="true" />
-          <span aria-live="polite">{copy.copyFailed}</span>
+          <span>{copy.copyFailed}</span>
         </a>
       ) : (
         <button
+          ref={buttonRef}
           type="button"
           className="button button-primary on-phone"
           onClick={send}
         >
           <Share size={18} aria-hidden="true" />
-          <span aria-live="polite">{copied ? copy.copied : copy.send}</span>
+          <span>{copied ? copy.copied : copy.send}</span>
         </button>
       )}
+      <span
+        className="sr-only"
+        role="status"
+        aria-live="polite"
+        aria-atomic="true"
+      >
+        {statusMessage ? copy[statusMessage] : ""}
+      </span>
     </>
   );
 }
