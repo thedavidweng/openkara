@@ -31,6 +31,8 @@ type Service struct {
 	rotationCached            bool
 	rotationState             model.RotationState
 
+	languageScan sync.Mutex
+
 	songsMu              sync.Mutex
 	songsCacheDB         *cache.DB
 	songsCache           []librarySongEntry
@@ -544,20 +546,17 @@ func (s *Service) UpdateSongMetadata(ctx context.Context, id string, title, arti
 func (s *Service) SetSongInstrumental(ctx context.Context, id string, v bool) error {
 	return s.countedSongUpdate(ctx, func(db *cache.DB) (int64, error) { return db.UpdateSongInstrumental(ctx, id, v) })
 }
-func (s *Service) SetSongLanguage(ctx context.Context, id string, language *string) error {
-	return s.countedSongUpdate(ctx, func(db *cache.DB) (int64, error) { return db.UpdateSongLanguage(ctx, id, language) })
-}
 func (s *Service) SetSongsInstrumental(ctx context.Context, ids []string, v bool) error {
 	if len(ids) == 0 {
 		return nil
 	}
 	return s.countedSongUpdate(ctx, func(db *cache.DB) (int64, error) { return db.UpdateSongsInstrumental(ctx, ids, v) })
 }
-func (s *Service) SetSongsLanguage(ctx context.Context, ids []string, language *string) error {
-	if len(ids) == 0 {
-		return nil
-	}
-	return s.countedSongUpdate(ctx, func(db *cache.DB) (int64, error) { return db.UpdateSongsLanguage(ctx, ids, language) })
+
+// SetSongLanguages stores the user's choice for a song. An empty choice returns
+// to the languages that OpenKara finds.
+func (s *Service) SetSongLanguages(ctx context.Context, id string, languages []string) error {
+	return s.countedSongUpdate(ctx, func(db *cache.DB) (int64, error) { return db.ChooseSongLanguages(ctx, id, languages) })
 }
 
 func (s *Service) CopyDebugLogs(ctx context.Context) (string, error) {

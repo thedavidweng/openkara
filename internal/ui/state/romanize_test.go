@@ -113,13 +113,12 @@ func TestRomanizationRegeneratesWhenSuppliedRomanOnlyDuplicatesText(t *testing.T
 
 func TestRomanizationUsesSongLanguagePin(t *testing.T) {
 	store, poster := romanizeTestStore()
-	language := "cantonese"
 	doc := &model.LyricsDocument{
 		SongID: "song-1",
 		Lines:  []model.LyricLine{{TimeMS: 0, Text: "你好世界"}},
 	}
 	store.Lyrics.Set(doc)
-	store.Songs.Set([]model.Song{{Hash: "song-1", Language: &language}})
+	store.Songs.Set([]model.Song{{Hash: "song-1", Languages: []string{"yue"}}})
 	store.LyricsRomanization.Set(true)
 	store.MaybeGenerateRomanization()
 	got := waitForRomanizedLines(t, store, poster)
@@ -134,8 +133,7 @@ func TestRomanizationRefreshesWhenSongLanguageChanges(t *testing.T) {
 		SongID: "song-1",
 		Lines:  []model.LyricLine{{TimeMS: 0, Text: "你好世界"}},
 	}
-	mandarin := "mandarin"
-	store.Songs.Set([]model.Song{{Hash: "song-1", Language: &mandarin}})
+	store.Songs.Set([]model.Song{{Hash: "song-1", Languages: []string{"zh"}}})
 	store.SetCurrentSong("song-1")
 	store.Lyrics.Set(doc)
 	store.LyricsRomanization.Set(true)
@@ -144,8 +142,7 @@ func TestRomanizationRefreshesWhenSongLanguageChanges(t *testing.T) {
 		t.Fatalf("initial romanization = %q", got)
 	}
 
-	cantonese := "cantonese"
-	store.Songs.Set([]model.Song{{Hash: "song-1", Language: &cantonese}})
+	store.Songs.Set([]model.Song{{Hash: "song-1", Languages: []string{"yue"}}})
 	store.SetCurrentSong("song-1")
 
 	deadline := time.Now().Add(30 * time.Second)

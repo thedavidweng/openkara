@@ -75,6 +75,9 @@ func (s *Service) replaceExistingSong(ctx context.Context, job *importJob, track
 		}{
 			{`INSERT OR REPLACE INTO lyrics(song_hash,lrc,source,offset_ms,fetched_at,word_timed_checked_at,pinned) SELECT ?,lrc,source,offset_ms,fetched_at,word_timed_checked_at,pinned FROM lyrics WHERE song_hash=?`, []any{newID, oldID}},
 			{`INSERT OR REPLACE INTO lyrics_candidates(song_hash,source,lrc,timing,offset_ms,fetched_at) SELECT ?,source,lrc,timing,offset_ms,fetched_at FROM lyrics_candidates WHERE song_hash=?`, []any{newID, oldID}},
+			{`DELETE FROM song_languages WHERE song_hash=? AND origin='user' AND EXISTS(SELECT 1 FROM song_languages WHERE song_hash=? AND origin='user')`, []any{newID, oldID}},
+			{`UPDATE songs SET language=(SELECT language FROM songs WHERE hash=?) WHERE hash=? AND EXISTS(SELECT 1 FROM song_languages WHERE song_hash=? AND origin='user')`, []any{oldID, newID, oldID}},
+			{`INSERT OR REPLACE INTO song_languages(song_hash,origin,language,position) SELECT ?,origin,language,position FROM song_languages WHERE song_hash=? AND origin='user'`, []any{newID, oldID}},
 			{`UPDATE OR IGNORE playlist_songs SET song_hash=? WHERE song_hash=?`, []any{newID, oldID}},
 			{`DELETE FROM playlist_songs WHERE song_hash=?`, []any{oldID}},
 			{`DELETE FROM stems WHERE song_hash=?`, []any{oldID}},
@@ -307,6 +310,9 @@ func (s *Service) finishCommittedBatch(ctx context.Context, job *importJob, comm
 				}
 				// An untagged file is titled after its temporary download file.
 				_, _ = tx.ExecContext(commitCtx, `UPDATE songs SET title=CASE WHEN COALESCE(title,'')='' OR title GLOB 'openkara-stream-[0-9]*' THEN ? ELSE title END,artist=COALESCE(NULLIF(artist,''),?),album=COALESCE(NULLIF(album,''),?) WHERE hash=?`, item.track.Title, item.track.Artist, album, item.songID)
+				if len(item.track.Languages) > 0 {
+					_ = cache.SetSongLanguages(commitCtx, tx, item.songID, cache.LanguagesFromSource, item.track.Languages)
+				}
 				if d := derivatives[i]; d != nil {
 					_, _ = tx.ExecContext(commitCtx, `UPDATE songs SET artwork_thumb_path=?,artwork_preview_path=? WHERE hash=? AND artwork_thumb_path IS NULL AND artwork_preview_path IS NULL`, d.ThumbPath, d.PreviewPath, item.songID)
 				}

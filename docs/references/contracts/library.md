@@ -33,7 +33,7 @@
 24. `get_import_candidate_details(paths: Vec<String>) -> Vec<ImportCandidateDetails>` — 预览导入候选文件的格式、比特率、文件大小和时长
 25. `delete_songs(song_ids: Vec<String>) -> DeleteSongsResult` — 批量删除歌曲及其关联数据
 26. `update_song_metadata(hash: String, title: Option<String>, artist: Option<String>) -> Song` — 更新单首歌曲的标题和歌手元数据
-27. `set_songs_language(song_ids: Vec<String>, language: Option<String>) -> Vec<Song>` — 批量设置歌曲语言标签
+27. `set_song_languages(song_id: String, languages: Vec<String>)` — 设置歌曲涉及的全部语言，空列表恢复自动识别
 28. `get_song_properties(song_id: String) -> SongProperties` — 读取单首歌曲的技术属性（格式、采样率、声道、比特率、文件大小、时长）
 29. `create_library(path: String) -> LibraryRegistrySnapshot` — 在指定路径创建新本地资料库并设为活动
 30. `open_library(path: String) -> LibraryRegistrySnapshot` — 打开指定路径的已有本地资料库并设为活动
@@ -663,27 +663,25 @@ Publish Song 在 WebDAV 资料库上经 Remote Repository core 执行，只上�
 3. The command publishes the updated song to the active remote library if one is connected
 4. If the song does not exist, the command returns `CommandError`
 
-### Command: `set_songs_language`
+### Command: `set_song_languages`
 
 **Input**
 
 ```json
 {
-  "song_ids": ["sha256 song hash"],
-  "language": "en"
+  "song_id": "sha256 song hash",
+  "languages": ["yue", "en"]
 }
 ```
 
-Pass `null` for `language` to clear the language tag.
-
-**Output:** `Vec<Song>`
+`languages` holds BCP 47 base codes. An empty list removes the user's choice.
 
 **Semantics**
 
-1. Batch-updates `songs.language` for each requested song
-2. Returns the updated songs with absolute thumbnail paths
-3. The command mirrors the change to the active remote library if one is connected
-4. If any `song_id` does not exist, the command returns `CommandError`
+1. Replaces the `user` rows of the song in `song_languages`
+2. Without a choice, the languages of a song are the union of what the Streaming Source, the file tag, and the lyrics say; `yue` or `nan` from one of them replaces `zh` from another
+3. The change is published to the active remote library if one is connected. Languages that OpenKara finds do not start a publication, but the next snapshot contains them
+4. If the song does not exist, the command returns an error
 
 ### Command: `get_song_properties`
 

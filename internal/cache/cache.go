@@ -59,7 +59,7 @@ func Open(path string) (*DB, error) {
 // schema 7 can still open a shared library. Schema 7 libraries reach the
 // current schema through MigrateCoverArtOut, which needs the library root to
 // write the artwork.
-const currentSchemaVersion = 10
+const currentSchemaVersion = 11
 
 func (d *DB) columnInfo(ctx context.Context, table, column string) (exists, notNull bool, err error) {
 	rows, err := d.QueryContext(ctx, `PRAGMA table_info("`+table+`")`)
@@ -159,6 +159,9 @@ CREATE TABLE IF NOT EXISTS playable_matches (source TEXT NOT NULL, remote_track_
 		return err
 	}
 	if err := d.addLyricsCandidates(ctx); err != nil {
+		return err
+	}
+	if err := d.addSongLanguages(ctx); err != nil {
 		return err
 	}
 	if err := d.ensureAssetPathIndexes(ctx); err != nil {

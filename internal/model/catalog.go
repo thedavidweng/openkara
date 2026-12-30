@@ -278,6 +278,7 @@ type StreamingTrack struct {
 	ReleaseYear   *uint32        `json:"release_year"`
 	Singers       *uint32        `json:"singers"`
 	Liked         *bool          `json:"liked"`
+	Languages     []string       `json:"languages,omitempty"`
 }
 
 type StreamingTrackListing struct {
