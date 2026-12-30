@@ -370,13 +370,21 @@ async function main() {
     const checkFocusedLyricClear = (minTop, minBottom, clearExit) => host.evaluate(({ minTop, minBottom, clearExit }) => {
       const active = document.activeElement;
       if (!active?.matches("button.lyric-line")) return false;
-      const listBox = document.getElementById("lyrics-list").getBoundingClientRect();
+      const list = document.getElementById("lyrics-list");
+      const listStyle = getComputedStyle(list);
+      const docScroll = listStyle.overflowY === "visible";
+      if (docScroll && listStyle.maskImage !== "none") return false;
+      const listBox = list.getBoundingClientRect();
+      const containerTop = docScroll ? 0 : listBox.top;
+      const containerBottom = docScroll ? window.innerHeight : listBox.bottom;
       const rowBox = active.getBoundingClientRect();
-      if (rowBox.top < listBox.top + minTop - 1) return false;
-      if (rowBox.bottom > listBox.bottom - minBottom + 1) return false;
+      if (rowBox.top < containerTop + minTop - 1) return false;
+      if (rowBox.bottom > containerBottom - minBottom + 1) return false;
       if (clearExit) {
         const exitBox = document.getElementById("focus-exit").getBoundingClientRect();
-        if (rowBox.top < exitBox.bottom - 1) return false;
+        const overlapsExit = rowBox.left < exitBox.right - 1 && rowBox.right > exitBox.left + 1 &&
+          rowBox.top < exitBox.bottom - 1 && rowBox.bottom > exitBox.top + 1;
+        if (overlapsExit) return false;
       }
       return true;
     }, { minTop, minBottom, clearExit });
@@ -415,12 +423,12 @@ async function main() {
     await host.evaluate(() => {
       const list = document.getElementById("lyrics-list");
       const row = list.querySelector('button.lyric-line[data-line="30"]');
-      list.scrollTop = Math.max(0, row.offsetTop - 100);
+      window.scrollTo(0, Math.max(0, row.getBoundingClientRect().top + window.scrollY - 24));
       row.focus({ preventScroll: true });
     });
     for (let i = 0; i < 4; i += 1) {
       await host.keyboard.press("Shift+Tab");
-      if (!await checkFocusedLyricClear(64, 56, true)) throw Error();
+      if (!await checkFocusedLyricClear(0, 0, true)) throw Error();
     }
     await host.locator("#focus-exit").click();
     await host.locator("body:not(.focus)").waitFor();
