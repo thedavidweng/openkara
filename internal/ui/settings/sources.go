@@ -81,16 +81,6 @@ func onlineSourcesPage(store *appstate.Store, theme uikit.Theme) {
 
 	appleAccounts(store, theme)
 
-	section(store, "", func() {
-		reportActivity := cfgSig(store, true, func(c *config.AppConfig) bool { return c.EffectiveReportPlaybackActivity() })
-		settingRow(store, "settings.onlineSources.reportPlaybackActivity", "settings.onlineSources.reportPlaybackActivityDescription", func() {
-			switchControl(store, tr(store, "settings.onlineSources.reportPlaybackActivity"), reportActivity)
-		})
-		watchChanges(reportActivity.Get, func(value, _ bool) {
-			persistConfig(store, tr(store, "settings.onlineSources.reportPlaybackActivity"), func(c *config.AppConfig) { c.ReportPlaybackActivity = &value })
-		})
-	})
-
 	lyricsSourcesSection(store)
 
 	initialTab := 0
@@ -128,6 +118,15 @@ func onlineSourcesPage(store *appstate.Store, theme uikit.Theme) {
 		} else {
 			discoverSources(store, theme, checkUpdates, registries, market, community, inputting, confirming)
 		}
+	})
+	section(store, "", func() {
+		reportActivity := cfgSig(store, true, func(c *config.AppConfig) bool { return c.EffectiveReportPlaybackActivity() })
+		settingRow(store, "settings.onlineSources.reportPlaybackActivity", "settings.onlineSources.reportPlaybackActivityDescription", func() {
+			switchControl(store, tr(store, "settings.onlineSources.reportPlaybackActivity"), reportActivity)
+		})
+		watchChanges(reportActivity.Get, func(value, _ bool) {
+			persistConfig(store, tr(store, "settings.onlineSources.reportPlaybackActivity"), func(c *config.AppConfig) { c.ReportPlaybackActivity = &value })
+		})
 	})
 	localInputDialog(store, inputting)
 	localConfirmDialog(store, confirming)
