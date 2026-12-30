@@ -365,7 +365,14 @@
     "timing_line": "行同期",
     "timing_plain": "テキストのみ",
     "sourceChecking": "取得元を確認中…",
-    "sourceFailed": "{{sources}}に接続できませんでした。このリストを開き直すと再試行します。"
+    "sourceFailed": "{{sources}}に接続できませんでした。このリストを開き直すと再試行します。",
+    "createWordTiming": "単語ごとのタイミングを作成",
+    "wordTimingDownload": "初回は {{size}} をダウンロードします",
+    "wordTimingDownloading": "タイミングモデルをダウンロード中… {{percent}}%",
+    "wordTimingRunning": "単語のタイミングを作成中… {{percent}}%",
+    "wordTimingOther": "別の曲のタイミングを作成中…",
+    "cancelWordTiming": "作成をキャンセル",
+    "wordTimingMismatch": "歌詞が曲と一致しません。別の歌詞ソースを選んでやり直してください。"
   },
   "songEdit": {
     "title": "曲情報を編集",
@@ -821,6 +828,10 @@
       "deleteRuntime": "分離エンジンを削除",
       "deleteRuntimeDescription": "このデバイスから分離エンジンを削除します。曲を分離すると、OpenKara が再びダウンロードします。",
       "deleteRuntimeButton": "削除",
+      "deleteWordTimingModels": "単語タイミングモデルを削除",
+      "deleteWordTimingModelsDescription": "ダウンロードしたモデルを削除してディスク容量を空けます。次に作成するときに再ダウンロードします。",
+      "confirmDeleteWordTimingModels": "単語タイミングモデルを削除しますか？曲の作成済みタイミングは残ります。",
+      "wordTimingBusy": "単語のタイミングを作成中です。キャンセルするか、完了後にやり直してください。",
       "note": "これらの操作は取り消せません。OpenKara は削除する前に確認します。"
     },
     "confirmDeleteStems": {

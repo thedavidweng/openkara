@@ -39,6 +39,7 @@ const (
 	ortSlotGetTensorElementType      = 60
 	ortSlotGetDimensionsCount        = 61
 	ortSlotGetDimensions             = 62
+	ortSlotGetTensorTypeAndShape     = 65
 	ortSlotCreateCPUMemoryInfo       = 69
 	ortSlotAllocatorFree             = 76
 	ortSlotGetAllocatorDefault       = 78
@@ -49,6 +50,7 @@ const (
 	ortSlotReleaseValue              = 96
 	ortSlotReleaseRunOptions         = 97
 	ortSlotReleaseTypeInfo           = 98
+	ortSlotReleaseTensorTypeAndShape = 99
 	ortSlotReleaseSessionOptions     = 100
 	ortSlotSessionOptionsAppendEP    = 216
 	ortSlotRegisterExecutionProvider = 301
@@ -396,9 +398,9 @@ func (b *ORTBackend) createTensor(data []float32, dims []int64) (uintptr, *runti
 	return value, pin, nil
 }
 
-func (b *ORTBackend) Run(ctx context.Context, inputData, outputData map[string][]float32) error {
-	b.mu.Lock()
-	defer b.mu.Unlock()
+// execute runs the model and passes on its outputs, which are released after
+// use. dims gives the shape of an input with the given number of values.
+func (b *ORTBackend) execute(ctx context.Context, inputData map[string][]float32, dims func(TensorSpec, int) []int64, use func(outputs []uintptr) error) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -421,7 +423,7 @@ func (b *ORTBackend) Run(ctx context.Context, inputData, outputData map[string][
 		if !ok {
 			return fmt.Errorf("missing model input %s", spec.Name)
 		}
-		v, p, e := b.createTensor(data, spec.Dims)
+		v, p, e := b.createTensor(data, dims(spec, len(data)))
 		if e != nil {
 			return e
 		}
@@ -435,12 +437,19 @@ func (b *ORTBackend) Run(ctx context.Context, inputData, outputData map[string][
 		outNameBytes[i], outNames[i] = cBytes(s.Name)
 	}
 	outValues := make([]uintptr, len(b.outputs))
-	var runopts uintptr
-	if err := b.rt.api.call(ortSlotCreateRunOptions, uintptr(unsafe.Pointer(&runopts))); err != nil {
+	runopts := new(uintptr)
+	var pin runtime.Pinner
+	defer pin.Unpin()
+	pin.Pin(runopts)
+	pin.Pin(&outValues[0])
+	pin.Pin(&values[0])
+	pin.Pin(&namePtrs[0])
+	pin.Pin(&outNames[0])
+	if err := b.rt.api.call(ortSlotCreateRunOptions, uintptr(unsafe.Pointer(runopts))); err != nil {
 		return err
 	}
-	defer b.rt.api.release(ortSlotReleaseRunOptions, runopts)
-	err := b.rt.api.call(ortSlotRun, b.session, runopts, uintptr(unsafe.Pointer(&namePtrs[0])), uintptr(unsafe.Pointer(&values[0])), uintptr(len(values)), uintptr(unsafe.Pointer(&outNames[0])), uintptr(len(outNames)), uintptr(unsafe.Pointer(&outValues[0])))
+	defer b.rt.api.release(ortSlotReleaseRunOptions, *runopts)
+	err := b.rt.api.call(ortSlotRun, b.session, *runopts, uintptr(unsafe.Pointer(&namePtrs[0])), uintptr(unsafe.Pointer(&values[0])), uintptr(len(values)), uintptr(unsafe.Pointer(&outNames[0])), uintptr(len(outNames)), uintptr(unsafe.Pointer(&outValues[0])))
 	runtime.KeepAlive(nameBytes)
 	runtime.KeepAlive(outNameBytes)
 	runtime.KeepAlive(namePtrs)
@@ -457,6 +466,61 @@ func (b *ORTBackend) Run(ctx context.Context, inputData, outputData map[string][
 			}
 		}
 	}()
+	return use(outValues)
+}
+
+func (b *ORTBackend) Run(ctx context.Context, inputData, outputData map[string][]float32) error {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	fixed := func(spec TensorSpec, _ int) []int64 { return spec.Dims }
+	if err := b.execute(ctx, inputData, fixed, func(outputs []uintptr) error { return b.copyOutputs(outputs, outputData) }); err != nil {
+		return err
+	}
+	return ctx.Err()
+}
+
+// RunSequence runs a model whose inputs are single sequences of any length. It
+// returns the first output with the shape that this run gave it.
+func (b *ORTBackend) RunSequence(ctx context.Context, inputs map[string][]float32) (data []float32, dims []int64, err error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	sequence := func(_ TensorSpec, n int) []int64 { return []int64{1, int64(n)} }
+	err = b.execute(ctx, inputs, sequence, func(outputs []uintptr) error {
+		// A stack that grows during a call moves its variables, so what ORT
+		// writes to is pinned on the heap.
+		out := new(struct{ info, count, ptr uintptr })
+		var pin runtime.Pinner
+		defer pin.Unpin()
+		pin.Pin(out)
+		if err := b.rt.api.call(ortSlotGetTensorTypeAndShape, outputs[0], uintptr(unsafe.Pointer(&out.info))); err != nil {
+			return err
+		}
+		defer b.rt.api.release(ortSlotReleaseTensorTypeAndShape, out.info)
+		if err := b.rt.api.call(ortSlotGetDimensionsCount, out.info, uintptr(unsafe.Pointer(&out.count))); err != nil {
+			return err
+		}
+		if out.count == 0 {
+			return errors.New("model output has no dimensions")
+		}
+		dims = make([]int64, out.count)
+		pin.Pin(&dims[0])
+		if err := b.rt.api.call(ortSlotGetDimensions, out.info, uintptr(unsafe.Pointer(&dims[0])), out.count); err != nil {
+			return err
+		}
+		n := dimsCount(dims)
+		if n == 0 {
+			return errors.New("model output is empty")
+		}
+		if err := b.rt.api.call(ortSlotGetTensorMutableData, outputs[0], uintptr(unsafe.Pointer(&out.ptr))); err != nil {
+			return err
+		}
+		data = append([]float32(nil), unsafe.Slice((*float32)(ptrFromUintptr(out.ptr)), n)...)
+		return nil
+	})
+	return data, dims, err
+}
+
+func (b *ORTBackend) copyOutputs(outValues []uintptr, outputData map[string][]float32) error {
 	for i, spec := range b.outputs {
 		n := dimsCount(spec.Dims)
 		if n <= 0 {
@@ -494,7 +558,7 @@ func (b *ORTBackend) Run(ctx context.Context, inputData, outputData map[string][
 		}
 		outputData[spec.Name] = dst
 	}
-	return ctx.Err()
+	return nil
 }
 
 func (b *ORTBackend) Close() error {

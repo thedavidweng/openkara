@@ -366,7 +366,14 @@
     "timing_line": "Satır satır",
     "timing_plain": "Düz metin",
     "sourceChecking": "Kaynaklar denetleniyor…",
-    "sourceFailed": "Şu kaynaklara ulaşılamadı: {{sources}}. Yeniden denemek için bu listeyi tekrar açın."
+    "sourceFailed": "Şu kaynaklara ulaşılamadı: {{sources}}. Yeniden denemek için bu listeyi tekrar açın.",
+    "createWordTiming": "Kelime zamanlaması oluştur",
+    "wordTimingDownload": "İlk seferde {{size}} indirir",
+    "wordTimingDownloading": "Kelime zamanlaması modeli indiriliyor… %{{percent}}",
+    "wordTimingRunning": "Kelimeler zamanlanıyor… %{{percent}}",
+    "wordTimingOther": "Başka bir şarkının kelimeleri zamanlanıyor…",
+    "cancelWordTiming": "Zamanlamayı iptal et",
+    "wordTimingMismatch": "Bu sözler şarkıyla eşleşmiyor. Başka bir söz kaynağı seçip yeniden deneyin."
   },
   "songEdit": {
     "title": "Şarkı Bilgisini Düzenle",
@@ -822,6 +829,10 @@
       "deleteRuntime": "Ayırma modülünü sil",
       "deleteRuntimeDescription": "Ayırma modülünü bu aygıttan kaldırır. Bir şarkı ayırdığınızda OpenKara onu yeniden indirir.",
       "deleteRuntimeButton": "Sil",
+      "deleteWordTimingModels": "Kelime zamanlaması modellerini sil",
+      "deleteWordTimingModelsDescription": "Disk alanı açmak için indirilen modelleri kaldırır. Kelime zamanlaması oluşturduğunuzda OpenKara bunları yeniden indirir.",
+      "confirmDeleteWordTimingModels": "Kelime zamanlaması modelleri silinsin mi? Şarkılar mevcut zamanlamalarını korur.",
+      "wordTimingBusy": "Kelime zamanlaması sürüyor. İptal edin veya bitmesini bekleyip yeniden deneyin.",
       "note": "Bu işlemler geri alınamaz. OpenKara silmeden önce onayınızı ister."
     },
     "confirmDeleteStems": {

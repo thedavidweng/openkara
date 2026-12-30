@@ -367,7 +367,14 @@
     "timing_line": "Por línea",
     "timing_plain": "Solo texto",
     "sourceChecking": "Comprobando orígenes…",
-    "sourceFailed": "No se pudo conectar con {{sources}}. Vuelve a abrir esta lista para reintentarlo."
+    "sourceFailed": "No se pudo conectar con {{sources}}. Vuelve a abrir esta lista para reintentarlo.",
+    "createWordTiming": "Crear sincronización por palabra",
+    "wordTimingDownload": "Descarga {{size}} la primera vez",
+    "wordTimingDownloading": "Descargando el modelo de sincronización… {{percent}}%",
+    "wordTimingRunning": "Sincronizando las palabras… {{percent}}%",
+    "wordTimingOther": "Sincronizando las palabras de otra canción…",
+    "cancelWordTiming": "Cancelar sincronización",
+    "wordTimingMismatch": "Esta letra no coincide con la canción. Elige otra fuente de letras e inténtalo de nuevo."
   },
   "songEdit": {
     "title": "Editar información de la canción",
@@ -823,6 +830,10 @@
       "deleteRuntime": "Eliminar motor de separación",
       "deleteRuntimeDescription": "Elimina el motor de separación de este dispositivo. OpenKara lo descarga de nuevo cuando separas una canción.",
       "deleteRuntimeButton": "Eliminar",
+      "deleteWordTimingModels": "Eliminar modelos de sincronización",
+      "deleteWordTimingModelsDescription": "Elimina los modelos descargados para liberar espacio. OpenKara los descarga de nuevo cuando crees otra sincronización.",
+      "confirmDeleteWordTimingModels": "¿Eliminar los modelos de sincronización? Las canciones conservan la sincronización que ya tienen.",
+      "wordTimingBusy": "Se están sincronizando palabras. Cancélalo o espera a que termine e inténtalo de nuevo.",
       "note": "Estas acciones no se pueden deshacer. OpenKara te pedirá confirmación antes de eliminar nada."
     },
     "confirmDeleteStems": {

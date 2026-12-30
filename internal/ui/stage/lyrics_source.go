@@ -7,6 +7,7 @@ import (
 
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+	"github.com/thedavidweng/openkara/internal/align"
 	"github.com/thedavidweng/openkara/internal/model"
 	appstate "github.com/thedavidweng/openkara/internal/ui/state"
 	"github.com/thedavidweng/openkara/internal/ui/uikit"
@@ -30,12 +31,15 @@ type lyricsSources interface {
 type lyricsSourcePanel struct {
 	store    *appstate.Store
 	service  lyricsSources
-	songID   string
+	songID   *ui.Signal[string]
 	options  *ui.Signal[model.LyricsOptions]
 	selected *ui.Signal[model.LyricsSource]
 	checking *ui.Signal[bool]
 	// checked is when each song's sources last answered without a failure.
 	checked map[string]time.Time
+	// timer is nil where words cannot be timed.
+	timer      wordTimer
+	timingPlan *ui.Signal[align.Plan]
 }
 
 // lyricsSourceButton opens the panel that shows each source's lyrics for the
@@ -46,6 +50,9 @@ func lyricsSourceButton(store *appstate.Store, theme uikit.Theme, open *ui.Signa
 		return
 	}
 	panel := newLyricsSourcePanel(store, store.Services.Lyrics)
+	if timer := store.Services.WordTiming; timer != nil {
+		panel.timer = timer
+	}
 	librarySong := func() bool {
 		_, _, preview := model.ParseStreamingQueueID(currentLyricsKey(store).songID)
 		return !preview
@@ -67,8 +74,9 @@ func lyricsSourceButton(store *appstate.Store, theme uikit.Theme, open *ui.Signa
 
 func newLyricsSourcePanel(store *appstate.Store, service lyricsSources) *lyricsSourcePanel {
 	return &lyricsSourcePanel{
-		store: store, service: service, options: ui.NewSignalFunc(model.LyricsOptions{}, nil),
+		store: store, service: service, songID: ui.NewSignal(""), options: ui.NewSignalFunc(model.LyricsOptions{}, nil),
 		selected: ui.NewSignal(automaticSource), checking: ui.NewSignal(false), checked: map[string]time.Time{},
+		timingPlan: ui.NewSignal(align.Plan{}),
 	}
 }
 
@@ -91,14 +99,15 @@ func currentOption(options model.LyricsOptions) model.LyricsSource {
 
 // load shows the stored results at once, then what the sources answer now.
 func (p *lyricsSourcePanel) load(songID string) {
-	p.songID = songID
+	p.songID.Set(songID)
 	p.show(model.LyricsOptions{Automatic: true})
+	p.loadTimingPlan()
 	stale := time.Since(p.checked[songID]) > sourceCheckInterval
 	p.checking.Set(stale)
 	action := tr(p.store, "lyrics.sourceTooltip")
 	apply := func(options model.LyricsOptions, last bool) {
 		p.store.Dispatch(func() {
-			if p.songID != songID {
+			if p.songID.Peek() != songID {
 				return
 			}
 			p.show(options)
@@ -129,15 +138,16 @@ func (p *lyricsSourcePanel) load(songID string) {
 }
 
 func (p *lyricsSourcePanel) use(source model.LyricsSource) {
-	songID := p.songID
+	songID := p.songID.Peek()
 	p.store.Run(tr(p.store, "lyrics.sourceTooltip"), func(ctx context.Context) error {
 		_, err := p.service.UseSource(ctx, songID, source)
 		options, listErr := p.service.SourceOptions(ctx, songID)
 		if listErr == nil {
 			p.store.Dispatch(func() {
-				if p.songID == songID {
+				if p.songID.Peek() == songID {
 					options.Failed = p.options.Peek().Failed
 					p.show(options)
+					p.loadTimingPlan()
 				}
 			})
 		}
@@ -179,6 +189,7 @@ func (p *lyricsSourcePanel) build(theme uikit.Theme) {
 	ui.Show(func() bool { return status() != "" }, func() {
 		ui.Text(status).Role(ui.RoleStatus).Style(style.Padding(6, 8, 4, 8), style.FontSize(12), style.LineHeight(1.3), style.TextColor(theme.TextDim))
 	})
+	p.wordTimingRow(theme)
 }
 
 func (p *lyricsSourcePanel) row(theme uikit.Theme, source model.LyricsSource, name string, detail func() string) {
@@ -210,6 +221,8 @@ func lyricsSourceName(store *appstate.Store, source model.LyricsSource) string {
 		return "AMLL"
 	case source == model.LyricsSourceMusixmatch:
 		return "Musixmatch"
+	case source == model.LyricsSourceAligned:
+		return "OpenKara"
 	case source == model.LyricsSourceLRCAPI, source == model.LyricsSourceLRCAPITTML, id == "lrcapi":
 		return "LrcAPI"
 	}

@@ -2,6 +2,7 @@ package state
 
 import (
 	"context"
+	"github.com/thedavidweng/openkara/internal/align"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -172,8 +173,10 @@ type Store struct {
 	LyricsLoading, LyricsRomanization, LyricsBlur *ui.Signal[bool]
 	LyricsFontSize                                *ui.Signal[float32]
 	LyricsOffsetMs                                *ui.Signal[int64]
-	LyricsAlign                                   *ui.Signal[config.LyricsAlignment]
-	LyricsStyle                                   *ui.Signal[config.LyricsStyle]
+	// WordTiming is the song whose words are being timed.
+	WordTiming  *ui.Signal[align.Status]
+	LyricsAlign *ui.Signal[config.LyricsAlignment]
+	LyricsStyle *ui.Signal[config.LyricsStyle]
 	// AudienceLyricsStyle is empty while the audience display follows LyricsStyle.
 	AudienceLyricsStyle   *ui.Signal[config.LyricsStyle]
 	LyricsToolbarPosition *ui.Signal[config.LyricsToolbarPosition]
@@ -342,7 +345,7 @@ func newStore(services *app.Services, post MainThreadPoster, watchers bool, syst
 		PhoneRemote: dataSignal(model.PhoneRemoteStatus{}),
 
 		Lyrics: dataSignal[*model.LyricsDocument](nil), RomanizedLines: ui.NewSignal[*RomanizationResult](nil), LyricsLoading: ui.NewSignal(false),
-		LyricsFontSize: ui.NewSignal(float32(32 + 4*cfg.EffectiveLyricsFontStep())), LyricsOffsetMs: ui.NewSignal(int64(0)),
+		LyricsFontSize: ui.NewSignal(float32(32 + 4*cfg.EffectiveLyricsFontStep())), LyricsOffsetMs: ui.NewSignal(int64(0)), WordTiming: ui.NewSignal(align.Status{}),
 		LyricsAlign: ui.NewSignal(lyricsAlignment), LyricsStyle: ui.NewSignal(cfg.EffectiveLyricsStyle()), AudienceLyricsStyle: ui.NewSignal(cfg.AudienceLyricsStyleOverride()), LyricsRomanization: ui.NewSignal(cfg.EffectiveLyricsRomanizationEnabled()),
 		LyricsBlur: ui.NewSignal(cfg.EffectiveLyricsBlurInactive()), LyricsToolbarPosition: ui.NewSignal(cfg.EffectiveLyricsToolbarPosition()), PlainTextPage: dataSignal(model.PlainTextPageState{ActiveLineIndex: -1}),
 

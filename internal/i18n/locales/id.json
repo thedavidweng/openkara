@@ -365,7 +365,14 @@
     "timing_line": "Per baris",
     "timing_plain": "Teks biasa",
     "sourceChecking": "Memeriksa sumber…",
-    "sourceFailed": "Tidak dapat menghubungi {{sources}}. Buka lagi daftar ini untuk mencoba lagi."
+    "sourceFailed": "Tidak dapat menghubungi {{sources}}. Buka lagi daftar ini untuk mencoba lagi.",
+    "createWordTiming": "Buat waktu per kata",
+    "wordTimingDownload": "Mengunduh {{size}} saat pertama kali",
+    "wordTimingDownloading": "Mengunduh model waktu per kata… {{percent}}%",
+    "wordTimingRunning": "Membuat waktu per kata… {{percent}}%",
+    "wordTimingOther": "Membuat waktu per kata untuk lagu lain…",
+    "cancelWordTiming": "Batalkan pembuatan",
+    "wordTimingMismatch": "Lirik ini tidak cocok dengan lagu. Pilih sumber lirik lain, lalu coba lagi."
   },
   "songEdit": {
     "title": "Edit Info Lagu",
@@ -821,6 +828,10 @@
       "deleteRuntime": "Hapus komponen pemisahan",
       "deleteRuntimeDescription": "Hapus komponen pemisahan dari perangkat ini. OpenKara mengunduhnya lagi saat Anda memisahkan lagu.",
       "deleteRuntimeButton": "Hapus",
+      "deleteWordTimingModels": "Hapus model waktu per kata",
+      "deleteWordTimingModelsDescription": "Hapus model yang diunduh untuk mengosongkan ruang disk. OpenKara mengunduhnya lagi saat Anda membuat waktu per kata.",
+      "confirmDeleteWordTimingModels": "Hapus model waktu per kata? Lagu tetap menyimpan waktu per kata yang sudah ada.",
+      "wordTimingBusy": "Waktu per kata sedang dibuat. Batalkan atau tunggu sampai selesai, lalu coba lagi.",
       "note": "Tindakan ini tidak dapat diurungkan. OpenKara akan meminta konfirmasi sebelum menghapus apa pun."
     },
     "confirmDeleteStems": {
