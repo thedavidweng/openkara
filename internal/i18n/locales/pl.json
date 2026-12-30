@@ -368,7 +368,14 @@
     "timing_line": "Co do wersu",
     "timing_plain": "Zwykły tekst",
     "sourceChecking": "Sprawdzanie źródeł…",
-    "sourceFailed": "Nie można połączyć się z: {{sources}}. Otwórz tę listę ponownie, aby spróbować jeszcze raz."
+    "sourceFailed": "Nie można połączyć się z: {{sources}}. Otwórz tę listę ponownie, aby spróbować jeszcze raz.",
+    "createWordTiming": "Utwórz synchronizację słów",
+    "wordTimingDownload": "Za pierwszym razem pobiera {{size}}",
+    "wordTimingDownloading": "Pobieranie modelu synchronizacji… {{percent}}%",
+    "wordTimingRunning": "Synchronizowanie słów… {{percent}}%",
+    "wordTimingOther": "Synchronizowanie słów innego utworu…",
+    "cancelWordTiming": "Anuluj synchronizację",
+    "wordTimingMismatch": "Ten tekst nie pasuje do utworu. Wybierz inne źródło tekstu i spróbuj ponownie."
   },
   "songEdit": {
     "title": "Edytuj informacje o utworze",
@@ -824,6 +831,10 @@
       "deleteRuntime": "Usuń moduł rozdzielania",
       "deleteRuntimeDescription": "Usuwa moduł rozdzielania z tego urządzenia. OpenKara pobierze go ponownie, gdy rozdzielisz utwór.",
       "deleteRuntimeButton": "Usuń",
+      "deleteWordTimingModels": "Usuń modele synchronizacji słów",
+      "deleteWordTimingModelsDescription": "Usuwa pobrane modele, aby zwolnić miejsce. OpenKara pobierze je ponownie przy następnej synchronizacji.",
+      "confirmDeleteWordTimingModels": "Usunąć modele synchronizacji słów? Utwory zachowają istniejącą synchronizację.",
+      "wordTimingBusy": "Trwa synchronizacja słów. Anuluj ją lub poczekaj na zakończenie i spróbuj ponownie.",
       "note": "Tych działań nie można cofnąć. OpenKara prosi o potwierdzenie przed każdym usunięciem."
     },
     "confirmDeleteStems": {

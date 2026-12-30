@@ -365,7 +365,14 @@
     "timing_line": "줄별 싱크",
     "timing_plain": "일반 텍스트",
     "sourceChecking": "소스 확인 중…",
-    "sourceFailed": "{{sources}}에 연결할 수 없습니다. 이 목록을 다시 열어 재시도하세요."
+    "sourceFailed": "{{sources}}에 연결할 수 없습니다. 이 목록을 다시 열어 재시도하세요.",
+    "createWordTiming": "단어별 타이밍 만들기",
+    "wordTimingDownload": "처음 사용할 때 {{size}} 다운로드",
+    "wordTimingDownloading": "타이밍 모델 다운로드 중… {{percent}}%",
+    "wordTimingRunning": "단어 타이밍 만드는 중… {{percent}}%",
+    "wordTimingOther": "다른 곡의 타이밍을 만드는 중…",
+    "cancelWordTiming": "만들기 취소",
+    "wordTimingMismatch": "가사가 이 곡과 맞지 않습니다. 다른 가사 소스를 선택한 후 다시 시도하세요."
   },
   "songEdit": {
     "title": "노래 정보 편집",
@@ -821,6 +828,10 @@
       "deleteRuntime": "분리 엔진 삭제",
       "deleteRuntimeDescription": "이 기기에서 분리 엔진을 제거해요. 노래를 분리하면 OpenKara가 다시 다운로드해요.",
       "deleteRuntimeButton": "삭제",
+      "deleteWordTimingModels": "단어 타이밍 모델 삭제",
+      "deleteWordTimingModelsDescription": "다운로드한 모델을 제거해 디스크 공간을 확보합니다. 다시 만들 때 새로 다운로드합니다.",
+      "confirmDeleteWordTimingModels": "단어 타이밍 모델을 삭제할까요? 곡에 이미 있는 타이밍은 유지됩니다.",
+      "wordTimingBusy": "단어 타이밍을 만드는 중입니다. 취소하거나 끝난 후 다시 시도하세요.",
       "note": "이 작업은 되돌릴 수 없습니다. OpenKara는 항목을 삭제하기 전에 확인을 요청합니다."
     },
     "confirmDeleteStems": {

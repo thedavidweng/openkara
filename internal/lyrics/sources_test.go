@@ -386,3 +386,46 @@ func TestFailedUpgradeIsNotRepeatedAtEveryPlayback(t *testing.T) {
 		t.Fatalf("options = %+v err=%v", options, err)
 	}
 }
+
+func TestStoreAlignedUsesTheWordsUnlessTheLyricsChanged(t *testing.T) {
+	ctx := context.Background()
+	f := newFakeSources(t)
+	f.lrcapi, f.lrclib = "[00:01.00]other", map[string]string{"syncedLyrics": "[00:01.00]Tom & I\n[00:03.00]rest"}
+	service := f.service(t, "")
+	waitForLyrics(t, service, model.LyricsSourceLRCLib)
+	if err := service.SetOffset(ctx, "song", 500); err != nil {
+		t.Fatal(err)
+	}
+	base, err := service.Lyrics(ctx, "song", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := []model.LyricLine{
+		{TimeMS: 1100, EndMS: 2000, Text: "Tom & I", Words: []model.LyricWord{{TimeMS: 1100, EndMS: 1300, Text: "Tom "}, {TimeMS: 1300, EndMS: 1500, Text: "& "}, {TimeMS: 1500, EndMS: 2000, Text: "I"}}},
+		{TimeMS: 3000, Text: "rest"},
+	}
+	if err := service.StoreAligned(ctx, base, lines); err != nil {
+		t.Fatal(err)
+	}
+	doc, err := service.Lyrics(ctx, "song", nil)
+	if err != nil || *doc.Source != model.LyricsSourceAligned || doc.OffsetMS != 500 || doc.Lines[0].Text != "Tom & I" || len(doc.Lines) != 2 {
+		t.Fatalf("lyrics = %+v err=%v", doc, err)
+	}
+	if words := doc.Lines[0].Words; words[len(words)-1].TimeMS != 1500 || words[len(words)-1].EndMS != 2000 {
+		t.Fatalf("words = %+v", words)
+	}
+
+	// The user takes other lyrics while the words of the old ones are timed.
+	if _, err := service.UseSource(ctx, "song", model.LyricsSourceLRCLib); err != nil {
+		t.Fatal(err)
+	}
+	if err := service.Save(ctx, "song", "[00:01.00]mine"); err != nil {
+		t.Fatal(err)
+	}
+	if err := service.StoreAligned(ctx, base, lines); err != nil {
+		t.Fatal(err)
+	}
+	if source, _ := mustLyrics(t, service); source != model.LyricsSourceManual {
+		t.Fatalf("lyrics from %s replaced the user's", source)
+	}
+}

@@ -35,9 +35,10 @@ func Open(path string) (*DB, error) {
 	}
 	raw.SetMaxOpenConns(1)
 	raw.SetMaxIdleConns(1)
+	// busy_timeout comes first, because the other settings can meet a lock.
 	// auto_vacuum only takes effect on a new file; MigrateCoverArtOut applies it
 	// to older libraries with a VACUUM.
-	pragma := `PRAGMA auto_vacuum = FULL; PRAGMA foreign_keys = ON; PRAGMA temp_store = MEMORY; PRAGMA cache_size = -32000; PRAGMA busy_timeout = 5000;`
+	pragma := `PRAGMA busy_timeout = 5000; PRAGMA auto_vacuum = FULL; PRAGMA foreign_keys = ON; PRAGMA temp_store = MEMORY; PRAGMA cache_size = -32000;`
 	if path != ":memory:" {
 		pragma += ` PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL;`
 	}

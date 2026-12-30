@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/thedavidweng/openkara/internal/airplay"
+	"github.com/thedavidweng/openkara/internal/align"
 	"github.com/thedavidweng/openkara/internal/apple"
 	"github.com/thedavidweng/openkara/internal/audio"
 	"github.com/thedavidweng/openkara/internal/cache"
@@ -61,6 +62,8 @@ type Services struct {
 	AirPlay    *airplay.Service
 	Microphone *audio.MicMonitor
 	Romanizer  *romanize.Engine
+	// WordTiming is nil where no engine can run.
+	WordTiming *align.Service
 	Phone      *phone.Service
 	Apple      *apple.Provider
 
@@ -411,6 +414,9 @@ func NewRuntime(ctx context.Context, opts RuntimeOptions) (*Runtime, error) {
 		Library: librarySvc, Audio: audioEngine, CDG: cdgSvc, Separator: separatorSvc,
 		Lyrics: rt.lyrics, SourceHost: host, Catalog: catalogSvc, Remote: remoteSvc,
 		AirPlay: rt.airplay, Microphone: microphone, Phone: rt.phone, Romanizer: romanizer, Apple: appleProvider, Config: cfg, I18n: translator, Credentials: store,
+	}
+	if runtime.GOOS != "js" {
+		rt.Services.WordTiming = newWordTiming(appDataDir, separatorSvc, rt.lyrics, romanizer, resolver)
 	}
 	TraceStartup("runtime created")
 	return rt, nil

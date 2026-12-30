@@ -365,7 +365,14 @@
     "timing_line": "ตรงทีละบรรทัด",
     "timing_plain": "ข้อความธรรมดา",
     "sourceChecking": "กำลังตรวจสอบแหล่ง…",
-    "sourceFailed": "เชื่อมต่อ {{sources}} ไม่ได้ เปิดรายการนี้อีกครั้งเพื่อลองใหม่"
+    "sourceFailed": "เชื่อมต่อ {{sources}} ไม่ได้ เปิดรายการนี้อีกครั้งเพื่อลองใหม่",
+    "createWordTiming": "สร้างจังหวะรายคำ",
+    "wordTimingDownload": "ดาวน์โหลด {{size}} ในครั้งแรก",
+    "wordTimingDownloading": "กำลังดาวน์โหลดโมเดลจังหวะรายคำ… {{percent}}%",
+    "wordTimingRunning": "กำลังสร้างจังหวะรายคำ… {{percent}}%",
+    "wordTimingOther": "กำลังสร้างจังหวะรายคำของเพลงอื่น…",
+    "cancelWordTiming": "ยกเลิกการสร้าง",
+    "wordTimingMismatch": "เนื้อเพลงนี้ไม่ตรงกับเพลง เลือกแหล่งเนื้อเพลงอื่นแล้วลองอีกครั้ง"
   },
   "songEdit": {
     "title": "แก้ไขข้อมูลเพลง",
@@ -821,6 +828,10 @@
       "deleteRuntime": "ลบโมดูลแยกเสียง",
       "deleteRuntimeDescription": "นำโมดูลแยกเสียงออกจากอุปกรณ์นี้ OpenKara จะดาวน์โหลดอีกครั้งเมื่อคุณแยกเพลง",
       "deleteRuntimeButton": "ลบ",
+      "deleteWordTimingModels": "ลบโมเดลจังหวะรายคำ",
+      "deleteWordTimingModelsDescription": "ลบโมเดลที่ดาวน์โหลดไว้เพื่อเพิ่มพื้นที่ดิสก์ OpenKara จะดาวน์โหลดอีกครั้งเมื่อคุณสร้างจังหวะรายคำ",
+      "confirmDeleteWordTimingModels": "ลบโมเดลจังหวะรายคำหรือไม่ เพลงจะยังเก็บจังหวะรายคำที่มีอยู่",
+      "wordTimingBusy": "กำลังสร้างจังหวะรายคำ ยกเลิกหรือรอให้เสร็จแล้วลองอีกครั้ง",
       "note": "การดำเนินการเหล่านี้ย้อนกลับไม่ได้ OpenKara จะขอให้คุณยืนยันก่อนลบ"
     },
     "confirmDeleteStems": {

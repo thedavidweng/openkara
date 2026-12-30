@@ -889,3 +889,31 @@ func TestMigrationAddsLyricsCandidatesAndReopensLookups(t *testing.T) {
 		t.Fatalf("candidates of a deleted song = %+v err=%v", left, err)
 	}
 }
+
+func TestOpenWaitsForALockedDatabase(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "openkara.db")
+	first, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := first.Close(); err != nil {
+		t.Fatal(err)
+	}
+	// SQLite locks the file like this while its last connection closes.
+	locker, err := sql.Open("sqlite", SQLiteDSN(path))
+	if err != nil {
+		t.Fatal(err)
+	}
+	locker.SetMaxOpenConns(1)
+	if _, err := locker.Exec(`PRAGMA locking_mode = EXCLUSIVE; BEGIN EXCLUSIVE; COMMIT;`); err != nil {
+		t.Fatal(err)
+	}
+	time.AfterFunc(200*time.Millisecond, func() { _ = locker.Close() })
+	db, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+}

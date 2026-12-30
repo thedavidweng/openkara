@@ -2,6 +2,7 @@ package settings
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"maps"
 	"runtime"
@@ -9,6 +10,7 @@ import (
 
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+	"github.com/thedavidweng/openkara/internal/align"
 	"github.com/thedavidweng/openkara/internal/config"
 	"github.com/thedavidweng/openkara/internal/model"
 	appstate "github.com/thedavidweng/openkara/internal/ui/state"
@@ -302,6 +304,11 @@ func resetSection(store *appstate.Store, theme uikit.Theme, statuses *ui.Signal[
 			}
 			return nil
 		}
+		const deleteWordTimingModels = "settings.dangerZone.deleteWordTimingModels"
+		timingModels := ui.NewSignal(uint64(0))
+		if store.Services != nil && store.Services.WordTiming != nil {
+			timingModels.Set(store.Services.WordTiming.InstalledSize())
+		}
 		actions := []action{
 			{"settings.dangerZone.deleteStems", "settings.confirmDeleteStems.message", "settings.dangerZone.deleteStemsButton", func(ctx context.Context) error {
 				return forEachStem(ctx, false, func(ctx context.Context, id string) error { return store.Services.Separator.DeleteStems(ctx, id) })
@@ -341,6 +348,17 @@ func resetSection(store *appstate.Store, theme uikit.Theme, statuses *ui.Signal[
 				}
 				return store.Services.Separator.DeleteModel(ctx, model.ModelVariantHtdemucsFT)
 			}},
+			{deleteWordTimingModels, "settings.dangerZone.confirmDeleteWordTimingModels", "settings.dangerZone.deleteRuntimeButton", func(context.Context) error {
+				if store.Services == nil || store.Services.WordTiming == nil {
+					return nil
+				}
+				err := store.Services.WordTiming.DeleteModels()
+				if errors.Is(err, align.ErrBusy) {
+					err = errors.New(tr(store, "settings.dangerZone.wordTimingBusy"))
+				}
+				store.Dispatch(func() { timingModels.Set(store.Services.WordTiming.InstalledSize()) })
+				return err
+			}},
 		}
 		for _, item := range actions {
 			item := item
@@ -354,6 +372,9 @@ func resetSection(store *appstate.Store, theme uikit.Theme, statuses *ui.Signal[
 				description = "settings.dangerZone.deleteModelDescription"
 			}
 			visible := func() bool {
+				if item.title == deleteWordTimingModels {
+					return timingModels.Get() > 0
+				}
 				if item.title == "settings.dangerZone.deleteRuntime" {
 					return slices.Contains([]model.RuntimeBootstrapState{model.RuntimeReady, model.RuntimeUpdateAvailable, model.RuntimeCandidateReadyRestartRequired, model.RuntimeActivationFailedPreviousRestored, model.RuntimeCorrupt}, store.RuntimeStatus.Get().State)
 				}
@@ -365,6 +386,9 @@ func resetSection(store *appstate.Store, theme uikit.Theme, statuses *ui.Signal[
 			}
 			detail := func() string {
 				text := tr(store, description)
+				if item.title == deleteWordTimingModels {
+					return text + " (" + formatBytes(timingModels.Get()) + ")"
+				}
 				if variant != "" {
 					if size := statuses.Get()[variant].FileSizeBytes; size != nil {
 						text += " (" + formatBytes(*size) + ")"

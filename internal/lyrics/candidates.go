@@ -199,3 +199,34 @@ func (s *Service) SourcesChanged(ctx context.Context) error {
 	s.clearMemCache()
 	return nil
 }
+
+// StoreAligned keeps the lines, whose words were timed from the base lyrics,
+// and uses them. If the lyrics changed in the meantime, they stay in use.
+func (s *Service) StoreAligned(ctx context.Context, base model.LyricsDocument, lines []model.LyricLine) error {
+	timed := make([]timedLine, len(lines))
+	for i, line := range lines {
+		timed[i] = timedLine{StartMS: line.TimeMS, EndMS: line.EndMS, Text: line.Text}
+		for _, word := range line.Words {
+			timed[i].Words = append(timed[i].Words, timedWord{StartMS: word.TimeMS, EndMS: word.EndMS, Text: word.Text})
+		}
+	}
+	raw := encodeTimedTTML(timed)
+	doc, err := documentFromRaw(base.SongID, raw, nil, base.OffsetMS)
+	if err != nil {
+		return err
+	}
+	if doc.Timing != model.LyricsTimingWord {
+		return errors.New("no word of the lyrics got a time")
+	}
+	if err := s.db.UpsertLyricsCandidate(ctx, cache.LyricsCandidate{
+		SongHash: base.SongID, Source: string(model.LyricsSourceAligned), LRC: raw, Timing: string(doc.Timing), OffsetMS: base.OffsetMS, FetchedAt: unixNow(),
+	}); err != nil {
+		return err
+	}
+	current, entry, err := s.currentDocument(ctx, base.SongID)
+	if err != nil || entry == nil || current.RawLRC != base.RawLRC {
+		return err
+	}
+	_, err = s.UseSource(ctx, base.SongID, model.LyricsSourceAligned)
+	return err
+}

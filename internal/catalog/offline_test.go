@@ -113,7 +113,30 @@ func (f *offlineFixture) start() *Service {
 		}
 		busy = status.Total != 0
 	}, OfflineFailed: func() { f.failed <- struct{}{} }})
+	// A report saves the index after the service has answered, which must not
+	// happen while the test removes its folder.
+	f.t.Cleanup(func() { waitForReports(f.t, service) })
 	return service
+}
+
+func waitForReports(t *testing.T, service *Service) {
+	t.Helper()
+	reporting := func() bool {
+		service.offline.mu.Lock()
+		defer service.offline.mu.Unlock()
+		for _, library := range service.offline.libraries {
+			if library.reporting {
+				return true
+			}
+		}
+		return false
+	}
+	for deadline := time.Now().Add(5 * time.Second); reporting(); time.Sleep(time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Error("a report never ended")
+			return
+		}
+	}
 }
 
 func receive[T any](t *testing.T, from chan T) T {
@@ -297,16 +320,7 @@ func TestPlaysOfDownloadedSongsReachTheService(t *testing.T) {
 	}
 	play(service, 41000, 42000, 43000, 0, 1000, 2000, 3000)
 	// The old launch must be done trying before the next one starts.
-	reporting := func() bool {
-		service.offline.mu.Lock()
-		defer service.offline.mu.Unlock()
-		return service.offline.libraries["songs"].reporting
-	}
-	for deadline := time.Now().Add(5 * time.Second); reporting(); time.Sleep(time.Millisecond) {
-		if time.Now().After(deadline) {
-			t.Fatal("a report never ended")
-		}
-	}
+	waitForReports(t, service)
 	if waiting(service) != 2 {
 		t.Fatalf("%d plays wait for the service", waiting(service))
 	}

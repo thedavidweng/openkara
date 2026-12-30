@@ -282,10 +282,15 @@ func TestDiscoverOffersCommunityRepositoriesUntilTheyAreAdded(t *testing.T) {
 	for range 200 {
 		poster.drain()
 		frame(t, tester)
-		if tester.HasText("ada/songs") && !tester.HasText("ada/added") {
+		// The refresh of the registries ends with an error, because one of them
+		// is offline. Before that it can still write to the folder of the test.
+		if tester.HasText("ada/songs") && !tester.HasText("ada/added") && len(store.Toasts.Peek()) > 0 {
 			break
 		}
 		time.Sleep(5 * time.Millisecond)
+	}
+	if len(store.Toasts.Peek()) == 0 {
+		t.Fatal("the refresh of the registries never ended")
 	}
 	if !tester.HasText("Community sources") || !tester.HasText("Songs by Ada") || !tester.HasText("ada/plain") || tester.HasText("ada/added") {
 		t.Fatalf("community repositories: %v", tester.Texts())
@@ -1075,7 +1080,7 @@ func TestDangerZoneHidesAbsentModelAndRuntimeDeletion(t *testing.T) {
 	tester := ui.NewTester(func() { generalPage(store, themeOf(store), statuses) }, 700, 900)
 	defer tester.Close()
 	frame(t, tester)
-	for _, text := range []string{"Delete Standard Model", "Delete High Quality Model", "Delete separation engine"} {
+	for _, text := range []string{"Delete Standard Model", "Delete High Quality Model", "Delete separation engine", "Delete word timing models"} {
 		if tester.HasText(text) {
 			t.Fatalf("absent maintenance row %q is visible; texts: %v", text, tester.Texts())
 		}
