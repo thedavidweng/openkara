@@ -165,7 +165,7 @@ func TestTauriEraLibraryConfigAndCachesRemainReadableAndEditable(t *testing.T) {
 		byID[song.Hash] = song
 	}
 	regular := byID["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"]
-	if regular.Title == nil || *regular.Title != "Tauri Song" || regular.Language == nil || *regular.Language != "ja" || regular.ArtworkThumbPath == nil || !regular.HasCoverArt {
+	if regular.Title == nil || *regular.Title != "Tauri Song" || len(regular.Languages) != 1 || regular.Languages[0] != "ja" || regular.ArtworkThumbPath == nil || !regular.HasCoverArt {
 		t.Fatalf("regular song did not survive: %#v", regular)
 	}
 	paired := byID["bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"]
@@ -222,8 +222,9 @@ func TestTauriEraLibraryConfigAndCachesRemainReadableAndEditable(t *testing.T) {
 		t.Fatal(err)
 	}
 	probeDB.Close()
-	if !probe.Valid || probe.Int64 != 1700000500 {
-		t.Fatalf("word-timed probe state did not survive: %#v", probe)
+	// Schema 10 looks up line-timed songs again because LRCLIB has word timing now.
+	if probe.Valid {
+		t.Fatalf("word-timed probe state survived: %#v", probe)
 	}
 
 	playlists, err := librarySvc.ListPlaylists(ctx)
@@ -283,7 +284,7 @@ func TestTauriEraLibraryConfigAndCachesRemainReadableAndEditable(t *testing.T) {
 	if covers != 0 || waveforms != 0 || freePages != 0 || autoVacuum != 1 {
 		t.Fatalf("upgraded database: covers=%d waveforms=%d free=%d auto_vacuum=%d", covers, waveforms, freePages, autoVacuum)
 	}
-	if versionAfter != 9 || streamingRows != 1 || playlistStampRows != 1 || playableRows != 1 || legacyOutboxRows != 0 || ftsObjects != 0 {
+	if versionAfter != 11 || streamingRows != 1 || playlistStampRows != 1 || playableRows != 1 || legacyOutboxRows != 0 || ftsObjects != 0 {
 		t.Fatalf("schema migration or legacy rows changed unexpectedly: version=%d streaming=%d stamps=%d matches=%d outbox=%d fts=%d", versionAfter, streamingRows, playlistStampRows, playableRows, legacyOutboxRows, ftsObjects)
 	}
 }

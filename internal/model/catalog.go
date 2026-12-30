@@ -337,6 +337,7 @@ type StreamingTrack struct {
 	ReleaseYear   *uint32                    `json:"release_year"`
 	Singers       *uint32                    `json:"singers"`
 	Liked         *bool                      `json:"liked"`
+	Languages     []string                   `json:"languages,omitempty"`
 }
 
 type StreamingTrackListing struct {
@@ -370,6 +371,7 @@ type StreamingPlaylistDetail struct {
 	Creator     *string          `json:"creator"`
 	UpdatedAtMS *uint64          `json:"updated_at_ms"`
 	NextCursor  *string          `json:"next_cursor"`
+	Section     string           `json:"section"`
 }
 
 type PlayableMatchTarget struct {

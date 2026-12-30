@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/ui"
 	"github.com/thedavidweng/openkara/internal/app"
 	"github.com/thedavidweng/openkara/internal/config"
 	"github.com/thedavidweng/openkara/internal/library"
@@ -205,20 +206,28 @@ func TestAmbientCoverBitmapOffloadsLocalFileReadAndBlur(t *testing.T) {
 		HasCoverArt:        true,
 		ArtworkPreviewPath: coverPath,
 	}
-	beforeVersion := appstate.CoverArtVersion.Peek()
+	var notified atomic.Int32
+	tt := ui.NewTester(func() {
+		ui.Watch(func() *ui.Bitmap {
+			return ambientCoverBitmap(store, song)
+		}, func(bmp, prev *ui.Bitmap) {
+			if bmp != nil && prev == nil {
+				notified.Add(1)
+			}
+		})
+	}, 64, 64)
+	defer tt.Close()
+	tt.Frame()
 
 	// ambientCoverBitmap must return immediately before releaseRender is closed,
 	// proving decoding and blurring do not run synchronously on the calling goroutine.
-	got := ambientCoverBitmap(store, song)
-	if got != nil {
-		t.Fatal("expected nil on cache miss")
-	}
 	if renderCalls.Load() != 0 {
 		t.Fatalf("renderAmbientBitmap completed before release: calls=%d", renderCalls.Load())
 	}
 	close(releaseRender)
 
 	waitForPost(t, poster)
+	tt.Frame()
 
 	if calledOnMainPoster.Load() {
 		t.Fatal("renderAmbientBitmap ran inside MainThreadPoster callback")
@@ -226,8 +235,8 @@ func TestAmbientCoverBitmapOffloadsLocalFileReadAndBlur(t *testing.T) {
 	if renderCalls.Load() != 1 {
 		t.Fatalf("renderCalls = %d, want 1", renderCalls.Load())
 	}
-	if appstate.CoverArtVersion.Peek() <= beforeVersion {
-		t.Fatalf("CoverArtVersion did not increment: before=%d after=%d", beforeVersion, appstate.CoverArtVersion.Peek())
+	if notified.Load() != 1 {
+		t.Fatalf("per-key ambient subscriber notifications = %d, want 1", notified.Load())
 	}
 	if cached := ambientCoverBitmap(store, song); cached == nil {
 		t.Fatal("expected cached ambient bitmap after worker completed")
@@ -342,6 +351,108 @@ func TestAmbientCoverBitmapLoadsNewArtworkAfterFailure(t *testing.T) {
 	waitForPost(t, poster)
 	if ambientCoverBitmap(store, song) == nil {
 		t.Fatal("re-extracted artwork did not load after an earlier failure")
+	}
+}
+
+func TestAmbientCoverBitmapPerKeyIsolation(t *testing.T) {
+	dir := t.TempDir()
+	pathA := writeTestAmbientFile(t, dir, "a.png", encodeTestAmbientCover(t, 48, "png"))
+	pathB := writeTestAmbientFile(t, dir, "b.png", encodeTestAmbientCover(t, 56, "png"))
+
+	gateB := make(chan struct{})
+	t.Cleanup(func() {
+		select {
+		case <-gateB:
+		default:
+			close(gateB)
+		}
+	})
+	dataB, err := os.ReadFile(pathB)
+	if err != nil {
+		t.Fatal(err)
+	}
+	origRender := renderAmbientBitmapFn
+	renderAmbientBitmapFn = func(data []byte) *image.RGBA {
+		if bytes.Equal(data, dataB) {
+			<-gateB
+		}
+		return origRender(data)
+	}
+	t.Cleanup(func() { renderAmbientBitmapFn = origRender })
+
+	poster := &queuedPoster{}
+	store := appstate.NewStore(nil, poster.post)
+	songA := &model.Song{Hash: ambientTestKey(t) + "-a", HasCoverArt: true, ArtworkPreviewPath: pathA}
+	songB := &model.Song{Hash: ambientTestKey(t) + "-b", HasCoverArt: true, ArtworkPreviewPath: pathB}
+	thumbSong := &model.Song{Hash: ambientTestKey(t) + "-thumb", HasCoverArt: true}
+
+	var ambientEvalsA, ambientEvalsB, thumbEvals atomic.Int32
+	var gotA *ui.Bitmap
+	tt := ui.NewTester(func() {
+		ui.Watch(func() *ui.Bitmap {
+			ambientEvalsA.Add(1)
+			return ambientCoverBitmap(store, songA)
+		}, func(bmp, _ *ui.Bitmap) {
+			gotA = bmp
+		})
+		ui.Watch(func() *ui.Bitmap {
+			ambientEvalsB.Add(1)
+			return ambientCoverBitmap(store, songB)
+		}, func(*ui.Bitmap, *ui.Bitmap) {})
+		ui.Watch(func() *ui.Bitmap {
+			thumbEvals.Add(1)
+			return store.CoverBitmap(thumbSong, model.CoverArtThumb)
+		}, func(*ui.Bitmap, *ui.Bitmap) {})
+	}, 64, 64)
+	defer tt.Close()
+	tt.Frame()
+
+	waitForPost(t, poster)
+	tt.Frame()
+
+	if gotA == nil {
+		t.Fatal("song A ambient watcher did not receive blurred bitmap")
+	}
+	if ambientEvalsA.Load() != 2 {
+		t.Fatalf("song A ambient evals = %d, want 2", ambientEvalsA.Load())
+	}
+	if ambientEvalsB.Load() != 1 {
+		t.Fatalf("song B ambient watcher woke when song A finished: evals = %d, want 1", ambientEvalsB.Load())
+	}
+	if thumbEvals.Load() != 1 {
+		t.Fatalf("cover thumbnail watcher woke when ambient blur finished: evals = %d, want 1", thumbEvals.Load())
+	}
+
+	close(gateB)
+	waitForPost(t, poster)
+	tt.Frame()
+
+	if ambientEvalsA.Load() != 2 {
+		t.Fatalf("song A ambient watcher woke when song B finished: evals = %d, want 2", ambientEvalsA.Load())
+	}
+	if ambientEvalsB.Load() != 2 {
+		t.Fatalf("song B ambient evals = %d, want 2", ambientEvalsB.Load())
+	}
+	if thumbEvals.Load() != 1 {
+		t.Fatalf("cover thumbnail watcher woke when song B ambient blur finished: evals = %d, want 1", thumbEvals.Load())
+	}
+}
+
+func TestAmbientCacheEvictionBoundsSignals(t *testing.T) {
+	pixels := image.NewRGBA(image.Rect(0, 0, ambientBlurSize, ambientBlurSize))
+	prefix := ambientTestKey(t)
+	for i := range ambientCacheLimit + 10 {
+		storeAmbientBitmap(fmt.Sprintf("%s-%d", prefix, i), pixels)
+	}
+	ambientBlurCache.Lock()
+	itemCount := len(ambientBlurCache.items)
+	orderCount := len(ambientBlurCache.order)
+	ambientBlurCache.Unlock()
+	if itemCount > ambientCacheLimit {
+		t.Fatalf("ambientBlurCache.items leaked past limit: got %d, want <= %d", itemCount, ambientCacheLimit)
+	}
+	if orderCount > ambientCacheLimit {
+		t.Fatalf("ambientBlurCache.order leaked past limit: got %d, want <= %d", orderCount, ambientCacheLimit)
 	}
 }
 

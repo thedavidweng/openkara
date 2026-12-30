@@ -20,6 +20,22 @@ Created by `001_init.sql`.
 | `instrumental`         | `INTEGER` |             |
 | `artwork_thumb_path`   | `TEXT`    |             |
 | `artwork_preview_path` | `TEXT`    |             |
+| `language`             | `TEXT`    | Kept for older versions; see `song_languages` |
+| `language_tag_read`    | `INTEGER` | NOT NULL, default 0; 1 after the file tag was read |
+| `language_lyrics`      | `TEXT`    | `lyrics.fetched_at` and the length of the lyrics that were read |
+
+## `song_languages`
+
+Added by schema version 11. One row for each language that an origin gives a song.
+
+| Column      | Type      | Notes                                            |
+| ----------- | --------- | ------------------------------------------------ |
+| `song_hash` | `TEXT`    | FK → songs(hash), ON DELETE CASCADE              |
+| `origin`    | `TEXT`    | NOT NULL; `user`, `source`, `tag`, or `lyrics`   |
+| `language`  | `TEXT`    | NOT NULL; BCP 47 base code                       |
+| `position`  | `INTEGER` | NOT NULL; order within the origin                |
+
+Primary key: (`song_hash`, `origin`, `language`).
 
 ## `stems`
 
@@ -48,6 +64,22 @@ Created by `003_lyrics.sql`.
 | `offset_ms`             | `INTEGER` | NOT NULL, default 0 |
 | `fetched_at`            | `INTEGER` | NOT NULL            |
 | `word_timed_checked_at` | `INTEGER` |                     |
+| `pinned`                | `INTEGER` | NOT NULL, default 0; 1 when the user chose this source |
+
+## `lyrics_candidates`
+
+Added by schema version 10. One row for each source that has lyrics for the song; `lyrics` holds the row in use.
+
+| Column       | Type      | Notes                                 |
+| ------------ | --------- | ------------------------------------- |
+| `song_hash`  | `TEXT`    | FK → songs(hash), ON DELETE CASCADE   |
+| `source`     | `TEXT`    | Same values as `lyrics.source`        |
+| `lrc`        | `TEXT`    | NOT NULL                              |
+| `timing`     | `TEXT`    | NOT NULL; `word`, `line`, or `plain`  |
+| `offset_ms`  | `INTEGER` | NOT NULL, default 0                   |
+| `fetched_at` | `INTEGER` | NOT NULL                              |
+
+Primary key: (`song_hash`, `source`).
 
 ## `library_meta`
 

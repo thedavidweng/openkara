@@ -5,6 +5,35 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [0.34.3](https://github.com/thedavidweng/openkara/compare/v0.34.2...v0.34.3) (2026-12-30)
+
+
+### Bug Fixes
+
+* **phone:** enforce playlist section authorization on guest playlist detail requests ([f472be4](https://github.com/thedavidweng/openkara/commit/f472be464106ac696db21a7aacd51de376955fad))
+* **phone:** extend shared dark-mode control tokens for 3:1 non-text contrast ([84a3238](https://github.com/thedavidweng/openkara/commit/84a3238f00080380197a045f9746ade70170e059))
+* **phone:** make pairing form accessible with explicit submit, focus transfer, ARIA errors, and focus ring ([33b12cb](https://github.com/thedavidweng/openkara/commit/33b12cbcbc6a88137d49d69dce76cbf67c540fe7))
+* **sources:** validate QR sign-in browser URLs against manifest origins ([1ea2513](https://github.com/thedavidweng/openkara/commit/1ea2513b39621f6b1e60a09afdf523ff9ecbd4cc))
+* **website:** keep DownloadButton status region mounted and transfer focus on fallback ([cacfadd](https://github.com/thedavidweng/openkara/commit/cacfaddbe842bffd7827fe6c7bcb1d94661cfc3b))
+* **website:** surface demo frame focus ring and route mirror focus ([af4a232](https://github.com/thedavidweng/openkara/commit/af4a23248797e8aab7b59c84c31f4581c3757450))
+
+
+### Performance
+
+* **ui:** scope cover and ambient art updates with per-key reactive signals ([eaaf1d6](https://github.com/thedavidweng/openkara/commit/eaaf1d60caab4d98194d282cb939672715fa1bf7))
+
+## [0.34.2](https://github.com/thedavidweng/openkara/compare/v0.34.1...v0.34.2) (2026-12-29)
+
+
+### Bug Fixes
+
+* **phone:** require CSRF header and JSON content type on pairing ([7b477c7](https://github.com/thedavidweng/openkara/commit/7b477c7316ecdc2e85b82a1fde380f8d0585f87b))
+
+
+### Performance
+
+* **shell:** add bounded query view cache with prefix narrowing ([52de06b](https://github.com/thedavidweng/openkara/commit/52de06b0c8992735006c7295b46aec60c77ffbd4))
+
 ## [0.34.1](https://github.com/thedavidweng/openkara/compare/v0.34.0...v0.34.1) (2026-12-29)
 
 

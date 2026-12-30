@@ -1,7 +1,7 @@
 # ADR 0049 — Let a Streaming Source supply lyrics for its own tracks
 
 Date: 2026-11-06
-Status: accepted; amends 0026 and 0027
+Status: accepted; amends 0026 and 0027; amended by 0065
 
 ## Context
 

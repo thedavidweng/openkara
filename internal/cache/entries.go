@@ -19,11 +19,13 @@ type LyricsCacheEntry struct {
 	OffsetMS           int64
 	FetchedAt          int64
 	WordTimedCheckedAt *int64
+	// Pinned marks a source the user chose, which automatic lookups must keep.
+	Pinned bool
 }
 
 func upsertLyricsSQLRows(count int) string {
-	values := strings.TrimSuffix(strings.Repeat("(?,?,?,?,?,?),", count), ",")
-	return `INSERT INTO lyrics (song_hash,lrc,source,offset_ms,fetched_at,word_timed_checked_at) VALUES ` + values + ` ON CONFLICT(song_hash) DO UPDATE SET lrc=excluded.lrc,source=excluded.source,offset_ms=excluded.offset_ms,fetched_at=excluded.fetched_at,word_timed_checked_at=excluded.word_timed_checked_at`
+	values := strings.TrimSuffix(strings.Repeat("(?,?,?,?,?,?,?),", count), ",")
+	return `INSERT INTO lyrics (song_hash,lrc,source,offset_ms,fetched_at,word_timed_checked_at,pinned) VALUES ` + values + ` ON CONFLICT(song_hash) DO UPDATE SET lrc=excluded.lrc,source=excluded.source,offset_ms=excluded.offset_ms,fetched_at=excluded.fetched_at,word_timed_checked_at=excluded.word_timed_checked_at,pinned=excluded.pinned`
 }
 
 var upsertLyricsSQL = upsertLyricsSQLRows(1)
@@ -36,7 +38,7 @@ func lyricsCheckedAt(e LyricsCacheEntry) any {
 }
 
 func (d *DB) UpsertLyrics(ctx context.Context, e LyricsCacheEntry) error {
-	_, err := d.ExecContext(ctx, upsertLyricsSQL, e.SongHash, e.LRC, e.Source, e.OffsetMS, e.FetchedAt, lyricsCheckedAt(e))
+	_, err := d.ExecContext(ctx, upsertLyricsSQL, e.SongHash, e.LRC, e.Source, e.OffsetMS, e.FetchedAt, lyricsCheckedAt(e), e.Pinned)
 	return err
 }
 
@@ -62,9 +64,9 @@ func (d *DB) BatchUpsertLyrics(ctx context.Context, entries []LyricsCacheEntry) 
 	const chunkSize = 100
 	for start := 0; start < len(unique); start += chunkSize {
 		chunk := unique[start:min(start+chunkSize, len(unique))]
-		args := make([]any, 0, len(chunk)*6)
+		args := make([]any, 0, len(chunk)*7)
 		for _, e := range chunk {
-			args = append(args, e.SongHash, e.LRC, e.Source, e.OffsetMS, e.FetchedAt, lyricsCheckedAt(e))
+			args = append(args, e.SongHash, e.LRC, e.Source, e.OffsetMS, e.FetchedAt, lyricsCheckedAt(e), e.Pinned)
 		}
 		if _, err := tx.ExecContext(ctx, upsertLyricsSQLRows(len(chunk)), args...); err != nil {
 			return err
@@ -74,7 +76,7 @@ func (d *DB) BatchUpsertLyrics(ctx context.Context, entries []LyricsCacheEntry) 
 }
 func (d *DB) GetLyrics(ctx context.Context, hash string) (*LyricsCacheEntry, error) {
 	var e LyricsCacheEntry
-	err := d.QueryRowContext(ctx, `SELECT song_hash,lrc,source,offset_ms,fetched_at,word_timed_checked_at FROM lyrics WHERE song_hash=?`, hash).Scan(&e.SongHash, &e.LRC, &e.Source, &e.OffsetMS, &e.FetchedAt, &e.WordTimedCheckedAt)
+	err := d.QueryRowContext(ctx, `SELECT song_hash,lrc,source,offset_ms,fetched_at,word_timed_checked_at,pinned FROM lyrics WHERE song_hash=?`, hash).Scan(&e.SongHash, &e.LRC, &e.Source, &e.OffsetMS, &e.FetchedAt, &e.WordTimedCheckedAt, &e.Pinned)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
@@ -82,6 +84,40 @@ func (d *DB) GetLyrics(ctx context.Context, hash string) (*LyricsCacheEntry, err
 		return nil, err
 	}
 	return &e, nil
+}
+
+// LyricsCandidate is the latest result of one source for a song. The lyrics
+// table holds the one in use.
+type LyricsCandidate struct {
+	SongHash  string
+	Source    string
+	LRC       string
+	Timing    string
+	OffsetMS  int64
+	FetchedAt int64
+}
+
+func (d *DB) UpsertLyricsCandidate(ctx context.Context, c LyricsCandidate) error {
+	_, err := d.ExecContext(ctx, `INSERT INTO lyrics_candidates (song_hash,source,lrc,timing,offset_ms,fetched_at) VALUES (?,?,?,?,?,?) ON CONFLICT(song_hash,source) DO UPDATE SET lrc=excluded.lrc,timing=excluded.timing,offset_ms=CASE WHEN lrc=excluded.lrc THEN offset_ms ELSE excluded.offset_ms END,fetched_at=excluded.fetched_at`,
+		c.SongHash, c.Source, c.LRC, c.Timing, c.OffsetMS, c.FetchedAt)
+	return err
+}
+
+func (d *DB) LyricsCandidates(ctx context.Context, hash string) ([]LyricsCandidate, error) {
+	rows, err := d.QueryContext(ctx, `SELECT song_hash,source,lrc,timing,offset_ms,fetched_at FROM lyrics_candidates WHERE song_hash=? ORDER BY source`, hash)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []LyricsCandidate
+	for rows.Next() {
+		var c LyricsCandidate
+		if err := rows.Scan(&c.SongHash, &c.Source, &c.LRC, &c.Timing, &c.OffsetMS, &c.FetchedAt); err != nil {
+			return nil, err
+		}
+		out = append(out, c)
+	}
+	return out, rows.Err()
 }
 
 type StemCacheEntry struct {

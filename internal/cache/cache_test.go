@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -369,14 +370,71 @@ func TestUpdateSongsFieldsAreAtomic(t *testing.T) {
 	if err != nil || got == nil || !got.Instrumental {
 		t.Fatalf("missing song update was not atomic: %v %#v", err, got)
 	}
-	language := "zh"
-	if _, err := db.UpdateSongsLanguage(ctx, []string{"batch-a", "batch-b"}, &language); err != nil {
+}
+
+func TestMigrationTurnsTheOldLanguageIntoTheUsersChoice(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "library.db")
+	db, err := Open(path)
+	if err != nil {
 		t.Fatal(err)
 	}
-	got, err = db.GetSong(ctx, "batch-b")
-	if err != nil || got == nil || got.Language == nil || *got.Language != language {
-		t.Fatalf("language not updated: %v %#v", err, got)
+	for hash, language := range map[string]any{"a": "cantonese", "b": "ja", "c": nil} {
+		if _, err := db.Exec(`INSERT INTO songs(hash,imported_at,language) VALUES(?,1,?)`, hash, language); err != nil {
+			t.Fatal(err)
+		}
 	}
+	if _, err := db.Exec(`DROP TABLE song_languages; PRAGMA user_version=10`); err != nil {
+		t.Fatal(err)
+	}
+	db.Close()
+	if db, err = Open(path); err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	for hash, want := range map[string][]string{"a": {"yue"}, "b": {"ja"}, "c": nil} {
+		song, err := db.GetSong(ctx, hash)
+		if err != nil || !slices.Equal(song.Languages, want) || song.LanguagesChosen != (want != nil) {
+			t.Fatalf("%s: %v chosen=%v err=%v, want %v", hash, song.Languages, song.LanguagesChosen, err, want)
+		}
+	}
+}
+
+func TestSongLanguagesPreferTheUserThenTheMostExactOrigin(t *testing.T) {
+	ctx := context.Background()
+	db, err := Open(filepath.Join(t.TempDir(), "library.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if err := db.UpsertSong(ctx, &model.Song{Hash: "a"}); err != nil {
+		t.Fatal(err)
+	}
+	check := func(chosen bool, want ...string) {
+		t.Helper()
+		song, err := db.GetSong(ctx, "a")
+		if err != nil || !slices.Equal(song.Languages, want) || song.LanguagesChosen != chosen {
+			t.Fatalf("languages = %v chosen=%v err=%v, want %v", song.Languages, song.LanguagesChosen, err, want)
+		}
+	}
+	for origin, languages := range map[string][]string{LanguagesFromLyrics: {"zh", "en"}, LanguagesFromSource: {"yue"}} {
+		if err := SetSongLanguages(ctx, db, "a", origin, languages); err != nil {
+			t.Fatal(err)
+		}
+	}
+	check(false, "yue", "en")
+	if n, err := db.ChooseSongLanguages(ctx, "a", []string{"ja", "zh"}); err != nil || n != 1 {
+		t.Fatal(n, err)
+	}
+	// Importing the same file again must keep the choice.
+	if err := db.UpsertSong(ctx, &model.Song{Hash: "a"}); err != nil {
+		t.Fatal(err)
+	}
+	check(true, "ja", "zh")
+	if _, err := db.ChooseSongLanguages(ctx, "a", nil); err != nil {
+		t.Fatal(err)
+	}
+	check(false, "yue", "en")
 }
 
 func TestCoverArtMigrationRetriesInterruptedVacuum(t *testing.T) {
@@ -777,5 +835,57 @@ func TestListSongManagedAssetsNewestFirst(t *testing.T) {
 		g2.AudioSourceKind != model.AudioSourceOriginalRemote ||
 		g2.ArtworkThumbPath != nil || g2.ArtworkPreviewPath != "" {
 		t.Fatalf("unexpected s2 managed assets: %+v", g2)
+	}
+}
+
+func TestMigrationAddsLyricsCandidatesAndReopensLookups(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "openkara.db")
+	db, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, hash := range []string{"line", "none"} {
+		if err := db.UpsertSong(ctx, song(hash, hash)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	reopen := func(prepare string) {
+		t.Helper()
+		if _, err := db.ExecContext(ctx, prepare); err != nil {
+			t.Fatal(err)
+		}
+		if err := db.Close(); err != nil {
+			t.Fatal(err)
+		}
+		if db, err = Open(path); err != nil {
+			t.Fatal(err)
+		}
+	}
+	defer func() { db.Close() }()
+	reopen(`DROP TABLE lyrics_candidates; ALTER TABLE lyrics DROP COLUMN pinned;
+		INSERT INTO lyrics(song_hash,lrc,source,fetched_at,word_timed_checked_at) VALUES('line','[00:01.00]a','lrclib',1,5),('none','','absent',1,NULL);
+		PRAGMA user_version = 9`)
+	entry, err := db.GetLyrics(ctx, "line")
+	if err != nil || entry == nil || entry.LRC != "[00:01.00]a" || entry.WordTimedCheckedAt != nil || entry.Pinned {
+		t.Fatalf("line lyrics after migration = %+v err=%v", entry, err)
+	}
+	if entry, err := db.GetLyrics(ctx, "none"); err != nil || entry != nil {
+		t.Fatalf("missing-lyrics mark survived: %+v err=%v", entry, err)
+	}
+
+	// An older version that opens the shared library lowers user_version.
+	reopen(`UPDATE lyrics SET word_timed_checked_at=7; PRAGMA user_version = 9`)
+	if entry, err := db.GetLyrics(ctx, "line"); err != nil || entry.WordTimedCheckedAt == nil {
+		t.Fatalf("the reset ran twice: %+v err=%v", entry, err)
+	}
+	if err := db.UpsertLyricsCandidate(ctx, LyricsCandidate{SongHash: "none", Source: "amll", LRC: "x", Timing: "word"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.ExecContext(ctx, `DELETE FROM songs WHERE hash='none'`); err != nil {
+		t.Fatal(err)
+	}
+	if left, err := db.LyricsCandidates(ctx, "none"); err != nil || len(left) != 0 {
+		t.Fatalf("candidates of a deleted song = %+v err=%v", left, err)
 	}
 }

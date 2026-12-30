@@ -91,6 +91,8 @@ func onlineSourcesPage(store *appstate.Store, theme uikit.Theme) {
 		})
 	})
 
+	lyricsSourcesSection(store)
+
 	initialTab := 0
 	if store.PendingRegistryURL.Peek() != "" || store.PendingInvalidRegistryLink.Peek() != "" {
 		initialTab = 1

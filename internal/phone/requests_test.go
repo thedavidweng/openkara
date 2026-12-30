@@ -104,9 +104,16 @@ func (c *fakeCatalog) ListPlaylists(_ context.Context, sourceID string, _ *strin
 	}}, nil
 }
 
-func (c *fakeCatalog) Playlist(ctx context.Context, sourceID, _ string, cursor *string) (model.StreamingPlaylistDetail, error) {
+func (c *fakeCatalog) Playlist(ctx context.Context, sourceID, playlistID string, cursor *string) (model.StreamingPlaylistDetail, error) {
 	page, err := c.Search(ctx, sourceID, "", cursor)
-	return model.StreamingPlaylistDetail{Tracks: page.Tracks}, err
+	section := ""
+	switch playlistID {
+	case "mine":
+		section = "personal"
+	case "charts":
+		section = "charts"
+	}
+	return model.StreamingPlaylistDetail{SourceID: sourceID, RemoteID: playlistID, Section: section, Tracks: page.Tracks}, err
 }
 
 func (c *fakeCatalog) ResolveYouTube(_ context.Context, link string) (model.YoutubeResolution, error) {
@@ -580,12 +587,29 @@ func TestGuestsUseOnlyTheSourcesTheHostOpened(t *testing.T) {
 func TestGuestsDoNotSeeTheHostsPlaylists(t *testing.T) {
 	rig := newOnlineRig(t)
 	rig.server.setGuestPolicy(guestPolicy{sources: []string{"tube"}})
+	guest, trusted := rig.phone(t, true), rig.phone(t, false)
 	const path = "api/sources/playlists?source=tube"
-	if _, body := rig.phone(t, true)(path, ""); body != `{"playlists":[{"id":"charts","name":"Top","section":"charts"}]}`+"\n" {
+	if _, body := guest(path, ""); body != `{"playlists":[{"id":"charts","name":"Top","section":"charts"}]}`+"\n" {
 		t.Fatalf("guest = %s", body)
 	}
-	if _, body := rig.phone(t, false)(path, ""); strings.Count(body, `"id"`) != 3 {
+	if _, body := trusted(path, ""); strings.Count(body, `"id"`) != 3 {
 		t.Fatalf("trusted = %s", body)
+	}
+	for _, tc := range []struct {
+		id        string
+		guestWant int
+	}{
+		{"mine", http.StatusForbidden},
+		{"unknown", http.StatusForbidden},
+		{"charts", http.StatusOK},
+	} {
+		detailPath := "api/sources/playlist?source=tube&id=" + tc.id
+		if status, body := guest(detailPath, ""); status != tc.guestWant {
+			t.Errorf("guest %s = %d %s, want %d", detailPath, status, body, tc.guestWant)
+		}
+		if status, body := trusted(detailPath, ""); status != http.StatusOK {
+			t.Errorf("trusted %s = %d %s, want %d", detailPath, status, body, http.StatusOK)
+		}
 	}
 }
 

@@ -160,6 +160,16 @@ export function mirrorApp(
   const ids = new WeakMap<HTMLElement, string>();
   let seq = 0;
   let following = false;
+  let lastFocus = "";
+  let pendingFocus = false;
+
+  const focusTarget = () => {
+    const last = elements.get(lastFocus);
+    return (
+      (last?.hasAttribute("tabindex") ? last : null) ??
+      root.querySelector<HTMLElement>('[tabindex="0"]')
+    );
+  };
 
   const idOf = (event: Event) => ids.get(event.target as HTMLElement);
   root.addEventListener("focusin", (event) => {
@@ -173,8 +183,20 @@ export function mirrorApp(
     if (id) act(++seq, id, "press");
   });
 
+  const focus = () => {
+    const target = focusTarget();
+    if (target) {
+      pendingFocus = false;
+      target.focus({ preventScroll: true });
+      return;
+    }
+    pendingFocus = true;
+    root.focus({ preventScroll: true });
+  };
+
   const update = (tree: AppTree, treeSeq: number) => {
     const inside = root.contains(document.activeElement);
+    lastFocus = tree.focus ?? "";
     const byId = new Map(tree.nodes.map((node) => [node.id, node]));
     const parents = new Set(tree.nodes.map((node) => node.parent));
     for (const [id, element] of elements) {
@@ -264,6 +286,19 @@ export function mirrorApp(
       elements.get(stop.id)!.tabIndex = 0;
     }
 
+    if (pendingFocus) {
+      if (document.activeElement !== root) {
+        pendingFocus = false;
+      } else {
+        const target = focusTarget();
+        if (target) {
+          pendingFocus = false;
+          target.focus({ preventScroll: true });
+          return;
+        }
+      }
+    }
+
     // The app moved the focus, as into a dialog it opened. A tree from before
     // the page's own last move knows nothing of that yet.
     const focused = elements.get(tree.focus ?? "");
@@ -276,5 +311,5 @@ export function mirrorApp(
     }
   };
 
-  return update;
+  return { update, focus };
 }

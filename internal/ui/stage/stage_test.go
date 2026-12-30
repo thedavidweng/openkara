@@ -2182,3 +2182,45 @@ func TestSingerTurnsLabelOnlyChangesBetweenSingers(t *testing.T) {
 		t.Fatalf("turns = %v, want %v", got, want)
 	}
 }
+
+func TestLyricsStageAmbienceIgnoresUnrelatedCoverLoads(t *testing.T) {
+	dir := t.TempDir()
+	coverA := writeTestAmbientFile(t, dir, "a.png", encodeTestAmbientCover(t, 48, "png"))
+	coverB := writeTestAmbientFile(t, dir, "b.png", encodeTestAmbientCover(t, 48, "png"))
+
+	store, poster := newStageTestStore(nil)
+	store.CoverArtBackdrop.Set(true)
+	songA := &model.Song{
+		Hash:               ambientTestKey(t) + "-stage-a",
+		HasCoverArt:        true,
+		ArtworkPreviewPath: coverA,
+	}
+	songB := &model.Song{
+		Hash:             ambientTestKey(t) + "-stage-unrelated-b",
+		HasCoverArt:      true,
+		ArtworkThumbPath: &coverB,
+	}
+	store.CurrentSong.Set(songA)
+	setPlaying(store, songA.Hash, 0, 120000)
+
+	tt := ui.NewTester(func() {
+		PlaybackStage(store, nil)
+	}, 640, 400)
+	defer tt.Close()
+	tt.Frame()
+
+	// Wait for song A's ambient blur to finish and mount the backdrop.
+	waitForPost(t, poster)
+	tt.Frame()
+
+	remakesBefore := len(tt.Remakes())
+	// Load an unrelated library cover B: lyricsStage must not remake or re-run its ambience watcher.
+	_ = store.CoverBitmap(songB, model.CoverArtThumb)
+	waitForPost(t, poster)
+	tt.Frame()
+
+	if got := tt.Remakes()[remakesBefore:]; len(got) != 0 {
+		t.Fatalf("unrelated cover load caused lyricsStage remakes: %+v", got)
+	}
+	assertNoReactiveInvariantWarnings(t, tt)
+}

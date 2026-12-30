@@ -32,19 +32,44 @@ function faintText() {
   return "";
 }
 
-// Runs in the page: #panel-mic scrolls vertically without horizontal overflow
-// and brings every requested control cleanly into view without clipping behind
-// .seg or #mini.
+// Runs in the page: #panel-mic scrolls vertically (via the document on short
+// viewports or internally on taller viewports) without horizontal overflow and
+// brings every requested control cleanly into view without clipping.
 function micReflows({ controls, expectMini }) {
   const panel = document.getElementById("panel-mic");
-  const seg = document.querySelector(".seg").getBoundingClientRect();
+  const seg = document.querySelector(".seg");
   const mini = document.getElementById("mini");
   const miniVisible = mini.checkVisibility({ visibilityProperty: true });
   if (miniVisible !== expectMini) return false;
   if (document.documentElement.scrollWidth > innerWidth) return false;
   if (panel.scrollWidth > panel.clientWidth) return false;
+  const docScroll = getComputedStyle(panel).overflowY === "visible";
+  if (docScroll) {
+    window.scrollTo(0, 0);
+    const segRect = seg.getBoundingClientRect();
+    const panelRect = panel.getBoundingClientRect();
+    if (segRect.top < 0 || panelRect.top < segRect.bottom - 0.5) return false;
+    if (miniVisible && mini.getBoundingClientRect().top < panelRect.bottom - 0.5) return false;
+    const inViewport = (node) => {
+      const box = node.getBoundingClientRect();
+      return box.width > 0 && box.height > 0 &&
+        box.left >= 0 && box.right <= innerWidth &&
+        box.top >= -0.5 && box.bottom <= innerHeight + 0.5;
+    };
+    for (const selector of controls) {
+      const node = document.querySelector(selector);
+      if (!node || !node.checkVisibility({ visibilityProperty: true })) return false;
+      node.scrollIntoView({ block: "nearest", inline: "nearest" });
+      if (!inViewport(node)) return false;
+    }
+    window.scrollTo(0, document.documentElement.scrollHeight);
+    if (!inViewport(miniVisible ? mini : document.querySelector(controls[controls.length - 1]))) return false;
+    window.scrollTo(0, 0);
+    return true;
+  }
+  const segRect = seg.getBoundingClientRect();
   const panelRect = panel.getBoundingClientRect();
-  if (seg.top < 0 || panelRect.top < seg.bottom - 0.5) return false;
+  if (segRect.top < 0 || panelRect.top < segRect.bottom - 0.5) return false;
   const maxBottom = miniVisible ? mini.getBoundingClientRect().top : innerHeight;
   if (panelRect.bottom > maxBottom + 0.5) return false;
   const inView = (node) => {
@@ -52,7 +77,7 @@ function micReflows({ controls, expectMini }) {
     return box.width > 0 && box.height > 0 &&
       box.left >= 0 && box.right <= innerWidth &&
       box.top >= panelRect.top - 0.5 && box.bottom <= panelRect.bottom + 0.5 &&
-      box.top >= seg.bottom - 0.5 && box.bottom <= maxBottom + 0.5;
+      box.top >= segRect.bottom - 0.5 && box.bottom <= maxBottom + 0.5;
   };
   panel.scrollTop = 0;
   if (document.querySelector(controls[0]).getBoundingClientRect().top < panelRect.top - 0.5) return false;
@@ -343,13 +368,92 @@ async function main() {
     await phone.goto(guest.split("#")[0]);
     await phone.locator("#code").waitFor();
     if (await phone.locator("#shell:visible").count()) throw Error();
-    await phone.locator("#code").pressSequentially(String((Number(code) + 1) % 10000).padStart(4, "0"));
+    const initialA11yOk = await phone.evaluate(() => {
+      const connect = document.getElementById("connect");
+      const code = document.getElementById("code");
+      const cells = [...document.querySelectorAll("#code-cells span")];
+      const submit = document.getElementById("connect-submit");
+      return connect?.tagName === "MAIN" &&
+        connect.getAttribute("aria-labelledby") === "connect-title" &&
+        cells.length === 4 &&
+        cells.every((cell) => cell.getAttribute("aria-hidden") === "true") &&
+        code?.getAttribute("aria-required") === "true" &&
+        code.getAttribute("aria-invalid") === "false" &&
+        !code.hasAttribute("aria-describedby") &&
+        submit?.getAttribute("type") === "submit" &&
+        document.activeElement === code;
+    });
+    if (!initialA11yOk) throw Error();
+    if (await phone.evaluate(faintText)) throw Error();
+    await phone.locator("#code").pressSequentially("12");
+    await phone.locator("#connect-submit").click();
     await phone.locator("#connect-error").waitFor();
-    if (await phone.locator("#code").inputValue()) throw Error();
+    const incompleteOk = await phone.evaluate(() => {
+      const code = document.getElementById("code");
+      return code.value === "12" &&
+        code.getAttribute("aria-invalid") === "true" &&
+        code.getAttribute("aria-describedby") === "connect-error" &&
+        document.activeElement === code;
+    });
+    if (!incompleteOk) throw Error();
+    const wrongCode = String((Number(code) + 1) % 10000).padStart(4, "0");
+    await phone.locator("#code").fill("");
+    await phone.locator("#code").pressSequentially(wrongCode);
+    await phone.waitForTimeout(150);
+    const beforeSubmitOk = await phone.evaluate((expected) => {
+      const code = document.getElementById("code");
+      const cells = [...document.querySelectorAll("#code-cells span")];
+      const cellsStyle = getComputedStyle(document.getElementById("code-cells"));
+      return !document.getElementById("connect").hidden &&
+        document.getElementById("shell").hidden &&
+        code.value === expected &&
+        code.getAttribute("aria-invalid") === "false" &&
+        !code.hasAttribute("aria-describedby") &&
+        cells[3].classList.contains("active") &&
+        cellsStyle.outlineStyle === "solid" &&
+        cellsStyle.outlineWidth === "2px";
+    }, wrongCode);
+    if (!beforeSubmitOk) throw Error();
+    await phone.locator("#connect-submit").click();
+    await phone.locator("#connect-error").waitFor();
+    const wrongOk = await phone.evaluate(() => {
+      const code = document.getElementById("code");
+      return code.value === "" &&
+        code.getAttribute("aria-invalid") === "true" &&
+        code.getAttribute("aria-describedby") === "connect-error" &&
+        document.activeElement === code;
+    });
+    if (!wrongOk) throw Error();
+    let releasePair;
+    const pairHeld = new Promise((resolve) => { releasePair = resolve; });
+    await phone.route("**/guest/api/pair", async (route) => {
+      await pairHeld;
+      await route.continue();
+    }, { times: 1 });
     await phone.locator("#code").pressSequentially(code);
+    await phone.locator("#connect-submit").click();
+    await phone.waitForFunction(() => document.getElementById("connect-submit").getAttribute("aria-disabled") === "true");
+    await phone.locator("#code").focus();
+    const busyFocusOk = await phone.evaluate(() => {
+      const cellsStyle = getComputedStyle(document.getElementById("code-cells"));
+      return document.getElementById("connect-submit").getAttribute("aria-disabled") === "true" &&
+        cellsStyle.outlineStyle === "solid" &&
+        cellsStyle.outlineWidth === "2px";
+    });
+    if (!busyFocusOk) throw Error();
+    releasePair();
     await phone.locator(".seg").waitFor();
     await phone.locator("#play-pause").waitFor();
     if (await phone.locator("#connect:visible").count()) throw Error();
+    const afterPairOk = await phone.evaluate(() => {
+      const active = document.activeElement;
+      const currentTab = document.querySelector('.seg button[aria-current="page"]');
+      const liveStatus = document.getElementById("live-status")?.textContent || "";
+      return active === currentTab &&
+        document.getElementById("shell").contains(active) &&
+        liveStatus.length > 0;
+    });
+    if (!afterPairOk) throw Error();
     step = "follow the browser language";
     const chinese = await browser.newContext({ locale: "zh-CN" });
     const translated = await chinese.newPage();
@@ -457,6 +561,190 @@ async function main() {
     const bounds = await sheet.boundingBox();
     if (bounds.x < 0 || bounds.y < 0 || bounds.x + bounds.width > 320 || bounds.y + bounds.height > 568) throw Error();
     if (await pocket.evaluate(faintText)) throw Error();
+    step = "check control contrast";
+    const checkControlContrast = async () => {
+      const ok = await pocket.evaluate(() => {
+        const parse = (color) => {
+          const probe = document.createElement("span");
+          probe.style.color = color;
+          document.body.append(probe);
+          const resolved = getComputedStyle(probe).color;
+          probe.remove();
+          const [r, g, b, a = 1] = resolved.match(/[\d.]+/g).map(Number);
+          return [r, g, b, a];
+        };
+        const over = ([r, g, b, a], under) => [r, g, b].map((v, i) => v * a + under[i] * (1 - a));
+        const luminance = (rgb) => rgb.map((v) => v / 255)
+          .map((v) => v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)
+          .reduce((sum, v, i) => sum + v * [0.2126, 0.7152, 0.0722][i], 0);
+        const ratio = (a, b) => {
+          const [light, dark] = [luminance(a), luminance(b)].sort((x, y) => y - x);
+          return (light + 0.05) / (dark + 0.05);
+        };
+        const root = getComputedStyle(document.documentElement);
+        const surface = parse(root.getPropertyValue("--surface").trim());
+        const raised = parse(root.getPropertyValue("--raised").trim());
+        const segment = parse(root.getPropertyValue("--segment").trim());
+        const controlBorder = parse(root.getPropertyValue("--control-border").trim());
+        const controlTrack = parse(root.getPropertyValue("--control-track").trim());
+        const white = [255, 255, 255];
+        if (controlBorder.slice(0, 3).join(",") !== "108,108,117") return false;
+        if (controlTrack.slice(0, 3).join(",") !== "108,108,117") return false;
+        if (segment.slice(0, 3).join(",") !== "58,58,64") return false;
+        // Segmented tabs: border, track, active pill, active & inactive text.
+        const seg = document.querySelector(".seg");
+        const segStyle = getComputedStyle(seg);
+        const segBg = over(parse(segStyle.backgroundColor), surface);
+        const segBorder = over(parse(segStyle.borderTopColor), surface);
+        const segPill = over(parse(getComputedStyle(seg, "::before").backgroundColor), segBg);
+        const activeTab = seg.querySelector("button[aria-current]");
+        const inactiveTab = seg.querySelector("button:not([aria-current])");
+        if (ratio(segBorder, surface) < 3) return false;
+        if (ratio(segPill, segBg) < 3) return false;
+        if (ratio(parse(getComputedStyle(activeTab).color), segPill) < 4.5) return false;
+        if (ratio(parse(getComputedStyle(inactiveTab).color), segBg) < 4.5) return false;
+        // Sound sheet sliders (currently open): #volume on --raised, #vocals on --surface.
+        for (const [id, bg] of [["volume", raised], ["vocals", surface], ["accompaniment", surface], ["seek", surface], ["mic-gain", raised], ["mic-reverb", raised]]) {
+          const track = over(parse(getComputedStyle(document.getElementById(id)).getPropertyValue("--track").trim()), bg);
+          if (ratio(track, bg) < 3 || ratio(white, track) < 3) return false;
+        }
+        // Progress bars (.line) on --raised and --surface.
+        const lineBg = over(parse(getComputedStyle(document.querySelector("#queue-now .line")).backgroundColor), raised);
+        if (ratio(lineBg, raised) < 3 || ratio(lineBg, surface) < 3) return false;
+        // Fields (.field and .name-field) and outline buttons (.pill.outline).
+        for (const selector of ["#panel-browse .field", "#request-sheet .name-field", "#request-next.pill.outline"]) {
+          const border = over(parse(getComputedStyle(document.querySelector(selector)).borderTopColor), raised);
+          if (ratio(border, raised) < 3 || ratio(border, surface) < 3) return false;
+        }
+        // Unselected filter chip (.chip span).
+        const chipSpan = document.querySelector("#source-chips .chip input:not(:checked) + span");
+        if (!chipSpan) return false;
+        const chipBorder = over(parse(getComputedStyle(chipSpan).borderTopColor), surface);
+        if (ratio(chipBorder, surface) < 3) return false;
+        // Switch OFF track (.switch-row input).
+        const sw = document.getElementById("pop-filter");
+        const wasChecked = sw.checked;
+        sw.style.transition = "none";
+        sw.checked = false;
+        const swBg = over(parse(getComputedStyle(sw).backgroundColor), raised);
+        sw.checked = wasChecked;
+        sw.style.transition = "";
+        if (ratio(swBg, raised) < 3 || ratio(white, swBg) < 3) return false;
+        // Dragging item stays on --segment.
+        const item = document.querySelector("#queue-list .item");
+        item.classList.add("dragging");
+        const dragBg = parse(getComputedStyle(item).backgroundColor);
+        item.classList.remove("dragging");
+        if (dragBg.slice(0, 3).join(",") !== segment.slice(0, 3).join(",")) return false;
+        return true;
+      });
+      if (!ok) throw Error();
+    };
+    await checkControlContrast();
+    await pocket.locator("#sound-done").click();
+    await pocket.locator("#scrim").waitFor({ state: "hidden" });
+    step = "reflow short viewports";
+    // Portrait baseline at 320x568 stays locked to 100dvh with internal scrolling.
+    const portraitOk = await pocket.evaluate(() => {
+      const htmlStyle = getComputedStyle(document.documentElement);
+      const lyricsStyle = getComputedStyle(document.getElementById("lyrics-list"));
+      const shellRect = document.getElementById("shell").getBoundingClientRect();
+      return htmlStyle.overflowY === "hidden" &&
+        Math.abs(shellRect.height - innerHeight) <= 1 &&
+        lyricsStyle.overflowY === "auto" &&
+        lyricsStyle.maskImage !== "none";
+    });
+    if (!portraitOk) throw Error();
+    // 320x256 (400% zoom) unlocks document scrolling across all tabs and focus mode.
+    await pocket.setViewportSize({ width: 320, height: 256 });
+    const shortLyricsOk = await pocket.evaluate(() => {
+      const htmlStyle = getComputedStyle(document.documentElement);
+      const bodyStyle = getComputedStyle(document.body);
+      const lyrics = document.getElementById("lyrics-list");
+      const lyricsStyle = getComputedStyle(lyrics);
+      const active = lyrics.querySelector(".lyric-line.active");
+      if (!active) return false;
+      const activeRect = active.getBoundingClientRect();
+      return htmlStyle.overflowY === "auto" &&
+        bodyStyle.overflowY === "auto" &&
+        document.documentElement.scrollWidth <= innerWidth &&
+        lyricsStyle.overflowY === "visible" &&
+        lyricsStyle.maskImage === "none" &&
+        lyrics.getBoundingClientRect().height > 200 &&
+        activeRect.top >= -1 && activeRect.bottom <= innerHeight + 1;
+    });
+    if (!shortLyricsOk) throw Error();
+    // Focus mode at 320x256 keeps lyrics unmasked and active line visible.
+    await pocket.locator("#focus-enter").click();
+    await pocket.locator("body.focus").waitFor();
+    const shortFocusOk = await pocket.evaluate(() => {
+      const lyrics = document.getElementById("lyrics-list");
+      const lyricsStyle = getComputedStyle(lyrics);
+      const active = lyrics.querySelector(".lyric-line.active");
+      const exitRect = document.getElementById("focus-exit").getBoundingClientRect();
+      if (!active) return false;
+      const activeRect = active.getBoundingClientRect();
+      return document.documentElement.scrollWidth <= innerWidth &&
+        lyricsStyle.maskImage === "none" &&
+        activeRect.top >= -1 && activeRect.bottom <= innerHeight + 1 &&
+        exitRect.top >= 0 && exitRect.bottom <= innerHeight;
+    });
+    if (!shortFocusOk) throw Error();
+    await pocket.locator("#focus-exit").click();
+    await pocket.locator("body:not(.focus)").waitFor();
+    // Real user wheel scroll moves the document and pauses auto-follow.
+    const beforeDocWheel = await pocket.evaluate(() => Math.round(window.scrollY));
+    await pocket.mouse.move(160, 128);
+    await pocket.mouse.wheel(0, beforeDocWheel > 50 ? -200 : 200);
+    await pocket.waitForTimeout(200);
+    const afterDocWheel = await pocket.evaluate(() => Math.round(window.scrollY));
+    if (afterDocWheel === beforeDocWheel) throw Error();
+    // Opening a modal sheet at 320x256 locks background page scroll while keeping the sheet scrollable.
+    await pocket.locator("#sound-open").click();
+    await pocket.locator("#sound-sheet.open").waitFor();
+    const sheetScrollBefore = await pocket.evaluate(() => Math.round(window.scrollY));
+    await pocket.mouse.move(8, 8);
+    await pocket.mouse.wheel(0, 300);
+    await pocket.waitForTimeout(150);
+    const shortSheetOk = await pocket.evaluate((beforeY) => {
+      const htmlStyle = getComputedStyle(document.documentElement);
+      const bodyStyle = getComputedStyle(document.body);
+      const sheetEl = document.getElementById("sound-sheet");
+      const sheetStyle = getComputedStyle(sheetEl);
+      return Math.round(window.scrollY) === beforeY &&
+        htmlStyle.overflowY === "hidden" &&
+        bodyStyle.overflowY === "hidden" &&
+        sheetStyle.overflowY === "auto" &&
+        sheetEl.scrollHeight > sheetEl.clientHeight;
+    }, sheetScrollBefore);
+    if (!shortSheetOk) throw Error();
+    await pocket.locator("#sound-done").click();
+    await pocket.locator("#scrim").waitFor({ state: "hidden" });
+    // Songs and Queue tabs expand naturally at 320x256 with zero horizontal overflow.
+    for (const [tab, listId] of [["browse", "results"], ["queue", "queue-list"]]) {
+      await pocket.evaluate(() => window.scrollTo(0, 0));
+      await pocket.locator(`button[data-tab="${tab}"]`).click();
+      await pocket.locator(`#${listId} .item`).first().waitFor();
+      const tabOk = await pocket.evaluate((id) => {
+        const listEl = document.getElementById(id);
+        const item = listEl.querySelector(".item");
+        return document.documentElement.scrollWidth <= innerWidth &&
+          getComputedStyle(listEl).overflowY === "visible" &&
+          listEl.getBoundingClientRect().height >= item.getBoundingClientRect().height &&
+          item.getBoundingClientRect().height >= 60;
+      }, listId);
+      if (!tabOk) throw Error();
+    }
+    // 667x375 landscape also uses natural document flow with zero horizontal overflow.
+    await pocket.setViewportSize({ width: 667, height: 375 });
+    const landscapeOk = await pocket.evaluate(() => {
+      const listEl = document.getElementById("queue-list");
+      return getComputedStyle(document.documentElement).overflowY === "auto" &&
+        getComputedStyle(listEl).overflowY === "visible" &&
+        document.documentElement.scrollWidth <= innerWidth;
+    });
+    if (!landscapeOk) throw Error();
+
     step = "show ended session";
     await fresh.clearCookies();
     await phone.reload();

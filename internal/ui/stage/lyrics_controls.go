@@ -84,13 +84,14 @@ func compactLyricsButton[V ui.BoolValue](theme uikit.Theme, label string, icon *
 }
 
 // LyricsPanelToolbar exposes the floating lyrics presentation controls;
-// styleOpen is whether its style menu shows.
-func LyricsPanelToolbar(store *appstate.Store, styleOpen *ui.Signal[bool]) ui.Element {
+// styleOpen and sourceOpen are whether its popups show.
+func LyricsPanelToolbar(store *appstate.Store, styleOpen, sourceOpen *ui.Signal[bool]) ui.Element {
 	theme := themeFor(store)
 	row := ui.Row().Style(style.Gap(2))
 	row.Children(func() {
 		compactLyricsButton(theme, tr(store, "lyrics.romanizeTooltip"), lucideLanguages, store.LyricsRomanization.Get, store.ToggleLyricsRomanization)
 		compactLyricsButton(theme, tr(store, "lyrics.editTooltip"), lucidePencil, false, func() { openLyricsEditor(store) })
+		lyricsSourceButton(store, theme, sourceOpen)
 		ui.Show(func() bool { return timedLyrics(store) }, func() { lyricsStyleButton(store, theme, styleOpen) })
 		// Switching alignment no longer rebuilds the lyrics, so this button follows it itself.
 		ui.Dynamic(func() {

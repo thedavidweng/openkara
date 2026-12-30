@@ -182,10 +182,6 @@ func playlistRows(store *appstate.Store, theme uikit.Theme, tracks *ui.Signal[ma
 	})
 }
 
-var songLanguageIDs = []string{
-	"mandarin", "cantonese", "japanese", "korean", "cyrillic", "thai", "devanagari", "gujarati", "gurmukhi", "telugu", "kannada", "odia", "tamil",
-}
-
 func searchCapableSource(source model.StreamingSource) bool {
 	if source.InstalledVersion == nil || !source.Enabled || !source.Loaded || source.Manifest == nil {
 		return false

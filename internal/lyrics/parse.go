@@ -455,6 +455,20 @@ func ParseAuto(raw string) ([]model.LyricLine, error) {
 	return recognized.Lines, err
 }
 
+// PlainLines returns the sung text of stored lyrics, without the lines that
+// only romanize another line.
+func PlainLines(raw string) []string {
+	doc, err := documentFromRaw("", raw, nil, 0)
+	if err != nil {
+		return nil
+	}
+	out := make([]string, len(doc.Lines))
+	for i, line := range doc.Lines {
+		out[i] = line.Text
+	}
+	return out
+}
+
 func LooksLikeTTML(raw string) bool {
 	trimmed := strings.TrimSpace(raw)
 	return strings.HasPrefix(trimmed, "<?xml") || strings.HasPrefix(trimmed, "<tt")
@@ -478,7 +492,7 @@ func AcceptsAsTimed(source model.LyricsSource, raw string) bool {
 		lines, err := ParseTTML(raw)
 		return err == nil && HasWordTokens(lines)
 	}
-	if source == model.LyricsSourceLRCAPITTML || source == model.LyricsSourceSidecarTTML || source == model.LyricsSourceManualTTML || strings.HasPrefix(string(source), "streaming:") && LooksLikeTTML(raw) {
+	if LooksLikeTTML(raw) || source == model.LyricsSourceLRCAPITTML || source == model.LyricsSourceSidecarTTML || source == model.LyricsSourceManualTTML {
 		lines, err := ParseTTML(raw)
 		return err == nil && len(lines) > 0
 	}

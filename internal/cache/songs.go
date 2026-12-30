@@ -11,7 +11,7 @@ import (
 
 func songArgs(s *model.Song, withArtwork bool) []any {
 	args := []any{s.Hash, s.FilePath, s.CdgPath, s.MediaGContainer, s.Instrumental,
-		s.Language, string(s.AudioSourceKind), s.Title, s.Artist, s.Album,
+		string(s.AudioSourceKind), s.Title, s.Artist, s.Album,
 		s.DurationMS, s.ImportedAt, s.OriginalExt}
 	if withArtwork {
 		var preview *string
@@ -23,10 +23,10 @@ func songArgs(s *model.Song, withArtwork bool) []any {
 	return args
 }
 
-const upsertSongSQL = `INSERT INTO songs (hash,file_path,cdg_path,media_g_container,instrumental,language,audio_source_kind,title,artist,album,duration_ms,imported_at,original_ext) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)
-ON CONFLICT(hash) DO UPDATE SET file_path=excluded.file_path,cdg_path=excluded.cdg_path,media_g_container=excluded.media_g_container,instrumental=excluded.instrumental,language=excluded.language,audio_source_kind=excluded.audio_source_kind,title=excluded.title,artist=excluded.artist,album=excluded.album,duration_ms=excluded.duration_ms,imported_at=excluded.imported_at,original_ext=excluded.original_ext`
-const upsertImportSongSQL = `INSERT INTO songs (hash,file_path,cdg_path,media_g_container,instrumental,language,audio_source_kind,title,artist,album,duration_ms,imported_at,original_ext,artwork_thumb_path,artwork_preview_path) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
-ON CONFLICT(hash) DO UPDATE SET file_path=excluded.file_path,cdg_path=excluded.cdg_path,media_g_container=excluded.media_g_container,instrumental=excluded.instrumental,language=excluded.language,audio_source_kind=excluded.audio_source_kind,title=excluded.title,artist=excluded.artist,album=excluded.album,duration_ms=excluded.duration_ms,imported_at=excluded.imported_at,original_ext=excluded.original_ext,artwork_thumb_path=excluded.artwork_thumb_path,artwork_preview_path=excluded.artwork_preview_path`
+const upsertSongSQL = `INSERT INTO songs (hash,file_path,cdg_path,media_g_container,instrumental,audio_source_kind,title,artist,album,duration_ms,imported_at,original_ext) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)
+ON CONFLICT(hash) DO UPDATE SET file_path=excluded.file_path,cdg_path=excluded.cdg_path,media_g_container=excluded.media_g_container,instrumental=excluded.instrumental,audio_source_kind=excluded.audio_source_kind,title=excluded.title,artist=excluded.artist,album=excluded.album,duration_ms=excluded.duration_ms,imported_at=excluded.imported_at,original_ext=excluded.original_ext`
+const upsertImportSongSQL = `INSERT INTO songs (hash,file_path,cdg_path,media_g_container,instrumental,audio_source_kind,title,artist,album,duration_ms,imported_at,original_ext,artwork_thumb_path,artwork_preview_path) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+ON CONFLICT(hash) DO UPDATE SET file_path=excluded.file_path,cdg_path=excluded.cdg_path,media_g_container=excluded.media_g_container,instrumental=excluded.instrumental,audio_source_kind=excluded.audio_source_kind,title=excluded.title,artist=excluded.artist,album=excluded.album,duration_ms=excluded.duration_ms,imported_at=excluded.imported_at,original_ext=excluded.original_ext,artwork_thumb_path=excluded.artwork_thumb_path,artwork_preview_path=excluded.artwork_preview_path`
 
 func (d *DB) UpsertSong(ctx context.Context, s *model.Song) error {
 	_, err := d.ExecContext(ctx, upsertSongSQL, songArgs(s, false)...)
@@ -121,19 +121,23 @@ func (d *DB) BatchImportSongs(ctx context.Context, items []ImportBatchItem) []er
 	return errs
 }
 
-const songColumns = `hash, file_path, cdg_path, media_g_container, instrumental, language,
+const songColumns = `hash, file_path, cdg_path, media_g_container, instrumental,
 	audio_source_kind, title, artist, album, duration_ms, imported_at,
-	original_ext, artwork_thumb_path, artwork_preview_path`
+	original_ext, artwork_thumb_path, artwork_preview_path,
+	(SELECT group_concat(origin||':'||language) FROM (SELECT origin, language FROM song_languages WHERE song_hash=songs.hash ORDER BY position))`
 
 func scanSong(sc interface{ Scan(...any) error }) (model.Song, error) {
 	var s model.Song
 	var kind string
-	var preview *string
+	var preview, languages *string
 	var instrumental bool
 	var duration sql.NullInt64
 	var imported int64
-	if err := sc.Scan(&s.Hash, &s.FilePath, &s.CdgPath, &s.MediaGContainer, &instrumental, &s.Language, &kind, &s.Title, &s.Artist, &s.Album, &duration, &imported, &s.OriginalExt, &s.ArtworkThumbPath, &preview); err != nil {
+	if err := sc.Scan(&s.Hash, &s.FilePath, &s.CdgPath, &s.MediaGContainer, &instrumental, &kind, &s.Title, &s.Artist, &s.Album, &duration, &imported, &s.OriginalExt, &s.ArtworkThumbPath, &preview, &languages); err != nil {
 		return s, err
+	}
+	if languages != nil {
+		s.Languages, s.LanguagesChosen = mergeLanguages(*languages)
 	}
 	s.Instrumental, s.AudioSourceKind = instrumental, model.AudioSourceKind(kind)
 	if duration.Valid {
@@ -295,9 +299,6 @@ func affected(r sql.Result, err error) (int64, error) {
 func (d *DB) UpdateSongInstrumental(ctx context.Context, hash string, instrumental bool) (int64, error) {
 	return affected(d.ExecContext(ctx, `UPDATE songs SET instrumental=? WHERE hash=?`, instrumental, hash))
 }
-func (d *DB) UpdateSongLanguage(ctx context.Context, hash string, language *string) (int64, error) {
-	return affected(d.ExecContext(ctx, `UPDATE songs SET language=? WHERE hash=?`, language, hash))
-}
 
 func updateSongsColumnSQL(column string, count int) string {
 	placeholders := strings.TrimSuffix(strings.Repeat("?,", count), ",")
@@ -347,10 +348,6 @@ func (d *DB) updateSongsColumn(ctx context.Context, ids []string, column string,
 
 func (d *DB) UpdateSongsInstrumental(ctx context.Context, ids []string, instrumental bool) (int64, error) {
 	return d.updateSongsColumn(ctx, ids, "instrumental", instrumental)
-}
-
-func (d *DB) UpdateSongsLanguage(ctx context.Context, ids []string, language *string) (int64, error) {
-	return d.updateSongsColumn(ctx, ids, "language", language)
 }
 func (d *DB) ReplaceArtworkPaths(ctx context.Context, hash string, thumb, preview *string) (*string, *string, error) {
 	var ot, op *string

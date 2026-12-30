@@ -278,12 +278,11 @@ func TestMetadataFlagsSearchCoverAndProperties(t *testing.T) {
 	if err := s.SetSongInstrumental(ctx, id, true); err != nil {
 		t.Fatal(err)
 	}
-	lang := "en"
-	if err := s.SetSongLanguage(ctx, id, &lang); err != nil {
+	if err := s.SetSongLanguages(ctx, id, []string{"en", "ja"}); err != nil {
 		t.Fatal(err)
 	}
 	songs, err := s.SearchLibrary(ctx, "custom")
-	if err != nil || len(songs) != 1 || !songs[0].Instrumental || songs[0].Language == nil {
+	if err != nil || len(songs) != 1 || !songs[0].Instrumental || len(songs[0].Languages) != 2 {
 		t.Fatalf("search: %v %#v", err, songs)
 	}
 	props, err := s.SongProperties(ctx, id)
@@ -645,7 +644,7 @@ func TestOpenMovesDatabaseCoverArtToFiles(t *testing.T) {
 			t.Fatalf("%s: %v", query, err)
 		}
 	}
-	if version != 9 || blobData != 0 || legacyShells != 2 || free != 0 || autoVacuum != 1 {
+	if version != 11 || blobData != 0 || legacyShells != 2 || free != 0 || autoVacuum != 1 {
 		t.Fatalf("migrated database: version=%d blobData=%d shells=%d free=%d auto_vacuum=%d", version, blobData, legacyShells, free, autoVacuum)
 	}
 	var legacyCover sql.NullString

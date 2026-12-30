@@ -233,11 +233,11 @@ func (b *appBackend) Lyrics(ctx context.Context, songID string) (model.LyricsDoc
 	if err != nil {
 		return document, err
 	}
-	language := ""
+	var languages []string
 	if song, err := b.library.GetSong(ctx, songID); err == nil && song != nil {
-		language = strings.TrimSpace(optionalString(song.Language))
+		languages = song.Languages
 	}
-	document.Lines = b.romans.fill(document.Lines, language)
+	document.Lines = b.romans.fill(document.Lines, languages)
 	return document, nil
 }
 

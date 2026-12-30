@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/thedavidweng/openkara/internal/model"
+	"github.com/thedavidweng/openkara/internal/songlang"
 	"github.com/thedavidweng/openkara/internal/sourcehost"
 )
 
@@ -29,6 +30,8 @@ type pluginTrack struct {
 	ReleaseYear *uint32                    `json:"release_year"`
 	Singers     *uint32                    `json:"singers"`
 	Liked       *bool                      `json:"liked"`
+	// Languages holds BCP 47 codes. Older packages omit it.
+	Languages []string `json:"languages"`
 }
 
 type resourceDescriptor struct {
@@ -141,6 +144,7 @@ func (s *Service) convertTrack(sourceID string, track pluginTrack) (model.Stream
 		ReleaseYear:   track.ReleaseYear,
 		Singers:       track.Singers,
 		Liked:         track.Liked,
+		Languages:     songlang.Parse(strings.Join(track.Languages, ",")),
 	}
 	if track.ISRC != nil {
 		out.ISRC = normalizeISRC(*track.ISRC)
@@ -400,7 +404,7 @@ func (s *Service) Playlist(ctx context.Context, sourceID, playlistID string, cur
 		return model.StreamingPlaylistDetail{}, err
 	}
 	item := page.Playlist
-	return model.StreamingPlaylistDetail{SourceID: sourceID, RemoteID: item.ID, Name: item.Name, Tracks: tracks, Description: item.Description, Creator: item.Creator, UpdatedAtMS: item.UpdatedAtMS, TrackCount: item.TrackCount, NextCursor: page.NextCursor, CoverURL: s.artworkURL(sourceID, item.Artwork)}, nil
+	return model.StreamingPlaylistDetail{SourceID: sourceID, RemoteID: item.ID, Name: item.Name, Tracks: tracks, Description: item.Description, Creator: item.Creator, UpdatedAtMS: item.UpdatedAtMS, TrackCount: item.TrackCount, NextCursor: page.NextCursor, CoverURL: s.artworkURL(sourceID, item.Artwork), Section: item.Section}, nil
 }
 
 func (s *Service) findSong(ctx context.Context, songID string) (model.Song, error) {

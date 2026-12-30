@@ -6,6 +6,8 @@ tool github.com/egoist/mygo/cmd/mygo
 
 require (
 	github.com/MoeForge/moejs v0.1.1
+	github.com/SyngUp/amcore-hiro-go v1.43.0
+	github.com/abadojack/whatlanggo v1.0.1
 	github.com/dhowden/tag v0.0.0-20240417053706-3d75831295e8
 	github.com/ebitengine/purego v0.11.3
 	github.com/egoist/mygo v1.0.0-beta.15
@@ -14,6 +16,7 @@ require (
 	github.com/hajimehoshi/go-mp3 v0.3.4
 	github.com/ncruces/go-sqlite3 v0.39.0
 	github.com/ulikunitz/xz v0.5.18
+	go.yaml.in/yaml/v3 v3.0.6
 	golang.org/x/image v0.49.0
 	golang.org/x/mod v0.44.0
 	golang.org/x/net v0.65.0
@@ -27,7 +30,6 @@ require (
 	github.com/Eyevinn/mp4ff v0.64.0 // indirect
 	github.com/MoeForge/moego v0.1.0-alpha.3 // indirect
 	github.com/ProtonMail/go-crypto v1.4.1 // indirect
-	github.com/SyngUp/amcore-hiro-go v1.43.0 // indirect
 	github.com/cloudflare/circl v1.6.3 // indirect
 	github.com/dustin/go-humanize v1.1.0 // indirect
 	github.com/go-text/typesetting v0.3.5 // indirect

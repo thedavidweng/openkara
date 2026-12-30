@@ -306,12 +306,15 @@ func songInfoSheet(store *appstate.Store, d *songInfoRequest, panel ui.Element) 
 			}
 		}
 	}
-	title, artist, language := ui.NewSignal(""), ui.NewSignal(""), ui.NewSignal("")
+	title, artist := ui.NewSignal(""), ui.NewSignal("")
+	languages := ui.NewSignalFunc[[]string](nil, nil)
 	instrumental := ui.NewSignal(false)
 	if song != nil {
 		title = ui.NewSignal(strv(song.Title, ""))
 		artist = ui.NewSignal(strv(song.Artist, ""))
-		language = ui.NewSignal(strv(song.Language, ""))
+		if song.LanguagesChosen {
+			languages.Set(song.Languages)
+		}
 		instrumental = ui.NewSignal(song.Instrumental)
 		if !d.editable && songSupportsInstrumentalFlag(*song) {
 			ui.Watch(instrumental.Get, func(value, _ bool) { setSongsInstrumental(store, []string{song.Hash}, value) })
@@ -332,7 +335,7 @@ func songInfoSheet(store *appstate.Store, d *songInfoRequest, panel ui.Element) 
 		if d.editable {
 			fieldRow(tr(store, "songEdit.titleLabel"), title, tr(store, "songEdit.titlePlaceholder"))
 			fieldRow(tr(store, "songEdit.artistLabel"), artist, tr(store, "songEdit.artistPlaceholder"))
-			fieldRow(tr(store, "settings.language.label"), language, "")
+			languagesField(store, languages, song)
 			ui.Row().Style(style.Align(style.Center), style.Gap(8)).Children(func() {
 				uikit.Switch(uikit.AdaptiveTheme(), instrumental, tr(store, "songProperties.instrumental"), nil)
 				ui.Text(store.TD("songProperties.instrumental")).Style(style.FontSize(12))
@@ -340,6 +343,9 @@ func songInfoSheet(store *appstate.Store, d *songInfoRequest, panel ui.Element) 
 		} else if song != nil {
 			detailRow(tr(store, "songEdit.titleLabel"), strv(song.Title, tr(store, "common.unknownTitle")))
 			detailRow(tr(store, "songEdit.artistLabel"), strv(song.Artist, tr(store, "common.unknownArtist")))
+			if len(song.Languages) > 0 {
+				detailRow(tr(store, "library.language"), songLanguageNames(store, song.Languages))
+			}
 		}
 		if song != nil && song.FilePath != nil {
 			detailRow(tr(store, "songInfo.path"), *song.FilePath)
@@ -395,17 +401,17 @@ func songInfoSheet(store *appstate.Store, d *songInfoRequest, panel ui.Element) 
 		if d.editable {
 			uikit.PrimaryButton(store.TD("common.save")).OnClick(func() {
 				close()
-				saveSongInfo(store, d.songID, title.Peek(), artist.Peek(), language.Peek(), instrumental.Peek())
+				saveSongInfo(store, d.songID, title.Peek(), artist.Peek(), languages.Peek(), instrumental.Peek())
 			})
 		}
 	})
 }
 
-func saveSongInfo(store *appstate.Store, songID, title, artist, language string, instrumental bool) {
+func saveSongInfo(store *appstate.Store, songID, title, artist string, languages []string, instrumental bool) {
 	if store.Services == nil || store.Services.Library == nil {
 		return
 	}
-	title, artist, language = strings.TrimSpace(title), strings.TrimSpace(artist), strings.TrimSpace(language)
+	title, artist = strings.TrimSpace(title), strings.TrimSpace(artist)
 	store.Run(tr(store, "songInfo.title"), func(ctx context.Context) error {
 		library := store.Services.Library
 		if err := library.UpdateSongMetadata(ctx, songID, &title, &artist); err != nil {
@@ -414,11 +420,7 @@ func saveSongInfo(store *appstate.Store, songID, title, artist, language string,
 		if err := library.SetSongInstrumental(ctx, songID, instrumental); err != nil {
 			return err
 		}
-		var languagePtr *string
-		if language != "" {
-			languagePtr = &language
-		}
-		if err := library.SetSongLanguage(ctx, songID, languagePtr); err != nil {
+		if err := library.SetSongLanguages(ctx, songID, languages); err != nil {
 			return err
 		}
 		store.Post(store.RefreshLibrary)

@@ -119,6 +119,12 @@ The optional capability `offline` adds the purpose `offline` to
 See [Offline songs](#offline-songs). A source that needs these sets
 `minimum_host_version` to at least 0.29.0.
 
+### Changes in 2.6
+
+`Track` has the optional field `languages`: the BCP 47 codes of the languages
+that the song is sung in, main language first. Omit it when the service does
+not say. The host ignores codes that it does not know.
+
 ## Package and identity
 
 A registry package is an npm-style gzip tarball. Every member sits under a

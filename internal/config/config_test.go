@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 
@@ -413,5 +414,13 @@ func TestWebDAVPasswordNeverPersisted(t *testing.T) {
 	}
 	if got := connection["credential_key"]; got != libraryID {
 		t.Fatalf("credential_key = %#v in %s", got, data)
+	}
+}
+
+func TestLyricsSourcesKeepUserOrderAndAddNewOnes(t *testing.T) {
+	cfg := AppConfig{LyricsSources: []LyricsSourcePreference{{ID: "lrcapi", Enabled: true}, {ID: "retired", Enabled: true}, {ID: "amll"}, {ID: "lrcapi"}}}
+	want := []LyricsSourcePreference{{ID: "lrcapi", Enabled: true}, {ID: "amll"}, {ID: "streaming", Enabled: true}, {ID: "lrclib", Enabled: true}, {ID: "musixmatch"}}
+	if got := cfg.EffectiveLyricsSources(); !slices.Equal(got, want) {
+		t.Fatalf("sources = %v, want %v", got, want)
 	}
 }

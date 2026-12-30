@@ -24,13 +24,16 @@ const (
 )
 
 type Song struct {
-	Hash               string
-	FilePath           *string
-	AudioSourceKind    AudioSourceKind
-	CdgPath            *string
-	MediaGContainer    *MediaGContainer
-	Instrumental       bool
-	Language           *string
+	Hash            string
+	FilePath        *string
+	AudioSourceKind AudioSourceKind
+	CdgPath         *string
+	MediaGContainer *MediaGContainer
+	Instrumental    bool
+	// Languages are base codes such as "yue" and "en": the user's choice if
+	// LanguagesChosen, otherwise what the file, the source and the lyrics say.
+	Languages          []string
+	LanguagesChosen    bool
 	Title              *string
 	Artist             *string
 	Album              *string

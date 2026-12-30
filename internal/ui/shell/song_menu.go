@@ -40,20 +40,6 @@ func instrumentalState(songs []model.Song) string {
 	return triState(instrumental, supported)
 }
 
-func sharedSongLanguage(songs []model.Song) *string {
-	if len(songs) == 0 {
-		return nil
-	}
-	first := songs[0].Language
-	for _, song := range songs[1:] {
-		equal := song.Language == first || song.Language != nil && first != nil && *song.Language == *first
-		if !equal {
-			return nil
-		}
-	}
-	return first
-}
-
 func playlistMembership(ids []string, tracks map[string][]string, playlistID string) string {
 	matched := 0
 	for _, id := range ids {
@@ -82,12 +68,6 @@ func runLibrarySongOperation(store *appstate.Store, action string, ids []string,
 func setSongsInstrumental(store *appstate.Store, ids []string, value bool) {
 	runLibrarySongOperation(store, "Set instrumental", ids, func(ctx context.Context, id string) error {
 		return store.Services.Library.SetSongInstrumental(ctx, id, value)
-	})
-}
-
-func setSongsLanguage(store *appstate.Store, ids []string, language *string) {
-	runLibrarySongOperation(store, "Set lyrics language", ids, func(ctx context.Context, id string) error {
-		return store.Services.Library.SetSongLanguage(ctx, id, language)
 	})
 }
 
@@ -187,19 +167,6 @@ func addToPlaylistMenu(store *appstate.Store, m *ui.Menu, ids []string, playlist
 	})
 }
 
-func lyricsLanguageMenu(store *appstate.Store, m *ui.Menu, ids []string, songs []model.Song) {
-	m.Submenu(tr(store, "library.language"), func(sub *ui.Menu) {
-		shared := sharedSongLanguage(songs)
-		sub.Item(tr(store, "library.languageAuto")).Checked(shared == nil).OnClick(func() { setSongsLanguage(store, ids, nil) })
-		for _, language := range songLanguageIDs {
-			language := language
-			sub.Item(tr(store, "library.language_"+language)).Checked(shared != nil && *shared == language).OnClick(func() {
-				setSongsLanguage(store, ids, &language)
-			})
-		}
-	})
-}
-
 func songContextMenu(store *appstate.Store, song model.Song, playlistTracks *ui.Signal[map[string][]string]) func(*ui.Menu) {
 	return func(m *ui.Menu) {
 		ids := append([]string(nil), store.SelectedSongIDs.Peek()...)
@@ -236,7 +203,7 @@ func songContextMenu(store *appstate.Store, song model.Song, playlistTracks *ui.
 			if slices.ContainsFunc(songs, separable) {
 				counted("library.separateAllSelected", func() { separateSongs(store, ids) }).Disabled(store.ModelPreparing())
 			}
-			lyricsLanguageMenu(store, m, ids, songs)
+			lyricsLanguageMenu(store, m, songs)
 			counted("library.extractEmbeddedCoverArtSelected", func() { extractEmbeddedCoverArt(store, ids) })
 			removeFromPlaylist()
 			counted("library.deleteSelected", func() { deleteSongs(store, ids) }).Danger()
@@ -274,7 +241,7 @@ func songContextMenu(store *appstate.Store, song model.Song, playlistTracks *ui.
 			item("library.extractEmbeddedLyrics", func() { extractEmbeddedLyrics(store, song) })
 		}
 		item("library.fetchLyricsOnline", func() { fetchLyricsOnline(store, song) })
-		lyricsLanguageMenu(store, m, []string{song.Hash}, songs)
+		lyricsLanguageMenu(store, m, songs)
 		item("library.editInfo", func() {
 			store.SelectedSongIDs.Set([]string{song.Hash})
 			copy := song
