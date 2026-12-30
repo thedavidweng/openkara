@@ -22,6 +22,7 @@ type Options struct {
 	CacheDir    string
 	Credentials credentials.Store
 	HTTPClient  *http.Client
+	MusicKit    MusicKitBridge
 }
 
 // Provider owns the native Apple account manager and implements the "apple"
@@ -29,11 +30,14 @@ type Options struct {
 // through the manager; credentials and provisioning state never leave the
 // sealed state directory.
 type Provider struct {
-	client *amsdk.Client
+	client   *amsdk.Client
+	creds    credentials.Store
+	musicKit MusicKitBridge
 
 	mu         sync.Mutex
 	closed     bool
 	cloudCache map[string]cloudLibraryCacheEntry
+	mkSession  *MusicKitSession
 }
 
 // New opens the account manager, loading any stored accounts. It never starts
@@ -57,10 +61,14 @@ func New(opts Options) (*Provider, error) {
 	if err != nil {
 		return nil, fmt.Errorf("apple: open account manager: %w", err)
 	}
-	return &Provider{
+	p := &Provider{
 		client:     client,
+		creds:      opts.Credentials,
+		musicKit:   opts.MusicKit,
 		cloudCache: map[string]cloudLibraryCacheEntry{},
-	}, nil
+	}
+	p.loadStoredMusicKitSession()
+	return p, nil
 }
 
 // Close shuts down sessions and the account manager.

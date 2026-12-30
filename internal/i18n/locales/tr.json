@@ -1106,7 +1106,12 @@
       "errorDeviceLimit": "Bu hesap Apple'ın aygıt sınırına ulaştı. Apple hesap ayarlarınızdan bir aygıt kaldırın.",
       "errorAccountExists": "Bu hesap zaten giriş yapmış.",
       "errorSignIn": "Giriş başarısız. Bağlantınızı kontrol edip tekrar deneyin.",
-      "itunesSongCount": "{{count}} iTunes şarkısı"
+      "itunesSongCount": "{{count}} iTunes şarkısı",
+      "musicKitTitle": "Bu Mac'teki Apple Music",
+      "musicKitHint": "Parola girmeden iCloud Müzik Arşivi'ne erişmek için bu Mac'te Apple Music'e izin verin.",
+      "musicKitAuthorize": "İzin ver",
+      "musicKitConnected": "İzin verildi",
+      "musicKitDisconnect": "Bağlantıyı kes"
     }
   },
   "bootstrap": {

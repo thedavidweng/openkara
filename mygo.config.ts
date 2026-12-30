@@ -4,7 +4,11 @@ export default ({ command }: { command: string }) => ({
   slug: "openkara",
   version: "0.34.3", // x-release-please-version
   icon: "build/icon.png",
-  resources: ["build/oauth", "build/icon.png"], // the update window shows icon.png
+  resources: [
+    "build/oauth",
+    "build/icon.png",
+    ...(process.platform === "darwin" ? ["build/musickit"] : []),
+  ], // the update window shows icon.png
   urlSchemes: ["openkara"],
   fileAssociations: [
     {
@@ -27,6 +31,9 @@ export default ({ command }: { command: string }) => ({
         "OpenKara accesses your Music library to browse and play your unencrypted local songs and playlists.",
     },
     entitlements: "build/entitlements.plist",
+    ...(process.env.MACOS_PROVISIONING_PROFILE
+      ? { provisioningProfile: process.env.MACOS_PROVISIONING_PROFILE }
+      : {}),
     signingIdentity: process.env.MACOS_SIGNING_IDENTITY ?? "-",
     ...(process.env.NOTARY_KEYCHAIN
       ? {

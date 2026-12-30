@@ -49,10 +49,11 @@ type Subscription struct {
 // the Apple Music plugin for catalog, library and lyrics API calls. It never
 // exposes native session credentials.
 type MediaToken struct {
-	Token       string `json:"token"`
-	Region      string `json:"region"`
-	AccountID   string `json:"account_id"`
-	AccountName string `json:"account_name"`
+	Token          string `json:"token"`
+	DeveloperToken string `json:"developer_token,omitempty"`
+	Region         string `json:"region"`
+	AccountID      string `json:"account_id"`
+	AccountName    string `json:"account_name"`
 }
 
 // CloudTrack is one song from an account's iTunes / iCloud Music Library

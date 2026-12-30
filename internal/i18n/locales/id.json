@@ -1102,7 +1102,12 @@
       "errorDeviceLimit": "Akun ini mencapai batas perangkat Apple. Hapus perangkat di pengaturan akun Apple Anda.",
       "errorAccountExists": "Akun ini sudah masuk.",
       "errorSignIn": "Gagal masuk. Periksa koneksi Anda dan coba lagi.",
-      "itunesSongCount": "{{count}} lagu iTunes"
+      "itunesSongCount": "{{count}} lagu iTunes",
+      "musicKitTitle": "Apple Music di Mac ini",
+      "musicKitHint": "Otorisasi Apple Music di Mac ini untuk mengakses Perpustakaan Musik iCloud tanpa kata sandi.",
+      "musicKitAuthorize": "Otorisasi",
+      "musicKitConnected": "Diotorisasi",
+      "musicKitDisconnect": "Putuskan"
     }
   },
   "bootstrap": {

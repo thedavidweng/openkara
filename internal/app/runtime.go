@@ -202,6 +202,15 @@ func NewRuntime(ctx context.Context, opts RuntimeOptions) (*Runtime, error) {
 	var itunesCloudTrackOpener func(context.Context, string, uint32, string) (nativemedia.Object, error)
 	if appleProvider != nil {
 		itunesTokenProvider = func(ctx context.Context) (*itunes.NativeToken, error) {
+			if mk, err := appleProvider.MusicKitToken(ctx); err == nil && mk != nil && mk.Token != "" {
+				return &itunes.NativeToken{
+					Token:          mk.Token,
+					DeveloperToken: mk.DeveloperToken,
+					Region:         mk.Region,
+					AccountID:      mk.AccountID,
+					AccountName:    mk.AccountName,
+				}, nil
+			}
 			if len(appleProvider.Accounts()) == 0 {
 				return nil, nil
 			}

@@ -1102,7 +1102,12 @@
       "errorDeviceLimit": "บัญชีนี้ถึงขีดจำกัดอุปกรณ์ของ Apple แล้ว ลบอุปกรณ์ในการตั้งค่าบัญชี Apple ของคุณ",
       "errorAccountExists": "บัญชีนี้เข้าสู่ระบบอยู่แล้ว",
       "errorSignIn": "เข้าสู่ระบบไม่สำเร็จ ตรวจสอบการเชื่อมต่อแล้วลองอีกครั้ง",
-      "itunesSongCount": "เพลง iTunes {{count}} เพลง"
+      "itunesSongCount": "เพลง iTunes {{count}} เพลง",
+      "musicKitTitle": "Apple Music บน Mac เครื่องนี้",
+      "musicKitHint": "อนุญาต Apple Music บน Mac เครื่องนี้เพื่อเข้าถึงคลังเพลง iCloud โดยไม่ต้องใส่รหัสผ่าน",
+      "musicKitAuthorize": "อนุญาต",
+      "musicKitConnected": "อนุญาตแล้ว",
+      "musicKitDisconnect": "ยกเลิกการเชื่อมต่อ"
     }
   },
   "bootstrap": {

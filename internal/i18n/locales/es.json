@@ -1110,7 +1110,12 @@
       "errorDeviceLimit": "Esta cuenta alcanzó el límite de dispositivos de Apple. Elimina un dispositivo en los ajustes de tu cuenta de Apple.",
       "errorAccountExists": "Esta cuenta ya ha iniciado sesión.",
       "errorSignIn": "Error al iniciar sesión. Comprueba tu conexión e inténtalo de nuevo.",
-      "itunesSongCount": "{{count}} canciones de iTunes"
+      "itunesSongCount": "{{count}} canciones de iTunes",
+      "musicKitTitle": "Apple Music en este Mac",
+      "musicKitHint": "Autoriza Apple Music en este Mac para acceder a tu biblioteca musical de iCloud sin contraseña.",
+      "musicKitAuthorize": "Autorizar",
+      "musicKitConnected": "Autorizado",
+      "musicKitDisconnect": "Desconectar"
     }
   },
   "bootstrap": {

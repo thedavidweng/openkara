@@ -43,11 +43,12 @@ var (
 )
 
 type cloudSession struct {
-	Token       string `json:"media_user_token"`
-	Storefront  string `json:"storefront"`
-	Language    string `json:"language,omitempty"`
-	AccountID   string `json:"account_id"`
-	DisplayName string `json:"display_name"`
+	Token          string `json:"media_user_token"`
+	DeveloperToken string `json:"developer_token,omitempty"`
+	Storefront     string `json:"storefront"`
+	Language       string `json:"language,omitempty"`
+	AccountID      string `json:"account_id"`
+	DisplayName    string `json:"display_name"`
 }
 
 type appleMediaObject struct {
@@ -231,9 +232,15 @@ func (s *Source) fetchText(ctx context.Context, rawURL string, headers map[strin
 }
 
 func (s *Source) appleAPI(ctx context.Context, base, apiPath string, query url.Values, cred *cloudSession, lyrics bool, out any) error {
-	devTok, err := s.developerToken(ctx)
-	if err != nil {
-		return err
+	var devTok string
+	var err error
+	if cred != nil && strings.TrimSpace(cred.DeveloperToken) != "" {
+		devTok = strings.TrimSpace(cred.DeveloperToken)
+	} else {
+		devTok, err = s.developerToken(ctx)
+		if err != nil {
+			return err
+		}
 	}
 	fullURL := strings.TrimSuffix(base, "/") + "/v1/" + strings.TrimPrefix(apiPath, "/")
 	if len(query) > 0 {
@@ -248,8 +255,10 @@ func (s *Source) appleAPI(ctx context.Context, base, apiPath string, query url.V
 	req.Header.Set("Referer", s.webBase+"/")
 	req.Header.Set("User-Agent", appleWebUserAgent)
 	if cred != nil && cred.Token != "" {
-		if lyrics {
+		if lyrics && cred.DeveloperToken == "" {
 			req.Header.Set("Cookie", "media-user-token="+cred.Token)
+		} else if cred.DeveloperToken != "" {
+			req.Header.Set("Music-User-Token", cred.Token)
 		} else {
 			req.Header.Set("Media-User-Token", cred.Token)
 		}

@@ -21,6 +21,8 @@ func appleAccounts(store *appstate.Store, theme uikit.Theme) {
 	provider := store.Services.Apple
 	initial := provider.Accounts()
 	accounts := ui.NewSignalFunc(initial, nil)
+	musicKitAvailable := provider.MusicKitAvailable()
+	musicKitSession := ui.NewSignalFunc(provider.MusicKitSession(), nil)
 	subscriptions := ui.NewSignalFunc[map[string]apple.Subscription](nil, nil)
 	itunesCounts := ui.NewSignalFunc[map[string]int](nil, nil)
 	adding := ui.NewSignal(false)
@@ -96,6 +98,14 @@ func appleAccounts(store *appstate.Store, theme uikit.Theme) {
 
 	section(store, "settings.apple.title", func() {
 		ui.Text(trd(store, "settings.apple.description")).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted), style.LineHeight(1.3), style.Padding(0, 0, 4, 0))
+		if musicKitAvailable {
+			ui.Dynamic(func() {
+				appleMusicKitRow(store, provider, musicKitSession.Get(), func(next *apple.MusicKitSession) {
+					musicKitSession.Set(next)
+					refreshITunes()
+				})
+			})
+		}
 		ui.Dynamic(func() {
 			list := accounts.Get()
 			if len(list) == 0 {
@@ -119,6 +129,47 @@ func appleAccounts(store *appstate.Store, theme uikit.Theme) {
 
 	appleLoginDialog(store, provider, adding, refresh)
 	localConfirmDialog(store, confirming)
+}
+
+func appleMusicKitRow(store *appstate.Store, provider *apple.Provider, session *apple.MusicKitSession, onChanged func(*apple.MusicKitSession)) {
+	ui.Row().Role(ui.RoleGroup).Label(tr(store, "settings.apple.musicKitTitle")).Style(style.Width(style.Fill), style.Gap(8), style.Padding(6, 0), style.Align(style.Center)).Children(func() {
+		ui.Column().Style(style.Grow(1), style.MinWidth(0.01), style.Gap(1)).Children(func() {
+			ui.Text(trd(store, "settings.apple.musicKitTitle")).Style(style.FontSize(13), style.TextColor(style.Palette.Text))
+			detailStyle := []style.Attr{style.FontSize(11), style.TextColor(style.Palette.TextMuted)}
+			if session != nil && session.UserToken != "" {
+				ui.Row().Style(style.Gap(4), style.Align(style.Center)).Children(func() {
+					if session.Storefront != "" {
+						ui.Text(session.Storefront).Style(detailStyle...)
+						ui.Text("·").Style(detailStyle...)
+					}
+					ui.Text(trd(store, "settings.apple.musicKitConnected")).Style(detailStyle...)
+				})
+			} else {
+				ui.Text(trd(store, "settings.apple.musicKitHint")).Style(detailStyle...)
+			}
+		})
+		if session != nil && session.UserToken != "" {
+			textButton(trd(store, "settings.apple.musicKitDisconnect"), func() {
+				store.Run(tr(store, "settings.apple.musicKitDisconnect"), func(_ context.Context) error {
+					if err := provider.DisconnectMusicKit(); err != nil {
+						return err
+					}
+					onChanged(nil)
+					return nil
+				})
+			})
+		} else {
+			textButton(trd(store, "settings.apple.musicKitAuthorize"), func() {
+				store.RunValue(tr(store, "settings.apple.musicKitAuthorize"), func(ctx context.Context) (any, error) {
+					return provider.AuthorizeMusicKit(ctx)
+				}, func(value any) {
+					if next, ok := value.(*apple.MusicKitSession); ok && next != nil {
+						onChanged(next)
+					}
+				})
+			})
+		}
+	})
 }
 
 func subscriptionKey(status apple.Subscription) string {

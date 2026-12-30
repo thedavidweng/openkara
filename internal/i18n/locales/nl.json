@@ -1106,7 +1106,12 @@
       "errorDeviceLimit": "Dit account heeft de Apple-apparaatlimiet bereikt. Verwijder een apparaat in je Apple-accountinstellingen.",
       "errorAccountExists": "Dit account is al ingelogd.",
       "errorSignIn": "Inloggen mislukt. Controleer je verbinding en probeer opnieuw.",
-      "itunesSongCount": "{{count}} iTunes-nummers"
+      "itunesSongCount": "{{count}} iTunes-nummers",
+      "musicKitTitle": "Apple Music op deze Mac",
+      "musicKitHint": "Autoriseer Apple Music op deze Mac om zonder wachtwoord toegang te krijgen tot je iCloud-muziekbibliotheek.",
+      "musicKitAuthorize": "Autoriseren",
+      "musicKitConnected": "Geautoriseerd",
+      "musicKitDisconnect": "Loskoppelen"
     }
   },
   "bootstrap": {

@@ -1110,7 +1110,12 @@
       "errorDeviceLimit": "Questo account ha raggiunto il limite di dispositivi di Apple. Rimuovi un dispositivo nelle impostazioni dell'account Apple.",
       "errorAccountExists": "Questo account ha già effettuato l'accesso.",
       "errorSignIn": "Accesso non riuscito. Controlla la connessione e riprova.",
-      "itunesSongCount": "{{count}} brani iTunes"
+      "itunesSongCount": "{{count}} brani iTunes",
+      "musicKitTitle": "Apple Music su questo Mac",
+      "musicKitHint": "Autorizza Apple Music su questo Mac per accedere alla libreria musicale di iCloud senza password.",
+      "musicKitAuthorize": "Autorizza",
+      "musicKitConnected": "Autorizzato",
+      "musicKitDisconnect": "Disconnetti"
     }
   },
   "bootstrap": {

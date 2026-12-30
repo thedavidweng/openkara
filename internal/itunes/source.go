@@ -36,10 +36,11 @@ const (
 )
 
 type NativeToken struct {
-	Token       string
-	Region      string
-	AccountID   string
-	AccountName string
+	Token          string
+	DeveloperToken string
+	Region         string
+	AccountID      string
+	AccountName    string
 }
 
 type NativeCloudTrack struct {
@@ -311,10 +312,11 @@ func (s *Source) currentCloudSession(ctx context.Context) *cloudSession {
 		name = "iCloud Music Library · " + strings.ToUpper(storefront)
 	}
 	return &cloudSession{
-		Token:       strings.TrimSpace(tok.Token),
-		Storefront:  storefront,
-		AccountID:   tok.AccountID,
-		DisplayName: name,
+		Token:          strings.TrimSpace(tok.Token),
+		DeveloperToken: strings.TrimSpace(tok.DeveloperToken),
+		Storefront:     storefront,
+		AccountID:      tok.AccountID,
+		DisplayName:    name,
 	}
 }
 
