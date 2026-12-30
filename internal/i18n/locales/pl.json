@@ -980,7 +980,11 @@
       "label": "Źródła online",
       "description": "Włącz źródło muzyki lub wideo. Oba pozostają wyłączone, dopóki ich nie wybierzesz.",
       "youtube": "YouTube",
-      "youtubeDescription": "Wklej publiczny link do filmu lub playlisty do kolejki. OpenKara nie pobiera dźwięku z YouTube."
+      "youtubeDescription": "Wklej publiczny link do filmu lub playlisty do kolejki. OpenKara nie pobiera dźwięku z YouTube.",
+      "itunes": "Biblioteka iTunes",
+      "itunesDescription": "Przeglądaj, odtwarzaj i importuj niezaszyfrowane utwory z lokalnej biblioteki iTunes lub Muzyki oraz biblioteki muzycznej iCloud.",
+      "reportPlaybackActivity": "Raportuj aktywność odtwarzania",
+      "reportPlaybackActivityDescription": "Wysyłaj historię odtwarzania do połączonych usług muzycznych, które tego wymagają."
     },
     "lyricsSources": {
       "label": "Źródła tekstów",
@@ -1080,6 +1084,37 @@
     "letterShortcuts": {
       "label": "Skróty jednoliterowe",
       "description": "Q pokazuje kolejkę, M wycisza, F otwiera ekran publiczności. Wyłącz, jeśli naciskasz je przypadkowo."
+    },
+    "apple": {
+      "title": "Konta Apple",
+      "description": "Zaloguj się przy użyciu Apple ID, aby odtwarzać dźwięk z Apple Music i uzyskać dostęp do biblioteki muzycznej iCloud.",
+      "empty": "Brak kont Apple.",
+      "addAccount": "Dodaj konto Apple",
+      "signInTitle": "Zaloguj się przy użyciu Apple ID",
+      "signInDescription": "OpenKara używa hasła tylko raz podczas logowania i nigdy go nie zapisuje.",
+      "appleID": "Apple ID",
+      "password": "Hasło",
+      "verificationCode": "Kod weryfikacyjny",
+      "twoFactorDescription": "Wpisz sześciocyfrowy kod wyświetlony na zaufanym urządzeniu Apple.",
+      "signIn": "Zaloguj się",
+      "signingIn": "Logowanie…",
+      "verify": "Zweryfikuj",
+      "refresh": "Odśwież konta Apple",
+      "defaultBadge": "Domyślne",
+      "setDefault": "Ustaw jako domyślne",
+      "remove": "Usuń",
+      "removeConfirmTitle": "Usunąć konto Apple?",
+      "removeConfirmMessage": "{name} zostanie wylogowane z OpenKara. Utwory pobrane za pomocą tego konta mogą przestać się odtwarzać.",
+      "signInAgain": "wymagane ponowne logowanie",
+      "subscriptionActive": "Apple Music aktywny",
+      "subscriptionExpired": "Apple Music wygasł",
+      "subscriptionInactive": "Brak subskrypcji Apple Music",
+      "errorAuthentication": "Nieprawidłowy Apple ID lub hasło.",
+      "errorInvalidCode": "Ten kod weryfikacyjny nie zadziałał. Spróbuj ponownie.",
+      "errorDeviceLimit": "To konto osiągnęło limit urządzeń Apple. Usuń urządzenie w ustawieniach konta Apple.",
+      "errorAccountExists": "To konto jest już zalogowane.",
+      "errorSignIn": "Logowanie nie powiodło się. Sprawdź połączenie i spróbuj ponownie.",
+      "itunesSongCount": "{{count}} utworów z iTunes"
     }
   },
   "bootstrap": {
@@ -1250,7 +1285,11 @@
         "trial_clip": "Dostępny jest tylko fragment próbny",
         "no_play_rights": "Brak praw do odtwarzania",
         "empty_url": "Brak dostępnego dźwięku",
-        "unavailable": "Ten utwór jest niedostępny w tym źródle"
+        "unavailable": "Ten utwór jest niedostępny w tym źródle",
+        "sign_in_required": "Zaloguj się, aby odtworzyć ten utwór",
+        "unsupported_codec": "Ten format dźwięku nie jest obsługiwany",
+        "region_unavailable": "Niedostępne w Twoim regionie",
+        "entitlement_unavailable": "Brak w ramach tego konta"
       },
       "cantPlayTitle": "Nie można odtworzyć „{{title}}”",
       "streamUnavailable": "Strumień jest obecnie niedostępny, więc został pominięty.",
@@ -1330,7 +1369,8 @@
         "failed": "Nie pobrano niektórych utworów",
         "failedHint": "Sprawdź połączenie, a następnie pobierz je ponownie.",
         "paused": "Połącz się z internetem, aby znów odtwarzać pobrane utwory."
-      }
+      },
+      "refresh": "Odśwież"
     }
   },
   "globalSearch": {

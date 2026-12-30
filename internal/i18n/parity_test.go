@@ -18,6 +18,7 @@ var englishInvariantKeys = map[string]bool{
 	"app.name":                                     true,
 	"settings.library.remoteLibraryDisplayName":    true,
 	"settings.onlineSources.youtube":               true,
+	"settings.apple.appleID":                       true,
 	"setup.remoteProvider.dropbox.title":           true,
 	"setup.remoteProvider.googleDrive.title":       true,
 	"setup.remoteProvider.webdav.title":            true,

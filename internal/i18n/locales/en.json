@@ -119,7 +119,11 @@
         "trial_clip": "Only a trial clip is available",
         "no_play_rights": "No play rights",
         "empty_url": "No audio available",
-        "unavailable": "This source cannot provide this song"
+        "unavailable": "This source cannot provide this song",
+        "sign_in_required": "Sign in to play this song",
+        "unsupported_codec": "This audio format is not supported",
+        "region_unavailable": "Unavailable in your region",
+        "entitlement_unavailable": "Not included with this account"
       },
       "cantPlayTitle": "Can't play “{{title}}”",
       "streamUnavailable": "The stream is unavailable right now, so it was skipped.",
@@ -199,7 +203,8 @@
         "failed": "Some songs weren't downloaded",
         "failedHint": "Check your connection, then download them again.",
         "paused": "Connect to the internet to play your downloaded songs again."
-      }
+      },
+      "refresh": "Refresh"
     }
   },
   "globalSearch": {
@@ -942,7 +947,11 @@
       "label": "Video links",
       "description": "Turn on a music or video origin. Both stay off until you choose them.",
       "youtube": "YouTube",
-      "youtubeDescription": "Paste a public video or playlist link into the queue. OpenKara does not download YouTube audio."
+      "youtubeDescription": "Paste a public video or playlist link into the queue. OpenKara does not download YouTube audio.",
+      "itunes": "iTunes Library",
+      "itunesDescription": "Browse, play, and import unencrypted songs from your local iTunes or Music library and iCloud Music Library.",
+      "reportPlaybackActivity": "Report playback activity",
+      "reportPlaybackActivityDescription": "Send playback history to connected music services that request it."
     },
     "lyricsSources": {
       "label": "Lyrics sources",
@@ -1295,6 +1304,37 @@
     "letterShortcuts": {
       "label": "Single-letter shortcuts",
       "description": "Q shows the queue, M mutes, F opens the audience display. Turn off if you press them by accident."
+    },
+    "apple": {
+      "title": "Apple Accounts",
+      "description": "Sign in with an Apple ID to play Apple Music audio and access your iCloud Music Library.",
+      "empty": "No Apple accounts yet.",
+      "addAccount": "Add Apple Account",
+      "signInTitle": "Sign in with Apple ID",
+      "signInDescription": "OpenKara signs in with Apple once. Your password is never stored.",
+      "appleID": "Apple ID",
+      "password": "Password",
+      "verificationCode": "Verification code",
+      "twoFactorDescription": "Enter the six-digit code shown on your trusted Apple device.",
+      "signIn": "Sign In",
+      "signingIn": "Signing in…",
+      "verify": "Verify",
+      "refresh": "Refresh Apple accounts",
+      "defaultBadge": "Default",
+      "setDefault": "Set as Default",
+      "remove": "Remove",
+      "removeConfirmTitle": "Remove Apple account?",
+      "removeConfirmMessage": "This signs {name} out of OpenKara. Songs downloaded with this account may stop playing.",
+      "signInAgain": "sign-in needed",
+      "subscriptionActive": "Apple Music active",
+      "subscriptionExpired": "Apple Music expired",
+      "subscriptionInactive": "No Apple Music subscription",
+      "errorAuthentication": "Apple ID or password incorrect.",
+      "errorInvalidCode": "That verification code did not work. Try again.",
+      "errorDeviceLimit": "This account reached Apple's device limit. Remove a device in your Apple account settings.",
+      "errorAccountExists": "This account is already signed in.",
+      "errorSignIn": "Sign-in failed. Check your connection and try again.",
+      "itunesSongCount": "{{count}} iTunes songs"
     }
   },
   "bootstrap": {

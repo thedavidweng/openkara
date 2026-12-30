@@ -978,7 +978,11 @@
       "label": "Orígenes en línea",
       "description": "Activa un origen de música o vídeo. Ambos siguen apagados hasta que los elijas.",
       "youtube": "YouTube",
-      "youtubeDescription": "Pega un enlace público de vídeo o lista en la cola. OpenKara no descarga audio de YouTube."
+      "youtubeDescription": "Pega un enlace público de vídeo o lista en la cola. OpenKara no descarga audio de YouTube.",
+      "itunes": "Biblioteca de iTunes",
+      "itunesDescription": "Explora, reproduce e importa canciones sin cifrar de tu biblioteca local de iTunes o Música y de la biblioteca musical de iCloud.",
+      "reportPlaybackActivity": "Informar actividad de reproducción",
+      "reportPlaybackActivityDescription": "Enviar el historial de reproducción a los servicios de música conectados que lo soliciten."
     },
     "lyricsSources": {
       "label": "Orígenes de letras",
@@ -1076,6 +1080,37 @@
     "letterShortcuts": {
       "label": "Atajos de una sola letra",
       "description": "Q muestra la cola, M silencia, F abre la pantalla de audiencia. Desactívalos si los pulsas sin querer."
+    },
+    "apple": {
+      "title": "Cuentas de Apple",
+      "description": "Inicia sesión con un Apple ID para reproducir audio de Apple Music y acceder a tu biblioteca musical de iCloud.",
+      "empty": "Aún no hay cuentas de Apple.",
+      "addAccount": "Añadir cuenta de Apple",
+      "signInTitle": "Iniciar sesión con Apple ID",
+      "signInDescription": "OpenKara usa tu contraseña solo una vez al iniciar sesión y nunca la guarda.",
+      "appleID": "Apple ID",
+      "password": "Contraseña",
+      "verificationCode": "Código de verificación",
+      "twoFactorDescription": "Introduce el código de seis dígitos que aparece en tu dispositivo Apple de confianza.",
+      "signIn": "Iniciar sesión",
+      "signingIn": "Iniciando sesión…",
+      "verify": "Verificar",
+      "refresh": "Actualizar cuentas de Apple",
+      "defaultBadge": "Predeterminada",
+      "setDefault": "Marcar como predeterminada",
+      "remove": "Eliminar",
+      "removeConfirmTitle": "¿Eliminar la cuenta de Apple?",
+      "removeConfirmMessage": "{name} cerrará sesión en OpenKara. Es posible que las canciones descargadas con esta cuenta dejen de reproducirse.",
+      "signInAgain": "debe iniciar sesión de nuevo",
+      "subscriptionActive": "Apple Music activo",
+      "subscriptionExpired": "Apple Music caducado",
+      "subscriptionInactive": "Sin suscripción a Apple Music",
+      "errorAuthentication": "Apple ID o contraseña incorrectos.",
+      "errorInvalidCode": "Ese código de verificación no funcionó. Inténtalo de nuevo.",
+      "errorDeviceLimit": "Esta cuenta alcanzó el límite de dispositivos de Apple. Elimina un dispositivo en los ajustes de tu cuenta de Apple.",
+      "errorAccountExists": "Esta cuenta ya ha iniciado sesión.",
+      "errorSignIn": "Error al iniciar sesión. Comprueba tu conexión e inténtalo de nuevo.",
+      "itunesSongCount": "{{count}} canciones de iTunes"
     }
   },
   "bootstrap": {
@@ -1245,7 +1280,11 @@
         "trial_clip": "Solo hay un fragmento de prueba",
         "no_play_rights": "Sin derechos de reproducción",
         "empty_url": "Audio no disponible",
-        "unavailable": "Esta canción no está disponible en esta fuente"
+        "unavailable": "Esta canción no está disponible en esta fuente",
+        "sign_in_required": "Inicia sesión para reproducir esta canción",
+        "unsupported_codec": "Este formato de audio no es compatible",
+        "region_unavailable": "No disponible en tu región",
+        "entitlement_unavailable": "No incluido en esta cuenta"
       },
       "cantPlayTitle": "No se puede reproducir «{{title}}»",
       "streamUnavailable": "La transmisión no está disponible ahora mismo, así que se omitió.",
@@ -1325,7 +1364,8 @@
         "failed": "Algunas canciones no se descargaron",
         "failedHint": "Comprueba la conexión y vuelve a descargarlas.",
         "paused": "Conéctate a internet para volver a reproducir tus canciones descargadas."
-      }
+      },
+      "refresh": "Actualizar"
     }
   },
   "globalSearch": {

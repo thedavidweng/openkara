@@ -980,7 +980,11 @@
       "label": "Онлайн-источники",
       "description": "Включите музыкальный или видеоисточник. Оба остаются выключенными, пока вы их не выберете.",
       "youtube": "YouTube",
-      "youtubeDescription": "Вставьте публичную ссылку на видео или плейлист в очередь. OpenKara не скачивает звук с YouTube."
+      "youtubeDescription": "Вставьте публичную ссылку на видео или плейлист в очередь. OpenKara не скачивает звук с YouTube.",
+      "itunes": "Медиатека iTunes",
+      "itunesDescription": "Просматривайте, воспроизводите и импортируйте незашифрованные треки из локальной медиатеки iTunes или Музыки и медиатеки iCloud.",
+      "reportPlaybackActivity": "Отправлять историю воспроизведения",
+      "reportPlaybackActivityDescription": "Передавать сведения о воспроизведении подключённым музыкальным сервисам, которые их запрашивают."
     },
     "lyricsSources": {
       "label": "Источники текстов",
@@ -1080,6 +1084,37 @@
     "letterShortcuts": {
       "label": "Однобуквенные сочетания",
       "description": "Q показывает очередь, M отключает звук, F открывает экран для зрителей. Отключите, если нажимаете их случайно."
+    },
+    "apple": {
+      "title": "Учётные записи Apple",
+      "description": "Войдите с Apple ID, чтобы воспроизводить звук Apple Music и получить доступ к медиатеке iCloud.",
+      "empty": "Учётных записей Apple пока нет.",
+      "addAccount": "Добавить учётную запись Apple",
+      "signInTitle": "Войти с Apple ID",
+      "signInDescription": "OpenKara использует пароль только один раз при входе и не хранит его.",
+      "appleID": "Apple ID",
+      "password": "Пароль",
+      "verificationCode": "Код проверки",
+      "twoFactorDescription": "Введите шестизначный код, показанный на доверенном устройстве Apple.",
+      "signIn": "Войти",
+      "signingIn": "Вход…",
+      "verify": "Подтвердить",
+      "refresh": "Обновить записи Apple",
+      "defaultBadge": "Основная",
+      "setDefault": "Сделать основной",
+      "remove": "Удалить",
+      "removeConfirmTitle": "Удалить учётную запись Apple?",
+      "removeConfirmMessage": "{name} выйдет из OpenKara. Песни, загруженные с этой записью, могут перестать воспроизводиться.",
+      "signInAgain": "нужен повторный вход",
+      "subscriptionActive": "Apple Music активен",
+      "subscriptionExpired": "Срок Apple Music истек",
+      "subscriptionInactive": "Нет подписки Apple Music",
+      "errorAuthentication": "Неверный Apple ID или пароль.",
+      "errorInvalidCode": "Код проверки не подошёл. Попробуйте ещё раз.",
+      "errorDeviceLimit": "Достигнут лимит устройств Apple. Удалите устройство в настройках учётной записи Apple.",
+      "errorAccountExists": "Эта учётная запись уже вошла.",
+      "errorSignIn": "Вход не удался. Проверьте подключение и повторите попытку.",
+      "itunesSongCount": "{{count}} треков iTunes"
     }
   },
   "bootstrap": {
@@ -1250,7 +1285,11 @@
         "trial_clip": "Доступен только пробный фрагмент",
         "no_play_rights": "Нет прав на воспроизведение",
         "empty_url": "Аудио недоступно",
-        "unavailable": "Эта песня недоступна в источнике"
+        "unavailable": "Эта песня недоступна в источнике",
+        "sign_in_required": "Войдите в аккаунт, чтобы воспроизвести эту песню",
+        "unsupported_codec": "Этот аудиоформат не поддерживается",
+        "region_unavailable": "Недоступно в вашем регионе",
+        "entitlement_unavailable": "Недоступно для этого аккаунта"
       },
       "cantPlayTitle": "Не удаётся воспроизвести «{{title}}»",
       "streamUnavailable": "Поток сейчас недоступен, поэтому он был пропущен.",
@@ -1330,7 +1369,8 @@
         "failed": "Некоторые треки не скачаны",
         "failedHint": "Проверьте подключение и скачайте их снова.",
         "paused": "Подключитесь к интернету, чтобы снова слушать скачанные треки."
-      }
+      },
+      "refresh": "Обновить"
     }
   },
   "globalSearch": {

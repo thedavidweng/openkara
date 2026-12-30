@@ -978,7 +978,11 @@
       "label": "Sources en ligne",
       "description": "Activez une origine musicale ou vidéo. Les deux restent désactivées jusqu’à ce que vous les choisissiez.",
       "youtube": "YouTube",
-      "youtubeDescription": "Collez un lien de vidéo ou de playlist publique dans la file. OpenKara ne télécharge pas l’audio YouTube."
+      "youtubeDescription": "Collez un lien de vidéo ou de playlist publique dans la file. OpenKara ne télécharge pas l’audio YouTube.",
+      "itunes": "Bibliothèque iTunes",
+      "itunesDescription": "Parcourez, écoutez et importez les morceaux non chiffrés de votre bibliothèque locale iTunes ou Musique et de la bibliothèque musicale iCloud.",
+      "reportPlaybackActivity": "Signaler l’activité de lecture",
+      "reportPlaybackActivityDescription": "Envoyer l’historique de lecture aux services musicaux connectés qui le demandent."
     },
     "lyricsSources": {
       "label": "Sources des paroles",
@@ -1076,6 +1080,37 @@
     "letterShortcuts": {
       "label": "Raccourcis à une lettre",
       "description": "Q affiche la file d’attente, M coupe le son, F ouvre l’écran public. Désactivez-les si vous les pressez par erreur."
+    },
+    "apple": {
+      "title": "Comptes Apple",
+      "description": "Connectez-vous avec un identifiant Apple pour lire l’audio Apple Music et accéder à votre bibliothèque musicale iCloud.",
+      "empty": "Aucun compte Apple pour le moment.",
+      "addAccount": "Ajouter un compte Apple",
+      "signInTitle": "Se connecter avec un identifiant Apple",
+      "signInDescription": "OpenKara n'utilise votre mot de passe qu'une seule fois lors de la connexion et ne le conserve jamais.",
+      "appleID": "Identifiant Apple",
+      "password": "Mot de passe",
+      "verificationCode": "Code de vérification",
+      "twoFactorDescription": "Saisissez le code à six chiffres affiché sur votre appareil Apple de confiance.",
+      "signIn": "Se connecter",
+      "signingIn": "Connexion…",
+      "verify": "Vérifier",
+      "refresh": "Actualiser les comptes Apple",
+      "defaultBadge": "Par défaut",
+      "setDefault": "Définir par défaut",
+      "remove": "Supprimer",
+      "removeConfirmTitle": "Supprimer le compte Apple ?",
+      "removeConfirmMessage": "{name} sera déconnecté d'OpenKara. Les morceaux téléchargés avec ce compte pourraient ne plus être lisibles.",
+      "signInAgain": "reconnexion requise",
+      "subscriptionActive": "Apple Music actif",
+      "subscriptionExpired": "Apple Music expiré",
+      "subscriptionInactive": "Aucun abonnement Apple Music",
+      "errorAuthentication": "Identifiant Apple ou mot de passe incorrect.",
+      "errorInvalidCode": "Ce code de vérification n'a pas fonctionné. Réessayez.",
+      "errorDeviceLimit": "Ce compte a atteint la limite d'appareils d'Apple. Supprimez un appareil dans les réglages de votre compte Apple.",
+      "errorAccountExists": "Ce compte est déjà connecté.",
+      "errorSignIn": "Échec de la connexion. Vérifiez votre connexion et réessayez.",
+      "itunesSongCount": "{{count}} morceaux iTunes"
     }
   },
   "bootstrap": {
@@ -1245,7 +1280,11 @@
         "trial_clip": "Extrait d’essai uniquement",
         "no_play_rights": "Aucun droit de lecture",
         "empty_url": "Aucun audio disponible",
-        "unavailable": "Ce titre est indisponible dans cette source"
+        "unavailable": "Ce titre est indisponible dans cette source",
+        "sign_in_required": "Connectez-vous pour lire ce titre",
+        "unsupported_codec": "Ce format audio n’est pas pris en charge",
+        "region_unavailable": "Indisponible dans votre région",
+        "entitlement_unavailable": "Non inclus dans ce compte"
       },
       "cantPlayTitle": "Impossible de lire « {{title}} »",
       "streamUnavailable": "Le flux est indisponible pour le moment et a été ignoré.",
@@ -1325,7 +1364,8 @@
         "failed": "Certains titres n’ont pas été téléchargés",
         "failedHint": "Vérifiez votre connexion, puis téléchargez-les à nouveau.",
         "paused": "Connectez-vous à Internet pour lire à nouveau vos titres téléchargés."
-      }
+      },
+      "refresh": "Actualiser"
     }
   },
   "globalSearch": {

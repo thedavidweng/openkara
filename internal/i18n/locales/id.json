@@ -974,7 +974,11 @@
       "label": "Sumber daring",
       "description": "Nyalakan sumber musik atau video. Keduanya tetap mati sampai Anda memilihnya.",
       "youtube": "YouTube",
-      "youtubeDescription": "Tempel tautan video atau daftar putar publik ke antrean. OpenKara tidak mengunduh audio YouTube."
+      "youtubeDescription": "Tempel tautan video atau daftar putar publik ke antrean. OpenKara tidak mengunduh audio YouTube.",
+      "itunes": "Perpustakaan iTunes",
+      "itunesDescription": "Telusuri, putar, dan impor lagu tanpa enkripsi dari perpustakaan lokal iTunes atau Musik serta Perpustakaan Musik iCloud.",
+      "reportPlaybackActivity": "Laporkan aktivitas pemutaran",
+      "reportPlaybackActivityDescription": "Kirim riwayat pemutaran ke layanan musik terhubung yang memintanya."
     },
     "lyricsSources": {
       "label": "Sumber lirik",
@@ -1068,6 +1072,37 @@
     "letterShortcuts": {
       "label": "Pintasan satu huruf",
       "description": "Q menampilkan antrean, M membisukan, F membuka layar audiens. Matikan jika sering tertekan tidak sengaja."
+    },
+    "apple": {
+      "title": "Akun Apple",
+      "description": "Masuk dengan Apple ID untuk memutar audio Apple Music dan mengakses Perpustakaan Musik iCloud Anda.",
+      "empty": "Belum ada akun Apple.",
+      "addAccount": "Tambah Akun Apple",
+      "signInTitle": "Masuk dengan Apple ID",
+      "signInDescription": "OpenKara menggunakan kata sandi Anda hanya sekali saat masuk dan tidak pernah menyimpannya.",
+      "appleID": "Apple ID",
+      "password": "Kata sandi",
+      "verificationCode": "Kode verifikasi",
+      "twoFactorDescription": "Masukkan kode enam digit yang ditampilkan di perangkat Apple tepercaya Anda.",
+      "signIn": "Masuk",
+      "signingIn": "Sedang masuk…",
+      "verify": "Verifikasi",
+      "refresh": "Segarkan akun Apple",
+      "defaultBadge": "Bawaan",
+      "setDefault": "Jadikan default",
+      "remove": "Hapus",
+      "removeConfirmTitle": "Hapus akun Apple?",
+      "removeConfirmMessage": "{name} akan keluar dari OpenKara. Lagu yang diunduh dengan akun ini mungkin tidak dapat diputar lagi.",
+      "signInAgain": "perlu masuk lagi",
+      "subscriptionActive": "Apple Music aktif",
+      "subscriptionExpired": "Apple Music kedaluwarsa",
+      "subscriptionInactive": "Tidak ada langganan Apple Music",
+      "errorAuthentication": "Apple ID atau kata sandi salah.",
+      "errorInvalidCode": "Kode verifikasi tidak valid. Coba lagi.",
+      "errorDeviceLimit": "Akun ini mencapai batas perangkat Apple. Hapus perangkat di pengaturan akun Apple Anda.",
+      "errorAccountExists": "Akun ini sudah masuk.",
+      "errorSignIn": "Gagal masuk. Periksa koneksi Anda dan coba lagi.",
+      "itunesSongCount": "{{count}} lagu iTunes"
     }
   },
   "bootstrap": {
@@ -1235,7 +1270,11 @@
         "trial_clip": "Hanya klip uji coba yang tersedia",
         "no_play_rights": "Tidak ada hak putar",
         "empty_url": "Audio tidak tersedia",
-        "unavailable": "Lagu ini tidak tersedia dari sumber ini"
+        "unavailable": "Lagu ini tidak tersedia dari sumber ini",
+        "sign_in_required": "Masuk untuk memutar lagu ini",
+        "unsupported_codec": "Format audio ini tidak didukung",
+        "region_unavailable": "Tidak tersedia di wilayah Anda",
+        "entitlement_unavailable": "Tidak termasuk dalam akun ini"
       },
       "cantPlayTitle": "Tidak dapat memutar “{{title}}”",
       "streamUnavailable": "Streaming sedang tidak tersedia, jadi dilewati.",
@@ -1315,7 +1354,8 @@
         "failed": "Beberapa lagu tidak terunduh",
         "failedHint": "Periksa koneksi Anda, lalu unduh lagi.",
         "paused": "Sambungkan ke internet untuk memutar lagi lagu yang diunduh."
-      }
+      },
+      "refresh": "Muat ulang"
     }
   },
   "globalSearch": {

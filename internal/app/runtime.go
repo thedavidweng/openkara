@@ -18,6 +18,7 @@ import (
 
 	"github.com/thedavidweng/openkara/internal/airplay"
 	"github.com/thedavidweng/openkara/internal/align"
+	"github.com/thedavidweng/openkara/internal/apple"
 	"github.com/thedavidweng/openkara/internal/audio"
 	"github.com/thedavidweng/openkara/internal/cache"
 	"github.com/thedavidweng/openkara/internal/catalog"
@@ -25,9 +26,11 @@ import (
 	"github.com/thedavidweng/openkara/internal/config"
 	"github.com/thedavidweng/openkara/internal/credentials"
 	"github.com/thedavidweng/openkara/internal/i18n"
+	"github.com/thedavidweng/openkara/internal/itunes"
 	"github.com/thedavidweng/openkara/internal/library"
 	"github.com/thedavidweng/openkara/internal/lyrics"
 	"github.com/thedavidweng/openkara/internal/model"
+	"github.com/thedavidweng/openkara/internal/nativemedia"
 	"github.com/thedavidweng/openkara/internal/phone"
 	"github.com/thedavidweng/openkara/internal/remote"
 	"github.com/thedavidweng/openkara/internal/romanize"
@@ -62,6 +65,7 @@ type Services struct {
 	// WordTiming is nil where no engine can run.
 	WordTiming *align.Service
 	Phone      *phone.Service
+	Apple      *apple.Provider
 
 	Config      *config.Manager
 	I18n        *i18n.Translator
@@ -87,6 +91,7 @@ type Runtime struct {
 	hls        *airplay.HLSServer
 	lyrics     *LyricsService
 	remote     *remote.Service
+	apple      *apple.Provider
 }
 
 func NewRuntime(ctx context.Context, opts RuntimeOptions) (*Runtime, error) {
@@ -137,7 +142,12 @@ func NewRuntime(ctx context.Context, opts RuntimeOptions) (*Runtime, error) {
 
 	store := opts.Credentials
 	if store == nil {
-		store = credentials.NewSystemStore()
+		systemStore := credentials.NewSystemStore()
+		if runtime.GOOS != "js" && appDataDir != "" {
+			store = credentials.NewVaultStore(filepath.Join(appDataDir, "credentials.vault"), systemStore)
+		} else {
+			store = systemStore
+		}
 	}
 	var remoteOpts []remote.ServiceOption
 	if opts.RemoteProviderFactory != nil {
@@ -171,6 +181,99 @@ func NewRuntime(ctx context.Context, opts RuntimeOptions) (*Runtime, error) {
 		AllowLoopbackHTTP: opts.AllowLoopbackHTTP,
 	})
 	if err != nil {
+		return fail(err)
+	}
+	appleProvider, appleErr := apple.New(apple.Options{
+		StateDir:    filepath.Join(appDataDir, "apple"),
+		CacheDir:    filepath.Join(appDataDir, "apple-cache"),
+		Credentials: store,
+	})
+	if appleErr != nil {
+		log.Printf("openkara: native Apple backend unavailable: %v", appleErr)
+	} else {
+		if err := host.RegisterNativeMedia(appleProvider); err != nil {
+			_ = appleProvider.Close()
+			return fail(err)
+		}
+		rt.apple = appleProvider
+	}
+	var itunesTokenProvider func(context.Context) (*itunes.NativeToken, error)
+	var itunesCloudTracksProvider func(context.Context, bool) ([]itunes.NativeCloudTrack, error)
+	var itunesCloudTrackOpener func(context.Context, string, uint32, string) (nativemedia.Object, error)
+	if appleProvider != nil {
+		itunesTokenProvider = func(ctx context.Context) (*itunes.NativeToken, error) {
+			if len(appleProvider.Accounts()) == 0 {
+				return nil, nil
+			}
+			tok, err := appleProvider.MediaUserToken(ctx, "")
+			if err != nil || tok.Token == "" {
+				return nil, err
+			}
+			return &itunes.NativeToken{
+				Token:       tok.Token,
+				Region:      tok.Region,
+				AccountID:   tok.AccountID,
+				AccountName: tok.AccountName,
+			}, nil
+		}
+		itunesCloudTracksProvider = func(ctx context.Context, forceRefresh bool) ([]itunes.NativeCloudTrack, error) {
+			accounts := appleProvider.Accounts()
+			if len(accounts) == 0 {
+				return nil, nil
+			}
+			ordered := make([]apple.Account, 0, len(accounts))
+			for _, a := range accounts {
+				if a.Default {
+					ordered = append(ordered, a)
+				}
+			}
+			for _, a := range accounts {
+				if !a.Default {
+					ordered = append(ordered, a)
+				}
+			}
+			var combined []itunes.NativeCloudTrack
+			for _, a := range ordered {
+				tracks, err := appleProvider.CloudLibraryTracks(ctx, a.ID, forceRefresh)
+				if err != nil || len(tracks) == 0 {
+					continue
+				}
+				for _, tr := range tracks {
+					combined = append(combined, itunes.NativeCloudTrack{
+						AccountID:   tr.AccountID,
+						AccountName: tr.AccountName,
+						Region:      tr.Region,
+						CloudID:     tr.CloudID,
+						UniversalID: tr.UniversalID,
+						Title:       tr.Title,
+						Artist:      tr.Artist,
+						Album:       tr.Album,
+						Year:        tr.Year,
+						DurationMS:  tr.DurationMS,
+						FileSize:    tr.FileSize,
+						Format:      tr.Format,
+						BitRateKbps: tr.BitRateKbps,
+						MatchStatus: tr.MatchStatus,
+						Available:   tr.Available,
+					})
+				}
+			}
+			return combined, nil
+		}
+		itunesCloudTrackOpener = appleProvider.OpenCloudTrack
+	}
+	itunesSrc := itunes.New(itunes.Options{
+		Config:              cfg,
+		Credentials:         store,
+		AllowLoopback:       opts.AllowLoopbackHTTP,
+		TokenProvider:       itunesTokenProvider,
+		CloudTracksProvider: itunesCloudTracksProvider,
+		CloudTrackOpener:    itunesCloudTrackOpener,
+	})
+	if err := host.RegisterNativeMedia(itunesSrc); err != nil {
+		return fail(err)
+	}
+	if err := host.RegisterBuiltin(itunesSrc); err != nil {
 		return fail(err)
 	}
 	if err := host.RemoveRetiredCredentials(); err != nil {
@@ -223,6 +326,7 @@ func NewRuntime(ctx context.Context, opts RuntimeOptions) (*Runtime, error) {
 		audio.WithRemoteRangeResolver(remoteSvc),
 		audio.WithStreamingPreviewResolver(catalogSvc),
 		audio.WithStreamingMediaClientProvider(host),
+		audio.WithNativeMediaOpener(host),
 		audio.WithStemResolver(audio.StemResolverFunc(func(ctx context.Context, songID string) (model.StemPaths, bool, error) {
 			entry, err := librarySvc.GetStemsCache(ctx, songID)
 			if err != nil || entry == nil {
@@ -309,7 +413,7 @@ func NewRuntime(ctx context.Context, opts RuntimeOptions) (*Runtime, error) {
 	rt.Services = &Services{
 		Library: librarySvc, Audio: audioEngine, CDG: cdgSvc, Separator: separatorSvc,
 		Lyrics: rt.lyrics, SourceHost: host, Catalog: catalogSvc, Remote: remoteSvc,
-		AirPlay: rt.airplay, Microphone: microphone, Phone: rt.phone, Romanizer: romanizer, Config: cfg, I18n: translator, Credentials: store,
+		AirPlay: rt.airplay, Microphone: microphone, Phone: rt.phone, Romanizer: romanizer, Apple: appleProvider, Config: cfg, I18n: translator, Credentials: store,
 	}
 	if runtime.GOOS != "js" {
 		rt.Services.WordTiming = newWordTiming(appDataDir, separatorSvc, rt.lyrics, romanizer, resolver)
@@ -395,6 +499,9 @@ func (r *Runtime) Close() error {
 		}
 		if r.Services != nil && r.Services.Catalog != nil {
 			result = errors.Join(result, r.Services.Catalog.Close())
+		}
+		if r.apple != nil {
+			result = errors.Join(result, r.apple.Close())
 		}
 	})
 	return result

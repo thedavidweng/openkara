@@ -285,7 +285,7 @@ func (h *Host) activateStagedLocked() {
 			continue
 		}
 		staged := stored.Staged
-		if manifestCompatible(&staged.Manifest) && h.validPackageDir(staged.PackageDir, &staged.Manifest) {
+		if h.manifestCompatible(&staged.Manifest) && h.validPackageDir(staged.PackageDir, &staged.Manifest) {
 			stored.Active = staged
 		}
 		stored.Staged = nil

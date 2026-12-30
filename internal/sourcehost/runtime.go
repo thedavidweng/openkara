@@ -152,6 +152,9 @@ func (h *Host) callInstance(ctx context.Context, inst sourceInstance, method str
 }
 
 func (h *Host) CallSource(ctx context.Context, sourceID, method string, params any, out any) error {
+	if builtin := h.builtinFor(sourceID); builtin != nil {
+		return builtin.Call(ctx, method, params, out)
+	}
 	inst, err := h.runtimeInstanceLocked(ctx, sourceID)
 	if err != nil {
 		return err

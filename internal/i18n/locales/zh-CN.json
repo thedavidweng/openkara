@@ -765,7 +765,11 @@
       "label": "视频链接",
       "description": "打开音乐或视频来源。未选择前两者都保持关闭。",
       "youtube": "YouTube",
-      "youtubeDescription": "把公开视频或歌单链接加入队列。OpenKara 不会下载 YouTube 音频。"
+      "youtubeDescription": "把公开视频或歌单链接加入队列。OpenKara 不会下载 YouTube 音频。",
+      "itunes": "iTunes 音乐库",
+      "itunesDescription": "浏览、播放并导入本地 iTunes / 音乐资料库和 iCloud 音乐资料库中的未加密歌曲。",
+      "reportPlaybackActivity": "回报播放活动",
+      "reportPlaybackActivityDescription": "向已连接的音乐服务发送播放记录。"
     },
     "lyricsSources": {
       "label": "歌词来源",
@@ -1115,6 +1119,37 @@
     "letterShortcuts": {
       "label": "单字母快捷键",
       "description": "Q 显示队列，M 静音，F 打开观众画面。容易误触时可以关闭。"
+    },
+    "apple": {
+      "title": "Apple 账户",
+      "description": "使用 Apple ID 登录以播放 Apple Music 音频并访问 iCloud 音乐资料库。",
+      "empty": "还没有 Apple 账户。",
+      "addAccount": "添加 Apple 账户",
+      "signInTitle": "使用 Apple ID 登录",
+      "signInDescription": "OpenKara 只在你登录时使用一次密码，绝不存储。",
+      "appleID": "Apple ID",
+      "password": "密码",
+      "verificationCode": "验证码",
+      "twoFactorDescription": "输入在你受信任的 Apple 设备上显示的六位验证码。",
+      "signIn": "登录",
+      "signingIn": "正在登录…",
+      "verify": "验证",
+      "refresh": "刷新 Apple 账户",
+      "defaultBadge": "默认",
+      "setDefault": "设为默认",
+      "remove": "移除",
+      "removeConfirmTitle": "移除 Apple 账户？",
+      "removeConfirmMessage": "这会将 {name} 从 OpenKara 登出。用该账户下载的歌曲可能无法继续播放。",
+      "signInAgain": "需要重新登录",
+      "subscriptionActive": "Apple Music 有效",
+      "subscriptionExpired": "Apple Music 已过期",
+      "subscriptionInactive": "无 Apple Music 订阅",
+      "errorAuthentication": "Apple ID 或密码不正确。",
+      "errorInvalidCode": "验证码无效，请重试。",
+      "errorDeviceLimit": "该账户已达到 Apple 的设备数量上限，请在 Apple 账户设置中移除一台设备。",
+      "errorAccountExists": "该账户已登录。",
+      "errorSignIn": "登录失败。请检查网络后重试。",
+      "itunesSongCount": "{{count}} 首 iTunes 歌曲"
     }
   },
   "bootstrap": {
@@ -1282,7 +1317,11 @@
         "trial_clip": "仅限试听片段",
         "no_play_rights": "无播放权限",
         "empty_url": "没有可用音频",
-        "unavailable": "此音源无法提供这首歌"
+        "unavailable": "此音源无法提供这首歌",
+        "sign_in_required": "需要登录才能播放此歌曲",
+        "unsupported_codec": "不支持此音频格式",
+        "region_unavailable": "当前地区不可用",
+        "entitlement_unavailable": "当前账号无权播放"
       },
       "cantPlayTitle": "无法播放“{{title}}”",
       "streamUnavailable": "在线预览暂时不可用，已跳过。",
@@ -1362,7 +1401,8 @@
         "failed": "部分歌曲未能下载",
         "failedHint": "请检查网络连接，然后重新下载。",
         "paused": "连接网络后即可继续播放已下载的歌曲。"
-      }
+      },
+      "refresh": "刷新"
     }
   },
   "globalSearch": {

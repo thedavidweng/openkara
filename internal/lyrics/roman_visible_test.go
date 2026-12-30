@@ -69,4 +69,30 @@ func TestVisibleRomanization(t *testing.T) {
 	if got != &exact {
 		t.Fatalf("already-trimmed roman was copied")
 	}
+	noticeRoman := "chún yīn yuè , qǐng xīn shǎng"
+	for _, notice := range []string{"纯音乐，请欣赏", "纯音乐，请欣赏。", "此歌曲为没有填词的纯音乐，请您欣赏", "作词：Dorham", "作曲：某人", "编曲：某人"} {
+		if VisibleRomanization(notice, &noticeRoman) != nil {
+			t.Errorf("non-singable line %q should not show romanization", notice)
+		}
+	}
+}
+
+func TestCleanLookupTitleAndPureMusicPlaceholder(t *testing.T) {
+	cases := map[string]string{
+		"Thriller (instrumental)": "Thriller",
+		"Song (Karaoke)":          "Song",
+		"告白气球（伴奏）":                "告白气球",
+		"A+B":                     "A+B",
+	}
+	for raw, want := range cases {
+		if got := CleanLookupTitle(raw); got != want {
+			t.Errorf("CleanLookupTitle(%q) = %q, want %q", raw, got, want)
+		}
+	}
+	if !IsPureMusicPlaceholderLyrics("[00:00.00]作词：Dorham\n[00:01.00]纯音乐，请欣赏") {
+		t.Fatal("expected pure-music placeholder LRC to be detected")
+	}
+	if IsPureMusicPlaceholderLyrics("[00:00.00]作词：某人\n[00:05.00]真正的歌词") {
+		t.Fatal("real lyrics must not be flagged as pure-music placeholder")
+	}
 }

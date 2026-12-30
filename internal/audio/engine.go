@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/thedavidweng/openkara/internal/model"
+	"github.com/thedavidweng/openkara/internal/nativemedia"
 )
 
 type QueueUpdate struct {
@@ -48,6 +49,10 @@ type StreamingPreviewResolver interface {
 	Preview(ctx context.Context, sourceID, remoteTrackID string) (model.StreamingPreview, error)
 }
 
+type NativeMediaOpener interface {
+	OpenNativeMedia(ctx context.Context, req nativemedia.OpenRequest) (nativemedia.Object, error)
+}
+
 type MapSongResolver map[string]model.Song
 
 func (m MapSongResolver) ResolveSong(_ context.Context, songID string) (model.Song, error) {
@@ -77,6 +82,9 @@ func WithStreamingPreviewResolver(resolver StreamingPreviewResolver) EngineOptio
 }
 func WithStreamingMediaClientProvider(provider StreamingMediaClientProvider) EngineOption {
 	return func(e *Engine) { e.streamingMediaClientProvider = provider }
+}
+func WithNativeMediaOpener(opener NativeMediaOpener) EngineOption {
+	return func(e *Engine) { e.nativeMediaOpener = opener }
 }
 func WithPCMTap(callback func(uint32, uint16, []float32)) EngineOption {
 	return func(e *Engine) { e.pcmTap = callback }
@@ -123,6 +131,7 @@ type Engine struct {
 	remoteRangeResolver          RemoteRangeResolver
 	streamingPreviewResolver     StreamingPreviewResolver
 	streamingMediaClientProvider StreamingMediaClientProvider
+	nativeMediaOpener            NativeMediaOpener
 	defaultStreamingMediaOnce    sync.Once
 	defaultStreamingMediaClient  *http.Client
 	mediaStallTimeout            time.Duration

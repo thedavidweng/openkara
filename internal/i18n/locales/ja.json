@@ -974,7 +974,11 @@
       "label": "オンラインソース",
       "description": "音楽または動画の提供元をオンにします。選ぶまでどちらもオフのままです。",
       "youtube": "YouTube",
-      "youtubeDescription": "公開動画またはプレイリストのリンクをキューに貼り付けます。OpenKara は YouTube 音声をダウンロードしません。"
+      "youtubeDescription": "公開動画またはプレイリストのリンクをキューに貼り付けます。OpenKara は YouTube 音声をダウンロードしません。",
+      "itunes": "iTunes ライブラリ",
+      "itunesDescription": "ローカルの iTunes / ミュージックライブラリや iCloud ミュージックライブラリの暗号化されていない曲を閲覧・再生・取り込みできます。",
+      "reportPlaybackActivity": "再生履歴を送信",
+      "reportPlaybackActivityDescription": "対応する接続済み音楽サービスへ再生履歴を送信します。"
     },
     "lyricsSources": {
       "label": "歌詞の取得元",
@@ -1068,6 +1072,37 @@
     "letterShortcuts": {
       "label": "1文字のショートカット",
       "description": "Qでキューを表示、Mでミュート、Fでオーディエンス画面を開きます。誤って押してしまう場合はオフにしてください。"
+    },
+    "apple": {
+      "title": "Apple アカウント",
+      "description": "Apple ID でサインインすると、Apple Music の音声再生と iCloud ミュージックライブラリへのアクセスができます。",
+      "empty": "Apple アカウントはまだありません。",
+      "addAccount": "Apple アカウントを追加",
+      "signInTitle": "Apple ID でサインイン",
+      "signInDescription": "OpenKara がパスワードを使うのはサインイン時の一度だけで、保存されません。",
+      "appleID": "Apple ID",
+      "password": "パスワード",
+      "verificationCode": "確認コード",
+      "twoFactorDescription": "信頼済みの Apple デバイスに表示された6桁のコードを入力してください。",
+      "signIn": "サインイン",
+      "signingIn": "サインイン中…",
+      "verify": "確認",
+      "refresh": "Apple アカウントを更新",
+      "defaultBadge": "デフォルト",
+      "setDefault": "デフォルトに設定",
+      "remove": "削除",
+      "removeConfirmTitle": "Apple アカウントを削除しますか？",
+      "removeConfirmMessage": "{name} は OpenKara からサインアウトされます。このアカウントでダウンロードした曲は再生できなくなる場合があります。",
+      "signInAgain": "再サインインが必要",
+      "subscriptionActive": "Apple Music 有効",
+      "subscriptionExpired": "Apple Music 期限切れ",
+      "subscriptionInactive": "Apple Music サブスクリプションなし",
+      "errorAuthentication": "Apple ID またはパスワードが正しくありません。",
+      "errorInvalidCode": "確認コードが正しくありません。もう一度お試しください。",
+      "errorDeviceLimit": "このアカウントは Apple のデバイス数上限に達しています。Apple アカウント設定でデバイスを削除してください。",
+      "errorAccountExists": "このアカウントはすでにサインインしています。",
+      "errorSignIn": "サインインに失敗しました。接続を確認してもう一度お試しください。",
+      "itunesSongCount": "iTunes {{count}}曲"
     }
   },
   "bootstrap": {
@@ -1235,7 +1270,11 @@
         "trial_clip": "試聴クリップのみ",
         "no_play_rights": "再生権がありません",
         "empty_url": "音声を取得できません",
-        "unavailable": "このソースから曲を取得できません"
+        "unavailable": "このソースから曲を取得できません",
+        "sign_in_required": "この曲を再生するにはサインインしてください",
+        "unsupported_codec": "この音声形式には対応していません",
+        "region_unavailable": "お住まいの地域では利用できません",
+        "entitlement_unavailable": "このアカウントでは利用できません"
       },
       "cantPlayTitle": "「{{title}}」は再生できません",
       "streamUnavailable": "ストリームは現在利用できないためスキップしました。",
@@ -1315,7 +1354,8 @@
         "failed": "一部の曲をダウンロードできませんでした",
         "failedHint": "接続を確認してから、もう一度ダウンロードしてください。",
         "paused": "ダウンロードした曲を再生するには、インターネットに接続してください。"
-      }
+      },
+      "refresh": "更新"
     }
   },
   "globalSearch": {

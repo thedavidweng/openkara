@@ -91,7 +91,7 @@ func (h *Host) validateRegistryDocument(doc *registryDocument, registryURL strin
 					return errors.New("invalid registry version URL")
 				}
 			}
-			if !uniqueValues(version.ResourceOrigins) || !uniqueValues(version.MediaOrigins) || !uniqueValues(version.Capabilities) {
+			if !uniqueValues(version.ResourceOrigins) || !uniqueValues(version.MediaOrigins) || !uniqueValues(version.Capabilities) || !uniqueValues(version.OptionalCapabilities) {
 				return errors.New("invalid registry version declarations")
 			}
 			for _, origin := range append(append([]string(nil), version.ResourceOrigins...), version.MediaOrigins...) {
@@ -99,7 +99,7 @@ func (h *Host) validateRegistryDocument(doc *registryDocument, registryURL strin
 					return errors.New("invalid registry origin")
 				}
 			}
-			for _, capability := range version.Capabilities {
+			for _, capability := range append(append([]string(nil), version.Capabilities...), version.OptionalCapabilities...) {
 				if !validCapability(capability) {
 					return errors.New("invalid registry capability")
 				}
@@ -378,15 +378,17 @@ type registryPackage struct {
 }
 
 type registryVersion struct {
-	Version            string   `json:"version"`
-	ProtocolMajors     []uint32 `json:"protocol_majors"`
-	MinimumHostVersion string   `json:"minimum_host_version"`
-	Size               uint64   `json:"size"`
-	Integrity          string   `json:"integrity"`
-	URLs               []string `json:"urls"`
-	ResourceOrigins    []string `json:"resource_origins"`
-	MediaOrigins       []string `json:"media_origins"`
-	Capabilities       []string `json:"capabilities"`
+	Version              string   `json:"version"`
+	ProtocolMajors       []uint32 `json:"protocol_majors"`
+	ProtocolMinimumMinor uint32   `json:"protocol_minimum_minor,omitempty"`
+	MinimumHostVersion   string   `json:"minimum_host_version"`
+	Size                 uint64   `json:"size"`
+	Integrity            string   `json:"integrity"`
+	URLs                 []string `json:"urls"`
+	ResourceOrigins      []string `json:"resource_origins"`
+	MediaOrigins         []string `json:"media_origins"`
+	Capabilities         []string `json:"capabilities"`
+	OptionalCapabilities []string `json:"optional_capabilities,omitempty"`
 }
 
 type registryEntry struct {

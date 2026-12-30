@@ -304,27 +304,44 @@ func parseWebAuthSpec(source *model.StreamingSource, challenge model.SignInChall
 	if signInURL = firstNonEmpty(signInURL, challenge.Content); !validHTTPSURL(signInURL) {
 		return webAuthSpec{}, fmt.Errorf("official sign-in URL missing or invalid")
 	}
-	originsRaw, ok := auth["navigation_origins"].([]any)
-	if !ok || len(originsRaw) == 0 {
+	origins := stringSliceField(auth["navigation_origins"])
+	if len(origins) == 0 {
 		return webAuthSpec{}, fmt.Errorf("official sign-in origins missing")
 	}
-	origins := make([]string, 0, len(originsRaw))
-	for _, raw := range originsRaw {
-		if origin, _ := raw.(string); validOrigin(origin) {
-			origins = append(origins, strings.ToLower(origin))
+	validOrigins := make([]string, 0, len(origins))
+	for _, origin := range origins {
+		if validOrigin(origin) {
+			validOrigins = append(validOrigins, strings.ToLower(origin))
 		}
 	}
-	if len(origins) == 0 {
+	if len(validOrigins) == 0 {
 		return webAuthSpec{}, fmt.Errorf("official sign-in origins invalid")
 	}
-	if !originAllowed(signInURL, origins) {
+	if !originAllowed(signInURL, validOrigins) {
 		return webAuthSpec{}, fmt.Errorf("official sign-in URL is outside its declared origins")
 	}
 	groups := cookieGroups(auth["cookie_names"])
 	if len(groups) == 0 {
 		return webAuthSpec{}, fmt.Errorf("official sign-in cookie names missing")
 	}
-	return webAuthSpec{signInURL, origins, groups}, nil
+	return webAuthSpec{signInURL, validOrigins, groups}, nil
+}
+
+func stringSliceField(value any) []string {
+	switch raw := value.(type) {
+	case []string:
+		return raw
+	case []any:
+		out := make([]string, 0, len(raw))
+		for _, item := range raw {
+			if s, ok := item.(string); ok {
+				out = append(out, s)
+			}
+		}
+		return out
+	default:
+		return nil
+	}
 }
 func canonicalHTTPSOrigin(u *url.URL) string {
 	if u == nil {
@@ -434,8 +451,19 @@ func validCookieName(name string) bool { return name != "" && !strings.ContainsA
 
 // cookieGroups accepts a cookie name or a list of alternative names for each required entry.
 func cookieGroups(value any) [][]string {
-	entries, ok := value.([]any)
-	if !ok || len(entries) == 0 {
+	var entries []any
+	switch raw := value.(type) {
+	case []any:
+		entries = raw
+	case []string:
+		entries = make([]any, len(raw))
+		for i, name := range raw {
+			entries[i] = name
+		}
+	default:
+		return nil
+	}
+	if len(entries) == 0 {
 		return nil
 	}
 	groups := make([][]string, 0, len(entries))
@@ -444,6 +472,8 @@ func cookieGroups(value any) [][]string {
 		switch names := entry.(type) {
 		case string:
 			group = []string{names}
+		case []string:
+			group = names
 		case []any:
 			group = make([]string, 0, len(names))
 			for _, raw := range names {

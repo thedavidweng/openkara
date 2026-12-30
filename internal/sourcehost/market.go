@@ -23,8 +23,14 @@ func capabilitiesOf(manifest *model.SourceManifest) model.SourceCapabilities {
 	}
 }
 
-func manifestCompatible(manifest *model.SourceManifest) bool {
-	return manifest != nil && protocolSupported(manifest.Protocol.Majors) && manifest.Runtime.Kind == runtimeKind && manifest.Runtime.Major == runtimeMajor && compareVersions(hostVersion, manifest.MinimumHostVersion) >= 0
+func (h *Host) manifestCompatible(manifest *model.SourceManifest) bool {
+	return manifest != nil &&
+		protocolSupported(manifest.Protocol.Majors) &&
+		manifest.Protocol.MinimumMinor <= protocolMinor &&
+		manifest.Runtime.Kind == runtimeKind &&
+		manifest.Runtime.Major == runtimeMajor &&
+		compareVersions(hostVersion, manifest.MinimumHostVersion) >= 0 &&
+		h.allCapabilitiesSupported(manifest.Capabilities)
 }
 
 func replacementRequired() *model.HostError {
@@ -47,7 +53,7 @@ func (h *Host) streamingSourceLocked(sourceID string, stored storedSource) model
 		out.License = manifest.License
 		out.InstalledVersion = &manifest.Version
 		out.Capabilities = capabilitiesOf(&manifest)
-		compatible := manifestCompatible(&manifest)
+		compatible := h.manifestCompatible(&manifest)
 		_, entryErr := manifestEntryPath(stored.Active.PackageDir, manifest.Entry)
 		out.State = model.SourceReady
 		out.Loaded = compatible && entryErr == nil
@@ -72,7 +78,7 @@ func (h *Host) streamingSourceLocked(sourceID string, stored storedSource) model
 			out.Description = pkg.Description
 			out.License = pkg.License
 		}
-		if selected := selectVersion(pkg, nil); selected != nil {
+		if selected := h.selectVersion(pkg, nil); selected != nil {
 			out.AvailableVersion = &selected.Version
 		}
 	}
@@ -107,7 +113,10 @@ func (h *Host) streamingSourceLocked(sourceID string, stored storedSource) model
 
 func (h *Host) ListSources(ctx context.Context) ([]model.StreamingSource, error) {
 	h.mu.RLock()
-	defer h.mu.RUnlock()
+	builtins := make([]BuiltinSource, 0, len(h.builtins))
+	for _, b := range h.builtins {
+		builtins = append(builtins, b)
+	}
 	seen := map[string]bool{}
 	for id := range h.state.Sources {
 		seen[id] = true
@@ -120,10 +129,20 @@ func (h *Host) ListSources(ctx context.Context) ([]model.StreamingSource, error)
 		ids = append(ids, id)
 	}
 	sort.Strings(ids)
-	out := make([]model.StreamingSource, 0, len(ids))
+	var out []model.StreamingSource
 	for _, id := range ids {
 		out = append(out, h.streamingSourceLocked(id, h.state.Sources[id]))
 	}
+	h.mu.RUnlock()
+	for _, b := range builtins {
+		desc := b.Descriptor(ctx)
+		if !desc.Enabled {
+			continue
+		}
+		desc.BuiltIn = true
+		out = append(out, desc)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].SourceID < out[j].SourceID })
 	return out, nil
 }
 
@@ -138,9 +157,9 @@ func (h *Host) MarketEntries(ctx context.Context) ([]model.SourceMarketEntry, er
 		for _, pkg := range entry.Document.Packages {
 			item := model.SourceMarketEntry{RegistryID: entry.RegistryID, PackageID: pkg.PackageID, SourceID: pkg.SourceID, Name: pkg.Name, Description: pkg.Description, License: pkg.License}
 			for _, version := range pkg.Versions {
-				item.Versions = append(item.Versions, model.MarketVersion{Version: version.Version, Size: version.Size, ResourceOrigins: append([]string(nil), version.ResourceOrigins...), MediaOrigins: append([]string(nil), version.MediaOrigins...), Capabilities: append([]string(nil), version.Capabilities...)})
+				item.Versions = append(item.Versions, model.MarketVersion{Version: version.Version, Size: version.Size, ResourceOrigins: append([]string(nil), version.ResourceOrigins...), MediaOrigins: append([]string(nil), version.MediaOrigins...), Capabilities: append([]string(nil), version.Capabilities...), OptionalCapabilities: append([]string(nil), version.OptionalCapabilities...)})
 			}
-			if selected := selectVersion(&pkg, nil); selected != nil {
+			if selected := h.selectVersion(&pkg, nil); selected != nil {
 				item.InstallableVersion = &selected.Version
 			} else {
 				for _, version := range pkg.Versions {
@@ -154,7 +173,7 @@ func (h *Host) MarketEntries(ctx context.Context) ([]model.SourceMarketEntry, er
 			if stored, ok := h.state.Sources[pkg.SourceID]; ok && stored.RegistryID == entry.RegistryID && stored.PackageID == pkg.PackageID && stored.OwnerBinding == expectedOwner && stored.Active != nil {
 				item.Installed = &model.MarketInstall{Version: stored.Active.Manifest.Version, PinnedVersion: stored.PinnedVersion}
 				if stored.PinnedVersion == nil {
-					if selected := selectVersion(&pkg, nil); selected != nil && compareVersions(selected.Version, stored.Active.Manifest.Version) > 0 {
+					if selected := h.selectVersion(&pkg, nil); selected != nil && compareVersions(selected.Version, stored.Active.Manifest.Version) > 0 {
 						addedOrigins, addedCapabilities := addedDeclarations(&stored.Active.Manifest, selected)
 						item.Update = &model.MarketUpdate{Version: selected.Version, AddedOrigins: addedOrigins, AddedCapabilities: addedCapabilities, RequiresConsent: len(addedOrigins) > 0 || len(addedCapabilities) > 0}
 					}

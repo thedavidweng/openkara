@@ -215,6 +215,7 @@ func (r onlineResult) settled() bool { return r.err == nil && !r.unfinished }
 // each of them; otherwise it returns as soon as the best result is certain, or
 // the grace after the first result ends.
 func fetchOnline(ctx context.Context, query LookupQuery, sources []onlineSource, grace time.Duration) onlineResult {
+	query.TrackName = CleanLookupTitle(query.TrackName)
 	ctx, cancel := context.WithTimeout(ctx, onlineFetchTimeout)
 	defer cancel()
 	type outcome struct {

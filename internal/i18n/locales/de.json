@@ -976,7 +976,11 @@
       "label": "Online-Quellen",
       "description": "Schalte eine Musik- oder Videoquelle ein. Beide bleiben aus, bis du sie wählst.",
       "youtube": "YouTube",
-      "youtubeDescription": "Füge einen öffentlichen Video- oder Playlist-Link in die Warteschlange ein. OpenKara lädt kein YouTube-Audio herunter."
+      "youtubeDescription": "Füge einen öffentlichen Video- oder Playlist-Link in die Warteschlange ein. OpenKara lädt kein YouTube-Audio herunter.",
+      "itunes": "iTunes-Mediathek",
+      "itunesDescription": "Unverschlüsselte Titel aus deiner lokalen iTunes- oder Musik-Mediathek sowie der iCloud-Musikmediathek durchsuchen, abspielen und importieren.",
+      "reportPlaybackActivity": "Wiedergabeaktivität melden",
+      "reportPlaybackActivityDescription": "Wiedergabeverlauf an verbundene Musikdienste senden, die ihn anfordern."
     },
     "lyricsSources": {
       "label": "Liedtextquellen",
@@ -1072,6 +1076,37 @@
     "letterShortcuts": {
       "label": "Kurzbefehle mit einem Buchstaben",
       "description": "Q zeigt die Warteschlange, M schaltet stumm, F öffnet die Publikumsanzeige. Ausschalten, falls du sie versehentlich drückst."
+    },
+    "apple": {
+      "title": "Apple-Accounts",
+      "description": "Melde dich mit einer Apple-ID an, um Apple-Music-Audio abzuspielen und auf deine iCloud-Musikmediathek zuzugreifen.",
+      "empty": "Noch keine Apple-Accounts.",
+      "addAccount": "Apple-Account hinzufügen",
+      "signInTitle": "Mit Apple-ID anmelden",
+      "signInDescription": "OpenKara verwendet dein Passwort nur einmal bei der Anmeldung und speichert es nie.",
+      "appleID": "Apple-ID",
+      "password": "Passwort",
+      "verificationCode": "Bestätigungscode",
+      "twoFactorDescription": "Gib den sechsstelligen Code ein, der auf deinem vertrauenswürdigen Apple-Gerät angezeigt wird.",
+      "signIn": "Anmelden",
+      "signingIn": "Anmeldung…",
+      "verify": "Bestätigen",
+      "refresh": "Apple-Accounts aktualisieren",
+      "defaultBadge": "Standard",
+      "setDefault": "Als Standard festlegen",
+      "remove": "Entfernen",
+      "removeConfirmTitle": "Apple-Account entfernen?",
+      "removeConfirmMessage": "{name} wird von OpenKara abgemeldet. Mit diesem Account geladene Songs lassen sich eventuell nicht mehr abspielen.",
+      "signInAgain": "Neuanmeldung erforderlich",
+      "subscriptionActive": "Apple Music aktiv",
+      "subscriptionExpired": "Apple Music abgelaufen",
+      "subscriptionInactive": "Kein Apple-Music-Abo",
+      "errorAuthentication": "Apple-ID oder Passwort falsch.",
+      "errorInvalidCode": "Dieser Bestätigungscode hat nicht funktioniert. Erneut versuchen.",
+      "errorDeviceLimit": "Dieser Account hat Apples Gerätelimit erreicht. Entferne ein Gerät in den Apple-Accounteinstellungen.",
+      "errorAccountExists": "Dieser Account ist bereits angemeldet.",
+      "errorSignIn": "Anmeldung fehlgeschlagen. Prüfe deine Verbindung und versuche es erneut.",
+      "itunesSongCount": "{{count}} iTunes-Titel"
     }
   },
   "bootstrap": {
@@ -1240,7 +1275,11 @@
         "trial_clip": "Nur ein Vorschau-Ausschnitt ist verfügbar",
         "no_play_rights": "Keine Abspielrechte",
         "empty_url": "Kein Audio verfügbar",
-        "unavailable": "Dieser Titel ist bei dieser Quelle nicht verfügbar"
+        "unavailable": "Dieser Titel ist bei dieser Quelle nicht verfügbar",
+        "sign_in_required": "Anmelden, um diesen Titel abzuspielen",
+        "unsupported_codec": "Dieses Audioformat wird nicht unterstützt",
+        "region_unavailable": "In deiner Region nicht verfügbar",
+        "entitlement_unavailable": "In diesem Konto nicht enthalten"
       },
       "cantPlayTitle": "„{{title}}“ kann nicht abgespielt werden",
       "streamUnavailable": "Der Stream ist gerade nicht verfügbar und wurde übersprungen.",
@@ -1320,7 +1359,8 @@
         "failed": "Einige Titel wurden nicht heruntergeladen",
         "failedHint": "Prüfe deine Verbindung und lade sie dann erneut herunter.",
         "paused": "Stelle eine Internetverbindung her, um deine heruntergeladenen Titel wieder abzuspielen."
-      }
+      },
+      "refresh": "Aktualisieren"
     }
   },
   "globalSearch": {

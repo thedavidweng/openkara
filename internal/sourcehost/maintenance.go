@@ -84,7 +84,7 @@ func (h *Host) officialUpdates() []officialUpdate {
 		if registry == nil || !registry.Official {
 			continue
 		}
-		next := selectVersion(pkg, nil)
+		next := h.selectVersion(pkg, nil)
 		if next == nil || compareVersions(next.Version, stored.Active.Manifest.Version) <= 0 || h.failedInstalls[sourceID] == next.Version {
 			continue
 		}

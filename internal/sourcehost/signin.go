@@ -30,6 +30,7 @@ const (
 	OfficialRegistryURL = "https://raw.githubusercontent.com/thedavidweng/openkara-sources/main/registry.json"
 	OfficialRegistryID  = "org.openkara.sources"
 	protocolMajor       = 2
+	protocolMinor       = 5
 	runtimeKind         = "openkara-js"
 	runtimeMajor        = 1
 	hostVersion         = "0.29.0"
@@ -189,6 +190,9 @@ func validateSignInPresentation(kind model.SignInChallengeKind, content, verific
 }
 
 func (h *Host) BeginSignIn(ctx context.Context, sourceID string) (model.SignInChallenge, error) {
+	if builtin := h.builtinFor(sourceID); builtin != nil {
+		return builtin.BeginSignIn(ctx)
+	}
 	inst, err := h.runtimeInstanceLocked(ctx, sourceID)
 	if err != nil {
 		return model.SignInChallenge{}, err
@@ -350,6 +354,9 @@ func (h *Host) PollSignIn(ctx context.Context, sourceID, challengeID string) (mo
 }
 
 func (h *Host) CancelSignIn(ctx context.Context, sourceID, challengeID string) error {
+	if builtin := h.builtinFor(sourceID); builtin != nil {
+		return builtin.CancelSignIn(ctx, challengeID)
+	}
 	inst, err := h.runtimeInstanceLocked(ctx, sourceID)
 	if err != nil {
 		return err
@@ -374,6 +381,13 @@ func (h *Host) CancelSignIn(ctx context.Context, sourceID, challengeID string) e
 }
 
 func (h *Host) SignOut(ctx context.Context, sourceID string) error {
+	if builtin := h.builtinFor(sourceID); builtin != nil {
+		if err := builtin.SignOut(ctx); err != nil {
+			return err
+		}
+		h.publishSignIn(model.StreamingSession{SourceID: sourceID})
+		return nil
+	}
 	inst, err := h.runtimeInstanceLocked(ctx, sourceID)
 	if err != nil {
 		h.mu.Lock()
@@ -413,6 +427,14 @@ type WebSignInCompletion struct {
 func (h *Host) CompleteWebSignIn(ctx context.Context, sourceID, challengeID string, cookieCredentials map[string]string) (model.StreamingSession, error) {
 	if len(cookieCredentials) == 0 {
 		return model.StreamingSession{}, errors.New("cookie credentials are required")
+	}
+	if builtin := h.builtinFor(sourceID); builtin != nil {
+		session, err := builtin.CompleteWebSignIn(ctx, challengeID, cookieCredentials)
+		if err != nil {
+			return model.StreamingSession{}, err
+		}
+		h.publishSignIn(session)
+		return session, nil
 	}
 	inst, err := h.runtimeInstanceLocked(ctx, sourceID)
 	if err != nil {

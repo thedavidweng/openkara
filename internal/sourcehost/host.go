@@ -15,6 +15,7 @@ import (
 
 	"github.com/thedavidweng/openkara/internal/credentials"
 	"github.com/thedavidweng/openkara/internal/model"
+	"github.com/thedavidweng/openkara/internal/nativemedia"
 )
 
 type HTTPDoer interface {
@@ -25,6 +26,7 @@ type Options struct {
 	DataRoot    string
 	HTTP        HTTPDoer
 	Credentials credentials.Store
+	NativeMedia *nativemedia.Registry
 	// AllowLoopbackHTTP is for tests and development registries. Remote HTTP is otherwise rejected.
 	AllowLoopbackHTTP bool
 }
@@ -44,7 +46,7 @@ var (
 var (
 	registryIDPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,127}$`)
 	sourceIDPattern   = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,63}$`)
-	capabilityPattern = regexp.MustCompile(`^[a-z0-9_]{1,64}$`)
+	capabilityPattern = regexp.MustCompile(`^[a-z0-9_]{1,32}(:[a-z0-9_.-]{1,32})?$`)
 	licensePattern    = regexp.MustCompile(`^[A-Za-z0-9 .:+()\-]{1,256}$`)
 	semverPattern     = regexp.MustCompile(`^[0-9]+\.[0-9]+\.[0-9]+(?:-.*)?$`)
 )
@@ -95,6 +97,8 @@ type Host struct {
 	http               HTTPDoer
 	mediaTransport     *http.Transport
 	credentials        credentials.Store
+	nativeMedia        *nativemedia.Registry
+	builtins           map[string]BuiltinSource
 	onSignIn           func(model.StreamingSession)
 	onSnapshot         func(model.StreamingSource)
 	accounts           AccountObserver
@@ -119,6 +123,9 @@ func New(opts Options) (*Host, error) {
 	if opts.Credentials == nil {
 		opts.Credentials = credentials.NewMemoryStore()
 	}
+	if opts.NativeMedia == nil {
+		opts.NativeMedia = nativemedia.NewRegistry()
+	}
 	allowLoopback := func() bool { return opts.AllowLoopbackHTTP }
 	mediaTransport := newSecureTransport(allowLoopback)
 	if opts.HTTP == nil {
@@ -126,7 +133,7 @@ func New(opts Options) (*Host, error) {
 	} else if standard, ok := opts.HTTP.(*http.Client); ok {
 		opts.HTTP = WrapSecureHTTPClient(standard, allowLoopback)
 	}
-	h := &Host{refreshing: make(chan struct{}, 1), dataRoot: opts.DataRoot, http: opts.HTTP, mediaTransport: mediaTransport, credentials: opts.Credentials, loopback: opts.AllowLoopbackHTTP, local: newSecureHTTPClient(nil, 10*time.Second, nil, false, func() bool { return true }), runtimes: map[string]*pluginRuntime{}, sourceGenerations: map[string]uint64{}, snapshots: map[string]instanceSnapshot{}, signInChallenges: map[signInChallengeKey]signInChallengeRecord{}, installCancels: map[string]context.CancelFunc{}, installingPackages: map[string]installingPackage{}, installProgress: map[string]model.InstallProgress{}, failedInstalls: map[string]string{}}
+	h := &Host{refreshing: make(chan struct{}, 1), dataRoot: opts.DataRoot, http: opts.HTTP, mediaTransport: mediaTransport, credentials: opts.Credentials, nativeMedia: opts.NativeMedia, builtins: map[string]BuiltinSource{}, loopback: opts.AllowLoopbackHTTP, local: newSecureHTTPClient(nil, 10*time.Second, nil, false, func() bool { return true }), runtimes: map[string]*pluginRuntime{}, sourceGenerations: map[string]uint64{}, snapshots: map[string]instanceSnapshot{}, signInChallenges: map[signInChallengeKey]signInChallengeRecord{}, installCancels: map[string]context.CancelFunc{}, installingPackages: map[string]installingPackage{}, installProgress: map[string]model.InstallProgress{}, failedInstalls: map[string]string{}}
 	for _, dir := range []string{"packages", "source-storage"} {
 		if err := os.MkdirAll(filepath.Join(opts.DataRoot, dir), 0o755); err != nil {
 			return nil, err

@@ -978,7 +978,11 @@
       "label": "Origini online",
       "description": "Attiva un’origine musicale o video. Entrambe restano disattivate finché non le scegli.",
       "youtube": "YouTube",
-      "youtubeDescription": "Incolla un link pubblico di video o playlist nella coda. OpenKara non scarica l’audio di YouTube."
+      "youtubeDescription": "Incolla un link pubblico di video o playlist nella coda. OpenKara non scarica l’audio di YouTube.",
+      "itunes": "Libreria iTunes",
+      "itunesDescription": "Sfoglia, riproduci e importa brani non protetti dalla libreria locale iTunes o Musica e dalla libreria musicale di iCloud.",
+      "reportPlaybackActivity": "Segnala attività di riproduzione",
+      "reportPlaybackActivityDescription": "Invia la cronologia di riproduzione ai servizi musicali collegati che la richiedono."
     },
     "lyricsSources": {
       "label": "Origini dei testi",
@@ -1076,6 +1080,37 @@
     "letterShortcuts": {
       "label": "Scorciatoie a lettera singola",
       "description": "Q mostra la coda, M disattiva l’audio, F apre lo schermo pubblico. Disattivale se le premi per sbaglio."
+    },
+    "apple": {
+      "title": "Account Apple",
+      "description": "Accedi con un ID Apple per riprodurre l’audio di Apple Music e accedere alla tua libreria musicale di iCloud.",
+      "empty": "Nessun account Apple per ora.",
+      "addAccount": "Aggiungi account Apple",
+      "signInTitle": "Accedi con ID Apple",
+      "signInDescription": "OpenKara usa la password una sola volta all'accesso e non la conserva mai.",
+      "appleID": "ID Apple",
+      "password": "password",
+      "verificationCode": "Codice di verifica",
+      "twoFactorDescription": "Inserisci il codice a sei cifre mostrato sul tuo dispositivo Apple autorizzato.",
+      "signIn": "Accedi",
+      "signingIn": "Accesso in corso…",
+      "verify": "Verifica",
+      "refresh": "Aggiorna account Apple",
+      "defaultBadge": "Predefinito",
+      "setDefault": "Imposta come predefinito",
+      "remove": "Rimuovi",
+      "removeConfirmTitle": "Rimuovere l'account Apple?",
+      "removeConfirmMessage": "{name} uscirà da OpenKara. I brani scaricati con questo account potrebbero non essere più riproducibili.",
+      "signInAgain": "accesso richiesto",
+      "subscriptionActive": "Apple Music attivo",
+      "subscriptionExpired": "Apple Music scaduto",
+      "subscriptionInactive": "Nessun abbonamento Apple Music",
+      "errorAuthentication": "ID Apple o password errati.",
+      "errorInvalidCode": "Codice di verifica non valido. Riprova.",
+      "errorDeviceLimit": "Questo account ha raggiunto il limite di dispositivi di Apple. Rimuovi un dispositivo nelle impostazioni dell'account Apple.",
+      "errorAccountExists": "Questo account ha già effettuato l'accesso.",
+      "errorSignIn": "Accesso non riuscito. Controlla la connessione e riprova.",
+      "itunesSongCount": "{{count}} brani iTunes"
     }
   },
   "bootstrap": {
@@ -1245,7 +1280,11 @@
         "trial_clip": "È disponibile solo un’anteprima",
         "no_play_rights": "Nessun diritto di riproduzione",
         "empty_url": "Audio non disponibile",
-        "unavailable": "Questo brano non è disponibile da questa sorgente"
+        "unavailable": "Questo brano non è disponibile da questa sorgente",
+        "sign_in_required": "Accedi per riprodurre questo brano",
+        "unsupported_codec": "Questo formato audio non è supportato",
+        "region_unavailable": "Non disponibile nella tua area",
+        "entitlement_unavailable": "Non incluso in questo account"
       },
       "cantPlayTitle": "Impossibile riprodurre “{{title}}”",
       "streamUnavailable": "Lo streaming non è disponibile al momento, quindi è stato saltato.",
@@ -1325,7 +1364,8 @@
         "failed": "Alcuni brani non sono stati scaricati",
         "failedHint": "Controlla la connessione, poi scaricali di nuovo.",
         "paused": "Connettiti a internet per riprodurre di nuovo i brani scaricati."
-      }
+      },
+      "refresh": "Aggiorna"
     }
   },
   "globalSearch": {

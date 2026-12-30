@@ -976,7 +976,11 @@
       "label": "Çevrimiçi kaynaklar",
       "description": "Bir müzik veya video kaynağını açın. Siz seçene kadar ikisi de kapalı kalır.",
       "youtube": "YouTube",
-      "youtubeDescription": "Herkese açık bir video veya oynatma listesi bağlantısını kuyruğa yapıştırın. OpenKara YouTube sesini indirmez."
+      "youtubeDescription": "Herkese açık bir video veya oynatma listesi bağlantısını kuyruğa yapıştırın. OpenKara YouTube sesini indirmez.",
+      "itunes": "iTunes Arşivi",
+      "itunesDescription": "Yerel iTunes veya Müzik arşivinizdeki ve iCloud Müzik Arşivi’ndeki şifresiz şarkılara göz atın, çalın ve içe aktarın.",
+      "reportPlaybackActivity": "Çalma etkinliğini bildir",
+      "reportPlaybackActivityDescription": "İsteyen bağlı müzik servislerine çalma geçmişini gönderin."
     },
     "lyricsSources": {
       "label": "Şarkı sözü kaynakları",
@@ -1072,6 +1076,37 @@
     "letterShortcuts": {
       "label": "Tek harfli kısayollar",
       "description": "Q kuyruğu gösterir, M sesi kapatır, F izleyici ekranını açar. Yanlışlıkla basıyorsanız kapatın."
+    },
+    "apple": {
+      "title": "Apple Hesapları",
+      "description": "Apple Music sesini çalmak ve iCloud Müzik Arşivinize erişmek için Apple ID ile giriş yapın.",
+      "empty": "Henüz Apple hesabı yok.",
+      "addAccount": "Apple Hesabı Ekle",
+      "signInTitle": "Apple ID ile giriş yap",
+      "signInDescription": "OpenKara parolanızı yalnızca giriş sırasında bir kez kullanır ve asla saklamaz.",
+      "appleID": "Apple ID",
+      "password": "Parola",
+      "verificationCode": "Doğrulama kodu",
+      "twoFactorDescription": "Güvenilir Apple aygıtınızda gösterilen altı haneli kodu girin.",
+      "signIn": "Giriş Yap",
+      "signingIn": "Giriş yapılıyor…",
+      "verify": "Doğrula",
+      "refresh": "Apple hesaplarını yenile",
+      "defaultBadge": "Varsayılan",
+      "setDefault": "Varsayılan yap",
+      "remove": "Kaldır",
+      "removeConfirmTitle": "Apple hesabı kaldırılsın mı?",
+      "removeConfirmMessage": "{name}, OpenKara'dan çıkış yapacak. Bu hesapla indirilen şarkılar artık çalınamayabilir.",
+      "signInAgain": "yeniden giriş gerekli",
+      "subscriptionActive": "Apple Music etkin",
+      "subscriptionExpired": "Apple Music süresi doldu",
+      "subscriptionInactive": "Apple Music aboneliği yok",
+      "errorAuthentication": "Apple ID veya parola yanlış.",
+      "errorInvalidCode": "Doğrulama kodu geçersiz. Tekrar deneyin.",
+      "errorDeviceLimit": "Bu hesap Apple'ın aygıt sınırına ulaştı. Apple hesap ayarlarınızdan bir aygıt kaldırın.",
+      "errorAccountExists": "Bu hesap zaten giriş yapmış.",
+      "errorSignIn": "Giriş başarısız. Bağlantınızı kontrol edip tekrar deneyin.",
+      "itunesSongCount": "{{count}} iTunes şarkısı"
     }
   },
   "bootstrap": {
@@ -1240,7 +1275,11 @@
         "trial_clip": "Yalnızca deneme klibi",
         "no_play_rights": "Çalma hakkı yok",
         "empty_url": "Ses kullanılamıyor",
-        "unavailable": "Bu şarkı bu kaynakta kullanılamıyor"
+        "unavailable": "Bu şarkı bu kaynakta kullanılamıyor",
+        "sign_in_required": "Bu şarkıyı çalmak için giriş yapın",
+        "unsupported_codec": "Bu ses biçimi desteklenmiyor",
+        "region_unavailable": "Bölgenizde kullanılamıyor",
+        "entitlement_unavailable": "Bu hesaba dahil değil"
       },
       "cantPlayTitle": "“{{title}}” oynatılamıyor",
       "streamUnavailable": "Akış şu anda kullanılamıyor, bu yüzden atlandı.",
@@ -1320,7 +1359,8 @@
         "failed": "Bazı şarkılar indirilemedi",
         "failedHint": "Bağlantınızı denetleyin, ardından yeniden indirin.",
         "paused": "İndirilen şarkıları yeniden çalmak için internete bağlanın."
-      }
+      },
+      "refresh": "Yenile"
     }
   },
   "globalSearch": {

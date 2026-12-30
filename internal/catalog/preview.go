@@ -53,10 +53,10 @@ func (s *Service) previewMedia(ctx context.Context, sourceID, remoteTrackID stri
 	case resolution.Kind == "multitrack":
 		multitrack, err := s.multitrackFrom(sourceID, resolution)
 		return nil, multitrack, err
-	case resolution.Kind != "media" || resolution.Media == nil || resolution.Media.URL == "":
+	case resolution.Kind != "media" || resolution.Media == nil:
 		return nil, nil, fmt.Errorf("source returned unsupported preview resolution %q", resolution.Kind)
 	}
-	return resolution.Media, nil, s.validateMediaRequest(sourceID, resolution.Media.URL, resolution.Media.Headers)
+	return resolution.Media, nil, s.validateResolvedMedia(sourceID, resolution.Media)
 }
 
 func (s *Service) Preview(ctx context.Context, sourceID, remoteTrackID string) (model.StreamingPreview, error) {
@@ -71,10 +71,32 @@ func (s *Service) Preview(ctx context.Context, sourceID, remoteTrackID string) (
 	if err != nil {
 		return model.StreamingPreview{}, err
 	}
-	preview := model.StreamingPreview{SourceID: sourceID, RemoteTrackID: remoteTrackID, Title: track.Title, Artist: track.Artist, Headers: map[string]string{}, Multitrack: multitrack, Key: track.Key}
+	accountID := ""
+	if track.AccountID != nil {
+		accountID = *track.AccountID
+	}
+	preview := model.StreamingPreview{
+		SourceID:      sourceID,
+		RemoteTrackID: remoteTrackID,
+		AccountID:     accountID,
+		Title:         track.Title,
+		Artist:        track.Artist,
+		Headers:       map[string]string{},
+		Multitrack:    multitrack,
+		Key:           track.Key,
+		Extensions:    cloneExtensions(track.Extensions),
+	}
 	if media != nil {
-		preview.StreamURL = media.URL
-		preview.ExpiresAtMs = previewExpiry(media.ExpiresAt)
+		if media.isNative() {
+			preview.Native = media.nativeDescriptor()
+			if preview.Native.AccountID == nil && track.AccountID != nil {
+				acc := *track.AccountID
+				preview.Native.AccountID = &acc
+			}
+		} else {
+			preview.StreamURL = media.URL
+			preview.ExpiresAtMs = previewExpiry(media.ExpiresAt)
+		}
 	} else {
 		preview.ExpiresAtMs = previewExpiry(multitrack.Container.ExpiresAt)
 	}

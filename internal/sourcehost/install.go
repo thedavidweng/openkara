@@ -228,10 +228,10 @@ func readManifest(packageDir string, allowLoopback bool) (model.SourceManifest, 
 	if manifest.ManifestVersion != 1 || manifest.SourceID == "" || manifest.PackageID == "" || manifest.Entry == "" || !validSemver(manifest.Version) || !validSemver(manifest.MinimumHostVersion) {
 		return manifest, errors.New("invalid source manifest")
 	}
-	if !protocolSupported(manifest.Protocol.Majors) || manifest.Runtime.Kind != runtimeKind || manifest.Runtime.Major != runtimeMajor {
+	if !protocolSupported(manifest.Protocol.Majors) || manifest.Protocol.MinimumMinor > protocolMinor || manifest.Runtime.Kind != runtimeKind || manifest.Runtime.Major != runtimeMajor {
 		return manifest, errors.New("incompatible source runtime or protocol")
 	}
-	if !uniqueValues(manifest.ResourceOrigins) || !uniqueValues(manifest.MediaOrigins) || !uniqueValues(manifest.Capabilities) {
+	if !uniqueValues(manifest.ResourceOrigins) || !uniqueValues(manifest.MediaOrigins) || !uniqueValues(manifest.Capabilities) || !uniqueValues(manifest.OptionalCapabilities) {
 		return manifest, errors.New("invalid source manifest declarations")
 	}
 	for _, origin := range append(append([]string(nil), manifest.ResourceOrigins...), manifest.MediaOrigins...) {
@@ -239,7 +239,7 @@ func readManifest(packageDir string, allowLoopback bool) (model.SourceManifest, 
 			return manifest, errors.New("invalid source manifest origin")
 		}
 	}
-	for _, capability := range manifest.Capabilities {
+	for _, capability := range append(append([]string(nil), manifest.Capabilities...), manifest.OptionalCapabilities...) {
 		if !validCapability(capability) {
 			return manifest, errors.New("invalid source manifest capability")
 		}
@@ -292,7 +292,7 @@ func (h *Host) installPackage(ctx context.Context, registryID, packageID, versio
 	if version == "" {
 		wanted = nil
 	}
-	selected := selectVersion(&pkgCopy, wanted)
+	selected := h.selectVersion(&pkgCopy, wanted)
 	if selected == nil {
 		return errors.New("no compatible package version")
 	}
@@ -333,8 +333,14 @@ func (h *Host) installPackage(ctx context.Context, registryID, packageID, versio
 		if manifest.PackageID != packageID || manifest.SourceID != pkgCopy.SourceID || manifest.Version != selected.Version {
 			return errors.New("package manifest does not match registry")
 		}
+		if manifest.Protocol.MinimumMinor > protocolMinor || !h.allCapabilitiesSupported(manifest.Capabilities) {
+			return errors.New("source requires capabilities or protocol minor unsupported by this host")
+		}
 		if !sameSet(manifest.ResourceOrigins, selected.ResourceOrigins) || !sameSet(manifest.MediaOrigins, selected.MediaOrigins) || !sameSet(manifest.Capabilities, selected.Capabilities) {
 			return errors.New("package manifest declares different access than the registry")
+		}
+		if !sameSet(manifest.OptionalCapabilities, selected.OptionalCapabilities) {
+			return errors.New("package manifest declares different optional capabilities than the registry")
 		}
 		h.setInstallProgress(pkgCopy.SourceID, "describe", 0, nil)
 		if err := h.validateCandidateDescribe(ctx, manifest, packageDir, owner); err != nil {
@@ -380,6 +386,9 @@ func (h *Host) activateInstalledSource(registryID string, pkg registryPackage, v
 	// Owner binding includes the registry id at the boundary; package id alone is publisher scoped.
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	if _, reserved := h.builtins[pkg.SourceID]; reserved {
+		return fmt.Errorf("source id %q is reserved for a built-in source", pkg.SourceID)
+	}
 	if onlyIdle && h.sourceInUseLocked(pkg.SourceID) {
 		return errSourceInUse
 	}
@@ -428,7 +437,7 @@ func (h *Host) UpdateSource(ctx context.Context, sourceID, version string, conse
 	if pkg == nil {
 		return fmt.Errorf("package not found: %s", stored.PackageID)
 	}
-	if next := selectVersion(pkg, &version); next != nil && stored.Active != nil && !consent {
+	if next := h.selectVersion(pkg, &version); next != nil && stored.Active != nil && !consent {
 		if origins, capabilities := addedDeclarations(&stored.Active.Manifest, next); len(origins) > 0 || len(capabilities) > 0 {
 			return newProtocolError("consent_required", "update adds access: "+strings.Join(append(origins, capabilities...), ", "))
 		}
@@ -439,6 +448,9 @@ func (h *Host) UpdateSource(ctx context.Context, sourceID, version string, conse
 func (h *Host) RemoveSource(ctx context.Context, sourceID string) error {
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	if _, builtin := h.builtins[sourceID]; builtin {
+		return fmt.Errorf("built-in source cannot be removed: %s", sourceID)
+	}
 	if _, ok := h.state.Sources[sourceID]; !ok {
 		return fmt.Errorf("source not installed: %s", sourceID)
 	}
@@ -495,6 +507,9 @@ func (h *Host) PinSource(ctx context.Context, sourceID string, version *string) 
 }
 
 func (h *Host) SetSourceEnabled(ctx context.Context, sourceID string, enabled bool) error {
+	if builtin := h.builtinFor(sourceID); builtin != nil {
+		return builtin.SetEnabled(ctx, enabled)
+	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	stored, ok := h.state.Sources[sourceID]

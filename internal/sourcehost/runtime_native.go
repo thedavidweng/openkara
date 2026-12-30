@@ -268,7 +268,12 @@ func newPluginRuntime(ctx context.Context, h *Host, sourceID, packageDir string,
 			p.abort()
 		}
 	}()
-	offer := map[string]any{"protocol_majors": []uint32{protocolMajor}, "host_version": hostVersion}
+	offer := map[string]any{
+		"protocol_majors":   []uint32{protocolMajor},
+		"protocol_minor":    protocolMinor,
+		"host_version":      hostVersion,
+		"host_capabilities": h.hostCapabilities(),
+	}
 	raw, err := p.call(ctx, "describe", offer, true)
 	if err != nil {
 		p.closeAndWait()

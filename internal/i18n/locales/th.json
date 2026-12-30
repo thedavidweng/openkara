@@ -974,7 +974,11 @@
       "label": "แหล่งออนไลน์",
       "description": "เปิดแหล่งเพลงหรือวิดีโอ ทั้งสองจะปิดอยู่จนกว่าคุณจะเลือก",
       "youtube": "YouTube",
-      "youtubeDescription": "วางลิงก์วิดีโอหรือเพลย์ลิสต์สาธารณะลงในคิว OpenKara ไม่ดาวน์โหลดเสียง YouTube"
+      "youtubeDescription": "วางลิงก์วิดีโอหรือเพลย์ลิสต์สาธารณะลงในคิว OpenKara ไม่ดาวน์โหลดเสียง YouTube",
+      "itunes": "คลัง iTunes",
+      "itunesDescription": "เรียกดู เล่น และนำเข้าเพลงที่ไม่ได้เข้ารหัสจากคลัง iTunes หรือ Music ในเครื่องและคลังเพลง iCloud",
+      "reportPlaybackActivity": "รายงานกิจกรรมการเล่น",
+      "reportPlaybackActivityDescription": "ส่งประวัติการเล่นไปยังบริการเพลงที่เชื่อมต่อเมื่อมีการร้องขอ"
     },
     "lyricsSources": {
       "label": "แหล่งเนื้อเพลง",
@@ -1068,6 +1072,37 @@
     "letterShortcuts": {
       "label": "ปุ่มลัดตัวอักษรเดียว",
       "description": "Q แสดงคิว M ปิดเสียง F เปิดหน้าจอผู้ชม ปิดตัวเลือกนี้ถ้ากดโดนโดยไม่ตั้งใจ"
+    },
+    "apple": {
+      "title": "บัญชี Apple",
+      "description": "เข้าสู่ระบบด้วย Apple ID เพื่อเล่นเสียง Apple Music และเข้าถึงคลังเพลง iCloud ของคุณ",
+      "empty": "ยังไม่มีบัญชี Apple",
+      "addAccount": "เพิ่มบัญชี Apple",
+      "signInTitle": "เข้าสู่ระบบด้วย Apple ID",
+      "signInDescription": "OpenKara ใช้รหัสผ่านของคุณเพียงครั้งเดียวตอนเข้าสู่ระบบและไม่เคยจัดเก็บ",
+      "appleID": "Apple ID",
+      "password": "รหัสผ่าน",
+      "verificationCode": "รหัสยืนยัน",
+      "twoFactorDescription": "ป้อนรหัสหกหลักที่แสดงบนอุปกรณ์ Apple ที่เชื่อถือของคุณ",
+      "signIn": "เข้าสู่ระบบ",
+      "signingIn": "กำลังเข้าสู่ระบบ…",
+      "verify": "ยืนยัน",
+      "refresh": "รีเฟรชบัญชี Apple",
+      "defaultBadge": "ค่าเริ่มต้น",
+      "setDefault": "ตั้งเป็นค่าเริ่มต้น",
+      "remove": "ลบ",
+      "removeConfirmTitle": "ลบบัญชี Apple?",
+      "removeConfirmMessage": "{name} จะออกจากระบบ OpenKara เพลงที่ดาวน์โหลดด้วยบัญชีนี้อาจเล่นไม่ได้อีก",
+      "signInAgain": "ต้องเข้าสู่ระบบใหม่",
+      "subscriptionActive": "Apple Music ใช้งานอยู่",
+      "subscriptionExpired": "Apple Music หมดอายุ",
+      "subscriptionInactive": "ไม่มีการสมัคร Apple Music",
+      "errorAuthentication": "Apple ID หรือรหัสผ่านไม่ถูกต้อง",
+      "errorInvalidCode": "รหัสยืนยันไม่ถูกต้อง ลองอีกครั้ง",
+      "errorDeviceLimit": "บัญชีนี้ถึงขีดจำกัดอุปกรณ์ของ Apple แล้ว ลบอุปกรณ์ในการตั้งค่าบัญชี Apple ของคุณ",
+      "errorAccountExists": "บัญชีนี้เข้าสู่ระบบอยู่แล้ว",
+      "errorSignIn": "เข้าสู่ระบบไม่สำเร็จ ตรวจสอบการเชื่อมต่อแล้วลองอีกครั้ง",
+      "itunesSongCount": "เพลง iTunes {{count}} เพลง"
     }
   },
   "bootstrap": {
@@ -1235,7 +1270,11 @@
         "trial_clip": "มีเพียงคลิปตัวอย่าง",
         "no_play_rights": "ไม่มีสิทธิ์เล่นเพลง",
         "empty_url": "ไม่มีเสียงให้ใช้งาน",
-        "unavailable": "แหล่งนี้ไม่มีเพลงนี้ให้ใช้งาน"
+        "unavailable": "แหล่งนี้ไม่มีเพลงนี้ให้ใช้งาน",
+        "sign_in_required": "ลงชื่อเข้าใช้เพื่อเล่นเพลงนี้",
+        "unsupported_codec": "ไม่รองรับรูปแบบเสียงนี้",
+        "region_unavailable": "ไม่พร้อมใช้งานในภูมิภาคของคุณ",
+        "entitlement_unavailable": "ไม่รวมอยู่ในบัญชีนี้"
       },
       "cantPlayTitle": "เล่น “{{title}}” ไม่ได้",
       "streamUnavailable": "สตรีมไม่พร้อมใช้งานในตอนนี้ จึงข้ามไปแล้ว",
@@ -1315,7 +1354,8 @@
         "failed": "บางเพลงดาวน์โหลดไม่สำเร็จ",
         "failedHint": "ตรวจสอบการเชื่อมต่อ แล้วดาวน์โหลดอีกครั้ง",
         "paused": "เชื่อมต่ออินเทอร์เน็ตเพื่อเล่นเพลงที่ดาวน์โหลดไว้อีกครั้ง"
-      }
+      },
+      "refresh": "รีเฟรช"
     }
   },
   "globalSearch": {

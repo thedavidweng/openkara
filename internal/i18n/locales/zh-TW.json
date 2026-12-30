@@ -974,7 +974,11 @@
       "label": "線上來源",
       "description": "開啟音樂或影片來源。未選擇前兩者都保持關閉。",
       "youtube": "YouTube",
-      "youtubeDescription": "把公開影片或播放清單連結加入佇列。OpenKara 不會下載 YouTube 音訊。"
+      "youtubeDescription": "把公開影片或播放清單連結加入佇列。OpenKara 不會下載 YouTube 音訊。",
+      "itunes": "iTunes 音樂資料庫",
+      "itunesDescription": "瀏覽、播放並匯入本機 iTunes / 音樂資料庫與 iCloud 音樂資料庫中的未加密歌曲。",
+      "reportPlaybackActivity": "回報播放活動",
+      "reportPlaybackActivityDescription": "向已連線的音樂服務傳送播放紀錄。"
     },
     "lyricsSources": {
       "label": "歌詞來源",
@@ -1068,6 +1072,37 @@
     "letterShortcuts": {
       "label": "單字母快速鍵",
       "description": "Q 顯示佇列，M 靜音，F 開啟觀眾畫面。容易誤觸時可以關閉。"
+    },
+    "apple": {
+      "title": "Apple 帳號",
+      "description": "使用 Apple ID 登入以播放 Apple Music 音訊並存取 iCloud 音樂資料庫。",
+      "empty": "尚無 Apple 帳號。",
+      "addAccount": "加入 Apple 帳號",
+      "signInTitle": "使用 Apple ID 登入",
+      "signInDescription": "OpenKara 只會在登入時使用一次密碼，絕不儲存。",
+      "appleID": "Apple ID",
+      "password": "密碼",
+      "verificationCode": "驗證碼",
+      "twoFactorDescription": "輸入在你受信任的 Apple 裝置上顯示的六位驗證碼。",
+      "signIn": "登入",
+      "signingIn": "正在登入…",
+      "verify": "驗證",
+      "refresh": "重新整理 Apple 帳號",
+      "defaultBadge": "預設",
+      "setDefault": "設為預設",
+      "remove": "移除",
+      "removeConfirmTitle": "移除 Apple 帳號？",
+      "removeConfirmMessage": "這會將 {name} 從 OpenKara 登出。用該帳號下載的歌曲可能無法繼續播放。",
+      "signInAgain": "需要重新登入",
+      "subscriptionActive": "Apple Music 有效",
+      "subscriptionExpired": "Apple Music 已過期",
+      "subscriptionInactive": "無 Apple Music 訂閱",
+      "errorAuthentication": "Apple ID 或密碼不正確。",
+      "errorInvalidCode": "驗證碼無效，請重試。",
+      "errorDeviceLimit": "該帳號已達到 Apple 的裝置數量上限，請在 Apple 帳號設定中移除一台裝置。",
+      "errorAccountExists": "該帳號已登入。",
+      "errorSignIn": "登入失敗。請檢查網路後重試。",
+      "itunesSongCount": "{{count}} 首 iTunes 歌曲"
     }
   },
   "bootstrap": {
@@ -1235,7 +1270,11 @@
         "trial_clip": "僅限試聽片段",
         "no_play_rights": "無播放權限",
         "empty_url": "沒有可用音訊",
-        "unavailable": "此音源無法提供這首歌"
+        "unavailable": "此音源無法提供這首歌",
+        "sign_in_required": "需要登入才能播放這首歌曲",
+        "unsupported_codec": "不支援此音訊格式",
+        "region_unavailable": "目前地區無法使用",
+        "entitlement_unavailable": "此帳號未包含播放權限"
       },
       "cantPlayTitle": "無法播放「{{title}}」",
       "streamUnavailable": "線上預覽暫時無法使用，已略過。",
@@ -1315,7 +1354,8 @@
         "failed": "部分歌曲未能下載",
         "failedHint": "請檢查網路連線，然後重新下載。",
         "paused": "連上網路後即可繼續播放已下載的歌曲。"
-      }
+      },
+      "refresh": "重新整理"
     }
   },
   "globalSearch": {

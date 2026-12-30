@@ -978,7 +978,11 @@
       "label": "Fontes online",
       "description": "Ative uma origem de música ou vídeo. As duas ficam desligadas até você escolhê-las.",
       "youtube": "YouTube",
-      "youtubeDescription": "Cole um link público de vídeo ou playlist na fila. O OpenKara não baixa o áudio do YouTube."
+      "youtubeDescription": "Cole um link público de vídeo ou playlist na fila. O OpenKara não baixa o áudio do YouTube.",
+      "itunes": "Biblioteca do iTunes",
+      "itunesDescription": "Explore, toque e importe músicas sem criptografia da sua biblioteca local do iTunes ou Música e da Biblioteca de Música do iCloud.",
+      "reportPlaybackActivity": "Informar atividade de reprodução",
+      "reportPlaybackActivityDescription": "Enviar histórico de reprodução aos serviços de música conectados que solicitarem."
     },
     "lyricsSources": {
       "label": "Fontes de letras",
@@ -1076,6 +1080,37 @@
     "letterShortcuts": {
       "label": "Atalhos de uma letra",
       "description": "Q mostra a fila, M silencia, F abre a tela do público. Desative se você os pressionar sem querer."
+    },
+    "apple": {
+      "title": "Contas Apple",
+      "description": "Inicie sessão com um Apple ID para reproduzir áudio do Apple Music e acessar sua Biblioteca de Música do iCloud.",
+      "empty": "Nenhuma conta Apple ainda.",
+      "addAccount": "Adicionar conta Apple",
+      "signInTitle": "Iniciar sessão com Apple ID",
+      "signInDescription": "O OpenKara usa sua senha apenas uma vez no login e nunca a armazena.",
+      "appleID": "Apple ID",
+      "password": "Senha",
+      "verificationCode": "Código de verificação",
+      "twoFactorDescription": "Digite o código de seis dígitos exibido no seu dispositivo Apple confiável.",
+      "signIn": "Iniciar sessão",
+      "signingIn": "Iniciando sessão…",
+      "verify": "Verificar",
+      "refresh": "Atualizar contas Apple",
+      "defaultBadge": "Padrão",
+      "setDefault": "Definir como padrão",
+      "remove": "Remover",
+      "removeConfirmTitle": "Remover conta Apple?",
+      "removeConfirmMessage": "{name} sairá do OpenKara. As músicas baixadas com esta conta podem parar de ser reproduzidas.",
+      "signInAgain": "login necessário",
+      "subscriptionActive": "Apple Music ativo",
+      "subscriptionExpired": "Apple Music expirado",
+      "subscriptionInactive": "Sem assinatura do Apple Music",
+      "errorAuthentication": "Apple ID ou senha incorretos.",
+      "errorInvalidCode": "Esse código de verificação não funcionou. Tente novamente.",
+      "errorDeviceLimit": "Esta conta atingiu o limite de dispositivos da Apple. Remova um dispositivo nos ajustes da sua conta Apple.",
+      "errorAccountExists": "Esta conta já está conectada.",
+      "errorSignIn": "Falha ao iniciar sessão. Verifique sua conexão e tente novamente.",
+      "itunesSongCount": "{{count}} músicas do iTunes"
     }
   },
   "bootstrap": {
@@ -1245,7 +1280,11 @@
         "trial_clip": "Apenas trecho de prévia",
         "no_play_rights": "Sem direitos de reprodução",
         "empty_url": "Áudio indisponível",
-        "unavailable": "Música indisponível nesta fonte"
+        "unavailable": "Música indisponível nesta fonte",
+        "sign_in_required": "Entre na sua conta para tocar esta música",
+        "unsupported_codec": "Este formato de áudio não é compatível",
+        "region_unavailable": "Indisponível na sua região",
+        "entitlement_unavailable": "Não incluído nesta conta"
       },
       "cantPlayTitle": "Não é possível reproduzir “{{title}}”",
       "streamUnavailable": "O streaming está indisponível no momento e foi ignorado.",
@@ -1325,7 +1364,8 @@
         "failed": "Algumas músicas não foram baixadas",
         "failedHint": "Verifique sua conexão e baixe-as novamente.",
         "paused": "Conecte-se à internet para tocar novamente suas músicas baixadas."
-      }
+      },
+      "refresh": "Atualizar"
     }
   },
   "globalSearch": {
